@@ -15763,13 +15763,13 @@ func (msgs Messages) McpScopeProject() string {
 	return Catalog.Format(msgs.locale, "mcpScopeProject", nil)
 }
 
-// McpScopeLocal says "本地"
+// McpScopeLocal says "仅此项目"
 // in the language the app shows.
 //
 // 同上：只对这个项目、只给自己（local）。
 func McpScopeLocal() string { return In(i18n.Locale()).McpScopeLocal() }
 
-// McpScopeLocal says "本地"
+// McpScopeLocal says "仅此项目"
 // in the language of msgs.
 //
 // 同上：只对这个项目、只给自己（local）。
