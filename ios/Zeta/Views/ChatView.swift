@@ -3,6 +3,7 @@ import SwiftUI
 /// 聊天页：条目从上往下，滚动停在最新的；底下是等你回应的确认（有时）和输入栏，都浮在内容上面。
 struct ChatView: View {
     @Environment(AppModel.self) private var model
+    @State private var mcpShown = false
 
     var body: some View {
         if let chat = model.state.chat {
@@ -10,6 +11,18 @@ struct ChatView: View {
                 .navigationTitle(chat.title)
                 .navigationSubtitle(subtitle(chat))
                 .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）
+                    if !chat.isAgy {
+                        ToolbarItem(placement: .primaryAction) {
+                            Menu("更多", systemImage: "ellipsis.circle") {
+                                Button("MCP 服务器", systemImage: "server.rack") { mcpShown = true }
+                                    .disabled(!chat.connected || chat.blocked)
+                            }
+                        }
+                    }
+                }
+                .sheet(isPresented: $mcpShown) { McpPanelSheet() }
         }
     }
 

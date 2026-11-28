@@ -982,7 +982,7 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	}
 	v.ExtraDirs = slices.Clone(s.ExtraDirs)
 	v.Sandbox = s.Sandbox
-	v.CanEditLaunch = sessionproto.NormalizeHarness(s.Harness) == sessionproto.HarnessAgy && out.CanSwitchHarness
+	v.CanEditLaunch = out.CanSwitchHarness // 两种工具都有启动项；沙箱只给 Antigravity，界面按 harness 显示
 	v.EffortLevels = s.EffortLevels(fallbackModel, latest, older)
 	for _, x := range chat.PermissionModes {
 		v.Modes = append(v.Modes, Choice{Value: x.Value, Name: x.Label()})
@@ -1148,14 +1148,9 @@ func init() {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSandbox(ctx, p.Sandbox) }, nil
 	})
 	blocking("chat.artifacts", func(c *Core, _ none) (any, error) {
-		var conv *chat.Conversation
-		c.Do(func() {
-			if ch := c.hub.Chat(); ch != nil {
-				conv = ch.Conv
-			}
-		})
-		if conv == nil {
-			return nil, locales.Err(locales.MobileChatNotOpen)
+		conv, err := c.chatConv()
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 		defer cancel()
@@ -1164,14 +1159,9 @@ func init() {
 	blocking("chat.artifact_read", func(c *Core, p struct {
 		Name string `json:"name"`
 	}) (any, error) {
-		var conv *chat.Conversation
-		c.Do(func() {
-			if ch := c.hub.Chat(); ch != nil {
-				conv = ch.Conv
-			}
-		})
-		if conv == nil {
-			return nil, locales.Err(locales.MobileChatNotOpen)
+		conv, err := c.chatConv()
+		if err != nil {
+			return nil, err
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
 		defer cancel()
