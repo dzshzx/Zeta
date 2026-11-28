@@ -8,7 +8,6 @@ import android.os.Handler
 import android.os.Looper
 import android.service.quicksettings.TileService
 import android.util.Log
-import android.widget.Toast
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Attachments
 import com.dzshzx.zeta.core.ConversationHub
@@ -18,6 +17,7 @@ import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.fromBitmap
 import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.offerIntake
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.MainActivity
 import java.util.concurrent.atomic.AtomicBoolean
@@ -54,10 +54,7 @@ object ScreenCapture {
                     "display=$display shot=${shot?.width}x${shot?.height} attached=${attachment != null}",
                 )
                 if (attachment == null) {
-                    main.post {
-                        Toast.makeText(app, Strings.phoneScreenshotFailed(), Toast.LENGTH_SHORT)
-                            .show()
-                    }
+                    main.post { app.showToast(Strings.phoneScreenshotFailed(), long = true) }
                     return@thread
                 }
                 // 先挂上，再打开界面：主线程上这一条排在界面启动之前

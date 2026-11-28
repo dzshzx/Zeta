@@ -13,7 +13,7 @@ class AssistantSheetTest {
     private val metrics =
         SheetMetrics(
             base = 300f,
-            dismiss = 92f,
+            dismiss = 96f,
             handoff = 24f,
             maxLift = 40f,
             tolerance = 6f,

@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.settings
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -21,6 +20,7 @@ import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.modelMenu
 import com.dzshzx.zeta.core.modelName
 import com.dzshzx.zeta.core.readableModelId
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
@@ -77,12 +77,10 @@ private fun rememberDefaultsWriter(
                     else if (backend in hub.backends) hub.refreshClaudeDefaults(backend, harness)
                 }
                 .onFailure {
-                    Toast.makeText(
-                            context,
-                            Strings.settingsDefaultsChangeFailed(it.problem()),
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
+                    context.showToast(
+                        Strings.settingsDefaultsChangeFailed(it.problem()),
+                        long = true,
+                    )
                 }
         }
     }

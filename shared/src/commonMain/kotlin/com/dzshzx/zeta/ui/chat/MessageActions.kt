@@ -139,7 +139,9 @@ class MessageActions(
                     }
                 if (editing !== turn) return@launch
                 draft.attachments.addAll(draft.putBackImages(restored.filterNotNull()))
-                if (restored.any { it == null }) toast(Strings.composerImagesNotRestored())
+                if (restored.any { it == null }) {
+                    toast(Strings.composerImagesNotRestored(), long = true)
+                }
             }
     }
 
@@ -201,8 +203,8 @@ class MessageActions(
     /** 从这一轮之后分支（conv.fork 认这一轮里的任何一项）。 */
     fun branch(turn: Turn) = hub.branch(turn.user.id)
 
-    private fun toast(text: String) {
-        hub.platform.toast(text)
+    private fun toast(text: String, long: Boolean = false) {
+        hub.platform.toast(text, long)
     }
 }
 

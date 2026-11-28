@@ -3,12 +3,12 @@ package com.dzshzx.zeta.ui.chat
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.voice.SpeechInput
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
@@ -49,7 +49,7 @@ internal fun rememberSpeechTalk(): TalkInput? {
     val permission =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             val text = if (granted) Strings.chatHoldToTalkReady() else Strings.chatNoMicPermission()
-            Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            context.showToast(text, long = !granted)
         }
     return remember {
         SpeechTalk(SpeechInput(context), context) {

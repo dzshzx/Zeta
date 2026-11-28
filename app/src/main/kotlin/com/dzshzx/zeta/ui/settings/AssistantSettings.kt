@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.settings
 
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -20,6 +19,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -183,13 +183,9 @@ private fun DefaultAssistantPreference(current: AssistantOwner?) {
             )
         },
         onClick = {
-            if (!AssistantRole.openSettings(context))
-                Toast.makeText(
-                        context,
-                        Strings.settingsAssistantCantOpenSettings(),
-                        Toast.LENGTH_SHORT,
-                    )
-                    .show()
+            if (!AssistantRole.openSettings(context)) {
+                context.showToast(Strings.settingsAssistantCantOpenSettings(), long = true)
+            }
         },
     )
 }

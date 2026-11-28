@@ -4,7 +4,6 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -17,6 +16,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.discardDocument
 import com.dzshzx.zeta.ui.app.writeText
@@ -54,12 +54,10 @@ internal fun rememberAndroidSessionExporter(
                     withContext(Dispatchers.IO) {
                         saveExport(context, hub, savingBackend, sessions, uri)
                     }
-                Toast.makeText(
-                        context,
-                        exportedMessage(saved, sessions.size),
-                        if (saved == sessions.size) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-                    )
-                    .show()
+                context.showToast(
+                    exportedMessage(saved, sessions.size),
+                    long = saved != sessions.size,
+                )
             }
         }
     fun launch(sessions: List<SessionSummary>, batch: Boolean) {
@@ -99,10 +97,9 @@ private fun saveExport(
 private suspend fun shareExport(context: Context, hub: ConversationHub, session: SessionSummary) {
     val exported = withContext(Dispatchers.IO) { exportMarkdown(hub, session.backend, session.id) }
     when {
-        exported == null ->
-            Toast.makeText(context, Strings.sidebarExportFailed(), Toast.LENGTH_LONG).show()
+        exported == null -> context.showToast(Strings.sidebarExportFailed(), long = true)
         exported.markdown.length > MaxShareChars ->
-            Toast.makeText(context, Strings.sidebarShareTooLong(), Toast.LENGTH_LONG).show()
+            context.showToast(Strings.sidebarShareTooLong(), long = true)
         else -> {
             val send =
                 Intent(Intent.ACTION_SEND)
@@ -112,9 +109,7 @@ private suspend fun shareExport(context: Context, hub: ConversationHub, session:
             val chooser = Intent.createChooser(send, Strings.sidebarShareChooser())
             if (context !is Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             runCatching { context.startActivity(chooser) }
-                .onFailure {
-                    Toast.makeText(context, Strings.sidebarExportFailed(), Toast.LENGTH_LONG).show()
-                }
+                .onFailure { context.showToast(Strings.sidebarExportFailed(), long = true) }
         }
     }
 }

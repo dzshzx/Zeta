@@ -20,7 +20,7 @@ class HoldToTalkShots : ShotTest() {
 
                 override fun cancel() = Unit
             }
-        return HoldToTalk(input) {}.also { it.cancelling = cancelling }
+        return HoldToTalk(input) { _, _ -> }.also { it.cancelling = cancelling }
     }
 
     @Test fun idle() = shootComposer("hold-to-talk-idle", voice = voice(SpeechState()))

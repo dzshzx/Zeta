@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import android.content.Context
 import android.view.WindowInsetsController
 import android.view.WindowManager
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
@@ -14,6 +13,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import com.dzshzx.zeta.core.ImageExport
 import com.dzshzx.zeta.core.saveToGallery
 import com.dzshzx.zeta.core.share
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.writeShareFile
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.findActivity
@@ -45,12 +45,10 @@ internal fun rememberPhoneImageExporter(): ImageExporter {
 /** 存进相册，成没成都提示一句。 */
 private fun CoroutineScope.saveImage(context: Context, image: ImageExport) = launch {
     val saved = withContext(Dispatchers.IO) { image.saveToGallery(context) }
-    Toast.makeText(
-            context,
-            if (saved) Strings.chatSavedToGallery() else Strings.chatSaveFailed(),
-            Toast.LENGTH_SHORT,
-        )
-        .show()
+    context.showToast(
+        if (saved) Strings.chatSavedToGallery() else Strings.chatSaveFailed(),
+        long = !saved,
+    )
 }
 
 /** 写好要分享的文件，打开系统分享面板；没成提示一句。 */
@@ -58,7 +56,7 @@ private fun CoroutineScope.shareImage(context: Context, image: ImageExport) = la
     val file =
         withContext(Dispatchers.IO) { runCatching { image.writeShareFile(context) }.getOrNull() }
     val shared = file != null && image.share(context.findActivity() ?: context, file)
-    if (!shared) Toast.makeText(context, Strings.chatShareFailed(), Toast.LENGTH_SHORT).show()
+    if (!shared) context.showToast(Strings.chatShareFailed(), long = true)
 }
 
 /** 看图窗口铺进刘海区域，系统栏图标用浅色，不压暗后面，也不放系统的窗口动画（进出由 [ImageViewer] 自己淡入淡出）。 */
