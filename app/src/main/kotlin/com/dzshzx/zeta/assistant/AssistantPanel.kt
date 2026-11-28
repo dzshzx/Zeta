@@ -8,11 +8,13 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -52,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -691,10 +694,8 @@ private fun ColumnScope.ReplyArea(
     LaunchedEffect(Unit) {
         reveal.animateTo(1f, tween(210, delayMillis = 45, easing = MiuixEnterEasing))
     }
-    // 一直跟到底：流式回答、面板长高、新的一问都跟着
-    LaunchedEffect(view.entries.size, view.answerLength, scroll.maxValue) {
-        if (view.busy) scroll.scrollTo(scroll.maxValue)
-    }
+    val questionCount = remember(view.entries) { view.entries.count { it is ReplyEntry.Question } }
+    FollowReplyBottom(scroll = scroll, busy = view.busy, questionCount = questionCount)
     Column(
         modifier =
             Modifier.weight(1f).fillMaxWidth().sheetDrag(sheet, scroll, onRelease).graphicsLayer {
@@ -721,6 +722,42 @@ private fun ColumnScope.ReplyArea(
             TextAction(Strings.assistantContinueInZeta(), MiuixTheme.colorScheme.primary, onOpen)
         }
     }
+}
+
+/** 回答区贴底跟随：在最底部时随流式输出跟底；用户手动拖动离开底部后暂停，拖回或滚停在底部、或发出新问题时恢复。 */
+@Composable
+private fun FollowReplyBottom(scroll: ScrollState, busy: Boolean, questionCount: Int) {
+    var following by remember(scroll) { mutableStateOf(true) }
+    LaunchedEffect(questionCount) { following = true }
+    LaunchedEffect(scroll) {
+        launch { watchReplyDrags(scroll) { following = it } }
+        launch { watchReplySettled(scroll) { following = true } }
+    }
+    LaunchedEffect(scroll, following, busy) {
+        if (following && busy) {
+            snapshotFlow { scroll.maxValue }
+                .collect { max ->
+                    if (max > scroll.value) scroll.scrollTo(max)
+                }
+        }
+    }
+}
+
+private suspend fun watchReplyDrags(scroll: ScrollState, onChange: (Boolean) -> Unit) {
+    scroll.interactionSource.interactions.collect { interaction ->
+        when (interaction) {
+            is DragInteraction.Start -> onChange(false)
+            is DragInteraction.Stop,
+            is DragInteraction.Cancel -> if (!scroll.canScrollForward) onChange(true)
+        }
+    }
+}
+
+private suspend fun watchReplySettled(scroll: ScrollState, onAtEnd: () -> Unit) {
+    snapshotFlow {
+        scroll.isScrollInProgress to (!scroll.canScrollForward && scroll.canScrollBackward)
+    }
+        .collect { (scrolling, atEnd) -> if (!scrolling && atEnd) onAtEnd() }
 }
 
 /** 还没发时带上的屏幕：一个靠左的浮起胶囊，左边缩略图，中间应用名，右边去掉或带上。 */
