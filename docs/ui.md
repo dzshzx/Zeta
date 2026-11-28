@@ -98,6 +98,7 @@ Miuix 没有的才在 `ui/components/miuix` 补，页面文件里不各写一份
 | 输入框 | 编辑页里一项一项填的用 `FieldGroup(title, footer) { TextField(…) }`（照 Eta 的角色编辑页：小标题，输入框直接放在页面上、不套卡片），对话框里带标题的 `DialogTextField`，其他用 Zeta 的 `TextField` |
 | 确认、告知、单行输入 | `ConfirmDialog`（危险操作 `destructive = true`，确认键画成红色；要区分「拒绝」和「随手关掉」给 `onCancel`）、`NoticeDialog`、`TextInputDialog` |
 | 自定义对话框 | `PageDialog(customContent = { 内容，左右留 DialogContentPadding }) { DialogButtonBar(…) }`，主操作 `DialogButtonBarAction(…, recommended = true)` |
+| 底部弹层（如聊天页的 MCP 服务器面板 `ui/chat/McpSheet.kt`） | Miuix 的 `GlassBottomSheet(backdrop = LocalPageBackdrop.current, title, endAction)`，放在页面的 Scaffold 里（和对话框一样）；组内的行装进 `GlassCard`，标题右边的文字按钮用 `TopBarTextButton`（外面给 `LocalInGlassTopBar provides true`）。毛玻璃关着时（截图测试）弹层是不透明底，浅色下 `GlassCard` 几乎看不出边 |
 | 「更多」菜单 | 顶栏 `TopBarMoreMenu(entries)`，列表行 `RowMoreMenu(说明, entries)`；别的图标点开菜单（如侧栏的排序）用 `IconMenuButton(图标, 说明, entries)` |
 | 长按菜单 | `LongPressMenu(entries) { 内容 }` |
 | 菜单项、挂在别的元素上的菜单 | `MenuItem(文字, 图标, onClick)`，删除这类 `alert = true`；`Box { 元素; AnchoredMenu(show, entries, onDismiss) }`，元素和菜单同在一个 `Box` 里；对齐由锚定、调用方不选：图标按钮（`IconMenuButton`、`RowMoreMenu`）和比菜单宽的锚（整行、整段内容）和它右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；锚是整行、拿不到 `Box` 时用 `GlassMenu(show, entries, anchorBounds, onDismiss)` |

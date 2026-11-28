@@ -16978,9 +16978,9 @@ object Strings {
     /**
      * 「启动项」
      *
-     * Antigravity 新对话输入栏启动项按钮。
+     * 新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。
      */
-    fun composerAgyLaunch(): String = catalog.say("composerAgyLaunch")
+    fun composerLaunch(): String = catalog.say("composerLaunch")
 
     /**
      * 「Antigravity 启动选项」
@@ -16992,9 +16992,9 @@ object Strings {
     /**
      * 「可选子代理名称」
      *
-     * --agent 输入框占位。
+     * 启动选项弹窗里 --agent 输入框的占位。
      */
-    fun composerAgyAgentPlaceholder(): String = catalog.say("composerAgyAgentPlaceholder")
+    fun composerLaunchAgentPlaceholder(): String = catalog.say("composerLaunchAgentPlaceholder")
 
     /**
      * 「产物 ({count})」
@@ -17023,4 +17023,228 @@ object Strings {
      * 后台任务页 Antigravity Swarm 分组标题。
      */
     fun tasksSwarmTitle(): String = catalog.say("tasksSwarmTitle")
+
+    /**
+     * 「Claude Code 启动选项」
+     *
+     * Claude Code 新对话启动选项弹窗标题。
+     */
+    fun composerClaudeLaunchTitle(): String = catalog.say("composerClaudeLaunchTitle")
+
+    /**
+     * 「子代理（--agent）」
+     *
+     * 启动选项弹窗里 --agent 输入框上的标题。
+     */
+    fun composerLaunchAgent(): String = catalog.say("composerLaunchAgent")
+
+    /**
+     * 「附加目录（--add-dir，每行一个）」
+     *
+     * 启动选项弹窗里 --add-dir 输入框上的标题。
+     */
+    fun composerLaunchDirs(): String = catalog.say("composerLaunchDirs")
+
+    /**
+     * 「Antigravity 对话这里另有「终端沙箱」开关。」
+     *
+     * Claude Code 对话的启动选项弹窗底部说明：没有终端沙箱开关。
+     */
+    fun composerLaunchSandboxNote(): String = catalog.say("composerLaunchSandboxNote")
+
+    /**
+     * 「MCP 服务器」
+     *
+     * 聊天页「更多」菜单的一项，也是 MCP 服务器面板的标题（只在 Claude Code 对话里）。
+     */
+    fun chatMcpServers(): String = catalog.say("chatMcpServers")
+
+    /**
+     * 「刷新」
+     *
+     * MCP 服务器面板右上的按钮，以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。
+     */
+    fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
+
+    /**
+     * 「只对这个对话生效；要长期增删服务器，去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。」
+     *
+     * MCP 服务器面板标题下的说明。
+     */
+    fun chatMcpHint(): String = catalog.say("chatMcpHint")
+
+    /**
+     * 「这个对话没有连着 MCP 服务器」
+     *
+     * MCP 服务器面板：一台服务器也没有时。
+     */
+    fun chatMcpEmpty(): String = catalog.say("chatMcpEmpty")
+
+    /**
+     * 「正在读取服务器状态…」
+     *
+     * MCP 服务器面板：第一次取状态还没回来时（可能要起 Claude Code 进程，要几秒）。
+     */
+    fun chatMcpLoading(): String = catalog.say("chatMcpLoading")
+
+    /**
+     * 「已连接」
+     *
+     * MCP 服务器面板一行的小字：状态是已连接。
+     */
+    fun chatMcpConnected(): String = catalog.say("chatMcpConnected")
+
+    /**
+     * 「已关闭」
+     *
+     * MCP 服务器面板一行的小字：在这个对话里关掉了。
+     */
+    fun chatMcpDisabled(): String = catalog.say("chatMcpDisabled")
+
+    /**
+     * 「需要登录」
+     *
+     * MCP 服务器面板一行的小字：要 OAuth 登录。
+     */
+    fun chatMcpNeedsAuth(): String = catalog.say("chatMcpNeedsAuth")
+
+    /**
+     * 「连接中」
+     *
+     * MCP 服务器面板一行的小字：还在连。
+     */
+    fun chatMcpPending(): String = catalog.say("chatMcpPending")
+
+    /**
+     * 「连接失败」
+     *
+     * MCP 服务器面板一行的小字：出错而 Claude Code 没给原因时。
+     */
+    fun chatMcpFailed(): String = catalog.say("chatMcpFailed")
+
+    /**
+     * 「{count} 个工具」
+     *
+     * MCP 服务器面板一行的小字：连着时提供几个工具。
+     */
+    fun chatMcpToolCount(count: Int): String = catalog.say("chatMcpToolCount", mapOf("count" to count))
+
+    /**
+     * 「用户级」
+     *
+     * MCP 服务器面板一行的小字：配置在用户设置里（所有项目）。
+     */
+    fun chatMcpScopeUser(): String = catalog.say("chatMcpScopeUser")
+
+    /**
+     * 「项目级」
+     *
+     * MCP 服务器面板一行的小字：配置在项目的 .mcp.json 里。
+     */
+    fun chatMcpScopeProject(): String = catalog.say("chatMcpScopeProject")
+
+    /**
+     * 「仅此项目」
+     *
+     * MCP 服务器面板一行的小字：配置在 ~/.claude.json 里只给这个项目的那份。
+     */
+    fun chatMcpScopeLocal(): String = catalog.say("chatMcpScopeLocal")
+
+    /**
+     * 「手机工具」
+     *
+     * MCP 服务器面板里 Zeta 挂的手机工具 phone 那一行的小字。
+     */
+    fun chatMcpPhoneTools(): String = catalog.say("chatMcpPhoneTools")
+
+    /**
+     * 「Zeta 提供」
+     *
+     * MCP 服务器面板里 Zeta 自己挂进进程的服务器那一行的小字。
+     */
+    fun chatMcpByZeta(): String = catalog.say("chatMcpByZeta")
+
+    /**
+     * 「登录」
+     *
+     * MCP 服务器面板一行右侧的按钮：服务器要 OAuth 登录。
+     */
+    fun chatMcpLogin(): String = catalog.say("chatMcpLogin")
+
+    /**
+     * 「重连」
+     *
+     * MCP 服务器面板一行右侧的按钮：连接出错时重连。
+     */
+    fun chatMcpReconnect(): String = catalog.say("chatMcpReconnect")
+
+    /**
+     * 「退出登录」
+     *
+     * MCP 服务器面板里长按已连接的远程服务器弹出的菜单项：清掉它的登录。
+     */
+    fun chatMcpLogout(): String = catalog.say("chatMcpLogout")
+
+    /**
+     * 「登录 {name}」
+     *
+     * MCP 服务器面板登录视图的标题，name 是服务器名。
+     */
+    fun chatMcpLoginTitle(name: String): String = catalog.say("chatMcpLoginTitle", mapOf("name" to name))
+
+    /**
+     * 「已在浏览器打开登录页（没打开就点下面的按钮）」
+     *
+     * MCP 登录视图的第一步说明。
+     */
+    fun chatMcpLoginStep1(): String = catalog.say("chatMcpLoginStep1")
+
+    /**
+     * 「登录并同意授权」
+     *
+     * MCP 登录视图的第二步说明。
+     */
+    fun chatMcpLoginStep2(): String = catalog.say("chatMcpLoginStep2")
+
+    /**
+     * 「浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里」
+     *
+     * MCP 登录视图的第三步说明：把 OAuth 回调网址粘回来。
+     */
+    fun chatMcpLoginStep3(): String = catalog.say("chatMcpLoginStep3")
+
+    /**
+     * 「在浏览器里登录完成后，回来点刷新」
+     *
+     * MCP 登录视图：不用粘贴网址的登录（claude.ai 连接器）时唯一的说明。
+     */
+    fun chatMcpLoginNoCallback(): String = catalog.say("chatMcpLoginNoCallback")
+
+    /**
+     * 「再次打开登录页」
+     *
+     * MCP 登录视图的按钮：再用浏览器打开登录页。
+     */
+    fun chatMcpLoginReopen(): String = catalog.say("chatMcpLoginReopen")
+
+    /**
+     * 「复制登录网址」
+     *
+     * MCP 登录视图的按钮：把登录页网址复制到剪贴板。
+     */
+    fun chatMcpLoginCopy(): String = catalog.say("chatMcpLoginCopy")
+
+    /**
+     * 「粘贴地址栏里的整段网址」
+     *
+     * MCP 登录视图输入框里的提示。
+     */
+    fun chatMcpLoginPaste(): String = catalog.say("chatMcpLoginPaste")
+
+    /**
+     * 「提交」
+     *
+     * MCP 登录视图的主按钮：交回粘贴的网址。
+     */
+    fun chatMcpLoginSubmit(): String = catalog.say("chatMcpLoginSubmit")
 }

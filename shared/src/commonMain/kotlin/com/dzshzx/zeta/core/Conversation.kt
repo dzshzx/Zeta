@@ -697,12 +697,15 @@ class Conversation(
         choose(choices.copy(harness = normalized, model = "")) { it.setHarness(normalized) }
     }
 
-    val agyAgent: String
+    /** 新对话的启动项 `--agent`（两种工具都有）；没设时为空。 */
+    val launchAgent: String
         get() = state.agent.orEmpty()
 
-    val agyExtraDirs: List<String>
+    /** 新对话的启动项 `--add-dir`（两种工具都有）。 */
+    val launchExtraDirs: List<String>
         get() = state.extraDirs
 
+    /** Antigravity 新对话的启动项 `--sandbox`。 */
     val agySandbox: Boolean
         get() = state.sandbox
 
@@ -712,14 +715,37 @@ class Conversation(
     val swarm: com.dzshzx.zeta.core.conv.SwarmState?
         get() = state.swarm
 
-    fun setAgyLaunch(agent: String, dirs: List<String>, sandbox: Boolean) {
-        val target = core ?: return
-        kotlin.concurrent.thread(isDaemon = true, name = "agy-launch") {
-            runCatching {
-                target.setAgent(agent)
-                target.setExtraDirs(dirs)
-                target.setSandbox(sandbox)
+    /**
+     * 设新对话的启动项（对话开始前才行，之后核心答 errLaunchLocked，原因提示在列表末尾）。[sandbox] 只有 Antigravity 有，Claude Code 对话传
+     * null，不发 conv.set_sandbox。
+     */
+    fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) = call {
+        it.setAgent(agent)
+        it.setExtraDirs(dirs)
+        if (sandbox != null) it.setSandbox(sandbox)
+    }
+
+    /**
+     * 管理 MCP 服务器（conv.mcp_*）用的核心对话：还没打开时在请求队列上打开，阻塞到打开好；打不开时抛出原因。 MCP 请求本身要等得久（最多两分多钟），调用方在自己的线程上发，
+     * 不占这个对话的请求队列。别在主线程上调。
+     */
+    fun mcpTarget(): com.dzshzx.zeta.core.conv.CoreConversation {
+        core?.let {
+            return it
+        }
+        val opened =
+            java.util.concurrent.CompletableFuture<com.dzshzx.zeta.core.conv.CoreConversation>()
+        enqueue {
+            try {
+                opened.complete(open())
+            } catch (e: Exception) {
+                opened.completeExceptionally(e)
             }
+        }
+        return try {
+            opened.get()
+        } catch (e: java.util.concurrent.ExecutionException) {
+            throw e.cause ?: e
         }
     }
 

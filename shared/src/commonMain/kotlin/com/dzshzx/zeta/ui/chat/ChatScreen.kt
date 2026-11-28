@@ -74,6 +74,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.Occupant
@@ -176,6 +177,10 @@ fun ChatScreen(
         if (usable) hub.refreshClaudeDefaults(conversation.backend, conversation.harness)
     }
     val pageBackdrop = rememberPageBackdrop()
+    // MCP 服务器面板：只在 Claude Code 对话里有，换对话时连状态一起换
+    var viewingMcp by remember(conversation) { mutableStateOf(false) }
+    val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
+    val mcpAvailable = usable && conversation.harness == Harnesses.CLAUDE
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
     Scaffold(
@@ -210,6 +215,7 @@ fun ChatScreen(
                             },
                     onOpenSettings = onOpenSettings,
                     onFind = find::open.takeIf { usable && conversation.hasItems },
+                    onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
                 )
             }
         },
@@ -274,6 +280,11 @@ fun ChatScreen(
                     },
                     onDismissRequest = { endSummary = null },
                 )
+                McpSheet(
+                    show = viewingMcp && mcpAvailable,
+                    state = mcp,
+                    onDismissRequest = { viewingMcp = false },
+                )
             }
         }
     }
@@ -301,6 +312,8 @@ private fun ChatTopBar(
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
+    onMcp: (() -> Unit)?,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
     Box {
@@ -322,6 +335,7 @@ private fun ChatTopBar(
                         onEnd = onEnd,
                         onOpenSettings = onOpenSettings,
                         onFind = onFind,
+                        onMcp = onMcp,
                     )
                 },
             )
@@ -888,7 +902,7 @@ private fun ConversationInput(
                     allowed = allowedEfforts,
                     onChange = conversation::chooseEffort,
                 )
-                AgyLaunchChip(conversation)
+                LaunchChip(conversation)
                 ArtifactsChip(conversation)
                 UsageButton(conversation.usage, onClick = { viewingUsage = true })
             },
@@ -1107,13 +1121,14 @@ private fun ChatHeader(conversation: Conversation, host: String?, models: List<M
     }
 }
 
-/** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、设置。 */
+/** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、MCP 服务器（只在 Claude Code 对话里）、设置。 */
 @Composable
 private fun OverflowMenu(
     onNewChat: () -> Unit,
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    onMcp: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -1126,7 +1141,7 @@ private fun OverflowMenu(
         // 菜单放在按钮下边，不盖住顶栏的标题（Miuix 的玻璃菜单默认从按钮的顶边往下展开）
         GlassMenu(
             show = expanded,
-            entries = overflowEntries(onNewChat, onEnd, onOpenSettings, onFind),
+            entries = overflowEntries(onNewChat, onEnd, onOpenSettings, onFind, onMcp),
             anchor = menuAnchorLayer(),
             onDismiss = { expanded = false },
             gapBelow = OverflowMenuGap,
@@ -1142,11 +1157,12 @@ private fun overflowEntries(
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    onMcp: (() -> Unit)?,
 ): List<MenuEntry> =
     listOf(
         MenuEntry(
             items =
-                listOf(
+                listOfNotNull(
                     MenuItem(Strings.chatNewChat(), ZetaIcons.NewChat, onNewChat),
                     MenuItem(
                         Strings.chatEndChat(),
@@ -1160,6 +1176,7 @@ private fun overflowEntries(
                         { onFind?.invoke() },
                         enabled = onFind != null,
                     ),
+                    onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     MenuItem(Strings.chatSettings(), MiuixIcons.Settings, onOpenSettings),
                 ),
         ),

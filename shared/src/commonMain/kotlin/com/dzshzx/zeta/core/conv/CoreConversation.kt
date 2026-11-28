@@ -583,6 +583,36 @@ internal constructor(
     /** 借这个对话开着的进程问一次订阅额度，返回应答里的 response 原样（交给 quota.usage）。 */
     fun quota(): JsonElement? = request("conv.quota")
 
+    // ---- 管理 MCP 服务器（只对这个进程生效，不改配置文件；还没起进程时核心先起一个）
+
+    /** 这个对话的进程连着的 MCP 服务器。 */
+    fun mcpStatus(): List<McpServer> = mcpServers("conv.mcp_status", emptyMap())
+
+    /** 开关一台服务器，返回新的整份状态。 */
+    fun mcpToggle(name: String, enabled: Boolean): List<McpServer> =
+        mcpServers("conv.mcp_toggle", serverParams(name) + ("enabled" to JsonPrimitive(enabled)))
+
+    /** 重连一台服务器，返回新的整份状态。 */
+    fun mcpReconnect(name: String): List<McpServer> =
+        mcpServers("conv.mcp_reconnect", serverParams(name))
+
+    /** 清掉一台服务器的登录，返回新的整份状态。 */
+    fun mcpLogout(name: String): List<McpServer> = mcpServers("conv.mcp_logout", serverParams(name))
+
+    /** 登录一台要 OAuth 的服务器：要用户去浏览器登录时带登录网址，不用时带新状态。 */
+    fun mcpLogin(name: String): McpLogin =
+        mcpLoginOf(request("conv.mcp_login", serverParams(name), MCP_TIMEOUT_MS) as? JsonObject)
+
+    /** 交回登录后浏览器最后跳到的网址，返回新的整份状态；网址不对时抛 [ServeError]，这次登录还等着。 */
+    fun mcpLoginCallback(name: String, callbackUrl: String): List<McpServer> =
+        mcpServers(
+            "conv.mcp_login_callback",
+            serverParams(name) + ("callback_url" to JsonPrimitive(callbackUrl)),
+        )
+
+    private fun mcpServers(method: String, params: Map<String, JsonElement>): List<McpServer> =
+        mcpServersOf(request(method, params, MCP_TIMEOUT_MS) as? JsonObject)
+
     /** 开始（[watch] 为真）或停止看一个子代理（[toolUseId] 是发起它的 Agent 调用），变化经 [ConvListener.subagent] 交来。 */
     fun watchSubagent(toolUseId: String, watch: Boolean) {
         synchronized(client.lock) {
@@ -604,6 +634,12 @@ internal constructor(
         /** 载入更早的一页最多等多久；载完剩下的全部（对话内查找）可能要读整份很长的记录，另给长些。 */
         const val PAGE_TIMEOUT_MS = 60_000L
         const val REST_TIMEOUT_MS = 10 * 60_000L
+
+        /** 管理 MCP 服务器的请求最多等多久：核心等 Claude Code 最多 2 分钟，这边多留 10 秒收它的出错应答。 */
+        const val MCP_TIMEOUT_MS = 130_000L
+
+        fun serverParams(name: String): Map<String, JsonElement> =
+            mapOf("name" to JsonPrimitive(name))
 
         fun valueParams(value: String?): Map<String, JsonElement> =
             mapOf("value" to (value?.let(::JsonPrimitive) ?: JsonNull))
