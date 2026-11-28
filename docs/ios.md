@@ -71,7 +71,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `composer.remove`、`composer.problems` | `id`；无 | 移除一个待发的附件（在传的取消；这份草稿自己传好的那份从设备上删掉）；清掉没收进来的原因 |
 | `composer.harness` | `value`（`"claude"` \| `"agy"`） | 切换当前尚未开始的新对话所用的工具 |
 | `composer.set_agent`、`composer.set_extra_dirs`、`composer.set_sandbox` | `value`；`dirs`；`sandbox` | 新对话的启动项 `--agent`、`--add-dir`（两种工具都有）、`--sandbox`（只有 Antigravity，Claude 对话不发） |
-| `chat.mcp_status` | | 聊天页对话的进程连着的 MCP 服务器 `{servers: [{name, status, error, transport, scope, version, tools}]}`（核心的 `conv.mcp_status`，还没起进程时核心起一个）；阻塞，最多 `chat.MCPTimeout` |
+| `chat.mcp_status` | | 聊天页对话的进程连着的 MCP 服务器 `{servers: [{name, status, action, can_logout, builtin, summary}]}`（核心的 `conv.mcp_status`，每行给什么操作、能不能退出登录、是不是 Zeta 自己挂的、小字都由核心定好；还没起进程时核心起一个）；阻塞，最多 `chat.MCPTimeout` |
 | `chat.mcp_toggle`、`chat.mcp_reconnect`、`chat.mcp_logout` | `name`（`toggle` 另有 `enabled`） | 只对这个对话开关、重连、退出登录，答之后的整份状态（同 `chat.mcp_status`）；阻塞，同上 |
 | `chat.mcp_login`、`chat.mcp_login_callback` | `name`（`callback` 另有 `callback_url`） | 开始登录：`{auth_url, callback_expected, servers?}`，`auth_url` 空时已连好、`servers` 是新状态；交回浏览器最后的网址，答整份状态。出错的文字核心已按语言写好，照原样显示；阻塞，同上 |
 | `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式 |
@@ -118,7 +118,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - 公式（`Views/Chat/MathView.swift`）：先经 `math.source` 认出哪些 $ 是公式（规则同桌面版、手机版，排除金额）；块公式（行首的 `$$…$$`、`\[…\]` 和 `math` 代码块）居中、宽过一行时横着滚，行内的 `\(…\)` 跟着文字折行、基线对上四周的字。排版经 `math` 由核心做，Swift 照绘制清单用 KaTeX 字体（`math.fonts`，Core Text 直接用，不注册进系统）画成图；没写 `\color` 的公式画成模板图，跟着前景色。字号同桌面版：块公式是正文的 17/16，行内的是 1.06 倍。排好之前、排不出时照原文显示。
 - 条目：工作组是一张折叠卡，思考显示想了几秒，改文件的工具画红绿对比（`clipped` 时注明只显示了一部分）；另一个会话发来的消息注明来自哪个会话。图片（工具结果里的、随消息发的、回答里引用的）经 `image` 取，按 `cacheKey` 只取一次；网络图片等点一下才下载，设置里开了自动加载（`chat.auto_images`）时直接下载。点图看大图：缩放、拖动、双击复原、保存到相册、分享。
 - 长按消息：复制、收藏为常用指令、改写、还原代码、删除这一轮；一轮的最后一项上还有重新生成、删除这一轮、从这里分支（这一轮在进行时不出现，`can_rewind` 为假时变灰）。重新生成、删除、还原代码先确认，确认框里先问 `codechanges`。改写时原消息里的图列在编辑框上面，能去掉不要的，发送时取回留下的一起带上（去掉的图是附件文件的缩小图时，那个文件也不带），取不回来的不带并说一声。
-- 工具栏「更多」里的「MCP 服务器」（只在 Claude Code 对话里）：底部弹层（`Views/Chat/McpPanel.swift`）列出这个对话的进程连着的服务器，按状态给开关、「登录」或「重连」，连着的 http、sse 服务器长按能退出登录，都只对这个对话生效；点「登录」后用 `openURL` 打开登录页，弹层换成登录视图（再次打开、复制登录网址，粘贴浏览器最后跳到的 localhost 网址后提交）。
+- 工具栏「更多」里的「MCP 服务器」（只在 Claude Code 对话里）：底部弹层（`Views/Chat/McpPanel.swift`）列出这个对话的进程连着的服务器，状态点按 `status` 画，小字照 `summary` 显示，右边照 `action` 给开关、「登录」或「重连」，`can_logout` 的长按能退出登录，`builtin` 的放最后一组，都只对这个对话生效；点「登录」后用 `openURL` 打开登录页，弹层换成登录视图（再次打开、复制登录网址，粘贴浏览器最后跳到的 localhost 网址后提交）。
 - 工具栏的放大镜在对话内查找：按条目的文字（工作组按各步的文字）找，上一个、下一个滚到那一项并铺底色。
 - 会话在别处运行时，输入栏上方是接管卡片（照 `chat.occupant` 说那边在哪、在做什么，能接管时点「接管」）。
 - 往上翻到顶自动载入更早的；离开底部时右下角有回到底部。

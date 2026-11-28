@@ -37,12 +37,11 @@ struct LaunchButton: View {
                 dirsRaw: (composer.extraDirs ?? []).joined(separator: "\n"),
                 sandbox: composer.sandbox ?? false
             ) { agent, dirs, sandbox in
-                let agy = isAgy
                 Task {
                     _ = try? await model.request("composer.set_agent", ["value": agent], as: Ignored.self)
                     _ = try? await model.request("composer.set_extra_dirs", ["dirs": dirs], as: Ignored.self)
                     // 沙箱只给 Antigravity：Claude 对话发了核心答 errSandboxAgyOnly
-                    if agy {
+                    if isAgy {
                         _ = try? await model.request("composer.set_sandbox", ["sandbox": sandbox], as: Ignored.self)
                     }
                 }

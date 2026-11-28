@@ -5,16 +5,23 @@ import Foundation
 
 struct ConvMcpServer: Decodable, Sendable, Identifiable {
     let name: String
-    /// Claude Code 原值：connected、failed、needs-auth、pending、disabled。
+    /// Claude Code 原值：connected、failed、needs-auth、pending、disabled；只用来画状态点、定开关开没开。
     let status: String
-    let error: String?
-    let transport: String?
-    let scope: String?
-    let tools: [String]?
+    /// 这一行给的操作：toggle、login、reconnect；没有操作时省掉。
+    let action: String?
+    /// 能退出登录（chat.mcp_logout）。
+    let canLogout: Bool?
+    /// Zeta 自己挂的（如手机工具），放最后一组，不给操作。
+    let builtin: Bool?
+    /// 那一行的小字，核心已按界面语言写好（出错时是 Claude Code 原文），照原样显示。
+    let summary: String
 
     var id: String { name }
-    /// Zeta 自己挂的（transport 为 sdk），不给操作。
-    var builtIn: Bool { transport == "sdk" }
+
+    enum CodingKeys: String, CodingKey {
+        case name, status, action, builtin, summary
+        case canLogout = "can_logout"
+    }
 }
 
 struct ConvMcpStatus: Decodable, Sendable {
