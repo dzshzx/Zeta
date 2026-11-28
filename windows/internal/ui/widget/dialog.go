@@ -59,11 +59,14 @@ func DialogTitle(c *ui.Context, title, message string) {
 }
 
 // Dialog 在 *open 为真时显示一个对话框面板，内容由 fn 排（标题用 DialogTitle，按钮用 Actions 或 ButtonBar）。
-func Dialog(c *ui.Context, open *bool, fn func()) {
+func Dialog(c *ui.Context, open *bool, fn func()) { WideDialog(c, open, DialogWidth, fn) }
+
+// WideDialog 同 Dialog，宽 width（放列表的面板这类，比一般的对话框宽）。
+func WideDialog(c *ui.Context, open *bool, width float32, fn func()) {
 	k := Of(c)
 	ui.DialogBase(c, open, func(backdrop, panel ui.Element) {
 		backdrop.Background(k.Mask)
-		Surface{Shape: ShapeDialog, Fill: k.Dialog}.Paint(panel).Width(DialogWidth).Clip().
+		Surface{Shape: ShapeDialog, Fill: k.Dialog}.Paint(panel).Width(width).Clip().
 			Shadow(0, 12, 48, 0, popupShadow(k)).Children(fn)
 	})
 }
