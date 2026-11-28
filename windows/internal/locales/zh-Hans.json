@@ -6035,7 +6035,7 @@
   "@mcpScopeProject": {
     "description": "同上：项目的 .mcp.json（project）。"
   },
-  "mcpScopeLocal": "本地",
+  "mcpScopeLocal": "仅此项目",
   "@mcpScopeLocal": {
     "description": "同上：只对这个项目、只给自己（local）。"
   },

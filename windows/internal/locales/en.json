@@ -1097,7 +1097,7 @@
   "mcpTools": "{count, plural, one {# tool} other {# tools}}",
   "mcpScopeUser": "User",
   "mcpScopeProject": "Project",
-  "mcpScopeLocal": "Local",
+  "mcpScopeLocal": "This project only",
   "mcpPhoneTools": "Phone tools",
   "mcpByZeta": "Provided by Zeta",
   "mcpLogin": "Sign in",
