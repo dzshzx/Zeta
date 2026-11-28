@@ -46,7 +46,7 @@ struct ComposerView: View {
                         HarnessMenu(harness: chat.harness)
                     }
                     if let state, state.canEditLaunch == true {
-                        AgyLaunchButton(composer: state)
+                        LaunchButton(composer: state, harness: chat.harness)
                     }
                     if let artifacts = chat.artifacts, !artifacts.isEmpty {
                         ArtifactsButton(artifacts: artifacts)

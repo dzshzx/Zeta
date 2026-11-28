@@ -7922,6 +7922,72 @@
     },
     "协同工作板": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Swarm" } } }
+    },
+    "Claude Code 启动选项": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Claude Code Launch Options" } } }
+    },
+    "启用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enabled" } } }
+    },
+    "登录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign In" } } }
+    },
+    "重连": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Reconnect" } } }
+    },
+    "退出登录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign Out" } } }
+    },
+    "已关闭": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Off" } } }
+    },
+    "连接中": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connecting" } } }
+    },
+    "Zeta 提供": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Provided by Zeta" } } }
+    },
+    "只对这个对话生效；要长期增删服务器去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → Claude Code Settings → MCP servers." } } }
+    },
+    "这个对话没有连着 MCP 服务器": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No MCP servers are connected to this conversation" } } }
+    },
+    "登录 %@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign In to %@" } } }
+    },
+    "已在浏览器打开登录页（没打开就点下面的按钮）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The sign-in page is open in your browser (if not, tap the button below)" } } }
+    },
+    "登录并同意授权": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign in and approve access" } } }
+    },
+    "浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "The browser goes to an address starting with localhost. It’s fine if the page doesn’t load: copy the whole address from the address bar and paste it here" } } }
+    },
+    "粘贴浏览器地址栏里的网址": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Paste the address from the browser" } } }
+    },
+    "在浏览器里登录完成后，回来点刷新": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "After signing in in the browser, come back and tap Refresh" } } }
+    },
+    "再次打开登录页": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Open Sign-In Page Again" } } }
+    },
+    "复制登录网址": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Sign-In Link" } } }
+    },
+    "已连接 · %lld 个工具": {
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": { "stringUnit": { "state": "translated", "value": "Connected · %lld tool" } },
+              "other": { "stringUnit": { "state": "translated", "value": "Connected · %lld tools" } }
+            }
+          }
+        }
+      }
     }
   }
 }

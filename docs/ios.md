@@ -41,7 +41,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `key` | | `{public, imported, version}`：在用的那把的公钥（authorized_keys 格式）、是不是导入的、版本名 |
 | `importkey` | `key`、`passphrase` | 换用导入的私钥，答同 `key`，另有 `pem`：去掉密码的 OpenSSH 格式，界面存进钥匙串；认不出、没填密码时出错，不换 |
 | `resetkey` | | 换回 Zeta 自己的密钥，答同 `key` |
-| `state` | | 界面要画的全部（`mobile.State`）：设备、会话列表（每项带 `harness`: `"claude"` \| `"agy"`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
+| `state` | | 界面要画的全部（`mobile.State`）：设备、会话列表（每项带 `harness`: `"claude"` \| `"agy"`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`，`can_edit_launch` 两种工具的新对话都有，同 `can_switch_harness`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
 | `resync` | | 下一次 `state` 整份交聊天页的条目（界面套变化对不上时） |
 | `probe` | `target` | 连一次查到的：`{token, summary, hostname, fingerprint}`；阻塞，最多约 45 秒 |
 | `add` | `token` | 添加探测过的设备 |
@@ -70,6 +70,10 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `composer.attach` | `files`（`[{path}]`） | 收 App 临时目录里选好的文件：传到对话所在的设备上，图片另做缩小图；收不了的原因放进 `composer.problems` |
 | `composer.remove`、`composer.problems` | `id`；无 | 移除一个待发的附件（在传的取消；这份草稿自己传好的那份从设备上删掉）；清掉没收进来的原因 |
 | `composer.harness` | `value`（`"claude"` \| `"agy"`） | 切换当前尚未开始的新对话所用的工具 |
+| `composer.set_agent`、`composer.set_extra_dirs`、`composer.set_sandbox` | `value`；`dirs`；`sandbox` | 新对话的启动项 `--agent`、`--add-dir`（两种工具都有）、`--sandbox`（只有 Antigravity，Claude 对话不发） |
+| `chat.mcp_status` | | 聊天页对话的进程连着的 MCP 服务器 `{servers: [{name, status, error, transport, scope, version, tools}]}`（核心的 `conv.mcp_status`，还没起进程时核心起一个）；阻塞，最多 `chat.MCPTimeout` |
+| `chat.mcp_toggle`、`chat.mcp_reconnect`、`chat.mcp_logout` | `name`（`toggle` 另有 `enabled`） | 只对这个对话开关、重连、退出登录，答之后的整份状态（同 `chat.mcp_status`）；阻塞，同上 |
+| `chat.mcp_login`、`chat.mcp_login_callback` | `name`（`callback` 另有 `callback_url`） | 开始登录：`{auth_url, callback_expected, servers?}`，`auth_url` 空时已连好、`servers` 是新状态；交回浏览器最后的网址，答整份状态。出错的文字核心已按语言写好，照原样显示；阻塞，同上 |
 | `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式 |
 | `composer.steer`、`composer.cancel`、`composer.compact` | 无；`uuid`、`recall` | 立即插话；撤回一条排队的（`recall` 时放回输入框）；压缩上下文 |
 | `composer.quota` | `force` | 让对话所在设备的订阅额度刷新（不够新才问，`force` 时一定问） |
@@ -114,6 +118,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - 公式（`Views/Chat/MathView.swift`）：先经 `math.source` 认出哪些 $ 是公式（规则同桌面版、手机版，排除金额）；块公式（行首的 `$$…$$`、`\[…\]` 和 `math` 代码块）居中、宽过一行时横着滚，行内的 `\(…\)` 跟着文字折行、基线对上四周的字。排版经 `math` 由核心做，Swift 照绘制清单用 KaTeX 字体（`math.fonts`，Core Text 直接用，不注册进系统）画成图；没写 `\color` 的公式画成模板图，跟着前景色。字号同桌面版：块公式是正文的 17/16，行内的是 1.06 倍。排好之前、排不出时照原文显示。
 - 条目：工作组是一张折叠卡，思考显示想了几秒，改文件的工具画红绿对比（`clipped` 时注明只显示了一部分）；另一个会话发来的消息注明来自哪个会话。图片（工具结果里的、随消息发的、回答里引用的）经 `image` 取，按 `cacheKey` 只取一次；网络图片等点一下才下载，设置里开了自动加载（`chat.auto_images`）时直接下载。点图看大图：缩放、拖动、双击复原、保存到相册、分享。
 - 长按消息：复制、收藏为常用指令、改写、还原代码、删除这一轮；一轮的最后一项上还有重新生成、删除这一轮、从这里分支（这一轮在进行时不出现，`can_rewind` 为假时变灰）。重新生成、删除、还原代码先确认，确认框里先问 `codechanges`。改写时原消息里的图列在编辑框上面，能去掉不要的，发送时取回留下的一起带上（去掉的图是附件文件的缩小图时，那个文件也不带），取不回来的不带并说一声。
+- 工具栏「更多」里的「MCP 服务器」（只在 Claude Code 对话里）：底部弹层（`Views/Chat/McpPanel.swift`）列出这个对话的进程连着的服务器，按状态给开关、「登录」或「重连」，连着的 http、sse 服务器长按能退出登录，都只对这个对话生效；点「登录」后用 `openURL` 打开登录页，弹层换成登录视图（再次打开、复制登录网址，粘贴浏览器最后跳到的 localhost 网址后提交）。
 - 工具栏的放大镜在对话内查找：按条目的文字（工作组按各步的文字）找，上一个、下一个滚到那一项并铺底色。
 - 会话在别处运行时，输入栏上方是接管卡片（照 `chat.occupant` 说那边在哪、在做什么，能接管时点「接管」）。
 - 往上翻到顶自动载入更早的；离开底部时右下角有回到底部。
@@ -130,6 +135,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - 输入框里的字归 Swift 管，每改一次经 `composer.draft` 交给核心；核心改了字（撤回的消息放回来、没发出去放回来、换了对话恢复草稿）时 `rev` 加一，界面见 `rev` 变了才换上 `text`。光标都按 UTF-16 算。
 - 草稿按会话号存（还没开始的新对话共用一份，拿到会话号时挪过去），存在设置目录的 `zeta_drafts.json`，格式和上限见 `client/drafts`，和桌面版、手机版一样；停下约一秒存一次，换对话、退到后台时马上存。
 - 附件：相册里选图（PhotosPicker）、选文件（fileImporter），Swift 写进 App 临时目录（每个一个单独的目录，文件名就是传上去的名字；相册的 HEIC 等核心解不开的先转成 JPEG），把路径交给 `composer.attach`；传到设备、缩小图、大小上限都照 `hub/attach`。PhotosPicker 在 App 之外的进程里选，不要相册权限。有相机的设备上「+」里有拍照（`UIImagePickerController`，要相机权限），拍的存成 JPEG 同样交给 `composer.attach`。
+- 启动项：新对话（`can_edit_launch`）在工具胶囊旁有「启动项」（`LaunchButton`）：子代理 `--agent`、附加目录 `--add-dir`，Antigravity 另有终端沙箱；有设置时带 ●。
 - 新对话工具切换：`chat.can_switch_harness` 为真（尚未发消息、未起进程）时，输入栏上方显示紧凑的 Claude Code / Antigravity 胶囊菜单，点击调 `composer.harness`。
 - 模型菜单照桌面版：在用中转时只列中转报的，否则是当前工具报的清单分两层（`chat.SplitModels`，旧版本收进「更多模型」），还没报时是常用的别名。思考强度支持 `low`、`medium`、`high`、`xhigh`（超高）、`max`。
 - 斜杠命令：光标前的词以 / 开头（句中也算）时在输入栏上方提示，选了只换掉那个词；同桌面版另有 Zeta 的两条设置命令（核心列在 Claude Code 的命令后面）：单独发 `/config` 打开这台设备的 Claude Code 配置页，`/permissions` 按对话的工作目录打开工具权限页，都不发给 Claude Code。
