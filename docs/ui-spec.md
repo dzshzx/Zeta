@@ -97,7 +97,7 @@
 
 | 类别 | 使用处 | 位置 |
 |---|---|---|
-| 顶栏/底栏/锚点 `GlassMenu`（10 处） | 对话标题操作、对话更多菜单、宿主切换、会话排序、输入框附件/常用语、输入框权限模式、用量面板、浏览器更多菜单、Linux 文件快捷跳转与操作 | `shared/ui/chat/ChatScreen.kt:1105,1130`、`shared/ui/pane/HostSwitcher.kt:87`、`shared/ui/pane/SessionSortButton.kt:42`、`shared/ui/chat/Composer.kt:241,829`、`shared/ui/chat/UsageControls.kt:103`、`app/ui/browser/BrowserActivity.kt:260`、`app/ui/setup/LinuxFilesScreen.kt:327,371` |
+| 顶栏/底栏/锚点 `GlassMenu`（10 处） | 对话标题/工具模型切换、对话更多菜单、宿主切换、会话排序、输入框附件/常用语、输入框权限模式、用量面板、浏览器更多菜单、Linux 文件快捷跳转与操作 | `shared/ui/chat/ChatScreen.kt:1075,1134,1181`、`shared/ui/pane/HostSwitcher.kt:90`、`shared/ui/pane/SessionSortButton.kt:42`、`shared/ui/chat/Composer.kt:241,829`、`shared/ui/chat/UsageControls.kt:103`、`app/ui/browser/BrowserActivity.kt:260`、`app/ui/setup/LinuxFilesScreen.kt:327,371` |
 | 行内更多 `RowMoreMenu`（4 处） | 常用语、Skills、AGY 插件、AGY Hooks | `shared/ui/chat/SavedPromptsUi.kt:319`、`app/ui/setup/ClaudeSkillsScreen.kt:362`、`app/ui/setup/AgyPluginsScreen.kt:154`、`app/ui/setup/AgyHooksScreen.kt:178` |
 | 长按菜单 `LongPressMenu`（4 处） | 用户消息、助手消息、侧栏会话行、Linux 文件行 | `shared/ui/chat/ChatItems.kt:154,283`、`shared/ui/pane/SessionPane.kt:1186`、`app/ui/setup/LinuxFilesScreen.kt:613` |
 | 设置下拉 | `DropdownPreference` / `DropdownValuePreference`（含 `FollowDropdownPreference`、`AgyDropdown`） | `shared/ui/components/miuix/PreferenceGroup.kt`、`app/ui/settings/FollowPreferences.kt:25`、`app/ui/setup/AgySettingsScreen.kt:259` |
@@ -137,6 +137,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | 界面缩放（DisplayScale） | `0.8f`–`1.1f`（步进由设置页提供） | 仅作用于 Activity 内 `ZetaTheme`；悬浮窗读取 `LocalPlatformDensity` 不受缩放影响 | `app/ui/app/Appearance.kt:3-8`、`app/ui/app/ZetaTheme.kt:35-91`、`app/ui/app/ZetaTheme.kt:69-72` |
 | 宽屏断点 / 内容最大宽度 | `600.dp` / `800.dp` | 大屏居中限宽 | `shared/ui/layout/AdaptivePageLayout.kt:17-18` |
+| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `shared/ui/chat/ChatScreen.kt:340-345,1085-1139,1267-1305`、`shared/ui/pane/HostSwitcher.kt:59-88` |
 | 底栏渐进毛玻璃（`bottomBarGlass`） | 混合强度 `20%`、曲线 `0.25f`、渐变遮罩 `0% / 5% / 16% / 32% / 44% / 50%` | **需真机确认**；未开毛玻璃时回退半透明底色 | `shared/ui/components/miuix/MiuixBlur.kt:80-108` |
 | 图片查看器底栏回退透明度 | `0.7f`（`70%`） | 无毛玻璃时使用 | `shared/ui/chat/ImageViewer.kt:101` |
 | 悬浮窗特性开关 | 强制关闭 `LocalSquircleEnabled` 与 `LocalMiuixBlurEnabled` | 规避无障碍浮窗层渲染与性能问题（**需真机确认**） | `app/ui/overlay/OverlayWindow.kt:65-68` |
@@ -149,7 +150,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | `ZetaCorner.XS` | `4.dp` | 1 | `app/ui/chat/AgentDisplayView.kt:84` |
 | `ZetaCorner.S` | `8.dp` | 0 | 未使用（同类场景多写死 `8.dp`） |
-| `ZetaCorner.M` | `12.dp` | 4 | `shared/ui/chat/ChatScreen.kt:1042`、`shared/ui/chat/Composer.kt:353,509`、`shared/ui/chat/PromptSheet.kt:229` |
+| `ZetaCorner.M` | `12.dp` | 4 | `shared/ui/chat/ChatScreen.kt:1040`、`shared/ui/chat/Composer.kt:353,509`、`shared/ui/chat/PromptSheet.kt:229` |
 | `ZetaCorner.L` | `16.dp` | 2 | `app/ui/chat/AgentDisplayView.kt:167,171` |
 | `ZetaCorner.XL` | `20.dp` | 5（含 1 别名 `ChatStripCorner`） | `shared/ui/chat/Composer.kt:135`、`app/ui/chat/AgentDisplayView.kt:67`、`shared/ui/chat/MessageActions.kt:275`、`shared/ui/chat/QueueStrip.kt:65`、`shared/ui/chat/TodoStrip.kt:80` |
 | `ZetaCorner.XXL` | `24.dp` | 3（含 1 别名 `ChatPanelCorner`） | `shared/ui/chat/Composer.kt:132,190`、`shared/ui/chat/ExternalSessionNotice.kt:125` |
@@ -252,7 +253,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 场景 | 触发条件 | 时长 / 弹簧参数 | 曲线 | 作用属性 | 可打断 | 位置 |
 |---|---|---|---|---|---|---|
-| 回到最底浮动按钮 | 列表离底状态变化 | 进 `160 ms` + `180 ms`（`0.82×`）；出 `100 ms` + `120 ms`（`0.86×`） | 默认 `FO-SI` | `alpha`、`scale` | 是 | `shared/ui/chat/ChatScreen.kt:635-639` |
+| 回到最底浮动按钮 | 列表离底状态变化 | 进 `160 ms` + `180 ms`（`0.82×`）；出 `100 ms` + `120 ms`（`0.86×`） | 默认 `FO-SI` | `alpha`、`scale` | 是 | `shared/ui/chat/ChatScreen.kt:645-652` |
 | 图片查看器整体 / 顶底栏 | 打开关闭 / 点击切换显隐 | 整体进 `220 ms` 出 `180 ms`；顶底栏进出均 `200 ms` | 默认 `FO-SI` | `alpha` | 是 | `shared/ui/chat/ImageViewer.kt:141,184-196` |
 | 浏览器底部工具栏 / 菜单 | 编辑地址栏显隐 | 进 `fade 150 ms + expandHorizontally 180 ms`；出 `fade 110 ms + shrinkHorizontally 150 ms` | 默认 `FO-SI` | `alpha`、宽度 | 是 | `app/ui/browser/BrowserActivity.kt:238-259` |
 | 手机控制结果卡片 | 显示 / 关闭 | 进 `spring(0.86, MediumLow)` + `fadeIn(160 ms)`；出 `slideOut(220 ms)` + `fadeOut(200 ms)` | 弹簧 / 默认 `FO-SI` | `offsetY`、`alpha` | 是 | `app/ui/overlay/ResultCard.kt:187-195` |
@@ -355,7 +356,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 页面 | 默认跟随 | 脱离与恢复规则 | 位置 |
 |---|---|---|---|
-| `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `shared/ui/chat/FollowBottom.kt`、`shared/ui/chat/ChatScreen.kt:635` |
+| `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `shared/ui/chat/FollowBottom.kt`、`shared/ui/chat/ChatScreen.kt:645` |
 | `SubagentScreen` | `false` | 复用 `FollowBottom`，默认不自动滚底、不设回底浮动按钮（预期行为） | `shared/ui/chat/SubagentScreen.kt` |
 | `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 由 `FollowReplyBottom` 管理：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `app/assistant/AssistantPanel.kt:697-756` |
 
@@ -400,28 +401,28 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 图标 | 定义行 | 引用数 | 主要使用处 | 规格核对 |
 |---|---|---|---|---|
 | `Brand` | `ZetaIcons.kt:25` | 1 | `SessionPane.kt:799` | 线宽 `2.3f`（文件头已注明例外） |
-| `ArrowUp` / `ArrowDown` | `ZetaIcons.kt:41,48` | 3 / 2 | 发送、常用语排序、回到底部（`Composer.kt:764`、`AssistantComposer.kt:252`、`ChatScreen.kt:642`） | 合规 |
-| `ChevronDown` / `ChevronUp` | `ZetaIcons.kt:55,62` | 7 / 1 | 查找上下项、折叠箭头、标题下拉（`ChatFindBar.kt:222,228`、`ChatItems.kt:856`、`ChatScreen.kt:1070,1098`） | 合规 |
+| `ArrowUp` / `ArrowDown` | `ZetaIcons.kt:41,48` | 3 / 2 | 发送、常用语排序、回到底部（`Composer.kt:764`、`AssistantComposer.kt:252`、`ChatScreen.kt:654`） | 合规 |
+| `ChevronDown` / `ChevronUp` | `ZetaIcons.kt:55,62` | 7 / 1 | 查找上下项、折叠箭头、标题/工具胶囊下拉（`ChatFindBar.kt:222,228`、`ChatItems.kt:856`、`ChatScreen.kt:1066,1127`） | 合规 |
 | `Stop` | `ZetaIcons.kt:69` | 4 | 停止生成、停止朗读、胶囊停止（`Composer.kt:763`、`AssistantComposer.kt:239`、`StatusCapsule.kt:534`、`AndroidChatPlatform.kt:126`） | 合规 |
 | `Paperclip` | `ZetaIcons.kt:78` | 1 | 附件（`Composer.kt:596`） | 合规 |
 | `Archive` / `Unarchive` | `ZetaIcons.kt:87,96` | 3 / 1 | 归档/取消归档会话、备份（`SettingsScreen.kt:218`、`SessionPane.kt:915,1265`） | 合规 |
-| `Sparkle` | `ZetaIcons.kt:105` | 3 | 自动压缩、工具卡片（`AutoCompactRows.kt:40`、`ToolPresentation.kt:103,206`） | 合规 |
+| `Sparkle` | `ZetaIcons.kt:105` | 4 | 空对话工具胶囊、自动压缩、工具卡片（`ChatScreen.kt:1113`、`AutoCompactRows.kt:40`、`ToolPresentation.kt:103,206`） | 合规 |
 | `Bolt` | `ZetaIcons.kt:117` | 2 | 队列条（`QueueStrip.kt:90,227`） | 合规 |
 | `ImageOff` | `ZetaIcons.kt:124` | 2 | 图片加载失败占位（`ChatImage.kt:175,240`） | 合规 |
 | `Wrench` | `ZetaIcons.kt:133` | 1 | 通用工具图标（`ToolPresentation.kt:339`） | 合规 |
 | `Branch` | `ZetaIcons.kt:145` | 2 | 分支对话、关于页（`MessageActions.kt:229`、`AboutScreens.kt:66`） | 合规 |
 | `Puzzle` | `ZetaIcons.kt:155` | 4 | MCP / 插件工具（`ToolPresentation.kt:216,237,333,337`） | **不合规格**：外框圆角半径 `1.75` < 规格 `2.5–3.5` |
-| `FolderOpen` / `FolderStar` | `ZetaIcons.kt:164,173` | 2 / 1 | 工作目录、常用目录（`ChatScreen.kt:1235`、`LinuxFilesScreen.kt:346,409`） | 合规 |
+| `FolderOpen` / `FolderStar` | `ZetaIcons.kt:164,173` | 2 / 1 | 工作目录、常用目录（`ChatScreen.kt:1284`、`LinuxFilesScreen.kt:346,409`） | 合规 |
 | `Globe` | `ZetaIcons.kt:185` | 8 | 联网工具、浏览器安全图标、远程主机（`BrowserActivity.kt:436`、`SettingsScreen.kt:159`、`ToolPresentation.kt:84,163` 等） | 合规 |
 | `Lightbulb` | `ZetaIcons.kt:194` | 4 | 思考块、Markdown Tip（`ChatItems.kt:648,693`、`AssistantReply.kt:352`、`MarkdownContent.kt:470`） | 合规 |
 | `LinkOff` | `ZetaIcons.kt:203` | 1 | 失效符号链接（`LinuxFilesScreen.kt:593`） | 合规 |
 | `SearchText` | `ZetaIcons.kt:212` | 4 | Grep/搜索工具（`ToolPresentation.kt:71,77,147,153`） | 合规 |
-| `NewChat` / `Exit` | `ZetaIcons.kt:221,230` | 2 / 2 | 新建会话、关闭/退出会话（`ChatScreen.kt:1153,1156`、`SessionPane.kt:813,1268`） | 合规 |
+| `NewChat` / `Exit` | `ZetaIcons.kt:221,230` | 2 / 2 | 新建会话、关闭/退出会话（`ChatScreen.kt:1204,1207`、`SessionPane.kt:813,1268`） | 合规 |
 | `Plus` | `ZetaIcons.kt:239` | 1 | 输入框加号（`Composer.kt:246`） | 绘制跨度 `4.5–19.5`，经真机实拍确认与底栏圆钮视觉重量匹配，刻意保留（不换 `MiuixIcons.Add`） |
 | `FileAdd` | `ZetaIcons.kt:242` | 1 | 新增文件（`FileChangeCard.kt:312`） | 合规 |
 | `ShieldA` / `ShieldP` / `ShieldM` / `ShieldE` / `ShieldAlert` / `ShieldCheck` | `ZetaIcons.kt:251-266` | 1/1/1/1/2/1 | 权限模式切换、权限健康、助理审批（`Composer.kt:810-814`、`SettingsScreen.kt:284`、`AssistantReply.kt:352`） | 合规 |
 | `Phone` | `ZetaIcons.kt:276` | 5 | 手机控制设置与工具（`SettingsScreen.kt:145`、`ToolPresentation.kt:355,357`、`SettingsIcon.kt:12`） | 合规 |
-| `Storage` / `Server` | `ZetaIcons.kt:285,323` | 2 / 1 | 存储/Linux 根目录（`StorageScreen.kt:65`、`LinuxFilesScreen.kt:351`）、宿主切换与远程设备（`HostSwitcher.kt:149`） | 合规（`Storage` 为三层磁盘圆柱，`Server` 为双层机架方框，轮廓已区分） |
+| `Storage` / `Server` | `ZetaIcons.kt:285,323` | 2 / 1 | 存储/Linux 根目录（`StorageScreen.kt:65`、`LinuxFilesScreen.kt:351`）、宿主切换与远程设备（`HostSwitcher.kt:152`） | 合规（`Storage` 为三层磁盘圆柱，`Server` 为双层机架方框，轮廓已区分） |
 | `Swipe` / `Tap` | `ZetaIcons.kt:297,306` | 1 / 1 | 手机滑动/点击工具（`ToolPresentation.kt:352,353`） | 合规 |
 | `Terminal` | `ZetaIcons.kt:315` | 2 | Shell 工具（`ToolPresentation.kt:242,349`） | 合规 |
 | `Warning` | `ZetaIcons.kt:337` | 2 | 结果卡片失败、Markdown Caution（`ResultCard.kt:447`、`MarkdownContent.kt:472`） | 合规 |

@@ -126,6 +126,7 @@ class AgyToolPresentationTest : ShotTest() {
                 )
             }
         }
+        compose.onNodeWithText("Claude · 默认").performClick()
         compose.onNodeWithText("Antigravity").performClick()
         val opened = core.next("conv.open")
         assertEquals(Harnesses.AGY, opened.str("harness"))
