@@ -115,12 +115,12 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	return nil
 }
 
-// SetAgent 设新 Antigravity 对话的 `--agent` 启动项。
+// SetAgent 设新对话（两种工具都行）的 `--agent` 启动项。
 func (c *Conversation) SetAgent(ctx context.Context, agent string) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetAgent(ctx, agent) })
 }
 
-// SetExtraDirs 设新 Antigravity 对话的 `--add-dir` 附加目录清单。
+// SetExtraDirs 设新对话（两种工具都行）的 `--add-dir` 附加目录清单。
 func (c *Conversation) SetExtraDirs(ctx context.Context, dirs []string) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetExtraDirs(ctx, dirs) })
 }

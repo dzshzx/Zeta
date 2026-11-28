@@ -19,6 +19,8 @@ type process struct {
 	prefix  string // 请求号的开头：每条连接随机起头再递增，重新接上的进程的输出里可能还有上一条连接的请求的应答
 	seq     int
 	waiting map[string]func(controlResponse)
+	// 已经提示过的插件错误（plugin_errors 每一轮的 init 里都有，同一个进程每条只提示一次）
+	pluginErrors map[pluginError]bool
 }
 
 // controlResponse 是 control_response 里的 response 一项。
@@ -34,7 +36,7 @@ type controlResponse struct {
 func (r controlResponse) ok() bool { return r.Subtype == "success" }
 
 func newProcess() *process {
-	return &process{prefix: "zeta-" + newUUID()[:8] + "-", waiting: map[string]func(controlResponse){}}
+	return &process{prefix: "zeta-" + newUUID()[:8] + "-", waiting: map[string]func(controlResponse){}, pluginErrors: map[pluginError]bool{}}
 }
 
 // requestLine 给 body（control_request 的 request 一项）编上号，组成整行；onResponse 不为空时记下等应答。
@@ -149,6 +151,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	// 只是允许之后切到完全放行（没有它 set_permission_mode 切不过去），不放行任何东西
 	args = append(args, "--allow-dangerously-skip-permissions")
 	args = c.appendCommonLaunchArgs(args, mode, strings.TrimSpace(imagesHint+" "+o.SystemPrompt+" "+c.launchHint))
+	args = append(args, c.launchChoiceArgs()...)
 	// 手机工具：一个不开端口的 MCP 服务器，消息走控制通道，由声明了 phone 的客户端应答
 	if o.MCPConfig != "" && c.phoneHolder() {
 		args = append(args, "--mcp-config", o.MCPConfig)
@@ -169,14 +172,7 @@ func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
 	if strings.TrimSpace(c.title) != "" {
 		args = append(args, "--title", c.title)
 	}
-	if strings.TrimSpace(c.agent) != "" {
-		args = append(args, "--agent", strings.TrimSpace(c.agent))
-	}
-	for _, dir := range c.extraDirs {
-		if d := strings.TrimSpace(dir); d != "" {
-			args = append(args, "--add-dir", d)
-		}
-	}
+	args = append(args, c.launchChoiceArgs()...)
 	if c.sandbox {
 		args = append(args, "--sandbox")
 	}

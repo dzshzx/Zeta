@@ -148,6 +148,13 @@ object CoreStrings {
     fun noticeStartFailed(reason: String): String = catalog.say("noticeStartFailed", mapOf("reason" to reason))
 
     /**
+     * 「插件 {plugin} 未能加载：{message}」
+     *
+     * 对话里的出错提示：Claude Code 启动时有插件没加载上（init 的 plugin_errors），plugin 是插件名，message 是 Claude Code 给的原文。同一个进程每条只提示一次。
+     */
+    fun noticePluginError(plugin: String, message: String): String = catalog.say("noticePluginError", mapOf("plugin" to plugin, "message" to message))
+
+    /**
      * 「{tool} 无法启动：无法进入工作目录 {cwd}（目录不存在或无权限）。新对话可在开始页点击工作目录修改；默认工作目录可在设置中对应设备页修改。」
      *
      * 对话里的出错提示：工具进不去工作目录 cwd，告诉用户去哪改。
@@ -531,6 +538,34 @@ object CoreStrings {
      * 出错应答：问额度时 Claude Code 答了出错，detail 是原文。
      */
     fun errNoQuotaAnswer(detail: String): String = catalog.say("errNoQuotaAnswer", mapOf("detail" to detail))
+
+    /**
+     * 「仅 Claude Code 对话支持管理 MCP 服务器」
+     *
+     * 出错应答：在 Antigravity 对话里发了 conv.mcp_status 等请求。
+     */
+    fun errMcpClaudeOnly(): String = catalog.say("errMcpClaudeOnly")
+
+    /**
+     * 「Claude Code 未能完成：{detail}」
+     *
+     * 出错应答：管理 MCP 服务器（开关、重连、登录、退出登录）时 Claude Code 答了出错，detail 是原文。
+     */
+    fun errMcpFailed(detail: String): String = catalog.say("errMcpFailed", mapOf("detail" to detail))
+
+    /**
+     * 「对话已经开始，不能再修改启动项」
+     *
+     * 出错应答：对话已经有会话号或消息后又改 --agent、--add-dir、--sandbox 启动项。
+     */
+    fun errLaunchLocked(): String = catalog.say("errLaunchLocked")
+
+    /**
+     * 「仅 Antigravity 对话支持终端沙箱」
+     *
+     * 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+     */
+    fun errSandboxAgyOnly(): String = catalog.say("errSandboxAgyOnly")
 
     /**
      * 「正在等待 Claude Code 回退会话，请完成后再发送」

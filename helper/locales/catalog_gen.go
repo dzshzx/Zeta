@@ -338,6 +338,28 @@ func (msgs Messages) NoticeStartFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "noticeStartFailed", map[string]any{"reason": reason})
 }
 
+// NoticePluginError says "插件 {plugin} 未能加载：{message}"
+// in the language the app shows.
+//
+// 对话里的出错提示：Claude Code
+// 启动时有插件没加载上（init 的 plugin_errors），plugin
+// 是插件名，message 是 Claude Code
+// 给的原文。同一个进程每条只提示一次。
+func NoticePluginError(plugin string, message string) string {
+	return In(i18n.Locale()).NoticePluginError(plugin, message)
+}
+
+// NoticePluginError says "插件 {plugin} 未能加载：{message}"
+// in the language of msgs.
+//
+// 对话里的出错提示：Claude Code
+// 启动时有插件没加载上（init 的 plugin_errors），plugin
+// 是插件名，message 是 Claude Code
+// 给的原文。同一个进程每条只提示一次。
+func (msgs Messages) NoticePluginError(plugin string, message string) string {
+	return Catalog.Format(msgs.locale, "noticePluginError", map[string]any{"plugin": plugin, "message": message})
+}
+
 // NoticeNoWorkDir says "{tool} 无法启动：无法进入工作目录 {cwd}…"
 // in the language the app shows.
 //
@@ -1178,6 +1200,70 @@ func ErrNoQuotaAnswer(detail string) string { return In(i18n.Locale()).ErrNoQuot
 // 是原文。
 func (msgs Messages) ErrNoQuotaAnswer(detail string) string {
 	return Catalog.Format(msgs.locale, "errNoQuotaAnswer", map[string]any{"detail": detail})
+}
+
+// ErrMcpClaudeOnly says "仅 Claude Code 对话支持管理 MCP 服务器"
+// in the language the app shows.
+//
+// 出错应答：在 Antigravity 对话里发了 conv.mcp_status
+// 等请求。
+func ErrMcpClaudeOnly() string { return In(i18n.Locale()).ErrMcpClaudeOnly() }
+
+// ErrMcpClaudeOnly says "仅 Claude Code 对话支持管理 MCP 服务器"
+// in the language of msgs.
+//
+// 出错应答：在 Antigravity 对话里发了 conv.mcp_status
+// 等请求。
+func (msgs Messages) ErrMcpClaudeOnly() string {
+	return Catalog.Format(msgs.locale, "errMcpClaudeOnly", nil)
+}
+
+// ErrMcpFailed says "Claude Code 未能完成：{detail}"
+// in the language the app shows.
+//
+// 出错应答：管理 MCP
+// 服务器（开关、重连、登录、退出登录）时 Claude Code
+// 答了出错，detail 是原文。
+func ErrMcpFailed(detail string) string { return In(i18n.Locale()).ErrMcpFailed(detail) }
+
+// ErrMcpFailed says "Claude Code 未能完成：{detail}"
+// in the language of msgs.
+//
+// 出错应答：管理 MCP
+// 服务器（开关、重连、登录、退出登录）时 Claude Code
+// 答了出错，detail 是原文。
+func (msgs Messages) ErrMcpFailed(detail string) string {
+	return Catalog.Format(msgs.locale, "errMcpFailed", map[string]any{"detail": detail})
+}
+
+// ErrLaunchLocked says "对话已经开始，不能再修改启动项"
+// in the language the app shows.
+//
+// 出错应答：对话已经有会话号或消息后又改
+// --agent、--add-dir、--sandbox 启动项。
+func ErrLaunchLocked() string { return In(i18n.Locale()).ErrLaunchLocked() }
+
+// ErrLaunchLocked says "对话已经开始，不能再修改启动项"
+// in the language of msgs.
+//
+// 出错应答：对话已经有会话号或消息后又改
+// --agent、--add-dir、--sandbox 启动项。
+func (msgs Messages) ErrLaunchLocked() string {
+	return Catalog.Format(msgs.locale, "errLaunchLocked", nil)
+}
+
+// ErrSandboxAgyOnly says "仅 Antigravity 对话支持终端沙箱"
+// in the language the app shows.
+//
+// 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+func ErrSandboxAgyOnly() string { return In(i18n.Locale()).ErrSandboxAgyOnly() }
+
+// ErrSandboxAgyOnly says "仅 Antigravity 对话支持终端沙箱"
+// in the language of msgs.
+//
+// 出错应答：在 Claude Code 对话里设了 --sandbox 启动项。
+func (msgs Messages) ErrSandboxAgyOnly() string {
+	return Catalog.Format(msgs.locale, "errSandboxAgyOnly", nil)
 }
 
 // ErrRewinding says "正在等待 Claude Code 回退会话，请完成后再发送"
