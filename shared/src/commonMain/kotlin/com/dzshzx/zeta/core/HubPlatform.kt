@@ -79,6 +79,13 @@ interface HubPlatform {
     fun hostsRemoved(ids: Set<String>)
 }
 
+/** 弹一句不用回应的提示（与 [HubPlatform.toast] 同口径：默认短时，错误或需读完的说明设 [long] 为 true）。 */
+fun interface ToastSink {
+    operator fun invoke(text: String, long: Boolean)
+
+    operator fun invoke(text: String) = invoke(text, false)
+}
+
 /** 手机本机那台的 Linux 环境（Debian）的状态，hub 据此判断要靠它的主机能不能用。 */
 interface LocalEnvironment {
     /** 检查完了、就绪（可观察）。 */

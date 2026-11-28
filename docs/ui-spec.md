@@ -137,7 +137,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | 界面缩放（DisplayScale） | `0.8f`–`1.1f`（步进由设置页提供） | 仅作用于 Activity 内 `ZetaTheme`；悬浮窗读取 `LocalPlatformDensity` 不受缩放影响 | `app/ui/app/Appearance.kt:3-8`、`app/ui/app/ZetaTheme.kt:35-91`、`app/ui/app/ZetaTheme.kt:69-72` |
 | 宽屏断点 / 内容最大宽度 | `600.dp` / `800.dp` | 大屏居中限宽 | `shared/ui/layout/AdaptivePageLayout.kt:17-18` |
-| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `shared/ui/chat/ChatScreen.kt:340-345,1085-1139,1267-1305`、`shared/ui/pane/HostSwitcher.kt:59-88` |
+| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 共用无状态触发件 `DropdownPill`，按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `shared/ui/components/miuix/Menus.kt`、`shared/ui/chat/ChatScreen.kt`、`shared/ui/pane/HostSwitcher.kt` |
 | 底栏渐进毛玻璃（`bottomBarGlass`） | 混合强度 `20%`、曲线 `0.25f`、渐变遮罩 `0% / 5% / 16% / 32% / 44% / 50%` | **需真机确认**；未开毛玻璃时回退半透明底色 | `shared/ui/components/miuix/MiuixBlur.kt:80-108` |
 | 图片查看器底栏回退透明度 | `0.7f`（`70%`） | 无毛玻璃时使用 | `shared/ui/chat/ImageViewer.kt:101` |
 | 悬浮窗特性开关 | 强制关闭 `LocalSquircleEnabled` 与 `LocalMiuixBlurEnabled` | 规避无障碍浮窗层渲染与性能问题（**需真机确认**） | `app/ui/overlay/OverlayWindow.kt:65-68` |
@@ -358,7 +358,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `shared/ui/chat/FollowBottom.kt`、`shared/ui/chat/ChatScreen.kt:645` |
 | `SubagentScreen` | `false` | 复用 `FollowBottom`，默认不自动滚底、不设回底浮动按钮（预期行为） | `shared/ui/chat/SubagentScreen.kt` |
-| `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 由 `FollowReplyBottom` 管理：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `app/assistant/AssistantPanel.kt:697-756` |
+| `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 复用 `FollowBottom` 的 `ScrollState` 重载（`rememberFollowBottom(scroll, active = view.busy)`）：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `shared/ui/chat/FollowBottom.kt`、`app/assistant/AssistantPanel.kt` |
 
 ### 4.5 加载、空、错误与禁用状态
 

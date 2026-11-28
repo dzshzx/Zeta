@@ -122,8 +122,10 @@ internal data class ReplyView(
     val entries: List<ReplyEntry>,
     /** 这一轮还在进行（正在分析、正在处理、在出回答）：输入栏右边是停止键，输入框暂时不能输入。 */
     val busy: Boolean,
-    /** 最后一问之后 Claude 说了多少字（各段回答去掉首尾空白后相加）：0 是还没开口；流式输出时跟着长，回答区靠它跟到底。 */
+    /** 最后一问之后 Claude 说了多少字（各段回答去掉首尾空白后相加）：0 是还没开口。 */
     val answerLength: Int,
+    /** 当前浮窗对话里的提问条数：新问题发出后递增，供回答区恢复贴底跟随。 */
+    val questionCount: Int,
 )
 
 /** 工作过程那一行（照 Eta 的 AgentWorkHeader）的文字。 */
@@ -161,18 +163,25 @@ internal object AssistantReplies {
     ): ReplyView {
         val entries = ArrayList<ReplyEntry>()
         var unsentScreen = screen
+        var questionCount = 0
         for (item in items) {
             val entry = entryOf(item, unsentScreen) ?: continue
-            if (entry is ReplyEntry.Question) unsentScreen = null
+            if (entry is ReplyEntry.Question) {
+                unsentScreen = null
+                questionCount++
+            }
             entries += entry
         }
-        if (asking != null) entries += ReplyEntry.Question(ASKING, asking, unsentScreen)
+        if (asking != null) {
+            entries += ReplyEntry.Question(ASKING, asking, unsentScreen)
+            questionCount++
+        }
         val tail = entries.takeLastWhile { it !is ReplyEntry.Question }
         val answerLength = tail.sumOf {
             (it as? ReplyEntry.Answer)?.item?.text?.trim()?.length ?: 0
         }
         status(tail, busy, waitingFor)?.let(entries::add)
-        return ReplyView(entries, busy, answerLength)
+        return ReplyView(entries, busy, answerLength, questionCount)
     }
 
     /** 还没进对话的那一问的 key。 */

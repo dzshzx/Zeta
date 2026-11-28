@@ -1,7 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.gestures.ScrollableState
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -9,6 +12,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.coroutineScope
@@ -17,10 +21,29 @@ import kotlinx.coroutines.launch
 
 /**
  * 贴底跟随：[following] 时内容一长出屏幕就滚到最底端。 用户往上拖就停下；拖完、或者滚动停下时在最底端（而且列表确实滚得动）就恢复。程序跳到别处（接上更早的记录、查找跳转）前调
- * [pause]， 发消息、点「回到底部」时调 [resume]。聊天页和子代理查看页共用。
+ * [pause]， 发消息、点「回到底部」时调 [resume]。聊天页、子代理查看页和助理回复区共用。
  */
 @Stable
-class FollowBottom(private val listState: LazyListState, following: Boolean) {
+class FollowBottom(
+    private val scrollable: ScrollableState,
+    private val interactions: InteractionSource,
+    following: Boolean,
+    private val active: () -> Boolean = { true },
+    private val followToEnd: suspend () -> Unit,
+) {
+    constructor(
+        listState: LazyListState,
+        following: Boolean,
+    ) : this(
+        scrollable = listState,
+        interactions = listState.interactionSource,
+        following = following,
+        followToEnd = {
+            snapshotFlow { listState.canScrollForward }
+                .collect { canForward -> if (canForward) listState.scrollToEnd() }
+        },
+    )
+
     var following by mutableStateOf(following)
         private set
 
@@ -41,11 +64,11 @@ class FollowBottom(private val listState: LazyListState, following: Boolean) {
 
     /** 用户往上拖就停下；拖完时在最底端就恢复。 */
     private suspend fun watchDrags() {
-        listState.interactionSource.interactions.collect { interaction ->
+        interactions.interactions.collect { interaction ->
             when (interaction) {
                 is DragInteraction.Start -> following = false
                 is DragInteraction.Stop,
-                is DragInteraction.Cancel -> if (!listState.canScrollForward) following = true
+                is DragInteraction.Cancel -> if (!scrollable.canScrollForward) following = true
             }
         }
     }
@@ -54,20 +77,16 @@ class FollowBottom(private val listState: LazyListState, following: Boolean) {
     private suspend fun watchSettled() {
         // 内容还不满一屏时不算「停在底部」：子代理查看页一开始不跟，内容还没载入时不能就此跟上
         snapshotFlow {
-            listState.isScrollInProgress to
-                (!listState.canScrollForward && listState.canScrollBackward)
+            !scrollable.isScrollInProgress &&
+                !scrollable.canScrollForward &&
+                scrollable.canScrollBackward
         }
-            .collect { (scrolling, atEnd) -> if (!scrolling && atEnd) following = true }
+            .collect { settledAtEnd -> if (settledAtEnd) following = true }
     }
 
     /** 跟着的时候，内容一长出屏幕就滚到最底端。 */
     private suspend fun scrollWhileFollowing() {
-        snapshotFlow { following }
-            .collectLatest { on ->
-                if (on)
-                    snapshotFlow { listState.canScrollForward }
-                        .collect { canForward -> if (canForward) listState.scrollToEnd() }
-            }
+        snapshotFlow { following && active() }.collectLatest { on -> if (on) followToEnd() }
     }
 }
 
@@ -78,6 +97,31 @@ fun rememberFollowBottom(
     following: Boolean = true,
 ): FollowBottom {
     val follow = remember(listState) { FollowBottom(listState, following) }
+    LaunchedEffect(follow) { follow.run() }
+    return follow
+}
+
+/** 挂在 [scrollState] 上的贴底跟随；只在 [active] 为真（如回答流式输出中）时随内容长高自动滚底。 */
+@Composable
+fun rememberFollowBottom(
+    scrollState: ScrollState,
+    active: Boolean = true,
+    following: Boolean = true,
+): FollowBottom {
+    val activeState = rememberUpdatedState(active)
+    val follow =
+        remember(scrollState) {
+            FollowBottom(
+                scrollable = scrollState,
+                interactions = scrollState.interactionSource,
+                following = following,
+                active = { activeState.value },
+                followToEnd = {
+                    snapshotFlow { scrollState.maxValue }
+                        .collect { max -> if (max > scrollState.value) scrollState.scrollTo(max) }
+                },
+            )
+        }
     LaunchedEffect(follow) { follow.run() }
     return follow
 }

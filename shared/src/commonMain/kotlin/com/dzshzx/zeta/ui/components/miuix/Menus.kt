@@ -2,13 +2,23 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -20,6 +30,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -29,12 +40,16 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.fill4
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButtonDefaults
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.glass.GlassPopupItem
@@ -377,6 +392,65 @@ fun IconMenuButton(
             entries = entries,
             onDismiss = { expanded = false },
             alignEnd = true,
+        )
+    }
+}
+
+/** 38.dp 圆角下拉胶囊（设备切换、Agent/模型切换共用），与同 Box 内的 [AnchoredMenu] 配合使用。 */
+@Composable
+fun DropdownPill(
+    text: String,
+    chevronDescription: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    leadIcon: ImageVector? = null,
+    textMaxWidth: Dp = Dp.Unspecified,
+    showIndication: Boolean = true,
+) {
+    val colors = MiuixTheme.colorScheme
+    val clickModifier =
+        if (showIndication) Modifier.clickable(onClick = onClick)
+        else
+            Modifier.clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick,
+            )
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            modifier
+                .heightIn(min = 38.dp)
+                .clip(CircleShape)
+                .background(colors.fill4, CircleShape)
+                .then(clickModifier)
+                .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+    ) {
+        if (leadIcon != null) {
+            Icon(
+                imageVector = leadIcon,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.primary,
+            )
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = MiuixTheme.textStyles.button,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier =
+                if (textMaxWidth != Dp.Unspecified) Modifier.widthIn(max = textMaxWidth)
+                else Modifier,
+        )
+        Spacer(Modifier.width(4.dp))
+        Icon(
+            imageVector = ZetaIcons.ChevronDown,
+            contentDescription = chevronDescription,
+            modifier = Modifier.size(14.dp),
+            tint = colors.onBackgroundVariant,
         )
     }
 }

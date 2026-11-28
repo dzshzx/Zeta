@@ -1,38 +1,22 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
+import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 换主机的小胶囊：显示侧栏正看着的主机（[ConversationHub.backend]），点开列出手机和各台远程主机，选一台就换过去 （会话列表、新对话都跟着换，见
@@ -49,43 +33,17 @@ fun HostSwitcher(
 ) {
     val hosts = hub.settings.remoteHosts
     if (hosts.isEmpty()) return
-    val colors = MiuixTheme.colorScheme
     val current = hub.backend
     val all = forList && hub.allHosts
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
-        Row(
-            modifier =
-                Modifier.heightIn(min = 38.dp)
-                    .clip(CircleShape)
-                    .background(colors.fill4, CircleShape)
-                    .clickable { open = true }
-                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = if (all) ZetaIcons.Globe else hostIcon(current),
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = colors.primary,
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = if (all) allHostsLabel() else hub.backendName(current),
-                style = MiuixTheme.textStyles.button,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 180.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Icon(
-                imageVector = ZetaIcons.ChevronDown,
-                contentDescription = Strings.sidebarSwitchDevice(),
-                modifier = Modifier.size(14.dp),
-                tint = colors.onBackgroundVariant,
-            )
-        }
+        DropdownPill(
+            text = if (all) allHostsLabel() else hub.backendName(current),
+            chevronDescription = Strings.sidebarSwitchDevice(),
+            onClick = { open = true },
+            leadIcon = if (all) ZetaIcons.Globe else hostIcon(current),
+            textMaxWidth = 180.dp,
+        )
         // 编号、名字、菜单里的小字
         AnchoredMenu(
             show = open,

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.PromptList
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SavedPrompts
+import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -59,7 +60,7 @@ class PromptDraft(val id: String?, val name: String, val text: String)
 @Stable
 class PromptsUi(
     private val store: PromptList,
-    private val toast: (String, Boolean) -> Unit,
+    private val toast: ToastSink,
     private val input: TextFieldState,
 ) {
     var listOpen by mutableStateOf(false)
@@ -145,16 +146,16 @@ class PromptsUi(
     fun saveMessage(text: String) {
         val list = store.load()
         if (SavedPrompts.findSame(list, text) != null) {
-            toast(Strings.composerPromptAlreadySaved(), false)
+            toast(Strings.composerPromptAlreadySaved())
             return
         }
         val problem = SavedPrompts.problem(list, "", text)
         if (problem != null) {
-            toast(problem, true)
+            toast(problem, long = true)
             return
         }
         store.update { SavedPrompts.add(it, UUID.randomUUID().toString(), "", text) }
-        toast(Strings.composerPromptSaved(), false)
+        toast(Strings.composerPromptSaved())
     }
 }
 
