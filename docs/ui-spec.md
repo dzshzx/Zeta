@@ -357,7 +357,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|
 | `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `shared/ui/chat/FollowBottom.kt`、`shared/ui/chat/ChatScreen.kt:635` |
 | `SubagentScreen` | `false` | 复用 `FollowBottom`，默认不自动滚底、不设回底浮动按钮（预期行为） | `shared/ui/chat/SubagentScreen.kt` |
-| `AssistantPanel.ReplyArea` | 忙碌时强制 | `busy` 期间内容增长时无条件 `scrollTo(maxValue)`，用户上滚阅读会被拉回底部 | `app/assistant/AssistantPanel.kt:695-697` |
+| `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 由 `FollowReplyBottom` 管理：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `app/assistant/AssistantPanel.kt:697-756` |
 
 ### 4.5 加载、空、错误与禁用状态
 
@@ -421,7 +421,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | `FileAdd` | `ZetaIcons.kt:242` | 1 | 新增文件（`FileChangeCard.kt:312`） | 合规 |
 | `ShieldA` / `ShieldP` / `ShieldM` / `ShieldE` / `ShieldAlert` / `ShieldCheck` | `ZetaIcons.kt:251-266` | 1/1/1/1/2/1 | 权限模式切换、权限健康、助理审批（`Composer.kt:810-814`、`SettingsScreen.kt:284`、`AssistantReply.kt:352`） | 合规 |
 | `Phone` | `ZetaIcons.kt:276` | 5 | 手机控制设置与工具（`SettingsScreen.kt:145`、`ToolPresentation.kt:355,357`、`SettingsIcon.kt:12`） | 合规 |
-| `Storage` / `Server` | `ZetaIcons.kt:285,324` | 2 / 1 | 存储/Linux 目录（`StorageScreen.kt:65`、`LinuxFilesScreen.kt:351`）、宿主切换（`HostSwitcher.kt:149`） | **视觉高度重合**：两者均为双层方框配圆点，仅细节微差 |
+| `Storage` / `Server` | `ZetaIcons.kt:285,323` | 2 / 1 | 存储/Linux 根目录（`StorageScreen.kt:65`、`LinuxFilesScreen.kt:351`）、宿主切换与远程设备（`HostSwitcher.kt:149`） | 合规（`Storage` 为三层磁盘圆柱，`Server` 为双层机架方框，轮廓已区分） |
 | `Swipe` / `Tap` | `ZetaIcons.kt:297,306` | 1 / 1 | 手机滑动/点击工具（`ToolPresentation.kt:352,353`） | 合规 |
 | `Terminal` | `ZetaIcons.kt:315` | 2 | Shell 工具（`ToolPresentation.kt:242,349`） | 合规 |
 | `Warning` | `ZetaIcons.kt:337` | 2 | 结果卡片失败、Markdown Caution（`ResultCard.kt:447`、`MarkdownContent.kt:472`） | 合规 |
@@ -447,8 +447,6 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | # | 议题 | 现状 | 位置 | 建议值 | 理由 |
 |---|---|---|---|---|---|
-| 1 | 助理回复区忙碌时强制滚底 | `ReplyArea` 在 `view.busy` 期间无条件 `scroll.scrollTo(scroll.maxValue)`，未接主对话页的「不在底部时停止跟随」判断 | `app/assistant/AssistantPanel.kt:694-697` | 改为仅当位于底部时跟随新内容，用户上滑阅读后暂停自动滚底 | 避免流式长回复期间与用户上滑阅读抢滚动控制权 |
-| 2 | `Server` 与 `Storage` 图标同屏撞脸 | 在同一张设置页中，`NERV`（`ZetaIcons.Server`）与 `存储`（`ZetaIcons.Storage`）均为双层圆角方框配左对齐两点，真机实拍肉眼几乎无法区分 | `ZetaIcons.kt:285,324`、`SettingsScreen.kt` | 拉大两者轮廓差异（例如 `Storage` 改硬盘/柱形存储图标或不同细节） | 避免同屏不同功能入口视觉混淆 |
-| 3 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,402` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 维持单套图标规格与回归守卫完整性 |
-| 4 | 代码常量与语义色归位（工程卫生） | `ZetaCorner.S (8.dp)` 与 `XXXXL (32.dp)` 零引用；Diff 绿、用户气泡蓝灰、Markdown 链接蓝与行内代码底、手势蓝写死在业务文件（浅色真机观感正常，非视觉问题） | `SquircleShape.kt:35-43`、`ChatItems.kt:315`、`FileChangeCard.kt:543`、`MarkdownInline.kt:36-37`、`GestureIndicator.kt:159` | 将等于 `8.dp`/`32.dp` 的常量归位 `ZetaCorner`，将业务语义色收进 `ZetaColors`（保持现行色值不变） | 集中管理主题色与圆角常量，不改变现有视觉效果 |
-| 5 | 尚未真机实拍覆盖的视觉项 | 深色模式全页、无障碍悬浮窗（`StatusCapsule`/`ResultCard`/`EdgeGlow`）、输入卡片上方的 `BackgroundTaskStrip`（`18.dp`）对比 `QueueStrip`/`TodoStrip`（`20.dp`）、`EarlierHistory` `16.dp` 转圈与 `InputRows` 默认加载圈尺寸，尚未在真机实拍核对 | `BackgroundTasksScreen.kt:535`、`EarlierHistory.kt:91`、`InputRows.kt:76` 及 `app/ui/overlay/` | 后续真机实拍覆盖深色模式与运行态后再逐项确认 | 遵循先看真机再判视觉的原则，不做纯数字假设 |
+| 1 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,401` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 维持单套图标规格与回归守卫完整性 |
+| 2 | 代码常量与语义色归位（工程卫生） | `ZetaCorner.S (8.dp)` 与 `XXXXL (32.dp)` 零引用；Diff 绿、用户气泡蓝灰、Markdown 链接蓝与行内代码底、手势蓝写死在业务文件（浅色真机观感正常，非视觉问题） | `SquircleShape.kt:35-43`、`ChatItems.kt:315`、`FileChangeCard.kt:543`、`MarkdownInline.kt:36-37`、`GestureIndicator.kt:159` | 将等于 `8.dp`/`32.dp` 的常量归位 `ZetaCorner`，将业务语义色收进 `ZetaColors`（保持现行色值不变） | 集中管理主题色与圆角常量，不改变现有视觉效果 |
+| 3 | 尚未真机实拍覆盖的视觉项 | 深色模式全页、无障碍悬浮窗（`StatusCapsule`/`ResultCard`/`EdgeGlow`）、输入卡片上方的 `BackgroundTaskStrip`（`18.dp`）对比 `QueueStrip`/`TodoStrip`（`20.dp`）、`EarlierHistory` `16.dp` 转圈与 `InputRows` 默认加载圈尺寸，尚未在真机实拍核对 | `BackgroundTasksScreen.kt:535`、`EarlierHistory.kt:91`、`InputRows.kt:76` 及 `app/ui/overlay/` | 后续真机实拍覆盖深色模式与运行态后再逐项确认 | 遵循先看真机再判视觉的原则，不做纯数字假设 |
