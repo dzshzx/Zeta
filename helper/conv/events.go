@@ -26,6 +26,8 @@ type event struct {
 	Title          string            `json:"title"`
 	Attempt        int               `json:"attempt"`
 	Tasks          []json.RawMessage `json:"tasks"`
+	// system init：没加载上的插件
+	PluginErrors []pluginError `json:"plugin_errors"`
 
 	// stream_event、assistant、user
 	Event           *transcript.StreamEvent   `json:"event"`
@@ -146,6 +148,7 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 	switch e.Subtype {
 	case "init":
 		c.handleInit(e)
+		return c.noticePluginErrors(p, e.PluginErrors)
 	case "background_tasks_changed":
 		// 每次都是完整的清单（不含前台运行的命令），数一下就是还在跑的
 		if n := len(e.Tasks); n != c.backgroundTasks {
@@ -508,4 +511,24 @@ func (c *Conversation) attached(p *process, a Attached) {
 	if a.Joined {
 		c.usage.Rebase(nil)
 	}
+}
+
+// pluginError 是 init 的 plugin_errors 里的一项（type、path 不用）。
+type pluginError struct {
+	Plugin  string `json:"plugin"`
+	Message string `json:"message"`
+}
+
+// noticePluginErrors 把这个进程还没提示过的插件错误各加一条出错提示；加了时返回 true。
+func (c *Conversation) noticePluginErrors(p *process, errs []pluginError) bool {
+	added := false
+	for _, e := range errs {
+		if p.pluginErrors[e] {
+			continue
+		}
+		p.pluginErrors[e] = true
+		c.r.AddNoticeMsg(locales.M("noticePluginError", "plugin", e.Plugin, "message", e.Message), true)
+		added = true
+	}
+	return added
 }

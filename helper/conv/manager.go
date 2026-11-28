@@ -55,39 +55,41 @@ func NewManager(deps Deps, send Send) *Manager {
 
 // request 是 conv.* 请求的参数，和 id、method 平级（见 docs/core.md）。
 type request struct {
-	Conv      string              `json:"conv"`
-	Session   string              `json:"session"`
-	File      string              `json:"file"`
-	Cwd       string              `json:"cwd"`
-	Title     string              `json:"title"`
-	Harness   string              `json:"harness"`
-	Options   *Options            `json:"options"`
-	Choices   *Choices            `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
-	UUID      string              `json:"uuid"`
-	Recall    bool                `json:"recall"`
-	Rest      bool                `json:"rest"`
-	Watch     bool                `json:"watch"`
-	Key       string              `json:"key"`   // conv.open：重新打开核心里标识为 key 的对话（conv.state 的 key）；conv.image：图在哪个对话里
-	Image     string              `json:"image"` // conv.image：图的 key
-	RequestID string              `json:"request_id"`
-	Reply     prompt.Reply        `json:"reply"`
-	Action    prompt.ElicitAction `json:"action"`
-	Values    map[string][]string `json:"values"`
-	Value     *string             `json:"value"`
-	Task      string              `json:"task"`
-	Response  json.RawMessage     `json:"response"`
-	Model     string              `json:"model"`
-	Effort    string              `json:"effort"`
-	Hint      string              `json:"hint"`
-	Target    string              `json:"target"` // 条目 id：conv.rewrite、conv.drop、conv.code_changes、conv.restore_code 指的那条用户消息
-	Drop      bool                `json:"drop"`
-	As        string              `json:"as"`          // conv.fork：新对话在这个客户端里的名字
-	Last      string              `json:"last"`        // conv.fork：从这一项所在那一轮之后分支
-	ToolUseID string              `json:"tool_use_id"` // conv.subagent：发起这个子代理的 Agent 调用
-	Resend    bool                `json:"resend"`      // conv.rewrite、conv.restore_code：照 target 原样重发
-	ExtraDirs []string            `json:"extra_dirs"`  // conv.set_extra_dirs
-	Sandbox   bool                `json:"sandbox"`     // conv.set_sandbox
-	Name      string              `json:"name"`        // conv.artifact_read
+	Conv        string              `json:"conv"`
+	Session     string              `json:"session"`
+	File        string              `json:"file"`
+	Cwd         string              `json:"cwd"`
+	Title       string              `json:"title"`
+	Harness     string              `json:"harness"`
+	Options     *Options            `json:"options"`
+	Choices     *Choices            `json:"choices"` // conv.open：客户端替还没有会话号的对话记着的选择（见 Choices）
+	UUID        string              `json:"uuid"`
+	Recall      bool                `json:"recall"`
+	Rest        bool                `json:"rest"`
+	Watch       bool                `json:"watch"`
+	Key         string              `json:"key"`   // conv.open：重新打开核心里标识为 key 的对话（conv.state 的 key）；conv.image：图在哪个对话里
+	Image       string              `json:"image"` // conv.image：图的 key
+	RequestID   string              `json:"request_id"`
+	Reply       prompt.Reply        `json:"reply"`
+	Action      prompt.ElicitAction `json:"action"`
+	Values      map[string][]string `json:"values"`
+	Value       *string             `json:"value"`
+	Task        string              `json:"task"`
+	Response    json.RawMessage     `json:"response"`
+	Model       string              `json:"model"`
+	Effort      string              `json:"effort"`
+	Hint        string              `json:"hint"`
+	Target      string              `json:"target"` // 条目 id：conv.rewrite、conv.drop、conv.code_changes、conv.restore_code 指的那条用户消息
+	Drop        bool                `json:"drop"`
+	As          string              `json:"as"`           // conv.fork：新对话在这个客户端里的名字
+	Last        string              `json:"last"`         // conv.fork：从这一项所在那一轮之后分支
+	ToolUseID   string              `json:"tool_use_id"`  // conv.subagent：发起这个子代理的 Agent 调用
+	Resend      bool                `json:"resend"`       // conv.rewrite、conv.restore_code：照 target 原样重发
+	ExtraDirs   []string            `json:"extra_dirs"`   // conv.set_extra_dirs
+	Sandbox     bool                `json:"sandbox"`      // conv.set_sandbox
+	Name        string              `json:"name"`         // conv.artifact_read；conv.mcp_* 的服务器名
+	Enabled     bool                `json:"enabled"`      // conv.mcp_toggle
+	CallbackURL string              `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
 	Message
 }
 
@@ -139,7 +141,7 @@ func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 		return v, err
 	}
 	if ask, ok := asks[method]; ok {
-		return startAsk(c, func() <-chan answer { return ask(c, client, r) })
+		return startAsk(c, askTimeout(method), func() <-chan answer { return ask(c, client, r) })
 	}
 	handler, ok := handlers[method]
 	if !ok {
@@ -204,8 +206,8 @@ func startEarlier(c *Conversation, rest bool) (any, error) {
 	}), nil
 }
 
-// startAsk 在对话的 goroutine 上发出要等 Claude Code 应答的请求，Pending 等应答，最多 30 秒。
-func startAsk(c *Conversation, ask func() <-chan answer) (any, error) {
+// startAsk 在对话的 goroutine 上发出要等 Claude Code 应答的请求，Pending 等应答，最多 wait。
+func startAsk(c *Conversation, wait time.Duration, ask func() <-chan answer) (any, error) {
 	v, err := c.Call(func() (any, error) { return ask(), nil })
 	if err != nil {
 		return nil, err
@@ -216,7 +218,7 @@ func startAsk(c *Conversation, ask func() <-chan answer) (any, error) {
 			return a.v, a.err
 		case <-c.quit:
 			return nil, errClosed
-		case <-time.After(30 * time.Second):
+		case <-time.After(wait):
 			return nil, locales.Err("errClaudeNoAnswer")
 		}
 	}), nil
@@ -233,6 +235,20 @@ var asks = map[string]func(c *Conversation, client int, r request) <-chan answer
 	"conv.task_output":  func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) },
 	"conv.quota":        func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() },
 	"conv.code_changes": func(c *Conversation, client int, r request) <-chan answer { return c.codeChanges(client, r.Target) },
+	"conv.mcp_status":   func(c *Conversation, client int, _ request) <-chan answer { return c.mcpAsk(client, nil) },
+	"conv.mcp_toggle": func(c *Conversation, client int, r request) <-chan answer {
+		return c.mcpAsk(client, control("mcp_toggle", "serverName", r.Name, "enabled", r.Enabled))
+	},
+	"conv.mcp_reconnect": func(c *Conversation, client int, r request) <-chan answer {
+		return c.mcpAsk(client, control("mcp_reconnect", "serverName", r.Name))
+	},
+	"conv.mcp_logout": func(c *Conversation, client int, r request) <-chan answer {
+		return c.mcpAsk(client, control("mcp_clear_auth", "serverName", r.Name))
+	},
+	"conv.mcp_login": func(c *Conversation, client int, r request) <-chan answer { return c.mcpLogin(client, r.Name) },
+	"conv.mcp_login_callback": func(c *Conversation, client int, r request) <-chan answer {
+		return c.mcpLoginCallback(client, r.Name, r.CallbackURL)
+	},
 }
 
 // handlers 是各个只改一个对话的请求。
@@ -509,4 +525,12 @@ func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	if strings.TrimSpace(after) != "" {
 		m.bySession[after] = c
 	}
+}
+
+// askTimeout 是 asks 里的请求最多等多久：MCP 的重连、登录后换令牌再重连要连远程服务器，给 2 分钟，别的 30 秒。
+func askTimeout(method string) time.Duration {
+	if strings.HasPrefix(method, "conv.mcp_") {
+		return 2 * time.Minute
+	}
+	return 30 * time.Second
 }

@@ -129,6 +129,31 @@ type CodeChanges struct {
 	Deletions  int      `json:"deletions"`
 }
 
+// MCPServer 是对话的 Claude Code 进程连着的一台 MCP 服务器（conv.mcp_status 的 servers 一项；核心那边是 helper/conv 的 MCPServer）。
+type MCPServer struct {
+	Name string `json:"name"`
+	// Status 是 Claude Code 原值：connected、failed、needs-auth、pending、disabled。
+	Status    string   `json:"status"`
+	Error     string   `json:"error,omitempty"`
+	Transport string   `json:"transport,omitempty"`
+	Scope     string   `json:"scope,omitempty"`
+	Version   string   `json:"version,omitempty"`
+	Tools     []string `json:"tools"`
+}
+
+// MCPStatus 是 conv.mcp_status、conv.mcp_toggle、conv.mcp_reconnect、conv.mcp_logout、conv.mcp_login_callback 的 result。
+type MCPStatus struct {
+	Servers []MCPServer `json:"servers"`
+}
+
+// MCPLogin 是 conv.mcp_login 的 result：AuthURL 不为空时要用户去登录，CallbackExpected 为真时登录后把浏览器最后的网址交给
+// MCPLoginCallback；AuthURL 为空时不用登录，核心已重连，Servers 是状态。
+type MCPLogin struct {
+	AuthURL          string      `json:"auth_url"`
+	CallbackExpected bool        `json:"callback_expected"`
+	Servers          []MCPServer `json:"servers,omitempty"`
+}
+
 // TaskOutput 是后台命令输出的最后 8 KiB（conv.task_output 的 result，也是同名推送的字段；核心那边是 helper/tasks 的 Output）。
 type TaskOutput struct {
 	Text       string `json:"text"`
@@ -374,6 +399,36 @@ func (v Conv) Quota(ctx context.Context) (json.RawMessage, error) {
 	return raw(ctx, v.c, "conv.quota", v.p(nil))
 }
 
+// MCPStatus 是这个对话的 Claude Code 进程连着的 MCP 服务器（conv.mcp_status）；还没起进程时核心起一个。
+func (v Conv) MCPStatus(ctx context.Context) (MCPStatus, error) {
+	return get[MCPStatus](ctx, v.c, "conv.mcp_status", v.p(nil))
+}
+
+// MCPToggle 开（enabled 为真）或关服务器 name，只对这个进程生效（conv.mcp_toggle），返回之后的状态。
+func (v Conv) MCPToggle(ctx context.Context, name string, enabled bool) (MCPStatus, error) {
+	return get[MCPStatus](ctx, v.c, "conv.mcp_toggle", v.p(params{"name": name, "enabled": enabled}))
+}
+
+// MCPReconnect 重连服务器 name（conv.mcp_reconnect），返回之后的状态。
+func (v Conv) MCPReconnect(ctx context.Context, name string) (MCPStatus, error) {
+	return get[MCPStatus](ctx, v.c, "conv.mcp_reconnect", v.p(params{"name": name}))
+}
+
+// MCPLogout 清掉服务器 name 的登录（conv.mcp_logout），返回之后的状态。
+func (v Conv) MCPLogout(ctx context.Context, name string) (MCPStatus, error) {
+	return get[MCPStatus](ctx, v.c, "conv.mcp_logout", v.p(params{"name": name}))
+}
+
+// MCPLogin 开始登录服务器 name（conv.mcp_login）。
+func (v Conv) MCPLogin(ctx context.Context, name string) (MCPLogin, error) {
+	return get[MCPLogin](ctx, v.c, "conv.mcp_login", v.p(params{"name": name}))
+}
+
+// MCPLoginCallback 交回登录后浏览器最后跳到的网址（conv.mcp_login_callback），成了返回重连后的状态。
+func (v Conv) MCPLoginCallback(ctx context.Context, name, callbackURL string) (MCPStatus, error) {
+	return get[MCPStatus](ctx, v.c, "conv.mcp_login_callback", v.p(params{"name": name, "callback_url": callbackURL}))
+}
+
 // WatchSubagent 开始（watch 为真）或停止给这个客户端推 Agent 调用 toolUseID 发起的子代理的记录（conv.subagent）。
 func (v Conv) WatchSubagent(ctx context.Context, toolUseID string, watch bool) error {
 	return call(ctx, v.c, "conv.subagent", v.p(params{"tool_use_id": toolUseID, "watch": watch}))
@@ -417,12 +472,12 @@ type SwarmState struct {
 	Members []SwarmMember `json:"members"`
 }
 
-// SetAgent 设新 Antigravity 对话的 `--agent` 启动项（conv.set_agent）。
+// SetAgent 设新对话（两种工具都行）的 `--agent` 启动项（conv.set_agent）。
 func (v Conv) SetAgent(ctx context.Context, agent string) error {
 	return call(ctx, v.c, "conv.set_agent", v.p(params{"value": agent}))
 }
 
-// SetExtraDirs 设新 Antigravity 对话的 `--add-dir` 附加目录清单（conv.set_extra_dirs）。
+// SetExtraDirs 设新对话（两种工具都行）的 `--add-dir` 附加目录清单（conv.set_extra_dirs）。
 func (v Conv) SetExtraDirs(ctx context.Context, dirs []string) error {
 	return call(ctx, v.c, "conv.set_extra_dirs", v.p(params{"extra_dirs": dirs}))
 }

@@ -2,56 +2,10 @@ package conv
 
 import (
 	"errors"
-	"slices"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
-
-func (c *Conversation) canEditAgyLaunch() error {
-	if !c.isAgy() {
-		return errors.New("仅 Antigravity 对话支持该启动项")
-	}
-	if c.proc != nil || c.session != "" || len(c.r.Items) > 0 {
-		return errors.New("对话已经开始，不能再修改启动项")
-	}
-	return nil
-}
-
-func (c *Conversation) chooseAgent(name string) error {
-	if err := c.canEditAgyLaunch(); err != nil {
-		return err
-	}
-	c.agent = strings.TrimSpace(name)
-	c.changed()
-	return nil
-}
-
-func (c *Conversation) chooseExtraDirs(dirs []string) error {
-	if err := c.canEditAgyLaunch(); err != nil {
-		return err
-	}
-	var clean []string
-	for _, raw := range dirs {
-		d := strings.TrimSpace(raw)
-		if d != "" && !slices.Contains(clean, d) {
-			clean = append(clean, d)
-		}
-	}
-	c.extraDirs = clean
-	c.changed()
-	return nil
-}
-
-func (c *Conversation) chooseSandbox(on bool) error {
-	if err := c.canEditAgyLaunch(); err != nil {
-		return err
-	}
-	c.sandbox = on
-	c.changed()
-	return nil
-}
 
 func (c *Conversation) listArtifacts() []agystore.ArtifactInfo {
 	if !c.isAgy() || c.session == "" || c.deps.Artifacts == nil {
