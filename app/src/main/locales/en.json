@@ -2363,7 +2363,7 @@
   "composerHintIdleAgy": "Give Antigravity a task",
   "composerDenyHintAgy": "Tell Antigravity what to do instead (optional)",
   "commonFollowAntigravity": "Antigravity default",
-  "settingsDefaultsAgyFooter": "Used for new conversations on this device. With a relay, the default model is saved in the relay settings. Choices made in a conversation apply only there. Thinking effort is stored per model.",
+  "settingsDefaultsAgyFooter": "Used for new Antigravity conversations on this device. With a relay, the default model is saved in the relay settings. Choices made in a conversation apply only there. Default model and thinking effort share the same setting as the terminal.",
   "settingsDefaultsAgyNotRead": "Antigravity settings not loaded yet",
   "settingsDefaultsAgyModelBuiltin": "Antigravity default",
   "settingsDefaultsAgyEffortUnset": "Not set; Antigravity decides",

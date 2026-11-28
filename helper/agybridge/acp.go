@@ -65,6 +65,10 @@ func buildACPArgs(extraDirs []string, agent string, sandbox bool) []string {
 }
 
 func startACP(agyBin, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*acpClient, error) {
+	return startACPAt(agyBin, "", cwd, extraDirs, agent, sandbox, stderr, onNotify, onReq)
+}
+
+func startACPAt(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*acpClient, error) {
 	if agyBin == "" {
 		agyBin = "agy"
 	}
@@ -72,7 +76,11 @@ func startACP(agyBin, cwd string, extraDirs []string, agent string, sandbox bool
 	if cwd != "" {
 		cmd.Dir = cwd
 	}
-	cmd.Env = append(os.Environ(), "BROWSER=true")
+	env := append(os.Environ(), "BROWSER=true")
+	if home != "" {
+		env = replaceEnvHome(env, home)
+	}
+	cmd.Env = env
 	cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGTERM}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -222,4 +230,14 @@ func idKey(raw json.RawMessage) string {
 		return "s:" + s
 	}
 	return string(bytes.TrimSpace(raw))
+}
+
+func replaceEnvHome(env []string, home string) []string {
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !bytes.HasPrefix([]byte(kv), []byte("HOME=")) {
+			out = append(out, kv)
+		}
+	}
+	return append(out, "HOME="+home)
 }

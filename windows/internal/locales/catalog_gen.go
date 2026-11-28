@@ -1447,6 +1447,20 @@ func (msgs Messages) ClaudecfgDefaultsFooter() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", nil)
 }
 
+// ClaudecfgAgyDefaultsFooter says "用于该设备上新建的 Antigravity …"
+// in the language the app shows.
+//
+// Antigravity 新对话默认一组下面的说明。
+func ClaudecfgAgyDefaultsFooter() string { return In(i18n.Locale()).ClaudecfgAgyDefaultsFooter() }
+
+// ClaudecfgAgyDefaultsFooter says "用于该设备上新建的 Antigravity …"
+// in the language of msgs.
+//
+// Antigravity 新对话默认一组下面的说明。
+func (msgs Messages) ClaudecfgAgyDefaultsFooter() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultsFooter", nil)
+}
+
 // ClaudecfgNotRead says "尚未读取到 Claude Code 的设置"
 // in the language the app shows.
 //
@@ -1459,6 +1473,20 @@ func ClaudecfgNotRead() string { return In(i18n.Locale()).ClaudecfgNotRead() }
 // 新对话默认、默认思考强度还没读到时的一行。
 func (msgs Messages) ClaudecfgNotRead() string {
 	return Catalog.Format(msgs.locale, "claudecfgNotRead", nil)
+}
+
+// ClaudecfgAgyNotRead says "尚未读取到 Antigravity 的设置"
+// in the language the app shows.
+//
+// Antigravity 新对话默认还没读到时的一行。
+func ClaudecfgAgyNotRead() string { return In(i18n.Locale()).ClaudecfgAgyNotRead() }
+
+// ClaudecfgAgyNotRead says "尚未读取到 Antigravity 的设置"
+// in the language of msgs.
+//
+// Antigravity 新对话默认还没读到时的一行。
+func (msgs Messages) ClaudecfgAgyNotRead() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyNotRead", nil)
 }
 
 // ClaudecfgModelBuiltin says "Claude Code 内置默认"
@@ -1475,6 +1503,22 @@ func ClaudecfgModelBuiltin() string { return In(i18n.Locale()).ClaudecfgModelBui
 // 内置的默认。
 func (msgs Messages) ClaudecfgModelBuiltin() string {
 	return Catalog.Format(msgs.locale, "claudecfgModelBuiltin", nil)
+}
+
+// ClaudecfgAgyModelBuiltin says "Antigravity 内置默认"
+// in the language the app shows.
+//
+// Antigravity 默认模型下拉的第一项：不设，用 Antigravity
+// 内置的默认。
+func ClaudecfgAgyModelBuiltin() string { return In(i18n.Locale()).ClaudecfgAgyModelBuiltin() }
+
+// ClaudecfgAgyModelBuiltin says "Antigravity 内置默认"
+// in the language of msgs.
+//
+// Antigravity 默认模型下拉的第一项：不设，用 Antigravity
+// 内置的默认。
+func (msgs Messages) ClaudecfgAgyModelBuiltin() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyModelBuiltin", nil)
 }
 
 // ClaudecfgDefaultModel says "默认模型"

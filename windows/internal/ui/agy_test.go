@@ -24,6 +24,18 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.see(t, "重构路由", "agy")
 
 	f.newChat(t)
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+				`]}`), nil
+		}
+		if c.Method == "config.models.read" {
+			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
 	f.see(t, "Claude Code")
 	f.click(t, "Claude Code")
 	f.clickMenuItem(t, "Antigravity")
@@ -33,14 +45,14 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f.push(`"harness":"agy"`)
 	f.see(t, "Antigravity")
 
-	// 点开模型胶囊可看到并选择 Antigravity 模型
+	// 点开模型胶囊可看到并选择 Antigravity 基础模型
 	f.click(t, "默认")
-	f.clickMenuItem(t, "Gemini 3.1 Pro (High)")
-	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-3.1-pro-high"`) {
+	f.clickMenuItem(t, "Gemini 4 Neon")
+	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-4-neon"`) {
 		t.Fatalf("conv.model: %v", got)
 	}
-	f.push(`"model":"gemini-3.1-pro-high"`)
-	f.see(t, "Gemini 3.1 Pro (High)")
+	f.push(`"model":"gemini-4-neon"`)
+	f.see(t, "Gemini 4 Neon")
 
 	// 思考强度菜单支持 xhigh（「超高」）
 	f.click(t, "思考：默认")
@@ -48,6 +60,10 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	if got := f.sent("conv.effort"); len(got) != 1 || !strings.Contains(got[0], `"value":"xhigh"`) {
 		t.Fatalf("conv.effort: %v", got)
 	}
+
+	// 切到不可调模型 Orchestrator 后隐藏思考强度按钮
+	f.push(`"model":"gemini-pro-orchestrator-neon","effort":null`)
+	f.notSee(t, "思考：默认")
 
 	// 进程启动或进入已有会话后不再显示工具切换胶囊
 	f.push(`"session":"s-agy","process":true`)
@@ -66,8 +82,19 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 	case "system.idle":
 		return json.RawMessage(`{"minutes":0}`), nil
 	case "config.defaults.read":
+		if c.Str("harness") == "agy" {
+			return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0}`), nil
+		}
 		return json.RawMessage(`{"model":"","permissionMode":"default","efforts":[],"effort":"","compactWindow":0}`), nil
+	case "config.defaults.setEffort":
+		return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","efforts":[],"effort":"xhigh","compactWindow":0}`), nil
 	case "config.models.read":
+		if c.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"gemini-4-neon","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+				`]}`), nil
+		}
 		return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 	case "accounts.list":
 		if c.Str("harness") == "agy" {
@@ -109,8 +136,11 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 
 	// 先点分段控件切到 Antigravity 配置与账号，再把默认对话工具也改成 Antigravity
 	f.click(t, "Antigravity")
-	uitest.Until(t, f.tt, posts, "读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") })
-	f.see(t, "Antigravity CLI", "Antigravity 配置", "规则与指令", "工具权限")
+	uitest.Until(t, f.tt, posts, "读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") && f.shows("Gemini 4 Neon") })
+	f.see(t, "Antigravity CLI", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高")
+	f.press(t, "默认思考强度")
+	f.clickMenuItem(t, "超高")
+	uitest.Until(t, f.tt, posts, "保存 Antigravity 默认思考强度", 10*time.Second, func() bool { return f.shows("超高") })
 
 	f.press(t, "默认对话工具")
 	f.clickMenuItem(t, "Antigravity")

@@ -92,6 +92,9 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 func (p *Page) defaultsSection(c *ui.Context) {
 	d := p.defaults
 	footer := locales.ClaudecfgDefaultsFooter()
+	if p.isAgy() {
+		footer = locales.ClaudecfgAgyDefaultsFooter()
+	}
 	if p.defaultsErr != "" {
 		footer = locales.ClaudecfgLoadFailed(p.defaultsErr) + "\n\n" + footer
 	}
@@ -100,18 +103,63 @@ func (p *Page) defaultsSection(c *ui.Context) {
 	}
 	widget.Group(c, locales.ClaudecfgDefaultsTitle(), footer, func(l *widget.List) {
 		if d == nil {
-			emptyRow(l, locales.ClaudecfgNotRead(), "")
+			notRead := locales.ClaudecfgNotRead()
+			if p.isAgy() {
+				notRead = locales.ClaudecfgAgyNotRead()
+			}
+			emptyRow(l, notRead, "")
 			return
 		}
 		disabled := p.working
 		item(l, locales.ClaudecfgDefaultModel(), "", func() { p.modelChoice(c, *d, disabled || p.modelSource == ModelSourceUnknown) })
-		if !p.isAgy() {
+		if p.isAgy() {
+			p.agyEffortRow(l, *d, disabled)
+		} else {
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d), "", true, func() { p.push(viewEffort) })
 		}
 		p.permissionModeRow(l, *d, disabled)
 		if !p.isAgy() {
 			p.compactWindowRow(l, *d, disabled)
 		}
+	})
+}
+
+// agyEffortRow 在 Antigravity 默认模型支持调节思考强度时显示内联下拉（只列该模型实际支持的档位）。
+func (p *Page) agyEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	if p.modelSource != ModelSourceHarness || d.Model == "" || d.Model == "default" {
+		return
+	}
+	idx := slices.IndexFunc(p.models, func(m Model) bool { return m.Value == d.Model })
+	if idx < 0 || len(p.models[idx].EffortLevels) == 0 {
+		return
+	}
+	allowed := p.models[idx].EffortLevels
+	var values, labels []string
+	selected := -1
+	for _, lv := range effortLevels {
+		if !slices.Contains(allowed, lv.value) {
+			continue
+		}
+		if lv.value == d.Effort {
+			selected = len(values)
+		}
+		values = append(values, lv.value)
+		labels = append(labels, lv.label())
+	}
+	if len(values) == 0 {
+		return
+	}
+	c := l.Context()
+	item(l, locales.ClaudecfgDefaultEffort(), "", func() {
+		choice(c, "default-effort", locales.ClaudecfgDefaultEffort(), labels, selected, disabled, func(i int) {
+			if i < 0 || i >= len(values) {
+				return
+			}
+			level := values[i]
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetDefaultEffort(ctx, "", level)
+			})
+		})
 	})
 }
 
@@ -137,6 +185,9 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 		top, all = append(top, unknown), append(all, unknown)
 	}
 	defaultLabel := locales.ClaudecfgModelBuiltin()
+	if p.isAgy() {
+		defaultLabel = locales.ClaudecfgAgyModelBuiltin()
+	}
 	if p.modelSource != ModelSourceHarness {
 		defaultLabel = locales.ComposerDefault()
 	}

@@ -193,12 +193,17 @@ private fun hostDefaultsGroup(
     isAgy: Boolean,
     onOpen: (HostPage) -> Unit,
 ) {
+    val agyEfforts = if (isAgy) agyDefaultEffortChoices(hub, backend) else emptyList()
     PreferenceGroup(
         title = Strings.settingsHostDefaults(),
         footer = if (isAgy) Strings.settingsDefaultsAgyFooter() else ClaudeDefaultsFooter,
     ) {
         item { DefaultModelPreference(hub, backend, harness) }
-        if (!isAgy) {
+        if (isAgy) {
+            if (agyEfforts.isNotEmpty()) {
+                item { AgyDefaultEffortPreference(hub, backend, agyEfforts) }
+            }
+        } else {
             item {
                 DefaultEffortEntry(
                     hub,

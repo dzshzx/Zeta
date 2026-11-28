@@ -65,7 +65,14 @@ private struct DefaultsSection: View {
         Section {
             if let defaults = store.defaults {
                 DefaultModelMenu(store: store, defaults: defaults)
-                if !store.isAgy {
+                if store.isAgy {
+                    if let levels = agyEffortLevels(defaults) {
+                        Picker("默认思考强度", selection: agyEffortBinding(defaults, levels: levels)) {
+                            ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
+                        }
+                        .disabled(store.working)
+                    }
+                } else {
                     NavigationLink {
                         EffortView(store: store)
                     } label: {
@@ -103,6 +110,26 @@ private struct DefaultsSection: View {
                     用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。\
                     思考强度按模型分别保存。上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。
                     """)
+            }
+        }
+    }
+
+    private func agyEffortLevels(_ defaults: ConfigDefaults) -> [String]? {
+        guard store.models.source == "harness",
+              !defaults.model.isEmpty, defaults.model != "default",
+              let choice = store.models.models.first(where: { $0.value == defaults.model }),
+              let levels = choice.effortLevels, !levels.isEmpty
+        else { return nil }
+        let filtered = ConfigLabels.effortLevels.filter { levels.contains($0) }
+        return filtered.isEmpty ? nil : filtered
+    }
+
+    private func agyEffortBinding(_ defaults: ConfigDefaults, levels: [String]) -> Binding<String> {
+        Binding {
+            levels.contains(defaults.effort) ? defaults.effort : (levels.first ?? "")
+        } set: { level in
+            if levels.contains(level), level != defaults.effort {
+                store.setDefault("config.defaults.setEffort", ["model": "", "value": level])
             }
         }
     }
@@ -164,7 +191,10 @@ private struct DefaultModelMenu: View {
         var top = all.filter { !$0.older }
         let older = all.filter(\.older)
         if !current.isEmpty, !all.contains(where: { $0.value == current }) {
-            top.append(ModelChoice(value: current, label: ConfigLabels.readableModel(current), id: "", older: false))
+            let extra = ModelChoice(
+                value: current, label: ConfigLabels.readableModel(current),
+                id: "", older: false, effortLevels: nil)
+            top.append(extra)
         }
         let defaultLabel = store.models.source == "harness"
             ? (store.isAgy ? String(localized: "Antigravity 内置默认值") : String(localized: "Claude Code 内置默认值"))

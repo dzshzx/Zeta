@@ -449,6 +449,7 @@ func (h *Host) activateAccountLocked(name string, ds *diskState) error {
 	if err := saveDiskState(h.Home, *ds); err != nil {
 		return err
 	}
+	agystore.InvalidateModelCatalog(h.Home)
 	syncQuotaCache(h.Home)
 	return nil
 }
@@ -476,6 +477,7 @@ func (h *Host) activateRelayLocked(r accounts.Relay, ds *diskState) error {
 	if err := saveDiskState(h.Home, *ds); err != nil {
 		return err
 	}
+	agystore.InvalidateModelCatalog(h.Home)
 	syncQuotaCache(h.Home)
 	return nil
 }
@@ -574,6 +576,7 @@ func (h *Host) Logout(ctx context.Context) error {
 		if err := saveDiskState(h.Home, snap.ds); err != nil {
 			return err
 		}
+		agystore.InvalidateModelCatalog(h.Home)
 		syncQuotaCache(h.Home)
 		return nil
 	})
@@ -623,6 +626,7 @@ func (h *Host) finishLogin(preferred string) (string, error) {
 		if err := saveDiskState(h.Home, snap.ds); err != nil {
 			return err
 		}
+		agystore.InvalidateModelCatalog(h.Home)
 		name = archived
 		return nil
 	})

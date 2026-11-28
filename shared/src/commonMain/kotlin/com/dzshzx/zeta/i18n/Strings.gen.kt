@@ -16549,7 +16549,7 @@ object Strings {
     fun commonFollowAntigravity(): String = catalog.say("commonFollowAntigravity")
 
     /**
-     * 「用于在此设备新建对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。思考强度按模型分别保存。」
+     * 「用于在此设备新建 Antigravity 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。」
      *
      * 设备页 Antigravity 标签下「新对话默认」一组下面的说明。
      */

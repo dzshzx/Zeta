@@ -876,6 +876,9 @@ private fun ConversationInput(
                 val activeModel =
                     conversation.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
                         ?: conversation.reportedModel
+                        ?: hub.claudeDefaults(conversation.backend, conversation.harness)
+                            ?.model
+                            ?.takeUnless { it == Conversation.DEFAULT_MODEL }
                 val allowedEfforts = activeModel?.let { id ->
                     hub.modelOptions(conversation.backend, conversation.harness)
                         .firstOrNull { it.value == id || it.resolvedModel == id }

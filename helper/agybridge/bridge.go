@@ -51,12 +51,14 @@ type acpConfigOption struct {
 
 type acpModelItem struct {
 	ModelID string `json:"modelId"`
+	Name    string `json:"name"`
 }
 
 type acpSessionResult struct {
 	SessionID     string            `json:"sessionId"`
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 	Models        *struct {
+		CurrentModelID  string         `json:"currentModelId"`
 		AvailableModels []acpModelItem `json:"availableModels"`
 	} `json:"models"`
 	Meta *struct {
@@ -113,12 +115,14 @@ type bridge struct {
 	title                      string
 	currentModel               string
 	defaultModel               string
+	defaultEffort              string
 	currentEffort              string
 	userMode                   string
 	acpMode                    string
 	windowSize                 int64
 	contextTokens              int64
 	availableModels            []acpModelItem
+	catalog                    agystore.ModelCatalog
 	models                     json.RawMessage
 	commands                   json.RawMessage
 	commandsReady              chan struct{}
@@ -352,25 +356,116 @@ func (b *bridge) ensureSession() error {
 			TierReporterFunc(b.home, tier)
 		}
 	}
+	cat := buildCatalogFromSession(res)
+	b.mu.Lock()
+	if len(cat.Models) > 0 {
+		b.catalog = cat
+	}
+	b.mu.Unlock()
+	if len(cat.Models) > 0 && !b.isRelayMode() {
+		_ = agystore.SaveModelCatalog(b.home, cat)
+	}
 	b.applyConfigOptions(res.ConfigOptions)
 	b.mu.Lock()
 	b.sessionID = res.SessionID
 	b.resumed = resume != ""
 	b.opts.resume = ""
+	if b.defaultModel == "" {
+		b.defaultModel = b.currentModel
+	}
+	if b.defaultEffort == "" {
+		b.defaultEffort = b.currentEffort
+	}
 	initModel := b.opts.model
 	initEffort := b.opts.effort
 	initMode := b.userMode
 	initTitle := b.title
+	resumed := b.resumed
 	b.mu.Unlock()
 
+	if !resumed && !b.isRelayMode() {
+		b.syncSettingsDefault(initModel)
+	}
+	b.applyInitialOptions(initModel, initEffort, initMode)
+	b.mu.Lock()
+	appliedModel, appliedEffort := b.currentModel, b.currentEffort
+	b.mu.Unlock()
 	agystore.WriteZetaMeta(b.agyDir, res.SessionID, agystore.ZetaMeta{
 		Cwd:    b.opts.cwd,
 		Title:  initTitle,
-		Model:  cmp.Or(initModel, b.currentModel),
-		Effort: cmp.Or(initEffort, b.currentEffort),
+		Model:  appliedModel,
+		Effort: appliedEffort,
 	})
-	b.applyInitialOptions(initModel, initEffort, initMode)
 	return nil
+}
+
+// syncSettingsDefault 在新会话启动时把 ~/.gemini/antigravity-cli/settings.json 的 model 同步到 ACP。
+// agy acp（1.5.19）在 session/new 时不读 settings.json 的 model；若 ACP 当前值已一致则跳过，待 agy acp 自行读取后可删除此段。
+func (b *bridge) syncSettingsDefault(initModel string) {
+	rawSetting := b.readSettingsModel()
+	if rawSetting == "" {
+		return
+	}
+	b.mu.Lock()
+	cat := b.catalog
+	curModel := b.currentModel
+	b.mu.Unlock()
+	targetBase, targetEffort, known := cat.ResolveSetting(rawSetting)
+	if initModel != "" && initModel != "default" {
+		if known && targetBase != "" {
+			b.mu.Lock()
+			b.defaultModel = targetBase
+			b.defaultEffort = targetEffort
+			b.mu.Unlock()
+		}
+		return
+	}
+	if known && targetBase != "" {
+		if targetBase != curModel {
+			b.setConfigOption("model", targetBase)
+		}
+		b.mu.Lock()
+		curEffort := b.currentEffort
+		b.mu.Unlock()
+		if targetEffort != "" && targetEffort != curEffort {
+			b.setConfigOption("thought_level", targetEffort)
+		}
+	} else {
+		// 未知或已下线的展示名：尽力尝试设置，ACP 返回错误（如 -32602）时容错忽略并沿用内置默认。
+		b.setConfigOption("model", rawSetting)
+	}
+	b.mu.Lock()
+	b.defaultModel = b.currentModel
+	b.defaultEffort = b.currentEffort
+	b.mu.Unlock()
+}
+
+func (b *bridge) readSettingsModel() string {
+	data, err := os.ReadFile(b.agyDir + "/settings.json")
+	if err != nil {
+		return ""
+	}
+	var s struct {
+		Model string `json:"model"`
+	}
+	if json.Unmarshal(data, &s) != nil {
+		return ""
+	}
+	return strings.TrimSpace(s.Model)
+}
+
+func (b *bridge) isRelayMode() bool {
+	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
+		return true
+	}
+	data, err := os.ReadFile(b.agyDir + "/settings.json")
+	if err != nil {
+		return false
+	}
+	var s struct {
+		ModelProvider string `json:"modelProvider"`
+	}
+	return json.Unmarshal(data, &s) == nil && strings.TrimSpace(s.ModelProvider) == "gemini"
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
@@ -379,6 +474,9 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 	b.mu.Unlock()
 	if model != "" && model != "default" && model != curModel {
 		b.setConfigOption("model", model)
+		b.mu.Lock()
+		curEffort = b.currentEffort
+		b.mu.Unlock()
 	}
 	if effort != "" && effort != curEffort {
 		b.setConfigOption("thought_level", effort)
@@ -411,15 +509,21 @@ func (b *bridge) mcpServersParam() []any {
 func (b *bridge) applyConfigOptions(opts []acpConfigOption) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	var sawModel, sawThought bool
 	for _, opt := range opts {
 		switch opt.ID {
 		case "model":
+			sawModel = true
 			b.applyModelOption(opt)
 		case "thought_level":
-			b.currentEffort = cmp.Or(opt.CurrentValue, b.currentEffort)
+			sawThought = true
+			b.currentEffort = opt.CurrentValue
 		case "mode":
 			b.acpMode = cmp.Or(acpModeToZeta(opt.CurrentValue), b.acpMode)
 		}
+	}
+	if sawModel && !sawThought {
+		b.currentEffort = ""
 	}
 }
 
@@ -645,15 +749,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		b.controlGetUsage(reqID)
 	case "set_model":
 		if err := b.ensureSession(); err == nil {
-			val := req.Model
-			if val == "" || val == "default" {
-				b.mu.Lock()
-				val = b.defaultModel
-				b.mu.Unlock()
-			}
-			if val != "" {
-				b.setConfigOption("model", val)
-			}
+			b.controlSetModel(req.Model)
 		}
 		b.replyControlSuccess(reqID, map[string]any{})
 	case "set_permission_mode":
@@ -780,24 +876,77 @@ func (b *bridge) controlGetUsage(reqID string) {
 	b.replyControlSuccess(reqID, raw)
 }
 
-func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
-	var s struct {
-		EffortLevel *string `json:"effortLevel"`
-		Permissions *struct {
-			Deny []string `json:"deny"`
-		} `json:"permissions"`
+func (b *bridge) controlSetModel(model string) {
+	isDefault := model == "" || model == "default"
+	val := model
+	var defEffort string
+	if isDefault {
+		b.mu.Lock()
+		val = b.defaultModel
+		defEffort = b.defaultEffort
+		b.mu.Unlock()
 	}
-	if json.Unmarshal(rawSettings, &s) == nil {
-		if s.EffortLevel != nil && *s.EffortLevel != "" {
-			if err := b.ensureSession(); err == nil {
-				b.setConfigOption("thought_level", *s.EffortLevel)
-			}
+	if val == "" {
+		return
+	}
+	b.setConfigOption("model", val)
+	if isDefault && defEffort != "" {
+		b.mu.Lock()
+		curEffort := b.currentEffort
+		b.mu.Unlock()
+		if curEffort != defEffort {
+			b.setConfigOption("thought_level", defEffort)
 		}
-		if s.Permissions != nil && b.mcp != nil {
-			b.mcp.setDeniedTools(extractDeniedPhoneTools(s.Permissions.Deny))
+	}
+}
+
+func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(rawSettings, &fields) == nil {
+		if rawEffort, hasEffort := fields["effortLevel"]; hasEffort {
+			b.applyEffortFlag(rawEffort)
+		}
+		if rawPerms, ok := fields["permissions"]; ok && b.mcp != nil {
+			var p struct {
+				Deny []string `json:"deny"`
+			}
+			if json.Unmarshal(rawPerms, &p) == nil {
+				b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
+			}
 		}
 	}
 	b.replyControlSuccess(reqID, map[string]any{})
+}
+
+func (b *bridge) applyEffortFlag(rawEffort json.RawMessage) {
+	if err := b.ensureSession(); err != nil {
+		return
+	}
+	var lv string
+	_ = json.Unmarshal(rawEffort, &lv)
+	lv = strings.TrimSpace(lv)
+	if lv != "" {
+		b.setConfigOption("thought_level", lv)
+		return
+	}
+	b.restoreDefaultEffort()
+}
+
+func (b *bridge) restoreDefaultEffort() {
+	b.mu.Lock()
+	curModel, curEffort := b.currentModel, b.currentEffort
+	defModel, defEffort := b.defaultModel, b.defaultEffort
+	cat := b.catalog
+	b.mu.Unlock()
+	target := ""
+	if curModel == defModel && defEffort != "" {
+		target = defEffort
+	} else if m, ok := cat.FindBase(curModel); ok {
+		target = m.DefaultEffort
+	}
+	if target != "" && target != curEffort {
+		b.setConfigOption("thought_level", target)
+	}
 }
 
 func extractDeniedPhoneTools(rules []string) []string {

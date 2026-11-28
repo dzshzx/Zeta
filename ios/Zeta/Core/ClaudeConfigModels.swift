@@ -44,6 +44,7 @@ struct ModelChoice: Decodable, Sendable, Hashable {
     let label: String
     let id: String
     let older: Bool
+    let effortLevels: [String]?
 }
 
 struct ModelChoices: Decodable, Sendable {

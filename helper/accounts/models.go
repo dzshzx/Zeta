@@ -20,10 +20,12 @@ import (
 // （data[].id）两种都认。聊天和设置共用这份上游列表，结果不写入配置。响应最多 4 MB；跨源的重定向不跟（x-api-key 不是标准的凭据头，
 // Go 跨主机重定向时不会替它去掉）；出错说原因（鉴权失败、没有这个接口、超时、不是 JSON），不带密钥。
 
-// RelayModel 是中转报的一个模型。
+// RelayModel 是中转或模型目录报的一个模型。
 type RelayModel struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName"`
+	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
 }
 
 // ModelCatalog 是生效中转的名称、默认模型和上游模型列表。没有生效中转时三个字段都为空；中转没设默认模型时 Model 为空，

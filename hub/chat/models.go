@@ -33,7 +33,7 @@ func EffortLevelsFor(models []ModelOption, model string) []string {
 					return slices.Clone(opt.SupportedEffortLevels)
 				}
 				if opt.SupportsEffort != nil && !*opt.SupportsEffort {
-					return nil
+					return []string{}
 				}
 				break
 			}
@@ -56,14 +56,8 @@ var FallbackModels = []ModelOption{
 	{Value: "haiku", DisplayName: "Haiku"},
 }
 
-// FallbackAgyModels 是 Antigravity CLI 还没报清单时的默认候选模型。
-var FallbackAgyModels = []ModelOption{
-	{Value: "gemini-3.1-pro-high", DisplayName: "Gemini 3.1 Pro (High)", ResolvedModel: "gemini-3.1-pro-high"},
-	{Value: "gemini-3-flash", DisplayName: "Gemini 3 Flash", ResolvedModel: "gemini-3-flash"},
-	{Value: "claude-opus-4-6-thinking", DisplayName: "Claude Opus 4.6 (Thinking)", ResolvedModel: "claude-opus-4-6-thinking"},
-	{Value: "claude-sonnet-4-6", DisplayName: "Claude Sonnet 4.6", ResolvedModel: "claude-sonnet-4-6"},
-	{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)", ResolvedModel: "gpt-oss-120b-medium"},
-}
+// FallbackAgyModels 保持为空：Antigravity 模型目录完全以 ACP / 缓存目录为准，不使用写死的旧变体 ID。
+var FallbackAgyModels []ModelOption
 
 // FallbackModelsFor 返回指定 harness 还没报模型清单时的后备模型列表。
 func FallbackModelsFor(harness string) []ModelOption {

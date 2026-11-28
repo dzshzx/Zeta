@@ -104,20 +104,26 @@ internal fun ModelPreference(
     }
 }
 
-/** 「思考强度」：跟随对应工具的默认（按模型存的），或可选思考强度档位之一。 */
+/** 「思考强度」：跟随对应工具的默认（按模型存的），或可选思考强度档位之一。[allowed] 非空时仅列该模型支持的档位。 */
 @Composable
 internal fun EffortPreference(
     effort: String?,
     harness: String = Harnesses.CLAUDE,
+    allowed: List<String>? = null,
     onChange: (String?) -> Unit,
-) =
+) {
+    val choices =
+        remember(allowed) {
+            if (allowed == null) EffortLevels else EffortLevels.filter { it.first in allowed }
+        }
     FollowDropdownPreference(
         Strings.settingsFollowEffort(),
-        EffortLevels,
+        choices,
         effort,
         followLabel = harnessFollowLabel(harness),
         onChange = onChange,
     )
+}
 
 /** 后台运行（定时任务、通知触发）的「命令行工具」选择：Claude Code 或 Antigravity。 */
 @Composable

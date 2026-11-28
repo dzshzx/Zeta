@@ -427,7 +427,17 @@ func (a *App) effortMenu(c *ui.Context, p *chatPane) {
 	if p.state.Model != nil && *p.state.Model != "" && *p.state.Model != chat.DefaultModel {
 		activeModel = *p.state.Model
 	}
-	allowed := chat.EffortLevelsFor(p.state.Models, activeModel)
+	models := p.state.Models
+	if s := a.modelSourceFor(p.src.Backend, p.tool(), a.hub.Remote(p.src.Backend), false); s != nil && s.ready {
+		if len(models) == 0 {
+			latest, older := s.choices()
+			models = append(slices.Clone(latest), older...)
+		}
+		if activeModel == "" {
+			activeModel = s.catalog.Model
+		}
+	}
+	allowed := chat.EffortLevelsFor(models, activeModel)
 	if len(allowed) == 0 {
 		return
 	}

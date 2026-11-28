@@ -139,11 +139,11 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
-| `config.models.read` | 可选 `harness` | `{relay, model, models: [{id, displayName}]}`。使用已保存的中转时，返回中转名、有效默认模型和上游清单；拉不到清单时保留中转名和默认模型，不把官方别名当作上游返回的模型。`relay` 为空时，`claude` 由客户端用 initialize 清单，`agy` 运行 `agy models` 返回可用模型列表。 |
-| `config.defaults.read` | | 新对话默认 `{model, permissionMode, efforts: [{model, level}], effort, compactWindow}`。中转设置里的 `model` 优先，没设时继承设备的 `settings.json`；其他字段对应设备设置里的 `permissions.defaultMode`、`modelSettings.*.effortLevel`、`effortLevel`、`autoCompactWindow`。 |
-| `config.defaults.setModel` | `value`（空串是删掉） | 修改当前来源的默认模型，返回同上。清除中转的模型只恢复继承，不清除设备的模型。 |
+| `config.models.read` | 可选 `harness` | `{relay, model, models: [{id, displayName, supportsEffort, supportedEffortLevels}]}`。使用已保存的中转时，返回中转名、有效默认模型和上游清单；拉不到清单时保留中转名和默认模型，不把官方别名当作上游返回的模型。`relay` 为空时，`claude` 由客户端用 initialize 清单，`agy` 返回缓存或临时 ACP 会话探测到的基础模型目录及各模型支持的思考强度档位。 |
+| `config.defaults.read` | | 新对话默认 `{model, permissionMode, efforts: [{model, level}], effort, compactWindow}`。中转设置里的 `model` 优先，没设时继承设备的 `settings.json`；Claude Code 的其他字段对应 `permissions.defaultMode`、`modelSettings.*.effortLevel`、`effortLevel`、`autoCompactWindow`；Antigravity（非中转）按模型目录把 `settings.json` 里的 `model` 展示名解析成基础模型 `model` 与当前档位 `effort`。 |
+| `config.defaults.setModel` | `value`（空串是删掉） | 修改当前来源的默认模型，返回同上。清除中转的模型只恢复继承，不清除设备的模型。Antigravity（非中转）按所选基础模型与沿用/默认档位写入对应的原生展示名。 |
 | `config.defaults.setPermissionMode` | `value`（不能为空；`bypassPermissions` 是完全放行，写入设备的 Claude Code 用户设置，对新对话生效） | 同上 |
-| `config.defaults.setEffort` | `model`（完整模型 ID，空串是顶层那一档）、`value`（空串是删掉） | 同上 |
+| `config.defaults.setEffort` | `model`（完整模型 ID，空串是顶层那一档）、`value`（空串是删掉） | 同上。Antigravity（非中转）只更新 `settings.json` 的 `model` 键为当前默认模型对应档位的原生展示名。 |
 | `config.defaults.setCompactWindow` | `value`（token 数，0 是删掉，最小 100000） | 同上 |
 | `config.memory.read` | `cwd`、`project` | 记忆页：自动记忆开关、CLAUDE.md、可选的项目（默认工作目录所在的排第一，worktree 算主仓库）、选中项目的 MEMORY.md 和每条记忆 |
 | `config.memory.readFile` | `path` | `{content, sha, exists}`；只认 CLAUDE.md 和记忆目录里的 .md |
