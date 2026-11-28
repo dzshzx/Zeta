@@ -132,14 +132,24 @@ type CodeChanges struct {
 // MCPServer 是对话的 Claude Code 进程连着的一台 MCP 服务器（conv.mcp_status 的 servers 一项；核心那边是 helper/conv 的 MCPServer）。
 type MCPServer struct {
 	Name string `json:"name"`
-	// Status 是 Claude Code 原值：connected、failed、needs-auth、pending、disabled。
-	Status    string   `json:"status"`
-	Error     string   `json:"error,omitempty"`
-	Transport string   `json:"transport,omitempty"`
-	Scope     string   `json:"scope,omitempty"`
-	Version   string   `json:"version,omitempty"`
-	Tools     []string `json:"tools"`
+	// Status 是 Claude Code 原值：connected、failed、needs-auth、pending、disabled；画状态点、定开关开没开用它。
+	Status string `json:"status"`
+	// Action 是这一行给的操作：MCPActionToggle、MCPActionLogin、MCPActionReconnect，没有操作时为空。
+	Action string `json:"action,omitempty"`
+	// CanLogout：能退出登录（MCPLogout）。
+	CanLogout bool `json:"can_logout,omitempty"`
+	// Builtin：Zeta 自己挂的（如手机工具），放在最后一组，不给操作。
+	Builtin bool `json:"builtin,omitempty"`
+	// Summary 是那一行的小字，核心已按这条连接的语言写好（出错时是 Claude Code 的原文）。
+	Summary string `json:"summary"`
 }
+
+// MCPServer.Action 的取值。
+const (
+	MCPActionToggle    = "toggle"
+	MCPActionLogin     = "login"
+	MCPActionReconnect = "reconnect"
+)
 
 // MCPStatus 是 conv.mcp_status、conv.mcp_toggle、conv.mcp_reconnect、conv.mcp_logout、conv.mcp_login_callback 的 result。
 type MCPStatus struct {

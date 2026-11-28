@@ -554,6 +554,83 @@ object CoreStrings {
     fun errMcpFailed(detail: String): String = catalog.say("errMcpFailed", mapOf("detail" to detail))
 
     /**
+     * 「已连接 · {tools} 个工具 · {scope}」
+     *
+     * MCP 服务器面板一行的小字：已连接的服务器，tools 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code 原值）。
+     */
+    fun mcpRowConnected(tools: Int, scope: String): String = catalog.say("mcpRowConnected", mapOf("tools" to tools, "scope" to scope))
+
+    /**
+     * 「已关闭 · {scope}」
+     *
+     * 同上：在这个对话里关掉的服务器。
+     */
+    fun mcpRowDisabled(scope: String): String = catalog.say("mcpRowDisabled", mapOf("scope" to scope))
+
+    /**
+     * 「需要登录 · {transport}」
+     *
+     * 同上：要 OAuth 登录的服务器，transport 是 http、sse 这类原值。
+     */
+    fun mcpRowNeedsAuth(transport: String): String = catalog.say("mcpRowNeedsAuth", mapOf("transport" to transport))
+
+    /**
+     * 「连接失败」
+     *
+     * 同上：连不上、Claude Code 没给原因时。
+     */
+    fun mcpRowFailed(): String = catalog.say("mcpRowFailed")
+
+    /**
+     * 「连接中」
+     *
+     * 同上：正在连。
+     */
+    fun mcpRowPending(): String = catalog.say("mcpRowPending")
+
+    /**
+     * 「已连接 · Zeta 提供」
+     *
+     * 同上：Zeta 自己挂的服务器（transport 为 sdk）。
+     */
+    fun mcpRowBuiltin(): String = catalog.say("mcpRowBuiltin")
+
+    /**
+     * 「已连接 · 手机工具 · Zeta 提供」
+     *
+     * 同上：Zeta 挂的手机工具那台（phone）。
+     */
+    fun mcpRowPhone(): String = catalog.say("mcpRowPhone")
+
+    /**
+     * 「用户级」
+     *
+     * MCP 服务器配置在哪一级：~/.claude.json 里给所有项目的（user）。
+     */
+    fun mcpScopeUser(): String = catalog.say("mcpScopeUser")
+
+    /**
+     * 「项目级」
+     *
+     * 同上：项目的 .mcp.json（project）。
+     */
+    fun mcpScopeProject(): String = catalog.say("mcpScopeProject")
+
+    /**
+     * 「仅此项目」
+     *
+     * 同上：~/.claude.json 里只给这个项目、只给自己的（local）。
+     */
+    fun mcpScopeLocal(): String = catalog.say("mcpScopeLocal")
+
+    /**
+     * 「claude.ai 连接器」
+     *
+     * 同上：claude.ai 账号里接的连接器（claudeai）。
+     */
+    fun mcpScopeClaudeAi(): String = catalog.say("mcpScopeClaudeAi")
+
+    /**
      * 「对话已经开始，不能再修改启动项」
      *
      * 出错应答：对话已经有会话号或消息后又改 --agent、--add-dir、--sandbox 启动项。

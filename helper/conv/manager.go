@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"strconv"
@@ -140,8 +141,8 @@ func (m *Manager) Start(client int, method string, line []byte) (any, error) {
 	if v, handled, err := m.startSpecial(c, client, method, r, line); handled {
 		return v, err
 	}
-	if ask, ok := asks[method]; ok {
-		return startAsk(c, askTimeout(method), func() <-chan answer { return ask(c, client, r) })
+	if a, ok := asks[method]; ok {
+		return startAsk(c, cmp.Or(a.wait, 30*time.Second), func() <-chan answer { return a.ask(c, client, r) })
 	}
 	handler, ok := handlers[method]
 	if !ok {
@@ -230,25 +231,38 @@ type answer struct {
 	err error
 }
 
-// asks 是要等 Claude Code 应答才回的请求：在对话的 goroutine 上发出控制请求，返回等应答的 channel，在外面等，最多 30 秒。
-var asks = map[string]func(c *Conversation, client int, r request) <-chan answer{
-	"conv.task_output":  func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) },
-	"conv.quota":        func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() },
-	"conv.code_changes": func(c *Conversation, client int, r request) <-chan answer { return c.codeChanges(client, r.Target) },
-	"conv.mcp_status":   func(c *Conversation, client int, _ request) <-chan answer { return c.mcpAsk(client, nil) },
-	"conv.mcp_toggle": func(c *Conversation, client int, r request) <-chan answer {
+// askSpec 是 asks 里的一项：ask 在对话的 goroutine 上发出控制请求，返回等应答的 channel；wait 是最多等多久，0 是 30 秒。
+type askSpec struct {
+	ask  func(c *Conversation, client int, r request) <-chan answer
+	wait time.Duration
+}
+
+// mcpWait 是管理 MCP 服务器的请求最多等多久：重连、登录后换令牌再重连要连远程服务器。
+const mcpWait = 2 * time.Minute
+
+// asks 是要等 Claude Code 应答才回的请求，在外面等。
+var asks = map[string]askSpec{
+	"conv.task_output":  {ask: func(c *Conversation, _ int, r request) <-chan answer { return c.taskOutput(r.Task) }},
+	"conv.quota":        {ask: func(c *Conversation, _ int, _ request) <-chan answer { return c.queryQuota() }},
+	"conv.code_changes": {ask: func(c *Conversation, client int, r request) <-chan answer { return c.codeChanges(client, r.Target) }},
+	"conv.mcp_status": {wait: mcpWait, ask: func(c *Conversation, client int, _ request) <-chan answer {
+		return c.mcpAsk(client, control("mcp_status"))
+	}},
+	"conv.mcp_toggle": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
 		return c.mcpAsk(client, control("mcp_toggle", "serverName", r.Name, "enabled", r.Enabled))
-	},
-	"conv.mcp_reconnect": func(c *Conversation, client int, r request) <-chan answer {
+	}},
+	"conv.mcp_reconnect": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
 		return c.mcpAsk(client, control("mcp_reconnect", "serverName", r.Name))
-	},
-	"conv.mcp_logout": func(c *Conversation, client int, r request) <-chan answer {
+	}},
+	"conv.mcp_logout": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
 		return c.mcpAsk(client, control("mcp_clear_auth", "serverName", r.Name))
-	},
-	"conv.mcp_login": func(c *Conversation, client int, r request) <-chan answer { return c.mcpLogin(client, r.Name) },
-	"conv.mcp_login_callback": func(c *Conversation, client int, r request) <-chan answer {
+	}},
+	"conv.mcp_login": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
+		return c.mcpLogin(client, r.Name)
+	}},
+	"conv.mcp_login_callback": {wait: mcpWait, ask: func(c *Conversation, client int, r request) <-chan answer {
 		return c.mcpLoginCallback(client, r.Name, r.CallbackURL)
-	},
+	}},
 }
 
 // handlers 是各个只改一个对话的请求。
@@ -525,12 +539,4 @@ func (m *Manager) sessionChanged(c *Conversation, before, after string) {
 	if strings.TrimSpace(after) != "" {
 		m.bySession[after] = c
 	}
-}
-
-// askTimeout 是 asks 里的请求最多等多久：MCP 的重连、登录后换令牌再重连要连远程服务器，给 2 分钟，别的 30 秒。
-func askTimeout(method string) time.Duration {
-	if strings.HasPrefix(method, "conv.mcp_") {
-		return 2 * time.Minute
-	}
-	return 30 * time.Second
 }

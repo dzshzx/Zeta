@@ -1236,6 +1236,172 @@ func (msgs Messages) ErrMcpFailed(detail string) string {
 	return Catalog.Format(msgs.locale, "errMcpFailed", map[string]any{"detail": detail})
 }
 
+// McpRowConnected says "已连接 · {tools} 个工具 · {scope}"
+// in the language the app shows.
+//
+// MCP 服务器面板一行的小字：已连接的服务器，tools
+// 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code
+// 原值）。
+func McpRowConnected(tools int, scope string) string {
+	return In(i18n.Locale()).McpRowConnected(tools, scope)
+}
+
+// McpRowConnected says "已连接 · {tools} 个工具 · {scope}"
+// in the language of msgs.
+//
+// MCP 服务器面板一行的小字：已连接的服务器，tools
+// 是工具数，scope 是配置在哪一级（mcpScope* 或 Claude Code
+// 原值）。
+func (msgs Messages) McpRowConnected(tools int, scope string) string {
+	return Catalog.Format(msgs.locale, "mcpRowConnected", map[string]any{"tools": tools, "scope": scope})
+}
+
+// McpRowDisabled says "已关闭 · {scope}"
+// in the language the app shows.
+//
+// 同上：在这个对话里关掉的服务器。
+func McpRowDisabled(scope string) string { return In(i18n.Locale()).McpRowDisabled(scope) }
+
+// McpRowDisabled says "已关闭 · {scope}"
+// in the language of msgs.
+//
+// 同上：在这个对话里关掉的服务器。
+func (msgs Messages) McpRowDisabled(scope string) string {
+	return Catalog.Format(msgs.locale, "mcpRowDisabled", map[string]any{"scope": scope})
+}
+
+// McpRowNeedsAuth says "需要登录 · {transport}"
+// in the language the app shows.
+//
+// 同上：要 OAuth 登录的服务器，transport 是 http、sse
+// 这类原值。
+func McpRowNeedsAuth(transport string) string { return In(i18n.Locale()).McpRowNeedsAuth(transport) }
+
+// McpRowNeedsAuth says "需要登录 · {transport}"
+// in the language of msgs.
+//
+// 同上：要 OAuth 登录的服务器，transport 是 http、sse
+// 这类原值。
+func (msgs Messages) McpRowNeedsAuth(transport string) string {
+	return Catalog.Format(msgs.locale, "mcpRowNeedsAuth", map[string]any{"transport": transport})
+}
+
+// McpRowFailed says "连接失败"
+// in the language the app shows.
+//
+// 同上：连不上、Claude Code 没给原因时。
+func McpRowFailed() string { return In(i18n.Locale()).McpRowFailed() }
+
+// McpRowFailed says "连接失败"
+// in the language of msgs.
+//
+// 同上：连不上、Claude Code 没给原因时。
+func (msgs Messages) McpRowFailed() string {
+	return Catalog.Format(msgs.locale, "mcpRowFailed", nil)
+}
+
+// McpRowPending says "连接中"
+// in the language the app shows.
+//
+// 同上：正在连。
+func McpRowPending() string { return In(i18n.Locale()).McpRowPending() }
+
+// McpRowPending says "连接中"
+// in the language of msgs.
+//
+// 同上：正在连。
+func (msgs Messages) McpRowPending() string {
+	return Catalog.Format(msgs.locale, "mcpRowPending", nil)
+}
+
+// McpRowBuiltin says "已连接 · Zeta 提供"
+// in the language the app shows.
+//
+// 同上：Zeta 自己挂的服务器（transport 为 sdk）。
+func McpRowBuiltin() string { return In(i18n.Locale()).McpRowBuiltin() }
+
+// McpRowBuiltin says "已连接 · Zeta 提供"
+// in the language of msgs.
+//
+// 同上：Zeta 自己挂的服务器（transport 为 sdk）。
+func (msgs Messages) McpRowBuiltin() string {
+	return Catalog.Format(msgs.locale, "mcpRowBuiltin", nil)
+}
+
+// McpRowPhone says "已连接 · 手机工具 · Zeta 提供"
+// in the language the app shows.
+//
+// 同上：Zeta 挂的手机工具那台（phone）。
+func McpRowPhone() string { return In(i18n.Locale()).McpRowPhone() }
+
+// McpRowPhone says "已连接 · 手机工具 · Zeta 提供"
+// in the language of msgs.
+//
+// 同上：Zeta 挂的手机工具那台（phone）。
+func (msgs Messages) McpRowPhone() string {
+	return Catalog.Format(msgs.locale, "mcpRowPhone", nil)
+}
+
+// McpScopeUser says "用户级"
+// in the language the app shows.
+//
+// MCP 服务器配置在哪一级：~/.claude.json
+// 里给所有项目的（user）。
+func McpScopeUser() string { return In(i18n.Locale()).McpScopeUser() }
+
+// McpScopeUser says "用户级"
+// in the language of msgs.
+//
+// MCP 服务器配置在哪一级：~/.claude.json
+// 里给所有项目的（user）。
+func (msgs Messages) McpScopeUser() string {
+	return Catalog.Format(msgs.locale, "mcpScopeUser", nil)
+}
+
+// McpScopeProject says "项目级"
+// in the language the app shows.
+//
+// 同上：项目的 .mcp.json（project）。
+func McpScopeProject() string { return In(i18n.Locale()).McpScopeProject() }
+
+// McpScopeProject says "项目级"
+// in the language of msgs.
+//
+// 同上：项目的 .mcp.json（project）。
+func (msgs Messages) McpScopeProject() string {
+	return Catalog.Format(msgs.locale, "mcpScopeProject", nil)
+}
+
+// McpScopeLocal says "仅此项目"
+// in the language the app shows.
+//
+// 同上：~/.claude.json
+// 里只给这个项目、只给自己的（local）。
+func McpScopeLocal() string { return In(i18n.Locale()).McpScopeLocal() }
+
+// McpScopeLocal says "仅此项目"
+// in the language of msgs.
+//
+// 同上：~/.claude.json
+// 里只给这个项目、只给自己的（local）。
+func (msgs Messages) McpScopeLocal() string {
+	return Catalog.Format(msgs.locale, "mcpScopeLocal", nil)
+}
+
+// McpScopeClaudeAi says "claude.ai 连接器"
+// in the language the app shows.
+//
+// 同上：claude.ai 账号里接的连接器（claudeai）。
+func McpScopeClaudeAi() string { return In(i18n.Locale()).McpScopeClaudeAi() }
+
+// McpScopeClaudeAi says "claude.ai 连接器"
+// in the language of msgs.
+//
+// 同上：claude.ai 账号里接的连接器（claudeai）。
+func (msgs Messages) McpScopeClaudeAi() string {
+	return Catalog.Format(msgs.locale, "mcpScopeClaudeAi", nil)
+}
+
 // ErrLaunchLocked says "对话已经开始，不能再修改启动项"
 // in the language the app shows.
 //

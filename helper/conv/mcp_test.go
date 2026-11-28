@@ -61,8 +61,9 @@ func wantStatus(t *testing.T, got any) {
 	if strings.Contains(string(b), "secret") || strings.Contains(string(b), "config") {
 		t.Fatalf("结果带出了配置：%s", b)
 	}
-	want := `{"servers":[{"name":"good","status":"connected","transport":"http","scope":"user","version":"1.2","tools":["ping","pong"]},` +
-		`{"name":"remote","status":"needs-auth","transport":"http","scope":"project","tools":[]}]}`
+	want := `{"servers":[{"name":"good","status":"connected","action":"toggle","can_logout":true,` +
+		`"summary":"已连接 · 2 个工具 · 用户级"},` +
+		`{"name":"remote","status":"needs-auth","action":"login","summary":"需要登录 · http"}]}`
 	if string(b) != want {
 		t.Fatalf("状态\n得到 %s\n想要 %s", b, want)
 	}
@@ -179,7 +180,7 @@ func TestMCPLoginWithoutUser(t *testing.T) {
 	h.respond(c, l, id, `{"mcpServers":[{"name":"remote","status":"failed","error":"ECONNREFUSED"}]}`, "")
 	r := <-done
 	if b, _ := json.Marshal(r.v); r.err != nil ||
-		string(b) != `{"auth_url":"","callback_expected":false,"servers":[{"name":"remote","status":"failed","error":"ECONNREFUSED","tools":[]}]}` {
+		string(b) != `{"auth_url":"","callback_expected":false,"servers":[{"name":"remote","status":"failed","action":"reconnect","summary":"ECONNREFUSED"}]}` {
 		t.Fatalf("%s %v", b, r.err)
 	}
 }
@@ -275,4 +276,38 @@ func TestClaudeLaunchOptions(t *testing.T) {
 	}
 	// 值没变不算改，开始以后也不报错
 	h.call(1, "conv.set_agent", map[string]any{"conv": "a", "value": "reviewer"})
+}
+
+// 每台怎么显示由核心定：操作、能不能退出登录、是不是 Zeta 自己挂的、那一行的小字。
+func TestMCPRows(t *testing.T) {
+	s := parseMCPStatus(json.RawMessage(`{"mcpServers":[`+
+		`{"name":"local","status":"connected","transport":"stdio","scope":"claudeai","tools":[{"name":"a"}]},`+
+		`{"name":"off","status":"disabled","transport":"stdio","scope":"dynamic"},`+
+		`{"name":"bad","status":"failed","transport":"sse","scope":"local"},`+
+		`{"name":"wait","status":"pending","transport":"http","scope":"project"},`+
+		`{"name":"odd","status":"rebooting"},`+
+		`{"name":"phone","status":"connected","transport":"sdk","scope":"dynamic"},`+
+		`{"name":"other-sdk","status":"connected","transport":"sdk"}]}`), "")
+	type row struct {
+		action, summary string
+		logout, builtin bool
+	}
+	want := []row{
+		{"toggle", "已连接 · 1 个工具 · claude.ai 连接器", false, false},
+		{"toggle", "已关闭 · dynamic", false, false},
+		{"reconnect", "连接失败", false, false},
+		{"", "连接中", false, false},
+		{"", "rebooting", false, false},
+		{"", "已连接 · 手机工具 · Zeta 提供", false, true},
+		{"", "已连接 · Zeta 提供", false, true},
+	}
+	for i, srv := range s.Servers {
+		if got := (row{srv.Action, srv.Summary, srv.CanLogout, srv.Builtin}); got != want[i] {
+			t.Errorf("%s：%+v，想要 %+v", srv.Name, got, want[i])
+		}
+	}
+	en := parseMCPStatus(json.RawMessage(`{"mcpServers":[{"name":"x","status":"connected","transport":"stdio","scope":"claudeai","tools":[{"name":"a"}]}]}`), "en")
+	if got := en.Servers[0].Summary; got != "Connected · 1 tool · claude.ai connector" {
+		t.Errorf("英文：%q", got)
+	}
 }
