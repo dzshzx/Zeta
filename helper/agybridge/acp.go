@@ -11,11 +11,14 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // rpcMsg 是双向通用的 JSON-RPC 2.0 消息。
@@ -188,6 +191,58 @@ func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
 		return nil, errors.New(resp.Error.Message)
 	}
 	return resp.Result, nil
+}
+
+// ClientVersion 是握手时报给 agy 的客户端版本（zeta-helper 的版本），main 启动时设。
+var ClientVersion = "dev"
+
+// minAgyVersion：agy acp 在 1.5.1 之前按客户端名字限制模型，只对 Zed 等编辑器开放第三方模型；
+// 从这个版本起，报 Zeta 的名字也能用全部模型。
+var (
+	minAgyVersion      = [3]int{1, 5, 1}
+	minAgyVersionLabel = "1.5.1"
+	semverTriplet      = regexp.MustCompile(`\b(\d+)\.(\d+)\.(\d+)`)
+)
+
+// initialize 用 Zeta 的名字握手，并要求 agy 报的版本（agentInfo.version）不低于 minAgyVersion。
+func (c *acpClient) initialize(caps map[string]any) (json.RawMessage, error) {
+	raw, err := c.call("initialize", map[string]any{
+		"protocolVersion":    1,
+		"clientInfo":         map[string]any{"name": "Zeta", "version": ClientVersion},
+		"clientCapabilities": caps,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		AgentInfo struct {
+			Version string `json:"version"`
+		} `json:"agentInfo"`
+	}
+	_ = json.Unmarshal(raw, &res)
+	version := strings.TrimSpace(res.AgentInfo.Version)
+	if version == "" {
+		return nil, locales.Err("errAgyVersionUnknown", "min", minAgyVersionLabel)
+	}
+	if !agyVersionAtLeast(version, minAgyVersion) {
+		return nil, locales.Err("errAgyTooOld", "version", version, "min", minAgyVersionLabel)
+	}
+	return raw, nil
+}
+
+// agyVersionAtLeast：version 里第一个 x.y.z 不低于 min；读不出 x.y.z 时为假。
+func agyVersionAtLeast(version string, min [3]int) bool {
+	m := semverTriplet.FindStringSubmatch(version)
+	if m == nil {
+		return false
+	}
+	for i := range 3 {
+		n, _ := strconv.Atoi(m[i+1])
+		if n != min[i] {
+			return n > min[i]
+		}
+	}
+	return true
 }
 
 func (c *acpClient) reply(id json.RawMessage, result any) error {

@@ -248,15 +248,10 @@ func (b *bridge) start() error {
 		return err
 	}
 	b.acp = acp
-	initRaw, err := b.acp.call("initialize", map[string]any{
-		"protocolVersion": 1,
-		// agy acp 仅对 Zed/JetBrains/Xcode 等识别客户端开放 Claude 等第三方模型，保留 Zed 标识。
-		"clientInfo": map[string]any{"name": "Zed", "version": "1.0.0"},
-		"clientCapabilities": map[string]any{
-			"fs":          map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal":    false,
-			"elicitation": map[string]any{"form": map[string]any{}},
-		},
+	initRaw, err := b.acp.initialize(map[string]any{
+		"fs":          map[string]any{"readTextFile": false, "writeTextFile": false},
+		"terminal":    false,
+		"elicitation": map[string]any{"form": map[string]any{}},
 	})
 	if err != nil {
 		b.acp.close()

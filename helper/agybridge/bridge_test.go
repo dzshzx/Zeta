@@ -179,7 +179,7 @@ n=0
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1}}\n' "$id"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
   elif [[ "$line" == *'"method":"session/new"'* ]]; then
     n=$((n + 1))
     echo "$n" > "` + countFile + `"
@@ -261,7 +261,7 @@ set -euo pipefail
 while IFS= read -r line; do
   id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
   if [[ "$line" == *'"method":"initialize"'* ]]; then
-    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentCapabilities":{"_meta":{"antigravity":{"tier":true,"systemPrompt":{"append":true}}}}}}\n' "$id"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"},"agentCapabilities":{"_meta":{"antigravity":{"tier":true,"systemPrompt":{"append":true}}}}}}\n' "$id"
   elif [[ "$line" == *'"method":"session/new"'* ]]; then
     printf '%s\n' "$line" > "` + promptLog + `"
     printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"11111111-2222-3333-4444-555555555555","models":{"availableModels":[{"modelId":"gemini-4-neon-low","name":"Neon Low"},{"modelId":"gemini-4-neon-high","name":"Neon High"},{"modelId":"gemini-4-neon-xhigh","name":"Neon XHigh"},{"modelId":"gpt-oss-120b-medium","name":"GPT-OSS"}]},"configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gpt-oss-120b-medium","name":"GPT-OSS 120B"}]},{"id":"mode","currentValue":"accept-edits","options":[{"value":"default","name":"Default"},{"value":"accept-edits","name":"Accept edits"}]}],"_meta":{"antigravity":{"tier":{"name":"Google AI Ultra"}}}}}\n' "$id"

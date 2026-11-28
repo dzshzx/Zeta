@@ -649,5 +649,9 @@
   "errAgyStopTaskUnsupported": "Antigravity 暂不支持单独停止后台任务",
   "@errAgyStopTaskUnsupported": { "description": "后台任务页出错：对 Antigravity 后台任务调用 stop_task。" },
   "errAgyTaskOutputMissing": "未找到该后台任务的输出",
-  "@errAgyTaskOutputMissing": { "description": "后台任务页出错：读不到 Antigravity 后台任务输出。" }
+  "@errAgyTaskOutputMissing": { "description": "后台任务页出错：读不到 Antigravity 后台任务输出。" },
+  "errAgyTooOld": "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI",
+  "@errAgyTooOld": { "description": "起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。" },
+  "errAgyVersionUnknown": "Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI",
+  "@errAgyVersionUnknown": { "description": "起 Antigravity 对话或探测模型清单时出错：agy 握手时没报版本。min 是最低版本。" }
 }
