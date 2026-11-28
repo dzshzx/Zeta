@@ -59,7 +59,7 @@ class PromptDraft(val id: String?, val name: String, val text: String)
 @Stable
 class PromptsUi(
     private val store: PromptList,
-    private val toast: (String) -> Unit,
+    private val toast: (String, Boolean) -> Unit,
     private val input: TextFieldState,
 ) {
     var listOpen by mutableStateOf(false)
@@ -144,19 +144,17 @@ class PromptsUi(
     /** 长按消息里的“收藏”：直接存，不弹编辑框；同样的内容存过就不再存。 */
     fun saveMessage(text: String) {
         val list = store.load()
-        val message =
-            when {
-                SavedPrompts.findSame(list, text) != null -> Strings.composerPromptAlreadySaved()
-                else ->
-                    SavedPrompts.problem(list, "", text)
-                        ?: run {
-                            store.update {
-                                SavedPrompts.add(it, UUID.randomUUID().toString(), "", text)
-                            }
-                            Strings.composerPromptSaved()
-                        }
-            }
-        toast(message)
+        if (SavedPrompts.findSame(list, text) != null) {
+            toast(Strings.composerPromptAlreadySaved(), false)
+            return
+        }
+        val problem = SavedPrompts.problem(list, "", text)
+        if (problem != null) {
+            toast(problem, true)
+            return
+        }
+        store.update { SavedPrompts.add(it, UUID.randomUUID().toString(), "", text) }
+        toast(Strings.composerPromptSaved(), false)
     }
 }
 

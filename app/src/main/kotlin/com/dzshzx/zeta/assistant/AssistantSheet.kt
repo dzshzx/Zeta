@@ -68,7 +68,7 @@ internal data class SheetMetrics(
             with(density) {
                 SheetMetrics(
                     base = 304.dp.toPx(),
-                    dismiss = 92.dp.toPx(),
+                    dismiss = 96.dp.toPx(),
                     handoff = 24.dp.toPx(),
                     maxLift = 40.dp.toPx(),
                     tolerance = 6.dp.toPx(),

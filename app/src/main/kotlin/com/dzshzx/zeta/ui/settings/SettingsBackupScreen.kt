@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.settings
 
 import android.content.Context
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -32,6 +31,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.writeText
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -85,13 +85,11 @@ private fun rememberSettingsBackup(hub: ConversationHub): SettingsBackupState {
                 state.busy = true
                 val ok = withContext(Dispatchers.IO) { writeBackup(context, hub, uri) }
                 state.busy = false
-                Toast.makeText(
-                        context,
-                        if (ok) Strings.settingsBackupExported()
-                        else Strings.settingsBackupExportFailed(),
-                        if (ok) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-                    )
-                    .show()
+                context.showToast(
+                    if (ok) Strings.settingsBackupExported()
+                    else Strings.settingsBackupExportFailed(),
+                    long = !ok,
+                )
             }
         }
     val importLauncher =
@@ -195,13 +193,11 @@ private fun SettingsBackupDialogs(hub: ConversationHub, state: SettingsBackupSta
             if (confirmed != null) {
                 scope.launch {
                     val count = applyBackup(context, hub, confirmed)
-                    Toast.makeText(
-                            context,
-                            if (count != null) Strings.settingsBackupImported(count)
-                            else Strings.settingsBackupImportFailed(),
-                            if (count != null) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-                        )
-                        .show()
+                    context.showToast(
+                        if (count != null) Strings.settingsBackupImported(count)
+                        else Strings.settingsBackupImportFailed(),
+                        long = count == null,
+                    )
                 }
             }
         },

@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.text.format.DateFormat
 import android.webkit.WebView
-import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -28,6 +27,7 @@ import com.dzshzx.zeta.core.StorageKind
 import com.dzshzx.zeta.core.StorageReport
 import com.dzshzx.zeta.core.StorageUsage
 import com.dzshzx.zeta.core.environment
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -214,7 +214,7 @@ private suspend fun cleanStorage(
 private fun reportClean(context: Context, kind: StorageKind, outcome: CleanOutcome): ConfigNotice? {
     val text = Storage.outcomeText(kind, outcome)
     if (outcome.error != null) return ConfigNotice(Strings.settingsStorageCleanFailed(), text)
-    Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+    context.showToast(text)
     return null
 }
 
@@ -231,16 +231,11 @@ private fun readyToClean(context: Context, kind: StorageKind, usage: StorageUsag
     when {
         usage == null -> false
         usage.busy != null -> {
-            Toast.makeText(context, Storage.summary(kind, usage), Toast.LENGTH_SHORT).show()
+            context.showToast(Storage.summary(kind, usage))
             false
         }
         usage.freeable <= 0 -> {
-            Toast.makeText(
-                    context,
-                    Strings.settingsStorageNothingToClean(kind.title),
-                    Toast.LENGTH_SHORT,
-                )
-                .show()
+            context.showToast(Strings.settingsStorageNothingToClean(kind.title))
             false
         }
         else -> true
@@ -484,8 +479,7 @@ private fun ProjectSessionsScreen(
     }
     ProjectSessionsPage(project, sessions, rest, failed, summaries, onBack) { usage ->
         if (summaries[usage.id] == null) {
-            Toast.makeText(context, Strings.settingsStorageNotInSidebar(), Toast.LENGTH_SHORT)
-                .show()
+            context.showToast(Strings.settingsStorageNotInSidebar())
         } else {
             onRevealSession(usage.id)
         }

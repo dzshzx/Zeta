@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -851,7 +852,7 @@ fun Chevron(
     size: Dp = 17.dp,
     tint: Color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.7f),
 ) {
-    val rotation by animateFloatAsState(if (expanded) 0f else -90f, label = "chevron")
+    val rotation by animateFloatAsState(if (expanded) 0f else -90f, tween(180), label = "chevron")
     Icon(
         imageVector = ZetaIcons.ChevronDown,
         contentDescription = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),

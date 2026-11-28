@@ -39,8 +39,8 @@ interface HubPlatform {
     /** 追加给 Claude Code 的一句说明：对面是什么界面、怎样把图片给用户看。 */
     val clientHint: String
 
-    /** 弹一句不用回应的提示（手机上是 Toast）。 */
-    fun toast(text: String)
+    /** 弹一句不用回应的提示（手机上是 Toast）。常规状态与成功提示默认短时，错误或需读完的说明设 [long] 为 true。 */
+    fun toast(text: String, long: Boolean = false)
 
     /** 手机本机这台的 Linux 环境（Debian）。 */
     val local: LocalEnvironment?

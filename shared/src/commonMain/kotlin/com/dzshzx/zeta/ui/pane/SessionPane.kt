@@ -634,7 +634,7 @@ private suspend fun findRevealTarget(
         val who =
             if (backend == Backends.LOCAL) Strings.sidebarLookupLinux()
             else Strings.sidebarLookupDevice(hub.backendName(backend))
-        hub.platform.toast(Strings.sidebarLookupNoResponse(who))
+        hub.platform.toast(Strings.sidebarLookupNoResponse(who), long = true)
         return null
     }
     val target = found.firstOrNull()

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Activity
 import android.app.Application
+import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -103,7 +104,7 @@ class AndroidHubPlatform(
 
     override val clientHint: String = clientHint("a chat app on their Android phone", "tap")
 
-    override fun toast(text: String) = Toast.makeText(app, text, Toast.LENGTH_LONG).show()
+    override fun toast(text: String, long: Boolean) = app.showToast(text, long)
 
     /** Linux 环境：检查、安装、维护、SSH、Claude 账号的登录状态。 */
     val environment: EnvController by lazy {
@@ -436,3 +437,8 @@ internal fun ConversationHub.onBridgeCall(key: String, started: Boolean) =
 
 /** 有手机工具调用正在处理（[AndroidHubPlatform.phoneCallRunning]）。 */
 internal fun ConversationHub.phoneCallRunning(): Boolean = android.phoneCallRunning()
+
+/** 手机端统一 Toast 入口：常规状态与成功提示短时，错误或需细读的说明设 [long] 为 true。 */
+fun Context.showToast(text: String, long: Boolean = false) {
+    Toast.makeText(this, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
+}

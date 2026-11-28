@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import android.content.Context
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,7 @@ import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
 import com.dzshzx.zeta.core.diag.Redact
 import com.dzshzx.zeta.core.environment
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -213,12 +213,7 @@ private fun reportExport(context: Context, result: Result<Int>) {
             { Strings.diagExported(it) },
             { Strings.diagExportFailed(it.message ?: it.javaClass.simpleName) },
         )
-    Toast.makeText(
-            context,
-            message,
-            if (result.isSuccess) Toast.LENGTH_SHORT else Toast.LENGTH_LONG,
-        )
-        .show()
+    context.showToast(message, long = result.isFailure)
 }
 
 /**

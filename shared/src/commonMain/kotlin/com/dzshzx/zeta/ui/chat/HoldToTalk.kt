@@ -43,7 +43,7 @@ interface TalkInput {
 
 /** 一次按住说话的状态，随聊天页存在。 */
 @Stable
-class HoldToTalk(val input: TalkInput, private val toast: (String) -> Unit) {
+class HoldToTalk(val input: TalkInput, private val toast: (String, Boolean) -> Unit) {
     /** 手指滑到了取消区：松手就丢掉。 */
     var cancelling by mutableStateOf(false)
 
@@ -52,9 +52,10 @@ class HoldToTalk(val input: TalkInput, private val toast: (String) -> Unit) {
         cancelling = false
         return input.start(
             onResult = { text ->
-                if (text.isBlank()) toast(Strings.composerNoSpeechHeard()) else onText(text.trim())
+                if (text.isBlank()) toast(Strings.composerNoSpeechHeard(), false)
+                else onText(text.trim())
             },
-            onError = toast,
+            onError = { toast(it, true) },
         )
     }
 
@@ -69,7 +70,7 @@ class HoldToTalk(val input: TalkInput, private val toast: (String) -> Unit) {
         cancelling = false
     }
 
-    fun tapped() = toast(Strings.composerHoldToTalkTip())
+    fun tapped() = toast(Strings.composerHoldToTalkTip(), false)
 
     companion object {
         /** 按住多久才算说话；更短的是轻点，只提示怎么用。 */

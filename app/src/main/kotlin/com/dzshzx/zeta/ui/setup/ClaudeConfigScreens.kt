@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.setup
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -370,7 +371,11 @@ private fun DocumentCard(
                         InfiniteProgressIndicator(size = 24.dp)
                     }
                 else ->
-                    Crossfade(targetState = mode, label = "document_mode") { current ->
+                    Crossfade(
+                        targetState = mode,
+                        animationSpec = tween(180),
+                        label = "document_mode",
+                    ) { current ->
                         DocumentBody(
                             mode = current,
                             content = content,
@@ -532,8 +537,8 @@ private fun SaveBar(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
-        exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+        enter = fadeIn(tween(150)) + expandVertically(tween(180), expandFrom = Alignment.Top),
+        exit = fadeOut(tween(110)) + shrinkVertically(tween(150), shrinkTowards = Alignment.Top),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),

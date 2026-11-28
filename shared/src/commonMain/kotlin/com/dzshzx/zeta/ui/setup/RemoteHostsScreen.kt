@@ -516,7 +516,7 @@ fun RemoteHostScreen(
                             if (problem == null) {
                                 cwdEditing = false
                                 save { it.copy(defaultCwd = path) }
-                            } else hub.platform.toast(problem)
+                            } else hub.platform.toast(problem, long = true)
                         }
                     }
                 },

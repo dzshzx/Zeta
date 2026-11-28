@@ -1322,7 +1322,7 @@ private fun CwdEditDialog(
                 val problem = withContext(Dispatchers.IO) { CwdProblem.check(hub, backend, path) }
                 if (problem == null) {
                     if (path != cwd) onChangeCwd(path) else onDismiss()
-                } else hub.platform.toast(problem)
+                } else hub.platform.toast(problem, long = true)
             }
         },
         onDismissRequest = onDismiss,

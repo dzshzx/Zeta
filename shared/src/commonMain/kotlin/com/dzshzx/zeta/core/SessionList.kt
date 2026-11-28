@@ -406,7 +406,9 @@ class SessionList constructor(private val hub: ConversationHub) {
             main.post {
                 if (failure != null) {
                     undo()
-                    if (hub.foreground) hub.platform.toast(failed(failure.message.toString()))
+                    if (hub.foreground) {
+                        hub.platform.toast(failed(failure.message.toString()), long = true)
+                    }
                 }
                 done()
             }

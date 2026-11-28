@@ -7,12 +7,12 @@ import android.graphics.Color as AndroidColor
 import android.os.Bundle
 import android.view.MotionEvent
 import android.widget.FrameLayout
-import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -70,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.get
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
@@ -166,7 +167,7 @@ internal fun BrowserScreen(onExit: () -> Unit) {
         val problem =
             AgentBrowser.navigateByUser(context, if (input == BrowserUrls.host(url)) url else input)
         if (problem != null) {
-            Toast.makeText(context, problem, Toast.LENGTH_SHORT).show()
+            context.showToast(problem, long = true)
             return
         }
         // 页面开始加载时 WebView 会抢走 View 焦点，Compose 这边的焦点不一定跟着变：显式退出编辑
@@ -211,7 +212,7 @@ internal fun BrowserScreen(onExit: () -> Unit) {
             onConfirm = {
                 confirmClear = false
                 AgentBrowser.clearDataByUser(context) {
-                    Toast.makeText(context, Strings.browserCleared(), Toast.LENGTH_SHORT).show()
+                    context.showToast(Strings.browserCleared())
                 }
             },
             onDismissRequest = { confirmClear = false },
@@ -237,8 +238,8 @@ private fun BrowserToolbar(
     ) {
         AnimatedVisibility(
             visible = !editing,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
+            enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
+            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150)),
         ) {
             BackForwardButtons(onExit)
         }
@@ -252,8 +253,8 @@ private fun BrowserToolbar(
         )
         AnimatedVisibility(
             visible = !editing,
-            enter = fadeIn() + expandHorizontally(),
-            exit = fadeOut() + shrinkHorizontally(),
+            enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
+            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150)),
         ) {
             ReloadOrStopButton()
         }

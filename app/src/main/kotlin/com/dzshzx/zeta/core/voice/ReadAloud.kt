@@ -11,9 +11,9 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
-import android.widget.Toast
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -223,7 +223,7 @@ object ReadAloud {
     private fun fail(context: Context, message: String) {
         DiagLog.warn(DiagTopic.App, "朗读：$message")
         stop(context)
-        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        context.showToast(message, long = true)
     }
 
     private fun release(context: Context) {
