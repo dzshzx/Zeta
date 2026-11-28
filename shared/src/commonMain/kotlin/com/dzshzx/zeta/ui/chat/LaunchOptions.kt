@@ -17,7 +17,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -29,35 +28,28 @@ fun launchOptionsSet(
     sandbox: Boolean,
 ): Boolean = agent.isNotBlank() || dirs.isNotEmpty() || (harness == Harnesses.AGY && sandbox)
 
-/** 输入栏的「启动项」：新对话、还能换工具时显示，设了的话带一个点；点开 [LaunchDialog]。 */
+/** 当前对话是否已设置任何启动项。 */
+internal fun Conversation.hasLaunchOptions(): Boolean =
+    launchOptionsSet(harness, launchAgent, launchExtraDirs, agySandbox)
+
+/** 新对话启动项弹窗：封装当前对话的读写，由聊天页顶栏「更多」菜单打开。 */
 @Composable
-internal fun LaunchChip(conversation: Conversation) {
-    if (!conversation.canSwitchHarness) return
-    val harness = conversation.harness
-    val agy = harness == Harnesses.AGY
-    var open by remember { mutableStateOf(false) }
-    val active =
-        launchOptionsSet(
-            harness,
-            conversation.launchAgent,
-            conversation.launchExtraDirs,
-            conversation.agySandbox,
-        )
-    val label = if (active) "${Strings.composerLaunch()} ●" else Strings.composerLaunch()
-    TextButton(
-        text = label,
-        onClick = { open = true },
-        minWidth = 0.dp,
-    )
+internal fun ConversationLaunchDialog(
+    conversation: Conversation,
+    open: Boolean,
+    available: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val agy = conversation.harness == Harnesses.AGY
     LaunchDialog(
-        open = open,
+        open = open && available && conversation.canSwitchHarness,
         agy = agy,
         initialAgent = conversation.launchAgent,
         initialDirs = conversation.launchExtraDirs,
         initialSandbox = conversation.agySandbox,
-        onDismiss = { open = false },
+        onDismiss = onDismiss,
         onSave = { agent, dirs, sandbox ->
-            open = false
+            onDismiss()
             conversation.setLaunchOptions(agent, dirs, sandbox.takeIf { agy })
         },
     )

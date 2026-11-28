@@ -2,8 +2,7 @@ package com.dzshzx.zeta.shots
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithContentDescription
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.UserItem
@@ -103,7 +102,13 @@ class McpShots : ShotTest() {
     @Test
     fun claudeLaunchDialog() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-launch-dialog", prepare = { onNodeWithText("启动项").performClick() }) {
+        shoot(
+            "claude-launch-dialog",
+            prepare = {
+                tapNode(onNodeWithContentDescription("更多"))
+                tap("启动项")
+            },
+        ) {
             Chat(hub)
         }
     }

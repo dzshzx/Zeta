@@ -128,6 +128,7 @@ import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Sidebar
+import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -182,6 +183,8 @@ fun ChatScreen(
     var viewingMcp by remember(conversation) { mutableStateOf(false) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
     val mcpAvailable = usable && conversation.harness == Harnesses.CLAUDE
+    // 新对话启动项弹窗：发第一条消息前可改，换对话时收起
+    var editingLaunch by remember(conversation) { mutableStateOf(false) }
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
     Scaffold(
@@ -210,6 +213,9 @@ fun ChatScreen(
                             },
                     onOpenSettings = onOpenSettings,
                     onFind = find::open.takeIf { usable && conversation.hasItems },
+                    onLaunch =
+                        { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
+                    launchActive = conversation.hasLaunchOptions(),
                     onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
                 ) {
                     ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
@@ -282,6 +288,12 @@ fun ChatScreen(
                     state = mcp,
                     onDismissRequest = { viewingMcp = false },
                 )
+                ConversationLaunchDialog(
+                    conversation = conversation,
+                    open = editingLaunch,
+                    available = usable,
+                    onDismiss = { editingLaunch = false },
+                )
             }
         }
     }
@@ -290,6 +302,10 @@ fun ChatScreen(
 /** 有可结束的对话：环境就绪，且不是空的新对话。 */
 private fun canEnd(hub: ConversationHub, conversation: Conversation): Boolean =
     (hub.platform.local?.ready ?: true) && (conversation.sessionId != null || conversation.hasItems)
+
+/** 新对话发第一条消息前可改启动项。 */
+private fun canEditLaunch(usable: Boolean, conversation: Conversation): Boolean =
+    usable && conversation.canSwitchHarness
 
 /** 顶栏中间内容：空新对话放最高层的主机切换胶囊，有内容或不可用时显示标题/模型。 */
 @Composable
@@ -315,6 +331,9 @@ private fun ChatTopBar(
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    /** 打开新对话启动项弹窗；不可编辑时为 null，菜单里没有这一项。 */
+    onLaunch: (() -> Unit)?,
+    launchActive: Boolean,
     /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
     title: @Composable () -> Unit,
@@ -339,6 +358,8 @@ private fun ChatTopBar(
                         onEnd = onEnd,
                         onOpenSettings = onOpenSettings,
                         onFind = onFind,
+                        onLaunch = onLaunch,
+                        launchActive = launchActive,
                         onMcp = onMcp,
                     )
                 },
@@ -906,7 +927,6 @@ private fun ConversationInput(
                     allowed = allowedEfforts,
                     onChange = conversation::chooseEffort,
                 )
-                LaunchChip(conversation)
                 ArtifactsChip(conversation)
                 UsageButton(conversation.usage, onClick = { viewingUsage = true })
             },
@@ -1150,13 +1170,15 @@ private fun rememberAgentModelEntries(
     }
 }
 
-/** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、MCP 服务器（只在 Claude Code 对话里）、设置。 */
+/** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code 对话里）、设置。 */
 @Composable
 private fun OverflowMenu(
     onNewChat: () -> Unit,
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    onLaunch: (() -> Unit)?,
+    launchActive: Boolean,
     onMcp: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1170,7 +1192,16 @@ private fun OverflowMenu(
         // 菜单放在按钮下边，不盖住顶栏的标题（Miuix 的玻璃菜单默认从按钮的顶边往下展开）
         GlassMenu(
             show = expanded,
-            entries = overflowEntries(onNewChat, onEnd, onOpenSettings, onFind, onMcp),
+            entries =
+                overflowEntries(
+                    onNewChat = onNewChat,
+                    onEnd = onEnd,
+                    onOpenSettings = onOpenSettings,
+                    onFind = onFind,
+                    onLaunch = onLaunch,
+                    launchActive = launchActive,
+                    onMcp = onMcp,
+                ),
             anchor = menuAnchorLayer(),
             onDismiss = { expanded = false },
             gapBelow = OverflowMenuGap,
@@ -1186,6 +1217,8 @@ private fun overflowEntries(
     onEnd: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onFind: (() -> Unit)?,
+    onLaunch: (() -> Unit)?,
+    launchActive: Boolean,
     onMcp: (() -> Unit)?,
 ): List<MenuEntry> =
     listOf(
@@ -1205,6 +1238,15 @@ private fun overflowEntries(
                         { onFind?.invoke() },
                         enabled = onFind != null,
                     ),
+                    onLaunch?.let {
+                        MenuItem(
+                            text =
+                                if (launchActive) "${Strings.composerLaunch()} ●"
+                                else Strings.composerLaunch(),
+                            icon = MiuixIcons.Tune,
+                            onClick = it,
+                        )
+                    },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
                     MenuItem(Strings.chatSettings(), MiuixIcons.Settings, onOpenSettings),
                 ),
