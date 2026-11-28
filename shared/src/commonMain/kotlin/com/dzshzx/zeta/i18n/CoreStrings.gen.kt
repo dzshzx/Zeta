@@ -2281,4 +2281,18 @@ object CoreStrings {
      * 后台任务页出错：读不到 Antigravity 后台任务输出。
      */
     fun errAgyTaskOutputMissing(): String = catalog.say("errAgyTaskOutputMissing")
+
+    /**
+     * 「这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI」
+     *
+     * 起 Antigravity 对话或探测模型清单时出错：agy 版本低于 Zeta 要求的最低版本。version 是 agy 报的版本，min 是最低版本。
+     */
+    fun errAgyTooOld(version: String, min: String): String = catalog.say("errAgyTooOld", mapOf("version" to version, "min" to min))
+
+    /**
+     * 「Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI」
+     *
+     * 起 Antigravity 对话或探测模型清单时出错：agy 握手时没报版本。min 是最低版本。
+     */
+    fun errAgyVersionUnknown(min: String): String = catalog.say("errAgyVersionUnknown", mapOf("min" to min))
 }

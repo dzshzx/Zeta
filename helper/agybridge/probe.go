@@ -38,13 +38,9 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 		acp.close()
 	}()
 
-	if _, err := acp.call("initialize", map[string]any{
-		"protocolVersion": 1,
-		"clientInfo":      map[string]any{"name": "Zed", "version": "1.0.0"},
-		"clientCapabilities": map[string]any{
-			"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
-			"terminal": false,
-		},
+	if _, err := acp.initialize(map[string]any{
+		"fs":       map[string]any{"readTextFile": false, "writeTextFile": false},
+		"terminal": false,
 	}); err != nil {
 		return agystore.ModelCatalog{}, err
 	}

@@ -4815,3 +4815,39 @@ func ErrAgyTaskOutputMissing() string { return In(i18n.Locale()).ErrAgyTaskOutpu
 func (msgs Messages) ErrAgyTaskOutputMissing() string {
 	return Catalog.Format(msgs.locale, "errAgyTaskOutputMissing", nil)
 }
+
+// ErrAgyTooOld says "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antig…"
+// in the language the app shows.
+//
+// 起 Antigravity 对话或探测模型清单时出错：agy 版本低于
+// Zeta 要求的最低版本。version 是 agy 报的版本，min
+// 是最低版本。
+func ErrAgyTooOld(version string, min string) string {
+	return In(i18n.Locale()).ErrAgyTooOld(version, min)
+}
+
+// ErrAgyTooOld says "这台主机上的 Antigravity CLI 是 {version}，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antig…"
+// in the language of msgs.
+//
+// 起 Antigravity 对话或探测模型清单时出错：agy 版本低于
+// Zeta 要求的最低版本。version 是 agy 报的版本，min
+// 是最低版本。
+func (msgs Messages) ErrAgyTooOld(version string, min string) string {
+	return Catalog.Format(msgs.locale, "errAgyTooOld", map[string]any{"version": version, "min": min})
+}
+
+// ErrAgyVersionUnknown says "Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI"
+// in the language the app shows.
+//
+// 起 Antigravity 对话或探测模型清单时出错：agy
+// 握手时没报版本。min 是最低版本。
+func ErrAgyVersionUnknown(min string) string { return In(i18n.Locale()).ErrAgyVersionUnknown(min) }
+
+// ErrAgyVersionUnknown says "Antigravity CLI 没有报告版本号，Zeta 需要 {min} 或更高版本，请先在设置里更新 Antigravity CLI"
+// in the language of msgs.
+//
+// 起 Antigravity 对话或探测模型清单时出错：agy
+// 握手时没报版本。min 是最低版本。
+func (msgs Messages) ErrAgyVersionUnknown(min string) string {
+	return Catalog.Format(msgs.locale, "errAgyVersionUnknown", map[string]any{"min": min})
+}
