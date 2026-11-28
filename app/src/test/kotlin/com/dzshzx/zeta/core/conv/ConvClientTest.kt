@@ -44,6 +44,8 @@ class ConvClientTest {
         val calls = LinkedBlockingQueue<Call>()
         val results = HashMap<String, String>()
         val errors = HashMap<String, String>()
+        /** 带了超时的请求：方法 → 超时。 */
+        val timeouts = HashMap<String, Long>()
         @Volatile var onCall: (Call) -> Unit = {}
 
         override fun call(method: String, params: JsonObject): JsonElement? {
@@ -52,6 +54,11 @@ class ConvClientTest {
             onCall(call)
             errors[method]?.let { throw ServeError(it) }
             return results[method]?.let(Json::parseToJsonElement)
+        }
+
+        override fun call(method: String, params: JsonObject, timeoutMs: Long): JsonElement? {
+            timeouts[method] = timeoutMs
+            return call(method, params)
         }
 
         fun took(): List<Call> = ArrayList<Call>().also { calls.drainTo(it) }
@@ -664,6 +671,90 @@ class ConvClientTest {
             fail("核心拒绝了却没报错")
         } catch (e: ServeError) {
             assertEquals("没有打开这个对话", e.message)
+        }
+    }
+
+    @Test
+    fun mcpRequestsReadTheServerListAndWaitLongerThanTheCore() {
+        val conv = opened()
+        link.results["conv.mcp_status"] =
+            """{"servers":[""" +
+                """{"name":"github","status":"connected","transport":"http","scope":"user","version":"1.2","tools":["a","b"]},""" +
+                """{"name":"local-db","status":"failed","error":"ECONNREFUSED","transport":"stdio","scope":"project","tools":[]},""" +
+                """{"name":"odd","status":"weird","tools":null},""" +
+                """{"status":"connected","tools":[]},""" +
+                """{"name":"phone","status":"connected","transport":"sdk","tools":["tap"]}]}"""
+        val servers = conv.mcpStatus()
+        assertEquals(listOf("github", "local-db", "odd", "phone"), servers.map { it.name })
+        assertEquals(
+            McpServer(
+                name = "github",
+                status = McpServerStatus.Connected,
+                statusText = "connected",
+                transport = "http",
+                scope = "user",
+                version = "1.2",
+                tools = listOf("a", "b"),
+            ),
+            servers[0],
+        )
+        assertEquals("ECONNREFUSED", servers[1].error)
+        // 认不出的状态留着原文；只有连着的 http、sse 能退出登录；sdk 的是 Zeta 挂的
+        assertEquals(McpServerStatus.Other, servers[2].status)
+        assertEquals("weird", servers[2].statusText)
+        assertEquals(listOf(true, false, false, false), servers.map { it.canLogout })
+        assertEquals(listOf(false, false, false, true), servers.map { it.providedByZeta })
+        // 核心最多等 Claude Code 2 分钟，这边要等得比它久
+        assertEquals(130_000L, link.timeouts["conv.mcp_status"])
+        link.took()
+
+        link.results["conv.mcp_toggle"] = """{"servers":[]}"""
+        assertEquals(emptyList<McpServer>(), conv.mcpToggle("github", false))
+        link.results["conv.mcp_reconnect"] = """{"servers":[{"name":"x","status":"pending"}]}"""
+        assertEquals(McpServerStatus.Pending, conv.mcpReconnect("local-db").single().status)
+        link.results["conv.mcp_logout"] = """{"servers":[]}"""
+        conv.mcpLogout("github")
+        link.results["conv.mcp_login_callback"] = """{"servers":[]}"""
+        conv.mcpLoginCallback("notion", "http://localhost:5/callback?code=c")
+        assertEquals(
+            listOf(
+                call("conv.mcp_toggle", """"name":"github","enabled":false"""),
+                call("conv.mcp_reconnect", """"name":"local-db""""),
+                call("conv.mcp_logout", """"name":"github""""),
+                call(
+                    "conv.mcp_login_callback",
+                    """"name":"notion","callback_url":"http://localhost:5/callback?code=c"""",
+                ),
+            ),
+            link.took(),
+        )
+        listOf(
+                "conv.mcp_toggle",
+                "conv.mcp_reconnect",
+                "conv.mcp_logout",
+                "conv.mcp_login_callback",
+            )
+            .forEach { assertEquals(it, 130_000L, link.timeouts[it]) }
+
+        // 登录：要去浏览器时带网址、不带状态；已经好了时网址为空、带状态
+        link.results["conv.mcp_login"] =
+            """{"auth_url":"https://a.example/auth","callback_expected":true}"""
+        assertEquals(McpLogin("https://a.example/auth", true, null), conv.mcpLogin("notion"))
+        assertEquals(call("conv.mcp_login", """"name":"notion""""), link.took().single())
+        assertEquals(130_000L, link.timeouts["conv.mcp_login"])
+        link.results["conv.mcp_login"] =
+            """{"auth_url":"","callback_expected":false,"servers":[{"name":"notion","status":"connected","tools":[]}]}"""
+        val done = conv.mcpLogin("notion")
+        assertEquals("", done.authUrl)
+        assertEquals(listOf("notion"), done.servers?.map { it.name })
+
+        // Claude Code 答了出错：原因照核心写好的原样交出来
+        link.errors["conv.mcp_login_callback"] = "Claude Code 未能完成：invalid state"
+        try {
+            conv.mcpLoginCallback("notion", "http://localhost:5/other")
+            fail("核心答了出错却没报错")
+        } catch (e: ServeError) {
+            assertEquals("Claude Code 未能完成：invalid state", e.message)
         }
     }
 

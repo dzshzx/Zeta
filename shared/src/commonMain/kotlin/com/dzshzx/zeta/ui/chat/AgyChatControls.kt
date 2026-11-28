@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,12 +17,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -31,90 +27,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-
-@Composable
-internal fun AgyLaunchChip(conversation: Conversation) {
-    if (conversation.harness != Harnesses.AGY || !conversation.canSwitchHarness) return
-    var open by remember { mutableStateOf(false) }
-    val active =
-        conversation.agySandbox ||
-            conversation.agyAgent.isNotBlank() ||
-            conversation.agyExtraDirs.isNotEmpty()
-    val label = if (active) "${Strings.composerAgyLaunch()} ●" else Strings.composerAgyLaunch()
-    TextButton(
-        text = label,
-        onClick = { open = true },
-        minWidth = 0.dp,
-    )
-    AgyLaunchDialog(
-        open = open,
-        initialAgent = conversation.agyAgent,
-        initialDirs = conversation.agyExtraDirs,
-        initialSandbox = conversation.agySandbox,
-        onDismiss = { open = false },
-        onSave = { agent, dirs, sandbox ->
-            open = false
-            conversation.setAgyLaunch(agent, dirs, sandbox)
-        },
-    )
-}
-
-@Composable
-private fun AgyLaunchDialog(
-    open: Boolean,
-    initialAgent: String,
-    initialDirs: List<String>,
-    initialSandbox: Boolean,
-    onDismiss: () -> Unit,
-    onSave: (String, List<String>, Boolean) -> Unit,
-) {
-    var agent by remember { mutableStateOf("") }
-    var dirsRaw by remember { mutableStateOf("") }
-    var sandbox by remember { mutableStateOf(false) }
-    LaunchedEffect(open) {
-        if (open) {
-            agent = initialAgent
-            dirsRaw = initialDirs.joinToString("\n")
-            sandbox = initialSandbox
-        }
-    }
-    ConfirmDialog(
-        show = open,
-        title = Strings.composerAgyLaunchTitle(),
-        summary = null,
-        confirmText = Strings.chatOk(),
-        onConfirm = {
-            val dirs = dirsRaw.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            onSave(agent.trim(), dirs, sandbox)
-        },
-        onDismissRequest = onDismiss,
-    ) {
-        Column(
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            SwitchPreference(
-                title = Strings.setupAgySandbox(),
-                checked = sandbox,
-                onCheckedChange = { sandbox = it },
-            )
-            DialogTextField(
-                value = agent,
-                onValueChange = { agent = it },
-                title = "--agent",
-                hint = Strings.composerAgyAgentPlaceholder(),
-            )
-            DialogTextField(
-                value = dirsRaw,
-                onValueChange = { dirsRaw = it },
-                title = "--add-dir",
-                hint = "/path/one\n/path/two",
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
