@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -24,21 +25,66 @@ func SupportsEffort(model, level string) bool {
 	return true
 }
 
+// CatalogModelOptions 把核心目录项（config.models.read）转为界面共用的 ModelOption，保留档位声明。
+func CatalogModelOptions(models []coreapi.RelayModel) []ModelOption {
+	out := make([]ModelOption, len(models))
+	for i, m := range models {
+		out[i] = ModelOption{
+			Value:                 m.ID,
+			DisplayName:           m.DisplayName,
+			ResolvedModel:         m.ID,
+			SupportsEffort:        m.SupportsEffort,
+			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+		}
+	}
+	return out
+}
+
+// DeclaredEffortLevels 返回模型显式声明的支持档位：有列表时返回副本，明确不可调时返回非 nil 空切片，未声明时返回 nil。
+func (o ModelOption) DeclaredEffortLevels() []string {
+	if len(o.SupportedEffortLevels) > 0 {
+		return slices.Clone(o.SupportedEffortLevels)
+	}
+	if o.SupportsEffort != nil && !*o.SupportsEffort {
+		return []string{}
+	}
+	return nil
+}
+
 // EffortLevelsFor 返回模型 model 在模型清单 models 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
 func EffortLevelsFor(models []ModelOption, model string) []string {
+	return effortLevelsIn(model, models)
+}
+
+// EffortLevels 按对话状态与后备清单（空白对话尚未收到 initialize 时）计算当前生效模型支持的思考强度档位。
+func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption) []string {
+	active := s.ReportedModel
+	if s.Model != nil && *s.Model != "" && *s.Model != DefaultModel {
+		active = *s.Model
+	}
+	if active == "" {
+		active = fallbackModel
+	}
+	if len(s.Models) > 0 {
+		return effortLevelsIn(active, s.Models)
+	}
+	return effortLevelsIn(active, fallbackLists...)
+}
+
+func effortLevelsIn(model string, lists ...[]ModelOption) []string {
 	if model != "" && model != DefaultModel {
-		for _, opt := range models {
-			if opt.Value == model || (opt.ResolvedModel != "" && opt.ResolvedModel == model) {
-				if len(opt.SupportedEffortLevels) > 0 {
-					return slices.Clone(opt.SupportedEffortLevels)
+		for _, models := range lists {
+			for _, opt := range models {
+				if opt.Value == model || (opt.ResolvedModel != "" && opt.ResolvedModel == model) {
+					if levels := opt.DeclaredEffortLevels(); levels != nil {
+						return levels
+					}
+					goto fallback
 				}
-				if opt.SupportsEffort != nil && !*opt.SupportsEffort {
-					return []string{}
-				}
-				break
 			}
 		}
 	}
+fallback:
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
 		if SupportsEffort(model, lv) {
@@ -56,13 +102,10 @@ var FallbackModels = []ModelOption{
 	{Value: "haiku", DisplayName: "Haiku"},
 }
 
-// FallbackAgyModels 保持为空：Antigravity 模型目录完全以 ACP / 缓存目录为准，不使用写死的旧变体 ID。
-var FallbackAgyModels []ModelOption
-
-// FallbackModelsFor 返回指定 harness 还没报模型清单时的后备模型列表。
+// FallbackModelsFor 返回指定 harness 还没报模型清单时的后备模型列表；Antigravity 不使用写死后备清单。
 func FallbackModelsFor(harness string) []ModelOption {
 	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return FallbackAgyModels
+		return nil
 	}
 	return FallbackModels
 }

@@ -206,10 +206,6 @@ class ClaudeDefaultsTest {
             "未设置，使用 Claude Code 默认值",
             effortSummary(ClaudeDefaults(null, null, emptyMap(), null)),
         )
-        assertEquals(
-            "未设置，使用 Antigravity 默认值",
-            effortSummary(ClaudeDefaults(null, null, emptyMap(), null), Harnesses.AGY),
-        )
         assertEquals("高", effortSummary(ClaudeDefaults(null, null, emptyMap(), "high")))
         assertEquals(
             "Opus 5.5 超高，Fable 5.2 高",

@@ -167,9 +167,7 @@ private fun assistantAllowedEfforts(
                 it == Conversation.DEFAULT_MODEL
             }
             ?: return null
-    return hub.modelOptions(Backends.LOCAL, Harnesses.AGY)
-        .firstOrNull { it.value == active || it.resolvedModel == active }
-        ?.effortLevels
+    return hub.modelEffortLevels(Backends.LOCAL, active, Harnesses.AGY)
 }
 
 /** 「默认数字助理」：现在是谁，点了打开系统的默认助理设置让用户自己选（不替用户换）。设置页和诊断页共用。 */

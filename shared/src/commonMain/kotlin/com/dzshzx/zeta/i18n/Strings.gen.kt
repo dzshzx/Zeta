@@ -16570,27 +16570,6 @@ object Strings {
     fun settingsDefaultsAgyModelBuiltin(): String = catalog.say("settingsDefaultsAgyModelBuiltin")
 
     /**
-     * 「未设置，使用 Antigravity 默认值」
-     *
-     * Antigravity 默认思考强度一行的摘要：哪个模型都没设。
-     */
-    fun settingsDefaultsAgyEffortUnset(): String = catalog.say("settingsDefaultsAgyEffortUnset")
-
-    /**
-     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。」
-     *
-     * Antigravity 默认思考强度页下面的说明。
-     */
-    fun settingsDefaultsAgyEffortFooter(): String = catalog.say("settingsDefaultsAgyEffortFooter")
-
-    /**
-     * 「此设备上的新对话会按所用模型读取此处设置；在单个对话中的选择仅对该对话生效。正在向 Antigravity 获取模型清单，先显示已配置项。」
-     *
-     * Antigravity 默认思考强度页下面的说明，还没拿到模型清单时多一句。
-     */
-    fun settingsDefaultsAgyEffortFooterPending(): String = catalog.say("settingsDefaultsAgyEffortFooterPending")
-
-    /**
      * 「中转指采用 Gemini API 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。」
      *
      * Antigravity 账号与额度页中转分组下面的说明。

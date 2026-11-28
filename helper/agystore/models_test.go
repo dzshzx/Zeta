@@ -46,7 +46,7 @@ func loadTestCatalog(t *testing.T) ModelCatalog {
 	for _, m := range snap.Models.AvailableModels {
 		avail = append(avail, ModelVariant{ID: m.ModelID, DisplayName: m.Name})
 	}
-	return BuildModelCatalog(baseOpts, avail, snap.Models.CurrentModelID, curBase, curEffort)
+	return BuildModelCatalog(baseOpts, avail, curBase, curEffort)
 }
 
 func TestBuildModelCatalogFromRealACPSnapshot(t *testing.T) {
@@ -146,14 +146,17 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		}
 	}
 
-	if got := cat.PreferredEffort("claude-opus-5-5", "xhigh"); got != "medium" {
-		t.Errorf("PreferredEffort(opus, xhigh) = %q, want medium", got)
+	if levels, ok := cat.EffortLevels("gemini-4-neon"); !ok || !slices.Equal(levels, []string{"low", "medium", "high", "xhigh"}) {
+		t.Errorf("EffortLevels(neon) = (%v, %v)", levels, ok)
 	}
-	if got := cat.PreferredEffort("claude-opus-5-5", "low"); got != "low" {
-		t.Errorf("PreferredEffort(opus, low) = %q, want low", got)
+	if levels, ok := cat.EffortLevels("gemini-pro-orchestrator-neon"); !ok || levels == nil || len(levels) != 0 {
+		t.Errorf("EffortLevels(orchestrator) = (%#v, %v)", levels, ok)
 	}
-	if got := cat.PreferredEffort("gemini-pro-orchestrator-neon", "high"); got != "" {
-		t.Errorf("PreferredEffort(orchestrator, high) = %q, want empty", got)
+	if _, ok := cat.EffortLevels("unknown-model"); ok {
+		t.Error("EffortLevels(unknown) should be false")
+	}
+	if _, ok := (ModelCatalog{}).EffortLevels("gemini-4-neon"); ok {
+		t.Error("EffortLevels on empty catalog should be false")
 	}
 }
 

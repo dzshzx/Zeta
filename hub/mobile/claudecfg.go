@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"fmt"
-	"slices"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -126,7 +125,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		return relayChoices(catalog, h), nil
 	}
 	if h == sessionproto.HarnessAgy && len(reported) == 0 && len(catalog.Models) > 0 {
-		reported = catalogModelOptions(catalog.Models)
+		reported = chat.CatalogModelOptions(catalog.Models)
 	}
 	if len(reported) == 0 {
 		if list, err := r.ModelsFor(ctx, cwd, h); err == nil {
@@ -149,13 +148,7 @@ func relayChoices(catalog coreapi.ModelCatalog, h string) modelChoices {
 func harnessChoices(latest, older []chat.ModelOption) []ModelChoice {
 	out := []ModelChoice{}
 	add := func(m chat.ModelOption, old bool) {
-		var levels []string
-		if len(m.SupportedEffortLevels) > 0 {
-			levels = slices.Clone(m.SupportedEffortLevels)
-		} else if m.SupportsEffort != nil && !*m.SupportsEffort {
-			levels = []string{}
-		}
-		out = append(out, ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: levels})
+		out = append(out, ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: m.DeclaredEffortLevels()})
 	}
 	for _, m := range latest {
 		if m.Value != chat.DefaultModel {

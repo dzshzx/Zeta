@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -40,13 +39,12 @@ type BaseModel struct {
 // ModelCatalog 是从 ACP session/new 解析并缓存的 Antigravity 模型目录。
 type ModelCatalog struct {
 	UpdatedAt int64          `json:"updatedAt"`
-	DefaultID string         `json:"defaultId,omitempty"`
 	Models    []BaseModel    `json:"models"`
 	Variants  []ModelVariant `json:"variants,omitempty"`
 }
 
 // BuildModelCatalog 结合 ACP configOptions[id="model"] 与 models.availableModels 生成统一的模型目录。
-func BuildModelCatalog(baseOpts []BaseModelInput, avail []ModelVariant, currentModelID, currentBaseID, currentEffort string) ModelCatalog {
+func BuildModelCatalog(baseOpts []BaseModelInput, avail []ModelVariant, currentBaseID, currentEffort string) ModelCatalog {
 	availByID := make(map[string]ModelVariant, len(avail))
 	cleanAvail := make([]ModelVariant, 0, len(avail))
 	for _, v := range avail {
@@ -71,7 +69,6 @@ func BuildModelCatalog(baseOpts []BaseModelInput, avail []ModelVariant, currentM
 	}
 	return ModelCatalog{
 		UpdatedAt: time.Now().Unix(),
-		DefaultID: strings.TrimSpace(currentModelID),
 		Models:    models,
 		Variants:  cleanAvail,
 	}
@@ -87,19 +84,15 @@ func buildBaseModel(opt BaseModelInput, id string, availByID map[string]ModelVar
 		}
 	}
 	display := cmp.Or(strings.TrimSpace(opt.DisplayName), id)
+	var defaultEffort string
 	if len(levels) == 0 {
 		if v, ok := availByID[id]; ok {
 			variants = []ModelVariant{v}
 		} else {
 			variants = []ModelVariant{{ID: id, DisplayName: display}}
 		}
-		return BaseModel{
-			ID:                    id,
-			DisplayName:           display,
-			Description:           strings.TrimSpace(opt.Description),
-			SupportedEffortLevels: []string{},
-			Variants:              variants,
-		}
+	} else {
+		defaultEffort = pickDefaultEffort(id, levels, currentBaseID, currentEffort)
 	}
 	return BaseModel{
 		ID:                    id,
@@ -107,7 +100,7 @@ func buildBaseModel(opt BaseModelInput, id string, availByID map[string]ModelVar
 		Description:           strings.TrimSpace(opt.Description),
 		SupportedEffortLevels: levels,
 		Variants:              variants,
-		DefaultEffort:         pickDefaultEffort(id, levels, currentBaseID, currentEffort),
+		DefaultEffort:         defaultEffort,
 	}
 }
 
@@ -206,16 +199,36 @@ func (c ModelCatalog) ResolveSetting(raw string) (baseID, effort string, known b
 	return raw, "", false
 }
 
-// PreferredEffort 为切换到的基础模型挑选目标思考强度：不可调返回空；支持 currentEffort 则沿用，否则用默认档位。
-func (c ModelCatalog) PreferredEffort(baseID, currentEffort string) string {
-	m, ok := c.resolveBaseModel(baseID)
-	if !ok || len(m.SupportedEffortLevels) == 0 {
-		return ""
+// EffortLevels 按目录中的可用变体返回基础模型 baseID 支持的思考强度档位：
+// 目录无变体信息或找不到该模型时 known 为 false；仅存在精确单变体（不可调）时返回空切片与 true。
+func (c ModelCatalog) EffortLevels(baseID string) (levels []string, known bool) {
+	if len(c.Variants) == 0 {
+		return nil, false
 	}
-	if currentEffort != "" && slices.Contains(m.SupportedEffortLevels, currentEffort) {
-		return currentEffort
+	exact := false
+	found := map[string]bool{}
+	prefix := baseID + "-"
+	for _, v := range c.Variants {
+		if v.ID == baseID {
+			exact = true
+			continue
+		}
+		if suffix, ok := strings.CutPrefix(v.ID, prefix); ok && slices.Contains(EffortOrder, suffix) {
+			found[suffix] = true
+		}
 	}
-	return m.DefaultEffort
+	if len(found) > 0 {
+		for _, lv := range EffortOrder {
+			if found[lv] {
+				levels = append(levels, lv)
+			}
+		}
+		return levels, true
+	}
+	if exact {
+		return []string{}, true
+	}
+	return nil, false
 }
 
 // SettingLabel 将 (baseID, effort) 转为应写入 ~/.gemini/antigravity-cli/settings.json 的原生展示名。
@@ -304,15 +317,7 @@ func SaveModelCatalog(home string, cat ModelCatalog) error {
 		return err
 	}
 	data = append(data, '\n')
-	tmp := path + ".tmp-" + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(time.Now().UnixNano(), 36)
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomic(path, data, 0o644)
 }
 
 // InvalidateModelCatalog 删除模型目录缓存（切换账号/中转、更新 agy 后调用）。

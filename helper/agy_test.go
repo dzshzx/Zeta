@@ -219,9 +219,9 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 
 	probed := 0
 	origProbe := probeAgyModels
-	probeAgyModels = func(_ context.Context, _ string) (agystore.ModelCatalog, error) {
+	probeAgyModels = func(_ context.Context, probeHome string) (agystore.ModelCatalog, error) {
 		probed++
-		return agystore.BuildModelCatalog(
+		cat := agystore.BuildModelCatalog(
 			[]agystore.BaseModelInput{
 				{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
 				{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
@@ -232,8 +232,10 @@ func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
 				{ID: "gemini-4-neon-xhigh", DisplayName: "Gemini 4 Neon (XHigh)"},
 				{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
 			},
-			"gemini-4-neon-high", "gemini-4-neon", "high",
-		), nil
+			"gemini-4-neon", "high",
+		)
+		_ = agystore.SaveModelCatalog(probeHome, cat)
+		return cat, nil
 	}
 	t.Cleanup(func() { probeAgyModels = origProbe })
 

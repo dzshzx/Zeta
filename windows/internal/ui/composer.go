@@ -73,8 +73,8 @@ func (a *App) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				a.agyLaunchButton(c, p)
 			}
 			a.artifactsButton(c, p)
-			a.modelMenu(c, p)
-			a.effortMenu(c, p)
+			ms, latest, older := a.modelMenu(c, p)
+			a.effortMenu(c, p, ms, latest, older)
 			a.hostLoadChip(c, p)
 			a.usageButton(c, p)
 		}
@@ -335,7 +335,7 @@ func (a *App) setChatHarness(p *chatPane, h string) {
 }
 
 // modelMenu 按对话所在设备与工具列模型。中转只列具体 ID；Claude Code 的「默认」别名不代表中转默认值。
-func (a *App) modelMenu(c *ui.Context, p *chatPane) {
+func (a *App) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelOption, []chat.ModelOption) {
 	id := p.src.Backend
 	s := a.modelSourceFor(id, p.tool(), a.hub.Remote(id), p.harness == nil)
 	s.useConversation(p)
@@ -377,6 +377,7 @@ func (a *App) modelMenu(c *ui.Context, p *chatPane) {
 		}
 		m.Sub(locales.CommonMoreModels(), hint, func(m *widget.Menu) { a.modelChoices(m, older, chosen) })
 	})
+	return s, latest, older
 }
 
 // modelChoices 把 models 列成模型菜单里的选项（「默认」不列，菜单自己有那一项），选了就换。
@@ -422,22 +423,12 @@ func effortLabel(v string) string {
 }
 
 // effortMenu 是思考强度：「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
-func (a *App) effortMenu(c *ui.Context, p *chatPane) {
-	activeModel := p.state.ReportedModel
-	if p.state.Model != nil && *p.state.Model != "" && *p.state.Model != chat.DefaultModel {
-		activeModel = *p.state.Model
+func (a *App) effortMenu(c *ui.Context, p *chatPane, s *modelSource, latest, older []chat.ModelOption) {
+	fallbackModel := ""
+	if s != nil && s.ready {
+		fallbackModel = s.catalog.Model
 	}
-	models := p.state.Models
-	if s := a.modelSourceFor(p.src.Backend, p.tool(), a.hub.Remote(p.src.Backend), false); s != nil && s.ready {
-		if len(models) == 0 {
-			latest, older := s.choices()
-			models = append(slices.Clone(latest), older...)
-		}
-		if activeModel == "" {
-			activeModel = s.catalog.Model
-		}
-	}
-	allowed := chat.EffortLevelsFor(models, activeModel)
+	allowed := p.state.EffortLevels(fallbackModel, latest, older)
 	if len(allowed) == 0 {
 		return
 	}

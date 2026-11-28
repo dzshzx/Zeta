@@ -509,6 +509,17 @@ class ConversationHub(val platform: HubPlatform) {
         }
     }
 
+    /** 返回设备 [backend] 上模型 [model] 声明的思考强度档位；不可调为空列表，未声明或找不到时为 null。 */
+    fun modelEffortLevels(
+        backend: String,
+        model: String?,
+        harness: String = Harnesses.CLAUDE,
+    ): List<String>? = model?.let { id ->
+        modelOptions(backend, harness)
+            .firstOrNull { it.value == id || it.resolvedModel == id }
+            ?.effortLevels
+    }
+
     /** 设备 [backend] 上能选模型 [value]（null 是跟随默认）：来源不在切换中，选的在它现在的清单（[modelOptions]）里。 */
     fun modelSelectable(
         backend: String,

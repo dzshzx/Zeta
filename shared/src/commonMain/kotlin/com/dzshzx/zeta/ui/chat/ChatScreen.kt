@@ -879,11 +879,8 @@ private fun ConversationInput(
                         ?: hub.claudeDefaults(conversation.backend, conversation.harness)
                             ?.model
                             ?.takeUnless { it == Conversation.DEFAULT_MODEL }
-                val allowedEfforts = activeModel?.let { id ->
-                    hub.modelOptions(conversation.backend, conversation.harness)
-                        .firstOrNull { it.value == id || it.resolvedModel == id }
-                        ?.effortLevels
-                }
+                val allowedEfforts =
+                    hub.modelEffortLevels(conversation.backend, activeModel, conversation.harness)
                 EffortChip(
                     effort = conversation.effort,
                     applied = conversation.usage.appliedEffort,

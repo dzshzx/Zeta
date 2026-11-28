@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -64,11 +65,7 @@ func buildACPArgs(extraDirs []string, agent string, sandbox bool) []string {
 	return args
 }
 
-func startACP(agyBin, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*acpClient, error) {
-	return startACPAt(agyBin, "", cwd, extraDirs, agent, sandbox, stderr, onNotify, onReq)
-}
-
-func startACPAt(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*acpClient, error) {
+func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbox bool, stderr io.Writer, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) (*acpClient, error) {
 	if agyBin == "" {
 		agyBin = "agy"
 	}
@@ -235,7 +232,7 @@ func idKey(raw json.RawMessage) string {
 func replaceEnvHome(env []string, home string) []string {
 	out := make([]string, 0, len(env)+1)
 	for _, kv := range env {
-		if !bytes.HasPrefix([]byte(kv), []byte("HOME=")) {
+		if !strings.HasPrefix(kv, "HOME=") {
 			out = append(out, kv)
 		}
 	}

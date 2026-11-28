@@ -121,7 +121,6 @@ type bridge struct {
 	acpMode                    string
 	windowSize                 int64
 	contextTokens              int64
-	availableModels            []acpModelItem
 	catalog                    agystore.ModelCatalog
 	models                     json.RawMessage
 	commands                   json.RawMessage
@@ -243,7 +242,7 @@ func (b *bridge) start() error {
 		}
 		b.mcp = relay
 	}
-	acp, err := startACP(os.Getenv("ZETA_AGY_BIN"), b.opts.cwd, b.opts.extraDirs, b.opts.agent, b.opts.sandbox, b.stderr, b.handleACPNotify, b.handleACPRequest)
+	acp, err := startACP(os.Getenv("ZETA_AGY_BIN"), "", b.opts.cwd, b.opts.extraDirs, b.opts.agent, b.opts.sandbox, b.stderr, b.handleACPNotify, b.handleACPRequest)
 	if err != nil {
 		b.mcp.close()
 		return err
@@ -346,11 +345,6 @@ func (b *bridge) ensureSession() error {
 	if json.Unmarshal(resRaw, &res) != nil || res.SessionID == "" {
 		return errors.New("agy acp returned empty sessionId")
 	}
-	if res.Models != nil && len(res.Models.AvailableModels) > 0 {
-		b.mu.Lock()
-		b.availableModels = res.Models.AvailableModels
-		b.mu.Unlock()
-	}
 	if res.Meta != nil && res.Meta.Antigravity != nil && res.Meta.Antigravity.Tier != nil {
 		if tier := strings.TrimSpace(res.Meta.Antigravity.Tier.Name); tier != "" && TierReporterFunc != nil {
 			TierReporterFunc(b.home, tier)
@@ -358,17 +352,23 @@ func (b *bridge) ensureSession() error {
 	}
 	cat := buildCatalogFromSession(res)
 	b.mu.Lock()
-	if len(cat.Models) > 0 {
+	if len(cat.Models) > 0 || len(cat.Variants) > 0 {
 		b.catalog = cat
 	}
 	b.mu.Unlock()
-	if len(cat.Models) > 0 && !b.isRelayMode() {
+	resumed := resume != ""
+	var relay bool
+	var settingsModel string
+	if len(cat.Models) > 0 || !resumed {
+		relay, settingsModel = b.readAgySettings()
+	}
+	if len(cat.Models) > 0 && !relay {
 		_ = agystore.SaveModelCatalog(b.home, cat)
 	}
 	b.applyConfigOptions(res.ConfigOptions)
 	b.mu.Lock()
 	b.sessionID = res.SessionID
-	b.resumed = resume != ""
+	b.resumed = resumed
 	b.opts.resume = ""
 	if b.defaultModel == "" {
 		b.defaultModel = b.currentModel
@@ -380,11 +380,10 @@ func (b *bridge) ensureSession() error {
 	initEffort := b.opts.effort
 	initMode := b.userMode
 	initTitle := b.title
-	resumed := b.resumed
 	b.mu.Unlock()
 
-	if !resumed && !b.isRelayMode() {
-		b.syncSettingsDefault(initModel)
+	if !resumed && !relay {
+		b.syncSettingsDefault(initModel, settingsModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
 	b.mu.Lock()
@@ -401,8 +400,7 @@ func (b *bridge) ensureSession() error {
 
 // syncSettingsDefault 在新会话启动时把 ~/.gemini/antigravity-cli/settings.json 的 model 同步到 ACP。
 // agy acp（1.5.19）在 session/new 时不读 settings.json 的 model；若 ACP 当前值已一致则跳过，待 agy acp 自行读取后可删除此段。
-func (b *bridge) syncSettingsDefault(initModel string) {
-	rawSetting := b.readSettingsModel()
+func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	if rawSetting == "" {
 		return
 	}
@@ -440,32 +438,22 @@ func (b *bridge) syncSettingsDefault(initModel string) {
 	b.mu.Unlock()
 }
 
-func (b *bridge) readSettingsModel() string {
-	data, err := os.ReadFile(b.agyDir + "/settings.json")
-	if err != nil {
-		return ""
-	}
-	var s struct {
-		Model string `json:"model"`
-	}
-	if json.Unmarshal(data, &s) != nil {
-		return ""
-	}
-	return strings.TrimSpace(s.Model)
-}
-
-func (b *bridge) isRelayMode() bool {
+func (b *bridge) readAgySettings() (relay bool, model string) {
 	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
-		return true
+		return true, ""
 	}
 	data, err := os.ReadFile(b.agyDir + "/settings.json")
 	if err != nil {
-		return false
+		return false, ""
 	}
 	var s struct {
+		Model         string `json:"model"`
 		ModelProvider string `json:"modelProvider"`
 	}
-	return json.Unmarshal(data, &s) == nil && strings.TrimSpace(s.ModelProvider) == "gemini"
+	if json.Unmarshal(data, &s) != nil {
+		return false, ""
+	}
+	return strings.TrimSpace(s.ModelProvider) == "gemini", strings.TrimSpace(s.Model)
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
@@ -527,38 +515,6 @@ func (b *bridge) applyConfigOptions(opts []acpConfigOption) {
 	}
 }
 
-var effortOrder = []string{"low", "medium", "high", "xhigh", "max"}
-
-func modelEfforts(baseID string, avail []acpModelItem) (hasInfo bool, levels []string) {
-	if len(avail) == 0 {
-		return false, nil
-	}
-	exact := false
-	found := map[string]bool{}
-	prefix := baseID + "-"
-	for _, item := range avail {
-		if item.ModelID == baseID {
-			exact = true
-			continue
-		}
-		if suffix, ok := strings.CutPrefix(item.ModelID, prefix); ok && slices.Contains(effortOrder, suffix) {
-			found[suffix] = true
-		}
-	}
-	if len(found) > 0 {
-		for _, lv := range effortOrder {
-			if found[lv] {
-				levels = append(levels, lv)
-			}
-		}
-		return true, levels
-	}
-	if exact {
-		return true, []string{}
-	}
-	return false, nil
-}
-
 func (b *bridge) applyModelOption(opt acpConfigOption) {
 	if opt.CurrentValue != "" {
 		b.currentModel = opt.CurrentValue
@@ -576,7 +532,7 @@ func (b *bridge) applyModelOption(opt acpConfigOption) {
 			"displayName": cmp.Or(m.Name, m.Value),
 			"description": m.Description,
 		}
-		if hasInfo, levels := modelEfforts(m.Value, b.availableModels); hasInfo {
+		if levels, hasInfo := b.catalog.EffortLevels(m.Value); hasInfo {
 			entry["supportsEffort"] = len(levels) > 0
 			entry["supportedEffortLevels"] = levels
 		}
