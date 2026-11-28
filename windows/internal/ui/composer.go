@@ -70,7 +70,7 @@ func (a *App) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 		if p.src.Conv != nil {
 			if p.canSwitchHarness() {
 				a.harnessMenu(c, p)
-				a.agyLaunchButton(c, p)
+				a.launchButton(c, p)
 			}
 			a.artifactsButton(c, p)
 			ms, latest, older := a.modelMenu(c, p)

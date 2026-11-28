@@ -73,8 +73,10 @@ type chatPane struct {
 		failed error
 		stale  bool
 	}
-	agyLaunch agyLaunchState
+	launch    launchState
 	artifacts artifactsState
+	// mcp 是对话菜单里打开的 MCP 服务器面板（mcp.go）。
+	mcp mcpPanel
 }
 
 // newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取，回答里写的图（主机上的文件、网址）经 loadLinked 取。
@@ -211,6 +213,7 @@ func (a *App) chatPage(c *ui.Context) {
 		a.savedPrompts(c, p)
 		a.messageDialogs(c, p)
 		a.cwdDialog(c, p)
+		a.mcpDialog(c, p)
 		ui.Column(c).Grow(1).MinHeight(0).Children(func() {
 			switch {
 			case a.hub.Off(p.src.Backend):
@@ -312,9 +315,14 @@ func (a *App) chatHeader(c *ui.Context, p *chatPane) {
 	if a.layout.hidden {
 		start = 96 // 让出左上角浮着的展开侧栏、新对话两个按钮
 	}
-	bar.Absolute().Top(0).Left(0).Right(0).Height(headerHeight).Padding(0, widget.EndInset(c, 20), 0, start).Justify(ui.Center).
+	end := widget.EndInset(c, 20)
+	if p.src.Conv != nil {
+		end = widget.EndInset(c, chatMenuInset) + chatMenuSize + 8 // 让出右边的「…」
+	}
+	bar.Absolute().Top(0).Left(0).Right(0).Height(headerHeight).Padding(0, end, 0, start).Justify(ui.Center).
 		Gap(1).DragWindow().Children(func() {
 		ui.Box(c).Absolute().Left(0).Right(0).Bottom(0).Height(1).Background(k.Divider)
+		a.chatMenu(c, p)
 		ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).SingleLine().Ellipsis("…").
 			MaxWidthPercent(100)
 		sub := a.hub.Name(p.src.Backend) + " · " + cwd
@@ -544,4 +552,32 @@ func (a *App) loadEarlier(p *chatPane, rest bool) bool {
 		}
 	})
 	return true
+}
+
+// chatMenuSize 是顶栏右边「…」的大小，chatMenuInset 是它离右边（或系统按钮）多远。
+const (
+	chatMenuSize  = 32
+	chatMenuInset = 12
+)
+
+// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器。
+func (a *App) chatMenu(c *ui.Context, p *chatPane) {
+	if p.src.Conv == nil {
+		return
+	}
+	ui.Box(c).Absolute().Top((headerHeight - chatMenuSize) / 2).Right(widget.EndInset(c, chatMenuInset)).Children(func() {
+		widget.MenuButton(c, func(t ui.Element) {
+			widget.FlatButtonOf(c, t, widget.IconMore, locales.ChatActions(), chatMenuSize, 18)
+		}, func(m *widget.Menu) {
+			if m.Add(widget.Entry{Icon: widget.IconNewChat, Label: locales.CommonNewChat()}) {
+				a.newChat()
+			}
+			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind()}) {
+				p.find.open, p.find.focus = true, true
+			}
+			if p.tool() == sessionproto.HarnessClaude && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
+				a.openMCP(p)
+			}
+		})
+	})
 }

@@ -5931,16 +5931,16 @@
   "@claudecfgAgySidecarsEmpty": {
     "description": "Sidecars 列表为空时提示。"
   },
-  "composerAgyLaunch": "启动项",
-  "@composerAgyLaunch": {
-    "description": "Antigravity 新对话输入栏启动项按钮。"
+  "composerLaunch": "启动项",
+  "@composerLaunch": {
+    "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。"
   },
   "composerAgyLaunchTitle": "Antigravity 启动选项",
   "@composerAgyLaunchTitle": {
     "description": "Antigravity 启动项弹窗标题。"
   },
-  "composerAgyAgentPlaceholder": "可选子代理名称",
-  "@composerAgyAgentPlaceholder": {
+  "composerLaunchAgentPlaceholder": "可选子代理名称",
+  "@composerLaunchAgentPlaceholder": {
     "description": "--agent 输入框占位。"
   },
   "chatArtifactsCount": "产物 ({count})",
@@ -5968,5 +5968,136 @@
   "tasksSwarmTitle": "协同工作板",
   "@tasksSwarmTitle": {
     "description": "后台任务页中 Antigravity Swarm 协同工作板分组标题。"
+  },
+  "composerClaudeLaunchTitle": "Claude Code 启动选项",
+  "@composerClaudeLaunchTitle": {
+    "description": "Claude Code 新对话启动项弹窗标题。"
+  },
+  "chatActions": "对话操作",
+  "@chatActions": {
+    "description": "聊天页顶栏右边「…」按钮的读屏名字和悬停提示，点开是对话菜单（新对话、查找、MCP 服务器）。"
+  },
+  "mcpTitle": "MCP 服务器",
+  "@mcpTitle": {
+    "description": "对话菜单里打开 MCP 面板的一项，也是面板的标题（只在 Claude Code 对话里有）。"
+  },
+  "mcpSummary": "只对这个对话生效；要长期增删服务器，去「设置 → {device} → MCP 服务器」。",
+  "@mcpSummary": {
+    "description": "MCP 面板标题下的说明；device 是对话所在设备的名字（设置侧栏里那一项）。",
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpLoading": "正在读取 MCP 服务器…",
+  "@mcpLoading": {
+    "description": "MCP 面板第一次读状态时（可能要先起 Claude Code，几秒）。"
+  },
+  "mcpEmpty": "这个对话没有连着 MCP 服务器",
+  "@mcpEmpty": {
+    "description": "MCP 面板列表为空时。"
+  },
+  "mcpConnected": "已连接",
+  "@mcpConnected": {
+    "description": "MCP 面板一行的状态（connected）。"
+  },
+  "mcpDisabled": "已关闭",
+  "@mcpDisabled": {
+    "description": "MCP 面板一行的状态（disabled）：在这个对话里关掉了。"
+  },
+  "mcpNeedsAuth": "需要登录",
+  "@mcpNeedsAuth": {
+    "description": "MCP 面板一行的状态（needs-auth）。"
+  },
+  "mcpPending": "连接中",
+  "@mcpPending": {
+    "description": "MCP 面板一行的状态（pending）。"
+  },
+  "mcpFailed": "连接失败",
+  "@mcpFailed": {
+    "description": "MCP 面板一行的状态（failed），Claude Code 没给原因时；给了就显示原文。"
+  },
+  "mcpTools": "{count} 个工具",
+  "@mcpTools": {
+    "description": "MCP 面板已连接那一行小字里的工具数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "mcpScopeUser": "用户级",
+  "@mcpScopeUser": {
+    "description": "MCP 面板一行小字里服务器配置在哪一级：用户配置（user）。"
+  },
+  "mcpScopeProject": "项目级",
+  "@mcpScopeProject": {
+    "description": "同上：项目的 .mcp.json（project）。"
+  },
+  "mcpScopeLocal": "本地",
+  "@mcpScopeLocal": {
+    "description": "同上：只对这个项目、只给自己（local）。"
+  },
+  "mcpPhoneTools": "手机工具",
+  "@mcpPhoneTools": {
+    "description": "MCP 面板最后一组里 Zeta 自己挂的手机工具 phone 那一行的小字。"
+  },
+  "mcpByZeta": "Zeta 提供",
+  "@mcpByZeta": {
+    "description": "MCP 面板最后一组（Zeta 自己挂的服务器）每行小字的结尾。"
+  },
+  "mcpLogin": "登录",
+  "@mcpLogin": {
+    "description": "MCP 面板需要登录那一行右边的按钮。"
+  },
+  "mcpReconnect": "重连",
+  "@mcpReconnect": {
+    "description": "MCP 面板出错那一行右边的按钮。"
+  },
+  "mcpLogout": "退出登录",
+  "@mcpLogout": {
+    "description": "MCP 面板已连接的远程服务器（http、sse）右键菜单里的一项。"
+  },
+  "mcpLoginTitle": "登录 {name}",
+  "@mcpLoginTitle": {
+    "description": "MCP 面板里点「登录」后的标题。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "mcpLoginStepOpened": "已在浏览器打开登录页（没打开就点下面的按钮）",
+  "@mcpLoginStepOpened": {
+    "description": "MCP 登录视图的第一步。"
+  },
+  "mcpLoginStepApprove": "登录并同意授权",
+  "@mcpLoginStepApprove": {
+    "description": "MCP 登录视图的第二步。"
+  },
+  "mcpLoginStepPaste": "浏览器会跳到 localhost 开头的网址，显示打不开也没关系，复制地址栏里的整段网址粘贴到这里",
+  "@mcpLoginStepPaste": {
+    "description": "MCP 登录视图的第三步。"
+  },
+  "mcpLoginReopen": "再次打开登录页",
+  "@mcpLoginReopen": {
+    "description": "MCP 登录视图的按钮：再在浏览器里打开登录页。"
+  },
+  "mcpLoginCopy": "复制登录网址",
+  "@mcpLoginCopy": {
+    "description": "MCP 登录视图的按钮：把登录页的网址放上剪贴板。"
+  },
+  "mcpLoginPlaceholder": "粘贴浏览器地址栏里的网址",
+  "@mcpLoginPlaceholder": {
+    "description": "MCP 登录视图输入框的占位和读屏名字。"
+  },
+  "mcpLoginSubmit": "提交",
+  "@mcpLoginSubmit": {
+    "description": "MCP 登录视图的主按钮：交回浏览器最后的网址。"
+  },
+  "mcpLoginNoCallback": "在浏览器里登录完成后，回来点刷新",
+  "@mcpLoginNoCallback": {
+    "description": "MCP 登录视图：不用粘贴网址的服务器（claude.ai 连接器）只说这一句。"
   }
 }

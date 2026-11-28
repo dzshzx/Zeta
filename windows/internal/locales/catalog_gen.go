@@ -15453,18 +15453,18 @@ func (msgs Messages) ClaudecfgAgySidecarsEmpty() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsEmpty", nil)
 }
 
-// ComposerAgyLaunch says "启动项"
+// ComposerLaunch says "启动项"
 // in the language the app shows.
 //
-// Antigravity 新对话输入栏启动项按钮。
-func ComposerAgyLaunch() string { return In(i18n.Locale()).ComposerAgyLaunch() }
+// 新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。
+func ComposerLaunch() string { return In(i18n.Locale()).ComposerLaunch() }
 
-// ComposerAgyLaunch says "启动项"
+// ComposerLaunch says "启动项"
 // in the language of msgs.
 //
-// Antigravity 新对话输入栏启动项按钮。
-func (msgs Messages) ComposerAgyLaunch() string {
-	return Catalog.Format(msgs.locale, "composerAgyLaunch", nil)
+// 新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。
+func (msgs Messages) ComposerLaunch() string {
+	return Catalog.Format(msgs.locale, "composerLaunch", nil)
 }
 
 // ComposerAgyLaunchTitle says "Antigravity 启动选项"
@@ -15481,18 +15481,20 @@ func (msgs Messages) ComposerAgyLaunchTitle() string {
 	return Catalog.Format(msgs.locale, "composerAgyLaunchTitle", nil)
 }
 
-// ComposerAgyAgentPlaceholder says "可选子代理名称"
+// ComposerLaunchAgentPlaceholder says "可选子代理名称"
 // in the language the app shows.
 //
 // --agent 输入框占位。
-func ComposerAgyAgentPlaceholder() string { return In(i18n.Locale()).ComposerAgyAgentPlaceholder() }
+func ComposerLaunchAgentPlaceholder() string {
+	return In(i18n.Locale()).ComposerLaunchAgentPlaceholder()
+}
 
-// ComposerAgyAgentPlaceholder says "可选子代理名称"
+// ComposerLaunchAgentPlaceholder says "可选子代理名称"
 // in the language of msgs.
 //
 // --agent 输入框占位。
-func (msgs Messages) ComposerAgyAgentPlaceholder() string {
-	return Catalog.Format(msgs.locale, "composerAgyAgentPlaceholder", nil)
+func (msgs Messages) ComposerLaunchAgentPlaceholder() string {
+	return Catalog.Format(msgs.locale, "composerLaunchAgentPlaceholder", nil)
 }
 
 // ChatArtifactsCount says "产物 ({count})"
@@ -15549,4 +15551,432 @@ func TasksSwarmTitle() string { return In(i18n.Locale()).TasksSwarmTitle() }
 // 后台任务页中 Antigravity Swarm 协同工作板分组标题。
 func (msgs Messages) TasksSwarmTitle() string {
 	return Catalog.Format(msgs.locale, "tasksSwarmTitle", nil)
+}
+
+// ComposerClaudeLaunchTitle says "Claude Code 启动选项"
+// in the language the app shows.
+//
+// Claude Code 新对话启动项弹窗标题。
+func ComposerClaudeLaunchTitle() string { return In(i18n.Locale()).ComposerClaudeLaunchTitle() }
+
+// ComposerClaudeLaunchTitle says "Claude Code 启动选项"
+// in the language of msgs.
+//
+// Claude Code 新对话启动项弹窗标题。
+func (msgs Messages) ComposerClaudeLaunchTitle() string {
+	return Catalog.Format(msgs.locale, "composerClaudeLaunchTitle", nil)
+}
+
+// ChatActions says "对话操作"
+// in the language the app shows.
+//
+// 聊天页顶栏右边「…」按钮的读屏名字和悬停提示，点开是对话菜单（新对话、查找、MCP
+// 服务器）。
+func ChatActions() string { return In(i18n.Locale()).ChatActions() }
+
+// ChatActions says "对话操作"
+// in the language of msgs.
+//
+// 聊天页顶栏右边「…」按钮的读屏名字和悬停提示，点开是对话菜单（新对话、查找、MCP
+// 服务器）。
+func (msgs Messages) ChatActions() string {
+	return Catalog.Format(msgs.locale, "chatActions", nil)
+}
+
+// McpTitle says "MCP 服务器"
+// in the language the app shows.
+//
+// 对话菜单里打开 MCP
+// 面板的一项，也是面板的标题（只在 Claude Code
+// 对话里有）。
+func McpTitle() string { return In(i18n.Locale()).McpTitle() }
+
+// McpTitle says "MCP 服务器"
+// in the language of msgs.
+//
+// 对话菜单里打开 MCP
+// 面板的一项，也是面板的标题（只在 Claude Code
+// 对话里有）。
+func (msgs Messages) McpTitle() string {
+	return Catalog.Format(msgs.locale, "mcpTitle", nil)
+}
+
+// McpSummary says "只对这个对话生效；要长期增删服务器，去「设置 → {device} → MCP 服务器」。"
+// in the language the app shows.
+//
+// MCP 面板标题下的说明；device
+// 是对话所在设备的名字（设置侧栏里那一项）。
+func McpSummary(device string) string { return In(i18n.Locale()).McpSummary(device) }
+
+// McpSummary says "只对这个对话生效；要长期增删服务器，去「设置 → {device} → MCP 服务器」。"
+// in the language of msgs.
+//
+// MCP 面板标题下的说明；device
+// 是对话所在设备的名字（设置侧栏里那一项）。
+func (msgs Messages) McpSummary(device string) string {
+	return Catalog.Format(msgs.locale, "mcpSummary", map[string]any{"device": device})
+}
+
+// McpLoading says "正在读取 MCP 服务器…"
+// in the language the app shows.
+//
+// MCP 面板第一次读状态时（可能要先起 Claude
+// Code，几秒）。
+func McpLoading() string { return In(i18n.Locale()).McpLoading() }
+
+// McpLoading says "正在读取 MCP 服务器…"
+// in the language of msgs.
+//
+// MCP 面板第一次读状态时（可能要先起 Claude
+// Code，几秒）。
+func (msgs Messages) McpLoading() string {
+	return Catalog.Format(msgs.locale, "mcpLoading", nil)
+}
+
+// McpEmpty says "这个对话没有连着 MCP 服务器"
+// in the language the app shows.
+//
+// MCP 面板列表为空时。
+func McpEmpty() string { return In(i18n.Locale()).McpEmpty() }
+
+// McpEmpty says "这个对话没有连着 MCP 服务器"
+// in the language of msgs.
+//
+// MCP 面板列表为空时。
+func (msgs Messages) McpEmpty() string {
+	return Catalog.Format(msgs.locale, "mcpEmpty", nil)
+}
+
+// McpConnected says "已连接"
+// in the language the app shows.
+//
+// MCP 面板一行的状态（connected）。
+func McpConnected() string { return In(i18n.Locale()).McpConnected() }
+
+// McpConnected says "已连接"
+// in the language of msgs.
+//
+// MCP 面板一行的状态（connected）。
+func (msgs Messages) McpConnected() string {
+	return Catalog.Format(msgs.locale, "mcpConnected", nil)
+}
+
+// McpDisabled says "已关闭"
+// in the language the app shows.
+//
+// MCP 面板一行的状态（disabled）：在这个对话里关掉了。
+func McpDisabled() string { return In(i18n.Locale()).McpDisabled() }
+
+// McpDisabled says "已关闭"
+// in the language of msgs.
+//
+// MCP 面板一行的状态（disabled）：在这个对话里关掉了。
+func (msgs Messages) McpDisabled() string {
+	return Catalog.Format(msgs.locale, "mcpDisabled", nil)
+}
+
+// McpNeedsAuth says "需要登录"
+// in the language the app shows.
+//
+// MCP 面板一行的状态（needs-auth）。
+func McpNeedsAuth() string { return In(i18n.Locale()).McpNeedsAuth() }
+
+// McpNeedsAuth says "需要登录"
+// in the language of msgs.
+//
+// MCP 面板一行的状态（needs-auth）。
+func (msgs Messages) McpNeedsAuth() string {
+	return Catalog.Format(msgs.locale, "mcpNeedsAuth", nil)
+}
+
+// McpPending says "连接中"
+// in the language the app shows.
+//
+// MCP 面板一行的状态（pending）。
+func McpPending() string { return In(i18n.Locale()).McpPending() }
+
+// McpPending says "连接中"
+// in the language of msgs.
+//
+// MCP 面板一行的状态（pending）。
+func (msgs Messages) McpPending() string {
+	return Catalog.Format(msgs.locale, "mcpPending", nil)
+}
+
+// McpFailed says "连接失败"
+// in the language the app shows.
+//
+// MCP 面板一行的状态（failed），Claude Code
+// 没给原因时；给了就显示原文。
+func McpFailed() string { return In(i18n.Locale()).McpFailed() }
+
+// McpFailed says "连接失败"
+// in the language of msgs.
+//
+// MCP 面板一行的状态（failed），Claude Code
+// 没给原因时；给了就显示原文。
+func (msgs Messages) McpFailed() string {
+	return Catalog.Format(msgs.locale, "mcpFailed", nil)
+}
+
+// McpTools says "{count} 个工具"
+// in the language the app shows.
+//
+// MCP 面板已连接那一行小字里的工具数。
+func McpTools(count int) string { return In(i18n.Locale()).McpTools(count) }
+
+// McpTools says "{count} 个工具"
+// in the language of msgs.
+//
+// MCP 面板已连接那一行小字里的工具数。
+func (msgs Messages) McpTools(count int) string {
+	return Catalog.Format(msgs.locale, "mcpTools", map[string]any{"count": count})
+}
+
+// McpScopeUser says "用户级"
+// in the language the app shows.
+//
+// MCP
+// 面板一行小字里服务器配置在哪一级：用户配置（user）。
+func McpScopeUser() string { return In(i18n.Locale()).McpScopeUser() }
+
+// McpScopeUser says "用户级"
+// in the language of msgs.
+//
+// MCP
+// 面板一行小字里服务器配置在哪一级：用户配置（user）。
+func (msgs Messages) McpScopeUser() string {
+	return Catalog.Format(msgs.locale, "mcpScopeUser", nil)
+}
+
+// McpScopeProject says "项目级"
+// in the language the app shows.
+//
+// 同上：项目的 .mcp.json（project）。
+func McpScopeProject() string { return In(i18n.Locale()).McpScopeProject() }
+
+// McpScopeProject says "项目级"
+// in the language of msgs.
+//
+// 同上：项目的 .mcp.json（project）。
+func (msgs Messages) McpScopeProject() string {
+	return Catalog.Format(msgs.locale, "mcpScopeProject", nil)
+}
+
+// McpScopeLocal says "本地"
+// in the language the app shows.
+//
+// 同上：只对这个项目、只给自己（local）。
+func McpScopeLocal() string { return In(i18n.Locale()).McpScopeLocal() }
+
+// McpScopeLocal says "本地"
+// in the language of msgs.
+//
+// 同上：只对这个项目、只给自己（local）。
+func (msgs Messages) McpScopeLocal() string {
+	return Catalog.Format(msgs.locale, "mcpScopeLocal", nil)
+}
+
+// McpPhoneTools says "手机工具"
+// in the language the app shows.
+//
+// MCP 面板最后一组里 Zeta 自己挂的手机工具 phone
+// 那一行的小字。
+func McpPhoneTools() string { return In(i18n.Locale()).McpPhoneTools() }
+
+// McpPhoneTools says "手机工具"
+// in the language of msgs.
+//
+// MCP 面板最后一组里 Zeta 自己挂的手机工具 phone
+// 那一行的小字。
+func (msgs Messages) McpPhoneTools() string {
+	return Catalog.Format(msgs.locale, "mcpPhoneTools", nil)
+}
+
+// McpByZeta says "Zeta 提供"
+// in the language the app shows.
+//
+// MCP 面板最后一组（Zeta
+// 自己挂的服务器）每行小字的结尾。
+func McpByZeta() string { return In(i18n.Locale()).McpByZeta() }
+
+// McpByZeta says "Zeta 提供"
+// in the language of msgs.
+//
+// MCP 面板最后一组（Zeta
+// 自己挂的服务器）每行小字的结尾。
+func (msgs Messages) McpByZeta() string {
+	return Catalog.Format(msgs.locale, "mcpByZeta", nil)
+}
+
+// McpLogin says "登录"
+// in the language the app shows.
+//
+// MCP 面板需要登录那一行右边的按钮。
+func McpLogin() string { return In(i18n.Locale()).McpLogin() }
+
+// McpLogin says "登录"
+// in the language of msgs.
+//
+// MCP 面板需要登录那一行右边的按钮。
+func (msgs Messages) McpLogin() string {
+	return Catalog.Format(msgs.locale, "mcpLogin", nil)
+}
+
+// McpReconnect says "重连"
+// in the language the app shows.
+//
+// MCP 面板出错那一行右边的按钮。
+func McpReconnect() string { return In(i18n.Locale()).McpReconnect() }
+
+// McpReconnect says "重连"
+// in the language of msgs.
+//
+// MCP 面板出错那一行右边的按钮。
+func (msgs Messages) McpReconnect() string {
+	return Catalog.Format(msgs.locale, "mcpReconnect", nil)
+}
+
+// McpLogout says "退出登录"
+// in the language the app shows.
+//
+// MCP
+// 面板已连接的远程服务器（http、sse）右键菜单里的一项。
+func McpLogout() string { return In(i18n.Locale()).McpLogout() }
+
+// McpLogout says "退出登录"
+// in the language of msgs.
+//
+// MCP
+// 面板已连接的远程服务器（http、sse）右键菜单里的一项。
+func (msgs Messages) McpLogout() string {
+	return Catalog.Format(msgs.locale, "mcpLogout", nil)
+}
+
+// McpLoginTitle says "登录 {name}"
+// in the language the app shows.
+//
+// MCP 面板里点「登录」后的标题。
+func McpLoginTitle(name string) string { return In(i18n.Locale()).McpLoginTitle(name) }
+
+// McpLoginTitle says "登录 {name}"
+// in the language of msgs.
+//
+// MCP 面板里点「登录」后的标题。
+func (msgs Messages) McpLoginTitle(name string) string {
+	return Catalog.Format(msgs.locale, "mcpLoginTitle", map[string]any{"name": name})
+}
+
+// McpLoginStepOpened says "已在浏览器打开登录页（没打开就点下面的按钮）"
+// in the language the app shows.
+//
+// MCP 登录视图的第一步。
+func McpLoginStepOpened() string { return In(i18n.Locale()).McpLoginStepOpened() }
+
+// McpLoginStepOpened says "已在浏览器打开登录页（没打开就点下面的按钮）"
+// in the language of msgs.
+//
+// MCP 登录视图的第一步。
+func (msgs Messages) McpLoginStepOpened() string {
+	return Catalog.Format(msgs.locale, "mcpLoginStepOpened", nil)
+}
+
+// McpLoginStepApprove says "登录并同意授权"
+// in the language the app shows.
+//
+// MCP 登录视图的第二步。
+func McpLoginStepApprove() string { return In(i18n.Locale()).McpLoginStepApprove() }
+
+// McpLoginStepApprove says "登录并同意授权"
+// in the language of msgs.
+//
+// MCP 登录视图的第二步。
+func (msgs Messages) McpLoginStepApprove() string {
+	return Catalog.Format(msgs.locale, "mcpLoginStepApprove", nil)
+}
+
+// McpLoginStepPaste says "浏览器会跳到 localhost …"
+// in the language the app shows.
+//
+// MCP 登录视图的第三步。
+func McpLoginStepPaste() string { return In(i18n.Locale()).McpLoginStepPaste() }
+
+// McpLoginStepPaste says "浏览器会跳到 localhost …"
+// in the language of msgs.
+//
+// MCP 登录视图的第三步。
+func (msgs Messages) McpLoginStepPaste() string {
+	return Catalog.Format(msgs.locale, "mcpLoginStepPaste", nil)
+}
+
+// McpLoginReopen says "再次打开登录页"
+// in the language the app shows.
+//
+// MCP 登录视图的按钮：再在浏览器里打开登录页。
+func McpLoginReopen() string { return In(i18n.Locale()).McpLoginReopen() }
+
+// McpLoginReopen says "再次打开登录页"
+// in the language of msgs.
+//
+// MCP 登录视图的按钮：再在浏览器里打开登录页。
+func (msgs Messages) McpLoginReopen() string {
+	return Catalog.Format(msgs.locale, "mcpLoginReopen", nil)
+}
+
+// McpLoginCopy says "复制登录网址"
+// in the language the app shows.
+//
+// MCP 登录视图的按钮：把登录页的网址放上剪贴板。
+func McpLoginCopy() string { return In(i18n.Locale()).McpLoginCopy() }
+
+// McpLoginCopy says "复制登录网址"
+// in the language of msgs.
+//
+// MCP 登录视图的按钮：把登录页的网址放上剪贴板。
+func (msgs Messages) McpLoginCopy() string {
+	return Catalog.Format(msgs.locale, "mcpLoginCopy", nil)
+}
+
+// McpLoginPlaceholder says "粘贴浏览器地址栏里的网址"
+// in the language the app shows.
+//
+// MCP 登录视图输入框的占位和读屏名字。
+func McpLoginPlaceholder() string { return In(i18n.Locale()).McpLoginPlaceholder() }
+
+// McpLoginPlaceholder says "粘贴浏览器地址栏里的网址"
+// in the language of msgs.
+//
+// MCP 登录视图输入框的占位和读屏名字。
+func (msgs Messages) McpLoginPlaceholder() string {
+	return Catalog.Format(msgs.locale, "mcpLoginPlaceholder", nil)
+}
+
+// McpLoginSubmit says "提交"
+// in the language the app shows.
+//
+// MCP 登录视图的主按钮：交回浏览器最后的网址。
+func McpLoginSubmit() string { return In(i18n.Locale()).McpLoginSubmit() }
+
+// McpLoginSubmit says "提交"
+// in the language of msgs.
+//
+// MCP 登录视图的主按钮：交回浏览器最后的网址。
+func (msgs Messages) McpLoginSubmit() string {
+	return Catalog.Format(msgs.locale, "mcpLoginSubmit", nil)
+}
+
+// McpLoginNoCallback says "在浏览器里登录完成后，回来点刷新"
+// in the language the app shows.
+//
+// MCP 登录视图：不用粘贴网址的服务器（claude.ai
+// 连接器）只说这一句。
+func McpLoginNoCallback() string { return In(i18n.Locale()).McpLoginNoCallback() }
+
+// McpLoginNoCallback says "在浏览器里登录完成后，回来点刷新"
+// in the language of msgs.
+//
+// MCP 登录视图：不用粘贴网址的服务器（claude.ai
+// 连接器）只说这一句。
+func (msgs Messages) McpLoginNoCallback() string {
+	return Catalog.Format(msgs.locale, "mcpLoginNoCallback", nil)
 }
