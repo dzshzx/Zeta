@@ -90,8 +90,9 @@ final class MathStore {
     }
 
     private(set) var entries: [String: Entry] = [:]
-    /// KaTeX 字体：第一次要排公式时取一次（fontsTask），取到的放在 fontTable。
-    @ObservationIgnored private var fontsTask: Task<[String: CGFont], Never>?
+    /// KaTeX 字体：第一次要排公式时取一次（fontsTask），取到的放在 fontTable。CGFont 不是 Sendable，
+    /// 所以任务不交回字体，在主线程上直接放进 fontTable（iOS 27 SDK 的 Task 要求结果是 Sendable）。
+    @ObservationIgnored private var fontsTask: Task<Void, Never>?
     @ObservationIgnored private var fontTable: [String: CGFont] = [:]
     @ObservationIgnored private var sources: [String: String] = [:]
     @ObservationIgnored private var images: [String: UIImage] = [:]
@@ -114,8 +115,8 @@ final class MathStore {
         let key = Self.key(tex, display)
         guard entries[key] == nil, pending.insert(key).inserted else { return }
         Task {
-            if fontsTask == nil { fontsTask = Task { await Self.fetchFonts() } }
-            fontTable = await fontsTask?.value ?? [:]
+            if fontsTask == nil { fontsTask = Task { fontTable = await Self.fetchFonts() } }
+            await fontsTask?.value
             let list = try? await AppModel.shared.request("math", ["tex": tex, "display": display], as: MathList.self)
             if let list, list.width > 0 {
                 entries[key] = .loaded(Formula(key: key, list: list, plain: list.plain))
