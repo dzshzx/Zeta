@@ -388,7 +388,7 @@ func mcpStatusText(status string) string {
 	return status
 }
 
-// mcpScope 是配置在哪一级的说法；认不得的（claude.ai 连接器、启动参数给的这类）照 Claude Code 的原值。
+// mcpScope 是配置在哪一级的说法；认不得的（启动参数给的这类）照 Claude Code 的原值。
 func mcpScope(scope string) string {
 	switch scope {
 	case "user":
@@ -397,6 +397,8 @@ func mcpScope(scope string) string {
 		return locales.McpScopeProject()
 	case "local":
 		return locales.McpScopeLocal()
+	case "claudeai":
+		return locales.McpScopeClaudeAi()
 	}
 	return scope
 }

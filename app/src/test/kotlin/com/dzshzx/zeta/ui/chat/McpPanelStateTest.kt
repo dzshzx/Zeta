@@ -106,6 +106,10 @@ class McpPanelStateTest {
     fun summarySaysTheStatusAndWhatMatters() {
         assertEquals("已连接 · 26 个工具 · 用户级", github.summary())
         assertEquals("已关闭 · 项目级", playwright.summary())
+        assertEquals(
+            "已关闭 · claude.ai 连接器",
+            server("x", McpServerStatus.Disabled, scope = "claudeai").summary(),
+        )
         assertEquals("需要登录 · http", notion.summary())
         assertEquals("ECONNREFUSED", db.summary())
         assertEquals("连接失败", server("x", McpServerStatus.Failed).summary())

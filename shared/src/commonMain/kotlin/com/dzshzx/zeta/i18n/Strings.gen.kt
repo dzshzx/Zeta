@@ -17151,6 +17151,13 @@ object Strings {
     fun chatMcpScopeLocal(): String = catalog.say("chatMcpScopeLocal")
 
     /**
+     * 「claude.ai 连接器」
+     *
+     * MCP 服务器面板一行的小字：claude.ai 账号里接的连接器（claudeai）。
+     */
+    fun chatMcpScopeClaudeAi(): String = catalog.say("chatMcpScopeClaudeAi")
+
+    /**
      * 「手机工具」
      *
      * MCP 服务器面板里 Zeta 挂的手机工具 phone 那一行的小字。

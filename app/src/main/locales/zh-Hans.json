@@ -12794,6 +12794,10 @@
   "@chatMcpScopeLocal": {
     "description": "MCP 服务器面板一行的小字：配置在 ~/.claude.json 里只给这个项目的那份。"
   },
+  "chatMcpScopeClaudeAi": "claude.ai 连接器",
+  "@chatMcpScopeClaudeAi": {
+    "description": "MCP 服务器面板一行的小字：claude.ai 账号里接的连接器（claudeai）。"
+  },
   "chatMcpPhoneTools": "手机工具",
   "@chatMcpPhoneTools": {
     "description": "MCP 服务器面板里 Zeta 挂的手机工具 phone 那一行的小字。"

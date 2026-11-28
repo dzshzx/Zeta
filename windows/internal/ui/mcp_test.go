@@ -304,3 +304,13 @@ func init() {
 		f.click(t, "启动项 ●")
 	}
 }
+
+func TestMCPScopeNames(t *testing.T) {
+	for scope, want := range map[string]string{
+		"user": "用户级", "project": "项目级", "local": "仅此项目", "claudeai": "claude.ai 连接器", "dynamic": "dynamic",
+	} {
+		if got := mcpScope(scope); got != want {
+			t.Errorf("%s：%q，想要 %q", scope, got, want)
+		}
+	}
+}

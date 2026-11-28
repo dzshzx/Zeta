@@ -15777,6 +15777,20 @@ func (msgs Messages) McpScopeLocal() string {
 	return Catalog.Format(msgs.locale, "mcpScopeLocal", nil)
 }
 
+// McpScopeClaudeAi says "claude.ai 连接器"
+// in the language the app shows.
+//
+// 同上：claude.ai 账号里接的连接器（claudeai）。
+func McpScopeClaudeAi() string { return In(i18n.Locale()).McpScopeClaudeAi() }
+
+// McpScopeClaudeAi says "claude.ai 连接器"
+// in the language of msgs.
+//
+// 同上：claude.ai 账号里接的连接器（claudeai）。
+func (msgs Messages) McpScopeClaudeAi() string {
+	return Catalog.Format(msgs.locale, "mcpScopeClaudeAi", nil)
+}
+
 // McpPhoneTools says "手机工具"
 // in the language the app shows.
 //

@@ -2054,6 +2054,46 @@
         }
       }
     },
+    "用户级": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "User"
+          }
+        }
+      }
+    },
+    "项目级": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Project"
+          }
+        }
+      }
+    },
+    "仅此项目": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This project only"
+          }
+        }
+      }
+    },
+    "claude.ai 连接器": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "claude.ai connector"
+          }
+        }
+      }
+    },
     "所有项目": {
       "localizations": {
         "en": {
