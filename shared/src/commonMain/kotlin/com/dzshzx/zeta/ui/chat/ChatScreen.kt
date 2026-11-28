@@ -56,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -123,6 +122,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -192,12 +192,15 @@ fun ChatScreen(
             // 顶栏在页面录制范围之外：它的菜单可以模糊页面
             PageBlurHost(pageBackdrop) {
                 ChatTopBar(
+                    hub = hub,
                     conversation = conversation,
                     host =
                         hub.backendName(conversation.backend).takeIf {
                             conversation.backend != Backends.LOCAL
                         },
                     models = hub.modelOptions(conversation.backend, conversation.harness),
+                    showHostSwitcher =
+                        usable && !conversation.hasItems && !conversation.loadingHistory,
                     backdrop = pageBackdrop,
                     listState = listState.takeIf { usable },
                     onOpenPane = onOpenPane,
@@ -300,10 +303,13 @@ private fun canEnd(hub: ConversationHub, conversation: Conversation): Boolean =
  */
 @Composable
 private fun ChatTopBar(
+    hub: ConversationHub,
     conversation: Conversation,
     /** 对话在远程主机上时是那台的名字，标题下面和模型写在一起；手机本机的是 null。 */
     host: String?,
     models: List<ModelOption>,
+    /** 空新对话时在顶栏放最高层的主机切换胶囊；有内容或不可用时显示标题/模型。 */
+    showHostSwitcher: Boolean,
     backdrop: LayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
@@ -348,7 +354,11 @@ private fun ChatTopBar(
                     .padding(horizontal = 72.dp),
             contentAlignment = Alignment.Center,
         ) {
-            ChatHeader(conversation = conversation, host = host, models = models)
+            if (showHostSwitcher) {
+                HostSwitcher(hub)
+            } else {
+                ChatHeader(conversation = conversation, host = host, models = models)
+            }
         }
     }
 }
@@ -615,6 +625,7 @@ private fun ChatContent(
             EmptyState(
                 hub = hub,
                 conversation = conversation,
+                models = hub.modelOptions(conversation.backend, conversation.harness),
                 cwd = conversation.cwd,
                 // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                 needsLogin =
@@ -1025,91 +1036,53 @@ fun MutableList<FileUpload>.addPath(path: String) {
  */
 @Composable
 private fun ChatHeader(conversation: Conversation, host: String?, models: List<ModelOption>) {
+    if (conversation.title.isBlank()) {
+        AgentModelPill(conversation = conversation, models = models, showLeadIcon = false)
+        return
+    }
     val colors = MiuixTheme.colorScheme
-    val selected = conversation.selectedModelForMenu()
-    val modelName = conversation.shownModelName(models)
     val harness = conversation.harness
+    val modelName = conversation.shownModelName(models)
     val canSwitchHarness = conversation.canSwitchHarness
     var expanded by remember(conversation) { mutableStateOf(false) }
-    val entries =
-        remember(models, selected, harness, canSwitchHarness, conversation) {
-            val choices = modelChoices(models)
-            val modelMenu =
-                choiceEntries(
-                    choices.latest,
-                    choices.older,
-                    selected,
-                    conversation::chooseListedModel,
-                )
-            if (!canSwitchHarness) modelMenu
-            else harnessMenuEntries(harness, conversation::setHarness) + modelMenu
-        }
+    val entries = rememberAgentModelEntries(conversation, models)
     val source = remember { MutableInteractionSource() }
     Box {
-        if (conversation.title.isNotBlank()) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier =
-                    Modifier.clip(RoundedCornerShape(ZetaCorner.M))
-                        .clickable(interactionSource = source, indication = null) {
-                            conversation.ensureModelOptions()
-                            expanded = true
-                        }
-                        .padding(horizontal = 10.dp, vertical = 3.dp),
-            ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier =
+                Modifier.clip(RoundedCornerShape(ZetaCorner.M))
+                    .clickable(interactionSource = source, indication = null) {
+                        conversation.ensureModelOptions()
+                        expanded = true
+                    }
+                    .padding(horizontal = 10.dp, vertical = 3.dp),
+        ) {
+            Text(
+                text = conversation.title,
+                style = MiuixTheme.textStyles.headline2,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val harnessBadge =
+                    if (harness == com.dzshzx.zeta.core.Harnesses.AGY)
+                        com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
+                    else null
                 Text(
-                    text = conversation.title,
-                    style = MiuixTheme.textStyles.headline2,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    val harnessBadge =
-                        if (harness == com.dzshzx.zeta.core.Harnesses.AGY)
-                            com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
-                        else null
-                    Text(
-                        text = listOfNotNull(host, harnessBadge, modelName).joinToString(" · "),
-                        style = MiuixTheme.textStyles.footnote2,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(
-                        ZetaIcons.ChevronDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = colors.onSurfaceVariantActions,
-                    )
-                }
-            }
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier.heightIn(min = 34.dp)
-                        .clip(CircleShape)
-                        .background(colors.fill4, CircleShape)
-                        .clickable(interactionSource = source, indication = null) {
-                            conversation.ensureModelOptions()
-                            expanded = true
-                        }
-                        .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-            ) {
-                Text(
-                    text = "${com.dzshzx.zeta.core.Harnesses.shortTitle(harness)} · $modelName",
-                    style = MiuixTheme.textStyles.button,
-                    color = colors.onBackground,
+                    text = listOfNotNull(host, harnessBadge, modelName).joinToString(" · "),
+                    style = MiuixTheme.textStyles.footnote2,
+                    color = colors.onBackgroundVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Icon(
                     ZetaIcons.ChevronDown,
-                    contentDescription = Strings.chatSwitchModel(),
-                    modifier = Modifier.padding(start = 2.dp).size(16.dp),
-                    tint = colors.onBackgroundVariant,
+                    contentDescription = null,
+                    modifier = Modifier.size(13.dp),
+                    tint = colors.onSurfaceVariantActions,
                 )
             }
         }
@@ -1118,6 +1091,87 @@ private fun ChatHeader(conversation: Conversation, host: String?, models: List<M
             entries = entries,
             onDismiss = { expanded = false },
         )
+    }
+}
+
+/** 切换 Agent 与模型的胶囊控件：空对话页中央带前置图标，未出标题的进行中对话顶栏不带前置图标。 */
+@Composable
+private fun AgentModelPill(
+    conversation: Conversation,
+    models: List<ModelOption>,
+    showLeadIcon: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val harness = conversation.harness
+    val modelName = conversation.shownModelName(models)
+    val canSwitchHarness = conversation.canSwitchHarness
+    var expanded by remember(conversation) { mutableStateOf(false) }
+    val entries = rememberAgentModelEntries(conversation, models)
+    val source = remember { MutableInteractionSource() }
+    Box(modifier) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier =
+                Modifier.heightIn(min = 38.dp)
+                    .clip(CircleShape)
+                    .background(colors.fill4, CircleShape)
+                    .clickable(interactionSource = source, indication = null) {
+                        conversation.ensureModelOptions()
+                        expanded = true
+                    }
+                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+        ) {
+            if (showLeadIcon) {
+                Icon(
+                    imageVector = ZetaIcons.Sparkle,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = colors.primary,
+                )
+                Spacer(Modifier.width(6.dp))
+            }
+            Text(
+                text = "${com.dzshzx.zeta.core.Harnesses.shortTitle(harness)} · $modelName",
+                style = MiuixTheme.textStyles.button,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Icon(
+                ZetaIcons.ChevronDown,
+                contentDescription = Strings.chatSwitchModel(),
+                modifier = Modifier.padding(start = 4.dp).size(14.dp),
+                tint = colors.onBackgroundVariant,
+            )
+        }
+        AnchoredMenu(
+            show = expanded && (models.isNotEmpty() || canSwitchHarness),
+            entries = entries,
+            onDismiss = { expanded = false },
+        )
+    }
+}
+
+@Composable
+private fun rememberAgentModelEntries(
+    conversation: Conversation,
+    models: List<ModelOption>,
+): List<MenuEntry> {
+    val selected = conversation.selectedModelForMenu()
+    val harness = conversation.harness
+    val canSwitchHarness = conversation.canSwitchHarness
+    return remember(models, selected, harness, canSwitchHarness, conversation) {
+        val choices = modelChoices(models)
+        val modelMenu =
+            choiceEntries(
+                choices.latest,
+                choices.older,
+                selected,
+                conversation::chooseListedModel,
+            )
+        if (!canSwitchHarness) modelMenu
+        else harnessMenuEntries(harness, conversation::setHarness) + modelMenu
     }
 }
 
@@ -1200,6 +1254,7 @@ private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Lis
 private fun EmptyState(
     hub: ConversationHub,
     conversation: Conversation,
+    models: List<ModelOption>,
     cwd: String,
     needsLogin: Boolean,
     onLogin: () -> Unit,
@@ -1225,16 +1280,13 @@ private fun EmptyState(
                 style = MiuixTheme.textStyles.title2,
                 color = colors.onBackground,
             )
-            Spacer(Modifier.height(10.dp))
-            if (conversation.canSwitchHarness) {
-                HarnessSwitcher(
-                    harness = conversation.harness,
-                    onSelect = conversation::setHarness,
-                    modifier = Modifier.padding(bottom = 6.dp),
-                )
-            }
-            // 加过远程主机时：这个新对话开在哪台主机上，点开换一台
-            HostSwitcher(hub, modifier = Modifier.padding(bottom = 4.dp))
+            Spacer(Modifier.height(16.dp))
+            AgentModelPill(
+                conversation = conversation,
+                models = models,
+                showLeadIcon = true,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier =
@@ -1243,7 +1295,7 @@ private fun EmptyState(
                             cwdDraft = cwd
                             editingCwd = true
                         }
-                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
                 Icon(
                     ZetaIcons.FolderOpen,
@@ -1258,7 +1310,14 @@ private fun EmptyState(
                     color = colors.onBackgroundVariant,
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
-                    modifier = Modifier.widthIn(max = 260.dp),
+                    modifier = Modifier.widthIn(max = 248.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    MiuixIcons.Edit,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = colors.onBackgroundVariant.copy(alpha = 0.65f),
                 )
             }
             // 还没登录时发什么都只会报错，先把人领去登录
@@ -1327,37 +1386,4 @@ private fun CwdEditDialog(
         },
         onDismissRequest = onDismiss,
     )
-}
-
-/** 尚未开始的新对话上直观切换 Claude Code 与 Antigravity 的胶囊控件。 */
-@Composable
-private fun HarnessSwitcher(
-    harness: String,
-    onSelect: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        modifier = modifier.clip(CircleShape).background(colors.fill4, CircleShape).padding(3.dp),
-    ) {
-        com.dzshzx.zeta.core.Harnesses.ALL.forEach { item ->
-            val active = item == harness
-            Text(
-                text = com.dzshzx.zeta.core.Harnesses.title(item),
-                style = MiuixTheme.textStyles.footnote1,
-                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                color = if (active) colors.onBackground else colors.onBackgroundVariant,
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .background(
-                            if (active) colors.surfaceContainer else Color.Transparent,
-                            CircleShape,
-                        )
-                        .clickable { onSelect(item) }
-                        .padding(horizontal = 12.dp, vertical = 5.dp),
-            )
-        }
-    }
 }

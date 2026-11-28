@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,6 +25,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -54,10 +56,11 @@ fun HostSwitcher(
     Box(modifier) {
         Row(
             modifier =
-                Modifier.clip(CircleShape)
-                    .background(colors.onBackground.copy(alpha = 0.05f))
+                Modifier.heightIn(min = 38.dp)
+                    .clip(CircleShape)
+                    .background(colors.fill4, CircleShape)
                     .clickable { open = true }
-                    .padding(start = 10.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
