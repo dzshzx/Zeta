@@ -22,35 +22,40 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 
 /** Claude Code 对话的 MCP 服务器面板（列表、登录视图）和启动选项弹窗。 */
 class McpShots : ShotTest() {
+    /** 核心给的样子（小字是核心按简体中文写好的）。 */
     private val servers =
         listOf(
             McpServer(
                 "github",
                 McpServerStatus.Connected,
-                transport = "http",
-                scope = "user",
-                tools = List(26) { "t$it" },
+                action = McpServer.ACTION_TOGGLE,
+                canLogout = true,
+                summary = "已连接 · 26 个工具 · 用户级",
             ),
             McpServer(
                 "playwright",
                 McpServerStatus.Disabled,
-                transport = "stdio",
-                scope = "project",
+                action = McpServer.ACTION_TOGGLE,
+                summary = "已关闭 · 项目级",
             ),
-            McpServer("notion", McpServerStatus.NeedsAuth, transport = "http", scope = "user"),
+            McpServer(
+                "notion",
+                McpServerStatus.NeedsAuth,
+                action = McpServer.ACTION_LOGIN,
+                summary = "需要登录 · http",
+            ),
             McpServer(
                 "local-db",
                 McpServerStatus.Failed,
-                error = "ECONNREFUSED: Unable to connect",
-                transport = "stdio",
-                scope = "local",
+                action = McpServer.ACTION_RECONNECT,
+                summary = "ECONNREFUSED: Unable to connect",
             ),
-            McpServer("search", McpServerStatus.Pending, transport = "stdio", scope = "user"),
+            McpServer("search", McpServerStatus.Pending, summary = "连接中"),
             McpServer(
                 "phone",
                 McpServerStatus.Connected,
-                transport = "sdk",
-                tools = List(30) { "p$it" },
+                builtin = true,
+                summary = "已连接 · 手机工具 · Zeta 提供",
             ),
         )
 

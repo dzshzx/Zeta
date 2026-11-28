@@ -12753,59 +12753,6 @@
   "@chatMcpLoading": {
     "description": "MCP 服务器面板：第一次取状态还没回来时（可能要起 Claude Code 进程，要几秒）。"
   },
-  "chatMcpConnected": "已连接",
-  "@chatMcpConnected": {
-    "description": "MCP 服务器面板一行的小字：状态是已连接。"
-  },
-  "chatMcpDisabled": "已关闭",
-  "@chatMcpDisabled": {
-    "description": "MCP 服务器面板一行的小字：在这个对话里关掉了。"
-  },
-  "chatMcpNeedsAuth": "需要登录",
-  "@chatMcpNeedsAuth": {
-    "description": "MCP 服务器面板一行的小字：要 OAuth 登录。"
-  },
-  "chatMcpPending": "连接中",
-  "@chatMcpPending": {
-    "description": "MCP 服务器面板一行的小字：还在连。"
-  },
-  "chatMcpFailed": "连接失败",
-  "@chatMcpFailed": {
-    "description": "MCP 服务器面板一行的小字：出错而 Claude Code 没给原因时。"
-  },
-  "chatMcpToolCount": "{count} 个工具",
-  "@chatMcpToolCount": {
-    "description": "MCP 服务器面板一行的小字：连着时提供几个工具。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "chatMcpScopeUser": "用户级",
-  "@chatMcpScopeUser": {
-    "description": "MCP 服务器面板一行的小字：配置在用户设置里（所有项目）。"
-  },
-  "chatMcpScopeProject": "项目级",
-  "@chatMcpScopeProject": {
-    "description": "MCP 服务器面板一行的小字：配置在项目的 .mcp.json 里。"
-  },
-  "chatMcpScopeLocal": "仅此项目",
-  "@chatMcpScopeLocal": {
-    "description": "MCP 服务器面板一行的小字：配置在 ~/.claude.json 里只给这个项目的那份。"
-  },
-  "chatMcpScopeClaudeAi": "claude.ai 连接器",
-  "@chatMcpScopeClaudeAi": {
-    "description": "MCP 服务器面板一行的小字：claude.ai 账号里接的连接器（claudeai）。"
-  },
-  "chatMcpPhoneTools": "手机工具",
-  "@chatMcpPhoneTools": {
-    "description": "MCP 服务器面板里 Zeta 挂的手机工具 phone 那一行的小字。"
-  },
-  "chatMcpByZeta": "Zeta 提供",
-  "@chatMcpByZeta": {
-    "description": "MCP 服务器面板里 Zeta 自己挂进进程的服务器那一行的小字。"
-  },
   "chatMcpLogin": "登录",
   "@chatMcpLogin": {
     "description": "MCP 服务器面板一行右侧的按钮：服务器要 OAuth 登录。"
