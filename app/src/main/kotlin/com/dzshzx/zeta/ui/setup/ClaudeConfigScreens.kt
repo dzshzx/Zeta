@@ -4,10 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -50,6 +46,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.foldEnter
+import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -373,7 +371,7 @@ private fun DocumentCard(
                 else ->
                     Crossfade(
                         targetState = mode,
-                        animationSpec = tween(180),
+                        animationSpec = DocumentModeFadeSpec,
                         label = "document_mode",
                     ) { current ->
                         DocumentBody(
@@ -527,6 +525,10 @@ private fun DocumentEditor(
     }
 }
 
+private val DocumentModeFadeSpec = tween<Float>(180)
+private val SaveBarEnter = foldEnter(Alignment.Top)
+private val SaveBarExit = foldExit(Alignment.Top)
+
 @Composable
 private fun SaveBar(
     visible: Boolean,
@@ -537,8 +539,8 @@ private fun SaveBar(
 ) {
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(150)) + expandVertically(tween(180), expandFrom = Alignment.Top),
-        exit = fadeOut(tween(110)) + shrinkVertically(tween(150), shrinkTowards = Alignment.Top),
+        enter = SaveBarEnter,
+        exit = SaveBarExit,
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 12.dp),

@@ -47,6 +47,9 @@ private const val HandoffRubber = 0.36f
 /** 拉取进度超过这么多时把手下面出现「上拉打开 Zeta」（照 Eta）。 */
 internal const val HandoffHintProgress = 0.18f
 
+/** 助理浮窗下拉关闭的距离阈值（空闲态与回答抽屉态共用）。 */
+internal val AssistantDismissDistance = 96.dp
+
 /** 回答面板上半截（把手、带上的屏幕、回答区）的几个尺寸，换成了像素。 */
 @Immutable
 internal data class SheetMetrics(
@@ -68,7 +71,7 @@ internal data class SheetMetrics(
             with(density) {
                 SheetMetrics(
                     base = 304.dp.toPx(),
-                    dismiss = 96.dp.toPx(),
+                    dismiss = AssistantDismissDistance.toPx(),
                     handoff = 24.dp.toPx(),
                     maxLift = 40.dp.toPx(),
                     tolerance = 6.dp.toPx(),

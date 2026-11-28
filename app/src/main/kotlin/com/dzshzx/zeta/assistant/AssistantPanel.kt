@@ -8,13 +8,11 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -54,7 +52,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -90,6 +87,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlin.math.roundToInt
@@ -110,9 +108,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 唤起以后多久弹键盘（照 Eta 的录屏：面板先淡入、建议问题一个个出来，约 1.2 秒时键盘已经弹上来）。 */
 private const val KeyboardDelayMs = 850
 
-/** 往上推多远松手打开 Zeta、往下拉多远松手关掉（还没发的时候）。 */
+/** 往上推多远松手打开 Zeta（还没发的时候）。 */
 private val OpenDistance = 56.dp
-private val CloseDistance = 96.dp
 
 /** 回答面板顶上离状态栏至少留出的高度：再高就在回答区里滚动（照 Eta 的 maxHeight - 88dp）。 */
 private val SheetTopGap = 88.dp
@@ -371,7 +368,7 @@ private fun PanelColumn(
         remember(reply, sheetAlpha) { derivedStateOf { reply() != null || sheetAlpha() > 0.001f } }
     // 还没发时：整列往上推够了打开 Zeta，往下拉够了关掉，其余弹回原位
     val openDistance = with(density) { OpenDistance.toPx() }
-    val closeDistance = with(density) { CloseDistance.toPx() }
+    val closeDistance = with(density) { AssistantDismissDistance.toPx() }
     val handle by
         remember(openDistance) { derivedStateOf { handleState(sheet, motion, openDistance) } }
     HandoffHaptic(handle.ready)
@@ -694,8 +691,8 @@ private fun ColumnScope.ReplyArea(
     LaunchedEffect(Unit) {
         reveal.animateTo(1f, tween(210, delayMillis = 45, easing = MiuixEnterEasing))
     }
-    val questionCount = remember(view.entries) { view.entries.count { it is ReplyEntry.Question } }
-    FollowReplyBottom(scroll = scroll, busy = view.busy, questionCount = questionCount)
+    val follow = rememberFollowBottom(scroll, active = view.busy)
+    LaunchedEffect(view.questionCount) { follow.resume() }
     Column(
         modifier =
             Modifier.weight(1f).fillMaxWidth().sheetDrag(sheet, scroll, onRelease).graphicsLayer {
@@ -722,42 +719,6 @@ private fun ColumnScope.ReplyArea(
             TextAction(Strings.assistantContinueInZeta(), MiuixTheme.colorScheme.primary, onOpen)
         }
     }
-}
-
-/** 回答区贴底跟随：在最底部时随流式输出跟底；用户手动拖动离开底部后暂停，拖回或滚停在底部、或发出新问题时恢复。 */
-@Composable
-private fun FollowReplyBottom(scroll: ScrollState, busy: Boolean, questionCount: Int) {
-    var following by remember(scroll) { mutableStateOf(true) }
-    LaunchedEffect(questionCount) { following = true }
-    LaunchedEffect(scroll) {
-        launch { watchReplyDrags(scroll) { following = it } }
-        launch { watchReplySettled(scroll) { following = true } }
-    }
-    LaunchedEffect(scroll, following, busy) {
-        if (following && busy) {
-            snapshotFlow { scroll.maxValue }
-                .collect { max ->
-                    if (max > scroll.value) scroll.scrollTo(max)
-                }
-        }
-    }
-}
-
-private suspend fun watchReplyDrags(scroll: ScrollState, onChange: (Boolean) -> Unit) {
-    scroll.interactionSource.interactions.collect { interaction ->
-        when (interaction) {
-            is DragInteraction.Start -> onChange(false)
-            is DragInteraction.Stop,
-            is DragInteraction.Cancel -> if (!scroll.canScrollForward) onChange(true)
-        }
-    }
-}
-
-private suspend fun watchReplySettled(scroll: ScrollState, onAtEnd: () -> Unit) {
-    snapshotFlow {
-        scroll.isScrollInProgress to (!scroll.canScrollForward && scroll.canScrollBackward)
-    }
-        .collect { (scrolling, atEnd) -> if (!scrolling && atEnd) onAtEnd() }
 }
 
 /** 还没发时带上的屏幕：一个靠左的浮起胶囊，左边缩略图，中间应用名，右边去掉或带上。 */

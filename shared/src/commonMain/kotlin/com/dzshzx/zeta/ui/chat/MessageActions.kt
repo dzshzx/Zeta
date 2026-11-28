@@ -140,7 +140,7 @@ class MessageActions(
                 if (editing !== turn) return@launch
                 draft.attachments.addAll(draft.putBackImages(restored.filterNotNull()))
                 if (restored.any { it == null }) {
-                    toast(Strings.composerImagesNotRestored(), long = true)
+                    hub.platform.toast(Strings.composerImagesNotRestored(), long = true)
                 }
             }
     }
@@ -160,7 +160,7 @@ class MessageActions(
     fun submitEdit(text: String, attachments: List<Attachment>, files: List<String>): Boolean {
         val turn = editing ?: return false
         if (!conversation.canRewind) {
-            toast(Strings.composerWaitTurnEnd())
+            hub.platform.toast(Strings.composerWaitTurnEnd())
             return false
         }
         editing = null
@@ -202,10 +202,6 @@ class MessageActions(
 
     /** 从这一轮之后分支（conv.fork 认这一轮里的任何一项）。 */
     fun branch(turn: Turn) = hub.branch(turn.user.id)
-
-    private fun toast(text: String, long: Boolean = false) {
-        hub.platform.toast(text, long)
-    }
 }
 
 /** 挂在 [itemId] 下面的那一轮的操作键（重新生成、删除、分支）；[itemId] 不是哪一轮的最后一项时什么都不画。 最后一轮还在进行时不出现；有别的事在进行时变灰。 */

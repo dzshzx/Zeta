@@ -56,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
@@ -84,9 +85,9 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
-import com.dzshzx.zeta.ui.components.fill4
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.GlassMenu
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
@@ -192,15 +193,6 @@ fun ChatScreen(
             // 顶栏在页面录制范围之外：它的菜单可以模糊页面
             PageBlurHost(pageBackdrop) {
                 ChatTopBar(
-                    hub = hub,
-                    conversation = conversation,
-                    host =
-                        hub.backendName(conversation.backend).takeIf {
-                            conversation.backend != Backends.LOCAL
-                        },
-                    models = hub.modelOptions(conversation.backend, conversation.harness),
-                    showHostSwitcher =
-                        usable && !conversation.hasItems && !conversation.loadingHistory,
                     backdrop = pageBackdrop,
                     listState = listState.takeIf { usable },
                     onOpenPane = onOpenPane,
@@ -219,7 +211,9 @@ fun ChatScreen(
                     onOpenSettings = onOpenSettings,
                     onFind = find::open.takeIf { usable && conversation.hasItems },
                     onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
-                )
+                ) {
+                    ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
+                }
             }
         },
     ) { padding ->
@@ -297,19 +291,22 @@ fun ChatScreen(
 private fun canEnd(hub: ConversationHub, conversation: Conversation): Boolean =
     (hub.platform.local?.ready ?: true) && (conversation.sessionId != null || conversation.hasItems)
 
+/** 顶栏中间内容：空新对话放最高层的主机切换胶囊，有内容或不可用时显示标题/模型。 */
+@Composable
+private fun ChatTopBarTitle(hub: ConversationHub, conversation: Conversation, usable: Boolean) {
+    if (usable && !conversation.hasItems && !conversation.loadingHistory) {
+        HostSwitcher(hub)
+    } else {
+        ChatHeader(hub = hub, conversation = conversation)
+    }
+}
+
 /**
- * 聊天页顶栏：Miuix 的玻璃小顶栏（左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置换成 [ChatHeader]。页面录进了 [backdrop]
+ * 聊天页顶栏：Miuix 的玻璃小顶栏（左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。页面录进了 [backdrop]
  * 时是渐进模糊的玻璃，聊天列表离开顶部时显出（[listState] 为 null 时不显）。
  */
 @Composable
 private fun ChatTopBar(
-    hub: ConversationHub,
-    conversation: Conversation,
-    /** 对话在远程主机上时是那台的名字，标题下面和模型写在一起；手机本机的是 null。 */
-    host: String?,
-    models: List<ModelOption>,
-    /** 空新对话时在顶栏放最高层的主机切换胶囊；有内容或不可用时显示标题/模型。 */
-    showHostSwitcher: Boolean,
     backdrop: LayerBackdrop?,
     listState: LazyListState?,
     onOpenPane: (() -> Unit)?,
@@ -320,6 +317,7 @@ private fun ChatTopBar(
     onFind: (() -> Unit)?,
     /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
+    title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
     Box {
@@ -354,11 +352,7 @@ private fun ChatTopBar(
                     .padding(horizontal = 72.dp),
             contentAlignment = Alignment.Center,
         ) {
-            if (showHostSwitcher) {
-                HostSwitcher(hub)
-            } else {
-                ChatHeader(conversation = conversation, host = host, models = models)
-            }
+            title()
         }
     }
 }
@@ -625,12 +619,11 @@ private fun ChatContent(
             EmptyState(
                 hub = hub,
                 conversation = conversation,
-                models = hub.modelOptions(conversation.backend, conversation.harness),
                 cwd = conversation.cwd,
                 // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                 needsLogin =
                     conversation.backend == Backends.LOCAL &&
-                        if (conversation.harness == com.dzshzx.zeta.core.Harnesses.AGY) {
+                        if (conversation.harness == Harnesses.AGY) {
                             hub.platform.local?.agyLoggedOut == true
                         } else {
                             hub.platform.local?.loggedOut == true
@@ -1035,27 +1028,27 @@ fun MutableList<FileUpload>.addPath(path: String) {
  * Claude Code 照会话记录定，菜单不勾任何一项。 菜单只直接列各系列最新的，旧版本收进「更多模型」二级菜单（[choiceEntries]）；选的是旧版本时那一项下面写着它。
  */
 @Composable
-private fun ChatHeader(conversation: Conversation, host: String?, models: List<ModelOption>) {
+private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
     if (conversation.title.isBlank()) {
-        AgentModelPill(conversation = conversation, models = models, showLeadIcon = false)
+        AgentModelPill(hub = hub, conversation = conversation)
         return
     }
     val colors = MiuixTheme.colorScheme
     val harness = conversation.harness
+    val host =
+        hub.backendName(conversation.backend).takeIf { conversation.backend != Backends.LOCAL }
+    val models = hub.modelOptions(conversation.backend, harness)
     val modelName = conversation.shownModelName(models)
-    val canSwitchHarness = conversation.canSwitchHarness
-    var expanded by remember(conversation) { mutableStateOf(false) }
-    val entries = rememberAgentModelEntries(conversation, models)
-    val source = remember { MutableInteractionSource() }
-    Box {
+    AgentModelMenuBox(conversation = conversation, models = models) { openMenu ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
                 Modifier.clip(RoundedCornerShape(ZetaCorner.M))
-                    .clickable(interactionSource = source, indication = null) {
-                        conversation.ensureModelOptions()
-                        expanded = true
-                    }
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = openMenu,
+                    )
                     .padding(horizontal = 10.dp, vertical = 3.dp),
         ) {
             Text(
@@ -1068,9 +1061,7 @@ private fun ChatHeader(conversation: Conversation, host: String?, models: List<M
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val harnessBadge =
-                    if (harness == com.dzshzx.zeta.core.Harnesses.AGY)
-                        com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
-                    else null
+                    if (harness == Harnesses.AGY) Harnesses.shortTitle(harness) else null
                 Text(
                     text = listOfNotNull(host, harnessBadge, modelName).joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
@@ -1086,70 +1077,49 @@ private fun ChatHeader(conversation: Conversation, host: String?, models: List<M
                 )
             }
         }
-        AnchoredMenu(
-            show = expanded && (models.isNotEmpty() || canSwitchHarness),
-            entries = entries,
-            onDismiss = { expanded = false },
-        )
     }
 }
 
 /** 切换 Agent 与模型的胶囊控件：空对话页中央带前置图标，未出标题的进行中对话顶栏不带前置图标。 */
 @Composable
 private fun AgentModelPill(
+    hub: ConversationHub,
+    conversation: Conversation,
+    modifier: Modifier = Modifier,
+    leadIcon: ImageVector? = null,
+) {
+    val harness = conversation.harness
+    val models = hub.modelOptions(conversation.backend, harness)
+    val modelName = conversation.shownModelName(models)
+    AgentModelMenuBox(conversation = conversation, models = models, modifier = modifier) { openMenu
+        ->
+        DropdownPill(
+            text = "${Harnesses.shortTitle(harness)} · $modelName",
+            chevronDescription = Strings.chatSwitchModel(),
+            onClick = openMenu,
+            leadIcon = leadIcon,
+            showIndication = false,
+        )
+    }
+}
+
+/** Agent / 模型下拉菜单的公共锚点容器，收口展开状态、懒加载菜单项与 [AnchoredMenu]。 */
+@Composable
+private fun AgentModelMenuBox(
     conversation: Conversation,
     models: List<ModelOption>,
-    showLeadIcon: Boolean,
     modifier: Modifier = Modifier,
+    content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val harness = conversation.harness
-    val modelName = conversation.shownModelName(models)
-    val canSwitchHarness = conversation.canSwitchHarness
     var expanded by remember(conversation) { mutableStateOf(false) }
-    val entries = rememberAgentModelEntries(conversation, models)
-    val source = remember { MutableInteractionSource() }
+    val showMenu = expanded && (models.isNotEmpty() || conversation.canSwitchHarness)
+    val entries = rememberAgentModelEntries(conversation, models, showMenu)
     Box(modifier) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier.heightIn(min = 38.dp)
-                    .clip(CircleShape)
-                    .background(colors.fill4, CircleShape)
-                    .clickable(interactionSource = source, indication = null) {
-                        conversation.ensureModelOptions()
-                        expanded = true
-                    }
-                    .padding(start = 12.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
-        ) {
-            if (showLeadIcon) {
-                Icon(
-                    imageVector = ZetaIcons.Sparkle,
-                    contentDescription = null,
-                    modifier = Modifier.size(15.dp),
-                    tint = colors.primary,
-                )
-                Spacer(Modifier.width(6.dp))
-            }
-            Text(
-                text = "${com.dzshzx.zeta.core.Harnesses.shortTitle(harness)} · $modelName",
-                style = MiuixTheme.textStyles.button,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Icon(
-                ZetaIcons.ChevronDown,
-                contentDescription = Strings.chatSwitchModel(),
-                modifier = Modifier.padding(start = 4.dp).size(14.dp),
-                tint = colors.onBackgroundVariant,
-            )
+        content {
+            conversation.ensureModelOptions()
+            expanded = true
         }
-        AnchoredMenu(
-            show = expanded && (models.isNotEmpty() || canSwitchHarness),
-            entries = entries,
-            onDismiss = { expanded = false },
-        )
+        AnchoredMenu(show = showMenu, entries = entries, onDismiss = { expanded = false })
     }
 }
 
@@ -1157,7 +1127,12 @@ private fun AgentModelPill(
 private fun rememberAgentModelEntries(
     conversation: Conversation,
     models: List<ModelOption>,
+    show: Boolean,
 ): List<MenuEntry> {
+    // 首次点开前不构造模型菜单树；开过一次后保留到换对话，确保关闭退场动画期间 entries 不变
+    val opened = remember(conversation) { BooleanArray(1) }
+    if (show) opened[0] = true
+    if (!opened[0]) return emptyList()
     val selected = conversation.selectedModelForMenu()
     val harness = conversation.harness
     val canSwitchHarness = conversation.canSwitchHarness
@@ -1240,9 +1215,9 @@ private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Lis
     listOf(
         MenuEntry(
             items =
-                com.dzshzx.zeta.core.Harnesses.ALL.map { h ->
+                Harnesses.ALL.map { h ->
                     MenuItem(
-                        text = com.dzshzx.zeta.core.Harnesses.title(h),
+                        text = Harnesses.title(h),
                         selected = current == h,
                         onClick = { onSelect(h) },
                     )
@@ -1254,7 +1229,6 @@ private fun harnessMenuEntries(current: String, onSelect: (String) -> Unit): Lis
 private fun EmptyState(
     hub: ConversationHub,
     conversation: Conversation,
-    models: List<ModelOption>,
     cwd: String,
     needsLogin: Boolean,
     onLogin: () -> Unit,
@@ -1282,9 +1256,9 @@ private fun EmptyState(
             )
             Spacer(Modifier.height(16.dp))
             AgentModelPill(
+                hub = hub,
                 conversation = conversation,
-                models = models,
-                showLeadIcon = true,
+                leadIcon = ZetaIcons.Sparkle,
                 modifier = Modifier.padding(bottom = 10.dp),
             )
             Row(

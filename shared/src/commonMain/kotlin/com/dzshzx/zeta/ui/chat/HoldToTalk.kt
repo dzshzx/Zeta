@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
@@ -43,7 +44,7 @@ interface TalkInput {
 
 /** 一次按住说话的状态，随聊天页存在。 */
 @Stable
-class HoldToTalk(val input: TalkInput, private val toast: (String, Boolean) -> Unit) {
+class HoldToTalk(val input: TalkInput, private val toast: ToastSink) {
     /** 手指滑到了取消区：松手就丢掉。 */
     var cancelling by mutableStateOf(false)
 
@@ -52,10 +53,9 @@ class HoldToTalk(val input: TalkInput, private val toast: (String, Boolean) -> U
         cancelling = false
         return input.start(
             onResult = { text ->
-                if (text.isBlank()) toast(Strings.composerNoSpeechHeard(), false)
-                else onText(text.trim())
+                if (text.isBlank()) toast(Strings.composerNoSpeechHeard()) else onText(text.trim())
             },
-            onError = { toast(it, true) },
+            onError = { toast(it, long = true) },
         )
     }
 
@@ -70,7 +70,7 @@ class HoldToTalk(val input: TalkInput, private val toast: (String, Boolean) -> U
         cancelling = false
     }
 
-    fun tapped() = toast(Strings.composerHoldToTalkTip(), false)
+    fun tapped() = toast(Strings.composerHoldToTalkTip())
 
     companion object {
         /** 按住多久才算说话；更短的是轻点，只提示怎么用。 */

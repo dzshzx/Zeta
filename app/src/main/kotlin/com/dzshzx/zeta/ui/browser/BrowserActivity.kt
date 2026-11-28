@@ -12,11 +12,6 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -75,6 +70,8 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.phone.browser.BrowserUrls
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.components.FoldHorizontalEnter
+import com.dzshzx.zeta.ui.components.FoldHorizontalExit
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -238,8 +235,8 @@ private fun BrowserToolbar(
     ) {
         AnimatedVisibility(
             visible = !editing,
-            enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
-            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150)),
+            enter = FoldHorizontalEnter,
+            exit = FoldHorizontalExit,
         ) {
             BackForwardButtons(onExit)
         }
@@ -253,8 +250,8 @@ private fun BrowserToolbar(
         )
         AnimatedVisibility(
             visible = !editing,
-            enter = fadeIn(tween(150)) + expandHorizontally(tween(180)),
-            exit = fadeOut(tween(110)) + shrinkHorizontally(tween(150)),
+            enter = FoldHorizontalEnter,
+            exit = FoldHorizontalExit,
         ) {
             ReloadOrStopButton()
         }

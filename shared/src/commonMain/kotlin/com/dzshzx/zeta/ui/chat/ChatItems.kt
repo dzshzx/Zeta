@@ -38,7 +38,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -844,6 +843,8 @@ private fun StatusDot(color: Color, label: String) {
     }
 }
 
+private val ChevronRotationSpec = tween<Float>(180)
+
 /** 展开箭头：收着朝右，展开时转到朝下（图标朝下，收着时转 -90 度）。默认是聊天页的大小和颜色，[modifier] 默认在左边留 6dp。 */
 @Composable
 fun Chevron(
@@ -852,11 +853,12 @@ fun Chevron(
     size: Dp = 17.dp,
     tint: Color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.7f),
 ) {
-    val rotation by animateFloatAsState(if (expanded) 0f else -90f, tween(180), label = "chevron")
+    val rotation =
+        animateFloatAsState(if (expanded) 0f else -90f, ChevronRotationSpec, label = "chevron")
     Icon(
         imageVector = ZetaIcons.ChevronDown,
         contentDescription = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-        modifier = modifier.size(size).rotate(rotation),
+        modifier = modifier.size(size).graphicsLayer { rotationZ = rotation.value },
         tint = tint,
     )
 }
