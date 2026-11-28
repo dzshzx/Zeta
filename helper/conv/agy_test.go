@@ -216,3 +216,63 @@ func TestAgyAutoDetectSessionAndDirectQuota(t *testing.T) {
 		t.Fatalf("无进程时 conv.quota 未走直接查询：queried=%d usages=%v", queried, q.usages)
 	}
 }
+
+func TestAgyModelSwitchClearsIncompatibleEffort(t *testing.T) {
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
+	c, l := h.conv(1, "a"), h.link(0)
+	var initReqID string
+	for _, raw := range l.sent {
+		var m struct {
+			Type      string `json:"type"`
+			RequestID string `json:"request_id"`
+			Request   struct {
+				Subtype string `json:"subtype"`
+			} `json:"request"`
+		}
+		if json.Unmarshal([]byte(raw), &m) == nil && m.Type == "control_request" && m.Request.Subtype == "initialize" {
+			initReqID = m.RequestID
+			break
+		}
+	}
+	if initReqID == "" {
+		t.Fatalf("未找到 initialize 请求：%v", l.sent)
+	}
+	h.feed(c, l,
+		`{"type":"control_response","response":{"subtype":"success","request_id":"`+initReqID+`","response":{"models":[`+
+			`{"value":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},`+
+			`{"value":"claude-opus-5-5","displayName":"Claude Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},`+
+			`{"value":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}`+
+			`]}}}`,
+	)
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	if h.state(1, "effort") != "xhigh" {
+		t.Fatalf("设置 xhigh 后 effort=%v", h.state(1, "effort"))
+	}
+
+	// 切到不支持 xhigh 的 Claude Opus 5.5，effort 清空。
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "claude-opus-5-5"})
+	if h.state(1, "effort") != nil {
+		t.Fatalf("切到不支持 xhigh 的模型后 effort 应清空：%v", h.state(1, "effort"))
+	}
+
+	// 设回 high，再切到不可调的 Orchestrator，effort 也清空。
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "high"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-pro-orchestrator-neon"})
+	if h.state(1, "effort") != nil {
+		t.Fatalf("切到不可调模型后 effort 应清空：%v", h.state(1, "effort"))
+	}
+}
+
+func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
+	h := newAgyHarness(t, nil)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.model", map[string]any{"conv": "a", "value": "gemini-4-neon"})
+	h.call(1, "conv.effort", map[string]any{"conv": "a", "value": "xhigh"})
+	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "claude"})
+	if h.state(1, "model") != nil || h.state(1, "effort") != nil {
+		t.Fatalf("切换引擎后 model/effort 应清空：model=%v effort=%v", h.state(1, "model"), h.state(1, "effort"))
+	}
+}

@@ -2,14 +2,13 @@ package claudecfg
 
 import (
 	"cmp"
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -76,6 +75,84 @@ func agyDefaultsOf(s *object) Defaults {
 		PermissionMode: agyModeToZeta(strings.TrimSpace(agentMode), hasAgentMode, nonBlank(s, "toolPermission")),
 		Efforts:        []ModelEffort{},
 	}
+}
+
+// ResolveAgyDefaults 按 Antigravity 模型目录把 settings.json 的 model 字段解析为基础模型 ID 与思考强度。
+func ResolveAgyDefaults(d Defaults, cat agystore.ModelCatalog) Defaults {
+	if d.Model == "" || len(cat.Models) == 0 {
+		return d
+	}
+	baseID, effort, known := cat.ResolveSetting(d.Model)
+	if known {
+		d.Model = baseID
+		d.Effort = effort
+	}
+	return d
+}
+
+// AgyDefaults 读取 Antigravity 新对话默认值，并用模型目录把原生展示名或旧变体 ID 还原为基础模型与思考强度。
+func (st *Store) AgyDefaults(cat agystore.ModelCatalog) (Defaults, error) {
+	s, err := st.readSettings()
+	if err != nil {
+		return Defaults{}, err
+	}
+	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
+}
+
+// SetAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。
+func (st *Store) SetAgyDefaultModel(cat agystore.ModelCatalog, baseID string) (Defaults, error) {
+	baseID = strings.TrimSpace(baseID)
+	s, err := st.updateSettings(func(s *object) error {
+		if baseID == "" {
+			s.del("model")
+			return nil
+		}
+		if len(cat.Models) == 0 {
+			s.set("model", baseID)
+			return nil
+		}
+		_, curEffort, _ := cat.ResolveSetting(nonBlank(s, "model"))
+		targetEffort := cat.PreferredEffort(baseID, curEffort)
+		label, _, ok := cat.SettingLabel(baseID, targetEffort)
+		if !ok {
+			s.set("model", baseID)
+			return nil
+		}
+		s.set("model", label)
+		return nil
+	})
+	if err != nil {
+		return Defaults{}, err
+	}
+	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
+}
+
+// SetAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名。
+func (st *Store) SetAgyDefaultEffort(cat agystore.ModelCatalog, level string) (Defaults, error) {
+	level = strings.TrimSpace(level)
+	if level == "" {
+		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+	}
+	s, err := st.updateSettings(func(s *object) error {
+		raw := nonBlank(s, "model")
+		if raw == "" || len(cat.Models) == 0 {
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		baseID, _, known := cat.ResolveSetting(raw)
+		if !known || baseID == "" || !cat.SupportsEffortLevel(baseID, level) {
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		label, _, ok := cat.SettingLabel(baseID, level)
+		if !ok {
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		s.set("model", label)
+		return nil
+	})
+	if err != nil {
+		return Defaults{}, err
+	}
+	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
 }
 
 // AgyDefaultModeFromSettings 从 ~/.gemini/antigravity-cli/settings.json 的 JSON 解析默认权限模式。
@@ -407,36 +484,4 @@ func declaredSkillDirs(home string) []string {
 		dirs = append(dirs, p)
 	}
 	return dirs
-}
-
-// AgyModelItem 是 `agy models` 输出的一项模型。
-type AgyModelItem struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName"`
-}
-
-// ReadAgyModels 在登录环境里运行 `agy models` 读取可用模型列表；失败或未安装时返回空切片，不报错。
-func (s *Store) ReadAgyModels(ctx context.Context) []AgyModelItem {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	const script = `PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" models`
-	text, code, err := run(ctx, s.loginCommand(ctx, script, nil, nil), nil)
-	if err != nil || code != 0 {
-		return []AgyModelItem{}
-	}
-	return ParseAgyModelsOutput(text)
-}
-
-// ParseAgyModelsOutput 解析 `agy models` 的制表符分隔输出（<id>\t<displayName>）。
-func ParseAgyModelsOutput(text string) []AgyModelItem {
-	out := []AgyModelItem{}
-	for _, line := range strings.Split(text, "\n") {
-		line = strings.TrimSpace(line)
-		id, display, ok := strings.Cut(line, "\t")
-		if !ok || id == "" {
-			continue
-		}
-		out = append(out, AgyModelItem{ID: strings.TrimSpace(id), DisplayName: cmp.Or(strings.TrimSpace(display), strings.TrimSpace(id))})
-	}
-	return out
 }

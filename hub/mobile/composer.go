@@ -702,14 +702,27 @@ func (s *modelSource) choices() (latest, older []chat.ModelOption) {
 	return modelOptions(s.catalog, s.harness, s.tool)
 }
 
+func catalogModelOptions(models []coreapi.RelayModel) []chat.ModelOption {
+	out := make([]chat.ModelOption, len(models))
+	for i, m := range models {
+		out[i] = chat.ModelOption{
+			Value:                 m.ID,
+			DisplayName:           m.DisplayName,
+			ResolvedModel:         m.ID,
+			SupportsEffort:        m.SupportsEffort,
+			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+		}
+	}
+	return out
+}
+
 // modelOptions 是可选的模型（输入栏和设置的默认模型共用，同桌面版 modelSource.choices）。
 func modelOptions(catalog coreapi.ModelCatalog, harness []chat.ModelOption, tool string) (latest, older []chat.ModelOption) {
 	switch {
 	case catalog.Relay != "":
-		for _, x := range catalog.Models {
-			latest = append(latest, chat.ModelOption{Value: x.ID, DisplayName: x.DisplayName, ResolvedModel: x.ID})
-		}
-		return latest, nil
+		return catalogModelOptions(catalog.Models), nil
+	case len(harness) == 0 && tool == sessionproto.HarnessAgy && len(catalog.Models) > 0:
+		return chat.SplitModels(catalogModelOptions(catalog.Models))
 	case len(harness) == 0:
 		return chat.FallbackModelsFor(tool), nil
 	}
@@ -884,7 +897,7 @@ type Composer struct {
 	// Effort 是这个对话选的思考强度（空是默认），AppliedEffort 是工具报的实际生效的，EffortLevels 是当前模型支持的档位。
 	Effort        string   `json:"effort"`
 	AppliedEffort string   `json:"applied_effort"`
-	EffortLevels  []string `json:"effort_levels,omitempty"`
+	EffortLevels  []string `json:"effort_levels"`
 	// Mode 是权限模式：选过的，没选过时是进程此刻用的；Modes 是可选的几种（字已按界面语言出好）。
 	Mode          string     `json:"mode"`
 	Modes         []Choice   `json:"modes"`
@@ -984,7 +997,20 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	if s.Model != nil && *s.Model != "" && *s.Model != chat.DefaultModel {
 		activeModel = *s.Model
 	}
-	v.EffortLevels = chat.EffortLevelsFor(s.Models, activeModel)
+	modelsForEffort := s.Models
+	if r := c.hub.Remote(ch.Backend); r != nil {
+		h := sessionproto.NormalizeHarness(s.Harness)
+		if src := m.source(ch.Backend, h, r); src.ready {
+			if len(modelsForEffort) == 0 {
+				latest, older := src.choices()
+				modelsForEffort = append(slices.Clone(latest), older...)
+			}
+			if activeModel == "" {
+				activeModel = src.catalog.Model
+			}
+		}
+	}
+	v.EffortLevels = chat.EffortLevelsFor(modelsForEffort, activeModel)
 	for _, x := range chat.PermissionModes {
 		v.Modes = append(v.Modes, Choice{Value: x.Value, Name: x.Label()})
 	}

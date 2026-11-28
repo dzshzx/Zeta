@@ -5,6 +5,8 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import java.net.URI
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 一台主机上的一个中转（claude-switch 的非账号目标，docs/core.md「账号与额度」）：一份 Claude Code 设置，地址、读密钥的 apiKeyHelper、
@@ -22,18 +24,29 @@ data class ClaudeRelay(
     val current: Boolean,
 )
 
-/** 中转报的一个模型（accounts.relay_models）。 */
+/** 中转或目录报出的一个模型（accounts.relay_models、config.models.read）。 */
 @Immutable
-data class RelayModel(val id: String, val displayName: String) {
+data class RelayModel(
+    val id: String,
+    val displayName: String,
+    /** 该模型支持的思考强度档位；明确不可调时为空列表，未声明时为 null。 */
+    val effortLevels: List<String>? = null,
+) {
     /** 列表里显示的名字：有显示名用显示名，没有用 id。 */
     val title: String
         get() = displayName.ifBlank { id }
 }
 
-internal fun relayModel(item: JsonElement): RelayModel? {
+fun relayModel(item: JsonElement): RelayModel? {
     val o = item as? JsonObject ?: return null
     val id = o.str("id")?.ifBlank { null } ?: return null
-    return RelayModel(id, o.str("displayName").orEmpty())
+    val effortLevels =
+        if (o.bool("supportsEffort") == false) emptyList()
+        else
+            o.arr("supportedEffortLevels")?.mapNotNull {
+                (it as? JsonPrimitive)?.contentOrNull
+            }
+    return RelayModel(id, o.str("displayName").orEmpty(), effortLevels)
 }
 
 /**

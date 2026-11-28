@@ -266,11 +266,44 @@ func (c *Conversation) chooseModel(value string) {
 	c.model = c.modelFor(value)
 	// 上次 init 报的模型作废，下一轮的 init 再报实际用的
 	c.reportedModel = ""
+	if c.effort != "" {
+		if known, levels := c.modelSupportedEfforts(value); known && !slices.Contains(levels, c.effort) {
+			c.effort = ""
+		}
+	}
 	if p := c.proc; p != nil {
 		p.request(control("set_model", "model", cmp.Or(value, defaultModel)), nil)
 		c.queryUsage(p)
 	}
 	c.changed()
+}
+
+func (c *Conversation) modelSupportedEfforts(model string) (known bool, levels []string) {
+	if model == "" || model == defaultModel || len(c.models) == 0 {
+		return false, nil
+	}
+	var list []struct {
+		Value                 string   `json:"value"`
+		ResolvedModel         string   `json:"resolvedModel"`
+		SupportsEffort        *bool    `json:"supportsEffort"`
+		SupportedEffortLevels []string `json:"supportedEffortLevels"`
+	}
+	if json.Unmarshal(c.models, &list) != nil {
+		return false, nil
+	}
+	for _, m := range list {
+		if m.Value != model && (m.ResolvedModel == "" || m.ResolvedModel != model) {
+			continue
+		}
+		if m.SupportsEffort != nil && !*m.SupportsEffort {
+			return true, []string{}
+		}
+		if len(m.SupportedEffortLevels) > 0 {
+			return true, m.SupportedEffortLevels
+		}
+		return false, nil
+	}
+	return false, nil
 }
 
 // modelFor 是选了 value（空或 "default" 是默认模型）以后 c.model 该是的样子，见 chooseModel。
@@ -314,7 +347,9 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.harness = next
 	c.commands = c.deps.Commands.RecallFor(c.harness, c.cwd)
 	c.models = nil
+	c.model = nil
 	c.reportedModel = ""
+	c.effort = ""
 	c.changed()
 	return nil
 }

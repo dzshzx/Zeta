@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.settings.agyDefaultEffortChoices
 import com.dzshzx.zeta.ui.settings.effortRows
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
@@ -283,6 +284,64 @@ class ClaudeDefaultsTest {
         )
         assertEquals(ModelOption("x", "", ""), parse("""{"value":"x"}"""))
         assertNull(parse("""{"displayName":"没有 value"}"""))
+    }
+
+    /** config.models.read 的 Antigravity 模型目录透传档位，内联默认思考强度仅对可调默认模型出现。 */
+    @Test
+    fun agyRelayModelAndDefaultEffortChoices() {
+        val neon =
+            relayModel(
+                Json.parseToJsonElement(
+                    """{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]}""",
+                ),
+            )
+        val orch =
+            relayModel(
+                Json.parseToJsonElement(
+                    """{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}""",
+                ),
+            )
+        val plain =
+            relayModel(Json.parseToJsonElement("""{"id":"custom","displayName":"Custom"}"""))
+        assertEquals(listOf("low", "medium", "high", "xhigh"), neon?.effortLevels)
+        assertEquals(emptyList<String>(), orch?.effortLevels)
+        assertNull(plain?.effortLevels)
+
+        val hub = Fixtures.readyHub(app)
+        val loaded = CountDownLatch(1)
+        hub.accounts(Backends.LOCAL, Harnesses.AGY).config = ClaudeConfigCore { _, _, _ ->
+            loaded.countDown()
+            Json.parseToJsonElement(
+                """{"relay":"","model":"gemini-4-neon","models":[""" +
+                    """{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},""" +
+                    """{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}""" +
+                    """]}""",
+            )
+        }
+        hub.refreshModelOptions(Backends.LOCAL, Harnesses.AGY)
+        assertTrue(loaded.await(5, TimeUnit.SECONDS))
+        awaitCore { hub.reportedModelOptions(Backends.LOCAL, Harnesses.AGY).size == 2 }
+        hub.updateClaudeDefaults(
+            Backends.LOCAL,
+            ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),
+            Harnesses.AGY,
+        )
+        assertEquals(
+            listOf("low", "medium", "high", "xhigh"),
+            agyDefaultEffortChoices(hub, Backends.LOCAL).map { it.first },
+        )
+        hub.updateClaudeDefaults(
+            Backends.LOCAL,
+            ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
+            Harnesses.AGY,
+        )
+        assertTrue(agyDefaultEffortChoices(hub, Backends.LOCAL).isEmpty())
+        hub.updateClaudeDefaults(
+            Backends.LOCAL,
+            ClaudeDefaults(null, "auto", emptyMap(), null),
+            Harnesses.AGY,
+        )
+        assertTrue(agyDefaultEffortChoices(hub, Backends.LOCAL).isEmpty())
     }
 
     /** 导入备份（[Settings.restore]）后各项按导入的值重读：盖在设置首页上的备份页关掉后，首页显示的是导入的值。 */

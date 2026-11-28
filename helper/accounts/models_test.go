@@ -60,7 +60,7 @@ func TestRelayModelsParse(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []RelayModel{{ID: "claude-opus-5-5", DisplayName: "Claude Opus 5.5"}, {ID: "claude-haiku-5-5", DisplayName: "Claude Haiku 5.5"}}
-	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+	if len(got) != 2 || got[0].ID != want[0].ID || got[0].DisplayName != want[0].DisplayName || got[1].ID != want[1].ID || got[1].DisplayName != want[1].DisplayName {
 		t.Fatalf("Anthropic 的列表读成 %+v", got)
 	}
 	if !anthropic.apiKey[0] || !anthropic.bearer[0] || !anthropic.version[0] {

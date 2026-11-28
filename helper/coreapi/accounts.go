@@ -173,10 +173,12 @@ func (cl *Client) RemoveRelay(ctx context.Context, program, name string) error {
 	return call(ctx, cl.c, "accounts.relay_remove", accountsParams(program, params{"name": name}))
 }
 
-// RelayModel 是中转报的一个模型。
+// RelayModel 是中转或模型目录报的一个模型。
 type RelayModel struct {
-	ID          string `json:"id"`
-	DisplayName string `json:"displayName,omitempty"`
+	ID                    string   `json:"id"`
+	DisplayName           string   `json:"displayName,omitempty"`
+	SupportsEffort        *bool    `json:"supportsEffort,omitempty"`
+	SupportedEffortLevels []string `json:"supportedEffortLevels,omitempty"`
 }
 
 // RelayModels 用地址、密钥拉中转的模型列表（accounts.relay_models）；key 为空时用已保存的中转 name 的密钥。

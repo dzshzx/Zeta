@@ -590,13 +590,25 @@
   "@claudecfgDefaultsFooter": {
     "description": "新对话默认一组下面的说明。"
   },
+  "claudecfgAgyDefaultsFooter": "用于该设备上新建的 Antigravity 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。",
+  "@claudecfgAgyDefaultsFooter": {
+    "description": "Antigravity 新对话默认一组下面的说明。"
+  },
   "claudecfgNotRead": "尚未读取到 Claude Code 的设置",
   "@claudecfgNotRead": {
     "description": "新对话默认、默认思考强度还没读到时的一行。"
   },
+  "claudecfgAgyNotRead": "尚未读取到 Antigravity 的设置",
+  "@claudecfgAgyNotRead": {
+    "description": "Antigravity 新对话默认还没读到时的一行。"
+  },
   "claudecfgModelBuiltin": "Claude Code 内置默认",
   "@claudecfgModelBuiltin": {
     "description": "默认模型下拉的第一项：不设，用 Claude Code 内置的默认。"
+  },
+  "claudecfgAgyModelBuiltin": "Antigravity 内置默认",
+  "@claudecfgAgyModelBuiltin": {
+    "description": "Antigravity 默认模型下拉的第一项：不设，用 Antigravity 内置的默认。"
   },
   "claudecfgDefaultModel": "默认模型",
   "@claudecfgDefaultModel": {

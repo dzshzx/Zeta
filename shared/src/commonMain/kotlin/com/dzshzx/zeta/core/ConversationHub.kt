@@ -1155,14 +1155,20 @@ class ConversationHub(val platform: HubPlatform) {
                 .map { ModelOption(it.id, it.title, "") }
         }
 
-        /** config.models.read 直接报出的模型列表（如 Antigravity CLI 的 `agy models`）。 */
+        /** config.models.read 直接报出的模型列表（如 Antigravity 的 ACP 模型目录）。 */
         val sourceOptions by derivedStateOf {
             source
                 ?.models
                 .orEmpty()
                 .distinctBy { it.id }
                 .map {
-                    ModelOption(it.id, it.title, "", resolvedModel = it.id)
+                    ModelOption(
+                        it.id,
+                        it.title,
+                        "",
+                        resolvedModel = it.id,
+                        effortLevels = it.effortLevels,
+                    )
                 }
         }
     }

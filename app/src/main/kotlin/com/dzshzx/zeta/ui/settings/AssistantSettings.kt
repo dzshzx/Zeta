@@ -17,6 +17,7 @@ import com.dzshzx.zeta.assistant.PowerKeyLog
 import com.dzshzx.zeta.assistant.PowerKeyStatus
 import com.dzshzx.zeta.core.AppVariant
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
@@ -80,8 +81,6 @@ internal fun AssistantSettingsScreen(
 ) {
     val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
     var harness by remember { mutableStateOf(hub.settings.assistantHarness) }
-    var model by remember { mutableStateOf(hub.settings.assistantModel) }
-    var effort by remember { mutableStateOf(hub.settings.assistantEffort) }
     val effectiveHarness = harness ?: hub.settings.defaultHarness(Backends.LOCAL)
     MiuixPage(title = Strings.settingsAssistantTitle(), onBack = onBack) {
         // HyperOS 的长按电源键默认直接拉起小爱，要靠 Zeta 自带的 LSPosed 模块交给
@@ -94,41 +93,83 @@ internal fun AssistantSettingsScreen(
             }
         }
         item(key = "conversation") {
-            PreferenceGroup(
-                title = Strings.settingsAssistantConversations(),
-                footer =
-                    Strings.settingsAssistantConversationsFooter(
-                        harnessFollowLabel(effectiveHarness),
-                        Harnesses.title(effectiveHarness),
-                    ),
-            ) {
-                item {
-                    HarnessPreference(harness, Strings.commonFollowDeviceDefault()) { value ->
-                        if (value != harness) {
-                            harness = value
-                            hub.settings.assistantHarness = value
-                            model = null
-                            hub.settings.assistantModel = null
-                            effort = null
-                            hub.settings.assistantEffort = null
-                        }
-                    }
+            AssistantConversationGroup(
+                hub = hub,
+                harness = harness,
+                effectiveHarness = effectiveHarness,
+                onHarnessChange = { harness = it },
+            )
+        }
+    }
+}
+
+@Composable
+private fun AssistantConversationGroup(
+    hub: ConversationHub,
+    harness: String?,
+    effectiveHarness: String,
+    onHarnessChange: (String?) -> Unit,
+) {
+    var model by remember { mutableStateOf(hub.settings.assistantModel) }
+    var effort by remember { mutableStateOf(hub.settings.assistantEffort) }
+    val allowedEfforts = assistantAllowedEfforts(hub, effectiveHarness, model)
+    PreferenceGroup(
+        title = Strings.settingsAssistantConversations(),
+        footer =
+            Strings.settingsAssistantConversationsFooter(
+                harnessFollowLabel(effectiveHarness),
+                Harnesses.title(effectiveHarness),
+            ),
+    ) {
+        item {
+            HarnessPreference(harness, Strings.commonFollowDeviceDefault()) { value ->
+                if (value != harness) {
+                    onHarnessChange(value)
+                    hub.settings.assistantHarness = value
+                    model = null
+                    hub.settings.assistantModel = null
+                    effort = null
+                    hub.settings.assistantEffort = null
                 }
-                item {
-                    ModelPreference(hub, Backends.LOCAL, model, effectiveHarness) { value ->
-                        model = value
-                        hub.settings.assistantModel = value
-                    }
+            }
+        }
+        item {
+            ModelPreference(hub, Backends.LOCAL, model, effectiveHarness) { value ->
+                model = value
+                hub.settings.assistantModel = value
+                val nextAllowed = assistantAllowedEfforts(hub, effectiveHarness, value)
+                if (nextAllowed != null && effort != null && effort !in nextAllowed) {
+                    effort = null
+                    hub.settings.assistantEffort = null
                 }
-                item {
-                    EffortPreference(effort, effectiveHarness) { value ->
-                        effort = value
-                        hub.settings.assistantEffort = value
-                    }
+            }
+        }
+        if (allowedEfforts == null || allowedEfforts.isNotEmpty()) {
+            item {
+                EffortPreference(effort, effectiveHarness, allowedEfforts) { value ->
+                    effort = value
+                    hub.settings.assistantEffort = value
                 }
             }
         }
     }
+}
+
+private fun assistantAllowedEfforts(
+    hub: ConversationHub,
+    effectiveHarness: String,
+    model: String?,
+): List<String>? {
+    if (Harnesses.normalize(effectiveHarness) != Harnesses.AGY) return null
+    val active =
+        model
+            ?: hub.claudeDefaults(Backends.LOCAL, Harnesses.AGY)?.model?.takeUnless {
+                it == Conversation.DEFAULT_MODEL
+            }
+            ?: return null
+    return hub.modelOptions(Backends.LOCAL, Harnesses.AGY)
+        .firstOrNull { it.value == active || it.resolvedModel == active }
+        ?.effortLevels
 }
 
 /** 「默认数字助理」：现在是谁，点了打开系统的默认助理设置让用户自己选（不替用户换）。设置页和诊断页共用。 */

@@ -121,6 +121,49 @@ internal fun DefaultModelPreference(
     }
 }
 
+/** Antigravity 当前默认模型支持的默认思考强度档位；不可调、走中转、未设或切换中时返回空列表（对应行隐藏）。 */
+internal fun agyDefaultEffortChoices(
+    hub: ConversationHub,
+    backend: String,
+): List<Pair<String, String>> {
+    val defaults = hub.claudeDefaults(backend, Harnesses.AGY) ?: return emptyList()
+    if (
+        hub.modelSourceChanging(backend, Harnesses.AGY) ||
+            hub.usesRelayModels(backend, Harnesses.AGY)
+    ) {
+        return emptyList()
+    }
+    val modelId =
+        defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
+    val allowed =
+        hub.modelOptions(backend, Harnesses.AGY)
+            .firstOrNull { it.value == modelId || it.resolvedModel == modelId }
+            ?.effortLevels
+            .orEmpty()
+    if (allowed.isEmpty()) return emptyList()
+    return EffortLevels.filter { it.first in allowed }
+}
+
+/** Antigravity 的「默认思考强度」内联下拉：只列当前默认模型实际支持的档位，直接写回 settings.json 的 model 展示名。 */
+@Composable
+internal fun AgyDefaultEffortPreference(
+    hub: ConversationHub,
+    backend: String,
+    choices: List<Pair<String, String>>,
+) {
+    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
+    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsEffort(),
+        choices = choices,
+        value = defaults?.effort,
+        followLabel = null,
+        enabled = defaults != null,
+    ) { value ->
+        value?.let { level -> write { setDefaultEffort(null, level) } }
+    }
+}
+
 /** 「上下文窗口」下拉里给的几档（token 数）。 */
 internal val CompactWindows: List<Long> =
     listOf(200_000, 300_000, 400_000, 500_000, 600_000, 800_000, 1_000_000)

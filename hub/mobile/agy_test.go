@@ -2,6 +2,8 @@ package mobile
 
 import (
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -64,9 +66,24 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 	}
 }
 
-// 输入栏切换工具（composer.harness）与配置页模型列表（claudecfg.models 带 harness=agy）互不串缓存。
+// 输入栏切换工具（composer.harness）与配置页模型列表（claudecfg.models 带 harness=agy）互不串缓存，且不可调模型显式序列化 effort_levels:[]。
 func TestMobileComposerHarnessAndModels(t *testing.T) {
 	x := openComposer(t, t.TempDir())
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		x.mu.Lock()
+		x.calls = append(x.calls, req)
+		x.mu.Unlock()
+		if req.Method == "config.models.read" && req.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"gemini-pro-orchestrator-neon","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+				`]}`), nil
+		}
+		if req.Method == "config.models.read" {
+			return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+		}
+		return nil, nil
+	})
 	st := call[State](t, x.c, "state", nil)
 	if st.Chat == nil || st.Chat.Harness != "claude" || !st.Chat.CanSwitchHarness {
 		t.Fatalf("initial chat: %+v", st.Chat)
@@ -82,11 +99,16 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 		s := x.c.comp().models[id+":agy"]
 		return s != nil && s.ready
 	})
-	if comp := composerOf(t, x.c); len(comp.Model.Latest) == 0 || comp.Model.Latest[0].Value != "gemini-3.1-pro-high" {
+	rawState := string(x.c.Call("state", nil))
+	if !strings.Contains(rawState, `"effort_levels":[]`) {
+		t.Fatalf("不可调默认模型在空白对话上必须显式序列化 effort_levels:[]，实际：%s", rawState)
+	}
+	if comp := composerOf(t, x.c); len(comp.Model.Latest) != 2 || comp.Model.Latest[0].Value != "gemini-4-neon" {
 		t.Fatalf("composer agy models: %+v", comp.Model)
 	}
 	got := call[modelChoices](t, x.c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
-	if got.Source != "harness" || len(got.Models) == 0 || got.Models[0].Value != "gemini-3.1-pro-high" {
+	if got.Source != "harness" || len(got.Models) != 2 || got.Models[0].Value != "gemini-4-neon" ||
+		!slices.Equal(got.Models[0].EffortLevels, []string{"low", "medium", "high", "xhigh"}) || len(got.Models[1].EffortLevels) != 0 {
 		t.Fatalf("claudecfg.models(agy): %+v", got)
 	}
 }

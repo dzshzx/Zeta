@@ -110,13 +110,32 @@ func TestModelFullID(t *testing.T) {
 }
 
 func TestSplitModelsAndEffortForAgy(t *testing.T) {
-	latest, older := SplitModels(FallbackAgyModels)
-	want := []string{"gemini-3.1-pro-high", "gemini-3-flash", "claude-opus-4-6-thinking", "claude-sonnet-4-6", "gpt-oss-120b-medium"}
+	if len(FallbackAgyModels) != 0 {
+		t.Fatalf("FallbackAgyModels 应为空，实际 %+v", FallbackAgyModels)
+	}
+	f, tr := false, true
+	agyModels := []ModelOption{
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon", ResolvedModel: "gemini-4-neon", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "claude-opus-5-5", DisplayName: "Claude Opus 5.5", ResolvedModel: "claude-opus-5-5", SupportsEffort: &tr, SupportedEffortLevels: []string{"low", "medium", "high"}},
+		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)", ResolvedModel: "gemini-pro-orchestrator-neon", SupportsEffort: &f},
+		{Value: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)", ResolvedModel: "gpt-oss-120b-medium", SupportsEffort: &f},
+	}
+	latest, older := SplitModels(agyModels)
+	want := []string{"gemini-4-neon", "claude-opus-5-5", "gemini-pro-orchestrator-neon", "gpt-oss-120b-medium"}
 	if !slices.Equal(values(latest), want) || len(older) != 0 {
 		t.Fatalf("agy split: latest=%q older=%q", values(latest), values(older))
 	}
-	if ModelName("gemini-3.1-pro-high", latest) != "Gemini 3.1 Pro (High)" {
-		t.Errorf("display name: %q", ModelName("gemini-3.1-pro-high", latest))
+	if ModelName("gemini-4-neon", latest) != "Gemini 4 Neon" {
+		t.Errorf("display name: %q", ModelName("gemini-4-neon", latest))
+	}
+	if got := EffortLevelsFor(agyModels, "gemini-4-neon"); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+		t.Errorf("neon effort levels = %v", got)
+	}
+	if got := EffortLevelsFor(agyModels, "claude-opus-5-5"); !slices.Equal(got, []string{"low", "medium", "high"}) {
+		t.Errorf("claude effort levels = %v", got)
+	}
+	if got := EffortLevelsFor(agyModels, "gemini-pro-orchestrator-neon"); got == nil || len(got) != 0 {
+		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
 	if !SupportsEffort("gemini-4-neon-high", "xhigh") || !SupportsEffort("claude-opus-4-6-thinking", "xhigh") {
 		t.Error("xhigh should be supported on non-haiku models")

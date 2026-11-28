@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 )
 
 const (
@@ -206,5 +209,82 @@ func TestAgySessionStartHookTarget(t *testing.T) {
 	id2, cmd2 := sessionStartTarget(obj{"session_id": claudeID, "source": "resume"})
 	if id2 != claudeID || cmd2 != "claude --resume" {
 		t.Fatalf("session_id 解析不对：%q %q", id2, cmd2)
+	}
+}
+
+func TestAgyConfigModelsDefaultsAndCacheInvalidation(t *testing.T) {
+	home := t.TempDir()
+	e := newEnvAt(home, "zeta")
+	writeFile(t, filepath.Join(e.agy, "antigravity-oauth-token"), "fake-agy-oauth-token-beta")
+
+	probed := 0
+	origProbe := probeAgyModels
+	probeAgyModels = func(_ context.Context, _ string) (agystore.ModelCatalog, error) {
+		probed++
+		return agystore.BuildModelCatalog(
+			[]agystore.BaseModelInput{
+				{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+				{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
+			},
+			[]agystore.ModelVariant{
+				{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+				{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+				{ID: "gemini-4-neon-xhigh", DisplayName: "Gemini 4 Neon (XHigh)"},
+				{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
+			},
+			"gemini-4-neon-high", "gemini-4-neon", "high",
+		), nil
+	}
+	t.Cleanup(func() { probeAgyModels = origProbe })
+
+	store := claudecfg.New(home)
+	ctx := context.Background()
+
+	// 首次 config.models.read 触发探测并写入磁盘缓存。
+	res, err := handleConfigAt(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`))
+	if err != nil {
+		t.Fatalf("config.models.read: %v", err)
+	}
+	raw, _ := json.Marshal(res)
+	if !strings.Contains(string(raw), `"supportedEffortLevels":["low","high","xhigh"]`) || !strings.Contains(string(raw), `"supportsEffort":false`) {
+		t.Fatalf("config.models.read 缺少档位信息：%s", raw)
+	}
+	if probed != 1 {
+		t.Fatalf("probed = %d, want 1", probed)
+	}
+
+	// 第二次走缓存，不再探测。
+	if _, err := handleConfigAt(ctx, store, "config.models.read", json.RawMessage(`{"harness":"agy"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if probed != 1 {
+		t.Fatalf("命中缓存不应重复探测：probed = %d", probed)
+	}
+
+	// 设置默认模型与思考强度，settings.json 只写原生展示名。
+	if _, err := handleConfigAt(ctx, store, "config.defaults.setModel", json.RawMessage(`{"harness":"agy","value":"gemini-4-neon"}`)); err != nil {
+		t.Fatal(err)
+	}
+	defRes, err := handleConfigAt(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"xhigh"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defJSON, _ := json.Marshal(defRes)
+	if !strings.Contains(string(defJSON), `"model":"gemini-4-neon"`) || !strings.Contains(string(defJSON), `"effort":"xhigh"`) {
+		t.Fatalf("setEffort 返回不对：%s", defJSON)
+	}
+	settingsRaw, err := os.ReadFile(filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"))
+	if err != nil || !strings.Contains(string(settingsRaw), `"Gemini 4 Neon (XHigh)"`) {
+		t.Fatalf("settings.json 未写入原生展示名：%s err=%v", settingsRaw, err)
+	}
+
+	// 切换中转会清掉目录缓存并拒绝 setEffort。
+	mustAccounts(t, e, "accounts.relay_save", `{"harness":"agy","name":"gw","baseUrl":"https://relay.example.com","key":"fake-key-1234","model":"gemini-4-pro","create":true}`)
+	mustAccounts(t, e, "accounts.switch", `{"harness":"agy","name":"gw"}`)
+	if _, ok := agystore.LoadModelCatalog(home, 0); ok {
+		t.Fatal("切换中转后应清除模型目录缓存")
+	}
+	if _, err := handleConfigAt(ctx, store, "config.defaults.setEffort", json.RawMessage(`{"harness":"agy","value":"high"}`)); err == nil {
+		t.Fatal("中转模式下应拒绝 config.defaults.setEffort")
 	}
 }

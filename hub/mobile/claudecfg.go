@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -37,12 +38,13 @@ type setLocalParams struct {
 }
 
 // ModelChoice 是默认模型下拉的一项：Value 写进 settings.json，Label 给人看，ID 是思考强度按它设的完整模型 ID（不知道时为空），
-// Older 的收进「更多模型」。
+// Older 的收进「更多模型」，EffortLevels 是该模型支持的思考强度档位（不可调时为空切片，未声明时为 nil）。
 type ModelChoice struct {
-	Value string `json:"value"`
-	Label string `json:"label"`
-	ID    string `json:"id"`
-	Older bool   `json:"older"`
+	Value        string   `json:"value"`
+	Label        string   `json:"label"`
+	ID           string   `json:"id"`
+	Older        bool     `json:"older"`
+	EffortLevels []string `json:"effortLevels,omitempty"`
 }
 
 // modelChoices 是 claudecfg.models 的结果。Source：harness（Claude Code，「默认」是它内置的）、relay（中转报的具体 ID）、
@@ -124,9 +126,7 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		return relayChoices(catalog, h), nil
 	}
 	if h == sessionproto.HarnessAgy && len(reported) == 0 && len(catalog.Models) > 0 {
-		for _, m := range catalog.Models {
-			reported = append(reported, chat.ModelOption{Value: m.ID, DisplayName: m.DisplayName, ResolvedModel: m.ID})
-		}
+		reported = catalogModelOptions(catalog.Models)
 	}
 	if len(reported) == 0 {
 		if list, err := r.ModelsFor(ctx, cwd, h); err == nil {
@@ -149,7 +149,13 @@ func relayChoices(catalog coreapi.ModelCatalog, h string) modelChoices {
 func harnessChoices(latest, older []chat.ModelOption) []ModelChoice {
 	out := []ModelChoice{}
 	add := func(m chat.ModelOption, old bool) {
-		out = append(out, ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old})
+		var levels []string
+		if len(m.SupportedEffortLevels) > 0 {
+			levels = slices.Clone(m.SupportedEffortLevels)
+		} else if m.SupportsEffort != nil && !*m.SupportsEffort {
+			levels = []string{}
+		}
+		out = append(out, ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: levels})
 	}
 	for _, m := range latest {
 		if m.Value != chat.DefaultModel {

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -130,4 +131,12 @@ func systemAgyMethod(e *env, _ oneShotParams) (any, error) {
 	return versionReply(agyCLI.version(e)), nil
 }
 
-func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) { return agyCLI.update(e) }
+func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) {
+	rep, err := agyCLI.update(e)
+	if err == nil {
+		if m, ok := rep.(obj); ok && m["ok"] == true {
+			agystore.InvalidateModelCatalog(e.home)
+		}
+	}
+	return rep, err
+}

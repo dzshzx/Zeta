@@ -4,11 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/agybridge"
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // 核心的 config.* 方法（挂在核心上，见 corehandlers.go）：读写这台主机上 Claude Code 自己的配置（记忆、Skills、MCP、Subagent、工具权限、新对话默认），
@@ -183,6 +189,58 @@ type relayModelOps struct {
 	setDefaultModel func(context.Context, string) (bool, error)
 }
 
+const agyCatalogTTL = 24 * time.Hour
+
+// probeAgyModels 通过临时 ACP 会话探测 Antigravity 模型目录；测试可替换。
+var probeAgyModels = agybridge.ProbeModels
+
+type agyProbeCall struct {
+	done chan struct{}
+	cat  agystore.ModelCatalog
+	err  error
+}
+
+var (
+	agyProbeMu    sync.Mutex
+	agyProbeCalls = map[string]*agyProbeCall{}
+)
+
+func getAgyModelCatalog(ctx context.Context, home string) (agystore.ModelCatalog, error) {
+	if cat, ok := agystore.LoadModelCatalog(home, agyCatalogTTL); ok {
+		return cat, nil
+	}
+	agyProbeMu.Lock()
+	if call, ok := agyProbeCalls[home]; ok {
+		agyProbeMu.Unlock()
+		select {
+		case <-call.done:
+			return call.cat, call.err
+		case <-ctx.Done():
+			return agystore.ModelCatalog{}, ctx.Err()
+		}
+	}
+	call := &agyProbeCall{done: make(chan struct{})}
+	agyProbeCalls[home] = call
+	agyProbeMu.Unlock()
+
+	probeCtx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	cat, err := probeAgyModels(probeCtx, home)
+	cancel()
+	if err == nil && len(cat.Models) > 0 {
+		_ = agystore.SaveModelCatalog(home, cat)
+	} else if stale, ok := agystore.LoadModelCatalog(home, 0); ok {
+		cat, err = stale, nil
+	}
+	call.cat, call.err = cat, err
+	close(call.done)
+
+	agyProbeMu.Lock()
+	delete(agyProbeCalls, home)
+	agyProbeMu.Unlock()
+
+	return cat, err
+}
+
 func relayModelsFor(s *claudecfg.Store) relayModelOps {
 	home := s.Home()
 	if s.IsAgy() {
@@ -192,10 +250,16 @@ func relayModelsFor(s *claudecfg.Store) relayModelOps {
 				if err != nil || out.Relay != "" {
 					return out, err
 				}
-				items := s.ReadAgyModels(ctx)
-				models := make([]accounts.RelayModel, len(items))
-				for i, it := range items {
-					models[i] = accounts.RelayModel{ID: it.ID, DisplayName: it.DisplayName}
+				cat, _ := getAgyModelCatalog(ctx, home)
+				models := make([]accounts.RelayModel, len(cat.Models))
+				for i, m := range cat.Models {
+					supports := len(m.SupportedEffortLevels) > 0
+					models[i] = accounts.RelayModel{
+						ID:                    m.ID,
+						DisplayName:           m.DisplayName,
+						SupportsEffort:        &supports,
+						SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+					}
 				}
 				return accounts.ModelCatalog{Models: models}, nil
 			},
@@ -215,6 +279,11 @@ func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {
 	if err == nil && out.Model == "" && (out.Relay != "" || s.IsAgy()) {
 		// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
 		d, _ := s.Defaults()
+		if s.IsAgy() && out.Relay == "" && d.Model != "" {
+			if cat, ok := agystore.LoadModelCatalog(s.Home(), 0); ok {
+				d = claudecfg.ResolveAgyDefaults(d, cat)
+			}
+		}
 		out.Model = d.Model
 	}
 	return out, err
@@ -230,10 +299,22 @@ func withEffectiveModel(ctx context.Context, s *claudecfg.Store, defaults func()
 		return nil, err
 	}
 	d, err := defaults()
+	if err != nil {
+		return d, err
+	}
 	if model != "" {
 		d.Model = model
+		if s.IsAgy() {
+			d.Effort = ""
+		}
+		return d, nil
 	}
-	return d, err
+	if s.IsAgy() && agyacct.CurrentRelay(s.Home()) == "" && d.Model != "" {
+		if cat, err := getAgyModelCatalog(ctx, s.Home()); err == nil {
+			d = claudecfg.ResolveAgyDefaults(d, cat)
+		}
+	}
+	return d, nil
 }
 
 func setDefaultModel(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
@@ -247,10 +328,17 @@ func setDefaultModel(ctx context.Context, s *claudecfg.Store, p valueParams) (an
 		return nil, err
 	}
 	if !changed {
+		if s.IsAgy() {
+			cat, _ := getAgyModelCatalog(ctx, s.Home())
+			return s.SetAgyDefaultModel(cat, p.Value)
+		}
 		return s.SetDefaultModel(p.Value)
 	}
 	if model := strings.TrimSpace(p.Value); model != "" {
 		d.Model = model
+	}
+	if s.IsAgy() {
+		d.Effort = ""
 	}
 	return d, nil
 }
@@ -266,6 +354,13 @@ func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {
 	Model string `json:"model"`
 	Value string `json:"value"`
 }) (any, error) {
+	if s.IsAgy() {
+		if agyacct.CurrentRelay(s.Home()) != "" {
+			return nil, locales.Err("errAgyConfigUnsupported")
+		}
+		cat, _ := getAgyModelCatalog(ctx, s.Home())
+		return s.SetAgyDefaultEffort(cat, p.Value)
+	}
 	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultEffort(p.Model, p.Value) })
 }
 
