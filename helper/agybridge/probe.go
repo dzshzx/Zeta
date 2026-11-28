@@ -28,7 +28,7 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	if cwd == "" {
 		cwd = os.TempDir()
 	}
-	acp, err := startACPAt(bin, home, cwd, nil, "", false, io.Discard, nil, nil)
+	acp, err := startACP(bin, home, cwd, nil, "", false, io.Discard, nil, nil)
 	if err != nil {
 		return agystore.ModelCatalog{}, err
 	}
@@ -119,12 +119,10 @@ func buildCatalogFromSession(res acpSessionResult) agystore.ModelCatalog {
 		}
 	}
 	var avail []agystore.ModelVariant
-	var currentModelID string
 	if res.Models != nil {
-		currentModelID = res.Models.CurrentModelID
 		for _, m := range res.Models.AvailableModels {
 			avail = append(avail, agystore.ModelVariant{ID: m.ModelID, DisplayName: cmp.Or(m.Name, m.ModelID)})
 		}
 	}
-	return agystore.BuildModelCatalog(baseOpts, avail, currentModelID, curBase, curEffort)
+	return agystore.BuildModelCatalog(baseOpts, avail, curBase, curEffort)
 }

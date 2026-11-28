@@ -167,9 +167,7 @@ private struct DefaultsSection: View {
         var parts = defaults.efforts.map { "\(store.modelName($0.model)) \(ConfigLabels.effort($0.level))" }
         if parts.isEmpty {
             guard !defaults.effort.isEmpty else {
-                return store.isAgy
-                    ? String(localized: "未设置，沿用 Antigravity 默认值")
-                    : String(localized: "未设置，沿用 Claude Code 默认值")
+                return String(localized: "未设置，沿用 Claude Code 默认值")
             }
             return ConfigLabels.effort(defaults.effort)
         }
@@ -316,7 +314,7 @@ private struct EffortView: View {
                         Picker(row.title, selection: Binding { row.value } set: { level in
                             store.setDefault("config.defaults.setEffort", ["model": row.model, "value": level])
                         }) {
-                            Text(store.isAgy ? "跟随 Antigravity" : "跟随 Claude Code").tag("")
+                            Text("跟随 Claude Code").tag("")
                             ForEach(ConfigLabels.effortLevels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
                         }
                         .disabled(store.working)
@@ -325,9 +323,7 @@ private struct EffortView: View {
                     LoadingRow()
                 }
             } footer: {
-                Text(store.isAgy
-                    ? "此设备上的新对话按所用模型读取此处设置；未单独设置的模型使用「其他模型」配置。"
-                    : "此设备上的新对话按所用模型读取此处设置，与终端内 /effort 保存的默认配置同步；未单独设置的模型使用「其他模型」配置。")
+                Text("此设备上的新对话按所用模型读取此处设置，与终端内 /effort 保存的默认配置同步；未单独设置的模型使用「其他模型」配置。")
             }
         }
         .navigationTitle("默认思考强度")

@@ -222,6 +222,11 @@ data class ModelOption(
     val effortLevels: List<String>? = null,
 )
 
+/** 解析模型 JSON 中的 supportsEffort / supportedEffortLevels；明确不支持时返回空列表，未声明时返回 null。 */
+internal fun JsonObject.parseEffortLevels(): List<String>? =
+    if (bool("supportsEffort") == false) emptyList()
+    else arr("supportedEffortLevels")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
 /** initialize 应答 models 里的一项；没有 value 的不算。supportsEffort 为 false 时能选的思考强度是空的。 */
 fun modelOption(m: JsonObject): ModelOption? =
     ModelOption(
@@ -229,12 +234,7 @@ fun modelOption(m: JsonObject): ModelOption? =
         displayName = m.str("displayName").orEmpty(),
         description = m.str("description").orEmpty(),
         resolvedModel = m.str("resolvedModel")?.takeIf { it.isNotBlank() },
-        effortLevels =
-            if (m.bool("supportsEffort") == false) emptyList()
-            else
-                m.arr("supportedEffortLevels")?.mapNotNull {
-                    (it as? JsonPrimitive)?.contentOrNull
-                },
+        effortLevels = m.parseEffortLevels(),
     )
 
 /** 还没连上进程、拿不到 Claude Code 的清单时先给的几个常用别名（Claude Code 自己解析）。 */

@@ -110,8 +110,7 @@ private fun HostSubPage(
     onShowChat: () -> Unit,
 ) {
     when (shown) {
-        HostPage.DefaultEffort ->
-            DefaultEffortScreen(hub = hub, backend = backend, onBack = close, harness = harness)
+        HostPage.DefaultEffort -> DefaultEffortScreen(hub = hub, backend = backend, onBack = close)
         HostPage.Accounts ->
             AccountsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
         HostPage.Schedules ->
@@ -208,7 +207,6 @@ private fun hostDefaultsGroup(
                 DefaultEffortEntry(
                     hub,
                     backend,
-                    harness,
                     onOpen = { onOpen(HostPage.DefaultEffort) },
                 )
             }

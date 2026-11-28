@@ -702,27 +702,13 @@ func (s *modelSource) choices() (latest, older []chat.ModelOption) {
 	return modelOptions(s.catalog, s.harness, s.tool)
 }
 
-func catalogModelOptions(models []coreapi.RelayModel) []chat.ModelOption {
-	out := make([]chat.ModelOption, len(models))
-	for i, m := range models {
-		out[i] = chat.ModelOption{
-			Value:                 m.ID,
-			DisplayName:           m.DisplayName,
-			ResolvedModel:         m.ID,
-			SupportsEffort:        m.SupportsEffort,
-			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
-		}
-	}
-	return out
-}
-
 // modelOptions 是可选的模型（输入栏和设置的默认模型共用，同桌面版 modelSource.choices）。
 func modelOptions(catalog coreapi.ModelCatalog, harness []chat.ModelOption, tool string) (latest, older []chat.ModelOption) {
 	switch {
 	case catalog.Relay != "":
-		return catalogModelOptions(catalog.Models), nil
+		return chat.CatalogModelOptions(catalog.Models), nil
 	case len(harness) == 0 && tool == sessionproto.HarnessAgy && len(catalog.Models) > 0:
-		return chat.SplitModels(catalogModelOptions(catalog.Models))
+		return chat.SplitModels(chat.CatalogModelOptions(catalog.Models))
 	case len(harness) == 0:
 		return chat.FallbackModelsFor(tool), nil
 	}
@@ -747,18 +733,21 @@ type ModelMenu struct {
 	Older      []Choice `json:"older"`
 }
 
-func (m *composer) modelMenu(backend string, s chat.State) ModelMenu {
-	out := ModelMenu{Latest: []Choice{}, Older: []Choice{}}
+func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallbackModel string, latest, older []chat.ModelOption) {
+	out = ModelMenu{Latest: []Choice{}, Older: []Choice{}}
 	r := m.core.hub.Remote(backend)
 	if r == nil {
-		return out
+		return out, "", nil, nil
 	}
 	h := sessionproto.NormalizeHarness(s.Harness)
 	src := m.source(backend, h, r)
 	if src.ready && src.catalog.Relay == "" && len(s.Models) > 0 {
 		src.harness = s.Models
 	}
-	latest, older := src.choices()
+	latest, older = src.choices()
+	if src.ready {
+		fallbackModel = src.catalog.Model
+	}
 	out.Available = src.ready && r.AccountsFor(h).Working() == ""
 	out.Harness = out.Available && src.catalog.Relay == ""
 	reported := s.ReportedModel
@@ -775,7 +764,7 @@ func (m *composer) modelMenu(backend string, s chat.State) ModelMenu {
 		}
 	}
 	out.Latest, out.Older = nonDefaultChoices(latest), nonDefaultChoices(older)
-	return out
+	return out, fallbackModel, latest, older
 }
 
 func nonDefaultChoices(list []chat.ModelOption) []Choice {
@@ -977,8 +966,9 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	}
 	s := ch.Conv.State()
 	m.takeRecalled(s)
+	menu, fallbackModel, latest, older := m.modelMenu(ch.Backend, s)
 	v := &Composer{Text: m.text, Rev: m.rev, Ready: ch.CwdProblem == "", Uploading: m.uploading(), Attachments: m.attachments(),
-		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: m.modelMenu(ch.Backend, s),
+		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
 		AppliedEffort: s.Usage.AppliedEffort, Mode: cmp.Or(s.Mode.User, s.Mode.Process), Queued: queued(s.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, locale)}
 	if v.Problems == nil {
@@ -993,24 +983,7 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	v.ExtraDirs = slices.Clone(s.ExtraDirs)
 	v.Sandbox = s.Sandbox
 	v.CanEditLaunch = sessionproto.NormalizeHarness(s.Harness) == sessionproto.HarnessAgy && out.CanSwitchHarness
-	activeModel := s.ReportedModel
-	if s.Model != nil && *s.Model != "" && *s.Model != chat.DefaultModel {
-		activeModel = *s.Model
-	}
-	modelsForEffort := s.Models
-	if r := c.hub.Remote(ch.Backend); r != nil {
-		h := sessionproto.NormalizeHarness(s.Harness)
-		if src := m.source(ch.Backend, h, r); src.ready {
-			if len(modelsForEffort) == 0 {
-				latest, older := src.choices()
-				modelsForEffort = append(slices.Clone(latest), older...)
-			}
-			if activeModel == "" {
-				activeModel = src.catalog.Model
-			}
-		}
-	}
-	v.EffortLevels = chat.EffortLevelsFor(modelsForEffort, activeModel)
+	v.EffortLevels = s.EffortLevels(fallbackModel, latest, older)
 	for _, x := range chat.PermissionModes {
 		v.Modes = append(v.Modes, Choice{Value: x.Value, Name: x.Label()})
 	}

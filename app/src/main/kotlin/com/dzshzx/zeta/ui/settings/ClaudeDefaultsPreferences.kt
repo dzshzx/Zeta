@@ -53,14 +53,9 @@ private fun builtinModelLabel(harness: String): String =
     if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsDefaultsAgyModelBuiltin()
     else Strings.settingsDefaultsModelBuiltin()
 
-private fun effortFooterFor(harness: String, waiting: Boolean): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) {
-        if (waiting) Strings.settingsDefaultsAgyEffortFooterPending()
-        else Strings.settingsDefaultsAgyEffortFooter()
-    } else {
-        if (waiting) Strings.settingsDefaultsEffortFooterPending()
-        else Strings.settingsDefaultsEffortFooter()
-    }
+private fun effortFooter(waiting: Boolean): String =
+    if (waiting) Strings.settingsDefaultsEffortFooterPending()
+    else Strings.settingsDefaultsEffortFooter()
 
 /** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新 hub，没写成弹一句原因。 */
 @Composable
@@ -135,11 +130,7 @@ internal fun agyDefaultEffortChoices(
     }
     val modelId =
         defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
-    val allowed =
-        hub.modelOptions(backend, Harnesses.AGY)
-            .firstOrNull { it.value == modelId || it.resolvedModel == modelId }
-            ?.effortLevels
-            .orEmpty()
+    val allowed = hub.modelEffortLevels(backend, modelId, Harnesses.AGY).orEmpty()
     if (allowed.isEmpty()) return emptyList()
     return EffortLevels.filter { it.first in allowed }
 }
@@ -220,13 +211,12 @@ internal fun DefaultPermissionModePreference(
 internal fun DefaultEffortEntry(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
     onOpen: () -> Unit,
 ) {
-    val defaults = hub.claudeDefaults(backend, harness)
+    val defaults = hub.claudeDefaults(backend)
     ArrowPreference(
         title = Strings.settingsDefaultsEffort(),
-        summary = defaults?.let { effortSummary(it, harness) } ?: notReadFor(harness),
+        summary = defaults?.let(::effortSummary) ?: notRead,
         enabled = defaults != null,
         onClick = onOpen,
     )
@@ -242,37 +232,35 @@ internal fun DefaultEffortScreen(
     hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
-    harness: String = Harnesses.CLAUDE,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, harness)
-    val defaults = hub.claudeDefaults(backend, harness)
-    val models = hub.reportedModelOptions(backend, harness)
-    val relay = hub.usesRelayModels(backend, harness)
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
+    val write = rememberDefaultsWriter(hub, backend)
+    val defaults = hub.claudeDefaults(backend)
+    val models = hub.reportedModelOptions(backend)
+    val relay = hub.usesRelayModels(backend)
     val waiting = models.isEmpty() && !relay
     var showOlder by remember { mutableStateOf(false) }
-    val changing = hub.modelSourceChanging(backend, harness)
-    LaunchedEffect(hub, backend, harness, waiting, changing) {
+    val changing = hub.modelSourceChanging(backend)
+    LaunchedEffect(hub, backend, waiting, changing) {
         if (
             waiting &&
                 !changing &&
                 hub.current.backend == backend &&
-                hub.current.harness == Harnesses.normalize(harness)
+                hub.current.harness == Harnesses.CLAUDE
         ) {
             hub.current.prepare()
         }
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
-            PreferenceGroup(footer = effortFooterFor(harness, waiting)) {
+            PreferenceGroup(footer = effortFooter(waiting)) {
                 if (defaults == null) {
-                    item { ArrowPreference(title = notReadFor(harness), enabled = false) }
+                    item { ArrowPreference(title = notRead, enabled = false) }
                 } else {
                     effortItems(
-                        effortRows(models, defaults, relay || isAgy),
+                        effortRows(models, defaults, relay),
                         showOlder,
                         { showOlder = true },
-                        harnessFollowLabel(harness),
+                        Strings.commonFollowClaudeCode(),
                         write,
                     )
                 }
@@ -367,21 +355,15 @@ internal fun effortRows(
     return rows + others + listOfNotNull(rest)
 }
 
-/** 「Opus 5.5 超高，Fable 5.2 高」；只有顶层的就是那一档，都没设时说由对应工具定。 */
-internal fun effortSummary(
-    defaults: ClaudeDefaults,
-    harness: String = Harnesses.CLAUDE,
-): String {
+/** 「Opus 5.5 超高，Fable 5.2 高」；只有顶层的就是那一档，都没设时说由 Claude Code 定。 */
+internal fun effortSummary(defaults: ClaudeDefaults): String {
     val perModel =
         defaults.efforts.map { (model, level) ->
             Strings.settingsDefaultsModelEffort(readableModelId(model), effortLabel(level) ?: level)
         }
     val rest = defaults.effort?.let { effortLabel(it) ?: it }
-    val unset =
-        if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsDefaultsAgyEffortUnset()
-        else Strings.settingsDefaultsEffortUnset()
     return when {
-        perModel.isEmpty() -> rest ?: unset
+        perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset()
         rest == null -> perModel.joinToString(Strings.settingsDefaultsCommaSeparator())
         else ->
             (perModel +

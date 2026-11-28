@@ -54,7 +54,7 @@ func (st *Store) Defaults() (Defaults, error) {
 		return Defaults{}, err
 	}
 	if st.IsAgy() {
-		return agyDefaultsOf(s), nil
+		return st.agyDefaults(s), nil
 	}
 	return defaultsOf(s), nil
 }
@@ -65,7 +65,7 @@ func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
 		return Defaults{}, err
 	}
 	if st.IsAgy() {
-		return agyDefaultsOf(s), nil
+		return st.agyDefaults(s), nil
 	}
 	return defaultsOf(s), nil
 }
@@ -79,8 +79,11 @@ func setOrDelete(o *object, key string, v any) {
 	}
 }
 
-// SetDefaultModel 设默认模型；空是删掉，回到 Claude Code 内置的默认。
+// SetDefaultModel 设默认模型；空是删掉，回到内置默认。
 func (st *Store) SetDefaultModel(model string) (Defaults, error) {
+	if st.IsAgy() {
+		return st.setAgyDefaultModel(model)
+	}
 	return st.editDefaults(func(s *object) error {
 		setOrDelete(s, "model", optional(model))
 		return nil
@@ -127,7 +130,7 @@ func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
 func (st *Store) SetDefaultEffort(model, level string) (Defaults, error) {
 	if st.IsAgy() {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+		return st.setAgyDefaultEffort(level)
 	}
 	return st.editDefaults(func(s *object) error {
 		if model == "" {

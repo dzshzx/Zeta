@@ -7286,22 +7286,6 @@
         }
       }
     },
-    "未设置，沿用 Antigravity 默认值": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not set; uses Antigravity’s default"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "未设置，沿用 Antigravity 默认值"
-          }
-        }
-      }
-    },
     "Antigravity 内置默认值": {
       "localizations": {
         "en": {
@@ -7330,38 +7314,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Antigravity CLI"
-          }
-        }
-      }
-    },
-    "跟随 Antigravity": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Follow Antigravity"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "跟随 Antigravity"
-          }
-        }
-      }
-    },
-    "此设备上的新对话按所用模型读取此处设置；未单独设置的模型使用「其他模型」配置。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "New conversations on this device use the setting for their model here; models without their own setting use “Other models”."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备上的新对话按所用模型读取此处设置；未单独设置的模型使用「其他模型」配置。"
           }
         }
       }

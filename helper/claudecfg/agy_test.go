@@ -77,27 +77,27 @@ func sampleAgyCatalog() agystore.ModelCatalog {
 			{ID: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
 			{ID: "gpt-oss-120b-medium", DisplayName: "GPT-OSS 120B (Medium)"},
 		},
-		"gemini-4-neon-high", "gemini-4-neon", "high",
+		"gemini-4-neon", "high",
 	)
 }
 
 func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	home := t.TempDir()
-	s := New(home).ForHarness("agy")
-	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 	cat := sampleAgyCatalog()
+	s := New(home).ForHarness("agy").WithAgyCatalog(func() agystore.ModelCatalog { return cat })
+	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 
 	// 兼容旧版变体 ID，并在下次保存时改写成原生展示名。
 	write(t, settingsFile, `{"model":"gemini-4-neon-xhigh"}`)
-	d, err := s.AgyDefaults(cat)
+	d, err := s.Defaults()
 	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "xhigh" {
 		t.Fatalf("legacy ID resolve = %+v, err=%v", d, err)
 	}
 
 	// 改档位：只改 model 键为原生展示名，不写 effortLevel / modelSettings。
-	d, err = s.SetAgyDefaultEffort(cat, "low")
+	d, err = s.SetDefaultEffort("", "low")
 	if err != nil || d.Model != "gemini-4-neon" || d.Effort != "low" {
-		t.Fatalf("SetAgyDefaultEffort(low) = %+v, err=%v", d, err)
+		t.Fatalf("SetDefaultEffort(low) = %+v, err=%v", d, err)
 	}
 	raw := read(t, settingsFile)
 	if !strings.Contains(raw, `"model": "Gemini 4 Neon (Low)"`) {
@@ -110,35 +110,35 @@ func TestAgyNativeModelAndEffortRoundTrip(t *testing.T) {
 	}
 
 	// 切到 Claude Opus 5.5：沿用当前 low 档位。
-	d, err = s.SetAgyDefaultModel(cat, "claude-opus-5-5")
+	d, err = s.SetDefaultModel("claude-opus-5-5")
 	if err != nil || d.Model != "claude-opus-5-5" || d.Effort != "low" {
-		t.Fatalf("SetAgyDefaultModel(claude) = %+v, err=%v", d, err)
+		t.Fatalf("SetDefaultModel(claude) = %+v, err=%v", d, err)
 	}
 	if raw = read(t, settingsFile); !strings.Contains(raw, `"model": "Claude Opus 5.5 (Low)"`) {
 		t.Fatalf("Claude 展示名不对：\n%s", raw)
 	}
 
 	// Claude 不支持 xhigh，必须拒绝。
-	if _, err := s.SetAgyDefaultEffort(cat, "xhigh"); err == nil {
+	if _, err := s.SetDefaultEffort("", "xhigh"); err == nil {
 		t.Fatal("Claude Opus 5.5 不应接受 xhigh")
 	}
 
 	// 切到不可调模型 Orchestrator：effort 置空，写入原生展示名；调档位拒绝。
-	d, err = s.SetAgyDefaultModel(cat, "gemini-pro-orchestrator-neon")
+	d, err = s.SetDefaultModel("gemini-pro-orchestrator-neon")
 	if err != nil || d.Model != "gemini-pro-orchestrator-neon" || d.Effort != "" {
-		t.Fatalf("SetAgyDefaultModel(orchestrator) = %+v, err=%v", d, err)
+		t.Fatalf("SetDefaultModel(orchestrator) = %+v, err=%v", d, err)
 	}
 	if raw = read(t, settingsFile); !strings.Contains(raw, `"model": "Orchestrator (Neon)"`) {
 		t.Fatalf("Orchestrator 展示名不对：\n%s", raw)
 	}
-	if _, err := s.SetAgyDefaultEffort(cat, "high"); err == nil {
+	if _, err := s.SetDefaultEffort("", "high"); err == nil {
 		t.Fatal("不可调模型不应允许设置思考强度")
 	}
 
 	// 切回内置默认：删掉 model 键。
-	d, err = s.SetAgyDefaultModel(cat, "")
+	d, err = s.SetDefaultModel("")
 	if err != nil || d.Model != "" || d.Effort != "" {
-		t.Fatalf("SetAgyDefaultModel(empty) = %+v, err=%v", d, err)
+		t.Fatalf("SetDefaultModel(empty) = %+v, err=%v", d, err)
 	}
 	if raw = read(t, settingsFile); strings.Contains(raw, `"model"`) {
 		t.Fatalf("清空默认模型后不应保留 model 键：\n%s", raw)

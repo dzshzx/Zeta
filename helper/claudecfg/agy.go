@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -77,65 +76,54 @@ func agyDefaultsOf(s *object) Defaults {
 	}
 }
 
-// ResolveAgyDefaults 按 Antigravity 模型目录把 settings.json 的 model 字段解析为基础模型 ID 与思考强度。
-func ResolveAgyDefaults(d Defaults, cat agystore.ModelCatalog) Defaults {
-	if d.Model == "" || len(cat.Models) == 0 {
+func (st *Store) agyDefaults(s *object) Defaults {
+	d := agyDefaultsOf(s)
+	if d.Model == "" {
 		return d
 	}
-	baseID, effort, known := cat.ResolveSetting(d.Model)
-	if known {
+	cat := st.AgyCatalog()
+	if len(cat.Models) == 0 {
+		return d
+	}
+	if baseID, effort, known := cat.ResolveSetting(d.Model); known {
 		d.Model = baseID
 		d.Effort = effort
 	}
 	return d
 }
 
-// AgyDefaults 读取 Antigravity 新对话默认值，并用模型目录把原生展示名或旧变体 ID 还原为基础模型与思考强度。
-func (st *Store) AgyDefaults(cat agystore.ModelCatalog) (Defaults, error) {
-	s, err := st.readSettings()
-	if err != nil {
-		return Defaults{}, err
-	}
-	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
-}
-
-// SetAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。
-func (st *Store) SetAgyDefaultModel(cat agystore.ModelCatalog, baseID string) (Defaults, error) {
+// setAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。
+func (st *Store) setAgyDefaultModel(baseID string) (Defaults, error) {
 	baseID = strings.TrimSpace(baseID)
-	s, err := st.updateSettings(func(s *object) error {
+	return st.editDefaults(func(s *object) error {
 		if baseID == "" {
 			s.del("model")
 			return nil
 		}
-		if len(cat.Models) == 0 {
-			s.set("model", baseID)
-			return nil
-		}
+		cat := st.AgyCatalog()
 		_, curEffort, _ := cat.ResolveSetting(nonBlank(s, "model"))
-		targetEffort := cat.PreferredEffort(baseID, curEffort)
-		label, _, ok := cat.SettingLabel(baseID, targetEffort)
+		label, _, ok := cat.SettingLabel(baseID, curEffort)
 		if !ok {
-			s.set("model", baseID)
-			return nil
+			label = baseID
 		}
 		s.set("model", label)
 		return nil
 	})
-	if err != nil {
-		return Defaults{}, err
-	}
-	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
 }
 
-// SetAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名。
-func (st *Store) SetAgyDefaultEffort(cat agystore.ModelCatalog, level string) (Defaults, error) {
+// setAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名。
+func (st *Store) setAgyDefaultEffort(level string) (Defaults, error) {
 	level = strings.TrimSpace(level)
 	if level == "" {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
-	s, err := st.updateSettings(func(s *object) error {
+	return st.editDefaults(func(s *object) error {
 		raw := nonBlank(s, "model")
-		if raw == "" || len(cat.Models) == 0 {
+		if raw == "" {
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		cat := st.AgyCatalog()
+		if len(cat.Models) == 0 {
 			return locales.Err("errAgyConfigUnsupported")
 		}
 		baseID, _, known := cat.ResolveSetting(raw)
@@ -149,10 +137,6 @@ func (st *Store) SetAgyDefaultEffort(cat agystore.ModelCatalog, level string) (D
 		s.set("model", label)
 		return nil
 	})
-	if err != nil {
-		return Defaults{}, err
-	}
-	return ResolveAgyDefaults(agyDefaultsOf(s), cat), nil
 }
 
 // AgyDefaultModeFromSettings 从 ~/.gemini/antigravity-cli/settings.json 的 JSON 解析默认权限模式。

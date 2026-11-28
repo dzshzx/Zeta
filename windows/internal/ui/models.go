@@ -113,17 +113,8 @@ func (s *modelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at tim
 	s.catalog = catalog
 	s.ready, s.pending, s.readAt = err == nil || catalog.Relay != "", false, at
 	s.relay = nil
-	var opts []chat.ModelOption
 	// 中转报的就是具体 ID，它对应的完整 ID 就是它自己（同手机版），之后和 Claude Code 的清单一样按 FullID 取
-	for _, m := range catalog.Models {
-		opts = append(opts, chat.ModelOption{
-			Value:                 m.ID,
-			DisplayName:           m.DisplayName,
-			ResolvedModel:         m.ID,
-			SupportsEffort:        m.SupportsEffort,
-			SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
-		})
-	}
+	opts := chat.CatalogModelOptions(catalog.Models)
 	if catalog.Relay != "" {
 		s.relay = opts
 	} else if sessionproto.NormalizeHarness(s.tool) == sessionproto.HarnessAgy && len(opts) > 0 && len(s.harness.list) == 0 {
@@ -180,13 +171,7 @@ func deviceModelChoices(s *modelSource) []claudecfg.Model {
 	latest, older := s.choices()
 	var out []claudecfg.Model
 	add := func(m chat.ModelOption, older bool) {
-		var levels []string
-		if len(m.SupportedEffortLevels) > 0 {
-			levels = slices.Clone(m.SupportedEffortLevels)
-		} else if m.SupportsEffort != nil && !*m.SupportsEffort {
-			levels = []string{}
-		}
-		out = append(out, claudecfg.Model{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: older, EffortLevels: levels})
+		out = append(out, claudecfg.Model{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: older, EffortLevels: m.DeclaredEffortLevels()})
 	}
 	for _, m := range latest {
 		if m.Value != chat.DefaultModel {

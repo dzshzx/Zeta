@@ -24,6 +24,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -102,10 +103,11 @@ var (
 
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
-	home    string
-	lang    string // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
-	harness string // "claude"（默认）或 "agy"
-	spec    *harnessSpec
+	home        string
+	lang        string // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
+	harness     string // "claude"（默认）或 "agy"
+	spec        *harnessSpec
+	loadCatalog func() agystore.ModelCatalog // 延迟加载 Antigravity 模型目录，见 WithAgyCatalog
 }
 
 // New 是家目录 home 下的配置（默认 Claude Code）。
@@ -126,7 +128,7 @@ func (s *Store) activeSpec() *harnessSpec {
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：
 // 出错是 *locales.Error，由核心按连接的语言出字。
 func (s *Store) In(lang string) *Store {
-	return &Store{home: s.home, lang: lang, harness: s.harness, spec: s.activeSpec()}
+	return &Store{home: s.home, lang: lang, harness: s.harness, spec: s.activeSpec(), loadCatalog: s.loadCatalog}
 }
 
 // ForHarness 返回读写指定 harness（"claude" 或 "agy"）配置的 Store。
@@ -136,6 +138,19 @@ func (s *Store) ForHarness(harness string) *Store {
 		h, spec = "agy", &agySpec
 	}
 	return &Store{home: s.home, lang: s.lang, harness: h, spec: spec}
+}
+
+// WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
+func (s *Store) WithAgyCatalog(load func() agystore.ModelCatalog) *Store {
+	return &Store{home: s.home, lang: s.lang, harness: s.harness, spec: s.activeSpec(), loadCatalog: load}
+}
+
+// AgyCatalog 返回已绑定的 Antigravity 模型目录；未绑定时返回空目录。
+func (s *Store) AgyCatalog() agystore.ModelCatalog {
+	if s.loadCatalog == nil {
+		return agystore.ModelCatalog{}
+	}
+	return s.loadCatalog()
 }
 
 // IsAgy 判断当前 Store 是否面向 Antigravity CLI。

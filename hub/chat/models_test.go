@@ -3,6 +3,8 @@ package chat
 import (
 	"slices"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // reportedModels 是 Claude Code 2.1.329 的 initialize 实际报的模型清单（顺序照原样，同手机版 ModelMenuTest 的 ReportedModels）。
@@ -110,8 +112,8 @@ func TestModelFullID(t *testing.T) {
 }
 
 func TestSplitModelsAndEffortForAgy(t *testing.T) {
-	if len(FallbackAgyModels) != 0 {
-		t.Fatalf("FallbackAgyModels 应为空，实际 %+v", FallbackAgyModels)
+	if got := FallbackModelsFor(sessionproto.HarnessAgy); len(got) != 0 {
+		t.Fatalf("FallbackModelsFor(agy) 应为空，实际 %+v", got)
 	}
 	f, tr := false, true
 	agyModels := []ModelOption{
