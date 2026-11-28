@@ -227,13 +227,24 @@ private struct McpServerRow: View {
         if server.status == "needs-auth" {
             parts.append(McpLabels.type(server.transport ?? ""))
         } else if server.status != "pending" {
-            parts.append(McpLabels.scope(server.scope ?? ""))
+            parts.append(McpPanelLabels.scope(server.scope ?? ""))
         }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
 enum McpPanelLabels {
+    /// 配置在哪一级，叫法同另两端的 MCP 面板（配置页的 McpLabels.scope 是那一页自己的说法）；认不得的照原值。
+    static func scope(_ scope: String) -> String {
+        switch scope {
+        case "user": String(localized: "用户级")
+        case "project": String(localized: "项目级")
+        case "local": String(localized: "仅此项目")
+        case "claudeai": String(localized: "claude.ai 连接器")
+        default: scope
+        }
+    }
+
     static func status(_ server: ConvMcpServer) -> String {
         switch server.status {
         case "connected": String(localized: "已连接 · \(server.tools?.count ?? 0) 个工具")

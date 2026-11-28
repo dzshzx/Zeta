@@ -2449,6 +2449,7 @@
   "chatMcpScopeUser": "User",
   "chatMcpScopeProject": "Project",
   "chatMcpScopeLocal": "This project only",
+  "chatMcpScopeClaudeAi": "claude.ai connector",
   "chatMcpPhoneTools": "Phone tools",
   "chatMcpByZeta": "Provided by Zeta",
   "chatMcpLogin": "Sign in",

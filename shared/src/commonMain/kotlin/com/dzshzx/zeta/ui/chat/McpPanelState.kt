@@ -109,6 +109,7 @@ private fun scopeLabel(scope: String): String =
         "user" -> Strings.chatMcpScopeUser()
         "project" -> Strings.chatMcpScopeProject()
         "local" -> Strings.chatMcpScopeLocal()
+        "claudeai" -> Strings.chatMcpScopeClaudeAi()
         else -> scope
     }
 

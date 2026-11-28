@@ -6039,6 +6039,10 @@
   "@mcpScopeLocal": {
     "description": "同上：只对这个项目、只给自己（local）。"
   },
+  "mcpScopeClaudeAi": "claude.ai 连接器",
+  "@mcpScopeClaudeAi": {
+    "description": "同上：claude.ai 账号里接的连接器（claudeai）。"
+  },
   "mcpPhoneTools": "手机工具",
   "@mcpPhoneTools": {
     "description": "MCP 面板最后一组里 Zeta 自己挂的手机工具 phone 那一行的小字。"

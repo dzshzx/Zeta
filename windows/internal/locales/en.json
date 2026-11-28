@@ -1098,6 +1098,7 @@
   "mcpScopeUser": "User",
   "mcpScopeProject": "Project",
   "mcpScopeLocal": "This project only",
+  "mcpScopeClaudeAi": "claude.ai connector",
   "mcpPhoneTools": "Phone tools",
   "mcpByZeta": "Provided by Zeta",
   "mcpLogin": "Sign in",
