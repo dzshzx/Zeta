@@ -5,8 +5,6 @@ import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /** 一台 MCP 服务器连着的状态（conv.mcp_status 里 status 的 Claude Code 原值）；认不出的是 [Other]。 */
 enum class McpServerStatus(val wire: String) {
@@ -23,33 +21,25 @@ enum class McpServerStatus(val wire: String) {
     }
 }
 
-/** 这个对话的 Claude Code 进程连着的一台 MCP 服务器（helper/conv/mcp.go 的 MCPServer）。 */
+/** 这个对话的 Claude Code 进程连着的一台 MCP 服务器（helper/coreapi/conv.go 的 MCPServer）：怎么显示由核心定。 */
 @Immutable
 data class McpServer(
     val name: String,
+    /** 只用来画状态点、定开关开没开（[McpServerStatus.Connected] 为开）。 */
     val status: McpServerStatus,
-    /** Claude Code 给的 status 原文：[status] 是 [McpServerStatus.Other] 时照它显示。 */
-    val statusText: String = status.wire,
-    /** 出错时 Claude Code 给的原文。 */
-    val error: String = "",
-    /** stdio、http、sse、sdk（Zeta 自己挂的手机工具）等。 */
-    val transport: String = "",
-    /** user、project、local 等配置来源。 */
-    val scope: String = "",
-    val version: String = "",
-    val tools: List<String> = emptyList(),
+    /** 这一行给的操作：[ACTION_TOGGLE]、[ACTION_LOGIN]、[ACTION_RECONNECT]，没有时为空。 */
+    val action: String = "",
+    /** 能退出登录（conv.mcp_logout）。 */
+    val canLogout: Boolean = false,
+    /** Zeta 自己挂的（如手机工具）：放在最后一组，不给操作。 */
+    val builtin: Boolean = false,
+    /** 名字下面那行小字，核心按界面语言写好（出错时是 Claude Code 的原文）。 */
+    val summary: String = "",
 ) {
-    /** Zeta 自己挂进进程的（手机工具 phone）：单独放在最后，不给操作。 */
-    val providedByZeta: Boolean
-        get() = transport == TRANSPORT_SDK
-
-    /** 能退出登录：连着的远程服务器（http、sse 才有 OAuth 登录）。 */
-    val canLogout: Boolean
-        get() = status == McpServerStatus.Connected && transport in REMOTE_TRANSPORTS
-
     companion object {
-        const val TRANSPORT_SDK = "sdk"
-        private val REMOTE_TRANSPORTS = setOf("http", "sse")
+        const val ACTION_TOGGLE = "toggle"
+        const val ACTION_LOGIN = "login"
+        const val ACTION_RECONNECT = "reconnect"
     }
 }
 
@@ -70,16 +60,13 @@ internal fun mcpServersOf(o: JsonObject?): List<McpServer> =
 
 private fun mcpServerOf(o: JsonObject): McpServer? {
     val name = o.str("name")?.ifEmpty { null } ?: return null
-    val status = o.str("status").orEmpty()
     return McpServer(
         name = name,
-        status = McpServerStatus.of(status),
-        statusText = status,
-        error = o.str("error").orEmpty(),
-        transport = o.str("transport").orEmpty(),
-        scope = o.str("scope").orEmpty(),
-        version = o.str("version").orEmpty(),
-        tools = o.arr("tools").orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull },
+        status = McpServerStatus.of(o.str("status")),
+        action = o.str("action").orEmpty(),
+        canLogout = o.bool("can_logout") == true,
+        builtin = o.bool("builtin") == true,
+        summary = o.str("summary").orEmpty(),
     )
 }
 

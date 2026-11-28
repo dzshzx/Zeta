@@ -26,7 +26,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -101,12 +100,15 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
             else
                 McpListBody(
                     state = state,
-                    onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
-                    onReconnect = { scope.launch { state.reconnect(it) } },
-                    onLogout = { scope.launch { state.logout(it) } },
-                    onLogin = { name ->
-                        scope.launch { state.startLogin(name)?.let { openUrl(uris, it) } }
-                    },
+                    callbacks =
+                        McpRowCallbacks(
+                            onToggle = { name, on -> scope.launch { state.toggle(name, on) } },
+                            onReconnect = { scope.launch { state.reconnect(it) } },
+                            onLogout = { scope.launch { state.logout(it) } },
+                            onLogin = { name ->
+                                scope.launch { state.startLogin(name)?.let { openUrl(uris, it) } }
+                            },
+                        ),
                 )
         }
     }
@@ -114,13 +116,7 @@ fun McpSheet(show: Boolean, state: McpPanelState, onDismissRequest: () -> Unit) 
 
 /** 列表视图：说明、出错原因、用户配置的服务器一组、Zeta 挂的一组。 */
 @Composable
-private fun McpListBody(
-    state: McpPanelState,
-    onToggle: (String, Boolean) -> Unit,
-    onReconnect: (String) -> Unit,
-    onLogout: (String) -> Unit,
-    onLogin: (String) -> Unit,
-) {
+private fun McpListBody(state: McpPanelState, callbacks: McpRowCallbacks) {
     val colors = MiuixTheme.colorScheme
     Note(Strings.chatMcpHint())
     state.error?.let { Note(it, colors.error) }
@@ -129,14 +125,7 @@ private fun McpListBody(
         servers == null && state.loading -> LoadingLine()
         servers?.isEmpty() == true -> Note(Strings.chatMcpEmpty())
     }
-    val rowActions =
-        McpRowCallbacks(
-            onToggle = onToggle,
-            onReconnect = onReconnect,
-            onLogout = onLogout,
-            onLogin = onLogin,
-        )
-    listOf(state.configured, state.providedByZeta)
+    listOf(state.configured, state.builtin)
         .filter { it.isNotEmpty() }
         .forEach { group ->
             GlassCard(modifier = Modifier.fillMaxWidth()) {
@@ -145,7 +134,7 @@ private fun McpListBody(
                         server = server,
                         busy = server.name in state.busy,
                         error = state.rowErrors[server.name],
-                        callbacks = rowActions,
+                        callbacks = callbacks,
                     )
                 }
             }
@@ -160,7 +149,7 @@ private class McpRowCallbacks(
     val onLogin: (String) -> Unit,
 )
 
-/** 一台服务器：状态点、名字、一行小字，右侧按状态一个操作；在等结果时换成转圈。连着的远程服务器长按可退出登录。 */
+/** 一台服务器：状态点、名字、核心给的一行小字，右侧照核心给的一个操作；在等结果时换成转圈。能退出登录的长按可退出登录。 */
 @Composable
 private fun McpServerRow(
     server: McpServer,
@@ -198,11 +187,10 @@ private fun McpServerRow(
                     color = colors.onSurface,
                 )
                 Text(
-                    text = server.summary(),
+                    text = server.summary,
                     style = MiuixTheme.textStyles.footnote1,
                     color =
-                        if (server.status == McpServerStatus.Failed && !server.providedByZeta)
-                            colors.error
+                        if (server.status == McpServerStatus.Failed && !server.builtin) colors.error
                         else colors.onSurfaceVariantSummary,
                 )
                 error?.let {
@@ -218,10 +206,9 @@ private fun McpServerRow(
 @Composable
 private fun RowAction(server: McpServer, callbacks: McpRowCallbacks) {
     when (server.rowAction()) {
-        McpRowAction.SwitchOn,
-        McpRowAction.SwitchOff ->
+        McpRowAction.Switch ->
             Switch(
-                checked = server.rowAction() == McpRowAction.SwitchOn,
+                checked = server.status == McpServerStatus.Connected,
                 onCheckedChange = { callbacks.onToggle(server.name, it) },
             )
         McpRowAction.Login ->
@@ -372,9 +359,4 @@ private fun LoadingLine() {
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
-}
-
-/** 用浏览器打开登录页；没有能打开的应用时不做什么（还能复制网址自己去开）。 */
-private fun openUrl(uris: UriHandler, url: String) {
-    runCatching { uris.openUri(url) }
 }

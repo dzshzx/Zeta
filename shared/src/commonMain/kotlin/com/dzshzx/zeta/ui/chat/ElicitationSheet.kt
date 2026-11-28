@@ -114,8 +114,8 @@ private fun UrlLine(url: String) {
     )
 }
 
-/** 用浏览器打开 [url]；没有能打开的应用时不做什么（同意照样交回，网页上的事用户自己去做）。 */
-private fun openUrl(uris: UriHandler, url: String) {
+/** 用浏览器打开 [url]（MCP 表单的网址、MCP 面板的登录页）；没有能打开的应用时不做什么，用户还能复制网址自己去开。 */
+internal fun openUrl(uris: UriHandler, url: String) {
     runCatching { uris.openUri(url) }
 }
 

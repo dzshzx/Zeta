@@ -13,7 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-/** MCP 面板的状态：按状态给的操作和小字、整份替换、出错落在哪、登录视图的进出。 */
+/** MCP 面板的状态：照核心给的操作、整份替换并分组、出错落在哪、登录视图的进出。 */
 class McpPanelStateTest {
     @Before
     fun source() {
@@ -23,26 +23,16 @@ class McpPanelStateTest {
     private fun server(
         name: String,
         status: McpServerStatus,
-        transport: String = "stdio",
-        scope: String = "user",
-        error: String = "",
-        tools: Int = 0,
-    ) =
-        McpServer(
-            name = name,
-            status = status,
-            transport = transport,
-            scope = scope,
-            error = error,
-            tools = List(tools) { "t$it" },
-        )
+        action: String = "",
+        builtin: Boolean = false,
+    ) = McpServer(name = name, status = status, action = action, builtin = builtin)
 
-    private val github = server("github", McpServerStatus.Connected, "http", tools = 26)
-    private val playwright = server("playwright", McpServerStatus.Disabled, scope = "project")
-    private val notion = server("notion", McpServerStatus.NeedsAuth, "http")
-    private val db = server("local-db", McpServerStatus.Failed, error = "ECONNREFUSED")
+    private val github = server("github", McpServerStatus.Connected, McpServer.ACTION_TOGGLE)
+    private val playwright = server("playwright", McpServerStatus.Disabled, McpServer.ACTION_TOGGLE)
+    private val notion = server("notion", McpServerStatus.NeedsAuth, McpServer.ACTION_LOGIN)
+    private val db = server("local-db", McpServerStatus.Failed, McpServer.ACTION_RECONNECT)
     private val starting = server("slow", McpServerStatus.Pending)
-    private val phone = server("phone", McpServerStatus.Connected, "sdk", tools = 30)
+    private val phone = server("phone", McpServerStatus.Connected, builtin = true)
 
     /** 假的操作：按方法给定好的结果或异常，记下调用。 */
     private class FakeActions : McpActions {
@@ -83,11 +73,11 @@ class McpPanelStateTest {
     private val state = McpPanelState(actions, Dispatchers.Unconfined)
 
     @Test
-    fun eachStatusGetsOneActionAndZetasOwnGetsNone() {
+    fun theRowActionIsWhatTheCoreSays() {
         assertEquals(
             listOf(
-                McpRowAction.SwitchOn,
-                McpRowAction.SwitchOff,
+                McpRowAction.Switch,
+                McpRowAction.Switch,
                 McpRowAction.Login,
                 McpRowAction.Reconnect,
                 McpRowAction.None,
@@ -95,35 +85,8 @@ class McpPanelStateTest {
             ),
             listOf(github, playwright, notion, db, starting, phone).map { it.rowAction() },
         )
-        // Zeta 挂的就算出错了也不给操作
-        assertEquals(
-            McpRowAction.None,
-            server("phone", McpServerStatus.Failed, "sdk").rowAction(),
-        )
-    }
-
-    @Test
-    fun summarySaysTheStatusAndWhatMatters() {
-        assertEquals("已连接 · 26 个工具 · 用户级", github.summary())
-        assertEquals("已关闭 · 项目级", playwright.summary())
-        assertEquals(
-            "已关闭 · claude.ai 连接器",
-            server("x", McpServerStatus.Disabled, scope = "claudeai").summary(),
-        )
-        assertEquals("需要登录 · http", notion.summary())
-        assertEquals("ECONNREFUSED", db.summary())
-        assertEquals("连接失败", server("x", McpServerStatus.Failed).summary())
-        assertEquals("连接中", starting.summary())
-        assertEquals("已连接 · 手机工具 · Zeta 提供", phone.summary())
-        // 认不出的状态和配置来源照原文
-        assertEquals(
-            "rebooting",
-            McpServer("x", McpServerStatus.Other, statusText = "rebooting").summary(),
-        )
-        assertEquals(
-            "已关闭 · dynamic",
-            server("x", McpServerStatus.Disabled, scope = "dynamic").summary(),
-        )
+        // 认不出的操作不给
+        assertEquals(McpRowAction.None, server("x", McpServerStatus.Connected, "dance").rowAction())
     }
 
     @Test
@@ -131,7 +94,7 @@ class McpPanelStateTest {
         actions.servers = listOf(phone, github, notion)
         state.refresh()
         assertEquals(listOf(github, notion), state.configured)
-        assertEquals(listOf(phone), state.providedByZeta)
+        assertEquals(listOf(phone), state.builtin)
         assertNull(state.error)
         assertTrue(!state.loading)
 

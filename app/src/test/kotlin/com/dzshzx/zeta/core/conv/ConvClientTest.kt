@@ -679,31 +679,31 @@ class ConvClientTest {
         val conv = opened()
         link.results["conv.mcp_status"] =
             """{"servers":[""" +
-                """{"name":"github","status":"connected","transport":"http","scope":"user","version":"1.2","tools":["a","b"]},""" +
-                """{"name":"local-db","status":"failed","error":"ECONNREFUSED","transport":"stdio","scope":"project","tools":[]},""" +
-                """{"name":"odd","status":"weird","tools":null},""" +
-                """{"status":"connected","tools":[]},""" +
-                """{"name":"phone","status":"connected","transport":"sdk","tools":["tap"]}]}"""
+                """{"name":"github","status":"connected","action":"toggle","can_logout":true,"summary":"s1"},""" +
+                """{"name":"local-db","status":"failed","action":"reconnect","summary":"ECONNREFUSED"},""" +
+                """{"name":"odd","status":"weird","summary":"weird"},""" +
+                """{"status":"connected","summary":"x"},""" +
+                """{"name":"phone","status":"connected","builtin":true,"summary":"s2"}]}"""
         val servers = conv.mcpStatus()
         assertEquals(listOf("github", "local-db", "odd", "phone"), servers.map { it.name })
         assertEquals(
             McpServer(
                 name = "github",
                 status = McpServerStatus.Connected,
-                statusText = "connected",
-                transport = "http",
-                scope = "user",
-                version = "1.2",
-                tools = listOf("a", "b"),
+                action = McpServer.ACTION_TOGGLE,
+                canLogout = true,
+                summary = "s1",
             ),
             servers[0],
         )
-        assertEquals("ECONNREFUSED", servers[1].error)
-        // 认不出的状态留着原文；只有连着的 http、sse 能退出登录；sdk 的是 Zeta 挂的
-        assertEquals(McpServerStatus.Other, servers[2].status)
-        assertEquals("weird", servers[2].statusText)
+        // 核心给什么就是什么；认不出的状态是 Other，小字照核心给的
+        assertEquals(
+            McpServer("local-db", McpServerStatus.Failed, "reconnect", summary = "ECONNREFUSED"),
+            servers[1],
+        )
+        assertEquals(McpServer("odd", McpServerStatus.Other, summary = "weird"), servers[2])
         assertEquals(listOf(true, false, false, false), servers.map { it.canLogout })
-        assertEquals(listOf(false, false, false, true), servers.map { it.providedByZeta })
+        assertEquals(listOf(false, false, false, true), servers.map { it.builtin })
         // 核心最多等 Claude Code 2 分钟，这边要等得比它久
         assertEquals(130_000L, link.timeouts["conv.mcp_status"])
         link.took()

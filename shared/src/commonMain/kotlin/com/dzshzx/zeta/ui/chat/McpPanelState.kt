@@ -52,71 +52,21 @@ fun conversationMcp(conversation: Conversation): McpActions =
 
 /** 面板上一行右侧的操作。 */
 enum class McpRowAction {
-    /** 开关（开着）：点了关掉。 */
-    SwitchOn,
-    /** 开关（关着）：点了打开。 */
-    SwitchOff,
+    /** 开关：连着（[McpServerStatus.Connected]）时开着，点了关掉，反之打开。 */
+    Switch,
     Login,
     Reconnect,
     None,
 }
 
-/** 这台服务器那一行右侧给什么操作：按状态一个，Zeta 自己挂的不给。 */
+/** 这台服务器那一行右侧给什么操作：照核心给的 action，认不出的不给。 */
 fun McpServer.rowAction(): McpRowAction =
-    when {
-        providedByZeta -> McpRowAction.None
-        status == McpServerStatus.Connected -> McpRowAction.SwitchOn
-        status == McpServerStatus.Disabled -> McpRowAction.SwitchOff
-        status == McpServerStatus.NeedsAuth -> McpRowAction.Login
-        status == McpServerStatus.Failed -> McpRowAction.Reconnect
+    when (action) {
+        McpServer.ACTION_TOGGLE -> McpRowAction.Switch
+        McpServer.ACTION_LOGIN -> McpRowAction.Login
+        McpServer.ACTION_RECONNECT -> McpRowAction.Reconnect
         else -> McpRowAction.None
     }
-
-/** 名字下面那行小字：状态和要紧的一两样（工具数、配置来源、连法），出错时是 Claude Code 的原文。 */
-fun McpServer.summary(): String {
-    if (providedByZeta)
-        return listOfNotNull(
-                statusLabel(),
-                Strings.chatMcpPhoneTools().takeIf { name == PHONE_SERVER },
-                Strings.chatMcpByZeta(),
-            )
-            .joinToString(SEPARATOR)
-    val parts =
-        when (status) {
-            McpServerStatus.Connected ->
-                listOf(statusLabel(), Strings.chatMcpToolCount(tools.size), scopeLabel(scope))
-            McpServerStatus.Disabled -> listOf(statusLabel(), scopeLabel(scope))
-            McpServerStatus.NeedsAuth -> listOf(statusLabel(), transport)
-            McpServerStatus.Failed -> listOf(error.ifBlank { statusLabel() })
-            else -> listOf(statusLabel())
-        }
-    return parts.filter { it.isNotBlank() }.joinToString(SEPARATOR)
-}
-
-private fun McpServer.statusLabel(): String =
-    when (status) {
-        McpServerStatus.Connected -> Strings.chatMcpConnected()
-        McpServerStatus.Disabled -> Strings.chatMcpDisabled()
-        McpServerStatus.NeedsAuth -> Strings.chatMcpNeedsAuth()
-        McpServerStatus.Failed -> Strings.chatMcpFailed()
-        McpServerStatus.Pending -> Strings.chatMcpPending()
-        McpServerStatus.Other -> statusText
-    }
-
-/** 配置来源的叫法；认不出的照原样。 */
-private fun scopeLabel(scope: String): String =
-    when (scope) {
-        "user" -> Strings.chatMcpScopeUser()
-        "project" -> Strings.chatMcpScopeProject()
-        "local" -> Strings.chatMcpScopeLocal()
-        "claudeai" -> Strings.chatMcpScopeClaudeAi()
-        else -> scope
-    }
-
-/** Zeta 挂的手机工具的服务器名（phone/PhoneTools）。 */
-private const val PHONE_SERVER = "phone"
-
-private const val SEPARATOR = " · "
 
 /** 面板里的登录视图：[authUrl] 是登录页，[callbackExpected] 时要用户粘回浏览器最后跳到的网址。 */
 @Immutable
@@ -160,13 +110,13 @@ class McpPanelState(
     var login by mutableStateOf<McpLoginView?>(null)
         private set
 
-    /** 用户配置的服务器（列表的第一组）。 */
-    val configured: List<McpServer>
-        get() = servers.orEmpty().filterNot { it.providedByZeta }
+    /** 用户配置的服务器（列表的第一组）；换上新列表时分好。 */
+    var configured by mutableStateOf<List<McpServer>>(emptyList())
+        private set
 
     /** Zeta 自己挂的（最后单独一组，不给操作）。 */
-    val providedByZeta: List<McpServer>
-        get() = servers.orEmpty().filter { it.providedByZeta }
+    var builtin by mutableStateOf<List<McpServer>>(emptyList())
+        private set
 
     /** 重新取整份状态；已经在取时不重复。 */
     suspend fun refresh() {
@@ -189,20 +139,15 @@ class McpPanelState(
 
     /** 点「登录」：要去浏览器登录时进登录视图，返回登录网址（由调用方打开浏览器）；已经好了时换上新状态，返回 null。 */
     suspend fun startLogin(name: String): String? {
-        if (name in busy) return null
-        begin(name)
-        val result = attempt { actions.login(name) }
-        busy = busy - name
-        val start = result.getOrElse {
-            rowErrors = rowErrors + (name to reason(it))
-            return null
+        var authUrl: String? = null
+        onRow(name, { actions.login(name) }) { start ->
+            if (start.authUrl.isEmpty()) start.servers?.let(::replace) ?: refresh()
+            else {
+                login = McpLoginView(name, start.authUrl, start.callbackExpected)
+                authUrl = start.authUrl
+            }
         }
-        if (start.authUrl.isEmpty()) {
-            start.servers?.let(::replace) ?: refresh()
-            return null
-        }
-        login = McpLoginView(name, start.authUrl, start.callbackExpected)
-        return start.authUrl
+        return authUrl
     }
 
     /** 交回粘贴的网址：成了回到列表、换上新状态；没成留在登录视图，显示原因。 */
@@ -235,21 +180,25 @@ class McpPanelState(
         refresh()
     }
 
-    private suspend fun onRow(name: String, request: () -> List<McpServer>) {
-        if (name in busy) return
-        begin(name)
-        val result = attempt(request)
-        busy = busy - name
-        result.onSuccess(::replace).onFailure { rowErrors = rowErrors + (name to reason(it)) }
-    }
+    /** 一行上的操作：那一行转圈、等核心答，成了换上新列表。 */
+    private suspend fun onRow(name: String, request: () -> List<McpServer>) =
+        onRow(name, request) { replace(it) }
 
-    private fun begin(name: String) {
+    /** 一行上的操作：那一行转圈、等核心答，成了交给 [onDone]（这时已不转圈），没成把原因记在那一行下面。 */
+    private suspend fun <T> onRow(name: String, request: () -> T, onDone: suspend (T) -> Unit) {
+        if (name in busy) return
         busy = busy + name
         rowErrors = rowErrors - name
+        val result = attempt(request)
+        busy = busy - name
+        result.fold({ onDone(it) }, { rowErrors = rowErrors + (name to reason(it)) })
     }
 
     private fun replace(next: List<McpServer>) {
         servers = next
+        val (zetas, others) = next.partition { it.builtin }
+        configured = others
+        builtin = zetas
         error = null
         rowErrors = emptyMap()
     }
