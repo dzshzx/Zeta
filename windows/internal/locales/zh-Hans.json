@@ -5998,59 +5998,6 @@
   "@mcpEmpty": {
     "description": "MCP 面板列表为空时。"
   },
-  "mcpConnected": "已连接",
-  "@mcpConnected": {
-    "description": "MCP 面板一行的状态（connected）。"
-  },
-  "mcpDisabled": "已关闭",
-  "@mcpDisabled": {
-    "description": "MCP 面板一行的状态（disabled）：在这个对话里关掉了。"
-  },
-  "mcpNeedsAuth": "需要登录",
-  "@mcpNeedsAuth": {
-    "description": "MCP 面板一行的状态（needs-auth）。"
-  },
-  "mcpPending": "连接中",
-  "@mcpPending": {
-    "description": "MCP 面板一行的状态（pending）。"
-  },
-  "mcpFailed": "连接失败",
-  "@mcpFailed": {
-    "description": "MCP 面板一行的状态（failed），Claude Code 没给原因时；给了就显示原文。"
-  },
-  "mcpTools": "{count} 个工具",
-  "@mcpTools": {
-    "description": "MCP 面板已连接那一行小字里的工具数。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "mcpScopeUser": "用户级",
-  "@mcpScopeUser": {
-    "description": "MCP 面板一行小字里服务器配置在哪一级：用户配置（user）。"
-  },
-  "mcpScopeProject": "项目级",
-  "@mcpScopeProject": {
-    "description": "同上：项目的 .mcp.json（project）。"
-  },
-  "mcpScopeLocal": "仅此项目",
-  "@mcpScopeLocal": {
-    "description": "同上：只对这个项目、只给自己（local）。"
-  },
-  "mcpScopeClaudeAi": "claude.ai 连接器",
-  "@mcpScopeClaudeAi": {
-    "description": "同上：claude.ai 账号里接的连接器（claudeai）。"
-  },
-  "mcpPhoneTools": "手机工具",
-  "@mcpPhoneTools": {
-    "description": "MCP 面板最后一组里 Zeta 自己挂的手机工具 phone 那一行的小字。"
-  },
-  "mcpByZeta": "Zeta 提供",
-  "@mcpByZeta": {
-    "description": "MCP 面板最后一组（Zeta 自己挂的服务器）每行小字的结尾。"
-  },
   "mcpLogin": "登录",
   "@mcpLogin": {
     "description": "MCP 面板需要登录那一行右边的按钮。"

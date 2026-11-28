@@ -6,18 +6,46 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/egoist/mygo/ui"
 )
 
-// mcpSample 是一个 Claude 对话连着的几台 MCP 服务器：五种状态各一台，加上 Zeta 自己挂的手机工具。
-const mcpSample = `{"servers":[` +
-	`{"name":"github","status":"connected","transport":"http","scope":"user","tools":["a","b","c"]},` +
-	`{"name":"playwright","status":"disabled","transport":"stdio","scope":"project","tools":[]},` +
-	`{"name":"notion","status":"needs-auth","transport":"http","scope":"user","tools":[]},` +
-	`{"name":"local-db","status":"failed","error":"ECONNREFUSED: Unable to connect","transport":"stdio","scope":"local","tools":[]},` +
-	`{"name":"ctx7","status":"pending","transport":"stdio","scope":"user","tools":[]},` +
-	`{"name":"phone","status":"connected","transport":"sdk","tools":["tap","screen"]}]}`
+// mcpSample 是一个 Claude 对话连着的几台 MCP 服务器，照核心（helper/conv 的 parseMCPStatus）给的样子、用语言 lang 出小字：
+// 五种状态各一台，加上 Zeta 自己挂的手机工具。
+func mcpSample(lang string) []coreapi.MCPServer {
+	say := func(key string, args ...any) string { return corelocales.M(key, args...).In(lang) }
+	return []coreapi.MCPServer{
+		{Name: "github", Status: "connected", Action: coreapi.MCPActionToggle, CanLogout: true,
+			Summary: say("mcpRowConnected", "tools", 3, "scope", corelocales.M("mcpScopeUser"))},
+		{Name: "playwright", Status: "disabled", Action: coreapi.MCPActionToggle, Summary: say("mcpRowDisabled", "scope", corelocales.M("mcpScopeProject"))},
+		{Name: "notion", Status: "needs-auth", Action: coreapi.MCPActionLogin, Summary: say("mcpRowNeedsAuth", "transport", "http")},
+		{Name: "local-db", Status: "failed", Action: coreapi.MCPActionReconnect, Summary: "ECONNREFUSED: Unable to connect"},
+		{Name: "ctx7", Status: "pending", Summary: say("mcpRowPending")},
+		{Name: "phone", Status: "connected", Builtin: true, Summary: say("mcpRowPhone")},
+	}
+}
+
+// mcpJSON 是 servers 编成的 conv.mcp_status 等的 result。
+func mcpJSON(servers []coreapi.MCPServer) string {
+	b, err := json.Marshal(coreapi.MCPStatus{Servers: servers})
+	if err != nil {
+		panic(err)
+	}
+	return string(b)
+}
+
+// mcpWith 是 mcpSample 把名叫 name 的那台换成 srv 以后的 result。
+func mcpWith(name string, srv coreapi.MCPServer) string {
+	all := mcpSample("")
+	for i := range all {
+		if all[i].Name == name {
+			all[i] = srv
+		}
+	}
+	return mcpJSON(all)
+}
 
 // mcpCore 是假核心对 MCP 请求的应答：answers 照方法名答，fail 里有的答出错；别的照 chatFixture.answers。
 type mcpCore struct {
@@ -27,7 +55,7 @@ type mcpCore struct {
 
 // fakeMCP 换上答 MCP 请求的假核心（对话已经打开以后）。
 func (f *chatFixture) fakeMCP() *mcpCore {
-	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpSample}, fail: map[string]error{}}
+	m := &mcpCore{answers: map[string]string{"conv.mcp_status": mcpJSON(mcpSample(previewCoreLang))}, fail: map[string]error{}}
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
 		if err := m.fail[c.Method]; err != nil {
 			return nil, err
@@ -63,7 +91,7 @@ func (f *fixture) clickRole(t *testing.T, role ui.Role, name string) {
 	t.Fatalf("没有名叫 %q 的 %v", name, role)
 }
 
-// 面板列出各台服务器：小字按状态写，出错写原文，Zeta 挂的手机工具在最后、没有操作；开关、重连照状态换上整份结果，
+// 面板列出各台服务器：小字照核心给的 summary，操作照 action，Zeta 挂的（builtin）在最后、没有操作；开关、重连换上整份结果，
 // 没成的原因写在那一行下面，面板不关。
 func TestMCPPanelListsAndActs(t *testing.T) {
 	f := newChatFixture(t)
@@ -91,7 +119,7 @@ func TestMCPPanelListsAndActs(t *testing.T) {
 		t.Errorf("phone 不在最后：%q", g)
 	}
 
-	m.answers["conv.mcp_toggle"] = strings.Replace(mcpSample, `"name":"github","status":"connected"`, `"name":"github","status":"disabled"`, 1)
+	m.answers["conv.mcp_toggle"] = mcpWith("github", coreapi.MCPServer{Name: "github", Status: "disabled", Action: coreapi.MCPActionToggle, Summary: "已关闭 · 用户级"})
 	f.clickRole(t, ui.RoleSwitch, "github")
 	if got := f.sent("conv.mcp_toggle"); len(got) != 1 || !strings.Contains(got[0], `"name":"github"`) || !strings.Contains(got[0], `"enabled":false`) {
 		t.Fatalf("conv.mcp_toggle：%v", got)
@@ -124,7 +152,7 @@ func TestMCPPanelEmpty(t *testing.T) {
 	f.see(t, "这个对话没有连着 MCP 服务器")
 }
 
-// 已连接的远程服务器右键能退出登录；本地命令的没有这个菜单。
+// 核心说能退出登录的（can_logout）右键有「退出登录」；别的没有这个菜单。
 func TestMCPLogout(t *testing.T) {
 	f := newChatFixture(t)
 	f.newChat(t)
@@ -138,7 +166,7 @@ func TestMCPLogout(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := f.tt.Menu(); slices.Contains(got, "退出登录") {
-		t.Errorf("本地服务器也能退出登录：%q", got)
+		t.Errorf("can_logout 为假的也能退出登录：%q", got)
 	}
 }
 
@@ -172,9 +200,7 @@ func TestMCPLoginWithCallback(t *testing.T) {
 	f.see(t, "这个网址不是这次登录的", "登录 notion")
 
 	delete(m.fail, "conv.mcp_login_callback")
-	m.answers["conv.mcp_login_callback"] = strings.Replace(mcpSample,
-		`"name":"notion","status":"needs-auth","transport":"http","scope":"user","tools":[]`,
-		`"name":"notion","status":"connected","transport":"http","scope":"user","tools":["search"]`, 1)
+	m.answers["conv.mcp_login_callback"] = mcpWith("notion", coreapi.MCPServer{Name: "notion", Status: "connected", Action: coreapi.MCPActionToggle, CanLogout: true, Summary: "已连接 · 1 个工具 · 用户级"})
 	f.link().Took()
 	f.click(t, "粘贴浏览器地址栏里的网址")
 	f.tt.Key(0, ui.KeyEnter) // 输入框里 Enter 就是提交
@@ -203,7 +229,7 @@ func TestMCPLoginWithoutCallback(t *testing.T) {
 	}
 	f.see(t, "github")
 
-	m.answers["conv.mcp_login"] = `{"auth_url":"","callback_expected":false,"servers":[{"name":"notion","status":"connected","transport":"http","scope":"user","tools":[]}]}`
+	m.answers["conv.mcp_login"] = `{"auth_url":"","callback_expected":false,"servers":[{"name":"notion","status":"connected","action":"toggle","summary":"已连接 · 0 个工具 · 用户级"}]}`
 	f.click(t, "登录")
 	f.notSee(t, "github", "登录 notion")
 	f.see(t, "已连接 · 0 个工具 · 用户级")
@@ -302,15 +328,5 @@ func init() {
 		f.newChat(t)
 		f.push(`"agent":"code-reviewer","extra_dirs":["~/workspace/shared-lib","/srv/data"]`)
 		f.click(t, "启动项 ●")
-	}
-}
-
-func TestMCPScopeNames(t *testing.T) {
-	for scope, want := range map[string]string{
-		"user": "用户级", "project": "项目级", "local": "仅此项目", "claudeai": "claude.ai 连接器", "dynamic": "dynamic",
-	} {
-		if got := mcpScope(scope); got != want {
-			t.Errorf("%s：%q，想要 %q", scope, got, want)
-		}
 	}
 }
