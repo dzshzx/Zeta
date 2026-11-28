@@ -346,7 +346,9 @@ func TestPreviews(t *testing.T) {
 	for name, setup := range all {
 		for _, look := range previewLooks {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
+			previewCoreLang = look.lang
 			f := setup(t)
+			previewCoreLang = ""
 			look.speak(t, f.tt)
 			f.tt.SetTitleBar(windowTitleBar)
 			f.tt.SetDark(look.dark)
@@ -398,6 +400,10 @@ type previewLook struct {
 	lang string
 	dark bool
 }
+
+// previewCoreLang 是摆预览场景时假核心出字用的语言（核心按客户端的语言写好的字，比如 MCP 面板的小字），
+// 和这次要画的样子一致；不画预览时为空，即源语言。
+var previewCoreLang string
 
 // previewLooks 是每个场景画的几种样子：浅色、深色，和浅色的英文（看译文挤不挤、截不截断）。
 var previewLooks = []previewLook{{"zh-Hans", false}, {"zh-Hans", true}, {"en", false}}

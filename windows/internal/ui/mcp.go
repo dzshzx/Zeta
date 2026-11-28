@@ -15,8 +15,9 @@ import (
 
 // MCP 服务器面板（同手机版聊天页「更多」里的 MCP 服务器）：Claude Code 对话顶栏的对话菜单里打开，是一个对话框。列出这个对话的
 // Claude Code 进程连着的服务器（核心的 conv.mcp_status，还没起进程时核心起一个，所以先显示读取中），每台一行：状态点、名字、
-// 一行小字，右边按状态一个操作（已连接、已关闭是开关，需要登录是「登录」，出错是「重连」，连接中没有）；Zeta 自己挂的（transport
-// 为 sdk）单独放在最后一组，不给操作。已连接的远程服务器（http、sse）右键有「退出登录」。开关、重连、退出登录、登录交回网址
+// 一行小字（核心给的 summary，已按界面语言写好），右边一个操作（核心给的 action：开关、「登录」、「重连」，没有就不画）；
+// Zeta 自己挂的（builtin）单独放在最后一组。核心说能退出登录的（can_logout）右键有「退出登录」。怎么显示、给什么操作都由核心定，
+// 这里只按 status 定状态点的颜色和开关开没开（connected 为开）。开关、重连、退出登录、登录交回网址
 // 成了都回来整份状态，直接替换列表；只对这个进程生效，不改配置文件。核心答的出错（errMcpFailed，文字已按语言写好）显示在面板里：
 // 刷新没成的在列表上方，某一行的操作没成的在那一行下面，不另弹框。
 //
@@ -32,9 +33,9 @@ type mcpPanel struct {
 	open bool
 	// seq 每次打开加一：关上又打开以后，上次打开时发出、晚到的结果不落到这次上。
 	seq int
-	// loading：在读状态（打开、刷新）；loaded：读到过一次。
-	loading, loaded bool
-	servers         []coreapi.MCPServer
+	// loading：在读状态（打开、刷新）。servers 读到过一次以后不为 nil（核心给的列表没有服务器时是空切片）。
+	loading bool
+	servers []coreapi.MCPServer
 	// failed 是刷新没成的原因，显示在列表上方。
 	failed error
 	// busy 是操作进行中的那几行（名字）；rowFailed 是某一行上次操作没成的原因，显示在那一行下面。
@@ -88,7 +89,7 @@ func (a *App) refreshMCP(p *chatPane) {
 				s.failed = err
 				return
 			}
-			s.servers, s.loaded, s.rowFailed = st.Servers, true, nil
+			s.servers, s.rowFailed = st.Servers, nil
 		}
 	})
 }
@@ -171,7 +172,7 @@ func (s *mcpPanel) settle(name string, servers []coreapi.MCPServer, err error) {
 		s.rowFailed[name] = err
 		return
 	}
-	s.servers, s.loaded = servers, true
+	s.servers = servers
 }
 
 // mcpDialog 画开着的 MCP 面板：列表或登录视图。
@@ -208,7 +209,7 @@ func (a *App) mcpListView(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 12, widget.DialogPadding).Gap(6).Shrink(0).Children(func() {
 		mcpHeader(c, locales.McpTitle(), func() {
-			if s.loading && s.loaded {
+			if s.loading && s.servers != nil {
 				ui.Spinner(c).Size(14, 14)
 			}
 			widget.SmallButton(c.Key("mcp-refresh"), locales.CommonRefresh()).Disabled(s.loading).OnClick(func() { a.refreshMCP(p) })
@@ -219,14 +220,14 @@ func (a *App) mcpListView(c *ui.Context, p *chatPane) {
 		}
 	})
 	switch {
-	case !s.loaded && s.loading:
+	case s.servers == nil && s.loading:
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(16, widget.DialogPadding).Children(func() {
 			ui.Spinner(c).Size(16, 16)
 			ui.Text(c, locales.McpLoading()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 		})
-	case s.loaded && len(s.servers) == 0:
+	case s.servers != nil && len(s.servers) == 0:
 		ui.Text(c, locales.McpEmpty()).FontSize(widget.SizeBodyM).TextColor(k.Secondary).Padding(16, widget.DialogPadding)
-	case s.loaded:
+	case s.servers != nil:
 		own, zeta := splitMCP(s.servers)
 		ui.Scroll(c.Key("mcp-list")).FillWidth().MaxHeight(440).Shrink(1).Children(func() {
 			ui.Column(c).FillWidth().Padding(4, 8, 0, 8).Children(func() {
@@ -240,10 +241,10 @@ func (a *App) mcpListView(c *ui.Context, p *chatPane) {
 	})
 }
 
-// splitMCP 把 Zeta 自己挂的（transport 为 sdk，比如手机工具 phone）分出来放在最后一组，别的照核心给的先后。
+// splitMCP 把 Zeta 自己挂的（builtin，比如手机工具 phone）分出来放在最后一组，别的照核心给的先后。服务器只有几台，每帧分一次就够。
 func splitMCP(all []coreapi.MCPServer) (own, zeta []coreapi.MCPServer) {
 	for _, srv := range all {
-		if srv.Transport == "sdk" {
+		if srv.Builtin {
 			zeta = append(zeta, srv)
 		} else {
 			own = append(own, srv)
@@ -264,13 +265,13 @@ func (a *App) mcpGroup(c *ui.Context, p *chatPane, list []coreapi.MCPServer) {
 	})
 }
 
-// mcpRow 是一台服务器一行：状态点、名字和小字（出错时是原文，红色），右边按状态一个操作；那一行上次操作没成的原因在小字下面。
+// mcpRow 是一台服务器一行：状态点、名字和核心给的小字（出错时是原文，红色），右边核心给的操作；那一行上次操作没成的原因在小字下面。
 func (a *App) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MCPServer) {
 	s := &p.mcp
 	k := widget.Of(c)
 	l.Custom(func() {
 		row := ui.Row(c).Grow(1).MinWidth(0).Gap(12).AlignItems(ui.Center)
-		if mcpCanLogout(srv) {
+		if srv.CanLogout {
 			row.ContextMenu(func(m *ui.Menu) {
 				if m.Item(locales.McpLogout()).Chosen() {
 					a.mcpAct(p, srv.Name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
@@ -283,12 +284,11 @@ func (a *App) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MCP
 			ui.Box(c).Size(8, 8).Radius(4).Background(mcpDot(k, srv.Status)).Shrink(0)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 				ui.Text(c, srv.Name).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…")
-				sub, failed := mcpLine(srv)
 				ink := k.Secondary
-				if failed {
+				if srv.Status == "failed" {
 					ink = k.Error
 				}
-				ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(ink).MaxLines(3).Ellipsis("…").Selectable()
+				ui.Text(c, srv.Summary).FontSize(widget.SizeBodyXS).TextColor(ink).MaxLines(3).Ellipsis("…").Selectable()
 				if err := s.rowFailed[srv.Name]; err != nil {
 					ui.Text(c, clientlocales.ErrorText(err)).FontSize(widget.SizeBodyXS).TextColor(k.Error).MaxLines(4).Ellipsis("…").Selectable()
 				}
@@ -298,38 +298,30 @@ func (a *App) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MCP
 	})
 }
 
-// mcpAction 是一行右边的操作：进行中转圈；已连接、已关闭是开关，需要登录是「登录」，出错是「重连」；连接中和 Zeta 挂的没有。
+// mcpAction 是一行右边的操作：进行中转圈，不然照核心给的 action：开关（status 为 connected 时开着）、「登录」、「重连」，没有就不画。
 func (a *App) mcpAction(c *ui.Context, p *chatPane, srv coreapi.MCPServer) {
 	if p.mcp.busy[srv.Name] {
 		ui.Spinner(c).Size(16, 16).Shrink(0)
 		return
 	}
-	if srv.Transport == "sdk" {
-		return
-	}
 	name := srv.Name
-	switch srv.Status {
-	case "connected", "disabled":
+	switch srv.Action {
+	case coreapi.MCPActionToggle:
 		on := srv.Status == "connected"
 		if widget.Switch(c.Key("switch"), &on).Label(name).Changed() {
 			a.mcpAct(p, name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
 				return conv.MCPToggle(ctx, name, on)
 			})
 		}
-	case "needs-auth":
+	case coreapi.MCPActionLogin:
 		widget.SmallPrimaryButton(c.Key("login"), locales.McpLogin()).OnClick(func() { a.mcpLoginStart(p, name) })
-	case "failed":
+	case coreapi.MCPActionReconnect:
 		widget.SmallButton(c.Key("reconnect"), locales.McpReconnect()).OnClick(func() {
 			a.mcpAct(p, name, func(ctx context.Context, conv *chat.Conversation) (coreapi.MCPStatus, error) {
 				return conv.MCPReconnect(ctx, name)
 			})
 		})
 	}
-}
-
-// mcpCanLogout：已连接的远程服务器（http、sse）能退出登录。
-func mcpCanLogout(srv coreapi.MCPServer) bool {
-	return srv.Status == "connected" && (srv.Transport == "http" || srv.Transport == "sse")
 }
 
 // mcpDot 是状态点的颜色：已连接绿，需要登录橙，出错红，已关闭、连接中灰。
@@ -343,74 +335,6 @@ func mcpDot(k *widget.Colors, status string) ui.Color {
 		return k.Error
 	}
 	return k.Quaternary
-}
-
-// mcpLine 是一行的小字，failed 时是出错原文（红色）。已连接「已连接 · N 个工具 · 范围」，已关闭「已关闭 · 范围」，
-// 需要登录「需要登录 · transport」，连接中「连接中」；Zeta 挂的「已连接 · 手机工具 · Zeta 提供」。
-func mcpLine(srv coreapi.MCPServer) (line string, failed bool) {
-	if srv.Status == "failed" {
-		if strings.TrimSpace(srv.Error) != "" {
-			return srv.Error, true
-		}
-		return locales.McpFailed(), true
-	}
-	parts := []string{mcpStatusText(srv.Status)}
-	switch {
-	case srv.Transport == "sdk":
-		if srv.Name == "phone" {
-			parts = append(parts, locales.McpPhoneTools())
-		} else if srv.Status == "connected" {
-			parts = append(parts, locales.McpTools(len(srv.Tools)))
-		}
-		parts = append(parts, locales.McpByZeta())
-	case srv.Status == "connected":
-		parts = append(parts, locales.McpTools(len(srv.Tools)), mcpScope(srv.Scope))
-	case srv.Status == "disabled":
-		parts = append(parts, mcpScope(srv.Scope))
-	case srv.Status == "needs-auth":
-		parts = append(parts, srv.Transport)
-	}
-	return joinNonEmpty(parts, " · "), false
-}
-
-// mcpStatusText 是状态的说法；认不得的照 Claude Code 的原值。
-func mcpStatusText(status string) string {
-	switch status {
-	case "connected":
-		return locales.McpConnected()
-	case "disabled":
-		return locales.McpDisabled()
-	case "needs-auth":
-		return locales.McpNeedsAuth()
-	case "pending":
-		return locales.McpPending()
-	}
-	return status
-}
-
-// mcpScope 是配置在哪一级的说法；认不得的（启动参数给的这类）照 Claude Code 的原值。
-func mcpScope(scope string) string {
-	switch scope {
-	case "user":
-		return locales.McpScopeUser()
-	case "project":
-		return locales.McpScopeProject()
-	case "local":
-		return locales.McpScopeLocal()
-	case "claudeai":
-		return locales.McpScopeClaudeAi()
-	}
-	return scope
-}
-
-func joinNonEmpty(parts []string, sep string) string {
-	var out []string
-	for _, s := range parts {
-		if s != "" {
-			out = append(out, s)
-		}
-	}
-	return strings.Join(out, sep)
 }
 
 // mcpLoginView 是登录视图：标题和「取消」（回到列表），说明与两个次按钮，要贴网址时一个输入框和「提交」，交回没成的原因在输入框下面；
