@@ -2054,46 +2054,6 @@
         }
       }
     },
-    "用户级": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "User"
-          }
-        }
-      }
-    },
-    "项目级": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Project"
-          }
-        }
-      }
-    },
-    "仅此项目": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This project only"
-          }
-        }
-      }
-    },
-    "claude.ai 连接器": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "claude.ai connector"
-          }
-        }
-      }
-    },
     "所有项目": {
       "localizations": {
         "en": {
@@ -7978,15 +7938,6 @@
     "退出登录": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign Out" } } }
     },
-    "已关闭": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Off" } } }
-    },
-    "连接中": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Connecting" } } }
-    },
-    "Zeta 提供": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Provided by Zeta" } } }
-    },
     "只对这个对话生效；要长期增删服务器去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → Claude Code Settings → MCP servers." } } }
     },
@@ -8016,18 +7967,6 @@
     },
     "复制登录网址": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Sign-In Link" } } }
-    },
-    "已连接 · %lld 个工具": {
-      "localizations": {
-        "en": {
-          "variations": {
-            "plural": {
-              "one": { "stringUnit": { "state": "translated", "value": "Connected · %lld tool" } },
-              "other": { "stringUnit": { "state": "translated", "value": "Connected · %lld tools" } }
-            }
-          }
-        }
-      }
     }
   }
 }

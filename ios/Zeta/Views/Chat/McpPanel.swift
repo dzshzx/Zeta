@@ -61,8 +61,8 @@ struct McpPanelSheet: View {
             if servers.isEmpty {
                 Section { Text("这个对话没有连着 MCP 服务器").foregroundStyle(.secondary) }
             }
-            let own = servers.filter { !$0.builtIn }
-            let builtIn = servers.filter(\.builtIn)
+            let own = servers.filter { $0.builtin != true }
+            let builtIn = servers.filter { $0.builtin == true }
             if !own.isEmpty {
                 Section { ForEach(own) { row($0) } }
             }
@@ -75,7 +75,8 @@ struct McpPanelSheet: View {
     private func row(_ server: ConvMcpServer) -> some View {
         McpServerRow(
             server: server, problem: rowProblems[server.name], working: working == server.name,
-            locked: working != nil || loading, act: { act(server, $0) })
+            locked: working != nil || loading, act: { act(server.name, $0) },
+            login: { run(server.name) { try await startLogin(server.name) } })
     }
 
     private func load() async {
@@ -91,20 +92,22 @@ struct McpPanelSheet: View {
         }
     }
 
-    private func act(_ server: ConvMcpServer, _ action: McpAction) {
-        let name = server.name
+    private func act(_ name: String, _ action: McpAction) {
+        run(name) {
+            let (method, params) = action.request(name)
+            let status = try await model.request(method, params, as: ConvMcpStatus.self)
+            servers = status.servers ?? []
+        }
+    }
+
+    /// 对一行做件事：做的时候别的操作都禁用，没成的原因显示在那一行下面。
+    private func run(_ name: String, _ work: @escaping @MainActor () async throws -> Void) {
         working = name
         rowProblems[name] = nil
         Task {
             defer { working = nil }
             do {
-                if case .login = action {
-                    try await startLogin(name)
-                    return
-                }
-                let (method, params) = action.request(name)
-                let status = try await model.request(method, params, as: ConvMcpStatus.self)
-                servers = status.servers ?? []
+                try await work()
             } catch {
                 rowProblems[name] = error.localizedDescription
             }
@@ -133,34 +136,34 @@ struct McpPanelSheet: View {
     }
 }
 
-/// 一行右边能做的事。
+/// 开关、重连、退出登录（登录另走 startLogin，要换成登录视图）。
 enum McpAction {
-    case toggle(Bool), reconnect, login, logout
+    case toggle(Bool), reconnect, logout
 
     func request(_ name: String) -> (String, [String: any Sendable]) {
         switch self {
         case .toggle(let enabled): ("chat.mcp_toggle", ["name": name, "enabled": enabled])
         case .reconnect: ("chat.mcp_reconnect", ["name": name])
-        case .login: ("chat.mcp_login", ["name": name])
         case .logout: ("chat.mcp_logout", ["name": name])
         }
     }
 }
 
-/// 一台服务器：状态点、名字、下一行小字，右边按状态一个操作（Zeta 自己挂的不给操作）。
+/// 一台服务器：状态点、名字、下一行小字，右边是核心给的操作（Zeta 自己挂的核心不给）。
 private struct McpServerRow: View {
     let server: ConvMcpServer
     let problem: String?
     let working: Bool
     let locked: Bool
     let act: (McpAction) -> Void
+    let login: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
             Circle().fill(dotColor).frame(width: 8, height: 8)
             VStack(alignment: .leading, spacing: 2) {
                 Text(server.name).font(.body.weight(.medium))
-                Text(subtitle)
+                Text(server.summary)
                     .font(.caption)
                     .foregroundStyle(server.status == "failed" ? Color.red : Color.secondary)
                     .lineLimit(4)
@@ -171,34 +174,29 @@ private struct McpServerRow: View {
             Spacer(minLength: 8)
             if working {
                 ProgressView()
-            } else if !server.builtIn {
+            } else {
                 action.disabled(locked)
             }
         }
         .contextMenu {
-            if canLogout {
+            if server.canLogout == true {
                 Button("退出登录", systemImage: "rectangle.portrait.and.arrow.right") { act(.logout) }
                     .disabled(locked)
             }
         }
     }
 
-    /// 退出登录只给连着的远程服务器（http、sse）。
-    private var canLogout: Bool {
-        !server.builtIn && server.status == "connected" && ["http", "sse"].contains(server.transport ?? "")
-    }
-
     @ViewBuilder
     private var action: some View {
-        switch server.status {
-        case "connected", "disabled":
+        switch server.action {
+        case "toggle":
             Toggle("启用", isOn: Binding(get: { server.status == "connected" }, set: { act(.toggle($0)) }))
                 .labelsHidden()
-        case "needs-auth":
-            Button("登录") { act(.login) }
+        case "login":
+            Button("登录", action: login)
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-        case "failed":
+        case "reconnect":
             Button("重连") { act(.reconnect) }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
@@ -213,46 +211,6 @@ private struct McpServerRow: View {
         case "needs-auth": .orange
         case "failed": .red
         default: .gray
-        }
-    }
-
-    private var subtitle: String {
-        if server.builtIn {
-            return [McpPanelLabels.status(server), String(localized: "Zeta 提供")].joined(separator: " · ")
-        }
-        if server.status == "failed", let error = server.error, !error.isEmpty {
-            return error
-        }
-        var parts = [McpPanelLabels.status(server)]
-        if server.status == "needs-auth" {
-            parts.append(McpLabels.type(server.transport ?? ""))
-        } else if server.status != "pending" {
-            parts.append(McpPanelLabels.scope(server.scope ?? ""))
-        }
-        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-}
-
-enum McpPanelLabels {
-    /// 配置在哪一级，叫法同另两端的 MCP 面板（配置页的 McpLabels.scope 是那一页自己的说法）；认不得的照原值。
-    static func scope(_ scope: String) -> String {
-        switch scope {
-        case "user": String(localized: "用户级")
-        case "project": String(localized: "项目级")
-        case "local": String(localized: "仅此项目")
-        case "claudeai": String(localized: "claude.ai 连接器")
-        default: scope
-        }
-    }
-
-    static func status(_ server: ConvMcpServer) -> String {
-        switch server.status {
-        case "connected": String(localized: "已连接 · \(server.tools?.count ?? 0) 个工具")
-        case "disabled": String(localized: "已关闭")
-        case "needs-auth": String(localized: "需要登录")
-        case "failed": String(localized: "出错")
-        case "pending": String(localized: "连接中")
-        default: server.status
         }
     }
 }

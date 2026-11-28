@@ -11,7 +11,7 @@ import (
 // 面板的几个请求转给聊天页对话的 conv.mcp_*，参数照传、结果原样交回；核心答的出错原样成了 error。
 func TestMCPPanelRoutes(t *testing.T) {
 	x := openComposer(t, t.TempDir())
-	const servers = `{"servers":[{"name":"github","status":"connected","transport":"http","scope":"user","tools":["a","b"]}]}`
+	const servers = `{"servers":[{"name":"github","status":"connected","action":"toggle","can_logout":true,"summary":"已连接 · 2 个工具"}]}`
 	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
 		x.mu.Lock()
 		x.calls = append(x.calls, req)
@@ -30,7 +30,8 @@ func TestMCPPanelRoutes(t *testing.T) {
 	})
 
 	st := call[coreapi.MCPStatus](t, x.c, "chat.mcp_status", nil)
-	if len(st.Servers) != 1 || st.Servers[0].Name != "github" || len(st.Servers[0].Tools) != 2 {
+	if len(st.Servers) != 1 || st.Servers[0].Name != "github" || st.Servers[0].Action != coreapi.MCPActionToggle ||
+		!st.Servers[0].CanLogout || st.Servers[0].Summary != "已连接 · 2 个工具" {
 		t.Fatalf("chat.mcp_status: %+v", st)
 	}
 	call[coreapi.MCPStatus](t, x.c, "chat.mcp_toggle", map[string]any{"name": "github", "enabled": false})
