@@ -226,10 +226,7 @@ internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
                 PreferenceGroup(title = Strings.aboutRepoFiles()) {
                     item {
                         TextBlock(
-                            component.files.map {
-                                it.removePrefix(ThirdParty.APP_SOURCES)
-                                    .removePrefix(ThirdParty.SHARED_SOURCES)
-                            },
+                            component.files.map { it.removePrefix(ThirdParty.APP_SOURCES) },
                         )
                     }
                 }

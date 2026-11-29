@@ -251,9 +251,9 @@ goPrograms.forEach { (name, task) ->
 val clientModule: Directory = rootProject.layout.projectDirectory.dir("client")
 
 /**
- * 直连远程主机的 zeta-ssh（仓根 client/cmd/zeta-ssh，见 shared 的 core/ssh/SshLinks.kt）：应用自己起它，所以编成
- * android/arm64、当原生库 lib/arm64-v8a/libzeta_ssh.so 打进包里，装好后在 nativeLibraryDir 里能执行（应用自己的数据目录不许执行程序）。
- * zetaSshHost 编一份这台机器的，给单元测试起。源码是 client/ 模块，testdata 是指向 helper/ 的链接，不算。
+ * 直连远程主机的 zeta-ssh（仓根 client/cmd/zeta-ssh，见 core/ssh/SshLinks.kt）：应用自己起它，所以编成 android/arm64、当原生库
+ * lib/arm64-v8a/libzeta_ssh.so 打进包里，装好后在 nativeLibraryDir 里能执行（应用自己的数据目录不许执行程序）。 zetaSshHost
+ * 编一份这台机器的，给单元测试起。源码是 client/ 模块，testdata 是指向 helper/ 的链接，不算。
  */
 fun GoProgramTask.configureZetaSsh(target: String, path: String, dir: String) {
     pkg.set("./cmd/zeta-ssh")
@@ -476,7 +476,6 @@ androidComponents {
 }
 
 dependencies {
-    implementation(project(":shared"))
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
     implementation(libs.miuix.icons)
@@ -566,9 +565,9 @@ androidComponents {
 }
 
 /**
- * 文字表（docs/i18n.md）放进包里：[catalogs] 的每个目录里的 <语言>.json 放成 Java 资源 locales/<名字>/<语言>.json，shared 的
- * Catalog 经类加载器读。两份文字表的文件同名（zh-Hans.json、en.json），所以按名字分目录放，不能把两个目录直接设成资源目录。用 Java 资源而不用
- * assets：读它不要 Context，不带 Robolectric 的单元测试里也读得到（类路径上有）。
+ * 文字表（docs/i18n.md）放进包里：[catalogs] 的每个目录里的 <语言>.json 放成 Java 资源 locales/<名字>/<语言>.json， Catalog
+ * 经类加载器读。两份文字表的文件同名（zh-Hans.json、en.json），所以按名字分目录放，不能把两个目录直接设成资源目录。用 Java 资源而不用 assets：读它不要
+ * Context，不带 Robolectric 的单元测试里也读得到（类路径上有）。
  */
 abstract class CatalogResourcesTask : DefaultTask() {
     /** 名字 → 文字表目录（只取其中的 .json；Go 代码等别的文件不放进去）。 */

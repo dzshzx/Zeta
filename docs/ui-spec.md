@@ -1,12 +1,10 @@
 # Android 端界面规范（现行审计）
 
-本文档记录 Zeta Android 端（`app/` 与 `shared/` 下的 `ui/`、`assistant/`、`ui/overlay/`，不含 `windows/` 与 `ios/`）的现行清单、设计数值、动画、交互与图标。Miuix 自带的组件样式、配色、字号均用 Miuix 默认，本文仅记 Zeta 自行定义或偏离默认的部分；代码里尚未统一的分歧收在文末「六、不一致与待确认」，待产品定夺。
+本文档记录 Zeta Android 端（`app/` 下的 `ui/`、`assistant/`、`ui/overlay/`，不含 `windows/` 与 `ios/`）的现行清单、设计数值、动画、交互与图标。Miuix 自带的组件样式、配色、字号均用 Miuix 默认，本文仅记 Zeta 自行定义或偏离默认的部分；代码里尚未统一的分歧收在文末「六、不一致与待确认」，待产品定夺。
 
 路径简写：
 
 - `app/` = `app/src/main/kotlin/com/dzshzx/zeta/`
-- `shared/` = `shared/src/commonMain/kotlin/com/dzshzx/zeta/`
-- `shared-android/` = `shared/src/androidMain/kotlin/com/dzshzx/zeta/`
 
 已有规范（本文引用，不重复）：
 
@@ -22,7 +20,7 @@
 
 | 入口 | 组成 | 位置 |
 |---|---|---|
-| `MainActivity` | `ConversationSidePaneScaffold` + `SessionPane`（侧栏）+ `ChatScreen`（主对话）+ `PageStackHost`（滑入子页栈）+ `IntakeChooser`（跨应用分享弹窗） | `app/ui/MainActivity.kt:57,208`、`shared/ui/pane/SessionPane.kt:150`、`shared/ui/chat/ChatScreen.kt:152` |
+| `MainActivity` | `ConversationSidePaneScaffold` + `SessionPane`（侧栏）+ `ChatScreen`（主对话）+ `PageStackHost`（滑入子页栈）+ `IntakeChooser`（跨应用分享弹窗） | `app/ui/MainActivity.kt:57,208`、`app/ui/pane/SessionPane.kt:150`、`app/ui/chat/ChatScreen.kt:152` |
 | `BrowserActivity` | 内置 WebView 浏览器 `BrowserScreen`（透明悬浮顶栏/底栏、前进后退、地址栏、接管帧） | `app/ui/browser/BrowserActivity.kt:103,141` |
 | `AssistantActivity` | 透明背景助理浮窗 `AssistantScreen`（边缘流光 + 空闲胶囊/建议问题 + 回复抽屉 + 输入栏）；`ZetaVoiceInteractionSession` 设 `setUiEnabled(false)` 后拉起本 Activity | `app/assistant/AssistantActivity.kt:59`、`app/assistant/AssistantPanel.kt:177`、`app/assistant/ZetaVoiceInteraction.kt:48` |
 
@@ -30,7 +28,7 @@
 
 ### 1.2 `PageStack` 各层（`AppPage`，10 层）
 
-定义见 `shared/ui/PageStack.kt:24-53`，分发见 `app/ui/MainActivity.kt:286-342`。
+定义见 `app/ui/PageStack.kt:24-53`，分发见 `app/ui/MainActivity.kt:286-342`。
 
 | 层级 | 页面 | 嵌套子页 | 位置 |
 |---|---|---|---|
@@ -41,13 +39,13 @@
 | `DiskImage` | `DiskImageScreen` | — | `app/ui/setup/DiskImageScreen.kt:43` |
 | `Install` | `EnvInstallScreen` | `LoginScreen(AGY)` | `app/ui/setup/SetupScreens.kt:525` |
 | `Login` | `LoginScreen` | — | `app/ui/setup/SetupScreens.kt:735` |
-| `RemoteHosts` | `RemoteHostsScreen` | `SshConfigHostsScreen`、`RemoteHostScreen` | `shared/ui/setup/RemoteHostsScreen.kt:65,363,422` |
-| `Tasks` | `BackgroundTasksScreen` | `TaskPage`、`SubagentScreen` | `shared/ui/tasks/BackgroundTasksScreen.kt:128,181,260` |
-| `Subagent` | `SubagentScreen` | 可递归滑入更深层 `SubagentScreen` | `shared/ui/chat/SubagentScreen.kt:70,130` |
+| `RemoteHosts` | `RemoteHostsScreen` | `SshConfigHostsScreen`、`RemoteHostScreen` | `app/ui/setup/RemoteHostsScreen.kt:65,363,422` |
+| `Tasks` | `BackgroundTasksScreen` | `TaskPage`、`SubagentScreen` | `app/ui/tasks/BackgroundTasksScreen.kt:128,181,260` |
+| `Subagent` | `SubagentScreen` | 可递归滑入更深层 `SubagentScreen` | `app/ui/chat/SubagentScreen.kt:70,130` |
 
 ### 1.3 `SettingsSubPage` 各子页（12 页）
 
-定义见 `shared/ui/settings/SettingsSubPages.kt:7-20`。
+定义见 `app/ui/settings/SettingsSubPages.kt:7-20`。
 
 | 子页 | 组件 | 嵌套子页 | 位置 |
 |---|---|---|---|
@@ -58,7 +56,7 @@
 | `Storage` | `StorageScreen` | `ProjectSessionsScreen` | `app/ui/settings/StorageScreen.kt:104,455` |
 | `Assistant` | `AssistantSettingsScreen` | — | `app/ui/settings/AssistantSettings.kt:77` |
 | `Backup` | `SettingsBackupScreen` | — | `app/ui/settings/SettingsBackupScreen.kt:128` |
-| `RemoteHosts` | `RemoteHostsScreen` | `SshConfigHostsScreen`、`RemoteHostScreen` | `shared/ui/setup/RemoteHostsScreen.kt:65,363,422` |
+| `RemoteHosts` | `RemoteHostsScreen` | `SshConfigHostsScreen`、`RemoteHostScreen` | `app/ui/setup/RemoteHostsScreen.kt:65,363,422` |
 | `License` | `LicenseScreen` | — | `app/ui/settings/AboutScreens.kt:107` |
 | `OpenSource` | `OpenSourceScreen` | `ComponentScreen` | `app/ui/settings/AboutScreens.kt:122,177` |
 | `Credits` | `CreditsScreen` | — | `app/ui/settings/AboutScreens.kt:251` |
@@ -66,7 +64,7 @@
 
 ### 1.4 宿主配置页 `HostPage`（13 页）
 
-由 `LocalHostScreen`（`app/ui/settings/HostSettingsScreen.kt:276`）或 `RemoteHostScreen`（`shared/ui/setup/RemoteHostsScreen.kt:422`）承载，`HostPage` 定义见 `app/ui/settings/HostSettingsScreen.kt:44-136`。
+由 `LocalHostScreen`（`app/ui/settings/HostSettingsScreen.kt:276`）或 `RemoteHostScreen`（`app/ui/setup/RemoteHostsScreen.kt:422`）承载，`HostPage` 定义见 `app/ui/settings/HostSettingsScreen.kt:44-136`。
 
 | 子页 | 组件 | 嵌套子页 | 位置 |
 |---|---|---|---|
@@ -88,20 +86,20 @@
 
 | 类别 | 组件/场景 | 位置 |
 |---|---|---|
-| `WindowDialog` | `IntakeChooser`（接收系统分享内容选目标会话） | `shared/ui/chat/IntakeSink.kt:266` |
-| 全屏 Compose `Dialog` | `ImageViewer`（图片查看器）、`AgentDisplayViewer`（后台虚拟屏全屏查看） | `shared/ui/chat/ImageViewer.kt:134`、`app/ui/chat/AgentDisplayView.kt:127` |
-| 自定义 `PageDialog`（5 个） | `ToolSheet`（工具审批）、`PlanSheet`（计划审批）、`QuestionSheet`（问答表单）、`ElicitationSheet`（MCP 表单）、`ModelPicker`（中转站模型选择） | `shared/ui/chat/PromptSheet.kt:90,165,285`、`shared/ui/chat/ElicitationSheet.kt:63`、`app/ui/settings/RelayScreen.kt:340` |
-| 标准 `ConfirmDialog` / `NoticeDialog` / `TextInputDialog` | 覆盖对话（重命名、清空、附件路径、快捷词、分支）、侧栏（删会话、多选删、重命名、导出）、任务页、浏览器、设置/设备（含 `DeviceNameDialog` `shared/ui/settings/SettingsRows.kt:78`）、Linux/配置页（含 12 处复用 `ConfigNoticeDialog` `app/ui/setup/ClaudeConfigScreens.kt:103`） | 封装见 `shared/ui/components/miuix/Dialogs.kt` |
+| `WindowDialog` | `IntakeChooser`（接收系统分享内容选目标会话） | `app/ui/chat/IntakeSink.kt:266` |
+| 全屏 Compose `Dialog` | `ImageViewer`（图片查看器）、`AgentDisplayViewer`（后台虚拟屏全屏查看） | `app/ui/chat/ImageViewer.kt:134`、`app/ui/chat/AgentDisplayView.kt:127` |
+| 自定义 `PageDialog`（5 个） | `ToolSheet`（工具审批）、`PlanSheet`（计划审批）、`QuestionSheet`（问答表单）、`ElicitationSheet`（MCP 表单）、`ModelPicker`（中转站模型选择） | `app/ui/chat/PromptSheet.kt:90,165,285`、`app/ui/chat/ElicitationSheet.kt:63`、`app/ui/settings/RelayScreen.kt:340` |
+| 标准 `ConfirmDialog` / `NoticeDialog` / `TextInputDialog` | 覆盖对话（重命名、清空、附件路径、快捷词、分支）、侧栏（删会话、多选删、重命名、导出）、任务页、浏览器、设置/设备（含 `DeviceNameDialog` `app/ui/settings/SettingsRows.kt:78`）、Linux/配置页（含 12 处复用 `ConfigNoticeDialog` `app/ui/setup/ClaudeConfigScreens.kt:103`） | 封装见 `app/ui/components/miuix/Dialogs.kt` |
 
 ### 1.6 菜单与弹层
 
 | 类别 | 使用处 | 位置 |
 |---|---|---|
-| 顶栏/底栏/锚点 `GlassMenu`（10 处） | 对话标题/工具模型切换、对话更多菜单、宿主切换、会话排序、输入框附件/常用语、输入框权限模式、用量面板、浏览器更多菜单、Linux 文件快捷跳转与操作 | `shared/ui/chat/ChatScreen.kt:1075,1134,1181`、`shared/ui/pane/HostSwitcher.kt:90`、`shared/ui/pane/SessionSortButton.kt:42`、`shared/ui/chat/Composer.kt:241,829`、`shared/ui/chat/UsageControls.kt:103`、`app/ui/browser/BrowserActivity.kt:260`、`app/ui/setup/LinuxFilesScreen.kt:327,371` |
-| 行内更多 `RowMoreMenu`（4 处） | 常用语、Skills、AGY 插件、AGY Hooks | `shared/ui/chat/SavedPromptsUi.kt:319`、`app/ui/setup/ClaudeSkillsScreen.kt:362`、`app/ui/setup/AgyPluginsScreen.kt:154`、`app/ui/setup/AgyHooksScreen.kt:178` |
-| 长按菜单 `LongPressMenu`（4 处） | 用户消息、助手消息、侧栏会话行、Linux 文件行 | `shared/ui/chat/ChatItems.kt:154,283`、`shared/ui/pane/SessionPane.kt:1186`、`app/ui/setup/LinuxFilesScreen.kt:613` |
-| 设置下拉 | `DropdownPreference` / `DropdownValuePreference`（含 `FollowDropdownPreference`、`AgyDropdown`） | `shared/ui/components/miuix/PreferenceGroup.kt`、`app/ui/settings/FollowPreferences.kt:25`、`app/ui/setup/AgySettingsScreen.kt:259` |
-| 浮层提示 / 内联候选 | `BarTooltip`（底栏长按提示）、`SlashSuggestions`（斜杠命令候选） | `shared/ui/chat/BarButtons.kt:145`、`shared/ui/chat/Composer.kt:330` |
+| 顶栏/底栏/锚点 `GlassMenu`（10 处） | 对话标题/工具模型切换、对话更多菜单、宿主切换、会话排序、输入框附件/常用语、输入框权限模式、用量面板、浏览器更多菜单、Linux 文件快捷跳转与操作 | `app/ui/chat/ChatScreen.kt:1075,1134,1181`、`app/ui/pane/HostSwitcher.kt:90`、`app/ui/pane/SessionSortButton.kt:42`、`app/ui/chat/Composer.kt:241,829`、`app/ui/chat/UsageControls.kt:103`、`app/ui/browser/BrowserActivity.kt:260`、`app/ui/setup/LinuxFilesScreen.kt:327,371` |
+| 行内更多 `RowMoreMenu`（4 处） | 常用语、Skills、AGY 插件、AGY Hooks | `app/ui/chat/SavedPromptsUi.kt:319`、`app/ui/setup/ClaudeSkillsScreen.kt:362`、`app/ui/setup/AgyPluginsScreen.kt:154`、`app/ui/setup/AgyHooksScreen.kt:178` |
+| 长按菜单 `LongPressMenu`（4 处） | 用户消息、助手消息、侧栏会话行、Linux 文件行 | `app/ui/chat/ChatItems.kt:154,283`、`app/ui/pane/SessionPane.kt:1186`、`app/ui/setup/LinuxFilesScreen.kt:613` |
+| 设置下拉 | `DropdownPreference` / `DropdownValuePreference`（含 `FollowDropdownPreference`、`AgyDropdown`） | `app/ui/components/miuix/PreferenceGroup.kt`、`app/ui/settings/FollowPreferences.kt:25`、`app/ui/setup/AgySettingsScreen.kt:259` |
+| 浮层提示 / 内联候选 | `BarTooltip`（底栏长按提示）、`SlashSuggestions`（斜杠命令候选） | `app/ui/chat/BarButtons.kt:145`、`app/ui/chat/Composer.kt:330` |
 
 ### 1.7 悬浮层窗口与助理浮窗
 
@@ -118,10 +116,10 @@
 
 ### 1.8 `ui/components` 共用件与布局/主题入口
 
-- `shared/ui/components/miuix/`（18 个文件）：除 `FolderPicker.kt`（目录选择器）外，其余 17 个文件职责与约束见 `docs/ui.md`。
-- `shared/ui/components/`（11 个文件）：`BackHandler`、`ConversationPaneMotion`、`ConversationPaneState`、`ConversationSidePaneScaffold`、`Fold`、`IndicatorClock`、`LocalHub`、`MonoFont`、`Remembered`、`SlideInPage`、`ZetaColors`。
+- `app/ui/components/miuix/`（18 个文件）：除 `FolderPicker.kt`（目录选择器）外，其余 17 个文件职责与约束见 `docs/ui.md`。
+- `app/ui/components/`（11 个文件）：`BackHandler`、`ConversationPaneMotion`、`ConversationPaneState`、`ConversationSidePaneScaffold`、`Fold`、`IndicatorClock`、`LocalHub`、`MonoFont`、`Remembered`、`SlideInPage`、`ZetaColors`。
 - `app/ui/components/`（2 个文件）：`AndroidFonts.kt`（MiSans 字体加载，**需真机确认**）、`LiveFrames.kt`（后台虚拟屏实时帧渲染，**需真机确认**）。
-- 设计基座：`shared/ui/layout/AdaptivePageLayout.kt`、`app/ui/app/ZetaTheme.kt`、`app/ui/app/Appearance.kt`。
+- 设计基座：`app/ui/layout/AdaptivePageLayout.kt`、`app/ui/app/ZetaTheme.kt`、`app/ui/app/Appearance.kt`。
 
 ---
 
@@ -136,39 +134,39 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 项目 | 现行值 | 说明 | 位置 |
 |---|---|---|---|
 | 界面缩放（DisplayScale） | `0.8f`–`1.1f`（步进由设置页提供） | 仅作用于 Activity 内 `ZetaTheme`；悬浮窗读取 `LocalPlatformDensity` 不受缩放影响 | `app/ui/app/Appearance.kt:3-8`、`app/ui/app/ZetaTheme.kt:35-91`、`app/ui/app/ZetaTheme.kt:69-72` |
-| 宽屏断点 / 内容最大宽度 | `600.dp` / `800.dp` | 大屏居中限宽 | `shared/ui/layout/AdaptivePageLayout.kt:17-18` |
-| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 共用无状态触发件 `DropdownPill`，按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `shared/ui/components/miuix/Menus.kt`、`shared/ui/chat/ChatScreen.kt`、`shared/ui/pane/HostSwitcher.kt` |
-| 底栏渐进毛玻璃（`bottomBarGlass`） | 混合强度 `20%`、曲线 `0.25f`、渐变遮罩 `0% / 5% / 16% / 32% / 44% / 50%` | **需真机确认**；未开毛玻璃时回退半透明底色 | `shared/ui/components/miuix/MiuixBlur.kt:80-108` |
-| 图片查看器底栏回退透明度 | `0.7f`（`70%`） | 无毛玻璃时使用 | `shared/ui/chat/ImageViewer.kt:101` |
+| 宽屏断点 / 内容最大宽度 | `600.dp` / `800.dp` | 大屏居中限宽 | `app/ui/layout/AdaptivePageLayout.kt:17-18` |
+| 空对话胶囊与层级 | 高度 `38.dp`、底色 `colors.fill4`、下拉箭头 `14.dp` | 共用无状态触发件 `DropdownPill`，按 `机器 > Agent·模型 > 目录` 排布：顶栏放 `HostSwitcher`（单设备自动隐藏），中央放 `AgentModelPill`（`✨ Agent · 模型 ⌄`）与底部路径行（末尾 `12.dp` 淡色 `MiuixIcons.Edit`） | `app/ui/components/miuix/Menus.kt`、`app/ui/chat/ChatScreen.kt`、`app/ui/pane/HostSwitcher.kt` |
+| 底栏渐进毛玻璃（`bottomBarGlass`） | 混合强度 `20%`、曲线 `0.25f`、渐变遮罩 `0% / 5% / 16% / 32% / 44% / 50%` | **需真机确认**；未开毛玻璃时回退半透明底色 | `app/ui/components/miuix/MiuixBlur.kt:80-108` |
+| 图片查看器底栏回退透明度 | `0.7f`（`70%`） | 无毛玻璃时使用 | `app/ui/chat/ImageViewer.kt:101` |
 | 悬浮窗特性开关 | 强制关闭 `LocalSquircleEnabled` 与 `LocalMiuixBlurEnabled` | 规避无障碍浮窗层渲染与性能问题（**需真机确认**） | `app/ui/overlay/OverlayWindow.kt:65-68` |
 
 ### 2.2 圆角：`ZetaCorner` 实际用法与绕过清单
 
-`ZetaCorner` 定义在 `shared/ui/components/miuix/SquircleShape.kt:35-43`（平滑圆角形态 **需真机确认**）。
+`ZetaCorner` 定义在 `app/ui/components/miuix/SquircleShape.kt:35-43`（平滑圆角形态 **需真机确认**）。
 
 | 档位 | 数值 | 实际引用次数 | 使用位置 |
 |---|---|---|---|
 | `ZetaCorner.XS` | `4.dp` | 1 | `app/ui/chat/AgentDisplayView.kt:84` |
 | `ZetaCorner.S` | `8.dp` | 0 | 未使用（同类场景多写死 `8.dp`） |
-| `ZetaCorner.M` | `12.dp` | 4 | `shared/ui/chat/ChatScreen.kt:1040`、`shared/ui/chat/Composer.kt:353,509`、`shared/ui/chat/PromptSheet.kt:229` |
+| `ZetaCorner.M` | `12.dp` | 4 | `app/ui/chat/ChatScreen.kt:1040`、`app/ui/chat/Composer.kt:353,509`、`app/ui/chat/PromptSheet.kt:229` |
 | `ZetaCorner.L` | `16.dp` | 2 | `app/ui/chat/AgentDisplayView.kt:167,171` |
-| `ZetaCorner.XL` | `20.dp` | 5（含 1 别名 `ChatStripCorner`） | `shared/ui/chat/Composer.kt:135`、`app/ui/chat/AgentDisplayView.kt:67`、`shared/ui/chat/MessageActions.kt:275`、`shared/ui/chat/QueueStrip.kt:65`、`shared/ui/chat/TodoStrip.kt:80` |
-| `ZetaCorner.XXL` | `24.dp` | 3（含 1 别名 `ChatPanelCorner`） | `shared/ui/chat/Composer.kt:132,190`、`shared/ui/chat/ExternalSessionNotice.kt:125` |
+| `ZetaCorner.XL` | `20.dp` | 5（含 1 别名 `ChatStripCorner`） | `app/ui/chat/Composer.kt:135`、`app/ui/chat/AgentDisplayView.kt:67`、`app/ui/chat/MessageActions.kt:275`、`app/ui/chat/QueueStrip.kt:65`、`app/ui/chat/TodoStrip.kt:80` |
+| `ZetaCorner.XXL` | `24.dp` | 3（含 1 别名 `ChatPanelCorner`） | `app/ui/chat/Composer.kt:132,190`、`app/ui/chat/ExternalSessionNotice.kt:125` |
 | `ZetaCorner.XXXXL` | `32.dp` | 0 | 未使用（助理抽屉顶角写死 `32.dp`） |
 
 绕过 `ZetaCorner` 直接写死的圆角（Miuix 常量复用见 `CardListSegment.kt:44-45`、`ResultCard.kt:480`、`CompactButton.kt:57,71`，不计入绕过）：
 
 | 圆角数值 | 出现次数 | 位置与用途 |
 |---|---|---|
-| `1.dp` / `2.dp` / `3.dp` | 6 | Markdown 分割线/引用条/进度条（`shared/ui/markdown/MarkdownContent.kt:692,379-380`、`shared/ui/chat/UsageControls.kt:330,336`）、微缩镜高亮条（`app/ui/overlay/AgentDisplayStage.kt:158`） |
-| `5.dp` / `6.dp` | 4 | 行内标签/徽章（`app/assistant/AssistantReply.kt:298`、`shared/ui/pane/SessionPane.kt:1330`）、`LensCorner`（`app/ui/overlay/AgentDisplayStage.kt:523`）、队列项（`shared/ui/chat/QueueStrip.kt:198`） |
-| `8.dp` | 5 | 助理附件、代码/差异卡片内块、队列提示、侧栏徽标（`app/assistant/AssistantReply.kt:373`、`shared/ui/chat/ChatItems.kt:742`、`shared/ui/chat/FileChangeCard.kt:103`、`shared/ui/chat/QueueStrip.kt:125`、`shared/ui/pane/SessionPane.kt:793`） |
-| `10.dp` | 4 | 工具输出块、文件差异、目录选择器、Markdown 代码块（`shared/ui/chat/ChatItems.kt:809`、`shared/ui/chat/FileChangeCard.kt:187`、`shared/ui/components/miuix/FolderPicker.kt:33`、`shared/ui/markdown/MarkdownContent.kt:381-382`） |
-| `12.dp` | 3 | 助理回复内卡片、对话图片缩略图、常用语条（`app/assistant/AssistantReply.kt:271`、`shared/ui/chat/ChatImage.kt:272`、`shared/ui/chat/SavedPromptsUi.kt:285`） |
-| `14.dp` | 6 | 助理用户气泡（`14.dp / 14.dp / 4.dp / 14.dp`，`app/assistant/AssistantReply.kt:234`）、胶囊输入区（`app/ui/overlay/StatusCapsule.kt:709`）、图片占位/预览（`shared/ui/chat/ChatImage.kt:62,155`）、消息内块（`shared/ui/chat/ChatItems.kt:489`）、任务卡片（`shared/ui/tasks/BackgroundTasksScreen.kt:603`） |
-| `16.dp` | 3 | 助理问题卡（`app/assistant/AssistantPanel.kt:797`）、`WorkCardShape`（`shared/ui/chat/ChatItems.kt:100`）、侧栏选中行（`shared/ui/pane/SessionPane.kt:1176`） |
-| `18.dp` | 2 | 虚拟屏预览外框（`app/ui/overlay/AgentDisplayStage.kt:524`）、后台任务悬浮条（`shared/ui/tasks/BackgroundTasksScreen.kt:535`） |
-| `22.dp` | 2 | 主对话用户气泡（`22.dp / 22.dp / 4.dp / 22.dp`，`shared/ui/chat/ChatItems.kt:98`）、胶囊展开外框（`app/ui/overlay/StatusCapsule.kt:753`） |
+| `1.dp` / `2.dp` / `3.dp` | 6 | Markdown 分割线/引用条/进度条（`app/ui/markdown/MarkdownContent.kt:692,379-380`、`app/ui/chat/UsageControls.kt:330,336`）、微缩镜高亮条（`app/ui/overlay/AgentDisplayStage.kt:158`） |
+| `5.dp` / `6.dp` | 4 | 行内标签/徽章（`app/assistant/AssistantReply.kt:298`、`app/ui/pane/SessionPane.kt:1330`）、`LensCorner`（`app/ui/overlay/AgentDisplayStage.kt:523`）、队列项（`app/ui/chat/QueueStrip.kt:198`） |
+| `8.dp` | 5 | 助理附件、代码/差异卡片内块、队列提示、侧栏徽标（`app/assistant/AssistantReply.kt:373`、`app/ui/chat/ChatItems.kt:742`、`app/ui/chat/FileChangeCard.kt:103`、`app/ui/chat/QueueStrip.kt:125`、`app/ui/pane/SessionPane.kt:793`） |
+| `10.dp` | 4 | 工具输出块、文件差异、目录选择器、Markdown 代码块（`app/ui/chat/ChatItems.kt:809`、`app/ui/chat/FileChangeCard.kt:187`、`app/ui/components/miuix/FolderPicker.kt:33`、`app/ui/markdown/MarkdownContent.kt:381-382`） |
+| `12.dp` | 3 | 助理回复内卡片、对话图片缩略图、常用语条（`app/assistant/AssistantReply.kt:271`、`app/ui/chat/ChatImage.kt:272`、`app/ui/chat/SavedPromptsUi.kt:285`） |
+| `14.dp` | 6 | 助理用户气泡（`14.dp / 14.dp / 4.dp / 14.dp`，`app/assistant/AssistantReply.kt:234`）、胶囊输入区（`app/ui/overlay/StatusCapsule.kt:709`）、图片占位/预览（`app/ui/chat/ChatImage.kt:62,155`）、消息内块（`app/ui/chat/ChatItems.kt:489`）、任务卡片（`app/ui/tasks/BackgroundTasksScreen.kt:603`） |
+| `16.dp` | 3 | 助理问题卡（`app/assistant/AssistantPanel.kt:797`）、`WorkCardShape`（`app/ui/chat/ChatItems.kt:100`）、侧栏选中行（`app/ui/pane/SessionPane.kt:1176`） |
+| `18.dp` | 2 | 虚拟屏预览外框（`app/ui/overlay/AgentDisplayStage.kt:524`）、后台任务悬浮条（`app/ui/tasks/BackgroundTasksScreen.kt:535`） |
+| `22.dp` | 2 | 主对话用户气泡（`22.dp / 22.dp / 4.dp / 22.dp`，`app/ui/chat/ChatItems.kt:98`）、胶囊展开外框（`app/ui/overlay/StatusCapsule.kt:753`） |
 | `28.dp` / `32.dp` | 2 | 胶囊大态外框（`app/ui/overlay/StatusCapsule.kt:754`）、助理抽屉顶角（`app/assistant/AssistantPanel.kt:117`） |
 
 ### 2.3 `ZetaColors` 之外写死的 `Color(0x…)`
@@ -177,9 +175,9 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 颜色值（深色 / 浅色） | 用途 | 位置 |
 |---|---|---|
-| `0xFF202634` / `0xFFEEF2FA` | 主对话用户消息气泡底色 | `shared/ui/chat/ChatItems.kt:315` |
-| `0xFF5BC27A` / `0xFF1E8E3E` | Diff 新增行绿色高亮 | `shared/ui/chat/FileChangeCard.kt:543` |
-| `0xFF3482FF`、`0x1F808080` | Markdown 链接蓝、行内代码底色 | `shared/ui/markdown/MarkdownInline.kt:36-37` |
+| `0xFF202634` / `0xFFEEF2FA` | 主对话用户消息气泡底色 | `app/ui/chat/ChatItems.kt:315` |
+| `0xFF5BC27A` / `0xFF1E8E3E` | Diff 新增行绿色高亮 | `app/ui/chat/FileChangeCard.kt:543` |
+| `0xFF3482FF`、`0x1F808080` | Markdown 链接蓝、行内代码底色 | `app/ui/markdown/MarkdownInline.kt:36-37` |
 | `0xFF2879FB` | 无障碍手势指示器默认蓝 | `app/ui/overlay/GestureIndicator.kt:159` |
 | `0xFF17191E` | 助理输入框停止按钮深色态图标色（与 `colors.content` 同值；浅色态切 `Color.White`） | `app/assistant/AssistantComposer.kt:293` |
 
@@ -223,7 +221,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 正文字号、标题字号默认走 Miuix `MiuixTheme.textStyles`（用 Miuix 默认）。显式覆盖分两类：
 
-- Markdown 排版体系（`shared/ui/markdown/MarkdownStyle.kt:146-271`）：按标题层级、正文、代码块、引用与表格独立设定字号与行高。
+- Markdown 排版体系（`app/ui/markdown/MarkdownStyle.kt:146-271`）：按标题层级、正文、代码块、引用与表格独立设定字号与行高。
 - 非 Markdown 零散字号覆盖：存在 `10.5.sp`、`11.sp`、`11.5.sp`、`12.sp`、`12.5.sp`、`13.sp`、`13.5.sp`、`14.sp`、`14.5.sp`、`15.5.sp` 等 0.5sp 步进数值，集中于助理浮窗、胶囊状态条、代码差异卡与侧栏标签。
 
 ---
@@ -236,13 +234,13 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 组件 | 时钟机制 | 帧率/周期 | 绘制阶段读取 | 位置 |
 |---|---|---|---|---|
-| `TypingIndicator` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是（`drawWithCache`/`Canvas`） | `shared/ui/chat/ChatItems.kt:465,476` |
-| `PulsingText` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `shared/ui/chat/ChatItems.kt:871,880` |
-| `SessionStatusLabel.StatusMark` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `shared/ui/pane/SessionStatusLabel.kt:85,106` |
-| `BackgroundTaskStrip` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `shared/ui/tasks/BackgroundTasksScreen.kt:529,544` |
+| `TypingIndicator` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是（`drawWithCache`/`Canvas`） | `app/ui/chat/ChatItems.kt:465,476` |
+| `PulsingText` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/chat/ChatItems.kt:871,880` |
+| `SessionStatusLabel.StatusMark` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/pane/SessionStatusLabel.kt:85,106` |
+| `BackgroundTaskStrip` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/tasks/BackgroundTasksScreen.kt:529,544` |
 | `StatusCapsule.PhaseIndicator` | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是 | `app/ui/overlay/StatusCapsule.kt:561,564,577` |
 | `EdgeGlow`（手机控制流光） | `rememberIndicatorClock()` | `20 fps`（`50 ms` 步进） | 是（**需真机确认**） | `app/ui/overlay/EdgeGlow.kt:69,154` |
-| `SmoothTextRevealCoordinator` | 独立帧步进（仅积压时运行） | `42 ms`（约 `20 fps`） | 是 | `shared/ui/markdown/SmoothTextReveal.kt:159-163,638` |
+| `SmoothTextRevealCoordinator` | 独立帧步进（仅积压时运行） | `42 ms`（约 `20 fps`） | 是 | `app/ui/markdown/SmoothTextReveal.kt:159-163,638` |
 | 短时加载 `InfiniteProgressIndicator`（12 处） | Miuix 内置 | 用 Miuix 默认 | 用 Miuix 默认；尺寸分 `16.dp`（1 处：`EarlierHistory.kt:91`）、`20.dp`（8 处）、`24.dp`（2 处：`ClaudeConfigScreens.kt:370`、`LinuxFilesScreen.kt:699`）、未传默认（1 处：`InputRows.kt:76`） | 见左侧及 `StorageScreen.kt:343,434,529`、`UpdateScreens.kt:63`、`ClaudeConfigScreens.kt:128`、`ClaudeSkillsScreen.kt:259,394`、`DiskImageScreen.kt:344`、`SharedFoldersScreen.kt:375`、`AttachPathDialogs.kt:387` |
 
 ### 3.2 非循环动画全清单（按用途归类）
@@ -253,8 +251,8 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 场景 | 触发条件 | 时长 / 弹簧参数 | 曲线 | 作用属性 | 可打断 | 位置 |
 |---|---|---|---|---|---|---|
-| 回到最底浮动按钮 | 列表离底状态变化 | 进 `160 ms` + `180 ms`（`0.82×`）；出 `100 ms` + `120 ms`（`0.86×`） | 默认 `FO-SI` | `alpha`、`scale` | 是 | `shared/ui/chat/ChatScreen.kt:645-652` |
-| 图片查看器整体 / 顶底栏 | 打开关闭 / 点击切换显隐 | 整体进 `220 ms` 出 `180 ms`；顶底栏进出均 `200 ms` | 默认 `FO-SI` | `alpha` | 是 | `shared/ui/chat/ImageViewer.kt:141,184-196` |
+| 回到最底浮动按钮 | 列表离底状态变化 | 进 `160 ms` + `180 ms`（`0.82×`）；出 `100 ms` + `120 ms`（`0.86×`） | 默认 `FO-SI` | `alpha`、`scale` | 是 | `app/ui/chat/ChatScreen.kt:645-652` |
+| 图片查看器整体 / 顶底栏 | 打开关闭 / 点击切换显隐 | 整体进 `220 ms` 出 `180 ms`；顶底栏进出均 `200 ms` | 默认 `FO-SI` | `alpha` | 是 | `app/ui/chat/ImageViewer.kt:141,184-196` |
 | 浏览器底部工具栏 / 菜单 | 编辑地址栏显隐 | 进 `fade 150 ms + expandHorizontally 180 ms`；出 `fade 110 ms + shrinkHorizontally 150 ms` | 默认 `FO-SI` | `alpha`、宽度 | 是 | `app/ui/browser/BrowserActivity.kt:238-259` |
 | 手机控制结果卡片 | 显示 / 关闭 | 进 `spring(0.86, MediumLow)` + `fadeIn(160 ms)`；出 `slideOut(220 ms)` + `fadeOut(200 ms)` | 弹簧 / 默认 `FO-SI` | `offsetY`、`alpha` | 是 | `app/ui/overlay/ResultCard.kt:187-195` |
 | 状态胶囊主体 | 显示 / 隐藏 | 进 `spring(LowBouncy, MediumLow)` + `fadeIn(160 ms)`；出 `slideOut(160 ms)` + `fadeOut(140 ms)` | 弹簧 / 默认 `FO-SI` | `offsetY`、`alpha` | 是 | `app/ui/overlay/StatusCapsule.kt:182-188` |
@@ -271,9 +269,9 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 场景 | 触发条件 | 时长 / 弹簧参数 | 曲线 | 作用属性 | 可打断 | 位置 |
 |---|---|---|---|---|---|---|
-| 通用折叠规范 `FoldEnter` / `FoldExit` / `FoldResize` | 展开/收起思考块、工具块、文件差异、图库、助理工具块 | 进 `fade 150 ms + expand 180 ms`；出 `fade 110 ms + shrink 150 ms`；`animateContentSize` `150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `shared/ui/components/Fold.kt:18-23`（用于 `ChatItems.kt:161,562,626,669,672`、`FileChangeCard.kt:126,216`、`ImageGallery.kt:72`、`AssistantReply.kt:337`） |
-| 队列条 / 待办条展开 | 点击条头 | 箭头旋转 `180 ms`（`0°↔180°`）；列表体 `AnimatedVisibility` | 默认 `FO-SI` | `rotationZ`、高度 | 是 | `shared/ui/chat/QueueStrip.kt:93,122`、`shared/ui/chat/TodoStrip.kt:83,141` |
-| 通用折叠箭头 `Chevron` | 思考/工具块展开 | `tween(180 ms)`，`-90°↔0°`（卡片列表收起指向右、展开指向下） | 默认 `FO-SI` | `rotationZ` | 是 | `shared/ui/chat/ChatItems.kt:855` |
+| 通用折叠规范 `FoldEnter` / `FoldExit` / `FoldResize` | 展开/收起思考块、工具块、文件差异、图库、助理工具块 | 进 `fade 150 ms + expand 180 ms`；出 `fade 110 ms + shrink 150 ms`；`animateContentSize` `150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/components/Fold.kt:18-23`（用于 `ChatItems.kt:161,562,626,669,672`、`FileChangeCard.kt:126,216`、`ImageGallery.kt:72`、`AssistantReply.kt:337`） |
+| 队列条 / 待办条展开 | 点击条头 | 箭头旋转 `180 ms`（`0°↔180°`）；列表体 `AnimatedVisibility` | 默认 `FO-SI` | `rotationZ`、高度 | 是 | `app/ui/chat/QueueStrip.kt:93,122`、`app/ui/chat/TodoStrip.kt:83,141` |
+| 通用折叠箭头 `Chevron` | 思考/工具块展开 | `tween(180 ms)`，`-90°↔0°`（卡片列表收起指向右、展开指向下） | 默认 `FO-SI` | `rotationZ` | 是 | `app/ui/chat/ChatItems.kt:855` |
 | 状态胶囊展开/收起控制区与尺寸 | 点击胶囊 / 让位避让 | 进 `spring(NoBouncy, MediumLow)` + `fadeIn(180 ms, delay 40 ms)`；出 `spring(NoBouncy, Medium)` + `fadeOut(90 ms)`；宽高 `spring(0.86, MediumLow)`；让位出 `180 ms`（`FO-LI`）回 `spring(0.82, MediumLow)`；内区淡入 `180 ms`（延迟 `0`/`60 ms`）淡出 `120`/`90 ms` | 见左 | 高度、宽、`alpha`、`offset` | 是 | `app/ui/overlay/StatusCapsule.kt:203-214,272-296,405-421` |
 | 配置编辑器保存栏 `SaveBar` | 脏改显隐 | 进 `fade 150 ms + expandVertically 180 ms`（自顶展开）；出 `fade 110 ms + shrinkVertically 150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/setup/ClaudeConfigScreens.kt:538-542` |
 
@@ -283,22 +281,22 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|---|---|---|
 | Miuix 组件按压（`SinkFeedback` / `pressable`） | 按下/松手 | 用 Miuix 默认按压下沉反馈 | Miuix 默认 | `scale` | 是 | Miuix 内置 |
 | 助理表面按压（`MiuixPressMotion`） | 按下/松手 | `Animatable` + `spring(dampingRatio, stiffness)` | 弹簧 | `scale` | 是 | `app/assistant/AssistantSurface.kt:233-250` |
-| 对话发送/语音按钮按压与放大 | 按住说话 / 禁用态 | 按压缩放 `90 ms`；按住放大 `1.12×` `160 ms`；背景色 `160 ms` | 默认 `FO-SI` | `scale`、背景色 | 是 | `shared/ui/chat/Composer.kt:197-199,648-660` |
+| 对话发送/语音按钮按压与放大 | 按住说话 / 禁用态 | 按压缩放 `90 ms`；按住放大 `1.12×` `160 ms`；背景色 `160 ms` | 默认 `FO-SI` | `scale`、背景色 | 是 | `app/ui/chat/Composer.kt:197-199,648-660` |
 | 助理输入栏聚焦与按钮反馈 | 聚焦 / 有字可发 | 聚焦底色 `190 ms`（`LO-SI`）；光晕 `210 ms`（`FO-SI`）；发送钮底色/图标色 `180 ms`（`FO-SI`） | 见左 | 背景色、图标色、`alpha` | 是 | `app/assistant/AssistantComposer.kt:103-111,198-206` |
 | 助理拖拽手柄指示 | 拖动手柄 | 宽度 `folmeSpring(0.88, 0.26)`；颜色 `160 ms`；透明度 `140 ms` | Folme 弹簧 / `FO-SI` | 宽度、颜色、`alpha` | 是 | `app/assistant/AssistantPanel.kt:619-633` |
 | 助理回复抽屉吸附与橡皮筋回弹 | 松手归位 | 档位吸附 `spring(1.0, stiffness(response))`；超拉回弹 `spring(0.94, stiffness(0.30))`；空闲上拉回弹 `220 ms` | 弹簧 / `FO-SI` | 高度、偏移 | 是 | `app/assistant/AssistantSheet.kt:185-186,269,281`、`app/assistant/AssistantPanel.kt:510` |
-| 侧栏抽屉松手归位 | 横滑侧栏松手 | `spring`（无弹跳） | 弹簧 | `offsetX` | 是 | `shared/ui/components/ConversationSidePaneScaffold.kt:190` |
+| 侧栏抽屉松手归位 | 横滑侧栏松手 | `spring`（无弹跳） | 弹簧 | `offsetX` | 是 | `app/ui/components/ConversationSidePaneScaffold.kt:190` |
 | 结果卡片下拉回弹 | 下拉不足阈值松手 | `spring(NoBouncy, Medium)` | 弹簧 | `offsetY` | 是 | `app/ui/overlay/ResultCard.kt:251` |
 
 #### D. 页面与状态切换
 
 | 场景 | 触发条件 | 时长 / 弹簧参数 | 曲线 | 作用属性 | 可打断 | 位置 |
 |---|---|---|---|---|---|---|
-| 二级页滑入/滑出 `SlideInPage` | `PageStack` / 嵌套子页压栈出栈 | 进 `slideIn(260 ms, it/3) + fadeIn(200 ms)`；出 `slideOut(220 ms, it/3) + fadeOut(160 ms)` | 默认 `FO-SI` | `offsetX`、`alpha` | 是 | `shared/ui/components/SlideInPage.kt:56-65` |
-| 对话发送/停止/语音图标切换 | 输入空/非空/运行中 | 进 `fadeIn(130 ms) + scaleIn(160 ms, 0.72×)`；出 `fadeOut(90 ms) + scaleOut(110 ms, 0.72×)` | 默认 `FO-SI` | `alpha`、`scale` | 是 | `shared/ui/chat/Composer.kt:699-703` |
+| 二级页滑入/滑出 `SlideInPage` | `PageStack` / 嵌套子页压栈出栈 | 进 `slideIn(260 ms, it/3) + fadeIn(200 ms)`；出 `slideOut(220 ms, it/3) + fadeOut(160 ms)` | 默认 `FO-SI` | `offsetX`、`alpha` | 是 | `app/ui/components/SlideInPage.kt:56-65` |
+| 对话发送/停止/语音图标切换 | 输入空/非空/运行中 | 进 `fadeIn(130 ms) + scaleIn(160 ms, 0.72×)`；出 `fadeOut(90 ms) + scaleOut(110 ms, 0.72×)` | 默认 `FO-SI` | `alpha`、`scale` | 是 | `app/ui/chat/Composer.kt:699-703` |
 | 助理发送/停止图标切换 | 输入空/非空/运行中 | 进 `fadeIn(140 ms) + scaleIn(170 ms, MiuixEnter, 0.72×)`；出 `fadeOut(90 ms) + scaleOut(110 ms, 0.72×)` | 进 `MiuixEnter` / 其余默认 | `alpha`、`scale` | 是 | `app/assistant/AssistantComposer.kt:228-233` |
 | 状态胶囊文案与阶段色切换 | 执行阶段变化 | 色值 `240 ms`；文案进 `slideIn(220 ms, it/2) + fadeIn(220 ms)`，出 `slideOut(180 ms, -it/2) + fadeOut(160 ms)` | 默认 `FO-SI` | 颜色、`offsetY`、`alpha` | 是 | `app/ui/overlay/StatusCapsule.kt:176,435-439` |
-| 待办条进度条 | 完成数变化 | `300 ms` | 默认 `FO-SI` | 进度比例 | 是 | `shared/ui/chat/TodoStrip.kt:247-249` |
+| 待办条进度条 | 完成数变化 | `300 ms` | 默认 `FO-SI` | 进度比例 | 是 | `app/ui/chat/TodoStrip.kt:247-249` |
 | 文档编辑器浏览/源码切换 | 切换模式 | `Crossfade` `tween(180 ms)` | 默认 `FO-SI` | `alpha` | 是 | `app/ui/setup/ClaudeConfigScreens.kt:374-378` |
 
 ### 3.3 建议动画档位（供后续统一参考，本次不改代码）
@@ -319,14 +317,14 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 手势 | 触发条件与阈值 | 行为与反馈 | 位置 |
 |---|---|---|---|
-| 侧栏滑动（`ConversationSidePaneScaffold`） | 抽屉宽 `min(84%, 340.dp)`；横滑超过 `50%` 切换开合 | 黑色遮罩最大 `16%`；跨过切换阈值触发 `HapticFeedbackType.GestureEnd`；宽屏并排不遮罩 | `shared/ui/components/ConversationSidePaneScaffold.kt:190-228` |
-| 滑动呼出/收起键盘（`SwipeKeyboard`） | 仅 `NestedScrollSource.UserInput`：向上累计 `72.dp` 打开键盘，向下 `24.dp` 收起键盘 | 列表滚动驱动键盘，惯性 fling 不触发 | `shared/ui/chat/SwipeKeyboard.kt` |
-| 长按菜单（`LongPressMenu`） | `PointerEventPass.Initial` 监测 `longPressTimeoutMillis`，位移超 `touchSlop` 取消 | 触屏长按触发 `HapticFeedbackType.LongPress` 并弹出 `GlassMenu`；鼠标右键直出菜单不震动 | `shared/ui/components/miuix/LongPressMenu.kt:38-42` |
-| 按住说话（`HoldToTalk`） | 按住 `250 ms` 进入录音；上滑 `56.dp` 切为取消态 | 进入录音震 `LongPress`，进入/离开取消区震 `SegmentTick` | `shared/ui/chat/HoldToTalk.kt:112,144`、`app/ui/chat/SpeechTalk.kt` |
+| 侧栏滑动（`ConversationSidePaneScaffold`） | 抽屉宽 `min(84%, 340.dp)`；横滑超过 `50%` 切换开合 | 黑色遮罩最大 `16%`；跨过切换阈值触发 `HapticFeedbackType.GestureEnd`；宽屏并排不遮罩 | `app/ui/components/ConversationSidePaneScaffold.kt:190-228` |
+| 滑动呼出/收起键盘（`SwipeKeyboard`） | 仅 `NestedScrollSource.UserInput`：向上累计 `72.dp` 打开键盘，向下 `24.dp` 收起键盘 | 列表滚动驱动键盘，惯性 fling 不触发 | `app/ui/chat/SwipeKeyboard.kt` |
+| 长按菜单（`LongPressMenu`） | `PointerEventPass.Initial` 监测 `longPressTimeoutMillis`，位移超 `touchSlop` 取消 | 触屏长按触发 `HapticFeedbackType.LongPress` 并弹出 `GlassMenu`；鼠标右键直出菜单不震动 | `app/ui/components/miuix/LongPressMenu.kt:38-42` |
+| 按住说话（`HoldToTalk`） | 按住 `250 ms` 进入录音；上滑 `56.dp` 切为取消态 | 进入录音震 `LongPress`，进入/离开取消区震 `SegmentTick` | `app/ui/chat/HoldToTalk.kt:112,144`、`app/ui/chat/SpeechTalk.kt` |
 | 助理空闲手势 | 上滑 `56.dp` 展开回复区；下滑 `96.dp` 关闭浮窗 | 达阈值触发 `LongPress` 震动，未达阈值 `220 ms` 回弹 | `app/assistant/AssistantPanel.kt:510-518` |
 | 助理回复抽屉（`AssistantSheet`） | 4 档停靠：最低、`304.dp`、中档 `58%`、最高；触顶/底超拉 `24.dp` 移交滚动，向下拖 `96.dp` 关闭 | 弹簧吸附与橡皮筋回弹 | `app/assistant/AssistantSheet.kt:70-76,154-281` |
 | 手机控制结果卡片下拉 | 下拉 `96.dp` 或速降 `1200.dp/s` 关闭；内嵌 `NestedScrollConnection` | 未达阈值 `spring(NoBouncy, Medium)` 回弹 | `app/ui/overlay/ResultCard.kt:251` |
-| 图片查看器（`ImageViewer`） | 双指缩放 `0.5×`–`6×`（靠近 `1×` `±0.05` 自动吸附）；双击 `1×↔2.5×`；单击显隐顶底栏 | 放大后支持平移 | `shared/ui/chat/ImageViewer.kt:134-196` |
+| 图片查看器（`ImageViewer`） | 双指缩放 `0.5×`–`6×`（靠近 `1×` `±0.05` 自动吸附）；双击 `1×↔2.5×`；单击显隐顶底栏 | 放大后支持平移 | `app/ui/chat/ImageViewer.kt:134-196` |
 | 后台虚拟屏交互 | 点击/滑动坐标透传给后台虚拟屏 | 同步触发脉冲/标记动画 | `app/ui/overlay/AgentDisplayStage.kt`、`app/ui/chat/AgentDisplayView.kt` |
 | 浏览器接管 | `TakeOverFrame` 承载手势与 WebView 交互 | — | `app/ui/browser/BrowserActivity.kt` |
 
@@ -334,10 +332,10 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 层级/载体 | 机制 | 行为 | 位置 |
 |---|---|---|---|
-| `PageStackHost` | `LocalNavigationEventDispatcherOwner(enabled = entry == top)` + `BackHandler(enabled = pages.any)` | 仅栈顶页面响应返回，防止下层页面误拦截 | `shared/ui/PageStack.kt:139`、`app/ui/MainActivity.kt:282` |
-| 嵌套子页与内部状态 | `SlideInPage` 内置 `BackHandler`；另在查找栏（`ChatFindBar`）、侧栏多选（`SessionPane`）、文档脏改确认（`ClaudeConfigScreens`）、账号添加态（`AccountsScreen`）、Linux 文件浏览/共享目录拦截 | 按最内层优先顺序逐层回退 | `shared/ui/components/SlideInPage.kt:55`、`shared/ui/chat/ChatFindBar.kt:196`、`shared/ui/pane/SessionPane.kt:184`、`app/ui/setup/ClaudeConfigScreens.kt:215`、`app/ui/settings/AccountsScreen.kt:231`、`app/ui/setup/LinuxFilesScreen.kt:208`、`app/ui/setup/SharedFoldersScreen.kt:211` |
-| 阻断式审批弹窗 | `PromptSheet` / `ElicitationSheet` 设 `onDismissRequest = {}` | 禁止点外部或返回键静默关闭，必须选操作 | `shared/ui/chat/PromptSheet.kt`、`shared/ui/chat/ElicitationSheet.kt` |
-| 菜单弹层 `GlassMenu` | `enableBackHandler = false` | 依赖宿主层或点击空白关闭 | `shared/ui/components/miuix/Menus.kt:180` |
+| `PageStackHost` | `LocalNavigationEventDispatcherOwner(enabled = entry == top)` + `BackHandler(enabled = pages.any)` | 仅栈顶页面响应返回，防止下层页面误拦截 | `app/ui/PageStack.kt:139`、`app/ui/MainActivity.kt:282` |
+| 嵌套子页与内部状态 | `SlideInPage` 内置 `BackHandler`；另在查找栏（`ChatFindBar`）、侧栏多选（`SessionPane`）、文档脏改确认（`ClaudeConfigScreens`）、账号添加态（`AccountsScreen`）、Linux 文件浏览/共享目录拦截 | 按最内层优先顺序逐层回退 | `app/ui/components/SlideInPage.kt:55`、`app/ui/chat/ChatFindBar.kt:196`、`app/ui/pane/SessionPane.kt:184`、`app/ui/setup/ClaudeConfigScreens.kt:215`、`app/ui/settings/AccountsScreen.kt:231`、`app/ui/setup/LinuxFilesScreen.kt:208`、`app/ui/setup/SharedFoldersScreen.kt:211` |
+| 阻断式审批弹窗 | `PromptSheet` / `ElicitationSheet` 设 `onDismissRequest = {}` | 禁止点外部或返回键静默关闭，必须选操作 | `app/ui/chat/PromptSheet.kt`、`app/ui/chat/ElicitationSheet.kt` |
+| 菜单弹层 `GlassMenu` | `enableBackHandler = false` | 依赖宿主层或点击空白关闭 | `app/ui/components/miuix/Menus.kt:180` |
 | 无障碍悬浮窗 | `OnBackInvokedCallback`（`OnBackInvokedDispatcher.PRIORITY_OVERLAY`） | `ResultCard` 与 `StatusCapsule` 补充输入态获焦点后接管返回键关闭/取消 | `app/ui/overlay/ResultCard.kt:286-295`、`app/ui/overlay/StatusCapsule.kt:688-690` |
 | 助理浮窗 | `BackHandler(onBack = ::dismiss)` | 播放退场后延迟 `200 ms` 结束 Activity | `app/assistant/AssistantActivity.kt:122` |
 | 内置浏览器 | 未注册 `BackHandler` | 面向 Agent 的工具页（非日常独立浏览器），物理返回直接关闭 `BrowserActivity` 为预期行为 | `app/ui/browser/BrowserActivity.kt` |
@@ -346,19 +344,19 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 - `AndroidManifest.xml`：`MainActivity` 与 `BrowserActivity` 为 `adjustResize`；`AssistantActivity` 为 `adjustResize|stateHidden`。
 - 分工规则（经核对各页均无双重留白）：
-  - 常规设置/列表页走 `MiuixPageScaffold`（`shared/ui/components/miuix/MiuixPage.kt:95-119`）：按 `windowFocused` 门控 `Modifier.imePadding()`，键盘弹出时底部不再叠导航栏高度。
-  - 自定义聊天与侧栏页走 `WindowInsets.safeDrawing`（`shared/ui/chat/ChatScreen.kt:185,522`、`shared/ui/pane/SessionPane.kt:298`）。
+  - 常规设置/列表页走 `MiuixPageScaffold`（`app/ui/components/miuix/MiuixPage.kt:95-119`）：按 `windowFocused` 门控 `Modifier.imePadding()`，键盘弹出时底部不再叠导航栏高度。
+  - 自定义聊天与侧栏页走 `WindowInsets.safeDrawing`（`app/ui/chat/ChatScreen.kt:185,522`、`app/ui/pane/SessionPane.kt:298`）。
   - 浏览器页 `BrowserActivity`（`app/ui/browser/BrowserActivity.kt:184-190`）：顶/水平用 `safeDrawing`，底部 `.imePadding().navigationBarsPadding()`（Compose inset 消费链确保键盘打开时导航栏不再重复计高）。
   - 助理浮窗 `AssistantPanel`（`app/assistant/AssistantPanel.kt:525-532`）：`WindowInsets.ime.union(WindowInsets.navigationBars)`。
-  - 菜单弹层 `GlassMenu`（`shared/ui/components/miuix/Menus.kt:199`）：外层补 `imePadding()` 避免被键盘遮挡；无障碍悬浮窗 `OverlayHost` 设 `SOFT_INPUT_ADJUST_NOTHING` 自行定位。
+  - 菜单弹层 `GlassMenu`（`app/ui/components/miuix/Menus.kt:199`）：外层补 `imePadding()` 避免被键盘遮挡；无障碍悬浮窗 `OverlayHost` 设 `SOFT_INPUT_ADJUST_NOTHING` 自行定位。
 
 ### 4.4 列表跟随到底
 
 | 页面 | 默认跟随 | 脱离与恢复规则 | 位置 |
 |---|---|---|---|
-| `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `shared/ui/chat/FollowBottom.kt`、`shared/ui/chat/ChatScreen.kt:645` |
-| `SubagentScreen` | `false` | 复用 `FollowBottom`，默认不自动滚底、不设回底浮动按钮（预期行为） | `shared/ui/chat/SubagentScreen.kt` |
-| `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 复用 `FollowBottom` 的 `ScrollState` 重载（`rememberFollowBottom(scroll, active = view.busy)`）：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `shared/ui/chat/FollowBottom.kt`、`app/assistant/AssistantPanel.kt` |
+| `ChatScreen` | `true` | 由 `FollowBottom` 管理：用户手动上滚脱离跟随并显示「回到底部」浮动按钮；滑到底或点击按钮恢复跟随 | `app/ui/chat/FollowBottom.kt`、`app/ui/chat/ChatScreen.kt:645` |
+| `SubagentScreen` | `false` | 复用 `FollowBottom`，默认不自动滚底、不设回底浮动按钮（预期行为） | `app/ui/chat/SubagentScreen.kt` |
+| `AssistantPanel.ReplyArea` | `true`（仅在底部时跟底） | 复用 `FollowBottom` 的 `ScrollState` 重载（`rememberFollowBottom(scroll, active = view.busy)`）：用户手动拖动离开底部后暂停自动滚底，拖回/滚停在底部或发出新问题时恢复 | `app/ui/chat/FollowBottom.kt`、`app/assistant/AssistantPanel.kt` |
 
 ### 4.5 加载、空、错误与禁用状态
 
@@ -374,7 +372,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 通道 | 实现与规则 | 位置 |
 |---|---|---|
-| `HubPlatform.toast(text, long = false)` | `shared/` 全部吐司经此接口，由 `AndroidHubPlatform.toast` 转交 `app.showToast(text, long)` | `shared/core/HubPlatform.kt:43`、`app/core/AndroidHubPlatform.kt:107` |
+| `HubPlatform.toast(text, long = false)` | 共用界面吐司经此接口，由 `AndroidHubPlatform.toast` 转交 `app.showToast(text, long)` | `app/core/HubPlatform.kt:43`、`app/core/AndroidHubPlatform.kt:107` |
 | `Context.showToast(text, long = false)` | `app/` 全部页面与服务统一调用，不再散落直调 `Toast.makeText` | `app/core/AndroidHubPlatform.kt:442-444` |
 
 #### 触感反馈现行分布
@@ -386,13 +384,13 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | Compose `HapticFeedbackType.GestureEnd` | 侧栏抽屉跨阈值开合 | `ConversationSidePaneScaffold.kt:214,228` |
 | Compose `HapticFeedbackType.TextHandleMove` | 助理输入框交互 | `AssistantComposer.kt:324` |
 | 原生 `View.performHapticFeedback`（`CONTEXT_CLICK` / `CONFIRM`） | 无障碍状态胶囊交互 | `app/ui/overlay/OverlayHost.kt:289` |
-| Miuix `scrollEndHaptic()` | 列表滚到边缘震动（由 `MiuixPage` 统一挂载） | `shared/ui/components/miuix/MiuixPage.kt:74` |
+| Miuix `scrollEndHaptic()` | 列表滚到边缘震动（由 `MiuixPage` 统一挂载） | `app/ui/components/miuix/MiuixPage.kt:74` |
 
 ---
 
 ## 五、图标
 
-`ZetaIcons` 规格见 `shared/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试代码规范检查。
+`ZetaIcons` 规格见 `app/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试代码规范检查。
 
 ### 5.1 `ZetaIcons` 清单（45 项：44 个静态图标 + `gauge()`）
 

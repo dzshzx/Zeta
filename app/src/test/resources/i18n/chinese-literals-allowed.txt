@@ -66,27 +66,27 @@ app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantRole.kt | 没装 | 认 LS
 app/src/main/kotlin/com/dzshzx/zeta/ui/settings/Diagnostics.kt | * | 导出的诊断包正文，给维护者看
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechInput.kt | 端侧识别 | 识别服务的名字，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/ReadAloud.kt | 系统还会调旧的这个 | @Deprecated 注解的说明，不显示
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/diag/DiagEvents.kt | * | 诊断日志的正文
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/diag/DiagLog.kt | …（截断） | 诊断日志里过长消息的截断记号
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/diag/DiagScripts.kt | 原文件 | 诊断包里日志文件的说明行
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/diag/Redact.kt | [已打码] | 诊断日志和诊断包里遮掉机密的记号
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/MainThread.kt | Zeta 的界面线程 | 内部出错：界面线程没有响应，进日志和工具结果
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/HelperServe.kt | 不能在 onMessage | 写错代码时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/PlatformService.kt | 没有登记 | 写错代码时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/LocalHub.kt | 本进程还没有登记 hub | 写错代码时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文字表 | 构建出错时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | 构建出错时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/ssh/SshLinks.kt | 还在跑 | 内部出错
+app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagEvents.kt | * | 诊断日志的正文
+app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagLog.kt | …（截断） | 诊断日志里过长消息的截断记号
+app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagScripts.kt | 原文件 | 诊断包里日志文件的说明行
+app/src/main/kotlin/com/dzshzx/zeta/core/diag/Redact.kt | [已打码] | 诊断日志和诊断包里遮掉机密的记号
+app/src/main/kotlin/com/dzshzx/zeta/core/MainThread.kt | Zeta 的界面线程 | 内部出错：界面线程没有响应，进日志和工具结果
+app/src/main/kotlin/com/dzshzx/zeta/core/HelperServe.kt | 不能在 onMessage | 写错代码时的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/PlatformService.kt | 没有登记 | 写错代码时的断言
+app/src/main/kotlin/com/dzshzx/zeta/ui/components/LocalHub.kt | 本进程还没有登记 hub | 写错代码时的断言
+app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文字表 | 构建出错时的断言
+app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | 构建出错时的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
+app/src/main/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/ssh/SshLinks.kt | 还在跑 | 内部出错
 
 # 交给 Linux 一侧的脚本和标记（docs/i18n.md「哪些不翻译」）。
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/AttachedPaths.kt | zeta: 进不去工作目录 | 和脚本对暗号的标记（cwdProblemMark）
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/HelperProgram.kt | 没有完整传过去 | 装 zeta-helper 的脚本的出错输出
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/LinuxEnv.kt | 共享文件夹 | 进 Debian 的脚本里的注释
+app/src/main/kotlin/com/dzshzx/zeta/core/AttachedPaths.kt | zeta: 进不去工作目录 | 和脚本对暗号的标记（cwdProblemMark）
+app/src/main/kotlin/com/dzshzx/zeta/core/HelperProgram.kt | 没有完整传过去 | 装 zeta-helper 的脚本的出错输出
+app/src/main/kotlin/com/dzshzx/zeta/core/LinuxEnv.kt | 共享文件夹 | 进 Debian 的脚本里的注释
 
 # 不翻译的名字和文字处理。
-shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n/UiLanguage.kt | 简体中文 | 语言用自己的写法叫的名字（autonym），不翻译
+app/src/main/kotlin/com/dzshzx/zeta/i18n/UiLanguage.kt | 简体中文 | 语言用自己的写法叫的名字（autonym），不翻译
 app/src/main/kotlin/com/dzshzx/zeta/core/about/ThirdParty.kt | 蛮吉 | 第三方组件版权行里作者的名字
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | ）)》」』】 | 认句末标点的字符集，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechText.kt | $line。 | 有汉字的行补中文句号，纯外文的另补英文句点

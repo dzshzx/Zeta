@@ -6,7 +6,7 @@ import org.junit.Assert.fail
 import org.junit.Test
 
 /**
- * 手机版界面上的字都从文字表来（docs/i18n.md）：应用代码（`app/src/main`、`shared/src` 的非测试代码，生成的取字函数除外）里含中文的字符串字面量
+ * 手机版界面上的字都从文字表来（docs/i18n.md）：应用代码（`app/src/main` 的非测试代码，生成的取字函数除外）里含中文的字符串字面量
  * （注释不算）要么在日志调用、[UiLanguage.forClaude] 里（交给 Claude 的固定用源语言），要么登记在例外清单 [ALLOWED] 里，写明理由。
  * 清单里的条目对不上任何字面量时也失败：字面量改掉了就删掉条目。
  */
@@ -113,7 +113,7 @@ class ChineseLiteralsTest {
 
     private companion object {
         val ROOT = File("..").canonicalFile
-        val SCANNED = listOf("app/src/main", "shared/src/commonMain", "shared/src/androidMain")
+        val SCANNED = listOf("app/src/main")
         const val ALLOWED = "app/src/test/resources/i18n/chinese-literals-allowed.txt"
 
         /** 这些调用的参数、这些块里的字面量免查：日志不翻译；forClaude 里的是交给 Claude 的，固定用源语言。 */

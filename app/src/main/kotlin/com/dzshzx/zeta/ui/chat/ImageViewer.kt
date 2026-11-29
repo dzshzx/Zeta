@@ -461,8 +461,9 @@ fun zoomText(scale: Float): String =
         else -> Strings.chatZoomOut("%.1f".format(scale))
     }
 
-/** 全屏看图的对话框：铺满窗口（手机上还铺进系统栏下面）。 */
-expect fun fullScreenDialogProperties(): DialogProperties
+/** 全屏看图的对话框：铺满窗口（铺进系统栏下面）。 */
+private fun fullScreenDialogProperties(): DialogProperties =
+    DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
 
 /** 圆点页码：当前页是白色的实心点，其余是半透明的。 */
 @Composable
