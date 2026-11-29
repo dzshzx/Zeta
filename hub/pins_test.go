@@ -52,13 +52,10 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	// 置顶的请求每台设备同时发几个（fanOut），回调在各自的 goroutine 上
 	var mu sync.Mutex
 	var localPinned, r1Pinned []string
-	var pinnedMu sync.Mutex // 迁移时各个键并发地发 sessions.pin
 	d.OnSessions = func(hostID string, c hubtest.Call) {
 		if c.Method != "sessions.pin" {
 			return
 		}
-		pinnedMu.Lock()
-		defer pinnedMu.Unlock()
 		var p struct {
 			Session string `json:"session"`
 		}
