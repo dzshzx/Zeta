@@ -302,13 +302,6 @@ func modeIcon(k *widget.Colors, mode string) (*ui.SVG, ui.Color) {
 	return widget.IconShieldDefault, ui.Color{}
 }
 
-func harnessDisplayName(h string) string {
-	if sessionproto.NormalizeHarness(h) == sessionproto.HarnessAgy {
-		return "Antigravity"
-	}
-	return "Claude Code"
-}
-
 func composerHint(tool string, busy bool) string {
 	if sessionproto.NormalizeHarness(tool) == sessionproto.HarnessAgy {
 		if busy {
@@ -320,13 +313,6 @@ func composerHint(tool string, busy bool) string {
 		return locales.ComposerHintBusy()
 	}
 	return locales.ComposerHint()
-}
-
-func harnessCLIName(h string) string {
-	if sessionproto.NormalizeHarness(h) == sessionproto.HarnessAgy {
-		return "Antigravity CLI"
-	}
-	return "Claude Code"
 }
 
 // harnessMenu 在尚未开始的新对话输入栏中提供 Claude Code / Antigravity 工具切换。

@@ -30,7 +30,11 @@ struct BackgroundChat: Decodable, Sendable, Hashable {
         case rawHarness = "harness"
     }
 
-    var isAgy: Bool { rawHarness == Harness.agy }
+    var harness: String {
+        guard let rawHarness, !rawHarness.isEmpty else { return Harness.claude }
+        return rawHarness
+    }
+    var isAgy: Bool { harness == Harness.agy }
     var key: String { backend + "/" + id }
 }
 

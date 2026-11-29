@@ -242,7 +242,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	titleWeight := 0
 	switch {
 	case s.Ended:
-		titleInk = endedTitleInk(k)
+		titleInk = k.EndedText
 		row.Description(locales.SidebarEnded())
 	case emphasized:
 		titleWeight = widget.Medium
@@ -253,7 +253,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 		rowBg = k.Selected
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected}.Paint(row)
 	case hovered:
-		rowBg = k.Sidebar.Mix(k.Text, 0.05)
+		rowBg = k.SidebarHover
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Hover}.Paint(row)
 	default:
 		row.Radius(widget.ShapeRow.Radii[0]) // 焦点框跟着圆角
@@ -274,7 +274,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 		if a.hub.AllHosts() {
 			hostInk := k.Tertiary
 			if s.Ended {
-				hostInk = endedIconInk(k)
+				hostInk = k.EndedIcon
 			}
 			ui.Text(c, a.hub.Name(s.Backend)).FontSize(widget.SizeBodyXS).TextColor(hostInk).SingleLine().Shrink(0)
 		}
@@ -303,27 +303,6 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	})
 }
 
-func harnessIcon(harness string) *ui.SVG {
-	if hostlink.NormalizeHarness(harness) == hostlink.HarnessAgy {
-		return widget.IconHarnessAgy
-	}
-	return widget.IconHarnessClaude
-}
-
-func endedTitleInk(k *widget.Colors) ui.Color {
-	if k.Dark {
-		return ui.Hex("#737373")
-	}
-	return ui.Hex("#9A9A9A")
-}
-
-func endedIconInk(k *widget.Colors) ui.Color {
-	if k.Dark {
-		return ui.Hex("#585858")
-	}
-	return ui.Hex("#B5B5B5")
-}
-
 // harnessMark 是会话行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，
 // 活跃会话右下角叠一枚绿色活态点，已结束会话弱化且无绿点。
 func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Color) {
@@ -331,7 +310,7 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 	ink := k.Text.Alpha(0.78)
 	switch {
 	case ended:
-		ink = endedIconInk(k)
+		ink = k.EndedIcon
 	case emphasized:
 		ink = k.Text
 	}
@@ -340,11 +319,8 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 	box.Children(func() {
 		ui.Icon(c, harnessIcon(harness)).Size(14, 14).TextColor(ink)
 		if !ended {
-			ui.Box(c).Absolute().Right(0).Bottom(0).Size(7, 7).Draw(func(p *ui.Painter, r ui.Rect) {
-				cx, cy := r.X+r.W/2, r.Y+r.H/2
-				p.FillPath(new(ui.Path).Circle(cx, cy, 3.3), bg)
-				p.FillPath(new(ui.Path).Circle(cx, cy, 2.3), k.Success)
-			})
+			ui.Box(c).Absolute().Right(0).Bottom(0).Size(6.6, 6.6).Radius(3.3).
+				Background(k.Success).Border(1, bg)
 		}
 	})
 }
