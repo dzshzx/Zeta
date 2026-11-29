@@ -1,8 +1,8 @@
 package ui
 
 import (
+	"cmp"
 	"context"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -102,10 +103,10 @@ func insertPending(in ui.Element, p *chatPane) {
 	p.insert = ""
 }
 
-// sendable：有东西可发（字、图或传好的文件），并且没有还在传的文件（同 Composer.kt 的 hasSomethingToSend）。
+// sendable：复用 hub/composer.CanSend。
 func sendable(p *chatPane, text string) bool {
 	at := &p.att
-	return !at.uploading() && (strings.TrimSpace(text) != "" || len(at.images) > 0 || len(at.entries()) > 0)
+	return comp.CanSend(true, at.uploading(), text, len(at.images), len(at.entries()))
 }
 
 // attachMenu 是左下角的「+」（同 Composer.kt 的 attachMenu）：图片、文件、文件夹、输入路径一组，常用指令单独一组。
@@ -258,23 +259,12 @@ func (a *App) send(text string) bool {
 }
 
 func modeLabel(mode string) string {
-	for _, m := range chat.PermissionModes {
-		if m.Value == mode {
-			return m.Label()
-		}
-	}
-	if mode == "" {
-		return locales.ComposerModeUnset()
-	}
-	return mode
+	return comp.ModeLabel(mode, locales.ComposerModeUnset())
 }
 
 // modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。
 func (a *App) modeMenu(c *ui.Context, p *chatPane) {
-	current := p.state.Mode.User
-	if current == "" {
-		current = p.state.Mode.Process
-	}
+	current := comp.EffectiveMode(p.state.Mode)
 	icon, tint := modeIcon(widget.Of(c), current)
 	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, modeLabel(current), tint) }, func(m *widget.Menu) {
 		for _, mode := range chat.PermissionModes {
@@ -346,8 +336,8 @@ func (a *App) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelO
 	available := s.available()
 	harness := available && s.catalog.Relay == ""
 	state := p.state
-	if s != nil && s.catalog.Relay != "" && (!state.Process || state.ReportedModel == "") {
-		state.ReportedModel = s.catalog.Model
+	if s != nil {
+		state.ReportedModel = chat.EffectiveReportedModel(state, s.catalog)
 	}
 	chosen := ""
 	if state.Model != nil {
@@ -452,32 +442,25 @@ func (a *App) effortMenu(c *ui.Context, p *chatPane, s *modelSource, latest, old
 	if s != nil && s.ready {
 		fallbackModel = s.catalog.Model
 	}
-	allowed := p.state.EffortLevels(fallbackModel, latest, older)
-	if len(allowed) == 0 {
+	spec := chat.BuildEffortSpec(p.state, fallbackModel, latest, older)
+	if !spec.Visible {
 		return
 	}
-	chosen := ""
-	if p.state.Effort != nil {
-		chosen = *p.state.Effort
-	}
+	chosen := spec.Chosen
 	label := locales.ComposerEffortDefault()
 	switch {
 	case chosen != "":
 		label = locales.ComposerEffortChosen(effortLabel(chosen))
-	case p.state.Usage.AppliedEffort != "":
-		label = locales.ComposerEffortApplied(effortLabel(p.state.Usage.AppliedEffort))
+	case spec.Applied != "":
+		label = locales.ComposerEffortApplied(effortLabel(spec.Applied))
 	}
-	level := effortLevel(chosen)
-	if chosen == "" {
-		level = effortLevel(p.state.Usage.AppliedEffort)
-	}
-	icon := widget.Gauge(level, len(effortLevels))
+	icon := widget.Gauge(spec.ActiveIndex, len(effortLevels))
 	widget.MenuButton(c.Key("effort"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, ui.Color{}) }, func(m *widget.Menu) {
 		if m.Choice(locales.ComposerDefault(), chosen == "") {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetEffort(ctx, nil) })
 		}
 		for _, l := range effortLevels {
-			if !slices.Contains(allowed, l.value) {
+			if !slices.Contains(spec.Levels, l.value) {
 				continue
 			}
 			if m.Choice(l.label(), l.value == chosen) {
@@ -486,16 +469,6 @@ func (a *App) effortMenu(c *ui.Context, p *chatPane, s *modelSource, latest, old
 			}
 		}
 	})
-}
-
-// effortLevel 是思考强度 v 在表盘上亮几格：低是 1，最高是 5，认不出的是 0。
-func effortLevel(v string) int {
-	for i, l := range effortLevels {
-		if l.value == v {
-			return i + 1
-		}
-	}
-	return 0
 }
 
 // usageButton 是用量：按钮上是上下文用了多少，点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
@@ -555,16 +528,7 @@ func (a *App) usageDetails(c *ui.Context, p *chatPane) {
 	}
 	u := p.state.Usage
 	t := c.Theme()
-	contextText := "—"
-	if u.ContextTokens != nil {
-		contextText = usage.FormatTokens(*u.ContextTokens)
-		if u.ContextWindow != nil {
-			contextText += " / " + usage.FormatTokens(*u.ContextWindow)
-		}
-		if u.Fraction != nil {
-			contextText += fmt.Sprintf(" · %.1f%%", *u.Fraction*100)
-		}
-	}
+	contextText := cmp.Or(comp.FormatContextSummary(u), "—")
 	statRow(c, locales.ComposerContext(), contextText)
 	if u.Fraction != nil {
 		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(widget.Of(c), u.Level)).Label(locales.ComposerContextUsage())
@@ -580,14 +544,7 @@ func (a *App) usageDetails(c *ui.Context, p *chatPane) {
 	statRow(c, locales.ComposerCacheRead(), usage.FormatTokens(u.Total.CacheRead))
 	statRow(c, locales.ComposerCacheWrite(), usage.FormatTokens(u.Total.CacheWrite))
 	statRow(c, locales.ComposerOutput(), usage.FormatTokens(u.Total.Output))
-	cost := "—"
-	if u.TotalCost != nil {
-		cost = usage.FormatCost(*u.TotalCost)
-		if u.CostEstimated {
-			cost = "≈" + cost
-		}
-	}
-	statRow(c, locales.ComposerCost(), cost)
+	statRow(c, locales.ComposerCost(), comp.FormatCost(u.TotalCost, u.CostEstimated))
 	if note := totalsNote(u, p.state.Earlier); note != "" {
 		ui.Text(c, note).FontSize(12).TextColor(t.TextMuted)
 	}

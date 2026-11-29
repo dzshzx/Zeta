@@ -11,21 +11,13 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/hub/attach"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
 )
 
-// 输入草稿（同手机版的 ComposerDrafts）：每个对话输入框里没发的字和附件，切到别的对话再回来、重开 Zeta 都还在。
-// 按会话号保管；还没开始的新对话（没有会话号、也没有内容）共用一份，记在 drafts.NewKey 下，它拿到会话号时改记过去。
-// 已经开始、还没有会话号的对话不存。存在设置目录里的 zeta_drafts.json（见 settings.Drafts）。
-//
-// 聊天窗格每换一个对话就是一个新的 chatPane：离开时把它的字和附件收进 live，进来时放回去（还在传的文件传完照样落进去）；
-// live 里没有的从存盘的那份恢复：字和附件说明马上就有，图片在后台读回来，传上去的文件在后台核对还在不在。
-// 每一帧看一眼正显示的那份变没变；变了以后停下约一秒再存盘，切换对话、关窗口时马上存。写盘在后台，攒着只写最新的。
-
-// draftSaveDelay 是输入栏停下多久才存盘：打字时不必每个字都写一次。
-const draftSaveDelay = time.Second
+// draftSaveDelay 是输入栏停下多久才存盘（复用 hub/composer.DraftSaveDelay）。
+const draftSaveDelay = comp.DraftSaveDelay
 
 // draftBook 保管各对话的草稿。只在主线程上用（写盘除外）。
 type draftBook struct {
@@ -69,17 +61,9 @@ func (a *App) draftBook() *draftBook {
 	return a.drafts
 }
 
-// draftKey 是窗格 p 的草稿记在哪：点开的会话号，新对话拿到的会话号；还没开始的新对话是 drafts.NewKey；开始了还没有会话号的为空（不存）。
+// draftKey 是窗格 p 的草稿记在哪（复用 hub/composer.DraftKey）。
 func draftKey(p *chatPane) string {
-	switch {
-	case p.src.Session.ID != "":
-		return p.src.Session.ID
-	case p.state.Session != "":
-		return p.state.Session
-	case len(p.list.Items()) == 0:
-		return drafts.NewKey
-	}
-	return ""
+	return comp.DraftKey(p.src.Session.ID, p.state.Session, len(p.list.Items()))
 }
 
 // composerDraft 是输入栏里算作草稿的那份：编辑消息时是开始编辑前的（编辑中的字不当草稿）。
@@ -284,52 +268,36 @@ func (w *draftWrite) image(id string) []byte { return w.images[id] }
 
 // signature 是输入栏的这个样子（字、图、传好了的文件），变了才存。
 func (s composerSnapshot) signature() string {
-	var b strings.Builder
-	b.WriteString(s.text)
+	imageHashes := make([]string, 0, len(s.att.images))
 	for _, d := range s.att.images {
-		b.WriteString("\x00i" + d.contentHash())
+		imageHashes = append(imageHashes, d.contentHash())
 	}
+	fileEntries := make([]string, 0, len(s.att.files))
 	for _, f := range s.att.files {
 		if f.entry != "" {
-			b.WriteString("\x00f" + f.entry)
+			fileEntries = append(fileEntries, f.entry)
 		}
 	}
-	return b.String()
+	return comp.DraftSignature(s.text, imageHashes, fileEntries)
 }
 
 // record 是这个样子要存盘的那份：还在传、没传成的文件不存。
 func (s composerSnapshot) record(key string, at time.Time) drafts.Draft {
-	r := drafts.Draft{Key: key, Text: s.text, At: at.UnixMilli()}
-	n := drafts.UTF16Len(s.text)
-	r.Selection = [2]int{n, n}
+	var images []drafts.Image
 	for _, d := range s.att.images {
-		r.Images = append(r.Images, drafts.Image{ID: d.contentHash(), Type: d.image.MediaType, Bytes: int64(len(d.image.Data))})
+		images = append(images, drafts.Image{ID: d.contentHash(), Type: d.image.MediaType, Bytes: int64(len(d.image.Data))})
 	}
+	var files []drafts.File
 	for _, f := range s.att.files {
 		if f.entry != "" {
-			r.Files = append(r.Files, drafts.File{Entry: f.entry, Label: f.name})
+			files = append(files, drafts.File{Entry: f.entry, Label: f.name})
 		}
 	}
-	return r
+	return comp.BuildDraftRecord(key, s.text, at, images, files)
 }
 
-// rowDraft 是侧栏会话 s 没发出的草稿的一行预览（同手机版侧栏的「[草稿]」，规矩在 drafts.Preview）；没有草稿时 ok 为假。
-// 输入栏正显示着的那份（正开着的对话的）不算：它就在输入框里。
+// rowDraft 是侧栏会话 s 没发出的草稿的一行预览（复用 hub/composer.RowDraftPreview）。
 func (a *App) rowDraft(s hostlink.Session) (preview string, ok bool) {
 	b := a.draftBook()
-	if s.ID == "" || s.ID == b.key {
-		return "", false
-	}
-	r, ok := b.records[s.ID]
-	if !ok {
-		return "", false
-	}
-	// 存盘的没写 Label 时按 Entry 取名（同恢复草稿时）；复制一份，不改存着的那份
-	r.Files = slices.Clone(r.Files)
-	for i, f := range r.Files {
-		if f.Label == "" {
-			r.Files[i].Label = attach.EntryName(f.Entry)
-		}
-	}
-	return drafts.Preview(r), true
+	return comp.RowDraftPreview(b.records, b.key, s.ID)
 }

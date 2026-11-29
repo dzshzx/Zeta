@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -255,7 +257,26 @@ func (s *Serve) isClosed() bool {
 	return s.closed
 }
 
+func logPanic(where string, r any) {
+	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
+}
+
+func runSafe(where string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(where, r)
+		}
+	}()
+	fn()
+}
+
 func (s *Serve) loop() {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("hostlink.Serve.loop", r)
+			s.end(fmt.Sprintf("serve loop panic: %v", r))
+		}
+	}()
 	attempt := 0
 	everConnected := false
 	for {
@@ -270,7 +291,7 @@ func (s *Serve) loop() {
 		if s.isClosed() {
 			return
 		}
-		s.opts.Problem(why)
+		s.notifyProblem(why)
 		everConnected = everConnected || connected
 		// 一次都没连上（地址不对、设备关着）：报了原因就停，等调用方下次要时再新建
 		if !everConnected {
@@ -285,8 +306,35 @@ func (s *Serve) loop() {
 	}
 }
 
+func (s *Serve) notifyProblem(why string) {
+	if s.opts.Problem == nil {
+		return
+	}
+	runSafe("hostlink.Serve.Problem", func() { s.opts.Problem(why) })
+}
+
+func (s *Serve) notifyHello(h Hello) {
+	if s.opts.Hello == nil {
+		return
+	}
+	runSafe("hostlink.Serve.Hello", func() { s.opts.Hello(h) })
+}
+
+func (s *Serve) notifyMessage(kind string, line []byte) {
+	if s.opts.Message == nil {
+		return
+	}
+	runSafe("hostlink.Serve.Message", func() { s.opts.Message(kind, line) })
+}
+
 // connectOnce 连一次，读到断开为止，返回连上过没有和断开的原因。
 func (s *Serve) connectOnce() (connected bool, why string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("hostlink.Serve.connectOnce", r)
+			why = fmt.Sprintf("serve connect panic: %v", r)
+		}
+	}()
 	p, err := s.opts.Open()
 	if err != nil {
 		return false, err.Error()
@@ -301,7 +349,10 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	s.mu.Unlock()
 	stderr := &tailBuffer{max: 2000}
 	errDone := make(chan struct{})
-	go func() { _, _ = io.Copy(stderr, p.Stderr); close(errDone) }()
+	go func() {
+		defer close(errDone)
+		runSafe("hostlink.Serve.stderr", func() { _, _ = io.Copy(stderr, p.Stderr) })
+	}()
 	done := make(chan struct{})
 	refused := s.read(p, done, &connected)
 	close(done)
@@ -355,10 +406,10 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			}
 			// 订阅、ping 不等应答：答 false 是那边不认这个方法，两边的版本对不上
 			if head.OK != nil && !*head.OK {
-				s.opts.Problem(orDefault(head.Error, "zeta-helper serve 拒绝了请求"))
+				s.notifyProblem(orDefault(head.Error, "zeta-helper serve 拒绝了请求"))
 			}
 		case *connected:
-			s.opts.Message(head.Type, line)
+			s.notifyMessage(head.Type, line)
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
 			*connected = true
 			// 排在能 Call 之前：这条连接上的第一条消息就记在这台设备名下、按这个语言出字
@@ -368,10 +419,8 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			}
 			go s.pings(p, done)
 			s.connect(p)
-			if s.opts.Hello != nil {
-				s.opts.Hello(head.Hello)
-			}
-			s.opts.Problem("")
+			s.notifyHello(head.Hello)
+			s.notifyProblem("")
 		default:
 			return clip("zeta-helper serve 的协议对不上："+string(line), 300)
 		}
@@ -457,6 +506,11 @@ func (s *Serve) write(p *sshlink.Process, method string, params map[string]any, 
 
 // pings 每隔一会儿发一次 ping，直到这次连接结束。
 func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("hostlink.Serve.pings", r)
+		}
+	}()
 	tick := time.NewTicker(s.opts.Ping)
 	defer tick.Stop()
 	for {

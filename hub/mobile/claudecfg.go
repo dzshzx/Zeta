@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 )
@@ -36,17 +37,8 @@ type setLocalParams struct {
 	AutoTitle      *bool  `json:"autoTitle"`
 }
 
-// ModelChoice 是默认模型下拉的一项：Value 写进 settings.json，Label 给人看，ID 是思考强度按它设的完整模型 ID（不知道时为空），
-// Older 的收进「更多模型」，EffortLevels 是该模型支持的思考强度档位（不可调时为空切片，未声明时为 nil）。
-type ModelChoice struct {
-	Value        string   `json:"value"`
-	Label        string   `json:"label"`
-	ID           string   `json:"id"`
-	Older        bool     `json:"older"`
-	EffortLevels []string `json:"effortLevels,omitempty"`
-	Orchestrator bool     `json:"orchestrator,omitempty"`
-	Preset       string   `json:"preset,omitempty"`
-}
+// ModelChoice 是默认模型下拉的一项，复用 hub/chat.ModelChoice 保持跨端口径一致。
+type ModelChoice = chat.ModelChoice
 
 // modelChoices 是 claudecfg.models 的结果。Source：harness（Claude Code，「默认」是它内置的）、relay（中转报的具体 ID）、
 // unknown（读不到、账号正在切换：默认模型不能改）。
@@ -99,10 +91,10 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 		return modelChoices{}, err
 	}
 	unknown := modelChoices{Source: "unknown", Models: []ModelChoice{}}
-	ctx, cancel := context.WithTimeout(context.Background(), modelsTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), hub.ModelsTimeout)
 	defer cancel()
 	catalog, err := r.CoreFor(h).ModelCatalog(ctx)
-	if err != nil && catalog.Relay == "" {
+	if !hub.ModelCatalogReady(catalog, err) {
 		return unknown, nil
 	}
 	var working bool
@@ -134,36 +126,11 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 			reported = list
 		}
 	}
-	latest, older := modelOptions(catalog, reported, h)
-	return modelChoices{Source: "harness", Models: harnessChoices(latest, older)}, nil
+	latest, older := chat.ResolveModelOptions(catalog, reported, h)
+	return modelChoices{Source: "harness", Models: chat.BuildModelChoices(latest, older)}, nil
 }
 
 func relayChoices(catalog coreapi.ModelCatalog, h string) modelChoices {
-	out := modelChoices{Source: "relay", Models: []ModelChoice{}}
-	latest, _ := modelOptions(catalog, nil, h)
-	for _, o := range latest {
-		out.Models = append(out.Models, ModelChoice{Value: o.Value, Label: o.Name(), ID: o.FullID()})
-	}
-	return out
-}
-
-func harnessChoices(latest, older []chat.ModelOption) []ModelChoice {
-	out := []ModelChoice{}
-	add := func(m chat.ModelOption, old bool) {
-		ch := ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: m.DeclaredEffortLevels()}
-		if chat.IsOrchestratorModel(m.Value) {
-			ch.Orchestrator = true
-			ch.Preset = chat.OrchestratorPresetLabel(m.Name(), m.Value)
-		}
-		out = append(out, ch)
-	}
-	for _, m := range latest {
-		if m.Value != chat.DefaultModel {
-			add(m, false)
-		}
-	}
-	for _, m := range older {
-		add(m, true)
-	}
-	return out
+	latest, _ := chat.ResolveModelOptions(catalog, nil, h)
+	return modelChoices{Source: "relay", Models: chat.BuildModelChoices(latest, nil)}
 }

@@ -110,29 +110,34 @@ func (a *App) sessionGroups(c *ui.Context, add addRow) {
 	if why := h.Problem(); why != "" {
 		add("problem", func() { paneMessage(c, why) })
 	}
-	g := h.Groups(a.now(), a.currentSession())
-	if len(g.Pinned)+len(g.Today)+len(g.Earlier)+len(g.Chats) == 0 {
+	groups := h.VisibleGroups(a.now(), a.currentSession())
+	if len(groups) == 0 {
 		if h.Problem() == "" {
 			add("message", func() { paneMessage(c, locales.SidebarNoChats()) })
 		}
 		return
 	}
 	movable := a.canDrag()
-	first := true
-	for _, group := range []struct {
-		title string
-		list  []hostlink.Session
-	}{{locales.SidebarGroupPinned(), g.Pinned}, {locales.SidebarGroupToday(), g.Today}, {locales.SidebarGroupEarlier(), g.Earlier},
-		{locales.SidebarGroupChats(), g.Chats}} {
-		if len(group.list) == 0 {
-			continue
-		}
-		isFirst := first
-		add("group:"+group.title, func() { a.groupTitle(c, group.title, isFirst) })
-		for _, s := range group.list {
+	for i, group := range groups {
+		title := groupKindTitle(group.Kind)
+		isFirst := i == 0
+		add("group:"+title, func() { a.groupTitle(c, title, isFirst) })
+		for _, s := range group.Sessions {
 			add(hub.Key(s), func() { a.sessionRow(c, s, "", movable) })
 		}
-		first = false
+	}
+}
+
+func groupKindTitle(kind hub.SessionGroupKind) string {
+	switch kind {
+	case hub.GroupPinned:
+		return locales.SidebarGroupPinned()
+	case hub.GroupToday:
+		return locales.SidebarGroupToday()
+	case hub.GroupEarlier:
+		return locales.SidebarGroupEarlier()
+	default:
+		return locales.SidebarGroupChats()
 	}
 }
 
@@ -188,23 +193,10 @@ func (a *App) currentSession() hostlink.Session {
 	if c == nil {
 		return hostlink.Session{}
 	}
-	s := c.Session
 	if p := a.pane; p != nil && p.src == c {
-		if p.state.Session != "" {
-			s.ID = p.state.Session
-		}
-		if s.Title == "" {
-			s.Title = p.state.Title
-		}
-		// 新对话起头时是设备的默认目录，核心报来的才是这个对话实际的目录
-		if p.state.Cwd != "" {
-			s.Cwd = p.state.Cwd
-		}
-		if p.state.Harness != "" {
-			s.Harness = p.state.Harness
-		}
+		return hub.MergeCurrentSession(c, &p.state)
 	}
-	return s
+	return hub.MergeCurrentSession(c, nil)
 }
 
 // sessionRow 是一行会话（照 ChatGPT 的侧栏）：36 高、一行标题（搜索时关键词标成主题色），所在的目录（列着全部设备时
@@ -327,23 +319,16 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 
 // rowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。
 func rowTitle(s hostlink.Session) string {
-	if t := strings.TrimSpace(hub.SessionLabel(s, i18n.Locale())); t != "" {
-		return t
-	}
-	return locales.SidebarUntitled()
+	return hub.SessionTitle(s, i18n.Locale(), locales.SidebarUntitled())
 }
 
-// rowStatus 是会话 s 行尾的状态：开着的那个加上这边对话的样子。正看着的对话确认框就在眼前，不标等你确认，照在回答标。
+// rowStatus 是会话 s 行尾的状态：复用 hub.RowStatus，当前会话确认框就在眼前，等确认统一降为回答中。
 func (a *App) rowStatus(s hostlink.Session, current bool) hub.Status {
 	var local hub.Local
 	if p := a.pane; current && p != nil {
-		local = hub.Local{Waiting: len(p.state.Prompts) > 0, Busy: p.state.Busy, Tasks: p.state.RunningTasks()}
+		local = hub.LocalFromState(p.state)
 	}
-	st := a.hub.Status(s, local)
-	if current && st.Activity == hub.Waiting {
-		st.Activity = hub.Answering
-	}
-	return st
+	return a.hub.RowStatus(s, current, local)
 }
 
 // rowCard 是会话行的悬停卡片（参考 ChatGPT 客户端）：标题和多久以前动过，下面一行一项——目录、设备、
@@ -427,6 +412,5 @@ func (a *App) place(s hostlink.Session, searching bool) string {
 
 // showing：会话 s 是聊天窗格里开着的那个（新对话第一轮以后也算它）。在别的页时也算：回去就是它。
 func (a *App) showing(s hostlink.Session) bool {
-	cur := a.currentSession()
-	return cur.ID != "" && cur.Backend == s.Backend && cur.ID == s.ID
+	return hub.IsSameSession(s, a.currentSession())
 }

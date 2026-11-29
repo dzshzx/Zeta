@@ -3,6 +3,7 @@ package mobile
 import (
 	"cmp"
 	"slices"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -18,6 +19,8 @@ import (
 
 // State 是方法 state 的结果：界面要画的全部，字都已按界面语言出好。
 type State struct {
+	// Seq 是单调递增的状态序号，供增量拉取（state.delta）与全量对齐使用。
+	Seq     uint64   `json:"seq"`
 	Devices []Device `json:"devices"`
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
 	Listed  string `json:"listed"`
@@ -107,7 +110,7 @@ type Chat struct {
 func (c *Core) state() State {
 	h := c.hub
 	locale := i18n.Locale()
-	st := State{Backend: h.Backend(), Problem: h.Problem(), Devices: []Device{}, Sessions: []Session{}}
+	st := State{Seq: c.seq, Backend: h.Backend(), Problem: h.Problem(), Devices: []Device{}, Sessions: []Session{}}
 	if !h.AllHosts() {
 		st.Listed = h.Backend()
 	}
@@ -116,13 +119,34 @@ func (c *Core) state() State {
 			Fingerprint: x.Fingerprint()})
 	}
 	var current hostlink.Session
+	var local hub.Local
 	if ch := h.Chat(); ch != nil {
 		current = ch.Session
+		if ch.Conv != nil {
+			local = hub.LocalFromState(ch.Conv.State())
+		}
 	}
-	for _, s := range c.rows(current) {
-		st.Sessions = append(st.Sessions, c.decorate(Session{Backend: s.Backend, ID: s.ID,
-			Harness: sessionproto.NormalizeHarness(s.Harness), Title: hub.SessionLabel(s, locale), Place: s.Place(),
-			Updated: s.Updated, Pinned: h.Pinned(s), External: s.External, Ended: s.Ended, Archived: s.Archived}, s, current))
+	rows := h.SessionRows(time.Now(), current, local, locale, func(id string) string {
+		draft, _ := c.comp().rowDraft(id)
+		return draft
+	})
+	for _, r := range rows {
+		st.Sessions = append(st.Sessions, Session{
+			Backend:  r.Backend,
+			ID:       r.ID,
+			Harness:  r.Harness,
+			Title:    r.Title,
+			Place:    r.Place,
+			Updated:  r.Updated,
+			Pinned:   r.Pinned,
+			External: r.External,
+			Ended:    r.Ended,
+			Archived: r.Archived,
+			Activity: r.Activity,
+			Tasks:    r.Tasks,
+			Snippet:  r.Snippet,
+			Draft:    r.Draft,
+		})
 	}
 	st.Side = c.side()
 	st.Chat = c.chatState(locale)

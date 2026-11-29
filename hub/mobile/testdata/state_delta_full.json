@@ -1,0 +1,22 @@
+{
+  "seq": 5,
+  "base_seq": 0,
+  "full": true,
+  "state": {
+    "seq": 5,
+    "devices": [],
+    "listed": "",
+    "backend": "",
+    "sessions": [],
+    "problem": "",
+    "chat": null,
+    "side": {
+      "sort": "replied",
+      "searching": false,
+      "search": "",
+      "background": [],
+      "alerts": [],
+      "failed": ""
+    }
+  }
+}

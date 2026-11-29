@@ -5,17 +5,15 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
-// settingsCommand 只接管单独发送的裸命令（chat.SettingsCommand）；编辑旧消息时，文字仍是那条消息的内容。
+// settingsCommand 只接管单独发送的裸命令（复用 hub/composer.ResolveSettingsCommand）；编辑旧消息时，文字仍是那条消息的内容。
 func settingsCommand(p *chatPane, text string) string {
-	if p.acts.editing != nil {
-		return ""
-	}
-	return chat.SettingsCommand(text)
+	return comp.ResolveSettingsCommand(text, p.acts.editing != nil)
 }
 
 // 斜杠命令（同 Composer.kt 的 SlashSuggestions）：光标前那个词是「/名字」（在开头或空白后面，见 chat.SlashAt）时，输入框上方列出
@@ -42,15 +40,16 @@ type slashMenu struct {
 
 // suggestions 是输入框里是 text、光标在 caret 时正在打的斜杠命令和要列的命令；不该列时列表为空。
 func (a *App) suggestions(p *chatPane, text string, caret int) (chat.Slash, []chat.Command) {
-	s, ok := chat.SlashAt(text, caret)
-	if !ok || text == p.slash.dismissed || p.src.Conv == nil {
+	if text == p.slash.dismissed || p.src.Conv == nil {
+		return chat.Slash{}, nil
+	}
+	state := p.state
+	state.Harness = p.tool()
+	s, list, ok := comp.SuggestCommands(text, caret, state, p.acts.editing == nil)
+	if !ok {
 		return s, nil
 	}
-	var local []chat.Command
-	if p.acts.editing == nil {
-		local = chat.SettingsCommandsFor(p.tool())
-	}
-	return s, chat.Suggest(p.state.Commands, s.Prefix, local...)
+	return s, list
 }
 
 // caretIn 是输入框里是 text 时的光标：上一帧记下的光标加上这之后多打（或删掉）的字数。
@@ -177,9 +176,9 @@ func slashRow(c *ui.Context, cmd chat.Command, chosen bool) ui.Element {
 func (a *App) prepareForSlash(p *chatPane, text string, caret int) {
 	m := &p.slash
 	_, typing := chat.SlashAt(text, caret)
-	start := typing && !m.typing
+	start := comp.ShouldPrepareForSlash(m.typing, typing, p.src.Conv != nil, p.src.CwdProblem, p.state)
 	m.typing = typing
-	if !start || p.src.Conv == nil || p.src.CwdProblem != "" || p.state.Process || p.state.Blocked {
+	if !start {
 		return
 	}
 	a.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)

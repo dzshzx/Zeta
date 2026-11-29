@@ -53,42 +53,9 @@ type sidebar struct {
 	failed string
 }
 
-var (
-	activityNames = map[hub.Activity]string{hub.Quiet: "", hub.Waiting: "waiting", hub.Answering: "answering",
-		hub.Background: "background", hub.Unread: "unread", hub.Idle: "idle"}
-	progressNames = map[hub.SearchProgress]string{hub.SearchIdle: "", hub.SearchRunning: "running", hub.SearchDone: "done",
-		hub.SearchPartial: "partial", hub.SearchFailed: "failed"}
-	alertNames = map[hub.AlertKind]string{hub.AlertFinished: "finished", hub.AlertWaiting: "waiting", hub.AlertSettled: "settled"}
-)
-
-// rows 是会话列表要列的：在搜时是搜索结果，否则照所选的排序（归档的也在，界面自己分）。
-func (c *Core) rows(current hostlink.Session) []hostlink.Session {
-	if c.hub.Searching() {
-		return c.hub.Results(current, time.Now())
-	}
-	return c.hub.Ordered(time.Now(), current)
-}
-
-// decorate 给一行补上行尾的状态和搜索片段。开着的那个按聊天页的对话算；它在等你时标成在回答（确认卡就在眼前，同桌面版）。
-func (c *Core) decorate(row Session, s, current hostlink.Session) Session {
-	var local hub.Local
-	isCurrent := current.ID != "" && s.Backend == current.Backend && s.ID == current.ID
-	if ch := c.hub.Chat(); isCurrent && ch != nil && ch.Conv != nil {
-		st := ch.Conv.State()
-		local = hub.Local{Waiting: len(st.Prompts) > 0, Busy: st.Busy, Tasks: st.RunningTasks()}
-	}
-	status := c.hub.Status(s, local)
-	if isCurrent && status.Activity == hub.Waiting {
-		status.Activity = hub.Answering
-	}
-	row.Activity, row.Tasks, row.Snippet = activityNames[status.Activity], status.Tasks, c.hub.Snippet(s)
-	row.Draft, _ = c.comp().rowDraft(s.ID)
-	return row
-}
-
 func (c *Core) side() Side {
 	h := c.hub
-	out := Side{Sort: string(h.Sort()), Searching: h.Searching(), Search: progressNames[h.SearchProgress()],
+	out := Side{Sort: string(h.Sort()), Searching: h.Searching(), Search: h.SearchProgress().String(),
 		Background: []BackgroundChat{}, Alerts: c.sidebar.alerts, Failed: c.sidebar.failed}
 	if out.Alerts == nil {
 		out.Alerts = []Alert{}
@@ -151,7 +118,7 @@ func init() {
 	onLoop("alerts", func(c *Core, _ none) (any, error) {
 		c.hub.OnAlert(func(a hub.Alert) {
 			c.sidebar.alerts = append(c.sidebar.alerts, Alert{Backend: a.Session.Backend, ID: a.Session.ID,
-				Title: hub.SessionLabel(a.Session, i18n.Locale()), Kind: alertNames[a.Kind]})
+				Title: hub.SessionLabel(a.Session, i18n.Locale()), Kind: a.Kind.String()})
 		})
 		return ok, nil
 	})
@@ -225,14 +192,14 @@ func init() {
 	})
 	reading("canmove", func(c *Core, p moveParams) (any, error) {
 		s, t, err := c.pair(p)
-		return map[string]bool{"ok": err == nil && c.hub.CanMove(s, t, p.Below)}, nil
+		return OKReply{OK: err == nil && c.hub.CanMove(s, t, p.Below)}, nil
 	})
 	onLoop("move", func(c *Core, p moveParams) (any, error) {
 		s, t, err := c.pair(p)
 		if err != nil {
 			return nil, err
 		}
-		return map[string]bool{"ok": c.hub.Move(s, t, p.Below, c.failed(""))}, nil
+		return OKReply{OK: c.hub.Move(s, t, p.Below, c.failed(""))}, nil
 	})
 }
 

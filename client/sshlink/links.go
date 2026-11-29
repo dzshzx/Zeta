@@ -6,13 +6,26 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"log"
 	"net"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/crypto/ssh"
 )
+
+func safeGo(where string, fn func()) {
+	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
+			}
+		}()
+		fn()
+	}()
+}
 
 // ConnectionFailed 是连不上或连接断了时命令的退出码，和 ssh 一样；远端命令的退出码原样带回。
 const ConnectionFailed = 255
@@ -217,7 +230,7 @@ func (l *Links) link(h Host, hostKey []byte) *link {
 		}
 	}
 	if old != nil {
-		go old.close()
+		safeGo("sshlink.link.close", old.close)
 	}
 	lk := &link{owner: l, hostID: h.ID, target: h.Target, key: h.Key, hostKey: hostKey}
 	l.links[h.ID] = lk
@@ -263,14 +276,15 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 	lk.conn, lk.gone, lk.matchedKey = c, stop, matched
 	lk.mu.Unlock()
 	if key == "" && matched != "" && lk.owner.onKeyMatched != nil {
-		go lk.owner.onKeyMatched(lk.hostID, matched)
+		cb := lk.owner.onKeyMatched
+		safeGo("sshlink.onKeyMatched", func() { cb(lk.hostID, matched) })
 	}
-	go func() {
+	safeGo("sshlink.link.wait", func() {
+		defer close(stop)
+		defer lk.forget(c)
 		_ = c.Wait() // 连接断了、被关掉
-		close(stop)
-		lk.forget(c)
-	}()
-	go lk.keepalive(c, stop)
+	})
+	safeGo("sshlink.link.keepalive", func() { lk.keepalive(c, stop) })
 	lk.idleIfUnused(c)
 	return c, false, nil
 }
@@ -314,6 +328,11 @@ func (lk *link) idleIfUnused(c *ssh.Client) {
 		lk.idle.Stop()
 	}
 	lk.idle = time.AfterFunc(lk.owner.idle, func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("zeta: panic in sshlink.link.idle: %v\n%s", r, debug.Stack())
+			}
+		}()
 		lk.mu.Lock()
 		unused := lk.active == 0 && lk.conn == c
 		lk.mu.Unlock()
@@ -340,10 +359,11 @@ func (lk *link) keepalive(c *ssh.Client, stop <-chan struct{}) {
 			continue
 		}
 		reply := make(chan error, 1)
-		go func() {
-			_, _, err := c.SendRequest("keepalive@openssh.com", true, nil)
-			reply <- err
-		}()
+		safeGo("sshlink.keepalive.send", func() {
+			var err error
+			defer func() { reply <- err }()
+			_, _, err = c.SendRequest("keepalive@openssh.com", true, nil)
+		})
 		select {
 		case <-stop:
 			return
@@ -648,6 +668,12 @@ func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
 	}
 	done := make(chan opened, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				log.Printf("zeta: panic in sshlink.session: %v\n%s", r, debug.Stack())
+				done <- opened{err: errors.New("ssh session panic")}
+			}
+		}()
 		s, err := c.NewSession()
 		done <- opened{s, err}
 	}()
@@ -655,11 +681,11 @@ func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
 	case r := <-done:
 		return r.s, r.err
 	case <-gone:
-		go func() {
+		safeGo("sshlink.session.cleanup", func() {
 			if r := <-done; r.s != nil {
 				_ = r.s.Close()
 			}
-		}()
+		})
 		return nil, errGone
 	}
 }

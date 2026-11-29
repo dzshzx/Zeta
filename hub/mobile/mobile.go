@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -63,6 +64,9 @@ type Core struct {
 	probes map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
 
 	// 下面只在核心的 goroutine 上读写。
+	seq      uint64             // 单调递增的状态序号，每次非 quiet 变更后递增
+	resynced bool               // 调用 resync 后下次 state.delta 强制回退全量
+	baseline *stateBaseline     // 上次交付给客户端的基准快照（用于计算增量 state.delta）
 	shown    *chat.Conversation // 上次 state 交给界面的对话：换了对话时条目整份重发
 	problem  string             // 最近一次操作没成的原因，界面显示一次就清掉（state 的 failed）
 	sidebar  sidebar            // 侧栏的提醒和没成的操作（sessions.go）
@@ -152,7 +156,13 @@ func parseKey(text, passphrase string) (ssh.Signer, string, error) {
 }
 
 // Start 起核心：读设置、取编进来的 zeta-helper 和 claude-switch，订阅列着的设备的会话列表。
-func Start(c Config) (*Core, error) {
+func Start(c Config) (core *Core, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("mobile.Start", r)
+			core, err = nil, fmt.Errorf("internal panic: %v", r)
+		}
+	}()
 	if len(c.Seed) != ed25519.SeedSize {
 		return nil, fmt.Errorf("key seed must be %d bytes, got %d", ed25519.SeedSize, len(c.Seed))
 	}
@@ -170,7 +180,7 @@ func Start(c Config) (*Core, error) {
 		return nil, err
 	}
 	set.Device = c.Device
-	core := New(prefs, devices{set}, c.Changed)
+	core = New(prefs, devices{set}, c.Changed)
 	core.auth = auth
 	core.dir, core.log = c.Dir, c.Log
 	core.Do(core.hub.Start)
@@ -182,11 +192,31 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1)}
-	run := func(f func()) { go f() }
+	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), seq: 1}
+	run := func(f func()) { c.goRun("mobile.run", f) }
 	c.hub = hub.New(s, d, run, c.post)
 	go c.loop()
 	return c
+}
+
+func logPanic(where string, r any) {
+	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
+}
+
+func runSafe(where string, f func()) {
+	if f == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(where, r)
+		}
+	}()
+	f()
+}
+
+func (c *Core) goRun(where string, f func()) {
+	go runSafe(where, f)
 }
 
 // post 把 f 排给核心 goroutine，不等它跑。
@@ -202,7 +232,7 @@ func (c *Core) enqueue(j job) {
 	}
 }
 
-// loop 是核心 goroutine：把排着的逐个跑完，一批里有不是 quiet 的就通知界面一次。
+// loop 是核心 goroutine：把排着的逐个跑完，一批里有不是 quiet 的就递增状态序号并通知界面一次。
 func (c *Core) loop() {
 	for range c.wake {
 		for {
@@ -215,45 +245,64 @@ func (c *Core) loop() {
 			}
 			changed := false
 			for _, j := range batch {
-				j.run()
-				changed = changed || !j.quiet
+				runSafe("mobile.loop", j.run)
+				if !j.quiet {
+					c.seq++
+					changed = true
+				}
 			}
 			if changed {
-				c.changed()
+				runSafe("mobile.changed", c.changed)
 			}
 		}
 	}
 }
 
 // Do 在核心的 goroutine 上跑 f，等它跑完。不能在核心 goroutine 上调（会等自己）。
-func (c *Core) Do(f func()) { c.wait(f, false) }
+func (c *Core) Do(f func()) { _ = c.wait(f, false) }
 
-func (c *Core) wait(f func(), quiet bool) {
+func (c *Core) wait(f func(), quiet bool) (panicked any) {
 	done := make(chan struct{})
-	c.enqueue(job{run: func() { defer close(done); f() }, quiet: quiet})
+	c.enqueue(job{run: func() {
+		defer func() {
+			if r := recover(); r != nil {
+				panicked = r
+				logPanic("mobile.loop", r)
+			}
+			close(done)
+		}()
+		f()
+	}, quiet: quiet})
 	<-done
+	return panicked
 }
 
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
 // 方法见 docs/ios.md「核心桥」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
-func (c *Core) Call(method string, params []byte) []byte {
+func (c *Core) Call(method string, params []byte) (out []byte) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("mobile.Call:"+method, r)
+			out, _ = json.Marshal(ErrorReply{Error: fmt.Sprintf("internal panic: %v", r)})
+		}
+	}()
 	if len(params) == 0 {
 		params = []byte("{}")
 	}
 	result, err := c.call(method, params)
 	if err != nil {
-		out, _ := json.Marshal(map[string]string{"error": locales.ErrorText(err)})
+		out, _ = json.Marshal(ErrorReply{Error: locales.ErrorText(err)})
 		return out
 	}
-	out, err := json.Marshal(result)
+	out, err = json.Marshal(result)
 	if err != nil {
-		out, _ = json.Marshal(map[string]string{"error": err.Error()})
+		out, _ = json.Marshal(ErrorReply{Error: err.Error()})
 	}
 	return out
 }
 
 // ok 是没有别的结果的方法答的。
-var ok = map[string]bool{"ok": true}
+var ok = OKReply{OK: true}
 
 var errUnknown = errors.New("unknown method")
 
@@ -308,9 +357,12 @@ func init() {
 		c.auth.set(nil)
 		return c.key("")
 	})
-	reading("state", func(c *Core, _ none) (any, error) { return c.state(), nil })
+	reading("state", func(c *Core, _ none) (any, error) { return c.stateSnapshot(false), nil })
+	reading("state.snapshot", func(c *Core, _ none) (any, error) { return c.stateSnapshot(true), nil })
+	reading("state.delta", func(c *Core, p deltaParams) (any, error) { return c.stateDelta(p.Since), nil })
 	onLoop("resync", func(c *Core, _ none) (any, error) {
 		c.shown = nil // 下一次 state 整份交条目
+		c.resynced = true
 		return ok, nil
 	})
 	onLoop("add", func(c *Core, p tokenParams) (any, error) { return c.add(p.Token) })

@@ -20,7 +20,7 @@ func init() {
 	reading("math.source", func(_ *Core, p struct {
 		Text string `json:"text"`
 	}) (any, error) {
-		return map[string]string{"text": mathtex.Source(p.Text)}, nil
+		return TextReply{Text: mathtex.Source(p.Text)}, nil
 	})
 	// 第一次要起 wasm（约 0.1 秒），之后一条约 1 毫秒，排好的有缓存；排不出时出错，界面照原文显示
 	blocking("math", func(_ *Core, p mathParams) (any, error) { return mathtex.Layout(p.Tex, p.Display) })

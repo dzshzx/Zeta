@@ -3,12 +3,47 @@ package hub
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/egoist/mygo/i18n"
 )
+
+// 模型目录查询的跨端共享超时与缓存周期。
+const (
+	ModelsTimeout = time.Minute
+	ModelsTTL     = 5 * time.Minute
+	ModelsRetry   = 30 * time.Second
+)
+
+// ModelListKey 返回设备与工具对应的模型缓存键，统一规范化 harness。
+func ModelListKey(backend, tool string) string {
+	return backend + ":" + sessionproto.NormalizeHarness(tool)
+}
+
+// ModelCatalogReady 判断一次 ModelCatalog 拉取结果是否可用（无错，或已识别出中转名）。
+func ModelCatalogReady(catalog coreapi.ModelCatalog, err error) bool {
+	return err == nil || catalog.Relay != ""
+}
+
+// ModelCatalogTTL 返回本次模型目录结果的有效期：未就绪或中转未返回模型列表时短间隔重试。
+func ModelCatalogTTL(ready bool, catalog coreapi.ModelCatalog) time.Duration {
+	if !ready || (catalog.Relay != "" && len(catalog.Models) == 0) {
+		return ModelsRetry
+	}
+	return ModelsTTL
+}
+
+// ModelCatalogFresh 判断缓存的模型目录在 now 时刻是否仍在有效期内。
+func ModelCatalogFresh(ready bool, catalog coreapi.ModelCatalog, readAt, now time.Time) bool {
+	if readAt.IsZero() {
+		return false
+	}
+	return now.Sub(readAt) < ModelCatalogTTL(ready, catalog)
+}
 
 // Models 问这台设备上的 Claude Code 有哪些模型（设置里默认模型的下拉用）。阻塞，在后台 goroutine 上调用。
 func (r *Remote) Models(ctx context.Context, cwd string) ([]chat.ModelOption, error) {

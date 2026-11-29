@@ -3,7 +3,6 @@ package ui
 import (
 	"cmp"
 	"context"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -151,12 +151,9 @@ func (a *App) syncChat() {
 	}
 }
 
-// recall 把撤回的一条放回输入框：输入框里已经有字时放在前面。
+// recall 把撤回的一条放回输入框（复用 hub/composer.MergePutBackText）。
 func (p *chatPane) recall(text string) {
-	if strings.TrimSpace(p.draft) != "" {
-		text += "\n" + p.draft
-	}
-	p.draft = text
+	p.draft = comp.MergePutBackText(text, p.draft)
 }
 
 func (p *chatPane) fail(err error) { p.failed = err }
@@ -496,25 +493,18 @@ func (a *App) queueStrip(c *ui.Context, p *chatPane) {
 	})
 }
 
-// queuedPreview 是一条排队消息的一行：正文（空白并成一个空格），没有字时说带了几张图、几个文件。
-// 图片文件和它的缩小图（图的 Original）算一样。
+// queuedPreview 是一条排队消息的一行：复用 hub/composer.SummarizeQueued。
 func queuedPreview(m coreapi.Message) string {
-	line := strings.Join(strings.Fields(m.Text), " ")
-	extra := len(m.Images)
-	for _, f := range m.Files {
-		if !slices.ContainsFunc(m.Images, func(im coreapi.Image) bool { return im.Original == f }) {
-			extra++
-		}
-	}
+	item := comp.SummarizeQueued(m)
 	switch {
-	case line != "" && extra > 0:
-		return line + " +" + strconv.Itoa(extra)
-	case line != "":
-		return line
-	case len(m.Images) > 0:
-		return locales.ChatQueuedImages(len(m.Images))
+	case item.Preview != "" && item.Extra > 0:
+		return item.Preview + " +" + strconv.Itoa(item.Extra)
+	case item.Preview != "":
+		return item.Preview
+	case item.Images > 0:
+		return locales.ChatQueuedImages(item.Images)
 	}
-	return locales.ChatQueuedFiles(len(m.Files))
+	return locales.ChatQueuedFiles(item.Files)
 }
 
 // panel 是输入栏一带的一块面板，和输入栏一样（Composer.kt）：淡灰底、细边、24 的平滑圆角、淡淡的阴影。

@@ -3,6 +3,7 @@ package sshbridge
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 
@@ -20,15 +21,21 @@ type proc struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	ready   chan struct{} // 开出通道或没开成时关掉
-	started *sshlink.Process
-	failed  error
+	ready     chan struct{} // 开出通道或没开成时关掉
+	readyOnce sync.Once
+	finishOne sync.Once
+	started   *sshlink.Process
+	failed    error
 
 	stdin chan request // 排着要写的输入（stdin 请求）
 	out   [2]*credit   // stdout、stderr 的额度
 
 	mu     sync.Mutex
 	closed bool // 应用要结束它了：输出不再送，读掉扔了
+}
+
+func (p *proc) markReady() {
+	p.readyOnce.Do(func() { close(p.ready) })
 }
 
 var streams = [2]string{"stdout", "stderr"}
@@ -50,8 +57,8 @@ func (s *server) start(r request) {
 	s.procs[r.P] = p
 	s.mu.Unlock()
 	host := sshlink.Host{ID: r.Host.ID, Target: r.Host.Target, Via: sshlink.ViaDirect, HostKey: r.Host.HostKey, Key: r.Host.Key}
-	go p.writeInput()
-	go p.run(host, remoteCommand(r.Command, r.Name, r.TZ, r.Login))
+	s.spawn("sshbridge.proc.writeInput", p.writeInput)
+	s.spawn("sshbridge.proc.run", func() { p.run(host, remoteCommand(r.Command, r.Name, r.TZ, r.Login)) })
 }
 
 func (s *server) proc(id int64) *proc {
@@ -80,9 +87,16 @@ func (s *server) stdin(r request) {
 
 // run 连接、开通道，送完输出、等到退出码后发 exit。连不上的退出码是 255，原因在 problem 里。
 func (p *proc) run(h sshlink.Host, command string) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("sshbridge.proc.run", r)
+			p.markReady()
+			p.finish(sshlink.ConnectionFailed, fmt.Sprintf("internal panic: %v", r))
+		}
+	}()
 	started, err := p.s.links.StartContext(p.ctx, h, command)
 	p.started, p.failed = started, err
-	close(p.ready)
+	p.markReady()
 	if err != nil {
 		p.finish(sshlink.ConnectionFailed, sshlink.Describe(err))
 		return
@@ -96,22 +110,24 @@ func (p *proc) run(h sshlink.Host, command string) {
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	go func() { defer wg.Done(); p.pump(0, started.Stdout) }()
-	go func() { defer wg.Done(); p.pump(1, started.Stderr) }()
+	p.s.spawn("sshbridge.proc.stdout", func() { defer wg.Done(); p.pump(0, started.Stdout) })
+	p.s.spawn("sshbridge.proc.stderr", func() { defer wg.Done(); p.pump(1, started.Stderr) })
 	wg.Wait()
 	p.finish(started.Wait(), "")
 }
 
 // finish 发 exit，从表里拿掉。
 func (p *proc) finish(code int, problem string) {
-	p.cancel()
-	p.s.mu.Lock()
-	delete(p.s.procs, p.id)
-	p.s.mu.Unlock()
-	if errors.Is(p.failed, context.Canceled) {
-		problem = "已经结束"
-	}
-	_ = p.s.send(exitMsg{Type: "exit", P: p.id, Code: code, Problem: problem})
+	p.finishOne.Do(func() {
+		p.cancel()
+		p.s.mu.Lock()
+		delete(p.s.procs, p.id)
+		p.s.mu.Unlock()
+		if errors.Is(p.failed, context.Canceled) {
+			problem = "已经结束"
+		}
+		_ = p.s.send(exitMsg{Type: "exit", P: p.id, Code: code, Problem: problem})
+	})
 }
 
 // pump 把一路输出送给应用：有额度才读，读到多少送多少；应用要结束它以后读掉扔了。

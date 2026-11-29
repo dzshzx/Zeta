@@ -36,17 +36,12 @@ type modelSource struct {
 type harnessModels struct{ list, latest, older []chat.ModelOption }
 
 const (
-	modelsTimeout = time.Minute
-	modelsTTL     = 5 * time.Minute
-	modelsRetry   = 30 * time.Second
+	modelsTimeout = hub.ModelsTimeout
+	modelsTTL     = hub.ModelsTTL
 )
 
 func modelListKey(id, tool string) string {
-	h := sessionproto.NormalizeHarness(tool)
-	if h == sessionproto.HarnessAgy {
-		return id + ":agy"
-	}
-	return id
+	return hub.ModelListKey(id, tool)
 }
 
 // current 是 s 还对应 r 现在的连接和账号设置。
@@ -61,11 +56,7 @@ func (s *modelSource) reuse(now time.Time, reopen bool) bool {
 	if reopen && (!s.ready || s.catalog.Relay != "") {
 		return false
 	}
-	ttl := modelsTTL
-	if !s.ready || s.catalog.Relay != "" && len(s.catalog.Models) == 0 {
-		ttl = modelsRetry
-	}
-	return now.Sub(s.readAt) < ttl
+	return hub.ModelCatalogFresh(s.ready, s.catalog, s.readAt, now)
 }
 
 func (a *App) modelSource(id string, r *hub.Remote, reopen bool) *modelSource {
@@ -111,7 +102,7 @@ func (a *App) readCatalog(s *modelSource) {
 
 func (s *modelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at time.Time) {
 	s.catalog = catalog
-	s.ready, s.pending, s.readAt = err == nil || catalog.Relay != "", false, at
+	s.ready, s.pending, s.readAt = hub.ModelCatalogReady(catalog, err), false, at
 	s.relay = nil
 	// 中转报的就是具体 ID，它对应的完整 ID 就是它自己（同手机版），之后和 Claude Code 的清单一样按 FullID 取
 	opts := chat.CatalogModelOptions(catalog.Models)
@@ -154,32 +145,26 @@ func (s *modelSource) available() bool {
 	return s != nil && s.ready && s.remote.AccountsFor(s.tool).Working() == ""
 }
 
-// choices 是可选的模型，分两层：中转只有它报的具体 ID；否则是工具报的清单分好的两层，还没报时是后备清单。
+// choices 是可选的模型，分两层：复用 hub/chat.ResolveModelOptions。
 func (s *modelSource) choices() (latest, older []chat.ModelOption) {
-	switch {
-	case s == nil || !s.ready:
+	if s == nil || !s.ready {
 		return nil, nil
-	case s.catalog.Relay != "":
-		return s.relay, nil
-	case len(s.harness.list) == 0:
-		return chat.FallbackModelsFor(s.tool), nil
 	}
-	return s.harness.latest, s.harness.older
+	if s.catalog.Relay != "" {
+		return s.relay, nil
+	}
+	if len(s.harness.list) > 0 {
+		return s.harness.latest, s.harness.older
+	}
+	return chat.ResolveModelOptions(s.catalog, nil, s.tool)
 }
 
 func deviceModelChoices(s *modelSource) []claudecfg.Model {
 	latest, older := s.choices()
-	var out []claudecfg.Model
-	add := func(m chat.ModelOption, older bool) {
-		out = append(out, claudecfg.Model{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: older, EffortLevels: m.DeclaredEffortLevels()})
-	}
-	for _, m := range latest {
-		if m.Value != chat.DefaultModel {
-			add(m, false)
-		}
-	}
-	for _, m := range older {
-		add(m, true)
+	built := chat.BuildModelChoices(latest, older)
+	out := make([]claudecfg.Model, len(built))
+	for i, m := range built {
+		out[i] = claudecfg.Model{Value: m.Value, Label: m.Label, ID: m.ID, Older: m.Older, EffortLevels: m.EffortLevels}
 	}
 	return out
 }
