@@ -237,6 +237,11 @@ func localConnChanged(a, b hostlink.DebianConfig) bool {
 		a.AndroidUser != b.AndroidUser
 }
 
+// hostConnChanged：远程设备 a 换成 b 时连法相关的参数变了，要断开重连。
+func hostConnChanged(a, b sshlink.Host) bool {
+	return a.Target != b.Target || a.Key != b.Key || a.HostKey != b.HostKey || a.Via != b.Via
+}
+
 // Hosts 是设备清单：启用本机 Debian 时 local 排在最前，随后是远程设备；未启用时与远程设备清单完全一致。
 func (h *Hub) Hosts() []sshlink.Host {
 	if h.local == nil {
@@ -281,7 +286,7 @@ func (h *Hub) Backend() string {
 }
 
 // AllHosts：侧栏列全部设备的会话（设备菜单里选了「全部设备」）。
-func (h *Hub) AllHosts() bool { return h.settings.PaneAll() && len(h.Hosts()) > 0 }
+func (h *Hub) AllHosts() bool { return h.settings.PaneAll() && (h.local != nil || len(h.hosts) > 0) }
 
 // Listed 是侧栏的会话列表列哪几台设备的。
 func (h *Hub) Listed() []string {
@@ -607,7 +612,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	if err := h.setHosts(hosts); err != nil {
 		return err
 	}
-	if old.Target != x.Target || old.Key != x.Key || old.HostKey != x.HostKey || old.Via != x.Via {
+	if hostConnChanged(old, x) {
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
 		h.closeBulk(x.ID)
@@ -692,7 +697,7 @@ func (h *Hub) reconcileSyncedHost(id string, old, next sshlink.Host, kept bool) 
 		h.dropLinks(id)
 		return
 	}
-	connChanged := old.Target != next.Target || old.Key != next.Key || old.HostKey != next.HostKey || old.Via != next.Via
+	connChanged := hostConnChanged(old, next)
 	turnedOff := !old.Off && next.Off
 	if !connChanged && !turnedOff {
 		return

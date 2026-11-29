@@ -90,18 +90,14 @@ func (h *Hub) SyncPins(pins []string) error {
 }
 
 func normalizePins(pins []string) []string {
-	seen := make(map[string]bool, len(pins))
 	out := make([]string, 0, len(pins))
 	for _, raw := range pins {
-		k := strings.TrimSpace(raw)
-		if k == "" || seen[k] {
-			continue
+		if k := strings.TrimSpace(raw); k != "" {
+			out = append(out, k)
 		}
-		seen[k] = true
-		out = append(out, k)
 	}
 	slices.Sort(out)
-	return out
+	return slices.Compact(out)
 }
 
 func (p localPins) has(s hostlink.Session) bool {

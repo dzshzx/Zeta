@@ -88,12 +88,7 @@ func (h *Hub) ChatLinkProblem() string {
 // OpenSession 在聊天窗格里打开会话 s，关掉原来的。已经开着它时什么也不做。
 func (h *Hub) OpenSession(s hostlink.Session) {
 	if s.Harness == "" && s.ID != "" {
-		for _, listed := range h.sessions {
-			if listed.Backend == s.Backend && listed.ID == s.ID {
-				s.Harness = listed.Harness
-				break
-			}
-		}
+		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
 	s.Harness = hostlink.NormalizeHarness(s.Harness)
 	h.seen(s)
@@ -198,11 +193,16 @@ func (h *Hub) closeChatWithReason(reason string) {
 	}
 	ch := h.chat
 	h.chat = nil
-	if ch.Conv != nil {
-		st := ch.Conv.State()
-		h.handleConvClosed(ch.Backend, ch.Conv, st.Key, ch.Conv.Session(), reason)
-		h.closeConv(ch.Conv)
+	h.endConv(ch.Backend, ch.Conv, reason)
+}
+
+// endConv 以 reason 发出对话 conv 的关闭事件并在后台关掉它；conv 为 nil 时什么也不做。
+func (h *Hub) endConv(backend string, conv *chat.Conversation, reason string) {
+	if conv == nil {
+		return
 	}
+	h.handleConvClosed(backend, conv, conv.State().Key, conv.Session(), reason)
+	h.closeConv(conv)
 }
 
 // closeTimeout 是关掉一个对话最多等多久。

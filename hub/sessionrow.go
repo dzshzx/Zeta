@@ -59,7 +59,7 @@ func (k AlertKind) String() string {
 
 // IsSameSession 判断 a 与 b 是否指向同一台设备的同一个非空会话。
 func IsSameSession(a, b hostlink.Session) bool {
-	return a.ID != "" && a.Backend == b.Backend && a.ID == b.ID
+	return a.ID != "" && sameSession(a, b)
 }
 
 // LocalFromState 从对话实时状态提取会话行角标所需的本地运行信息。

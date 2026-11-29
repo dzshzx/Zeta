@@ -98,9 +98,9 @@ func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
 			targets = append(targets, bg.Conv)
 		}
 	}
+	o := h.PhoneConfig() // SetPhone 只读并自行复制，各对话共用一份
 	for _, conv := range targets {
 		c := conv
-		o := h.PhoneConfig()
 		h.run(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 			defer cancel()
@@ -143,13 +143,7 @@ func (h *Hub) trackConv(backend string, conv *chat.Conversation, u *Unattended) 
 	m := h.convs[conv]
 	if m == nil {
 		st := conv.State()
-		m = &convMeta{
-			convID:      convIDOf(backend, conv.Name()),
-			backend:     backend,
-			lastIdent:   cmp.Or(conv.Session(), st.Key),
-			lastPrompts: promptSignature(st.Prompts),
-		}
-		h.convs[conv] = m
+		m = h.registerLocked(backend, conv, cmp.Or(conv.Session(), st.Key), st.Prompts)
 	}
 	if u != nil {
 		m.unattended = cloneUnattended(u)
@@ -157,23 +151,25 @@ func (h *Hub) trackConv(backend string, conv *chat.Conversation, u *Unattended) 
 	return m
 }
 
+// registerLocked 按身份 ident 与待确认列表 prompts 登记 conv 的元数据；调用方须持有 metaMu。
+func (h *Hub) registerLocked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convMeta {
+	m := &convMeta{
+		convID:      convIDOf(backend, conv.Name()),
+		backend:     backend,
+		lastIdent:   ident,
+		lastPrompts: promptSignature(prompts),
+	}
+	h.convs[conv] = m
+	return m
+}
+
 func (h *Hub) metaSnapshot(backend string, conv *chat.Conversation) (convID string, u *Unattended) {
-	if conv == nil {
+	m := h.trackConv(backend, conv, nil)
+	if m == nil {
 		return "", nil
 	}
 	h.metaMu.Lock()
 	defer h.metaMu.Unlock()
-	m := h.convs[conv]
-	if m == nil {
-		st := conv.State()
-		m = &convMeta{
-			convID:      convIDOf(backend, conv.Name()),
-			backend:     backend,
-			lastIdent:   cmp.Or(conv.Session(), st.Key),
-			lastPrompts: promptSignature(st.Prompts),
-		}
-		h.convs[conv] = m
-	}
 	return m.convID, cloneUnattended(m.unattended)
 }
 
@@ -228,13 +224,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	h.metaMu.Lock()
 	m := h.convs[conv]
 	if m == nil {
-		m = &convMeta{
-			convID:      convIDOf(backend, conv.Name()),
-			backend:     backend,
-			lastIdent:   cmp.Or(prev.Session, prev.Key),
-			lastPrompts: promptSignature(prev.Prompts),
-		}
-		h.convs[conv] = m
+		m = h.registerLocked(backend, conv, cmp.Or(prev.Session, prev.Key), prev.Prompts)
 	}
 	convID := m.convID
 	u := cloneUnattended(m.unattended)
@@ -325,8 +315,7 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		answer = conv.LastAnswer()
 	}
 
-	// 1. 先在 busy 仍为 true 时发出 turnEnding
-	h.emitConvEvent(ConvEvent{
+	ev := ConvEvent{
 		Type:       EventTurnEnding,
 		ConvID:     convID,
 		Backend:    backend,
@@ -339,26 +328,17 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 		Answer:     answer,
 		Busy:       conv.Busy(),
 		Unattended: u,
-	})
+	}
+	// 1. 先在 busy 仍为 true 时发出 turnEnding
+	h.emitConvEvent(ev)
 
 	// 2. 清 busy（从 true 变为 false）
 	clearBusy()
 
 	// 3. 紧随清 busy 之后发出 turnFinished
-	h.emitConvEvent(ConvEvent{
-		Type:       EventTurnFinished,
-		ConvID:     convID,
-		Backend:    backend,
-		SessionID:  sid,
-		Key:        st.Key,
-		Title:      title,
-		Stopped:    stopped,
-		Outcome:    turn.Outcome,
-		Text:       text,
-		Answer:     answer,
-		Busy:       conv.Busy(),
-		Unattended: u,
-	})
+	ev.Type = EventTurnFinished
+	ev.Busy = conv.Busy()
+	h.emitConvEvent(ev)
 }
 
 // handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。
