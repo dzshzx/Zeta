@@ -231,7 +231,7 @@ class HubConversationBridge(
             sendMcpReply = ::sendMcpReply,
         )
 
-    private val childObserver =
+    internal val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) {
@@ -246,7 +246,9 @@ class HubConversationBridge(
                 initialSynced.set(true)
                 // 新进程里没有旧进程交出的对话编号：全部作废，之后按会话号或 key 重新对上
                 forgetConvIds()
-                postPatch(gen, seq, HubChatDecoder.decodeSnapshot(snapshot))
+                // 快照格式不对时这一份不用、请中枢整份重发，后面接回对话的步骤照做
+                decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }
+                    ?.let { postPatch(gen, seq, it) }
                 runCatching { rpcExecutor.execute { recoverActiveConversations() } }
             }
         }
