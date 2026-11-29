@@ -91,8 +91,10 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 		return
 	case <-time.After(delay):
 	}
-	// 各台的命中和断线都经 posts 交给这个 goroutine，由它一个个 post：交回主线程的只有这一处，post 就地执行时（测试里）也不会两个同时跑
+	// 各台的命中和断线都经 posts 交给这个 goroutine，由它一个个 post：交回主线程的只有这一处，post 就地执行时（测试里）也不会两个同时跑。
+	// 不关闭 posts，用 done 收尾：读 goroutine 解锁后迟到的命中看到 done 就丢掉，不会向已关闭的通道发送。
 	posts := make(chan func())
+	done := make(chan struct{})
 	results := make(chan searchOutcome, len(conns))
 	var wg sync.WaitGroup
 	for id, conn := range conns {
@@ -101,10 +103,14 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 			defer wg.Done()
 			complete, err := conn.search(ctx, needle, func(session, snippet string) {
 				key := Key(hostlink.Session{Backend: id, ID: session})
-				posts <- func() {
+				select {
+				case posts <- func() {
 					if ctx.Err() == nil {
 						h.search.hits[key] = snippet
 					}
+				}:
+				case <-done:
+				case <-ctx.Done():
 				}
 			})
 			if _, replied := hostlink.ReplyCode(err); err != nil && !replied && ctx.Err() == nil {
@@ -115,11 +121,9 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 	}
 	go func() {
 		wg.Wait()
-		close(posts)
+		close(done)
 	}()
-	for f := range posts {
-		h.post(f)
-	}
+	h.drainSearchPosts(posts, done)
 	close(results)
 	var outcomes []searchOutcome
 	for o := range results {
@@ -131,6 +135,17 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 			h.search.progress = progress
 		}
 	})
+}
+
+func (h *Hub) drainSearchPosts(posts <-chan func(), done <-chan struct{}) {
+	for {
+		select {
+		case f := <-posts:
+			h.post(f)
+		case <-done:
+			return
+		}
+	}
 }
 
 type searchOutcome struct{ complete, ok bool }

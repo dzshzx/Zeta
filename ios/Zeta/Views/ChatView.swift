@@ -30,18 +30,35 @@ struct ChatView: View {
         [chat.isAgy ? "agy" : "", chat.device, chat.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
+    private func isOff(_ chat: ChatState) -> Bool {
+        chat.off == true || model.state.devices.first { $0.id == chat.backend }?.off == true
+    }
+
     @ViewBuilder
     private func content(_ chat: ChatState) -> some View {
         ChatList(chat: chat)
             .overlay {
-                if chat.opening {
+                if isOff(chat) {
+                    ContentUnavailableView {
+                        Label("「\(chat.device)」已断开", systemImage: "wifi.slash")
+                    } description: {
+                        Text("Zeta 当前未连接该设备，设备上的对话仍会继续运行。重新连接后可继续查看。")
+                    } actions: {
+                        Button("重新连接") { model.perform("connect", ["id": chat.backend, "on": true]) }
+                            .buttonStyle(.glassProminent)
+                    }
+                } else if chat.opening {
                     ProgressView("正在打开")
                 } else if !chat.problem.isEmpty {
                     ContentUnavailableView(
                         "无法打开此对话", systemImage: "exclamationmark.triangle", description: Text(chat.problem))
                 }
             }
-            .safeAreaInset(edge: .bottom) { bottomBar(chat) }
+            .safeAreaInset(edge: .bottom) {
+                if !isOff(chat) {
+                    bottomBar(chat)
+                }
+            }
     }
 
     /// 浮在底部的：连接的问题、别处运行、等你回应的确认、输入栏。

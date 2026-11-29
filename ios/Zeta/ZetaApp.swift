@@ -1,3 +1,4 @@
+import Foundation
 import SwiftUI
 
 @main
@@ -40,14 +41,14 @@ struct RootView: View {
                                            description: Text("或发起一个新对话"))
                 }
             }
-            .onChange(of: selection) { _, route in open(route) }
+            .onChange(of: selection) { _, route in model.open(route) }
             .onOpenURL { url in
                 // 点灵动岛或锁屏上的实时活动：打开那个会话
                 if let route = ZetaActivityAttributes.route(url) {
                     Notifier.shared.opening = .session(backend: route.backend, id: route.id)
                 }
             }
-            .onChange(of: Notifier.shared.opening) { _, route in
+            .onChange(of: Notifier.shared.opening, initial: true) { _, route in
                 guard let route else { return }
                 Notifier.shared.opening = nil
                 selection = route
@@ -60,20 +61,9 @@ struct RootView: View {
             }
         }
     }
-
-    private func open(_ route: Route?) {
-        switch route {
-        case .session(let backend, let id):
-            model.perform("open", ["backend": backend, "id": id])
-        case .new(let backend):
-            model.perform("new", ["backend": backend])
-        case nil:
-            model.perform("close")
-        }
-    }
 }
 
 enum Route: Hashable {
     case session(backend: String, id: String)
-    case new(backend: String)
+    case new(backend: String, nonce: UUID = UUID())
 }

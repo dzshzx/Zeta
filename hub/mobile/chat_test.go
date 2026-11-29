@@ -95,3 +95,67 @@ func replyJSON(v any) string {
 	data, _ := json.Marshal(v)
 	return string(data)
 }
+
+// 切换到 Conv==nil 的对话（正在打开或设备已断开）时，state 必须带 Full:true 空条目清掉旧对话条目，且离线设备标明 Off=true。
+func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	blockOpen := false
+	releaseOpen := make(chan struct{})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(x hubtest.Call) (json.RawMessage, error) {
+			if x.Method == "conv.open" {
+				if blockOpen {
+					<-releaseOpen
+				}
+				for _, line := range hubtest.Recorded("open", x.Conv()) {
+					l.Push(line)
+				}
+			}
+			return nil, nil
+		})
+	}
+	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
+	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
+	id := call[State](t, c, "state", nil).Devices[0].ID
+	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+
+	l := d.Chat(id)
+	for _, line := range hubtest.Recorded("turn", "w1") {
+		l.Push(line)
+	}
+	c.Do(func() {})
+	st := call[State](t, c, "state", nil)
+	shown := apply(t, nil, st)
+	if len(shown) == 0 {
+		t.Fatal("第一个对话应有条目")
+	}
+
+	// 1) 切到一个正在打开中的新对话（Conv==nil）：必须发 Full:true 空条目，apply 后清空旧条目
+	blockOpen = true
+	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	st = call[State](t, c, "state", nil)
+	if st.Chat == nil || !st.Chat.Opening || st.Chat.Off {
+		t.Fatalf("打开中状态异常：%+v", st.Chat)
+	}
+	if len(st.Chat.Items) != 1 || !st.Chat.Items[0].Full || len(st.Chat.Items[0].Items) != 0 {
+		t.Fatalf("Conv==nil 时应发 Full:true 空条目，实际 %+v", st.Chat.Items)
+	}
+	if shown = apply(t, shown, st); len(shown) != 0 {
+		t.Fatalf("切换后残留旧条目：%d", len(shown))
+	}
+	close(releaseOpen)
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
+
+	// 2) 设备断开（Off=true）后再打开新对话：Chat.Off 为真，且同样清空条目
+	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})
+	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	st = call[State](t, c, "state", nil)
+	if st.Chat == nil || !st.Chat.Off || st.Chat.Opening {
+		t.Fatalf("离线设备状态异常：%+v", st.Chat)
+	}
+	if len(st.Chat.Items) != 1 || !st.Chat.Items[0].Full || len(st.Chat.Items[0].Items) != 0 {
+		t.Fatalf("离线设备应发 Full:true 空条目，实际 %+v", st.Chat.Items)
+	}
+}

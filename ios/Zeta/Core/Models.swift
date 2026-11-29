@@ -66,6 +66,7 @@ struct ChatState: Decodable, Sendable {
     let title: String
     let device: String
     let cwd: String
+    let off: Bool?
     let opening: Bool
     let problem: String
     let linkProblem: String
@@ -104,8 +105,8 @@ struct ChatState: Decodable, Sendable {
     var isAgy: Bool { harness == Harness.agy }
 
     enum CodingKeys: String, CodingKey {
-        case backend, session, title, device, cwd, opening, problem, connected, busy, blocked, status, model, earlier
-        case prompts, items, failed, composer
+        case backend, session, title, device, cwd, off, opening, problem, connected, busy, blocked
+        case status, model, earlier, prompts, items, failed, composer
         case tasks, todos, artifacts, swarm, process, finished
         case rawHarness = "harness"
         case canSwitchHarness = "can_switch_harness"

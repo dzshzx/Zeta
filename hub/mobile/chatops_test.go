@@ -192,3 +192,25 @@ func TestImage(t *testing.T) {
 		t.Fatalf("主机上的图 %q", data)
 	}
 }
+
+// 取内联图时对话被关掉（含并发关闭）：返回未打开错误，不发生空指针解引用崩溃。
+func TestInlineImageAfterCloseNoPanic(t *testing.T) {
+	c, _, _, _ := openChat(t, nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for range 50 {
+			_ = c.Call("image", []byte(`{"kind":"inline","key":"k1"}`))
+		}
+	}()
+	call[map[string]bool](t, c, "close", nil)
+	<-done
+
+	raw := c.Call("image", []byte(`{"kind":"inline","key":"k1"}`))
+	var fail struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(raw, &fail); err != nil || fail.Error == "" {
+		t.Fatalf("关掉对话后取内联图应返回错误，实际 %s", raw)
+	}
+}

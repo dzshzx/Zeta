@@ -425,3 +425,141 @@ func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
 		t.Fatalf("inferToolName(plan fallback) = %q, want exit_plan_mode", got)
 	}
 }
+
+func TestBridgeClearDuringActiveTurnCancelsAndSerializes(t *testing.T) {
+	tmp := t.TempDir()
+	promptLog := filepath.Join(tmp, "prompts.log")
+	cancelLog := filepath.Join(tmp, "cancel.log")
+	fakeBin := filepath.Join(tmp, "fake-agy-clear.sh")
+	script := `#!/usr/bin/env bash
+set -euo pipefail
+n=0
+pending_prompt_id=""
+while IFS= read -r line; do
+  id=$(printf '%s' "$line" | sed -n 's/.*"id":\([0-9]*\).*/\1/p')
+  if [[ "$line" == *'"method":"initialize"'* ]]; then
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"protocolVersion":1,"agentInfo":{"name":"agy","version":"1.5.18"}}}\n' "$id"
+  elif [[ "$line" == *'"method":"session/new"'* ]]; then
+    n=$((n + 1))
+    sid=$(printf 'aaaaaaaa-bbbb-cccc-dddd-%012d' "$n")
+    printf '{"jsonrpc":"2.0","id":%s,"result":{"sessionId":"%s","configOptions":[{"id":"model","currentValue":"gemini-4-pro"}]}}\n' "$id" "$sid"
+  elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
+    printf '%s\n' "$line" >> "` + promptLog + `"
+    if [[ "$line" == *'first turn'* ]]; then
+      pending_prompt_id="$id"
+      printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"aaaaaaaa-bbbb-cccc-dddd-000000000001","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"working..."}}}}\n'
+    else
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
+    fi
+  elif [[ "$line" == *'"method":"session/cancel"'* ]]; then
+    printf '%s\n' "$line" >> "` + cancelLog + `"
+    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+    if [[ -n "$pending_prompt_id" ]]; then
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$pending_prompt_id"
+      pending_prompt_id=""
+    fi
+  elif [[ "$line" == *'"method":"session/close"'* ]]; then
+    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
+    if [[ "$n" -ge 2 ]]; then
+      exit 0
+    fi
+  fi
+done
+`
+	if err := os.WriteFile(fakeBin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("HOME", tmp)
+	t.Setenv("ZETA_AGY_BIN", fakeBin)
+
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	done := make(chan int, 1)
+	go func() {
+		done <- Run([]string{"--cwd", tmp}, inR, outW, io.Discard)
+		_ = outW.Close()
+	}()
+	send := func(v any) {
+		b, _ := json.Marshal(v)
+		_, _ = inW.Write(append(b, '\n'))
+	}
+
+	const (
+		sid1 = "aaaaaaaa-bbbb-cccc-dddd-000000000001"
+		sid2 = "aaaaaaaa-bbbb-cccc-dddd-000000000002"
+	)
+	send(map[string]any{"type": "user", "uuid": "u1", "message": map[string]any{"content": "first turn"}})
+
+	var (
+		events          []string
+		sentMidClear    bool
+		sawQueuedCancel bool
+		sawFirstResult  bool
+		sawReset        bool
+		sawSecondResult bool
+		resetIdx        = -1
+		firstResultIdx  = -1
+	)
+	sc := bufio.NewScanner(outR)
+	for sc.Scan() {
+		line := sc.Text()
+		events = append(events, line)
+		idx := len(events) - 1
+		switch {
+		case !sentMidClear && strings.Contains(line, `"working..."`):
+			sentMidClear = true
+			// 回答中途先排队一条消息，再发 /clear，再发清空后的新消息（异步写入避免无缓冲 io.Pipe 与当前读循环互锁）
+			go func() {
+				send(map[string]any{"type": "user", "uuid": "u-queued", "message": map[string]any{"content": "should be dropped"}})
+				send(map[string]any{"type": "user", "uuid": "u-clear", "message": map[string]any{"content": "/clear"}})
+				send(map[string]any{"type": "user", "uuid": "u-after", "message": map[string]any{"content": "after clear"}})
+			}()
+		case strings.Contains(line, `"command_uuid":"u-queued"`) && strings.Contains(line, `"state":"cancelled"`):
+			sawQueuedCancel = true
+		case strings.Contains(line, `"type":"result"`) && strings.Contains(line, sid1):
+			sawFirstResult = true
+			firstResultIdx = idx
+		case strings.Contains(line, `"type":"conversation_reset"`):
+			if !strings.Contains(line, `"new_conversation_id":"`+sid2+`"`) {
+				t.Fatalf("unexpected reset event: %s", line)
+			}
+			sawReset = true
+			resetIdx = idx
+		case sawReset && strings.Contains(line, `"type":"result"`) && strings.Contains(line, sid2):
+			if sawSecondResult {
+				send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
+			} else {
+				// 第一个 sid2 result 来自 runClear 本身，第二个来自 u-after
+				sawSecondResult = true
+			}
+		}
+	}
+
+	select {
+	case code := <-done:
+		if code != 0 {
+			t.Fatalf("Run exit=%d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("bridge did not exit")
+	}
+
+	if !sawQueuedCancel {
+		t.Fatalf("queued message was not cancelled before /clear; events=%v", events)
+	}
+	if !sawFirstResult || !sawReset || firstResultIdx > resetIdx {
+		t.Fatalf("expected old turn result (%d) strictly before conversation_reset (%d)", firstResultIdx, resetIdx)
+	}
+	promptsRaw, _ := os.ReadFile(promptLog)
+	prompts := string(promptsRaw)
+	if strings.Contains(prompts, "should be dropped") {
+		t.Fatalf("queued message before /clear should not be sent to ACP: %s", prompts)
+	}
+	if !strings.Contains(prompts, `"sessionId":"`+sid2+`"`) || !strings.Contains(prompts, "after clear") {
+		t.Fatalf("post-clear prompt should run on new session %s: %s", sid2, prompts)
+	}
+	cancelRaw, _ := os.ReadFile(cancelLog)
+	if !strings.Contains(string(cancelRaw), `"sessionId":"`+sid1+`"`) {
+		t.Fatalf("expected session/cancel for %s, got %q", sid1, string(cancelRaw))
+	}
+}
