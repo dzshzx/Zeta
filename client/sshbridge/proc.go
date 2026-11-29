@@ -57,8 +57,9 @@ func (s *server) start(r request) {
 	s.procs[r.P] = p
 	s.mu.Unlock()
 	host := sshlink.Host{ID: r.Host.ID, Target: r.Host.Target, Via: sshlink.ViaDirect, HostKey: r.Host.HostKey, Key: r.Host.Key}
-	s.spawn("sshbridge.proc.writeInput", p.writeInput)
-	s.spawn("sshbridge.proc.run", func() { p.run(host, remoteCommand(r.Command, r.Name, r.TZ, r.Login)) })
+	sshlink.Go("sshbridge.proc.writeInput", p.writeInput)
+	command := remoteCommand(r.Command, r.Name, r.TZ, r.Login)
+	sshlink.Go("sshbridge.proc.run", func() { p.run(host, command) })
 }
 
 func (s *server) proc(id int64) *proc {
@@ -89,7 +90,7 @@ func (s *server) stdin(r request) {
 func (p *proc) run(h sshlink.Host, command string) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("sshbridge.proc.run", r)
+			sshlink.LogPanic("sshbridge.proc.run", r)
 			p.markReady()
 			p.finish(sshlink.ConnectionFailed, fmt.Sprintf("internal panic: %v", r))
 		}
@@ -110,8 +111,8 @@ func (p *proc) run(h sshlink.Host, command string) {
 	}
 	var wg sync.WaitGroup
 	wg.Add(2)
-	p.s.spawn("sshbridge.proc.stdout", func() { defer wg.Done(); p.pump(0, started.Stdout) })
-	p.s.spawn("sshbridge.proc.stderr", func() { defer wg.Done(); p.pump(1, started.Stderr) })
+	sshlink.Go("sshbridge.proc.stdout", func() { defer wg.Done(); p.pump(0, started.Stdout) })
+	sshlink.Go("sshbridge.proc.stderr", func() { defer wg.Done(); p.pump(1, started.Stderr) })
 	wg.Wait()
 	p.finish(started.Wait(), "")
 }

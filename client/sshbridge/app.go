@@ -168,14 +168,11 @@ func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
 // key 为空时依次试密钥库（导入的在前，Zeta 自己的在后）；指定了 KeyZeta 或导入密钥编号时只试那一把。
 type appAuth struct{ s *server }
 
-// directHint 是直连地址的写法（同 shared 的 RemoteHosts.DIRECT_TARGET_HINT）。
-const directHint = "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
-
 // Resolve 见 sshlink.Resolver。
 func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 	t, ok := sshlink.ParseTarget(target)
 	if !ok {
-		return sshlink.Route{}, sshlink.Problem(directHint)
+		return sshlink.Route{}, sshlink.Problem(sshlink.DirectHint)
 	}
 	if key == sshlink.KeyZeta {
 		signer, err := a.s.signer()
@@ -201,36 +198,15 @@ func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 			Keys:      key,
 		}, nil
 	}
-	var signers []ssh.Signer
-	var ids []string
-	var invalidCount int
-	if list, err := a.s.call(context.Background(), callMsg{Method: callListKeys}); err == nil {
-		for _, id := range list.keys {
-			if id == "" || id == sshlink.KeyZeta {
-				continue
-			}
-			signer, err := a.s.importedSigner(id)
-			if err != nil {
-				invalidCount++
-				continue
-			}
-			signers = append(signers, signer)
-			ids = append(ids, id)
-		}
-	}
-	own, ownErr := a.s.signer()
-	if ownErr == nil {
-		signers = append(signers, own)
-		ids = append(ids, sshlink.KeyZeta)
-	}
+	ids, signers, invalid, ownErr := a.s.storeSigners()
 	if len(signers) == 0 {
-		if invalidCount > 0 {
+		if invalid > 0 {
 			return sshlink.Route{}, sshlink.Problem(sshlink.ImportedKeyInvalid)
 		}
 		return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + ownErr.Error())
 	}
 	label := "Zeta 的密钥"
-	if len(ids) > 1 || (len(ids) == 1 && ids[0] != sshlink.KeyZeta) {
+	if ids[0] != sshlink.KeyZeta { // Zeta 的密钥总在最后，打头的不是它就有导入的
 		label = "导入的密钥或 Zeta 的密钥"
 	}
 	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil
@@ -274,4 +250,29 @@ func (s *server) dial(ctx context.Context, addr string) (net.Conn, error) {
 		last = err
 	}
 	return nil, last
+}
+
+// storeSigners 是密钥库里能用的私钥：导入的在前（按应用给的先后），Zeta 自己的在后。invalid 是解不开的导入密钥数，
+// ownErr 是取 Zeta 自己的密钥时的出错（取到时为 nil）。
+func (s *server) storeSigners() (ids []string, signers []ssh.Signer, invalid int, ownErr error) {
+	if list, err := s.call(context.Background(), callMsg{Method: callListKeys}); err == nil {
+		for _, id := range list.keys {
+			if id == "" || id == sshlink.KeyZeta {
+				continue
+			}
+			signer, err := s.importedSigner(id)
+			if err != nil {
+				invalid++
+				continue
+			}
+			ids = append(ids, id)
+			signers = append(signers, signer)
+		}
+	}
+	own, ownErr := s.signer()
+	if ownErr == nil {
+		ids = append(ids, sshlink.KeyZeta)
+		signers = append(signers, own)
+	}
+	return ids, signers, invalid, ownErr
 }

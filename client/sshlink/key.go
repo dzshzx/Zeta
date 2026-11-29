@@ -5,7 +5,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"io"
-	"sync"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -47,13 +47,14 @@ func ParseKey(text, passphrase string) (ssh.Signer, string, error) {
 // 必须按底层签名器的真实接口能力分别实现 ssh.MultiAlgorithmSigner / ssh.AlgorithmSigner，
 // 否则 RSA 私钥会退化为 ssh-rsa（SHA-1），在 OpenSSH 8.8+ 上认证失败。
 func wrapSigner(s ssh.Signer, onSign func()) ssh.Signer {
+	base := trackedSigner{inner: s, onSign: onSign}
 	switch inner := s.(type) {
 	case ssh.MultiAlgorithmSigner:
-		return &trackedMultiAlgorithmSigner{inner: inner, onSign: onSign}
+		return &trackedMultiAlgorithmSigner{trackedAlgorithmSigner{base, inner}, inner}
 	case ssh.AlgorithmSigner:
-		return &trackedAlgorithmSigner{inner: inner, onSign: onSign}
+		return &trackedAlgorithmSigner{base, inner}
 	default:
-		return &trackedSigner{inner: s, onSign: onSign}
+		return &base
 	}
 }
 
@@ -65,10 +66,11 @@ type trackedSigner struct {
 func (t *trackedSigner) PublicKey() ssh.PublicKey { return t.inner.PublicKey() }
 
 func (t *trackedSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
-	if r == nil {
-		r = rand.Reader
-	}
-	sig, err := t.inner.Sign(r, data)
+	return t.signed(t.inner.Sign(orRand(r), data))
+}
+
+// signed 在签名成功时通知 onSign，原样返回签名结果。
+func (t *trackedSigner) signed(sig *ssh.Signature, err error) (*ssh.Signature, error) {
 	if err == nil && t.onSign != nil {
 		t.onSign()
 	}
@@ -76,78 +78,29 @@ func (t *trackedSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
 }
 
 type trackedAlgorithmSigner struct {
-	inner  ssh.AlgorithmSigner
-	onSign func()
-}
-
-func (t *trackedAlgorithmSigner) PublicKey() ssh.PublicKey { return t.inner.PublicKey() }
-
-func (t *trackedAlgorithmSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
-	if r == nil {
-		r = rand.Reader
-	}
-	sig, err := t.inner.Sign(r, data)
-	if err == nil && t.onSign != nil {
-		t.onSign()
-	}
-	return sig, err
+	trackedSigner
+	alg ssh.AlgorithmSigner
 }
 
 func (t *trackedAlgorithmSigner) SignWithAlgorithm(r io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
-	if r == nil {
-		r = rand.Reader
-	}
-	sig, err := t.inner.SignWithAlgorithm(r, data, algorithm)
-	if err == nil && t.onSign != nil {
-		t.onSign()
-	}
-	return sig, err
+	return t.signed(t.alg.SignWithAlgorithm(orRand(r), data, algorithm))
 }
 
 type trackedMultiAlgorithmSigner struct {
-	inner  ssh.MultiAlgorithmSigner
-	onSign func()
+	trackedAlgorithmSigner
+	multi ssh.MultiAlgorithmSigner
 }
 
-func (t *trackedMultiAlgorithmSigner) PublicKey() ssh.PublicKey { return t.inner.PublicKey() }
+func (t *trackedMultiAlgorithmSigner) Algorithms() []string { return t.multi.Algorithms() }
 
-func (t *trackedMultiAlgorithmSigner) Algorithms() []string { return t.inner.Algorithms() }
-
-func (t *trackedMultiAlgorithmSigner) Sign(r io.Reader, data []byte) (*ssh.Signature, error) {
+func orRand(r io.Reader) io.Reader {
 	if r == nil {
-		r = rand.Reader
+		return rand.Reader
 	}
-	sig, err := t.inner.Sign(r, data)
-	if err == nil && t.onSign != nil {
-		t.onSign()
-	}
-	return sig, err
+	return r
 }
 
-func (t *trackedMultiAlgorithmSigner) SignWithAlgorithm(r io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
-	if r == nil {
-		r = rand.Reader
-	}
-	sig, err := t.inner.SignWithAlgorithm(r, data, algorithm)
-	if err == nil && t.onSign != nil {
-		t.onSign()
-	}
-	return sig, err
-}
-
-type matchedRecorder struct {
-	mu  sync.Mutex
-	key string
-}
-
-func (r *matchedRecorder) set(key string) {
-	r.mu.Lock()
-	r.key = key
-	r.mu.Unlock()
-}
-
-func (r *matchedRecorder) get() string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.key
+// PublicKeyInfo 返回公钥给人看的三项：authorized_keys 行、SHA256 指纹与算法类型。
+func PublicKeyInfo(pub ssh.PublicKey) (authorized, fingerprint, algorithm string) {
+	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))), ssh.FingerprintSHA256(pub), pub.Type()
 }

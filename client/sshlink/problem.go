@@ -25,6 +25,8 @@ func Describe(err error) string {
 	switch {
 	case errors.As(err, &problem):
 		return string(problem)
+	case errors.Is(err, ErrPassphraseMissing):
+		return "私钥受密码保护，请输入密码"
 	case errors.As(err, &changed):
 		return changed.Error()
 	case errors.As(err, &dns):

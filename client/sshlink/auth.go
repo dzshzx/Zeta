@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"os/user"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -113,9 +111,8 @@ func (a *OpenSSH) Resolve(target, key string) (Route, error) {
 // keyFiles 是要试的私钥文件：选了 key 就只有它，否则是配置里在的那几个 IdentityFile。
 func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, error) {
 	env := a.env()
-	posix := strings.HasPrefix(a.Home, "/")
 	if key != "" {
-		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, a.userName(), cfg.OriginalHost, cfg.Target.Port, posix)
+		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, a.userName(), cfg.OriginalHost, cfg.Target.Port)
 		if !env.IsFile(path) {
 			return nil, Problem("找不到 SSH 密钥 " + KeyName(key))
 		}
@@ -157,17 +154,12 @@ func (a *OpenSSH) Rejected(route Route) string { return "服务器拒绝了 SSH 
 
 // ConfigHosts 是 ~/.ssh/config（含 Include 子文件）与 config.local 里 Host 行列的具体主机（ParseAliases）；都不在时是空的。
 func (a *OpenSSH) ConfigHosts() ([]string, error) {
-	posix := strings.HasPrefix(a.Home, "/")
-	join := filepath.Join
-	if posix {
-		join = path.Join
-	}
-	sshDir := join(a.Home, ".ssh")
-	roots := []string{join(sshDir, "config"), join(sshDir, "config.local")}
+	sshDir := joinPath(a.Home, a.Home, ".ssh")
+	roots := []string{joinPath(a.Home, sshDir, "config"), joinPath(a.Home, sshDir, "config.local")}
 	if a.Config != "" {
 		roots = []string{a.Config}
 	}
-	return CollectConfigAliases(a.env(), roots, sshDir, a.Home, posix)
+	return CollectConfigAliases(a.env(), roots, sshDir, a.Home)
 }
 
 // Keys 是 ~/.ssh 里旁边有同名 .pub 的私钥文件，写成 ~/.ssh/名字，按名字排。
@@ -198,12 +190,11 @@ func (a *OpenSSH) run(args []string) (string, error) {
 		args = append([]string{"-F", a.Config}, args...)
 	}
 	stdout, stderr, err := a.env().Run(a.SSH, args...)
-	var exit *exec.ExitError
-	var envExit *ExitError
+	var exit *ExitError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "", Problem("读取 SSH 配置超时")
-	case errors.As(err, &exit), errors.As(err, &envExit):
+	case errors.As(err, &exit):
 		return "", Problem("SSH 配置有误：" + clip(lastLine(stderr), 200))
 	case err != nil:
 		return "", Problem("未找到 OpenSSH 客户端（" + a.SSH + "）：" + clip(err.Error(), 120))
@@ -276,6 +267,9 @@ func clip(s string, n int) string {
 	return s
 }
 
+// DirectHint 是直连地址的写法（同 shared 的 RemoteHosts.DIRECT_TARGET_HINT）。
+const DirectHint = "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
+
 // KeyAuth 用一把给定的私钥登录，地址只认写明用户的（不读 ~/.ssh 的配置）。测试里用它代替 OpenSSH。
 type KeyAuth struct{ Signer ssh.Signer }
 
@@ -283,7 +277,7 @@ type KeyAuth struct{ Signer ssh.Signer }
 func (a KeyAuth) Resolve(target, _ string) (Route, error) {
 	t, ok := ParseTarget(target)
 	if !ok {
-		return Route{}, Problem("地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口")
+		return Route{}, Problem(DirectHint)
 	}
 	return Route{Target: t, Signers: []ssh.Signer{a.Signer}, Keys: "给定的密钥"}, nil
 }

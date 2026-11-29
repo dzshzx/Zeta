@@ -26,7 +26,7 @@ type OpenSSHEnv interface {
 	Glob(pattern string) ([]string, error)
 }
 
-// ExitError 表示经非本机 OpenSSHEnv（如本机 Debian）执行的命令以非零退出码结束。
+// ExitError 表示经 OpenSSHEnv 执行的命令以非零退出码结束。
 type ExitError struct {
 	Code int
 }
@@ -48,6 +48,10 @@ func (osOpenSSHEnv) Run(name string, args ...string) (string, string, error) {
 	err := cmd.Run()
 	if ctx.Err() != nil {
 		return stdout.String(), stderr.String(), ctx.Err()
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) {
+		err = &ExitError{Code: exit.ExitCode()}
 	}
 	return stdout.String(), stderr.String(), err
 }
@@ -135,39 +139,31 @@ func ParseResolvedConfig(target, output, home, localUser string) (ResolvedConfig
 		ProxyJump:    optOrEmpty("proxyjump"),
 		ProxyCommand: optOrEmpty("proxycommand"),
 	}
-	posix := strings.HasPrefix(home, "/")
-	seenID := map[string]bool{}
-	for _, raw := range options["identityfile"] {
-		if raw == "" || strings.EqualFold(raw, "none") {
-			continue
-		}
-		expanded := ExpandSSHPath(raw, home, host, usr, localUser, origHost, port, posix)
-		if !seenID[expanded] {
-			seenID[expanded] = true
-			cfg.IdentityFiles = append(cfg.IdentityFiles, expanded)
-		}
-	}
-	seenKH := map[string]bool{}
-	for _, line := range options["userknownhostsfile"] {
-		for _, tok := range strings.Fields(line) {
-			if tok == "" || strings.EqualFold(tok, "none") {
+	// paths 展开 raws 里的路径，跳过空的与 none，去重后按先后返回
+	paths := func(raws []string) []string {
+		var out []string
+		for _, raw := range raws {
+			if raw == "" || strings.EqualFold(raw, "none") {
 				continue
 			}
-			expanded := ExpandSSHPath(tok, home, host, usr, localUser, origHost, port, posix)
-			if !seenKH[expanded] {
-				seenKH[expanded] = true
-				cfg.KnownHostsFiles = append(cfg.KnownHostsFiles, expanded)
+			if p := ExpandSSHPath(raw, home, host, usr, localUser, origHost, port); !slices.Contains(out, p) {
+				out = append(out, p)
 			}
 		}
+		return out
 	}
+	cfg.IdentityFiles = paths(options["identityfile"])
+	var knownHosts []string
+	for _, line := range options["userknownhostsfile"] {
+		knownHosts = append(knownHosts, strings.Fields(line)...)
+	}
+	cfg.KnownHostsFiles = paths(knownHosts)
 	return cfg, nil
 }
 
-// ExpandSSHPath 展开 OpenSSH 路径中的 ~ 与 %d %h %r %u %p %n %%；posix 为真时保留 POSIX `/` 分隔符。
-func ExpandSSHPath(p, home, host, usr, localUsr, origHost string, port int, posix bool) string {
-	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-		p = home + p[1:]
-	}
+// ExpandSSHPath 展开 OpenSSH 路径中的 ~ 与 %d %h %r %u %p %n %%；home 是 POSIX 路径时保留 `/` 分隔符。
+func ExpandSSHPath(p, home, host, usr, localUsr, origHost string, port int) string {
+	p = expandTilde(p, home)
 	portStr := strconv.Itoa(port)
 	var b strings.Builder
 	for i := 0; i < len(p); i++ {
@@ -196,17 +192,16 @@ func ExpandSSHPath(p, home, host, usr, localUsr, origHost string, port int, posi
 		i++
 	}
 	out := b.String()
-	if posix {
+	if isPOSIXHome(home) {
 		return path.Clean(strings.ReplaceAll(out, `\`, "/"))
 	}
 	return filepath.FromSlash(out)
 }
 
-// ParseKnownHostsOutput 解析一个或多个 `ssh-keygen -F` 的汇总输出，兼容普通主机记录与散列记录（HashKnownHosts yes），
-// 返回去重后的全部可信主机公钥（跳过注释和 @revoked 记录）。
-func ParseKnownHostsOutput(output string) []ssh.PublicKey {
-	var keys []ssh.PublicKey
-	seen := map[string]bool{}
+// ParseKnownHostsBase64 解析一个或多个 `ssh-keygen -F` 的汇总输出，兼容普通主机记录与散列记录（HashKnownHosts yes），
+// 返回去重后的全部可信主机公钥（base64，跳过注释和 @revoked 记录）。
+func ParseKnownHostsBase64(output string) []string {
+	var keys []string
 	rest := []byte(output)
 	for len(rest) > 0 {
 		marker, _, pub, _, next, err := ssh.ParseKnownHosts(rest)
@@ -223,27 +218,15 @@ func ParseKnownHostsOutput(output string) []ssh.PublicKey {
 		if marker == "revoked" || pub == nil {
 			continue
 		}
-		b64 := EncodeHostKey(pub)
-		if !seen[b64] {
-			seen[b64] = true
-			keys = append(keys, pub)
+		if b64 := EncodeHostKey(pub); !slices.Contains(keys, b64) {
+			keys = append(keys, b64)
 		}
 	}
 	return keys
 }
 
-// ParseKnownHostsBase64 同 ParseKnownHostsOutput，返回 base64 编码的公钥列表。
-func ParseKnownHostsBase64(output string) []string {
-	pubs := ParseKnownHostsOutput(output)
-	out := make([]string, 0, len(pubs))
-	for _, pub := range pubs {
-		out = append(out, EncodeHostKey(pub))
-	}
-	return out
-}
-
 // ParseIncludePatterns 从 SSH 配置文件文本中提取 Include 行的路径模式（按出现顺序，相对路径以 sshDir 为基准）。
-func ParseIncludePatterns(text, sshDir, home string, posix bool) []string {
+func ParseIncludePatterns(text, sshDir, home string) []string {
 	var out []string
 	for _, line := range strings.Split(text, "\n") {
 		line = strings.TrimSpace(line)
@@ -257,15 +240,9 @@ func ParseIncludePatterns(text, sshDir, home string, posix bool) []string {
 			if strings.HasPrefix(tok, "#") {
 				break
 			}
-			p := tok
-			if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
-				p = home + p[1:]
-			} else if !isAbsPath(p, posix) {
-				if posix {
-					p = path.Join(sshDir, p)
-				} else {
-					p = filepath.Join(sshDir, filepath.FromSlash(p))
-				}
+			p := expandTilde(tok, home)
+			if p == tok && !isAbsPath(p, home) {
+				p = joinPath(home, sshDir, p)
 			}
 			out = append(out, p)
 		}
@@ -273,15 +250,37 @@ func ParseIncludePatterns(text, sshDir, home string, posix bool) []string {
 	return out
 }
 
-func isAbsPath(p string, posix bool) bool {
-	if posix {
+// isPOSIXHome：home 是 POSIX 路径（Debian 等）时按 `/` 处理路径，否则按本机（Windows）规则。
+func isPOSIXHome(home string) bool { return strings.HasPrefix(home, "/") }
+
+// expandTilde 把开头的 ~ 换成 home。
+func expandTilde(p, home string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		return home + p[1:]
+	}
+	return p
+}
+
+// joinPath 按 home 的路径规则拼接 elem。
+func joinPath(home string, elem ...string) string {
+	if isPOSIXHome(home) {
+		return path.Join(elem...)
+	}
+	for i, e := range elem {
+		elem[i] = filepath.FromSlash(e)
+	}
+	return filepath.Join(elem...)
+}
+
+func isAbsPath(p, home string) bool {
+	if isPOSIXHome(home) {
 		return strings.HasPrefix(p, "/")
 	}
 	return filepath.IsAbs(p)
 }
 
 // CollectConfigAliases 读取入口配置文件并按 Include 递归收集 Host 别名（防循环、限深 8 层）。
-func CollectConfigAliases(env OpenSSHEnv, roots []string, sshDir, home string, posix bool) ([]string, error) {
+func CollectConfigAliases(env OpenSSHEnv, roots []string, sshDir, home string) ([]string, error) {
 	visited := map[string]bool{}
 	var buf bytes.Buffer
 	var walk func(filePath string, depth int) error
@@ -300,7 +299,7 @@ func CollectConfigAliases(env OpenSSHEnv, roots []string, sshDir, home string, p
 		text := string(data)
 		buf.WriteString(text)
 		buf.WriteByte('\n')
-		for _, pattern := range ParseIncludePatterns(text, sshDir, home, posix) {
+		for _, pattern := range ParseIncludePatterns(text, sshDir, home) {
 			matches, _ := env.Glob(pattern)
 			slices.Sort(matches)
 			for _, m := range matches {
