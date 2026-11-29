@@ -23,6 +23,7 @@ type requestBody struct {
 	SuppressAlwaysAllowRule bool              `json:"suppress_always_allow_rule"`
 	DecisionReason          decisionReason    `json:"decision_reason"`
 	AgentID                 string            `json:"agent_id"`
+	AgentLabel              string            `json:"agent_label"`
 	ToolUseID               string            `json:"tool_use_id"`
 
 	DisplayName     *string  `json:"display_name"`

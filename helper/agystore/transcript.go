@@ -3,6 +3,7 @@ package agystore
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -72,10 +73,22 @@ func IsSessionID(id string) bool {
 }
 
 func toolCallID(stepIndex, idx int, tc rawTool) string {
+	return toolCallIDFor("", stepIndex, idx, tc)
+}
+
+func toolCallIDFor(sessionID string, stepIndex, idx int, tc rawTool) string {
 	if tc.ID != "" {
 		return tc.ID
 	}
+	if sessionID != "" {
+		return fmt.Sprintf("agy-%s-%d-%d", sessionID, stepIndex, idx)
+	}
 	return fmt.Sprintf("agy-%d-%d", stepIndex, idx)
+}
+
+// genericOutput 返回 GENERIC 步骤的工具输出文本；agy 1.5.20+ 写在 content 字段，旧版本写在 output 字段。
+func (st rawStep) genericOutput() string {
+	return cmp.Or(st.Output, st.Content)
 }
 
 // rawStep 是 agy transcript.jsonl 里的一行。
@@ -217,10 +230,11 @@ func ReadTimeline(path string) (*Timeline, error) {
 	}
 	tb := &timelineBuilder{
 		tl:          &Timeline{},
-		fullOutputs: loadFullOutputs(path, steps),
+		fullSteps:   loadFullSteps(path, steps),
 		imagesByIdx: map[int][]SavedImage{},
 	}
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
+		tb.sessionID = sid
 		zmeta := ReadZetaMeta(agyDir, sid)
 		tb.tl.Model = zmeta.Model
 		tb.tl.Effort = zmeta.Effort
@@ -238,8 +252,9 @@ func ReadTimeline(path string) (*Timeline, error) {
 }
 
 type timelineBuilder struct {
+	sessionID    string
 	tl           *Timeline
-	fullOutputs  map[int]string
+	fullSteps    map[int]rawStep
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
 	pendingCalls []string
@@ -247,6 +262,11 @@ type timelineBuilder struct {
 }
 
 func (tb *timelineBuilder) apply(st rawStep) {
+	if len(st.TruncatedFields) > 0 {
+		if full, ok := tb.fullSteps[st.StepIndex]; ok {
+			st = mergeFullStep(st, full)
+		}
+	}
 	owner := "step-" + strconv.Itoa(st.StepIndex)
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
@@ -283,7 +303,7 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 	if worker && tb.tl.Model != "" {
 		st.Model = tb.tl.Model
 	}
-	ev, ids := plannerEvent(st)
+	ev, ids := plannerEventFor(st, tb.sessionID)
 	tb.pendingCalls = append(tb.pendingCalls, ids...)
 	if ev == nil {
 		return
@@ -298,27 +318,22 @@ func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if st.Source != "MODEL" || len(tb.pendingCalls) == 0 {
 		return
 	}
-	callID := tb.popPendingCall(st.ToolCallID)
-	output := st.Output
-	if len(st.TruncatedFields) > 0 {
-		if full, ok := tb.fullOutputs[st.StepIndex]; ok {
-			output = full
-		}
-	}
-	tb.tl.add(genericToolResultEvent(callID, st.Status, output), owner)
+	callID := popPendingCall(&tb.pendingCalls, st.ToolCallID)
+	tb.tl.add(genericToolResultEvent(callID, st.Status, st.genericOutput()), owner)
 }
 
-func (tb *timelineBuilder) popPendingCall(wantID string) string {
+func popPendingCall(pending *[]string, wantID string) string {
+	list := *pending
 	if wantID != "" {
-		for i, id := range tb.pendingCalls {
+		for i, id := range list {
 			if id == wantID {
-				tb.pendingCalls = append(tb.pendingCalls[:i], tb.pendingCalls[i+1:]...)
+				*pending = append(list[:i], list[i+1:]...)
 				return id
 			}
 		}
 	}
-	callID := tb.pendingCalls[0]
-	tb.pendingCalls = tb.pendingCalls[1:]
+	callID := list[0]
+	*pending = list[1:]
 	return callID
 }
 
@@ -362,7 +377,7 @@ func userEvent(text string, imgs []SavedImage, owner string) map[string]any {
 	}
 }
 
-func plannerEvent(st rawStep) (map[string]any, []string) {
+func plannerEventFor(st rawStep, sessionID string) (map[string]any, []string) {
 	var blocks []any
 	var ids []string
 	if strings.TrimSpace(st.Thinking) != "" {
@@ -372,7 +387,7 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 		blocks = append(blocks, map[string]any{"type": "text", "text": clipString(st.Content)})
 	}
 	for i, tc := range st.ToolCalls {
-		callID := toolCallID(st.StepIndex, i, tc)
+		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)
 		ids = append(ids, callID)
 		decoded := DecodeToolArgs(tc.Args)
 		name := NormalizeToolName(tc.Name, decoded)
@@ -452,10 +467,13 @@ func genericToolResultEvent(callID, status, output string) map[string]any {
 	}
 }
 
-func loadFullOutputs(transcriptPath string, steps []rawStep) map[int]string {
+func loadFullSteps(transcriptPath string, steps []rawStep) map[int]rawStep {
+	if transcriptPath == "" {
+		return nil
+	}
 	need := map[int]bool{}
 	for _, st := range steps {
-		if st.Type == "GENERIC" && len(st.TruncatedFields) > 0 {
+		if len(st.TruncatedFields) > 0 {
 			need[st.StepIndex] = true
 		}
 	}
@@ -463,11 +481,28 @@ func loadFullOutputs(transcriptPath string, steps []rawStep) map[int]string {
 		return nil
 	}
 	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
-	fullSteps, err := readSelectedSteps(fullPath, need)
+	fullSteps, err := readSelectedFullSteps(fullPath, need)
 	if err != nil {
 		return nil
 	}
 	return fullSteps
+}
+
+func mergeFullStep(st, full rawStep) rawStep {
+	if full.Output != "" {
+		st.Output = full.Output
+	}
+	if full.Content != "" {
+		st.Content = full.Content
+	}
+	if full.Thinking != "" {
+		st.Thinking = full.Thinking
+	}
+	if len(full.ToolCalls) > 0 {
+		st.ToolCalls = full.ToolCalls
+	}
+	st.TruncatedFields = nil
+	return st
 }
 
 func readSteps(path string) ([]rawStep, error) {
@@ -496,23 +531,20 @@ func readSteps(path string) ([]rawStep, error) {
 	return steps, nil
 }
 
-func readSelectedSteps(path string, need map[int]bool) (map[int]string, error) {
+func readSelectedFullSteps(path string, need map[int]bool) (map[int]rawStep, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	out := make(map[int]string, len(need))
+	out := make(map[int]rawStep, len(need))
 	br := bufio.NewReaderSize(f, 64*1024)
 	for len(out) < len(need) {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
-			var probe struct {
-				StepIndex int    `json:"step_index"`
-				Output    string `json:"output"`
-			}
-			if json.Unmarshal(line, &probe) == nil && need[probe.StepIndex] {
-				out[probe.StepIndex] = probe.Output
+			var st rawStep
+			if json.Unmarshal(line, &st) == nil && need[st.StepIndex] {
+				out[st.StepIndex] = st
 			}
 		}
 		if err != nil {

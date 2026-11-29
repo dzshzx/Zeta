@@ -135,14 +135,32 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 	}
 }
 
-// agentCallOf 是列表里发起子代理 l 的那次调用的参数（参数收齐以后就不变，找到一次就记下）；不在已载入的列表里时为 nil。
+// agentCallOf 是列表里发起子代理 l 的那次调用的参数（参数收齐以后就不变，找到一次就记下）；
+// 主对话找不到时继续在已打开的子代理记录里查（覆盖 /boost 这类多层嵌套子代理）；都不在时为 nil。
 func (c *Conversation) agentCallOf(l *subagentLog) *agentCall {
 	if l.call != nil {
 		return l.call
 	}
-	for _, it := range slices.Backward(c.r.Items) {
+	if call := findAgentCallInItems(c.r.Items, l.toolUseID); call != nil {
+		l.call = call
+		return call
+	}
+	for _, other := range c.subagents.logs {
+		if other == l {
+			continue
+		}
+		if call := findAgentCallInRawItems(other.items, l.toolUseID); call != nil {
+			l.call = call
+			return call
+		}
+	}
+	return nil
+}
+
+func findAgentCallInItems(items []*transcript.Item, toolUseID string) *agentCall {
+	for _, it := range slices.Backward(items) {
 		for _, s := range it.Steps {
-			if s.ID != l.toolUseID || s.Kind != transcript.StepTool || s.Input == nil {
+			if s.ID != toolUseID || s.Kind != transcript.StepTool || s.Input == nil {
 				continue
 			}
 			var call agentCall
@@ -150,8 +168,35 @@ func (c *Conversation) agentCallOf(l *subagentLog) *agentCall {
 				return nil
 			}
 			call.normalize()
-			l.call = &call
-			return l.call
+			return &call
+		}
+	}
+	return nil
+}
+
+func findAgentCallInRawItems(items []json.RawMessage, toolUseID string) *agentCall {
+	for _, rawItem := range slices.Backward(items) {
+		var it struct {
+			Kind  string `json:"kind"`
+			Steps []struct {
+				Kind  string          `json:"kind"`
+				ID    string          `json:"id"`
+				Input json.RawMessage `json:"input"`
+			} `json:"steps"`
+		}
+		if json.Unmarshal(rawItem, &it) != nil || it.Kind != string(transcript.KindWork) {
+			continue
+		}
+		for _, s := range it.Steps {
+			if s.ID != toolUseID || s.Kind != string(transcript.StepTool) || len(s.Input) == 0 {
+				continue
+			}
+			var call agentCall
+			if json.Unmarshal(s.Input, &call) != nil {
+				return nil
+			}
+			call.normalize()
+			return &call
 		}
 	}
 	return nil

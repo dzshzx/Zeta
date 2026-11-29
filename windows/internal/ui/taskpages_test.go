@@ -192,3 +192,10 @@ func TestBackUnwatchesWhenNoPageBelowWatches(t *testing.T) {
 		t.Errorf("每退一页发出的停止：%s", got)
 	}
 }
+
+func TestTaskStripShowsLiveProgress(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"tasks":[{"id":"a1","type":"local_agent","kind":"agent","description":"Zeta Boost Adapter","agent_type":"DeepCoder","tool_use_id":"call_1","started_at":` + ms(now) + `,"state":"running","progress":"Layer 0 Coding Worker · Run unit tests","running":true,"readable":false}]`)
+	f.see(t, "后台任务 · 1 个在运行", "Zeta Boost Adapter · Layer 0 Coding Worker · Run unit tests")
+}

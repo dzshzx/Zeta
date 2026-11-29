@@ -52,6 +52,8 @@ enum ToolLabels {
             return joined([input["Pattern"]?.string, input["SearchDirectory"]?.string])
         case "invoke_subagent":
             return joined([input["TypeName"]?.string, input["Role"]?.string]) ?? nonEmpty(input["Prompt"]?.string)
+        case "send_message":
+            return nonEmpty(input["Message"]?.string) ?? nonEmpty(input["message"]?.string)
         case "manage_task", "manage_subagents":
             return joined([input["Action"]?.string, input["TaskId"]?.string])
         case "call_mcp_tool", "list_resources", "read_resource":

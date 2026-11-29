@@ -132,8 +132,11 @@ type bridge struct {
 	cumCacheRead  int64
 	cumCacheWrite int64
 
-	activeTasks map[string]bgTask
-	deniedTools []string
+	activeTasks       map[string]*bgTask
+	subagentTask      map[string]string
+	asyncWatchRunning bool
+	asyncPollInterval time.Duration
+	deniedTools       []string
 
 	promptSeq int
 	prompts   []*pendingPrompt
@@ -145,6 +148,7 @@ type bridge struct {
 
 	streamM   sync.Mutex
 	curStream *turnStream
+	subTools  map[string]*trackedTool
 }
 
 // Run 执行 `zeta-helper agy-bridge [flags]`，返回进程退出码。
@@ -1170,6 +1174,7 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 	b.cancelPendingPrompts()
 
 	if err != nil {
+		b.reconcileActiveTasksAfterTurn("", err)
 		b.emit(map[string]any{
 			"type":       "result",
 			"subtype":    "error_during_execution",
@@ -1189,6 +1194,7 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 			"session_id": sid,
 		})
 	}
+	b.reconcileActiveTasksAfterTurn(pr.StopReason, nil)
 	b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
 }
 
@@ -1309,6 +1315,7 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 }
 
 func (b *bridge) runClear(uuid string) {
+	b.stopAllActiveTasks()
 	b.mu.Lock()
 	model := b.currentModel
 	effort := b.currentEffort
@@ -1316,7 +1323,12 @@ func (b *bridge) runClear(uuid string) {
 	b.contextTokens = 0
 	b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
 	b.contextNotes = nil
+	b.subagentTask = nil
 	b.mu.Unlock()
+
+	b.streamM.Lock()
+	b.subTools = nil
+	b.streamM.Unlock()
 
 	b.turnM.Lock()
 	b.turnSeq = 0

@@ -528,7 +528,7 @@ fun BackgroundTaskStrip(
         if (running.isNotEmpty()) Strings.tasksStripRunning(running.size)
         else "${Strings.tasksSwarmTitle()} · ${activeSwarm.size}"
     val detail =
-        if (running.isNotEmpty()) TaskLabels.title(running.first())
+        if (running.isNotEmpty()) stripDetail(running.first())
         else activeSwarm.joinToString(" · ") { it.name }
     val colors = MiuixTheme.colorScheme
     val clock = rememberIndicatorClock()
@@ -576,6 +576,12 @@ fun BackgroundTaskStrip(
             tint = colors.onSurfaceVariantActions,
         )
     }
+}
+
+private fun stripDetail(task: BackgroundTask): String {
+    val title = TaskLabels.title(task)
+    val progress = task.progress?.trim().orEmpty()
+    return if (progress.isNotEmpty() && progress != title) "$title · $progress" else title
 }
 
 /** 侧栏里的“后台运行”入口：有后台对话或后台任务时出现，点进去看全部对话的。 [count] 是在跑的后台对话和后台任务的个数，为 0 时显示有几个结束了的任务。 */

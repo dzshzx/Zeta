@@ -150,7 +150,11 @@ func taskStripSummary(s chat.State) (headline, detail string, ok bool) {
 				break
 			}
 		}
-		return locales.TasksRunningStrip(running), taskTitle(latest), true
+		title := taskTitle(latest)
+		if p := strings.TrimSpace(latest.Progress); p != "" && p != title {
+			title += " · " + p
+		}
+		return locales.TasksRunningStrip(running), title, true
 	}
 	if s.Swarm == nil {
 		return "", "", false

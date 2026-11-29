@@ -200,7 +200,11 @@ private fun presentAgyAuxTool(
         }
         "schedule" -> ToolPresentation(MiuixIcons.Timer, Strings.chatToolSchedule(), json.value)
         "send_message" ->
-            ToolPresentation(MiuixIcons.MindMap, Strings.chatToolSendMessage(), json.value)
+            ToolPresentation(
+                MiuixIcons.MindMap,
+                Strings.chatToolSendMessage(),
+                (s("Message") ?: s("message"))?.takeIf { it.isNotBlank() } ?: json.value,
+            )
         "run_workflow" ->
             ToolPresentation(
                 ZetaIcons.Sparkle,
