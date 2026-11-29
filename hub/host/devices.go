@@ -3,6 +3,9 @@ package host
 import (
 	"io"
 	"log"
+	"slices"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -10,7 +13,7 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// Devices 是中枢碰设备的几样事的真实现：探测、会话列表的订阅，和这台电脑的 SSH 配置。
+// Devices 是中枢碰设备的几样事的真实现：探测、会话列表的订阅、这台电脑的 SSH 配置，以及可选的手机本机 Debian 环境。
 type Devices struct {
 	Links  *sshlink.Links
 	Config *sshlink.OpenSSH
@@ -19,6 +22,13 @@ type Devices struct {
 	Switch *hostlink.Program
 	// Device 是这台设备的名字，对话连接连上时报给核心（core.client），空是不报（见 ThisDevice）。
 	Device string
+	// Local 是手机本机 Debian 环境（可选）；为 nil 时仅支持直连 SSH（桌面版和 iOS 版保持为 nil）。
+	Local *hostlink.DebianEnv
+
+	mu            sync.Mutex
+	tz            string
+	shared        []hostlink.SharedFolder
+	debianTargets map[string]string
 }
 
 // NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper 和 claude-switch，SSH 连接闲一分钟断开。Config、Device 由调用方填。
@@ -34,9 +44,134 @@ func NewDevices(auth sshlink.Resolver) (*Devices, error) {
 	return &Devices{Links: sshlink.NewLinks(auth, time.Minute), Helper: helper, Switch: switcher}, nil
 }
 
+// LocalEnv 返回当前配置的本机 Debian 环境；未配置时为 nil。
+func (d *Devices) LocalEnv() *hostlink.DebianEnv {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.Local
+}
+
+// SetLocal 直接设置（或传入 nil 清除）本机 Debian 环境。
+func (d *Devices) SetLocal(env *hostlink.DebianEnv) {
+	d.mu.Lock()
+	d.Local = env
+	shared := slices.Clone(d.shared)
+	tz := d.tz
+	d.mu.Unlock()
+	if env != nil {
+		if len(shared) > 0 && len(env.SharedFolders()) == 0 {
+			env.SetSharedFolders(shared)
+		}
+		if tz != "" {
+			env.SetTimeZone(tz)
+		}
+	}
+}
+
+// SetLocalConfig 按配置启用或更新本机 Debian 环境；Rootfs 为空时停用本机 Debian。
+func (d *Devices) SetLocalConfig(cfg hostlink.DebianConfig) {
+	d.mu.Lock()
+	if cfg.Rootfs == "" {
+		d.Local = nil
+		d.mu.Unlock()
+		return
+	}
+	if d.Local == nil {
+		env := hostlink.NewDebianEnv(cfg)
+		if len(d.shared) > 0 {
+			env.SetSharedFolders(d.shared)
+		}
+		if d.tz != "" {
+			env.SetTimeZone(d.tz)
+		}
+		d.Local = env
+		d.mu.Unlock()
+		return
+	}
+	local := d.Local
+	d.mu.Unlock()
+	local.SetConfig(cfg)
+}
+
+// SetLocalSharedFolders 更新本机 Debian 的共享文件夹挂载表。
+func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
+	d.mu.Lock()
+	d.shared = slices.Clone(folders)
+	local := d.Local
+	d.mu.Unlock()
+	if local != nil {
+		local.SetSharedFolders(folders)
+	}
+}
+
+// SetTimeZone 设置设备连接使用的 IANA 时区（如 "Asia/Shanghai"）；空串回退系统默认时区。
+func (d *Devices) SetTimeZone(tz string) {
+	tz = strings.TrimSpace(tz)
+	d.mu.Lock()
+	d.tz = tz
+	local := d.Local
+	d.mu.Unlock()
+	if local != nil {
+		local.SetTimeZone(tz)
+	}
+}
+
+func (d *Devices) timeZone() string {
+	d.mu.Lock()
+	tz := d.tz
+	d.mu.Unlock()
+	if tz != "" {
+		return tz
+	}
+	return hostlink.LocalTimeZone()
+}
+
+func (d *Devices) trackDebianTarget(id, target string) {
+	if id == "" || target == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.debianTargets == nil {
+		d.debianTargets = map[string]string{}
+	}
+	d.debianTargets[id] = target
+	d.mu.Unlock()
+}
+
+func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
+	if h.ID == hostlink.LocalBackendID {
+		local := d.LocalEnv()
+		if local == nil {
+			return hostlink.Shell{}, sshlink.Problem("本机 Debian 环境未配置")
+		}
+		return hostlink.NewLocalShell(local, LinuxName), nil
+	}
+	if h.Via == sshlink.ViaDebian {
+		local := d.LocalEnv()
+		if local == nil {
+			return hostlink.Shell{}, sshlink.Problem("「" + h.Name() + "」需要本机 Debian 环境")
+		}
+		d.trackDebianTarget(h.ID, h.Target)
+		return hostlink.NewDebianSSHShell(local, h, LinuxName, d.timeZone()), nil
+	}
+	return hostlink.NewDirectShell(d.Links, h, LinuxName, d.timeZone()), nil
+}
+
 // Probe 见 host.Probe。
 func (d *Devices) Probe(target, expected, key string) (Found, error) {
-	return Probe(d.Links, target, expected, key)
+	return ProbeWithTZ(d.Links, target, expected, key, d.timeZone())
+}
+
+// ProbeVia 按连法 via（ViaDirect 或 ViaDebian）探测目标一次；via 为空时按 ViaDirect 处理。
+func (d *Devices) ProbeVia(target, via, expected, key string) (Found, error) {
+	if via == sshlink.ViaDebian {
+		local := d.LocalEnv()
+		if local == nil {
+			return Found{}, sshlink.Problem("本机 Debian 环境未配置")
+		}
+		return ProbeDebian(local, target, d.timeZone())
+	}
+	return ProbeWithTZ(d.Links, target, expected, key, d.timeZone())
 }
 
 // SessionWatch 是会话列表订阅的回调，都在后台 goroutine 上调用：Update 是推来的列表，Activity 是核心报的各会话忙闲
@@ -50,9 +185,14 @@ type SessionWatch struct {
 
 // WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
-	shell := hostlink.NewShell(d.Links, h, LinuxName)
 	return hostlink.StartServe(hostlink.ServeOptions{
-		Open:          func() (*sshlink.Process, error) { return hostlink.OpenServe(shell, d.Helper) },
+		Open: func() (*sshlink.Process, error) {
+			shell, err := d.shell(h)
+			if err != nil {
+				return nil, err
+			}
+			return hostlink.OpenServe(shell, d.Helper)
+		},
 		Subscriptions: []string{"sessions.watch", "conv.activity"},
 		Lang:          i18n.Locale,
 		Hello:         w.Hello,
@@ -78,11 +218,63 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	})
 }
 
-// ConfigHosts 是这台电脑 ~/.ssh/config 里能选的主机。
-func (d *Devices) ConfigHosts() ([]string, error) { return d.Config.ConfigHosts() }
+// ConfigHosts 是 ~/.ssh/config 里能选的主机：优先桌面 Config，否则走本机 Debian 的 OpenSSH 配置。
+func (d *Devices) ConfigHosts() ([]string, error) {
+	if d.Config != nil {
+		return d.Config.ConfigHosts()
+	}
+	if local := d.LocalEnv(); local != nil {
+		return local.OpenSSH().ConfigHosts()
+	}
+	return nil, nil
+}
 
 // Keys 是这台电脑 ~/.ssh 里能选的私钥。
-func (d *Devices) Keys() []string { return d.Config.Keys() }
+func (d *Devices) Keys() []string {
+	if d.Config == nil {
+		return nil
+	}
+	return d.Config.Keys()
+}
 
-// Retain 只留下 ids 这几台的连接。
-func (d *Devices) Retain(ids []string) { d.Links.Retain(ids) }
+// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭其余主机的 ControlMaster。
+func (d *Devices) Retain(ids []string) {
+	if d.Links != nil {
+		d.Links.Retain(ids)
+	}
+	keep := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		keep[id] = true
+	}
+	d.mu.Lock()
+	var dropped []string
+	for id, target := range d.debianTargets {
+		if !keep[id] {
+			dropped = append(dropped, target)
+			delete(d.debianTargets, id)
+		}
+	}
+	local := d.Local
+	d.mu.Unlock()
+	if local != nil && len(dropped) > 0 {
+		_ = hostlink.CloseMasters(local, dropped, 15*time.Second)
+	}
+}
+
+// DropAll 统一断开所有直连 SSH（sshlink.Links.DropAll）并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字。
+func (d *Devices) DropAll(targets ...string) {
+	if d.Links != nil {
+		d.Links.DropAll()
+	}
+	d.mu.Lock()
+	all := make([]string, 0, len(targets)+len(d.debianTargets))
+	all = append(all, targets...)
+	for _, target := range d.debianTargets {
+		all = append(all, target)
+	}
+	local := d.Local
+	d.mu.Unlock()
+	if local != nil && len(all) > 0 {
+		_ = hostlink.CloseMasters(local, all, 15*time.Second)
+	}
+}

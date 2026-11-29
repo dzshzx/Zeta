@@ -19,9 +19,14 @@ import (
 // 连上（空）、断开或连不上（原因）交给 problem，都在读的 goroutine 上调用；
 // 请求用返回的连接（一个 *Serve）的 Call。第一次就没连上时 Serve 停掉，Call 返回那次的原因，要再用得重新 OpenChat。
 func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
-	shell := hostlink.NewShell(d.Links, h, LinuxName)
 	return hostlink.StartServe(hostlink.ServeOptions{
-		Open:   func() (*sshlink.Process, error) { return hostlink.OpenServe(shell, d.Helper) },
+		Open: func() (*sshlink.Process, error) {
+			shell, err := d.shell(h)
+			if err != nil {
+				return nil, err
+			}
+			return hostlink.OpenServe(shell, d.Helper)
+		},
 		Device: d.Device,
 		Lang:   i18n.Locale,
 		Hello:  hello,
@@ -53,7 +58,10 @@ const dirCheckTimeout = 20 * time.Second
 // CheckDir 看设备 h 上进不进得去目录 path（Claude Code 要在那里启动）：进不去时返回给人看的原因，进得去返回空。
 // 查不成（连不上、超时）时返回错误，调用方当作不知道，不拦。阻塞。
 func (d *Devices) CheckDir(h sshlink.Host, path string) (string, error) {
-	shell := hostlink.NewShell(d.Links, h, LinuxName)
+	shell, err := d.shell(h)
+	if err != nil {
+		return "", err
+	}
 	r, err := shell.Run(DirCheckCommand(path), nil, dirCheckTimeout, true)
 	if err != nil {
 		return "", err
@@ -62,9 +70,9 @@ func (d *Devices) CheckDir(h sshlink.Host, path string) (string, error) {
 		return "", errors.New(problem)
 	}
 	if r.TimedOut {
-		return "", errors.New(locales.HostNoResponse(h.Name()))
+		return "", errors.New(locales.HostNoResponse(shell.DisplayName()))
 	}
-	return DirProblem(r.Stdout, h.Name(), path), nil
+	return DirProblem(r.Stdout, shell.DisplayName(), path), nil
 }
 
 // DirCheckCommand 是查目录 path 的那一行：输出 zeta_dir 加 ok、denied（没有权限）、file（是文件）或 missing（没有）。

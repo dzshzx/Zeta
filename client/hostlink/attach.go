@@ -120,7 +120,7 @@ func (s Shell) CheckPath(path string) (PathKind, error) {
 		return PathUnknown, errors.New(problem)
 	}
 	if r.TimedOut {
-		return PathUnknown, errors.New("「" + s.Host.Name() + "」没有响应（超时）")
+		return PathUnknown, errors.New("「" + s.DisplayName() + "」没有响应（超时）")
 	}
 	kinds := ParsePathKinds(r.Stdout)
 	if len(kinds) != 1 {

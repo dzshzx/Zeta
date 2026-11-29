@@ -51,17 +51,23 @@ type Devices struct {
 	// OnSessions 给了时在答每个 sessions.* 请求之前调（h 是设备编号），可以在这里等着，扮慢的核心。
 	OnSessions func(h string, c Call)
 
-	mu       sync.Mutex
-	hostKey  string
-	watchers []*watcher
-	opened   map[string]int
-	retained []string
-	probed   []string
-	chats    []*ChatLink
-	bulks    []*ChatLink
-	checked  []string
-	uploaded []host.Upload
-	removed  []string
+	mu            sync.Mutex
+	hostKey       string
+	watchers      []*watcher
+	opened        map[string]int
+	retained      []string
+	dropped       [][]string
+	localEnv      *hostlink.DebianEnv
+	localCfg      hostlink.DebianConfig
+	sharedFolders []hostlink.SharedFolder
+	timeZone      string
+	probed        []string
+	probedVias    []string
+	chats         []*ChatLink
+	bulks         []*ChatLink
+	checked       []string
+	uploaded      []host.Upload
+	removed       []string
 	// removedMore 在 removed 多了一项时叫醒 WaitRemoved（有人等时才有）。
 	removedMore *sync.Cond
 	searched    []string
@@ -96,15 +102,107 @@ func (d *Devices) Found(name string) host.Found {
 }
 
 // Probe 见 hub.Devices。
-func (d *Devices) Probe(target, _, _ string) (host.Found, error) {
+func (d *Devices) Probe(target, expected, key string) (host.Found, error) {
+	return d.ProbeVia(target, sshlink.ViaDirect, expected, key)
+}
+
+// ProbeVia 见 hub.Devices。
+func (d *Devices) ProbeVia(target, via, _, _ string) (host.Found, error) {
 	d.mu.Lock()
 	d.probed = append(d.probed, target)
+	d.probedVias = append(d.probedVias, via)
 	p, ok := d.Probes[target]
 	d.mu.Unlock()
 	if !ok {
-		return d.Found(target), nil
+		f := d.Found(target)
+		if via == sshlink.ViaDebian {
+			f.HostKey = ""
+		}
+		return f, nil
 	}
 	return p.Found, p.Err
+}
+
+// ProbedVias 返回每次 ProbeVia 传入的 via，按先后。
+func (d *Devices) ProbedVias() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.probedVias)
+}
+
+// DropAll 见 hub.Devices。
+func (d *Devices) DropAll(targets ...string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.dropped = append(d.dropped, slices.Clone(targets))
+}
+
+// Dropped 返回每次 DropAll 收到的经 Debian 目标清单，按先后。
+func (d *Devices) Dropped() [][]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([][]string, len(d.dropped))
+	for i, item := range d.dropped {
+		out[i] = slices.Clone(item)
+	}
+	return out
+}
+
+// SetLocal 见 hub.Devices。
+func (d *Devices) SetLocal(env *hostlink.DebianEnv) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.localEnv = env
+	if env != nil {
+		d.localCfg = env.Config()
+	} else {
+		d.localCfg = hostlink.DebianConfig{}
+	}
+}
+
+// SetLocalConfig 见 hub.Devices。
+func (d *Devices) SetLocalConfig(cfg hostlink.DebianConfig) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.localCfg = cfg
+	if cfg.Rootfs == "" {
+		d.localEnv = nil
+	}
+}
+
+// LocalConfig 返回最近一次设置的本机 Debian 配置。
+func (d *Devices) LocalConfig() hostlink.DebianConfig {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.localCfg
+}
+
+// SetLocalSharedFolders 见 hub.Devices。
+func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.sharedFolders = slices.Clone(folders)
+}
+
+// SharedFolders 返回最近一次设置的共享文件夹列表。
+func (d *Devices) SharedFolders() []hostlink.SharedFolder {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.sharedFolders)
+}
+
+// SetTimeZone 见 hub.Devices。
+func (d *Devices) SetTimeZone(tz string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.timeZone = tz
+}
+
+// TimeZone 返回最近一次设置的 IANA 时区。
+func (d *Devices) TimeZone() string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.timeZone
 }
 
 // Probed 是探测过的地址，按先后。

@@ -1,0 +1,282 @@
+package host
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
+)
+
+type fakeDebianHost struct {
+	env    *hostlink.DebianEnv
+	dir    string
+	home   string
+	binDir string
+	sshLog string
+}
+
+func newFakeDebianHost(t *testing.T) *fakeDebianHost {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake su/busybox requires POSIX shell")
+	}
+	dir := t.TempDir()
+	rootfs := filepath.Join(dir, "rootfs")
+	home := filepath.Join(dir, "home")
+	binDir := filepath.Join(dir, "bin")
+	for _, p := range []string{filepath.Join(rootfs, "bin"), home, binDir} {
+		if err := os.MkdirAll(p, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(rootfs, "bin", "sh"), []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	suPath := filepath.Join(dir, "fake-su")
+	bbPath := filepath.Join(dir, "fake-busybox")
+	sshLog := filepath.Join(dir, "ssh.log")
+	fakePath := binDir + ":" + os.Getenv("PATH")
+
+	suScript := "#!/bin/sh\n" +
+		"export FAKE_ROOTFS=" + hostlink.Quote(rootfs) + "\n" +
+		"export FAKE_PATH=" + hostlink.Quote(fakePath) + "\n" +
+		"if [ \"$1\" = \"-c\" ]; then shift; fi\n" +
+		"exec /bin/sh -c \"$1\"\n"
+	if err := os.WriteFile(suPath, []byte(suScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	bbScript := `#!/bin/sh
+cmd="$1"; shift
+case "$cmd" in
+  nsenter)
+    while [ $# -gt 0 ]; do
+      if [ "$1" = "--" ]; then shift; break; fi
+      shift
+    done
+    exec "$@"
+    ;;
+  unshare)
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        -m) shift ;;
+        --propagation) shift 2 ;;
+        *) break ;;
+      esac
+    done
+    exec "$@"
+    ;;
+  sh) exec /bin/sh "$@" ;;
+  grep) exec grep "$@" ;;
+  mount|chown) exit 0 ;;
+  mkdir)
+    for a in "$@"; do
+      case "$a" in "$FAKE_ROOTFS"*) mkdir -p "$a" 2>/dev/null || true ;; esac
+    done
+    exit 0
+    ;;
+  ps) exec ps -e -o pid,ppid ;;
+  awk) exec awk "$@" ;;
+  usleep) exec sleep 0.05 ;;
+  chroot)
+    shift
+    [ "$1" = "/usr/bin/env" ] && shift
+    [ "$1" = "-i" ] && shift
+    env_home=""; env_user=""; env_tz=""; env_zeta=""; env_lang="C.UTF-8"; env_term="dumb"
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        HOME=*) env_home="${1#HOME=}"; shift ;;
+        USER=*) env_user="${1#USER=}"; shift ;;
+        TZ=*) env_tz="${1#TZ=}"; shift ;;
+        ZETA_NAME=*) env_zeta="${1#ZETA_NAME=}"; shift ;;
+        LANG=*) env_lang="${1#LANG=}"; shift ;;
+        TERM=*) env_term="${1#TERM=}"; shift ;;
+        *=*) shift ;;
+        /usr/bin/setpriv)
+          shift
+          while [ $# -gt 0 ]; do
+            case "$1" in --*) shift ;; *) break ;; esac
+          done
+          break
+          ;;
+        *) break ;;
+      esac
+    done
+    if [ "$1" = "/bin/bash" ] && [ "$2" = "-lc" ]; then
+      shift 2
+      exec env PATH="$FAKE_PATH" HOME="$env_home" USER="$env_user" LOGNAME="$env_user" \
+        LANG="$env_lang" TERM="$env_term" TZ="$env_tz" ZETA_NAME="$env_zeta" /bin/bash -c "$1"
+    fi
+    exec "$@"
+    ;;
+  *) exec "$cmd" "$@" ;;
+esac
+`
+	if err := os.WriteFile(bbPath, []byte(bbScript), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fakeSSH := `#!/bin/sh
+printf '%s\n' "$*" >> ` + hostlink.Quote(sshLog) + `
+for a in "$@"; do
+  if [ "$a" = "exit" ]; then exit 0; fi
+done
+for last; do :; done
+exec /bin/sh -c "$last"
+`
+	if err := os.WriteFile(filepath.Join(binDir, "ssh"), []byte(fakeSSH), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	env := hostlink.NewDebianEnv(hostlink.DebianConfig{
+		Rootfs:      rootfs,
+		User:        "zeta",
+		UID:         1000,
+		GID:         1000,
+		Home:        home,
+		DefaultCwd:  home,
+		BusyBox:     bbPath,
+		LinuxName:   LinuxName,
+		DisplayName: "本机",
+	})
+	env.SetSuBinary(suPath)
+	return &fakeDebianHost{env: env, dir: dir, home: home, binDir: binDir, sshLog: sshLog}
+}
+
+func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
+	f := newFakeDebianHost(t)
+	program, err := LoadProgram(hostlink.ZetaHelper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	localHost := sshlink.Host{ID: hostlink.LocalBackendID, Home: f.home, DefaultCwd: f.home, Hostname: "本机"}
+
+	// 未配置 Local 时拒绝连接本机
+	unconfigured := &Devices{Helper: program}
+	if _, err := unconfigured.CheckDir(localHost, f.home); err == nil {
+		t.Fatal("expected error when Local is nil")
+	}
+
+	devices := &Devices{Helper: program}
+	devices.SetLocal(f.env)
+	devices.SetTimeZone("Asia/Shanghai")
+
+	if prob, err := devices.CheckDir(localHost, f.home); err != nil || prob != "" {
+		t.Fatalf("CheckDir(home): prob=%q err=%v", prob, err)
+	}
+	if prob, err := devices.CheckDir(localHost, filepath.Join(f.home, "missing")); err != nil || !strings.Contains(prob, "不存在") {
+		t.Fatalf("CheckDir(missing): prob=%q err=%v", prob, err)
+	}
+
+	uploaded, err := devices.Upload(context.Background(), localHost, Upload{Name: "note.txt", Data: []byte("local-data"), Limit: 1 << 20}, nil)
+	if err != nil {
+		t.Fatalf("Upload: %v", err)
+	}
+	if kind, err := devices.CheckPath(localHost, uploaded); err != nil || kind != hostlink.PathFile {
+		t.Fatalf("CheckPath = %v, %v", kind, err)
+	}
+	devices.RemoveUploaded(localHost, uploaded)
+
+	// 在假本机 Debian 里跑真 zeta-helper serve 订阅会话列表
+	sessFile := filepath.Join(f.home, ".claude", "projects", "-w", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl")
+	if err := os.MkdirAll(filepath.Dir(sessFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(sessFile, []byte(`{"type":"user","cwd":"/w/app","message":{"content":"本机会话"}}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ev := newEvents()
+	w := devices.WatchSessions(localHost, ev.watch())
+	defer w.Close()
+	ev.waitFor(t, "local session list", func() bool { return len(ev.updates) == 1 })
+	if len(ev.updates[0].Upsert) != 1 || ev.updates[0].Upsert[0].Backend != hostlink.LocalBackendID || ev.updates[0].Upsert[0].Label() != "本机会话" {
+		t.Fatalf("unexpected local update: %+v", ev.updates[0])
+	}
+}
+
+func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
+	b := newBox(t)
+	f := newFakeDebianHost(t)
+	// 在假 Debian 中放假 claude 供 ProbeVia(ViaDebian) 识别，并写 ~/.ssh/config 供 ConfigHosts 读取
+	if err := os.WriteFile(filepath.Join(f.binDir, "claude"), []byte("#!/bin/sh\necho '2.1.400 (Claude Code)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sshDir := filepath.Join(f.home, ".ssh")
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Host deb-box other-box\n  HostName 10.0.0.1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	devices := &Devices{Links: b.links}
+	devices.SetLocal(f.env)
+	devices.SetTimeZone("Asia/Shanghai")
+
+	aliases, err := devices.ConfigHosts()
+	if err != nil || !reflect.DeepEqual(aliases, []string{"deb-box", "other-box"}) {
+		t.Fatalf("ConfigHosts via Debian = %v, %v", aliases, err)
+	}
+
+	found, err := devices.ProbeVia("deb-box", sshlink.ViaDebian, "", "")
+	if err != nil || found.Home != f.home || found.Claude != "2.1.400" || found.HostKey != "" {
+		t.Fatalf("ProbeVia(ViaDebian) = %+v, %v", found, err)
+	}
+
+	// 启动一条真实直连 SSH 命令，以及一次 ViaDebian CheckDir（记录 deb-box 目标）
+	directProc, err := b.shell.StartPlain("cat")
+	if err != nil {
+		t.Fatalf("direct StartPlain: %v", err)
+	}
+	directDone := make(chan int, 1)
+	go func() { directDone <- directProc.Wait() }()
+
+	debHost := sshlink.Host{ID: "r-deb1", Target: "deb-box", Home: f.home, DefaultCwd: f.home, Via: sshlink.ViaDebian}
+	if prob, err := devices.CheckDir(debHost, f.home); err != nil || prob != "" {
+		t.Fatalf("ViaDebian CheckDir: prob=%q err=%v", prob, err)
+	}
+
+	// DropAll 必须同时断开直连 SSH 与清理经 Debian 的 ControlMaster
+	devices.DropAll("extra-box")
+
+	select {
+	case code := <-directDone:
+		if code != sshlink.ConnectionFailed {
+			t.Fatalf("direct SSH exit code = %d, want ConnectionFailed(%d)", code, sshlink.ConnectionFailed)
+		}
+	case <-time.After(5 * time.Second):
+		directProc.Close()
+		t.Fatal("DropAll did not drop direct SSH connection")
+	}
+
+	logged, err := os.ReadFile(f.sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(logged)
+	for _, target := range []string{"deb-box", "extra-box"} {
+		want := "-o ControlPath=~/.ssh/zeta-%C -O exit -- " + target
+		if !strings.Contains(text, want) {
+			t.Errorf("DropAll did not close Debian master for %s:\n%s", target, text)
+		}
+	}
+
+	// Retain 移除 r-deb1 时也应关闭它的 ControlMaster
+	if err := os.WriteFile(f.sshLog, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	devices.Retain([]string{b.host.ID})
+	logged, err = os.ReadFile(f.sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- deb-box") {
+		t.Errorf("Retain did not close dropped ViaDebian master:\n%s", logged)
+	}
+}

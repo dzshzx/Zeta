@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -43,10 +44,11 @@ const ConfigHint = "输入 SSH 配置中的主机名，或 用户@主机[:端口
 // 这时只用那一把。不问口令，所以设了口令的私钥不支持；ProxyJump、ProxyCommand 也不支持，配了就明说。不读 known_hosts：
 // 主机指纹由 Links 照设备记下的核对。
 type OpenSSH struct {
-	Home   string     // ~ 所在（Windows 上是 %USERPROFILE%）
-	SSH    string     // OpenSSH 客户端的命令
-	Config string     // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
-	Env    OpenSSHEnv // 执行 ssh、判断文件存在、读文件的可替换接口（nil 时走本机 OS）
+	Home      string     // ~ 所在（Windows 上是 %USERPROFILE%）
+	LocalUser string     // 可选：用于展开 %u 的本地用户名；为空时取当前系统用户
+	SSH       string     // OpenSSH 客户端的命令
+	Config    string     // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
+	Env       OpenSSHEnv // 执行 ssh、判断文件存在、读文件的可替换接口（nil 时走本机 OS）
 }
 
 func (a *OpenSSH) env() OpenSSHEnv {
@@ -54,6 +56,13 @@ func (a *OpenSSH) env() OpenSSHEnv {
 		return a.Env
 	}
 	return osOpenSSHEnv{}
+}
+
+func (a *OpenSSH) userName() string {
+	if a.LocalUser != "" {
+		return a.LocalUser
+	}
+	return localUser()
 }
 
 // NewOpenSSH 照这个用户的家目录和系统带的 ssh。
@@ -83,7 +92,7 @@ func (a *OpenSSH) Resolve(target, key string) (Route, error) {
 	if err != nil {
 		return Route{}, err
 	}
-	cfg, err := ParseResolvedConfig(target, output, a.Home, localUser())
+	cfg, err := ParseResolvedConfig(target, output, a.Home, a.userName())
 	if err != nil {
 		return Route{}, err
 	}
@@ -106,7 +115,7 @@ func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, er
 	env := a.env()
 	posix := strings.HasPrefix(a.Home, "/")
 	if key != "" {
-		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, localUser(), cfg.OriginalHost, cfg.Target.Port, posix)
+		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, a.userName(), cfg.OriginalHost, cfg.Target.Port, posix)
 		if !env.IsFile(path) {
 			return nil, Problem("找不到 SSH 密钥 " + KeyName(key))
 		}
@@ -148,12 +157,17 @@ func (a *OpenSSH) Rejected(route Route) string { return "服务器拒绝了 SSH 
 
 // ConfigHosts 是 ~/.ssh/config（含 Include 子文件）与 config.local 里 Host 行列的具体主机（ParseAliases）；都不在时是空的。
 func (a *OpenSSH) ConfigHosts() ([]string, error) {
-	sshDir := filepath.Join(a.Home, ".ssh")
-	roots := []string{filepath.Join(sshDir, "config"), filepath.Join(sshDir, "config.local")}
+	posix := strings.HasPrefix(a.Home, "/")
+	join := filepath.Join
+	if posix {
+		join = path.Join
+	}
+	sshDir := join(a.Home, ".ssh")
+	roots := []string{join(sshDir, "config"), join(sshDir, "config.local")}
 	if a.Config != "" {
 		roots = []string{a.Config}
 	}
-	return CollectConfigAliases(a.env(), roots, sshDir, a.Home, strings.HasPrefix(a.Home, "/"))
+	return CollectConfigAliases(a.env(), roots, sshDir, a.Home, posix)
 }
 
 // Keys 是 ~/.ssh 里旁边有同名 .pub 的私钥文件，写成 ~/.ssh/名字，按名字排。
@@ -185,10 +199,11 @@ func (a *OpenSSH) run(args []string) (string, error) {
 	}
 	stdout, stderr, err := a.env().Run(a.SSH, args...)
 	var exit *exec.ExitError
+	var envExit *ExitError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
 		return "", Problem("读取 SSH 配置超时")
-	case errors.As(err, &exit):
+	case errors.As(err, &exit), errors.As(err, &envExit):
 		return "", Problem("SSH 配置有误：" + clip(lastLine(stderr), 200))
 	case err != nil:
 		return "", Problem("未找到 OpenSSH 客户端（" + a.SSH + "）：" + clip(err.Error(), 120))
