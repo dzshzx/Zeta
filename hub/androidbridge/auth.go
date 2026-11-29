@@ -173,12 +173,10 @@ func (s *server) handleDropKey(r request) {
 
 type appAuth struct{ s *server }
 
-const directHint = "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
-
 func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 	t, ok := sshlink.ParseTarget(target)
 	if !ok {
-		return sshlink.Route{}, sshlink.Problem(directHint)
+		return sshlink.Route{}, sshlink.Problem(sshlink.DirectHint)
 	}
 	if key == sshlink.KeyZeta {
 		signer, err := a.s.signer()

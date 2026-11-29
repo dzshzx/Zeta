@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.waitUntil
+import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
@@ -216,6 +217,14 @@ class ZetaHubClientTest {
         assertTrue("日志不记行的内容", logged.none { it.message.contains("broken") })
     }
 
+    @Test
+    fun callTimeoutSaysTheHubDidNotRespond() {
+        val client = newClient(autoRestart = false) { scriptedHub() }
+        client.start()
+        val err = runCatching { client.call("never", timeoutMs = 200L) }.exceptionOrNull()
+        assertTrue(err is HubException)
+        assertEquals(Strings.sshNoResponse(), err!!.message)
+    }
 
     @Test
     fun kill9TriggersAutoRestartAndFullStateRecovery() {

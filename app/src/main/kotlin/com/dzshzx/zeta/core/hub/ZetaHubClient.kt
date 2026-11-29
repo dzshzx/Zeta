@@ -30,6 +30,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -226,7 +227,7 @@ class ZetaHubClient(
             if (!key.isNullOrEmpty()) put("key", key)
         }
         val reply = runCatching {
-            call("probe.via", params, timeoutMs = 60_000L).jsonObject
+            call("probe.via", params, timeoutMs = PROBE_TIMEOUT_MS).jsonObject
         }
             .getOrElse {
                 return RemoteHosts.Probe.Failed(it.message ?: Strings.coreNotConnected())
@@ -655,9 +656,11 @@ class ZetaHubClient(
             return runCatching { future.get(timeoutMs, TimeUnit.MILLISECONDS) }
                 .getOrElse { err ->
                     pending.remove(id)
+                    // 等到点了：说中枢没回应（界面上看得懂），不报 TimeoutException 没有内容的原文
+                    if (err is TimeoutException) throw HubException(Strings.sshNoResponse(), err)
                     val cause = err.cause ?: err
                     if (cause is HubException) throw cause
-                    throw HubException(cause.message ?: "zeta-hub request failed", cause)
+                    throw HubException(cause.message ?: Strings.sshNoResponse(), cause)
                 }
         }
 
@@ -846,6 +849,12 @@ class ZetaHubClient(
 
         /** 默认控制命令（`drop_all`/`drop_key`/`parse_key`）超时时间（毫秒）。 */
         const val DEFAULT_CONTROL_TIMEOUT_MS = 15_000L
+
+        /**
+         * 探测（probe.via）最多等多久：中枢那边每批私钥拨号最多 15 秒（client/sshlink 的 dialTimeout），连上后探测脚本再跑最多 45 秒
+         * （hub/host 的 probeTimeout），签名还要经应用回调；多留一分钟，让中枢说的原因（连不上、对方不认密钥、超时）先到。
+         */
+        const val PROBE_TIMEOUT_MS = 45_000L + 60_000L
 
         private const val INITIAL_RESTART_BACKOFF_MS = 250L
         private const val MAX_RESTART_BACKOFF_MS = 5_000L
