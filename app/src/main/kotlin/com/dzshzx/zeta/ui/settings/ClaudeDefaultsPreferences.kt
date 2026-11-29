@@ -167,14 +167,15 @@ internal fun CompactWindowPreference(
 ) {
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
+    val isAgy = harness == Harnesses.AGY
     FollowDropdownPreference(
         title = Strings.settingsDefaultsContextWindow(),
         choices = CompactWindows.map { it.toString() to formatTokens(it) },
         value = defaults?.compactWindow?.toString(),
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsContextWindowModel(),
-        summary = notRead.takeIf { defaults == null },
-        enabled = defaults != null,
+        summary = notReadFor(harness).takeIf { defaults == null },
+        enabled = defaults != null && !isAgy,
     ) { value ->
         write { setCompactWindow(value?.toLong()) }
     }
