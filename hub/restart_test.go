@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -139,4 +140,36 @@ func methodsOf(calls []hubtest.Call) []string {
 		out = append(out, c.Method)
 	}
 	return out
+}
+
+// zeta-hub 子进程重启后，核心推来的忙闲先到：中枢在后台接回了进行中的会话；界面接着重开同一个会话时，
+// 要把后台那份换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份还一直拿着进程）。
+func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Session.ID != "s-busy" {
+		t.Fatalf("BackgroundSessions = %+v", bgs)
+	}
+	bgConv, bgID := bgs[0].Conv, bgs[0].ConvID
+	link := d.Chat(remote.ID)
+	link.Took()
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s-busy"})
+	if open := findCall(link.Took(), "conv.open"); open != nil {
+		t.Fatalf("opened a second copy: %v", open)
+	}
+	ch := h.Chat()
+	if ch == nil || ch.Conv != bgConv || ch.Opening {
+		t.Fatalf("chat = %+v, want the background conversation", ch)
+	}
+	if got := h.ConvID(remote.ID, ch.Conv); got != bgID {
+		t.Fatalf("ConvID changed from %q to %q", bgID, got)
+	}
+	if len(h.BackgroundSessions()) != 0 {
+		t.Fatal("adopted conversation still listed as background")
+	}
 }
