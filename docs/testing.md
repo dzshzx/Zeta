@@ -63,7 +63,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 - 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。回归脚本放在 `tools/phone-tests/`（可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数）。
 
 ### 常用专项回归脚本
-- **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。
+- **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。把设备自己的回环 sshd（`127.0.0.1:8022`）当远程主机的脚本只在模拟器上跑（`remote-host.sh`、`remote-direct.sh`、`remote-network-change.sh` 整个脚本，`handoff-external.sh`、`handoff-wrapped.sh`、`end-external.sh` 的远程主机那一段），`lib.sh` 的回环辅助函数在手机上直接退出：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。手机上的远程链路用真实主机验（`remote-latency.sh` 的 `LATENCY_ALIAS`）。
 - **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
 
 ### 假 Claude 与 Haiku 默认测试模型

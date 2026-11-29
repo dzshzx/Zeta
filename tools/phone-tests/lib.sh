@@ -226,15 +226,16 @@ debian_pids() {
 # 远程主机的测试把设备自己的 Debian 当远程主机：那里的 sshd 只听 127.0.0.1:8022。装了没起（模拟器重启过）就起上，
 # 用 vd 放好的进入脚本进 Debian，sshd 自己转到后台；没装就说明怎么准备。在 vd fake 之后调（它会放好进入脚本）。
 # （设备上的 netstat 加了 -l 也列已经连上的：列全部、只认 LISTEN）
+# 只在模拟器上：手机 Debian 的 sshd 和 authorized_keys 是用户在用的，测试不重启它、不往里加公钥。
+# 手机上测远程主机用真的主机（见 remote-latency.sh 的 LATENCY_ALIAS）。
+loopback_emu_only() {
+  [[ $ZETA_DEVICE == emu ]] || { echo "把设备自己的回环 sshd 当远程主机的测试只在模拟器上跑" >&2; exit 2; }
+}
 loopback_sshd_listening() { android "netstat -atn 2>/dev/null | grep -q '127.0.0.1:8022 .*LISTEN'"; }
 ensure_loopback_sshd() {
-  loopback_sshd_listening || android "if [ -x $ROOTFS/usr/sbin/sshd ]; then
-    if [ -f /data/local/tmp/zeta-enter.sh ]; then
-      sh /data/local/tmp/zeta-enter.sh /bin/bash -c 'mkdir -p /run/sshd && /usr/sbin/sshd'
-    elif [ -f /data/local/zeta/debian.sh ]; then
-      ZETA_ROOTFS=$ROOTFS sh /data/local/zeta/debian.sh /bin/sh -c 'mkdir -p /run/sshd && /usr/sbin/sshd'
-    fi
-  fi" || true
+  loopback_emu_only
+  loopback_sshd_listening || android "[ -x $ROOTFS/usr/sbin/sshd ] && [ -f /data/local/tmp/zeta-enter.sh ] && \
+    sh /data/local/tmp/zeta-enter.sh /bin/bash -c 'mkdir -p /run/sshd && /usr/sbin/sshd'" || true
   loopback_sshd_listening || { echo "设备上 127.0.0.1:8022 没有 sshd：在测试版的设置 › Linux 环境 › SSH 服务里装上"; return 1; }
 }
 
@@ -264,6 +265,7 @@ app_ssh_pids() {
 # 重启设备 Debian 里的 sshd：OpenSSH 会记下认证失败过的来源，一阵子不让它连（PerSourcePenalties），重启就清掉
 restart_loopback_sshd() {
   local listeners
+  loopback_emu_only
   listeners=$(debian_pids sshd)
   [[ -z $listeners ]] || android "kill $listeners"
   # 等旧的真的不听了再起新的，否则 ensure_loopback_sshd 以为它还在
@@ -276,6 +278,7 @@ restart_loopback_sshd() {
 # 不理 127.0.0.1）。只给回环的 sshd 用：往别的主机加公钥是新增访问权限，脚本不做。
 TEST_PUB=/data/user/0/$PKG/files/zeta_ssh.pub
 authorize_test_key() {
+  loopback_emu_only
   for _ in $(seq 40); do android "[ -s $TEST_PUB ]" && break; sleep 0.5; done
   android "[ -s $TEST_PUB ]" || { echo "测试版没写出公钥 $TEST_PUB"; return 1; }
   android "k=\$(cat $TEST_PUB); c=\${k##* }; f=$ROOTFS/home/$ZETA_LINUX_USER/.ssh/authorized_keys; grep -qxF \"\$k\" \$f || \
