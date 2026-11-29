@@ -180,6 +180,20 @@
       }
     }
   },
+  "hubLocalNotReady": "本机 Debian 环境未就绪",
+  "@hubLocalNotReady": {
+    "description": "手机本机 Debian 尚未就绪时访问本机设备给出的不可用原因。"
+  },
+  "hubHostNeedsDebian": "「{device}」需要本机 Debian 环境",
+  "@hubHostNeedsDebian": {
+    "description": "经手机本机 Debian 连接的远程设备在 Debian 未就绪时给出的不可用原因。",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
   "hubDeletedDevice": "已删除的设备",
   "@hubDeletedDevice": {
     "description": "设备已经删掉时界面上代替它名字的说法。"

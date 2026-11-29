@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/runlog"
 )
@@ -87,6 +88,24 @@ func TestDiagExport(t *testing.T) {
 
 // 关于：版本、源码链接、许可清单（iOS 和设备上两组）；许可全文只读清单里的。
 func TestAbout(t *testing.T) {
+	if !assets.IsEmbedded() {
+		dir := t.TempDir()
+		licDir := filepath.Join(dir, "licenses")
+		if err := os.MkdirAll(licDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(licDir, "index.tsv"), []byte("ios\tGo\tgo1.27\tGo\nhost\tGo\tgo1.27\tGo\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(licDir, "Go"), []byte("BSD-3-Clause"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(licDir, "Zeta"), []byte("GNU GPL v3"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		assets.SetExternalDir(dir)
+		t.Cleanup(assets.ResetExternal)
+	}
 	c, _ := newCore(t)
 	a := call[About](t, c, "about", nil)
 	if a.Problem != "" || a.URL == "" || len(a.Licenses) == 0 {

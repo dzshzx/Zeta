@@ -29,7 +29,14 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	c := h.chat
 	here := c != nil && c.Backend == id
 	if here && !on {
+		if c.Conv != nil {
+			st := c.Conv.State()
+			h.handleConvClosed(c.Backend, c.Conv, st.Key, c.Conv.Session(), "host_disconnected")
+		}
 		h.chat = released(c) // 正在打开的那次回来时对话已经换走，打开的随即关掉
+	}
+	if !on {
+		h.closeBackgroundForBackend(id, "host_disconnected")
 	}
 	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
 	h.dropLinks(id)

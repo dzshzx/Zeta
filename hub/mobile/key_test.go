@@ -9,16 +9,39 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"golang.org/x/crypto/ssh"
 
+	"github.com/dzshzx/Zeta/hub/assets"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 func startCore(t *testing.T) *Core {
 	t.Helper()
+	if !assets.IsEmbedded() {
+		dir := t.TempDir()
+		for _, rel := range []string{
+			"zeta-helper/linux-arm64",
+			"zeta-helper/linux-amd64",
+			"claude-switch/linux-arm64",
+			"claude-switch/linux-amd64",
+			"zeta_host.sh",
+		} {
+			full := filepath.Join(dir, filepath.FromSlash(rel))
+			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(full, []byte("stub-"+rel), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		assets.SetExternalDir(dir)
+		t.Cleanup(assets.ResetExternal)
+	}
 	c, err := Start(Config{Dir: t.TempDir(), Seed: make([]byte, ed25519.SeedSize)})
 	if err != nil {
 		t.Fatal(err)

@@ -51,10 +51,10 @@ func (r *Remote) QuotaFor(harness string) *accounts.Quota {
 	return r.Quota
 }
 
-// Remote 是设备 id 的那几样；没有这台、或它的「连接」关着时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
+// Remote 是设备 id 的那几样；没有这台、它的「连接」关着、或依赖的本机 Debian 未就绪时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
 func (h *Hub) Remote(id string) *Remote {
 	x, ok := h.Host(id)
-	if !ok || x.Off {
+	if !ok || x.Off || !h.Usable(id) {
 		return nil
 	}
 	if r := h.remotes[id]; r != nil && h.conns[id] == r.conn {
@@ -176,7 +176,7 @@ func (h *Hub) options(backend, harness string) coreapi.Options {
 	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB
 	o := coreapi.Options{AutoTitle: d.AutoTitle(), Desk: backend != settings.Local, ImageRefs: true}
 	o.Env, o.CompactPercent = d.CompactEnv(harness)
-	return o
+	return chat.MergeOptions(o, h.phoneCfg)
 }
 
 // ApplyOptions 把设备 backend 改过的自动标题、自动压缩交给开着的对话（conv.options），下次起进程时生效。离开设备页时调。

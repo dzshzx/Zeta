@@ -24,6 +24,8 @@
   "hubSessionSomeFailed": "{count, plural, one {# failed: {reason}} other {# failed: {reason}}}",
   "hubSessionNothingExported": "No conversations were exported",
   "hubOffline": "{device} is disconnected",
+  "hubLocalNotReady": "Local Debian environment isn't ready",
+  "hubHostNeedsDebian": "{device} requires the local Debian environment",
   "hubDeletedDevice": "Deleted device",
   "hubListFailed": "Couldn't load conversations: {reason}",
   "hubProblemOnDevice": "{device}: {problem}",

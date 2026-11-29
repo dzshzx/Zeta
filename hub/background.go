@@ -1,0 +1,401 @@
+package hub
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/locales"
+)
+
+// BackgroundOpenSpec 是后台无界面打开/复用对话并发送消息的参数（定时任务、通知触发与 openRunning 共用）。
+type BackgroundOpenSpec struct {
+	Backend    string          `json:"backend"`
+	Cwd        string          `json:"cwd,omitempty"`
+	SessionID  string          `json:"session_id,omitempty"`
+	File       string          `json:"file,omitempty"`
+	Title      string          `json:"title,omitempty"`
+	Harness    string          `json:"harness,omitempty"`
+	Model      string          `json:"model,omitempty"`
+	Effort     string          `json:"effort,omitempty"`
+	Hint       string          `json:"hint,omitempty"`
+	Text       string          `json:"text,omitempty"`
+	Mode       string          `json:"mode,omitempty"`
+	Rules      json.RawMessage `json:"rules,omitempty"`
+	Unattended *Unattended     `json:"unattended,omitempty"`
+	Phone      *bool           `json:"phone,omitempty"`
+	MCPConfig  json.RawMessage `json:"mcp_config,omitempty"`
+}
+
+// BackgroundSession 表示由中枢在后台追踪的活跃对话（不影响界面当前正在看的 Hub.Chat()）。
+type BackgroundSession struct {
+	ConvID     string
+	Backend    string
+	Session    hostlink.Session
+	Conv       *chat.Conversation
+	Unattended *Unattended
+}
+
+// BackgroundSessions 返回当前所有在后台追踪的活跃对话列表（按 ConvID 排序）。主线程上调用。
+func (h *Hub) BackgroundSessions() []*BackgroundSession {
+	out := make([]*BackgroundSession, 0, len(h.bg))
+	for _, bg := range h.bg {
+		cp := *bg
+		cp.Unattended = cloneUnattended(bg.Unattended)
+		out = append(out, &cp)
+	}
+	slices.SortFunc(out, func(a, b *BackgroundSession) int { return cmp.Compare(a.ConvID, b.ConvID) })
+	return out
+}
+
+// BackgroundSession 按 convID 查询一个后台活跃对话。主线程上调用。
+func (h *Hub) BackgroundSession(convID string) (*BackgroundSession, bool) {
+	bg, ok := h.bg[convID]
+	if !ok {
+		return nil, false
+	}
+	cp := *bg
+	cp.Unattended = cloneUnattended(bg.Unattended)
+	return &cp, true
+}
+
+// FindConv 按 convID 在全部活跃对话（当前对话 + 后台对话）中查找对应的 *chat.Conversation。
+// convID 为空时回退到当前聊天窗格的对话。主线程上调用。
+func (h *Hub) FindConv(convID string) (conv *chat.Conversation, backend string, ok bool) {
+	if convID == "" {
+		if h.chat != nil && h.chat.Conv != nil {
+			return h.chat.Conv, h.chat.Backend, true
+		}
+		return nil, "", false
+	}
+	if h.chat != nil && h.chat.Conv != nil && h.ConvID(h.chat.Backend, h.chat.Conv) == convID {
+		return h.chat.Conv, h.chat.Backend, true
+	}
+	if bg := h.bg[convID]; bg != nil && bg.Conv != nil {
+		return bg.Conv, bg.Backend, true
+	}
+	return nil, "", false
+}
+
+// findBackgroundBySession 查找设备 backend 上已打开的指定 sessionID 的后台对话。
+func (h *Hub) findBackgroundBySession(backend, sessionID string) *BackgroundSession {
+	if sessionID == "" {
+		return nil
+	}
+	for _, bg := range h.bg {
+		if bg.Backend != backend {
+			continue
+		}
+		if bg.Session.ID == sessionID || (bg.Conv != nil && bg.Conv.Session() == sessionID) {
+			return bg
+		}
+	}
+	return nil
+}
+
+// OpenBackground 在后台无界面打开/复用一个对话并可选发送消息，绝不切换界面当前正在看的 Hub.Chat()。
+// 完成后在主线程上调用 done（可为 nil），传入 convID 与错误。主线程上调用。
+func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, err error)) {
+	finish := func(convID string, err error) {
+		if done != nil {
+			done(convID, err)
+		}
+	}
+	if why := h.Unavailable(spec.Backend); why != "" {
+		finish("", errors.New(why))
+		return
+	}
+
+	// 1. 若指定的 sessionID 已经开在当前聊天窗格或后台列表中，直接复用并可选发消息
+	if spec.SessionID != "" {
+		if h.chat != nil && h.chat.Conv != nil && h.showing(spec.Backend, spec.SessionID) {
+			conv := h.chat.Conv
+			convID := h.ConvID(spec.Backend, conv)
+			h.trackConv(spec.Backend, conv, spec.Unattended)
+			h.sendOnConv(conv, convID, spec, finish)
+			return
+		}
+		if existing := h.findBackgroundBySession(spec.Backend, spec.SessionID); existing != nil && existing.Conv != nil {
+			if spec.Unattended != nil {
+				existing.Unattended = cloneUnattended(spec.Unattended)
+			}
+			h.trackConv(spec.Backend, existing.Conv, spec.Unattended)
+			h.sendOnConv(existing.Conv, existing.ConvID, spec, finish)
+			return
+		}
+	}
+
+	x, _ := h.Host(spec.Backend)
+	listed := h.listed(spec.Backend, spec.SessionID)
+	harness := hostlink.NormalizeHarness(cmp.Or(spec.Harness, listed.Harness, h.DefaultHarness(spec.Backend)))
+	cwd := cmp.Or(spec.Cwd, listed.Cwd, x.DefaultCwd, x.Home)
+	file := cmp.Or(spec.File, listed.File)
+	title := cmp.Or(spec.Title, listed.Title)
+
+	opts := h.options(spec.Backend, harness)
+	phone := opts.Phone
+	mcpCfg := h.phoneCfg.MCPConfig
+	if spec.Phone != nil {
+		phone = *spec.Phone
+		opts.Phone = phone
+	}
+	if len(spec.MCPConfig) > 0 {
+		mcpCfg = spec.MCPConfig
+	}
+	chatSpec := chat.Spec{
+		Session:   spec.SessionID,
+		File:      file,
+		Cwd:       cwd,
+		Title:     title,
+		Harness:   harness,
+		Options:   opts,
+		Phone:     phone,
+		MCPConfig: mcpCfg,
+	}
+	conn := h.chatConn(spec.Backend)
+
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		conv, err := conn.client.Open(ctx, chatSpec)
+		if err != nil {
+			h.post(func() {
+				h.dropDeadConn(spec.Backend, conn)
+				finish("", locales.Wrap(err, locales.HubOpenFailed))
+			})
+			return
+		}
+		// 立即登记元数据（含 unattended），确保首条推送与 Send 之前已经就位
+		m := h.trackConv(spec.Backend, conv, spec.Unattended)
+		convID := m.convID
+
+		sendErr := h.presetAndSend(ctx, conv, spec)
+		h.post(func() {
+			st := conv.State()
+			sess := hostlink.Session{
+				Backend: spec.Backend,
+				ID:      cmp.Or(st.Session, spec.SessionID),
+				File:    file,
+				Cwd:     cmp.Or(st.Cwd, cwd),
+				Title:   cmp.Or(st.Title, title),
+				Harness: cmp.Or(st.Harness, harness),
+			}
+			h.bg[convID] = &BackgroundSession{
+				ConvID:     convID,
+				Backend:    spec.Backend,
+				Session:    sess,
+				Conv:       conv,
+				Unattended: cloneUnattended(spec.Unattended),
+			}
+			finish(convID, sendErr)
+		})
+	})
+}
+
+func (h *Hub) sendOnConv(conv *chat.Conversation, convID string, spec BackgroundOpenSpec, done func(string, error)) {
+	if spec.Model == "" && spec.Effort == "" && spec.Hint == "" && spec.Text == "" {
+		done(convID, nil)
+		return
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		err := h.presetAndSend(ctx, conv, spec)
+		h.post(func() { done(convID, err) })
+	})
+}
+
+func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec BackgroundOpenSpec) error {
+	if spec.Model != "" || spec.Effort != "" || spec.Hint != "" {
+		if err := conv.Preset(ctx, spec.Model, spec.Effort, spec.Hint); err != nil {
+			return err
+		}
+	}
+	if spec.Text == "" {
+		return nil
+	}
+	return conv.Send(ctx, coreapi.Outgoing{
+		Text:  spec.Text,
+		Mode:  spec.Mode,
+		Rules: spec.Rules,
+	})
+}
+
+// BackgroundSend 向已有活跃对话 convID 发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
+func (h *Hub) BackgroundSend(convID, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
+	conv, backend, ok := h.FindConv(convID)
+	if !ok {
+		if done != nil {
+			done(locales.Err(locales.MobileChatNotOpen))
+		}
+		return
+	}
+	if u != nil {
+		h.trackConv(backend, conv, u)
+		if bg := h.bg[convID]; bg != nil {
+			bg.Unattended = cloneUnattended(u)
+		}
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		err := conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
+		if done != nil {
+			h.post(func() { done(err) })
+		}
+	})
+}
+
+// BackgroundStop 打断指定活跃对话 convID 正在进行的轮次（conv.interrupt）。主线程上调用。
+func (h *Hub) BackgroundStop(convID string, done func(error)) {
+	conv, _, ok := h.FindConv(convID)
+	if !ok {
+		if done != nil {
+			done(locales.Err(locales.MobileChatNotOpen))
+		}
+		return
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		err := conv.Interrupt(ctx)
+		if done != nil {
+			h.post(func() { done(err) })
+		}
+	})
+}
+
+// BackgroundLeave 放开并关闭指定后台对话 convID（conv.close）；若指向的是当前对话则关闭当前对话。主线程上调用。
+func (h *Hub) BackgroundLeave(convID string, done func(error)) {
+	if h.chat != nil && h.chat.Conv != nil && h.ConvID(h.chat.Backend, h.chat.Conv) == convID {
+		h.CloseChat()
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	bg, ok := h.bg[convID]
+	if !ok || bg.Conv == nil {
+		delete(h.bg, convID)
+		if done != nil {
+			done(nil)
+		}
+		return
+	}
+	conv := bg.Conv
+	delete(h.bg, convID)
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
+		defer cancel()
+		err := conv.Close(ctx)
+		if done != nil {
+			h.post(func() { done(err) })
+		}
+	})
+}
+
+// BackgroundReplyPrompt 回应指定活跃对话 convID 的待确认请求（conv.answer）。主线程上调用。
+func (h *Hub) BackgroundReplyPrompt(convID, requestID string, r prompt.Reply, done func(error)) {
+	conv, _, ok := h.FindConv(convID)
+	if !ok {
+		if done != nil {
+			done(locales.Err(locales.MobileChatNotOpen))
+		}
+		return
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		err := conv.Answer(ctx, requestID, r)
+		if done != nil {
+			h.post(func() { done(err) })
+		}
+	})
+}
+
+// MCPReply 回送指定活跃对话 convID（为空时默认当前对话）的手机工具调用结果（conv.mcp_reply）。主线程上调用。
+func (h *Hub) MCPReply(convID, requestID string, response json.RawMessage, done func(error)) {
+	conv, _, ok := h.FindConv(convID)
+	if !ok {
+		if done != nil {
+			done(locales.Err(locales.MobileChatNotOpen))
+		}
+		return
+	}
+	h.run(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer cancel()
+		err := conv.MCPReply(ctx, requestID, response)
+		if done != nil {
+			h.post(func() { done(err) })
+		}
+	})
+}
+
+// closeBackgroundForBackend 关闭并清理设备 id 上的全部后台对话（删设备、断连、换 Debian 环境时调用）。
+func (h *Hub) closeBackgroundForBackend(id, reason string) {
+	var closing []*BackgroundSession
+	for convID, bg := range h.bg {
+		if bg.Backend == id {
+			closing = append(closing, bg)
+			delete(h.bg, convID)
+		}
+	}
+	for _, bg := range closing {
+		if bg.Conv == nil {
+			continue
+		}
+		st := bg.Conv.State()
+		h.handleConvClosed(bg.Backend, bg.Conv, st.Key, bg.Conv.Session(), reason)
+		h.closeConv(bg.Conv)
+	}
+	h.clearOpenedActivity(id)
+}
+
+func (h *Hub) clearOpenedActivity(id string) {
+	prefix := id + "/"
+	for k := range h.openedFromActivity {
+		if len(k) >= len(prefix) && k[:len(prefix)] == prefix {
+			delete(h.openedFromActivity, k)
+		}
+	}
+}
+
+// openRunningFromActivity 按核心推来的忙闲在后台接回尚未打开的进行中会话（类似 Kotlin ConversationHub.openRunning）。
+func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Activity) {
+	if !h.trackRunning || !h.Usable(id) {
+		return
+	}
+	if h.hasUnnamedBusyOn(id) {
+		return
+	}
+	for sid, a := range sessions {
+		if sid == "" || !inProgress(a) {
+			continue
+		}
+		key := Key(hostlink.Session{Backend: id, ID: sid})
+		if h.openedFromActivity[key] || h.showing(id, sid) || h.findBackgroundBySession(id, sid) != nil {
+			continue
+		}
+		h.openedFromActivity[key] = true
+		h.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: sid}, nil)
+	}
+}
+
+func (h *Hub) hasUnnamedBusyOn(id string) bool {
+	if h.chat != nil && h.chat.Backend == id && h.chat.Conv != nil && h.chat.Conv.Session() == "" && h.chat.Conv.Busy() {
+		return true
+	}
+	for _, bg := range h.bg {
+		if bg.Backend == id && bg.Conv != nil && bg.Conv.Session() == "" && bg.Conv.Busy() {
+			return true
+		}
+	}
+	return false
+}

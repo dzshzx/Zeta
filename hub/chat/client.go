@@ -25,9 +25,23 @@ type Client struct {
 	api    *coreapi.Client
 	notify func()
 
-	mu    sync.Mutex
-	seq   int
-	convs map[string]*Conversation
+	mu     sync.Mutex
+	seq    int
+	convs  map[string]*Conversation
+	events Events
+}
+
+// SetEvents 设置结构化生命周期与手机工具事件回调（桌面与 iOS 不调用时保持零行为变化）。
+func (c *Client) SetEvents(e Events) {
+	c.mu.Lock()
+	c.events = e
+	c.mu.Unlock()
+}
+
+func (c *Client) eventsSnapshot() Events {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.events
 }
 
 // NewClient 建一个 Client。notify 在任何对话有了变化以后调（在收推送或发请求的 goroutine 里），
@@ -50,6 +64,9 @@ type Spec struct {
 	Harness string
 	// Options 是起进程用的设置，打开以后可以用 SetOptions 改。
 	Options coreapi.Options
+	// Phone 与 MCPConfig 是手机工具能力与 MCP 配置（会在 conv.open 时合并进 Options；运行期可用 SetPhone 动态修改）。
+	Phone     bool
+	MCPConfig json.RawMessage
 	// Choices 是用户在这个对话里选的模型、思考强度、权限模式、工具及新对话启动项，Set* 记下，每次打开都带上。
 	Choices coreapi.Choices
 }

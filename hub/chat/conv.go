@@ -6,6 +6,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -28,6 +29,8 @@ type Conversation struct {
 	items []items.Item
 	// connected：连接在、核心那边这个对话开着；opened：打开成过（重连后要重新打开的只有这些）。
 	connected, opened bool
+	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
+	turnRunning bool
 	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
 	forked bool
 	// pending 是上次 Take 以后的变化。
@@ -36,6 +39,13 @@ type Conversation struct {
 	watched map[Target]any
 	// wake 在每次推送带来变化时关上、换一个新的，Wait 等它。
 	wake chan struct{}
+	// closeNotified 确保每个对话只发一次关闭清理事件（即使主线程先同步通知、后台 Close 再触发 OnClose）。
+	closeNotified atomic.Bool
+}
+
+// ClaimCloseNotify 原子抢占本对话的关闭通知资格，仅首次调用返回 true。
+func (c *Conversation) ClaimCloseNotify() bool {
+	return c.closeNotified.CompareAndSwap(false, true)
 }
 
 // Update 是上次 Take 以后的变化，界面在主线程上照着改自己的样子。
@@ -144,8 +154,9 @@ func (c *Conversation) open(ctx context.Context) error {
 	if sessionproto.NormalizeHarness(spec.Harness) == sessionproto.HarnessAgy {
 		harness = sessionproto.HarnessAgy
 	}
+	opts := mergeOpenOptions(spec.Options, spec.Phone, spec.MCPConfig)
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
-		Harness: harness, Options: spec.Options, Choices: spec.Choices}
+		Harness: harness, Options: opts, Choices: spec.Choices}
 	if err := c.api.Open(ctx, open); err != nil {
 		return err
 	}
@@ -162,6 +173,7 @@ func (c *Conversation) disconnected() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.connected = false
+	c.turnRunning = false
 	return c.opened
 }
 
@@ -177,17 +189,57 @@ func (c *Conversation) apply(kind string, line []byte) bool {
 	case "conv.task_output":
 		return c.applyTaskOutput(line)
 	case "conv.turn":
-		var t Turn
-		if json.Unmarshal(line, &t) != nil {
-			return false
+		return c.applyTurn(line)
+	case "conv.mcp", "conv.reply", "conv.phone_cancel":
+		if fn := c.client.eventsSnapshot().OnPhone; fn != nil {
+			fn(c, kind, slices.Clone(line))
 		}
+		return false
+	}
+	return false
+}
+
+func (c *Conversation) applyTurn(line []byte) bool {
+	var t Turn
+	if json.Unmarshal(line, &t) != nil {
+		return false
+	}
+	switch t.Phase {
+	case TurnStarted:
+		c.mu.Lock()
+		c.turnRunning = true
+		c.pending.Turns = append(c.pending.Turns, t)
+		c.mu.Unlock()
+		return true
+	case TurnFinished:
+		c.mu.Lock()
+		c.turnRunning = true
+		answer := lastAnswerText(c.items)
+		c.pending.Turns = append(c.pending.Turns, t)
+		c.mu.Unlock()
+		var once sync.Once
+		clearBusy := func() {
+			once.Do(func() {
+				c.mu.Lock()
+				c.turnRunning = false
+				c.state.Busy = false
+				c.mu.Unlock()
+				c.changed()
+				c.client.notify()
+			})
+		}
+		if fn := c.client.eventsSnapshot().OnTurnFinish; fn != nil {
+			fn(c, t, answer, clearBusy)
+		} else {
+			clearBusy()
+		}
+		return true
+	default:
 		c.mu.Lock()
 		c.pending.Turns = append(c.pending.Turns, t)
 		c.mu.Unlock()
 		return true
 	}
-	// conv.mcp、conv.reply、conv.phone_cancel 只发给声明了手机能力的客户端；桌面版不声明，收不到。
-	return false
 }
 
 func (c *Conversation) applyState(line []byte) bool {
@@ -198,13 +250,21 @@ func (c *Conversation) applyState(line []byte) bool {
 		return false
 	}
 	c.mu.Lock()
-	defer c.mu.Unlock()
+	prev := c.state
 	state, err := applyState(c.state, line, msg.Full)
 	if err != nil {
+		c.mu.Unlock()
 		log.Printf("chat: %s 的 conv.state 解不开：%v", c.name, err)
 		return false
 	}
 	c.state = state
+	if msg.Full {
+		c.turnRunning = state.Busy
+	}
+	c.mu.Unlock()
+	if fn := c.client.eventsSnapshot().OnState; fn != nil {
+		fn(c, prev, state)
+	}
 	return true
 }
 

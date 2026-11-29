@@ -1,3 +1,5 @@
+//go:build !no_mathtex
+
 package mobile
 
 import (

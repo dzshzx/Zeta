@@ -37,6 +37,7 @@ func (h *Hub) Fork(last string, failed func(err error)) {
 				}
 				h.CloseChat()
 				h.chat = &Chat{Backend: c.Backend, Session: hostlink.Session{Cwd: cwd, Backend: c.Backend, Harness: harness}, Conv: fork}
+				h.trackConv(c.Backend, fork, nil)
 			}
 		}
 	})
