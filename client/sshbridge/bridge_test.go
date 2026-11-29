@@ -24,6 +24,7 @@ import (
 type msg struct {
 	Type     string `json:"type"`
 	Protocol int    `json:"protocol"`
+	PID      int    `json:"pid"`
 	P        int64  `json:"p"`
 	ID       int64  `json:"id"`
 	Stream   string `json:"stream"`
@@ -78,7 +79,7 @@ func newApp(t *testing.T, opts Options) *app {
 	go a.read(outR, hello)
 	select {
 	case h := <-hello:
-		if h.Type != "hello" || h.Protocol != Protocol {
+		if h.Type != "hello" || h.Protocol != Protocol || h.PID != os.Getpid() {
 			t.Fatalf("first message %+v", h)
 		}
 	case <-time.After(10 * time.Second):

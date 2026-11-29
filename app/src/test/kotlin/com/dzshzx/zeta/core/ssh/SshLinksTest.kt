@@ -299,6 +299,57 @@ class SshLinksTest {
         assertTrue(result.problem, result.problem!!.startsWith("无法启动 Zeta 的 SSH 程序"))
     }
 
+    /** 子进程起来后一直不发首行 hello：到 helloTimeoutMs 即失败并结束它，不永久卡死。 */
+    @Test
+    fun programThatNeverSaysHelloTimesOut() {
+        val stuck =
+            File(home, "stuck-zeta-ssh").apply {
+                writeText("#!/bin/sh\nexec sleep 30\n")
+                setExecutable(true)
+            }
+        val slow = SshLinks({ key }, helloTimeoutMs = 300) { stuck }
+        val start = System.nanoTime()
+        val result = slow.probe(server.target.toString(), null, "true", "zeta-test", "UTC")
+        val elapsedMs = (System.nanoTime() - start) / 1_000_000L
+        assertTrue("等太久：$elapsedMs ms", elapsedMs < 5_000)
+        assertTrue(result.problem, result.problem!!.contains("未收到握手响应"))
+    }
+
+    /** 子进程启动报出真实 PID，被单独杀掉后观察者立刻收到退出事件，下一次请求自动拉起新子进程。 */
+    @Test
+    fun observerSeesChildStartAndUnexpectedExit() {
+        val started = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val exited = java.util.concurrent.CopyOnWriteArrayList<Long>()
+        val observer =
+            object : SshLinks.ChildObserver {
+                override fun onStarted(pid: Long) {
+                    started.add(pid)
+                }
+
+                override fun onExited(pid: Long, reason: String) {
+                    exited.add(pid)
+                }
+            }
+        links.addObserver(observer)
+        try {
+            assertEquals("ok\n", shell().run("echo ok").stdout)
+            val firstPid = checkNotNull(links.currentChildPid())
+            assertTrue(firstPid > 0)
+            assertTrue(started.contains(firstPid))
+
+            // 模拟系统单杀子进程
+            ProcessBuilder("kill", "-9", firstPid.toString()).start().waitFor()
+            assertTrue(waitUntil(10) { exited.contains(firstPid) })
+
+            // 再次请求自动重启新子进程
+            assertEquals("back\n", shell().run("echo back").stdout)
+            val secondPid = checkNotNull(links.currentChildPid())
+            assertTrue(secondPid > 0 && secondPid != firstPid)
+        } finally {
+            links.removeObserver(observer)
+        }
+    }
+
     @Test
     fun probeThroughRemoteHostsParsesTheScript() {
         File(home, ".local/bin/claude").apply {

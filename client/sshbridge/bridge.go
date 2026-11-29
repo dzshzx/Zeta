@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"os"
 	"sync"
 	"time"
 
@@ -46,7 +47,7 @@ func Run(in io.Reader, out io.Writer, opts Options) error {
 	s.links = sshlink.NewLinks(appAuth{s}, opts.Idle)
 	s.links.SetDial(s.dial)
 	defer s.links.DropAll()
-	if err := s.send(hello{Type: "hello", Protocol: Protocol, Window: Window}); err != nil {
+	if err := s.send(hello{Type: "hello", Protocol: Protocol, Window: Window, PID: os.Getpid()}); err != nil {
 		return err
 	}
 	scanner := bufio.NewScanner(in)
@@ -108,6 +109,7 @@ type hello struct {
 	Type     string `json:"type"`
 	Protocol int    `json:"protocol"`
 	Window   int    `json:"window"`
+	PID      int    `json:"pid,omitempty"`
 }
 
 type outMsg struct {
