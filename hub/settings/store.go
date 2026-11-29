@@ -183,7 +183,7 @@ func (s *Store) put(key, t string, v any) error {
 	return s.save()
 }
 
-// save 整份写进文件：先写同目录下的临时文件再换名。拿着锁时调用。
+// save 整份写进文件：先写同目录下的临时文件并落盘，再换名。拿着锁时调用。
 func (s *Store) save() error {
 	data, err := marshal(s.items)
 	if err != nil {
@@ -193,10 +193,23 @@ func (s *Store) save() error {
 		return err
 	}
 	temp := s.path + ".tmp"
-	if err := os.WriteFile(temp, data, 0o644); err != nil {
+	if err := writeSynced(temp, data); err != nil {
 		return err
 	}
 	return os.Rename(temp, s.path)
+}
+
+// writeSynced 把 data 写成文件 path 并落盘。换名前先落盘：只换名不落盘时，断电后新名字下可能是一份空文件，旧的那份也没了。
+func writeSynced(path string, data []byte) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Sync()
+	}
+	return errors.Join(err, f.Close())
 }
 
 // marshal 同 json.Marshal，只是不把 <、>、& 写成 \u 转义，末尾不带换行。
