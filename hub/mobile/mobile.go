@@ -338,11 +338,41 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 	return panicked
 }
 
+// errClosed 是核心已经关掉、方法等不到结果时答的。
+var errClosed = errors.New("core closed")
+
 // await 在核心 goroutine 上调 start，等它交给 done 的结果：成了答 ok。给中枢里带完成回调的方法用（blocking 路由里调）。
+// done 的结果经核心 goroutine 回来，核心关掉以后不会再有：start 没排上、或者等结果时核心关了，答 errClosed；start 里 panic 答那次 panic。
 func (c *Core) await(start func(done func(error))) (any, error) {
 	ch := make(chan error, 1)
-	c.Do(func() { start(func(err error) { ch <- err }) })
-	if err := <-ch; err != nil {
+	started := false
+	panicked := c.wait(func() {
+		started = true
+		start(func(err error) {
+			select {
+			case ch <- err:
+			default: // 只认第一次
+			}
+		})
+	}, false)
+	if panicked != nil {
+		return nil, fmt.Errorf("internal panic: %v", panicked)
+	}
+	if !started {
+		return nil, errClosed
+	}
+	var err error
+	select {
+	case err = <-ch:
+	case <-c.loopDone:
+		// 核心 goroutine 收工前交来的结果照用
+		select {
+		case err = <-ch:
+		default:
+			err = errClosed
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return ok, nil
