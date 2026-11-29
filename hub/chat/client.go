@@ -113,13 +113,14 @@ func (c *Client) Disconnected() {
 	c.notify()
 }
 
-// Reconnected：连接重新连上了（新的 serve 进程）。打开成过的对话按原来的名字重新打开，核心推来整份状态和条目；
-// 连接断开期间核心也可能重启过，这样都能接上。还在第一次打开的不动：它自己的 conv.open 正等着这条连接。
-// 打不开的对话留着、标成没连上，返回遇到的第一个错误。
+// Reconnected：连接连上了（第一次，或断开后新的 serve 进程）。在更早的、已经断了的连接上打开成的对话（Disconnected 标过的）
+// 按原来的名字重新打开，核心推来整份状态和条目；连接断开期间核心也可能重启过，这样都能接上。
+// 在这条连接上打开成的、还在打开的不动：同一条连接上再开同一个名字核心会拒绝。
+// 打不开的对话留着、标成没连上，下次连上再开，返回遇到的第一个错误。
 func (c *Client) Reconnected(ctx context.Context) error {
 	var first error
 	for _, conv := range c.Conversations() {
-		if !conv.disconnected() {
+		if !conv.needsReopen() {
 			continue
 		}
 		if err := conv.open(ctx); err != nil && first == nil {

@@ -29,8 +29,12 @@ type Conversation struct {
 	// state 是核心推来的 conv.state 合并到现在的样子（applyState）。
 	state State
 	items []items.Item
-	// connected：连接在、核心那边这个对话开着；opened：打开成过（重连后要重新打开的只有这些）。
+	// connected：连接在、核心那边这个对话开着；opened：打开成过。
 	connected, opened bool
+	// stale：打开成它的那条连接已经断了，Reconnected 要重新打开它；在当前连接上打开成的不是。
+	stale bool
+	// drops 是 disconnected 调过的次数：conv.open 发出到应答记下之间它变了，应答可能是断掉的那条连接上的。
+	drops int
 	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
 	turnRunning bool
 	// forked：这是分支（conv.fork 来的），还没有会话号时按 key 重新打开。
@@ -152,6 +156,7 @@ func (c *Conversation) open(ctx context.Context) error {
 	if spec.Session == "" {
 		key = cmp.Or(c.state.Key, spec.Key)
 	}
+	drops := c.drops
 	c.mu.Unlock()
 	harness := ""
 	if sessionproto.NormalizeHarness(spec.Harness) == sessionproto.HarnessAgy {
@@ -175,21 +180,40 @@ func (c *Conversation) open(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c.mu.Lock()
-	c.connected, c.opened = true, true
-	c.mu.Unlock()
-	c.rewatch(ctx)
+	if c.markOpened(drops) {
+		c.rewatch(ctx)
+	}
 	c.client.notify()
 	return nil
 }
 
-// disconnected 标成没连上，返回它打开成过没有（重连后要不要重新打开）。
-func (c *Conversation) disconnected() bool {
+// markOpened 记下打开成了，drops 是发 conv.open 之前的 c.drops。这期间连接断过时应答是断掉的那条连接上的
+// （hostlink 断开时在途的请求出错返回、不重发；断开总是在重连之前报，重连至少隔一秒）：标成没连上、留给 Reconnected
+// 重新打开，返回 false。
+func (c *Conversation) markOpened(drops int) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.opened = true
+	c.stale = c.drops != drops
+	c.connected = !c.stale
+	return c.connected
+}
+
+// disconnected 标成没连上；打开成过的要在重连后重新打开。
+func (c *Conversation) disconnected() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.connected = false
 	c.turnRunning = false
-	return c.opened
+	c.drops++
+	c.stale = c.stale || c.opened
+}
+
+// needsReopen：打开成它的那条连接断了，还没在新连接上重新打开。
+func (c *Conversation) needsReopen() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.stale
 }
 
 // apply 合并一条推送，有变化时返回 true。
