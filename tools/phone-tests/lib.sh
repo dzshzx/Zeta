@@ -103,16 +103,19 @@ wait_text() {
   return 1
 }
 
-# 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份；已经答过一轮的优先。
-# 中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单要一分钟才收），它只比对话早起，
-# 所以对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
-# NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算）。还没有时 log 是空的。
+# 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份。还没有时 log 是空的。
+# NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算），
+# 其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
+# 要一分钟才收），对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
+# 没设 NEWER 时不按答没答过挑：分不出哪些是别的测试留下的，答过的旧日志会压过还没答的这一份。
 NEWER=''
 log=''
 find_log() {
+  local answered_first=''
+  [[ -z $NEWER ]] || answered_first="answered=\$(grep -l '\"type\":\"result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; "
   log=$(android "set -- \$(find $HOSTS -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer $NEWER} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
 set -- \$(grep -l '\"fake_claude\":true' \"\$@\"); [ \$# -gt 0 ] || exit 0; \
-answered=\$(grep -l '\"type\":\"result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
+${answered_first}ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
 }
 
 # wait_result <第几轮> <最多等几秒>：等到日志里有第 n 个 result（一轮结束），放进 RESULT。
