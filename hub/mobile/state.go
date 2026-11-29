@@ -70,6 +70,7 @@ type Chat struct {
 	Title            string             `json:"title"`
 	Device           string             `json:"device"`
 	Cwd              string             `json:"cwd"`
+	Off              bool               `json:"off,omitempty"`
 	Opening          bool               `json:"opening"`
 	Problem          string             `json:"problem"`
 	LinkProblem      string             `json:"link_problem"`
@@ -138,13 +139,14 @@ func (c *Core) chatState(locale string) *Chat {
 	}
 	out := &Chat{Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
 		Title: hub.SessionLabel(ch.Session, locale), Device: h.Name(ch.Backend),
-		Cwd: ch.Session.Cwd, Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), ch.CwdProblem),
+		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), ch.CwdProblem),
 		LinkProblem: h.ChatLinkProblem(), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Failed: c.problem}
 	out.Handing, out.HandoffProblem = ch.Handoff.Handing, locales.ErrorText(ch.Handoff.Problem)
 	out.AutoImages = h.Settings().AutoLoadRemoteImages()
 	c.problem = ""
 	if ch.Conv == nil {
 		c.shown = nil
+		out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
 		return out
 	}
 	u := ch.Conv.Take()

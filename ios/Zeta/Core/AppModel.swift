@@ -24,6 +24,8 @@ final class AppModel {
     private var core: Core?
     private var starting = false
     private var refreshing = false
+    /// 核心尚未就绪时挂起的打开目标，核心启动后立即执行。
+    private var pendingRoute: Route?
 
     /// 起核心。读设置、钥匙串和建设备都在后台线程上做，不卡主线程；起好以后回到主线程取公钥和第一份状态。
     func start() {
@@ -39,6 +41,10 @@ final class AppModel {
                 useKey(launched.key)
                 alert = launched.problem
                 _ = try? launched.core.call("alerts", [:])
+                if let route = pendingRoute {
+                    pendingRoute = nil
+                    open(route)
+                }
                 refresh()
             } catch {
                 startProblem = error.localizedDescription
@@ -121,6 +127,23 @@ final class AppModel {
                 perform("resync")
                 return
             }
+        }
+    }
+
+    /// 打开或切换聊天页路由；核心还没起好时先记下，起好后立即执行，不丢弃冷启动的打开意图。
+    func open(_ route: Route?) {
+        guard core != nil else {
+            pendingRoute = route
+            return
+        }
+        pendingRoute = nil
+        switch route {
+        case .session(let backend, let id):
+            perform("open", ["backend": backend, "id": id])
+        case .new(let backend, _):
+            perform("new", ["backend": backend])
+        case nil:
+            perform("close")
         }
     }
 

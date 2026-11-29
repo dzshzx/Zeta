@@ -128,35 +128,42 @@ func init() {
 		return Elicited{}, err
 	})
 	blocking("image", func(c *Core, p imageParams) (any, error) {
-		var data []byte
-		var err error
-		switch items.ImageKind(p.Kind) {
-		case items.Inline:
-			conv, cerr := c.chatConv()
-			if cerr != nil {
-				return nil, cerr
-			}
-			var load func(string) ([]byte, error)
-			c.Do(func() { load = c.hub.InlineImageLoader(c.hub.Chat().Backend, conv) })
-			data, err = load(p.Key)
-		case items.Session:
-			load, cerr := c.chatLoader(func(backend string) any { return c.hub.ImageLoader(backend) })
-			if cerr != nil {
-				return nil, cerr
-			}
-			data, err = load.(func(string, string) ([]byte, error))(p.File, p.Ref)
-		default:
-			load, cerr := c.chatLoader(func(backend string) any { return c.hub.LinkedImageLoader(backend) })
-			if cerr != nil {
-				return nil, cerr
-			}
-			data, err = load.(func(string) ([]byte, error))(p.URL)
-		}
-		if err != nil {
-			return nil, err
-		}
-		return Picture{Data: base64.StdEncoding.EncodeToString(data)}, nil
+		return c.loadImage(p)
 	})
+}
+
+func (c *Core) loadImage(p imageParams) (any, error) {
+	var data []byte
+	var err error
+	switch items.ImageKind(p.Kind) {
+	case items.Inline:
+		var load func(string) ([]byte, error)
+		c.Do(func() {
+			if ch := c.hub.Chat(); ch != nil && ch.Conv != nil {
+				load = c.hub.InlineImageLoader(ch.Backend, ch.Conv)
+			}
+		})
+		if load == nil {
+			return nil, locales.Err(locales.MobileChatNotOpen)
+		}
+		data, err = load(p.Key)
+	case items.Session:
+		load, cerr := c.chatLoader(func(backend string) any { return c.hub.ImageLoader(backend) })
+		if cerr != nil {
+			return nil, cerr
+		}
+		data, err = load.(func(string, string) ([]byte, error))(p.File, p.Ref)
+	default:
+		load, cerr := c.chatLoader(func(backend string) any { return c.hub.LinkedImageLoader(backend) })
+		if cerr != nil {
+			return nil, cerr
+		}
+		data, err = load.(func(string) ([]byte, error))(p.URL)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return Picture{Data: base64.StdEncoding.EncodeToString(data)}, nil
 }
 
 // chatConv 是聊天页里打开成的对话（在调用方线程上取）。

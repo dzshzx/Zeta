@@ -424,3 +424,84 @@ func TestOnlyTheLatestSearchCounts(t *testing.T) {
 		t.Errorf("结果 %v，片段 %q，进度 %v", ids(r), h.Snippet(hostlink.Session{Backend: x.ID, ID: "stale"}), h.SearchProgress())
 	}
 }
+
+// 读协程在 searchMu 解锁后、搜索已经结束时才把命中送进来：不能向已关闭的通道发送触发 panic，也不能阻塞。
+func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
+	d := hubtest.NewDevices()
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	posts := make(chan func(), 100)
+	h := New(s, d, func(f func()) { go f() }, func(f func()) { posts <- f })
+	h.SearchDelay = 0
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s1", Updated: 1}}})
+	drain := func() {
+		for {
+			select {
+			case f := <-posts:
+				f()
+			default:
+				return
+			}
+		}
+	}
+	drain()
+
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	d.OnSearch = func(l *hubtest.ChatLink, name any, query string) (json.RawMessage, error) {
+		select {
+		case started <- struct{}{}:
+		default:
+		}
+		// 持续推送命中，与外层取消/返回并发碰撞
+		go func() {
+			<-release
+			for range 20 {
+				l.PushMatch(name, "s1", "late hit")
+			}
+		}()
+		<-release
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":1,"complete":true}`), nil
+	}
+
+	h.SetQuery("needle")
+	<-started
+	close(release)
+	for h.SearchProgress() != SearchDone {
+		(<-posts)()
+	}
+	drain()
+
+	// 另直接构造解锁后迟到的 hit 回调：搜索结束后调用不应 panic 或阻塞
+	var capturedHit func(session, snippet string)
+	conn := h.chatConn(x.ID)
+	d.OnSearch = func(_ *hubtest.ChatLink, _ any, _ string) (json.RawMessage, error) {
+		conn.searchMu.Lock()
+		capturedHit = conn.searchHit
+		conn.searchMu.Unlock()
+		return json.RawMessage(`{"scanned":1,"total":1,"matched":0,"complete":true}`), nil
+	}
+	h.SetQuery("second")
+	for h.SearchProgress() != SearchDone {
+		(<-posts)()
+	}
+	if capturedHit == nil {
+		t.Fatal("未拿到 searchHit 回调")
+	}
+	done := make(chan struct{})
+	go func() {
+		capturedHit("s1", "after finish")
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("迟到的命中回调阻塞了")
+	}
+}

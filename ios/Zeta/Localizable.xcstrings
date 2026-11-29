@@ -2,6 +2,36 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "「%@」已断开": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“%@” is disconnected"
+          }
+        }
+      }
+    },
+    "Zeta 当前未连接该设备，设备上的对话仍会继续运行。重新连接后可继续查看。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeta isn't connected to this device. Conversations on it keep running there. Connect to pick up where you left off."
+          }
+        }
+      }
+    },
+    "重新连接": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reconnect"
+          }
+        }
+      }
+    },
     "Google 官方 Gemini 接口": {
       "localizations": {
         "en": {

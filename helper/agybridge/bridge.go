@@ -83,6 +83,7 @@ type queuedPrompt struct {
 	uuid   string
 	blocks []map[string]any
 	text   string
+	clear  bool
 }
 
 // UsageQueryFunc 由外部（如 agyacct）提供订阅额度查询结果，供 get_usage 控制请求返回。
@@ -975,7 +976,7 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		return
 	}
 	if strings.TrimSpace(text) == "/clear" && len(acpBlocks) <= 1 {
-		go b.runClear(uuid)
+		b.enqueueClear(uuid)
 		return
 	}
 	b.enqueuePrompt(queuedPrompt{uuid: uuid, blocks: acpBlocks, text: text})
@@ -1042,6 +1043,47 @@ func (b *bridge) cancelQueuedMessage(uuid string) {
 	}
 }
 
+func (b *bridge) enqueueClear(uuid string) {
+	b.turnM.Lock()
+	dropped := b.queue
+	b.queue = []queuedPrompt{{uuid: uuid, clear: true}}
+	active := b.turnActive
+	if !active {
+		b.turnActive = true
+	}
+	b.turnM.Unlock()
+
+	for _, q := range dropped {
+		if !q.clear && q.uuid != "" {
+			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "cancelled"})
+		}
+	}
+	if !active {
+		go b.drainQueue()
+		return
+	}
+	b.cancelPendingPrompts()
+	b.mu.Lock()
+	sid := b.sessionID
+	b.mu.Unlock()
+	if sid != "" {
+		go func() {
+			_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
+		}()
+	}
+}
+
+func (b *bridge) hasQueuedClear() bool {
+	b.turnM.Lock()
+	defer b.turnM.Unlock()
+	for _, q := range b.queue {
+		if q.clear {
+			return true
+		}
+	}
+	return false
+}
+
 func (b *bridge) drainQueue() {
 	for {
 		b.turnM.Lock()
@@ -1052,6 +1094,12 @@ func (b *bridge) drainQueue() {
 		}
 		q := b.queue[0]
 		b.queue = b.queue[1:]
+		if q.clear {
+			b.turnSeq = 0
+			b.turnM.Unlock()
+			b.runClear(q.uuid)
+			continue
+		}
 		b.turnSeq++
 		seq := b.turnSeq
 		b.turnM.Unlock()
@@ -1093,6 +1141,11 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 		"model":          model,
 		"permissionMode": b.effectiveMode(),
 	})
+
+	if b.hasQueuedClear() {
+		b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, time.Since(start).Milliseconds())
+		return
+	}
 
 	blocks := prependPromptContext(q.blocks, notes, sysPrompt)
 	b.savePromptImages(sid, q.blocks)
@@ -1270,9 +1323,10 @@ func (b *bridge) runClear(uuid string) {
 	}
 	b.mu.Lock()
 	newID := b.sessionID
+	curModel := cmp.Or(b.currentModel, model)
 	b.mu.Unlock()
 	b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-	b.emit(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": model, "permissionMode": b.effectiveMode()})
+	b.emit(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel, "permissionMode": b.effectiveMode()})
 	b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 }
 
