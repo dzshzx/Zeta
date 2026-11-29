@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/user"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
@@ -27,6 +28,10 @@ type env struct {
 	order    string // ~/.config/<name>/order：手动排序的位置（sessiontimes.go）
 	idle     string // ~/.config/<name>/idle-minutes：闲置超时（idle.go）
 	aptRoot  string // apt 的缓存，存储页只统计
+
+	// 一次搜索最多找多久、最多几个命中（search.go）。跟着 env 走：测试给自己的那份换值，不碰别的测试，也不用在搜索还没收工时改回去
+	searchTime  time.Duration
+	searchLimit int
 }
 
 func newEnv() *env {
@@ -54,6 +59,9 @@ func newEnvAt(home, name string) *env {
 		order:    home + "/.config/" + name + "/order",
 		idle:     home + "/.config/" + name + "/idle-minutes",
 		aptRoot:  "/var/cache/apt",
+
+		searchTime:  searchTime,
+		searchLimit: searchLimit,
 	}
 }
 

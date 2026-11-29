@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.browser.AgentBrowser
 import com.dzshzx.zeta.ui.browser.BrowserScreen
 import org.junit.After
@@ -35,7 +36,7 @@ class BrowserShots : ShotTest() {
     fun menu() {
         shootBrowser("browser-menu") {
             runOnUiThread { showPage() }
-            onNodeWithContentDescription("更多").performClick()
+            onNodeWithContentDescription(Strings.componentsMore()).performClick()
         }
     }
 
@@ -43,10 +44,10 @@ class BrowserShots : ShotTest() {
     fun clearDialog() {
         shootBrowser("browser-clear") {
             runOnUiThread { showPage() }
-            onNodeWithContentDescription("更多").performClick()
+            onNodeWithContentDescription(Strings.componentsMore()).performClick()
             mainClock.advanceTimeBy(500)
             waitForIdle()
-            onNodeWithText("清除浏览数据").performClick()
+            onNodeWithText(Strings.browserClearData()).performClick()
         }
     }
 

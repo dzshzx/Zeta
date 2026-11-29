@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -48,6 +49,8 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	h.ListAll()
 	h.Start()
 
+	// 置顶的请求每台设备同时发几个（fanOut），回调在各自的 goroutine 上
+	var mu sync.Mutex
 	var localPinned, r1Pinned []string
 	d.OnSessions = func(hostID string, c hubtest.Call) {
 		if c.Method != "sessions.pin" {
@@ -57,6 +60,8 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 			Session string `json:"session"`
 		}
 		_ = json.Unmarshal([]byte(c.JSON()), &p)
+		mu.Lock()
+		defer mu.Unlock()
 		switch hostID {
 		case settings.Local:
 			localPinned = append(localPinned, p.Session)

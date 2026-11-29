@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubComposerBridge
@@ -109,6 +110,7 @@ class AndroidHubPlatform(
     override fun attach(hub: ConversationHub) {
         this.hub = hub
         settings.observeHubSettings(::syncHubSettings)
+        HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
                 DiagLevel.Info -> Log.i(TAG, text)

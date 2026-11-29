@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.setup.ClaudeAgentsScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMcpScreen
 import com.dzshzx.zeta.ui.setup.ClaudeMemoryScreen
@@ -30,12 +31,14 @@ class SetupClaudeShots : ShotTest() {
             onAllNodesWithText(text, substring = true).fetchSemanticsNodes().isNotEmpty()
         }
 
-    private val awaitNotice: AndroidComposeTestRule<*, *>.() -> Unit = { awaitText("知道了") }
+    private val awaitNotice: AndroidComposeTestRule<*, *>.() -> Unit = {
+        awaitText(Strings.setupClaudeGotIt())
+    }
 
     /** 点“知道了”关掉告知框；时钟拨过它的退场，后面再点页面才不会点到它的遮罩上。 */
     private val dismissNotice: AndroidComposeTestRule<*, *>.() -> Unit = {
         awaitNotice()
-        onNodeWithText("知道了").performClick()
+        onNodeWithText(Strings.setupClaudeGotIt()).performClick()
         mainClock.advanceTimeBy(500)
     }
 
@@ -79,7 +82,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-mcp-add",
             prepare = {
                 dismissNotice()
-                onNodeWithContentDescription("添加服务器").performClick()
+                onNodeWithContentDescription(Strings.setupMcpAdd()).performClick()
             },
         ) {
             ClaudeMcpScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
@@ -102,7 +105,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-agent-editor",
             prepare = {
                 dismissNotice()
-                onNodeWithContentDescription("新建 Subagent").performClick()
+                onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
             },
         ) {
             ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
@@ -117,7 +120,7 @@ class SetupClaudeShots : ShotTest() {
             "claude-document",
             prepare = {
                 dismissNotice()
-                tap("编辑")
+                tap(Strings.setupClaudeEdit())
                 // 预览和编辑之间有个淡入淡出，时钟拨过去编辑框才在
                 mainClock.advanceTimeBy(1000)
                 waitForIdle()
@@ -142,7 +145,7 @@ class SetupClaudeShots : ShotTest() {
     @Test
     fun permissions() {
         val hub = Fixtures.readyHub(app)
-        shoot("claude-permissions", prepare = { awaitText("读取失败") }) {
+        shoot("claude-permissions", prepare = { awaitText(Strings.setupClaudeLoadFailed()) }) {
             ToolPermissionsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
         }
     }

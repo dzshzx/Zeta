@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import java.util.Calendar
 import org.junit.Assert.assertEquals
@@ -98,8 +99,8 @@ class SessionPaneSortTest : ShotTest() {
     @Test
     fun sortButtonSwitchesTheOrder() {
         val hub = show(SessionSort.Replied)
-        compose.tapNode(compose.onNodeWithContentDescription("排序"))
-        compose.tap("发起时间")
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
+        compose.tap(Strings.sidebarSortCreated())
         settle()
         assertEquals(SessionSort.Created, hub.settings.sessionSort)
         assertOrder("今天", "今天发起的", "更早", "昨天发起的", "三天前的")

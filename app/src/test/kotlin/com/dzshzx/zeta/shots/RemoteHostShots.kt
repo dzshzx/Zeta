@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -175,7 +176,7 @@ class RemoteHostShots : ShotTest() {
             "remote-host-via-menu",
             prepare = {
                 toBottom()
-                onNodeWithText("连接方式").performClick()
+                onNodeWithText(Strings.setupRemoteVia()).performClick()
             },
         ) {
             HostSettingsScreen(
@@ -194,7 +195,9 @@ class RemoteHostShots : ShotTest() {
         val hub = hub()
         shoot(
             "remote-public-key",
-            prepare = { onNodeWithText("Zeta 的公钥").scrollIntoView().performClick() },
+            prepare = {
+                onNodeWithText(Strings.setupRemotePublicKey()).scrollIntoView().performClick()
+            },
         ) {
             RemoteHostsScreen(hub = hub, onBack = {})
         }
@@ -204,7 +207,10 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun addressDialog() {
         val hub = hub()
-        shoot("remote-address", prepare = { onNodeWithText("输入地址").performClick() }) {
+        shoot(
+            "remote-address",
+            prepare = { onNodeWithText(Strings.setupRemoteTypeAddress()).performClick() },
+        ) {
             RemoteHostsScreen(hub = hub, onBack = {})
         }
     }
@@ -215,7 +221,7 @@ class RemoteHostShots : ShotTest() {
         val hub = hub()
         shoot(
             "remote-ssh-config",
-            prepare = { onNodeWithText("从 ~/.ssh/config 选择").performClick() },
+            prepare = { onNodeWithText(Strings.setupRemoteFromConfig()).performClick() },
         ) {
             RemoteHostsScreen(hub = hub, onBack = {})
         }
@@ -232,7 +238,10 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun addressDialogWithoutDebian() {
         val hub = Fixtures.bareHub(app)
-        shoot("remote-address-bare", prepare = { onNodeWithText("输入地址").performClick() }) {
+        shoot(
+            "remote-address-bare",
+            prepare = { onNodeWithText(Strings.setupRemoteTypeAddress()).performClick() },
+        ) {
             RemoteHostsScreen(hub = hub, onBack = {})
         }
     }
@@ -352,7 +361,10 @@ class RemoteHostShots : ShotTest() {
     fun paneAllHostsMenu() {
         val hub = hub()
         hub.settings.paneAll = true
-        shoot("remote-pane-all-menu", prepare = { onNodeWithText("全部设备").performClick() }) {
+        shoot(
+            "remote-pane-all-menu",
+            prepare = { onNodeWithText(Strings.sidebarAllDevices()).performClick() },
+        ) {
             PaneShot(sessions)
         }
     }
