@@ -35,9 +35,6 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         hubSettingsObserver = observer
     }
 
-    /** 当前是否已挂载平台级运行期中枢同步回调。 */
-    fun hasHubSettingsObserver(): Boolean = hubSettingsObserver != null
-
     /** 各项按存储重读自己（[restore] 之后）。要在各项之前初始化。 */
     private val reloads = ArrayList<() -> Unit>()
 
@@ -306,27 +303,6 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             { putInt("updateNotified", it) },
             hubKey = "updateNotified",
         )
-
-    /** 设备清单与归属共用中枢的设置是否已迁移到 `hubDir/zeta.json`（只迁一次，旧数据暂留不删）。每次直读直写存储避免缓存漂移。 */
-    var hubMigratedSettings: Boolean
-        get() = prefs.getBoolean(HubMigration.KEY_MIGRATED_SETTINGS, false)
-        set(value) {
-            prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_SETTINGS, value).commit()
-        }
-
-    /** 置顶会话是否已迁移到 `hubDir/zeta.json`（只迁一次，旧数据暂留不删）。每次直读直写存储避免缓存漂移。 */
-    var hubMigratedPins: Boolean
-        get() = prefs.getBoolean(HubMigration.KEY_MIGRATED_PINS, false)
-        set(value) {
-            prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_PINS, value).commit()
-        }
-
-    /** 输入草稿是否已迁移到 `hubDir/zeta_drafts.json` 与 `hubDir/drafts/`（只迁一次，旧数据暂留不删）。每次直读直写存储避免缓存漂移。 */
-    var hubMigratedDrafts: Boolean
-        get() = prefs.getBoolean(HubMigration.KEY_MIGRATED_DRAFTS, false)
-        set(value) {
-            prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_DRAFTS, value).commit()
-        }
 
     /**
      * 测试版调试应用内更新用的覆盖（[com.dzshzx.zeta.core.update.UpdateTrust]）：清单地址、信任的签名证书（SHA-256）。

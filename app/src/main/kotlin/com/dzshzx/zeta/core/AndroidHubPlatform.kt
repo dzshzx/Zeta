@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.hub.HubSessionBridge
+import com.dzshzx.zeta.core.hub.HubSettingsSync
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.PhoneConfigSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
@@ -42,8 +43,6 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.ProcessHub
 import java.io.File
 import java.util.TimeZone
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -66,9 +65,8 @@ class AndroidHubPlatform(
     val hubDir: File
         get() = File(app.filesDir, HUB_DIR_NAME)
 
-    private val hubSyncExecutor = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "zeta-hub-sync").apply { isDaemon = true }
-    }
+    /** 归属中枢的设置改动只经它推给 `zeta-hub`；装包里没有 `zeta-hub` 时没有可推的对象。 */
+    private val hubSettingsSync = HubSettingsSync { if (hubBinaryAvailable()) zetaHub else null }
 
     @Volatile private var sessionBridge: HubSessionBridge? = null
     @Volatile private var conversationBridge: HubConversationBridge? = null
@@ -209,9 +207,10 @@ class AndroidHubPlatform(
 
     /**
      * Go 共用中枢子进程客户端（惰性创建）。首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放 `init`，并按版本戳提取 APK 外部资产目录。
+     * 旧数据的迁移在创建客户端之前做（这时还没有 `zeta-hub` 进程），之后 Kotlin 不再写 [hubDir] 下的文件。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
-        ensureMigrated()
+        migrateBeforeHubStarts()
         ZetaHubClient(
                 ownKey = keyFactory,
                 keyStore = keyStore,
@@ -219,6 +218,7 @@ class AndroidHubPlatform(
                 program = hubProgram,
             )
             .also { client ->
+                client.addObserver(hubSettingsSync)
                 client.onKeyMatched = ssh.onKeyMatched
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
@@ -239,34 +239,24 @@ class AndroidHubPlatform(
     val zetaHub: ZetaHubClient
         get() = zetaHubLazy.value
 
-    /** 设置、置顶与草稿三项都确保已迁移到 [hubDir]（各自幂等）。 */
-    private fun ensureMigrated() {
-        ensureSettingsMigrated()
-        ensurePinsMigrated()
-        ensureDraftsMigrated()
-    }
-
-    private fun sharedFolderSpecs() =
-        SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
-
-    /** 确保旧 `zeta.xml` 中的设备清单与归属共用中枢的设置已幂等迁移到 [hubDir]/zeta.json。 */
-    fun ensureSettingsMigrated(): HubMigration.Result =
-        HubMigration.migrateSettings(prefs(Settings.FILE), hubDir)
-
-    /** 确保旧 `zeta.xml` 中的置顶会话（`pinnedSessions`）已幂等迁移到 [hubDir]/zeta.json。 */
-    fun ensurePinsMigrated(): HubMigration.Result =
-        HubMigration.migratePins(prefs(Settings.FILE), hubDir)
-
     /**
-     * 确保旧 `zeta_drafts` 与 `files/drafts` 中的输入草稿已幂等迁移到 [hubDir]/zeta_drafts.json 与 [hubDir]/drafts/。
+     * 把旧 `zeta.xml` 里的设备清单与设置、置顶会话，旧 `zeta_drafts` 与 `files/drafts` 里的输入草稿迁到 [hubDir]（各自幂等，
+     * 迁过的跳过）。只在 [zetaHubLazy] 创建客户端前调用一次；失败的留到下次进程启动再迁。
      */
-    fun ensureDraftsMigrated(): HubMigration.Result =
+    private fun migrateBeforeHubStarts() {
+        val store = prefs(Settings.FILE)
+        HubMigration.migrateSettings(store, hubDir)
+        HubMigration.migratePins(store, hubDir)
         HubMigration.migrateDrafts(
-            prefs = prefs(Settings.FILE),
+            prefs = store,
             draftPrefs = prefs(ComposerDrafts.PREFS),
             oldImageDir = File(app.filesDir, HubMigration.DRAFTS_IMAGE_DIR),
             hubDir = hubDir,
         )
+    }
+
+    private fun sharedFolderSpecs() =
+        SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
 
     private fun hubBinaryAvailable(): Boolean = runCatching {
         hubProgram().isFile
@@ -311,13 +301,9 @@ class AndroidHubPlatform(
         hub.attachConversationBridge(bridge)
     }
 
-    /** 将归属中枢的设置/设备/置顶与运行期对话环境变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
-    internal fun syncHubSettings(changedKeys: Set<String>) {
-        val running = zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning
-        syncHubOwnedSettings(changedKeys, running)
-        if (HubMigration.KEY_PINNED_SESSIONS in changedKeys) {
-            syncHubPins(running)
-        }
+    /** 把归属中枢的设置、设备清单、置顶会话（[hubSettingsSync]）与运行期对话环境的改动推给 `zeta-hub`。 */
+    private fun syncHubSettings(changedKeys: Set<String>) {
+        hubSettingsSync.record(settings, changedKeys)
         syncConversationRuntimeConfig(changedKeys)
     }
 
@@ -335,52 +321,9 @@ class AndroidHubPlatform(
         }
     }
 
-    private fun syncHubOwnedSettings(changedKeys: Set<String>, running: Boolean) {
-        val relevant = changedKeys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
-        if (relevant.isEmpty()) return
-        if (!settings.hubMigratedSettings) {
-            val migrated = ensureSettingsMigrated()
-            if (migrated is HubMigration.Result.Migrated && !running) return
-        }
-        pushOrPersist(
-            running,
-            toHub = { HubMigration.syncToRunningHub(it, settings, relevant) },
-            toDisk = { HubMigration.syncSettingsToDisk(settings, hubDir, relevant) },
-        )
-    }
-
-    private fun syncHubPins(running: Boolean) {
-        val pins = settings.pinnedSessions
-        if (!settings.hubMigratedPins) {
-            val migrated = ensurePinsMigrated()
-            if (migrated is HubMigration.Result.Migrated && !running) return
-        }
-        pushOrPersist(
-            running,
-            toHub = { HubMigration.syncPinsToRunningHub(it, pins) },
-            toDisk = { HubMigration.syncPinsToDisk(pins, hubDir) },
-        )
-    }
-
-    /** 中枢在跑（[running]）时到同步线程上推给它（[toHub]），推不成或同步线程已关时写盘（[toDisk]）；没在跑时直接写盘。 */
-    private fun pushOrPersist(
-        running: Boolean,
-        toHub: (ZetaHubClient) -> Boolean,
-        toDisk: () -> Unit,
-    ) {
-        if (!running) return toDisk()
-        runCatching {
-            hubSyncExecutor.execute {
-                val client = zetaHubLazy.value
-                if (!(client.isRunning && toHub(client))) toDisk()
-            }
-        }
-            .onFailure { toDisk() }
-    }
-
     /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
     internal fun flushHubSync(timeoutMs: Long = 10_000L) {
-        runCatching { hubSyncExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        hubSettingsSync.flush(timeoutMs)
         sessionBridge?.flush(timeoutMs)
         conversationBridge?.flush(timeoutMs)
         accountsBridge?.flush(timeoutMs)
@@ -447,7 +390,6 @@ class AndroidHubPlatform(
         )
 
     private fun buildHubInitConfig(): HubInitConfig {
-        ensureMigrated()
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
             conversationBridge?.currentPhoneConfig()
@@ -494,7 +436,6 @@ class AndroidHubPlatform(
     private val startedActivities = HashSet<Activity>()
 
     override fun started() {
-        ensureMigrated()
         activateSessionBridgeIfAvailable()
         activateConversationBridgeIfAvailable()
         app.registerActivityLifecycleCallbacks(

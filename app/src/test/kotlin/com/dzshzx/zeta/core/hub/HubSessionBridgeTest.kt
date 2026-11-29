@@ -20,7 +20,9 @@ import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -305,10 +307,11 @@ class HubSessionBridgeTest {
         assertFalse(file2.exists())
 
         // 11. 不可达设备的 problem 投射到 SessionList.problem
-        HubMigration.syncToRunningHub(
-            client,
-            hub.settings.apply { remoteHosts = listOf(host1, host2, badHost) },
-            setOf("remoteHosts"),
+        val hosts = listOf(host1, host2, badHost)
+        hub.settings.remoteHosts = hosts
+        client.call(
+            "devices.sync",
+            buildJsonObject { put("hosts", RemoteHosts.encode(hosts)) },
         )
         hub.sessionList.listOnly(badHost.id)
         awaitMain { !hub.sessionList.problem.isNullOrBlank() }
