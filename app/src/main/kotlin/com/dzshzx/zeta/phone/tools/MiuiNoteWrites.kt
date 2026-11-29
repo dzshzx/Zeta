@@ -124,7 +124,7 @@ internal object MiuiNoteWrites {
     fun saved(verb: String, note: Row, args: JsonObject, zone: ZoneId): String {
         val head =
             when (val wrong = mismatch(note, args)) {
-                null -> "已$verb，实机核对一致。"
+                null -> "已$verb，回读核对一致。"
                 else -> "已$verb，但读回的${wrong}和写入的不一样（未确认）："
             }
         return head + "\n" + MiuiNotes.formatNote(note, zone)

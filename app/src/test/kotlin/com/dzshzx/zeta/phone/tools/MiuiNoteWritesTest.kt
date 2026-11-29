@@ -215,7 +215,7 @@ class MiuiNoteWritesTest {
                 "isPinned" to 0,
             )
         assertEquals(
-            "已新建，实机核对一致。\n便签 #123\n标题：买菜\n新建：2026-11-19 09:00\n修改：2026-11-19 09:00\n正文：\n鸡蛋",
+            "已新建，回读核对一致。\n便签 #123\n标题：买菜\n新建：2026-11-19 09:00\n修改：2026-11-19 09:00\n正文：\n鸡蛋",
             MiuiNoteWrites.saved(
                 "新建",
                 note,

@@ -10,9 +10,9 @@
 - **本包多端共享**：同一包名的多个客户端（如正式版手机与 Windows 桌面版）续接同一会话时，若本包已有托管进程在运行，则直接附着复用，不另起进程；输出各自跟读，输入持锁按整行写入同一 FIFO；仅离开/断开自己不结束进程，最后离开且满闲置超时由看门狗退出。用户主动停止、删会话、换账号、删主机或改共享目录挂载时才执行真实 `stop`。
 - **外部占用与接管**：
   - 会话正被 Zeta 之外的进程占用时，托管脚本拒绝启动并返回 `zeta_exit`（`reason=held_elsewhere`），核心置位 `conv.state.blocked`，界面展示「别处运行」卡片（`ExternalSessionNotice.kt`）。
-  - `blocked` 期间核心每 3 秒检查 `~/.claude/sessions` 中的 `status`；外部进程空闲或等待确认时，用户点「接管会话」发送 `conv.handoff`，核心向该进程发 `SIGINT`（效果等同终端 `/exit`，退出码 0 并打印 `claude --resume` 提示），待其退出后解除 `blocked`。
+  - 外部进程空闲或等待确认时，用户点「接管会话」发送 `conv.handoff`，核心向该进程发 `SIGINT`（退出行为见下文「会话结束、插话与轮次边界」），待其退出后解除 `blocked`（轮询与状态机细节见 `docs/core.md`）。
   - 反向交接：终端侧在 `SessionStart` 的 `resume` 钩子中配置 `zeta-helper session-start`，Zeta 空闲托管进程自动释放（`reason=released`），未发送消息退回输入框。
-- **tmux 窗口（`DeskWindows`）**：远程主机上 Zeta 运行的会话会在 tmux 会话 `zeta` 中对应维护一个轻量提示窗口（`zeta-helper desk-open` / `desk-close`），不常驻 `claude`，按回车先让 Zeta 断开连接再执行 `claude --resume`；会话记录删除或 7 天无活动时自动关闭。外部调用统一走无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。
+- **tmux 窗口（`DeskWindows`）**：远程主机上的会话在 tmux 会话 `zeta` 中维护轻量提示窗口（生命周期见 `docs/core.md`）；外部调用统一经无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。
 
 ## 2. `stream-json` 实测行为（2.1.327–2.1.332）
 

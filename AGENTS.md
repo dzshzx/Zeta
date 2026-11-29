@@ -5,7 +5,7 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 新增功能前先明确归属：
 - **多端共有**：远程 Linux（或手机本机 Debian）的双工具会话管理、工具配置页、MCP、Swarm、子代理与后台任务、账号额度与中转、诊断、终端交接。逻辑写在 Go 核心（见 `docs/core.md`），各端只负责界面。
 - **Android 独有（`app/`）**：手机操作与后台虚拟屏、语音与数字助理、定时任务与通知触发、超级岛、本机 Debian 环境（完整清单见 `docs/desktop.md` 开头）。正式版包名 `com.dzshzx.zeta`，测试版 `com.dzshzx.zeta.dev`。
-- **Windows（`windows/`）与 iOS（`ios/`）**：Windows 使用 Go + mygo（见 `docs/desktop.md`）；iOS 使用 Swift + SwiftUI 与灵动岛（见 `docs/ios.md`）。
+- **Windows（`windows/`）与 iOS（`ios/`）**：仅覆盖远程主机开发与各自桌面/移动端原生体验（框架与文档入口见下文）。
 
 维护者本机环境信息不入库，记录在主工作区未跟踪的 `CLAUDE.local.md`（在工作树中通过 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录读取）。
 
@@ -44,13 +44,13 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 - **Go 测试缓存陷阱**：测试如果通过子进程或跨模块读取本仓文件，必须先在测试进程内主动读取一次（跨模块文件经本模块 `testdata` 符号链接读取，参考 `client/testinput`），否则会导致缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，修改界面前后各跑一次看对照图，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **设备测试与占用锁**：开发测试默认在本机模拟器上安装测试版（`com.dzshzx.zeta.dev`）；仅验证 HyperOS 专属功能、真机性能或正式版时才加 `ZETA_DEVICE=phone`。设备脚本通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取设备占用锁，子代理不得绕过 `phone-run` 直接操作设备。模拟器搭建、假 Claude 与 `tools/vd` 细则见 `docs/testing.md`。
-- **正式版与 R8**：正式版（`com.dzshzx.zeta`）启用 R8 裁剪，仅在部署正式版时由主会话加 `--release` 并设置 `ZETA_PHONE_OWNER=main` 安装。修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，须先用 `ZETA_R8=1 tools/phone-run tools/phone-tests/smoke.sh` 做 R8 冒烟测试（手机装过 R8 测试版后须装回普通测试版，否则后续降版本安装会失败）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务的启用状态）。
+- **正式版与 R8**：正式版（`com.dzshzx.zeta`）启用 R8 裁剪。修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，须先用 `ZETA_R8=1 tools/phone-run tools/phone-tests/smoke.sh` 做 R8 冒烟测试（手机装过 R8 测试版后须装回普通测试版，否则后续降版本安装会失败）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务的启用状态）。
 - **签名**：debug 与测试版使用 `~/.android/zeta-debug.keystore`；正式版不在本机签名，由 `release.yml` 经 lineage v3 签名（见 `docs/release.md`）。签名不匹配时严禁卸载重装（会清空用户设置）。
 
 ## 发版与部署
 
 - 合入主分支用 `wt land`（不改版本号、不发版）；改动涉及设备行为时，合入前须先通过对应的 `tools/phone-tests/`。
-- 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（维护者明确要求才加 `--bump minor`，默认不跑全量检查，需要时加 `--gate`，详见 `docs/release.md`）。发版后由用户应用内更新；仅维护者明确要求时才执行 `tools/install.sh --release` 安装正式版。
+- 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（版本策略见上文「产品取舍」，默认不跑全量检查，需要时加 `--gate`，详见 `docs/release.md`）。发版后由用户应用内更新；仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release` 安装正式版。
 
 ## 操作红线
 
