@@ -232,7 +232,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 ### 3.1 循环指示动画与 `IndicatorClock` 核对
 
-项目禁止在长驻动画里使用 `rememberInfiniteTransition` / `infiniteRepeatable`（由单测 `IndicatorClockTest` 守卫，`docs/ui.md` 已定规则）。核对结果：**代码库中 0 处 `rememberInfiniteTransition` / `infiniteRepeatable`**。
+项目禁止在长驻动画里使用 `rememberInfiniteTransition` / `infiniteRepeatable`（由单测 `IndicatorClockTest` 代码规范检查，`docs/ui.md` 已定规则）。核对结果：**代码库中 0 处 `rememberInfiniteTransition` / `infiniteRepeatable`**。
 
 | 组件 | 时钟机制 | 帧率/周期 | 绘制阶段读取 | 位置 |
 |---|---|---|---|---|
@@ -309,7 +309,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 展开收起 | 统一复用 `FoldEnter` / `FoldExit` / `FoldResize`（进 `180 ms`、出 `150 ms`）；箭头旋转统一 `180 ms` | 消除 `ChatItems` 默认弹簧与 `QueueStrip`/`TodoStrip` `180 ms` 分歧 |
 | 按压反馈 | 常规控件用 Miuix 默认按压反馈；自定义按钮按压 `100 ms`、色值过渡 `160 ms` | 避免手写多套按压弹簧 |
 | 页面与状态切换 | 页面保持 `SlideInPage`（进 `260 ms` / 出 `220 ms`）；小图标切换统一 `Composer` 档（进 `160 ms` / 出 `110 ms`，`0.72×`） | 消除主对话与助理发送钮 `10 ms` 差 |
-| 循环指示 | 长驻一律 `rememberIndicatorClock()`（`20 fps` 绘制层）；短时加载 `InfiniteProgressIndicator` 统一两档（行内 `20.dp`、整页 `24.dp`） | 已有单测守卫，仅需收敛加载圈尺寸 |
+| 循环指示 | 长驻一律 `rememberIndicatorClock()`（`20 fps` 绘制层）；短时加载 `InfiniteProgressIndicator` 统一两档（行内 `20.dp`、整页 `24.dp`） | 已有单测代码规范检查，仅需收敛加载圈尺寸 |
 
 ---
 
@@ -392,7 +392,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 ## 五、图标
 
-`ZetaIcons` 规格见 `shared/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试守卫。
+`ZetaIcons` 规格见 `shared/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试代码规范检查。
 
 ### 5.1 `ZetaIcons` 清单（45 项：44 个静态图标 + `gauge()`）
 
@@ -448,6 +448,6 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | # | 议题 | 现状 | 位置 | 建议值 | 理由 |
 |---|---|---|---|---|---|
-| 1 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,401` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 维持单套图标规格与回归守卫完整性 |
+| 1 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,401` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 维持单套图标规格与回归代码规范检查完整性 |
 | 2 | 代码常量与语义色归位（工程卫生） | `ZetaCorner.S (8.dp)` 与 `XXXXL (32.dp)` 零引用；Diff 绿、用户气泡蓝灰、Markdown 链接蓝与行内代码底、手势蓝写死在业务文件（浅色真机观感正常，非视觉问题） | `SquircleShape.kt:35-43`、`ChatItems.kt:315`、`FileChangeCard.kt:543`、`MarkdownInline.kt:36-37`、`GestureIndicator.kt:159` | 将等于 `8.dp`/`32.dp` 的常量归位 `ZetaCorner`，将业务语义色收进 `ZetaColors`（保持现行色值不变） | 集中管理主题色与圆角常量，不改变现有视觉效果 |
 | 3 | 尚未真机实拍覆盖的视觉项 | 深色模式全页、无障碍悬浮窗（`StatusCapsule`/`ResultCard`/`EdgeGlow`）、输入卡片上方的 `BackgroundTaskStrip`（`18.dp`）对比 `QueueStrip`/`TodoStrip`（`20.dp`）、`EarlierHistory` `16.dp` 转圈与 `InputRows` 默认加载圈尺寸，尚未在真机实拍核对 | `BackgroundTasksScreen.kt:535`、`EarlierHistory.kt:91`、`InputRows.kt:76` 及 `app/ui/overlay/` | 后续真机实拍覆盖深色模式与运行态后再逐项确认 | 遵循先看真机再判视觉的原则，不做纯数字假设 |

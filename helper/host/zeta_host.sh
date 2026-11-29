@@ -270,7 +270,7 @@ running() {
 }
 
 # 结束 Claude Code（托管目录 $1、pid 文件记的进程 $2），等价于终端里的 /exit（-p 模式不认 /exit）：往输入管道写控制请求 end_session，
-# 由它自己停下进行中的这一轮、跑 SessionEnd hook、退出，会话记录留着（ClaudeCodeContractTest 钉住）。
+# 由它自己停下进行中的这一轮、跑 SessionEnd hook、退出，会话记录留着（ClaudeCodeContractTest 固定）。
 # 等它退出最多 ZETA_STOP_GRACE 秒（默认 10），不退（卡住了）再 SIGTERM，还不退就 SIGKILL：信号发给 $2 和 hosted_claude 找到的进程
 # （$2 可能只是外面那层，见开头 pid 一项）。经 SIGTERM 结束时，返回时它们都已不在跑。stop 和看门狗都用它。
 end_claude() {

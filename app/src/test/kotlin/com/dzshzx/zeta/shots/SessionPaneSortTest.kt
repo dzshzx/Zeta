@@ -13,7 +13,7 @@ import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 侧栏按设置里选的时间分组、排先后（「最新回答」「发起时间」），记录文件的修改时刻不参与；第一组标题右边的排序按钮点开菜单换排法。 不出图，合入门禁照跑。 */
+/** 侧栏按设置里选的时间分组、排先后（「最新回答」「发起时间」），记录文件的修改时刻不参与；第一组标题右边的排序按钮点开菜单换排法。 不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
     private val todayStart =
         Calendar.getInstance()

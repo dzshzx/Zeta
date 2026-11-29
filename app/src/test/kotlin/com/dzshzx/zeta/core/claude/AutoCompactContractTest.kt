@@ -32,7 +32,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 自动压缩设置（[AutoCompact]）依赖的 Claude Code 行为（2.1.328 实测），在这里钉住：升级 Claude Code 后跑一遍，变了就会失败，
+ * 自动压缩设置（[AutoCompact]）依赖的 Claude Code 行为（2.1.328 实测），在这里固定：升级 Claude Code 后跑一遍，变了就会失败，
  * [AutoCompact] 和设置页“上下文”一组的说明跟着改。
  *
  * 真的 claude 命令行，跑在临时 HOME 上，连本机一个假的 Messages API（假 key，不出网、不花钱）。假 API 报的 usage 是“固定开销 + 请求里消息的字数 /

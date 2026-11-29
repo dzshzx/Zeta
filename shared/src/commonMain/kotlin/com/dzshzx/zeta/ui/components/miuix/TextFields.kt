@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * Miuix 的输入框（HyperOS 的圆角填充框），文字按 String 传进传出，参数和 Miuix 的同名参数一样；[showClearButton] 时有字就在末尾放一个清除键。
  *
  * 光标由这里管，用 Miuix 的 TextFieldValue 版本：自己打字时光标和输入法的组合区照常保留；第一次显示、文字从外面变了时（清除键、调用方重设），
- * 光标放到末尾。`TextFieldCursorTest` 钉住这几种情况。
+ * 光标放到末尾。`TextFieldCursorTest` 固定这几种情况。
  */
 @Composable
 fun TextField(

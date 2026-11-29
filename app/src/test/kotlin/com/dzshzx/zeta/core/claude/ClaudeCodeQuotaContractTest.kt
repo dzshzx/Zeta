@@ -37,7 +37,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 额度显示和账号切换依赖的 Claude Code 行为（2.1.328 实测），在这里钉住：升级 Claude Code 后跑一遍，变了就会失败， 核心读额度的
+ * 额度显示和账号切换依赖的 Claude Code 行为（2.1.328 实测），在这里固定：升级 Claude Code 后跑一遍，变了就会失败， 核心读额度的
  * helper/accounts/quota.go、[QuotaProbe]、helper/accounts 跟着改。账号经真的核心（本机架构的 zeta-helper
  * serve）和应用里带的那份 claude-switch（构建出的本机架构那一份，和应用里一样核心说没装时装进临时 HOME），走的是应用里的 [AccountsCore]。
  *

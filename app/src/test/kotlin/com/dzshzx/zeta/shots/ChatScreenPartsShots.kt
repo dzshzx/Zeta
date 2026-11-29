@@ -273,7 +273,7 @@ class ChatScreenPartsShots : ShotTest() {
                     "p1",
                     "ExitPlanMode",
                     buildJsonObject {
-                        put("plan", "# 改构建命令\n\n1. 改 README\n2. 改 CLAUDE.md\n3. 跑一遍门禁")
+                        put("plan", "# 改构建命令\n\n1. 改 README\n2. 改 CLAUDE.md\n3. 跑一遍检查")
                     },
                     isPlan = true,
                 ),

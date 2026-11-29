@@ -276,7 +276,7 @@ func (c *Conversation) handleLifecycle(e event) bool {
 }
 
 // shellIntoContext 照终端版把 ! 命令的两行交回去：命令那行 shouldQuery 为假，只进上下文，不算一轮；输出那行是普通的
-// 用户消息，模型照它回一轮。stream-json 的 bash_command 自己不做这些（ClaudeInteractionContractTest 钉住，
+// 用户消息，模型照它回一轮。stream-json 的 bash_command 自己不做这些（ClaudeInteractionContractTest 固定，
 // 那个用例失败时这段连同 contextNotes 一起删掉）。
 func (c *Conversation) shellIntoContext(text string) {
 	if strings.HasPrefix(strings.TrimSpace(text), "<bash-input>") {

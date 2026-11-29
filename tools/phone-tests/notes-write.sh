@@ -1,5 +1,5 @@
 #!/bin/bash
-# 真机：edit_note 在小米便签里新建、修改一条标题带「Zeta 测试」的便签，读回核对；再用 search_personal 按标题独立查一次，
+# 真机：edit_note 在小米便签里新建、修改一条标题带「Zeta 测试」的便签，实机核对；再用 search_personal 按标题独立查一次，
 # 并确认 edit_note 拒绝删除。每步一轮假 Claude（经 Zeta 真调手机工具，剧本按上一步拿到的便签编号现写）。
 #
 # 便签没有开放删除（见 MiuiNoteWrites），测试便签由收尾在后台屏上点便签的界面删掉：编辑页「更多 → 删除」，再到
@@ -76,12 +76,12 @@ trap 'exit 143' TERM INT
 step create "$(jq -nc --arg t "$mark" '[{phone: "edit_note", input: {action: "create", title: $t, content: "第一行\n第二行 **加粗**"}}]')"
 id=$(grep -oE '^便签 #[0-9]+' <<<"$TEXT" | head -n 1 | tr -dc 0-9)
 [[ -n $id ]] && title=$mark
-[[ $FAILED == false && $TEXT == 已新建，读回核对一致。* && -n $id ]] || { echo "新建不对"; exit 1; }
+[[ $FAILED == false && $TEXT == 已新建，实机核对一致。* && -n $id ]] || { echo "新建不对"; exit 1; }
 echo "测试便签 #$id"
 
 step update "$(jq -nc --argjson id "$id" --arg t "$mark 改" '[{phone: "edit_note", input: {action: "update", note_id: $id, title: $t, content: "改过的正文\n- 列表一\n- 列表二"}}]')"
 [[ $TEXT == *"标题：$mark 改"* ]] && title="$mark 改"
-[[ $FAILED == false && $TEXT == 已修改，读回核对一致。* && $TEXT == *"标题：$mark 改"* ]] || { echo "修改不对"; exit 1; }
+[[ $FAILED == false && $TEXT == 已修改，实机核对一致。* && $TEXT == *"标题：$mark 改"* ]] || { echo "修改不对"; exit 1; }
 
 step search "$(jq -nc --arg q "$mark" '[{phone: "search_personal", input: {source: "notes", query: $q}}]')"
 [[ $TEXT == *"#$id "* ]] || { echo "search_personal 按标题查不到 #$id"; exit 1; }
@@ -89,4 +89,4 @@ step search "$(jq -nc --arg q "$mark" '[{phone: "search_personal", input: {sourc
 step refuse "$(jq -nc --argjson id "$id" '[{phone: "edit_note", input: {action: "delete", note_id: $id}}]')"
 [[ $FAILED == true && $TEXT == *"便签没有开放删除"* ]] || { echo "删除没有被拒绝"; exit 1; }
 
-echo "新建、修改都读回核对过，删除被拒绝"
+echo "新建、修改都实机核对过，删除被拒绝"

@@ -166,15 +166,15 @@ class ChatShots : ShotTest() {
 
     private val peerTurns =
         listOf(
-            UserItem("u1", "等 home-repo 那边跑完门禁告诉我"),
+            UserItem("u1", "等 home-repo 那边跑完检查告诉我"),
             AnswerItem("a1", "好，我等它的消息。", streaming = false),
-            UserItem("p1", "门禁过了，可以合入。", peer = "home-repo-e8"),
+            UserItem("p1", "检查过了，可以合入。", peer = "home-repo-e8"),
             AnswerItem("a2", "收到，开始合入。", streaming = false),
             UserItem(
                 "p2",
                 "合入时 wt land 报了两处问题：\n" +
                     "1. scripts/check.sh 里 gate_go_goos 多跑了一遍 windows 的 vet；\n" +
-                    "2. Zeta 的截图测试在合入门禁里被跳过了，但全量门禁会画。\n" +
+                    "2. Zeta 的截图测试在合入前检查里被跳过了，但全量检查会画。\n" +
                     "第一处我已经在 toolbox 修了并用 gate-sync rollout 同步到各仓，第二处是预期行为。\n" +
                     "你那边不用改，等我把 home-repo 合入后再继续。",
                 peer = "dotfiles-3c",

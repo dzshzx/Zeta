@@ -81,7 +81,7 @@ func queued(dir, name string) func() bool {
 }
 
 // 名额满时先来先得：C 先排上、D 后到，空出来的名额不管是哪一个都轮到 C，D 接着等下一个。
-// 曾经排队的只盯着按进程号挑中的那一个名额，后到的却逐个试，于是合入门禁一再被后到的本地构建挤掉。
+// 曾经排队的只盯着按进程号挑中的那一个名额，后到的却逐个试，于是合入前检查一再被后到的本地构建挤掉。
 func TestGradleQueueFirstComeFirstServed(t *testing.T) {
 	for _, freed := range []string{"a", "b"} {
 		t.Run("先空出 "+freed, func(t *testing.T) {

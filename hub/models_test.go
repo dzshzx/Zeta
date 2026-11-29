@@ -58,7 +58,7 @@ func TestRemoteModels(t *testing.T) {
 
 // 假连接对 conv.prepare 什么都不推时自己补一条「启动失败」（hubtest.ChatLink.Call），要清单的立刻拿到原因：界面测试打开设备页
 // 都靠它不去等 modelsTimeout（一分钟）。这条补的提示和 Models 认的对不上时，每个打开设备页的界面测试都白等一分钟，所以在这里
-// 用几秒的时限钉住：到期的话报的是 context.DeadlineExceeded，不是启动失败。
+// 用几秒的时限固定：到期的话报的是 context.DeadlineExceeded，不是启动失败。
 func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 	f := newChatFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
