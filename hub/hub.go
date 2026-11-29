@@ -103,6 +103,8 @@ type Hub struct {
 	openedFromActivity map[string]bool               // 已按 conv.activity 接回过的会话 Key
 	metaMu             sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
 	convs              map[*chat.Conversation]*convMeta
+	convEpoch          string // 这个中枢实例的随机标记，拼进 ConvID：子进程重启或连接重建后旧编号不会指到别的对话
+	convSeq            uint64 // 已发出的 ConvID 个数，metaMu 保护
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
@@ -116,7 +118,8 @@ func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 		watches: map[string]io.Closer{}, problems: map[string]func() string{}, conns: map[string]*chatConn{}, remotes: map[string]*Remote{},
 		activity: map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
 		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle,
-		bg: map[string]*BackgroundSession{}, openedFromActivity: map[string]bool{}, convs: map[*chat.Conversation]*convMeta{}}
+		bg: map[string]*BackgroundSession{}, openedFromActivity: map[string]bool{}, convs: map[*chat.Conversation]*convMeta{},
+		convEpoch: newConvEpoch()}
 }
 
 func safeWrap(where string, sched func(func())) func(func()) {

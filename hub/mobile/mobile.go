@@ -406,6 +406,8 @@ type (
 		Cwd     string `json:"cwd,omitempty"`
 		Title   string `json:"title,omitempty"`
 		Harness string `json:"harness,omitempty"`
+		// Key 只给 new：接回核心里这个还没有会话号的对话（见 hub.ReopenChat）
+		Key string `json:"key,omitempty"`
 	}
 	earlierParams struct {
 		Rest bool `json:"rest,omitempty"`
@@ -492,6 +494,10 @@ func init() {
 	})
 	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
+		if p.Key != "" && p.Backend != "" {
+			c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
+			return ok, nil
+		}
 		if p.Backend == "" || c.hub.UseBackend(p.Backend) {
 			c.hub.NewChatIn(p.Cwd)
 		}
