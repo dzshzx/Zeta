@@ -16,23 +16,20 @@ class PlanNameTest {
 
     @Test
     fun accountShowsThePlanNameTheCoreGives() {
-        val state =
-            AccountsCore.parse(
-                Json.parseToJsonElement(
-                    """{"current":{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true},
-                    "accounts":[{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true},
-                    {"name":"claude-b","email":"b@example.com","subscription":"max","plan":"Max"},
-                    {"name":"claude-c","email":"c@example.com","subscription":"pro"},
-                    {"name":"claude-d","email":"d@example.com","subscription":"enterprise"},
-                    {"name":"claude-e","email":"e@example.com"}]}""",
-                ),
+        val accounts =
+            listOf(
+                ClaudeAccount("claude", "a@example.com", "", "", "max", null, planName = "Ultra"),
+                ClaudeAccount("claude-b", "b@example.com", "", "", "max", null, planName = "Max"),
+                ClaudeAccount("claude-c", "c@example.com", "", "", "pro", null),
+                ClaudeAccount("claude-d", "d@example.com", "", "", "enterprise", null),
+                ClaudeAccount("claude-e", "e@example.com", "", "", "", null),
             )
-        assertEquals("Ultra", state.current!!.plan)
+        assertEquals("Ultra", accounts.first().plan)
         // 订阅类型照旧：给仍按它判断的地方用
-        assertEquals("max", state.current!!.subscription)
+        assertEquals("max", accounts.first().subscription)
         assertEquals(
             listOf("Ultra", "Max", "Pro", "Enterprise", ""),
-            state.all.map { it.plan },
+            accounts.map { it.plan },
         )
     }
 

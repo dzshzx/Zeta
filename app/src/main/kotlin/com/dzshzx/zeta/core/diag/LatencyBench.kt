@@ -7,12 +7,13 @@ import android.content.Intent
 import android.util.Log
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.DebianSshShell
-import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.get
 import java.util.Locale
 import kotlin.concurrent.thread
+import kotlinx.serialization.json.JsonObject
 
 /**
  * 量每条命令从发出到收齐结果要多久：手机本机的 Debian 和设置里的每台远程主机，走的都是应用平常跑命令的那条路 （[ConversationHub.shell]），命令是
@@ -62,29 +63,39 @@ class LatencyBench : BroadcastReceiver() {
     }
 
     private fun sample(hub: ConversationHub, backend: String, kind: String) {
-        val shell = hub.shell(backend)
-        if (shell == null) {
-            Log.w(TAG, "skip ${via(hub, backend)} ${hub.unavailable(backend)}")
-            return
-        }
         val start = System.nanoTime()
-        val result = shell.run("true", plain = kind == "plain")
+        val (exitCode, stderr) =
+            if (backend == Backends.LOCAL) {
+                val shell = hub.shell(Backends.LOCAL)
+                if (shell == null) {
+                    Log.w(TAG, "skip ${via(hub, backend)} ${hub.unavailable(backend)}")
+                    return
+                }
+                val result = shell.run("true", plain = kind == "plain")
+                result.exitCode to result.stderr
+            } else {
+                runCatching {
+                    hub.callCore(backend, "system.cpu", JsonObject(emptyMap()), 30_000L)
+                    0 to ""
+                }
+                    .getOrElse { 1 to (it.message ?: it.javaClass.simpleName) }
+            }
         val ms = (System.nanoTime() - start) / 1_000_000.0
         Log.i(
             TAG,
-            "sample ${via(hub, backend)} $kind ${String.format(Locale.ROOT, "%.1f", ms)} ${result.exitCode}",
+            "sample ${via(hub, backend)} $kind ${String.format(Locale.ROOT, "%.1f", ms)} $exitCode",
         )
-        if (result.exitCode != 0)
-            Log.w(TAG, "stderr ${via(hub, backend)} ${DiagEvents.tail(result.stderr, lines = 2)}")
+        if (exitCode != 0)
+            Log.w(TAG, "stderr ${via(hub, backend)} ${DiagEvents.tail(stderr, lines = 2)}")
     }
 
-    /** 关掉到 [backend] 的连接，下一条命令重新握手。 */
+    /** 关掉到 [backend] 的连接，下一条请求重新握手。 */
     private fun drop(hub: ConversationHub, backend: String) {
         val host = hub.remoteHost(backend) ?: return
-        when (host.via) {
-            RemoteHost.Via.Direct -> hub.ssh.dropAll()
-            RemoteHost.Via.Debian ->
-                hub.shell(Backends.LOCAL)?.run(DebianSshShell.closeMasters(listOf(host.target)))
+        hub.ssh.dropAll()
+        if (host.via == RemoteHost.Via.Debian) {
+            hub.shell(Backends.LOCAL)
+                ?.run(RemoteHosts.closeDebianMastersScript(listOf(host.target)))
         }
     }
 

@@ -157,9 +157,16 @@ func (c *Core) runChat(do func(ctx context.Context, conv *chat.Conversation) err
 	return ok, nil
 }
 
-// 转给一台设备核心的方法（docs/core.md 的 config.*、diag.*、system.*）：结果原样交给界面，界面自己解。
-// 只放这几组：对话、会话列表、账号这些有中枢自己的状态，要经中枢的方法，不从这里绕过去。
-var forwarded = []string{"config.", "diag.", "system."}
+// 转给一台设备核心的方法（docs/core.md 的 config.*、diag.*、system.*、storage.*、images.* 及只读的 sessions.image、sessions.export、conv.image）：
+// 结果原样交给界面，界面自己解。对话与会话写操作、账号等有中枢自己的状态，仍经中枢的方法，不从这里绕过去。
+var forwarded = []string{"config.", "diag.", "system.", "storage.", "images."}
+
+var forwardedExact = map[string]bool{
+	"sessions.image":  true,
+	"sessions.export": true,
+	"sessions.lookup": true,
+	"conv.image":      true,
+}
 
 // coreTimeout 是转发一个请求最多等多久（同桌面版设置页的请求）；slowMethods 是要跑 claude 或连 MCP 服务器的
 // （docs/core.md 标「慢」的，和 claude update），各自等得更久（同桌面版配置页的 3 分钟；claude update 核心自己最多 5 分钟）。
@@ -174,6 +181,7 @@ var slowMethods = map[string]time.Duration{
 	"config.mcp.setToken":      3 * time.Minute,
 	"config.plugins.install":   3 * time.Minute,
 	"config.plugins.uninstall": 3 * time.Minute,
+	"sessions.export":          2 * time.Minute,
 	"system.claude_update":     6 * time.Minute,
 	"system.agy_update":        6 * time.Minute,
 }
@@ -233,6 +241,9 @@ func (c *Core) forward(backend, method string, params map[string]any, timeout ti
 }
 
 func forwardable(method string) bool {
+	if forwardedExact[method] {
+		return true
+	}
 	for _, prefix := range forwarded {
 		if strings.HasPrefix(method, prefix) {
 			return true

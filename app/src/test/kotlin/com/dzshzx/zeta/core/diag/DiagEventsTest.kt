@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core.diag
 
-import com.dzshzx.zeta.core.HelperProgram
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
@@ -12,20 +11,31 @@ class DiagEventsTest {
 
     @Test
     fun helperSubcommand() {
-        val program = HelperProgram({ ByteArray(0) }, "zeta")
         // 应用里拼 helper 命令行的那一处，诊断日志要认得出子命令
         assertEquals(
             "storage",
-            DiagEvents.helperCommand(program.command("storage", listOf("it's", "1"))),
+            DiagEvents.helperCommand(
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" storage 'it'\''s' '1'""",
+            ),
         )
-        assertEquals("list", DiagEvents.helperCommand(program.command("list")))
+        assertEquals(
+            "list",
+            DiagEvents.helperCommand(
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" list""",
+            ),
+        )
         assertEquals(
             "history",
             DiagEvents.helperCommand(
-                program.command("history", listOf("/home/x/.claude/projects/a/b.jsonl")),
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" history '/home/x/.claude/projects/a/b.jsonl'""",
             ),
         )
-        assertEquals("install", DiagEvents.helperCommand(program.installCommand(byteArrayOf(1, 2))))
+        assertEquals(
+            "install",
+            DiagEvents.helperCommand(
+                """mkdir -p "${'$'}HOME/.cache/zeta/bin" && mv "${'$'}HOME/.cache/zeta/bin/.zeta-helper.123" "${'$'}HOME/.cache/zeta/bin/zeta-helper-abc"""",
+            ),
+        )
         assertNull(DiagEvents.helperCommand("exec bash -c 'x' zeta-host stop k"))
         assertNull(DiagEvents.helperCommand("exec python3 -c 'print(1)'"))
     }

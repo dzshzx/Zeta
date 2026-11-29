@@ -1,37 +1,11 @@
 package com.dzshzx.zeta.core
 
-import android.app.Application
-import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.junit.runner.RunWith
-import org.robolectric.RobolectricTestRunner
-import org.robolectric.annotation.Config
-import org.robolectric.shadows.ShadowToast
 
-/**
- * zeta-helper 没跑成不等于输出为空（[HelperResult]）。单元测试里的 su 总是失败（app/src/test/no-root/su）， 和手机上 Linux
- * 环境出错一样：会话列表留着原来的；改名、归档没写进会话记录时，界面上先改了的改回去，并说一声。
- */
-@RunWith(RobolectricTestRunner::class)
-@Config(sdk = [37])
+/** `zeta-helper` 本机单次执行结果（[HelperResult]）：非 0 退出、超时或进不去环境时给出明确原因且不提供输出。 */
 class HelperFailureTest {
-    private val app = ApplicationProvider.getApplicationContext<Application>()
-
-    private fun session(id: String, title: String, archived: Boolean = false) =
-        SessionSummary(
-            id,
-            "/home/dzshzx/.claude/projects/-w/$id.jsonl",
-            "/workspace/claude",
-            title,
-            "",
-            0,
-            archived = archived,
-        )
-
     @Test
     fun onlyASuccessfulRunHasOutput() {
         assertEquals("[]", HelperResult.of(CommandResult(0, "[]", "")).outputOrNull)
@@ -47,41 +21,5 @@ class HelperFailureTest {
             "zeta-helper 出错（退出码 97）",
             (HelperResult.of(CommandResult(97, "", "  ")) as HelperResult.Failed).reason,
         )
-    }
-
-    @Test
-    fun failedRefreshKeepsTheSessionList() {
-        val list = Fixtures.readyHub(app).sessionList
-        val kept = session("a", "留着的")
-        list.listed(listOf(kept))
-        list.refresh()
-        awaitMain { list.problem != null }
-        assertEquals(listOf(kept), list.sessions)
-    }
-
-    @Test
-    fun failedRenameIsUndone() {
-        val hub = Fixtures.readyHub(app)
-        hub.foreground = true
-        val list = hub.sessionList
-        list.listed(listOf(session("a", "原来的")))
-        list.rename(list.sessions.single(), "新标题")
-        assertEquals("界面先改", "新标题", list.sessions.single().title)
-        // 没写成就改回去
-        awaitMain { list.sessions.single().title == "原来的" }
-        assertTrue(
-            ShadowToast.getTextOfLatestToast(),
-            ShadowToast.getTextOfLatestToast().startsWith("重命名失败："),
-        )
-    }
-
-    @Test
-    fun failedArchiveIsUndone() {
-        val list = Fixtures.readyHub(app).sessionList
-        list.listed(listOf(session("a", "留着的"), session("b", "已归档的", archived = true)))
-        list.archive(list.sessions.filter { !it.archived }, archived = true)
-        assertTrue("界面先改", list.sessions.all { it.archived })
-        // 没写成就改回去，原来归档的不动
-        awaitMain { list.sessions.map { it.archived } == listOf(false, true) }
     }
 }

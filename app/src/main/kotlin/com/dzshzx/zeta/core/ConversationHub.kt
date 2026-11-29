@@ -14,11 +14,11 @@ import com.dzshzx.zeta.core.hub.AccountsHubBridge
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubModelChoices
-import com.dzshzx.zeta.core.ssh.SshLinks
+import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
 import kotlin.reflect.KMutableProperty1
-import kotlinx.serialization.json.JsonObject
 
 /**
  * 应用级的单例：当前对话和切到后台还在跑的对话（打开、切换、分支、收掉，跟上核心里在跑的），界面前后台，各台主机，以及挂在它上面的几块： 设置 [settings]、会话列表
@@ -33,14 +33,11 @@ class ConversationHub(val platform: HubPlatform) {
         platform.attach(this)
     }
 
-    /** Zeta 直连远程主机的 SSH 连接（[RemoteHost.Via.Direct]），和它用的密钥。 */
-    val ssh: SshLinks
-        get() = platform.sshLinks
+    /** SSH 密钥管理、主机探测、配置解析与连接回收（由 `zeta-hub` 实现）。 */
+    val ssh: SshBridge
+        get() = platform.ssh
 
-    /** 各台主机上对话用的 serve 连接（每台一条），对话经它和主机上的核心说话。 */
-    val convLinks = ConvLinks(this)
-
-    /** Go 共用中枢对话桥接（有 `zeta-hub` 可执行文件时挂载，否则为 null 回退旧路径）。 */
+    /** Go 共用中枢对话桥接。 */
     @Volatile
     var conversationBridge: ConversationHubBridge? = null
         private set
@@ -64,12 +61,8 @@ class ConversationHub(val platform: HubPlatform) {
     val settings: Settings
         get() = platform.settings
 
-    /** Linux 一侧的程序 zeta-helper：APK 里带着，第一次用时装进 Linux（[HelperProgram]）。 */
-    val helperProgram =
-        HelperProgram(
-            platform::asset,
-            AppVariant.current.linuxName,
-        )
+    /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装（文件浏览、共享文件夹与 `core-takeover`）。 */
+    private val localHelper = LocalHelper(platform::asset, AppVariant.current.linuxName)
 
     /**
      * 侧栏正看着的主机（[Backends]）：新对话默认开在它上面，会话列表列它的（[allHosts] 时列全部主机的）。设置里存的那台已经删掉时是手机本机。 可观察。换主机用
@@ -110,19 +103,9 @@ class ConversationHub(val platform: HubPlatform) {
         return !needsDebian(backend) || (settings.env != null && platform.local?.ready == true)
     }
 
-    /**
-     * 在主机 [backend] 上跑命令的入口；没法跑时是 null，原因见 [unavailable]：手机的 Debian 还没配置（手机本机、 经 Debian
-     * 连的远程主机），远程主机已经删掉或「连接」关着（[setConnected]）。Zeta 直连的远程主机不靠 Debian。环境还在检查时也给 （定时任务等不到界面起来），
-     * 界面上判断能不能用看 [usable]。
-     */
-    fun shell(backend: String): LinuxShell? {
-        if (backend == Backends.LOCAL) return settings.env?.let(::EnvShell)
-        val host = remoteHost(backend)?.takeIf { it.connected } ?: return null
-        return when (host.via) {
-            RemoteHost.Via.Direct -> DirectSshShell(ssh, host)
-            RemoteHost.Via.Debian -> settings.env?.let { DebianSshShell(EnvShell(it), host) }
-        }
-    }
+    /** 手机本机 Debian 单次执行命令的入口（[EnvShell]）；仅对 [Backends.LOCAL] 返回实例，远程主机由 Go `zeta-hub` 接管。 */
+    fun shell(backend: String): LinuxShell? =
+        if (backend == Backends.LOCAL) settings.env?.let(::EnvShell) else null
 
     /** 主机 [backend] 为什么用不了（[usable] 是 false 的原因）；用得了是 null。 */
     fun unavailable(backend: String): String? {
@@ -201,7 +184,7 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 主机 [backend] 上的命令以 [exitCode] 结束、标准错误是 [stderr]：是远程主机连不上的话给界面一句话，别的情况是 null。 */
     fun linkProblem(backend: String, exitCode: Int, stderr: String): String? =
-        if (backend != Backends.LOCAL && exitCode == RemoteShell.CONNECTION_FAILED)
+        if (backend != Backends.LOCAL && exitCode == SSH_CONNECTION_FAILED)
             Strings.coreHubCantReachWhy(backendName(backend), RemoteHosts.sshProblem(stderr))
         else null
 
@@ -214,14 +197,7 @@ class ConversationHub(val platform: HubPlatform) {
         via: RemoteHost.Via,
         expectedHostKey: String? = null,
         key: String? = null,
-    ): RemoteHosts.Probe =
-        when (via) {
-            RemoteHost.Via.Direct ->
-                RemoteHosts.probeDirect(ssh, target, expectedHostKey, key = key)
-            RemoteHost.Via.Debian ->
-                shell(Backends.LOCAL)?.let { RemoteHosts.probeDebian(it, target) }
-                    ?: RemoteHosts.Probe.Failed(Strings.coreHubPhoneLinuxNotReady())
-        }
+    ): RemoteHosts.Probe = ssh.probe(target, via, expectedHostKey, key)
 
     /** 主机 [backend] 上那个用户的家目录；还不知道时为 null。 */
     fun home(backend: String): String? =
@@ -260,40 +236,24 @@ class ConversationHub(val platform: HubPlatform) {
         else remoteHost(backend)?.defaultCwd ?: "/"
 
     /**
-     * 在主机 [backend] 上跑 zeta-helper 的子命令 [subcommand]，参数逐个加引号；那台还没装就先装上（[HelperProgram]）。
-     * 跑成了才有输出（[HelperResult]）；没有 [shell] 时原因是 [unavailable]，远程主机连不上时是 [linkProblem]。阻塞，别在主线程上调用。
+     * 在手机本机 Debian 上单次执行 `zeta-helper` 子命令 [subcommand]（文件浏览 `ls`/`read`/`file-image`、共享文件夹
+     * `mounts`/`core-takeover`）。阻塞，别在主线程上调用。
      */
     fun helper(
         subcommand: String,
         arguments: List<String> = emptyList(),
         timeoutMs: Long = 30_000,
-        backend: String,
+        backend: String = Backends.LOCAL,
     ): HelperResult {
         val shell =
             shell(backend)
                 ?: return HelperResult.Failed(unavailable(backend) ?: Strings.coreNoLinuxEnv())
         val result = runCatching {
-            helperProgram.run(
-                { command, stdin -> shell.run(command, stdin, timeoutMs, plain = true) },
-                subcommand,
-                arguments,
-            )
+            localHelper.run(shell, subcommand, arguments, timeoutMs)
         }
             .getOrNull()
-        if (result == null && backend != Backends.LOCAL)
-            return HelperResult.Failed(Strings.coreHubCantReach(backendName(backend)))
-        return result
-            ?.let { linkProblem(backend, it.exitCode, it.stderr) }
-            ?.let(HelperResult::Failed) ?: HelperResult.of(result)
+        return HelperResult.of(result)
     }
-
-    /** 确认 zeta-helper 已装进 [shell] 那台（没装就装上）；要自己起它的进程（边读边出结果）之前用。装好了是 true。阻塞。 */
-    fun ensureHelper(shell: LinuxShell): Boolean = runCatching {
-        helperProgram
-            .ensure { command, stdin -> shell.run(command, stdin, 60_000, plain = true) }
-            ?.exitCode == 0
-    }
-        .getOrDefault(false)
 
     /**
      * 各台设备的模型状态（设备 → [ModelState]）：新对话的默认值（那台 Claude Code 自己的设置 ~/.claude/settings.json，见
@@ -440,29 +400,30 @@ class ConversationHub(val platform: HubPlatform) {
             )
     }
 
-    /** 远程主机 [id] 上的对话 Zeta 都放开（进程留给那台的闲置超时），断开对话用的 serve 连接：改连法、断开时。 */
+    /** 远程主机 [id] 上的对话 Zeta 都放开（进程留给那台的闲置超时）：改连法、断开时。 */
     private fun releaseHost(id: String) {
         val there = liveConversations.filter { it.backend == id }
         there.forEach { it.leave() }
         parked.removeAll(there.toSet())
         platform.prunePhones()
-        convLinks.reset(id)
     }
 
     /**
-     * 关掉手机 Debian 里到 [targets] 的 ssh 主连接（[DebianSshShell.closeMasters]），挂在上面的命令随即结束：
+     * 关掉手机 Debian 里到 [targets] 的 ssh 主连接（[RemoteHosts.closeDebianMastersScript]），挂在上面的命令随即结束：
      * 手机换了网络、远程主机断开时。Debian 没就绪时不做。在后台线程上做，哪个线程上都能调。
      */
     fun closeDebianMasters(targets: List<String>) {
         if (targets.isEmpty()) return
         val local = shell(Backends.LOCAL)?.takeIf { usable(Backends.LOCAL) } ?: return
         thread(name = "zeta-ssh-close", isDaemon = true) {
-            runCatching { local.run(DebianSshShell.closeMasters(targets), timeoutMs = 15_000) }
+            runCatching {
+                local.run(RemoteHosts.closeDebianMastersScript(targets), timeoutMs = 15_000)
+            }
         }
     }
 
     /**
-     * 连上设备 [backend] 上的 zeta-helper serve 时，招呼 zeta_hello 里报了主机名 [hostname]（docs/core.md「协议」）。
+     * 连上设备 [backend] 时上报了主机名 [hostname]（docs/core.md「协议」）。
      * 远程设备记下它，用户没起名字时界面上就叫它（[originalName]）；空的（那边查不到）不记。在主线程上调用。
      */
     fun hostnameReported(backend: String, hostname: String) {
@@ -470,11 +431,6 @@ class ConversationHub(val platform: HubPlatform) {
         if (remoteHost(backend)?.let { it.hostname != name } != true) return
         settings.remoteHosts =
             settings.remoteHosts.map { if (it.id == backend) it.copy(hostname = name) else it }
-    }
-
-    /** 给连主机 [backend] 的 [HelperServe] 的 onHello：招呼里的主机名交给 [hostnameReported]（在连接自己的线程上收到，投回主线程）。 */
-    fun helloFrom(backend: String): (JsonObject) -> Unit = { hello ->
-        hello.str("hostname")?.let { name -> main.post { hostnameReported(backend, name) } }
     }
 
     /**
@@ -977,11 +933,6 @@ class ConversationHub(val platform: HubPlatform) {
                 HostKeys.hostOf(it) == Backends.LOCAL || HostKeys.hostOf(it) in ids
             }
         platform.hostsRemoved(ids)
-        ssh.retain(
-            settings.remoteHosts
-                .filter { it.connected && it.via == RemoteHost.Via.Direct }
-                .mapTo(HashSet()) { it.id },
-        )
         if (settings.backend !in ids) selectBackend(Backends.LOCAL) else renewBlank()
     }
 

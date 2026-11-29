@@ -4,8 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.shots.Fixtures
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -93,7 +91,7 @@ class BackendSwitchTest {
         assertEquals("尚未配置 Linux 环境，请前往设置检查", hub.unavailable(Backends.LOCAL))
         assertNull(hub.shell(remote.id))
         assertEquals("「工作站」需经手机 Debian 连接，但 Debian 环境尚未就绪", hub.unavailable(remote.id))
-        assertTrue(hub.shell(direct.id) is DirectSshShell)
+        assertTrue(hub.usable(direct.id))
         assertNull(hub.unavailable(direct.id))
         hub.selectBackend(direct.id)
         assertEquals(direct.id, hub.current.backend)
@@ -196,7 +194,7 @@ class BackendSwitchTest {
         assertEquals(target, changed.target)
         // 经 Debian 的主机指纹由那边的 known_hosts 管，不记
         assertNull(changed.hostKey)
-        assertTrue(hub.shell(direct.id) is DebianSshShell)
+        assertTrue(hub.usable(direct.id))
         assertEquals(direct.id, hub.backend)
         assertEquals(remote, hub.remoteHost(remote.id))
     }
@@ -233,7 +231,6 @@ class BackendSwitchTest {
         )
         hub.setConnected(remote.id, true)
         assertTrue(hub.usable(remote.id))
-        assertTrue(hub.shell(remote.id) is DebianSshShell)
         assertNotSame(opened, hub.current)
         assertEquals("s-remote", hub.current.sessionId)
         assertEquals(remote.id, hub.current.backend)
@@ -247,8 +244,7 @@ class BackendSwitchTest {
         val unnamed = RemoteHost("r-00000003", null, "me@10.0.0.9", "/home/me", "/home/me")
         hub.settings.remoteHosts = listOf(unnamed)
         assertEquals(RemoteHosts.displayTarget(unnamed.target), hub.backendName(unnamed.id))
-        hub.helloFrom(unnamed.id)(Json.parseToJsonElement("""{"hostname":"devbox"}""").jsonObject)
-        awaitMain { hub.remoteHost(unnamed.id)?.hostname == "devbox" }
+        hub.hostnameReported(unnamed.id, "devbox")
         assertEquals("devbox", hub.backendName(unnamed.id))
         hub.hostnameReported(unnamed.id, " ")
         assertEquals("devbox", hub.remoteHost(unnamed.id)?.hostname)

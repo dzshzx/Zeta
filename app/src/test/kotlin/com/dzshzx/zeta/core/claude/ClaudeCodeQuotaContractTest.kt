@@ -1,14 +1,9 @@
 package com.dzshzx.zeta.core.claude
 
-import com.dzshzx.zeta.core.AccountsCore
-import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.HelperProgram
-import com.dzshzx.zeta.core.HelperServe
-import com.dzshzx.zeta.core.LinuxShell
-import com.dzshzx.zeta.core.QuotaProbe
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestHelper
+import com.dzshzx.zeta.core.TestHelperServe
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.waitUntil
 import com.sun.net.httpserver.HttpExchange
@@ -176,71 +171,65 @@ class ClaudeCodeQuotaContractTest {
             ?.jsonPrimitive
             ?.content
 
-    private val claudeSwitch = TestHelper.program(HelperProgram.CLAUDE_SWITCH)
+    private val claudeSwitchRelPath = ".cache/zeta/bin/claude-switch"
 
-    /** 临时 HOME 上的 bash：环境变量只有这几样，核心和它起的 claude-switch 都继承它们。 */
-    private fun shell(): LinuxShell =
-        object : LinuxShell {
-            override val home: String = this@ClaudeCodeQuotaContractTest.home.path
-
-            override fun start(command: String): Process {
-                val builder = ProcessBuilder("bash", "-c", command).directory(File(home))
-                builder.environment().apply {
-                    clear()
-                    put("HOME", home)
-                    put("PATH", TestDeps.searchPath)
-                    put("LANG", "C.UTF-8")
-                    put(AppVariant.LINUX_NAME_ENV, "zeta")
-                    putAll(env)
-                }
-                return builder.start()
-            }
-
-            override fun kill(process: Process) {
-                process.destroyForcibly()
-            }
+    private fun ensureClaudeSwitch() {
+        val target = File(home, claudeSwitchRelPath)
+        if (!target.exists()) {
+            target.parentFile!!.mkdirs()
+            java.nio.file.Files.createSymbolicLink(
+                target.toPath(),
+                TestHelper.claudeSwitchBinary.toPath(),
+            )
         }
+    }
 
     /** 到临时 HOME 上核心的连接，第一次用时连上。 */
-    private var core: HelperServe? = null
+    private var core: TestHelperServe? = null
 
-    private fun serve(): HelperServe =
+    private fun serve(): TestHelperServe =
         core
-            ?: HelperServe(
-                    name = "quota-contract",
-                    open = {
-                        HelperServe.open(shell(), TestHelper.program(HelperProgram.ZETA_HELPER))
-                    },
-                    subscriptions = emptyList(),
-                    onMessage = {},
-                    onProblem = {},
+            ?: TestHelper.serve(
+                    home = home,
+                    extraEnv = mapOf("PATH" to TestDeps.searchPath) + env,
                 )
                 .also { core = it }
 
-    private fun accounts() =
-        AccountsCore(claudeSwitch, { m, p, t -> serve().call(m, p, t) }, ::shell)
+    private fun callAccount(method: String, extra: Map<String, String> = emptyMap()): JsonObject {
+        ensureClaudeSwitch()
+        return serve()
+            .call(
+                method,
+                buildJsonObject {
+                    put("program", claudeSwitchRelPath)
+                    extra.forEach { (k, v) -> put(k, v) }
+                },
+                60_000,
+            ) as JsonObject
+    }
 
     /** 一个 stream-json 的 claude 进程，参数和 Zeta 起对话时一样。 */
-    private inner class Claude : AutoCloseable {
+    private inner class Claude(noPersist: Boolean = false) : AutoCloseable {
         val process: Process
         private val lines = LinkedBlockingQueue<String>()
         val seen = mutableListOf<JsonObject>()
         private var seq = 0
 
         init {
-            val builder =
-                ProcessBuilder(
-                        "claude",
-                        "-p",
-                        "--input-format",
-                        "stream-json",
-                        "--output-format",
-                        "stream-json",
-                        "--verbose",
-                        "--permission-prompt-tool",
-                        "stdio",
-                    )
-                    .directory(File(home, "proj"))
+            val cmd =
+                mutableListOf(
+                    "claude",
+                    "-p",
+                    "--input-format",
+                    "stream-json",
+                    "--output-format",
+                    "stream-json",
+                    "--verbose",
+                    "--permission-prompt-tool",
+                    "stdio",
+                )
+            if (noPersist) cmd += "--no-session-persistence"
+            val builder = ProcessBuilder(cmd).directory(File(home, "proj"))
             builder.environment().apply {
                 clear()
                 put("HOME", home.path)
@@ -366,18 +355,31 @@ class ClaudeCodeQuotaContractTest {
             // 开着的进程在 ~/.claude/sessions 里登记着（pid、启动时刻、状态），核心据此说清是谁挡着；claude-switch 也认出它，不让换
             assertEquals(
                 "其他位置还运行着 1 个 Claude Code（如终端中的 claude），请先退出。",
-                accounts().list().blocker,
+                callAccount("accounts.list").str("blocker"),
             )
-            assertEquals("claude", accounts().save())
-            val refused = assertThrows(ServeError::class.java) { accounts().switch("claude") }
-            assertEquals(refused.message, AccountsCore.BUSY, refused.code)
+            assertEquals("claude", callAccount("accounts.save").str("name"))
+            val refused =
+                assertThrows(ServeError::class.java) {
+                    callAccount("accounts.switch", mapOf("name" to "claude"))
+                }
+            assertEquals(refused.message, "busy", refused.code)
         }
     }
 
     @Test
     fun probeAnswersWithoutLeavingASession() {
         login("a")
-        val answer = QuotaProbe.query(shell(), File(home, "proj").path)
+        val usage =
+            Claude(noPersist = true).use { claude ->
+                claude.control(
+                    buildJsonObject {
+                        put("subtype", "get_usage")
+                        put("skip_behaviors", true)
+                    },
+                )
+            }
+        assertEquals("success", usage.str("subtype"))
+        val answer = usage.obj("response")!!
         assertEquals("true", answer.str("rate_limits_available"))
         assertEquals("max", answer.str("subscription_type"))
         // 不留会话记录；退出后 ~/.claude/sessions 里的登记也删了
@@ -400,22 +402,21 @@ class ClaudeCodeQuotaContractTest {
     @Test
     fun switchedLoginIsWhatTheNextProcessUses() {
         login("a")
-        assertEquals("claude", accounts().save())
+        assertEquals("claude", callAccount("accounts.save").str("name"))
         // 添加账号：claude 存档并退出，新登录记成 claude-b（应用经 accounts.login_start 做这一步，再起 claude auth
         // login；这里直接登录假账号）
-        val prepared =
-            serve()
-                .call(
-                    "accounts.prepare_login",
-                    buildJsonObject { put("program", claudeSwitch.relativePath) },
-                    AccountsCore.TIMEOUT_MS,
-                )
-        assertEquals("claude-b", (prepared as JsonObject).str("name"))
-        assertTrue(!accounts().list().loggedIn)
+        val prepared = callAccount("accounts.prepare_login")
+        assertEquals("claude-b", prepared.str("name"))
+        assertTrue(callAccount("accounts.list")["current"]?.toString() in listOf(null, "null"))
         login("b")
-        assertEquals("claude-b", accounts().save())
-        assertEquals(listOf("claude-b", "claude"), accounts().list().all.map { it.id })
-        accounts().switch("claude")
+        assertEquals("claude-b", callAccount("accounts.save").str("name"))
+        assertEquals(
+            listOf("claude-b", "claude"),
+            callAccount("accounts.list")["accounts"]!!.jsonArray.map {
+                it.jsonObject.str("name")
+            },
+        )
+        callAccount("accounts.switch", mapOf("name" to "claude"))
         Claude().use { claude ->
             claude.turn("hello")
             assertEquals("a@example.com", claude.status("Email"))

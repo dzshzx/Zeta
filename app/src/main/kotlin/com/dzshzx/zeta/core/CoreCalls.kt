@@ -1,56 +1,100 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.i18n.Strings
+import java.io.IOException
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** 核心 RPC 返回错误、连接不可用或超时时抛出的异常；[code] 为核心返回的机器可读错误码（可空）。 */
+class ServeError(message: String, val code: String? = null) : IOException(message)
+
+/** 常规核心 RPC 请求默认超时（毫秒）。 */
+const val DEFAULT_CORE_TIMEOUT_MS = 30_000L
+
+/** 更新类慢请求（`system.claude_update` / `system.agy_update`）超时（毫秒）。 */
+private const val UPDATE_TIMEOUT_MS = 360_000L
 
 /**
- * 在主机 [backend] 上起 `zeta-helper serve` 的办法（给 [HelperServe] 的 open）：那台用不了时抛出原因， 装 zeta-helper
- * 时远程主机连不上之类给一句人话（[ConversationHub.linkProblem]）。
- */
-fun ConversationHub.serveOpener(backend: String): () -> HelperServe.Opened = {
-    val shell = shell(backend) ?: error(unavailable(backend) ?: Strings.coreNoLinuxEnv())
-    HelperServe.open(shell, helperProgram) { linkProblem(backend, it.exitCode, it.stderr) }
-}
-
-/** 到主机 [backend] 上核心的一条单用的连接：不订阅什么，那边推来的交给 [onMessage]（在连接自己的线程上）。用完 [HelperServe.close]。 */
-fun ConversationHub.openCore(backend: String, onMessage: (JsonObject) -> Unit = {}): HelperServe =
-    HelperServe(
-        name = backend,
-        open = serveOpener(backend),
-        subscriptions = emptyList(),
-        onMessage = onMessage,
-        onProblem = {},
-        onHello = helloFrom(backend),
-    )
-
-/**
- * 经主机 [backend] 上的核心调一次方法 [method]（docs/core.md「会话」「存储与文件」），[params] 和 id、method 平级。
- * 侧栏正订阅着那台的会话列表、连接好着时借那条连接（[SessionList.connection]）；没有时（界面在后台、那台不在侧栏里、 断着）起一条只为这次的连接，答完就关。 成了返回
- * result（没有时是 null）；没成抛 [ServeError]，原因给人看，核心给了代号时带 code。 最多等 [timeoutMs]。阻塞，别在主线程上调用。
+ * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]（`config.*`、`diag.*`、`system.*`、
+ * `storage.*`、`images.*` 及只读的 `sessions.image`、`sessions.export`、`conv.image`）。 阻塞，别在主线程上调用。
  */
 fun ConversationHub.callCore(
     backend: String,
     method: String,
     params: JsonObject,
-    timeoutMs: Long = HelperServe.CALL_TIMEOUT_MS,
+    timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
 ): JsonElement? {
-    val bridge = configBridge
-    if (bridge != null && ConfigHubBridge.isForwardable(method)) {
-        return bridge.callCore(backend, method, params, timeoutMs)
+    val bridge = configBridge ?: throw ServeError(unavailable(backend) ?: Strings.coreNoLinuxEnv())
+    if (!ConfigHubBridge.isForwardable(method)) {
+        throw ServeError("unsupported core method: $method")
     }
-    sessionList.connection(backend)?.let {
-        return it.call(method, params, timeoutMs)
-    }
-    val serve = openCore(backend)
-    try {
-        return serve.call(method, params, timeoutMs)
-    } finally {
-        serve.close()
-    }
+    return bridge.callCore(backend, method, params, timeoutMs)
+}
+
+/** 主机 [backend] 设的「闲置超时」（分钟，0 是不自动结束）。阻塞，别在主线程上调用。 */
+fun ConversationHub.idleMinutes(backend: String): Int {
+    val reply = callCore(backend, "system.idle", JsonObject(emptyMap())) as? JsonObject
+    return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
+}
+
+/** 改主机 [backend] 的「闲置超时」，返回写下的值。阻塞，别在主线程上调用。 */
+fun ConversationHub.setIdleMinutes(backend: String, minutes: Int): Int {
+    val reply =
+        callCore(backend, "system.set_idle", buildJsonObject { put("minutes", minutes) })
+            as? JsonObject
+    return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
+}
+
+/** 主机 [backend] 上 Claude Code 的版本，没装时为 null。阻塞，别在主线程上调用。 */
+fun ConversationHub.claudeVersion(backend: String): String? =
+    (callCore(backend, "system.claude", JsonObject(emptyMap())) as? JsonObject)
+        ?.str("version")
+        ?.ifEmpty { null }
+
+/** 在主机 [backend] 上执行 `claude update`。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.updateClaude(backend: String): ClaudeUpdate =
+    parseCliUpdate(
+        callCore(backend, "system.claude_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+    )
+
+/** 主机 [backend] 上 Antigravity CLI 的版本，没装时为 null。阻塞，别在主线程上调用。 */
+fun ConversationHub.agyVersion(backend: String): String? =
+    (callCore(backend, "system.agy", JsonObject(emptyMap())) as? JsonObject)
+        ?.str("version")
+        ?.ifEmpty { null }
+
+/** 在主机 [backend] 上更新 Antigravity CLI。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.updateAgy(backend: String): ClaudeUpdate =
+    parseCliUpdate(
+        callCore(backend, "system.agy_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+    )
+
+/** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */
+fun ConversationHub.hostCpu(backend: String): HostCpu? {
+    val reply =
+        runCatching { callCore(backend, "system.cpu", JsonObject(emptyMap()), 10_000L) }.getOrNull()
+            as? JsonObject ?: return null
+    val cores = reply.int("cores") ?: 0
+    val percent = reply.int("percent")
+    if (percent == null && cores <= 0) return null
+    return HostCpu(percent, cores)
+}
+
+private fun parseCliUpdate(result: JsonElement?): ClaudeUpdate {
+    val obj = result as? JsonObject ?: throw ServeError(Strings.coreConvNoUpdateReply())
+    return ClaudeUpdate(
+        ok = obj.bool("ok") == true,
+        before = obj.str("before")?.ifEmpty { null },
+        version = obj.str("version")?.ifEmpty { null },
+        output = obj.str("output").orEmpty(),
+    )
 }
 
 /** 一串字符串写成 JSON 数组（核心方法的参数用）。 */

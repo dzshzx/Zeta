@@ -1,29 +1,29 @@
 # Go 核心
 
-Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linux 主机（以及可选的手机本机 Debian）上的 `zeta-helper serve`，统一承载多个 Code Agent（Claude Code、Antigravity CLI）的会话与业务状态；Windows（Go + mygo）、Android（Kotlin + Jetpack Compose + Miuix）、iOS（Swift + SwiftUI）三端客户端只保留界面与各自平台能力。这一页写目标、现在做到哪一步、接下来按什么顺序做。
+Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以及可选的手机本机 Debian）上运行 `zeta-helper serve` / `zeta-helper core`，统一承载多个 Code Agent（Claude Code、Antigravity CLI `agy`）的会话与业务状态；Windows（Go + mygo）、Android（Kotlin + Jetpack Compose + Miuix）、iOS（Swift + SwiftUI）三端共用 `client/` 与 `hub/` 逻辑层，各端只保留原生界面与各自平台能力。
 
-## 目标
+## 架构
 
-- 核心：`zeta-helper serve`，和现在的 zeta-helper 是同一个程序（`helper/`）。客户端经一条常驻连接和它说话：远程主机上是一条 SSH 通道（经手机 Debian 的 OpenSSH 或直连都一样），手机本机是进 Debian 的那条管道，不开端口。状态在它的内存里（会话列表、对话的输出流归约、确认与提问的排队、后台任务），会话目录用 inotify 盯着，只推送变了的。Claude Code 自身配置的读写（记忆、Skills、MCP、Subagent、工具权限、新对话的默认值）和账号与额度也在这里，几个客户端共用，不在各客户端里各写一份。
-- 一个服务端：所有平台的客户端读同一个服务端。每台主机、每个用户、每个包（`ZETA_NAME`：正式版 `zeta`，测试版 `zeta-dev`，各端的测试版同包）只有一个核心，套接字是 `~/.cache/<ZETA_NAME>/core/core.sock`，不按 helper 版本分。逻辑只在核心里一份：serve 只管连接、拉起核心和 ping，所有方法（含 `sessions.`、`config.`、`accounts.`、`quota.`、`storage.`、`files.`、`images.`、`system.`）都转给核心，核心里按方法前缀分发（`core.Mux`，`helper/corehandlers.go`）。
+- 核心：`zeta-helper serve`（`helper/`）。客户端经一条常驻连接与它通信：远程主机上是一条 SSH 通道（经手机 Debian 的 OpenSSH 或直连均可），手机本机是进 Debian 的管道，不开端口。状态在核心内存里（会话列表、对话输出流归约、确认与提问排队、后台任务），会话目录用 inotify 监听，只推送变化部分。工具配置读写（记忆、Skills、MCP、Subagent、工具权限、新对话默认值）与账号、额度也在核心中统一实现。
+- 一个服务端：每台主机、每个用户、每个包（`ZETA_NAME`：正式版 `zeta`，测试版 `zeta-dev`）只运行一个核心进程，监听 `~/.cache/<ZETA_NAME>/core/core.sock`。`serve` 只负责连接、拉起核心与心跳，所有方法（含 `sessions.`、`config.`、`accounts.`、`quota.`、`storage.`、`files.`、`images.`、`system.`、`diag.`）均转发给核心，由 `core.Mux`（`helper/corehandlers.go`）按方法前缀分发。
 - 新的接手：helper 编进构建序号（`helper/` 最后一次提交的时间，`git log -1 --format=%ct -- helper`，经 `-ldflags` 写入），`zeta_hello` 带 `build`（序号）和 `version`（内容哈希）。serve 比在跑的核心新时发 `core.handover`：旧核心停止接新连接，关掉到全部托管进程的连接（进程照跑），删套接字退出；serve 随即用自己的程序拉起核心，新核心扫托管进程，把在回答、等确认、有后台任务的接上，闲着的不动（看门狗按闲置超时收），客户端下次发消息时照常接回。serve 比核心旧、或序号相同（同一份 helper 源码的不同开发构建）时直接用在跑的核心，不交班。
 - 换一个看得到新挂载的核心：手机上每次进 Debian 都在一个新的私有挂载环境里（`zeta_enter.sh` 的 `unshare -m`），共享文件夹在进入时挂上，常驻的核心和它起的 Claude Code 只看得到核心启动那一刻的挂载和组。共享文件夹增删以后，客户端经一次新的进入跑 `zeta-helper core-takeover`：在跑的核心不论版本都交班，由这个进程拉起新核心（`helper/takeover.go`）。进行中的对话照「新的接手」接上；已经在跑、看不到新文件夹的 Claude Code 由客户端按 `host_key` 判断要不要重起：先结束它（`conv.end`），再跑 `core-takeover`，下次发消息时由新核心起。顺序不能反：新核心不接闲着的托管进程，先换核心的话结束不到它，下次 start 又会接回这个看不到的（Android 的引用文件夹、路径对话框，`ui/chat/AttachPathDialogs.kt`）。
 - 协议只做加法：新方法、新字段可以加，已有的不改不删；客户端忽略不认识的字段，核心对缺的字段按零值处理。非改不可的不兼容改动提升 `protocol`，比核心旧的客户端连上时明说「主机上的 Zeta 服务比这个客户端新，请更新」。
-- 托管层不动：`zeta_host.sh` 照旧托管 Claude Code 进程，serve 重启、升级或崩溃都不结束进行中的对话；serve 里存的只是能重建的状态。
-- 客户端：Android 端用 Kotlin + Jetpack Compose + Miuix 写 Android 原生层（界面、手机工具里调系统接口的部分、悬浮层、无障碍、虚拟屏、数字助理、语音、通知与前台服务、闹钟、应用内更新、进 Debian 的管道），加一层协议转换：核心推来的 JSON 换成界面状态、用户操作换成请求，不写业务规则，核心算好的值（用量的比例与档位、确认的种类与说明等）直接用；其余能用 Go 写的都用 Go。Windows 桌面端用 Go + mygo 原生界面（`windows/`）；iOS 端用 Swift + SwiftUI 原生界面（`ios/`）。客户端共用、和界面无关的 Go 代码在仓根 `client/`（SSH 直连 `client/sshlink`；在主机上跑命令、装 zeta-helper、到 serve 的连接 `client/hostlink`）：Windows 与 iOS（经 `hub/`）直接链接；Android 经随 APK 带的 Go 程序 zeta-ssh 用它直连远程主机，手机不装 Debian 也能连（见「Android 直连（zeta-ssh）」）。`shared/` 里的逻辑搬完后这个模块撤掉，界面回 `app/`。
-- 手机工具：Claude 调手机工具时，serve 把请求转给给这个对话登记了手机能力的客户端（和现在 `PhoneBridge` 的做法一样）。
-- 测试：核心的测试都是 Go 测试，在 Linux 上跑；界面测试用录好的协议消息喂界面，不依赖真核心。
+- 托管层：`zeta_host.sh` 托管对话子进程，serve 重启、升级或崩溃都不结束进行中的对话；serve 里存的只是能重建的状态。
+- 三端接入：客户端共用、与界面无关的 Go 代码在 `client/`（SSH 直连 `client/sshlink`、主机命令与 serve 连接 `client/hostlink`、草稿 `client/drafts`）与 `hub/`（中枢状态机、`hub/mobile`、`hub/androidbridge`、`hub/ios`）。Windows 桌面端直接链接 `hub/`；iOS 经 XCFramework 链接 `hub/`；Android 经应用子进程 `zeta-hub`（`hub/cmd/zeta-hub`，打包为 `libzeta_hub.so`）驱动会话、对话、账号、额度、配置、草稿与远程主机连接，Kotlin 层只保留原生界面、系统能力（手机工具、悬浮层、无障碍、虚拟屏、数字助理、语音、通知与前台服务、闹钟、应用内更新）以及手机本机 Debian 单次命令通道（`EnvShell`、`LocalHelper`）。
+- 手机工具：Claude 调手机工具时，serve 把请求转给给这个对话登记了手机能力的客户端（`PhoneBridge`）。
+- 测试：核心与中枢逻辑由 Go 测试覆盖；Android 界面测试使用假桥接与录好的状态数据驱动，不依赖真核心。
 
 ## 协议
 
 一行一个 JSON，写法和方法清单以 `helper/serve.go` 开头为准。要点：
 
-- 连上先收到 `zeta_hello`，带协议版本 `protocol`（`helper/serve.go` 的 `serveProtocol`，Kotlin 一侧是 `HelperServe.PROTOCOL`）、这个 serve 的构建序号 `build` 和版本 `version`，以及主机名 `hostname`（`os.Hostname`，和 `uname -n` 同一个值；查不到时是空串）。`protocol` 在改已有消息的含义时加一，只加方法、字段不加。客户端每次连上时拿 `hostname` 更新设备的主机名（界面上没起名字的设备就叫它；Kotlin 是 `ConversationHub.hostnameReported`），不另跑 `uname -n`；加设备时的检查（`RemoteHosts.ProbeScript`、Windows 的 `host.Probe`）在装 zeta-helper 之前跑，照旧自己查。
-- 客户端认得这些新方法、新字段，就说明它连的核心也有：客户端起的是自己带的那个版本的 serve，核心不比 serve 旧（见下一条和「目标」的新的接手）。所以客户端不用先探测核心支不支持。
+- 连上先收到 `zeta_hello`，带协议版本 `protocol`（`helper/serve.go` 的 `serveProtocol`）、这个 serve 的构建序号 `build` 和版本 `version`，以及主机名 `hostname`（`os.Hostname`，和 `uname -n` 同一个值；查不到时是空串）。`protocol` 在改已有消息的含义时加一，只加方法、字段不加。客户端每次连上时拿 `hostname` 更新设备的主机名（界面上没起名字的设备就叫它；Android 是 `ConversationHub.hostnameReported`），不另跑 `uname -n`；加设备时的检查（`hub/mobile` 的 `probe.via`、Windows 的 `host.Probe`）在装 zeta-helper 之前跑，照旧自己查。
+- 客户端认得这些新方法、新字段，就说明它连的核心也有：客户端起的是自己带的那个版本的 serve，核心不比 serve 旧（见下一条和「架构」的新的接手）。所以客户端不用先探测核心支不支持。
 - 客户端报自己是哪台设备：对话连接收到 `zeta_hello` 后先发 `core.client`（`{"device":"<设备名>","lang":"<界面语言>"}`，设备名手机是系统设置里的设备名、取不到时是型号，桌面版是 Windows 的计算机名；`lang` 是客户端界面当前的语言，`zh-Hans` 或 `en`），排在别的请求前面，每次连上都发，换了界面语言时再发一次。核心按 `lang` 出只回给这条连接的文字（见 `docs/i18n.md`）；`device` 为空的那次只更新语言，不算报了设备。serve 转发它时补上自己环境里的 `SSH_CONNECTION`（`ssh`，每个客户端一条 serve，所以就是这个客户端连进来的那条；不经 SSH 时没有，客户端自己写的换掉）。核心自己答它（`helper/core` 的 `Client.Introduced`，不经 `core.Mux`，所以不在下面的方法表里），记在这条连接上，按和终端一样的规矩定是哪台设备（`helper/occupantwhere.go` 的 `placeOf`）：没有 `ssh`、来源是回环地址（Windows 上的桌面版连本机 WSL）的是本机；来源地址在 `tailscale status --json` 里对得上的用那里的机器名；对不上时用报的设备名，没报时用地址。对话记下最近一个发消息（或要起进程）的客户端是哪台，写进托管目录的 `client`（`{"name":…}` 或 `{"local":true}`，`helper/conv/device.go`），另一个包查别处占用时读它。不报的旧客户端记成不知道（`{}`）。
 - 请求带 `id` 和 `method`，每个请求回一行 `zeta_reply`；订阅类的方法之后另有推送。客户端要按原因分别处理的错误带 `code`（各方法的说明里列着），没带的只给人看。慢的方法（`config.`、`accounts.`、`quota.`、`storage.`、`files.`、`images.`、`system.`，以及 `conv.` 里要等 Claude Code 应答或等别处进程的：`conv.earlier`、`conv.quota`、`conv.task_output`、`conv.code_changes`、`conv.mcp_status` 等管理 MCP 服务器的几个、`conv.occupant`、`conv.handoff`，`sessions.` 里订阅以外的，见「会话」）各自做完再答，不挡着同一条连接后面的请求，应答的先后不一定和请求一样，客户端按 `id` 对应答。
 - 客户端每 30 秒发一次 `ping`；serve 输入结束或 90 秒收不到任何一行就退出，不在主机上留下没人用的进程。
-- 版本：每个客户端起自己那个版本的 serve（程序按内容哈希装，见 `HelperProgram`），serve 只转发；同一个包只有一个核心，版本新的接手（见「目标」）。
+- 版本：每个客户端起自己那个版本的 serve（程序按内容哈希装，见 `client/hostlink`），serve 只转发；同一个包只有一个核心，版本新的接手（见「架构」）。
 - 会话列表：`sessions.watch` 订阅，先推一行整份的 `zeta_sessions`（`full` 为真），之后会话目录有变化时只推变了的几项（`helper/watch.go`）；再发一次再给一份整份的；`sessions.unwatch` 退订，同一条连接上可以接着做别的。每一项是 `{id, file, cwd, title, preview, updated, created, replied, rank, harness, external, archived, pinned, live}`（`harness` 为 `claude` 或 `agy`；`updated` 是记录文件的修改时刻，工具结果、元数据写进去也会变；侧栏排序用的三个：`created` 发起时间，取记录里第一条带 `timestamp` 的行；`replied` 最新回答时间，取最后一条主线上回答完的 assistant 消息（`stop_reason` 有值且不是 `tool_use`、`pause_turn`，子代理的不算）的 `timestamp`，工具结果和正在进行的一轮都不改它，还没回答过时同 `created`，读法见 `helper/sessiontimes.go`；`rank` 手动排序的位置，大的在上面，拖过的是 `sessions.order` 记下的，没拖过的同 `created`，所以新会话在最上面、几台设备的会话能放在一起比。时刻都是毫秒。`live`：有还活着的 Claude Code 或 Antigravity 进程占着这个会话，Zeta 托管的、终端里的都算；为假是已结束的会话，侧栏灰着显示。进程被杀时登记文件常常留着，所以订阅每 10 秒还核对一次登记的进程在不在，变了就推）；列的是最新的 100 个会话，加上置顶了却不在这 100 个里的（排在最后），所以置顶的总在列表里。
 - 协议里的类型和客户端也要照着做的规则（导出文件名与几份导出的合成、标题怎么清理、图片的类型与保存用的文件名、接管的类型与状态、错误代号、任务清单的项、子代理页的状态）在 `helper/sessionproto`：只放类型、常量和纯函数，不依赖核心的其余部分，核心和 Go 写的客户端（Windows）都导入它，不各写一份。
 - Go 写的客户端调核心经 `helper/coreapi`：下面各表里的每个请求方法在那里有一个带类型的函数（参数是 Go 参数或结构体，结果解成结构体），客户端不自己拼方法名、参数和结果类型；推送不经它，客户端自己解。加方法、改名时这里的表和 `coreapi` 一起改，`TestMethodsMatchTheDocs` 核对两边一一对上。
@@ -268,45 +268,10 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 
 打码（`redact` 为真）用 `helper/redact`：token、密码、Cookie、私钥块、网址里的密码这类值换成「[已打码]」，规则和用例同手机版诊断包的 `Redact.kt`。桌面版的诊断页（设置「诊断」）看日志不打码，导出诊断包时用 `redact` 取各文件，自己的环境信息和安装记录在本地用同一个包打码。手机版的诊断页还是经 Debian 跑 `DiagScripts` 的脚本、只看手机本机；它改走这两个方法时删掉 `DiagScripts` 里列文件、取尾部的脚本和 `readable`，远程主机也就能看了。
 
-## Android 直连（zeta-ssh）
+## Android 共用中枢（zeta-hub）
 
-手机直连远程主机（`RemoteHost.Via.Direct`，不要 Debian 和 root）的 SSH 在 Go 程序 zeta-ssh 里（`client/cmd/zeta-ssh`，逻辑在 `client/sshbridge`，连接用和 Windows 版同一份的 `client/sshlink`、`client/hostlink`）。Kotlin 一侧是 `app` 的 `core/ssh/SshLinks.kt`（`HubPlatform.sshLinks`，手机上由 `AndroidHubPlatform` 给出程序路径和 Keystore 里的密钥），只做协议转换和 Android 原生的三件事：用 Keystore 里的私钥签名、经系统解析域名、把远程命令当成 Java 的 `Process`。重连、闲置断开、保活、主机指纹的核对、交给那边 shell 的写法（登录 shell 与否，`hostlink.RemoteCommand`）、出错的说法都在 Go 里。
+Android 端通过独立 Go 子进程 `zeta-hub`（`hub/cmd/zeta-hub`，协议桥接在 `hub/androidbridge` 与 `app/.../core/hub/`）接入三端共用的 `hub/mobile` 与 `client/` 逻辑层，涵盖会话列表、对话、账号与额度、工具配置、草稿与常用指令、远程主机直连/探测与 `core` 方法转发。
 
-- 打包与启动：Gradle 任务 `zetaSsh` 把它编成 android/arm64（不用 cgo），当原生库 `lib/arm64-v8a/libzeta_ssh.so` 打进 APK，`useLegacyPackaging` 让安装时解到应用的 `nativeLibraryDir`：Android 10 起应用不许执行自己数据目录里的文件，`nativeLibraryDir` 里的可以。各段按 64 KB 对齐（`-ldflags -R`，16 KB 页的设备要至少 16 KB）。测试版的原生库在包里不压缩，正式版照旧压缩，为什么见 `app/build.gradle.kts` 里测试版那段。第一次要直连时 `SshLinks` 起它，整个应用进程一个，是应用进程的子进程（不在 Debian 里），跟着应用一起被冻结、被杀；标准输入结束它就断开所有连接退出。它退出了，上面的命令都以 255 结束（原因「Zeta 的 SSH 程序退出了」），下一次要用时再起。单元测试起 `zetaSshHost` 编的本机那一份（`SshLinksTest`）。测试版（debug 变体）另带一份 linux/amd64 的 `lib/arm64-v8a/libzeta_ssh_x86_64.so`（任务 `zetaSshEmulator`），首选 ABI 是 x86_64 且有这个文件时用它：x86_64 模拟器靠 arm64 转译跑本应用，转译能执行 arm64 的 C 程序，Go 编的 arm64 程序却一启动就段错误。不放进 `lib/x86_64/`，是因为有这个目录安装器就把整个应用换成 x86_64，只有 arm64 的库（如 RaTeX）就装不上了。正式版不带它，`mergeReleaseNativeLibs` 上有核对。不再在 x86_64 模拟器上测直连时连同核对一起删掉。
-- 密钥：Ed25519，私钥在 Android Keystore 里，取不出来。zeta-ssh 第一次登录时请应用给公钥（`key`），之后每次登录要签名时请应用签（`sign`），应用调 `SshKey.sign` 在 Keystore 里签、答原始的 64 字节签名，Go 一侧包成 `ssh-ed25519` 签名。密钥交换（`mlkem768x25519-sha256`、`curve25519-sha256` 优先）和验对方的主机签名都用 golang.org/x/crypto/ssh 自带的。
-- 域名：不用 cgo 的 Go 在 Android 上解析不了域名（没有 `/etc/resolv.conf`），地址不是 IP 时请应用经 `InetAddress` 解析（`resolve`），照系统的 DNS、私人 DNS 和 VPN，再按给的先后一个个连。
-- 没有压缩：x/crypto/ssh 不支持 SSH 的 zlib 压缩（和 Windows 版一样）。
-
-协议：两个方向都是一行一个 JSON，`data` 一律是 base64。zeta-ssh 先发 `{"type":"hello","protocol":1,"window":262144}`。
-
-应用发给 zeta-ssh 的（`method`）：
-
-| 方法 | 字段 | 说明 |
-|---|---|---|
-| `start` | `p`（应用给的进程编号）、`host{id,target,host_key}`、`command`、`login`、`name`（`ZETA_NAME`）、`tz` | 在那台主机上起命令：连接没有就先连，每个命令一个通道。不回应答，之后有这个进程的 `out`、`wrote`、`exit` |
-| `stdin` | `p`、`data`，或 `eof: true` | 写进标准输入；每条 `data` 写进通道（或写不进）后回一条 `wrote`，应用等到它再写下一条。`eof` 关掉输入，不回 |
-| `ack` | `p`、`stream`（`stdout`/`stderr`）、`n` | 应用读掉了 `n` 字节，那一路可以再送这么多 |
-| `close` | `p` | 结束它：还在连的不连了（命令不会在那边跑起来），开着的通道关掉；之后照样有 `exit` |
-| `probe` | `id`、`target`、`host_key`（空是谁都认）、`command`、`name`、`tz`、`timeout_ms` | 连一次、在登录 shell 里跑完命令（加设备、检查连接），连接不进连接池；回 `reply` |
-| `retain` | `ids` | 只留下这几台的连接（删了设备），别的断开 |
-| `drop_all` | 无 | 断开所有连接（换了网络） |
-| `answer` | `id`、`data` 或 `addrs`，不成时 `error` | 答 zeta-ssh 的 `call` |
-
-zeta-ssh 发给应用的（`type`）：
-
-| 类型 | 字段 | 说明 |
-|---|---|---|
-| `out` | `p`、`stream`、`data` | 一段输出（最多 32 KiB） |
-| `wrote` | `p`，写不进时 `error` | 一条 `stdin` 写完了 |
-| `exit` | `p`、`code`，连不上时 `problem` | 进程结束，在它的输出都送完以后。连不上、连接断了的 `code` 是 255；`problem` 是给人看的原因，应用以 `zeta-ssh: ` 开头写进标准错误（`RemoteHosts.sshProblem` 取它） |
-| `reply` | `id`、`host_key`（看到的对方主机公钥）、`changed`（和请求里记下的不一样）、`problem`，或 `code`、`stdout`、`stderr`、`timed_out` | `probe` 的结果 |
-| `call` | `id`、`method`（`key`；`sign` 带 `data`；`resolve` 带 `host`） | 请应用做的事，最多等 30 秒 |
-
-输出按额度送：每个进程的每一路，发出去还没被 `ack` 的不超过招呼里的 `window`（256 KiB）。应用不读时 zeta-ssh 就不读通道，SSH 的窗口满了那边的命令停下来等，不在应用里越堆越多，也不挡别的进程；应用的管道按 `window` 开，收的那条线程从不等。应用不读了（关掉那一路）时，剩下的和之后收到的都马上确认掉。两边读消息的那一路都不等：连接、开通道、写输入、回调各在自己的 goroutine 或线程上。
-
-## 进度
-
-1. 会话列表（已做）：`sessions.watch` 订阅，先整份、再只推变了的（`helper/watch.go`）。客户端是 `core/HelperServe`，`SessionList` 在界面前台时订阅侧栏列着的各台主机，退到后台断开；答完一轮、改名、删除、终端里开的会话都不用另外重读。设备回归 `tools/phone-tests/session-list-live.sh`。侧栏的操作（改名、归档、删除、导出、查、搜索、看图、接管、tmux 窗口）也已挂成核心的 `sessions.` 方法（见「会话」，`helper/sessionmethods_test.go` 经真的 serve 和核心走一遍）；手机版客户端已改走它们（「别处运行」卡片读对话 `conv.state` 的 `occupant`、接管走 `conv.handoff`），还剩删掉对应的子命令。
-2. 对话（已做）：输出流归约、确认与提问、控制请求、子代理与后台任务都在核心里。第一批：常驻核心与 serve 转发、输出流归约（`helper/transcript`，对照用例在 `helper/testdata/transcript`）、确认与提问（`helper/prompt`）、后台任务（`helper/tasks`）、用量（`helper/usage`）、托管连接（`helper/host`）和对话状态机（`helper/conv`），上一节的方法都能用；`helper/conv_e2e_test.go` 从 serve 经核心、`zeta_host.sh` 到假 Claude 走通一轮。第二批已做：更早历史分页、编辑与重新生成、删除一轮、还原代码、分支、子代理查看、额度、核心起来时接回还在干活的托管进程、各会话的忙闲订阅、远程主机的 tmux 窗口，核心按方法前缀分发（`core.Mux`）。一个服务端也已做：每个包一个核心，新版本的 serve 让旧核心交班（`helper/handover_test.go`、`helper/conv_e2e_test.go` 固定交班时进行中的一轮不断），serve 只转发，会话列表、配置、账号与额度都在核心里。Android 的对话也走这套协议：`Conversation` 是核心那份对话的镜像（`core/conv` 的 `ConvClient`、`CoreConversation`，带应答的请求经 `HelperServe.call`，端到端回归 `ConvEndToEndTest`、`ConversationEndToEndTest`），Kotlin 里的归约、起进程、确认与提问的解析都已删掉。客户端各写一份的对话规则也收进了核心：任务清单（`todos`）、重新生成的原样重发（`resend`）、各轮能做什么（用户条目的 `rewindable`、`forkable`、`round_last`）、别处占用（`occupant`，自动解开 `blocked`）、还没起进程时的斜杠命令、后台命令输出的推送、子代理概要；Android 已全部改读这些并删掉了自己那份（`TodoBoard` 的归约、`Rewind.kt` 的 `turnActions`、`SessionHandoff` 的轮询、设置里存的 `commands`、后台任务页的定时拉取），Windows 客户端也已改读、删掉了自己那份。
-3. Windows 客户端（已做）：用 mygo 写的全功能桌面版（`windows/`，设计见 `docs/desktop.md`），对话直接用第 2 步的 serve 协议，随正式版一起发 MSI。
-4. Android：手机本机的连法搬完以后，删掉 `shared/` 里的逻辑，`shared/` 撤掉，界面搬回 `app/`，KMP 配置一并去掉。已改用核心的方法、本机和远程主机一样的：账号与额度（`QuotaService` 订阅 `quota.watch`，界面在前台时连着，刷新时把 get_usage 的应答交给 `quota.usage`；账号页经 `AccountsCore` 调 `accounts.*`，添加账号走 `accounts.login_start`、`login_code`、`login_cancel`），Claude Code 配置（新对话默认和「Claude Code 配置」各页经 `ClaudeConfigCore` 调 `config.*`，Kotlin 里的解析、校验和读写文件的壳脚本都已删掉）。直连已改用 Go 的 zeta-ssh（见「Android 直连（zeta-ssh）」），不再带 JSch 和 BouncyCastle。
+- 打包与启动：Gradle 任务 `zetaHub` 以 `CGO_ENABLED=0`、`-tags "no_embed_assets no_mathtex"` 将其编译为 `android/arm64` 原生可执行库 `lib/arm64-v8a/libzeta_hub.so`（段对齐 64 KB，`useLegacyPackaging = true` 安装时解至 `nativeLibraryDir`）。测试版（debug 变体）另带 `linux/amd64` 的 `libzeta_hub_x86_64.so` 供 x86_64 模拟器运行，正式版由 `mergeReleaseNativeLibs` 校验仅包含 `libzeta_hub.so`。JVM 单元测试使用宿主机版 `zetaHubHost`。
+- Android 回调：Ed25519 主密钥存放在 Android Keystore，`zeta-hub` 经 JSON-RPC 反向回调请求应用提供公钥（`key`）、签名（`sign`）与系统 DNS 解析（`resolve`）；手机工具调用与界面语言变更（`set_lang`）也经同一进程通道往返。
+- 本机 Debian 单次命令：手机本机文件浏览、共享文件夹校验（`ls`/`read`/`mounts`/`file-image`/`core-takeover`）与本机 Debian 环境安装维护（`EnvController`）保留 `EnvShell` / `LocalHelper` 单次进 Debian 执行，确保每次反映最新挂载状态。

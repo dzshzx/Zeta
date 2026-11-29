@@ -4,9 +4,9 @@ import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
+import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.waitUntil
 import java.io.File
@@ -302,9 +302,9 @@ class ZetaHubClientTest {
                     .start()
             assertEquals(0, gen.waitFor())
             val lockedPem = keyFile.readText()
-            assertEquals(SshLinks.KeyParseResult.NeedsPassphrase, client.parseKey(lockedPem, ""))
-            assertTrue(client.parseKey(lockedPem, "wrong") is SshLinks.KeyParseResult.Failed)
-            val parsed = client.parseKey(lockedPem, "pass-xyz") as SshLinks.KeyParseResult.Ok
+            assertEquals(KeyParseResult.NeedsPassphrase, client.parseKey(lockedPem, ""))
+            assertTrue(client.parseKey(lockedPem, "wrong") is KeyParseResult.Failed)
+            val parsed = client.parseKey(lockedPem, "pass-xyz") as KeyParseResult.Ok
             assertEquals("ssh-ed25519", parsed.algorithm)
             assertTrue(parsed.fingerprint.startsWith("SHA256:"))
 

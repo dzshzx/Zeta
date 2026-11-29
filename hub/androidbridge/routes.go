@@ -39,4 +39,5 @@ func init() {
 	register("parse_key", true, func(s *server, r request) { s.handleParseKey(r) })
 	register("parse_ssh_config", true, func(s *server, r request) { s.handleParseSSHConfig(r) })
 	register("probe_candidates", true, func(s *server, r request) { s.handleProbeCandidates(r) })
+	register("set_lang", true, func(s *server, r request) { s.handleSetLang(r) })
 }

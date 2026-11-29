@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -123,6 +124,14 @@ func (c *Core) probeVia(p probeViaParams) (Probed, error) {
 	}
 	f, err := c.hub.ProbeVia(target, via, p.Expected, p.Key)
 	if err != nil {
+		var changed *sshlink.HostKeyChangedError
+		if errors.As(err, &changed) {
+			return Probed{
+				HostKey:        changed.Seen,
+				Fingerprint:    sshlink.Fingerprint(changed.Seen),
+				HostKeyChanged: true,
+			}, nil
+		}
 		return Probed{}, err
 	}
 	token := sshlink.NewID()
@@ -134,5 +143,10 @@ func (c *Core) probeVia(p probeViaParams) (Probed, error) {
 		Summary:     f.Summary(),
 		Hostname:    f.Hostname,
 		Fingerprint: sshlink.Fingerprint(f.HostKey),
+		Home:        f.Home,
+		Claude:      f.Claude,
+		Agy:         f.Agy,
+		System:      f.System,
+		HostKey:     f.HostKey,
 	}, nil
 }

@@ -243,10 +243,10 @@ internal object ThirdParty {
             )
 
     /**
-     * zeta-ssh（仓根 client/cmd/zeta-ssh，Go）静态链接的 Go 标准库之外的模块：client/go.mod 里直接 require 的那些，版本相同
-     * （ThirdPartyTest 核对；标着 indirect 的没链接进 zeta-ssh，不列）。
+     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets no_mathtex 构建标签）在 [GO_MODULES]
+     * 之外额外静态链接的第三方模块（hub/go.mod 直接 require 且实际编进 Android 二进制的模块；wazero 因 no_mathtex 未链接）。
      */
-    val ZETA_SSH_MODULES: List<Component>
+    val ZETA_HUB_MODULES: List<Component>
         get() =
             listOf(
                 Component(
@@ -257,16 +257,6 @@ internal object ThirdParty {
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyXCryptoNote(),
                 ),
-            )
-
-    /**
-     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets no_mathtex 构建标签）在 [GO_MODULES] 与
-     * [ZETA_SSH_MODULES] 之外额外静态链接的第三方模块（hub/go.mod 直接 require 且实际编进 Android 二进制的模块；wazero 因
-     * no_mathtex 未链接）。
-     */
-    val ZETA_HUB_MODULES: List<Component>
-        get() =
-            listOf(
                 Component(
                     name = "golang.org/x/image",
                     version = "v0.48.0",
@@ -345,7 +335,7 @@ internal object ThirdParty {
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyGoStdNote(),
                 ),
-            ) + GO_MODULES + ZETA_SSH_MODULES + ZETA_HUB_MODULES
+            ) + GO_MODULES + ZETA_HUB_MODULES
 
     private val json = Json { ignoreUnknownKeys = true }
 

@@ -2,6 +2,9 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.hub.HubAssets
+import com.dzshzx.zeta.core.hub.HubInitConfig
+import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.removeTestDir
 import java.io.File
 import java.nio.file.Files
@@ -17,9 +20,11 @@ import org.junit.Test
 class DebianDirectMigrationTest {
     private lateinit var debianHome: File
     private lateinit var remoteHome: File
+    private lateinit var hubDir: File
+    private lateinit var assetsDir: File
     private lateinit var ownKey: SshKey
     private lateinit var keyStore: MemorySshKeyStore
-    private lateinit var links: SshLinks
+    private lateinit var hubClient: ZetaHubClient
     private lateinit var localShell: LinuxShell
 
     private class LocalBashShell(override val home: String) : LinuxShell {
@@ -40,6 +45,13 @@ class DebianDirectMigrationTest {
     fun setUp() {
         debianHome = Files.createTempDirectory("zeta-debian-home").toFile()
         remoteHome = Files.createTempDirectory("zeta-remote-home").toFile()
+        hubDir = Files.createTempDirectory("zeta-migration-hub").toFile()
+        assetsDir =
+            HubAssets.extract(
+                targetDir = File(hubDir, HubAssets.DIR_NAME),
+                stamp = "migration-test",
+                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
+            )
         File(remoteHome, ".local/bin/claude").apply {
             parentFile!!.mkdirs()
             writeText("#!/bin/sh\necho '2.1.400 (Claude Code)'\n")
@@ -47,22 +59,36 @@ class DebianDirectMigrationTest {
         }
         ownKey = SshKey.generate("zeta-own")
         keyStore = MemorySshKeyStore()
-        links =
-            SshLinks({ ownKey }, idleMs = 500, keyStore = keyStore) {
-                File(
-                    checkNotNull(System.getProperty("zeta.programs.zeta-ssh")) {
-                        "missing zeta.programs.zeta-ssh"
-                    },
-                )
-            }
+        hubClient =
+            ZetaHubClient(
+                ownKey = { ownKey },
+                keyStore = keyStore,
+                resolver = { listOf("127.0.0.1") },
+                initConfig = {
+                    HubInitConfig(
+                        dir = hubDir.path,
+                        device = "Migration-Test",
+                        lang = "zh-Hans",
+                        assetsDir = assetsDir.path,
+                        timeZone = "UTC",
+                        trackRunning = false,
+                    )
+                },
+                program = {
+                    File(
+                        checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
+                            "missing zeta.programs.zeta-hub"
+                        },
+                    )
+                },
+            )
         localShell = LocalBashShell(debianHome.path)
     }
 
     @After
     fun tearDown() {
-        links.close()
-        removeTestDir(debianHome)
-        removeTestDir(remoteHome)
+        runCatching { hubClient.shutdown() }
+        removeTestDir(debianHome, remoteHome, hubDir)
     }
 
     @Test
@@ -88,7 +114,7 @@ class DebianDirectMigrationTest {
                 .start()
                 .waitFor(),
         )
-        val parsed = links.parseKey(boxKey.readText()) as SshLinks.KeyParseResult.Ok
+        val parsed = hubClient.parseKey(boxKey.readText()) as KeyParseResult.Ok
         val server = TestSshServer(ownKey, remoteHome, authorizedFingerprint = parsed.fingerprint)
         try {
             val port = server.target.port
@@ -113,12 +139,12 @@ class DebianDirectMigrationTest {
                 )
 
             // 1. 配了 ProxyJump 必须明说转不了，密钥库保持为空
-            val proxy = DebianDirectMigration.probeWithShell(localShell, links, "jump-host")
+            val proxy = DebianDirectMigration.probeWithShell(localShell, hubClient, "jump-host")
             assertTrue(proxy.toString(), proxy is DebianDirectMigration.Outcome.UnsupportedProxy)
             assertTrue(keyStore.list().isEmpty())
 
             // 2. known_hosts 无记录时停下确认，绝不自动信任，也不存密钥
-            val unknown = DebianDirectMigration.probeWithShell(localShell, links, "direct-box")
+            val unknown = DebianDirectMigration.probeWithShell(localShell, hubClient, "direct-box")
             assertTrue(unknown.toString(), unknown is DebianDirectMigration.Outcome.ConfirmTrust)
             unknown as DebianDirectMigration.Outcome.ConfirmTrust
             assertFalse(unknown.mismatch)
@@ -128,7 +154,7 @@ class DebianDirectMigrationTest {
             // 3. known_hosts 指纹对不上时停下确认（mismatch=true），不存密钥
             val wrongPub = SshKey.generate().authorizedKey
             khFile.writeText("[127.0.0.1]:$port $wrongPub\n")
-            val mismatch = DebianDirectMigration.probeWithShell(localShell, links, "direct-box")
+            val mismatch = DebianDirectMigration.probeWithShell(localShell, hubClient, "direct-box")
             assertTrue(mismatch.toString(), mismatch is DebianDirectMigration.Outcome.ConfirmTrust)
             assertTrue((mismatch as DebianDirectMigration.Outcome.ConfirmTrust).mismatch)
             assertTrue(keyStore.list().isEmpty())
@@ -141,7 +167,7 @@ class DebianDirectMigrationTest {
             )
             assertTrue(khFile.readText().contains("|1|"))
 
-            val ok = DebianDirectMigration.probeWithShell(localShell, links, "direct-box")
+            val ok = DebianDirectMigration.probeWithShell(localShell, hubClient, "direct-box")
             assertTrue(ok.toString(), ok is DebianDirectMigration.Outcome.Ready)
             ok as DebianDirectMigration.Outcome.Ready
             assertEquals("zeta-test@127.0.0.1:$port", ok.resolvedTarget)

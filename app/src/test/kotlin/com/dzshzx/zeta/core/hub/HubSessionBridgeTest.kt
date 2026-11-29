@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.NoCore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSearchProgress
@@ -28,7 +27,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -177,7 +175,7 @@ class HubSessionBridgeTest {
                     hubProgram = { File(tempDir, "missing-hub-bin") },
                 )
                 .also(platforms::add)
-        return ConversationHub(platform).also { it.convLinks.connect = NoCore }
+        return ConversationHub(platform)
     }
 
     @Test
@@ -276,17 +274,15 @@ class HubSessionBridgeTest {
         hub.sessionList.attachHubBridge(bridge)
         assertTrue(hub.sessionList.hubDriven)
 
-        // 1. 首次刷新：拉到 host1 的两条会话，且 Kotlin 侧不建自己的 HelperServe 订阅
+        // 1. 首次刷新：拉到 host1 的两条会话
         hub.sessionList.refresh()
         awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) }
-        assertNull("中枢驱动时 Kotlin 侧不应持有直连 HelperServe", hub.sessionList.connection(host1.id))
         assertEquals(SessionSort.Replied, hub.sessionList.sort)
         assertEquals(listOf(s1, s2), hub.sessionList.sessions.map { it.id })
 
         // 2. 切全部设备：多设备会话汇聚到 SessionList
         hub.selectAllHosts()
         awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3) }
-        assertNull(hub.sessionList.connection(host2.id))
 
         // 3. 切排序 Created：s2（created=04:00）排在 s1（created=01:00）之前
         hub.sessionList.setSort(SessionSort.Created)

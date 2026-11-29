@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.core
 
-import com.dzshzx.zeta.core.ssh.SshLinks
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import kotlinx.serialization.json.JsonObject
@@ -31,10 +31,8 @@ interface HubPlatform {
     /** 这台机器自己的名字（手机是系统设置里的设备名），手机本机那台的显示名用它。 */
     val deviceName: String
 
-    /**
-     * Zeta 直连远程主机的 SSH（[SshLinks]），一个进程一份：随 APK 带的 Go 程序 zeta-ssh，用 Zeta 自己的密钥（第一次要时才进 Keystore 取）。
-     */
-    val sshLinks: SshLinks
+    /** SSH 密钥管理、主机探测、配置解析与连接回收入口（由 `zeta-hub` 实现）。 */
+    val ssh: SshBridge
 
     /** 追加给 Claude Code 的一句说明：对面是什么界面、怎样把图片给用户看。 */
     val clientHint: String

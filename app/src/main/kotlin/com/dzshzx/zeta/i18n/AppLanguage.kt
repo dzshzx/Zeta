@@ -6,7 +6,8 @@ import android.content.ComponentCallbacks
 import android.content.Context
 import android.content.res.Configuration
 import android.os.LocaleList
-import com.dzshzx.zeta.core.HelperServe
+import com.dzshzx.zeta.core.AndroidHubPlatform
+import com.dzshzx.zeta.ui.components.ProcessHub
 import kotlin.concurrent.thread
 
 /**
@@ -50,7 +51,13 @@ object AppLanguage {
         if (lang == UiLanguage.current) return
         UiLanguage.current = lang
         // 写连接可能卡在网络上，不占主线程
-        thread(name = "zeta-introduce", isDaemon = true) { HelperServe.introduceAll() }
+        thread(name = "zeta-introduce", isDaemon = true) { onLanguageChanged(lang) }
+    }
+
+    /** 语言变更后的通知钩子，默认同步给运行中的 `zeta-hub`；单元测试可替换。 */
+    @Volatile
+    internal var onLanguageChanged: (String) -> Unit = { lang ->
+        (ProcessHub.current?.platform as? AndroidHubPlatform)?.setHubLanguage(lang)
     }
 
     private fun manager(context: Context): LocaleManager =

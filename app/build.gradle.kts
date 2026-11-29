@@ -119,15 +119,13 @@ android {
         localeFilters += listOf("en", "b+zh+Hans")
     }
 
-    // 原生库安装时解到 nativeLibraryDir（AGP 默认不解、留在 APK 里直接映射）：zeta-ssh、zeta-hub 是应用要执行的程序，得是一个文件。
+    // 原生库安装时解到 nativeLibraryDir（AGP 默认不解、留在 APK 里直接映射）：zeta-hub 是应用要执行的程序，得是一个文件。
     // 它们已经去掉了调试信息，不再交给 NDK 的 strip
     packaging {
         jniLibs {
             useLegacyPackaging = true
             keepDebugSymbols +=
                 listOf(
-                    "**/libzeta_ssh.so",
-                    "**/libzeta_ssh_x86_64.so",
                     "**/libzeta_hub.so",
                     "**/libzeta_hub_x86_64.so",
                 )
@@ -150,10 +148,9 @@ android {
 }
 
 /**
- * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节（应用按内容哈希判断装没装，见
- * core/HelperProgram.kt）。在 go.mod 所在的 [module] 里编 [pkg]。在 Linux 一侧跑的（zeta-helper、claude-switch）编
- * linux 的 arm64、amd64 两份，输出 <outputDir>/<程序名>/linux-<架构>，作为 assets 打进包里，单元测试直接跑本机架构的那一份； 应用自己起的
- * zeta-ssh 编 android/arm64，当原生库打进包里，单元测试另编一份本机的。要有 PATH 上的 go。
+ * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。 在
+ * Linux 一侧跑的（zeta-helper、claude-switch）编 linux 的 arm64、amd64 两份，输出 <outputDir>/<程序名>/linux-<架构>， 作为
+ * assets 打进包里，单元测试直接跑本机架构的那一份；应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的。要有 PATH 上的 go。
  */
 @CacheableTask
 abstract class GoProgramTask : DefaultTask() {
@@ -264,36 +261,6 @@ val clientModule: Directory = rootProject.layout.projectDirectory.dir("client")
 val hubModule: Directory = rootProject.layout.projectDirectory.dir("hub")
 
 /**
- * 直连远程主机的 zeta-ssh（仓根 client/cmd/zeta-ssh，见 core/ssh/SshLinks.kt）：应用自己起它，所以编成 android/arm64、当原生库
- * lib/arm64-v8a/libzeta_ssh.so 打进包里，装好后在 nativeLibraryDir 里能执行（应用自己的数据目录不许执行程序）。 zetaSshHost
- * 编一份这台机器的，给单元测试起。源码是 client/ 模块，testdata 是指向 helper/ 的链接，不算。
- */
-fun GoProgramTask.configureZetaSsh(target: String, path: String, dir: String) {
-    pkg.set("./cmd/zeta-ssh")
-    module.set(clientModule)
-    sources.from(fileTree(clientModule) { exclude("testdata/**") })
-    targets.put(target, path)
-    outputDir.set(layout.buildDirectory.dir("generated/$dir"))
-    linkVars.set(emptyMap())
-    segmentAlign.set(65536)
-}
-
-val zetaSsh =
-    tasks.register<GoProgramTask>("zetaSsh") {
-        // 文件名同 SshLinks.LIBRARY；要是 lib*.so，安装时才会被解出来
-        configureZetaSsh("android/arm64", "arm64-v8a/libzeta_ssh.so", "zeta-ssh")
-    }
-
-// 测试版另带一份 x86_64 的，只给 x86_64 模拟器用（为什么、什么时候删见 SshLinks.EMULATOR_LIBRARY，文件名与它相同）：
-// linux/amd64 而不是 android/amd64，后者 Go 要求开 cgo；放 arm64-v8a/ 下是为了不让安装器把整个应用换成 x86_64。
-// 只接进 debug 变体，正式版的核对在下面 mergeReleaseNativeLibs 上。
-val zetaSshEmulatorLibrary = "libzeta_ssh_x86_64.so"
-val zetaSshEmulator =
-    tasks.register<GoProgramTask>("zetaSshEmulator") {
-        configureZetaSsh("linux/amd64", "arm64-v8a/$zetaSshEmulatorLibrary", "zeta-ssh-emulator")
-    }
-
-/**
  * Go 共用中枢子进程 zeta-hub（仓根 hub/cmd/zeta-hub，见 core/hub/ZetaHubClient.kt）：带 no_embed_assets 与
  * no_mathtex 构建标签，不内嵌 assets/gen 与 wazero/ratex.wasm（运行期直接读取从 APK assets 解出的外部目录）， 编成 android/arm64
  * 当原生库 lib/arm64-v8a/libzeta_hub.so 打进包里；测试版另编一份 linux/amd64 给 x86_64 模拟器用， zetaHubHost 编一份宿主机版给
@@ -326,36 +293,22 @@ val zetaHubEmulator =
         configureZetaHub("linux/amd64", "arm64-v8a/$zetaHubEmulatorLibrary", "zeta-hub-emulator")
     }
 
-// 正式版的原生库里要有 zeta-ssh 与 zeta-hub、不能有模拟器那两份：免得哪天把模拟器库误接进所有变体，带进正式版
+// 正式版的原生库里要有 zeta-hub、不能有模拟器那份：免得哪天把模拟器库误接进所有变体，带进正式版
 tasks
     .matching { it.name == "mergeReleaseNativeLibs" }
     .configureEach {
         // 配置缓存不收引用脚本对象的 doLast：用到的值先取到局部变量里
         val merged = outputs.files
-        val sshEmulator = zetaSshEmulatorLibrary
         val hubEmulator = zetaHubEmulatorLibrary
         doLast {
             val names = merged.asFileTree.files.map { it.name }.toSet()
-            check("libzeta_ssh.so" in names) {
-                "正式版的原生库里没有 libzeta_ssh.so：核对看错了地方，或者 zeta-ssh 没打进去（$names）"
-            }
             check("libzeta_hub.so" in names) {
                 "正式版的原生库里没有 libzeta_hub.so：核对看错了地方，或者 zeta-hub 没打进去（$names）"
-            }
-            check(sshEmulator !in names) {
-                "正式版的原生库里有 $sshEmulator：它只给测试版用（见 zetaSshEmulator）"
             }
             check(hubEmulator !in names) {
                 "正式版的原生库里有 $hubEmulator：它只给测试版用（见 zetaHubEmulator）"
             }
         }
-    }
-
-val zetaSshHost =
-    tasks.register<GoProgramTask>("zetaSshHost") {
-        val arch =
-            if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
-        configureZetaSsh("linux/$arch", "zeta-ssh", "zeta-ssh-host")
     }
 
 val zetaHubHost =
@@ -420,18 +373,8 @@ tasks.withType<Test>().configureEach {
             },
         )
     }
-    // zeta-ssh：直连的测试（SshLinksTest）起这台机器的那一份，路径经 zeta.programs.zeta-ssh 传进去
-    val zetaSshDir = zetaSshHost.flatMap { it.outputDir }
-    inputs
-        .dir(zetaSshDir)
-        .withPropertyName("zetaSshHost")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
-    jvmArgumentProviders.add(
-        CommandLineArgumentProvider {
-            listOf("-Dzeta.programs.zeta-ssh=" + zetaSshDir.get().asFile.resolve("zeta-ssh").path)
-        },
-    )
-    // zeta-hub：中枢子进程生命周期测试（ZetaHubClientTest）起宿主机版，路径经 zeta.programs.zeta-hub 传进去
+    // zeta-hub：中枢子进程测试（ZetaHubClientTest、DebianDirectMigrationTest 等）起宿主机版，路径经
+    // zeta.programs.zeta-hub 传进去
     val zetaHubDir = zetaHubHost.flatMap { it.outputDir }
     inputs
         .dir(zetaHubDir)
@@ -528,7 +471,6 @@ androidComponents {
         goPrograms.values.forEach {
             variant.sources.assets?.addGeneratedSourceDirectory(it, GoProgramTask::outputDir)
         }
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(zetaSsh, GoProgramTask::outputDir)
         variant.sources.jniLibs?.addGeneratedSourceDirectory(zetaHub, GoProgramTask::outputDir)
     }
     onVariants(selector().withBuildType("debug")) { variant ->
@@ -536,10 +478,6 @@ androidComponents {
         // 「Android 应用兼容性」（只对可调试的包），说每个库 16 KB 对齐「未知错误」。正式版照旧压缩：不弹这个提示，
         // 不压缩的 .so 又过不了发版核对的 zipalign -P 16（AGP 解出式打包不按 16 KB 对齐包里的偏移，见 tools/release/apk.go）
         variant.androidResources.noCompress.add("so")
-        variant.sources.jniLibs?.addGeneratedSourceDirectory(
-            zetaSshEmulator,
-            GoProgramTask::outputDir,
-        )
         variant.sources.jniLibs?.addGeneratedSourceDirectory(
             zetaHubEmulator,
             GoProgramTask::outputDir,

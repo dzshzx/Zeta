@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.HubPlatform
-import com.dzshzx.zeta.core.NoCore
 import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.PhoneSession
@@ -308,7 +307,7 @@ class HubConversationBridgeTest {
                 override fun dropPhones(kept: Set<PhoneSession>) = Unit
             }
 
-        val hub = ConversationHub(wrappedPlatform).also { it.convLinks.connect = NoCore }
+        val hub = ConversationHub(wrappedPlatform)
         hub.settings.remoteHosts = allHosts
         hub.settings.backend = host.id
         hub.settings.paneAll = false

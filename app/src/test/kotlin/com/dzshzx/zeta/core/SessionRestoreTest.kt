@@ -4,7 +4,6 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.shots.Fixtures.force
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -66,9 +65,9 @@ class SessionRestoreTest {
     fun branchForksInTheCore() {
         val hub = hub()
         val core = FakeCore().install(hub)
-        val source = Conversation(hub, "/workspace/claude", "s-old", "旧对话", historyFile = null)
+        hub.open(SessionSummary("s-old", "", "/workspace/claude", "旧对话", "", 0))
+        val source = hub.current
         val opened = core.next("conv.open").conv
-        hub.force("currentState", source)
         core.push(
             """{"type":"conv.items","conv":"$opened","full":true,"items":[""" +
                 """{"kind":"user","id":"u1","text":"你好","uuid":"uuid-1"},{"kind":"answer","id":"a1","text":"你好！"}]}""",
@@ -82,7 +81,6 @@ class SessionRestoreTest {
         val fork = core.next("conv.fork")
         assertEquals(opened, fork.conv)
         assertEquals("a1", fork.str("last"))
-        assertEquals("conv.close", core.next("conv.close").method)
     }
 
     @Test

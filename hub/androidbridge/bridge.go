@@ -127,8 +127,9 @@ type request struct {
 	Call   string          `json:"call,omitempty"`
 	Params json.RawMessage `json:"params,omitempty"`
 
-	// drop_key / parse_key / parse_ssh_config / probe_candidates
+	// drop_key / parse_key / parse_ssh_config / probe_candidates / set_lang
 	Key              string          `json:"key,omitempty"`
+	Lang             string          `json:"lang,omitempty"`
 	KeyText          string          `json:"key_text,omitempty"`
 	Passphrase       string          `json:"passphrase,omitempty"`
 	Data             []byte          `json:"data,omitempty"`
@@ -428,6 +429,13 @@ func (s *server) handleDropAll(r request) {
 	if links := s.currentLinks(); links != nil {
 		links.DropAll()
 	}
+	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
+}
+
+func (s *server) handleSetLang(r request) {
+	lang := cmp.Or(r.Lang, "zh-Hans")
+	i18n.SetLocaleFunc(func() string { return lang })
+	hostlink.IntroduceAll()
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 }
 

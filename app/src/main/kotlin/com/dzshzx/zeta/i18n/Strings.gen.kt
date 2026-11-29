@@ -15520,7 +15520,7 @@ object Strings {
     fun updateManifestBadSha(): String = catalog.say("updateManifestBadSha")
 
     /**
-     * 「zeta-ssh 无响应」
+     * 「zeta-hub 无响应」
      *
      * 检查远程主机连接时的问题：Zeta 自带的 SSH 程序没应答。
      */
@@ -15877,7 +15877,7 @@ object Strings {
     fun thirdPartyAgentUsageNote(): String = catalog.say("thirdPartyAgentUsageNote")
 
     /**
-     * 「Go 团队维护的加密库，zeta-ssh 与 zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_ssh.so 与 libzeta_hub.so。」
+     * 「Go 团队维护的加密库，zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_hub.so。」
      *
      * 开源许可页 golang.org/x/crypto 一条的说明。
      */
@@ -15954,7 +15954,7 @@ object Strings {
     fun thirdPartyGoStd(): String = catalog.say("thirdPartyGoStd")
 
     /**
-     * 「zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；直连远程主机的 zeta-ssh 与共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_ssh.so、libzeta_hub.so。都静态链接 Go 标准库和运行时。」
+     * 「zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。」
      *
      * 开源许可页 Go 标准库与运行时一条的说明。
      */

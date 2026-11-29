@@ -18,7 +18,6 @@ import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.exitsWithin
-import com.dzshzx.zeta.core.openCore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.time.ZoneId
@@ -255,32 +254,18 @@ internal object Diagnostics {
         }
     }
 
-    /** 经核心 `diag.tail` 批量取回这些文件的尾部：有现成 serve 连接就复用，否则只建一条临时连接依次读完再关。 */
+    /** 经核心 `diag.tail` 批量取回这些文件的尾部（由 `zeta-hub` 复用长连接转发）。 */
     private fun tails(
         hub: ConversationHub,
         backend: String,
         files: List<LogFile>,
     ): Map<LogFile, String> {
         if (files.isEmpty() || !hub.usable(backend)) return emptyMap()
-        val existing = hub.sessionList.connection(backend)
-        if (existing != null) return readTailsWith(existing, files)
-        val serve = runCatching { hub.openCore(backend) }.getOrNull() ?: return emptyMap()
-        return try {
-            readTailsWith(serve, files)
-        } finally {
-            serve.close()
-        }
-    }
-
-    private fun readTailsWith(
-        serve: com.dzshzx.zeta.core.HelperServe,
-        files: List<LogFile>,
-    ): Map<LogFile, String> {
         val out = LinkedHashMap<LogFile, String>(files.size)
         for (file in files) {
             val text =
-                runCatching { DiagCore.tail(serve, file.path, redact = true)?.text }.getOrNull()
-                    ?: continue
+                runCatching { DiagCore.tail(hub, backend, file.path, redact = true)?.text }
+                    .getOrNull() ?: continue
             out[file] = text
         }
         return out

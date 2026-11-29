@@ -1,11 +1,8 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.ui.pane.exportedMarkdown
-import com.dzshzx.zeta.ui.pane.searchHitOf
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -17,37 +14,12 @@ import org.junit.Test
 
 /**
  * 侧栏和图片读核心的单次方法（docs/core.md「存储与文件」）的结果：对着真的 `zeta-helper serve`（本机架构那份，装进临时 HOME），
- * 应用里那几个解析（[lookedUpSessions]、[exportedMarkdown]、[searchHitOf]）读得出核心答的、推的。
+ * 应用里那几个解析（[lookedUpSessions]、[exportedMarkdown]）读得出核心答的。
  */
 class CoreMethodsTest {
     private val dir = Files.createTempDirectory("zeta-core-methods").toFile().canonicalFile
 
-    private val shell =
-        object : LinuxShell {
-            override val home: String = dir.path
-
-            override fun start(command: String): Process =
-                ProcessBuilder("bash", "-c", command)
-                    .directory(dir)
-                    .apply {
-                        environment()["HOME"] = dir.path
-                        environment()[AppVariant.LINUX_NAME_ENV] = "zeta"
-                    }
-                    .start()
-
-            override fun kill(process: Process) = process.destroy()
-        }
-
-    private val pushed = LinkedBlockingQueue<JsonObject>()
-
-    private val serve =
-        HelperServe(
-            name = "test",
-            open = { HelperServe.open(shell, TestHelper.program(HelperProgram.ZETA_HELPER)) },
-            subscriptions = emptyList(),
-            onMessage = pushed::put,
-            onProblem = {},
-        )
+    private val serve = TestHelper.serve(dir)
 
     @After
     fun cleanup() {
@@ -97,12 +69,6 @@ class CoreMethodsTest {
         assertEquals("改过的名字", exported.title)
         assertTrue(exported.markdown.contains("找一找苹果"))
         assertTrue(exported.fileName, exported.fileName.endsWith(".md"))
-
-        val done = call("sessions.search", buildJsonObject { put("query", "苹果") }) as JsonObject
-        assertEquals(true, done.bool("complete"))
-        val hit = searchHitOf(checkNotNull(pushed.poll(20, TimeUnit.SECONDS)))
-        assertEquals(A, hit!!.first)
-        assertTrue(hit.second.contains("苹果"))
 
         val image =
             call(

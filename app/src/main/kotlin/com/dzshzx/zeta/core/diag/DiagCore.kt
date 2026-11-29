@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.diag
 
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.HelperServe
 import com.dzshzx.zeta.core.callCore
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -31,20 +30,6 @@ object DiagCore {
     ): List<LogFile> {
         val result = hub.callCore(backend, "diag.files", JsonObject(emptyMap()), timeoutMs)
         return parseFiles(result)
-    }
-
-    /** 读取设备 [backend] 上日志文件 [path] 的最后 64 KB；支持通过已有 [serve] 复用连接批量读取。 */
-    fun tail(
-        serve: HelperServe,
-        path: String,
-        redact: Boolean = true,
-        timeoutMs: Long = TIMEOUT_MS,
-    ): DiagTail? {
-        val params = buildJsonObject {
-            put("path", path)
-            put("redact", redact)
-        }
-        return parseTail(serve.call("diag.tail", params, timeoutMs))
     }
 
     /** 读取设备 [backend] 上日志文件 [path] 的最后 64 KB；失败抛异常。 */
