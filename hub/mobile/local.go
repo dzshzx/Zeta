@@ -23,20 +23,9 @@ type LocalEnvParams struct {
 	DisplayName string `json:"display_name,omitempty"`
 }
 
-// ToDebianConfig 转换为 client/hostlink.DebianConfig。
+// ToDebianConfig 转换为 client/hostlink.DebianConfig（两边字段逐一相同，只差 JSON 标签；hostlink 加了字段这里不跟着加就编译不过）。
 func (p LocalEnvParams) ToDebianConfig() hostlink.DebianConfig {
-	return hostlink.DebianConfig{
-		Rootfs:      p.Rootfs,
-		User:        p.User,
-		UID:         p.UID,
-		GID:         p.GID,
-		Home:        p.Home,
-		DefaultCwd:  p.DefaultCwd,
-		BusyBox:     p.BusyBox,
-		LinuxName:   p.LinuxName,
-		AndroidUser: p.AndroidUser,
-		DisplayName: p.DisplayName,
-	}
+	return hostlink.DebianConfig(p)
 }
 
 // LocalStatus 描述本机 Debian 环境的当前就绪状态。

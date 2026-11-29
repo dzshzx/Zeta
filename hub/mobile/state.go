@@ -133,7 +133,7 @@ type Chat struct {
 func (c *Core) state() State {
 	h := c.hub
 	locale := i18n.Locale()
-	st := State{Seq: c.seq, Backend: h.Backend(), Problem: h.Problem(), Devices: []Device{}, Sessions: []Session{}}
+	st := State{Seq: c.seq.Load(), Backend: h.Backend(), Problem: h.Problem(), Devices: []Device{}, Sessions: []Session{}}
 	if !h.AllHosts() {
 		st.Listed = h.Backend()
 	}
@@ -258,27 +258,19 @@ func fillAndroidChatFields(out *Chat, s chat.State) {
 		m := s.Mode
 		out.ConvMode = &m
 	}
-	if len(s.Commands) > 0 {
-		out.Commands = s.Commands
-	}
-	if len(s.Models) > 0 {
-		out.Models = s.Models
-	}
+	out.Commands, out.Models, out.RawQueued = s.Commands, s.Models, s.Queued // 都是 omitempty，空的不出现
 	if hasUsageData(s.Usage) {
 		u := s.Usage
 		out.RawUsage = &u
 	}
 	out.LastActivity = s.LastActivity
-	if len(s.Queued) > 0 {
-		out.RawQueued = s.Queued
-	}
 	out.Recalled = s.Recalled
 }
 
 func hasUsageData(u usage.Usage) bool {
 	return u.ContextTokens != nil || u.ContextWindow != nil || u.Model != "" ||
 		len(u.Turns) > 0 || u.Compactions > 0 || u.AppliedEffort != "" ||
-		u.Total.Total() > 0 || u.Total.Input > 0 || u.Total.Output > 0 || u.TotalCost != nil
+		u.Total.Total() > 0 || u.TotalCost != nil
 }
 
 // said 把条目里核心按种类码写的字（提示、工具结果）换成界面语言说的，Swift 一侧只管显示 text、result。改的是副本。

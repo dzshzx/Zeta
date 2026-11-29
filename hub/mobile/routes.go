@@ -39,11 +39,6 @@ func RegisteredMethods() []string {
 	return slices.Sorted(maps.Keys(routes))
 }
 
-// ForwardedPrefixes 返回允许经 core 方法透传给远端设备核心的方法前缀列表副本。
-func ForwardedPrefixes() []string {
-	return slices.Clone(forwarded)
-}
-
 // 方法表：每个领域在自己的文件里用 init 登记自己的方法（会话 sessions.go、设置 settings_*.go……），参数各自解，
 // 不往一个共用的 switch 和参数结构里加。方法名不能重复，重了在 init 时 panic，测试一跑就报。
 //
@@ -53,9 +48,12 @@ func ForwardedPrefixes() []string {
 //   - blocking：在调用方的线程上跑，可以等网络（Swift 在后台线程上调）；要碰中枢时自己 c.Do。
 var routes = map[string]route{}
 
+// convDo 是 inChat 的方法算出来、要对聊天页里的对话做的事。
+type convDo = func(ctx context.Context, conv *chat.Conversation) error
+
 type route struct {
 	loop     func(c *Core, raw json.RawMessage) (any, error)
-	chat     func(raw json.RawMessage) (func(ctx context.Context, conv *chat.Conversation) error, error)
+	chat     func(raw json.RawMessage) (convDo, error)
 	blocking func(c *Core, raw json.RawMessage) (any, error)
 	quiet    bool // 只读：跑完不算有变化（见 job.quiet）
 }
@@ -87,8 +85,8 @@ func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 }
 
 // inChat 登记一个对聊天页里的对话做的事：f 由参数算出要做的事，返回 nil 是什么都不做（比如空消息）。
-func inChat[P any](name string, f func(p P) (func(ctx context.Context, conv *chat.Conversation) error, error)) {
-	register(name, route{chat: func(raw json.RawMessage) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+func inChat[P any](name string, f func(p P) (convDo, error)) {
+	register(name, route{chat: func(raw json.RawMessage) (convDo, error) {
 		p, err := decode[P](raw)
 		if err != nil {
 			return nil, err
@@ -108,6 +106,19 @@ func blocking[P any](name string, f func(c *Core, p P) (any, error)) {
 	}})
 }
 
+// convBlocking 登记一个对聊天页里打开成的对话做的请求：在调用方线程上等结果，最多 timeout。
+func convBlocking[P any](name string, timeout time.Duration, f func(ctx context.Context, conv *chat.Conversation, p P) (any, error)) {
+	blocking(name, func(c *Core, p P) (any, error) {
+		conv, err := c.chatConv()
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+		return f(ctx, conv, p)
+	})
+}
+
 func decode[P any](raw json.RawMessage) (P, error) {
 	var p P
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -125,30 +136,28 @@ func (c *Core) dispatch(method string, raw json.RawMessage) (any, error) {
 	if !found {
 		return nil, fmt.Errorf("%w: %s", errUnknown, method)
 	}
-	switch {
-	case r.blocking != nil:
+	if r.blocking != nil {
 		return r.blocking(c, raw)
-	case r.chat != nil:
+	}
+	var result any
+	run := func() (any, error) { return r.loop(c, raw) }
+	if r.chat != nil {
 		do, err := r.chat(raw)
 		if err != nil || do == nil {
 			return ok, err
 		}
-		var result any = ok
-		if p := c.wait(func() { result, err = c.runChat(do) }, false); p != nil {
-			return nil, fmt.Errorf("internal panic: %v", p)
-		}
-		return result, err
+		result = ok // 核心已关、没跑成时也答 ok
+		run = func() (any, error) { return c.runChat(do) }
 	}
-	var result any
 	var err error
-	if p := c.wait(func() { result, err = r.loop(c, raw) }, r.quiet); p != nil {
+	if p := c.wait(func() { result, err = run() }, r.quiet); p != nil {
 		return nil, fmt.Errorf("internal panic: %v", p)
 	}
 	return result, err
 }
 
 // runChat 在后台对聊天页里的对话做 do（核心 goroutine 上调）。
-func (c *Core) runChat(do func(ctx context.Context, conv *chat.Conversation) error) (any, error) {
+func (c *Core) runChat(do convDo) (any, error) {
 	if c.hub.Chat() == nil || c.hub.Chat().Conv == nil {
 		return nil, locales.Err(locales.MobileChatNotOpen)
 	}

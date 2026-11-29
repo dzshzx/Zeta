@@ -148,12 +148,9 @@ func (m *composer) forgetDraftKeys(keys []string) (wait func()) {
 		if key == "" {
 			continue
 		}
-		if _, ok := b.records[key]; ok {
-			delete(b.records, key)
-			changed = true
-		}
-		delete(b.live, key)
-		delete(b.liveOn, key)
+		_, stored := b.records[key]
+		changed = changed || stored
+		b.forget(key)
 	}
 	if !changed {
 		return nil
@@ -169,17 +166,10 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 	if err != nil {
 		return DraftsReply{}, err
 	}
-	var (
-		wait  func()
-		reply DraftsReply
-	)
-	c.Do(func() {
-		m := c.comp()
+	return c.draftOp(func(m *composer) func() {
 		b := m.drafts()
 		if record.Empty() {
-			delete(b.records, p.Key)
-			delete(b.live, p.Key)
-			delete(b.liveOn, p.Key)
+			b.forget(p.Key)
 		} else {
 			b.records[p.Key] = record
 		}
@@ -187,13 +177,25 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 			m.text = record.Text
 			b.sig = m.signature()
 		}
-		wait = m.saveWithExtra(extra)
+		return m.saveWithExtra(extra)
+	}), nil
+}
+
+// draftOp 在核心 goroutine 上对输入栏的草稿簿做 change，等它定下的存盘（返回的 wait，可以是 nil）写完，答改完以后的草稿。
+func (c *Core) draftOp(change func(m *composer) (wait func())) DraftsReply {
+	var (
+		wait  func()
+		reply DraftsReply
+	)
+	c.Do(func() {
+		m := c.comp()
+		wait = change(m)
 		reply = m.draftsReply()
 	})
 	if wait != nil {
 		wait()
 	}
-	return reply, nil
+	return reply
 }
 
 func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, error) {
@@ -240,52 +242,32 @@ func buildDraftSavePayload(p draftSaveParams) (drafts.Draft, map[string][]byte, 
 }
 
 func (c *Core) rekeyDraftBlocking(p draftRekeyParams) (DraftsReply, error) {
-	var (
-		wait  func()
-		reply DraftsReply
-	)
-	c.Do(func() {
-		m := c.comp()
+	return c.draftOp(func(m *composer) (wait func()) {
 		b := m.drafts()
-		if p.From != "" && p.To != "" && p.From != p.To {
-			if rec, ok := b.records[p.From]; ok {
-				delete(b.records, p.From)
-				rec.Key = p.To
-				b.records[p.To] = rec
-				wait = m.save()
-			}
-			if snap, ok := b.live[p.From]; ok {
-				b.live[p.To] = snap
-				b.liveOn[p.To] = b.liveOn[p.From]
-				delete(b.live, p.From)
-				delete(b.liveOn, p.From)
-			}
-			if b.key == p.From {
-				b.key = p.To
-			}
+		if p.From == "" || p.To == "" || p.From == p.To {
+			return nil
 		}
-		reply = m.draftsReply()
-	})
-	if wait != nil {
-		wait()
-	}
-	return reply, nil
+		if rec, ok := b.records[p.From]; ok {
+			delete(b.records, p.From)
+			rec.Key = p.To
+			b.records[p.To] = rec
+			wait = m.save()
+		}
+		if snap, ok := b.live[p.From]; ok {
+			b.live[p.To] = snap
+			b.liveOn[p.To] = b.liveOn[p.From]
+			delete(b.live, p.From)
+			delete(b.liveOn, p.From)
+		}
+		if b.key == p.From {
+			b.key = p.To
+		}
+		return wait
+	}), nil
 }
 
 func (c *Core) forgetDraftsBlocking(keys []string) (DraftsReply, error) {
-	var (
-		wait  func()
-		reply DraftsReply
-	)
-	c.Do(func() {
-		m := c.comp()
-		wait = m.forgetDraftKeys(keys)
-		reply = m.draftsReply()
-	})
-	if wait != nil {
-		wait()
-	}
-	return reply, nil
+	return c.draftOp(func(m *composer) func() { return m.forgetDraftKeys(keys) }), nil
 }
 
 func (c *Core) uploadComposerFile(p composerUploadParams) (ComposerUploadReply, error) {

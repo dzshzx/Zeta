@@ -64,16 +64,9 @@ func init() {
 	})
 
 	blocking("bg.send", func(c *Core, p bgSendParams) (any, error) {
-		done := make(chan error, 1)
-		c.Do(func() {
-			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.Rules, p.Unattended, func(err error) {
-				done <- err
-			})
+		return c.await(func(done func(error)) {
+			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.Rules, p.Unattended, done)
 		})
-		if err := <-done; err != nil {
-			return nil, err
-		}
-		return ok, nil
 	})
 
 	reading("bg.list", func(c *Core, _ none) (any, error) {
@@ -86,25 +79,11 @@ func init() {
 	})
 
 	blocking("bg.stop", func(c *Core, p bgIDParams) (any, error) {
-		done := make(chan error, 1)
-		c.Do(func() {
-			c.hub.BackgroundStop(p.ConvID, func(err error) { done <- err })
-		})
-		if err := <-done; err != nil {
-			return nil, err
-		}
-		return ok, nil
+		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvID, done) })
 	})
 
 	blocking("bg.leave", func(c *Core, p bgIDParams) (any, error) {
-		done := make(chan error, 1)
-		c.Do(func() {
-			c.hub.BackgroundLeave(p.ConvID, func(err error) { done <- err })
-		})
-		if err := <-done; err != nil {
-			return nil, err
-		}
-		return ok, nil
+		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvID, done) })
 	})
 
 	blocking("bg.reply_prompt", func(c *Core, p bgReplyPromptParams) (any, error) {
@@ -112,14 +91,7 @@ func init() {
 		if err := json.Unmarshal(p.Reply, &r); err != nil {
 			return nil, fmt.Errorf("bad reply: %w", err)
 		}
-		done := make(chan error, 1)
-		c.Do(func() {
-			c.hub.BackgroundReplyPrompt(p.ConvID, p.RequestID, r, func(err error) { done <- err })
-		})
-		if err := <-done; err != nil {
-			return nil, err
-		}
-		return ok, nil
+		return c.await(func(done func(error)) { c.hub.BackgroundReplyPrompt(p.ConvID, p.RequestID, r, done) })
 	})
 }
 
