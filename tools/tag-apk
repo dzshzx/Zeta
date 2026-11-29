@@ -1,0 +1,50 @@
+#!/bin/bash
+# 按一个正式版 tag 的代码构建测试版（com.dzshzx.zeta.dev，调试密钥签名），缓存起来，在标准输出打印 APK 的路径。
+# 升级测试（tools/phone-tests/upgrade.sh）用它装「上一个正式版」：模拟器上只有测试版，正式版只在手机上且签名不同，
+# 两者不能互相覆盖安装，所以「上一个正式版」是那个 tag 的代码按测试版构建出来的包。
+# 用法：tools/tag-apk [vX.Y.Z]
+#   不给 tag 时取当前提交之前最近的正式版 tag（当前提交的祖先里版本号最大的，不算指向当前提交本身的那个）。
+# 缓存在 ${XDG_CACHE_HOME:-~/.cache}/zeta/tag-apk/<tag>.apk：tag 不会移动，同一个 tag 只编一次；产物不进 Git。
+# 构建在缓存目录下的临时工作树里做（git worktree，按 tag 检出），编完删掉工作树。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+latest_tag() {
+  git tag --merged HEAD --no-contains HEAD --sort=-v:refname --list 'v[0-9]*.[0-9]*.[0-9]*' |
+    grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1
+}
+
+tag=${1:-$(latest_tag)}
+[[ -n $tag ]] || { echo "当前提交之前没有正式版 tag" >&2; exit 1; }
+[[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "用法：tools/tag-apk [vX.Y.Z]（现在是 $tag）" >&2; exit 2; }
+git rev-parse -q --verify "refs/tags/$tag" >/dev/null || { echo "没有 tag $tag" >&2; exit 1; }
+
+cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta/tag-apk
+apk=$cache/$tag.apk
+if [[ -s $apk ]]; then
+  echo "$apk"
+  exit 0
+fi
+mkdir -p "$cache"
+tree=$cache/build-$tag
+cleanup() {
+  git -C "$root" worktree remove --force "$tree" 2>/dev/null || rm -rf "$tree"
+  git -C "$root" worktree prune
+}
+trap cleanup EXIT
+cleanup # 上次中途被打断留下的
+echo "按 $tag 构建测试版（临时工作树 $tree）" >&2
+git -C "$root" worktree add --detach --quiet "$tree" "$tag"
+# 用那个 tag 自己的构建脚本：构建方式跟着代码走。输出只留错误和结果行，交给标准错误，标准输出只打印路径
+"$tree/tools/gradle" --console=plain :app:assembleDebug 2>&1 |
+  grep -E '^e: |BUILD|FAILED|What went wrong|error:' -A3 | cut -c1-400 >&2 || true
+built=$tree/app/build/outputs/apk/debug/app-debug.apk
+[[ -s $built ]] || { echo "$tag 没构建出 $built" >&2; exit 1; }
+aapt2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1)
+[[ -n $aapt2 ]] || { echo "找不到 aapt2，核对不了包名" >&2; exit 1; }
+pkg=$("$aapt2" dump packagename "$built")
+[[ $pkg == com.dzshzx.zeta.dev ]] || { echo "$tag 构建出的是 $pkg 的包，不是测试版" >&2; exit 1; }
+cp "$built" "$apk.tmp"
+mv "$apk.tmp" "$apk"
+echo "$apk"
