@@ -225,6 +225,7 @@ func formProblem(f serverForm) string {
 	return ""
 }
 
+// envLines 是 text 里去掉首尾空白后不空的各行。
 func envLines(text string) []string {
 	var out []string
 	for _, l := range strings.Split(text, "\n") {

@@ -77,17 +77,11 @@ type task struct {
 	applied bool
 }
 
-func (s *task) result() (done bool, note string) {
+// state 是做完了没有、要告诉用户的一句和保存成功时存到哪（别的时候为空）。
+func (s *task) state() (done bool, note, saved string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.done, s.note
-}
-
-// savedPath 是保存成功时存到哪，别的时候为空。
-func (s *task) savedPath() string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.saved
+	return s.done, s.note, s.saved
 }
 
 // apply 在界面线程上把做完的结果用上，只做一次：复制的放上剪贴板，保存的记在 ch 里（右键菜单据此给「在文件夹中显示」）。
@@ -121,7 +115,12 @@ const (
 // export 是把图 im（认出的类型 mime）交出去时用的文件名，和取它原始数据的办法（阻塞，在后台调）。
 // 复制、保存、打开（start）和拖出去（Viewer.prepare）都照它交给 ImageFiles.Temp。
 func (ch *Chat) export(im items.Image, mime string) (name string, fetch func() ([]byte, error)) {
-	return sessionproto.ImageFileName(imageRef(im), mime, time.Now()), ch.fetcher(im)
+	return exportName(im, mime), ch.fetcher(im)
+}
+
+// exportName 是图 im（认出的类型 mime）交出去时用的文件名，不碰聊天条目，后台也能调。
+func exportName(im items.Image, mime string) string {
+	return sessionproto.ImageFileName(imageRef(im), mime, time.Now())
 }
 
 // start 在后台对图 im（缓存键 key，认出的类型 mime）做 act，做完让窗口重画。Files 没给时保存、打开什么也不做（调用方不给这两项）。

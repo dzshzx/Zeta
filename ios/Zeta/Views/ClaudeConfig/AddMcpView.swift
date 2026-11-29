@@ -60,10 +60,6 @@ struct AddMcpView: View {
 
     private var trimmedName: String { name.trimmingCharacters(in: .whitespaces) }
 
-    private var envLines: [String] {
-        env.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-    }
-
     /// 表单还差什么；没问题时为空。
     private var missing: String {
         if trimmedName.wholeMatch(of: /[A-Za-z0-9_-]{1,64}/) == nil {
@@ -75,7 +71,7 @@ struct AddMcpView: View {
         if type == "stdio", command.trimmingCharacters(in: .whitespaces).isEmpty {
             return String(localized: "请输入要运行的命令")
         }
-        if envLines.contains(where: { $0.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*=.*/) == nil }) {
+        if env.nonEmptyLines.contains(where: { $0.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*=.*/) == nil }) {
             return String(localized: "环境变量每行一条，格式为 KEY=VALUE")
         }
         return ""
@@ -88,7 +84,7 @@ struct AddMcpView: View {
         let params: [String: any Sendable]
         if type == "stdio" {
             var vars: [String: String] = [:]
-            for line in envLines {
+            for line in env.nonEmptyLines {
                 let parts = line.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
                 vars[String(parts[0])] = parts.count > 1 ? String(parts[1]) : ""
             }

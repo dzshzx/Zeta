@@ -178,7 +178,7 @@ func (ch *Chat) keepLoaded(im items.Image, data []byte, mime string) {
 	if files == nil || mime == "" {
 		return
 	}
-	name, _ := ch.export(im, mime)
+	name := exportName(im, mime)
 	if _, err := files.Temp(im.CacheKey(), name, func() ([]byte, error) { return data, nil }); err != nil {
 		log.Printf("chat: 看大图的图片没写进临时文件：%v", err)
 	}
