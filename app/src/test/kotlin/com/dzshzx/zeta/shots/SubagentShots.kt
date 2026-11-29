@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.SubagentMeta
 import com.dzshzx.zeta.core.conv.SubagentState
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.SubagentOwner
@@ -221,7 +222,10 @@ class SubagentShots : ShotTest() {
                 AnswerItem("a1", "已经交给子代理在后台看，结果出来我再汇总。", streaming = false),
             ),
         )
-        shoot("subagent-chat-step", prepare = { onNodeWithText("已完成 2 个步骤").performClick() }) {
+        shoot(
+            "subagent-chat-step",
+            prepare = { onNodeWithText(Strings.chatStepsDone(2)).performClick() },
+        ) {
             ChatScreen(
                 hub = hub,
                 onOpenPane = {},

@@ -293,10 +293,8 @@ func receive(t *testing.T, ch <-chan struct{}, what string) {
 // 搜索能取消：同一个客户端发来新的搜索时上一个停下（照样答汇总，complete 为假）；客户端断开时正在跑的停下。
 // 读不完的记录（endlessRecord）里搜索只会因为被取消停下：时限改长，个数限成 1 个，让命中的那次搜索不去读它。
 func TestSessionsSearchCancels(t *testing.T) {
-	oldTime, oldLimit := searchTime, searchLimit
-	searchTime, searchLimit = time.Minute, 1
-	t.Cleanup(func() { searchTime, searchLimit = oldTime, oldLimit })
 	e := testEnv(t)
+	e.searchTime, e.searchLimit = time.Minute, 1
 	// 往管道里写会更新它的修改时刻：命中的那份摆到将来，排在它前面
 	age(t, writeSession(t, e, sessionB, "说说天气"), -time.Hour)
 	opened, closed := endlessRecord(t, e.root+"/-w/"+sessionA+".jsonl")

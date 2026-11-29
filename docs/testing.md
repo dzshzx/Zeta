@@ -65,6 +65,18 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 ### 常用专项回归脚本
 - **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。把设备自己的回环 sshd（`127.0.0.1:8022`）当远程主机的脚本只在模拟器上跑（`remote-host.sh`、`remote-direct.sh`、`remote-network-change.sh` 整个脚本，`handoff-external.sh`、`handoff-wrapped.sh`、`end-external.sh` 的远程主机那一段），`lib.sh` 的回环辅助函数在手机上直接退出：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。手机上的远程链路用真实主机验（`remote-latency.sh` 的 `LATENCY_ALIAS`）。
 - **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
+- **zeta-hub 子进程重启**：`tools/phone-tests/hub-restart.sh`（假 Claude 一轮进行中经 root 按进程号 `kill -9` 子进程，核对自动重启、对话接着能用、退出记录进了诊断日志和诊断页）。
+
+### 成套验收
+- 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [项目名…]`，只在模拟器上跑。不给项目名时按顺序跑全部：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-restart`（子进程被杀后恢复）、`upgrade`（升级测试）；给了名字只跑那几项，失败后单独重跑用。
+- 测试版只构建一次，各项经 `tools/phone-run --no-build` 排队；不在第一个失败处停，脚本不存在的项记为失败。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，各项完整输出在同目录的 `<项目名>.log`），有失败时退出码为 1。
+- 成套验收的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-tests/local-chat.sh`（真机出口核对用它）。
+- 各项之间不串：`phone-run` 在脚本开跑前在设备上放一个记号（`ZETA_RUN_MARK`），`lib.sh` 的 `find_log` 默认只认比它新的托管日志。托管目录不随 `vd stop` 删掉，前面各项留下的、已经答过的日志不会被后面的脚本当成自己的。
+
+### 升级测试
+- 用法：`tools/tag-apk && ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/upgrade.sh`，只在模拟器上跑。动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）时跑它。
+- 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时工作树里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让脚本从别的 tag 升级。
+- 脚本把测试版的 `shared_prefs`、`files/hub`、`files/drafts` 挪到一边，以测试版自己的身份按旧版本的存法放进测试数据，冷启动旧版本确认它认得，再覆盖安装当前构建，逐类核对新位置（`files/hub/zeta.json`、`zeta_drafts.json`、`drafts/`、核心的置顶）和界面上的草稿、常用指令列表；当前构建有一次性迁移时，轮询中任何一次看到完成标记已写而数据不在新位置都算失败。收尾挪回原来的数据，删掉测试会话，换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
 - **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。

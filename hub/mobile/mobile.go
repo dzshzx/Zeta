@@ -338,11 +338,41 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 	return panicked
 }
 
+// errClosed 是核心已经关掉、方法等不到结果时答的。
+var errClosed = errors.New("core closed")
+
 // await 在核心 goroutine 上调 start，等它交给 done 的结果：成了答 ok。给中枢里带完成回调的方法用（blocking 路由里调）。
+// done 的结果经核心 goroutine 回来，核心关掉以后不会再有：start 没排上、或者等结果时核心关了，答 errClosed；start 里 panic 答那次 panic。
 func (c *Core) await(start func(done func(error))) (any, error) {
 	ch := make(chan error, 1)
-	c.Do(func() { start(func(err error) { ch <- err }) })
-	if err := <-ch; err != nil {
+	started := false
+	panicked := c.wait(func() {
+		started = true
+		start(func(err error) {
+			select {
+			case ch <- err:
+			default: // 只认第一次
+			}
+		})
+	}, false)
+	if panicked != nil {
+		return nil, fmt.Errorf("internal panic: %v", panicked)
+	}
+	if !started {
+		return nil, errClosed
+	}
+	var err error
+	select {
+	case err = <-ch:
+	case <-c.loopDone:
+		// 核心 goroutine 收工前交来的结果照用
+		select {
+		case err = <-ch:
+		default:
+			err = errClosed
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
 	return ok, nil
@@ -406,6 +436,8 @@ type (
 		Cwd     string `json:"cwd,omitempty"`
 		Title   string `json:"title,omitempty"`
 		Harness string `json:"harness,omitempty"`
+		// Key 只给 new：接回核心里这个还没有会话号的对话（见 hub.ReopenChat）
+		Key string `json:"key,omitempty"`
 	}
 	earlierParams struct {
 		Rest bool `json:"rest,omitempty"`
@@ -492,6 +524,10 @@ func init() {
 	})
 	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
+		if p.Key != "" && p.Backend != "" {
+			c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
+			return ok, nil
+		}
 		if p.Backend == "" || c.hub.UseBackend(p.Backend) {
 			c.hub.NewChatIn(p.Cwd)
 		}

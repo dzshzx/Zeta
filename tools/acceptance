@@ -1,0 +1,94 @@
+#!/bin/bash
+# 成套验收：在模拟器上逐项跑设备脚本，不在第一个失败处停，全部跑完列出每项的结果、用时和产物目录；有失败时退出码是 1。
+# 用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [项目名…]
+#   不给项目名时跑全部；给了只跑这几项（名字见下表，失败后单独重跑用）。
+# 测试版只构建一次，各项经 tools/phone-run --no-build 排队使用模拟器，占用者名取调用方的 ZETA_PHONE_OWNER。
+# 升级测试先经 tools/tag-apk 准备上一个正式版的测试版包（有缓存就不重编）。
+# 项目对应的脚本不存在时这一项算失败（缺输入不算通过），照样跑后面的。
+# 每项的完整输出在 build/acceptance/<时间>/<项目名>.log，汇总在同目录的 summary.txt。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+
+# 项目名、说明、脚本（按这个顺序跑）
+items=(
+  "local-chat|本机 Debian 对话|tools/phone-tests/fake-claude.sh"
+  "remote-host|经 Debian 连远程主机|tools/phone-tests/remote-host.sh"
+  "remote-direct|直连远程主机|tools/phone-tests/remote-direct.sh"
+  "remote-network-change|中途换网络|tools/phone-tests/remote-network-change.sh"
+  "handoff-external|和终端交接|tools/phone-tests/handoff-external.sh"
+  "hub-restart|子进程被杀后恢复|tools/phone-tests/hub-restart.sh"
+  "upgrade|升级测试|tools/phone-tests/upgrade.sh"
+)
+names=()
+for it in "${items[@]}"; do names+=("${it%%|*}"); done
+
+usage() {
+  echo "用法：ZETA_PHONE_OWNER=<任务名> tools/acceptance [项目名…]；项目名：${names[*]}" >&2
+  exit 2
+}
+[[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "成套验收只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
+for a in "$@"; do
+  case $a in -h | --help) usage ;; esac
+  [[ " ${names[*]} " == *" $a "* ]] || { echo "没有项目 $a" >&2; usage; }
+done
+selected=()
+for it in "${items[@]}"; do
+  if (($# == 0)) || [[ " $* " == *" ${it%%|*} "* ]]; then selected+=("$it"); fi
+done
+
+out=$root/build/acceptance/$(date +%Y%m%d-%H%M%S)
+mkdir -p "$out"
+start_all=$SECONDS
+declare -A result=() took=() artifacts=()
+
+echo "成套验收：${#selected[@]} 项，记录在 $out"
+echo "== 构建测试版（只构建一次）"
+build_ok=1
+if ! tools/gradle -q --console=plain :app:assembleDebug >"$out/build.log" 2>&1; then
+  build_ok=''
+  tail -n 30 "$out/build.log"
+fi
+
+for it in "${selected[@]}"; do
+  IFS='|' read -r name title script <<<"$it"
+  log=$out/$name.log
+  t0=$SECONDS
+  echo
+  echo "== $name（$title）"
+  if [[ -z $build_ok ]]; then
+    result[$name]="失败：测试版没构建成（见 build.log）"
+  elif [[ ! -f $script ]]; then
+    result[$name]="失败：没有脚本 $script"
+    echo "${result[$name]}" | tee "$log"
+  elif [[ $name == upgrade ]] && ! tools/tag-apk >"$log" 2>&1; then
+    result[$name]="失败：没准备好上一个正式版的测试版包（见 $name.log）"
+    tail -n 20 "$log"
+  else
+    rc=0
+    tools/phone-run --no-build "$script" 2>&1 | tee -a "$log" || rc=${PIPESTATUS[0]}
+    case $rc in
+      0) result[$name]=通过 ;;
+      124) result[$name]="失败：超时" ;;
+      75) result[$name]="失败：排队超时，没拿到模拟器" ;;
+      *) result[$name]="失败：退出码 $rc" ;;
+    esac
+    artifacts[$name]=$(sed -n 's/^产物目录：\([^（]*\).*/\1/p' "$log" | tail -n 1)
+  fi
+  took[$name]=$((SECONDS - t0))
+done
+
+failed=0
+for it in "${selected[@]}"; do
+  [[ ${result[${it%%|*}]} == 通过 ]] || failed=$((failed + 1))
+done
+{
+  echo "成套验收结果（$(date '+%F %T')，提交 $(git rev-parse --short HEAD)，共用时 $((SECONDS - start_all)) 秒）"
+  printf '%-22s %-18s %-40s %6s  %s\n' 项目 说明 结果 用时 产物目录
+  for it in "${selected[@]}"; do
+    IFS='|' read -r name title _ <<<"$it"
+    printf '%-22s %-18s %-40s %5ss  %s\n' "$name" "$title" "${result[$name]}" "${took[$name]}" "${artifacts[$name]:-$out/$name.log}"
+  done
+  echo "通过 $((${#selected[@]} - failed)) 项，失败 $failed 项"
+} | tee "$out/summary.txt"
+((failed == 0))

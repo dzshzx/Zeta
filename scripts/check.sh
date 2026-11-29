@@ -71,9 +71,16 @@ scripts/format.sh --lint
 # 全量（ZETA_GATE_FULL=1）不用缓存，全部重跑。
 go_test_count=()
 [[ ${ZETA_GATE_FULL:-} == 1 ]] && go_test_count=(-count=1)
-# check_go_module <目录> [系统...]：系统是这个模块的程序发给哪些系统，默认 linux。vet、staticcheck、测试按本机跑；
+# check_go_module [-race] <目录> [系统...]：系统是这个模块的程序发给哪些系统，默认 linux。vet、staticcheck、测试按本机跑；
 # 每个系统各核对一遍依赖清单（各系统链接的模块要和清单一样），linux 以外的再按它跑一遍 vet 和 staticcheck（gate_go_goos）。
+# -race：测试开竞态检测（要 cgo 和本机的 C 编译器，缺了 go test 自己报错）。给 helper、client、hub 开：核心、连接和中枢的
+# 并发代码都在这三个模块里，数据竞争只有它查得出。
 check_go_module() {
+  local race=()
+  if [[ $1 == -race ]]; then
+    race=(-race)
+    shift
+  fi
   local dir=$1 goos go_root unformatted
   shift
   [[ $# -gt 0 ]] || set -- linux
@@ -90,7 +97,7 @@ check_go_module() {
     gate_go_run "$STATICCHECK" ./...
     # go vet 已整体跑过。-timeout：一个包的测试 3 分钟没跑完就当挂住，失败并打出各 goroutine 的栈（正常最慢的包约 25 秒；
     # 默认的 10 分钟太长，一个不会来的事件等一分钟超时、攒上五六个，检查就悄悄多出五分钟还照样算通过）
-    gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./...
+    gate_test_tmpdir "$go_root/bin/go" test "${race[@]}" "${go_test_count[@]}" -timeout=3m -vet=off ./...
     gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
     for goos in "$@"; do
       [[ $goos == linux ]] || gate_go_goos "$goos"
@@ -99,17 +106,17 @@ check_go_module() {
   )
   gate_no_marker 'gocognit:ignore' "$dir/*.go"
 }
-check_go_module helper
+check_go_module -race helper
 # helper/go.mod 的 tool：单独编进 APK 的程序（claude-switch），它们链接的模块另有一份清单，不算 zeta-helper 的依赖
 (cd helper && gate_go_deps go-tools-allowlist.txt tool)
 check_go_module tools/release
 check_go_module tools/vdisplay
 # 客户端共用的 SSH 与主机连接，中枢和桌面版链接它（go.mod 的 replace），所以排在前面；手机和 Linux 主机上的 zeta-ssh 也用它
-check_go_module client linux windows
+check_go_module -race client linux windows
 # 先放好中枢要嵌进程序的 zeta-helper、claude-switch 和脚本（见 hub/scripts/assets.sh），桌面版和 iOS 版都带它们
 hub/scripts/assets.sh
 # 客户端共用的中枢（桌面版和 iOS 版的核心），桌面版链接它
-check_go_module hub linux windows
+check_go_module -race hub linux windows
 check_go_module windows windows
 
 # 文字表（docs/i18n.md）：mygo 的核对只把解析不了、占位对不上算错，英文缺了某句只警告、界面显示中文，这里警告也算失败；

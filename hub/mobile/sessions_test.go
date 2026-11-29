@@ -5,8 +5,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // addDevice 加一台假设备，推上 list 这些会话，答设备编号。
@@ -137,5 +140,41 @@ func TestActivityAndAlerts(t *testing.T) {
 	}
 	if st = call[State](t, c, "state", nil); len(st.Side.Alerts) != 0 {
 		t.Fatalf("交出去以后还在 %+v", st.Side.Alerts)
+	}
+}
+
+// 删会话：草稿等核心删成了才清，清完存好盘才收尾；核心不让删的（正在进行）草稿留着。
+func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
+	for _, key := range []string{"s1", "s2"} {
+		call[DraftsReply](t, c, "drafts.save", map[string]any{"key": key, "text": "没发的 " + key})
+	}
+	keys := func(list []drafts.Draft) []string {
+		var out []string
+		for _, r := range list {
+			out = append(out, r.Key)
+		}
+		slices.Sort(out)
+		return out
+	}
+	d.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	answer := make(chan struct{})
+	d.OnSessions = func(string, hubtest.Call) { <-answer }
+	call[map[string]bool](t, c, "delete", map[string]any{"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}}})
+	if got := keys(call[DraftsReply](t, c, "drafts.list", nil).Drafts); !slices.Equal(got, []string{"s1", "s2"}) {
+		t.Fatalf("核心还没答，草稿已经是 %v", got)
+	}
+	close(answer)
+	var failed string
+	until(t, c, changed, func() bool { failed = c.sidebar.failed; return failed != "" })
+	// 报原因排在草稿存盘之后：这时盘上已经只剩 s1 的
+	var store *settings.Drafts
+	c.Do(func() { store = c.comp().drafts().store })
+	if got := keys(store.Load()); !slices.Equal(got, []string{"s1"}) {
+		t.Errorf("盘上的草稿 %v", got)
+	}
+	if got := keys(call[DraftsReply](t, c, "drafts.list", nil).Drafts); !slices.Equal(got, []string{"s1"}) {
+		t.Errorf("草稿 %v", got)
 	}
 }
