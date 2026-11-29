@@ -20,7 +20,7 @@ import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.i18n.Strings
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -194,7 +194,6 @@ class HubConversationBridge(
     private val clientProvider: () -> ZetaHubClient,
 ) : ConversationHubBridge {
     private val main = MainHandler()
-    private val bindLock = Any()
     private val mapLock = Any()
     private val openLock = Any()
 
@@ -202,14 +201,11 @@ class HubConversationBridge(
         Thread(r, "zeta-hub-conv").apply { isDaemon = true }
     }
 
-    @Volatile private var boundClient: ZetaHubClient? = null
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val generation = AtomicLong(0L)
 
-    // 以下字段仅在主线程读写，避免崩溃重启前的旧增量覆盖恢复后的全量快照
-    private var appliedGeneration = -1L
-    private var appliedSeq = -1L
+    private val patchOrder = HubPatchOrder()
 
     // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪
     private val convById = ConcurrentHashMap<String, Conversation>()
@@ -231,8 +227,6 @@ class HubConversationBridge(
             sendMcpReply = ::sendMcpReply,
         )
 
-    private val deltaListener: (HubDelta) -> Unit = ::onDelta
-    private val eventListener: (HubEvent) -> Unit = ::onEvent
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
@@ -251,21 +245,11 @@ class HubConversationBridge(
             }
         }
 
+    private val binding =
+        HubClientBinding(closed, clientProvider, childObserver, ::onDelta, ::onEvent)
+
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) {
-        synchronized(bindLock) {
-            if (closed.get() || boundClient === client) return
-            boundClient?.let { old ->
-                old.removeDeltaListener(deltaListener)
-                old.removeEventListener(eventListener)
-                old.removeObserver(childObserver)
-            }
-            boundClient = client
-            client.addDeltaListener(deltaListener)
-            client.addEventListener(eventListener)
-            client.addObserver(childObserver)
-        }
-    }
+    fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */
     fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
@@ -640,35 +624,35 @@ class HubConversationBridge(
     }
 
     override fun syncPhoneConfig() {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         val params = phoneBridge.buildSetConfigParams()
         submitRpc { runCatching { client.call("phone.set_config", params) } }
     }
 
     override fun syncLocalEnv(env: LocalEnvSpec) {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         val params = HubConvParams.localEnvParams(env)
         submitRpc { runCatching { client.call("local.set_env", params) } }
     }
 
     override fun clearLocalEnv() {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         submitRpc { runCatching { client.call("local.clear_env") } }
     }
 
     override fun dropDebianConversations() {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         submitRpc { runCatching { client.call("local.drop_conversations") } }
     }
 
     override fun syncSharedFolders(folders: List<SharedFolderSpec>) {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         val params = HubConvParams.sharedFoldersParams(folders)
         submitRpc { runCatching { client.call("local.set_shared_folders", params) } }
     }
 
     override fun syncTimeZone(timeZone: String) {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         submitRpc {
             runCatching {
                 client.call("local.set_timezone", buildJsonObject { put("timezone", timeZone) })
@@ -678,14 +662,7 @@ class HubConversationBridge(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        synchronized(bindLock) {
-            boundClient?.let { client ->
-                client.removeDeltaListener(deltaListener)
-                client.removeEventListener(eventListener)
-                client.removeObserver(childObserver)
-            }
-            boundClient = null
-        }
+        binding.unbind()
         signalCurrentReady()
         rpcExecutor.shutdownNow()
     }
@@ -717,10 +694,7 @@ class HubConversationBridge(
     }
 
     private fun applyOnMain(gen: Long, seq: Long, patch: HubChatPatch) {
-        if (closed.get() || gen < appliedGeneration) return
-        if (gen == appliedGeneration && !patch.full && seq > 0L && seq < appliedSeq) return
-        appliedGeneration = gen
-        if (seq > 0L) appliedSeq = seq
+        if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
         val chat = patch.chat ?: return
         val target = resolveCurrentTarget(chat) ?: return
         if (chat.convId.isNotEmpty()) {
@@ -738,7 +712,7 @@ class HubConversationBridge(
     }
 
     private fun refreshWatchedExtras(target: Conversation) {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         if (watchedTasks.isEmpty() && watchedSubagents.isEmpty()) return
         val tasks = watchedTasks.toList()
         val agents = watchedSubagents.toList()
@@ -830,7 +804,7 @@ class HubConversationBridge(
     // ---- 恢复与辅助 ----
 
     private fun recoverActiveConversations() {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         val target = activeChatTarget ?: hub.current
         val sid = target.sessionId
         if (!sid.isNullOrEmpty()) {
@@ -873,7 +847,7 @@ class HubConversationBridge(
     }
 
     private fun sendMcpReply(convId: String, requestId: String, response: JsonElement) {
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         val params = buildJsonObject {
             if (convId.isNotEmpty()) put("conv_id", convId)
             put("request_id", requestId)
@@ -1039,15 +1013,7 @@ class HubConversationBridge(
     }
 
     private fun ensureReadyClient(): ZetaHubClient? {
-        val client =
-            runCatching(clientProvider).getOrElse { err ->
-                DiagLog.warn(
-                    DiagTopic.App,
-                    "获取 zeta-hub 客户端失败：${err.message ?: err.javaClass.simpleName}",
-                )
-                return null
-            }
-        bindClient(client)
+        val client = binding.obtain() ?: return null
         if (initialSynced.compareAndSet(false, true)) {
             val snapshot = runCatching {
                 client.stateSnapshot()

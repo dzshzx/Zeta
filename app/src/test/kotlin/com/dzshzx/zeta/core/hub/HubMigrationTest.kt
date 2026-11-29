@@ -22,8 +22,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedPrefStore
 import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.int
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.of
@@ -34,6 +33,7 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.ui.settings.restoreBackup
 import java.io.File
@@ -68,25 +68,13 @@ class HubMigrationTest {
     private val clients = mutableListOf<ZetaHubClient>()
     private val platforms = mutableListOf<AndroidHubPlatform>()
 
-    private fun hubBinary(): File =
-        File(
-            checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
-                "测试任务没有传 zeta.programs.zeta-hub（见 app/build.gradle.kts）"
-            },
-        )
-
     private fun prefs(): SharedPrefStore = SharedPrefStore(app, Settings.FILE)
 
     @Before
     fun setUp() {
         tempDir = Files.createTempDirectory("zeta-hub-migration-test").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir =
-            HubAssets.extract(
-                targetDir = File(tempDir, HubAssets.DIR_NAME),
-                stamp = "migration-test-stamp",
-                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
-            )
+        assetsDir = fakeHubAssets(tempDir, "migration-test-stamp")
         key = SshKey.generate("zeta-migration-test")
         PromptStore.reload(app)
         ScheduleStore.reload(app)

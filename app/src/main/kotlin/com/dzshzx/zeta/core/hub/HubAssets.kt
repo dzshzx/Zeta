@@ -4,9 +4,6 @@ import android.content.Context
 import com.dzshzx.zeta.BuildConfig
 import java.io.File
 import java.io.InputStream
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
-import java.util.UUID
 
 /**
  * 把 APK `assets/` 中供 `zeta-hub` 使用的外部资产（`zeta-helper`、`claude-switch` 双架构二进制与托管脚本
@@ -61,12 +58,9 @@ object HubAssets {
             }
             for (name in validated) {
                 val dest = File(targetDir, name)
-                openAsset(name).use { input -> writeAtomically(dest, input) }
+                openAsset(name).use { input -> writeFileAtomic(dest) { out -> input.copyTo(out) } }
             }
-            writeAtomically(
-                File(targetDir, STAMP_FILE),
-                stamp.toByteArray(Charsets.UTF_8).inputStream(),
-            )
+            writeFileAtomic(File(targetDir, STAMP_FILE), stamp.toByteArray(Charsets.UTF_8))
             return targetDir
         }
     }
@@ -104,36 +98,5 @@ object HubAssets {
             "invalid asset name: $raw"
         }
         return normalized
-    }
-
-    private fun writeAtomically(dest: File, input: InputStream) {
-        val parent = dest.parentFile ?: error("missing parent dir for ${dest.path}")
-        if (!parent.exists() && !parent.mkdirs()) {
-            error("failed to create asset parent dir: ${parent.path}")
-        }
-        val tmp = File(parent, ".${dest.name}.tmp.${UUID.randomUUID()}")
-        try {
-            tmp.outputStream().use { out ->
-                input.copyTo(out)
-                out.flush()
-            }
-            moveReplacing(tmp, dest)
-        } finally {
-            if (tmp.exists()) tmp.delete()
-        }
-    }
-
-    private fun moveReplacing(source: File, target: File) {
-        runCatching {
-            Files.move(
-                source.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        }
-            .onFailure {
-                Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-            }
     }
 }

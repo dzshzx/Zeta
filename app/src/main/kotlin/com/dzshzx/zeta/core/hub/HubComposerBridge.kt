@@ -16,8 +16,8 @@ import com.dzshzx.zeta.core.cleanName
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.str
 import java.io.File
 import java.io.FileOutputStream
 import java.io.InputStream
@@ -97,12 +97,10 @@ class HubComposerBridge(
     private val clientProvider: () -> ZetaHubClient,
 ) : ComposerHubBridge {
     private val main = MainHandler()
-    private val bindLock = Any()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-composer").apply { isDaemon = true }
     }
 
-    @Volatile private var boundClient: ZetaHubClient? = null
     private val initialSynced = AtomicBoolean(false)
     private val legacyPromptsChecked = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
@@ -112,7 +110,6 @@ class HubComposerBridge(
     override val observedPrompts: List<SavedPrompt>
         get() = promptsState
 
-    private val deltaListener: (HubDelta) -> Unit = ::onDelta
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
@@ -129,19 +126,10 @@ class HubComposerBridge(
             }
         }
 
+    private val binding = HubClientBinding(closed, clientProvider, childObserver, ::onDelta)
+
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) {
-        synchronized(bindLock) {
-            if (closed.get() || boundClient === client) return
-            boundClient?.let { old ->
-                old.removeDeltaListener(deltaListener)
-                old.removeObserver(childObserver)
-            }
-            boundClient = client
-            client.addDeltaListener(deltaListener)
-            client.addObserver(childObserver)
-        }
-    }
+    fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 等待已排队的草稿 RPC 任务执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -202,7 +190,7 @@ class HubComposerBridge(
 
     override fun readDraftImage(id: String): ByteArray? {
         if (id.isEmpty() || closed.get()) return null
-        val client = safeClient() ?: return null
+        val client = binding.obtain() ?: return null
         val params = buildJsonObject { put("id", id) }
         return runCatching {
             val raw = client.call("drafts.image", params).jsonObject
@@ -214,12 +202,12 @@ class HubComposerBridge(
 
     override fun flushDrafts(timeoutMs: Long) {
         flush(timeoutMs)
-        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val client = binding.running ?: return
         runCatching { client.call("composer.flush", timeoutMs = timeoutMs) }
     }
 
     override fun loadPrompts(): List<SavedPrompt> {
-        val client = safeClient() ?: return promptsState
+        val client = binding.obtain() ?: return promptsState
         val loaded = runCatching {
             HubComposerDecoder.decodePrompts(client.call("prompts").jsonObject)
         }
@@ -237,7 +225,7 @@ class HubComposerBridge(
         text: String,
         dedupe: Boolean,
     ): Result<List<SavedPrompt>> {
-        val client = safeClient() ?: return Result.failure(HubException("zeta-hub unavailable"))
+        val client = binding.obtain() ?: return Result.failure(HubException("zeta-hub unavailable"))
         val params = buildJsonObject {
             put("name", name)
             put("text", text)
@@ -252,7 +240,7 @@ class HubComposerBridge(
     }
 
     override fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>> {
-        val client = safeClient() ?: return Result.failure(HubException("zeta-hub unavailable"))
+        val client = binding.obtain() ?: return Result.failure(HubException("zeta-hub unavailable"))
         val params = buildJsonObject {
             put("id", id)
             put("name", name)
@@ -267,7 +255,7 @@ class HubComposerBridge(
     }
 
     override fun removePrompt(id: String): List<SavedPrompt> {
-        val client = safeClient() ?: return promptsState
+        val client = binding.obtain() ?: return promptsState
         val params = buildJsonObject { put("id", id) }
         return runCatching {
             val list =
@@ -279,7 +267,7 @@ class HubComposerBridge(
     }
 
     override fun movePrompt(id: String, delta: Int): List<SavedPrompt> {
-        val client = safeClient() ?: return promptsState
+        val client = binding.obtain() ?: return promptsState
         val params = buildJsonObject {
             put("id", id)
             put("delta", delta)
@@ -294,7 +282,7 @@ class HubComposerBridge(
     }
 
     override fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt> {
-        val client = safeClient() ?: return promptsState
+        val client = binding.obtain() ?: return promptsState
         val params = HubComposerDecoder.encodeReplacePromptsParams(list)
         return runCatching {
             val updated =
@@ -311,7 +299,7 @@ class HubComposerBridge(
         limit: Long,
         open: () -> InputStream?,
     ): Uploads.Copied {
-        val client = safeClient() ?: return Uploads.Copied(null)
+        val client = binding.obtain() ?: return Uploads.Copied(null)
         val staged = stageStreamToTempFile(name, limit, open)
         if (staged.tooLarge) return Uploads.Copied(null, tooLarge = true)
         val file = staged.file ?: return Uploads.Copied(null)
@@ -334,7 +322,7 @@ class HubComposerBridge(
     }
 
     override fun uploadBytes(backend: String, name: String, bytes: ByteArray): String? {
-        val client = safeClient() ?: return null
+        val client = binding.obtain() ?: return null
         val params = buildJsonObject {
             put("backend", backend)
             put("name", Uploads.cleanName(name))
@@ -350,7 +338,7 @@ class HubComposerBridge(
 
     override fun removeUpload(backend: String, path: String) {
         if (path.isEmpty() || closed.get()) return
-        val client = safeClient() ?: return
+        val client = binding.obtain() ?: return
         val params = buildJsonObject {
             put("backend", backend)
             put("path", path)
@@ -360,7 +348,7 @@ class HubComposerBridge(
 
     override fun checkPaths(backend: String, paths: List<String>): List<PathKind> {
         if (paths.isEmpty()) return emptyList()
-        val client = safeClient() ?: return List(paths.size) { PathKind.Unknown }
+        val client = binding.obtain() ?: return List(paths.size) { PathKind.Unknown }
         val params = buildJsonObject {
             put("backend", backend)
             putJsonArray("paths") { paths.forEach { add(JsonPrimitive(it)) } }
@@ -375,13 +363,7 @@ class HubComposerBridge(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        synchronized(bindLock) {
-            boundClient?.let { client ->
-                client.removeDeltaListener(deltaListener)
-                client.removeObserver(childObserver)
-            }
-            boundClient = null
-        }
+        binding.unbind()
         rpcExecutor.shutdownNow()
     }
 
@@ -400,7 +382,7 @@ class HubComposerBridge(
     }
 
     private fun recoverFromHub() {
-        val client = safeClient() ?: return
+        val client = binding.obtain() ?: return
         runCatching {
             val raw = client.call("drafts.list").jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
@@ -439,25 +421,13 @@ class HubComposerBridge(
         runCatching {
             rpcExecutor.execute {
                 if (closed.get()) return@execute
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 runCatching { block(client) }
                     .onFailure { err ->
                         DiagLog.warn(DiagTopic.App, "zeta-hub 草稿操作失败：${err.message}")
                     }
             }
         }
-    }
-
-    private fun safeClient(): ZetaHubClient? {
-        if (closed.get()) return null
-        val client =
-            runCatching(clientProvider)
-                .onFailure { err ->
-                    DiagLog.warn(DiagTopic.App, "获取 zeta-hub 客户端失败：${err.message}")
-                }
-                .getOrNull() ?: return null
-        bindClient(client)
-        return client
     }
 
     private class StagedFile(val file: File?, val tooLarge: Boolean = false)

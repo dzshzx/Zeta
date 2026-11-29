@@ -14,9 +14,9 @@ import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.relayModel
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
@@ -119,7 +119,6 @@ class HubAccountsBridge(
     private val clientProvider: () -> ZetaHubClient,
 ) : AccountsHubBridge {
     private val main = MainHandler()
-    private val bindLock = Any()
     private val deltaLock = ReentrantLock()
     private val deltaCondition = deltaLock.newCondition()
     private val deltaEpoch = AtomicLong(0L)
@@ -134,8 +133,6 @@ class HubAccountsBridge(
     private val relayExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-relays").apply { isDaemon = true }
     }
-
-    @Volatile private var boundClient: ZetaHubClient? = null
 
     private val deltaListener: (HubDelta) -> Unit = {
         if (!closed.get()) {
@@ -153,19 +150,10 @@ class HubAccountsBridge(
             }
         }
 
+    private val binding = HubClientBinding(closed, clientProvider, childObserver, deltaListener)
+
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) {
-        synchronized(bindLock) {
-            if (closed.get() || boundClient === client) return
-            boundClient?.let { old ->
-                old.removeDeltaListener(deltaListener)
-                old.removeObserver(childObserver)
-            }
-            boundClient = client
-            client.addDeltaListener(deltaListener)
-            client.addObserver(childObserver)
-        }
-    }
+    fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 等待已排队的账号与中转 RPC 执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -190,7 +178,7 @@ class HubAccountsBridge(
         }
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient()
+                val client = binding.obtain()
                 if (client == null) {
                     main.post { then(null) }
                     return@execute
@@ -354,13 +342,7 @@ class HubAccountsBridge(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         notifyDeltaSignal()
-        synchronized(bindLock) {
-            boundClient?.let { client ->
-                client.removeDeltaListener(deltaListener)
-                client.removeObserver(childObserver)
-            }
-            boundClient = null
-        }
+        binding.unbind()
         rpcExecutor.shutdownNow()
         relayExecutor.shutdownNow()
     }
@@ -376,7 +358,7 @@ class HubAccountsBridge(
         if (closed.get()) return
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 runCatching { client.call(method, params) }
                     .onFailure { err ->
                         DiagLog.warn(
@@ -402,7 +384,7 @@ class HubAccountsBridge(
         draft: RelayDraft,
         create: Boolean,
     ): String? {
-        val client = safeClient() ?: return Strings.coreNoLinuxEnv()
+        val client = binding.obtain() ?: return Strings.coreNoLinuxEnv()
         val editName = if (create) "" else draft.name.trim()
         return runCatching {
                 client.call(
@@ -447,7 +429,7 @@ class HubAccountsBridge(
     }
 
     private fun runRemoveRelay(target: AccountTarget, name: String): String? {
-        val client = safeClient() ?: return Strings.coreNoLinuxEnv()
+        val client = binding.obtain() ?: return Strings.coreNoLinuxEnv()
         return runCatching {
                 client.call(
                     "relay.remove",
@@ -494,7 +476,7 @@ class HubAccountsBridge(
         draft: RelayDraft,
         existingRelay: Boolean,
     ): Result<List<RelayModel>> {
-        val client = safeClient() ?: return Result.failure(ServeError(Strings.coreNoLinuxEnv()))
+        val client = binding.obtain() ?: return Result.failure(ServeError(Strings.coreNoLinuxEnv()))
         val editName = if (existingRelay) draft.name.trim() else ""
         return runCatching {
             client.call(
@@ -563,7 +545,7 @@ class HubAccountsBridge(
 
     private fun drainSyncWatched() {
         try {
-            val client = boundClient ?: return
+            val client = binding.client ?: return
             for (target in activeTargets()) {
                 val patch = fetchPatch(client, target) ?: continue
                 main.post { applyPatch(target, patch) }
@@ -574,7 +556,7 @@ class HubAccountsBridge(
     }
 
     private fun recoverWatched() {
-        val client = safeClient() ?: return
+        val client = binding.obtain() ?: return
         for (target in activeTargets()) {
             runCatching { client.call("accounts.open", targetParams(target)) }
             val patch = fetchPatch(client, target) ?: continue
@@ -595,18 +577,6 @@ class HubAccountsBridge(
         if (closed.get() || target.backend !in hub.backends) return
         hub.accounts(target.backend, target.harness).applyHubPatch(patch)
         hub.quota(target.backend, target.harness).applyHubPatch(patch)
-    }
-
-    private fun safeClient(): ZetaHubClient? {
-        if (closed.get()) return null
-        val client =
-            runCatching(clientProvider)
-                .onFailure { err ->
-                    DiagLog.warn(DiagTopic.App, "获取 zeta-hub 客户端失败：${err.message}")
-                }
-                .getOrNull() ?: return null
-        bindClient(client)
-        return client
     }
 
     private fun targetParams(target: AccountTarget): JsonObject = buildJsonObject {

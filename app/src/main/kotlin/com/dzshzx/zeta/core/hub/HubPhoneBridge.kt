@@ -7,7 +7,7 @@ import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneTools
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
