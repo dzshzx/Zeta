@@ -95,6 +95,13 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 	if h.showing(s.Backend, s.ID) && s.ID != "" {
 		return
 	}
+	// 后台已经开着它（比如 zeta-hub 重启后按核心推来的忙闲先接回了）：换到聊天窗格，不在核心里另开一份
+	if bg := h.findBackgroundBySession(s.Backend, s.ID); bg != nil && bg.Conv != nil {
+		h.CloseChat()
+		delete(h.bg, bg.ConvID)
+		h.chat = &Chat{Backend: s.Backend, Session: s, Conv: bg.Conv}
+		return
+	}
 	h.open(&Chat{Backend: s.Backend, Session: s},
 		chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(s.Backend, s.Harness)}, false)
 }
