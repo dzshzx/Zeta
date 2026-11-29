@@ -31,6 +31,8 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagScripts
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.diag.HubExit
+import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
@@ -70,6 +72,8 @@ private sealed interface DiagPage {
     data object Log : DiagPage
 
     data class File(val backend: String, val file: LogFile) : DiagPage
+
+    data class HubExitDetail(val exit: HubExit) : DiagPage
 }
 
 /**
@@ -90,6 +94,7 @@ internal fun DiagnosticsScreen(
     tailLoader: suspend (String, LogFile) -> String? = { backend, file ->
         withContext(Dispatchers.IO) { Diagnostics.tail(hub, backend, file) }
     },
+    hubExitLog: HubExitLog = HubExitLog.shared,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -116,6 +121,8 @@ internal fun DiagnosticsScreen(
 
     val revision by DiagLog.revision.collectAsState()
     val entries = remember(revision) { DiagLog.entries() }
+    val hubRevision by hubExitLog.revision.collectAsState()
+    val hubExits = remember(hubRevision) { hubExitLog.snapshot() }
     val snapshot = rememberPermissionSnapshot()
     var page by remember { mutableStateOf<DiagPage?>(null) }
     var exporting by remember { mutableStateOf(false) }
@@ -166,6 +173,7 @@ internal fun DiagnosticsScreen(
         },
     ) {
         item(key = "log") { RunLogGroup(entries) { page = DiagPage.Log } }
+        item(key = "hub") { HubExitsGroup(hubExits) { page = DiagPage.HubExitDetail(it) } }
         item(key = "environment") { EnvironmentGroup(hub, probe, probing) }
         item(key = "permissions") { PermissionsGroup(snapshot, hub) }
         item(key = "assistant") { AssistantDiagnosticsGroup(reloads) }
@@ -212,6 +220,7 @@ internal fun DiagnosticsScreen(
     SlideInPage(page, onBack = { page = null }) { shown ->
         when (shown) {
             DiagPage.Log -> DiagLogPage(entries = entries, onBack = { page = null })
+            is DiagPage.HubExitDetail -> HubExitPage(shown.exit, onBack = { page = null })
             is DiagPage.File ->
                 LogTailPage(
                     shown.file,

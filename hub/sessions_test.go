@@ -78,7 +78,7 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 	// 删除：列表马上去掉；没删成时重读那台的列表
 	f.devices.SessionCalls()
 	f.devices.SessionsErr = nil
-	f.hub.Delete([]hostlink.Session{find(f.hub, "s3")}, failed)
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s3")}, nil, failed)
 	if find(f.hub, "s3").ID != "" {
 		t.Errorf("删了还在：%+v", f.hub.Sessions())
 	}
@@ -87,7 +87,7 @@ func TestRenameArchiveAndDeleteGoThroughTheCore(t *testing.T) {
 	}
 	opened := f.devices.Opened(f.id)
 	f.devices.SessionsErr = map[string]error{"sessions.delete": errors.New("没有权限")}
-	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, failed)
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, nil, failed)
 	if f.devices.Opened(f.id) != opened+1 || failures[len(failures)-1] != "没有权限" {
 		t.Errorf("没删成：订阅 %d 次，原因 %q", f.devices.Opened(f.id), failures)
 	}
@@ -110,7 +110,7 @@ func TestOperationsOnTheOpenChat(t *testing.T) {
 	}
 
 	// 删开着的：核心删成了，聊天窗格关掉它（放开），进程由核心结束
-	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, fail)
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, nil, fail)
 	if f.hub.Chat() != nil {
 		t.Error("删了还开着")
 	}
@@ -138,7 +138,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
 	opened := f.devices.Opened(f.id)
 	var why error
-	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s3")}, func(err error) { why = err })
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s3")}, nil, func(err error) { why = err })
 	if !errors.Is(why, ErrActive) || why.Error() != "1 项操作失败：对话正在进行，请结束后再删除" {
 		t.Errorf("原因 %v", why)
 	}
@@ -154,7 +154,7 @@ func TestDeletingAnActiveSessionIsRefusedByTheCore(t *testing.T) {
 	// 核心说已经没有的算删成了
 	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession)}
 	why = nil
-	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, func(err error) { why = err })
+	f.hub.Delete([]hostlink.Session{{Backend: f.id, ID: "s1"}}, nil, func(err error) { why = err })
 	if why != nil || f.hub.Chat() != nil {
 		t.Errorf("已经没有的：%v，开着 %v", why, f.hub.Chat() != nil)
 	}
@@ -167,7 +167,7 @@ func TestFailedDeletesRewatchEachDeviceOnce(t *testing.T) {
 	f.devices.SessionsErr = map[string]error{"sessions.delete": errors.New("没有权限")}
 	opened := f.devices.Opened(f.id)
 	var why error
-	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s2"), find(f.hub, "s3")}, func(err error) { why = err })
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s2"), find(f.hub, "s3")}, nil, func(err error) { why = err })
 	if why == nil || why.Error() != "3 项操作失败：没有权限" || f.devices.Opened(f.id) != opened+1 {
 		t.Errorf("原因 %v，重订 %d 次", why, f.devices.Opened(f.id)-opened)
 	}
@@ -503,5 +503,32 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("迟到的命中回调阻塞了")
+	}
+}
+
+// 删成了的（连同核心说已经没有的）交给 gone，核心不让删的不交；gone 给的存盘等完了才收尾（报原因）。一个都没删成时不叫 gone。
+func TestDeleteHandsOverWhatIsGone(t *testing.T) {
+	f := newChatFixture(t)
+	f.listed()
+	f.devices.ErrBySession = map[string]error{
+		"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive),
+		"s2": hubtest.Refuse("没有这个会话", sessionproto.CodeNoSession),
+	}
+	var order []string
+	gone := func(deleted []hostlink.Session) func() {
+		got := ids(deleted)
+		slices.Sort(got)
+		order = append(order, "gone "+strings.Join(got, ","))
+		return func() { order = append(order, "saved") }
+	}
+	failed := func(error) { order = append(order, "failed") }
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1"), find(f.hub, "s2"), find(f.hub, "s3")}, gone, failed)
+	if want := []string{"gone s2,s3", "saved", "failed"}; !slices.Equal(order, want) {
+		t.Errorf("先后 %v，应当 %v", order, want)
+	}
+	order = nil
+	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, gone, failed)
+	if want := []string{"failed"}; !slices.Equal(order, want) {
+		t.Errorf("一个都没删成时 %v，应当 %v", order, want)
 	}
 }

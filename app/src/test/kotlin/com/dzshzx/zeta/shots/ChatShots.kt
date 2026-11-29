@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.voice.ReadAloud
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,7 +29,7 @@ class ChatShots : ShotTest() {
     fun conversation() {
         val hub = Fixtures.readyHub(app)
         hub.showChat("改 README 的构建命令", oneTurn)
-        shoot("chat", prepare = { onNodeWithText("已完成 3 个步骤").performClick() }) {
+        shoot("chat", prepare = { onNodeWithText(Strings.chatStepsDone(3)).performClick() }) {
             ChatScreen(
                 hub = hub,
                 onOpenPane = {},
@@ -44,7 +45,10 @@ class ChatShots : ShotTest() {
     fun moreMenu() {
         val hub = Fixtures.readyHub(app)
         hub.showChat("改 README 的构建命令", oneTurn)
-        shoot("chat-more-menu", prepare = { onNodeWithContentDescription("更多").performClick() }) {
+        shoot(
+            "chat-more-menu",
+            prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
+        ) {
             ChatScreen(
                 hub = hub,
                 onOpenPane = {},
@@ -64,8 +68,8 @@ class ChatShots : ShotTest() {
         shoot(
             "chat-end-confirm",
             prepare = {
-                tapNode(onNodeWithContentDescription("更多"))
-                tap("结束对话")
+                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
+                tap(Strings.chatEndChat())
             },
         ) {
             ChatScreen(
@@ -86,9 +90,9 @@ class ChatShots : ShotTest() {
         shoot(
             "chat-end-confirm-idle",
             prepare = {
-                tapNode(onNodeWithContentDescription("更多"))
-                tap("结束对话")
-                onNodeWithText("结束会停止对应的", substring = true).assertExists()
+                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
+                tap(Strings.chatEndChat())
+                onNodeWithText(Strings.chatEndSummaryIdle()).assertExists()
             },
         ) {
             ChatScreen(
@@ -152,7 +156,7 @@ class ChatShots : ShotTest() {
         hub.showChat("会话互通", peerTurns)
         shoot(
             "chat-peer-open",
-            prepare = { onNodeWithText("来自会话 dotfiles-3c").performClick() },
+            prepare = { onNodeWithText(Strings.chatFromSession("dotfiles-3c")).performClick() },
         ) {
             ChatScreen(
                 hub = hub,

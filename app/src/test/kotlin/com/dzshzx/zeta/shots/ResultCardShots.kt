@@ -22,6 +22,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.alerts
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.phone
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.ZetaAccessibilityService
 import com.dzshzx.zeta.shots.Fixtures.force
@@ -86,7 +87,7 @@ class ResultCardShots : ShotTest() {
         present(text) { dismissed++ }
         val idle = ResultCardPolicy.idleDismissMs(text)
         advance(idle - 1_000)
-        compose.onNodeWithText("已完成").performTouchInput {
+        compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             down(center)
             up()
         }
@@ -100,12 +101,12 @@ class ResultCardShots : ShotTest() {
     fun swipeDownDismisses() {
         var dismissed = 0
         present("计算器打开了。") { dismissed++ }
-        compose.onNodeWithText("已完成").performTouchInput {
+        compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 30.dp.toPx(), durationMillis = 600)
         }
         advance(500)
         assertEquals("拖一点点就松手：弹回去", 0, dismissed)
-        compose.onNodeWithText("已完成").performTouchInput {
+        compose.onNodeWithText(Strings.overlayPhaseFinished()).performTouchInput {
             swipeDown(startY = centerY, endY = centerY + 240.dp.toPx(), durationMillis = 300)
         }
         advance(500)
@@ -117,7 +118,7 @@ class ResultCardShots : ShotTest() {
         var dismissed = 0
         var opened = 0
         present("计算器打开了。", onOpen = { opened++ }) { dismissed++ }
-        compose.onNodeWithText("回到对话").performClick()
+        compose.onNodeWithText(Strings.overlayBackToConversation()).performClick()
         advance(100)
         assertEquals(1, opened)
         assertEquals("回到对话后卡片收起", 1, dismissed)
@@ -127,7 +128,7 @@ class ResultCardShots : ShotTest() {
     fun doneDismisses() {
         var dismissed = 0
         present("计算器打开了。") { dismissed++ }
-        compose.onNodeWithText("完成").performClick()
+        compose.onNodeWithText(Strings.commonDone()).performClick()
         advance(100)
         assertEquals(1, dismissed)
     }

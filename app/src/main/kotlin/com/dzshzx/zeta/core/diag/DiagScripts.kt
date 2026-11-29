@@ -91,18 +91,20 @@ object DiagScripts {
 object DiagBundle {
     /**
      * [info] 环境与权限，[log] 运行日志，[logcat] 本应用的 logcat，[tails] 所选设备各日志文件的尾部（键是
-     * [LogFile]，值是内容）。同名的文件加序号区分。
+     * [LogFile]，值是内容），[hubExits] 是 `zeta-hub` 子进程的退出记录（空时不放）。同名的文件加序号区分。
      */
     fun files(
         info: String,
         log: String,
         logcat: String,
         tails: Map<LogFile, String>,
+        hubExits: String = "",
     ): Map<String, String> {
         val out = LinkedHashMap<String, String>()
         out["info.txt"] = info
         out["zeta-log.txt"] = log
         out["logcat.txt"] = logcat
+        if (hubExits.isNotEmpty()) out["hub-exits.txt"] = hubExits
         for ((file, text) in tails) {
             val dir = entryDir(file)
             val base =

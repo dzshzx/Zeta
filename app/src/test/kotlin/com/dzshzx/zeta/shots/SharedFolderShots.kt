@@ -3,6 +3,7 @@ package com.dzshzx.zeta.shots
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.SharedFolder
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.setup.SharedFoldersScreen
 import org.junit.Test
 
@@ -19,7 +20,10 @@ class SharedFolderShots : ShotTest() {
     @Test
     fun addDialog() {
         val hub = Fixtures.readyHub(app)
-        shoot("shared-folder-add", prepare = { onNodeWithText("添加共享文件夹").performClick() }) {
+        shoot(
+            "shared-folder-add",
+            prepare = { onNodeWithText(Strings.setupSharedAdd()).performClick() },
+        ) {
             SharedFoldersScreen(hub = hub, onBack = {})
         }
     }

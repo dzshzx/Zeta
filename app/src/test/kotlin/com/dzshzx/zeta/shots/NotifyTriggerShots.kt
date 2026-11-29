@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.TimeWindow
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.TaskRun
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.settings.NotifyTriggerScreen
 import java.time.LocalTime
@@ -29,7 +30,7 @@ class NotifyTriggerShots : ShotTest() {
             NotifyRules.recordFire(
                     NotifyRule(
                         id = "r1",
-                        name = "快递取件提醒",
+                        name = "取件码记进待办",
                         packageName = "com.example.express",
                         appLabel = "快递助手",
                         keywords = listOf("取件码", "驿站"),
@@ -74,7 +75,7 @@ class NotifyTriggerShots : ShotTest() {
     fun editor() {
         val hub = Fixtures.readyHub(app)
         seed()
-        shoot("notify-trigger-editor", prepare = { onNodeWithText("快递取件提醒").performClick() }) {
+        shoot("notify-trigger-editor", prepare = { onNodeWithText("取件码记进待办").performClick() }) {
             NotifyTriggerScreen(
                 hub = hub,
                 backend = Backends.LOCAL,
@@ -103,7 +104,7 @@ class NotifyTriggerShots : ShotTest() {
         shoot(
             name,
             prepare = {
-                onNodeWithText("快递取件提醒").performClick()
+                onNodeWithText("取件码记进待办").performClick()
                 // 等编辑页滑进来再划，不然这一下落在动画里划不动；要的几行在 LazyColumn 里还没组合，不能 scrollIntoView。
                 // 慢慢划半屏，不带惯性，停在中段
                 mainClock.advanceTimeBy(600)
@@ -164,7 +165,7 @@ class NotifyTriggerShots : ShotTest() {
         shoot(
             "notify-trigger-only-on-change",
             prepare = {
-                onNodeWithText("快递取件提醒").performClick()
+                onNodeWithText("取件码记进待办").performClick()
                 repeat(4) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
@@ -201,7 +202,7 @@ class NotifyTriggerShots : ShotTest() {
             "notify-trigger-apps-search",
             prepare = {
                 openPicker()
-                onNodeWithText("搜索应用名或包名").performClick()
+                onNodeWithText(Strings.notifySearchApps()).performClick()
                 mainClock.advanceTimeBy(600)
                 waitForIdle()
                 onNode(hasSetTextAction() and isFocused()).performTextInput("com.example")
@@ -217,10 +218,10 @@ class NotifyTriggerShots : ShotTest() {
     }
 
     private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.openPicker() {
-        onNodeWithText("快递取件提醒").performClick()
+        onNodeWithText("取件码记进待办").performClick()
         mainClock.advanceTimeBy(600)
         waitForIdle()
-        onNodeWithText("应用").performClick()
+        onNodeWithText(Strings.notifyApp()).performClick()
         mainClock.advanceTimeBy(600)
         waitForIdle()
     }
