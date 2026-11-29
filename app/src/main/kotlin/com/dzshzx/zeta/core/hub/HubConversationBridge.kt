@@ -207,14 +207,16 @@ class HubConversationBridge(
 
     private val patchOrder = HubPatchOrder()
 
-    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪
-    private val convById = ConcurrentHashMap<String, Conversation>()
+    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪。conv_id 只在一个 zeta-hub 进程里唯一（重启后从头编号），
+    // 所以按 conv_id 找对话时只认当前这一代（[generation]）登记的（[ownerOf]）
+    private val convById = ConcurrentHashMap<String, Owned>()
     private val idByConv = IdentityHashMap<Conversation, String>()
     @Volatile private var activeChatTarget: Conversation? = null
     @Volatile private var activeChatConvId: String = ""
     @Volatile private var pendingOpenLatch: CountDownLatch? = null
     @Volatile private var openWaitMinSeq: Long = 0L
     @Volatile private var openWaitOldConvId: String = ""
+    @Volatile private var openWaitTarget: Conversation? = null
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
@@ -273,7 +275,7 @@ class HubConversationBridge(
         title: String,
         harness: String,
     ) {
-        activeChatTarget = conversation
+        retarget(conversation)
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
         submitRpc { client ->
             openAndWait(client, conversation, "open", params)
@@ -286,7 +288,7 @@ class HubConversationBridge(
         cwd: String,
         harness: String,
     ) {
-        activeChatTarget = conversation
+        retarget(conversation)
         val params = HubConvParams.newParams(backend, cwd, harness)
         submitRpc { client ->
             openAndWait(client, conversation, "new", params)
@@ -294,7 +296,7 @@ class HubConversationBridge(
     }
 
     override fun fork(child: Conversation, last: String) {
-        activeChatTarget = child
+        retarget(child)
         val params = buildJsonObject { put("last", last) }
         submitRpc { client ->
             openAndWait(client, child, "fork", params)
@@ -675,9 +677,8 @@ class HubConversationBridge(
         val patch = HubChatDecoder.decodeDelta(delta)
         if (!patch.hasChat) return
         val chat = patch.chat
-        if (chat != null && isOpenSettled(delta.seq, chat)) {
-            if (chat.convId.isNotEmpty()) activeChatConvId = chat.convId
-            signalCurrentReady()
+        if (chat != null && pendingOpenLatch != null && isOpenSettled(delta.seq, chat)) {
+            settleOpen(chat.convId)
         }
         postPatch(gen, delta.seq, patch)
     }
@@ -697,12 +698,22 @@ class HubConversationBridge(
         if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
         val chat = patch.chat ?: return
         val target = resolveCurrentTarget(chat) ?: return
+        val owner = chat.convId.takeIf { it.isNotEmpty() }?.let { ownerOf(it) }
+        if (owner != null && owner !== target) {
+            applyToLeft(owner, chat)
+            return
+        }
         if (chat.convId.isNotEmpty()) {
             activeChatConvId = chat.convId
             registerConvId(chat.convId, target)
         }
         target.applyHubProjection(chat)
         refreshWatchedExtras(target)
+    }
+
+    /** 别的对话的状态（界面换走后、中枢换过去前推来的）：那个对话还在后台跑着时照到它身上，已经放开的丢掉。 */
+    private fun applyToLeft(owner: Conversation, chat: HubChatState) {
+        if (owner in hub.liveConversations) owner.applyHubProjection(chat)
     }
 
     private fun resolveCurrentTarget(chat: HubChatState): Conversation? {
@@ -758,7 +769,7 @@ class HubConversationBridge(
 
     private fun resolveConversationForEvent(event: HubEvent): Conversation? {
         if (event.convId.isNotEmpty()) {
-            convById[event.convId]?.let {
+            ownerOf(event.convId)?.let {
                 return it
             }
             if (event.convId == activeChatConvId) {
@@ -829,7 +840,7 @@ class HubConversationBridge(
     private fun syncRecoveredBackgrounds(list: List<HubBackgroundInfo>) {
         for (info in list) {
             val existing =
-                convById[info.convId]
+                ownerOf(info.convId)
                     ?: info.sessionId?.let(hub::findConversation)
                     ?: Conversation(
                             hub = hub,
@@ -900,8 +911,7 @@ class HubConversationBridge(
         val snap = runCatching { client.stateSnapshot() }.getOrNull() ?: return
         val chat = HubChatDecoder.decodeSnapshot(snap).chat ?: return
         if (!chat.opening && chat.convId.isNotEmpty()) {
-            activeChatConvId = chat.convId
-            signalCurrentReady()
+            settleOpen(chat.convId)
             postPatch(generation.get(), snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
         }
     }
@@ -910,20 +920,52 @@ class HubConversationBridge(
         synchronized(openLock) {
             val prevId = activeChatConvId
             activeChatTarget = conversation
+            openWaitTarget = conversation
             activeChatConvId = ""
             openWaitMinSeq = minSeq
             openWaitOldConvId = prevId
             CountDownLatch(1).also { pendingOpenLatch = it }
         }
 
+    /** 界面换到 [next]：记下正在离开的对话（[noteLeaving]）再换目标。在主线程上调用。 */
+    private fun retarget(next: Conversation) {
+        noteLeaving()
+        activeChatTarget = next
+    }
+
+    /**
+     * 界面要离开正显示的对话：把它的 conv_id 登记给它自己。中枢处理到换对话的请求之前还会推来它的补丁和事件，
+     * 按登记落回它身上（[applyOnMain]、[resolveConversationForEvent]），不落到界面接着显示的对话上。在主线程上调用。
+     */
+    private fun noteLeaving() {
+        val left = activeChatConvId
+        if (left.isNotEmpty()) activeChatTarget?.let { registerConvId(left, it) }
+    }
+
     private fun clearCurrentTarget() {
         synchronized(openLock) {
+            noteLeaving()
             activeChatTarget = null
             activeChatConvId = ""
             openWaitMinSeq = 0L
             openWaitOldConvId = ""
+            openWaitTarget = null
             pendingOpenLatch?.countDown()
             pendingOpenLatch = null
+        }
+    }
+
+    /** 等着的打开有了结果：把中枢报的 [convId] 登记给等着打开的那个对话（之后它的补丁和事件按登记落到它身上），再放行。 */
+    private fun settleOpen(convId: String) {
+        synchronized(openLock) {
+            val latch = pendingOpenLatch ?: return
+            if (convId.isNotEmpty()) {
+                activeChatConvId = convId
+                openWaitTarget?.let { registerConvId(convId, it) }
+            }
+            openWaitTarget = null
+            pendingOpenLatch = null
+            latch.countDown()
         }
     }
 
@@ -970,9 +1012,13 @@ class HubConversationBridge(
         return convIdOf(conversation)
     }
 
+    /** 当前这一代 zeta-hub 里 conv_id 为 [convId] 的对话；没登记过或是重启前登记的时为 null。 */
+    private fun ownerOf(convId: String): Conversation? =
+        convById[convId]?.takeIf { it.generation == generation.get() }?.conversation
+
     private fun registerConvId(convId: String, conversation: Conversation) {
         synchronized(mapLock) {
-            convById[convId] = conversation
+            convById[convId] = Owned(conversation, generation.get())
             idByConv[conversation] = convId
         }
     }
@@ -980,7 +1026,7 @@ class HubConversationBridge(
     private fun unregisterConv(conversation: Conversation) {
         synchronized(mapLock) {
             val id = idByConv.remove(conversation)
-            if (id != null) convById.remove(id, conversation)
+            if (id != null && convById[id]?.conversation === conversation) convById.remove(id)
         }
     }
 
@@ -1079,6 +1125,9 @@ class HubConversationBridge(
         val client = ensureReadyClient() ?: error(Strings.coreConvHostLost())
         return client.call(method, params, MCP_CALL_TIMEOUT_MS) as? JsonObject
     }
+
+    /** [convById] 里的一项：登记时 zeta-hub 是第几代。 */
+    private class Owned(val conversation: Conversation, val generation: Long)
 
     companion object {
         private const val OPEN_WAIT_TIMEOUT_MS = 15_000L
