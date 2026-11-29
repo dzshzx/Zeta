@@ -10,6 +10,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.diag.HubExit
+import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
@@ -70,6 +72,49 @@ class DiagnosticsShots : ShotTest() {
         DiagLog.warn(DiagTopic.Claude, "Claude 进程退出（0a1b2c3d），退出码 1\nError: spawn npx ENOENT")
     }
 
+    // 一次被系统杀掉、一次 Go 崩溃
+    private val hubExits =
+        HubExitLog().apply {
+            record(
+                HubExit(
+                    at = now - 5_400_000,
+                    pid = 4123,
+                    uptimeMs = 7_920_000,
+                    exitCode = 137,
+                    killedByZeta = false,
+                    started = true,
+                    reason = "zeta: 连上 local",
+                    stderr = "zeta: 连上 local",
+                ),
+            )
+            restarted()
+            record(
+                HubExit(
+                    at = now - 600_000,
+                    pid = 5210,
+                    uptimeMs = 192_000,
+                    exitCode = 2,
+                    killedByZeta = false,
+                    started = true,
+                    reason = "panic: runtime error: index out of range [3] with length 3",
+                    stderr =
+                        """
+                        panic: runtime error: index out of range [3] with length 3
+
+                        goroutine 41 [running]:
+                        github.com/dzshzx/Zeta/hub.(*Hub).handleStateEvent(0xc000180000, {0xc0001a2000, 0x5})
+                        	/src/hub/events.go:212 +0x6c4
+                        github.com/dzshzx/Zeta/hub.(*Hub).loop(0xc000180000)
+                        	/src/hub/hub.go:301 +0x1b8
+                        created by github.com/dzshzx/Zeta/hub.New in goroutine 1
+                        	/src/hub/hub.go:188 +0x5a5
+                        """
+                            .trimIndent(),
+                ),
+            )
+            restarted()
+        }
+
     @Composable
     private fun Screen(hub: ConversationHub) {
         DiagnosticsScreen(
@@ -78,6 +123,7 @@ class DiagnosticsShots : ShotTest() {
             probeLoader = { probe },
             filesLoader = { Result.success(files) },
             tailLoader = { _, _ -> tail },
+            hubExitLog = hubExits,
         )
     }
 
@@ -111,14 +157,30 @@ class DiagnosticsShots : ShotTest() {
     @Test
     fun stderrTail() {
         val hub = Fixtures.readyHub(app)
-        // 那一行在屏幕下面，列表是懒加载的：先把那一组（第 5 项）直接跳进屏幕（不动画、顶栏不折叠），再触发点击
+        // 那一行在屏幕下面，列表是懒加载的：先把那一组（第 6 项）直接跳进屏幕（不动画、顶栏不折叠），再触发点击
         shoot(
             "diagnostics-tail",
             prepare = {
-                onNode(hasScrollToIndexAction()).performScrollToIndex(4)
+                onNode(hasScrollToIndexAction()).performScrollToIndex(5)
                 mainClock.advanceTimeBy(100)
                 waitForIdle()
                 onNodeWithText("整理下载目录").performSemanticsAction(SemanticsActions.OnClick)
+            },
+        ) {
+            Screen(hub)
+        }
+    }
+
+    @Test
+    fun hubExit() {
+        val hub = Fixtures.readyHub(app)
+        shoot(
+            "diagnostics-hub-exit",
+            prepare = {
+                onNode(hasScrollToIndexAction()).performScrollToIndex(1)
+                mainClock.advanceTimeBy(100)
+                waitForIdle()
+                onNodeWithText("Go 崩溃").performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
             Screen(hub)
