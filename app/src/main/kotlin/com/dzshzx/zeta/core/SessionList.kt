@@ -344,10 +344,10 @@ class SessionList constructor(private val hub: ConversationHub) {
         .getOrNull()
         ?.let { lookedUpSessions(it, backend) }
 
-    /** 按 id 查一个会话；查到了在主线程上交给 [then]。 */
-    fun lookup(id: String, then: (SessionSummary) -> Unit) {
+    /** 按 id 查一个会话；查到了在主线程上交给 [then]。一台能用的主机都没有（比如 Debian 环境还没就绪）、没去查时返回 false。 */
+    fun lookup(id: String, then: (SessionSummary) -> Unit): Boolean {
         val order = (listOf(hub.backend) + hub.backends).distinct().filter { hub.usable(it) }
-        if (order.isEmpty()) return
+        if (order.isEmpty()) return false
         thread(name = "zeta-sessions", isDaemon = true) {
             for (backend in order) {
                 val summary = find(listOf(id), backend)?.firstOrNull() ?: continue
@@ -355,6 +355,7 @@ class SessionList constructor(private val hub: ConversationHub) {
                 return@thread
             }
         }
+        return true
     }
 
     fun rename(summary: SessionSummary, title: String) {
