@@ -104,6 +104,9 @@ class ZetaHubClient(
     private val deltaExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-delta").apply { isDaemon = true }
     }
+    private val eventExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-event").apply { isDaemon = true }
+    }
     private val recoveryExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-recover").apply { isDaemon = true }
     }
@@ -303,6 +306,7 @@ class ZetaHubClient(
         existing?.stopGracefully()
         callbackPool.shutdownNow()
         deltaExecutor.shutdownNow()
+        eventExecutor.shutdownNow()
         recoveryExecutor.shutdownNow()
     }
 
@@ -625,9 +629,11 @@ class ZetaHubClient(
         }
 
         private fun dispatchEvent(event: HubEvent) {
-            submitCallback {
-                runCatching { onEvent?.invoke(event) }
-                eventListeners.forEach { runCatching { it(event) } }
+            runCatching {
+                eventExecutor.execute {
+                    runCatching { onEvent?.invoke(event) }
+                    eventListeners.forEach { runCatching { it(event) } }
+                }
             }
         }
 

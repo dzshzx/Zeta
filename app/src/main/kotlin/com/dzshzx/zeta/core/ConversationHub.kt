@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.claude.ModelSource
 import com.dzshzx.zeta.core.conv.SessionActivity
+import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -35,6 +36,27 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 各台主机上对话用的 serve 连接（每台一条），对话经它和主机上的核心说话。 */
     val convLinks = ConvLinks(this)
+
+    /** Go 共用中枢对话桥接（有 `zeta-hub` 可执行文件时挂载，否则为 null 回退旧路径）。 */
+    @Volatile
+    var conversationBridge: ConversationHubBridge? = null
+        private set
+
+    /** 对话是否由 Go `zeta-hub` 中枢驱动。 */
+    val conversationHubDriven: Boolean
+        get() = conversationBridge != null
+
+    /** 挂载对话中枢桥接。 */
+    fun attachConversationBridge(bridge: ConversationHubBridge) {
+        conversationBridge?.takeIf { it !== bridge }?.close()
+        conversationBridge = bridge
+    }
+
+    /** 卸载并关闭对话中枢桥接。 */
+    fun detachConversationBridge() {
+        conversationBridge?.close()
+        conversationBridge = null
+    }
 
     val settings: Settings
         get() = platform.settings
@@ -869,6 +891,7 @@ class ConversationHub(val platform: HubPlatform) {
      * 提醒和胶囊才跟得上它；当前对话不换。每个会话只打开一次。 这里自己的新对话还在进行、还没拿到会话号时，核心报的忙着的会话可能就是它，这次先不打开，等下一次推来。在主线程上调用。
      */
     fun openRunning(backend: String, sessions: Map<String, SessionActivity>) {
+        if (conversationBridge != null) return
         if (liveConversations.any { it.backend == backend && it.sessionId == null && it.active })
             return
         val running = sessions.filter { (session, activity) ->
@@ -897,8 +920,11 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /** 换上一个新对话，开在侧栏正看着的主机上，工作目录是 [cwd]（默认用那台主机的）。 */
-    fun startNew(cwd: String? = null) =
-        replaceCurrent(if (cwd == null) blank() else blank(cwd = cwd))
+    fun startNew(cwd: String? = null) {
+        val next = if (cwd == null) blank() else blank(cwd = cwd)
+        replaceCurrent(next)
+        conversationBridge?.startNew(next, next.backend, next.cwd, next.harness)
+    }
 
     /**
      * 结束当前对话（[Conversation.shutdown]），界面换成空的新对话。和 [startNew] 的差别只在对话还在进行时：
@@ -926,6 +952,7 @@ class ConversationHub(val platform: HubPlatform) {
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
         platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
+        conversationBridge?.dropDebianConversations()
         if (needsDebian(backend)) sessionList.clear()
     }
 
@@ -966,8 +993,18 @@ class ConversationHub(val platform: HubPlatform) {
 
     fun open(summary: SessionSummary) {
         if (current.sessionId == summary.id) return
-        replaceCurrent(parkedFor(summary.id) ?: conversationOf(summary))
+        val next = parkedFor(summary.id) ?: conversationOf(summary)
+        replaceCurrent(next)
         followBackend(current.backend)
+        conversationBridge?.openSession(
+            conversation = next,
+            backend = summary.backend,
+            sessionId = summary.id,
+            file = summary.file.ifBlank { null },
+            cwd = next.cwd,
+            title = next.title,
+            harness = summary.harness,
+        )
     }
 
     /** 按会话列表里的 [summary] 打开的对话对象（建好就 conv.open）。 */
@@ -989,7 +1026,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun branch(turnItemId: String) {
         val source = current
         if (source.sessionId == null || !source.canRewind) return
-        replaceCurrent(
+        val child =
             Conversation(
                 this,
                 source.cwd,
@@ -999,8 +1036,9 @@ class ConversationHub(val platform: HubPlatform) {
                 backend = source.backend,
                 fork = Conversation.Fork(source, turnItemId),
                 harness = source.harness,
-            ),
-        )
+            )
+        replaceCurrent(child)
+        conversationBridge?.fork(child, turnItemId)
     }
 
     /**
@@ -1014,6 +1052,17 @@ class ConversationHub(val platform: HubPlatform) {
             replaceCurrent(running)
             // 别的主机上的对话：侧栏跟过去，接着开的新对话也在那台上
             followBackend(running.backend)
+            running.sessionId?.let { sid ->
+                conversationBridge?.openSession(
+                    conversation = running,
+                    backend = running.backend,
+                    sessionId = sid,
+                    file = null,
+                    cwd = running.cwd,
+                    title = running.title,
+                    harness = running.harness,
+                )
+            }
             return
         }
         sessionList.sessions.filter { it.id == key }.maxByOrNull { it.updated }?.let(::open)

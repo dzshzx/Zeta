@@ -1,0 +1,1055 @@
+package com.dzshzx.zeta.core.hub
+
+import com.dzshzx.zeta.core.CodeRewind
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.MainHandler
+import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.conv.ArtifactContent
+import com.dzshzx.zeta.core.conv.ConvImage
+import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.core.conv.artifactContentOf
+import com.dzshzx.zeta.core.conv.codeChangesOf
+import com.dzshzx.zeta.core.conv.convMessageOf
+import com.dzshzx.zeta.core.conv.convSubagentOf
+import com.dzshzx.zeta.core.conv.taskOutputOf
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
+import com.dzshzx.zeta.i18n.Strings
+import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+/** Android 对话层与 Go 共用中枢（`zeta-hub`）之间的桥接抽象，便于生产环境接真进程、单测按需替换。 */
+interface ConversationHubBridge {
+    fun openSession(
+        conversation: Conversation,
+        backend: String,
+        sessionId: String,
+        file: String?,
+        cwd: String,
+        title: String,
+        harness: String,
+    )
+
+    fun startNew(conversation: Conversation, backend: String, cwd: String, harness: String)
+
+    fun fork(child: Conversation, last: String)
+
+    fun closeCurrent()
+
+    fun endCurrent()
+
+    fun send(
+        conversation: Conversation,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+        mode: String?,
+        rules: JsonObject?,
+        onFailed: (String) -> Unit,
+        onDone: () -> Unit,
+    )
+
+    fun openBackgroundAndSend(
+        conversation: Conversation,
+        spec: HubBackgroundSendSpec,
+        onDone: (convId: String?, error: String?) -> Unit,
+    )
+
+    fun sendBackground(
+        conversation: Conversation,
+        text: String,
+        mode: String?,
+        rules: JsonObject?,
+        unattended: HubUnattendedSpec?,
+        onDone: (String?) -> Unit,
+    )
+
+    fun prepare(conversation: Conversation)
+
+    fun interrupt(conversation: Conversation)
+
+    fun leaveBackground(conversation: Conversation)
+
+    fun steer(conversation: Conversation)
+
+    fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean)
+
+    fun compact(conversation: Conversation)
+
+    fun takeRecalled(conversation: Conversation): ConvMessage?
+
+    fun answer(conversation: Conversation, requestId: String, reply: PermissionReply)
+
+    fun elicit(
+        conversation: Conversation,
+        requestId: String,
+        action: String,
+        values: Map<String, List<String>>?,
+        onErrors: (Map<String, String>) -> Unit,
+    )
+
+    fun rewrite(
+        conversation: Conversation,
+        target: String,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+    )
+
+    fun drop(conversation: Conversation, target: String)
+
+    fun codeChanges(
+        conversation: Conversation,
+        target: String,
+        onResult: (CodeRewind.Changes?) -> Unit,
+    )
+
+    fun restoreCode(conversation: Conversation, target: String, drop: Boolean)
+
+    fun regenerate(conversation: Conversation, target: String, withCode: Boolean)
+
+    fun setHarness(conversation: Conversation, value: String)
+
+    fun setLaunchOptions(
+        conversation: Conversation,
+        agent: String,
+        dirs: List<String>,
+        sandbox: Boolean?,
+    )
+
+    fun setModel(conversation: Conversation, value: String?)
+
+    fun setEffort(conversation: Conversation, value: String?)
+
+    fun setMode(conversation: Conversation, value: String?)
+
+    fun preset(conversation: Conversation, model: String?, effort: String?, hint: String?)
+
+    fun stopTask(conversation: Conversation, taskId: String)
+
+    fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean)
+
+    fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean)
+
+    fun loadEarlier(conversation: Conversation, rest: Boolean, onDone: (Throwable?) -> Unit)
+
+    fun handOver(conversation: Conversation)
+
+    fun readArtifact(conversation: Conversation, name: String): ArtifactContent?
+
+    fun syncPhoneConfig()
+
+    fun syncLocalEnv(env: LocalEnvSpec)
+
+    fun clearLocalEnv()
+
+    fun dropDebianConversations()
+
+    fun syncSharedFolders(folders: List<SharedFolderSpec>)
+
+    fun syncTimeZone(timeZone: String)
+
+    fun close()
+}
+
+/** 将 Go 共用中枢 `zeta-hub` 的对话状态、实时事件流、手机工具往返、后台无界面运行与本机 Debian 门控桥接到 Android。 */
+class HubConversationBridge(
+    private val hub: ConversationHub,
+    private val clientProvider: () -> ZetaHubClient,
+) : ConversationHubBridge {
+    private val main = MainHandler()
+    private val bindLock = Any()
+    private val mapLock = Any()
+    private val openLock = Any()
+
+    private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-conv").apply { isDaemon = true }
+    }
+
+    @Volatile private var boundClient: ZetaHubClient? = null
+    private val initialSynced = AtomicBoolean(false)
+    private val closed = AtomicBoolean(false)
+    private val generation = AtomicLong(0L)
+
+    // 以下字段仅在主线程读写，避免崩溃重启前的旧增量覆盖恢复后的全量快照
+    private var appliedGeneration = -1L
+    private var appliedSeq = -1L
+
+    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪
+    private val convById = ConcurrentHashMap<String, Conversation>()
+    private val idByConv = IdentityHashMap<Conversation, String>()
+    @Volatile private var activeChatTarget: Conversation? = null
+    @Volatile private var activeChatConvId: String = ""
+    @Volatile private var pendingOpenLatch: CountDownLatch? = null
+    @Volatile private var openWaitMinSeq: Long = 0L
+    @Volatile private var openWaitOldConvId: String = ""
+
+    private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
+    private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
+
+    private val phoneBridge =
+        HubPhoneBridge(
+            hub = hub,
+            main = main,
+            resolveConversation = ::resolveConversationForEvent,
+            sendMcpReply = ::sendMcpReply,
+        )
+
+    private val deltaListener: (HubDelta) -> Unit = ::onDelta
+    private val eventListener: (HubEvent) -> Unit = ::onEvent
+    private val childObserver =
+        object : ZetaHubClient.ChildObserver {
+            override fun onStarted(pid: Long) {
+                if (!closed.get() && !initialSynced.get()) {
+                    runCatching { rpcExecutor.execute { ensureReadyClient() } }
+                }
+            }
+
+            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
+                if (closed.get()) return
+                val gen = generation.incrementAndGet()
+                val seq = snapshot.long("seq") ?: 0L
+                initialSynced.set(true)
+                postPatch(gen, seq, HubChatDecoder.decodeSnapshot(snapshot))
+                runCatching { rpcExecutor.execute { recoverActiveConversations() } }
+            }
+        }
+
+    /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
+    fun bindClient(client: ZetaHubClient) {
+        synchronized(bindLock) {
+            if (closed.get() || boundClient === client) return
+            boundClient?.let { old ->
+                old.removeDeltaListener(deltaListener)
+                old.removeEventListener(eventListener)
+                old.removeObserver(childObserver)
+            }
+            boundClient = client
+            client.addDeltaListener(deltaListener)
+            client.addEventListener(eventListener)
+            client.addObserver(childObserver)
+        }
+    }
+
+    /** 构造传给 `zeta-hub` `init` 的当前手机工具配置。 */
+    fun currentPhoneConfig(): PhoneConfigSpec = phoneBridge.currentPhoneConfig()
+
+    /** 等待已排队的对话 RPC 任务执行完毕（供测试确定性等待）。 */
+    fun flush(timeoutMs: Long = 10_000L) {
+        if (closed.get()) return
+        runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
+    /** 供测试/调用方查询某个对话当前绑定的中枢 `conv_id`。 */
+    fun convIdOf(conversation: Conversation): String? =
+        synchronized(mapLock) { idByConv[conversation] }
+
+    override fun openSession(
+        conversation: Conversation,
+        backend: String,
+        sessionId: String,
+        file: String?,
+        cwd: String,
+        title: String,
+        harness: String,
+    ) {
+        activeChatTarget = conversation
+        val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
+        submitRpc { client ->
+            openAndWait(client, conversation, "open", params)
+        }
+    }
+
+    override fun startNew(
+        conversation: Conversation,
+        backend: String,
+        cwd: String,
+        harness: String,
+    ) {
+        activeChatTarget = conversation
+        val params = HubConvParams.newParams(backend, cwd, harness)
+        submitRpc { client ->
+            openAndWait(client, conversation, "new", params)
+        }
+    }
+
+    override fun fork(child: Conversation, last: String) {
+        activeChatTarget = child
+        val params = buildJsonObject { put("last", last) }
+        submitRpc { client ->
+            openAndWait(client, child, "fork", params)
+        }
+    }
+
+    override fun closeCurrent() {
+        clearCurrentTarget()
+        submitRpc { client -> client.call("close") }
+    }
+
+    override fun endCurrent() {
+        submitRpc { client ->
+            runCatching { client.call("chat.end") }
+            client.call("close")
+        }
+        clearCurrentTarget()
+    }
+
+    override fun send(
+        conversation: Conversation,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+        mode: String?,
+        rules: JsonObject?,
+        onFailed: (String) -> Unit,
+        onDone: () -> Unit,
+    ) {
+        val params = HubConvParams.sendParams(text, images, files, mode, rules)
+        submitRpc { client ->
+            runCatching {
+                ensureCurrentOpened(client, conversation)
+                client.call("chat.send", params)
+            }
+                .onSuccess { main.post(onDone) }
+                .onFailure { err ->
+                    val detail = err.message ?: Strings.coreFailedGeneric()
+                    main.post { onFailed(detail) }
+                }
+        }
+    }
+
+    override fun openBackgroundAndSend(
+        conversation: Conversation,
+        spec: HubBackgroundSendSpec,
+        onDone: (convId: String?, error: String?) -> Unit,
+    ) {
+        val params = HubConvParams.bgOpenAndSendParams(spec)
+        submitRpc { client ->
+            runCatching {
+                val res = client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) as? JsonObject
+                res?.let(HubChatDecoder::decodeBackgroundInfo)
+            }
+                .onSuccess { info ->
+                    if (info != null) {
+                        registerConvId(info.convId, conversation)
+                        main.post {
+                            conversation.applyHubBackgroundInfo(info)
+                            onDone(info.convId, null)
+                        }
+                    } else {
+                        main.post { onDone(null, Strings.coreConvCantOpen()) }
+                    }
+                }
+                .onFailure { err ->
+                    val detail = err.message ?: Strings.coreFailedGeneric()
+                    main.post { onDone(null, detail) }
+                }
+        }
+    }
+
+    override fun sendBackground(
+        conversation: Conversation,
+        text: String,
+        mode: String?,
+        rules: JsonObject?,
+        unattended: HubUnattendedSpec?,
+        onDone: (String?) -> Unit,
+    ) {
+        submitRpc { client ->
+            val convId = convIdOf(conversation)
+            if (convId.isNullOrEmpty()) {
+                main.post { onDone(Strings.coreConvClosed()) }
+                return@submitRpc
+            }
+            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended)
+            runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
+                .onSuccess { main.post { onDone(null) } }
+                .onFailure { err ->
+                    main.post { onDone(err.message ?: Strings.coreFailedGeneric()) }
+                }
+        }
+    }
+
+    override fun prepare(conversation: Conversation) {
+        submitRpc { client ->
+            runCatching {
+                ensureCurrentOpened(client, conversation)
+                client.call("chat.prepare")
+            }
+        }
+    }
+
+    override fun interrupt(conversation: Conversation) {
+        submitRpc { client ->
+            val bgId = backgroundIdOf(conversation)
+            if (bgId != null) {
+                client.call("bg.stop", buildJsonObject { put("conv_id", bgId) })
+            } else {
+                client.call("interrupt")
+            }
+        }
+    }
+
+    override fun leaveBackground(conversation: Conversation) {
+        submitRpc { client ->
+            val bgId = backgroundIdOf(conversation) ?: return@submitRpc
+            unregisterConv(conversation)
+            client.call("bg.leave", buildJsonObject { put("conv_id", bgId) })
+        }
+    }
+
+    override fun steer(conversation: Conversation) = submitChatRpc(conversation, "composer.steer")
+
+    override fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) =
+        submitChatRpc(
+            conversation,
+            "composer.cancel",
+            buildJsonObject {
+                put("uuid", uuid)
+                put("recall", recall)
+            },
+        )
+
+    override fun compact(conversation: Conversation) =
+        submitChatRpc(conversation, "composer.compact")
+
+    override fun takeRecalled(conversation: Conversation): ConvMessage? {
+        val client = ensureReadyClient() ?: return null
+        val obj = runCatching { client.call("chat.take_recalled") as? JsonObject }.getOrNull()
+        return obj?.let(::convMessageOf)
+    }
+
+    override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
+        submitRpc { client ->
+            val bgId = backgroundIdOf(conversation)
+            if (bgId != null) {
+                client.call(
+                    "bg.reply_prompt",
+                    HubConvParams.bgReplyParams(bgId, requestId, reply),
+                )
+            } else {
+                client.call("answer", HubConvParams.answerParams(requestId, reply))
+            }
+        }
+    }
+
+    override fun elicit(
+        conversation: Conversation,
+        requestId: String,
+        action: String,
+        values: Map<String, List<String>>?,
+        onErrors: (Map<String, String>) -> Unit,
+    ) {
+        val params = HubConvParams.elicitParams(requestId, action, values)
+        submitRpc { client ->
+            val res = runCatching {
+                client.call("elicit", params, LONG_CALL_TIMEOUT_MS)
+            }
+                .getOrNull()
+            val problems = HubChatDecoder.decodeElicitProblems(res as? JsonObject)
+            if (problems.isNotEmpty()) main.post { onErrors(problems) }
+        }
+    }
+
+    override fun rewrite(
+        conversation: Conversation,
+        target: String,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+    ) =
+        submitChatRpc(
+            conversation,
+            "rewrite",
+            HubConvParams.rewriteParams(target, text, images, files),
+        )
+
+    override fun drop(conversation: Conversation, target: String) =
+        submitChatRpc(conversation, "drop", buildJsonObject { put("target", target) })
+
+    override fun codeChanges(
+        conversation: Conversation,
+        target: String,
+        onResult: (CodeRewind.Changes?) -> Unit,
+    ) {
+        submitRpc { client ->
+            val res = runCatching {
+                client.call(
+                    "codechanges",
+                    buildJsonObject { put("target", target) },
+                    LONG_CALL_TIMEOUT_MS,
+                ) as? JsonObject
+            }
+                .getOrNull()
+            val changes = res?.let(::codeChangesOf)
+            main.post { onResult(changes) }
+        }
+    }
+
+    override fun restoreCode(conversation: Conversation, target: String, drop: Boolean) =
+        submitChatRpc(
+            conversation,
+            "restorecode",
+            buildJsonObject {
+                put("target", target)
+                put("drop", drop)
+            },
+        )
+
+    override fun regenerate(conversation: Conversation, target: String, withCode: Boolean) =
+        submitChatRpc(
+            conversation,
+            "regenerate",
+            buildJsonObject {
+                put("target", target)
+                put("code", withCode)
+            },
+        )
+
+    override fun setHarness(conversation: Conversation, value: String) =
+        submitChatRpc(conversation, "composer.harness", buildJsonObject { put("value", value) })
+
+    override fun setLaunchOptions(
+        conversation: Conversation,
+        agent: String,
+        dirs: List<String>,
+        sandbox: Boolean?,
+    ) {
+        submitRpc { client ->
+            ensureCurrentOpened(client, conversation)
+            client.call("composer.set_agent", buildJsonObject { put("value", agent) })
+            client.call(
+                "composer.set_extra_dirs",
+                buildJsonObject { put("dirs", JsonArray(dirs.map(::JsonPrimitive))) },
+            )
+            if (sandbox != null) {
+                client.call("composer.set_sandbox", buildJsonObject { put("sandbox", sandbox) })
+            }
+        }
+    }
+
+    override fun setModel(conversation: Conversation, value: String?) =
+        submitChatRpc(conversation, "composer.model", HubConvParams.choiceParams(value))
+
+    override fun setEffort(conversation: Conversation, value: String?) =
+        submitChatRpc(conversation, "composer.effort", HubConvParams.choiceParams(value))
+
+    override fun setMode(conversation: Conversation, value: String?) =
+        submitChatRpc(conversation, "composer.mode", HubConvParams.choiceParams(value))
+
+    override fun preset(
+        conversation: Conversation,
+        model: String?,
+        effort: String?,
+        hint: String?,
+    ) = submitChatRpc(conversation, "chat.preset", HubConvParams.presetParams(model, effort, hint))
+
+    override fun stopTask(conversation: Conversation, taskId: String) =
+        submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
+
+    override fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) {
+        if (watching) watchedTasks.add(taskId) else watchedTasks.remove(taskId)
+        submitRpc { client ->
+            client.call(
+                "watch",
+                buildJsonObject {
+                    put("kind", "output")
+                    put("id", taskId)
+                    put("on", watching)
+                },
+            )
+            if (watching) fetchTaskOutput(client, conversation, taskId)
+        }
+    }
+
+    override fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) {
+        if (watching) watchedSubagents.add(toolUseId) else watchedSubagents.remove(toolUseId)
+        submitRpc { client ->
+            client.call(
+                "watch",
+                buildJsonObject {
+                    put("kind", "subagent")
+                    put("id", toolUseId)
+                    put("on", watching)
+                },
+            )
+            if (watching) fetchSubagent(client, conversation, toolUseId)
+        }
+    }
+
+    override fun loadEarlier(
+        conversation: Conversation,
+        rest: Boolean,
+        onDone: (Throwable?) -> Unit,
+    ) {
+        val timeout = if (rest) REST_EARLIER_TIMEOUT_MS else LONG_CALL_TIMEOUT_MS
+        submitRpc { client ->
+            val err = runCatching {
+                client.call("earlier", buildJsonObject { put("rest", rest) }, timeout)
+            }
+                .exceptionOrNull()
+            main.post { onDone(err) }
+        }
+    }
+
+    override fun handOver(conversation: Conversation) = submitChatRpc(conversation, "handover")
+
+    override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? {
+        val client = ensureReadyClient() ?: return null
+        val obj = runCatching {
+            client.call("chat.artifact_read", buildJsonObject { put("name", name) }) as? JsonObject
+        }
+            .getOrNull()
+        return obj?.let(::artifactContentOf)
+    }
+
+    override fun syncPhoneConfig() {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val params = phoneBridge.buildSetConfigParams()
+        submitRpc { runCatching { client.call("phone.set_config", params) } }
+    }
+
+    override fun syncLocalEnv(env: LocalEnvSpec) {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val params = HubConvParams.localEnvParams(env)
+        submitRpc { runCatching { client.call("local.set_env", params) } }
+    }
+
+    override fun clearLocalEnv() {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        submitRpc { runCatching { client.call("local.clear_env") } }
+    }
+
+    override fun dropDebianConversations() {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        submitRpc { runCatching { client.call("local.drop_conversations") } }
+    }
+
+    override fun syncSharedFolders(folders: List<SharedFolderSpec>) {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val params = HubConvParams.sharedFoldersParams(folders)
+        submitRpc { runCatching { client.call("local.set_shared_folders", params) } }
+    }
+
+    override fun syncTimeZone(timeZone: String) {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        submitRpc {
+            runCatching {
+                client.call("local.set_timezone", buildJsonObject { put("timezone", timeZone) })
+            }
+        }
+    }
+
+    override fun close() {
+        if (!closed.compareAndSet(false, true)) return
+        synchronized(bindLock) {
+            boundClient?.let { client ->
+                client.removeDeltaListener(deltaListener)
+                client.removeEventListener(eventListener)
+                client.removeObserver(childObserver)
+            }
+            boundClient = null
+        }
+        signalCurrentReady()
+        rpcExecutor.shutdownNow()
+    }
+
+    // ---- 状态投影与事件分发 ----
+
+    private fun onDelta(delta: HubDelta) {
+        if (closed.get()) return
+        val gen = generation.get()
+        val patch = HubChatDecoder.decodeDelta(delta)
+        if (!patch.hasChat) return
+        val chat = patch.chat
+        if (chat != null && isOpenSettled(delta.seq, chat)) {
+            if (chat.convId.isNotEmpty()) activeChatConvId = chat.convId
+            signalCurrentReady()
+        }
+        postPatch(gen, delta.seq, patch)
+    }
+
+    private fun isOpenSettled(seq: Long, chat: HubChatState): Boolean {
+        if (chat.opening) return false
+        if (seq > 0L && seq <= openWaitMinSeq) return false
+        if (chat.problem != null) return true
+        return chat.convId.isNotEmpty() && chat.convId != openWaitOldConvId
+    }
+
+    private fun postPatch(gen: Long, seq: Long, patch: HubChatPatch) {
+        main.post { applyOnMain(gen, seq, patch) }
+    }
+
+    private fun applyOnMain(gen: Long, seq: Long, patch: HubChatPatch) {
+        if (closed.get() || gen < appliedGeneration) return
+        if (gen == appliedGeneration && !patch.full && seq > 0L && seq < appliedSeq) return
+        appliedGeneration = gen
+        if (seq > 0L) appliedSeq = seq
+        val chat = patch.chat ?: return
+        val target = resolveCurrentTarget(chat) ?: return
+        if (chat.convId.isNotEmpty()) {
+            activeChatConvId = chat.convId
+            registerConvId(chat.convId, target)
+        }
+        target.applyHubProjection(chat)
+        refreshWatchedExtras(target)
+    }
+
+    private fun resolveCurrentTarget(chat: HubChatState): Conversation? {
+        val target = activeChatTarget ?: hub.current
+        if (target.backend != chat.backend && chat.backend.isNotEmpty()) return null
+        return target
+    }
+
+    private fun refreshWatchedExtras(target: Conversation) {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        if (watchedTasks.isEmpty() && watchedSubagents.isEmpty()) return
+        val tasks = watchedTasks.toList()
+        val agents = watchedSubagents.toList()
+        runCatching {
+            rpcExecutor.execute {
+                tasks.forEach { fetchTaskOutput(client, target, it) }
+                agents.forEach { fetchSubagent(client, target, it) }
+            }
+        }
+    }
+
+    private fun onEvent(event: HubEvent) {
+        if (closed.get()) return
+        if (phoneBridge.handleEvent(event)) return
+        when (event.type) {
+            "turnEnding" -> main.post { handleTurnEnding(event) }
+            "turnFinished" -> main.post { handleTurnFinished(event) }
+            "pendingChanged" -> main.post { handlePendingChanged(event) }
+        }
+    }
+
+    private fun handleTurnEnding(event: HubEvent) {
+        val conv = ensureConversationForEvent(event) ?: return
+        val text = turnEventText(event)
+        conv.applyHubTurnEnding(text)
+    }
+
+    private fun handleTurnFinished(event: HubEvent) {
+        val conv = ensureConversationForEvent(event) ?: return
+        val text = turnEventText(event)
+        conv.applyHubTurnFinished(event.stopped, text, event.answer)
+    }
+
+    private fun handlePendingChanged(event: HubEvent) {
+        val conv = ensureConversationForEvent(event) ?: return
+        val prompts = HubChatDecoder.decodeEventPrompts(event)
+        conv.applyHubPendingChanged(prompts)
+    }
+
+    private fun turnEventText(event: HubEvent): String =
+        if (event.outcome == "done") Strings.coreTurnDone()
+        else event.text.ifEmpty { Strings.coreTurnDone() }
+
+    private fun resolveConversationForEvent(event: HubEvent): Conversation? {
+        if (event.convId.isNotEmpty()) {
+            convById[event.convId]?.let {
+                return it
+            }
+            if (event.convId == activeChatConvId) {
+                return activeChatTarget ?: hub.current
+            }
+        }
+        val current = hub.current
+        if (matchesConversation(current, event)) return current
+        return hub.liveConversations.firstOrNull { matchesConversation(it, event) }
+    }
+
+    private fun ensureConversationForEvent(event: HubEvent): Conversation? {
+        resolveConversationForEvent(event)?.let {
+            if (event.convId.isNotEmpty()) registerConvId(event.convId, it)
+            return it
+        }
+        if (event.backend.isEmpty()) return null
+        val sid = event.sessionId.ifEmpty { null }
+        val created =
+            Conversation(
+                hub = hub,
+                cwd = hub.defaultCwd(event.backend),
+                sessionId = sid,
+                title = event.title,
+                historyFile = null,
+                backend = event.backend,
+                harness = hub.settings.defaultHarness(event.backend),
+            )
+        if (event.convId.isNotEmpty()) registerConvId(event.convId, created)
+        hub.park(created)
+        return created
+    }
+
+    private fun matchesConversation(conv: Conversation, event: HubEvent): Boolean {
+        if (event.backend.isNotEmpty() && conv.backend != event.backend) return false
+        if (event.sessionId.isNotEmpty() && conv.sessionId == event.sessionId) return true
+        if (event.key.isNotEmpty() && (conv.key == event.key || conv.view.state.key == event.key)) {
+            return true
+        }
+        return false
+    }
+
+    // ---- 恢复与辅助 ----
+
+    private fun recoverActiveConversations() {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val target = activeChatTarget ?: hub.current
+        val sid = target.sessionId
+        if (!sid.isNullOrEmpty()) {
+            val params =
+                HubConvParams.openParams(
+                    backend = target.backend,
+                    sessionId = sid,
+                    file = null,
+                    cwd = target.cwd,
+                    title = target.title,
+                    harness = target.harness,
+                )
+            runCatching { client.call("open", params) }
+        }
+        runCatching {
+            val bgArr = client.call("bg.list") as? JsonArray
+            val list = HubChatDecoder.decodeBackgroundList(bgArr)
+            main.post { syncRecoveredBackgrounds(list) }
+        }
+    }
+
+    private fun syncRecoveredBackgrounds(list: List<HubBackgroundInfo>) {
+        for (info in list) {
+            val existing =
+                convById[info.convId]
+                    ?: info.sessionId?.let(hub::findConversation)
+                    ?: Conversation(
+                            hub = hub,
+                            cwd = info.cwd.ifEmpty { hub.defaultCwd(info.backend) },
+                            sessionId = info.sessionId,
+                            title = info.title,
+                            historyFile = null,
+                            backend = info.backend,
+                            harness = info.harness,
+                        )
+                        .also(hub::park)
+            registerConvId(info.convId, existing)
+            existing.applyHubBackgroundInfo(info)
+        }
+    }
+
+    private fun sendMcpReply(convId: String, requestId: String, response: JsonElement) {
+        val client = boundClient?.takeIf { it.isRunning } ?: return
+        val params = buildJsonObject {
+            if (convId.isNotEmpty()) put("conv_id", convId)
+            put("request_id", requestId)
+            put("response", response)
+        }
+        runCatching { client.call("conv.mcp_reply", params) }
+            .onFailure { err ->
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "回送 conv.mcp_reply 失败：${err.message ?: err.javaClass.simpleName}",
+                )
+            }
+    }
+
+    private fun fetchTaskOutput(client: ZetaHubClient, conv: Conversation, taskId: String) {
+        val res =
+            runCatching {
+                client.call("taskoutput", buildJsonObject { put("task", taskId) }) as? JsonObject
+            }
+                .getOrNull() ?: return
+        if (!res.flag("got")) return
+        val output = taskOutputOf(res)
+        main.post { conv.coreTaskOutput(taskId, output) }
+    }
+
+    private fun fetchSubagent(client: ZetaHubClient, conv: Conversation, toolUseId: String) {
+        val res =
+            runCatching {
+                client.call("subagent", buildJsonObject { put("tool_use_id", toolUseId) })
+                    as? JsonObject
+            }
+                .getOrNull() ?: return
+        val items =
+            (res["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
+                com.dzshzx.zeta.core.chatItemOf(it, conv.view.state.key)
+            }
+        val sub = convSubagentOf(toolUseId, res, items)
+        main.post { conv.coreSubagent(sub) }
+    }
+
+    private fun openAndWait(
+        client: ZetaHubClient,
+        conversation: Conversation,
+        method: String,
+        params: JsonObject,
+    ) {
+        val latch = armOpenWait(conversation, client.stateSeq)
+        client.call(method, params)
+        if (latch.await(OPEN_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return
+        val snap = runCatching { client.stateSnapshot() }.getOrNull() ?: return
+        val chat = HubChatDecoder.decodeSnapshot(snap).chat ?: return
+        if (!chat.opening && chat.convId.isNotEmpty()) {
+            activeChatConvId = chat.convId
+            signalCurrentReady()
+            postPatch(generation.get(), snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
+        }
+    }
+
+    private fun armOpenWait(conversation: Conversation, minSeq: Long): CountDownLatch =
+        synchronized(openLock) {
+            val prevId = activeChatConvId
+            activeChatTarget = conversation
+            activeChatConvId = ""
+            openWaitMinSeq = minSeq
+            openWaitOldConvId = prevId
+            CountDownLatch(1).also { pendingOpenLatch = it }
+        }
+
+    private fun clearCurrentTarget() {
+        synchronized(openLock) {
+            activeChatTarget = null
+            activeChatConvId = ""
+            openWaitMinSeq = 0L
+            openWaitOldConvId = ""
+            pendingOpenLatch?.countDown()
+            pendingOpenLatch = null
+        }
+    }
+
+    private fun signalCurrentReady() {
+        synchronized(openLock) {
+            pendingOpenLatch?.countDown()
+            pendingOpenLatch = null
+        }
+    }
+
+    private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
+        if (activeChatTarget === conversation && activeChatConvId.isNotEmpty()) return
+        val sid = conversation.sessionId
+        if (!sid.isNullOrEmpty()) {
+            openAndWait(
+                client,
+                conversation,
+                "open",
+                HubConvParams.openParams(
+                    backend = conversation.backend,
+                    sessionId = sid,
+                    file = null,
+                    cwd = conversation.cwd,
+                    title = conversation.title,
+                    harness = conversation.harness,
+                ),
+            )
+        } else {
+            openAndWait(
+                client,
+                conversation,
+                "new",
+                HubConvParams.newParams(
+                    backend = conversation.backend,
+                    cwd = conversation.cwd,
+                    harness = conversation.harness,
+                ),
+            )
+        }
+    }
+
+    private fun backgroundIdOf(conversation: Conversation): String? {
+        if (conversation === activeChatTarget || conversation === hub.current) return null
+        return convIdOf(conversation)
+    }
+
+    private fun registerConvId(convId: String, conversation: Conversation) {
+        synchronized(mapLock) {
+            convById[convId] = conversation
+            idByConv[conversation] = convId
+        }
+    }
+
+    private fun unregisterConv(conversation: Conversation) {
+        synchronized(mapLock) {
+            val id = idByConv.remove(conversation)
+            if (id != null) convById.remove(id, conversation)
+        }
+    }
+
+    private fun submitChatRpc(
+        conversation: Conversation,
+        method: String,
+        params: JsonObject = JsonObject(emptyMap()),
+    ) {
+        submitRpc { client ->
+            ensureCurrentOpened(client, conversation)
+            client.call(method, params)
+        }
+    }
+
+    private fun submitRpc(block: (ZetaHubClient) -> Unit) {
+        if (closed.get()) return
+        runCatching {
+            rpcExecutor.execute {
+                if (closed.get()) return@execute
+                val client = ensureReadyClient() ?: return@execute
+                runCatching { block(client) }
+                    .onFailure { err ->
+                        DiagLog.warn(
+                            DiagTopic.App,
+                            "zeta-hub 对话调用失败：${err.message ?: err.javaClass.simpleName}",
+                        )
+                    }
+            }
+        }
+    }
+
+    private fun ensureReadyClient(): ZetaHubClient? {
+        val client =
+            runCatching(clientProvider).getOrElse { err ->
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "获取 zeta-hub 客户端失败：${err.message ?: err.javaClass.simpleName}",
+                )
+                return null
+            }
+        bindClient(client)
+        if (initialSynced.compareAndSet(false, true)) {
+            val snapshot = runCatching {
+                client.stateSnapshot()
+            }
+                .getOrElse { err ->
+                    initialSynced.set(false)
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "拉取 zeta-hub 初始对话快照失败：${err.message ?: err.javaClass.simpleName}",
+                    )
+                    return null
+                }
+            val gen = generation.get()
+            val seq = snapshot.long("seq") ?: 0L
+            postPatch(gen, seq, HubChatDecoder.decodeSnapshot(snapshot))
+        }
+        return client
+    }
+
+    companion object {
+        private const val OPEN_WAIT_TIMEOUT_MS = 15_000L
+        private const val BG_CALL_TIMEOUT_MS = 60_000L
+        private const val LONG_CALL_TIMEOUT_MS = 60_000L
+        private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
+    }
+}

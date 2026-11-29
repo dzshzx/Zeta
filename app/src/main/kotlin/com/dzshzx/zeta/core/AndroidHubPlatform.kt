@@ -14,12 +14,15 @@ import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.HubAssets
+import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.hub.HubSessionBridge
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
+import com.dzshzx.zeta.core.hub.PhoneConfigSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -80,6 +83,7 @@ class AndroidHubPlatform(
     }
 
     @Volatile private var sessionBridge: HubSessionBridge? = null
+    @Volatile private var conversationBridge: HubConversationBridge? = null
 
     override val prompts: PromptList =
         object : PromptList {
@@ -147,7 +151,10 @@ class AndroidHubPlatform(
                 initConfig = ::buildHubInitConfig,
                 program = hubProgram,
             )
-            .also { client -> sessionBridge?.bindClient(client) }
+            .also { client ->
+                sessionBridge?.bindClient(client)
+                conversationBridge?.bindClient(client)
+            }
     }
 
     /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
@@ -175,12 +182,35 @@ class AndroidHubPlatform(
         hub.sessionList.attachHubBridge(bridge)
     }
 
-    /** 将归属中枢的设置/设备/置顶变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
+    private fun activateConversationBridgeIfAvailable() {
+        if (!hubBinaryAvailable()) return
+        val bridge = HubConversationBridge(hub) { zetaHub }
+        conversationBridge = bridge
+        if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
+        hub.attachConversationBridge(bridge)
+    }
+
+    /** 将归属中枢的设置/设备/置顶与运行期对话环境变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
     internal fun syncHubSettings(changedKeys: Set<String>) {
         val running = zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning
         syncHubOwnedSettings(changedKeys, running)
         if (HubMigration.KEY_PINNED_SESSIONS in changedKeys) {
             syncHubPins(running)
+        }
+        syncConversationRuntimeConfig(changedKeys)
+    }
+
+    private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
+        val bridge = conversationBridge ?: return
+        if ("phoneTools" in changedKeys) bridge.syncPhoneConfig()
+        if ("sharedFolders" in changedKeys) {
+            bridge.syncSharedFolders(
+                SharedFolders.current.map { SharedFolderSpec(it.name, it.source) },
+            )
+        }
+        if ("localEnv" in changedKeys) {
+            val env = settings.env
+            if (env == null) bridge.clearLocalEnv() else bridge.syncLocalEnv(buildLocalEnvSpec(env))
         }
     }
 
@@ -231,10 +261,15 @@ class AndroidHubPlatform(
     internal fun flushHubSync(timeoutMs: Long = 10_000L) {
         runCatching { hubSyncExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
         sessionBridge?.flush(timeoutMs)
+        conversationBridge?.flush(timeoutMs)
     }
 
-    /** 优雅关闭已创建的 `zeta-hub` 子进程与会话列表桥接；尚未创建时不做任何操作。 */
+    /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
     fun shutdownHub() {
+        conversationBridge?.let {
+            conversationBridge = null
+            if (::hub.isInitialized) hub.detachConversationBridge() else it.close()
+        }
         sessionBridge?.let {
             sessionBridge = null
             if (::hub.isInitialized) hub.sessionList.detachHubBridge() else it.close()
@@ -248,10 +283,17 @@ class AndroidHubPlatform(
         if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) return
         val env = settings.env ?: return
         val params = buildLocalEnvParams(env, settings.localName ?: deviceName)
+        val tz = TimeZone.getDefault().id
         runCatching {
             hubSyncExecutor.execute {
                 if (zetaHubLazy.value.isRunning) {
                     runCatching { zetaHubLazy.value.call("local.set_env", params) }
+                    runCatching {
+                        zetaHubLazy.value.call(
+                            "local.set_timezone",
+                            buildJsonObject { put("timezone", tz) },
+                        )
+                    }
                 }
             }
         }
@@ -269,23 +311,33 @@ class AndroidHubPlatform(
         if (displayName.isNotEmpty()) put("display_name", displayName)
     }
 
+    private fun buildLocalEnvSpec(env: LinuxEnvConfig): LocalEnvSpec =
+        LocalEnvSpec(
+            rootfs = env.rootfs,
+            user = env.user,
+            uid = env.uid,
+            gid = env.gid,
+            home = env.home,
+            defaultCwd = env.defaultCwd,
+            linuxName = AppVariant.current.linuxName,
+            androidUser = RootExec.androidUser,
+            displayName = settings.localName ?: deviceName,
+        )
+
     private fun buildHubInitConfig(): HubInitConfig {
         ensureSettingsMigrated()
         ensurePinsMigrated()
-        val env = settings.env
-        val localSpec = env?.let {
-            LocalEnvSpec(
-                rootfs = it.rootfs,
-                user = it.user,
-                uid = it.uid,
-                gid = it.gid,
-                home = it.home,
-                defaultCwd = it.defaultCwd,
-                linuxName = AppVariant.current.linuxName,
-                androidUser = RootExec.androidUser,
-                displayName = settings.localName ?: deviceName,
-            )
-        }
+        val localSpec = settings.env?.let(::buildLocalEnvSpec)
+        val phoneSpec =
+            conversationBridge?.currentPhoneConfig()
+                ?: PhoneConfigSpec(
+                    phone = true,
+                    mcpConfig =
+                        if (settings.phoneTools)
+                            runCatching { ZetaHubProtocol.parseObject(PhoneTools.MCP_CONFIG) }
+                                .getOrNull()
+                        else null,
+                )
         return HubInitConfig(
             dir = hubDir.path,
             device = deviceName,
@@ -294,6 +346,8 @@ class AndroidHubPlatform(
             localEnv = localSpec,
             sharedFolders = SharedFolders.current.map { SharedFolderSpec(it.name, it.source) },
             timeZone = TimeZone.getDefault().id,
+            trackRunning = true,
+            phoneConfig = phoneSpec,
         )
     }
 
@@ -322,6 +376,7 @@ class AndroidHubPlatform(
         ensureSettingsMigrated()
         ensurePinsMigrated()
         activateSessionBridgeIfAvailable()
+        activateConversationBridgeIfAvailable()
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {

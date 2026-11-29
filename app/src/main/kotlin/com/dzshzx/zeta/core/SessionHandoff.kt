@@ -104,7 +104,10 @@ sealed interface HandoffResult {
  * 里（[Conversation.occupant]）， 接过来或那边自己退出后核心解开 blocked 并推 conv.state，卡片随之收起；这里只管点了之后的进行中和没接成的原因。
  * [core] 是对话现在打开着的核心对话。 在主线程上调用，请求在后台线程上发。
  */
-class SessionHandoff(private val core: () -> CoreConversation?) {
+class SessionHandoff(
+    private val core: () -> CoreConversation?,
+    private val onHubHandOver: (() -> Unit)? = null,
+) {
     private val main = MainHandler()
 
     /** 正在接过来。 */
@@ -117,6 +120,14 @@ class SessionHandoff(private val core: () -> CoreConversation?) {
 
     /** 接过来；没成的原因记在 [problem]。 */
     fun handOver() {
+        onHubHandOver?.let {
+            if (!handing) {
+                handing = true
+                problem = null
+                it()
+            }
+            return
+        }
         val target = core() ?: return
         if (handing) return
         handing = true
@@ -144,6 +155,12 @@ class SessionHandoff(private val core: () -> CoreConversation?) {
     /** 核心推来的占用变了（那边换了状态、退出了）：上次没接成的原因不再作数。 */
     fun occupantChanged() {
         problem = null
+    }
+
+    /** 将 `zeta-hub` 推来的接管状态投射到界面。 */
+    internal fun applyHubState(handing: Boolean, problem: String?) {
+        this.handing = handing
+        this.problem = problem
     }
 }
 
