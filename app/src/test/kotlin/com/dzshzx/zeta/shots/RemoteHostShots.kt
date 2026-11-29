@@ -198,7 +198,7 @@ class RemoteHostShots : ShotTest() {
         val hub = hub()
         shoot(
             "remote-ssh-config",
-            prepare = { onNodeWithText("从 ~/.ssh/config 选").performClick() },
+            prepare = { onNodeWithText("从 ~/.ssh/config 选择").performClick() },
         ) {
             RemoteHostsScreen(hub = hub, onBack = {})
         }

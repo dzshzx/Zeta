@@ -336,7 +336,7 @@ class ChatPartsShots : ShotTest() {
         // 查 Linux 里看不看得到在后台线程上跑，等它的结果落到界面上；一直停在“正在查看”就失败
         shoot(
             "chat-parts-attach-folder",
-            prepare = { waitForText("Linux 里看不到这个文件夹", substring = true) },
+            prepare = { waitForText("Linux 环境无法访问该文件夹", substring = true) },
         ) {
             Host {
                 val state = remember { PathAttach().apply { openFolder() } }
