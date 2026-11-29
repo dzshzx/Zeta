@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/egoist/mygo/i18n"
 )
 
 type fakeDebianHost struct {
@@ -282,5 +284,52 @@ func TestDevicesViaDebianProbeConfigHostsRetainAndDropAll(t *testing.T) {
 	}
 	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- deb-box") {
 		t.Errorf("Retain did not close dropped ViaDebian master:\n%s", logged)
+	}
+}
+
+// 经手机 Debian 探测：OpenSSH 连不上时给的是翻好的一句话，不是它的原话；地址格式不对时也按界面语言说。
+func TestProbeDebianSaysOpenSSHProblems(t *testing.T) {
+	f := newFakeDebianHost(t)
+	fakeSSH := `#!/bin/sh
+while [ $# -gt 0 ]; do
+  if [ "$1" = "--" ]; then shift; break; fi
+  shift
+done
+case "$1" in
+  deny-box) echo 'zeta@10.0.0.2: Permission denied (publickey,password).' >&2 ;;
+  gone-box) echo 'ssh: Could not resolve hostname gone-box: Name or service not known' >&2 ;;
+  shut-box) echo 'ssh: connect to host 10.0.0.2 port 22: Connection refused' >&2 ;;
+esac
+exit 255
+`
+	if err := os.WriteFile(filepath.Join(f.binDir, "ssh"), []byte(fakeSSH), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct{ target, zh, en string }{
+		{"deny-box", "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）", "The device rejected the SSH key in the phone's Debian (Permission denied)"},
+		{"gone-box", "无法找到该设备（地址解析失败）", "Can't find this device (couldn't resolve the address)"},
+		{"shut-box", "连接被拒绝（该端口未运行 SSH 服务）", "Connection refused (no SSH service on that port)"},
+		{"silent-box", "无法连接", "Couldn't connect"},
+		{"-oProxyCommand=x", "地址格式不正确", "The address isn't in a valid format"},
+	}
+	probe := func(target string) string {
+		_, err := ProbeDebian(f.env, target, "UTC")
+		var problem sshlink.Problem
+		if !errors.As(err, &problem) {
+			t.Fatalf("%s：%v 不是 sshlink.Problem", target, err)
+		}
+		return problem.Error()
+	}
+	for _, c := range cases {
+		if got := probe(c.target); got != c.zh {
+			t.Errorf("%s 中文：%q，要 %q", c.target, got, c.zh)
+		}
+	}
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	for _, c := range cases {
+		if got := probe(c.target); got != c.en {
+			t.Errorf("%s 英文：%q，要 %q", c.target, got, c.en)
+		}
 	}
 }
