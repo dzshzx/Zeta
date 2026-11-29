@@ -33,6 +33,7 @@ data class RemoteHost(
     val hostKey: String? = null,
     val hostname: String? = null,
     val connected: Boolean = true,
+    val key: String? = null,
 ) {
     /** 界面上的名字。 */
     val name: String
@@ -82,6 +83,9 @@ object RemoteHosts {
                 put("via", it.via.key)
                 it.hostKey?.let { key -> put("hostKey", key) }
                 if (!it.connected) put("off", true)
+                it.key
+                    ?.takeIf { k -> it.via == RemoteHost.Via.Direct && k.isNotEmpty() }
+                    ?.let { key -> put("key", key) }
             }
         }
     }
@@ -122,6 +126,12 @@ object RemoteHosts {
                     hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
                     hostname = item.str("hostname")?.trim()?.ifEmpty { null },
                     connected = item.bool("off") != true,
+                    key =
+                        item
+                            .str("key")
+                            ?.trim()
+                            ?.ifEmpty { null }
+                            ?.takeIf { via == RemoteHost.Via.Direct },
                 )
         }
         return hosts
@@ -173,6 +183,7 @@ object RemoteHosts {
             val hostKey: String? = null,
             val hostname: String? = null,
             val agy: String = "",
+            val matchedKey: String? = null,
         ) : Probe
 
         data class Failed(val reason: String) : Probe
@@ -181,8 +192,12 @@ object RemoteHosts {
         data class HostKeyChanged(val hostKey: String) : Probe
     }
 
-    /** 跑 [ProbeScript] 的结果（[result]）怎么看；直连时带上看到的主机公钥 [hostKey]。 */
-    fun parseProbe(result: CommandResult, hostKey: String? = null): Probe {
+    /** 跑 [ProbeScript] 的结果（[result]）怎么看；直连时带上看到的主机公钥 [hostKey] 与试通的私钥 [matchedKey]。 */
+    fun parseProbe(
+        result: CommandResult,
+        hostKey: String? = null,
+        matchedKey: String? = null,
+    ): Probe {
         val values =
             result.stdout
                 .lineSequence()
@@ -212,6 +227,7 @@ object RemoteHosts {
                     hostKey,
                     values["hostname"]?.ifEmpty { null },
                     agy,
+                    matchedKey,
                 )
         }
     }
@@ -238,6 +254,7 @@ object RemoteHosts {
         target: String,
         expectedHostKey: String? = null,
         linuxName: String = AppVariant.current.linuxName,
+        key: String? = null,
     ): Probe {
         val result = runCatching {
             links.probe(
@@ -246,6 +263,7 @@ object RemoteHosts {
                 ProbeScript,
                 linuxName,
                 TimeZone.getDefault().id,
+                key = key,
             )
         }
             .getOrElse {
@@ -255,7 +273,7 @@ object RemoteHosts {
         if (result.hostKeyChanged && seen != null) return Probe.HostKeyChanged(seen)
         val output =
             result.output ?: return Probe.Failed(result.problem ?: Strings.coreNotConnected())
-        return parseProbe(output, seen)
+        return parseProbe(output, seen, result.matchedKey)
     }
 
     /** 存着的地址 [target] 合连法 [via] 的规矩：直连的是 `用户@主机[:端口]`，经 Debian 的交给 OpenSSH 认得的。 */

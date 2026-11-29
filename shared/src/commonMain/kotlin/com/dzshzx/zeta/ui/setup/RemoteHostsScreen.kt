@@ -24,6 +24,8 @@ import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.ssh.ImportedKey
+import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
@@ -62,7 +64,11 @@ private class Probing(val target: String, val fromConfig: Boolean)
  * 点进去是它的主机页（[RemoteHostScreen]）。
  */
 @Composable
-fun RemoteHostsScreen(hub: ConversationHub, onBack: () -> Unit) {
+fun RemoteHostsScreen(
+    hub: ConversationHub,
+    onBack: () -> Unit,
+    onOpenKeys: (() -> Unit)? = null,
+) {
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
     val hosts = hub.settings.remoteHosts
@@ -157,7 +163,9 @@ fun RemoteHostsScreen(hub: ConversationHub, onBack: () -> Unit) {
                 },
             )
         }
-        item(key = "key") { KeyGroup(key, onShow = { showingKey = true }) }
+        item(key = "key") {
+            KeyGroup(key, onShow = { showingKey = true }, onOpenKeys = onOpenKeys)
+        }
     }
     SlideInPage(choosingAlias, onBack = { choosingAlias = false }) {
         SshConfigHostsScreen(
@@ -189,6 +197,7 @@ fun applyProbedHost(
             via,
             probe.hostKey,
             probe.hostname,
+            key = probe.matchedKey.takeIf { via == RemoteHost.Via.Direct },
         )
     hub.updateRemoteHosts(hub.settings.remoteHosts + host)
     if (probe.claude.isEmpty() && probe.agy.isNotEmpty()) {
@@ -312,9 +321,13 @@ private fun connecting(adding: Probing?, fromConfig: Boolean): String? =
         ?.takeIf { it.fromConfig == fromConfig }
         ?.let { Strings.setupRemoteConnectingTo(RemoteHosts.displayTarget(it.target)) }
 
-/** 「Zeta 直连用的密钥」一组：公钥的指纹，点开看整行、复制。 */
+/** 「Zeta 直连用的密钥」一组：公钥的指纹，点开看整行、复制；另可进入独立 SSH 密钥管理页。 */
 @Composable
-private fun KeyGroup(key: Result<SshKey>?, onShow: () -> Unit) {
+private fun KeyGroup(
+    key: Result<SshKey>?,
+    onShow: () -> Unit,
+    onOpenKeys: (() -> Unit)? = null,
+) {
     PreferenceGroup(
         title = Strings.setupRemoteKeyGroup(),
         footer = Strings.setupRemoteKeyFooter(),
@@ -334,6 +347,9 @@ private fun KeyGroup(key: Result<SshKey>?, onShow: () -> Unit) {
                 enabled = key?.isSuccess == true,
                 onClick = onShow,
             )
+        }
+        if (onOpenKeys != null) {
+            item { ArrowPreference(title = Strings.sshKeyManage(), onClick = onOpenKeys) }
         }
     }
 }
@@ -470,7 +486,7 @@ fun RemoteHostScreen(
         scope.launch {
             val probe =
                 withContext(Dispatchers.IO) {
-                    hub.probeRemote(shown.target, shown.via, shown.hostKey)
+                    hub.probeRemote(shown.target, shown.via, shown.hostKey, key = shown.key)
                 }
             checking = false
             check =
@@ -640,7 +656,7 @@ private fun switchNotice(
 ): ProbeNotice =
     when (probe) {
         is RemoteHosts.Probe.Ok ->
-            if (hub.changeVia(id, via, target, probe.hostKey)) {
+            if (hub.changeVia(id, via, target, probe.hostKey, probe.matchedKey)) {
                 ProbeNotice(
                     Strings.setupRemoteSwitched(via.label),
                     probeSummary(probe) +
@@ -684,8 +700,14 @@ private fun checkMessage(
             Strings.setupRemoteCheckFingerprint()
         }
         is RemoteHosts.Probe.Ok -> {
-            // 家目录变了（换了用户）就跟着改，默认工作目录还在原来家目录下的一起换；主机名变了（改过名、重装过）也跟着改
-            if (probe.home != host.home || probe.hostname != host.hostname) onRefresh(probe)
+            // 家目录变了（换了用户）就跟着改，默认工作目录还在原来家目录下的一起换；主机名变了（改过名、重装过）也跟着改；自动模式试通密钥也一并记下
+            val keyLearned =
+                host.via == RemoteHost.Via.Direct &&
+                    host.key.isNullOrEmpty() &&
+                    !probe.matchedKey.isNullOrEmpty()
+            if (probe.home != host.home || probe.hostname != host.hostname || keyLearned) {
+                onRefresh(probe)
+            }
             Strings.setupRemoteCheckOk(probeSummary(probe))
         }
     }
@@ -705,12 +727,13 @@ private fun CheckGroup(check: String?, checking: Boolean, switching: Boolean, on
     }
 }
 
-/** 检查连接时发现家目录或主机名变了：跟着改，默认工作目录原来是家目录的一起换。 */
+/** 检查连接时发现家目录、主机名变了或自动试通了登录密钥：跟着改，默认工作目录原来是家目录的一起换。 */
 private fun RemoteHost.refreshedBy(probe: RemoteHosts.Probe.Ok): RemoteHost =
     copy(
         home = probe.home,
         defaultCwd = if (defaultCwd == home) probe.home else defaultCwd,
         hostname = probe.hostname ?: hostname,
+        key = if (via == RemoteHost.Via.Direct && key.isNullOrEmpty()) probe.matchedKey else key,
     )
 
 /** 「连接方式」下拉：经手机 Debian 或 Zeta 直连；[switching] 是正在试着改成的。 */
@@ -733,7 +756,50 @@ private fun ViaChoice(
     )
 }
 
-/** 主机页的「连接」一组：「连接」开关、自定义设备名、地址、连接方式、主机指纹、家目录、默认工作目录。 */
+/** 直连设备的「登录密钥」下拉：自动 / Zeta 的密钥 / 各已导入密钥。 */
+@Composable
+private fun LoginKeyChoice(
+    host: RemoteHost,
+    imported: List<ImportedKey>,
+    store: ImportedKeyStore,
+    enabled: Boolean,
+    onSelect: (String?) -> Unit,
+) {
+    val current = host.key?.takeIf { it.isNotEmpty() }
+    val missingSelected =
+        current != null &&
+            current != ImportedKeyStore.KEY_ZETA &&
+            imported.none { it.id == current }
+    val selectedInvalid =
+        missingSelected ||
+            (current != null && current != ImportedKeyStore.KEY_ZETA && !store.isReadable(current))
+    val values =
+        buildList<String?> {
+            add(null)
+            add(ImportedKeyStore.KEY_ZETA)
+            imported.forEach { add(it.id) }
+            if (missingSelected) add(current)
+        }
+    val labels = buildList {
+        add(Strings.sshKeyAuto())
+        add(Strings.sshKeyOwn())
+        imported.forEach { add(it.name) }
+        if (missingSelected) add(Strings.sshKeyMissingLabel())
+    }
+    val selectedIndex = values.indexOf(current).coerceAtLeast(0)
+    DropdownPreference(
+        title = Strings.sshKeyLoginKey(),
+        summary = if (selectedInvalid) Strings.sshImportedKeyInvalid() else null,
+        items = labels,
+        selectedIndex = selectedIndex,
+        enabled = enabled,
+        onSelectedIndexChange = { index ->
+            if (index in values.indices) onSelect(values[index])
+        },
+    )
+}
+
+/** 主机页的「连接」一组：「连接」开关、自定义设备名、地址、连接方式、登录密钥、主机指纹、家目录、默认工作目录。 */
 @Composable
 private fun ConnectionGroup(
     hub: ConversationHub,
@@ -745,6 +811,7 @@ private fun ConnectionGroup(
     onSwitch: (RemoteHost.Via) -> Unit,
     onEditCwd: () -> Unit,
 ) {
+    val imported = hub.ssh.keyStore.entries
     PreferenceGroup(title = Strings.setupRemoteConnectionGroup()) {
         item {
             SwitchPreference(
@@ -761,6 +828,17 @@ private fun ConnectionGroup(
             ValueRow(Strings.setupRemoteAddress(), RemoteHosts.displayTarget(host.target))
         }
         item { ViaChoice(host, switching, enabled = switching == null && !checking, onSwitch) }
+        if (host.via == RemoteHost.Via.Direct) {
+            item {
+                LoginKeyChoice(
+                    host = host,
+                    imported = imported,
+                    store = hub.ssh.keyStore,
+                    enabled = switching == null && !checking,
+                    onSelect = { hub.setHostKey(host.id, it) },
+                )
+            }
+        }
         host.fingerprint?.let { fingerprint ->
             item { BasicComponent(title = Strings.setupRemoteFingerprint(), summary = fingerprint) }
         }

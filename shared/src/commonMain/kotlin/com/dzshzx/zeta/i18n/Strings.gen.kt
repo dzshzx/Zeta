@@ -17268,4 +17268,228 @@ object Strings {
      * 更新 Antigravity CLI 失败且没有输出时的兜底原因。
      */
     fun settingsAgyUpdateError(): String = catalog.say("settingsAgyUpdateError")
+
+    /**
+     * 「导入的密钥已失效，请重新导入」
+     *
+     * 导入密钥密文解不开或文件不存在时的统一提示与连接错误。
+     */
+    fun sshImportedKeyInvalid(): String = catalog.say("sshImportedKeyInvalid")
+
+    /**
+     * 「SSH 密钥」
+     *
+     * 独立 SSH 密钥管理页的标题与设置入口名。
+     */
+    fun sshKeyTitle(): String = catalog.say("sshKeyTitle")
+
+    /**
+     * 「管理 SSH 密钥」
+     *
+     * 添加远程设备页进入 SSH 密钥管理页的行标题。
+     */
+    fun sshKeyManage(): String = catalog.say("sshKeyManage")
+
+    /**
+     * 「登录密钥」
+     *
+     * 直连远程设备页选择登录私钥的下拉项标题。
+     */
+    fun sshKeyLoginKey(): String = catalog.say("sshKeyLoginKey")
+
+    /**
+     * 「自动」
+     *
+     * 登录密钥选项：依次尝试已导入密钥与 Zeta 密钥。
+     */
+    fun sshKeyAuto(): String = catalog.say("sshKeyAuto")
+
+    /**
+     * 「Zeta 的密钥」
+     *
+     * Zeta 自己在 Android Keystore 里生成的 Ed25519 密钥名称。
+     */
+    fun sshKeyOwn(): String = catalog.say("sshKeyOwn")
+
+    /**
+     * 「已导入的密钥」
+     *
+     * SSH 密钥管理页的已导入密钥分组标题。
+     */
+    fun sshKeyImportedGroup(): String = catalog.say("sshKeyImportedGroup")
+
+    /**
+     * 「直连设备未指定密钥时，优先依次尝试已导入的密钥，再尝试 Zeta 的密钥，成功后自动记住。私钥使用本机密钥库加密保存，口令不保存。」
+     *
+     * SSH 密钥管理页已导入密钥分组的底部说明。
+     */
+    fun sshKeyImportedFooter(): String = catalog.say("sshKeyImportedFooter")
+
+    /**
+     * 「尚未导入密钥」
+     *
+     * SSH 密钥管理页还没有导入任何密钥时的空态文案。
+     */
+    fun sshKeyImportedEmpty(): String = catalog.say("sshKeyImportedEmpty")
+
+    /**
+     * 「导入密钥」
+     *
+     * SSH 密钥管理页的导入来源分组标题。
+     */
+    fun sshKeyImportGroup(): String = catalog.say("sshKeyImportGroup")
+
+    /**
+     * 「从文件导入」
+     *
+     * 经系统文件选择器导入 SSH 私钥的行标题。
+     */
+    fun sshKeyImportFromFile(): String = catalog.say("sshKeyImportFromFile")
+
+    /**
+     * 「从本机 Debian 导入」
+     *
+     * 从手机 Debian 的 ~/.ssh 导入私钥的行标题。
+     */
+    fun sshKeyImportFromDebian(): String = catalog.say("sshKeyImportFromDebian")
+
+    /**
+     * 「正在读取密钥…」
+     *
+     * 正在读取并校验私钥文件时的提示。
+     */
+    fun sshKeyImportReading(): String = catalog.say("sshKeyImportReading")
+
+    /**
+     * 「无法读取文件：{error}」
+     *
+     * 读取所选私钥文件失败时的错误说明。
+     */
+    fun sshKeyImportReadFailed(error: String): String = catalog.say("sshKeyImportReadFailed", mapOf("error" to error))
+
+    /**
+     * 「密钥文件过大」
+     *
+     * 所选文件超过私钥体积上限时的提示。
+     */
+    fun sshKeyImportTooLarge(): String = catalog.say("sshKeyImportTooLarge")
+
+    /**
+     * 「已导入密钥「{name}」」
+     *
+     * 导入 SSH 私钥成功后的提示。
+     */
+    fun sshKeyImportSuccess(name: String): String = catalog.say("sshKeyImportSuccess", mapOf("name" to name))
+
+    /**
+     * 「导入密钥失败」
+     *
+     * 导入 SSH 私钥失败弹窗的标题。
+     */
+    fun sshKeyImportFailed(): String = catalog.say("sshKeyImportFailed")
+
+    /**
+     * 「输入私钥口令」
+     *
+     * 导入受口令保护的私钥时弹窗标题。
+     */
+    fun sshKeyPassphraseTitle(): String = catalog.say("sshKeyPassphraseTitle")
+
+    /**
+     * 「「{name}」受口令保护，解开后将加密保存在本机，口令不会保存。」
+     *
+     * 导入受口令保护的私钥时弹窗说明。
+     */
+    fun sshKeyPassphraseSummary(name: String): String = catalog.say("sshKeyPassphraseSummary", mapOf("name" to name))
+
+    /**
+     * 「私钥口令」
+     *
+     * 私钥口令输入框的占位提示。
+     */
+    fun sshKeyPassphraseHint(): String = catalog.say("sshKeyPassphraseHint")
+
+    /**
+     * 「解开并导入」
+     *
+     * 私钥口令弹窗的确认按钮。
+     */
+    fun sshKeyPassphraseConfirm(): String = catalog.say("sshKeyPassphraseConfirm")
+
+    /**
+     * 「复制公钥」
+     *
+     * 复制公钥到剪贴板的按钮文字。
+     */
+    fun sshKeyCopyPublic(): String = catalog.say("sshKeyCopyPublic")
+
+    /**
+     * 「已复制公钥」
+     *
+     * 复制公钥后的 Toast 提示。
+     */
+    fun sshKeyCopied(): String = catalog.say("sshKeyCopied")
+
+    /**
+     * 「删除密钥」
+     *
+     * 删除已导入密钥的按钮文字。
+     */
+    fun sshKeyDelete(): String = catalog.say("sshKeyDelete")
+
+    /**
+     * 「删除密钥「{name}」？」
+     *
+     * 删除已导入密钥的确认弹窗标题。
+     */
+    fun sshKeyDeleteTitle(name: String): String = catalog.say("sshKeyDeleteTitle", mapOf("name" to name))
+
+    /**
+     * 「删除后无法恢复，但不会影响远程设备上的 ~/.ssh/authorized_keys。」
+     *
+     * 无设备使用该密钥时的删除确认说明。
+     */
+    fun sshKeyDeleteSummary(): String = catalog.say("sshKeyDeleteSummary")
+
+    /**
+     * 「以下设备正在使用此密钥： {devices} 确认删除后，这些设备的登录密钥将改回「自动」。」
+     *
+     * 有设备正使用该密钥时的删除确认说明，列出受影响设备。
+     */
+    fun sshKeyDeleteInUseSummary(devices: String): String = catalog.say("sshKeyDeleteInUseSummary", mapOf("devices" to devices))
+
+    /**
+     * 「列出手机 Debian 中 ~/.ssh 下的私钥文件。导入后会加密保存到应用私有目录。」
+     *
+     * 从本机 Debian 导入私钥子页的底部说明。
+     */
+    fun sshKeyDebianFooter(): String = catalog.say("sshKeyDebianFooter")
+
+    /**
+     * 「正在读取 ~/.ssh…」
+     *
+     * 正在扫描手机 Debian ~/.ssh 目录时的提示。
+     */
+    fun sshKeyDebianReading(): String = catalog.say("sshKeyDebianReading")
+
+    /**
+     * 「无法读取 ~/.ssh」
+     *
+     * 扫描手机 Debian ~/.ssh 目录失败时的标题。
+     */
+    fun sshKeyDebianUnreadable(): String = catalog.say("sshKeyDebianUnreadable")
+
+    /**
+     * 「~/.ssh 中没有可导入的私钥」
+     *
+     * 手机 Debian ~/.ssh 下没有私钥文件时的空态文案。
+     */
+    fun sshKeyDebianEmpty(): String = catalog.say("sshKeyDebianEmpty")
+
+    /**
+     * 「已失效的密钥」
+     *
+     * 设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。
+     */
+    fun sshKeyMissingLabel(): String = catalog.say("sshKeyMissingLabel")
 }

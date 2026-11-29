@@ -16,6 +16,8 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduleStore
+import com.dzshzx.zeta.core.ssh.AndroidSshKeyStore
+import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.core.ssh.keystore
@@ -45,6 +47,8 @@ class AndroidHubPlatform(
                 }
             }
     },
+    private val keyStore: ImportedKeyStore =
+        AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME)),
 ) : HubPlatform {
     private lateinit var hub: ConversationHub
 
@@ -95,7 +99,7 @@ class AndroidHubPlatform(
      * 什么时候删也写在那里）。
      */
     override val sshLinks: SshLinks =
-        SshLinks(keyFactory) {
+        SshLinks(keyFactory, keyStore = keyStore) {
             val dir = File(app.applicationInfo.nativeLibraryDir.orEmpty())
             File(dir, SshLinks.EMULATOR_LIBRARY).takeIf {
                 Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" && it.isFile
@@ -380,13 +384,19 @@ class AndroidHubPlatform(
     }
 }
 
-/** 手机上的 hub：平台是 [AndroidHubPlatform]（[sshKey] 给测试换成内存里的密钥）。 */
+/** 手机上的 hub：平台是 [AndroidHubPlatform]（[sshKey] 与 [keyStore] 给测试换成内存里的实现）。 */
 fun ConversationHub(
     app: Application,
     sshKey: (() -> SshKey)? = null,
+    keyStore: ImportedKeyStore? = null,
 ): ConversationHub =
     ConversationHub(
-        if (sshKey == null) AndroidHubPlatform(app) else AndroidHubPlatform(app, sshKey),
+        when {
+            sshKey != null && keyStore != null -> AndroidHubPlatform(app, sshKey, keyStore)
+            sshKey != null -> AndroidHubPlatform(app, sshKey)
+            keyStore != null -> AndroidHubPlatform(app, keyStore = keyStore)
+            else -> AndroidHubPlatform(app)
+        },
     )
 
 /** 本进程的那个 hub。 */

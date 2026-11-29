@@ -124,7 +124,13 @@ class ConversationHub(val platform: HubPlatform) {
      * 是检查时记下的主机公钥。对话进程是按原来的连法接着的，所以那台上有对话在进行（[hostWorking]）时不改、 返回 false；闲着的放开（进程留给那台的闲置超时，下次发消息时
      * 经新的连法接上）。在主线程上调用。
      */
-    fun changeVia(id: String, via: RemoteHost.Via, target: String, hostKey: String?): Boolean {
+    fun changeVia(
+        id: String,
+        via: RemoteHost.Via,
+        target: String,
+        hostKey: String?,
+        key: String? = null,
+    ): Boolean {
         val host = remoteHost(id) ?: return false
         if (hostWorking(id)) return false
         // 对话的连接是按原来的连法连的，下次按新的连
@@ -136,11 +142,37 @@ class ConversationHub(val platform: HubPlatform) {
                         via = via,
                         target = target,
                         hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
+                        key = key?.takeIf { via == RemoteHost.Via.Direct && it.isNotEmpty() },
                     )
                 else it
             },
         )
         return true
+    }
+
+    /** 修改直连远程主机 [id] 使用的登录密钥（null 或空串为自动）。在主线程上调用。 */
+    fun setHostKey(id: String, key: String?) {
+        val clean = key?.trim()?.ifEmpty { null }
+        val host = remoteHost(id) ?: return
+        if (host.via != RemoteHost.Via.Direct || host.key == clean) return
+        updateRemoteHosts(
+            settings.remoteHosts.map { if (it.id == id) it.copy(key = clean) else it },
+        )
+    }
+
+    /** 返回当前绑定了指定导入密钥 [keyId] 的远程设备列表。 */
+    fun hostsUsingKey(keyId: String): List<RemoteHost> =
+        settings.remoteHosts.filter { it.via == RemoteHost.Via.Direct && it.key == keyId }
+
+    /** 删除已导入的密钥 [keyId]：清掉密文与子进程缓存，并把正使用该密钥的设备改回自动。在主线程上调用。 */
+    fun deleteImportedKey(keyId: String) {
+        ssh.keyStore.delete(keyId)
+        ssh.dropKey(keyId)
+        if (settings.remoteHosts.any { it.key == keyId }) {
+            updateRemoteHosts(
+                settings.remoteHosts.map { if (it.key == keyId) it.copy(key = null) else it },
+            )
+        }
     }
 
     /** 主机 [backend] 上的命令以 [exitCode] 结束、标准错误是 [stderr]：是远程主机连不上的话给界面一句话，别的情况是 null。 */
@@ -157,9 +189,11 @@ class ConversationHub(val platform: HubPlatform) {
         target: String,
         via: RemoteHost.Via,
         expectedHostKey: String? = null,
+        key: String? = null,
     ): RemoteHosts.Probe =
         when (via) {
-            RemoteHost.Via.Direct -> RemoteHosts.probeDirect(ssh, target, expectedHostKey)
+            RemoteHost.Via.Direct ->
+                RemoteHosts.probeDirect(ssh, target, expectedHostKey, key = key)
             RemoteHost.Via.Debian ->
                 shell(Backends.LOCAL)?.let { RemoteHosts.probeDebian(it, target) }
                     ?: RemoteHosts.Probe.Failed(Strings.coreHubPhoneLinuxNotReady())
@@ -1116,6 +1150,14 @@ class ConversationHub(val platform: HubPlatform) {
     fun onActivityChanged() = platform.activityChanged()
 
     init {
+        ssh.onKeyMatched = { hostId, keyId ->
+            MainLoop.current.post {
+                val host = remoteHost(hostId)
+                if (host != null && host.via == RemoteHost.Via.Direct && host.key.isNullOrEmpty()) {
+                    setHostKey(hostId, keyId)
+                }
+            }
+        }
         // 放在各项之后：平台这时才开始监听网络、生命周期，接上外部入口，它们可能马上回调 hub
         platform.started()
     }

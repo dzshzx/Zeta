@@ -78,7 +78,6 @@ shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文�
 shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | 构建出错时的断言
 shared/src/commonMain/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
 shared/src/commonMain/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
-shared/src/commonMain/kotlin/com/dzshzx/zeta/core/ssh/SshLinks.kt | 不认得的请求 | 答给 zeta-ssh 的内部出错
 shared/src/commonMain/kotlin/com/dzshzx/zeta/core/ssh/SshLinks.kt | 还在跑 | 内部出错
 
 # 交给 Linux 一侧的脚本和标记（docs/i18n.md「哪些不翻译」）。

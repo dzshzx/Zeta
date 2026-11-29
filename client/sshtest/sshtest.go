@@ -6,7 +6,9 @@ import (
 	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/rsa"
 	"encoding/binary"
+	"encoding/pem"
 	"io"
 	"net"
 	"os/exec"
@@ -15,6 +17,14 @@ import (
 
 	"golang.org/x/crypto/ssh"
 )
+
+// Options 是测试 SSH 服务器的可选设置。
+type Options struct {
+	// MaxAuthTries 是单条连接允许的最大认证次数（0 表示不限，同 ssh.ServerConfig.MaxAuthTries）。
+	MaxAuthTries int
+	// PublicKeyAuthAlgorithms 是允许的公钥签名算法（nil 表示照默认；设为不含 ssh-rsa 可模拟 OpenSSH 8.8+）。
+	PublicKeyAuthAlgorithms []string
+}
 
 // Server 是起好的服务器。Home 是命令里的 HOME 和起始目录。
 type Server struct {
@@ -25,6 +35,7 @@ type Server struct {
 
 	listener   net.Listener
 	authorized [][]byte
+	opts       Options
 
 	mu      sync.Mutex
 	conns   map[net.Conn]bool
@@ -34,6 +45,12 @@ type Server struct {
 
 // Start 在 127.0.0.1 的随机端口上起一个服务器，只认 authorized 这几把公钥；测试结束时关掉。
 func Start(t testing.TB, home string, authorized ...ssh.PublicKey) *Server {
+	t.Helper()
+	return StartWithOptions(t, home, Options{}, authorized...)
+}
+
+// StartWithOptions 同 Start，另支持指定 MaxAuthTries 与允许的公钥签名算法。
+func StartWithOptions(t testing.TB, home string, opts Options, authorized ...ssh.PublicKey) *Server {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -49,7 +66,7 @@ func Start(t testing.TB, home string, authorized ...ssh.PublicKey) *Server {
 	}
 	s := &Server{
 		Addr: listener.Addr().String(), Port: listener.Addr().(*net.TCPAddr).Port,
-		HostKey: hostKey, Home: home, listener: listener, conns: map[net.Conn]bool{},
+		HostKey: hostKey, Home: home, listener: listener, opts: opts, conns: map[net.Conn]bool{},
 	}
 	for _, key := range authorized {
 		s.authorized = append(s.authorized, key.Marshal())
@@ -59,7 +76,7 @@ func Start(t testing.TB, home string, authorized ...ssh.PublicKey) *Server {
 	return s
 }
 
-// NewKey 生成一把客户端私钥。
+// NewKey 生成一把 Ed25519 客户端私钥。
 func NewKey(t testing.TB) ssh.Signer {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
@@ -71,6 +88,50 @@ func NewKey(t testing.TB) ssh.Signer {
 		t.Fatal(err)
 	}
 	return signer
+}
+
+// NewRSAKey 生成一把 RSA-2048 客户端私钥（支持 rsa-sha2-256 / rsa-sha2-512），同时返回 PEM 编码文本（可带口令）。
+func NewRSAKey(t testing.TB, passphrase string) (ssh.Signer, string) {
+	t.Helper()
+	private, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer, MarshalPEM(t, private, passphrase)
+}
+
+// NewKeyPEM 生成一把 Ed25519 私钥，同时返回 OpenSSH PEM 文本（passphrase 非空时加密）。
+func NewKeyPEM(t testing.TB, passphrase string) (ssh.Signer, string) {
+	t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signer, err := ssh.NewSignerFromKey(private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return signer, MarshalPEM(t, private, passphrase)
+}
+
+// MarshalPEM 把私钥编成 OpenSSH PEM 文本，passphrase 非空时加密。
+func MarshalPEM(t testing.TB, key any, passphrase string) string {
+	t.Helper()
+	var block *pem.Block
+	var err error
+	if passphrase == "" {
+		block, err = ssh.MarshalPrivateKey(key, "")
+	} else {
+		block, err = ssh.MarshalPrivateKeyWithPassphrase(key, "", []byte(passphrase))
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(pem.EncodeToMemory(block))
 }
 
 // Close 关掉服务器和所有连接。
@@ -107,6 +168,8 @@ func (s *Server) Open() int {
 
 func (s *Server) accept() {
 	config := &ssh.ServerConfig{
+		MaxAuthTries:            s.opts.MaxAuthTries,
+		PublicKeyAuthAlgorithms: s.opts.PublicKeyAuthAlgorithms,
 		PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
 			for _, k := range s.authorized {
 				if bytes.Equal(k, key.Marshal()) {

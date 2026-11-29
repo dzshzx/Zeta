@@ -51,6 +51,7 @@ class SshLinks(
     ownKey: () -> SshKey,
     private val idleMs: Long? = null,
     private val helloTimeoutMs: Long = DEFAULT_HELLO_TIMEOUT_MS,
+    val keyStore: ImportedKeyStore = MemorySshKeyStore(),
     private val program: () -> File,
 ) {
     /** 观察子进程启停：用于子进程意外退出时自动重启并恢复全量状态。 */
@@ -62,6 +63,9 @@ class SshLinks(
 
     /** Zeta 自己的密钥（第一次要时才取，阻塞：要进 Keystore）：登录用它，设置页上给人复制它的公钥。 */
     val key: SshKey by lazy(ownKey)
+
+    /** 设备未指定密钥时自动试通某把私钥后的回调（后台线程触发，调用方切回主线程更新设备配置）。 */
+    @Volatile var onKeyMatched: ((hostId: String, keyId: String) -> Unit)? = null
 
     private val lock = Any()
     private var child: Child? = null
@@ -113,6 +117,7 @@ class SshLinks(
                         put("id", host.id)
                         put("target", host.target)
                         put("host_key", host.hostKey.orEmpty())
+                        host.key?.takeIf { it.isNotEmpty() }?.let { put("key", it) }
                     }
                     put("command", command)
                     put("login", login)
@@ -135,6 +140,7 @@ class SshLinks(
         linuxName: String,
         timeZone: String,
         timeoutMs: Long = 45_000,
+        key: String? = null,
     ): ProbeResult {
         val child =
             running().getOrElse {
@@ -150,6 +156,7 @@ class SshLinks(
                 put("id", id)
                 put("target", target)
                 put("host_key", expectedHostKey?.let(Base64.getEncoder()::encodeToString).orEmpty())
+                key?.takeIf { it.isNotEmpty() }?.let { put("key", it) }
                 put("command", command)
                 put("name", linuxName)
                 put("tz", timeZone)
@@ -165,9 +172,10 @@ class SshLinks(
                 return ProbeResult(null, null, it.cause?.message ?: Strings.sshNoResponse())
             }
         val seen = answer.string("host_key")?.let(Base64.getDecoder()::decode)
+        val matchedKey = answer.string("matched_key")?.ifEmpty { null }
         val problem = answer.string("problem")
         if (problem != null) {
-            return ProbeResult(seen, null, problem, answer.flag("changed"))
+            return ProbeResult(seen, null, problem, answer.flag("changed"), matchedKey)
         }
         val output =
             if (answer.flag("timed_out"))
@@ -178,7 +186,57 @@ class SshLinks(
                     answer.string("stdout").orEmpty(),
                     answer.string("stderr").orEmpty(),
                 )
-        return ProbeResult(seen, output, null)
+        return ProbeResult(seen, output, null, matchedKey = matchedKey)
+    }
+
+    /** 校验并解开导入的 SSH 私钥（支持带口令）；返回去掉口令后的 OpenSSH PEM 与公钥元数据。阻塞，别在主线程上调用。 */
+    fun parseKey(keyText: String, passphrase: String = ""): KeyParseResult {
+        val child =
+            running().getOrElse {
+                return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
+            }
+        val id = ids.incrementAndGet()
+        val reply = CompletableFuture<JsonObject>()
+        child.probes[id] = reply
+        if (!child.alive) child.probes.remove(id)?.completeExceptionally(IOException(child.reason))
+        child.send(
+            buildJsonObject {
+                put("method", "parse_key")
+                put("id", id)
+                put("key_text", keyText)
+                if (passphrase.isNotEmpty()) put("passphrase", passphrase)
+            },
+        )
+        val answer = runCatching {
+            reply.get(15_000, TimeUnit.MILLISECONDS)
+        }
+            .getOrElse {
+                child.probes.remove(id)
+                return KeyParseResult.Failed(it.cause?.message ?: Strings.sshNoResponse())
+            }
+        if (answer.flag("needs_passphrase")) return KeyParseResult.NeedsPassphrase
+        val problem = answer.string("problem")
+        if (problem != null) return KeyParseResult.Failed(problem)
+        val pem = answer.string("pem").orEmpty()
+        val pub = answer.string("public_key").orEmpty()
+        val fp = answer.string("fingerprint").orEmpty()
+        val alg = answer.string("algorithm").orEmpty()
+        if (pem.isEmpty() || pub.isEmpty() || fp.isEmpty()) {
+            return KeyParseResult.Failed(Strings.sshNoResponse())
+        }
+        return KeyParseResult.Ok(pem, pub, fp, alg)
+    }
+
+    /** 通知 zeta-ssh 清除缓存的导入密钥并断开正在使用它的连接。 */
+    fun dropKey(keyId: String) {
+        if (keyId.isEmpty()) return
+        current()
+            ?.send(
+                buildJsonObject {
+                    put("method", "drop_key")
+                    put("key", keyId)
+                },
+            )
     }
 
     /** 只留下 [hostIds] 这几台的连接，别的断开（主机删了），上面的命令都以 [CONNECTION_FAILED] 结束。 */
@@ -318,6 +376,13 @@ class SshLinks(
                             message.string("problem"),
                         )
                 "reply" -> probes.remove(message["id"]?.jsonPrimitive?.long)?.complete(message)
+                "key_matched" -> {
+                    val hostId = message.string("host_id")
+                    val keyId = message.string("key")
+                    if (!hostId.isNullOrEmpty() && !keyId.isNullOrEmpty()) {
+                        calls.execute { onKeyMatched?.invoke(hostId, keyId) }
+                    }
+                }
                 "call" -> calls.execute { answer(message) }
             }
         }
@@ -328,6 +393,11 @@ class SshLinks(
                 when (call.string("method")) {
                     "key" -> Answer(data = key.blob)
                     "sign" -> Answer(data = key.sign(decode(call.string("data"))))
+                    "list_keys" -> Answer(keys = keyStore.list().map { it.id })
+                    "imported_key" -> {
+                        val keyId = call.string("key").orEmpty()
+                        Answer(data = keyStore.readPem(keyId).toByteArray(Charsets.UTF_8))
+                    }
                     "resolve" ->
                         Answer(
                             addrs =
@@ -335,10 +405,15 @@ class SshLinks(
                                     it.hostAddress
                                 },
                         )
-                    else -> Answer(error = "不认得的请求")
+                    else -> Answer(error = "unknown request")
                 }
             }
-                .getOrElse { Answer(error = it.message ?: it.javaClass.simpleName) }
+                .getOrElse { err ->
+                    val message =
+                        if (err is InvalidImportedKeyException) Strings.sshImportedKeyInvalid()
+                        else err.message ?: err.javaClass.simpleName
+                    Answer(error = message)
+                }
             send(
                 buildJsonObject {
                     put("method", "answer")
@@ -347,6 +422,11 @@ class SshLinks(
                     reply.addrs?.let { addrs ->
                         putJsonArray("addrs") {
                             addrs.forEach { add(JsonPrimitive(it)) }
+                        }
+                    }
+                    reply.keys?.let { keys ->
+                        putJsonArray("keys") {
+                            keys.forEach { add(JsonPrimitive(it)) }
                         }
                     }
                     reply.error?.let { put("error", it) }
@@ -378,6 +458,7 @@ class SshLinks(
     private class Answer(
         val data: ByteArray? = null,
         val addrs: List<String>? = null,
+        val keys: List<String>? = null,
         val error: String? = null,
     )
 
@@ -570,13 +651,30 @@ class SshLinks(
         }
     }
 
-    /** [probe] 的结果：对方的主机公钥（握手到那一步才有）、命令的结果，或连不上的原因（[hostKeyChanged] 时是指纹变了）。 */
+    /**
+     * [probe] 的结果：对方的主机公钥（握手到那一步才有）、命令的结果，或连不上的原因（[hostKeyChanged] 时是指纹变了）；[matchedKey] 为自动试通的私钥编号。
+     */
     class ProbeResult(
         val hostKey: ByteArray?,
         val output: CommandResult?,
         val problem: String?,
         val hostKeyChanged: Boolean = false,
+        val matchedKey: String? = null,
     )
+
+    /** [parseKey] 的结果：校验并解口令后的私钥信息。 */
+    sealed interface KeyParseResult {
+        data class Ok(
+            val pem: String,
+            val publicKey: String,
+            val fingerprint: String,
+            val algorithm: String,
+        ) : KeyParseResult
+
+        data object NeedsPassphrase : KeyParseResult
+
+        data class Failed(val reason: String) : KeyParseResult
+    }
 
     companion object {
         /** 连不上、连接断了时进程的退出码，和 OpenSSH 一样。 */

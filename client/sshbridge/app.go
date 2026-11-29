@@ -13,9 +13,11 @@ import (
 
 // 请应用做的事（call 的 method）：Android 原生的几样，Go 这边做不了或不该做。
 const (
-	callKey     = "key"     // Zeta 自己那把密钥的公钥（SSH 线上格式），私钥在 Keystore 里，取不出来
-	callSign    = "sign"    // 用那把私钥给 data 签名，答原始的签名（Ed25519 是 64 字节）
-	callResolve = "resolve" // 经系统解析域名 host，答一串 IP 地址
+	callKey         = "key"          // Zeta 自己那把密钥的公钥（SSH 线上格式），私钥在 Keystore 里，取不出来
+	callSign        = "sign"         // 用那把私钥给 data 签名，答原始的签名（Ed25519 是 64 字节）
+	callResolve     = "resolve"      // 经系统解析域名 host，答一串 IP 地址
+	callListKeys    = "list_keys"    // 已导入密钥的编号列表（按先后），自动选择密钥时排在 Zeta 自己的前面
+	callImportedKey = "imported_key" // 按 key 编号取那把导入密钥的明文 PEM（仅在首次用到时取一次，不写日志）
 )
 
 // callMsg 是请应用做一件事；应用答 {"method":"answer","id":…}。
@@ -25,12 +27,14 @@ type callMsg struct {
 	Method string `json:"method"`
 	Data   []byte `json:"data,omitempty"`
 	Host   string `json:"host,omitempty"`
+	Key    string `json:"key,omitempty"`
 }
 
-// answer 是应用的答复：成了是 data 或 addrs，不成是 error（给人看的原因）。
+// answer 是应用的答复：成了是 data、addrs 或 keys，不成是 error（给人看的原因）。
 type answer struct {
 	data  []byte
 	addrs []string
+	keys  []string
 	err   string
 }
 
@@ -83,7 +87,7 @@ func (s *server) answer(r request) {
 		return
 	}
 	select {
-	case reply <- answer{data: r.Data, addrs: r.Addrs, err: r.Error}:
+	case reply <- answer{data: r.Data, addrs: r.Addrs, keys: r.Keys, err: r.Error}:
 	default:
 	}
 }
@@ -138,27 +142,105 @@ func (s *server) signer() (*appSigner, error) {
 	return key, nil
 }
 
-// appAuth 是手机上直连用的认证：地址只认写明用户的，用 Zeta 自己的密钥登录。
+// importedSigner 取编号 keyID 的导入密钥，首次使用时向应用解密取一次明文并缓存在内存里，不写日志。
+func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
+	s.mu.Lock()
+	if cached := s.imported[keyID]; cached != nil {
+		s.mu.Unlock()
+		return cached, nil
+	}
+	s.mu.Unlock()
+	a, err := s.call(context.Background(), callMsg{Method: callImportedKey, Key: keyID})
+	if err != nil || len(a.data) == 0 {
+		return nil, sshlink.Problem(sshlink.ImportedKeyInvalid)
+	}
+	signer, _, err := sshlink.ParseKey(string(a.data), "")
+	if err != nil {
+		return nil, sshlink.Problem(sshlink.ImportedKeyInvalid)
+	}
+	s.mu.Lock()
+	s.imported[keyID] = signer
+	s.mu.Unlock()
+	return signer, nil
+}
+
+// appAuth 是手机上直连用的认证：地址只认写明用户的。
+// key 为空时依次试密钥库（导入的在前，Zeta 自己的在后）；指定了 KeyZeta 或导入密钥编号时只试那一把。
 type appAuth struct{ s *server }
 
 // directHint 是直连地址的写法（同 shared 的 RemoteHosts.DIRECT_TARGET_HINT）。
 const directHint = "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
 
 // Resolve 见 sshlink.Resolver。
-func (a appAuth) Resolve(target, _ string) (sshlink.Route, error) {
+func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 	t, ok := sshlink.ParseTarget(target)
 	if !ok {
 		return sshlink.Route{}, sshlink.Problem(directHint)
 	}
-	signer, err := a.s.signer()
-	if err != nil {
-		return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + err.Error())
+	if key == sshlink.KeyZeta {
+		signer, err := a.s.signer()
+		if err != nil {
+			return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + err.Error())
+		}
+		return sshlink.Route{
+			Target:    t,
+			Signers:   []ssh.Signer{signer},
+			SignerIDs: []string{sshlink.KeyZeta},
+			Keys:      "Zeta 的密钥",
+		}, nil
 	}
-	return sshlink.Route{Target: t, Signers: []ssh.Signer{signer}, Keys: "Zeta 的密钥"}, nil
+	if key != "" {
+		signer, err := a.s.importedSigner(key)
+		if err != nil {
+			return sshlink.Route{}, err
+		}
+		return sshlink.Route{
+			Target:    t,
+			Signers:   []ssh.Signer{signer},
+			SignerIDs: []string{key},
+			Keys:      key,
+		}, nil
+	}
+	var signers []ssh.Signer
+	var ids []string
+	var invalidCount int
+	if list, err := a.s.call(context.Background(), callMsg{Method: callListKeys}); err == nil {
+		for _, id := range list.keys {
+			if id == "" || id == sshlink.KeyZeta {
+				continue
+			}
+			signer, err := a.s.importedSigner(id)
+			if err != nil {
+				invalidCount++
+				continue
+			}
+			signers = append(signers, signer)
+			ids = append(ids, id)
+		}
+	}
+	own, ownErr := a.s.signer()
+	if ownErr == nil {
+		signers = append(signers, own)
+		ids = append(ids, sshlink.KeyZeta)
+	}
+	if len(signers) == 0 {
+		if invalidCount > 0 {
+			return sshlink.Route{}, sshlink.Problem(sshlink.ImportedKeyInvalid)
+		}
+		return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + ownErr.Error())
+	}
+	label := "Zeta 的密钥"
+	if len(ids) > 1 || (len(ids) == 1 && ids[0] != sshlink.KeyZeta) {
+		label = "导入的密钥或 Zeta 的密钥"
+	}
+	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil
 }
 
 // Rejected 见 sshlink.Resolver。
-func (a appAuth) Rejected(sshlink.Route) string {
+func (a appAuth) Rejected(route sshlink.Route) string {
+	if len(route.SignerIDs) == 1 && route.SignerIDs[0] != sshlink.KeyZeta {
+		return "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+	}
 	return "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
 }
 

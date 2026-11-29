@@ -11,10 +11,12 @@ import (
 	"errors"
 	"io"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"golang.org/x/crypto/ssh"
 )
 
 // Protocol 是协议的版本，招呼里带着：改了已有消息的含义时加一。程序和应用在同一个 APK 里，版本总是对得上，这只是给人看的。
@@ -43,9 +45,17 @@ func Run(in io.Reader, out io.Writer, opts Options) error {
 	if opts.Idle == 0 {
 		opts.Idle = time.Minute
 	}
-	s := &server{out: out, procs: map[int64]*proc{}, calls: map[int64]chan answer{}}
+	s := &server{
+		out:      out,
+		procs:    map[int64]*proc{},
+		calls:    map[int64]chan answer{},
+		imported: map[string]ssh.Signer{},
+	}
 	s.links = sshlink.NewLinks(appAuth{s}, opts.Idle)
 	s.links.SetDial(s.dial)
+	s.links.SetOnKeyMatched(func(hostID, keyID string) {
+		_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
+	})
 	defer s.links.DropAll()
 	if err := s.send(hello{Type: "hello", Protocol: Protocol, Window: Window, PID: os.Getpid()}); err != nil {
 		return err
@@ -85,16 +95,22 @@ type request struct {
 	Stream string `json:"stream"`
 	N      int    `json:"n"`
 
-	// probe
+	// probe / drop_key
 	Target    string `json:"target"`
 	HostKey   string `json:"host_key"`
+	Key       string `json:"key"`
 	TimeoutMS int64  `json:"timeout_ms"`
+
+	// parse_key
+	KeyText    string `json:"key_text"`
+	Passphrase string `json:"passphrase"`
 
 	// retain
 	IDs []string `json:"ids"`
 
 	// answer
 	Addrs []string `json:"addrs"`
+	Keys  []string `json:"keys"`
 	Error string   `json:"error"`
 }
 
@@ -103,6 +119,7 @@ type hostSpec struct {
 	ID      string `json:"id"`
 	Target  string `json:"target"`
 	HostKey string `json:"host_key"`
+	Key     string `json:"key,omitempty"`
 }
 
 type hello struct {
@@ -133,15 +150,33 @@ type exitMsg struct {
 }
 
 type probeReply struct {
-	Type     string `json:"type"`
-	ID       int64  `json:"id"`
-	HostKey  string `json:"host_key,omitempty"`
-	Changed  bool   `json:"changed,omitempty"`
-	Problem  string `json:"problem,omitempty"`
-	Code     int    `json:"code"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	TimedOut bool   `json:"timed_out,omitempty"`
+	Type       string `json:"type"`
+	ID         int64  `json:"id"`
+	HostKey    string `json:"host_key,omitempty"`
+	MatchedKey string `json:"matched_key,omitempty"`
+	Changed    bool   `json:"changed,omitempty"`
+	Problem    string `json:"problem,omitempty"`
+	Code       int    `json:"code"`
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	TimedOut   bool   `json:"timed_out,omitempty"`
+}
+
+type parseKeyReply struct {
+	Type            string `json:"type"`
+	ID              int64  `json:"id"`
+	PEM             string `json:"pem,omitempty"`
+	PublicKey       string `json:"public_key,omitempty"`
+	Fingerprint     string `json:"fingerprint,omitempty"`
+	Algorithm       string `json:"algorithm,omitempty"`
+	NeedsPassphrase bool   `json:"needs_passphrase,omitempty"`
+	Problem         string `json:"problem,omitempty"`
+}
+
+type keyMatchedMsg struct {
+	Type   string `json:"type"`
+	HostID string `json:"host_id"`
+	Key    string `json:"key"`
 }
 
 type server struct {
@@ -150,11 +185,12 @@ type server struct {
 	writing sync.Mutex
 	out     io.Writer
 
-	mu     sync.Mutex
-	procs  map[int64]*proc
-	calls  map[int64]chan answer
-	nextID int64
-	key    *appSigner // 取到过的公钥（每个进程只取一次）
+	mu       sync.Mutex
+	procs    map[int64]*proc
+	calls    map[int64]chan answer
+	nextID   int64
+	key      *appSigner            // Zeta 自己的公钥（每个进程只取一次）
+	imported map[string]ssh.Signer // 导入密钥编号 → 解析后的签名器（首次用到时向应用取一次明文，不写日志）
 }
 
 // send 把 v 编成一行写给应用，几个 goroutine 都会写，整行写。
@@ -188,6 +224,10 @@ func (s *server) handle(r request) {
 		}
 	case "probe":
 		go s.probe(r)
+	case "parse_key":
+		go s.parseKey(r)
+	case "drop_key":
+		go s.dropKey(r.Key)
 	case "retain":
 		go s.links.Retain(r.IDs)
 	case "drop_all":
@@ -203,8 +243,8 @@ func (s *server) probe(r request) {
 	if timeout <= 0 {
 		timeout = 45 * time.Second
 	}
-	seen, res, err := s.links.Probe(r.Target, "", r.HostKey, remoteCommand(r.Command, r.Name, r.TZ, true), timeout)
-	reply := probeReply{Type: "reply", ID: r.ID, HostKey: seen}
+	seen, matched, res, err := s.links.ProbeWithKey(r.Target, r.Key, r.HostKey, remoteCommand(r.Command, r.Name, r.TZ, true), timeout)
+	reply := probeReply{Type: "reply", ID: r.ID, HostKey: seen, MatchedKey: matched}
 	var changed *sshlink.HostKeyChangedError
 	switch {
 	case errors.As(err, &changed):
@@ -215,4 +255,39 @@ func (s *server) probe(r request) {
 		reply.Code, reply.Stdout, reply.Stderr, reply.TimedOut = res.Code, res.Stdout, res.Stderr, res.TimedOut
 	}
 	_ = s.send(reply)
+}
+
+// parseKey 用共用 sshlink.ParseKey 校验并解口令，返回去掉口令后的 OpenSSH PEM、公钥行、指纹与算法。
+func (s *server) parseKey(r request) {
+	text := r.KeyText
+	if text == "" && len(r.Data) > 0 {
+		text = string(r.Data)
+	}
+	signer, pemText, err := sshlink.ParseKey(text, r.Passphrase)
+	reply := parseKeyReply{Type: "reply", ID: r.ID}
+	switch {
+	case errors.Is(err, sshlink.ErrPassphraseMissing):
+		reply.NeedsPassphrase = true
+		reply.Problem = "私钥受密码保护，请输入密码"
+	case err != nil:
+		reply.Problem = "无法读取私钥（格式不对或密码有误）"
+	default:
+		pub := signer.PublicKey()
+		reply.PEM = pemText
+		reply.PublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
+		reply.Fingerprint = ssh.FingerprintSHA256(pub)
+		reply.Algorithm = pub.Type()
+	}
+	_ = s.send(reply)
+}
+
+// dropKey 清除内存里缓存的导入密钥，并断开正在使用它的连接。
+func (s *server) dropKey(key string) {
+	if key == "" {
+		return
+	}
+	s.mu.Lock()
+	delete(s.imported, key)
+	s.mu.Unlock()
+	s.links.DropKey(key)
 }

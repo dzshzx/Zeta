@@ -22,26 +22,34 @@ import (
 
 // msg 是 zeta-ssh 发给应用的一行（各种 type 的字段并在一起）。
 type msg struct {
-	Type     string `json:"type"`
-	Protocol int    `json:"protocol"`
-	PID      int    `json:"pid"`
-	P        int64  `json:"p"`
-	ID       int64  `json:"id"`
-	Stream   string `json:"stream"`
-	Data     []byte `json:"data"`
-	Code     int    `json:"code"`
-	Problem  string `json:"problem"`
-	Error    string `json:"error"`
-	Method   string `json:"method"`
-	Host     string `json:"host"`
-	HostKey  string `json:"host_key"`
-	Changed  bool   `json:"changed"`
-	Stdout   string `json:"stdout"`
-	Stderr   string `json:"stderr"`
-	TimedOut bool   `json:"timed_out"`
+	Type            string `json:"type"`
+	Protocol        int    `json:"protocol"`
+	PID             int    `json:"pid"`
+	P               int64  `json:"p"`
+	ID              int64  `json:"id"`
+	Stream          string `json:"stream"`
+	Data            []byte `json:"data"`
+	Code            int    `json:"code"`
+	Problem         string `json:"problem"`
+	Error           string `json:"error"`
+	Method          string `json:"method"`
+	Host            string `json:"host"`
+	HostID          string `json:"host_id"`
+	Key             string `json:"key"`
+	HostKey         string `json:"host_key"`
+	MatchedKey      string `json:"matched_key"`
+	Changed         bool   `json:"changed"`
+	Stdout          string `json:"stdout"`
+	Stderr          string `json:"stderr"`
+	TimedOut        bool   `json:"timed_out"`
+	PEM             string `json:"pem"`
+	PublicKey       string `json:"public_key"`
+	Fingerprint     string `json:"fingerprint"`
+	Algorithm       string `json:"algorithm"`
+	NeedsPassphrase bool   `json:"needs_passphrase"`
 }
 
-// app 是测试里的应用一侧：经管道和 Run 说话，替它签名（内存里的密钥）、解析域名。
+// app 是测试里的应用一侧：经管道和 Run 说话，替它签名（内存里的密钥）、解析域名、提供导入密钥。
 type app struct {
 	t   *testing.T
 	in  *io.PipeWriter
@@ -50,12 +58,18 @@ type app struct {
 	keyError string
 	resolve  func(host string) ([]string, string)
 
+	importedIDs   []string
+	importedPEMs  map[string]string
+	importedErrs  map[string]string
+	importedReads atomic.Int32
+
 	signs, resolves atomic.Int32
 
 	mu      sync.Mutex
 	writing sync.Mutex
 	procs   map[int64]chan msg
 	replies map[int64]chan msg
+	matched chan msg
 	nextP   int64
 	done    chan struct{}
 }
@@ -64,7 +78,12 @@ func newApp(t *testing.T, opts Options) *app {
 	t.Helper()
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
-	a := &app{t: t, in: inW, key: sshtest.NewKey(t), procs: map[int64]chan msg{}, replies: map[int64]chan msg{}, done: make(chan struct{})}
+	a := &app{
+		t: t, in: inW, key: sshtest.NewKey(t),
+		importedPEMs: map[string]string{}, importedErrs: map[string]string{},
+		procs: map[int64]chan msg{}, replies: map[int64]chan msg{},
+		matched: make(chan msg, 16), done: make(chan struct{}),
+	}
 	a.resolve = func(host string) ([]string, string) {
 		if host == "localhost" {
 			return []string{"127.0.0.1"}, ""
@@ -121,6 +140,11 @@ func (a *app) read(r io.Reader, hello chan<- msg) {
 			ch := a.replies[m.ID]
 			a.mu.Unlock()
 			ch <- m
+		case m.Type == "key_matched":
+			select {
+			case a.matched <- m:
+			default:
+			}
 		default:
 			a.mu.Lock()
 			ch := a.procs[m.P]
@@ -156,6 +180,25 @@ func (a *app) answer(m msg) {
 		a.resolves.Add(1)
 		addrs, err := a.resolve(m.Host)
 		reply["addrs"], reply["error"] = addrs, err
+	case callListKeys:
+		a.mu.Lock()
+		keys := append([]string(nil), a.importedIDs...)
+		a.mu.Unlock()
+		reply["keys"] = keys
+	case callImportedKey:
+		a.importedReads.Add(1)
+		a.mu.Lock()
+		pemText, ok := a.importedPEMs[m.Key]
+		errMsg := a.importedErrs[m.Key]
+		a.mu.Unlock()
+		switch {
+		case errMsg != "":
+			reply["error"] = errMsg
+		case ok:
+			reply["data"] = []byte(pemText)
+		default:
+			reply["error"] = sshlink.ImportedKeyInvalid
+		}
 	}
 	a.send(reply)
 }
@@ -182,7 +225,7 @@ func (a *app) start(h sshlink.Host, command string, login bool) (int64, chan msg
 	a.mu.Unlock()
 	a.send(map[string]any{
 		"method": "start", "p": p, "command": command, "login": login, "name": "zeta-test", "tz": "UTC",
-		"host": map[string]string{"id": h.ID, "target": h.Target, "host_key": h.HostKey},
+		"host": map[string]string{"id": h.ID, "target": h.Target, "host_key": h.HostKey, "key": h.Key},
 	})
 	return p, ch
 }
@@ -510,6 +553,108 @@ func TestIdleConnectionClosesAndInputEndStopsEverything(t *testing.T) {
 	a.expect(ch, "out")
 	a.close()
 	waitFor(t, func() bool { return server.Open() == 0 })
+}
+
+func (a *app) callReply(req map[string]any) msg {
+	a.t.Helper()
+	ch := make(chan msg, 1)
+	a.mu.Lock()
+	a.nextP++
+	id := a.nextP
+	a.replies[id] = ch
+	a.mu.Unlock()
+	req["id"] = id
+	a.send(req)
+	select {
+	case m := <-ch:
+		return m
+	case <-time.After(15 * time.Second):
+		a.t.Fatalf("timeout waiting reply for %v", req["method"])
+		return msg{}
+	}
+}
+
+func TestImportedKeysParseMatchCacheAndDrop(t *testing.T) {
+	a := newApp(t, Options{})
+	rsaSigner, lockedRSA := sshtest.NewRSAKey(t, "s3cr3t")
+
+	// 1. parse_key：缺口令 -> 错口令 -> 正确口令
+	r1 := a.callReply(map[string]any{"method": "parse_key", "key_text": lockedRSA})
+	if !r1.NeedsPassphrase || r1.Problem == "" {
+		t.Fatalf("expected needs_passphrase, got %+v", r1)
+	}
+	r2 := a.callReply(map[string]any{"method": "parse_key", "key_text": lockedRSA, "passphrase": "bad"})
+	if r2.NeedsPassphrase || r2.Problem == "" {
+		t.Fatalf("expected wrong passphrase error, got %+v", r2)
+	}
+	r3 := a.callReply(map[string]any{"method": "parse_key", "key_text": lockedRSA, "passphrase": "s3cr3t"})
+	if r3.Problem != "" || r3.PEM == "" || r3.Fingerprint != ssh.FingerprintSHA256(rsaSigner.PublicKey()) || r3.Algorithm != ssh.KeyAlgoRSA {
+		t.Fatalf("parse_key ok failed: %+v", r3)
+	}
+
+	// 2. 自动选择（导入的在前，Zeta 自己的在后），服务端仅接受 RSA SHA-2
+	wrongSigner, wrongPEM := sshtest.NewKeyPEM(t, "")
+	_ = wrongSigner
+	a.mu.Lock()
+	a.importedIDs = []string{"k-wrong", "k-rsa"}
+	a.importedPEMs["k-wrong"] = wrongPEM
+	a.importedPEMs["k-rsa"] = r3.PEM
+	a.mu.Unlock()
+
+	server := sshtest.StartWithOptions(t, t.TempDir(), sshtest.Options{
+		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSASHA512},
+	}, rsaSigner.PublicKey())
+	target := "zeta@127.0.0.1:" + strconv.Itoa(server.Port)
+
+	pr := a.callReply(map[string]any{
+		"method": "probe", "target": target, "command": "echo hi", "name": "zeta-test", "tz": "UTC",
+	})
+	if pr.Problem != "" || pr.Stdout != "hi\n" || pr.MatchedKey != "k-rsa" {
+		t.Fatalf("probe matched_key failed: %+v", pr)
+	}
+	if reads := a.importedReads.Load(); reads != 2 {
+		t.Fatalf("expected 2 initial imported_key reads, got %d", reads)
+	}
+
+	// 3. start 自动匹配推送 key_matched，且导入密钥已缓存不再向应用重读
+	h := sshlink.Host{ID: "r-imp", Target: target, Via: sshlink.ViaDirect, HostKey: pr.HostKey}
+	if res := a.run(h, "echo ok", false); res.code != 0 || res.stdout != "ok\n" {
+		t.Fatalf("run with imported key: %+v", res)
+	}
+	select {
+	case km := <-a.matched:
+		if km.HostID != "r-imp" || km.Key != "k-rsa" {
+			t.Fatalf("unexpected key_matched: %+v", km)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("missing key_matched event")
+	}
+	if reads := a.importedReads.Load(); reads != 2 {
+		t.Fatalf("imported keys should stay cached, got %d reads", reads)
+	}
+
+	// 4. 指定已失效的导入密钥返回统一提示
+	badProbe := a.callReply(map[string]any{
+		"method": "probe", "target": target, "key": "k-missing", "host_key": pr.HostKey,
+		"command": "echo no", "name": "zeta-test", "tz": "UTC",
+	})
+	if badProbe.Problem != sshlink.ImportedKeyInvalid {
+		t.Fatalf("invalid key problem = %q, want %q", badProbe.Problem, sshlink.ImportedKeyInvalid)
+	}
+
+	// 5. drop_key 清掉缓存后，删除该密钥再用指定 key 连接立即报失效
+	a.mu.Lock()
+	delete(a.importedPEMs, "k-rsa")
+	a.mu.Unlock()
+	a.send(map[string]any{"method": "drop_key", "key": "k-rsa"})
+	waitFor(t, func() bool { return server.Open() == 0 })
+	droppedProbe := a.callReply(map[string]any{
+		"method": "probe", "target": target, "key": "k-rsa", "host_key": pr.HostKey,
+		"command": "echo no", "name": "zeta-test", "tz": "UTC",
+	})
+	if droppedProbe.Problem != sshlink.ImportedKeyInvalid {
+		t.Fatalf("after drop_key problem = %q, want %q", droppedProbe.Problem, sshlink.ImportedKeyInvalid)
+	}
 }
 
 // waitFor 等 cond 成立，最多 5 秒。

@@ -29,7 +29,7 @@ type Host struct {
 	Via        string // ViaDirect 或 ViaDebian
 	HostKey    string // 加设备时记下的主机公钥（SSH 线上格式的 base64），以后只认它
 	Hostname   string // 它报的主机名（uname -n），还没记下是空
-	Key        string // 登录用的私钥（~/.ssh/名字），空是照 ~/.ssh/config
+	Key        string // 登录用的私钥：Windows 上是 ~/.ssh/名字（空是照 ~/.ssh/config）；Android 上是导入密钥的编号或 KeyZeta（空是自动依次尝试并记下试通的那把）
 	Off        bool   // 设备页的「连接」关着：Zeta 不连它，它上面的对话在那边照样跑
 }
 
