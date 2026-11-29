@@ -568,7 +568,7 @@ func SessionRunStatus(agyDir, id string) string {
 	if !ok {
 		return sessionproto.StatusUnknown
 	}
-	if row.Status == "CASCADE_RUN_STATUS_RUNNING" || bool(row.NotFullyIdle) {
+	if isRowRunning(row) {
 		return sessionproto.StatusBusy
 	}
 	return sessionproto.StatusIdle
