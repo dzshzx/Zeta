@@ -34,7 +34,7 @@ class AppPackagesTest {
 
     @Test
     fun uninstallChecksAndVerifies() {
-        // 先装着，卸完读回来没了
+        // 先装着，卸完重新读取就没了
         var listed = 0
         val sh =
             object : Shell {

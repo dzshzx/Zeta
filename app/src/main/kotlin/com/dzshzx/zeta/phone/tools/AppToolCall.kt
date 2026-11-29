@@ -77,7 +77,7 @@ internal object AppToolCall {
 
     /**
      * 调应用 [packageName] 的工具 [tool]：找到处理它的服务、绑定、以 system 身份发请求、解析回答。会阻塞，在后台线程用。 [then]
-     * 是要在同一次辅助进程里紧接着做的操作（比如改完马上读回），结果按顺序交回。
+     * 是要在同一次辅助进程里紧接着做的操作（比如改完马上读取核对），结果按顺序交回。
      */
     fun call(
         context: Context,

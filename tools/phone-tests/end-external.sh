@@ -47,7 +47,7 @@ for _ in \$(seq 50); do [ -f ~/.claude/sessions/\$p.json ] && echo \$p && exit; 
   result=$(vd debian "for _ in \$(seq 150); do kill -0 $pid 2>/dev/null || break; sleep 0.1; done
 if kill -0 $pid 2>/dev/null; then echo 还在跑; elif [ -e ~/.claude/sessions/$pid.json ]; then echo 进程没了但登记还在; else echo ended; fi" | tr -d '\r')
   [[ $result == ended ]] || { echo "$name：确认后假 claude（$pid）$result"; exit 1; }
-  sleep 1.5 # 确认框收起的动画放完前点侧栏按钮会被吞掉
+  sleep 1.5 # 确认框收起的动画放完前点侧栏按钮会被忽略
   vd tap $PANE_X $PANE_Y >/dev/null
   sleep 2
   vd shot "$name-ended.png" >/dev/null

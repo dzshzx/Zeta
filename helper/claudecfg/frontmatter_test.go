@@ -84,7 +84,7 @@ func TestYamlValueQuotesOnlyWhenNeeded(t *testing.T) {
 			t.Errorf("yamlValue(%q) = %s, want %s", in, got, want)
 		}
 	}
-	// 写出去再读回来不变
+	// 写出去再重新读取不变
 	for _, text := range []string{"a: b # c", "引号\"和'单引号", "tab\there", " lead", "#hash"} {
 		if got := parseFront("k: " + yamlValue(text)).get("k"); got != text {
 			t.Errorf("往返 %q 得到 %q", text, got)

@@ -13,7 +13,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * edit_note 的纯逻辑：校验参数，拼小米便签工具服务的调用，解析回答，核对读回来的便签。真正的调用在 [NoteTools]。
+ * edit_note 的纯逻辑：校验参数，拼小米便签工具服务的调用，解析回答，核对重新读取的便签。真正的调用在 [NoteTools]。
  *
  * 写的途径是便签开给系统智能体的工具服务 NoteToolService（经 [AppToolCall]）：`note_create` 新建、`note_update` 改标题和整篇正文，
  * 走便签自己的存储层，和在便签里编辑一样。
@@ -31,7 +31,7 @@ internal object MiuiNoteWrites {
 
     const val MAX_TITLE = 200
 
-    /** 便签自己的上限是 5 万字；这里取读回来能整篇核对的长度（[ProviderHelper] 每格最多交回 8000 字）。 */
+    /** 便签自己的上限是 5 万字；这里取读出来能整篇核对的长度（[ProviderHelper] 每格最多交回 8000 字）。 */
     const val MAX_CONTENT = 8_000
 
     private val LITERAL_NEWLINE = Regex("\\\\r\\\\n|\\\\n")
@@ -105,7 +105,7 @@ internal object MiuiNoteWrites {
 
     private fun normalize(text: String?): String = text.orEmpty().replace("\r\n", "\n").trim()
 
-    /** 读回来的 [note] 和写进去的 [args] 哪里对不上（「标题」「正文」）；都对得上返回 null。 */
+    /** 读出来的 [note] 和写进去的 [args] 哪里对不上（「标题」「正文」）；都对得上返回 null。 */
     fun mismatch(note: Row, args: JsonObject): String? =
         listOfNotNull(
                 args
@@ -120,7 +120,7 @@ internal object MiuiNoteWrites {
             .takeIf { it.isNotEmpty() }
             ?.joinToString("和")
 
-    /** 新建或修改后的回复：核对结果加读回来的全文。 */
+    /** 新建或修改后的回复：核对结果加读出来的全文。 */
     fun saved(verb: String, note: Row, args: JsonObject, zone: ZoneId): String {
         val head =
             when (val wrong = mismatch(note, args)) {

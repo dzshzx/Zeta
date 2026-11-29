@@ -17,7 +17,7 @@ import org.junit.Test
 
 /**
  * 条目的 JSON（[chatItemJson]、[chatItemOf]）：Go 归约器对照用例的期望结果（helper/testdata/transcript 的
- * <名字>.items.json，Go 的 parity_test 录下）读回来再写出去，和原文件按值相同；比之前两边都去掉零值（Go 写出时省掉 null、false、空串和空数组，Kotlin
+ * <名字>.items.json，Go 的 parity_test 录下）读出来再写出去，和原文件按值相同；比之前两边都去掉零值（Go 写出时省掉 null、false、空串和空数组，Kotlin
  * 全写）。
  */
 class ChatItemJsonTest {

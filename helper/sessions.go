@@ -371,7 +371,7 @@ func cmdLookup(e *env, o *emitter, ids []string) error {
 	return nil
 }
 
-// lookupSessions 按 id 取会话概要（形状同 list 的每一项），按 ids 的顺序，找不到的不在里面。
+// lookupSessions 按 id 取会话概要（格式同 list 的每一项），按 ids 的顺序，找不到的不在里面。
 // zeta-helper lookup 和核心的 sessions.lookup 都用它。
 func lookupSessions(e *env, ids []string) []obj {
 	marks := e.sessionMarks()

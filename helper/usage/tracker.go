@@ -319,7 +319,7 @@ func (t *Tracker) SettingsAnswered(answer []byte) bool {
 	return t.changed()
 }
 
-// ObserveHistory 处理会话记录里的一行（形状同 stream-json）。读完后调 FinishHistory。
+// ObserveHistory 处理会话记录里的一行（格式同 stream-json）。读完后调 FinishHistory。
 func (t *Tracker) ObserveHistory(line []byte) {
 	var e event
 	if !decode(line, &e) {

@@ -441,7 +441,7 @@ func TestMalformedLines(t *testing.T) {
 	eqPtr(t, "context", meter.Snapshot(nil).ContextTokens, 7)
 }
 
-// 客户端（桌面版）用同一个类型读 conv.state 的 usage：写出去再读回来要一样。
+// 客户端（桌面版）用同一个类型读 conv.state 的 usage：写出去再重新读取要一样。
 func TestUsageRoundTripsThroughJSON(t *testing.T) {
 	cost := 0.25
 	u := Usage{ContextTokens: ptr(int64(1200)), Model: "claude-opus-5-5",

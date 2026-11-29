@@ -9,7 +9,7 @@ import (
 
 var now = time.UnixMilli(1_795_000_000_000)
 
-// usageAnswer 是 get_usage 的应答，形状照 Claude Code 2.1.328 在真账号上的实测（数改过，多余的键删了一些）。
+// usageAnswer 是 get_usage 的应答，结构照 Claude Code 2.1.328 在真账号上的实测（数改过，多余的键删了一些）。
 const usageAnswer = `{"session":{"total_cost_usd":0},"subscription_type":"max","rate_limits_available":true,
  "rate_limits":{"five_hour":null,
    "seven_day":{"utilization":86,"resets_at":"2026-11-21T17:00:00.685462+00:00","limit_dollars":null},
@@ -80,7 +80,7 @@ func TestNotAUsageAnswerOrNoPlan(t *testing.T) {
 	}
 }
 
-// event 是 rate_limit_event 的 rate_limit_info，照 2.1.328 实测的形状。
+// event 是 rate_limit_event 的 rate_limit_info，照 2.1.328 实测的结构。
 func event(five float64, status, fiveStatus string) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"status": status, "resetsAt": 1795057510, "rateLimitType": "five_hour", "isUsingOverage": false,

@@ -110,7 +110,7 @@ func (t *timeline) switchedModel() string {
 	return last.name
 }
 
-// historyReader 把会话记录读成要显示的消息（形状同 stream-json）。
+// historyReader 把会话记录读成要显示的消息（格式同 stream-json）。
 type historyReader struct {
 	timeline
 	compacted bool          // 刚读到压缩提示，后面紧跟的 /compact 命令不再显示

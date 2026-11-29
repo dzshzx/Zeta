@@ -109,7 +109,7 @@ class RemoteHostsTest {
         assertNull(SessionSummary.pinnedId("r-2/s1", "r-1"))
     }
 
-    /** 设备的名字：起了名字用它，没起时用设备自己报的主机名，还没记下时是地址。早先没起名字时存的是地址，读回来不算起了名字。 起的名字不能和别的设备现在的名字重复，留空是不起。 */
+    /** 设备的名字：起了名字用它，没起时用设备自己报的主机名，还没记下时是地址。早先没起名字时存的是地址，读出来不算起了名字。 起的名字不能和别的设备现在的名字重复，留空是不起。 */
     @Test
     fun namesFallBackToTheDevicesOwn() {
         assertEquals(

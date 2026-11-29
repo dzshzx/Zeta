@@ -33,7 +33,7 @@ func TestAddWritesAndReadsBack(t *testing.T) {
 	if string(data) != want {
 		t.Fatalf("文件：%q，要 %q", data, want)
 	}
-	// 重新打开读回同样的两条（多行的拼回去）
+	// 重新打开读取同样的两条（多行的拼回去）
 	got := Open(dir, clock()).Entries()
 	if len(got) != 2 || got[1].Message != "第一行\n第二行" || got[1].Level != Error || got[1].Topic != Chat || got[0].Message != "Zeta 0.8.0 启动" {
 		t.Fatalf("读回：%+v", got)
@@ -76,7 +76,7 @@ func TestRedactsBeforeWriting(t *testing.T) {
 	}
 }
 
-// zeta.log 满了换名成 zeta.log.1（旧的那份替掉），两份加起来不超过约两倍上限；读回时两份都读，旧的在前。
+// zeta.log 满了换名成 zeta.log.1（旧的那份替掉），两份加起来不超过约两倍上限；读取时两份都读，旧的在前。
 func TestRotates(t *testing.T) {
 	dir := t.TempDir()
 	l := Open(dir, clock())

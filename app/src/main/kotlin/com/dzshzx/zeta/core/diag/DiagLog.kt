@@ -159,7 +159,7 @@ object DiagLog {
     val revision: StateFlow<Long>
         get() = changes
 
-    /** 应用启动时调用一次（ConversationHub 创建时）：读回上次留下的记录 [target]，之后的都写进它；每条另交给 [echo]（手机上是 logcat）。 */
+    /** 应用启动时调用一次（ConversationHub 创建时）：重新读取上次留下的记录 [target]，之后的都写进它；每条另交给 [echo]（手机上是 logcat）。 */
     fun init(target: File, echo: (DiagLevel, String) -> Unit = { _, _ -> }) {
         this.echo = echo
         // init 之前记下的几条只在内存里，读完旧文件后补写进去；之后记的各自排队写

@@ -10,7 +10,7 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * 小米便签的新建、修改（edit_note），每次写完回读核对。读便签在 search_personal（[PersonalTools]）；便签没有开放删除。
- * 写经便签的工具服务（[AppToolCall]），读回经 AgenticNoteProvider，都以 system 身份；途径和限制见 [MiuiNoteWrites]。
+ * 写经便签的工具服务（[AppToolCall]），读取核对经 AgenticNoteProvider，都以 system 身份；途径和限制见 [MiuiNoteWrites]。
  * 私密便签、子文档、回收站里的不碰：先按 search_personal 的条件读一遍，读不到就不写。
  */
 internal object NoteTools : PhoneToolGroup {
@@ -63,7 +63,7 @@ internal object NoteTools : PhoneToolGroup {
                 val existing =
                     MiuiNotes.read(context, noteId) ?: throw BadInput(MiuiNotes.missing(noteId))
                 val args = MiuiNoteWrites.updateArgs(noteId, input, existing)
-                // 改和读回放在同一次辅助进程里
+                // 修改和读取核对放在同一次辅助进程里
                 val (reply, after) =
                     AppToolCall.call(
                         context,

@@ -104,7 +104,7 @@ func orObj(m obj) obj {
 	return m
 }
 
-// subagentEvent 把子代理记录里的一行转成和 history 一样形状的事件；不显示的行是 nil。number 是行号（图片的位置要用）。
+// subagentEvent 把子代理记录里的一行转成和 history 一样格式的事件；不显示的行是 nil。number 是行号（图片的位置要用）。
 func subagentEvent(o obj, number int64) obj {
 	kind := o["type"]
 	if (kind != "user" && kind != "assistant") || truthy(o["isMeta"]) {
@@ -198,7 +198,7 @@ func readUpTo(f *os.File, n int) ([]byte, error) {
 }
 
 // cmdSubagent 是子代理查看页的一次读：第一行是概要（记录文件、meta、读到哪了、这次读满了没有、多久没写了），
-// 之后一行一个事件，形状同 history，交给它的指令带 prompt。找不到记录时只有一行 missing。
+// 之后一行一个事件，格式同 history，交给它的指令带 prompt。找不到记录时只有一行 missing。
 func cmdSubagent(e *env, o *emitter, req subagentRequest, chunk int) error {
 	agent, path, meta, found, err := e.findSubagent(req.toolUse, req.hint, req.sessions)
 	if err != nil {

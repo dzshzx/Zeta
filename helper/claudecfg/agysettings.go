@@ -32,7 +32,7 @@ type AgyOrchestratorPatch struct {
 	ExecutorEffort *string `json:"executorEffort,omitempty"`
 }
 
-// AgySandboxProxy 是终端沙箱代理配置；读回时不返回密码明文，只返回 HasPassword。
+// AgySandboxProxy 是终端沙箱代理配置；读取时不返回密码明文，只返回 HasPassword。
 type AgySandboxProxy struct {
 	HTTP        string `json:"http"`
 	HTTPS       string `json:"https"`

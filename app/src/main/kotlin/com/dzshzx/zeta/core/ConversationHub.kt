@@ -77,7 +77,7 @@ class ConversationHub(val platform: HubPlatform) {
 
     /**
      * 主机 [backend] 现在能用：要靠手机 Debian 的，等环境检查完、就绪；Zeta 直连的远程主机随时能用。删掉的、「连接」关着的 （[setConnected]）主机不能用。
-     * 界面据此决定显示对话还是「去配置」，可观察。不建 [shell]，重组时调用也便宜。
+     * 界面据此决定显示对话还是「去配置」，可观察。不建 [shell]，重组时调用开销也小。
      */
     fun usable(backend: String): Boolean {
         if (backend !in backends) return false

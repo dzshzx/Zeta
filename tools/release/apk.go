@@ -233,7 +233,7 @@ func signArgs(apk, keystore, alias, lineage, out string, keyPass bool) []string 
 		"--out", out, apk)
 }
 
-// runSign 先核对 release/lineage.bin 与登记的证书一致，再签名，签完读回来核对签名。
+// runSign 先核对 release/lineage.bin 与登记的证书一致，再签名，签完重新读取核对签名。
 func runSign(args []string) error {
 	fs := flag.NewFlagSet("sign", flag.ContinueOnError)
 	apk := fs.String("apk", "", "release 构建出的未签名包")

@@ -109,7 +109,7 @@ extract)
     'deb https://mirrors.tuna.tsinghua.edu.cn/debian trixie-updates main' \
     'deb https://security.debian.org/debian-security trixie-security main' > "$T/etc/apt/sources.list"
   "$BB" rm -f "$T/etc/apt/sources.list.d/"*.sources 2>/dev/null
-  # 主机名沿用 Android 的；不写进 hosts 的话 sudo 每次都会抱怨解析不了
+  # 主机名沿用 Android 的；不写进 hosts 的话 sudo 每次都会报错解析不了
   host=$("$BB" hostname 2>/dev/null)
   [ "$host" = localhost ] && host=
   printf '%s\n' "127.0.0.1	localhost${host:+ $host}" '::1		localhost ip6-localhost ip6-loopback' > "$T/etc/hosts"

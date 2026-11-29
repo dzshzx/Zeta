@@ -58,7 +58,7 @@ type Conversation struct {
 	earlierAnchor      string             // 已载入那段之前的一行（uuid），要更早一页时交回去
 	earlierFile        string             // 还没载入的那段在哪份会话记录里（分支是原会话的）
 	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
-	deferredEarlier    func()             // 剪的期间读回来的更早一页，剪完再接上
+	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（zeta-helper history 的 todo_seed）还原成的工具步骤，任务清单先套用它们
 	swarmSeed          []*transcript.Step // 没载入的更早历史里的 swarm 工具调用（zeta-helper history 的 swarm_seed）还原成的工具步骤，Swarm 看板先套用它们
 	queued             []*outgoing

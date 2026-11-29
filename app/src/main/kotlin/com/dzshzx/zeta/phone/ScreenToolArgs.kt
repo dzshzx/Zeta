@@ -190,7 +190,7 @@ internal object SystemOutput {
     }
 }
 
-/** 填完输入框读回来的内容对不对得上：一样就算对；要清空时，读回来是空的或者只剩提示文字（有的输入框空着时把提示当文字报）也算对。 */
+/** 填完输入框后重新读取的内容对不对得上：一样就算对；要清空时，读出来是空的或者只剩提示文字（有的输入框空着时把提示当文字报）也算对。 */
 internal fun textLanded(expected: String, actual: String?, hint: String?): Boolean {
     val now = actual.orEmpty()
     if (now == expected) return true

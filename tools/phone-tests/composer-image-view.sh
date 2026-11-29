@@ -18,7 +18,7 @@ android "for f in $FILES/*/$name; do [ -f \"\$f\" ] && rm -rf \"\${f%/*}\"; done
 
 new_chat
 
-# 一张 8×8 的 PNG 放进测试版自己的 files 目录（属主和 SELinux 标签照它的目录），经分享交给聊天页的输入栏
+# 一张 8×8 的 PNG 放进测试版自己的 files 目录（所有者和 SELinux 标签照它的目录），经分享交给聊天页的输入栏
 png=iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAEklEQVR4nGP4z8CAFWEXHbQSACj/P8Fu7N9hAAAAAElFTkSuQmCC
 android "echo $png | base64 -d > $image && chown \$(stat -c %u:%g ${image%/*}) $image && restorecon $image"
 android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t image/png \

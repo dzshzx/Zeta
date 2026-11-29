@@ -217,7 +217,7 @@ func TestAutoLoadRemoteImagesKey(t *testing.T) {
 	}
 }
 
-// 半透明：桌面版自己的键 desktopTranslucent（布尔），没设过是开着，关了能读回来。
+// 半透明：桌面版自己的键 desktopTranslucent（布尔），没设过是开着，关了能重新读取。
 func TestTranslucentKey(t *testing.T) {
 	dir := t.TempDir()
 	s, _ := Load(dir)

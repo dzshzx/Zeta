@@ -90,7 +90,7 @@ func TestTabOrder(t *testing.T) {
 	}
 }
 
-// 安装位置记在 HKCU 下各自的键里（TestFilesAndShortcut 核对写入），装下一版时 AppSearch 读回来，升级、应用内更新照旧装在那里。
+// 安装位置记在 HKCU 下各自的键里（TestFilesAndShortcut 核对写入），装下一版时 AppSearch 重新读取，升级、应用内更新照旧装在那里。
 func TestInstallDir(t *testing.T) {
 	for _, v := range variants {
 		t.Run(v.name, func(t *testing.T) {

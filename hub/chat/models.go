@@ -115,7 +115,7 @@ func FallbackModelsFor(harness string) []ModelOption {
 
 // SplitModels 是模型菜单怎么分两层（同手机版 ChatModels.kt 的 modelMenu，用例同 ModelMenuTest）：和 Claude 应用一样只直接列
 // 各系列最新的。「默认」和 Claude Code 报的别名（opus、fable、sonnet、haiku 等，总是指向那个系列最新的）照它给的顺序放上层
-// latest；钉死版本的完整 ID（claude-opus-4-6）是旧版本，收进 older（菜单里的「更多模型」），按系列（上层的顺序）、版本从新到旧排。
+// latest；固定版本的完整 ID（claude-opus-4-6）是旧版本，收进 older（菜单里的「更多模型」），按系列（上层的顺序）、版本从新到旧排。
 // 没有别名的系列，最新的那个完整 ID 也放上层；和别名指向同一个模型的完整 ID 不重复列。
 func SplitModels(models []ModelOption) (latest, older []ModelOption) {
 	info := parseModels(models)
@@ -146,7 +146,7 @@ func SplitModels(models []ModelOption) (latest, older []ModelOption) {
 	return latest, older
 }
 
-// modelInfo 是清单里一项的样子：full 是钉死版本的完整 ID（不是别名）；series 是系列（完整 ID 看它自己，别名看它指向的完整 ID，
+// modelInfo 是清单里一项的样子：full 是固定版本的完整 ID（不是别名）；series 是系列（完整 ID 看它自己，别名看它指向的完整 ID，
 // 没报就按别名本身，opus 就是 opus 系列；「默认」没报指向谁时是空）；aliased：有别名指向这个完整 ID。
 type modelInfo struct {
 	full    bool

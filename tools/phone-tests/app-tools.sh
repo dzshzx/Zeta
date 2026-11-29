@@ -3,7 +3,7 @@
 # 多数应用的工具服务要求签名级的绑定权限，要 Zeta 的 LSPosed 模块放行（xposed/AppToolBindHook.kt），没装上时那些应用会报出来。
 # 一轮假 Claude 经 Zeta 真调：app_tools 列出全部应用，每个应用看一遍工具说明、各调一个只读的工具，
 # 被 Zeta 自己的工具取代的（时钟的闹钟、便签的整篇写入）要被拒绝并指向该用的工具；
-# 第二轮把桌面的一项设置设成它现在的值再读回，走一遍写的路，不改任何东西。
+# 第二轮把桌面的一项设置设成它现在的值再重新读取，走一遍写的路，不改任何东西。
 # 只读工具的结果可能有个人数据（录音、相册、便签文件夹、SIM 卡）：只打印成没成、多长和 JSON 的键，不打印内容。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/app-tools.sh
 set -uo pipefail
@@ -78,7 +78,7 @@ while IFS='|' read -r app tool use; do
   fi
 done <<<"$refusals"
 
-# 写：桌面「锁定桌面布局」设成它现在的值，再读回
+# 写：桌面「锁定桌面布局」设成它现在的值，再重新读取
 if [[ $value == true || $value == false ]]; then
   fake_turn write 系统应用工具测试 "$(jq -nc --arg v "$value" '[
     {phone: "app_tool", input: {app: "com.miui.home", tool: "home_settings", arguments: {action: "set", target: "lock_layout", value: $v}}},

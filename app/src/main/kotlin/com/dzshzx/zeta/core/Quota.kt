@@ -124,7 +124,7 @@ object Quota {
         )
     }
 
-    /** 存在本机的那份（核心给的原文，见 QuotaService）读回来；读不懂时为 null。 */
+    /** 重新读取存在本机的那份（核心给的原文，见 QuotaService）；读不懂时为 null。 */
     fun fromSaved(text: String?): QuotaSnapshot? = runCatching {
         fromCore(Json.parseToJsonElement(text ?: return null) as? JsonObject)
     }
