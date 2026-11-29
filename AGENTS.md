@@ -35,6 +35,7 @@
 
 ## 合入与发版
 
+- 0.8.0 之前的工作项、顺序和每项的交回标准在 `docs/0.8.0-checklist.md`：开工前领一项，做完在同一次合入里勾掉。
 - 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过对应 `tools/phone-tests/`。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（默认不跑全量检查，需要时加 `--gate`，见 `docs/release.md`）。仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release`。
 
