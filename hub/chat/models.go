@@ -51,11 +51,6 @@ func (o ModelOption) DeclaredEffortLevels() []string {
 	return nil
 }
 
-// EffortLevelsFor 返回模型 model 在模型清单 models 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
-func EffortLevelsFor(models []ModelOption, model string) []string {
-	return effortLevelsIn(model, models)
-}
-
 // EffortLevels 按对话状态与后备清单（空白对话尚未收到 initialize 时）计算当前生效模型支持的思考强度档位。
 func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption) []string {
 	active := s.ReportedModel
@@ -71,23 +66,16 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 	return effortLevelsIn(active, fallbackLists...)
 }
 
+// effortLevelsIn 返回模型 model 在 lists 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
 func effortLevelsIn(model string, lists ...[]ModelOption) []string {
 	if IsOrchestratorModel(model) {
 		return []string{}
 	}
-	if model != "" && model != DefaultModel {
-		for _, models := range lists {
-			for _, opt := range models {
-				if opt.Value == model || (opt.ResolvedModel != "" && opt.ResolvedModel == model) {
-					if levels := opt.DeclaredEffortLevels(); levels != nil {
-						return levels
-					}
-					goto fallback
-				}
-			}
+	if opt, ok := findModelOption(model, lists...); ok {
+		if levels := opt.DeclaredEffortLevels(); levels != nil {
+			return levels
 		}
 	}
-fallback:
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
 		if SupportsEffort(model, lv) {
@@ -95,6 +83,21 @@ fallback:
 		}
 	}
 	return out
+}
+
+// findModelOption 在 lists 里按 Value 或 ResolvedModel 找第一项 model；空值与 DefaultModel 不查。
+func findModelOption(model string, lists ...[]ModelOption) (ModelOption, bool) {
+	if model == "" || model == DefaultModel {
+		return ModelOption{}, false
+	}
+	for _, models := range lists {
+		for _, opt := range models {
+			if opt.Value == model || (opt.ResolvedModel != "" && opt.ResolvedModel == model) {
+				return opt, true
+			}
+		}
+	}
+	return ModelOption{}, false
 }
 
 // FallbackModels 是 Claude Code 还没报清单时，输入栏和设备设置共用的模型别名。
@@ -315,13 +318,9 @@ func SplitOrchestrators[T any](items []T, id func(T) string) (submenu, flat []T)
 		return nil, items
 	}
 	if len(rest) > 0 && id(rest[0]) == DefaultModel {
-		flat = make([]T, 0, len(items))
-		flat = append(flat, rest[0])
-		flat = append(flat, orch[0])
-		flat = append(flat, rest[1:]...)
-		return nil, flat
+		return nil, slices.Concat(rest[:1], orch, rest[1:])
 	}
-	return nil, append(orch, rest...)
+	return nil, slices.Concat(orch, rest)
 }
 
 // ResolveModelOptions 按中转目录、工具上报清单与 harness 统一算出两层可选模型（latest、older）。

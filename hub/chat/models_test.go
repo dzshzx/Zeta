@@ -130,13 +130,13 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if ModelName("gemini-4-neon", latest) != "Gemini 4 Neon" {
 		t.Errorf("display name: %q", ModelName("gemini-4-neon", latest))
 	}
-	if got := EffortLevelsFor(agyModels, "gemini-4-neon"); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+	if got := effortLevelsIn("gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
 		t.Errorf("neon effort levels = %v", got)
 	}
-	if got := EffortLevelsFor(agyModels, "claude-opus-5-5"); !slices.Equal(got, []string{"low", "medium", "high"}) {
+	if got := effortLevelsIn("claude-opus-5-5", agyModels); !slices.Equal(got, []string{"low", "medium", "high"}) {
 		t.Errorf("claude effort levels = %v", got)
 	}
-	if got := EffortLevelsFor(agyModels, "gemini-pro-orchestrator-neon"); got == nil || len(got) != 0 {
+	if got := effortLevelsIn("gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
 		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
 	if !SupportsEffort("gemini-4-neon-high", "xhigh") || !SupportsEffort("claude-opus-4-6-thinking", "xhigh") {

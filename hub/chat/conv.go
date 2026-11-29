@@ -112,7 +112,7 @@ func newConversation(client *Client, name string, spec Spec) *Conversation {
 func (c *Conversation) CanSwitchHarness() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.state.CanSwitchHarness() && len(c.items) == 0
+	return c.state.CanSwitchHarness()
 }
 
 // Name 是这个对话在这条连接上的名字（conv）。
@@ -154,7 +154,7 @@ func (c *Conversation) open(ctx context.Context) error {
 	if sessionproto.NormalizeHarness(spec.Harness) == sessionproto.HarnessAgy {
 		harness = sessionproto.HarnessAgy
 	}
-	opts := mergeOpenOptions(spec.Options, spec.Phone, spec.MCPConfig)
+	opts := MergeOptions(spec.Options, OpenOptions{Phone: spec.Phone, MCPConfig: spec.MCPConfig})
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
 		Harness: harness, Options: opts, Choices: spec.Choices}
 	if err := c.api.Open(ctx, open); err != nil {

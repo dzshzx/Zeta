@@ -54,14 +54,10 @@ func normalizeMCPConfig(raw json.RawMessage) string {
 
 // MergeOptions 把手机工具开关与 MCP 配置合并到 coreapi.Options 中（供 conv.open 与 conv.options 共用）。
 func MergeOptions(base coreapi.Options, opts OpenOptions) coreapi.Options {
-	return mergeOpenOptions(base, opts.Phone, opts.MCPConfig)
-}
-
-func mergeOpenOptions(base coreapi.Options, phone bool, mcpConfig json.RawMessage) coreapi.Options {
-	if phone {
+	if opts.Phone {
 		base.Phone = true
 	}
-	if cfg := normalizeMCPConfig(mcpConfig); cfg != "" {
+	if cfg := normalizeMCPConfig(opts.MCPConfig); cfg != "" {
 		base.MCPConfig = cfg
 	}
 	return base
@@ -99,13 +95,6 @@ func (c *Conversation) Busy() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.state.Busy || c.turnRunning
-}
-
-// Key 返回核心分配给该对话的标识（conv.state.key）。
-func (c *Conversation) Key() string {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.state.Key
 }
 
 // LastAnswer 返回当前条目中最后一条助手回答的文本，没有时为空。

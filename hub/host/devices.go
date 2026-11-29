@@ -59,12 +59,17 @@ func (d *Devices) SetLocal(env *hostlink.DebianEnv) {
 	tz := d.tz
 	d.mu.Unlock()
 	if env != nil {
-		if len(shared) > 0 && len(env.SharedFolders()) == 0 {
-			env.SetSharedFolders(shared)
-		}
-		if tz != "" {
-			env.SetTimeZone(tz)
-		}
+		applyLocalPrefs(env, shared, tz)
+	}
+}
+
+// applyLocalPrefs 把已设的共享文件夹（env 自己还没有时）和时区交给本机 Debian 环境 env。
+func applyLocalPrefs(env *hostlink.DebianEnv, shared []hostlink.SharedFolder, tz string) {
+	if len(shared) > 0 && len(env.SharedFolders()) == 0 {
+		env.SetSharedFolders(shared)
+	}
+	if tz != "" {
+		env.SetTimeZone(tz)
 	}
 }
 
@@ -78,12 +83,7 @@ func (d *Devices) SetLocalConfig(cfg hostlink.DebianConfig) {
 	}
 	if d.Local == nil {
 		env := hostlink.NewDebianEnv(cfg)
-		if len(d.shared) > 0 {
-			env.SetSharedFolders(d.shared)
-		}
-		if d.tz != "" {
-			env.SetTimeZone(d.tz)
-		}
+		applyLocalPrefs(env, d.shared, d.tz)
 		d.Local = env
 		d.mu.Unlock()
 		return
@@ -138,11 +138,19 @@ func (d *Devices) trackDebianTarget(id, target string) {
 	d.mu.Unlock()
 }
 
+// requireLocal 返回本机 Debian 环境；未配置时报错。
+func (d *Devices) requireLocal() (*hostlink.DebianEnv, error) {
+	if local := d.LocalEnv(); local != nil {
+		return local, nil
+	}
+	return nil, sshlink.Problem("本机 Debian 环境未配置")
+}
+
 func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
 	if h.ID == hostlink.LocalBackendID {
-		local := d.LocalEnv()
-		if local == nil {
-			return hostlink.Shell{}, sshlink.Problem("本机 Debian 环境未配置")
+		local, err := d.requireLocal()
+		if err != nil {
+			return hostlink.Shell{}, err
 		}
 		return hostlink.NewLocalShell(local, LinuxName), nil
 	}
@@ -165,9 +173,9 @@ func (d *Devices) Probe(target, expected, key string) (Found, error) {
 // ProbeVia 按连法 via（ViaDirect 或 ViaDebian）探测目标一次；via 为空时按 ViaDirect 处理。
 func (d *Devices) ProbeVia(target, via, expected, key string) (Found, error) {
 	if via == sshlink.ViaDebian {
-		local := d.LocalEnv()
-		if local == nil {
-			return Found{}, sshlink.Problem("本机 Debian 环境未配置")
+		local, err := d.requireLocal()
+		if err != nil {
+			return Found{}, err
 		}
 		return ProbeDebian(local, target, d.timeZone())
 	}
@@ -256,8 +264,13 @@ func (d *Devices) Retain(ids []string) {
 	}
 	local := d.Local
 	d.mu.Unlock()
-	if local != nil && len(dropped) > 0 {
-		_ = hostlink.CloseMasters(local, dropped, 15*time.Second)
+	closeDebianMasters(local, dropped)
+}
+
+// closeDebianMasters 经本机 Debian local 关闭 targets 的 OpenSSH ControlMaster（尽力而为）；local 为 nil 或没有目标时不做事。
+func closeDebianMasters(local *hostlink.DebianEnv, targets []string) {
+	if local != nil && len(targets) > 0 {
+		_ = hostlink.CloseMasters(local, targets, 15*time.Second)
 	}
 }
 
@@ -274,7 +287,5 @@ func (d *Devices) DropAll(targets ...string) {
 	}
 	local := d.Local
 	d.mu.Unlock()
-	if local != nil && len(all) > 0 {
-		_ = hostlink.CloseMasters(local, all, 15*time.Second)
-	}
+	closeDebianMasters(local, all)
 }

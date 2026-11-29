@@ -38,18 +38,6 @@ func (f Found) DefaultHarness() string {
 	return hostlink.HarnessClaude
 }
 
-// InstalledHarnesses 返回已检测到的 CLI 工具列表（"claude"、"agy"）。
-func (f Found) InstalledHarnesses() []string {
-	var out []string
-	if f.Claude != "" {
-		out = append(out, hostlink.HarnessClaude)
-	}
-	if f.Agy != "" {
-		out = append(out, hostlink.HarnessAgy)
-	}
-	return out
-}
-
 // Summary 是给人看的一行：已检测到的 CLI 版本和系统。
 func (f Found) Summary() string {
 	var parts []string
