@@ -3,6 +3,7 @@ package main
 import (
 	"archive/tar"
 	"bytes"
+	"encoding/json"
 	"io"
 	"regexp"
 	"slices"
@@ -217,5 +218,41 @@ func TestParseMain(t *testing.T) {
 	}
 	if c, _ := parse([]string{"nodes", "^--main$"}); c.main {
 		t.Error("--main only counts as the first argument")
+	}
+}
+
+func TestApplyHubPrefs(t *testing.T) {
+	orig := []byte(`{"backend":{"t":"s","v":"local"},"pinnedSessions":{"t":"set","v":["s1"]}}`)
+	out, changed, err := applyHubPrefs(orig, []string{
+		`remoteHosts=[{"id":"r-1","via":"direct"}]`,
+		`backend=r-1`,
+		`sessionSort=manual`,
+		`rootfs=/data/local/zeta/no-debian`,
+	})
+	if err != nil || !changed {
+		t.Fatalf("applyHubPrefs: changed=%v err=%v", changed, err)
+	}
+	var got map[string]struct {
+		T string `json:"t"`
+		V any    `json:"v"`
+	}
+	if err := json.Unmarshal(out, &got); err != nil {
+		t.Fatalf("unmarshal: %v", err)
+	}
+	if got["backend"].T != "s" || got["backend"].V != "r-1" {
+		t.Errorf("backend = %+v", got["backend"])
+	}
+	if got["desktopSessionSort"].V != "manual" {
+		t.Errorf("desktopSessionSort = %+v", got["desktopSessionSort"])
+	}
+	if _, hasRootfs := got["rootfs"]; hasRootfs {
+		t.Errorf("Android 独有键 rootfs 不应写入 hub zeta.json")
+	}
+	if got["pinnedSessions"].T != "set" {
+		t.Errorf("未改动的键应保留：%v", got["pinnedSessions"])
+	}
+	_, changed2, err2 := applyHubPrefs(orig, []string{`rootfs=/tmp/x`})
+	if err2 != nil || changed2 {
+		t.Fatalf("仅改 Android 独有键不应触发变更：changed=%v err=%v", changed2, err2)
 	}
 }

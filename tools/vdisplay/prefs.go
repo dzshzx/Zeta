@@ -13,8 +13,74 @@ import (
 
 func (v *vd) prefsFile() string { return "/data/user/0/" + v.pkg + "/shared_prefs/zeta.xml" }
 
+func (v *vd) hubPrefsFile() string { return "/data/user/0/" + v.pkg + "/files/hub/zeta.json" }
+
 // prefsOrigFile 是 prefs-set 记下的原值：{键: 原来那一项的 XML，没有这一项时为 null}。
 func (v *vd) prefsOrigFile() string { return "/data/local/tmp/" + v.pkg + "-prefs-orig.json" }
+
+// hubPrefsOrigFile 是 prefs-set 第一次改 files/hub/zeta.json 前记下的原文件内容。
+func (v *vd) hubPrefsOrigFile() string { return "/data/local/tmp/" + v.pkg + "-hub-prefs-orig.json" }
+
+var hubPrefKeyMap = map[string]string{
+	"remoteHosts":          "remoteHosts",
+	"backend":              "backend",
+	"paneAll":              "paneAll",
+	"sessionSort":          "desktopSessionSort",
+	"dark":                 "dark",
+	"autoLoadRemoteImages": "autoLoadRemoteImages",
+	"autoUpdateCheck":      "autoUpdateCheck",
+	"updateCheckedAt":      "updateCheckedAt",
+	"updateNotified":       "updateNotified",
+}
+
+type hubJSONEntry struct {
+	T string `json:"t"`
+	V any    `json:"v"`
+}
+
+// applyHubPrefs 把归属共用中枢的赋值同步进 files/hub/zeta.json；没有需要改的键时返回 changed=false。
+func applyHubPrefs(raw []byte, assignments []string) ([]byte, bool, error) {
+	entries := map[string]json.RawMessage{}
+	if len(bytes.TrimSpace(raw)) > 0 {
+		if err := json.Unmarshal(raw, &entries); err != nil {
+			return nil, false, err
+		}
+	}
+	changed := false
+	for _, a := range assignments {
+		m := assignment.FindStringSubmatch(a)
+		hubKey, ok := hubPrefKeyMap[m[1]]
+		if !ok {
+			continue
+		}
+		entry := hubJSONEntry{T: "s", V: m[3]}
+		if m[2] == "int" {
+			n, _ := strconv.Atoi(m[3])
+			entry = hubJSONEntry{T: "i", V: n}
+		}
+		encoded, err := marshalNoEscape(entry)
+		if err != nil {
+			return nil, false, err
+		}
+		entries[hubKey] = encoded
+		changed = true
+	}
+	if !changed {
+		return raw, false, nil
+	}
+	out, err := marshalNoEscape(entries)
+	return out, true, err
+}
+
+func marshalNoEscape(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
 
 // prefSpan 找设置文件里键 key 那一项（含前面的缩进和后面的换行；值可以跨行）：
 // 自闭合的 <int name="k" value="1" />，或 <string name="k">…</string>。找不到时 ok 为 false。
@@ -125,6 +191,27 @@ func (v *vd) writePrefs(text string) {
 	v.androidIn(fmt.Sprintf("am force-stop %[1]s; cat > %[2]s; am force-stop %[1]s", v.pkg, v.prefsFile()), []byte(text))
 }
 
+func (v *vd) writeHubPrefs(data []byte) {
+	v.androidIn(fmt.Sprintf("am force-stop %[1]s; cat > %[2]s; am force-stop %[1]s", v.pkg, v.hubPrefsFile()), data)
+}
+
+func (v *vd) syncHubPrefs(assignments []string) {
+	raw := v.try("cat " + v.hubPrefsFile() + " 2>/dev/null")
+	if strings.TrimSpace(raw) == "" {
+		return
+	}
+	updated, changed, err := applyHubPrefs([]byte(raw), assignments)
+	if err != nil {
+		die("%s 不是 JSON：%v", v.hubPrefsFile(), err)
+	}
+	if !changed {
+		return
+	}
+	// 只在第一次改动时保留原始文件内容，供 stop 时还原。
+	v.try(fmt.Sprintf("[ -f %[1]s ] || cp %[2]s %[1]s", v.hubPrefsOrigFile(), v.hubPrefsFile()))
+	v.writeHubPrefs(updated)
+}
+
 func (v *vd) prefsSet(assignments []string) {
 	text := v.android("cat " + v.prefsFile())
 	if !strings.Contains(text, "</map>") {
@@ -133,6 +220,7 @@ func (v *vd) prefsSet(assignments []string) {
 	orig := v.readOrig()
 	text, keys := applyPrefs(text, assignments, orig)
 	v.writePrefs(text)
+	v.syncHubPrefs(assignments)
 	var buf bytes.Buffer
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
@@ -153,7 +241,10 @@ func (v *vd) prefsRestore() {
 			fmt.Println("设置改回测试前：" + strings.Join(slices.Sorted(maps.Keys(orig)), "、"))
 		}
 	}
-	v.try("rm -f " + v.prefsOrigFile())
+	if hubOrig := v.try("cat " + v.hubPrefsOrigFile() + " 2>/dev/null"); strings.TrimSpace(hubOrig) != "" {
+		v.writeHubPrefs([]byte(hubOrig))
+	}
+	v.try("rm -f " + v.prefsOrigFile() + " " + v.hubPrefsOrigFile())
 }
 
 func (v *vd) prefs(keys []string) {
