@@ -207,6 +207,14 @@ class ZetaHubClientTest {
                       echo 'not json'
                       echo '{"type":"event","event":"broken"}'
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"push"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":5}' ;;
+                    *'"call":"state.delta"'*)
+                      echo x >> "${'$'}0.deltas"
+                      echo '{"type":"reply","id":'${'$'}id',"result":"broken"}' ;;
+                    *'"call":"state.snapshot"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"chat":null}}' ;;
                   esac
                 done
                 """
@@ -227,6 +235,73 @@ class ZetaHubClientTest {
         val logged = DiagLog.entries().filter { it.message.contains(marker) }
         assertEquals(before + 2, logged.size)
         assertTrue("日志不记行的内容", logged.none { it.message.contains("broken") })
+    }
+
+    /** state.delta 答的不是对象：改取一次整份快照交出去，不反复重拉增量（之前会一直重排、空转）。 */
+    @Test
+    fun malformedDeltaFallsBackToSnapshotInsteadOfSpinning() {
+        val script = scriptedHub()
+        val client = newClient(autoRestart = false) { script }
+        val delivered = LinkedBlockingQueue<HubDelta>()
+        client.addDeltaListener { delivered.add(it) }
+        client.start()
+        client.call("push")
+        val delta = delivered.poll(10, TimeUnit.SECONDS)
+        assertNotNull("增量格式不对时应改交整份快照", delta)
+        assertTrue(delta!!.full)
+        assertEquals(5L, delta.seq)
+        // 快照交出去以后已经对齐，往返一次管道后再数：增量只拉过一次
+        client.call("push")
+        assertEquals(1, File(script.path + ".deltas").readLines().size)
+    }
+
+    /**
+     * 中枢答增量和发事件在两个 goroutine 上写管道：先算好的增量（对话还在忙）可能晚于随后的 turnFinished 写出来。脚本先写事件那行，
+     * 等事件交出去（收的一方建了标记文件）或至多约 2 秒才写增量的应答。
+     */
+    private fun eventBeforeReplyHub(): File =
+        File(tempDir, "event-first-hub.sh").apply {
+            writeText(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"push"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"state.delta"'*)
+                      echo '{"type":"event","event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
+                      n=0
+                      while [ ! -e "${'$'}0.event-seen" ] && [ ${'$'}n -lt 100 ]; do sleep 0.02; n=${'$'}((n+1)); done
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1}}' ;;
+                  esac
+                done
+                """
+                    .trimIndent() + "\n",
+            )
+            setExecutable(true)
+        }
+
+    /** 读到事件时已经在拉的增量先交出去，事件随后：后台对话最后一份「在忙」不会盖掉已经到了的 turnFinished。 */
+    @Test
+    fun eventWaitsForDeltaPulledBeforeIt() {
+        val script = eventBeforeReplyHub()
+        val client = newClient(autoRestart = false) { script }
+        val order = LinkedBlockingQueue<String>()
+        client.addDeltaListener { order.add("delta:${it.seq}") }
+        client.addEventListener {
+            order.add("event:${it.type}")
+            File(script.path + ".event-seen").createNewFile()
+        }
+        client.start()
+        client.call("push")
+        val first = order.poll(10, TimeUnit.SECONDS)
+        val second = order.poll(10, TimeUnit.SECONDS)
+        assertEquals("已经在拉的增量应先交出去", "delta:2", first)
+        assertEquals("event:turnFinished", second)
     }
 
     @Test
