@@ -9,8 +9,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log"
 	"os"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -41,7 +44,13 @@ type Options struct {
 }
 
 // Run 读 in 里应用发来的请求、往 out 写消息，直到 in 结束（应用关掉了管道或退出了），这时断开所有连接再返回。
-func Run(in io.Reader, out io.Writer, opts Options) error {
+func Run(in io.Reader, out io.Writer, opts Options) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic("sshbridge.Run", r)
+			err = fmt.Errorf("sshbridge panic: %v", r)
+		}
+	}()
 	if opts.Idle == 0 {
 		opts.Idle = time.Minute
 	}
@@ -54,7 +63,9 @@ func Run(in io.Reader, out io.Writer, opts Options) error {
 	s.links = sshlink.NewLinks(appAuth{s}, opts.Idle)
 	s.links.SetDial(s.dial)
 	s.links.SetOnKeyMatched(func(hostID, keyID string) {
-		_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
+		runSafe("sshbridge.onKeyMatched", func() {
+			_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
+		})
 	})
 	defer s.links.DropAll()
 	if err := s.send(hello{Type: "hello", Protocol: Protocol, Window: Window, PID: os.Getpid()}); err != nil {
@@ -72,6 +83,23 @@ func Run(in io.Reader, out io.Writer, opts Options) error {
 	}
 	s.failCalls()
 	return scanner.Err()
+}
+
+func logPanic(where string, r any) {
+	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
+}
+
+func runSafe(where string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			logPanic(where, r)
+		}
+	}()
+	fn()
+}
+
+func (s *server) spawn(where string, fn func()) {
+	go runSafe(where, fn)
 }
 
 // request 是应用发来的一行：method 决定用哪些字段，见 docs/core.md。
@@ -219,38 +247,17 @@ func (s *server) send(v any) error {
 	return err
 }
 
-// handle 分派一行请求。都不在这里等：要等的（连接、跑命令、写输入）各在自己的 goroutine 上做，读请求的这一路不停。
+// handle 按集中方法表分派一行请求。都不在这里等：要等的各在自己的 goroutine 上带 recover 保护做，读请求的这一路不停。
 func (s *server) handle(r request) {
-	switch r.Method {
-	case "start":
-		s.start(r)
-	case "stdin":
-		s.stdin(r)
-	case "ack":
-		if p := s.proc(r.P); p != nil {
-			p.ack(r.Stream, r.N)
-		}
-	case "close":
-		if p := s.proc(r.P); p != nil {
-			p.close()
-		}
-	case "probe":
-		go s.probe(r)
-	case "parse_key":
-		go s.parseKey(r)
-	case "parse_ssh_config":
-		go s.parseSSHConfig(r)
-	case "probe_candidates":
-		go s.probeCandidates(r)
-	case "drop_key":
-		go s.dropKey(r.Key)
-	case "retain":
-		go s.links.Retain(r.IDs)
-	case "drop_all":
-		go s.links.DropAll()
-	case "answer":
-		s.answer(r)
+	rt, ok := routes[r.Method]
+	if !ok {
+		return
 	}
+	if rt.async {
+		s.spawn("sshbridge."+r.Method, func() { rt.run(s, r) })
+		return
+	}
+	runSafe("sshbridge."+r.Method, func() { rt.run(s, r) })
 }
 
 // probe 连一次跑命令（加设备、检查连接），答 reply。命令在那边的登录 shell 里跑。

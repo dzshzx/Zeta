@@ -1,0 +1,23 @@
+{
+  "seq": 4,
+  "base_seq": 3,
+  "full": false,
+  "sessions": [
+    {
+      "backend": "dev-1",
+      "id": "s1",
+      "harness": "claude",
+      "title": "新标题",
+      "place": "proj",
+      "updated": 1700000001000,
+      "pinned": false,
+      "external": false,
+      "ended": false,
+      "archived": false,
+      "activity": "",
+      "tasks": 0,
+      "snippet": "",
+      "draft": ""
+    }
+  ]
+}

@@ -12,7 +12,6 @@ import (
 	"cmp"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"log"
@@ -20,11 +19,9 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf16"
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -35,6 +32,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -96,11 +94,10 @@ type inlineImage struct {
 	hash  string
 }
 
-// contentHash 同桌面版：内容的哈希，草稿里存图的文件名。
+// contentHash 复用 hub/composer.ContentHash。
 func (im *inlineImage) contentHash() string {
 	if im.hash == "" {
-		sum := sha256.Sum256(im.image.Data)
-		im.hash = hex.EncodeToString(sum[:16])
+		im.hash = comp.ContentHash(im.image.Data)
 	}
 	return im.hash
 }
@@ -189,7 +186,8 @@ func (m *composer) remove(id int) {
 			f.cancel()
 		}
 		if f.uploaded != "" {
-			go m.core.hub.UploadRemover(m.backend)(f.uploaded)
+			backend, path := m.backend, f.uploaded
+			m.core.goRun("mobile.composer.removeUpload", func() { m.core.hub.UploadRemover(backend)(path) })
 		}
 		return true
 	})
@@ -229,7 +227,7 @@ func (m *composer) uploadFile(local, name string, size int64) {
 		return
 	}
 	c := m.core
-	go func() {
+	c.goRun("mobile.composer.shrink", func() {
 		im, err := shrink(local)
 		c.post(func() {
 			f.encoding = false
@@ -237,7 +235,7 @@ func (m *composer) uploadFile(local, name string, size int64) {
 				f.shrunk = im
 			}
 		})
-	}()
+	})
 }
 
 // encodeSlots 同桌面版：同时最多做两张缩小图，免得一次选很多大图时整张解码占满内存。
@@ -264,7 +262,7 @@ func (m *composer) startUpload(f *upFile) {
 	m.files = append(m.files, f)
 	upload := c.hub.Uploader(m.backend)
 	u := host.Upload{Local: f.local, Limit: attach.MaxBytes}
-	go func() {
+	c.goRun("mobile.composer.upload", func() {
 		shown := int64(-1)
 		path, err := upload(ctx, u, func(n int64) {
 			// 按百分之一报回来，大文件不每一块都叫界面重画
@@ -274,7 +272,7 @@ func (m *composer) startUpload(f *upFile) {
 			}
 		})
 		c.post(func() { m.uploaded(f, path, err) })
-	}()
+	})
 }
 
 func (m *composer) uploaded(f *upFile, path string, err error) {
@@ -294,11 +292,7 @@ func (m *composer) uploaded(f *upFile, path string, err error) {
 // putBack 同桌面版：撤回的、没发出去的一条放回输入栏，字接在已有的前面。
 func (m *composer) putBack(msg coreapi.Message) {
 	if msg.Text != "" {
-		text := msg.Text
-		if strings.TrimSpace(m.text) != "" {
-			text += "\n" + m.text
-		}
-		m.setText(text)
+		m.setText(comp.MergePutBackText(msg.Text, m.text))
 	}
 	for _, entry := range msg.Files {
 		m.entryFile(entry, "")
@@ -350,11 +344,9 @@ func (m *composer) takeRecalled(s chat.State) {
 // send 发出输入框里的 text 和传好了的附件；没东西可发、还有在传的时不发。没发出去时字和附件放回输入栏，原因进 chat.failed。
 func (m *composer) send(text string) bool {
 	ch := m.core.hub.Chat()
-	if ch == nil || ch.Conv == nil || ch.CwdProblem != "" || m.uploading() {
-		return false
-	}
+	ready := ch != nil && ch.Conv != nil && ch.CwdProblem == ""
 	msg := coreapi.Message{Text: text, Images: m.pictures(), Files: m.entries()}
-	if strings.TrimSpace(text) == "" && len(msg.Images) == 0 && len(msg.Files) == 0 {
+	if !comp.CanSend(ready, m.uploading(), text, len(msg.Images), len(msg.Files)) {
 		return false
 	}
 	m.images, m.files, m.text = nil, nil, ""
@@ -369,10 +361,7 @@ func (m *composer) send(text string) bool {
 	return true
 }
 
-// ---- 草稿（同桌面版 drafts.go）----
-
-// draftSaveDelay 同桌面版：停下这么久才存盘。
-const draftSaveDelay = time.Second
+// ---- 草稿（复用 hub/composer 草稿规则）----
 
 type snapshot struct {
 	text   string
@@ -412,15 +401,7 @@ func (m *composer) drafts() *draftBook {
 }
 
 func draftKey(ch *hub.Chat, s chat.State) string {
-	switch {
-	case ch.Session.ID != "":
-		return ch.Session.ID
-	case s.Session != "":
-		return s.Session
-	case len(ch.Conv.Items()) == 0:
-		return drafts.NewKey
-	}
-	return ""
+	return comp.DraftKey(ch.Session.ID, s.Session, len(ch.Conv.Items()))
 }
 
 // leave 收起正跟着的对话的草稿，马上存盘。
@@ -475,7 +456,7 @@ func (m *composer) restore(r drafts.Draft) {
 		return
 	}
 	check, conv, c := m.core.hub.PathChecker(m.backend), m.conv, m.core
-	go func() {
+	c.goRun("mobile.composer.restore", func() {
 		missing := map[string]bool{}
 		for _, entry := range uploaded {
 			if kind, err := check(entry); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
@@ -487,21 +468,15 @@ func (m *composer) restore(r drafts.Draft) {
 				m.files = slices.DeleteFunc(m.files, func(f *upFile) bool { return missing[f.entry] })
 			}
 		})
-	}()
+	})
 }
 
 func (m *composer) signature() string {
-	var b strings.Builder
-	b.WriteString(m.text)
+	imageHashes := make([]string, 0, len(m.images))
 	for _, im := range m.images {
-		b.WriteString("\x00i" + im.contentHash())
+		imageHashes = append(imageHashes, im.contentHash())
 	}
-	for _, f := range m.files {
-		if f.entry != "" {
-			b.WriteString("\x00f" + f.entry)
-		}
-	}
-	return b.String()
+	return comp.DraftSignature(m.text, imageHashes, m.entries())
 }
 
 // track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就挪过去，样子变了就记下、约一秒后存盘。
@@ -523,17 +498,17 @@ func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 		return
 	}
 	b.sig = sig
-	r := drafts.Draft{Key: key, Text: m.text, At: time.Now().UnixMilli()}
-	n := drafts.UTF16Len(m.text)
-	r.Selection = [2]int{n, n}
+	var imgs []drafts.Image
 	for _, im := range m.images {
-		r.Images = append(r.Images, drafts.Image{ID: im.contentHash(), Type: im.image.MediaType, Bytes: int64(len(im.image.Data))})
+		imgs = append(imgs, drafts.Image{ID: im.contentHash(), Type: im.image.MediaType, Bytes: int64(len(im.image.Data))})
 	}
+	var files []drafts.File
 	for _, f := range m.files {
 		if f.entry != "" {
-			r.Files = append(r.Files, drafts.File{Entry: f.entry, Label: f.name})
+			files = append(files, drafts.File{Entry: f.entry, Label: f.name})
 		}
 	}
+	r := comp.BuildDraftRecord(key, m.text, time.Now(), imgs, files)
 	if r.Empty() {
 		delete(b.records, key)
 	} else {
@@ -541,7 +516,7 @@ func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 	}
 	if !b.due {
 		b.due = true
-		time.AfterFunc(draftSaveDelay, func() { m.core.post(m.saveIfDue) })
+		time.AfterFunc(comp.DraftSaveDelay, func() { m.core.post(m.saveIfDue) })
 	}
 }
 
@@ -571,7 +546,7 @@ func (m *composer) save() (wait func()) {
 	gen := b.gen
 	b.mu.Unlock()
 	done := make(chan struct{})
-	go func() {
+	m.core.goRun("mobile.composer.saveDrafts", func() {
 		defer close(done)
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -582,35 +557,11 @@ func (m *composer) save() (wait func()) {
 		if err := b.store.Save(list, func(id string) []byte { return images[id] }); err != nil {
 			log.Printf("zeta: 存草稿：%v", err)
 		}
-	}()
+	})
 	return func() { <-done }
 }
 
-// ---- 斜杠命令（同桌面版 slash.go，没有桌面版那两条设置命令：iOS 的设置页另有入口）----
-
-// u16ToRunes、runesToU16 换算光标：界面按 UTF-16，chat.SlashAt 按字符。
-func u16ToRunes(text string, at int) int {
-	n, units := 0, 0
-	for _, r := range text {
-		if units >= at {
-			break
-		}
-		units += utf16.RuneLen(r)
-		n++
-	}
-	return n
-}
-
-func runesToU16(text string, at int) int {
-	units := 0
-	for i, r := range []rune(text) {
-		if i >= at {
-			break
-		}
-		units += utf16.RuneLen(r)
-	}
-	return units
-}
+// ---- 斜杠命令（复用 hub/composer 光标换算与补全规则）----
 
 // Sent 是 composer.send 的结果：发出去了（字和附件从输入栏拿掉）；Open 不为空时没发，是要打开设置页 config 或 permissions。
 type Sent struct {
@@ -633,25 +584,19 @@ func (m *composer) typed(text string, caret int) SlashView {
 	}
 	s := ch.Conv.State()
 	m.book.track(m, ch, s)
-	slash, typing := chat.SlashAt(text, u16ToRunes(text, caret))
-	start := typing && !m.typing
+	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
+	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, ch.CwdProblem, s)
 	m.typing = typing
-	if start && ch.CwdProblem == "" && !s.Process && !s.Blocked {
+	if shouldPrepare {
 		m.core.hub.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil)
 	}
 	if typing {
-		out.Commands = append(out.Commands, chat.Suggest(s.Commands, slash.Prefix, chat.SettingsCommandsFor(s.Harness)...)...)
+		out.Commands = append(out.Commands, cmds...)
 	}
 	return out
 }
 
-// ---- 模型（同桌面版 models.go 输入栏那一半）----
-
-const (
-	modelsTimeout = time.Minute
-	modelsTTL     = 5 * time.Minute
-	modelsRetry   = 30 * time.Second
-)
+// ---- 模型（复用 hub 与 hub/chat 模型清单规则）----
 
 // modelSource 是一台设备一个工具（claude 或 agy）的模型来源：生效中转的目录（config.models.read）和工具报的清单。账号设置换了版本就换新的。
 type modelSource struct {
@@ -666,60 +611,32 @@ type modelSource struct {
 
 func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
 	h := sessionproto.NormalizeHarness(tool)
-	key := backend + ":" + h
+	key := hub.ModelListKey(backend, h)
 	acct := r.AccountsFor(h)
 	s := m.models[key]
 	if s == nil || s.revision != acct.ModelRevision() {
 		s = &modelSource{tool: h, revision: acct.ModelRevision()}
 		m.models[key] = s
 	}
-	ttl := modelsTTL
-	if !s.ready || s.catalog.Relay != "" && len(s.catalog.Models) == 0 {
-		ttl = modelsRetry
-	}
-	if s.pending || !s.readAt.IsZero() && time.Since(s.readAt) < ttl {
+	if s.pending || hub.ModelCatalogFresh(s.ready, s.catalog, s.readAt, time.Now()) {
 		return s
 	}
 	s.pending = true
 	core, c := r.CoreFor(h), m.core
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), modelsTimeout)
+	c.goRun("mobile.composer.modelCatalog", func() {
+		ctx, cancel := context.WithTimeout(context.Background(), hub.ModelsTimeout)
 		defer cancel()
 		catalog, err := core.ModelCatalog(ctx)
 		c.post(func() {
 			s.catalog, s.pending, s.readAt = catalog, false, time.Now()
-			s.ready = err == nil || catalog.Relay != ""
+			s.ready = hub.ModelCatalogReady(catalog, err)
 		})
-	}()
+	})
 	return s
 }
 
-// choices 同桌面版：中转只有它报的具体 ID；否则是工具报的清单分好的两层，还没报时是后备清单。
-func (s *modelSource) choices() (latest, older []chat.ModelOption) {
-	if !s.ready {
-		return nil, nil
-	}
-	return modelOptions(s.catalog, s.harness, s.tool)
-}
-
-// modelOptions 是可选的模型（输入栏和设置的默认模型共用，同桌面版 modelSource.choices）。
-func modelOptions(catalog coreapi.ModelCatalog, harness []chat.ModelOption, tool string) (latest, older []chat.ModelOption) {
-	switch {
-	case catalog.Relay != "":
-		return chat.CatalogModelOptions(catalog.Models), nil
-	case len(harness) == 0 && tool == sessionproto.HarnessAgy && len(catalog.Models) > 0:
-		return chat.SplitModels(chat.CatalogModelOptions(catalog.Models))
-	case len(harness) == 0:
-		return chat.FallbackModelsFor(tool), nil
-	}
-	return chat.SplitModels(harness)
-}
-
-// Choice 是菜单里的一项。
-type Choice struct {
-	Value string `json:"value"`
-	Name  string `json:"name"`
-}
+// Choice 是菜单里的一项（复用 hub/composer.Choice）。
+type Choice = comp.Choice
 
 // ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字；
 // Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。Available 为假时按钮不能点。
@@ -745,43 +662,32 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 	if src.ready && src.catalog.Relay == "" && len(s.Models) > 0 {
 		src.harness = s.Models
 	}
-	latest, older = src.choices()
-	if src.ready {
-		fallbackModel = src.catalog.Model
-	}
-	out.Available = src.ready && r.AccountsFor(h).Working() == ""
-	out.Harness = out.Available && src.catalog.Relay == ""
-	reported := s.ReportedModel
-	if src.catalog.Relay != "" && (!s.Process || reported == "") {
-		reported = src.catalog.Model
-	}
-	if reported != "" {
-		out.InUse = chat.ModelName(reported, latest, older)
-	}
-	if s.Model != nil && *s.Model != chat.DefaultModel {
-		out.Chosen = *s.Model
-		if out.Chosen != "" {
-			out.ChosenName = chat.ModelName(out.Chosen, latest, older)
-		}
-	}
-	sub, flat := chat.SplitOrchestrators(latest, func(o chat.ModelOption) string { return o.Value })
-	if len(sub) > 0 {
-		out.Orchestrators = make([]Choice, 0, len(sub))
-		for _, o := range sub {
-			out.Orchestrators = append(out.Orchestrators, Choice{Value: o.Value, Name: chat.OrchestratorPresetLabel(o.Name(), o.Value)})
-		}
-	}
-	out.Latest = nonDefaultChoices(flat)
-	out.Older = nonDefaultChoices(older)
-	return out, fallbackModel, latest, older
+	spec := chat.BuildModelMenu(chat.ModelMenuInput{
+		State:          s,
+		Catalog:        src.catalog,
+		HarnessModels:  src.harness,
+		Tool:           h,
+		Ready:          src.ready,
+		AccountWorking: r.AccountsFor(h).Working() != "",
+	})
+	out.Available = spec.Available
+	out.Harness = spec.Harness
+	out.Chosen = spec.Chosen
+	out.ChosenName = spec.ChosenName
+	out.InUse = spec.InUse
+	out.Orchestrators = toMenuChoices(spec.Orchestrators)
+	out.Latest = toMenuChoices(spec.Latest)
+	out.Older = toMenuChoices(spec.Older)
+	return out, spec.FallbackModel, spec.LatestOptions, spec.OlderOptions
 }
 
-func nonDefaultChoices(list []chat.ModelOption) []Choice {
-	out := []Choice{}
-	for _, o := range list {
-		if o.Value != chat.DefaultModel {
-			out = append(out, Choice{Value: o.Value, Name: o.Name()})
-		}
+func toMenuChoices(list []chat.MenuChoice) []Choice {
+	if list == nil {
+		return nil
+	}
+	out := make([]Choice, len(list))
+	for i, c := range list {
+		out[i] = Choice{Value: c.Value, Name: c.Name}
 	}
 	return out
 }
@@ -829,34 +735,15 @@ type TurnView struct {
 	Output     string `json:"output"`
 }
 
-func cost(v *float64, estimated bool) string {
-	if v == nil {
-		return "—"
-	}
-	if estimated {
-		return "≈" + usage.FormatCost(*v)
-	}
-	return usage.FormatCost(*v)
-}
-
 func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
-	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), ContextKnown: u.ContextTokens != nil, ContextEstimated: u.ContextEstimated,
-		AutoCompactOff: u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions, AppliedEffort: u.AppliedEffort,
-		Input: f(u.Total.Input), CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite), Output: f(u.Total.Output),
-		Cost: cost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated, CostPartial: u.CostPartial, Earlier: earlier > 0,
-		TurnCount: len(u.Turns), Turns: []TurnView{}}
+	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), Context: comp.FormatContextSummary(u), ContextKnown: u.ContextTokens != nil,
+		ContextEstimated: u.ContextEstimated, AutoCompactOff: u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions,
+		AppliedEffort: u.AppliedEffort, Input: f(u.Total.Input), CacheRead: f(u.Total.CacheRead), CacheWrite: f(u.Total.CacheWrite),
+		Output: f(u.Total.Output), Cost: comp.FormatCost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated,
+		CostPartial: u.CostPartial, Earlier: earlier > 0, TurnCount: len(u.Turns), Turns: []TurnView{}}
 	if u.Model != "" {
 		out.Model = chat.ModelName(u.Model, modelLists...)
-	}
-	if u.ContextTokens != nil {
-		out.Context = f(*u.ContextTokens)
-		if u.ContextWindow != nil {
-			out.Context += " / " + f(*u.ContextWindow)
-		}
-		if u.Fraction != nil {
-			out.Context += " · " + strconv.FormatFloat(float64(*u.Fraction)*100, 'f', 1, 32) + "%"
-		}
 	}
 	if u.CompactAt != nil && !out.AutoCompactOff {
 		out.CompactAt = f(*u.CompactAt)
@@ -867,7 +754,7 @@ func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.M
 	}
 	for i := len(u.Turns) - 1; i >= max(0, len(u.Turns)-usageTurnsShown); i-- {
 		t := u.Turns[i]
-		v := TurnView{N: i + 1, Cost: cost(t.CostUSD, t.CostEstimated), Input: f(t.Tokens.Input), CacheRead: f(t.Tokens.CacheRead),
+		v := TurnView{N: i + 1, Cost: comp.FormatCost(t.CostUSD, t.CostEstimated), Input: f(t.Tokens.Input), CacheRead: f(t.Tokens.CacheRead),
 			CacheWrite: f(t.Tokens.CacheWrite), Output: f(t.Tokens.Output)}
 		if t.DurationMs != nil {
 			v.Duration = tasks.FormatElapsedIn(locale, *t.DurationMs)
@@ -952,16 +839,10 @@ func (m *composer) attachments() []Attachment {
 	return out
 }
 
-func queued(list []coreapi.Message) []Queued {
-	out := []Queued{}
+func queued(list []comp.QueuedItem) []Queued {
+	out := make([]Queued, 0, len(list))
 	for _, x := range list {
-		extra := len(x.Images)
-		for _, f := range x.Files {
-			if !slices.ContainsFunc(x.Images, func(im coreapi.Image) bool { return im.Original == f }) {
-				extra++
-			}
-		}
-		out = append(out, Queued{UUID: x.UUID, Preview: strings.Join(strings.Fields(x.Text), " "), Images: len(x.Images), Extra: extra})
+		out = append(out, Queued{UUID: x.UUID, Preview: x.Preview, Images: x.Images, Extra: x.Extra})
 	}
 	return out
 }
@@ -976,26 +857,33 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	s := ch.Conv.State()
 	m.takeRecalled(s)
 	menu, fallbackModel, latest, older := m.modelMenu(ch.Backend, s)
-	v := &Composer{Text: m.text, Rev: m.rev, Ready: ch.CwdProblem == "", Uploading: m.uploading(), Attachments: m.attachments(),
+	effort := chat.BuildEffortSpec(s, fallbackModel, latest, older)
+	proj := comp.Project(comp.ProjectionInput{
+		HasConv:        true,
+		Connected:      out.Connected,
+		CwdProblem:     ch.CwdProblem,
+		Uploading:      m.uploading(),
+		Text:           m.text,
+		ImageCount:     len(m.images),
+		FileEntryCount: len(m.entries()),
+		EmptySession:   ch.Session.ID == "",
+		ConvCanSwitch:  ch.Conv.CanSwitchHarness(),
+		State:          s,
+	})
+	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: m.uploading(), Attachments: m.attachments(),
 		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
-		AppliedEffort: s.Usage.AppliedEffort, Mode: cmp.Or(s.Mode.User, s.Mode.Process), Queued: queued(s.Queued), Steering: s.Steering,
+		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
+		Mode: proj.EffectiveMode, Modes: proj.Modes, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
 	if v.Problems == nil {
 		v.Problems = []string{}
-	}
-	if s.Effort != nil {
-		v.Effort = *s.Effort
 	}
 	if s.Agent != nil {
 		v.Agent = *s.Agent
 	}
 	v.ExtraDirs = slices.Clone(s.ExtraDirs)
 	v.Sandbox = s.Sandbox
-	v.CanEditLaunch = out.CanSwitchHarness // 两种工具都有启动项；沙箱只给 Antigravity，界面按 harness 显示
-	v.EffortLevels = s.EffortLevels(fallbackModel, latest, older)
-	for _, x := range chat.PermissionModes {
-		v.Modes = append(v.Modes, Choice{Value: x.Value, Name: x.Label()})
-	}
+	v.CanEditLaunch = proj.CanEditLaunch // 两种工具都有启动项；沙箱只给 Antigravity，界面按 harness 显示
 	// 在用中转、还不知道时没有额度一节（accounts.Quota.Shown）
 	if r := c.hub.Remote(ch.Backend); r != nil {
 		if q := r.QuotaFor(s.Harness); q.Shown() {
@@ -1089,17 +977,13 @@ type convDo = func(ctx context.Context, conv *chat.Conversation) error
 func init() {
 	reading("composer.draft", func(c *Core, p draftParams) (any, error) { return c.comp().typed(p.Text, p.Caret), nil })
 	reading("composer.complete", func(_ *Core, p completeParams) (any, error) {
-		s, ok := chat.SlashAt(p.Text, u16ToRunes(p.Text, p.Caret))
-		if !ok {
-			return Completed{Text: p.Text, Caret: p.Caret}, nil
-		}
-		text, caret := s.Complete(p.Text, p.Name)
-		return Completed{Text: text, Caret: runesToU16(text, caret)}, nil
+		text, caret := comp.CompleteUTF16(p.Text, p.Caret, p.Name)
+		return Completed{Text: text, Caret: caret}, nil
 	})
 	onLoop("composer.send", func(c *Core, p textParams) (any, error) {
 		m := c.comp()
 		ch := m.sync()
-		if cmd := chat.SettingsCommand(p.Text); cmd != "" && ch != nil && ch.Conv != nil {
+		if cmd := comp.ResolveSettingsCommand(p.Text, false); cmd != "" && ch != nil && ch.Conv != nil {
 			m.text = "" // 附件留着
 			return Sent{Sent: true, Open: cmd}, nil
 		}
@@ -1228,22 +1112,8 @@ func newPromptID() string {
 	return hex.EncodeToString(b)
 }
 
-// rowDraft 是会话列表一行要标的草稿（同桌面版 rowDraft）：会话 id 存着没发出的草稿、又不是输入栏正跟着的那个时，答侧栏的一行预览。
+// rowDraft 是会话列表一行要标的草稿（复用 hub/composer.RowDraftPreview）。
 func (m *composer) rowDraft(id string) (string, bool) {
 	b := m.drafts()
-	if id == "" || id == b.key {
-		return "", false
-	}
-	r, ok := b.records[id]
-	if !ok {
-		return "", false
-	}
-	// 存盘的没写 Label 时按 Entry 取名（同恢复草稿时）；复制一份，不改存着的那份
-	r.Files = slices.Clone(r.Files)
-	for i, f := range r.Files {
-		if f.Label == "" {
-			r.Files[i].Label = attach.EntryName(f.Entry)
-		}
-	}
-	return drafts.Preview(r), true
+	return comp.RowDraftPreview(b.records, b.key, id)
 }

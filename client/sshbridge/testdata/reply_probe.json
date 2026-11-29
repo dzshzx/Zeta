@@ -1,0 +1,9 @@
+{
+  "type": "reply",
+  "id": 2,
+  "host_key": "AAAAC3NzaC1lZDI1NTE5AAAA",
+  "matched_key": "zeta",
+  "code": 0,
+  "stdout": "ok\n",
+  "stderr": ""
+}

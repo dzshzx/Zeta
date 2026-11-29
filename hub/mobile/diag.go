@@ -88,7 +88,7 @@ func init() {
 	reading("about", func(*Core, none) (any, error) { return about(), nil })
 	reading("license", func(_ *Core, p licenseParams) (any, error) {
 		text, err := licenseText(p.File)
-		return map[string]string{"text": text}, err
+		return TextReply{Text: text}, err
 	})
 }
 
@@ -139,7 +139,7 @@ func (c *Core) export(p exportParams) (any, error) {
 	if err := os.WriteFile(out, data, 0o600); err != nil {
 		return nil, err
 	}
-	return map[string]string{"path": out}, nil
+	return PathReply{Path: out}, nil
 }
 
 func about() About {

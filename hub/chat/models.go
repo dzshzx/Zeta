@@ -323,3 +323,188 @@ func SplitOrchestrators[T any](items []T, id func(T) string) (submenu, flat []T)
 	}
 	return nil, append(orch, rest...)
 }
+
+// ResolveModelOptions 按中转目录、工具上报清单与 harness 统一算出两层可选模型（latest、older）。
+// 中转只列它报的具体 ID；非中转时有工具清单则分层，Antigravity 未收到对话清单时退回目录里的模型，其余用后备清单。
+func ResolveModelOptions(catalog coreapi.ModelCatalog, harness []ModelOption, tool string) (latest, older []ModelOption) {
+	h := sessionproto.NormalizeHarness(tool)
+	switch {
+	case catalog.Relay != "":
+		return CatalogModelOptions(catalog.Models), nil
+	case len(harness) == 0 && h == sessionproto.HarnessAgy && len(catalog.Models) > 0:
+		return SplitModels(CatalogModelOptions(catalog.Models))
+	case len(harness) == 0:
+		return FallbackModelsFor(h), nil
+	}
+	return SplitModels(harness)
+}
+
+// ModelChoice 是设置页默认模型下拉的一项，供各端共用。
+type ModelChoice struct {
+	Value        string   `json:"value"`
+	Label        string   `json:"label"`
+	ID           string   `json:"id"`
+	Older        bool     `json:"older"`
+	EffortLevels []string `json:"effortLevels,omitempty"`
+	Orchestrator bool     `json:"orchestrator,omitempty"`
+	Preset       string   `json:"preset,omitempty"`
+}
+
+// BuildModelChoices 把分好层的模型清单转换为默认模型下拉项（过滤 DefaultModel，标注 Older 与 Orchestrator 预设）。
+func BuildModelChoices(latest, older []ModelOption) []ModelChoice {
+	out := make([]ModelChoice, 0, len(latest)+len(older))
+	add := func(m ModelOption, old bool) {
+		item := ModelChoice{
+			Value:        m.Value,
+			Label:        m.Name(),
+			ID:           m.FullID(),
+			Older:        old,
+			EffortLevels: m.DeclaredEffortLevels(),
+		}
+		if IsOrchestratorModel(m.Value) {
+			item.Orchestrator = true
+			item.Preset = OrchestratorPresetLabel(m.Name(), m.Value)
+		}
+		out = append(out, item)
+	}
+	for _, m := range latest {
+		if m.Value != DefaultModel {
+			add(m, false)
+		}
+	}
+	for _, m := range older {
+		add(m, true)
+	}
+	return out
+}
+
+// MenuChoice 是下拉菜单里的键值对选项。
+type MenuChoice struct {
+	Value string `json:"value"`
+	Name  string `json:"name"`
+}
+
+// EffectiveReportedModel 返回当前对话实际在用的模型 ID：走中转且进程未起或未上报时回退为中转默认模型。
+func EffectiveReportedModel(s State, catalog coreapi.ModelCatalog) string {
+	reported := s.ReportedModel
+	if catalog.Relay != "" && (!s.Process || reported == "") {
+		reported = catalog.Model
+	}
+	return reported
+}
+
+// ModelMenuInput 是构造输入栏模型菜单规则的输入。
+type ModelMenuInput struct {
+	State          State
+	Catalog        coreapi.ModelCatalog
+	HarnessModels  []ModelOption
+	Tool           string
+	Ready          bool
+	AccountWorking bool
+}
+
+// ModelMenuSpec 是跨端共用的输入栏模型选择器投影。
+type ModelMenuSpec struct {
+	Available     bool
+	Harness       bool
+	CanOpen       bool
+	Chosen        string
+	ChosenName    string
+	InUse         string
+	FallbackModel string
+	Orchestrators []MenuChoice
+	Latest        []MenuChoice
+	Older         []MenuChoice
+	LatestOptions []ModelOption
+	OlderOptions  []ModelOption
+}
+
+// BuildModelMenu 统一计算输入栏模型菜单的可用性、默认/当前模型展示与分组条目。
+func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
+	spec := ModelMenuSpec{
+		Latest: []MenuChoice{},
+		Older:  []MenuChoice{},
+	}
+	var latest, older []ModelOption
+	if in.Ready {
+		latest, older = ResolveModelOptions(in.Catalog, in.HarnessModels, in.Tool)
+		spec.FallbackModel = in.Catalog.Model
+	}
+	spec.LatestOptions, spec.OlderOptions = latest, older
+	spec.Available = in.Ready && !in.AccountWorking
+	spec.Harness = spec.Available && in.Catalog.Relay == ""
+	spec.CanOpen = spec.Available && (spec.Harness || len(latest) > 0)
+
+	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
+		spec.InUse = ModelName(reported, latest, older)
+	}
+	if in.State.Model != nil && *in.State.Model != DefaultModel {
+		spec.Chosen = *in.State.Model
+		if spec.Chosen != "" {
+			spec.ChosenName = ModelName(spec.Chosen, latest, older)
+		}
+	}
+	sub, flat := SplitOrchestrators(latest, func(o ModelOption) string { return o.Value })
+	if len(sub) > 0 {
+		spec.Orchestrators = make([]MenuChoice, 0, len(sub))
+		for _, o := range sub {
+			spec.Orchestrators = append(spec.Orchestrators, MenuChoice{
+				Value: o.Value,
+				Name:  OrchestratorPresetLabel(o.Name(), o.Value),
+			})
+		}
+	}
+	spec.Latest = nonDefaultMenuChoices(flat)
+	spec.Older = nonDefaultMenuChoices(older)
+	return spec
+}
+
+func nonDefaultMenuChoices(list []ModelOption) []MenuChoice {
+	out := make([]MenuChoice, 0, len(list))
+	for _, o := range list {
+		if o.Value != DefaultModel {
+			out = append(out, MenuChoice{Value: o.Value, Name: o.Name()})
+		}
+	}
+	return out
+}
+
+// EffortSpec 是跨端共用的思考强度选择器规则投影。
+type EffortSpec struct {
+	Visible     bool
+	Chosen      string
+	Applied     string
+	Active      string
+	ActiveIndex int
+	Levels      []string
+}
+
+// EffortLevelIndex 返回思考强度档位在标准档位列表中的 1-based 索引，不认识时返回 0。
+func EffortLevelIndex(level string) int {
+	if i := slices.Index(EffortLevels, level); i >= 0 {
+		return i + 1
+	}
+	return 0
+}
+
+// BuildEffortSpec 统一计算当前模型的思考强度可见性、允许档位、选中值与生效值。
+func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) EffortSpec {
+	levels := s.EffortLevels(fallbackModel, lists...)
+	chosen := ""
+	if s.Effort != nil {
+		chosen = *s.Effort
+	}
+	applied := s.Usage.AppliedEffort
+	active := chosen
+	if active == "" {
+		active = applied
+	}
+	return EffortSpec{
+		Visible:     len(levels) > 0,
+		Chosen:      chosen,
+		Applied:     applied,
+		Active:      active,
+		ActiveIndex: EffortLevelIndex(active),
+		Levels:      levels,
+	}
+}

@@ -2,9 +2,7 @@ package ui
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/base64"
-	"encoding/hex"
 	"errors"
 	"os"
 	"path/filepath"
@@ -14,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	comp "github.com/dzshzx/Zeta/hub/composer"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -46,11 +45,10 @@ func newDraftImage(img coreapi.Image) *draftImage {
 	return &draftImage{image: img, thumb: thumb}
 }
 
-// contentHash 是图的内容编号：内容的哈希，同一张图在草稿里只存一份。第一次用时算好记着；从草稿恢复的沿用存着的编号。
+// contentHash 复用 hub/composer.ContentHash。
 func (d *draftImage) contentHash() string {
 	if d.hash == "" {
-		sum := sha256.Sum256(d.image.Data)
-		d.hash = hex.EncodeToString(sum[:16])
+		d.hash = comp.ContentHash(d.image.Data)
 	}
 	return d.hash
 }

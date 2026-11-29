@@ -1,0 +1,161 @@
+package mobile
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/hub/chat"
+)
+
+func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
+	methods := RegisteredMethods()
+	if !slices.IsSorted(methods) {
+		t.Fatalf("RegisteredMethods() must be sorted: %v", methods)
+	}
+	for _, mustHave := range []string{
+		"state", "state.snapshot", "state.delta", "resync",
+		"probe", "add", "remove", "open", "new", "close",
+		"composer.draft", "composer.complete", "composer.send",
+		"core", "claudecfg.models",
+	} {
+		if !slices.Contains(methods, mustHave) {
+			t.Fatalf("RegisteredMethods() missing %q", mustHave)
+		}
+	}
+}
+
+func TestJSONContractFixtures(t *testing.T) {
+	fullState := State{
+		Seq: 3,
+		Devices: []Device{
+			{ID: "dev-1", Name: "box", Target: "me@box", Home: "/home/me", Off: false, Fingerprint: "SHA256:abc"},
+		},
+		Listed:  "dev-1",
+		Backend: "dev-1",
+		Sessions: []Session{
+			{
+				Backend: "dev-1", ID: "s1", Harness: "claude", Title: "修 Bug", Place: "proj",
+				Updated: 1700000000000, Pinned: true, Activity: "answering", Tasks: 1,
+			},
+		},
+		Problem: "",
+		Chat: &Chat{
+			Backend: "dev-1", Session: "s1", Harness: "claude", Title: "修 Bug", Device: "box",
+			Cwd: "/home/me/proj", Connected: true, Busy: true, Model: "claude-opus-4-6",
+			Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{},
+			Todos: []Todo{}, Artifacts: []coreapi.ArtifactInfo{}, Process: true, Finished: []string{},
+			Composer: &Composer{
+				Rev: 1, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
+				Model: ModelMenu{
+					Available: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
+					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
+				},
+				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
+				Mode: "default", Modes: []Choice{{Value: "default", Name: "默认"}},
+				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
+				Usage: UsageView{
+					AppliedEffort: "high", Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0",
+					Cost: "—", Turns: []TurnView{},
+				},
+			},
+		},
+		Side: Side{
+			Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{},
+		},
+	}
+
+	patchSessions := []Session{
+		{Backend: "dev-1", ID: "s1", Harness: "claude", Title: "新标题", Place: "proj", Updated: 1700000001000},
+	}
+	emptyFullState := State{
+		Seq: 5, Devices: []Device{}, Sessions: []Session{},
+		Side: Side{Sort: "replied", Background: []BackgroundChat{}, Alerts: []Alert{}},
+	}
+
+	cases := []struct {
+		file  string
+		value any
+		make  func() any
+	}{
+		{file: "state_full.json", value: fullState, make: func() any { return new(State) }},
+		{file: "state_delta_empty.json", value: StateDelta{Seq: 3, BaseSeq: 3}, make: func() any { return new(StateDelta) }},
+		{file: "state_delta_patch.json", value: StateDelta{Seq: 4, BaseSeq: 3, Sessions: &patchSessions}, make: func() any { return new(StateDelta) }},
+		{file: "state_delta_full.json", value: StateDelta{Seq: 5, BaseSeq: 0, Full: true, State: &emptyFullState}, make: func() any { return new(StateDelta) }},
+		{file: "error_reply.json", value: ErrorReply{Error: "unknown method: nope"}, make: func() any { return new(ErrorReply) }},
+		{file: "ok_reply.json", value: OKReply{OK: true}, make: func() any { return new(OKReply) }},
+		{file: "text_reply.json", value: TextReply{Text: "MIT License"}, make: func() any { return new(TextReply) }},
+		{file: "path_reply.json", value: PathReply{Path: "/tmp/zeta-diag-20260615-120000.zip"}, make: func() any { return new(PathReply) }},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.file, func(t *testing.T) {
+			fixtureBytes, err := os.ReadFile(filepath.Join("testdata", tc.file))
+			if err != nil {
+				t.Fatalf("read fixture %s: %v", tc.file, err)
+			}
+			gotBytes, err := json.Marshal(tc.value)
+			if err != nil {
+				t.Fatalf("marshal %T: %v", tc.value, err)
+			}
+			var want, got any
+			if err := json.Unmarshal(fixtureBytes, &want); err != nil {
+				t.Fatalf("unmarshal fixture %s: %v", tc.file, err)
+			}
+			if err := json.Unmarshal(gotBytes, &got); err != nil {
+				t.Fatalf("unmarshal got %s: %v", tc.file, err)
+			}
+			if !reflect.DeepEqual(want, got) {
+				t.Fatalf("%s mismatch:\nwant: %s\ngot:  %s", tc.file, fixtureBytes, gotBytes)
+			}
+
+			dst := tc.make()
+			dec := json.NewDecoder(bytes.NewReader(fixtureBytes))
+			dec.DisallowUnknownFields()
+			if err := dec.Decode(dst); err != nil {
+				t.Fatalf("strict decode %s into %T: %v", tc.file, dst, err)
+			}
+		})
+	}
+}
+
+func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
+	onLoop("test.panic.loop", func(*Core, none) (any, error) {
+		panic("loop route boom")
+	})
+	blocking("test.panic.blocking", func(*Core, none) (any, error) {
+		panic("blocking route boom")
+	})
+	t.Cleanup(func() {
+		delete(routes, "test.panic.loop")
+		delete(routes, "test.panic.blocking")
+	})
+
+	c, _ := newCore(t)
+	// 1. onLoop 路由 panic：Core.Call 必须返回 error，且不带崩 loop
+	if why := failure(c, "test.panic.loop", ""); !strings.Contains(why, "loop route boom") {
+		t.Fatalf("expected panic error from onLoop, got %q", why)
+	}
+	// 2. blocking 路由 panic：Core.Call 必须返回 error
+	if why := failure(c, "test.panic.blocking", ""); !strings.Contains(why, "blocking route boom") {
+		t.Fatalf("expected panic error from blocking, got %q", why)
+	}
+	// 3. post 后台任务 panic：隔离在单次 job 内
+	c.post(func() { panic("posted task boom") })
+	c.Do(func() {})
+
+	// 4. 后续正常请求照常工作
+	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
+	st := call[State](t, c, "state", nil)
+	if st.Side.Sort != "created" || st.Seq == 0 {
+		t.Fatalf("core did not recover cleanly: %+v", st)
+	}
+}

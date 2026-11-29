@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -11,6 +13,36 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
+
+// 强类型通用应答，替代散落的 map[string]string / map[string]bool。
+type (
+	// ErrorReply 是 Call 出错时的统一应答。
+	ErrorReply struct {
+		Error string `json:"error"`
+	}
+	// OKReply 是只报告成功与否的方法应答。
+	OKReply struct {
+		OK bool `json:"ok"`
+	}
+	// TextReply 是返回单段文本的方法应答（如 license、math.source）。
+	TextReply struct {
+		Text string `json:"text"`
+	}
+	// PathReply 是返回文件路径的方法应答（如 diag.export）。
+	PathReply struct {
+		Path string `json:"path"`
+	}
+)
+
+// RegisteredMethods 返回所有已注册的核心桥方法名（按字典序排序），供契约测试与文档校验使用。
+func RegisteredMethods() []string {
+	return slices.Sorted(maps.Keys(routes))
+}
+
+// ForwardedPrefixes 返回允许经 core 方法透传给远端设备核心的方法前缀列表副本。
+func ForwardedPrefixes() []string {
+	return slices.Clone(forwarded)
+}
 
 // 方法表：每个领域在自己的文件里用 init 登记自己的方法（会话 sessions.go、设置 settings_*.go……），参数各自解，
 // 不往一个共用的 switch 和参数结构里加。方法名不能重复，重了在 init 时 panic，测试一跑就报。
@@ -102,12 +134,16 @@ func (c *Core) dispatch(method string, raw json.RawMessage) (any, error) {
 			return ok, err
 		}
 		var result any = ok
-		c.wait(func() { result, err = c.runChat(do) }, false)
+		if p := c.wait(func() { result, err = c.runChat(do) }, false); p != nil {
+			return nil, fmt.Errorf("internal panic: %v", p)
+		}
 		return result, err
 	}
 	var result any
 	var err error
-	c.wait(func() { result, err = r.loop(c, raw) }, r.quiet)
+	if p := c.wait(func() { result, err = r.loop(c, raw) }, r.quiet); p != nil {
+		return nil, fmt.Errorf("internal panic: %v", p)
+	}
 	return result, err
 }
 

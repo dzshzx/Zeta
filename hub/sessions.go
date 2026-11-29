@@ -288,7 +288,7 @@ func fanOut[T any](list []hostlink.Session, do func(s hostlink.Session) T) []T {
 		wg.Go(func() {
 			slot <- struct{}{}
 			defer func() { <-slot }()
-			out[i] = do(s)
+			runSafe("hub.fanOut", func() { out[i] = do(s) })
 		})
 	}
 	wg.Wait()

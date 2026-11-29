@@ -1,0 +1,147 @@
+{
+  "seq": 3,
+  "devices": [
+    {
+      "id": "dev-1",
+      "name": "box",
+      "target": "me@box",
+      "home": "/home/me",
+      "off": false,
+      "fingerprint": "SHA256:abc"
+    }
+  ],
+  "listed": "dev-1",
+  "backend": "dev-1",
+  "sessions": [
+    {
+      "backend": "dev-1",
+      "id": "s1",
+      "harness": "claude",
+      "title": "修 Bug",
+      "place": "proj",
+      "updated": 1700000000000,
+      "pinned": true,
+      "external": false,
+      "ended": false,
+      "archived": false,
+      "activity": "answering",
+      "tasks": 1,
+      "snippet": "",
+      "draft": ""
+    }
+  ],
+  "problem": "",
+  "chat": {
+    "backend": "dev-1",
+    "session": "s1",
+    "harness": "claude",
+    "can_switch_harness": false,
+    "title": "修 Bug",
+    "device": "box",
+    "cwd": "/home/me/proj",
+    "opening": false,
+    "problem": "",
+    "link_problem": "",
+    "connected": true,
+    "busy": true,
+    "blocked": false,
+    "status": "",
+    "model": "claude-opus-4-6",
+    "earlier": 0,
+    "prompts": [],
+    "items": [],
+    "failed": "",
+    "tasks": [],
+    "todos": [],
+    "artifacts": [],
+    "swarm": null,
+    "process": true,
+    "finished": [],
+    "composer": {
+      "text": "",
+      "rev": 1,
+      "ready": true,
+      "uploading": false,
+      "attachments": [],
+      "problems": [],
+      "too_large": false,
+      "process": true,
+      "model": {
+        "available": true,
+        "harness": true,
+        "chosen": "opus",
+        "chosen_name": "Opus 4.6",
+        "in_use": "Opus 4.6",
+        "latest": [
+          {
+            "value": "opus",
+            "name": "Opus 4.6"
+          }
+        ],
+        "older": []
+      },
+      "effort": "high",
+      "applied_effort": "high",
+      "effort_levels": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "mode": "default",
+      "modes": [
+        {
+          "value": "default",
+          "name": "默认"
+        }
+      ],
+      "queued": [
+        {
+          "uuid": "q1",
+          "preview": "接着检查测试",
+          "images": 0,
+          "extra": 0
+        }
+      ],
+      "steering": false,
+      "usage": {
+        "fraction": null,
+        "level": "",
+        "context": "",
+        "context_known": false,
+        "context_estimated": false,
+        "auto_compact_off": false,
+        "compact_at": "",
+        "compact_percent": null,
+        "compactions": 0,
+        "model": "",
+        "applied_effort": "high",
+        "input": "0",
+        "cache_read": "0",
+        "cache_write": "0",
+        "output": "0",
+        "cost": "—",
+        "cost_estimated": false,
+        "cost_partial": false,
+        "earlier": false,
+        "turn_count": 0,
+        "turns": []
+      },
+      "quota": null
+    },
+    "can_rewind": false,
+    "rewinding": false,
+    "earlier_loading": false,
+    "occupant": null,
+    "handing": false,
+    "handoff_problem": "",
+    "auto_images": false
+  },
+  "side": {
+    "sort": "replied",
+    "searching": false,
+    "search": "",
+    "background": [],
+    "alerts": [],
+    "failed": ""
+  }
+}
