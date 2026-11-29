@@ -264,9 +264,7 @@ fun modelLabel(value: String?, models: List<ModelOption>): String =
         value == null || value == Conversation.DEFAULT_MODEL ->
             modelName(Conversation.DEFAULT_MODEL, models)?.let(Strings::coreModelDefaultIs)
                 ?: Strings.coreModelDefault()
-        else ->
-            models.firstOrNull { it.value == value }?.displayName?.ifBlank { null }
-                ?: readableModelId(value)
+        else -> displayModel(value, models)
     }
 
 /**
@@ -274,20 +272,14 @@ fun modelLabel(value: String?, models: List<ModelOption>): String =
  * 再写；清单里没有它指向谁的别名写显示名，这时默认模型说不出是哪个，是 null。
  */
 fun modelName(value: String, models: List<ModelOption>): String? {
-    val option = models.firstOrNull { it.value == value }
-    val resolved = option?.resolvedModel
-    return when {
-        value == Conversation.DEFAULT_MODEL ->
-            resolved?.let { id ->
-                models.firstOrNull { it.value == id }?.displayName?.ifBlank { null }
-                    ?: readableModelId(id)
-            }
-        resolved != null && resolved != value ->
-            models.firstOrNull { it.value == resolved }?.displayName?.ifBlank { null }
-                ?: readableModelId(resolved)
-        else -> option?.displayName?.ifBlank { null } ?: readableModelId(value)
-    }
+    val resolved = models.firstOrNull { it.value == value }?.resolvedModel
+    val target =
+        if (value == Conversation.DEFAULT_MODEL) resolved ?: return null else resolved ?: value
+    return displayModel(target, models)
 }
+
+private fun displayModel(id: String, models: List<ModelOption>): String =
+    models.firstOrNull { it.value == id }?.displayName?.ifBlank { null } ?: readableModelId(id)
 
 /** 报告 [id] 是否为 Antigravity 的 Orchestrator 预设模型。 */
 fun isOrchestratorModel(id: String): Boolean = id.trim().startsWith("gemini-pro-orchestrator")

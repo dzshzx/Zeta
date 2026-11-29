@@ -245,16 +245,16 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 }
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
-	evModel := st.Model
-	if isInternalWorkerModel(evModel) && tb.tl.Model != "" {
-		evModel = tb.tl.Model
+	worker := isInternalWorkerModel(st.Model)
+	if worker && tb.tl.Model != "" {
+		st.Model = tb.tl.Model
 	}
-	ev, ids := plannerEvent(st, evModel)
+	ev, ids := plannerEvent(st)
 	tb.pendingCalls = append(tb.pendingCalls, ids...)
 	if ev == nil {
 		return
 	}
-	if realModelName(st.Model) && !isInternalWorkerModel(st.Model) {
+	if !worker && realModelName(st.Model) {
 		tb.tl.Model = st.Model
 	}
 	tb.tl.add(ev, owner)
@@ -315,7 +315,7 @@ func userEvent(text string, imgs []SavedImage, owner string) map[string]any {
 	}
 }
 
-func plannerEvent(st rawStep, model string) (map[string]any, []string) {
+func plannerEvent(st rawStep) (map[string]any, []string) {
 	var blocks []any
 	var ids []string
 	if strings.TrimSpace(st.Thinking) != "" {
@@ -341,7 +341,7 @@ func plannerEvent(st rawStep, model string) (map[string]any, []string) {
 	}
 	msg := map[string]any{
 		"id":      fmt.Sprintf("agy-msg-%d", st.StepIndex),
-		"model":   model,
+		"model":   st.Model,
 		"content": blocks,
 	}
 	if usage != nil {

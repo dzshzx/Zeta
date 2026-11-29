@@ -109,6 +109,11 @@ func NormalizeHarness(h string) string {
 	return HarnessClaude
 }
 
+// IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
+func IsOrchestratorModel(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
+}
+
 // Handoff 是把会话从别处接过来的结果：conv.handoff、sessions.handoff 的 result。
 type Handoff struct {
 	// Handed：交出来了（没人占着也算）

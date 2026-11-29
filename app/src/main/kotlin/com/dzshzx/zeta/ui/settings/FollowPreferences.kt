@@ -5,10 +5,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.orchestratorPresetLabel
+import com.dzshzx.zeta.core.ModelOption
+import com.dzshzx.zeta.core.isOrchestratorModel
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.PermissionModes
@@ -17,10 +19,9 @@ import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 
 /**
- * 「跟随」（[followLabel]）加 [choices]（值和显示名）的下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]
- * 里的。 [more] 不空时最后多一项「更多模型」，点开是 [more] 的二级菜单（旧版本的模型）。 [value] 不在 [choices]、[more] 里时补一项，显示
- * [unknown] 给的名字。主机页的新对话默认值，以及定时任务、通知触发、数字助理给对话单独定 模型、思考强度、后台运行的权限模式都用它。[enabled] 为 false
- * 时灰着，[summary] 写为什么。
+ * 「跟随」（[followLabel]）加 [choices]（值和显示名）的扁平下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]
+ * 里的。[value] 不在 [choices] 里时补一项，显示 [unknown] 给的名字。主机页的新对话默认值，以及定时任务、通知触发、 数字助理、Antigravity
+ * 高级设置里的下拉都用它。[enabled] 为 false 时灰着，[summary] 写为什么。
  */
 @Composable
 internal fun FollowDropdownPreference(
@@ -31,48 +32,18 @@ internal fun FollowDropdownPreference(
     followLabel: String? = Strings.commonFollowClaudeCode(),
     summary: String? = null,
     enabled: Boolean = true,
-    more: List<Pair<String, String>> = emptyList(),
-    orchestrators: List<Pair<String, String>> = emptyList(),
     onChange: (String?) -> Unit,
 ) {
     val options =
-        remember(choices, more, orchestrators, value, followLabel) {
+        remember(choices, value, followLabel) {
             listOfNotNull<Pair<String?, String>>(followLabel?.let { null to it }) +
                 choices +
                 listOfNotNull(
                     value
-                        ?.takeIf { v ->
-                            choices.none { it.first == v } &&
-                                more.none { it.first == v } &&
-                                orchestrators.none { it.first == v }
-                        }
+                        ?.takeIf { v -> choices.none { it.first == v } }
                         ?.let { it to unknown(it) },
                 )
         }
-    if (more.isNotEmpty() || orchestrators.isNotEmpty()) {
-        // 普通的下拉不认二级菜单，换成能弹二级菜单的那种设置行
-        val currentOnChange by rememberUpdatedState(onChange)
-        DropdownValuePreference(
-            title = title,
-            entries =
-                remember(options, more, orchestrators, value) {
-                    choiceEntries(
-                        top = options,
-                        more = more,
-                        selected = value,
-                        onPick = { currentOnChange(it) },
-                        orchestrators = orchestrators,
-                        orchestratorLabel = { (id, label) ->
-                            if (id == null) label else orchestratorPresetLabel(label, id)
-                        },
-                    )
-                },
-            summary = summary,
-            value = (options + orchestrators + more).firstOrNull { it.first == value }?.second,
-            enabled = enabled,
-        )
-        return
-    }
     DropdownPreference(
         title = title,
         summary = summary,
@@ -80,6 +51,75 @@ internal fun FollowDropdownPreference(
         items = remember(options) { options.map { it.second } },
         selectedIndex = options.indexOfFirst { it.first == value },
         onSelectedIndexChange = { index -> options.getOrNull(index)?.let { onChange(it.first) } },
+    )
+}
+
+/** 带「Orchestrator」与「更多模型」二级菜单的模型下拉，供设备页默认模型与任务/助理模型选择共用。 */
+@Composable
+internal fun ModelDropdownPreference(
+    title: String,
+    models: List<ModelOption>,
+    value: String?,
+    followLabel: String,
+    summary: String? = null,
+    enabled: Boolean = true,
+    excludeDefault: Boolean = false,
+    onChange: (String?) -> Unit,
+) {
+    val menu =
+        remember(models, excludeDefault) {
+            val base = modelChoices(models)
+            val latest =
+                if (excludeDefault) base.latest.filter { it.first != Conversation.DEFAULT_MODEL }
+                else base.latest
+            base.copy(latest = latest)
+        }
+    val hasSubmenu =
+        remember(menu) {
+            menu.older.isNotEmpty() || menu.latest.count { isOrchestratorModel(it.first) } >= 2
+        }
+    if (!hasSubmenu) {
+        val ordered = remember(menu.latest) { orderSingleOrchestrator(menu.latest) }
+        FollowDropdownPreference(
+            title = title,
+            choices = ordered,
+            value = value,
+            unknown = ::readableModelId,
+            followLabel = followLabel,
+            summary = summary,
+            enabled = enabled,
+            onChange = onChange,
+        )
+        return
+    }
+    val options =
+        remember(menu, value, followLabel) {
+            listOf<Pair<String?, String>>(null to followLabel) +
+                menu.latest +
+                listOfNotNull(
+                    value
+                        ?.takeIf { v ->
+                            menu.latest.none { it.first == v } && menu.older.none { it.first == v }
+                        }
+                        ?.let { it to readableModelId(it) },
+                )
+        }
+    val currentOnChange by rememberUpdatedState(onChange)
+    val shownValue =
+        remember(options, menu.older, value) {
+            (options.firstOrNull { it.first == value }
+                    ?: menu.older.firstOrNull { it.first == value })
+                ?.second
+        }
+    DropdownValuePreference(
+        title = title,
+        entries =
+            remember(options, menu.older, value) {
+                choiceEntries(options, menu.older, value) { currentOnChange(it) }
+            },
+        summary = summary,
+        value = shownValue,
+        enabled = enabled,
     )
 }
 
@@ -103,16 +143,11 @@ internal fun ModelPreference(
     LaunchedEffect(hub, backend, harness, usable) {
         if (usable) hub.ensureModelSource(backend, harness)
     }
-    val choices = modelChoices(hub.modelOptions(backend, harness))
-    val split = splitOrchestratorChoices(choices.latest)
-    FollowDropdownPreference(
-        Strings.settingsFollowModel(),
-        split.regular,
-        model,
-        unknown = ::readableModelId,
+    ModelDropdownPreference(
+        title = Strings.settingsFollowModel(),
+        models = hub.modelOptions(backend, harness),
+        value = model,
         followLabel = harnessFollowLabel(harness),
-        more = choices.older,
-        orchestrators = split.orchestrators,
         enabled = !hub.modelSourceChanging(backend, harness),
     ) { value ->
         if (hub.modelSelectable(backend, value, harness)) onChange(value)

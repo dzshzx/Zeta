@@ -76,3 +76,12 @@ func TestCombineExports(t *testing.T) {
 		t.Errorf("英文的空标题：%q", got)
 	}
 }
+
+func TestIsOrchestratorModel(t *testing.T) {
+	if !IsOrchestratorModel("gemini-pro-orchestrator") || !IsOrchestratorModel("gemini-pro-orchestrator-neon") {
+		t.Fatal("expected gemini-pro-orchestrator* to match")
+	}
+	if IsOrchestratorModel("gemini-4-neon") || IsOrchestratorModel("") {
+		t.Fatal("non-orchestrator model should not match")
+	}
+}

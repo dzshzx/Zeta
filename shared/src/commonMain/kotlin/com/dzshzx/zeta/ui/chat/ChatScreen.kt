@@ -83,7 +83,6 @@ import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.modelName
-import com.dzshzx.zeta.core.orchestratorPresetLabel
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
@@ -109,7 +108,6 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.modelChoices
-import com.dzshzx.zeta.ui.settings.splitOrchestratorChoices
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -952,11 +950,12 @@ private fun ConversationInput(
             canCompact = !conversation.busy && !conversation.loadingHistory && items.isNotEmpty(),
             onCompact = conversation::compact,
             onDismissRequest = { viewingUsage = false },
-            modelLabel =
+            modelLabel = {
                 conversation.usage.model?.let { id ->
                     modelName(id, hub.modelOptions(conversation.backend, conversation.harness))
                         ?: id
-                },
+                }
+            },
             quota = {
                 QuotaDialogSection(
                     hub,
@@ -1166,15 +1165,12 @@ private fun rememberAgentModelEntries(
     val canSwitchHarness = conversation.canSwitchHarness
     return remember(models, selected, harness, canSwitchHarness, conversation) {
         val choices = modelChoices(models)
-        val split = splitOrchestratorChoices(choices.latest)
         val modelMenu =
             choiceEntries(
-                top = split.regular,
-                more = choices.older,
-                selected = selected,
-                onPick = conversation::chooseListedModel,
-                orchestrators = split.orchestrators,
-                orchestratorLabel = { (id, label) -> orchestratorPresetLabel(label, id) },
+                choices.latest,
+                choices.older,
+                selected,
+                conversation::chooseListedModel,
             )
         if (!canSwitchHarness) modelMenu
         else harnessMenuEntries(harness, conversation::setHarness) + modelMenu

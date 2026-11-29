@@ -620,9 +620,6 @@ func inferToolName(u acpToolUpdate) string {
 	if t != "" && !strings.ContainsAny(t, " \t\n/") {
 		return normalizeMCPToolName(t)
 	}
-	if strings.Contains(strings.ToLower(t), "exit_plan_mode") {
-		return "exit_plan_mode"
-	}
 	switch u.Kind {
 	case "execute":
 		return "run_command"

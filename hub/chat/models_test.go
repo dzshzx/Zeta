@@ -165,9 +165,18 @@ func TestOrchestratorModelHelpers(t *testing.T) {
 		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
 		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Carbon)"},
 	}
-	orch, rest := SplitOrchestrators(opts)
-	if len(orch) != 2 || len(rest) != 1 || rest[0].Value != "gemini-4-neon" {
-		t.Fatalf("SplitOrchestrators = (%v, %v)", orch, rest)
+	idOf := func(o ModelOption) string { return o.Value }
+	sub, flat := SplitOrchestrators(opts, idOf)
+	if len(sub) != 2 || len(flat) != 1 || flat[0].Value != "gemini-4-neon" {
+		t.Fatalf("SplitOrchestrators(2) = (%v, %v)", sub, flat)
+	}
+	sub1, flat1 := SplitOrchestrators(opts[:2], idOf)
+	if len(sub1) != 0 || len(flat1) != 2 || flat1[0].Value != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("SplitOrchestrators(1) = (%v, %v)", sub1, flat1)
+	}
+	sub0, flat0 := SplitOrchestrators(opts[:1], idOf)
+	if len(sub0) != 0 || len(flat0) != 1 || flat0[0].Value != "gemini-4-neon" {
+		t.Fatalf("SplitOrchestrators(0) = (%v, %v)", sub0, flat0)
 	}
 	if got := ModelName("gemini-pro-orchestrator-neon", opts); got != "Orchestrator (Neon)" {
 		t.Fatalf("ModelName = %q, want Orchestrator (Neon)", got)

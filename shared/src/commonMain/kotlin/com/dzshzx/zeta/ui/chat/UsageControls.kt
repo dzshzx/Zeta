@@ -196,7 +196,7 @@ fun UsageDialog(
     canCompact: Boolean,
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
-    modelLabel: String? = usage.model,
+    modelLabel: () -> String? = { usage.model },
     quota: (@Composable () -> Unit)? = null,
 ) {
     ConfirmDialog(
@@ -222,7 +222,7 @@ fun UsageDialog(
                 quota()
                 Spacer(Modifier.height(18.dp))
             }
-            ContextSection(usage, modelLabel)
+            ContextSection(usage, modelLabel())
             Spacer(Modifier.height(18.dp))
             TotalsSection(usage, skippedHistory)
             if (usage.turns.isNotEmpty()) TurnsSection(usage)

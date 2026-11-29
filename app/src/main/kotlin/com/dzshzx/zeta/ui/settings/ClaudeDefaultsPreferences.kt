@@ -96,22 +96,17 @@ internal fun DefaultModelPreference(
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
     val changing = hub.modelSourceChanging(backend, harness)
-    val choices = modelChoices(hub.modelOptions(backend, harness))
-    val split =
-        splitOrchestratorChoices(choices.latest.filter { it.first != Conversation.DEFAULT_MODEL })
-    FollowDropdownPreference(
+    ModelDropdownPreference(
         title = Strings.settingsDefaultsModel(),
         // 「默认」就是不设，和跟随那一项合成一项
-        choices = split.regular,
-        more = choices.older,
-        orchestrators = split.orchestrators,
+        models = hub.modelOptions(backend, harness),
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
-        unknown = ::readableModelId,
         followLabel =
             if (hub.usesRelayModels(backend, harness)) harnessFollowLabel(harness)
             else builtinModelLabel(harness),
         summary = notReadFor(harness).takeIf { defaults == null || changing },
         enabled = defaults != null && !changing,
+        excludeDefault = true,
     ) { value ->
         if (hub.modelSelectable(backend, value, harness)) write { setDefaultModel(value) }
     }

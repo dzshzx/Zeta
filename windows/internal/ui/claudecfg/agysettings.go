@@ -149,63 +149,44 @@ func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	})
 }
 
+type orchestratorRole struct {
+	keyPrefix, modelTitle, effortTitle string
+	raw, resolvedModel, resolvedEffort string
+	makePatch                          func(model string, effort *string) coreapi.AgyOrchestratorPatch
+}
+
 func (p *Page) agyOrchestratorGroup(c *ui.Context, d coreapi.AgySettings) {
-	disabled := p.agySet.working
 	o := d.Orchestrator
 	widget.Group(c, locales.ClaudecfgAgyOrchestratorGroup(), locales.ClaudecfgAgyOrchestratorFooter(), func(l *widget.List) {
-		p.agyOrchestratorRoleRows(
-			l, "agy-orch-planner",
-			locales.ClaudecfgAgyPlanner(), locales.ClaudecfgAgyPlannerEffort(),
-			o.Planner, o.PlannerModel, o.PlannerEffort, disabled,
-			func(model string) {
-				p.patchAgySettings(coreapi.AgySettingsPatch{
-					Orchestrator: &coreapi.AgyOrchestratorPatch{PlannerModel: &model},
-				})
+		p.agyOrchestratorRoleRows(l, orchestratorRole{
+			keyPrefix: "agy-orch-planner", modelTitle: locales.ClaudecfgAgyPlanner(), effortTitle: locales.ClaudecfgAgyPlannerEffort(),
+			raw: o.Planner, resolvedModel: o.PlannerModel, resolvedEffort: o.PlannerEffort,
+			makePatch: func(m string, e *string) coreapi.AgyOrchestratorPatch {
+				return coreapi.AgyOrchestratorPatch{PlannerModel: &m, PlannerEffort: e}
 			},
-			func(model, effort string) {
-				p.patchAgySettings(coreapi.AgySettingsPatch{
-					Orchestrator: &coreapi.AgyOrchestratorPatch{PlannerModel: &model, PlannerEffort: &effort},
-				})
+		})
+		p.agyOrchestratorRoleRows(l, orchestratorRole{
+			keyPrefix: "agy-orch-executor", modelTitle: locales.ClaudecfgAgyExecutor(), effortTitle: locales.ClaudecfgAgyExecutorEffort(),
+			raw: o.Executor, resolvedModel: o.ExecutorModel, resolvedEffort: o.ExecutorEffort,
+			makePatch: func(m string, e *string) coreapi.AgyOrchestratorPatch {
+				return coreapi.AgyOrchestratorPatch{ExecutorModel: &m, ExecutorEffort: e}
 			},
-		)
-		p.agyOrchestratorRoleRows(
-			l, "agy-orch-executor",
-			locales.ClaudecfgAgyExecutor(), locales.ClaudecfgAgyExecutorEffort(),
-			o.Executor, o.ExecutorModel, o.ExecutorEffort, disabled,
-			func(model string) {
-				p.patchAgySettings(coreapi.AgySettingsPatch{
-					Orchestrator: &coreapi.AgyOrchestratorPatch{ExecutorModel: &model},
-				})
-			},
-			func(model, effort string) {
-				p.patchAgySettings(coreapi.AgySettingsPatch{
-					Orchestrator: &coreapi.AgyOrchestratorPatch{ExecutorModel: &model, ExecutorEffort: &effort},
-				})
-			},
-		)
+		})
 	})
 }
 
-func (p *Page) agyOrchestratorRoleRows(
-	l *widget.List,
-	keyPrefix, modelTitle, effortTitle string,
-	raw, resolvedModel, resolvedEffort string,
-	disabled bool,
-	onPickModel func(string),
-	onPickEffort func(model, effort string),
-) {
-	matched := p.agyOrchestratorModelRow(l, keyPrefix+"-model", modelTitle, raw, resolvedModel, disabled, onPickModel)
-	if matched != nil && len(matched.EffortLevels) > 0 {
-		p.agyOrchestratorEffortRow(l, keyPrefix+"-effort", effortTitle, *matched, resolvedEffort, disabled, onPickEffort)
+func (p *Page) agyOrchestratorRoleRows(l *widget.List, r orchestratorRole) {
+	matched := p.agyOrchestratorModelRow(l, r)
+	if matched == nil || len(matched.EffortLevels) == 0 {
+		return
 	}
+	effortChoiceRow(l, r.keyPrefix+"-effort", r.effortTitle, matched.EffortLevels, r.resolvedEffort, p.agySet.working, func(level string) {
+		patch := r.makePatch(matched.Value, &level)
+		p.patchAgySettings(coreapi.AgySettingsPatch{Orchestrator: &patch})
+	})
 }
 
-func (p *Page) agyOrchestratorModelRow(
-	l *widget.List,
-	key, title, raw, resolvedModel string,
-	disabled bool,
-	onPick func(string),
-) *Model {
+func (p *Page) agyOrchestratorModelRow(l *widget.List, r orchestratorRole) *Model {
 	values := []string{""}
 	labels := []string{locales.ClaudecfgAgyOrchestratorFollowDefault()}
 	var matched *Model
@@ -216,11 +197,11 @@ func (p *Page) agyOrchestratorModelRow(
 		}
 		values = append(values, m.Value)
 		labels = append(labels, m.Label)
-		if m.Value == resolvedModel {
+		if m.Value == r.resolvedModel {
 			matched = &p.models[i]
 		}
 	}
-	effective := cmp.Or(resolvedModel, raw)
+	effective := cmp.Or(r.resolvedModel, r.raw)
 	selected := 0
 	if effective != "" {
 		if idx := slices.Index(values, effective); idx >= 0 {
@@ -232,47 +213,13 @@ func (p *Page) agyOrchestratorModelRow(
 		}
 	}
 	c := l.Context()
-	item(l, title, "", func() {
-		choice(c, key, title, labels, selected, disabled, func(i int) {
-			if i >= 0 && i < len(values) && values[i] != effective {
-				onPick(values[i])
-			}
+	item(l, r.modelTitle, "", func() {
+		choice(c, r.keyPrefix+"-model", r.modelTitle, labels, selected, p.agySet.working, func(i int) {
+			patch := r.makePatch(values[i], nil)
+			p.patchAgySettings(coreapi.AgySettingsPatch{Orchestrator: &patch})
 		})
 	})
 	return matched
-}
-
-func (p *Page) agyOrchestratorEffortRow(
-	l *widget.List,
-	key, title string,
-	matched Model,
-	resolvedEffort string,
-	disabled bool,
-	onPick func(model, effort string),
-) {
-	var effValues, effLabels []string
-	effSelected := -1
-	for _, lv := range effortLevels {
-		if !slices.Contains(matched.EffortLevels, lv.value) {
-			continue
-		}
-		if lv.value == resolvedEffort {
-			effSelected = len(effValues)
-		}
-		effValues = append(effValues, lv.value)
-		effLabels = append(effLabels, lv.label())
-	}
-	if len(effValues) == 0 {
-		return
-	}
-	c := l.Context()
-	item(l, title, "", func() {
-		choice(c, key, title, effLabels, effSelected, disabled, func(i int) {
-			if i >= 0 && i < len(effValues) && effValues[i] != resolvedEffort {
-				onPick(matched.Value, effValues[i])
-			}
-		})
-	})
 }
 
 func (p *Page) agyModelsAndGCPGroup(c *ui.Context) {
