@@ -49,7 +49,7 @@ func (s *server) start(r request) {
 	}
 	s.procs[r.P] = p
 	s.mu.Unlock()
-	host := sshlink.Host{ID: r.Host.ID, Target: r.Host.Target, Via: sshlink.ViaDirect, HostKey: r.Host.HostKey}
+	host := sshlink.Host{ID: r.Host.ID, Target: r.Host.Target, Via: sshlink.ViaDirect, HostKey: r.Host.HostKey, Key: r.Host.Key}
 	go p.writeInput()
 	go p.run(host, remoteCommand(r.Command, r.Name, r.TZ, r.Login))
 }

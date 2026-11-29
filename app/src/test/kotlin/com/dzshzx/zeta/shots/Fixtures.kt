@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.of
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.ui.components.ProcessHub
 
@@ -72,7 +73,7 @@ object Fixtures {
     fun readyHub(app: Application): ConversationHub {
         nameThePhone(app)
         Settings.of(app).env = env
-        val hub = ConversationHub(app) { sshKey }
+        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
         hub.convLinks.connect = NoCore
         ProcessHub.current = hub
         hub.environment.setup = SetupState.Ready
@@ -85,7 +86,7 @@ object Fixtures {
     fun bareHub(app: Application, state: SetupState = SetupState.NoEnvironment): ConversationHub {
         nameThePhone(app)
         Settings.of(app).env = null
-        val hub = ConversationHub(app) { sshKey }
+        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
         hub.convLinks.connect = NoCore
         ProcessHub.current = hub
         hub.environment.setup = state

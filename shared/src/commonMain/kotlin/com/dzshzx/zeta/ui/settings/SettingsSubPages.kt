@@ -13,6 +13,7 @@ enum class SettingsSubPage(val link: String) {
     Assistant("Assistant"),
     Backup("Backup"),
     RemoteHosts("RemoteHosts"),
+    SshKeys("SshKeys"),
     License("License"),
     OpenSource("OpenSource"),
     Credits("Credits"),

@@ -12861,5 +12861,158 @@
   "settingsAgyUpdateError": "agy update 执行出错",
   "@settingsAgyUpdateError": {
     "description": "更新 Antigravity CLI 失败且没有输出时的兜底原因。"
+  },
+  "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
+  "@sshImportedKeyInvalid": {
+    "description": "导入密钥密文解不开或文件不存在时的统一提示与连接错误。"
+  },
+  "sshKeyTitle": "SSH 密钥",
+  "@sshKeyTitle": {
+    "description": "独立 SSH 密钥管理页的标题与设置入口名。"
+  },
+  "sshKeyManage": "管理 SSH 密钥",
+  "@sshKeyManage": {
+    "description": "添加远程设备页进入 SSH 密钥管理页的行标题。"
+  },
+  "sshKeyLoginKey": "登录密钥",
+  "@sshKeyLoginKey": {
+    "description": "直连远程设备页选择登录私钥的下拉项标题。"
+  },
+  "sshKeyAuto": "自动",
+  "@sshKeyAuto": {
+    "description": "登录密钥选项：依次尝试已导入密钥与 Zeta 密钥。"
+  },
+  "sshKeyOwn": "Zeta 的密钥",
+  "@sshKeyOwn": {
+    "description": "Zeta 自己在 Android Keystore 里生成的 Ed25519 密钥名称。"
+  },
+  "sshKeyImportedGroup": "已导入的密钥",
+  "@sshKeyImportedGroup": {
+    "description": "SSH 密钥管理页的已导入密钥分组标题。"
+  },
+  "sshKeyImportedFooter": "直连设备未指定密钥时，优先依次尝试已导入的密钥，再尝试 Zeta 的密钥，成功后自动记住。私钥使用本机密钥库加密保存，口令不保存。",
+  "@sshKeyImportedFooter": {
+    "description": "SSH 密钥管理页已导入密钥分组的底部说明。"
+  },
+  "sshKeyImportedEmpty": "尚未导入密钥",
+  "@sshKeyImportedEmpty": {
+    "description": "SSH 密钥管理页还没有导入任何密钥时的空态文案。"
+  },
+  "sshKeyImportGroup": "导入密钥",
+  "@sshKeyImportGroup": {
+    "description": "SSH 密钥管理页的导入来源分组标题。"
+  },
+  "sshKeyImportFromFile": "从文件导入",
+  "@sshKeyImportFromFile": {
+    "description": "经系统文件选择器导入 SSH 私钥的行标题。"
+  },
+  "sshKeyImportFromDebian": "从本机 Debian 导入",
+  "@sshKeyImportFromDebian": {
+    "description": "从手机 Debian 的 ~/.ssh 导入私钥的行标题。"
+  },
+  "sshKeyImportReading": "正在读取密钥…",
+  "@sshKeyImportReading": {
+    "description": "正在读取并校验私钥文件时的提示。"
+  },
+  "sshKeyImportReadFailed": "无法读取文件：{error}",
+  "@sshKeyImportReadFailed": {
+    "description": "读取所选私钥文件失败时的错误说明。",
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "sshKeyImportTooLarge": "密钥文件过大",
+  "@sshKeyImportTooLarge": {
+    "description": "所选文件超过私钥体积上限时的提示。"
+  },
+  "sshKeyImportSuccess": "已导入密钥「{name}」",
+  "@sshKeyImportSuccess": {
+    "description": "导入 SSH 私钥成功后的提示。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sshKeyImportFailed": "导入密钥失败",
+  "@sshKeyImportFailed": {
+    "description": "导入 SSH 私钥失败弹窗的标题。"
+  },
+  "sshKeyPassphraseTitle": "输入私钥口令",
+  "@sshKeyPassphraseTitle": {
+    "description": "导入受口令保护的私钥时弹窗标题。"
+  },
+  "sshKeyPassphraseSummary": "「{name}」受口令保护，解开后将加密保存在本机，口令不会保存。",
+  "@sshKeyPassphraseSummary": {
+    "description": "导入受口令保护的私钥时弹窗说明。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sshKeyPassphraseHint": "私钥口令",
+  "@sshKeyPassphraseHint": {
+    "description": "私钥口令输入框的占位提示。"
+  },
+  "sshKeyPassphraseConfirm": "解开并导入",
+  "@sshKeyPassphraseConfirm": {
+    "description": "私钥口令弹窗的确认按钮。"
+  },
+  "sshKeyCopyPublic": "复制公钥",
+  "@sshKeyCopyPublic": {
+    "description": "复制公钥到剪贴板的按钮文字。"
+  },
+  "sshKeyCopied": "已复制公钥",
+  "@sshKeyCopied": {
+    "description": "复制公钥后的 Toast 提示。"
+  },
+  "sshKeyDelete": "删除密钥",
+  "@sshKeyDelete": {
+    "description": "删除已导入密钥的按钮文字。"
+  },
+  "sshKeyDeleteTitle": "删除密钥「{name}」？",
+  "@sshKeyDeleteTitle": {
+    "description": "删除已导入密钥的确认弹窗标题。",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "sshKeyDeleteSummary": "删除后无法恢复，但不会影响远程设备上的 ~/.ssh/authorized_keys。",
+  "@sshKeyDeleteSummary": {
+    "description": "无设备使用该密钥时的删除确认说明。"
+  },
+  "sshKeyDeleteInUseSummary": "以下设备正在使用此密钥：\n{devices}\n确认删除后，这些设备的登录密钥将改回「自动」。",
+  "@sshKeyDeleteInUseSummary": {
+    "description": "有设备正使用该密钥时的删除确认说明，列出受影响设备。",
+    "placeholders": {
+      "devices": {
+        "type": "String"
+      }
+    }
+  },
+  "sshKeyDebianFooter": "列出手机 Debian 中 ~/.ssh 下的私钥文件。导入后会加密保存到应用私有目录。",
+  "@sshKeyDebianFooter": {
+    "description": "从本机 Debian 导入私钥子页的底部说明。"
+  },
+  "sshKeyDebianReading": "正在读取 ~/.ssh…",
+  "@sshKeyDebianReading": {
+    "description": "正在扫描手机 Debian ~/.ssh 目录时的提示。"
+  },
+  "sshKeyDebianUnreadable": "无法读取 ~/.ssh",
+  "@sshKeyDebianUnreadable": {
+    "description": "扫描手机 Debian ~/.ssh 目录失败时的标题。"
+  },
+  "sshKeyDebianEmpty": "~/.ssh 中没有可导入的私钥",
+  "@sshKeyDebianEmpty": {
+    "description": "手机 Debian ~/.ssh 下没有私钥文件时的空态文案。"
+  },
+  "sshKeyMissingLabel": "已失效的密钥",
+  "@sshKeyMissingLabel": {
+    "description": "设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。"
   }
 }

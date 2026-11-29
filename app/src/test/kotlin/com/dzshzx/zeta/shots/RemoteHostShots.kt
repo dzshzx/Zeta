@@ -12,11 +12,13 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
+import com.dzshzx.zeta.ui.settings.SshKeysScreen
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
 import org.junit.Test
 
@@ -59,7 +61,22 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun settings() {
         val hub = hub()
-        shoot("remote-hosts") { RemoteHostsScreen(hub = hub, onBack = {}) }
+        shoot("remote-hosts") { RemoteHostsScreen(hub = hub, onBack = {}, onOpenKeys = {}) }
+    }
+
+    /** 独立 SSH 密钥管理页：Zeta 自己的公钥、已导入的密钥和导入来源。 */
+    @Test
+    fun sshKeys() {
+        val hub = hub()
+        val store = hub.ssh.keyStore as MemorySshKeyStore
+        store.save(
+            name = "work_ed25519",
+            pem = "PEM",
+            publicKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAITestKey",
+            fingerprint = "SHA256:abcdefghijklmnop",
+            algorithm = "ssh-ed25519",
+        )
+        shoot("ssh-keys") { SshKeysScreen(hub = hub, onBack = {}) }
     }
 
     /** 一台远程主机的页面：上面是那台上新对话的默认值和 Claude Code 的配置。 */

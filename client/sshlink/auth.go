@@ -17,10 +17,12 @@ import (
 )
 
 // Route 是一个地址实际连到哪、用哪些私钥登录；Keys 是给人看的私钥名。
+// SignerIDs 与 Signers 一一对应（可为空），记录每把签名器对应的 Host.Key 值；非空且设备未指定 Key 时，认证通过后由调用方记下。
 type Route struct {
-	Target  Target
-	Signers []ssh.Signer
-	Keys    string
+	Target    Target
+	Signers   []ssh.Signer
+	SignerIDs []string
+	Keys      string
 }
 
 // Resolver 给出地址实际连到哪、用哪些私钥（Links 每次连都问，配置改了下次连接就照新的）。
@@ -147,7 +149,7 @@ func loadKeys(files []string) (signers []ssh.Signer, names string) {
 		if err != nil {
 			continue
 		}
-		if signer, err := ssh.ParsePrivateKey(data); err == nil {
+		if signer, _, err := ParseKey(string(data), ""); err == nil {
 			signers = append(signers, signer)
 		}
 	}

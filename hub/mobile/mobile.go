@@ -11,7 +11,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"log"
@@ -140,27 +139,16 @@ func (a *appAuth) Rejected(route sshlink.Route) string {
 }
 
 // parseKey 读导入的私钥（OpenSSH 或 PEM 格式，可以有密码），答签名用的和去掉密码后的 OpenSSH 格式（界面存进钥匙串，
-// 以后起核心时原样交回来，不用再问密码）。
+// 以后起核心时原样交回来，不用再问密码）。共用 client/sshlink.ParseKey。
 func parseKey(text, passphrase string) (ssh.Signer, string, error) {
-	raw, err := ssh.ParseRawPrivateKey([]byte(text))
-	if _, missing := err.(*ssh.PassphraseMissingError); missing {
-		if passphrase == "" {
-			return nil, "", locales.Err(locales.MobileKeyNeedsPassphrase)
-		}
-		raw, err = ssh.ParseRawPrivateKeyWithPassphrase([]byte(text), []byte(passphrase))
-	}
-	var signer ssh.Signer
-	var block *pem.Block
-	if err == nil {
-		signer, err = ssh.NewSignerFromKey(raw)
-	}
-	if err == nil {
-		block, err = ssh.MarshalPrivateKey(raw, "")
+	signer, pemText, err := sshlink.ParseKey(text, passphrase)
+	if errors.Is(err, sshlink.ErrPassphraseMissing) {
+		return nil, "", locales.Err(locales.MobileKeyNeedsPassphrase)
 	}
 	if err != nil {
 		return nil, "", locales.Err(locales.MobileKeyUnreadable)
 	}
-	return signer, string(pem.EncodeToMemory(block)), nil
+	return signer, pemText, nil
 }
 
 // Start 起核心：读设置、取编进来的 zeta-helper 和 claude-switch，订阅列着的设备的会话列表。

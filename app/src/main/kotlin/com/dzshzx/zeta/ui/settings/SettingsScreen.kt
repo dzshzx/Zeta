@@ -76,7 +76,13 @@ internal fun SettingsScreen(
                 SettingsSubPage.PermissionHealth ->
                     PermissionHealthScreen(hub = hub, onBack = close, onOpenLinux = onOpenLinux)
                 SettingsSubPage.Phone -> PhoneScreen(hub = hub, onBack = close)
-                SettingsSubPage.RemoteHosts -> RemoteHostsScreen(hub = hub, onBack = close)
+                SettingsSubPage.RemoteHosts ->
+                    RemoteHostsScreen(
+                        hub = hub,
+                        onBack = close,
+                        onOpenKeys = { subPage = SettingsSubPage.SshKeys },
+                    )
+                SettingsSubPage.SshKeys -> SshKeysScreen(hub = hub, onBack = close)
                 SettingsSubPage.Diagnostics -> DiagnosticsScreen(hub = hub, onBack = close)
                 SettingsSubPage.License -> LicenseScreen(onBack = close)
                 SettingsSubPage.OpenSource -> OpenSourceScreen(onBack = close)
@@ -133,6 +139,13 @@ private fun SettingsHome(
                         title = Strings.settingsHomeAddRemote(),
                         startAction = { SettingsIcon(MiuixIcons.Add) },
                         onClick = { onOpenSubPage(SettingsSubPage.RemoteHosts) },
+                    )
+                }
+                item {
+                    ArrowPreference(
+                        title = Strings.sshKeyTitle(),
+                        startAction = { SettingsIcon(ZetaIcons.ShieldCheck) },
+                        onClick = { onOpenSubPage(SettingsSubPage.SshKeys) },
                     )
                 }
             }

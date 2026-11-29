@@ -351,6 +351,51 @@ class SshLinksTest {
     }
 
     @Test
+    fun parseKeyAndImportedKeyInvalidMessage() {
+        val keyFile = File(home, "locked_id_ed25519")
+        val gen =
+            ProcessBuilder(
+                    "ssh-keygen",
+                    "-t",
+                    "ed25519",
+                    "-N",
+                    "pass-123",
+                    "-f",
+                    keyFile.path,
+                    "-q",
+                )
+                .start()
+        assertEquals(0, gen.waitFor())
+        val lockedPem = keyFile.readText()
+        assertEquals(SshLinks.KeyParseResult.NeedsPassphrase, links.parseKey(lockedPem, ""))
+        assertTrue(links.parseKey(lockedPem, "wrong") is SshLinks.KeyParseResult.Failed)
+        val parsed = links.parseKey(lockedPem, "pass-123") as SshLinks.KeyParseResult.Ok
+        assertEquals("ssh-ed25519", parsed.algorithm)
+        assertTrue(parsed.fingerprint.startsWith("SHA256:"))
+
+        // 自动模式下试通 Zeta 自己的密钥，回传 matchedKey = "zeta"
+        val probed = probe()
+        assertNull(probed.problem)
+        assertEquals(ImportedKeyStore.KEY_ZETA, probed.matchedKey)
+
+        // 指定已失效的导入密钥时，统一返回「导入的密钥已失效，请重新导入」
+        val store = links.keyStore as MemorySshKeyStore
+        val saved =
+            store.save("locked", parsed.pem, parsed.publicKey, parsed.fingerprint, parsed.algorithm)
+        store.corrupt(saved.id)
+        val bad =
+            links.probe(
+                server.target.toString(),
+                probed.hostKey,
+                "true",
+                "zeta-test",
+                "UTC",
+                key = saved.id,
+            )
+        assertEquals(com.dzshzx.zeta.i18n.Strings.sshImportedKeyInvalid(), bad.problem)
+    }
+
+    @Test
     fun probeThroughRemoteHostsParsesTheScript() {
         File(home, ".local/bin/claude").apply {
             parentFile!!.mkdirs()
