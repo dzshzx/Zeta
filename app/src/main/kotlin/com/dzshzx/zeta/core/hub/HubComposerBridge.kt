@@ -104,7 +104,11 @@ class HubComposerBridge(
         Thread(r, "zeta-hub-composer").apply { isDaemon = true }
     }
 
+    /** 草稿簿已从中枢读到过一次。没读成时，子进程起来、中枢有变化时再读（[syncDrafts]）。 */
     private val initialSynced = AtomicBoolean(false)
+
+    /** 已经排了一次读草稿簿还没跑完，不重复排。 */
+    private val syncQueued = AtomicBoolean(false)
     private val legacyPromptsChecked = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
@@ -116,9 +120,7 @@ class HubComposerBridge(
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
-                if (!closed.get() && initialSynced.compareAndSet(false, true)) {
-                    syncDrafts()
-                }
+                if (!closed.get() && !initialSynced.get()) syncDrafts()
             }
 
             override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
@@ -141,11 +143,17 @@ class HubComposerBridge(
     }
 
     override fun syncDrafts() {
+        if (!syncQueued.compareAndSet(false, true)) return
         submitDraftTask { client ->
-            val raw = client.call("drafts.list").jsonObject
-            val reply = HubComposerDecoder.decodeDraftsReply(raw)
-            main.post {
-                if (!closed.get()) drafts.applyHubDrafts(reply.records, reply.previews)
+            try {
+                val raw = client.call("drafts.list").jsonObject
+                val reply = HubComposerDecoder.decodeDraftsReply(raw)
+                initialSynced.set(true)
+                main.post {
+                    if (!closed.get()) drafts.applyHubDrafts(reply.records, reply.previews)
+                }
+            } finally {
+                syncQueued.set(false)
             }
         }
     }
@@ -383,6 +391,8 @@ class HubComposerBridge(
         if (closed.get()) return
         val source = if (delta.full && delta.state != null) delta.state else delta.raw
         applySessionPreviewsFromObject(source)
+        // 开头没读成草稿簿（中枢忙、刚起来时出错）：中枢有了变化就再读一次
+        if (!initialSynced.get()) syncDrafts()
     }
 
     private fun applySessionPreviewsFromObject(obj: JsonObject) {

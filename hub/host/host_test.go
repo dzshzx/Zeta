@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
+	"github.com/egoist/mygo/i18n"
 )
 
 // box 是测试里的一台设备：sshtest 的服务器，命令在临时家目录里真跑 bash。
@@ -122,7 +123,7 @@ func TestProbeSupportsAntigravity(t *testing.T) {
 
 func TestParseProbe(t *testing.T) {
 	ok := sshlink.Result{Stdout: "banner\nzeta_home /home/z\nzeta_claude 2.1.0 (Claude Code)\nzeta_system Linux aarch64\nzeta_hostname \n"}
-	if f, err := parseProbe(ok); err != nil || f.Claude != "2.1.0" || f.Hostname != "" || f.System != "Linux aarch64" {
+	if f, err := parseProbe(ok, lastLine); err != nil || f.Claude != "2.1.0" || f.Hostname != "" || f.System != "Linux aarch64" {
 		t.Errorf("ok: %+v %v", f, err)
 	}
 	for r, want := range map[*sshlink.Result]string{
@@ -133,7 +134,7 @@ func TestParseProbe(t *testing.T) {
 		{Stdout: "zeta_home /h\nzeta_claude \nzeta_system Linux x86_64\n"}:                               "未找到 Claude Code",
 		{Stdout: "zeta_home \nzeta_claude 2\nzeta_system Linux x86_64\n", Stderr: "bash: no such thing"}: "bash: no such thing",
 	} {
-		if _, err := parseProbe(*r); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := parseProbe(*r, lastLine); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%+v: %v, want %q", *r, err, want)
 		}
 	}
@@ -233,5 +234,35 @@ func TestLinuxNameFollowsBuild(t *testing.T) {
 	}
 	if LinuxName != "zeta-dev" {
 		t.Fatal("测试编出的不是正式版，应该是 zeta-dev：", LinuxName)
+	}
+}
+
+// 经手机 Debian 的 OpenSSH 连不上时它说的几种原因，各翻成一句按界面语言说的话；认不出的原样给最后一行，过长截断。
+func TestOpenSSHProblem(t *testing.T) {
+	long := strings.Repeat("长", 250)
+	cases := []struct{ stderr, zh, en string }{
+		{"zeta@10.0.0.2: Permission denied (publickey).", "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）", "The device rejected the SSH key in the phone's Debian (Permission denied)"},
+		{"ssh: Could not resolve hostname nowhere: Name or service not known", "无法找到该设备（地址解析失败）", "Can't find this device (couldn't resolve the address)"},
+		{"@@@@\n@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @\n@@@@\nHost key verification failed.", "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts", "The host key doesn't match the saved one; check ~/.ssh/known_hosts in Debian first"},
+		{"Host key verification failed.", "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts", "The host key doesn't match the saved one; check ~/.ssh/known_hosts in Debian first"},
+		{"ssh: connect to host 10.0.0.2 port 22: Connection timed out", "连接超时", "Connection timed out"},
+		{"ssh: connect to host 10.0.0.2 port 2222: Connection refused", "连接被拒绝（该端口未运行 SSH 服务）", "Connection refused (no SSH service on that port)"},
+		{"ssh: connect to host 10.0.0.2 port 22: No route to host", "网络不通", "Network unreachable"},
+		{"ssh: connect to host 10.0.0.2 port 22: Network is unreachable", "网络不通", "Network unreachable"},
+		{"Warning: Permanently added 'x' to the list of known hosts.\nkex_exchange_identification: read: Connection reset by peer\n", "kex_exchange_identification: read: Connection reset by peer", "kex_exchange_identification: read: Connection reset by peer"},
+		{"x\n" + long, strings.Repeat("长", 200), strings.Repeat("长", 200)},
+		{"  \n", "", ""},
+	}
+	for i, c := range cases {
+		if got := openSSHProblem(c.stderr); got != c.zh {
+			t.Errorf("第 %d 项中文：%q，要 %q", i, got, c.zh)
+		}
+	}
+	i18n.SetLocaleFunc(func() string { return "en" })
+	defer i18n.SetLocaleFunc(nil)
+	for i, c := range cases {
+		if got := openSSHProblem(c.stderr); got != c.en {
+			t.Errorf("第 %d 项英文：%q，要 %q", i, got, c.en)
+		}
 	}
 }

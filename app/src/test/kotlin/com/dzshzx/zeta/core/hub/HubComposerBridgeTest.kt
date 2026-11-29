@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SharedPrefStore
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -366,5 +367,82 @@ class HubComposerBridgeTest {
         assertNotEquals("重启后的 PID 应不同", firstPid, newPid)
 
         awaitMain(10) { drafts.preview("s-recover-01") == "进程崩溃后必须还在的草稿" }
+    }
+
+    /** 前两次 drafts.list 答出错、之后答一份草稿预览的假中枢；`push` 答完再推一次 changed，state.delta 答一份空增量。 */
+    private fun flakyDraftsHub(): File =
+        File(tempDir, "flaky-drafts-hub.sh").apply {
+            writeText(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                lists=0
+                seq=1
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"drafts.list"'*)
+                      lists=$((lists + 1))
+                      if [ "${'$'}lists" -le 2 ]; then
+                        echo '{"type":"reply","id":'${'$'}id',"error":"busy"}'
+                      else
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"drafts":[],"previews":{"s1":"留着的草稿"}}}'
+                      fi ;;
+                    *'"call":"push"'*)
+                      seq=$((seq + 1))
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                      echo '{"type":"changed","seq":'${'$'}seq'}' ;;
+                    *'"call":"state.delta"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq',"base_seq":1,"full":false}}' ;;
+                    *'"call":"state.snapshot"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":'${'$'}seq'}}' ;;
+                    *'"method":"shutdown"'*) exit 0 ;;
+                  esac
+                done
+                """
+                    .trimIndent() + "\n",
+            )
+            setExecutable(true)
+        }
+
+    /** 开头读草稿簿没成（挂上桥、子进程起来时读的都没成）：之后中枢一有变化就再读，直到读成，不是这次运行里再也不同步。 */
+    @Test
+    fun draftsSyncRetriesAfterFirstListFails() {
+        val hub =
+            ConversationHub(
+                AndroidHubPlatform(app, keyFactory = { key }, keyStore = MemorySshKeyStore())
+                    .also(platforms::add),
+            )
+        val drafts =
+            ComposerDrafts(
+                prefs = SharedPrefStore(app, "drafts_retry"),
+                imageDir = File(tempDir, "retry-img"),
+                settings = hub.settings,
+                shellFor = { null },
+            )
+        val script = flakyDraftsHub()
+        val client =
+            ZetaHubClient(
+                    ownKey = { key },
+                    keyStore = MemorySshKeyStore(),
+                    initConfig = { HubInitConfig(dir = hubDir.path, device = "Pixel-Retry") },
+                    autoRestart = false,
+                    program = { script },
+                )
+                .also(clients::add)
+        val bridge =
+            HubComposerBridge(drafts, File(tempDir, "uploads-retry")) { client }.also(bridges::add)
+        val failures = { DiagLog.entries().count { it.message.contains("zeta-hub 草稿操作失败") } }
+        val before = failures()
+        drafts.attachHubBridge(bridge)
+        awaitMain(10_000L) { failures() > before }
+        assertNull(drafts.preview("s1"))
+
+        // 前两次读都答出错：第一次变化时再读仍没成，第二次变化时读成
+        client.call("push")
+        awaitMain(10_000L) { failures() >= before + 2 }
+        client.call("push")
+        awaitMain(10_000L) { drafts.preview("s1") == "留着的草稿" }
     }
 }

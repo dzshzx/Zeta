@@ -69,7 +69,7 @@ func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found,
 	if err != nil {
 		return Found{}, err
 	}
-	f, err := parseProbe(r)
+	f, err := parseProbe(r, lastLine)
 	f.HostKey = seen
 	return f, err
 }
@@ -77,7 +77,7 @@ func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found,
 // ProbeDebian 经手机本机 Debian（local）里的 OpenSSH 探测远程 target 一次。阻塞。
 func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
 	if !sshlink.ValidOpenSSH(target) {
-		return Found{}, sshlink.Problem("地址格式不正确")
+		return Found{}, sshlink.Problem(locales.HostProbeBadTarget())
 	}
 	if tz == "" {
 		tz = hostlink.LocalTimeZone()
@@ -87,11 +87,11 @@ func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
 	if err != nil {
 		return Found{}, sshlink.Problem(err.Error())
 	}
-	return parseProbe(r)
+	return parseProbe(r, openSSHProblem)
 }
 
-// parseProbe 看 ProbeScript 跑出来的结果。
-func parseProbe(r sshlink.Result) (Found, error) {
+// parseProbe 看 ProbeScript 跑出来的结果。没连上时原因是 why(标准错误)，它给空时说「无法连接」。
+func parseProbe(r sshlink.Result, why func(stderr string) string) (Found, error) {
 	values := map[string]string{}
 	for _, line := range strings.Split(r.Stdout, "\n") {
 		if rest, ok := strings.CutPrefix(line, "zeta_"); ok {
@@ -106,11 +106,11 @@ func parseProbe(r sshlink.Result) (Found, error) {
 	case r.TimedOut:
 		return f, sshlink.Problem(locales.HostProbeTimeout())
 	case r.Code == sshlink.ConnectionFailed || f.Home == "":
-		why := lastLine(r.Stderr)
-		if why == "" {
-			why = locales.HostProbeNotConnected()
+		reason := why(r.Stderr)
+		if reason == "" {
+			reason = locales.HostProbeNotConnected()
 		}
-		return f, sshlink.Problem(why)
+		return f, sshlink.Problem(reason)
 	case f.Claude == "" && f.Agy == "":
 		return f, sshlink.Problem(locales.HostProbeNoClaude())
 	case !hostlink.HelperRuns(f.System):
@@ -138,6 +138,44 @@ func cleanCLIVersion(raw string, names ...string) string {
 	}
 	return v
 }
+
+// openSSHProblem 把手机 Debian 里 OpenSSH 连不上时在标准错误里说的原因翻成一句按界面语言说的话（同 Kotlin 版的
+// RemoteHosts.sshProblem）；认不出的原样给最后一行，最多 maxRawProblem 个字。直连走的是 Go 的 SSH，报错的说法不同，不用这个。
+func openSSHProblem(stderr string) string {
+	text := strings.TrimSpace(stderr)
+	has := func(subs ...string) bool {
+		for _, sub := range subs {
+			if strings.Contains(text, sub) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case text == "":
+		return ""
+	case has("Permission denied"):
+		return locales.HostSshKeyRejected()
+	case has("Could not resolve hostname"):
+		return locales.HostSshHostNotFound()
+	case has("Host key verification failed", "REMOTE HOST IDENTIFICATION HAS CHANGED"):
+		return locales.HostSshHostKeyChanged()
+	case has("timed out"):
+		return locales.HostProbeTimeout()
+	case has("Connection refused"):
+		return locales.HostSshRefused()
+	case has("No route to host", "Network is unreachable"):
+		return locales.HostSshUnreachable()
+	}
+	line := []rune(lastLine(text))
+	if len(line) > maxRawProblem {
+		line = line[:maxRawProblem]
+	}
+	return string(line)
+}
+
+// maxRawProblem 是 OpenSSH 的原话认不出、原样给出时最多留几个字。
+const maxRawProblem = 200
 
 // lastLine 是 text 去掉首尾空白后的最后一行。
 func lastLine(text string) string {
