@@ -16,6 +16,9 @@ import com.dzshzx.zeta.core.cleanName
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.str
 import java.io.File
@@ -355,10 +358,19 @@ class HubComposerBridge(
         }
         return runCatching {
             val raw = client.call("composer.check_paths", params).jsonObject
-            val kinds = HubComposerDecoder.decodePathKinds(raw["kinds"] as? JsonArray)
-            if (kinds.size == paths.size) kinds else List(paths.size) { PathKind.Unknown }
+            val kinds = HubComposerDecoder.decodePathKinds(raw.optArray("kinds"))
+            check(kinds.size == paths.size) {
+                "composer.check_paths answered ${kinds.size} kinds for ${paths.size} paths"
+            }
+            kinds
         }
-            .getOrElse { List(paths.size) { PathKind.Unknown } }
+            .getOrElse { err ->
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "zeta-hub 校验路径失败：${err.message ?: err.javaClass.simpleName}",
+                )
+                List(paths.size) { PathKind.Unknown }
+            }
     }
 
     override fun close() {
@@ -374,8 +386,14 @@ class HubComposerBridge(
     }
 
     private fun applySessionPreviewsFromObject(obj: JsonObject) {
-        val sessions = obj["sessions"] as? JsonArray ?: return
-        val previews = HubComposerDecoder.decodeSessionDraftPreviews(sessions)
+        val previews =
+            runCatching {
+                obj.optArray("sessions")?.let(HubComposerDecoder::decodeSessionDraftPreviews)
+            }
+                .getOrElse { err ->
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 推来的会话列表格式不对，草稿预览没更新：${err.message}")
+                    null
+                } ?: return
         main.post {
             if (!closed.get()) drafts.applyHubSessionPreviews(previews)
         }
@@ -488,12 +506,9 @@ internal data class HubDraftsReply(
 /** `zeta-hub` 输入栏与草稿协议编解码器。 */
 internal object HubComposerDecoder {
     fun decodeDraftsReply(obj: JsonObject): HubDraftsReply {
-        val records =
-            (obj["drafts"] as? JsonArray).orEmpty().mapNotNull { element ->
-                (element as? JsonObject)?.let(::decodeDraftRecord)
-            }
+        val records = obj.objectList("drafts").mapNotNull(::decodeDraftRecord)
         val previews = LinkedHashMap<String, String>()
-        val rawPreviews = obj["previews"] as? JsonObject
+        val rawPreviews = obj.optObject("previews")
         if (rawPreviews != null) {
             for ((k, v) in rawPreviews) {
                 val text = (v as? JsonPrimitive)?.takeIf { it.isString }?.content
@@ -553,8 +568,7 @@ internal object HubComposerDecoder {
     }
 
     fun decodePrompts(obj: JsonObject): List<SavedPrompt> =
-        (obj["list"] as? JsonArray).orEmpty().mapNotNull { element ->
-            val item = element as? JsonObject ?: return@mapNotNull null
+        obj.objectList("list").mapNotNull { item ->
             val text = item.str("text")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val id = item.str("id")?.takeIf { it.isNotEmpty() } ?: "p${text.hashCode()}"
             SavedPrompt(id = id, name = item.str("name").orEmpty(), text = text)

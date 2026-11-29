@@ -26,6 +26,8 @@ import com.dzshzx.zeta.core.conv.chatUsageOf
 import com.dzshzx.zeta.core.conv.convMessageOf
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -56,36 +58,32 @@ internal data class HubChatState(
     val state: ConvState,
     val itemChanges: List<ItemsChange>,
 ) {
-    /** 将增量 [itemChanges] 合并到上一次的 [previousItems]，返回最新完整条目列表。 */
-    fun mergeItems(previousItems: List<ChatItem>): List<ChatItem> {
+    /**
+     * 将 [itemChanges] 依次套到上一次的 [previousItems] 上。[stale] 是之前已经对不上、在等整份：整份之前的增量不套。
+     * 增量越界（和中枢那份对不上，不该发生）时不再往下套，结果的 [MergedItems.fits] 为假，由调用方请中枢整份重发。
+     */
+    fun mergeItems(previousItems: List<ChatItem>, stale: Boolean = false): MergedItems {
         var current = previousItems
+        var fits = !stale
         for (change in itemChanges) {
-            current =
-                if (change.full) change.items
-                else change.applyTo(current) ?: applyClamped(current, change)
+            if (change.full) {
+                current = change.items
+                fits = true
+            } else if (fits) {
+                val next = change.applyTo(current)
+                if (next == null) fits = false else current = next
+            }
         }
-        return current
+        return MergedItems(current, fits)
     }
 
-    /** 构造用于 [com.dzshzx.zeta.core.Conversation.mirror] 的 [ConvView]。 */
-    fun toConvView(previousItems: List<ChatItem>): ConvView =
-        ConvView(
-            state = state,
-            items = mergeItems(previousItems),
-            connected = connected,
-            problem = problem,
-        )
-
-    private fun applyClamped(list: List<ChatItem>, change: ItemsChange): List<ChatItem> {
-        val at = change.at.coerceIn(0, list.size)
-        val end = (at + change.remove.coerceAtLeast(0)).coerceAtMost(list.size)
-        return buildList(list.size - (end - at) + change.items.size) {
-            addAll(list.subList(0, at))
-            addAll(change.items)
-            addAll(list.subList(end, list.size))
-        }
-    }
+    /** 构造用于 [com.dzshzx.zeta.core.Conversation.mirror] 的 [ConvView]，条目是 [items]。 */
+    fun toConvView(items: List<ChatItem>): ConvView =
+        ConvView(state = state, items = items, connected = connected, problem = problem)
 }
+
+/** [HubChatState.mergeItems] 的结果：套到现在的条目 [items]；[fits] 为假是增量和中枢那份对不上了，在等整份。 */
+internal data class MergedItems(val items: List<ChatItem>, val fits: Boolean)
 
 /** 从 `bg.open_and_send` / `bg.list` 解码出的后台活跃对话快照。 */
 internal data class HubBackgroundInfo(
@@ -103,7 +101,7 @@ internal data class HubBackgroundInfo(
 /** 将 `hub/mobile` 的 `Chat`、`BackgroundInfo` 与 `Event` 负载解码为 Kotlin 对话层数据结构。 */
 internal object HubChatDecoder {
     fun decodeSnapshot(snapshot: JsonObject): HubChatPatch {
-        val chatObj = snapshot["chat"] as? JsonObject
+        val chatObj = snapshot.optObject("chat")
         return HubChatPatch(
             full = true,
             hasChat = true,
@@ -115,7 +113,7 @@ internal object HubChatDecoder {
         if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
         val raw = delta.raw
         if ("chat" !in raw) return HubChatPatch(full = false, hasChat = false)
-        val chatObj = raw["chat"] as? JsonObject
+        val chatObj = raw.optObject("chat")
         return HubChatPatch(
             full = false,
             hasChat = true,
@@ -140,7 +138,7 @@ internal object HubChatDecoder {
             handoffProblem = obj.str("handoff_problem")?.takeIf { it.isNotEmpty() },
             failed = obj.str("failed")?.takeIf { it.isNotEmpty() },
             state = convState,
-            itemChanges = decodeItemChanges(obj["items"] as? JsonArray, coreKey),
+            itemChanges = decodeItemChanges(obj, coreKey),
         )
     }
 
@@ -235,17 +233,17 @@ internal object HubChatDecoder {
         return ConvMode(user = user, process = process, shown = shown)
     }
 
-    private fun decodeItemChanges(array: JsonArray?, coreKey: String): List<ItemsChange> =
-        array.orEmpty().filterIsInstance<JsonObject>().map { change ->
-            val items =
-                (change["items"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map {
-                    chatItemOf(it, coreKey)
-                }
+    /**
+     * 条目的变化按位置套（[HubChatState.mergeItems]），丢掉一项就整串错位：格式不对的变化或条目不跳过，抛 [HubFormatException]，
+     * 由桥记日志、请中枢整份重发。
+     */
+    private fun decodeItemChanges(chat: JsonObject, coreKey: String): List<ItemsChange> =
+        chat.objectList("items").map { change ->
             ItemsChange(
                 full = change.flag("full"),
                 at = change.int("at") ?: 0,
                 remove = change.int("remove") ?: 0,
-                items = items,
+                items = change.objectList("items").map { chatItemOf(it, coreKey) },
             )
         }
 

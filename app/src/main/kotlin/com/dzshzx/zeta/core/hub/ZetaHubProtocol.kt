@@ -15,6 +15,7 @@ import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import java.util.Base64
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -91,6 +92,13 @@ data class HubEvent(
 
 /** `zeta-hub` 调用失败、握手失败或子进程不可用时抛出的异常。 */
 class HubException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/**
+ * `zeta-hub` 的应答或推送里有字段格式不对（有这个字段，但类型和约定的不一样）：两边对不上了。 和新旧版本间可选字段缺失（没有这个字段，按缺省处理）不同，
+ * 不能当成「没有」悄悄过去，由调用方记诊断日志、丢掉这一份或请中枢整份重发。
+ */
+class HubFormatException(field: String, expected: String) :
+    IllegalStateException("zeta-hub field \"$field\" is not $expected")
 
 /** `zeta-hub` stdio JSON-line 协议编解码器（对齐 `hub/androidbridge`）。 */
 internal object ZetaHubProtocol {
@@ -354,4 +362,28 @@ internal object ZetaHubProtocol {
 
     fun JsonObject.stringList(name: String): List<String> =
         arr(name)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
+
+    /** 可选的数组字段 [name]：没有或是 null 时是 null；有但不是数组时格式坏了，抛 [HubFormatException]。 */
+    fun JsonObject.optArray(name: String): JsonArray? =
+        when (val value = this[name]) {
+            null,
+            JsonNull -> null
+            is JsonArray -> value
+            else -> throw HubFormatException(name, "an array")
+        }
+
+    /** 可选的对象字段 [name]：没有或是 null 时是 null；有但不是对象时格式坏了，抛 [HubFormatException]。 */
+    fun JsonObject.optObject(name: String): JsonObject? =
+        when (val value = this[name]) {
+            null,
+            JsonNull -> null
+            is JsonObject -> value
+            else -> throw HubFormatException(name, "an object")
+        }
+
+    /** 数组字段 [name] 里的每一项都得是对象（[optArray] 缺省时是空的）；有一项不是时格式坏了，抛 [HubFormatException]。 */
+    fun JsonObject.objectList(name: String): List<JsonObject> =
+        optArray(name).orEmpty().map {
+            it as? JsonObject ?: throw HubFormatException(name, "a list of objects")
+        }
 }

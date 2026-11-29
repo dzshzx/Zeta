@@ -14,6 +14,8 @@ import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.relayModel
 import com.dzshzx.zeta.core.str
@@ -26,7 +28,6 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -420,7 +421,7 @@ class HubAccountsBridge(
         while (!closed.get()) {
             val epoch = deltaEpoch.get()
             val raw = client.call("accounts", targetParams(target)).jsonObject
-            val draftObj = raw["draft"] as? JsonObject
+            val draftObj = raw.optObject("draft")
             if (draftObj?.flag("saved") == true) return null
             val working = raw.str("working").orEmpty()
             val problem = raw.str("problem").orEmpty()
@@ -469,8 +470,7 @@ class HubAccountsBridge(
             val problem = raw.str("problem").orEmpty()
             if (working.isEmpty()) {
                 if (problem.isNotEmpty()) return problem
-                val relays = (raw["relays"] as? JsonArray).orEmpty()
-                val stillExists = relays.any { (it as? JsonObject)?.str("name") == name }
+                val stillExists = raw.objectList("relays").any { it.str("name") == name }
                 if (!stillExists) return null
             }
             if (!waitNextDelta(epoch, deadline)) return Strings.coreHelperTimeout()
@@ -509,12 +509,12 @@ class HubAccountsBridge(
             val epoch = deltaEpoch.get()
             val raw = client.call("accounts", targetParams(target)).jsonObject
             val draftObj =
-                raw["draft"] as? JsonObject ?: throw ServeError(Strings.coreAccountsBadReply())
+                raw.optObject("draft") ?: throw ServeError(Strings.coreAccountsBadReply())
             if (!draftObj.flag("loading")) {
                 val problem = draftObj.str("models_problem").orEmpty()
                 if (problem.isNotEmpty()) throw ServeError(problem)
                 if (draftObj.flag("fetched") || !draftObj.flag("can_fetch")) {
-                    return (draftObj["models"] as? JsonArray).orEmpty().mapNotNull(::relayModel)
+                    return draftObj.objectList("models").mapNotNull(::relayModel)
                 }
             }
             if (!waitNextDelta(epoch, deadline)) throw ServeError(Strings.coreHelperTimeout())
@@ -655,10 +655,10 @@ internal object HubAccountsDecoder {
     fun decode(obj: JsonObject): HubAccountsPatch {
         val loaded = obj.flag("loaded")
         val state = if (loaded) decodeState(obj) else null
-        val loginObj = obj["login"] as? JsonObject
+        val loginObj = obj.optObject("login")
         val relay = obj.str("relay")?.ifBlank { null }
         val quotaSnapshot =
-            if (relay == null) Quota.fromCore(obj["quota_snapshot"] as? JsonObject) else null
+            if (relay == null) Quota.fromCore(obj.optObject("quota_snapshot")) else null
         return HubAccountsPatch(
             loaded = loaded,
             state = state,
@@ -674,15 +674,12 @@ internal object HubAccountsDecoder {
     }
 
     private fun decodeState(obj: JsonObject): AccountsState {
-        val rows = (obj["accounts"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
+        val rows = obj.objectList("accounts")
         val accounts = rows.map(::decodeAccount)
         val currentRow =
             rows.firstOrNull { it.flag("current") }?.let(::decodeAccount)
-                ?: (obj["current_account"] as? JsonObject)?.let(::decodeAccount)
-        val relays =
-            (obj["relays"] as? JsonArray).orEmpty().mapNotNull {
-                (it as? JsonObject)?.let(::decodeRelay)
-            }
+                ?: obj.optObject("current_account")?.let(::decodeAccount)
+        val relays = obj.objectList("relays").mapNotNull(::decodeRelay)
         return AccountsState(
             current = currentRow,
             all = accounts,
