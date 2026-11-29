@@ -143,8 +143,7 @@ class AccountService(
 
     /** 添加（[create]）或修改中转：保存成了重读账号，在主线程上调 [onDone]（没成时带原因）。在主线程上调用。 */
     fun saveRelay(draft: RelayDraft, create: Boolean, onDone: (String?) -> Unit) {
-        val activeBridge =
-            bridge ?: return onDone(hub.unavailable(backend) ?: Strings.coreNoLinuxEnv())
+        val activeBridge = bridge ?: return onDone(hub.unavailableReason(backend))
         val active = state?.relay?.name == draft.name
         activeBridge.saveRelay(backend, harness, draft, create) { err ->
             if (err == null && !create && (active || state?.relay?.name == draft.name)) {
@@ -156,7 +155,7 @@ class AccountService(
 
     /** 删掉一个不在用的中转；做完在主线程上调 [onDone]（没成时带原因）。在主线程上调用。 */
     fun removeRelay(target: ClaudeRelay, onDone: (String?) -> Unit) {
-        val active = bridge ?: return onDone(hub.unavailable(backend) ?: Strings.coreNoLinuxEnv())
+        val active = bridge ?: return onDone(hub.unavailableReason(backend))
         active.removeRelay(backend, harness, target.name, onDone)
     }
 
@@ -166,7 +165,7 @@ class AccountService(
             bridge
                 ?: return onDone(
                     Result.failure(
-                        ServeError(hub.unavailable(backend) ?: Strings.coreNoLinuxEnv()),
+                        ServeError(hub.unavailableReason(backend)),
                     ),
                 )
         val existing = state?.relays?.any { it.name == draft.name.trim() } == true

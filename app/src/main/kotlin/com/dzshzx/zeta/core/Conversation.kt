@@ -548,23 +548,23 @@ class Conversation(
         hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
     }
 
-    fun mcpStatus(): List<McpServer> =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpStatus(this)
+    /** 管 MCP 用的中枢桥；对话已经不在中枢上时报「连不上主机」。 */
+    private val mcpBridge: ConversationHubBridge
+        get() = hubBridge ?: error(Strings.coreConvHostLost())
+
+    fun mcpStatus(): List<McpServer> = mcpBridge.mcpStatus(this)
 
     fun mcpToggle(name: String, enabled: Boolean): List<McpServer> =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpToggle(this, name, enabled)
+        mcpBridge.mcpToggle(this, name, enabled)
 
-    fun mcpReconnect(name: String): List<McpServer> =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpReconnect(this, name)
+    fun mcpReconnect(name: String): List<McpServer> = mcpBridge.mcpReconnect(this, name)
 
-    fun mcpLogout(name: String): List<McpServer> =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLogout(this, name)
+    fun mcpLogout(name: String): List<McpServer> = mcpBridge.mcpLogout(this, name)
 
-    fun mcpLogin(name: String): McpLogin =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLogin(this, name)
+    fun mcpLogin(name: String): McpLogin = mcpBridge.mcpLogin(this, name)
 
     fun mcpLoginCallback(name: String, callbackUrl: String): List<McpServer> =
-        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLoginCallback(this, name, callbackUrl)
+        mcpBridge.mcpLoginCallback(this, name, callbackUrl)
 
     fun readArtifact(name: String): ArtifactContent? = hubBridge?.readArtifact(this, name)
 

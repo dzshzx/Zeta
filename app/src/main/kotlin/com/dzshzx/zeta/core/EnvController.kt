@@ -203,33 +203,37 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         }
     }
 
-    private fun fetchAccountState(harness: String): AccountsState? {
-        val bridge = hub.accountsBridge ?: return null
+    /** 请中枢重读本机 [harness] 的账号状态，返回等它答的函数（最多等 15 秒）：先发请求、用时再等，好和别的读取同时进行。 */
+    private fun requestAccountState(harness: String): () -> AccountsState? {
+        val bridge = hub.accountsBridge ?: return { null }
         val latch = java.util.concurrent.CountDownLatch(1)
-        var loaded: AccountsState? = null
+        val loaded = java.util.concurrent.atomic.AtomicReference<AccountsState?>()
         bridge.refreshAccounts(Backends.LOCAL, harness) { state ->
-            loaded = state
+            loaded.set(state)
             latch.countDown()
         }
-        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
-        return loaded
+        return {
+            latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+            loaded.get()
+        }
     }
 
     private fun readClaudeAccount(config: LinuxEnvConfig): AccountStatus? {
+        val listing = runCatching { requestAccountState(Harnesses.CLAUDE) }.getOrDefault { null }
         val result =
             runCatching { LinuxEnv.run(config, "exec claude auth status", timeoutMs = 60_000) }
                 .getOrNull() ?: return null
         val o =
             runCatching { json.parseToJsonElement(result.stdout) as? JsonObject }.getOrNull()
                 ?: return null
-        val listed = runCatching { fetchAccountState(Harnesses.CLAUDE) }.getOrNull()
+        val listed = runCatching { listing() }.getOrNull()
         val status = AccountStatus.fromAuthStatus(o, listed?.current)
         val relay = if (!status.loggedIn) listed?.relay else null
         return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
     }
 
     private fun readAgyAccount(): AccountStatus? {
-        val state = runCatching { fetchAccountState(Harnesses.AGY) }.getOrNull() ?: return null
+        val state = runCatching { requestAccountState(Harnesses.AGY)() }.getOrNull() ?: return null
         return state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
             ?: AccountStatus(
                 loggedIn = state.loggedIn,

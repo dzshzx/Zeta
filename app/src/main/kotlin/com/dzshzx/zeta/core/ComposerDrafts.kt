@@ -140,11 +140,17 @@ class ComposerDrafts(
         hubBridge = null
     }
 
-    /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引（启动与崩溃恢复时在主线程调用）。 */
-    internal fun applyHubDrafts(list: List<DraftRecord>, hubPreviews: Map<String, String>) {
+    /** 按上限裁好 [list]（[DraftRecords.fit]），换掉内存里的全部草稿；返回留下的。 */
+    private fun refit(list: List<DraftRecord>): List<DraftRecord> {
         val kept = DraftRecords.fit(list)
         records.clear()
         kept.forEach { records[it.key] = it }
+        return kept
+    }
+
+    /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引（启动与崩溃恢复时在主线程调用）。 */
+    internal fun applyHubDrafts(list: List<DraftRecord>, hubPreviews: Map<String, String>) {
+        val kept = refit(list)
         applyHubPreviews(hubPreviews)
     }
 
@@ -268,9 +274,7 @@ class ComposerDrafts(
         val images = draft.attachments.associate { it.id to it.base64 }
         val bridge = hubBridge
         if (bridge != null) {
-            val kept = DraftRecords.fit(records.values.toList())
-            records.clear()
-            kept.forEach { records[it.key] = it }
+            val kept = refit(records.values.toList())
             updatePreviews(kept)
             bridge.saveDraft(key, record, images)
             return
@@ -280,9 +284,7 @@ class ComposerDrafts(
 
     /** 按上限裁好、写进 [PREFS]；图片文件补上新的、删掉不再用的。[images] 是刚存的那份草稿里的图片内容（id → base64）。 */
     private fun write(images: Map<String, String> = emptyMap()) {
-        val kept = DraftRecords.fit(records.values.toList())
-        records.clear()
-        kept.forEach { records[it.key] = it }
+        val kept = refit(records.values.toList())
         updatePreviews(kept)
         prefs
             .edit()
