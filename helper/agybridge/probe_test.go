@@ -183,3 +183,28 @@ func extractAppliedEffort(line string) string {
 	_ = json.Unmarshal([]byte(line), &msg)
 	return msg.Response.Response.Applied.Effort
 }
+
+// TestResolveAgyBinPrefersPath 确认探测与对话找的是同一个 agy：PATH 里有时用 PATH 的，
+// 不抢先用 ~/.local/bin/agy；PATH 里没有时才退到它。
+func TestResolveAgyBinPrefersPath(t *testing.T) {
+	home := t.TempDir()
+	onPath := filepath.Join(t.TempDir(), "agy")
+	localBin := filepath.Join(home, ".local/bin/agy")
+	for _, p := range []string{onPath, localBin} {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("ZETA_AGY_BIN", "")
+	t.Setenv("PATH", filepath.Dir(onPath))
+	if got := resolveAgyBin(context.Background(), home); got != onPath {
+		t.Errorf("PATH 里有 agy 时应用它：got %q want %q", got, onPath)
+	}
+	t.Setenv("PATH", t.TempDir())
+	if got := resolveAgyBin(context.Background(), home); got != localBin {
+		t.Errorf("PATH 里没有时应退到 ~/.local/bin/agy：got %q want %q", got, localBin)
+	}
+}
