@@ -88,7 +88,7 @@ class ChatShots : ShotTest() {
             prepare = {
                 tapNode(onNodeWithContentDescription("更多"))
                 tap("结束对话")
-                onNodeWithText("结束会停掉它背后的", substring = true).assertExists()
+                onNodeWithText("结束会停止对应的", substring = true).assertExists()
             },
         ) {
             ChatScreen(

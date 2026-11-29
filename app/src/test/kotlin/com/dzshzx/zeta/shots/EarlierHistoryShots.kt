@@ -120,7 +120,7 @@ class EarlierHistoryShots : ShotTest() {
         awaitMain { conversation.earlierState is EarlierState.Failed }
         assertTrue((conversation.earlierState as EarlierState.Failed).retry)
         settle()
-        compose.onNodeWithText("更早的 120 条没查", substring = true).assertExistsCompat()
+        compose.onNodeWithText("更早的 120 条未搜索", substring = true).assertExistsCompat()
     }
 
     private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.openFind() {
