@@ -10,8 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.of
@@ -258,7 +258,7 @@ internal class AppUpdates private constructor(private val app: Context) {
             setStep(id, UpdateStep.WaitingIdle)
             while (busy() || !foreground) delay(IDLE_POLL_MS)
         }
-        if (withContext(Dispatchers.IO) { LinuxEnv.hasRoot() }) {
+        if (withContext(Dispatchers.IO) { RootExec.hasRoot() }) {
             setStep(id, UpdateStep.Installing(root = true))
             val component = app.packageName + "/" + MainActivity::class.java.name
             val display = MainActivity.liveDisplay ?: 0

@@ -10,8 +10,8 @@ import android.media.MediaMuxer
 import android.os.SystemClock
 import android.view.Surface
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.phone.tools.RootShell
 import com.dzshzx.zeta.phone.tools.Shell
@@ -134,7 +134,7 @@ internal object ScreenRecording {
     /** 建出 [output] 还没有的目录，交给 Linux 用户。 */
     fun prepareCommand(output: RecordOutput): String =
         output.androidDirs.joinToString(" && ") {
-            val d = LinuxEnv.quote(it)
+            val d = RootExec.quote(it)
             "{ [ -d $d ] || { mkdir $d && chown ${output.owner} $d; }; }"
         }
 
@@ -147,8 +147,8 @@ internal object ScreenRecording {
         log: String,
         bitRate: Int = 6_000_000,
     ): String =
-        "screenrecord --time-limit $seconds --bit-rate $bitRate ${LinuxEnv.quote(file)} " +
-            "</dev/null >/dev/null 2>${LinuxEnv.quote(log)} & echo \$!"
+        "screenrecord --time-limit $seconds --bit-rate $bitRate ${RootExec.quote(file)} " +
+            "</dev/null >/dev/null 2>${RootExec.quote(log)} & echo \$!"
 
     /** 让 [pid]（还是 screenrecord 时）照 Ctrl-C 那样收尾，最多等 5 秒；还不退就杀掉。 */
     fun stopCommand(pid: Int): String =
@@ -162,8 +162,8 @@ internal object ScreenRecording {
 
     /** 把 [file] 交给 Linux 用户、所有人可读，打出大小（字节）。[source] 不为空时先把它抄成 [file]。 */
     fun handoverCommand(file: String, owner: String, source: String? = null): String {
-        val f = LinuxEnv.quote(file)
-        val copy = source?.let { "/system/bin/cat ${LinuxEnv.quote(it)} > $f && " }.orEmpty()
+        val f = RootExec.quote(file)
+        val copy = source?.let { "/system/bin/cat ${RootExec.quote(it)} > $f && " }.orEmpty()
         return "$copy[ -s $f ] && chown $owner $f && chmod 644 $f && stat -c %s $f"
     }
 
@@ -223,7 +223,7 @@ private class RootRecording(
         sh.run(ScreenRecording.stopCommand(pid), 15_000)
         val ms = minOf(SystemClock.elapsedRealtime() - startedAt, limitMs)
         val bytes = handover(sh)
-        sh.run("rm -f ${LinuxEnv.quote(log)}", 5_000)
+        sh.run("rm -f ${RootExec.quote(log)}", 5_000)
         return done(bytes, ms, byLimit)
     }
 
@@ -244,7 +244,7 @@ private class RootRecording(
             // 参数不对、编码器不可用时它马上退出：等一下看它还在不在
             Thread.sleep(400)
             if (sh.out(ScreenRecording.aliveCommand(pid)).trim() != "yes") {
-                val why = sh.run("cat ${LinuxEnv.quote(log)}", 5_000).stdout.trim().take(300)
+                val why = sh.run("cat ${RootExec.quote(log)}", 5_000).stdout.trim().take(300)
                 throw ToolError("screenrecord 一起来就退出了" + if (why.isEmpty()) "" else "：$why")
             }
             return RootRecording(output, pid, seconds * 1000L, log)

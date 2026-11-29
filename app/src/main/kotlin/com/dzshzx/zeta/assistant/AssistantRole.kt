@@ -7,7 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.voice.SpeechBackend
@@ -163,7 +163,7 @@ object PowerKeyLog {
         val script =
             "f=\$(ls -t /data/adb/lspd/log/modules_*.log 2>/dev/null | head -n 1); " +
                 "[ -n \"\$f\" ] && grep -a '$tag' \"\$f\" | tail -n $MAX; echo '$SPLIT'; logcat -d -v time -s '$tag:I' 2>/dev/null | tail -n $MAX"
-        val result = runCatching { LinuxEnv.runRoot(script, 15_000) }.getOrNull() ?: return null
+        val result = runCatching { RootExec.run(script, 15_000) }.getOrNull() ?: return null
         if (result.exitCode != 0 && result.stdout.isBlank()) return null
         return parse(result.stdout)
     }

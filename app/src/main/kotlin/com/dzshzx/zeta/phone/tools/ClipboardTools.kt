@@ -2,7 +2,7 @@ package com.dzshzx.zeta.phone.tools
 
 import android.app.KeyguardManager
 import android.content.Context
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -84,7 +84,7 @@ internal object ClipboardTools : PhoneToolGroup {
     /** 以 root 起辅助进程，返回它的标准输出和标准错误（结果和失败原因都打在标准输出上）。 */
     private fun run(context: Context, mode: String, stdin: String?): String {
         val result =
-            LinuxEnv.runRoot(
+            RootExec.run(
                 appProcess(context.applicationInfo.sourceDir, HELPER, listOf(mode)),
                 15_000,
                 stdin ?: "",

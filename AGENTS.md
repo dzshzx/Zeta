@@ -63,7 +63,7 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 ## 易错点与硬性约束
 
 - `/workspace` 挂载自 `/data/local/zeta/workspace`，正式版与测试版共用，重装环境不动它；Zeta 内部目录放在 rootfs 内。从 Android 侧移入 `/workspace` 的文件须保持 `system_data_file` SELinux 标签，否则开机 `restorecon` 每次都会全盘重扫。
-- 应用进程无法直接给 `su` 子进程发信号（uid 不同），必须通过 root 结束（`LinuxEnv.kill`）。
+- 应用进程无法直接给 `su` 子进程发信号（uid 不同），必须通过 root 结束（`RootExec.kill`）。
 - Android 上 `Process.waitFor(timeout)` 轮询间隔为 100 ms，等待进程结束统一使用 `Process.exitsWithin`（`core/ProcessWait.kt`）。
 - Compose 在界面退到后台后仍会重组，流式高频状态须通过 `whileStarted`（`ui/components/Remembered.kt`）订阅。
 - `zeta_host.sh` 看门狗运行在 `setsid bash -c '…'` 中，该代码段内禁止出现单引号。

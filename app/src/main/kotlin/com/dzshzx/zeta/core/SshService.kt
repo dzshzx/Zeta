@@ -64,5 +64,5 @@ class SshService(private val installer: EnvInstaller, assets: (String) -> String
     }
 
     private fun android(command: String, rootfs: String, vararg more: String): CommandResult =
-        LinuxEnv.runRoot(LinuxEnv.androidScript(androidScript, command, rootfs, *more), 30_000)
+        RootExec.run(LinuxEnv.androidScript(androidScript, command, rootfs, *more), 30_000)
 }

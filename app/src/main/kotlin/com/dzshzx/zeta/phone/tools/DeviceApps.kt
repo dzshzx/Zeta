@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -41,7 +41,7 @@ internal object DeviceApps {
         )
 
     fun infoCommand(packageName: String): String =
-        "dumpsys package ${LinuxEnv.quote(packageName)} | sed -n '/^Packages:/,\$p'; echo '##pids'; pidof ${LinuxEnv.quote(packageName)} || true"
+        "dumpsys package ${RootExec.quote(packageName)} | sed -n '/^Packages:/,\$p'; echo '##pids'; pidof ${RootExec.quote(packageName)} || true"
 
     /** 应用详情：从 `dumpsys package <包名>` 的 Packages: 一节里挑要紧的。没装返回 null。 */
     fun parseInfo(packageName: String, output: String, label: String?): String? {
@@ -153,7 +153,7 @@ internal object DeviceApps {
 
     /** 读冻结 / 停止状态，用来核对：返回 User 0 一行里的 enabled 和 stopped。 */
     fun stateCommand(packageName: String): String =
-        "dumpsys package ${LinuxEnv.quote(packageName)} | grep -m1 -E '^ +User 0: '"
+        "dumpsys package ${RootExec.quote(packageName)} | grep -m1 -E '^ +User 0: '"
 
     fun userState(output: String): Pair<String?, Boolean?> {
         val enabled = Regex("\\benabled=(\\d)").find(output)?.groupValues?.get(1)
@@ -170,7 +170,7 @@ internal object DeviceApps {
 
     /** 列出用户 0 下装着的这个包（`pm list packages` 按包名的一部分筛，要再按整个包名核对，见 [isInstalled]）。 */
     fun installedCommand(packageName: String): String =
-        "pm list packages --user 0 ${LinuxEnv.quote(packageName)}"
+        "pm list packages --user 0 ${RootExec.quote(packageName)}"
 
     /** [installedCommand] 的输出里有没有正好是 [packageName] 的那一行。 */
     fun isInstalled(output: String, packageName: String): Boolean =
@@ -178,23 +178,23 @@ internal object DeviceApps {
 
     /** 只从用户 0 卸载：系统应用这样卸了还能用 `cmd package install-existing` 装回来，分身空间里的那份不动。 */
     fun uninstallCommand(packageName: String, keepData: Boolean): String =
-        "pm uninstall " + (if (keepData) "-k " else "") + "--user 0 ${LinuxEnv.quote(packageName)}"
+        "pm uninstall " + (if (keepData) "-k " else "") + "--user 0 ${RootExec.quote(packageName)}"
 
     fun clearCommand(packageName: String): String =
-        "pm clear --user 0 ${LinuxEnv.quote(packageName)}"
+        "pm clear --user 0 ${RootExec.quote(packageName)}"
 
     /**
      * 以 root 把 [source] 抄到 Zeta 自己建好的空文件 [target] 里：抄进已有的文件，属主和 SELinux 标签还是 Zeta 的，Zeta 才读得了。
      * 不存在时退出 4，不是普通文件退出 3。
      */
     fun copyCommand(source: String, target: String): String {
-        val from = LinuxEnv.quote(source)
-        return "[ -e $from ] || exit 4; [ -f $from ] || exit 3; exec /system/bin/cat $from > ${LinuxEnv.quote(target)}"
+        val from = RootExec.quote(source)
+        return "[ -e $from ] || exit 4; [ -f $from ] || exit 3; exec /system/bin/cat $from > ${RootExec.quote(target)}"
     }
 
     /** 装 [apk]（[size] 字节）：经管道交给 pm，pm 读不了的位置（应用私有目录）也装得上。-r 覆盖已装的，-t 允许 testOnly 的调试包。 */
     fun installCommand(apk: String, size: Long): String =
-        "/system/bin/cat ${LinuxEnv.quote(apk)} | pm install -r -t -S $size"
+        "/system/bin/cat ${RootExec.quote(apk)} | pm install -r -t -S $size"
 
     /** pm install、uninstall、clear 成功时输出里有一行 Success；失败时的原因（Failure [...]）原样交回。 */
     fun pmSucceeded(output: String): Boolean = output.lineSequence().any { it.trim() == "Success" }

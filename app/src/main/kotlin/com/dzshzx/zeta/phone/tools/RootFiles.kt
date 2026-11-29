@@ -1,6 +1,6 @@
 package com.dzshzx.zeta.phone.tools
 
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 
 /** 以 root 读文件失败。[missing]：文件不存在（应用没装、没用过这项功能）。message 是给人看的原因。 */
 internal class RootReadError(message: String, val missing: Boolean = false) :
@@ -17,8 +17,8 @@ internal object RootFiles {
             "[ -e \"\$2\" ] || exit 3; s=\$(/system/bin/stat -c %s \"\$2\") || exit 5; " +
                 "[ \"\$s\" -le \"\$3\" ] || { echo \"\$s\" >&2; exit 4; }; exec /system/bin/cat \"\$2\""
         val result =
-            LinuxEnv.runRootBytes(
-                LinuxEnv.androidScript(script, path, maxBytes.toString()),
+            RootExec.runBytes(
+                RootExec.busyboxScript(script, path, maxBytes.toString()),
                 timeoutMs,
             )
         if (result.timedOut) throw RootReadError("读取超时（${timeoutMs / 1000} 秒）：$path")
@@ -37,8 +37,8 @@ internal object RootFiles {
     /** 以 root 在 Android 一侧跑 [script]（$1 是 BusyBox，$2 起是 [arguments]），要求输出以 [DONE] 收尾，返回之前的各行。 */
     fun lines(script: String, arguments: List<String>, timeoutMs: Long = 30_000): List<String> {
         val result =
-            LinuxEnv.runRoot(
-                LinuxEnv.androidScript("$script; echo $DONE", *arguments.toTypedArray()),
+            RootExec.run(
+                RootExec.busyboxScript("$script; echo $DONE", *arguments.toTypedArray()),
                 timeoutMs,
             )
         if (result.timedOut) throw IllegalStateException("列目录超时（${timeoutMs / 1000} 秒）")
