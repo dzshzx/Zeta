@@ -12,7 +12,7 @@ root=$PWD
 
 # 项目名、说明、脚本（按这个顺序跑）
 items=(
-  "local-chat|本机 Debian 对话|tools/phone-tests/local-chat.sh"
+  "local-chat|本机 Debian 对话|tools/phone-tests/fake-claude.sh"
   "remote-host|经 Debian 连远程主机|tools/phone-tests/remote-host.sh"
   "remote-direct|直连远程主机|tools/phone-tests/remote-direct.sh"
   "remote-network-change|中途换网络|tools/phone-tests/remote-network-change.sh"
