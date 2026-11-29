@@ -158,14 +158,15 @@ func Parse(line []byte) *Prompt {
 
 func permission(r *requestBody) *Prompt {
 	p := &Prompt{
-		Kind:      KindPermission,
-		ToolName:  r.ToolName,
-		Input:     json.RawMessage("{}"),
-		Reason:    string(r.DecisionReason),
-		AgentID:   r.AgentID,
-		ToolUseID: r.ToolUseID,
-		IsPlan:    isExitPlanTool(r.ToolName),
-		AsksInput: isAskQuestionTool(r.ToolName),
+		Kind:       KindPermission,
+		ToolName:   r.ToolName,
+		Input:      json.RawMessage("{}"),
+		Reason:     string(r.DecisionReason),
+		AgentID:    r.AgentID,
+		AgentLabel: strings.TrimSpace(r.AgentLabel),
+		ToolUseID:  r.ToolUseID,
+		IsPlan:     isExitPlanTool(r.ToolName),
+		AsksInput:  isAskQuestionTool(r.ToolName),
 	}
 	if isObject(r.Input) {
 		p.Input = r.Input

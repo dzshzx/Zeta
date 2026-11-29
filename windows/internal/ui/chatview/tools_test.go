@@ -74,6 +74,11 @@ func TestStepDetail(t *testing.T) {
 	if d := lookOf(s).detail; !strings.Contains(d, `"pattern": "x"`) || !strings.Contains(d, `"path": "/w"`) {
 		t.Errorf("Grep 的参数：%q", d)
 	}
+	// send_message 优先展示消息正文
+	sm := step(t, `{"kind":"tool","id":"2","name":"send_message","input":{"Recipient":"parent","Message":"验证通过"}}`)
+	if d := lookOf(sm).detail; d != "验证通过" {
+		t.Errorf("send_message 详情 = %q, want 验证通过", d)
+	}
 }
 
 func TestFirstLineAndBaseName(t *testing.T) {

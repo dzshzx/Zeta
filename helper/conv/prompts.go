@@ -18,7 +18,7 @@ func (c *Conversation) enqueuePrompt(p *prompt.Prompt) {
 	if slices.ContainsFunc(c.prompts, func(q *prompt.Prompt) bool { return q.RequestID == p.RequestID }) {
 		return
 	}
-	if p.AgentID != "" {
+	if p.AgentID != "" && p.AgentLabel == "" {
 		p.AgentLabel, p.AgentLabelCode = c.subagentLabel(p.AgentID)
 	}
 	c.prompts = append(c.prompts, p)

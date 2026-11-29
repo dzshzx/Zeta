@@ -82,10 +82,15 @@ type toolImage struct {
 }
 
 type bgTask struct {
-	id          string
-	taskType    string
-	description string
-	agentType   string
+	id           string
+	callID       string
+	taskType     string
+	description  string
+	agentType    string
+	async        bool
+	idlePolls    int
+	lastProgress string
+	lastToolUses int
 }
 
 type trackedTool struct {
@@ -215,6 +220,10 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	}
 	b.streamM.Lock()
 	defer b.streamM.Unlock()
+	if subagentID, _ := splitSubagentToolCallID(u.ToolCallID); subagentID != "" {
+		b.onSubagentToolUpdate(subagentID, u)
+		return
+	}
 	ts := b.curStream
 	if ts == nil {
 		return
@@ -289,10 +298,11 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	tr.subagentStarted = true
 	b.mu.Lock()
 	if b.activeTasks == nil {
-		b.activeTasks = map[string]bgTask{}
+		b.activeTasks = map[string]*bgTask{}
 	}
-	b.activeTasks[tr.subagentID] = bgTask{
+	b.activeTasks[tr.subagentID] = &bgTask{
 		id:          tr.subagentID,
+		callID:      callID,
 		taskType:    "local_agent",
 		description: tr.subagentDesc,
 		agentType:   tr.subagentType,
@@ -308,6 +318,9 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	}
 	if tr.subagentDesc != "" {
 		ev["description"] = tr.subagentDesc
+	}
+	if tr.subagentType != "" {
+		ev["subagent_type"] = tr.subagentType
 	}
 	b.emit(ev)
 }
@@ -455,21 +468,16 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 		ev["tool_use_result"] = map[string]any{"agentId": tr.subagentID}
 	}
 	b.emit(ev)
-	if tr.name == "invoke_subagent" && tr.subagentID != "" && !isAsyncSubagentLaunch(resText) {
-		status := "completed"
-		if u.Status == "failed" {
-			status = "failed"
+	if tr.name == "invoke_subagent" && tr.subagentID != "" {
+		if isAsyncSubagentLaunch(resText) {
+			b.markAsyncSubagent(tr.subagentID)
+		} else {
+			status := "completed"
+			if u.Status == "failed" {
+				status = "failed"
+			}
+			b.finishActiveTask(tr.subagentID, status, "")
 		}
-		b.emit(map[string]any{
-			"type":    "system",
-			"subtype": "task_notification",
-			"task_id": tr.subagentID,
-			"status":  status,
-		})
-		b.mu.Lock()
-		delete(b.activeTasks, tr.subagentID)
-		b.mu.Unlock()
-		b.emitBackgroundTasksChanged()
 	}
 }
 
@@ -533,6 +541,8 @@ func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
 		item := map[string]any{"name": c.Name, "description": c.Description}
 		if c.Input != nil && c.Input.Hint != "" {
 			item["argumentHint"] = c.Input.Hint
+		} else if c.Name == "boost" {
+			item["argumentHint"] = "<task>"
 		}
 		cmds = append(cmds, item)
 	}

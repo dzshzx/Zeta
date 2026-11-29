@@ -113,6 +113,7 @@ func TestPresentAntigravityTools(t *testing.T) {
 		{"swarm-empty", "swarm", `{}`, "en", IconAgent, "Swarm", "", "", ""},
 		{"schedule", "schedule", `{"DurationSeconds":60}`, "zh-Hans", IconTimer, "定时提醒", "", `"DurationSeconds"`, ""},
 		{"send_message", "send_message", `{"Recipient":"a1"}`, "en", IconAgent, "Send agent message", "", `"Recipient"`, ""},
+		{"send_message-body", "send_message", `{"Recipient":"a1","Message":"Report ready"}`, "zh-Hans", IconAgent, "发送代理消息", "Report ready", "", ""},
 		{"run_workflow", "run_workflow", `{"Description":"fan out reviews"}`, "zh-Hans", IconSparkle, "运行工作流", "fan out reviews", "", ""},
 		{"read_resource", "read_resource", `{"ServerName":"docs","Uri":"doc://1"}`, "en", IconPuzzle, "MCP resource · docs", "", `"ServerName"`, ""},
 		{"call_mcp_tool", "call_mcp_tool", `{"ServerName":"github","ToolName":"list_prs"}`, "en", IconPuzzle, "github · list_prs", "", `"ToolName"`, ""},

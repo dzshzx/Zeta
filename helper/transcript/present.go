@@ -253,7 +253,11 @@ func presentAgyAuxTool(name string, in map[string]any, pretty func() string, lan
 	case "schedule":
 		return ToolPresentation{Icon: IconTimer, Title: locales.M("chatToolSchedule").In(lang), Detail: pretty()}, true
 	case "send_message":
-		return ToolPresentation{Icon: IconAgent, Title: locales.M("chatToolSendMessage").In(lang), Detail: pretty()}, true
+		detail := firstNonEmpty(in, "Message", "message")
+		if detail == "" {
+			detail = pretty()
+		}
+		return ToolPresentation{Icon: IconAgent, Title: locales.M("chatToolSendMessage").In(lang), Detail: detail}, true
 	case "run_workflow":
 		detail, ok := strPresent(in, "Description")
 		if !ok {
