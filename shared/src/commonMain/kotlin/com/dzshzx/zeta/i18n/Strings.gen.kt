@@ -17492,4 +17492,74 @@ object Strings {
      * 设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。
      */
     fun sshKeyMissingLabel(): String = catalog.say("sshKeyMissingLabel")
+
+    /**
+     * 「无法使用直连」
+     *
+     * 主机配置了 ProxyJump 或 ProxyCommand 导致不能转为直连时的弹窗标题。
+     */
+    fun setupRemoteDirectProxyTitle(): String = catalog.say("setupRemoteDirectProxyTitle")
+
+    /**
+     * 「该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持，已保持经手机 Debian 连接。」
+     *
+     * 已有主机切直连时遇到跳板机或 ProxyCommand 的提示。
+     */
+    fun setupRemoteDirectProxyKeepDebian(proxy: String): String = catalog.say("setupRemoteDirectProxyKeepDebian", mapOf("proxy" to proxy))
+
+    /**
+     * 「该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持。是否改为经手机 Debian 添加？」
+     *
+     * 从 ~/.ssh/config 添加主机遇到跳板机或 ProxyCommand 时的提示。
+     */
+    fun setupRemoteDirectProxyFallback(proxy: String): String = catalog.say("setupRemoteDirectProxyFallback", mapOf("proxy" to proxy))
+
+    /**
+     * 「经手机 Debian 添加」
+     *
+     * 从 ~/.ssh/config 建立直连受阻时改为经 Debian 添加的确认按钮。
+     */
+    fun setupRemoteAddViaDebian(): String = catalog.say("setupRemoteAddViaDebian")
+
+    /**
+     * 「直连失败：{reason} 是否改为经手机 Debian 添加？」
+     *
+     * 从 ~/.ssh/config 建立直连失败时询问是否改用 Debian 添加的提示。
+     */
+    fun setupRemoteDirectFailedFallback(reason: String): String = catalog.say("setupRemoteDirectFailedFallback", mapOf("reason" to reason))
+
+    /**
+     * 「确认主机指纹」
+     *
+     * Debian 的 known_hosts 中没有该主机记录时的确认弹窗标题。
+     */
+    fun setupRemoteTrustUnknownTitle(): String = catalog.say("setupRemoteTrustUnknownTitle")
+
+    /**
+     * 「Debian 的 known_hosts 中没有「{target}」的记录。 当前主机指纹：{fingerprint} 确认这是您要连接的主机后再继续。」
+     *
+     * known_hosts 无记录时的弹窗说明。
+     */
+    fun setupRemoteTrustUnknownSummary(target: String, fingerprint: String): String = catalog.say("setupRemoteTrustUnknownSummary", mapOf("target" to target, "fingerprint" to fingerprint))
+
+    /**
+     * 「主机指纹与记录不符」
+     *
+     * 探测到的主机指纹与 Debian known_hosts 记录不一致时的确认弹窗标题。
+     */
+    fun setupRemoteTrustMismatchTitle(): String = catalog.say("setupRemoteTrustMismatchTitle")
+
+    /**
+     * 「known_hosts 记录： {saved} 当前主机指纹： {now} 指纹不一致，请确认该主机确实更换过密钥后再信任。」
+     *
+     * 主机指纹与 known_hosts 记录不一致时的弹窗说明。
+     */
+    fun setupRemoteTrustMismatchSummary(saved: String, now: String): String = catalog.say("setupRemoteTrustMismatchSummary", mapOf("saved" to saved, "now" to now))
+
+    /**
+     * 「信任并继续」
+     *
+     * 确认信任当前主机指纹的按钮文字。
+     */
+    fun setupRemoteTrustConfirm(): String = catalog.say("setupRemoteTrustConfirm")
 }

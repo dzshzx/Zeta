@@ -105,6 +105,18 @@ type request struct {
 	KeyText    string `json:"key_text"`
 	Passphrase string `json:"passphrase"`
 
+	// parse_ssh_config
+	SSHGOutput       string `json:"ssh_g_output"`
+	Home             string `json:"home"`
+	LocalUser        string `json:"local_user"`
+	KnownHostsOutput string `json:"known_hosts_output"`
+
+	// probe_candidates
+	TrustedHostKeys []string        `json:"trusted_host_keys"`
+	AcceptHostKey   string          `json:"accept_host_key"`
+	Candidates      []candidateSpec `json:"candidates"`
+	IncludeStore    bool            `json:"include_store"`
+
 	// retain
 	IDs []string `json:"ids"`
 
@@ -226,6 +238,10 @@ func (s *server) handle(r request) {
 		go s.probe(r)
 	case "parse_key":
 		go s.parseKey(r)
+	case "parse_ssh_config":
+		go s.parseSSHConfig(r)
+	case "probe_candidates":
+		go s.probeCandidates(r)
 	case "drop_key":
 		go s.dropKey(r.Key)
 	case "retain":

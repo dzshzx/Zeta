@@ -24,8 +24,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
@@ -237,6 +239,137 @@ class SshLinks(
                     put("key", keyId)
                 },
             )
+    }
+
+    /** 交由 Go 共用纯函数解析 `ssh -G` 输出与 `ssh-keygen -F` 输出（兼容散列 known_hosts）。 */
+    fun parseSshConfig(
+        target: String,
+        sshGOutput: String = "",
+        home: String = "",
+        localUser: String = "",
+        knownHostsOutput: String = "",
+    ): SshConfigParsed {
+        val child =
+            running().getOrElse {
+                return SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
+            }
+        val id = ids.incrementAndGet()
+        val reply = CompletableFuture<JsonObject>()
+        child.probes[id] = reply
+        if (!child.alive) child.probes.remove(id)?.completeExceptionally(IOException(child.reason))
+        child.send(
+            buildJsonObject {
+                put("method", "parse_ssh_config")
+                put("id", id)
+                put("target", target)
+                if (sshGOutput.isNotEmpty()) put("ssh_g_output", sshGOutput)
+                if (home.isNotEmpty()) put("home", home)
+                if (localUser.isNotEmpty()) put("local_user", localUser)
+                if (knownHostsOutput.isNotEmpty()) put("known_hosts_output", knownHostsOutput)
+            },
+        )
+        val answer = runCatching {
+            reply.get(15_000, TimeUnit.MILLISECONDS)
+        }
+            .getOrElse {
+                child.probes.remove(id)
+                return SshConfigParsed(problem = it.cause?.message ?: Strings.sshNoResponse())
+            }
+        return SshConfigParsed(
+            target = answer.string("target").orEmpty(),
+            host = answer.string("host").orEmpty(),
+            user = answer.string("user").orEmpty(),
+            port = answer["port"]?.jsonPrimitive?.int ?: 22,
+            hostKeyAlias = answer.string("host_key_alias").orEmpty(),
+            lookupKey = answer.string("lookup_key").orEmpty(),
+            proxyJump = answer.string("proxy_jump").orEmpty(),
+            proxyCommand = answer.string("proxy_command").orEmpty(),
+            identityFiles = answer.stringList("identity_files"),
+            knownHostsFiles = answer.stringList("known_hosts_files"),
+            trustedHostKeys = answer.stringList("trusted_host_keys"),
+            problem = answer.string("problem"),
+        )
+    }
+
+    /** 仅在内存里用候选私钥（加可选已有密钥库与 Zeta 密钥）做直连探测，并严格按 [trustedHostKeys] / [acceptHostKey] 核对主机指纹。 */
+    fun probeCandidates(
+        target: String,
+        command: String,
+        linuxName: String,
+        timeZone: String,
+        trustedHostKeys: List<String>,
+        acceptHostKey: String? = null,
+        candidates: List<MemoryKeyCandidate> = emptyList(),
+        includeStore: Boolean = true,
+        timeoutMs: Long = 45_000,
+    ): CandidateProbeReply {
+        val child =
+            running().getOrElse {
+                return CandidateProbeReply(problem = it.message ?: Strings.sshNoResponse())
+            }
+        val id = ids.incrementAndGet()
+        val reply = CompletableFuture<JsonObject>()
+        child.probes[id] = reply
+        if (!child.alive) child.probes.remove(id)?.completeExceptionally(IOException(child.reason))
+        child.send(
+            buildJsonObject {
+                put("method", "probe_candidates")
+                put("id", id)
+                put("target", target)
+                put("command", command)
+                put("name", linuxName)
+                put("tz", timeZone)
+                put("timeout_ms", timeoutMs)
+                put("include_store", includeStore)
+                if (!acceptHostKey.isNullOrEmpty()) put("accept_host_key", acceptHostKey)
+                putJsonArray("trusted_host_keys") {
+                    trustedHostKeys.forEach { add(JsonPrimitive(it)) }
+                }
+                putJsonArray("candidates") {
+                    candidates.forEach { c ->
+                        addJsonObject {
+                            put("id", c.id)
+                            put("name", c.name)
+                            put("pem", c.pem)
+                            if (c.passphrase.isNotEmpty()) put("passphrase", c.passphrase)
+                        }
+                    }
+                }
+            },
+        )
+        val answer = runCatching {
+            reply.get(timeoutMs + 60_000, TimeUnit.MILLISECONDS)
+        }
+            .getOrElse {
+                child.probes.remove(id)
+                return CandidateProbeReply(problem = it.cause?.message ?: Strings.sshNoResponse())
+            }
+        val problem = answer.string("problem")
+        val output =
+            if (problem != null) null
+            else if (answer.flag("timed_out"))
+                CommandResult(-1, answer.string("stdout").orEmpty(), CommandResult.TIMEOUT)
+            else
+                CommandResult(
+                    answer["code"]?.jsonPrimitive?.int ?: CONNECTION_FAILED,
+                    answer.string("stdout").orEmpty(),
+                    answer.string("stderr").orEmpty(),
+                )
+        return CandidateProbeReply(
+            hostKey = answer.string("host_key"),
+            trustStatus = answer.string("trust_status").orEmpty(),
+            matchedId = answer.string("matched_id")?.ifEmpty { null },
+            matchedName = answer.string("matched_name")?.ifEmpty { null },
+            matchedExternal = answer.flag("matched_external"),
+            matchedPem = answer.string("matched_pem")?.ifEmpty { null },
+            matchedPublicKey = answer.string("matched_public_key")?.ifEmpty { null },
+            matchedFingerprint = answer.string("matched_fingerprint")?.ifEmpty { null },
+            matchedAlgorithm = answer.string("matched_algorithm")?.ifEmpty { null },
+            needsPassphraseId = answer.string("needs_passphrase_id")?.ifEmpty { null },
+            needsPassphraseName = answer.string("needs_passphrase_name")?.ifEmpty { null },
+            output = output,
+            problem = problem,
+        )
     }
 
     /** 只留下 [hostIds] 这几台的连接，别的断开（主机删了），上面的命令都以 [CONNECTION_FAILED] 结束。 */
@@ -676,6 +809,47 @@ class SshLinks(
         data class Failed(val reason: String) : KeyParseResult
     }
 
+    /** 仅驻留内存的候选私钥（探测成功前不写入密钥库）。 */
+    data class MemoryKeyCandidate(
+        val id: String,
+        val name: String,
+        val pem: String,
+        val passphrase: String = "",
+    )
+
+    /** `parse_ssh_config` 的解析结果。 */
+    data class SshConfigParsed(
+        val target: String = "",
+        val host: String = "",
+        val user: String = "",
+        val port: Int = 22,
+        val hostKeyAlias: String = "",
+        val lookupKey: String = "",
+        val proxyJump: String = "",
+        val proxyCommand: String = "",
+        val identityFiles: List<String> = emptyList(),
+        val knownHostsFiles: List<String> = emptyList(),
+        val trustedHostKeys: List<String> = emptyList(),
+        val problem: String? = null,
+    )
+
+    /** `probe_candidates` 的返回结果。 */
+    data class CandidateProbeReply(
+        val hostKey: String? = null,
+        val trustStatus: String = "",
+        val matchedId: String? = null,
+        val matchedName: String? = null,
+        val matchedExternal: Boolean = false,
+        val matchedPem: String? = null,
+        val matchedPublicKey: String? = null,
+        val matchedFingerprint: String? = null,
+        val matchedAlgorithm: String? = null,
+        val needsPassphraseId: String? = null,
+        val needsPassphraseName: String? = null,
+        val output: CommandResult? = null,
+        val problem: String? = null,
+    )
+
     companion object {
         /** 连不上、连接断了时进程的退出码，和 OpenSSH 一样。 */
         const val CONNECTION_FAILED = 255
@@ -712,6 +886,12 @@ class SshLinks(
 
         private fun JsonObject.flag(name: String): Boolean =
             this[name]?.jsonPrimitive?.content == "true"
+
+        private fun JsonObject.stringList(name: String): List<String> = runCatching {
+            this[name]?.jsonArray?.mapNotNull { it.jsonPrimitive.content }
+        }
+            .getOrNull()
+            .orEmpty()
 
         private fun decode(text: String?): ByteArray =
             if (text.isNullOrEmpty()) ByteArray(0) else Base64.getDecoder().decode(text)

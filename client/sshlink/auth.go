@@ -1,7 +1,6 @@
 package sshlink
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -9,9 +8,7 @@ import (
 	"os/user"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -46,9 +43,17 @@ const ConfigHint = "输入 SSH 配置中的主机名，或 用户@主机[:端口
 // 这时只用那一把。不问口令，所以设了口令的私钥不支持；ProxyJump、ProxyCommand 也不支持，配了就明说。不读 known_hosts：
 // 主机指纹由 Links 照设备记下的核对。
 type OpenSSH struct {
-	Home   string // ~ 所在（Windows 上是 %USERPROFILE%）
-	SSH    string // OpenSSH 客户端的命令
-	Config string // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
+	Home   string     // ~ 所在（Windows 上是 %USERPROFILE%）
+	SSH    string     // OpenSSH 客户端的命令
+	Config string     // 不是空时用 -F 换掉 ~/.ssh/config（测试用）
+	Env    OpenSSHEnv // 执行 ssh、判断文件存在、读文件的可替换接口（nil 时走本机 OS）
+}
+
+func (a *OpenSSH) env() OpenSSHEnv {
+	if a.Env != nil {
+		return a.Env
+	}
+	return osOpenSSHEnv{}
 }
 
 // NewOpenSSH 照这个用户的家目录和系统带的 ssh。
@@ -70,68 +75,49 @@ func sshCommand() string {
 
 // Resolve 见 Resolver。
 func (a *OpenSSH) Resolve(target, key string) (Route, error) {
-	var args []string
-	if t, ok := ParseTarget(target); ok {
-		args = []string{"-l", t.User, "-p", strconv.Itoa(t.Port), "--", t.Host}
-	} else if alias, ok := Alias(target); ok {
-		args = []string{"--", alias}
-	} else {
-		return Route{}, Problem(ConfigHint)
-	}
-	output, err := a.run(append([]string{"-G"}, args...))
+	args, _, err := SSHGArgs(target)
 	if err != nil {
 		return Route{}, err
 	}
-	options := ParseOptions(output)
-	first := func(name string) string {
-		if v := options[name]; len(v) > 0 {
-			return v[0]
-		}
-		return ""
-	}
-	for _, name := range []string{"proxyjump", "proxycommand"} {
-		if v := first(name); v != "" && v != "none" {
-			return Route{}, Problem("暂不支持通过跳板机连接（" + target + "）")
-		}
-	}
-	host, user := first("hostname"), first("user")
-	if host == "" {
-		return Route{}, Problem("SSH 配置中缺少 " + target + " 的 HostName")
-	}
-	if user == "" {
-		return Route{}, Problem("SSH 配置中缺少 " + target + " 的 User")
-	}
-	port, err := strconv.Atoi(first("port"))
-	if err != nil {
-		port = 22
-	}
-	files, err := a.keyFiles(target, key, options["identityfile"], host, user)
+	output, err := a.run(args)
 	if err != nil {
 		return Route{}, err
 	}
-	signers, names := loadKeys(files)
+	cfg, err := ParseResolvedConfig(target, output, a.Home, localUser())
+	if err != nil {
+		return Route{}, err
+	}
+	if cfg.HasProxy() {
+		return Route{}, Problem("暂不支持通过跳板机连接（" + target + "）")
+	}
+	files, err := a.keyFiles(target, key, cfg)
+	if err != nil {
+		return Route{}, err
+	}
+	signers, names := a.loadKeys(files)
 	if len(signers) == 0 {
 		return Route{}, Problem("无法读取 SSH 密钥 " + names + "（暂不支持有密码保护的密钥）")
 	}
-	return Route{Target: Target{User: user, Host: host, Port: port}, Signers: signers, Keys: names}, nil
+	return Route{Target: cfg.Target, Signers: signers, Keys: names}, nil
 }
 
 // keyFiles 是要试的私钥文件：选了 key 就只有它，否则是配置里在的那几个 IdentityFile。
-func (a *OpenSSH) keyFiles(target, key string, configured []string, host, user string) ([]string, error) {
+func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, error) {
+	env := a.env()
+	posix := strings.HasPrefix(a.Home, "/")
 	if key != "" {
-		path := a.expand(key, host, user)
-		if !isFile(path) {
+		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, localUser(), cfg.OriginalHost, cfg.Target.Port, posix)
+		if !env.IsFile(path) {
 			return nil, Problem("找不到 SSH 密钥 " + KeyName(key))
 		}
 		return []string{path}, nil
 	}
 	var files []string
 	seen := map[string]bool{}
-	for _, f := range configured {
-		path := a.expand(f, host, user)
-		if isFile(path) && !seen[path] {
-			seen[path] = true
-			files = append(files, path)
+	for _, p := range cfg.IdentityFiles {
+		if env.IsFile(p) && !seen[p] {
+			seen[p] = true
+			files = append(files, p)
 		}
 	}
 	if len(files) == 0 {
@@ -141,11 +127,12 @@ func (a *OpenSSH) keyFiles(target, key string, configured []string, host, user s
 }
 
 // loadKeys 读私钥文件；读不了、设了口令的跳过。names 是这几个文件的名字。
-func loadKeys(files []string) (signers []ssh.Signer, names string) {
+func (a *OpenSSH) loadKeys(files []string) (signers []ssh.Signer, names string) {
+	env := a.env()
 	var list []string
-	for _, path := range files {
-		list = append(list, filepath.Base(path))
-		data, err := os.ReadFile(path)
+	for _, p := range files {
+		list = append(list, filepath.Base(p))
+		data, err := env.ReadFile(p)
 		if err != nil {
 			continue
 		}
@@ -159,25 +146,14 @@ func loadKeys(files []string) (signers []ssh.Signer, names string) {
 // Rejected 见 Resolver。
 func (a *OpenSSH) Rejected(route Route) string { return "服务器拒绝了 SSH 密钥 " + route.Keys }
 
-// ConfigHosts 是 ~/.ssh/config 和同目录的 config.local 里 Host 行列的具体主机（ParseAliases）；两个都不在时是空的。
+// ConfigHosts 是 ~/.ssh/config（含 Include 子文件）与 config.local 里 Host 行列的具体主机（ParseAliases）；都不在时是空的。
 func (a *OpenSSH) ConfigHosts() ([]string, error) {
-	files := []string{filepath.Join(a.Home, ".ssh", "config"), filepath.Join(a.Home, ".ssh", "config.local")}
+	sshDir := filepath.Join(a.Home, ".ssh")
+	roots := []string{filepath.Join(sshDir, "config"), filepath.Join(sshDir, "config.local")}
 	if a.Config != "" {
-		files = []string{a.Config}
+		roots = []string{a.Config}
 	}
-	var text bytes.Buffer
-	for _, path := range files {
-		data, err := os.ReadFile(path)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		text.Write(data)
-		text.WriteByte('\n')
-	}
-	return ParseAliases(text.String()), nil
+	return CollectConfigAliases(a.env(), roots, sshDir, a.Home, strings.HasPrefix(a.Home, "/"))
 }
 
 // Keys 是 ~/.ssh 里旁边有同名 .pub 的私钥文件，写成 ~/.ssh/名字，按名字排。
@@ -207,53 +183,17 @@ func (a *OpenSSH) run(args []string) (string, error) {
 	if a.Config != "" {
 		args = append([]string{"-F", a.Config}, args...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, a.SSH, args...)
-	hideWindow(cmd)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
+	stdout, stderr, err := a.env().Run(a.SSH, args...)
 	var exit *exec.ExitError
 	switch {
-	case ctx.Err() != nil:
+	case errors.Is(err, context.DeadlineExceeded):
 		return "", Problem("读取 SSH 配置超时")
 	case errors.As(err, &exit):
-		return "", Problem("SSH 配置有误：" + clip(lastLine(stderr.String()), 200))
+		return "", Problem("SSH 配置有误：" + clip(lastLine(stderr), 200))
 	case err != nil:
 		return "", Problem("未找到 OpenSSH 客户端（" + a.SSH + "）：" + clip(err.Error(), 120))
 	}
-	return stdout.String(), nil
-}
-
-// expand 把 IdentityFile 里的 ~ 和 %d %h %r %u %% 换成实际的值；别的记号原样留着（那样的文件多半不在，跳过）。
-func (a *OpenSSH) expand(path, host, user string) string {
-	if path == "~" || strings.HasPrefix(path, "~/") || strings.HasPrefix(path, `~\`) {
-		path = a.Home + path[1:]
-	}
-	var b strings.Builder
-	for i := 0; i < len(path); i++ {
-		if path[i] != '%' || i+1 == len(path) {
-			b.WriteByte(path[i])
-			continue
-		}
-		switch path[i+1] {
-		case 'd':
-			b.WriteString(a.Home)
-		case 'h':
-			b.WriteString(host)
-		case 'r':
-			b.WriteString(user)
-		case 'u':
-			b.WriteString(localUser())
-		case '%':
-			b.WriteByte('%')
-		default:
-			b.WriteString(path[i : i+2])
-		}
-		i++
-	}
-	return filepath.FromSlash(b.String())
+	return stdout, nil
 }
 
 // localUser 是这台电脑上的用户名（Windows 上去掉前面的域名）。

@@ -112,6 +112,27 @@ fun RemoteHostsScreen(
         }
     }
 
+    val directFlow =
+        rememberDebianDirectFlow(
+            hub = hub,
+            scope = scope,
+            allowDebianFallback = true,
+            onReady = { ready ->
+                notice =
+                    addProbedHost(
+                        hub,
+                        ready.resolvedTarget,
+                        RemoteHost.Via.Direct,
+                        ready.probe,
+                    )
+            },
+            onFallbackDebian = { alias -> add(alias, RemoteHost.Via.Debian, fromConfig = true) },
+            onNotice = { title, message -> notice = ProbeNotice(title, message) },
+        )
+
+    val effectiveProbing =
+        probing ?: directFlow.activeTarget?.let { Probing(it, fromConfig = true) }
+
     MiuixPage(
         title = Strings.setupRemoteAddTitle(),
         onBack = onBack,
@@ -124,7 +145,7 @@ fun RemoteHostsScreen(
                 onViaChange = { typedVia = it },
                 draft = draft,
                 onDraftChange = { draft = it },
-                idle = probing == null,
+                idle = effectiveProbing == null,
                 onConfirm = { target ->
                     typing = false
                     target?.let { add(it, typedVia, fromConfig = false) }
@@ -143,6 +164,7 @@ fun RemoteHostsScreen(
                 },
                 onDismissRequest = { showingKey = false },
             )
+            DebianDirectDialogs(directFlow)
             NoticeDialog(
                 show = notice != null,
                 title = lastNotice?.title,
@@ -154,7 +176,7 @@ fun RemoteHostsScreen(
         item(key = "add") {
             AddHostGroup(
                 debian = debian,
-                adding = probing,
+                adding = effectiveProbing,
                 onChooseAlias = { choosingAlias = true },
                 onType = {
                     draft = ""
@@ -173,7 +195,7 @@ fun RemoteHostsScreen(
             known = hosts.mapTo(HashSet()) { it.target },
             onPick = { alias ->
                 choosingAlias = false
-                add(alias, RemoteHost.Via.Debian, fromConfig = true)
+                directFlow.start(alias)
             },
             onBack = { choosingAlias = false },
         )
@@ -465,20 +487,35 @@ fun RemoteHostScreen(
         hub.updateRemoteHosts(hub.settings.remoteHosts.replacing(id, change))
     }
 
-    fun switchTo(via: RemoteHost.Via) {
-        val target = RemoteHosts.targetFor(shown.target, via)
-        val refused = switchRefusal(hub, id, shown.target, target, via)
-        if (refused != null || target == null) {
-            notice = ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), refused.orEmpty())
-            return
-        }
-        switching = via
-        scope.launch {
-            val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
-            switching = null
-            notice = switchNotice(hub, id, via, target, probe)
-        }
-    }
+    val directFlow =
+        rememberDebianDirectFlow(
+            hub = hub,
+            scope = scope,
+            allowDebianFallback = false,
+            onReady = { ready ->
+                notice =
+                    switchNotice(
+                        hub,
+                        id,
+                        RemoteHost.Via.Direct,
+                        ready.resolvedTarget,
+                        ready.probe,
+                    )
+            },
+            onNotice = { title, message -> notice = ProbeNotice(title, message) },
+        )
+
+    fun switchTo(via: RemoteHost.Via) =
+        launchViaSwitch(
+            hub = hub,
+            scope = scope,
+            id = id,
+            shown = shown,
+            via = via,
+            directFlow = directFlow,
+            onSwitching = { switching = it },
+            onNotice = { notice = it },
+        )
 
     fun checkConnection() {
         checking = true
@@ -513,71 +550,48 @@ fun RemoteHostScreen(
         title = shown.name,
         onBack = onBack,
         dialogs = {
-            DeviceNameDialog(hub, id, show = renaming, onDismiss = { renaming = false })
-            TextInputDialog(
-                show = cwdEditing,
-                title = Strings.setupDefaultCwd(),
-                summary = Strings.setupRemoteCwdSummary(shown.home),
-                value = draft,
-                onValueChange = { draft = it },
-                label = shown.home,
-                confirmText = Strings.setupOk(),
-                confirmEnabled = cwd != null,
-                onConfirm = {
-                    // 先看那台上进不进得去：进不去就留着对话框让用户改，不存一个开不了对话的目录
-                    cwd?.let { path ->
-                        scope.launch {
-                            val problem =
-                                withContext(Dispatchers.IO) { CwdProblem.check(hub, id, path) }
-                            if (problem == null) {
-                                cwdEditing = false
-                                save { it.copy(defaultCwd = path) }
-                            } else hub.platform.toast(problem, long = true)
-                        }
-                    }
+            RemoteHostDialogs(
+                hub = hub,
+                scope = scope,
+                id = id,
+                shown = shown,
+                renaming = renaming,
+                cwdEditing = cwdEditing,
+                draft = draft,
+                cwd = cwd,
+                changedKey = changedKey,
+                lastChangedKey = lastChangedKey,
+                disconnecting = disconnecting,
+                removing = removing,
+                notice = notice,
+                lastNotice = lastNotice,
+                directFlow = directFlow,
+                onDismissRename = { renaming = false },
+                onDraftChange = { draft = it },
+                onDismissCwd = { cwdEditing = false },
+                onSaveCwd = { path ->
+                    cwdEditing = false
+                    save { it.copy(defaultCwd = path) }
                 },
-                onDismissRequest = { cwdEditing = false },
-            )
-            ConfirmDialog(
-                show = changedKey != null,
-                title = Strings.setupRemoteFingerprintChanged(),
-                summary =
-                    Strings.setupRemoteFingerprintChangedSummary(
-                        "${shown.fingerprint}",
-                        "${lastChangedKey?.let(RemoteHosts::fingerprint)}",
-                    ),
-                confirmText = Strings.setupRemoteTrustNew(),
-                destructive = true,
-                onConfirm = ::trustChangedKey,
-                onDismissRequest = { changedKey = null },
-            )
-            DisconnectDialog(hub, shown, show = disconnecting) { disconnecting = false }
-            ConfirmDialog(
-                show = removing,
-                title = Strings.setupRemoteRemoveTitle(shown.name),
-                summary = Strings.setupRemoteRemoveSummary(),
-                confirmText = Strings.setupRemoteRemove(),
-                destructive = true,
-                onConfirm = {
+                onTrustChangedKey = ::trustChangedKey,
+                onDismissChangedKey = { changedKey = null },
+                onDismissDisconnect = { disconnecting = false },
+                onRemove = {
                     removing = false
                     hub.updateRemoteHosts(hub.settings.remoteHosts.filter { it.id != id })
                 },
-                onDismissRequest = { removing = false },
-            )
-            NoticeDialog(
-                show = notice != null,
-                title = lastNotice?.title,
-                summary = lastNotice?.message,
-                onDismissRequest = { notice = null },
+                onDismissRemove = { removing = false },
+                onDismissNotice = { notice = null },
             )
         },
     ) {
         claude()
+        val activeSwitching = switching ?: if (directFlow.busy) RemoteHost.Via.Direct else null
         item(key = "host") {
             ConnectionGroup(
                 hub = hub,
                 host = shown,
-                switching = switching,
+                switching = activeSwitching,
                 checking = checking,
                 onConnect = { on -> connectOrAsk(hub, id, on) { disconnecting = true } },
                 onRename = { renaming = true },
@@ -592,7 +606,7 @@ fun RemoteHostScreen(
             CheckGroup(
                 check = check,
                 checking = checking,
-                switching = switching != null,
+                switching = activeSwitching != null,
                 onCheck = ::checkConnection,
             )
         }
@@ -607,6 +621,87 @@ fun RemoteHostScreen(
 /** 「连接」开关拨了：打开、或那台上没有对话在进行时直接照做；有对话在进行时先 [ask] 确认再断开。 */
 private fun connectOrAsk(hub: ConversationHub, id: String, on: Boolean, ask: () -> Unit) {
     if (!on && hub.hostWorking(id)) ask() else hub.setConnected(id, on)
+}
+
+@Composable
+private fun RemoteHostDialogs(
+    hub: ConversationHub,
+    scope: kotlinx.coroutines.CoroutineScope,
+    id: String,
+    shown: RemoteHost,
+    renaming: Boolean,
+    cwdEditing: Boolean,
+    draft: String,
+    cwd: String?,
+    changedKey: String?,
+    lastChangedKey: String?,
+    disconnecting: Boolean,
+    removing: Boolean,
+    notice: ProbeNotice?,
+    lastNotice: ProbeNotice?,
+    directFlow: DebianDirectFlow,
+    onDismissRename: () -> Unit,
+    onDraftChange: (String) -> Unit,
+    onDismissCwd: () -> Unit,
+    onSaveCwd: (String) -> Unit,
+    onTrustChangedKey: () -> Unit,
+    onDismissChangedKey: () -> Unit,
+    onDismissDisconnect: () -> Unit,
+    onRemove: () -> Unit,
+    onDismissRemove: () -> Unit,
+    onDismissNotice: () -> Unit,
+) {
+    DeviceNameDialog(hub, id, show = renaming, onDismiss = onDismissRename)
+    TextInputDialog(
+        show = cwdEditing,
+        title = Strings.setupDefaultCwd(),
+        summary = Strings.setupRemoteCwdSummary(shown.home),
+        value = draft,
+        onValueChange = onDraftChange,
+        label = shown.home,
+        confirmText = Strings.setupOk(),
+        confirmEnabled = cwd != null,
+        onConfirm = {
+            cwd?.let { path ->
+                scope.launch {
+                    val problem = withContext(Dispatchers.IO) { CwdProblem.check(hub, id, path) }
+                    if (problem == null) onSaveCwd(path)
+                    else hub.platform.toast(problem, long = true)
+                }
+            }
+        },
+        onDismissRequest = onDismissCwd,
+    )
+    ConfirmDialog(
+        show = changedKey != null,
+        title = Strings.setupRemoteFingerprintChanged(),
+        summary =
+            Strings.setupRemoteFingerprintChangedSummary(
+                "${shown.fingerprint}",
+                "${lastChangedKey?.let(RemoteHosts::fingerprint)}",
+            ),
+        confirmText = Strings.setupRemoteTrustNew(),
+        destructive = true,
+        onConfirm = onTrustChangedKey,
+        onDismissRequest = onDismissChangedKey,
+    )
+    DisconnectDialog(hub, shown, show = disconnecting, onDismiss = onDismissDisconnect)
+    ConfirmDialog(
+        show = removing,
+        title = Strings.setupRemoteRemoveTitle(shown.name),
+        summary = Strings.setupRemoteRemoveSummary(),
+        confirmText = Strings.setupRemoteRemove(),
+        destructive = true,
+        onConfirm = onRemove,
+        onDismissRequest = onDismissRemove,
+    )
+    DebianDirectDialogs(directFlow)
+    NoticeDialog(
+        show = notice != null,
+        title = lastNotice?.title,
+        summary = lastNotice?.message,
+        onDismissRequest = onDismissNotice,
+    )
 }
 
 /** 断开有对话在进行的主机前的确认：它们在那边接着跑。 */
@@ -629,6 +724,49 @@ private fun DisconnectDialog(
         onDismissRequest = onDismiss,
     )
 }
+
+/** 发起连接方式切换：经 Debian 转直连走统一 Debian 配置迁移流程，其余先按目标连法探测再改。 */
+private fun launchViaSwitch(
+    hub: ConversationHub,
+    scope: kotlinx.coroutines.CoroutineScope,
+    id: String,
+    shown: RemoteHost,
+    via: RemoteHost.Via,
+    directFlow: DebianDirectFlow,
+    onSwitching: (RemoteHost.Via?) -> Unit,
+    onNotice: (ProbeNotice) -> Unit,
+) {
+    if (via == RemoteHost.Via.Direct && shown.via == RemoteHost.Via.Debian) {
+        val refused = switchToDirectFromDebianRefusal(hub, id)
+        if (refused != null) {
+            onNotice(ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), refused))
+        } else {
+            directFlow.start(shown.target)
+        }
+        return
+    }
+    val target = RemoteHosts.targetFor(shown.target, via)
+    val refused = switchRefusal(hub, id, shown.target, target, via)
+    if (refused != null || target == null) {
+        onNotice(ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), refused.orEmpty()))
+        return
+    }
+    onSwitching(via)
+    scope.launch {
+        val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
+        onSwitching(null)
+        onNotice(switchNotice(hub, id, via, target, probe))
+    }
+}
+
+/** 经 Debian 的主机切直连前检查：Debian 需就绪（读配置和私钥）且该主机没有进行中的对话。 */
+private fun switchToDirectFromDebianRefusal(hub: ConversationHub, id: String): String? =
+    when {
+        !hub.usable(Backends.LOCAL) ->
+            hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady()
+        hub.hostWorking(id) -> Strings.setupRemoteBusy()
+        else -> null
+    }
 
 /** 改连法前先看能不能改：别名不能直连，Debian 要就绪，有对话在进行时不改。能改时为 null。 */
 private fun switchRefusal(

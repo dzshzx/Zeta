@@ -2497,5 +2497,15 @@
   "sshKeyDebianReading": "Reading ~/.ssh…",
   "sshKeyDebianUnreadable": "Could not read ~/.ssh",
   "sshKeyDebianEmpty": "No private keys found in ~/.ssh",
-  "sshKeyMissingLabel": "Invalid key"
+  "sshKeyMissingLabel": "Invalid key",
+  "setupRemoteDirectProxyTitle": "Direct connection unavailable",
+  "setupRemoteDirectProxyKeepDebian": "This host uses ProxyJump or ProxyCommand ({proxy}), which direct connection does not support. Staying connected via local Debian.",
+  "setupRemoteDirectProxyFallback": "This host uses ProxyJump or ProxyCommand ({proxy}), which direct connection does not support. Add it via local Debian instead?",
+  "setupRemoteAddViaDebian": "Add via local Debian",
+  "setupRemoteDirectFailedFallback": "Direct connection failed: {reason}\nAdd this host via local Debian instead?",
+  "setupRemoteTrustUnknownTitle": "Confirm host fingerprint",
+  "setupRemoteTrustUnknownSummary": "No known_hosts entry was found for \"{target}\" in Debian.\nHost fingerprint: {fingerprint}\nVerify this host before continuing.",
+  "setupRemoteTrustMismatchTitle": "Host fingerprint mismatch",
+  "setupRemoteTrustMismatchSummary": "Recorded in known_hosts:\n{saved}\nCurrent fingerprint:\n{now}\nOnly trust this host if you know its key changed.",
+  "setupRemoteTrustConfirm": "Trust and continue"
 }
