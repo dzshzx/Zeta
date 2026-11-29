@@ -3,6 +3,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"slices"
 	"sync"
@@ -146,8 +147,11 @@ func (c *Conversation) open(ctx context.Context) error {
 		spec.Harness = c.state.Harness
 	}
 	key := ""
-	if c.forked && spec.Session == "" {
-		key = c.state.Key
+	if spec.Session == "" {
+		key = spec.Key
+		if c.forked {
+			key = c.state.Key
+		}
 	}
 	c.mu.Unlock()
 	harness := ""
@@ -157,7 +161,16 @@ func (c *Conversation) open(ctx context.Context) error {
 	opts := MergeOptions(spec.Options, OpenOptions{Phone: spec.Phone, MCPConfig: spec.MCPConfig})
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
 		Harness: harness, Options: opts, Choices: spec.Choices}
-	if err := c.api.Open(ctx, open); err != nil {
+	err := c.api.Open(ctx, open)
+	if err != nil && key != "" && !c.forked && codeOf(err) == codeConversationGone {
+		// 按 key 接回的对话核心里已经没有了（还没发过消息就被收掉）：照新对话打开，以后重连也不再带这个 key
+		c.mu.Lock()
+		c.spec.Key = ""
+		c.mu.Unlock()
+		open.Key = ""
+		err = c.api.Open(ctx, open)
+	}
+	if err != nil {
 		return err
 	}
 	c.mu.Lock()
@@ -348,4 +361,16 @@ func (c *Conversation) Wait(ctx context.Context, done func(s State, list []items
 			return ctx.Err()
 		}
 	}
+}
+
+// codeConversationGone 是 conv.open 带的 key 指的对话已经不在核心里时应答的 code（docs/core.md「对话」）。
+const codeConversationGone = "conversation_gone"
+
+// codeOf 是核心应答出错带的 code（hostlink.ReplyError），别的错误为空。
+func codeOf(err error) string {
+	var coded interface{ Code() string }
+	if errors.As(err, &coded) {
+		return coded.Code()
+	}
+	return ""
 }

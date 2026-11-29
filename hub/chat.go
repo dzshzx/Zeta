@@ -140,6 +140,19 @@ func (h *Hub) NewChatIn(cwd string) {
 		chat.Spec{Cwd: cwd, Harness: harness, Options: h.options(x.ID, harness)}, true)
 }
 
+// ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），比如 Android 的
+// zeta-hub 子进程重启后接回重启前开着的新对话；核心里已经没有它时照新对话打开。cwd、harness 是它的工作目录与引擎，空时用设备的默认。
+func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
+	x, ok := h.Host(backend)
+	if !ok {
+		return
+	}
+	harness = hostlink.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
+	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
+	h.open(&Chat{Backend: backend, Session: hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness}},
+		chat.Spec{Key: key, Cwd: cwd, Harness: harness, Options: h.options(backend, harness)}, false)
+}
+
 // open 换成对话 c：关掉原来的，在后台连设备、打开，结果回主线程填进 c。checkCwd 时先看工作目录进不进得去。
 func (h *Hub) open(c *Chat, spec chat.Spec, checkCwd bool) {
 	h.CloseChat()

@@ -43,6 +43,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -464,6 +465,64 @@ class HubConversationBridgeTest {
             finishedCountBeforeKill,
             env.alerts.events.count { it.kind == "finished" },
         )
+    }
+
+    /**
+     * 子进程重启后的三种情形：在后台等确认的对话、还没有会话号的新对话、拿重启前的编号回答确认。 新进程里旧编号作废：后台对话的确认按会话号接回再答，新对话按核心 key 接回、接着能发消息。
+     */
+    @Test
+    fun restartKeepsBackgroundPromptAndUnnamedNewConversationUsable() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"tool":"Bash","input":{"command":"echo hi"},"result":"hi","ask":true},{"text":"已执行完毕","chunk":6,"delay":10}]}""",
+                    """{"steps":[{"text":"重启后接着用","chunk":6,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+
+        // 1. 对话 A 停在等确认上，然后开新对话 B，A 留在后台
+        hub.startNew()
+        val convA = hub.current
+        convA.send("请执行命令")
+        awaitMain(20_000L) { convA.pending is PermissionRequest && convA.sessionId != null }
+        val req = convA.pending as PermissionRequest
+        hub.startNew()
+        val convB = hub.current
+        assertNotSame(convA, convB)
+        env.bridge.flush()
+        awaitMain(15_000L) { convB.view.state.key.isNotEmpty() && convB.sessionId == null }
+
+        // 2. 杀掉子进程，等自动恢复
+        val recovered = CountDownLatch(1)
+        env.client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
+                    recovered.countDown()
+                }
+            },
+        )
+        val pid = checkNotNull(env.client.currentPid())
+        assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
+        assertTrue("kill -9 后应自动恢复", recovered.await(15, TimeUnit.SECONDS))
+        env.bridge.flush()
+
+        // 3. 回答 A 重启前弹出的确认：答到 A 上，A 接着跑完这一轮
+        val finishedBefore = env.alerts.events.count { it.kind == "finished" }
+        convA.reply(req, PermissionReply.Allow)
+        awaitMain(20_000L) {
+            env.alerts.events.drop(finishedBefore).any {
+                it.kind == "finished" && it.conversation === convA
+            }
+        }
+        assertSame("回答后台对话不得切走当前对话", convB, hub.current)
+
+        // 4. 新对话 B 接着能用：发消息有回答
+        convB.send("你好")
+        awaitMain(20_000L) {
+            convB.items.any { it is AnswerItem && it.text.contains("重启后接着用") } && !convB.busy
+        }
+        assertSame(convB, hub.current)
     }
 
     @Test

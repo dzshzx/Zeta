@@ -3,6 +3,7 @@ package hub
 import (
 	"encoding/json"
 	"slices"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -49,10 +50,13 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 	h.Start()
 
 	var localPinned, r1Pinned []string
+	var pinnedMu sync.Mutex // 迁移时各个键并发地发 sessions.pin
 	d.OnSessions = func(hostID string, c hubtest.Call) {
 		if c.Method != "sessions.pin" {
 			return
 		}
+		pinnedMu.Lock()
+		defer pinnedMu.Unlock()
 		var p struct {
 			Session string `json:"session"`
 		}
