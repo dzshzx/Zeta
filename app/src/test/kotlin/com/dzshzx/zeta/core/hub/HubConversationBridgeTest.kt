@@ -602,4 +602,29 @@ class HubConversationBridgeTest {
         env.bridge.flush()
         assertTrue("依赖 Debian 的对话应被收掉替换", hub.current !== viaDebian)
     }
+
+    private fun finishedOn(env: TestEnv, conv: Conversation): Int =
+        env.alerts.events.count { it.kind == "finished" && it.conversation === conv }
+
+    /** 恢复时中枢交来的快照格式不对：只记日志、请中枢整份重发，后面接回界面对话的步骤照做。 */
+    @Test
+    fun malformedRecoverySnapshotStillReopensCurrentConversation() {
+        val env = buildTestEnv(listOf("""{"steps":[{"text":"第一轮","chunk":6,"delay":10}]}"""))
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        conv.send("你好")
+        awaitMain(20_000L) { finishedOn(env, conv) == 1 && conv.sessionId != null }
+        assertNotNull(env.bridge.convIdOf(conv))
+
+        // ZetaHubClient 调观察者时吞掉异常：这里同样吞掉，看恢复做没做
+        val bad = buildJsonObject {
+            put("seq", 1)
+            put("chat", "不是对象")
+        }
+        runCatching { env.bridge.childObserver.onRecovered(0L, 1, bad) }
+        env.bridge.flush()
+        awaitMain(20_000L) { env.bridge.convIdOf(conv) != null }
+        assertSame(conv, hub.current)
+    }
 }
