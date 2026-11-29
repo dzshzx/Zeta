@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- 导入的 SSH 私钥密文与索引仅绑定本机 AndroidKeyStore，云备份与换机迁移一律排除 -->
+    <cloud-backup>
+        <exclude domain="file" path="ssh_keys" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="ssh_keys" />
+    </device-transfer>
+</data-extraction-rules>

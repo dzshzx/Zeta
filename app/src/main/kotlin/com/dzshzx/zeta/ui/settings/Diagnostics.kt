@@ -5,10 +5,12 @@ import android.net.Uri
 import android.os.Build
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.diag.DiagBundle
+import com.dzshzx.zeta.core.diag.DiagCore
 import com.dzshzx.zeta.core.diag.DiagEntries
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagScripts
@@ -16,6 +18,7 @@ import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.exitsWithin
+import com.dzshzx.zeta.core.openCore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.time.ZoneId
@@ -30,9 +33,9 @@ import kotlinx.coroutines.coroutineScope
 /** 诊断页上的一行：名字和值。 */
 internal data class InfoLine(val label: String, val value: String)
 
-/** 诊断页和诊断包要的数据：环境信息、权限状态、Claude Code 那边的日志、本应用的 logcat。 都会碰 root、Linux 环境或系统，在后台线程调用。 */
+/** 诊断页和诊断包要的数据：环境信息、权限状态、所选设备的核心日志（`diag.*`）、本应用的 logcat。在后台线程调用。 */
 internal object Diagnostics {
-    /** 进 Linux 环境查版本和日志文件；环境不可用时返回 null。 */
+    /** 进手机本机 Debian 环境查程序版本号；环境不可用时返回 null。 */
     fun probe(hub: ConversationHub): LinuxProbe? {
         val config = hub.settings.env ?: return null
         if (hub.environment.setup != SetupState.Ready) return null
@@ -48,21 +51,31 @@ internal object Diagnostics {
         return DiagScripts.parseProbe(result.stdout)
     }
 
-    /** 一个日志文件的最后 [DiagScripts.TAIL_BYTES] 字节；不在许可的位置或读不出来返回 null。 */
-    fun tail(hub: ConversationHub, file: LogFile): String? {
-        val config = hub.settings.env ?: return null
-        if (!DiagScripts.readable(file.path, config.home, AppVariant.current.linuxName)) return null
-        val result =
-            runCatching {
-                LinuxEnv.run(
-                    config,
-                    "exec tail -c ${DiagScripts.TAIL_BYTES} -- " + LinuxEnv.quote(file.path),
-                    timeoutMs = 30_000,
-                )
-            }
-                .getOrNull() ?: return null
-        return result.stdout.takeIf { result.exitCode == 0 }
+    /** 诊断页可供切换查看日志的设备列表（本机 + 全部已配置的远程主机）。 */
+    fun logBackends(hub: ConversationHub): List<String> =
+        listOf(Backends.LOCAL) + hub.settings.remoteHosts.map { it.id }
+
+    /** 诊断页默认选中哪台设备看日志：优先当前在用且可用的设备，否则第一台可用设备，否则当前设备。 */
+    fun defaultLogBackend(hub: ConversationHub): String {
+        if (hub.usable(hub.backend)) return hub.backend
+        return logBackends(hub).firstOrNull { hub.usable(it) } ?: hub.backend
     }
+
+    /** 经核心 `diag.files` 列出设备 [backend] 的可看日志文件。 */
+    fun files(hub: ConversationHub, backend: String): Result<List<LogFile>> {
+        if (!hub.usable(backend)) {
+            return Result.failure(
+                IllegalStateException(hub.unavailable(backend) ?: Strings.diagLinuxUnavailable()),
+            )
+        }
+        return runCatching { DiagCore.files(hub, backend) }
+    }
+
+    /** 经核心 `diag.tail` 读取设备 [backend] 上日志文件的最后 [DiagScripts.TAIL_BYTES] 字节（已脱敏）。 */
+    fun tail(hub: ConversationHub, backend: String, file: LogFile): String? = runCatching {
+        DiagCore.tail(hub, backend, file.path, redact = true)?.text
+    }
+        .getOrNull()
 
     /** 本进程的 logcat：`logcat -d` 按本进程的 pid 过滤，外加 crash 缓冲区（应用只读得到自己的）。 不用 `logcat -c`，不清别人的日志。 */
     fun logcat(): String {
@@ -165,40 +178,28 @@ internal object Diagnostics {
     ): List<PermissionItem> = PermissionHealth.items(snapshot, hub)
 
     /**
-     * 导出诊断包：环境与权限、运行日志、本应用的 logcat、Claude Code 那边的错误输出和调试日志（各取最后 64 KB）， 打码后打成一个 zip 写进
-     * [uri]（系统“保存到”给的位置）。返回包里有几个文件；失败抛异常。 [known] 是诊断页上已经查到的环境信息，有就不再进环境查一遍。logcat 和进 Linux
-     * 环境的几次查询同时跑。
+     * 导出诊断包：环境与权限、运行日志、本应用的 logcat、所选设备通过核心 `diag.*` 取回的日志文件（各取最后 64 KB）， 脱敏后打成一个 zip 写进
+     * [uri]。返回包里的文件数；失败抛异常。
      */
     suspend fun export(
         context: Context,
         hub: ConversationHub,
         uri: Uri,
-        known: LinuxProbe? = null,
+        backend: String = defaultLogBackend(hub),
+        knownProbe: LinuxProbe? = null,
+        knownFiles: List<LogFile>? = null,
     ): Int = coroutineScope {
         val logcat = async(Dispatchers.IO) { logcat() }
         val zone = ZoneId.systemDefault()
-        val probe = known ?: probe(hub)
+        val probe = knownProbe ?: probe(hub)
+        val logFiles = knownFiles ?: files(hub, backend).getOrNull()
         val snapshot = runCatching {
             PermissionHealth.snapshot(context.applicationContext)
         }
             .getOrNull()
-        val info = buildString {
-            append("Zeta 诊断包\n导出时间：")
-                .append(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(ZonedDateTime.now(zone)))
-                .append("\n\n")
-            append("[环境]\n")
-            environment(context, hub, probe, probing = false).forEach {
-                append(it.label).append("：").append(it.value).append('\n')
-            }
-            append("\n[权限]\n")
-            // 只写状态，不写说明：说明里有账号邮箱之类不必带出去的东西
-            permissions(context, hub, snapshot).forEach { item ->
-                append(item.title).append("：").append(item.value).append('\n')
-            }
-            if (probe == null) append("\n（Linux 环境不可用，没有 Claude Code 那边的日志）\n")
-        }
+        val info = buildExportInfo(context, hub, backend, probe, logFiles != null, snapshot, zone)
         val log = DiagLog.entries().joinToString("\n") { DiagEntries.format(it, zone) }
-        val tails = probe?.let { tails(hub, it.files) }.orEmpty()
+        val tails = logFiles?.let { tails(hub, backend, it) }.orEmpty()
         val files = DiagBundle.files(info, log, logcat.await(), tails)
         val stream =
             context.contentResolver.openOutputStream(uri, "wt")
@@ -213,22 +214,75 @@ internal object Diagnostics {
         files.size
     }
 
-    /** 一次进环境把这些文件的尾部都取回来。 */
-    private fun tails(hub: ConversationHub, files: List<LogFile>): Map<LogFile, String> {
-        val config = hub.settings.env ?: return emptyMap()
-        val readable = files.filter {
-            DiagScripts.readable(it.path, config.home, AppVariant.current.linuxName)
+    private fun buildExportInfo(
+        context: Context,
+        hub: ConversationHub,
+        backend: String,
+        probe: LinuxProbe?,
+        hasRemoteLogs: Boolean,
+        snapshot: PermissionSnapshot?,
+        zone: ZoneId,
+    ): String = buildString {
+        append("Zeta 诊断包\n导出时间：")
+            .append(DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(ZonedDateTime.now(zone)))
+            .append("\n日志设备：")
+            .append(hub.backendName(backend))
+            .append("\n\n[环境]\n")
+        environment(context, hub, probe, probing = false).forEach {
+            append(it.label).append("：").append(it.value).append('\n')
         }
-        if (readable.isEmpty()) return emptyMap()
-        val command =
-            "bash -c " +
-                LinuxEnv.quote(DiagScripts.TAILS) +
-                " zeta-diag " +
-                readable.joinToString(" ") { LinuxEnv.quote(it.path) }
-        val result =
-            runCatching { LinuxEnv.run(config, command, timeoutMs = 60_000) }.getOrNull()
-                ?: return emptyMap()
-        val texts = DiagScripts.parseTails(result.stdout)
-        return readable.mapNotNull { file -> texts[file.path]?.let { file to it } }.toMap()
+        if (hub.settings.remoteHosts.isNotEmpty()) {
+            append("\n[远程设备]\n")
+            hub.settings.remoteHosts.forEach { host ->
+                val state = if (host.connected) "已连接" else "已断开"
+                append(host.name)
+                    .append("：")
+                    .append(host.target)
+                    .append(" · ")
+                    .append(host.via.key)
+                    .append(" · ")
+                    .append(state)
+                    .append('\n')
+            }
+        }
+        append("\n[权限]\n")
+        // 只写状态，不写说明：说明里有账号邮箱之类不必带出去的东西
+        permissions(context, hub, snapshot).forEach { item ->
+            append(item.title).append("：").append(item.value).append('\n')
+        }
+        if (!hasRemoteLogs) {
+            append("\n（无法读取设备「").append(hub.backendName(backend)).append("」上的核心日志）\n")
+        }
+    }
+
+    /** 经核心 `diag.tail` 批量取回这些文件的尾部：有现成 serve 连接就复用，否则只建一条临时连接依次读完再关。 */
+    private fun tails(
+        hub: ConversationHub,
+        backend: String,
+        files: List<LogFile>,
+    ): Map<LogFile, String> {
+        if (files.isEmpty() || !hub.usable(backend)) return emptyMap()
+        val existing = hub.sessionList.connection(backend)
+        if (existing != null) return readTailsWith(existing, files)
+        val serve = runCatching { hub.openCore(backend) }.getOrNull() ?: return emptyMap()
+        return try {
+            readTailsWith(serve, files)
+        } finally {
+            serve.close()
+        }
+    }
+
+    private fun readTailsWith(
+        serve: com.dzshzx.zeta.core.HelperServe,
+        files: List<LogFile>,
+    ): Map<LogFile, String> {
+        val out = LinkedHashMap<LogFile, String>(files.size)
+        for (file in files) {
+            val text =
+                runCatching { DiagCore.tail(serve, file.path, redact = true)?.text }.getOrNull()
+                    ?: continue
+            out[file] = text
+        }
+        return out
     }
 }

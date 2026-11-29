@@ -200,7 +200,7 @@ class RemoteHostShots : ShotTest() {
         }
     }
 
-    /** 输入地址：有 Debian 时默认经 Debian，上面能换成直连。 */
+    /** 输入地址：默认 Zeta 直连，手机有 Debian 时上面能换成经 Debian。 */
     @Test
     fun addressDialog() {
         val hub = hub()

@@ -112,9 +112,9 @@ class ConversationHub(val platform: HubPlatform) {
         }
     }
 
-    /** 加远程主机时默认的连法：手机 Debian 就绪就经它的 OpenSSH（用那边 ~/.ssh 现成的密钥和配置，不用往主机上另加公钥）， 否则 Zeta 直连。可观察。 */
+    /** 加远程主机时默认的连法：统一默认 Zeta 直连（已有主机保持原连法不动）。 */
     val defaultVia: RemoteHost.Via
-        get() = if (usable(Backends.LOCAL)) RemoteHost.Via.Debian else RemoteHost.Via.Direct
+        get() = RemoteHost.Via.Direct
 
     /** 远程主机 [id] 上有对话在进行：在回答、等你确认，或还有后台任务在跑。这时不改它的连法（[changeVia]）。 */
     fun hostWorking(id: String): Boolean = liveConversations.any { it.backend == id && it.active }
@@ -150,14 +150,13 @@ class ConversationHub(val platform: HubPlatform) {
         return true
     }
 
-    /** 修改直连远程主机 [id] 使用的登录密钥（null 或空串为自动）。在主线程上调用。 */
+    /** 修改直连远程主机 [id] 使用的登录密钥（null 或空串为自动）。只更新该字段，不动在跑或刚发起的对话。在主线程上调用。 */
     fun setHostKey(id: String, key: String?) {
         val clean = key?.trim()?.ifEmpty { null }
         val host = remoteHost(id) ?: return
         if (host.via != RemoteHost.Via.Direct || host.key == clean) return
-        updateRemoteHosts(
-            settings.remoteHosts.map { if (it.id == id) it.copy(key = clean) else it },
-        )
+        settings.remoteHosts =
+            settings.remoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
     }
 
     /** 返回当前绑定了指定导入密钥 [keyId] 的远程设备列表。 */
@@ -452,7 +451,7 @@ class ConversationHub(val platform: HubPlatform) {
      */
     fun renewBlank() {
         val old = current
-        if (old.items.isNotEmpty() || old.sessionId != null) return
+        if (!old.notStarted) return
         replaceCurrent(blank().also { if (it.backend == old.backend) it.takeChoicesFrom(old) })
     }
 

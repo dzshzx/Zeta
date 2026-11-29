@@ -8961,7 +8961,7 @@ object Strings {
     fun setupToolPermNoToolsWarning(): String = catalog.say("setupToolPermNoToolsWarning")
 
     /**
-     * 「支持两种连接方式：经手机 Debian 连接时，使用 Debian 中 ~/.ssh 的密钥与配置（支持别名和跳板机），无需向远程设备添加公钥，但每条命令会增加约 50 毫秒延迟，手机上也会多出两个 ssh 进程；Zeta 直连不依赖 root 与 Debian，开销更小，但需先将下方公钥添加到远程设备。手机已有 Debian 时默认经 Debian 连接，添加后可在设备页修改。远程设备须为 arm64 或 x86-64 的 Linux 并已安装 Claude Code。对话由远程设备托管，手机断网或 Zeta 关闭时仍会继续运行完成，重新连接后可继续查看。」
+     * 「支持两种连接方式：Zeta 直连不依赖 root 与 Debian，开销更小（默认连接方式），使用已导入私钥或将下方公钥添加到远程设备即可连接；经手机 Debian 连接时，使用 Debian 中 ~/.ssh 的密钥与配置（支持别名和跳板机），但每条命令会增加约 50 毫秒延迟，手机上也会多出两个 ssh 进程。添加后可在设备页修改连接方式。远程设备须为 arm64 或 x86-64 的 Linux 并已安装 Claude Code。对话由远程设备托管，手机断网或 Zeta 关闭时仍会继续运行完成，重新连接后可继续查看。」
      *
      * 添加远程设备页「加设备」一组下面的说明（手机上有 Debian 时）：两种连法各要什么，那台设备要什么。
      */
@@ -9143,7 +9143,7 @@ object Strings {
     fun setupRemoteDebianNotReady(): String = catalog.say("setupRemoteDebianNotReady")
 
     /**
-     * 「列出手机 Debian 中 ~/.ssh/config 与 config.local 的 Host 条目，不含通配符项及已添加的主机。选择一台后将经 Debian 的 OpenSSH 测试连接，连接成功才会添加。」
+     * 「列出手机 Debian 中 ~/.ssh/config（含 Include 文件）的 Host 条目，不含通配符项及已添加的主机。选择一台后将优先解析其密钥与 known_hosts 建立 Zeta 直连，必要时可改由 Debian 连接。」
      *
      * 从 ~/.ssh/config 选主机那一页的说明。
      */
@@ -13749,25 +13749,39 @@ object Strings {
     fun diagStderrEmptyHint(): String = catalog.say("diagStderrEmptyHint")
 
     /**
-     * 「Claude Code 调试日志」
+     * 「CLI 调试日志」
      *
-     * 诊断页一组的标题：~/.claude/debug 下的文件。
+     * 诊断页一组的标题：~/.claude/debug 与 ~/.gemini/antigravity-cli/log 下的调试日志。
      */
     fun diagDebugTitle(): String = catalog.say("diagDebugTitle")
 
     /**
-     * 「{count, plural, other {仅在 Claude Code 开启调试时写入，只列出最近 {count} 个。}}」
+     * 「{count, plural, other {包含 Claude Code 调试日志与 Antigravity 运行日志，各类只列出最近 {count} 个。}}」
      *
-     * 「Claude Code 调试日志」一组下面的说明。
+     * 「CLI 调试日志」一组下面的说明。
      */
     fun diagDebugFooter(count: Int): String = catalog.say("diagDebugFooter", mapOf("count" to count))
 
     /**
      * 「暂无调试日志」
      *
-     * 「Claude Code 调试日志」一组没有文件时那一行。
+     * 「CLI 调试日志」一组没有文件时那一行。
      */
     fun diagDebugEmpty(): String = catalog.say("diagDebugEmpty")
+
+    /**
+     * 「日志设备」
+     *
+     * 诊断页选择查看哪台设备核心日志的下拉项标题。
+     */
+    fun diagLogDevice(): String = catalog.say("diagLogDevice")
+
+    /**
+     * 「无法读取日志」
+     *
+     * 诊断页所选设备不可用或核心 diag.files 调用失败时的空态标题。
+     */
+    fun diagLogsUnavailable(): String = catalog.say("diagLogsUnavailable")
 
     /**
      * 「将上述日志与本应用的 logcat 打包为 zip。Token、密码等敏感值会自动脱敏。」
@@ -16743,20 +16757,6 @@ object Strings {
      * 存储页清理 Antigravity 孤立数据确认框的「什么不删」。
      */
     fun coreStorageAgyOrphanKept(): String = catalog.say("coreStorageAgyOrphanKept")
-
-    /**
-     * 「Antigravity 日志」
-     *
-     * 诊断页 Antigravity 运行日志分组标题和日志类别名。
-     */
-    fun diagLogAgy(): String = catalog.say("diagLogAgy")
-
-    /**
-     * 「还没有 Antigravity 日志」
-     *
-     * 诊断页 Antigravity 日志目录为空时的提示。
-     */
-    fun diagAgyEmpty(): String = catalog.say("diagAgyEmpty")
 
     /**
      * 「Antigravity 高级设置」
