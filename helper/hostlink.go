@@ -6,7 +6,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/host"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -50,9 +49,6 @@ func prepareHostLaunch(e *env, o conv.StartOptions) ([]string, map[string]string
 		if env[k] == "" {
 			env[k] = v
 		}
-	}
-	if v := claudecfg.AgyCompactOverrideEnv(e.home); v != "" && env["AGY_CLI_AUTO_COMPACT_OVERRIDE"] == "" {
-		env["AGY_CLI_AUTO_COMPACT_OVERRIDE"] = v
 	}
 	return o.Args, env
 }

@@ -3,11 +3,9 @@ package claudecfg
 import (
 	"cmp"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -80,7 +78,6 @@ func agyDefaultsOf(s *object) Defaults {
 
 func (st *Store) agyDefaults(s *object) Defaults {
 	d := agyDefaultsOf(s)
-	d.CompactWindow = readAgyCompactWindow(st.home)
 	if d.Model == "" {
 		return d
 	}
@@ -93,87 +90,6 @@ func (st *Store) agyDefaults(s *object) Defaults {
 		d.Effort = effort
 	}
 	return d
-}
-
-// agyCompactOverrideState 保存 Zeta 为 Antigravity 维护的启动环境变量覆盖（不写入 ~/.gemini/antigravity-cli/settings.json）。
-type agyCompactOverrideState struct {
-	AutoCompactOverride int64 `json:"autoCompactOverride,omitempty"`
-}
-
-func agyCompactOverridePath(home string) string {
-	return resolve(home, ".local/state/zeta-agy-config.json")
-}
-
-func readAgyCompactWindow(home string) int64 {
-	data, err := os.ReadFile(agyCompactOverridePath(home))
-	if err != nil {
-		return 0
-	}
-	var state agyCompactOverrideState
-	if json.Unmarshal(data, &state) != nil || state.AutoCompactOverride < MinCompactWindow {
-		return 0
-	}
-	return state.AutoCompactOverride
-}
-
-// AgyCompactOverrideEnv 返回应注入给 agy 进程的 AGY_CLI_AUTO_COMPACT_OVERRIDE 值；未设置时返回空串，沿用主机环境或服务端默认。
-func AgyCompactOverrideEnv(home string) string {
-	v := readAgyCompactWindow(home)
-	if v < MinCompactWindow {
-		return ""
-	}
-	return strconv.FormatInt(v, 10)
-}
-
-func writeAgyCompactWindow(home string, tokens int64) error {
-	path := agyCompactOverridePath(home)
-	if tokens == 0 {
-		err := os.Remove(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		return err
-	}
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	raw, err := json.MarshalIndent(agyCompactOverrideState{AutoCompactOverride: tokens}, "", "  ")
-	if err != nil {
-		return err
-	}
-	raw = append(raw, '\n')
-	tmp, err := os.CreateTemp(dir, ".zeta-agy-config-*.tmp")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	if _, err := tmp.Write(raw); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
-}
-
-func (st *Store) setAgyCompactWindow(tokens int64) (Defaults, error) {
-	if err := writeAgyCompactWindow(st.home, tokens); err != nil {
-		return Defaults{}, err
-	}
-	return st.Defaults()
 }
 
 // setAgyDefaultModel 设 Antigravity 默认模型；空串清除 model 键，非空时只写原生展示名到 settings.json 的 model 键。

@@ -87,7 +87,7 @@ private struct DefaultsSection: View {
                     Text("沿用模型默认窗口").tag(Int64(0))
                     ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
                 }
-                .disabled(store.working)
+                .disabled(store.working || store.isAgy)
             } else if store.defaultsProblem.isEmpty {
                 LoadingRow()
             } else {
