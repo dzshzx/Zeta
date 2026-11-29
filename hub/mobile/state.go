@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -115,6 +116,18 @@ type Chat struct {
 	Handing        bool                    `json:"handing"`
 	HandoffProblem string                  `json:"handoff_problem"`
 	AutoImages     bool                    `json:"auto_images"`
+	// 以下可选字段供 Android 端直接投射到现有 Conversation 状态（零值省略，保持 iOS 协议与契约样例兼容）。
+	Key              string             `json:"key,omitempty"`
+	LoadingHistory   bool               `json:"loading_history,omitempty"`
+	ChosenModel      string             `json:"chosen_model,omitempty"`
+	ModelFromSession bool               `json:"model_from_session,omitempty"`
+	ConvMode         *chat.Mode         `json:"conv_mode,omitempty"`
+	Commands         []chat.Command     `json:"commands,omitempty"`
+	Models           []chat.ModelOption `json:"models,omitempty"`
+	RawUsage         *usage.Usage       `json:"raw_usage,omitempty"`
+	LastActivity     int64              `json:"last_activity,omitempty"`
+	RawQueued        []coreapi.Message  `json:"raw_queued,omitempty"`
+	Recalled         *coreapi.Message   `json:"recalled,omitempty"`
 }
 
 func (c *Core) state() State {
@@ -222,6 +235,7 @@ func (c *Core) chatState(locale string) *Chat {
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
+	fillAndroidChatFields(out, s)
 	if s.Prompts != nil {
 		out.Prompts = promptsSaid(s.Prompts, locale)
 	}
@@ -230,6 +244,41 @@ func (c *Core) chatState(locale string) *Chat {
 		out.Items = append(out.Items, change)
 	}
 	return out
+}
+
+func fillAndroidChatFields(out *Chat, s chat.State) {
+	out.Key = s.Key
+	out.LoadingHistory = s.LoadingHistory
+	if s.Model != nil {
+		out.ChosenModel = *s.Model
+	} else if out.Session != "" {
+		out.ModelFromSession = true
+	}
+	if s.Mode.User != "" || s.Mode.Process != "" {
+		m := s.Mode
+		out.ConvMode = &m
+	}
+	if len(s.Commands) > 0 {
+		out.Commands = s.Commands
+	}
+	if len(s.Models) > 0 {
+		out.Models = s.Models
+	}
+	if hasUsageData(s.Usage) {
+		u := s.Usage
+		out.RawUsage = &u
+	}
+	out.LastActivity = s.LastActivity
+	if len(s.Queued) > 0 {
+		out.RawQueued = s.Queued
+	}
+	out.Recalled = s.Recalled
+}
+
+func hasUsageData(u usage.Usage) bool {
+	return u.ContextTokens != nil || u.ContextWindow != nil || u.Model != "" ||
+		len(u.Turns) > 0 || u.Compactions > 0 || u.AppliedEffort != "" ||
+		u.Total.Total() > 0 || u.Total.Input > 0 || u.Total.Output > 0 || u.TotalCost != nil
 }
 
 // said 把条目里核心按种类码写的字（提示、工具结果）换成界面语言说的，Swift 一侧只管显示 text、result。改的是副本。

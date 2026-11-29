@@ -15,6 +15,9 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.get
+import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
+import com.dzshzx.zeta.core.hub.HubUnattendedSpec
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -231,6 +234,11 @@ object ScheduleRunner {
             spec.prompt.trim().let {
                 if (conversation.isProcessAlive) it + "\n\n[Zeta] " + spec.hint else it
             }
+        val bridge = hub.conversationBridge
+        if (bridge != null) {
+            launchViaHubBridge(bridge, hub, records, spec, manual, now, conversation, fresh, prompt)
+            return
+        }
         conversation.preset(model = spec.model, effort = null, hint = spec.hint)
         DiagLog.info(
             DiagTopic.Schedule,
@@ -273,6 +281,76 @@ object ScheduleRunner {
             it.copy(lastRun = TaskRun(now, RunOutcome.Running, conversation.sessionId, "", manual))
         }
         poll()
+    }
+
+    private fun launchViaHubBridge(
+        bridge: ConversationHubBridge,
+        hub: ConversationHub,
+        records: RunRecords,
+        spec: RunSpec,
+        manual: Boolean,
+        now: Long,
+        conversation: Conversation,
+        fresh: Boolean,
+        prompt: String,
+    ) {
+        val app = hub.context
+        DiagLog.info(
+            DiagTopic.Schedule,
+            "开始跑后台任务（${records.kind}）：${spec.name}" +
+                (if (manual) "（手动）" else "") +
+                if (fresh) "，新对话" else "，接着原对话",
+        )
+        val run =
+            Run(
+                hub,
+                records,
+                spec.id,
+                conversation,
+                prompt,
+                now,
+                manual,
+                spec.newSession,
+                fresh,
+                UnattendedRun(spec.onlyOnChange),
+            )
+        runs[run.key] = run
+        val adopt = hub.findConversation(conversation.openKey) == null
+        conversation.unattended = run.scope
+        if (adopt) {
+            hub.park(conversation)
+            hub.onActivityChanged()
+        }
+        records.update(app, spec.id) {
+            it.copy(lastRun = TaskRun(now, RunOutcome.Running, conversation.sessionId, "", manual))
+        }
+        val bgSpec =
+            HubBackgroundSendSpec(
+                backend = spec.backend,
+                cwd = conversation.cwd,
+                sessionId = conversation.sessionId.orEmpty(),
+                title = spec.name,
+                harness = conversation.harness,
+                model = spec.model.orEmpty(),
+                hint = spec.hint,
+                text = prompt,
+                mode = spec.permissionMode,
+                rules = ScheduleTools.unattendedRules,
+                unattended =
+                    HubUnattendedSpec(
+                        runId = run.key,
+                        name = spec.name,
+                        source = records.kind,
+                        onlyOnChange = spec.onlyOnChange,
+                    ),
+            )
+        bridge.openBackgroundAndSend(conversation, bgSpec) { _, error ->
+            if (error != null) {
+                finish(run)
+            } else {
+                poll()
+            }
+        }
     }
 
     private fun skip(app: Application, records: RunRecords, id: String, reason: String): String {

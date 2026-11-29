@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"slices"
@@ -48,6 +49,23 @@ type (
 		File string `json:"file"`
 		Ref  string `json:"ref"`
 		URL  string `json:"url"`
+	}
+	chatImageParam struct {
+		MediaType string `json:"media_type"`
+		Data      []byte `json:"data"`
+		Original  string `json:"original,omitempty"`
+	}
+	chatSendParams struct {
+		Text   string           `json:"text"`
+		Images []chatImageParam `json:"images,omitempty"`
+		Files  []string         `json:"files,omitempty"`
+		Mode   string           `json:"mode,omitempty"`
+		Rules  json.RawMessage  `json:"rules,omitempty"`
+	}
+	chatPresetParams struct {
+		Model  string `json:"model,omitempty"`
+		Effort string `json:"effort,omitempty"`
+		Hint   string `json:"hint,omitempty"`
 	}
 )
 
@@ -129,6 +147,38 @@ func init() {
 	})
 	blocking("image", func(c *Core, p imageParams) (any, error) {
 		return c.loadImage(p)
+	})
+	inChat("chat.send", func(p chatSendParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+		imgs := p.outgoingImages()
+		return func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.Send(ctx, coreapi.Outgoing{
+				Text:   p.Text,
+				Images: imgs,
+				Files:  p.Files,
+				Mode:   p.Mode,
+				Rules:  p.Rules,
+			})
+		}, nil
+	})
+	inChat("chat.prepare", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil
+	})
+	inChat("chat.end", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.End(ctx) }, nil
+	})
+	inChat("chat.preset", func(p chatPresetParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error {
+			return conv.Preset(ctx, p.Model, p.Effort, p.Hint)
+		}, nil
+	})
+	blocking("chat.take_recalled", func(c *Core, _ none) (any, error) {
+		conv, err := c.chatConv()
+		if err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
+		defer cancel()
+		return conv.TakeRecalled(ctx)
 	})
 }
 
@@ -213,6 +263,24 @@ func (p roundParams) pictures() []coreapi.Image {
 		if kind := http.DetectContentType(im.Data); strings.HasPrefix(kind, "image/") {
 			out = append(out, coreapi.Image{MediaType: kind, Data: im.Data, Original: im.Original})
 		}
+	}
+	return out
+}
+
+func (p chatSendParams) outgoingImages() []coreapi.Image {
+	if len(p.Images) == 0 {
+		return nil
+	}
+	out := make([]coreapi.Image, 0, len(p.Images))
+	for _, im := range p.Images {
+		if len(im.Data) == 0 {
+			continue
+		}
+		kind := im.MediaType
+		if kind == "" {
+			kind = http.DetectContentType(im.Data)
+		}
+		out = append(out, coreapi.Image{MediaType: kind, Data: im.Data, Original: im.Original})
 	}
 	return out
 }

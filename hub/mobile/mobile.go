@@ -391,6 +391,13 @@ type (
 	openParams struct {
 		Backend string `json:"backend"`
 		ID      string `json:"id"`
+		File    string `json:"file,omitempty"`
+		Cwd     string `json:"cwd,omitempty"`
+		Title   string `json:"title,omitempty"`
+		Harness string `json:"harness,omitempty"`
+	}
+	earlierParams struct {
+		Rest bool `json:"rest,omitempty"`
 	}
 	textParams struct {
 		Text string `json:"text"`
@@ -456,13 +463,29 @@ func init() {
 			if _, known := c.hub.Host(p.Backend); !known || p.ID == "" {
 				return nil, locales.Err(locales.MobileSessionGone)
 			}
-			s = hostlink.Session{Backend: p.Backend, ID: p.ID}
+			s = hostlink.Session{
+				Backend: p.Backend,
+				ID:      p.ID,
+				File:    p.File,
+				Cwd:     p.Cwd,
+				Title:   p.Title,
+				Harness: p.Harness,
+			}
 		}
 		c.hub.OpenSession(s)
 		return ok, nil
 	})
 	onLoop("new", func(c *Core, p openParams) (any, error) {
-		c.hub.NewChatOn(p.Backend)
+		if p.Cwd != "" {
+			if p.Backend != "" && p.Backend != c.hub.Backend() {
+				c.hub.NewChatOn(p.Backend)
+			}
+			c.hub.NewChatIn(p.Cwd)
+		} else if p.Backend != "" {
+			c.hub.NewChatOn(p.Backend)
+		} else {
+			c.hub.NewChat()
+		}
 		return ok, nil
 	})
 	onLoop("close", func(c *Core, _ none) (any, error) {
@@ -479,8 +502,8 @@ func init() {
 		}
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Answer(ctx, p.RequestID, r) }, nil
 	})
-	inChat("earlier", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error { return conv.LoadEarlier(ctx, false) }, nil
+	inChat("earlier", func(p earlierParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.LoadEarlier(ctx, p.Rest) }, nil
 	})
 }
 

@@ -120,6 +120,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             read = { SharedFolders.decode(getString("sharedFolders", null)) },
             write = { putString("sharedFolders", SharedFolders.encode(it)) },
             onChange = { SharedFolders.current = it },
+            hubKey = "sharedFolders",
         )
 
     /** Linux 环境和默认工作目录；还没识别出环境时为 null。 */
@@ -150,6 +151,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
                         .putString("cwd", value.defaultCwd)
                 }
             },
+            hubKey = "localEnv",
         )
 
     /**
@@ -183,7 +185,12 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         )
 
     /** 把手机工具（读屏、点按、Android 侧命令）交给 Claude。只影响之后新开的 Claude Code 进程；已经开着的对话下次重启进程时生效。 */
-    var phoneTools: Boolean by pref("phoneTools", true)
+    var phoneTools: Boolean by
+        pref(
+            read = { getBoolean("phoneTools", true) },
+            write = { putBoolean("phoneTools", it) },
+            hubKey = "phoneTools",
+        )
 
     /** 手机工具当作“主屏”的屏幕编号。平时是 0；调试时可以指到一块虚拟屏上，免得测试打扰用手机的人。界面里没有入口，每次现读。 */
     val phoneDisplay: Int

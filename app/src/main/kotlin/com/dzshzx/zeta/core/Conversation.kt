@@ -14,6 +14,9 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvTurn
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.CoreConversation
+import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.HubBackgroundInfo
+import com.dzshzx.zeta.core.hub.HubChatState
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
 import java.util.UUID
@@ -126,8 +129,20 @@ class Conversation(
     val occupant: Occupant?
         get() = state.occupant
 
-    /** 把会话接过来（「别处运行」卡片的「接管」），经这个对话的 conv.handoff。 */
-    val handoff = SessionHandoff { core }
+    /** 把会话接过来（「别处运行」卡片的「接管」），经这个对话的 conv.handoff 或中枢桥。 */
+    val handoff =
+        SessionHandoff(
+            core = { core },
+            onHubHandOver =
+                if (hub.conversationBridge != null) {
+                    { hubBridge?.handOver(this) }
+                } else {
+                    null
+                },
+        )
+
+    private val hubBridge: ConversationHubBridge?
+        get() = hub.conversationBridge
 
     /** 请求没成的提示（核心没收到，所以不在核心的条目里），接在条目后面。 */
     private var localNotices by mutableStateOf<List<NoticeItem>>(emptyList())
@@ -327,9 +342,12 @@ class Conversation(
     private val drainScheduled = AtomicBoolean(false)
 
     /** 分支：原对话那边 fork 出来的核心对话（建好就开始 fork，原对话随后被放开也不碍事）。 */
-    private val forked: CompletableFuture<CoreConversation>? = fork?.let {
-        it.source.forkFor(this, it.last)
-    }
+    private val forked: CompletableFuture<CoreConversation>? =
+        if (hub.conversationBridge == null) {
+            fork?.let { it.source.forkFor(this, it.last) }
+        } else {
+            null
+        }
 
     // ---- 打开、放开
 
@@ -434,6 +452,10 @@ class Conversation(
      */
     fun prepare() {
         if (blockedByExternal) return
+        hubBridge?.let {
+            it.prepare(this)
+            return
+        }
         call(failed = {}) {
             syncOptions(it)
             it.prepare()
@@ -455,7 +477,24 @@ class Conversation(
     /** 这边不再拿着核心里的对话（conv.close）：闲着收掉、切走、换连法、换环境时。核心那边没人拿着、闲下来后断开进程。 */
     fun leave() = release(end = false)
 
+    private fun releaseViaHub(bridge: ConversationHubBridge, end: Boolean) {
+        if (released) return
+        released = true
+        subagents = emptyMap()
+        phoneSession?.detach()
+        when {
+            this !== hub.current -> bridge.leaveBackground(this)
+            end -> bridge.endCurrent()
+            else -> bridge.closeCurrent()
+        }
+        hub.onActivityChanged()
+    }
+
     private fun release(end: Boolean) {
+        hubBridge?.let {
+            releaseViaHub(it, end)
+            return
+        }
         if (released || (!everOpened && !opening && core == null)) {
             // 手上没有核心里的那份（闲着放开过，或还没打开过），那台主机上这个会话的进程却可能还在：放开后进程闲着等闲置超时
             // （可设到一小时）才收。结束要结束的是会话，照样请核心结束它（sessions.end），排在 [shutdown] 之后要做的事前面
@@ -551,6 +590,24 @@ class Conversation(
         sending = true
         hub.onActivityChanged()
         val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
+        hubBridge?.let { bridge ->
+            bridge.send(
+                conversation = this,
+                text = text,
+                images = images,
+                files = files,
+                mode = mode,
+                rules = rules,
+                onFailed = { reason ->
+                    sending = false
+                    putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
+                    notice(Strings.coreConvNotSent(reason))
+                    hub.onActivityChanged()
+                },
+                onDone = { sending = false },
+            )
+            return
+        }
         call(
             failed = { e ->
                 sending = false
@@ -586,6 +643,11 @@ class Conversation(
             return it
         }
         if (state.recalled == null) return null
+        hubBridge?.let { bridge ->
+            return withContext(Dispatchers.IO) {
+                runCatching { bridge.takeRecalled(this@Conversation) }.getOrNull()?.let(::queuedOf)
+            }
+        }
         val target = core ?: return null
         return withContext(Dispatchers.IO) {
             runCatching { target.takeRecalled() }.getOrNull()?.let(::queuedOf)
@@ -613,19 +675,40 @@ class Conversation(
 
     /** 停止：排队的消息一并撤回放回输入框，打断当前这一轮，等着的确认和手机操作一并作废（都由核心做）。 */
     fun interrupt() {
+        hubBridge?.let {
+            it.interrupt(this)
+            return
+        }
         if (core != null) call { it.interrupt() }
     }
 
     /** 立即插话，同终端里排队提示上的 send now。 */
     fun steerNow() {
-        if (busy && queued.isNotEmpty() && !steering) call { it.steer() }
+        if (!busy || queued.isEmpty() || steering) return
+        hubBridge?.let {
+            it.steer(this)
+            return
+        }
+        call { it.steer() }
     }
 
     /** 撤回一条排队消息；[recall] 时放回输入框，否则直接丢掉。 */
-    fun cancelQueued(uuid: String, recall: Boolean) = call { it.cancel(uuid, recall) }
+    fun cancelQueued(uuid: String, recall: Boolean) {
+        hubBridge?.let {
+            it.cancelQueued(this, uuid, recall)
+            return
+        }
+        call { it.cancel(uuid, recall) }
+    }
 
     /** 一键压缩：和在输入框里发 /compact 一样，只是聊天里不留这条命令。 */
-    fun compact() = call { it.compact() }
+    fun compact() {
+        hubBridge?.let {
+            it.compact(this)
+            return
+        }
+        call { it.compact() }
+    }
 
     // ---- 编辑、重新生成、删除、还原代码
 
@@ -638,14 +721,28 @@ class Conversation(
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
         val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
+        hubBridge?.let {
+            it.rewrite(this, target.id, text, images, files)
+            return
+        }
         call { it.rewrite(target.id, text, images, files) }
     }
 
     /** 删除 [target] 开始的这一轮和之后的内容（只剪不发）。 */
-    fun dropFrom(target: UserItem) = call { it.drop(target.id) }
+    fun dropFrom(target: UserItem) {
+        hubBridge?.let {
+            it.drop(this, target.id)
+            return
+        }
+        call { it.drop(target.id) }
+    }
 
     /** 还原 [target] 之前的代码会动到哪些文件（只看不改），结果交给 [onResult]（主线程）；没有可还原的、现在不能还原时给 null。 */
     fun previewCodeRewind(target: UserItem, onResult: (CodeRewind.Changes?) -> Unit) {
+        hubBridge?.let {
+            it.codeChanges(this, target.id, onResult)
+            return
+        }
         var changes: CodeRewind.Changes? = null
         call(failed = { onResult(null) }, done = { onResult(changes) }) {
             changes = it.codeChanges(target.id)
@@ -653,16 +750,26 @@ class Conversation(
     }
 
     /** 把文件改回 [target] 这条消息之前的样子（TUI /rewind 的 “Restore code”）；[drop] 时还原成了接着删这一轮。结果以列表里的提示告知。 */
-    fun restoreCode(target: UserItem, drop: Boolean = false) = call {
-        it.restoreCode(target.id, drop)
+    fun restoreCode(target: UserItem, drop: Boolean = false) {
+        hubBridge?.let {
+            it.restoreCode(this, target.id, drop)
+            return
+        }
+        call { it.restoreCode(target.id, drop) }
     }
 
     /**
      * 重新生成：照 [target] 原样重发（resend：文字、图片、附件路径都由核心从那条消息取，图从会话记录里取回），丢掉它之后的内容。 [withCode]
      * 时先把文件改回这条消息之前，还原成了才剪、才发；没还原成时不剪。结果以列表里的提示告知。
      */
-    fun regenerate(target: UserItem, withCode: Boolean = false) = call {
-        if (withCode) it.restoreCode(target.id, resend = true) else it.resend(target.id)
+    fun regenerate(target: UserItem, withCode: Boolean = false) {
+        hubBridge?.let {
+            it.regenerate(this, target.id, withCode)
+            return
+        }
+        call {
+            if (withCode) it.restoreCode(target.id, resend = true) else it.resend(target.id)
+        }
     }
 
     // ---- 模型、思考强度、权限模式
@@ -694,7 +801,12 @@ class Conversation(
         initialHarness = normalized
         hub.refreshClaudeDefaults(backend, normalized)
         hub.ensureModelSource(backend, normalized)
-        choose(choices.copy(harness = normalized, model = "")) { it.setHarness(normalized) }
+        choices = choices.copy(harness = normalized, model = "")
+        hubBridge?.let {
+            it.setHarness(this, normalized)
+            return
+        }
+        choose(choices) { it.setHarness(normalized) }
     }
 
     /** 新对话的启动项 `--agent`（两种工具都有）；没设时为空。 */
@@ -719,10 +831,16 @@ class Conversation(
      * 设新对话的启动项（对话开始前才行，之后核心答 errLaunchLocked，原因提示在列表末尾）。[sandbox] 只有 Antigravity 有，Claude Code 对话传
      * null，不发 conv.set_sandbox。
      */
-    fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) = call {
-        it.setAgent(agent)
-        it.setExtraDirs(dirs)
-        if (sandbox != null) it.setSandbox(sandbox)
+    fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
+        hubBridge?.let {
+            it.setLaunchOptions(this, agent, dirs, sandbox)
+            return
+        }
+        call {
+            it.setAgent(agent)
+            it.setExtraDirs(dirs)
+            if (sandbox != null) it.setSandbox(sandbox)
+        }
     }
 
     /**
@@ -749,12 +867,22 @@ class Conversation(
         }
     }
 
-    fun readArtifact(name: String): com.dzshzx.zeta.core.conv.ArtifactContent? =
-        core?.readArtifact(name)
+    fun readArtifact(name: String): com.dzshzx.zeta.core.conv.ArtifactContent? {
+        hubBridge?.let {
+            return it.readArtifact(this, name)
+        }
+        return core?.readArtifact(name)
+    }
 
     /** 用户在这个对话里选了模型（[value] 是选择器里的值，null 或 "default" 是默认模型），只管这个对话。 */
-    fun chooseModel(value: String?) =
-        choose(choices.copy(model = value.orEmpty())) { it.setModel(value) }
+    fun chooseModel(value: String?) {
+        choices = choices.copy(model = value.orEmpty())
+        hubBridge?.let {
+            it.setModel(this, value)
+            return
+        }
+        choose(choices) { it.setModel(value) }
+    }
 
     internal fun selectedModelForMenu(): String? =
         model
@@ -772,30 +900,49 @@ class Conversation(
     }
 
     /** 思考强度：只管这个对话，null 回到 Claude Code 自己的设置。 */
-    fun chooseEffort(value: String?) =
-        choose(choices.copy(effort = value.orEmpty())) { it.setEffort(value) }
+    fun chooseEffort(value: String?) {
+        choices = choices.copy(effort = value.orEmpty())
+        hubBridge?.let {
+            it.setEffort(this, value)
+            return
+        }
+        choose(choices) { it.setEffort(value) }
+    }
 
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
-    fun choosePermissionMode(value: String) =
-        choose(choices.copy(mode = value)) { it.setMode(value) }
+    fun choosePermissionMode(value: String) {
+        choices = choices.copy(mode = value)
+        hubBridge?.let {
+            it.setMode(this, value)
+            return
+        }
+        choose(choices) { it.setMode(value) }
+    }
 
     /** 定时任务、数字助理给这个对话定的模型和思考强度：只改这个对话；null 的那项照旧。[hint] 追加进系统提示，下次起进程时生效。 */
-    fun preset(model: String?, effort: String?, hint: String? = null) =
-        choose(
+    fun preset(model: String?, effort: String?, hint: String? = null) {
+        choices =
             choices.copy(
                 model = model ?: choices.model,
                 effort = effort ?: choices.effort,
                 hint = hint.orEmpty(),
-            ),
-        ) {
-            it.preset(model, effort, hint)
+            )
+        hubBridge?.let {
+            it.preset(this, model, effort, hint)
+            return
         }
+        choose(choices) { it.preset(model, effort, hint) }
+    }
 
     // ---- 回应确认、提问、MCP 表单
 
     /** 回应一次工具确认、计划审批或提问。 */
-    fun reply(request: PermissionRequest, reply: PermissionReply) = call {
-        it.answer(request.requestId, reply)
+    fun reply(request: PermissionRequest, reply: PermissionReply) {
+        hubBridge?.let {
+            it.answer(this, request.requestId, reply)
+            return
+        }
+        call { it.answer(request.requestId, reply) }
     }
 
     /**
@@ -808,6 +955,10 @@ class Conversation(
         values: Map<String, List<String>>? = null,
         onErrors: (Map<String, String>) -> Unit = {},
     ) {
+        hubBridge?.let {
+            it.elicit(this, request.requestId, action, values, onErrors)
+            return
+        }
         var errors = emptyMap<String, String>()
         call(done = { if (errors.isNotEmpty()) onErrors(errors) }) {
             errors = it.elicit(request.requestId, action, values)
@@ -818,7 +969,12 @@ class Conversation(
 
     /** 停掉后台任务 [id]。结果看随后的状态。 */
     fun stopTask(id: String) {
-        if (isProcessAlive) call { it.stopTask(id) }
+        if (!isProcessAlive) return
+        hubBridge?.let {
+            it.stopTask(this, id)
+            return
+        }
+        call { it.stopTask(id) }
     }
 
     /**
@@ -826,6 +982,10 @@ class Conversation(
      * 进程不在时不看（界面说读不到了）；开始看没成时把原因当作读到的输出显示。不为它打开已经放开的对话。
      */
     fun watchTaskOutput(id: String, watching: Boolean) {
+        hubBridge?.let {
+            if (!watching || isProcessAlive) it.watchTaskOutput(this, id, watching)
+            return
+        }
         val target = (if (watching) core?.takeIf { isProcessAlive } else core) ?: return
         enqueue {
             try {
@@ -850,6 +1010,21 @@ class Conversation(
     /** 载入更早的一页，接到列表前面（往上翻到顶附近时）；[rest] 时一次载完剩下的全部（对话内查找时）。已经在读、或没有更早的了就不动。 */
     fun loadEarlier(rest: Boolean = false) {
         if (earlier == null || earlierState == EarlierState.Loading || loadingHistory) return
+        hubBridge?.let { bridge ->
+            earlierState = EarlierState.Loading
+            bridge.loadEarlier(this, rest) { failure ->
+                earlierState =
+                    when (failure) {
+                        null -> EarlierState.Idle
+                        else ->
+                            EarlierState.Failed(
+                                failure.message ?: Strings.coreConvNoEarlier(),
+                                retry = (failure as? ServeError)?.code != HISTORY_CHANGED,
+                            )
+                    }
+            }
+            return
+        }
         val target = core ?: return
         earlierState = EarlierState.Loading
         thread(name = "zeta-history-page", isDaemon = true) {
@@ -888,6 +1063,10 @@ class Conversation(
     /** 查看页开着（[watching]）时核心推这个子代理的记录，关了就停。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
         if (!watching) subagents = subagents - toolUseId
+        hubBridge?.let {
+            it.watchSubagent(this, toolUseId, watching)
+            return
+        }
         call(failed = {}) { it.watchSubagent(toolUseId, watching) }
     }
 
@@ -1027,9 +1206,68 @@ class Conversation(
             hub.onActivityChanged()
     }
 
+    /** 将 `zeta-hub` 推送的当前对话状态投影到本对话（主线程）。 */
+    internal fun applyHubProjection(chat: HubChatState) {
+        opening = chat.opening
+        released = false
+        if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
+        if (chat.state.busy || chat.failed != null) sending = false
+        handoff.applyHubState(chat.handing, chat.handoffProblem)
+        chat.failed?.let(::notice)
+        mirror(chat.toConvView(view.items), null)
+    }
+
+    /** 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。 */
+    internal fun applyHubBackgroundInfo(info: HubBackgroundInfo) {
+        opening = false
+        released = false
+        everOpened = true
+        sending = false
+        val nextState =
+            view.state.copy(
+                key = info.key.ifEmpty { view.state.key },
+                session = info.sessionId ?: view.state.session,
+                title = info.title.ifEmpty { view.state.title },
+                cwd = info.cwd.ifEmpty { view.state.cwd },
+                harness = info.harness,
+                busy = info.busy,
+                prompts = info.prompts,
+            )
+        mirror(view.copy(state = nextState, connected = true), null)
+    }
+
+    /** 收到 `zeta-hub` 实时 `turnEnding` 事件（清 `busy` 前，主线程）。 */
+    internal fun applyHubTurnEnding(text: String) {
+        turnRunning = true
+        hub.onTurnEnding(this, text)
+    }
+
+    /** 收到 `zeta-hub` 实时 `turnFinished` 事件（主线程）。 */
+    internal fun applyHubTurnFinished(stopped: Boolean, text: String, answer: String) {
+        if (this !== hub.current && answer.isNotEmpty() && view.items.lastOrNull() !is AnswerItem) {
+            val synthetic = AnswerItem("hub-answer-" + UUID.randomUUID(), answer, streaming = false)
+            view = view.copy(items = view.items + synthetic)
+        }
+        turnRunning = false
+        sending = false
+        if (view.state.busy) {
+            view = view.copy(state = view.state.copy(busy = false))
+        }
+        phoneSession?.onTurnEnded()
+        hub.onTurnFinished(this, stopped = stopped, text = text)
+        hub.onActivityChanged()
+    }
+
+    /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
+    internal fun applyHubPendingChanged(prompts: List<UserPrompt>) {
+        if (view.state.prompts == prompts) return
+        val nextState = view.state.copy(prompts = prompts)
+        mirror(view.copy(state = nextState, connected = true), null)
+    }
+
     // 放在全部属性之后：打开在别的线程上跑，用到的属性这时都要已经初始化好
     init {
-        if (opening) enqueue { open() }
+        if (opening && hub.conversationBridge == null) enqueue { open() }
     }
 
     companion object {
