@@ -665,10 +665,22 @@ class ZetaHubClient(
             runCatching {
                 while (true) {
                     val line = reader.readLine() ?: break
-                    runCatching { ZetaHubProtocol.parseObject(line) }.getOrNull()?.let(::dispatch)
+                    runCatching { dispatch(ZetaHubProtocol.parseObject(line)) }
+                        .onFailure { err -> malformed(err, line) }
                 }
             }
             markLost()
+        }
+
+        /**
+         * 一行解不开或格式不对（两边对不上了）：记一条诊断日志后跳过这一行，读下去，不让一行坏的断掉整条管道。 行里可能有私钥（parse_key
+         * 的应答），日志只记错误种类和长度，不记内容。
+         */
+        private fun malformed(err: Throwable, line: String) {
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 发来的一行格式不对（${err.javaClass.simpleName}，${line.length} 字符），跳过",
+            )
         }
 
         private fun dispatch(message: JsonObject) {
@@ -683,7 +695,8 @@ class ZetaHubClient(
                 }
                 "event" -> {
                     val eventObj =
-                        message["event"]?.takeIf { it !is JsonNull }?.jsonObject ?: return
+                        message["event"] as? JsonObject
+                            ?: throw HubFormatException("event", "an object")
                     val event = ZetaHubProtocol.decodeEvent(eventObj)
                     dispatchEvent(event)
                 }

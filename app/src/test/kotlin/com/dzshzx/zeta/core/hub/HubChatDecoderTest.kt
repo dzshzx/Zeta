@@ -1,0 +1,101 @@
+package com.dzshzx.zeta.core.hub
+
+import android.app.Application
+import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.shots.Fixtures
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** 中枢推来的聊天页怎么解：新旧版本间可选字段缺失按缺省处理；有这个字段但格式不对时报错（[HubFormatException]），不当成没有； 条目增量和这边对不上时不再往下套，等整份。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37])
+class HubChatDecoderTest {
+    private val app = ApplicationProvider.getApplicationContext<Application>()
+
+    private fun delta(chat: String): HubDelta {
+        val raw =
+            ZetaHubProtocol.parseObject("""{"seq":5,"base_seq":4,"full":false,"chat":$chat}""")
+        return ZetaHubProtocol.decodeDelta(raw)
+    }
+
+    private fun answer(id: String, text: String) = """{"kind":"answer","id":"$id","text":"$text"}"""
+
+    private fun chat(vararg changes: String) =
+        HubChatDecoder.decodeDelta(
+                delta(
+                    """{"conv_id":"r1/w1","backend":"r1","key":"c1","items":[${changes.joinToString(",")}]}""",
+                ),
+            )
+            .chat!!
+
+    @Test
+    fun optionalFieldsMissingDecodeToDefaults() {
+        val patch = HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","backend":"r1"}"""))
+        val chat = patch.chat!!
+        assertTrue(patch.hasChat)
+        assertEquals("r1/w1", chat.convId)
+        assertTrue(chat.itemChanges.isEmpty())
+        assertNull(chat.state.model)
+        assertTrue(chat.state.prompts.isEmpty())
+    }
+
+    @Test
+    fun malformedChatOrItemsAreErrorsNotEmpty() {
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(delta(""""坏了""""))
+        }
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","items":{"full":true}}"""))
+        }
+        // 丢掉一项就整串错位：变化里有一项不是对象时整份报错，不跳过
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(
+                delta(
+                    """{"conv_id":"r1/w1","items":[{"full":true,"items":[${answer("a1", "x")},"坏了"]}]}""",
+                ),
+            )
+        }
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(delta("""{"conv_id":"r1/w1","items":[7]}"""))
+        }
+    }
+
+    @Test
+    fun mismatchedSpliceWaitsForFullItems() {
+        val conv =
+            Conversation(Fixtures.readyHub(app), "/workspace/claude", null, "", historyFile = null)
+        val full = chat("""{"full":true,"items":[${answer("a1", "一")},${answer("a2", "二")}]}""")
+        assertTrue(conv.applyHubProjection(full))
+        assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
+
+        // 越界的增量：不套，留着现有条目
+        val outOfRange = chat("""{"at":5,"remove":0,"items":[${answer("a9", "九")}]}""")
+        assertFalse(conv.applyHubProjection(outOfRange))
+        assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
+
+        // 对不上以后，套得上的增量也不套（会套错位置），直到整份来
+        val fitting = chat("""{"at":0,"remove":1,"items":[${answer("a1", "改")}]}""")
+        assertFalse(conv.applyHubProjection(fitting))
+        assertEquals(listOf("一", "二"), conv.items.filterIsInstance<AnswerItem>().map { it.text })
+
+        val again =
+            chat(
+                """{"full":true,"items":[${answer("a1", "一")},${answer("a2", "二")},${answer("a3", "三")}]}""",
+                """{"at":2,"remove":1,"items":[${answer("a3", "叁")}]}""",
+            )
+        assertTrue(conv.applyHubProjection(again))
+        assertEquals(
+            listOf("一", "二", "叁"),
+            conv.items.filterIsInstance<AnswerItem>().map { it.text },
+        )
+    }
+}

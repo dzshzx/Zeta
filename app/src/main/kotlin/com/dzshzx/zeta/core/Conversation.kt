@@ -728,16 +728,25 @@ class Conversation(
             hub.onActivityChanged()
     }
 
-    /** 将 `zeta-hub` 推送的当前对话状态投影到本对话（主线程）。 */
-    internal fun applyHubProjection(chat: HubChatState) {
+    /**
+     * 将 `zeta-hub` 推送的当前对话状态投影到本对话（主线程）。条目的增量和这边的对不上时（不该发生）留着现有条目、之后的增量不套， 返回
+     * false，由桥请中枢整份重发；套上整份后恢复。
+     */
+    internal fun applyHubProjection(chat: HubChatState): Boolean {
         opening = chat.opening
         released = false
         if (!chat.opening && (chat.connected || chat.convId.isNotEmpty())) everOpened = true
         if (chat.state.busy || chat.failed != null) sending = false
         handoff.applyHubState(chat.handing, chat.handoffProblem)
         chat.failed?.let(::notice)
-        mirror(chat.toConvView(view.items))
+        val merged = chat.mergeItems(view.items, stale = hubItemsStale)
+        hubItemsStale = !merged.fits
+        mirror(chat.toConvView(merged.items))
+        return merged.fits
     }
+
+    /** 条目和中枢那份对不上了，在等整份（[applyHubProjection]）。只在主线程上碰。 */
+    private var hubItemsStale = false
 
     /** 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。 */
     internal fun applyHubBackgroundInfo(info: HubBackgroundInfo) {

@@ -207,6 +207,9 @@ class HubConversationBridge(
 
     private val patchOrder = HubPatchOrder()
 
+    /** 请了中枢整份重发聊天页（[requestResync]），还没收到整份。 */
+    private val resyncPending = AtomicBoolean(false)
+
     // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪。conv_id 只在一个 zeta-hub 进程里唯一（重启后从头编号），
     // 所以按 conv_id 找对话时只认当前这一代（[generation]）登记的（[ownerOf]）
     private val convById = ConcurrentHashMap<String, Owned>()
@@ -674,7 +677,7 @@ class HubConversationBridge(
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
         val gen = generation.get()
-        val patch = HubChatDecoder.decodeDelta(delta)
+        val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return
         if (!patch.hasChat) return
         val chat = patch.chat
         if (chat != null && pendingOpenLatch != null && isOpenSettled(delta.seq, chat)) {
@@ -707,8 +710,33 @@ class HubConversationBridge(
             activeChatConvId = chat.convId
             registerConvId(chat.convId, target)
         }
-        target.applyHubProjection(chat)
+        if (patch.full) resyncPending.set(false)
+        if (!target.applyHubProjection(chat)) {
+            DiagLog.warn(DiagTopic.App, "聊天页条目的增量和这边的对不上，请 zeta-hub 整份重发")
+            requestResync()
+        }
         refreshWatchedExtras(target)
+    }
+
+    /** 解码中枢推来的聊天页；格式不对时记一条诊断日志、请中枢整份重发（[requestResync]），这一份不用，返回 null。 */
+    private fun <T> decodeOrResync(decode: () -> T): T? =
+        runCatching(decode).getOrElse { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub 推来的聊天页格式不对，请它整份重发：${err.message ?: err.javaClass.simpleName}",
+            )
+            requestResync()
+            null
+        }
+
+    /** 请中枢下一次整份交聊天页（`resync`，下一次 state.delta 是整份）；已经请了、还没收到整份时不再请。 */
+    private fun requestResync() {
+        if (!resyncPending.compareAndSet(false, true)) return
+        submitRpc { client ->
+            runCatching { client.call("resync") }
+                .onFailure { resyncPending.set(false) }
+                .getOrThrow()
+        }
     }
 
     /** 别的对话的状态（界面换走后、中枢换过去前推来的）：那个对话还在后台跑着时照到它身上，已经放开的丢掉。 */
@@ -909,7 +937,7 @@ class HubConversationBridge(
         client.call(method, params)
         if (latch.await(OPEN_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return
         val snap = runCatching { client.stateSnapshot() }.getOrNull() ?: return
-        val chat = HubChatDecoder.decodeSnapshot(snap).chat ?: return
+        val chat = decodeOrResync { HubChatDecoder.decodeSnapshot(snap) }?.chat ?: return
         if (!chat.opening && chat.convId.isNotEmpty()) {
             settleOpen(chat.convId)
             postPatch(generation.get(), snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
@@ -1074,7 +1102,8 @@ class HubConversationBridge(
                 }
             val gen = generation.get()
             val seq = snapshot.long("seq") ?: 0L
-            postPatch(gen, seq, HubChatDecoder.decodeSnapshot(snapshot))
+            decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }
+                ?.let { postPatch(gen, seq, it) }
         }
         return client
     }

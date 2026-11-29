@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.removeTestDir
@@ -177,6 +178,44 @@ class ZetaHubClientTest {
             )
         }
     }
+
+    /** 只会握手、答 init 的假中枢：`echo` 先发一行解不开的、一条格式不对的推送，再答；别的调用不答。 */
+    private fun scriptedHub(): File =
+        File(tempDir, "scripted-hub.sh").apply {
+            writeText(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"echo"'*)
+                      echo 'not json'
+                      echo '{"type":"event","event":"broken"}'
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """
+                    .trimIndent() + "\n",
+            )
+            setExecutable(true)
+        }
+
+    @Test
+    fun malformedLinesAreLoggedAndSkippedWithoutDroppingThePipe() {
+        val client = newClient(autoRestart = false) { scriptedHub() }
+        val pid = client.start()
+        val marker = "zeta-hub 发来的一行格式不对"
+        val before = DiagLog.entries().count { it.message.contains(marker) }
+        val reply = client.call("echo").jsonObject
+        assertTrue("坏的那两行之后的应答应照常收到", reply.flag("ok"))
+        assertEquals("读循环不应因为坏行断掉", pid, client.currentPid())
+        val logged = DiagLog.entries().filter { it.message.contains(marker) }
+        assertEquals(before + 2, logged.size)
+        assertTrue("日志不记行的内容", logged.none { it.message.contains("broken") })
+    }
+
 
     @Test
     fun kill9TriggersAutoRestartAndFullStateRecovery() {
