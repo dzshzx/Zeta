@@ -143,7 +143,7 @@ RaTeX 的原生库 lib/arm64-v8a/libratex_ffi.so 静态链接的 Rust 标准库�
 |---|---|---|
 | 1.27.4 | BSD-3-Clause | https://go.dev/ |
 
-zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；直连远程主机的 zeta-ssh 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_ssh.so。都静态链接 Go 标准库和运行时。
+zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；直连远程主机的 zeta-ssh 与共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_ssh.so、libzeta_hub.so。都静态链接 Go 标准库和运行时。
 
     Copyright 2009 The Go Authors.
 
@@ -193,7 +193,17 @@ Go 团队维护的文字编码库，zeta-helper 读 GB18030 文本时用，静�
 |---|---|---|
 | v0.59.0 | BSD-3-Clause | https://go.googlesource.com/crypto |
 
-Go 团队维护的加密库，zeta-ssh 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_ssh.so。
+Go 团队维护的加密库，zeta-ssh 与 zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_ssh.so 与 libzeta_hub.so。
+
+    Copyright 2009 The Go Authors.
+
+### golang.org/x/image
+
+| 版本 | 许可证 | 上游 |
+|---|---|---|
+| v0.48.0 | BSD-3-Clause | https://go.googlesource.com/image |
+
+Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附件时用（BMP、WebP 与缩放），静态链接进 lib/arm64-v8a/libzeta_hub.so。
 
     Copyright 2009 The Go Authors.
 

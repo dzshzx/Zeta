@@ -259,6 +259,24 @@ internal object ThirdParty {
                 ),
             )
 
+    /**
+     * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets no_mathtex 构建标签）在 [GO_MODULES] 与
+     * [ZETA_SSH_MODULES] 之外额外静态链接的第三方模块（hub/go.mod 直接 require 且实际编进 Android 二进制的模块；wazero 因
+     * no_mathtex 未链接）。
+     */
+    val ZETA_HUB_MODULES: List<Component>
+        get() =
+            listOf(
+                Component(
+                    name = "golang.org/x/image",
+                    version = "v0.48.0",
+                    license = "BSD-3-Clause",
+                    url = "https://go.googlesource.com/image",
+                    copyright = listOf("Copyright 2009 The Go Authors."),
+                    note = Strings.thirdPartyXImageNote(),
+                ),
+            )
+
     /** 不在 Maven 依赖里、手写的条目。 */
     val BUNDLED: List<Component>
         get() =
@@ -327,7 +345,7 @@ internal object ThirdParty {
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyGoStdNote(),
                 ),
-            ) + GO_MODULES + ZETA_SSH_MODULES
+            ) + GO_MODULES + ZETA_SSH_MODULES + ZETA_HUB_MODULES
 
     private val json = Json { ignoreUnknownKeys = true }
 

@@ -15856,11 +15856,18 @@ object Strings {
     fun thirdPartyAgentUsageNote(): String = catalog.say("thirdPartyAgentUsageNote")
 
     /**
-     * 「Go 团队维护的加密库，zeta-ssh 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_ssh.so。」
+     * 「Go 团队维护的加密库，zeta-ssh 与 zeta-hub 用它的 SSH 客户端直连远程主机（密钥交换、主机签名的核对、通道），静态链接进 lib/arm64-v8a/libzeta_ssh.so 与 libzeta_hub.so。」
      *
      * 开源许可页 golang.org/x/crypto 一条的说明。
      */
     fun thirdPartyXCryptoNote(): String = catalog.say("thirdPartyXCryptoNote")
+
+    /**
+     * 「Go 团队维护的图像编解码与缩放库，zeta-hub 处理对话图片附件时用（BMP、WebP 与缩放），静态链接进 lib/arm64-v8a/libzeta_hub.so。」
+     *
+     * 开源许可页 golang.org/x/image 一条的说明。
+     */
+    fun thirdPartyXImageNote(): String = catalog.say("thirdPartyXImageNote")
 
     /**
      * 「Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局、等宽字体的定义、对话框的接口、数字助理的浮窗和定时任务的时间滚轮是从 Eta 拷来再改写的，按 GPL-3.0 使用；所以 Zeta 也按 GPL-3.0 发布。」
@@ -15926,7 +15933,7 @@ object Strings {
     fun thirdPartyGoStd(): String = catalog.say("thirdPartyGoStd")
 
     /**
-     * 「zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；直连远程主机的 zeta-ssh 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_ssh.so。都静态链接 Go 标准库和运行时。」
+     * 「zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；直连远程主机的 zeta-ssh 与共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_ssh.so、libzeta_hub.so。都静态链接 Go 标准库和运行时。」
      *
      * 开源许可页 Go 标准库与运行时一条的说明。
      */
