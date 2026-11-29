@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
@@ -200,5 +202,145 @@ func TestAgySidecarsDiscoverAndToggle(t *testing.T) {
 	raw, _ := readJSONMap(agyGlobalConfigPath(home))
 	if raw["keepOther"] != true {
 		t.Fatal("config.json unknown key was lost")
+	}
+}
+
+func testOrchestratorCatalog() agystore.ModelCatalog {
+	return agystore.ModelCatalog{
+		Models: []agystore.BaseModel{
+			{
+				ID:                    "gemini-4-neon",
+				DisplayName:           "Gemini 4 Neon",
+				DefaultEffort:         "high",
+				SupportedEffortLevels: []string{"low", "medium", "high", "xhigh"},
+				Variants: []agystore.ModelVariant{
+					{ID: "gemini-4-neon-low", DisplayName: "Gemini 4 Neon (Low)"},
+					{ID: "gemini-4-neon-medium", DisplayName: "Gemini 4 Neon (Medium)"},
+					{ID: "gemini-4-neon-high", DisplayName: "Gemini 4 Neon (High)"},
+					{ID: "gemini-4-neon-xhigh", DisplayName: "Gemini 4 Neon (Extra High)"},
+				},
+			},
+			{
+				ID:                    "gemini-4-carbon",
+				DisplayName:           "Gemini 4 Carbon",
+				DefaultEffort:         "medium",
+				SupportedEffortLevels: []string{"low", "medium", "high"},
+				Variants: []agystore.ModelVariant{
+					{ID: "gemini-4-carbon-low", DisplayName: "Gemini 4 Carbon (Low)"},
+					{ID: "gemini-4-carbon-medium", DisplayName: "Gemini 4 Carbon (Medium)"},
+					{ID: "gemini-4-carbon-high", DisplayName: "Gemini 4 Carbon (High)"},
+				},
+			},
+			{
+				ID:          "gemini-pro-orchestrator-neon",
+				DisplayName: "Orchestrator (Neon)",
+			},
+		},
+	}
+}
+
+func strPtr(s string) *string { return &s }
+
+func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
+	home := t.TempDir()
+	path := agySettingsPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"orchestrator":{"planner":"Gemini 4 Neon (Medium)","executor":"My Custom Executor"}}`
+	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	s := New(home).ForHarness("agy").WithAgyCatalog(testOrchestratorCatalog)
+	got, err := s.ReadAgySettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Orchestrator.Planner != "Gemini 4 Neon (Medium)" ||
+		got.Orchestrator.PlannerModel != "gemini-4-neon" ||
+		got.Orchestrator.PlannerEffort != "medium" {
+		t.Fatalf("planner read mismatch: %+v", got.Orchestrator)
+	}
+	if got.Orchestrator.Executor != "My Custom Executor" || got.Orchestrator.ExecutorModel != "" {
+		t.Fatalf("custom executor should preserve raw string with empty resolved model: %+v", got.Orchestrator)
+	}
+
+	// 单改 executorModel 不覆盖 planner；从未解析状态选 carbon 默认走 high。
+	updated, err := s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{ExecutorModel: strPtr("gemini-4-carbon")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.Planner != "Gemini 4 Neon (Medium)" ||
+		updated.Orchestrator.Executor != "Gemini 4 Carbon (High)" ||
+		updated.Orchestrator.ExecutorModel != "gemini-4-carbon" ||
+		updated.Orchestrator.ExecutorEffort != "high" {
+		t.Fatalf("after executorModel update: %+v", updated.Orchestrator)
+	}
+
+	// 改 plannerModel 为 carbon，沿用原兼容 effort (medium)。
+	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-carbon")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.Planner != "Gemini 4 Carbon (Medium)" || updated.Orchestrator.PlannerEffort != "medium" {
+		t.Fatalf("expected compatible effort preserved: %+v", updated.Orchestrator)
+	}
+
+	// 单改 plannerEffort 为 low。
+	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerEffort: strPtr("low")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.Planner != "Gemini 4 Carbon (Low)" || updated.Orchestrator.PlannerEffort != "low" {
+		t.Fatalf("after plannerEffort update: %+v", updated.Orchestrator)
+	}
+
+	// 拒绝把 Orchestrator 预设设为 plannerModel。
+	if _, err := s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-pro-orchestrator-neon")},
+	}); err == nil {
+		t.Fatal("expected orchestrator preset to be rejected as plannerModel")
+	}
+
+	// 置空 plannerModel 删除 planner，executor 保留；再置空 executorModel 删除顶层 orchestrator 键。
+	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.Planner != "" || updated.Orchestrator.Executor != "Gemini 4 Carbon (High)" {
+		t.Fatalf("after clearing planner: %+v", updated.Orchestrator)
+	}
+	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{ExecutorModel: strPtr("")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := readJSONMap(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := raw["orchestrator"]; exists {
+		t.Fatalf("expected orchestrator key deleted when both empty, got %v", raw["orchestrator"])
+	}
+
+	// 兼容旧式原始 planner/executor 字符串 patch。
+	updated, err = s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{Planner: strPtr("Gemini 4 Neon (High)")},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.Orchestrator.PlannerModel != "gemini-4-neon" || updated.Orchestrator.PlannerEffort != "high" {
+		t.Fatalf("legacy raw planner patch mismatch: %+v", updated.Orchestrator)
 	}
 }

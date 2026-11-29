@@ -7800,8 +7800,29 @@
     "排队消息处理": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Queued messages" } } }
     },
-    "双模型编排、自定义模型与 GCP": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Orchestrator, Custom Models & GCP" } } }
+    "双模型编排（Orchestrator）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Orchestrator dual-model" } } }
+    },
+    "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies when running Orchestrator in terminal agy; current agy acp still uses the selected preset (Neon / Carbon / Argon)." } } }
+    },
+    "规划模型": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Planner model" } } }
+    },
+    "规划思考强度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Planner thinking effort" } } }
+    },
+    "执行模型": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Executor model" } } }
+    },
+    "执行思考强度": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Executor thinking effort" } } }
+    },
+    "跟随默认": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Follow default" } } }
+    },
+    "自定义模型与 GCP": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Custom Models & GCP" } } }
     },
     "自定义模型配置路径": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Custom models config path" } } }

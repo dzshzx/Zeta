@@ -3,6 +3,10 @@ import Foundation
 struct AgyOrchestrator: Codable, Sendable {
     var planner: String
     var executor: String
+    var plannerModel: String?
+    var plannerEffort: String?
+    var executorModel: String?
+    var executorEffort: String?
 }
 
 struct AgySandboxProxy: Decodable, Sendable {

@@ -39,7 +39,7 @@ private struct ClaudeConfigForm: View {
                 NavigationLink("Subagent") { AgentsView(calls: store.calls) }
                 NavigationLink("工具权限") { PermissionsView(calls: store.calls, cwd: store.cwd) }
                 if store.isAgy {
-                    NavigationLink("Antigravity 高级设置") { AgySettingsView(calls: store.calls) }
+                    NavigationLink("Antigravity 高级设置") { AgySettingsView(store: store) }
                     NavigationLink("插件") { PluginsView(calls: store.calls) }
                     NavigationLink("钩子") { HooksView(calls: store.calls, cwd: store.cwd) }
                     NavigationLink("Sidecars") { SidecarsView(calls: store.calls) }
@@ -191,9 +191,11 @@ private struct DefaultModelMenu: View {
         if !current.isEmpty, !all.contains(where: { $0.value == current }) {
             let extra = ModelChoice(
                 value: current, label: ConfigLabels.readableModel(current),
-                id: "", older: false, effortLevels: nil)
+                id: "", older: false, effortLevels: nil, orchestrator: nil, preset: nil)
             top.append(extra)
         }
+        let orchestrators = top.filter(\.isOrchestrator)
+        let regular = top.filter { !$0.isOrchestrator }
         let defaultLabel = store.models.source == "harness"
             ? (store.isAgy ? String(localized: "Antigravity 内置默认值") : String(localized: "Claude Code 内置默认值"))
             : String(localized: "默认")
@@ -202,7 +204,7 @@ private struct DefaultModelMenu: View {
         return LabeledContent("默认模型") {
             Menu {
                 choice(defaultLabel, value: "", current: current)
-                ForEach(top, id: \.value) { choice($0.label, value: $0.value, current: current) }
+                topChoices(orchestrators, regular: regular, current: current)
                 if !older.isEmpty {
                     Menu("更多模型") {
                         ForEach(older, id: \.value) { choice($0.label, value: $0.value, current: current) }
@@ -212,6 +214,28 @@ private struct DefaultModelMenu: View {
                 Text(shown)
             }
             .disabled(disabled)
+        }
+    }
+
+    @ViewBuilder
+    private func topChoices(_ orchestrators: [ModelChoice], regular: [ModelChoice], current: String) -> some View {
+        if orchestrators.count >= 2 {
+            Menu {
+                ForEach(orchestrators, id: \.value) {
+                    choice($0.presetLabel, value: $0.value, current: current)
+                }
+            } label: {
+                if let active = orchestrators.first(where: { $0.value == current }) {
+                    Text("Orchestrator")
+                    Text(active.presetLabel)
+                } else {
+                    Text("Orchestrator")
+                }
+            }
+            ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
+        } else {
+            ForEach(orchestrators, id: \.value) { choice($0.label, value: $0.value, current: current) }
+            ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
         }
     }
 

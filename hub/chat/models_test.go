@@ -146,3 +146,30 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 		t.Error("unexpected effort support")
 	}
 }
+
+func TestOrchestratorModelHelpers(t *testing.T) {
+	if !IsOrchestratorModel("gemini-pro-orchestrator-neon") || !IsOrchestratorModel("gemini-pro-orchestrator") {
+		t.Fatal("expected orchestrator prefix match")
+	}
+	if IsOrchestratorModel("gemini-4-neon") {
+		t.Fatal("unexpected orchestrator match")
+	}
+	if got := OrchestratorPresetLabel("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"); got != "Neon" {
+		t.Fatalf("OrchestratorPresetLabel = %q, want Neon", got)
+	}
+	if got := OrchestratorPresetLabel("Custom", "gemini-pro-orchestrator-x"); got != "Custom" {
+		t.Fatalf("OrchestratorPresetLabel fallback = %q", got)
+	}
+	opts := []ModelOption{
+		{Value: "gemini-4-neon", DisplayName: "Gemini 4 Neon"},
+		{Value: "gemini-pro-orchestrator-neon", DisplayName: "Orchestrator (Neon)"},
+		{Value: "gemini-pro-orchestrator", DisplayName: "Orchestrator (Carbon)"},
+	}
+	orch, rest := SplitOrchestrators(opts)
+	if len(orch) != 2 || len(rest) != 1 || rest[0].Value != "gemini-4-neon" {
+		t.Fatalf("SplitOrchestrators = (%v, %v)", orch, rest)
+	}
+	if got := ModelName("gemini-pro-orchestrator-neon", opts); got != "Orchestrator (Neon)" {
+		t.Fatalf("ModelName = %q, want Orchestrator (Neon)", got)
+	}
+}

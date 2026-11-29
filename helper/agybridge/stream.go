@@ -27,6 +27,7 @@ type acpChunkUpdate struct {
 
 type acpToolUpdate struct {
 	ToolCallID string          `json:"toolCallId"`
+	Name       string          `json:"name"`
 	Title      string          `json:"title"`
 	Kind       string          `json:"kind"`
 	Status     string          `json:"status"`
@@ -600,6 +601,9 @@ func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
 }
 
 func inferToolName(u acpToolUpdate) string {
+	if s := strings.TrimSpace(u.Name); s != "" {
+		return normalizeMCPToolName(s)
+	}
 	for _, k := range []string{"toolName", "name", "tool_name"} {
 		if s, ok := u.Meta[k].(string); ok && s != "" {
 			return normalizeMCPToolName(s)
@@ -613,6 +617,9 @@ func inferToolName(u acpToolUpdate) string {
 	t := strings.TrimSpace(u.Title)
 	if t != "" && !strings.ContainsAny(t, " \t\n/") {
 		return normalizeMCPToolName(t)
+	}
+	if strings.Contains(strings.ToLower(t), "exit_plan_mode") {
+		return "exit_plan_mode"
 	}
 	switch u.Kind {
 	case "execute":
@@ -638,6 +645,8 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "AskUserQuestion"
 	case in["steps"] != nil:
 		return "update_steps"
+	case in["plan"] != nil && kind == "other":
+		return "exit_plan_mode"
 	case in["TypeName"] != nil && in["Prompt"] != nil:
 		return "invoke_subagent"
 	case in["CommandLine"] != nil:

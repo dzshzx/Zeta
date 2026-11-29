@@ -5,15 +5,21 @@ import androidx.compose.ui.test.onNodeWithText
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.ReportedModels
 import com.dzshzx.zeta.core.awaitCore
+import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatScreen
+import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
+import com.dzshzx.zeta.ui.setup.AgyOrchestratorGroup
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -147,6 +153,109 @@ class ModelMenuShots : ShotTest() {
         )
         shoot("model-default-effort") {
             DefaultEffortScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+        }
+    }
+
+    /** Antigravity Orchestrator：胶囊显示友好名，菜单里多个预设收进 Orchestrator 二级菜单。 */
+    @Test
+    fun agyOrchestratorMenu() {
+        val hub = Fixtures.readyHub(app)
+        val backend = Backends.LOCAL
+        hub.accounts(backend, Harnesses.AGY).config =
+            ClaudeConfigCore(Harnesses.AGY) { method, _, _ ->
+                if (method == "config.models.read")
+                    Json.parseToJsonElement(
+                        """
+                        {
+                          "relay": "",
+                          "model": "gemini-pro-orchestrator-neon",
+                          "models": [
+                            {"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},
+                            {"id":"gemini-4-carbon","displayName":"Gemini 4 Carbon","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},
+                            {"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]},
+                            {"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)","supportsEffort":false,"supportedEffortLevels":[]},
+                            {"id":"gemini-pro-orchestrator-argon","displayName":"Orchestrator (Argon)","supportsEffort":false,"supportedEffortLevels":[]}
+                          ]
+                        }
+                        """
+                            .trimIndent(),
+                    )
+                else null
+            }
+        hub.refreshModelOptions(backend, Harnesses.AGY)
+        awaitCore {
+            hub.modelOptions(backend, Harnesses.AGY).any {
+                it.value == "gemini-pro-orchestrator-neon"
+            }
+        }
+        hub.current.setHarness(Harnesses.AGY)
+        hub.current.core {
+            it.copy(harness = Harnesses.AGY, model = "gemini-pro-orchestrator-neon")
+        }
+        shoot(
+            "model-menu-agy-orchestrator",
+            prepare = {
+                tap("Antigravity · Orchestrator (Neon)")
+                tap("Orchestrator")
+            },
+        ) {
+            ChatScreen(
+                hub = hub,
+                onOpenPane = {},
+                onOpenSettings = {},
+                onOpenInstall = {},
+                onOpenLogin = {},
+            )
+        }
+    }
+
+    /** Antigravity 高级设置：结构化「双模型编排（Orchestrator）」分组。 */
+    @Test
+    fun agyOrchestratorSettings() {
+        val models =
+            listOf(
+                ModelOption(
+                    "gemini-4-neon",
+                    "Gemini 4 Neon",
+                    "",
+                    "gemini-4-neon",
+                    listOf("low", "medium", "high", "xhigh"),
+                ),
+                ModelOption(
+                    "gemini-4-carbon",
+                    "Gemini 4 Carbon",
+                    "",
+                    "gemini-4-carbon",
+                    listOf("low", "medium", "high"),
+                ),
+                ModelOption(
+                    "gemini-pro-orchestrator-neon",
+                    "Orchestrator (Neon)",
+                    "",
+                    "gemini-pro-orchestrator-neon",
+                    emptyList(),
+                ),
+            )
+        val orch =
+            AgyOrchestrator(
+                planner = "Gemini 4 Neon (Medium)",
+                executor = "Gemini 4 Carbon (Low)",
+                plannerModel = "gemini-4-neon",
+                plannerEffort = "medium",
+                executorModel = "gemini-4-carbon",
+                executorEffort = "low",
+            )
+        shoot("agy-orchestrator-settings") {
+            MiuixPage(title = Strings.setupAgySettingsTitle(), onBack = {}) {
+                item(key = "orchestrator") {
+                    AgyOrchestratorGroup(
+                        orchestrator = orch,
+                        models = models,
+                        working = false,
+                        onPatch = {},
+                    )
+                }
+            }
         }
     }
 }

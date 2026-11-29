@@ -211,7 +211,7 @@ func appendSubagentStep(events []map[string]any, pending []string, st rawStep, f
 		}
 		return append(events, ev), pending
 	case "PLANNER_RESPONSE":
-		ev, ids := plannerEvent(st)
+		ev, ids := plannerEvent(st, st.Model)
 		pending = append(pending, ids...)
 		if ev != nil {
 			msg, _ := ev["message"].(map[string]any)

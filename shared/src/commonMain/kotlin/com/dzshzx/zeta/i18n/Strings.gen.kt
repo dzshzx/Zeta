@@ -14764,6 +14764,13 @@ object Strings {
     fun settingsModelMore(): String = catalog.say("settingsModelMore")
 
     /**
+     * 「Orchestrator」
+     *
+     * Antigravity 模型菜单中收起多个 Orchestrator 预设的二级菜单标题。
+     */
+    fun settingsModelOrchestrator(): String = catalog.say("settingsModelOrchestrator")
+
+    /**
      * 「模型」
      *
      * 定时任务、通知触发、数字助理设置里选模型的一行。
@@ -16815,9 +16822,58 @@ object Strings {
     fun setupAgyQueuedMessages(): String = catalog.say("setupAgyQueuedMessages")
 
     /**
-     * 「双模型编排、自定义模型与 GCP」
+     * 「双模型编排（Orchestrator）」
      *
-     * Antigravity 编排与 GCP 分组标题。
+     * Antigravity 高级设置页双模型编排分组标题。
+     */
+    fun setupAgyOrchestratorGroup(): String = catalog.say("setupAgyOrchestratorGroup")
+
+    /**
+     * 「仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。」
+     *
+     * Antigravity 双模型编排分组页脚说明。
+     */
+    fun setupAgyOrchestratorFooter(): String = catalog.say("setupAgyOrchestratorFooter")
+
+    /**
+     * 「规划模型」
+     *
+     * Antigravity orchestrator.planner 规划模型行标题。
+     */
+    fun setupAgyPlanner(): String = catalog.say("setupAgyPlanner")
+
+    /**
+     * 「规划思考强度」
+     *
+     * Antigravity orchestrator.planner 思考强度行标题。
+     */
+    fun setupAgyPlannerEffort(): String = catalog.say("setupAgyPlannerEffort")
+
+    /**
+     * 「执行模型」
+     *
+     * Antigravity orchestrator.executor 执行模型行标题。
+     */
+    fun setupAgyExecutor(): String = catalog.say("setupAgyExecutor")
+
+    /**
+     * 「执行思考强度」
+     *
+     * Antigravity orchestrator.executor 思考强度行标题。
+     */
+    fun setupAgyExecutorEffort(): String = catalog.say("setupAgyExecutorEffort")
+
+    /**
+     * 「跟随默认」
+     *
+     * Antigravity 双模型编排规划/执行模型未覆写时的选项。
+     */
+    fun setupAgyOrchestratorFollowDefault(): String = catalog.say("setupAgyOrchestratorFollowDefault")
+
+    /**
+     * 「自定义模型与 GCP」
+     *
+     * Antigravity 自定义模型与 GCP 分组标题。
      */
     fun setupAgyModelsGcpGroup(): String = catalog.say("setupAgyModelsGcpGroup")
 

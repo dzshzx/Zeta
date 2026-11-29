@@ -724,13 +724,14 @@ type Choice struct {
 // ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字；
 // Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。Available 为假时按钮不能点。
 type ModelMenu struct {
-	Available  bool     `json:"available"`
-	Harness    bool     `json:"harness"`
-	Chosen     string   `json:"chosen"`
-	ChosenName string   `json:"chosen_name"`
-	InUse      string   `json:"in_use"`
-	Latest     []Choice `json:"latest"`
-	Older      []Choice `json:"older"`
+	Available     bool     `json:"available"`
+	Harness       bool     `json:"harness"`
+	Chosen        string   `json:"chosen"`
+	ChosenName    string   `json:"chosen_name"`
+	InUse         string   `json:"in_use"`
+	Orchestrators []Choice `json:"orchestrators,omitempty"`
+	Latest        []Choice `json:"latest"`
+	Older         []Choice `json:"older"`
 }
 
 func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallbackModel string, latest, older []chat.ModelOption) {
@@ -763,7 +764,19 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 			out.ChosenName = chat.ModelName(out.Chosen, latest, older)
 		}
 	}
-	out.Latest, out.Older = nonDefaultChoices(latest), nonDefaultChoices(older)
+	orch, rest := chat.SplitOrchestrators(latest)
+	if len(orch) >= 2 {
+		out.Orchestrators = make([]Choice, 0, len(orch))
+		for _, o := range orch {
+			out.Orchestrators = append(out.Orchestrators, Choice{Value: o.Value, Name: chat.OrchestratorPresetLabel(o.Name(), o.Value)})
+		}
+		out.Latest = nonDefaultChoices(rest)
+	} else if len(orch) == 1 {
+		out.Latest = append([]Choice{{Value: orch[0].Value, Name: orch[0].Name()}}, nonDefaultChoices(rest)...)
+	} else {
+		out.Latest = nonDefaultChoices(latest)
+	}
+	out.Older = nonDefaultChoices(older)
 	return out, fallbackModel, latest, older
 }
 
@@ -830,7 +843,7 @@ func cost(v *float64, estimated bool) string {
 	return usage.FormatCost(*v)
 }
 
-func usageView(u usage.Usage, earlier int, locale string) UsageView {
+func usageView(u usage.Usage, earlier int, locale string, modelLists ...[]chat.ModelOption) UsageView {
 	f := usage.FormatTokens
 	out := UsageView{Fraction: u.Fraction, Level: string(u.Level), ContextKnown: u.ContextTokens != nil, ContextEstimated: u.ContextEstimated,
 		AutoCompactOff: u.AutoCompact != nil && !*u.AutoCompact, Compactions: u.Compactions, AppliedEffort: u.AppliedEffort,
@@ -838,7 +851,7 @@ func usageView(u usage.Usage, earlier int, locale string) UsageView {
 		Cost: cost(u.TotalCost, u.CostEstimated), CostEstimated: u.CostEstimated, CostPartial: u.CostPartial, Earlier: earlier > 0,
 		TurnCount: len(u.Turns), Turns: []TurnView{}}
 	if u.Model != "" {
-		out.Model = chat.ReadableModel(u.Model)
+		out.Model = chat.ModelName(u.Model, modelLists...)
 	}
 	if u.ContextTokens != nil {
 		out.Context = f(*u.ContextTokens)
@@ -970,7 +983,7 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	v := &Composer{Text: m.text, Rev: m.rev, Ready: ch.CwdProblem == "", Uploading: m.uploading(), Attachments: m.attachments(),
 		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
 		AppliedEffort: s.Usage.AppliedEffort, Mode: cmp.Or(s.Mode.User, s.Mode.Process), Queued: queued(s.Queued), Steering: s.Steering,
-		Usage: usageView(s.Usage, s.Earlier, locale)}
+		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
 	if v.Problems == nil {
 		v.Problems = []string{}
 	}

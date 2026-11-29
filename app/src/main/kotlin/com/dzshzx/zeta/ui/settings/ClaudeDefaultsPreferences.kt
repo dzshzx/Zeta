@@ -97,11 +97,14 @@ internal fun DefaultModelPreference(
     val defaults = hub.claudeDefaults(backend, harness)
     val changing = hub.modelSourceChanging(backend, harness)
     val choices = modelChoices(hub.modelOptions(backend, harness))
+    val split =
+        splitOrchestratorChoices(choices.latest.filter { it.first != Conversation.DEFAULT_MODEL })
     FollowDropdownPreference(
         title = Strings.settingsDefaultsModel(),
         // 「默认」就是不设，和跟随那一项合成一项
-        choices = choices.latest.filter { it.first != Conversation.DEFAULT_MODEL },
+        choices = split.regular,
         more = choices.older,
+        orchestrators = split.orchestrators,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
         unknown = ::readableModelId,
         followLabel =

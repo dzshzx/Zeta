@@ -213,3 +213,51 @@ INSERT INTO conversation_parents VALUES ('` + childID + `','` + parentID + `');
 		t.Fatalf("conversations_fts row not deleted: %q err=%v", string(ftsOut), err)
 	}
 }
+
+func TestReadTimelineIgnoresInternalOrchestratorWorkerModel(t *testing.T) {
+	home := t.TempDir()
+	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
+	sid := "orch-session-1"
+	logDir := filepath.Join(agyDir, "brain", sid, ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	tPath := filepath.Join(logDir, "transcript.jsonl")
+	lines := strings.Join([]string{
+		`{"step_index":0,"type":"USER_INPUT","content":"<USER_REQUEST>\n实现功能\n</USER_REQUEST>"}`,
+		`{"step_index":1,"type":"PLANNER_RESPONSE","model":"gemini-pro-orchestrator-neon","tool_calls":[{"id":"c1","name":"exit_plan_mode","args":{"plan":"\"step 1\""}}]}`,
+		`{"step_index":2,"type":"GENERIC","source":"MODEL","status":"DONE","output":"plan exited"}`,
+		`{"step_index":3,"type":"PLANNER_RESPONSE","model":"gemini-flash-worker-agy","content":"执行完成","input_tokens":100,"output_tokens":20}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tPath, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	tl, err := ReadTimeline(tPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl.Model != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("tl.Model = %q, want gemini-pro-orchestrator-neon", tl.Model)
+	}
+	for _, ev := range tl.Events {
+		if msg, ok := ev["message"].(map[string]any); ok {
+			if m, _ := msg["model"].(string); strings.Contains(m, "worker-agy") {
+				t.Fatalf("assistant event leaked internal worker model: %q", m)
+			}
+		}
+	}
+
+	// 后续显式切换到正常模型时应正常更新 tl.Model
+	lines += `{"step_index":4,"type":"PLANNER_RESPONSE","model":"gemini-4-carbon","content":"切换后"}` + "\n"
+	if err := os.WriteFile(tPath, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl2, err := ReadTimeline(tPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tl2.Model != "gemini-4-carbon" {
+		t.Fatalf("tl2.Model = %q, want gemini-4-carbon", tl2.Model)
+	}
+}

@@ -1,12 +1,10 @@
 import SwiftUI
 
 struct AgySettingsView: View {
-    let calls: ConfigCalls
+    let store: ClaudeConfigStore
     @State private var settings: AgySettings?
     @State private var working = false
     @State private var failure: ConfigFailure?
-    @State private var planner = ""
-    @State private var executor = ""
     @State private var proxyHTTP = ""
     @State private var proxyHTTPS = ""
     @State private var proxyNo = ""
@@ -25,7 +23,8 @@ struct AgySettingsView: View {
         Form {
             if let current = settings {
                 policySection(current)
-                orchestratorSection
+                orchestratorSection(current.orchestrator)
+                modelsGcpSection
                 proxySection(current)
                 workspacesSection
             } else {
@@ -39,7 +38,13 @@ struct AgySettingsView: View {
                     .disabled(settings == nil || working)
             }
         }
-        .task { await load() }
+        .task {
+            async let loadSettings: Void = load()
+            if store.models.source == "unknown" {
+                await store.loadModels()
+            }
+            await loadSettings
+        }
         .configFailure($failure)
     }
 
@@ -62,10 +67,88 @@ struct AgySettingsView: View {
         .disabled(working)
     }
 
-    private var orchestratorSection: some View {
-        Section("双模型编排、自定义模型与 GCP") {
-            TextField("Planner (orchestrator.planner)", text: $planner)
-            TextField("Executor (orchestrator.executor)", text: $executor)
+    private struct OrchestratorRole {
+        let modelTitle: String
+        let effortTitle: String
+        let raw: String
+        let resolvedModel: String
+        let resolvedEffort: String
+        let modelKey: String
+        let effortKey: String
+    }
+
+    @ViewBuilder
+    private func orchestratorSection(_ orch: AgyOrchestrator) -> some View {
+        Section {
+            orchestratorRolePickers(OrchestratorRole(
+                modelTitle: String(localized: "规划模型"),
+                effortTitle: String(localized: "规划思考强度"),
+                raw: orch.planner,
+                resolvedModel: orch.plannerModel ?? "",
+                resolvedEffort: orch.plannerEffort ?? "",
+                modelKey: "plannerModel",
+                effortKey: "plannerEffort"))
+            orchestratorRolePickers(OrchestratorRole(
+                modelTitle: String(localized: "执行模型"),
+                effortTitle: String(localized: "执行思考强度"),
+                raw: orch.executor,
+                resolvedModel: orch.executorModel ?? "",
+                resolvedEffort: orch.executorEffort ?? "",
+                modelKey: "executorModel",
+                effortKey: "executorEffort"))
+        } header: {
+            Text("双模型编排（Orchestrator）")
+        } footer: {
+            Text("仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。")
+        }
+        .disabled(working)
+    }
+
+    @ViewBuilder
+    private func orchestratorRolePickers(_ role: OrchestratorRole) -> some View {
+        let candidates = store.models.models.filter { !$0.isOrchestrator }
+        let effective = role.resolvedModel.isEmpty ? role.raw : role.resolvedModel
+        let matched = candidates.first { $0.value == role.resolvedModel }
+        let modelBinding = Binding<String>(
+            get: { effective },
+            set: { next in
+                guard next != effective else { return }
+                patch(["orchestrator": [role.modelKey: next]])
+            })
+        Picker(role.modelTitle, selection: modelBinding) {
+            Text("跟随默认").tag("")
+            ForEach(candidates, id: \.value) { Text($0.label).tag($0.value) }
+            if !effective.isEmpty, !candidates.contains(where: { $0.value == effective }) {
+                Text(effective).tag(effective)
+            }
+        }
+        if let matched, let allowed = matched.effortLevels, !allowed.isEmpty {
+            orchestratorEffortPicker(role, matched: matched, allowed: allowed)
+        }
+    }
+
+    @ViewBuilder
+    private func orchestratorEffortPicker(
+        _ role: OrchestratorRole,
+        matched: ModelChoice,
+        allowed: [String]
+    ) -> some View {
+        let levels = EffortMenu.levels.filter { allowed.contains($0) }
+        if !levels.isEmpty {
+            let effortBinding = Binding<String>(
+                get: { role.resolvedEffort },
+                set: { next in
+                    guard next != role.resolvedEffort, !next.isEmpty else { return }
+                    patch(["orchestrator": [role.modelKey: matched.value, role.effortKey: next]])
+                })
+            Picker(role.effortTitle, selection: effortBinding) {
+                ForEach(levels, id: \.self) { Text(EffortMenu.name($0)).tag($0) }
+            }
+        }
+    }
+
+    private var modelsGcpSection: some View {
+        Section("自定义模型与 GCP") {
             TextField("自定义模型配置路径", text: $customModels)
             TextField("GCP Project", text: $gcpProject)
             TextField("GCP Location", text: $gcpLocation)
@@ -114,7 +197,7 @@ struct AgySettingsView: View {
 
     private func load() async {
         do {
-            apply(try await calls.get("config.agy.settings.read", as: AgySettings.self))
+            apply(try await store.calls.get("config.agy.settings.read", as: AgySettings.self))
         } catch {
             failure = ConfigFailure(String(localized: "读取 Antigravity 设置失败"), error)
         }
@@ -122,8 +205,6 @@ struct AgySettingsView: View {
 
     private func apply(_ data: AgySettings) {
         settings = data
-        planner = data.orchestrator.planner
-        executor = data.orchestrator.executor
         proxyHTTP = data.sandboxProxy.http
         proxyHTTPS = data.sandboxProxy.https
         proxyNo = data.sandboxProxy.noProxy
@@ -145,7 +226,6 @@ struct AgySettingsView: View {
         ]
         if !proxyPass.isEmpty { proxy["password"] = proxyPass }
         patch([
-            "orchestrator": ["planner": planner, "executor": executor],
             "sandboxProxy": proxy,
             "trustedWorkspaces": dirs,
             "customModelsConfig": customModels,
@@ -159,7 +239,10 @@ struct AgySettingsView: View {
         Task {
             defer { working = false }
             do {
-                let updated = try await calls.get("config.agy.settings.update", ["patch": fields], as: AgySettings.self)
+                let updated = try await store.calls.get(
+                    "config.agy.settings.update",
+                    ["patch": fields],
+                    as: AgySettings.self)
                 apply(updated)
             } catch {
                 failure = ConfigFailure(String(localized: "保存失败"), error)

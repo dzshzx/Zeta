@@ -127,6 +127,20 @@ struct ModelMenuButton: View {
             if menu.harness {
                 choice(String(localized: "默认"), value: nil, chosen: menu.chosen.isEmpty)
             }
+            if !menu.orchestratorChoices.isEmpty {
+                Menu {
+                    ForEach(menu.orchestratorChoices, id: \.value) { option in
+                        choice(option.name, value: option.value, chosen: option.value == menu.chosen)
+                    }
+                } label: {
+                    if let active = menu.orchestratorChoices.first(where: { $0.value == menu.chosen }) {
+                        Text("Orchestrator")
+                        Text(active.name)
+                    } else {
+                        Text("Orchestrator")
+                    }
+                }
+            }
             ForEach(menu.latest, id: \.value) { option in
                 choice(option.name, value: option.value, chosen: option.value == menu.chosen)
             }

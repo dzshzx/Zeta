@@ -5839,9 +5839,37 @@
   "@claudecfgAgyQueuedMessages": {
     "description": "Antigravity queuedMessages 选项。"
   },
-  "claudecfgAgyModelsGCPGroup": "双模型编排、自定义模型与 GCP",
+  "claudecfgAgyOrchestratorGroup": "双模型编排（Orchestrator）",
+  "@claudecfgAgyOrchestratorGroup": {
+    "description": "Antigravity 设置页双模型编排分组标题。"
+  },
+  "claudecfgAgyOrchestratorFooter": "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。",
+  "@claudecfgAgyOrchestratorFooter": {
+    "description": "Antigravity 双模型编排分组页脚说明。"
+  },
+  "claudecfgAgyPlanner": "规划模型",
+  "@claudecfgAgyPlanner": {
+    "description": "Antigravity orchestrator.planner 标签。"
+  },
+  "claudecfgAgyPlannerEffort": "规划思考强度",
+  "@claudecfgAgyPlannerEffort": {
+    "description": "Antigravity orchestrator.planner 思考强度标签。"
+  },
+  "claudecfgAgyExecutor": "执行模型",
+  "@claudecfgAgyExecutor": {
+    "description": "Antigravity orchestrator.executor 标签。"
+  },
+  "claudecfgAgyExecutorEffort": "执行思考强度",
+  "@claudecfgAgyExecutorEffort": {
+    "description": "Antigravity orchestrator.executor 思考强度标签。"
+  },
+  "claudecfgAgyOrchestratorFollowDefault": "跟随默认",
+  "@claudecfgAgyOrchestratorFollowDefault": {
+    "description": "Antigravity 双模型编排规划/执行模型未覆写时的选项。"
+  },
+  "claudecfgAgyModelsGCPGroup": "自定义模型与 GCP",
   "@claudecfgAgyModelsGCPGroup": {
-    "description": "Antigravity 设置页编排与 GCP 分组标题。"
+    "description": "Antigravity 设置页自定义模型与 GCP 分组标题。"
   },
   "claudecfgAgyCustomModels": "自定义模型配置路径",
   "@claudecfgAgyCustomModels": {

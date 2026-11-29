@@ -507,8 +507,22 @@ func (cl *Client) SetMcpToken(ctx context.Context, cwd string, s McpServer, toke
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型设置。
 type AgyOrchestrator struct {
-	Planner  string `json:"planner"`
-	Executor string `json:"executor"`
+	Planner        string `json:"planner"`
+	Executor       string `json:"executor"`
+	PlannerModel   string `json:"plannerModel,omitempty"`
+	PlannerEffort  string `json:"plannerEffort,omitempty"`
+	ExecutorModel  string `json:"executorModel,omitempty"`
+	ExecutorEffort string `json:"executorEffort,omitempty"`
+}
+
+// AgyOrchestratorPatch 用于局部更新规划/执行双模型。
+type AgyOrchestratorPatch struct {
+	Planner        *string `json:"planner,omitempty"`
+	Executor       *string `json:"executor,omitempty"`
+	PlannerModel   *string `json:"plannerModel,omitempty"`
+	PlannerEffort  *string `json:"plannerEffort,omitempty"`
+	ExecutorModel  *string `json:"executorModel,omitempty"`
+	ExecutorEffort *string `json:"executorEffort,omitempty"`
 }
 
 // AgySandboxProxy 是终端沙箱代理配置；读回不含密码明文。
@@ -559,7 +573,7 @@ type AgySettingsPatch struct {
 	ArtifactReviewPolicy    *string               `json:"artifactReviewPolicy,omitempty"`
 	UseG1Credits            *bool                 `json:"useG1Credits,omitempty"`
 	QueuedMessages          *string               `json:"queuedMessages,omitempty"`
-	Orchestrator            *AgyOrchestrator      `json:"orchestrator,omitempty"`
+	Orchestrator            *AgyOrchestratorPatch `json:"orchestrator,omitempty"`
 	SandboxProxy            *AgySandboxProxyPatch `json:"sandboxProxy,omitempty"`
 	TrustedWorkspaces       *[]string             `json:"trustedWorkspaces,omitempty"`
 	CustomModelsConfig      *string               `json:"customModelsConfig,omitempty"`

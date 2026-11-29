@@ -8,6 +8,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.orchestratorPresetLabel
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.PermissionModes
@@ -31,31 +32,43 @@ internal fun FollowDropdownPreference(
     summary: String? = null,
     enabled: Boolean = true,
     more: List<Pair<String, String>> = emptyList(),
+    orchestrators: List<Pair<String, String>> = emptyList(),
     onChange: (String?) -> Unit,
 ) {
     val options =
-        remember(choices, more, value, followLabel) {
+        remember(choices, more, orchestrators, value, followLabel) {
             listOfNotNull<Pair<String?, String>>(followLabel?.let { null to it }) +
                 choices +
                 listOfNotNull(
                     value
                         ?.takeIf { v ->
-                            choices.none { it.first == v } && more.none { it.first == v }
+                            choices.none { it.first == v } &&
+                                more.none { it.first == v } &&
+                                orchestrators.none { it.first == v }
                         }
                         ?.let { it to unknown(it) },
                 )
         }
-    if (more.isNotEmpty()) {
+    if (more.isNotEmpty() || orchestrators.isNotEmpty()) {
         // 普通的下拉不认二级菜单，换成能弹二级菜单的那种设置行
         val currentOnChange by rememberUpdatedState(onChange)
         DropdownValuePreference(
             title = title,
             entries =
-                remember(options, more, value) {
-                    choiceEntries(options, more, value) { currentOnChange(it) }
+                remember(options, more, orchestrators, value) {
+                    choiceEntries(
+                        top = options,
+                        more = more,
+                        selected = value,
+                        onPick = { currentOnChange(it) },
+                        orchestrators = orchestrators,
+                        orchestratorLabel = { (id, label) ->
+                            if (id == null) label else orchestratorPresetLabel(label, id)
+                        },
+                    )
                 },
             summary = summary,
-            value = (options + more).firstOrNull { it.first == value }?.second,
+            value = (options + orchestrators + more).firstOrNull { it.first == value }?.second,
             enabled = enabled,
         )
         return
@@ -91,13 +104,15 @@ internal fun ModelPreference(
         if (usable) hub.ensureModelSource(backend, harness)
     }
     val choices = modelChoices(hub.modelOptions(backend, harness))
+    val split = splitOrchestratorChoices(choices.latest)
     FollowDropdownPreference(
         Strings.settingsFollowModel(),
-        choices.latest,
+        split.regular,
         model,
         unknown = ::readableModelId,
         followLabel = harnessFollowLabel(harness),
         more = choices.older,
+        orchestrators = split.orchestrators,
         enabled = !hub.modelSourceChanging(backend, harness),
     ) { value ->
         if (hub.modelSelectable(backend, value, harness)) onChange(value)
