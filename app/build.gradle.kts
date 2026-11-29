@@ -192,7 +192,13 @@ abstract class GoProgramTask : DefaultTask() {
     fun build() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
-        val tags = buildTags.get().filter { it.isNotBlank() }
+        val tags = buildTags.get()
+        val ldflags = buildList {
+            addAll(listOf("-s", "-w", "-buildid="))
+            segmentAlign.get().takeIf { it > 0 }?.let { add("-R=$it") }
+            linkVars.get().forEach { (name, value) -> add("-X=$name=$value") }
+        }
+            .joinToString(" ")
         for ((target, path) in targets.get()) {
             val (os, arch) = target.split("/")
             exec.exec {
@@ -201,21 +207,11 @@ abstract class GoProgramTask : DefaultTask() {
                 environment("GOOS", os)
                 environment("GOARCH", arch)
                 commandLine(
-                    listOf("go", "build", "-trimpath", "-buildvcs=false") +
-                        (if (tags.isNotEmpty()) listOf("-tags", tags.joinToString(" "))
-                        else emptyList()) +
-                        listOf(
-                            "-ldflags=" +
-                                (listOf("-s", "-w", "-buildid=") +
-                                        listOfNotNull(
-                                            segmentAlign.get().takeIf { it > 0 }?.let { "-R=$it" },
-                                        ) +
-                                        linkVars.get().map { (name, value) -> "-X=$name=$value" })
-                                    .joinToString(" "),
-                            "-o",
-                            File(out, path).path,
-                            pkg.get(),
-                        ),
+                    buildList {
+                        addAll(listOf("go", "build", "-trimpath", "-buildvcs=false"))
+                        if (tags.isNotEmpty()) addAll(listOf("-tags", tags.joinToString(" ")))
+                        addAll(listOf("-ldflags=$ldflags", "-o", File(out, path).path, pkg.get()))
+                    },
                 )
             }
         }

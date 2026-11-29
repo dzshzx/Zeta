@@ -205,10 +205,7 @@ object DebianDirectMigration {
                 .trimIndent()
         val result = local.run(script, timeoutMs = 15_000, plain = true)
         if (result.exitCode != 0) {
-            val msg =
-                if (result.timedOut) Strings.coreHostDebianTimeout()
-                else result.stderr.trim().takeLast(200).ifEmpty { Strings.coreNotConnected() }
-            return SshGResult(error = msg)
+            return SshGResult(error = result.debianProblem { Strings.coreNotConnected() })
         }
         val lines = result.stdout.lines()
         val markerIdx = lines.indexOf("__ZETA_SSHG__")
@@ -260,19 +257,8 @@ object DebianDirectMigration {
         passphrases: Map<String, String>,
     ): List<MemoryKeyCandidate> {
         val out = ArrayList<MemoryKeyCandidate>()
-        val limit = ImportedKeyStore.MAX_KEY_BYTES
         for (path in files) {
-            val q = LinuxEnv.quote(path)
-            val script =
-                """
-                f=$q
-                [ -f "${'$'}f" ] && [ -r "${'$'}f" ] || exit 2
-                sz=${'$'}(wc -c < "${'$'}f" 2>/dev/null || echo 0)
-                [ "${'$'}sz" -gt 0 ] && [ "${'$'}sz" -le $limit ] || exit 3
-                cat -- "${'$'}f"
-                """
-                    .trimIndent()
-            val res = local.run(script, timeoutMs = 10_000, plain = true)
+            val res = DebianSshKeys.readCapped(local, LinuxEnv.quote(path), timeoutMs = 10_000)
             if (res.exitCode == 0 && res.stdout.contains("PRIVATE KEY")) {
                 out +=
                     MemoryKeyCandidate(

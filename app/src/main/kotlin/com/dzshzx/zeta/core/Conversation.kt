@@ -218,10 +218,6 @@ class Conversation(
     val shownPermissionMode: String?
         get() = state.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
 
-    /** 进程现在用的权限模式。 */
-    val processMode: String?
-        get() = state.mode.process.ifEmpty { null }
-
     /** 思考强度；null 表示不指定，沿用 Claude Code 自己的设置。 */
     val effort: String?
         get() = state.effort

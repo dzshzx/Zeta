@@ -22,6 +22,13 @@ class CommandResult(val exitCode: Int, val stdout: String, val stderr: String) {
             ?: stderr.ifBlank { stdout }.trim().ifBlank { Strings.coreFailed() }
     }
 
+    /** 进手机 Debian 跑的命令没跑成时给人看的原因：超时、stderr 的末尾，都没有时是 [fallback]（默认说退出码）。 */
+    fun debianProblem(
+        fallback: () -> String = { Strings.coreHostDebianExit(exitCode.toString()) },
+    ): String =
+        if (timedOut) Strings.coreHostDebianTimeout()
+        else stderr.trim().takeLast(200).ifEmpty(fallback)
+
     companion object {
         const val TIMEOUT = "timeout"
         const val ERROR_PREFIX = "@zeta error "
@@ -151,8 +158,10 @@ object RootExec {
             onTimeout(process)
             return BytesResult(-1, out.toByteArray(), CommandResult.TIMEOUT)
         }
+        // 两路共用一个截止时间：孙进程拿着管道不放时，最多多等 drainMs，而不是两路各等一份
+        val drainUntil = System.nanoTime() + drainMs * 1_000_000
         t1.join(drainMs)
-        t2.join(2_000)
+        t2.join(((drainUntil - System.nanoTime()) / 1_000_000).coerceAtLeast(1))
         return BytesResult(process.exitValue(), out.toByteArray(), err.toString())
     }
 

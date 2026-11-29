@@ -14,7 +14,6 @@ import com.dzshzx.zeta.core.hub.AccountsHubBridge
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubModelChoices
-import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -181,12 +180,6 @@ class ConversationHub(val platform: HubPlatform) {
             )
         }
     }
-
-    /** 主机 [backend] 上的命令以 [exitCode] 结束、标准错误是 [stderr]：是远程主机连不上的话给界面一句话，别的情况是 null。 */
-    fun linkProblem(backend: String, exitCode: Int, stderr: String): String? =
-        if (backend != Backends.LOCAL && exitCode == SSH_CONNECTION_FAILED)
-            Strings.coreHubCantReachWhy(backendName(backend), RemoteHosts.sshProblem(stderr))
-        else null
 
     /**
      * 连一次远程主机 [target] 看看（连法 [via]）：家目录、claude、CPU 架构。直连的只认 [expectedHostKey]，加主机时是 null（记下对方的）。
@@ -1226,9 +1219,8 @@ class ConversationHub(val platform: HubPlatform) {
         platform.alerts.turnFinished(conversation, stopped, text)
         // 侧栏列的是别的主机的话，这一轮没改到它
         if (conversation.backend !in listedBackends) return
-        val session = conversation.sessionId
-        if (session != null) sessionList.touched(session, conversation.backend)
-        else sessionList.refresh()
+        // 有会话编号的，中枢会推来它的新列表项，不用重读
+        if (conversation.sessionId == null) sessionList.refresh()
     }
 
     private fun markUnread(conversation: Conversation) {

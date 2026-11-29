@@ -343,13 +343,7 @@ object RemoteHosts {
      */
     fun readAliases(local: LinuxShell): List<String> {
         val result = local.run(AliasesScript)
-        check(result.exitCode == 0) {
-            if (result.timedOut) Strings.coreHostDebianTimeout()
-            else
-                result.stderr.trim().takeLast(200).ifEmpty {
-                    Strings.coreHostDebianExit(result.exitCode.toString())
-                }
-        }
+        check(result.exitCode == 0) { result.debianProblem() }
         return parseAliases(result.stdout)
     }
 

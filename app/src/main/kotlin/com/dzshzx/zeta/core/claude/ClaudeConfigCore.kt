@@ -77,7 +77,8 @@ class ClaudeConfigCore(
             timeoutMs,
         )
 
-    private fun result(
+    /** 发 [method]，结果须是 JSON 对象（[AgyConfigCore] 也用它）。 */
+    internal fun result(
         method: String,
         timeoutMs: Long = TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
@@ -85,8 +86,12 @@ class ClaudeConfigCore(
         request(method, timeoutMs, params) as? JsonObject
             ?: throw ServeError(Strings.coreConfigBadReply(method))
 
-    private fun list(method: String, params: JsonObjectBuilder.() -> Unit = {}): List<JsonObject> =
-        (request(method, TIMEOUT_MS, params) as? JsonArray).objects()
+    /** 发 [method]，取结果数组里的对象（[AgyConfigCore] 也用它）。 */
+    internal fun list(
+        method: String,
+        timeoutMs: Long = TIMEOUT_MS,
+        params: JsonObjectBuilder.() -> Unit = {},
+    ): List<JsonObject> = (request(method, timeoutMs, params) as? JsonArray).objects()
 
     /** 当前来源和中转清单；订阅的清单仍由 Claude Code 的 initialize 提供。 */
     fun modelSource(): ModelSource {

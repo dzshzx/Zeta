@@ -229,7 +229,9 @@ class SessionList constructor(private val hub: ConversationHub) {
                 else incoming
         }
         patch.backgroundActivities?.let { hubBackgroundActivities = it }
-        val combined = mergeActivities(hubSessionActivities, hubBackgroundActivities)
+        val combined =
+            if (hubBackgroundActivities.isEmpty()) hubSessionActivities
+            else mergeActivities(hubSessionActivities, hubBackgroundActivities)
         activity = combined
         for ((backend, map) in combined) {
             hub.openRunning(backend, map)
@@ -303,12 +305,6 @@ class SessionList constructor(private val hub: ConversationHub) {
         listed(list + sessions.filter { it.backend != backend })
     }
 
-    /** 只留主机 [backend] 的：换成只列它时，已经读到的不用等重读。在主线程上调用。 */
-    fun keepOnly(backend: String) {
-        sessions = sessions.filter { it.backend == backend }
-        problems = problems.filterKeys { it == backend }
-    }
-
     /** 读到了整份列表。在主线程上调用。 */
     fun listed(list: List<SessionSummary>) {
         sessions = list.map { s ->
@@ -317,9 +313,6 @@ class SessionList constructor(private val hub: ConversationHub) {
             s.copy(title = fresh)
         }
     }
-
-    /** 侧栏列着的主机 [backend] 上的会话刚答完一轮（中枢自动推送，此处无需额外拉取）。 */
-    fun touched(sessionId: String, backend: String) = Unit
 
     /** 重读了其中几项（[found]）：换掉列表里的同一会话，没有的加进去。在主线程上调用。 */
     fun merged(found: List<SessionSummary>) {

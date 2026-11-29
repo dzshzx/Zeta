@@ -18,7 +18,6 @@ import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
 import java.nio.file.Files
 import java.time.LocalTime
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
@@ -131,11 +130,7 @@ class AgySupportTest {
             ' > "${'$'}settings.tmp" && mv "${'$'}settings.tmp" "${'$'}settings"
             """
                 .trimIndent()
-        repeat(2) {
-            val proc = ProcessBuilder("bash", "-c", mergeScript).redirectErrorStream(true).start()
-            val out = proc.inputStream.bufferedReader().readText()
-            assertEquals(out, 0, proc.waitFor())
-        }
+        repeat(2) { runChecked(listOf("bash", "-c", mergeScript)) }
         val merged = Json.parseToJsonElement(settingsFile.readText()).jsonObject
         assertEquals("gemini-2.5-pro", merged.str("model"))
         val hooks = merged.obj("hooks")!!
@@ -471,12 +466,14 @@ class AgySupportTest {
         assertEquals("low", parsed.executorEffort)
     }
 
-    private fun runAsset(name: String, vararg args: String): String {
-        val cmd = listOf("sh", "src/main/assets/$name") + args
+    private fun runAsset(name: String, vararg args: String): String =
+        runChecked(listOf("sh", "src/main/assets/$name") + args)
+
+    /** 跑 [cmd]（stderr 并进 stdout），15 秒内须以 0 退出；返回输出。 */
+    private fun runChecked(cmd: List<String>): String {
         val proc = ProcessBuilder(cmd).redirectErrorStream(true).start()
-        val out = proc.inputStream.bufferedReader().readText()
-        assertTrue(proc.waitFor(15, TimeUnit.SECONDS))
-        assertEquals(out, 0, proc.exitValue())
-        return out
+        val result = RootExec.capture(proc, null, 15_000, onTimeout = { it.destroyForcibly() })
+        assertEquals(result.stdout, 0, result.exitCode)
+        return result.stdout
     }
 }

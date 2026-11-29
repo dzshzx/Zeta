@@ -276,24 +276,7 @@ class RemoteHostsTest {
         assertEquals("网络不通", RemoteHosts.sshProblem("前面的输出\nzeta-ssh: 网络不通\n"))
     }
 
-    /** 在临时 HOME 上用本机 bash 跑命令的一台 Linux；[broken] 时扮进不去 Debian（su 被拒）。 */
-    private fun shell(broken: Boolean = false) =
-        object : LinuxShell {
-            override val home: String = temp.path
-
-            override fun start(command: String): Process =
-                ProcessBuilder(
-                        "bash",
-                        "-c",
-                        if (broken) "echo 'su: permission denied' >&2; exit 1" else command,
-                    )
-                    .apply { environment()["HOME"] = temp.path }
-                    .start()
-
-            override fun kill(process: Process) {
-                process.destroyForcibly()
-            }
-        }
+    private fun shell(broken: Boolean = false) = BashShell(temp.path, broken)
 
     @Test
     fun aliasesComeFromHostLinesWithoutPatterns() {
