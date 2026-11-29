@@ -144,7 +144,7 @@ private struct TaskRows: View {
             if tasks.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("暂无后台任务")
-                    Text("Claude 在后台运行的命令、监视器和子代理将显示在此处。").font(.caption).foregroundStyle(.secondary)
+                    Text("后台运行的命令、监视器和子代理将显示在此处。").font(.caption).foregroundStyle(.secondary)
                 }
             }
             ForEach(tasks.filter(\.running) + tasks.filter { !$0.running }) { task in

@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"encoding/json"
 	"errors"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -25,8 +26,17 @@ func (c *Conversation) readArtifact(name string) (agystore.ArtifactContent, erro
 	return c.deps.ReadArtifact(c.session, name)
 }
 
-func swarmOf(items []*transcript.Item) *agystore.SwarmState {
+func (c *Conversation) setSwarmSeed(raw json.RawMessage) {
+	c.swarmSeed = seedSteps(raw)
+}
+
+func swarmOf(seed []*transcript.Step, items []*transcript.Item) *agystore.SwarmState {
 	var st *agystore.SwarmState
+	for _, step := range seed {
+		if step != nil && step.Kind == transcript.StepTool && step.Name == "swarm" {
+			st = agystore.ApplySwarmCall(st, step.Input, step.Result)
+		}
+	}
 	for _, it := range items {
 		if it == nil || it.Kind != transcript.KindWork {
 			continue

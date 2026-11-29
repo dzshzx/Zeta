@@ -384,7 +384,7 @@ func (a *App) cwdDialog(c *ui.Context, p *chatPane) {
 // chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。
 func (a *App) chatNotices(c *ui.Context, p *chatPane) {
 	if why := p.src.CwdProblem; why != "" {
-		widget.Notice(c, locales.ChatCwdProblem(why), widget.Failure)
+		widget.Notice(c, locales.ChatCwdProblem(harnessDisplayName(p.tool()), why), widget.Failure)
 	}
 	if why := a.hub.ChatLinkProblem(); why != "" && p.src.Conv != nil {
 		widget.Notice(c, locales.ChatReconnecting(why), widget.Caution)

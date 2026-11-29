@@ -86,7 +86,7 @@ func (e *env) occupancy(id string) sessionproto.Occupancy {
 	}
 	status := statusOf(top)
 	where := e.deviceOf(top)
-	result := sessionproto.Occupancy{Status: &status, HandsOver: sessionproto.HandsOver(status),
+	result := sessionproto.Occupancy{Status: &status, HandsOver: sessionproto.HandsOverFor(top.harness, status),
 		App: appOf(top), Device: where.Name, Local: where.Local}
 	if status == sessionproto.StatusWaiting && top.waiting != "" {
 		waiting := top.waiting
@@ -105,7 +105,7 @@ func cmdHandoff(e *env, o *emitter, id string) error {
 // 发了 SIGINT 过了 handoffGrace 还不退的 status 是 stuck（不再升级成 SIGKILL：要强行停掉走 end）。核心的 conv.handoff 也用它。
 func (e *env) handOff(id string) sessionproto.Handoff {
 	holders, top := e.occupied(id)
-	if status := statusOf(top); len(holders) > 0 && !sessionproto.HandsOver(status) {
+	if status := statusOf(top); len(holders) > 0 && !sessionproto.HandsOverFor(top.harness, status) {
 		return sessionproto.Handoff{Status: &status}
 	}
 	// 终端里的发 SIGINT；另一个包托管的进程照 Zeta 自己的规矩结束（end_session），两边一起等

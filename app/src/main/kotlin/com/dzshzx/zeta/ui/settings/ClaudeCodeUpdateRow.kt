@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -27,6 +28,7 @@ internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: B
     CliUpdateRow(
         title = "Claude Code",
         key = "$backend:claude",
+        harness = Harnesses.CLAUDE,
         ready = ready,
         loadVersion = { hub.convLinks.claudeVersion(backend) },
         runUpdate = { hub.convLinks.updateClaude(backend) },
@@ -39,6 +41,7 @@ internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean)
     CliUpdateRow(
         title = "Antigravity CLI",
         key = "$backend:agy",
+        harness = Harnesses.AGY,
         ready = ready,
         loadVersion = { hub.convLinks.agyVersion(backend) },
         runUpdate = { hub.convLinks.updateAgy(backend) },
@@ -49,6 +52,7 @@ internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean)
 private fun CliUpdateRow(
     title: String,
     key: String,
+    harness: String,
     ready: Boolean,
     loadVersion: () -> String?,
     runUpdate: () -> ClaudeUpdate,
@@ -89,7 +93,7 @@ private fun CliUpdateRow(
                 result
                     .onSuccess {
                         version = it.version
-                        note = updateNote(it)
+                        note = updateNote(it, harness)
                     }
                     .onFailure { note = Strings.settingsClaudeUpdateFailed(it.problem()) }
             }
@@ -98,13 +102,15 @@ private fun CliUpdateRow(
 }
 
 /** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */
-internal fun updateNote(u: ClaudeUpdate): String {
+internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
     val after = u.version
+    val fallbackError =
+        if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsAgyUpdateError()
+        else Strings.settingsClaudeUpdateError()
     return when {
         !u.ok ->
             Strings.settingsClaudeUpdateFailed(
-                u.output.lines().lastOrNull { it.isNotBlank() }
-                    ?: Strings.settingsClaudeUpdateError(),
+                u.output.lines().lastOrNull { it.isNotBlank() } ?: fallbackError,
             )
         after != null && after != u.before ->
             Strings.settingsClaudeUpdateUpdated(u.before ?: Strings.commonNotInstalled(), after)

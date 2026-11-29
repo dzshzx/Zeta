@@ -1015,13 +1015,13 @@ func (msgs Messages) AccountsQuotaNotYet() string {
 	return Catalog.Format(msgs.locale, "accountsQuotaNotYet", nil)
 }
 
-// AccountsCreditsUnit says "{amount} 积分"
+// AccountsCreditsUnit says "剩余 {amount} 积分"
 // in the language the app shows.
 //
 // AI Credits 积分数值显示，amount 是数字。
 func AccountsCreditsUnit(amount string) string { return In(i18n.Locale()).AccountsCreditsUnit(amount) }
 
-// AccountsCreditsUnit says "{amount} 积分"
+// AccountsCreditsUnit says "剩余 {amount} 积分"
 // in the language of msgs.
 //
 // AI Credits 积分数值显示，amount 是数字。

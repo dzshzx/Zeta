@@ -17,6 +17,8 @@ import (
 // Subagent 是一个 Subagent 文件。
 type Subagent struct {
 	File        string   `json:"file"` // 相对 ~/.claude/agents 的路径
+	Scope       string   `json:"scope,omitempty"`
+	ReadOnly    bool     `json:"readOnly,omitempty"`
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
@@ -48,10 +50,10 @@ func (s *Store) agentsRoot() string { return s.activeSpec().agentsDir(s.Home()) 
 // Agents 列出 ~/.claude/agents（或 ~/.gemini/config/agents）下（含子目录，跟着符号链接走）的 Subagent，按路径排。
 func (s *Store) Agents() []Subagent { return s.AgentsIn("") }
 
-// AgentsIn 列出 Subagent；agy 下若传入 cwd，则一并列出工作区 .agents/agents 里的定义。
+// AgentsIn 列出 Subagent；agy 下若传入 cwd，则一并列出工作区 .agents/agents 里的定义（标为只读）。
 func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
-	out := readAgentDir(dir, "")
+	out := readAgentDir(dir, "", "user", false)
 	if s.IsAgy() && cwd != "" {
 		wsRoot := agyWorkspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
@@ -59,7 +61,7 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 			for _, a := range out {
 				seen[a.Name] = true
 			}
-			for _, a := range readAgentDir(wsRoot+"/.agents/agents", ".agents/agents/") {
+			for _, a := range readAgentDir(wsRoot+"/.agents/agents", ".agents/agents/", "project", true) {
 				if !seen[a.Name] {
 					out = append(out, a)
 				}
@@ -69,7 +71,7 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	return out
 }
 
-func readAgentDir(dir, filePrefix string) []Subagent {
+func readAgentDir(dir, filePrefix, scope string, readOnly bool) []Subagent {
 	out := []Subagent{}
 	for _, rel := range agentFiles(dir, "", 0) {
 		data, size, ok := readHead(dir+"/"+rel, MaxText+1)
@@ -77,6 +79,8 @@ func readAgentDir(dir, filePrefix string) []Subagent {
 			continue
 		}
 		a := parseAgent(filePrefix+rel, string(data))
+		a.Scope = scope
+		a.ReadOnly = readOnly
 		a.SHA = sha256Hex(data)
 		out = append(out, a)
 	}
@@ -135,11 +139,15 @@ func parseAgent(file, text string) Subagent {
 
 // DraftProblem 是草稿的名字和说明的问题；没问题时为 nil。
 func DraftProblem(d SubagentDraft) error {
+	return draftProblemFor(d, "Claude")
+}
+
+func draftProblemFor(d SubagentDraft, tool string) error {
 	switch {
 	case !ValidAgentName(d.Name):
 		return locales.Err("cfgAgentBadName")
 	case strings.TrimSpace(d.Description) == "":
-		return locales.Err("cfgAgentNoDescription")
+		return locales.Err("cfgAgentNoDescription", "tool", tool)
 	}
 	return nil
 }
@@ -199,10 +207,13 @@ func renderAgent(d SubagentDraft, original string) string {
 // SaveAgent 保存一个 Subagent，original 为 nil 是新建；改了名字时旧文件删掉。返回保存后的文件（相对 ~/.claude/agents）。
 func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	d.Name = strings.TrimSpace(d.Name)
-	if err := DraftProblem(d); err != nil {
+	if err := draftProblemFor(d, s.toolDisplayName()); err != nil {
 		return "", err
 	}
 	if original != nil {
+		if original.ReadOnly {
+			return "", locales.Err("cfgAgentNotEditable")
+		}
 		if err := relativeProblem(original.File); err != nil {
 			return "", err
 		}
@@ -218,7 +229,7 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			return "", err
 		}
 		if doc.Exists && original.SHA != "" && doc.SHA != original.SHA {
-			return "", locales.Err("cfgAgentChanged")
+			return "", locales.Err("cfgAgentChanged", "tool", s.toolDisplayName())
 		}
 		originalText = doc.Content
 		if target == original.File {

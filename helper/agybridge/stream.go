@@ -53,13 +53,6 @@ type acpToolBlock struct {
 	} `json:"content"`
 }
 
-type acpPlanUpdate struct {
-	Entries []struct {
-		Content string `json:"content"`
-		Status  string `json:"status"`
-	} `json:"entries"`
-}
-
 type acpUsageUpdate struct {
 	Used int64 `json:"used"`
 	Size int64 `json:"size"`
@@ -113,20 +106,31 @@ type turnStream struct {
 	turnSeq      int
 	msgID        string
 	startedMsg   bool
+	msgPart      int
 	blockIndex   int
 	openKind     string // "" | "thinking" | "text"
 	openBuf      strings.Builder
 	tools        map[string]*trackedTool
 	hasStepsTool bool
-	syntheticSeq int
 }
 
 func newTurnStream(turnSeq int) *turnStream {
 	return &turnStream{
 		turnSeq: turnSeq,
-		msgID:   fmt.Sprintf("agy-turn-%d", turnSeq),
+		msgPart: 1,
+		msgID:   fmt.Sprintf("agy-turn-%d-1", turnSeq),
 		tools:   map[string]*trackedTool{},
 	}
+}
+
+func (ts *turnStream) advanceMsg() {
+	if !ts.startedMsg {
+		return
+	}
+	ts.startedMsg = false
+	ts.msgPart++
+	ts.msgID = fmt.Sprintf("agy-turn-%d-%d", ts.turnSeq, ts.msgPart)
+	ts.blockIndex = 0
 }
 
 func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
@@ -259,6 +263,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	tr.done = true
 	b.emitFinishedToolResult(callID, tr, u)
+	ts.advanceMsg()
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
@@ -423,7 +428,7 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 		ev["tool_use_result"] = map[string]any{"agentId": tr.subagentID}
 	}
 	b.emit(ev)
-	if tr.name == "invoke_subagent" && tr.subagentID != "" {
+	if tr.name == "invoke_subagent" && tr.subagentID != "" && !isAsyncSubagentLaunch(resText) {
 		status := "completed"
 		if u.Status == "failed" {
 			status = "failed"
@@ -441,43 +446,13 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 	}
 }
 
-func (b *bridge) onPlanUpdate(raw json.RawMessage) {
-	var p acpPlanUpdate
-	if json.Unmarshal(raw, &p) != nil || len(p.Entries) == 0 {
-		return
-	}
-	b.streamM.Lock()
-	defer b.streamM.Unlock()
-	ts := b.curStream
-	if ts == nil || ts.hasStepsTool {
-		return
-	}
-	b.closeOpenBlock(ts)
-	ts.syntheticSeq++
-	callID := fmt.Sprintf("%s-plan-%d", ts.msgID, ts.syntheticSeq)
-	todos := make([]map[string]any, 0, len(p.Entries))
-	for _, e := range p.Entries {
-		if strings.TrimSpace(e.Content) == "" {
-			continue
-		}
-		todos = append(todos, map[string]any{
-			"content":    e.Content,
-			"activeForm": e.Content,
-			"status":     cmp.Or(e.Status, "pending"),
-		})
-	}
-	if len(todos) == 0 {
-		return
-	}
-	b.emitAssistantBlocks(ts.msgID, []any{
-		map[string]any{"type": "tool_use", "id": callID, "name": "TodoWrite", "input": map[string]any{"todos": todos}},
-	})
-	b.emit(map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{map[string]any{"type": "tool_result", "tool_use_id": callID, "content": "ok"}},
-		},
-	})
+func isAsyncSubagentLaunch(out string) bool {
+	return strings.Contains(out, "Created the following subagent:") ||
+		strings.Contains(out, `"conversationId"`)
+}
+
+func (b *bridge) onPlanUpdate(_ json.RawMessage) {
+	// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
 }
 
 func (b *bridge) onUsageUpdate(raw json.RawMessage) {
@@ -546,6 +521,11 @@ func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
 	case b.commandsReady <- struct{}{}:
 	default:
 	}
+	b.emit(map[string]any{
+		"type":     "system",
+		"subtype":  "commands_updated",
+		"commands": json.RawMessage(data),
+	})
 }
 
 func (b *bridge) ensureStreamMsg(ts *turnStream) {

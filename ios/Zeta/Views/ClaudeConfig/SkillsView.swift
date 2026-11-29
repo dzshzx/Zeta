@@ -88,7 +88,7 @@ struct SkillsView: View {
                 if data.user.isEmpty {
                     TitledRow(
                         title: String(localized: "暂无 Skill"),
-                        summary: String(localized: "从 ZIP 导入，或让 Claude 生成"))
+                        summary: String(localized: "从 ZIP 导入，或让 \(Harness.name(calls.harness)) 生成"))
                 }
                 ForEach(data.user, id: \.name) { skill in
                     row(skill)
@@ -169,7 +169,8 @@ struct SkillsView: View {
                     return
                 }
                 let title = result.replaced ? String(localized: "已替换") : String(localized: "已安装")
-                let message = result.enabled ? String(localized: "“\(result.name)”已安装，Claude 将按需调用。")
+                let message = result.enabled
+                    ? String(localized: "“\(result.name)”已安装，\(Harness.name(calls.harness)) 将按需调用。")
                     : String(localized: "“\(result.name)”已安装，但当前处于停用状态，开启开关后方可使用。")
                 failure = ConfigFailure(title: title, message: message)
                 await load()

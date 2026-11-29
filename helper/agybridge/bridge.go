@@ -21,8 +21,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-const defaultAgyWindow = int64(1048576)
-
 type options struct {
 	cwd            string
 	resume         string
@@ -133,6 +131,7 @@ type bridge struct {
 	cumCacheWrite int64
 
 	activeTasks map[string]bgTask
+	deniedTools []string
 
 	promptSeq int
 	prompts   []*pendingPrompt
@@ -163,7 +162,6 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		exitCh:        make(chan int, 1),
 		userMode:      opts.permissionMode,
 		title:         opts.title,
-		windowSize:    defaultAgyWindow,
 		commandsReady: make(chan struct{}, 1),
 	}
 	if err := b.start(); err != nil {
@@ -567,7 +565,7 @@ func (b *bridge) setConfigOption(configID, value string) {
 	case "thought_level":
 		b.currentEffort = value
 	case "mode":
-		b.acpMode = acpModeToZeta(value)
+		b.acpMode = b.acpModeToZetaLocked(value)
 	}
 	curModel, curEffort := b.currentModel, b.currentEffort
 	b.mu.Unlock()
@@ -592,6 +590,13 @@ func acpModeToZeta(mode string) string {
 		return "acceptEdits"
 	}
 	return mode
+}
+
+func (b *bridge) acpModeToZetaLocked(mode string) string {
+	if mode == "auto" && b.userMode == "bypassPermissions" {
+		return "bypassPermissions"
+	}
+	return acpModeToZeta(mode)
 }
 
 func (b *bridge) applyPermissionMode(mode string) {
@@ -735,23 +740,47 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		return
 	}
 	path := agystore.TranscriptPath(b.agyDir, taskID)
-	data, err := os.ReadFile(path)
+	tl, err := agystore.ReadTimeline(path)
 	if err != nil {
 		b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String())
 		return
 	}
+	text := formatTaskTimeline(tl)
 	const maxOut = 8192
-	total := len(data)
+	total := len(text)
 	truncated := false
-	if len(data) > maxOut {
-		data = data[len(data)-maxOut:]
+	if len(text) > maxOut {
+		text = text[len(text)-maxOut:]
 		truncated = true
 	}
 	b.replyControlSuccess(reqID, map[string]any{
-		"output":      string(data),
+		"output":      text,
 		"total_bytes": total,
 		"truncated":   truncated,
 	})
+}
+
+func formatTaskTimeline(tl *agystore.Timeline) string {
+	var buf strings.Builder
+	for _, ev := range tl.Events {
+		if ev["type"] != "assistant" {
+			continue
+		}
+		msg, _ := ev["message"].(map[string]any)
+		blocks, _ := msg["content"].([]any)
+		for _, raw := range blocks {
+			blk, _ := raw.(map[string]any)
+			if blk["type"] == "text" {
+				if t, _ := blk["text"].(string); strings.TrimSpace(t) != "" {
+					if buf.Len() > 0 {
+						buf.WriteString("\n\n")
+					}
+					buf.WriteString(strings.TrimSpace(t))
+				}
+			}
+		}
+	}
+	return buf.String()
 }
 
 func (b *bridge) controlInitialize(reqID string) {
@@ -804,7 +833,7 @@ func (b *bridge) controlContextUsage(reqID string) {
 	res := map[string]any{
 		"maxTokens":            win,
 		"model":                model,
-		"isAutoCompactEnabled": true,
+		"isAutoCompactEnabled": false,
 	}
 	if tok > 0 {
 		res["totalTokens"] = tok
@@ -857,12 +886,17 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 		if rawEffort, hasEffort := fields["effortLevel"]; hasEffort {
 			b.applyEffortFlag(rawEffort)
 		}
-		if rawPerms, ok := fields["permissions"]; ok && b.mcp != nil {
+		if rawPerms, ok := fields["permissions"]; ok {
 			var p struct {
 				Deny []string `json:"deny"`
 			}
 			if json.Unmarshal(rawPerms, &p) == nil {
-				b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
+				if b.mcp != nil {
+					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
+				}
+				b.mu.Lock()
+				b.deniedTools = extractDeniedNonPhoneTools(p.Deny)
+				b.mu.Unlock()
 			}
 		}
 	}
@@ -905,6 +939,17 @@ func extractDeniedPhoneTools(rules []string) []string {
 	for _, r := range rules {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(r), "mcp__phone__"); ok && name != "" {
 			denied = append(denied, name)
+		}
+	}
+	return denied
+}
+
+func extractDeniedNonPhoneTools(rules []string) []string {
+	var denied []string
+	for _, r := range rules {
+		r = strings.TrimSpace(r)
+		if r != "" && !strings.HasPrefix(r, "mcp__phone__") {
+			denied = append(denied, r)
 		}
 	}
 	return denied
@@ -1073,11 +1118,6 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 		"permissionMode": b.effectiveMode(),
 	})
 
-	isCompact := strings.TrimSpace(q.text) == "/compact"
-	if isCompact {
-		b.emit(map[string]any{"type": "system", "subtype": "status", "status": "compacting"})
-	}
-
 	blocks := prependPromptContext(q.blocks, notes, sysPrompt)
 	b.savePromptImages(sid, q.blocks)
 	ts := newTurnStream(seq)
@@ -1109,13 +1149,6 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 
 	var pr acpPromptResult
 	_ = json.Unmarshal(resRaw, &pr)
-	if isCompact {
-		b.emit(map[string]any{
-			"type":             "system",
-			"subtype":          "compact_boundary",
-			"compact_metadata": map[string]any{"trigger": "manual"},
-		})
-	}
 	b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
 }
 
@@ -1182,29 +1215,50 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
 	b.mu.Unlock()
 
+	subtype := "success"
+	isErr := false
+	switch pr.StopReason {
+	case "max_tokens":
+		subtype = "error_max_turns"
+	case "refusal":
+		subtype = "error_during_execution"
+		isErr = true
+	}
 	res := map[string]any{
 		"type":        "result",
-		"subtype":     "success",
-		"is_error":    false,
+		"subtype":     subtype,
+		"is_error":    isErr,
 		"session_id":  sid,
 		"duration_ms": durationMs,
 	}
+	if pr.StopReason != "" {
+		res["stop_reason"] = pr.StopReason
+	}
 	if pr.Usage != nil {
-		res["usage"] = map[string]any{
+		usageMap := map[string]any{
 			"input_tokens":                inTok,
 			"output_tokens":               outTok,
 			"cache_read_input_tokens":     cacheRead,
 			"cache_creation_input_tokens": cacheWrite,
 		}
-		res["modelUsage"] = map[string]any{
-			model: map[string]any{
-				"inputTokens":              cumIn,
-				"outputTokens":             cumOut,
-				"cacheReadInputTokens":     cumCache,
-				"cacheCreationInputTokens": cumWrite,
-				"contextWindow":            win,
+		res["usage"] = usageMap
+		b.emit(map[string]any{
+			"type": "assistant",
+			"message": map[string]any{
+				"model": model,
+				"usage": usageMap,
 			},
+		})
+		mu := map[string]any{
+			"inputTokens":              cumIn,
+			"outputTokens":             cumOut,
+			"cacheReadInputTokens":     cumCache,
+			"cacheCreationInputTokens": cumWrite,
 		}
+		if win > 0 {
+			mu["contextWindow"] = win
+		}
+		res["modelUsage"] = map[string]any{model: mu}
 	}
 	b.emit(res)
 }
@@ -1251,7 +1305,6 @@ func (b *bridge) handleBashCommand(uuid, command string) {
 	b.prompted = true
 	b.mu.Unlock()
 	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
-	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -1270,10 +1323,11 @@ func (b *bridge) handleBashCommand(uuid, command string) {
 		exitCode = 1
 	}
 
+	inText := "<bash-input>" + command + "</bash-input>"
 	b.emit(map[string]any{
 		"type":     "user",
 		"isReplay": true,
-		"message":  map[string]any{"content": "<bash-input>" + command + "</bash-input>"},
+		"message":  map[string]any{"content": inText},
 	})
 	outText := "<bash-stdout>" + stdoutBuf.String() + "</bash-stdout><bash-stderr>" + stderrBuf.String() + "</bash-stderr>"
 	if exitCode != 0 {
@@ -1284,6 +1338,10 @@ func (b *bridge) handleBashCommand(uuid, command string) {
 		"isReplay": true,
 		"message":  map[string]any{"content": outText},
 	})
+	b.mu.Lock()
+	b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
+	b.mu.Unlock()
+	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 }
 
 func (b *bridge) replyControlSuccess(reqID string, resp any) {
@@ -1309,6 +1367,16 @@ func (b *bridge) replyControlError(reqID, errMsg string) {
 }
 
 func (b *bridge) emit(v any) {
+	if m, ok := v.(map[string]any); ok {
+		if _, has := m["session_id"]; !has {
+			b.mu.Lock()
+			sid := b.sessionID
+			b.mu.Unlock()
+			if sid != "" {
+				m["session_id"] = sid
+			}
+		}
+	}
 	data, err := json.Marshal(v)
 	if err != nil {
 		return

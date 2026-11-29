@@ -210,7 +210,11 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     val pages = rememberPageStack()
     /** 回到聊天页：收起侧栏和盖在上面的页面。[keepSetup] 时进行中的安装、登录不打断。 */
     fun showChat(keepSetup: Boolean = false) {
-        if (!keepSetup && AppPage.Login in pages) hub.accounts(Backends.LOCAL).login.cancel()
+        if (!keepSetup) {
+            pages.pages.filterIsInstance<AppPage.Login>().forEach {
+                hub.accounts(Backends.LOCAL, it.harness).login.cancel()
+            }
+        }
         pages.closeAll(keepSetup)
         paneOpen = false
     }
@@ -265,7 +269,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
             },
             onOpenSettings = { pages.open(AppPage.Settings) },
             onOpenInstall = { pages.open(AppPage.Install) },
-            onOpenLogin = { pages.open(AppPage.Login) },
+            onOpenLogin = { pages.open(AppPage.Login(it)) },
             onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
             onOpenTasks = { pages.open(AppPage.Tasks(it)) },
             onOpenSubagent = { conversation, use ->
@@ -280,7 +284,9 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     }
     // 返回键关最上面那页。放在页面前面注册：页面里自己的返回键处理器（关子页）后注册，先收到返回键
     BackHandler(enabled = pages.any) {
-        if (pages.top == AppPage.Login) hub.accounts(Backends.LOCAL).login.cancel()
+        (pages.top as? AppPage.Login)?.let {
+            hub.accounts(Backends.LOCAL, it.harness).login.cancel()
+        }
         pages.pop()
     }
     PageStackHost(pages) { page ->
@@ -306,7 +312,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                     hub = hub,
                     onBack = { pages.close(page) },
                     onOpenInstall = { pages.open(AppPage.Install) },
-                    onOpenLogin = { pages.open(AppPage.Login) },
+                    onOpenLogin = { pages.open(AppPage.Login()) },
                     onOpenSsh = { pages.open(AppPage.Ssh) },
                     onOpenImage = { pages.open(AppPage.DiskImage) },
                 )
@@ -316,10 +322,15 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                 EnvInstallScreen(
                     hub = hub,
                     onBack = { pages.close(page) },
-                    onOpenLogin = { pages.open(AppPage.Login) },
+                    onOpenLogin = { pages.open(AppPage.Login()) },
                 )
-            AppPage.Login ->
-                LoginScreen(hub = hub, backend = Backends.LOCAL, onBack = { pages.close(page) })
+            is AppPage.Login ->
+                LoginScreen(
+                    hub = hub,
+                    backend = Backends.LOCAL,
+                    onBack = { pages.close(page) },
+                    harness = page.harness,
+                )
             AppPage.RemoteHosts -> RemoteHostsScreen(hub = hub, onBack = { pages.close(page) })
             is AppPage.Tasks ->
                 BackgroundTasksScreen(

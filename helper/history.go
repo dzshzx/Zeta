@@ -24,8 +24,9 @@ const (
 )
 
 var (
-	usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
-	todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
+	usageKeys  = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
+	todoTools  = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
+	swarmTools = map[string]bool{"swarm": true}
 )
 
 // rewindCut 认 Claude Code 剪会话（改写、删除之前的消息，stream-json 的 rewind_conversation 或终端里的 /rewind）时
@@ -442,7 +443,13 @@ func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
 	if start > 0 {
 		anchor = t.owners[start-1]
 	}
-	header := obj{"type": "zeta_history", "skipped": start, "anchor": anchor, "todo_seed": todoSeed(t.events[:start])}
+	header := obj{
+		"type":       "zeta_history",
+		"skipped":    start,
+		"anchor":     anchor,
+		"todo_seed":  todoSeed(t.events[:start]),
+		"swarm_seed": swarmSeed(t.events[:start]),
+	}
 	// 模型和思考强度按整个对话（剪切之后的全部消息）算，不只是这一页
 	if model, effort, ok := lastAnswer(t.events); ok {
 		if effort == nil && t.metaEffort != "" {
@@ -556,7 +563,12 @@ func lastAnswer(events []obj) (model string, effort any, ok bool) {
 }
 
 // todoSeed 是没载入的那部分历史里的清单工具调用和它们的结果，界面据此接上更早建的任务清单。
-func todoSeed(skipped []obj) []any {
+func todoSeed(skipped []obj) []any { return toolSeed(skipped, todoTools) }
+
+// swarmSeed 是没载入的那部分历史里的 swarm 工具调用和它们的结果，界面据此接上更早建的 Swarm 看板。
+func swarmSeed(skipped []obj) []any { return toolSeed(skipped, swarmTools) }
+
+func toolSeed(skipped []obj, tools map[string]bool) []any {
 	seed := []any{}
 	ids := map[string]bool{}
 	for _, e := range skipped {
@@ -567,7 +579,7 @@ func todoSeed(skipped []obj) []any {
 			if !ok {
 				continue
 			}
-			if e["type"] == "assistant" && m["type"] == "tool_use" && todoTools[asString(m["name"])] {
+			if e["type"] == "assistant" && m["type"] == "tool_use" && tools[asString(m["name"])] {
 				ids[valueKey(m["id"])] = true
 				picked = append(picked, m)
 			} else if e["type"] == "user" && m["type"] == "tool_result" && ids[valueKey(m["tool_use_id"])] {

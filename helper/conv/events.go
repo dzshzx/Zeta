@@ -26,6 +26,7 @@ type event struct {
 	Title          string            `json:"title"`
 	Attempt        int               `json:"attempt"`
 	Tasks          []json.RawMessage `json:"tasks"`
+	Commands       json.RawMessage   `json:"commands"`
 	// system init：没加载上的插件
 	PluginErrors []pluginError `json:"plugin_errors"`
 
@@ -170,8 +171,14 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		c.queryUsage(p)
 		return true
 	case "session_title_changed":
-		if strings.TrimSpace(e.Title) != "" {
+		if strings.TrimSpace(e.Title) != "" && !c.userRenamed && c.autoTitleEnabled() {
 			c.title = e.Title
+			c.changed()
+		}
+	case "commands_updated":
+		if len(e.Commands) > 0 {
+			c.commands = visibleCommands(e.Commands)
+			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
 			c.changed()
 		}
 	case "api_retry":
@@ -215,7 +222,9 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 		if e.Message.Content.Blocks != nil || !c.r.ApplyShell(e.Message.Content.Text) {
 			return false
 		}
-		c.shellIntoContext(e.Message.Content.Text)
+		if !c.isAgy() {
+			c.shellIntoContext(e.Message.Content.Text)
+		}
 		return true
 	}
 	c.r.ApplyUser(*e.Message, false, transcript.UserOptions{Result: e.ToolUseResult})

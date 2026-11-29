@@ -140,7 +140,7 @@ func TestTaskLabels(t *testing.T) {
 			t.Errorf("outputHeader(%+v) = %q，应为 %q", o, got, want)
 		}
 	}
-	if got := stopSummary(tasks.Task{Kind: tasks.KindAgent, Description: "查代码"}); got != "查代码\n子代理停止后，Claude 会收到通知并继续处理。" {
+	if got := stopSummary(tasks.Task{Kind: tasks.KindAgent, Description: "查代码"}); got != "查代码\n子代理停止后，主对话会收到通知并继续处理。" {
 		t.Errorf("stopSummary = %q", got)
 	}
 }

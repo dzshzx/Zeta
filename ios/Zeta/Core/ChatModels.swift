@@ -138,11 +138,15 @@ struct Patch: Decodable, Sendable {
                 ?? input["ReplacementContent"]?.string
                 ?? input["new_string"]?.string
             guard let oldText, let newText else { return nil }
-            let removed = oldText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-                .map { Line(kind: "removed", text: String($0.element), old: $0.offset + 1, new: 0) }
-            let added = newText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-                .map { Line(kind: "added", text: String($0.element), old: 0, new: $0.offset + 1) }
-            return Patch(created: false, hunks: [Hunk(lines: removed + added)])
+            return Patch(created: false, hunks: [makeHunk(oldText: oldText, newText: newText)])
+        case "multi_replace_file_content":
+            return synthesizeMulti(
+                items: input["ReplacementChunks"]?.array,
+                oldKey: "TargetContent",
+                newKey: "ReplacementContent"
+            )
+        case "MultiEdit":
+            return synthesizeMulti(items: input["edits"]?.array, oldKey: "old_string", newKey: "new_string")
         case "write_file", "write_to_file", "Write":
             let content = input["Content"]?.string
                 ?? input["CodeContent"]?.string
@@ -154,6 +158,24 @@ struct Patch: Decodable, Sendable {
         default:
             return nil
         }
+    }
+
+    private static func synthesizeMulti(items: [JSONValue]?, oldKey: String, newKey: String) -> Patch? {
+        guard let items else { return nil }
+        let hunks = items.compactMap { item -> Hunk? in
+            guard let oldText = item[oldKey]?.string,
+                  let newText = item[newKey]?.string else { return nil }
+            return makeHunk(oldText: oldText, newText: newText)
+        }
+        return hunks.isEmpty ? nil : Patch(created: false, hunks: hunks)
+    }
+
+    private static func makeHunk(oldText: String, newText: String) -> Hunk {
+        let removed = oldText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+            .map { Line(kind: "removed", text: String($0.element), old: $0.offset + 1, new: 0) }
+        let added = newText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
+            .map { Line(kind: "added", text: String($0.element), old: 0, new: $0.offset + 1) }
+        return Hunk(lines: removed + added)
     }
 }
 

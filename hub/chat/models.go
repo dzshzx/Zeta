@@ -15,13 +15,19 @@ var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
 // SupportsEffort 报告模型是否支持指定思考强度档位。
 func SupportsEffort(model, level string) bool {
-	if !slices.Contains(EffortLevels, level) {
+	return SupportsEffortFor("", model, level)
+}
+
+// SupportsEffortFor 按 harness 报告模型是否支持指定思考强度档位，排除 Orchestrator 预设模型。
+func SupportsEffortFor(harness, model, level string) bool {
+	if !slices.Contains(EffortLevels, level) || IsOrchestratorModel(model) {
 		return false
 	}
 	m := strings.ToLower(strings.TrimSpace(model))
 	if strings.Contains(m, "haiku") && (level == "xhigh" || level == "max") {
 		return false
 	}
+	_ = sessionproto.NormalizeHarness(harness)
 	return true
 }
 
@@ -53,7 +59,7 @@ func (o ModelOption) DeclaredEffortLevels() []string {
 
 // EffortLevelsFor 返回模型 model 在模型清单 models 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
 func EffortLevelsFor(models []ModelOption, model string) []string {
-	return effortLevelsIn(model, models)
+	return effortLevelsIn("", model, models)
 }
 
 // EffortLevels 按对话状态与后备清单（空白对话尚未收到 initialize 时）计算当前生效模型支持的思考强度档位。
@@ -66,12 +72,15 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 		active = fallbackModel
 	}
 	if len(s.Models) > 0 {
-		return effortLevelsIn(active, s.Models)
+		return effortLevelsIn(s.Harness, active, s.Models)
 	}
-	return effortLevelsIn(active, fallbackLists...)
+	return effortLevelsIn(s.Harness, active, fallbackLists...)
 }
 
-func effortLevelsIn(model string, lists ...[]ModelOption) []string {
+func effortLevelsIn(harness, model string, lists ...[]ModelOption) []string {
+	if IsOrchestratorModel(model) {
+		return []string{}
+	}
 	if model != "" && model != DefaultModel {
 		for _, models := range lists {
 			for _, opt := range models {
@@ -87,7 +96,7 @@ func effortLevelsIn(model string, lists ...[]ModelOption) []string {
 fallback:
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
-		if SupportsEffort(model, lv) {
+		if SupportsEffortFor(harness, model, lv) {
 			out = append(out, lv)
 		}
 	}

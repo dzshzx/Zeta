@@ -40,7 +40,8 @@ sealed interface AppPage {
 
     @Serializable data object Install : AppPage
 
-    @Serializable data object Login : AppPage
+    @Serializable
+    data class Login(val harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE) : AppPage
 
     /** 远程主机（没有 Debian 环境时从聊天页直接来）。 */
     @Serializable data object RemoteHosts : AppPage
@@ -83,7 +84,7 @@ class PageStack(pages: List<AppPage> = emptyList()) {
     /** 全部收起。[keepSetup] 时安装和登录两页留着：它们在进行时不打断。 */
     fun closeAll(keepSetup: Boolean) {
         pages =
-            if (keepSetup) pages.filter { it == AppPage.Install || it == AppPage.Login }
+            if (keepSetup) pages.filter { it == AppPage.Install || it is AppPage.Login }
             else emptyList()
     }
 

@@ -129,7 +129,14 @@ func RuleProblem(rule string) error {
 // RuleMalformed：括号不配对，Claude Code 认不出这条。
 func RuleMalformed(rule string) bool { return parseRule(rule).malformed }
 
-var errInvalidPermissions = locales.Err("cfgPermissionsInvalid")
+var errInvalidPermissions = locales.Err("cfgPermissionsInvalid", "path", "~/.claude/settings.json")
+
+func (s *Store) wrapPermissionsErr(err error) error {
+	if err == errInvalidPermissions && s.IsAgy() {
+		return locales.Err("cfgPermissionsInvalid", "path", s.settingsDisplayPath())
+	}
+	return err
+}
 
 func permissionsOf(s *object) (*object, error) {
 	v, ok := s.get("permissions")
@@ -459,16 +466,18 @@ func (s *Store) Permissions() (Rules, error) {
 	if err != nil {
 		return nil, err
 	}
-	return rulesOf(settings)
+	rs, err := rulesOf(settings)
+	return rs, s.wrapPermissionsErr(err)
 }
 
 // editPermissions 按读到的最新内容改，返回写完以后的规则。
 func (s *Store) editPermissions(edit func(*object) error) (Rules, error) {
 	settings, err := s.updateSettings(edit)
 	if err != nil {
-		return nil, err
+		return nil, s.wrapPermissionsErr(err)
 	}
-	return rulesOf(settings)
+	rs, err := rulesOf(settings)
+	return rs, s.wrapPermissionsErr(err)
 }
 
 // SetToolPermission 把整个工具（内置工具，或整个 MCP 服务器 mcp__xxx；agy 为 action(*) / mcp(server/*)）设成允许、询问、拒绝，空是去掉。

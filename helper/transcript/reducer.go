@@ -295,6 +295,9 @@ func (r *Reducer) toThought(lb *liveBlock) {
 func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 	input := b.input()
 	if lb != nil {
+		if b.Name != "" && (lb.step.Name == "" || lb.step.Name == "tool") {
+			lb.step.Name = b.Name
+		}
 		lb.step.Input, lb.step.Clipped = input, b.Clipped
 		touch(lb.item)
 		return
@@ -309,6 +312,9 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning}
 		r.tools[stepID] = stepRef{r.appendStep(s), s}
 	case ref.step.Input == nil:
+		if b.Name != "" && (ref.step.Name == "" || ref.step.Name == "tool") {
+			ref.step.Name = b.Name
+		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
 		touch(ref.item)
 	}

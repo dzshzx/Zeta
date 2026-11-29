@@ -532,10 +532,15 @@ private fun ComposerField(
     harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
 ) {
     val colors = MiuixTheme.colorScheme
-    val idleHint =
-        if (com.dzshzx.zeta.core.Harnesses.normalize(harness) == com.dzshzx.zeta.core.Harnesses.AGY)
-            Strings.composerHintIdleAgy()
-        else Strings.composerHintIdle()
+    val isAgy =
+        com.dzshzx.zeta.core.Harnesses.normalize(harness) == com.dzshzx.zeta.core.Harnesses.AGY
+    val hint =
+        when {
+            busy && isAgy -> Strings.composerHintBusyAgy()
+            busy -> Strings.composerHintBusy()
+            isAgy -> Strings.composerHintIdleAgy()
+            else -> Strings.composerHintIdle()
+        }
     // 配色取回答的 Markdown 样式（它按会变的配色值记忆，切深浅色时跟着换）
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
@@ -558,7 +563,7 @@ private fun ComposerField(
                 )
             state.text.isEmpty() ->
                 Text(
-                    text = if (busy) Strings.composerHintBusy() else idleHint,
+                    text = hint,
                     style = textStyle,
                     color = colors.onSecondaryContainer,
                 )

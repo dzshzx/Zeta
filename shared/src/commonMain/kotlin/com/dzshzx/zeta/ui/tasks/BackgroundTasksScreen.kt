@@ -152,8 +152,9 @@ fun BackgroundTasksScreen(
             item(key = "conversations") { ParkedConversationsGroup(hub, onOpenConversation) }
         }
         swarmBoardItems(shown)
+        val hasSwarm = shown.any { it.swarm?.members?.isNotEmpty() == true }
         val withTasks = shown.filter { it.tasks.list.isNotEmpty() }
-        if (withTasks.isEmpty()) {
+        if (withTasks.isEmpty() && !hasSwarm) {
             item(key = "empty") { NoTasksGroup(gone = !all && shown.isEmpty()) }
         }
         withTasks.forEachIndexed { index, c ->
@@ -524,7 +525,17 @@ fun BackgroundTaskStrip(
     modifier: Modifier = Modifier,
 ) {
     val running = conversation.tasks.list.filter { it.running }
-    if (running.isEmpty()) return
+    val activeSwarm =
+        conversation.swarm?.members.orEmpty().filter {
+            it.status != "killed" && it.status != "stopped"
+        }
+    if (running.isEmpty() && activeSwarm.isEmpty()) return
+    val header =
+        if (running.isNotEmpty()) Strings.tasksStripRunning(running.size)
+        else "${Strings.tasksSwarmTitle()} · ${activeSwarm.size}"
+    val detail =
+        if (running.isNotEmpty()) TaskLabels.title(running.first())
+        else activeSwarm.joinToString(" · ") { it.name }
     val colors = MiuixTheme.colorScheme
     val clock = rememberIndicatorClock()
     Row(
@@ -547,7 +558,7 @@ fun BackgroundTaskStrip(
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
-                    text = Strings.tasksStripRunning(running.size),
+                    text = header,
                     style =
                         MiuixTheme.textStyles.footnote1.copy(
                             fontSize = 12.5.sp,
@@ -557,7 +568,7 @@ fun BackgroundTaskStrip(
                 )
             }
             Text(
-                text = TaskLabels.title(running.first()),
+                text = detail,
                 style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
                 color = colors.onBackground,
                 maxLines = 1,

@@ -137,7 +137,7 @@ func (s *Store) ForHarness(harness string) *Store {
 	if strings.TrimSpace(harness) == "agy" {
 		h, spec = "agy", &agySpec
 	}
-	return &Store{home: s.home, lang: s.lang, harness: h, spec: spec}
+	return &Store{home: s.home, lang: s.lang, harness: h, spec: spec, loadCatalog: s.loadCatalog}
 }
 
 // WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
@@ -155,6 +155,20 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 
 // IsAgy 判断当前 Store 是否面向 Antigravity CLI。
 func (s *Store) IsAgy() bool { return s.harness == "agy" }
+
+func (s *Store) settingsDisplayPath() string {
+	if s.IsAgy() {
+		return "~/.gemini/antigravity-cli/settings.json"
+	}
+	return "~/.claude/settings.json"
+}
+
+func (s *Store) toolDisplayName() string {
+	if s.IsAgy() {
+		return "Antigravity"
+	}
+	return "Claude"
+}
 
 // Home 是家目录。
 func (s *Store) Home() string {

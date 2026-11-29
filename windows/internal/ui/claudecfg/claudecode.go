@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
@@ -71,16 +72,19 @@ func (p *Page) updateClaude() {
 				return
 			}
 			p.claude.version = u.Version
-			p.claude.note = updateNote(u)
+			p.claude.note = updateNote(u, p.opts.Harness)
 		}
 	})
 }
 
-// updateNote 是更新完的一句话：成了说新旧版本，没成说 claude update 输出的最后一行（同手机版的 updateNote）。
-func updateNote(u coreapi.ClaudeUpdate) string {
+// updateNote 是更新完的一句话：成了说新旧版本，没成说 claude/agy update 输出的最后一行（同手机版的 updateNote）。
+func updateNote(u coreapi.ClaudeUpdate, harness string) string {
 	switch {
 	case !u.OK:
 		last := locales.ClaudecfgClaudeUpdateError()
+		if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
+			last = locales.ClaudecfgAgyUpdateError()
+		}
 		for _, line := range strings.Split(u.Output, "\n") {
 			if strings.TrimSpace(line) != "" {
 				last = line

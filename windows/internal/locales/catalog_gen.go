@@ -2179,13 +2179,13 @@ func (msgs Messages) ClaudecfgAgentsEmpty() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgentsEmpty", nil)
 }
 
-// ClaudecfgAgentsEmptyHint says "可让 Claude 生成一个，或点击右上角的「新建」"
+// ClaudecfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
 // in the language the app shows.
 //
 // Subagent 页没有时那一行的说明。
 func ClaudecfgAgentsEmptyHint() string { return In(i18n.Locale()).ClaudecfgAgentsEmptyHint() }
 
-// ClaudecfgAgentsEmptyHint says "可让 Claude 生成一个，或点击右上角的「新建」"
+// ClaudecfgAgentsEmptyHint says "可让模型生成一个，或点击右上角的「新建」"
 // in the language of msgs.
 //
 // Subagent 页没有时那一行的说明。
@@ -2237,13 +2237,13 @@ func (msgs Messages) ClaudecfgAgentWhen() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgentWhen", nil)
 }
 
-// ClaudecfgAgentWhenFooter says "Claude 依据这段说明判断是否调用该 Subagent，请写明它擅长的任务。"
+// ClaudecfgAgentWhenFooter says "模型依据这段说明判断是否调用该 Subagent，请写明它擅长的任务。"
 // in the language the app shows.
 //
 // Subagent 编辑页什么时候用一组下面的说明。
 func ClaudecfgAgentWhenFooter() string { return In(i18n.Locale()).ClaudecfgAgentWhenFooter() }
 
-// ClaudecfgAgentWhenFooter says "Claude 依据这段说明判断是否调用该 Subagent，请写明它擅长的任务。"
+// ClaudecfgAgentWhenFooter says "模型依据这段说明判断是否调用该 Subagent，请写明它擅长的任务。"
 // in the language of msgs.
 //
 // Subagent 编辑页什么时候用一组下面的说明。
@@ -2785,13 +2785,13 @@ func (msgs Messages) ClaudecfgMemoryFilesEmpty() string {
 	return Catalog.Format(msgs.locale, "claudecfgMemoryFilesEmpty", nil)
 }
 
-// ClaudecfgMemoryFilesEmptyHint says "让 Claude 记住的内容会显示在这里"
+// ClaudecfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
 // in the language the app shows.
 //
 // 没有记忆那一行的说明。
 func ClaudecfgMemoryFilesEmptyHint() string { return In(i18n.Locale()).ClaudecfgMemoryFilesEmptyHint() }
 
-// ClaudecfgMemoryFilesEmptyHint says "让 Claude 记住的内容会显示在这里"
+// ClaudecfgMemoryFilesEmptyHint says "让模型记住的内容会显示在这里"
 // in the language of msgs.
 //
 // 没有记忆那一行的说明。
@@ -2855,13 +2855,13 @@ func (msgs Messages) ClaudecfgConflictTitle() string {
 	return Catalog.Format(msgs.locale, "claudecfgConflictTitle", nil)
 }
 
-// ClaudecfgConflictMessage says "编辑期间该文件已被修改，可能是 Claude 在对话中更新了它。继续保存将用当前内容覆盖。"
+// ClaudecfgConflictMessage says "编辑期间该文件已被修改，可能是在对话中被更新了。继续保存将用当前内容覆盖。"
 // in the language the app shows.
 //
 // 文件已经变了确认框的说明。
 func ClaudecfgConflictMessage() string { return In(i18n.Locale()).ClaudecfgConflictMessage() }
 
-// ClaudecfgConflictMessage says "编辑期间该文件已被修改，可能是 Claude 在对话中更新了它。继续保存将用当前内容覆盖。"
+// ClaudecfgConflictMessage says "编辑期间该文件已被修改，可能是在对话中被更新了。继续保存将用当前内容覆盖。"
 // in the language of msgs.
 //
 // 文件已经变了确认框的说明。
@@ -4115,13 +4115,13 @@ func (msgs Messages) ClaudecfgPermBulkRemove(count int, behavior string, rules s
 	return Catalog.Format(msgs.locale, "claudecfgPermBulkRemove", map[string]any{"count": count, "behavior": behavior, "rules": rules})
 }
 
-// ClaudecfgPermNoToolsWarning says "全部关闭后，Claude 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
+// ClaudecfgPermNoToolsWarning says "全部关闭后，模型将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
 // in the language the app shows.
 //
 // 全部关闭内置工具确认框里的提醒。
 func ClaudecfgPermNoToolsWarning() string { return In(i18n.Locale()).ClaudecfgPermNoToolsWarning() }
 
-// ClaudecfgPermNoToolsWarning says "全部关闭后，Claude 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
+// ClaudecfgPermNoToolsWarning says "全部关闭后，模型将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"
 // in the language of msgs.
 //
 // 全部关闭内置工具确认框里的提醒。
@@ -4201,7 +4201,7 @@ func (msgs Messages) ClaudecfgPermRulesEmptyHint() string {
 	return Catalog.Format(msgs.locale, "claudecfgPermRulesEmptyHint", nil)
 }
 
-// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，Claude Code 无法识别该规则"
+// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
 // in the language the app shows.
 //
 // 一条规则的说明：写法不对。
@@ -4209,7 +4209,7 @@ func ClaudecfgPermRuleMalformed(behavior string) string {
 	return In(i18n.Locale()).ClaudecfgPermRuleMalformed(behavior)
 }
 
-// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，Claude Code 无法识别该规则"
+// ClaudecfgPermRuleMalformed says "{behavior} · 括号不匹配，无法识别该规则"
 // in the language of msgs.
 //
 // 一条规则的说明：写法不对。
@@ -4447,7 +4447,7 @@ func (msgs Messages) ClaudecfgSkillReplaced() string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillReplaced", nil)
 }
 
-// ClaudecfgSkillInstalledMessage says "「{name}」已安装，Claude 会按需调用。"
+// ClaudecfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
 // in the language the app shows.
 //
 // 导入 Skill 成功时弹出提示的说明。
@@ -4455,7 +4455,7 @@ func ClaudecfgSkillInstalledMessage(name string) string {
 	return In(i18n.Locale()).ClaudecfgSkillInstalledMessage(name)
 }
 
-// ClaudecfgSkillInstalledMessage says "「{name}」已安装，Claude 会按需调用。"
+// ClaudecfgSkillInstalledMessage says "「{name}」已安装，模型会按需调用。"
 // in the language of msgs.
 //
 // 导入 Skill 成功时弹出提示的说明。
@@ -4577,13 +4577,13 @@ func (msgs Messages) ClaudecfgSkillsEmpty() string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillsEmpty", nil)
 }
 
-// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让 Claude 生成一个"
+// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
 // in the language the app shows.
 //
 // 没有 Skill 那一行的说明。
 func ClaudecfgSkillsEmptyHint() string { return In(i18n.Locale()).ClaudecfgSkillsEmptyHint() }
 
-// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让 Claude 生成一个"
+// ClaudecfgSkillsEmptyHint says "从 ZIP 导入，或让模型生成一个"
 // in the language of msgs.
 //
 // 没有 Skill 那一行的说明。
@@ -4663,7 +4663,7 @@ func (msgs Messages) ClaudecfgSkillMissingFile() string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillMissingFile", nil)
 }
 
-// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，Claude Code 不会将其识别为 Skill。"
+// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
 // in the language the app shows.
 //
 // 点说明时弹出的说明：文件夹里没有 SKILL.md。
@@ -4671,7 +4671,7 @@ func ClaudecfgSkillMissingFileDetail() string {
 	return In(i18n.Locale()).ClaudecfgSkillMissingFileDetail()
 }
 
-// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，Claude Code 不会将其识别为 Skill。"
+// ClaudecfgSkillMissingFileDetail says "该文件夹中缺少 SKILL.md，不会被识别为 Skill。"
 // in the language of msgs.
 //
 // 点说明时弹出的说明：文件夹里没有 SKILL.md。
@@ -5601,13 +5601,13 @@ func (msgs Messages) ComposerContextFullOff() string {
 	return Catalog.Format(msgs.locale, "composerContextFullOff", nil)
 }
 
-// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 Claude Code 设置控制），即将用满时请手动压缩。"
+// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 CLI 设置控制），即将用满时请手动压缩。"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：自动压缩关着。
 func ComposerContextOff() string { return In(i18n.Locale()).ComposerContextOff() }
 
-// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 Claude Code 设置控制），即将用满时请手动压缩。"
+// ComposerContextOff says "自动压缩已关闭（受 Zeta 或 CLI 设置控制），即将用满时请手动压缩。"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：自动压缩关着。
@@ -5615,13 +5615,13 @@ func (msgs Messages) ComposerContextOff() string {
 	return Catalog.Format(msgs.locale, "composerContextOff", nil)
 }
 
-// ComposerContextFull says "上下文即将用满，Claude Code 将很快自动压缩，你也可以现在手动压缩。"
+// ComposerContextFull says "上下文即将用满，将很快自动压缩，你也可以现在手动压缩。"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：快满了。
 func ComposerContextFull() string { return In(i18n.Locale()).ComposerContextFull() }
 
-// ComposerContextFull says "上下文即将用满，Claude Code 将很快自动压缩，你也可以现在手动压缩。"
+// ComposerContextFull says "上下文即将用满，将很快自动压缩，你也可以现在手动压缩。"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：快满了。
@@ -5629,13 +5629,13 @@ func (msgs Messages) ComposerContextFull() string {
 	return Catalog.Format(msgs.locale, "composerContextFull", nil)
 }
 
-// ComposerContextEstimated says "此为 Claude Code 的估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
+// ComposerContextEstimated says "此为估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：数是 Claude Code 估的。
 func ComposerContextEstimated() string { return In(i18n.Locale()).ComposerContextEstimated() }
 
-// ComposerContextEstimated says "此为 Claude Code 的估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
+// ComposerContextEstimated says "此为估算值，下一轮起将按实测值显示；接近上限时会自动压缩。"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：数是 Claude Code 估的。
@@ -5643,13 +5643,13 @@ func (msgs Messages) ComposerContextEstimated() string {
 	return Catalog.Format(msgs.locale, "composerContextEstimated", nil)
 }
 
-// ComposerContextMeasured says "按上一轮实测值显示；接近上限时 Claude Code 会自动压缩。"
+// ComposerContextMeasured says "按上一轮实测值显示；接近上限时会自动压缩。"
 // in the language the app shows.
 //
 // 用量弹出框上下文一节的说明：数是上一轮实测的。
 func ComposerContextMeasured() string { return In(i18n.Locale()).ComposerContextMeasured() }
 
-// ComposerContextMeasured says "按上一轮实测值显示；接近上限时 Claude Code 会自动压缩。"
+// ComposerContextMeasured says "按上一轮实测值显示；接近上限时会自动压缩。"
 // in the language of msgs.
 //
 // 用量弹出框上下文一节的说明：数是上一轮实测的。
@@ -5929,20 +5929,22 @@ func (msgs Messages) ChatCwdSummary(name string) string {
 	return Catalog.Format(msgs.locale, "chatCwdSummary", map[string]any{"name": name})
 }
 
-// ChatCwdProblem says "Claude Code 无法启动：{why}。请点击上方工作目录切换，或在「设备」页修改默认工作目录。"
+// ChatCwdProblem says "{tool} 无法启动：{why}。请点击上方工作目录切换，或在「设备」页修改默认工作目录。"
 // in the language the app shows.
 //
-// 输入栏上方的出错说明：工作目录进不去，Claude Code
-// 起不来；why 是设备给的原因。
-func ChatCwdProblem(why string) string { return In(i18n.Locale()).ChatCwdProblem(why) }
+// 输入栏上方的红条：选的工作目录进不去，CLI
+// 启动不了。
+func ChatCwdProblem(tool string, why string) string {
+	return In(i18n.Locale()).ChatCwdProblem(tool, why)
+}
 
-// ChatCwdProblem says "Claude Code 无法启动：{why}。请点击上方工作目录切换，或在「设备」页修改默认工作目录。"
+// ChatCwdProblem says "{tool} 无法启动：{why}。请点击上方工作目录切换，或在「设备」页修改默认工作目录。"
 // in the language of msgs.
 //
-// 输入栏上方的出错说明：工作目录进不去，Claude Code
-// 起不来；why 是设备给的原因。
-func (msgs Messages) ChatCwdProblem(why string) string {
-	return Catalog.Format(msgs.locale, "chatCwdProblem", map[string]any{"why": why})
+// 输入栏上方的红条：选的工作目录进不去，CLI
+// 启动不了。
+func (msgs Messages) ChatCwdProblem(tool string, why string) string {
+	return Catalog.Format(msgs.locale, "chatCwdProblem", map[string]any{"tool": tool, "why": why})
 }
 
 // ChatReconnecting says "正在重连：{why}"
@@ -7585,13 +7587,13 @@ func (msgs Messages) SessionBatchDeleteTitle(count int) string {
 	return Catalog.Format(msgs.locale, "sessionBatchDeleteTitle", map[string]any{"count": count})
 }
 
-// SessionBatchDeleteMessage says "会话记录会被删除，Claude Code 为它们存的工具结果、子代理记录等也一并删除，无法恢复。"
+// SessionBatchDeleteMessage says "会话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
 // in the language the app shows.
 //
 // 删除选中的几个对话前确认框的说明。
 func SessionBatchDeleteMessage() string { return In(i18n.Locale()).SessionBatchDeleteMessage() }
 
-// SessionBatchDeleteMessage says "会话记录会被删除，Claude Code 为它们存的工具结果、子代理记录等也一并删除，无法恢复。"
+// SessionBatchDeleteMessage says "会话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
 // in the language of msgs.
 //
 // 删除选中的几个对话前确认框的说明。
@@ -7699,13 +7701,13 @@ func (msgs Messages) SessionEndBusyMany() string {
 	return Catalog.Format(msgs.locale, "sessionEndBusyMany", nil)
 }
 
-// SessionEndIdle says "结束将停止其后台 Claude Code 进程。"
+// SessionEndIdle says "结束将停止其后台对话进程。"
 // in the language the app shows.
 //
 // 结束一个闲着的对话前确认框说明的前半句。
 func SessionEndIdle() string { return In(i18n.Locale()).SessionEndIdle() }
 
-// SessionEndIdle says "结束将停止其后台 Claude Code 进程。"
+// SessionEndIdle says "结束将停止其后台对话进程。"
 // in the language of msgs.
 //
 // 结束一个闲着的对话前确认框说明的前半句。
@@ -7713,13 +7715,13 @@ func (msgs Messages) SessionEndIdle() string {
 	return Catalog.Format(msgs.locale, "sessionEndIdle", nil)
 }
 
-// SessionEndIdleMany says "结束将停止它们的后台 Claude Code 进程。"
+// SessionEndIdleMany says "结束将停止它们的后台对话进程。"
 // in the language the app shows.
 //
 // 结束几个都闲着的对话前确认框说明的前半句。
 func SessionEndIdleMany() string { return In(i18n.Locale()).SessionEndIdleMany() }
 
-// SessionEndIdleMany says "结束将停止它们的后台 Claude Code 进程。"
+// SessionEndIdleMany says "结束将停止它们的后台对话进程。"
 // in the language of msgs.
 //
 // 结束几个都闲着的对话前确认框说明的前半句。
@@ -8029,13 +8031,13 @@ func (msgs Messages) TasksNone() string {
 	return Catalog.Format(msgs.locale, "tasksNone", nil)
 }
 
-// TasksNoneSummary says "Claude 通过 run_in_background 运行的命令、Monitor 和后台子代理会显示在这里"
+// TasksNoneSummary says "后台运行的命令、Monitor 和后台子代理会显示在这里"
 // in the language the app shows.
 //
 // 没有后台任务时那一行的说明。
 func TasksNoneSummary() string { return In(i18n.Locale()).TasksNoneSummary() }
 
-// TasksNoneSummary says "Claude 通过 run_in_background 运行的命令、Monitor 和后台子代理会显示在这里"
+// TasksNoneSummary says "后台运行的命令、Monitor 和后台子代理会显示在这里"
 // in the language of msgs.
 //
 // 没有后台任务时那一行的说明。
@@ -8087,13 +8089,13 @@ func (msgs Messages) TasksRunningStrip(count int) string {
 	return Catalog.Format(msgs.locale, "tasksRunningStrip", map[string]any{"count": count})
 }
 
-// TasksListFooter says "Claude 在对话中启动的后台命令、监视器和子代理。它们运行在当前对话的 Claude Code …"
+// TasksListFooter says "…"
 // in the language the app shows.
 //
 // 后台任务列表下面的说明。
 func TasksListFooter() string { return In(i18n.Locale()).TasksListFooter() }
 
-// TasksListFooter says "Claude 在对话中启动的后台命令、监视器和子代理。它们运行在当前对话的 Claude Code …"
+// TasksListFooter says "…"
 // in the language of msgs.
 //
 // 后台任务列表下面的说明。
@@ -8625,13 +8627,13 @@ func (msgs Messages) TasksSummaryDone(kind string, state string, elapsed string)
 	return Catalog.Format(msgs.locale, "tasksSummaryDone", map[string]any{"kind": kind, "state": state, "elapsed": elapsed})
 }
 
-// TasksStopAgentNote says "{title}\n子代理停止后，Claude 会收到通知并继续处理。"
+// TasksStopAgentNote says "{title}\n子代理停止后，主对话会收到通知并继续处理。"
 // in the language the app shows.
 //
 // 停止子代理前确认框的说明；title 是任务的说明。
 func TasksStopAgentNote(title string) string { return In(i18n.Locale()).TasksStopAgentNote(title) }
 
-// TasksStopAgentNote says "{title}\n子代理停止后，Claude 会收到通知并继续处理。"
+// TasksStopAgentNote says "{title}\n子代理停止后，主对话会收到通知并继续处理。"
 // in the language of msgs.
 //
 // 停止子代理前确认框的说明；title 是任务的说明。
@@ -9351,13 +9353,13 @@ func (msgs Messages) AppSaveImage() string {
 	return Catalog.Format(msgs.locale, "appSaveImage", nil)
 }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code 或 A…"
 // in the language the app shows.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。
 func DevicesFooter() string { return In(i18n.Locale()).DevicesFooter() }
 
-// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code…"
+// DevicesFooter says "使用本机的 SSH 配置和密钥连接。设备需运行 Linux（arm64 或 x86-64）并已安装 Claude Code 或 A…"
 // in the language of msgs.
 //
 // 添加设备一组下面的说明，也在还没有设备时的首页上。
@@ -10057,13 +10059,13 @@ func (msgs Messages) PathDialogTitle(device string) string {
 	return Catalog.Format(msgs.locale, "pathDialogTitle", map[string]any{"device": device})
 }
 
-// PathDialogHint says "输入该设备上文件或文件夹的绝对路径，Claude 将直接读取。"
+// PathDialogHint says "输入该设备上文件或文件夹的绝对路径，模型将直接读取。"
 // in the language the app shows.
 //
 // 输入路径对话框标题下面的说明。
 func PathDialogHint() string { return In(i18n.Locale()).PathDialogHint() }
 
-// PathDialogHint says "输入该设备上文件或文件夹的绝对路径，Claude 将直接读取。"
+// PathDialogHint says "输入该设备上文件或文件夹的绝对路径，模型将直接读取。"
 // in the language of msgs.
 //
 // 输入路径对话框标题下面的说明。
@@ -10411,13 +10413,13 @@ func (msgs Messages) PromptDontAskAgain() string {
 	return Catalog.Format(msgs.locale, "promptDontAskAgain", nil)
 }
 
-// PromptDenyPlaceholder says "拒绝时可向 Claude 说明替代方案（选填）"
+// PromptDenyPlaceholder says "拒绝时可说明替代方案（选填）"
 // in the language the app shows.
 //
 // 工具确认卡里拒绝理由输入框的占位。
 func PromptDenyPlaceholder() string { return In(i18n.Locale()).PromptDenyPlaceholder() }
 
-// PromptDenyPlaceholder says "拒绝时可向 Claude 说明替代方案（选填）"
+// PromptDenyPlaceholder says "拒绝时可说明替代方案（选填）"
 // in the language of msgs.
 //
 // 工具确认卡里拒绝理由输入框的占位。
@@ -10453,13 +10455,13 @@ func (msgs Messages) PromptDeny() string {
 	return Catalog.Format(msgs.locale, "promptDeny", nil)
 }
 
-// PromptDenyAndTell says "拒绝并告诉 Claude"
+// PromptDenyAndTell says "拒绝并说明"
 // in the language the app shows.
 //
 // 工具确认卡的拒绝按钮：写了理由时。
 func PromptDenyAndTell() string { return In(i18n.Locale()).PromptDenyAndTell() }
 
-// PromptDenyAndTell says "拒绝并告诉 Claude"
+// PromptDenyAndTell says "拒绝并说明"
 // in the language of msgs.
 //
 // 工具确认卡的拒绝按钮：写了理由时。
@@ -10523,13 +10525,13 @@ func (msgs Messages) PromptPlanAskEach() string {
 	return Catalog.Format(msgs.locale, "promptPlanAskEach", nil)
 }
 
-// PromptPlanFeedbackPlaceholder says "不批准时，告诉 Claude 需要修改的地方"
+// PromptPlanFeedbackPlaceholder says "不批准时，说明需要修改的地方"
 // in the language the app shows.
 //
 // 计划审批卡里修改意见输入框的占位。
 func PromptPlanFeedbackPlaceholder() string { return In(i18n.Locale()).PromptPlanFeedbackPlaceholder() }
 
-// PromptPlanFeedbackPlaceholder says "不批准时，告诉 Claude 需要修改的地方"
+// PromptPlanFeedbackPlaceholder says "不批准时，说明需要修改的地方"
 // in the language of msgs.
 //
 // 计划审批卡里修改意见输入框的占位。
@@ -10595,14 +10597,14 @@ func (msgs Messages) PromptQuestionTitle() string {
 	return Catalog.Format(msgs.locale, "promptQuestionTitle", nil)
 }
 
-// PromptQuestionClarify says "先不回答，和 Claude 聊聊这些问题"
+// PromptQuestionClarify says "先不回答，先聊聊这些问题"
 // in the language the app shows.
 //
 // 提问卡底部的链接：先不作答，把已选的带上和 Claude
 // 聊。
 func PromptQuestionClarify() string { return In(i18n.Locale()).PromptQuestionClarify() }
 
-// PromptQuestionClarify says "先不回答，和 Claude 聊聊这些问题"
+// PromptQuestionClarify says "先不回答，先聊聊这些问题"
 // in the language of msgs.
 //
 // 提问卡底部的链接：先不作答，把已选的带上和 Claude
@@ -11983,13 +11985,13 @@ func (msgs Messages) CommonCopy() string {
 	return Catalog.Format(msgs.locale, "commonCopy", nil)
 }
 
-// DiagNoDevices says "暂无设备。添加设备后，可在此查看该设备上的 Claude Code 日志。"
+// DiagNoDevices says "暂无设备。添加设备后，可在此查看该设备上的 CLI 日志。"
 // in the language the app shows.
 //
 // 诊断页上一台设备也没有时的提示。
 func DiagNoDevices() string { return In(i18n.Locale()).DiagNoDevices() }
 
-// DiagNoDevices says "暂无设备。添加设备后，可在此查看该设备上的 Claude Code 日志。"
+// DiagNoDevices says "暂无设备。添加设备后，可在此查看该设备上的 CLI 日志。"
 // in the language of msgs.
 //
 // 诊断页上一台设备也没有时的提示。
@@ -12013,13 +12015,13 @@ func (msgs Messages) DiagNamedGroup(device string, title string) string {
 	return Catalog.Format(msgs.locale, "diagNamedGroup", map[string]any{"device": device, "title": title})
 }
 
-// DiagClaudeLogs says "Claude Code 日志"
+// DiagClaudeLogs says "CLI 日志"
 // in the language the app shows.
 //
 // 诊断页里一台设备的日志还没读到、读不到或连接关着时那一组的标题。
 func DiagClaudeLogs() string { return In(i18n.Locale()).DiagClaudeLogs() }
 
-// DiagClaudeLogs says "Claude Code 日志"
+// DiagClaudeLogs says "CLI 日志"
 // in the language of msgs.
 //
 // 诊断页里一台设备的日志还没读到、读不到或连接关着时那一组的标题。
@@ -12099,13 +12101,13 @@ func (msgs Messages) DiagStderrEmpty() string {
 	return Catalog.Format(msgs.locale, "diagStderrEmpty", nil)
 }
 
-// DiagDebugGroup says "Claude Code 调试日志"
+// DiagDebugGroup says "CLI 调试日志"
 // in the language the app shows.
 //
 // 诊断页一台设备上的一组：Claude Code 的调试日志文件。
 func DiagDebugGroup() string { return In(i18n.Locale()).DiagDebugGroup() }
 
-// DiagDebugGroup says "Claude Code 调试日志"
+// DiagDebugGroup says "CLI 调试日志"
 // in the language of msgs.
 //
 // 诊断页一台设备上的一组：Claude Code 的调试日志文件。
@@ -12113,13 +12115,13 @@ func (msgs Messages) DiagDebugGroup() string {
 	return Catalog.Format(msgs.locale, "diagDebugGroup", nil)
 }
 
-// DiagDebugFooter says "仅在 Claude Code 开启调试时生成，最多列出最近 {count} 个。"
+// DiagDebugFooter says "仅在开启调试时生成，最多列出最近 {count} 个。"
 // in the language the app shows.
 //
 // 「Claude Code 调试日志」一组下面的说明。
 func DiagDebugFooter(count int) string { return In(i18n.Locale()).DiagDebugFooter(count) }
 
-// DiagDebugFooter says "仅在 Claude Code 开启调试时生成，最多列出最近 {count} 个。"
+// DiagDebugFooter says "仅在开启调试时生成，最多列出最近 {count} 个。"
 // in the language of msgs.
 //
 // 「Claude Code 调试日志」一组下面的说明。
@@ -15919,4 +15921,48 @@ func McpLoginNoCallback() string { return In(i18n.Locale()).McpLoginNoCallback()
 // 连接器）只说这一句。
 func (msgs Messages) McpLoginNoCallback() string {
 	return Catalog.Format(msgs.locale, "mcpLoginNoCallback", nil)
+}
+
+// ClaudecfgAgyUpdateError says "agy update 执行失败"
+// in the language the app shows.
+//
+// 设备页 Antigravity CLI 一行的说明：更新没成且 agy update
+// 没有输出。
+func ClaudecfgAgyUpdateError() string { return In(i18n.Locale()).ClaudecfgAgyUpdateError() }
+
+// ClaudecfgAgyUpdateError says "agy update 执行失败"
+// in the language of msgs.
+//
+// 设备页 Antigravity CLI 一行的说明：更新没成且 agy update
+// 没有输出。
+func (msgs Messages) ClaudecfgAgyUpdateError() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyUpdateError", nil)
+}
+
+// ComposerAgyHint says "交给 Antigravity 去完成"
+// in the language the app shows.
+//
+// Antigravity 对话输入栏空着时的占位提示。
+func ComposerAgyHint() string { return In(i18n.Locale()).ComposerAgyHint() }
+
+// ComposerAgyHint says "交给 Antigravity 去完成"
+// in the language of msgs.
+//
+// Antigravity 对话输入栏空着时的占位提示。
+func (msgs Messages) ComposerAgyHint() string {
+	return Catalog.Format(msgs.locale, "composerAgyHint", nil)
+}
+
+// ComposerAgyHintBusy says "Antigravity 正在回复，可继续发送消息"
+// in the language the app shows.
+//
+// Antigravity 正在回复时输入栏的占位提示。
+func ComposerAgyHintBusy() string { return In(i18n.Locale()).ComposerAgyHintBusy() }
+
+// ComposerAgyHintBusy says "Antigravity 正在回复，可继续发送消息"
+// in the language of msgs.
+//
+// Antigravity 正在回复时输入栏的占位提示。
+func (msgs Messages) ComposerAgyHintBusy() string {
+	return Catalog.Format(msgs.locale, "composerAgyHintBusy", nil)
 }

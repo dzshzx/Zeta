@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"log"
-	"strconv"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -170,19 +169,13 @@ func (h *Hub) SetDefaultHarness(backend, harness string) error {
 	return claudecfg.DeviceSettings(h.settings.Store(), backend).SetDefaultHarness(harness)
 }
 
-// options 是在设备 backend 上起 Claude Code 进程用的设置：那台的自动标题、自动压缩和压缩时机（设置里各台各设各的，
-// 环境变量的写法同 Kotlin 版的 AutoCompact.env）。桌面版只连远程主机，都在那边的 tmux 里开窗口（Desk）。
-func (h *Hub) options(backend string) coreapi.Options {
+// options 是在设备 backend 上起进程用的设置：那台的自动标题、自动压缩和压缩时机（设置里各台各设各的，
+// 自动压缩环境变量仅对 Claude Code 下发，不对 agy 下发）。桌面版只连远程主机，都在那边的 tmux 里开窗口（Desk）。
+func (h *Hub) options(backend, harness string) coreapi.Options {
 	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
 	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB
 	o := coreapi.Options{AutoTitle: d.AutoTitle(), Desk: true, ImageRefs: true}
-	switch p := d.CompactPercent(); {
-	case !d.AutoCompact():
-		o.Env = map[string]string{"DISABLE_AUTO_COMPACT": "1"}
-	case p > 0:
-		o.Env = map[string]string{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": strconv.Itoa(p)}
-		o.CompactPercent = p
-	}
+	o.Env, o.CompactPercent = d.CompactEnv(harness)
 	return o
 }
 
@@ -192,7 +185,11 @@ func (h *Hub) ApplyOptions(backend string) {
 	if c == nil || c.Backend != backend {
 		return
 	}
-	o := h.options(backend)
+	harness := ""
+	if c.Conv != nil {
+		harness = c.Conv.State().Harness
+	}
+	o := h.options(backend, harness)
 	h.RunChat(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetOptions(ctx, o) }, func(err error) {
 		log.Printf("zeta: 对话的设置没改成：%v", err)
 	})

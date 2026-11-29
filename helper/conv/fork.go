@@ -87,6 +87,7 @@ type forkPlan struct {
 	earlierAnchor string
 	earlierFile   string
 	todoSeed      []*transcript.Step
+	swarmSeed     []*transcript.Step
 
 	shownModel string
 	effort     string
@@ -120,7 +121,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	return &forkPlan{
 		source: c.session, cut: cut, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.title,
-		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
+		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed, swarmSeed: c.swarmSeed,
 		shownModel: shown, effort: c.effort, mode: c.modes.user, options: c.options[client],
 	}, nil
 }
@@ -137,6 +138,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.openedSession = plan.source
 	c.earlier, c.earlierAnchor, c.earlierFile = plan.earlier, plan.earlierAnchor, plan.earlierFile
 	c.todoSeed = plan.todoSeed
+	c.swarmSeed = plan.swarmSeed
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
 	c.changed()
 }

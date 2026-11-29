@@ -30,7 +30,7 @@ func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 			continue
 		}
 		if data, _, ok := readHead(p, 2<<20); ok {
-			found = appendAgyMcpFromBytes(found, data, "user")
+			found = appendAgyMcpFromBytes(found, data, "plugin")
 		}
 	}
 
@@ -39,7 +39,7 @@ func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 	slices.Sort(pluginConfigs)
 	for _, p := range pluginConfigs {
 		if data, _, ok := readHead(p, 2<<20); ok {
-			found = appendAgyMcpFromBytes(found, data, "project")
+			found = appendAgyMcpFromBytes(found, data, "plugin")
 		}
 	}
 	return found, nil

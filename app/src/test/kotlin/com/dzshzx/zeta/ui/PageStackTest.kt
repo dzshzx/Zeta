@@ -65,10 +65,10 @@ class PageStackTest {
     fun closeAllKeepsSetupWhenAsked() {
         val stack =
             PageStack(
-                listOf(AppPage.Settings, AppPage.Install, AppPage.Linux, AppPage.Login, tasks),
+                listOf(AppPage.Settings, AppPage.Install, AppPage.Linux, AppPage.Login(), tasks),
             )
         stack.closeAll(keepSetup = true)
-        assertEquals(listOf(AppPage.Install, AppPage.Login), stack.pages)
+        assertEquals(listOf(AppPage.Install, AppPage.Login()), stack.pages)
         stack.closeAll(keepSetup = false)
         assertEquals(emptyList<AppPage>(), stack.pages)
     }
@@ -146,14 +146,14 @@ class PageStackTest {
         restoration.setContent { stack = rememberPageStack() }
         val sub = AppPage.Subagent("k", "toolu_1")
         compose.runOnIdle {
-            stack.open(AppPage.Login)
+            stack.open(AppPage.Login())
             stack.open(tasks)
             stack.open(AppPage.Settings)
             stack.open(sub)
         }
         restoration.emulateSavedInstanceStateRestore()
         compose.runOnIdle {
-            assertEquals(listOf(AppPage.Login, tasks, AppPage.Settings, sub), stack.pages)
+            assertEquals(listOf(AppPage.Login(), tasks, AppPage.Settings, sub), stack.pages)
         }
     }
 

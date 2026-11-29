@@ -45,7 +45,7 @@ func showDiag(t *testing.T, f *settingsFixture) {
 func TestDiagnosticsPage(t *testing.T) {
 	f := newSettingsFixture(t)
 	openDiag(t, f)
-	f.see(t, "对话进程的错误输出", "Claude Code 调试日志", "old.log", "d1.txt", "导出诊断包")
+	f.see(t, "对话进程的错误输出", "CLI 调试日志", "old.log", "d1.txt", "导出诊断包")
 	f.notSee(t, "box · 对话进程的错误输出") // 只有一台时组名不带设备名
 
 	// 点开在跑的那个：看到的是原文（看日志不打码），Esc 先回到清单
@@ -76,7 +76,7 @@ func TestDiagnosticsDisconnectedDevice(t *testing.T) {
 	f.click(t, "设置")
 	f.click(t, "诊断")
 	f.until(t, "读到 box 的清单", func() bool { return f.shows("box · 对话进程的错误输出") })
-	f.see(t, "lab · Claude Code 日志", "该设备的「连接」已关闭，开启连接后方可查看。", "对话进程暂无标准错误输出", "暂无调试日志")
+	f.see(t, "lab · CLI 日志", "该设备的「连接」已关闭，开启连接后方可查看。", "对话进程暂无标准错误输出", "暂无调试日志")
 }
 
 func TestDiagnosticsExport(t *testing.T) {

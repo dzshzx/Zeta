@@ -67,7 +67,7 @@
   "accountsQuotaNoData": "No usage data yet",
   "accountsQuotaUnavailable": "This sign-in method has no plan usage limits",
   "accountsQuotaNotYet": "Usage limits aren't available for this account yet",
-  "accountsCreditsUnit": "{amount} credits",
+  "accountsCreditsUnit": "{amount} credits remaining",
   "accountsQuotaUpdated": "Updated {age}",
   "accountsQuotaUpdatedRefreshing": "Updated {age}. Refreshing…",
   "accountsQuotaNoteProblem": "{note}. {problem}",

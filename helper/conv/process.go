@@ -118,6 +118,10 @@ const imagesHint = "When the user attaches image files ([Attached file: ...] lin
 	"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
 	"read the original file with the Read tool or other tools instead of guessing."
 
+const agyImagesHint = "When the user attaches image files ([Attached file: ...] lines), the message also carries a downscaled copy of each one as an inline image, " +
+	"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
+	"read the original file with read_file or other tools instead of guessing."
+
 func (c *Conversation) appendCommonLaunchArgs(args []string, mode, prompt string) []string {
 	model := c.switchedInTerminal
 	if c.model != nil {
@@ -159,7 +163,7 @@ func (c *Conversation) launchArgs(mode string, o Options) []string {
 	return args
 }
 
-// agyLaunchArgs 生成传给 agy-bridge 的启动参数（不含 Claude 专用的 imagesHint）。
+// agyLaunchArgs 生成传给 agy-bridge 的启动参数。
 func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
 	var args []string
 	if c.cwd != "" {
@@ -168,7 +172,7 @@ func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
 	if c.session != "" {
 		args = append(args, "--resume", c.session)
 	}
-	args = c.appendCommonLaunchArgs(args, mode, strings.TrimSpace(o.SystemPrompt+" "+c.launchHint))
+	args = c.appendCommonLaunchArgs(args, mode, strings.TrimSpace(agyImagesHint+" "+o.SystemPrompt+" "+c.launchHint))
 	if strings.TrimSpace(c.title) != "" {
 		args = append(args, "--title", c.title)
 	}

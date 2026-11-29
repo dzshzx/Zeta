@@ -76,6 +76,7 @@ func (c *Conversation) applyEarlier(out []byte, err error, file string, skipped 
 	c.r.Items = append(read.reducer.Items, c.r.Items...)
 	c.earlier, c.earlierAnchor = read.header.Skipped, read.header.Anchor
 	c.setTodoSeed(read.header.TodoSeed)
+	c.setSwarmSeed(read.header.SwarmSeed)
 	c.usage.PrependHistory(read.usage())
 	return nil
 }

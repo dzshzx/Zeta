@@ -52,6 +52,10 @@ type Spec struct {
 	Options coreapi.Options
 	// Choices 是用户在这个对话里选的模型、思考强度、权限模式和工具，SetModel、SetEffort、SetMode、SetHarness 记下，每次打开都带上。
 	Choices coreapi.Choices
+	// Agent、ExtraDirs、Sandbox 是新对话的启动参数，SetAgent、SetExtraDirs、SetSandbox 记下，重连打开时补发。
+	Agent     *string
+	ExtraDirs *[]string
+	Sandbox   *bool
 }
 
 // Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。

@@ -13,16 +13,38 @@ import (
 // ~/.claude/settings.json：只动要改的那一个键，别的键和顺序原样保留；写回的格式和 Claude Code 自己写的一样
 // （两格缩进、末尾换行）。文件不是有效的 JSON 时不碰它。
 
-var errInvalidSettings = locales.Err("cfgSettingsInvalid")
+var errInvalidSettings = locales.Err("cfgSettingsInvalid", "path", "~/.claude/settings.json")
+
+func invalidSettingsErr(displayPath string) error {
+	if displayPath == "" {
+		return errInvalidSettings
+	}
+	return locales.Err("cfgSettingsInvalid", "path", displayPath)
+}
+
+func displayPathForFile(path string) string {
+	switch {
+	case strings.HasSuffix(path, "/.gemini/antigravity-cli/settings.json"):
+		return "~/.gemini/antigravity-cli/settings.json"
+	case strings.HasSuffix(path, "/.gemini/config/mcp_config.json"):
+		return "~/.gemini/config/mcp_config.json"
+	default:
+		return "~/.claude/settings.json"
+	}
+}
 
 // parseSettings：不存在或是空的给空对象；不是 JSON 对象时报错。
 func parseSettings(text []byte, exists bool) (*object, error) {
+	return parseSettingsFor(text, exists, "")
+}
+
+func parseSettingsFor(text []byte, exists bool, displayPath string) (*object, error) {
 	if !exists || len(bytes.TrimSpace(text)) == 0 {
 		return newObject(), nil
 	}
 	o, err := parseObject(text)
 	if err != nil {
-		return nil, errInvalidSettings
+		return nil, invalidSettingsErr(displayPath)
 	}
 	return o, nil
 }
@@ -46,7 +68,7 @@ func (s *Store) readSettings() (*object, error) {
 	if err != nil {
 		return nil, err
 	}
-	return parseSettings([]byte(doc.Content), doc.Exists)
+	return parseSettingsFor([]byte(doc.Content), doc.Exists, s.settingsDisplayPath())
 }
 
 var settingsMu sync.Mutex
@@ -65,7 +87,7 @@ func updateJSONFile(path string, mu *sync.Mutex, edit func(*object) error) (*obj
 		if err != nil {
 			return nil, err
 		}
-		root, err := parseSettings([]byte(doc.Content), doc.Exists)
+		root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, displayPathForFile(path))
 		if err != nil {
 			return nil, err
 		}

@@ -108,9 +108,9 @@ func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
 	}
 }
 
-// readImage 是回答里写的主机上的图片文件 im 读不到（被删了、挪走了）时用来代替的图：Claude 用 Read 读这个文件时工具结果里的那张，
+// readImage 是回答里写的主机上的图片文件 im 读不到（被删了、挪走了）时用来代替的图：模型用 Read / read_file / view_file 读这个文件时工具结果里的那张，
 // 读过几次取最后一次；不是主机上的文件、没读过、结果里没图时 ok 为 false。同手机版 ChatImage.kt 的 readImage。
-// Read 记的是绝对路径，~ 开头的先按 Home 展开再比（手机版在拆回答时就展开了）。
+// 工具记的是绝对路径，~ 开头的先按 Home 展开再比（手机版在拆回答时就展开了）。
 func (ch *Chat) readImage(im items.Image) (items.Image, bool) {
 	if im.Kind != items.Linked || im.Remote() {
 		return items.Image{}, false
@@ -123,12 +123,23 @@ func (ch *Chat) readImage(im items.Image) (items.Image, bool) {
 		steps := ch.items[i].Steps
 		for j := len(steps) - 1; j >= 0; j-- {
 			s := &steps[j]
-			if s.Kind == items.Tool && s.Name == "Read" && len(s.Images) > 0 && s.Str("file_path") == path {
+			if s.Kind == items.Tool && isReadTool(s.Name) && len(s.Images) > 0 && readToolPath(s) == path {
 				return s.Images[0], true
 			}
 		}
 	}
 	return items.Image{}, false
+}
+
+func isReadTool(name string) bool {
+	return name == "Read" || name == "read_file" || name == "view_file"
+}
+
+func readToolPath(s *items.Step) string {
+	if p := s.Str("file_path"); p != "" {
+		return p
+	}
+	return s.Str("Path")
 }
 
 // thumbnail 是固定大小、裁切填满的小图（用户消息带的图）。

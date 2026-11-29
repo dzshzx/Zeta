@@ -442,7 +442,7 @@
   "@accountsQuotaNotYet": {
     "description": "额度说明：CLI 还没给出额度窗口。"
   },
-  "accountsCreditsUnit": "{amount} 积分",
+  "accountsCreditsUnit": "剩余 {amount} 积分",
   "@accountsCreditsUnit": {
     "description": "AI Credits 积分数值显示，amount 是数字。",
     "placeholders": {

@@ -412,7 +412,7 @@ func readKeyFile(path string) (string, error) {
 
 func validAgyRelay(in accounts.RelayInput) error {
 	if !validAccountName(in.Name) || in.Name == builtin {
-		return locales.Err("errRelayName")
+		return locales.Err("errAgyRelayName")
 	}
 	if in.BaseURL != "" {
 		if err := accounts.ValidBaseURL(in.BaseURL); err != nil {

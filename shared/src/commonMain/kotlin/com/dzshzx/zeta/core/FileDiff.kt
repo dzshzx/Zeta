@@ -84,9 +84,19 @@ data class FileChange(
 }
 
 /** 会改文件、能画成对比的工具。 */
-val FileEditTools = setOf("Edit", "MultiEdit", "Write", "edit_file", "write_file")
+val FileEditTools =
+    setOf(
+        "Edit",
+        "MultiEdit",
+        "Write",
+        "edit_file",
+        "write_file",
+        "replace_file_content",
+        "multi_replace_file_content",
+        "write_to_file",
+    )
 
-private val WriteToolNames = setOf("Write", "write_file")
+private val WriteToolNames = setOf("Write", "write_file", "write_to_file")
 
 /** zeta-helper 截断过长字符串时加的尾巴（不分语言）；只在步骤标着 clipped 时去掉它，不靠它认截断。 */
 private const val ClipMarker = "\n…"
@@ -102,17 +112,20 @@ fun fileChangeOf(
     clipped: Boolean = false,
 ): FileChange? {
     if (name !in FileEditTools || input == null) return null
-    val path = input.str("file_path") ?: input.str("Path") ?: return null
+    val path = input.str("file_path") ?: input.str("Path") ?: input.str("TargetFile") ?: return null
     if (patch != null && (patch.hunks.isNotEmpty() || patch.created)) {
         return patchedFileChange(name, path, input, patch, clipped)
     }
     return when (name) {
         // 还不知道是不是新建：先当作整份新内容显示，结果到了再换成真实对比
         "Write",
-        "write_file" -> writeAsNewFile(path, input, clipped)
+        "write_file",
+        "write_to_file" -> writeAsNewFile(path, input, clipped)
         "Edit",
-        "edit_file" -> singleEditChange(path, input, clipped)
-        "MultiEdit" -> multiEditChange(path, input, clipped)
+        "edit_file",
+        "replace_file_content" -> singleEditChange(path, input, clipped)
+        "MultiEdit",
+        "multi_replace_file_content" -> multiEditChange(path, input, clipped)
         else -> null
     }
 }
@@ -143,8 +156,13 @@ private fun singleEditChange(
     input: JsonObject,
     clipped: Boolean,
 ): FileChange? {
-    val oldRaw = input.str("old_string") ?: input.str("Target") ?: return null
-    val newRaw = input.str("new_string") ?: input.str("Replacement") ?: return null
+    val oldRaw =
+        input.str("old_string") ?: input.str("Target") ?: input.str("TargetContent") ?: return null
+    val newRaw =
+        input.str("new_string")
+            ?: input.str("Replacement")
+            ?: input.str("ReplacementContent")
+            ?: return null
     val old = unclip(oldRaw, clipped)
     val new = unclip(newRaw, clipped)
     return FileChange(
@@ -159,11 +177,14 @@ private fun singleEditChange(
 
 private fun multiEditChange(path: String, input: JsonObject, clipped: Boolean): FileChange? {
     var truncated = false
+    val edits = (input["edits"] as? JsonArray) ?: (input["ReplacementChunks"] as? JsonArray)
     val hunks =
-        (input["edits"] as? JsonArray).orEmpty().flatMap { element ->
+        edits.orEmpty().flatMap { element ->
             val edit = element as? JsonObject ?: return@flatMap emptyList()
-            val old = unclip(edit.str("old_string").orEmpty(), clipped)
-            val new = unclip(edit.str("new_string").orEmpty(), clipped)
+            val oldRaw = edit.str("old_string") ?: edit.str("TargetContent") ?: ""
+            val newRaw = edit.str("new_string") ?: edit.str("ReplacementContent") ?: ""
+            val old = unclip(oldRaw, clipped)
+            val new = unclip(newRaw, clipped)
             truncated = truncated || old.second || new.second
             LineDiff.hunks(old.first, new.first)
         }
@@ -179,7 +200,8 @@ private fun multiEditChange(path: String, input: JsonObject, clipped: Boolean): 
 }
 
 private fun writeAsNewFile(path: String, input: JsonObject, clipped: Boolean): FileChange? {
-    val raw = input.str("content") ?: input.str("Content") ?: return null
+    val raw =
+        input.str("content") ?: input.str("Content") ?: input.str("CodeContent") ?: return null
     val (content, truncated) = unclip(raw, clipped)
     val lines = splitLines(content)
     val hunk =

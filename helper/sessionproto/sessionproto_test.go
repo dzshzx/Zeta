@@ -56,6 +56,17 @@ func TestHandsOver(t *testing.T) {
 		if HandsOver(status) != want {
 			t.Errorf("%q：要 %v", status, want)
 		}
+		if HandsOverFor(HarnessClaude, status) != want {
+			t.Errorf("claude %q：要 %v", status, want)
+		}
+	}
+	for status, want := range map[string]bool{
+		StatusIdle: true, StatusWaiting: true,
+		StatusUnknown: false, StatusBusy: false, StatusShell: false, StatusStuck: false, "": false,
+	} {
+		if HandsOverFor(HarnessAgy, status) != want {
+			t.Errorf("agy %q：要 %v", status, want)
+		}
 	}
 }
 

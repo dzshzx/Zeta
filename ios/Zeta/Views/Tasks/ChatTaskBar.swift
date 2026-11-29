@@ -17,10 +17,14 @@ struct ChatTaskBar: View {
         return list
     }
 
+    private var activeSwarmMembers: [SwarmMember] {
+        (chat.swarm?.members ?? []).filter { $0.status != "killed" }
+    }
+
     var body: some View {
         VStack(spacing: 6) {
             if let todos { todoStrip(todos) }
-            if !chat.tasks.isEmpty { taskStrip }
+            if !chat.tasks.isEmpty || !activeSwarmMembers.isEmpty { taskStrip }
         }
         .sheet(isPresented: $tasksShown) {
             NavigationStack { ChatTasksView() }
@@ -73,14 +77,25 @@ struct ChatTaskBar: View {
 
     private var taskStrip: some View {
         let running = chat.tasks.filter(\.running)
+        let activeSwarm = activeSwarmMembers
+        let title: String = if !running.isEmpty {
+            String(localized: "\(running.count) 个后台任务运行中")
+        } else if !activeSwarm.isEmpty {
+            String(localized: "协同工作板 · \(activeSwarm.count) 个成员")
+        } else {
+            String(localized: "所有后台任务均已结束")
+        }
         return Button { tasksShown = true } label: {
             HStack(spacing: 8) {
-                Image(systemName: "timer")
+                Image(systemName: !running.isEmpty || activeSwarm.isEmpty ? "timer" : "person.3")
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(running.isEmpty ? String(localized: "所有后台任务均已结束")
-                         : String(localized: "\(running.count) 个后台任务运行中"))
+                    Text(title)
                     if let last = running.last {
                         Text(last.progress?.isEmpty == false ? last.progress ?? "" : last.title)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    } else if let swarmTitle = chat.swarm?.title, !swarmTitle.isEmpty, !activeSwarm.isEmpty {
+                        Text(swarmTitle)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
