@@ -100,7 +100,7 @@ func TestAllTasksWithoutAChat(t *testing.T) {
 		t.Fatalf("入口：%q %q", count, tip)
 	}
 	f.click(t, "后台任务")
-	f.see(t, "后台对话 · 1", "修登录页", "box · 等你确认", "暂无后台任务")
+	f.see(t, "后台对话 · 1", "修登录页", "box · Claude Code · 等你确认", "暂无后台任务")
 	f.click(t, "返回")
 	f.notSee(t, "后台对话 · 1")
 }

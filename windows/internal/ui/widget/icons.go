@@ -55,36 +55,38 @@ var (
 
 // Zeta 自己画的：
 var (
-	IconBrand       = icon("brand")
-	IconArrowUp     = icon("arrow-up")
-	IconArrowDown   = icon("arrow-down")
-	IconSort        = icon("sort") // 侧栏的排序：一上一下两个箭头（照 ChatGPT 客户端列表标题行的排序按钮）
-	IconChevronDown = icon("chevron-down")
-	IconChevronUp   = icon("chevron-up")   // IconChevronDown 倒过来：查找栏的「上一个」、收起
-	IconChevronBack = icon("chevron-back") // 行尾箭头左右翻过来：看大图的上一张
-	IconStop        = icon("stop")
-	IconPaperclip   = icon("paperclip")
-	IconSparkle     = icon("sparkle")
-	IconBolt        = icon("bolt")
-	IconWrench      = icon("wrench")
-	IconBranch      = icon("branch")
-	IconPuzzle      = icon("puzzle")
-	IconFileAdd     = icon("file-add")
-	IconGlobe       = icon("globe")
-	IconLightbulb   = icon("lightbulb")
-	IconSearchText  = icon("search-text")
-	IconNewChat     = icon("new-chat")
-	IconPhone       = icon("phone")
-	IconSwipe       = icon("swipe")
-	IconTap         = icon("tap")
-	IconTerminal    = icon("terminal")
-	IconServer      = icon("server")
-	IconWarning     = icon("warning")
-	IconClock       = icon("clock")
-	IconCheckbox    = icon("checkbox-blank")
-	IconInfo        = icon("info")    // 设置里的版本
-	IconArchive     = icon("archive") // 归档：侧栏底部看归档的入口（同 ZetaIcons.kt 的 Archive）
-	IconSidebar     = icon("sidebar") // 收起、展开侧栏（桌面版自己的）
+	IconBrand         = icon("brand")
+	IconArrowUp       = icon("arrow-up")
+	IconArrowDown     = icon("arrow-down")
+	IconSort          = icon("sort") // 侧栏的排序：一上一下两个箭头（照 ChatGPT 客户端列表标题行的排序按钮）
+	IconChevronDown   = icon("chevron-down")
+	IconChevronUp     = icon("chevron-up")   // IconChevronDown 倒过来：查找栏的「上一个」、收起
+	IconChevronBack   = icon("chevron-back") // 行尾箭头左右翻过来：看大图的上一张
+	IconStop          = icon("stop")
+	IconPaperclip     = icon("paperclip")
+	IconSparkle       = icon("sparkle")
+	IconBolt          = icon("bolt")
+	IconWrench        = icon("wrench")
+	IconBranch        = icon("branch")
+	IconPuzzle        = icon("puzzle")
+	IconFileAdd       = icon("file-add")
+	IconGlobe         = icon("globe")
+	IconLightbulb     = icon("lightbulb")
+	IconSearchText    = icon("search-text")
+	IconNewChat       = icon("new-chat")
+	IconPhone         = icon("phone")
+	IconSwipe         = icon("swipe")
+	IconTap           = icon("tap")
+	IconTerminal      = icon("terminal")
+	IconServer        = icon("server")
+	IconWarning       = icon("warning")
+	IconClock         = icon("clock")
+	IconCheckbox      = icon("checkbox-blank")
+	IconInfo          = icon("info")           // 设置里的版本
+	IconArchive       = icon("archive")        // 归档：侧栏底部看归档的入口（同 ZetaIcons.kt 的 Archive）
+	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
+	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
+	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
 )
 
 // 权限模式的盾牌：里面的字母是模式的头一个字母（同手机版 Composer 的 modeIcon）。

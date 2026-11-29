@@ -279,22 +279,20 @@ private struct DevicePicker: View {
     }
 }
 
-/// 一行：标题（已结束的灰）、别处运行的标记、行尾的状态；下面在搜时是命中的片段，再下面是设备、目录、时间。
+/// 一行：行首工具图标与活跃绿点、标题（已结束的灰）、别处运行的标记、行尾的状态；下面在搜时是命中的片段，再下面是设备、目录、时间。
 struct SessionRowView: View {
     @Environment(AppModel.self) private var model
     let row: SessionRow
     let showDevice: Bool
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 10) {
+            HarnessMark(isAgy: row.isAgy, live: !row.ended)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(row.title)
                         .lineLimit(1)
                         .foregroundStyle(row.ended ? .secondary : .primary)
-                    if row.isAgy {
-                        HarnessBadge()
-                    }
                     if row.external {
                         Image(systemName: "terminal")
                             .font(.caption)
@@ -372,17 +370,4 @@ struct ActivityMark: View {
 extension SessionRow {
     /// 交给核心的会话（backend、id）。
     var ref: [String: String] { ["backend": backend, "id": id] }
-}
-
-/// 会话列表里 Antigravity 会话的小标签。
-struct HarnessBadge: View {
-    var body: some View {
-        Text(verbatim: "agy")
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(.quaternary, in: .capsule)
-            .accessibilityLabel("Antigravity")
-    }
 }

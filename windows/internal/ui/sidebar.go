@@ -233,22 +233,27 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if snippet != "" {
 		row.Padding(6, 6, 6, 10)
 	}
-	// 标题照 ChatGPT 客户端用次要色，开着的、选中的用正文色，一眼找到当前那个；
-	// 已结束（没有活着的 Claude Code 进程）的再浅一级：一眼看出哪些还占着机器（同手机版）
+	// 活跃会话用正文色、选中的加字重，行首图标配绿色活态点；已结束（没有活着的托管进程）的统一降为弱化灰、去掉绿点，
+	// 浅深色下都能一眼看出哪些还占着机器。
 	hovered := row.Hovered()
 	chosen := a.ops.selected[key]
-	titleInk := k.Secondary
+	emphasized := current || chosen
+	titleInk := k.Text
+	titleWeight := 0
 	switch {
 	case s.Ended:
-		titleInk = k.Tertiary
+		titleInk = endedTitleInk(k)
 		row.Description(locales.SidebarEnded())
-	case current || chosen:
-		titleInk = k.Text
+	case emphasized:
+		titleWeight = widget.Medium
 	}
+	rowBg := k.Sidebar
 	switch {
 	case current, chosen:
+		rowBg = k.Selected
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Selected}.Paint(row)
 	case hovered:
+		rowBg = k.Sidebar.Mix(k.Text, 0.05)
 		widget.Surface{Shape: widget.ShapeRow, Fill: k.Hover}.Paint(row)
 	default:
 		row.Radius(widget.ShapeRow.Radii[0]) // 焦点框跟着圆角
@@ -258,16 +263,20 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	row.PopoverMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
 	row.Children(func() {
+		harnessMark(c, s.Harness, s.Ended, emphasized, rowBg)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			highlighted(c, rowTitle(s), needle, widget.SizeBodyM, 0, titleInk).SingleLine().Ellipsis("…")
+			highlighted(c, rowTitle(s), needle, widget.SizeBodyM, titleWeight, titleInk).SingleLine().Ellipsis("…")
 			if snippet != "" {
 				highlighted(c, snippet, needle, widget.SizeBodyXS, 0, k.Secondary).MaxLines(2).Ellipsis("…")
 			}
 		})
-		// 行尾只放小图标或简洁工具标签：读屏和测试照旧读到它们的字，说明在悬停卡片里
-		agyBadge(c, s.Harness)
+		// 行尾只放设备名（全部设备时）和动态状态图标：读屏和测试照旧读到它们的字，说明在悬停卡片里
 		if a.hub.AllHosts() {
-			ui.Text(c, a.hub.Name(s.Backend)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
+			hostInk := k.Tertiary
+			if s.Ended {
+				hostInk = endedIconInk(k)
+			}
+			ui.Text(c, a.hub.Name(s.Backend)).FontSize(widget.SizeBodyXS).TextColor(hostInk).SingleLine().Shrink(0)
 		}
 		if s.External {
 			ui.Icon(c, widget.IconTerminal).Size(14, 14).TextColor(k.Tertiary).Shrink(0).Label(locales.SidebarRunningElsewhere())
@@ -294,14 +303,49 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	})
 }
 
-func agyBadge(c *ui.Context, harness string) {
-	if hostlink.NormalizeHarness(harness) != hostlink.HarnessAgy {
-		return
+func harnessIcon(harness string) *ui.SVG {
+	if hostlink.NormalizeHarness(harness) == hostlink.HarnessAgy {
+		return widget.IconHarnessAgy
 	}
+	return widget.IconHarnessClaude
+}
+
+func endedTitleInk(k *widget.Colors) ui.Color {
+	if k.Dark {
+		return ui.Hex("#737373")
+	}
+	return ui.Hex("#9A9A9A")
+}
+
+func endedIconInk(k *widget.Colors) ui.Color {
+	if k.Dark {
+		return ui.Hex("#585858")
+	}
+	return ui.Hex("#B5B5B5")
+}
+
+// harnessMark 是会话行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，
+// 活跃会话右下角叠一枚绿色活态点，已结束会话弱化且无绿点。
+func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Color) {
 	k := widget.Of(c)
-	widget.Surface{Shape: widget.Rounded(5, 0), Fill: k.Chip}.Paint(ui.Box(c)).Padding(1, 5).Shrink(0).
-		Label(locales.SidebarAgyBadge()).Children(func() {
-		ui.Text(c, "agy").FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary).SingleLine()
+	ink := k.Text.Alpha(0.78)
+	switch {
+	case ended:
+		ink = endedIconInk(k)
+	case emphasized:
+		ink = k.Text
+	}
+	box := ui.Box(c).Size(18, 18).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
+		Label(harnessDisplayName(harness))
+	box.Children(func() {
+		ui.Icon(c, harnessIcon(harness)).Size(14, 14).TextColor(ink)
+		if !ended {
+			ui.Box(c).Absolute().Right(0).Bottom(0).Size(7, 7).Draw(func(p *ui.Painter, r ui.Rect) {
+				cx, cy := r.X+r.W/2, r.Y+r.H/2
+				p.FillPath(new(ui.Path).Circle(cx, cy, 3.3), bg)
+				p.FillPath(new(ui.Path).Circle(cx, cy, 2.3), k.Success)
+			})
+		}
 	})
 }
 
@@ -352,9 +396,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 				})
 				line(widget.IconFolder, s.Place(), k.Secondary)
 				line(widget.IconServer, a.hub.Name(s.Backend), k.Secondary)
-				if hostlink.NormalizeHarness(s.Harness) == hostlink.HarnessAgy {
-					line(widget.IconTerminal, "Antigravity CLI", k.Secondary)
-				}
+				line(harnessIcon(s.Harness), harnessCLIName(s.Harness), k.Secondary)
 				switch {
 				case s.External:
 					line(widget.IconTerminal, locales.SidebarRunningElsewhere(), k.Secondary)

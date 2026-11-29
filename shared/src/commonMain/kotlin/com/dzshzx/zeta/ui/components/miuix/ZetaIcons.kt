@@ -393,6 +393,19 @@ object ZetaIcons {
         }
     }
 
+    /** Claude Code 工具标识。 */
+    val HarnessClaude: ImageVector by lazy {
+        icon { line("M12 3.5V20.5M3.5 12H20.5M6 6L18 18M18 6L6 18") }
+    }
+
+    /** Antigravity 工具标识。 */
+    val HarnessAgy: ImageVector by lazy {
+        icon {
+            line("M4.5 19.5C7.4 9.5 9.6 4.5 12 4.5C14.4 4.5 16.6 9.5 19.5 19.5")
+            line("M7.4 14.4Q12 11.4 16.6 14.4")
+        }
+    }
+
     /**
      * 刻度表：240° 的仪表弧上 [steps] 格刻度，亮几格是第几档（从 1 数），指针指着当前那格；[level] 为 0 是不知道档位，刻度全暗、指针朝上。
      * 弧从左下（150°）经正上方到右下（30°）。圆心就在画布正中，和外面的圆形按钮同心（圆弧按圆心对齐，不按外接框）； 连线宽的外径是

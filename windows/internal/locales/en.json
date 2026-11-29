@@ -1017,7 +1017,6 @@
   "accountsRelayRemoveMessage": "Deletes this relay's settings on this device and the key file Zeta saved for it.",
   "accountsRelayUrlNote": "Must be an Anthropic Messages endpoint; upstreams that speak the OpenAI protocol need a relay that translates.",
   "composerHarness": "CLI tool",
-  "sidebarAgyBadge": "Antigravity conversation",
   "deviceDefaultHarness": "Default tool for new conversations",
   "deviceDefaultHarnessSummary": "CLI tool used by default when starting a new conversation on this device",
   "deviceToolSwitch": "Switch tool for configuration and accounts",
