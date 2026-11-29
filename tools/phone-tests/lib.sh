@@ -107,8 +107,9 @@ wait_text() {
 # NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算），
 # 其中已经答过一轮的优先：中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单
 # 要一分钟才收），对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
-# 没设 NEWER 时不按答没答过挑：分不出哪些是别的测试留下的，答过的旧日志会压过还没答的这一份。
-NEWER=''
+# 脚本没自己设时，NEWER 默认是 phone-run 在脚本开跑前放的记号（ZETA_RUN_MARK）：别的运行留下的、已经答过的假 Claude 日志
+# 不会被当成这次的（托管目录不随 vd stop 删掉）。两样都没有时不按答没答过挑：分不出哪些是别的测试留下的。
+NEWER=${ZETA_RUN_MARK:-}
 log=''
 find_log() {
   local answered_first=''

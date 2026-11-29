@@ -105,6 +105,7 @@ cleanup() {
       <(printf '%s\n' "$crashes") <(printf '%s\n' "$crashes") >"$OUT/crash.txt"
     [[ -s $OUT/crash.txt ]] || rm -f "$OUT/crash.txt"
   fi
+  [[ -z ${ZETA_RUN_MARK:-} ]] || android "rm -f $ZETA_RUN_MARK" >/dev/null 2>&1
   vd stop # 关屏、force-stop 测试版、撤销它的通知监听、改回 vd prefs-set 改过的设置
   "$ZETA_ROOT/tools/phone-lock" --release
   [[ $ZETA_DEVICE != emu ]] || "$ZETA_ROOT/tools/emu" release --pid $$
@@ -149,6 +150,10 @@ vd prefs-set "phoneDisplay:int=$DISPLAY_ID" backend=local >/dev/null
 [[ -z $main ]] || android "input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard"
 vd launch $main
 sleep 10 # 冷启动后马上输入会丢字
+# 这次运行开始的记号：lib.sh 的 find_log 默认只看比它新的托管日志。托管目录不随 vd stop 删掉（假 Claude 撤了剧本自己退出，
+# 目录要等核心扫描时才收），别的运行（成功失败都一样）留下的、已经答过的日志不能被这次的脚本当成自己的
+export ZETA_RUN_MARK=/data/local/tmp/zeta-phone-run-$$.mark
+android "touch $ZETA_RUN_MARK"
 echo "跑 $script（限时 $limit 秒）"
 # 放到后台再 wait：收到 TERM 时马上收尾，不用等脚本跑完
 timeout -k 10 "$limit" bash "$script" </dev/null &
