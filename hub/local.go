@@ -14,8 +14,8 @@ func (h *Hub) NeedsDebian(id string) bool {
 	if id == settings.Local {
 		return true
 	}
-	i := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
-	return i >= 0 && h.hosts[i].Via == sshlink.ViaDebian
+	x, ok := h.Host(id)
+	return ok && x.Via == sshlink.ViaDebian
 }
 
 // Usable 报告设备 id 当前是否可用：
@@ -77,7 +77,7 @@ func (h *Hub) DropDebianConversations() {
 		delete(h.activity, id)
 	}
 	h.sessions = slices.DeleteFunc(h.sessions, func(s hostlink.Session) bool {
-		return h.NeedsDebian(s.Backend)
+		return slices.Contains(debianIDs, s.Backend)
 	})
 	h.changed()
 }

@@ -96,7 +96,7 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 // showing：聊天窗格正开着设备 backend 上的会话 session。
 func (h *Hub) showing(backend, session string) bool {
 	c := h.chat
-	return c != nil && c.Backend == backend && (c.Session.ID == session || c.Conv != nil && c.Conv.Session() == session)
+	return c != nil && c.Backend == backend && holds(c.Session, c.Conv, session)
 }
 
 // seen：点开了会话 s，有新回答的标记去掉。
