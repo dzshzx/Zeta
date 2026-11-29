@@ -417,7 +417,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			for _, method := range s.opts.Subscriptions {
 				s.send(p, method)
 			}
-			go s.pings(p, done)
+			go runSafe("hostlink.Serve.pings", func() { s.pings(p, done) })
 			s.connect(p)
 			s.notifyHello(head.Hello)
 			s.notifyProblem("")
@@ -506,11 +506,6 @@ func (s *Serve) write(p *sshlink.Process, method string, params map[string]any, 
 
 // pings 每隔一会儿发一次 ping，直到这次连接结束。
 func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic("hostlink.Serve.pings", r)
-		}
-	}()
 	tick := time.NewTicker(s.opts.Ping)
 	defer tick.Stop()
 	for {

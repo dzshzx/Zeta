@@ -39,10 +39,8 @@ import (
 // Protocol 是管道协议版本号，首行 hello 携带。
 const Protocol = 1
 
-const (
-	// callWait 是等待 Android 回应一次反向回调（public_key、sign、resolve、list_keys、imported_key）的最大时长。
-	callWait = 30 * time.Second
-)
+// callWait 是等待 Android 回应一次反向回调（public_key、sign、resolve、list_keys、imported_key）的最大时长。
+const callWait = 30 * time.Second
 
 // DevicesFactory 允许测试注入自定义的 hub.Devices（离线测试不连真 SSH）。
 type DevicesFactory func(
@@ -251,17 +249,15 @@ func (s *server) send(v any) error {
 
 func (s *server) sendReply(id int64, result any, err error) {
 	msg := replyMsg{Type: "reply", ID: id}
-	if err != nil {
-		msg.Error = err.Error()
-	} else if raw, ok := result.(json.RawMessage); ok {
-		msg.Result = raw
-	} else if result != nil {
-		b, merr := json.Marshal(result)
-		if merr != nil {
-			msg.Error = merr.Error()
-		} else {
-			msg.Result = b
+	if err == nil && result != nil {
+		raw, ok := result.(json.RawMessage)
+		if !ok {
+			raw, err = json.Marshal(result)
 		}
+		msg.Result = raw
+	}
+	if err != nil {
+		msg.Result, msg.Error = nil, err.Error()
 	}
 	_ = s.send(msg)
 }
@@ -301,8 +297,8 @@ func (s *server) handleInit(r request) {
 			return
 		}
 	}
-	if s.currentCore() != nil {
-		s.sendReply(r.ID, initResult{OK: true, Seq: s.currentCore().Seq()}, nil)
+	if c := s.currentCore(); c != nil {
+		s.sendReply(r.ID, initResult{OK: true, Seq: c.Seq()}, nil)
 		return
 	}
 
@@ -387,19 +383,10 @@ func (s *server) buildDevices(deviceName string) (hub.Devices, *sshlink.Links, e
 		return nil, nil, err
 	}
 	set.Device = deviceName
-	// 复用启动阶段已挂好 dial 与 onKeyMatched 的 Links（避免 DropKey/ProbeCandidates 指向旧实例）
-	links := s.currentLinks()
-	if links != nil {
-		if set.Links != nil {
-			set.Links.DropAll()
-		}
-		set.Links = links
-	} else {
-		set.Links.SetDial(s.dial)
-		set.Links.SetOnKeyMatched(s.emitKeyMatched)
-		links = set.Links
-	}
-	return set, links, nil
+	// 复用 Run 启动时已挂好 dial 与 onKeyMatched 的 Links（避免 DropKey/ProbeCandidates 指向旧实例）
+	set.Links.DropAll()
+	set.Links = s.currentLinks()
+	return set, set.Links, nil
 }
 
 func (s *server) handleCall(r request) {

@@ -280,7 +280,7 @@ func TestDebianEnterScriptAlignment(t *testing.T) {
 	env.SetTimeZone("Asia/Shanghai")
 	env.SetSharedFolders([]SharedFolder{{Name: "docs", Source: "/sdcard/Documents"}})
 
-	script := env.EnterScript("echo 'hi'")
+	script := env.snapshot("").enterScript("echo 'hi'")
 	for _, want := range []string{
 		"/data/adb/ksu/bin/busybox",
 		DebianOwnImage,
@@ -294,7 +294,7 @@ func TestDebianEnterScriptAlignment(t *testing.T) {
 		" 5000 5000 ",
 	} {
 		if !strings.Contains(script, want) {
-			t.Errorf("EnterScript missing %q\nscript:\n%s", want, script)
+			t.Errorf("enterScript missing %q\nscript:\n%s", want, script)
 		}
 	}
 }
@@ -428,7 +428,7 @@ wait
 }
 
 func TestDebianSSHOptionsAndCloseMasters(t *testing.T) {
-	cmd := DebianSSHCommand("dev-box", "echo 'ok'")
+	cmd := debianSSHCommand("dev-box", "echo 'ok'")
 	for _, opt := range []string{
 		"BatchMode=yes",
 		"ConnectTimeout=15",
@@ -441,18 +441,18 @@ func TestDebianSSHOptionsAndCloseMasters(t *testing.T) {
 		"ControlPersist=300",
 	} {
 		if !strings.Contains(cmd, "-o "+Quote(opt)) {
-			t.Errorf("DebianSSHCommand missing option %q:\n%s", opt, cmd)
+			t.Errorf("debianSSHCommand missing option %q:\n%s", opt, cmd)
 		}
 	}
 	if !strings.HasPrefix(cmd, "exec ssh -T ") || !strings.HasSuffix(cmd, " -- 'dev-box' 'echo '\\''ok'\\'''") {
-		t.Errorf("unexpected DebianSSHCommand:\n%s", cmd)
+		t.Errorf("unexpected debianSSHCommand:\n%s", cmd)
 	}
 
-	gotClose := CloseMastersCommand([]string{"dev-box", "ssh://me@example.com:2222"})
+	gotClose := closeMastersCommand([]string{"dev-box", "ssh://me@example.com:2222"})
 	wantClose := "ssh -o 'ControlPath=~/.ssh/zeta-%C' -O exit -- 'dev-box' 2>/dev/null; " +
 		"ssh -o 'ControlPath=~/.ssh/zeta-%C' -O exit -- 'ssh://me@example.com:2222' 2>/dev/null; exit 0"
 	if gotClose != wantClose {
-		t.Errorf("CloseMastersCommand =\n%s\nwant:\n%s", gotClose, wantClose)
+		t.Errorf("closeMastersCommand =\n%s\nwant:\n%s", gotClose, wantClose)
 	}
 }
 
@@ -525,7 +525,7 @@ func TestDebianOpenSSHEnvIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env := f.env.OpenSSHEnv()
+	env := NewDebianOpenSSHEnv(f.env)
 	if !env.IsFile(keyPath) || env.IsFile(filepath.Join(sshDir, "no-such-file")) {
 		t.Fatal("IsFile mismatch")
 	}

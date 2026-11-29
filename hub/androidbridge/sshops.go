@@ -1,7 +1,6 @@
 package androidbridge
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"time"
@@ -178,17 +177,9 @@ func (s *server) collectCandidates(r request) []sshlink.MemoryCandidate {
 	if !r.IncludeStore {
 		return candidates
 	}
-	if list, err := s.call(context.Background(), callMsg{Method: callListKeys}); err == nil {
-		for _, id := range list.keys {
-			if id == "" || id == sshlink.KeyZeta {
-				continue
-			}
-			if signer, err := s.importedSigner(id); err == nil {
-				candidates = append(candidates, sshlink.MemoryCandidate{
-					ID: id, Name: id, Signer: signer, External: false,
-				})
-			}
-		}
+	ids, signers, _ := s.storeSigners()
+	for i, id := range ids {
+		candidates = append(candidates, sshlink.MemoryCandidate{ID: id, Name: id, Signer: signers[i]})
 	}
 	if own, err := s.signer(); err == nil {
 		candidates = append(candidates, sshlink.MemoryCandidate{

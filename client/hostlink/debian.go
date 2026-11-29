@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -70,9 +71,6 @@ func BindSource(source string, androidUser int) string {
 
 // MountSpec 生成传给进环境脚本 $9 的共享文件夹挂载表：每行「名字<Tab>实际绑定源目录」（对齐 SharedFolders.mountSpec）。
 func MountSpec(folders []SharedFolder, androidUser int) string {
-	if len(folders) == 0 {
-		return ""
-	}
 	lines := make([]string, 0, len(folders))
 	for _, f := range folders {
 		lines = append(lines, f.Name+"\t"+BindSource(f.Source, androidUser))
@@ -84,8 +82,11 @@ func MountSpec(folders []SharedFolder, androidUser int) string {
 const mountImageScript = `[ -f ` + DebianOwnImage + ` ] && ! "$BB" grep -q ' ` + DebianOwnRootfs + ` ' /proc/1/mounts && ` +
 	`"$BB" sh ` + DebianImageScript + ` "$BB" mount >&2; `
 
-const defaultFindBusyBox = `BB=; for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do ` +
-	`[ -x "$b" ] && BB=$b && break; done; [ -n "$BB" ] || { echo 'zeta: busybox not found' >&2; exit 126; }; `
+// searchBusyBox 依次找 ksu/magisk/ap 自带的 BusyBox，找到时设进 BB，找不到时 BB 为空。
+const searchBusyBox = `BB=; for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do ` +
+	`[ -x "$b" ] && BB=$b && break; done; `
+
+const defaultFindBusyBox = searchBusyBox + `[ -n "$BB" ] || { echo 'zeta: busybox not found' >&2; exit 126; }; `
 
 func findBusyBoxScript(custom string) string {
 	if custom != "" {
@@ -99,14 +100,10 @@ func optionalBusyBoxScript(custom string) string {
 	if custom != "" {
 		return "BB=; [ -x " + Quote(custom) + " ] && BB=" + Quote(custom) + "; "
 	}
-	return `BB=; for b in /data/adb/ksu/bin/busybox /data/adb/magisk/busybox /data/adb/ap/bin/busybox; do ` +
-		`[ -x "$b" ] && BB=$b && break; done; `
+	return searchBusyBox
 }
 
 func mountAndChrootScript(linuxName string) string {
-	if linuxName == "" {
-		linuxName = "zeta"
-	}
 	return `BB=$1; R=$2
 [ -x "$R/bin/sh" ] || { echo "zeta: rootfs not found: $R" >&2; exit 125; }
 "$BB" mount -o bind "$R" "$R" && "$BB" mount -o remount,bind,suid "$R" "$R"
@@ -171,13 +168,7 @@ func KillSubtreeScript(pid int, busybox string) string {
     else
       ps -e -o pid,ppid 2>/dev/null || ps -A -o pid,ppid 2>/dev/null
     fi
-  } | {
-    if [ -n "$BB" ]; then
-      "$BB" awk -v root="$1" ` + Quote(subtreeAwkScript) + `
-    else
-      awk -v root="$1" ` + Quote(subtreeAwkScript) + `
-    fi
-  }
+  } | ${BB:+"$BB"} awk -v root="$1" ` + Quote(subtreeAwkScript) + `
 }
 alive() {
   for p in $1; do
@@ -256,17 +247,6 @@ func (e *DebianEnv) SetSharedFolders(folders []SharedFolder) {
 	e.mu.Unlock()
 }
 
-// TimeZone 返回当前生效的 IANA 时区（未显式设置时回退 LocalTimeZone）。
-func (e *DebianEnv) TimeZone() string {
-	e.mu.RLock()
-	tz := e.tz
-	e.mu.RUnlock()
-	if tz != "" {
-		return tz
-	}
-	return LocalTimeZone()
-}
-
 // SetTimeZone 设置传给 Debian 环境的 IANA 时区（如 "Asia/Shanghai"）；空串表示回退本机默认时区。
 func (e *DebianEnv) SetTimeZone(tz string) {
 	e.mu.Lock()
@@ -308,27 +288,18 @@ func (e *DebianEnv) snapshot(linuxNameOverride string) debianSnapshot {
 	e.mu.RLock()
 	s := debianSnapshot{cfg: e.cfg, shared: slices.Clone(e.shared), tz: e.tz, suBin: e.suBinary}
 	e.mu.RUnlock()
-	if s.tz == "" {
-		s.tz = LocalTimeZone()
-	}
-	if s.suBin == "" {
-		s.suBin = "su"
-	}
+	s.tz = orLocalTimeZone(s.tz)
 	s.linuxName = resolveLinuxName(s.cfg.LinuxName, linuxNameOverride)
 	return s
 }
 
-// EnterScript 构造交给 `su -c` 的整段进 Debian 脚本（对齐 Kotlin 的 LinuxEnv.enterScript）。
-func (e *DebianEnv) EnterScript(command string) string {
-	return e.snapshot("").enterScript(command)
-}
-
+// enterScript 构造交给 `su -c` 的整段进 Debian 脚本（对齐 Kotlin 的 LinuxEnv.enterScript）。
 func (s debianSnapshot) enterScript(command string) string {
-	cfg, shared, tz, linuxName := s.cfg, s.shared, s.tz, s.linuxName
+	cfg := s.cfg
 	return findBusyBoxScript(cfg.BusyBox) +
 		mountImageScript +
 		`exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation private "$BB" sh -c ` +
-		Quote(mountAndChrootScript(linuxName)) +
+		Quote(mountAndChrootScript(s.linuxName)) +
 		` zeta "$BB" ` +
 		Quote(cfg.Rootfs) + " " +
 		Quote(command) + " " +
@@ -336,8 +307,8 @@ func (s debianSnapshot) enterScript(command string) string {
 		Quote(cfg.User) + " " +
 		strconv.Itoa(cfg.UID) + " " +
 		strconv.Itoa(cfg.GID) + " " +
-		Quote(tz) + " " +
-		Quote(MountSpec(shared, cfg.AndroidUser))
+		Quote(s.tz) + " " +
+		Quote(MountSpec(s.shared, cfg.AndroidUser))
 }
 
 // DisplayName 见 Transport。
@@ -402,28 +373,37 @@ func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Proce
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	pid := cmd.Process.Pid
-	var exited atomic.Bool
-	var waitOnce sync.Once
-	var exitCode int
-	waitFn := func() int {
-		waitOnce.Do(func() {
-			err := cmd.Wait()
-			exited.Store(true)
-			exitCode = commandExitCode(err)
-		})
-		return exitCode
+	p := &debianProcess{cmd: cmd, stdin: stdin, suBin: suBin, busybox: snap.cfg.BusyBox}
+	return sshlink.NewProcess(stdin, stdout, stderr, p.wait, p.close), nil
+}
+
+// debianProcess 只留结束与查杀要用的字段，进程句柄活多久它就活多久，不连带整份环境快照。
+type debianProcess struct {
+	cmd            *exec.Cmd
+	stdin          io.WriteCloser
+	suBin, busybox string
+	exited         atomic.Bool
+	waitOnce       sync.Once
+	exitCode       int
+}
+
+func (p *debianProcess) wait() int {
+	p.waitOnce.Do(func() {
+		err := p.cmd.Wait()
+		p.exited.Store(true)
+		p.exitCode = commandExitCode(err)
+	})
+	return p.exitCode
+}
+
+func (p *debianProcess) close() {
+	if p.exited.Load() {
+		return
 	}
-	closeFn := func() {
-		if exited.Load() {
-			return
-		}
-		_ = stdin.Close()
-		if err := killSubtree(suBin, snap.cfg.BusyBox, pid); err != nil && !exited.Load() {
-			_ = cmd.Process.Kill()
-		}
+	_ = p.stdin.Close()
+	if err := killSubtree(p.suBin, p.busybox, p.cmd.Process.Pid); err != nil && !p.exited.Load() {
+		_ = p.cmd.Process.Kill()
 	}
-	return sshlink.NewProcess(stdin, stdout, stderr, waitFn, closeFn), nil
 }
 
 func (e *DebianEnv) runWith(command string, stdin []byte, timeout time.Duration, linuxNameOverride string) (sshlink.Result, error) {
@@ -457,9 +437,10 @@ func commandExitCode(err error) int {
 }
 
 // NewLocalShell 构造指向本机 Debian 环境 env 的 Shell；linuxName 为空时采用 env.Config().LinuxName（再为空默认 "zeta"）。
+// 每次启动时的环境名由快照按同一优先级决定，transport 只存调用方给的名字。
 func NewLocalShell(env *DebianEnv, linuxName string) Shell {
 	name := resolveLinuxName(env.Config().LinuxName, linuxName)
-	return NewShellWithTransport(debianNamedTransport{env: env, linuxName: name}, name)
+	return NewShellWithTransport(debianNamedTransport{env: env, linuxName: linuxName}, name)
 }
 
 type debianNamedTransport struct {
@@ -479,11 +460,6 @@ func (t debianNamedTransport) Run(command string, stdin []byte, timeout time.Dur
 }
 func (t debianNamedTransport) LinkProblem(sshlink.Result) string { return "" }
 
-// OpenSSHEnv 返回基于本机 Debian 环境的 sshlink.OpenSSHEnv 实现。
-func (e *DebianEnv) OpenSSHEnv() sshlink.OpenSSHEnv {
-	return NewDebianOpenSSHEnv(e)
-}
-
 // OpenSSH 构造使用本机 Debian 环境里的 ~/.ssh 与 ssh 命令解析 OpenSSH 配置的 *sshlink.OpenSSH。
 func (e *DebianEnv) OpenSSH() *sshlink.OpenSSH {
 	cfg := e.Config()
@@ -495,24 +471,17 @@ func (e *DebianEnv) OpenSSH() *sshlink.OpenSSH {
 	}
 }
 
-const defaultOpenSSHEnvTimeout = 10 * time.Second
+// openSSHEnvTimeout 是 DebianOpenSSHEnv 每条命令的限时。
+const openSSHEnvTimeout = 10 * time.Second
 
 // DebianOpenSSHEnv 在给定的本机 Debian Transport 里实现 sshlink.OpenSSHEnv（第 3 步接口与本地 Debian 执行层合并）。
 type DebianOpenSSHEnv struct {
 	Transport Transport
-	Timeout   time.Duration
 }
 
 // NewDebianOpenSSHEnv 用 transport 创建 sshlink.OpenSSHEnv 实现。
 func NewDebianOpenSSHEnv(t Transport) *DebianOpenSSHEnv {
-	return &DebianOpenSSHEnv{Transport: t, Timeout: defaultOpenSSHEnvTimeout}
-}
-
-func (d *DebianOpenSSHEnv) timeout() time.Duration {
-	if d.Timeout > 0 {
-		return d.Timeout
-	}
-	return defaultOpenSSHEnvTimeout
+	return &DebianOpenSSHEnv{Transport: t}
 }
 
 // Run 在本机 Debian 中执行外部命令（如 `ssh -G`、`ssh-keygen -F`）。
@@ -522,7 +491,7 @@ func (d *DebianOpenSSHEnv) Run(name string, args ...string) (string, string, err
 	for _, a := range args {
 		parts = append(parts, Quote(a))
 	}
-	r, err := d.Transport.Run(strings.Join(parts, " "), nil, d.timeout(), false)
+	r, err := d.Transport.Run(strings.Join(parts, " "), nil, openSSHEnvTimeout, false)
 	if err != nil {
 		return "", "", err
 	}
@@ -540,14 +509,14 @@ func (d *DebianOpenSSHEnv) Run(name string, args ...string) (string, string, err
 
 // IsFile 判断路径 p 在本机 Debian 里是否为普通文件。
 func (d *DebianOpenSSHEnv) IsFile(p string) bool {
-	r, err := d.Transport.Run("test -f "+Quote(p), nil, d.timeout(), true)
+	r, err := d.Transport.Run("test -f "+Quote(p), nil, openSSHEnvTimeout, true)
 	return err == nil && !r.TimedOut && r.Code == 0
 }
 
 // ReadFile 从本机 Debian 读取文件 p 的完整字节；文件不存在时返回 os.ErrNotExist。
 func (d *DebianOpenSSHEnv) ReadFile(p string) ([]byte, error) {
 	cmd := "p=" + Quote(p) + `; [ -e "$p" ] || exit 44; cat -- "$p"`
-	r, err := d.Transport.Run(cmd, nil, d.timeout(), true)
+	r, err := d.Transport.Run(cmd, nil, openSSHEnvTimeout, true)
 	if err != nil {
 		return nil, err
 	}
@@ -566,7 +535,7 @@ func (d *DebianOpenSSHEnv) ReadFile(p string) ([]byte, error) {
 // Glob 在本机 Debian 里安全展开通配符 pattern（不触发词法拆分或命令替换）。
 func (d *DebianOpenSSHEnv) Glob(pattern string) ([]string, error) {
 	cmd := `bash -c 'shopt -s nullglob; IFS=""; for f in $1; do printf "%s\0" "$f"; done' _ ` + Quote(pattern)
-	r, err := d.Transport.Run(cmd, nil, d.timeout(), true)
+	r, err := d.Transport.Run(cmd, nil, openSSHEnvTimeout, true)
 	if err != nil {
 		return nil, err
 	}
