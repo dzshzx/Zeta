@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
 )
 
 // EffortOrder 是 Antigravity 支持的思考强度档位顺序（从低到高）。
@@ -317,7 +319,7 @@ func SaveModelCatalog(home string, cat ModelCatalog) error {
 		return err
 	}
 	data = append(data, '\n')
-	return writeFileAtomic(path, data, 0o644)
+	return accounts.WriteFileAtomic(path, data, 0o644)
 }
 
 // InvalidateModelCatalog 删除模型目录缓存（切换账号/中转、更新 agy 后调用）。

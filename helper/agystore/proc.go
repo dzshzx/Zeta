@@ -24,7 +24,7 @@ type Holder struct {
 // ActiveHolders 扫描 /proc/<pid>/fd，找出正持有着 presence/<session>.lock（session 为空时为全部会话）的本用户进程。
 func ActiveHolders(agyDir, session string) []Holder {
 	presenceDir := filepath.Clean(filepath.Join(agyDir, "presence"))
-	if !hasActiveLockFile(presenceDir, session) {
+	if st, err := os.Stat(presenceDir); err != nil || !st.IsDir() {
 		return nil
 	}
 	if resolved, err := filepath.EvalSymlinks(presenceDir); err == nil {
@@ -47,11 +47,6 @@ func ActiveHolders(agyDir, session string) []Holder {
 		}
 	}
 	return out
-}
-
-func hasActiveLockFile(presenceDir, _ string) bool {
-	st, err := os.Stat(presenceDir)
-	return err == nil && st.IsDir()
 }
 
 func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bool) {

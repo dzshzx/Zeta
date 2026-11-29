@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
 )
 
 // SavedImage 是 Zeta 为 agy 会话落盘保存的一张用户上传图片记录（存于 brain/<id>/.zeta_images.json）。
@@ -52,13 +54,13 @@ func SaveUserImages(agyDir, id string, turn int, imgs []ImageInput) {
 		}
 		name := fmt.Sprintf("t%d-%d%s", turn, i, extForMime(mt))
 		dst := filepath.Join(imgDir, name)
-		if writeFileAtomic(dst, raw, 0o600) != nil {
+		if accounts.WriteFileAtomic(dst, raw, 0o600) != nil {
 			continue
 		}
 		existing = append(existing, SavedImage{Turn: turn, File: name, MediaType: mt})
 	}
 	if b, err := json.Marshal(existing); err == nil {
-		_ = writeFileAtomic(filepath.Join(brain, ".zeta_images.json"), b, 0o644)
+		_ = accounts.WriteFileAtomic(filepath.Join(brain, ".zeta_images.json"), b, 0o644)
 	}
 }
 
@@ -127,32 +129,4 @@ func mimeForExt(ext string) string {
 	default:
 		return "image/png"
 	}
-}
-
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	tmp := f.Name()
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Chmod(perm); err != nil {
-		_ = f.Close()
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
 }
