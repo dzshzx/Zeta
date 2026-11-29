@@ -25,9 +25,6 @@ type BackgroundInfo struct {
 }
 
 type (
-	bgIDParams struct {
-		ConvID string `json:"conv_id"`
-	}
 	// bgRefParams 指一个活跃对话：conv_id 找不到时按 backend、session_id 找（见 hub.ConvRef）
 	bgRefParams struct {
 		hub.ConvRef
@@ -86,8 +83,8 @@ func init() {
 		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvRef, done) })
 	})
 
-	blocking("bg.leave", func(c *Core, p bgIDParams) (any, error) {
-		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvID, done) })
+	blocking("bg.leave", func(c *Core, p bgRefParams) (any, error) {
+		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvRef, done) })
 	})
 
 	blocking("bg.reply_prompt", func(c *Core, p bgReplyPromptParams) (any, error) {

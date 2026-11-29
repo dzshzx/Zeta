@@ -420,9 +420,10 @@ class HubConversationBridge(
     override fun leaveBackground(conversation: Conversation) {
         submitRpc { client ->
             if (isForeground(conversation)) return@submitRpc
-            val bgId = convIdOf(conversation) ?: return@submitRpc
+            // 子进程重启后还没重新对上编号时也要关掉中枢接回的那份：中枢按会话号或 key 找
+            val ref = refOf(conversation)
             unregisterConv(conversation)
-            client.call("bg.leave", buildJsonObject { put("conv_id", bgId) })
+            client.call("bg.leave", HubConvParams.refParams(ref))
         }
     }
 
@@ -889,13 +890,21 @@ class HubConversationBridge(
         }
     }
 
-    private fun sendMcpReply(convId: String, requestId: String, response: JsonElement) {
+    /**
+     * 回送手机工具的应答。调用途中子进程重启过时 [event] 的编号已作废：带上会话号和 key，中枢找到接回的那一份回送 （核心只推一次这次调用，不重发，Claude Code
+     * 一直在等这个应答）。
+     */
+    private fun sendMcpReply(event: HubEvent, requestId: String, response: JsonElement) {
         val client = binding.running ?: return
-        val params = buildJsonObject {
-            if (convId.isNotEmpty()) put("conv_id", convId)
-            put("request_id", requestId)
-            put("response", response)
-        }
+        val conv = resolveConversationForEvent(event)
+        val ref =
+            HubConvRef(
+                convId = event.convId,
+                backend = event.backend.ifEmpty { conv?.backend.orEmpty() },
+                sessionId = event.sessionId.ifEmpty { null } ?: conv?.sessionId,
+                key = event.key.ifEmpty { conv?.view?.state?.key.orEmpty() },
+            )
+        val params = HubConvParams.mcpReplyParams(ref, requestId, response)
         runCatching { client.call("conv.mcp_reply", params) }
             .onFailure { err ->
                 DiagLog.warn(
@@ -1053,6 +1062,7 @@ class HubConversationBridge(
             convId = convIdOf(conversation).orEmpty(),
             backend = conversation.backend,
             sessionId = conversation.sessionId ?: conversation.view.state.session,
+            key = conversation.view.state.key,
         )
 
     private fun registerConvId(convId: String, conversation: Conversation) {

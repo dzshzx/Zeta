@@ -4,6 +4,7 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.replyJson
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -39,19 +40,32 @@ data class HubBackgroundSendSpec(
 )
 
 /**
- * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号在 `zeta-hub` 子进程重启后作废， 这时中枢按 [backend] 与
- * [sessionId] 找，没开着就在后台打开它。
+ * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号在 `zeta-hub` 子进程重启后作废，这时中枢按 [backend] 与
+ * [sessionId] 找（没开着就在后台打开它），没有会话号时按核心给的 [key] 找（没开着时只接回核心里那一个，不另开）。
  */
-internal data class HubConvRef(val convId: String, val backend: String, val sessionId: String?)
+internal data class HubConvRef(
+    val convId: String,
+    val backend: String,
+    val sessionId: String?,
+    val key: String = "",
+)
 
 /** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数。 */
 internal object HubConvParams {
     fun refParams(ref: HubConvRef): JsonObject = buildJsonObject { putRef(ref) }
 
+    fun mcpReplyParams(ref: HubConvRef, requestId: String, response: JsonElement): JsonObject =
+        buildJsonObject {
+            putRef(ref)
+            put("request_id", requestId)
+            put("response", response)
+        }
+
     private fun kotlinx.serialization.json.JsonObjectBuilder.putRef(ref: HubConvRef) {
         put("conv_id", ref.convId)
         if (ref.backend.isNotEmpty()) put("backend", ref.backend)
         if (!ref.sessionId.isNullOrEmpty()) put("session_id", ref.sessionId)
+        if (ref.key.isNotEmpty()) put("key", ref.key)
     }
 
     fun openParams(
