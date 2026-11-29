@@ -1,0 +1,169 @@
+package hub
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
+)
+
+// 默认未配置本机 Debian 时，Hub 保持桌面/iOS 行为：无 local，Backend 忽略存着的 "local"。
+func TestHubWithoutLocalKeepsDesktopBehavior(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+	h := New(s, d, syncRun, syncRun)
+	h.Start()
+
+	if h.HasLocal() || len(h.Hosts()) != 0 || h.Backend() != "" {
+		t.Fatalf("unexpected local state: HasLocal=%v Hosts=%+v Backend=%q", h.HasLocal(), h.Hosts(), h.Backend())
+	}
+	if _, ok := h.Host(settings.Local); ok {
+		t.Fatal("Host(local) should be false when unconfigured")
+	}
+	x, err := h.AddHost("me@box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Backend() != x.ID || len(h.Hosts()) != 1 {
+		t.Fatalf("after AddHost: Backend=%q Hosts=%+v", h.Backend(), h.Hosts())
+	}
+}
+
+// 启用本机 Debian 后：local 可用并排在首位，开新对话不启用 Desk，招呼不覆盖本机名称；停用后清理并回退到远程主机。
+func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+	h := New(s, d, syncRun, syncRun)
+
+	cfg := hostlink.DebianConfig{
+		Rootfs:      hostlink.DebianOwnRootfs,
+		User:        "zeta",
+		UID:         1000,
+		GID:         1000,
+		Home:        "/home/zeta",
+		DefaultCwd:  "/workspace",
+		DisplayName: "我的手机",
+	}
+	h.SetLocal(cfg)
+	h.SetLocalSharedFolders([]hostlink.SharedFolder{{Name: "dl", Source: "/sdcard/Download"}})
+	h.SetTimeZone("Asia/Shanghai")
+	h.Start()
+
+	if !h.HasLocal() || h.Backend() != settings.Local || !slices.Equal(d.Watching(), []string{settings.Local}) {
+		t.Fatalf("local not active: HasLocal=%v Backend=%q Watching=%v", h.HasLocal(), h.Backend(), d.Watching())
+	}
+	if got := d.TimeZone(); got != "Asia/Shanghai" {
+		t.Fatalf("TimeZone = %q", got)
+	}
+	if got := d.SharedFolders(); len(got) != 1 || got[0].Name != "dl" {
+		t.Fatalf("SharedFolders = %+v", got)
+	}
+
+	// 招呼里的 uname -n 不应覆盖 local 的设备名
+	d.Greet(settings.Local, "localhost")
+	if got := h.Name(settings.Local); got != "我的手机" {
+		t.Fatalf("local name overwritten to %q", got)
+	}
+
+	// 在 local 上开新对话：cwd 为 /workspace 且不启用 Desk（tmux 窗口）
+	h.NewChat()
+	calls := d.Chat(settings.Local).Took()
+	if len(calls) == 0 || calls[0].Method != "conv.open" || calls[0].Str("cwd") != "/workspace" {
+		t.Fatalf("local NewChat calls: %+v", calls)
+	}
+	if opts := h.options(settings.Local, hostlink.HarnessClaude); opts.Desk {
+		t.Fatal("local backend should have Desk=false")
+	}
+
+	// 添加一台远程主机后，local 仍在首位且远程主机 Desk=true
+	remote, err := h.AddHost("me@srv", "", d.Found("srv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := []string{h.Hosts()[0].ID, h.Hosts()[1].ID}; !reflect.DeepEqual(ids, []string{settings.Local, remote.ID}) {
+		t.Fatalf("Hosts order = %v", ids)
+	}
+	if opts := h.options(remote.ID, hostlink.HarnessClaude); !opts.Desk {
+		t.Fatal("remote backend should have Desk=true")
+	}
+	// settings.Hosts() 不应把 local 写进远程主机清单
+	if stored := s.Hosts(); len(stored) != 1 || stored[0].ID != remote.ID {
+		t.Fatalf("settings.Hosts() leaked local: %+v", stored)
+	}
+
+	// 清空本机 Debian 配置后，停用 local 并回退到远程主机
+	h.SetLocal(hostlink.DebianConfig{})
+	if h.HasLocal() || h.Backend() != remote.ID || h.Chat() != nil {
+		t.Fatalf("after clearing local: HasLocal=%v Backend=%q Chat=%v", h.HasLocal(), h.Backend(), h.Chat())
+	}
+	if slices.Contains(d.Watching(), settings.Local) {
+		t.Fatalf("still watching local: %v", d.Watching())
+	}
+}
+
+// ViaDebian 主机：探测、添加、改连法与 DropAll 统一清理。
+func TestHubViaDebianProbeAddUpdateAndDropAll(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+	h := New(s, d, syncRun, syncRun)
+	h.Start()
+
+	directFound, err := h.ProbeVia("me@direct", sshlink.ViaDirect, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	directHost, err := h.AddHostVia("me@direct", sshlink.ViaDirect, "", directFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	debFound, err := h.ProbeVia("deb-alias", sshlink.ViaDebian, "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	debHost, err := h.AddHostVia("deb-alias", sshlink.ViaDebian, "ignored-key", debFound)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if debHost.Via != sshlink.ViaDebian || debHost.HostKey != "" || debHost.Key != "" {
+		t.Fatalf("ViaDebian host fields unexpected: %+v", debHost)
+	}
+	if !reflect.DeepEqual(d.ProbedVias(), []string{sshlink.ViaDirect, sshlink.ViaDebian}) {
+		t.Fatalf("ProbedVias = %v", d.ProbedVias())
+	}
+
+	// Hub.DropAll 把全部 ViaDebian 目标一并交给 Devices.DropAll
+	h.DropAll()
+	dropped := d.Dropped()
+	if len(dropped) != 1 || !reflect.DeepEqual(dropped[0], []string{"deb-alias"}) {
+		t.Fatalf("Dropped = %v, want [[deb-alias]]", dropped)
+	}
+
+	// 切换连法 ViaDebian -> ViaDirect 触发 Retain 释放旧连接并重订
+	updated := debHost
+	updated.Via = sshlink.ViaDirect
+	updated.Target = "me@10.0.0.9"
+	updated.HostKey = d.HostKey()
+	if err := h.UpdateHost(updated); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(d.Retained(), []string{directHost.ID}) {
+		t.Fatalf("Retained after via change = %v, want [%s]", d.Retained(), directHost.ID)
+	}
+}

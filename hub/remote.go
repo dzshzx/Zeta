@@ -170,11 +170,11 @@ func (h *Hub) SetDefaultHarness(backend, harness string) error {
 }
 
 // options 是在设备 backend 上起进程用的设置：那台的自动标题、自动压缩和压缩时机（设置里各台各设各的，
-// 自动压缩环境变量仅对 Claude Code 下发，不对 agy 下发）。桌面版只连远程主机，都在那边的 tmux 里开窗口（Desk）。
+// 自动压缩环境变量仅对 Claude Code 下发，不对 agy 下发）。远程主机在那边 tmux 里开窗口（Desk），手机本机 Debian 不开。
 func (h *Hub) options(backend, harness string) coreapi.Options {
 	d := claudecfg.DeviceSettings(h.settings.Store(), backend)
 	// 条目里实时收到的图只要 key，画到时经 conv.image 取（InlineImageLoader）：带图的对话整份推一次就是几十 MB
-	o := coreapi.Options{AutoTitle: d.AutoTitle(), Desk: true, ImageRefs: true}
+	o := coreapi.Options{AutoTitle: d.AutoTitle(), Desk: backend != settings.Local, ImageRefs: true}
 	o.Env, o.CompactPercent = d.CompactEnv(harness)
 	return o
 }

@@ -68,7 +68,15 @@ func (f Found) Summary() string {
 // Probe 直连地址 target（私钥 key，空照 ~/.ssh/config）查一次。expected 是记下的主机公钥（重新检查时），加设备时是空：谁都认，
 // 看到的放进结果。指纹不对时返回 *sshlink.HostKeyChangedError，别的问题是一句给人看的话。阻塞。
 func Probe(links *sshlink.Links, target, expected, key string) (Found, error) {
-	command := hostlink.RemoteCommand(ProbeScript, LinuxName, hostlink.LocalTimeZone(), true)
+	return ProbeWithTZ(links, target, expected, key, hostlink.LocalTimeZone())
+}
+
+// ProbeWithTZ 同 Probe，允许指定交给对端的 IANA 时区 tz。
+func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found, error) {
+	if tz == "" {
+		tz = hostlink.LocalTimeZone()
+	}
+	command := hostlink.RemoteCommand(ProbeScript, LinuxName, tz, true)
 	seen, r, err := links.Probe(target, key, expected, command, probeTimeout)
 	if err != nil {
 		return Found{}, err
@@ -76,6 +84,22 @@ func Probe(links *sshlink.Links, target, expected, key string) (Found, error) {
 	f, err := parseProbe(r)
 	f.HostKey = seen
 	return f, err
+}
+
+// ProbeDebian 经手机本机 Debian（local）里的 OpenSSH 探测远程 target 一次。阻塞。
+func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
+	if !sshlink.ValidOpenSSH(target) {
+		return Found{}, sshlink.Problem("地址格式不正确")
+	}
+	if tz == "" {
+		tz = hostlink.LocalTimeZone()
+	}
+	shell := hostlink.NewDebianSSHShell(local, sshlink.Host{ID: "probe", Target: target, Via: sshlink.ViaDebian}, LinuxName, tz)
+	r, err := shell.Run(ProbeScript, nil, probeTimeout, false)
+	if err != nil {
+		return Found{}, sshlink.Problem(err.Error())
+	}
+	return parseProbe(r)
 }
 
 // parseProbe 看 ProbeScript 跑出来的结果。

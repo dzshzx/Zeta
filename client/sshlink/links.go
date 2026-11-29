@@ -526,19 +526,43 @@ func hostKeyAlgorithms(expected []byte) []string {
 	return []string{key.Type()}
 }
 
-// Process 是一个通道上的远程命令。Stdout、Stderr 都要读（不读的话对方写满窗口就停下）。
+// Process 是一个通道上的远程命令（或兼容同一抽象的本机进程）。Stdout、Stderr 都要读（不读的话对方写满窗口就停下）。
 type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader
 	Stderr io.Reader
 
-	session *ssh.Session
-	release func()
-	once    sync.Once
+	waitFn    func() int
+	closeFn   func()
+	closeOnce sync.Once
+}
+
+// NewProcess 用自定义的标准流、等待函数与关闭函数构造 Process，供非直连 SSH 的执行层（如本机 Debian）复用同一进程抽象。
+func NewProcess(stdin io.WriteCloser, stdout, stderr io.Reader, wait func() int, closeFn func()) *Process {
+	return &Process{Stdin: stdin, Stdout: stdout, Stderr: stderr, waitFn: wait, closeFn: closeFn}
 }
 
 func newProcess(session *ssh.Session, command string, release func()) (*Process, error) {
-	p := &Process{session: session, release: release}
+	var doneOnce sync.Once
+	done := func() { doneOnce.Do(release) }
+	p := &Process{
+		waitFn: func() int {
+			err := session.Wait()
+			done()
+			var exit *ssh.ExitError
+			switch {
+			case err == nil:
+				return 0
+			case errors.As(err, &exit):
+				return exit.ExitStatus()
+			}
+			return ConnectionFailed
+		},
+		closeFn: func() {
+			_ = session.Close()
+			done()
+		},
+	}
 	var err error
 	if p.Stdin, err = session.StdinPipe(); err == nil {
 		if p.Stdout, err = session.StdoutPipe(); err == nil {
@@ -556,25 +580,20 @@ func newProcess(session *ssh.Session, command string, release func()) (*Process,
 
 // Wait 等命令结束，返回它的退出码；连接断了、通道被关掉而没有退出码的是 ConnectionFailed。
 func (p *Process) Wait() int {
-	err := p.session.Wait()
-	p.done()
-	var exit *ssh.ExitError
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &exit):
-		return exit.ExitStatus()
+	if p.waitFn == nil {
+		return ConnectionFailed
 	}
-	return ConnectionFailed
+	return p.waitFn()
 }
 
-// Close 关掉通道：那边的命令读到输入结束、写不出去就会退出（托管的 Claude Code 进程不受影响）。
+// Close 关掉通道或结束进程（幂等）：那边的命令读到输入结束、写不出去就会退出（托管的 Claude Code 进程不受影响）。
 func (p *Process) Close() {
-	_ = p.session.Close()
-	p.done()
+	p.closeOnce.Do(func() {
+		if p.closeFn != nil {
+			p.closeFn()
+		}
+	})
 }
-
-func (p *Process) done() { p.once.Do(p.release) }
 
 // Result 是跑完一个命令收齐的输出。
 type Result struct {

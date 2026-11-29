@@ -158,7 +158,7 @@ func HelperRuns(system string) bool {
 func (s Shell) Helper(p *Program, timeout time.Duration, sub string, args ...string) (string, error) {
 	r, err := p.Run(s.plainExec(timeout), s.Name, sub, args...)
 	if err != nil {
-		return "", errors.New("连不上「" + s.Host.Name() + "」：" + err.Error())
+		return "", errors.New("连不上「" + s.DisplayName() + "」：" + err.Error())
 	}
 	if problem := s.LinkProblem(r); problem != "" {
 		return "", errors.New(problem)
@@ -167,7 +167,7 @@ func (s Shell) Helper(p *Program, timeout time.Duration, sub string, args ...str
 	case r.Code == 0:
 		return r.Stdout, nil
 	case r.TimedOut:
-		return "", errors.New("「" + s.Host.Name() + "」没有响应（超时）")
+		return "", errors.New("「" + s.DisplayName() + "」没有响应（超时）")
 	case strings.TrimSpace(r.Stderr) != "":
 		return "", errors.New(tail(r.Stderr, 300))
 	}

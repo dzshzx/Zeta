@@ -26,6 +26,16 @@ type OpenSSHEnv interface {
 	Glob(pattern string) ([]string, error)
 }
 
+// ExitError 表示经非本机 OpenSSHEnv（如本机 Debian）执行的命令以非零退出码结束。
+type ExitError struct {
+	Code int
+}
+
+func (e *ExitError) Error() string { return fmt.Sprintf("exit status %d", e.Code) }
+
+// ExitCode 返回退出码。
+func (e *ExitError) ExitCode() int { return e.Code }
+
 type osOpenSSHEnv struct{}
 
 func (osOpenSSHEnv) Run(name string, args ...string) (string, string, error) {
