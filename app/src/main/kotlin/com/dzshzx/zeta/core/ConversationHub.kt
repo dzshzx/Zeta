@@ -846,6 +846,10 @@ class ConversationHub(val platform: HubPlatform) {
             sessionList.refresh()
             refreshClaudeDefaults(backend)
         }
+        openWhenReady?.let {
+            openWhenReady = null
+            openConversation(it)
+        }
     }
 
     /**
@@ -1119,9 +1123,15 @@ class ConversationHub(val platform: HubPlatform) {
             }
             return
         }
-        sessionList.sessions.filter { it.id == key }.maxByOrNull { it.updated }?.let(::open)
-            ?: sessionList.lookup(key, ::open)
+        val listed = sessionList.sessions.filter { it.id == key }.maxByOrNull { it.updated }
+        when {
+            listed != null -> open(listed)
+            !sessionList.lookup(key, ::open) -> openWhenReady = key
+        }
     }
+
+    /** 冷启动时 Debian 环境还没就绪、哪台主机都查不了的会话（[openConversation]）：环境就绪（[onEnvironmentReady]）后再打开一次。 */
+    private var openWhenReady: String? = null
 
     /** 会话 [key]（sessionId，新对话用它的 key）当前或在后台的那个对话对象；没有就是 null。 */
     fun findConversation(key: String): Conversation? =
