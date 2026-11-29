@@ -4,9 +4,11 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log"
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -17,10 +19,14 @@ var errNoLoader = errors.New("没有取图片的办法")
 
 // imageEntry 是一张图的载入结果。载入在单独的 goroutine 里做，做完置 done。
 type imageEntry struct {
-	mu   sync.Mutex
-	bmp  *ui.Bitmap
+	mu  sync.Mutex
+	bmp *ui.Bitmap
+	// mime 是按内容认出的类型（sessionproto.ImageMime），认不出时为空：这时不能复制、保存、打开、拖出去。
+	mime string
 	err  error
 	done bool
+	// keep：看大图在它载入时正显示着它（imageCache.keep），取到的原始数据交给 imageCache.loaded。
+	keep bool
 }
 
 func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
@@ -33,6 +39,8 @@ func (e *imageEntry) result() (*ui.Bitmap, bool, error) {
 type imageCache struct {
 	entries map[string]*imageEntry
 	pending sync.WaitGroup // 还在载入的；测试等它们做完
+	// loaded 在标了 keep 的图取到、认出类型之后、标成载入之前调（后台），给它这次取到的原始数据（Chat.keepLoaded）。
+	loaded func(im items.Image, data []byte, mime string)
 }
 
 // image 返回这个列表里的一张图：还在载入时 done 为 false，第一次见到时在后台开始载入（取法见 fetcher），载完让窗口重画。
@@ -47,20 +55,40 @@ func (ch *Chat) image(c *ui.Context, im items.Image) (bmp *ui.Bitmap, done bool,
 		ic.entries[key] = e
 		services, fetch := c.Services(), ch.fetcher(im)
 		ic.pending.Add(1)
+		loaded := ic.loaded
 		go func() {
 			defer ic.pending.Done()
 			data, err := fetch()
 			var bmp *ui.Bitmap
+			var mime string
 			if err == nil {
 				bmp, err = ui.DecodeBitmap(data)
 			}
+			if err == nil {
+				mime = sessionproto.ImageMime(data)
+			}
 			e.mu.Lock()
-			e.bmp, e.err, e.done = bmp, err, true
+			keep := e.keep
+			e.mu.Unlock()
+			if keep && err == nil && loaded != nil {
+				loaded(im, data, mime)
+			}
+			e.mu.Lock()
+			e.bmp, e.mime, e.err, e.done = bmp, mime, err, true
 			e.mu.Unlock()
 			services.Invalidate()
 		}()
 	}
 	return e.result()
+}
+
+// keep 标记缓存键为 key、还在载入的图：载入时取到的原始数据交给 loaded。已经载入了的不用标（数据没留着）。在界面线程上调。
+func (ic *imageCache) keep(key string) {
+	if e := ic.entries[key]; e != nil {
+		e.mu.Lock()
+		e.keep = !e.done
+		e.mu.Unlock()
+	}
 }
 
 // ImageBytes 是一张图的原始数据（阻塞，在后台调用）：实时收到的带着 base64 时就地解开，只带了 key 的经 loadInline 取；
@@ -142,10 +170,38 @@ func readToolPath(s *items.Step) string {
 	return s.Str("Path")
 }
 
+// keepLoaded 把看大图正显示着、刚取到的图写成交出去用的本地文件（ImageFiles.Temp），用的是载入时取到的这份数据：
+// 拖出去、复制、保存、打开时同一张图从这个文件拿，不再经网络取。图在看大图显示它之前已经载入了的，那时数据没留着，
+// 交出去时照旧经 fetcher 再取一次（同一张图这次运行也只取一次）。在后台调。
+func (ch *Chat) keepLoaded(im items.Image, data []byte, mime string) {
+	files := ch.Files
+	if files == nil || mime == "" {
+		return
+	}
+	name, _ := ch.export(im, mime)
+	if _, err := files.Temp(im.CacheKey(), name, func() ([]byte, error) { return data, nil }); err != nil {
+		log.Printf("chat: 看大图的图片没写进临时文件：%v", err)
+	}
+}
+
+// exportable 是缓存键为 key 的图载入了、认得出类型时它的类型，别的时候为空：只有这时能复制、保存、打开、拖出去。在界面线程上调。
+func (ch *Chat) exportable(key string) string {
+	e := ch.images.entries[key]
+	if e == nil {
+		return ""
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.bmp == nil {
+		return ""
+	}
+	return e.mime
+}
+
 // thumbnail 是固定大小、裁切填满的小图（用户消息带的图）。
 func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 	bmp, done, err := ch.image(c, im)
-	box := ui.Box(c).Size(size, size).Radius(12).Clip().Background(c.Theme().Text.Alpha(0.06))
+	box := ui.Box(c).Size(size, size).Radius(thumbRadius).Clip().Background(c.Theme().Text.Alpha(0.06))
 	switch {
 	case bmp != nil:
 		box.Children(func() { ui.Image(c, bmp).Size(size, size).Fit(ui.Cover).Label(locales.ChatImage()) })
@@ -157,6 +213,9 @@ func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 		box.Label(locales.ChatImageLoading())
 	}
 }
+
+// thumbRadius 是聊天里图的圆角（thumbnail、picture），看大图开合时从它变到 0。
+const thumbRadius = 12
 
 // 按原比例显示的图（工具结果里的）：最宽这么多，很高的图限制高度，免得一张图占满几屏。
 const (
@@ -175,7 +234,7 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 	switch {
 	case bmp != nil:
 		w, h := fitSize(bmp)
-		ui.Image(c, bmp).Size(w, h).Fit(ui.Contain).Radius(12).Label(locales.ChatImage())
+		ui.Image(c, bmp).Size(w, h).Fit(ui.Contain).Radius(thumbRadius).Label(locales.ChatImage())
 	case done:
 		ui.Row(c).Gap(6).AlignItems(ui.Center).Padding(6, 11).Radius(10).Background(t.Text.Alpha(0.05)).
 			Tooltip(imageError(err)).Children(func() {
@@ -183,7 +242,7 @@ func (ch *Chat) picture(c *ui.Context, im items.Image) {
 			ui.Text(c, locales.ChatImageUnavailable()).FontSize(12).TextColor(t.TextMuted)
 		})
 	default:
-		ui.Box(c).Size(imageMaxWidth/2, 120).Radius(12).Background(t.Text.Alpha(0.05)).Label(locales.ChatImageLoading())
+		ui.Box(c).Size(imageMaxWidth/2, 120).Radius(thumbRadius).Background(t.Text.Alpha(0.05)).Label(locales.ChatImageLoading())
 	}
 }
 

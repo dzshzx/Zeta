@@ -115,7 +115,7 @@ func (a *App) export(list []hostlink.Session) {
 	many := len(list) > 1
 	a.hub.Export(list, a.now(), func(e hub.Exported) {
 		a.async(func() func() {
-			path, err := a.saveFile(locales.SessionExportDialogTitle(), e.Name, []mygo.FileFilter{{Name: "Markdown", Extensions: []string{"md"}}}, []byte(e.Content))
+			path, err := a.sys.SaveFile(locales.SessionExportDialogTitle(), e.Name, []mygo.FileFilter{{Name: "Markdown", Extensions: []string{"md"}}}, []byte(e.Content))
 			return func() {
 				switch {
 				case err != nil:

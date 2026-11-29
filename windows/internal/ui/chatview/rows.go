@@ -27,7 +27,7 @@ func (ch *Chat) userMessage(c *ui.Context, it items.Item, row int) {
 			// 窗口窄得排不下时折行，不伸出聊天区
 			ui.Row(c).Gap(6).Wrap().Justify(ui.End).MaxWidthPercent(100).Children(func() {
 				for k, im := range shown {
-					ch.opensImage(ui.Box(c.Key(k)), it.Images, k).Children(func() { ch.thumbnail(c, im, size) })
+					ch.opensImage(c, ui.Box(c.Key(k)), it.Images, k).Children(func() { ch.thumbnail(c, im, size) })
 				}
 			})
 		}
@@ -179,10 +179,11 @@ func (ch *Chat) answerImages(c *ui.Context, parts *answerParts) {
 	for g, group := range parts.groups {
 		ui.Row(c.Key("images:"+strconv.Itoa(g))).Wrap().Gap(8).Margin(10, 0, 0, 0).MaxWidthPercent(100).Children(func() {
 			for _, im := range group {
+				key := im.CacheKey()
 				if ch.waitsForTap(im) {
-					ui.Box(c.Key(im.CacheKey())).Children(func() { ch.remotePrompt(c, im) })
+					ui.Box(c.Key(key)).Children(func() { ch.remotePrompt(c, im) })
 				} else {
-					ch.opensImage(ui.Box(c.Key(im.CacheKey())), all, at).Children(func() { ch.picture(c, im) })
+					ch.opensImage(c, ui.Box(c.Key(key)), all, at).Children(func() { ch.picture(c, im) })
 				}
 				at++
 			}

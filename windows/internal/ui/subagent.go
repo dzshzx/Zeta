@@ -36,6 +36,7 @@ func (a *App) openSubagent(p *chatPane, toolUseID string) {
 	v.list.AutoLoadRemote = p.list.AutoLoadRemote
 	v.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 	v.list.OpenImages = func(list []items.Image, index int) { a.openImages(v.list, list, index) }
+	v.list.Files = a.images
 	v.list.ExpandWork = true
 	// 内容最宽同设置页，步骤连成一张卡片
 	v.list.Width, v.list.Framed = widget.PageWidth, true

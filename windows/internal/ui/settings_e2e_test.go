@@ -89,7 +89,7 @@ func newCoreFixture(t *testing.T, height int) *coreFixture {
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
 	h := hub.New(s, devices, run, post)
-	app := New(h, run, post)
+	app := newTestApp(t, h, run, post)
 	t.Cleanup(func() { stopCore(server.Home, helper) })
 	return &coreFixture{fixture: &fixture{hub: h, app: app, tt: ui.NewTester(app.View, 1280, height)},
 		server: server, host: x, posts: posts}

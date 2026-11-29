@@ -247,11 +247,24 @@ func removeWhere[T any](list []T, gone func(T) bool) []T {
 	return out
 }
 
-// picker 用系统的文件对话框选东西：images 时只列图片，folder 时选文件夹，都可以多选。取消了是空的。阻塞，在后台调用。
-// 测试里换掉。
-type picker func(title string, images, folder bool) []string
+// system 是窗口碰这台电脑的系统的几样：选文件和保存的系统对话框、用默认应用打开、在资源管理器里选中。New 给的是真的
+// （osSystem），测试里换成假的（newTestApp），App 和它给聊天列表的 imageFiles 都经它，换一处就都换了。
+type system interface {
+	// Pick 用系统的文件对话框选东西：images 时只列图片，folder 时选文件夹，都可以多选。取消了是空的。阻塞，在后台调用。
+	Pick(title string, images, folder bool) []string
+	// SaveFile 弹系统的保存对话框（标题 title、默认文件名 name、可选的类型 filters），把 data 写到选好的地方，
+	// 返回存到哪，取消了是空的。阻塞，在后台调用。
+	SaveFile(title, name string, filters []mygo.FileFilter, data []byte) (path string, err error)
+	// OpenPath 用系统给这种文件的默认应用打开 path。
+	OpenPath(path string) error
+	// Reveal 在资源管理器里打开 path 所在的文件夹并选中它。
+	Reveal(path string)
+}
 
-func systemPicker(title string, images, folder bool) []string {
+// osSystem 是真的 system：mygo 的系统对话框和 Shell。
+type osSystem struct{}
+
+func (osSystem) Pick(title string, images, folder bool) []string {
 	opts := mygo.OpenDialogOptions{Title: title, Multiple: true, Directory: folder}
 	if images {
 		opts.Filters = []mygo.FileFilter{{Name: locales.ComposerImagesFilter(), Extensions: attach.ImageExtensions()}}
@@ -260,8 +273,7 @@ func systemPicker(title string, images, folder bool) []string {
 	return paths
 }
 
-// systemSaveFile 是 App.saveFile 的系统实现：弹系统的保存对话框，把 data 写到选好的地方。
-func systemSaveFile(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
+func (osSystem) SaveFile(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
 	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{Title: title, DefaultPath: name, Filters: filters})
 	if path == "" || err != nil {
 		return "", err
@@ -271,6 +283,10 @@ func systemSaveFile(title, name string, filters []mygo.FileFilter, data []byte) 
 	}
 	return path, nil
 }
+
+func (osSystem) OpenPath(path string) error { return mygo.Shell.OpenPath(path) }
+
+func (osSystem) Reveal(path string) { mygo.Shell.ShowItemInFolder(path) }
 
 // pickAttachments 是附件菜单的「图片」「文件」「文件夹」：弹系统的对话框，选好的收进输入栏。「图片」只是对话框里只列图片。
 func (a *App) pickAttachments(images, folder bool) {
@@ -286,7 +302,7 @@ func (a *App) pickAttachments(images, folder bool) {
 		title = locales.ComposerPickImages()
 	}
 	a.async(func() func() {
-		paths := a.pick(title, images, folder)
+		paths := a.sys.Pick(title, images, folder)
 		return func() { a.addPaths(p, paths) }
 	})
 }

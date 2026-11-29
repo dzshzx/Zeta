@@ -38,7 +38,7 @@ func newFixture(t *testing.T) *fixture {
 	sync := func(f func()) { f() }
 	h := hub.New(s, d, sync, sync)
 	h.SearchDelay = 0
-	app := New(h, sync, sync)
+	app := newTestApp(t, h, sync, sync)
 	app.now = func() time.Time { return now }
 	h.Start()
 	return &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 860)}

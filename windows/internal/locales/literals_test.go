@@ -20,6 +20,9 @@ const (
 var literalExceptions = []literalcheck.Exception{
 	{"internal/ui/drafts.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
 	{"internal/ui/drafts.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
+	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出去用的图片文件没写成：%v", literalcheck.WhyLog},
+	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出图片：%v", literalcheck.WhyLog},
+	{"internal/ui/chatview/images.go", "chat: 看大图的图片没写进临时文件：%v", literalcheck.WhyLog},
 	{"cmd/zeta/main.go", "zeta: 找不到放设置的目录：%v", literalcheck.WhyLog},
 	{"cmd/zeta/tray.go", "zeta: 托盘图标起不来，关窗口就退出：%v", literalcheck.WhyLog},
 	{"cmd/zeta/window.go", "zeta: 通知没发出去：%v", literalcheck.WhyLog},

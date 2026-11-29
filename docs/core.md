@@ -25,7 +25,7 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 - 客户端每 30 秒发一次 `ping`；serve 输入结束或 90 秒收不到任何一行就退出，不在主机上留下没人用的进程。
 - 版本：每个客户端起自己那个版本的 serve（程序按内容哈希装，见 `HelperProgram`），serve 只转发；同一个包只有一个核心，版本新的接手（见「目标」）。
 - 会话列表：`sessions.watch` 订阅，先推一行整份的 `zeta_sessions`（`full` 为真），之后会话目录有变化时只推变了的几项（`helper/watch.go`）；再发一次再给一份整份的；`sessions.unwatch` 退订，同一条连接上可以接着做别的。每一项是 `{id, file, cwd, title, preview, updated, created, replied, rank, harness, external, archived, pinned, live}`（`harness` 为 `claude` 或 `agy`；`updated` 是记录文件的修改时刻，工具结果、元数据写进去也会变；侧栏排序用的三个：`created` 发起时间，取记录里第一条带 `timestamp` 的行；`replied` 最新回答时间，取最后一条主线上回答完的 assistant 消息（`stop_reason` 有值且不是 `tool_use`、`pause_turn`，子代理的不算）的 `timestamp`，工具结果和正在进行的一轮都不改它，还没回答过时同 `created`，读法见 `helper/sessiontimes.go`；`rank` 手动排序的位置，大的在上面，拖过的是 `sessions.order` 记下的，没拖过的同 `created`，所以新会话在最上面、几台设备的会话能放在一起比。时刻都是毫秒。`live`：有还活着的 Claude Code 或 Antigravity 进程占着这个会话，Zeta 托管的、终端里的都算；为假是已结束的会话，侧栏灰着显示。进程被杀时登记文件常常留着，所以订阅每 10 秒还核对一次登记的进程在不在，变了就推）；列的是最新的 100 个会话，加上置顶了却不在这 100 个里的（排在最后），所以置顶的总在列表里。
-- 协议里的类型和客户端也要照着做的规则（导出文件名与几份导出的合成、标题怎么清理、接管的类型与状态、错误代号、任务清单的项、子代理页的状态）在 `helper/sessionproto`：只放类型、常量和纯函数，不依赖核心的其余部分，核心和 Go 写的客户端（Windows）都导入它，不各写一份。
+- 协议里的类型和客户端也要照着做的规则（导出文件名与几份导出的合成、标题怎么清理、图片的类型与保存用的文件名、接管的类型与状态、错误代号、任务清单的项、子代理页的状态）在 `helper/sessionproto`：只放类型、常量和纯函数，不依赖核心的其余部分，核心和 Go 写的客户端（Windows）都导入它，不各写一份。
 - Go 写的客户端调核心经 `helper/coreapi`：下面各表里的每个请求方法在那里有一个带类型的函数（参数是 Go 参数或结构体，结果解成结构体），客户端不自己拼方法名、参数和结果类型；推送不经它，客户端自己解。加方法、改名时这里的表和 `coreapi` 一起改，`TestMethodsMatchTheDocs` 核对两边一一对上。
 
 ## 对话
@@ -133,7 +133,7 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 - 删除：Kotlin 的 `deletable` 和 `confirmedDeletion` 里按「正在进行」的筛选、`DeletePrompt.Blocked` 的判断改成看 `sessions.delete` 是不是答 `active`：答了就提示「对话正在进行，结束后再删」，批量删除时其余照删。
 - 搜索：客户端给每次搜索起名字（比如递增的序号）放进 `search`，只认推送里 `search` 等于最新名字的命中。各客户端都带 `search` 以后，核心里没带时用请求 `id` 的那条退路（`sessionSearches.Request` 里的 `searchName`）可以删掉，这一行文档同时改掉。
 - 主机名：见「协议」里 `zeta_hello` 的 `hostname`。
-- Go 写的客户端（Windows）用到导出文件名、标题清理、接管的 `Occupancy`、`Handoff` 和状态时导入 `helper/sessionproto`，不自己写。
+- Go 写的客户端（Windows）用到导出文件名、标题清理、图片类型与文件名、接管的 `Occupancy`、`Handoff` 和状态时导入 `helper/sessionproto`，不自己写。
 
 ## Claude Code 配置
 

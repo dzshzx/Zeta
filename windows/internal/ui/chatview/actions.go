@@ -78,11 +78,34 @@ func ActionButton(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.El
 	return widget.FlatButton(c, icon, label, 30, 15).Margin(6, 0, 0, 0).Disabled(!enabled)
 }
 
-// opensImage 让 e 点了交给 OpenImages 打开看大图：从 list 的第 index 张看起，左右能翻到同一组的别的图。返回 e。
-func (ch *Chat) opensImage(e ui.Element, list []items.Image, index int) ui.Element {
+// opensImage 让 e（聊天里 list 的第 index 张图）点了交给 OpenImages 打开看大图，从这张看起，左右能翻到同一组的别的图；
+// 右键是这张图的菜单（imageMenu，结果弹 toast）。露在列表可视区里时记下它上一帧在窗口里的位置（看大图从这里放大出来、缩回这里），
+// 看大图正从它放大、缩回时不画它。返回 e。
+func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, index int) ui.Element {
+	im := list[index]
+	key := im.CacheKey()
+	if b := e.Bounds(); b.W > 0 && b.H > 0 && overlaps(b, ch.viewport) {
+		ch.placed[key] = b
+	}
+	if ch.hiding == key {
+		e.Opacity(0)
+	}
+	if ch.hasImageMenu(key) {
+		e.ContextMenu(func(m *ui.Menu) {
+			ch.imageMenu(m, key, false, false, func(act imageAction) {
+				ch.jobs = append(ch.jobs, ch.start(c, im, key, ch.exportable(key), act))
+			})
+		})
+	}
 	open := ch.OpenImages
 	if open == nil {
 		return e
 	}
 	return e.Cursor(ui.CursorPointer).OnClick(func() { open(slices.Clone(list), index) })
+}
+
+// overlaps：两个框有重叠的地方。图露没露在可视区里拿上一帧的框自己算，不用 mygo 的 InView、InViewMargin：
+// 它们给元素登记可见性监视，图每次进出可视区都要多画一帧，这里只在开合时用一下位置，不值得。
+func overlaps(a, b ui.Rect) bool {
+	return a.X < b.X+b.W && b.X < a.X+a.W && a.Y < b.Y+b.H && b.Y < a.Y+a.H
 }
