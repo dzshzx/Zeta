@@ -41,8 +41,6 @@ class AndroidSshKeyStore(private val dir: File) : ImportedKeyStore {
         loadIndex()
     }
 
-    override fun list(): List<ImportedKey> = synchronized(lock) { meta.toList() }
-
     override fun save(
         name: String,
         pem: String,
@@ -52,27 +50,9 @@ class AndroidSshKeyStore(private val dir: File) : ImportedKeyStore {
     ): ImportedKey =
         synchronized(lock) {
             dir.mkdirs()
-            val cleanName = name.trim().ifEmpty { fingerprint.take(16) }
-            val existingIdx = meta.indexOfFirst { it.fingerprint == fingerprint }
-            val item =
-                if (existingIdx >= 0) {
-                    meta[existingIdx].copy(
-                        name = cleanName,
-                        publicKey = publicKey,
-                        algorithm = algorithm,
-                    )
-                } else {
-                    ImportedKey(
-                        id = ImportedKeyStore.newId(),
-                        name = cleanName,
-                        publicKey = publicKey,
-                        fingerprint = fingerprint,
-                        algorithm = algorithm,
-                        createdAt = System.currentTimeMillis(),
-                    )
-                }
+            val (idx, item) = ImportedKeyStore.upsert(meta, name, publicKey, fingerprint, algorithm)
             writeEncrypted(encFile(item.id), pem.toByteArray(Charsets.UTF_8))
-            if (existingIdx >= 0) meta[existingIdx] = item else meta += item
+            if (idx >= 0) meta[idx] = item else meta += item
             saveIndex()
             entries = meta.toList()
             item

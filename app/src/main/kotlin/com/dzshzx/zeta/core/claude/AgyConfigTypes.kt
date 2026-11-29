@@ -2,18 +2,15 @@ package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
-import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -105,7 +102,7 @@ data class AgySidecar(
 
 /** Antigravity 专有配置 RPC 客户端（agysettings / plugins / hooks / sidecars）。 */
 class AgyConfigCore(
-    private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
+    call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
     companion object {
         fun of(hub: ConversationHub, backend: String) = AgyConfigCore { method, params, timeoutMs ->
@@ -113,67 +110,44 @@ class AgyConfigCore(
         }
     }
 
-    private fun req(
-        method: String,
-        timeoutMs: Long = ClaudeConfigCore.TIMEOUT_MS,
-        params: JsonObjectBuilder.() -> Unit = {},
-    ): JsonElement? =
-        call(
-            method,
-            buildJsonObject {
-                put("harness", Harnesses.AGY)
-                params()
-            },
-            timeoutMs,
-        )
+    /** 请求的发法（带 `harness`、超时、坏回复报错）与 Claude Code 配置共用一套。 */
+    private val core = ClaudeConfigCore(Harnesses.AGY, call)
 
-    private fun objResult(
-        method: String,
-        timeoutMs: Long = ClaudeConfigCore.TIMEOUT_MS,
-        params: JsonObjectBuilder.() -> Unit = {},
-    ): JsonObject =
-        req(method, timeoutMs, params) as? JsonObject
-            ?: throw ServeError(Strings.coreConfigBadReply(method))
-
-    private fun listResult(
-        method: String,
-        timeoutMs: Long = ClaudeConfigCore.TIMEOUT_MS,
-        params: JsonObjectBuilder.() -> Unit = {},
-    ): List<JsonObject> =
-        (req(method, timeoutMs, params) as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-
-    fun agySettings(): AgySettings = parseAgySettings(objResult("config.agy.settings.read"))
+    fun agySettings(): AgySettings = parseAgySettings(core.result("config.agy.settings.read"))
 
     fun updateAgySettings(patch: JsonObject): AgySettings =
-        parseAgySettings(objResult("config.agy.settings.update") { put("patch", patch) })
+        parseAgySettings(core.result("config.agy.settings.update") { put("patch", patch) })
 
-    fun plugins(): List<AgyPlugin> = listResult("config.plugins.list").map(::parseAgyPlugin)
+    fun plugins(): List<AgyPlugin> = core.list("config.plugins.list").map(::parseAgyPlugin)
 
     fun setPluginEnabled(name: String, enabled: Boolean): List<AgyPlugin> =
-        listResult("config.plugins.setEnabled") {
+        core
+            .list("config.plugins.setEnabled") {
                 put("name", name)
                 put("enabled", enabled)
             }
             .map(::parseAgyPlugin)
 
     fun installPlugin(target: String): List<AgyPlugin> =
-        listResult("config.plugins.install", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
+        core
+            .list("config.plugins.install", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
                 put("target", target)
             }
             .map(::parseAgyPlugin)
 
     fun uninstallPlugin(name: String): List<AgyPlugin> =
-        listResult("config.plugins.uninstall", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
+        core
+            .list("config.plugins.uninstall", ClaudeConfigCore.SLOW_TIMEOUT_MS) {
                 put("name", name)
             }
             .map(::parseAgyPlugin)
 
     fun hooks(cwd: String): AgyHooksView =
-        parseAgyHooks(objResult("config.hooks.read") { put("cwd", cwd) })
+        parseAgyHooks(core.result("config.hooks.read") { put("cwd", cwd) })
 
     fun setHookEnabled(cwd: String, scope: String, name: String, enabled: Boolean): AgyHooksView =
         parseAgyHooks(
-            objResult("config.hooks.setEnabled") {
+            core.result("config.hooks.setEnabled") {
                 put("cwd", cwd)
                 put("scope", scope)
                 put("name", name)
@@ -183,7 +157,7 @@ class AgyConfigCore(
 
     fun saveHook(cwd: String, draft: AgyHookDraft): AgyHooksView =
         parseAgyHooks(
-            objResult("config.hooks.save") {
+            core.result("config.hooks.save") {
                 put("cwd", cwd)
                 put(
                     "draft",
@@ -203,17 +177,18 @@ class AgyConfigCore(
 
     fun deleteHook(cwd: String, scope: String, name: String): AgyHooksView =
         parseAgyHooks(
-            objResult("config.hooks.delete") {
+            core.result("config.hooks.delete") {
                 put("cwd", cwd)
                 put("scope", scope)
                 put("name", name)
             },
         )
 
-    fun sidecars(): List<AgySidecar> = listResult("config.sidecars.list").map(::parseAgySidecar)
+    fun sidecars(): List<AgySidecar> = core.list("config.sidecars.list").map(::parseAgySidecar)
 
     fun setSidecarEnabled(id: String, enabled: Boolean): List<AgySidecar> =
-        listResult("config.sidecars.setEnabled") {
+        core
+            .list("config.sidecars.setEnabled") {
                 put("id", id)
                 put("enabled", enabled)
             }

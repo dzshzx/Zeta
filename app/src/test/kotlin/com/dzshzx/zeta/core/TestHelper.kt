@@ -159,3 +159,22 @@ class TestHelperServe(
         process.waitFor(5, TimeUnit.SECONDS)
     }
 }
+
+/** 在 [home] 上用本机 bash 跑命令、冒充手机 Debian 的 Linux；[broken] 时扮进不去 Debian（su 被拒）。 */
+class BashShell(override val home: String, private val broken: Boolean = false) : LinuxShell {
+    override fun start(command: String): Process =
+        ProcessBuilder(
+                "bash",
+                "-c",
+                if (broken) "echo 'su: permission denied' >&2; exit 1" else command,
+            )
+            .apply {
+                environment()["HOME"] = home
+                environment()["USER"] = System.getProperty("user.name") ?: "zeta"
+            }
+            .start()
+
+    override fun kill(process: Process) {
+        process.destroyForcibly()
+    }
+}

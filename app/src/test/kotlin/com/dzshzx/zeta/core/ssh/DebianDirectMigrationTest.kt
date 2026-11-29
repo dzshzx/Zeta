@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.ssh
 
+import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.HubAssets
@@ -26,20 +27,6 @@ class DebianDirectMigrationTest {
     private lateinit var keyStore: MemorySshKeyStore
     private lateinit var hubClient: ZetaHubClient
     private lateinit var localShell: LinuxShell
-
-    private class LocalBashShell(override val home: String) : LinuxShell {
-        override fun start(command: String): Process =
-            ProcessBuilder("bash", "-c", command)
-                .apply {
-                    environment()["HOME"] = home
-                    environment()["USER"] = System.getProperty("user.name") ?: "zeta"
-                }
-                .start()
-
-        override fun kill(process: Process) {
-            process.destroyForcibly()
-        }
-    }
 
     @Before
     fun setUp() {
@@ -82,7 +69,7 @@ class DebianDirectMigrationTest {
                     )
                 },
             )
-        localShell = LocalBashShell(debianHome.path)
+        localShell = BashShell(debianHome.path)
     }
 
     @After

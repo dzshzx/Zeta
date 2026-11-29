@@ -186,19 +186,20 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     override fun refreshAccount() {
         val config = settings.env ?: return
-        thread(name = "zeta-account", isDaemon = true) {
-            val shown = readClaudeAccount(config)
-            main.post {
-                if (settings.env?.rootfs == config.rootfs && shown != null) account = shown
-            }
-        }
-        thread(name = "zeta-agy-account", isDaemon = true) {
-            val agyShown = readAgyAccount()
-            main.post {
-                if (settings.env?.rootfs == config.rootfs && agyShown != null) {
-                    agyAccount = agyShown
-                }
-            }
+        loadAccount("zeta-account", config, { readClaudeAccount(config) }) { account = it }
+        loadAccount("zeta-agy-account", config, ::readAgyAccount) { agyAccount = it }
+    }
+
+    /** 另起线程 [read]，读到了、且环境还是 [config] 那一个时在主线程上 [apply]。 */
+    private fun loadAccount(
+        name: String,
+        config: LinuxEnvConfig,
+        read: () -> AccountStatus?,
+        apply: (AccountStatus) -> Unit,
+    ) {
+        thread(name = name, isDaemon = true) {
+            val shown = read() ?: return@thread
+            main.post { if (settings.env?.rootfs == config.rootfs) apply(shown) }
         }
     }
 

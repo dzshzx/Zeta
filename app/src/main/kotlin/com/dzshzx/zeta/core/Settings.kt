@@ -419,10 +419,6 @@ class HostClaude constructor(private val settings: Settings, private val backend
             if (local) settings.autoCompactPercent = value
             else store(PERCENT, value?.toString() ?: DEFAULT_POINT)
 
-    /** 起进程时交给 Claude Code 的触发点：关着自动压缩时不带。 */
-    val compactPoint: Int?
-        get() = autoCompactPercent.takeIf { autoCompact }
-
     var autoTitle: Boolean
         get() = remote(TITLE)?.toBooleanStrictOrNull() ?: settings.autoTitle
         set(value) = if (local) settings.autoTitle = value else store(TITLE, value.toString())
