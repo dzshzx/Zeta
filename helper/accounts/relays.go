@@ -394,7 +394,7 @@ func writeTarget(path string, settings any) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic(path, data, 0o600); err != nil {
+	if err := WriteFileAtomic(path, data, 0o600); err != nil {
 		return locales.Err("errRelayWrite", "path", path)
 	}
 	return nil
@@ -414,7 +414,7 @@ func (h *Host) writeKey(settings, env map[string]any, name, key string) error {
 	case file == "":
 		return locales.Err("errRelayKeyReadOnly")
 	}
-	if err := writeFileAtomic(file, []byte(key+"\n"), 0o600); err != nil {
+	if err := WriteFileAtomic(file, []byte(key+"\n"), 0o600); err != nil {
 		return locales.Err("errRelayWrite", "path", file)
 	}
 	return nil
@@ -502,8 +502,4 @@ func WriteFileAtomic(path string, data []byte, mode os.FileMode) error {
 		return err
 	}
 	return os.Rename(tmp.Name(), path)
-}
-
-func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
-	return WriteFileAtomic(path, data, mode)
 }

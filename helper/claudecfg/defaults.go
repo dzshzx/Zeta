@@ -3,9 +3,9 @@ package claudecfg
 import (
 	"encoding/json"
 	"strconv"
-	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 // 新对话的默认值：settings.json 里 Claude Code 的 /model、/effort 存为默认时写的那几项（2.1.329，用户级，所有项目生效）。
@@ -96,7 +96,7 @@ func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
-		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", FormatTokens(MinCompactWindow))
+		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", usage.FormatTokens(MinCompactWindow))
 	}
 	return st.editDefaults(func(s *object) error {
 		var v any
@@ -163,25 +163,4 @@ func optional(s string) any {
 		return nil
 	}
 	return s
-}
-
-// FormatTokens：1234 → 1.2K，123456 → 123K，1234567 → 1.23M。
-func FormatTokens(v int64) string {
-	v = max(v, 0)
-	switch {
-	case v >= 999_500:
-		return trimZeros(strconv.FormatFloat(float64(v)/1e6, 'f', 2, 64)) + "M"
-	case v >= 99_950:
-		return trimZeros(strconv.FormatFloat(float64(v)/1e3, 'f', 0, 64)) + "K"
-	case v >= 1_000:
-		return trimZeros(strconv.FormatFloat(float64(v)/1e3, 'f', 1, 64)) + "K"
-	}
-	return strconv.FormatInt(v, 10)
-}
-
-func trimZeros(s string) string {
-	if !strings.Contains(s, ".") {
-		return s
-	}
-	return strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
 }

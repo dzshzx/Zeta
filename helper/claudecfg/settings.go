@@ -39,7 +39,7 @@ func parseSettingsFor(text []byte, exists bool, displayPath string) (*object, er
 }
 
 func (s *Store) settingsFile() string {
-	return s.activeSpec().settingsPath(s.Home())
+	return s.spec.settingsPath(s.Home())
 }
 
 // lenientSettings 读的时候宽松一些：坏了也只当没设。

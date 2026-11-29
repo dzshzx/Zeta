@@ -134,8 +134,8 @@ func TestFormatBytesAndOutputHeader(t *testing.T) {
 
 	eq(t, "out 0 zh", OutputHeaderIn("zh-Hans", 0, false), "输出")
 	eq(t, "out 0 en", OutputHeaderIn("en", 0, false), "Output")
-	eq(t, "out 21B zh", (Output{TotalBytes: 21}).HeaderIn("zh-Hans"), "输出 · 21 B")
-	eq(t, "out 21B en", (Output{TotalBytes: 21}).HeaderIn("en"), "Output · 21 B")
-	eq(t, "out trunc zh", (Output{TotalBytes: 1_500_000, Truncated: true}).HeaderIn("zh-Hans"), "输出 · 共 1.5 MB，只显示最后 8 KB")
-	eq(t, "out trunc en", (Output{TotalBytes: 1_500_000, Truncated: true}).HeaderIn("en"), "Output · 1.5 MB total, showing the last 8 KB")
+	eq(t, "out 21B zh", OutputHeaderIn("zh-Hans", 21, false), "输出 · 21 B")
+	eq(t, "out 21B en", OutputHeaderIn("en", 21, false), "Output · 21 B")
+	eq(t, "out trunc zh", OutputHeaderIn("zh-Hans", 1_500_000, true), "输出 · 共 1.5 MB，只显示最后 8 KB")
+	eq(t, "out trunc en", OutputHeaderIn("en", 1_500_000, true), "Output · 1.5 MB total, showing the last 8 KB")
 }

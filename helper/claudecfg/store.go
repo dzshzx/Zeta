@@ -26,6 +26,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 没成功的操作：Zeta 自己说的是 *locales.Error（核心按发请求的客户端的语言出字），claude、MCP 服务器原样给的话是 *Error。
@@ -110,45 +111,39 @@ var (
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
 	home        string
-	lang        string // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
-	harness     string // "claude"（默认）或 "agy"
-	spec        *harnessSpec
+	lang        string                       // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
+	spec        *harnessSpec                 // &claudeSpec（默认）或 &agySpec
 	loadCatalog func() agystore.ModelCatalog // 延迟加载 Antigravity 模型目录，见 WithAgyCatalog
 }
 
 // New 是家目录 home 下的配置（默认 Claude Code）。
 func New(home string) *Store {
-	return &Store{home: strings.TrimRight(home, "/"), harness: "claude", spec: &claudeSpec}
-}
-
-func (s *Store) activeSpec() *harnessSpec {
-	if s.spec != nil {
-		return s.spec
-	}
-	if s.harness == "agy" {
-		return &agySpec
-	}
-	return &claudeSpec
+	return &Store{home: strings.TrimRight(home, "/"), spec: &claudeSpec}
 }
 
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：
 // 出错是 *locales.Error，由核心按连接的语言出字。
 func (s *Store) In(lang string) *Store {
-	return &Store{home: s.home, lang: lang, harness: s.harness, spec: s.activeSpec(), loadCatalog: s.loadCatalog}
+	c := *s
+	c.lang = lang
+	return &c
 }
 
-// ForHarness 返回读写指定 harness（"claude" 或 "agy"）配置的 Store。
+// ForHarness 返回读写指定 harness（"claude" 或 "agy"，按 sessionproto.NormalizeHarness 识别）配置的 Store。
 func (s *Store) ForHarness(harness string) *Store {
-	h, spec := "claude", &claudeSpec
-	if strings.TrimSpace(harness) == "agy" {
-		h, spec = "agy", &agySpec
+	c := *s
+	c.spec = &claudeSpec
+	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
+		c.spec = &agySpec
 	}
-	return &Store{home: s.home, lang: s.lang, harness: h, spec: spec, loadCatalog: s.loadCatalog}
+	return &c
 }
 
 // WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
 func (s *Store) WithAgyCatalog(load func() agystore.ModelCatalog) *Store {
-	return &Store{home: s.home, lang: s.lang, harness: s.harness, spec: s.activeSpec(), loadCatalog: load}
+	c := *s
+	c.loadCatalog = load
+	return &c
 }
 
 // AgyCatalog 返回已绑定的 Antigravity 模型目录；未绑定时返回空目录。
@@ -160,11 +155,11 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 }
 
 // IsAgy 判断当前 Store 是否面向 Antigravity CLI。
-func (s *Store) IsAgy() bool { return s.harness == "agy" }
+func (s *Store) IsAgy() bool { return s.spec == &agySpec }
 
-func (s *Store) settingsDisplayPath() string { return s.activeSpec().settingsDisplay }
+func (s *Store) settingsDisplayPath() string { return s.spec.settingsDisplay }
 
-func (s *Store) toolDisplayName() string { return s.activeSpec().toolName }
+func (s *Store) toolDisplayName() string { return s.spec.toolName }
 
 // Home 是家目录。
 func (s *Store) Home() string {

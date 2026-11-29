@@ -56,39 +56,30 @@ func (s *Store) ListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 
 // SetPluginEnabled 调用 `agy plugin enable|disable <name>` 启停插件并返回最新清单。
 func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, locales.Err("cfgPluginNameEmpty")
-	}
 	verb := "disable"
 	if enabled {
 		verb = "enable"
 	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), verb, name); err != nil {
-		return nil, err
-	}
-	return s.ListPlugins(ctx)
+	return s.pluginOp(ctx, verb, name, locales.Err("cfgPluginNameEmpty"))
 }
 
 // InstallPlugin 调用 `agy plugin install <target>` 安装插件并返回最新清单。
 func (s *Store) InstallPlugin(ctx context.Context, target string) ([]AgyPlugin, error) {
-	target = strings.TrimSpace(target)
-	if target == "" {
-		return nil, locales.Err("cfgPluginTargetEmpty")
-	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", target); err != nil {
-		return nil, err
-	}
-	return s.ListPlugins(ctx)
+	return s.pluginOp(ctx, "install", target, locales.Err("cfgPluginTargetEmpty"))
 }
 
 // UninstallPlugin 调用 `agy plugin uninstall <name>` 卸载插件并返回最新清单。
 func (s *Store) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return nil, locales.Err("cfgPluginNameEmpty")
+	return s.pluginOp(ctx, "uninstall", name, locales.Err("cfgPluginNameEmpty"))
+}
+
+// pluginOp 对 arg 执行 `agy plugin <verb> <arg>`，arg 为空时返回 emptyErr，成功后返回最新清单。
+func (s *Store) pluginOp(ctx context.Context, verb, arg string, emptyErr error) ([]AgyPlugin, error) {
+	arg = strings.TrimSpace(arg)
+	if arg == "" {
+		return nil, emptyErr
 	}
-	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
+	if _, err := runAgyPluginCmd(ctx, s.Home(), verb, arg); err != nil {
 		return nil, err
 	}
 	return s.ListPlugins(ctx)
@@ -96,24 +87,18 @@ func (s *Store) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin, 
 
 func parsePluginList(raw []byte) ([]AgyPlugin, error) {
 	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 {
-		return []AgyPlugin{}, nil
-	}
-	var direct []AgyPlugin
-	if json.Unmarshal(trimmed, &direct) == nil {
-		if direct == nil {
-			return []AgyPlugin{}, nil
+	var out []AgyPlugin
+	if len(trimmed) > 0 && json.Unmarshal(trimmed, &out) != nil {
+		var wrapped struct {
+			Plugins []AgyPlugin `json:"plugins"`
 		}
-		return direct, nil
+		if err := json.Unmarshal(trimmed, &wrapped); err != nil {
+			return nil, err
+		}
+		out = wrapped.Plugins
 	}
-	var wrapped struct {
-		Plugins []AgyPlugin `json:"plugins"`
+	if out == nil {
+		out = []AgyPlugin{}
 	}
-	if err := json.Unmarshal(trimmed, &wrapped); err != nil {
-		return nil, err
-	}
-	if wrapped.Plugins == nil {
-		return []AgyPlugin{}, nil
-	}
-	return wrapped.Plugins, nil
+	return out, nil
 }

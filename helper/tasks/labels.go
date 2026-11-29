@@ -194,11 +194,6 @@ func OutputHeaderIn(lang string, totalBytes int64, truncated bool) string {
 	}
 }
 
-// HeaderIn 返回当前 Output 在语言 lang 下的输出区标题。
-func (o Output) HeaderIn(lang string) string {
-	return OutputHeaderIn(lang, o.TotalBytes, o.Truncated)
-}
-
 func firstNonBlankLine(text string) string {
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	text = strings.ReplaceAll(text, "\r", "\n")

@@ -60,7 +60,7 @@ func (s *Store) PermissionsView(rs Rules, cwd, server string, tools []string) Pe
 	for _, r := range rs {
 		v.Rules = append(v.Rules, RuleView{r, RuleMalformed(r.Text)})
 	}
-	spec := s.activeSpec()
+	spec := s.spec
 	common, other, group := spec.commonTools, spec.otherTools, spec.builtinGroup()
 	for i, t := range append(slices.Clone(common), other...) {
 		st := rs.Tool(t.Name)
