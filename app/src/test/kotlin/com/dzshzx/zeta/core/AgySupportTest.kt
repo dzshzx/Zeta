@@ -13,7 +13,6 @@ import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.settings.splitOrchestratorChoices
 import com.dzshzx.zeta.ui.setup.applyProbedHost
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
@@ -450,28 +449,31 @@ class AgySupportTest {
 
         // ≥2 预设收进 Orchestrator 二级菜单；1 预设直接紧跟默认项
         val pairs = agyModels.map { it.value to modelLabel(it.value, agyModels) }
-        val multi = splitOrchestratorChoices(pairs)
-        assertEquals(3, multi.orchestrators.size)
-        assertEquals(listOf("default", "gemini-4-neon"), multi.regular.map { it.first })
         val entries =
             choiceEntries(
-                top = multi.regular,
+                top = pairs,
                 more = emptyList(),
                 selected = "gemini-pro-orchestrator-neon",
                 onPick = {},
-                orchestrators = multi.orchestrators,
-                orchestratorLabel = { (id, label) -> orchestratorPresetLabel(label, id) },
             )
         val items = entries.single().items
         assertEquals("Orchestrator", items[1].text)
         assertEquals("Neon", items[1].summary)
         assertEquals(listOf("Neon", "Carbon", "Argon"), items[1].children?.map { it.text })
+        assertEquals("Gemini 4 Neon", items[2].text)
 
-        val single = splitOrchestratorChoices(pairs.take(3))
-        assertTrue(single.orchestrators.isEmpty())
+        val singleItems =
+            choiceEntries(
+                    top = pairs.take(3),
+                    more = emptyList(),
+                    selected = "gemini-pro-orchestrator-neon",
+                    onPick = {},
+                )
+                .single()
+                .items
         assertEquals(
-            listOf("default", "gemini-pro-orchestrator-neon", "gemini-4-neon"),
-            single.regular.map { it.first },
+            listOf(modelLabel("default", agyModels), "Orchestrator (Neon)", "Gemini 4 Neon"),
+            singleItems.map { it.text },
         )
 
         // parseAgySettings 解析结构化 plannerModel/plannerEffort/executorModel/executorEffort

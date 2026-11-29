@@ -225,18 +225,15 @@ private struct DefaultModelMenu: View {
                     choice($0.presetLabel, value: $0.value, current: current)
                 }
             } label: {
+                Text("Orchestrator")
                 if let active = orchestrators.first(where: { $0.value == current }) {
-                    Text("Orchestrator")
                     Text(active.presetLabel)
-                } else {
-                    Text("Orchestrator")
                 }
             }
-            ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
         } else {
             ForEach(orchestrators, id: \.value) { choice($0.label, value: $0.value, current: current) }
-            ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
         }
+        ForEach(regular, id: \.value) { choice($0.label, value: $0.value, current: current) }
     }
 
     private func choice(_ label: String, value: String, current: String) -> some View {

@@ -381,27 +381,24 @@ func (a *App) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelO
 }
 
 func (a *App) renderTopModels(m *widget.Menu, latest []chat.ModelOption, chosen string) {
-	orch, rest := chat.SplitOrchestrators(latest)
-	if len(orch) >= 2 {
+	sub, flat := chat.SplitOrchestrators(latest, func(o chat.ModelOption) string { return o.Value })
+	if len(sub) > 0 {
 		hint := ""
-		for _, o := range orch {
+		for _, o := range sub {
 			if o.Value == chosen {
 				hint = chat.OrchestratorPresetLabel(o.Name(), o.Value)
 			}
 		}
-		m.Sub("Orchestrator", hint, func(sub *widget.Menu) {
-			for _, o := range orch {
-				if sub.Choice(chat.OrchestratorPresetLabel(o.Name(), o.Value), o.Value == chosen) {
+		m.Sub("Orchestrator", hint, func(sm *widget.Menu) {
+			for _, o := range sub {
+				if sm.Choice(chat.OrchestratorPresetLabel(o.Name(), o.Value), o.Value == chosen) {
 					value := o.Value
 					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
 				}
 			}
 		})
-		a.modelChoices(m, rest, chosen)
-		return
 	}
-	a.modelChoices(m, orch, chosen)
-	a.modelChoices(m, rest, chosen)
+	a.modelChoices(m, flat, chosen)
 }
 
 // modelChoices 把 models 列成模型菜单里的选项（「默认」不列，菜单自己有那一项），选了就换。

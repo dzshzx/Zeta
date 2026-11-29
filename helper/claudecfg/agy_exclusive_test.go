@@ -344,3 +344,30 @@ func TestAgySettingsOrchestratorStructuredPatch(t *testing.T) {
 		t.Fatalf("legacy raw planner patch mismatch: %+v", updated.Orchestrator)
 	}
 }
+
+func TestAgySettingsCatalogLoadedLazily(t *testing.T) {
+	home := t.TempDir()
+	calls := 0
+	s := New(home).ForHarness("agy").WithAgyCatalog(func() agystore.ModelCatalog {
+		calls++
+		return testOrchestratorCatalog()
+	})
+	if _, err := s.ReadAgySettings(); err != nil {
+		t.Fatal(err)
+	}
+	sandbox := true
+	if _, err := s.UpdateAgySettings(AgySettingsPatch{EnableTerminalSandbox: &sandbox}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 0 {
+		t.Fatalf("expected 0 catalog loads when orchestrator untouched/empty, got %d", calls)
+	}
+	if _, err := s.UpdateAgySettings(AgySettingsPatch{
+		Orchestrator: &AgyOrchestratorPatch{PlannerModel: strPtr("gemini-4-carbon")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 memoized catalog load for orchestrator update, got %d", calls)
+	}
+}

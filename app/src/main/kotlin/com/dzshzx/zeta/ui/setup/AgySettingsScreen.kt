@@ -25,6 +25,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
+import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -110,7 +111,6 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         )
     }
 
-    val models = hub.modelOptions(backend, Harnesses.AGY)
     MiuixPage(
         title = Strings.setupAgySettingsTitle(),
         onBack = onBack,
@@ -130,7 +130,12 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         }
         item(key = "policy") { AgyPolicyGroup(current, working, ::patch) }
         item(key = "orchestrator") {
-            AgyOrchestratorGroup(current.orchestrator, models, working, ::patch)
+            AgyOrchestratorGroup(
+                current.orchestrator,
+                hub.modelOptions(backend, Harnesses.AGY),
+                working,
+                ::patch,
+            )
         }
         item(key = "models") {
             AgyModelsGroup(
@@ -271,6 +276,26 @@ private fun AgyDropdown(
     )
 }
 
+private data class OrchestratorRole(
+    val key: String,
+    val modelTitle: String,
+    val effortTitle: String,
+    val raw: String,
+    val resolvedModel: String,
+    val resolvedEffort: String,
+)
+
+private fun orchestratorPatch(roleKey: String, model: String, effort: String? = null): JsonObject =
+    buildJsonObject {
+        put(
+            "orchestrator",
+            buildJsonObject {
+                put("${roleKey}Model", model)
+                if (effort != null) put("${roleKey}Effort", effort)
+            },
+        )
+    }
+
 @Composable
 internal fun AgyOrchestratorGroup(
     orchestrator: AgyOrchestrator,
@@ -284,161 +309,85 @@ internal fun AgyOrchestratorGroup(
                 it.value != Conversation.DEFAULT_MODEL && !isOrchestratorModel(it.value)
             }
         }
+    val modelChoices =
+        remember(candidates) { candidates.map { it.value to it.displayName.ifBlank { it.value } } }
     PreferenceGroup(
         title = Strings.setupAgyOrchestratorGroup(),
         footer = Strings.setupAgyOrchestratorFooter(),
     ) {
         orchestratorRoleItems(
-            roleKey = "planner",
-            modelTitle = Strings.setupAgyPlanner(),
-            effortTitle = Strings.setupAgyPlannerEffort(),
-            raw = orchestrator.planner,
-            resolvedModel = orchestrator.plannerModel,
-            resolvedEffort = orchestrator.plannerEffort,
+            role =
+                OrchestratorRole(
+                    key = "planner",
+                    modelTitle = Strings.setupAgyPlanner(),
+                    effortTitle = Strings.setupAgyPlannerEffort(),
+                    raw = orchestrator.planner,
+                    resolvedModel = orchestrator.plannerModel,
+                    resolvedEffort = orchestrator.plannerEffort,
+                ),
             candidates = candidates,
+            modelChoices = modelChoices,
             enabled = !working,
-            onPickModel = { next ->
-                onPatch(
-                    buildJsonObject {
-                        put("orchestrator", buildJsonObject { put("plannerModel", next) })
-                    },
-                )
-            },
-            onPickEffort = { model, effort ->
-                onPatch(
-                    buildJsonObject {
-                        put(
-                            "orchestrator",
-                            buildJsonObject {
-                                put("plannerModel", model)
-                                put("plannerEffort", effort)
-                            },
-                        )
-                    },
-                )
-            },
+            onPatch = onPatch,
         )
         orchestratorRoleItems(
-            roleKey = "executor",
-            modelTitle = Strings.setupAgyExecutor(),
-            effortTitle = Strings.setupAgyExecutorEffort(),
-            raw = orchestrator.executor,
-            resolvedModel = orchestrator.executorModel,
-            resolvedEffort = orchestrator.executorEffort,
+            role =
+                OrchestratorRole(
+                    key = "executor",
+                    modelTitle = Strings.setupAgyExecutor(),
+                    effortTitle = Strings.setupAgyExecutorEffort(),
+                    raw = orchestrator.executor,
+                    resolvedModel = orchestrator.executorModel,
+                    resolvedEffort = orchestrator.executorEffort,
+                ),
             candidates = candidates,
+            modelChoices = modelChoices,
             enabled = !working,
-            onPickModel = { next ->
-                onPatch(
-                    buildJsonObject {
-                        put("orchestrator", buildJsonObject { put("executorModel", next) })
-                    },
-                )
-            },
-            onPickEffort = { model, effort ->
-                onPatch(
-                    buildJsonObject {
-                        put(
-                            "orchestrator",
-                            buildJsonObject {
-                                put("executorModel", model)
-                                put("executorEffort", effort)
-                            },
-                        )
-                    },
-                )
-            },
+            onPatch = onPatch,
         )
     }
 }
 
 private fun PreferenceGroupScope.orchestratorRoleItems(
-    roleKey: String,
-    modelTitle: String,
-    effortTitle: String,
-    raw: String,
-    resolvedModel: String,
-    resolvedEffort: String,
+    role: OrchestratorRole,
     candidates: List<ModelOption>,
+    modelChoices: List<Pair<String, String>>,
     enabled: Boolean,
-    onPickModel: (String) -> Unit,
-    onPickEffort: (model: String, effort: String) -> Unit,
+    onPatch: (JsonObject) -> Unit,
 ) {
-    val effective = resolvedModel.ifBlank { raw }
-    val matched = candidates.firstOrNull { it.value == resolvedModel }
-    item(key = "$roleKey-model") {
-        OrchestratorModelRow(
-            title = modelTitle,
-            effective = effective,
-            candidates = candidates,
+    val effective = role.resolvedModel.ifBlank { role.raw }
+    val matched = candidates.firstOrNull { it.value == role.resolvedModel }
+    item(key = "${role.key}-model") {
+        FollowDropdownPreference(
+            title = role.modelTitle,
+            choices = modelChoices,
+            value = effective.ifEmpty { null },
+            followLabel = Strings.setupAgyOrchestratorFollowDefault(),
             enabled = enabled,
-            onPick = onPickModel,
-        )
-    }
-    val allowed = matched?.effortLevels.orEmpty()
-    val levels = EffortLevels.filter { it.first in allowed }
-    if (matched != null && levels.isNotEmpty()) {
-        item(key = "$roleKey-effort") {
-            OrchestratorEffortRow(
-                title = effortTitle,
-                levels = levels,
-                selected = resolvedEffort,
-                enabled = enabled,
-                onPick = { onPickEffort(matched.value, it) },
-            )
+        ) { next ->
+            val picked = next.orEmpty()
+            if (picked != effective) onPatch(orchestratorPatch(role.key, picked))
         }
     }
-}
-
-@Composable
-private fun OrchestratorModelRow(
-    title: String,
-    effective: String,
-    candidates: List<ModelOption>,
-    enabled: Boolean,
-    onPick: (String) -> Unit,
-) {
-    val options =
-        remember(candidates, effective) {
-            buildList {
-                add("" to Strings.setupAgyOrchestratorFollowDefault())
-                candidates.forEach { add(it.value to it.displayName.ifBlank { it.value }) }
-                if (effective.isNotEmpty() && none { it.first == effective }) {
-                    add(effective to effective)
+    val allowed = matched?.effortLevels.orEmpty()
+    if (matched != null && allowed.isNotEmpty()) {
+        item(key = "${role.key}-effort") {
+            val levels = remember(allowed) { EffortLevels.filter { it.first in allowed } }
+            if (levels.isNotEmpty()) {
+                FollowDropdownPreference(
+                    title = role.effortTitle,
+                    choices = levels,
+                    value = role.resolvedEffort.takeIf { s -> levels.any { it.first == s } },
+                    followLabel = null,
+                    enabled = enabled,
+                ) { next ->
+                    if (next != null && next != role.resolvedEffort) {
+                        onPatch(orchestratorPatch(role.key, matched.value, next))
+                    }
                 }
             }
         }
-    val selectedIdx = options.indexOfFirst { it.first == effective }.coerceAtLeast(0)
-    DropdownPreference(
-        title = title,
-        items = options.map { it.second },
-        selectedIndex = selectedIdx,
-        enabled = enabled,
-        onSelectedIndexChange = { i ->
-            val next = options.getOrNull(i)?.first ?: return@DropdownPreference
-            if (next != effective) onPick(next)
-        },
-    )
-}
-
-@Composable
-private fun OrchestratorEffortRow(
-    title: String,
-    levels: List<Pair<String, String>>,
-    selected: String,
-    enabled: Boolean,
-    onPick: (String) -> Unit,
-) {
-    val selectedIdx = levels.indexOfFirst { it.first == selected }
-    DropdownPreference(
-        title = title,
-        items = levels.map { it.second },
-        selectedIndex = selectedIdx,
-        enabled = enabled,
-        onSelectedIndexChange = { i ->
-            val next = levels.getOrNull(i)?.first ?: return@DropdownPreference
-            if (next != selected) onPick(next)
-        },
-    )
+    }
 }
 
 @Composable

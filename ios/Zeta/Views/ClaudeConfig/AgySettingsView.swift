@@ -133,7 +133,7 @@ struct AgySettingsView: View {
         matched: ModelChoice,
         allowed: [String]
     ) -> some View {
-        let levels = EffortMenu.levels.filter { allowed.contains($0) }
+        let levels = ConfigLabels.effortLevels.filter { allowed.contains($0) }
         if !levels.isEmpty {
             let effortBinding = Binding<String>(
                 get: { role.resolvedEffort },
@@ -142,7 +142,7 @@ struct AgySettingsView: View {
                     patch(["orchestrator": [role.modelKey: matched.value, role.effortKey: next]])
                 })
             Picker(role.effortTitle, selection: effortBinding) {
-                ForEach(levels, id: \.self) { Text(EffortMenu.name($0)).tag($0) }
+                ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
             }
         }
     }

@@ -764,18 +764,14 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 			out.ChosenName = chat.ModelName(out.Chosen, latest, older)
 		}
 	}
-	orch, rest := chat.SplitOrchestrators(latest)
-	if len(orch) >= 2 {
-		out.Orchestrators = make([]Choice, 0, len(orch))
-		for _, o := range orch {
+	sub, flat := chat.SplitOrchestrators(latest, func(o chat.ModelOption) string { return o.Value })
+	if len(sub) > 0 {
+		out.Orchestrators = make([]Choice, 0, len(sub))
+		for _, o := range sub {
 			out.Orchestrators = append(out.Orchestrators, Choice{Value: o.Value, Name: chat.OrchestratorPresetLabel(o.Name(), o.Value)})
 		}
-		out.Latest = nonDefaultChoices(rest)
-	} else if len(orch) == 1 {
-		out.Latest = append([]Choice{{Value: orch[0].Value, Name: orch[0].Name()}}, nonDefaultChoices(rest)...)
-	} else {
-		out.Latest = nonDefaultChoices(latest)
 	}
+	out.Latest = nonDefaultChoices(flat)
 	out.Older = nonDefaultChoices(older)
 	return out, fallbackModel, latest, older
 }

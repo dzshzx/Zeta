@@ -276,7 +276,7 @@ func ModelName(id string, lists ...[]ModelOption) string {
 
 // IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
 func IsOrchestratorModel(id string) bool {
-	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
+	return sessionproto.IsOrchestratorModel(id)
 }
 
 // OrchestratorPresetLabel 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。
@@ -294,14 +294,29 @@ func OrchestratorPresetLabel(displayName, id string) string {
 	return strings.TrimSpace(id)
 }
 
-// SplitOrchestrators 按 IsOrchestratorModel 把 models 拆成 Orchestrator 预设与普通模型两组，保留原顺序。
-func SplitOrchestrators(models []ModelOption) (orchestrators, rest []ModelOption) {
-	for _, m := range models {
-		if IsOrchestratorModel(m.Value) {
-			orchestrators = append(orchestrators, m)
+// SplitOrchestrators 按 IsOrchestratorModel 拆分列表：≥2 个 Orchestrator 预设放入 submenu，
+// 其余放入 flat；只有 1 个预设时不收进二级菜单，置于 flat 首位默认项之后（或最前）。
+func SplitOrchestrators[T any](items []T, id func(T) string) (submenu, flat []T) {
+	var orch, rest []T
+	for _, item := range items {
+		if IsOrchestratorModel(id(item)) {
+			orch = append(orch, item)
 		} else {
-			rest = append(rest, m)
+			rest = append(rest, item)
 		}
 	}
-	return orchestrators, rest
+	if len(orch) >= 2 {
+		return orch, rest
+	}
+	if len(orch) == 0 {
+		return nil, items
+	}
+	if len(rest) > 0 && id(rest[0]) == DefaultModel {
+		flat = make([]T, 0, len(items))
+		flat = append(flat, rest[0])
+		flat = append(flat, orch[0])
+		flat = append(flat, rest[1:]...)
+		return nil, flat
+	}
+	return nil, append(orch, rest...)
 }

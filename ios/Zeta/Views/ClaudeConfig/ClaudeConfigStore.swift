@@ -19,6 +19,7 @@ final class ClaudeConfigStore {
     /// 正在改新对话默认。
     var working = false
     var failure: ConfigFailure?
+    @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
     var isAgy: Bool { calls.isAgy }
 
@@ -60,10 +61,19 @@ final class ClaudeConfigStore {
     }
 
     func loadModels() async {
-        modelsPending = true
-        let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
-        models = got ?? .unknown
-        modelsPending = false
+        if let existing = modelsTask {
+            await existing.value
+            return
+        }
+        let task = Task {
+            defer { modelsTask = nil }
+            modelsPending = true
+            let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
+            models = got ?? .unknown
+            modelsPending = false
+        }
+        modelsTask = task
+        await task.value
     }
 
     private func loadClaude() async {

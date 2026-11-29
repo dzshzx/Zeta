@@ -4,9 +4,11 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型配置（settings.json 的 orchestrator）。
@@ -85,6 +87,8 @@ type AgySettingsPatch struct {
 	GCP                     *AgyGCP               `json:"gcp,omitempty"`
 }
 
+type catalogLoader func() agystore.ModelCatalog
+
 // ReadAgySettings 读取 ~/.gemini/antigravity-cli/settings.json 的 Antigravity 专有设置。
 func (s *Store) ReadAgySettings() (AgySettings, error) {
 	path := agySettingsPath(s.home)
@@ -92,19 +96,26 @@ func (s *Store) ReadAgySettings() (AgySettings, error) {
 	if err != nil {
 		return AgySettings{}, err
 	}
-	return parseAgySettings(raw, s.AgyCatalog()), nil
+	return parseAgySettings(raw, s.AgyCatalog), nil
 }
 
 // UpdateAgySettings 按 patch 局部更新 ~/.gemini/antigravity-cli/settings.json，保留未知字段。
 func (s *Store) UpdateAgySettings(patch AgySettingsPatch) (AgySettings, error) {
 	path := agySettingsPath(s.home)
-	cat := s.AgyCatalog()
+	var (
+		once sync.Once
+		cat  agystore.ModelCatalog
+	)
+	loadCatalog := func() agystore.ModelCatalog {
+		once.Do(func() { cat = s.AgyCatalog() })
+		return cat
+	}
 	var out AgySettings
 	err := mutateJSONMap(path, func(raw map[string]any) error {
-		if err := applyAgySettingsPatch(raw, cat, patch); err != nil {
+		if err := applyAgySettingsPatch(raw, loadCatalog, patch); err != nil {
 			return err
 		}
-		out = parseAgySettings(raw, cat)
+		out = parseAgySettings(raw, loadCatalog)
 		return nil
 	})
 	return out, err
@@ -161,7 +172,7 @@ func mutateJSONMap(path string, fn func(map[string]any) error) error {
 	return ErrConflict
 }
 
-func parseAgySettings(m map[string]any, cat agystore.ModelCatalog) AgySettings {
+func parseAgySettings(m map[string]any, loadCatalog catalogLoader) AgySettings {
 	out := AgySettings{
 		ToolPermission:          mapString(m, "toolPermission"),
 		EnableTerminalSandbox:   mapBool(m, "enableTerminalSandbox"),
@@ -179,12 +190,14 @@ func parseAgySettings(m map[string]any, cat agystore.ModelCatalog) AgySettings {
 			Planner:  planner,
 			Executor: executor,
 		}
-		if len(cat.Models) > 0 {
-			if baseID, effort, known := cat.ResolveSetting(planner); known {
-				o.PlannerModel, o.PlannerEffort = baseID, effort
-			}
-			if baseID, effort, known := cat.ResolveSetting(executor); known {
-				o.ExecutorModel, o.ExecutorEffort = baseID, effort
+		if planner != "" || executor != "" {
+			if cat := loadCatalog(); len(cat.Models) > 0 {
+				if baseID, effort, known := cat.ResolveSetting(planner); known {
+					o.PlannerModel, o.PlannerEffort = baseID, effort
+				}
+				if baseID, effort, known := cat.ResolveSetting(executor); known {
+					o.ExecutorModel, o.ExecutorEffort = baseID, effort
+				}
 			}
 		}
 		out.Orchestrator = o
@@ -207,7 +220,7 @@ func parseAgySettings(m map[string]any, cat agystore.ModelCatalog) AgySettings {
 	return out
 }
 
-func applyAgySettingsPatch(m map[string]any, cat agystore.ModelCatalog, p AgySettingsPatch) error {
+func applyAgySettingsPatch(m map[string]any, loadCatalog catalogLoader, p AgySettingsPatch) error {
 	setOptionalString(m, "toolPermission", p.ToolPermission)
 	setOptionalBool(m, "enableTerminalSandbox", p.EnableTerminalSandbox)
 	setOptionalBool(m, "allowNonWorkspaceAccess", p.AllowNonWorkspaceAccess)
@@ -224,7 +237,7 @@ func applyAgySettingsPatch(m map[string]any, cat agystore.ModelCatalog, p AgySet
 		}
 	}
 	if p.Orchestrator != nil {
-		if err := applyOrchestratorPatch(m, cat, *p.Orchestrator); err != nil {
+		if err := applyOrchestratorPatch(m, loadCatalog, *p.Orchestrator); err != nil {
 			return err
 		}
 	}
@@ -237,12 +250,12 @@ func applyAgySettingsPatch(m map[string]any, cat agystore.ModelCatalog, p AgySet
 	return nil
 }
 
-func applyOrchestratorPatch(m map[string]any, cat agystore.ModelCatalog, p AgyOrchestratorPatch) error {
+func applyOrchestratorPatch(m map[string]any, loadCatalog catalogLoader, p AgyOrchestratorPatch) error {
 	sub := ensureSubMap(m, "orchestrator")
-	if err := applyOrchestratorRole(sub, cat, "planner", p.Planner, p.PlannerModel, p.PlannerEffort); err != nil {
+	if err := applyOrchestratorRole(sub, loadCatalog, "planner", p.Planner, p.PlannerModel, p.PlannerEffort); err != nil {
 		return err
 	}
-	if err := applyOrchestratorRole(sub, cat, "executor", p.Executor, p.ExecutorModel, p.ExecutorEffort); err != nil {
+	if err := applyOrchestratorRole(sub, loadCatalog, "executor", p.Executor, p.ExecutorModel, p.ExecutorEffort); err != nil {
 		return err
 	}
 	if len(sub) == 0 {
@@ -251,7 +264,7 @@ func applyOrchestratorPatch(m map[string]any, cat agystore.ModelCatalog, p AgyOr
 	return nil
 }
 
-func applyOrchestratorRole(sub map[string]any, cat agystore.ModelCatalog, key string, raw, model, effort *string) error {
+func applyOrchestratorRole(sub map[string]any, loadCatalog catalogLoader, key string, raw, model, effort *string) error {
 	if model == nil && effort == nil && raw == nil {
 		return nil
 	}
@@ -263,6 +276,7 @@ func applyOrchestratorRole(sub map[string]any, cat agystore.ModelCatalog, key st
 		delete(sub, key)
 		return nil
 	}
+	cat := loadCatalog()
 	curBase, curEffort, curKnown := cat.ResolveSetting(mapString(sub, key))
 	baseID, err := resolveOrchestratorBaseID(model, curBase, curKnown)
 	if err != nil {
@@ -272,7 +286,7 @@ func applyOrchestratorRole(sub map[string]any, cat agystore.ModelCatalog, key st
 	if err != nil {
 		return err
 	}
-	label, _, ok := cat.OrchestratorSettingLabel(baseID, lv)
+	label, _, ok := cat.SettingLabel(baseID, lv)
 	if !ok {
 		if effort != nil && strings.TrimSpace(*effort) != "" {
 			return locales.Err("errAgyConfigUnsupported")
@@ -290,7 +304,7 @@ func resolveOrchestratorBaseID(model *string, curBase string, curKnown bool) (st
 	} else if !curKnown || curBase == "" {
 		return "", locales.Err("errAgyConfigUnsupported")
 	}
-	if agystore.IsOrchestratorModel(baseID) {
+	if sessionproto.IsOrchestratorModel(baseID) {
 		return "", locales.Err("errAgyConfigUnsupported")
 	}
 	return baseID, nil
@@ -306,6 +320,10 @@ func resolveOrchestratorEffort(cat agystore.ModelCatalog, baseID, curEffort stri
 	}
 	if curEffort != "" && cat.SupportsEffortLevel(baseID, curEffort) {
 		return curEffort, nil
+	}
+	// 未指定思考强度且该模型支持 high 时优先用 high（对齐 agy 1.5.15+ 默认档位）。
+	if cat.SupportsEffortLevel(baseID, "high") {
+		return "high", nil
 	}
 	return "", nil
 }

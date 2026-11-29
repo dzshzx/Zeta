@@ -133,14 +133,22 @@ func (p *Page) agyEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	if idx < 0 || len(p.models[idx].EffortLevels) == 0 {
 		return
 	}
-	allowed := p.models[idx].EffortLevels
+	effortChoiceRow(l, "default-effort", locales.ClaudecfgDefaultEffort(), p.models[idx].EffortLevels, d.Effort, disabled, func(level string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultEffort(ctx, "", level)
+		})
+	})
+}
+
+// effortChoiceRow 渲染按模型允许档位过滤的思考强度下拉行，供默认思考强度与双模型编排共用。
+func effortChoiceRow(l *widget.List, key, title string, allowed []string, current string, disabled bool, onPick func(string)) {
 	var values, labels []string
 	selected := -1
 	for _, lv := range effortLevels {
 		if !slices.Contains(allowed, lv.value) {
 			continue
 		}
-		if lv.value == d.Effort {
+		if lv.value == current {
 			selected = len(values)
 		}
 		values = append(values, lv.value)
@@ -150,16 +158,8 @@ func (p *Page) agyEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 		return
 	}
 	c := l.Context()
-	item(l, locales.ClaudecfgDefaultEffort(), "", func() {
-		choice(c, "default-effort", locales.ClaudecfgDefaultEffort(), labels, selected, disabled, func(i int) {
-			if i < 0 || i >= len(values) {
-				return
-			}
-			level := values[i]
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetDefaultEffort(ctx, "", level)
-			})
-		})
+	item(l, title, "", func() {
+		choice(c, key, title, labels, selected, disabled, func(i int) { onPick(values[i]) })
 	})
 }
 
@@ -212,7 +212,6 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 			}
 		}
 	}
-	orch, regular := splitDeviceOrchestrators(top)
 	widget.MenuButton(c.Key("default-model"), func(t ui.Element) {
 		widget.Dropdown(c, t, shown)
 		t.Label(locales.ClaudecfgDefaultModel()).Disabled(disabled)
@@ -220,44 +219,31 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 		if m.Choice(defaultLabel, current == "") && current != "" {
 			set("")
 		}
-		renderDeviceTopModels(m, orch, regular, current, choices, set)
+		renderDeviceTopModels(m, top, current, choices, set)
 		if len(older) > 0 {
 			m.Sub(locales.CommonMoreModels(), olderHint, func(m *widget.Menu) { choices(m, older) })
 		}
 	})
 }
 
-func splitDeviceOrchestrators(top []Model) (orch, regular []Model) {
-	for _, m := range top {
-		if chat.IsOrchestratorModel(m.Value) {
-			orch = append(orch, m)
-		} else {
-			regular = append(regular, m)
-		}
-	}
-	return orch, regular
-}
-
-func renderDeviceTopModels(m *widget.Menu, orch, regular []Model, current string, choices func(*widget.Menu, []Model), set func(string)) {
-	if len(orch) >= 2 {
+func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices func(*widget.Menu, []Model), set func(string)) {
+	sub, flat := chat.SplitOrchestrators(top, func(mo Model) string { return mo.Value })
+	if len(sub) > 0 {
 		hint := ""
-		for _, mo := range orch {
+		for _, mo := range sub {
 			if mo.Value == current {
 				hint = chat.OrchestratorPresetLabel(mo.Label, mo.Value)
 			}
 		}
-		m.Sub("Orchestrator", hint, func(sub *widget.Menu) {
-			for _, mo := range orch {
-				if sub.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current) && mo.Value != current {
+		m.Sub("Orchestrator", hint, func(sm *widget.Menu) {
+			for _, mo := range sub {
+				if sm.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current) && mo.Value != current {
 					set(mo.Value)
 				}
 			}
 		})
-		choices(m, regular)
-		return
 	}
-	choices(m, orch)
-	choices(m, regular)
+	choices(m, flat)
 }
 
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
