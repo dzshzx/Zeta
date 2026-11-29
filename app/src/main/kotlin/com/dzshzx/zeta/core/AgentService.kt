@@ -371,8 +371,12 @@ class AgentService : Service() {
     }
 
     override fun onDestroy() {
-        starting = false
-        if (instance === this) instance = null
+        // 只有当前仍是活跃实例时才清 starting：避免上一实例延迟到达的 onDestroy
+        // 清掉新一轮 startForegroundService 设下的 starting，导致 onStartCommand 前被 stopService。
+        if (instance === this) {
+            instance = null
+            starting = false
+        }
         releaseWakeLock()
         super.onDestroy()
     }
