@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -118,17 +119,20 @@ class EarlierHistoryShots : ShotTest() {
         compose.openFind()
         // 读不成，状态从 Idle 变成可以重试的失败
         awaitMain { conversation.earlierState is EarlierState.Failed }
-        assertTrue((conversation.earlierState as EarlierState.Failed).retry)
+        val failed = conversation.earlierState as EarlierState.Failed
+        assertTrue(failed.retry)
         settle()
-        compose.onNodeWithText("更早的 120 条未搜索", substring = true).assertExistsCompat()
+        compose
+            .onNodeWithText(Strings.chatFindHintEarlierFailed(failed.message, 120))
+            .assertExistsCompat()
     }
 
     private fun androidx.compose.ui.test.junit4.AndroidComposeTestRule<*, *>.openFind() {
         // 截图时时钟不自己走：菜单弹出、收起的动画要推一把
-        onNodeWithContentDescription("更多").performClick()
+        onNodeWithContentDescription(Strings.componentsMore()).performClick()
         mainClock.advanceTimeBy(600)
         waitForIdle()
-        onNodeWithText("在对话中查找").performClick()
+        onNodeWithText(Strings.chatFindInChat()).performClick()
         mainClock.advanceTimeBy(600)
         waitForIdle()
     }
@@ -170,7 +174,7 @@ class EarlierHistoryShots : ShotTest() {
         compose.mainClock.autoAdvance = false
         // 顶上拉过头的回弹放完再量
         settle(3_000)
-        compose.onNodeWithText("正在载入更早的记录").assertExistsCompat()
+        compose.onNodeWithText(Strings.chatLoadingEarlier()).assertExistsCompat()
         val first = compose.onNodeWithText("第 1000 轮的提问")
         val before = first.getBoundsInRoot().top
         // 300 轮，600 项

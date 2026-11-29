@@ -3,6 +3,7 @@ package com.dzshzx.zeta.shots
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.AppearanceScreen
 import org.junit.Test
 
@@ -18,7 +19,9 @@ class AppearanceShots : ShotTest() {
         val hub = Fixtures.readyHub(app)
         shoot(
             "appearance-scale-dialog",
-            prepare = { onAllNodesWithText("界面缩放").onFirst().performClick() },
+            prepare = {
+                onAllNodesWithText(Strings.settingsAppearanceScale()).onFirst().performClick()
+            },
         ) {
             AppearanceScreen(hub = hub, onBack = {})
         }

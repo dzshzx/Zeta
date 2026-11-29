@@ -2,6 +2,7 @@ package com.dzshzx.zeta.shots
 
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.setup.LinuxFilesScreen
 import org.junit.Test
 
@@ -17,7 +18,10 @@ class SetupFilesShots : ShotTest() {
     @Test
     fun browserMenu() {
         val hub = Fixtures.readyHub(app)
-        shoot("linux-files-menu", prepare = { onNodeWithContentDescription("更多").performClick() }) {
+        shoot(
+            "linux-files-menu",
+            prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
+        ) {
             LinuxFilesScreen(hub = hub, onBack = {})
         }
     }

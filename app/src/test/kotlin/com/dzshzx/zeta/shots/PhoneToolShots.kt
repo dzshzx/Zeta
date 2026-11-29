@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import kotlinx.serialization.json.JsonObjectBuilder
@@ -22,7 +23,7 @@ class PhoneToolShots : ShotTest() {
         hub.showChat("在后台开计算器", turn)
         shoot(
             "chat-phone-tools",
-            prepare = { onNodeWithText("已完成 ${steps.size} 个步骤").performClick() },
+            prepare = { onNodeWithText(Strings.chatStepsDone(steps.size)).performClick() },
         ) {
             ChatScreen(
                 hub = hub,

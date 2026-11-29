@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.EnvHealth
 import com.dzshzx.zeta.core.LoginState
 import com.dzshzx.zeta.core.SshStatus
 import com.dzshzx.zeta.core.environment
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.ui.setup.EnvInstallScreen
 import com.dzshzx.zeta.ui.setup.LinuxScreen
@@ -66,7 +67,10 @@ class SetupShots : ShotTest() {
     @Test
     fun linuxLocationMenu() {
         val hub = readyWithStatus()
-        shoot("linux-location", prepare = { onNodeWithText("位置").performClick() }) {
+        shoot(
+            "linux-location",
+            prepare = { onNodeWithText(Strings.setupLocation()).performClick() },
+        ) {
             LinuxScreen(
                 hub = hub,
                 onBack = {},
@@ -82,7 +86,7 @@ class SetupShots : ShotTest() {
     @Test
     fun linuxCwdDialog() {
         val hub = readyWithStatus()
-        shoot("linux-cwd", prepare = { onNodeWithText("默认工作目录").performClick() }) {
+        shoot("linux-cwd", prepare = { onNodeWithText(Strings.setupDefaultCwd()).performClick() }) {
             LinuxScreen(
                 hub = hub,
                 onBack = {},

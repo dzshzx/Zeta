@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.diag.LogKind
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.settings.DiagnosticsScreen
 import com.dzshzx.zeta.ui.settings.PhoneScreen
@@ -103,7 +104,10 @@ class DiagnosticsShots : ShotTest() {
     fun runLog() {
         val hub = Fixtures.readyHub(app)
         seedLog()
-        shoot("diagnostics-log", prepare = { onNodeWithText("查看运行日志").performClick() }) {
+        shoot(
+            "diagnostics-log",
+            prepare = { onNodeWithText(Strings.diagViewRunLog()).performClick() },
+        ) {
             Screen(hub)
         }
     }
