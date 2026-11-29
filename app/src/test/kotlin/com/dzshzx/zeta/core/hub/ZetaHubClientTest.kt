@@ -1,6 +1,9 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.HubExit
+import com.dzshzx.zeta.core.diag.HubExitKind
+import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.removeTestDir
@@ -14,6 +17,7 @@ import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -73,6 +77,7 @@ class ZetaHubClientTest {
                 trackRunning = false,
             )
         },
+        exitLog: HubExitLog = HubExitLog(),
         program: () -> File = ::hubBinary,
     ): ZetaHubClient =
         ZetaHubClient(
@@ -82,6 +87,7 @@ class ZetaHubClientTest {
                 helloTimeoutMs = helloTimeoutMs,
                 autoRestart = autoRestart,
                 resolver = resolver,
+                exitLog = exitLog,
                 program = program,
             )
             .also(clients::add)
@@ -159,7 +165,9 @@ class ZetaHubClientTest {
                 setExecutable(true)
             }
 
-        val client = newClient(helloTimeoutMs = 300L, autoRestart = false) { script }
+        val exits = HubExitLog()
+        val client =
+            newClient(helloTimeoutMs = 300L, autoRestart = false, exitLog = exits) { script }
         val startedAt = System.nanoTime()
         try {
             client.start()
@@ -170,6 +178,10 @@ class ZetaHubClientTest {
         val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
         assertTrue("hello 超时应在预期时间内返回（实际 ${elapsedMs}ms）", elapsedMs < 5_000L)
         assertFalse(client.isRunning)
+        // 握手超时记成启动中、由 Zeta 结束的一次退出
+        val exit = exits.snapshot().recent.single()
+        assertFalse(exit.started)
+        assertEquals(HubExitKind.KilledByZeta, exit.kind)
 
         val spawnedPid = pidFile.takeIf { it.isFile }?.readText()?.trim()?.toLongOrNull()
         if (spawnedPid != null) {
@@ -235,9 +247,12 @@ class ZetaHubClientTest {
         val recoveredCount = AtomicInteger(0)
         val recoveredSnapshot = AtomicReference<JsonObject?>(null)
         val callbackSnapshot = AtomicReference<JsonObject?>(null)
+        val lostExit = AtomicReference<HubExit?>(null)
+        val exits = HubExitLog()
 
         val client =
             newClient(
+                exitLog = exits,
                 configProvider = {
                     HubInitConfig(
                         dir = hubDir.path,
@@ -253,8 +268,9 @@ class ZetaHubClientTest {
         client.onRecovered = { snap -> callbackSnapshot.set(snap) }
         client.addObserver(
             object : ZetaHubClient.ChildObserver {
-                override fun onExited(pid: Long, reason: String) {
+                override fun onExited(pid: Long, exit: HubExit) {
                     exitedPid.compareAndSet(0L, pid)
+                    lostExit.compareAndSet(null, exit)
                 }
 
                 override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
@@ -291,6 +307,21 @@ class ZetaHubClientTest {
         assertEquals(pid2, recoveredPid.get())
         assertTrue(client.restartCount >= 1)
         assertEquals(client.restartCount, recoveredCount.get())
+
+        // 退出记录：被 SIGKILL 结束（退出码 128+9）、是运行中退出、累计次数进了退出记录
+        val exit = checkNotNull(lostExit.get())
+        assertEquals(HubExitKind.Signal, exit.kind)
+        assertEquals(9, exit.signal)
+        assertEquals(137, exit.exitCode)
+        assertTrue(exit.started)
+        assertFalse(exit.killedByZeta)
+        assertEquals(pid1, exit.pid)
+        val recorded = exits.snapshot()
+        assertEquals(1, recorded.exits)
+        assertEquals(1, recorded.restarts)
+        assertEquals(exit, recorded.recent.single())
+        // 起来不到 STABLE_UPTIME_MS 就退出，下一次重启要退避
+        assertEquals(ZetaHubClient.backoffMs(1), client.nextRestartDelayMs)
 
         val snapFromObserver = checkNotNull(recoveredSnapshot.get())
         val snapFromCallback = checkNotNull(callbackSnapshot.get())
@@ -408,6 +439,82 @@ class ZetaHubClientTest {
         } finally {
             server.close()
         }
+    }
+
+    @Test
+    fun quickCrashesAfterStartBackOffLikeStartFailures() {
+        val recovered = LinkedBlockingQueue<Long>()
+        val exits = HubExitLog()
+        val client = newClient(exitLog = exits)
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
+                    recovered.add(pid)
+                }
+            },
+        )
+        var pid = client.start()
+        assertEquals(0L, client.nextRestartDelayMs)
+        for (round in 1..3) {
+            assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
+            pid = checkNotNull(recovered.poll(15, TimeUnit.SECONDS)) { "第 $round 次没有恢复" }
+            // 每次都是刚起来就退出：连续失败数累加，重启前等得越来越久
+            assertEquals(ZetaHubClient.backoffMs(round), client.nextRestartDelayMs)
+        }
+        val state = exits.snapshot()
+        assertEquals(3, state.exits)
+        assertEquals(3, state.restarts)
+        assertTrue(state.recent.all { it.kind == HubExitKind.Signal && it.started })
+    }
+
+    @Test
+    fun goPanicKeepsStackTraceExitCodeAndReason() {
+        val script =
+            File(tempDir, "panic-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo "zeta: 启动日志一行" >&2
+                    echo '{"type":"hello","pid":'$$'}'
+                    read -r line
+                    id=${'$'}(printf '%s' "${'$'}line" | sed -n 's/^{"method":"init","id":\([0-9]*\).*/\1/p')
+                    echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1}}'
+                    read -r line
+                    printf 'panic: boom\n\ngoroutine 7 [running]:\nmain.crash()\n\t/src/main.go:10 +0x1d\ncreated by main.main\n' >&2
+                    exit 2
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val exited = CountDownLatch(1)
+        val lost = AtomicReference<HubExit?>(null)
+        val exitFile = File(tempDir, "diag/hub-exits.json")
+        val client = newClient(autoRestart = false, exitLog = HubExitLog(exitFile)) { script }
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onExited(pid: Long, exit: HubExit) {
+                    lost.set(exit)
+                    exited.countDown()
+                }
+            },
+        )
+        val pid = client.start()
+        client.dropAll() // 假子进程读到这一行就崩溃
+        assertTrue("应收到退出事件", exited.await(10, TimeUnit.SECONDS))
+        val exit = checkNotNull(lost.get())
+        assertEquals(pid, exit.pid)
+        assertEquals(2, exit.exitCode)
+        assertEquals(HubExitKind.GoPanic, exit.kind)
+        assertTrue(exit.started)
+        assertEquals("panic: boom", exit.reason)
+        assertTrue(exit.stderr, exit.stderr.startsWith("panic: boom\n\ngoroutine 7 [running]:"))
+        assertTrue(exit.stderr, exit.stderr.endsWith("created by main.main"))
+        assertFalse("崩溃前的日志不算堆栈", exit.stderr.contains("启动日志"))
+        // 换一份读同一个文件（相当于 Zeta 重启后）：累计次数和全文都在
+        val reread = HubExitLog(exitFile).snapshot()
+        assertEquals(1, reread.exits)
+        assertEquals(exit, reread.recent.single())
     }
 
     @Test

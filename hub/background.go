@@ -250,16 +250,75 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 	})
 }
 
-// BackgroundSend 向已有活跃对话 convID 发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
-func (h *Hub) BackgroundSend(convID, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
-	if conv, backend, ok := h.FindConv(convID); ok && u != nil {
-		h.trackConv(backend, conv, u)
-		if bg := h.bg[convID]; bg != nil {
-			bg.setUnattended(u)
+// ConvRef 指一个活跃对话：ConvID 是中枢交出去的编号；Backend、SessionID 是它的设备与会话号。编号找不到时
+// （客户端拿着的是 zeta-hub 子进程重启前的编号，或对话已被关掉）按会话号找，没开着就在后台打开它。
+type ConvRef struct {
+	ConvID    string `json:"conv_id"`
+	Backend   string `json:"backend,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+}
+
+// resolveConv 找 ref 指的活跃对话，找到后在主线程上调用 then；找不到时把出错交给 done（可为 nil）。主线程上调用。
+// 编号指到的对话和 ref 的会话号对不上时也按会话号找。
+func (h *Hub) resolveConv(ref ConvRef, then func(conv *chat.Conversation, convID string), done func(error)) {
+	fail := func(err error) {
+		if done != nil {
+			done(err)
 		}
 	}
-	h.onConv(convID, func(ctx context.Context, conv *chat.Conversation) error {
-		return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
+	if ref.ConvID != "" {
+		conv, _, ok := h.FindConv(ref.ConvID)
+		if ok && (ref.SessionID == "" || conv.Session() == "" || conv.Session() == ref.SessionID) {
+			then(conv, ref.ConvID)
+			return
+		}
+	}
+	if ref.Backend == "" || ref.SessionID == "" {
+		fail(locales.Err(locales.MobileChatNotOpen))
+		return
+	}
+	if h.chat != nil && h.chat.Conv != nil && h.showing(ref.Backend, ref.SessionID) {
+		then(h.chat.Conv, h.ConvID(ref.Backend, h.chat.Conv))
+		return
+	}
+	if bg := h.findBackgroundBySession(ref.Backend, ref.SessionID); bg != nil && bg.Conv != nil {
+		then(bg.Conv, bg.ConvID)
+		return
+	}
+	h.OpenBackground(BackgroundOpenSpec{Backend: ref.Backend, SessionID: ref.SessionID}, func(convID string, err error) {
+		if err != nil {
+			fail(err)
+			return
+		}
+		conv, _, ok := h.FindConv(convID)
+		if !ok {
+			fail(locales.Err(locales.MobileChatNotOpen))
+			return
+		}
+		then(conv, convID)
+	})
+}
+
+// onConvRef 同 onConv，对话按 resolveConv 找。主线程上调用。
+func (h *Hub) onConvRef(ref ConvRef, op func(context.Context, *chat.Conversation) error, done func(error)) {
+	h.resolveConv(ref, func(conv *chat.Conversation, _ string) {
+		h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return op(ctx, conv) }, done)
+	}, done)
+}
+
+// BackgroundSend 向活跃对话 ref 发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
+func (h *Hub) BackgroundSend(ref ConvRef, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
+	h.resolveConv(ref, func(conv *chat.Conversation, convID string) {
+		if u != nil {
+			_, backend, _ := h.FindConv(convID)
+			h.trackConv(cmp.Or(backend, ref.Backend), conv, u)
+			if bg := h.bg[convID]; bg != nil {
+				bg.setUnattended(u)
+			}
+		}
+		h.runTimed(chat.OpenTimeout, func(ctx context.Context) error {
+			return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
+		}, done)
 	}, done)
 }
 
@@ -270,9 +329,9 @@ func (bg *BackgroundSession) setUnattended(u *Unattended) {
 	}
 }
 
-// BackgroundStop 打断指定活跃对话 convID 正在进行的轮次（conv.interrupt）。主线程上调用。
-func (h *Hub) BackgroundStop(convID string, done func(error)) {
-	h.onConv(convID, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
+// BackgroundStop 打断活跃对话 ref 正在进行的轮次（conv.interrupt）。主线程上调用。
+func (h *Hub) BackgroundStop(ref ConvRef, done func(error)) {
+	h.onConvRef(ref, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
 }
 
 // BackgroundLeave 放开并关闭指定后台对话 convID（conv.close）；若指向的是当前对话则关闭当前对话。主线程上调用。
@@ -296,9 +355,10 @@ func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 	h.runTimed(closeTimeout, bg.Conv.Close, done)
 }
 
-// BackgroundReplyPrompt 回应指定活跃对话 convID 的待确认请求（conv.answer）。主线程上调用。
-func (h *Hub) BackgroundReplyPrompt(convID, requestID string, r prompt.Reply, done func(error)) {
-	h.onConv(convID, func(ctx context.Context, conv *chat.Conversation) error {
+// BackgroundReplyPrompt 回应活跃对话 ref 的待确认请求（conv.answer）。对话没开着时先在后台按会话号打开它：
+// 核心接回托管进程时会把还没答的确认重新排上，这时答得上。主线程上调用。
+func (h *Hub) BackgroundReplyPrompt(ref ConvRef, requestID string, r prompt.Reply, done func(error)) {
+	h.onConvRef(ref, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, requestID, r)
 	}, done)
 }

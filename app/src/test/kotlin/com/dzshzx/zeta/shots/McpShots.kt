@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.McpServerStatus
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.McpActions
@@ -105,8 +106,8 @@ class McpShots : ShotTest() {
         shoot(
             "claude-launch-dialog",
             prepare = {
-                tapNode(onNodeWithContentDescription("更多"))
-                tap("启动项")
+                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
+                tap(Strings.composerLaunch())
             },
         ) {
             Chat(hub)

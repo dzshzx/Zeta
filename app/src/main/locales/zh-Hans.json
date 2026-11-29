@@ -10769,6 +10769,192 @@
       }
     }
   },
+  "diagHubTitle": "zeta-hub 子进程",
+  "@diagHubTitle": {
+    "description": "诊断页「zeta-hub 子进程」一组的标题。"
+  },
+  "diagHubFooter": "{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}",
+  "@diagHubFooter": {
+    "description": "「zeta-hub 子进程」一组下面的说明（还没有记录时）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagHubFooterSince": "{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}",
+  "@diagHubFooterSince": {
+    "description": "「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。",
+    "placeholders": {
+      "since": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagHubExits": "累计退出",
+  "@diagHubExits": {
+    "description": "「zeta-hub 子进程」一组里累计意外退出次数那一行。"
+  },
+  "diagHubRestarts": "累计自动重启",
+  "@diagHubRestarts": {
+    "description": "「zeta-hub 子进程」一组里累计自动重启成功次数那一行。"
+  },
+  "diagHubTimes": "{count, plural, other {{count} 次}}",
+  "@diagHubTimes": {
+    "description": "次数，显示在「累计退出」「累计自动重启」右边。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagHubNoExits": "没有意外退出过",
+  "@diagHubNoExits": {
+    "description": "「zeta-hub 子进程」一组里还没有退出记录。"
+  },
+  "diagHubKindSignal": "被信号 {signal}（{name}）结束",
+  "@diagHubKindSignal": {
+    "description": "退出原因：被信号结束；name 是 SIGKILL 这样的信号名。",
+    "placeholders": {
+      "signal": {
+        "type": "int"
+      },
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "diagHubKindPanic": "Go 崩溃",
+  "@diagHubKindPanic": {
+    "description": "退出原因：Go 运行时崩溃（panic 或 fatal error）。"
+  },
+  "diagHubKindError": "出错退出（退出码 {code}）",
+  "@diagHubKindError": {
+    "description": "退出原因：进程自己以非零退出码退出。",
+    "placeholders": {
+      "code": {
+        "type": "int"
+      }
+    }
+  },
+  "diagHubKindClean": "自行退出（退出码 0）",
+  "@diagHubKindClean": {
+    "description": "退出原因：没让它停却以 0 退出。"
+  },
+  "diagHubKindZeta": "无响应，由 Zeta 结束",
+  "@diagHubKindZeta": {
+    "description": "退出原因：输出断了或握手不成，Zeta 结束了它。"
+  },
+  "diagHubKindUnknown": "已退出（没拿到退出码）",
+  "@diagHubKindUnknown": {
+    "description": "退出原因：没拿到退出码。"
+  },
+  "diagHubUptime": "已运行 {duration}",
+  "@diagHubUptime": {
+    "description": "退出记录一行的摘要里：退出前运行了多久。",
+    "placeholders": {
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "diagHubStarting": "启动中",
+  "@diagHubStarting": {
+    "description": "退出记录：握手或初始化还没完成就退出了。"
+  },
+  "diagHubExitTitle": "子进程退出",
+  "@diagHubExitTitle": {
+    "description": "一次 zeta-hub 子进程退出详情页的标题。"
+  },
+  "diagHubExitTime": "退出时间",
+  "@diagHubExitTime": {
+    "description": "退出详情页的一行。"
+  },
+  "diagHubExitCause": "怎么结束的",
+  "@diagHubExitCause": {
+    "description": "退出详情页的一行：被信号结束、Go 崩溃等。"
+  },
+  "diagHubExitCode": "退出码",
+  "@diagHubExitCode": {
+    "description": "退出详情页的一行。"
+  },
+  "diagHubExitUptime": "运行时长",
+  "@diagHubExitUptime": {
+    "description": "退出详情页的一行：从启动到退出多久。"
+  },
+  "diagHubExitPhase": "阶段",
+  "@diagHubExitPhase": {
+    "description": "退出详情页的一行：启动中退出时显示。"
+  },
+  "diagHubExitReason": "最后一句输出",
+  "@diagHubExitReason": {
+    "description": "退出详情页的一行：标准错误里崩溃那一行或最后一行。"
+  },
+  "diagHubExitStderr": "标准错误末尾（Go 崩溃时是整段堆栈）",
+  "@diagHubExitStderr": {
+    "description": "退出详情页里标准错误内容上方的说明。"
+  },
+  "diagHubExitNoStderr": "没有标准错误输出",
+  "@diagHubExitNoStderr": {
+    "description": "退出详情页：子进程没往标准错误写东西。"
+  },
+  "diagDurationMs": "{ms} 毫秒",
+  "@diagDurationMs": {
+    "description": "时长：不到一秒。",
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "diagDurationSeconds": "{seconds} 秒",
+  "@diagDurationSeconds": {
+    "description": "时长：不到一分钟。",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "diagDurationMinutes": "{minutes} 分 {seconds} 秒",
+  "@diagDurationMinutes": {
+    "description": "时长：不到一小时。",
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      },
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "diagDurationHours": "{hours} 小时 {minutes} 分",
+  "@diagDurationHours": {
+    "description": "时长：不到一天。",
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      },
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "diagDurationDays": "{days} 天 {hours} 小时",
+  "@diagDurationDays": {
+    "description": "时长：一天以上。",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "diagFileUnreadable": "无法读取该文件（可能已被删除）",
   "@diagFileUnreadable": {
     "description": "日志文件页读不出文件时。"

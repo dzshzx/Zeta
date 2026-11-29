@@ -245,6 +245,9 @@ func store(path string, content []byte, expected, removeAfter string) (string, e
 	}
 	defer os.Remove(tmp)
 	_, err = f.Write(content)
+	if err == nil {
+		err = f.Sync() // 换名前落盘：断电后是旧的或新的整份，不会是换了名的空文件
+	}
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}

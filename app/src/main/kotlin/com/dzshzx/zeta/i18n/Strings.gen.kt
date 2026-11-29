@@ -13994,6 +13994,209 @@ object Strings {
     fun diagTailOnly(size: Int): String = catalog.say("diagTailOnly", mapOf("size" to size))
 
     /**
+     * 「zeta-hub 子进程」
+     *
+     * 诊断页「zeta-hub 子进程」一组的标题。
+     */
+    fun diagHubTitle(): String = catalog.say("diagHubTitle")
+
+    /**
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
+     *
+     * 「zeta-hub 子进程」一组下面的说明（还没有记录时）。
+     */
+    fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
+
+    /**
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
+     *
+     * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
+     */
+    fun diagHubFooterSince(since: String, count: Int): String = catalog.say("diagHubFooterSince", mapOf("since" to since, "count" to count))
+
+    /**
+     * 「累计退出」
+     *
+     * 「zeta-hub 子进程」一组里累计意外退出次数那一行。
+     */
+    fun diagHubExits(): String = catalog.say("diagHubExits")
+
+    /**
+     * 「累计自动重启」
+     *
+     * 「zeta-hub 子进程」一组里累计自动重启成功次数那一行。
+     */
+    fun diagHubRestarts(): String = catalog.say("diagHubRestarts")
+
+    /**
+     * 「{count, plural, other {{count} 次}}」
+     *
+     * 次数，显示在「累计退出」「累计自动重启」右边。
+     */
+    fun diagHubTimes(count: Int): String = catalog.say("diagHubTimes", mapOf("count" to count))
+
+    /**
+     * 「没有意外退出过」
+     *
+     * 「zeta-hub 子进程」一组里还没有退出记录。
+     */
+    fun diagHubNoExits(): String = catalog.say("diagHubNoExits")
+
+    /**
+     * 「被信号 {signal}（{name}）结束」
+     *
+     * 退出原因：被信号结束；name 是 SIGKILL 这样的信号名。
+     */
+    fun diagHubKindSignal(signal: Int, name: String): String = catalog.say("diagHubKindSignal", mapOf("signal" to signal, "name" to name))
+
+    /**
+     * 「Go 崩溃」
+     *
+     * 退出原因：Go 运行时崩溃（panic 或 fatal error）。
+     */
+    fun diagHubKindPanic(): String = catalog.say("diagHubKindPanic")
+
+    /**
+     * 「出错退出（退出码 {code}）」
+     *
+     * 退出原因：进程自己以非零退出码退出。
+     */
+    fun diagHubKindError(code: Int): String = catalog.say("diagHubKindError", mapOf("code" to code))
+
+    /**
+     * 「自行退出（退出码 0）」
+     *
+     * 退出原因：没让它停却以 0 退出。
+     */
+    fun diagHubKindClean(): String = catalog.say("diagHubKindClean")
+
+    /**
+     * 「无响应，由 Zeta 结束」
+     *
+     * 退出原因：输出断了或握手不成，Zeta 结束了它。
+     */
+    fun diagHubKindZeta(): String = catalog.say("diagHubKindZeta")
+
+    /**
+     * 「已退出（没拿到退出码）」
+     *
+     * 退出原因：没拿到退出码。
+     */
+    fun diagHubKindUnknown(): String = catalog.say("diagHubKindUnknown")
+
+    /**
+     * 「已运行 {duration}」
+     *
+     * 退出记录一行的摘要里：退出前运行了多久。
+     */
+    fun diagHubUptime(duration: String): String = catalog.say("diagHubUptime", mapOf("duration" to duration))
+
+    /**
+     * 「启动中」
+     *
+     * 退出记录：握手或初始化还没完成就退出了。
+     */
+    fun diagHubStarting(): String = catalog.say("diagHubStarting")
+
+    /**
+     * 「子进程退出」
+     *
+     * 一次 zeta-hub 子进程退出详情页的标题。
+     */
+    fun diagHubExitTitle(): String = catalog.say("diagHubExitTitle")
+
+    /**
+     * 「退出时间」
+     *
+     * 退出详情页的一行。
+     */
+    fun diagHubExitTime(): String = catalog.say("diagHubExitTime")
+
+    /**
+     * 「怎么结束的」
+     *
+     * 退出详情页的一行：被信号结束、Go 崩溃等。
+     */
+    fun diagHubExitCause(): String = catalog.say("diagHubExitCause")
+
+    /**
+     * 「退出码」
+     *
+     * 退出详情页的一行。
+     */
+    fun diagHubExitCode(): String = catalog.say("diagHubExitCode")
+
+    /**
+     * 「运行时长」
+     *
+     * 退出详情页的一行：从启动到退出多久。
+     */
+    fun diagHubExitUptime(): String = catalog.say("diagHubExitUptime")
+
+    /**
+     * 「阶段」
+     *
+     * 退出详情页的一行：启动中退出时显示。
+     */
+    fun diagHubExitPhase(): String = catalog.say("diagHubExitPhase")
+
+    /**
+     * 「最后一句输出」
+     *
+     * 退出详情页的一行：标准错误里崩溃那一行或最后一行。
+     */
+    fun diagHubExitReason(): String = catalog.say("diagHubExitReason")
+
+    /**
+     * 「标准错误末尾（Go 崩溃时是整段堆栈）」
+     *
+     * 退出详情页里标准错误内容上方的说明。
+     */
+    fun diagHubExitStderr(): String = catalog.say("diagHubExitStderr")
+
+    /**
+     * 「没有标准错误输出」
+     *
+     * 退出详情页：子进程没往标准错误写东西。
+     */
+    fun diagHubExitNoStderr(): String = catalog.say("diagHubExitNoStderr")
+
+    /**
+     * 「{ms} 毫秒」
+     *
+     * 时长：不到一秒。
+     */
+    fun diagDurationMs(ms: Int): String = catalog.say("diagDurationMs", mapOf("ms" to ms))
+
+    /**
+     * 「{seconds} 秒」
+     *
+     * 时长：不到一分钟。
+     */
+    fun diagDurationSeconds(seconds: Int): String = catalog.say("diagDurationSeconds", mapOf("seconds" to seconds))
+
+    /**
+     * 「{minutes} 分 {seconds} 秒」
+     *
+     * 时长：不到一小时。
+     */
+    fun diagDurationMinutes(minutes: Int, seconds: Int): String = catalog.say("diagDurationMinutes", mapOf("minutes" to minutes, "seconds" to seconds))
+
+    /**
+     * 「{hours} 小时 {minutes} 分」
+     *
+     * 时长：不到一天。
+     */
+    fun diagDurationHours(hours: Int, minutes: Int): String = catalog.say("diagDurationHours", mapOf("hours" to hours, "minutes" to minutes))
+
+    /**
+     * 「{days} 天 {hours} 小时」
+     *
+     * 时长：一天以上。
+     */
+    fun diagDurationDays(days: Int, hours: Int): String = catalog.say("diagDurationDays", mapOf("days" to days, "hours" to hours))
+
+    /**
      * 「无法读取该文件（可能已被删除）」
      *
      * 日志文件页读不出文件时。

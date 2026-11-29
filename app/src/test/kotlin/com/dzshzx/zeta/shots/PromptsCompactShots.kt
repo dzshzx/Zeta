@@ -17,6 +17,7 @@ import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.PromptsUi
@@ -130,7 +131,11 @@ class PromptsCompactShots : ShotTest() {
     fun promptMenu() {
         shoot(
             "prompts-menu",
-            prepare = { onAllNodes(hasContentDescription("更多操作")).onFirst().performClick() },
+            prepare = {
+                onAllNodes(hasContentDescription(Strings.composerMoreActions()))
+                    .onFirst()
+                    .performClick()
+            },
             content = withPrompts(hub()) { open() },
         )
     }
@@ -153,7 +158,8 @@ class PromptsCompactShots : ShotTest() {
         shoot(
             "usage-compact-point",
             prepare = {
-                onNode(hasContentDescription("上下文用量", substring = true)).performClick()
+                onNode(hasContentDescription(Strings.composerContextUsage(), substring = true))
+                    .performClick()
             },
             content = chat(hub),
         )

@@ -3,8 +3,13 @@ package com.dzshzx.zeta.core.hub
 import android.os.Build
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.diag.HubExit
+import com.dzshzx.zeta.core.diag.HubExitKind
+import com.dzshzx.zeta.core.diag.HubExitLog
+import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.int
@@ -49,8 +54,10 @@ import kotlinx.serialization.json.put
  * - 启动后在 [helloTimeoutMs] 内等待首行 `hello`（记录 PID），随后发送最新 [initConfig] 完成 `init`。
  * - 反向回调接通 `public_key`、`sign`、`resolve`、`list_keys`、`imported_key`（绝不把私钥或口令写进日志）。
  * - 收到 `changed` 推送后在独立单线程自动拉取 `state.delta`（落后或 `full == true` 切全量），跟踪最新 [stateSeq]。
- * - 非主动关闭异常退出时：立即唤醒并失败所有在途请求，按指数退避（首次立即重拉，上限 5 秒，健康 `init` 后归零）重启新进程，重放最新 `init` 状态并拉取
- *   `state.snapshot` 全量恢复，触发 [onRecovered] 与 [ChildObserver.onRecovered]。
+ * - 非主动关闭异常退出时：立即唤醒并失败所有在途请求，记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾、累计次数），按指数退避重启新进程（首次立即重拉，上限 5
+ *   秒；连续启动失败和起来不到 [STABLE_UPTIME_MS] 就退出都算一次失败，稳定运行过再退出才归零），重放最新 `init` 状态并拉取 `state.snapshot`
+ *   全量恢复，触发 [onRecovered] 与 [ChildObserver.onRecovered]。
+ * - 子进程由应用进程直接 `ProcessBuilder` 起，与应用同一个 uid，退出码经 `Process.exitValue()` 拿得到。
  */
 class ZetaHubClient(
     ownKey: () -> SshKey,
@@ -60,13 +67,15 @@ class ZetaHubClient(
     private val initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
     private val autoRestart: Boolean = true,
     private val resolver: (String) -> List<String> = ::defaultResolve,
+    private val exitLog: HubExitLog = HubExitLog.shared,
     private val program: () -> File,
 ) : SshBridge {
     /** 观察 `zeta-hub` 子进程启停与自动恢复事件。 */
     interface ChildObserver {
         fun onStarted(pid: Long) {}
 
-        fun onExited(pid: Long, reason: String) {}
+        /** 子进程意外结束（不含 [shutdown]）；[exit] 是记进 [HubExitLog] 的那一条。 */
+        fun onExited(pid: Long, exit: HubExit) {}
 
         fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {}
     }
@@ -403,17 +412,17 @@ class ZetaHubClient(
                 }
                 val spawned = Child(program())
                 try {
+                    spawned.handshake()
                     initializeChild(spawned)
                     val recovering = needsRecovery.compareAndSet(true, false)
                     val snapshot = if (recovering) fetchSnapshot(spawned) else null
                     if (closed.get()) {
-                        spawned.terminateProcess()
+                        spawned.discard()
                         throw HubException("zeta-hub is shut down")
                     }
                     spawned.ready = true
                     synchronized(stateLock) { child = spawned }
                     hasInitialized.set(true)
-                    consecutiveFailures.set(0)
                     startedPid = spawned.pid
                     if (snapshot != null) {
                         recoveredCount = restarts.incrementAndGet()
@@ -421,7 +430,7 @@ class ZetaHubClient(
                     }
                     spawned
                 } catch (e: Throwable) {
-                    spawned.terminateProcess()
+                    spawned.abandon()
                     throw e
                 }
             }
@@ -459,12 +468,13 @@ class ZetaHubClient(
     }
 
     private fun notifyRecovered(pid: Long, count: Int, snapshot: JsonObject) {
-        DiagLog.info(DiagTopic.App, "zeta-hub 已自动恢复 pid=$pid restartCount=$count")
+        val total = exitLog.restarted()
+        DiagLog.info(DiagTopic.App, "zeta-hub 已自动恢复 pid=$pid，本次运行第 $count 次，累计 $total 次")
         runCatching { onRecovered?.invoke(snapshot) }
         observers.forEach { runCatching { it.onRecovered(pid, count, snapshot) } }
     }
 
-    private fun onChildLost(lostChild: Child, why: String) {
+    private fun onChildLost(lostChild: Child, exit: HubExit) {
         val wasActive =
             synchronized(stateLock) {
                 if (child === lostChild) {
@@ -474,12 +484,33 @@ class ZetaHubClient(
                     false
                 }
             }
-        observers.forEach { runCatching { it.onExited(lostChild.pid, why) } }
+        recordExit(exit)
+        // 起来很快又退出的与启动失败同样退避；启动中退出的由重启循环计数
+        if (exit.started) {
+            if (exit.uptimeMs >= STABLE_UPTIME_MS) consecutiveFailures.set(0)
+            else consecutiveFailures.incrementAndGet()
+        }
+        observers.forEach { runCatching { it.onExited(exit.pid, exit) } }
         if (!closed.get() && autoRestart && (wasActive || hasInitialized.get())) {
             needsRecovery.set(true)
             scheduleRecovery()
         }
     }
+
+    private fun recordExit(exit: HubExit) {
+        val total = exitLog.record(exit)
+        val level =
+            when (exit.kind) {
+                HubExitKind.GoPanic,
+                HubExitKind.Error -> DiagLevel.Error
+                else -> DiagLevel.Warn
+            }
+        DiagLog.log(level, DiagTopic.App, HubExits.logMessage(exit, total))
+    }
+
+    /** 下一次重启前要等多久（测试用来确认退避在累加）。 */
+    internal val nextRestartDelayMs: Long
+        get() = backoffMs(consecutiveFailures.get())
 
     private fun scheduleRecovery() {
         if (closed.get() || !recoveryScheduled.compareAndSet(false, true)) return
@@ -585,6 +616,11 @@ class ZetaHubClient(
         private val output = process.inputStream.bufferedReader()
         private val pending = ConcurrentHashMap<Long, CompletableFuture<JsonObject>>()
         private val dead = AtomicBoolean(false)
+        private val spawnedAt = System.nanoTime()
+
+        /** 标准错误最近 [STDERR_KEEP_LINES] 行（Go 崩溃堆栈要整段留下）；只在持有它的锁时碰。 */
+        private val stderrLines = ArrayDeque<String>()
+        private val stderrDone = CountDownLatch(1)
 
         @Volatile var ready: Boolean = false
         @Volatile private var lastError: String = ""
@@ -593,27 +629,43 @@ class ZetaHubClient(
         val alive: Boolean
             get() = !dead.get()
 
-        val pid: Long
+        @Volatile
+        var pid: Long = runCatching { process.pid() }.getOrDefault(0L)
+            private set
 
         init {
             thread(name = "zeta-hub-stderr", isDaemon = true) { readStderr() }
-            val hello = readHelloLine()
-            val reportedPid = hello.long("pid") ?: 0L
-            pid =
-                if (reportedPid > 0L) reportedPid
-                else runCatching { process.pid() }.getOrDefault(0L)
+        }
+
+        /** 等首行 `hello` 并记下 PID，接着开始读应答；握手不成时结束进程、记退出并抛出。 */
+        fun handshake() {
+            val hello =
+                readHelloLine()
+                    ?: run {
+                        val exit = abandon()
+                        val detail =
+                            exit?.reason?.ifEmpty { null } ?: "hello timeout or invalid handshake"
+                        throw HubException(detail)
+                    }
+            hello.long("pid")?.takeIf { it > 0L }?.let { pid = it }
             thread(name = "zeta-hub-read", isDaemon = true) { readLoop(output) }
         }
 
         private fun readStderr() {
             runCatching {
-                process.errorStream.bufferedReader().forEachLine { line ->
+                process.errorStream.bufferedReader().forEachLine { raw ->
+                    val line = raw.trimEnd().take(STDERR_MAX_LINE)
                     if (line.isNotBlank()) lastError = line.trim()
+                    synchronized(stderrLines) {
+                        stderrLines.addLast(line)
+                        while (stderrLines.size > STDERR_KEEP_LINES) stderrLines.removeFirst()
+                    }
                 }
             }
+            stderrDone.countDown()
         }
 
-        private fun readHelloLine(): JsonObject {
+        private fun readHelloLine(): JsonObject? {
             val future =
                 CompletableFuture.supplyAsync(
                     { runCatching { output.readLine() }.getOrNull() },
@@ -627,9 +679,7 @@ class ZetaHubClient(
                         ZetaHubProtocol.PROTOCOL_VERSION
             if (!valid) {
                 future.cancel(true)
-                forceKillProcess()
-                val detail = lastError.ifEmpty { "hello timeout or invalid handshake" }
-                throw HubException(detail)
+                return null
             }
             return hello
         }
@@ -766,14 +816,57 @@ class ZetaHubClient(
                 CallbackAnswer(error = message)
             }
 
+        /** 标准输出断了或写不进去：先让在途请求失败，再等进程自己结束（等不到就结束它），记下退出并安排重启。 */
         fun markLost() {
             val why = lastError.ifEmpty { "zeta-hub exited" }
             reason = why
             if (!dead.compareAndSet(false, true)) return
+            val wasReady = ready
             ready = false
             failAllPending(why)
+            val exitedAlone = process.exitsWithin(EXIT_WAIT_MS)
+            if (!exitedAlone) stopProcess()
+            onChildLost(this, collectExit(wasReady, killedByZeta = !exitedAlone))
+        }
+
+        /** 启动没成（握手超时、`init` 出错、关闭中）：结束进程并记一条启动中退出；已经记过（进程自己先退出了）时返回 null。 */
+        fun abandon(): HubExit? {
+            if (!dead.compareAndSet(false, true)) return null
+            ready = false
+            val alive = process.isAlive
+            stopProcess()
+            val exit = collectExit(started = false, killedByZeta = alive)
+            failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
+            if (!closed.get()) recordExit(exit)
+            return exit
+        }
+
+        /** Zeta 自己关掉不要的进程（关闭中起来的那个），不记退出。 */
+        fun discard() {
+            dead.set(true)
+            ready = false
             terminateProcess()
-            onChildLost(this, why)
+        }
+
+        private fun collectExit(started: Boolean, killedByZeta: Boolean): HubExit {
+            val uptimeMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - spawnedAt)
+            // 进程结束后标准错误很快读到头；孙进程继承了它时读不到头，最多等这么久
+            stderrDone.await(STDERR_WAIT_MS, TimeUnit.MILLISECONDS)
+            val lines = synchronized(stderrLines) { stderrLines.toList() }
+            closeStreams()
+            val code = runCatching { process.exitValue() }.getOrNull()
+            val said = HubExits.reason(lines, lastError)
+            reason = said.ifEmpty { "zeta-hub exited" }
+            return HubExit(
+                at = System.currentTimeMillis(),
+                pid = pid,
+                uptimeMs = uptimeMs,
+                exitCode = code,
+                killedByZeta = killedByZeta,
+                started = started,
+                reason = said,
+                stderr = HubExits.stderrExcerpt(lines),
+            )
         }
 
         fun stopGracefully() {
@@ -792,15 +885,12 @@ class ZetaHubClient(
             }
         }
 
-        fun forceKillProcess() {
-            if (process.isAlive) {
-                process.destroyForcibly()
-                process.exitsWithin(DESTROY_WAIT_MS)
-            }
+        fun terminateProcess() {
+            stopProcess()
             closeStreams()
         }
 
-        fun terminateProcess() {
+        private fun stopProcess() {
             if (process.isAlive) {
                 process.destroy()
                 if (!process.exitsWithin(DESTROY_WAIT_MS)) {
@@ -808,7 +898,6 @@ class ZetaHubClient(
                     process.exitsWithin(DESTROY_WAIT_MS)
                 }
             }
-            closeStreams()
         }
 
         private fun closeStreams() {
@@ -860,6 +949,15 @@ class ZetaHubClient(
         private const val MAX_RESTART_BACKOFF_MS = 5_000L
         private const val SHUTDOWN_WAIT_MS = 2_000L
         private const val DESTROY_WAIT_MS = 1_500L
+
+        /** 起来不到这么久就退出的，按启动失败退避。 */
+        const val STABLE_UPTIME_MS = 30_000L
+
+        /** 标准输出断了以后等进程自己结束多久，过了由 Zeta 结束它。 */
+        private const val EXIT_WAIT_MS = 1_500L
+        private const val STDERR_WAIT_MS = 1_000L
+        private const val STDERR_KEEP_LINES = 400
+        private const val STDERR_MAX_LINE = 500
 
         /** 选择 `nativeLibraryDir` 下适配当前 ABI 的 `zeta-hub` 可执行文件。 */
         fun selectBinary(nativeLibraryDir: File): File =
