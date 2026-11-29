@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.phone.PhoneToolCatalog
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDateTime
@@ -19,7 +20,9 @@ import java.time.LocalTime
 import java.time.ZoneId
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -325,5 +328,31 @@ class ScheduleToolsTest {
                     ),
                 ),
         )
+    }
+
+    @Test
+    fun allPhoneToolSchemasHaveNoEmptyEnumValues() {
+        for (tool in PhoneToolCatalog.tools) {
+            assertNoEmptyEnums(tool.name, tool.definition)
+        }
+    }
+
+    private fun assertNoEmptyEnums(path: String, el: JsonElement) {
+        when (el) {
+            is JsonObject -> el.forEach { (k, v) -> checkObjectEntry(path, k, v) }
+            is JsonArray -> el.forEachIndexed { i, item -> assertNoEmptyEnums("$path[$i]", item) }
+            else -> Unit
+        }
+    }
+
+    private fun checkObjectEntry(path: String, key: String, value: JsonElement) {
+        if (key == "enum" && value is JsonArray) {
+            value.forEachIndexed { i, item ->
+                val text = (item as? JsonPrimitive)?.content
+                assertFalse("$path.enum[$i] 不能为空字符串", text == "")
+            }
+            return
+        }
+        assertNoEmptyEnums("$path.$key", value)
     }
 }

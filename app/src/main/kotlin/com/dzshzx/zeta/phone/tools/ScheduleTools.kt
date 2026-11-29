@@ -112,7 +112,7 @@ internal object ScheduleTools : PhoneToolGroup {
                 "Change a scheduled task; only the fields you pass change. To change when it runs, pass just what changes: " +
                     "time alone keeps a daily or weekly repeat, days alone keeps the time, every_hours alone keeps the start; " +
                     "switching repeat needs that kind's fields. Changing the schedule turns a disabled task back on unless enabled is given. " +
-                    "An empty string for cwd, model or permission_mode goes back to the default. Get the id from list_scheduled_tasks.",
+                    "An empty string for cwd or model goes back to the default. Get the id from list_scheduled_tasks.",
             ) {
                 schema(required = listOf("id")) {
                     prop("id", "string", "Task id.")
@@ -207,7 +207,7 @@ internal object ScheduleTools : PhoneToolGroup {
         )
         enumProp(
             "permission_mode",
-            if (update) MODES + "" else MODES,
+            MODES,
             "Permission mode for the runs; default ${Schedules.DEFAULT_MODE}.",
         )
         prop(
@@ -217,7 +217,7 @@ internal object ScheduleTools : PhoneToolGroup {
         )
         enumProp(
             "harness",
-            if (update) Harnesses.ALL + "" else Harnesses.ALL,
+            Harnesses.ALL,
             "CLI tool to run with (claude or agy); default is the current conversation's CLI tool.",
         )
         prop(

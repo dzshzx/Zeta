@@ -33,8 +33,85 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 				return f, true
 			}
 		}
+		if id := FindSubagentByCall(agyDir, parent, "", "", ""); id != "" {
+			if f, ok := subagentFromID(agyDir, id, nil); ok {
+				return f, true
+			}
+		}
 	}
 	return SubagentFound{}, false
+}
+
+// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配的子代理会话号；
+// 供 ACP 实时流未返回子代理 UUID 且 transcript.jsonl 未记录 tool_call id 时使用。
+func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) string {
+	if !IsSessionID(parentSession) {
+		return ""
+	}
+	steps, err := readSteps(TranscriptPath(agyDir, parentSession))
+	if err != nil {
+		return ""
+	}
+	type pendingCall struct {
+		name string
+		args map[string]any
+	}
+	var pending []pendingCall
+	matched := ""
+	fallback := ""
+	for _, st := range steps {
+		switch st.Type {
+		case "USER_INPUT":
+			pending = nil
+		case "PLANNER_RESPONSE":
+			for _, tc := range st.ToolCalls {
+				pending = append(pending, pendingCall{name: tc.Name, args: DecodeToolArgs(tc.Args)})
+			}
+		case "GENERIC":
+			if st.Source != "MODEL" || len(pending) == 0 {
+				continue
+			}
+			cur := pending[0]
+			pending = pending[1:]
+			if cur.name != "invoke_subagent" {
+				continue
+			}
+			cid := extractChildSessionID(agyDir, st.Output)
+			if cid == "" {
+				cid = extractChildSessionID(agyDir, st.Content)
+			}
+			if cid == "" {
+				continue
+			}
+			fallback = cid
+			if callArgsMatch(cur.args, role, typeName, prompt) {
+				matched = cid
+			}
+		}
+	}
+	if matched != "" {
+		return matched
+	}
+	return fallback
+}
+
+func callArgsMatch(args map[string]any, role, typeName, prompt string) bool {
+	if role != "" {
+		if r, _ := args["Role"].(string); r != role {
+			return false
+		}
+	}
+	if typeName != "" {
+		if t, _ := args["TypeName"].(string); t != typeName {
+			return false
+		}
+	}
+	if prompt != "" {
+		if p, _ := args["Prompt"].(string); p != prompt {
+			return false
+		}
+	}
+	return role != "" || typeName != "" || prompt != ""
 }
 
 func subagentFromID(agyDir, id string, callArgs map[string]any) (SubagentFound, bool) {
@@ -113,7 +190,10 @@ func (s *subagentSearch) step(st rawStep) string {
 		cur := s.pending[0]
 		s.pending = s.pending[1:]
 		if cur == s.toolUse {
-			return extractChildSessionID(s.agyDir, st.Output)
+			if id := extractChildSessionID(s.agyDir, st.Output); id != "" {
+				return id
+			}
+			return extractChildSessionID(s.agyDir, st.Content)
 		}
 	}
 	return ""

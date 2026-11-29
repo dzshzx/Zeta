@@ -133,6 +133,27 @@ func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath
 	}
 }
 
+func TestFindSubagentReadsContentField(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "11111111-2222-3333-4444-555555555555"
+	childID := "77777777-8888-9999-aaaa-bbbbbbbbbbbb"
+	writeTestTranscript(t, agyDir, parentID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","tool_calls":[{"id":"call-sub-content","name":"invoke_subagent","args":{"TypeName":"\"research\"","Role":"\"File Reader\""}}]}`,
+		`{"step_index":1,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-28T07:00:02Z","content":"Created the following subagent: `+childID+`"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","created_at":"2026-11-28T07:00:02Z","content":"read"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:03Z","content":"ok"}`,
+	)
+	sub, found := FindSubagent(agyDir, "call-sub-content", "", []string{parentID})
+	if !found || sub.AgentID != childID || sub.Meta["description"] != "File Reader" {
+		t.Fatalf("FindSubagent from content = %+v, found=%v", sub, found)
+	}
+	if got := FindSubagentByCall(agyDir, parentID, "File Reader", "research", ""); got != childID {
+		t.Fatalf("FindSubagentByCall = %q, want %q", got, childID)
+	}
+}
+
 func TestSQLiteConversationSummariesSchemaAndStatus(t *testing.T) {
 	sqliteBin, err := exec.LookPath("sqlite3")
 	if err != nil {

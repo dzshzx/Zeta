@@ -382,10 +382,31 @@ func findSubagentUUID(u acpToolUpdate, texts []string) string {
 			return id
 		}
 	}
+	if len(u.Meta) > 0 {
+		if raw, err := json.Marshal(u.Meta); err == nil {
+			if id := agystore.FindUUID(string(raw)); id != "" {
+				return id
+			}
+		}
+	}
 	return ""
 }
 
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
+	if tr.name == "invoke_subagent" && tr.subagentID == "" {
+		b.mu.Lock()
+		sid := b.sessionID
+		b.mu.Unlock()
+		var in struct {
+			Role     string `json:"Role"`
+			TypeName string `json:"TypeName"`
+			Prompt   string `json:"Prompt"`
+		}
+		_ = json.Unmarshal(tr.rawInput, &in)
+		if cid := agystore.FindSubagentByCall(b.agyDir, sid, strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName), strings.TrimSpace(in.Prompt)); cid != "" {
+			tr.subagentID = cid
+		}
+	}
 	resText := strings.Join(tr.texts, "\n")
 	if resText == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
 		resText = stringifyOutput(u.RawOutput)

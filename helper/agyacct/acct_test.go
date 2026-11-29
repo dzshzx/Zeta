@@ -301,3 +301,22 @@ func TestSaveCurrentPlanUpdatesAccountAndQuota(t *testing.T) {
 		t.Fatalf("other token CurrentPlan = %q, want empty", got)
 	}
 }
+
+func TestQueryUsageSkipsProcessWhenLoggedOut(t *testing.T) {
+	home, _ := setupIsolatedAgyEnv(t)
+	origRunner := UsageCommandFunc
+	t.Cleanup(func() { UsageCommandFunc = origRunner })
+	called := false
+	UsageCommandFunc = func(context.Context, string, string) ([]byte, error) {
+		called = true
+		return nil, errors.New("should not run")
+	}
+	_, err := QueryUsageJSON(context.Background(), home)
+	if called {
+		t.Fatal("QueryUsageJSON 不应在未登录时拉起 agy 子进程")
+	}
+	var coded interface{ Code() string }
+	if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
+		t.Fatalf("expected CodeNoSubscription when logged out, got %v", err)
+	}
+}

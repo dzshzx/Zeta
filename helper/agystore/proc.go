@@ -60,6 +60,9 @@ func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bo
 	if !ok || state == 'Z' {
 		return nil, false
 	}
+	if ReadProcEnv(pid, "ZETA_AGY_PROBE") == "1" {
+		return nil, false
+	}
 	mark := ReadProcEnv(pid, "ZETA_HOST")
 	ep := entrypointOfCmdline(pid)
 	holders := make([]Holder, 0, len(matched))

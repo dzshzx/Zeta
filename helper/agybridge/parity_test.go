@@ -125,6 +125,32 @@ func TestHandleBashCommand(t *testing.T) {
 	if last["type"] != "command_lifecycle" || last["state"] != "completed" {
 		t.Errorf("last event = %v, want command_lifecycle/completed", last)
 	}
+	hasResult := false
+	for _, l := range lines {
+		if l["type"] == "result" && l["subtype"] == "success" {
+			hasResult = true
+		}
+	}
+	if !hasResult {
+		t.Errorf("expected bash command to emit result event before completed: %v", lines)
+	}
+}
+
+func TestSettingsDefaultModeAndCompactPrompt(t *testing.T) {
+	auto := "auto"
+	empty := ""
+	if got := settingsDefaultMode(&auto, "always-proceed"); got != "bypassPermissions" {
+		t.Fatalf("settingsDefaultMode(auto, always-proceed) = %q, want bypassPermissions", got)
+	}
+	if got := settingsDefaultMode(&auto, "request-review"); got != "auto" {
+		t.Fatalf("settingsDefaultMode(auto, request-review) = %q, want auto", got)
+	}
+	if got := settingsDefaultMode(&empty, "request-review"); got != "default" {
+		t.Fatalf("settingsDefaultMode('', request-review) = %q, want default", got)
+	}
+	if !isCompactPrompt("/compact") || !isCompactPrompt(" /compact keep plan ") || isCompactPrompt("/compactify") {
+		t.Fatal("isCompactPrompt mismatch")
+	}
 }
 
 func TestEmitPromptResultStopReason(t *testing.T) {

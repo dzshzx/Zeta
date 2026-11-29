@@ -192,7 +192,7 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "HOME="+home)
+	cmd.Env = append(env, "HOME="+home, "ZETA_AGY_PROBE=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -211,6 +211,9 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 // 立即清理命令产生的临时空会话，并返回符合 accounts.ParseUsage 输入格式的 JSON。
 func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if CurrentRelay(home) != "" {
+		return nil, locales.Err("errNoSubscription")
+	}
+	if _, err := os.Stat(oauthTokenPath(home)); err != nil {
 		return nil, locales.Err("errNoSubscription")
 	}
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
@@ -312,6 +315,9 @@ type outExtraUsage struct {
 }
 
 func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
+	if bytes.Contains(raw, []byte("Authentication required")) || bytes.Contains(raw, []byte("accounts.google.com/o/oauth2")) {
+		return nil, locales.Err("errNoSubscription")
+	}
 	var env agyUsageEnvelope
 	if err := decodeJSONEnvelope(raw, &env); err != nil {
 		if runErr != nil {
