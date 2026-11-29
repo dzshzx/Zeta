@@ -205,7 +205,7 @@ func (c *Conversation) Close(ctx context.Context) error {
 	if prevSession == "" {
 		prevSession = c.spec.Session
 	}
-	c.connected, c.opened, c.turnRunning = false, false, false
+	c.connected, c.opened, c.stale, c.turnRunning = false, false, false, false
 	c.mu.Unlock()
 	if fn := c.client.eventsSnapshot().OnClose; fn != nil && c.ClaimCloseNotify() {
 		fn(c, prevKey, prevSession)

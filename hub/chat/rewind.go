@@ -68,9 +68,8 @@ func (c *Conversation) Fork(ctx context.Context, last string) (*Conversation, er
 		cl.forget(fork)
 		return nil, err
 	}
-	fork.mu.Lock()
-	fork.connected, fork.opened = true, true
-	fork.mu.Unlock()
+	// 新建的对话 drops 从零起，分支途中连接断过时留给 Reconnected 按 key 重新打开
+	fork.markOpened(0)
 	cl.notify()
 	return fork, nil
 }

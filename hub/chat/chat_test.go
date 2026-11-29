@@ -448,6 +448,59 @@ func TestReconnectOnlyReopensOpenedConversations(t *testing.T) {
 	}
 }
 
+// 第一次连上的处理（Reconnected，中枢在后台跑）晚于对话的第一次打开完成时，这个对话就是在这条连接上打开成的：
+// 不标成没连上，不再发 conv.open。
+func TestFirstConnectHandledAfterOpenLeavesConversation(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.took()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if calls := link.took(); len(calls) != 0 {
+		t.Fatalf("第一次连上的处理又打开了一次：%v", calls)
+	}
+	if !conv.Take().Connected {
+		t.Fatal("在这条连接上打开成的对话被标成了没连上")
+	}
+}
+
+// conv.open 的应答到了以后、打开它的那一路记下打开成之前连接断了：应答是断掉的那条连接上的，
+// 标成没连上，连上后 Reconnected 重新打开一次，之后再连上的处理不再开。
+func TestDropBetweenOpenReplyAndBookkeepingReopens(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	link.onCall = func(method string, _ map[string]any) {
+		if method == "conv.open" {
+			link.onCall = nil
+			client.Disconnected()
+		}
+	}
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.took()
+	if conv.Take().Connected {
+		t.Fatal("应答在断掉的连接上，却标成了连着")
+	}
+	for i, want := range []int{1, 0} {
+		if err := client.Reconnected(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if calls := link.took(); len(calls) != want {
+			t.Fatalf("第 %d 次连上后发了 %v，要 %d 个 conv.open", i+1, calls, want)
+		}
+	}
+	if !conv.Take().Connected {
+		t.Fatal("重连后重新打开了却没标成连着")
+	}
+}
+
 func TestLoadEarlier(t *testing.T) {
 	link, client, conv, _ := opened(t)
 	ctx := context.Background()
