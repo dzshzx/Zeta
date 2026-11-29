@@ -11,8 +11,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// searchTime、searchLimit 是一次搜索最多找多久、最多几个命中；测试里改。
-var (
+// searchTime、searchLimit 是一次搜索最多找多久、最多几个命中（env 里同名两项的取值）。
+const (
 	searchTime  = 10 * time.Second
 	searchLimit = 80
 )
@@ -109,7 +109,7 @@ type searchDone struct {
 }
 
 // searchSessions 在最新的 listLimit 个会话里找关键词，只看用户和 Claude 说的话。逐行先按子串粗筛（工具结果、请求快照这类大行不解析），
-// 每个会话取第一处命中就换下一个，命中一个就交给 found。限时（searchTime）限量，免得几百 MB 的记录把手机拖住；
+// 每个会话取第一处命中就换下一个，命中一个就交给 found。限时限量（e.searchTime、e.searchLimit），免得几百 MB 的记录把手机拖住；
 // ctx 取消时也停，每读完一份记录、一份里每读 searchCheckEvery 行看一次。停下时照样给出汇总，Complete 为假。
 // zeta-helper search 和核心的 sessions.search 都用它。
 func searchSessions(ctx context.Context, e *env, query, lang string, found func(searchMatch)) (searchDone, error) {
@@ -117,7 +117,7 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	if needle == "" {
 		return searchDone{}, errors.New("empty query")
 	}
-	ctx, cancel := context.WithTimeout(ctx, searchTime)
+	ctx, cancel := context.WithTimeout(ctx, e.searchTime)
 	defer cancel()
 	quoted := appendQuoted(nil, needle)
 	s := searcher{ctx: ctx, needle: needle, escaped: string(quoted[1 : len(quoted)-1]), lang: lang}
@@ -126,7 +126,7 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	files = files[:min(len(files), listLimit)]
 	done := searchDone{Total: len(files), Complete: true}
 	for _, path := range files {
-		if ctx.Err() != nil || done.Matched >= searchLimit {
+		if ctx.Err() != nil || done.Matched >= e.searchLimit {
 			done.Complete = false
 			break
 		}

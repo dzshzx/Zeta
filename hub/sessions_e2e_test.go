@@ -195,7 +195,7 @@ func (s *sessionsE2E) export(t *testing.T) {
 func (s *sessionsE2E) deletes(t *testing.T) {
 	h := s.h
 	loginFile := s.byID(e2eLogin).File
-	h.Delete([]hostlink.Session{s.byID(e2eLogin)}, s.failed)
+	h.Delete([]hostlink.Session{s.byID(e2eLogin)}, nil, s.failed)
 	s.until(t, "删掉", func() bool {
 		_, err := os.Stat(loginFile)
 		return os.IsNotExist(err) && s.byID(e2eLogin).ID == ""
@@ -210,7 +210,7 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	// 假 Claude 不写会话记录：照真的样子补一份
 	s.transcript(t, live, `{"type":"user","cwd":"`+s.server.Home+`","sessionId":"`+live+`","message":{"role":"user","content":"你好"}}`)
 	s.until(t, "列表里有它", func() bool { return s.byID(live).ID != "" })
-	h.Delete([]hostlink.Session{s.byID(live)}, s.failed)
+	h.Delete([]hostlink.Session{s.byID(live)}, nil, s.failed)
 	s.until(t, "进程结束、记录删掉、聊天窗格关掉", func() bool {
 		files, _ := filepath.Glob(filepath.Join(s.server.Home, ".claude/projects/*", live+".jsonl"))
 		return len(files) == 0 && !running(pid) && s.byID(live).ID == "" && h.Chat() == nil
@@ -224,7 +224,7 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 	outside, outsideDone := terminalClaude(t, s.server.Home, e2eHeld)
 	s.until(t, "列表里它被别处占着", func() bool { return s.byID(e2eHeld).External })
 	var refused error
-	h.Delete([]hostlink.Session{s.byID(e2eHeld)}, func(err error) { refused = err })
+	h.Delete([]hostlink.Session{s.byID(e2eHeld)}, nil, func(err error) { refused = err })
 	s.until(t, "核心不删、放回列表", func() bool { return refused != nil && s.byID(e2eHeld).ID != "" })
 	if !errors.Is(refused, ErrActive) {
 		t.Errorf("删别处占着的：%v", refused)
