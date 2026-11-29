@@ -222,8 +222,13 @@ debian_pids() {
 # （设备上的 netstat 加了 -l 也列已经连上的：列全部、只认 LISTEN）
 loopback_sshd_listening() { android "netstat -atn 2>/dev/null | grep -q '127.0.0.1:8022 .*LISTEN'"; }
 ensure_loopback_sshd() {
-  loopback_sshd_listening || android "[ -x $ROOTFS/usr/sbin/sshd ] && [ -f /data/local/tmp/zeta-enter.sh ] && \
-    sh /data/local/tmp/zeta-enter.sh /bin/bash -c 'mkdir -p /run/sshd && /usr/sbin/sshd'" || true
+  loopback_sshd_listening || android "if [ -x $ROOTFS/usr/sbin/sshd ]; then
+    if [ -f /data/local/tmp/zeta-enter.sh ]; then
+      sh /data/local/tmp/zeta-enter.sh /bin/bash -c 'mkdir -p /run/sshd && /usr/sbin/sshd'
+    elif [ -f /data/local/zeta/debian.sh ]; then
+      ZETA_ROOTFS=$ROOTFS sh /data/local/zeta/debian.sh /bin/sh -c 'mkdir -p /run/sshd && /usr/sbin/sshd'
+    fi
+  fi" || true
   loopback_sshd_listening || { echo "设备上 127.0.0.1:8022 没有 sshd：在测试版的设置 › Linux 环境 › SSH 服务里装上"; return 1; }
 }
 
