@@ -216,7 +216,6 @@ func TestReconcileActiveTasksOnCancel(t *testing.T) {
 	b.activeTasks = map[string]*bgTask{
 		testBoostCoordID: {
 			id:       testBoostCoordID,
-			callID:   "call_boost_1",
 			taskType: "local_agent",
 			async:    true,
 		},
@@ -245,8 +244,8 @@ func TestAsyncSubagentOutlivesTurnAndRoutesAfterEndTurn(t *testing.T) {
 	b.agyDir = agyDir
 	b.sessionID = testBoostRootID
 	b.activeTasks = map[string]*bgTask{
-		testBoostCoordID: {id: testBoostCoordID, callID: "call_boost_1", taskType: "local_agent", async: true},
-		otherTaskID:      {id: otherTaskID, callID: "call_other_1", taskType: "local_agent", async: true},
+		testBoostCoordID: {id: testBoostCoordID, taskType: "local_agent", async: true},
+		otherTaskID:      {id: otherTaskID, taskType: "local_agent", async: true},
 	}
 
 	// 1. 刚派发的异步子代理尚未落盘时，end_turn 不得提前收口

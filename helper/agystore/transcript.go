@@ -228,9 +228,9 @@ func ReadTimeline(path string) (*Timeline, error) {
 	if err != nil {
 		return nil, err
 	}
+	hydrateFullSteps(path, steps)
 	tb := &timelineBuilder{
 		tl:          &Timeline{},
-		fullSteps:   loadFullSteps(path, steps),
 		imagesByIdx: map[int][]SavedImage{},
 	}
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
@@ -254,7 +254,6 @@ func ReadTimeline(path string) (*Timeline, error) {
 type timelineBuilder struct {
 	sessionID    string
 	tl           *Timeline
-	fullSteps    map[int]rawStep
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
 	pendingCalls []string
@@ -262,11 +261,6 @@ type timelineBuilder struct {
 }
 
 func (tb *timelineBuilder) apply(st rawStep) {
-	if len(st.TruncatedFields) > 0 {
-		if full, ok := tb.fullSteps[st.StepIndex]; ok {
-			st = mergeFullStep(st, full)
-		}
-	}
 	owner := "step-" + strconv.Itoa(st.StepIndex)
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
@@ -467,9 +461,10 @@ func genericToolResultEvent(callID, status, output string) map[string]any {
 	}
 }
 
-func loadFullSteps(transcriptPath string, steps []rawStep) map[int]rawStep {
+// hydrateFullSteps 从同目录 transcript_full.jsonl 原地补齐被截断步骤的完整字段。
+func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 	if transcriptPath == "" {
-		return nil
+		return
 	}
 	need := map[int]bool{}
 	for _, st := range steps {
@@ -478,14 +473,20 @@ func loadFullSteps(transcriptPath string, steps []rawStep) map[int]rawStep {
 		}
 	}
 	if len(need) == 0 {
-		return nil
+		return
 	}
 	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
 	fullSteps, err := readSelectedFullSteps(fullPath, need)
 	if err != nil {
-		return nil
+		return
 	}
-	return fullSteps
+	for i := range steps {
+		if len(steps[i].TruncatedFields) > 0 {
+			if full, ok := fullSteps[steps[i].StepIndex]; ok {
+				steps[i] = mergeFullStep(steps[i], full)
+			}
+		}
+	}
 }
 
 func mergeFullStep(st, full rawStep) rawStep {
@@ -542,9 +543,14 @@ func readSelectedFullSteps(path string, need map[int]bool) (map[int]rawStep, err
 	for len(out) < len(need) {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
-			var st rawStep
-			if json.Unmarshal(line, &st) == nil && need[st.StepIndex] {
-				out[st.StepIndex] = st
+			var probe struct {
+				StepIndex int `json:"step_index"`
+			}
+			if json.Unmarshal(line, &probe) == nil && need[probe.StepIndex] {
+				var st rawStep
+				if json.Unmarshal(line, &st) == nil {
+					out[st.StepIndex] = st
+				}
 			}
 		}
 		if err != nil {
