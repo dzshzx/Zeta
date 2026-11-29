@@ -433,6 +433,10 @@ func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Ac
 	if h.hasUnnamedBusyOn(id) {
 		return
 	}
+	// 聊天窗格正按 key 接回一个对话（还不知道它的会话号）：这时接回会把同一个对话在后台另开一份，等它打开成再做
+	if c := h.chat; c != nil && c.Backend == id && c.Opening && c.reattachKey != "" {
+		return
+	}
 	for sid, a := range sessions {
 		if sid == "" || !inProgress(a) {
 			continue

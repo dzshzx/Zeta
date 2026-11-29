@@ -258,3 +258,52 @@ func TestStaleRefReattachesByKeyOnly(t *testing.T) {
 		t.Fatalf("gone key: err=%v calls=%v", mcpErr, methodsOf(calls))
 	}
 }
+
+// 按 key 接回聊天窗格时，后台已经按 key 接回了同一个对话：换过来，不另开一份。
+func TestReopenChatAdoptsBackgroundCopyByKey(t *testing.T) {
+	h, d := newSyncHub(t)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	h.NewChatOn(remote.ID)
+	link := d.Chat(remote.ID)
+	var err error
+	h.MCPReply(ConvRef{Backend: remote.ID, Key: "k-first"}, "mcp-1", json.RawMessage(`{}`), func(e error) { err = e })
+	bgs := h.BackgroundSessions()
+	if err != nil || len(bgs) != 1 {
+		t.Fatalf("err=%v bg=%d", err, len(bgs))
+	}
+	link.Push(`{"type":"conv.state","conv":"` + bgs[0].Conv.Name() + `","full":true,"key":"k-first","busy":true}`)
+	link.Took()
+	h.ReopenChat(remote.ID, "k-first", "", "")
+	if open := findCall(link.Took(), "conv.open"); open != nil {
+		t.Fatalf("opened a second copy: %v", open)
+	}
+	if ch := h.Chat(); ch == nil || ch.Conv != bgs[0].Conv || len(h.BackgroundSessions()) != 0 {
+		t.Fatalf("chat = %+v", ch)
+	}
+}
+
+// 聊天窗格按 key 接回对话、打开成之前核心推来了忙闲：不能按会话号在后台再开一份同一个对话。
+func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	h.NewChatOn(remote.ID)
+	link := d.Chat(remote.ID)
+	link.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "conv.open" && c.Str("key") == "k-busy" {
+			// 应答之前：核心推来整份状态（带会话号），连接上的忙闲也到了
+			link.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"key":"k-busy","session":"s-busy","busy":true}`)
+			d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
+		}
+		return nil, nil
+	})
+	h.ReopenChat(remote.ID, "k-busy", "", "")
+	if n := len(h.BackgroundSessions()); n != 0 {
+		t.Fatalf("opened %d background copies of the conversation being reopened", n)
+	}
+	if !h.showing(remote.ID, "s-busy") {
+		t.Fatal("chat pane does not hold s-busy")
+	}
+}
