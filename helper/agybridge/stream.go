@@ -103,15 +103,14 @@ type trackedTool struct {
 }
 
 type turnStream struct {
-	turnSeq      int
-	msgID        string
-	startedMsg   bool
-	msgPart      int
-	blockIndex   int
-	openKind     string // "" | "thinking" | "text"
-	openBuf      strings.Builder
-	tools        map[string]*trackedTool
-	hasStepsTool bool
+	turnSeq    int
+	msgID      string
+	startedMsg bool
+	msgPart    int
+	blockIndex int
+	openKind   string // "" | "thinking" | "text"
+	openBuf    strings.Builder
+	tools      map[string]*trackedTool
 }
 
 func newTurnStream(turnSeq int) *turnStream {
@@ -153,7 +152,7 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	case "tool_call", "tool_call_update":
 		b.onToolUpdate(env.Update)
 	case "plan":
-		b.onPlanUpdate(env.Update)
+		// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
 	case "usage_update":
 		b.onUsageUpdate(env.Update)
 	case "session_info_update":
@@ -225,11 +224,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 
 	tr, exists := ts.tools[u.ToolCallID]
 	if !exists {
-		name := inferToolName(u)
-		if name == "update_steps" {
-			ts.hasStepsTool = true
-		}
-		tr = &trackedTool{name: name}
+		tr = &trackedTool{name: inferToolName(u)}
 		ts.tools[u.ToolCallID] = tr
 		idx := ts.blockIndex
 		ts.blockIndex++
@@ -451,10 +446,6 @@ func isAsyncSubagentLaunch(out string) bool {
 		strings.Contains(out, `"conversationId"`)
 }
 
-func (b *bridge) onPlanUpdate(_ json.RawMessage) {
-	// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
-}
-
 func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	var u acpUsageUpdate
 	if json.Unmarshal(raw, &u) != nil {
@@ -584,11 +575,11 @@ func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
 
 func inferToolName(u acpToolUpdate) string {
 	if s := strings.TrimSpace(u.Name); s != "" {
-		return normalizeMCPToolName(s)
+		return agystore.NormalizeMCPToolName(s)
 	}
 	for _, k := range []string{"toolName", "name", "tool_name"} {
 		if s, ok := u.Meta[k].(string); ok && s != "" {
-			return normalizeMCPToolName(s)
+			return agystore.NormalizeMCPToolName(s)
 		}
 	}
 	var in map[string]any
@@ -598,7 +589,7 @@ func inferToolName(u acpToolUpdate) string {
 	}
 	t := strings.TrimSpace(u.Title)
 	if t != "" && !strings.ContainsAny(t, " \t\n/") {
-		return normalizeMCPToolName(t)
+		return agystore.NormalizeMCPToolName(t)
 	}
 	switch u.Kind {
 	case "execute":
@@ -639,10 +630,8 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 	case in["SearchDirectory"] != nil && in["Pattern"] != nil:
 		return "find_by_name"
 	case in["ServerName"] != nil && in["ToolName"] != nil:
-		srv, _ := in["ServerName"].(string)
-		tl, _ := in["ToolName"].(string)
-		if srv != "" && tl != "" {
-			return "mcp__" + srv + "__" + tl
+		if n := agystore.NormalizeToolName("call_mcp_tool", in); n != "call_mcp_tool" {
+			return n
 		}
 	case in["Path"] != nil && kind == "read":
 		return "read_file"
@@ -650,16 +639,6 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "search_web"
 	}
 	return ""
-}
-
-func normalizeMCPToolName(name string) string {
-	if strings.HasPrefix(name, "mcp_phone_") {
-		return "mcp__phone__" + strings.TrimPrefix(name, "mcp_phone_")
-	}
-	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
-		return "mcp__phone__" + rest
-	}
-	return name
 }
 
 func hasNonEmptyJSONObject(raw json.RawMessage) bool {

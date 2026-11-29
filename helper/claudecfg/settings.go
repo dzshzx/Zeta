@@ -22,17 +22,6 @@ func invalidSettingsErr(displayPath string) error {
 	return locales.Err("cfgSettingsInvalid", "path", displayPath)
 }
 
-func displayPathForFile(path string) string {
-	switch {
-	case strings.HasSuffix(path, "/.gemini/antigravity-cli/settings.json"):
-		return "~/.gemini/antigravity-cli/settings.json"
-	case strings.HasSuffix(path, "/.gemini/config/mcp_config.json"):
-		return "~/.gemini/config/mcp_config.json"
-	default:
-		return "~/.claude/settings.json"
-	}
-}
-
 // parseSettings：不存在或是空的给空对象；不是 JSON 对象时报错。
 func parseSettings(text []byte, exists bool) (*object, error) {
 	return parseSettingsFor(text, exists, "")
@@ -76,10 +65,10 @@ var settingsMu sync.Mutex
 // updateSettings 改 settings.json：读出来、交给 edit 改、按读到时的校验值写回去；中途被别人改了就在新内容上重做一遍。
 // edit 报错时什么都不写。返回写回去的（没变化时是读到的）内容。
 func (s *Store) updateSettings(edit func(*object) error) (*object, error) {
-	return updateJSONFile(s.settingsFile(), &settingsMu, edit)
+	return updateJSONFile(s.settingsFile(), s.settingsDisplayPath(), &settingsMu, edit)
 }
 
-func updateJSONFile(path string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
+func updateJSONFile(path, displayPath string, mu *sync.Mutex, edit func(*object) error) (*object, error) {
 	mu.Lock()
 	defer mu.Unlock()
 	for range 3 {
@@ -87,7 +76,7 @@ func updateJSONFile(path string, mu *sync.Mutex, edit func(*object) error) (*obj
 		if err != nil {
 			return nil, err
 		}
-		root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, displayPathForFile(path))
+		root, err := parseSettingsFor([]byte(doc.Content), doc.Exists, displayPath)
 		if err != nil {
 			return nil, err
 		}

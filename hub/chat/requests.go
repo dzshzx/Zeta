@@ -122,7 +122,7 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 func (c *Conversation) SetAgent(ctx context.Context, agent string) error {
 	a := strings.TrimSpace(agent)
 	c.mu.Lock()
-	c.spec.Agent = &a
+	c.spec.Choices.Agent = &a
 	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetAgent(ctx, agent) })
 }
@@ -131,7 +131,7 @@ func (c *Conversation) SetAgent(ctx context.Context, agent string) error {
 func (c *Conversation) SetExtraDirs(ctx context.Context, dirs []string) error {
 	cloned := slices.Clone(dirs)
 	c.mu.Lock()
-	c.spec.ExtraDirs = &cloned
+	c.spec.Choices.ExtraDirs = &cloned
 	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetExtraDirs(ctx, dirs) })
 }
@@ -139,7 +139,7 @@ func (c *Conversation) SetExtraDirs(ctx context.Context, dirs []string) error {
 // SetSandbox 设新 Antigravity 对话的 `--sandbox` 终端沙箱开关。
 func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 	c.mu.Lock()
-	c.spec.Sandbox = &sandbox
+	c.spec.Choices.Sandbox = &sandbox
 	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
 }

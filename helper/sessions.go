@@ -39,10 +39,14 @@ type summary struct {
 
 // item 是列表里的这一项（zeta_sessions 的 upsert、sessions.lookup 的每一项），带上 marks 里它的标记。
 func (s summary) item(marks sessionMarks) obj {
+	archived, pinned := marks.archived[s.id], marks.pinned[s.id]
+	if s.harness == sessionproto.HarnessAgy {
+		archived, pinned = s.archived, s.pinned
+	}
 	return obj{"id": s.id, "file": s.file, "cwd": s.cwd, "title": s.title, "preview": s.preview, "preview_code": s.previewCode(), "updated": s.updated,
 		"created": s.created, "replied": cmp.Or(s.replied, s.created), "rank": s.rank(marks),
 		"harness":  cmp.Or(s.harness, sessionproto.HarnessClaude),
-		"external": marks.external[s.id], "archived": marks.archived[s.id] || s.archived, "pinned": marks.pinned[s.id] || s.pinned,
+		"external": marks.external[s.id], "archived": archived, "pinned": pinned,
 		"live": marks.live[s.id]}
 }
 
@@ -425,33 +429,10 @@ func (e *env) liveSessions() map[string]bool {
 func liveKey(live map[string]bool) string { return strings.Join(slices.Sorted(maps.Keys(live)), " ") }
 
 // archivedSessions 是归档的会话 id。归档的会话只是不在列表里显示，记录文件原样留着。
-func (e *env) archivedSessions() map[string]bool {
-	return e.reconcileAgyMarks(e.archive, readMarks(e.archive), func(a agystore.Annotation) bool { return a.Archived })
-}
+func (e *env) archivedSessions() map[string]bool { return readMarks(e.archive) }
 
 // pinnedSessions 是置顶的会话 id。置顶只是 Zeta 的标记，记录文件不动；置顶的总在列表里（listedFiles）。
-func (e *env) pinnedSessions() map[string]bool {
-	return e.reconcileAgyMarks(e.pinned, readMarks(e.pinned), func(a agystore.Annotation) bool { return a.Pinned })
-}
-
-// reconcileAgyMarks 清理 agy 会话已过期的本地标记：原生侧取消归档/置顶后，annotations/<id>.pbtxt 中不再为真，
-// 同步从内存和本地标记文件里移除，避免被 Zeta 的旧标记永久覆盖。
-func (e *env) reconcileAgyMarks(path string, marks map[string]bool, active func(agystore.Annotation) bool) map[string]bool {
-	var stale []string
-	for id := range marks {
-		if !agystore.IsSessionID(id) || !agystore.HasSessionData(e.agy, id) {
-			continue
-		}
-		if !active(agystore.ReadAnnotation(e.agy, id)) {
-			delete(marks, id)
-			stale = append(stale, id)
-		}
-	}
-	if len(stale) > 0 {
-		_ = markSessions(e, path, stale, false)
-	}
-	return marks
-}
+func (e *env) pinnedSessions() map[string]bool { return readMarks(e.pinned) }
 
 // readMarks 读一份标记文件（归档、置顶）里的会话 id（readMarkLines）。读不了时是空的。
 func readMarks(path string) map[string]bool {
@@ -490,28 +471,38 @@ func cmdArchive(e *env, o *emitter, sessions []string, on bool) error {
 
 // archiveSessions 把这些会话记成归档（on）或取消归档（markSessions）。zeta-helper archive 和核心的 sessions.archive 都用它。
 func archiveSessions(e *env, sessions []string, on bool) error {
-	if err := markSessions(e, e.archive, sessions, on); err != nil {
-		return err
-	}
+	var local []string
 	for _, id := range sessions {
 		if agystore.IsSessionID(id) && agystore.HasSessionData(e.agy, id) {
-			_ = agystore.SetAnnotationArchived(e.agy, id, on)
+			if err := agystore.SetAnnotationArchived(e.agy, id, on); err != nil {
+				return err
+			}
+			continue
 		}
+		local = append(local, id)
 	}
-	return nil
+	if len(local) == 0 {
+		return nil
+	}
+	return markSessions(e, e.archive, local, on)
 }
 
 // pinSessions 把这些会话置顶（on）或取消置顶（markSessions）。核心的 sessions.pin 用它。
 func pinSessions(e *env, sessions []string, on bool) error {
-	if err := markSessions(e, e.pinned, sessions, on); err != nil {
-		return err
-	}
+	var local []string
 	for _, id := range sessions {
 		if agystore.IsSessionID(id) && agystore.HasSessionData(e.agy, id) {
-			_ = agystore.SetAnnotationPinned(e.agy, id, on)
+			if err := agystore.SetAnnotationPinned(e.agy, id, on); err != nil {
+				return err
+			}
+			continue
 		}
+		local = append(local, id)
 	}
-	return nil
+	if len(local) == 0 {
+		return nil
+	}
+	return markSessions(e, e.pinned, local, on)
 }
 
 // markSessions 在标记文件 path（归档、置顶）里记上（on）或去掉这些会话（editMarks）。

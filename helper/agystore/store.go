@@ -581,60 +581,84 @@ func updateSQLiteTitle(agyDir, id, title string) {
 		"UPDATE conversation_summaries SET title = '"+escaped+"' WHERE conversation_id = '"+idEsc+"';")
 }
 
-// Delete 删除一个 agy 会话的本地记录（brain/<id>、conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock 及摘要行）。
+// Delete 删除一个 agy 会话的本地记录（brain/<id>、conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock 及摘要行），
+// 并级联清理其所有子代理子树。
 func Delete(agyDir, id string) (hadBrain bool, err error) {
 	if !IsSessionID(id) {
 		return false, nil
 	}
-	brainDir := filepath.Join(agyDir, "brain", id)
-	if st, statErr := os.Lstat(brainDir); statErr == nil && st.IsDir() {
-		hadBrain = true
-		_ = os.RemoveAll(brainDir)
-	}
-	_ = os.Remove(AnnotationPath(agyDir, id))
-	_ = os.Remove(filepath.Join(agyDir, "presence", id+".lock"))
-	convBase := filepath.Join(agyDir, "conversations", id)
-	for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
-		p := convBase + suffix
-		if st, statErr := os.Lstat(p); statErr == nil && st.IsDir() {
-			_ = os.RemoveAll(p)
-		} else {
-			_ = os.Remove(p)
+	rows := readDBRows(agyDir)
+	childrenByParent := make(map[string][]string)
+	for cid, row := range rows {
+		if row.ParentID != "" && cid != row.ParentID {
+			childrenByParent[row.ParentID] = append(childrenByParent[row.ParentID], cid)
 		}
 	}
-	deleteSQLiteSummary(agyDir, id)
-	for _, childID := range childSessionIDs(agyDir, id) {
-		_, _ = Delete(agyDir, childID)
+	visited := map[string]bool{id: true}
+	allIDs := []string{id}
+	for i := 0; i < len(allIDs); i++ {
+		for _, child := range childrenByParent[allIDs[i]] {
+			if IsSessionID(child) && !visited[child] {
+				visited[child] = true
+				allIDs = append(allIDs, child)
+			}
+		}
 	}
+	for _, curID := range allIDs {
+		brainDir := filepath.Join(agyDir, "brain", curID)
+		if st, statErr := os.Lstat(brainDir); statErr == nil && st.IsDir() {
+			if curID == id {
+				hadBrain = true
+			}
+			_ = os.RemoveAll(brainDir)
+		}
+		_ = os.Remove(AnnotationPath(agyDir, curID))
+		_ = os.Remove(filepath.Join(agyDir, "presence", curID+".lock"))
+		convBase := filepath.Join(agyDir, "conversations", curID)
+		for _, suffix := range []string{".db", ".db-wal", ".db-shm", ".pb", ".lock"} {
+			p := convBase + suffix
+			if st, statErr := os.Lstat(p); statErr == nil && st.IsDir() {
+				_ = os.RemoveAll(p)
+			} else {
+				_ = os.Remove(p)
+			}
+		}
+	}
+	deleteSQLiteSummaries(agyDir, allIDs)
 	invalidateDBCache(agyDir)
 	return hadBrain, nil
 }
 
-func childSessionIDs(agyDir, parentID string) []string {
-	rows := querySQLiteSummaries(filepath.Join(agyDir, "conversation_summaries.db"))
-	var children []string
-	for id, row := range rows {
-		if row.ParentID == parentID && id != parentID {
-			children = append(children, id)
-		}
-	}
-	return children
-}
-
 // IsSubagentSession 报告 id 是否是某个父会话的子代理会话。
 func IsSubagentSession(agyDir, id string) bool {
-	rows := querySQLiteSummaries(filepath.Join(agyDir, "conversation_summaries.db"))
-	row, ok := rows[id]
+	row, ok := readDBRows(agyDir)[id]
 	return ok && row.ParentID != ""
 }
 
-func deleteSQLiteSummary(agyDir, id string) {
-	idEsc := strings.ReplaceAll(id, "'", "''")
-	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
-	sql := "DELETE FROM conversation_summaries WHERE conversation_id = '" + idEsc + "';\n" +
-		"DELETE FROM conversations_fts WHERE conversation_id = '" + idEsc + "';\n" +
-		"DELETE FROM conversation_parents WHERE conversation_id = '" + idEsc + "';"
-	execSQLite(dbPath, sql)
+// SubagentSessionIDs 返回 agyDir 下所有子代理会话的 id 集合。
+func SubagentSessionIDs(agyDir string) map[string]bool {
+	rows := readDBRows(agyDir)
+	ids := make(map[string]bool)
+	for id, row := range rows {
+		if row.ParentID != "" {
+			ids[id] = true
+		}
+	}
+	return ids
+}
+
+func deleteSQLiteSummaries(agyDir string, ids []string) {
+	if len(ids) == 0 {
+		return
+	}
+	var b strings.Builder
+	for _, id := range ids {
+		idEsc := strings.ReplaceAll(id, "'", "''")
+		b.WriteString("DELETE FROM conversation_summaries WHERE conversation_id = '" + idEsc + "';\n")
+		b.WriteString("DELETE FROM conversations_fts WHERE conversation_id = '" + idEsc + "';\n")
+		b.WriteString("DELETE FROM conversation_parents WHERE conversation_id = '" + idEsc + "';\n")
+	}
+	execSQLite(filepath.Join(agyDir, "conversation_summaries.db"), b.String())
 }
 
 // SearchTranscript 在一份 agy transcript.jsonl 里按小写关键词 needle 搜索第一处用户或模型发言命中；

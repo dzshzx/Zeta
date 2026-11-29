@@ -117,12 +117,6 @@ func (st *Store) setAgyDefaultEffort(level string) (Defaults, error) {
 	return st.editDefaults(func(s *object) error {
 		raw := nonBlank(s, "model")
 		cat := st.AgyCatalog()
-		if raw == "" || len(cat.Models) == 0 {
-			if level == "" {
-				return nil
-			}
-			return locales.Err("errAgyConfigUnsupported")
-		}
 		baseID, _, known := cat.ResolveSetting(raw)
 		if !known || baseID == "" {
 			if level == "" {

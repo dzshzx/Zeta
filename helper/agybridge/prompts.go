@@ -192,11 +192,10 @@ func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.Raw
 	}
 	optID := matchAnswerOption(pp.options, updatedInput)
 	if optID == "" {
-		optID = pickPermOption(pp.options, "allow_once", "allow_always")
 		if hasAllowAlways {
-			if always := pickPermOption(pp.options, "allow_always"); always != "" {
-				optID = always
-			}
+			optID = pickPermOption(pp.options, "allow_always", "allow_once")
+		} else {
+			optID = pickPermOption(pp.options, "allow_once", "allow_always")
 		}
 	}
 	if optID == "" && len(pp.options) > 0 {
@@ -268,10 +267,12 @@ func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {
 	return ""
 }
 
-func findPermOption(opts []acpPermOpt, kind string) *acpPermOpt {
-	for i := range opts {
-		if opts[i].Kind == kind {
-			return &opts[i]
+func findPermOption(opts []acpPermOpt, kinds ...string) *acpPermOpt {
+	for _, want := range kinds {
+		for i := range opts {
+			if opts[i].Kind == want && opts[i].OptionID != "" {
+				return &opts[i]
+			}
 		}
 	}
 	return nil
@@ -322,12 +323,8 @@ func (b *bridge) pendingPermissionSnapshot() []json.RawMessage {
 }
 
 func pickPermOption(opts []acpPermOpt, kinds ...string) string {
-	for _, want := range kinds {
-		for _, o := range opts {
-			if o.Kind == want && o.OptionID != "" {
-				return o.OptionID
-			}
-		}
+	if opt := findPermOption(opts, kinds...); opt != nil {
+		return opt.OptionID
 	}
 	return ""
 }
