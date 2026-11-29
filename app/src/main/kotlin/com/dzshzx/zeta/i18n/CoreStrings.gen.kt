@@ -2365,4 +2365,445 @@ object CoreStrings {
      * Antigravity Sidecar 管理出错：ID 为空。
      */
     fun cfgSidecarIDEmpty(): String = catalog.say("cfgSidecarIDEmpty")
+
+    /**
+     * 「执行命令」
+     *
+     * 工具步骤的标题：执行命令行但既没有说明也没有命令时。
+     */
+    fun chatToolRunCommand(): String = catalog.say("chatToolRunCommand")
+
+    /**
+     * 「读取 {name}」
+     *
+     * 工具步骤的标题：读取文件或目录，name 是文件名或目录名。
+     */
+    fun chatToolRead(name: String): String = catalog.say("chatToolRead", mapOf("name" to name))
+
+    /**
+     * 「写入 {name}」
+     *
+     * 工具步骤的标题：写入文件，name 是文件名。
+     */
+    fun chatToolWrite(name: String): String = catalog.say("chatToolWrite", mapOf("name" to name))
+
+    /**
+     * 「编辑 {name}」
+     *
+     * 工具步骤的标题：编辑文件，name 是文件名。
+     */
+    fun chatToolEdit(name: String): String = catalog.say("chatToolEdit", mapOf("name" to name))
+
+    /**
+     * 「搜索 {pattern}」
+     *
+     * 工具步骤的标题：按内容搜索，pattern 是搜索词。
+     */
+    fun chatToolGrep(pattern: String): String = catalog.say("chatToolGrep", mapOf("pattern" to pattern))
+
+    /**
+     * 「查找文件 {pattern}」
+     *
+     * 工具步骤的标题：按文件名查找，pattern 是通配模式或目录名。
+     */
+    fun chatToolGlob(pattern: String): String = catalog.say("chatToolGlob", mapOf("pattern" to pattern))
+
+    /**
+     * 「搜索网页：{query}」
+     *
+     * 工具步骤的标题：搜索网页，query 是搜索词。
+     */
+    fun chatToolWebSearch(query: String): String = catalog.say("chatToolWebSearch", mapOf("query" to query))
+
+    /**
+     * 「读取网页 {host}」
+     *
+     * 工具步骤的标题：抓取网页，host 是主机名。
+     */
+    fun chatToolWebFetch(host: String): String = catalog.say("chatToolWebFetch", mapOf("host" to host))
+
+    /**
+     * 「子代理：{task}」
+     *
+     * 工具步骤的标题：委派或管理子代理，task 是任务简述。
+     */
+    fun chatToolAgent(task: String): String = catalog.say("chatToolAgent", mapOf("task" to task))
+
+    /**
+     * 「向你提问」
+     *
+     * 工具步骤的标题：模型向用户发起选择题提问。
+     */
+    fun chatToolAsk(): String = catalog.say("chatToolAsk")
+
+    /**
+     * 「提交计划」
+     *
+     * 工具步骤的标题：退出计划模式并提交计划。
+     */
+    fun chatToolPlan(): String = catalog.say("chatToolPlan")
+
+    /**
+     * 「技能 {name}」
+     *
+     * 工具步骤的标题：调用技能，name 是技能名。
+     */
+    fun chatToolSkill(name: String): String = catalog.say("chatToolSkill", mapOf("name" to name))
+
+    /**
+     * 「工具」
+     *
+     * 工具步骤的兜底标题：没有名字的工具。
+     */
+    fun chatToolGeneric(): String = catalog.say("chatToolGeneric")
+
+    /**
+     * 「手机 · {tool}」
+     *
+     * 工具步骤的兜底标题：手机工具，tool 是去掉前缀后的工具名。
+     */
+    fun chatToolPhone(tool: String): String = catalog.say("chatToolPhone", mapOf("tool" to tool))
+
+    /**
+     * 「手机 · 命令行」
+     *
+     * 工具步骤的兜底标题：在手机上执行 shell 命令。
+     */
+    fun chatToolPhoneShell(): String = catalog.say("chatToolPhoneShell")
+
+    /**
+     * 「更新步骤清单」
+     *
+     * 工具步骤的标题：更新步骤进度清单（未知项数）。
+     */
+    fun chatToolUpdateSteps(): String = catalog.say("chatToolUpdateSteps")
+
+    /**
+     * 「更新步骤清单（{count} 项）」
+     *
+     * 工具步骤的标题：更新步骤进度清单，count 是项数。
+     */
+    fun chatToolUpdateStepsCount(count: Int): String = catalog.say("chatToolUpdateStepsCount", mapOf("count" to count))
+
+    /**
+     * 「管理后台任务」
+     *
+     * 工具步骤的标题：管理后台任务（无具体动作）。
+     */
+    fun chatToolManageTask(): String = catalog.say("chatToolManageTask")
+
+    /**
+     * 「后台任务：{action}」
+     *
+     * 工具步骤的标题：管理后台任务，action 是动作和任务标识。
+     */
+    fun chatToolManageTaskAction(action: String): String = catalog.say("chatToolManageTaskAction", mapOf("action" to action))
+
+    /**
+     * 「协同代理」
+     *
+     * 工具步骤的标题：Antigravity 协同代理工具。
+     */
+    fun chatToolSwarm(): String = catalog.say("chatToolSwarm")
+
+    /**
+     * 「定时提醒」
+     *
+     * 工具步骤的标题：定时或周期提醒工具。
+     */
+    fun chatToolSchedule(): String = catalog.say("chatToolSchedule")
+
+    /**
+     * 「发送代理消息」
+     *
+     * 工具步骤的标题：向其他代理发送消息。
+     */
+    fun chatToolSendMessage(): String = catalog.say("chatToolSendMessage")
+
+    /**
+     * 「运行工作流」
+     *
+     * 工具步骤的标题：运行编排多个代理的工作流。
+     */
+    fun chatToolWorkflow(): String = catalog.say("chatToolWorkflow")
+
+    /**
+     * 「MCP 资源」
+     *
+     * 工具步骤的标题：列出或读取 MCP 资源。
+     */
+    fun chatToolMcpResource(): String = catalog.say("chatToolMcpResource")
+
+    /**
+     * 「新建任务：{subject}」
+     *
+     * 工具步骤的标题：新建任务清单项，subject 是标题。
+     */
+    fun chatTodoCreate(subject: String): String = catalog.say("chatTodoCreate", mapOf("subject" to subject))
+
+    /**
+     * 「开始任务 #{id}」
+     *
+     * 工具步骤的标题：把任务清单项标记为进行中，id 是编号。
+     */
+    fun chatTodoStart(id: String): String = catalog.say("chatTodoStart", mapOf("id" to id))
+
+    /**
+     * 「完成任务 #{id}」
+     *
+     * 工具步骤的标题：把任务清单项标记为已完成，id 是编号。
+     */
+    fun chatTodoComplete(id: String): String = catalog.say("chatTodoComplete", mapOf("id" to id))
+
+    /**
+     * 「删除任务 #{id}」
+     *
+     * 工具步骤的标题：删除任务清单项，id 是编号。
+     */
+    fun chatTodoDelete(id: String): String = catalog.say("chatTodoDelete", mapOf("id" to id))
+
+    /**
+     * 「更新任务 #{id}」
+     *
+     * 工具步骤的标题：更新任务清单项，id 是编号。
+     */
+    fun chatTodoUpdate(id: String): String = catalog.say("chatTodoUpdate", mapOf("id" to id))
+
+    /**
+     * 「查看任务清单」
+     *
+     * 工具步骤的标题：查看全部任务清单项。
+     */
+    fun chatTodoListTool(): String = catalog.say("chatTodoListTool")
+
+    /**
+     * 「查看任务 #{id}」
+     *
+     * 工具步骤的标题：查看单个任务清单项，id 是编号。
+     */
+    fun chatTodoGet(id: String): String = catalog.say("chatTodoGet", mapOf("id" to id))
+
+    /**
+     * 「更新任务清单」
+     *
+     * 工具步骤的标题：整份更新任务清单。
+     */
+    fun chatTodoWrite(): String = catalog.say("chatTodoWrite")
+
+    /**
+     * 「更新任务清单（{count} 项）」
+     *
+     * 工具步骤的标题：整份更新任务清单，count 是项数。
+     */
+    fun chatTodoWriteCount(count: Int): String = catalog.say("chatTodoWriteCount", mapOf("count" to count))
+
+    /**
+     * 「新文件」
+     *
+     * 文件改动卡片的标签：新建的文件。
+     */
+    fun diffNewFile(): String = catalog.say("diffNewFile")
+
+    /**
+     * 「整份重写」
+     *
+     * 文件改动卡片的标签：整份覆盖已有文件。
+     */
+    fun diffRewritten(): String = catalog.say("diffRewritten")
+
+    /**
+     * 「全部替换」
+     *
+     * 文件改动卡片的标签：Edit 启用了 replace_all。
+     */
+    fun diffReplaceAll(): String = catalog.say("diffReplaceAll")
+
+    /**
+     * 「后台命令」
+     *
+     * 后台任务的种类：后台执行的 shell 命令。
+     */
+    fun tasksKindCommand(): String = catalog.say("tasksKindCommand")
+
+    /**
+     * 「监视器」
+     *
+     * 后台任务的种类：Monitor 发起的监视任务。
+     */
+    fun tasksKindMonitor(): String = catalog.say("tasksKindMonitor")
+
+    /**
+     * 「子代理」
+     *
+     * 后台任务的种类：后台子代理。
+     */
+    fun tasksKindAgent(): String = catalog.say("tasksKindAgent")
+
+    /**
+     * 「子代理 · {type}」
+     *
+     * 后台任务的种类：带类型名的后台子代理。
+     */
+    fun tasksKindAgentType(type: String): String = catalog.say("tasksKindAgentType", mapOf("type" to type))
+
+    /**
+     * 「后台任务」
+     *
+     * 后台任务的种类：其他未分类的后台任务。
+     */
+    fun tasksKindOther(): String = catalog.say("tasksKindOther")
+
+    /**
+     * 「正在停止」
+     *
+     * 后台任务的状态：用户已发出停止请求，正在等待结束。
+     */
+    fun tasksStopping(): String = catalog.say("tasksStopping")
+
+    /**
+     * 「运行中」
+     *
+     * 后台任务的状态：正在运行。
+     */
+    fun tasksStateRunning(): String = catalog.say("tasksStateRunning")
+
+    /**
+     * 「已完成」
+     *
+     * 后台任务的状态：正常完成。
+     */
+    fun tasksStateCompleted(): String = catalog.say("tasksStateCompleted")
+
+    /**
+     * 「失败」
+     *
+     * 后台任务的状态：执行失败。
+     */
+    fun tasksStateFailed(): String = catalog.say("tasksStateFailed")
+
+    /**
+     * 「已停止」
+     *
+     * 后台任务的状态：被用户停止或终止。
+     */
+    fun tasksStateStopped(): String = catalog.say("tasksStateStopped")
+
+    /**
+     * 「已结束」
+     *
+     * 后台任务的状态：已退出但无明确结局。
+     */
+    fun tasksStateEnded(): String = catalog.say("tasksStateEnded")
+
+    /**
+     * 「正在停止 · 已运行 {time}」
+     *
+     * 后台任务列表摘要行后半段：正在停止并附带已运行时长。
+     */
+    fun tasksSummaryStopping(time: String): String = catalog.say("tasksSummaryStopping", mapOf("time" to time))
+
+    /**
+     * 「已运行 {time}」
+     *
+     * 后台任务列表摘要行后半段：运行中并附带已运行时长。
+     */
+    fun tasksSummaryRunning(time: String): String = catalog.say("tasksSummaryRunning", mapOf("time" to time))
+
+    /**
+     * 「{state} · 用时 {time}」
+     *
+     * 后台任务列表摘要行后半段：已结束，含状态和总耗时。
+     */
+    fun tasksSummaryEnded(state: String, time: String): String = catalog.say("tasksSummaryEnded", mapOf("state" to state, "time" to time))
+
+    /**
+     * 「等待确认」
+     *
+     * 后台对话一行的状态：正在等待用户确认。
+     */
+    fun tasksConvWaiting(): String = catalog.say("tasksConvWaiting")
+
+    /**
+     * 「正在回答」
+     *
+     * 后台对话一行的状态：模型正在回答。
+     */
+    fun tasksConvAnswering(): String = catalog.say("tasksConvAnswering")
+
+    /**
+     * 「{count} 个后台任务运行中」
+     *
+     * 后台对话一行的状态：对话空闲但有后台任务在运行。
+     */
+    fun tasksConvTasks(count: Int): String = catalog.say("tasksConvTasks", mapOf("count" to count))
+
+    /**
+     * 「已结束，稍后收起」
+     *
+     * 后台对话一行的状态：所有活动已结束，即将收起。
+     */
+    fun tasksConvIdle(): String = catalog.say("tasksConvIdle")
+
+    /**
+     * 「定时任务「{name}」 · {state}」
+     *
+     * 后台对话一行的状态：由定时任务启动的后台对话。
+     */
+    fun tasksConvSchedule(name: String, state: String): String = catalog.say("tasksConvSchedule", mapOf("name" to name, "state" to state))
+
+    /**
+     * 「输出」
+     *
+     * 后台任务输出区标题：无字节数时。
+     */
+    fun tasksOutput(): String = catalog.say("tasksOutput")
+
+    /**
+     * 「输出 · {size}」
+     *
+     * 后台任务输出区标题：未截断，带总大小。
+     */
+    fun tasksOutputSize(size: String): String = catalog.say("tasksOutputSize", mapOf("size" to size))
+
+    /**
+     * 「输出 · 共 {size}，只显示最后 8 KB」
+     *
+     * 后台任务输出区标题：已截断，只显示最后 8 KB。
+     */
+    fun tasksOutputTruncated(size: String): String = catalog.say("tasksOutputTruncated", mapOf("size" to size))
+
+    /**
+     * 「{title} 子代理停止后，主对话会收到通知并继续处理。」
+     *
+     * 停止后台子代理确认框的说明文字。
+     */
+    fun tasksStopAgentNote(title: String): String = catalog.say("tasksStopAgentNote", mapOf("title" to title))
+
+    /**
+     * 「{count} 次」
+     *
+     * 后台子代理详情里工具调用次数的格式化显示。
+     */
+    fun tasksToolUsesCount(count: Int): String = catalog.say("tasksToolUsesCount", mapOf("count" to count))
+
+    /**
+     * 「{count} 个对话」
+     *
+     * 侧栏后台任务入口汇总：后台对话数。
+     */
+    fun tasksEntryConversations(count: Int): String = catalog.say("tasksEntryConversations", mapOf("count" to count))
+
+    /**
+     * 「{count} 个任务运行中」
+     *
+     * 侧栏后台任务入口汇总：运行中的后台任务数。
+     */
+    fun tasksEntryRunning(count: Int): String = catalog.say("tasksEntryRunning", mapOf("count" to count))
+
+    /**
+     * 「{count} 个任务已结束」
+     *
+     * 侧栏后台任务入口汇总：已结束的后台任务数。
+     */
+    fun tasksEntryFinished(count: Int): String = catalog.say("tasksEntryFinished", mapOf("count" to count))
 }

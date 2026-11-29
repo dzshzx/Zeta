@@ -40,3 +40,32 @@ func FormatElapsedIn(lang string, ms int64) string {
 	}
 	return locales.M("elapsedSeconds", "s", strconv.FormatInt(s, 10)).In(lang)
 }
+
+// FormatBytes 把字节数格式化为易读大小，按 1000 进位并保留三位有效数字（999 B、1.5 KB、12.3 MB、200 MB）。
+func FormatBytes(n int64) string {
+	if n < 0 {
+		n = 0
+	}
+	if n < 1000 {
+		return strconv.FormatInt(n, 10) + " B"
+	}
+	units := []string{"KB", "MB", "GB", "TB"}
+	value, unit := float64(n)/1000, 0
+	for value >= 999.5 && unit < len(units)-1 {
+		value /= 1000
+		unit++
+	}
+	var text string
+	switch {
+	case value >= 100:
+		text = fmt.Sprintf("%.0f", value)
+	case value >= 10:
+		text = fmt.Sprintf("%.1f", value)
+	default:
+		text = fmt.Sprintf("%.2f", value)
+	}
+	if strings.Contains(text, ".") {
+		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	}
+	return text + " " + units[unit]
+}

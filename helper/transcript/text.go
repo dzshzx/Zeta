@@ -157,41 +157,7 @@ func attachedHeader(line string) (string, bool) {
 
 // parsePatch 读改文件的工具的结构化结果：Created 是 Write 新建了文件，Hunks 来自 structuredPatch。不是改文件的工具时为 nil。
 func parsePatch(result *ToolUseResult) *Patch {
-	if result == nil || result.StructuredPatch == nil {
-		return nil
-	}
-	p := &Patch{Created: result.Type == "create", Hunks: []Hunk{}}
-	for _, raw := range result.StructuredPatch {
-		var h patchHunk
-		if json.Unmarshal(raw, &h) != nil || h.OldStart == nil || h.NewStart == nil {
-			continue
-		}
-		old, cur := *h.OldStart, *h.NewStart
-		var lines []DiffLine
-		for _, raw := range h.Lines {
-			if raw == "" {
-				continue
-			}
-			text := raw[1:]
-			switch raw[0] {
-			case '+':
-				lines = append(lines, DiffLine{Kind: "added", Text: text, New: cur})
-				cur++
-			case '-':
-				lines = append(lines, DiffLine{Kind: "removed", Text: text, Old: old})
-				old++
-			case ' ':
-				lines = append(lines, DiffLine{Kind: "context", Text: text, Old: old, New: cur})
-				old++
-				cur++
-			}
-			// 别的（"\ No newline at end of file" 之类的说明行）不要
-		}
-		if len(lines) > 0 {
-			p.Hunks = append(p.Hunks, Hunk{Lines: lines})
-		}
-	}
-	return p
+	return ParsePatch(result)
 }
 
 // imageSuffixes 是附件里当作图片文件的扩展名（同客户端认图片的那份）。
