@@ -37,7 +37,7 @@ type Skills struct {
 	Synced []SyncedSkill `json:"synced"`
 }
 
-func (s *Store) skillsRoot() string { return s.activeSpec().skillsDir(s.Home()) }
+func (s *Store) skillsRoot() string { return s.spec.skillsDir(s.Home()) }
 
 // Skills 读 Skills 页。
 func (s *Store) Skills() Skills { return s.SkillsIn("") }

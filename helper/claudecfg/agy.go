@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -17,7 +18,7 @@ import (
 //   - 工作区定制：<cwd>/AGENTS.md、<cwd>/GEMINI.md、<cwd>/.agents/{rules,skills}
 
 func agySettingsPath(home string) string {
-	return resolve(home, ".gemini/antigravity-cli/settings.json")
+	return filepath.Join(agystore.Dir(home), "settings.json")
 }
 
 func agyConfigDir(home string) string {

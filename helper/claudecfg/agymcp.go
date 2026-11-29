@@ -22,26 +22,21 @@ func (s *Store) scanAgyMcp(cwd string) ([]mcpEntry, error) {
 	}
 	found := appendAgyMcpFromBytes(nil, userBytes, "user")
 
-	disabled := s.agyDisabledPlugins()
-	userPlugins, _ := filepath.Glob(agyConfigDir(s.Home()) + "/plugins/*/mcp_config.json")
-	slices.Sort(userPlugins)
-	for _, p := range userPlugins {
-		if disabled[filepath.Base(filepath.Dir(p))] {
-			continue
-		}
-		if data, _, ok := readHead(p, 2<<20); ok {
-			found = appendAgyMcpFromBytes(found, data, "plugin")
-		}
-	}
-
-	wsRoot := agyWorkspaceRoot(cwd, s.Home())
-	pluginConfigs, _ := filepath.Glob(wsRoot + "/.agents/plugins/*/mcp_config.json")
-	slices.Sort(pluginConfigs)
-	for _, p := range pluginConfigs {
-		if data, _, ok := readHead(p, 2<<20); ok {
-			found = appendAgyMcpFromBytes(found, data, "plugin")
+	// 用户级插件按停用名单跳过；工作区插件不受名单管。
+	addPlugins := func(glob string, skip map[string]bool) {
+		paths, _ := filepath.Glob(glob)
+		slices.Sort(paths)
+		for _, p := range paths {
+			if skip[filepath.Base(filepath.Dir(p))] {
+				continue
+			}
+			if data, _, ok := readHead(p, 2<<20); ok {
+				found = appendAgyMcpFromBytes(found, data, "plugin")
+			}
 		}
 	}
+	addPlugins(agyConfigDir(s.Home())+"/plugins/*/mcp_config.json", s.agyDisabledPlugins())
+	addPlugins(agyWorkspaceRoot(cwd, s.Home())+"/.agents/plugins/*/mcp_config.json", nil)
 	return found, nil
 }
 
@@ -177,12 +172,7 @@ func parseAgyMcpList(output string, entries []mcpEntry) McpStatus {
 		}
 	}
 	for _, e := range entries {
-		key := McpStatusKey(e.scope, e.name)
-		state := byName[e.name]
-		if state == "" {
-			state = "unknown"
-		}
-		st.Servers[key] = McpState{State: state}
+		st.Servers[McpStatusKey(e.scope, e.name)] = McpState{State: cmp.Or(byName[e.name], "unknown")}
 	}
 	return st
 }

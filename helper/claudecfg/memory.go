@@ -256,7 +256,7 @@ func (s *Store) DeleteMemory(path string) error {
 		return err
 	}
 	name := baseName(path)
-	if s.activeSpec().protectedMemory(s.Home(), path, name) {
+	if s.spec.protectedMemory(s.Home(), path, name) {
 		return locales.Err("cfgCantDelete")
 	}
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

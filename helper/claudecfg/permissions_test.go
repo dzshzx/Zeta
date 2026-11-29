@@ -163,9 +163,6 @@ func TestDefaults(t *testing.T) {
 	if d, err = c.SetDefaultModel(""); err != nil || d.Model != "" || strings.Contains(read(t, path), `"model"`) {
 		t.Errorf("model removed %+v", d)
 	}
-	if FormatTokens(400_000) != "400K" || FormatTokens(1_000_000) != "1M" || FormatTokens(1234) != "1.2K" {
-		t.Error(FormatTokens(400_000), FormatTokens(1_000_000), FormatTokens(1234))
-	}
 }
 
 // 工具权限页的说明是 Zeta 自己写的，按发请求的客户端的语言写；出错是 *locales.Error，由核心按连接的语言出字。

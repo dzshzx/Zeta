@@ -205,7 +205,7 @@ func cmdDesk(e *env, w io.Writer, id, cwd string) error {
 			continue
 		}
 		signal.Notify(interrupts, syscall.SIGINT)
-		if e.isAgyDeskSession(id) {
+		if isAgy { // 和上面提示里给的命令用同一个判断
 			runAgyResume(w, e.home, id, cwd)
 		} else {
 			runResume(w, id, cwd, accounts.Settings(e.home))
