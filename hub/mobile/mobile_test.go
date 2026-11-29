@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -123,5 +124,30 @@ func TestBadCalls(t *testing.T) {
 	}
 	if why := failure(c, "interrupt", ""); why != locales.MobileChatNotOpen() {
 		t.Errorf("没有对话时停止：%q", why)
+	}
+}
+
+// await 不白等：start 里 panic 答那次 panic；等结果时核心关了、关了以后再调，都答 errClosed。
+func TestAwaitReturnsWhenTheCoreIsGone(t *testing.T) {
+	c, _ := newCore(t)
+	if _, err := c.await(func(done func(error)) { done(nil) }); err != nil {
+		t.Fatalf("成了的：%v", err)
+	}
+	if _, err := c.await(func(func(error)) { panic("坏了") }); err == nil || !strings.Contains(err.Error(), "坏了") {
+		t.Fatalf("start 里 panic：%v", err)
+	}
+	started := make(chan struct{})
+	result := make(chan error, 1)
+	go func() {
+		_, err := c.await(func(func(error)) { close(started) })
+		result <- err
+	}()
+	<-started
+	c.Close()
+	if err := <-result; !errors.Is(err, errClosed) {
+		t.Fatalf("等结果时核心关了：%v", err)
+	}
+	if _, err := c.await(func(done func(error)) { done(nil) }); !errors.Is(err, errClosed) {
+		t.Fatalf("核心关了以后：%v", err)
 	}
 }
