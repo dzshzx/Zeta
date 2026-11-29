@@ -105,6 +105,14 @@ class ZetaHubClient(
     private val syncedSeq = AtomicLong(0L)
     private val latestChangedSeq = AtomicLong(0L)
     private val deltaScheduled = AtomicBoolean(false)
+
+    /**
+     * 增量线程发出去的拉取次数和已经派发完的次数（拉不到的也算完）。中枢答增量和发事件不在同一个 goroutine 上写管道，事件那行可能先到、
+     * 带的却是之后的状态；事件交出去之前先等读到它那一刻已经发出的拉取都派发完（[awaitDeltaPulls]），收的一方看到的先后才和中枢一致。
+     */
+    private val deltaPullsStarted = AtomicLong(0L)
+    private val deltaPullsDone = AtomicLong(0L)
+    private val deltaPullLock = Object()
     private val hasInitialized = AtomicBoolean(false)
     private val needsRecovery = AtomicBoolean(false)
     private val recoveryScheduled = AtomicBoolean(false)
@@ -551,47 +559,112 @@ class ZetaHubClient(
             .onFailure { deltaScheduled.set(false) }
     }
 
+    /**
+     * 拉增量直到对齐最新的 changed。拉不到（出错、答的格式不对、序号没往前走）时这一轮到此为止，等下一次 changed 再拉，不立刻重排：中枢那边一直答不对时重排会一圈圈空转。
+     */
     private fun drainDeltaSync() {
+        var stalled = false
         try {
             while (!closed.get() && latestChangedSeq.get() > syncedSeq.get()) {
                 val active = currentChild() ?: return
                 val since = syncedSeq.get()
-                val id = ids.incrementAndGet()
-                val reply =
-                    runCatching {
-                        active.request(
-                            id,
-                            ZetaHubProtocol.encodeCall(
-                                id,
-                                "state.delta",
-                                buildJsonObject { put("since", since) },
-                            ),
-                            DEFAULT_CALL_TIMEOUT_MS,
-                        )
+                deltaPullsStarted.incrementAndGet()
+                try {
+                    val delta = fetchDelta(active, since)
+                    if (delta == null) {
+                        stalled = true
+                        return
                     }
-                        .getOrNull() ?: return
-                val deltaObj =
-                    runCatching { extractCallResult(reply).jsonObject }.getOrNull() ?: return
-                val delta = resolveFullDeltaIfNeeded(active, ZetaHubProtocol.decodeDelta(deltaObj))
-                advanceSyncedSeq(delta.seq)
-                dispatchDelta(delta)
-                if (delta.seq <= since) return
+                    advanceSyncedSeq(delta.seq)
+                    dispatchDelta(delta)
+                    if (delta.seq <= since) {
+                        stalled = true
+                        return
+                    }
+                } finally {
+                    markDeltaPullDone()
+                }
             }
         } finally {
             deltaScheduled.set(false)
             if (
-                !closed.get() && latestChangedSeq.get() > syncedSeq.get() && currentChild() != null
+                !stalled &&
+                    !closed.get() &&
+                    latestChangedSeq.get() > syncedSeq.get() &&
+                    currentChild() != null
             ) {
                 scheduleDeltaSync()
             }
         }
     }
 
+    /** 拉一次 [since] 以来的增量；拉不成或答的格式不对时记一条诊断日志，改取一次整份快照；快照也拿不到时是 null。 */
+    private fun fetchDelta(active: Child, since: Long): HubDelta? {
+        val id = ids.incrementAndGet()
+        val params = buildJsonObject { put("since", since) }
+        val obj = runCatching {
+            val reply =
+                active.request(
+                    id,
+                    ZetaHubProtocol.encodeCall(id, "state.delta", params),
+                    DEFAULT_CALL_TIMEOUT_MS,
+                )
+            extractCallResult(reply).jsonObject
+        }
+            .getOrElse { err ->
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "拉取 zeta-hub 状态增量没成，改取整份：${err.message ?: err.javaClass.simpleName}",
+                )
+                return snapshotDelta(active, since)
+            }
+        return resolveFullDeltaIfNeeded(active, ZetaHubProtocol.decodeDelta(obj))
+    }
+
+    private fun snapshotDelta(active: Child, since: Long): HubDelta? = runCatching {
+        fetchSnapshot(active)
+    }
+        .map { snap ->
+            HubDelta(snap.long("seq") ?: 0L, since, full = true, state = snap, raw = snap)
+        }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "拉取 zeta-hub 整份状态也没成，等下一次变化再拉：${err.message ?: err.javaClass.simpleName}",
+            )
+        }
+        .getOrNull()
+
     private fun resolveFullDeltaIfNeeded(active: Child, delta: HubDelta): HubDelta {
         if (!delta.full || delta.state != null) return delta
         val snapshot = runCatching { fetchSnapshot(active) }.getOrNull() ?: return delta
         val seq = snapshot.long("seq") ?: delta.seq
         return delta.copy(seq = seq, state = snapshot)
+    }
+
+    private fun markDeltaPullDone() {
+        synchronized(deltaPullLock) {
+            deltaPullsDone.incrementAndGet()
+            deltaPullLock.notifyAll()
+        }
+    }
+
+    /** 等到第 [pulls] 次拉取派发完。一次拉取最多是一次增量加一次整份快照，各有调用超时，这里等两份超时多一点就不再等；关闭或线程被打断时也直接返回。 */
+    private fun awaitDeltaPulls(pulls: Long) {
+        val deadline =
+            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEFAULT_CALL_TIMEOUT_MS * 2 + 1_000L)
+        synchronized(deltaPullLock) {
+            while (deltaPullsDone.get() < pulls && !closed.get()) {
+                val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+                if (left <= 0L) return
+                try {
+                    deltaPullLock.wait(left)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return
+                }
+            }
+        }
     }
 
     private fun dispatchDelta(delta: HubDelta) {
@@ -751,7 +824,7 @@ class ZetaHubClient(
                         message["event"] as? JsonObject
                             ?: throw HubFormatException("event", "an object")
                     val event = ZetaHubProtocol.decodeEvent(eventObj)
-                    dispatchEvent(event)
+                    dispatchEvent(event, deltaPullsStarted.get())
                 }
                 "key_matched" -> {
                     val hostId = message.str("host_id")
@@ -764,9 +837,11 @@ class ZetaHubClient(
             }
         }
 
-        private fun dispatchEvent(event: HubEvent) {
+        /** 交出事件；先等读到它时已经发出的 [pulls] 次增量拉取派发完（见 [deltaPullsStarted]）。 */
+        private fun dispatchEvent(event: HubEvent, pulls: Long) {
             runCatching {
                 eventExecutor.execute {
+                    awaitDeltaPulls(pulls)
                     runCatching { onEvent?.invoke(event) }
                     eventListeners.forEach { runCatching { it(event) } }
                 }
