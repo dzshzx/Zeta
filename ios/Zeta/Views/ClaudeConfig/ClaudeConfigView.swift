@@ -83,13 +83,11 @@ private struct DefaultsSection: View {
                     ForEach(modes(defaults), id: \.self) { Text(ConfigLabels.permissionMode($0)).tag($0) }
                 }
                 .disabled(store.working)
-                if !store.isAgy {
-                    Picker("上下文窗口", selection: windowBinding()) {
-                        Text("沿用模型默认窗口").tag(Int64(0))
-                        ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
-                    }
-                    .disabled(store.working)
+                Picker("上下文窗口", selection: windowBinding()) {
+                    Text("沿用模型默认窗口").tag(Int64(0))
+                    ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
                 }
+                .disabled(store.working)
             } else if store.defaultsProblem.isEmpty {
                 LoadingRow()
             } else {

@@ -212,7 +212,7 @@ private fun hostDefaultsGroup(
             }
         }
         item { DefaultPermissionModePreference(hub, backend, harness) }
-        if (!isAgy) item { CompactWindowPreference(hub, backend, harness) }
+        item { CompactWindowPreference(hub, backend, harness) }
     }
 }
 
