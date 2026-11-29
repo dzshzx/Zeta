@@ -160,10 +160,10 @@ class BackendSwitchTest {
         assertTrue(hub.canChangeLogin(remote.id))
     }
 
-    /** 加主机时默认的连法：手机 Debian 就绪就经它，没有 Debian 时直连。 */
+    /** 加主机时默认的连法：无论手机 Debian 是否就绪，都默认 Zeta 直连。 */
     @Test
-    fun defaultViaFollowsDebian() {
-        assertEquals(RemoteHost.Via.Debian, hub().defaultVia)
+    fun defaultViaIsAlwaysDirect() {
+        assertEquals(RemoteHost.Via.Direct, hub().defaultVia)
         assertEquals(RemoteHost.Via.Direct, Fixtures.bareHub(app).defaultVia)
     }
 
@@ -256,5 +256,31 @@ class BackendSwitchTest {
         assertEquals("主机名变了跟着改", "devbox2", hub.originalName(unnamed.id))
         hub.hostnameReported(Backends.LOCAL, "phone")
         assertEquals(listOf(unnamed.copy(hostname = "devbox2")), hub.settings.remoteHosts)
+    }
+
+    /** 正在发送首条消息时（items 尚未回来、sessionId 仍空，但已 active），renewBlank 和 setHostKey 都不能替换当前对话。 */
+    @Test
+    fun activeBlankConversationIsNotReplacedByRenewBlankOrSetHostKey() {
+        val hub = Fixtures.readyHub(app)
+        val direct =
+            RemoteHost(
+                "r-00000004",
+                "vps",
+                DIRECT_TARGET,
+                "/root",
+                "/root",
+                RemoteHost.Via.Direct,
+                RemoteHosts.encodeKey(SshKey.generate().blob),
+            )
+        hub.settings.remoteHosts = listOf(direct)
+        hub.selectBackend(direct.id)
+        val active = hub.current
+        active.core { it.copy(busy = true) }
+        assertFalse(active.notStarted)
+        hub.renewBlank()
+        assertSame(active, hub.current)
+        hub.setHostKey(direct.id, "zeta")
+        assertSame(active, hub.current)
+        assertEquals("zeta", hub.remoteHost(direct.id)?.key)
     }
 }

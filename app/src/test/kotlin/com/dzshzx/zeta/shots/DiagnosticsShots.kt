@@ -19,33 +19,29 @@ import org.junit.Test
 class DiagnosticsShots : ShotTest() {
     private val now = System.currentTimeMillis()
 
-    private val probe =
-        LinuxProbe(
-            claude = "2.1.330",
-            node = "22.11.0",
-            debian = "13.1",
-            files =
-                listOf(
-                    LogFile(
-                        LogKind.Running,
-                        "/home/dzshzx/.cache/zeta-dev/hosts/k1/err.log",
-                        2_048,
-                        now - 60_000,
-                        "整理下载目录",
-                    ),
-                    LogFile(
-                        LogKind.Finished,
-                        "/home/dzshzx/.cache/zeta-dev/stderr/20261119-095950-0a1b2c3d.log",
-                        312,
-                        now - 3_600_000,
-                    ),
-                    LogFile(
-                        LogKind.Debug,
-                        "/home/dzshzx/.claude/debug/0a1b2c3d-0000-4000-8000-000000000001.txt",
-                        182_000,
-                        now - 7_200_000,
-                    ),
-                ),
+    private val probe = LinuxProbe(claude = "2.1.330", node = "22.11.0", debian = "13.1")
+
+    private val files =
+        listOf(
+            LogFile(
+                LogKind.Running,
+                "/home/dzshzx/.cache/zeta-dev/hosts/k1/err.log",
+                2_048,
+                now - 60_000,
+                "整理下载目录",
+            ),
+            LogFile(
+                LogKind.Finished,
+                "/home/dzshzx/.cache/zeta-dev/stderr/20261119-095950-0a1b2c3d.log",
+                312,
+                now - 3_600_000,
+            ),
+            LogFile(
+                LogKind.Debug,
+                "/home/dzshzx/.claude/debug/0a1b2c3d-0000-4000-8000-000000000001.txt",
+                182_000,
+                now - 7_200_000,
+            ),
         )
 
     private val tail =
@@ -92,7 +88,8 @@ class DiagnosticsShots : ShotTest() {
                 hub = hub,
                 onBack = {},
                 probeLoader = { probe },
-                tailLoader = { tail },
+                filesLoader = { Result.success(files) },
+                tailLoader = { _, _ -> tail },
             )
         }
     }
@@ -106,7 +103,8 @@ class DiagnosticsShots : ShotTest() {
                 hub = hub,
                 onBack = {},
                 probeLoader = { probe },
-                tailLoader = { tail },
+                filesLoader = { Result.success(files) },
+                tailLoader = { _, _ -> tail },
             )
         }
     }
@@ -114,11 +112,11 @@ class DiagnosticsShots : ShotTest() {
     @Test
     fun stderrTail() {
         val hub = Fixtures.readyHub(app)
-        // 那一行在屏幕下面，列表是懒加载的：先把那一组（第 4 项）直接跳进屏幕（不动画、顶栏不折叠），再触发点击
+        // 那一行在屏幕下面，列表是懒加载的：先把那一组（第 5 项）直接跳进屏幕（不动画、顶栏不折叠），再触发点击
         shoot(
             "diagnostics-tail",
             prepare = {
-                onNode(hasScrollToIndexAction()).performScrollToIndex(3)
+                onNode(hasScrollToIndexAction()).performScrollToIndex(4)
                 mainClock.advanceTimeBy(100)
                 waitForIdle()
                 onNodeWithText("整理下载目录").performSemanticsAction(SemanticsActions.OnClick)
@@ -128,7 +126,8 @@ class DiagnosticsShots : ShotTest() {
                 hub = hub,
                 onBack = {},
                 probeLoader = { probe },
-                tailLoader = { tail },
+                filesLoader = { Result.success(files) },
+                tailLoader = { _, _ -> tail },
             )
         }
     }

@@ -49,7 +49,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-private val Vias = listOf(RemoteHost.Via.Debian, RemoteHost.Via.Direct)
+private val Vias = listOf(RemoteHost.Via.Direct, RemoteHost.Via.Debian)
 
 /** 加一台主机时连接检查的结果，给对话框显示。 */
 private class ProbeNotice(val title: String, val message: String)

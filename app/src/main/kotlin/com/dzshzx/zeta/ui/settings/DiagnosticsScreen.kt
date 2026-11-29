@@ -69,32 +69,51 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private sealed interface DiagPage {
     data object Log : DiagPage
 
-    data class File(val file: LogFile) : DiagPage
+    data class File(val backend: String, val file: LogFile) : DiagPage
 }
 
-/** 设置里的“诊断”：Zeta 自己的运行日志（能筛）、环境信息、权限状态、Claude Code 那边的错误输出和调试日志， 以及把这些打码后打成一个包导出。 */
+/**
+ * 设置里的「诊断」：Zeta 自己的运行日志（能筛）、本机环境与权限状态、所选设备（本机或直连/经 Debian 远程设备） 经核心 `diag.*` 取回的进程错误输出与 CLI
+ * 调试日志，以及打码后导出诊断包。
+ */
 @Composable
 internal fun DiagnosticsScreen(
     hub: ConversationHub,
     onBack: () -> Unit,
-    // 截图测试换成假数据；平时进 Linux 环境查
+    // 截图测试换成假数据；平时本机版本走 Debian 探测，日志文件走核心 diag.*
     probeLoader: suspend () -> LinuxProbe? = {
         withContext(Dispatchers.IO) { Diagnostics.probe(hub) }
     },
-    tailLoader: suspend (LogFile) -> String? = { file ->
-        withContext(Dispatchers.IO) { Diagnostics.tail(hub, file) }
+    filesLoader: suspend (String) -> Result<List<LogFile>> = { backend ->
+        withContext(Dispatchers.IO) { Diagnostics.files(hub, backend) }
+    },
+    tailLoader: suspend (String, LogFile) -> String? = { backend, file ->
+        withContext(Dispatchers.IO) { Diagnostics.tail(hub, backend, file) }
     },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val backends = Diagnostics.logBackends(hub)
+    var selectedBackend by rememberSaveable { mutableStateOf(Diagnostics.defaultLogBackend(hub)) }
+    if (selectedBackend !in backends) selectedBackend = Diagnostics.defaultLogBackend(hub)
+
     var reloads by remember { mutableIntStateOf(0) }
     var probe by remember { mutableStateOf<LinuxProbe?>(null) }
     var probing by remember { mutableStateOf(true) }
+    var filesState by remember { mutableStateOf<Result<List<LogFile>>?>(null) }
+    var loadingFiles by remember { mutableStateOf(true) }
+
     LaunchedEffect(reloads, hub.environment.setup) {
         probing = true
         probe = probeLoader()
         probing = false
     }
+    LaunchedEffect(reloads, selectedBackend, hub.environment.setup) {
+        loadingFiles = true
+        filesState = filesLoader(selectedBackend)
+        loadingFiles = false
+    }
+
     val revision by DiagLog.revision.collectAsState()
     val entries = remember(revision) { DiagLog.entries() }
     val snapshot = rememberPermissionSnapshot()
@@ -107,12 +126,21 @@ internal fun DiagnosticsScreen(
         ) { uri ->
             if (uri == null) return@rememberLauncherForActivityResult
             exporting = true
-            val known = probe
+            val knownProbe = probe
+            val knownFiles = filesState?.getOrNull()
+            val targetBackend = selectedBackend
             scope.launch {
                 val result =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            Diagnostics.export(context.applicationContext, hub, uri, known)
+                            Diagnostics.export(
+                                context.applicationContext,
+                                hub,
+                                uri,
+                                backend = targetBackend,
+                                knownProbe = knownProbe,
+                                knownFiles = knownFiles,
+                            )
                         }
                     }
                 exporting = false
@@ -120,80 +148,64 @@ internal fun DiagnosticsScreen(
             }
         }
 
-    val current = probe
+    val loadedFiles = filesState?.getOrNull()
+    val filesError = filesState?.exceptionOrNull()?.message
     MiuixPage(
         title = Strings.diagTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(MiuixIcons.Refresh, Strings.diagReload(), enabled = !probing) {
+            IconActionButton(
+                MiuixIcons.Refresh,
+                Strings.diagReload(),
+                enabled = !probing && !loadingFiles,
+            ) {
                 reloads++
             }
         },
     ) {
-        // 运行日志是 Zeta 自己记下的关键事件：进 Linux 环境、起停 Claude 进程和退出码、helper 出错、手机工具失败、
-        // 无障碍服务被关或加回、定时任务触发。存在应用数据里，Zeta 被关掉后还在
         item(key = "log") { RunLogGroup(entries) { page = DiagPage.Log } }
         item(key = "environment") { EnvironmentGroup(hub, probe, probing) }
         item(key = "permissions") { PermissionsGroup(snapshot, hub) }
         item(key = "assistant") { AssistantDiagnosticsGroup(reloads) }
-        // Claude Code 进程写到标准错误的内容；结束的对话列的是结束时留下的那份。点开只看最后 64 KB（页上写着）
+        if (backends.size > 1) {
+            item(key = "log-device") {
+                LogDeviceGroup(hub, backends, selectedBackend) { selectedBackend = it }
+            }
+        }
+        // 对话进程写到标准错误的内容（运行中 + 最近结束）；经核心 diag.files 读取，直连远程主机也能看
         item(key = "stderr") {
             LogFilesGroup(
                 title = Strings.diagStderrTitle(),
                 footer = Strings.diagStderrFooter(DiagScripts.FINISHED_LIMIT),
                 files =
-                    current?.files?.filter {
+                    loadedFiles?.filter {
                         it.kind == LogKind.Running || it.kind == LogKind.Finished
                     },
-                probing = probing,
-                unavailable = Strings.diagStderrUnavailable(),
+                loading = loadingFiles,
+                unavailable = filesError ?: Strings.diagStderrUnavailable(),
                 empty = Strings.diagStderrEmpty() to Strings.diagStderrEmptyHint(),
             ) {
-                page = DiagPage.File(it)
+                page = DiagPage.File(selectedBackend, it)
             }
         }
-        // ~/.claude/debug 下的文件
+        // CLI 调试日志：~/.claude/debug 与 ~/.gemini/antigravity-cli/log（与核心 diag.files 口径一致）
         item(key = "debug") {
             LogFilesGroup(
                 title = Strings.diagDebugTitle(),
                 footer = Strings.diagDebugFooter(DiagScripts.DEBUG_LIMIT),
-                files = current?.files(LogKind.Debug),
-                probing = probing,
-                unavailable = null,
+                files = loadedFiles?.filter { it.kind == LogKind.Debug },
+                loading = loadingFiles,
+                unavailable = filesError,
                 empty = Strings.diagDebugEmpty() to null,
             ) {
-                page = DiagPage.File(it)
+                page = DiagPage.File(selectedBackend, it)
             }
         }
-        // ~/.gemini/antigravity-cli/log 下的文件
-        item(key = "agy") {
-            LogFilesGroup(
-                title = Strings.diagLogAgy(),
-                footer = Strings.diagDebugFooter(DiagScripts.DEBUG_LIMIT),
-                files = current?.files(LogKind.Agy),
-                probing = probing,
-                unavailable = null,
-                empty = Strings.diagAgyEmpty() to null,
-            ) {
-                page = DiagPage.File(it)
-            }
-        }
-        // 用系统的“保存到”存下；两种日志文件各取最后 64 KB。打码的是 token、key、password、cookie、Authorization 这类值（见 Redact）
         item(key = "export") {
-            PreferenceGroup(footer = Strings.diagExportFooter()) {
-                item {
-                    BasicComponent(
-                        title = Strings.diagExport(),
-                        summary = if (exporting) Strings.diagExporting() else null,
-                        enabled = !exporting,
-                        onClick = {
-                            val stamp =
-                                LocalDateTime.now()
-                                    .format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
-                            runCatching { exportLauncher.launch("zeta-diag-$stamp.zip") }
-                        },
-                    )
-                }
+            ExportDiagGroup(exporting) {
+                val stamp =
+                    LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+                runCatching { exportLauncher.launch("zeta-diag-$stamp.zip") }
             }
         }
     }
@@ -201,7 +213,46 @@ internal fun DiagnosticsScreen(
     SlideInPage(page, onBack = { page = null }) { shown ->
         when (shown) {
             DiagPage.Log -> DiagLogPage(entries = entries, onBack = { page = null })
-            is DiagPage.File -> LogTailPage(shown.file, tailLoader, onBack = { page = null })
+            is DiagPage.File ->
+                LogTailPage(
+                    shown.file,
+                    load = { tailLoader(shown.backend, it) },
+                    onBack = { page = null },
+                )
+        }
+    }
+}
+
+@Composable
+private fun LogDeviceGroup(
+    hub: ConversationHub,
+    backends: List<String>,
+    selected: String,
+    onSelect: (String) -> Unit,
+) {
+    val selectedIndex = backends.indexOf(selected).coerceAtLeast(0)
+    PreferenceGroup {
+        item {
+            DropdownPreference(
+                title = Strings.diagLogDevice(),
+                items = backends.map { hub.backendName(it) },
+                selectedIndex = selectedIndex,
+                onSelectedIndexChange = { index -> backends.getOrNull(index)?.let(onSelect) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExportDiagGroup(exporting: Boolean, onExport: () -> Unit) {
+    PreferenceGroup(footer = Strings.diagExportFooter()) {
+        item {
+            BasicComponent(
+                title = Strings.diagExport(),
+                summary = if (exporting) Strings.diagExporting() else null,
+                enabled = !exporting,
+                onClick = onExport,
+            )
         }
     }
 }
@@ -282,7 +333,7 @@ private fun PermissionsGroup(snapshot: PermissionSnapshot?, hub: ConversationHub
 }
 
 /**
- * Claude Code 那边的一类日志文件，点一个看它的末尾。[files] 为 null 是进不了 Linux 环境（还在查时转圈，查完说明 [unavailable]）， 空的时候是
+ * 某台设备的一类日志文件，点一个看它的末尾。[files] 为 null 是设备不可用或核心调用失败（还在查时转圈，查完说明 [unavailable]）， 空的时候是
  * [empty]（标题和说明）。
  */
 @Composable
@@ -290,15 +341,15 @@ private fun LogFilesGroup(
     title: String,
     footer: String,
     files: List<LogFile>?,
-    probing: Boolean,
+    loading: Boolean,
     unavailable: String?,
     empty: Pair<String, String?>,
     onOpen: (LogFile) -> Unit,
 ) {
     PreferenceGroup(title = title, footer = footer) {
         when {
-            files == null && probing -> item { ConfigLoadingRow() }
-            files == null -> item { ConfigEmptyRow(Strings.diagLinuxUnavailable(), unavailable) }
+            files == null && loading -> item { ConfigLoadingRow() }
+            files == null -> item { ConfigEmptyRow(Strings.diagLogsUnavailable(), unavailable) }
             files.isEmpty() -> item { ConfigEmptyRow(empty.first, empty.second) }
             else ->
                 files.forEach { file ->
