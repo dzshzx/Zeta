@@ -10,7 +10,10 @@ import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.claude.ModelSource
 import com.dzshzx.zeta.core.conv.SessionActivity
+import com.dzshzx.zeta.core.hub.AccountsHubBridge
+import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -345,7 +348,14 @@ class ConversationHub(val platform: HubPlatform) {
 
     private fun readClaudeDefaults(backend: String, harness: String = Harnesses.CLAUDE) {
         val key = harnessKey(backend, harness)
-        if (modelStates[key]?.readingDefaults != null || shell(backend) == null) return
+        if (modelStates[key]?.readingDefaults != null) return
+        val activeBridge = configBridge
+        if (activeBridge != null) {
+            if (!usable(backend)) return
+            activeBridge.trackDefaults(backend, harness)
+        } else if (shell(backend) == null) {
+            return
+        }
         readOnce(
             backend,
             harness,
@@ -587,6 +597,19 @@ class ConversationHub(val platform: HubPlatform) {
     fun refreshModelOptions(backend: String, harness: String = Harnesses.CLAUDE) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingSource != null || !usable(backend)) return
+        val activeBridge = configBridge
+        if (activeBridge != null) {
+            readOnce(
+                backend,
+                harness,
+                "zeta-models",
+                { activeBridge.fetchModels(backend, harness) },
+                ModelState::readingSource,
+            ) {
+                acceptHubModelChoices(backend, harness, this, it)
+            }
+            return
+        }
         readOnce(
             backend,
             harness,
@@ -595,6 +618,25 @@ class ConversationHub(val platform: HubPlatform) {
             ModelState::readingSource,
         ) {
             acceptModelSource(backend, harness, this, it)
+        }
+    }
+
+    private fun acceptHubModelChoices(
+        backend: String,
+        harness: String,
+        state: ModelState,
+        choices: HubModelChoices,
+    ) {
+        if (choices.isUnknown) {
+            state.sourceChanged = true
+            return
+        }
+        val relayTag = if (choices.isRelay) HUB_RELAY_TAG else null
+        val source = ModelSource(relay = relayTag, model = null, models = choices.relayModels)
+        acceptModelSource(backend, harness, state, source)
+        val currentState = modelStates[harnessKey(backend, harness)] ?: return
+        if (!choices.isRelay && choices.models.isNotEmpty()) {
+            currentState.harness = choices.models
         }
     }
 
@@ -669,6 +711,44 @@ class ConversationHub(val platform: HubPlatform) {
 
     private val quotas = HashMap<HarnessKey, QuotaService>()
     private val accountServices = HashMap<HarnessKey, AccountService>()
+
+    /** 账号与额度页的 Go `zeta-hub` 桥接；非空时由中枢驱动，不再在 Kotlin 侧另开连接。 */
+    @Volatile
+    internal var accountsBridge: AccountsHubBridge? = null
+        private set
+
+    /** 配置页与新对话默认值的 Go `zeta-hub` 桥接；非空时经中枢转发并同步。 */
+    @Volatile
+    internal var configBridge: ConfigHubBridge? = null
+        private set
+
+    /** 挂载账号与额度桥接（替换旧桥接时会关闭旧实例）。 */
+    fun attachAccountsBridge(bridge: AccountsHubBridge) {
+        val previous = accountsBridge
+        accountsBridge = bridge
+        if (previous != null && previous !== bridge) previous.close()
+    }
+
+    /** 卸载账号与额度桥接并回退旧路径。 */
+    fun detachAccountsBridge() {
+        val previous = accountsBridge ?: return
+        accountsBridge = null
+        previous.close()
+    }
+
+    /** 挂载配置与默认值桥接（替换旧桥接时会关闭旧实例）。 */
+    fun attachConfigBridge(bridge: ConfigHubBridge) {
+        val previous = configBridge
+        configBridge = bridge
+        if (previous != null && previous !== bridge) previous.close()
+    }
+
+    /** 卸载配置与默认值桥接并回退旧路径。 */
+    fun detachConfigBridge() {
+        val previous = configBridge ?: return
+        configBridge = null
+        previous.close()
+    }
 
     /** 主机 [backend] 上登录着的账号的订阅额度（那台上的对话共用）：各台登录的可能是不同的账号，各记各的。在主线程上调用。 */
     fun quota(backend: String, harness: String = Harnesses.CLAUDE): QuotaService {
@@ -1285,5 +1365,6 @@ class ConversationHub(val platform: HubPlatform) {
     companion object {
         /** 没人看着又闲着的对话等多久再放开（[retireWhenIdle]）。 */
         const val RETIRE_DELAY_MS = 5_000L
+        private const val HUB_RELAY_TAG = "relay"
     }
 }

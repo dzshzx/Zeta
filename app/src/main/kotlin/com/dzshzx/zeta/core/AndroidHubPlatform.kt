@@ -13,7 +13,9 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
+import com.dzshzx.zeta.core.hub.HubConfigBridge
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubMigration
@@ -84,6 +86,8 @@ class AndroidHubPlatform(
 
     @Volatile private var sessionBridge: HubSessionBridge? = null
     @Volatile private var conversationBridge: HubConversationBridge? = null
+    @Volatile private var accountsBridge: HubAccountsBridge? = null
+    @Volatile private var configBridge: HubConfigBridge? = null
 
     override val prompts: PromptList =
         object : PromptList {
@@ -154,6 +158,8 @@ class AndroidHubPlatform(
             .also { client ->
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
+                accountsBridge?.bindClient(client)
+                configBridge?.bindClient(client)
             }
     }
 
@@ -178,8 +184,19 @@ class AndroidHubPlatform(
         if (!hubBinaryAvailable()) return
         val bridge = HubSessionBridge(hub, hub.sessionList) { zetaHub }
         sessionBridge = bridge
-        if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
+        val acctBridge = HubAccountsBridge(hub) { zetaHub }
+        accountsBridge = acctBridge
+        val cfgBridge = HubConfigBridge(hub) { zetaHub }
+        configBridge = cfgBridge
+        if (zetaHubLazy.isInitialized()) {
+            val client = zetaHubLazy.value
+            bridge.bindClient(client)
+            acctBridge.bindClient(client)
+            cfgBridge.bindClient(client)
+        }
         hub.sessionList.attachHubBridge(bridge)
+        hub.attachAccountsBridge(acctBridge)
+        hub.attachConfigBridge(cfgBridge)
     }
 
     private fun activateConversationBridgeIfAvailable() {
@@ -262,6 +279,8 @@ class AndroidHubPlatform(
         runCatching { hubSyncExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
         sessionBridge?.flush(timeoutMs)
         conversationBridge?.flush(timeoutMs)
+        accountsBridge?.flush(timeoutMs)
+        configBridge?.flush(timeoutMs)
     }
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
@@ -273,6 +292,14 @@ class AndroidHubPlatform(
         sessionBridge?.let {
             sessionBridge = null
             if (::hub.isInitialized) hub.sessionList.detachHubBridge() else it.close()
+        }
+        accountsBridge?.let {
+            accountsBridge = null
+            if (::hub.isInitialized) hub.detachAccountsBridge() else it.close()
+        }
+        configBridge?.let {
+            configBridge = null
+            if (::hub.isInitialized) hub.detachConfigBridge() else it.close()
         }
         if (zetaHubLazy.isInitialized()) {
             zetaHubLazy.value.shutdown()

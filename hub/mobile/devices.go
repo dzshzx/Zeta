@@ -134,7 +134,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("device.setharness", func(c *Core, p deviceParams) (any, error) {
-		if _, found := c.hub.Host(p.ID); !found {
+		if _, found := c.hub.Host(p.ID); !found && p.ID != settings.Local {
 			return nil, locales.Err(locales.MobileDeviceGone)
 		}
 		if err := c.hub.SetDefaultHarness(p.ID, p.Harness); err != nil {

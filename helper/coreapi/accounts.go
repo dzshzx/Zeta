@@ -247,6 +247,14 @@ const (
 
 var severityNames = []string{"normal", "warning", "critical"}
 
+// MarshalText 写出 normal、warning、critical，与 UnmarshalText 对称。
+func (s Severity) MarshalText() ([]byte, error) {
+	if s < 0 || int(s) >= len(severityNames) {
+		return []byte(severityNames[0]), nil
+	}
+	return []byte(severityNames[s]), nil
+}
+
 // UnmarshalText 认 normal、warning、critical；不认识的当 normal。
 func (s *Severity) UnmarshalText(b []byte) error {
 	*s = Severity(max(slices.Index(severityNames, string(b)), 0))

@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.hub.HubAccountsPatch
 import com.dzshzx.zeta.i18n.Strings
 import java.io.InputStream
 import java.util.concurrent.LinkedBlockingQueue
@@ -88,9 +89,19 @@ class QuotaService(
         }
     }
 
+    /** 当前是否持有旧路径的直连 `HelperServe` 订阅连接（供测试核对中枢驱动时不另开连接）。 */
+    internal val hasLegacyConnection: Boolean
+        get() = serve != null
+
     /** 订阅那台的额度：还没订阅或断着的连上，连上就推来一份。界面用到额度时调用，在主线程上。 */
     fun watch() {
         paused = false
+        hub.accountsBridge?.let { active ->
+            serve?.close()
+            serve = null
+            active.watchQuota(backend, normalizedHarness)
+            return
+        }
         if (serve != null && !broken) return
         serve?.close()
         serve = null
@@ -145,6 +156,12 @@ class QuotaService(
 
     /** 界面退到后台：断开订阅，那边的 serve 随之退出，后台不留连接。在主线程上调用。 */
     fun pause() {
+        hub.accountsBridge?.let { active ->
+            paused = true
+            refreshing = false
+            active.pauseQuota(backend, normalizedHarness)
+            return
+        }
         val link = serve ?: return
         serve = null
         link.close()
@@ -156,14 +173,33 @@ class QuotaService(
 
     /** 回到前台：退到后台时订阅着的话，重新订阅。在主线程上调用。 */
     fun resume() {
+        hub.accountsBridge?.let { active ->
+            if (paused) {
+                paused = false
+                active.resumeQuota(backend, normalizedHarness)
+            }
+            return
+        }
         if (paused) watch()
     }
 
     /** 这台主机删了：断开订阅。在主线程上调用。 */
     fun close() {
+        hub.accountsBridge?.closeQuota(backend, normalizedHarness)
         serve?.close()
         serve = null
         paused = false
+    }
+
+    /** 将 `zeta-hub` 推来的额度状态补丁投射到主线程状态。 */
+    internal fun applyHubPatch(patch: HubAccountsPatch) {
+        noteRelay(patch.relay)
+        if (this.relay == null) {
+            patch.quotaSnapshot?.let { snapshot = it }
+            refreshing = patch.quotaRefreshing
+            error = patch.quotaError
+        }
+        synced = true
     }
 
     /**
@@ -226,6 +262,11 @@ class QuotaService(
 
     /** 设置页、用量弹窗打开时（[force] 为 false：数够新就不问），或者点了刷新。在主线程上调用。 */
     fun refresh(force: Boolean = false) {
+        hub.accountsBridge?.let { active ->
+            paused = false
+            active.refreshQuota(backend, normalizedHarness, force)
+            return
+        }
         watch()
         if (refreshing) return
         val link = serve ?: return

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -37,6 +38,10 @@ fun ConversationHub.callCore(
     params: JsonObject,
     timeoutMs: Long = HelperServe.CALL_TIMEOUT_MS,
 ): JsonElement? {
+    val bridge = configBridge
+    if (bridge != null && ConfigHubBridge.isForwardable(method)) {
+        return bridge.callCore(backend, method, params, timeoutMs)
+    }
     sessionList.connection(backend)?.let {
         return it.call(method, params, timeoutMs)
     }
