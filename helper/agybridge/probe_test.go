@@ -185,7 +185,7 @@ func extractAppliedEffort(line string) string {
 }
 
 // TestResolveAgyBinPrefersPath 确认探测与对话找的是同一个 agy：PATH 里有时用 PATH 的，
-// 不抢先用 ~/.local/bin/agy；PATH 里没有时才退到它。
+// 不抢先用 ~/.local/bin/agy；PATH 里没有时问登录 shell，它在 PATH 末尾补上 ~/.local/bin。
 func TestResolveAgyBinPrefersPath(t *testing.T) {
 	home := t.TempDir()
 	onPath := filepath.Join(t.TempDir(), "agy")
@@ -203,8 +203,8 @@ func TestResolveAgyBinPrefersPath(t *testing.T) {
 	if got := resolveAgyBin(context.Background(), home); got != onPath {
 		t.Errorf("PATH 里有 agy 时应用它：got %q want %q", got, onPath)
 	}
-	t.Setenv("PATH", t.TempDir())
+	t.Setenv("PATH", t.TempDir()+":/usr/bin:/bin") // 只留系统目录，登录 shell 要用到 bash
 	if got := resolveAgyBin(context.Background(), home); got != localBin {
-		t.Errorf("PATH 里没有时应退到 ~/.local/bin/agy：got %q want %q", got, localBin)
+		t.Errorf("PATH 里没有时应经登录 shell 找到 ~/.local/bin/agy：got %q want %q", got, localBin)
 	}
 }

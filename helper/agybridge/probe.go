@@ -8,7 +8,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -70,21 +69,15 @@ func ProbeModels(ctx context.Context, home string) (agystore.ModelCatalog, error
 	return cat, nil
 }
 
-// resolveAgyBin 找探测用的 agy，顺序与对话一致：对话按 PATH 起 agy（startACP），这里也先按 PATH 找，
-// 模型目录和对话用的是同一个 agy（PATH 里排在前面的包装同样生效）；PATH 里没有时再看 agy 的默认安装位置，
-// 最后问登录 shell。
+// resolveAgyBin 找探测用的 agy：先按本进程的 PATH 找，与对话（startACP）一致；找不到时与 Zeta
+// 其他调用 CLI 的地方一样问登录 shell（PATH 末尾补 ~/.local/bin）。不直接取 ~/.local/bin/agy，
+// 以免跳过 PATH 里排在它前面的同名包装。
 func resolveAgyBin(ctx context.Context, home string) string {
 	if bin := strings.TrimSpace(os.Getenv("ZETA_AGY_BIN")); bin != "" {
 		return bin
 	}
 	if p, err := exec.LookPath("agy"); err == nil && p != "" {
 		return p
-	}
-	if home != "" {
-		localBin := filepath.Join(home, ".local/bin/agy")
-		if st, err := os.Stat(localBin); err == nil && !st.IsDir() {
-			return localBin
-		}
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; command -v agy`)
 	if home != "" {
