@@ -62,7 +62,7 @@ class SettingsTest {
         assertFalse(prefs().contains("autoCompactPercent"))
     }
 
-    /** 存着的默认工作目录原样读回；存的环境里没有这一项时用 Linux 用户的家目录。 */
+    /** 存着的默认工作目录原样读出；存的环境里没有这一项时用 Linux 用户的家目录。 */
     @Test
     fun defaultCwdFallsBackToHome() {
         val settings = Settings.of(app)

@@ -45,7 +45,7 @@ class ScreenRecordingTest {
             out.androidDirs,
         )
         assertEquals("5000:5000", out.owner)
-        // 只建、只交出还没有的目录，已有的属主不动
+        // 只建、只交出还没有的目录，已有的所有者不动
         val prepare = ScreenRecording.prepareCommand(out)
         assertTrue(
             prepare,

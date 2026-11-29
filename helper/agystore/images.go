@@ -78,7 +78,7 @@ func ReadUserImages(agyDir, id string) []SavedImage {
 	return list
 }
 
-// ReadSavedImage 按 "agy:<filename>" 引用从 brain/<id>/.zeta_images/ 读回图片（base64）。
+// ReadSavedImage 按 "agy:<filename>" 引用从 brain/<id>/.zeta_images/ 读取图片（base64）。
 func ReadSavedImage(agyDir, id, ref string) (mediaType, data string, err error) {
 	name, ok := strings.CutPrefix(ref, "agy:")
 	if !ok || !IsSessionID(id) || name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {

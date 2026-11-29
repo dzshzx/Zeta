@@ -29,7 +29,7 @@ func (e codedError) Code() string  { return e.code }
 func (e codedError) Unwrap() error { return e.err }
 
 // loadEarlier 开始载入更早的一页（rest 时一次载完剩下的全部，对话内查找用），返回的 channel 在接上（或没接上）后给出结果。
-// 同一时间只有一个请求在读，所以读回来的正是现在没载入的那段。在对话的 goroutine 上调用。
+// 同一时间只有一个请求在读，所以读出来的正是现在没载入的那段。在对话的 goroutine 上调用。
 func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	switch {
 	case c.earlier == 0:
@@ -62,7 +62,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	return done, nil
 }
 
-// applyEarlier 把读回来的一页接到列表最前面。各页的条目编号按页的位置错开（每页的位置都不同）。
+// applyEarlier 把读出来的一页接到列表最前面。各页的条目编号按页的位置错开（每页的位置都不同）。
 func (c *Conversation) applyEarlier(out []byte, err error, file string, skipped int) error {
 	c.earlierLoading = false
 	defer c.changed()

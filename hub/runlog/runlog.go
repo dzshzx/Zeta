@@ -5,7 +5,7 @@
 // 标准库 log 的输出也接到这里（入口 log.SetOutput 成 Log，见 Write）：各处的 log.Printf 不用改，按消息开头的「zeta:」「chat:」
 // 「host:」分类，记成警告（它们都是出了岔子、程序接着跑的事）。记之前先打码（helper/redact），文件里不留 token、密码。
 //
-// 文件一条一行：「2026-11-23 10:00:00.123 警告 [对话] 消息」，消息里的换行换成换行加四个空格，读回时按此拼回去。
+// 文件一条一行：「2026-11-23 10:00:00.123 警告 [对话] 消息」，消息里的换行换成换行加四个空格，读取时按此拼回去。
 package runlog
 
 import (
@@ -31,7 +31,7 @@ const (
 	Error
 )
 
-// levelLabels 是写进文件的轻重（不分界面语言，读回时按它认）。
+// levelLabels 是写进文件的轻重（不分界面语言，读取时按它认）。
 var levelLabels = []string{"信息", "警告", "出错"}
 
 // Label 是写进文件的名字；给人看的用 Name。
@@ -42,7 +42,7 @@ func (l Level) Name() string {
 	return [...]func() string{locales.RunlogLevelInfo, locales.RunlogLevelWarn, locales.RunlogLevelError}[l]()
 }
 
-// Topic 是一条记录说的是哪方面的事，诊断页按它筛。值原样写进文件、读回时照它认（不分界面语言）；给人看的用 Name。
+// Topic 是一条记录说的是哪方面的事，诊断页按它筛。值原样写进文件、读取时照它认（不分界面语言）；给人看的用 Name。
 type Topic string
 
 // 各类别。
@@ -109,7 +109,7 @@ type Log struct {
 	changed func()
 }
 
-// Open 打开目录 dir 下的运行日志：读回上次留下的记录。目录不在时第一次记的时候建。now 为 nil 时用 time.Now。
+// Open 打开目录 dir 下的运行日志：重新读取上次留下的记录。目录不在时第一次记的时候建。now 为 nil 时用 time.Now。
 func Open(dir string, now func() time.Time) *Log {
 	if now == nil {
 		now = time.Now
@@ -234,7 +234,7 @@ func Format(e Entry) string {
 		strings.ReplaceAll(e.Message, "\n", "\n    ") + "\n"
 }
 
-// Parse 读回 Format 写的各行：缩进四个空格的行接在上一条后面；认不出的行（写到一半断电的、别的版本的）跳过。
+// Parse 解析 Format 写的各行：缩进四个空格的行接在上一条后面；认不出的行（写到一半断电的、别的版本的）跳过。
 func Parse(data []byte) []Entry {
 	var out []Entry
 	sc := bufio.NewScanner(bytes.NewReader(data))

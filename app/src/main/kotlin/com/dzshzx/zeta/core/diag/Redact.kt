@@ -126,7 +126,7 @@ object Redact {
 
     private val URL_PASSWORD = Regex("([a-zA-Z][a-zA-Z0-9+.-]*://[^/\\s:@\"']+:)[^/\\s@\"']+@")
 
-    // 命令行参数：--api-key xxx、--token=xxx；-p 'xxx' 不算（名字不像机密）。值不以 - 开头，免得把下一个参数当成值吞掉
+    // 命令行参数：--api-key xxx、--token=xxx；-p 'xxx' 不算（名字不像机密）。值不以 - 开头，免得把下一个参数误当成值
     private val FLAG = Regex("(--?[A-Za-z][A-Za-z0-9-]*)(\\s+|=)([\"']?)([^\\s\"'-][^\\s\"']*)\\3")
 
     // 1 键名两边的引号（可以是转义过的 \"），2 键名，3 分隔符，4 值

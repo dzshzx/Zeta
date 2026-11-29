@@ -323,7 +323,7 @@ op_convert() {
   "$BB" chmod 0755 "$NEW"
   state running copy "0 $need"
   log "复制文件"
-  # 用 Debian 自己的 GNU tar：保留硬链接、属主、权限和文件能力（security.capability）；SELinux 标签不拷，随上级目录
+  # 用 Debian 自己的 GNU tar：保留硬链接、所有者、权限和文件能力（security.capability）；SELinux 标签不拷，随上级目录
   (
     set -o pipefail
     g "$BB" chroot "$R" /bin/tar -C / --one-file-system --numeric-owner --xattrs --xattrs-include='*' \

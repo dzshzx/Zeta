@@ -47,7 +47,7 @@ internal object DeviceSwitches {
             "auto_brightness",
         )
 
-    /** 切换后要等系统慢慢完成的项：读回时多等几次。 */
+    /** 切换后要等系统慢慢完成的项：读取核对时多等几次。 */
     val SLOW =
         setOf("wifi", "bluetooth", "mobile_data", "airplane_mode", "hotspot", "nfc", "location")
 
@@ -209,7 +209,7 @@ internal object DeviceSwitches {
         }
 
     /**
-     * 写入一项的命令。返回 [Plan]：要执行的命令和期望读回的说法（[describe] 的结果以它开头即算成功）； 参数不对时抛
+     * 写入一项的命令。返回 [Plan]：要执行的命令和期望读出来的说法（[describe] 的结果以它开头即算成功）； 参数不对时抛
      * [ToolError]。手电筒和热点不走命令，由调用方另行处理。
      */
     fun setPlan(target: String, value: String?): Plan {
@@ -319,7 +319,7 @@ internal object DeviceSwitches {
 
     class Plan(val command: String, val expect: String)
 
-    /** 读回的说法 [described] 是否已到 [expect]。亮度按滑块折算，差 3 个百分点以内都算到了。 */
+    /** 读出来的说法 [described] 是否已到 [expect]。亮度按滑块折算，差 3 个百分点以内都算到了。 */
     fun reached(target: String, described: String, expect: String): Boolean {
         if (target != "brightness") return described.startsWith(expect)
         val got = described.substringBefore('%').toIntOrNull() ?: return false

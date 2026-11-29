@@ -120,7 +120,7 @@ func (v *vd) readOrig() map[string]*string {
 
 // writePrefs 写回测试版的设置文件。测试版被 force-stop 后会马上被系统拉起来（通知监听重新绑定），拉起来的进程要是先读了旧设置，
 // 之后自己保存时会把这次写的冲掉；所以停、写、再停放在同一条命令里，下次启动读到的一定是新文件。
-// 原地写（不换文件）：属主和 SELinux 标签不变。
+// 原地写（不换文件）：所有者和 SELinux 标签不变。
 func (v *vd) writePrefs(text string) {
 	v.androidIn(fmt.Sprintf("am force-stop %[1]s; cat > %[2]s; am force-stop %[1]s", v.pkg, v.prefsFile()), []byte(text))
 }

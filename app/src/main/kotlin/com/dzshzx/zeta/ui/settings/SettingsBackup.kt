@@ -509,7 +509,7 @@ internal object SettingsBackup {
         val f =
             (v as? JsonPrimitive)?.takeUnless { it.isString }?.floatOrNull
                 ?: return Checked.Bad(Strings.settingsBackupBadNumber())
-        // 存的是 Float，0.8 之类的边界值读回来会差一点点
+        // 存的是 Float，0.8 之类的边界值读出来会差一点点
         if (!f.isFinite() || f < MIN_INTERFACE_SCALE - 0.001f || f > MAX_INTERFACE_SCALE + 0.001f) {
             return Checked.Bad(
                 Strings.settingsBackupBadScale(

@@ -115,7 +115,7 @@ func TestSessionsMethodsThroughServe(t *testing.T) {
 	}
 }
 
-// roundTrip 把 v 编成 JSON 再按客户端那样读回来（数字是 json.Number）。
+// roundTrip 把 v 编成 JSON 再按客户端那样读出来（数字是 json.Number）。
 func roundTrip(t *testing.T, v any) obj {
 	t.Helper()
 	data, err := json.Marshal(v)

@@ -19,7 +19,7 @@ func addAnswering(t *testing.T, c *Core, d *hubtest.Devices, answer func(hubtest
 	return addDevice(t, c, d)
 }
 
-// 自动压缩、压缩时机、自动标题存在客户端本地，各台各设；没设过时是默认值，改了读回来是新的。
+// 自动压缩、压缩时机、自动标题存在客户端本地，各台各设；没设过时是默认值，改了重新读取是新的。
 func TestClaudeLocalSettings(t *testing.T) {
 	c, d := newCore(t)
 	id := addAnswering(t, c, d, func(hubtest.Call) (json.RawMessage, error) { return nil, nil })

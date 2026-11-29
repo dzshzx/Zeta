@@ -86,7 +86,7 @@ func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 	}
 }
 
-// 剪的期间读回来的更早一页等剪完再接上：接在剪完以后的列表前面。
+// 剪的期间读出来的更早一页等剪完再接上：接在剪完以后的列表前面。
 func TestEarlierWaitsForRewind(t *testing.T) {
 	h, c, l := twoTurns(t)
 	_, _ = c.Call(func() (any, error) {

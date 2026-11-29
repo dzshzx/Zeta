@@ -22,7 +22,7 @@ import (
 // 客户端只管打开网址、收用户贴回来的授权码，手机版和桌面版共用这一份。
 //
 // 实测（Claude Code 2.1.330）：网址在标准输出「If the browser didn't open, visit:」的下一行，之后是不换行的提示
-// 「Paste code here if prompted > 」；授权码少了 # 和后半段时它在错误输出抱怨一句、接着等输入；完整却不对的码让它
+// 「Paste code here if prompted > 」；授权码少了 # 和后半段时它在错误输出报错一句、接着等输入；完整却不对的码让它
 // 在错误输出说「Couldn't log in: That code wasn't accepted…」并以 1 退出；对的码以 0 退出，登录状态已经写好。
 // 它还会用环境变量 BROWSER 指的程序去打开网页，所以起它时把 BROWSER 设成 true，主机上不弹浏览器。
 
@@ -109,7 +109,7 @@ func (f *loginFlow) submit(ctx context.Context, h *accounts.Host, code string) (
 	if !strings.Contains(code, "#") {
 		return nil, codedError{codeLoginIncomplete, errLoginIncomplete}
 	}
-	for len(run.complaints) > 0 { // 上一次交的码留下的抱怨不算这一次的
+	for len(run.complaints) > 0 { // 上一次交的码留下的报错不算这一次的
 		<-run.complaints
 	}
 	if _, err := io.WriteString(run.stdin, code+"\n"); err != nil {

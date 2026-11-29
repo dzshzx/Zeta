@@ -249,7 +249,7 @@ class ComposerDrafts(
         imageDir.listFiles()?.forEach { if (it.name !in wanted) it.delete() }
     }
 
-    /** 存盘的草稿重新做成输入栏用的那份。文字和路径马上就有；图片读回来、复制进 Linux 的文件确认还在，之后再补上或去掉。 */
+    /** 存盘的草稿重新做成输入栏用的那份。文字和路径马上就有；图片重新读取、复制进 Linux 的文件确认还在，之后再补上或去掉。 */
     private fun restore(record: DraftRecord, backend: String): ComposerDraft {
         val draft =
             ComposerDraft(record.text, TextRange(record.selectionStart, record.selectionEnd))
@@ -291,7 +291,7 @@ class ComposerDrafts(
                             .toSet()
                     }
             if (missing.isNotEmpty()) draft.uploads.removeAll { it.path in missing }
-            // 读不回来的图片、已经不在的文件，存着的那份也去掉；读回来之前存过一次的，把图片补回去
+            // 读不出来的图片、已经不在的文件，存着的那份也去掉；读取完成前存过一次的，把图片补回去
             save(draft)
         }
         return draft

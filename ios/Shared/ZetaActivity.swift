@@ -31,7 +31,7 @@ struct ZetaActivityAttributes: ActivityAttributes {
         return parts.url
     }
 
-    /// 从 openURL 读回设备和会话号。
+    /// 从 openURL 解析设备和会话号。
     static func route(_ url: URL) -> (backend: String, id: String)? {
         guard url.host == "session", let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let backend = parts.queryItems?.first(where: { $0.name == "backend" })?.value,

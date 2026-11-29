@@ -53,7 +53,7 @@ func fakeLogin(t *testing.T, home, uuid, email string) {
 		`{"claudeAiOauth":{"accessToken":"fake-`+uuid+`","refreshToken":"fake-r-`+uuid+`","subscriptionType":"max"}}`)
 }
 
-// callAccounts 调一个方法，结果按 JSON 读回来（同客户端收到的样子）。
+// callAccounts 调一个方法，结果按 JSON 读出来（同客户端收到的样子）。
 func callAccounts(t *testing.T, e *env, method, params string) (obj, error) {
 	t.Helper()
 	result, err := handleAccounts(context.Background(), e, method, "", json.RawMessage(params))

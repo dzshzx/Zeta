@@ -150,7 +150,7 @@ class MiuiNoteWritesTest {
         assertEquals("note_update", update.str("name"))
         assertEquals(input("noteId" to 7, "title" to "新"), update["arguments"])
 
-        // 读回：和 search_personal 按 id 读的同一个查询（只读得到列表里看得到的便签）
+        // 读取核对：和 search_personal 按 id 读的同一个查询（只读得到列表里看得到的便签）
         assertEquals(
             MiuiNotes.searchOp(SearchRequest(PersonalSource.Notes, null, null, null, 7, 1, 0)),
             MiuiNotes.readOp(7),

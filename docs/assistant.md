@@ -29,7 +29,7 @@ Zeta 可以被选为系统的默认数字助理。唤起后在当前应用上弹
 HyperOS 长按电源键由 system_server 直接拉起小爱，不看默认数字助理是谁。Zeta 自带一个 LSPosed 模块（`xposed/`，libxposed API 102，入口登记在 `resources/META-INF/xposed/`，依赖只 compileOnly），作用域是系统框架和系统界面（系统界面只用于下面「超级岛」一节）：
 
 - 拦 `com.miui.server.input.util.ShortCutActionsUtils.triggerFunction`。HyperOS 4（OS4.0.6）上有四参数和五参数两个重载，四参数的直接转调五参数的，所以有五参数的就只拦它；返回类型不是 boolean、两个都对不上时不装，并在日志里写出系统里有的签名。
-- 只处理功能 `launch_voice_assistant`、来源 `long_press_power_key` 或 `imperceptible_press_power_key` 的那几次。默认数字助理（secure `voice_interaction_service`）是本包、没锁屏时，请系统显示当前默认助理的会话（`showSessionForActiveService`，和 SystemUI 唤起助理同一个入口）；成功才消费这次动作，同一次按键 1 秒内的重复派发直接吞掉；失败、锁屏、默认助理不是本包都放行（给另一个包的模块，都不接管时到小爱）。别的按键和动作原样放行。
+- 只处理功能 `launch_voice_assistant`、来源 `long_press_power_key` 或 `imperceptible_press_power_key` 的那几次。默认数字助理（secure `voice_interaction_service`）是本包、没锁屏时，请系统显示当前默认助理的会话（`showSessionForActiveService`，和 SystemUI 唤起助理同一个入口）；成功才消费这次动作，同一次按键 1 秒内的重复派发直接忽略；失败、锁屏、默认助理不是本包都放行（给另一个包的模块，都不接管时到小爱）。别的按键和动作原样放行。
 - 诊断：装没装上、每次电源键走了哪条路，写进 LSPosed 的模块日志和 logcat，标签正式版 `ZetaPowerKey`、测试版 `ZetaDevPowerKey`。Zeta 的 设置 › 诊断 › 数字助理 读这两处里本包的标签（要 root），显示默认助理是谁、系统语音识别是谁、本包模块装没装上和最近的记录。命令行：`logcat -d -s ZetaPowerKey ZetaDevPowerKey`。
 
 正式版、测试版各带一个模块，在 LSPosed 里各自启用，互不干扰：每个只在默认助理是自己时接管，否则放行；钩子 id、日志标签、去重状态都按包分开。只启用一个时，默认助理是另一个包的话长按电源键到小爱。

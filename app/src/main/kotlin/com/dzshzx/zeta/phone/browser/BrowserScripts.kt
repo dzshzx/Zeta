@@ -50,7 +50,7 @@ internal object BrowserScripts {
     /** 页面上有没有这段文字。 */
     fun contains(text: String): String = run(CONTAINS) { put("text", text) }
 
-    /** 一个便宜的页面指纹：加载状态、文字量、元素数。连续两次一样就当页面停下来了。 */
+    /** 一个开销小的页面指纹：加载状态、文字量、元素数。连续两次一样就当页面停下来了。 */
     fun signature(): String = run(SIGNATURE) {}
 
     private fun run(body: String, args: JsonObjectBuilder.() -> Unit): String {

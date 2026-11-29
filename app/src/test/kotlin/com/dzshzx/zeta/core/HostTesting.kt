@@ -79,7 +79,7 @@ internal object HostTesting {
         "{\"type\":\"control_request\",\"request_id\":\"t\",\"request\":{\"subtype\":\"end_session\"}}\n"
 
     /**
-     * 替身的 prelude：像 Claude Code 那样用自己的进程号在 ~/.claude/sessions 登记会话 [session]（[registeredPid] 读回来），
+     * 替身的 prelude：像 Claude Code 那样用自己的进程号在 ~/.claude/sessions 登记会话 [session]（[registeredPid] 读出来），
      * 输出里先打一行带这个会话的 init（Zeta 认托管的进程时要托管目录输出开头的会话和登记的对得上）。
      */
     fun registersAs(session: String) =

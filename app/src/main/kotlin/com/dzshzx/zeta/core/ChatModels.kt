@@ -335,7 +335,7 @@ data class ModelMenu<T>(val latest: List<T>, val older: List<T>) {
 
 /**
  * 模型菜单怎么分层，和 Claude 应用一样只直接列各系列最新的：「默认」和 Claude Code 报的别名（opus、fable、sonnet、haiku 等，
- * 总是指向那个系列最新的）照它给的顺序放上层；钉死版本的完整 ID（claude-opus-4-6）是旧版本，收进 [ModelMenu.older]，
+ * 总是指向那个系列最新的）照它给的顺序放上层；固定版本的完整 ID（claude-opus-4-6）是旧版本，收进 [ModelMenu.older]，
  * 按系列（上层的顺序）、版本从新到旧排。没有别名的系列，最新的那个完整 ID 也放上层；和别名指向同一个模型的完整 ID 不重复列。
  */
 fun modelMenu(models: List<ModelOption>): ModelMenu<ModelOption> {

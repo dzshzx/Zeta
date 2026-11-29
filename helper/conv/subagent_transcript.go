@@ -68,7 +68,7 @@ func (h *subagentHead) meta() *subagentMeta {
 	return m
 }
 
-// subagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的（形状同 history），或输出流里的。
+// subagentEvent 是子代理的一条 assistant、user 事件：记录里读出来的（格式同 history），或输出流里的。
 type subagentEvent struct {
 	Type          string                    `json:"type"`
 	Prompt        bool                      `json:"prompt"` // 交给它的指令（记录的第一行）

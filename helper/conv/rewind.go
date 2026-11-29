@@ -227,7 +227,7 @@ func (c *Conversation) abortRewind(reason locales.Msg) {
 	c.finishRewind(c.rewind, reason)
 }
 
-// afterRewind 是剪完以后要做的事：剪的期间读回来的更早一页（见 conv.earlier），列表已经是剪完（或恢复）的样子，现在接上。
+// afterRewind 是剪完以后要做的事：剪的期间读出来的更早一页（见 conv.earlier），列表已经是剪完（或恢复）的样子，现在接上。
 func (c *Conversation) afterRewind() {
 	if f := c.deferredEarlier; f != nil {
 		c.deferredEarlier = nil

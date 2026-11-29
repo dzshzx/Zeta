@@ -525,7 +525,7 @@ type AgyOrchestratorPatch struct {
 	ExecutorEffort *string `json:"executorEffort,omitempty"`
 }
 
-// AgySandboxProxy 是终端沙箱代理配置；读回不含密码明文。
+// AgySandboxProxy 是终端沙箱代理配置；读取不含密码明文。
 type AgySandboxProxy struct {
 	HTTP        string `json:"http"`
 	HTTPS       string `json:"https"`
