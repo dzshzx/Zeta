@@ -1,0 +1,188 @@
+package transcript
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func rawJSON(s string) json.RawMessage { return json.RawMessage(s) }
+
+type presentCase struct {
+	label          string
+	name           string
+	input          string
+	lang           string
+	wantIcon       ToolIcon
+	wantTitle      string
+	wantDetail     string
+	detailContains string
+	wantPhone      string
+}
+
+func runPresentCases(t *testing.T, cases []presentCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.label, func(t *testing.T) {
+			p := PresentTool(tc.name, rawJSON(tc.input), tc.lang)
+			if p.Icon != tc.wantIcon {
+				t.Errorf("icon = %q, want %q", p.Icon, tc.wantIcon)
+			}
+			if p.Title != tc.wantTitle {
+				t.Errorf("title = %q, want %q", p.Title, tc.wantTitle)
+			}
+			if p.PhoneTool != tc.wantPhone {
+				t.Errorf("phone_tool = %q, want %q", p.PhoneTool, tc.wantPhone)
+			}
+			if tc.wantDetail != "" && p.Detail != tc.wantDetail {
+				t.Errorf("detail = %q, want %q", p.Detail, tc.wantDetail)
+			}
+			if tc.detailContains != "" && !strings.Contains(p.Detail, tc.detailContains) {
+				t.Errorf("detail = %q, want substring %q", p.Detail, tc.detailContains)
+			}
+		})
+	}
+}
+
+func TestPresentClaudeTools(t *testing.T) {
+	longCmd := strings.Repeat("a", 85)
+	runPresentCases(t, []presentCase{
+		{"bash-desc", "Bash", `{"description":"跑单元测试","command":"go test ./..."}`, "zh-Hans", IconTerminal, "跑单元测试", "go test ./...", "", ""},
+		{"bash-first-line", "Bash", `{"command":"\n  ls -la\nsecond line"}`, "zh-Hans", IconTerminal, "ls -la", "\n  ls -la\nsecond line", "", ""},
+		{"bash-trunc", "Bash", `{"command":"` + longCmd + `"}`, "en", IconTerminal, strings.Repeat("a", 80) + "…", longCmd, "", ""},
+		{"bash-empty-zh", "Bash", `{}`, "zh-Hans", IconTerminal, "执行命令", "", "", ""},
+		{"bash-empty-en", "Bash", `{}`, "en", IconTerminal, "Run command", "", "", ""},
+		{"read-zh", "Read", `{"file_path":"/workspace/app/Main.kt"}`, "zh-Hans", IconFile, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
+		{"read-dir-en", "Read", `{"file_path":"/workspace/dir/"}`, "en", IconFile, "Read dir", "/workspace/dir/", "", ""},
+		{"write-en", "Write", `{"file_path":"/a/b.go","content":"package a"}`, "en", IconEdit, "Write b.go", "/a/b.go\n\npackage a", "", ""},
+		{"edit-zh", "Edit", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "zh-Hans", IconEdit, "编辑 b.go", "/a/b.go\n\n- old\n+ new", "", ""},
+		{"notebook-en", "NotebookEdit", `{"notebook_path":"/w/demo.ipynb"}`, "en", IconEdit, "Edit demo.ipynb", "/w/demo.ipynb", "", ""},
+		{"grep-zh", "Grep", `{"pattern":"PresentTool"}`, "zh-Hans", IconSearch, "搜索 PresentTool", "", `"pattern"`, ""},
+		{"glob-en", "Glob", `{"pattern":"**/*.go"}`, "en", IconSearch, "Find files **/*.go", "", `"pattern"`, ""},
+		{"websearch-en", "WebSearch", `{"query":"golang myers diff"}`, "en", IconGlobe, "Search the web: golang myers diff", "golang myers diff", "", ""},
+		{"webfetch-zh", "WebFetch", `{"url":"https://go.dev/doc/effective_go","prompt":"summarize"}`, "zh-Hans", IconGlobe, "读取网页 go.dev", "https://go.dev/doc/effective_go\n\nsummarize", "", ""},
+		{"agent-zh", "Agent", `{"description":"审查代码","prompt":"check helper/"}`, "zh-Hans", IconAgent, "子代理：审查代码", "check helper/", "", ""},
+		{"task-en", "Task", `{"prompt":"investigate"}`, "en", IconAgent, "Subagent: investigate", "investigate", "", ""},
+		{"ask-en", "AskUserQuestion", `{"questions":[]}`, "en", IconQuestion, "Ask you a question", "", `"questions"`, ""},
+		{"plan-zh", "ExitPlanMode", `{"plan":"1. step one"}`, "zh-Hans", IconChecklist, "提交计划", "1. step one", "", ""},
+		{"plan-json-en", "ExitPlanMode", `{"other":true}`, "en", IconChecklist, "Submit plan", "", `"other": true`, ""},
+		{"skill-zh", "Skill", `{"skill":"code-review"}`, "zh-Hans", IconSparkle, "技能 code-review", "", `"skill"`, ""},
+	})
+	if got := ToolTitle("Bash", rawJSON(`{}`), "zh-Hans"); got != "执行命令" {
+		t.Fatalf("ToolTitle fallback = %q", got)
+	}
+}
+
+func TestPresentTodoTools(t *testing.T) {
+	runPresentCases(t, []presentCase{
+		{"create-zh", "TaskCreate", `{"subject":"补齐单测"}`, "zh-Hans", IconChecklist, "新建任务：补齐单测", "", `"subject"`, ""},
+		{"create-en", "TaskCreate", `{"title":"Add tests"}`, "en", IconChecklist, "New task: Add tests", "", `"title"`, ""},
+		{"start-zh", "TaskUpdate", `{"taskId":"3","status":"in_progress"}`, "zh-Hans", IconChecklist, "开始任务 #3", "", `"taskId"`, ""},
+		{"complete-en", "TaskUpdate", `{"task_id":"3","status":"completed"}`, "en", IconChecklist, "Complete task #3", "", `"task_id"`, ""},
+		{"delete-zh", "TaskUpdate", `{"taskId":"4","status":"deleted"}`, "zh-Hans", IconChecklist, "删除任务 #4", "", `"status"`, ""},
+		{"update-en", "TaskUpdate", `{"taskId":"5","status":"pending"}`, "en", IconChecklist, "Update task #5", "", `"status"`, ""},
+		{"list-zh", "TaskList", `{}`, "zh-Hans", IconChecklist, "查看任务清单", "", "", ""},
+		{"get-en", "TaskGet", `{"taskId":"7"}`, "en", IconChecklist, "View task #7", "", `"taskId"`, ""},
+		{"write-1-en", "TodoWrite", `{"todos":[{"content":"a"}]}`, "en", IconChecklist, "Update task list (1 item)", "", `"todos"`, ""},
+		{"write-2-en", "TodoWrite", `{"todos":[{"content":"a"},{"content":"b"}]}`, "en", IconChecklist, "Update task list (2 items)", "", `"todos"`, ""},
+		{"write-2-zh", "TodoWrite", `{"todos":[{"content":"a"},{"content":"b"}]}`, "zh-Hans", IconChecklist, "更新任务清单（2 项）", "", `"todos"`, ""},
+		{"write-empty-zh", "TodoWrite", `{}`, "zh-Hans", IconChecklist, "更新任务清单", "", "", ""},
+	})
+}
+
+func TestPresentAntigravityTools(t *testing.T) {
+	runPresentCases(t, []presentCase{
+		{"run_command", "run_command", `{"CommandLine":"go test ./...","toolSummary":"Run unit tests"}`, "zh-Hans", IconTerminal, "Run unit tests", "go test ./...", "", ""},
+		{"read_file", "read_file", `{"Path":"/workspace/app/Main.kt"}`, "zh-Hans", IconFile, "读取 Main.kt", "/workspace/app/Main.kt", "", ""},
+		{"list_dir", "list_dir", `{"DirectoryPath":"/workspace/helper"}`, "en", IconFile, "Read helper", "/workspace/helper", "", ""},
+		{"write_file", "write_file", `{"Path":"/workspace/New.kt","Content":"package app\n"}`, "zh-Hans", IconEdit, "写入 New.kt", "/workspace/New.kt\n\npackage app\n", "", ""},
+		{"edit_file", "edit_file", `{"Path":"/workspace/Main.kt","Target":"val a = 1","Replacement":"val a = 2"}`, "zh-Hans", IconEdit, "编辑 Main.kt", "/workspace/Main.kt\n\n- val a = 1\n+ val a = 2", "", ""},
+		{"grep_search", "grep_search", `{"Query":"setHarness"}`, "zh-Hans", IconSearch, "搜索 setHarness", "", `"Query"`, ""},
+		{"find_by_name-dir", "find_by_name", `{"SearchDirectory":"/workspace/helper"}`, "zh-Hans", IconSearch, "查找文件 helper", "", `"SearchDirectory"`, ""},
+		{"search_web", "search_web", `{"query":"kotlin","domain":"kotlinlang.org"}`, "en", IconGlobe, "Search the web: kotlin", "kotlin\nkotlinlang.org", "", ""},
+		{"read_url_content", "read_url_content", `{"Url":"https://example.com/a/b"}`, "en", IconGlobe, "Fetch example.com", "https://example.com/a/b", "", ""},
+		{"invoke_subagent", "invoke_subagent", `{"Role":"Code Reviewer","TypeName":"research","Prompt":"audit diff"}`, "zh-Hans", IconAgent, "子代理：Code Reviewer", "audit diff", "", ""},
+		{"ask_question", "ask_question", `{"questions":[]}`, "zh-Hans", IconQuestion, "向你提问", "", `"questions"`, ""},
+		{"exit_plan_mode", "exit_plan_mode", `{"plan":"plan body"}`, "en", IconChecklist, "Submit plan", "plan body", "", ""},
+		{"update_steps", "update_steps", `{"steps":[{"title":"第一步","status":"done"},{"title":"第二步","status":"in_progress"},{"title":"第三步","status":"pending"}]}`, "zh-Hans", IconChecklist, "更新步骤清单（3 项）", "[x] 第一步\n[~] 第二步\n[ ] 第三步", "", ""},
+		{"update_steps-empty", "update_steps", `{}`, "en", IconChecklist, "Update checklist", "", "", ""},
+		{"manage_task", "manage_task", `{"Action":"status","TaskId":"bg-1"}`, "zh-Hans", IconTimer, "后台任务：status bg-1", "", `"TaskId"`, ""},
+		{"command_status-empty", "command_status", `{}`, "en", IconTimer, "Manage background task", "", "", ""},
+		{"define_subagent", "define_subagent", `{"Name":"auditor","Description":"review code"}`, "en", IconAgent, "Subagent: auditor", "review code", "", ""},
+		{"swarm-title", "swarm", `{"title":"重构"}`, "zh-Hans", IconAgent, "协同代理 · 重构", "", `"title"`, ""},
+		{"swarm-empty", "swarm", `{}`, "en", IconAgent, "Swarm", "", "", ""},
+		{"schedule", "schedule", `{"DurationSeconds":60}`, "zh-Hans", IconTimer, "定时提醒", "", `"DurationSeconds"`, ""},
+		{"send_message", "send_message", `{"Recipient":"a1"}`, "en", IconAgent, "Send agent message", "", `"Recipient"`, ""},
+		{"run_workflow", "run_workflow", `{"Description":"fan out reviews"}`, "zh-Hans", IconSparkle, "运行工作流", "fan out reviews", "", ""},
+		{"read_resource", "read_resource", `{"ServerName":"docs","Uri":"doc://1"}`, "en", IconPuzzle, "MCP resource · docs", "", `"ServerName"`, ""},
+		{"call_mcp_tool", "call_mcp_tool", `{"ServerName":"github","ToolName":"list_prs"}`, "en", IconPuzzle, "github · list_prs", "", `"ToolName"`, ""},
+		{"call_mcp_tool-empty", "call_mcp_tool", `{}`, "en", IconPuzzle, "Tool", "", "", ""},
+	})
+}
+
+func TestPhoneToolsAndMCPFallback(t *testing.T) {
+	if tool, ok := PhoneToolSuffix("mcp__phone__tap"); !ok || tool != "tap" {
+		t.Fatalf("PhoneToolSuffix mcp__phone__tap = (%q, %v)", tool, ok)
+	}
+	if tool, ok := PhoneToolSuffix("mcp_phone_scroll"); !ok || tool != "scroll" {
+		t.Fatalf("PhoneToolSuffix mcp_phone_scroll = (%q, %v)", tool, ok)
+	}
+	if _, ok := PhoneToolSuffix("mcp__phone__"); ok {
+		t.Fatalf("empty phone suffix should not match")
+	}
+	if _, ok := PhoneToolSuffix("mcp__github__issue"); ok {
+		t.Fatalf("non-phone mcp tool should not match")
+	}
+
+	runPresentCases(t, []presentCase{
+		{"phone-shell-zh", "mcp__phone__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
+		{"phone-shell-en", "mcp_phone_shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
+		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
+		{"phone-long-press", "mcp_phone_long_press", `{"node":2}`, "en", IconTap, "Phone · long_press", "", `"node"`, "long_press"},
+		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconTap, "手机 · swipe", "", "", "swipe"},
+		{"phone-scroll", "mcp_phone_scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · scroll", "", `"direction"`, "scroll"},
+		{"phone-wait", "mcp__phone__wait", `{"seconds":2}`, "en", IconTimer, "Phone · wait", "", `"seconds"`, "wait"},
+		{"phone-open-app", "mcp__phone__open_app", `{"package":"com.demo"}`, "zh-Hans", IconPhone, "手机 · open_app", "", `"package"`, "open_app"},
+		{"phone-open-uri", "mcp__phone__open_app", `{"uri":"https://example.com"}`, "zh-Hans", IconLink, "手机 · open_app", "", `"uri"`, "open_app"},
+		{"phone-browser", "mcp_phone_browser", `{"action":"open"}`, "en", IconGlobe, "Phone · browser", "", `"action"`, "browser"},
+		{"phone-screen", "mcp__phone__screen", `{}`, "zh-Hans", IconPhone, "手机 · screen", "", "", "screen"},
+		{"call-mcp-phone-uri", "call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
+		{"call-mcp-phone-shell", "call_mcp_tool", `{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
+		{"mcp-double-underscore", "mcp__github__create_issue", `{"title":"bug"}`, "zh-Hans", IconPuzzle, "github · create_issue", "", `"title"`, ""},
+		{"mcp-single-underscore", "mcp_linear_list_issues", `{}`, "en", IconPuzzle, "linear · list_issues", "", "", ""},
+		{"generic-custom", "CustomTool", `{"k":1}`, "zh-Hans", IconWrench, "CustomTool", "", `"k"`, ""},
+		{"generic-blank", "   ", ``, "en", IconWrench, "Tool", "", "", ""},
+	})
+}
+
+func TestStepPresentAndJSON(t *testing.T) {
+	thinking := Step{Kind: StepThinking, ID: "t1", Text: "hmm"}
+	if got := thinking.Present("zh-Hans"); got != (ToolPresentation{}) {
+		t.Fatalf("thinking step presentation = %+v, want zero", got)
+	}
+	toolStep := Step{
+		Kind:  StepTool,
+		ID:    "u1",
+		Name:  "mcp__phone__tap",
+		Input: rawJSON(`{"match":"确定"}`),
+	}
+	got := toolStep.Present("zh-Hans")
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]any
+	if err := json.Unmarshal(b, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["icon"] != "tap" || decoded["title"] != "手机 · tap" || decoded["phone_tool"] != "tap" {
+		t.Fatalf("unexpected json: %s", b)
+	}
+	nonPhone, err := json.Marshal(PresentTool("Read", rawJSON(`{"file_path":"/a.go"}`), "en"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(nonPhone), "phone_tool") {
+		t.Fatalf("non-phone presentation should omit phone_tool: %s", nonPhone)
+	}
+}

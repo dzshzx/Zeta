@@ -4995,3 +4995,909 @@ func CfgSidecarIDEmpty() string { return In(i18n.Locale()).CfgSidecarIDEmpty() }
 func (msgs Messages) CfgSidecarIDEmpty() string {
 	return Catalog.Format(msgs.locale, "cfgSidecarIDEmpty", nil)
 }
+
+// ChatToolRunCommand says "执行命令"
+// in the language the app shows.
+//
+// 工具步骤的标题：执行命令行但既没有说明也没有命令时。
+func ChatToolRunCommand() string { return In(i18n.Locale()).ChatToolRunCommand() }
+
+// ChatToolRunCommand says "执行命令"
+// in the language of msgs.
+//
+// 工具步骤的标题：执行命令行但既没有说明也没有命令时。
+func (msgs Messages) ChatToolRunCommand() string {
+	return Catalog.Format(msgs.locale, "chatToolRunCommand", nil)
+}
+
+// ChatToolRead says "读取 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：读取文件或目录，name
+// 是文件名或目录名。
+func ChatToolRead(name string) string { return In(i18n.Locale()).ChatToolRead(name) }
+
+// ChatToolRead says "读取 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：读取文件或目录，name
+// 是文件名或目录名。
+func (msgs Messages) ChatToolRead(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolRead", map[string]any{"name": name})
+}
+
+// ChatToolWrite says "写入 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：写入文件，name 是文件名。
+func ChatToolWrite(name string) string { return In(i18n.Locale()).ChatToolWrite(name) }
+
+// ChatToolWrite says "写入 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：写入文件，name 是文件名。
+func (msgs Messages) ChatToolWrite(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolWrite", map[string]any{"name": name})
+}
+
+// ChatToolEdit says "编辑 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：编辑文件，name 是文件名。
+func ChatToolEdit(name string) string { return In(i18n.Locale()).ChatToolEdit(name) }
+
+// ChatToolEdit says "编辑 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：编辑文件，name 是文件名。
+func (msgs Messages) ChatToolEdit(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolEdit", map[string]any{"name": name})
+}
+
+// ChatToolGrep says "搜索 {pattern}"
+// in the language the app shows.
+//
+// 工具步骤的标题：按内容搜索，pattern 是搜索词。
+func ChatToolGrep(pattern string) string { return In(i18n.Locale()).ChatToolGrep(pattern) }
+
+// ChatToolGrep says "搜索 {pattern}"
+// in the language of msgs.
+//
+// 工具步骤的标题：按内容搜索，pattern 是搜索词。
+func (msgs Messages) ChatToolGrep(pattern string) string {
+	return Catalog.Format(msgs.locale, "chatToolGrep", map[string]any{"pattern": pattern})
+}
+
+// ChatToolGlob says "查找文件 {pattern}"
+// in the language the app shows.
+//
+// 工具步骤的标题：按文件名查找，pattern
+// 是通配模式或目录名。
+func ChatToolGlob(pattern string) string { return In(i18n.Locale()).ChatToolGlob(pattern) }
+
+// ChatToolGlob says "查找文件 {pattern}"
+// in the language of msgs.
+//
+// 工具步骤的标题：按文件名查找，pattern
+// 是通配模式或目录名。
+func (msgs Messages) ChatToolGlob(pattern string) string {
+	return Catalog.Format(msgs.locale, "chatToolGlob", map[string]any{"pattern": pattern})
+}
+
+// ChatToolWebSearch says "搜索网页：{query}"
+// in the language the app shows.
+//
+// 工具步骤的标题：搜索网页，query 是搜索词。
+func ChatToolWebSearch(query string) string { return In(i18n.Locale()).ChatToolWebSearch(query) }
+
+// ChatToolWebSearch says "搜索网页：{query}"
+// in the language of msgs.
+//
+// 工具步骤的标题：搜索网页，query 是搜索词。
+func (msgs Messages) ChatToolWebSearch(query string) string {
+	return Catalog.Format(msgs.locale, "chatToolWebSearch", map[string]any{"query": query})
+}
+
+// ChatToolWebFetch says "读取网页 {host}"
+// in the language the app shows.
+//
+// 工具步骤的标题：抓取网页，host 是主机名。
+func ChatToolWebFetch(host string) string { return In(i18n.Locale()).ChatToolWebFetch(host) }
+
+// ChatToolWebFetch says "读取网页 {host}"
+// in the language of msgs.
+//
+// 工具步骤的标题：抓取网页，host 是主机名。
+func (msgs Messages) ChatToolWebFetch(host string) string {
+	return Catalog.Format(msgs.locale, "chatToolWebFetch", map[string]any{"host": host})
+}
+
+// ChatToolAgent says "子代理：{task}"
+// in the language the app shows.
+//
+// 工具步骤的标题：委派或管理子代理，task
+// 是任务简述。
+func ChatToolAgent(task string) string { return In(i18n.Locale()).ChatToolAgent(task) }
+
+// ChatToolAgent says "子代理：{task}"
+// in the language of msgs.
+//
+// 工具步骤的标题：委派或管理子代理，task
+// 是任务简述。
+func (msgs Messages) ChatToolAgent(task string) string {
+	return Catalog.Format(msgs.locale, "chatToolAgent", map[string]any{"task": task})
+}
+
+// ChatToolAsk says "向你提问"
+// in the language the app shows.
+//
+// 工具步骤的标题：模型向用户发起选择题提问。
+func ChatToolAsk() string { return In(i18n.Locale()).ChatToolAsk() }
+
+// ChatToolAsk says "向你提问"
+// in the language of msgs.
+//
+// 工具步骤的标题：模型向用户发起选择题提问。
+func (msgs Messages) ChatToolAsk() string {
+	return Catalog.Format(msgs.locale, "chatToolAsk", nil)
+}
+
+// ChatToolPlan says "提交计划"
+// in the language the app shows.
+//
+// 工具步骤的标题：退出计划模式并提交计划。
+func ChatToolPlan() string { return In(i18n.Locale()).ChatToolPlan() }
+
+// ChatToolPlan says "提交计划"
+// in the language of msgs.
+//
+// 工具步骤的标题：退出计划模式并提交计划。
+func (msgs Messages) ChatToolPlan() string {
+	return Catalog.Format(msgs.locale, "chatToolPlan", nil)
+}
+
+// ChatToolSkill says "技能 {name}"
+// in the language the app shows.
+//
+// 工具步骤的标题：调用技能，name 是技能名。
+func ChatToolSkill(name string) string { return In(i18n.Locale()).ChatToolSkill(name) }
+
+// ChatToolSkill says "技能 {name}"
+// in the language of msgs.
+//
+// 工具步骤的标题：调用技能，name 是技能名。
+func (msgs Messages) ChatToolSkill(name string) string {
+	return Catalog.Format(msgs.locale, "chatToolSkill", map[string]any{"name": name})
+}
+
+// ChatToolGeneric says "工具"
+// in the language the app shows.
+//
+// 工具步骤的兜底标题：没有名字的工具。
+func ChatToolGeneric() string { return In(i18n.Locale()).ChatToolGeneric() }
+
+// ChatToolGeneric says "工具"
+// in the language of msgs.
+//
+// 工具步骤的兜底标题：没有名字的工具。
+func (msgs Messages) ChatToolGeneric() string {
+	return Catalog.Format(msgs.locale, "chatToolGeneric", nil)
+}
+
+// ChatToolPhone says "手机 · {tool}"
+// in the language the app shows.
+//
+// 工具步骤的兜底标题：手机工具，tool
+// 是去掉前缀后的工具名。
+func ChatToolPhone(tool string) string { return In(i18n.Locale()).ChatToolPhone(tool) }
+
+// ChatToolPhone says "手机 · {tool}"
+// in the language of msgs.
+//
+// 工具步骤的兜底标题：手机工具，tool
+// 是去掉前缀后的工具名。
+func (msgs Messages) ChatToolPhone(tool string) string {
+	return Catalog.Format(msgs.locale, "chatToolPhone", map[string]any{"tool": tool})
+}
+
+// ChatToolPhoneShell says "手机 · 命令行"
+// in the language the app shows.
+//
+// 工具步骤的兜底标题：在手机上执行 shell 命令。
+func ChatToolPhoneShell() string { return In(i18n.Locale()).ChatToolPhoneShell() }
+
+// ChatToolPhoneShell says "手机 · 命令行"
+// in the language of msgs.
+//
+// 工具步骤的兜底标题：在手机上执行 shell 命令。
+func (msgs Messages) ChatToolPhoneShell() string {
+	return Catalog.Format(msgs.locale, "chatToolPhoneShell", nil)
+}
+
+// ChatToolUpdateSteps says "更新步骤清单"
+// in the language the app shows.
+//
+// 工具步骤的标题：更新步骤进度清单（未知项数）。
+func ChatToolUpdateSteps() string { return In(i18n.Locale()).ChatToolUpdateSteps() }
+
+// ChatToolUpdateSteps says "更新步骤清单"
+// in the language of msgs.
+//
+// 工具步骤的标题：更新步骤进度清单（未知项数）。
+func (msgs Messages) ChatToolUpdateSteps() string {
+	return Catalog.Format(msgs.locale, "chatToolUpdateSteps", nil)
+}
+
+// ChatToolUpdateStepsCount says "更新步骤清单（{count} 项）"
+// in the language the app shows.
+//
+// 工具步骤的标题：更新步骤进度清单，count 是项数。
+func ChatToolUpdateStepsCount(count int) string {
+	return In(i18n.Locale()).ChatToolUpdateStepsCount(count)
+}
+
+// ChatToolUpdateStepsCount says "更新步骤清单（{count} 项）"
+// in the language of msgs.
+//
+// 工具步骤的标题：更新步骤进度清单，count 是项数。
+func (msgs Messages) ChatToolUpdateStepsCount(count int) string {
+	return Catalog.Format(msgs.locale, "chatToolUpdateStepsCount", map[string]any{"count": count})
+}
+
+// ChatToolManageTask says "管理后台任务"
+// in the language the app shows.
+//
+// 工具步骤的标题：管理后台任务（无具体动作）。
+func ChatToolManageTask() string { return In(i18n.Locale()).ChatToolManageTask() }
+
+// ChatToolManageTask says "管理后台任务"
+// in the language of msgs.
+//
+// 工具步骤的标题：管理后台任务（无具体动作）。
+func (msgs Messages) ChatToolManageTask() string {
+	return Catalog.Format(msgs.locale, "chatToolManageTask", nil)
+}
+
+// ChatToolManageTaskAction says "后台任务：{action}"
+// in the language the app shows.
+//
+// 工具步骤的标题：管理后台任务，action
+// 是动作和任务标识。
+func ChatToolManageTaskAction(action string) string {
+	return In(i18n.Locale()).ChatToolManageTaskAction(action)
+}
+
+// ChatToolManageTaskAction says "后台任务：{action}"
+// in the language of msgs.
+//
+// 工具步骤的标题：管理后台任务，action
+// 是动作和任务标识。
+func (msgs Messages) ChatToolManageTaskAction(action string) string {
+	return Catalog.Format(msgs.locale, "chatToolManageTaskAction", map[string]any{"action": action})
+}
+
+// ChatToolSwarm says "协同代理"
+// in the language the app shows.
+//
+// 工具步骤的标题：Antigravity 协同代理工具。
+func ChatToolSwarm() string { return In(i18n.Locale()).ChatToolSwarm() }
+
+// ChatToolSwarm says "协同代理"
+// in the language of msgs.
+//
+// 工具步骤的标题：Antigravity 协同代理工具。
+func (msgs Messages) ChatToolSwarm() string {
+	return Catalog.Format(msgs.locale, "chatToolSwarm", nil)
+}
+
+// ChatToolSchedule says "定时提醒"
+// in the language the app shows.
+//
+// 工具步骤的标题：定时或周期提醒工具。
+func ChatToolSchedule() string { return In(i18n.Locale()).ChatToolSchedule() }
+
+// ChatToolSchedule says "定时提醒"
+// in the language of msgs.
+//
+// 工具步骤的标题：定时或周期提醒工具。
+func (msgs Messages) ChatToolSchedule() string {
+	return Catalog.Format(msgs.locale, "chatToolSchedule", nil)
+}
+
+// ChatToolSendMessage says "发送代理消息"
+// in the language the app shows.
+//
+// 工具步骤的标题：向其他代理发送消息。
+func ChatToolSendMessage() string { return In(i18n.Locale()).ChatToolSendMessage() }
+
+// ChatToolSendMessage says "发送代理消息"
+// in the language of msgs.
+//
+// 工具步骤的标题：向其他代理发送消息。
+func (msgs Messages) ChatToolSendMessage() string {
+	return Catalog.Format(msgs.locale, "chatToolSendMessage", nil)
+}
+
+// ChatToolWorkflow says "运行工作流"
+// in the language the app shows.
+//
+// 工具步骤的标题：运行编排多个代理的工作流。
+func ChatToolWorkflow() string { return In(i18n.Locale()).ChatToolWorkflow() }
+
+// ChatToolWorkflow says "运行工作流"
+// in the language of msgs.
+//
+// 工具步骤的标题：运行编排多个代理的工作流。
+func (msgs Messages) ChatToolWorkflow() string {
+	return Catalog.Format(msgs.locale, "chatToolWorkflow", nil)
+}
+
+// ChatToolMcpResource says "MCP 资源"
+// in the language the app shows.
+//
+// 工具步骤的标题：列出或读取 MCP 资源。
+func ChatToolMcpResource() string { return In(i18n.Locale()).ChatToolMcpResource() }
+
+// ChatToolMcpResource says "MCP 资源"
+// in the language of msgs.
+//
+// 工具步骤的标题：列出或读取 MCP 资源。
+func (msgs Messages) ChatToolMcpResource() string {
+	return Catalog.Format(msgs.locale, "chatToolMcpResource", nil)
+}
+
+// ChatTodoCreate says "新建任务：{subject}"
+// in the language the app shows.
+//
+// 工具步骤的标题：新建任务清单项，subject 是标题。
+func ChatTodoCreate(subject string) string { return In(i18n.Locale()).ChatTodoCreate(subject) }
+
+// ChatTodoCreate says "新建任务：{subject}"
+// in the language of msgs.
+//
+// 工具步骤的标题：新建任务清单项，subject 是标题。
+func (msgs Messages) ChatTodoCreate(subject string) string {
+	return Catalog.Format(msgs.locale, "chatTodoCreate", map[string]any{"subject": subject})
+}
+
+// ChatTodoStart says "开始任务 #{id}"
+// in the language the app shows.
+//
+// 工具步骤的标题：把任务清单项标记为进行中，id
+// 是编号。
+func ChatTodoStart(id string) string { return In(i18n.Locale()).ChatTodoStart(id) }
+
+// ChatTodoStart says "开始任务 #{id}"
+// in the language of msgs.
+//
+// 工具步骤的标题：把任务清单项标记为进行中，id
+// 是编号。
+func (msgs Messages) ChatTodoStart(id string) string {
+	return Catalog.Format(msgs.locale, "chatTodoStart", map[string]any{"id": id})
+}
+
+// ChatTodoComplete says "完成任务 #{id}"
+// in the language the app shows.
+//
+// 工具步骤的标题：把任务清单项标记为已完成，id
+// 是编号。
+func ChatTodoComplete(id string) string { return In(i18n.Locale()).ChatTodoComplete(id) }
+
+// ChatTodoComplete says "完成任务 #{id}"
+// in the language of msgs.
+//
+// 工具步骤的标题：把任务清单项标记为已完成，id
+// 是编号。
+func (msgs Messages) ChatTodoComplete(id string) string {
+	return Catalog.Format(msgs.locale, "chatTodoComplete", map[string]any{"id": id})
+}
+
+// ChatTodoDelete says "删除任务 #{id}"
+// in the language the app shows.
+//
+// 工具步骤的标题：删除任务清单项，id 是编号。
+func ChatTodoDelete(id string) string { return In(i18n.Locale()).ChatTodoDelete(id) }
+
+// ChatTodoDelete says "删除任务 #{id}"
+// in the language of msgs.
+//
+// 工具步骤的标题：删除任务清单项，id 是编号。
+func (msgs Messages) ChatTodoDelete(id string) string {
+	return Catalog.Format(msgs.locale, "chatTodoDelete", map[string]any{"id": id})
+}
+
+// ChatTodoUpdate says "更新任务 #{id}"
+// in the language the app shows.
+//
+// 工具步骤的标题：更新任务清单项，id 是编号。
+func ChatTodoUpdate(id string) string { return In(i18n.Locale()).ChatTodoUpdate(id) }
+
+// ChatTodoUpdate says "更新任务 #{id}"
+// in the language of msgs.
+//
+// 工具步骤的标题：更新任务清单项，id 是编号。
+func (msgs Messages) ChatTodoUpdate(id string) string {
+	return Catalog.Format(msgs.locale, "chatTodoUpdate", map[string]any{"id": id})
+}
+
+// ChatTodoListTool says "查看任务清单"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看全部任务清单项。
+func ChatTodoListTool() string { return In(i18n.Locale()).ChatTodoListTool() }
+
+// ChatTodoListTool says "查看任务清单"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看全部任务清单项。
+func (msgs Messages) ChatTodoListTool() string {
+	return Catalog.Format(msgs.locale, "chatTodoListTool", nil)
+}
+
+// ChatTodoGet says "查看任务 #{id}"
+// in the language the app shows.
+//
+// 工具步骤的标题：查看单个任务清单项，id 是编号。
+func ChatTodoGet(id string) string { return In(i18n.Locale()).ChatTodoGet(id) }
+
+// ChatTodoGet says "查看任务 #{id}"
+// in the language of msgs.
+//
+// 工具步骤的标题：查看单个任务清单项，id 是编号。
+func (msgs Messages) ChatTodoGet(id string) string {
+	return Catalog.Format(msgs.locale, "chatTodoGet", map[string]any{"id": id})
+}
+
+// ChatTodoWrite says "更新任务清单"
+// in the language the app shows.
+//
+// 工具步骤的标题：整份更新任务清单。
+func ChatTodoWrite() string { return In(i18n.Locale()).ChatTodoWrite() }
+
+// ChatTodoWrite says "更新任务清单"
+// in the language of msgs.
+//
+// 工具步骤的标题：整份更新任务清单。
+func (msgs Messages) ChatTodoWrite() string {
+	return Catalog.Format(msgs.locale, "chatTodoWrite", nil)
+}
+
+// ChatTodoWriteCount says "更新任务清单（{count} 项）"
+// in the language the app shows.
+//
+// 工具步骤的标题：整份更新任务清单，count 是项数。
+func ChatTodoWriteCount(count int) string { return In(i18n.Locale()).ChatTodoWriteCount(count) }
+
+// ChatTodoWriteCount says "更新任务清单（{count} 项）"
+// in the language of msgs.
+//
+// 工具步骤的标题：整份更新任务清单，count 是项数。
+func (msgs Messages) ChatTodoWriteCount(count int) string {
+	return Catalog.Format(msgs.locale, "chatTodoWriteCount", map[string]any{"count": count})
+}
+
+// DiffNewFile says "新文件"
+// in the language the app shows.
+//
+// 文件改动卡片的标签：新建的文件。
+func DiffNewFile() string { return In(i18n.Locale()).DiffNewFile() }
+
+// DiffNewFile says "新文件"
+// in the language of msgs.
+//
+// 文件改动卡片的标签：新建的文件。
+func (msgs Messages) DiffNewFile() string {
+	return Catalog.Format(msgs.locale, "diffNewFile", nil)
+}
+
+// DiffRewritten says "整份重写"
+// in the language the app shows.
+//
+// 文件改动卡片的标签：整份覆盖已有文件。
+func DiffRewritten() string { return In(i18n.Locale()).DiffRewritten() }
+
+// DiffRewritten says "整份重写"
+// in the language of msgs.
+//
+// 文件改动卡片的标签：整份覆盖已有文件。
+func (msgs Messages) DiffRewritten() string {
+	return Catalog.Format(msgs.locale, "diffRewritten", nil)
+}
+
+// DiffReplaceAll says "全部替换"
+// in the language the app shows.
+//
+// 文件改动卡片的标签：Edit 启用了 replace_all。
+func DiffReplaceAll() string { return In(i18n.Locale()).DiffReplaceAll() }
+
+// DiffReplaceAll says "全部替换"
+// in the language of msgs.
+//
+// 文件改动卡片的标签：Edit 启用了 replace_all。
+func (msgs Messages) DiffReplaceAll() string {
+	return Catalog.Format(msgs.locale, "diffReplaceAll", nil)
+}
+
+// TasksKindCommand says "后台命令"
+// in the language the app shows.
+//
+// 后台任务的种类：后台执行的 shell 命令。
+func TasksKindCommand() string { return In(i18n.Locale()).TasksKindCommand() }
+
+// TasksKindCommand says "后台命令"
+// in the language of msgs.
+//
+// 后台任务的种类：后台执行的 shell 命令。
+func (msgs Messages) TasksKindCommand() string {
+	return Catalog.Format(msgs.locale, "tasksKindCommand", nil)
+}
+
+// TasksKindMonitor says "监视器"
+// in the language the app shows.
+//
+// 后台任务的种类：Monitor 发起的监视任务。
+func TasksKindMonitor() string { return In(i18n.Locale()).TasksKindMonitor() }
+
+// TasksKindMonitor says "监视器"
+// in the language of msgs.
+//
+// 后台任务的种类：Monitor 发起的监视任务。
+func (msgs Messages) TasksKindMonitor() string {
+	return Catalog.Format(msgs.locale, "tasksKindMonitor", nil)
+}
+
+// TasksKindAgent says "子代理"
+// in the language the app shows.
+//
+// 后台任务的种类：后台子代理。
+func TasksKindAgent() string { return In(i18n.Locale()).TasksKindAgent() }
+
+// TasksKindAgent says "子代理"
+// in the language of msgs.
+//
+// 后台任务的种类：后台子代理。
+func (msgs Messages) TasksKindAgent() string {
+	return Catalog.Format(msgs.locale, "tasksKindAgent", nil)
+}
+
+// TasksKindAgentType says "子代理 · {type}"
+// in the language the app shows.
+//
+// 后台任务的种类：带类型名的后台子代理。
+func TasksKindAgentType(type_ string) string { return In(i18n.Locale()).TasksKindAgentType(type_) }
+
+// TasksKindAgentType says "子代理 · {type}"
+// in the language of msgs.
+//
+// 后台任务的种类：带类型名的后台子代理。
+func (msgs Messages) TasksKindAgentType(type_ string) string {
+	return Catalog.Format(msgs.locale, "tasksKindAgentType", map[string]any{"type": type_})
+}
+
+// TasksKindOther says "后台任务"
+// in the language the app shows.
+//
+// 后台任务的种类：其他未分类的后台任务。
+func TasksKindOther() string { return In(i18n.Locale()).TasksKindOther() }
+
+// TasksKindOther says "后台任务"
+// in the language of msgs.
+//
+// 后台任务的种类：其他未分类的后台任务。
+func (msgs Messages) TasksKindOther() string {
+	return Catalog.Format(msgs.locale, "tasksKindOther", nil)
+}
+
+// TasksStopping says "正在停止"
+// in the language the app shows.
+//
+// 后台任务的状态：用户已发出停止请求，正在等待结束。
+func TasksStopping() string { return In(i18n.Locale()).TasksStopping() }
+
+// TasksStopping says "正在停止"
+// in the language of msgs.
+//
+// 后台任务的状态：用户已发出停止请求，正在等待结束。
+func (msgs Messages) TasksStopping() string {
+	return Catalog.Format(msgs.locale, "tasksStopping", nil)
+}
+
+// TasksStateRunning says "运行中"
+// in the language the app shows.
+//
+// 后台任务的状态：正在运行。
+func TasksStateRunning() string { return In(i18n.Locale()).TasksStateRunning() }
+
+// TasksStateRunning says "运行中"
+// in the language of msgs.
+//
+// 后台任务的状态：正在运行。
+func (msgs Messages) TasksStateRunning() string {
+	return Catalog.Format(msgs.locale, "tasksStateRunning", nil)
+}
+
+// TasksStateCompleted says "已完成"
+// in the language the app shows.
+//
+// 后台任务的状态：正常完成。
+func TasksStateCompleted() string { return In(i18n.Locale()).TasksStateCompleted() }
+
+// TasksStateCompleted says "已完成"
+// in the language of msgs.
+//
+// 后台任务的状态：正常完成。
+func (msgs Messages) TasksStateCompleted() string {
+	return Catalog.Format(msgs.locale, "tasksStateCompleted", nil)
+}
+
+// TasksStateFailed says "失败"
+// in the language the app shows.
+//
+// 后台任务的状态：执行失败。
+func TasksStateFailed() string { return In(i18n.Locale()).TasksStateFailed() }
+
+// TasksStateFailed says "失败"
+// in the language of msgs.
+//
+// 后台任务的状态：执行失败。
+func (msgs Messages) TasksStateFailed() string {
+	return Catalog.Format(msgs.locale, "tasksStateFailed", nil)
+}
+
+// TasksStateStopped says "已停止"
+// in the language the app shows.
+//
+// 后台任务的状态：被用户停止或终止。
+func TasksStateStopped() string { return In(i18n.Locale()).TasksStateStopped() }
+
+// TasksStateStopped says "已停止"
+// in the language of msgs.
+//
+// 后台任务的状态：被用户停止或终止。
+func (msgs Messages) TasksStateStopped() string {
+	return Catalog.Format(msgs.locale, "tasksStateStopped", nil)
+}
+
+// TasksStateEnded says "已结束"
+// in the language the app shows.
+//
+// 后台任务的状态：已退出但无明确结局。
+func TasksStateEnded() string { return In(i18n.Locale()).TasksStateEnded() }
+
+// TasksStateEnded says "已结束"
+// in the language of msgs.
+//
+// 后台任务的状态：已退出但无明确结局。
+func (msgs Messages) TasksStateEnded() string {
+	return Catalog.Format(msgs.locale, "tasksStateEnded", nil)
+}
+
+// TasksSummaryStopping says "正在停止 · 已运行 {time}"
+// in the language the app shows.
+//
+// 后台任务列表摘要行后半段：正在停止并附带已运行时长。
+func TasksSummaryStopping(time_ string) string { return In(i18n.Locale()).TasksSummaryStopping(time_) }
+
+// TasksSummaryStopping says "正在停止 · 已运行 {time}"
+// in the language of msgs.
+//
+// 后台任务列表摘要行后半段：正在停止并附带已运行时长。
+func (msgs Messages) TasksSummaryStopping(time_ string) string {
+	return Catalog.Format(msgs.locale, "tasksSummaryStopping", map[string]any{"time": time_})
+}
+
+// TasksSummaryRunning says "已运行 {time}"
+// in the language the app shows.
+//
+// 后台任务列表摘要行后半段：运行中并附带已运行时长。
+func TasksSummaryRunning(time_ string) string { return In(i18n.Locale()).TasksSummaryRunning(time_) }
+
+// TasksSummaryRunning says "已运行 {time}"
+// in the language of msgs.
+//
+// 后台任务列表摘要行后半段：运行中并附带已运行时长。
+func (msgs Messages) TasksSummaryRunning(time_ string) string {
+	return Catalog.Format(msgs.locale, "tasksSummaryRunning", map[string]any{"time": time_})
+}
+
+// TasksSummaryEnded says "{state} · 用时 {time}"
+// in the language the app shows.
+//
+// 后台任务列表摘要行后半段：已结束，含状态和总耗时。
+func TasksSummaryEnded(state string, time_ string) string {
+	return In(i18n.Locale()).TasksSummaryEnded(state, time_)
+}
+
+// TasksSummaryEnded says "{state} · 用时 {time}"
+// in the language of msgs.
+//
+// 后台任务列表摘要行后半段：已结束，含状态和总耗时。
+func (msgs Messages) TasksSummaryEnded(state string, time_ string) string {
+	return Catalog.Format(msgs.locale, "tasksSummaryEnded", map[string]any{"state": state, "time": time_})
+}
+
+// TasksConvWaiting says "等待确认"
+// in the language the app shows.
+//
+// 后台对话一行的状态：正在等待用户确认。
+func TasksConvWaiting() string { return In(i18n.Locale()).TasksConvWaiting() }
+
+// TasksConvWaiting says "等待确认"
+// in the language of msgs.
+//
+// 后台对话一行的状态：正在等待用户确认。
+func (msgs Messages) TasksConvWaiting() string {
+	return Catalog.Format(msgs.locale, "tasksConvWaiting", nil)
+}
+
+// TasksConvAnswering says "正在回答"
+// in the language the app shows.
+//
+// 后台对话一行的状态：模型正在回答。
+func TasksConvAnswering() string { return In(i18n.Locale()).TasksConvAnswering() }
+
+// TasksConvAnswering says "正在回答"
+// in the language of msgs.
+//
+// 后台对话一行的状态：模型正在回答。
+func (msgs Messages) TasksConvAnswering() string {
+	return Catalog.Format(msgs.locale, "tasksConvAnswering", nil)
+}
+
+// TasksConvTasks says "{count} 个后台任务运行中"
+// in the language the app shows.
+//
+// 后台对话一行的状态：对话空闲但有后台任务在运行。
+func TasksConvTasks(count int) string { return In(i18n.Locale()).TasksConvTasks(count) }
+
+// TasksConvTasks says "{count} 个后台任务运行中"
+// in the language of msgs.
+//
+// 后台对话一行的状态：对话空闲但有后台任务在运行。
+func (msgs Messages) TasksConvTasks(count int) string {
+	return Catalog.Format(msgs.locale, "tasksConvTasks", map[string]any{"count": count})
+}
+
+// TasksConvIdle says "已结束，稍后收起"
+// in the language the app shows.
+//
+// 后台对话一行的状态：所有活动已结束，即将收起。
+func TasksConvIdle() string { return In(i18n.Locale()).TasksConvIdle() }
+
+// TasksConvIdle says "已结束，稍后收起"
+// in the language of msgs.
+//
+// 后台对话一行的状态：所有活动已结束，即将收起。
+func (msgs Messages) TasksConvIdle() string {
+	return Catalog.Format(msgs.locale, "tasksConvIdle", nil)
+}
+
+// TasksConvSchedule says "定时任务「{name}」 · {state}"
+// in the language the app shows.
+//
+// 后台对话一行的状态：由定时任务启动的后台对话。
+func TasksConvSchedule(name string, state string) string {
+	return In(i18n.Locale()).TasksConvSchedule(name, state)
+}
+
+// TasksConvSchedule says "定时任务「{name}」 · {state}"
+// in the language of msgs.
+//
+// 后台对话一行的状态：由定时任务启动的后台对话。
+func (msgs Messages) TasksConvSchedule(name string, state string) string {
+	return Catalog.Format(msgs.locale, "tasksConvSchedule", map[string]any{"name": name, "state": state})
+}
+
+// TasksOutput says "输出"
+// in the language the app shows.
+//
+// 后台任务输出区标题：无字节数时。
+func TasksOutput() string { return In(i18n.Locale()).TasksOutput() }
+
+// TasksOutput says "输出"
+// in the language of msgs.
+//
+// 后台任务输出区标题：无字节数时。
+func (msgs Messages) TasksOutput() string {
+	return Catalog.Format(msgs.locale, "tasksOutput", nil)
+}
+
+// TasksOutputSize says "输出 · {size}"
+// in the language the app shows.
+//
+// 后台任务输出区标题：未截断，带总大小。
+func TasksOutputSize(size string) string { return In(i18n.Locale()).TasksOutputSize(size) }
+
+// TasksOutputSize says "输出 · {size}"
+// in the language of msgs.
+//
+// 后台任务输出区标题：未截断，带总大小。
+func (msgs Messages) TasksOutputSize(size string) string {
+	return Catalog.Format(msgs.locale, "tasksOutputSize", map[string]any{"size": size})
+}
+
+// TasksOutputTruncated says "输出 · 共 {size}，只显示最后 8 KB"
+// in the language the app shows.
+//
+// 后台任务输出区标题：已截断，只显示最后 8 KB。
+func TasksOutputTruncated(size string) string { return In(i18n.Locale()).TasksOutputTruncated(size) }
+
+// TasksOutputTruncated says "输出 · 共 {size}，只显示最后 8 KB"
+// in the language of msgs.
+//
+// 后台任务输出区标题：已截断，只显示最后 8 KB。
+func (msgs Messages) TasksOutputTruncated(size string) string {
+	return Catalog.Format(msgs.locale, "tasksOutputTruncated", map[string]any{"size": size})
+}
+
+// TasksStopAgentNote says "{title}\n子代理停止后，主对话会收到通知并继续处理。"
+// in the language the app shows.
+//
+// 停止后台子代理确认框的说明文字。
+func TasksStopAgentNote(title string) string { return In(i18n.Locale()).TasksStopAgentNote(title) }
+
+// TasksStopAgentNote says "{title}\n子代理停止后，主对话会收到通知并继续处理。"
+// in the language of msgs.
+//
+// 停止后台子代理确认框的说明文字。
+func (msgs Messages) TasksStopAgentNote(title string) string {
+	return Catalog.Format(msgs.locale, "tasksStopAgentNote", map[string]any{"title": title})
+}
+
+// TasksToolUsesCount says "{count} 次"
+// in the language the app shows.
+//
+// 后台子代理详情里工具调用次数的格式化显示。
+func TasksToolUsesCount(count int) string { return In(i18n.Locale()).TasksToolUsesCount(count) }
+
+// TasksToolUsesCount says "{count} 次"
+// in the language of msgs.
+//
+// 后台子代理详情里工具调用次数的格式化显示。
+func (msgs Messages) TasksToolUsesCount(count int) string {
+	return Catalog.Format(msgs.locale, "tasksToolUsesCount", map[string]any{"count": count})
+}
+
+// TasksEntryConversations says "{count} 个对话"
+// in the language the app shows.
+//
+// 侧栏后台任务入口汇总：后台对话数。
+func TasksEntryConversations(count int) string {
+	return In(i18n.Locale()).TasksEntryConversations(count)
+}
+
+// TasksEntryConversations says "{count} 个对话"
+// in the language of msgs.
+//
+// 侧栏后台任务入口汇总：后台对话数。
+func (msgs Messages) TasksEntryConversations(count int) string {
+	return Catalog.Format(msgs.locale, "tasksEntryConversations", map[string]any{"count": count})
+}
+
+// TasksEntryRunning says "{count} 个任务运行中"
+// in the language the app shows.
+//
+// 侧栏后台任务入口汇总：运行中的后台任务数。
+func TasksEntryRunning(count int) string { return In(i18n.Locale()).TasksEntryRunning(count) }
+
+// TasksEntryRunning says "{count} 个任务运行中"
+// in the language of msgs.
+//
+// 侧栏后台任务入口汇总：运行中的后台任务数。
+func (msgs Messages) TasksEntryRunning(count int) string {
+	return Catalog.Format(msgs.locale, "tasksEntryRunning", map[string]any{"count": count})
+}
+
+// TasksEntryFinished says "{count} 个任务已结束"
+// in the language the app shows.
+//
+// 侧栏后台任务入口汇总：已结束的后台任务数。
+func TasksEntryFinished(count int) string { return In(i18n.Locale()).TasksEntryFinished(count) }
+
+// TasksEntryFinished says "{count} 个任务已结束"
+// in the language of msgs.
+//
+// 侧栏后台任务入口汇总：已结束的后台任务数。
+func (msgs Messages) TasksEntryFinished(count int) string {
+	return Catalog.Format(msgs.locale, "tasksEntryFinished", map[string]any{"count": count})
+}
