@@ -184,7 +184,8 @@ class DiagnosticsShots : ShotTest() {
                 onNode(hasScrollToIndexAction()).performScrollToIndex(1)
                 mainClock.advanceTimeBy(100)
                 waitForIdle()
-                onNodeWithText(Strings.diagHubKindPanic()).performSemanticsAction(SemanticsActions.OnClick)
+                onNodeWithText(Strings.diagHubKindPanic())
+                    .performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
             Screen(hub)
