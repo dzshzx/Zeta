@@ -925,7 +925,7 @@ object Strings {
     fun chatUnfinished(): String = catalog.say("chatUnfinished")
 
     /**
-     * 「未找到该子代理的记录：Claude Code 尚未写入，或会话已被删除」
+     * 「未找到该子代理的记录：尚未写入，或会话已被删除」
      *
      * 子代理查看页：没有步骤、也找不到记录时的说明。
      */
@@ -2227,7 +2227,7 @@ object Strings {
     fun composerExtraOn(): String = catalog.say("composerExtraOn")
 
     /**
-     * 「正在向 Claude Code 获取额度…」
+     * 「正在获取额度…」
      *
      * 额度一节的说明：第一次取额度。
      */
@@ -16836,7 +16836,7 @@ object Strings {
     fun setupAgyOrchestratorGroup(): String = catalog.say("setupAgyOrchestratorGroup")
 
     /**
-     * 「仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。」
+     * 「仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hydrogen）运行。」
      *
      * Antigravity 双模型编排分组页脚说明。
      */

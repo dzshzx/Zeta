@@ -191,14 +191,17 @@ func applyAgyDefaultMode(s *object, mode string) {
 		s.set("toolPermission", "always-proceed")
 	case "acceptEdits":
 		s.set("agentMode", "accept-edits")
+		clearAlwaysProceed(s)
 	case "auto":
 		s.set("agentMode", "auto")
 		clearAlwaysProceed(s)
 	case "plan":
 		s.set("agentMode", "plan")
+		clearAlwaysProceed(s)
 	default:
 		// CLI 1.5.7+ 省略 agentMode 时默认以 auto 启动；显式写空串表示始终以 default 启动。
 		s.set("agentMode", "")
+		clearAlwaysProceed(s)
 	}
 }
 
@@ -234,7 +237,7 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 		Key:     "global",
 		Label:   "~/.gemini/config/rules",
 		Count:   countMarkdownFiles(globalDir, "AGENTS.md"),
-		Default: len(projects) == 0,
+		Default: false,
 	})
 
 	selected := projects[0].Key

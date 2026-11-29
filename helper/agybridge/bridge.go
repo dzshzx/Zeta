@@ -352,9 +352,9 @@ func (b *bridge) ensureSession() error {
 	b.mu.Unlock()
 	resumed := resume != ""
 	var relay bool
-	var settingsModel string
-	if len(cat.Models) > 0 || !resumed {
-		relay, settingsModel = b.readAgySettings()
+	var settingsModel, settingsMode string
+	if len(cat.Models) > 0 || !resumed || b.userMode == "" {
+		relay, settingsModel, settingsMode = b.readAgySettings()
 	}
 	if len(cat.Models) > 0 && !relay {
 		_ = agystore.SaveModelCatalog(b.home, cat)
@@ -372,7 +372,7 @@ func (b *bridge) ensureSession() error {
 	}
 	initModel := b.opts.model
 	initEffort := b.opts.effort
-	initMode := b.userMode
+	initMode := cmp.Or(b.userMode, settingsMode)
 	initTitle := b.title
 	b.mu.Unlock()
 
@@ -432,22 +432,56 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	b.mu.Unlock()
 }
 
-func (b *bridge) readAgySettings() (relay bool, model string) {
+func (b *bridge) readAgySettings() (relay bool, model, mode string) {
 	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
-		return true, ""
+		relay = true
 	}
 	data, err := os.ReadFile(b.agyDir + "/settings.json")
 	if err != nil {
-		return false, ""
+		return relay, "", ""
 	}
 	var s struct {
-		Model         string `json:"model"`
-		ModelProvider string `json:"modelProvider"`
+		Model          string  `json:"model"`
+		ModelProvider  string  `json:"modelProvider"`
+		AgentMode      *string `json:"agentMode"`
+		ToolPermission string  `json:"toolPermission"`
 	}
 	if json.Unmarshal(data, &s) != nil {
-		return false, ""
+		return relay, "", ""
 	}
-	return strings.TrimSpace(s.ModelProvider) == "gemini", strings.TrimSpace(s.Model)
+	if strings.TrimSpace(s.ModelProvider) == "gemini" {
+		relay = true
+	}
+	mode = settingsDefaultMode(s.AgentMode, strings.TrimSpace(s.ToolPermission))
+	return relay, strings.TrimSpace(s.Model), mode
+}
+
+func settingsDefaultMode(agentModePtr *string, toolPerm string) string {
+	agentMode, hasAgentMode := "", false
+	if agentModePtr != nil {
+		agentMode, hasAgentMode = strings.TrimSpace(*agentModePtr), true
+	}
+	switch agentMode {
+	case "accept-edits":
+		return "acceptEdits"
+	case "plan":
+		return "plan"
+	case "default":
+		return "default"
+	case "auto":
+		if toolPerm == "always-proceed" {
+			return "bypassPermissions"
+		}
+		return "auto"
+	case "":
+		if hasAgentMode {
+			return "default"
+		}
+		if toolPerm == "always-proceed" {
+			return "bypassPermissions"
+		}
+	}
+	return ""
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
@@ -1178,7 +1212,19 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 
 	var pr acpPromptResult
 	_ = json.Unmarshal(resRaw, &pr)
+	if isCompactPrompt(q.text) && pr.StopReason != "cancelled" {
+		b.emit(map[string]any{
+			"type":       "system",
+			"subtype":    "compact_boundary",
+			"session_id": sid,
+		})
+	}
 	b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
+}
+
+func isCompactPrompt(text string) bool {
+	trimmed := strings.TrimSpace(text)
+	return trimmed == "/compact" || strings.HasPrefix(trimmed, "/compact ")
 }
 
 func (b *bridge) savePromptImages(sid string, blocks []map[string]any) {
@@ -1371,6 +1417,12 @@ func (b *bridge) handleBashCommand(uuid, command string) {
 	b.mu.Lock()
 	b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
 	b.mu.Unlock()
+	b.emit(map[string]any{
+		"type":      "result",
+		"subtype":   "success",
+		"is_error":  false,
+		"num_turns": 0,
+	})
 	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 }
 

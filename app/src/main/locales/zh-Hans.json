@@ -782,7 +782,7 @@
   "@chatUnfinished": {
     "description": "子代理状态：没跑完就停了。"
   },
-  "chatSubagentMissing": "未找到该子代理的记录：Claude Code 尚未写入，或会话已被删除",
+  "chatSubagentMissing": "未找到该子代理的记录：尚未写入，或会话已被删除",
   "@chatSubagentMissing": {
     "description": "子代理查看页：没有步骤、也找不到记录时的说明。"
   },
@@ -1797,7 +1797,7 @@
   "@composerExtraOn": {
     "description": "额外用量一行：开着但不知道用了多少、上限多少时。"
   },
-  "composerQuotaFetching": "正在向 Claude Code 获取额度…",
+  "composerQuotaFetching": "正在获取额度…",
   "@composerQuotaFetching": {
     "description": "额度一节的说明：第一次取额度。"
   },
@@ -12599,7 +12599,7 @@
   "@setupAgyOrchestratorGroup": {
     "description": "Antigravity 高级设置页双模型编排分组标题。"
   },
-  "setupAgyOrchestratorFooter": "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon）运行。",
+  "setupAgyOrchestratorFooter": "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon / Hydrogen）运行。",
   "@setupAgyOrchestratorFooter": {
     "description": "Antigravity 双模型编排分组页脚说明。"
   },
