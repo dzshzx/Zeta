@@ -1,0 +1,84 @@
+# Zeta 设备测试与模拟器参考
+
+本文记录 Android 模拟器环境搭建、并行开发与设备占用锁、`tools/phone-run`、`tools/vd` 及假 Claude 剧本的详细用法。
+
+## 1. 测试设备与 Android 模拟器
+
+开发测试默认将测试版（`com.dzshzx.zeta.dev`）安装在本机 Android 模拟器上，只有必须真机验证的场景才切到手机（设置 `ZETA_DEVICE=phone`）。正式版（`com.dzshzx.zeta`）只在手机上安装。
+
+### 镜像与规格
+- 系统镜像：Android 17 x86_64（`android-37.0;google_apis;x86_64`，4K 页，GKI 内核 `android16-6.12`，含 arm64 转译；需 Emulator 37.2 以上）。
+- 屏幕参数：照手机设为 `1220×2656`、`520 dpi`（AVD `config.ini` 的 `hw.lcd.width`、`hw.lcd.height`、`hw.lcd.density`），主屏截图可直接与真机对比。
+- 环境准备：模拟器内照手机装好 root、Zeta Debian、Linux 用户和 Claude Code。开启开发者选项（`settings put global development_settings_enabled 1`），否则把测试版压到后台使用的「系统跟踪」会一启动就退出。新装测试版须先授予通知权限（`pm grant com.dzshzx.zeta.dev android.permission.POST_NOTIFICATIONS`），防止冷启动弹窗挡住输入框。
+
+### 启动、登记与快照休眠
+- `tools/install.sh`、`tools/vd`、`tools/phone-run` 默认连接模拟器；未启动时运行 `tools/emu start`（联网通过宿主代理 `-http-proxy` 传入）。
+- 模拟器按登记机制即开即用、用完保存快照关机（释放约 6 GB 内存）：最后一份登记结束后满 5 分钟（`ZETA_EMU_GRACE_SEC`，默认 300 秒）无人登记则自动关机，下次快照恢复约 15–25 秒。关机记录在 `$XDG_RUNTIME_DIR/zeta-emu-stop.log`。
+- 登记方式：
+  - `phone-run` 自动按进程登记，运行结束撤销。
+  - 直接用 `install.sh`、`vd` 时，`tools/emu start` 记一份 15 分钟登记（每次调用顺延），测完跑 `tools/phone-lock --release` 一并撤销。
+  - 其他项目使用时用 `ZETA_EMU_FOR=<名字> tools/emu start` / `tools/emu release`，或 `tools/emu hold -- <命令>`；人工操作窗口（扫码、登录）先跑 `tools/emu hold`，Ctrl-C 结束。
+  - `tools/emu status` 查看当前登记；仍有他人登记时 `tools/emu stop` 会拒绝。
+- 如果其他项目带着不同代理启动了模拟器，`tools/emu` 会提示，离线假 Claude 测试不受影响，需联网时先 `tools/emu stop` 再重开。
+
+### SukiSU Root 补丁
+- 模拟器 root 采用 SukiSU Ultra（KernelSU 分支）LKM 模式，管理器 APK 内含 x86_64 的 `ksud` 与 `android16-6.12` 模块。
+- 对 SDK 的 `system-images/android-37.0/google_apis/x86_64/ramdisk.img` 执行 `ksud boot-patch --ramdisk --kmi android16-6.12` 打补丁（原件保留为 `ramdisk.img.stock`）；SDK 更新镜像后须重新打补丁。
+- 在 SukiSU 管理器中为「Zeta 测试」授予一次超级用户，后续重装测试版无需再次授权。
+
+### MiSans 字体配置
+- 模拟器语言设为简体中文（`persist.sys.locale=zh-Hans-CN`），字体通过 KernelSU 模块替换为手机的 `MiSansVF.ttf`。
+- `/system/etc/font_fallback.xml` 与 `fonts.xml` 的 `sans-serif`、`zh-Hans` 组照手机配置编写（简体中文组保留 Noto Serif 衬线回退），各字重 `wght` 轴值比手机配置加 50（补偿 HyperOS 运行时的「字体粗细」加粗）。
+- 模块在 `post-fs-data.sh` 中自行挂载：因 `/data` 支持大小写不敏感不能作为 overlayfs 下层，须先把字体拷到 `/dev` 再叠挂到 `/system/fonts`，两份 XML 直接 bind mount。注意同一字体族内同一字重不能重复出现（否则 `FontManagerService` 报 `already been added` 导致 `system_server` 无法启动），修改 `zh-Hans` 时须替换原有 Noto Sans 条目而非前插。
+
+### 模拟器 vs 真机分工
+- **模拟器可验**：对话通知的焦点参数、保活通知不带焦点参数、均未误带 `PROMOTED_ONGOING`（`alerts.sh`、`live-updates.sh`、`capsule-live.sh`）、KernelSU 授权流程、MiSans 字体与毛玻璃。
+- **必须上真机（`ZETA_DEVICE=phone`）**：HyperOS 专属特性（电源键助理与 LSPosed 模块、小米语音识别、GreezeManager 冻结、超级岛实际样式）、真机性能/耗电/休眠，以及正式版。
+
+## 2. 并行开发与设备占用锁
+
+- 多个工作树并行构建时，`tools/gradle` 最多同时运行 2 个构建（`ZETA_GRADLE_SLOTS`），其余自动排队。
+- 在 agent 会话中，Gradle 守护进程与 `tools/emu` 启动的模拟器各自运行在独立的 systemd 内存分组中（`tools/own-scope.sh`），避免单个会话触发内存上限波及其他构建或共享模拟器；排查用量用 `systemctl --user status 'zeta-gradle-*' 'zeta-emu-*'`。
+- 每台设备的每个包名（模拟器测试版、手机测试版、手机正式版）各有一把独占的设备占用锁（`tools/phone-lock`）：
+  - `tools/phone-run` 按先来先到排队获取占用锁，脚本内调用的 `vd` 继承该锁。
+  - 主会话在 `phone-run` 外直接运行 `tools/install.sh` 或 `tools/vd` 时，工具会先尝试加锁，若已被占用则以退出码 75 失败（15 分钟无操作自动过期），用完跑 `tools/phone-lock --release` 释放。
+  - 占用者名称取 `ZETA_PHONE_OWNER`（默认 `main`），非 `main` 的子代理不得在 `phone-run` 外直接操作设备。
+
+## 3. 测试版与正式版隔离
+
+- 正式版（`com.dzshzx.zeta`）与测试版（`com.dzshzx.zeta.dev`）可在手机上共存，互不替换。两个包共用同一个 Debian 与 Linux 用户，Claude Code 会话和登录态共享，测试版创建的测试会话须在测完后删除。
+- Zeta 自身在 Linux 里的目录按包隔离（正式版 `~/.cache/zeta`、`~/.config/zeta`，测试版 `zeta-dev`，经环境变量 `ZETA_NAME` 传入），两包不会互相接管或清理后台对话。包名相关组件一律从 `AppVariant` 读取，不写死包名。
+- `am force-stop <包名>` 会导致系统从无障碍启用列表中移除该包（AOSP `onPackagesForceStoppedLocked`），因此**禁止对正式版执行 `force-stop`**（`vd stop` 对正式版也只关虚拟屏）。测试版测完后由 `vd stop` 停止并恢复 `prefs-set` 修改过的设置。
+
+## 4. 设备脚本（`tools/phone-run`）
+
+调用方式：
+```bash
+ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <脚本>
+```
+
+- 在排队外完成测试版构建与启动模拟器，随后排队拿锁；轮到后装包、在后台虚拟屏冷启动 Zeta、将 Zeta 的「主屏」指向测试屏并等待 10 秒，然后限时执行脚本（`ZETA_PHONE_RUN_TIMEOUT`，默认 300 秒）。
+- 需弹出系统输入法的测试在脚本中写一行 `# phone-run: --main`（改在设备主屏冷启动，仅模拟器支持；手机上仅允许只读截图 `vd shot --main`）。
+- 结束时自动截 `final.png`、收集崩溃日志 `crash.txt`、执行 `vd stop` 清理测试版并释放占用锁。退出码 `124` 为脚本超时，`75` 为排队超时。
+- 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。回归脚本放在 `tools/phone-tests/`（可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数）。
+
+### 常用专项回归脚本
+- **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。
+- **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
+
+### 假 Claude 与 Haiku 默认测试模型
+- **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
+- **真 Claude 测试默认用 Haiku 5.5**：测试版启动真 Claude 时，新建且未指定模型的对话会由 `zeta_host.sh` 自动补上 `--model claude-haiku-5-5`（走中转、续接旧会话、分支、对话内显式选模型、数字助理/定时任务指定模型时不补）。正式版不自动补参数，若需在正式版真跑一轮，须先在对话模型菜单中手动选 Haiku。
+
+## 5. 虚拟屏工具（`tools/vd`）
+
+`tools/vd` 是 `tools/vdisplay` 下的 Go 工具（不带参数运行打印全部子命令），用于在后台虚拟屏（`1220×2656`）上驱动测试版，不打扰用户主屏。
+
+- **控件定位**：优先用 `vd tap-text <正则>` 与 `vd nodes [正则]`（经测试版无障碍服务 `core/diag/UiNodes` 读取，包含悬浮层胶囊与结果卡片，避免 uiautomator 冲突）。
+- **输入与动画**：冷启动后等约 10 秒再输入。`vd text` 仅支持 ASCII。若出现打字极慢或丢字，查 logcat 是否有 `Excessive delay in interceptKeyBeforeQueueing` / `Timed out waiting for animations`（多为主屏有应用动画卡死，例如 SukiSU 管理器，`am force-stop` 该应用即可）。
+- **切后台与白屏排查**：切后台可在虚拟屏启动另一个 activity（如 `am start --display <屏号> -n com.android.traceur/.MainActivity`），拉回用 `vd launch`；自己调 `am start` 必须带 `--display <屏号>`。截图一片白时先查 `dumpsys activity activities`，确认是用户把 Zeta 切回主屏，还是 MIUI GreezeManager 冻结（`reason=tobg`，`vd launch` 可解冻）或一键清理。
+- **读写设置与触发 Intent**：
+  - 读设置用 `vd prefs <键名…>`（或 root 查 `/data/user/0/<包名>/shared_prefs/zeta.xml`，只 grep 键名，勿整份 cat）。
+  - 临时改设置用 `vd prefs-set`（首次改键自动记录原值，`vd stop` 自动恢复）。
+  - 通过 Intent 传入文件：`am start --display <屏号> -n <包名>/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t <mime> --eu android.intent.extra.STREAM file:///data/user/0/<包名>/files/<名字>`。
+  - 触发通知栏停止：`am startservice -n <包名>/com.dzshzx.zeta.core.AgentService -a <包名>.action.STOP`。
