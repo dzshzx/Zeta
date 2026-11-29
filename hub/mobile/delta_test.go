@@ -2,10 +2,15 @@ package mobile
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -159,5 +164,91 @@ func TestStateDeltaChatAlignmentAndFallbacks(t *testing.T) {
 	dResync := call[StateDelta](t, c, "state.delta", map[string]any{"since": snap.Seq})
 	if !dResync.Full || dResync.State == nil {
 		t.Fatalf("after resync, state.delta should return full: %+v", dResync)
+	}
+}
+
+// fullItems 是 chat 的条目变化里打头的整份（没有整份时 ok 为假）。
+func fullItems(ch *Chat) (n int, ok bool) {
+	if ch == nil || len(ch.Items) == 0 || !ch.Items[0].Full {
+		return 0, false
+	}
+	return len(ch.Items[0].Items), true
+}
+
+// 混用 state 和 state.delta（同一份条目变化两边都会取走）：哪一边取走了，另一边下一次整份交条目，不丢；不混用时各自照常只交变化，
+// 不会每次都是整份。iOS 只用 state，Android 只用 state.delta / state.snapshot。
+func TestStateAndDeltaMixedDoNotLoseItems(t *testing.T) {
+	c, d, changed, id := setupDeltaCore(t)
+	// 假核心像真的一样：每次 conv.open（连上时中枢会再开一次）交状态和到现在为止的全部条目
+	var mu sync.Mutex
+	var pushed []string
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			if call.Method == "conv.open" {
+				mu.Lock()
+				all := strings.Join(pushed, ",")
+				mu.Unlock()
+				l.Push(hubtest.Recorded("open", call.Conv())[0])
+				l.Push(`{"type":"conv.items","conv":"` + call.Conv() + `","full":true,"items":[` + all + `]}`)
+			}
+			return nil, nil
+		})
+	}
+	cur := ApplyDelta(State{}, call[StateDelta](t, c, "state.delta", map[string]any{"since": 0}))
+	call[OKReply](t, c, "new", map[string]string{"backend": id})
+	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
+	waitModelCatalogReady(t, c, changed)
+	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
+	l := d.Chat(id)
+	// push 在对话末尾加一条回答（核心推来的 conv.items）
+	push := func(text string) {
+		item := fmt.Sprintf(`{"kind":"answer","id":"a-%s","text":"%s"}`, text, text)
+		mu.Lock()
+		n := len(pushed)
+		pushed = append(pushed, item)
+		mu.Unlock()
+		l.Push(fmt.Sprintf(`{"type":"conv.items","conv":"w1","at":%d,"remove":0,"items":[%s]}`, n, item))
+		until(t, c, changed, func() bool {
+			return slices.ContainsFunc(c.hub.Chat().Conv.Items(), func(it items.Item) bool { return it.ID == "a-"+text })
+		})
+	}
+
+	// state 取走了这一轮的条目变化：下一次 state.delta 整份，套上后和快照一样
+	push("一")
+	if st := call[State](t, c, "state", nil); st.Chat == nil || len(st.Chat.Items) == 0 {
+		t.Fatalf("state 应交出这一轮的条目变化：%+v", st.Chat)
+	}
+	dAfterState := call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq})
+	if !dAfterState.Full || dAfterState.State == nil {
+		t.Fatalf("调过 state 后 state.delta 应回退整份：%+v", dAfterState)
+	}
+	cur = ApplyDelta(cur, dAfterState)
+	got, ok := fullItems(cur.Chat)
+	snap := call[State](t, c, "state.snapshot", nil)
+	want, _ := fullItems(snap.Chat)
+	if !ok || got != want || got == 0 {
+		t.Fatalf("整份的条目 %d 项，快照 %d 项", got, want)
+	}
+	// 不再混用时照常是增量
+	push("二")
+	if dNext := call[StateDelta](t, c, "state.delta", map[string]any{"since": snap.Seq}); dNext.Full || dNext.Chat == nil {
+		t.Fatalf("只用 state.delta 时应是增量：%+v", dNext)
+	}
+
+	// state.delta 取走了条目变化：下一次 state 整份交条目
+	push("三")
+	_ = call[StateDelta](t, c, "state.delta", map[string]any{"since": c.Seq()})
+	st := call[State](t, c, "state", nil)
+	n, ok := fullItems(st.Chat)
+	all := call[State](t, c, "state.snapshot", nil)
+	total, _ := fullItems(all.Chat)
+	if !ok || n != total {
+		t.Fatalf("调过 state.delta 后 state 应整份交条目：%d 项（全部 %d 项）", n, total)
+	}
+	// 只用 state 时照常只交变化：刚取过整份、没有新变化时没有条目变化
+	call[State](t, c, "state", nil)
+	if again := call[State](t, c, "state", nil); again.Chat == nil || len(again.Chat.Items) != 0 {
+		t.Fatalf("只用 state 时不该每次整份：%+v", again.Chat.Items)
 	}
 }
