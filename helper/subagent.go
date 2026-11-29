@@ -14,7 +14,7 @@ import (
 // 子代理
 //
 // Claude Code 把每个子代理的记录写在 <项目>/<会话 id>/subagents/agent-<id>.jsonl，旁边的 agent-<id>.meta.json 记着
-// 发起它的 Agent 调用（toolUseId）、类型、说明、模型，做完时加 finished，被停时加 stoppedByUser（2.1.328，ClaudeSubagentContractTest 钉住）。
+// 发起它的 Agent 调用（toolUseId）、类型、说明、模型，做完时加 finished，被停时加 stoppedByUser（2.1.328，ClaudeSubagentContractTest 固定）。
 
 const subagentChunk = 4 * 1024 * 1024 // 一次最多读这么多字节，余下的下次接着读
 

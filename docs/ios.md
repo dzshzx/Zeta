@@ -16,7 +16,7 @@ ios/Zeta/Core/            Swift 一侧：Core（C 接口）、Models（JSON 的�
 ios/Zeta/Views/           SwiftUI 界面：会话列表与后台任务（Sidebar、Tasks）、聊天页（Chat）、输入栏（Composer）、设置（Settings）、Claude Code 配置（ClaudeConfig）
 ios/ZetaActivity/         扩展：画灵动岛和锁屏上的实时活动（WidgetKit）
 ios/Shared/               App 和扩展共用的：实时活动的定义 ZetaActivityAttributes
-ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、C 接口和 JSON 两头对得上
+ios/ZetaTests/            模拟器上的冒冒烟测试试：静态库链进来了、C 接口和 JSON 两头对得上
 ```
 
 ## 和别的客户端的约定
@@ -172,8 +172,8 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 - `ios-ci.yml`（CI）：推送改到 `ios/`、`client/`、`hub/`、`helper/` 或 `tools/version.sh` 时自动跑，任务分支也跑，也能 `gh workflow run ios-ci.yml --ref <分支>`；只 `build.sh test`：编译、跑模拟器上的测试。
 - `ios-build.yml`（构建）：只手动跑，`gh workflow run ios-build.yml --ref <分支>`；`build.sh simulator ipa` 打不签名的 ipa，在模拟器里截简体中文和英文两张首屏图，ipa 和截图在这次运行的 artifacts 里，不再跑测试。在 master 上跑的另外发成预发布版本 `ios-dev-<提交号>`（不用登录就能下载，全部预构建见 `https://github.com/dzshzx/Zeta/releases?q=ios-dev&expanded=true`），tag 不以 v 开头、标成预发布，不影响版本号和应用内更新。
 
-- Go 一侧的改动照常在本机测：`cd hub && go test ./mobile`（先跑过 `hub/scripts/assets.sh`），合入门禁也跑它。
-- Swift 在本机只过 SwiftLint 和圈复杂度（`scripts/format.sh --lint`，合入门禁里跑）；编译、模拟器测试只在 CI 上。
+- Go 一侧的改动照常在本机测：`cd hub && go test ./mobile`（先跑过 `hub/scripts/assets.sh`），合入前检查也跑它。
+- Swift 在本机只过 SwiftLint 和圈复杂度（`scripts/format.sh --lint`，合入前检查里跑）；编译、模拟器测试只在 CI 上。
 - ipa 不签名：用自己的开发者账号重签后装到设备上。
 
 ## 现在没有的

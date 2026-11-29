@@ -19,7 +19,7 @@ import org.junit.Test
 /**
  * 「Claude Code 配置」各页经核心读写（[ClaudeConfigCore]，docs/core.md「Claude Code 配置」）：对着临时 HOME 上真的
  * `zeta-helper serve`，假的 claude（helper/claudecfg/testdata/fakeclaude）。读写的细节（保留别的键、前言、ZIP 检查、权限的算法）由
- * helper/claudecfg 的 Go 测试钉住，这里核对的是手机版发的参数、读回来的样子和界面靠着的那几种结局（冲突、已有同名、出错的说明）。
+ * helper/claudecfg 的 Go 测试锁定，这里核对的是手机版发的参数、读回来的样子和界面靠着的那几种结局（冲突、已有同名、出错的说明）。
  */
 class ClaudeConfigCoreTest {
     private val home: File = Files.createTempDirectory("zeta-config").toFile().canonicalFile

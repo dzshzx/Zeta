@@ -30,7 +30,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 后台任务面板和子代理查看页依赖的 Claude Code 行为（2.1.328 实测），在这里钉住：升级 Claude Code 后跑一遍，变了就会失败，
+ * 后台任务面板和子代理查看页依赖的 Claude Code 行为（2.1.328 实测），在这里固定：升级 Claude Code 后跑一遍，变了就会失败，
  * 核心里的归约（helper/tasks、helper/conv 的子代理）跟着改。
  *
  * - 后台任务进出都有 system 事件：background_tasks_changed（完整清单，先于 task_started）、task_started、

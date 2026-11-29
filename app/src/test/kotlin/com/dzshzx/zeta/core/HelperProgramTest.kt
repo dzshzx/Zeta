@@ -187,7 +187,7 @@ class HelperProgramTest {
 
     @Test
     fun installCommandMatchesDesktop() {
-        // 桌面版 client/hostlink 的 InstallCommand 是同一段命令，并发安装由那边的 Go 测试钉住；这里核对两份拼出来一字不差。
+        // 桌面版 client/hostlink 的 InstallCommand 是同一段命令，并发安装由那边的 Go 测试锁定；这里核对两份拼出来一字不差。
         // 输入同那边的 installFixture：两份空程序装到 zeta-test 下
         val program = HelperProgram({ ByteArray(0) }, "zeta-test")
         val want = File("../client/hostlink/testdata/install-command.txt").readText().trimEnd('\n')

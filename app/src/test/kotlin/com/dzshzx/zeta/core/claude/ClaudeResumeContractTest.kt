@@ -29,7 +29,7 @@ import org.junit.Test
 
 /**
  * 接着已有会话时 Zeta 不带 --model、交给 Claude Code 恢复模型（[com.dzshzx.zeta.core.Conversation.model]）， 依赖的
- * Claude Code 行为（2.1.328 实测）在这里钉住：升级 Claude Code 后跑一遍，变了就会失败。
+ * Claude Code 行为（2.1.328 实测）在这里固定：升级 Claude Code 后跑一遍，变了就会失败。
  *
  * - `--resume <id>` 不带 --model 时用这个会话记录里的模型，不是默认模型；中间新开的会话照旧用默认的。`--fork-session` 分出的也一样。 带
  *   `--model default` 时用 Claude Code 内置的默认模型（用户在旧对话里亲手选「默认」就这样传）。

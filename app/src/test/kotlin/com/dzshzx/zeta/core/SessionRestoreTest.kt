@@ -16,7 +16,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 顶栏的模型：指定了的、Claude Code 报的、所在主机的默认模型，按这个先后显示。接着已有会话时恢复哪个模型、思考强度由核心定 （helper/conv，行为由
- * ClaudeResumeContractTest 钉住）；这里只看这边怎么显示、分支怎么交给核心。新对话的默认值见 [ClaudeDefaultsTest]。
+ * ClaudeResumeContractTest 固定）；这里只看这边怎么显示、分支怎么交给核心。新对话的默认值见 [ClaudeDefaultsTest]。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

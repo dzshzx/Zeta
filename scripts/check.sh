@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Zeta 的门禁，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
+# Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
 # （scripts/format.sh）；检查六个 Go 模块，helper/ 的 zeta-helper、tools/release 的发版工具、tools/vdisplay 的虚拟屏驱动 tools/vd、
 # client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
@@ -16,7 +16,7 @@ tracked_state() { git status --porcelain --untracked-files=no && git diff HEAD |
 before=$(tracked_state)
 
 # 这次要合入的改动涉及的文件，一行一个：相对 origin/master 分叉点的全部改动（已提交、未提交的都算，改名记新旧两个），
-# 加上未跟踪、未忽略的新文件。wt land 先把分支变基到刚拉取的 origin/master 上再跑门禁，分叉点就是它；
+# 加上未跟踪、未忽略的新文件。wt land 先把分支变基到刚拉取的 origin/master 上再跑检查，分叉点就是它；
 # 在 master 自己的提交上（CI、release.yml）分叉点是 HEAD，没有未提交的改动时输出为空。
 # 不在 git 仓里、没有 origin/master、git 出错时失败。
 changed_files() {
@@ -89,7 +89,7 @@ check_go_module() {
     "$go_root/bin/go" vet ./...
     gate_go_run "$STATICCHECK" ./...
     # go vet 已整体跑过。-timeout：一个包的测试 3 分钟没跑完就当挂住，失败并打出各 goroutine 的栈（正常最慢的包约 25 秒；
-    # 默认的 10 分钟太长，一个不会来的事件等一分钟超时、攒上五六个，门禁就悄悄多出五分钟还照样算通过）
+    # 默认的 10 分钟太长，一个不会来的事件等一分钟超时、攒上五六个，检查就悄悄多出五分钟还照样算通过）
     gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./...
     gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
     for goos in "$@"; do
@@ -147,11 +147,11 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   ran=$(grep -c '<testcase ' <<<"$shots" || true)
   skipped=$(grep -c '<skipped' <<<"$shots" || true)
   if ((ran == 0 || skipped > 0)); then
-    echo "gate: 全量门禁里截图测试没有都跑到：有结果的 $ran 个，其中跳过 $skipped 个" >&2
+    echo "gate: 全量检查里截图测试没有都跑到：有结果的 $ran 个，其中跳过 $skipped 个" >&2
     exit 1
   fi
 else
-  echo "gate: 合入门禁不跑截图测试，ZETA_GATE_FULL=1 时全跑"
+  echo "gate: 合入前检查不跑截图测试，ZETA_GATE_FULL=1 时全跑"
   tools/gradle --console=plain :app:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then

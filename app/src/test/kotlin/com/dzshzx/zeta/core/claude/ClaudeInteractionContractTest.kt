@@ -30,11 +30,11 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * Zeta 对齐终端版（TUI）交互靠的 Claude Code 行为（2.1.330 实测），在这里钉住：升级 Claude Code 后跑一遍，变了就会失败，
+ * Zeta 对齐终端版（TUI）交互靠的 Claude Code 行为（2.1.330 实测），在这里固定：升级 Claude Code 后跑一遍，变了就会失败，
  * 核心里对应的（helper/prompt、helper/conv 的还原代码和 `!` 命令）和 zeta-helper 的 hosts 跟着改。
  *
  * 真的 claude 命令行跑在临时 HOME 上，连本机一个假的 Messages API（假 key，不出网、不花钱），做法同 [ClaudeCodeContractTest]； 应答用的就是
- * 照核心的写法手写的（ContractPrompts.kt）。钉住的是：
+ * 照核心的写法手写的（ContractPrompts.kt）。固定的是：
  * - 工具确认带着 permission_suggestions；“不再问”原样交回 updatedPermissions，规则写进项目的
  *   settings.local.json，下次同样的调用不再问。
  * - 不写理由的拒绝（interrupt）：模型看到 STOP 那句、这一轮以 aborted_tools 结束，不再请求模型；写了理由的：模型看到 TUI 那句加理由，接着做。

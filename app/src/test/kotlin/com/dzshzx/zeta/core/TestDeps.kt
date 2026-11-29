@@ -4,8 +4,8 @@ import java.io.File
 import org.junit.AssumptionViolatedException
 
 /**
- * 测试要用的本机依赖（真的 claude、jq、Linux 的 /proc 和 bash）。缺了在本机失败，只在 CI（环境变量 CI 非空）里跳过并打印一行： 不然门禁环境的 PATH
- * 里哪天找不到 claude，几十个契约测试会一起悄悄跳过，门禁照样显示通过。
+ * 测试要用的本机依赖（真的 claude、jq、Linux 的 /proc 和 bash）。缺了在本机失败，只在 CI（环境变量 CI 非空）里跳过并打印一行： 不然检查环境的 PATH
+ * 里哪天找不到 claude，几十个契约测试会一起悄悄跳过，检查照样显示通过。
  */
 object TestDeps {
     /** 找本机命令的 PATH：Claude Code 原生安装放在 ~/.local/bin，测试进程的 PATH 里不一定有它。契约测试起真 claude 时也用它当 PATH。 */

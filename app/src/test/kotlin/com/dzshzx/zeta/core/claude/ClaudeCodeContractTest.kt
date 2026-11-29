@@ -26,7 +26,7 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 工具权限页、自动标题、排队条和结束会话依赖的 Claude Code 行为（2.1.327 实测，排队条和结束会话那几条 2.1.329），在这里钉住： 升级 Claude Code
+ * 工具权限页、自动标题、排队条和结束会话依赖的 Claude Code 行为（2.1.327 实测，排队条和结束会话那几条 2.1.329），在这里固定： 升级 Claude Code
  * 后跑一遍，变了就会失败，页面上那句说明（[com.dzshzx.zeta.ui.setup.PermissionSemantics]）、核心（helper/conv）的自动标题、 排队和
  * zeta_host.sh 的 stop 跟着改。
  *

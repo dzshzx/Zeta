@@ -16,7 +16,7 @@ import kotlinx.serialization.json.putJsonObject
 
 /*
  * 契约测试里扮客户端答 Claude Code 的请求用的：读 can_use_tool、拼和终端版一样的应答、还原代码的控制请求。
- * 产品里这些在核心（helper/prompt、helper/conv），这里只为对着真 claude 钉住它的行为，照同样的写法手写。
+ * 产品里这些在核心（helper/prompt、helper/conv），这里只为对着真 claude 固定它的行为，照同样的写法手写。
  */
 
 /** TUI 拒绝并写了理由时交给模型的话，后面接用户写的（helper/prompt 的 rejectWithFeedback）。 */

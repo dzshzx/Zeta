@@ -71,7 +71,7 @@ func TestRejectsBrokenCatalogs(t *testing.T) {
 	}
 }
 
-// 生成的文件只在内容变了时才写：门禁重新生成后靠「已跟踪文件不变」核对，没变时不动修改时间。
+// 生成的文件只在内容变了时才写：检查重新生成后靠「已跟踪文件不变」核对，没变时不动修改时间。
 func TestWritesOnlyChanges(t *testing.T) {
 	root := t.TempDir()
 	c := catalog{dir: "locales", name: "x", object: "XStrings"}

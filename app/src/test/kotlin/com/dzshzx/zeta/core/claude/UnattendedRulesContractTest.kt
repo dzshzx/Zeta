@@ -29,11 +29,11 @@ import org.junit.Before
 import org.junit.Test
 
 /**
- * 后台运行不让 Claude 管理定时任务、每条消息按发的人的权限模式跑，靠的是 Claude Code 的这些行为（2.1.328 实测），在这里钉住： 升级 Claude Code
+ * 后台运行不让 Claude 管理定时任务、每条消息按发的人的权限模式跑，靠的是 Claude Code 的这些行为（2.1.328 实测），在这里固定： 升级 Claude Code
  * 后跑一遍，变了就会失败，Conversation.restrict、Conversation.authorize 和 [ScheduleTools.unattendedRules] 跟着改。
  *
  * 真的 claude 命令行跑在临时 HOME 上，连本机一个假的 Messages API（假 key，不出网、不花钱），做法同 [ClaudeCodeContractTest]； 手机工具是
- * SDK 类型的 MCP 服务器 phone，由这里像 Zeta 那样应答，工具定义就是 [ScheduleTools] 的。钉住的是：
+ * SDK 类型的 MCP 服务器 phone，由这里像 Zeta 那样应答，工具定义就是 [ScheduleTools] 的。固定的是：
  * - 新起的进程：initialize 之后不等应答，紧接着发 apply_flag_settings（permissions 是
  *   [ScheduleTools.unattendedRules]）， 再发第一条消息，第一轮就生效：上报工具不弹 can_use_tool；被拒的工具硬调得到 No such tool
  *   available，请求到不了 phone 服务器， 用户 settings.json 里的允许也压不过。

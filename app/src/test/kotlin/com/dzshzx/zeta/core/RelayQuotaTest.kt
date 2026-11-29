@@ -55,7 +55,7 @@ class RelayQuotaTest {
         assertEquals("gw", reopened.relay)
         assertNull(reopened.snapshot)
 
-        // 在用中转时推来的额度也不收（核心不会这么推，这里钉住只看 relay）
+        // 在用中转时推来的额度也不收（核心不会这么推，这里固定只看 relay）
         local.received(snapshot(), "gw")
         assertNull(local.snapshot)
 

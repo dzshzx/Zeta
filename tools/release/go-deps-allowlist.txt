@@ -1,1 +1,1 @@
-# 发版工具 tools/release 只用标准库，不链接第三方模块；门禁 gate_go_deps 按本清单核对，多一个都失败
+# 发版工具 tools/release 只用标准库，不链接第三方模块；检查 gate_go_deps 按本清单核对，多一个都失败

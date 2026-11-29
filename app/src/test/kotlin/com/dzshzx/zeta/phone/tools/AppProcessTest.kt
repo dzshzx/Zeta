@@ -5,7 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 
-/** 起 app_process 辅助进程的脚本：五个调用方各自的样子，逐字钉住。 */
+/** 起 app_process 辅助进程的脚本：五个调用方各自的样子，逐字固定。 */
 class AppProcessTest {
     private val apk = "/data/app/~~x/com.dzshzx.zeta.dev-y/base.apk"
 

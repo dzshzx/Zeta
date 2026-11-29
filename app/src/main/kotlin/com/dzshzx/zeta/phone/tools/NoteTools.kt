@@ -9,7 +9,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.longOrNull
 
 /**
- * 小米便签的新建、修改（edit_note），每次写完读回核对。读便签在 search_personal（[PersonalTools]）；便签没有开放删除。
+ * 小米便签的新建、修改（edit_note），每次写完实机核对。读便签在 search_personal（[PersonalTools]）；便签没有开放删除。
  * 写经便签的工具服务（[AppToolCall]），读回经 AgenticNoteProvider，都以 system 身份；途径和限制见 [MiuiNoteWrites]。
  * 私密便签、子文档、回收站里的不碰：先按 search_personal 的条件读一遍，读不到就不写。
  */

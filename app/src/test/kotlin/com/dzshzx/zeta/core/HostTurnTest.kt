@@ -20,7 +20,7 @@ import org.robolectric.annotation.Config
  *
  * 样本照 Claude Code 2.1.329 的真实输出删繁（临时 HOME 上的真 claude 连假的 Messages API 抓的），键序照真的： result 行的 type
  * 不在行首；子代理内部的行带 parent_tool_use_id，后台子代理的在这一轮的 result 之后才写来，也没有 stream_event。 Claude Code 那一侧的行为由
- * ClaudeCodeContractTest、ClaudeTaskContractTest 钉住。
+ * ClaudeCodeContractTest、ClaudeTaskContractTest 固定。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

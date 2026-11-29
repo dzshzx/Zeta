@@ -8655,7 +8655,7 @@ object Strings {
     /**
      * 「规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。完全放行模式下，询问和拒绝依然生效。」
      *
-     * 工具权限页顶部说明的第一句：规则的优先级（ClaudeCodeContractTest 钉住的语义）。
+     * 工具权限页顶部说明的第一句：规则的优先级（ClaudeCodeContractTest 固定的语义）。
      */
     fun setupToolPermSemantics(): String = catalog.say("setupToolPermSemantics")
 

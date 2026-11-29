@@ -173,7 +173,7 @@ avd() {
 }
 
 start() { # start [<登记的名字> <进程号>]
-  # adb 服务先在 / 下起好：由后面的调用顺带拉起的话，它的工作目录会留在调用方的任务树里，那棵树就回收不了
+  # adb 服务先在 / 下起好：由后面的调用顺带拉起的话，它的工作目录会留在调用方的工作树里，那棵树就回收不了
   (cd / && exec "$ANDROID_HOME/platform-tools/adb" start-server) >/dev/null 2>&1 </dev/null
   exec 9>"$dir/zeta-emu.lock"
   flock 9 # 几个同时来时只开一次；正在到点关机时等它关完再开
@@ -187,7 +187,7 @@ start() { # start [<登记的名字> <进程号>]
     name=$(avd)
     [[ -z $WINDOW ]] || window=()
     echo "开模拟器 $name（窗口${WINDOW:+在 $WINDOW}$([[ -n $WINDOW ]] || echo 不开)，代理 ${host_proxy:-无}，日志 $dir/zeta-emu.log）"
-    # 在 / 下开（当前目录留在任务树里，那棵树回收不了）；重定向放在子 shell 上、子 shell 里 exec，
+    # 在 / 下开（当前目录留在工作树里，那棵树回收不了）；重定向放在子 shell 上、子 shell 里 exec，
     # 不留中间进程（它会一直攥着锁和调用方的输出管道，后来的 start 和调用方都等着）。
     # 它各项目共用，单独一个分组（见 tools/own-scope.sh），不记在开它的会话头上；上限按 AVD 的 4G 内存加模拟器自身留够。
     # 渲染器用 swangle：swiftshader_indirect 画助理浮窗的入场光效时渲染线程段错误，整个模拟器退出。

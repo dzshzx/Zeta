@@ -60,7 +60,7 @@ android {
     signingConfigs {
         // 测试版（debug）用调试密钥签名。工作站和手机 Debian 上是 ~/.android/zeta-debug.keystore：手机上装着的测试版
         // 是它签的，签名一致 pm install -r 才能覆盖安装，否则只能卸载重装、丢掉测试版的全部设置。
-        // CI 上没有这个文件（它不进 CI），这时不改 storeFile，用 AGP 自己生成的默认调试密钥：门禁只构建、不装机。
+        // CI 上没有这个文件（它不进 CI），这时不改 storeFile，用 AGP 自己生成的默认调试密钥：检查只构建、不装机。
         // 路径按 JVM 的 user.home 取（来自 passwd，不看 HOME），和 AGP 找默认调试密钥的地方一样。
         getByName("debug") {
             val zetaDebugKey =
@@ -83,7 +83,7 @@ android {
             )
         }
         // debug 就是测试版：包名加 .dev，和正式版并存在手机上，开发测试只装它（tools/install.sh 装的就是它）；
-        // 门禁和单元测试也用它，装机的和测过的是同一份构建。不经 R8，图标在 src/debug/res 里换掉，名字用 resValue 给。
+        // 检查和单元测试也用它，装机的和测过的是同一份构建。不经 R8，图标在 src/debug/res 里换掉，名字用 resValue 给。
         // 环境变量 ZETA_R8=1 时改照正式版那样经 R8、不可调试（可调试的包 R8 会少做优化，就不像正式版了），用来在测试版上
         // 验 R8 去掉代码以后还能不能跑（什么时候跑见 AGENTS.md「坑」）
         debug {
@@ -408,14 +408,15 @@ tasks.withType<Test>().configureEach {
     environment("MALLOC_ARENA_MAX", "2")
     // 内存耗尽时测试进程直接退出、测试算失败；不加时 OutOfMemoryError 可能只打死某个后台协程（比如 Compose 的重组），测试照样通过
     jvmArgs("-XX:+ExitOnOutOfMemoryError")
-    // 合入门禁（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：不跑截图测试（shots 包里类名以 Shots 结尾的）。
-    // 它们占单元测试一半的时间，改由全量门禁（每晚的 CI、打开 gate 的发版）跑。不传时全跑。
-    // 别的测试不往合入门禁之外挪，除非两条都成立：它慢不是在白等（连接超时、宽限期、等一个不会来的事件，是就改掉等待）；
-    // 全量门禁所在的 CI 上它真的跑（钉住真 claude 命令行行为的各 ContractTest 只在 CI 上没有 claude 命令时跳过，挪出去就没有地方跑）
+    // 合入前检查（scripts/check.sh，没设 ZETA_GATE_FULL=1 时）传 -Pzeta.gate=fast：不跑截图测试（shots 包里类名以 Shots
+    // 结尾的）。
+    // 它们占单元测试一半的时间，改由全量检查（每晚的 CI、打开 gate 的发版）跑。不传时全跑。
+    // 别的测试不往合入前检查之外挪，除非两条都成立：它慢不是在白等（连接超时、宽限期、等一个不会来的事件，是就改掉等待）；
+    // 全量检查所在的 CI 上它真的跑（固定真 claude 命令行行为的各 ContractTest 只在 CI 上没有 claude 命令时跳过，挪出去就没有地方跑）
     val gate = providers.gradleProperty("zeta.gate").orNull
     require(gate == null || gate == "fast") { "zeta.gate 只认 fast（现在是 $gate）" }
     if (gate == "fast") filter { excludeTestsMatching("com.dzshzx.zeta.shots.*Shots") }
-    // 截图测试（app/src/test/kotlin/com/dzshzx/zeta/shots）每次都把图写到 app/build/shots（不进 Git），全量门禁因此也真的画一遍，
+    // 截图测试（app/src/test/kotlin/com/dzshzx/zeta/shots）每次都把图写到 app/build/shots（不进 Git），全量检查因此也真的画一遍，
     // 渲染崩溃会让测试失败。同时和上一次的同名图比：变了就在旁边多写一张 <名字>_compare.png
     systemProperty("roborazzi.test.record", "true")
     systemProperty("roborazzi.test.compare", "true")
@@ -428,11 +429,11 @@ tasks.withType<Test>().configureEach {
     // Zeta 经 su 执行的命令在单元测试里一律失败，碰不到开发机或手机 Debian 自己的 su
     environment("PATH", noRootPath)
     // 测试结果不进构建缓存（编译结果照常进）。版本号随提交变、写进 BuildConfig 和清单，换个提交测试的输入就跟着变，
-    // 能命中的只有同一个提交在别的树里重跑；只改文档和设备脚本的提交，门禁已经不跑测试（scripts/check.sh）。
+    // 能命中的只有同一个提交在别的树里重跑；只改文档和设备脚本的提交，检查已经不跑测试（scripts/check.sh）。
     // 要缓存还得先声明一串本机输入：截图目录 app/build/shots，契约测试用的 claude 命令行，bash、jq、ssh 等系统命令
     outputs.cacheIf("版本号随提交变，换个提交就不命中；截图目录和本机的 claude、jq 等命令行都没声明") { false }
     // 失败时在构建输出里打出完整的异常：断言的期望值与实际值、原因链、测试代码里的栈。不打时只有一行
-    // 「ComparisonFailure at Xxx.kt:423」，细节只在门禁目录的 HTML 报告里，下一次合入就被覆盖。
+    // 「ComparisonFailure at Xxx.kt:423」，细节只在检查目录的 HTML 报告里，下一次合入就被覆盖。
     // 跳过的也打：本机缺依赖时测试是失败，只有 CI 上会跳过（见测试里的 TestDeps）
     testLogging {
         events(TestLogEvent.FAILED, TestLogEvent.SKIPPED)
@@ -441,7 +442,7 @@ tasks.withType<Test>().configureEach {
         showCauses = true
         showStackTraces = true
     }
-    // 卡死的测试（比如截图测试里在长页面上 performScrollTo）到点就失败，不把门禁和构建名额一直挂着。
+    // 卡死的测试（比如截图测试里在长页面上 performScrollTo）到点就失败，不把检查和构建名额一直挂着。
     // 不用 JUnit 的单用例超时：它把测试挪到别的线程跑，Robolectric 要求在主线程上
     timeout.set(Duration.ofMinutes(10))
     // 按测试类分到几个进程并行跑：串行时全量要 4 分钟，大头是每例约 1 秒的截图测试。
