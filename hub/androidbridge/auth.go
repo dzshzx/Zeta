@@ -207,24 +207,30 @@ func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 	return a.resolveAuto(t)
 }
 
-func (a appAuth) resolveAuto(t sshlink.Target) (sshlink.Route, error) {
-	var signers []ssh.Signer
-	var ids []string
-	var invalidCount int
-	if list, err := a.s.call(context.Background(), callMsg{Method: callListKeys}); err == nil {
-		for _, id := range list.keys {
-			if id == "" || id == sshlink.KeyZeta {
-				continue
-			}
-			signer, err := a.s.importedSigner(id)
-			if err != nil {
-				invalidCount++
-				continue
-			}
-			signers = append(signers, signer)
-			ids = append(ids, id)
-		}
+// storeSigners 取 Android 侧存着的导入密钥（跳过 Zeta 自己的），返回读得出的 id 与签名器，以及读不出的个数。
+// list_keys 失败时当作没有导入密钥。
+func (s *server) storeSigners() (ids []string, signers []ssh.Signer, invalid int) {
+	list, err := s.call(context.Background(), callMsg{Method: callListKeys})
+	if err != nil {
+		return nil, nil, 0
 	}
+	for _, id := range list.keys {
+		if id == "" || id == sshlink.KeyZeta {
+			continue
+		}
+		signer, err := s.importedSigner(id)
+		if err != nil {
+			invalid++
+			continue
+		}
+		ids = append(ids, id)
+		signers = append(signers, signer)
+	}
+	return ids, signers, invalid
+}
+
+func (a appAuth) resolveAuto(t sshlink.Target) (sshlink.Route, error) {
+	ids, signers, invalidCount := a.s.storeSigners()
 	own, ownErr := a.s.signer()
 	if ownErr == nil {
 		signers = append(signers, own)
@@ -237,7 +243,7 @@ func (a appAuth) resolveAuto(t sshlink.Target) (sshlink.Route, error) {
 		return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + ownErr.Error())
 	}
 	label := "Zeta 的密钥"
-	if len(ids) > 1 || (len(ids) == 1 && ids[0] != sshlink.KeyZeta) {
+	if len(ids) > 1 || ids[0] != sshlink.KeyZeta {
 		label = "导入的密钥或 Zeta 的密钥"
 	}
 	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil

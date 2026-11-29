@@ -28,16 +28,16 @@ func RegisteredMethods() []string {
 
 func init() {
 	// 必须在读循环上同步处理：answer 解锁等待反向回调的 goroutine，shutdown 立即停止读循环。
-	register("answer", false, func(s *server, r request) { s.answer(r) })
-	register("shutdown", false, func(s *server, r request) { s.handleShutdown(r) })
+	register("answer", false, (*server).answer)
+	register("shutdown", false, (*server).handleShutdown)
 
 	// 其余请求在带 recover 保护的独立 goroutine 中并发执行，避免任何阻塞操作卡住反向回调读取。
-	register("init", true, func(s *server, r request) { s.handleInit(r) })
-	register("call", true, func(s *server, r request) { s.handleCall(r) })
-	register("drop_all", true, func(s *server, r request) { s.handleDropAll(r) })
-	register("drop_key", true, func(s *server, r request) { s.handleDropKey(r) })
-	register("parse_key", true, func(s *server, r request) { s.handleParseKey(r) })
-	register("parse_ssh_config", true, func(s *server, r request) { s.handleParseSSHConfig(r) })
-	register("probe_candidates", true, func(s *server, r request) { s.handleProbeCandidates(r) })
-	register("set_lang", true, func(s *server, r request) { s.handleSetLang(r) })
+	register("init", true, (*server).handleInit)
+	register("call", true, (*server).handleCall)
+	register("drop_all", true, (*server).handleDropAll)
+	register("drop_key", true, (*server).handleDropKey)
+	register("parse_key", true, (*server).handleParseKey)
+	register("parse_ssh_config", true, (*server).handleParseSSHConfig)
+	register("probe_candidates", true, (*server).handleProbeCandidates)
+	register("set_lang", true, (*server).handleSetLang)
 }

@@ -7,11 +7,11 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// DebianSSHControlPath 是经本机 Debian OpenSSH 复用连接时的 ControlPath（对齐 Kotlin 的 DebianSshShell）。
-const DebianSSHControlPath = "~/.ssh/zeta-%C"
+// debianSSHControlPath 是经本机 Debian OpenSSH 复用连接时的 ControlPath（对齐 Kotlin 的 DebianSshShell）。
+const debianSSHControlPath = "~/.ssh/zeta-%C"
 
-// DebianSSHOptions 是经本机 Debian OpenSSH 连远程时使用的选项列表，与 Kotlin 的 DebianSshShell.Options 逐项一致。
-var DebianSSHOptions = []string{
+// debianSSHOptions 是经本机 Debian OpenSSH 连远程时使用的选项列表，与 Kotlin 的 DebianSshShell.Options 逐项一致。
+var debianSSHOptions = []string{
 	"BatchMode=yes",
 	"ConnectTimeout=15",
 	"StrictHostKeyChecking=accept-new",
@@ -19,15 +19,15 @@ var DebianSSHOptions = []string{
 	"ServerAliveCountMax=3",
 	"Compression=yes",
 	"ControlMaster=auto",
-	"ControlPath=" + DebianSSHControlPath,
+	"ControlPath=" + debianSSHControlPath,
 	"ControlPersist=300",
 }
 
-// DebianSSHCommand 构造在本机 Debian 里执行的 OpenSSH 命令：连到 target 并把 remote 交给对端 shell（对齐 DebianSshShell.sshCommand）。
-func DebianSSHCommand(target, remote string) string {
+// debianSSHCommand 构造在本机 Debian 里执行的 OpenSSH 命令：连到 target 并把 remote 交给对端 shell（对齐 DebianSshShell.sshCommand）。
+func debianSSHCommand(target, remote string) string {
 	var b strings.Builder
 	b.WriteString("exec ssh -T ")
-	for i, opt := range DebianSSHOptions {
+	for i, opt := range debianSSHOptions {
 		if i > 0 {
 			b.WriteByte(' ')
 		}
@@ -41,11 +41,11 @@ func DebianSSHCommand(target, remote string) string {
 	return b.String()
 }
 
-// CloseMastersCommand 构造在本机 Debian 里关闭 targets 的 ControlMaster 主连接的脚本（对齐 DebianSshShell.closeMasters）。
+// closeMastersCommand 构造在本机 Debian 里关闭 targets 的 ControlMaster 主连接的脚本（对齐 DebianSshShell.closeMasters）。
 // 没有主连接的目标 ssh 报错退出不影响后续；整段总是以 0 结束。
-func CloseMastersCommand(targets []string) string {
+func closeMastersCommand(targets []string) string {
 	var b strings.Builder
-	opt := Quote("ControlPath=" + DebianSSHControlPath)
+	opt := Quote("ControlPath=" + debianSSHControlPath)
 	for _, target := range targets {
 		b.WriteString("ssh -o ")
 		b.WriteString(opt)
@@ -61,17 +61,14 @@ const defaultCloseMastersTimeout = 15 * time.Second
 
 // CloseMasters 经本机 Debian 传输层 local 清理 targets 对应的 OpenSSH ControlMaster 套接字（去重、空清单不执行）。
 func CloseMasters(local Transport, targets []string, timeout time.Duration) error {
-	if local == nil || len(targets) == 0 {
-		return nil
-	}
 	unique := dedupeTargets(targets)
-	if len(unique) == 0 {
+	if local == nil || len(unique) == 0 {
 		return nil
 	}
 	if timeout <= 0 {
 		timeout = defaultCloseMastersTimeout
 	}
-	_, err := local.Run(CloseMastersCommand(unique), nil, timeout, false)
+	_, err := local.Run(closeMastersCommand(unique), nil, timeout, false)
 	return err
 }
 
@@ -96,30 +93,25 @@ type DebianSSHTransport struct {
 	TZ    string       // 交给远程主机的时区（TZ），空时回退 LocalTimeZone()
 }
 
-func (t DebianSSHTransport) tz() string {
-	if t.TZ != "" {
-		return t.TZ
-	}
-	return LocalTimeZone()
-}
+func (t DebianSSHTransport) tz() string { return orLocalTimeZone(t.TZ) }
 
 // DisplayName 见 Transport。
 func (t DebianSSHTransport) DisplayName() string { return t.Host.Name() }
 
 // Start 在远程主机的登录 shell 里起 command（经本机 Debian 的 OpenSSH）。
 func (t DebianSSHTransport) Start(command string) (*sshlink.Process, error) {
-	return t.Local.Start(DebianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), true)))
+	return t.Local.Start(debianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), true)))
 }
 
 // StartPlain 同 Start，在远程主机上不起登录 shell（省去 ~/.profile 等加载开销）。
 func (t DebianSSHTransport) StartPlain(command string) (*sshlink.Process, error) {
-	return t.Local.Start(DebianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), false)))
+	return t.Local.Start(debianSSHCommand(t.Host.Target, RemoteCommand(command, t.Name, t.tz(), false)))
 }
 
 // Run 经本机 Debian 的 OpenSSH 在远程主机上跑完短命令并收齐输出（对端与本机双层限时，防孤儿残留）。
 func (t DebianSSHTransport) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
 	remote := sshlink.Limited(RemoteCommand(command, t.Name, t.tz(), !plain), timeout)
-	return t.Local.Run(DebianSSHCommand(t.Host.Target, remote), stdin, timeout, false)
+	return t.Local.Run(debianSSHCommand(t.Host.Target, remote), stdin, timeout, false)
 }
 
 // LinkProblem 见 Transport。

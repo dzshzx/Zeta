@@ -53,9 +53,12 @@ type DirectTransport struct {
 	TZ    string // 交给那边的时区（TZ 环境变量），为空时取 LocalTimeZone()
 }
 
-func (t DirectTransport) tz() string {
-	if t.TZ != "" {
-		return t.TZ
+func (t DirectTransport) tz() string { return orLocalTimeZone(t.TZ) }
+
+// orLocalTimeZone 是 tz，为空时取 LocalTimeZone()。
+func orLocalTimeZone(tz string) string {
+	if tz != "" {
+		return tz
 	}
 	return LocalTimeZone()
 }
@@ -98,27 +101,20 @@ func remoteLinkProblem(hostName string, r sshlink.Result) string {
 	return "连不上「" + hostName + "」：" + why
 }
 
-// Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件。
-// Transport 非 nil 时经它执行；为 nil 时照 Links + Host 走直连 SSH（保持现有调用方式不变）。
+// Shell 在一台 Linux（直连远程、本机 Debian 或经 Debian 连远程）上跑命令、装程序与传附件，命令都经 Transport 执行。
 type Shell struct {
-	Links     *sshlink.Links
-	Host      sshlink.Host
-	Name      string    // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
-	TZ        string    // 交给那边的时区（TZ 环境变量）
-	Transport Transport // 可选底层传输；nil 时按 Links + Host 构造 DirectTransport
+	Name      string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
+	Transport Transport
 }
 
 // NewShell 是设备 h 上的直连 Shell，目录名是 name（ZETA_NAME），时区照这台电脑的。
 func NewShell(links *sshlink.Links, h sshlink.Host, name string) Shell {
-	return Shell{Links: links, Host: h, Name: name, TZ: LocalTimeZone()}
+	return NewDirectShell(links, h, name, "")
 }
 
 // NewDirectShell 同 NewShell，允许显式传入 IANA 时区 tz（为空时回退 LocalTimeZone）。
 func NewDirectShell(links *sshlink.Links, h sshlink.Host, name, tz string) Shell {
-	if tz == "" {
-		tz = LocalTimeZone()
-	}
-	return Shell{Links: links, Host: h, Name: name, TZ: tz}
+	return NewShellWithTransport(DirectTransport{Links: links, Host: h, Name: name, TZ: tz}, name)
 }
 
 // NewShellWithTransport 用任意 Transport（如本机 Debian、经 Debian 连远程或测试假传输）构造 Shell。
@@ -126,31 +122,24 @@ func NewShellWithTransport(t Transport, name string) Shell {
 	return Shell{Name: name, Transport: t}
 }
 
-func (s Shell) transport() Transport {
-	if s.Transport != nil {
-		return s.Transport
-	}
-	return DirectTransport{Links: s.Links, Host: s.Host, Name: s.Name, TZ: s.TZ}
-}
-
 // DisplayName 返回这台设备在错误提示里显示的名字。
-func (s Shell) DisplayName() string { return s.transport().DisplayName() }
+func (s Shell) DisplayName() string { return s.Transport.DisplayName() }
 
 // Start 在那边的登录 shell 里起 command。
-func (s Shell) Start(command string) (*sshlink.Process, error) { return s.transport().Start(command) }
+func (s Shell) Start(command string) (*sshlink.Process, error) { return s.Transport.Start(command) }
 
 // StartPlain 同 Start，只是不起登录 shell（见 RemoteCommand）。
 func (s Shell) StartPlain(command string) (*sshlink.Process, error) {
-	return s.transport().StartPlain(command)
+	return s.Transport.StartPlain(command)
 }
 
 // Run 跑完 command 收齐输出：stdin 写进标准输入后关掉，到 timeout 还没结束就关掉通道、结果标成超时。plain 时不起登录 shell。
 func (s Shell) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
-	return s.transport().Run(command, stdin, timeout, plain)
+	return s.Transport.Run(command, stdin, timeout, plain)
 }
 
 // LinkProblem：命令以 r 结束时是连接断了的话给一句话（「连不上「名字」：原因」），别的情况是空。
-func (s Shell) LinkProblem(r sshlink.Result) string { return s.transport().LinkProblem(r) }
+func (s Shell) LinkProblem(r sshlink.Result) string { return s.Transport.LinkProblem(r) }
 
 // LocalTimeZone 是交给那边的时区：TZ 环境变量，或系统时区的 IANA 名字；Windows 上 Go 拿不到 IANA 名字，
 // 换成 POSIX 写法的固定偏移（如 <+08>-8），时刻对、夏令时不跟。

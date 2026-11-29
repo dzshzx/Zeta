@@ -62,7 +62,7 @@ func TestRemoteCommandQuotesForBash(t *testing.T) {
 
 func TestShellRunsInTheRemoteEnvironment(t *testing.T) {
 	b := newBox(t)
-	b.shell.TZ = "UTC"
+	b.shell = NewDirectShell(b.links, b.host, testName, "UTC")
 	b.file(t, ".local/bin/only-in-login", "#!/bin/sh\necho found\n", 0o755)
 	r, err := b.shell.Run(`echo "$ZETA_NAME $TZ $LANG $ZETA_LANG"; only-in-login; echo 'it''s'`, nil, 10*time.Second, false)
 	if err != nil || r.Stdout != testName+" UTC C.UTF-8 C.UTF-8\nfound\nits\n" || r.Code != 0 {
