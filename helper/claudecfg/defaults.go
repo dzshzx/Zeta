@@ -92,11 +92,11 @@ func (st *Store) SetDefaultModel(model string) (Defaults, error) {
 
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
 func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
-	if st.IsAgy() {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
-	}
 	if tokens != 0 && tokens < MinCompactWindow {
 		return Defaults{}, locales.Err("cfgCompactWindowMin", "min", FormatTokens(MinCompactWindow))
+	}
+	if st.IsAgy() {
+		return st.setAgyCompactWindow(tokens)
 	}
 	return st.editDefaults(func(s *object) error {
 		var v any

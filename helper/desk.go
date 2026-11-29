@@ -13,6 +13,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -287,6 +288,7 @@ if [ -n "$2" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
   export GEMINI_API_KEY="$2"
   [ -n "$3" ] && export GOOGLE_GEMINI_BASE_URL="$3"
 fi
+[ -n "$4" ] && export AGY_CLI_AUTO_COMPACT_OVERRIDE="$4"
 agy --conversation "$1"`
 
 func runAgyResume(w io.Writer, home, id, cwd string) {
@@ -295,7 +297,8 @@ func runAgyResume(w io.Writer, home, id, cwd string) {
 		shell = "/bin/bash"
 	}
 	relayEnv := agyacct.ActiveRelayEnv(home)
-	cmd := exec.Command(shell, "-ic", agyResumeScript, "zeta-desk", id, relayEnv["GEMINI_API_KEY"], relayEnv["GOOGLE_GEMINI_BASE_URL"])
+	compactOverride := claudecfg.AgyCompactOverrideEnv(home)
+	cmd := exec.Command(shell, "-ic", agyResumeScript, "zeta-desk", id, relayEnv["GEMINI_API_KEY"], relayEnv["GOOGLE_GEMINI_BASE_URL"], compactOverride)
 	cmd.Dir = cwd
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	if err := cmd.Run(); err != nil {

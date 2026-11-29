@@ -41,15 +41,30 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 	if _, err := s.SetDefaultEffort("", "high"); err == nil {
 		t.Error("SetDefaultEffort should fail for agy")
 	}
-	if _, err := s.SetCompactWindow(300_000); err == nil {
-		t.Error("SetCompactWindow should fail for agy")
-	}
 	if err := s.SetAutoMemory(false); err == nil {
 		t.Error("SetAutoMemory should fail for agy")
 	}
 	if err := s.SetSkillEnabled(Skill{Name: "demo"}, false); err == nil {
 		t.Error("SetSkillEnabled should fail for agy")
 	}
+
+	// agy 的上下文窗口（自动压缩阈值）写入 Zeta 独立状态文件，不污染 settings.json
+	if _, err := s.SetCompactWindow(50_000); err == nil {
+		t.Error("SetCompactWindow(<MinCompactWindow) should fail for agy")
+	}
+	if d, err = s.SetCompactWindow(400_000); err != nil || d.CompactWindow != 400_000 {
+		t.Fatalf("SetCompactWindow(400_000) = %+v, err=%v", d, err)
+	}
+	if env := AgyCompactOverrideEnv(home); env != "400000" {
+		t.Fatalf("AgyCompactOverrideEnv = %q, want 400000", env)
+	}
+	if d, err = s.SetCompactWindow(0); err != nil || d.CompactWindow != 0 {
+		t.Fatalf("SetCompactWindow(0) = %+v, err=%v", d, err)
+	}
+	if env := AgyCompactOverrideEnv(home); env != "" {
+		t.Fatalf("AgyCompactOverrideEnv after clear = %q, want empty", env)
+	}
+
 	after := read(t, settingsFile)
 	for _, forbidden := range []string{"effortLevel", "autoCompactWindow", "autoMemoryEnabled", "skillOverrides"} {
 		if strings.Contains(after, forbidden) {

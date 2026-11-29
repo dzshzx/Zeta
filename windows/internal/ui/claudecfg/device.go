@@ -118,9 +118,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d), "", true, func() { p.push(viewEffort) })
 		}
 		p.permissionModeRow(l, *d, disabled)
-		if !p.isAgy() {
-			p.compactWindowRow(l, *d, disabled)
-		}
+		p.compactWindowRow(l, *d, disabled)
 	})
 }
 
