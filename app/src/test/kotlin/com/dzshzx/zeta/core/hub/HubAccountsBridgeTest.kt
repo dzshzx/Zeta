@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.hub
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.AccountsState
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -213,9 +214,16 @@ class HubAccountsBridgeTest {
         val quota = hub.quota(host.id, Harnesses.CLAUDE)
         assertTrue(service.hubDriven)
 
-        // 1. 账号列表与订阅额度经 zeta-hub 读取
-        service.refresh()
+        // 1. 账号列表与订阅额度经 zeta-hub 读取：refresh 等中枢重读完才答，答的是重读到的（还没读过时不是 null）
+        val listed = AtomicReference<AccountsState?>()
+        val answered = AtomicBoolean(false)
+        service.refresh { state ->
+            listed.set(state)
+            answered.set(true)
+        }
         quota.watch()
+        awaitMain(30_000) { answered.get() }
+        assertEquals("alpha@example.com", listed.get()?.current?.email)
         awaitMain(30_000) {
             service.state?.current?.email == "alpha@example.com" &&
                 quota.snapshot?.windows?.firstOrNull()?.percent == 42

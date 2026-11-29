@@ -134,6 +134,11 @@ class HubAccountsBridge(
         Thread(r, "zeta-hub-relays").apply { isDaemon = true }
     }
 
+    /** 等账号重读完（[refreshAccounts]）在这条线程上，不挡 [rpcExecutor] 上排着的操作。 */
+    private val readExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-accounts-read").apply { isDaemon = true }
+    }
+
     private val deltaListener: (HubDelta) -> Unit = {
         if (!closed.get()) {
             notifyDeltaSignal()
@@ -160,6 +165,7 @@ class HubAccountsBridge(
         if (closed.get()) return
         runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
         runCatching { relayExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        runCatching { readExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 
     override fun openSettings() {
@@ -177,14 +183,14 @@ class HubAccountsBridge(
             return
         }
         runCatching {
-            rpcExecutor.execute {
+            readExecutor.execute {
                 val client = binding.obtain()
                 if (client == null) {
                     main.post { then(null) }
                     return@execute
                 }
                 runCatching { client.call("accounts.open", targetParams(target)) }
-                val patch = fetchPatch(client, target)
+                val patch = awaitAccountsRead(client, target)
                 main.post {
                     patch?.let { applyPatch(target, it) }
                     then(patch?.state)
@@ -345,6 +351,7 @@ class HubAccountsBridge(
         binding.unbind()
         rpcExecutor.shutdownNow()
         relayExecutor.shutdownNow()
+        readExecutor.shutdownNow()
     }
 
     private fun track(backend: String, harness: String): AccountTarget =
@@ -515,6 +522,22 @@ class HubAccountsBridge(
         throw ServeError(Strings.coreHelperTimeout())
     }
 
+    /**
+     * 等 accounts.open 发出的重读答回来（accounts 的 reading 变假），返回那时的账号页：账号已是重读到的（读失败时是原来的）。 读不到账号页时是 null；等了
+     * [READ_TIMEOUT_MS] 还没读完时返回最后读到的。
+     */
+    private fun awaitAccountsRead(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? {
+        val deadline = System.currentTimeMillis() + READ_TIMEOUT_MS
+        var last: HubAccountsPatch? = null
+        while (!closed.get()) {
+            val epoch = deltaEpoch.get()
+            val raw = readAccounts(client, target) ?: return last
+            last = decodeAccounts(raw) ?: return last
+            if (!raw.flag("reading") || !waitNextDelta(epoch, deadline)) return last
+        }
+        return last
+    }
+
     private fun waitNextDelta(seenEpoch: Long, deadline: Long): Boolean {
         val remaining = deadline - System.currentTimeMillis()
         if (remaining <= 0L) return false
@@ -567,10 +590,31 @@ class HubAccountsBridge(
     private fun activeTargets(): List<AccountTarget> = watched.filter { it !in paused }
 
     private fun fetchPatch(client: ZetaHubClient, target: AccountTarget): HubAccountsPatch? =
+        readAccounts(client, target)?.let(::decodeAccounts)
+
+    /** 解账号页；格式不对时记一条诊断日志、这一份不用（不当成没有账号把界面清空），返回 null。 */
+    private fun decodeAccounts(raw: JsonObject): HubAccountsPatch? = runCatching {
+        HubAccountsDecoder.decode(raw)
+    }
+        .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 账号页的应答格式不对：${err.message}") }
+        .getOrNull()
+
+    /**
+     * 读一次 [target] 的账号页；读不到时是 null。调用出错（设备断开等，中枢说了原因）照常跳过，应答格式不对（不是对象）记一条诊断日志：
+     * 那是两边对不上，不当成没有账号页悄悄过去。
+     */
+    private fun readAccounts(client: ZetaHubClient, target: AccountTarget): JsonObject? =
         runCatching {
             client.call("accounts", targetParams(target)).jsonObject
         }
-        .map(HubAccountsDecoder::decode)
+        .onFailure { err ->
+            if (err !is HubException) {
+                DiagLog.warn(
+                    DiagTopic.App,
+                    "zeta-hub 账号页的应答格式不对：${err.message ?: err.javaClass.simpleName}",
+                )
+            }
+        }
         .getOrNull()
 
     private fun applyPatch(target: AccountTarget, patch: HubAccountsPatch) {
@@ -599,6 +643,9 @@ class HubAccountsBridge(
 
     companion object {
         private const val RELAY_OP_TIMEOUT_MS = 60_000L
+
+        /** 等账号重读完最多多久：中枢读一次账号最多等 2 分钟（hub/accounts 的 opTimeout），界面不等那么久，到点用读到的。 */
+        private const val READ_TIMEOUT_MS = 60_000L
         private const val WAIT_STEP_MS = 100L
     }
 }

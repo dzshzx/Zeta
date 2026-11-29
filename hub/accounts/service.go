@@ -68,6 +68,8 @@ type Service struct {
 	// working 是正在做的事怎么说，没有时为 nil；problem 是上一件事为什么没做成。都在显示时按界面的语言出字。
 	working func() string
 	problem error
+	// reads 是发出去还没答回来的重读（Refresh）次数。
+	reads int
 }
 
 // NewService 返回一台主机的 Claude Code 账号状态。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
@@ -104,6 +106,9 @@ func (s *Service) State() (st coreapi.AccountList, ok bool) {
 // ModelRevision 标识这台设备的有效模型来源。切换来源或保存中转后，客户端用它作废旧清单。
 func (s *Service) ModelRevision() uint64 { return s.modelRevision }
 
+// Reading 报告是不是还有发出去的重读（Refresh）没答回来：要等重读完的界面看它（读完时 State 已是重读到的，读失败时是原来的）。
+func (s *Service) Reading() bool { return s.reads > 0 }
+
 // Working 是正在做的事（「正在切换到 …」），没有时为空。
 func (s *Service) Working() string {
 	if s.working == nil {
@@ -123,13 +128,15 @@ func (s *Service) Problem() string {
 // DismissProblem 清掉 Problem（离开页面时）。
 func (s *Service) DismissProblem() { s.problem = nil }
 
-// Refresh 重读一遍账号。
+// Refresh 重读一遍账号；答回来之前 Reading 为真。
 func (s *Service) Refresh() {
+	s.reads++
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
 		st, err := s.cl.list(ctx)
 		s.loop.Post(func() {
+			s.reads--
 			switch {
 			case err == nil:
 				s.setState(st)

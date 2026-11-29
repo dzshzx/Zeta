@@ -338,6 +338,28 @@ func TestUnreachableHost(t *testing.T) {
 	}
 }
 
+// Reading 从发出重读到答回来（成或不成）都为真，两次重读叠在一起时等到都答回来。
+func TestReadingUntilRefreshAnswered(t *testing.T) {
+	f := newFixture()
+	f.svc.Refresh()
+	f.svc.Refresh()
+	if !f.svc.Reading() {
+		t.Fatal("发出重读后 Reading 应为真")
+	}
+	f.loop.until(t, "两次重读都答回来", func() bool { return !f.svc.Reading() })
+	if _, ok := f.svc.State(); !ok {
+		t.Fatal("Reading 变假时应已读到账号")
+	}
+
+	l := newLoop()
+	svc := NewService(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), nil, &fakeConvs{}, nil, l.accounts())
+	svc.Refresh()
+	l.until(t, "读失败", func() bool { return !svc.Reading() })
+	if svc.Problem() == "" {
+		t.Fatal("读失败时 Reading 变假，原因在 Problem 里")
+	}
+}
+
 type callerFunc func() error
 
 func (f callerFunc) Call(context.Context, string, map[string]any) (json.RawMessage, error) {
