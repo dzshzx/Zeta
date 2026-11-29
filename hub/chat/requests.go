@@ -146,24 +146,12 @@ func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
 
 // Artifacts 列出 Antigravity 会话产物摘要。
 func (c *Conversation) Artifacts(ctx context.Context) ([]coreapi.ArtifactInfo, error) {
-	var out []coreapi.ArtifactInfo
-	err := c.do(func(v coreapi.Conv) error {
-		var e error
-		out, e = v.Artifacts(ctx)
-		return e
-	})
-	return out, err
+	return doValue(c, func(v coreapi.Conv) ([]coreapi.ArtifactInfo, error) { return v.Artifacts(ctx) })
 }
 
 // ReadArtifact 读取 Antigravity 会话的一份产物正文。
 func (c *Conversation) ReadArtifact(ctx context.Context, name string) (coreapi.ArtifactContent, error) {
-	var out coreapi.ArtifactContent
-	err := c.do(func(v coreapi.Conv) error {
-		var e error
-		out, e = v.ReadArtifact(ctx, name)
-		return e
-	})
-	return out, err
+	return doValue(c, func(v coreapi.Conv) (coreapi.ArtifactContent, error) { return v.ReadArtifact(ctx, name) })
 }
 
 // keepChoice 把选的 value 记进 spec 的 Choices 里的 field：nil（回到默认）记成空串。
@@ -251,6 +239,17 @@ func (c *Conversation) do(send func(v coreapi.Conv) error) error {
 		return err
 	}
 	return send(c.api)
+}
+
+// doValue 同 do，把 f 的返回值一并带回。
+func doValue[T any](c *Conversation, f func(coreapi.Conv) (T, error)) (T, error) {
+	var out T
+	err := c.do(func(v coreapi.Conv) error {
+		var e error
+		out, e = f(v)
+		return e
+	})
+	return out, err
 }
 
 // LoadEarlier 载入更早的一页接到最前面（rest 时载完剩下的全部）：新的一页经 conv.items 推来（从 0 起插入），读完才返回。

@@ -57,8 +57,6 @@ type Devices struct {
 	opened        map[string]int
 	retained      []string
 	dropped       [][]string
-	localEnv      *hostlink.DebianEnv
-	localCfg      hostlink.DebianConfig
 	sharedFolders []hostlink.SharedFolder
 	timeZone      string
 	probed        []string
@@ -149,33 +147,10 @@ func (d *Devices) Dropped() [][]string {
 }
 
 // SetLocal 见 hub.Devices。
-func (d *Devices) SetLocal(env *hostlink.DebianEnv) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.localEnv = env
-	if env != nil {
-		d.localCfg = env.Config()
-	} else {
-		d.localCfg = hostlink.DebianConfig{}
-	}
-}
+func (d *Devices) SetLocal(*hostlink.DebianEnv) {}
 
 // SetLocalConfig 见 hub.Devices。
-func (d *Devices) SetLocalConfig(cfg hostlink.DebianConfig) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	d.localCfg = cfg
-	if cfg.Rootfs == "" {
-		d.localEnv = nil
-	}
-}
-
-// LocalConfig 返回最近一次设置的本机 Debian 配置。
-func (d *Devices) LocalConfig() hostlink.DebianConfig {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return d.localCfg
-}
+func (d *Devices) SetLocalConfig(hostlink.DebianConfig) {}
 
 // SetLocalSharedFolders 见 hub.Devices。
 func (d *Devices) SetLocalSharedFolders(folders []hostlink.SharedFolder) {

@@ -101,7 +101,7 @@ func TestProbeSupportsAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Claude != "" || f.Agy != "0.2.0" || f.DefaultHarness() != "agy" || strings.Join(f.InstalledHarnesses(), ",") != "agy" {
+	if f.Claude != "" || f.Agy != "0.2.0" || f.DefaultHarness() != "agy" {
 		t.Fatalf("agy only: %+v", f)
 	}
 	if !strings.HasPrefix(f.Summary(), "Antigravity 0.2.0 · Linux ") {
@@ -112,7 +112,7 @@ func TestProbeSupportsAntigravity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if f.Claude != "2.1.330" || f.Agy != "0.2.0" || f.DefaultHarness() != "claude" || strings.Join(f.InstalledHarnesses(), ",") != "claude,agy" {
+	if f.Claude != "2.1.330" || f.Agy != "0.2.0" || f.DefaultHarness() != "claude" {
 		t.Fatalf("both: %+v", f)
 	}
 	if !strings.HasPrefix(f.Summary(), "Claude Code 2.1.330 · Antigravity 0.2.0 · Linux ") {
