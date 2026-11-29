@@ -14,8 +14,8 @@ type Colors struct {
 	// Window 是聊天区这种不放卡片的页面底色（background），Page 是放卡片的页面底色（backgroundWithCard），
 	// Sidebar 是侧栏底色（backgroundElevatedWithCard），Card 是卡片底色（cardBackground，深色叠在黑底上）。
 	Window, Page, Sidebar, Card ui.Color
-	// Selected 是侧栏里选中的那一行（cardBackground 叠在侧栏上）。
-	Selected ui.Color
+	// Selected 是侧栏里选中的那一行（cardBackground 叠在侧栏上）；SidebarHover 是悬停态叠在侧栏上的不透明合成色（给角标描边用）。
+	Selected, SidebarHover ui.Color
 	// Popup 是菜单的底色（backgroundTop），Dialog 是对话框的底色（surface；手机上是毛玻璃，这里不透明）。
 	Popup, Dialog ui.Color
 	// Tint 是淡淡的一层（labelPrimary 的 5%）：设备胶囊。Chip 是输入栏下面那排小圆钮（container8），
@@ -32,8 +32,8 @@ type Colors struct {
 	Divider ui.Color
 
 	// Text、Secondary、Tertiary、Quaternary 是四档文字（labelPrimary、labelSecondary、labelTertiary、labelQuaternary）：
-	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。
-	Text, Secondary, Tertiary, Quaternary ui.Color
+	// 正文；副标题、说明；行尾的值、箭头、提示文字；最淡的。EndedText、EndedIcon 是侧栏已结束会话的弱化标题与图标色。
+	Text, Secondary, Tertiary, Quaternary, EndedText, EndedIcon ui.Color
 	// Primary 是主题蓝（primary）：主按钮、开着的开关；PrimaryText 是主题色的字和图标（primaryText）；
 	// OnPrimary 是蓝底上的字；Halftone 是主题色淡底（containerThemeHalftone）。
 	Primary, PrimaryText, OnPrimary, Halftone ui.Color
@@ -54,13 +54,14 @@ type Colors struct {
 // 两边只靠分隔线分开。主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
 var (
 	light = &Colors{
-		Window:   ui.Hex("#FCFCFC"),
-		Page:     ui.Hex("#FCFCFC"),
-		Sidebar:  ui.Hex("#FCFCFC"),
-		Card:     ui.Hex("#FFFFFF"),
-		Selected: ui.Hex("#F3F3F3"),
-		Popup:    ui.Hex("#FFFFFF"),
-		Dialog:   ui.Hex("#FFFFFF"),
+		Window:       ui.Hex("#FCFCFC"),
+		Page:         ui.Hex("#FCFCFC"),
+		Sidebar:      ui.Hex("#FCFCFC"),
+		Card:         ui.Hex("#FFFFFF"),
+		Selected:     ui.Hex("#F3F3F3"),
+		SidebarHover: ui.Hex("#EFEFEF"),
+		Popup:        ui.Hex("#FFFFFF"),
+		Dialog:       ui.Hex("#FFFFFF"),
 
 		Tint:        argb(0x0A000000),
 		Chip:        argb(0x0D000000),
@@ -81,6 +82,8 @@ var (
 		Secondary:  ui.Hex("#5D5D5D"),
 		Tertiary:   ui.Hex("#8F8F8F"),
 		Quaternary: ui.Hex("#CDCDCD"),
+		EndedText:  ui.Hex("#9A9A9A"),
+		EndedIcon:  ui.Hex("#B5B5B5"),
 
 		Primary:     ui.Hex("#0D0D0D"),
 		PrimaryText: ui.Hex("#0169CC"),
@@ -106,14 +109,15 @@ var (
 		FieldGlass: ui.Hex("#FFFFFF"),
 	}
 	dark = &Colors{
-		Dark:     true,
-		Window:   ui.Hex("#000000"),
-		Page:     ui.Hex("#000000"),
-		Sidebar:  ui.Hex("#000000"),
-		Card:     ui.Hex("#212121"),
-		Selected: ui.Hex("#303030"),
-		Popup:    ui.Hex("#1B1B1B"),
-		Dialog:   ui.Hex("#1B1B1B"),
+		Dark:         true,
+		Window:       ui.Hex("#000000"),
+		Page:         ui.Hex("#000000"),
+		Sidebar:      ui.Hex("#000000"),
+		Card:         ui.Hex("#212121"),
+		Selected:     ui.Hex("#303030"),
+		SidebarHover: ui.Hex("#1A1A1A"),
+		Popup:        ui.Hex("#1B1B1B"),
+		Dialog:       ui.Hex("#1B1B1B"),
 
 		Tint:        argb(0x0DFFFFFF),
 		Chip:        argb(0x14FFFFFF),
@@ -134,6 +138,8 @@ var (
 		Secondary:  ui.Hex("#CDCDCD"),
 		Tertiary:   ui.Hex("#AFAFAF"),
 		Quaternary: ui.Hex("#5D5D5D"),
+		EndedText:  ui.Hex("#737373"),
+		EndedIcon:  ui.Hex("#585858"),
 
 		Primary:     ui.Hex("#EDEDED"),
 		PrimaryText: ui.Hex("#339CFF"),

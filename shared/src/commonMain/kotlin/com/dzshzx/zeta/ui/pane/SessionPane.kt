@@ -1347,12 +1347,10 @@ private fun SessionHarnessMark(harness: String, live: Boolean, selected: Boolean
                 modifier =
                     Modifier.align(Alignment.BottomEnd)
                         .size(8.dp)
-                        .clip(CircleShape)
-                        .background(ringColor),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(Modifier.size(5.5.dp).clip(CircleShape).background(colors.success))
-            }
+                        .background(ringColor, CircleShape)
+                        .padding(1.25.dp)
+                        .background(colors.success, CircleShape),
+            )
         }
     }
 }
