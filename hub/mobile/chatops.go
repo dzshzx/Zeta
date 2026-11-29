@@ -83,17 +83,17 @@ type Picture struct {
 const chatOpTimeout = 60 * time.Second
 
 func init() {
-	inChat("rewrite", func(p roundParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("rewrite", func(p roundParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Rewrite(ctx, p.Target, coreapi.Outgoing{Text: p.Text, Images: p.pictures(), Files: p.Files})
 		}, nil
 	})
-	inChat("regenerate", func(p roundParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("regenerate", func(p roundParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Regenerate(ctx, p.Target, p.Code)
 		}, nil
 	})
-	inChat("drop", func(p roundParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("drop", func(p roundParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			if p.Code {
 				return conv.RestoreCode(ctx, p.Target, true)
@@ -101,7 +101,7 @@ func init() {
 			return conv.Drop(ctx, p.Target)
 		}, nil
 	})
-	inChat("restorecode", func(p roundParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("restorecode", func(p roundParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.RestoreCode(ctx, p.Target, p.Drop)
 		}, nil
@@ -148,7 +148,7 @@ func init() {
 	blocking("image", func(c *Core, p imageParams) (any, error) {
 		return c.loadImage(p)
 	})
-	inChat("chat.send", func(p chatSendParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("chat.send", func(p chatSendParams) (convDo, error) {
 		imgs := p.outgoingImages()
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Send(ctx, coreapi.Outgoing{
@@ -160,24 +160,18 @@ func init() {
 			})
 		}, nil
 	})
-	inChat("chat.prepare", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("chat.prepare", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Prepare(ctx) }, nil
 	})
-	inChat("chat.end", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("chat.end", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.End(ctx) }, nil
 	})
-	inChat("chat.preset", func(p chatPresetParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("chat.preset", func(p chatPresetParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Preset(ctx, p.Model, p.Effort, p.Hint)
 		}, nil
 	})
-	blocking("chat.take_recalled", func(c *Core, _ none) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chatOpTimeout)
-		defer cancel()
+	convBlocking("chat.take_recalled", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, _ none) (any, error) {
 		return conv.TakeRecalled(ctx)
 	})
 }

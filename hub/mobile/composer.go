@@ -401,7 +401,18 @@ func (m *composer) drafts() *draftBook {
 }
 
 func draftKey(ch *hub.Chat, s chat.State) string {
-	return comp.DraftKey(ch.Session.ID, s.Session, len(ch.Conv.Items()))
+	count := 0
+	if ch.Session.ID == "" && s.Session == "" { // 只有两个会话号都没有时才看条目数：Items 会拷一份整段对话，每次 state 都要算键
+		count = len(ch.Conv.Items())
+	}
+	return comp.DraftKey(ch.Session.ID, s.Session, count)
+}
+
+// forget 丢掉 key 的草稿：存盘的那份和离开时收着的。
+func (b *draftBook) forget(key string) {
+	delete(b.records, key)
+	delete(b.live, key)
+	delete(b.liveOn, key)
 }
 
 // leave 收起正跟着的对话的草稿，马上存盘。
@@ -484,9 +495,7 @@ func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 	key := draftKey(ch, s)
 	if key != b.key {
 		if b.key != "" {
-			delete(b.records, b.key)
-			delete(b.live, b.key)
-			delete(b.liveOn, b.key)
+			b.forget(b.key)
 		}
 		b.key, b.sig = key, "\x00"
 	}
@@ -979,8 +988,6 @@ type (
 	}
 )
 
-type convDo = func(ctx context.Context, conv *chat.Conversation) error
-
 func init() {
 	reading("composer.draft", func(c *Core, p draftParams) (any, error) { return c.comp().typed(p.Text, p.Caret), nil })
 	reading("composer.complete", func(_ *Core, p completeParams) (any, error) {
@@ -1047,24 +1054,12 @@ func init() {
 	}) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetSandbox(ctx, p.Sandbox) }, nil
 	})
-	blocking("chat.artifacts", func(c *Core, _ none) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
-		defer cancel()
+	convBlocking("chat.artifacts", coreTimeout, func(ctx context.Context, conv *chat.Conversation, _ none) (any, error) {
 		return conv.Artifacts(ctx)
 	})
-	blocking("chat.artifact_read", func(c *Core, p struct {
+	convBlocking("chat.artifact_read", coreTimeout, func(ctx context.Context, conv *chat.Conversation, p struct {
 		Name string `json:"name"`
 	}) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), coreTimeout)
-		defer cancel()
 		return conv.ReadArtifact(ctx, p.Name)
 	})
 	inChat("composer.model", func(p choiceParams) (convDo, error) {

@@ -149,9 +149,7 @@ func init() {
 			c.hub.Delete(list, c.failed(""))
 			ids := make([]string, 0, len(list))
 			for _, s := range list {
-				if s.ID != "" {
-					ids = append(ids, s.ID)
-				}
+				ids = append(ids, s.ID) // 空的 forgetDraftKeys 自己跳过
 			}
 			c.comp().forgetDraftKeys(ids)
 		}

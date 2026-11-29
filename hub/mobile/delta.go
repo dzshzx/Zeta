@@ -30,15 +30,16 @@ type StateDelta struct {
 	Side     *Side      `json:"side,omitempty"`
 }
 
-// stateBaseline 记录上次交付给客户端的稳态快照指纹（瞬态一次性事件已归零），用于按顶层块计算最小增量。
+// stateBaseline 记录上次交付给客户端的稳态快照（瞬态一次性事件已归零），用于按顶层块计算最小增量。
+// Device、Session 只有可比较的字段，直接存切片逐项比；Side、Chat 含切片和指针，存 JSON 指纹比。
 type stateBaseline struct {
 	seq      uint64
 	conv     *chat.Conversation
 	hasChat  bool
-	devices  []byte
+	devices  []Device
 	listed   string
 	backend  string
-	sessions []byte
+	sessions []Session
 	problem  string
 	side     []byte
 	chat     []byte
@@ -52,11 +53,9 @@ func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
 	return true, ch.Conv
 }
 
-// stateSnapshot 构建全量 State（forceFull 时先重置 c.shown 确保聊天条目整份下发）并刷新增量基准。
-func (c *Core) stateSnapshot(forceFull bool) State {
-	if forceFull {
-		c.shown = nil
-	}
+// stateSnapshot 构建全量 State（先重置 c.shown 确保聊天条目整份下发）并刷新增量基准。
+func (c *Core) stateSnapshot() State {
+	c.shown = nil
 	st := c.state()
 	c.resynced = false
 	c.baseline = c.makeBaseline(st)
@@ -67,7 +66,7 @@ func (c *Core) stateSnapshot(forceFull bool) State {
 func (c *Core) stateDelta(since uint64) StateDelta {
 	hasChat, conv := c.currentConv()
 	if c.needsFullDelta(since, hasChat, conv) {
-		st := c.stateSnapshot(true)
+		st := c.stateSnapshot()
 		return StateDelta{Seq: st.Seq, BaseSeq: since, Full: true, State: &st}
 	}
 
@@ -77,7 +76,7 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 	c.baseline = next
 
 	d := StateDelta{Seq: cur.Seq, BaseSeq: since}
-	if !bytes.Equal(next.devices, prev.devices) {
+	if !slices.Equal(next.devices, prev.devices) {
 		devices := cur.Devices
 		d.Devices = &devices
 	}
@@ -89,7 +88,7 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 		backend := cur.Backend
 		d.Backend = &backend
 	}
-	if !bytes.Equal(next.sessions, prev.sessions) {
+	if !slices.Equal(next.sessions, prev.sessions) {
 		sessions := cur.Sessions
 		d.Sessions = &sessions
 	}
@@ -134,10 +133,10 @@ func (c *Core) makeBaseline(st State) *stateBaseline {
 		seq:      st.Seq,
 		conv:     conv,
 		hasChat:  hasChat,
-		devices:  mustJSON(st.Devices),
+		devices:  st.Devices,
 		listed:   st.Listed,
 		backend:  st.Backend,
-		sessions: mustJSON(st.Sessions),
+		sessions: st.Sessions,
 		problem:  st.Problem,
 		side:     mustJSON(stableSide(st.Side)),
 	}
@@ -192,8 +191,7 @@ func ApplyDelta(prev State, d StateDelta) State {
 	if d.Side != nil {
 		next.Side = *d.Side
 	} else {
-		next.Side.Alerts = []Alert{}
-		next.Side.Failed = ""
+		next.Side = stableSide(next.Side)
 	}
 	if d.Chat != nil {
 		merged := *d.Chat

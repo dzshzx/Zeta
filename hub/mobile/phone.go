@@ -28,15 +28,6 @@ func init() {
 		if p.RequestID == "" {
 			return nil, fmt.Errorf("missing request_id")
 		}
-		done := make(chan error, 1)
-		c.Do(func() {
-			c.hub.MCPReply(p.ConvID, p.RequestID, p.Response, func(err error) {
-				done <- err
-			})
-		})
-		if err := <-done; err != nil {
-			return nil, err
-		}
-		return ok, nil
+		return c.await(func(done func(error)) { c.hub.MCPReply(p.ConvID, p.RequestID, p.Response, done) })
 	})
 }

@@ -37,15 +37,7 @@ func init() {
 	})
 }
 
-// mcpRoute 登记一个对聊天页对话做的 MCP 请求：在调用方线程上等，最多 chat.MCPTimeout。
+// mcpRoute 登记一个对聊天页对话做的 MCP 请求，最多等 chat.MCPTimeout。
 func mcpRoute(name string, f func(ctx context.Context, conv *chat.Conversation, p mcpParams) (any, error)) {
-	blocking(name, func(c *Core, p mcpParams) (any, error) {
-		conv, err := c.chatConv()
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chat.MCPTimeout)
-		defer cancel()
-		return f(ctx, conv, p)
-	})
+	convBlocking(name, chat.MCPTimeout, f)
 }

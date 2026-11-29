@@ -77,10 +77,9 @@ type Core struct {
 	mu     sync.Mutex
 	probes map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
 
-	seqAtomic atomic.Uint64 // 与 seq 同步，供跨 goroutine 读取当前状态序号
+	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
 
 	// 下面只在核心的 goroutine 上读写。
-	seq      uint64             // 单调递增的状态序号，每次非 quiet 变更后递增
 	resynced bool               // 调用 resync 后下次 state.delta 强制回退全量
 	baseline *stateBaseline     // 上次交付给客户端的基准快照（用于计算增量 state.delta）
 	shown    *chat.Conversation // 上次 state 交给界面的对话：换了对话时条目整份重发
@@ -224,8 +223,8 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), loopDone: make(chan struct{}), seq: 1}
-	c.seqAtomic.Store(1)
+	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), loopDone: make(chan struct{})}
+	c.seq.Store(1)
 	run := func(f func()) { c.goRun("mobile.run", f) }
 	c.hub = hub.New(s, d, run, c.post)
 	go c.loop()
@@ -233,7 +232,7 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 }
 
 // Seq 返回当前最新的状态序号（可在任意 goroutine 读取）。
-func (c *Core) Seq() uint64 { return c.seqAtomic.Load() }
+func (c *Core) Seq() uint64 { return c.seq.Load() }
 
 // Hub 返回底层中枢实例（供同仓子进程桥接在核心 goroutine 内调用）。
 func (c *Core) Hub() *hub.Hub { return c.hub }
@@ -307,8 +306,7 @@ func (c *Core) loop() {
 			for _, j := range batch {
 				runSafe("mobile.loop", j.run)
 				if !j.quiet {
-					c.seq++
-					c.seqAtomic.Store(c.seq)
+					c.seq.Add(1)
 					changed = true
 				}
 			}
@@ -340,6 +338,16 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 	return panicked
 }
 
+// await 在核心 goroutine 上调 start，等它交给 done 的结果：成了答 ok。给中枢里带完成回调的方法用（blocking 路由里调）。
+func (c *Core) await(start func(done func(error))) (any, error) {
+	ch := make(chan error, 1)
+	c.Do(func() { start(func(err error) { ch <- err }) })
+	if err := <-ch; err != nil {
+		return nil, err
+	}
+	return ok, nil
+}
+
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
 // 方法见 docs/ios.md「核心桥」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
@@ -368,6 +376,9 @@ func (c *Core) Call(method string, params []byte) (out []byte) {
 var ok = OKReply{OK: true}
 
 var errUnknown = errors.New("unknown method")
+
+// errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、importkey、resetkey 答的。
+var errNoKeyMgmt = errors.New("key management not available in this mode")
 
 func (c *Core) call(method string, raw []byte) (any, error) {
 	if !json.Valid(raw) {
@@ -417,7 +428,7 @@ func init() {
 	blocking("key", func(c *Core, _ none) (any, error) { return c.key("") })
 	blocking("importkey", func(c *Core, p keyParams) (any, error) {
 		if c.auth == nil {
-			return nil, errors.New("key management not available in this mode")
+			return nil, errNoKeyMgmt
 		}
 		signer, text, err := parseKey(p.Key, p.Passphrase)
 		if err != nil {
@@ -428,13 +439,17 @@ func init() {
 	})
 	blocking("resetkey", func(c *Core, _ none) (any, error) {
 		if c.auth == nil {
-			return nil, errors.New("key management not available in this mode")
+			return nil, errNoKeyMgmt
 		}
 		c.auth.set(nil)
 		return c.key("")
 	})
-	reading("state", func(c *Core, _ none) (any, error) { return c.stateSnapshot(false), nil })
-	reading("state.snapshot", func(c *Core, _ none) (any, error) { return c.stateSnapshot(true), nil })
+	// state 交出去的条目变化不在增量基准里，作废基准，下一次 state.delta 回退全量；不用增量的界面（iOS）就不必每次算基准
+	reading("state", func(c *Core, _ none) (any, error) {
+		c.baseline = nil
+		return c.state(), nil
+	})
+	reading("state.snapshot", func(c *Core, _ none) (any, error) { return c.stateSnapshot(), nil })
 	reading("state.delta", func(c *Core, p deltaParams) (any, error) { return c.stateDelta(p.Since), nil })
 	onLoop("resync", func(c *Core, _ none) (any, error) {
 		c.shown = nil // 下一次 state 整份交条目
@@ -486,17 +501,17 @@ func init() {
 		c.hub.CloseChat()
 		return ok, nil
 	})
-	inChat("interrupt", func(none) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("interrupt", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, nil
 	})
-	inChat("answer", func(p answerParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("answer", func(p answerParams) (convDo, error) {
 		var r prompt.Reply
 		if err := json.Unmarshal(p.Reply, &r); err != nil {
 			return nil, fmt.Errorf("bad reply: %w", err)
 		}
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Answer(ctx, p.RequestID, r) }, nil
 	})
-	inChat("earlier", func(p earlierParams) (func(ctx context.Context, conv *chat.Conversation) error, error) {
+	inChat("earlier", func(p earlierParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.LoadEarlier(ctx, p.Rest) }, nil
 	})
 }
@@ -566,7 +581,7 @@ type Key struct {
 // key 答在用的那把；pemText 是刚导入的私钥（importkey 才有）。换了钥匙以后新起的连接用新的，已经连着的不断开。
 func (c *Core) key(pemText string) (Key, error) {
 	if c.auth == nil {
-		return Key{}, errors.New("key management not available in this mode")
+		return Key{}, errNoKeyMgmt
 	}
 	public, imported := c.auth.public()
 	return Key{Public: public, Imported: imported, Version: appversion.Current().Name, PEM: pemText}, nil
