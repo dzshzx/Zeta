@@ -177,6 +177,38 @@ func decodeArgValue(v any) any {
 	return parsed
 }
 
+// ReadAssistantText 流式扫描 transcript.jsonl，仅提取 PLANNER_RESPONSE 的正文文本并以空行拼接。
+func ReadAssistantText(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	var parts []string
+	br := bufio.NewReaderSize(f, 64*1024)
+	for {
+		line, readErr := br.ReadBytes('\n')
+		if bytes.Contains(line, []byte(`"PLANNER_RESPONSE"`)) {
+			var probe struct {
+				Type    string `json:"type"`
+				Content string `json:"content"`
+			}
+			if json.Unmarshal(line, &probe) == nil && probe.Type == "PLANNER_RESPONSE" {
+				if txt := strings.TrimSpace(clipString(probe.Content)); txt != "" {
+					parts = append(parts, txt)
+				}
+			}
+		}
+		if readErr != nil {
+			if readErr == io.EOF {
+				break
+			}
+			return "", readErr
+		}
+	}
+	return strings.Join(parts, "\n\n"), nil
+}
+
 // ReadTimeline 读取 transcript.jsonl 并转成与 Zeta history 一致的事件流。
 func ReadTimeline(path string) (*Timeline, error) {
 	steps, err := readSteps(path)
@@ -343,7 +375,7 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 		callID := toolCallID(st.StepIndex, i, tc)
 		ids = append(ids, callID)
 		decoded := DecodeToolArgs(tc.Args)
-		name := normalizeHistoryToolName(tc.Name, decoded)
+		name := NormalizeToolName(tc.Name, decoded)
 		clipped, wasClipped := clipMap(decoded)
 		block := map[string]any{"type": "tool_use", "id": callID, "name": name, "input": clipped}
 		if wasClipped {
@@ -366,14 +398,8 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 	return map[string]any{"type": "assistant", "message": msg}, ids
 }
 
-func normalizeHistoryToolName(name string, args map[string]any) string {
-	if name == "call_mcp_tool" {
-		srv, _ := args["ServerName"].(string)
-		tl, _ := args["ToolName"].(string)
-		if srv != "" && tl != "" {
-			return "mcp__" + srv + "__" + tl
-		}
-	}
+// NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）。
+func NormalizeMCPToolName(name string) string {
 	if strings.HasPrefix(name, "mcp_phone_") {
 		return "mcp__phone__" + strings.TrimPrefix(name, "mcp_phone_")
 	}
@@ -381,6 +407,18 @@ func normalizeHistoryToolName(name string, args map[string]any) string {
 		return "mcp__phone__" + rest
 	}
 	return name
+}
+
+// NormalizeToolName 结合工具参数（如 call_mcp_tool 的 ServerName/ToolName）规范化工具名。
+func NormalizeToolName(name string, args map[string]any) string {
+	if name == "call_mcp_tool" {
+		srv, _ := args["ServerName"].(string)
+		tl, _ := args["ToolName"].(string)
+		if srv != "" && tl != "" {
+			return "mcp__" + srv + "__" + tl
+		}
+	}
+	return NormalizeMCPToolName(name)
 }
 
 func stepUsage(st rawStep) map[string]any {

@@ -68,6 +68,8 @@ const defaultTimeout = time.Minute
 
 type harnessSpec struct {
 	settingsPath    func(home string) string
+	settingsDisplay string
+	toolName        string
 	agentsDir       func(home string) string
 	skillsDir       func(home string) string
 	commonTools     []ToolInfo
@@ -78,23 +80,27 @@ type harnessSpec struct {
 
 var (
 	claudeSpec = harnessSpec{
-		settingsPath: settingsPath,
-		agentsDir:    agentsDir,
-		skillsDir:    func(home string) string { return claudeDir(home) + "/skills" },
-		commonTools:  CommonTools,
-		otherTools:   OtherTools,
-		builtinGroup: BuiltinGroup,
+		settingsPath:    settingsPath,
+		settingsDisplay: "~/.claude/settings.json",
+		toolName:        "Claude",
+		agentsDir:       agentsDir,
+		skillsDir:       func(home string) string { return claudeDir(home) + "/skills" },
+		commonTools:     CommonTools,
+		otherTools:      OtherTools,
+		builtinGroup:    BuiltinGroup,
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || path == instructions(home)
 		},
 	}
 	agySpec = harnessSpec{
-		settingsPath: agySettingsPath,
-		agentsDir:    agyAgentsDir,
-		skillsDir:    agySkillsDir,
-		commonTools:  AgyCommonTools,
-		otherTools:   AgyOtherTools,
-		builtinGroup: AgyBuiltinGroup,
+		settingsPath:    agySettingsPath,
+		settingsDisplay: "~/.gemini/antigravity-cli/settings.json",
+		toolName:        "Antigravity",
+		agentsDir:       agyAgentsDir,
+		skillsDir:       agySkillsDir,
+		commonTools:     AgyCommonTools,
+		otherTools:      AgyOtherTools,
+		builtinGroup:    AgyBuiltinGroup,
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
 		},
@@ -156,19 +162,9 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 // IsAgy 判断当前 Store 是否面向 Antigravity CLI。
 func (s *Store) IsAgy() bool { return s.harness == "agy" }
 
-func (s *Store) settingsDisplayPath() string {
-	if s.IsAgy() {
-		return "~/.gemini/antigravity-cli/settings.json"
-	}
-	return "~/.claude/settings.json"
-}
+func (s *Store) settingsDisplayPath() string { return s.activeSpec().settingsDisplay }
 
-func (s *Store) toolDisplayName() string {
-	if s.IsAgy() {
-		return "Antigravity"
-	}
-	return "Claude"
-}
+func (s *Store) toolDisplayName() string { return s.activeSpec().toolName }
 
 // Home 是家目录。
 func (s *Store) Home() string {

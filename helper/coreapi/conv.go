@@ -191,10 +191,13 @@ type OpenSpec struct {
 // 客户端记着，每次打开都带上。还没有会话号的对话，核心收掉它、换了核心或选的那次请求没送到时，靠它补回来；有了会话号核心就不看了。
 // nil 是没选过，空串是选回默认。
 type Choices struct {
-	Model   *string `json:"model,omitempty"`
-	Effort  *string `json:"effort,omitempty"`
-	Mode    *string `json:"mode,omitempty"`
-	Harness *string `json:"harness,omitempty"`
+	Model     *string   `json:"model,omitempty"`
+	Effort    *string   `json:"effort,omitempty"`
+	Mode      *string   `json:"mode,omitempty"`
+	Harness   *string   `json:"harness,omitempty"`
+	Agent     *string   `json:"agent,omitempty"`
+	ExtraDirs *[]string `json:"extra_dirs,omitempty"`
+	Sandbox   *bool     `json:"sandbox,omitempty"`
 }
 
 // Open 打开这个对话（conv.open）；接着推来整份的 conv.state 和 conv.items，可能比应答先到。

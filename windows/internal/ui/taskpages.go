@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -119,13 +118,11 @@ func (a *App) chatSubpage(c *ui.Context, p *chatPane) bool {
 // taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑或活跃 Swarm 成员时出现，
 // 第一行说几个在运行，第二行是最新的那个在做什么；点进去看这个对话的后台任务。
 func (a *App) taskStrip(c *ui.Context, p *chatPane) {
-	running := p.state.RunningTasks()
-	swarmActive := activeSwarmMembers(p.state.Swarm)
-	if running == 0 && swarmActive == 0 {
+	headline, detail, ok := taskStripSummary(p.state)
+	if !ok {
 		return
 	}
 	k := widget.Of(c)
-	headline, detail := taskStripSummary(p.state, running, swarmActive)
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(locales.TasksView()).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer)
@@ -144,21 +141,8 @@ func (a *App) taskStrip(c *ui.Context, p *chatPane) {
 	})
 }
 
-func activeSwarmMembers(s *coreapi.SwarmState) int {
-	if s == nil {
-		return 0
-	}
-	n := 0
-	for _, m := range s.Members {
-		if m.Status != "killed" && m.Status != "stopped" {
-			n++
-		}
-	}
-	return n
-}
-
-func taskStripSummary(s chat.State, running, swarmActive int) (headline, detail string) {
-	if running > 0 {
+func taskStripSummary(s chat.State) (headline, detail string, ok bool) {
+	if running := s.RunningTasks(); running > 0 {
 		var latest tasks.Task // 核心给的顺序：在跑的在前，新的在前
 		for _, t := range s.Tasks {
 			if t.Running() {
@@ -166,20 +150,21 @@ func taskStripSummary(s chat.State, running, swarmActive int) (headline, detail 
 				break
 			}
 		}
-		return locales.TasksRunningStrip(running), taskTitle(latest)
+		return locales.TasksRunningStrip(running), taskTitle(latest), true
 	}
-	headline = locales.TasksSwarmTitle()
-	if s.Swarm != nil && s.Swarm.Title != "" {
-		return headline, s.Swarm.Title
+	if s.Swarm == nil {
+		return "", "", false
 	}
-	if s.Swarm != nil {
-		for _, m := range s.Swarm.Members {
-			if m.Status != "killed" && m.Status != "stopped" {
-				return headline, m.Name
+	for _, m := range s.Swarm.Members {
+		if m.Status != "killed" && m.Status != "stopped" {
+			detail = s.Swarm.Title
+			if detail == "" {
+				detail = m.Name
 			}
+			return locales.TasksSwarmTitle(), detail, true
 		}
 	}
-	return headline, ""
+	return "", "", false
 }
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。

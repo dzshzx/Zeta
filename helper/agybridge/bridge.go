@@ -740,12 +740,11 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		return
 	}
 	path := agystore.TranscriptPath(b.agyDir, taskID)
-	tl, err := agystore.ReadTimeline(path)
+	text, err := agystore.ReadAssistantText(path)
 	if err != nil {
 		b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String())
 		return
 	}
-	text := formatTaskTimeline(tl)
 	const maxOut = 8192
 	total := len(text)
 	truncated := false
@@ -758,29 +757,6 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		"total_bytes": total,
 		"truncated":   truncated,
 	})
-}
-
-func formatTaskTimeline(tl *agystore.Timeline) string {
-	var buf strings.Builder
-	for _, ev := range tl.Events {
-		if ev["type"] != "assistant" {
-			continue
-		}
-		msg, _ := ev["message"].(map[string]any)
-		blocks, _ := msg["content"].([]any)
-		for _, raw := range blocks {
-			blk, _ := raw.(map[string]any)
-			if blk["type"] == "text" {
-				if t, _ := blk["text"].(string); strings.TrimSpace(t) != "" {
-					if buf.Len() > 0 {
-						buf.WriteString("\n\n")
-					}
-					buf.WriteString(strings.TrimSpace(t))
-				}
-			}
-		}
-	}
-	return buf.String()
 }
 
 func (b *bridge) controlInitialize(reqID string) {

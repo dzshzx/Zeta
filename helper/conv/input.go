@@ -328,11 +328,14 @@ func (c *Conversation) resumed() bool { return c.openedSession != "" }
 // 这时选的只在核心的内存里：核心收掉没人拿着的对话、换了核心，或者选的那次请求没送到（连接刚好断着），选择就没了，
 // 客户端重新打开时靠它补回来。有了会话号以后进程已经按选的起过，之后 Claude Code 照会话记录接着，不再看它。
 type Choices struct {
-	Harness *string `json:"harness,omitempty"`
-	Model   *string `json:"model"`
-	Effort  *string `json:"effort"`
-	Mode    *string `json:"mode"`
-	Hint    *string `json:"hint"`
+	Harness   *string   `json:"harness,omitempty"`
+	Model     *string   `json:"model"`
+	Effort    *string   `json:"effort"`
+	Mode      *string   `json:"mode"`
+	Hint      *string   `json:"hint"`
+	Agent     *string   `json:"agent,omitempty"`
+	ExtraDirs *[]string `json:"extra_dirs,omitempty"`
+	Sandbox   *bool     `json:"sandbox,omitempty"`
 }
 
 // chooseHarness 在对话尚未开始时切换引擎（claude / agy）。
@@ -373,6 +376,15 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	}
 	if v := ch.Hint; v != nil {
 		c.launchHint = *v
+	}
+	if v := ch.Agent; v != nil {
+		_ = c.chooseAgent(*v)
+	}
+	if v := ch.ExtraDirs; v != nil {
+		_ = c.chooseExtraDirs(*v)
+	}
+	if v := ch.Sandbox; v != nil {
+		_ = c.chooseSandbox(*v)
 	}
 }
 
