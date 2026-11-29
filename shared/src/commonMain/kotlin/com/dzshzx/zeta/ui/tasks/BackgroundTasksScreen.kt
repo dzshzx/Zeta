@@ -206,13 +206,7 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
                         c.backgroundTasks,
                         hub.platform.unattendedName(c),
                     )
-                val summary =
-                    if (
-                        com.dzshzx.zeta.core.Harnesses.normalize(c.harness) ==
-                            com.dzshzx.zeta.core.Harnesses.AGY
-                    )
-                        "Antigravity · $baseSummary"
-                    else baseSummary
+                val summary = "${com.dzshzx.zeta.core.Harnesses.title(c.harness)} · $baseSummary"
                 ArrowPreference(
                     title = c.label(),
                     summary = summary,

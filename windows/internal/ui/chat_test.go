@@ -106,13 +106,13 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	if len(open) != 1 || !strings.Contains(open[0], `"session":"s1"`) || !strings.Contains(open[0], `"file":"/home/box/.claude/projects/-w/s1.jsonl"`) {
 		t.Fatalf("打开：%v", open)
 	}
-	f.see(t, "假 Claude 起的标题", "box · /home/zeta", "你好，介绍一下自己", "收到插话", "已停止")
+	f.see(t, "假 Claude 起的标题", "box · Claude Code · /home/zeta", "你好，介绍一下自己", "收到插话", "已停止")
 	// 换到新对话：关掉原来的
 	f.click(t, "新对话")
 	if got := f.link().Methods(); len(got) != 2 || got[0] != "conv.close" || got[1] != "conv.open" {
 		t.Fatalf("换到新对话：%v", got)
 	}
-	f.see(t, "新对话", "box · /home/zeta")
+	f.see(t, "新对话", "box · Claude Code · /home/zeta")
 	f.notSee(t, "你好，介绍一下自己")
 }
 

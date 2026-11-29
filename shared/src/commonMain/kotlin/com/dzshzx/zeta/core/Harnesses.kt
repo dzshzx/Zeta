@@ -17,6 +17,4 @@ object Harnesses {
 
     fun cliName(harness: String): String =
         if (normalize(harness) == AGY) "Antigravity CLI" else "Claude Code"
-
-    fun badge(harness: String): String? = if (normalize(harness) == AGY) AGY else null
 }

@@ -326,10 +326,7 @@ func (a *App) chatHeader(c *ui.Context, p *chatPane) {
 		a.chatMenu(c, p)
 		ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).SingleLine().Ellipsis("…").
 			MaxWidthPercent(100)
-		sub := a.hub.Name(p.src.Backend) + " · " + cwd
-		if p.tool() == sessionproto.HarnessAgy {
-			sub = a.hub.Name(p.src.Backend) + " · Antigravity · " + cwd
-		}
+		sub := a.hub.Name(p.src.Backend) + " · " + harnessDisplayName(p.tool()) + " · " + cwd
 		if !newChat(p) {
 			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
 				Ellipsis("…").MaxWidthPercent(100)

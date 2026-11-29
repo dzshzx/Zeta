@@ -27,7 +27,7 @@ struct ChatView: View {
     }
 
     private func subtitle(_ chat: ChatState) -> String {
-        [chat.isAgy ? "agy" : "", chat.device, chat.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
+        [chat.device, Harness.name(chat.harness), chat.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func isOff(_ chat: ChatState) -> Bool {

@@ -322,11 +322,18 @@ func composerHint(tool string, busy bool) string {
 	return locales.ComposerHint()
 }
 
+func harnessCLIName(h string) string {
+	if sessionproto.NormalizeHarness(h) == sessionproto.HarnessAgy {
+		return "Antigravity CLI"
+	}
+	return "Claude Code"
+}
+
 // harnessMenu 在尚未开始的新对话输入栏中提供 Claude Code / Antigravity 工具切换。
 func (a *App) harnessMenu(c *ui.Context, p *chatPane) {
 	cur := p.tool()
 	widget.MenuButton(c.Key("harness"), func(t ui.Element) {
-		widget.ToolPill(c, t, widget.IconTerminal, harnessDisplayName(cur), ui.Color{})
+		widget.ToolPill(c, t, harnessIcon(cur), harnessDisplayName(cur), ui.Color{})
 		t.Label(locales.ComposerHarness())
 	}, func(m *widget.Menu) {
 		for _, h := range []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy} {

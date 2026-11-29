@@ -14,14 +14,15 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 侧栏显示 agy 会话角标；未开始的新对话可在输入栏切换 Claude Code / Antigravity、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
+// 侧栏对等显示 Claude Code 与 Antigravity 图标标识；未开始的新对话可在输入栏切换 Claude Code / Antigravity、选模型和超高（xhigh）思考强度，对话开始后隐藏工具胶囊。
 func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.Push(f.id, hostlink.SessionsUpdate{Full: false, Upsert: []hostlink.Session{
 		{ID: "s-agy", File: "/home/box/.gemini/antigravity/s-agy.pb", Title: "重构路由", Cwd: "/home/box/web", Harness: "agy", Updated: at(14)},
+		{ID: "s-cc", File: "/home/box/.claude/projects/web/s-cc.jsonl", Title: "修复测试", Cwd: "/home/box/web", Harness: "claude", Updated: at(13)},
 	}})
 	f.tt.Frame()
-	f.see(t, "重构路由", "agy")
+	f.see(t, "重构路由", "Antigravity", "修复测试", "Claude Code")
 
 	f.newChat(t)
 	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
@@ -37,7 +38,7 @@ func TestSidebarBadgeAndComposerHarnessSwitch(t *testing.T) {
 		return json.RawMessage(`{}`), nil
 	})
 	f.see(t, "Claude Code")
-	f.click(t, "Claude Code")
+	f.click(t, "对话工具")
 	f.clickMenuItem(t, "Antigravity")
 	if got := f.sent("conv.harness"); len(got) != 1 || !strings.Contains(got[0], `"value":"agy"`) {
 		t.Fatalf("conv.harness: %v", got)
@@ -177,7 +178,7 @@ func TestComposerOrchestratorSubmenuAndUsageName(t *testing.T) {
 		}
 		return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 	})
-	f.click(t, "Claude Code")
+	f.click(t, "对话工具")
 	f.clickMenuItem(t, "Antigravity")
 	f.push(`"harness":"agy"`)
 	f.click(t, "默认")

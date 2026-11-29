@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
@@ -149,6 +150,15 @@ class AgyToolPresentationTest : ShotTest() {
                     updated = 1_795_000_000_000L,
                     harness = Harnesses.AGY,
                 ),
+                SessionSummary(
+                    id = "s-cc",
+                    file = "/f/s-cc.jsonl",
+                    cwd = "/workspace/claude",
+                    title = "Claude 会话",
+                    preview = "摘要",
+                    updated = 1_794_999_000_000L,
+                    harness = Harnesses.CLAUDE,
+                ),
             )
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
@@ -156,7 +166,9 @@ class AgyToolPresentationTest : ShotTest() {
             }
         }
         compose.onNodeWithText("Antigravity 会话").assertExists()
-        compose.onNodeWithText("agy").assertExists()
+        compose.onNodeWithContentDescription("Antigravity").assertExists()
+        compose.onNodeWithText("Claude 会话").assertExists()
+        compose.onNodeWithContentDescription("Claude Code").assertExists()
     }
 
     @Test

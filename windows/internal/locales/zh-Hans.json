@@ -5689,10 +5689,6 @@
   "@composerHarness": {
     "description": "新对话输入栏里切换 Claude Code 与 Antigravity 的按钮读屏名字。"
   },
-  "sidebarAgyBadge": "Antigravity 对话",
-  "@sidebarAgyBadge": {
-    "description": "侧栏会话行上 agy 标记的读屏说明。"
-  },
   "deviceDefaultHarness": "默认对话工具",
   "@deviceDefaultHarness": {
     "description": "设备设置页里选择这台设备新建对话默认用哪个命令行工具的一行标题。"

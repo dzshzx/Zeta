@@ -14613,20 +14613,6 @@ func (msgs Messages) ComposerHarness() string {
 	return Catalog.Format(msgs.locale, "composerHarness", nil)
 }
 
-// SidebarAgyBadge says "Antigravity 对话"
-// in the language the app shows.
-//
-// 侧栏会话行上 agy 标记的读屏说明。
-func SidebarAgyBadge() string { return In(i18n.Locale()).SidebarAgyBadge() }
-
-// SidebarAgyBadge says "Antigravity 对话"
-// in the language of msgs.
-//
-// 侧栏会话行上 agy 标记的读屏说明。
-func (msgs Messages) SidebarAgyBadge() string {
-	return Catalog.Format(msgs.locale, "sidebarAgyBadge", nil)
-}
-
 // DeviceDefaultHarness says "默认对话工具"
 // in the language the app shows.
 //

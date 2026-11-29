@@ -28,7 +28,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -65,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -88,6 +87,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
@@ -1207,6 +1207,12 @@ private fun SessionRow(
                         .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                SessionHarnessMark(
+                    harness = session.harness,
+                    live = session.live,
+                    selected = selected,
+                )
+                Spacer(Modifier.width(10.dp))
                 SessionRowText(session, selected, draft, snippet, highlight)
                 SessionRowMark(status, pinned && !selecting)
                 if (selecting) {
@@ -1301,42 +1307,54 @@ private fun RowScope.SessionRowText(
                 if (ended) stateDescription = Strings.sidebarEnded()
             },
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text =
-                    if (highlight.isEmpty()) AnnotatedString(title)
-                    else highlighted(title, highlight, colors.primary),
-                style =
-                    MiuixTheme.textStyles.body1.copy(
-                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                    ),
-                color = if (ended) colors.onSurfaceVariantActions else colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Harnesses.badge(session.harness)?.let { badge ->
-                Spacer(Modifier.width(6.dp))
-                SessionHarnessBadge(badge, ended)
-            }
-        }
+        Text(
+            text =
+                if (highlight.isEmpty()) AnnotatedString(title)
+                else highlighted(title, highlight, colors.primary),
+            style =
+                MiuixTheme.textStyles.body1.copy(
+                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                ),
+            color = if (ended) colors.onSurfaceVariantActions else colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         SessionSubtitle(session, draft, snippet, highlight)
     }
 }
 
+/** 行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，活跃会话右下角带绿色活态点。 */
 @Composable
-private fun SessionHarnessBadge(label: String, ended: Boolean) {
+private fun SessionHarnessMark(harness: String, live: Boolean, selected: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val shape = RoundedCornerShape(5.dp)
-    Text(
-        text = label,
-        style = MiuixTheme.textStyles.footnote2.copy(fontSize = 10.5.sp),
-        color = if (ended) colors.onSurfaceVariantActions else colors.onBackgroundVariant,
-        modifier =
-            Modifier.clip(shape)
-                .background(colors.onBackground.copy(alpha = 0.07f), shape)
-                .padding(horizontal = 5.dp, vertical = 1.dp),
-    )
+    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
+    val iconTint =
+        when {
+            !live -> colors.onSurfaceVariantActions
+            selected -> colors.onBackground
+            else -> colors.onBackground.copy(alpha = 0.8f)
+        }
+    val ringColor = if (selected) colors.surfaceContainer else conversationPaneContainerColor()
+    Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+        Icon(
+            imageVector = if (isAgy) ZetaIcons.HarnessAgy else ZetaIcons.HarnessClaude,
+            contentDescription = Harnesses.title(harness),
+            modifier = Modifier.size(18.dp),
+            tint = iconTint,
+        )
+        if (live) {
+            Box(
+                modifier =
+                    Modifier.align(Alignment.BottomEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(ringColor),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(5.5.dp).clip(CircleShape).background(colors.success))
+            }
+        }
+    }
 }
 
 /** 标题下面的一行：搜到的片段、没发出的草稿，或者工作目录。 */
