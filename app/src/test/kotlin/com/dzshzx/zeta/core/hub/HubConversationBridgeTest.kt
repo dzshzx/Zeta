@@ -664,6 +664,34 @@ class HubConversationBridgeTest {
         assertSame(conv, hub.current)
     }
 
+    /** 手机工具调用往返途中子进程重启：重启后回送的应答仍要交到 Claude Code，这一轮接着跑完，核心不重发这次调用。 */
+    @Test
+    fun phoneToolReplyInFlightAcrossRestartReachesClaude() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"phone":"open_app","input":{"app":"设置"},"ask":false},{"text":"手机操作完成","chunk":6,"delay":10}]}""",
+                ),
+            )
+        val gate = CountDownLatch(1)
+        env.phone.gate = gate
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        conv.send("帮我打开设置")
+        assertTrue("应收到 tools/call", env.phone.toolCalled.await(20, TimeUnit.SECONDS))
+        // 界面已照到中枢推来的这个对话（有了核心的 key）；第一轮里核心报会话号的推送可能还没到
+        awaitMain(20_000L) { conv.view.state.key.isNotEmpty() }
+
+        env.killAndRecover()
+        gate.countDown() // 这时才答：应答带的是重启前的编号
+        awaitMain(20_000L) {
+            finishedOn(env, conv) == 1 &&
+                conv.items.any { it is AnswerItem && it.text.contains("手机操作完成") }
+        }
+        assertEquals("核心不重发这次调用", 1, env.phoneCalls.count { it == "tool:open_app" })
+    }
+
     /** 重启后中枢按核心推来的忙闲在后台接回进行中的会话，界面对话也被重开：同一个核心对话只能开一份。 */
     @Test
     fun restartDoesNotOpenBusyCurrentConversationTwice() {

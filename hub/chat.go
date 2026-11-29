@@ -33,6 +33,8 @@ type Chat struct {
 	CwdProblem string
 	// Handoff 是会话正在别处运行时「接管」的状态（handoff.go）。
 	Handoff Handoff
+	// reattachKey 是按核心 key 接回时的 key（ReopenChat）：打开成之前不知道它的会话号，后台接回进行中的会话要等它打开成再判断
+	reattachKey string
 }
 
 // Fresh：新对话（不是接着已有的会话打开的）。
@@ -95,11 +97,7 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 	if h.showing(s.Backend, s.ID) && s.ID != "" {
 		return
 	}
-	// 后台已经开着它（比如 zeta-hub 重启后按核心推来的忙闲先接回了）：换到聊天窗格，不在核心里另开一份
-	if bg := h.findBackgroundBySession(s.Backend, s.ID); bg != nil && bg.Conv != nil {
-		h.CloseChat()
-		delete(h.bg, bg.ConvID)
-		h.chat = &Chat{Backend: s.Backend, Session: s, Conv: bg.Conv}
+	if h.adoptBackground(s, h.findBackgroundBySession(s.Backend, s.ID)) {
 		return
 	}
 	h.open(&Chat{Backend: s.Backend, Session: s},
@@ -156,8 +154,37 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 	}
 	harness = hostlink.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
-	h.open(&Chat{Backend: backend, Session: hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness}},
+	s := hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness}
+	if h.adoptBackground(s, h.findBackgroundByKey(backend, key)) {
+		return
+	}
+	h.open(&Chat{Backend: backend, Session: s, reattachKey: key},
 		chat.Spec{Key: key, Cwd: cwd, Harness: harness, Options: h.options(backend, harness)}, false)
+}
+
+// adoptBackground：后台已经开着要打开的那个对话 bg（比如 zeta-hub 重启后按核心推来的忙闲先接回了、为回送应答按 key 接回了）
+// 时把它换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份一直拿着进程）。bg 为 nil 时什么也不做、返回 false。
+func (h *Hub) adoptBackground(s hostlink.Session, bg *BackgroundSession) bool {
+	if bg == nil || bg.Conv == nil {
+		return false
+	}
+	h.CloseChat()
+	delete(h.bg, bg.ConvID)
+	h.chat = &Chat{Backend: bg.Backend, Session: s, Conv: bg.Conv}
+	return true
+}
+
+// findBackgroundByKey 查找设备 backend 上核心 key 是 key 的后台对话。
+func (h *Hub) findBackgroundByKey(backend, key string) *BackgroundSession {
+	if key == "" {
+		return nil
+	}
+	for _, bg := range h.bg {
+		if bg.Backend == backend && bg.Conv != nil && bg.Conv.State().Key == key {
+			return bg
+		}
+	}
+	return nil
 }
 
 // open 换成对话 c：关掉原来的，在后台连设备、打开，结果回主线程填进 c。checkCwd 时先看工作目录进不进得去。
@@ -198,6 +225,10 @@ func (h *Hub) open(c *Chat, spec chat.Spec, checkCwd bool) {
 				return
 			}
 			h.trackConv(c.Backend, conv, nil)
+			if c.reattachKey != "" {
+				// 打开期间推来的忙闲没接回会话（见 openRunningFromActivity）：现在知道了会话号，按最近一份补做
+				h.openRunningFromActivity(c.Backend, h.activity[c.Backend])
+			}
 		})
 	})
 }
