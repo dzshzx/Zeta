@@ -146,12 +146,13 @@ func init() {
 	onLoop("delete", func(c *Core, p sessionsParams) (any, error) {
 		list, err := c.findAll(p.Sessions)
 		if err == nil {
-			c.hub.Delete(list, c.failed(""))
-			ids := make([]string, 0, len(list))
-			for _, s := range list {
-				ids = append(ids, s.ID) // 空的 forgetDraftKeys 自己跳过
-			}
-			c.comp().forgetDraftKeys(ids)
+			c.hub.Delete(list, func(gone []hostlink.Session) (wait func()) {
+				ids := make([]string, 0, len(gone))
+				for _, s := range gone {
+					ids = append(ids, s.ID)
+				}
+				return c.comp().forgetDraftKeys(ids)
+			}, c.failed(""))
 		}
 		return ok, err
 	})
