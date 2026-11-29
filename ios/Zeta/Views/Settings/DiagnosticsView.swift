@@ -28,7 +28,7 @@ struct DiagnosticsView: View {
             } header: {
                 Text("设备日志")
             } footer: {
-                Text("各设备上对话进程的错误输出与 Claude Code 调试日志。未开启「连接」的设备不予列出。")
+                Text("各设备上对话进程的错误输出与调试日志。未开启「连接」的设备不予列出。")
             }
             exportSection
         }
@@ -198,7 +198,7 @@ private struct DeviceLogsView: View {
         [
             Kind(kind: "running", title: String(localized: "运行中的对话进程")),
             Kind(kind: "finished", title: String(localized: "已结束的对话进程")),
-            Kind(kind: "debug", title: String(localized: "Claude Code 调试日志"))
+            Kind(kind: "debug", title: String(localized: "调试日志"))
         ]
     }
 

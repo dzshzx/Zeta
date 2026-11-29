@@ -55,6 +55,10 @@ type skillPackage struct {
 // openSkillZip 打开并检查 Skill 包。SKILL.md 可以在包的根上，也可以在第一层文件夹里，取最浅的那个；它所在那一层的东西就是
 // Skill 的全部。名字依次取 SKILL.md 里的 name、那层文件夹的名字、ZIP 的文件名，第一个合规的。
 func openSkillZip(data []byte, fileName string) (*skillPackage, error) {
+	return openSkillZipFor(data, fileName, "Claude")
+}
+
+func openSkillZipFor(data []byte, fileName, tool string) (*skillPackage, error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil && !errors.Is(err, zip.ErrInsecurePath) {
 		return nil, locales.Err("cfgZipInvalid")
@@ -90,7 +94,7 @@ func openSkillZip(data []byte, fileName string) (*skillPackage, error) {
 	meta := parseFront(frontText)
 	pkg := &skillPackage{description: strings.TrimSpace(meta.get("description"))}
 	if !ok || pkg.description == "" {
-		return nil, locales.Err("cfgZipNoDescription")
+		return nil, locales.Err("cfgZipNoDescription", "tool", tool)
 	}
 	for _, candidate := range []string{meta.get("name"), strings.Trim(prefix, "/"), strings.TrimSuffix(fileName, path.Ext(fileName))} {
 		if n := toSkillName(candidate); isSkillName(n) {

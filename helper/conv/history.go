@@ -17,6 +17,7 @@ type historyHeader struct {
 	Skipped       int             `json:"skipped"`
 	Anchor        string          `json:"anchor"`
 	TodoSeed      json.RawMessage `json:"todo_seed"`
+	SwarmSeed     json.RawMessage `json:"swarm_seed"`
 	Model         string          `json:"model"`
 	Effort        json.RawMessage `json:"effort"`
 	SwitchedModel string          `json:"switched_model"`
@@ -96,6 +97,7 @@ func (c *Conversation) loadHistory(file string) {
 		c.usage.PrependHistory(read.usage())
 		c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
 		c.setTodoSeed(read.header.TodoSeed)
+		c.setSwarmSeed(read.header.SwarmSeed)
 		c.loadingHistory = false
 		if err != nil {
 			c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(err)), true)

@@ -48,6 +48,7 @@ class AlertNoticeTest {
                 "ExitPlanMode",
                 buildJsonObject { put("plan", "很长的计划") },
                 emptyList(),
+                isPlan = true,
             )
         assertEquals(emptyList<AlertReply>(), AlertNotice.replies(plan))
         assertEquals("很长的计划不进提醒", false, AlertNotice.waiting(plan).detail.contains("很长的计划"))

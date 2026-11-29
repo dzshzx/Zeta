@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -115,21 +116,16 @@ func (a *App) chatSubpage(c *ui.Context, p *chatPane) bool {
 	return true
 }
 
-// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑时出现，
+// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑或活跃 Swarm 成员时出现，
 // 第一行说几个在运行，第二行是最新的那个在做什么；点进去看这个对话的后台任务。
 func (a *App) taskStrip(c *ui.Context, p *chatPane) {
 	running := p.state.RunningTasks()
-	if running == 0 {
+	swarmActive := activeSwarmMembers(p.state.Swarm)
+	if running == 0 && swarmActive == 0 {
 		return
 	}
 	k := widget.Of(c)
-	var latest tasks.Task // 核心给的顺序：在跑的在前，新的在前
-	for _, t := range p.state.Tasks {
-		if t.Running() {
-			latest = t
-			break
-		}
-	}
+	headline, detail := taskStripSummary(p.state, running, swarmActive)
 	panel(c, func() {
 		b := ui.ButtonBase(c).Label(locales.TasksView()).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer)
@@ -137,15 +133,53 @@ func (a *App) taskStrip(c *ui.Context, p *chatPane) {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
 					ui.Box(c).Size(6, 6).Radius(3).Background(k.Primary)
-					ui.Text(c, locales.TasksRunningStrip(running)).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
+					ui.Text(c, headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
 						TextColor(k.PrimaryText)
 				})
-				ui.Text(c, taskTitle(latest)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
+				ui.Text(c, detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
 			})
 			ui.Icon(c, widget.IconForward).Size(18, 18).TextColor(k.Tertiary).Shrink(0)
 		})
 		b.OnClick(p.openTasks)
 	})
+}
+
+func activeSwarmMembers(s *coreapi.SwarmState) int {
+	if s == nil {
+		return 0
+	}
+	n := 0
+	for _, m := range s.Members {
+		if m.Status != "killed" && m.Status != "stopped" {
+			n++
+		}
+	}
+	return n
+}
+
+func taskStripSummary(s chat.State, running, swarmActive int) (headline, detail string) {
+	if running > 0 {
+		var latest tasks.Task // 核心给的顺序：在跑的在前，新的在前
+		for _, t := range s.Tasks {
+			if t.Running() {
+				latest = t
+				break
+			}
+		}
+		return locales.TasksRunningStrip(running), taskTitle(latest)
+	}
+	headline = locales.TasksSwarmTitle()
+	if s.Swarm != nil && s.Swarm.Title != "" {
+		return headline, s.Swarm.Title
+	}
+	if s.Swarm != nil {
+		for _, m := range s.Swarm.Members {
+			if m.Status != "killed" && m.Status != "stopped" {
+				return headline, m.Name
+			}
+		}
+	}
+	return headline, ""
 }
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
@@ -156,8 +190,13 @@ func (a *App) taskListPage(c *ui.Context, p *chatPane) {
 	list := p.state.Tasks // 核心给的顺序：在跑的在前，各自按开始时间新的在前
 	running := false
 	widget.Body(c, "tasks", func() {
+		if p.state.Swarm != nil {
+			a.swarmBoard(c, p.state.Swarm)
+		}
 		if len(list) == 0 {
-			noTasks(c)
+			if p.state.Swarm == nil {
+				noTasks(c)
+			}
 			return
 		}
 		widget.Group(c, a.chatTitle(p), locales.TasksListFooter(), func(l *widget.List) {

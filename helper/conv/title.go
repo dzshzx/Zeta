@@ -149,11 +149,24 @@ func (c *Conversation) rename(title string) (string, error) {
 	}
 	c.title = written
 	c.autoName = autoTitle{}
+	c.userRenamed = true
 	if p := c.proc; p != nil {
 		p.request(control("rename_session", "title", written), nil)
 	}
 	c.changed()
 	return written, nil
+}
+
+func (c *Conversation) autoTitleEnabled() bool {
+	if o, ok := c.options[c.starter]; ok {
+		return o.AutoTitle
+	}
+	for _, o := range c.options {
+		if !o.AutoTitle {
+			return false
+		}
+	}
+	return true
 }
 
 var modelName = regexp.MustCompile(`^([A-Z][a-z]+) (\d+(?:\.\d{1,2})*)$`)

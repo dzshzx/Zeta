@@ -159,7 +159,7 @@ fun ChatScreen(
     onOpenPane: (() -> Unit)?,
     onOpenSettings: () -> Unit,
     onOpenInstall: () -> Unit,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     /** 打开远程主机设置页（手机上没有 Debian 环境时连远程主机）。 */
     onOpenRemoteHosts: () -> Unit = {},
     /** 打开后台任务面板，参数是对话的 key。 */
@@ -449,7 +449,7 @@ private fun ConversationBody(
     conversation: Conversation,
     padding: PaddingValues,
     listState: LazyListState,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     find: ChatFindState,
     onOpenTasks: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
@@ -627,7 +627,7 @@ private fun ChatContent(
     swipeKeyboard: NestedScrollConnection,
     follow: FollowBottom,
     rows: ChatRows,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
 ) {
     when {
         conversation.loadingHistory ->
@@ -1280,7 +1280,7 @@ private fun EmptyState(
     conversation: Conversation,
     cwd: String,
     needsLogin: Boolean,
-    onLogin: () -> Unit,
+    onLogin: (String) -> Unit,
     onChangeCwd: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1345,16 +1345,17 @@ private fun EmptyState(
             }
             // 还没登录时发什么都只会报错，先把人领去登录
             if (needsLogin) {
+                val isAgy = conversation.harness == Harnesses.AGY
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    text = Strings.chatNotSignedIn(),
+                    text = if (isAgy) Strings.chatNotSignedInAgy() else Strings.chatNotSignedIn(),
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onBackgroundVariant,
                 )
                 Spacer(Modifier.height(14.dp))
                 TextButton(
-                    text = Strings.chatSignIn(),
-                    onClick = onLogin,
+                    text = if (isAgy) Strings.chatSignInAgy() else Strings.chatSignIn(),
+                    onClick = { onLogin(conversation.harness) },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )
             }

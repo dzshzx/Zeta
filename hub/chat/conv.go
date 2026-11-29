@@ -152,9 +152,25 @@ func (c *Conversation) open(ctx context.Context) error {
 	c.mu.Lock()
 	c.connected, c.opened = true, true
 	c.mu.Unlock()
+	c.replayLaunchChoices(ctx, spec)
 	c.rewatch(ctx)
 	c.client.notify()
 	return nil
+}
+
+func (c *Conversation) replayLaunchChoices(ctx context.Context, spec Spec) {
+	if spec.Session != "" {
+		return
+	}
+	if spec.Agent != nil {
+		_ = c.api.SetAgent(ctx, *spec.Agent)
+	}
+	if spec.ExtraDirs != nil {
+		_ = c.api.SetExtraDirs(ctx, *spec.ExtraDirs)
+	}
+	if spec.Sandbox != nil {
+		_ = c.api.SetSandbox(ctx, *spec.Sandbox)
+	}
 }
 
 // disconnected 标成没连上，返回它打开成过没有（重连后要不要重新打开）。

@@ -111,23 +111,34 @@ func (st *Store) setAgyDefaultModel(baseID string) (Defaults, error) {
 	})
 }
 
-// setAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名。
+// setAgyDefaultEffort 设 Antigravity 默认思考强度：只更新 settings.json 的 model 键为对应变体的原生展示名；空串恢复为无变体默认名。
 func (st *Store) setAgyDefaultEffort(level string) (Defaults, error) {
 	level = strings.TrimSpace(level)
-	if level == "" {
-		return Defaults{}, locales.Err("errAgyConfigUnsupported")
-	}
 	return st.editDefaults(func(s *object) error {
 		raw := nonBlank(s, "model")
-		if raw == "" {
-			return locales.Err("errAgyConfigUnsupported")
-		}
 		cat := st.AgyCatalog()
-		if len(cat.Models) == 0 {
+		if raw == "" || len(cat.Models) == 0 {
+			if level == "" {
+				return nil
+			}
 			return locales.Err("errAgyConfigUnsupported")
 		}
 		baseID, _, known := cat.ResolveSetting(raw)
-		if !known || baseID == "" || !cat.SupportsEffortLevel(baseID, level) {
+		if !known || baseID == "" {
+			if level == "" {
+				return nil
+			}
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		if level == "" {
+			if label, _, ok := cat.SettingLabel(baseID, ""); ok {
+				s.set("model", label)
+			} else {
+				s.del("model")
+			}
+			return nil
+		}
+		if !cat.SupportsEffortLevel(baseID, level) {
 			return locales.Err("errAgyConfigUnsupported")
 		}
 		label, _, ok := cat.SettingLabel(baseID, level)
@@ -156,21 +167,24 @@ func AgyDefaultModeFromSettings(data []byte) string {
 }
 
 func agyModeToZeta(agentMode string, hasAgentMode bool, toolPerm string) string {
-	if toolPerm == "always-proceed" {
-		return "bypassPermissions"
-	}
 	switch agentMode {
 	case "accept-edits":
 		return "acceptEdits"
-	case "auto":
-		return "auto"
 	case "plan":
 		return "plan"
 	case "default":
 		return "default"
+	case "auto":
+		if toolPerm == "always-proceed" {
+			return "bypassPermissions"
+		}
+		return "auto"
 	case "":
 		if hasAgentMode {
 			return "default"
+		}
+		if toolPerm == "always-proceed" {
+			return "bypassPermissions"
 		}
 	}
 	return ""
@@ -183,17 +197,14 @@ func applyAgyDefaultMode(s *object, mode string) {
 		s.set("toolPermission", "always-proceed")
 	case "acceptEdits":
 		s.set("agentMode", "accept-edits")
-		clearAlwaysProceed(s)
 	case "auto":
 		s.set("agentMode", "auto")
 		clearAlwaysProceed(s)
 	case "plan":
 		s.set("agentMode", "plan")
-		clearAlwaysProceed(s)
 	default:
 		// CLI 1.5.7+ 省略 agentMode 时默认以 auto 启动；显式写空串表示始终以 default 启动。
 		s.set("agentMode", "")
-		clearAlwaysProceed(s)
 	}
 }
 
@@ -241,7 +252,6 @@ func (s *Store) agyMemory(cwd, project string) Memory {
 	}
 
 	m := Memory{
-		AutoMemory:   true,
 		Instructions: globalInstr,
 		Projects:     projects,
 		Selected:     selected,

@@ -183,7 +183,7 @@ func TestToolPermissionCard(t *testing.T) {
 	f.see(t, "允许这次操作？", "列出文件", "以后不再询问", "允许 Bash", "允许", "拒绝")
 	f.click(t, "拒绝的理由")
 	f.tt.Type("别列了")
-	f.click(t, "拒绝并告诉 Claude")
+	f.click(t, "拒绝并说明")
 	if got := f.sent("conv.answer"); len(got) != 1 || !strings.Contains(got[0], `"reply":{"kind":"deny","feedback":"别列了"}`) {
 		t.Fatalf("拒绝：%v", got)
 	}

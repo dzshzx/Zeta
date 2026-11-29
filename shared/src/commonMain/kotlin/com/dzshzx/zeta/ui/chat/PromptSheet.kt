@@ -63,7 +63,7 @@ fun PromptSheet(
         is ElicitationRequest -> ElicitationSheet(visible, current, onElicit)
         is PermissionRequest ->
             when {
-                current.questions.isNotEmpty() -> QuestionSheet(visible, current, onReply)
+                current.questions.isNotEmpty() -> QuestionSheet(visible, current, onReply, harness)
                 current.isPlan -> PlanSheet(visible, current, onReply)
                 else -> ToolSheet(visible, current, onReply, current.agentLabelSaid(), harness)
             }
@@ -74,6 +74,14 @@ fun PromptSheet(
 private fun denyHintFor(harness: String): String =
     if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerDenyHintAgy()
     else Strings.composerDenyHint()
+
+private fun denyAndTellFor(harness: String): String =
+    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerDenyAndTellAgy()
+    else Strings.composerDenyAndTell()
+
+private fun questionClarifyFor(harness: String): String =
+    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerQuestionClarifyAgy()
+    else Strings.composerQuestionClarify()
 
 @Composable
 private fun ToolSheet(
@@ -133,8 +141,7 @@ private fun ToolSheet(
         DialogButtonBar(
             negative =
                 DialogButtonBarAction(
-                    if (feedback.isBlank()) Strings.composerDeny()
-                    else Strings.composerDenyAndTell(),
+                    if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
                     onClick = { onReply(request, PermissionReply.Deny(feedback)) },
                 ),
             positive =
@@ -265,6 +272,7 @@ private fun QuestionSheet(
     visible: Boolean,
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
+    harness: String = Harnesses.CLAUDE,
 ) {
     val state =
         remember(request.requestId) { request.questions.indices.associateWith { QuestionAnswer() } }
@@ -310,7 +318,7 @@ private fun QuestionSheet(
                     QuestionOptions(question, answer(index))
                 }
                 Text(
-                    text = Strings.composerQuestionClarify(),
+                    text = questionClarifyFor(harness),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.primary,
                     modifier =

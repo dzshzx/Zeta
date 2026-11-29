@@ -58,9 +58,19 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 
 	b.mu.Lock()
 	bypass := b.userMode == "bypassPermissions"
+	denied := isToolDenied(toolName, b.deniedTools)
 	b.promptSeq++
 	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
 	b.mu.Unlock()
+
+	if denied {
+		if rejID := pickPermOption(p.Options, "reject_once", "reject_always"); rejID != "" {
+			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
+		} else {
+			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+		}
+		return
+	}
 
 	if bypass && toolName != "AskUserQuestion" && toolName != "ask_question" {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
@@ -75,10 +85,16 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		"tool_use_id": p.ToolCall.ToolCallID,
 		"input":       input,
 	}
+	if aid := metaAgentID(p.ToolCall.Meta); aid != "" {
+		reqBody["agent_id"] = aid
+	}
 	if p.ToolCall.Title != "" && p.ToolCall.Title != toolName {
 		reqBody["decision_reason"] = p.ToolCall.Title
 	}
-	if pickPermOption(p.Options, "allow_always") != "" {
+	if alwaysOpt := findPermOption(p.Options, "allow_always"); alwaysOpt != nil {
+		if _, hasReason := reqBody["decision_reason"]; !hasReason && alwaysOpt.Name != "" {
+			reqBody["decision_reason"] = alwaysOpt.Name
+		}
 		reqBody["permission_suggestions"] = []any{
 			map[string]any{
 				"type":        "addRules",
@@ -152,32 +168,131 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	var perm struct {
 		Behavior           string            `json:"behavior"`
 		UpdatedPermissions []json.RawMessage `json:"updatedPermissions"`
+		UpdatedInput       json.RawMessage   `json:"updatedInput"`
+		Message            string            `json:"message"`
 		Interrupt          bool              `json:"interrupt"`
 	}
 	_ = json.Unmarshal(resp, &perm)
 	if perm.Behavior == "allow" {
-		optID := pickPermOption(pp.options, "allow_once", "allow_always")
-		if len(perm.UpdatedPermissions) > 0 {
+		b.replyPermissionAllow(pp, perm.UpdatedPermissions, perm.UpdatedInput)
+		return
+	}
+	b.replyPermissionDeny(pp, perm.Interrupt, perm.Message)
+}
+
+func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.RawMessage, updatedInput json.RawMessage) {
+	setMode, hasAllowAlways := parseUpdatedPermissions(updatedPerms)
+	if setMode != "" {
+		b.applyPermissionMode(setMode)
+		b.emit(map[string]any{
+			"type":           "system",
+			"subtype":        "status",
+			"permissionMode": b.effectiveMode(),
+		})
+	}
+	optID := matchAnswerOption(pp.options, updatedInput)
+	if optID == "" {
+		optID = pickPermOption(pp.options, "allow_once", "allow_always")
+		if hasAllowAlways {
 			if always := pickPermOption(pp.options, "allow_always"); always != "" {
 				optID = always
 			}
 		}
-		if optID == "" && len(pp.options) > 0 {
-			optID = pp.options[0].OptionID
-		}
-		_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optID}})
-		return
 	}
-	if perm.Interrupt {
-		_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
-		return
+	if optID == "" && len(pp.options) > 0 {
+		optID = pp.options[0].OptionID
 	}
-	rejID := pickPermOption(pp.options, "reject_once", "reject_always")
-	if rejID != "" {
-		_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": rejID}})
+	reply := map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optID}}
+	if len(updatedInput) > 0 && string(updatedInput) != "null" {
+		reply["_meta"] = map[string]any{"updatedInput": updatedInput}
+	}
+	_ = b.acp.reply(pp.rpcID, reply)
+}
+
+func (b *bridge) replyPermissionDeny(pp *pendingPrompt, interrupt bool, message string) {
+	var outcome map[string]any
+	if interrupt {
+		outcome = map[string]any{"outcome": "cancelled"}
+	} else if rejID := pickPermOption(pp.options, "reject_once", "reject_always"); rejID != "" {
+		outcome = map[string]any{"outcome": "selected", "optionId": rejID}
 	} else {
-		_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
+		outcome = map[string]any{"outcome": "cancelled"}
 	}
+	reply := map[string]any{"outcome": outcome}
+	if msg := strings.TrimSpace(message); msg != "" {
+		reply["_meta"] = map[string]any{"message": msg}
+	}
+	_ = b.acp.reply(pp.rpcID, reply)
+}
+
+func parseUpdatedPermissions(raws []json.RawMessage) (setMode string, hasAllowAlways bool) {
+	for _, r := range raws {
+		var item struct {
+			Type string `json:"type"`
+			Mode string `json:"mode"`
+		}
+		if json.Unmarshal(r, &item) != nil {
+			continue
+		}
+		if item.Type == "setMode" && item.Mode != "" {
+			setMode = item.Mode
+		} else if item.Type != "" {
+			hasAllowAlways = true
+		}
+	}
+	return setMode, hasAllowAlways
+}
+
+func matchAnswerOption(opts []acpPermOpt, updatedInput json.RawMessage) string {
+	if len(opts) == 0 || len(updatedInput) == 0 {
+		return ""
+	}
+	var inp struct {
+		Answers map[string]string `json:"answers"`
+	}
+	if json.Unmarshal(updatedInput, &inp) != nil || len(inp.Answers) != 1 {
+		return ""
+	}
+	var ans string
+	for _, v := range inp.Answers {
+		ans = strings.TrimSpace(v)
+	}
+	if ans == "" {
+		return ""
+	}
+	for _, o := range opts {
+		if strings.EqualFold(o.OptionID, ans) || strings.EqualFold(strings.TrimSpace(o.Name), ans) {
+			return o.OptionID
+		}
+	}
+	return ""
+}
+
+func findPermOption(opts []acpPermOpt, kind string) *acpPermOpt {
+	for i := range opts {
+		if opts[i].Kind == kind {
+			return &opts[i]
+		}
+	}
+	return nil
+}
+
+func metaAgentID(meta map[string]any) string {
+	for _, k := range []string{"agentId", "agent_id", "subagentId", "subagent_id"} {
+		if s, ok := meta[k].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+func isToolDenied(toolName string, denied []string) bool {
+	for _, rule := range denied {
+		if rule == toolName || strings.HasPrefix(rule, toolName+"(") {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *bridge) cancelPendingPrompts() {

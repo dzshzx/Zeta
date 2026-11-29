@@ -440,7 +440,7 @@ func scanAgyProject(e *env, ctx *storageCtx) (storageProject, bool) {
 	var totalBytes, totalFiles int64
 	sessions := 0
 	for _, id := range children(brainRoot) {
-		if !agystore.IsSessionID(id) {
+		if !agystore.IsSessionID(id) || agystore.IsSubagentSession(e.agy, id) {
 			continue
 		}
 		path := joinPath(brainRoot, id)
@@ -588,7 +588,7 @@ func storageAgySessions(e *env, keep []string) projectUsage {
 	convRoot := joinPath(e.agy, "conversations")
 	u := projectUsage{Sessions: []sessionUsage{}}
 	for _, id := range children(brainRoot) {
-		if !agystore.IsSessionID(id) {
+		if !agystore.IsSessionID(id) || agystore.IsSubagentSession(e.agy, id) {
 			continue
 		}
 		dir := joinPath(brainRoot, id)

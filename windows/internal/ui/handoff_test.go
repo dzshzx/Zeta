@@ -138,9 +138,9 @@ func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 		busy bool
 		want string
 	}{
-		{one, false, "结束将停止其后台 Claude Code 进程。"},
+		{one, false, "结束将停止其后台对话进程。"},
 		{one, true, "该对话仍在进行"},
-		{two, false, "结束将停止它们的后台 Claude Code 进程。"},
+		{two, false, "结束将停止它们的后台对话进程。"},
 		{two, true, "其中包含正在进行"},
 	} {
 		if got := endConfirmSummary(c.list, c.busy, nil); !strings.HasPrefix(got, c.want) {

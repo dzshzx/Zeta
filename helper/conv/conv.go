@@ -60,6 +60,7 @@ type Conversation struct {
 	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
 	deferredEarlier    func()             // 剪的期间读回来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（zeta-helper history 的 todo_seed）还原成的工具步骤，任务清单先套用它们
+	swarmSeed          []*transcript.Step // 没载入的更早历史里的 swarm 工具调用（zeta-helper history 的 swarm_seed）还原成的工具步骤，Swarm 看板先套用它们
 	queued             []*outgoing
 	steering           bool
 	recalled           *outgoing
@@ -92,6 +93,7 @@ type Conversation struct {
 	openedSession string
 	sendNow       bool // 这个进程的 Claude Code 认 interrupt 的 send_now
 	autoName      autoTitle
+	userRenamed   bool                        // 用户已手动改名，不再被自动标题覆盖
 	subagents     subagentTracker             // 子代理查看页（subagent.go）
 	taskOutputs   map[string]*taskOutputWatch // 有客户端看着输出的后台任务（taskoutput.go）
 

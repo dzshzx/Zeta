@@ -425,10 +425,33 @@ func (e *env) liveSessions() map[string]bool {
 func liveKey(live map[string]bool) string { return strings.Join(slices.Sorted(maps.Keys(live)), " ") }
 
 // archivedSessions 是归档的会话 id。归档的会话只是不在列表里显示，记录文件原样留着。
-func (e *env) archivedSessions() map[string]bool { return readMarks(e.archive) }
+func (e *env) archivedSessions() map[string]bool {
+	return e.reconcileAgyMarks(e.archive, readMarks(e.archive), func(a agystore.Annotation) bool { return a.Archived })
+}
 
 // pinnedSessions 是置顶的会话 id。置顶只是 Zeta 的标记，记录文件不动；置顶的总在列表里（listedFiles）。
-func (e *env) pinnedSessions() map[string]bool { return readMarks(e.pinned) }
+func (e *env) pinnedSessions() map[string]bool {
+	return e.reconcileAgyMarks(e.pinned, readMarks(e.pinned), func(a agystore.Annotation) bool { return a.Pinned })
+}
+
+// reconcileAgyMarks 清理 agy 会话已过期的本地标记：原生侧取消归档/置顶后，annotations/<id>.pbtxt 中不再为真，
+// 同步从内存和本地标记文件里移除，避免被 Zeta 的旧标记永久覆盖。
+func (e *env) reconcileAgyMarks(path string, marks map[string]bool, active func(agystore.Annotation) bool) map[string]bool {
+	var stale []string
+	for id := range marks {
+		if !agystore.IsSessionID(id) || !agystore.HasSessionData(e.agy, id) {
+			continue
+		}
+		if !active(agystore.ReadAnnotation(e.agy, id)) {
+			delete(marks, id)
+			stale = append(stale, id)
+		}
+	}
+	if len(stale) > 0 {
+		_ = markSessions(e, path, stale, false)
+	}
+	return marks
+}
 
 // readMarks 读一份标记文件（归档、置顶）里的会话 id（readMarkLines）。读不了时是空的。
 func readMarks(path string) map[string]bool {
@@ -650,6 +673,7 @@ type registered struct {
 	// entrypoint 是 Claude Code 登记的入口：终端界面是 cli，被程序经 stream-json 托管的是 sdk-cli（Zeta 托管的就是），
 	// 还有 claude-vscode、claude-desktop、sdk-ts 等（2.1.330）；旧版没有，是空串
 	entrypoint string
+	harness    string // sessionproto.HarnessClaude（空串也按 claude）或 sessionproto.HarnessAgy
 }
 
 // hostMark 是 zeta_host.sh 给它起的 Claude Code 设的环境变量，值是 <包的目录名>/<托管目录名>（比如 zeta-dev/abc），
@@ -780,6 +804,7 @@ func (e *env) agyRegistrations(withHost, withStatus bool) []registered {
 			status:     status,
 			host:       host,
 			entrypoint: ep,
+			harness:    sessionproto.HarnessAgy,
 		})
 	}
 	return out

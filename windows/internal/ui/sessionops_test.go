@@ -77,7 +77,7 @@ func TestSessionMenu(t *testing.T) {
 
 	// 还在运行的归档：同结束一样先问，取消了什么也不做；确认后先结束再归档。主列表里不见了，底部出现归档的入口，点进去能取消归档
 	f.menu(t, "查 nginx 日志", "归档")
-	f.see(t, "归档并结束这个对话？", "结束将停止其后台 Claude Code 进程。对话记录会保留，之后可从历史对话中继续。")
+	f.see(t, "归档并结束这个对话？", "结束将停止其后台对话进程。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "取消", 0)
 	f.tt.Frame()
 	f.see(t, "查 nginx 日志")
@@ -375,7 +375,7 @@ func TestEndConversation(t *testing.T) {
 
 	// 闲着的也先问，说明只说停掉背后的进程；取消了不结束
 	f.menu(t, "看看日志", "结束对话")
-	f.see(t, "结束这个对话？", "结束将停止其后台 Claude Code 进程。对话记录会保留，之后可从历史对话中继续。")
+	f.see(t, "结束这个对话？", "结束将停止其后台对话进程。对话记录会保留，之后可从历史对话中继续。")
 	f.clickNamed(t, "取消", 0)
 	f.tt.Frame()
 	if got := f.devices.SessionCalls(); len(got) != 0 {

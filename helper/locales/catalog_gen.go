@@ -2934,18 +2934,18 @@ func (msgs Messages) CfgZipSkillNotUTF8() string {
 	return Catalog.Format(msgs.locale, "cfgZipSkillNotUTF8", nil)
 }
 
-// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），Claude …"
+// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} …"
 // in the language the app shows.
 //
 // 导入 Skill 出错：SKILL.md 没有 description。
-func CfgZipNoDescription() string { return In(i18n.Locale()).CfgZipNoDescription() }
+func CfgZipNoDescription(tool string) string { return In(i18n.Locale()).CfgZipNoDescription(tool) }
 
-// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），Claude …"
+// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} …"
 // in the language of msgs.
 //
 // 导入 Skill 出错：SKILL.md 没有 description。
-func (msgs Messages) CfgZipNoDescription() string {
-	return Catalog.Format(msgs.locale, "cfgZipNoDescription", nil)
+func (msgs Messages) CfgZipNoDescription(tool string) string {
+	return Catalog.Format(msgs.locale, "cfgZipNoDescription", map[string]any{"tool": tool})
 }
 
 // CfgZipNoName says "无法识别 Skill 名称：请在 SKILL.md 中填写 name（仅限小写字母、数字和连字符）"
@@ -2976,18 +2976,18 @@ func (msgs Messages) CfgWriteFailedSpace() string {
 	return Catalog.Format(msgs.locale, "cfgWriteFailedSpace", nil)
 }
 
-// CfgPermissionsInvalid says "settings.json 中的 permissions 不是对象，请先在终端中修复"
+// CfgPermissionsInvalid says "{path} 中的 permissions 不是对象，请先在终端中修复"
 // in the language the app shows.
 //
 // 工具权限页出错：settings.json 的 permissions 不对。
-func CfgPermissionsInvalid() string { return In(i18n.Locale()).CfgPermissionsInvalid() }
+func CfgPermissionsInvalid(path string) string { return In(i18n.Locale()).CfgPermissionsInvalid(path) }
 
-// CfgPermissionsInvalid says "settings.json 中的 permissions 不是对象，请先在终端中修复"
+// CfgPermissionsInvalid says "{path} 中的 permissions 不是对象，请先在终端中修复"
 // in the language of msgs.
 //
 // 工具权限页出错：settings.json 的 permissions 不对。
-func (msgs Messages) CfgPermissionsInvalid() string {
-	return Catalog.Format(msgs.locale, "cfgPermissionsInvalid", nil)
+func (msgs Messages) CfgPermissionsInvalid(path string) string {
+	return Catalog.Format(msgs.locale, "cfgPermissionsInvalid", map[string]any{"path": path})
 }
 
 // CfgRuleChanged says "该规则已被修改（可能由 Claude 或在终端中修改），已重新读取"
@@ -3228,18 +3228,18 @@ func (msgs Messages) CfgCantDelete() string {
 	return Catalog.Format(msgs.locale, "cfgCantDelete", nil)
 }
 
-// CfgSettingsInvalid says "~/.claude/settings.json 不是有效的 JSON，请先在终端中修复"
+// CfgSettingsInvalid says "{path} 不是有效的 JSON，请先在终端中修复"
 // in the language the app shows.
 //
 // 配置页出错：settings.json 坏了。
-func CfgSettingsInvalid() string { return In(i18n.Locale()).CfgSettingsInvalid() }
+func CfgSettingsInvalid(path string) string { return In(i18n.Locale()).CfgSettingsInvalid(path) }
 
-// CfgSettingsInvalid says "~/.claude/settings.json 不是有效的 JSON，请先在终端中修复"
+// CfgSettingsInvalid says "{path} 不是有效的 JSON，请先在终端中修复"
 // in the language of msgs.
 //
 // 配置页出错：settings.json 坏了。
-func (msgs Messages) CfgSettingsInvalid() string {
-	return Catalog.Format(msgs.locale, "cfgSettingsInvalid", nil)
+func (msgs Messages) CfgSettingsInvalid(path string) string {
+	return Catalog.Format(msgs.locale, "cfgSettingsInvalid", map[string]any{"path": path})
 }
 
 // CfgSettingsBusy says "settings.json 正在被持续修改，请稍后再试"
@@ -3270,18 +3270,18 @@ func (msgs Messages) CfgAgentNotEditable() string {
 	return Catalog.Format(msgs.locale, "cfgAgentNotEditable", nil)
 }
 
-// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 Claude 修改）。请返回列表重新打开后再编辑。"
+// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
 // in the language the app shows.
 //
 // Subagent 页出错：编辑期间被改过。
-func CfgAgentChanged() string { return In(i18n.Locale()).CfgAgentChanged() }
+func CfgAgentChanged(tool string) string { return In(i18n.Locale()).CfgAgentChanged(tool) }
 
-// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 Claude 修改）。请返回列表重新打开后再编辑。"
+// CfgAgentChanged says "该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。"
 // in the language of msgs.
 //
 // Subagent 页出错：编辑期间被改过。
-func (msgs Messages) CfgAgentChanged() string {
-	return Catalog.Format(msgs.locale, "cfgAgentChanged", nil)
+func (msgs Messages) CfgAgentChanged(tool string) string {
+	return Catalog.Format(msgs.locale, "cfgAgentChanged", map[string]any{"tool": tool})
 }
 
 // CfgDirOrDelete says "无法创建或删除目录"
@@ -3788,18 +3788,18 @@ func (msgs Messages) CfgAgentBadName() string {
 	return Catalog.Format(msgs.locale, "cfgAgentBadName", nil)
 }
 
-// CfgAgentNoDescription says "请填写适用场景（description），Claude 会据此决定是否交给该 Subagent"
+// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent"
 // in the language the app shows.
 //
 // Subagent 页出错：没写 description。
-func CfgAgentNoDescription() string { return In(i18n.Locale()).CfgAgentNoDescription() }
+func CfgAgentNoDescription(tool string) string { return In(i18n.Locale()).CfgAgentNoDescription(tool) }
 
-// CfgAgentNoDescription says "请填写适用场景（description），Claude 会据此决定是否交给该 Subagent"
+// CfgAgentNoDescription says "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent"
 // in the language of msgs.
 //
 // Subagent 页出错：没写 description。
-func (msgs Messages) CfgAgentNoDescription() string {
-	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", nil)
+func (msgs Messages) CfgAgentNoDescription(tool string) string {
+	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
 // CfgRuleEmpty says "规则不能为空"
@@ -4850,4 +4850,148 @@ func ErrAgyVersionUnknown(min string) string { return In(i18n.Locale()).ErrAgyVe
 // 握手时没报版本。min 是最低版本。
 func (msgs Messages) ErrAgyVersionUnknown(min string) string {
 	return Catalog.Format(msgs.locale, "errAgyVersionUnknown", map[string]any{"min": min})
+}
+
+// ErrAgyRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
+// in the language the app shows.
+//
+// 出错应答：添加 Antigravity 中转时名称不合规。
+func ErrAgyRelayName() string { return In(i18n.Locale()).ErrAgyRelayName() }
+
+// ErrAgyRelayName says "中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 …"
+// in the language of msgs.
+//
+// 出错应答：添加 Antigravity 中转时名称不合规。
+func (msgs Messages) ErrAgyRelayName() string {
+	return Catalog.Format(msgs.locale, "errAgyRelayName", nil)
+}
+
+// CfgHookNameEmpty says "钩子名称不能为空"
+// in the language the app shows.
+//
+// Antigravity 钩子配置出错：名称为空。
+func CfgHookNameEmpty() string { return In(i18n.Locale()).CfgHookNameEmpty() }
+
+// CfgHookNameEmpty says "钩子名称不能为空"
+// in the language of msgs.
+//
+// Antigravity 钩子配置出错：名称为空。
+func (msgs Messages) CfgHookNameEmpty() string {
+	return Catalog.Format(msgs.locale, "cfgHookNameEmpty", nil)
+}
+
+// CfgHookNotFound says "找不到钩子：{name}"
+// in the language the app shows.
+//
+// Antigravity 钩子配置出错：找不到指定钩子。
+func CfgHookNotFound(name string) string { return In(i18n.Locale()).CfgHookNotFound(name) }
+
+// CfgHookNotFound says "找不到钩子：{name}"
+// in the language of msgs.
+//
+// Antigravity 钩子配置出错：找不到指定钩子。
+func (msgs Messages) CfgHookNotFound(name string) string {
+	return Catalog.Format(msgs.locale, "cfgHookNotFound", map[string]any{"name": name})
+}
+
+// CfgHookNameCmdEmpty says "钩子名称和命令不能为空"
+// in the language the app shows.
+//
+// Antigravity 钩子配置出错：名称或命令为空。
+func CfgHookNameCmdEmpty() string { return In(i18n.Locale()).CfgHookNameCmdEmpty() }
+
+// CfgHookNameCmdEmpty says "钩子名称和命令不能为空"
+// in the language of msgs.
+//
+// Antigravity 钩子配置出错：名称或命令为空。
+func (msgs Messages) CfgHookNameCmdEmpty() string {
+	return Catalog.Format(msgs.locale, "cfgHookNameCmdEmpty", nil)
+}
+
+// CfgHookUnsupportedEvent says "不支持的钩子事件：{event}"
+// in the language the app shows.
+//
+// Antigravity 钩子配置出错：事件名不支持。
+func CfgHookUnsupportedEvent(event string) string {
+	return In(i18n.Locale()).CfgHookUnsupportedEvent(event)
+}
+
+// CfgHookUnsupportedEvent says "不支持的钩子事件：{event}"
+// in the language of msgs.
+//
+// Antigravity 钩子配置出错：事件名不支持。
+func (msgs Messages) CfgHookUnsupportedEvent(event string) string {
+	return Catalog.Format(msgs.locale, "cfgHookUnsupportedEvent", map[string]any{"event": event})
+}
+
+// CfgHookNoCwd says "未提供工作目录，无法写入项目级钩子"
+// in the language the app shows.
+//
+// Antigravity
+// 钩子配置出错：写项目级钩子但没有工作目录。
+func CfgHookNoCwd() string { return In(i18n.Locale()).CfgHookNoCwd() }
+
+// CfgHookNoCwd says "未提供工作目录，无法写入项目级钩子"
+// in the language of msgs.
+//
+// Antigravity
+// 钩子配置出错：写项目级钩子但没有工作目录。
+func (msgs Messages) CfgHookNoCwd() string {
+	return Catalog.Format(msgs.locale, "cfgHookNoCwd", nil)
+}
+
+// CfgHookPluginReadOnly says "插件钩子为只读，无法修改"
+// in the language the app shows.
+//
+// Antigravity 钩子配置出错：尝试修改插件钩子。
+func CfgHookPluginReadOnly() string { return In(i18n.Locale()).CfgHookPluginReadOnly() }
+
+// CfgHookPluginReadOnly says "插件钩子为只读，无法修改"
+// in the language of msgs.
+//
+// Antigravity 钩子配置出错：尝试修改插件钩子。
+func (msgs Messages) CfgHookPluginReadOnly() string {
+	return Catalog.Format(msgs.locale, "cfgHookPluginReadOnly", nil)
+}
+
+// CfgPluginNameEmpty says "插件名不能为空"
+// in the language the app shows.
+//
+// Antigravity 插件管理出错：插件名为空。
+func CfgPluginNameEmpty() string { return In(i18n.Locale()).CfgPluginNameEmpty() }
+
+// CfgPluginNameEmpty says "插件名不能为空"
+// in the language of msgs.
+//
+// Antigravity 插件管理出错：插件名为空。
+func (msgs Messages) CfgPluginNameEmpty() string {
+	return Catalog.Format(msgs.locale, "cfgPluginNameEmpty", nil)
+}
+
+// CfgPluginTargetEmpty says "插件安装目标不能为空"
+// in the language the app shows.
+//
+// Antigravity 插件管理出错：安装目标为空。
+func CfgPluginTargetEmpty() string { return In(i18n.Locale()).CfgPluginTargetEmpty() }
+
+// CfgPluginTargetEmpty says "插件安装目标不能为空"
+// in the language of msgs.
+//
+// Antigravity 插件管理出错：安装目标为空。
+func (msgs Messages) CfgPluginTargetEmpty() string {
+	return Catalog.Format(msgs.locale, "cfgPluginTargetEmpty", nil)
+}
+
+// CfgSidecarIDEmpty says "sidecar ID 不能为空"
+// in the language the app shows.
+//
+// Antigravity Sidecar 管理出错：ID 为空。
+func CfgSidecarIDEmpty() string { return In(i18n.Locale()).CfgSidecarIDEmpty() }
+
+// CfgSidecarIDEmpty says "sidecar ID 不能为空"
+// in the language of msgs.
+//
+// Antigravity Sidecar 管理出错：ID 为空。
+func (msgs Messages) CfgSidecarIDEmpty() string {
+	return Catalog.Format(msgs.locale, "cfgSidecarIDEmpty", nil)
 }

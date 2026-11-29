@@ -50,7 +50,7 @@ object Strings {
     fun chatEndSummaryActive(): String = catalog.say("chatEndSummaryActive")
 
     /**
-     * 「结束会停止对应的 Claude Code 进程。对话内容会保留，之后可从历史对话继续。」
+     * 「结束会停止对应的对话进程。对话内容会保留，之后可从历史对话继续。」
      *
      * 结束确认框的说明：对话闲着（侧栏里结束一个闲着的对话时）。
      */
@@ -2129,28 +2129,28 @@ object Strings {
     fun composerContextFullNoAuto(): String = catalog.say("composerContextFullNoAuto")
 
     /**
-     * 「自动压缩已关闭（受 Zeta 或 Claude Code 设置影响），接近上限时请手动压缩。」
+     * 「自动压缩已关闭（受 Zeta 或 Agent 设置影响），接近上限时请手动压缩。」
      *
      * 上下文一节的说明：关了自动压缩。
      */
     fun composerContextNoAuto(): String = catalog.say("composerContextNoAuto")
 
     /**
-     * 「上下文即将写满，Claude Code 即将自动压缩；你也可以立即手动压缩。」
+     * 「上下文即将写满，即将自动压缩；你也可以立即手动压缩。」
      *
      * 上下文一节的说明：快满了。
      */
     fun composerContextFull(): String = catalog.say("composerContextFull")
 
     /**
-     * 「当前为 Claude Code 估算值，下一轮后将以实测为准；接近上限时会自动压缩。」
+     * 「当前为估算值，下一轮后将以实测为准；接近上限时会自动压缩。」
      *
      * 上下文一节的说明：数是估的。
      */
     fun composerContextEstimated(): String = catalog.say("composerContextEstimated")
 
     /**
-     * 「按上一轮实测结果计算；接近上限时 Claude Code 会自动压缩。」
+     * 「按上一轮实测结果计算；接近上限时会自动压缩。」
      *
      * 上下文一节的说明：按上一轮实测。
      */
@@ -2752,7 +2752,7 @@ object Strings {
     fun tasksOutputTruncated(size: String): String = catalog.say("tasksOutputTruncated", mapOf("size" to size))
 
     /**
-     * 「Claude 在对话中放入后台运行的命令、监视器和子代理。它们运行在对应对话的 Claude Code 进程内：当对话因闲置被 Zeta 收起或进程结束时，未完成的任务会一并终止。已结束的任务最多保留最近 20 条。」
+     * 「对话中放入后台运行的命令、监视器和子代理。它们运行在对应对话的进程内：当对话因闲置被 Zeta 收起或进程结束时，未完成的任务会一并终止。已结束的任务最多保留最近 20 条。」
      *
      * 后台任务页任务列表下面的说明。
      */
@@ -2815,7 +2815,7 @@ object Strings {
     fun tasksNone(): String = catalog.say("tasksNone")
 
     /**
-     * 「Claude 通过 run_in_background 运行的命令、Monitor 和后台子代理会显示在这里」
+     * 「后台运行的命令、监视器、子代理和 Swarm 成员会显示在这里」
      *
      * 没有后台任务时的说明。
      */
@@ -2864,7 +2864,7 @@ object Strings {
     fun tasksStop(): String = catalog.say("tasksStop")
 
     /**
-     * 「子代理停止后，Claude 会收到通知并继续处理。」
+     * 「子代理停止后，主对话会收到通知并继续处理。」
      *
      * 停止子代理的确认框里，接在任务名下面一行的说明。
      */
@@ -3452,7 +3452,7 @@ object Strings {
     fun sidebarDeleteMany(count: Int): String = catalog.say("sidebarDeleteMany", mapOf("count" to count))
 
     /**
-     * 「会话记录以及 Claude Code 保存的工具结果、子代理记录等将被一并删除，且无法恢复。」
+     * 「会话记录以及保存的工具结果、子代理记录等将被一并删除，且无法恢复。」
      *
      * 多选删除的确认框说明。
      */
@@ -3480,7 +3480,7 @@ object Strings {
     fun sidebarEndManySummaryActive(): String = catalog.say("sidebarEndManySummaryActive")
 
     /**
-     * 「结束会停止对应的 Claude Code 进程。对话内容会保留，之后可从历史对话继续。」
+     * 「结束会停止对应的对话进程。对话内容会保留，之后可从历史对话继续。」
      *
      * 多选结束的确认框说明：都闲着。
      */
@@ -13728,7 +13728,7 @@ object Strings {
     fun diagStderrFooter(count: Int): String = catalog.say("diagStderrFooter", mapOf("count" to count))
 
     /**
-     * 「无法进入环境时，无法查看 Claude Code 的日志」
+     * 「无法进入环境时，无法查看对话进程的日志」
      *
      * Linux 环境不可用时「对话进程的错误输出」一组里的说明。
      */
@@ -15618,7 +15618,7 @@ object Strings {
     fun overlayResume(): String = catalog.say("overlayResume")
 
     /**
-     * 「交还给 Claude 继续」
+     * 「交还给助手继续」
      *
      * 悬浮胶囊的按钮（无障碍朗读）：结束接管，让 Claude 接着做。
      */
@@ -15646,7 +15646,7 @@ object Strings {
     fun overlayNewConversation(): String = catalog.say("overlayNewConversation")
 
     /**
-     * 「补充指令，Claude 会继续当前任务」
+     * 「补充指令，助手会继续当前任务」
      *
      * 悬浮胶囊里补充指令输入框的占位。
      */
@@ -17226,4 +17226,46 @@ object Strings {
      * MCP 登录视图的主按钮：交回粘贴的网址。
      */
     fun chatMcpLoginSubmit(): String = catalog.say("chatMcpLoginSubmit")
+
+    /**
+     * 「当前环境中的 Antigravity CLI 尚未登录账号」
+     *
+     * 新对话空白页：Antigravity CLI 还没登录时的说明。
+     */
+    fun chatNotSignedInAgy(): String = catalog.say("chatNotSignedInAgy")
+
+    /**
+     * 「登录 Antigravity 账号」
+     *
+     * 新对话空白页：去登录 Antigravity 账号的按钮。
+     */
+    fun chatSignInAgy(): String = catalog.say("chatSignInAgy")
+
+    /**
+     * 「Antigravity 正在工作，可继续发送消息」
+     *
+     * 输入框占位：Antigravity 正在回答时。
+     */
+    fun composerHintBusyAgy(): String = catalog.say("composerHintBusyAgy")
+
+    /**
+     * 「拒绝并告诉 Antigravity」
+     *
+     * 权限对话框的按钮：拒绝并把输入的意见发给 Antigravity。
+     */
+    fun composerDenyAndTellAgy(): String = catalog.say("composerDenyAndTellAgy")
+
+    /**
+     * 「暂不回答，先和 Antigravity 讨论这些问题」
+     *
+     * 提问对话框的链接：跳过作答先和 Antigravity 讨论。
+     */
+    fun composerQuestionClarifyAgy(): String = catalog.say("composerQuestionClarifyAgy")
+
+    /**
+     * 「agy update 执行出错」
+     *
+     * 更新 Antigravity CLI 失败且没有输出时的兜底原因。
+     */
+    fun settingsAgyUpdateError(): String = catalog.say("settingsAgyUpdateError")
 }

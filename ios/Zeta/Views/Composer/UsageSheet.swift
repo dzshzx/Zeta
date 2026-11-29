@@ -78,7 +78,7 @@ struct UsageSheet: View {
         } else if critical {
             notes.append(String(localized: "上下文接近上限，即将自动压缩。"))
         } else if usage.contextEstimated {
-            notes.append(String(localized: "此数据为 Claude Code 估算值，将在下一轮后更新为实测值。"))
+            notes.append(String(localized: "此数据为估算值，将在下一轮后更新为实测值。"))
         } else {
             notes.append(String(localized: "此数据为上一轮实测值。"))
         }

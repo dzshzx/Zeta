@@ -71,7 +71,7 @@ internal object AlertNotice {
                     detail = (prompt as ElicitationRequest).message.clipChars(DETAIL_CHARS, "…"),
                     replies = emptyList(),
                 )
-        if (request.toolName == ASK) {
+        if (request.questions.isNotEmpty()) {
             val question = request.questions.singleOrNull()?.question?.takeIf { it.isNotBlank() }
             return WaitingNotice(
                 text = question?.let { Strings.coreStepWithDetail(step, it) } ?: step,
@@ -82,7 +82,7 @@ internal object AlertNotice {
         }
         val presentation = presentTool(request.toolName, request.input)
         // 退出计划模式时细节是整份计划，提醒上只说要你看计划
-        val detail = if (request.toolName == PLAN) "" else presentation.detail
+        val detail = if (request.isPlan) "" else presentation.detail
         return WaitingNotice(
             text = Strings.coreStepWithDetail(step, presentation.title),
             subject = presentation.title,
@@ -101,9 +101,9 @@ internal object AlertNotice {
      */
     fun replies(prompt: UserPrompt): List<AlertReply> {
         val request = prompt as? PermissionRequest ?: return emptyList()
-        return when (request.toolName) {
-            PLAN -> emptyList()
-            ASK -> {
+        return when {
+            request.isPlan -> emptyList()
+            request.questions.isNotEmpty() -> {
                 val question = request.questions.singleOrNull()
                 if (
                     question == null ||
@@ -132,7 +132,4 @@ internal object AlertNotice {
                     emptyMap(),
                 )
         }
-
-    private const val ASK = "AskUserQuestion"
-    private const val PLAN = "ExitPlanMode"
 }

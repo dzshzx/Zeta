@@ -603,8 +603,29 @@ func Delete(agyDir, id string) (hadBrain bool, err error) {
 		}
 	}
 	deleteSQLiteSummary(agyDir, id)
+	for _, childID := range childSessionIDs(agyDir, id) {
+		_, _ = Delete(agyDir, childID)
+	}
 	invalidateDBCache(agyDir)
 	return hadBrain, nil
+}
+
+func childSessionIDs(agyDir, parentID string) []string {
+	rows := querySQLiteSummaries(filepath.Join(agyDir, "conversation_summaries.db"))
+	var children []string
+	for id, row := range rows {
+		if row.ParentID == parentID && id != parentID {
+			children = append(children, id)
+		}
+	}
+	return children
+}
+
+// IsSubagentSession 报告 id 是否是某个父会话的子代理会话。
+func IsSubagentSession(agyDir, id string) bool {
+	rows := querySQLiteSummaries(filepath.Join(agyDir, "conversation_summaries.db"))
+	row, ok := rows[id]
+	return ok && row.ParentID != ""
 }
 
 func deleteSQLiteSummary(agyDir, id string) {

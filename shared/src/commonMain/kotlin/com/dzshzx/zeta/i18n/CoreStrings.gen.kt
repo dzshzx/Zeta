@@ -1359,11 +1359,11 @@ object CoreStrings {
     fun cfgZipSkillNotUTF8(): String = catalog.say("cfgZipSkillNotUTF8")
 
     /**
-     * 「SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），Claude 无法判断何时使用该 Skill」
+     * 「SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} 无法判断何时使用该 Skill」
      *
      * 导入 Skill 出错：SKILL.md 没有 description。
      */
-    fun cfgZipNoDescription(): String = catalog.say("cfgZipNoDescription")
+    fun cfgZipNoDescription(tool: String): String = catalog.say("cfgZipNoDescription", mapOf("tool" to tool))
 
     /**
      * 「无法识别 Skill 名称：请在 SKILL.md 中填写 name（仅限小写字母、数字和连字符）」
@@ -1380,11 +1380,11 @@ object CoreStrings {
     fun cfgWriteFailedSpace(): String = catalog.say("cfgWriteFailedSpace")
 
     /**
-     * 「settings.json 中的 permissions 不是对象，请先在终端中修复」
+     * 「{path} 中的 permissions 不是对象，请先在终端中修复」
      *
      * 工具权限页出错：settings.json 的 permissions 不对。
      */
-    fun cfgPermissionsInvalid(): String = catalog.say("cfgPermissionsInvalid")
+    fun cfgPermissionsInvalid(path: String): String = catalog.say("cfgPermissionsInvalid", mapOf("path" to path))
 
     /**
      * 「该规则已被修改（可能由 Claude 或在终端中修改），已重新读取」
@@ -1506,11 +1506,11 @@ object CoreStrings {
     fun cfgCantDelete(): String = catalog.say("cfgCantDelete")
 
     /**
-     * 「~/.claude/settings.json 不是有效的 JSON，请先在终端中修复」
+     * 「{path} 不是有效的 JSON，请先在终端中修复」
      *
      * 配置页出错：settings.json 坏了。
      */
-    fun cfgSettingsInvalid(): String = catalog.say("cfgSettingsInvalid")
+    fun cfgSettingsInvalid(path: String): String = catalog.say("cfgSettingsInvalid", mapOf("path" to path))
 
     /**
      * 「settings.json 正在被持续修改，请稍后再试」
@@ -1527,11 +1527,11 @@ object CoreStrings {
     fun cfgAgentNotEditable(): String = catalog.say("cfgAgentNotEditable")
 
     /**
-     * 「该 Subagent 在编辑期间已被修改（可能由 Claude 修改）。请返回列表重新打开后再编辑。」
+     * 「该 Subagent 在编辑期间已被修改（可能由 {tool} 修改）。请返回列表重新打开后再编辑。」
      *
      * Subagent 页出错：编辑期间被改过。
      */
-    fun cfgAgentChanged(): String = catalog.say("cfgAgentChanged")
+    fun cfgAgentChanged(tool: String): String = catalog.say("cfgAgentChanged", mapOf("tool" to tool))
 
     /**
      * 「无法创建或删除目录」
@@ -1779,11 +1779,11 @@ object CoreStrings {
     fun cfgAgentBadName(): String = catalog.say("cfgAgentBadName")
 
     /**
-     * 「请填写适用场景（description），Claude 会据此决定是否交给该 Subagent」
+     * 「请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent」
      *
      * Subagent 页出错：没写 description。
      */
-    fun cfgAgentNoDescription(): String = catalog.say("cfgAgentNoDescription")
+    fun cfgAgentNoDescription(tool: String): String = catalog.say("cfgAgentNoDescription", mapOf("tool" to tool))
 
     /**
      * 「规则不能为空」
@@ -2295,4 +2295,74 @@ object CoreStrings {
      * 起 Antigravity 对话或探测模型清单时出错：agy 握手时没报版本。min 是最低版本。
      */
     fun errAgyVersionUnknown(min: String): String = catalog.say("errAgyVersionUnknown", mapOf("min" to min))
+
+    /**
+     * 「中转名称只能包含小写字母、数字和连字符，需以字母或数字开头，最长 32 个字符，且不能为 agy」
+     *
+     * 出错应答：添加 Antigravity 中转时名称不合规。
+     */
+    fun errAgyRelayName(): String = catalog.say("errAgyRelayName")
+
+    /**
+     * 「钩子名称不能为空」
+     *
+     * Antigravity 钩子配置出错：名称为空。
+     */
+    fun cfgHookNameEmpty(): String = catalog.say("cfgHookNameEmpty")
+
+    /**
+     * 「找不到钩子：{name}」
+     *
+     * Antigravity 钩子配置出错：找不到指定钩子。
+     */
+    fun cfgHookNotFound(name: String): String = catalog.say("cfgHookNotFound", mapOf("name" to name))
+
+    /**
+     * 「钩子名称和命令不能为空」
+     *
+     * Antigravity 钩子配置出错：名称或命令为空。
+     */
+    fun cfgHookNameCmdEmpty(): String = catalog.say("cfgHookNameCmdEmpty")
+
+    /**
+     * 「不支持的钩子事件：{event}」
+     *
+     * Antigravity 钩子配置出错：事件名不支持。
+     */
+    fun cfgHookUnsupportedEvent(event: String): String = catalog.say("cfgHookUnsupportedEvent", mapOf("event" to event))
+
+    /**
+     * 「未提供工作目录，无法写入项目级钩子」
+     *
+     * Antigravity 钩子配置出错：写项目级钩子但没有工作目录。
+     */
+    fun cfgHookNoCwd(): String = catalog.say("cfgHookNoCwd")
+
+    /**
+     * 「插件钩子为只读，无法修改」
+     *
+     * Antigravity 钩子配置出错：尝试修改插件钩子。
+     */
+    fun cfgHookPluginReadOnly(): String = catalog.say("cfgHookPluginReadOnly")
+
+    /**
+     * 「插件名不能为空」
+     *
+     * Antigravity 插件管理出错：插件名为空。
+     */
+    fun cfgPluginNameEmpty(): String = catalog.say("cfgPluginNameEmpty")
+
+    /**
+     * 「插件安装目标不能为空」
+     *
+     * Antigravity 插件管理出错：安装目标为空。
+     */
+    fun cfgPluginTargetEmpty(): String = catalog.say("cfgPluginTargetEmpty")
+
+    /**
+     * 「sidecar ID 不能为空」
+     *
+     * Antigravity Sidecar 管理出错：ID 为空。
+     */
+    fun cfgSidecarIDEmpty(): String = catalog.say("cfgSidecarIDEmpty")
 }

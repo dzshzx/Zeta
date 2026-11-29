@@ -96,10 +96,10 @@ private struct SessionOpsDialogs: ViewModifier {
 
     private var confirmMessage: String {
         switch ops.kind {
-        case .delete: String(localized: "将一并删除会话记录及 Claude Code 保存的相关数据，且无法恢复。进行中的对话无法删除。")
+        case .delete: String(localized: "将一并删除会话记录及对话工具保存的相关数据，且无法恢复。进行中的对话无法删除。")
         case .end: ops.targets.contains(where: \.external)
-            ? String(localized: "结束 Claude Code 进程，保留对话内容并在下次发送消息时恢复。其他位置运行的会话也会被一并结束，无论其是否空闲。")
-            : String(localized: "结束 Claude Code 进程，保留对话内容并在下次发送消息时恢复。")
+            ? String(localized: "结束对话进程，保留对话内容并在下次发送消息时恢复。其他位置运行的会话也会被一并结束，无论其是否空闲。")
+            : String(localized: "结束对话进程，保留对话内容并在下次发送消息时恢复。")
         case nil: ""
         }
     }

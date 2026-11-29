@@ -79,7 +79,7 @@ private struct ToolPrompt: View {
             }
             .font(.footnote)
         }
-        TextField("拒绝时可向 Claude 说明替代方案", text: $feedback, axis: .vertical)
+        TextField("拒绝时可说明替代方案", text: $feedback, axis: .vertical)
             .lineLimit(1...4)
             .textFieldStyle(.roundedBorder)
         HStack {
@@ -111,7 +111,7 @@ private struct PlanPrompt: View {
                 .font(.footnote)
         }
         .frame(maxHeight: 240)
-        TextField("拒绝时可向 Claude 说明修改意见", text: $feedback, axis: .vertical)
+        TextField("拒绝时可说明修改意见", text: $feedback, axis: .vertical)
             .lineLimit(1...4)
             .textFieldStyle(.roundedBorder)
         HStack {

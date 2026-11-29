@@ -92,6 +92,8 @@ type rawStep struct {
 	InputTokens     int64     `json:"input_tokens"`
 	CacheReadTokens int64     `json:"cache_read_tokens"`
 	OutputTokens    int64     `json:"output_tokens"`
+	ThoughtTokens   int64     `json:"thought_tokens"`
+	ToolCallID      string    `json:"tool_call_id"`
 	ToolCalls       []rawTool `json:"tool_calls"`
 	TruncatedFields []string  `json:"truncated_fields"`
 }
@@ -264,8 +266,7 @@ func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if st.Source != "MODEL" || len(tb.pendingCalls) == 0 {
 		return
 	}
-	callID := tb.pendingCalls[0]
-	tb.pendingCalls = tb.pendingCalls[1:]
+	callID := tb.popPendingCall(st.ToolCallID)
 	output := st.Output
 	if len(st.TruncatedFields) > 0 {
 		if full, ok := tb.fullOutputs[st.StepIndex]; ok {
@@ -273,6 +274,20 @@ func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 		}
 	}
 	tb.tl.add(genericToolResultEvent(callID, st.Status, output), owner)
+}
+
+func (tb *timelineBuilder) popPendingCall(wantID string) string {
+	if wantID != "" {
+		for i, id := range tb.pendingCalls {
+			if id == wantID {
+				tb.pendingCalls = append(tb.pendingCalls[:i], tb.pendingCalls[i+1:]...)
+				return id
+			}
+		}
+	}
+	callID := tb.pendingCalls[0]
+	tb.pendingCalls = tb.pendingCalls[1:]
+	return callID
 }
 
 func (t *Timeline) add(ev map[string]any, owner any) {
@@ -328,8 +343,9 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 		callID := toolCallID(st.StepIndex, i, tc)
 		ids = append(ids, callID)
 		decoded := DecodeToolArgs(tc.Args)
+		name := normalizeHistoryToolName(tc.Name, decoded)
 		clipped, wasClipped := clipMap(decoded)
-		block := map[string]any{"type": "tool_use", "id": callID, "name": tc.Name, "input": clipped}
+		block := map[string]any{"type": "tool_use", "id": callID, "name": name, "input": clipped}
 		if wasClipped {
 			block["clipped"] = true
 		}
@@ -350,14 +366,32 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 	return map[string]any{"type": "assistant", "message": msg}, ids
 }
 
+func normalizeHistoryToolName(name string, args map[string]any) string {
+	if name == "call_mcp_tool" {
+		srv, _ := args["ServerName"].(string)
+		tl, _ := args["ToolName"].(string)
+		if srv != "" && tl != "" {
+			return "mcp__" + srv + "__" + tl
+		}
+	}
+	if strings.HasPrefix(name, "mcp_phone_") {
+		return "mcp__phone__" + strings.TrimPrefix(name, "mcp_phone_")
+	}
+	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
+		return "mcp__phone__" + rest
+	}
+	return name
+}
+
 func stepUsage(st rawStep) map[string]any {
-	if st.InputTokens <= 0 && st.OutputTokens <= 0 && st.CacheReadTokens <= 0 {
+	outTok := st.OutputTokens + st.ThoughtTokens
+	if st.InputTokens <= 0 && outTok <= 0 && st.CacheReadTokens <= 0 {
 		return nil
 	}
 	inTok := max(int64(0), st.InputTokens-st.CacheReadTokens)
 	return map[string]any{
 		"input_tokens":                inTok,
-		"output_tokens":               st.OutputTokens,
+		"output_tokens":               outTok,
 		"cache_read_input_tokens":     st.CacheReadTokens,
 		"cache_creation_input_tokens": int64(0),
 	}

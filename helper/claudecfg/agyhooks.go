@@ -2,12 +2,13 @@ package claudecfg
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // AgyHookEvents 是 Antigravity hooks.json 支持的生命周期事件顺序。
@@ -125,12 +126,12 @@ func (s *Store) SetHookEnabled(cwd, scope, name string, enabled bool) (AgyHooksV
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return AgyHooksView{}, errors.New("钩子名称不能为空")
+		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
 	}
 	err = mutateJSONMap(path, func(m map[string]any) error {
 		entry := subMap(m, name)
 		if entry == nil {
-			return errors.New("找不到钩子：" + name)
+			return locales.Err("cfgHookNotFound", "name", name)
 		}
 		entry["enabled"] = enabled
 		return nil
@@ -151,10 +152,10 @@ func (s *Store) SaveHook(cwd string, draft AgyHookDraft) (AgyHooksView, error) {
 	event := strings.TrimSpace(draft.Event)
 	cmd := strings.TrimSpace(draft.Command)
 	if name == "" || cmd == "" {
-		return AgyHooksView{}, errors.New("钩子名称和命令不能为空")
+		return AgyHooksView{}, locales.Err("cfgHookNameCmdEmpty")
 	}
 	if !slices.Contains(AgyHookEvents, event) {
-		return AgyHooksView{}, errors.New("不支持的钩子事件：" + event)
+		return AgyHooksView{}, locales.Err("cfgHookUnsupportedEvent", "event", event)
 	}
 	err = mutateJSONMap(path, func(m map[string]any) error {
 		if orig := strings.TrimSpace(draft.OriginalName); orig != "" && orig != name {
@@ -177,7 +178,7 @@ func (s *Store) DeleteHook(cwd, scope, name string) (AgyHooksView, error) {
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return AgyHooksView{}, errors.New("钩子名称不能为空")
+		return AgyHooksView{}, locales.Err("cfgHookNameEmpty")
 	}
 	err = mutateJSONMap(path, func(m map[string]any) error {
 		delete(m, name)
@@ -196,11 +197,11 @@ func (s *Store) writableHooksPath(cwd, scope string) (string, error) {
 	case "project":
 		p := agyProjectHooksPath(cwd)
 		if p == "" {
-			return "", errors.New("未提供工作目录，无法写入项目级钩子")
+			return "", locales.Err("cfgHookNoCwd")
 		}
 		return p, nil
 	default:
-		return "", errors.New("插件钩子为只读，无法修改")
+		return "", locales.Err("cfgHookPluginReadOnly")
 	}
 }
 

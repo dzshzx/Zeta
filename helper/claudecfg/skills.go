@@ -166,7 +166,7 @@ type SkillImport struct {
 // ImportSkill 从 ZIP 装一个 Skill：查过包、挑出 SKILL.md 那一层，先解到 ~/.claude 下的临时目录，再整个换上去。
 // fileName 是 ZIP 的文件名（认不出名字时用它）；replace 为 true 时替换同名的。
 func (s *Store) ImportSkill(fileName string, zipData []byte, replace bool) (SkillImport, error) {
-	pkg, err := openSkillZip(zipData, fileName)
+	pkg, err := openSkillZipFor(zipData, fileName, s.toolDisplayName())
 	if err != nil {
 		return SkillImport{}, err
 	}

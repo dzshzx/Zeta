@@ -5,10 +5,11 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"os/exec"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // AgyPlugin 是 `agy plugin list --json` 返回的一条插件摘要。
@@ -57,7 +58,7 @@ func (s *Store) ListPlugins(ctx context.Context) ([]AgyPlugin, error) {
 func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool) ([]AgyPlugin, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, errors.New("插件名不能为空")
+		return nil, locales.Err("cfgPluginNameEmpty")
 	}
 	verb := "disable"
 	if enabled {
@@ -73,7 +74,7 @@ func (s *Store) SetPluginEnabled(ctx context.Context, name string, enabled bool)
 func (s *Store) InstallPlugin(ctx context.Context, target string) ([]AgyPlugin, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
-		return nil, errors.New("插件安装目标不能为空")
+		return nil, locales.Err("cfgPluginTargetEmpty")
 	}
 	if _, err := runAgyPluginCmd(ctx, s.Home(), "install", target); err != nil {
 		return nil, err
@@ -85,7 +86,7 @@ func (s *Store) InstallPlugin(ctx context.Context, target string) ([]AgyPlugin, 
 func (s *Store) UninstallPlugin(ctx context.Context, name string) ([]AgyPlugin, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return nil, errors.New("插件名不能为空")
+		return nil, locales.Err("cfgPluginNameEmpty")
 	}
 	if _, err := runAgyPluginCmd(ctx, s.Home(), "uninstall", name); err != nil {
 		return nil, err

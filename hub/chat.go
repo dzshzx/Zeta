@@ -100,7 +100,7 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 		return
 	}
 	h.open(&Chat{Backend: s.Backend, Session: s},
-		chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(s.Backend)}, false)
+		chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(s.Backend, s.Harness)}, false)
 }
 
 // NewChat 在 Backend 那台设备上开一个新对话（只列一台时是侧栏列着的那台，列着全部设备时是上次选的那台，见 NewChatOn），
@@ -134,7 +134,7 @@ func (h *Hub) NewChatIn(cwd string) {
 	}
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
 	h.open(&Chat{Backend: x.ID, Session: hostlink.Session{Cwd: cwd, Backend: x.ID, Harness: harness}},
-		chat.Spec{Cwd: cwd, Harness: harness, Options: h.options(x.ID)}, true)
+		chat.Spec{Cwd: cwd, Harness: harness, Options: h.options(x.ID, harness)}, true)
 }
 
 // open 换成对话 c：关掉原来的，在后台连设备、打开，结果回主线程填进 c。checkCwd 时先看工作目录进不进得去。
@@ -368,8 +368,8 @@ func (h *Hub) reopen(c *Chat) {
 	}
 	h.chat = nil // 原来的连接已经关了，不再发 conv.close
 	if s.ID == "" {
-		h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Cwd: s.Cwd, Harness: s.Harness, Options: h.options(c.Backend)}, true)
+		h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Cwd: s.Cwd, Harness: s.Harness, Options: h.options(c.Backend, s.Harness)}, true)
 		return
 	}
-	h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(c.Backend)}, false)
+	h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(c.Backend, s.Harness)}, false)
 }

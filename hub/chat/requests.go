@@ -106,6 +106,9 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.mu.Lock()
 	c.spec.Harness = h
 	c.spec.Choices.Harness = &h
+	c.spec.Choices.Model = nil
+	c.spec.Choices.Effort = nil
+	c.spec.Choices.Mode = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
 	}
@@ -117,16 +120,27 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 
 // SetAgent 设新对话（两种工具都行）的 `--agent` 启动项。
 func (c *Conversation) SetAgent(ctx context.Context, agent string) error {
+	a := strings.TrimSpace(agent)
+	c.mu.Lock()
+	c.spec.Agent = &a
+	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetAgent(ctx, agent) })
 }
 
 // SetExtraDirs 设新对话（两种工具都行）的 `--add-dir` 附加目录清单。
 func (c *Conversation) SetExtraDirs(ctx context.Context, dirs []string) error {
+	cloned := slices.Clone(dirs)
+	c.mu.Lock()
+	c.spec.ExtraDirs = &cloned
+	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetExtraDirs(ctx, dirs) })
 }
 
 // SetSandbox 设新 Antigravity 对话的 `--sandbox` 终端沙箱开关。
 func (c *Conversation) SetSandbox(ctx context.Context, sandbox bool) error {
+	c.mu.Lock()
+	c.spec.Sandbox = &sandbox
+	c.mu.Unlock()
 	return c.do(func(v coreapi.Conv) error { return v.SetSandbox(ctx, sandbox) })
 }
 

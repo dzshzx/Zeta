@@ -15,7 +15,7 @@ struct AgentsView: View {
                 } else if list.isEmpty {
                     TitledRow(
                         title: String(localized: "暂无自定义 Subagent"),
-                        summary: String(localized: "可让 Claude 生成，或点击右上角“新建”"))
+                        summary: String(localized: "可让 \(Harness.name(calls.harness)) 生成，或点击右上角“新建”"))
                 }
                 ForEach(list, id: \.file) { agent in
                     NavigationLink {
@@ -209,7 +209,7 @@ struct AgentEditView: View {
             } header: {
                 Text("适用场景")
             } footer: {
-                Text("Claude 根据此说明决定是否委派任务，请明确描述其擅长领域。")
+                Text("\(Harness.name(calls.harness)) 根据此说明决定是否委派任务，请明确描述其擅长领域。")
             }
             Section {
                 Picker("模型", selection: $draft.model) {

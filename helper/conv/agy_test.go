@@ -143,7 +143,7 @@ func TestAgyLaunchArgsAndNoClaudeHints(t *testing.T) {
 		}
 	}
 	joined := strings.Join(st.Args, "\n")
-	if strings.Contains(joined, "downscaled copy") || !strings.Contains(joined, "遵守规范") || !strings.Contains(joined, "额外提示") {
+	if strings.Contains(joined, "Read tool") || !strings.Contains(joined, "read_file") || !strings.Contains(joined, "遵守规范") || !strings.Contains(joined, "额外提示") {
 		t.Fatalf("系统提示拼接不对：%s", joined)
 	}
 }

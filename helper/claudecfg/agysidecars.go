@@ -2,11 +2,12 @@ package claudecfg
 
 import (
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // AgySidecar 描述一个 Antigravity 后台 Sidecar 服务及其启用状态。
@@ -54,7 +55,7 @@ func (s *Store) ListSidecars() ([]AgySidecar, error) {
 func (s *Store) SetSidecarEnabled(id string, enabled bool, projectID *string) ([]AgySidecar, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
-		return nil, errors.New("sidecar ID 不能为空")
+		return nil, locales.Err("cfgSidecarIDEmpty")
 	}
 	err := mutateJSONMap(agyGlobalConfigPath(s.home), func(cfg map[string]any) error {
 		sidecars := ensureSubMap(cfg, "sidecars")
