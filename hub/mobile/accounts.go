@@ -38,6 +38,8 @@ type Accounts struct {
 	QuotaSnapshot   *coreapi.QuotaSnapshot `json:"quota_snapshot,omitempty"`
 	QuotaRefreshing bool                   `json:"quota_refreshing,omitempty"`
 	QuotaError      string                 `json:"quota_error,omitempty"`
+	// Reading：账号还在重读（accounts.open、accounts.refresh 发出的），读完时变回假；要等重读完的界面（Android）看它。
+	Reading bool `json:"reading,omitempty"`
 	// CurrentAccount 在当前登录尚未存档（Unsaved 为真）时携带在用登录的详情。
 	CurrentAccount *AccountRow `json:"current_account,omitempty"`
 	// Draft 是正在添加或编辑的中转，没有时为 null。
@@ -334,7 +336,7 @@ func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts {
 	svc, q := r.AccountsFor(h), r.QuotaFor(h)
 	out := Accounts{Accounts: []AccountRow{}, Relays: []coreapi.Relay{}, Working: svc.Working(),
-		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now)}
+		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now), Reading: svc.Reading()}
 	if st, loaded := svc.State(); loaded {
 		out.Loaded, out.Blocker = true, st.Blocker
 		out.Unsaved = st.Current != nil && st.Current.Name == ""

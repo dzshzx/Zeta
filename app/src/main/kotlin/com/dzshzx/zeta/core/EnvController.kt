@@ -218,19 +218,13 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         }
     }
 
-    private fun readClaudeAccount(config: LinuxEnvConfig): AccountStatus? {
-        val listing = runCatching { requestAccountState(Harnesses.CLAUDE) }.getOrDefault { null }
-        val result =
-            runCatching { LinuxEnv.run(config, "exec claude auth status", timeoutMs = 60_000) }
-                .getOrNull() ?: return null
-        val o =
-            runCatching { json.parseToJsonElement(result.stdout) as? JsonObject }.getOrNull()
-                ?: return null
-        val listed = runCatching { listing() }.getOrNull()
-        val status = AccountStatus.fromAuthStatus(o, listed?.current)
-        val relay = if (!status.loggedIn) listed?.relay else null
-        return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
-    }
+    private fun readClaudeAccount(config: LinuxEnvConfig): AccountStatus? =
+        claudeAccountOf(
+            request = { requestAccountState(Harnesses.CLAUDE) },
+            authStatus = {
+                LinuxEnv.run(config, "exec claude auth status", timeoutMs = 60_000).stdout
+            },
+        )
 
     private fun readAgyAccount(): AccountStatus? {
         val state = runCatching { requestAccountState(Harnesses.AGY)() }.getOrNull() ?: return null
@@ -456,10 +450,29 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         hub.renewBlank()
     }
 
-    private companion object {
-        val json = Json {
+    internal companion object {
+        private val json = Json {
             ignoreUnknownKeys = true
             isLenient = true
+        }
+
+        /**
+         * 本机 Claude 账号：两段同时进行，先请中枢重读账号（[request] 发出请求，返回等它答的函数），接着跑 `claude auth
+         * status`（[authStatus]，答它的标准输出），最后才等中枢答，总共等两段里较长的那段。 中枢读到的在用账号给套餐名，没登录时看中枢说的在用中转。
+         */
+        fun claudeAccountOf(
+            request: () -> () -> AccountsState?,
+            authStatus: () -> String,
+        ): AccountStatus? {
+            val listing = runCatching(request).getOrDefault { null }
+            val out = runCatching(authStatus).getOrNull() ?: return null
+            val o =
+                runCatching { json.parseToJsonElement(out) as? JsonObject }.getOrNull()
+                    ?: return null
+            val listed = runCatching { listing() }.getOrNull()
+            val status = AccountStatus.fromAuthStatus(o, listed?.current)
+            val relay = if (!status.loggedIn) listed?.relay else null
+            return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
         }
     }
 }

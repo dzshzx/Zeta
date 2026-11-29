@@ -3,6 +3,10 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.shots.Fixtures
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -86,5 +90,41 @@ class EnvControllerTest {
         environment.dismissMaintenance()
         assertNull(environment.maintenance)
         assertTrue(environment.canSwitchEnvironment)
+    }
+
+    /**
+     * 读 Claude 账号的两段同时进行：中枢的重读要等 `claude auth status` 跑起来才答，`claude auth status` 要等中枢读完才答，
+     * 两段都在同时等对方，所以只有同时进行才读得出来（先后做时等不到，这里各等 10 秒后报错）；总共等的是两段里较长的那段。
+     */
+    @Test
+    fun claudeAccountReadsHubAndAuthStatusAtTheSameTime() {
+        val authRunning = CountDownLatch(1)
+        val hubDone = CountDownLatch(1)
+        val account = ClaudeAccount("alpha", "alpha@example.com", "", "", "max", null, "Max 20x")
+        val status =
+            EnvController.claudeAccountOf(
+                request = {
+                    val read = AtomicReference<AccountsState?>()
+                    thread {
+                        if (authRunning.await(10, TimeUnit.SECONDS)) {
+                            read.set(AccountsState(current = account, all = listOf(account)))
+                        }
+                        hubDone.countDown()
+                    }
+                    val answer: () -> AccountsState? = {
+                        hubDone.await(10, TimeUnit.SECONDS)
+                        read.get()
+                    }
+                    answer
+                },
+                authStatus = {
+                    authRunning.countDown()
+                    check(hubDone.await(10, TimeUnit.SECONDS)) {
+                        "中枢的重读没有和 claude auth status 同时进行"
+                    }
+                    """{"loggedIn":true,"email":"alpha@example.com","subscriptionType":"max"}"""
+                },
+            )
+        assertEquals(AccountStatus(true, "alpha@example.com", "Max 20x"), status)
     }
 }

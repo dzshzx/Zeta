@@ -154,3 +154,29 @@ func TestRelayDraft(t *testing.T) {
 	call[map[string]bool](t, c, "relay.close", nil)
 	failed(t, c, "relay.save", map[string]string{"id": id})
 }
+
+// accounts.open 发出的重读答回来之前 accounts 的 reading 为真，答回来后为假、账号已是读到的（Android 等它判断读完）。
+func TestAccountsReadingUntilListAnswered(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	f := &fakeAccounts{current: "a"}
+	release := make(chan struct{})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(call hubtest.Call) (json.RawMessage, error) {
+			if call.Method == "accounts.list" {
+				<-release
+			}
+			return f.answer(call)
+		})
+	}
+	id := addBareDevice(t, c)
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); !v.Reading || v.Loaded {
+		t.Fatalf("重读还没答回来时 %+v", v)
+	}
+	close(release)
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).Accounts.Reading() })
+	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Reading || !v.Loaded || len(v.Accounts) != 2 {
+		t.Fatalf("重读答回来后 %+v", v)
+	}
+}
