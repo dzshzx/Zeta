@@ -147,7 +147,7 @@ func newServe() *fakeServe {
 	}}
 }
 
-// program 是假的 claude-switch：Install 只是记下装过。
+// program 是假的 claude-switch：Install 只是记下装过（installs 拿着 serve.mu 改，几次重读可以同时装）。
 type program struct {
 	serve    *fakeServe
 	installs int
@@ -156,8 +156,8 @@ type program struct {
 func (p *program) Path() string { return "bin/claude-switch-1" }
 
 func (p *program) Install(context.Context) error {
-	p.installs++
 	p.serve.mu.Lock()
+	p.installs++
 	p.serve.installed = true
 	p.serve.mu.Unlock()
 	return nil
