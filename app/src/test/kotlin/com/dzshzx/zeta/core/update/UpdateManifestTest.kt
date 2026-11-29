@@ -61,16 +61,16 @@ class UpdateManifestTest {
     fun badFieldsAreNamed() {
         assertEquals("更新清单格式错误：不是 JSON 对象", reason("<html>captive portal</html>"))
         assertEquals("更新清单格式错误：不是 JSON 对象", reason("[1, 2]"))
-        assertTrue(reason(json(versionCode = "\"905\"")).contains("versionCode"))
-        assertTrue(reason(json(versionCode = "0")).contains("versionCode"))
-        assertTrue(reason(json(versionCode = "9999999999")).contains("versionCode"))
-        assertTrue(reason(json(sha256 = "\"" + "AB".repeat(32) + "\"")).contains("sha256"))
-        assertTrue(reason(json(sha256 = "\"abc\"")).contains("sha256"))
-        assertTrue(reason(json(size = "0")).contains("size"))
-        assertTrue(reason(json(size = "-1")).contains("size"))
+        assertTrue(reason(json(versionCode = "\"905\"")).contains("版本号"))
+        assertTrue(reason(json(versionCode = "0")).contains("版本号"))
+        assertTrue(reason(json(versionCode = "9999999999")).contains("版本号"))
+        assertTrue(reason(json(sha256 = "\"" + "AB".repeat(32) + "\"")).contains("SHA-256"))
+        assertTrue(reason(json(sha256 = "\"abc\"")).contains("SHA-256"))
+        assertTrue(reason(json(size = "0")).contains("文件大小"))
+        assertTrue(reason(json(size = "-1")).contains("文件大小"))
         // 文件名会拼进本地路径，带目录的不收
-        assertTrue(reason(json(apk = "\"../Zeta.apk\"")).contains("apk"))
-        assertTrue(reason(json(apk = "\"Zeta.zip\"")).contains("apk"))
+        assertTrue(reason(json(apk = "\"../Zeta.apk\"")).contains(".apk"))
+        assertTrue(reason(json(apk = "\"Zeta.zip\"")).contains(".apk"))
     }
 
     /** 清单里多了桌面版的四项（windows/internal/update 读）：手机读到的照旧，那几项坏了也不影响手机。 */

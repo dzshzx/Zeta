@@ -159,7 +159,7 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 | `config.skills.setEnabled` | `name`、`title`、`enabled` | 写 skillOverrides |
 | `config.skills.delete` | `name` | |
 | `config.agents.list` | | `[{file, name, description, model, tools, prompt, extraKeys, sha}]`（`tools` 为 null 是全部工具） |
-| `config.agents.save` | `original`（编辑时是读到的那一项，新建为 null）、`draft`（`{name, description, model, tools, prompt}`） | `{file}`；改名时旧文件删掉，不认识的前言键原样留着 |
+| `config.agents.save` | `original`（编辑时是读到的那一项，新建为 null）、`draft`（`{name, description, model, tools, prompt}`） | `{file}`；改名时旧文件删掉，不认识的 frontmatter 字段原样留着 |
 | `config.agents.delete` | `file` | |
 | `config.permissions.read` | `cwd`、`server`、`tools` | 工具权限页：`rules`、`builtin`（每个内置工具的状态；`own` 是它自己那条规则，`rule` 是改它时交给 `setTool` 的名字）、`builtinBulk`、`servers`（每个 MCP 服务器整体的状态和一键开关会加删的规则）；给了 `server` 时 `serverTools` 是它这几个工具的状态，`focus` 是它整体的设置（同 `servers` 的一项；不在配置里的服务器也有，比如手机版的手机工具 `phone`，这时 `scope` 为空），没给时 `focus` 为 null |
 | `config.permissions.setTool` | `tool`、`behavior`（allow、ask、deny，空串是去掉），和 read 的参数 | 同 read |

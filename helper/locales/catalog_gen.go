@@ -1100,14 +1100,14 @@ func (msgs Messages) ErrConvClosed() string {
 	return Catalog.Format(msgs.locale, "errConvClosed", nil)
 }
 
-// ErrConvGone says "该对话已不在核心中"
+// ErrConvGone says "该对话已关闭或已失效，请重新打开"
 // in the language the app shows.
 //
 // 出错应答：客户端指的对话已经不在核心里（客户端据
 // code 重新打开）。
 func ErrConvGone() string { return In(i18n.Locale()).ErrConvGone() }
 
-// ErrConvGone says "该对话已不在核心中"
+// ErrConvGone says "该对话已关闭或已失效，请重新打开"
 // in the language of msgs.
 //
 // 出错应答：客户端指的对话已经不在核心里（客户端据
@@ -2766,13 +2766,13 @@ func (msgs Messages) ErrClaudeUpdating() string {
 	return Catalog.Format(msgs.locale, "errClaudeUpdating", nil)
 }
 
-// ErrIdleMinutes says "minutes 须为 0～{max} 之间的整数"
+// ErrIdleMinutes says "闲置时长须为 0～{max} 分钟之间的整数"
 // in the language the app shows.
 //
 // 出错应答：闲置超时的分钟数不对，max 是上限。
 func ErrIdleMinutes(max string) string { return In(i18n.Locale()).ErrIdleMinutes(max) }
 
-// ErrIdleMinutes says "minutes 须为 0～{max} 之间的整数"
+// ErrIdleMinutes says "闲置时长须为 0～{max} 分钟之间的整数"
 // in the language of msgs.
 //
 // 出错应答：闲置超时的分钟数不对，max 是上限。
@@ -2892,13 +2892,13 @@ func (msgs Messages) CfgMcpStdioNoToken() string {
 	return Catalog.Format(msgs.locale, "cfgMcpStdioNoToken", nil)
 }
 
-// CfgZipInvalid says "这不是一个有效的 ZIP 文件"
+// CfgZipInvalid says "不是有效的 ZIP 文件"
 // in the language the app shows.
 //
 // 导入 Skill 出错：不是 ZIP。
 func CfgZipInvalid() string { return In(i18n.Locale()).CfgZipInvalid() }
 
-// CfgZipInvalid says "这不是一个有效的 ZIP 文件"
+// CfgZipInvalid says "不是有效的 ZIP 文件"
 // in the language of msgs.
 //
 // 导入 Skill 出错：不是 ZIP。
@@ -2934,13 +2934,13 @@ func (msgs Messages) CfgZipSkillNotUTF8() string {
 	return Catalog.Format(msgs.locale, "cfgZipSkillNotUTF8", nil)
 }
 
-// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} …"
+// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的 frontmatter（由 --- 包裹的 name 和 description），{tool} …"
 // in the language the app shows.
 //
 // 导入 Skill 出错：SKILL.md 没有 description。
 func CfgZipNoDescription(tool string) string { return In(i18n.Locale()).CfgZipNoDescription(tool) }
 
-// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} …"
+// CfgZipNoDescription says "SKILL.md 开头缺少含 description 的 frontmatter（由 --- 包裹的 name 和 description），{tool} …"
 // in the language of msgs.
 //
 // 导入 Skill 出错：SKILL.md 没有 description。

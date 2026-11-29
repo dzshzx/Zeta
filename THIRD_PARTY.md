@@ -63,7 +63,7 @@ Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局
 |---|---|---|
 | 2.1.0 | Apache-2.0 | https://github.com/suqi8/coui |
 
-长按菜单的手势处理（按住不动满长按时长才弹菜单、不吃掉普通点按）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。
+长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。
 
     Copyright 2026, compose-coui-ui contributors
 

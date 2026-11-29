@@ -76,7 +76,7 @@ class ApkCheckTest {
             ),
         )
         assertEquals(
-            "安装包的 versionCode 是 906，清单写的是 905",
+            "安装包的版本号为 906，与更新清单中的 905 不一致",
             ApkCheck.verdict(
                 apk(release, listOf(debug, release), versionCode = 906),
                 manifest,

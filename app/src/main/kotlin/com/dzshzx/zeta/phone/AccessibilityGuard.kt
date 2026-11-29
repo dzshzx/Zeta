@@ -261,7 +261,7 @@ object AccessibilityGuard {
             is AppendResult.Added -> {
                 restores += now
                 failed = false
-                DiagLog.info(DiagTopic.Accessibility, "已经 root 把无障碍服务加回启用列表" + result.note())
+                DiagLog.info(DiagTopic.Accessibility, "已通过 root 把无障碍服务加回启用列表" + result.note())
                 cancelNotice(context)
             }
             AppendResult.Present -> lastListed = true
@@ -381,7 +381,7 @@ object AccessibilityGuard {
         if (lost.isNotEmpty()) {
             DiagLog.error(DiagTopic.Accessibility, "写入后别的无障碍服务不见了：${lost.joinToString()}")
         }
-        if (why != null) DiagLog.info(DiagTopic.Accessibility, "已经 root 打开无障碍服务（$why）")
+        if (why != null) DiagLog.info(DiagTopic.Accessibility, "已通过 root 打开无障碍服务（$why）")
         lastListed = true
         return AppendResult.Added(retries)
     }

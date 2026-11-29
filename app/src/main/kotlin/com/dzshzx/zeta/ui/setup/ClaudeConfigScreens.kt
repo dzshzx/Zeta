@@ -237,7 +237,7 @@ internal fun ConfigDocumentEditor(
                         top = scope.contentPadding.calculateTopPadding(),
                         end = scope.contentPadding.calculateEndPadding(layoutDirection),
                     )
-                    // 骨架已经给键盘让了位（会消费掉键盘那部分），这里只补键盘收起时的导航栏
+                    // 骨架已经给键盘让了位（已扣减键盘高度），这里只补键盘收起时的导航栏
                     .navigationBarsPadding(),
         ) {
             DocumentCard(

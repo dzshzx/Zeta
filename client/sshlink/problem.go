@@ -36,7 +36,7 @@ func Describe(err error) string {
 	case errors.Is(err, syscall.ECONNREFUSED), refused.MatchString(text):
 		return "对方拒绝连接（端口上没有 SSH 服务）"
 	case strings.Contains(text, "no common algorithm"):
-		return "和对方谈不拢加密算法：" + clip(text, 160)
+		return "无法与服务器协商加密算法：" + clip(text, 160)
 	case errors.Is(err, io.EOF), strings.Contains(text, "connection reset"):
 		return "对方断开了连接"
 	}

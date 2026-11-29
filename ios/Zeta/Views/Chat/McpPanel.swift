@@ -34,7 +34,7 @@ struct McpPanelSheet: View {
     private var list: some View {
         List {
             Section {
-                Text("只对这个对话生效；要长期增删服务器去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。")
+                Text("仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → Claude Code 配置 → MCP 服务器」。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if !problem.isEmpty {
@@ -59,7 +59,7 @@ struct McpPanelSheet: View {
             Section { LoadingRow() }
         } else if let servers {
             if servers.isEmpty {
-                Section { Text("这个对话没有连着 MCP 服务器").foregroundStyle(.secondary) }
+                Section { Text("当前对话未连接 MCP 服务器").foregroundStyle(.secondary) }
             }
             let own = servers.filter { $0.builtin != true }
             let builtIn = servers.filter { $0.builtin == true }

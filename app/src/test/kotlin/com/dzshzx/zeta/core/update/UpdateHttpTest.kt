@@ -188,7 +188,7 @@ class UpdateHttpTest {
         github.routes[manifestPath] = 200 to manifestJson(github.base, sha = "nope").toByteArray()
         proxy.routes.remove(viaProxy(manifestPath))
         assertEquals(
-            "来自 $g 的更新清单格式错误：sha256 缺少或不是 64 位小写十六进制；$p 返回 HTTP 404",
+            "来自 $g 的更新清单格式错误：SHA-256 校验值缺失或不是 64 位小写十六进制；$p 返回 HTTP 404",
             reason { http().manifest(github.base + manifestPath.removePrefix("/")) },
         )
     }

@@ -491,7 +491,7 @@ object CoreStrings {
     fun errConvClosed(): String = catalog.say("errConvClosed")
 
     /**
-     * 「该对话已不在核心中」
+     * 「该对话已关闭或已失效，请重新打开」
      *
      * 出错应答：客户端指的对话已经不在核心里（客户端据 code 重新打开）。
      */
@@ -1275,7 +1275,7 @@ object CoreStrings {
     fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
 
     /**
-     * 「minutes 须为 0～{max} 之间的整数」
+     * 「闲置时长须为 0～{max} 分钟之间的整数」
      *
      * 出错应答：闲置超时的分钟数不对，max 是上限。
      */
@@ -1338,7 +1338,7 @@ object CoreStrings {
     fun cfgMcpStdioNoToken(): String = catalog.say("cfgMcpStdioNoToken")
 
     /**
-     * 「这不是一个有效的 ZIP 文件」
+     * 「不是有效的 ZIP 文件」
      *
      * 导入 Skill 出错：不是 ZIP。
      */
@@ -1359,7 +1359,7 @@ object CoreStrings {
     fun cfgZipSkillNotUTF8(): String = catalog.say("cfgZipSkillNotUTF8")
 
     /**
-     * 「SKILL.md 开头缺少含 description 的前言（由 --- 包裹的 name 和 description），{tool} 无法判断何时使用该 Skill」
+     * 「SKILL.md 开头缺少含 description 的 frontmatter（由 --- 包裹的 name 和 description），{tool} 无法判断何时使用该 Skill」
      *
      * 导入 Skill 出错：SKILL.md 没有 description。
      */

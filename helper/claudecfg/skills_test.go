@@ -133,7 +133,7 @@ func TestSkillZipChecks(t *testing.T) {
 		"不安全的路径":          makeZip(t, zipItem{name: "SKILL.md", body: skillMD}, zipItem{name: "../evil", body: "x"}),
 		"符号链接":            makeZip(t, zipItem{name: "SKILL.md", body: skillMD}, zipItem{name: "link", body: "/etc/passwd", mode: fs.ModeSymlink | 0o777}),
 		"缺少含 description": makeZip(t, zipItem{name: "SKILL.md", body: "# 没有前言\n"}),
-		"不是一个有效的 ZIP":     []byte("not a zip"),
+		"不是有效的 ZIP":       []byte("not a zip"),
 	}
 	for want, data := range cases {
 		if _, err := openSkillZip(data, "s.zip"); err == nil || !strings.Contains(err.Error(), want) {

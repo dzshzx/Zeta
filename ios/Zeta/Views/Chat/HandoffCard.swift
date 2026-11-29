@@ -38,7 +38,7 @@ struct HandoffCard: View {
         case "idle":
             return zeta
                 ? String(localized: "当前处于空闲状态。接管后另一端的 Zeta 将释放此会话，并由本机继续。")
-                : String(localized: "当前处于空闲状态。接管后另一端将如同执行 /exit 般退出，并由本机继续。")
+                : String(localized: "当前处于空闲状态。接管后另一端进程将自动退出（等同于执行 /exit），会话转由本机继续。")
         case "waiting":
             if let what = occupant.waitingFor, !what.isEmpty {
                 return String(localized: "当前正在等待确认：\(what)。接管后该确认请求将失效。")

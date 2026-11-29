@@ -4220,7 +4220,7 @@
       }
     }
   },
-  "coreHandoffBadReply": "无法解析核心返回的应答",
+  "coreHandoffBadReply": "无法解析返回结果",
   "@coreHandoffBadReply": {
     "description": "接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦"
   },
@@ -5991,7 +5991,7 @@
   "@setupClaudeConflictTitle": {
     "description": "编辑 CLAUDE.md、记忆等文件时，保存前发现文件被别人改过，确认框的标题。"
   },
-  "setupClaudeConflictSummary": "编辑期间该文件已被修改，可能是 Claude 在对话中进行了更新。继续保存将用当前内容覆盖。",
+  "setupClaudeConflictSummary": "编辑期间该文件已被修改，可能是 Claude 在对话中更新过。继续保存将用当前内容覆盖。",
   "@setupClaudeConflictSummary": {
     "description": "文件冲突确认框的说明。"
   },
@@ -11449,7 +11449,7 @@
   "@aboutLibraries": {
     "description": "「开源许可」页上 Maven 依赖那一组的标题。"
   },
-  "aboutLibrariesFooter": "{count, plural, other {共 {count} 项，构建时由 licensee 从这个版本打包的依赖生成，许可证不在允许名单里的构建不过。}}",
+  "aboutLibrariesFooter": "{count, plural, other {共 {count} 项，于构建时根据本版本打包的依赖自动生成；仅收录通过许可证审核的组件。}}",
   "@aboutLibrariesFooter": {
     "description": "「开源许可」页依赖库清单下面的说明；count 是清单里有几项。",
     "placeholders": {
@@ -11622,7 +11622,7 @@
   "@updateApkWrongPackage": {
     "description": "核对失败的原因：包名不对。"
   },
-  "updateApkWrongCode": "安装包的 versionCode 是 {got}，清单写的是 {want}",
+  "updateApkWrongCode": "安装包的版本号为 {got}，与更新清单中的 {want} 不一致",
   "@updateApkWrongCode": {
     "description": "核对失败的原因：版本号和更新清单对不上。"
   },
@@ -11710,27 +11710,27 @@
   "@updateManifestNotObject": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadCode": "versionCode 缺少或不是正整数",
+  "updateManifestBadCode": "版本号缺失或不是正整数",
   "@updateManifestBadCode": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadName": "versionName 缺少或不是 X.Y.Z",
+  "updateManifestBadName": "版本名缺失或不是 X.Y.Z 格式",
   "@updateManifestBadName": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadApk": "apk 缺少或不是 .apk 文件名",
+  "updateManifestBadApk": "安装包文件名缺失或不是 .apk 文件",
   "@updateManifestBadApk": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadUrl": "url 缺少或不是网址",
+  "updateManifestBadUrl": "下载地址缺失或不是有效网址",
   "@updateManifestBadUrl": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadSize": "size 缺失或无效",
+  "updateManifestBadSize": "文件大小缺失或无效",
   "@updateManifestBadSize": {
     "description": "更新清单哪里不对。"
   },
-  "updateManifestBadSha": "sha256 缺少或不是 64 位小写十六进制",
+  "updateManifestBadSha": "SHA-256 校验值缺失或不是 64 位小写十六进制",
   "@updateManifestBadSha": {
     "description": "更新清单哪里不对。"
   },
@@ -11956,7 +11956,7 @@
   "@thirdPartyEtaNote": {
     "description": "开源许可页 Eta 一条的说明。"
   },
-  "thirdPartyCouiNote": "长按菜单的手势处理（按住不动满长按时长才弹菜单、不吃掉普通点按）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。",
+  "thirdPartyCouiNote": "长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。",
   "@thirdPartyCouiNote": {
     "description": "开源许可页 COUI 2 一条的说明。"
   },
@@ -12523,7 +12523,7 @@
   "@setupAgentsToolSteps": {
     "description": "Antigravity Subagent 工具勾选列表里 update_steps 的说明。"
   },
-  "setupToolPermAgyRuleHelp": "写规则模式，如 command(git status)、write_file(src/) 或 mcp(github/*)。",
+  "setupToolPermAgyRuleHelp": "按规则格式填写，例如 command(git status)、write_file(src/) 或 mcp(github/*)。",
   "@setupToolPermAgyRuleHelp": {
     "description": "Antigravity 工具权限页新增/编辑规则对话框底部的格式说明。"
   },

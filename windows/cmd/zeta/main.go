@@ -47,7 +47,7 @@ func main() {
 	version := appversion.Current()
 	runLog.Add(runlog.Info, runlog.App, "Zeta "+version.Name+" 启动")
 	fatal := func(err error) {
-		runLog.Add(runlog.Error, runlog.App, "起不来："+err.Error())
+		runLog.Add(runlog.Error, runlog.App, "启动失败："+err.Error())
 		os.Exit(1)
 	}
 	prefs, err := settings.Load(dir)

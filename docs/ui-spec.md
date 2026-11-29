@@ -230,7 +230,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 ### 3.1 循环指示动画与 `IndicatorClock` 核对
 
-项目禁止在长驻动画里使用 `rememberInfiniteTransition` / `infiniteRepeatable`（由单测 `IndicatorClockTest` 代码规范检查，`docs/ui.md` 已定规则）。核对结果：**代码库中 0 处 `rememberInfiniteTransition` / `infiniteRepeatable`**。
+项目禁止在长驻动画里使用 `rememberInfiniteTransition` / `infiniteRepeatable`（由单测 `IndicatorClockTest` 自动检查，`docs/ui.md` 已定规则）。核对结果：**代码库中 0 处 `rememberInfiniteTransition` / `infiniteRepeatable`**。
 
 | 组件 | 时钟机制 | 帧率/周期 | 绘制阶段读取 | 位置 |
 |---|---|---|---|---|
@@ -273,14 +273,14 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 队列条 / 待办条展开 | 点击条头 | 箭头旋转 `180 ms`（`0°↔180°`）；列表体 `AnimatedVisibility` | 默认 `FO-SI` | `rotationZ`、高度 | 是 | `app/ui/chat/QueueStrip.kt:93,122`、`app/ui/chat/TodoStrip.kt:83,141` |
 | 通用折叠箭头 `Chevron` | 思考/工具块展开 | `tween(180 ms)`，`-90°↔0°`（卡片列表收起指向右、展开指向下） | 默认 `FO-SI` | `rotationZ` | 是 | `app/ui/chat/ChatItems.kt:855` |
 | 状态胶囊展开/收起控制区与尺寸 | 点击胶囊 / 让位避让 | 进 `spring(NoBouncy, MediumLow)` + `fadeIn(180 ms, delay 40 ms)`；出 `spring(NoBouncy, Medium)` + `fadeOut(90 ms)`；宽高 `spring(0.86, MediumLow)`；让位出 `180 ms`（`FO-LI`）回 `spring(0.82, MediumLow)`；内区淡入 `180 ms`（延迟 `0`/`60 ms`）淡出 `120`/`90 ms` | 见左 | 高度、宽、`alpha`、`offset` | 是 | `app/ui/overlay/StatusCapsule.kt:203-214,272-296,405-421` |
-| 配置编辑器保存栏 `SaveBar` | 脏改显隐 | 进 `fade 150 ms + expandVertically 180 ms`（自顶展开）；出 `fade 110 ms + shrinkVertically 150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/setup/ClaudeConfigScreens.kt:538-542` |
+| 配置编辑器保存栏 `SaveBar` | 有未保存修改时显隐 | 进 `fade 150 ms + expandVertically 180 ms`（自顶展开）；出 `fade 110 ms + shrinkVertically 150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/setup/ClaudeConfigScreens.kt:538-542` |
 
 #### C. 按压与手势反馈
 
 | 场景 | 触发条件 | 时长 / 弹簧参数 | 曲线 | 作用属性 | 可打断 | 位置 |
 |---|---|---|---|---|---|---|
 | Miuix 组件按压（`SinkFeedback` / `pressable`） | 按下/松手 | 用 Miuix 默认按压下沉反馈 | Miuix 默认 | `scale` | 是 | Miuix 内置 |
-| 助理表面按压（`MiuixPressMotion`） | 按下/松手 | `Animatable` + `spring(dampingRatio, stiffness)` | 弹簧 | `scale` | 是 | `app/assistant/AssistantSurface.kt:233-250` |
+| 助理浮窗控件按压（`MiuixPressMotion`） | 按下/松手 | `Animatable` + `spring(dampingRatio, stiffness)` | 弹簧 | `scale` | 是 | `app/assistant/AssistantSurface.kt:233-250` |
 | 对话发送/语音按钮按压与放大 | 按住说话 / 禁用态 | 按压缩放 `90 ms`；按住放大 `1.12×` `160 ms`；背景色 `160 ms` | 默认 `FO-SI` | `scale`、背景色 | 是 | `app/ui/chat/Composer.kt:197-199,648-660` |
 | 助理输入栏聚焦与按钮反馈 | 聚焦 / 有字可发 | 聚焦底色 `190 ms`（`LO-SI`）；光晕 `210 ms`（`FO-SI`）；发送钮底色/图标色 `180 ms`（`FO-SI`） | 见左 | 背景色、图标色、`alpha` | 是 | `app/assistant/AssistantComposer.kt:103-111,198-206` |
 | 助理拖拽手柄指示 | 拖动手柄 | 宽度 `folmeSpring(0.88, 0.26)`；颜色 `160 ms`；透明度 `140 ms` | Folme 弹簧 / `FO-SI` | 宽度、颜色、`alpha` | 是 | `app/assistant/AssistantPanel.kt:619-633` |
@@ -307,7 +307,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 展开收起 | 统一复用 `FoldEnter` / `FoldExit` / `FoldResize`（进 `180 ms`、出 `150 ms`）；箭头旋转统一 `180 ms` | 消除 `ChatItems` 默认弹簧与 `QueueStrip`/`TodoStrip` `180 ms` 分歧 |
 | 按压反馈 | 常规控件用 Miuix 默认按压反馈；自定义按钮按压 `100 ms`、色值过渡 `160 ms` | 避免手写多套按压弹簧 |
 | 页面与状态切换 | 页面保持 `SlideInPage`（进 `260 ms` / 出 `220 ms`）；小图标切换统一 `Composer` 档（进 `160 ms` / 出 `110 ms`，`0.72×`） | 消除主对话与助理发送钮 `10 ms` 差 |
-| 循环指示 | 长驻一律 `rememberIndicatorClock()`（`20 fps` 绘制层）；短时加载 `InfiniteProgressIndicator` 统一两档（行内 `20.dp`、整页 `24.dp`） | 已有单测代码规范检查，仅需收敛加载圈尺寸 |
+| 循环指示 | 长驻一律 `rememberIndicatorClock()`（`20 fps` 绘制层）；短时加载 `InfiniteProgressIndicator` 统一两档（行内 `20.dp`、整页 `24.dp`） | 已有单测自动检查，仅需收敛加载圈尺寸 |
 
 ---
 
@@ -333,7 +333,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 | 层级/载体 | 机制 | 行为 | 位置 |
 |---|---|---|---|
 | `PageStackHost` | `LocalNavigationEventDispatcherOwner(enabled = entry == top)` + `BackHandler(enabled = pages.any)` | 仅栈顶页面响应返回，防止下层页面误拦截 | `app/ui/PageStack.kt:139`、`app/ui/MainActivity.kt:282` |
-| 嵌套子页与内部状态 | `SlideInPage` 内置 `BackHandler`；另在查找栏（`ChatFindBar`）、侧栏多选（`SessionPane`）、文档脏改确认（`ClaudeConfigScreens`）、账号添加态（`AccountsScreen`）、Linux 文件浏览/共享目录拦截 | 按最内层优先顺序逐层回退 | `app/ui/components/SlideInPage.kt:55`、`app/ui/chat/ChatFindBar.kt:196`、`app/ui/pane/SessionPane.kt:184`、`app/ui/setup/ClaudeConfigScreens.kt:215`、`app/ui/settings/AccountsScreen.kt:231`、`app/ui/setup/LinuxFilesScreen.kt:208`、`app/ui/setup/SharedFoldersScreen.kt:211` |
+| 嵌套子页与内部状态 | `SlideInPage` 内置 `BackHandler`；另在查找栏（`ChatFindBar`）、侧栏多选（`SessionPane`）、文档未保存修改确认（`ClaudeConfigScreens`）、账号添加态（`AccountsScreen`）、Linux 文件浏览/共享目录拦截 | 按最内层优先顺序逐层回退 | `app/ui/components/SlideInPage.kt:55`、`app/ui/chat/ChatFindBar.kt:196`、`app/ui/pane/SessionPane.kt:184`、`app/ui/setup/ClaudeConfigScreens.kt:215`、`app/ui/settings/AccountsScreen.kt:231`、`app/ui/setup/LinuxFilesScreen.kt:208`、`app/ui/setup/SharedFoldersScreen.kt:211` |
 | 阻断式审批弹窗 | `PromptSheet` / `ElicitationSheet` 设 `onDismissRequest = {}` | 禁止点外部或返回键静默关闭，必须选操作 | `app/ui/chat/PromptSheet.kt`、`app/ui/chat/ElicitationSheet.kt` |
 | 菜单弹层 `GlassMenu` | `enableBackHandler = false` | 依赖宿主层或点击空白关闭 | `app/ui/components/miuix/Menus.kt:180` |
 | 无障碍悬浮窗 | `OnBackInvokedCallback`（`OnBackInvokedDispatcher.PRIORITY_OVERLAY`） | `ResultCard` 与 `StatusCapsule` 补充输入态获焦点后接管返回键关闭/取消 | `app/ui/overlay/ResultCard.kt:286-295`、`app/ui/overlay/StatusCapsule.kt:688-690` |
@@ -344,7 +344,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 - `AndroidManifest.xml`：`MainActivity` 与 `BrowserActivity` 为 `adjustResize`；`AssistantActivity` 为 `adjustResize|stateHidden`。
 - 分工规则（经核对各页均无双重留白）：
-  - 常规设置/列表页走 `MiuixPageScaffold`（`app/ui/components/miuix/MiuixPage.kt:95-119`）：按 `windowFocused` 门控 `Modifier.imePadding()`，键盘弹出时底部不再叠导航栏高度。
+  - 常规设置/列表页走 `MiuixPageScaffold`（`app/ui/components/miuix/MiuixPage.kt:95-119`）：由 `windowFocused` 控制是否启用 `Modifier.imePadding()`，键盘弹出时底部不再叠导航栏高度。
   - 自定义聊天与侧栏页走 `WindowInsets.safeDrawing`（`app/ui/chat/ChatScreen.kt:185,522`、`app/ui/pane/SessionPane.kt:298`）。
   - 浏览器页 `BrowserActivity`（`app/ui/browser/BrowserActivity.kt:184-190`）：顶/水平用 `safeDrawing`，底部 `.imePadding().navigationBarsPadding()`（Compose inset 消费链确保键盘打开时导航栏不再重复计高）。
   - 助理浮窗 `AssistantPanel`（`app/assistant/AssistantPanel.kt:525-532`）：`WindowInsets.ime.union(WindowInsets.navigationBars)`。
@@ -390,7 +390,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 ## 五、图标
 
-`ZetaIcons` 规格见 `app/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试代码规范检查。
+`ZetaIcons` 规格见 `app/ui/components/miuix/ZetaIcons.kt:17-22` 与 `docs/ui.md`：视口 `24×24`，绘制区域落在 `2`–`22` 留白内，线宽 `1.7`（`Brand` 例外为 `2.3`），圆角端点与圆角连接，外框圆角 `2.5`–`3.5`，由 `IconsShots` 回归测试负责检查。
 
 ### 5.1 `ZetaIcons` 清单（45 项：44 个静态图标 + `gauge()`）
 
@@ -446,6 +446,6 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | # | 议题 | 现状 | 位置 | 建议值 | 理由 |
 |---|---|---|---|---|---|
-| 1 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,401` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 维持单套图标规格与回归代码规范检查完整性 |
+| 1 | `ZetaIcons` 其余两处规格缺口 | `Puzzle` 外圆角 `1.75` 小于文件头规格 `2.5–3.5`；`gauge()` 未进 `ZetaIcons.all` 与 `IconsShots` | `ZetaIcons.kt:155,401` | 调 `Puzzle` 外圆角至 `2.5–3.0`；为 `gauge()` 补截图覆盖 | 保持单一图标规格并完善回归检查覆盖 |
 | 2 | 代码常量与语义色归位（工程卫生） | `ZetaCorner.S (8.dp)` 与 `XXXXL (32.dp)` 零引用；Diff 绿、用户气泡蓝灰、Markdown 链接蓝与行内代码底、手势蓝写死在业务文件（浅色真机观感正常，非视觉问题） | `SquircleShape.kt:35-43`、`ChatItems.kt:315`、`FileChangeCard.kt:543`、`MarkdownInline.kt:36-37`、`GestureIndicator.kt:159` | 将等于 `8.dp`/`32.dp` 的常量归位 `ZetaCorner`，将业务语义色收进 `ZetaColors`（保持现行色值不变） | 集中管理主题色与圆角常量，不改变现有视觉效果 |
 | 3 | 尚未真机实拍覆盖的视觉项 | 深色模式全页、无障碍悬浮窗（`StatusCapsule`/`ResultCard`/`EdgeGlow`）、输入卡片上方的 `BackgroundTaskStrip`（`18.dp`）对比 `QueueStrip`/`TodoStrip`（`20.dp`）、`EarlierHistory` `16.dp` 转圈与 `InputRows` 默认加载圈尺寸，尚未在真机实拍核对 | `BackgroundTasksScreen.kt:535`、`EarlierHistory.kt:91`、`InputRows.kt:76` 及 `app/ui/overlay/` | 后续真机实拍覆盖深色模式与运行态后再逐项确认 | 遵循先看真机再判视觉的原则，不做纯数字假设 |

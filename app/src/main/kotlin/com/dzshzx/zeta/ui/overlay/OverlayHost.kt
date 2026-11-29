@@ -88,7 +88,7 @@ internal interface CapsuleControls {
  * 顶部状态胶囊的窗口（照 Eta）：挂在 Zeta 的无障碍服务上（TYPE_ACCESSIBILITY_OVERLAY）， 不用另要悬浮窗权限。服务连上时 [attach]，断开时
  * [detach]。
  *
- * 窗口用固定宽度、分档高度，动画只在窗口里面放：WRAP_CONTENT 会让每一帧的尺寸变化都触发整个窗口重新布局（卡顿）， 但窗口里透明的部分也会吞掉触摸（包括 Claude
+ * 窗口用固定宽度、分档高度，动画只在窗口里面放：WRAP_CONTENT 会让每一帧的尺寸变化都触发整个窗口重新布局（卡顿）， 但窗口里透明的部分也会拦截触摸（包括 Claude
  * 注入的点按），所以只在展开前撑大、收起动画放完再缩回。
  */
 object OverlayHost {

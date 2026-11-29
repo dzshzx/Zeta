@@ -192,16 +192,6 @@
         }
       }
     },
-    "会话正在别处运行，在那边退出后才能在这里接着": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This session is running elsewhere. Exit it there to continue here."
-          }
-        }
-      }
-    },
     "或发起一个新对话": {
       "localizations": {
         "en": {
@@ -442,16 +432,6 @@
         }
       }
     },
-    "先把设置里 Zeta 的公钥加进那台设备的 ~/.ssh/authorized_keys。设备要是 arm64 或 x86-64 的 Linux，装着 bash 和 Claude Code。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "First add Zeta’s public key from Settings to ~/.ssh/authorized_keys on the device. The device must be arm64 or x86-64 Linux with bash and Claude Code installed."
-          }
-        }
-      }
-    },
     "先讨论": {
       "localizations": {
         "en": {
@@ -528,16 +508,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Found"
-          }
-        }
-      }
-    },
-    "这一种请在桌面版或手机版上处理。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Handle this one in the desktop or Android app."
           }
         }
       }
@@ -5236,7 +5206,7 @@
         }
       }
     },
-    "当前处于空闲状态。接管后另一端将如同执行 /exit 般退出，并由本机继续。": {
+    "当前处于空闲状态。接管后另一端进程将自动退出（等同于执行 /exit），会话转由本机继续。": {
       "localizations": {
         "en": {
           "stringUnit": {
@@ -7989,10 +7959,10 @@
     "退出登录": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign Out" } } }
     },
-    "只对这个对话生效；要长期增删服务器去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。": {
+    "仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → Claude Code 配置 → MCP 服务器」。": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → Claude Code Settings → MCP servers." } } }
     },
-    "这个对话没有连着 MCP 服务器": {
+    "当前对话未连接 MCP 服务器": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No MCP servers are connected to this conversation" } } }
     },
     "登录 %@": {
