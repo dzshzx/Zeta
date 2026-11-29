@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.i18n.Strings
 import java.io.BufferedReader
 import java.io.File
@@ -12,6 +13,7 @@ import java.net.InetAddress
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -27,6 +29,7 @@ import kotlinx.serialization.json.int
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.long
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -47,14 +50,34 @@ import kotlinx.serialization.json.putJsonObject
 class SshLinks(
     ownKey: () -> SshKey,
     private val idleMs: Long? = null,
+    private val helloTimeoutMs: Long = DEFAULT_HELLO_TIMEOUT_MS,
     private val program: () -> File,
 ) {
+    /** 观察子进程启停：用于子进程意外退出时自动重启并恢复全量状态。 */
+    interface ChildObserver {
+        fun onStarted(pid: Long) {}
+
+        fun onExited(pid: Long, reason: String) {}
+    }
+
     /** Zeta 自己的密钥（第一次要时才取，阻塞：要进 Keystore）：登录用它，设置页上给人复制它的公钥。 */
     val key: SshKey by lazy(ownKey)
 
     private val lock = Any()
     private var child: Child? = null
     private val ids = AtomicLong()
+    private val observers = CopyOnWriteArrayList<ChildObserver>()
+
+    fun addObserver(observer: ChildObserver) {
+        observers.addIfAbsent(observer)
+    }
+
+    fun removeObserver(observer: ChildObserver) {
+        observers.remove(observer)
+    }
+
+    /** 当前存活子进程的 PID，没有在跑时返回 null。 */
+    fun currentChildPid(): Long? = current()?.pid?.takeIf { it > 0 }
 
     /** 回调（签名、解析域名）在这里做，不挡读 zeta-ssh 输出的那条线程。 */
     private val calls = Executors.newCachedThreadPool { r ->
@@ -182,17 +205,27 @@ class SshLinks(
     private fun current(): Child? = synchronized(lock) { child?.takeIf { it.alive } }
 
     /** 在跑的 zeta-ssh，没有就起一个；起不来时是原因。 */
-    private fun running(): Result<Child> =
-        synchronized(lock) {
-            child
-                ?.takeIf { it.alive }
-                ?.let {
-                    return Result.success(it)
-                }
-            runCatching { Child(program()) }
-                .onSuccess { child = it }
-                .recoverCatching { throw IOException(Strings.sshStartFailed(it.message.orEmpty())) }
-        }
+    private fun running(): Result<Child> {
+        var created: Child? = null
+        val result =
+            synchronized(lock) {
+                child
+                    ?.takeIf { it.alive }
+                    ?.let {
+                        return Result.success(it)
+                    }
+                runCatching { Child(program()) }
+                    .onSuccess {
+                        child = it
+                        created = it
+                    }
+                    .recoverCatching {
+                        throw IOException(Strings.sshStartFailed(it.message.orEmpty()))
+                    }
+            }
+        created?.let { c -> observers.forEach { it.onStarted(c.pid) } }
+        return result
+    }
 
     /** 一个 zeta-ssh 进程。 */
     private inner class Child(file: File) {
@@ -216,6 +249,9 @@ class SshLinks(
         /** 每路输出最多有多少没确认的（招呼里报的），管道开这么大，收的时候就不会挡。 */
         val window: Int
 
+        /** 子进程在 hello 里报出的自身 PID（旧程序没报时为 0）。 */
+        val pid: Long
+
         init {
             thread(name = "zeta-ssh-stderr", isDaemon = true) {
                 runCatching {
@@ -224,13 +260,24 @@ class SshLinks(
                     }
                 }
             }
-            val hello = runCatching { output.readLine()?.let(::parse) }.getOrNull()
+            val helloFuture =
+                CompletableFuture.supplyAsync(
+                    { runCatching { output.readLine() }.getOrNull() },
+                    calls,
+                )
+            val line = runCatching {
+                helloFuture.get(helloTimeoutMs, TimeUnit.MILLISECONDS)
+            }
+                .getOrNull()
+            val hello = line?.let { runCatching { parse(it) }.getOrNull() }
             if (hello?.string("type") != "hello") {
+                helloFuture.cancel(true)
                 process.destroy()
-                process.waitFor(5, TimeUnit.SECONDS)
+                if (!process.exitsWithin(2_000)) process.destroyForcibly()
                 throw IOException(lastError.ifEmpty { Strings.sshNoHello() })
             }
             window = hello["window"]?.jsonPrimitive?.int ?: DEFAULT_WINDOW
+            pid = hello["pid"]?.jsonPrimitive?.longOrNull ?: 0L
             thread(name = "zeta-ssh-read", isDaemon = true) { read(output) }
         }
 
@@ -319,6 +366,7 @@ class SshLinks(
             procs.clear()
             probes.values.forEach { it.completeExceptionally(IOException(why)) }
             probes.clear()
+            observers.forEach { it.onExited(pid, why) }
         }
 
         /** 关掉它的输入：它断开所有连接后退出，读的那条线程随即收尾（[lost]）。 */
@@ -553,6 +601,9 @@ class SshLinks(
 
         /** 招呼里没报窗口时（不会发生）照这个开管道。 */
         private const val DEFAULT_WINDOW = 256 * 1024
+
+        /** 启动子进程后等待首行 hello 握手的最长时间，防止子进程卡死永久占锁。 */
+        private const val DEFAULT_HELLO_TIMEOUT_MS = 10_000L
 
         private val json = Json { ignoreUnknownKeys = true }
 
