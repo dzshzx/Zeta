@@ -188,6 +188,9 @@ func (h *Hub) emitConvEvent(ev ConvEvent) {
 func (h *Hub) wireClientEvents(backend string, cl *chat.Client) {
 	cl.SetEvents(chat.Events{
 		OnPhone: func(conv *chat.Conversation, kind string, raw json.RawMessage) {
+			if !h.hasEventHandler.Load() {
+				return
+			}
 			h.post(func() { h.handlePhoneEvent(backend, conv, kind, raw) })
 		},
 		OnState: func(conv *chat.Conversation, prev, next chat.State) {
@@ -275,8 +278,12 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 		}
 	}
 
+	rekeyed := rekeyFrom != "" && rekeyTo != "" && rekeyFrom != rekeyTo
+	if !rekeyed && !promptsChanged {
+		return
+	}
 	title := h.convTitle(backend, conv, next)
-	if rekeyFrom != "" && rekeyTo != "" && rekeyFrom != rekeyTo {
+	if rekeyed {
 		h.emitConvEvent(ConvEvent{
 			Type:       EventConvRekey,
 			ConvID:     convID,

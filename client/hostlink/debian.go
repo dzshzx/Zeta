@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"os/exec"
 	"regexp"
@@ -128,14 +127,12 @@ exec "$BB" chroot "$R" /usr/bin/env -i HOME="$4" USER="$5" LOGNAME="$5" SHELL=/b
 }
 
 // LimitedBash 把短命令 command 包成在 Debian 内限时 timeout 的 bash 命令，防孤儿进程残留。
-// 秒数向上取整再多给 1 秒（让本机先到点、先报超时，再过 1 秒仍未退则 SIGKILL）。
+// 限时规则同 sshlink.Limited；timeout 不大于 0 时原样返回。
 func LimitedBash(command string, timeout time.Duration) string {
 	if timeout <= 0 {
 		return command
 	}
-	secs := strconv.Itoa(int(math.Ceil(timeout.Seconds())) + 1)
-	q := Quote(command)
-	return "if command -v timeout >/dev/null 2>&1; then exec timeout -k 1 " + secs + " bash -c " + q + "; else exec bash -c " + q + "; fi"
+	return sshlink.LimitedShell("bash", command, timeout)
 }
 
 // subtreeAwkScript 在单次 awk 调用里读取 `ps` 的 `PID PPID` 输出，从 root 广度遍历出全部子孙进程并按叶到根顺序输出。
@@ -287,36 +284,47 @@ func (e *DebianEnv) SetSuBinary(bin string) {
 	e.mu.Unlock()
 }
 
-func (e *DebianEnv) snapshot(linuxNameOverride string) (cfg DebianConfig, shared []SharedFolder, tz, suBin, linuxName string) {
+// debianSnapshot 是一次启动所用的环境状态，取一次后脚本与查杀共用，避免两次读到不同版本。
+type debianSnapshot struct {
+	cfg       DebianConfig
+	shared    []SharedFolder
+	tz        string
+	suBin     string
+	linuxName string
+}
+
+// resolveLinuxName 按「配置里的名字 → fallback → "zeta"」取 Debian 环境名。
+func resolveLinuxName(cfgName, fallback string) string {
+	if cfgName != "" {
+		return cfgName
+	}
+	if fallback != "" {
+		return fallback
+	}
+	return "zeta"
+}
+
+func (e *DebianEnv) snapshot(linuxNameOverride string) debianSnapshot {
 	e.mu.RLock()
-	cfg = e.cfg
-	shared = slices.Clone(e.shared)
-	tz = e.tz
-	suBin = e.suBinary
+	s := debianSnapshot{cfg: e.cfg, shared: slices.Clone(e.shared), tz: e.tz, suBin: e.suBinary}
 	e.mu.RUnlock()
-	if tz == "" {
-		tz = LocalTimeZone()
+	if s.tz == "" {
+		s.tz = LocalTimeZone()
 	}
-	if suBin == "" {
-		suBin = "su"
+	if s.suBin == "" {
+		s.suBin = "su"
 	}
-	linuxName = cfg.LinuxName
-	if linuxName == "" {
-		linuxName = linuxNameOverride
-	}
-	if linuxName == "" {
-		linuxName = "zeta"
-	}
-	return cfg, shared, tz, suBin, linuxName
+	s.linuxName = resolveLinuxName(s.cfg.LinuxName, linuxNameOverride)
+	return s
 }
 
 // EnterScript 构造交给 `su -c` 的整段进 Debian 脚本（对齐 Kotlin 的 LinuxEnv.enterScript）。
 func (e *DebianEnv) EnterScript(command string) string {
-	return e.enterScriptWith(command, "")
+	return e.snapshot("").enterScript(command)
 }
 
-func (e *DebianEnv) enterScriptWith(command, linuxNameOverride string) string {
-	cfg, shared, tz, _, linuxName := e.snapshot(linuxNameOverride)
+func (s debianSnapshot) enterScript(command string) string {
+	cfg, shared, tz, linuxName := s.cfg, s.shared, s.tz, s.linuxName
 	return findBusyBoxScript(cfg.BusyBox) +
 		mountImageScript +
 		`exec "$BB" nsenter -t 1 -m -- "$BB" unshare -m --propagation private "$BB" sh -c ` +
@@ -345,17 +353,17 @@ func (e *DebianEnv) DisplayName() string {
 
 // Start 在本机 Debian 中以目标用户登录 shell 启动流式/常驻命令（不套短命令 timeout）。
 func (e *DebianEnv) Start(command string) (*sshlink.Process, error) {
-	return e.startWith(command, "")
+	return debianNamedTransport{env: e}.Start(command)
 }
 
 // StartPlain 同 Start：手机本机 Debian 登录配置很轻，照 Start 跑（对齐 Kotlin EnvShell）。
 func (e *DebianEnv) StartPlain(command string) (*sshlink.Process, error) {
-	return e.startWith(command, "")
+	return e.Start(command)
 }
 
 // Run 在本机 Debian 中执行短命令并收齐输出：自动套 LimitedBash 超时防孤儿残留，超时或关闭时经 `su -c` 递归查杀整棵子树。
-func (e *DebianEnv) Run(command string, stdin []byte, timeout time.Duration, _ bool) (sshlink.Result, error) {
-	return e.runWith(command, stdin, timeout, "")
+func (e *DebianEnv) Run(command string, stdin []byte, timeout time.Duration, quiet bool) (sshlink.Result, error) {
+	return debianNamedTransport{env: e}.Run(command, stdin, timeout, quiet)
 }
 
 // LinkProblem 见 Transport：本机 Debian 不存在网络断连，恒返回空。
@@ -374,10 +382,9 @@ func resolveSuBinary(suBin string) string {
 }
 
 func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Process, error) {
-	cfg, _, _, suBin, _ := e.snapshot(linuxNameOverride)
-	suBin = resolveSuBinary(suBin)
-	script := e.enterScriptWith(command, linuxNameOverride)
-	cmd := exec.Command(suBin, "-c", script)
+	snap := e.snapshot(linuxNameOverride)
+	suBin := resolveSuBinary(snap.suBin)
+	cmd := exec.Command(suBin, "-c", snap.enterScript(command))
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -412,7 +419,7 @@ func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Proce
 			return
 		}
 		_ = stdin.Close()
-		if err := e.killSubtree(suBin, cfg.BusyBox, pid); err != nil && !exited.Load() {
+		if err := killSubtree(suBin, snap.cfg.BusyBox, pid); err != nil && !exited.Load() {
 			_ = cmd.Process.Kill()
 		}
 	}
@@ -427,13 +434,14 @@ func (e *DebianEnv) runWith(command string, stdin []byte, timeout time.Duration,
 	return p.Capture(stdin, timeout), nil
 }
 
-func (e *DebianEnv) killSubtree(suBin, busybox string, pid int) error {
+// killSubtree 用已解析好的 suBin 经 `su -c` 查杀 pid 的整棵子树。
+func killSubtree(suBin, busybox string, pid int) error {
 	if pid <= 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), killSubtreeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, resolveSuBinary(suBin), "-c", KillSubtreeScript(pid, busybox))
+	cmd := exec.CommandContext(ctx, suBin, "-c", KillSubtreeScript(pid, busybox))
 	return cmd.Run()
 }
 
@@ -450,13 +458,7 @@ func commandExitCode(err error) int {
 
 // NewLocalShell 构造指向本机 Debian 环境 env 的 Shell；linuxName 为空时采用 env.Config().LinuxName（再为空默认 "zeta"）。
 func NewLocalShell(env *DebianEnv, linuxName string) Shell {
-	name := env.Config().LinuxName
-	if name == "" {
-		name = linuxName
-	}
-	if name == "" {
-		name = "zeta"
-	}
+	name := resolveLinuxName(env.Config().LinuxName, linuxName)
 	return NewShellWithTransport(debianNamedTransport{env: env, linuxName: name}, name)
 }
 
@@ -470,7 +472,7 @@ func (t debianNamedTransport) Start(command string) (*sshlink.Process, error) {
 	return t.env.startWith(command, t.linuxName)
 }
 func (t debianNamedTransport) StartPlain(command string) (*sshlink.Process, error) {
-	return t.env.startWith(command, t.linuxName)
+	return t.Start(command)
 }
 func (t debianNamedTransport) Run(command string, stdin []byte, timeout time.Duration, _ bool) (sshlink.Result, error) {
 	return t.env.runWith(command, stdin, timeout, t.linuxName)

@@ -129,7 +129,7 @@ func (s *server) handleProbeCandidates(r request) {
 	}
 	res, err := links.ProbeWithCandidates(sshlink.CandidateProbeOptions{
 		Target:          r.Target,
-		Command:         remoteCommand(r.Command, r.Name, r.TZ),
+		Command:         hostlink.RemoteCommand(r.Command, r.Name, r.TZ, true),
 		Timeout:         timeout,
 		TrustedHostKeys: r.TrustedHostKeys,
 		AcceptHostKey:   r.AcceptHostKey,
@@ -196,8 +196,4 @@ func (s *server) collectCandidates(r request) []sshlink.MemoryCandidate {
 		})
 	}
 	return candidates
-}
-
-func remoteCommand(command, name, tz string) string {
-	return hostlink.RemoteCommand(command, name, tz, true)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -38,7 +39,7 @@ func NewRelayDraft() *RelayDraft {
 
 // NewRelayDraftFor 是添加指定 harness 中转的空草稿。
 func NewRelayDraftFor(harness string) *RelayDraft {
-	return &RelayDraft{Create: true, KeyEditable: true, OptionalURL: strings.TrimSpace(harness) == "agy"}
+	return &RelayDraft{Create: true, KeyEditable: true, OptionalURL: hostlink.NormalizeHarness(harness) == hostlink.HarnessAgy}
 }
 
 // EditRelayDraft 是编辑 r 的草稿：密钥空着（不改）。
@@ -49,7 +50,7 @@ func EditRelayDraft(r coreapi.Relay) *RelayDraft {
 // EditRelayDraftFor 是编辑指定 harness 的中转 r 的草稿。
 func EditRelayDraftFor(harness string, r coreapi.Relay) *RelayDraft {
 	return &RelayDraft{Name: r.Name, BaseURL: r.BaseURL, Model: r.Model, HasKey: r.HasKey,
-		KeyEditable: r.KeyEditable, Current: r.Current, OptionalURL: strings.TrimSpace(harness) == "agy"}
+		KeyEditable: r.KeyEditable, Current: r.Current, OptionalURL: hostlink.NormalizeHarness(harness) == hostlink.HarnessAgy}
 }
 
 // Ready 报告能不能保存：名字（添加时）已填、地址已填（或 OptionalURL 允许留空），添加时密钥也填了。填得对不对由核心说。
