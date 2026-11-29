@@ -17,6 +17,18 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
 
     /** 归属共用中枢的设置或设备清单写入（或经 [restore] 恢复）后的同步回调，参数为变更的键集合。 */
     @Volatile private var hubSettingsObserver: ((Set<String>) -> Unit)? = null
+    @Volatile private var suppressHubSync = false
+
+    /** 在屏蔽 [hubSettingsObserver] 的情况下执行本地镜像更新（供 `zeta-hub` 读回结果时避免循环写回）。 */
+    internal inline fun withoutHubSync(block: () -> Unit) {
+        val prev = suppressHubSync
+        suppressHubSync = true
+        try {
+            block()
+        } finally {
+            suppressHubSync = prev
+        }
+    }
 
     /** 注册归属共用中枢的设置或设备清单变更同步回调；传 null 清除。 */
     fun observeHubSettings(observer: ((Set<String>) -> Unit)?) {
@@ -55,7 +67,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             val editor = prefs.edit().apply { write(value) }
             if (commit) editor.commit() else editor.apply()
             onChange(value)
-            if (hubKey != null) hubSettingsObserver?.invoke(setOf(hubKey))
+            if (hubKey != null && !suppressHubSync) hubSettingsObserver?.invoke(setOf(hubKey))
         }
     }
 

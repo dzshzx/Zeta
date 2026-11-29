@@ -79,6 +79,7 @@ internal fun HostSettingsScreen(
     val ready = hub.usable(backend)
     // 默认值可能在那台的终端里改过（/model、/effort 存为默认）：每次打开或切换工具都重读
     LaunchedEffect(backend, harness, ready) {
+        hub.configBridge?.refreshLocalClaude(backend)
         if (ready) hub.refreshClaudeDefaults(backend, harness)
     }
     val items: LazyListScope.() -> Unit = {
@@ -148,7 +149,9 @@ private fun DefaultHarnessPreference(
         selectedIndex = Harnesses.ALL.indexOf(current).coerceAtLeast(0),
         onSelectedIndexChange = { index ->
             val next = Harnesses.ALL.getOrNull(index) ?: return@DropdownPreference
-            hub.settings.setDefaultHarness(backend, next)
+            val bridge = hub.configBridge
+            if (bridge != null) bridge.setDefaultHarness(backend, next)
+            else hub.settings.setDefaultHarness(backend, next)
             onSelected(next)
             val conv = hub.current
             if (conv.backend == backend && conv.canSwitchHarness) conv.setHarness(next)

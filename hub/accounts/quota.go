@@ -186,6 +186,17 @@ func (q *Quota) ApplyState(st coreapi.QuotaState) {
 // errTimedOut 是向 Claude Code 要额度等太久了。
 var errTimedOut = locales.Err(locales.AccountsQuotaTimedOut)
 
+// Problem 返回最近一次刷新失败或数据陈旧的说明（没有时为空），按界面现在的语言出字。
+func (q *Quota) Problem(now time.Time) string {
+	switch {
+	case q.err != nil:
+		return locales.AccountsQuotaFailed(locales.ErrorText(q.err))
+	case q.stale && q.snapshot != nil && q.relay == "":
+		return locales.AccountsQuotaStale(AgeText(q.snapshot.UpdatedAt, now))
+	}
+	return ""
+}
+
 // Footnote 是额度的一句说明：多久以前的数、有没有在刷新、上次为什么没取到。按界面现在的语言出字。
 func (q *Quota) Footnote(now time.Time) string {
 	s, ok := q.Snapshot()

@@ -27,7 +27,11 @@ internal fun AutoCompactSwitch(hub: ConversationHub, backend: String) {
         title = Strings.settingsCompactAuto(),
         startAction = { SettingsIcon(MiuixIcons.Backup) },
         checked = claude.autoCompact,
-        onCheckedChange = { claude.autoCompact = it },
+        onCheckedChange = { on ->
+            val bridge = hub.configBridge
+            if (bridge != null) bridge.setLocalClaude(backend, autoCompact = on)
+            else claude.autoCompact = on
+        },
     )
 }
 
@@ -39,7 +43,11 @@ internal fun AutoTitleSwitch(hub: ConversationHub, backend: String) {
         title = Strings.settingsCompactAutoTitle(),
         startAction = { SettingsIcon(ZetaIcons.Sparkle) },
         checked = claude.autoTitle,
-        onCheckedChange = { claude.autoTitle = it },
+        onCheckedChange = { on ->
+            val bridge = hub.configBridge
+            if (bridge != null) bridge.setLocalClaude(backend, autoTitle = on)
+            else claude.autoTitle = on
+        },
     )
 }
 
@@ -62,7 +70,17 @@ internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
         selectedIndex = choices.indexOf(percent),
         enabled = claude.autoCompact,
         onSelectedIndexChange = { index ->
-            claude.autoCompactPercent = choices.getOrNull(index)
+            val chosen = choices.getOrNull(index)
+            val bridge = hub.configBridge
+            if (bridge != null) {
+                bridge.setLocalClaude(
+                    backend,
+                    compactPercent = chosen,
+                    clearCompactPercent = chosen == null,
+                )
+            } else {
+                claude.autoCompactPercent = chosen
+            }
         },
     )
 }

@@ -125,6 +125,7 @@ private fun SettingsHome(
     onOpenSubPage: (SettingsSubPage) -> Unit,
 ) {
     val context = LocalContext.current
+    LaunchedEffect(hub) { hub.accountsBridge?.openSettings() }
     MiuixPage(
         title = Strings.settingsHomeTitle(),
         onBack = onBack,

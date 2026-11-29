@@ -34,18 +34,28 @@ type Accounts struct {
 	// Relay 是在用的中转名；Quota 是订阅额度，不显示时（在用中转、还不知道）为 null（只看 accounts.Quota.Shown）。
 	Relay string     `json:"relay"`
 	Quota *QuotaView `json:"quota"`
+	// QuotaSnapshot、QuotaRefreshing、QuotaError 供 Android 按快照模型展示额度（零值省略，保持 iOS 协议兼容）。
+	QuotaSnapshot   *coreapi.QuotaSnapshot `json:"quota_snapshot,omitempty"`
+	QuotaRefreshing bool                   `json:"quota_refreshing,omitempty"`
+	QuotaError      string                 `json:"quota_error,omitempty"`
+	// CurrentAccount 在当前登录尚未存档（Unsaved 为真）时携带在用登录的详情。
+	CurrentAccount *AccountRow `json:"current_account,omitempty"`
 	// Draft 是正在添加或编辑的中转，没有时为 null。
 	Draft *DraftView `json:"draft"`
 }
 
 // AccountRow 是一个账号。
 type AccountRow struct {
-	Name    string `json:"name"`
-	Title   string `json:"title"`
-	Email   string `json:"email"`
-	Plan    string `json:"plan"`
-	Current bool   `json:"current"`
-	Expired bool   `json:"expired"`
+	Name             string `json:"name"`
+	Title            string `json:"title"`
+	Email            string `json:"email"`
+	Plan             string `json:"plan"`
+	Current          bool   `json:"current"`
+	Expired          bool   `json:"expired"`
+	Organization     string `json:"organization,omitempty"`
+	DisplayName      string `json:"display_name,omitempty"`
+	Subscription     string `json:"subscription,omitempty"`
+	RefreshExpiresAt int64  `json:"refresh_expires_at,omitempty"`
 }
 
 // LoginState 是正在进行的登录：在浏览器里打开 URL 授权，把页面给的授权码交回来（accounts.code）；Notice 是上次交的码为什么被退回。
@@ -306,16 +316,34 @@ func relay(svc *accounts.Service, name string) (coreapi.Relay, error) {
 	return st.Relays[i], nil
 }
 
+func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
+	return AccountRow{
+		Name:             a.Name,
+		Title:            a.Title(),
+		Email:            a.Email,
+		Plan:             a.PlanLabel(),
+		Current:          current,
+		Expired:          a.Expired(now),
+		Organization:     a.Organization,
+		DisplayName:      a.DisplayName,
+		Subscription:     a.Subscription,
+		RefreshExpiresAt: a.RefreshExpiresAt,
+	}
+}
+
 func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts {
 	svc, q := r.AccountsFor(h), r.QuotaFor(h)
 	out := Accounts{Accounts: []AccountRow{}, Relays: []coreapi.Relay{}, Working: svc.Working(),
-		Problem: svc.Problem(), Relay: q.Relay()}
+		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now)}
 	if st, loaded := svc.State(); loaded {
 		out.Loaded, out.Blocker = true, st.Blocker
 		out.Unsaved = st.Current != nil && st.Current.Name == ""
+		if out.Unsaved {
+			row := accountRow(*st.Current, true, now)
+			out.CurrentAccount = &row
+		}
 		for _, a := range st.Accounts {
-			out.Accounts = append(out.Accounts, AccountRow{Name: a.Name, Title: a.Title(), Email: a.Email, Plan: a.PlanLabel(),
-				Current: st.IsCurrent(a), Expired: a.Expired(now)})
+			out.Accounts = append(out.Accounts, accountRow(a, st.IsCurrent(a), now))
 		}
 		if st.Relays != nil {
 			out.Relays = st.Relays
@@ -327,8 +355,13 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 	if l, ok := svc.Login(); ok {
 		out.Login = &LoginState{URL: l.URL, Notice: locales.ErrorText(l.Notice)}
 	}
-	if q.Shown() && out.Relay == "" {
-		out.Quota = quotaView(q, now)
+	if out.Relay == "" {
+		if q.Shown() {
+			out.Quota = quotaView(q, now)
+		}
+		if snap, ok := q.Snapshot(); ok {
+			out.QuotaSnapshot = &snap
+		}
 	}
 	if d := c.relay; d != nil && d.device == id && d.harness == h {
 		out.Draft = draftView(d)

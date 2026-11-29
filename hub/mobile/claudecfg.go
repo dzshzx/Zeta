@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // 设置里一台设备的「Claude Code 配置」（同桌面版 windows/internal/ui/claudecfg）。那台主机上的配置（config.*、system.*）
@@ -49,7 +50,7 @@ type modelChoices struct {
 
 func (c *Core) claudeLocal(backend string) (claudeLocal, error) {
 	x, found := c.hub.Host(backend)
-	if !found {
+	if !found && backend != settings.Local {
 		return claudeLocal{}, fmt.Errorf("no such device: %s", backend)
 	}
 	d := cfg.DeviceSettings(c.hub.Settings().Store(), backend)
