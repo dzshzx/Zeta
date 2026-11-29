@@ -295,6 +295,13 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_SETTINGS, value).commit()
         }
 
+    /** 置顶会话是否已迁移到 `hubDir/zeta.json`（只迁一次，旧数据暂留不删）。每次直读直写存储避免缓存漂移。 */
+    var hubMigratedPins: Boolean
+        get() = prefs.getBoolean(HubMigration.KEY_MIGRATED_PINS, false)
+        set(value) {
+            prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_PINS, value).commit()
+        }
+
     /**
      * 测试版调试应用内更新用的覆盖（[com.dzshzx.zeta.core.update.UpdateTrust]）：清单地址、信任的签名证书（SHA-256）。
      * 只由调试工具（tools/vd prefs-set）写，界面里没有入口，每次现读；正式版不读。
@@ -326,7 +333,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         }
         if (!editor.commit()) return false
         reloads.forEach { it() }
-        val hubKeys = values.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
+        val hubKeys = values.keys.intersect(HubMigration.HUB_SYNC_PREF_KEYS)
         if (hubKeys.isNotEmpty()) hubSettingsObserver?.invoke(hubKeys)
         return true
     }

@@ -186,6 +186,10 @@ func init() {
 		c.hub.SetQuery(p.Query)
 		return ok, nil
 	})
+	onLoop("search.clear", func(c *Core, _ none) (any, error) {
+		c.hub.SetQuery("")
+		return ok, nil
+	})
 	onLoop("sort", func(c *Core, p sortParams) (any, error) {
 		c.hub.SetSort(settings.SessionSort(p.Sort))
 		return ok, nil

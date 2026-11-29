@@ -53,17 +53,55 @@ func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {
 
 // localPins 是本机设置里还没迁到核心的置顶。
 type localPins struct {
-	keys  map[string]bool // settings.PinKey 的写法
-	tried map[string]bool // 这个进程里迁过（或正在迁）的设备：没迁成的也不再试，等下次启动
+	keys    map[string]bool // settings.PinKey 的写法
+	tried   map[string]bool // 这个进程里迁过（或正在迁）的设备：没迁成的也不再试，等下次启动
+	greeted map[string]bool // 这个进程里已经收到 zeta_hello 的设备，恢复置顶时可直接迁往核心
 }
 
 // loadPins 读本机设置里记的置顶。
 func loadPins(s *settings.Settings) localPins {
-	p := localPins{keys: map[string]bool{}, tried: map[string]bool{}}
+	p := localPins{keys: map[string]bool{}, tried: map[string]bool{}, greeted: map[string]bool{}}
 	for _, k := range s.Pins() {
 		p.keys[k] = true
 	}
 	return p
+}
+
+// SyncPins 用外部（如备份恢复）同步过来的置顶清单替换本机待迁置顶并落盘；
+// 已收到招呼且仍在订阅中的设备随即向核心迁移，界面立即可见最新置顶状态。
+func (h *Hub) SyncPins(pins []string) error {
+	clean := normalizePins(pins)
+	if err := h.settings.SetPins(clean); err != nil {
+		return err
+	}
+	next := make(map[string]bool, len(clean))
+	for _, k := range clean {
+		next[k] = true
+	}
+	h.pins.keys = next
+	h.pins.tried = map[string]bool{}
+	h.changed()
+	for id := range h.pins.greeted {
+		if _, watched := h.watches[id]; watched {
+			h.migratePins(id)
+		}
+	}
+	return nil
+}
+
+func normalizePins(pins []string) []string {
+	seen := make(map[string]bool, len(pins))
+	out := make([]string, 0, len(pins))
+	for _, raw := range pins {
+		k := strings.TrimSpace(raw)
+		if k == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
 }
 
 func (p localPins) has(s hostlink.Session) bool {

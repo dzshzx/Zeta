@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedPrefStore
+import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.int
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
@@ -27,6 +28,8 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.ui.settings.restoreBackup
 import java.io.File
 import java.nio.file.Files
@@ -417,7 +420,7 @@ class HubMigrationTest {
         assertEquals("created", state["side"]!!.jsonObject.str("sort"))
         assertTrue(client.call("prefs").jsonObject.flag("auto_load_remote_images"))
 
-        // 模拟导入备份恢复设置：应同步更新运行中的 zeta-hub 与磁盘 hubDir/zeta.json
+        // 模拟导入备份恢复设置（含置顶会话）：应同步更新运行中的 zeta-hub 与磁盘 hubDir/zeta.json
         assertTrue(
             restoreBackup(
                 app,
@@ -428,6 +431,7 @@ class HubMigrationTest {
                     "sessionSort" to SessionSort.Replied.key,
                     "autoCompact" to false,
                     "autoCompactPercent" to 80,
+                    "pinnedSessions" to setOf("local-restored", "${remote.id}/remote-restored"),
                 ),
             ),
         )
@@ -440,11 +444,262 @@ class HubMigrationTest {
         assertNull("恢复为跟随系统后 zeta.json 应删除 dark 键", disk["dark"])
         assertEquals(HubJsonEntry.bool(false), disk["autoLoadRemoteImages"])
         assertEquals(HubJsonEntry.string("replied"), disk["desktopSessionSort"])
+        assertEquals(
+            HubJsonEntry.stringSet(listOf("local-restored", "${remote.id}/remote-restored")),
+            disk[HubMigration.KEY_PINNED_SESSIONS],
+        )
         val remoteClaudeValues =
             disk["remoteClaude"]!!.value.jsonArray.map { (it as JsonPrimitive).content }
         assertTrue("local/autoCompact=false" in remoteClaudeValues)
         assertTrue("local/autoCompactPercent=80" in remoteClaudeValues)
         assertTrue("${remote.id}/defaultHarness=agy" in remoteClaudeValues)
+    }
+
+    @Test
+    fun mixedPinsMigrationVerifiedByRealZetaHubBinary() {
+        val remoteHome = File(tempDir, "remote-pin-home").apply { mkdirs() }
+        val projectDir = File(remoteHome, ".claude/projects/-home-pin").apply { mkdirs() }
+        val remotePinnedId = "11111111-1111-4111-8111-111111111111"
+        val remotePlainId = "22222222-2222-4222-8222-222222222222"
+        val localPinnedId = "33333333-3333-4333-8333-333333333333"
+        val otherRemotePinnedId = "44444444-4444-4444-8444-444444444444"
+        File(projectDir, "$remotePinnedId.jsonl")
+            .writeText(
+                """{"type":"user","sessionId":"$remotePinnedId","cwd":"/home/pin","timestamp":"2026-11-29T06:00:00Z","message":{"role":"user","content":"remote pinned"}}""" +
+                    "\n",
+            )
+        File(projectDir, "$remotePlainId.jsonl")
+            .writeText(
+                """{"type":"user","sessionId":"$remotePlainId","cwd":"/home/pin","timestamp":"2026-11-29T06:01:00Z","message":{"role":"user","content":"remote plain"}}""" +
+                    "\n",
+            )
+
+        val sshServer = TestSshServer(key, remoteHome)
+        try {
+            // 先拿真实 SSH 主机公钥
+            val probeClient =
+                ZetaHubClient(
+                        ownKey = { key },
+                        keyStore = MemorySshKeyStore(),
+                        initConfig = {
+                            HubInitConfig(
+                                dir = File(tempDir, "probe-hub").apply { mkdirs() }.path,
+                                device = "Pixel-Probe",
+                                lang = "zh-Hans",
+                                assetsDir = assetsDir.path,
+                                timeZone = "UTC",
+                                trackRunning = false,
+                            )
+                        },
+                        autoRestart = false,
+                        program = ::hubBinary,
+                    )
+                    .also(clients::add)
+            val remoteTarget = "zeta-test@127.0.0.1:${sshServer.target.port}"
+            val firstProbe =
+                probeClient.probeCandidates(
+                    target = remoteTarget,
+                    command = "echo ok",
+                    linuxName = "zeta-test",
+                    timeZone = "UTC",
+                    trustedHostKeys = emptyList(),
+                )
+            val hostKey = checkNotNull(firstProbe.hostKey)
+            probeClient.shutdown()
+
+            val host1 =
+                RemoteHost(
+                    id = "r-pin00001",
+                    customName = "工作站一",
+                    target = remoteTarget,
+                    home = remoteHome.path,
+                    defaultCwd = remoteHome.path,
+                    via = RemoteHost.Via.Direct,
+                    hostKey = hostKey,
+                    connected = true,
+                )
+            val host2 =
+                newDirectHost(
+                    id = "r-pin00002",
+                    customName = "工作站二",
+                    target = "ops@127.0.0.1:1",
+                    home = "/home/ops",
+                    cwd = "/home/ops",
+                    connected = false,
+                )
+
+            val rawPins =
+                setOf(
+                    " $localPinnedId ",
+                    localPinnedId,
+                    "",
+                    "${host1.id}/$remotePinnedId",
+                    "${host2.id}/$otherRemotePinnedId",
+                )
+            val store = prefs()
+            assertTrue(
+                store
+                    .edit()
+                    .putString("remoteHosts", RemoteHosts.encode(listOf(host1, host2)))
+                    .putString("backend", host1.id)
+                    .putBoolean("paneAll", false)
+                    .putStringSet(HubMigration.KEY_PINNED_SESSIONS, rawPins)
+                    .commit(),
+            )
+
+            // 预置无关键，验证迁置顶时保留其余所有键
+            val targetFile = HubJsonStore.fileIn(hubDir)
+            HubJsonStore.writeAtomic(
+                targetFile,
+                mapOf("desktopTranslucent" to HubJsonEntry.bool(false)),
+            )
+
+            assertEquals(HubMigration.Result.Migrated, HubMigration.migrateSettings(store, hubDir))
+            assertEquals(HubMigration.Result.Migrated, HubMigration.migratePins(store, hubDir))
+            assertTrue(
+                "置顶迁移完成后必须写 hubMigratedPins 标记",
+                store.getBoolean(HubMigration.KEY_MIGRATED_PINS, false),
+            )
+            // 旧 zeta.xml 中的 pinnedSessions 原样保留不删
+            assertEquals(rawPins, store.getStringSet(HubMigration.KEY_PINNED_SESSIONS, null))
+
+            val entries = HubJsonStore.readEntries(targetFile)
+            assertEquals(HubJsonEntry.bool(false), entries["desktopTranslucent"])
+            assertEquals(
+                HubJsonEntry.stringSet(
+                    listOf(
+                        localPinnedId,
+                        "${host1.id}/$remotePinnedId",
+                        "${host2.id}/$otherRemotePinnedId",
+                    ),
+                ),
+                entries[HubMigration.KEY_PINNED_SESSIONS],
+            )
+
+            // 启动真实 zeta-hub（携带真实 zeta-helper 资产）连接 host1：
+            // 1) host1 的 remotePinnedId 必须呈现 pinned=true，remotePlainId 为 pinned=false
+            // 2) host1 迁移完后从 zeta.json 仅删掉 host1/remotePinnedId，保留 localPinnedId 与 host2 的置顶，
+            //    证明 hub/pins.go 不会把远程前缀置顶误归到 local
+            val helperBin = TestHelper.binary
+            val client =
+                ZetaHubClient(
+                        ownKey = { key },
+                        keyStore = MemorySshKeyStore(),
+                        initConfig = {
+                            HubInitConfig(
+                                dir = hubDir.path,
+                                device = "Pixel-Pin-E2E",
+                                lang = "zh-Hans",
+                                assetsDir = assetsDir.path,
+                                assetFiles =
+                                    mapOf(
+                                        "zeta-helper/linux-amd64" to helperBin.path,
+                                        "zeta-helper/linux-arm64" to helperBin.path,
+                                    ),
+                                localEnv =
+                                    LocalEnvSpec(
+                                        rootfs = LinuxEnv.OWN_ROOTFS,
+                                        user = "zeta",
+                                        uid = 1000,
+                                        gid = 1000,
+                                        home = "/home/zeta",
+                                        defaultCwd = "/workspace",
+                                    ),
+                                timeZone = "UTC",
+                                trackRunning = false,
+                            )
+                        },
+                        autoRestart = false,
+                        program = ::hubBinary,
+                    )
+                    .also(clients::add)
+            assertTrue(client.start() > 0L)
+
+            assertTrue(
+                "真 zeta-hub 应拉到 host1 会话并将迁移置顶标为 pinned=true",
+                waitUntil(20) {
+                    val sessions =
+                        client.call("state").jsonObject["sessions"]!!.jsonArray.map {
+                            it.jsonObject
+                        }
+                    val pinnedRow = sessions.firstOrNull { it.str("id") == remotePinnedId }
+                    val plainRow = sessions.firstOrNull { it.str("id") == remotePlainId }
+                    pinnedRow?.flag("pinned") == true && plainRow?.flag("pinned") == false
+                },
+            )
+            // 等待 host1 迁往核心完成后检查 zeta.json：host1 的已移除，local 与 host2 的仍完好保留
+            assertTrue(
+                "host1 迁完置顶后应仅移除 host1 键，保留 local 与 host2 键",
+                waitUntil(15) {
+                    val remaining =
+                        HubJsonStore.readEntries(targetFile)[HubMigration.KEY_PINNED_SESSIONS]
+                            ?.value
+                            ?.jsonArray
+                            ?.map { (it as JsonPrimitive).content }
+                            .orEmpty()
+                    remaining == listOf(localPinnedId, "${host2.id}/$otherRemotePinnedId")
+                },
+            )
+            client.shutdown()
+        } finally {
+            sshServer.close()
+        }
+    }
+
+    @Test
+    fun pinsMigrationIsIdempotentWhenMarkerIsAlreadySet() {
+        val store = prefs()
+        store
+            .edit()
+            .putStringSet(HubMigration.KEY_PINNED_SESSIONS, setOf("old-pin"))
+            .putBoolean(HubMigration.KEY_MIGRATED_PINS, true)
+            .commit()
+        val targetFile = HubJsonStore.fileIn(hubDir)
+        HubJsonStore.writeAtomic(
+            targetFile,
+            mapOf(HubMigration.KEY_PINNED_SESSIONS to HubJsonEntry.stringSet(listOf("kept-pin"))),
+        )
+
+        val result = HubMigration.migratePins(store, hubDir)
+        assertEquals(HubMigration.Result.AlreadyMigrated, result)
+        assertEquals(
+            HubJsonEntry.stringSet(listOf("kept-pin")),
+            HubJsonStore.readEntries(targetFile)[HubMigration.KEY_PINNED_SESSIONS],
+        )
+    }
+
+    @Test
+    fun pinsMigrationFailureOrVerificationMismatchDoesNotWriteMarker() {
+        val store = prefs()
+        store.edit().putStringSet(HubMigration.KEY_PINNED_SESSIONS, setOf("s1", "r-1/s2")).commit()
+
+        val blockedDir = File(tempDir, "pins-not-a-dir").apply { writeText("blocked") }
+        val writeFailed = HubMigration.migratePins(store, blockedDir)
+        assertTrue("不可写时应返回 Failed：$writeFailed", writeFailed is HubMigration.Result.Failed)
+        assertFalse(
+            "写入失败绝不能写置顶迁移完成标记",
+            store.getBoolean(HubMigration.KEY_MIGRATED_PINS, false),
+        )
+
+        val mismatch =
+            HubMigration.migratePins(
+                prefs = store,
+                hubDir = hubDir,
+                writer = HubJsonStore::writeAtomic,
+                reader = { file ->
+                    val actual = HubJsonStore.readEntries(file)
+                    if (HubMigration.KEY_PINNED_SESSIONS in actual) {
+                        actual[HubMigration.KEY_PINNED_SESSIONS] =
+                            HubJsonEntry.stringSet(listOf("corrupted"))
+                    }
+                    actual
+                },
+            )
+        assertTrue("回读核对不一致时应返回 Failed：$mismatch", mismatch is HubMigration.Result.Failed)
+        assertFalse(
+            "核对失败绝不能写置顶迁移完成标记",
+            store.getBoolean(HubMigration.KEY_MIGRATED_PINS, false),
+        )
     }
 
     @Test

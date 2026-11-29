@@ -69,6 +69,7 @@ import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
@@ -117,15 +118,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private val PaneHorizontalPadding = 16.dp
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
 private val RowHorizontalPadding = 16.dp
-
-/** 内容搜索进行到哪了。 */
-private enum class SearchProgress {
-    Idle,
-    Running,
-    Done,
-    Partial,
-    Failed,
-}
 
 /** 一行会话长按菜单里的各项操作；[toggle] 是多选时点一行。 */
 private class RowActions(
@@ -185,34 +177,25 @@ fun SessionPane(
 
     val exporter = rememberSessionExporter(hub, onSavedMany = exitSelection)
 
-    // 置顶存在设置里，各台主机的都在一起（[SessionSummary.pinKey]）；从备份导入设置时也会变，所以用 hub 上那份可观察的
-    val pins = hub.settings.pinnedSessions
-    val savePins: (Set<String>) -> Unit = { hub.settings.pinnedSessions = it }
-    // 列着的各台主机上置顶的会话不在 list 给的最近 100 个里时单独取来（[syncFarPinned]）。按缺的那些来触发：
-    // 列表只是时间、预览变了时不重取
-    var farPinned by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
-    val missingPins = remember(sessions, pins) { missingPinned(sessions, pins) }
-    LaunchedEffect(missingPins) {
-        syncFarPinned(hub, missingPins, onFound = { farPinned = it }) { gone ->
-            savePins(hub.settings.pinnedSessions - gone)
-        }
-    }
+    // 置顶由中枢驱动时从 SessionList 投影读取，否则沿用本地设置；从备份导入设置时可观察自动刷新
+    val hubDriven = hub.sessionList.hubDriven
+    val pins = hub.sessionList.pinnedKeys
+    val farPinned = rememberFarPinned(hub, sessions, pins, hubDriven)
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
     // 按哪个时间排是这一端的设置；换了马上重排
-    val sort = hub.settings.sessionSort
+    val sort = hub.sessionList.sort
     val all =
         remember(sessions, farPinned, farRevealed, sort) {
             withFarSessions(sessions, farPinned + farRevealed, sort)
         }
 
-    // 搜索：标题、首句当场比对；对话内容交给助手，换了关键词就把上一次的停掉
+    // 搜索：中枢驱动时交由 zeta-hub 的 search / search.clear 统一检索，否则回退本地内容搜索
     var query by rememberSaveable { mutableStateOf("") }
     val needle = query.trim()
     val searching = needle.isNotEmpty()
-    val search = rememberContentSearch(hub, needle)
-    val hits = search.hits
-    val results = remember(all, needle, hits) { searchResults(all, needle, hits) }
+    val paneSearch = rememberPaneSearch(hub, hubDriven, needle, all)
+    val results = paneSearch.results
 
     val actions =
         RowActions(
@@ -227,7 +210,7 @@ fun SessionPane(
                 selecting = true
             },
             toggle = { session -> selected = selected.toggled(session.id) },
-            togglePin = { session -> savePins(pins.toggled(session.pinKey)) },
+            togglePin = hub.sessionList::togglePin,
             rename = { session ->
                 renameDraft = session.title.ifBlank { session.shownPreview.take(40) }
                 renaming = session
@@ -317,8 +300,16 @@ fun SessionPane(
                 state = listState,
                 contentPadding = PaddingValues(bottom = 12.dp),
             ) {
-                paneItems(searching, results, search, groups, hub.sessionList.problem, rows) {
-                    hub.settings.sessionSort = it
+                paneItems(
+                    searching,
+                    results,
+                    paneSearch.hits,
+                    paneSearch.progress,
+                    groups,
+                    hub.sessionList.problem,
+                    rows,
+                ) {
+                    hub.sessionList.setSort(it)
                 }
             }
         }
@@ -493,11 +484,65 @@ private suspend fun syncFarPinned(
     if (gone.isNotEmpty()) dropPins(gone)
 }
 
+/** 侧栏搜索视图状态：命中会话列表、正文片段与进度。 */
+private class PaneSearchView(
+    val results: List<SessionSummary>,
+    val hits: Map<String, String>,
+    val progress: SessionSearchProgress,
+)
+
+/** 中枢驱动时将搜索词转发给 `zeta-hub`，否则沿用本地内容搜索。 */
+@Composable
+private fun rememberPaneSearch(
+    hub: ConversationHub,
+    hubDriven: Boolean,
+    needle: String,
+    all: List<SessionSummary>,
+): PaneSearchView {
+    LaunchedEffect(hubDriven, needle) {
+        if (!hubDriven) return@LaunchedEffect
+        if (needle.isEmpty()) hub.sessionList.clearSearch() else hub.sessionList.search(needle)
+    }
+    val localSearch = rememberContentSearch(hub, if (hubDriven) "" else needle)
+    val hits = if (hubDriven) hub.sessionList.searchSnippets else localSearch.hits
+    val progress = if (hubDriven) hub.sessionList.searchProgress else localSearch.progress
+    val results =
+        remember(hubDriven, hub.sessionList.searchResults, all, needle, hits) {
+            if (hubDriven) hub.sessionList.searchResults else searchResults(all, needle, hits)
+        }
+    return PaneSearchView(results, hits, progress)
+}
+
+/** 未启用中枢桥时补齐不在最近 100 条中的远期置顶会话；中枢驱动时由核心直接返回，无需重复查询。 */
+@Composable
+private fun rememberFarPinned(
+    hub: ConversationHub,
+    sessions: List<SessionSummary>,
+    pins: Set<String>,
+    hubDriven: Boolean,
+): List<SessionSummary> {
+    var farPinned by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
+    val missingPins =
+        remember(sessions, pins, hubDriven) {
+            if (hubDriven) emptyMap() else missingPinned(sessions, pins)
+        }
+    LaunchedEffect(missingPins) {
+        if (missingPins.isEmpty()) {
+            farPinned = emptyList()
+            return@LaunchedEffect
+        }
+        syncFarPinned(hub, missingPins, onFound = { farPinned = it }) { gone ->
+            hub.settings.pinnedSessions = hub.settings.pinnedSessions - gone
+        }
+    }
+    return farPinned
+}
+
 /** 对话内容的搜索：内容里找到的会话（id → 片段）和搜到哪了。 */
 @Stable
 private class ContentSearchState {
     var hits by mutableStateOf<Map<String, String>>(emptyMap())
-    var progress by mutableStateOf(SearchProgress.Idle)
+    var progress by mutableStateOf(SessionSearchProgress.Idle)
 }
 
 /** 关键词 [needle] 一变就把上一次的停掉、重新在对话内容里搜；空的不搜。 */
@@ -507,10 +552,10 @@ private fun rememberContentSearch(hub: ConversationHub, needle: String): Content
     LaunchedEffect(needle) {
         search.hits = emptyMap()
         if (needle.isEmpty()) {
-            search.progress = SearchProgress.Idle
+            search.progress = SessionSearchProgress.Idle
             return@LaunchedEffect
         }
-        search.progress = SearchProgress.Running
+        search.progress = SessionSearchProgress.Running
         delay(300) // 打字时不必每个字都起一次进程
         searchContent(
             hub,
@@ -526,13 +571,14 @@ private fun rememberContentSearch(hub: ConversationHub, needle: String): Content
 private fun LazyListScope.paneItems(
     searching: Boolean,
     results: List<SessionSummary>,
-    search: ContentSearchState,
+    hits: Map<String, String>,
+    searchProgress: SessionSearchProgress,
     groups: SessionGroups,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
 ) {
-    if (searching) searchItems(results, search.hits, search.progress, rows)
+    if (searching) searchItems(results, hits, searchProgress, rows)
     else groupItems(groups, problem, rows, onSort)
 }
 
@@ -541,7 +587,7 @@ private suspend fun searchContent(
     hub: ConversationHub,
     needle: String,
     onHit: (String, String) -> Unit,
-    onProgress: (SearchProgress) -> Unit,
+    onProgress: (SessionSearchProgress) -> Unit,
 ) {
     // 列着几台主机就各搜各的；都搜完才算完，有一台只列了一部分或没搜成就照它报
     val backends = hub.listedBackends
@@ -571,11 +617,11 @@ fun combinedOutcome(outcomes: List<Boolean?>): Boolean? =
     if (outcomes.all { it == null }) null else outcomes.all { it == true }
 
 /** 内容搜索的结局：找完了、只列了一部分、没搜成（null）。 */
-private fun searchOutcome(complete: Boolean?): SearchProgress =
+private fun searchOutcome(complete: Boolean?): SessionSearchProgress =
     when (complete) {
-        true -> SearchProgress.Done
-        false -> SearchProgress.Partial
-        null -> SearchProgress.Failed
+        true -> SessionSearchProgress.Done
+        false -> SessionSearchProgress.Partial
+        null -> SessionSearchProgress.Failed
     }
 
 /** 搜索结果：内容里找到的，加上标题或首句里有 [needle] 的。 */
@@ -697,13 +743,13 @@ private fun LazyListScope.sessionGroup(
 private fun LazyListScope.searchItems(
     results: List<SessionSummary>,
     hits: Map<String, String>,
-    progress: SearchProgress,
+    progress: SessionSearchProgress,
     rows: RowContext,
 ) {
     if (results.isEmpty()) {
         item(key = "search-empty") {
             PaneMessage(
-                if (progress == SearchProgress.Running) Strings.sidebarSearching()
+                if (progress == SessionSearchProgress.Running) Strings.sidebarSearching()
                 else Strings.sidebarNoMatches(),
             )
         }
@@ -714,11 +760,11 @@ private fun LazyListScope.searchItems(
     searchFooterText(progress)?.let { text -> item(key = "search-more") { SearchFooter(text) } }
 }
 
-private fun searchFooterText(progress: SearchProgress): String? =
+private fun searchFooterText(progress: SessionSearchProgress): String? =
     when (progress) {
-        SearchProgress.Running -> Strings.sidebarSearchingContent()
-        SearchProgress.Partial -> Strings.sidebarSearchPartial()
-        SearchProgress.Failed -> Strings.sidebarSearchFailed()
+        SessionSearchProgress.Running -> Strings.sidebarSearchingContent()
+        SessionSearchProgress.Partial -> Strings.sidebarSearchPartial()
+        SessionSearchProgress.Failed -> Strings.sidebarSearchFailed()
         else -> null
     }
 

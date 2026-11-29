@@ -99,6 +99,7 @@ type (
 		UpdateCheckedAt      *int64    `json:"update_checked_at,omitempty"`
 		UpdateNotified       *int      `json:"update_notified,omitempty"`
 		RemoteClaude         *[]string `json:"remote_claude,omitempty"`
+		PinnedSessions       *[]string `json:"pinned_sessions,omitempty"`
 	}
 )
 
@@ -221,6 +222,11 @@ func (c *Core) syncSettings(p settingsSyncParams) error {
 	}
 	if p.RemoteClaude != nil {
 		if err := s.Store().SetStrings("remoteClaude", *p.RemoteClaude); err != nil {
+			return err
+		}
+	}
+	if p.PinnedSessions != nil {
+		if err := c.hub.SyncPins(*p.PinnedSessions); err != nil {
 			return err
 		}
 	}

@@ -9,6 +9,7 @@ import (
 // 再把本机设置里这台的置顶迁到核心（pins.go）。对话连接的招呼只补主机名（setHostname）。
 func (h *Hub) greeted(id string, hello hostlink.Hello) {
 	h.setHostname(id, hello.Hostname)
+	h.pins.greeted[id] = true
 	h.migratePins(id)
 }
 

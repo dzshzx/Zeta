@@ -759,6 +759,7 @@ class ConversationHub(val platform: HubPlatform) {
      * [onUiStarted] 管。在主线程上调用。
      */
     fun onEnvironmentReady() {
+        platform.onLocalEnvironmentReady()
         if (needsDebian(backend)) {
             renewBlank()
             sessionList.refresh()
@@ -793,13 +794,12 @@ class ConversationHub(val platform: HubPlatform) {
         if (allHosts || settings.remoteHosts.isEmpty()) return
         val listed = listedBackends
         settings.paneAll = true
-        sessionList.refresh(backends - listed)
+        sessionList.listAll(backends - listed)
     }
 
     /** 会话列表换成只列主机 [backend] 的：已经读到的它的那些先留着，再重读。 */
     private fun relist(backend: String) {
-        sessionList.keepOnly(backend)
-        sessionList.refresh()
+        sessionList.listOnly(backend)
     }
 
     /** 侧栏换成主机 [backend] 的：Claude Code 的默认值，会话列表换成它的（列着全部主机时列表不用换）。 当前对话不动。 */
@@ -1034,15 +1034,21 @@ class ConversationHub(val platform: HubPlatform) {
      * （[endCurrent]），切到后台的结束进程，在别处运行的停掉那边的进程，这边没开着的请那台的核心结束（[SessionList.end]）。 对话内容都保留。在主线程上调用。
      */
     fun endSessions(list: List<SessionSummary>) {
+        val batchForHub = ArrayList<SessionSummary>()
         for (session in list.filter { it.live }) {
             val open = findConversation(session.id)?.takeIf { it.backend == session.backend }
             when {
                 open === current -> endCurrent()
-                session.external -> sessionList.endElsewhere(session.id, session.backend)
+                session.external ->
+                    if (sessionList.hubDriven) batchForHub += session
+                    else sessionList.endElsewhere(session.id, session.backend)
                 open != null -> closeParked(open)
-                else -> sessionList.end(session.id, session.backend)
+                else ->
+                    if (sessionList.hubDriven) batchForHub += session
+                    else sessionList.end(session.id, session.backend)
             }
         }
+        if (batchForHub.isNotEmpty()) sessionList.end(batchForHub)
         platform.prunePhones()
     }
 

@@ -214,4 +214,12 @@ func TestDevicesSyncAndSettingsSync(t *testing.T) {
 	if _, set := s.Dark(); set {
 		t.Fatal("dark 改回跟随系统后不应仍为已设置")
 	}
+
+	// pinned_sessions 同步落盘并刷新中枢内存
+	call[OKReply](t, c, "settings.sync", map[string]any{
+		"pinned_sessions": []string{"r-11111111/s1", "local-1", "r-11111111/s1"},
+	})
+	if got := s.Pins(); len(got) != 2 || got[0] != "local-1" || got[1] != "r-11111111/s1" {
+		t.Fatalf("pins after settings.sync = %v", got)
+	}
 }
