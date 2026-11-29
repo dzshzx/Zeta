@@ -475,16 +475,10 @@ func init() {
 		c.hub.OpenSession(s)
 		return ok, nil
 	})
+	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
-		if p.Cwd != "" {
-			if p.Backend != "" && p.Backend != c.hub.Backend() {
-				c.hub.NewChatOn(p.Backend)
-			}
+		if p.Backend == "" || c.hub.UseBackend(p.Backend) {
 			c.hub.NewChatIn(p.Cwd)
-		} else if p.Backend != "" {
-			c.hub.NewChatOn(p.Backend)
-		} else {
-			c.hub.NewChat()
 		}
 		return ok, nil
 	})

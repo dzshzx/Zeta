@@ -111,8 +111,15 @@ func (h *Hub) NewChat() { h.NewChatIn("") }
 // NewChatOn 在设备 id 上开一个新对话，工作目录是那台的默认工作目录；以后的新对话也开在这台（Backend 记成它，同手机版
 // 空白页上的设备胶囊）。侧栏列着全部设备时列表不变；只列一台时侧栏跟着换成这台。没有这台设备时什么也不做。
 func (h *Hub) NewChatOn(id string) {
+	if h.UseBackend(id) {
+		h.NewChatIn("")
+	}
+}
+
+// UseBackend 是 NewChatOn 换设备的那一步：以后的新对话开在设备 id 上，不开对话。没有这台设备时返回 false。
+func (h *Hub) UseBackend(id string) bool {
 	if _, ok := h.Host(id); !ok {
-		return
+		return false
 	}
 	if id != h.Backend() {
 		logSave(h.settings.SetBackend(id))
@@ -120,7 +127,7 @@ func (h *Hub) NewChatOn(id string) {
 			h.Refresh()
 		}
 	}
-	h.NewChatIn("")
+	return true
 }
 
 // NewChatIn 同 NewChat，工作目录是 cwd（空是设备的默认工作目录）：新对话还没发消息时在顶栏换目录用。
