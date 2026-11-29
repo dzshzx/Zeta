@@ -105,12 +105,12 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		{"Orchestrator (Neon)", "gemini-pro-orchestrator-neon", "", true},
 		{"GPT-OSS 120B (Medium)", "gpt-oss-120b-medium", "", true},
 		{"Claude Opus 5.5 (Low)", "claude-opus-5-5", "low", true},
-		// Legacy IDs written by older Zeta versions
+		// 旧版 Zeta 写入的旧格式 ID
 		{"gemini-4-neon-xhigh", "gemini-4-neon", "xhigh", true},
 		{"claude-opus-5-5-low", "claude-opus-5-5", "low", true},
 		{"gemini-pro-orchestrator-neon", "gemini-pro-orchestrator-neon", "", true},
 		{"gemini-4-neon", "gemini-4-neon", "high", true},
-		// Retired / unknown model
+		// 已下线或未知模型
 		{"Legacy Unknown (High)", "Legacy Unknown (High)", "", false},
 	}
 	for _, tc := range resolveCases {
@@ -131,7 +131,7 @@ func TestResolveSettingAndSettingLabelRoundTrip(t *testing.T) {
 		{"", "", "", "", true},
 		{"gemini-4-neon", "xhigh", "Gemini 4 Neon (XHigh)", "xhigh", true},
 		{"gemini-4-neon", "", "Gemini 4 Neon (High)", "high", true},
-		// Switching from xhigh to claude-opus-5-5 (only low/medium/high) falls back to medium
+		// 从 xhigh 切换到仅支持 low/medium/high 的 claude-opus-5-5 时回退到 medium
 		{"claude-opus-5-5", "xhigh", "Claude Opus 5.5 (Medium)", "medium", true},
 		{"claude-opus-5-5", "low", "Claude Opus 5.5 (Low)", "low", true},
 		{"gemini-pro-orchestrator-neon", "high", "Orchestrator (Neon)", "", true},
@@ -174,7 +174,7 @@ func TestModelCatalogDiskCache(t *testing.T) {
 		t.Fatalf("LoadModelCatalog = (%d models, %v)", len(loaded.Models), ok)
 	}
 
-	// Expired TTL check
+	// 过期 TTL 检查
 	cat.UpdatedAt = time.Now().Add(-2 * time.Hour).Unix()
 	if err := SaveModelCatalog(home, cat); err != nil {
 		t.Fatal(err)

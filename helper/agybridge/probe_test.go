@@ -53,11 +53,11 @@ done
 	if orch, ok := cat.FindBase("gemini-pro-orchestrator-neon"); !ok || len(orch.SupportedEffortLevels) != 0 {
 		t.Fatalf("orchestrator = %+v", orch)
 	}
-	// Disk cache saved
+	// 已保存磁盘缓存
 	if cached, ok := agystore.LoadModelCatalog(tmp, 0); !ok || len(cached.Models) != 3 {
 		t.Fatalf("disk cache = (%d, %v)", len(cached.Models), ok)
 	}
-	// Ghost .db and brain dir deleted
+	// 已删除残留的 .db 与 brain 目录
 	if _, err := os.Stat(filepath.Join(tmp, ".gemini/antigravity-cli/conversations/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.db")); !os.IsNotExist(err) {
 		t.Fatalf("ghost .db should be deleted, stat err=%v", err)
 	}
@@ -126,26 +126,26 @@ done
 		line := sc.Text()
 		switch {
 		case strings.Contains(line, `"request_id":"init-1"`):
-			// 1) Initial get_settings must reflect settings.json xhigh
+			// 1) 初始 get_settings 必须反映 settings.json 中的 xhigh
 			send(map[string]any{"type": "control_request", "request_id": "gs-init", "request": map[string]any{"subtype": "get_settings"}})
 		case strings.Contains(line, `"request_id":"gs-init"`):
 			efforts["init"] = extractAppliedEffort(line)
-			// 2) Override to low
+			// 2) 覆盖为 low
 			send(map[string]any{"type": "control_request", "request_id": "af-low", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": "low"}}})
 		case strings.Contains(line, `"request_id":"af-low"`):
-			// 3) Permission-only apply_flag_settings (no effortLevel key) must NOT reset low
+			// 3) 仅含权限字段的 apply_flag_settings（不含 effortLevel）不得重置 low
 			send(map[string]any{"type": "control_request", "request_id": "af-perm", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"permissions": map[string]any{"deny": []string{"mcp__phone__tap"}}}}})
 		case strings.Contains(line, `"request_id":"af-perm"`):
 			send(map[string]any{"type": "control_request", "request_id": "gs-after-perm", "request": map[string]any{"subtype": "get_settings"}})
 		case strings.Contains(line, `"request_id":"gs-after-perm"`):
 			efforts["after-perm"] = extractAppliedEffort(line)
-			// 4) Explicit effortLevel: null restores default (xhigh from settings.json)
+			// 4) 显式传入 effortLevel: null 时恢复默认值（来自 settings.json 的 xhigh）
 			send(map[string]any{"type": "control_request", "request_id": "af-reset", "request": map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": nil}}})
 		case strings.Contains(line, `"request_id":"af-reset"`):
 			send(map[string]any{"type": "control_request", "request_id": "gs-reset", "request": map[string]any{"subtype": "get_settings"}})
 		case strings.Contains(line, `"request_id":"gs-reset"`):
 			efforts["reset"] = extractAppliedEffort(line)
-			// 5) Switch to Orchestrator (no thought_level in configOptions) clears currentEffort
+			// 5) 切换到 Orchestrator（configOptions 中无 thought_level）时清空 currentEffort
 			send(map[string]any{"type": "control_request", "request_id": "sm-orch", "request": map[string]any{"subtype": "set_model", "model": "gemini-pro-orchestrator-neon"}})
 		case strings.Contains(line, `"request_id":"sm-orch"`):
 			send(map[string]any{"type": "control_request", "request_id": "gs-orch", "request": map[string]any{"subtype": "get_settings"}})
