@@ -17,6 +17,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
+
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -74,7 +76,7 @@ func WriteZetaMeta(agyDir, id string, meta ZetaMeta) {
 	if err != nil {
 		return
 	}
-	_ = writeFileAtomic(path, b, 0o644)
+	_ = accounts.WriteFileAtomic(path, b, 0o644)
 }
 
 // ReadZetaMeta 读取 brain/<id>/.zeta_meta.json；不存在时返回零值。
@@ -212,31 +214,46 @@ func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
 // SessionIDs 返回所有顶层、非空 agy 会话的 id 集合。
 func SessionIDs(agyDir string) map[string]bool {
 	ids := map[string]bool{}
-	rows := readDBRows(agyDir)
-	for _, id := range candidateIDs(agyDir, rows) {
-		ids[id] = true
+	for _, c := range listCandidates(agyDir, readDBRows(agyDir)) {
+		ids[c.id] = true
 	}
 	return ids
 }
 
-func candidateIDs(agyDir string, rows map[string]dbSummaryRow) []string {
+// candidate 是一个顶层、非空且 transcript.jsonl 已落盘的 agy 会话，mod 为该文件的修改时间。
+type candidate struct {
+	id  string
+	mod time.Time
+}
+
+func listCandidates(agyDir string, rows map[string]dbSummaryRow) []candidate {
 	seen := map[string]bool{}
-	var ids []string
-	for id, r := range rows {
-		if r.ParentID == "" && r.StepCount > 0 && fileExists(TranscriptPath(agyDir, id)) {
+	var out []candidate
+	add := func(id string) {
+		if fi, err := os.Stat(TranscriptPath(agyDir, id)); err == nil {
 			seen[id] = true
-			ids = append(ids, id)
+			out = append(out, candidate{id: id, mod: fi.ModTime()})
+		}
+	}
+	for id, r := range rows {
+		if r.ParentID == "" && r.StepCount > 0 {
+			add(id)
 		}
 	}
 	entries, _ := os.ReadDir(filepath.Join(agyDir, "brain"))
 	for _, e := range entries {
 		id := e.Name()
-		if !seen[id] && topLevelBrainCandidate(agyDir, id, rows) {
-			seen[id] = true
-			ids = append(ids, id)
+		if seen[id] || !IsSessionID(id) {
+			continue
+		}
+		if r, inDB := rows[id]; inDB && (r.ParentID != "" || r.StepCount <= 0) {
+			continue
+		}
+		if ReadZetaMeta(agyDir, id).Parent == "" {
+			add(id)
 		}
 	}
-	return ids
+	return out
 }
 
 func fileExists(path string) bool {
@@ -244,41 +261,23 @@ func fileExists(path string) bool {
 	return err == nil
 }
 
-func topLevelBrainCandidate(agyDir, id string, rows map[string]dbSummaryRow) bool {
-	if !IsSessionID(id) {
-		return false
-	}
-	if r, inDB := rows[id]; inDB && (r.ParentID != "" || r.StepCount <= 0) {
-		return false
-	}
-	if ReadZetaMeta(agyDir, id).Parent != "" {
-		return false
-	}
-	return fileExists(TranscriptPath(agyDir, id))
-}
-
 // ListedTranscriptFiles 返回按修改时间从新到旧排好序的顶层 agy transcript.jsonl 路径。
 func ListedTranscriptFiles(agyDir string) []string {
 	rows := readDBRows(agyDir)
-	ids := candidateIDs(agyDir, rows)
+	cands := listCandidates(agyDir, rows)
 	type timed struct {
 		path string
 		ms   int64
 	}
-	list := make([]timed, 0, len(ids))
-	for _, id := range ids {
-		p := TranscriptPath(agyDir, id)
-		fi, err := os.Stat(p)
-		if err != nil {
-			continue
-		}
-		ms := fi.ModTime().UnixMilli()
-		if r, ok := rows[id]; ok {
+	list := make([]timed, 0, len(cands))
+	for _, c := range cands {
+		ms := c.mod.UnixMilli()
+		if r, ok := rows[c.id]; ok {
 			if dbMs := parseISOMillis(r.LastModifiedTime); dbMs > ms {
 				ms = dbMs
 			}
 		}
-		list = append(list, timed{p, ms})
+		list = append(list, timed{TranscriptPath(agyDir, c.id), ms})
 	}
 	slices.SortStableFunc(list, func(a, b timed) int { return cmp.Compare(b.ms, a.ms) })
 	paths := make([]string, len(list))

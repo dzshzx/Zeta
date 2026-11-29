@@ -291,3 +291,26 @@ func TestReadTimelineIgnoresInternalOrchestratorWorkerModel(t *testing.T) {
 		t.Fatalf("tl2.Model = %q, want gemini-4-carbon", tl2.Model)
 	}
 }
+
+// 工具结果乱序返回时按 tool_call_id 配对：子代理识别与 token 汇总都挂到 invoke_subagent 那次调用上。
+func TestToolResultsPairedByCallIDOutOfOrder(t *testing.T) {
+	agyDir := t.TempDir()
+	parentID := "aaaaaaaa-1111-2222-3333-444444444444"
+	childID := "bbbbbbbb-1111-2222-3333-444444444444"
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-flash","content":"ok","input_tokens":700,"output_tokens":7}`,
+	)
+	parentPath := writeTestTranscript(t, agyDir, parentID,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>go</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-pro","tool_calls":[{"id":"call-view","name":"view_file","args":{"AbsolutePath":"/tmp/a"}},{"id":"call-sub","name":"invoke_subagent","args":{"Role":"research","Prompt":"查一下"}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-sub","content":"subagent `+childID+` finished"}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-view","content":"file body"}`,
+	)
+	if got := ChildTokenModels(agyDir, parentPath)["call-sub"]["gemini-4-flash"][0]; got != 700 {
+		t.Fatalf("ChildTokenModels[call-sub] input = %d, want 700", got)
+	}
+	_, calls := scanTranscriptNode(agyDir, parentPath, parentID)
+	if len(calls) != 1 || calls[0].callID != "call-sub" || calls[0].childID != childID {
+		t.Fatalf("scanTranscriptNode calls = %+v", calls)
+	}
+}

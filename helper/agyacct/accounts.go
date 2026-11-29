@@ -51,7 +51,7 @@ func oauthTokenPath(home string) string {
 }
 
 func agySettingsPath(home string) string {
-	return filepath.Join(AgyDir(home), "settings.json")
+	return agystore.SettingsPath(AgyDir(home))
 }
 
 func stateDir(home string) string {
@@ -677,7 +677,7 @@ func worthWaiting(procs []accounts.Proc, before []procID, pkg string) bool {
 }
 
 func procAlive(p procID) bool {
-	start, state, ok := readProcStat(p.pid)
+	start, state, ok := agystore.ReadProcStat(p.pid)
 	return ok && start == p.start && state != 'Z'
 }
 
@@ -696,7 +696,7 @@ func (h *Host) procs() []accounts.Proc {
 		}
 		out = append(out, accounts.Proc{
 			PID:    holder.PID,
-			Owner:  ownerFromMark(holder.HostMark),
+			Owner:  accounts.OwnerFromMark(holder.HostMark),
 			Status: status,
 			Kind:   holder.Entrypoint,
 		})
@@ -731,21 +731,19 @@ func scanAgyBridgeProcs(home string) []accounts.Proc {
 }
 
 func inspectAgyProc(pid int, cleanHome string) (accounts.Proc, bool) {
-	if _, state, ok := readProcStat(pid); !ok || state == 'Z' {
+	if _, state, ok := agystore.ReadProcStat(pid); !ok || state == 'Z' {
 		return accounts.Proc{}, false
 	}
 	argv, ok := readCmdline(pid)
-	if !ok || !isAgySessionCmdline(argv) {
+	if !ok || !agystore.IsAgySessionCmdline(argv) {
 		return accounts.Proc{}, false
 	}
-	pHome, mark := readHomeAndMark(pid)
+	pHome := agystore.ReadProcEnv(pid, "HOME")
 	if pHome == "" || filepath.Clean(pHome) != cleanHome {
 		return accounts.Proc{}, false
 	}
-	return accounts.Proc{PID: pid, Owner: ownerFromMark(mark), Status: "idle", Kind: "agy"}, true
+	return accounts.Proc{PID: pid, Owner: accounts.OwnerFromMark(agystore.ReadProcEnv(pid, "ZETA_HOST")), Status: "idle", Kind: "agy"}, true
 }
-
-func isAgySessionCmdline(argv []string) bool { return agystore.IsAgySessionCmdline(argv) }
 
 func agyBlocker(procs []accounts.Proc, mine string) locales.Msg {
 	return accounts.BlockerFor(procs, mine,
@@ -758,34 +756,14 @@ func agyBlocker(procs []accounts.Proc, mine string) locales.Msg {
 	)
 }
 
-func ownerFromMark(mark string) string { return accounts.OwnerFromMark(mark) }
-
 func procStart(pid int) (string, bool) {
 	s, _, ok := agystore.ReadProcStat(pid)
 	return s, ok
 }
 
-func readProcStat(pid int) (start string, state byte, ok bool) { return agystore.ReadProcStat(pid) }
-
 func readCmdline(pid int) ([]string, bool) {
 	out := agystore.ReadCmdline(pid)
 	return out, len(out) > 0
-}
-
-func readHomeAndMark(pid int) (home, mark string) {
-	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
-	if err != nil {
-		return "", ""
-	}
-	for _, item := range bytes.Split(data, []byte{0}) {
-		switch {
-		case bytes.HasPrefix(item, []byte("HOME=")):
-			home = string(item[len("HOME="):])
-		case bytes.HasPrefix(item, []byte("ZETA_HOST=")):
-			mark = string(item[len("ZETA_HOST="):])
-		}
-	}
-	return home, mark
 }
 
 // ---------- 文件与哈希辅助 ----------

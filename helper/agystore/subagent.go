@@ -121,15 +121,9 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 	if err != nil {
 		return transcriptProgressSnap{}, nil
 	}
-	type pendingCall struct {
-		callID    string
-		altCallID string
-		name      string
-		rawArgs   map[string]any
-	}
 	snap := transcriptProgressSnap{exists: true}
 	var (
-		pending     []pendingCall
+		pending     callQueue
 		calls       []subagentCall
 		lastTool    rawTool
 		hasLastTool bool
@@ -142,29 +136,17 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 		case "USER_INPUT":
 			pending = nil
 		case "PLANNER_RESPONSE":
-			for i, tc := range st.ToolCalls {
-				pc := pendingCall{name: tc.Name}
-				if tc.Name == "invoke_subagent" {
-					pc.callID = toolCallIDFor(sessionID, st.StepIndex, i, tc)
-					pc.altCallID = toolCallID(st.StepIndex, i, tc)
-					pc.rawArgs = tc.Args
-				}
-				pending = append(pending, pc)
-			}
+			pending.push(sessionID, st)
 		case "GENERIC":
-			if st.Source != "MODEL" || len(pending) == 0 {
+			cur, ok := pending.pop(st)
+			if !ok {
 				continue
 			}
-			cur := pending[0]
-			pending = pending[1:]
-			if cur.name != "invoke_subagent" {
-				continue
-			}
-			if cid := extractSubagentSessionID(agyDir, st.genericOutput()); cid != "" {
+			if cid := invokedChildID(agyDir, cur, st); cid != "" {
 				calls = append(calls, subagentCall{
-					callID:    cur.callID,
-					altCallID: cur.altCallID,
-					rawArgs:   cur.rawArgs,
+					callID:    cur.id,
+					altCallID: cur.altID(),
+					rawArgs:   cur.tool.Args,
 					childID:   cid,
 				})
 			}
@@ -578,6 +560,14 @@ func subagentFromID(agyDir, id string, callArgs map[string]any, rows map[string]
 	return SubagentFound{AgentID: id, Path: p, Meta: meta}, true
 }
 
+// invokedChildID 在 call 是 invoke_subagent 时从其结果步骤 st 解析子代理会话 ID，否则返回空。
+func invokedChildID(agyDir string, call queuedCall, st rawStep) string {
+	if call.tool.Name != "invoke_subagent" {
+		return ""
+	}
+	return extractSubagentSessionID(agyDir, st.genericOutput())
+}
+
 // extractSubagentSessionID 从 invoke_subagent 结果提取子代理会话 ID：
 // 优先识别显式创建回执（conversationId / Created the following subagent:），即使子代理 transcript 尚未落盘也能识别。
 func extractSubagentSessionID(agyDir, text string) string {
@@ -586,10 +576,6 @@ func extractSubagentSessionID(agyDir, text string) string {
 			return id
 		}
 	}
-	return extractChildSessionID(agyDir, text)
-}
-
-func extractChildSessionID(agyDir, text string) string {
 	for _, cand := range anyUUIDRe.FindAllString(text, -1) {
 		if _, err := os.Stat(TranscriptPath(agyDir, cand)); err == nil {
 			return cand
@@ -633,7 +619,7 @@ func SubagentChunkEvents(data []byte, startLine int64) ([]map[string]any, int64)
 // SubagentChunkEventsWithSeed 同 SubagentChunkEvents；当 startLine > 0 时先从 path 前序行恢复未配对的 tool_calls 与 prompt 状态，避免跨块丢失工具结果。
 func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]map[string]any, int64) {
 	_, sid, _ := ParseTranscriptPath(path)
-	var seed []string
+	var seed callQueue
 	hasPrompt := false
 	if startLine > 0 && path != "" {
 		seed, hasPrompt = pendingStateBeforeLine(path, sid, startLine)
@@ -641,12 +627,12 @@ func SubagentChunkEventsWithSeed(path string, data []byte, startLine int64) ([]m
 	return subagentChunkEvents(path, sid, data, startLine, seed, hasPrompt)
 }
 
-func pendingStateBeforeLine(path, sessionID string, stopLine int64) ([]string, bool) {
+func pendingStateBeforeLine(path, sessionID string, stopLine int64) (callQueue, bool) {
 	steps, err := readSteps(path)
 	if err != nil {
 		return nil, false
 	}
-	var pending []string
+	var pending callQueue
 	hasPrompt := false
 	for i, st := range steps {
 		if int64(i) >= stopLine {
@@ -665,13 +651,9 @@ func pendingStateBeforeLine(path, sessionID string, stopLine int64) ([]string, b
 				}
 			}
 		case "PLANNER_RESPONSE":
-			for idx, tc := range st.ToolCalls {
-				pending = append(pending, toolCallIDFor(sessionID, st.StepIndex, idx, tc))
-			}
+			pending.push(sessionID, st)
 		case "GENERIC":
-			if st.Source == "MODEL" && len(pending) > 0 {
-				popPendingCall(&pending, st.ToolCallID)
-			}
+			pending.pop(st)
 		}
 	}
 	return pending, hasPrompt
@@ -701,7 +683,7 @@ func parseChunkSteps(data []byte, startLine int64) ([]rawStep, int64) {
 	return steps, line
 }
 
-func subagentChunkEvents(path, sessionID string, data []byte, startLine int64, pendingCalls []string, hasPrompt bool) ([]map[string]any, int64) {
+func subagentChunkEvents(path, sessionID string, data []byte, startLine int64, pendingCalls callQueue, hasPrompt bool) ([]map[string]any, int64) {
 	steps, line := parseChunkSteps(data, startLine)
 	hydrateFullSteps(path, steps)
 	var events []map[string]any
@@ -723,7 +705,7 @@ func appendSubagentUserText(events []map[string]any, txt string, hasPrompt bool)
 	return append(events, ev), hasPrompt
 }
 
-func appendSubagentStep(sessionID string, events []map[string]any, pending []string, st rawStep, hasPrompt bool) ([]map[string]any, []string, bool) {
+func appendSubagentStep(sessionID string, events []map[string]any, pending callQueue, st rawStep, hasPrompt bool) ([]map[string]any, callQueue, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		pending = nil
@@ -739,27 +721,20 @@ func appendSubagentStep(sessionID string, events []map[string]any, pending []str
 		}
 		return events, pending, hasPrompt
 	case "PLANNER_RESPONSE":
-		ev, ids := plannerEventFor(st, sessionID)
-		pending = append(pending, ids...)
-		if ev != nil {
+		pending.push(sessionID, st)
+		if ev := plannerEventFor(st, sessionID); ev != nil {
 			msg, _ := ev["message"].(map[string]any)
 			delete(msg, "usage")
 			events = append(events, ev)
 		}
 		return events, pending, hasPrompt
 	case "GENERIC":
-		if st.Source != "MODEL" || len(pending) == 0 {
-			return events, pending, hasPrompt
+		if call, ok := pending.pop(st); ok {
+			events = append(events, genericToolResultEvent(call.id, st.Status, st.genericOutput()))
 		}
-		callID := popPendingCall(&pending, st.ToolCallID)
-		return append(events, genericToolResultEvent(callID, st.Status, st.genericOutput())), pending, hasPrompt
+		return events, pending, hasPrompt
 	}
 	return events, pending, hasPrompt
-}
-
-type namedCall struct {
-	id   string
-	name string
 }
 
 // ChildTokenModels 统计父会话 parentID 底下由工具调用发起的子代理按模型汇总的 token（供 history 补 subagent_usage）。
@@ -770,50 +745,28 @@ func ChildTokenModels(agyDir, parentTranscript string) map[string]map[string][3]
 	}
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	out := map[string]map[string][3]int64{}
-	var pending []namedCall
+	var pending callQueue
 	for _, st := range steps {
-		pending = stepChildTokens(agyDir, sid, out, pending, st)
+		switch st.Type {
+		case "USER_INPUT":
+			pending = nil
+		case "PLANNER_RESPONSE":
+			pending.push(sid, st)
+		case "GENERIC":
+			call, ok := pending.pop(st)
+			if !ok {
+				continue
+			}
+			childID := invokedChildID(agyDir, call, st)
+			if childID == "" {
+				continue
+			}
+			if totals := sumChildTranscript(agyDir, childID, map[string]bool{childID: true}); len(totals) > 0 {
+				out[call.id] = totals
+			}
+		}
 	}
 	return out
-}
-
-func stepChildTokens(agyDir, sessionID string, out map[string]map[string][3]int64, pending []namedCall, st rawStep) []namedCall {
-	switch st.Type {
-	case "USER_INPUT":
-		return nil
-	case "PLANNER_RESPONSE":
-		return append(pending, plannerNamedCalls(sessionID, st)...)
-	case "GENERIC":
-		if st.Source != "MODEL" || len(pending) == 0 {
-			return pending
-		}
-		call := pending[0]
-		pending = pending[1:]
-		recordInvokeSubagentTokens(agyDir, out, call, st.genericOutput())
-		return pending
-	}
-	return pending
-}
-
-func plannerNamedCalls(sessionID string, st rawStep) []namedCall {
-	calls := make([]namedCall, len(st.ToolCalls))
-	for i, tc := range st.ToolCalls {
-		calls[i] = namedCall{id: toolCallIDFor(sessionID, st.StepIndex, i, tc), name: tc.Name}
-	}
-	return calls
-}
-
-func recordInvokeSubagentTokens(agyDir string, out map[string]map[string][3]int64, call namedCall, output string) {
-	if call.name != "invoke_subagent" {
-		return
-	}
-	childID := extractChildSessionID(agyDir, output)
-	if childID == "" {
-		return
-	}
-	if totals := sumChildTranscript(agyDir, childID, map[string]bool{childID: true}); len(totals) > 0 {
-		out[call.id] = totals
-	}
 }
 
 func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]int64 {
@@ -822,7 +775,7 @@ func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]i
 		return nil
 	}
 	totals := map[string][3]int64{}
-	var pending []string
+	var pending callQueue
 	for _, st := range steps {
 		switch st.Type {
 		case "USER_INPUT":
@@ -831,24 +784,17 @@ func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]i
 			if realModelName(st.Model) {
 				addModelTokens(totals, st.Model, [3]int64{st.InputTokens, st.OutputTokens, st.CacheReadTokens})
 			}
-			for _, tc := range st.ToolCalls {
-				pending = append(pending, tc.Name)
-			}
+			pending.push(id, st)
 		case "GENERIC":
-			if st.Source == "MODEL" && len(pending) > 0 {
-				name := pending[0]
-				pending = pending[1:]
-				if name == "invoke_subagent" {
-					mergeNestedSubagentTokens(agyDir, totals, seen, st.genericOutput())
-				}
+			if call, ok := pending.pop(st); ok {
+				mergeNestedSubagentTokens(agyDir, totals, seen, invokedChildID(agyDir, call, st))
 			}
 		}
 	}
 	return totals
 }
 
-func mergeNestedSubagentTokens(agyDir string, totals map[string][3]int64, seen map[string]bool, output string) {
-	sub := extractChildSessionID(agyDir, output)
+func mergeNestedSubagentTokens(agyDir string, totals map[string][3]int64, seen map[string]bool, sub string) {
 	if sub == "" || seen[sub] {
 		return
 	}

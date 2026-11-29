@@ -442,7 +442,7 @@ func (b *bridge) readAgySettings() (relay bool, model, mode string) {
 	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
 		relay = true
 	}
-	data, err := os.ReadFile(b.agyDir + "/settings.json")
+	data, err := os.ReadFile(agystore.SettingsPath(b.agyDir))
 	if err != nil {
 		return relay, "", ""
 	}

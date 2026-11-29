@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -26,6 +27,11 @@ func Dir(home string) string {
 		return filepath.Clean(override)
 	}
 	return filepath.Join(home, ".gemini", "antigravity-cli")
+}
+
+// SettingsPath 是 agy 用户设置文件 settings.json 的路径。
+func SettingsPath(agyDir string) string {
+	return filepath.Join(agyDir, "settings.json")
 }
 
 // TranscriptPath 是 agy 会话 id 的会话记录路径。
@@ -256,7 +262,7 @@ type timelineBuilder struct {
 	tl           *Timeline
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
-	pendingCalls []string
+	pendingCalls callQueue
 	pendingHooks []map[string]any
 }
 
@@ -297,8 +303,8 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 	if worker && tb.tl.Model != "" {
 		st.Model = tb.tl.Model
 	}
-	ev, ids := plannerEventFor(st, tb.sessionID)
-	tb.pendingCalls = append(tb.pendingCalls, ids...)
+	tb.pendingCalls.push(tb.sessionID, st)
+	ev := plannerEventFor(st, tb.sessionID)
 	if ev == nil {
 		return
 	}
@@ -309,26 +315,48 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 }
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
-	if st.Source != "MODEL" || len(tb.pendingCalls) == 0 {
-		return
+	if call, ok := tb.pendingCalls.pop(st); ok {
+		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput()), owner)
 	}
-	callID := popPendingCall(&tb.pendingCalls, st.ToolCallID)
-	tb.tl.add(genericToolResultEvent(callID, st.Status, st.genericOutput()), owner)
 }
 
-func popPendingCall(pending *[]string, wantID string) string {
-	list := *pending
-	if wantID != "" {
-		for i, id := range list {
-			if id == wantID {
-				*pending = append(list[:i], list[i+1:]...)
-				return id
-			}
+// queuedCall 是 PLANNER_RESPONSE 发起、尚未等到 GENERIC 结果的工具调用。
+type queuedCall struct {
+	id        string
+	stepIndex int
+	idx       int
+	tool      rawTool
+}
+
+// altID 是不带会话 id 的调用标识，与 agy acp 流里透传的标识一致。
+func (c queuedCall) altID() string {
+	return toolCallID(c.stepIndex, c.idx, c.tool)
+}
+
+// callQueue 是遍历 transcript 时工具调用与结果的配对队列；USER_INPUT 时整体清空（置 nil）。
+type callQueue []queuedCall
+
+func (q *callQueue) push(sessionID string, st rawStep) {
+	for i, tc := range st.ToolCalls {
+		*q = append(*q, queuedCall{id: toolCallIDFor(sessionID, st.StepIndex, i, tc), stepIndex: st.StepIndex, idx: i, tool: tc})
+	}
+}
+
+// pop 取出 GENERIC 步骤 st 对应的调用：只认 source 为 MODEL 的结果，优先按 tool_call_id 匹配，匹配不到取最早的待配对调用。
+func (q *callQueue) pop(st rawStep) (queuedCall, bool) {
+	list := *q
+	if st.Source != "MODEL" || len(list) == 0 {
+		return queuedCall{}, false
+	}
+	i := 0
+	if st.ToolCallID != "" {
+		if j := slices.IndexFunc(list, func(c queuedCall) bool { return c.id == st.ToolCallID }); j >= 0 {
+			i = j
 		}
 	}
-	callID := list[0]
-	*pending = list[1:]
-	return callID
+	call := list[i]
+	*q = slices.Delete(list, i, i+1)
+	return call, true
 }
 
 func (t *Timeline) add(ev map[string]any, owner any) {
@@ -371,9 +399,8 @@ func userEvent(text string, imgs []SavedImage, owner string) map[string]any {
 	}
 }
 
-func plannerEventFor(st rawStep, sessionID string) (map[string]any, []string) {
+func plannerEventFor(st rawStep, sessionID string) map[string]any {
 	var blocks []any
-	var ids []string
 	if strings.TrimSpace(st.Thinking) != "" {
 		blocks = append(blocks, map[string]any{"type": "thinking", "thinking": clipString(st.Thinking), "fold": true})
 	}
@@ -382,7 +409,6 @@ func plannerEventFor(st rawStep, sessionID string) (map[string]any, []string) {
 	}
 	for i, tc := range st.ToolCalls {
 		callID := toolCallIDFor(sessionID, st.StepIndex, i, tc)
-		ids = append(ids, callID)
 		decoded := DecodeToolArgs(tc.Args)
 		name := NormalizeToolName(tc.Name, decoded)
 		clipped, wasClipped := clipMap(decoded)
@@ -394,7 +420,7 @@ func plannerEventFor(st rawStep, sessionID string) (map[string]any, []string) {
 	}
 	usage := stepUsage(st)
 	if len(blocks) == 0 && usage == nil {
-		return nil, ids
+		return nil
 	}
 	msg := map[string]any{
 		"id":      fmt.Sprintf("agy-msg-%d", st.StepIndex),
@@ -404,7 +430,7 @@ func plannerEventFor(st rawStep, sessionID string) (map[string]any, []string) {
 	if usage != nil {
 		msg["usage"] = usage
 	}
-	return map[string]any{"type": "assistant", "message": msg}, ids
+	return map[string]any{"type": "assistant", "message": msg}
 }
 
 // NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）。

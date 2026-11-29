@@ -3,7 +3,9 @@ package agystore
 import (
 	"encoding/json"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // SwarmMember 是 Antigravity 协同工作板（swarm）中的一位成员。
@@ -87,7 +89,7 @@ func applySwarmAdd(state *SwarmState, base, model, role string, taskCount, n int
 	count := max(taskCount, n)
 	if count > 1 {
 		for i := 1; i <= count; i++ {
-			upsertSwarmMember(state, base+"-"+itoaSmall(i), model, role, "working")
+			upsertSwarmMember(state, base+"-"+strconv.Itoa(i), model, role, "working")
 		}
 		return
 	}
@@ -161,28 +163,12 @@ func mergeSwarmOutput(state *SwarmState, outputText string) {
 	}
 }
 
+// firstLineBrief 取 s 的首行，超过 80 个字符时截断并补省略号。
 func firstLineBrief(s string) string {
-	s = strings.TrimSpace(s)
-	if idx := strings.IndexByte(s, '\n'); idx >= 0 {
-		s = s[:idx]
+	const maxRunes = 80
+	line := firstLineText(s, maxRunes+1)
+	if utf8.RuneCountInString(line) > maxRunes {
+		return truncateRunes(line, maxRunes) + "…"
 	}
-	r := []rune(strings.TrimSpace(s))
-	if len(r) > 80 {
-		return string(r[:80]) + "…"
-	}
-	return string(r)
-}
-
-func itoaSmall(n int) string {
-	if n <= 0 {
-		return "0"
-	}
-	var digits [12]byte
-	i := len(digits)
-	for n > 0 {
-		i--
-		digits[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(digits[i:])
+	return line
 }
