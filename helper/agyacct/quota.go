@@ -192,7 +192,7 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "HOME="+home, "ZETA_AGY_PROBE=1")
+	cmd.Env = append(env, "HOME="+home, agystore.ProbeEnvVar+"=1")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

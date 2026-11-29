@@ -382,9 +382,22 @@ func findSubagentUUID(u acpToolUpdate, texts []string) string {
 			return id
 		}
 	}
-	if len(u.Meta) > 0 {
-		if raw, err := json.Marshal(u.Meta); err == nil {
-			if id := agystore.FindUUID(string(raw)); id != "" {
+	return findUUIDInAny(u.Meta)
+}
+
+func findUUIDInAny(v any) string {
+	switch x := v.(type) {
+	case string:
+		return agystore.FindUUID(x)
+	case map[string]any:
+		for _, val := range x {
+			if id := findUUIDInAny(val); id != "" {
+				return id
+			}
+		}
+	case []any:
+		for _, val := range x {
+			if id := findUUIDInAny(val); id != "" {
 				return id
 			}
 		}
@@ -403,9 +416,7 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 			Prompt   string `json:"Prompt"`
 		}
 		_ = json.Unmarshal(tr.rawInput, &in)
-		if cid := agystore.FindSubagentByCall(b.agyDir, sid, strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName), strings.TrimSpace(in.Prompt)); cid != "" {
-			tr.subagentID = cid
-		}
+		tr.subagentID = agystore.FindSubagentByCall(b.agyDir, sid, strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName), strings.TrimSpace(in.Prompt))
 	}
 	resText := strings.Join(tr.texts, "\n")
 	if resText == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {

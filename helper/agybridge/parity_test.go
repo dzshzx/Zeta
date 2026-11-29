@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 )
@@ -136,17 +137,16 @@ func TestHandleBashCommand(t *testing.T) {
 	}
 }
 
-func TestSettingsDefaultModeAndCompactPrompt(t *testing.T) {
-	auto := "auto"
-	empty := ""
-	if got := settingsDefaultMode(&auto, "always-proceed"); got != "bypassPermissions" {
-		t.Fatalf("settingsDefaultMode(auto, always-proceed) = %q, want bypassPermissions", got)
+func TestReadAgySettingsDefaultModeAndCompactPrompt(t *testing.T) {
+	var out, acpOut bytes.Buffer
+	b := newTestBridge(&out, &acpOut)
+	b.agyDir = t.TempDir()
+	if err := os.WriteFile(b.agyDir+"/settings.json", []byte(`{"model":"Gemini 4 Hydrogen (Low)","agentMode":"auto","toolPermission":"always-proceed"}`), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got := settingsDefaultMode(&auto, "request-review"); got != "auto" {
-		t.Fatalf("settingsDefaultMode(auto, request-review) = %q, want auto", got)
-	}
-	if got := settingsDefaultMode(&empty, "request-review"); got != "default" {
-		t.Fatalf("settingsDefaultMode('', request-review) = %q, want default", got)
+	relay, model, mode := b.readAgySettings()
+	if relay || model != "Gemini 4 Hydrogen (Low)" || mode != "bypassPermissions" {
+		t.Fatalf("readAgySettings() = (%v, %q, %q), want (false, Gemini 4 Hydrogen (Low), bypassPermissions)", relay, model, mode)
 	}
 	if !isCompactPrompt("/compact") || !isCompactPrompt(" /compact keep plan ") || isCompactPrompt("/compactify") {
 		t.Fatal("isCompactPrompt mismatch")
