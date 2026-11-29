@@ -13,6 +13,11 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.hub.HubAssets
+import com.dzshzx.zeta.core.hub.HubInitConfig
+import com.dzshzx.zeta.core.hub.LocalEnvSpec
+import com.dzshzx.zeta.core.hub.SharedFolderSpec
+import com.dzshzx.zeta.core.hub.ZetaHubClient
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -22,11 +27,14 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.core.ssh.keystore
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.ProcessHub
 import java.io.File
+import java.util.TimeZone
+import kotlin.concurrent.thread
 
 /**
  * 手机上的 [HubPlatform]：自带的 Debian（[environment]）、每个会话的手机工具和它们的后台屏幕、Zeta 之外经 root 连进来的客户端
@@ -105,6 +113,58 @@ class AndroidHubPlatform(
                 Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" && it.isFile
             } ?: File(dir, SshLinks.LIBRARY)
         }
+
+    /**
+     * Go 共用中枢子进程客户端（惰性创建，主界面流量切换前不主动拉起）。 首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放
+     * `init`，并按版本戳提取 APK 外部资产目录。
+     */
+    private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
+        ZetaHubClient(
+            ownKey = keyFactory,
+            keyStore = keyStore,
+            initConfig = ::buildHubInitConfig,
+            program = {
+                ZetaHubClient.selectBinary(File(app.applicationInfo.nativeLibraryDir.orEmpty()))
+            },
+        )
+    }
+
+    /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
+    val zetaHub: ZetaHubClient
+        get() = zetaHubLazy.value
+
+    /** 优雅关闭已创建的 `zeta-hub` 子进程；尚未创建时不做任何操作。 */
+    fun shutdownHub() {
+        if (zetaHubLazy.isInitialized()) {
+            zetaHubLazy.value.shutdown()
+        }
+    }
+
+    private fun buildHubInitConfig(): HubInitConfig {
+        val env = settings.env
+        val localSpec = env?.let {
+            LocalEnvSpec(
+                rootfs = it.rootfs,
+                user = it.user,
+                uid = it.uid,
+                gid = it.gid,
+                home = it.home,
+                defaultCwd = it.defaultCwd,
+                linuxName = AppVariant.current.linuxName,
+                androidUser = RootExec.androidUser,
+                displayName = settings.localName ?: deviceName,
+            )
+        }
+        return HubInitConfig(
+            dir = File(app.filesDir, HUB_DIR_NAME).path,
+            device = deviceName,
+            lang = UiLanguage.current,
+            assetsDir = HubAssets.extract(app).path,
+            localEnv = localSpec,
+            sharedFolders = SharedFolders.current.map { SharedFolderSpec(it.name, it.source) },
+            timeZone = TimeZone.getDefault().id,
+        )
+    }
 
     override val clientHint: String = clientHint("a chat app on their Android phone", "tap")
 
@@ -238,6 +298,7 @@ class AndroidHubPlatform(
                         last = network
                         if (previous != null && previous != network) {
                             hub.ssh.dropAll()
+                            dropHubLinks()
                             dropDebianLinks()
                         }
                         // 等着重连的对话不等满退避的时间
@@ -245,6 +306,13 @@ class AndroidHubPlatform(
                     }
                 },
             )
+        }
+    }
+
+    /** 通知已运行的 `zeta-hub` 断开所有远程连接（网络切换时调用，不因此惰性拉起子进程）。 */
+    private fun dropHubLinks() {
+        if (zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning) {
+            thread(name = "zeta-hub-drop", isDaemon = true) { zetaHubLazy.value.dropAll() }
         }
     }
 
@@ -374,6 +442,9 @@ class AndroidHubPlatform(
 
         /** Zeta 直连用的公钥那一行（authorized_keys 的写法），在应用私有目录 files/ 下；密钥第一次用时写出。 */
         const val PUBLIC_KEY_FILE = "zeta_ssh.pub"
+
+        /** `zeta-hub` 状态与配置目录名（在应用私有目录 `files/` 下）。 */
+        const val HUB_DIR_NAME = "hub"
 
         /** 本进程的那个 hub，登记在 [ProcessHub]（界面的 LocalHub 也从那里取）。 */
         fun hub(app: Application): ConversationHub =
