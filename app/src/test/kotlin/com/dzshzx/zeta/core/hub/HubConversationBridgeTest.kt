@@ -467,6 +467,41 @@ class HubConversationBridgeTest {
     }
 
     @Test
+    fun switchingAwayFromStreamingConversationKeepsItsPatchesAndEventsOnIt() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"后台接着答","steps":[{"text":"${"甲".repeat(60)}","chunk":2,"delay":40}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val first = hub.current
+        // 等到第一个对话正在回答的增量已到客户端：桥把它排进了主线程，还没照到对话上
+        val streaming = CountDownLatch(1)
+        env.client.addDeltaListener { delta ->
+            val chat = HubChatDecoder.decodeDelta(delta).chat
+            if (chat != null && chat.state.busy && chat.convId.isNotEmpty()) streaming.countDown()
+        }
+        first.send("开始")
+        assertTrue("第一个对话应开始回答", streaming.await(20, TimeUnit.SECONDS))
+
+        // 主线程还没处理排着的补丁就换上新对话：这些补丁是第一个对话的，不能照到新对话上
+        hub.startNew()
+        val second = hub.current
+        assertNotEquals(first, second)
+        awaitMain(20_000L) { env.alerts.events.any { it.kind == "finished" } }
+        val finished = env.alerts.events.first { it.kind == "finished" }
+        assertSame("第一个对话答完的提醒应落在它自己身上", first, finished.conversation)
+        assertTrue(
+            "新对话不应显示第一个对话的回答",
+            second.items.none { it is AnswerItem && it.text.contains("甲") },
+        )
+        awaitMain(20_000L) { env.bridge.convIdOf(second)?.isNotEmpty() == true }
+        assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
+    }
+
+    @Test
     fun droppingDebianEnvKeepsDirectConversationAliveInHub() {
         val debianHost =
             RemoteHost(
