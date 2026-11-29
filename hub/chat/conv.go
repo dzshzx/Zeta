@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -146,12 +147,10 @@ func (c *Conversation) open(ctx context.Context) error {
 	if c.state.Harness != "" {
 		spec.Harness = c.state.Harness
 	}
+	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建、子进程重启后），不另开一个：它可能正在回答第一条消息
 	key := ""
 	if spec.Session == "" {
-		key = spec.Key
-		if c.forked {
-			key = c.state.Key
-		}
+		key = cmp.Or(c.state.Key, spec.Key)
 	}
 	c.mu.Unlock()
 	harness := ""
@@ -163,9 +162,12 @@ func (c *Conversation) open(ctx context.Context) error {
 		Harness: harness, Options: opts, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && codeOf(err) == codeConversationGone {
-		// 按 key 接回的对话核心里已经没有了（还没发过消息就被收掉）：照新对话打开，以后重连也不再带这个 key
+		// 按 key 接回的对话核心里已经没有了（没人拿着、闲着时被收掉）：照新对话打开，核心推来新的 key 后以后按新的接回
 		c.mu.Lock()
 		c.spec.Key = ""
+		if c.state.Key == key {
+			c.state.Key = ""
+		}
 		c.mu.Unlock()
 		open.Key = ""
 		err = c.api.Open(ctx, open)

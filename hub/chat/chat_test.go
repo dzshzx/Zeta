@@ -494,3 +494,48 @@ type codeErr struct{ code string }
 
 func (e codeErr) Error() string { return "出错了：" + e.code }
 func (e codeErr) Code() string  { return e.code }
+
+type codedErr string
+
+func (e codedErr) Error() string { return string(e) }
+func (e codedErr) Code() string  { return string(e) }
+
+// 连接断开重连时，还没有会话号的新对话按核心给的 key 接回原来那个（它可能正在回答第一条消息），
+// 不另开一个；核心里已经没有它时照新对话打开，之后不再带这个 key。
+func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/h/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	client.Handle(line(`{"type":"conv.state","conv":"w1","full":true,"key":"k-new","busy":true}`))
+	link.took()
+	client.Disconnected()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls := link.took()
+	if len(calls) != 1 || calls[0].method != "conv.open" || !strings.Contains(calls[0].params, `"key":"k-new"`) {
+		t.Fatalf("重连后的打开：%v", calls)
+	}
+
+	// 核心里已经没有它：带 key 的打开答 conversation_gone，再照新对话打开一次
+	link.mu.Lock()
+	link.errs = map[string]error{"conv.open": codedErr("conversation_gone")}
+	link.onCall = func(string, map[string]any) { // 只有第一次（带 key 的）答 conversation_gone
+		link.mu.Lock()
+		defer link.mu.Unlock()
+		link.errs = nil
+	}
+	link.mu.Unlock()
+	client.Disconnected()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatalf("回退成新对话打开也该成：%v", err)
+	}
+	calls = link.took()
+	if len(calls) != 2 || !strings.Contains(calls[0].params, `"key":"k-new"`) || strings.Contains(calls[1].params, `"key"`) {
+		t.Fatalf("应先按 key、再不带 key 打开：%v", calls)
+	}
+	_ = conv
+}
