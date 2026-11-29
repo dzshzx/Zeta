@@ -1,11 +1,16 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.CommandResult
+import com.dzshzx.zeta.core.arr
+import com.dzshzx.zeta.core.bool
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.ssh.CandidateProbeReply
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.MemoryKeyCandidate
 import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
 import com.dzshzx.zeta.core.ssh.SshConfigParsed
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import java.util.Base64
@@ -15,13 +20,9 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -349,23 +350,8 @@ internal object ZetaHubProtocol {
     fun decodeBase64(text: String?): ByteArray =
         if (text.isNullOrEmpty()) ByteArray(0) else Base64.getDecoder().decode(text)
 
-    fun JsonObject.str(name: String): String? =
-        this[name]?.takeIf { it !is JsonNull }?.jsonPrimitive?.content
+    fun JsonObject.flag(name: String): Boolean = bool(name) == true
 
-    fun JsonObject.flag(name: String): Boolean =
-        this[name]?.takeIf { it !is JsonNull }?.jsonPrimitive?.booleanOrNull == true
-
-    fun JsonObject.int(name: String): Int? =
-        this[name]?.takeIf { it !is JsonNull }?.jsonPrimitive?.intOrNull
-
-    fun JsonObject.long(name: String): Long? =
-        this[name]?.takeIf { it !is JsonNull }?.jsonPrimitive?.longOrNull
-
-    fun JsonObject.stringList(name: String): List<String> = runCatching {
-        this[name]?.jsonArray?.mapNotNull {
-            it.takeIf { e -> e !is JsonNull }?.jsonPrimitive?.content
-        }
-    }
-        .getOrNull()
-        .orEmpty()
+    fun JsonObject.stringList(name: String): List<String> =
+        arr(name)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
 }

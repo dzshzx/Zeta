@@ -76,23 +76,11 @@ class HubConversationBridgeTest {
     private val servers = mutableListOf<TestSshServer>()
     private val platforms = mutableListOf<AndroidHubPlatform>()
 
-    private fun hubBinary(): File =
-        File(
-            checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
-                "测试任务没有传 zeta.programs.zeta-hub（见 app/build.gradle.kts）"
-            },
-        )
-
     @Before
     fun setUp() {
         tempDir = Files.createTempDirectory("zeta-hub-conv-bridge").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir =
-            HubAssets.extract(
-                targetDir = File(tempDir, HubAssets.DIR_NAME),
-                stamp = "conv-bridge-test",
-                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
-            )
+        assetsDir = fakeHubAssets(tempDir, "conv-bridge-test")
         key = SshKey.generate("zeta-conv-bridge-test")
     }
 
@@ -216,38 +204,8 @@ class HubConversationBridgeTest {
         wrapper.setExecutable(true)
     }
 
-    private fun probeHostKey(target: String): String {
-        val probeClient =
-            ZetaHubClient(
-                    ownKey = { key },
-                    keyStore = MemorySshKeyStore(),
-                    initConfig = {
-                        HubInitConfig(
-                            dir =
-                                File(tempDir, "probe-${System.nanoTime()}").apply { mkdirs() }.path,
-                            device = "Pixel-Probe",
-                            lang = "zh-Hans",
-                            assetsDir = assetsDir.path,
-                            timeZone = "UTC",
-                            trackRunning = false,
-                        )
-                    },
-                    autoRestart = false,
-                    program = ::hubBinary,
-                )
-                .also(clients::add)
-        val reply =
-            probeClient.probeCandidates(
-                target = target,
-                command = "echo ok",
-                linuxName = "zeta-test",
-                timeZone = "UTC",
-                trustedHostKeys = emptyList(),
-            )
-        val hostKey = checkNotNull(reply.hostKey) { "probe hostKey failed: ${reply.problem}" }
-        probeClient.shutdown()
-        return hostKey
-    }
+    private fun probeHostKey(target: String): String =
+        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
     private fun buildTestEnv(
         scenarioLines: List<String>,

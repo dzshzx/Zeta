@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SharedPrefStore
-import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -56,23 +55,11 @@ class HubComposerBridgeTest {
     private val servers = mutableListOf<TestSshServer>()
     private val platforms = mutableListOf<AndroidHubPlatform>()
 
-    private fun hubBinary(): File =
-        File(
-            checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
-                "测试任务没有传 zeta.programs.zeta-hub（见 app/build.gradle.kts）"
-            },
-        )
-
     @Before
     fun setUp() {
         tempDir = Files.createTempDirectory("zeta-hub-composer-bridge").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir =
-            HubAssets.extract(
-                targetDir = File(tempDir, HubAssets.DIR_NAME),
-                stamp = "composer-bridge-test",
-                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
-            )
+        assetsDir = fakeHubAssets(tempDir, "composer-bridge-test")
         key = SshKey.generate("zeta-composer-bridge-test")
     }
 
@@ -89,64 +76,12 @@ class HubComposerBridgeTest {
         removeTestDir(tempDir)
     }
 
-    private fun probeHostKey(target: String): String {
-        val probeClient =
-            ZetaHubClient(
-                    ownKey = { key },
-                    keyStore = MemorySshKeyStore(),
-                    initConfig = {
-                        HubInitConfig(
-                            dir =
-                                File(tempDir, "probe-${System.nanoTime()}").apply { mkdirs() }.path,
-                            device = "Pixel-Probe",
-                            lang = "zh-Hans",
-                            assetsDir = assetsDir.path,
-                            timeZone = "UTC",
-                            trackRunning = false,
-                        )
-                    },
-                    autoRestart = false,
-                    program = ::hubBinary,
-                )
-                .also(clients::add)
-        val reply =
-            probeClient.probeCandidates(
-                target = target,
-                command = "echo ok",
-                linuxName = "zeta-test",
-                timeZone = "UTC",
-                trustedHostKeys = emptyList(),
-            )
-        val hostKey = checkNotNull(reply.hostKey) { "probe hostKey failed: ${reply.problem}" }
-        probeClient.shutdown()
-        return hostKey
-    }
+    private fun probeHostKey(target: String): String =
+        probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
-    private fun startRealHubClient(dir: File, autoRestart: Boolean = true): ZetaHubClient {
-        val helperBin = TestHelper.binary
-        return ZetaHubClient(
-                ownKey = { key },
-                keyStore = MemorySshKeyStore(),
-                initConfig = {
-                    HubInitConfig(
-                        dir = dir.path,
-                        device = "Pixel-Composer",
-                        lang = "zh-Hans",
-                        assetsDir = assetsDir.path,
-                        assetFiles =
-                            mapOf(
-                                "zeta-helper/linux-amd64" to helperBin.path,
-                                "zeta-helper/linux-arm64" to helperBin.path,
-                            ),
-                        timeZone = "UTC",
-                        trackRunning = false,
-                    )
-                },
-                autoRestart = autoRestart,
-                program = ::hubBinary,
-            )
+    private fun startRealHubClient(dir: File, autoRestart: Boolean = true): ZetaHubClient =
+        realHubClient(key, assetsDir, dir, "Pixel-Composer", realHelperAssets(), autoRestart)
             .also(clients::add)
-    }
 
     private fun newRemoteSetup(hostId: String = "r-comp0001"): Pair<TestSshServer, RemoteHost> {
         val sshHome = File(tempDir, "ssh-home-$hostId").apply { mkdirs() }

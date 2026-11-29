@@ -12,11 +12,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import java.io.File
-import java.io.FileOutputStream
 import java.io.IOException
-import java.nio.file.AtomicMoveNotSupportedException
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -98,29 +94,6 @@ object HubJsonStore {
         return out
     }
 
-    /** 原子写入 [bytes] 到 [file]：确保父目录存在，先写同目录临时文件并 `sync`，再原子替换为目标文件。 */
-    fun writeBytesAtomic(file: File, bytes: ByteArray) {
-        val parent = file.parentFile ?: throw IOException("missing parent dir for ${file.path}")
-        if (parent.exists() && !parent.isDirectory) {
-            throw IOException("parent is not a directory: ${parent.path}")
-        }
-        if (!parent.exists() && !parent.mkdirs()) {
-            throw IOException("cannot create directory: ${parent.path}")
-        }
-        val temp = File(parent, "${file.name}.tmp.${System.nanoTime()}")
-        var moved = false
-        try {
-            FileOutputStream(temp).use { out ->
-                out.write(bytes)
-                out.fd.sync()
-            }
-            moveReplacing(temp, file)
-            moved = true
-        } finally {
-            if (!moved) runCatching { temp.delete() }
-        }
-    }
-
     /** 原子写入 `file`：确保父目录存在，先写同目录临时文件并 `sync`，再原子替换为目标文件。 */
     fun writeAtomic(file: File, entries: Map<String, HubJsonEntry>) {
         val root = buildJsonObject {
@@ -128,20 +101,7 @@ object HubJsonStore {
                 put(key, entry.toJsonObject())
             }
         }
-        writeBytesAtomic(file, root.toString().toByteArray(Charsets.UTF_8))
-    }
-
-    private fun moveReplacing(source: File, target: File) {
-        try {
-            Files.move(
-                source.toPath(),
-                target.toPath(),
-                StandardCopyOption.REPLACE_EXISTING,
-                StandardCopyOption.ATOMIC_MOVE,
-            )
-        } catch (_: AtomicMoveNotSupportedException) {
-            Files.move(source.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
-        }
+        writeFileAtomic(file, root.toString().toByteArray(Charsets.UTF_8))
     }
 
     /** 比较两条 [HubJsonEntry] 是否语义完全一致（类型相同且解码后的值相等）。 */
@@ -444,7 +404,7 @@ object HubMigration {
             val src = File(oldImageDir, id)
             if (!src.isFile) continue
             val dst = File(newImageDir, id)
-            HubJsonStore.writeBytesAtomic(dst, src.readBytes())
+            writeFileAtomic(dst, src.readBytes())
             copied[id] = src to dst
         }
         return copied

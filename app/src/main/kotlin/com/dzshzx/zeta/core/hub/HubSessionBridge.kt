@@ -12,9 +12,9 @@ import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.int
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.str
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -89,21 +89,16 @@ class HubSessionBridge(
     private val clientProvider: () -> ZetaHubClient,
 ) : SessionHubBridge {
     private val main = MainHandler()
-    private val bindLock = Any()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-sessions").apply { isDaemon = true }
     }
 
-    @Volatile private var boundClient: ZetaHubClient? = null
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val generation = AtomicLong(0L)
 
-    // 以下两个字段仅在主线程读写，避免崩溃重启前的旧增量覆盖恢复后的全量快照
-    private var appliedGeneration = -1L
-    private var appliedSeq = -1L
+    private val patchOrder = HubPatchOrder()
 
-    private val deltaListener: (HubDelta) -> Unit = ::onDelta
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
@@ -121,19 +116,10 @@ class HubSessionBridge(
             }
         }
 
+    private val binding = HubClientBinding(closed, clientProvider, childObserver, ::onDelta)
+
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) {
-        synchronized(bindLock) {
-            if (closed.get() || boundClient === client) return
-            boundClient?.let { old ->
-                old.removeDeltaListener(deltaListener)
-                old.removeObserver(childObserver)
-            }
-            boundClient = client
-            client.addDeltaListener(deltaListener)
-            client.addObserver(childObserver)
-        }
-    }
+    fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 显式激活桥接：绑定客户端并拉取首份全量状态快照投射到 [SessionList]。 */
     fun start(): Boolean {
@@ -213,13 +199,7 @@ class HubSessionBridge(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        synchronized(bindLock) {
-            boundClient?.let { client ->
-                client.removeDeltaListener(deltaListener)
-                client.removeObserver(childObserver)
-            }
-            boundClient = null
-        }
+        binding.unbind()
         rpcExecutor.shutdownNow()
     }
 
@@ -235,10 +215,7 @@ class HubSessionBridge(
     }
 
     private fun applyOnMain(gen: Long, seq: Long, patch: HubSessionPatch) {
-        if (closed.get() || gen < appliedGeneration) return
-        if (gen == appliedGeneration && !patch.full && seq > 0L && seq < appliedSeq) return
-        appliedGeneration = gen
-        if (seq > 0L) appliedSeq = seq
+        if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
         sessionList.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
         if (failed != null && hub.foreground) {
@@ -271,15 +248,7 @@ class HubSessionBridge(
     }
 
     private fun ensureReadyClient(): ZetaHubClient? {
-        val client =
-            runCatching(clientProvider).getOrElse { err ->
-                DiagLog.warn(
-                    DiagTopic.App,
-                    "获取 zeta-hub 客户端失败：${err.message ?: err.javaClass.simpleName}",
-                )
-                return null
-            }
-        bindClient(client)
+        val client = binding.obtain() ?: return null
         if (initialSynced.compareAndSet(false, true)) {
             val snapshot = runCatching {
                 client.stateSnapshot()

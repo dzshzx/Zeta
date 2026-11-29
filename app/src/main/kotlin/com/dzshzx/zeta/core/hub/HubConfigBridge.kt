@@ -10,9 +10,9 @@ import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.int
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
+import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.str
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -47,7 +47,6 @@ data class HubModelChoices(
         get() = source == SOURCE_UNKNOWN
 
     companion object {
-        const val SOURCE_HARNESS = "harness"
         const val SOURCE_RELAY = "relay"
         const val SOURCE_UNKNOWN = "unknown"
     }
@@ -110,15 +109,12 @@ class HubConfigBridge(
     private val clientProvider: () -> ZetaHubClient,
 ) : ConfigHubBridge {
     private val main = MainHandler()
-    private val bindLock = Any()
     private val closed = AtomicBoolean(false)
     private val trackedLocal = ConcurrentHashMap.newKeySet<String>()
     private val trackedDefaults = ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-config").apply { isDaemon = true }
     }
-
-    @Volatile private var boundClient: ZetaHubClient? = null
 
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
@@ -128,15 +124,10 @@ class HubConfigBridge(
             }
         }
 
+    private val binding = HubClientBinding(closed, clientProvider, childObserver)
+
     /** 将恢复监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
-    fun bindClient(client: ZetaHubClient) {
-        synchronized(bindLock) {
-            if (closed.get() || boundClient === client) return
-            boundClient?.removeObserver(childObserver)
-            boundClient = client
-            client.addObserver(childObserver)
-        }
-    }
+    fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 等待已排队的异步配置 RPC 执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
@@ -187,7 +178,7 @@ class HubConfigBridge(
         trackedLocal += backend
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 val params = buildJsonObject { put("backend", backend) }
                 val raw =
                     runCatching { client.call("claudecfg.local", params).jsonObject }
@@ -231,7 +222,7 @@ class HubConfigBridge(
         }
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 val raw =
                     runCatching { client.call("claudecfg.setlocal", params).jsonObject }
                         .onFailure { err ->
@@ -258,7 +249,7 @@ class HubConfigBridge(
         }
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 runCatching { client.call("device.setharness", params) }
                     .onFailure { err ->
                         DiagLog.warn(
@@ -276,10 +267,7 @@ class HubConfigBridge(
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
-        synchronized(bindLock) {
-            boundClient?.removeObserver(childObserver)
-            boundClient = null
-        }
+        binding.unbind()
         rpcExecutor.shutdownNow()
     }
 
@@ -300,7 +288,7 @@ class HubConfigBridge(
     private fun syncDevicesDefaultHarness() {
         runCatching {
             rpcExecutor.execute {
-                val client = safeClient() ?: return@execute
+                val client = binding.obtain() ?: return@execute
                 val arr =
                     runCatching { client.call("devices") as? JsonArray }.getOrNull()
                         ?: return@execute
@@ -348,16 +336,9 @@ class HubConfigBridge(
             runCatching(clientProvider).getOrElse { err ->
                 throw ServeError(err.message ?: err.javaClass.simpleName)
             }
-        bindClient(client)
+        binding.bind(client)
         return client
     }
-
-    private fun safeClient(): ZetaHubClient? =
-        runCatching(::readyClient)
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "获取 zeta-hub 客户端失败：${err.message}")
-            }
-            .getOrNull()
 
     companion object {
         private const val MODELS_TIMEOUT_MS = 65_000L

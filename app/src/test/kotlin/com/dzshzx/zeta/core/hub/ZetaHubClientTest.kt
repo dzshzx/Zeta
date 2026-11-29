@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
+import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.KeyParseResult
@@ -41,23 +41,11 @@ class ZetaHubClientTest {
     private lateinit var key: SshKey
     private val clients = mutableListOf<ZetaHubClient>()
 
-    private fun hubBinary(): File =
-        File(
-            checkNotNull(System.getProperty("zeta.programs.zeta-hub")) {
-                "测试任务没有传 zeta.programs.zeta-hub（见 app/build.gradle.kts）"
-            },
-        )
-
     @Before
     fun setUp() {
         tempDir = Files.createTempDirectory("zeta-hub-client-test").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
-        assetsDir =
-            HubAssets.extract(
-                targetDir = File(tempDir, HubAssets.DIR_NAME),
-                stamp = "test-stamp",
-                openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
-            )
+        assetsDir = fakeHubAssets(tempDir, "test-stamp")
         key = SshKey.generate("zeta-hub-test")
     }
 
