@@ -644,6 +644,71 @@ func (h *Hub) RemoveHost(id string) error {
 	return nil
 }
 
+// SyncHosts 用外部（如 Android 过渡期设置层）同步过来的远端设备清单替换 h.hosts 并落盘。
+// 仅对删掉、断开或连接参数变动的远端设备做连接与对话清理，保留本机 local 与其余在用设备连接不动。
+func (h *Hub) SyncHosts(hosts []sshlink.Host) error {
+	before := make(map[string]sshlink.Host, len(h.hosts))
+	for _, x := range h.hosts {
+		before[x.ID] = x
+	}
+	clean, after := dedupRemoteHosts(hosts)
+	if err := h.setHosts(clean); err != nil {
+		return err
+	}
+	for id, old := range before {
+		next, kept := after[id]
+		h.reconcileSyncedHost(id, old, next, kept)
+	}
+	h.devices.Retain(h.connectedIDs())
+	if h.started {
+		h.Refresh()
+	}
+	return nil
+}
+
+func dedupRemoteHosts(hosts []sshlink.Host) ([]sshlink.Host, map[string]sshlink.Host) {
+	clean := make([]sshlink.Host, 0, len(hosts))
+	seen := make(map[string]sshlink.Host, len(hosts))
+	for _, x := range hosts {
+		if x.ID == "" || x.ID == settings.Local {
+			continue
+		}
+		if _, dup := seen[x.ID]; dup {
+			continue
+		}
+		seen[x.ID] = x
+		clean = append(clean, x)
+	}
+	return clean, seen
+}
+
+func (h *Hub) reconcileSyncedHost(id string, old, next sshlink.Host, kept bool) {
+	if !kept {
+		h.unwatch(id)
+		if c := h.chat; c != nil && c.Backend == id {
+			h.closeChatWithReason("host_removed")
+		}
+		h.closeBackgroundForBackend(id, "host_removed")
+		h.dropLinks(id)
+		return
+	}
+	connChanged := old.Target != next.Target || old.Key != next.Key || old.HostKey != next.HostKey || old.Via != next.Via
+	turnedOff := !old.Off && next.Off
+	if !connChanged && !turnedOff {
+		return
+	}
+	h.unwatch(id)
+	if turnedOff {
+		h.closeBackgroundForBackend(id, "host_disconnected")
+	}
+	h.dropLinks(id)
+	if connChanged && !next.Off {
+		if c := h.chat; c != nil && c.Backend == id {
+			h.reopen(c)
+		}
+	}
+}
+
 // setHosts 换掉设备清单并存盘；存不上时内存里照样换（这次运行里能用），把原因交回去。
 func (h *Hub) setHosts(hosts []sshlink.Host) error {
 	h.hosts = hosts

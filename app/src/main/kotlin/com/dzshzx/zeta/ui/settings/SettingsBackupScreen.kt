@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EnvShell
 import com.dzshzx.zeta.core.PathCheck
@@ -29,6 +30,7 @@ import com.dzshzx.zeta.core.PrefsListStore
 import com.dzshzx.zeta.core.PromptStore
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolders
+import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.showToast
@@ -40,6 +42,7 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.pane.exportFileName
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -342,5 +345,16 @@ internal fun restoreBackup(
         }
     if (!settings.restore(writes.filterKeys { it !in stores })) return false
     for ((key, value) in writes) stores[key]?.replace(context, value as String?)
+    // 若尚未挂载平台运行期同步监听，且已迁移至共用中枢，则直接把归属中枢的恢复项落盘到 hubDir/zeta.json
+    if (!settings.hasHubSettingsObserver() && settings.hubMigratedSettings) {
+        val hubKeys = writes.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
+        if (hubKeys.isNotEmpty()) {
+            HubMigration.syncSettingsToDisk(
+                settings,
+                File(context.filesDir, AndroidHubPlatform.HUB_DIR_NAME),
+                hubKeys,
+            )
+        }
+    }
     return true
 }

@@ -6,7 +6,10 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // addDevice 探测并添加 me@box，答它的编号。
@@ -148,5 +151,67 @@ func TestDeviceHint(t *testing.T) {
 	until(t, c, changed, func() bool { r := c.hub.Remote(id); return !r.Quota.Refreshing() && r.Quota.Relay() == "" })
 	if h := device(t, c, id); h.Relay != "" || h.Used != 42 {
 		t.Fatalf("在用订阅 %+v", h)
+	}
+}
+
+// devices.sync 与 settings.sync 把设备清单与归属中枢的设置同步进内存并落盘。
+func TestDevicesSyncAndSettingsSync(t *testing.T) {
+	c, _ := newCore(t)
+	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
+	hosts := []sshlink.Host{
+		{
+			ID: "r-11111111", CustomName: "工作站", Target: "me@10.0.0.1:2222",
+			Home: "/home/me", DefaultCwd: "/home/me/work", Via: sshlink.ViaDirect,
+			HostKey: hostKey, Hostname: "ws", Key: "k-1",
+		},
+		{
+			ID: "r-22222222", Target: "deb-box", Home: "/home/zeta", DefaultCwd: "/home/zeta",
+			Via: sshlink.ViaDebian, Off: true,
+		},
+	}
+	call[OKReply](t, c, "devices.sync", map[string]any{"hosts": sshlink.EncodeHosts(hosts)})
+	list := call[[]DeviceInfo](t, c, "devices", nil)
+	if len(list) != 2 || list[0].ID != "r-11111111" || list[0].CustomName != "工作站" || !list[1].Off {
+		t.Fatalf("devices.sync 后 devices = %+v", list)
+	}
+
+	dark := true
+	call[OKReply](t, c, "settings.sync", map[string]any{
+		"backend":                 "r-11111111",
+		"pane_all":                true,
+		"session_sort":            "created",
+		"dark_set":                true,
+		"dark":                    &dark,
+		"auto_load_remote_images": true,
+		"auto_update_check":       false,
+		"update_checked_at":       int64(1795000300000),
+		"update_notified":         905,
+		"remote_claude":           []string{"r-11111111/defaultHarness=agy", "r-11111111/autoCompact=false"},
+	})
+	st := call[State](t, c, "state", nil)
+	if st.Backend != "r-11111111" || st.Listed != "" || st.Side.Sort != "created" {
+		t.Fatalf("settings.sync 后 state = backend:%q listed:%q sort:%q", st.Backend, st.Listed, st.Side.Sort)
+	}
+	if !call[Prefs](t, c, "prefs", nil).AutoLoadRemoteImages {
+		t.Fatal("autoLoadRemoteImages 未同步")
+	}
+	if d := device(t, c, "r-11111111"); d.DefaultHarness != "agy" {
+		t.Fatalf("defaultHarness = %q", d.DefaultHarness)
+	}
+	s := c.hub.Settings()
+	if got, set := s.Dark(); !set || !got {
+		t.Fatalf("dark = (%v, %v)", got, set)
+	}
+	if s.AutoUpdateCheck() || s.UpdateCheckedAt().UnixMilli() != 1795000300000 || s.UpdateNotified() != 905 {
+		t.Fatalf("update prefs mismatch: auto=%v at=%d notified=%d", s.AutoUpdateCheck(), s.UpdateCheckedAt().UnixMilli(), s.UpdateNotified())
+	}
+	if s.SessionSort() != settings.SortCreated {
+		t.Fatalf("sessionSort = %q", s.SessionSort())
+	}
+
+	// dark 改回跟随系统（dark_set=true, dark=nil）
+	call[OKReply](t, c, "settings.sync", map[string]any{"dark_set": true, "dark": nil})
+	if _, set := s.Dark(); set {
+		t.Fatal("dark 改回跟随系统后不应仍为已设置")
 	}
 }

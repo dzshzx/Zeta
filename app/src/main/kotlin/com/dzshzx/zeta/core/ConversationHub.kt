@@ -1157,6 +1157,8 @@ class ConversationHub(val platform: HubPlatform) {
                 }
             }
         }
+        // 启动兜底清理：自动清掉已不存在的旧设备残留定时任务与通知规则
+        platform.hostsRemoved(backends.toSet())
         // 放在各项之后：平台这时才开始监听网络、生命周期，接上外部入口，它们可能马上回调 hub
         platform.started()
     }

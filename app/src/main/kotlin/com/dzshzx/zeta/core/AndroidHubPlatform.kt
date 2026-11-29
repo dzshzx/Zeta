@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
+import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
@@ -34,6 +35,8 @@ import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.ProcessHub
 import java.io.File
 import java.util.TimeZone
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
 
 /**
@@ -57,10 +60,21 @@ class AndroidHubPlatform(
     },
     private val keyStore: ImportedKeyStore =
         AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME)),
+    private val hubProgram: () -> File = {
+        ZetaHubClient.selectBinary(File(app.applicationInfo.nativeLibraryDir.orEmpty()))
+    },
 ) : HubPlatform {
     private lateinit var hub: ConversationHub
 
     override val settings: Settings = Settings.of(app)
+
+    /** `zeta-hub` 状态与配置目录（`files/hub/`）。 */
+    val hubDir: File
+        get() = File(app.filesDir, HUB_DIR_NAME)
+
+    private val hubSyncExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-sync").apply { isDaemon = true }
+    }
 
     override val prompts: PromptList =
         object : PromptList {
@@ -75,6 +89,7 @@ class AndroidHubPlatform(
 
     override fun attach(hub: ConversationHub) {
         this.hub = hub
+        settings.observeHubSettings(::syncHubSettings)
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
                 DiagLevel.Info -> Log.i(TAG, text)
@@ -119,19 +134,51 @@ class AndroidHubPlatform(
      * `init`，并按版本戳提取 APK 外部资产目录。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
+        ensureSettingsMigrated()
         ZetaHubClient(
             ownKey = keyFactory,
             keyStore = keyStore,
             initConfig = ::buildHubInitConfig,
-            program = {
-                ZetaHubClient.selectBinary(File(app.applicationInfo.nativeLibraryDir.orEmpty()))
-            },
+            program = hubProgram,
         )
     }
 
     /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
     val zetaHub: ZetaHubClient
         get() = zetaHubLazy.value
+
+    /** 确保旧 `zeta.xml` 中的设备清单与归属共用中枢的设置已幂等迁移到 [hubDir]/zeta.json。 */
+    fun ensureSettingsMigrated(): HubMigration.Result =
+        HubMigration.migrateSettings(prefs(Settings.FILE), hubDir)
+
+    /** 将归属中枢的设置/设备变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
+    internal fun syncHubSettings(changedKeys: Set<String>) {
+        val relevant = changedKeys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
+        if (relevant.isEmpty()) return
+        val running = zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning
+        if (!settings.hubMigratedSettings) {
+            val migrated = ensureSettingsMigrated()
+            if (migrated is HubMigration.Result.Migrated && !running) return
+        }
+        if (running) {
+            runCatching {
+                hubSyncExecutor.execute {
+                    val synced =
+                        zetaHubLazy.value.isRunning &&
+                            HubMigration.syncToRunningHub(zetaHubLazy.value, settings, relevant)
+                    if (!synced) HubMigration.syncSettingsToDisk(settings, hubDir, relevant)
+                }
+            }
+                .onFailure { HubMigration.syncSettingsToDisk(settings, hubDir, relevant) }
+        } else {
+            HubMigration.syncSettingsToDisk(settings, hubDir, relevant)
+        }
+    }
+
+    /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
+    internal fun flushHubSync(timeoutMs: Long = 10_000L) {
+        runCatching { hubSyncExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程；尚未创建时不做任何操作。 */
     fun shutdownHub() {
@@ -141,6 +188,7 @@ class AndroidHubPlatform(
     }
 
     private fun buildHubInitConfig(): HubInitConfig {
+        ensureSettingsMigrated()
         val env = settings.env
         val localSpec = env?.let {
             LocalEnvSpec(
@@ -156,7 +204,7 @@ class AndroidHubPlatform(
             )
         }
         return HubInitConfig(
-            dir = File(app.filesDir, HUB_DIR_NAME).path,
+            dir = hubDir.path,
             device = deviceName,
             lang = UiLanguage.current,
             assetsDir = HubAssets.extract(app).path,
@@ -188,6 +236,7 @@ class AndroidHubPlatform(
     private val startedActivities = HashSet<Activity>()
 
     override fun started() {
+        ensureSettingsMigrated()
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
