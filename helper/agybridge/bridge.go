@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -441,10 +442,8 @@ func (b *bridge) readAgySettings() (relay bool, model, mode string) {
 		return relay, "", ""
 	}
 	var s struct {
-		Model          string  `json:"model"`
-		ModelProvider  string  `json:"modelProvider"`
-		AgentMode      *string `json:"agentMode"`
-		ToolPermission string  `json:"toolPermission"`
+		Model         string `json:"model"`
+		ModelProvider string `json:"modelProvider"`
 	}
 	if json.Unmarshal(data, &s) != nil {
 		return relay, "", ""
@@ -452,36 +451,7 @@ func (b *bridge) readAgySettings() (relay bool, model, mode string) {
 	if strings.TrimSpace(s.ModelProvider) == "gemini" {
 		relay = true
 	}
-	mode = settingsDefaultMode(s.AgentMode, strings.TrimSpace(s.ToolPermission))
-	return relay, strings.TrimSpace(s.Model), mode
-}
-
-func settingsDefaultMode(agentModePtr *string, toolPerm string) string {
-	agentMode, hasAgentMode := "", false
-	if agentModePtr != nil {
-		agentMode, hasAgentMode = strings.TrimSpace(*agentModePtr), true
-	}
-	switch agentMode {
-	case "accept-edits":
-		return "acceptEdits"
-	case "plan":
-		return "plan"
-	case "default":
-		return "default"
-	case "auto":
-		if toolPerm == "always-proceed" {
-			return "bypassPermissions"
-		}
-		return "auto"
-	case "":
-		if hasAgentMode {
-			return "default"
-		}
-		if toolPerm == "always-proceed" {
-			return "bypassPermissions"
-		}
-	}
-	return ""
+	return relay, strings.TrimSpace(s.Model), claudecfg.AgyDefaultModeFromSettings(data)
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {

@@ -2,6 +2,7 @@ package agystore
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"os"
 	"regexp"
@@ -27,16 +28,19 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 		}
 	}
 	for _, parent := range sessions {
-		p := TranscriptPath(agyDir, parent)
-		if id, callArgs := findChildInTranscript(agyDir, p, toolUse); id != "" {
-			if f, ok := subagentFromID(agyDir, id, callArgs); ok {
-				return f, true
+		calls := scanSubagentCalls(agyDir, TranscriptPath(agyDir, parent))
+		if len(calls) == 0 {
+			continue
+		}
+		picked := calls[len(calls)-1]
+		for _, c := range calls {
+			if c.callID == toolUse {
+				picked = c
+				break
 			}
 		}
-		if id := FindSubagentByCall(agyDir, parent, "", "", ""); id != "" {
-			if f, ok := subagentFromID(agyDir, id, nil); ok {
-				return f, true
-			}
+		if f, ok := subagentFromID(agyDir, picked.childID, DecodeToolArgs(picked.rawArgs)); ok {
+			return f, true
 		}
 	}
 	return SubagentFound{}, false
@@ -48,68 +52,29 @@ func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) st
 	if !IsSessionID(parentSession) {
 		return ""
 	}
-	steps, err := readSteps(TranscriptPath(agyDir, parentSession))
-	if err != nil {
+	calls := scanSubagentCalls(agyDir, TranscriptPath(agyDir, parentSession))
+	if len(calls) == 0 {
 		return ""
 	}
-	type pendingCall struct {
-		name string
-		args map[string]any
-	}
-	var pending []pendingCall
+	wantFilter := role != "" || typeName != "" || prompt != ""
 	matched := ""
-	fallback := ""
-	for _, st := range steps {
-		switch st.Type {
-		case "USER_INPUT":
-			pending = nil
-		case "PLANNER_RESPONSE":
-			for _, tc := range st.ToolCalls {
-				pending = append(pending, pendingCall{name: tc.Name, args: DecodeToolArgs(tc.Args)})
-			}
-		case "GENERIC":
-			if st.Source != "MODEL" || len(pending) == 0 {
-				continue
-			}
-			cur := pending[0]
-			pending = pending[1:]
-			if cur.name != "invoke_subagent" {
-				continue
-			}
-			cid := extractChildSessionID(agyDir, st.Output)
-			if cid == "" {
-				cid = extractChildSessionID(agyDir, st.Content)
-			}
-			if cid == "" {
-				continue
-			}
-			fallback = cid
-			if callArgsMatch(cur.args, role, typeName, prompt) {
-				matched = cid
-			}
+	for _, c := range calls {
+		if wantFilter && callArgsMatch(DecodeToolArgs(c.rawArgs), role, typeName, prompt) {
+			matched = c.childID
 		}
 	}
-	if matched != "" {
-		return matched
-	}
-	return fallback
+	return cmp.Or(matched, calls[len(calls)-1].childID)
 }
 
 func callArgsMatch(args map[string]any, role, typeName, prompt string) bool {
-	if role != "" {
-		if r, _ := args["Role"].(string); r != role {
-			return false
-		}
+	if role != "" && args["Role"] != role {
+		return false
 	}
-	if typeName != "" {
-		if t, _ := args["TypeName"].(string); t != typeName {
-			return false
-		}
+	if typeName != "" && args["TypeName"] != typeName {
+		return false
 	}
-	if prompt != "" {
-		if p, _ := args["Prompt"].(string); p != prompt {
-			return false
-		}
+	if prompt != "" && args["Prompt"] != prompt {
+		return false
 	}
 	return role != "" || typeName != "" || prompt != ""
 }
@@ -150,53 +115,58 @@ func subagentFinished(path string) bool {
 	return scanTailReply(tail) > 0
 }
 
-type subagentSearch struct {
-	agyDir     string
-	toolUse    string
-	pending    []string
-	targetArgs map[string]any
+type subagentCall struct {
+	callID  string
+	rawArgs map[string]any
+	childID string
 }
 
-func findChildInTranscript(agyDir, parentTranscript, toolUse string) (string, map[string]any) {
+// scanSubagentCalls 单次遍历父会话 transcript.jsonl，配对出全部已落盘的 invoke_subagent 调用与子会话号。
+func scanSubagentCalls(agyDir, parentTranscript string) []subagentCall {
 	steps, err := readSteps(parentTranscript)
 	if err != nil {
-		return "", nil
+		return nil
 	}
-	s := &subagentSearch{agyDir: agyDir, toolUse: toolUse}
+	type pendingCall struct {
+		id      string
+		name    string
+		rawArgs map[string]any
+	}
+	var (
+		pending []pendingCall
+		out     []subagentCall
+	)
 	for _, st := range steps {
-		if child := s.step(st); child != "" {
-			return child, s.targetArgs
+		switch st.Type {
+		case "USER_INPUT":
+			pending = nil
+		case "PLANNER_RESPONSE":
+			for i, tc := range st.ToolCalls {
+				pending = append(pending, pendingCall{
+					id:      toolCallID(st.StepIndex, i, tc),
+					name:    tc.Name,
+					rawArgs: tc.Args,
+				})
+			}
+		case "GENERIC":
+			if st.Source != "MODEL" || len(pending) == 0 {
+				continue
+			}
+			cur := pending[0]
+			pending = pending[1:]
+			if cur.name != "invoke_subagent" {
+				continue
+			}
+			if cid := stepChildSessionID(agyDir, st); cid != "" {
+				out = append(out, subagentCall{callID: cur.id, rawArgs: cur.rawArgs, childID: cid})
+			}
 		}
 	}
-	return "", s.targetArgs
+	return out
 }
 
-func (s *subagentSearch) step(st rawStep) string {
-	switch st.Type {
-	case "USER_INPUT":
-		s.pending = nil
-	case "PLANNER_RESPONSE":
-		for i, tc := range st.ToolCalls {
-			id := toolCallID(st.StepIndex, i, tc)
-			if id == s.toolUse {
-				s.targetArgs = DecodeToolArgs(tc.Args)
-			}
-			s.pending = append(s.pending, id)
-		}
-	case "GENERIC":
-		if st.Source != "MODEL" || len(s.pending) == 0 {
-			return ""
-		}
-		cur := s.pending[0]
-		s.pending = s.pending[1:]
-		if cur == s.toolUse {
-			if id := extractChildSessionID(s.agyDir, st.Output); id != "" {
-				return id
-			}
-			return extractChildSessionID(s.agyDir, st.Content)
-		}
-	}
-	return ""
+func stepChildSessionID(agyDir string, st rawStep) string {
+	return cmp.Or(extractChildSessionID(agyDir, st.Output), extractChildSessionID(agyDir, st.Content))
 }
 
 func extractChildSessionID(agyDir, text string) string {

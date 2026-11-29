@@ -185,24 +185,23 @@ func agyModeToZeta(agentMode string, hasAgentMode bool, toolPerm string) string 
 }
 
 func applyAgyDefaultMode(s *object, mode string) {
-	switch mode {
-	case "bypassPermissions":
+	if mode == "bypassPermissions" {
 		s.set("agentMode", "auto")
 		s.set("toolPermission", "always-proceed")
+		return
+	}
+	switch mode {
 	case "acceptEdits":
 		s.set("agentMode", "accept-edits")
-		clearAlwaysProceed(s)
 	case "auto":
 		s.set("agentMode", "auto")
-		clearAlwaysProceed(s)
 	case "plan":
 		s.set("agentMode", "plan")
-		clearAlwaysProceed(s)
 	default:
 		// CLI 1.5.7+ 省略 agentMode 时默认以 auto 启动；显式写空串表示始终以 default 启动。
 		s.set("agentMode", "")
-		clearAlwaysProceed(s)
 	}
+	clearAlwaysProceed(s)
 }
 
 func clearAlwaysProceed(s *object) {

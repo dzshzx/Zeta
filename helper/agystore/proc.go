@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// ProbeEnvVar 标记 Zeta 内部拉起的一次性 agy 查询进程（如 /usage、/credits），扫描活跃会话时忽略它。
+const ProbeEnvVar = "ZETA_AGY_PROBE"
+
 // Holder 是一个正打开着 ~/.gemini/antigravity-cli/presence/<id>.lock 的 agy 进程。
 type Holder struct {
 	PID        int
@@ -60,10 +63,11 @@ func inspectProcLocks(pid int, presencePrefix, wantSession string) ([]Holder, bo
 	if !ok || state == 'Z' {
 		return nil, false
 	}
-	if ReadProcEnv(pid, "ZETA_AGY_PROBE") == "1" {
+	envData, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
+	if lookupProcEnv(envData, ProbeEnvVar) == "1" {
 		return nil, false
 	}
-	mark := ReadProcEnv(pid, "ZETA_HOST")
+	mark := lookupProcEnv(envData, "ZETA_HOST")
 	ep := entrypointOfCmdline(pid)
 	holders := make([]Holder, 0, len(matched))
 	for _, id := range matched {
@@ -132,6 +136,13 @@ func ReadProcStat(pid int) (start string, state byte, ok bool) {
 func ReadProcEnv(pid int, key string) string {
 	data, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/environ")
 	if err != nil {
+		return ""
+	}
+	return lookupProcEnv(data, key)
+}
+
+func lookupProcEnv(data []byte, key string) string {
+	if len(data) == 0 {
 		return ""
 	}
 	prefix := []byte(key + "=")
