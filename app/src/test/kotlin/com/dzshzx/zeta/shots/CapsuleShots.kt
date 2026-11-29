@@ -20,6 +20,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
@@ -134,10 +135,10 @@ class CapsuleShots : ShotTest() {
                 this.expanded = true
             }
         shootCapsules("status-capsule-bridge", collapsed, expanded)
-        compose.onNodeWithContentDescription("补充").assertDoesNotExist()
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertDoesNotExist()
         compose.onNodeWithText("电脑在操作").assertDoesNotExist()
-        compose.onNodeWithContentDescription("暂停").assertExists()
-        compose.onNodeWithContentDescription("停止").assertExists()
+        compose.onNodeWithContentDescription(Strings.overlayPause()).assertExists()
+        compose.onNodeWithContentDescription(Strings.overlayStop()).assertExists()
     }
 
     /** Zeta 里的对话展开后有“补充”和可点开的对话标题（和 [bridgeClient] 对照）。 */
@@ -153,7 +154,7 @@ class CapsuleShots : ShotTest() {
         compose.setContent {
             ZetaTheme(windowBackdrop = false) { StatusCapsule(expanded, NoControls) }
         }
-        compose.onNodeWithContentDescription("补充").assertExists()
+        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
         compose.onNodeWithText("整理相册里的截图").assertExists()
     }
 

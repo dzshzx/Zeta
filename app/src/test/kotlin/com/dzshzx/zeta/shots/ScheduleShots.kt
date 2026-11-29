@@ -25,7 +25,7 @@ class ScheduleShots : ShotTest() {
         val brief =
             ScheduledTask(
                 id = "t1",
-                name = "每日简报",
+                name = "早间新闻简报",
                 prompt = "汇总今天的日程和昨晚以来的通知，三五行说完",
                 rule = ScheduleRule.Daily(LocalTime.of(8, 0)),
                 created = now - 86_400_000,
@@ -112,7 +112,7 @@ class ScheduleShots : ShotTest() {
         shoot(
             name,
             prepare = {
-                onNodeWithText("每日简报").performClick()
+                onNodeWithText("早间新闻简报").performClick()
                 repeat(2) { onRoot().performTouchInput { swipeUp() } }
             },
         ) {
@@ -153,7 +153,7 @@ class ScheduleShots : ShotTest() {
         shoot(
             "schedule-time",
             prepare = {
-                onNodeWithText("每日简报").performClick()
+                onNodeWithText("早间新闻简报").performClick()
                 // 编辑页滑进来以后才有“08:00”那一行
                 mainClock.advanceTimeBy(600)
                 waitForIdle()

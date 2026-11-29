@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.answerImages
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -62,7 +63,7 @@ internal fun AndroidComposeTestRule<*, *>.awaitImages() =
     awaitMain(5_000) {
         mainClock.advanceTimeByFrame()
         waitForIdle()
-        onAllNodesWithContentDescription("图片").fetchSemanticsNodes().isNotEmpty()
+        onAllNodesWithContentDescription(Strings.chatImage()).fetchSemanticsNodes().isNotEmpty()
     }
 
 /** 回答里连着的几张图合成的图片组：展开（默认）、收起、翻到第二张、点开全屏看。 */
@@ -95,7 +96,7 @@ class ImageGalleryShots : ShotTest() {
             "chat-image-gallery-collapsed",
             prepare = {
                 awaitImages()
-                tap("3 张图片")
+                tap(Strings.chatImageCount(3))
             },
         ) {
             Answer(text)
@@ -131,11 +132,15 @@ class ImageGalleryShots : ShotTest() {
             "chat-image-viewer-immersive",
             prepare = {
                 openSecondInViewer()
-                onAllNodesWithContentDescription("图片").onLast().performClick()
+                onAllNodesWithContentDescription(Strings.chatImage()).onLast().performClick()
                 awaitMain(5_000) {
                     mainClock.advanceTimeByFrame()
-                    onAllNodesWithContentDescription("返回").fetchSemanticsNodes().isEmpty() &&
-                        onAllNodesWithContentDescription("分享").fetchSemanticsNodes().isEmpty()
+                    onAllNodesWithContentDescription(Strings.chatBack())
+                        .fetchSemanticsNodes()
+                        .isEmpty() &&
+                        onAllNodesWithContentDescription(Strings.chatShare())
+                            .fetchSemanticsNodes()
+                            .isEmpty()
                 }
             },
         ) {
@@ -146,7 +151,9 @@ class ImageGalleryShots : ShotTest() {
     /** 等图都取到，在图片组里左滑一页，等角上标出「2 / 3」。 */
     private fun AndroidComposeTestRule<*, *>.swipeToSecond() {
         awaitImages()
-        onAllNodesWithContentDescription("图片").onFirst().performTouchInput { swipeLeft() }
+        onAllNodesWithContentDescription(Strings.chatImage()).onFirst().performTouchInput {
+            swipeLeft()
+        }
         mainClock.advanceTimeBy(1_000)
         awaitMain(5_000) {
             mainClock.advanceTimeByFrame()
@@ -157,10 +164,12 @@ class ImageGalleryShots : ShotTest() {
     /** 在图片组里翻到第二张，点开全屏看，等顶栏的返回钮出来、保存和分享拿到这张图的字节可以点。 */
     private fun AndroidComposeTestRule<*, *>.openSecondInViewer() {
         swipeToSecond()
-        onAllNodesWithContentDescription("图片").onLast().performClick()
+        onAllNodesWithContentDescription(Strings.chatImage()).onLast().performClick()
         awaitMain(5_000) {
             mainClock.advanceTimeByFrame()
-            onAllNodesWithContentDescription("返回").fetchSemanticsNodes().isNotEmpty() &&
+            onAllNodesWithContentDescription(Strings.chatBack())
+                .fetchSemanticsNodes()
+                .isNotEmpty() &&
                 listOf("保存到相册", "分享").all {
                     onAllNodes(hasContentDescription(it) and isEnabled())
                         .fetchSemanticsNodes()

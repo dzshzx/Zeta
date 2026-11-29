@@ -5,6 +5,7 @@ package accounts
 // 的一份（见 TestMain）。
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,11 +21,12 @@ import (
 	"time"
 )
 
-// sleeper 设为 1 时本测试程序只睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
+// sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
 const sleeper = "ZETA_ACCOUNTS_TEST_SLEEPER"
 
 func TestMain(m *testing.M) {
 	if os.Getenv(sleeper) == "1" {
+		fmt.Println("ready")
 		time.Sleep(2 * time.Minute)
 		os.Exit(0)
 	}
@@ -144,6 +146,8 @@ func (h *testHost) writeBytes(rel string, data []byte, mode os.FileMode) {
 }
 
 // spawn 起一个睡着的进程，名字是 name，带着临时 HOME 和 env；测试结束按记下的 PID 结束它。
+// 等它自己报 ready 才返回：cmd.Start 返回时子进程的 exec 可能还没做完，/proc/<pid>/environ 会读出空内容（不报错），
+// 紧接着登记、换号会把它当成不带 ZETA_HOST 记号的别人的进程、不等它退出。真 Claude Code 是起来后自己登记的，碰不到这一下。
 func (h *testHost) spawn(name string, env ...string) int {
 	h.t.Helper()
 	self, err := os.Executable()
@@ -160,6 +164,10 @@ func (h *testHost) spawn(name string, env ...string) int {
 	}
 	cmd := exec.Command(bin)
 	cmd.Env = append([]string{"HOME=" + h.home, "PATH=" + os.Getenv("PATH"), sleeper + "=1"}, env...)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		h.t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		h.t.Fatal(err)
 	}
@@ -167,6 +175,9 @@ func (h *testHost) spawn(name string, env ...string) int {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
+		h.t.Fatalf("假 Claude Code 没报 ready：%q %v", line, err)
+	}
 	return cmd.Process.Pid
 }
 

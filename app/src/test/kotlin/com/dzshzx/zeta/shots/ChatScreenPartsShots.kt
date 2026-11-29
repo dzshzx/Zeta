@@ -41,6 +41,7 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.phone
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
@@ -59,7 +60,7 @@ class ChatScreenPartsShots : ShotTest() {
         val hub = chatHub()
         shoot(
             "chat-overflow-menu",
-            prepare = { onNodeWithContentDescription("更多").performClick() },
+            prepare = { onNodeWithContentDescription(Strings.componentsMore()).performClick() },
         ) {
             Chat(hub)
         }
@@ -76,7 +77,7 @@ class ChatScreenPartsShots : ShotTest() {
         val hub = chatHub()
         shoot(
             "chat-attach-menu",
-            prepare = { onNodeWithContentDescription("添加附件").performClick() },
+            prepare = { onNodeWithContentDescription(Strings.composerAttach()).performClick() },
         ) {
             Chat(hub)
         }
@@ -87,7 +88,12 @@ class ChatScreenPartsShots : ShotTest() {
         val hub = chatHub()
         shoot(
             "chat-permission-menu",
-            prepare = { onNodeWithContentDescription("权限模式：默认权限").performClick() },
+            prepare = {
+                onNodeWithContentDescription(
+                        Strings.composerPermissionMode(Strings.composerModeUnset()),
+                    )
+                    .performClick()
+            },
         ) {
             Chat(hub)
         }
@@ -100,9 +106,9 @@ class ChatScreenPartsShots : ShotTest() {
         shoot(
             "chat-find",
             prepare = {
-                onNodeWithContentDescription("更多").performClick()
+                onNodeWithContentDescription(Strings.componentsMore()).performClick()
                 settle()
-                onNodeWithText("在对话中查找").performClick()
+                onNodeWithText(Strings.chatFindInChat()).performClick()
                 settle()
                 onNode(androidx.compose.ui.test.hasSetTextAction()).performTextInput("gradle")
             },
@@ -135,8 +141,17 @@ class ChatScreenPartsShots : ShotTest() {
         shoot(
             "chat-strips",
             prepare = {
-                onNodeWithText("排队中 · 2").performClick()
-                onNode(hasContentDescription("任务清单，", substring = true)).performClick()
+                onNodeWithText(Strings.chatQueuedCount(2)).performClick()
+                onNode(
+                        hasContentDescription(
+                            Strings.chatTodoA11y(
+                                todos.done,
+                                todos.total,
+                                todos.current!!.activeFormSaid(),
+                            ),
+                        ),
+                    )
+                    .performClick()
             },
         ) {
             Chat(hub)
@@ -207,14 +222,18 @@ class ChatScreenPartsShots : ShotTest() {
         shoot("chat-composer-crowded") { Chat(hub) }
 
         val screen = compose.onRoot().getBoundsInRoot()
-        val stop = compose.onNodeWithContentDescription("停止").getBoundsInRoot()
+        val stop = compose.onNodeWithContentDescription(Strings.composerStop()).getBoundsInRoot()
         assertTrue("停止键被挤小了：宽 ${stop.width}", stop.width >= 35.5.dp)
         assertTrue(
             "停止键露出了屏幕：$stop，屏幕 $screen",
             stop.left >= screen.left && stop.right <= screen.right,
         )
-        compose.onNodeWithContentDescription("上下文用量：53%").assertExists()
-        compose.onNodeWithContentDescription("权限模式：自动判断").assertExists()
+        compose.onNodeWithContentDescription(Strings.composerContextUsagePercent(53)).assertExists()
+        compose
+            .onNodeWithContentDescription(
+                Strings.composerPermissionMode(Strings.composerModeAuto()),
+            )
+            .assertExists()
     }
 
     /** 这个对话开着后台屏幕：输入栏上方的缩略图条。 */
@@ -237,7 +256,7 @@ class ChatScreenPartsShots : ShotTest() {
         shoot(
             "chat-agent-display-viewer",
             target = isDialog(),
-            prepare = { onNodeWithText("后台屏幕").performClick() },
+            prepare = { onNodeWithText(Strings.chatAgentDisplay()).performClick() },
         ) {
             Chat(hub)
         }
@@ -389,7 +408,8 @@ class ChatScreenPartsShots : ShotTest() {
                 )
             }
         }
-        fun shown() = compose.onAllNodesWithText("拒绝").fetchSemanticsNodes().isNotEmpty()
+        fun shown() =
+            compose.onAllNodesWithText(Strings.composerDeny()).fetchSemanticsNodes().isNotEmpty()
         assertTrue("侧栏开着时不弹", !shown())
         paneOpen.value = false
         compose.waitForIdle()
