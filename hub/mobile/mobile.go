@@ -444,8 +444,13 @@ func init() {
 		c.auth.set(nil)
 		return c.key("")
 	})
-	// state 交出去的条目变化不在增量基准里，作废基准，下一次 state.delta 回退全量；不用增量的界面（iOS）就不必每次算基准
+	// state 和 state.delta 取走的是同一份条目变化（Conv.Take）：state 交出去的不在增量基准里，作废基准，下一次 state.delta
+	// 回退全量；上一次是 state.delta 或 state.snapshot 取的（基准还在）时，这次 state 整份交条目，不漏掉那边取走的。
+	// 只用 state 的界面（iOS）基准一直是空的，照常只交变化，也不必每次算基准
 	reading("state", func(c *Core, _ none) (any, error) {
+		if c.baseline != nil {
+			c.shown = nil
+		}
 		c.baseline = nil
 		return c.state(), nil
 	})
