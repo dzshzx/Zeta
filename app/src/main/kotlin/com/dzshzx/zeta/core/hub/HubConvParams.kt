@@ -38,8 +38,22 @@ data class HubBackgroundSendSpec(
     val unattended: HubUnattendedSpec? = null,
 )
 
+/**
+ * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号在 `zeta-hub` 子进程重启后作废， 这时中枢按 [backend] 与
+ * [sessionId] 找，没开着就在后台打开它。
+ */
+internal data class HubConvRef(val convId: String, val backend: String, val sessionId: String?)
+
 /** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数。 */
 internal object HubConvParams {
+    fun refParams(ref: HubConvRef): JsonObject = buildJsonObject { putRef(ref) }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putRef(ref: HubConvRef) {
+        put("conv_id", ref.convId)
+        if (ref.backend.isNotEmpty()) put("backend", ref.backend)
+        if (!ref.sessionId.isNullOrEmpty()) put("session_id", ref.sessionId)
+    }
+
     fun openParams(
         backend: String,
         sessionId: String,
@@ -56,11 +70,14 @@ internal object HubConvParams {
         if (harness.isNotEmpty()) put("harness", harness)
     }
 
-    fun newParams(backend: String, cwd: String, harness: String): JsonObject = buildJsonObject {
-        put("backend", backend)
-        if (cwd.isNotEmpty()) put("cwd", cwd)
-        if (harness.isNotEmpty()) put("harness", harness)
-    }
+    /** [key] 是核心里还没有会话号的那个对话（`conv.state` 的 key）：不空时中枢接回它，核心里已经没有时照新对话打开。 */
+    fun newParams(backend: String, cwd: String, harness: String, key: String = ""): JsonObject =
+        buildJsonObject {
+            put("backend", backend)
+            if (cwd.isNotEmpty()) put("cwd", cwd)
+            if (harness.isNotEmpty()) put("harness", harness)
+            if (key.isNotEmpty()) put("key", key)
+        }
 
     fun sendParams(
         text: String,
@@ -110,13 +127,13 @@ internal object HubConvParams {
     }
 
     fun bgSendParams(
-        convId: String,
+        ref: HubConvRef,
         text: String,
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
     ): JsonObject = buildJsonObject {
-        put("conv_id", convId)
+        putRef(ref)
         put("text", text)
         if (!mode.isNullOrEmpty()) put("mode", mode)
         rules?.let { put("rules", it) }
@@ -128,9 +145,9 @@ internal object HubConvParams {
         put("reply", replyJson(reply))
     }
 
-    fun bgReplyParams(convId: String, requestId: String, reply: PermissionReply): JsonObject =
+    fun bgReplyParams(ref: HubConvRef, requestId: String, reply: PermissionReply): JsonObject =
         buildJsonObject {
-            put("conv_id", convId)
+            putRef(ref)
             put("request_id", requestId)
             put("reply", replyJson(reply))
         }

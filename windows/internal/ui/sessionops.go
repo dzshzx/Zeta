@@ -318,13 +318,13 @@ func (a *App) sessionDialogs(c *ui.Context) {
 	if d := &o.deleting; d.open {
 		if widget.Alert(c, &d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
 			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete([]hostlink.Session{d.target}, a.deleteFailed)
+			h.Delete([]hostlink.Session{d.target}, nil, a.deleteFailed)
 		}
 	}
 	if b := &o.batch; b.open {
 		if widget.Alert(c, &b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
 			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete(b.list, a.deleteFailed)
+			h.Delete(b.list, nil, a.deleteFailed)
 			a.clearSelection()
 		}
 	}

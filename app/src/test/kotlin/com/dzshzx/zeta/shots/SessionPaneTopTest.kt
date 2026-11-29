@@ -9,6 +9,7 @@ import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToIndex
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import java.util.Calendar
 import org.junit.Test
@@ -61,10 +62,10 @@ class SessionPaneTopTest : ShotTest() {
     @Test
     fun newSessionsAboveShowWhenAtTop() {
         val update = show()
-        compose.onNodeWithText("更早").assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarEarlier()).assertIsDisplayed()
         update((today + earlier).sortedByDescending { it.updated })
         settle()
-        compose.onNodeWithText("今天").assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarToday()).assertIsDisplayed()
         compose.onNodeWithText("今天的对话 1").assertIsDisplayed()
     }
 
@@ -79,6 +80,6 @@ class SessionPaneTopTest : ShotTest() {
         update((today + earlier).sortedByDescending { it.updated })
         settle()
         compose.onNodeWithText("较早的对话 15").assertIsDisplayed()
-        compose.onNodeWithText("今天").assertIsNotDisplayed()
+        compose.onNodeWithText(Strings.sidebarToday()).assertIsNotDisplayed()
     }
 }

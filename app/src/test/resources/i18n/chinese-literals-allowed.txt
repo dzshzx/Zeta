@@ -67,6 +67,7 @@ app/src/main/kotlin/com/dzshzx/zeta/ui/settings/Diagnostics.kt | * | 导出的�
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/SpeechInput.kt | 端侧识别 | 识别服务的名字，只进诊断日志
 app/src/main/kotlin/com/dzshzx/zeta/core/voice/ReadAloud.kt | 系统还会调旧的这个 | @Deprecated 注解的说明，不显示
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagEvents.kt | * | 诊断日志的正文
+app/src/main/kotlin/com/dzshzx/zeta/core/diag/HubExits.kt | * | 运行日志与诊断包里 zeta-hub 子进程退出记录的正文
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagLog.kt | …（截断） | 诊断日志里过长消息的截断记号
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/DiagScripts.kt | 原文件 | 诊断包里日志文件的说明行
 app/src/main/kotlin/com/dzshzx/zeta/core/diag/Redact.kt | [已打码] | 诊断日志和诊断包里遮掉机密的记号
