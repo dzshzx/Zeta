@@ -107,6 +107,7 @@ import com.dzshzx.zeta.ui.markdown.LocalTextFinder
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
+import com.dzshzx.zeta.ui.settings.harnessBadge
 import com.dzshzx.zeta.ui.settings.modelChoices
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
@@ -1087,10 +1088,9 @@ private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
                 overflow = TextOverflow.Ellipsis,
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val harnessBadge =
-                    if (harness == Harnesses.AGY) Harnesses.shortTitle(harness) else null
                 Text(
-                    text = listOfNotNull(host, harnessBadge, modelName).joinToString(" · "),
+                    text =
+                        listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
                     color = colors.onBackgroundVariant,
                     maxLines = 1,
@@ -1156,7 +1156,8 @@ private fun rememberAgentModelEntries(
     models: List<ModelOption>,
     show: Boolean,
 ): List<MenuEntry> {
-    // 首次点开前不构造模型菜单树；开过一次后保留到换对话，确保关闭退场动画期间 entries 不变
+    // 首次点开前不构造模型菜单树；开过一次后保留到换对话，确保关闭退场动画期间 entries 不变。
+    // 标记用普通数组而不是 State：它在组合期间写，只给本次组合读，不需要触发重组
     val opened = remember(conversation) { BooleanArray(1) }
     if (show) opened[0] = true
     if (!opened[0]) return emptyList()

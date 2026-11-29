@@ -17,7 +17,16 @@ import top.yukonga.miuix.kmp.icon.extended.ReplyAll
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
 import top.yukonga.miuix.kmp.icon.extended.Timer
 
-class ToolPresentation(val icon: ImageVector, val title: String, val detail: String)
+class ToolPresentation(val icon: ImageVector, val title: String, detail: Lazy<String>) {
+    constructor(
+        icon: ImageVector,
+        title: String,
+        detail: String,
+    ) : this(icon, title, lazyOf(detail))
+
+    /** 展开后的细节；只用标题和图标的地方（运行中胶囊、步骤摘要）不会触发整份输入的格式化。 */
+    val detail: String by detail
+}
 
 private val pretty = Json { prettyPrint = true }
 
@@ -49,7 +58,7 @@ fun presentTool(name: String, input: JsonObject?): ToolPresentation {
     }
     return presentClaudeTool(name, input, json)
         ?: presentAgyTool(name, input, json)
-        ?: presentMcpOrGenericTool(name, input, json.value)
+        ?: presentMcpOrGenericTool(name, input, json)
 }
 
 private fun presentClaudeTool(
@@ -70,13 +79,13 @@ private fun presentClaudeTool(
             ToolPresentation(
                 ZetaIcons.SearchText,
                 Strings.chatToolGrep(firstLine(s("pattern"), 40)),
-                json.value,
+                json,
             )
         "Glob" ->
             ToolPresentation(
                 ZetaIcons.SearchText,
                 Strings.chatToolGlob(firstLine(s("pattern"), 40)),
-                json.value,
+                json,
             )
         "WebSearch" -> presentWebSearchTool(s("query"), null)
         "WebFetch" ->
@@ -93,16 +102,15 @@ private fun presentClaudeTool(
         "TaskCreate",
         "TaskUpdate",
         "TaskList",
-        "TaskGet" -> ToolPresentation(MiuixIcons.SelectAll, todoToolTitle(name, input), json.value)
-        "AskUserQuestion" ->
-            ToolPresentation(MiuixIcons.ReplyAll, Strings.chatToolAsk(), json.value)
+        "TaskGet" -> ToolPresentation(MiuixIcons.SelectAll, todoToolTitle(name, input), json)
+        "AskUserQuestion" -> ToolPresentation(MiuixIcons.ReplyAll, Strings.chatToolAsk(), json)
         "ExitPlanMode" ->
             ToolPresentation(MiuixIcons.SelectAll, Strings.chatToolPlan(), s("plan") ?: json.value)
         "Skill" ->
             ToolPresentation(
                 ZetaIcons.Sparkle,
                 Strings.chatToolSkill((s("skill") ?: s("command")).orEmpty()),
-                json.value,
+                json,
             )
         else -> null
     }
@@ -146,7 +154,7 @@ private fun presentAgyTool(
             ToolPresentation(
                 ZetaIcons.SearchText,
                 Strings.chatToolGrep(firstLine(s("Query") ?: s("pattern"), 40)),
-                json.value,
+                json,
             )
         "find_by_name" ->
             ToolPresentation(
@@ -154,7 +162,7 @@ private fun presentAgyTool(
                 Strings.chatToolGlob(
                     firstLine(s("Pattern") ?: s("pattern") ?: baseName(s("SearchDirectory")), 40),
                 ),
-                json.value,
+                json,
             )
         "search_web" -> presentWebSearchTool(s("query") ?: s("Query"), s("domain"))
         "read_url_content" -> {
@@ -182,7 +190,7 @@ private fun presentAgyAuxTool(
 ): ToolPresentation? {
     fun s(key: String) = input?.str(key)
     return when (name) {
-        "ask_question" -> ToolPresentation(MiuixIcons.ReplyAll, Strings.chatToolAsk(), json.value)
+        "ask_question" -> ToolPresentation(MiuixIcons.ReplyAll, Strings.chatToolAsk(), json)
         "exit_plan_mode" ->
             ToolPresentation(MiuixIcons.SelectAll, Strings.chatToolPlan(), s("plan") ?: json.value)
         "update_steps" -> presentUpdateStepsTool(input, json)
@@ -196,9 +204,9 @@ private fun presentAgyAuxTool(
             val title =
                 if (detail.isEmpty()) Strings.chatToolSwarm()
                 else "${Strings.chatToolSwarm()} · $detail"
-            ToolPresentation(MiuixIcons.MindMap, title, json.value)
+            ToolPresentation(MiuixIcons.MindMap, title, json)
         }
-        "schedule" -> ToolPresentation(MiuixIcons.Timer, Strings.chatToolSchedule(), json.value)
+        "schedule" -> ToolPresentation(MiuixIcons.Timer, Strings.chatToolSchedule(), json)
         "send_message" ->
             ToolPresentation(
                 MiuixIcons.MindMap,
@@ -217,14 +225,14 @@ private fun presentAgyAuxTool(
             val title =
                 if (detail.isEmpty()) Strings.chatToolMcpResource()
                 else "${Strings.chatToolMcpResource()} · $detail"
-            ToolPresentation(ZetaIcons.Puzzle, title, json.value)
+            ToolPresentation(ZetaIcons.Puzzle, title, json)
         }
-        "call_mcp_tool" -> presentCallMcpTool(input, json.value)
+        "call_mcp_tool" -> presentCallMcpTool(input, json)
         else -> null
     }
 }
 
-private fun presentCallMcpTool(input: JsonObject?, json: String): ToolPresentation {
+private fun presentCallMcpTool(input: JsonObject?, json: Lazy<String>): ToolPresentation {
     val srv = input?.str("ServerName").orEmpty()
     val tool = input?.str("ToolName").orEmpty()
     if (srv == "phone" && tool.isNotEmpty()) {
@@ -321,13 +329,13 @@ private fun presentManageTaskTool(
     val title =
         if (summary.isNotEmpty()) Strings.chatToolManageTaskAction(summary)
         else Strings.chatToolManageTask()
-    return ToolPresentation(MiuixIcons.Timer, title, json.value)
+    return ToolPresentation(MiuixIcons.Timer, title, json)
 }
 
 private fun presentMcpOrGenericTool(
     name: String,
     input: JsonObject?,
-    json: String,
+    json: Lazy<String>,
 ): ToolPresentation {
     phoneToolSuffix(name)?.let { tool ->
         return presentPhoneTool(tool, input, json)
@@ -344,7 +352,11 @@ private fun presentMcpOrGenericTool(
 }
 
 /** 手机工具：标题用手机工具目录里那一句（[ChatPlatform.phoneToolTitle]，和顶部胶囊同一处），这里只挑图标。 */
-private fun presentPhoneTool(tool: String, input: JsonObject?, json: String): ToolPresentation {
+private fun presentPhoneTool(
+    tool: String,
+    input: JsonObject?,
+    json: Lazy<String>,
+): ToolPresentation {
     val title =
         ChatPlatform.current.phoneToolTitle(tool, input ?: JsonObject(emptyMap()))
             ?: Strings.chatToolPhone(tool)
@@ -361,7 +373,7 @@ private fun presentPhoneTool(tool: String, input: JsonObject?, json: String): To
             else -> ZetaIcons.Phone
         }
     // 命令行展开后直接看命令，别的看整份参数
-    val detail = if (tool == "shell") input?.str("command").orEmpty() else json
+    val detail = if (tool == "shell") lazyOf(input?.str("command").orEmpty()) else json
     return ToolPresentation(icon, title, detail)
 }
 

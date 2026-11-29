@@ -218,7 +218,7 @@ private fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): String
             else -> last?.let { Strings.settingsScheduleLastOutcome(outcomeWord(it.outcome)) }
         }
     return listOfNotNull(
-            if (task.harness == Harnesses.AGY) Harnesses.shortTitle(task.harness) else null,
+            harnessBadge(task.harness),
             Schedules.describe(task.rule),
             state,
         )

@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performSemanticsAction
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.LinuxProbe
@@ -68,6 +70,17 @@ class DiagnosticsShots : ShotTest() {
         DiagLog.warn(DiagTopic.Claude, "Claude 进程退出（0a1b2c3d），退出码 1\nError: spawn npx ENOENT")
     }
 
+    @Composable
+    private fun Screen(hub: ConversationHub) {
+        DiagnosticsScreen(
+            hub = hub,
+            onBack = {},
+            probeLoader = { probe },
+            filesLoader = { Result.success(files) },
+            tailLoader = { _, _ -> tail },
+        )
+    }
+
     @Test
     fun diagnostics() {
         diagnostics("diagnostics")
@@ -83,15 +96,7 @@ class DiagnosticsShots : ShotTest() {
     private fun diagnostics(name: String) {
         val hub = Fixtures.readyHub(app)
         seedLog()
-        shoot(name) {
-            DiagnosticsScreen(
-                hub = hub,
-                onBack = {},
-                probeLoader = { probe },
-                filesLoader = { Result.success(files) },
-                tailLoader = { _, _ -> tail },
-            )
-        }
+        shoot(name) { Screen(hub) }
     }
 
     @Test
@@ -99,13 +104,7 @@ class DiagnosticsShots : ShotTest() {
         val hub = Fixtures.readyHub(app)
         seedLog()
         shoot("diagnostics-log", prepare = { onNodeWithText("查看运行日志").performClick() }) {
-            DiagnosticsScreen(
-                hub = hub,
-                onBack = {},
-                probeLoader = { probe },
-                filesLoader = { Result.success(files) },
-                tailLoader = { _, _ -> tail },
-            )
+            Screen(hub)
         }
     }
 
@@ -122,13 +121,7 @@ class DiagnosticsShots : ShotTest() {
                 onNodeWithText("整理下载目录").performSemanticsAction(SemanticsActions.OnClick)
             },
         ) {
-            DiagnosticsScreen(
-                hub = hub,
-                onBack = {},
-                probeLoader = { probe },
-                filesLoader = { Result.success(files) },
-                tailLoader = { _, _ -> tail },
-            )
+            Screen(hub)
         }
     }
 

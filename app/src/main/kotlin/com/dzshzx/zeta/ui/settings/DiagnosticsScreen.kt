@@ -149,6 +149,8 @@ internal fun DiagnosticsScreen(
         }
 
     val loadedFiles = filesState?.getOrNull()
+    // 分组只在列表变了时算一次，两组拿到的是同一个列表对象，别的状态变化时 LogFilesGroup 可以跳过重组
+    val grouped = remember(loadedFiles) { loadedFiles?.partition { it.kind == LogKind.Debug } }
     val filesError = filesState?.exceptionOrNull()?.message
     MiuixPage(
         title = Strings.diagTitle(),
@@ -177,10 +179,7 @@ internal fun DiagnosticsScreen(
             LogFilesGroup(
                 title = Strings.diagStderrTitle(),
                 footer = Strings.diagStderrFooter(DiagScripts.FINISHED_LIMIT),
-                files =
-                    loadedFiles?.filter {
-                        it.kind == LogKind.Running || it.kind == LogKind.Finished
-                    },
+                files = grouped?.second,
                 loading = loadingFiles,
                 unavailable = filesError ?: Strings.diagStderrUnavailable(),
                 empty = Strings.diagStderrEmpty() to Strings.diagStderrEmptyHint(),
@@ -193,7 +192,7 @@ internal fun DiagnosticsScreen(
             LogFilesGroup(
                 title = Strings.diagDebugTitle(),
                 footer = Strings.diagDebugFooter(DiagScripts.DEBUG_LIMIT),
-                files = loadedFiles?.filter { it.kind == LogKind.Debug },
+                files = grouped?.first,
                 loading = loadingFiles,
                 unavailable = filesError,
                 empty = Strings.diagDebugEmpty() to null,

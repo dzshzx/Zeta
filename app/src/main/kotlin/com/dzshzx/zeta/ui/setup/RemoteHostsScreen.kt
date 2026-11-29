@@ -42,6 +42,7 @@ import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.DeviceNameDialog
 import com.dzshzx.zeta.ui.settings.DeviceNameRow
 import com.dzshzx.zeta.ui.settings.ValueRow
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -348,7 +349,7 @@ private fun connecting(adding: Probing?, fromConfig: Boolean): String? =
 private fun KeyGroup(
     key: Result<SshKey>?,
     onShow: () -> Unit,
-    onOpenKeys: (() -> Unit)? = null,
+    onOpenKeys: (() -> Unit)?,
 ) {
     PreferenceGroup(
         title = Strings.setupRemoteKeyGroup(),
@@ -626,7 +627,7 @@ private fun connectOrAsk(hub: ConversationHub, id: String, on: Boolean, ask: () 
 @Composable
 private fun RemoteHostDialogs(
     hub: ConversationHub,
-    scope: kotlinx.coroutines.CoroutineScope,
+    scope: CoroutineScope,
     id: String,
     shown: RemoteHost,
     renaming: Boolean,
@@ -728,7 +729,7 @@ private fun DisconnectDialog(
 /** 发起连接方式切换：经 Debian 转直连走统一 Debian 配置迁移流程，其余先按目标连法探测再改。 */
 private fun launchViaSwitch(
     hub: ConversationHub,
-    scope: kotlinx.coroutines.CoroutineScope,
+    scope: CoroutineScope,
     id: String,
     shown: RemoteHost,
     via: RemoteHost.Via,

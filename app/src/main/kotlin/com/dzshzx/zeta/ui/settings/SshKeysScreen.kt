@@ -459,8 +459,9 @@ private fun DeleteKeyDialog(
     )
 }
 
+/** 解锁加了密码短语的私钥 [name]：密钥页导入、直连 Debian 时遇到带密码的密钥都用它。 */
 @Composable
-private fun PassphraseDialog(
+internal fun PassphraseDialog(
     show: Boolean,
     name: String,
     value: String,

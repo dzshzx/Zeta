@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,6 +89,41 @@ internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> U
         val result = withContext(Dispatchers.IO) { runCatching(block) }
         done(result)
     }
+}
+
+/**
+ * 一页配置的读写状态：[value] 是读到的内容（还没读到时为 null），[working] 表示改动进行中，[notice] 是出错告知。读取和每次改动都返回整份新内容， 成功就替换
+ * [value]。
+ */
+@Stable
+internal class ConfigState<T>(private val scope: CoroutineScope) {
+    var value by mutableStateOf<T?>(null)
+    var working by mutableStateOf(false)
+    var notice by mutableStateOf<ConfigNotice?>(null)
+
+    /** 读取；失败时告知框标题用 [failTitle]。 */
+    fun load(failTitle: String, op: () -> T) {
+        scope.runConfig(op) { res -> settle(res, failTitle) }
+    }
+
+    /** 改动；进行中 [working] 为 true。 */
+    fun change(op: () -> T) {
+        working = true
+        scope.runConfig(op) { res ->
+            working = false
+            settle(res, Strings.setupClaudeChangeFailed())
+        }
+    }
+
+    private fun settle(res: Result<T>, failTitle: String) {
+        res.onSuccess { value = it }.onFailure { notice = ConfigNotice(failTitle, it.problem()) }
+    }
+}
+
+@Composable
+internal fun <T> rememberConfigState(): ConfigState<T> {
+    val scope = rememberCoroutineScope()
+    return remember { ConfigState(scope) }
 }
 
 internal fun Throwable.problem(): String =
