@@ -38,18 +38,19 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 		roots = append(roots, sid)
 	}
 	roots = append(roots, sessions...)
-	tree := collectSubagentTree(agyDir, readDBRows(agyDir), roots...)
+	rows := readDBRows(agyDir)
+	tree := collectSubagentTree(agyDir, rows, roots...)
 
 	if IsSessionID(hint) {
 		callArgs := findCallArgsInTree(tree, toolUse, hint)
-		if f, ok := subagentFromID(agyDir, hint, callArgs); ok {
+		if f, ok := subagentFromID(agyDir, hint, callArgs, rows, tree); ok {
 			return f, true
 		}
 	}
 	for _, parent := range tree.order {
 		for _, c := range tree.calls[parent] {
 			if c.matchesToolUse(toolUse) {
-				if f, ok := subagentFromID(agyDir, c.childID, DecodeToolArgs(c.rawArgs)); ok {
+				if f, ok := subagentFromID(agyDir, c.childID, DecodeToolArgs(c.rawArgs), rows, tree); ok {
 					return f, true
 				}
 			}
@@ -58,7 +59,7 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 	// transcript.jsonl 没记下这次调用的 id 时，退回父会话里最近一次派发的子代理。
 	for _, parent := range sessions {
 		if c, ok := lastSubagentCall(tree.calls[parent], "", "", ""); ok {
-			if f, ok := subagentFromID(agyDir, c.childID, DecodeToolArgs(c.rawArgs)); ok {
+			if f, ok := subagentFromID(agyDir, c.childID, DecodeToolArgs(c.rawArgs), rows, tree); ok {
 				return f, true
 			}
 		}
@@ -128,26 +129,27 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 	}
 	snap := transcriptProgressSnap{exists: true}
 	var (
-		pending []pendingCall
-		calls   []subagentCall
+		pending     []pendingCall
+		calls       []subagentCall
+		lastTool    rawTool
+		hasLastTool bool
 	)
 	for _, st := range steps {
-		applyProgressStep(&snap, st)
+		if lt, ok := applyProgressStep(&snap, st); ok {
+			lastTool, hasLastTool = lt, true
+		}
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
 		case "PLANNER_RESPONSE":
 			for i, tc := range st.ToolCalls {
-				var rawArgs map[string]any
+				pc := pendingCall{name: tc.Name}
 				if tc.Name == "invoke_subagent" {
-					rawArgs = tc.Args
+					pc.callID = toolCallIDFor(sessionID, st.StepIndex, i, tc)
+					pc.altCallID = toolCallID(st.StepIndex, i, tc)
+					pc.rawArgs = tc.Args
 				}
-				pending = append(pending, pendingCall{
-					callID:    toolCallIDFor(sessionID, st.StepIndex, i, tc),
-					altCallID: toolCallID(st.StepIndex, i, tc),
-					name:      tc.Name,
-					rawArgs:   rawArgs,
-				})
+				pending = append(pending, pc)
 			}
 		case "GENERIC":
 			if st.Source != "MODEL" || len(pending) == 0 {
@@ -167,6 +169,9 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 				})
 			}
 		}
+	}
+	if hasLastTool {
+		snap.lastTool = formatBriefToolCall(lastTool)
 	}
 	return snap, calls
 }
@@ -247,11 +252,12 @@ func FindAncestorTask(agyDir, subagentID string, taskIDs []string) string {
 	if hit := ancestorTaskInDB(subagentID, taskIDs, rows); hit != "" {
 		return hit
 	}
+	dbChildren := childrenMapFromRows(rows)
 	for _, tid := range taskIDs {
 		if !IsSessionID(tid) {
 			continue
 		}
-		tree := collectSubagentTree(agyDir, rows, tid)
+		tree := collectSubagentTreeWith(agyDir, rows, dbChildren, subagentID, tid)
 		if slices.Contains(tree.order, subagentID) {
 			return tid
 		}
@@ -346,18 +352,23 @@ func isSubagentNodeRunning(rows map[string]dbSummaryRow, nid string, snap transc
 }
 
 type subagentTree struct {
-	order  []string
-	labels map[string]string
-	snaps  map[string]transcriptProgressSnap
-	calls  map[string][]subagentCall
+	order      []string
+	labels     map[string]string
+	snaps      map[string]transcriptProgressSnap
+	calls      map[string][]subagentCall
+	dbChildren map[string][]string
 }
 
 func collectSubagentTree(agyDir string, rows map[string]dbSummaryRow, roots ...string) *subagentTree {
-	dbChildren := childrenMapFromRows(rows)
+	return collectSubagentTreeWith(agyDir, rows, childrenMapFromRows(rows), "", roots...)
+}
+
+func collectSubagentTreeWith(agyDir string, rows map[string]dbSummaryRow, dbChildren map[string][]string, stopAt string, roots ...string) *subagentTree {
 	tree := &subagentTree{
-		labels: map[string]string{},
-		snaps:  map[string]transcriptProgressSnap{},
-		calls:  map[string][]subagentCall{},
+		labels:     map[string]string{},
+		snaps:      map[string]transcriptProgressSnap{},
+		calls:      map[string][]subagentCall{},
+		dbChildren: dbChildren,
 	}
 	seen := map[string]bool{}
 	add := func(ch, lbl string) {
@@ -382,6 +393,9 @@ func collectSubagentTree(agyDir string, rows map[string]dbSummaryRow, roots ...s
 		add(r, "")
 	}
 	for i := 0; i < len(tree.order); i++ {
+		if stopAt != "" && seen[stopAt] {
+			return tree
+		}
 		cur := tree.order[i]
 		snap, calls := scanTranscriptNode(agyDir, TranscriptPath(agyDir, cur), cur)
 		tree.snaps[cur] = snap
@@ -396,6 +410,30 @@ func collectSubagentTree(agyDir string, rows map[string]dbSummaryRow, roots ...s
 	return tree
 }
 
+func (t *subagentTree) isSubtreeRunning(rootID string, rows map[string]dbSummaryRow) bool {
+	seen := map[string]bool{rootID: true}
+	queue := []string{rootID}
+	for i := 0; i < len(queue); i++ {
+		cur := queue[i]
+		if isSubagentNodeRunning(rows, cur, t.snaps[cur]) {
+			return true
+		}
+		for _, c := range t.calls[cur] {
+			if IsSessionID(c.childID) && !seen[c.childID] {
+				seen[c.childID] = true
+				queue = append(queue, c.childID)
+			}
+		}
+		for _, ch := range t.dbChildren[cur] {
+			if IsSessionID(ch) && !seen[ch] {
+				seen[ch] = true
+				queue = append(queue, ch)
+			}
+		}
+	}
+	return false
+}
+
 type transcriptProgressSnap struct {
 	exists     bool
 	toolUses   int
@@ -404,7 +442,7 @@ type transcriptProgressSnap struct {
 	finished   bool
 }
 
-func applyProgressStep(snap *transcriptProgressSnap, st rawStep) {
+func applyProgressStep(snap *transcriptProgressSnap, st rawStep) (rawTool, bool) {
 	switch st.Type {
 	case "USER_INPUT":
 		snap.finished = false
@@ -417,9 +455,8 @@ func applyProgressStep(snap *transcriptProgressSnap, st rawStep) {
 	case "PLANNER_RESPONSE":
 		snap.toolUses += len(st.ToolCalls)
 		if len(st.ToolCalls) > 0 {
-			last := st.ToolCalls[len(st.ToolCalls)-1]
-			snap.lastTool = formatBriefToolCall(last)
 			snap.finished = false
+			return st.ToolCalls[len(st.ToolCalls)-1], true
 		} else if txt := strings.TrimSpace(st.Content); txt != "" {
 			snap.lastAnswer = txt
 			snap.finished = true
@@ -427,6 +464,7 @@ func applyProgressStep(snap *transcriptProgressSnap, st rawStep) {
 			snap.finished = true
 		}
 	}
+	return rawTool{}, false
 }
 
 func formatBriefToolCall(tc rawTool) string {
@@ -509,7 +547,7 @@ func findCallArgsForChild(agyDir, parentTranscript, wantChild string) map[string
 	return nil
 }
 
-func subagentFromID(agyDir, id string, callArgs map[string]any) (SubagentFound, bool) {
+func subagentFromID(agyDir, id string, callArgs map[string]any, rows map[string]dbSummaryRow, tree *subagentTree) (SubagentFound, bool) {
 	p := TranscriptPath(agyDir, id)
 	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
 		return SubagentFound{}, false
@@ -524,12 +562,17 @@ func subagentFromID(agyDir, id string, callArgs map[string]any) (SubagentFound, 
 	if m, ok := callArgs["Model"].(string); ok && m != "" && m != "inherit" {
 		meta["model"] = m
 	}
-	rows := readDBRows(agyDir)
 	if row, ok := rows[id]; ok && row.Title != "" && meta["description"] == nil {
 		meta["description"] = row.Title
 	}
-	prog := inspectSubagentProgressWithRows(agyDir, id, rows)
-	if prog.Known && !prog.Running && len(ActiveHolders(agyDir, id)) == 0 {
+	var running bool
+	if _, inTree := tree.snaps[id]; inTree {
+		running = tree.isSubtreeRunning(id, rows)
+	} else {
+		prog := inspectSubagentProgressWithRows(agyDir, id, rows)
+		running = !prog.Known || prog.Running
+	}
+	if !running && len(ActiveHolders(agyDir, id)) == 0 {
 		meta["finished"] = true
 	}
 	return SubagentFound{AgentID: id, Path: p, Meta: meta}, true
