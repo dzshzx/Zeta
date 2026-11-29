@@ -3,12 +3,15 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.PromptStore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolder
+import com.dzshzx.zeta.core.SharedPrefStore
+import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.of
@@ -19,6 +22,7 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.io.File
+import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -95,9 +99,6 @@ class SettingsKeysTest {
             "setRemoteClaude" to mapOf("r-00000001/autoCompact" to "false"),
             "setUpdateCheckedAt" to 1_795_000_300_000L,
             "setUpdateNotified" to 905,
-            "setHubMigratedSettings" to true,
-            "setHubMigratedPins" to true,
-            "setHubMigratedDrafts" to true,
         )
 
     private val task =
@@ -144,6 +145,21 @@ class SettingsKeysTest {
             .putString("updateDevManifest", "http://10.0.2.2:8765/update.json")
             .putString("updateDevCert", "0".repeat(64))
             .commit()
+        // 拉起中枢前的一次性迁移（AndroidHubPlatform）写的完成标记
+        val store = SharedPrefStore(app, Settings.FILE)
+        val hubDir = Files.createTempDirectory("settings-keys-hub").toFile()
+        try {
+            HubMigration.migrateSettings(store, hubDir)
+            HubMigration.migratePins(store, hubDir)
+            HubMigration.migrateDrafts(
+                store,
+                SharedPrefStore(app, ComposerDrafts.PREFS),
+                File(hubDir, "old-drafts"),
+                hubDir,
+            )
+        } finally {
+            hubDir.deleteRecursively()
+        }
         return prefs().all.keys
     }
 

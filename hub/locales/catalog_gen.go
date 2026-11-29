@@ -175,6 +175,108 @@ func (msgs Messages) HostProbeUnsupported(system string) string {
 	return Catalog.Format(msgs.locale, "hostProbeUnsupported", map[string]any{"system": system})
 }
 
+// HostProbeBadTarget says "地址格式不正确"
+// in the language the app shows.
+//
+// 经手机 Debian
+// 添加设备、检查连接时的结果：填的地址不是
+// 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
+func HostProbeBadTarget() string { return In(i18n.Locale()).HostProbeBadTarget() }
+
+// HostProbeBadTarget says "地址格式不正确"
+// in the language of msgs.
+//
+// 经手机 Debian
+// 添加设备、检查连接时的结果：填的地址不是
+// 用户@主机[:端口] 或 ~/.ssh/config 里的别名。
+func (msgs Messages) HostProbeBadTarget() string {
+	return Catalog.Format(msgs.locale, "hostProbeBadTarget", nil)
+}
+
+// HostSshKeyRejected says "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"
+// in the language the app shows.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方不认这把密钥。
+func HostSshKeyRejected() string { return In(i18n.Locale()).HostSshKeyRejected() }
+
+// HostSshKeyRejected says "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"
+// in the language of msgs.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方不认这把密钥。
+func (msgs Messages) HostSshKeyRejected() string {
+	return Catalog.Format(msgs.locale, "hostSshKeyRejected", nil)
+}
+
+// HostSshHostNotFound says "无法找到该设备（地址解析失败）"
+// in the language the app shows.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：主机名解析不出地址。
+func HostSshHostNotFound() string { return In(i18n.Locale()).HostSshHostNotFound() }
+
+// HostSshHostNotFound says "无法找到该设备（地址解析失败）"
+// in the language of msgs.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：主机名解析不出地址。
+func (msgs Messages) HostSshHostNotFound() string {
+	return Catalog.Format(msgs.locale, "hostSshHostNotFound", nil)
+}
+
+// HostSshHostKeyChanged says "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts"
+// in the language the app shows.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方的主机密钥和 Debian
+// 里 known_hosts 记的不一样。
+func HostSshHostKeyChanged() string { return In(i18n.Locale()).HostSshHostKeyChanged() }
+
+// HostSshHostKeyChanged says "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts"
+// in the language of msgs.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方的主机密钥和 Debian
+// 里 known_hosts 记的不一样。
+func (msgs Messages) HostSshHostKeyChanged() string {
+	return Catalog.Format(msgs.locale, "hostSshHostKeyChanged", nil)
+}
+
+// HostSshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
+// in the language the app shows.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方那个端口没有 SSH
+// 服务。
+func HostSshRefused() string { return In(i18n.Locale()).HostSshRefused() }
+
+// HostSshRefused says "连接被拒绝（该端口未运行 SSH 服务）"
+// in the language of msgs.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：对方那个端口没有 SSH
+// 服务。
+func (msgs Messages) HostSshRefused() string {
+	return Catalog.Format(msgs.locale, "hostSshRefused", nil)
+}
+
+// HostSshUnreachable says "网络不通"
+// in the language the app shows.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。
+func HostSshUnreachable() string { return In(i18n.Locale()).HostSshUnreachable() }
+
+// HostSshUnreachable says "网络不通"
+// in the language of msgs.
+//
+// 经手机 Debian 的 OpenSSH
+// 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。
+func (msgs Messages) HostSshUnreachable() string {
+	return Catalog.Format(msgs.locale, "hostSshUnreachable", nil)
+}
+
 // HostProgramMissing says "桌面版未内置该程序"
 // in the language the app shows.
 //

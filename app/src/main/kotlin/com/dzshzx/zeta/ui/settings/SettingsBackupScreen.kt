@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EnvShell
 import com.dzshzx.zeta.core.PathCheck
@@ -30,7 +29,6 @@ import com.dzshzx.zeta.core.PrefsListStore
 import com.dzshzx.zeta.core.PromptStore
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolders
-import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.showToast
@@ -42,7 +40,6 @@ import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.pane.exportFileName
-import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -332,7 +329,7 @@ private suspend fun applyBackup(
 
 /**
  * 把导入要写的值（[SettingsBackup.writes]）写回存储，成功返回 true。可以在后台线程调用。 存成清单的几项（常用指令、定时任务、通知触发）经各自的 store
- * 写：内存里的那份跟着换，定时任务的闹钟跟着重排；其余一次写进 [settings]。
+ * 写：内存里的那份跟着换，定时任务的闹钟跟着重排；其余一次写进 [settings]，其中归属中枢的几项由 [Settings.restore] 交给平台推给 `zeta-hub`。
  */
 internal fun restoreBackup(
     context: Context,
@@ -345,18 +342,5 @@ internal fun restoreBackup(
         }
     if (!settings.restore(writes.filterKeys { it !in stores })) return false
     for ((key, value) in writes) stores[key]?.replace(context, value as String?)
-    // 若尚未挂载平台运行期同步监听，且已迁移至共用中枢，则直接把归属中枢的恢复项落盘到 hubDir/zeta.json
-    if (!settings.hasHubSettingsObserver()) {
-        val hubDir = File(context.filesDir, AndroidHubPlatform.HUB_DIR_NAME)
-        if (settings.hubMigratedSettings) {
-            val hubKeys = writes.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
-            if (hubKeys.isNotEmpty()) {
-                HubMigration.syncSettingsToDisk(settings, hubDir, hubKeys)
-            }
-        }
-        if (HubMigration.KEY_PINNED_SESSIONS in writes && settings.hubMigratedPins) {
-            HubMigration.syncPinsToDisk(settings.pinnedSessions, hubDir)
-        }
-    }
     return true
 }
