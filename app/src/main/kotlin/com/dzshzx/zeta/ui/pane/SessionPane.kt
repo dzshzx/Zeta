@@ -33,7 +33,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.Stable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -94,7 +93,6 @@ import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -503,9 +501,8 @@ private fun rememberPaneSearch(
         if (!hubDriven) return@LaunchedEffect
         if (needle.isEmpty()) hub.sessionList.clearSearch() else hub.sessionList.search(needle)
     }
-    val localSearch = rememberContentSearch(hub, if (hubDriven) "" else needle)
-    val hits = if (hubDriven) hub.sessionList.searchSnippets else localSearch.hits
-    val progress = if (hubDriven) hub.sessionList.searchProgress else localSearch.progress
+    val hits = if (hubDriven) hub.sessionList.searchSnippets else emptyMap()
+    val progress = if (hubDriven) hub.sessionList.searchProgress else SessionSearchProgress.Idle
     val results =
         remember(hubDriven, hub.sessionList.searchResults, all, needle, hits) {
             if (hubDriven) hub.sessionList.searchResults else searchResults(all, needle, hits)
@@ -538,35 +535,6 @@ private fun rememberFarPinned(
     return farPinned
 }
 
-/** 对话内容的搜索：内容里找到的会话（id → 片段）和搜到哪了。 */
-@Stable
-private class ContentSearchState {
-    var hits by mutableStateOf<Map<String, String>>(emptyMap())
-    var progress by mutableStateOf(SessionSearchProgress.Idle)
-}
-
-/** 关键词 [needle] 一变就把上一次的停掉、重新在对话内容里搜；空的不搜。 */
-@Composable
-private fun rememberContentSearch(hub: ConversationHub, needle: String): ContentSearchState {
-    val search = remember { ContentSearchState() }
-    LaunchedEffect(needle) {
-        search.hits = emptyMap()
-        if (needle.isEmpty()) {
-            search.progress = SessionSearchProgress.Idle
-            return@LaunchedEffect
-        }
-        search.progress = SessionSearchProgress.Running
-        delay(300) // 打字时不必每个字都起一次进程
-        searchContent(
-            hub,
-            needle,
-            onHit = { id, snippet -> search.hits = search.hits + (id to snippet) },
-            onProgress = { search.progress = it },
-        )
-    }
-    return search
-}
-
 /** 侧栏列表的内容：搜索时是结果，平时是分组。 */
 private fun LazyListScope.paneItems(
     searching: Boolean,
@@ -580,36 +548,6 @@ private fun LazyListScope.paneItems(
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
     else groupItems(groups, problem, rows, onSort)
-}
-
-/** 让助手在对话内容里找 [needle]，边找边交给 [onHit]；找完报 [onProgress]。所在的协程被取消时停掉。 */
-private suspend fun searchContent(
-    hub: ConversationHub,
-    needle: String,
-    onHit: (String, String) -> Unit,
-    onProgress: (SessionSearchProgress) -> Unit,
-) {
-    // 列着几台主机就各搜各的；都搜完才算完，有一台只列了一部分或没搜成就照它报
-    val backends = hub.listedBackends
-    val outcomes = ArrayList<Boolean?>()
-    val searches = backends.map { backend ->
-        ContentSearch(
-            hub,
-            backend,
-            needle,
-            onHit = onHit,
-            onDone = { complete ->
-                outcomes += complete
-                if (outcomes.size == backends.size)
-                    onProgress(searchOutcome(combinedOutcome(outcomes)))
-            },
-        )
-    }
-    try {
-        awaitCancellation()
-    } finally {
-        searches.forEach { it.cancel() }
-    }
 }
 
 /** 几台主机各自的搜索结局合成一个：都没搜成是 null，有一台没搜全（或没搜成）是 false，都找完了是 true。 */

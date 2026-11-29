@@ -32,22 +32,21 @@ interface McpActions {
     fun loginCallback(name: String, callbackUrl: String): List<McpServer>
 }
 
-/** [conversation] 上的 MCP 操作：还没打开时先打开（核心那边按需起 Claude Code 进程）。 */
+/** [conversation] 上的 MCP 操作（经 Go 共用中枢 `chat.mcp_*`）。 */
 fun conversationMcp(conversation: Conversation): McpActions =
     object : McpActions {
-        override fun status() = conversation.mcpTarget().mcpStatus()
+        override fun status() = conversation.mcpStatus()
 
-        override fun toggle(name: String, enabled: Boolean) =
-            conversation.mcpTarget().mcpToggle(name, enabled)
+        override fun toggle(name: String, enabled: Boolean) = conversation.mcpToggle(name, enabled)
 
-        override fun reconnect(name: String) = conversation.mcpTarget().mcpReconnect(name)
+        override fun reconnect(name: String) = conversation.mcpReconnect(name)
 
-        override fun logout(name: String) = conversation.mcpTarget().mcpLogout(name)
+        override fun logout(name: String) = conversation.mcpLogout(name)
 
-        override fun login(name: String) = conversation.mcpTarget().mcpLogin(name)
+        override fun login(name: String) = conversation.mcpLogin(name)
 
         override fun loginCallback(name: String, callbackUrl: String) =
-            conversation.mcpTarget().mcpLoginCallback(name, callbackUrl)
+            conversation.mcpLoginCallback(name, callbackUrl)
     }
 
 /** 面板上一行右侧的操作。 */

@@ -67,10 +67,10 @@ object DebianDirectMigration {
         )
     }
 
-    /** 便于单元测试直接传入自定义 [LinuxShell] 与 [SshLinks] 的核心入口。 */
+    /** 便于单元测试直接传入自定义 [LinuxShell] 与 [SshBridge] 的核心入口。 */
     fun probeWithShell(
         local: LinuxShell,
-        links: SshLinks,
+        links: SshBridge,
         targetOrAlias: String,
         acceptHostKey: String? = null,
         passphrases: Map<String, String> = emptyMap(),
@@ -107,10 +107,10 @@ object DebianDirectMigration {
     }
 
     private fun handleReply(
-        links: SshLinks,
+        links: SshBridge,
         resolvedTarget: String,
         trustedKeys: List<String>,
-        reply: SshLinks.CandidateProbeReply,
+        reply: CandidateProbeReply,
     ): Outcome {
         if (
             (reply.trustStatus == "unknown" || reply.trustStatus == "mismatch") &&
@@ -149,8 +149,8 @@ object DebianDirectMigration {
     }
 
     private fun persistMatchedCandidate(
-        links: SshLinks,
-        reply: SshLinks.CandidateProbeReply,
+        links: SshBridge,
+        reply: CandidateProbeReply,
     ): String? {
         if (!reply.matchedExternal) return reply.matchedId
         val pem = reply.matchedPem ?: return null
@@ -230,7 +230,7 @@ object DebianDirectMigration {
      */
     private fun queryKnownHosts(
         local: LinuxShell,
-        links: SshLinks,
+        links: SshBridge,
         lookupKey: String,
         files: List<String>,
     ): List<String> {
@@ -258,8 +258,8 @@ object DebianDirectMigration {
         local: LinuxShell,
         files: List<String>,
         passphrases: Map<String, String>,
-    ): List<SshLinks.MemoryKeyCandidate> {
-        val out = ArrayList<SshLinks.MemoryKeyCandidate>()
+    ): List<MemoryKeyCandidate> {
+        val out = ArrayList<MemoryKeyCandidate>()
         val limit = ImportedKeyStore.MAX_KEY_BYTES
         for (path in files) {
             val q = LinuxEnv.quote(path)
@@ -275,7 +275,7 @@ object DebianDirectMigration {
             val res = local.run(script, timeoutMs = 10_000, plain = true)
             if (res.exitCode == 0 && res.stdout.contains("PRIVATE KEY")) {
                 out +=
-                    SshLinks.MemoryKeyCandidate(
+                    MemoryKeyCandidate(
                         id = path,
                         name = DebianSshKeys.defaultName(path),
                         pem = res.stdout,

@@ -9,7 +9,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.idleMinutes
 import com.dzshzx.zeta.core.notify.NotifyRules
+import com.dzshzx.zeta.core.setIdleMinutes
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -36,7 +38,7 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     LaunchedEffect(backend, ready) {
-        if (ready) runConfig({ hub.convLinks.idleMinutes(backend) }) { minutes = it.getOrNull() }
+        if (ready) runConfig({ hub.idleMinutes(backend) }) { minutes = it.getOrNull() }
     }
     val current = minutes
     // 存着的值不在几档里时（比如在别的客户端上设的）也列出来，免得显示成别的
@@ -51,7 +53,7 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
         enabled = current != null,
         onSelectedIndexChange = { index ->
             val pick = choices[index]
-            scope.runConfig({ hub.convLinks.setIdleMinutes(backend, pick) }) { result ->
+            scope.runConfig({ hub.setIdleMinutes(backend, pick) }) { result ->
                 result
                     .onSuccess { minutes = it }
                     .onFailure {

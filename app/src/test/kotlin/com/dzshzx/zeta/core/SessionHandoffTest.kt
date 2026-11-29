@@ -150,7 +150,8 @@ class SessionHandoffTest {
                 else -> core.defaultReply(call)
             }
         }
-        val chat = Conversation(hub, "/workspace/claude", "s-held", "", historyFile = null)
+        hub.open(SessionSummary("s-held", "", "/workspace/claude", "", "", 0))
+        val chat = hub.current
         awaitCore { chat.blockedByExternal && chat.occupant != null }
         assertEquals(Occupant(Occupant.IDLE), chat.occupant)
         val name = core.next("conv.open").conv

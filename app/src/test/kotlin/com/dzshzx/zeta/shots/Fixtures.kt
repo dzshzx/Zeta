@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.ModelOption
-import com.dzshzx.zeta.core.NoCore
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
@@ -74,7 +73,6 @@ object Fixtures {
         nameThePhone(app)
         Settings.of(app).env = env
         val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
-        hub.convLinks.connect = NoCore
         ProcessHub.current = hub
         hub.environment.setup = SetupState.Ready
         hub.environment.account =
@@ -87,7 +85,6 @@ object Fixtures {
         nameThePhone(app)
         Settings.of(app).env = null
         val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
-        hub.convLinks.connect = NoCore
         ProcessHub.current = hub
         hub.environment.setup = state
         return hub

@@ -70,37 +70,15 @@ class HelperStorageTest {
      * 到临时 HOME 上 `zeta-helper serve` 的连接，第一次用时连上，[tearDown] 关掉；方法经它转给那边的核心，同手机上的
      * [ConversationHub.callCore]。
      */
-    private var serve: HelperServe? = null
+    private var serve: TestHelperServe? = null
 
-    private fun connected(): HelperServe =
+    private fun connected(): TestHelperServe =
         serve
-            ?: HelperServe(
-                    name = "storage",
-                    open = {
-                        HelperServe.open(shell(), TestHelper.program(HelperProgram.ZETA_HELPER))
-                    },
-                    subscriptions = emptyList(),
-                    onMessage = {},
-                    onProblem = {},
+            ?: TestHelper.serve(
+                    home = home,
+                    extraEnv = mapOf("ZETA_STORAGE_TEST_TMP" to tmp.path),
                 )
                 .also { serve = it }
-
-    private fun shell(): LinuxShell =
-        object : LinuxShell {
-            override val home: String = this@HelperStorageTest.home.path
-
-            override fun start(command: String): Process =
-                ProcessBuilder("bash", "-c", command)
-                    .directory(this@HelperStorageTest.home)
-                    .apply {
-                        environment()["HOME"] = home
-                        environment()["ZETA_STORAGE_TEST_TMP"] = tmp.path
-                        environment().remove("ZETA_NAME")
-                    }
-                    .start()
-
-            override fun kill(process: Process) = process.destroy()
-        }
 
     /** 调核心的方法 [method]，成了给出 result，没成抛 [ServeError]。 */
     private fun core(method: String, params: JsonObject): JsonObject =

@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.conv.HostCpu
+import com.dzshzx.zeta.core.hostCpu
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
@@ -58,7 +59,7 @@ fun rememberHostCpu(hub: ConversationHub, backend: String, active: Boolean): Sta
         }
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (true) {
-                cpu.value = withContext(Dispatchers.IO) { hub.convLinks.hostCpu(backend) }
+                cpu.value = withContext(Dispatchers.IO) { hub.hostCpu(backend) }
                 delay(HOST_CPU_POLL_MS)
             }
         }

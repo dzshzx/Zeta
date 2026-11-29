@@ -4,9 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.dzshzx.zeta.core.conv.CoreConversation
 import com.dzshzx.zeta.i18n.Strings
-import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -99,60 +97,29 @@ sealed interface HandoffResult {
 }
 
 /**
- * 对话的会话正被 Zeta 之外的 Claude Code 占着（核心的 conv.state 里 blocked 为真）时，用户点「接管」把会话接过来（[handOver]，经
- * conv.handoff：那边闲着时让它照 /exit 那样退出）。 那边的样子由核心盯着、推在 conv.state 的 occupant
- * 里（[Conversation.occupant]）， 接过来或那边自己退出后核心解开 blocked 并推 conv.state，卡片随之收起；这里只管点了之后的进行中和没接成的原因。
- * [core] 是对话现在打开着的核心对话。 在主线程上调用，请求在后台线程上发。
+ * 对话的会话正被 Zeta 之外的进程占着时，用户点「接管」把会话接过来（经 Go `zeta-hub` `handover`）。 接过来或那边自己退出后核心解开 blocked
+ * 并推状态，卡片随之收起；这里只管界面上的进行中与错误提示。
  */
-class SessionHandoff(
-    private val core: () -> CoreConversation?,
-    private val onHubHandOver: (() -> Unit)? = null,
-) {
-    private val main = MainHandler()
-
+class SessionHandoff(private val onHubHandOver: (() -> Unit)? = null) {
     /** 正在接过来。 */
     var handing by mutableStateOf(false)
         private set
 
-    /** 上一次没接过来的原因，给卡片显示；再点接管、或核心推来的占用变了（[occupantChanged]）时清掉。 */
+    /** 上一次没接过来的原因，给卡片显示；再点接管、或占用变了（[occupantChanged]）时清掉。 */
     var problem by mutableStateOf<String?>(null)
         private set
 
     /** 接过来；没成的原因记在 [problem]。 */
     fun handOver() {
-        onHubHandOver?.let {
-            if (!handing) {
-                handing = true
-                problem = null
-                it()
-            }
-            return
-        }
-        val target = core() ?: return
-        if (handing) return
-        handing = true
-        problem = null
-        thread(name = "zeta-handoff", isDaemon = true) {
-            val result =
-                try {
-                    target.handoff()
-                } catch (e: Exception) {
-                    HandoffResult.Failed(e.message ?: Strings.coreFailedGeneric())
-                }
-            main.post {
-                handing = false
-                problem =
-                    when (result) {
-                        HandoffResult.Handed -> null
-                        HandoffResult.Busy -> Strings.coreHandoffBusy()
-                        HandoffResult.Stuck -> Strings.coreHandoffStuck()
-                        is HandoffResult.Failed -> Strings.coreHandoffFailed(result.reason)
-                    }
-            }
+        val action = onHubHandOver ?: return
+        if (!handing) {
+            handing = true
+            problem = null
+            action()
         }
     }
 
-    /** 核心推来的占用变了（那边换了状态、退出了）：上次没接成的原因不再作数。 */
+    /** 占用变了：上次没接成的原因不再作数。 */
     fun occupantChanged() {
         problem = null
     }
@@ -161,34 +128,5 @@ class SessionHandoff(
     internal fun applyHubState(handing: Boolean, problem: String?) {
         this.handing = handing
         this.problem = problem
-    }
-}
-
-/**
- * 远程主机上「Zeta」tmux 会话里的窗口：Zeta 跑过的对话每个一个窗口，回到电脑前 `tmux attach -t zeta` 回车就在终端里接着。 开窗口由核心做（对话选项
- * desk）；这里只在删除、归档会话时关掉它们的窗口（zeta-helper desk-close），在后台跑，不等结果。
- */
-object DeskWindows {
-    /** 关掉这些会话的窗口（删除、归档时）。 */
-    fun close(hub: ConversationHub, backend: String, sessionIds: Collection<String>) {
-        if (sessionIds.isNotEmpty()) fire(hub, backend, "desk-close", sessionIds.toList())
-    }
-
-    /** 在主机 backend 上跑 helper 子命令 command：平时在后台线程上跑、不等结果；单元测试换成记下发了什么。 */
-    var run:
-        (hub: ConversationHub, backend: String, command: String, arguments: List<String>) -> Unit =
-        { hub, backend, command, arguments ->
-            thread(name = "zeta-desk", isDaemon = true) {
-                hub.helper(command, arguments, 15_000, backend)
-            }
-        }
-
-    private fun fire(
-        hub: ConversationHub,
-        backend: String,
-        command: String,
-        arguments: List<String>,
-    ) {
-        if (backend != Backends.LOCAL) run(hub, backend, command, arguments)
     }
 }

@@ -87,12 +87,14 @@ interface ConfigHubBridge {
     fun close()
 
     companion object {
-        private val FORWARDED_PREFIXES = listOf("config.", "system.", "diag.")
+        private val FORWARDED_PREFIXES =
+            listOf("config.", "system.", "diag.", "storage.", "images.")
+        private val FORWARDED_EXACT =
+            setOf("sessions.image", "sessions.export", "sessions.lookup", "conv.image")
 
         /** 是否属于 `hub/mobile` `core` 路由允许透传给远端设备核心的方法。 */
-        fun isForwardable(method: String): Boolean = FORWARDED_PREFIXES.any {
-            method.startsWith(it)
-        }
+        fun isForwardable(method: String): Boolean =
+            method in FORWARDED_EXACT || FORWARDED_PREFIXES.any { method.startsWith(it) }
     }
 }
 

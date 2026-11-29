@@ -126,7 +126,7 @@ object ScheduleRunner {
         if (isRunning(records, spec.id))
             return skip(app, records, spec.id, Strings.scheduleSkipStillRunning())
         val backend = spec.backend
-        if (hub.shell(backend) == null)
+        if (!hub.usable(backend))
             return fail(
                 app,
                 records,

@@ -136,30 +136,8 @@ class ThirdPartyTest {
     }
 
     /**
-     * client/go.mod：zeta-ssh 链接的模块（直接 require 的）在 ZETA_SSH_MODULES 里各有一条，版本相同；Go 版本和 helper/ 的一样。
-     */
-    @Test
-    fun zetaSshModulesMatchGoMod() {
-        val mod = GoMod.parse(File(repo, "client/go.mod").readText())
-        assertEquals(
-            "client/go.mod 的 go 行和 helper/go.mod 的一样",
-            GoMod.parse(File(repo, "helper/go.mod").readText()).go,
-            mod.go,
-        )
-        assertEquals(
-            "ThirdParty.ZETA_SSH_MODULES 和 client/go.mod 直接 require 的",
-            mod.require.filterKeys { it !in mod.indirect },
-            ThirdParty.ZETA_SSH_MODULES.associate { it.name to it.version },
-        )
-        for (c in ThirdParty.ZETA_SSH_MODULES) assertTrue(
-            "${c.name} 也要在 ThirdParty.BUNDLED 里",
-            c in ThirdParty.BUNDLED,
-        )
-    }
-
-    /**
-     * hub/go.mod：zeta-hub（带 no_embed_assets no_mathtex 标签）直接 require 的第三方模块都在 GO_MODULES、
-     * ZETA_SSH_MODULES 或 ZETA_HUB_MODULES 里且版本相同（排除本仓模块与未链接的 wazero）。
+     * hub/go.mod：zeta-hub（带 no_embed_assets no_mathtex 标签）直接 require 的第三方模块都在 GO_MODULES 或
+     * ZETA_HUB_MODULES 里且版本相同（排除本仓模块与未链接的 wazero）。
      */
     @Test
     fun zetaHubModulesMatchGoMod() {
@@ -170,8 +148,9 @@ class ThirdPartyTest {
             mod.go,
         )
         val listed =
-            (ThirdParty.GO_MODULES + ThirdParty.ZETA_SSH_MODULES + ThirdParty.ZETA_HUB_MODULES)
-                .associate { it.name to it.version }
+            (ThirdParty.GO_MODULES + ThirdParty.ZETA_HUB_MODULES).associate {
+                it.name to it.version
+            }
         val directExternal =
             mod.require.filterKeys { name ->
                 name !in mod.indirect &&
@@ -182,8 +161,7 @@ class ThirdPartyTest {
             assertEquals("hub/go.mod 的 $name 版本要和 ThirdParty 清单一致", version, listed[name])
         }
         val extra = directExternal.filterKeys {
-            it !in ThirdParty.GO_MODULES.map(Component::name) &&
-                it !in ThirdParty.ZETA_SSH_MODULES.map(Component::name)
+            it !in ThirdParty.GO_MODULES.map(Component::name)
         }
         assertEquals(
             "ThirdParty.ZETA_HUB_MODULES 和 hub/go.mod 额外直接 require 的一致",

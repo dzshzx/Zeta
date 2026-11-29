@@ -21,7 +21,6 @@ import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -233,8 +232,6 @@ class AgySupportTest {
         assertEquals(Harnesses.AGY, conv.harness)
         val open = core.next("conv.open")
         assertEquals(Harnesses.AGY, open.str("harness"))
-        assertEquals(Harnesses.AGY, open.params.obj("choices")?.str("harness"))
-        assertEquals(JsonPrimitive(true), open.params.obj("options")?.get("phone"))
         assertEquals(Harnesses.AGY, core.next("conv.harness").str("value"))
         awaitCore { conv.view.state.key.isNotEmpty() }
 
@@ -279,34 +276,6 @@ class AgySupportTest {
         assertEquals("gemini-2.5-pro", cfg.defaults().model)
         assertEquals(Harnesses.AGY, calls.single().second.str("harness"))
 
-        calls.clear()
-        val accounts =
-            AccountsCore(
-                HelperProgram({ ByteArray(0) }, "zeta", HelperProgram.CLAUDE_SWITCH),
-                call = { method, params, _ ->
-                    calls += method to params
-                    when (method) {
-                        "accounts.login_start" ->
-                            Json.parseToJsonElement(
-                                """{"url":"https://accounts.google.com/o/oauth2/auth","name":"agy-1"}""",
-                            )
-                        "accounts.login_code" -> Json.parseToJsonElement("""{"name":"agy-1"}""")
-                        else -> Json.parseToJsonElement("""{"current":null,"accounts":[]}""")
-                    }
-                },
-                shell = { error("agy 不需要安装 claude-switch") },
-                harness = Harnesses.AGY,
-            )
-        assertEquals("https://accounts.google.com/o/oauth2/auth", accounts.loginStart().url)
-        // agy 支持纯授权码或完整回调 URL（不含 #）
-        assertEquals(
-            "agy-1",
-            accounts.loginCode("http://localhost:51121/oauth-callback?code=4/0Abc"),
-        )
-        assertTrue(
-            calls.all { it.second.str("harness") == Harnesses.AGY && "program" !in it.second },
-        )
-
         // agy 中转支持留空 Base URL（直连 Gemini 官方默认地址）或自定义 https 地址
         val geminiDraft = RelayDraft("gemini-key", "", "AIzaSyTestKey0001", "gemini-2.5-pro")
         assertNull(geminiDraft.problem(create = true, taken = emptySet(), harness = Harnesses.AGY))
@@ -326,8 +295,8 @@ class AgySupportTest {
                 else -> core.defaultReply(call)
             }
         }
-        assertEquals("1.5.18", hub.convLinks.agyVersion(Backends.LOCAL))
-        val updated = hub.convLinks.updateAgy(Backends.LOCAL)
+        assertEquals("1.5.18", hub.agyVersion(Backends.LOCAL))
+        val updated = hub.updateAgy(Backends.LOCAL)
         assertTrue(updated.ok)
         assertEquals("1.5.18", updated.version)
     }

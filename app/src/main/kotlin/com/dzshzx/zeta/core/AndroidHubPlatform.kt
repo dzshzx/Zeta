@@ -31,8 +31,8 @@ import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.ssh.AndroidSshKeyStore
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
+import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.core.ssh.keystore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
@@ -152,22 +152,78 @@ class AndroidHubPlatform(
             ?.ifEmpty { null } ?: Build.MODEL
     }
 
-    /**
-     * 直连远程主机经随 APK 带的 zeta-ssh：它以原生库的名字打进 APK，装好后在 nativeLibraryDir 里（应用自己的数据目录不许执行程序）。 首选 ABI 是
-     * x86_64、又有测试版带的那份时用那份：x86_64 模拟器的 arm64 转译跑不了 Go 程序（见 [SshLinks.EMULATOR_LIBRARY]，
-     * 什么时候删也写在那里）。
-     */
-    override val sshLinks: SshLinks =
-        SshLinks(keyFactory, keyStore = keyStore) {
-            val dir = File(app.applicationInfo.nativeLibraryDir.orEmpty())
-            File(dir, SshLinks.EMULATOR_LIBRARY).takeIf {
-                Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" && it.isFile
-            } ?: File(dir, SshLinks.LIBRARY)
+    /** SSH 密钥管理、主机探测与连接回收（惰性代理到 `zeta-hub`，在访问公钥/密钥库时不提前拉起子进程）。 */
+    override val ssh: SshBridge =
+        object : SshBridge {
+            private val ownKeyLazy: SshKey by lazy(keyFactory)
+            @Volatile
+            private var keyMatchedCallback: ((hostId: String, keyId: String) -> Unit)? = null
+
+            override val key: SshKey
+                get() = if (zetaHubLazy.isInitialized()) zetaHubLazy.value.key else ownKeyLazy
+
+            override val keyStore: ImportedKeyStore
+                get() = this@AndroidHubPlatform.keyStore
+
+            override var onKeyMatched: ((hostId: String, keyId: String) -> Unit)?
+                get() = keyMatchedCallback
+                set(value) {
+                    keyMatchedCallback = value
+                    if (zetaHubLazy.isInitialized()) zetaHubLazy.value.onKeyMatched = value
+                }
+
+            override fun parseKey(keyText: String, passphrase: String) =
+                zetaHub.parseKey(keyText, passphrase)
+
+            override fun parseSshConfig(
+                target: String,
+                sshGOutput: String,
+                home: String,
+                localUser: String,
+                knownHostsOutput: String,
+            ) = zetaHub.parseSshConfig(target, sshGOutput, home, localUser, knownHostsOutput)
+
+            override fun probeCandidates(
+                target: String,
+                command: String,
+                linuxName: String,
+                timeZone: String,
+                trustedHostKeys: List<String>,
+                acceptHostKey: String?,
+                candidates: List<com.dzshzx.zeta.core.ssh.MemoryKeyCandidate>,
+                includeStore: Boolean,
+                timeoutMs: Long,
+            ) =
+                zetaHub.probeCandidates(
+                    target,
+                    command,
+                    linuxName,
+                    timeZone,
+                    trustedHostKeys,
+                    acceptHostKey,
+                    candidates,
+                    includeStore,
+                    timeoutMs,
+                )
+
+            override fun probe(
+                target: String,
+                via: RemoteHost.Via,
+                expectedHostKey: String?,
+                key: String?,
+            ) = zetaHub.probe(target, via, expectedHostKey, key)
+
+            override fun dropKey(keyId: String) {
+                if (zetaHubLazy.isInitialized()) zetaHubLazy.value.dropKey(keyId)
+            }
+
+            override fun dropAll() {
+                if (zetaHubLazy.isInitialized()) zetaHubLazy.value.dropAll()
+            }
         }
 
     /**
-     * Go 共用中枢子进程客户端（惰性创建，主界面流量切换前不主动拉起）。 首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放
-     * `init`，并按版本戳提取 APK 外部资产目录。
+     * Go 共用中枢子进程客户端（惰性创建）。首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放 `init`，并按版本戳提取 APK 外部资产目录。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
         ensureSettingsMigrated()
@@ -180,12 +236,20 @@ class AndroidHubPlatform(
                 program = hubProgram,
             )
             .also { client ->
+                client.onKeyMatched = ssh.onKeyMatched
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
                 accountsBridge?.bindClient(client)
                 configBridge?.bindClient(client)
                 composerBridge?.bindClient(client)
             }
+    }
+
+    /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */
+    fun setHubLanguage(lang: String) {
+        if (zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning) {
+            zetaHubLazy.value.setLang(lang)
+        }
     }
 
     /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
@@ -577,7 +641,6 @@ class AndroidHubPlatform(
                         val previous = last
                         last = network
                         if (previous != null && previous != network) {
-                            hub.ssh.dropAll()
                             dropHubLinks()
                             dropDebianLinks()
                         }

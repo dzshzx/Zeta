@@ -519,10 +519,16 @@ func (c *Core) session(backend, id string) (hostlink.Session, bool) {
 
 // Probed 是探测的结果：凭据 token 交给 add 加上这台，别的给人看。
 type Probed struct {
-	Token       string `json:"token"`
-	Summary     string `json:"summary"`
-	Hostname    string `json:"hostname"`
-	Fingerprint string `json:"fingerprint"`
+	Token          string `json:"token"`
+	Summary        string `json:"summary"`
+	Hostname       string `json:"hostname"`
+	Fingerprint    string `json:"fingerprint"`
+	Home           string `json:"home,omitempty"`
+	Claude         string `json:"claude,omitempty"`
+	Agy            string `json:"agy,omitempty"`
+	System         string `json:"system,omitempty"`
+	HostKey        string `json:"host_key,omitempty"`
+	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
 }
 
 func (c *Core) probe(target string) (Probed, error) {

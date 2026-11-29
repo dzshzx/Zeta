@@ -5,11 +5,6 @@ import android.app.LocaleManager
 import android.content.res.Configuration
 import android.os.LocaleList
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.HelperServe
-import com.dzshzx.zeta.core.str
-import java.util.concurrent.LinkedBlockingQueue
-import java.util.concurrent.TimeUnit
-import kotlinx.serialization.json.JsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -20,19 +15,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 界面语言照 Android 的应用语言走（[AppLanguage]）：没单独设时跟随系统语言（不是中英文时用简体中文），设置里选了就用选的；语言变了时开着的 核心连接再报一次
- * core.client。Robolectric 的系统语言是 en-US；测试的 Application 把界面语言固定成简体中文，这里自己 install。 也核对 android.icu
- * 和单元测试用的 ICU4J 出的字一样。
+ * 界面语言照 Android 的应用语言走（[AppLanguage]）：没单独设时跟随系统语言（不是中英文时用简体中文），设置里选了就用选的；语言变了时触发
+ * [AppLanguage.onLanguageChanged] 通知共用中枢。Robolectric 的系统语言是 en-US；测试的 Application 把界面语言固定成简体中文，这里自己
+ * install。也核对 android.icu 和单元测试用的 ICU4J 出的字一样。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class AppLanguageTest {
     private val app: Application = ApplicationProvider.getApplicationContext()
-    private val serves = ArrayList<HelperServe>()
 
     @After
     fun cleanup() {
-        serves.forEach { it.close() }
+        AppLanguage.onLanguageChanged = {}
         UiLanguage.current = UiLanguage.SOURCE
     }
 
@@ -76,33 +70,15 @@ class AppLanguageTest {
         assertEquals("zh-Hans", UiLanguage.current)
     }
 
-    /** 连上时 core.client 带着当时的语言；设置里换了语言，开着的连接马上再报一次新语言。 */
+    /** 设置里换了语言时通知回调（由中枢把新语言转给各主机连接）。 */
     @Test
-    fun changingTheLanguageReintroducesOpenConnections() {
-        val clients = LinkedBlockingQueue<JsonObject>()
-        val serve =
-            HelperServe(
-                    name = "lang-test",
-                    open = {
-                        HelperServe.Opened(ProcessBuilder("bash", "-c", ECHO_CLIENT).start()) {
-                            it.destroy()
-                        }
-                    },
-                    subscriptions = emptyList(),
-                    onMessage = { if (it.str("type") == "client") clients.put(it) },
-                    onProblem = {},
-                    device = "Xiaomi 17",
-                )
-                .also { serves += it }
-        val first = clients.poll(10, TimeUnit.SECONDS)!!
-        assertEquals("zh-Hans", first.str("lang"))
-        assertEquals("Xiaomi 17", first.str("device"))
-
+    fun changingTheLanguageNotifiesHubHook() {
+        val reported = java.util.concurrent.LinkedBlockingQueue<String>()
+        AppLanguage.onLanguageChanged = { reported.put(it) }
         AppLanguage.choose(app, "en")
-        val again = clients.poll(10, TimeUnit.SECONDS)!!
-        assertEquals("en", again.str("lang"))
-        assertEquals("Xiaomi 17", again.str("device"))
-        serve.close()
+        assertEquals("en", reported.poll(5, java.util.concurrent.TimeUnit.SECONDS))
+        AppLanguage.choose(app, "zh-Hans")
+        assertEquals("zh-Hans", reported.poll(5, java.util.concurrent.TimeUnit.SECONDS))
     }
 
     /** 手机上出字用 android.icu，单元测试用 ICU4J：两者对两份文字表和测试文字表的每句话出的字一样。 */
@@ -129,21 +105,5 @@ class AppLanguageTest {
             }
         }
         assertTrue(compared > 0)
-    }
-
-    private companion object {
-        /** 假 serve：打招呼，收到 core.client 就把它原样推回来（type 改成 client），别的请求都答 ok。 */
-        val ECHO_CLIENT =
-            """
-            echo '{"type":"zeta_hello","protocol":${HelperServe.PROTOCOL}}'
-            while IFS= read -r line; do
-              id=${'$'}{line#*\"id\":}; id=${'$'}{id%%,*}
-              case ${'$'}line in
-                *'"method":"core.client"'*) printf '%s\n' "${'$'}line" | sed 's/"method":"core.client"/"type":"client"/' ;;
-              esac
-              printf '{"type":"zeta_reply","id":%s,"ok":true}\n' "${'$'}id"
-            done
-            """
-                .trimIndent()
     }
 }

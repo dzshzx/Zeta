@@ -684,7 +684,7 @@ private fun resolvePath(
     input: String,
     home: String?,
 ): Resolution {
-    if (hub.shell(conversation.backend) == null)
+    if (hub.composerBridge == null && hub.shell(conversation.backend) == null)
         return Resolution.Problem(
             hub.unavailable(conversation.backend) ?: Strings.composerDeviceUnavailable(),
         )

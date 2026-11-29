@@ -1,11 +1,11 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
+import com.dzshzx.zeta.core.ssh.SSH_PROBLEM_PREFIX
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.core.ssh.SshTarget
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
-import java.util.TimeZone
 import java.util.UUID
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -212,7 +212,7 @@ object RemoteHosts {
         val system = values["system"].orEmpty()
         return when {
             result.timedOut -> Probe.Failed(Strings.coreConnectionTimeout())
-            result.exitCode == RemoteShell.CONNECTION_FAILED || home.isEmpty() ->
+            result.exitCode == SSH_CONNECTION_FAILED || home.isEmpty() ->
                 Probe.Failed(sshProblem(result.stderr))
             claude.isEmpty() && agy.isEmpty() -> Probe.Failed(Strings.coreHostNoClaude())
             !helperRuns(system) ->
@@ -232,54 +232,42 @@ object RemoteHosts {
         }
     }
 
-    /** `uname -sm` 报的 [system] 上 zeta-helper 跑得起来：Linux，CPU 是 [HelperProgram.ARCHES] 里的一种。 */
-    fun helperRuns(system: String): Boolean =
-        system.startsWith("Linux ") && HelperProgram.archOf(system.substringAfterLast(' ')) != null
-
-    /** 经手机的 Debian（[local]）连一次 [target]，查家目录、claude、系统和 CPU。阻塞，别在主线程上调用。 */
-    fun probeDebian(local: LinuxShell, target: String): Probe {
-        if (!DebianSshShell.validTarget(target)) return Probe.Failed(Strings.coreHostBadTarget())
-        val shell = DebianSshShell(local, RemoteHost("probe", null, target, "/", "/"))
-        val result =
-            runCatching { shell.run(ProbeScript, timeoutMs = 45_000) }.getOrNull()
-                ?: return Probe.Failed(Strings.coreHostPhoneLinuxUnreachable())
-        return parseProbe(result)
-    }
-
-    /**
-     * Zeta 直连 [target] 查一次。[expectedHostKey] 是记下的主机公钥（重新检查时），加主机时为 null：谁都认，看到的放进结果。 阻塞，别在主线程上调用。
-     */
-    fun probeDirect(
-        links: SshLinks,
-        target: String,
-        expectedHostKey: String? = null,
-        linuxName: String = AppVariant.current.linuxName,
-        key: String? = null,
-    ): Probe {
-        val result = runCatching {
-            links.probe(
-                target,
-                expectedHostKey?.let(::decodeKey),
-                ProbeScript,
-                linuxName,
-                TimeZone.getDefault().id,
-                key = key,
-            )
+    /** `uname -m` 报的机器名换成 zeta-helper 的架构名；不支持的架构返回 null。 */
+    fun archOf(machine: String): String? =
+        when (machine.trim()) {
+            "aarch64",
+            "arm64" -> "arm64"
+            "x86_64",
+            "amd64" -> "amd64"
+            else -> null
         }
-            .getOrElse {
-                return Probe.Failed(it.message ?: Strings.coreNotConnected())
+
+    /** `uname -sm` 报的 [system] 上 zeta-helper 跑得起来：Linux，CPU 是 arm64 或 amd64。 */
+    fun helperRuns(system: String): Boolean =
+        system.startsWith("Linux ") && archOf(system.substringAfterLast(' ')) != null
+
+    /** OpenSSH 认的目的地：~/.ssh/config 里的别名、host 或 user@host，不能以 - 开头，不能有空白和引号。 */
+    fun validDebianTarget(target: String): Boolean =
+        target.isNotEmpty() &&
+            !target.startsWith("-") &&
+            target.none {
+                it.isWhitespace() || it == '\'' || it == '"' || it == '\\' || it < ' '
             }
-        val seen = result.hostKey?.let(::encodeKey)
-        if (result.hostKeyChanged && seen != null) return Probe.HostKeyChanged(seen)
-        val output =
-            result.output ?: return Probe.Failed(result.problem ?: Strings.coreNotConnected())
-        return parseProbe(output, seen, result.matchedKey)
-    }
+
+    /** 在本地 Debian 里执行的那行：关掉到 [targets] 的 OpenSSH ControlMaster 主连接。 */
+    fun closeDebianMastersScript(targets: List<String>): String =
+        targets.joinToString("") {
+            "ssh -o " +
+                LinuxEnv.quote("ControlPath=~/.ssh/zeta-%C") +
+                " -O exit -- " +
+                LinuxEnv.quote(it) +
+                " 2>/dev/null; "
+        } + "exit 0"
 
     /** 存着的地址 [target] 合连法 [via] 的规矩：直连的是 `用户@主机[:端口]`，经 Debian 的交给 OpenSSH 认得的。 */
     private fun validTarget(target: String, via: RemoteHost.Via): Boolean =
         if (via == RemoteHost.Via.Direct) SshTarget.parse(target) != null
-        else DebianSshShell.validTarget(target)
+        else validDebianTarget(target)
 
     /** 直连地址的写法。 */
     val DIRECT_TARGET_HINT: String
@@ -305,7 +293,7 @@ object RemoteHosts {
     /** [text] 当成 ~/.ssh/config 里的别名或不带用户、端口的主机名（交给 OpenSSH 解析）；不像的是 null。 */
     fun alias(text: String): String? =
         text.trim().takeIf {
-            DebianSshShell.validTarget(it) && it.none { c -> c == '@' || c == ':' || c == '/' }
+            validDebianTarget(it) && it.none { c -> c == '@' || c == ':' || c == '/' }
         }
 
     /** 给人看的地址：写明用户的按直连的写法（不带 ssh://），别名原样。 */
@@ -379,17 +367,17 @@ object RemoteHosts {
             .filter { alias ->
                 alias.isNotEmpty() &&
                     alias.none { it == '*' || it == '?' || it == '!' } &&
-                    DebianSshShell.validTarget(alias)
+                    validDebianTarget(alias)
             }
             .distinct()
             .toList()
 
-    /** ssh 连不上时它在标准错误里说的原因，翻成一句话；认不出的原样给最后一行。直连的已经是一句话（[SshLinks.PROBLEM_PREFIX] 后面）。 */
+    /** ssh 连不上时它在标准错误里说的原因，翻成一句话；认不出的原样给最后一行。直连的已经是一句话（[SSH_PROBLEM_PREFIX] 后面）。 */
     fun sshProblem(stderr: String): String {
         val text = stderr.trim()
         return when {
-            text.contains(SshLinks.PROBLEM_PREFIX) ->
-                text.substringAfterLast(SshLinks.PROBLEM_PREFIX).lineSequence().first().trim()
+            text.contains(SSH_PROBLEM_PREFIX) ->
+                text.substringAfterLast(SSH_PROBLEM_PREFIX).lineSequence().first().trim()
             text.contains("Permission denied") -> Strings.coreSshKeyRejected()
             text.contains("Could not resolve hostname") -> Strings.coreSshHostNotFound()
             text.contains("Host key verification failed") ||

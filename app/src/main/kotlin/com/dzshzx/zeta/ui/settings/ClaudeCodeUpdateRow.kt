@@ -9,7 +9,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.agyVersion
+import com.dzshzx.zeta.core.claudeVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.updateAgy
+import com.dzshzx.zeta.core.updateClaude
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -30,8 +34,8 @@ internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: B
         key = "$backend:claude",
         harness = Harnesses.CLAUDE,
         ready = ready,
-        loadVersion = { hub.convLinks.claudeVersion(backend) },
-        runUpdate = { hub.convLinks.updateClaude(backend) },
+        loadVersion = { hub.claudeVersion(backend) },
+        runUpdate = { hub.updateClaude(backend) },
     )
 }
 
@@ -43,8 +47,8 @@ internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean)
         key = "$backend:agy",
         harness = Harnesses.AGY,
         ready = ready,
-        loadVersion = { hub.convLinks.agyVersion(backend) },
-        runUpdate = { hub.convLinks.updateAgy(backend) },
+        loadVersion = { hub.agyVersion(backend) },
+        runUpdate = { hub.updateAgy(backend) },
     )
 }
 

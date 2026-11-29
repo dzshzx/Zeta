@@ -1,15 +1,34 @@
 package com.dzshzx.zeta.core
 
 import android.os.Looper
+import com.dzshzx.zeta.core.conv.ArtifactContent
+import com.dzshzx.zeta.core.conv.ConvImage
+import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
+import com.dzshzx.zeta.core.conv.ConvView
+import com.dzshzx.zeta.core.conv.ItemsChange
+import com.dzshzx.zeta.core.conv.convTurnOf
+import com.dzshzx.zeta.core.conv.mergeState
+import com.dzshzx.zeta.core.conv.replyJson
+import com.dzshzx.zeta.core.hub.ConfigHubBridge
+import com.dzshzx.zeta.core.hub.ConversationHubBridge
+import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
+import com.dzshzx.zeta.core.hub.HubUnattendedSpec
+import com.dzshzx.zeta.core.hub.LocalEnvSpec
+import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import java.time.Duration
+import java.util.IdentityHashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.robolectric.Shadows.shadowOf
 
 /**
@@ -24,11 +43,10 @@ internal fun Conversation.coreItems(items: List<ChatItem>) =
     mirror(view.copy(items = items, connected = true))
 
 /**
- * 假的核心连接（照 ConvClientTest 的做法）：装到 hub 上以后，对话的 conv.* 请求都到这里，记下来，按 [respond] 应答； 测试用 [push]
- * 喂录好的协议消息，[drop]、[reconnect] 模拟断线重连。默认的应答见 [defaultReply]：conv.open 推的整份状态里会话号照请求里的，没有就是
- * [newSession]。
+ * 假的核心中枢桥接：装到 hub 上以后，对话操作与 `callCore` 请求都记在 [calls] 里，按 [respond] 应答； 测试用 [push] / [state]
+ * 喂协议推送，[drop] / [reconnect] 模拟断线重连。
  */
-internal class FakeCore : ConvConnection {
+internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     class Call(val method: String, val params: JsonObject) {
         val conv: String
             get() = (params["conv"] as JsonPrimitive).content
@@ -38,42 +56,124 @@ internal class FakeCore : ConvConnection {
 
     val calls = LinkedBlockingQueue<Call>()
 
-    /** 各方法的应答（JSON 文本）；没写的答 null。在发请求的线程上调，答完这个请求才进 [calls]。 */
+    /** 各方法的应答（JSON 文本）；没写的答 null。 */
     @Volatile var respond: (Call) -> String? = { call -> defaultReply(call) }
 
     /** 新对话打开时核心给的会话号；null 是还没有。 */
     @Volatile var newSession: String? = null
 
-    @Volatile private var onMessage: ((JsonObject) -> Unit)? = null
-    @Volatile private var onProblem: ((String?) -> Unit)? = null
+    private val main = MainHandler()
+    private var attachedHub: ConversationHub? = null
+    private val convs = ConcurrentHashMap<String, Conversation>()
+    private val ids = IdentityHashMap<Conversation, String>()
+    private val views = ConcurrentHashMap<String, ConvView>()
+    private var seq = 0
     private var keys = 0
 
-    /** 装到 [hub] 上：之后它的对话都连到这里。 */
+    /** 装到 [hub] 上：之后它的对话与配置/系统调用都走这里。 */
     fun install(hub: ConversationHub): FakeCore {
-        hub.convLinks.connect = { _, message, problem ->
-            onMessage = message
-            onProblem = problem
-            problem(null)
-            this
-        }
+        attachedHub = hub
+        hub.attachConversationBridge(this)
+        hub.attachConfigBridge(this)
         return this
     }
 
-    override fun call(method: String, params: JsonObject): JsonElement? {
+    private fun idOf(conversation: Conversation): String =
+        synchronized(ids) {
+            ids.getOrPut(conversation) {
+                val id = "c${++seq}"
+                convs[id] = conversation
+                views[id] = conversation.view
+                id
+            }
+        }
+
+    private fun ensureOpen(conversation: Conversation): String {
+        val existing = synchronized(ids) { ids[conversation] }
+        if (existing != null) return existing
+        val id = idOf(conversation)
+        openInternal(
+            conversation = conversation,
+            convId = id,
+            sessionId = conversation.sessionId,
+            file = null,
+            cwd = conversation.cwd,
+            title = conversation.title,
+            harness = conversation.harness,
+        )
+        return id
+    }
+
+    private fun dispatch(method: String, params: JsonObject): JsonElement? {
         val call = Call(method, params)
-        // 答完（应答前的推送都推了）才交给测试：测试接着推的总在它们后面
-        try {
-            return respond(call)?.let(Json::parseToJsonElement)
+        return try {
+            respond(call)?.let(Json::parseToJsonElement)
         } finally {
             calls.put(call)
         }
     }
 
-    override fun close() {}
+    private fun openInternal(
+        conversation: Conversation,
+        convId: String,
+        sessionId: String?,
+        file: String?,
+        cwd: String,
+        title: String,
+        harness: String,
+    ) {
+        val params = buildJsonObject {
+            put("conv", convId)
+            if (sessionId != null) put("session", sessionId)
+            if (file != null) put("file", file)
+            put("cwd", cwd)
+            put("title", title)
+            put("harness", harness)
+        }
+        runCatching { dispatch("conv.open", params) }
+    }
 
     /** 推一行（核心推给客户端的消息）。 */
     fun push(json: String) {
-        checkNotNull(onMessage) { "还没连上" }(Json.parseToJsonElement(json).jsonObject)
+        val o = Json.parseToJsonElement(json).jsonObject
+        val convId = o.str("conv") ?: return
+        val conv = convs[convId] ?: return
+        val prev = views[convId] ?: conv.view
+        when (o.str("type")) {
+            "conv.state" -> {
+                val base = if (o.bool("full") == true) ConvState() else prev.state
+                val next = prev.copy(state = mergeState(base, o), connected = true, problem = null)
+                views[convId] = next
+                main.post { conv.mirror(next) }
+            }
+            "conv.items" -> {
+                val change =
+                    ItemsChange(
+                        full = o.bool("full") == true,
+                        at = o.int("at") ?: 0,
+                        remove = o.int("remove") ?: 0,
+                        items =
+                            o.arr("items").orEmpty().filterIsInstance<JsonObject>().map {
+                                chatItemOf(it, convId)
+                            },
+                    )
+                val items =
+                    if (change.full) change.items else (change.applyTo(prev.items) ?: prev.items)
+                val next = prev.copy(items = items, connected = true, problem = null)
+                views[convId] = next
+                main.post { conv.mirror(next) }
+            }
+            "conv.turn" -> {
+                val turn = convTurnOf(o)
+                if (turn.finished) {
+                    val stopped = turn.outcome == com.dzshzx.zeta.core.conv.ConvTurn.Outcome.Stopped
+                    main.post {
+                        conv.applyHubTurnEnding(turn.text)
+                        conv.applyHubTurnFinished(stopped = stopped, text = turn.text, answer = "")
+                    }
+                }
+            }
+        }
     }
 
     /** 推一份对话 [conv] 的状态变化（conv.state，[fields] 是 JSON 对象里的几项）。 */
@@ -81,10 +181,28 @@ internal class FakeCore : ConvConnection {
         push("""{"type":"conv.state","conv":"$conv",$fields}""")
 
     /** 连接断了。 */
-    fun drop(why: String = "连接断了") = checkNotNull(onProblem)(why)
+    fun drop(why: String = "连接断了") {
+        for ((id, conv) in convs) {
+            val next = (views[id] ?: conv.view).copy(connected = false, problem = why)
+            views[id] = next
+            main.post { conv.mirror(next) }
+        }
+    }
 
-    /** 重新连上（新的 serve 进程）：打开过的对话重新 conv.open。 */
-    fun reconnect() = checkNotNull(onProblem)(null)
+    /** 重新连上。 */
+    fun reconnect() {
+        for ((id, conv) in convs) {
+            openInternal(
+                conversation = conv,
+                convId = id,
+                sessionId = conv.sessionId,
+                file = null,
+                cwd = conv.cwd,
+                title = conv.title,
+                harness = conv.harness,
+            )
+        }
+    }
 
     /** 等下一个 [method] 请求（跳过别的），5 秒内没有就失败。 */
     fun next(method: String): Call {
@@ -128,21 +246,464 @@ internal class FakeCore : ConvConnection {
             """{"type":"conv.items","conv":"${call.conv}","full":true,"at":0,"remove":0,"items":[]}""",
         )
     }
-}
 
-/**
- * 不连核心：截图和只看界面的测试用（[com.dzshzx.zeta.shots.Fixtures] 的 hub 默认装它）。打开对话马上失败，不去碰本机的 Linux 环境， 对话的样子由测试经
- * [core]、[coreItems] 摆出来。
- */
-internal val NoCore: (String, (JsonObject) -> Unit, (String?) -> Unit) -> ConvConnection =
-    { _, _, _ ->
-        object : ConvConnection {
-            override fun call(method: String, params: JsonObject): JsonElement? =
-                throw ServeError("测试里不连核心")
+    override fun openSession(
+        conversation: Conversation,
+        backend: String,
+        sessionId: String,
+        file: String?,
+        cwd: String,
+        title: String,
+        harness: String,
+    ) {
+        val id = idOf(conversation)
+        openInternal(conversation, id, sessionId, file, cwd, title, harness)
+    }
 
-            override fun close() {}
+    override fun startNew(
+        conversation: Conversation,
+        backend: String,
+        cwd: String,
+        harness: String,
+    ) {
+        val id = idOf(conversation)
+        openInternal(conversation, id, null, null, cwd, "", harness)
+    }
+
+    override fun fork(child: Conversation, last: String) {
+        val childId = idOf(child)
+        val sourceId = convs.keys.firstOrNull { it != childId } ?: childId
+        runCatching {
+            dispatch(
+                "conv.fork",
+                buildJsonObject {
+                    put("conv", sourceId)
+                    put("last", last)
+                },
+            )
         }
     }
+
+    override fun closeCurrent() {
+        val id = attachedHub?.current?.let { synchronized(ids) { ids[it] } } ?: return
+        runCatching { dispatch("conv.close", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun endCurrent() {
+        val id =
+            attachedHub?.current?.let { synchronized(ids) { ids[it] } }
+                ?: convs.keys.lastOrNull()
+                ?: return
+        runCatching { dispatch("conv.end", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun send(
+        conversation: Conversation,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+        mode: String?,
+        rules: JsonObject?,
+        onFailed: (String) -> Unit,
+        onDone: () -> Unit,
+    ) {
+        val id = ensureOpen(conversation)
+        val params = buildJsonObject {
+            put("conv", id)
+            put("text", text)
+            if (mode != null) put("mode", mode)
+            if (rules != null) put("rules", rules)
+            if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
+        }
+        val prev = views[id] ?: conversation.view
+        val next = prev.copy(state = prev.state.copy(busy = true), connected = true)
+        views[id] = next
+        conversation.mirror(next)
+        runCatching { dispatch("conv.send", params) }
+            .onFailure { onFailed(it.message ?: "send failed") }
+        onDone()
+    }
+
+    override fun openBackgroundAndSend(
+        conversation: Conversation,
+        spec: HubBackgroundSendSpec,
+        onDone: (convId: String?, error: String?) -> Unit,
+    ) {
+        val id = idOf(conversation)
+        openInternal(
+            conversation,
+            id,
+            spec.sessionId,
+            spec.file,
+            spec.cwd,
+            spec.title,
+            spec.harness,
+        )
+        send(
+            conversation = conversation,
+            text = spec.text,
+            images = emptyList(),
+            files = emptyList(),
+            mode = spec.mode,
+            rules = spec.rules,
+            onFailed = { onDone(null, it) },
+            onDone = { onDone(id, null) },
+        )
+    }
+
+    override fun sendBackground(
+        conversation: Conversation,
+        text: String,
+        mode: String?,
+        rules: JsonObject?,
+        unattended: HubUnattendedSpec?,
+        onDone: (String?) -> Unit,
+    ) {
+        send(
+            conversation = conversation,
+            text = text,
+            images = emptyList(),
+            files = emptyList(),
+            mode = mode,
+            rules = rules,
+            onFailed = { onDone(it) },
+            onDone = { onDone(null) },
+        )
+    }
+
+    override fun prepare(conversation: Conversation) {
+        val id = ensureOpen(conversation)
+        runCatching { dispatch("conv.prepare", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun interrupt(conversation: Conversation) {
+        val id = ensureOpen(conversation)
+        runCatching { dispatch("conv.interrupt", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun leaveBackground(conversation: Conversation) {
+        val id = synchronized(ids) { ids[conversation] } ?: return
+        runCatching { dispatch("conv.close", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun steer(conversation: Conversation) {
+        val id = ensureOpen(conversation)
+        runCatching { dispatch("conv.steer", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.cancel",
+                buildJsonObject {
+                    put("conv", id)
+                    put("uuid", uuid)
+                    put("recall", recall)
+                },
+            )
+        }
+    }
+
+    override fun compact(conversation: Conversation) {
+        val id = ensureOpen(conversation)
+        runCatching { dispatch("conv.compact", buildJsonObject { put("conv", id) }) }
+    }
+
+    override fun takeRecalled(conversation: Conversation): ConvMessage? = null
+
+    override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.answer",
+                buildJsonObject {
+                    put("conv", id)
+                    put("request_id", requestId)
+                    put("reply", replyJson(reply))
+                },
+            )
+        }
+    }
+
+    override fun elicit(
+        conversation: Conversation,
+        requestId: String,
+        action: String,
+        values: Map<String, List<String>>?,
+        onErrors: (Map<String, String>) -> Unit,
+    ) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.elicit",
+                buildJsonObject {
+                    put("conv", id)
+                    put("id", requestId)
+                    put("action", action)
+                },
+            )
+        }
+    }
+
+    override fun rewrite(
+        conversation: Conversation,
+        target: String,
+        text: String,
+        images: List<ConvImage>,
+        files: List<String>,
+    ) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.rewrite",
+                buildJsonObject {
+                    put("conv", id)
+                    put("target", target)
+                    put("text", text)
+                },
+            )
+        }
+    }
+
+    override fun drop(conversation: Conversation, target: String) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.drop",
+                buildJsonObject {
+                    put("conv", id)
+                    put("target", target)
+                },
+            )
+        }
+    }
+
+    override fun codeChanges(
+        conversation: Conversation,
+        target: String,
+        onResult: (CodeRewind.Changes?) -> Unit,
+    ) = onResult(null)
+
+    override fun restoreCode(conversation: Conversation, target: String, drop: Boolean) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.restore_code",
+                buildJsonObject {
+                    put("conv", id)
+                    put("target", target)
+                    put("drop", drop)
+                },
+            )
+        }
+    }
+
+    override fun regenerate(conversation: Conversation, target: String, withCode: Boolean) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                if (withCode) "conv.restore_code" else "conv.regenerate",
+                buildJsonObject {
+                    put("conv", id)
+                    put("target", target)
+                    if (withCode) put("resend", true)
+                },
+            )
+        }
+    }
+
+    override fun setHarness(conversation: Conversation, value: String) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.harness",
+                buildJsonObject {
+                    put("conv", id)
+                    put("value", value)
+                },
+            )
+        }
+    }
+
+    override fun setLaunchOptions(
+        conversation: Conversation,
+        agent: String,
+        dirs: List<String>,
+        sandbox: Boolean?,
+    ) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.launch_options",
+                buildJsonObject {
+                    put("conv", id)
+                    put("agent", agent)
+                },
+            )
+        }
+    }
+
+    override fun setModel(conversation: Conversation, value: String?) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.model",
+                buildJsonObject {
+                    put("conv", id)
+                    if (value != null) put("value", value)
+                },
+            )
+        }
+    }
+
+    override fun setEffort(conversation: Conversation, value: String?) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.effort",
+                buildJsonObject {
+                    put("conv", id)
+                    if (value != null) put("value", value)
+                },
+            )
+        }
+    }
+
+    override fun setMode(conversation: Conversation, value: String?) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.mode",
+                buildJsonObject {
+                    put("conv", id)
+                    if (value != null) put("value", value)
+                },
+            )
+        }
+    }
+
+    override fun preset(
+        conversation: Conversation,
+        model: String?,
+        effort: String?,
+        hint: String?,
+    ) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.preset",
+                buildJsonObject {
+                    put("conv", id)
+                    if (model != null) put("model", model)
+                    if (effort != null) put("effort", effort)
+                    if (hint != null) put("hint", hint)
+                },
+            )
+        }
+    }
+
+    override fun stopTask(conversation: Conversation, taskId: String) {
+        val id = ensureOpen(conversation)
+        runCatching {
+            dispatch(
+                "conv.stop_task",
+                buildJsonObject {
+                    put("conv", id)
+                    put("task_id", taskId)
+                },
+            )
+        }
+    }
+
+    override fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) =
+        Unit
+
+    override fun watchSubagent(conversation: Conversation, toolUseId: String, watching: Boolean) =
+        Unit
+
+    override fun loadEarlier(
+        conversation: Conversation,
+        rest: Boolean,
+        onDone: (Throwable?) -> Unit,
+    ) {
+        val id = ensureOpen(conversation)
+        val result = runCatching {
+            dispatch(
+                "conv.earlier",
+                buildJsonObject {
+                    put("conv", id)
+                    put("rest", rest)
+                },
+            )
+        }
+        onDone(result.exceptionOrNull())
+    }
+
+    override fun handOver(conversation: Conversation) {
+        val id = ensureOpen(conversation)
+        val reply = runCatching {
+            dispatch("conv.handoff", buildJsonObject { put("conv", id) }) as? JsonObject
+        }
+            .getOrNull()
+        val handed = reply?.bool("handed") == true
+        val status = reply?.str("status")
+        val problem =
+            when {
+                handed -> null
+                status == "stuck" -> "对方进程没有退出，请稍后再试"
+                else -> status
+            }
+        main.post { conversation.handoff.applyHubState(handing = false, problem = problem) }
+    }
+
+    override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? = null
+
+    override fun syncPhoneConfig() = Unit
+
+    override fun syncLocalEnv(env: LocalEnvSpec) = Unit
+
+    override fun clearLocalEnv() = Unit
+
+    override fun dropDebianConversations() = Unit
+
+    override fun syncSharedFolders(folders: List<SharedFolderSpec>) = Unit
+
+    override fun syncTimeZone(timeZone: String) = Unit
+
+    override fun callCore(
+        backend: String,
+        method: String,
+        params: JsonObject,
+        timeoutMs: Long,
+    ): JsonElement? = dispatch(method, params)
+
+    override fun fetchModels(
+        backend: String,
+        harness: String,
+    ): com.dzshzx.zeta.core.hub.HubModelChoices =
+        com.dzshzx.zeta.core.hub.HubModelChoices(
+            source = "official",
+            models = emptyList(),
+            relayModels = emptyList(),
+        )
+
+    override fun refreshLocalClaude(backend: String) = Unit
+
+    override fun setLocalClaude(
+        backend: String,
+        autoCompact: Boolean?,
+        compactPercent: Int?,
+        clearCompactPercent: Boolean,
+        autoTitle: Boolean?,
+    ) = Unit
+
+    override fun setDefaultHarness(backend: String, harness: String) = Unit
+
+    override fun trackDefaults(backend: String, harness: String) = Unit
+
+    override fun close() = Unit
+}
 
 /**
  * Robolectric 测试里等后台线程投回主线程的结果（Handler.post、读会话、跑 helper）。测试线程就是主线程，排队的消息要测试自己执行， Thread.sleep 和

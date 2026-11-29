@@ -1,17 +1,24 @@
 package com.dzshzx.zeta.core.hub
 
 import android.os.Build
+import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.exitsWithin
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.int
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.long
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.str
+import com.dzshzx.zeta.core.ssh.CandidateProbeReply
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.InvalidImportedKeyException
+import com.dzshzx.zeta.core.ssh.KeyParseResult
+import com.dzshzx.zeta.core.ssh.MemoryKeyCandidate
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
+import com.dzshzx.zeta.core.ssh.SshBridge
+import com.dzshzx.zeta.core.ssh.SshConfigParsed
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.i18n.Strings
 import java.io.BufferedReader
 import java.io.File
@@ -46,14 +53,14 @@ import kotlinx.serialization.json.put
  */
 class ZetaHubClient(
     ownKey: () -> SshKey,
-    val keyStore: ImportedKeyStore = MemorySshKeyStore(),
+    override val keyStore: ImportedKeyStore = MemorySshKeyStore(),
     private val initConfig: () -> HubInitConfig,
     private val helloTimeoutMs: Long = DEFAULT_HELLO_TIMEOUT_MS,
     private val initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
     private val autoRestart: Boolean = true,
     private val resolver: (String) -> List<String> = ::defaultResolve,
     private val program: () -> File,
-) {
+) : SshBridge {
     /** 观察 `zeta-hub` 子进程启停与自动恢复事件。 */
     interface ChildObserver {
         fun onStarted(pid: Long) {}
@@ -64,7 +71,7 @@ class ZetaHubClient(
     }
 
     /** Zeta 自身 Keystore 密钥（首次需要时按需取，签名不出 Keystore）。 */
-    val key: SshKey by lazy(ownKey)
+    override val key: SshKey by lazy(ownKey)
 
     /** 收到 `changed` 并拉取完 `state.delta`（或全量回退）后的回调。 */
     @Volatile var onStateDelta: ((HubDelta) -> Unit)? = null
@@ -76,7 +83,7 @@ class ZetaHubClient(
     @Volatile var onEvent: ((HubEvent) -> Unit)? = null
 
     /** 设备未指定密钥时自动试通某把私钥后的回调。 */
-    @Volatile var onKeyMatched: ((hostId: String, keyId: String) -> Unit)? = null
+    @Volatile override var onKeyMatched: ((hostId: String, keyId: String) -> Unit)? = null
 
     private val stateLock = Any()
     private val startLock = Any()
@@ -181,43 +188,106 @@ class ZetaHubClient(
     }
 
     /** 断开所有远程连接（例如网络切换时调用）；子进程未运行时跳过。 */
-    fun dropAll(timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS) {
+    override fun dropAll() = dropAll(DEFAULT_CONTROL_TIMEOUT_MS)
+
+    fun dropAll(timeoutMs: Long) {
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
         runCatching { active.request(id, ZetaHubProtocol.encodeSimple(id, "drop_all"), timeoutMs) }
     }
 
     /** 清除子进程缓存的导入私钥并断开相关连接；子进程未运行时跳过。 */
-    fun dropKey(keyId: String, timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS) {
+    override fun dropKey(keyId: String) = dropKey(keyId, DEFAULT_CONTROL_TIMEOUT_MS)
+
+    fun dropKey(keyId: String, timeoutMs: Long) {
         if (keyId.isEmpty()) return
         val active = currentChild() ?: return
         val id = ids.incrementAndGet()
         runCatching { active.request(id, ZetaHubProtocol.encodeDropKey(id, keyId), timeoutMs) }
     }
 
+    /** 通知运行中的 `zeta-hub` 更新界面语言并重新向已连接核心上报 `core.client`；子进程未运行时跳过。 */
+    fun setLang(lang: String, timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS) {
+        val active = currentChild() ?: return
+        val id = ids.incrementAndGet()
+        runCatching { active.request(id, ZetaHubProtocol.encodeSetLang(id, lang), timeoutMs) }
+    }
+
+    override fun probe(
+        target: String,
+        via: RemoteHost.Via,
+        expectedHostKey: String?,
+        key: String?,
+    ): RemoteHosts.Probe {
+        val params = buildJsonObject {
+            put("target", target)
+            put("via", via.key)
+            if (!expectedHostKey.isNullOrEmpty()) put("expected", expectedHostKey)
+            if (!key.isNullOrEmpty()) put("key", key)
+        }
+        val reply = runCatching {
+            call("probe.via", params, timeoutMs = 60_000L).jsonObject
+        }
+            .getOrElse {
+                return RemoteHosts.Probe.Failed(it.message ?: Strings.coreNotConnected())
+            }
+        val hostKey = reply.str("host_key")?.ifEmpty { null }
+        if (reply.flag("host_key_changed") && hostKey != null) {
+            return RemoteHosts.Probe.HostKeyChanged(hostKey)
+        }
+        return RemoteHosts.Probe.Ok(
+            home = reply.str("home").orEmpty(),
+            claude = reply.str("claude").orEmpty(),
+            system = reply.str("system").orEmpty(),
+            hostKey = hostKey,
+            hostname = reply.str("hostname")?.ifEmpty { null },
+            agy = reply.str("agy").orEmpty(),
+            matchedKey = key?.ifEmpty { null },
+        )
+    }
+
     /** 校验并解开导入的 SSH 私钥（支持口令），绝不把私钥或口令写进日志。 */
+    override fun parseKey(keyText: String, passphrase: String): KeyParseResult =
+        parseKey(keyText, passphrase, DEFAULT_CONTROL_TIMEOUT_MS)
+
     fun parseKey(
         keyText: String,
         passphrase: String = "",
         timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS,
-    ): SshLinks.KeyParseResult {
+    ): KeyParseResult {
         val active = runCatching {
             ensureRunning()
         }
             .getOrElse {
-                return SshLinks.KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
+                return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
             }
         val id = ids.incrementAndGet()
         val answer = runCatching {
             active.request(id, ZetaHubProtocol.encodeParseKey(id, keyText, passphrase), timeoutMs)
         }
             .getOrElse {
-                return SshLinks.KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
+                return KeyParseResult.Failed(it.message ?: Strings.sshNoResponse())
             }
         return ZetaHubProtocol.decodeParseKey(answer)
     }
 
     /** 交由 Go 共用纯函数解析 `ssh -G` 与 `ssh-keygen -F` 输出。 */
+    override fun parseSshConfig(
+        target: String,
+        sshGOutput: String,
+        home: String,
+        localUser: String,
+        knownHostsOutput: String,
+    ): SshConfigParsed =
+        parseSshConfig(
+            target,
+            sshGOutput,
+            home,
+            localUser,
+            knownHostsOutput,
+            DEFAULT_CONTROL_TIMEOUT_MS,
+        )
+
     fun parseSshConfig(
         target: String,
         sshGOutput: String = "",
@@ -225,12 +295,12 @@ class ZetaHubClient(
         localUser: String = "",
         knownHostsOutput: String = "",
         timeoutMs: Long = DEFAULT_CONTROL_TIMEOUT_MS,
-    ): SshLinks.SshConfigParsed {
+    ): SshConfigParsed {
         val active = runCatching {
             ensureRunning()
         }
             .getOrElse {
-                return SshLinks.SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
+                return SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
             }
         val id = ids.incrementAndGet()
         val answer = runCatching {
@@ -248,28 +318,28 @@ class ZetaHubClient(
             )
         }
             .getOrElse {
-                return SshLinks.SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
+                return SshConfigParsed(problem = it.message ?: Strings.sshNoResponse())
             }
         return ZetaHubProtocol.decodeParseSshConfig(answer)
     }
 
     /** 在内存里用候选私钥（加可选密钥库与 Zeta 密钥）探测主机并校验指纹。 */
-    fun probeCandidates(
+    override fun probeCandidates(
         target: String,
         command: String,
         linuxName: String,
         timeZone: String,
         trustedHostKeys: List<String>,
-        acceptHostKey: String? = null,
-        candidates: List<SshLinks.MemoryKeyCandidate> = emptyList(),
-        includeStore: Boolean = true,
-        timeoutMs: Long = 45_000L,
-    ): SshLinks.CandidateProbeReply {
+        acceptHostKey: String?,
+        candidates: List<MemoryKeyCandidate>,
+        includeStore: Boolean,
+        timeoutMs: Long,
+    ): CandidateProbeReply {
         val active = runCatching {
             ensureRunning()
         }
             .getOrElse {
-                return SshLinks.CandidateProbeReply(problem = it.message ?: Strings.sshNoResponse())
+                return CandidateProbeReply(problem = it.message ?: Strings.sshNoResponse())
             }
         val id = ids.incrementAndGet()
         val answer = runCatching {
@@ -291,7 +361,7 @@ class ZetaHubClient(
             )
         }
             .getOrElse {
-                return SshLinks.CandidateProbeReply(
+                return CandidateProbeReply(
                     problem = it.message ?: Strings.sshNoResponse(),
                 )
             }

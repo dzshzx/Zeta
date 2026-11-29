@@ -66,23 +66,85 @@ class RelayQuotaTest {
         assertNull(hub().quota(Backends.LOCAL).relay)
     }
 
-    /**
-     * 刷新：订阅账号时会去问（refreshing 立即为真，之后借对话进程或单起 Claude Code）；在用中转时一步也不做。 JVM 上进 Linux 环境的 su 总是失败，
-     * 单起的那次随后以出错结束，不影响这里看的那一刻。
-     */
+    /** 刷新：订阅账号时会经中枢桥接去问额度；在用中转时一步也不做。 */
     @Test
     fun refreshAsksNothingWhileOnARelay() {
         val hub = hub()
+        var refreshCalls = 0
+        hub.attachAccountsBridge(
+            object : com.dzshzx.zeta.core.hub.AccountsHubBridge {
+                override fun openSettings() = Unit
+
+                override fun refreshAccounts(
+                    backend: String,
+                    harness: String,
+                    then: (AccountsState?) -> Unit,
+                ) = then(null)
+
+                override fun dismissProblem(backend: String, harness: String) = Unit
+
+                override fun switchAccount(backend: String, harness: String, name: String) = Unit
+
+                override fun switchRelay(backend: String, harness: String, name: String) = Unit
+
+                override fun removeAccount(backend: String, harness: String, name: String) = Unit
+
+                override fun saveAccount(backend: String, harness: String) = Unit
+
+                override fun startLogin(backend: String, harness: String) = Unit
+
+                override fun submitLoginCode(backend: String, harness: String, code: String) = Unit
+
+                override fun cancelLogin(backend: String, harness: String) = Unit
+
+                override fun saveRelay(
+                    backend: String,
+                    harness: String,
+                    draft: RelayDraft,
+                    create: Boolean,
+                    onDone: (String?) -> Unit,
+                ) = onDone(null)
+
+                override fun removeRelay(
+                    backend: String,
+                    harness: String,
+                    name: String,
+                    onDone: (String?) -> Unit,
+                ) = onDone(null)
+
+                override fun relayModels(
+                    backend: String,
+                    harness: String,
+                    draft: RelayDraft,
+                    existingRelay: Boolean,
+                    onDone: (Result<List<RelayModel>>) -> Unit,
+                ) = onDone(Result.success(emptyList()))
+
+                override fun watchQuota(backend: String, harness: String) = Unit
+
+                override fun refreshQuota(backend: String, harness: String, force: Boolean) {
+                    refreshCalls++
+                }
+
+                override fun pauseQuota(backend: String, harness: String) = Unit
+
+                override fun resumeQuota(backend: String, harness: String) = Unit
+
+                override fun closeQuota(backend: String, harness: String) = Unit
+
+                override fun close() = Unit
+            },
+        )
         val quota = hub.quota(Backends.LOCAL)
         try {
             quota.noteRelay("gw")
             quota.refresh(force = true)
-            assertFalse("在用中转时不该去问额度", quota.refreshing)
+            assertEquals("在用中转时不该去问额度", 0, refreshCalls)
             assertNull(quota.error)
 
             quota.noteRelay(null)
             quota.refresh(force = true)
-            assertTrue("换回账号后该去问额度", quota.refreshing)
+            assertEquals("换回账号后该去问额度", 1, refreshCalls)
         } finally {
             quota.close()
         }

@@ -4,30 +4,27 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.conv.ArtifactContent
+import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ConvChoices
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
-import com.dzshzx.zeta.core.conv.ConvOptions
-import com.dzshzx.zeta.core.conv.ConvSpec
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvSubagent
-import com.dzshzx.zeta.core.conv.ConvTurn
 import com.dzshzx.zeta.core.conv.ConvView
-import com.dzshzx.zeta.core.conv.CoreConversation
+import com.dzshzx.zeta.core.conv.McpLogin
+import com.dzshzx.zeta.core.conv.McpServer
+import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
 import com.dzshzx.zeta.core.hub.HubChatState
+import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ExecutionException
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 
 /** 撤回放回输入框的一条消息：文字、图片附件、主机上的文件路径。 */
@@ -38,20 +35,9 @@ class QueuedMessage(
     val files: List<String>,
 )
 
-/** 推来的变化攒多久交给界面一次。每交一次聊天页就要重组、排版一次；回答的字由逐字显现平滑地带出来，合并得粗一点看不出来。 */
-private const val DRAIN_DELAY_MS = 100L
-
-/** 跑对话请求的线程：每个对话的请求排成一队按先后发（[Conversation.enqueue]），各队之间互不等。 */
-private val Workers = Executors.newCachedThreadPool { r ->
-    Thread(r, "zeta-conv").apply { isDaemon = true }
-}
-
 /**
- * 一个对话：主机上核心里那个对话（docs/core.md「对话」）的镜像。核心推来的状态和条目（[ConvView]）切到主线程后写进可观察的状态， 界面照着显示；用户的操作换成 conv.*
- * 请求经 [ConvLinks] 那台主机的连接发出去。归约、排队、确认、用量这些都在核心里，这里不另算。
- *
- * 核心那边的对话在第一次要用时打开（接着已有会话的建好就打开，好载入历史；新对话等发第一条消息或 [prepare]）， [leave]、[shutdown]
- * 放开，之后再要用时按会话号重新打开。状态只在主线程上改。
+ * 一个对话：Go 共用中枢 `zeta-hub` 推来的对话状态镜像。中枢推来的状态和条目（[ConvView]）切到主线程后写进可观察状态， 界面照着显示；用户的操作经
+ * [ConversationHubBridge] 转发给 `zeta-hub`。状态只在主线程上改。
  */
 class Conversation(
     private val hub: ConversationHub,
@@ -84,14 +70,6 @@ class Conversation(
     private val state: ConvState
         get() = view.state
 
-    /** 核心里的那个对话；还没打开、已经放开时为 null。只在请求线程上改。 */
-    private class CoreLink(val conversation: CoreConversation, val modelEpoch: Any?)
-
-    @Volatile private var coreLink: CoreLink? = null
-
-    private val core: CoreConversation?
-        get() = coreLink?.conversation
-
     /** 打开过一次（之后断线才算离线）。 */
     private var everOpened by mutableStateOf(false)
 
@@ -99,7 +77,8 @@ class Conversation(
     private var released by mutableStateOf(false)
 
     /** 正在打开：接着已有会话的建好就打开，打开前算作在载入历史。 */
-    private var opening by mutableStateOf(sessionId != null || fork != null)
+    private var opening by
+        mutableStateOf((sessionId != null || fork != null) && hub.conversationBridge != null)
 
     /** 上次通知 hub 时的会话号，换了要告诉它（[ConversationHub.sessionChanged]）。 */
     private var knownSession: String? = sessionId
@@ -129,17 +108,8 @@ class Conversation(
     val occupant: Occupant?
         get() = state.occupant
 
-    /** 把会话接过来（「别处运行」卡片的「接管」），经这个对话的 conv.handoff 或中枢桥。 */
-    val handoff =
-        SessionHandoff(
-            core = { core },
-            onHubHandOver =
-                if (hub.conversationBridge != null) {
-                    { hubBridge?.handOver(this) }
-                } else {
-                    null
-                },
-        )
+    /** 把会话接过来（「别处运行」卡片的「接管」），经 Go 共用中枢 `handover`。 */
+    val handoff = SessionHandoff(onHubHandOver = { hubBridge?.handOver(this) })
 
     private val hubBridge: ConversationHubBridge?
         get() = hub.conversationBridge
@@ -289,7 +259,7 @@ class Conversation(
 
     private fun offlineText(): String? {
         if (!offline) return null
-        val reason = view.problem ?: hub.convLinks.problem(backend)
+        val reason = view.problem
         val host = hub.backendName(backend)
         return reason?.takeIf { it.isNotEmpty() }?.let { Strings.coreConvOfflineWhy(host, it) }
             ?: Strings.coreConvOffline(host)
@@ -334,228 +304,45 @@ class Conversation(
     /** 看着的子代理（发起它的 Agent 调用 → 核心推来的样子）。 */
     private var subagents by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
-    /** 排着的请求（[enqueue]）。放在 init 之前：init 里就要排。 */
-    private val queue = ArrayDeque<() -> Unit>()
-    private var draining = false
-
     private val main = MainHandler()
-    private val drainScheduled = AtomicBoolean(false)
-
-    /** 分支：原对话那边 fork 出来的核心对话（建好就开始 fork，原对话随后被放开也不碍事）。 */
-    private val forked: CompletableFuture<CoreConversation>? =
-        if (hub.conversationBridge == null) {
-            fork?.let { it.source.forkFor(this, it.last) }
-        } else {
-            null
-        }
 
     // ---- 打开、放开
 
-    /** 这个对话现在打开着的核心对话；没打开就打开。在请求线程上调。打不开时抛出。 */
-    private fun open(): CoreConversation {
-        core?.let {
-            return it
-        }
-        main.post { opening = true }
-        val modelEpoch = hub.modelEpoch(backend, harness)
-        val opened =
-            try {
-                forkResult() ?: hub.convLinks.open(this, spec())
-            } catch (e: Exception) {
-                main.post { opening = false }
-                throw e
-            }
-        coreLink = CoreLink(opened, modelEpoch)
-        main.post {
-            if (opened !== core) return@post
-            opening = false
-            released = false
-            everOpened = true
-            mirrorFrom(opened)
-        }
-        return opened
-    }
-
-    /** 分支只 fork 一次：之后放开再打开就按它自己的会话号（或核心给的 key）。 */
-    @Volatile private var everForked = false
-
-    /** 分支第一次打开：等原对话那边 fork 出来的（[forked]）；没建成时作为空的新对话打开，提示原因。 */
-    private fun forkResult(): CoreConversation? {
-        val pending = forked?.takeIf { !everForked } ?: return null
-        everForked = true
-        return try {
-            pending.get()
-        } catch (e: ExecutionException) {
-            val reason = e.cause?.message ?: Strings.coreConvForkSourceClosed()
-            main.post { notice(Strings.coreConvForkFailed(reason)) }
-            null
-        }
-    }
-
-    /** 在这个对话的请求队列里为分支 [child] fork（conv.fork）：排在这边之后的放开前面，fork 时原对话一定开着。 */
-    private fun forkFor(child: Conversation, last: String): CompletableFuture<CoreConversation> {
-        val result = CompletableFuture<CoreConversation>()
-        enqueue {
-            try {
-                result.complete(hub.convLinks.fork(child, open(), last, child.options()))
-            } catch (e: Exception) {
-                result.completeExceptionally(e)
-            }
-        }
-        return result
-    }
-
-    private fun spec(): ConvSpec {
-        val session = state.session ?: initialSession
-        return ConvSpec(
-            session = session,
-            file = historyFile?.takeIf { session == initialSession },
-            cwd = cwd,
-            title = title,
-            harness = harness,
-            options = options(),
-            choices = choices,
-        )
-    }
-
-    /** 起进程用的设置：自动压缩和自动标题照这台主机的设置，手机工具由这个客户端处理。 */
-    private fun options(): ConvOptions {
-        val claude = hub.settings.claude(backend)
-        val phone = phoneSession
-        val phoneEnabled = hub.settings.phoneTools
-        return ConvOptions(
-            env = AutoCompact.env(claude.autoCompact, claude.autoCompactPercent),
-            systemPrompt = hub.platform.clientHint,
-            mcpConfig = phone?.mcpConfig?.takeIf { phoneEnabled },
-            phone = phone != null && (harness == Harnesses.CLAUDE || phoneEnabled),
-            autoTitle = claude.autoTitle,
-            compactPercent = claude.autoCompactPercent?.takeIf { claude.autoCompact } ?: 0,
-            desk = backend != Backends.LOCAL,
-            imageRefs = true,
-        )
-    }
-
-    /** 设置在打开以后改过（自动压缩、手机工具开关）：发消息前告诉核心，下次起进程时生效。 */
-    private var sentOptions: ConvOptions? = null
-
-    private fun syncOptions(target: CoreConversation) {
-        val now = options()
-        if (sentOptions == null) sentOptions = now
-        if (now == sentOptions) return
-        target.setOptions(now)
-        sentOptions = now
-    }
-
-    /**
-     * 提前起好进程、不发消息（conv.prepare，用户开始输入斜杠命令、设置页等模型清单时）：命令和模型清单随 Claude Code 的初始化应答推来。
-     * 已有进程、历史还在载入时核心什么也不做；没起成的原因核心写在列表里，这边不另提示。
-     */
+    /** 提前起好进程、不发消息（`chat.prepare`）。 */
     fun prepare() {
         if (blockedByExternal) return
-        hubBridge?.let {
-            it.prepare(this)
-            return
-        }
-        call(failed = {}) {
-            syncOptions(it)
-            it.prepare()
-        }
+        hubBridge?.prepare(this)
     }
 
-    /**
-     * 结束背后的进程，等价于终端里的 /exit（conv.end；手上没有核心里的那份时是 sessions.end）：用户结束对话、删会话、换账号、删主机这些要真结束的时候。
-     * 对话内容保留，下次发送时接上；后台屏幕也留着，只是睡下。
-     */
+    /** 结束背后的进程，等价于终端里的 `/exit`；对话内容保留，下次发送时接上。 */
     fun shutdown() = release(end = true)
 
-    /** 同 [shutdown]，结束进程的请求（conv.end 或 sessions.end）答了以后在请求线程上接着做 [after]（可以阻塞）。在主线程上调用。 */
+    /** 同 [shutdown]，结束进程的请求发完后在后台线程执行 [after]。在主线程上调用。 */
     fun shutdown(after: () -> Unit) {
+        val bridge = hubBridge
         release(end = true)
-        enqueue(after)
+        thread(name = "zeta-conv-after", isDaemon = true) {
+            (bridge as? HubConversationBridge)?.flush()
+            runCatching(after)
+        }
     }
 
-    /** 这边不再拿着核心里的对话（conv.close）：闲着收掉、切走、换连法、换环境时。核心那边没人拿着、闲下来后断开进程。 */
+    /** 这边不再拿着对话（`close` / `bg.leave`）：闲着收掉、切走、换连法、换环境时。 */
     fun leave() = release(end = false)
 
-    private fun releaseViaHub(bridge: ConversationHubBridge, end: Boolean) {
-        if (released) return
-        released = true
-        subagents = emptyMap()
-        phoneSession?.detach()
-        when {
-            this !== hub.current -> bridge.leaveBackground(this)
-            end -> bridge.endCurrent()
-            else -> bridge.closeCurrent()
-        }
-        hub.onActivityChanged()
-    }
-
     private fun release(end: Boolean) {
-        hubBridge?.let {
-            releaseViaHub(it, end)
-            return
-        }
-        if (released || (!everOpened && !opening && core == null)) {
-            // 手上没有核心里的那份（闲着放开过，或还没打开过），那台主机上这个会话的进程却可能还在：放开后进程闲着等闲置超时
-            // （可设到一小时）才收。结束要结束的是会话，照样请核心结束它（sessions.end），排在 [shutdown] 之后要做的事前面
-            val session = sessionId
-            if (end && session != null)
-                enqueue { runCatching { hub.convLinks.endSession(backend, session) } }
-            return
-        }
+        if (released || (!everOpened && !opening && hubBridge == null)) return
         released = true
         subagents = emptyMap()
         phoneSession?.detach()
-        enqueue {
-            val target = core ?: return@enqueue
-            coreLink = null
-            hub.convLinks.close(target, end)
-        }
-        hub.onActivityChanged()
-    }
-
-    // ---- 请求
-
-    /** 排一个请求：同一个对话的按先后发，打开总在前面。 */
-    private fun enqueue(task: () -> Unit) {
-        synchronized(queue) {
-            queue.addLast(task)
-            if (draining) return
-            draining = true
-        }
-        Workers.execute(::drainQueue)
-    }
-
-    private fun drainQueue() {
-        while (true) {
-            val task =
-                synchronized(queue) {
-                    queue.removeFirstOrNull().also { if (it == null) draining = false }
-                } ?: return
-            runCatching(task)
-        }
-    }
-
-    /**
-     * 打开着时发请求 [request]：成了在主线程上把核心那份照到界面上再做 [done]；没成（连不上、核心拒绝）做 [failed]， 不给 [failed] 时在列表末尾提示原因。
-     */
-    private fun call(
-        failed: ((Exception) -> Unit)? = null,
-        done: () -> Unit = {},
-        request: (CoreConversation) -> Unit,
-    ) {
-        enqueue {
-            try {
-                val target = open()
-                request(target)
-                main.post {
-                    mirrorFrom(target)
-                    done()
-                }
-            } catch (e: Exception) {
-                main.post { failed?.invoke(e) ?: notice(e.message ?: Strings.coreFailedGeneric()) }
+        hubBridge?.let { bridge ->
+            when {
+                this !== hub.current -> bridge.leaveBackground(this)
+                end -> bridge.endCurrent()
+                else -> bridge.closeCurrent()
             }
         }
+        hub.onActivityChanged()
     }
 
     /** 在列表末尾说一句（请求没成、核心收不到的事）。 */
@@ -590,36 +377,29 @@ class Conversation(
         sending = true
         hub.onActivityChanged()
         val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
-        hubBridge?.let { bridge ->
-            bridge.send(
-                conversation = this,
-                text = text,
-                images = images,
-                files = files,
-                mode = mode,
-                rules = rules,
-                onFailed = { reason ->
-                    sending = false
-                    putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
-                    notice(Strings.coreConvNotSent(reason))
-                    hub.onActivityChanged()
-                },
-                onDone = { sending = false },
-            )
+        val bridge = hubBridge
+        if (bridge == null) {
+            sending = false
+            putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
+            notice(Strings.coreConvNotSent(Strings.coreConvHostLost()))
+            hub.onActivityChanged()
             return
         }
-        call(
-            failed = { e ->
+        bridge.send(
+            conversation = this,
+            text = text,
+            images = images,
+            files = files,
+            mode = mode,
+            rules = rules,
+            onFailed = { reason ->
                 sending = false
                 putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
-                notice(Strings.coreConvNotSent(e.message.toString()))
+                notice(Strings.coreConvNotSent(reason))
                 hub.onActivityChanged()
             },
-            done = { sending = false },
-        ) {
-            syncOptions(it)
-            it.send(text, images, files, mode, rules)
-        }
+            onDone = { sending = false },
+        )
     }
 
     /** 放回输入框（连续几条时按顺序拼起来）。 */
@@ -643,14 +423,9 @@ class Conversation(
             return it
         }
         if (state.recalled == null) return null
-        hubBridge?.let { bridge ->
-            return withContext(Dispatchers.IO) {
-                runCatching { bridge.takeRecalled(this@Conversation) }.getOrNull()?.let(::queuedOf)
-            }
-        }
-        val target = core ?: return null
+        val bridge = hubBridge ?: return null
         return withContext(Dispatchers.IO) {
-            runCatching { target.takeRecalled() }.getOrNull()?.let(::queuedOf)
+            runCatching { bridge.takeRecalled(this@Conversation) }.getOrNull()?.let(::queuedOf)
         }
     }
 
@@ -673,46 +448,30 @@ class Conversation(
             message.files,
         )
 
-    /** 停止：排队的消息一并撤回放回输入框，打断当前这一轮，等着的确认和手机操作一并作废（都由核心做）。 */
+    /** 停止：排队的消息一并撤回放回输入框，打断当前这一轮，等着的确认和手机操作一并作废。 */
     fun interrupt() {
-        hubBridge?.let {
-            it.interrupt(this)
-            return
-        }
-        if (core != null) call { it.interrupt() }
+        hubBridge?.interrupt(this)
     }
 
     /** 立即插话，同终端里排队提示上的 send now。 */
     fun steerNow() {
         if (!busy || queued.isEmpty() || steering) return
-        hubBridge?.let {
-            it.steer(this)
-            return
-        }
-        call { it.steer() }
+        hubBridge?.steer(this)
     }
 
     /** 撤回一条排队消息；[recall] 时放回输入框，否则直接丢掉。 */
     fun cancelQueued(uuid: String, recall: Boolean) {
-        hubBridge?.let {
-            it.cancelQueued(this, uuid, recall)
-            return
-        }
-        call { it.cancel(uuid, recall) }
+        hubBridge?.cancelQueued(this, uuid, recall)
     }
 
     /** 一键压缩：和在输入框里发 /compact 一样，只是聊天里不留这条命令。 */
     fun compact() {
-        hubBridge?.let {
-            it.compact(this)
-            return
-        }
-        call { it.compact() }
+        hubBridge?.compact(this)
     }
 
     // ---- 编辑、重新生成、删除、还原代码
 
-    /** 编辑：丢掉 [target] 这条用户消息和之后的内容，从那里用新消息接着跑。没剪成时核心把新消息放回输入框。 */
+    /** 编辑：丢掉 [target] 这条用户消息和之后的内容，从那里用新消息接着跑。 */
     fun rewrite(
         target: UserItem,
         text: String,
@@ -721,72 +480,37 @@ class Conversation(
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
         val images = attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) }
-        hubBridge?.let {
-            it.rewrite(this, target.id, text, images, files)
-            return
-        }
-        call { it.rewrite(target.id, text, images, files) }
+        hubBridge?.rewrite(this, target.id, text, images, files)
     }
 
     /** 删除 [target] 开始的这一轮和之后的内容（只剪不发）。 */
     fun dropFrom(target: UserItem) {
-        hubBridge?.let {
-            it.drop(this, target.id)
-            return
-        }
-        call { it.drop(target.id) }
+        hubBridge?.drop(this, target.id)
     }
 
-    /** 还原 [target] 之前的代码会动到哪些文件（只看不改），结果交给 [onResult]（主线程）；没有可还原的、现在不能还原时给 null。 */
+    /** 还原 [target] 之前的代码会动到哪些文件（只看不改），结果交给 [onResult]（主线程）。 */
     fun previewCodeRewind(target: UserItem, onResult: (CodeRewind.Changes?) -> Unit) {
-        hubBridge?.let {
-            it.codeChanges(this, target.id, onResult)
+        val bridge = hubBridge
+        if (bridge == null) {
+            onResult(null)
             return
         }
-        var changes: CodeRewind.Changes? = null
-        call(failed = { onResult(null) }, done = { onResult(changes) }) {
-            changes = it.codeChanges(target.id)
-        }
+        bridge.codeChanges(this, target.id, onResult)
     }
 
-    /** 把文件改回 [target] 这条消息之前的样子（TUI /rewind 的 “Restore code”）；[drop] 时还原成了接着删这一轮。结果以列表里的提示告知。 */
+    /** 把文件改回 [target] 这条消息之前的样子；[drop] 时还原成了接着删这一轮。 */
     fun restoreCode(target: UserItem, drop: Boolean = false) {
-        hubBridge?.let {
-            it.restoreCode(this, target.id, drop)
-            return
-        }
-        call { it.restoreCode(target.id, drop) }
+        hubBridge?.restoreCode(this, target.id, drop)
     }
 
-    /**
-     * 重新生成：照 [target] 原样重发（resend：文字、图片、附件路径都由核心从那条消息取，图从会话记录里取回），丢掉它之后的内容。 [withCode]
-     * 时先把文件改回这条消息之前，还原成了才剪、才发；没还原成时不剪。结果以列表里的提示告知。
-     */
+    /** 重新生成：照 [target] 原样重发，丢掉它之后的内容；[withCode] 时先还原代码。 */
     fun regenerate(target: UserItem, withCode: Boolean = false) {
-        hubBridge?.let {
-            it.regenerate(this, target.id, withCode)
-            return
-        }
-        call {
-            if (withCode) it.restoreCode(target.id, resend = true) else it.resend(target.id)
-        }
+        hubBridge?.regenerate(this, target.id, withCode)
     }
 
     // ---- 模型、思考强度、权限模式
 
-    /**
-     * 用户在这个对话里选的模型、思考强度和权限模式（还有 [preset] 预设的），这边也记一份，每次打开都交给核心（[ConvChoices]）：
-     * 还没有会话号的对话，选的那次请求没送到、或核心里那份没了再打开时，核心照它补回来，第一条消息不会按默认的跑。
-     */
     @Volatile private var choices = ConvChoices()
-
-    private fun choose(next: ConvChoices, request: (CoreConversation) -> Unit) {
-        choices = next
-        call {
-            it.keepChoices(choices)
-            request(it)
-        }
-    }
 
     /** 接着 [other] 里还没送出去的选择：还没开始的新对话按新的默认工作目录重建时（[ConversationHub.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
@@ -802,11 +526,7 @@ class Conversation(
         hub.refreshClaudeDefaults(backend, normalized)
         hub.ensureModelSource(backend, normalized)
         choices = choices.copy(harness = normalized, model = "")
-        hubBridge?.let {
-            it.setHarness(this, normalized)
-            return
-        }
-        choose(choices) { it.setHarness(normalized) }
+        hubBridge?.setHarness(this, normalized)
     }
 
     /** 新对话的启动项 `--agent`（两种工具都有）；没设时为空。 */
@@ -821,67 +541,41 @@ class Conversation(
     val agySandbox: Boolean
         get() = state.sandbox
 
-    val artifacts: List<com.dzshzx.zeta.core.conv.ArtifactInfo>
+    val artifacts: List<ArtifactInfo>
         get() = state.artifacts
 
-    val swarm: com.dzshzx.zeta.core.conv.SwarmState?
+    val swarm: SwarmState?
         get() = state.swarm
 
-    /**
-     * 设新对话的启动项（对话开始前才行，之后核心答 errLaunchLocked，原因提示在列表末尾）。[sandbox] 只有 Antigravity 有，Claude Code 对话传
-     * null，不发 conv.set_sandbox。
-     */
+    /** 设新对话的启动项（对话开始前才行）。[sandbox] 只有 Antigravity 有，Claude Code 对话传 null。 */
     fun setLaunchOptions(agent: String, dirs: List<String>, sandbox: Boolean?) {
-        hubBridge?.let {
-            it.setLaunchOptions(this, agent, dirs, sandbox)
-            return
-        }
-        call {
-            it.setAgent(agent)
-            it.setExtraDirs(dirs)
-            if (sandbox != null) it.setSandbox(sandbox)
-        }
+        hubBridge?.setLaunchOptions(this, agent, dirs, sandbox)
     }
 
-    /**
-     * 管理 MCP 服务器（conv.mcp_*）用的核心对话：还没打开时在请求队列上打开，阻塞到打开好；打不开时抛出原因。 MCP 请求本身要等得久（最多两分多钟），调用方在自己的线程上发，
-     * 不占这个对话的请求队列。别在主线程上调。
-     */
-    fun mcpTarget(): com.dzshzx.zeta.core.conv.CoreConversation {
-        core?.let {
-            return it
-        }
-        val opened =
-            java.util.concurrent.CompletableFuture<com.dzshzx.zeta.core.conv.CoreConversation>()
-        enqueue {
-            try {
-                opened.complete(open())
-            } catch (e: Exception) {
-                opened.completeExceptionally(e)
-            }
-        }
-        return try {
-            opened.get()
-        } catch (e: java.util.concurrent.ExecutionException) {
-            throw e.cause ?: e
-        }
-    }
+    fun mcpStatus(): List<McpServer> =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpStatus(this)
 
-    fun readArtifact(name: String): com.dzshzx.zeta.core.conv.ArtifactContent? {
-        hubBridge?.let {
-            return it.readArtifact(this, name)
-        }
-        return core?.readArtifact(name)
-    }
+    fun mcpToggle(name: String, enabled: Boolean): List<McpServer> =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpToggle(this, name, enabled)
+
+    fun mcpReconnect(name: String): List<McpServer> =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpReconnect(this, name)
+
+    fun mcpLogout(name: String): List<McpServer> =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLogout(this, name)
+
+    fun mcpLogin(name: String): McpLogin =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLogin(this, name)
+
+    fun mcpLoginCallback(name: String, callbackUrl: String): List<McpServer> =
+        (hubBridge ?: error(Strings.coreConvHostLost())).mcpLoginCallback(this, name, callbackUrl)
+
+    fun readArtifact(name: String): ArtifactContent? = hubBridge?.readArtifact(this, name)
 
     /** 用户在这个对话里选了模型（[value] 是选择器里的值，null 或 "default" 是默认模型），只管这个对话。 */
     fun chooseModel(value: String?) {
         choices = choices.copy(model = value.orEmpty())
-        hubBridge?.let {
-            it.setModel(this, value)
-            return
-        }
-        choose(choices) { it.setModel(value) }
+        hubBridge?.setModel(this, value)
     }
 
     internal fun selectedModelForMenu(): String? =
@@ -899,27 +593,19 @@ class Conversation(
         if (hub.modelSelectable(backend, value, harness)) chooseModel(value)
     }
 
-    /** 思考强度：只管这个对话，null 回到 Claude Code 自己的设置。 */
+    /** 思考强度：只管这个对话，null 回到默认设置。 */
     fun chooseEffort(value: String?) {
         choices = choices.copy(effort = value.orEmpty())
-        hubBridge?.let {
-            it.setEffort(this, value)
-            return
-        }
-        choose(choices) { it.setEffort(value) }
+        hubBridge?.setEffort(this, value)
     }
 
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
     fun choosePermissionMode(value: String) {
         choices = choices.copy(mode = value)
-        hubBridge?.let {
-            it.setMode(this, value)
-            return
-        }
-        choose(choices) { it.setMode(value) }
+        hubBridge?.setMode(this, value)
     }
 
-    /** 定时任务、数字助理给这个对话定的模型和思考强度：只改这个对话；null 的那项照旧。[hint] 追加进系统提示，下次起进程时生效。 */
+    /** 定时任务、数字助理给这个对话定的模型和思考强度；[hint] 追加进系统提示。 */
     fun preset(model: String?, effort: String?, hint: String? = null) {
         choices =
             choices.copy(
@@ -927,189 +613,64 @@ class Conversation(
                 effort = effort ?: choices.effort,
                 hint = hint.orEmpty(),
             )
-        hubBridge?.let {
-            it.preset(this, model, effort, hint)
-            return
-        }
-        choose(choices) { it.preset(model, effort, hint) }
+        hubBridge?.preset(this, model, effort, hint)
     }
 
     // ---- 回应确认、提问、MCP 表单
 
     /** 回应一次工具确认、计划审批或提问。 */
     fun reply(request: PermissionRequest, reply: PermissionReply) {
-        hubBridge?.let {
-            it.answer(this, request.requestId, reply)
-            return
-        }
-        call { it.answer(request.requestId, reply) }
+        hubBridge?.answer(this, request.requestId, reply)
     }
 
-    /**
-     * 回应一次 MCP 服务器的表单或网址：[action] 是 accept、decline 或 cancel，[values] 是各项输入框里的字。 核心说填得不对的各项交给
-     * [onErrors]（主线程），表单留着改了再交。
-     */
+    /** 回应一次 MCP 服务器的表单或网址。 */
     fun answerElicitation(
         request: ElicitationRequest,
         action: String,
         values: Map<String, List<String>>? = null,
         onErrors: (Map<String, String>) -> Unit = {},
     ) {
-        hubBridge?.let {
-            it.elicit(this, request.requestId, action, values, onErrors)
-            return
-        }
-        var errors = emptyMap<String, String>()
-        call(done = { if (errors.isNotEmpty()) onErrors(errors) }) {
-            errors = it.elicit(request.requestId, action, values)
-        }
+        hubBridge?.elicit(this, request.requestId, action, values, onErrors)
     }
 
-    // ---- 后台任务、更早的历史、额度、子代理
+    // ---- 后台任务、更早的历史、子代理
 
-    /** 停掉后台任务 [id]。结果看随后的状态。 */
+    /** 停掉后台任务 [id]。 */
     fun stopTask(id: String) {
         if (!isProcessAlive) return
-        hubBridge?.let {
-            it.stopTask(this, id)
-            return
-        }
-        call { it.stopTask(id) }
+        hubBridge?.stopTask(this, id)
     }
 
-    /**
-     * 任务详情开着（[watching]）时核心推后台命令、监视器 [id] 输出的最后 8 KiB（变了才推），收到的进 [BackgroundTasks.outputs]；关了就停。
-     * 进程不在时不看（界面说读不到了）；开始看没成时把原因当作读到的输出显示。不为它打开已经放开的对话。
-     */
+    /** 任务详情开着（[watching]）时订阅后台命令输出，关了就停。 */
     fun watchTaskOutput(id: String, watching: Boolean) {
-        hubBridge?.let {
-            if (!watching || isProcessAlive) it.watchTaskOutput(this, id, watching)
-            return
-        }
-        val target = (if (watching) core?.takeIf { isProcessAlive } else core) ?: return
-        enqueue {
-            try {
-                target.watchTaskOutput(id, watching)
-            } catch (e: Exception) {
-                if (watching)
-                    main.post {
-                        tasks.outputRead(
-                            id,
-                            TaskOutput(
-                                "",
-                                0,
-                                false,
-                                error = e.message ?: Strings.coreConvNoOutput(),
-                            ),
-                        )
-                    }
-            }
-        }
+        if (!watching || isProcessAlive) hubBridge?.watchTaskOutput(this, id, watching)
     }
 
-    /** 载入更早的一页，接到列表前面（往上翻到顶附近时）；[rest] 时一次载完剩下的全部（对话内查找时）。已经在读、或没有更早的了就不动。 */
+    /** 载入更早的一页，接到列表前面；[rest] 时一次载完剩下的全部。 */
     fun loadEarlier(rest: Boolean = false) {
         if (earlier == null || earlierState == EarlierState.Loading || loadingHistory) return
-        hubBridge?.let { bridge ->
-            earlierState = EarlierState.Loading
-            bridge.loadEarlier(this, rest) { failure ->
-                earlierState =
-                    when (failure) {
-                        null -> EarlierState.Idle
-                        else ->
-                            EarlierState.Failed(
-                                failure.message ?: Strings.coreConvNoEarlier(),
-                                retry = (failure as? ServeError)?.code != HISTORY_CHANGED,
-                            )
-                    }
-            }
-            return
-        }
-        val target = core ?: return
+        val bridge = hubBridge ?: return
         earlierState = EarlierState.Loading
-        thread(name = "zeta-history-page", isDaemon = true) {
-            val failure = runCatching { target.loadEarlier(rest) }.exceptionOrNull()
-            main.post {
-                earlierState =
-                    when (failure) {
-                        null -> EarlierState.Idle
-                        else ->
-                            EarlierState.Failed(
-                                failure.message ?: Strings.coreConvNoEarlier(),
-                                retry = (failure as? ServeError)?.code != HISTORY_CHANGED,
-                            )
-                    }
-            }
+        bridge.loadEarlier(this, rest) { failure ->
+            earlierState =
+                when (failure) {
+                    null -> EarlierState.Idle
+                    else ->
+                        EarlierState.Failed(
+                            failure.message ?: Strings.coreConvNoEarlier(),
+                            retry = (failure as? ServeError)?.code != HISTORY_CHANGED,
+                        )
+                }
         }
     }
 
-    /** 借这个对话开着的进程问一次所在主机的订阅额度，应答交给那台的 QuotaService；没有进程时返回 false。 */
-    fun queryQuota(): Boolean {
-        val target = core?.takeIf { isProcessAlive } ?: return false
-        val targetHarness = harness
-        thread(name = "zeta-quota", isDaemon = true) {
-            val response = runCatching { target.quota() }.getOrNull() ?: return@thread
-            main.post {
-                hub.quota(backend, targetHarness)
-                    .usageAnswered(JsonObject(mapOf("response" to response)))
-            }
-        }
-        return true
-    }
-
-    /** 子代理查看页要看的那个子代理（[toolUseId] 是发起它的 Agent 调用）此刻的样子；还没推来时为 null。可观察。 */
+    /** 子代理查看页要看的那个子代理此刻的样子；还没推来时为 null。可观察。 */
     fun subagent(toolUseId: String): ConvSubagent? = subagents[toolUseId]
 
-    /** 查看页开着（[watching]）时核心推这个子代理的记录，关了就停。 */
+    /** 查看页开着（[watching]）时订阅这个子代理的记录，关了就停。 */
     fun watchSubagent(toolUseId: String, watching: Boolean) {
         if (!watching) subagents = subagents - toolUseId
-        hubBridge?.let {
-            it.watchSubagent(this, toolUseId, watching)
-            return
-        }
-        call(failed = {}) { it.watchSubagent(toolUseId, watching) }
-    }
-
-    // ---- 核心推来的（在连接的读线程上调，见 ConvLinks）
-
-    /** 核心那边的样子变了：攒一会儿再在主线程上照到界面上。 */
-    internal fun coreChanged(source: CoreConversation) {
-        if (!drainScheduled.compareAndSet(false, true)) return
-        main.postDelayed(
-            {
-                drainScheduled.set(false)
-                mirrorFrom(source)
-            },
-            DRAIN_DELAY_MS,
-        )
-    }
-
-    /** 一轮开始或结束了：先把核心那份照上，再交给 hub 提醒。 */
-    internal fun coreTurn(source: CoreConversation, turn: ConvTurn) {
-        main.post {
-            if (!mirrorFrom(source)) return@post
-            if (turn.finished) turnFinished(turn) else turnStarted()
-        }
-    }
-
-    /** 手机工具的事：conv.mcp 在工具线程上处理完用 conv.mcp_reply 答，conv.reply、conv.phone_cancel 交给手机工具。 */
-    internal fun corePhone(source: CoreConversation, message: JsonObject) {
-        val phone = phoneSession ?: return
-        when (message.str("type")) {
-            "conv.mcp" -> {
-                val id = message.str("request_id") ?: return
-                val body = message.obj("message") ?: return
-                val currentHarness = harness
-                thread(name = "zeta-phone", isDaemon = true) {
-                    val reply: JsonElement =
-                        runCatching { phone.handle(body, currentHarness) }.getOrNull()
-                            ?: JsonObject(emptyMap())
-                    runCatching { source.mcpReply(id, reply) }
-                }
-            }
-            "conv.reply" -> message.str("message_id")?.let { id -> main.post { phone.onReply(id) } }
-            "conv.phone_cancel" -> main.post { phone.cancelWaiting() }
-        }
+        hubBridge?.watchSubagent(this, toolUseId, watching)
     }
 
     /** 看着的子代理有了变化。 */
@@ -1122,57 +683,22 @@ class Conversation(
         main.post { tasks.outputRead(task, output) }
     }
 
-    private fun turnStarted() {
-        turnRunning = true
-        hub.onActivityChanged()
-    }
-
-    private fun turnFinished(turn: ConvTurn) {
-        // 正常结束说界面自己的「已完成」：提醒按它认出这一轮是答完了（TurnAlerts.endText），不比对核心给的文字
-        val text =
-            if (turn.outcome == ConvTurn.Outcome.Done) Strings.coreTurnDone()
-            else turn.said().ifEmpty { Strings.coreTurnDone() }
-        // 先于这一轮算闲下来：胶囊要据此判断结束的是不是正显示着的那个
-        hub.onTurnEnding(this, text)
-        turnRunning = false
-        sending = false
-        phoneSession?.onTurnEnded()
-        hub.onTurnFinished(this, stopped = turn.outcome == ConvTurn.Outcome.Stopped, text = text)
-        hub.onActivityChanged()
-    }
-
-    /**
-     * 把核心那份 [next] 照到界面上（主线程）。核心说的变化里有几样要告诉别处：会话号换了（按会话登记的跟着换）、等着的请求换了（提醒）、
-     * 忙闲变了（前台服务、胶囊）、模型清单（按主机记下，下次还没起进程时先用）。测试和截图也经它摆出对话的样子。
-     */
-    fun mirror(next: ConvView) = mirror(next, null)
-
-    private fun mirrorFrom(source: CoreConversation): Boolean {
-        val link = coreLink?.takeIf { it.conversation === source } ?: return false
-        mirror(source.view, link)
-        return true
-    }
-
-    /** 上次把模型清单交给 hub 时的那次打开（[CoreLink]）：每次打开都是新的，换了就要再交一次。 */
-    private var lastLink: CoreLink? = null
-
-    private fun mirror(next: ConvView, link: CoreLink?) {
+    /** 把核心那份 [next] 照到界面上（主线程）。测试和截图也经它摆出对话的样子。 */
+    fun mirror(next: ConvView) {
         val before = view
-        if (next === before && lastLink === link) return
+        if (next === before) return
         view = next
         if (next.connected && !before.connected && !next.state.busy) turnRunning = false
         followSession()
         followTitle(before.state, next.state)
         if (
             !released &&
-                (lastLink !== link ||
-                    before.state.models != next.state.models ||
+                (before.state.models != next.state.models ||
                     before.state.harness != next.state.harness)
         ) {
-            lastLink = link
-            val epoch = if (before.state.harness != next.state.harness) null else link?.modelEpoch
-            hub.rememberHarnessModels(backend, epoch, next.state.models, next.state.harness)
+            hub.rememberHarnessModels(backend, null, next.state.models, next.state.harness)
         }
+        if (next.connected) everOpened = true
         noticeChanges(before.state, next.state, before.connected != next.connected)
     }
 
@@ -1214,7 +740,7 @@ class Conversation(
         if (chat.state.busy || chat.failed != null) sending = false
         handoff.applyHubState(chat.handing, chat.handoffProblem)
         chat.failed?.let(::notice)
-        mirror(chat.toConvView(view.items), null)
+        mirror(chat.toConvView(view.items))
     }
 
     /** 将 `zeta-hub` 的后台活跃对话快照（`bg.open_and_send` / `bg.list`）投射到本对话（主线程）。 */
@@ -1233,7 +759,7 @@ class Conversation(
                 busy = info.busy,
                 prompts = info.prompts,
             )
-        mirror(view.copy(state = nextState, connected = true), null)
+        mirror(view.copy(state = nextState, connected = true))
     }
 
     /** 收到 `zeta-hub` 实时 `turnEnding` 事件（清 `busy` 前，主线程）。 */
@@ -1262,12 +788,7 @@ class Conversation(
     internal fun applyHubPendingChanged(prompts: List<UserPrompt>) {
         if (view.state.prompts == prompts) return
         val nextState = view.state.copy(prompts = prompts)
-        mirror(view.copy(state = nextState, connected = true), null)
-    }
-
-    // 放在全部属性之后：打开在别的线程上跑，用到的属性这时都要已经初始化好
-    init {
-        if (opening && hub.conversationBridge == null) enqueue { open() }
+        mirror(view.copy(state = nextState, connected = true))
     }
 
     companion object {

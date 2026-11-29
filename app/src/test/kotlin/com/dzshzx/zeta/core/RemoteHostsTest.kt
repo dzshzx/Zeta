@@ -137,12 +137,12 @@ class RemoteHostsTest {
     fun targetsThatSshCouldMisreadAreRejected() {
         for (ok in listOf("dev-box", "me@example.com", "host.example:2222", "[::1]")) assertTrue(
             ok,
-            DebianSshShell.validTarget(ok),
+            RemoteHosts.validDebianTarget(ok),
         )
         for (bad in
             listOf("", "-oProxyCommand=sh", "a b", "a'b", "a\"b", "a\\b", "a\nb")) assertFalse(
             bad,
-            DebianSshShell.validTarget(bad),
+            RemoteHosts.validDebianTarget(bad),
         )
     }
 
@@ -196,7 +196,9 @@ class RemoteHostsTest {
             ProcessBuilder(
                     "bash",
                     "-c",
-                    DebianSshShell.closeMasters(listOf("dev-box", "ssh://me@example.com:2222")),
+                    RemoteHosts.closeDebianMastersScript(
+                        listOf("dev-box", "ssh://me@example.com:2222"),
+                    ),
                 )
                 .apply {
                     environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
@@ -207,11 +209,11 @@ class RemoteHostsTest {
         assertTrue(process.waitFor(20, TimeUnit.SECONDS))
         assertEquals(0, process.exitValue())
         assertEquals("", out)
-        val controlPath = DebianSshShell.Options.single { it.startsWith("ControlPath=") }
+        val controlPath = "~/.ssh/zeta-%C"
         assertEquals(
             listOf(
-                "-o $controlPath -O exit -- dev-box",
-                "-o $controlPath -O exit -- ssh://me@example.com:2222",
+                "-o ControlPath=$controlPath -O exit -- dev-box",
+                "-o ControlPath=$controlPath -O exit -- ssh://me@example.com:2222",
             ),
             log.readLines().map { it.trim() },
         )
@@ -246,7 +248,7 @@ class RemoteHostsTest {
             RemoteHosts.Probe.Failed("对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）"),
             probe(
                 "",
-                RemoteShell.CONNECTION_FAILED,
+                com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED,
                 "me@example.com: Permission denied (publickey).\n",
             ),
         )
@@ -325,60 +327,5 @@ class RemoteHostsTest {
             }
         assertEquals("su: permission denied", failure.message)
         assertEquals(emptyList<String>(), RemoteHosts.readAliases(shell()))
-    }
-
-    /**
-     * 拼出来的那行交给本机的 bash（扮手机的 Debian），bash 起的是一个假 ssh：选项和目的地之后的那一段交给 sh -c（扮远端的登录 shell）。
-     * 命令里的空白、单引号、双引号、$ 都要原样到达远端的 bash，环境变量要带过去。登录的读那边的登录配置，不登录的（startPlain）不读。
-     */
-    @Test
-    fun commandSurvivesBothShells() {
-        File(temp, ".bash_profile").writeText("ZETA_PROFILE=read\n")
-        val bin = File(temp, "bin").apply { mkdirs() }
-        val log = File(temp, "argv")
-        File(bin, "ssh").apply {
-            writeText(
-                """
-                #!/bin/bash
-                printf '%s\n' "${'$'}@" > "${log.path}"
-                while [ ${'$'}# -gt 0 ]; do case "${'$'}1" in -T) shift ;; -o) shift 2 ;; --) shift; break ;; *) break ;; esac; done
-                shift
-                exec sh -c "${'$'}*"
-                """
-                    .trimIndent() + "\n",
-            )
-            setExecutable(true)
-        }
-        val tricky = "a b'c\"d\$e"
-        val command =
-            "printf '%s|' \"\$ZETA_NAME\" \"\$TZ\" " +
-                LinuxEnv.quote(tricky) +
-                " \"\$0\" \"\${ZETA_PROFILE:-not-read}\""
-        for ((login, profile) in listOf(true to "read", false to "not-read")) {
-            val line =
-                DebianSshShell.sshCommand(
-                    "me@example.com",
-                    RemoteShell.remoteCommand(command, "zeta-dev", "Asia/Shanghai", login),
-                )
-            val process =
-                ProcessBuilder("bash", "-c", line)
-                    .apply {
-                        environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
-                        environment()["HOME"] = temp.path
-                    }
-                    .redirectErrorStream(true)
-                    .start()
-            val out = process.inputStream.bufferedReader().readText()
-            assertTrue(process.waitFor(20, TimeUnit.SECONDS))
-            assertEquals(
-                "login=$login",
-                "zeta-dev|Asia/Shanghai|$tricky|bash|$profile|",
-                out.lines().last { it.isNotBlank() },
-            )
-        }
-        // 目的地在 -- 之后，ssh 不会把它当选项
-        val argv = log.readLines()
-        assertEquals("me@example.com", argv[argv.indexOf("--") + 1])
-        assertTrue(argv.contains("BatchMode=yes"))
     }
 }

@@ -8,10 +8,14 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.core.conv.McpLogin
+import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.codeChangesOf
 import com.dzshzx.zeta.core.conv.convMessageOf
 import com.dzshzx.zeta.core.conv.convSubagentOf
+import com.dzshzx.zeta.core.conv.mcpLoginOf
+import com.dzshzx.zeta.core.conv.mcpServersOf
 import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -151,6 +155,23 @@ interface ConversationHubBridge {
     fun handOver(conversation: Conversation)
 
     fun readArtifact(conversation: Conversation, name: String): ArtifactContent?
+
+    fun mcpStatus(conversation: Conversation): List<McpServer> = emptyList()
+
+    fun mcpToggle(conversation: Conversation, name: String, enabled: Boolean): List<McpServer> =
+        emptyList()
+
+    fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> = emptyList()
+
+    fun mcpLogout(conversation: Conversation, name: String): List<McpServer> = emptyList()
+
+    fun mcpLogin(conversation: Conversation, name: String): McpLogin = McpLogin("", false)
+
+    fun mcpLoginCallback(
+        conversation: Conversation,
+        name: String,
+        callbackUrl: String,
+    ): List<McpServer> = emptyList()
 
     fun syncPhoneConfig()
 
@@ -1046,10 +1067,58 @@ class HubConversationBridge(
         return client
     }
 
+    override fun mcpStatus(conversation: Conversation): List<McpServer> =
+        mcpServersOf(callMcp("chat.mcp_status", JsonObject(emptyMap())))
+
+    override fun mcpToggle(
+        conversation: Conversation,
+        name: String,
+        enabled: Boolean,
+    ): List<McpServer> =
+        mcpServersOf(
+            callMcp(
+                "chat.mcp_toggle",
+                buildJsonObject {
+                    put("name", name)
+                    put("enabled", enabled)
+                },
+            ),
+        )
+
+    override fun mcpReconnect(conversation: Conversation, name: String): List<McpServer> =
+        mcpServersOf(callMcp("chat.mcp_reconnect", buildJsonObject { put("name", name) }))
+
+    override fun mcpLogout(conversation: Conversation, name: String): List<McpServer> =
+        mcpServersOf(callMcp("chat.mcp_logout", buildJsonObject { put("name", name) }))
+
+    override fun mcpLogin(conversation: Conversation, name: String): McpLogin =
+        mcpLoginOf(callMcp("chat.mcp_login", buildJsonObject { put("name", name) }))
+
+    override fun mcpLoginCallback(
+        conversation: Conversation,
+        name: String,
+        callbackUrl: String,
+    ): List<McpServer> =
+        mcpServersOf(
+            callMcp(
+                "chat.mcp_login_callback",
+                buildJsonObject {
+                    put("name", name)
+                    put("callback_url", callbackUrl)
+                },
+            ),
+        )
+
+    private fun callMcp(method: String, params: JsonObject): JsonObject? {
+        val client = ensureReadyClient() ?: error(Strings.coreConvHostLost())
+        return client.call(method, params, MCP_CALL_TIMEOUT_MS) as? JsonObject
+    }
+
     companion object {
         private const val OPEN_WAIT_TIMEOUT_MS = 15_000L
         private const val BG_CALL_TIMEOUT_MS = 60_000L
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
+        private const val MCP_CALL_TIMEOUT_MS = 150_000L
         private const val REST_EARLIER_TIMEOUT_MS = 10 * 60_000L
     }
 }

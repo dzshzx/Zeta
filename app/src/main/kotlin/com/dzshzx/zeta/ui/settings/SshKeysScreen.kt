@@ -24,8 +24,8 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.ssh.DebianSshKeys
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
+import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.SshKey
-import com.dzshzx.zeta.core.ssh.SshLinks
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -105,18 +105,18 @@ private class SshKeyImportController(
             when (
                 val parsed = withContext(Dispatchers.IO) { hub.ssh.parseKey(rawText, passphrase) }
             ) {
-                is SshLinks.KeyParseResult.Ok -> saveParsed(name, parsed)
-                SshLinks.KeyParseResult.NeedsPassphrase -> {
+                is KeyParseResult.Ok -> saveParsed(name, parsed)
+                KeyParseResult.NeedsPassphrase -> {
                     busy = false
                     pendingPassphrase = PendingKeyImport(name, rawText)
                     passphraseDraft = ""
                 }
-                is SshLinks.KeyParseResult.Failed -> fail(parsed.reason)
+                is KeyParseResult.Failed -> fail(parsed.reason)
             }
         }
     }
 
-    private suspend fun saveParsed(name: String, parsed: SshLinks.KeyParseResult.Ok) {
+    private suspend fun saveParsed(name: String, parsed: KeyParseResult.Ok) {
         val saved =
             withContext(Dispatchers.IO) {
                 runCatching {

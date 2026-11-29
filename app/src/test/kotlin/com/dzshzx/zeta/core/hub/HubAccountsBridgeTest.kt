@@ -6,8 +6,6 @@ import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.HelperProgram
-import com.dzshzx.zeta.core.NoCore
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RemoteHost
@@ -78,20 +76,7 @@ class HubAccountsBridgeTest {
             },
         )
 
-    private fun claudeSwitchBinary(): File {
-        val osArch = System.getProperty("os.arch").orEmpty()
-        val arch =
-            checkNotNull(HelperProgram.archOf(osArch)) {
-                "claude-switch 不支持 $osArch"
-            }
-        val dir =
-            File(
-                checkNotNull(System.getProperty("zeta.programs.${HelperProgram.CLAUDE_SWITCH}")) {
-                    "测试任务没有传 zeta.programs.claude-switch（见 app/build.gradle.kts）"
-                },
-            )
-        return File(dir, "linux-$arch").also { check(it.canExecute()) { "没有可执行的 $it" } }
-    }
+    private fun claudeSwitchBinary(): File = TestHelper.claudeSwitchBinary
 
     @Before
     fun setUp() {
@@ -192,7 +177,7 @@ class HubAccountsBridgeTest {
                     hubProgram = { File(tempDir, "missing-hub-bin") },
                 )
                 .also(platforms::add)
-        return ConversationHub(platform).also { it.convLinks.connect = NoCore }
+        return ConversationHub(platform)
     }
 
     private fun seedAccountAndQuota(home: File, uuid: String, email: String) {
@@ -291,14 +276,13 @@ class HubAccountsBridgeTest {
         val quota = hub.quota(host.id, Harnesses.CLAUDE)
         assertTrue(service.hubDriven)
 
-        // 1. 账号列表与订阅额度经 zeta-hub 读取，Kotlin 侧不另建 HelperServe 连接
+        // 1. 账号列表与订阅额度经 zeta-hub 读取
         service.refresh()
         quota.watch()
         awaitMain(30_000) {
             service.state?.current?.email == "alpha@example.com" &&
                 quota.snapshot?.windows?.firstOrNull()?.percent == 42
         }
-        assertFalse("中枢驱动时 Kotlin 侧不应持有直连 HelperServe", quota.hasLegacyConnection)
         assertEquals(QuotaSeverity.Warning, quota.snapshot!!.windows.first().severity)
         assertTrue(quota.subscribed)
 

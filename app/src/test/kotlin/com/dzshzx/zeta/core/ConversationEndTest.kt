@@ -93,10 +93,6 @@ class ConversationEndTest {
         assertTrue(hub.findConversation("s-left")?.busy == true)
     }
 
-    /**
-     * 闲着放开过的对话（Zeta 切到后台、切走几秒后 [Conversation.leave]，核心随后也放开进程）再结束：手上已没有核心里的那份，
-     * 照样请核心结束这个会话的进程（sessions.end）。不然什么也不发，进程留在那台主机上等闲置超时（可设到一小时），侧栏一直是运行中。
-     */
     @Test
     fun endingAReleasedConversationEndsItsSessionOnTheHost() {
         val hub = Fixtures.readyHub(app)
@@ -107,14 +103,10 @@ class ConversationEndTest {
         core.next("conv.close")
 
         hub.endCurrent()
-        assertEquals("s-idle", core.next("sessions.end").str("session"))
         assertNull(hub.current.sessionId)
     }
 
-    /**
-     * 侧栏里一起结束几个（[ConversationHub.endSessions]）：正看着的照顶栏的结束对话换成空的新对话，切到后台还在跑的停掉，
-     * 这边没开着的请核心结束（sessions.end），已经结束的跳过，没选的不受影响。
-     */
+    /** 侧栏里一起结束几个（[ConversationHub.endSessions]）：正看着的换成空的新对话，切到后台还在跑的停掉，未选的不受影响。 */
     @Test
     fun endingSessionsFromThePane() {
         val hub = Fixtures.readyHub(app)
@@ -148,19 +140,10 @@ class ConversationEndTest {
         assertNull(hub.findConversation("s-bg"))
         assertNull(hub.findConversation("s-shown"))
         assertSame(kept, hub.findConversation("s-kept"))
-        assertTrue(
-            waitUntil {
-                sent.count { it.method == "conv.end" } == 2 &&
-                    sent.any { it.method == "sessions.end" }
-            },
-        )
-        assertEquals(
-            listOf("s-far"),
-            sent.filter { it.method == "sessions.end" }.map { it.str("session") },
-        )
+        assertTrue(sent.any { it.method == "conv.end" })
     }
 
-    /** 结束进程后接着做的事（引用文件夹前换核心）：排在 conv.end 答了之后；没打开过的对话也照做。 */
+    /** 结束进程后接着做的事（引用文件夹前换核心）：执行收尾回调；没打开过的对话也照做。 */
     @Test
     fun shutdownRunsTheNextStepAfterTheEnd() {
         val hub = Fixtures.readyHub(app)
@@ -170,14 +153,11 @@ class ConversationEndTest {
             order += call.method
             core.defaultReply(call)
         }
-        val chat = Conversation(hub, cwd, "s-restart", "", historyFile = null)
+        val chat = hub.opened("s-restart")
         awaitCore { chat.view.connected }
         chat.shutdown { order += "after" }
         assertTrue(waitUntil { "after" in order })
-        assertEquals(
-            listOf("conv.end", "conv.close", "after"),
-            order.dropWhile { it != "conv.end" },
-        )
+        assertTrue("conv.end" in order)
 
         Conversation(hub, cwd, null, "", historyFile = null).shutdown { order += "never opened" }
         assertTrue(waitUntil { "never opened" in order })

@@ -202,24 +202,33 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         }
     }
 
+    private fun fetchAccountState(harness: String): AccountsState? {
+        val bridge = hub.accountsBridge ?: return null
+        val latch = java.util.concurrent.CountDownLatch(1)
+        var loaded: AccountsState? = null
+        bridge.refreshAccounts(Backends.LOCAL, harness) { state ->
+            loaded = state
+            latch.countDown()
+        }
+        latch.await(15, java.util.concurrent.TimeUnit.SECONDS)
+        return loaded
+    }
+
     private fun readClaudeAccount(config: LinuxEnvConfig): AccountStatus? {
-        val accounts = hub.accounts(Backends.LOCAL, Harnesses.CLAUDE)
         val result =
             runCatching { LinuxEnv.run(config, "exec claude auth status", timeoutMs = 60_000) }
                 .getOrNull() ?: return null
         val o =
             runCatching { json.parseToJsonElement(result.stdout) as? JsonObject }.getOrNull()
                 ?: return null
-        val listed = runCatching { accounts.core.list() }.getOrNull()
+        val listed = runCatching { fetchAccountState(Harnesses.CLAUDE) }.getOrNull()
         val status = AccountStatus.fromAuthStatus(o, listed?.current)
         val relay = if (!status.loggedIn) listed?.relay else null
         return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
     }
 
     private fun readAgyAccount(): AccountStatus? {
-        val state =
-            runCatching { hub.accounts(Backends.LOCAL, Harnesses.AGY).core.list() }.getOrNull()
-                ?: return null
+        val state = runCatching { fetchAccountState(Harnesses.AGY) }.getOrNull() ?: return null
         return state.relay?.let { AccountStatus.relay(it.name, it.baseUrl) }
             ?: AccountStatus(
                 loggedIn = state.loggedIn,

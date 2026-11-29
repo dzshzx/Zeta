@@ -1,7 +1,11 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.ssh.SshLinks
+import com.dzshzx.zeta.core.ssh.CandidateProbeReply
+import com.dzshzx.zeta.core.ssh.KeyParseResult
+import com.dzshzx.zeta.core.ssh.MemoryKeyCandidate
+import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
+import com.dzshzx.zeta.core.ssh.SshConfigParsed
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import java.util.Base64
@@ -173,6 +177,12 @@ internal object ZetaHubProtocol {
         put("key", keyId)
     }
 
+    fun encodeSetLang(id: Long, lang: String): JsonObject = buildJsonObject {
+        put("method", "set_lang")
+        put("id", id)
+        put("lang", lang)
+    }
+
     fun encodeParseKey(id: Long, keyText: String, passphrase: String): JsonObject =
         buildJsonObject {
             put("method", "parse_key")
@@ -206,7 +216,7 @@ internal object ZetaHubProtocol {
         timeZone: String,
         trustedHostKeys: List<String>,
         acceptHostKey: String?,
-        candidates: List<SshLinks.MemoryKeyCandidate>,
+        candidates: List<MemoryKeyCandidate>,
         includeStore: Boolean,
         timeoutMs: Long,
     ): JsonObject = buildJsonObject {
@@ -247,22 +257,22 @@ internal object ZetaHubProtocol {
         error?.let { put("error", it) }
     }
 
-    fun decodeParseKey(answer: JsonObject): SshLinks.KeyParseResult {
-        if (answer.flag("needs_passphrase")) return SshLinks.KeyParseResult.NeedsPassphrase
+    fun decodeParseKey(answer: JsonObject): KeyParseResult {
+        if (answer.flag("needs_passphrase")) return KeyParseResult.NeedsPassphrase
         val problem = answer.str("problem")
-        if (problem != null) return SshLinks.KeyParseResult.Failed(problem)
+        if (problem != null) return KeyParseResult.Failed(problem)
         val pem = answer.str("pem").orEmpty()
         val pub = answer.str("public_key").orEmpty()
         val fp = answer.str("fingerprint").orEmpty()
         val alg = answer.str("algorithm").orEmpty()
         if (pem.isEmpty() || pub.isEmpty() || fp.isEmpty()) {
-            return SshLinks.KeyParseResult.Failed(Strings.sshNoResponse())
+            return KeyParseResult.Failed(Strings.sshNoResponse())
         }
-        return SshLinks.KeyParseResult.Ok(pem, pub, fp, alg)
+        return KeyParseResult.Ok(pem, pub, fp, alg)
     }
 
-    fun decodeParseSshConfig(answer: JsonObject): SshLinks.SshConfigParsed =
-        SshLinks.SshConfigParsed(
+    fun decodeParseSshConfig(answer: JsonObject): SshConfigParsed =
+        SshConfigParsed(
             target = answer.str("target").orEmpty(),
             host = answer.str("host").orEmpty(),
             user = answer.str("user").orEmpty(),
@@ -277,7 +287,7 @@ internal object ZetaHubProtocol {
             problem = answer.str("problem"),
         )
 
-    fun decodeProbeCandidates(answer: JsonObject): SshLinks.CandidateProbeReply {
+    fun decodeProbeCandidates(answer: JsonObject): CandidateProbeReply {
         val problem = answer.str("problem")
         val output =
             when {
@@ -286,12 +296,12 @@ internal object ZetaHubProtocol {
                     CommandResult(-1, answer.str("stdout").orEmpty(), CommandResult.TIMEOUT)
                 else ->
                     CommandResult(
-                        answer.int("code") ?: SshLinks.CONNECTION_FAILED,
+                        answer.int("code") ?: SSH_CONNECTION_FAILED,
                         answer.str("stdout").orEmpty(),
                         answer.str("stderr").orEmpty(),
                     )
             }
-        return SshLinks.CandidateProbeReply(
+        return CandidateProbeReply(
             hostKey = answer.str("host_key"),
             trustStatus = answer.str("trust_status").orEmpty(),
             matchedId = answer.str("matched_id")?.ifEmpty { null },

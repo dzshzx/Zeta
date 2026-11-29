@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.diag
 
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.HelperProgram
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -54,15 +53,16 @@ object DiagEvents {
         DiagLog.warn(DiagTopic.Phone, "手机工具 $name 失败：$error")
     }
 
-    /** 跑 zeta-helper 的命令行（[HelperProgram.command]）里的子命令，装它的那一行是 install；不是在跑它返回 null。 */
+    /** 跑 zeta-helper 的命令行里的子命令，装它的那一行是 install；不是在跑它返回 null。 */
     fun helperCommand(command: String): String? {
-        if ("/" + HelperProgram.tempPrefix(HelperProgram.ZETA_HELPER) + "." in command)
-            return "install"
-        if ("/" + HelperProgram.ZETA_HELPER + "-" !in command) return null
+        if ("/.$ZETA_HELPER." in command) return "install"
+        if ("/$ZETA_HELPER-" !in command) return null
         return command.substringAfter(HELPER_EXEC, "").trim().substringBefore(' ').ifEmpty { null }
     }
 
-    /** [HelperProgram.command] 里执行装好的程序的那一段，子命令紧跟其后。 */
+    private const val ZETA_HELPER = "zeta-helper"
+
+    /** 执行装好的 zeta-helper 的那一段，子命令紧跟其后。 */
     private const val HELPER_EXEC = "exec \"\$f\" "
 
     /** 工具结果是失败（isError）时取出第一段文字，截短；成功返回 null。 */
