@@ -1750,6 +1750,7 @@
   "settingsBackupMachineAlarms": "Alarms that scheduled tasks set on this phone, used to cancel alarms of deleted tasks; they are set again after importing scheduled tasks",
   "settingsBackupMachineHubMigratedSettings": "Whether settings on this phone have been migrated to the shared hub; a new phone or reinstall migrates automatically",
   "settingsBackupMachineHubMigratedPins": "Whether pinned conversations on this phone have been migrated to the shared hub; a new phone or reinstall migrates automatically",
+  "settingsBackupMachineHubMigratedDrafts": "Whether composer drafts on this phone have been migrated to the shared hub; a new phone or reinstall migrates automatically",
   "settingsBackupKeepScreenOn": "Keep screen on during conversations",
   "settingsBackupAccessibilityGuard": "Turn the accessibility service back on if the system turns it off",
   "settingsBackupAssistantModel": "Assistant model",

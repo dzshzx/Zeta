@@ -123,7 +123,10 @@ object SavedPrompts {
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 }
 
-/** 常用指令存在哪：设置文件里的一份清单（app 的 core/PromptStore.kt）。见 [HubPlatform.prompts]。 */
+/**
+ * 常用指令存在哪：有 `zeta-hub` 时走共用中枢 `prompts.*` RPC，否则回退本地设置文件（app 的 core/PromptStore.kt）。见
+ * [HubPlatform.prompts]。
+ */
 interface PromptList {
     /** 界面看的那份（可观察），在主线程上更新。先 [load] 过才有内容。 */
     val observed: List<SavedPrompt>
@@ -132,4 +135,27 @@ interface PromptList {
 
     /** 改清单并存盘。返回改后的清单。 */
     fun update(change: (List<SavedPrompt>) -> List<SavedPrompt>): List<SavedPrompt>
+
+    /** 新增一条常用指令（[dedupe] 为 true 时已有同样内容的不重复添加）。 */
+    fun add(name: String, text: String, dedupe: Boolean = false): Result<List<SavedPrompt>> =
+        runCatching {
+            val current = load()
+            if (dedupe && SavedPrompts.findSame(current, text) != null) {
+                error(Strings.corePromptEmpty())
+            }
+            update { SavedPrompts.add(it, java.util.UUID.randomUUID().toString(), name, text) }
+        }
+
+    /** 修改指定 [id] 的常用指令。 */
+    fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> = runCatching {
+        update { SavedPrompts.update(it, id, name, text) }
+    }
+
+    /** 删除指定 [id] 的常用指令。 */
+    fun remove(id: String): List<SavedPrompt> = update { SavedPrompts.remove(it, id) }
+
+    /** 调整指定 [id] 常用指令的顺序。 */
+    fun move(id: String, delta: Int): List<SavedPrompt> = update {
+        SavedPrompts.move(it, id, delta)
+    }
 }

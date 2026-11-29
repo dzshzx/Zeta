@@ -41,7 +41,6 @@ import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
-import java.util.UUID
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Delete
@@ -107,11 +106,8 @@ class PromptsUi(
     fun save(name: String, text: String) {
         val draft = editing ?: return
         if (problem(name, text) != null) return
-        store.update { list ->
-            val id = draft.id
-            if (id == null) SavedPrompts.add(list, UUID.randomUUID().toString(), name, text)
-            else SavedPrompts.update(list, id, name, text)
-        }
+        val id = draft.id
+        if (id == null) store.add(name, text) else store.edit(id, name, text)
         editing = null
         listOpen = true
     }
@@ -121,9 +117,7 @@ class PromptsUi(
         listOpen = true
     }
 
-    fun move(prompt: SavedPrompt, delta: Int) = store.update {
-        SavedPrompts.move(it, prompt.id, delta)
-    }
+    fun move(prompt: SavedPrompt, delta: Int) = store.move(prompt.id, delta)
 
     fun askDelete(prompt: SavedPrompt) {
         listOpen = false
@@ -132,7 +126,7 @@ class PromptsUi(
 
     fun confirmDelete() {
         val prompt = deleting ?: return
-        store.update { SavedPrompts.remove(it, prompt.id) }
+        store.remove(prompt.id)
         deleting = null
         listOpen = true
     }
@@ -154,7 +148,7 @@ class PromptsUi(
             toast(problem, long = true)
             return
         }
-        store.update { SavedPrompts.add(it, UUID.randomUUID().toString(), "", text) }
+        store.add("", text, dedupe = true)
         toast(Strings.composerPromptSaved())
     }
 }

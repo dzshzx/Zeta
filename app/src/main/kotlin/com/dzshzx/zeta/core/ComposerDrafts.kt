@@ -5,6 +5,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.ui.text.TextRange
+import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.util.Base64
@@ -118,10 +119,48 @@ class ComposerDrafts(
     /** 图片文件的读写排成一队：先写后删的顺序不乱。 */
     private val disk = Dispatchers.IO.limitedParallelism(1)
 
+    /** Go 共用中枢桥接；非空时草稿持久化、图片读取与远端文件校验走 `zeta-hub`，不再写旧 `zeta_drafts` 或经 `LinuxShell` 校验。 */
+    @Volatile private var hubBridge: ComposerHubBridge? = null
+
     init {
         for (record in DraftRecords.decode(prefs.getString(KEY, null))) {
             records[record.key] = record
             if (record.key != NEW) previews[record.key] = DraftRecords.preview(record)
+        }
+    }
+
+    /** 挂载 Go 共用中枢草稿桥接，并在主线程同步初始草稿簿。 */
+    fun attachHubBridge(bridge: ComposerHubBridge) {
+        hubBridge = bridge
+        bridge.syncDrafts()
+    }
+
+    /** 卸载 Go 共用中枢草稿桥接并回退旧本地路径。 */
+    fun detachHubBridge() {
+        hubBridge = null
+    }
+
+    /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引（启动与崩溃恢复时在主线程调用）。 */
+    internal fun applyHubDrafts(list: List<DraftRecord>, hubPreviews: Map<String, String>) {
+        val kept = DraftRecords.fit(list)
+        records.clear()
+        kept.forEach { records[it.key] = it }
+        applyHubPreviews(hubPreviews)
+    }
+
+    /** 用 `zeta-hub` 返回的草稿预览表全量刷新侧栏预览（主线程调用）。 */
+    internal fun applyHubPreviews(hubPreviews: Map<String, String>) {
+        (previews.keys - hubPreviews.keys).forEach(previews::remove)
+        for ((key, line) in hubPreviews) {
+            if (previews[key] != line) previews[key] = line
+        }
+    }
+
+    /** 将 `zeta-hub` `state.sessions` 推来的草稿预览增量合并到侧栏预览（主线程调用）。 */
+    internal fun applyHubSessionPreviews(sessionPreviews: Map<String, String>) {
+        for ((id, line) in sessionPreviews) {
+            if (line.isEmpty()) previews.remove(id)
+            else if (previews[id] != line) previews[id] = line
         }
     }
 
@@ -163,7 +202,9 @@ class ComposerDrafts(
             if (id == null) {
                 // 刚发出第一条、会话号还没来：先放在内存里，存着的新对话那份已经去掉
                 unsaved[owner.key] = draft
-                return write()
+                val bridge = hubBridge
+                if (bridge != null) bridge.saveDraft(NEW, null, emptyMap()) else write()
+                return
             }
             live[id] = draft
             return store(id, draft, force = true)
@@ -175,8 +216,9 @@ class ComposerDrafts(
     /** 对话的会话号变了（新对话拿到会话号、/clear 换了新会话）：草稿跟着改记。 */
     fun rekey(conversation: Conversation, from: String, to: String) {
         if (from == to) return
+        val wasFresh = fresh != null && freshOwner === conversation
         val draft =
-            if (fresh != null && freshOwner === conversation) {
+            if (wasFresh) {
                 fresh.also {
                     fresh = null
                     freshOwner = null
@@ -186,6 +228,12 @@ class ComposerDrafts(
                 live.remove(from)?.also { drop(from) } ?: unsaved.remove(from)
             } ?: return
         live[to] = draft
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.rekeyDraft(if (wasFresh) NEW else from, to)
+            store(to, draft, force = true)
+            return
+        }
         store(to, draft, force = true)
     }
 
@@ -195,6 +243,11 @@ class ComposerDrafts(
         for (id in sessionIds) {
             live.remove(id)
             changed = drop(id) || changed
+        }
+        val bridge = hubBridge
+        if (bridge != null) {
+            if (sessionIds.isNotEmpty()) bridge.forgetDrafts(sessionIds)
+            return
         }
         if (changed) write()
     }
@@ -212,7 +265,17 @@ class ComposerDrafts(
         } else {
             records[key] = record
         }
-        write(draft.attachments.associate { it.id to it.base64 })
+        val images = draft.attachments.associate { it.id to it.base64 }
+        val bridge = hubBridge
+        if (bridge != null) {
+            val kept = DraftRecords.fit(records.values.toList())
+            records.clear()
+            kept.forEach { records[it.key] = it }
+            updatePreviews(kept)
+            bridge.saveDraft(key, record, images)
+            return
+        }
+        write(images)
     }
 
     /** 按上限裁好、写进 [PREFS]；图片文件补上新的、删掉不再用的。[images] 是刚存的那份草稿里的图片内容（id → base64）。 */
@@ -258,13 +321,11 @@ class ComposerDrafts(
         val copied = record.files.map { it.entry }.filterNot(AttachedPaths::isReference)
         if (record.images.isEmpty() && copied.isEmpty()) return draft
         scope.launch {
+            val bridge = hubBridge
             val images =
                 withContext(disk) {
                     record.images.mapNotNull { image ->
-                        val bytes =
-                            imageName(image.id)?.let {
-                                runCatching { File(imageDir, it).readBytes() }.getOrNull()
-                            }
+                        val bytes = loadRestoredImageBytes(bridge, image.id)
                         bytes?.let { Attachments.restore(image.id, image.mediaType, it) }
                     }
                 }
@@ -272,29 +333,39 @@ class ComposerDrafts(
                 0,
                 images.filter { image -> draft.attachments.none { it.id == image.id } },
             )
-            val shell = shellFor(backend)
-            val missing =
-                if (shell == null || copied.isEmpty()) emptySet()
-                else
-                    withContext(Dispatchers.IO) {
-                        // 查不成（进不了环境、连不上）时当作都还在
-                        copied
-                            .zip(
-                                PathCheck.checkAll(
-                                    shell,
-                                    copied.map(AttachedPaths::path),
-                                    hostKey = null,
-                                ),
-                            )
-                            .filter { it.second == PathKind.Missing }
-                            .map { it.first }
-                            .toSet()
-                    }
+            val missing = findMissingUploadedFiles(bridge, backend, copied)
             if (missing.isNotEmpty()) draft.uploads.removeAll { it.path in missing }
             // 读不出来的图片、已经不在的文件，存着的那份也去掉；读取完成前存过一次的，把图片补回去
             save(draft)
         }
         return draft
+    }
+
+    private fun loadRestoredImageBytes(bridge: ComposerHubBridge?, id: String): ByteArray? {
+        val clean = imageName(id) ?: return null
+        if (bridge != null) return bridge.readDraftImage(clean)
+        return runCatching { File(imageDir, clean).readBytes() }.getOrNull()
+    }
+
+    private suspend fun findMissingUploadedFiles(
+        bridge: ComposerHubBridge?,
+        backend: String,
+        copied: List<String>,
+    ): Set<String> {
+        if (copied.isEmpty()) return emptySet()
+        val kinds =
+            if (bridge != null) {
+                withContext(Dispatchers.IO) {
+                    bridge.checkPaths(backend, copied.map(AttachedPaths::path))
+                }
+            } else {
+                val shell = shellFor(backend) ?: return emptySet()
+                withContext(Dispatchers.IO) {
+                    PathCheck.checkAll(shell, copied.map(AttachedPaths::path), hostKey = null)
+                }
+            }
+        // 查不成（进不了环境、连不上）时当作都还在
+        return copied.zip(kinds).filter { it.second == PathKind.Missing }.map { it.first }.toSet()
     }
 
     companion object {

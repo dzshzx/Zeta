@@ -15,6 +15,7 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
+import com.dzshzx.zeta.core.hub.HubComposerBridge
 import com.dzshzx.zeta.core.hub.HubConfigBridge
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
@@ -88,16 +89,38 @@ class AndroidHubPlatform(
     @Volatile private var conversationBridge: HubConversationBridge? = null
     @Volatile private var accountsBridge: HubAccountsBridge? = null
     @Volatile private var configBridge: HubConfigBridge? = null
+    @Volatile private var composerBridge: HubComposerBridge? = null
 
     override val prompts: PromptList =
         object : PromptList {
             override val observed: List<SavedPrompt>
-                get() = PromptStore.observed
+                get() = composerBridge?.observedPrompts ?: PromptStore.observed
 
-            override fun load(): List<SavedPrompt> = PromptStore.load(app)
+            override fun load(): List<SavedPrompt> =
+                composerBridge?.loadPrompts() ?: PromptStore.load(app)
 
-            override fun update(change: (List<SavedPrompt>) -> List<SavedPrompt>) =
-                PromptStore.update(app, change)
+            override fun update(
+                change: (List<SavedPrompt>) -> List<SavedPrompt>,
+            ): List<SavedPrompt> {
+                val bridge = composerBridge ?: return PromptStore.update(app, change)
+                return bridge.replacePrompts(change(bridge.loadPrompts()))
+            }
+
+            override fun add(
+                name: String,
+                text: String,
+                dedupe: Boolean,
+            ): Result<List<SavedPrompt>> =
+                composerBridge?.addPrompt(name, text, dedupe) ?: super.add(name, text, dedupe)
+
+            override fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> =
+                composerBridge?.updatePrompt(id, name, text) ?: super.edit(id, name, text)
+
+            override fun remove(id: String): List<SavedPrompt> =
+                composerBridge?.removePrompt(id) ?: super.remove(id)
+
+            override fun move(id: String, delta: Int): List<SavedPrompt> =
+                composerBridge?.movePrompt(id, delta) ?: super.move(id, delta)
         }
 
     override fun attach(hub: ConversationHub) {
@@ -149,6 +172,7 @@ class AndroidHubPlatform(
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
         ensureSettingsMigrated()
         ensurePinsMigrated()
+        ensureDraftsMigrated()
         ZetaHubClient(
                 ownKey = keyFactory,
                 keyStore = keyStore,
@@ -160,6 +184,7 @@ class AndroidHubPlatform(
                 conversationBridge?.bindClient(client)
                 accountsBridge?.bindClient(client)
                 configBridge?.bindClient(client)
+                composerBridge?.bindClient(client)
             }
     }
 
@@ -175,6 +200,17 @@ class AndroidHubPlatform(
     fun ensurePinsMigrated(): HubMigration.Result =
         HubMigration.migratePins(prefs(Settings.FILE), hubDir)
 
+    /**
+     * 确保旧 `zeta_drafts` 与 `files/drafts` 中的输入草稿已幂等迁移到 [hubDir]/zeta_drafts.json 与 [hubDir]/drafts/。
+     */
+    fun ensureDraftsMigrated(): HubMigration.Result =
+        HubMigration.migrateDrafts(
+            prefs = prefs(Settings.FILE),
+            draftPrefs = prefs(ComposerDrafts.PREFS),
+            oldImageDir = File(app.filesDir, HubMigration.DRAFTS_IMAGE_DIR),
+            hubDir = hubDir,
+        )
+
     private fun hubBinaryAvailable(): Boolean = runCatching {
         hubProgram().isFile
     }
@@ -188,15 +224,26 @@ class AndroidHubPlatform(
         accountsBridge = acctBridge
         val cfgBridge = HubConfigBridge(hub) { zetaHub }
         configBridge = cfgBridge
+        val compBridge =
+            HubComposerBridge(
+                drafts = hub.drafts,
+                tempUploadDir = File(app.cacheDir, "hub-uploads"),
+                legacyPromptLoader = { PromptStore.load(app) },
+            ) {
+                zetaHub
+            }
+        composerBridge = compBridge
         if (zetaHubLazy.isInitialized()) {
             val client = zetaHubLazy.value
             bridge.bindClient(client)
             acctBridge.bindClient(client)
             cfgBridge.bindClient(client)
+            compBridge.bindClient(client)
         }
         hub.sessionList.attachHubBridge(bridge)
         hub.attachAccountsBridge(acctBridge)
         hub.attachConfigBridge(cfgBridge)
+        hub.attachComposerBridge(compBridge)
     }
 
     private fun activateConversationBridgeIfAvailable() {
@@ -281,29 +328,44 @@ class AndroidHubPlatform(
         conversationBridge?.flush(timeoutMs)
         accountsBridge?.flush(timeoutMs)
         configBridge?.flush(timeoutMs)
+        composerBridge?.flush(timeoutMs)
     }
 
     /** 优雅关闭已创建的 `zeta-hub` 子进程与中枢桥接；尚未创建时不做任何操作。 */
     fun shutdownHub() {
-        conversationBridge?.let {
-            conversationBridge = null
-            if (::hub.isInitialized) hub.detachConversationBridge() else it.close()
-        }
-        sessionBridge?.let {
-            sessionBridge = null
-            if (::hub.isInitialized) hub.sessionList.detachHubBridge() else it.close()
-        }
-        accountsBridge?.let {
-            accountsBridge = null
-            if (::hub.isInitialized) hub.detachAccountsBridge() else it.close()
-        }
-        configBridge?.let {
-            configBridge = null
-            if (::hub.isInitialized) hub.detachConfigBridge() else it.close()
-        }
+        val attached = ::hub.isInitialized
+        detachAllBridges(attached)
         if (zetaHubLazy.isInitialized()) {
             zetaHubLazy.value.shutdown()
         }
+    }
+
+    private fun detachAllBridges(attached: Boolean) {
+        composerBridge
+            ?.also { composerBridge = null }
+            ?.let {
+                if (attached) hub.detachComposerBridge() else it.close()
+            }
+        conversationBridge
+            ?.also { conversationBridge = null }
+            ?.let {
+                if (attached) hub.detachConversationBridge() else it.close()
+            }
+        sessionBridge
+            ?.also { sessionBridge = null }
+            ?.let {
+                if (attached) hub.sessionList.detachHubBridge() else it.close()
+            }
+        accountsBridge
+            ?.also { accountsBridge = null }
+            ?.let {
+                if (attached) hub.detachAccountsBridge() else it.close()
+            }
+        configBridge
+            ?.also { configBridge = null }
+            ?.let {
+                if (attached) hub.detachConfigBridge() else it.close()
+            }
     }
 
     override fun onLocalEnvironmentReady() {
@@ -354,6 +416,7 @@ class AndroidHubPlatform(
     private fun buildHubInitConfig(): HubInitConfig {
         ensureSettingsMigrated()
         ensurePinsMigrated()
+        ensureDraftsMigrated()
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
             conversationBridge?.currentPhoneConfig()
@@ -402,6 +465,7 @@ class AndroidHubPlatform(
     override fun started() {
         ensureSettingsMigrated()
         ensurePinsMigrated()
+        ensureDraftsMigrated()
         activateSessionBridgeIfAvailable()
         activateConversationBridgeIfAvailable()
         app.registerActivityLifecycleCallbacks(
