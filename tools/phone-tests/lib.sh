@@ -103,13 +103,16 @@ wait_text() {
   return 1
 }
 
-# 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份。
+# 这次对话的托管日志放进 log：起的是假 Claude（init 里有 fake_claude）的、最新的那份；已经答过一轮的优先。
+# 中枢查模型清单时会另起一个不发消息的假 Claude（hub/models.go 的 ModelsFor，等不到清单要一分钟才收），它只比对话早起，
+# 所以对话答出第一轮之前选中的可能是它，wait_result 在那之前每次都重新找。
 # NEWER 设成手机上的一个文件时，只看比它新的（先 android "touch <文件>"，别的测试留下的假 Claude 日志就不算）。还没有时 log 是空的。
 NEWER=''
 log=''
 find_log() {
   log=$(android "set -- \$(find $HOSTS -mindepth 2 -maxdepth 2 -name out.jsonl ${NEWER:+-newer $NEWER} 2>/dev/null); [ \$# -gt 0 ] || exit 0; \
-set -- \$(grep -l '\"fake_claude\":true' \"\$@\"); [ \$# -gt 0 ] || exit 0; ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
+set -- \$(grep -l '\"fake_claude\":true' \"\$@\"); [ \$# -gt 0 ] || exit 0; \
+answered=\$(grep -l '\"type\":\"result\"' \"\$@\"); [ -z \"\$answered\" ] || set -- \$answered; ls -t \"\$@\" | head -n 1" | tr -d '\r' || true)
 }
 
 # wait_result <第几轮> <最多等几秒>：等到日志里有第 n 个 result（一轮结束），放进 RESULT。
@@ -118,7 +121,7 @@ RESULT=''
 wait_result() {
   local n=$1 seconds=$2 count=0 i
   for ((i = 0; i < seconds * 2; i++)); do
-    [[ -n $log ]] || find_log
+    ((${count:-0} > 0)) || find_log
     [[ -n $log ]] && count=$(android "grep -c '\"type\":\"result\"' $log" || true)
     if ((${count:-0} >= n)); then
       RESULT=$(android "grep '\"type\":\"result\"' $log | sed -n '${n}p'")
