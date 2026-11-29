@@ -212,9 +212,7 @@ Release 的说明写明版本、versionCode、`source_commit` 和签名证书，
 
 ## 应用内更新
 
-正式版自己检查、下载和安装新版本，代码在 `app/src/main/kotlin/com/dzshzx/zeta/core/update/`，界面在
-`ui/settings/UpdateScreens.kt`；读清单（`UpdateManifest`）和下载（`UpdateHttp`）在
-`shared/src/commonMain/kotlin/com/dzshzx/zeta/core/update/`。桌面版的见本节末尾。
+正式版自己检查、下载和安装新版本，代码在 `app/src/main/kotlin/com/dzshzx/zeta/core/update/`（含读清单 `UpdateManifest` 与下载 `UpdateHttp`），界面在 `ui/settings/UpdateScreens.kt`。桌面版的见本节末尾。
 
 - **谁查**：只有正式发版证书签的包查。构建时把 `release/signing-certs.txt` 的最后一行写进
   `BuildConfig.RELEASE_CERT_SHA256`，本包现在的签名证书就是它才查；测试版、debug 包和别人自己编的包不查，

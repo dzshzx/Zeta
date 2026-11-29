@@ -203,8 +203,8 @@ class SettingsKeysTest {
     @Test
     fun everyWriterOfTheSettingsFileIsExercised() {
         val sources =
-            listOf(File("src/main/kotlin"), File("../shared/src/commonMain/kotlin"))
-                .flatMap { it.walk() }
+            File("src/main/kotlin")
+                .walk()
                 .filter { it.isFile && it.extension == "kt" }
                 .associate { it.name to it.readText() }
         val opener = Regex("(getSharedPreferences|SharedPrefStore)\\((\\w+, )?(\\w+\\.)?FILE\\b")

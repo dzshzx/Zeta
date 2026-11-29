@@ -25,28 +25,28 @@ Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局
 
 文件：
 
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathParser.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/SmoothTextReveal.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownRestoreState.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/TexMathDelimiters.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneState.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneMotion.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/ChatMarkdown.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownContent.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownDocumentBuilder.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownInline.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathLayoutCache.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MathDisplay.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownModel.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownStyle.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/StaticMarkdownDocumentCache.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/StreamingGfmParser.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownState.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownStateCache.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/ConversationSidePaneScaffold.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/layout/AdaptivePageLayout.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/MonoFont.kt`
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/miuix/Dialogs.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathParser.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/SmoothTextReveal.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownRestoreState.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/TexMathDelimiters.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneState.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationPaneMotion.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/ChatMarkdown.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownContent.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownDocumentBuilder.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownInline.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathLayoutCache.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MathDisplay.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownModel.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownStyle.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StaticMarkdownDocumentCache.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingGfmParser.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownState.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/StreamingMarkdownStateCache.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/ConversationSidePaneScaffold.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/layout/AdaptivePageLayout.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/MonoFont.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/Dialogs.kt`
 - `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/MarkdownMathContent.kt`
 - `app/src/main/kotlin/com/dzshzx/zeta/ui/markdown/RaTeXMath.kt`
 - `app/src/main/kotlin/com/dzshzx/zeta/assistant/AssistantPanel.kt`
@@ -69,7 +69,7 @@ Zeta 的 Markdown 渲染（ui/markdown）、侧栏骨架、自适应页面布局
 
 文件：
 
-- `shared/src/commonMain/kotlin/com/dzshzx/zeta/ui/components/miuix/LongPressMenu.kt`
+- `app/src/main/kotlin/com/dzshzx/zeta/ui/components/miuix/LongPressMenu.kt`
 
 ### JetBrains Mono NL
 
@@ -259,22 +259,25 @@ Go 团队维护的加密库，zeta-ssh 用它的 SSH 客户端直连远程主机
 | Lifecycle Kotlin Extensions | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-ktx`<br>`androidx.lifecycle:lifecycle-runtime-ktx-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle LiveData Core | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-livedata-core` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle Process | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-process` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle Runtime | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime`<br>`androidx.lifecycle:lifecycle-runtime-android`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle Runtime Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-compose`<br>`androidx.lifecycle:lifecycle-runtime-compose-android`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose`<br>`org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle Runtime | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime`<br>`androidx.lifecycle:lifecycle-runtime-android` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle Runtime | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime` | https://github.com/JetBrains/compose-jb |
+| Lifecycle Runtime Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-runtime-compose`<br>`androidx.lifecycle:lifecycle-runtime-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle Runtime Compose | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-runtime-compose` | https://github.com/JetBrains/compose-jb |
 | Lifecycle ViewModel | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel`<br>`androidx.lifecycle:lifecycle-viewmodel-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel Compose | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-compose`<br>`androidx.lifecycle:lifecycle-viewmodel-compose-android` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel Kotlin Extensions | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-ktx` | https://cs.android.com/androidx/platform/frameworks/support |
 | Lifecycle ViewModel with SavedState | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-viewmodel-savedstate`<br>`androidx.lifecycle:lifecycle-viewmodel-savedstate-android` | https://cs.android.com/androidx/platform/frameworks/support |
-| Lifecycle-Common | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-common`<br>`androidx.lifecycle:lifecycle-common-jvm`<br>`org.jetbrains.androidx.lifecycle:lifecycle-common`<br>`org.jetbrains.androidx.lifecycle:lifecycle-common-jvm` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle-Common | 2.11.0 | Apache-2.0 | `androidx.lifecycle:lifecycle-common`<br>`androidx.lifecycle:lifecycle-common-jvm` | https://cs.android.com/androidx/platform/frameworks/support |
+| Lifecycle-Common | 2.9.6 | Apache-2.0 | `org.jetbrains.androidx.lifecycle:lifecycle-common` | https://github.com/JetBrains/compose-jb |
 | markdown | 0.7.18 | Apache-2.0 | `org.jetbrains:markdown`<br>`org.jetbrains:markdown-jvm` | https://github.com/JetBrains/markdown |
 | MaterialKolor | 6.0.0 | Apache-2.0 OR MIT | `com.materialkolor:material-color-utilities`<br>`com.materialkolor:material-color-utilities-android` | https://github.com/jordond/materialkolor |
 | miuix-blur | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-blur`<br>`top.yukonga.miuix.kmp:miuix-blur-android` | https://github.com/compose-miuix-ui/miuix |
 | miuix-core | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-core`<br>`top.yukonga.miuix.kmp:miuix-core-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-glass | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass`<br>`top.yukonga.miuix.kmp:miuix-glass-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-glass-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-icons`<br>`top.yukonga.miuix.kmp:miuix-glass-icons-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-icons`<br>`top.yukonga.miuix.kmp:miuix-icons-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-glass | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-glass-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-glass-icons-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-icons | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-icons-android` | https://github.com/compose-miuix-ui/miuix |
 | miuix-material | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-material`<br>`top.yukonga.miuix.kmp:miuix-material-android` | https://github.com/compose-miuix-ui/miuix |
-| miuix-preference | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-preference`<br>`top.yukonga.miuix.kmp:miuix-preference-android` | https://github.com/compose-miuix-ui/miuix |
+| miuix-preference | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-preference-android` | https://github.com/compose-miuix-ui/miuix |
 | miuix-squircle | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-squircle`<br>`top.yukonga.miuix.kmp:miuix-squircle-android` | https://github.com/compose-miuix-ui/miuix |
 | miuix-ui | 0.9.5-rc01 | Apache-2.0 | `top.yukonga.miuix.kmp:miuix-ui`<br>`top.yukonga.miuix.kmp:miuix-ui-android` | https://github.com/compose-miuix-ui/miuix |
 | Navigation Event | 1.2.0 | Apache-2.0 | `androidx.navigationevent:navigationevent`<br>`androidx.navigationevent:navigationevent-android` | https://cs.android.com/androidx/platform/frameworks/support |

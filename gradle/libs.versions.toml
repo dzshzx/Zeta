@@ -1,6 +1,6 @@
 [versions]
 agp = "9.5.2"
-# app 和 shared 共用的 Android SDK 版本。编译用 37.2：Miuix 要求依赖它的模块至少照 37.2 编译。
+# Android SDK 版本。编译用 37.2：Miuix 要求依赖它的模块至少照 37.2 编译。
 android-compileSdk = "37"
 android-compileSdkMinor = "2"
 android-minSdk = "35"
@@ -20,8 +20,6 @@ healthConnect = "1.1.0"
 libxposedApi = "102.0.0"
 # 只在测试里用：测试里的 SSH 服务器（Apache MINA SSHD）靠它认 Ed25519 密钥
 bouncycastle = "1.87"
-# shared/ 模块用的 Compose Multiplatform；在 Android 上映射到 androidx 的 Compose，版本跟 Miuix 用的一致
-compose-multiplatform = "1.13.0-rc01"
 junit = "4.13.2"
 # 测试里的 SSH 服务器：在 JVM 里起一个，直连的远程主机连它
 apache-sshd = "2.20.1"
@@ -47,16 +45,6 @@ miuix-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-icons-android", v
 miuix-blur = { group = "top.yukonga.miuix.kmp", name = "miuix-blur-android", version.ref = "miuix" }
 miuix-glass = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-android", version.ref = "miuix" }
 miuix-glass-icons = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-icons-android", version.ref = "miuix" }
-# shared/ 模块按 Gradle 元数据取 Android 的变体
-miuix-ui-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-ui", version.ref = "miuix" }
-miuix-preference-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-preference", version.ref = "miuix" }
-miuix-icons-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-icons", version.ref = "miuix" }
-miuix-blur-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-blur", version.ref = "miuix" }
-miuix-glass-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-glass", version.ref = "miuix" }
-miuix-glass-icons-kmp = { group = "top.yukonga.miuix.kmp", name = "miuix-glass-icons", version.ref = "miuix" }
-compose-mp-runtime = { group = "org.jetbrains.compose.runtime", name = "runtime", version.ref = "compose-multiplatform" }
-compose-mp-foundation = { group = "org.jetbrains.compose.foundation", name = "foundation", version.ref = "compose-multiplatform" }
-kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinx-coroutines" }
 activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
 androidx-lifecycle-runtime-compose = { group = "androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "androidx-lifecycle" }
@@ -79,13 +67,7 @@ androidx-test-core = { group = "androidx.test", name = "core", version.ref = "an
 icu4j = { group = "com.ibm.icu", name = "icu4j", version.ref = "icu4j" }
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposedApi" }
 
-# Compose Multiplatform 带进来的多平台版生命周期（JetBrains 发布）：在 Android 上映射到 androidx 的那份，直接写上是为了把它对齐到 androidx-lifecycle 的版本
-jetbrains-lifecycle-runtime-compose = { group = "org.jetbrains.androidx.lifecycle", name = "lifecycle-runtime-compose", version.ref = "androidx-lifecycle" }
-
 [plugins]
-kotlin-multiplatform = { id = "org.jetbrains.kotlin.multiplatform", version.ref = "kotlin" }
-android-kmp-library = { id = "com.android.kotlin.multiplatform.library", version.ref = "agp" }
-compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "compose-multiplatform" }
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

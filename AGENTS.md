@@ -21,7 +21,7 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 - `helper/`（Go）：Linux 端守护与工具 `zeta-helper`（`serve` 核心、`agy-bridge`、`claudecfg`、`agystore`、`agyacct` 及托管脚本 `helper/host/zeta_host.sh`）。详见 `docs/core.md`。
 - `client/`（Go）：客户端共用的 SSH、hostlink、草稿及 Android 直连程序 `zeta-ssh`。
 - `hub/`（Go）：Windows 与 iOS 共用中枢；改动 `hub/` 或 `windows/` 前先执行 `hub/scripts/assets.sh` 生成内嵌资源。
-- `app/` 与 `shared/`（Kotlin）：Android 端（`shared/` 随 Go 核心迁移逐步移除）；数字助理与 LSPosed 模块见 `docs/assistant.md`。通过 `META-INF/services` 登记的实现类必须在 `app/proguard-rules.pro` 中保留。
+- `app/`（Kotlin）：Android 端；数字助理与 LSPosed 模块见 `docs/assistant.md`。通过 `META-INF/services` 登记的实现类必须在 `app/proguard-rules.pro` 中保留。
 - `windows/`（Go + mygo）：在 Linux 上开发与测试，详见 `docs/desktop.md`。
 - `ios/`（Swift）：仅在 GitHub macOS CI（`ios-ci.yml`）编译测试；打 ipa 的 `ios-build.yml` 须等维护者通知后触发。本机仅运行 SwiftLint，汇报时须注明编译结果以 iOS CI 为准。
 

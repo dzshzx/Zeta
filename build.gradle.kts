@@ -13,9 +13,6 @@ plugins {
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.kotlin.compose) apply false
     alias(libs.plugins.kotlin.serialization) apply false
-    alias(libs.plugins.kotlin.multiplatform) apply false
-    alias(libs.plugins.android.kmp.library) apply false
-    alias(libs.plugins.compose.multiplatform) apply false
 }
 
 // 命令 args 的标准输出（去掉首尾空白）；退出码不为 0 或没有输出时是 null。

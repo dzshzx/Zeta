@@ -84,7 +84,7 @@ internal object ThirdParty {
         val url: String? = null,
     )
 
-    /** 从 Eta 拷来改写的文件（相对仓根），在 shared/ 或 app/ 里。主题、状态色和别的界面是照 Eta 的设计重写的，不在这里。 */
+    /** 从 Eta 拷来改写的文件（相对仓根）。主题、状态色和别的界面是照 Eta 的设计重写的，不在这里。 */
     val ETA_FILES: List<String> =
         listOf(
                 "ui/markdown/MarkdownMathParser.kt",
@@ -109,23 +109,19 @@ internal object ThirdParty {
                 "ui/layout/AdaptivePageLayout.kt",
                 "ui/components/MonoFont.kt",
                 "ui/components/miuix/Dialogs.kt",
+                "ui/markdown/MarkdownMathContent.kt",
+                "ui/markdown/RaTeXMath.kt",
+                "assistant/AssistantPanel.kt",
+                "assistant/AssistantSurface.kt",
+                "assistant/AssistantComposer.kt",
+                "assistant/AssistantSuggestionRow.kt",
+                "assistant/AssistantEdgeGlow.kt",
+                "assistant/AssistantReply.kt",
+                "ui/settings/ScheduleScreen.kt",
             )
-            .map { SHARED_SOURCES + it } +
-            listOf(
-                    "ui/markdown/MarkdownMathContent.kt",
-                    "ui/markdown/RaTeXMath.kt",
-                    "assistant/AssistantPanel.kt",
-                    "assistant/AssistantSurface.kt",
-                    "assistant/AssistantComposer.kt",
-                    "assistant/AssistantSuggestionRow.kt",
-                    "assistant/AssistantEdgeGlow.kt",
-                    "assistant/AssistantReply.kt",
-                    "ui/settings/ScheduleScreen.kt",
-                )
-                .map { APP_SOURCES + it }
+            .map { APP_SOURCES + it }
 
-    /** 两个模块的 Kotlin 源码目录（相对仓根）。 */
-    const val SHARED_SOURCES = "shared/src/commonMain/kotlin/com/dzshzx/zeta/"
+    /** Kotlin 源码目录（相对仓根）。 */
     const val APP_SOURCES = "app/src/main/kotlin/com/dzshzx/zeta/"
 
     /**
@@ -283,7 +279,7 @@ internal object ThirdParty {
                     url = "https://github.com/suqi8/coui",
                     copyright = listOf("Copyright 2026, compose-coui-ui contributors"),
                     note = Strings.thirdPartyCouiNote(),
-                    files = listOf(SHARED_SOURCES + "ui/components/miuix/LongPressMenu.kt"),
+                    files = listOf(APP_SOURCES + "ui/components/miuix/LongPressMenu.kt"),
                 ),
                 Component(
                     name = "JetBrains Mono NL",

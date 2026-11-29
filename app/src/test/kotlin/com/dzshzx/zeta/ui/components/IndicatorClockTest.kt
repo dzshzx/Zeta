@@ -43,8 +43,7 @@ class IndicatorClockTest {
         assertEquals(
             "一直循环的提示动画改用 ui/components 的 rememberIndicatorClock",
             emptyList<String>(),
-            sourcesMatching("src/main/kotlin", pattern) +
-                sourcesMatching("../shared/src", pattern, except = setOf("IndicatorClock.kt")),
+            sourcesMatching("src/main/kotlin", pattern, except = setOf("IndicatorClock.kt")),
         )
     }
 }

@@ -1,5 +1,8 @@
 package com.dzshzx.zeta.ui.chat
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
@@ -97,4 +100,6 @@ private fun TrackIme(connection: SwipeKeyboard) {
 }
 
 /** 屏幕上的输入法开着。 */
-@Composable expect fun imeVisible(): Boolean
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun imeVisible(): Boolean = WindowInsets.isImeVisible

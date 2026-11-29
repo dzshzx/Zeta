@@ -1,7 +1,7 @@
 // Command ktlocales 生成手机版的 Kotlin 取字代码（docs/i18n.md）：读 ARB 格式的文字表，每个键一个带类型的函数，
 // 参数按 @键 的 placeholders 声明的类型（没声明的照 mygo 推断：复数、number 是 int，date、time 是 DateTime，别的是 String）。
-// 两份文字表：核心的 helper/locales 生成 CoreStrings，手机版的 app/src/main/locales 生成 Strings，都写进 shared 的
-// com.dzshzx.zeta.i18n（手机版的界面有一半在 shared 里）。生成的文件和文字表一起提交；检查（scripts/check.sh）重新生成一次，
+// 两份文字表：核心的 helper/locales 生成 CoreStrings，手机版的 app/src/main/locales 生成 Strings，都写进 app 的
+// com.dzshzx.zeta.i18n。生成的文件和文字表一起提交；检查（scripts/check.sh）重新生成一次，
 // 和提交的对不上就失败。
 //
 // 用法：在 helper/ 下 go run ./cmd/ktlocales [-root 仓根]。
@@ -37,7 +37,7 @@ type catalog struct {
 }
 
 // outDir 是生成的 Kotlin 文件放的目录，相对仓根；文件名是 <对象名>.gen.kt。
-const outDir = "shared/src/commonMain/kotlin/com/dzshzx/zeta/i18n"
+const outDir = "app/src/main/kotlin/com/dzshzx/zeta/i18n"
 
 var catalogs = []catalog{
 	{
