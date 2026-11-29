@@ -375,14 +375,14 @@ class HubMigrationTest {
                 )
                 .also(platforms::add)
         val hub = ConversationHub(platform)
-        assertTrue(
-            "平台启动后应已自动迁移",
-            app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
-                .getBoolean(HubMigration.KEY_MIGRATED_SETTINGS, false),
-        )
 
         // 启动真实 zeta-hub，随后通过 Settings / ConversationHub 改设置和设备清单
         val client = platform.zetaHub
+        assertTrue(
+            "创建中枢客户端前应已自动迁移",
+            app.getSharedPreferences(Settings.FILE, Context.MODE_PRIVATE)
+                .getBoolean(HubMigration.KEY_MIGRATED_SETTINGS, false),
+        )
         assertTrue(client.start() > 0L)
 
         val remote =
@@ -413,7 +413,7 @@ class HubMigrationTest {
         assertEquals("created", state["side"]!!.jsonObject.str("sort"))
         assertTrue(client.call("prefs").jsonObject.flag("auto_load_remote_images"))
 
-        // 模拟导入备份恢复设置（含置顶会话）：应同步更新运行中的 zeta-hub 与磁盘 hubDir/zeta.json
+        // 模拟导入备份恢复设置（含置顶会话）：推给运行中的 zeta-hub，由它存进 hubDir/zeta.json
         assertTrue(
             restoreBackup(
                 app,

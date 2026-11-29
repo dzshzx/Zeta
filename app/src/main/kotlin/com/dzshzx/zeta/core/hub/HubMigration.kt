@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.PrefStore
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSort
-import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import java.io.File
@@ -18,7 +17,6 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
@@ -141,10 +139,11 @@ object HubJsonStore {
 }
 
 /**
- * Android 端用户数据迁往共用中枢（`hubDir/zeta.json`）与过渡期双向同步。
+ * Android 端用户数据一次性迁往共用中枢的存盘文件（`hubDir/zeta.json`、`hubDir/zeta_drafts.json` 与 `hubDir/drafts/`）。
  *
- * 严格遵循「读旧 → 原子写新 → 回读逐项核对一致 → 写完成标记」，并保留旧 `zeta.xml` 数据不删； 任何写入失败或核对不一致均绝不写
- * [KEY_MIGRATED_SETTINGS]，通过 [DiagLog.warn] 记录原因。
+ * 只能在 `zeta-hub` 拉起之前调用：中枢拉起后把这些文件读进内存、整份存盘，之后再写会被它覆盖（运行期的改动经 [HubSettingsSync] 推给它）。 严格遵循「读旧 →
+ * 原子写新 → 回读逐项核对一致 → 写完成标记」，并保留旧 `zeta.xml` 数据不删；任何写入失败或核对不一致均绝不写完成标记，通过 [DiagLog.warn]
+ * 记录原因，旧数据还在，修好后下次拉起中枢前重跑。
  */
 object HubMigration {
     /** 设备清单与归属共用中枢的设置迁移完成标记（存在 `zeta.xml`）。 */
@@ -183,11 +182,8 @@ object HubMigration {
             "autoTitle",
         )
 
-    /** 需要在运行期及备份恢复后同步至共用中枢的 `zeta.xml` 键集合（含置顶会话）。 */
+    /** 改动后（含备份导入）要经 [HubSettingsSync] 推给 `zeta-hub` 的 `zeta.xml` 键集合（含置顶会话）。 */
     val HUB_SYNC_PREF_KEYS: Set<String> = HUB_OWNED_PREF_KEYS + KEY_PINNED_SESSIONS
-
-    private val CLAUDE_PREF_KEYS: Set<String> =
-        setOf("remoteClaude", "autoCompact", "autoCompactPercent", "autoTitle")
 
     private const val KEY_HUB_SESSION_SORT = "desktopSessionSort"
     private const val HUB_SORT_MANUAL = "manual"
@@ -456,41 +452,6 @@ object HubMigration {
     internal fun normalizePins(pins: Collection<String>): List<String> =
         pins.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
 
-    /** 将最新置顶会话集合直接落盘至 [hubDir]/zeta.json（用于备份导入且 `zeta-hub` 未运行时）。 */
-    fun syncPinsToDisk(pins: Collection<String>, hubDir: File): Boolean =
-        synchronized(diskLock) {
-            runCatching {
-                val file = HubJsonStore.fileIn(hubDir)
-                val current = HubJsonStore.readEntries(file)
-                current[KEY_PINNED_SESSIONS] = HubJsonEntry.stringSet(normalizePins(pins))
-                HubJsonStore.writeAtomic(file, current)
-            }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "同步置顶会话到 hub/zeta.json 失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                }
-                .isSuccess
-        }
-
-    /** 将最新置顶会话集合经 `settings.sync` 同步给正在运行的 `zeta-hub`（由中枢更新内存并原子落盘）。 */
-    fun syncPinsToRunningHub(client: ZetaHubClient, pins: Collection<String>): Boolean =
-        runCatching {
-            val items = normalizePins(pins)
-            val params = buildJsonObject {
-                put("pinned_sessions", buildJsonArray { items.forEach { add(JsonPrimitive(it)) } })
-            }
-            client.call("settings.sync", params)
-        }
-        .onFailure { err ->
-            DiagLog.warn(
-                DiagTopic.App,
-                "同步置顶会话到运行中的 zeta-hub 失败：${err.message ?: err.javaClass.simpleName}",
-            )
-        }
-        .isSuccess
-
     private fun fail(reason: String, err: Throwable? = null): Result.Failed {
         val detail =
             if (err == null) reason else "$reason: ${err.message ?: err.javaClass.simpleName}"
@@ -610,153 +571,6 @@ object HubMigration {
             normalized.putIfAbsent(key, value)
         }
         return normalized
-    }
-
-    /** 构造与当前 [Settings] 对齐的 `remoteClaude` 集合（含本机 `local/` 前缀项与各远程设备项，排序稳定）。 */
-    internal fun buildRemoteClaudeList(settings: Settings): List<String> {
-        val raw = settings.remoteClaude.map { "${it.key}=${it.value}" }
-        val map = normalizeRemoteClaudePairs(raw)
-        map["${Backends.LOCAL}/autoCompact"] = settings.autoCompact.toString()
-        val pct = settings.autoCompactPercent
-        if (pct != null && pct in 1..100) {
-            map["${Backends.LOCAL}/autoCompactPercent"] = pct.toString()
-        } else {
-            map.remove("${Backends.LOCAL}/autoCompactPercent")
-        }
-        map["${Backends.LOCAL}/autoTitle"] = settings.autoTitle.toString()
-        return map.entries.sortedBy { it.key }.map { "${it.key}=${it.value}" }
-    }
-
-    /** 将 [settings] 中发生变化的 [changedKeys] 增量同步写入 [hubDir]/zeta.json（仅在 `zeta-hub` 未运行时直接写盘）。 */
-    fun syncSettingsToDisk(
-        settings: Settings,
-        hubDir: File,
-        changedKeys: Set<String> = HUB_OWNED_PREF_KEYS,
-    ): Boolean {
-        val relevant = changedKeys.intersect(HUB_OWNED_PREF_KEYS)
-        if (relevant.isEmpty()) return true
-        return synchronized(diskLock) {
-            runCatching {
-                val file = HubJsonStore.fileIn(hubDir)
-                val current = HubJsonStore.readEntries(file)
-                applySettingsToEntries(settings, relevant, current)
-                HubJsonStore.writeAtomic(file, current)
-            }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "同步设置到 hub/zeta.json 失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                }
-                .isSuccess
-        }
-    }
-
-    private fun applySettingsToEntries(
-        settings: Settings,
-        keys: Set<String>,
-        out: MutableMap<String, HubJsonEntry>,
-    ) {
-        if ("remoteHosts" in keys) {
-            out["remoteHosts"] = HubJsonEntry.string(RemoteHosts.encode(settings.remoteHosts))
-        }
-        if ("backend" in keys) out["backend"] = HubJsonEntry.string(settings.backend)
-        if ("paneAll" in keys) out["paneAll"] = HubJsonEntry.bool(settings.paneAll)
-        if ("sessionSort" in keys) {
-            out[KEY_HUB_SESSION_SORT] = HubJsonEntry.string(settings.sessionSort.key)
-        }
-        if ("dark" in keys) {
-            val dark = settings.darkTheme
-            if (dark == null) out.remove("dark") else out["dark"] = HubJsonEntry.bool(dark)
-        }
-        if ("autoLoadRemoteImages" in keys) {
-            out["autoLoadRemoteImages"] = HubJsonEntry.bool(settings.autoLoadRemoteImages)
-        }
-        applyUpdateAndClaudeEntries(settings, keys, out)
-    }
-
-    private fun applyUpdateAndClaudeEntries(
-        settings: Settings,
-        keys: Set<String>,
-        out: MutableMap<String, HubJsonEntry>,
-    ) {
-        if ("autoUpdateCheck" in keys) {
-            out["autoUpdateCheck"] = HubJsonEntry.bool(settings.autoUpdateCheck)
-        }
-        if ("updateCheckedAt" in keys) {
-            out["updateCheckedAt"] = HubJsonEntry.long(settings.updateCheckedAt)
-        }
-        if ("updateNotified" in keys) {
-            out["updateNotified"] = HubJsonEntry.int(settings.updateNotified)
-        }
-        if (keys.any { it in CLAUDE_PREF_KEYS }) {
-            out["remoteClaude"] = HubJsonEntry.stringSet(buildRemoteClaudeList(settings))
-        }
-    }
-
-    /**
-     * 将 [settings] 中发生变化的 [changedKeys] 经 RPC 同步给正在运行的 `zeta-hub`（`devices.sync` /
-     * `settings.sync`）。
-     */
-    fun syncToRunningHub(
-        client: ZetaHubClient,
-        settings: Settings,
-        changedKeys: Set<String> = HUB_OWNED_PREF_KEYS,
-    ): Boolean {
-        val relevant = changedKeys.intersect(HUB_OWNED_PREF_KEYS)
-        if (relevant.isEmpty()) return true
-        return runCatching {
-            if ("remoteHosts" in relevant) {
-                val params = buildJsonObject {
-                    put("hosts", RemoteHosts.encode(settings.remoteHosts))
-                }
-                client.call("devices.sync", params)
-            }
-            val settingsParams = buildSettingsSyncParams(settings, relevant)
-            if (settingsParams.isNotEmpty()) {
-                client.call("settings.sync", settingsParams)
-            }
-        }
-            .onFailure { err ->
-                DiagLog.warn(
-                    DiagTopic.App,
-                    "同步设置到运行中的 zeta-hub 失败：${err.message ?: err.javaClass.simpleName}",
-                )
-            }
-            .isSuccess
-    }
-
-    private fun buildSettingsSyncParams(settings: Settings, keys: Set<String>): JsonObject =
-        buildJsonObject {
-            putUiSyncParams(settings, keys)
-            putUpdateAndClaudeSyncParams(settings, keys)
-        }
-
-    private fun JsonObjectBuilder.putUiSyncParams(settings: Settings, keys: Set<String>) {
-        if ("backend" in keys) put("backend", settings.backend)
-        if ("paneAll" in keys) put("pane_all", settings.paneAll)
-        if ("sessionSort" in keys) put("session_sort", settings.sessionSort.key)
-        if ("dark" in keys) {
-            put("dark_set", true)
-            val dark = settings.darkTheme
-            if (dark == null) put("dark", JsonNull) else put("dark", dark)
-        }
-        if ("autoLoadRemoteImages" in keys) {
-            put("auto_load_remote_images", settings.autoLoadRemoteImages)
-        }
-    }
-
-    private fun JsonObjectBuilder.putUpdateAndClaudeSyncParams(
-        settings: Settings,
-        keys: Set<String>,
-    ) {
-        if ("autoUpdateCheck" in keys) put("auto_update_check", settings.autoUpdateCheck)
-        if ("updateCheckedAt" in keys) put("update_checked_at", settings.updateCheckedAt)
-        if ("updateNotified" in keys) put("update_notified", settings.updateNotified)
-        if (keys.any { it in CLAUDE_PREF_KEYS }) {
-            val items = buildRemoteClaudeList(settings)
-            put("remote_claude", buildJsonArray { items.forEach { add(JsonPrimitive(it)) } })
-        }
     }
 
     private fun normalizeHubSessionSort(raw: String): String =
