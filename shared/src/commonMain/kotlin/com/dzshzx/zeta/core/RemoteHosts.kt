@@ -323,9 +323,31 @@ object RemoteHosts {
     /** 主机公钥 [text]（[encodeKey] 的结果）的指纹，坏的是 null。 */
     fun fingerprint(text: String): String? = decodeKey(text)?.let(SshKey::fingerprint)
 
-    /** 列出 Debian 里 ~/.ssh/config、~/.ssh/config.local 的 Host 那几行，交给 [parseAliases]。自己总以 0 退出。 */
+    /**
+     * 列出 Debian 里 ~/.ssh/config（递归跟进 Include 子文件，防循环、限深 8 层）与 ~/.ssh/config.local 的 Host 行， 交给
+     * [parseAliases]。自己总以 0 退出。
+     */
     private const val AliasesScript =
-        "for f in \"\$HOME/.ssh/config\" \"\$HOME/.ssh/config.local\"; do [ -r \"\$f\" ] && grep -iE '^[[:space:]]*Host[[:space:]]' \"\$f\"; done; exit 0"
+        "ssh_dir=\"\$HOME/.ssh\"; visited=\":\"; " +
+            "scan_ssh_cfg() { " +
+            "local file=\"\$1\" depth=\"\$2\"; " +
+            "[ \"\$depth\" -gt 8 ] && return 0; " +
+            "[ -f \"\$file\" ] && [ -r \"\$file\" ] || return 0; " +
+            "local real; real=\$(readlink -f -- \"\$file\" 2>/dev/null || printf '%s' \"\$file\"); " +
+            "case \"\$visited\" in *\":\$real:\"*) return 0 ;; esac; " +
+            "visited=\"\${visited}\${real}:\"; " +
+            "grep -iE '^[[:space:]]*Host[[:space:]]' \"\$file\" 2>/dev/null || true; " +
+            "while IFS= read -r inc_line; do " +
+            "for pat in \$inc_line; do " +
+            "case \"\$pat\" in '#'*) break ;; esac; " +
+            "case \"\$pat\" in '~/'*) pat=\"\$HOME/\${pat#'~/'}\" ;; '/'*) ;; *) pat=\"\$ssh_dir/\$pat\" ;; esac; " +
+            "for m in \$pat; do [ -f \"\$m\" ] && scan_ssh_cfg \"\$m\" \$((depth + 1)); done; " +
+            "done; " +
+            "done < <(sed -n -E 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]+//p' \"\$file\" 2>/dev/null); " +
+            "}; " +
+            "scan_ssh_cfg \"\$ssh_dir/config\" 0; " +
+            "scan_ssh_cfg \"\$ssh_dir/config.local\" 0; " +
+            "exit 0"
 
     /**
      * 手机 Debian（[local]）的 ~/.ssh/config 里能选的主机（[parseAliases]）。脚本自己总以 0 退出，不是 0 就是没跑成（进不去

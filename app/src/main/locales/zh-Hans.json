@@ -13014,5 +13014,76 @@
   "sshKeyMissingLabel": "已失效的密钥",
   "@sshKeyMissingLabel": {
     "description": "设备绑定的导入密钥已不存在或失效时在下拉项中显示的占位名称。"
+  },
+  "setupRemoteDirectProxyTitle": "无法使用直连",
+  "@setupRemoteDirectProxyTitle": {
+    "description": "主机配置了 ProxyJump 或 ProxyCommand 导致不能转为直连时的弹窗标题。"
+  },
+  "setupRemoteDirectProxyKeepDebian": "该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持，已保持经手机 Debian 连接。",
+  "@setupRemoteDirectProxyKeepDebian": {
+    "description": "已有主机切直连时遇到跳板机或 ProxyCommand 的提示。",
+    "placeholders": {
+      "proxy": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteDirectProxyFallback": "该主机配置了跳板机或代理命令（{proxy}），Zeta 直连暂不支持。是否改为经手机 Debian 添加？",
+  "@setupRemoteDirectProxyFallback": {
+    "description": "从 ~/.ssh/config 添加主机遇到跳板机或 ProxyCommand 时的提示。",
+    "placeholders": {
+      "proxy": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteAddViaDebian": "经手机 Debian 添加",
+  "@setupRemoteAddViaDebian": {
+    "description": "从 ~/.ssh/config 建立直连受阻时改为经 Debian 添加的确认按钮。"
+  },
+  "setupRemoteDirectFailedFallback": "直连失败：{reason}\n是否改为经手机 Debian 添加？",
+  "@setupRemoteDirectFailedFallback": {
+    "description": "从 ~/.ssh/config 建立直连失败时询问是否改用 Debian 添加的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteTrustUnknownTitle": "确认主机指纹",
+  "@setupRemoteTrustUnknownTitle": {
+    "description": "Debian 的 known_hosts 中没有该主机记录时的确认弹窗标题。"
+  },
+  "setupRemoteTrustUnknownSummary": "Debian 的 known_hosts 中没有「{target}」的记录。\n当前主机指纹：{fingerprint}\n确认这是您要连接的主机后再继续。",
+  "@setupRemoteTrustUnknownSummary": {
+    "description": "known_hosts 无记录时的弹窗说明。",
+    "placeholders": {
+      "target": {
+        "type": "String"
+      },
+      "fingerprint": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteTrustMismatchTitle": "主机指纹与记录不符",
+  "@setupRemoteTrustMismatchTitle": {
+    "description": "探测到的主机指纹与 Debian known_hosts 记录不一致时的确认弹窗标题。"
+  },
+  "setupRemoteTrustMismatchSummary": "known_hosts 记录：\n{saved}\n当前主机指纹：\n{now}\n指纹不一致，请确认该主机确实更换过密钥后再信任。",
+  "@setupRemoteTrustMismatchSummary": {
+    "description": "主机指纹与 known_hosts 记录不一致时的弹窗说明。",
+    "placeholders": {
+      "saved": {
+        "type": "String"
+      },
+      "now": {
+        "type": "String"
+      }
+    }
+  },
+  "setupRemoteTrustConfirm": "信任并继续",
+  "@setupRemoteTrustConfirm": {
+    "description": "确认信任当前主机指纹的按钮文字。"
   }
 }

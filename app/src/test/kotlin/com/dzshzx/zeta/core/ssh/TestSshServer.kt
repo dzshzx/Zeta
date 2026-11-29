@@ -25,7 +25,11 @@ import org.apache.sshd.server.command.Command
  * 客户端经一个中转连它（[target]）：[cut] 像断网一样掐断所有连接，[down] 时连不上（连上就被对方关掉）。 连接断了时，服务器像 sshd
  * 一样结束那个通道上的命令（整个进程组），命令自己 setsid 出去的进程不受影响。
  */
-class TestSshServer(val clientKey: SshKey, val home: File) : AutoCloseable {
+class TestSshServer(
+    val clientKey: SshKey,
+    val home: File,
+    private val authorizedFingerprint: String = clientKey.fingerprint,
+) : AutoCloseable {
     private val dir = Files.createTempDirectory("zeta-sshd").toFile()
     private val server =
         SshServer.setUpDefaultServer().apply {
@@ -36,7 +40,7 @@ class TestSshServer(val clientKey: SshKey, val home: File) : AutoCloseable {
                 KeyPairProvider.wrap(KeyUtils.generateKeyPair(KeyPairProvider.SSH_ED25519, 256))
             // 按指纹比：服务器自己按 OpenSSH 的线上格式编码收到的公钥，和 Zeta 拼的对得上才算
             setPublickeyAuthenticator { _, key, _ ->
-                KeyUtils.getFingerPrint(key) == clientKey.fingerprint
+                KeyUtils.getFingerPrint(key) == authorizedFingerprint
             }
             setPasswordAuthenticator(null)
             setKeyboardInteractiveAuthenticator(null)
