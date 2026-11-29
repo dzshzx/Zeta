@@ -74,6 +74,30 @@
       }
     }
   },
+  "hostProbeBadTarget": "地址格式不正确",
+  "@hostProbeBadTarget": {
+    "description": "经手机 Debian 添加设备、检查连接时的结果：填的地址不是 用户@主机[:端口] 或 ~/.ssh/config 里的别名。"
+  },
+  "hostSshKeyRejected": "对方主机拒绝了手机 Debian 中的 SSH 密钥（Permission denied）",
+  "@hostSshKeyRejected": {
+    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方不认这把密钥。"
+  },
+  "hostSshHostNotFound": "无法找到该设备（地址解析失败）",
+  "@hostSshHostNotFound": {
+    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：主机名解析不出地址。"
+  },
+  "hostSshHostKeyChanged": "主机密钥与已记录的不一致，请先在 Debian 中核对 ~/.ssh/known_hosts",
+  "@hostSshHostKeyChanged": {
+    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方的主机密钥和 Debian 里 known_hosts 记的不一样。"
+  },
+  "hostSshRefused": "连接被拒绝（该端口未运行 SSH 服务）",
+  "@hostSshRefused": {
+    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：对方那个端口没有 SSH 服务。"
+  },
+  "hostSshUnreachable": "网络不通",
+  "@hostSshUnreachable": {
+    "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。"
+  },
   "hostProgramMissing": "桌面版未内置该程序",
   "@hostProgramMissing": {
     "description": "往设备上装 claude-switch 时桌面版里没带它（账号与额度页的报错）。"
