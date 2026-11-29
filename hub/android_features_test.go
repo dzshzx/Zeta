@@ -310,7 +310,7 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 			t.Errorf("MCPReply: %v", err)
 		}
 	})
-	h.BackgroundReplyPrompt(bgConvID, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) {
+	h.BackgroundReplyPrompt(ConvRef{ConvID: bgConvID}, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) {
 		if err != nil {
 			t.Errorf("BackgroundReplyPrompt: %v", err)
 		}

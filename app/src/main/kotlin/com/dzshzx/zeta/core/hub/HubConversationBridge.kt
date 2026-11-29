@@ -210,9 +210,8 @@ class HubConversationBridge(
     /** 请了中枢整份重发聊天页（[requestResync]），还没收到整份。 */
     private val resyncPending = AtomicBoolean(false)
 
-    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪。conv_id 只在一个 zeta-hub 进程里唯一（重启后从头编号），
-    // 所以按 conv_id 找对话时只认当前这一代（[generation]）登记的（[ownerOf]）
-    private val convById = ConcurrentHashMap<String, Owned>()
+    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪
+    private val convById = ConcurrentHashMap<String, Conversation>()
     private val idByConv = IdentityHashMap<Conversation, String>()
     @Volatile private var activeChatTarget: Conversation? = null
     @Volatile private var activeChatConvId: String = ""
@@ -245,6 +244,8 @@ class HubConversationBridge(
                 val gen = generation.incrementAndGet()
                 val seq = snapshot.long("seq") ?: 0L
                 initialSynced.set(true)
+                // 新进程里没有旧进程交出的对话编号：全部作废，之后按会话号或 key 重新对上
+                forgetConvIds()
                 postPatch(gen, seq, HubChatDecoder.decodeSnapshot(snapshot))
                 runCatching { rpcExecutor.execute { recoverActiveConversations() } }
             }
@@ -381,12 +382,12 @@ class HubConversationBridge(
         onDone: (String?) -> Unit,
     ) {
         submitRpc { client ->
-            val convId = convIdOf(conversation)
-            if (convId.isNullOrEmpty()) {
+            val ref = refOf(conversation)
+            if (ref.convId.isEmpty() && ref.sessionId.isNullOrEmpty()) {
                 main.post { onDone(Strings.coreConvClosed()) }
                 return@submitRpc
             }
-            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended)
+            val params = HubConvParams.bgSendParams(ref, text, mode, rules, unattended)
             runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
                 .onSuccess { main.post { onDone(null) } }
                 .onFailure { err ->
@@ -406,18 +407,18 @@ class HubConversationBridge(
 
     override fun interrupt(conversation: Conversation) {
         submitRpc { client ->
-            val bgId = backgroundIdOf(conversation)
-            if (bgId != null) {
-                client.call("bg.stop", buildJsonObject { put("conv_id", bgId) })
-            } else {
+            if (isForeground(conversation)) {
                 client.call("interrupt")
+            } else {
+                client.call("bg.stop", HubConvParams.refParams(refOf(conversation)))
             }
         }
     }
 
     override fun leaveBackground(conversation: Conversation) {
         submitRpc { client ->
-            val bgId = backgroundIdOf(conversation) ?: return@submitRpc
+            if (isForeground(conversation)) return@submitRpc
+            val bgId = convIdOf(conversation) ?: return@submitRpc
             unregisterConv(conversation)
             client.call("bg.leave", buildJsonObject { put("conv_id", bgId) })
         }
@@ -446,14 +447,14 @@ class HubConversationBridge(
 
     override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
         submitRpc { client ->
-            val bgId = backgroundIdOf(conversation)
-            if (bgId != null) {
+            if (isForeground(conversation)) {
+                client.call("answer", HubConvParams.answerParams(requestId, reply))
+            } else {
+                // 编号可能是子进程重启前的：中枢找不到时按会话号接回这个对话再答
                 client.call(
                     "bg.reply_prompt",
-                    HubConvParams.bgReplyParams(bgId, requestId, reply),
+                    HubConvParams.bgReplyParams(refOf(conversation), requestId, reply),
                 )
-            } else {
-                client.call("answer", HubConvParams.answerParams(requestId, reply))
             }
         }
     }
@@ -701,7 +702,7 @@ class HubConversationBridge(
         if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
         val chat = patch.chat ?: return
         val target = resolveCurrentTarget(chat) ?: return
-        val owner = chat.convId.takeIf { it.isNotEmpty() }?.let { ownerOf(it) }
+        val owner = chat.convId.takeIf { it.isNotEmpty() }?.let { convById[it] }
         if (owner != null && owner !== target) {
             applyToLeft(owner, chat)
             return
@@ -797,7 +798,7 @@ class HubConversationBridge(
 
     private fun resolveConversationForEvent(event: HubEvent): Conversation? {
         if (event.convId.isNotEmpty()) {
-            ownerOf(event.convId)?.let {
+            convById[event.convId]?.let {
                 return it
             }
             if (event.convId == activeChatConvId) {
@@ -842,21 +843,22 @@ class HubConversationBridge(
 
     // ---- 恢复与辅助 ----
 
+    /**
+     * 子进程重启后接回界面正看着的对话：有会话号的按会话号打开；还没有会话号但核心里有它（`conv.state` 的 key）的按 key 接回，
+     * 核心里已经没有时中枢照新对话打开；两样都没有的（还没打开过的空白新对话）等发消息时再打开。在后台的对话由中枢按核心推来的忙闲接回，
+     * 编号对上靠之后事件里的会话号，操作它们时带会话号（[refOf]）。
+     */
     private fun recoverActiveConversations() {
         val client = binding.running ?: return
         val target = activeChatTarget ?: hub.current
-        val sid = target.sessionId
-        if (!sid.isNullOrEmpty()) {
-            val params =
-                HubConvParams.openParams(
-                    backend = target.backend,
-                    sessionId = sid,
-                    file = null,
-                    cwd = target.cwd,
-                    title = target.title,
-                    harness = target.harness,
-                )
-            runCatching { client.call("open", params) }
+        if (!target.sessionId.isNullOrEmpty() || target.view.state.key.isNotEmpty()) {
+            runCatching { openCurrent(client, target) }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "zeta-hub 重启后接回当前对话失败：${err.message ?: err.javaClass.simpleName}",
+                    )
+                }
         }
         runCatching {
             val bgArr = client.call("bg.list") as? JsonArray
@@ -868,7 +870,7 @@ class HubConversationBridge(
     private fun syncRecoveredBackgrounds(list: List<HubBackgroundInfo>) {
         for (info in list) {
             val existing =
-                ownerOf(info.convId)
+                convById[info.convId]
                     ?: info.sessionId?.let(hub::findConversation)
                     ?: Conversation(
                             hub = hub,
@@ -1006,6 +1008,11 @@ class HubConversationBridge(
 
     private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
         if (activeChatTarget === conversation && activeChatConvId.isNotEmpty()) return
+        openCurrent(client, conversation)
+    }
+
+    /** 让中枢的聊天窗格打开 [conversation]：有会话号按会话号，否则按核心 key 接回（没有 key 时是新对话）。 */
+    private fun openCurrent(client: ZetaHubClient, conversation: Conversation) {
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
             openAndWait(
@@ -1030,31 +1037,51 @@ class HubConversationBridge(
                     backend = conversation.backend,
                     cwd = conversation.cwd,
                     harness = conversation.harness,
+                    key = conversation.view.state.key,
                 ),
             )
         }
     }
 
-    private fun backgroundIdOf(conversation: Conversation): String? {
-        if (conversation === activeChatTarget || conversation === hub.current) return null
-        return convIdOf(conversation)
-    }
+    private fun isForeground(conversation: Conversation): Boolean =
+        conversation === activeChatTarget || conversation === hub.current
 
-    /** 当前这一代 zeta-hub 里 conv_id 为 [convId] 的对话；没登记过或是重启前登记的时为 null。 */
-    private fun ownerOf(convId: String): Conversation? =
-        convById[convId]?.takeIf { it.generation == generation.get() }?.conversation
+    private fun refOf(conversation: Conversation): HubConvRef =
+        HubConvRef(
+            convId = convIdOf(conversation).orEmpty(),
+            backend = conversation.backend,
+            sessionId = conversation.sessionId ?: conversation.view.state.session,
+        )
 
     private fun registerConvId(convId: String, conversation: Conversation) {
         synchronized(mapLock) {
-            convById[convId] = Owned(conversation, generation.get())
-            idByConv[conversation] = convId
+            // 同一个对话换了编号（子进程重启后重新打开）时旧编号不再指它
+            idByConv
+                .put(conversation, convId)
+                ?.takeIf { it != convId }
+                ?.let {
+                    convById.remove(it, conversation)
+                }
+            convById[convId] = conversation
+        }
+    }
+
+    /** 子进程重启后作废全部对话编号（旧进程交出的编号在新进程里对不上任何对话）。 */
+    private fun forgetConvIds() {
+        synchronized(mapLock) {
+            convById.clear()
+            idByConv.clear()
+        }
+        synchronized(openLock) {
+            activeChatConvId = ""
+            openWaitOldConvId = ""
         }
     }
 
     private fun unregisterConv(conversation: Conversation) {
         synchronized(mapLock) {
             val id = idByConv.remove(conversation)
-            if (id != null && convById[id]?.conversation === conversation) convById.remove(id)
+            if (id != null) convById.remove(id, conversation)
         }
     }
 
@@ -1154,9 +1181,6 @@ class HubConversationBridge(
         val client = ensureReadyClient() ?: error(Strings.coreConvHostLost())
         return client.call(method, params, MCP_CALL_TIMEOUT_MS) as? JsonObject
     }
-
-    /** [convById] 里的一项：登记时 zeta-hub 是第几代。 */
-    private class Owned(val conversation: Conversation, val generation: Long)
 
     companion object {
         private const val OPEN_WAIT_TIMEOUT_MS = 15_000L

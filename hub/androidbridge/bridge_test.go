@@ -413,7 +413,6 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 		t.Fatal("foreground chat never opened")
 	}
 	link := h.dev.Chat(hostID)
-	convName := strings.TrimPrefix(convID, hostID+"/")
 
 	// 验证 conv.open 携带 phone 与 mcp_config
 	var openCall hubtest.Call
@@ -422,6 +421,8 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 			openCall = c
 		}
 	}
+	// 核心那边的对话名是 conv.open 带的名字，和交给客户端的 ConvID 无关
+	convName := openCall.Conv()
 	if !strings.Contains(openCall.JSON(), `"phone":true`) || !strings.Contains(openCall.JSON(), `"mcp_config"`) {
 		t.Fatalf("conv.open missing phone config: %s", openCall.JSON())
 	}
@@ -561,7 +562,12 @@ func TestBridgeBackgroundUnattendedAndTurnOrder(t *testing.T) {
 	}
 
 	link := h.dev.Chat(hostID)
-	bgName := strings.TrimPrefix(bg.ConvID, hostID+"/")
+	var bgName string
+	for _, c := range link.Took() {
+		if c.Method == "conv.open" {
+			bgName = c.Conv() // 最后打开的是后台那个
+		}
+	}
 	link.Push(`{"type":"conv.state","conv":"` + bgName + `","full":true,"key":"tmp-bg","title":"巡检任务","busy":true,"prompts":[]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + bgName + `","phase":"started"}`)
 	link.Push(`{"type":"conv.state","conv":"` + bgName + `","session":"sid-bg-1","prompts":[{"request_id":"pr-1","kind":"permission","tool_name":"Bash"}]}`)

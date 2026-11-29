@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaSnapshot
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
@@ -223,7 +224,7 @@ class AccountsShots : ShotTest() {
         shoot(
             "chat-quota",
             prepare = {
-                onAllNodes(hasContentDescription("上下文用量", substring = true))
+                onAllNodes(hasContentDescription(Strings.composerContextUsage(), substring = true))
                     .onFirst()
                     .performClick()
             },

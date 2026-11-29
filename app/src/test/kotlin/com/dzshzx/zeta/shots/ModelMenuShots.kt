@@ -65,7 +65,7 @@ class ModelMenuShots : ShotTest() {
             "model-menu-older",
             prepare = {
                 tap("Claude · Opus 4.8")
-                tap("更多模型")
+                tap(Strings.settingsModelMore())
             },
         ) {
             ChatScreen(
@@ -95,7 +95,7 @@ class ModelMenuShots : ShotTest() {
             }
         }
         compose.tap("Claude · Opus 5.5")
-        compose.tap("更多模型")
+        compose.tap(Strings.settingsModelMore())
         compose.tap("Opus 4.7")
         assertEquals("claude-opus-4-7", core.next("conv.model").str("value"))
         awaitCore { hub.current.model == "claude-opus-4-7" }
@@ -124,8 +124,8 @@ class ModelMenuShots : ShotTest() {
         shoot(
             "model-settings-older",
             prepare = {
-                tap("默认模型")
-                tap("更多模型")
+                tap(Strings.settingsDefaultsModel())
+                tap(Strings.settingsModelMore())
             },
         ) {
             HostSettingsScreen(
@@ -196,7 +196,7 @@ class ModelMenuShots : ShotTest() {
             "model-menu-agy-orchestrator",
             prepare = {
                 tap("Antigravity · Orchestrator (Neon)")
-                tap("Orchestrator")
+                tap(Strings.settingsModelOrchestrator())
             },
         ) {
             ChatScreen(

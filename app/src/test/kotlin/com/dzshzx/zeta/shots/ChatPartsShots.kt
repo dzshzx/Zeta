@@ -37,6 +37,7 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaSnapshot
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
+import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
@@ -45,6 +46,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.HostCpu
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.AttachPathDialogs
@@ -299,7 +301,9 @@ class ChatPartsShots : ShotTest() {
         Fixtures.readyHub(app)
         shoot(
             "chat-parts-effort-menu",
-            prepare = { onNode(hasContentDescription("思考强度", substring = true)).performClick() },
+            prepare = {
+                onNode(hasContentDescription(Strings.chatEffort(), substring = true)).performClick()
+            },
         ) {
             Host {
                 Row(Modifier.padding(16.dp)) {
@@ -336,7 +340,9 @@ class ChatPartsShots : ShotTest() {
         // 查 Linux 里看不看得到在后台线程上跑，等它的结果落到界面上；一直停在“正在查看”就失败
         shoot(
             "chat-parts-attach-folder",
-            prepare = { waitForText("Linux 环境无法访问该文件夹", substring = true) },
+            prepare = {
+                waitForText(Strings.composerNeedsShare("${SharedFolders.LINUX_ROOT}/sdcard"))
+            },
         ) {
             Host {
                 val state = remember { PathAttach().apply { openFolder() } }
