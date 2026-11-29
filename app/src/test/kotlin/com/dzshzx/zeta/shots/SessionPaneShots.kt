@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.DraftRecords
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.pane.SessionPane
 import java.util.Calendar
@@ -160,7 +161,12 @@ class SessionPaneShots : ShotTest() {
     @Test
     fun sort() {
         val hub = hub()
-        shoot("pane-sort", prepare = { tapNode(onNodeWithContentDescription("排序")) }) { Pane() }
+        shoot(
+            "pane-sort",
+            prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarSort())) },
+        ) {
+            Pane()
+        }
     }
 
     @Test
@@ -170,7 +176,7 @@ class SessionPaneShots : ShotTest() {
             "pane-select",
             prepare = {
                 longPress("整理下载目录")
-                onNodeWithText("选择").performClick()
+                onNodeWithText(Strings.sidebarSelect()).performClick()
                 // 时钟不自己走：等菜单收起的动画放完再点下一行，不然这一下点在菜单的遮罩上
                 mainClock.advanceTimeBy(1_000)
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
@@ -188,7 +194,7 @@ class SessionPaneShots : ShotTest() {
             "pane-end",
             prepare = {
                 longPress("修复登录页的布局")
-                onNodeWithText("结束对话").performClick()
+                onNodeWithText(Strings.chatEndChat()).performClick()
             },
         ) {
             Pane()
@@ -203,10 +209,10 @@ class SessionPaneShots : ShotTest() {
             "pane-end-many",
             prepare = {
                 longPress("侧栏迁到 Miuix")
-                onNodeWithText("选择").performClick()
+                onNodeWithText(Strings.sidebarSelect()).performClick()
                 mainClock.advanceTimeBy(1_000)
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
-                onNodeWithText("结束").performClick()
+                onNodeWithText(Strings.sidebarEnd()).performClick()
             },
         ) {
             Pane()
@@ -220,7 +226,7 @@ class SessionPaneShots : ShotTest() {
             "pane-delete",
             prepare = {
                 longPress("很久以前的对话")
-                onNodeWithText("删除").performClick()
+                onNodeWithText(Strings.sidebarDelete()).performClick()
             },
         ) {
             Pane()
@@ -234,7 +240,7 @@ class SessionPaneShots : ShotTest() {
             "pane-rename",
             prepare = {
                 longPress("修复登录页的布局")
-                onNodeWithText("重命名").performClick()
+                onNodeWithText(Strings.sidebarRename()).performClick()
             },
         ) {
             Pane()

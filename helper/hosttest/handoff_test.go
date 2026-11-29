@@ -52,11 +52,17 @@ func (f *handoffFixture) start(key string, claudeArgs ...string) string {
 	return runHost(f.t, f.home, f.command(args...), named(f.name))
 }
 
+// terminalHolding 起一个占着会话 session 的终端 Claude Code（带记号 mark）并登记。等它自己报 ready 才登记：cmd.Start
+// 返回时 exec 可能还没做完，/proc/<pid>/environ 会读出空内容，记号认不出来；真 Claude Code 是起来后自己登记的。
 func (f *handoffFixture) terminalHolding(session, mark string) int {
 	f.t.Helper()
 	script := filepath.Join(f.home, "bin", "claude-terminal")
-	writeFile(f.t, script, "#!/bin/bash\nwhile :; do sleep 0.2; done\n", 0o755)
+	writeFile(f.t, script, "#!/bin/bash\necho ready\nwhile :; do sleep 0.2; done\n", 0o755)
 	cmd := markedCmd([]string{script}, mark)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		f.t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
@@ -64,6 +70,9 @@ func (f *handoffFixture) terminalHolding(session, mark string) int {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
 	})
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
+		f.t.Fatalf("终端里的 Claude Code 没报 ready：%q %v", line, err)
+	}
 	pid := cmd.Process.Pid
 	f.register(pid, session, "")
 	return pid

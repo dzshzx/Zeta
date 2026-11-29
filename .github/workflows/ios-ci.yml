@@ -18,8 +18,13 @@ on:
 permissions:
   contents: read
 
+# master 上每个提交单独一组：连续合入时各次运行并行、互不取消，每个合入的提交都出结果。
+# 不用同一组加 cancel-in-progress: false：那样组里只留一个等待中的运行，后来的会取消先等着的那次；
+# queue: max 能让组里排队，但它不能和 cancel-in-progress: true 同用，而任务分支要取消旧的那次。
+# 任务分支按分支一组：新推送取消旧的那次，只要分支最新提交的结果；合入 master 后那次推送另按提交出结果。
+# 同时跑的 macOS job 受账号的并发上限约束（Free 和 Pro 计划都是 5 个），超出的等空位。
 concurrency:
-  group: ios-ci-${{ github.ref }}
+  group: ios-ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
