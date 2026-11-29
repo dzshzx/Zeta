@@ -361,8 +361,21 @@ func (e *DebianEnv) Run(command string, stdin []byte, timeout time.Duration, _ b
 // LinkProblem 见 Transport：本机 Debian 不存在网络断连，恒返回空。
 func (e *DebianEnv) LinkProblem(sshlink.Result) string { return "" }
 
+func resolveSuBinary(suBin string) string {
+	if suBin != "su" {
+		return suBin
+	}
+	if p, err := exec.LookPath(suBin); err == nil {
+		return p
+	}
+	// KernelSU 只在内核拦截 execve("/system/bin/su")，未必通过 exec.LookPath 的 stat/access 检查；
+	// PATH 查找失败时直接回退 /system/bin/su，跳过 LookPath 直接触发 execve。
+	return "/system/bin/su"
+}
+
 func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Process, error) {
 	cfg, _, _, suBin, _ := e.snapshot(linuxNameOverride)
+	suBin = resolveSuBinary(suBin)
 	script := e.enterScriptWith(command, linuxNameOverride)
 	cmd := exec.Command(suBin, "-c", script)
 	stdin, err := cmd.StdinPipe()
@@ -420,7 +433,7 @@ func (e *DebianEnv) killSubtree(suBin, busybox string, pid int) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), killSubtreeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, suBin, "-c", KillSubtreeScript(pid, busybox))
+	cmd := exec.CommandContext(ctx, resolveSuBinary(suBin), "-c", KillSubtreeScript(pid, busybox))
 	return cmd.Run()
 }
 
