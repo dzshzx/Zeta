@@ -60,11 +60,14 @@ struct ModelMenu: Decodable, Sendable {
     let chosen: String
     let chosenName: String
     let inUse: String
+    let orchestrators: [Choice]?
     let latest: [Choice]
     let older: [Choice]
 
+    var orchestratorChoices: [Choice] { orchestrators ?? [] }
+
     enum CodingKeys: String, CodingKey {
-        case available, harness, chosen, latest, older
+        case available, harness, chosen, orchestrators, latest, older
         case chosenName = "chosen_name"
         case inUse = "in_use"
     }

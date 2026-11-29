@@ -44,6 +44,8 @@ type ModelChoice struct {
 	ID           string   `json:"id"`
 	Older        bool     `json:"older"`
 	EffortLevels []string `json:"effortLevels,omitempty"`
+	Orchestrator bool     `json:"orchestrator,omitempty"`
+	Preset       string   `json:"preset,omitempty"`
 }
 
 // modelChoices 是 claudecfg.models 的结果。Source：harness（Claude Code，「默认」是它内置的）、relay（中转报的具体 ID）、
@@ -148,7 +150,12 @@ func relayChoices(catalog coreapi.ModelCatalog, h string) modelChoices {
 func harnessChoices(latest, older []chat.ModelOption) []ModelChoice {
 	out := []ModelChoice{}
 	add := func(m chat.ModelOption, old bool) {
-		out = append(out, ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: m.DeclaredEffortLevels()})
+		ch := ModelChoice{Value: m.Value, Label: m.Name(), ID: m.FullID(), Older: old, EffortLevels: m.DeclaredEffortLevels()}
+		if chat.IsOrchestratorModel(m.Value) {
+			ch.Orchestrator = true
+			ch.Preset = chat.OrchestratorPresetLabel(m.Name(), m.Value)
+		}
+		out = append(out, ch)
 	}
 	for _, m := range latest {
 		if m.Value != chat.DefaultModel {

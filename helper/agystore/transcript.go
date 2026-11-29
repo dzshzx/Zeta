@@ -245,12 +245,16 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 }
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
-	ev, ids := plannerEvent(st)
+	evModel := st.Model
+	if isInternalWorkerModel(evModel) && tb.tl.Model != "" {
+		evModel = tb.tl.Model
+	}
+	ev, ids := plannerEvent(st, evModel)
 	tb.pendingCalls = append(tb.pendingCalls, ids...)
 	if ev == nil {
 		return
 	}
-	if realModelName(st.Model) {
+	if realModelName(st.Model) && !isInternalWorkerModel(st.Model) {
 		tb.tl.Model = st.Model
 	}
 	tb.tl.add(ev, owner)
@@ -311,7 +315,7 @@ func userEvent(text string, imgs []SavedImage, owner string) map[string]any {
 	}
 }
 
-func plannerEvent(st rawStep) (map[string]any, []string) {
+func plannerEvent(st rawStep, model string) (map[string]any, []string) {
 	var blocks []any
 	var ids []string
 	if strings.TrimSpace(st.Thinking) != "" {
@@ -337,7 +341,7 @@ func plannerEvent(st rawStep) (map[string]any, []string) {
 	}
 	msg := map[string]any{
 		"id":      fmt.Sprintf("agy-msg-%d", st.StepIndex),
-		"model":   st.Model,
+		"model":   model,
 		"content": blocks,
 	}
 	if usage != nil {
@@ -497,6 +501,13 @@ func clipAny(v any) (any, bool) {
 
 func realModelName(m string) bool {
 	return m != "" && !strings.HasPrefix(m, "<")
+}
+
+// isInternalWorkerModel 识别 Orchestrator 执行阶段的内部 worker ID（如 gemini-flash-worker-agy），
+// 避免它们在回放历史时覆盖会话的 Orchestrator 模型。
+func isInternalWorkerModel(m string) bool {
+	s := strings.ToLower(strings.TrimSpace(m))
+	return strings.HasSuffix(s, "-worker-agy") || strings.HasPrefix(s, "model_placeholder_")
 }
 
 var agyTimeLayouts = []string{

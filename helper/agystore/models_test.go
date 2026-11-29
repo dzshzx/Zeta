@@ -191,3 +191,36 @@ func TestModelCatalogDiskCache(t *testing.T) {
 		t.Fatal("expected cache miss after invalidate")
 	}
 }
+
+func TestOrchestratorHelpersAndSettingLabel(t *testing.T) {
+	if !IsOrchestratorModel("gemini-pro-orchestrator") || !IsOrchestratorModel("gemini-pro-orchestrator-neon") {
+		t.Fatal("expected gemini-pro-orchestrator* to be recognized")
+	}
+	if IsOrchestratorModel("gemini-4-neon") || IsOrchestratorModel("") {
+		t.Fatal("non-orchestrator model should not match")
+	}
+	if got := OrchestratorPresetLabel("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"); got != "Neon" {
+		t.Fatalf("OrchestratorPresetLabel = %q, want Neon", got)
+	}
+	if got := OrchestratorPresetLabel("Orchestrator (Carbon)", "gemini-pro-orchestrator"); got != "Carbon" {
+		t.Fatalf("OrchestratorPresetLabel = %q, want Carbon", got)
+	}
+	if got := OrchestratorPresetLabel("Custom Label", "gemini-pro-orchestrator-x"); got != "Custom Label" {
+		t.Fatalf("OrchestratorPresetLabel fallback = %q", got)
+	}
+	if got := OrchestratorPresetLabel("", "gemini-pro-orchestrator-x"); got != "gemini-pro-orchestrator-x" {
+		t.Fatalf("OrchestratorPresetLabel id fallback = %q", got)
+	}
+
+	cat := loadTestCatalog(t)
+	// Carbon 默认是 medium，但在 Orchestrator 角色未指定 effort 时优先 high（对齐 agy 1.5.15+）。
+	label, eff, ok := cat.OrchestratorSettingLabel("gemini-4-carbon", "")
+	if !ok || eff != "high" || label != "Gemini 4 Carbon (High)" {
+		t.Fatalf("OrchestratorSettingLabel(carbon, '') = (%q, %q, %v)", label, eff, ok)
+	}
+	// 显式指定 low 时保持 low。
+	label, eff, ok = cat.OrchestratorSettingLabel("gemini-4-neon", "low")
+	if !ok || eff != "low" || label != "Gemini 4 Neon (Low)" {
+		t.Fatalf("OrchestratorSettingLabel(neon, low) = (%q, %q, %v)", label, eff, ok)
+	}
+}

@@ -260,6 +260,33 @@ func (c ModelCatalog) SettingLabel(baseID, effort string) (label, resolvedEffort
 	return "", "", false
 }
 
+// IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
+func IsOrchestratorModel(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
+}
+
+// OrchestratorPresetLabel 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。
+func OrchestratorPresetLabel(displayName, id string) string {
+	const prefix = "Orchestrator ("
+	name := strings.TrimSpace(displayName)
+	if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ")") {
+		if inner := strings.TrimSpace(name[len(prefix) : len(name)-1]); inner != "" {
+			return inner
+		}
+	}
+	return cmp.Or(name, strings.TrimSpace(id))
+}
+
+// OrchestratorSettingLabel 将 Orchestrator 规划/执行角色的 (baseID, effort) 转为 settings.json 原生展示名；
+// 未指定思考强度且该模型支持 high 时优先用 high（对齐 agy 1.5.15+ 默认档位）。
+func (c ModelCatalog) OrchestratorSettingLabel(baseID, effort string) (label, resolvedEffort string, ok bool) {
+	lv := strings.TrimSpace(effort)
+	if lv == "" && c.SupportsEffortLevel(baseID, "high") {
+		lv = "high"
+	}
+	return c.SettingLabel(baseID, lv)
+}
+
 // SupportsEffortLevel 检查基础模型是否支持指定思考强度档位。
 func (c ModelCatalog) SupportsEffortLevel(baseID, level string) bool {
 	m, ok := c.resolveBaseModel(baseID)

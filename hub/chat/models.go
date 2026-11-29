@@ -273,3 +273,35 @@ func ModelName(id string, lists ...[]ModelOption) string {
 	}
 	return ReadableModel(id)
 }
+
+// IsOrchestratorModel 报告 id 是否为 Antigravity 的 Orchestrator 预设模型。
+func IsOrchestratorModel(id string) bool {
+	return strings.HasPrefix(strings.TrimSpace(id), "gemini-pro-orchestrator")
+}
+
+// OrchestratorPresetLabel 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。
+func OrchestratorPresetLabel(displayName, id string) string {
+	const prefix = "Orchestrator ("
+	name := strings.TrimSpace(displayName)
+	if strings.HasPrefix(name, prefix) && strings.HasSuffix(name, ")") {
+		if inner := strings.TrimSpace(name[len(prefix) : len(name)-1]); inner != "" {
+			return inner
+		}
+	}
+	if name != "" {
+		return name
+	}
+	return strings.TrimSpace(id)
+}
+
+// SplitOrchestrators 按 IsOrchestratorModel 把 models 拆成 Orchestrator 预设与普通模型两组，保留原顺序。
+func SplitOrchestrators(models []ModelOption) (orchestrators, rest []ModelOption) {
+	for _, m := range models {
+		if IsOrchestratorModel(m.Value) {
+			orchestrators = append(orchestrators, m)
+		} else {
+			rest = append(rest, m)
+		}
+	}
+	return orchestrators, rest
+}

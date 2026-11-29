@@ -275,11 +275,32 @@ fun modelLabel(value: String?, models: List<ModelOption>): String =
  */
 fun modelName(value: String, models: List<ModelOption>): String? {
     val option = models.firstOrNull { it.value == value }
+    val resolved = option?.resolvedModel
     return when {
-        option?.resolvedModel != null -> readableModelId(option.resolvedModel)
-        value == Conversation.DEFAULT_MODEL -> null
+        value == Conversation.DEFAULT_MODEL ->
+            resolved?.let { id ->
+                models.firstOrNull { it.value == id }?.displayName?.ifBlank { null }
+                    ?: readableModelId(id)
+            }
+        resolved != null && resolved != value ->
+            models.firstOrNull { it.value == resolved }?.displayName?.ifBlank { null }
+                ?: readableModelId(resolved)
         else -> option?.displayName?.ifBlank { null } ?: readableModelId(value)
     }
+}
+
+/** 报告 [id] 是否为 Antigravity 的 Orchestrator 预设模型。 */
+fun isOrchestratorModel(id: String): Boolean = id.trim().startsWith("gemini-pro-orchestrator")
+
+/** 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。 */
+fun orchestratorPresetLabel(displayName: String, id: String): String {
+    val prefix = "Orchestrator ("
+    val name = displayName.trim()
+    if (name.startsWith(prefix) && name.endsWith(")")) {
+        val inner = name.substring(prefix.length, name.length - 1).trim()
+        if (inner.isNotEmpty()) return inner
+    }
+    return name.ifEmpty { id.trim() }
 }
 
 private val ModelId = Regex("claude-([a-z]+)-(\\d+(?:-\\d{1,2})*)(?:-\\d{8})?(\\[1m])?")

@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
@@ -11,6 +12,8 @@ import com.dzshzx.zeta.core.schedule.Schedules
 import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.settings.choiceEntries
+import com.dzshzx.zeta.ui.settings.splitOrchestratorChoices
 import com.dzshzx.zeta.ui.setup.applyProbedHost
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
@@ -394,6 +397,107 @@ class AgySupportTest {
                 )
                 .contains("跟随 Antigravity"),
         )
+    }
+
+    @Test
+    fun orchestratorDisplayNameGroupingAndStructuredSettings() {
+        val agyModels =
+            listOf(
+                ModelOption("default", "默认", "", "gemini-pro-orchestrator-neon"),
+                ModelOption(
+                    "gemini-4-neon",
+                    "Gemini 4 Neon",
+                    "",
+                    "gemini-4-neon",
+                    listOf("low", "medium", "high", "xhigh"),
+                ),
+                ModelOption(
+                    "gemini-pro-orchestrator-neon",
+                    "Orchestrator (Neon)",
+                    "",
+                    "gemini-pro-orchestrator-neon",
+                    emptyList(),
+                ),
+                ModelOption(
+                    "gemini-pro-orchestrator",
+                    "Orchestrator (Carbon)",
+                    "",
+                    "gemini-pro-orchestrator",
+                    emptyList(),
+                ),
+                ModelOption(
+                    "gemini-pro-orchestrator-argon",
+                    "Orchestrator (Argon)",
+                    "",
+                    "gemini-pro-orchestrator-argon",
+                    emptyList(),
+                ),
+            )
+        // resolvedModel == value 时优先用 displayName，不再回退到只认 claude-* 的 readableModelId
+        assertEquals("Orchestrator (Neon)", modelName("gemini-pro-orchestrator-neon", agyModels))
+        assertEquals("Gemini 4 Neon", modelName("gemini-4-neon", agyModels))
+        assertEquals("Orchestrator (Neon)", modelName("default", agyModels))
+        assertTrue(modelLabel("default", agyModels).contains("Orchestrator (Neon)"))
+
+        assertTrue(isOrchestratorModel("gemini-pro-orchestrator-neon"))
+        assertTrue(isOrchestratorModel("gemini-pro-orchestrator"))
+        assertFalse(isOrchestratorModel("gemini-4-neon"))
+        assertEquals(
+            "Neon",
+            orchestratorPresetLabel("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"),
+        )
+        assertEquals("Custom", orchestratorPresetLabel("Custom", "gemini-pro-orchestrator-x"))
+
+        // ≥2 预设收进 Orchestrator 二级菜单；1 预设直接紧跟默认项
+        val pairs = agyModels.map { it.value to modelLabel(it.value, agyModels) }
+        val multi = splitOrchestratorChoices(pairs)
+        assertEquals(3, multi.orchestrators.size)
+        assertEquals(listOf("default", "gemini-4-neon"), multi.regular.map { it.first })
+        val entries =
+            choiceEntries(
+                top = multi.regular,
+                more = emptyList(),
+                selected = "gemini-pro-orchestrator-neon",
+                onPick = {},
+                orchestrators = multi.orchestrators,
+                orchestratorLabel = { (id, label) -> orchestratorPresetLabel(label, id) },
+            )
+        val items = entries.single().items
+        assertEquals("Orchestrator", items[1].text)
+        assertEquals("Neon", items[1].summary)
+        assertEquals(listOf("Neon", "Carbon", "Argon"), items[1].children?.map { it.text })
+
+        val single = splitOrchestratorChoices(pairs.take(3))
+        assertTrue(single.orchestrators.isEmpty())
+        assertEquals(
+            listOf("default", "gemini-pro-orchestrator-neon", "gemini-4-neon"),
+            single.regular.map { it.first },
+        )
+
+        // parseAgySettings 解析结构化 plannerModel/plannerEffort/executorModel/executorEffort
+        val agyCfg = AgyConfigCore { _, _, _ ->
+            Json.parseToJsonElement(
+                """
+                {
+                  "orchestrator": {
+                    "planner": "Gemini 4 Neon (Medium)",
+                    "executor": "Gemini 4 Neon (Low)",
+                    "plannerModel": "gemini-4-neon",
+                    "plannerEffort": "medium",
+                    "executorModel": "gemini-4-neon",
+                    "executorEffort": "low"
+                  }
+                }
+                """
+                    .trimIndent(),
+            )
+        }
+        val parsed = agyCfg.agySettings().orchestrator
+        assertEquals("Gemini 4 Neon (Medium)", parsed.planner)
+        assertEquals("gemini-4-neon", parsed.plannerModel)
+        assertEquals("medium", parsed.plannerEffort)
+        assertEquals("gemini-4-neon", parsed.executorModel)
+        assertEquals("low", parsed.executorEffort)
     }
 
     private fun runAsset(name: String, vararg args: String): String {

@@ -15127,16 +15127,118 @@ func (msgs Messages) ClaudecfgAgyQueuedMessages() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyQueuedMessages", nil)
 }
 
-// ClaudecfgAgyModelsGCPGroup says "双模型编排、自定义模型与 GCP"
+// ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
 // in the language the app shows.
 //
-// Antigravity 设置页编排与 GCP 分组标题。
-func ClaudecfgAgyModelsGCPGroup() string { return In(i18n.Locale()).ClaudecfgAgyModelsGCPGroup() }
+// Antigravity 设置页双模型编排分组标题。
+func ClaudecfgAgyOrchestratorGroup() string { return In(i18n.Locale()).ClaudecfgAgyOrchestratorGroup() }
 
-// ClaudecfgAgyModelsGCPGroup says "双模型编排、自定义模型与 GCP"
+// ClaudecfgAgyOrchestratorGroup says "双模型编排（Orchestrator）"
 // in the language of msgs.
 //
-// Antigravity 设置页编排与 GCP 分组标题。
+// Antigravity 设置页双模型编排分组标题。
+func (msgs Messages) ClaudecfgAgyOrchestratorGroup() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorGroup", nil)
+}
+
+// ClaudecfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// in the language the app shows.
+//
+// Antigravity 双模型编排分组页脚说明。
+func ClaudecfgAgyOrchestratorFooter() string {
+	return In(i18n.Locale()).ClaudecfgAgyOrchestratorFooter()
+}
+
+// ClaudecfgAgyOrchestratorFooter says "仅在终端 agy 使用 Orchestrator 模式时生效；当前 agy acp 仍按所选预设（Neon / Carbon / Argon…"
+// in the language of msgs.
+//
+// Antigravity 双模型编排分组页脚说明。
+func (msgs Messages) ClaudecfgAgyOrchestratorFooter() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorFooter", nil)
+}
+
+// ClaudecfgAgyPlanner says "规划模型"
+// in the language the app shows.
+//
+// Antigravity orchestrator.planner 标签。
+func ClaudecfgAgyPlanner() string { return In(i18n.Locale()).ClaudecfgAgyPlanner() }
+
+// ClaudecfgAgyPlanner says "规划模型"
+// in the language of msgs.
+//
+// Antigravity orchestrator.planner 标签。
+func (msgs Messages) ClaudecfgAgyPlanner() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyPlanner", nil)
+}
+
+// ClaudecfgAgyPlannerEffort says "规划思考强度"
+// in the language the app shows.
+//
+// Antigravity orchestrator.planner 思考强度标签。
+func ClaudecfgAgyPlannerEffort() string { return In(i18n.Locale()).ClaudecfgAgyPlannerEffort() }
+
+// ClaudecfgAgyPlannerEffort says "规划思考强度"
+// in the language of msgs.
+//
+// Antigravity orchestrator.planner 思考强度标签。
+func (msgs Messages) ClaudecfgAgyPlannerEffort() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyPlannerEffort", nil)
+}
+
+// ClaudecfgAgyExecutor says "执行模型"
+// in the language the app shows.
+//
+// Antigravity orchestrator.executor 标签。
+func ClaudecfgAgyExecutor() string { return In(i18n.Locale()).ClaudecfgAgyExecutor() }
+
+// ClaudecfgAgyExecutor says "执行模型"
+// in the language of msgs.
+//
+// Antigravity orchestrator.executor 标签。
+func (msgs Messages) ClaudecfgAgyExecutor() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyExecutor", nil)
+}
+
+// ClaudecfgAgyExecutorEffort says "执行思考强度"
+// in the language the app shows.
+//
+// Antigravity orchestrator.executor 思考强度标签。
+func ClaudecfgAgyExecutorEffort() string { return In(i18n.Locale()).ClaudecfgAgyExecutorEffort() }
+
+// ClaudecfgAgyExecutorEffort says "执行思考强度"
+// in the language of msgs.
+//
+// Antigravity orchestrator.executor 思考强度标签。
+func (msgs Messages) ClaudecfgAgyExecutorEffort() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyExecutorEffort", nil)
+}
+
+// ClaudecfgAgyOrchestratorFollowDefault says "跟随默认"
+// in the language the app shows.
+//
+// Antigravity 双模型编排规划/执行模型未覆写时的选项。
+func ClaudecfgAgyOrchestratorFollowDefault() string {
+	return In(i18n.Locale()).ClaudecfgAgyOrchestratorFollowDefault()
+}
+
+// ClaudecfgAgyOrchestratorFollowDefault says "跟随默认"
+// in the language of msgs.
+//
+// Antigravity 双模型编排规划/执行模型未覆写时的选项。
+func (msgs Messages) ClaudecfgAgyOrchestratorFollowDefault() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyOrchestratorFollowDefault", nil)
+}
+
+// ClaudecfgAgyModelsGCPGroup says "自定义模型与 GCP"
+// in the language the app shows.
+//
+// Antigravity 设置页自定义模型与 GCP 分组标题。
+func ClaudecfgAgyModelsGCPGroup() string { return In(i18n.Locale()).ClaudecfgAgyModelsGCPGroup() }
+
+// ClaudecfgAgyModelsGCPGroup says "自定义模型与 GCP"
+// in the language of msgs.
+//
+// Antigravity 设置页自定义模型与 GCP 分组标题。
 func (msgs Messages) ClaudecfgAgyModelsGCPGroup() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyModelsGCPGroup", nil)
 }

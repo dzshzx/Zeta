@@ -1,11 +1,13 @@
 package claudecfg
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -14,8 +16,6 @@ import (
 type agySettingsState struct {
 	data          *coreapi.AgySettings
 	working       bool
-	planner       string
-	executor      string
 	proxyHTTP     string
 	proxyHTTPS    string
 	proxyNo       string
@@ -54,8 +54,6 @@ func (p *Page) reloadAgySettings() {
 func (p *Page) applyAgySettingsData(d coreapi.AgySettings) {
 	s := &p.agySet
 	s.data = &d
-	s.planner = d.Orchestrator.Planner
-	s.executor = d.Orchestrator.Executor
 	s.proxyHTTP = d.SandboxProxy.HTTP
 	s.proxyHTTPS = d.SandboxProxy.HTTPS
 	s.proxyNo = d.SandboxProxy.NoProxy
@@ -96,6 +94,7 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 			return
 		}
 		p.agyPolicyGroup(c, *s.data)
+		p.agyOrchestratorGroup(c, *s.data)
 		p.agyModelsAndGCPGroup(c)
 		p.agyProxyGroup(c, *s.data)
 		p.agyWorkspacesGroup(c)
@@ -150,11 +149,135 @@ func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	})
 }
 
+func (p *Page) agyOrchestratorGroup(c *ui.Context, d coreapi.AgySettings) {
+	disabled := p.agySet.working
+	o := d.Orchestrator
+	widget.Group(c, locales.ClaudecfgAgyOrchestratorGroup(), locales.ClaudecfgAgyOrchestratorFooter(), func(l *widget.List) {
+		p.agyOrchestratorRoleRows(
+			l, "agy-orch-planner",
+			locales.ClaudecfgAgyPlanner(), locales.ClaudecfgAgyPlannerEffort(),
+			o.Planner, o.PlannerModel, o.PlannerEffort, disabled,
+			func(model string) {
+				p.patchAgySettings(coreapi.AgySettingsPatch{
+					Orchestrator: &coreapi.AgyOrchestratorPatch{PlannerModel: &model},
+				})
+			},
+			func(model, effort string) {
+				p.patchAgySettings(coreapi.AgySettingsPatch{
+					Orchestrator: &coreapi.AgyOrchestratorPatch{PlannerModel: &model, PlannerEffort: &effort},
+				})
+			},
+		)
+		p.agyOrchestratorRoleRows(
+			l, "agy-orch-executor",
+			locales.ClaudecfgAgyExecutor(), locales.ClaudecfgAgyExecutorEffort(),
+			o.Executor, o.ExecutorModel, o.ExecutorEffort, disabled,
+			func(model string) {
+				p.patchAgySettings(coreapi.AgySettingsPatch{
+					Orchestrator: &coreapi.AgyOrchestratorPatch{ExecutorModel: &model},
+				})
+			},
+			func(model, effort string) {
+				p.patchAgySettings(coreapi.AgySettingsPatch{
+					Orchestrator: &coreapi.AgyOrchestratorPatch{ExecutorModel: &model, ExecutorEffort: &effort},
+				})
+			},
+		)
+	})
+}
+
+func (p *Page) agyOrchestratorRoleRows(
+	l *widget.List,
+	keyPrefix, modelTitle, effortTitle string,
+	raw, resolvedModel, resolvedEffort string,
+	disabled bool,
+	onPickModel func(string),
+	onPickEffort func(model, effort string),
+) {
+	matched := p.agyOrchestratorModelRow(l, keyPrefix+"-model", modelTitle, raw, resolvedModel, disabled, onPickModel)
+	if matched != nil && len(matched.EffortLevels) > 0 {
+		p.agyOrchestratorEffortRow(l, keyPrefix+"-effort", effortTitle, *matched, resolvedEffort, disabled, onPickEffort)
+	}
+}
+
+func (p *Page) agyOrchestratorModelRow(
+	l *widget.List,
+	key, title, raw, resolvedModel string,
+	disabled bool,
+	onPick func(string),
+) *Model {
+	values := []string{""}
+	labels := []string{locales.ClaudecfgAgyOrchestratorFollowDefault()}
+	var matched *Model
+	for i := range p.models {
+		m := p.models[i]
+		if chat.IsOrchestratorModel(m.Value) {
+			continue
+		}
+		values = append(values, m.Value)
+		labels = append(labels, m.Label)
+		if m.Value == resolvedModel {
+			matched = &p.models[i]
+		}
+	}
+	effective := cmp.Or(resolvedModel, raw)
+	selected := 0
+	if effective != "" {
+		if idx := slices.Index(values, effective); idx >= 0 {
+			selected = idx
+		} else {
+			values = append(values, effective)
+			labels = append(labels, effective)
+			selected = len(values) - 1
+		}
+	}
+	c := l.Context()
+	item(l, title, "", func() {
+		choice(c, key, title, labels, selected, disabled, func(i int) {
+			if i >= 0 && i < len(values) && values[i] != effective {
+				onPick(values[i])
+			}
+		})
+	})
+	return matched
+}
+
+func (p *Page) agyOrchestratorEffortRow(
+	l *widget.List,
+	key, title string,
+	matched Model,
+	resolvedEffort string,
+	disabled bool,
+	onPick func(model, effort string),
+) {
+	var effValues, effLabels []string
+	effSelected := -1
+	for _, lv := range effortLevels {
+		if !slices.Contains(matched.EffortLevels, lv.value) {
+			continue
+		}
+		if lv.value == resolvedEffort {
+			effSelected = len(effValues)
+		}
+		effValues = append(effValues, lv.value)
+		effLabels = append(effLabels, lv.label())
+	}
+	if len(effValues) == 0 {
+		return
+	}
+	c := l.Context()
+	item(l, title, "", func() {
+		choice(c, key, title, effLabels, effSelected, disabled, func(i int) {
+			if i >= 0 && i < len(effValues) && effValues[i] != resolvedEffort {
+				onPick(matched.Value, effValues[i])
+			}
+		})
+	})
+}
+
 func (p *Page) agyModelsAndGCPGroup(c *ui.Context) {
 	s := &p.agySet
 	widget.Group(c, locales.ClaudecfgAgyModelsGCPGroup(), "", func(l *widget.List) {
-		field(l, "agy-planner", &s.planner, "Planner", "orchestrator.planner", s.working)
-		field(l, "agy-executor", &s.executor, "Executor", "orchestrator.executor", s.working)
 		field(l, "agy-custom-models", &s.customModels, locales.ClaudecfgAgyCustomModels(), "/path/to/models.json", s.working)
 		field(l, "agy-gcp-project", &s.gcpProject, "GCP Project", "gcp.project", s.working)
 		field(l, "agy-gcp-location", &s.gcpLocation, "GCP Location", "us-central1", s.working)
@@ -213,7 +336,6 @@ func (p *Page) saveAgySettingsFields() {
 		proxy.Password = &pass
 	}
 	p.patchAgySettings(coreapi.AgySettingsPatch{
-		Orchestrator:       &coreapi.AgyOrchestrator{Planner: s.planner, Executor: s.executor},
 		SandboxProxy:       proxy,
 		TrustedWorkspaces:  &ws,
 		CustomModelsConfig: &s.customModels,

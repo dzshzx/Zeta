@@ -212,6 +212,7 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 			}
 		}
 	}
+	orch, regular := splitDeviceOrchestrators(top)
 	widget.MenuButton(c.Key("default-model"), func(t ui.Element) {
 		widget.Dropdown(c, t, shown)
 		t.Label(locales.ClaudecfgDefaultModel()).Disabled(disabled)
@@ -219,11 +220,44 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 		if m.Choice(defaultLabel, current == "") && current != "" {
 			set("")
 		}
-		choices(m, top)
+		renderDeviceTopModels(m, orch, regular, current, choices, set)
 		if len(older) > 0 {
 			m.Sub(locales.CommonMoreModels(), olderHint, func(m *widget.Menu) { choices(m, older) })
 		}
 	})
+}
+
+func splitDeviceOrchestrators(top []Model) (orch, regular []Model) {
+	for _, m := range top {
+		if chat.IsOrchestratorModel(m.Value) {
+			orch = append(orch, m)
+		} else {
+			regular = append(regular, m)
+		}
+	}
+	return orch, regular
+}
+
+func renderDeviceTopModels(m *widget.Menu, orch, regular []Model, current string, choices func(*widget.Menu, []Model), set func(string)) {
+	if len(orch) >= 2 {
+		hint := ""
+		for _, mo := range orch {
+			if mo.Value == current {
+				hint = chat.OrchestratorPresetLabel(mo.Label, mo.Value)
+			}
+		}
+		m.Sub("Orchestrator", hint, func(sub *widget.Menu) {
+			for _, mo := range orch {
+				if sub.Choice(chat.OrchestratorPresetLabel(mo.Label, mo.Value), mo.Value == current) && mo.Value != current {
+					set(mo.Value)
+				}
+			}
+		})
+		choices(m, regular)
+		return
+	}
+	choices(m, orch)
+	choices(m, regular)
 }
 
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {

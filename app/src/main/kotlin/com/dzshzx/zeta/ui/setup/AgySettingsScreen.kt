@@ -7,15 +7,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.claude.AgyConfigCore
+import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgySettings
 import com.dzshzx.zeta.core.claude.jsonStringArray
+import com.dzshzx.zeta.core.isOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import kotlinx.serialization.json.JsonObject
@@ -36,8 +43,6 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     var data by remember { mutableStateOf<AgySettings?>(null) }
     var working by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
-    var planner by remember { mutableStateOf("") }
-    var executor by remember { mutableStateOf("") }
     var customModels by remember { mutableStateOf("") }
     var gcpProject by remember { mutableStateOf("") }
     var gcpLocation by remember { mutableStateOf("") }
@@ -50,8 +55,6 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
 
     fun applyData(d: AgySettings) {
         data = d
-        planner = d.orchestrator.planner
-        executor = d.orchestrator.executor
         customModels = d.customModelsConfig
         gcpProject = d.gcp.project
         gcpLocation = d.gcp.location
@@ -74,6 +77,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     }
 
     LaunchedEffect(backend) {
+        if (hub.usable(backend)) hub.ensureModelSource(backend, Harnesses.AGY)
         scope.runConfig({ client.agySettings() }) { res ->
             res.onSuccess(::applyData).onFailure {
                 notice = ConfigNotice(Strings.setupAgySettingsLoadFailed(), it.problem())
@@ -92,13 +96,6 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         }
         patch(
             buildJsonObject {
-                put(
-                    "orchestrator",
-                    buildJsonObject {
-                        put("planner", planner)
-                        put("executor", executor)
-                    },
-                )
                 put("sandboxProxy", proxy)
                 put("trustedWorkspaces", jsonStringArray(ws))
                 put("customModelsConfig", customModels)
@@ -113,6 +110,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         )
     }
 
+    val models = hub.modelOptions(backend, Harnesses.AGY)
     MiuixPage(
         title = Strings.setupAgySettingsTitle(),
         onBack = onBack,
@@ -131,12 +129,11 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
             return@MiuixPage
         }
         item(key = "policy") { AgyPolicyGroup(current, working, ::patch) }
+        item(key = "orchestrator") {
+            AgyOrchestratorGroup(current.orchestrator, models, working, ::patch)
+        }
         item(key = "models") {
             AgyModelsGroup(
-                planner = planner,
-                onPlanner = { planner = it },
-                executor = executor,
-                onExecutor = { executor = it },
                 customModels = customModels,
                 onCustomModels = { customModels = it },
                 gcpProject = gcpProject,
@@ -275,11 +272,177 @@ private fun AgyDropdown(
 }
 
 @Composable
+internal fun AgyOrchestratorGroup(
+    orchestrator: AgyOrchestrator,
+    models: List<ModelOption>,
+    working: Boolean,
+    onPatch: (JsonObject) -> Unit,
+) {
+    val candidates =
+        remember(models) {
+            models.filter {
+                it.value != Conversation.DEFAULT_MODEL && !isOrchestratorModel(it.value)
+            }
+        }
+    PreferenceGroup(
+        title = Strings.setupAgyOrchestratorGroup(),
+        footer = Strings.setupAgyOrchestratorFooter(),
+    ) {
+        orchestratorRoleItems(
+            roleKey = "planner",
+            modelTitle = Strings.setupAgyPlanner(),
+            effortTitle = Strings.setupAgyPlannerEffort(),
+            raw = orchestrator.planner,
+            resolvedModel = orchestrator.plannerModel,
+            resolvedEffort = orchestrator.plannerEffort,
+            candidates = candidates,
+            enabled = !working,
+            onPickModel = { next ->
+                onPatch(
+                    buildJsonObject {
+                        put("orchestrator", buildJsonObject { put("plannerModel", next) })
+                    },
+                )
+            },
+            onPickEffort = { model, effort ->
+                onPatch(
+                    buildJsonObject {
+                        put(
+                            "orchestrator",
+                            buildJsonObject {
+                                put("plannerModel", model)
+                                put("plannerEffort", effort)
+                            },
+                        )
+                    },
+                )
+            },
+        )
+        orchestratorRoleItems(
+            roleKey = "executor",
+            modelTitle = Strings.setupAgyExecutor(),
+            effortTitle = Strings.setupAgyExecutorEffort(),
+            raw = orchestrator.executor,
+            resolvedModel = orchestrator.executorModel,
+            resolvedEffort = orchestrator.executorEffort,
+            candidates = candidates,
+            enabled = !working,
+            onPickModel = { next ->
+                onPatch(
+                    buildJsonObject {
+                        put("orchestrator", buildJsonObject { put("executorModel", next) })
+                    },
+                )
+            },
+            onPickEffort = { model, effort ->
+                onPatch(
+                    buildJsonObject {
+                        put(
+                            "orchestrator",
+                            buildJsonObject {
+                                put("executorModel", model)
+                                put("executorEffort", effort)
+                            },
+                        )
+                    },
+                )
+            },
+        )
+    }
+}
+
+private fun PreferenceGroupScope.orchestratorRoleItems(
+    roleKey: String,
+    modelTitle: String,
+    effortTitle: String,
+    raw: String,
+    resolvedModel: String,
+    resolvedEffort: String,
+    candidates: List<ModelOption>,
+    enabled: Boolean,
+    onPickModel: (String) -> Unit,
+    onPickEffort: (model: String, effort: String) -> Unit,
+) {
+    val effective = resolvedModel.ifBlank { raw }
+    val matched = candidates.firstOrNull { it.value == resolvedModel }
+    item(key = "$roleKey-model") {
+        OrchestratorModelRow(
+            title = modelTitle,
+            effective = effective,
+            candidates = candidates,
+            enabled = enabled,
+            onPick = onPickModel,
+        )
+    }
+    val allowed = matched?.effortLevels.orEmpty()
+    val levels = EffortLevels.filter { it.first in allowed }
+    if (matched != null && levels.isNotEmpty()) {
+        item(key = "$roleKey-effort") {
+            OrchestratorEffortRow(
+                title = effortTitle,
+                levels = levels,
+                selected = resolvedEffort,
+                enabled = enabled,
+                onPick = { onPickEffort(matched.value, it) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OrchestratorModelRow(
+    title: String,
+    effective: String,
+    candidates: List<ModelOption>,
+    enabled: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val options =
+        remember(candidates, effective) {
+            buildList {
+                add("" to Strings.setupAgyOrchestratorFollowDefault())
+                candidates.forEach { add(it.value to it.displayName.ifBlank { it.value }) }
+                if (effective.isNotEmpty() && none { it.first == effective }) {
+                    add(effective to effective)
+                }
+            }
+        }
+    val selectedIdx = options.indexOfFirst { it.first == effective }.coerceAtLeast(0)
+    DropdownPreference(
+        title = title,
+        items = options.map { it.second },
+        selectedIndex = selectedIdx,
+        enabled = enabled,
+        onSelectedIndexChange = { i ->
+            val next = options.getOrNull(i)?.first ?: return@DropdownPreference
+            if (next != effective) onPick(next)
+        },
+    )
+}
+
+@Composable
+private fun OrchestratorEffortRow(
+    title: String,
+    levels: List<Pair<String, String>>,
+    selected: String,
+    enabled: Boolean,
+    onPick: (String) -> Unit,
+) {
+    val selectedIdx = levels.indexOfFirst { it.first == selected }
+    DropdownPreference(
+        title = title,
+        items = levels.map { it.second },
+        selectedIndex = selectedIdx,
+        enabled = enabled,
+        onSelectedIndexChange = { i ->
+            val next = levels.getOrNull(i)?.first ?: return@DropdownPreference
+            if (next != selected) onPick(next)
+        },
+    )
+}
+
+@Composable
 private fun AgyModelsGroup(
-    planner: String,
-    onPlanner: (String) -> Unit,
-    executor: String,
-    onExecutor: (String) -> Unit,
     customModels: String,
     onCustomModels: (String) -> Unit,
     gcpProject: String,
@@ -289,20 +452,6 @@ private fun AgyModelsGroup(
     working: Boolean,
 ) {
     FieldGroup(title = Strings.setupAgyModelsGcpGroup()) {
-        TextField(
-            value = planner,
-            onValueChange = onPlanner,
-            label = "Planner",
-            enabled = !working,
-            singleLine = true,
-        )
-        TextField(
-            value = executor,
-            onValueChange = onExecutor,
-            label = "Executor",
-            enabled = !working,
-            singleLine = true,
-        )
         TextField(
             value = customModels,
             onValueChange = onCustomModels,

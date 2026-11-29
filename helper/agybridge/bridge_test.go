@@ -397,3 +397,27 @@ func TestMCPRelayDeniedToolsFilteringAndBlocking(t *testing.T) {
 	_ = clientInW.Close()
 	<-sockDone
 }
+
+func TestInferToolNameTopLevelExitPlanMode(t *testing.T) {
+	u := acpToolUpdate{
+		ToolCallID: "tc-exit-plan",
+		Name:       "exit_plan_mode",
+		Title:      "Run exit_plan_mode",
+		Kind:       "other",
+		RawInput:   json.RawMessage(`{"plan":"step 1"}`),
+	}
+	if got := inferToolName(u); got != "exit_plan_mode" {
+		t.Fatalf("inferToolName(top-level name) = %q, want exit_plan_mode", got)
+	}
+
+	// 无顶层 name 时通过 rawInput.plan 兜底识别
+	uFallback := acpToolUpdate{
+		ToolCallID: "tc-exit-plan-2",
+		Title:      "Run exit_plan_mode",
+		Kind:       "other",
+		RawInput:   json.RawMessage(`{"plan":"step 1"}`),
+	}
+	if got := inferToolName(uFallback); got != "exit_plan_mode" {
+		t.Fatalf("inferToolName(plan fallback) = %q, want exit_plan_mode", got)
+	}
+}

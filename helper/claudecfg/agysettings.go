@@ -4,12 +4,30 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // AgyOrchestrator 是 Antigravity 规划/执行双模型配置（settings.json 的 orchestrator）。
+// Planner/Executor 为写入 settings.json 的原生展示名，其余四个字段为按模型目录解析出的基础模型与思考强度。
 type AgyOrchestrator struct {
-	Planner  string `json:"planner"`
-	Executor string `json:"executor"`
+	Planner        string `json:"planner"`
+	Executor       string `json:"executor"`
+	PlannerModel   string `json:"plannerModel,omitempty"`
+	PlannerEffort  string `json:"plannerEffort,omitempty"`
+	ExecutorModel  string `json:"executorModel,omitempty"`
+	ExecutorEffort string `json:"executorEffort,omitempty"`
+}
+
+// AgyOrchestratorPatch 用于局部更新规划/执行双模型；两个角色互不覆盖，支持结构化模型/思考强度或原始展示名。
+type AgyOrchestratorPatch struct {
+	Planner        *string `json:"planner,omitempty"`
+	Executor       *string `json:"executor,omitempty"`
+	PlannerModel   *string `json:"plannerModel,omitempty"`
+	PlannerEffort  *string `json:"plannerEffort,omitempty"`
+	ExecutorModel  *string `json:"executorModel,omitempty"`
+	ExecutorEffort *string `json:"executorEffort,omitempty"`
 }
 
 // AgySandboxProxy 是终端沙箱代理配置；读回时不返回密码明文，只返回 HasPassword。
@@ -60,7 +78,7 @@ type AgySettingsPatch struct {
 	ArtifactReviewPolicy    *string               `json:"artifactReviewPolicy,omitempty"`
 	UseG1Credits            *bool                 `json:"useG1Credits,omitempty"`
 	QueuedMessages          *string               `json:"queuedMessages,omitempty"`
-	Orchestrator            *AgyOrchestrator      `json:"orchestrator,omitempty"`
+	Orchestrator            *AgyOrchestratorPatch `json:"orchestrator,omitempty"`
 	SandboxProxy            *AgySandboxProxyPatch `json:"sandboxProxy,omitempty"`
 	TrustedWorkspaces       *[]string             `json:"trustedWorkspaces,omitempty"`
 	CustomModelsConfig      *string               `json:"customModelsConfig,omitempty"`
@@ -74,16 +92,19 @@ func (s *Store) ReadAgySettings() (AgySettings, error) {
 	if err != nil {
 		return AgySettings{}, err
 	}
-	return parseAgySettings(raw), nil
+	return parseAgySettings(raw, s.AgyCatalog()), nil
 }
 
 // UpdateAgySettings 按 patch 局部更新 ~/.gemini/antigravity-cli/settings.json，保留未知字段。
 func (s *Store) UpdateAgySettings(patch AgySettingsPatch) (AgySettings, error) {
 	path := agySettingsPath(s.home)
+	cat := s.AgyCatalog()
 	var out AgySettings
 	err := mutateJSONMap(path, func(raw map[string]any) error {
-		applyAgySettingsPatch(raw, patch)
-		out = parseAgySettings(raw)
+		if err := applyAgySettingsPatch(raw, cat, patch); err != nil {
+			return err
+		}
+		out = parseAgySettings(raw, cat)
 		return nil
 	})
 	return out, err
@@ -140,7 +161,7 @@ func mutateJSONMap(path string, fn func(map[string]any) error) error {
 	return ErrConflict
 }
 
-func parseAgySettings(m map[string]any) AgySettings {
+func parseAgySettings(m map[string]any, cat agystore.ModelCatalog) AgySettings {
 	out := AgySettings{
 		ToolPermission:          mapString(m, "toolPermission"),
 		EnableTerminalSandbox:   mapBool(m, "enableTerminalSandbox"),
@@ -152,10 +173,21 @@ func parseAgySettings(m map[string]any) AgySettings {
 		CustomModelsConfig:      mapString(m, "customModelsConfig"),
 	}
 	if orch := subMap(m, "orchestrator"); orch != nil {
-		out.Orchestrator = AgyOrchestrator{
-			Planner:  mapString(orch, "planner"),
-			Executor: mapString(orch, "executor"),
+		planner := mapString(orch, "planner")
+		executor := mapString(orch, "executor")
+		o := AgyOrchestrator{
+			Planner:  planner,
+			Executor: executor,
 		}
+		if len(cat.Models) > 0 {
+			if baseID, effort, known := cat.ResolveSetting(planner); known {
+				o.PlannerModel, o.PlannerEffort = baseID, effort
+			}
+			if baseID, effort, known := cat.ResolveSetting(executor); known {
+				o.ExecutorModel, o.ExecutorEffort = baseID, effort
+			}
+		}
+		out.Orchestrator = o
 	}
 	if proxy := subMap(m, "sandboxProxy"); proxy != nil {
 		out.SandboxProxy = AgySandboxProxy{
@@ -175,7 +207,7 @@ func parseAgySettings(m map[string]any) AgySettings {
 	return out
 }
 
-func applyAgySettingsPatch(m map[string]any, p AgySettingsPatch) {
+func applyAgySettingsPatch(m map[string]any, cat agystore.ModelCatalog, p AgySettingsPatch) error {
 	setOptionalString(m, "toolPermission", p.ToolPermission)
 	setOptionalBool(m, "enableTerminalSandbox", p.EnableTerminalSandbox)
 	setOptionalBool(m, "allowNonWorkspaceAccess", p.AllowNonWorkspaceAccess)
@@ -192,7 +224,9 @@ func applyAgySettingsPatch(m map[string]any, p AgySettingsPatch) {
 		}
 	}
 	if p.Orchestrator != nil {
-		applyOrchestratorPatch(m, *p.Orchestrator)
+		if err := applyOrchestratorPatch(m, cat, *p.Orchestrator); err != nil {
+			return err
+		}
 	}
 	if p.SandboxProxy != nil {
 		applyProxyPatch(m, *p.SandboxProxy)
@@ -200,15 +234,80 @@ func applyAgySettingsPatch(m map[string]any, p AgySettingsPatch) {
 	if p.GCP != nil {
 		applyGCPPatch(m, *p.GCP)
 	}
+	return nil
 }
 
-func applyOrchestratorPatch(m map[string]any, o AgyOrchestrator) {
+func applyOrchestratorPatch(m map[string]any, cat agystore.ModelCatalog, p AgyOrchestratorPatch) error {
 	sub := ensureSubMap(m, "orchestrator")
-	setTrimmedOrDelete(sub, "planner", o.Planner)
-	setTrimmedOrDelete(sub, "executor", o.Executor)
+	if err := applyOrchestratorRole(sub, cat, "planner", p.Planner, p.PlannerModel, p.PlannerEffort); err != nil {
+		return err
+	}
+	if err := applyOrchestratorRole(sub, cat, "executor", p.Executor, p.ExecutorModel, p.ExecutorEffort); err != nil {
+		return err
+	}
 	if len(sub) == 0 {
 		delete(m, "orchestrator")
 	}
+	return nil
+}
+
+func applyOrchestratorRole(sub map[string]any, cat agystore.ModelCatalog, key string, raw, model, effort *string) error {
+	if model == nil && effort == nil && raw == nil {
+		return nil
+	}
+	if model == nil && effort == nil {
+		setTrimmedOrDelete(sub, key, *raw)
+		return nil
+	}
+	if model != nil && strings.TrimSpace(*model) == "" {
+		delete(sub, key)
+		return nil
+	}
+	curBase, curEffort, curKnown := cat.ResolveSetting(mapString(sub, key))
+	baseID, err := resolveOrchestratorBaseID(model, curBase, curKnown)
+	if err != nil {
+		return err
+	}
+	lv, err := resolveOrchestratorEffort(cat, baseID, curEffort, effort)
+	if err != nil {
+		return err
+	}
+	label, _, ok := cat.OrchestratorSettingLabel(baseID, lv)
+	if !ok {
+		if effort != nil && strings.TrimSpace(*effort) != "" {
+			return locales.Err("errAgyConfigUnsupported")
+		}
+		label = baseID
+	}
+	sub[key] = label
+	return nil
+}
+
+func resolveOrchestratorBaseID(model *string, curBase string, curKnown bool) (string, error) {
+	baseID := curBase
+	if model != nil {
+		baseID = strings.TrimSpace(*model)
+	} else if !curKnown || curBase == "" {
+		return "", locales.Err("errAgyConfigUnsupported")
+	}
+	if agystore.IsOrchestratorModel(baseID) {
+		return "", locales.Err("errAgyConfigUnsupported")
+	}
+	return baseID, nil
+}
+
+func resolveOrchestratorEffort(cat agystore.ModelCatalog, baseID, curEffort string, effort *string) (string, error) {
+	if effort != nil && strings.TrimSpace(*effort) != "" {
+		lv := strings.TrimSpace(*effort)
+		if len(cat.Models) > 0 && !cat.SupportsEffortLevel(baseID, lv) {
+			return "", locales.Err("errAgyConfigUnsupported")
+		}
+		return lv, nil
+	}
+	if curEffort != "" && cat.SupportsEffortLevel(baseID, curEffort) {
+		return curEffort, nil
+	}
+	return "", nil
 }
 
 func applyProxyPatch(m map[string]any, p AgySandboxProxyPatch) {

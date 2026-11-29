@@ -25,7 +25,7 @@ type fixture struct {
 func newFixture(t *testing.T, opts Options) *fixture {
 	serve := cfgtest.Start(t)
 	prefs := &fakePrefs{strings: map[string][]string{}}
-	opts.Core = coreapi.New(serve)
+	opts.Core = coreapi.New(serve).WithHarness(opts.Harness)
 	opts.Device = cfg.DeviceSettings(prefs, "dev1")
 	opts.Run = func(f func()) { f() }
 	opts.Post = func(f func()) { f() }
@@ -416,5 +416,83 @@ func TestEffortRowsByModelID(t *testing.T) {
 	want := []string{"claude-fable-5-2=high", "claude-opus-5-5=", "claude-opus-4-6=", "=medium"}
 	if strings.Join(got, " ") != strings.Join(want, " ") {
 		t.Fatalf("行：%v，要 %v", got, want)
+	}
+}
+
+// Antigravity 设备页默认模型里的多预设 Orchestrator 收进二级菜单；高级设置里的双模型编排选模型与思考强度即选即存。
+func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
+	f := newFixture(t, Options{Harness: "agy"})
+	f.serve.Write(t, ".local/state/zeta-agy-accounts/model-catalog.json", `{
+  "updatedAt": 4102444800,
+  "models": [
+    {
+      "id": "gemini-4-neon",
+      "displayName": "Gemini 4 Neon",
+      "defaultEffort": "high",
+      "supportedEffortLevels": ["low", "medium", "high", "xhigh"],
+      "variants": [
+        {"id": "gemini-4-neon-low", "displayName": "Gemini 4 Neon (Low)"},
+        {"id": "gemini-4-neon-medium", "displayName": "Gemini 4 Neon (Medium)"},
+        {"id": "gemini-4-neon-high", "displayName": "Gemini 4 Neon (High)"},
+        {"id": "gemini-4-neon-xhigh", "displayName": "Gemini 4 Neon (Extra High)"}
+      ]
+    },
+    {
+      "id": "gemini-4-carbon",
+      "displayName": "Gemini 4 Carbon",
+      "defaultEffort": "medium",
+      "supportedEffortLevels": ["low", "medium", "high"],
+      "variants": [
+        {"id": "gemini-4-carbon-low", "displayName": "Gemini 4 Carbon (Low)"},
+        {"id": "gemini-4-carbon-medium", "displayName": "Gemini 4 Carbon (Medium)"},
+        {"id": "gemini-4-carbon-high", "displayName": "Gemini 4 Carbon (High)"}
+      ]
+    },
+    {
+      "id": "gemini-pro-orchestrator-neon",
+      "displayName": "Orchestrator (Neon)",
+      "supportedEffortLevels": []
+    },
+    {
+      "id": "gemini-pro-orchestrator",
+      "displayName": "Orchestrator (Carbon)",
+      "supportedEffortLevels": []
+    }
+  ]
+}`)
+	f.page.SetModelChoices([]Model{
+		{Value: "gemini-4-neon", Label: "Gemini 4 Neon", ID: "gemini-4-neon", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
+		{Value: "gemini-4-carbon", Label: "Gemini 4 Carbon", ID: "gemini-4-carbon", EffortLevels: []string{"low", "medium", "high"}},
+		{Value: "gemini-pro-orchestrator-neon", Label: "Orchestrator (Neon)", ID: "gemini-pro-orchestrator-neon"},
+		{Value: "gemini-pro-orchestrator", Label: "Orchestrator (Carbon)", ID: "gemini-pro-orchestrator"},
+	}, ModelSourceHarness, false)
+	f.page.Load()
+
+	// 默认模型下拉里 Orchestrator 收进二级菜单，选中 Neon 后关闭态显示 Orchestrator (Neon)
+	f.press("默认模型")
+	f.see("Orchestrator", "Gemini 4 Neon")
+	f.click("Orchestrator")
+	f.click("Neon")
+	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); !strings.Contains(got, `"model": "Orchestrator (Neon)"`) {
+		t.Fatalf("settings.json：%s", got)
+	}
+	f.see("Orchestrator (Neon)")
+
+	// 打开 Antigravity 高级设置：结构化双模型编排即选即存
+	f.press("打开Antigravity 高级设置")
+	f.see("双模型编排（Orchestrator）", "规划模型", "执行模型", "自定义模型与 GCP")
+	f.pick("规划模型", "Gemini 4 Neon")
+	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); !strings.Contains(got, `"planner": "Gemini 4 Neon (High)"`) {
+		t.Fatalf("settings.json planner：%s", got)
+	}
+	f.pick("规划思考强度", "中")
+	if got := f.serve.Read(".gemini/antigravity-cli/settings.json"); !strings.Contains(got, `"planner": "Gemini 4 Neon (Medium)"`) {
+		t.Fatalf("settings.json planner effort：%s", got)
+	}
+	f.pick("执行模型", "Gemini 4 Carbon")
+	f.pick("执行思考强度", "低")
+	got := f.serve.Read(".gemini/antigravity-cli/settings.json")
+	if !strings.Contains(got, `"planner": "Gemini 4 Neon (Medium)"`) || !strings.Contains(got, `"executor": "Gemini 4 Carbon (Low)"`) {
+		t.Fatalf("settings.json orchestrator：%s", got)
 	}
 }

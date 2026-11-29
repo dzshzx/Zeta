@@ -162,3 +162,33 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 		t.Fatal("返回设备页时重建了 Antigravity 配置页")
 	}
 }
+
+// 多个 Orchestrator 预设在输入栏模型菜单中收进 Orchestrator 二级菜单，选中后按钮与用量弹框都显示完整名。
+func TestComposerOrchestratorSubmenuAndUsageName(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]},` +
+				`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+				`]}`), nil
+		}
+		return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+	})
+	f.click(t, "Claude Code")
+	f.clickMenuItem(t, "Antigravity")
+	f.push(`"harness":"agy"`)
+	f.click(t, "默认")
+	f.see(t, "Orchestrator", "Gemini 4 Neon")
+	f.clickMenuItem(t, "Orchestrator")
+	f.clickMenuItem(t, "Neon")
+	if got := f.sent("conv.model"); len(got) != 1 || !strings.Contains(got[0], `"value":"gemini-pro-orchestrator-neon"`) {
+		t.Fatalf("conv.model: %v", got)
+	}
+	f.push(`"model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
+	f.see(t, "Orchestrator (Neon)")
+	f.click(t, "上下文")
+	f.see(t, "Orchestrator (Neon)")
+}

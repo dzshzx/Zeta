@@ -45,6 +45,14 @@ struct ModelChoice: Decodable, Sendable, Hashable {
     let id: String
     let older: Bool
     let effortLevels: [String]?
+    let orchestrator: Bool?
+    let preset: String?
+
+    var isOrchestrator: Bool { orchestrator == true }
+    var presetLabel: String {
+        if let preset, !preset.isEmpty { return preset }
+        return label
+    }
 }
 
 struct ModelChoices: Decodable, Sendable {

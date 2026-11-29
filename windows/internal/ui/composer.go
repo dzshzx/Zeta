@@ -365,7 +365,7 @@ func (a *App) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelO
 		if harness && m.Choice(locales.ComposerDefault(), chosen == "" || chosen == chat.DefaultModel) {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, nil) })
 		}
-		a.modelChoices(m, latest, chosen)
+		a.renderTopModels(m, latest, chosen)
 		if len(older) == 0 {
 			return
 		}
@@ -378,6 +378,30 @@ func (a *App) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelO
 		m.Sub(locales.CommonMoreModels(), hint, func(m *widget.Menu) { a.modelChoices(m, older, chosen) })
 	})
 	return s, latest, older
+}
+
+func (a *App) renderTopModels(m *widget.Menu, latest []chat.ModelOption, chosen string) {
+	orch, rest := chat.SplitOrchestrators(latest)
+	if len(orch) >= 2 {
+		hint := ""
+		for _, o := range orch {
+			if o.Value == chosen {
+				hint = chat.OrchestratorPresetLabel(o.Name(), o.Value)
+			}
+		}
+		m.Sub("Orchestrator", hint, func(sub *widget.Menu) {
+			for _, o := range orch {
+				if sub.Choice(chat.OrchestratorPresetLabel(o.Name(), o.Value), o.Value == chosen) {
+					value := o.Value
+					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
+				}
+			}
+		})
+		a.modelChoices(m, rest, chosen)
+		return
+	}
+	a.modelChoices(m, orch, chosen)
+	a.modelChoices(m, rest, chosen)
 }
 
 // modelChoices 把 models 列成模型菜单里的选项（「默认」不列，菜单自己有那一项），选了就换。
@@ -545,7 +569,11 @@ func (a *App) usageDetails(c *ui.Context, p *chatPane) {
 	if u.Fraction != nil {
 		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(widget.Of(c), u.Level)).Label(locales.ComposerContextUsage())
 	}
-	ui.Text(c, strings.Join(contextNotes(u), "\n")).FontSize(12).TextColor(t.TextMuted)
+	var latest, older []chat.ModelOption
+	if s := a.modelLists[modelListKey(p.src.Backend, p.tool())]; s != nil {
+		latest, older = s.choices()
+	}
+	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, latest, older), "\n")).FontSize(12).TextColor(t.TextMuted)
 	ui.Divider(c)
 	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(13).Bold()
 	statRow(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))
@@ -580,7 +608,7 @@ func statRow(c *ui.Context, label, value string) {
 
 // contextNotes 是用量弹出框里上下文一节的说明，一句一行（同手机版 UsageControls.kt 的 ContextSection）：按程度说现在怎样、
 // 数是估的还是实测的，自动压缩点和它占窗口的比例，压缩过几次，最后是「模型 · 思考强度」。
-func contextNotes(u usage.Usage) []string {
+func contextNotes(u usage.Usage, modelLists ...[]chat.ModelOption) []string {
 	off := u.AutoCompact != nil && !*u.AutoCompact
 	var notes []string
 	switch {
@@ -609,7 +637,7 @@ func contextNotes(u usage.Usage) []string {
 	}
 	var meta []string
 	if u.Model != "" {
-		meta = append(meta, chat.ReadableModel(u.Model))
+		meta = append(meta, chat.ModelName(u.Model, modelLists...))
 	}
 	if u.AppliedEffort != "" {
 		meta = append(meta, locales.ComposerEffortMeta(effortLabel(u.AppliedEffort)))

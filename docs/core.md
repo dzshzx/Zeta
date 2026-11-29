@@ -173,8 +173,8 @@ Zeta 的核心逻辑统一放在 Go 写的核心里：核心是每台远程 Linu
 | `config.mcp.addStdio` | `name`、`command`、`args`、`env` | 慢。同上 |
 | `config.mcp.remove` | `cwd`、`scope`、`name` | 慢 |
 | `config.mcp.setToken` | `cwd`、`scope`（user、local）、`name`、`token`（空串是去掉） | 慢。删掉重加，重加失败时放回原样 |
-| `config.agy.settings.read` | 无 | 读 `~/.gemini/antigravity-cli/settings.json` 中的 Antigravity 专有设置（权限策略、终端沙箱、工作区外访问、产物审查策略、AI Credits、排队消息、规划/执行双模型、沙箱代理仅返回 `hasPassword` 不返回密码明文、可信工作区、自定义模型配置、GCP） |
-| `config.agy.settings.update` | `patch` | 局部更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；沙箱代理支持 `password` 与 `clearPassword` |
+| `config.agy.settings.read` | 无 | 读 `~/.gemini/antigravity-cli/settings.json` 中的 Antigravity 专有设置（权限策略、终端沙箱、工作区外访问、产物审查策略、AI Credits、排队消息、规划/执行双模型——除原串 `planner`/`executor` 外按模型目录解析返回 `plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`、沙箱代理仅返回 `hasPassword` 不返回密码明文、可信工作区、自定义模型配置、GCP） |
+| `config.agy.settings.update` | `patch` | 局部更新 `~/.gemini/antigravity-cli/settings.json`，保留未知键；`orchestrator` 支持按角色局部更新结构化字段（`plannerModel`/`plannerEffort`/`executorModel`/`executorEffort`，空串清除、拒绝把 Orchestrator 预设自身设为角色、仅终端 `agy` 使用 Orchestrator 模式时生效，当前 `agy acp` 仍按所选预设运行）或兼容原始 `planner`/`executor` 字符串；沙箱代理支持 `password` 与 `clearPassword` |
 | `config.plugins.list` | 无 | 跑 `agy plugin list --json`，返回已安装插件列表 |
 | `config.plugins.setEnabled` | `name`、`enabled` | 跑 `agy plugin enable|disable <name>` 并返回最新插件列表 |
 | `config.plugins.install`、`config.plugins.uninstall` | `target` / `name` | 慢。跑 `agy plugin install|uninstall` 并返回最新插件列表 |

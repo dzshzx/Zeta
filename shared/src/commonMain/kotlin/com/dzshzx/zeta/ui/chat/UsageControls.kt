@@ -196,6 +196,7 @@ fun UsageDialog(
     canCompact: Boolean,
     onCompact: () -> Unit,
     onDismissRequest: () -> Unit,
+    modelLabel: String? = usage.model,
     quota: (@Composable () -> Unit)? = null,
 ) {
     ConfirmDialog(
@@ -221,7 +222,7 @@ fun UsageDialog(
                 quota()
                 Spacer(Modifier.height(18.dp))
             }
-            ContextSection(usage)
+            ContextSection(usage, modelLabel)
             Spacer(Modifier.height(18.dp))
             TotalsSection(usage, skippedHistory)
             if (usage.turns.isNotEmpty()) TurnsSection(usage)
@@ -269,7 +270,7 @@ private fun TurnsSection(usage: ChatUsage) {
 }
 
 @Composable
-private fun ContextSection(usage: ChatUsage) {
+private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) {
     val colors = MiuixTheme.colorScheme
     val tokens = usage.contextTokens
     val window = usage.contextWindow
@@ -310,7 +311,7 @@ private fun ContextSection(usage: ChatUsage) {
         if (usage.compactions > 0) add(Strings.composerCompactions(usage.compactions))
         val meta =
             listOfNotNull(
-                    usage.model,
+                    modelLabel,
                     effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
                 )
                 .joinToString(" · ")

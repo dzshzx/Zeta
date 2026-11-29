@@ -19,7 +19,14 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
 
-data class AgyOrchestrator(val planner: String = "", val executor: String = "")
+data class AgyOrchestrator(
+    val planner: String = "",
+    val executor: String = "",
+    val plannerModel: String = "",
+    val plannerEffort: String = "",
+    val executorModel: String = "",
+    val executorEffort: String = "",
+)
 
 data class AgySandboxProxy(
     val http: String = "",
@@ -225,7 +232,14 @@ private fun parseAgySettings(o: JsonObject): AgySettings {
         useG1Credits = o.bool("useG1Credits") == true,
         queuedMessages = o.str("queuedMessages").orEmpty(),
         orchestrator =
-            AgyOrchestrator(orch?.str("planner").orEmpty(), orch?.str("executor").orEmpty()),
+            AgyOrchestrator(
+                planner = orch?.str("planner").orEmpty(),
+                executor = orch?.str("executor").orEmpty(),
+                plannerModel = orch?.str("plannerModel").orEmpty(),
+                plannerEffort = orch?.str("plannerEffort").orEmpty(),
+                executorModel = orch?.str("executorModel").orEmpty(),
+                executorEffort = orch?.str("executorEffort").orEmpty(),
+            ),
         sandboxProxy =
             AgySandboxProxy(
                 http = proxy?.str("http").orEmpty(),

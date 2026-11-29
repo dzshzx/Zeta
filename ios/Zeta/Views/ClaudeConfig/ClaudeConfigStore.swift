@@ -59,7 +59,7 @@ final class ClaudeConfigStore {
         idle = try? await calls.get("system.idle", as: IdleReply.self).minutes
     }
 
-    private func loadModels() async {
+    func loadModels() async {
         modelsPending = true
         let got = try? await calls.hub("claudecfg.models", ["harness": calls.harness], as: ModelChoices.self)
         models = got ?? .unknown

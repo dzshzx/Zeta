@@ -103,13 +103,50 @@ func TestMobileComposerHarnessAndModels(t *testing.T) {
 	if !strings.Contains(rawState, `"effort_levels":[]`) {
 		t.Fatalf("不可调默认模型在空白对话上必须显式序列化 effort_levels:[]，实际：%s", rawState)
 	}
-	if comp := composerOf(t, x.c); len(comp.Model.Latest) != 2 || comp.Model.Latest[0].Value != "gemini-4-neon" {
-		t.Fatalf("composer agy models: %+v", comp.Model)
+	if comp := composerOf(t, x.c); len(comp.Model.Orchestrators) != 0 || len(comp.Model.Latest) != 2 ||
+		comp.Model.Latest[0].Value != "gemini-pro-orchestrator-neon" || comp.Model.Latest[1].Value != "gemini-4-neon" {
+		t.Fatalf("composer agy models (single orchestrator): %+v", comp.Model)
 	}
 	got := call[modelChoices](t, x.c, "claudecfg.models", map[string]string{"backend": id, "harness": "agy"})
 	if got.Source != "harness" || len(got.Models) != 2 || got.Models[0].Value != "gemini-4-neon" ||
-		!slices.Equal(got.Models[0].EffortLevels, []string{"low", "medium", "high", "xhigh"}) || len(got.Models[1].EffortLevels) != 0 {
+		!slices.Equal(got.Models[0].EffortLevels, []string{"low", "medium", "high", "xhigh"}) ||
+		len(got.Models[1].EffortLevels) != 0 || !got.Models[1].Orchestrator || got.Models[1].Preset != "Neon" {
 		t.Fatalf("claudecfg.models(agy): %+v", got)
+	}
+}
+
+// 多个 Orchestrator 预设在输入栏菜单里收进 Orchestrators 二级列表（短名 Neon/Carbon），用量显示友好模型名。
+func TestMobileComposerMultipleOrchestratorsAndUsageModelName(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	x.link.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+		if req.Method == "config.models.read" && req.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"gemini-pro-orchestrator-neon","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]},` +
+				`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)","supportsEffort":false,"supportedEffortLevels":[]}` +
+				`]}`), nil
+		}
+		return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+	})
+	call[map[string]bool](t, x.c, "composer.harness", map[string]string{"value": "agy"})
+	x.push(t, `"harness":"agy","model":"gemini-pro-orchestrator-neon","usage":{"model":"gemini-pro-orchestrator-neon"}`)
+	id := call[State](t, x.c, "state", nil).Devices[0].ID
+	until(t, x.c, x.changed, func() bool {
+		s := x.c.comp().models[id+":agy"]
+		return s != nil && s.ready
+	})
+	comp := composerOf(t, x.c)
+	if len(comp.Model.Orchestrators) != 2 || comp.Model.Orchestrators[0].Name != "Neon" || comp.Model.Orchestrators[1].Name != "Carbon" {
+		t.Fatalf("Orchestrators = %+v", comp.Model.Orchestrators)
+	}
+	if len(comp.Model.Latest) != 1 || comp.Model.Latest[0].Value != "gemini-4-neon" {
+		t.Fatalf("Latest = %+v", comp.Model.Latest)
+	}
+	if comp.Model.ChosenName != "Orchestrator (Neon)" {
+		t.Fatalf("ChosenName = %q, want Orchestrator (Neon)", comp.Model.ChosenName)
+	}
+	if comp.Usage.Model != "Orchestrator (Neon)" {
+		t.Fatalf("Usage.Model = %q, want Orchestrator (Neon)", comp.Usage.Model)
 	}
 }
 
