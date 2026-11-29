@@ -192,7 +192,11 @@ func TestMobileAccountsHarnessRouting(t *testing.T) {
 		return ok && a.Working() == ""
 	})
 	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "harness": "agy", "code": "http://localhost:43115/oauth-callback?code=4/0Axyz"})
-	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).AgyAccounts.Login(); return !ok })
+	until(t, c, changed, func() bool {
+		a := c.hub.Remote(id).AgyAccounts
+		_, ok := a.Login()
+		return !ok && a.Working() == ""
+	})
 	if codeCall.Str("harness") != "agy" || codeCall.Str("program") != "" {
 		t.Fatalf("login_code: %s", codeCall.JSON())
 	}
