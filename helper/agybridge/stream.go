@@ -83,7 +83,6 @@ type toolImage struct {
 
 type bgTask struct {
 	id           string
-	callID       string
 	taskType     string
 	description  string
 	agentType    string
@@ -218,12 +217,17 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
 		return
 	}
-	b.streamM.Lock()
-	defer b.streamM.Unlock()
 	if subagentID, _ := splitSubagentToolCallID(u.ToolCallID); subagentID != "" {
-		b.onSubagentToolUpdate(subagentID, u)
+		b.streamM.Lock()
+		toolName, shouldBump := b.onSubagentToolUpdate(subagentID, u)
+		b.streamM.Unlock()
+		if shouldBump {
+			b.bumpAsyncProgressFromTool(subagentID, toolName, u)
+		}
 		return
 	}
+	b.streamM.Lock()
+	defer b.streamM.Unlock()
 	ts := b.curStream
 	if ts == nil {
 		return
@@ -302,7 +306,6 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	}
 	b.activeTasks[tr.subagentID] = &bgTask{
 		id:          tr.subagentID,
-		callID:      callID,
 		taskType:    "local_agent",
 		description: tr.subagentDesc,
 		agentType:   tr.subagentType,
@@ -431,10 +434,7 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 		_ = json.Unmarshal(tr.rawInput, &in)
 		tr.subagentID = agystore.FindSubagentByCall(b.agyDir, sid, strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName), strings.TrimSpace(in.Prompt))
 	}
-	resText := strings.Join(tr.texts, "\n")
-	if resText == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-		resText = stringifyOutput(u.RawOutput)
-	}
+	resText := toolResultText(tr, u.RawOutput)
 	var content any = resText
 	if len(tr.images) > 0 {
 		blocks := make([]any, 0, len(tr.images)+1)
@@ -449,19 +449,7 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 		}
 		content = blocks
 	}
-	ev := map[string]any{
-		"type": "user",
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": callID,
-					"is_error":    u.Status == "failed",
-					"content":     content,
-				},
-			},
-		},
-	}
+	ev := toolResultEvent("", callID, u.Status == "failed", content)
 	if tr.patch != nil {
 		ev["tool_use_result"] = tr.patch
 	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {
@@ -602,17 +590,53 @@ func (b *bridge) emitStreamEvent(ev map[string]any) {
 }
 
 func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
+	b.emitAssistantBlocksFor("", msgID, blocks)
+}
+
+func (b *bridge) emitAssistantBlocksFor(parentToolUseID, msgID string, blocks []any) {
 	b.mu.Lock()
 	model := b.currentModel
 	b.mu.Unlock()
-	b.emit(map[string]any{
+	ev := map[string]any{
 		"type": "assistant",
 		"message": map[string]any{
 			"id":      msgID,
 			"model":   model,
 			"content": blocks,
 		},
-	})
+	}
+	if parentToolUseID != "" {
+		ev["parent_tool_use_id"] = parentToolUseID
+	}
+	b.emit(ev)
+}
+
+func toolResultText(tr *trackedTool, rawOutput json.RawMessage) string {
+	resText := strings.Join(tr.texts, "\n")
+	if resText == "" && len(rawOutput) > 0 && string(rawOutput) != "null" {
+		resText = stringifyOutput(rawOutput)
+	}
+	return resText
+}
+
+func toolResultEvent(parentToolUseID, callID string, isError bool, content any) map[string]any {
+	ev := map[string]any{
+		"type": "user",
+		"message": map[string]any{
+			"content": []any{
+				map[string]any{
+					"type":        "tool_result",
+					"tool_use_id": callID,
+					"is_error":    isError,
+					"content":     content,
+				},
+			},
+		},
+	}
+	if parentToolUseID != "" {
+		ev["parent_tool_use_id"] = parentToolUseID
+	}
+	return ev
 }
 
 func inferToolName(u acpToolUpdate) string {

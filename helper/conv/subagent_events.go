@@ -149,9 +149,11 @@ func (c *Conversation) agentCallOf(l *subagentLog) *agentCall {
 		if other == l {
 			continue
 		}
-		if call := findAgentCallInRawItems(other.items, l.toolUseID); call != nil {
-			l.call = call
-			return call
+		if raw := other.t.findToolInput(l.toolUseID); len(raw) > 0 {
+			if call := decodeAgentCall(raw); call != nil {
+				l.call = call
+				return call
+			}
 		}
 	}
 	return nil
@@ -163,41 +165,17 @@ func findAgentCallInItems(items []*transcript.Item, toolUseID string) *agentCall
 			if s.ID != toolUseID || s.Kind != transcript.StepTool || s.Input == nil {
 				continue
 			}
-			var call agentCall
-			if json.Unmarshal(s.Input, &call) != nil {
-				return nil
-			}
-			call.normalize()
-			return &call
+			return decodeAgentCall(s.Input)
 		}
 	}
 	return nil
 }
 
-func findAgentCallInRawItems(items []json.RawMessage, toolUseID string) *agentCall {
-	for _, rawItem := range slices.Backward(items) {
-		var it struct {
-			Kind  string `json:"kind"`
-			Steps []struct {
-				Kind  string          `json:"kind"`
-				ID    string          `json:"id"`
-				Input json.RawMessage `json:"input"`
-			} `json:"steps"`
-		}
-		if json.Unmarshal(rawItem, &it) != nil || it.Kind != string(transcript.KindWork) {
-			continue
-		}
-		for _, s := range it.Steps {
-			if s.ID != toolUseID || s.Kind != string(transcript.StepTool) || len(s.Input) == 0 {
-				continue
-			}
-			var call agentCall
-			if json.Unmarshal(s.Input, &call) != nil {
-				return nil
-			}
-			call.normalize()
-			return &call
-		}
+func decodeAgentCall(raw json.RawMessage) *agentCall {
+	var call agentCall
+	if json.Unmarshal(raw, &call) != nil {
+		return nil
 	}
-	return nil
+	call.normalize()
+	return &call
 }

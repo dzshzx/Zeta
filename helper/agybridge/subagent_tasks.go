@@ -31,6 +31,10 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 			return lbl
 		}
 	}
+	if lbl := b.subagentLabels[agentID]; lbl != "" {
+		b.mu.Unlock()
+		return lbl
+	}
 	roots := make([]string, 0, len(b.activeTasks)+1)
 	if b.sessionID != "" {
 		roots = append(roots, b.sessionID)
@@ -40,10 +44,19 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	}
 	agyDir := b.agyDir
 	b.mu.Unlock()
-	if agyDir != "" {
-		return agystore.FindSubagentLabel(agyDir, agentID, roots...)
+	if agyDir == "" {
+		return ""
 	}
-	return ""
+	lbl := agystore.FindSubagentLabel(agyDir, agentID, roots...)
+	if lbl != "" {
+		b.mu.Lock()
+		if b.subagentLabels == nil {
+			b.subagentLabels = map[string]string{}
+		}
+		b.subagentLabels[agentID] = lbl
+		b.mu.Unlock()
+	}
+	return lbl
 }
 
 func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
@@ -85,8 +98,8 @@ func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
 }
 
 // onSubagentToolUpdate 把子代理前缀工具调用（<subagentUUID>:<callID>）按独立子代理标识路由：
-// 既不污染主对话工作组，也不混入父级子代理的查看页，同时刷新所属后台任务的实时进展并保证权限确认可随 tool_result 收起。
-func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) {
+// 既不污染主对话工作组，也不混入父级子代理的查看页，同时返回是否需要刷新所属后台任务的实时进展。
+func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) (toolName string, shouldBump bool) {
 	if b.subTools == nil {
 		b.subTools = map[string]*trackedTool{}
 	}
@@ -100,42 +113,21 @@ func (b *bridge) onSubagentToolUpdate(subagentID string, u acpToolUpdate) {
 
 	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
 		tr.inputSent = true
-		b.mu.Lock()
-		model := b.currentModel
-		b.mu.Unlock()
-		b.emit(map[string]any{
-			"type":               "assistant",
-			"parent_tool_use_id": subagentID,
-			"message": map[string]any{
-				"id":      fmt.Sprintf("agy-sub-%s-%s", subagentID, u.ToolCallID),
-				"model":   model,
-				"content": []any{map[string]any{"type": "tool_use", "id": u.ToolCallID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)}},
-			},
-		})
-		b.bumpAsyncProgressFromTool(subagentID, tr.name, u)
+		shouldBump = true
+		b.emitAssistantBlocksFor(
+			subagentID,
+			fmt.Sprintf("agy-sub-%s-%s", subagentID, u.ToolCallID),
+			[]any{map[string]any{"type": "tool_use", "id": u.ToolCallID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)}},
+		)
 	}
 	if !finished || tr.done {
-		return
+		return tr.name, shouldBump
 	}
 	tr.done = true
-	resText := strings.Join(tr.texts, "\n")
-	if resText == "" && len(u.RawOutput) > 0 && string(u.RawOutput) != "null" {
-		resText = stringifyOutput(u.RawOutput)
-	}
-	b.emit(map[string]any{
-		"type":               "user",
-		"parent_tool_use_id": subagentID,
-		"message": map[string]any{
-			"content": []any{
-				map[string]any{
-					"type":        "tool_result",
-					"tool_use_id": u.ToolCallID,
-					"is_error":    u.Status == "failed",
-					"content":     resText,
-				},
-			},
-		},
-	})
+	resText := toolResultText(tr, u.RawOutput)
+	tr.rawInput, tr.texts, tr.images, tr.patch = nil, nil, nil, nil
+	b.emit(toolResultEvent(subagentID, u.ToolCallID, u.Status == "failed", resText))
+	return tr.name, shouldBump
 }
 
 func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToolUpdate) {
@@ -322,9 +314,11 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 		return
 	}
 	delete(b.activeTasks, id)
+	delete(b.subagentLabels, id)
 	for subID, tid := range b.subagentTask {
 		if tid == id {
 			delete(b.subagentTask, subID)
+			delete(b.subagentLabels, subID)
 		}
 	}
 	b.mu.Unlock()

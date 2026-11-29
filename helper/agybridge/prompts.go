@@ -85,14 +85,13 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		"tool_use_id": p.ToolCall.ToolCallID,
 		"input":       input,
 	}
-	if aid := metaAgentID(p.ToolCall.Meta); aid != "" {
+	aid := metaAgentID(p.ToolCall.Meta)
+	if aid == "" {
+		aid, _ = splitSubagentToolCallID(p.ToolCall.ToolCallID)
+	}
+	if aid != "" {
 		reqBody["agent_id"] = aid
 		if label := b.resolveSubagentLabel(aid); label != "" {
-			reqBody["agent_label"] = label
-		}
-	} else if subID, _ := splitSubagentToolCallID(p.ToolCall.ToolCallID); subID != "" {
-		reqBody["agent_id"] = subID
-		if label := b.resolveSubagentLabel(subID); label != "" {
 			reqBody["agent_label"] = label
 		}
 	}

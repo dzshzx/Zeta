@@ -110,7 +110,11 @@ func agyAuxLook(s items.Step) (toolLook, bool) {
 	case "schedule":
 		return toolLook{iconChecklist, locales.ChatToolSchedule(), inputJSON(s)}, true
 	case "send_message":
-		return toolLook{iconAgent, locales.ChatToolSendMessage(), firstNonBlank(s.Str("Message"), s.Str("message"), inputJSON(s))}, true
+		detail := firstNonBlank(s.Str("Message"), s.Str("message"))
+		if detail == "" {
+			detail = inputJSON(s)
+		}
+		return toolLook{iconAgent, locales.ChatToolSendMessage(), detail}, true
 	case "define_subagent", "manage_subagents":
 		return toolLook{iconAgent, locales.ChatToolAgent(firstNonBlank(s.Str("Name"), s.Str("Action"), s.Name)), inputJSON(s)}, true
 	case "swarm":

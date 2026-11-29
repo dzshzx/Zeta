@@ -134,6 +134,7 @@ type bridge struct {
 
 	activeTasks       map[string]*bgTask
 	subagentTask      map[string]string
+	subagentLabels    map[string]string
 	asyncWatchRunning bool
 	asyncPollInterval time.Duration
 	deniedTools       []string
@@ -1324,6 +1325,7 @@ func (b *bridge) runClear(uuid string) {
 	b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
 	b.contextNotes = nil
 	b.subagentTask = nil
+	b.subagentLabels = nil
 	b.mu.Unlock()
 
 	b.streamM.Lock()

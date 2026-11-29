@@ -296,3 +296,20 @@ func (t *subagentTranscript) toolUses() int {
 	}
 	return n
 }
+
+// findToolInput 倒序查找已读入事件中对应 toolUseID 的原始工具参数。
+func (t *subagentTranscript) findToolInput(toolUseID string) json.RawMessage {
+	for _, list := range [2][]subagentEvent{t.liveEvents, t.fileEvents} {
+		for i := len(list) - 1; i >= 0; i-- {
+			if list[i].Type != "assistant" {
+				continue
+			}
+			for _, b := range list[i].Message.Content.Blocks {
+				if b.Type == "tool_use" && b.ID == toolUseID && len(b.Input) > 0 {
+					return b.Input
+				}
+			}
+		}
+	}
+	return nil
+}
