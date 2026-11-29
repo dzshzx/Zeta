@@ -183,7 +183,9 @@ func (e *someFailed) Unwrap() error { return e.first }
 // 能不能删由核心定，这边不预先筛（docs/core.md「会话」的 sessions.delete）：正在进行的它不删，答 active，这边换成 ErrActive。
 // 列表里、新回答的标记马上去掉，删成了的聊天窗格开着时关掉；答 active 的核心没动，照原样放回列表；别的没删成的不知道删到哪一步，
 // 收尾时那几台各重订一次列表、拿整份对上。原因交给 failed（几个里有没删成的时包着第一个原因）。
-func (h *Hub) Delete(list []hostlink.Session, failed func(error)) {
+// 真删掉了的（连同本来就不在的）交给 gone，让调用方清掉跟着会话走的东西（草稿）；gone 可以是 nil，它返回的 wait（可以是 nil）
+// 是那些东西的存盘，在后台等它写完才收尾。
+func (h *Hub) Delete(list []hostlink.Session, gone func(deleted []hostlink.Session) (wait func()), failed func(error)) {
 	list = slices.DeleteFunc(slices.Clone(list), func(s hostlink.Session) bool { return s.ID == "" })
 	if len(list) == 0 {
 		return
@@ -193,7 +195,8 @@ func (h *Hub) Delete(list []hostlink.Session, failed func(error)) {
 		restore[Key(s)] = h.forget(s)
 	}
 	stale := map[string]bool{} // 要重订列表的设备
-	h.each(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
+	var deleted []hostlink.Session
+	h.eachDone(list, func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error {
 		_, err := core.DeleteSession(ctx, s.ID)
 		switch code, _ := hostlink.ReplyCode(err); code {
 		case sessionproto.CodeNoSession:
@@ -208,15 +211,34 @@ func (h *Hub) Delete(list []hostlink.Session, failed func(error)) {
 			restore[Key(s)]()
 		case err != nil:
 			stale[s.Backend] = true
-		case h.chat != nil && h.showing(s.Backend, s.ID):
-			h.CloseChat()
+		default:
+			deleted = append(deleted, s)
+			if h.chat != nil && h.showing(s.Backend, s.ID) {
+				h.CloseChat()
+			}
 		}
 	}, func(err error) {
 		// 各个的结果都交过 settle 才到这里
-		for _, id := range slices.Sorted(maps.Keys(stale)) {
-			h.rewatch(id)
+		finish := func() {
+			for _, id := range slices.Sorted(maps.Keys(stale)) {
+				h.rewatch(id)
+			}
+			if err != nil {
+				failed(err)
+			}
 		}
-		failed(err)
+		var wait func()
+		if gone != nil && len(deleted) > 0 {
+			wait = gone(deleted)
+		}
+		if wait == nil {
+			finish()
+			return
+		}
+		h.background(0, func(context.Context) func() {
+			wait()
+			return finish
+		})
 	})
 }
 
@@ -245,6 +267,16 @@ func (h *Hub) End(list []hostlink.Session, failed func(error)) {
 // each 在后台对 list 里的会话各做一次 do（见 fanOut），每个的结果交给主线程上的 settle，最后把没成的说成一个错误交给 failed。
 func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
 	settle func(s hostlink.Session, err error), failed func(error)) {
+	h.eachDone(list, do, settle, func(err error) {
+		if err != nil {
+			failed(err)
+		}
+	})
+}
+
+// eachDone 同 each，只是全成了也收尾：done 拿到没成的说成的那个错误，全成了是 nil。
+func (h *Hub) eachDone(list []hostlink.Session, do func(ctx context.Context, core *coreapi.Client, s hostlink.Session) error,
+	settle func(s hostlink.Session, err error), done func(error)) {
 	calls := callers(list, h.sessionsCall)
 	h.background(sessionsTimeout, func(ctx context.Context) func() {
 		errs := fanOut(list, func(s hostlink.Session) error { return do(ctx, calls[s.Backend], s) })
@@ -259,11 +291,10 @@ func (h *Hub) each(list []hostlink.Session, do func(ctx context.Context, core *c
 				}
 			}
 			switch {
-			case first == nil:
-			case len(list) == 1:
-				failed(first)
+			case first == nil || len(list) == 1:
+				done(first)
 			default:
-				failed(&someFailed{bad, first})
+				done(&someFailed{bad, first})
 			}
 		}
 	})
