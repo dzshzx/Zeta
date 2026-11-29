@@ -161,7 +161,7 @@ func (c *Conversation) open(ctx context.Context) error {
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
 		Harness: harness, Options: opts, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
-	if err != nil && key != "" && !c.forked && codeOf(err) == codeConversationGone {
+	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
 		// 按 key 接回的对话核心里已经没有了（没人拿着、闲着时被收掉）：照新对话打开，核心推来新的 key 后以后按新的接回
 		c.mu.Lock()
 		c.spec.Key = ""

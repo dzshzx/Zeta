@@ -173,3 +173,88 @@ func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 		t.Fatal("adopted conversation still listed as background")
 	}
 }
+
+// 重启后后台接回的对话还没在客户端重新对上编号：按会话号离开它要关掉中枢那份；没开着的不为关它去打开。
+func TestBackgroundLeaveWithStaleIDFindsBySession(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-busy": {State: "answering"}})
+	if len(h.BackgroundSessions()) != 1 {
+		t.Fatal("background copy not opened")
+	}
+	link := d.Chat(remote.ID)
+	link.Took()
+
+	var leaveErr error
+	h.BackgroundLeave(ConvRef{ConvID: "stale", Backend: remote.ID, SessionID: "s-busy"}, func(err error) { leaveErr = err })
+	if leaveErr != nil || len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
+		t.Fatalf("leave: err=%v bg=%d", leaveErr, len(h.BackgroundSessions()))
+	}
+	h.BackgroundLeave(ConvRef{ConvID: "stale", Backend: remote.ID, SessionID: "s-other"}, func(err error) { leaveErr = err })
+	if leaveErr != nil || findCall(link.Took(), "conv.open") != nil {
+		t.Fatalf("leaving a conversation that is not open must not open it (err=%v)", leaveErr)
+	}
+}
+
+// 后台还没有会话号的对话（客户端只知道核心的 key）：编号作废后按 key 在已开着的里找到它，确认、打断、手机工具应答照样送达。
+func TestStaleRefFindsUnnamedConversationByKey(t *testing.T) {
+	h, d := newSyncHub(t)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	h.NewChatOn(remote.ID) // 聊天窗格里另有一个对话，不能落到它上面
+	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, Text: "第一条"})
+	bg, _ := h.BackgroundSession(bgID)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + bg.Conv.Name() + `","full":true,"key":"k-unnamed","busy":true}`)
+	link.Took()
+
+	ref := ConvRef{ConvID: "stale", Backend: remote.ID, Key: "k-unnamed"}
+	var stopErr, mcpErr error
+	h.BackgroundStop(ref, func(err error) { stopErr = err })
+	h.MCPReply(ref, "mcp-1", json.RawMessage(`{"ok":true}`), func(err error) { mcpErr = err })
+	calls := link.Took()
+	stop, reply := findCall(calls, "conv.interrupt"), findCall(calls, "conv.mcp_reply")
+	if stopErr != nil || mcpErr != nil || stop == nil || reply == nil || stop.Conv() != bg.Conv.Name() || reply.Conv() != bg.Conv.Name() {
+		t.Fatalf("stop=%v (%v) reply=%v (%v), want both on %s", stop, stopErr, reply, mcpErr, bg.Conv.Name())
+	}
+}
+
+// 只知道 key 的对话还没在新进程里开着（手机工具调用途中重启，核心报会话号的推送还没到）：按 key 接回核心里那一个再回送；
+// 核心里已经没有它时出错，不为回送去开一个新对话。
+func TestStaleRefReattachesByKeyOnly(t *testing.T) {
+	h, d := newSyncHub(t)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	h.NewChatOn(remote.ID)
+	link := d.Chat(remote.ID)
+	link.Took()
+
+	ref := ConvRef{ConvID: "stale", Backend: remote.ID, Key: "k-first"}
+	var mcpErr error
+	h.MCPReply(ref, "mcp-1", json.RawMessage(`{"ok":true}`), func(err error) { mcpErr = err })
+	calls := link.Took()
+	open, reply := findCall(calls, "conv.open"), findCall(calls, "conv.mcp_reply")
+	if mcpErr != nil || open == nil || open.Str("key") != "k-first" || reply == nil || reply.Conv() != open.Conv() {
+		t.Fatalf("err=%v calls=%v", mcpErr, methodsOf(calls))
+	}
+
+	link.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "conv.open" && c.Str("key") == "k-gone" {
+			return nil, codedErr("conversation_gone")
+		}
+		return nil, nil
+	})
+	h.MCPReply(ConvRef{ConvID: "stale", Backend: remote.ID, Key: "k-gone"}, "mcp-2", json.RawMessage(`{}`), func(err error) { mcpErr = err })
+	calls = link.Took()
+	opens := 0
+	for _, c := range calls {
+		if c.Method == "conv.open" {
+			opens++
+		}
+	}
+	if mcpErr == nil || opens != 1 || findCall(calls, "conv.mcp_reply") != nil {
+		t.Fatalf("gone key: err=%v calls=%v", mcpErr, methodsOf(calls))
+	}
+}

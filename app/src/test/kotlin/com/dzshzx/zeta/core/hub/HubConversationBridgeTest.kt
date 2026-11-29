@@ -129,6 +129,10 @@ class HubConversationBridgeTest {
         override var unattended: Unattended? = null
         override val agentDisplayApp: String? = null
 
+        /** 设了时 tools/call 先数一下 [toolCalled]，再等它放行才答（造「手机工具往返途中」）。 */
+        @Volatile var gate: CountDownLatch? = null
+        val toolCalled = CountDownLatch(1)
+
         override fun handle(message: JsonObject, harness: String): JsonObject {
             val id = message["id"] ?: JsonPrimitive(1)
             val method = (message["method"] as? JsonPrimitive)?.content.orEmpty()
@@ -152,6 +156,8 @@ class HubConversationBridgeTest {
                                 ?.content
                                 .orEmpty()
                         calls += "tool:$name"
+                        toolCalled.countDown()
+                        gate?.await(30, TimeUnit.SECONDS)
                         buildJsonObject {
                             putJsonArray("content") {
                                 add(
@@ -188,7 +194,37 @@ class HubConversationBridgeTest {
         val host: RemoteHost,
         val alerts: RecordingAlerts,
         val phoneCalls: CopyOnWriteArrayList<String>,
-    )
+        val home: File,
+        val phone: FakePhoneSession,
+    ) {
+        /** 放下剧本里 `{"wait":"<name>"}` 等的标记（`vd fake --mark` 在设备上放的同一个文件）。 */
+        fun mark(name: String) {
+            File(home, "marks").apply { mkdirs() }.resolve(name).writeText("")
+        }
+
+        /** kill -9 子进程，等自动恢复、桥排着的恢复做完。 */
+        fun killAndRecover() {
+            val recovered = CountDownLatch(1)
+            val observer =
+                object : ZetaHubClient.ChildObserver {
+                    override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
+                        recovered.countDown()
+                    }
+                }
+            client.addObserver(observer)
+            val pid = checkNotNull(client.currentPid())
+            assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
+            assertTrue("kill -9 后应自动恢复", recovered.await(15, TimeUnit.SECONDS))
+            client.removeObserver(observer)
+            bridge.flush()
+        }
+
+        /** 中枢后台列表（bg.list）里会话号是 [sessionId] 的有几个。 */
+        fun backgroundCopies(sessionId: String): Int =
+            (client.call("bg.list") as JsonArray).count {
+                (it.jsonObject["session_id"] as? JsonPrimitive)?.content == sessionId
+            }
+    }
 
     private fun installFakeClaude(home: File, scenarioLines: List<String>) {
         val script = File(home, "fake-claude.sh")
@@ -304,7 +340,7 @@ class HubConversationBridgeTest {
         val bridge = HubConversationBridge(hub) { client }.also(bridges::add)
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)
-        return TestEnv(hub, client, bridge, host, alerts, phoneCalls)
+        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone)
     }
 
     @Test
@@ -626,5 +662,123 @@ class HubConversationBridgeTest {
         env.bridge.flush()
         awaitMain(20_000L) { env.bridge.convIdOf(conv) != null }
         assertSame(conv, hub.current)
+    }
+
+    /** 重启后中枢按核心推来的忙闲在后台接回进行中的会话，界面对话也被重开：同一个核心对话只能开一份。 */
+    @Test
+    fun restartDoesNotOpenBusyCurrentConversationTwice() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"text":"开始了。"},{"wait":"go","ms":60000},{"text":"接着答完","chunk":6,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        conv.send("开始")
+        awaitMain(20_000L) { conv.busy && conv.sessionId != null }
+        val sid = checkNotNull(conv.sessionId)
+
+        env.killAndRecover()
+        awaitMain(20_000L) { env.bridge.convIdOf(conv) != null }
+        env.mark("go")
+        awaitMain(20_000L) { finishedOn(env, conv) >= 1 && !conv.busy }
+        env.bridge.flush()
+        assertEquals("同一个会话不该另在后台开一份", 0, env.backgroundCopies(sid))
+        assertEquals("答完的提醒只该来一次", 1, finishedOn(env, conv))
+    }
+
+    /** 重启后还没重新对上编号的后台对话：离开它时中枢那份也要关掉（bg.leave 按会话号找）。 */
+    @Test
+    fun leavingBackgroundConversationAfterRestartClosesHubCopy() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"text":"开始了。"},{"wait":"go","ms":60000},{"text":"完","chunk":6,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val convA = hub.current
+        convA.send("开始")
+        awaitMain(20_000L) { convA.busy && convA.sessionId != null }
+        val sid = checkNotNull(convA.sessionId)
+        hub.startNew()
+        assertNotSame(convA, hub.current)
+        env.bridge.flush()
+
+        env.killAndRecover()
+        // 新进程按核心推来的忙闲把 A 接回后台；A 这时还没有事件来，桥里没有它的编号
+        awaitMain(20_000L) { env.backgroundCopies(sid) == 1 }
+        assertEquals(null, env.bridge.convIdOf(convA))
+
+        env.bridge.leaveBackground(convA)
+        env.bridge.flush()
+        awaitMain(20_000L) { env.backgroundCopies(sid) == 0 }
+        env.mark("go")
+    }
+
+    /** 重启后中枢已按忙闲在后台接回进行中的对话 A，用户再点开 A：中枢把后台那份换到聊天窗格，不另开一份。 */
+    @Test
+    fun reopeningRecoveredBackgroundConversationDoesNotOpenSecondCopy() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"text":"开始了。"},{"wait":"go","ms":60000},{"text":"接着答完","chunk":6,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val convA = hub.current
+        convA.send("开始")
+        awaitMain(20_000L) { convA.busy && convA.sessionId != null }
+        val sid = checkNotNull(convA.sessionId)
+        hub.startNew()
+        env.bridge.flush()
+
+        env.killAndRecover()
+        awaitMain(20_000L) { env.backgroundCopies(sid) == 1 }
+        hub.openConversation(sid)
+        assertSame(convA, hub.current)
+        env.bridge.flush()
+        awaitMain(20_000L) { env.bridge.convIdOf(convA) != null }
+        env.mark("go")
+        awaitMain(20_000L) {
+            convA.items.any { it is AnswerItem && it.text.contains("接着答完") } && !convA.busy
+        }
+        env.bridge.flush()
+        assertEquals("点开后台对话不该再在后台留一份", 0, env.backgroundCopies(sid))
+        assertEquals("答完的提醒只该来一次", 1, finishedOn(env, convA))
+    }
+
+    /** 发出第一条就切走、这边还不知道会话号的后台对话：子进程重启后打断它，中枢按核心 key 找到接回的那一份。 */
+    @Test
+    fun interruptingUnnamedBackgroundConversationAfterRestartReachesIt() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"steps":[{"text":"开始了。"},{"wait":"go","ms":60000},{"text":"不该走到这里"}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val convA = hub.current
+        awaitMain(20_000L) { convA.view.state.key.isNotEmpty() }
+        convA.send("开始")
+        hub.startNew() // 同一刻切走：A 的会话号还没报到界面这边
+        env.bridge.flush()
+        assertEquals("前提：这边还不知道 A 的会话号", null, convA.sessionId)
+
+        env.killAndRecover()
+        // 新进程按核心推来的忙闲把 A 接回后台
+        awaitMain(20_000L) { (env.client.call("bg.list") as JsonArray).size == 1 }
+        val finishedBefore = finishedOn(env, convA)
+        convA.interrupt()
+        awaitMain(20_000L) {
+            env.alerts.events.any {
+                it.kind == "finished" && it.conversation === convA && it.stopped
+            } && finishedOn(env, convA) > finishedBefore
+        }
     }
 }
