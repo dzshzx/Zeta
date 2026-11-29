@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -165,7 +166,7 @@ class HubSettingsSyncTest {
         val pid1 = client.start()
         client.addObserver(
             object : ZetaHubClient.ChildObserver {
-                override fun onExited(pid: Long, reason: String) {
+                override fun onExited(pid: Long, exit: HubExit) {
                     if (pid == pid1) exited.countDown()
                 }
 
