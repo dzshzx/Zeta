@@ -44,7 +44,7 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 - **Go 测试缓存陷阱**：测试如果通过子进程或跨模块读取本仓文件，必须先在测试进程内主动读取一次（跨模块文件经本模块 `testdata` 符号链接读取，参考 `client/testinput`），否则会导致缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，修改界面前后各跑一次看对照图，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **设备测试与占用锁**：开发测试默认在本机模拟器上安装测试版（`com.dzshzx.zeta.dev`）；仅验证 HyperOS 专属功能、真机性能或正式版时才加 `ZETA_DEVICE=phone`。设备脚本通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取设备占用锁，子代理不得绕过 `phone-run` 直接操作设备。模拟器搭建、假 Claude 与 `tools/vd` 细则见 `docs/testing.md`。
-- **正式版与 R8**：正式版（`com.dzshzx.zeta`）启用 R8 裁剪，仅在部署正式版时由主会话加 `--release` 并设置 `ZETA_PHONE_OWNER=main` 安装。修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，须先用 `ZETA_R8=1 tools/phone-run tools/phone-tests/smoke.sh` 做 R8 冒冒烟测试试（手机装过 R8 测试版后须装回普通测试版，否则后续降版本安装会失败）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务的启用状态）。
+- **正式版与 R8**：正式版（`com.dzshzx.zeta`）启用 R8 裁剪，仅在部署正式版时由主会话加 `--release` 并设置 `ZETA_PHONE_OWNER=main` 安装。修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，须先用 `ZETA_R8=1 tools/phone-run tools/phone-tests/smoke.sh` 做 R8 冒烟测试（手机装过 R8 测试版后须装回普通测试版，否则后续降版本安装会失败）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务的启用状态）。
 - **签名**：debug 与测试版使用 `~/.android/zeta-debug.keystore`；正式版不在本机签名，由 `release.yml` 经 lineage v3 签名（见 `docs/release.md`）。签名不匹配时严禁卸载重装（会清空用户设置）。
 
 ## 发版与部署

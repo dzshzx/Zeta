@@ -16,7 +16,7 @@ ios/Zeta/Core/            Swift 一侧：Core（C 接口）、Models（JSON 的�
 ios/Zeta/Views/           SwiftUI 界面：会话列表与后台任务（Sidebar、Tasks）、聊天页（Chat）、输入栏（Composer）、设置（Settings）、Claude Code 配置（ClaudeConfig）
 ios/ZetaActivity/         扩展：画灵动岛和锁屏上的实时活动（WidgetKit）
 ios/Shared/               App 和扩展共用的：实时活动的定义 ZetaActivityAttributes
-ios/ZetaTests/            模拟器上的冒冒烟测试试：静态库链进来了、C 接口和 JSON 两头对得上
+ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、C 接口和 JSON 两头对得上
 ```
 
 ## 和别的客户端的约定

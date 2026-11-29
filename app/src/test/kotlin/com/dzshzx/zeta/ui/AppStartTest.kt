@@ -18,9 +18,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowChoreographer
 
 /**
- * 启动检查：合入前不再上设备跑冒冒烟测试试，「装上能不能起来」由这里在检查里查。查的是真机上一启动就崩、单元测试却照过的那类问题：
+ * 启动检查：合入前不再上设备跑冒烟测试，「装上能不能起来」由这里在检查里查。查的是真机上一启动就崩、单元测试却照过的那类问题：
  * 清单里登记的组件类找不到（类改了名、挪了包，清单没跟着改），以及冷启动路径（onCreate 到画出第一帧）上抛出的异常。 测的是检查构建的这份清单（测试版，带它自己的组件）。经 R8
- * 以后还起不起得来不在这里查，见 docs/release.md 发版前的冒冒烟测试试。
+ * 以后还起不起得来不在这里查，见 docs/release.md 发版前的冒烟测试。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

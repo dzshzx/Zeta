@@ -84,7 +84,7 @@ func TestRunPublishChecksTheSourceCommit(t *testing.T) {
 	}
 }
 
-// 发版不等任何 commit status（R8 冒冒烟测试试不在发版流程里）：资产对得上就建草稿、打 tag、发布。
+// 发版不等任何 commit status（R8 冒烟测试不在发版流程里）：资产对得上就建草稿、打 tag、发布。
 func TestRunPublishDoesNotWaitForStatuses(t *testing.T) {
 	dir, _ := writeSample(t)
 	t.Setenv("GITHUB_SHA", "c0ffee")
