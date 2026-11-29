@@ -101,6 +101,15 @@ func TestSummarizeTimelineRenameDeleteAndSubagent(t *testing.T) {
 	if err != nil || len(tl.Events) != 4 || tl.Model != "gemini-4-pro" {
 		t.Fatalf("Timeline = %+v, err=%v", tl, err)
 	}
+	msg, _ := tl.Events[1]["message"].(map[string]any)
+	blocks, _ := msg["content"].([]any)
+	if len(blocks) == 0 {
+		t.Fatalf("expected planner blocks: %+v", tl.Events[1])
+	}
+	firstBlock, _ := blocks[0].(map[string]any)
+	if firstBlock["type"] != "thinking" || firstBlock["fold"] != true {
+		t.Fatalf("first planner block = %+v, want folded thinking", firstBlock)
+	}
 	verifySubagentAndMutate(t, agyDir, parentID, childID, parentPath)
 }
 

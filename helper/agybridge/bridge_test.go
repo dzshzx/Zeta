@@ -92,6 +92,10 @@ done
 					"response":   map[string]any{"behavior": "allow"},
 				},
 			})
+		case strings.Contains(line, `"type":"thinking"`):
+			if !strings.Contains(line, `"fold":true`) {
+				t.Fatalf("thinking event missing fold:true: %s", line)
+			}
 		case strings.Contains(line, `"structuredPatch"`):
 			sawPatch = true
 		case strings.Contains(line, `"Done!"`):

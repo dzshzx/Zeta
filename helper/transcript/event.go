@@ -65,6 +65,7 @@ type Block struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
 	Thinking  string          `json:"thinking"`
+	Fold      bool            `json:"fold,omitempty"` // thinking：折叠进工作组（StepThinking），不提升为顶层中间说明（KindThought）
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`

@@ -319,7 +319,7 @@ func plannerEvent(st rawStep, model string) (map[string]any, []string) {
 	var blocks []any
 	var ids []string
 	if strings.TrimSpace(st.Thinking) != "" {
-		blocks = append(blocks, map[string]any{"type": "thinking", "thinking": clipString(st.Thinking)})
+		blocks = append(blocks, map[string]any{"type": "thinking", "thinking": clipString(st.Thinking), "fold": true})
 	}
 	if strings.TrimSpace(st.Content) != "" {
 		blocks = append(blocks, map[string]any{"type": "text", "text": clipString(st.Content)})

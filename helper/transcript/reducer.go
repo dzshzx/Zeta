@@ -32,6 +32,7 @@ type liveBlock struct {
 	item    *Item
 	step    *Step // thinking（还没有文字、在工作组里时）、tool_use
 	started int64 // thinking：开始的时刻（毫秒）
+	fold    bool  // thinking：始终留在工作组，不升成 KindThought
 }
 
 type stepRef struct {
@@ -117,14 +118,14 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		r.Items = append(r.Items, it)
 		lb = &liveBlock{kind: b.Type, item: it}
 	case "thinking":
-		if strings.TrimSpace(b.Thinking) != "" {
+		if !b.Fold && strings.TrimSpace(b.Thinking) != "" {
 			it := &Item{Kind: KindThought, ID: at, Text: b.Thinking, Streaming: true}
 			r.Items = append(r.Items, it)
 			lb = &liveBlock{kind: b.Type, item: it}
 			break
 		}
 		s := &Step{Kind: StepThinking, ID: at, Text: b.Thinking, Running: true}
-		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now}
+		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s, started: now, fold: b.Fold}
 	case "tool_use":
 		id := b.ID
 		if id == "" {
@@ -162,7 +163,7 @@ func (r *Reducer) deltaBlock(e StreamEvent) {
 		lb.item.Text += e.Delta.Thinking
 	case e.Delta.Type == "thinking_delta" && lb.kind == "thinking":
 		lb.step.Text += e.Delta.Thinking
-		if strings.TrimSpace(lb.step.Text) != "" {
+		if !lb.fold && strings.TrimSpace(lb.step.Text) != "" {
 			r.toThought(lb)
 			return
 		}
@@ -247,14 +248,26 @@ func (r *Reducer) finalizeThinking(id string, b Block, lb *liveBlock) {
 		}
 		lb.item.Streaming = false
 		touch(lb.item)
-	case lb != nil && b.Thinking != "":
-		lb.step.Text = b.Thinking
-		touch(lb.item)
-		if strings.TrimSpace(b.Thinking) != "" {
+	case lb != nil:
+		if b.Thinking != "" {
+			lb.step.Text = b.Thinking
+		}
+		if !lb.fold && !b.Fold && strings.TrimSpace(b.Thinking) != "" {
+			touch(lb.item)
 			r.toThought(lb)
 			lb.item.Streaming = false
+			return
+		}
+		if b.Thinking != "" || lb.step.Running {
+			lb.step.Running = false
+			touch(lb.item)
 		}
 	case lb == nil && strings.TrimSpace(b.Thinking) != "":
+		if b.Fold {
+			s := &Step{Kind: StepThinking, ID: r.nextID(id), Text: b.Thinking}
+			r.appendStep(s)
+			return
+		}
 		r.Items = append(r.Items, &Item{Kind: KindThought, ID: r.nextID(id), Text: b.Thinking})
 	}
 }
