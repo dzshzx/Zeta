@@ -14,6 +14,8 @@ import com.dzshzx.zeta.core.diag.DiagCore
 import com.dzshzx.zeta.core.diag.DiagEntries
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagScripts
+import com.dzshzx.zeta.core.diag.HubExitLog
+import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.diag.LinuxProbe
 import com.dzshzx.zeta.core.diag.LogFile
 import com.dzshzx.zeta.core.environment
@@ -177,8 +179,8 @@ internal object Diagnostics {
     ): List<PermissionItem> = PermissionHealth.items(snapshot, hub)
 
     /**
-     * 导出诊断包：环境与权限、运行日志、本应用的 logcat、所选设备通过核心 `diag.*` 取回的日志文件（各取最后 64 KB）， 脱敏后打成一个 zip 写进
-     * [uri]。返回包里的文件数；失败抛异常。
+     * 导出诊断包：环境与权限、运行日志、`zeta-hub` 子进程退出记录、本应用的 logcat、所选设备通过核心 `diag.*` 取回的日志文件（各取最后 64 KB），
+     * 脱敏后打成一个 zip 写进 [uri]。返回包里的文件数；失败抛异常。
      */
     suspend fun export(
         context: Context,
@@ -199,7 +201,10 @@ internal object Diagnostics {
         val info = buildExportInfo(context, hub, backend, probe, logFiles != null, snapshot, zone)
         val log = DiagLog.entries().joinToString("\n") { DiagEntries.format(it, zone) }
         val tails = logFiles?.let { tails(hub, backend, it) }.orEmpty()
-        val files = DiagBundle.files(info, log, logcat.await(), tails)
+        val exits = HubExitLog.shared.snapshot()
+        val exitText =
+            if (exits.exits > 0 || exits.restarts > 0) HubExits.exportText(exits, zone) else ""
+        val files = DiagBundle.files(info, log, logcat.await(), tails, exitText)
         val stream =
             context.contentResolver.openOutputStream(uri, "wt")
                 ?: error(Strings.diagExportOpenFailed())
