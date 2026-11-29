@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"log"
 	"sync"
 	"time"
@@ -148,6 +149,10 @@ func (h *Hub) open(c *Chat, spec chat.Spec, checkCwd bool) {
 	if x.Off {
 		return // 聊天窗格说已断开，打开连接时再打开（SetConnected）
 	}
+	if !h.Usable(c.Backend) {
+		c.Problem = errors.New(h.Unavailable(c.Backend))
+		return
+	}
 	c.Opening = true
 	conn := h.chatConn(c.Backend)
 	h.run(func() {
@@ -168,18 +173,29 @@ func (h *Hub) open(c *Chat, spec chat.Spec, checkCwd bool) {
 			if err != nil {
 				c.Problem = locales.Wrap(err, locales.HubOpenFailed)
 				h.dropDeadConn(c.Backend, conn)
+				return
 			}
+			h.trackConv(c.Backend, conv, nil)
 		})
 	})
 }
 
 // CloseChat 关掉聊天窗格里的对话（conv.close：别的客户端没拿着、又闲着时核心会断开进程）。
 func (h *Hub) CloseChat() {
+	h.closeChatWithReason("closed")
+}
+
+func (h *Hub) closeChatWithReason(reason string) {
 	if h.chat == nil {
 		return
 	}
-	h.closeConv(h.chat.Conv)
+	ch := h.chat
 	h.chat = nil
+	if ch.Conv != nil {
+		st := ch.Conv.State()
+		h.handleConvClosed(ch.Backend, ch.Conv, st.Key, ch.Conv.Session(), reason)
+		h.closeConv(ch.Conv)
+	}
 }
 
 // closeTimeout 是关掉一个对话最多等多久。
@@ -234,6 +250,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 	c := &chatConn{}
 	c.onQuota = h.quotaUpdater(id, c)
 	c.client = chat.NewClient(c, func() { h.post(func() {}) })
+	h.wireClientEvents(id, c.client)
 	var mu sync.Mutex
 	var pendingConnect bool
 	link := h.devices.OpenChat(x,

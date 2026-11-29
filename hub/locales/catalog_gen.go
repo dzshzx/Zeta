@@ -401,6 +401,38 @@ func (msgs Messages) HubOffline(device string) string {
 	return Catalog.Format(msgs.locale, "hubOffline", map[string]any{"device": device})
 }
 
+// HubLocalNotReady says "本机 Debian 环境未就绪"
+// in the language the app shows.
+//
+// 手机本机 Debian
+// 尚未就绪时访问本机设备给出的不可用原因。
+func HubLocalNotReady() string { return In(i18n.Locale()).HubLocalNotReady() }
+
+// HubLocalNotReady says "本机 Debian 环境未就绪"
+// in the language of msgs.
+//
+// 手机本机 Debian
+// 尚未就绪时访问本机设备给出的不可用原因。
+func (msgs Messages) HubLocalNotReady() string {
+	return Catalog.Format(msgs.locale, "hubLocalNotReady", nil)
+}
+
+// HubHostNeedsDebian says "「{device}」需要本机 Debian 环境"
+// in the language the app shows.
+//
+// 经手机本机 Debian 连接的远程设备在 Debian
+// 未就绪时给出的不可用原因。
+func HubHostNeedsDebian(device string) string { return In(i18n.Locale()).HubHostNeedsDebian(device) }
+
+// HubHostNeedsDebian says "「{device}」需要本机 Debian 环境"
+// in the language of msgs.
+//
+// 经手机本机 Debian 连接的远程设备在 Debian
+// 未就绪时给出的不可用原因。
+func (msgs Messages) HubHostNeedsDebian(device string) string {
+	return Catalog.Format(msgs.locale, "hubHostNeedsDebian", map[string]any{"device": device})
+}
+
 // HubDeletedDevice says "已删除的设备"
 // in the language the app shows.
 //

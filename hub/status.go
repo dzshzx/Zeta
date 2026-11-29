@@ -90,6 +90,7 @@ func (h *Hub) activityReceived(id string, sessions map[string]hostlink.Activity)
 			h.alert(id, session, AlertSettled)
 		}
 	}
+	h.openRunningFromActivity(id, sessions)
 }
 
 // showing：聊天窗格正开着设备 backend 上的会话 session。

@@ -15,11 +15,14 @@ import (
 	"runtime/debug"
 	"slices"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/accounts"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -92,6 +95,15 @@ type Hub struct {
 	remotes map[string]*Remote   // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
 	alerted func(Alert)          // 收提醒的（notify.go）
 
+	phoneCfg           chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
+	onConvEvent        func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
+	hasEventHandler    atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
+	trackRunning       bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
+	bg                 map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
+	openedFromActivity map[string]bool               // 已按 conv.activity 接回过的会话 Key
+	metaMu             sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
+	convs              map[*chat.Conversation]*convMeta
+
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
 	// bulkIdle 是取大块数据的连接闲多久关掉；测试里改短。
@@ -103,7 +115,8 @@ func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 	return &Hub{settings: s, devices: gated{d}, run: safeWrap("hub.run", run), post: safeWrap("hub.post", post), hosts: s.Hosts(), pins: loadPins(s),
 		watches: map[string]io.Closer{}, problems: map[string]func() string{}, conns: map[string]*chatConn{}, remotes: map[string]*Remote{},
 		activity: map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
-		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle}
+		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle,
+		bg: map[string]*BackgroundSession{}, openedFromActivity: map[string]bool{}, convs: map[*chat.Conversation]*convMeta{}}
 }
 
 func safeWrap(where string, sched func(func())) func(func()) {
@@ -182,17 +195,8 @@ func (h *Hub) clearLocal() {
 	h.local = nil
 	h.localCfg = hostlink.DebianConfig{}
 	h.devices.SetLocal(nil)
-	if !had {
-		return
-	}
-	h.unwatch(settings.Local)
-	if c := h.chat; c != nil && c.Backend == settings.Local {
-		h.CloseChat()
-	}
-	h.closeConn(settings.Local)
-	h.closeBulk(settings.Local)
-	delete(h.remotes, settings.Local)
-	if h.started {
+	h.DropDebianConversations()
+	if had && h.started {
 		h.Refresh()
 	}
 }
@@ -215,13 +219,7 @@ func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 		Via:        sshlink.ViaDebian,
 	}
 	if changedConn {
-		h.unwatch(settings.Local)
-		h.closeConn(settings.Local)
-		h.closeBulk(settings.Local)
-		delete(h.remotes, settings.Local)
-		if c := h.chat; c != nil && c.Backend == settings.Local {
-			h.reopen(c)
-		}
+		h.DropDebianConversations()
 	}
 	if h.started {
 		h.Refresh()
@@ -345,6 +343,12 @@ func (h *Hub) Refresh() {
 		if h.Off(id) {
 			h.unwatch(id) // 会话留着上次的
 			delete(h.problems, id)
+			continue
+		}
+		if h.NeedsDebian(id) && h.local == nil {
+			h.unwatch(id)
+			why := h.Unavailable(id)
+			h.problems[id] = func() string { return why }
 			continue
 		}
 		if _, live := h.watches[id]; live && h.problems[id] == nil {
@@ -633,8 +637,9 @@ func (h *Hub) RemoveHost(id string) error {
 	h.unwatch(id)
 	h.Refresh()
 	if c := h.chat; c != nil && c.Backend == id {
-		h.CloseChat()
+		h.closeChatWithReason("host_removed")
 	}
+	h.closeBackgroundForBackend(id, "host_removed")
 	h.dropLinks(id)
 	return nil
 }

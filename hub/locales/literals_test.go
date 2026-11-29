@@ -22,6 +22,7 @@ var literalExceptions = []literalcheck.Exception{
 	{"pins.go", "zeta: 置顶没迁到「%s」：%v", literalcheck.WhyLog},
 	{"remote.go", "zeta: 换号前结束对话进程：%v", literalcheck.WhyLog},
 	{"remote.go", "zeta: 对话的设置没改成：%v", literalcheck.WhyLog},
+	{"events.go", "zeta: 更新对话手机工具配置失败：%v", literalcheck.WhyLog},
 	{"mobile/composer.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
 	{"mobile/composer.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
 	{"chat/conv.go", "chat: %s 的 conv.state 解不开：%v", literalcheck.WhyLog},

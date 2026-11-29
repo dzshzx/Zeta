@@ -82,6 +82,9 @@ func (h *Hub) migratePins(id string) {
 	prefix := settings.PinKey(id, "")
 	var list []hostlink.Session
 	for k := range h.pins.keys {
+		if prefix == "" && strings.Contains(k, "/") {
+			continue
+		}
 		if sid, ok := strings.CutPrefix(k, prefix); ok && sid != "" {
 			list = append(list, hostlink.Session{Backend: id, ID: sid})
 		}

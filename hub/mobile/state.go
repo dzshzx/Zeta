@@ -42,6 +42,8 @@ type Device struct {
 	Home        string `json:"home"`
 	Off         bool   `json:"off"`
 	Fingerprint string `json:"fingerprint"`
+	Via         string `json:"via,omitempty"`
+	Unavailable string `json:"unavailable,omitempty"`
 }
 
 // Session 是会话列表的一行。
@@ -66,6 +68,7 @@ type Session struct {
 
 // Chat 是聊天页的样子。Items 是上次 state 以后条目的变化：Full 时第一项是整份，界面依次套上（同桌面版的 Take）。
 type Chat struct {
+	ConvID           string             `json:"conv_id,omitempty"`
 	Backend          string             `json:"backend"`
 	Session          string             `json:"session"`
 	Harness          string             `json:"harness"`
@@ -115,8 +118,16 @@ func (c *Core) state() State {
 		st.Listed = h.Backend()
 	}
 	for _, x := range h.Hosts() {
-		st.Devices = append(st.Devices, Device{ID: x.ID, Name: x.Name(), Target: x.Target, Home: x.Home, Off: x.Off,
-			Fingerprint: x.Fingerprint()})
+		st.Devices = append(st.Devices, Device{
+			ID:          x.ID,
+			Name:        x.Name(),
+			Target:      x.Target,
+			Home:        x.Home,
+			Off:         x.Off,
+			Fingerprint: x.Fingerprint(),
+			Via:         x.Via,
+			Unavailable: h.Unavailable(x.ID),
+		})
 	}
 	var current hostlink.Session
 	var local hub.Local
@@ -193,7 +204,8 @@ func (c *Core) chatState(locale string) *Chat {
 		out.Title = locales.ChatNewTitle()
 	}
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
-	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, s.Busy, s.Blocked, s.Earlier
+	out.ConvID = h.ConvID(ch.Backend, ch.Conv)
+	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, ch.Conv.Busy(), s.Blocked, s.Earlier
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant

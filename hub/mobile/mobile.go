@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -37,11 +38,18 @@ type Config struct {
 	// Dir 是设置目录（应用的 Application Support 下），设置文件的格式同桌面版。
 	Dir string
 	// Seed 是 Zeta 登录用的 Ed25519 私钥的 32 字节种子，界面存在钥匙串里，每次起核心时交进来。
+	// 当通过 Devices 注入自定义设备层（如 Android 子进程经管道回调 Keystore）时可留空。
 	Seed []byte
 	// Device 是这台手机的名字，对话连接连上时报给核心（core.client），别的客户端看到会话被占着时说在哪台设备上。空是不报。
 	Device string
 	// Changed 在状态有了变化时调，在核心的 goroutine 上；界面收到后自己挑时候调 Call("state")。
 	Changed func()
+	// Event 在任意活跃对话产生结构化事件（turnEnding/turnFinished/pendingChanged/conv.mcp 等）时调；iOS 传 nil 不受影响。
+	Event func(Event)
+	// Devices 可选的自定义设备层（Android 子进程注入带管道 SSH 认证与本机 Debian 的 Devices）；nil 时按 iOS 默认用 Seed 构建。
+	Devices hub.Devices
+	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
+	TrackRunning bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它），设置里的诊断页看它；nil 时诊断页没有这一组。
 	Log *runlog.Log
 }
@@ -54,14 +62,22 @@ type Core struct {
 	dir     string      // 设置目录，诊断包带上它下面 diag/ 里的文件
 	log     *runlog.Log // Zeta 自己的运行日志，见 Config.Log
 
+	eventMu sync.RWMutex
+	onEvent func(Event)
+
 	// 排给核心 goroutine 的事，按排进来的先后跑。不设上限：排的一方可能就是核心 goroutine 自己（中枢在主线程上也会 post），
 	// 有上限的通道满了会卡死。wake 有事可做时有一个信号。
-	queueMu sync.Mutex
-	queue   []job
-	wake    chan struct{}
+	queueMu  sync.Mutex
+	queue    []job
+	wake     chan struct{}
+	closed   bool
+	stopOnce sync.Once
+	loopDone chan struct{}
 
 	mu     sync.Mutex
 	probes map[string]probed // 探测过、还没加的设备：凭据 → 探测结果
+
+	seqAtomic atomic.Uint64 // 与 seq 同步，供跨 goroutine 读取当前状态序号
 
 	// 下面只在核心的 goroutine 上读写。
 	seq      uint64             // 单调递增的状态序号，每次非 quiet 变更后递增
@@ -82,6 +98,7 @@ type job struct {
 
 type probed struct {
 	target string
+	via    string
 	found  host.Found
 }
 
@@ -163,27 +180,42 @@ func Start(c Config) (core *Core, err error) {
 			core, err = nil, fmt.Errorf("internal panic: %v", r)
 		}
 	}()
-	if len(c.Seed) != ed25519.SeedSize {
-		return nil, fmt.Errorf("key seed must be %d bytes, got %d", ed25519.SeedSize, len(c.Seed))
-	}
-	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(c.Seed))
-	if err != nil {
-		return nil, err
-	}
 	prefs, err := settings.Load(c.Dir)
 	if err != nil {
 		log.Printf("zeta: %v", err)
 	}
-	auth := &appAuth{own: signer}
-	set, err := host.NewDevices(auth)
-	if err != nil {
-		return nil, err
+	var dev hub.Devices
+	var auth *appAuth
+	if c.Devices != nil {
+		dev = c.Devices
+	} else {
+		if len(c.Seed) != ed25519.SeedSize {
+			return nil, fmt.Errorf("key seed must be %d bytes, got %d", ed25519.SeedSize, len(c.Seed))
+		}
+		signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(c.Seed))
+		if err != nil {
+			return nil, err
+		}
+		auth = &appAuth{own: signer}
+		set, err := host.NewDevices(auth)
+		if err != nil {
+			return nil, err
+		}
+		set.Device = c.Device
+		dev = devices{set}
 	}
-	set.Device = c.Device
-	core = New(prefs, devices{set}, c.Changed)
+	core = New(prefs, dev, c.Changed)
 	core.auth = auth
 	core.dir, core.log = c.Dir, c.Log
-	core.Do(core.hub.Start)
+	if c.Event != nil {
+		core.SetEventHandler(c.Event)
+	}
+	core.Do(func() {
+		if c.TrackRunning {
+			core.hub.SetTrackRunning(true)
+		}
+		core.hub.Start()
+	})
 	return core, nil
 }
 
@@ -192,11 +224,33 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 	if changed == nil {
 		changed = func() {}
 	}
-	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), seq: 1}
+	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), loopDone: make(chan struct{}), seq: 1}
+	c.seqAtomic.Store(1)
 	run := func(f func()) { c.goRun("mobile.run", f) }
 	c.hub = hub.New(s, d, run, c.post)
 	go c.loop()
 	return c
+}
+
+// Seq 返回当前最新的状态序号（可在任意 goroutine 读取）。
+func (c *Core) Seq() uint64 { return c.seqAtomic.Load() }
+
+// Hub 返回底层中枢实例（供同仓子进程桥接在核心 goroutine 内调用）。
+func (c *Core) Hub() *hub.Hub { return c.hub }
+
+// Close 优雅关闭核心：关闭当前对话并停止核心循环，幂等安全。
+func (c *Core) Close() {
+	c.stopOnce.Do(func() {
+		c.Do(func() {
+			c.hub.CloseChat()
+			c.hub.DropAll()
+		})
+		c.queueMu.Lock()
+		c.closed = true
+		close(c.wake)
+		c.queueMu.Unlock()
+		<-c.loopDone
+	})
 }
 
 func logPanic(where string, r any) {
@@ -222,18 +276,24 @@ func (c *Core) goRun(where string, f func()) {
 // post 把 f 排给核心 goroutine，不等它跑。
 func (c *Core) post(f func()) { c.enqueue(job{run: f}) }
 
-func (c *Core) enqueue(j job) {
+func (c *Core) enqueue(j job) bool {
 	c.queueMu.Lock()
+	if c.closed {
+		c.queueMu.Unlock()
+		return false
+	}
 	c.queue = append(c.queue, j)
-	c.queueMu.Unlock()
 	select {
 	case c.wake <- struct{}{}:
 	default:
 	}
+	c.queueMu.Unlock()
+	return true
 }
 
 // loop 是核心 goroutine：把排着的逐个跑完，一批里有不是 quiet 的就递增状态序号并通知界面一次。
 func (c *Core) loop() {
+	defer close(c.loopDone)
 	for range c.wake {
 		for {
 			c.queueMu.Lock()
@@ -248,6 +308,7 @@ func (c *Core) loop() {
 				runSafe("mobile.loop", j.run)
 				if !j.quiet {
 					c.seq++
+					c.seqAtomic.Store(c.seq)
 					changed = true
 				}
 			}
@@ -263,7 +324,7 @@ func (c *Core) Do(f func()) { _ = c.wait(f, false) }
 
 func (c *Core) wait(f func(), quiet bool) (panicked any) {
 	done := make(chan struct{})
-	c.enqueue(job{run: func() {
+	if !c.enqueue(job{run: func() {
 		defer func() {
 			if r := recover(); r != nil {
 				panicked = r
@@ -272,7 +333,9 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 			close(done)
 		}()
 		f()
-	}, quiet: quiet})
+	}, quiet: quiet}) {
+		return nil
+	}
 	<-done
 	return panicked
 }
@@ -346,6 +409,9 @@ func init() {
 	blocking("probe", func(c *Core, p targetParams) (any, error) { return c.probe(p.Target) })
 	blocking("key", func(c *Core, _ none) (any, error) { return c.key("") })
 	blocking("importkey", func(c *Core, p keyParams) (any, error) {
+		if c.auth == nil {
+			return nil, errors.New("key management not available in this mode")
+		}
 		signer, text, err := parseKey(p.Key, p.Passphrase)
 		if err != nil {
 			return nil, err
@@ -354,6 +420,9 @@ func init() {
 		return c.key(text)
 	})
 	blocking("resetkey", func(c *Core, _ none) (any, error) {
+		if c.auth == nil {
+			return nil, errors.New("key management not available in this mode")
+		}
 		c.auth.set(nil)
 		return c.key("")
 	})
@@ -454,6 +523,10 @@ func (c *Core) add(token string) (any, error) {
 	if !found {
 		return nil, locales.Err(locales.MobileProbeFirst)
 	}
+	if p.via != "" {
+		_, err := c.hub.AddHostVia(p.target, p.via, "", p.found)
+		return ok, err
+	}
 	_, err := c.hub.AddHost(p.target, "", p.found)
 	return ok, err
 }
@@ -469,6 +542,9 @@ type Key struct {
 
 // key 答在用的那把；pemText 是刚导入的私钥（importkey 才有）。换了钥匙以后新起的连接用新的，已经连着的不断开。
 func (c *Core) key(pemText string) (Key, error) {
+	if c.auth == nil {
+		return Key{}, errors.New("key management not available in this mode")
+	}
 	public, imported := c.auth.public()
 	return Key{Public: public, Imported: imported, Version: appversion.Current().Name, PEM: pemText}, nil
 }
