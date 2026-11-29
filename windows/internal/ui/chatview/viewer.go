@@ -196,7 +196,7 @@ func (v *Viewer) keys(c *ui.Context, page ui.Element, s shot) {
 // busy：上一件复制、保存、打开还没做完。
 func (v *Viewer) busy() bool {
 	if t := v.task; t != nil {
-		done, _ := t.result()
+		done, _, _ := t.state()
 		return !done
 	}
 	return false
@@ -354,8 +354,7 @@ func (v *Viewer) note(c *ui.Context) {
 	k := widget.Of(c)
 	note, saved := "", ""
 	if s := v.task; s != nil {
-		_, note = s.result()
-		saved = s.savedPath()
+		_, note, saved = s.state()
 	}
 	ui.Row(c).Gap(10).Height(16).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, note).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Ellipsis("…").MaxWidth(560).Shrink(1)

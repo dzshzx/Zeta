@@ -102,50 +102,40 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 }
 
 func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
-	disabled := p.agySet.working
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
-		item(l, locales.ClaudecfgAgyToolPerm(), "", func() {
-			idx := max(0, slices.Index(agyToolPermissions, d.ToolPermission))
-			labels := []string{locales.ComposerDefault(), "request-review", "proceed-in-sandbox", "always-proceed", "strict"}
-			choice(c, "agy-tool-perm", locales.ClaudecfgAgyToolPerm(), labels, idx, disabled, func(i int) {
-				v := agyToolPermissions[i]
-				p.patchAgySettings(coreapi.AgySettingsPatch{ToolPermission: &v})
-			})
+		p.agyChoice(c, l, "agy-tool-perm", locales.ClaudecfgAgyToolPerm(), agyToolPermissions, d.ToolPermission,
+			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{ToolPermission: &v} })
+		p.agySwitch(c, l, "agy-sandbox", locales.ClaudecfgAgySandbox(), d.EnableTerminalSandbox,
+			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{EnableTerminalSandbox: &on} })
+		p.agySwitch(c, l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,
+			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{AllowNonWorkspaceAccess: &on} })
+		p.agyChoice(c, l, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), agyArtifactPols, d.ArtifactReviewPolicy,
+			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{ArtifactReviewPolicy: &v} })
+		p.agySwitch(c, l, "agy-g1", locales.ClaudecfgAgyUseG1Credits(), d.UseG1Credits,
+			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{UseG1Credits: &on} })
+		p.agyChoice(c, l, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), agyQueuePolicies, d.QueuedMessages,
+			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{QueuedMessages: &v} })
+	})
+}
+
+// agyChoice 是一行取值为 values 的下拉设置；values[0] 为空串，显示成「默认」。
+func (p *Page) agyChoice(c *ui.Context, l *widget.List, key, title string, values []string, cur string, patch func(string) coreapi.AgySettingsPatch) {
+	item(l, title, "", func() {
+		idx := max(0, slices.Index(values, cur))
+		labels := append([]string{locales.ComposerDefault()}, values[1:]...)
+		choice(c, key, title, labels, idx, p.agySet.working, func(i int) {
+			p.patchAgySettings(patch(values[i]))
 		})
-		item(l, locales.ClaudecfgAgySandbox(), "", func() {
-			on := d.EnableTerminalSandbox
-			if widget.Switch(c.Key("agy-sandbox"), &on).Disabled(disabled).Changed() {
-				p.patchAgySettings(coreapi.AgySettingsPatch{EnableTerminalSandbox: &on})
-			}
-		})
-		item(l, locales.ClaudecfgAgyNonWorkspace(), "", func() {
-			on := d.AllowNonWorkspaceAccess
-			if widget.Switch(c.Key("agy-non-ws"), &on).Disabled(disabled).Changed() {
-				p.patchAgySettings(coreapi.AgySettingsPatch{AllowNonWorkspaceAccess: &on})
-			}
-		})
-		item(l, locales.ClaudecfgAgyArtifactReview(), "", func() {
-			idx := max(0, slices.Index(agyArtifactPols, d.ArtifactReviewPolicy))
-			labels := []string{locales.ComposerDefault(), "asks-for-review", "agent-decides", "always-proceed"}
-			choice(c, "agy-art-rev", locales.ClaudecfgAgyArtifactReview(), labels, idx, disabled, func(i int) {
-				v := agyArtifactPols[i]
-				p.patchAgySettings(coreapi.AgySettingsPatch{ArtifactReviewPolicy: &v})
-			})
-		})
-		item(l, locales.ClaudecfgAgyUseG1Credits(), "", func() {
-			on := d.UseG1Credits
-			if widget.Switch(c.Key("agy-g1"), &on).Disabled(disabled).Changed() {
-				p.patchAgySettings(coreapi.AgySettingsPatch{UseG1Credits: &on})
-			}
-		})
-		item(l, locales.ClaudecfgAgyQueuedMessages(), "", func() {
-			idx := max(0, slices.Index(agyQueuePolicies, d.QueuedMessages))
-			labels := []string{locales.ComposerDefault(), "queue", "send-immediately"}
-			choice(c, "agy-queued", locales.ClaudecfgAgyQueuedMessages(), labels, idx, disabled, func(i int) {
-				v := agyQueuePolicies[i]
-				p.patchAgySettings(coreapi.AgySettingsPatch{QueuedMessages: &v})
-			})
-		})
+	})
+}
+
+// agySwitch 是一行开关设置。
+func (p *Page) agySwitch(c *ui.Context, l *widget.List, key, title string, cur bool, patch func(bool) coreapi.AgySettingsPatch) {
+	item(l, title, "", func() {
+		on := cur
+		if widget.Switch(c.Key(key), &on).Disabled(p.agySet.working).Changed() {
+			p.patchAgySettings(patch(on))
+		}
 	})
 }
 
@@ -266,12 +256,7 @@ func (p *Page) agyWorkspacesGroup(c *ui.Context) {
 
 func (p *Page) saveAgySettingsFields() {
 	s := &p.agySet
-	var ws []string
-	for line := range strings.SplitSeq(s.workspacesRaw, "\n") {
-		if t := strings.TrimSpace(line); t != "" {
-			ws = append(ws, t)
-		}
-	}
+	ws := envLines(s.workspacesRaw)
 	proxy := &coreapi.AgySandboxProxyPatch{
 		HTTP:     &s.proxyHTTP,
 		HTTPS:    &s.proxyHTTPS,

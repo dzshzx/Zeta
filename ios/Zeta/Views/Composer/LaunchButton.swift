@@ -87,11 +87,7 @@ private struct LaunchSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("保存") {
-                        let dirs = dirsRaw
-                            .split(separator: "\n")
-                            .map { $0.trimmingCharacters(in: .whitespaces) }
-                            .filter { !$0.isEmpty }
-                        onSave(agent.trimmingCharacters(in: .whitespaces), dirs, sandbox)
+                        onSave(agent.trimmingCharacters(in: .whitespaces), dirsRaw.nonEmptyLines, sandbox)
                         dismiss()
                     }
                 }

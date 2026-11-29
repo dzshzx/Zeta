@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/egoist/mygo/ui"
@@ -619,4 +620,19 @@ func TestThoughtShowsInline(t *testing.T) {
 	if n != 1 {
 		t.Errorf("复制键 %d 个，只该在回答下面有一个", n)
 	}
+}
+
+// firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
+func firstLine(text string, limit int) string {
+	for line := range strings.Lines(text) {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if utf8.RuneCountInString(line) > limit {
+			return string([]rune(line)[:limit]) + "…"
+		}
+		return line
+	}
+	return ""
 }

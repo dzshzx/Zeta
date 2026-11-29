@@ -3,8 +3,10 @@ package ui
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -15,7 +17,7 @@ type artifactsState struct {
 	selected string
 	loading  bool
 	content  *coreapi.ArtifactContent
-	errText  string
+	failed   error
 }
 
 func (a *App) artifactsButton(c *ui.Context, p *chatPane) {
@@ -40,10 +42,10 @@ func (a *App) loadArtifact(p *chatPane, name string) {
 	}
 	p.artifacts.selected = name
 	p.artifacts.loading = true
-	p.artifacts.errText = ""
+	p.artifacts.failed = nil
 	conv := p.src.Conv
 	a.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*1e9)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		got, err := conv.ReadArtifact(ctx, name)
 		cancel()
 		a.post(func() {
@@ -52,7 +54,7 @@ func (a *App) loadArtifact(p *chatPane, name string) {
 			}
 			p.artifacts.loading = false
 			if err != nil {
-				p.artifacts.errText = err.Error()
+				p.artifacts.failed = err
 				return
 			}
 			p.artifacts.content = &got
@@ -82,8 +84,8 @@ func (a *App) artifactsDialog(c *ui.Context, p *chatPane) {
 			switch {
 			case s.loading:
 				ui.Spinner(c).Size(18, 18)
-			case s.errText != "":
-				ui.Text(c, s.errText).FontSize(widget.SizeBodyS).TextColor(k.Error)
+			case s.failed != nil:
+				ui.Text(c, clientlocales.ErrorText(s.failed)).FontSize(widget.SizeBodyS).TextColor(k.Error)
 			case s.content != nil:
 				if s.content.Summary != "" {
 					ui.Text(c, s.content.Summary).FontSize(widget.SizeBodyXS).TextColor(k.Secondary)

@@ -51,18 +51,12 @@ struct AgySettingsView: View {
     @ViewBuilder
     private func policySection(_ cur: AgySettings) -> some View {
         Section("权限与沙箱") {
-            Picker("工具权限策略", selection: stringBinding(cur.toolPermission, key: "toolPermission")) {
-                ForEach(Self.toolPerms, id: \.self) { Text($0.isEmpty ? "默认" : $0).tag($0) }
-            }
-            Toggle("终端沙箱", isOn: boolBinding(cur.enableTerminalSandbox, key: "enableTerminalSandbox"))
-            Toggle("允许访问工作区外文件", isOn: boolBinding(cur.allowNonWorkspaceAccess, key: "allowNonWorkspaceAccess"))
-            Picker("产物审查策略", selection: stringBinding(cur.artifactReviewPolicy, key: "artifactReviewPolicy")) {
-                ForEach(Self.reviewPols, id: \.self) { Text($0.isEmpty ? "默认" : $0).tag($0) }
-            }
-            Toggle("使用 Google One AI Credits", isOn: boolBinding(cur.useG1Credits, key: "useG1Credits"))
-            Picker("排队消息处理", selection: stringBinding(cur.queuedMessages, key: "queuedMessages")) {
-                ForEach(Self.queuePols, id: \.self) { Text($0.isEmpty ? "默认" : $0).tag($0) }
-            }
+            policyPicker("工具权限策略", Self.toolPerms, binding(cur.toolPermission, key: "toolPermission"))
+            Toggle("终端沙箱", isOn: binding(cur.enableTerminalSandbox, key: "enableTerminalSandbox"))
+            Toggle("允许访问工作区外文件", isOn: binding(cur.allowNonWorkspaceAccess, key: "allowNonWorkspaceAccess"))
+            policyPicker("产物审查策略", Self.reviewPols, binding(cur.artifactReviewPolicy, key: "artifactReviewPolicy"))
+            Toggle("使用 Google One AI Credits", isOn: binding(cur.useG1Credits, key: "useG1Credits"))
+            policyPicker("排队消息处理", Self.queuePols, binding(cur.queuedMessages, key: "queuedMessages"))
         }
         .disabled(working)
     }
@@ -122,17 +116,14 @@ struct AgySettingsView: View {
                 Text(effective).tag(effective)
             }
         }
-        if let matched, let allowed = matched.effortLevels, !allowed.isEmpty {
-            orchestratorEffortPicker(role, matched: matched, allowed: allowed)
+        if let matched {
+            orchestratorEffortPicker(role, matched: matched)
         }
     }
 
     @ViewBuilder
-    private func orchestratorEffortPicker(
-        _ role: OrchestratorRole,
-        matched: ModelChoice,
-        allowed: [String]
-    ) -> some View {
+    private func orchestratorEffortPicker(_ role: OrchestratorRole, matched: ModelChoice) -> some View {
+        let allowed = matched.effortLevels ?? []
         let levels = ConfigLabels.effortLevels.filter { allowed.contains($0) }
         if !levels.isEmpty {
             let effortBinding = Binding<String>(
@@ -187,11 +178,16 @@ struct AgySettingsView: View {
         }
     }
 
-    private func stringBinding(_ current: String, key: String) -> Binding<String> {
-        Binding(get: { current }, set: { patch([key: $0]) })
+    /// 取值为 options 的策略下拉；options 里的空串显示成「默认」。
+    private func policyPicker(
+        _ title: LocalizedStringKey, _ options: [String], _ selection: Binding<String>
+    ) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(options, id: \.self) { Text($0.isEmpty ? "默认" : $0).tag($0) }
+        }
     }
 
-    private func boolBinding(_ current: Bool, key: String) -> Binding<Bool> {
+    private func binding<T: Sendable>(_ current: T, key: String) -> Binding<T> {
         Binding(get: { current }, set: { patch([key: $0]) })
     }
 
@@ -217,17 +213,13 @@ struct AgySettingsView: View {
     }
 
     private func saveFields() {
-        let dirs = workspaces
-            .split(separator: "\n")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
         var proxy: [String: any Sendable] = [
             "http": proxyHTTP, "https": proxyHTTPS, "noProxy": proxyNo, "username": proxyUser
         ]
         if !proxyPass.isEmpty { proxy["password"] = proxyPass }
         patch([
             "sandboxProxy": proxy,
-            "trustedWorkspaces": dirs,
+            "trustedWorkspaces": workspaces.nonEmptyLines,
             "customModelsConfig": customModels,
             "gcp": ["project": gcpProject, "location": gcpLocation]
         ])

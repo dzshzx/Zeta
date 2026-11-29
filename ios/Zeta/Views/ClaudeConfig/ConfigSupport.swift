@@ -195,3 +195,10 @@ struct TitledRow: View {
         }
     }
 }
+
+extension String {
+    /// 按行拆开、去掉首尾空白后不空的各行：多行输入框里一行一项的值（目录、环境变量）都这样读。
+    var nonEmptyLines: [String] {
+        split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}

@@ -110,10 +110,11 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 	})
 }
 
-func (p *Page) setHookEnabled(scope, name string, enabled bool) {
+// hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态。
+func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
 	p.async(func(ctx context.Context) func() {
-		v, err := p.opts.Core.SetHookEnabled(ctx, p.opts.Cwd, scope, name, enabled)
+		v, err := do(ctx)
 		return func() {
 			p.hooks.working = false
 			if err != nil {
@@ -122,43 +123,29 @@ func (p *Page) setHookEnabled(scope, name string, enabled bool) {
 			}
 			p.hooks.view = &v
 		}
+	})
+}
+
+func (p *Page) setHookEnabled(scope, name string, enabled bool) {
+	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
+		return p.opts.Core.SetHookEnabled(ctx, p.opts.Cwd, scope, name, enabled)
 	})
 }
 
 func (p *Page) saveHook() {
 	s := &p.hooks
 	d := s.draft
-	if t, err := strconv.Atoi(strings.TrimSpace(s.timeoutIn)); err == nil && t > 0 {
-		d.Timeout = t
-	} else {
-		d.Timeout = 0
-	}
-	s.editOpen, s.working = false, true
-	p.async(func(ctx context.Context) func() {
-		v, err := p.opts.Core.SaveHook(ctx, p.opts.Cwd, d)
-		return func() {
-			p.hooks.working = false
-			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
-				return
-			}
-			p.hooks.view = &v
-		}
+	t, _ := strconv.Atoi(strings.TrimSpace(s.timeoutIn))
+	d.Timeout = max(t, 0)
+	s.editOpen = false
+	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
+		return p.opts.Core.SaveHook(ctx, p.opts.Cwd, d)
 	})
 }
 
 func (p *Page) deleteHook(scope, name string) {
-	p.hooks.working = true
-	p.async(func(ctx context.Context) func() {
-		v, err := p.opts.Core.DeleteHook(ctx, p.opts.Cwd, scope, name)
-		return func() {
-			p.hooks.working = false
-			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
-				return
-			}
-			p.hooks.view = &v
-		}
+	p.hookCall(func(ctx context.Context) (coreapi.AgyHooksView, error) {
+		return p.opts.Core.DeleteHook(ctx, p.opts.Cwd, scope, name)
 	})
 }
 

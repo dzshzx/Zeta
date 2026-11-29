@@ -32,6 +32,8 @@ struct ArtifactsSheet: View {
     @State private var content: ArtifactContent?
     @State private var loading = false
     @State private var problem = ""
+    /// 正在读的那份；点了别的就取消它，只留最后点的那份的结果。
+    @State private var loadTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -85,13 +87,17 @@ struct ArtifactsSheet: View {
         selected = name
         loading = true
         problem = ""
-        Task {
-            defer { loading = false }
+        loadTask?.cancel()
+        loadTask = Task {
             do {
-                content = try await model.request("chat.artifact_read", ["name": name], as: ArtifactContent.self)
+                let got = try await model.request("chat.artifact_read", ["name": name], as: ArtifactContent.self)
+                guard !Task.isCancelled else { return }
+                content = got
             } catch {
+                guard !Task.isCancelled else { return }
                 problem = error.localizedDescription
             }
+            loading = false
         }
     }
 }

@@ -50,7 +50,7 @@ func occupantPlace(app, device string, local bool) string {
 	case sessionproto.AppZetaDev:
 		what = locales.HandoffAppZetaDev()
 	case sessionproto.AppAgy:
-		what = "Antigravity CLI"
+		what = harnessCLIName(sessionproto.HarnessAgy)
 	case "claude-vscode":
 		what = "VS Code"
 	case "claude-desktop":

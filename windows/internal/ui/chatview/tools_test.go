@@ -42,8 +42,8 @@ func TestAgyToolTitlesAndSubagent(t *testing.T) {
 		`{"kind":"tool","id":"1","name":"read_url_content","input":{"Url":"https://pkg.go.dev/context"}}`:            "读取网页 pkg.go.dev",
 		`{"kind":"tool","id":"1","name":"invoke_subagent","input":{"Role":"代码审查","Prompt":"检查改动"}}`:                  "子代理：代码审查",
 		`{"kind":"tool","id":"1","name":"ask_question","input":{"questions":[]}}`:                                    "向你提问",
-		`{"kind":"tool","id":"1","name":"update_steps","input":{"steps":[{},{},{}]}}`:                                "更新任务清单（3 项）",
-		`{"kind":"tool","id":"1","name":"manage_task","input":{"Action":"list"}}`:                                    "管理后台任务",
+		`{"kind":"tool","id":"1","name":"update_steps","input":{"steps":[{},{},{}]}}`:                                "更新步骤清单（3 项）",
+		`{"kind":"tool","id":"1","name":"manage_task","input":{"Action":"list"}}`:                                    "后台任务：list",
 		`{"kind":"tool","id":"1","name":"call_mcp_tool","input":{"ServerName":"phone","ToolName":"tap"}}`:            "手机 · tap",
 		`{"kind":"tool","id":"1","name":"call_mcp_tool","input":{"ServerName":"docs","ToolName":"search"}}`:          "docs · search",
 	}
@@ -81,10 +81,7 @@ func TestStepDetail(t *testing.T) {
 	}
 }
 
-func TestFirstLineAndBaseName(t *testing.T) {
-	if got := firstLine("\n  \n  第一行很长很长  \n", 3); got != "第一行…" {
-		t.Errorf("firstLine %q", got)
-	}
+func TestBaseName(t *testing.T) {
 	for in, want := range map[string]string{"/a/b/": "b", "c": "c", "": "", "/": ""} {
 		if got := baseName(in); got != want {
 			t.Errorf("baseName(%q) = %q", in, got)

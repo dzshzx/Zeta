@@ -84,10 +84,11 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 	})
 }
 
-func (p *Page) togglePlugin(name string, enabled bool) {
+// pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态。
+func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, error)) {
 	p.plugins.working = true
 	p.async(func(ctx context.Context) func() {
-		list, err := p.opts.Core.SetPluginEnabled(ctx, name, enabled)
+		list, err := do(ctx)
 		return func() {
 			p.plugins.working = false
 			if err != nil {
@@ -96,6 +97,12 @@ func (p *Page) togglePlugin(name string, enabled bool) {
 			}
 			p.plugins.list, p.plugins.loaded = list, true
 		}
+	})
+}
+
+func (p *Page) togglePlugin(name string, enabled bool) {
+	p.pluginCall(func(ctx context.Context) ([]coreapi.AgyPlugin, error) {
+		return p.opts.Core.SetPluginEnabled(ctx, name, enabled)
 	})
 }
 
@@ -104,32 +111,15 @@ func (p *Page) installPlugin() {
 	if target == "" {
 		return
 	}
-	p.plugins.addOpen, p.plugins.working = false, true
-	p.async(func(ctx context.Context) func() {
-		list, err := p.opts.Core.InstallPlugin(ctx, target)
-		return func() {
-			p.plugins.working = false
-			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
-				return
-			}
-			p.plugins.list, p.plugins.loaded = list, true
-		}
+	p.plugins.addOpen = false
+	p.pluginCall(func(ctx context.Context) ([]coreapi.AgyPlugin, error) {
+		return p.opts.Core.InstallPlugin(ctx, target)
 	})
 }
 
 func (p *Page) uninstallPlugin(name string) {
-	p.plugins.working = true
-	p.async(func(ctx context.Context) func() {
-		list, err := p.opts.Core.UninstallPlugin(ctx, name)
-		return func() {
-			p.plugins.working = false
-			if err != nil {
-				p.failed(locales.ClaudecfgChangeFailed(), err)
-				return
-			}
-			p.plugins.list, p.plugins.loaded = list, true
-		}
+	p.pluginCall(func(ctx context.Context) ([]coreapi.AgyPlugin, error) {
+		return p.opts.Core.UninstallPlugin(ctx, name)
 	})
 }
 
