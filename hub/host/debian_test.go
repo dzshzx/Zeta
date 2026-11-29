@@ -27,7 +27,11 @@ func newFakeDebianHost(t *testing.T) *fakeDebianHost {
 	if runtime.GOOS == "windows" {
 		t.Skip("fake su/busybox requires POSIX shell")
 	}
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp("", "zd-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	rootfs := filepath.Join(dir, "rootfs")
 	home := filepath.Join(dir, "home")
 	binDir := filepath.Join(dir, "bin")
