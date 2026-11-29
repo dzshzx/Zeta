@@ -722,6 +722,13 @@ class ConversationHub(val platform: HubPlatform) {
     internal var configBridge: ConfigHubBridge? = null
         private set
 
+    /**
+     * 输入栏、草稿、常用指令与附件/路径校验的 Go `zeta-hub` 桥接；非空时走中枢 RPC，不再经 Kotlin `LinuxShell` 或写旧 `zeta_drafts`。
+     */
+    @Volatile
+    internal var composerBridge: com.dzshzx.zeta.core.hub.ComposerHubBridge? = null
+        private set
+
     /** 挂载账号与额度桥接（替换旧桥接时会关闭旧实例）。 */
     fun attachAccountsBridge(bridge: AccountsHubBridge) {
         val previous = accountsBridge
@@ -747,6 +754,22 @@ class ConversationHub(val platform: HubPlatform) {
     fun detachConfigBridge() {
         val previous = configBridge ?: return
         configBridge = null
+        previous.close()
+    }
+
+    /** 挂载输入栏与草稿桥接（同时挂到 [drafts]；替换旧桥接时会关闭旧实例）。 */
+    fun attachComposerBridge(bridge: com.dzshzx.zeta.core.hub.ComposerHubBridge) {
+        val previous = composerBridge
+        composerBridge = bridge
+        drafts.attachHubBridge(bridge)
+        if (previous != null && previous !== bridge) previous.close()
+    }
+
+    /** 卸载输入栏与草稿桥接并回退旧路径。 */
+    fun detachComposerBridge() {
+        val previous = composerBridge ?: return
+        composerBridge = null
+        drafts.detachHubBridge()
         previous.close()
     }
 

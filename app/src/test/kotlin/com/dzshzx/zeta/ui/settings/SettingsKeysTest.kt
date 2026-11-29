@@ -97,6 +97,7 @@ class SettingsKeysTest {
             "setUpdateNotified" to 905,
             "setHubMigratedSettings" to true,
             "setHubMigratedPins" to true,
+            "setHubMigratedDrafts" to true,
         )
 
     private val task =

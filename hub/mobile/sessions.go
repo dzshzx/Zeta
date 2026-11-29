@@ -147,6 +147,13 @@ func init() {
 		list, err := c.findAll(p.Sessions)
 		if err == nil {
 			c.hub.Delete(list, c.failed(""))
+			ids := make([]string, 0, len(list))
+			for _, s := range list {
+				if s.ID != "" {
+					ids = append(ids, s.ID)
+				}
+			}
+			c.comp().forgetDraftKeys(ids)
 		}
 		return ok, err
 	})

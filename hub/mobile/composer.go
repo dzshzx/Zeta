@@ -528,9 +528,16 @@ func (m *composer) saveIfDue() {
 
 // save 把整份草稿交给后台写盘（核心 goroutine 上调），返回等它写完的办法。
 func (m *composer) save() (wait func()) {
+	return m.saveWithExtra(nil)
+}
+
+func (m *composer) saveWithExtra(extra map[string][]byte) (wait func()) {
 	b := m.drafts()
 	b.due = false
 	images := map[string][]byte{}
+	for id, data := range extra {
+		images[id] = data
+	}
 	add := func(list []*inlineImage) {
 		for _, im := range list {
 			images[im.contentHash()] = im.image.Data

@@ -121,23 +121,34 @@ private fun checkLinux(
     linuxPath: String,
     wantFolder: Boolean?,
 ): Resolution {
+    val bridge = hub.composerBridge
     val shell =
-        hub.shell(conversation.backend)
-            ?: return Resolution.Problem(
-                hub.unavailable(conversation.backend) ?: Strings.composerDeviceUnavailable(),
-            )
+        if (bridge != null) null
+        else
+            hub.shell(conversation.backend)
+                ?: return Resolution.Problem(
+                    hub.unavailable(conversation.backend) ?: Strings.composerDeviceUnavailable(),
+                )
     val config = hub.settings.env?.takeIf { conversation.backend == Backends.LOCAL }
     // 按对话进程的挂载查看不看得到（加共享文件夹后要不要重启）；还没接着进程时查新进程会看到的
-    var kind = PathCheck.check(shell, linuxPath, hostKey = conversation.hostKey)
+    var kind = checkSinglePath(bridge, shell, conversation, linuxPath)
     if (
         config != null &&
             kind == PathKind.Denied &&
             linuxPath.startsWith(SharedFolders.LINUX_ROOT + "/") &&
             SharedFolders.ensureMediaGroup(config)
     ) {
-        kind = PathCheck.check(shell, linuxPath, hostKey = conversation.hostKey)
+        kind = checkSinglePath(bridge, shell, conversation, linuxPath)
     }
-    return when (kind) {
+    return resolutionForPathKind(kind, linuxPath, wantFolder)
+}
+
+private fun resolutionForPathKind(
+    kind: PathKind,
+    linuxPath: String,
+    wantFolder: Boolean?,
+): Resolution =
+    when (kind) {
         PathKind.Folder ->
             if (wantFolder == false) Resolution.Problem(Strings.composerIsFolder())
             else Resolution.Ready(linuxPath, true)
@@ -155,7 +166,18 @@ private fun checkLinux(
         PathKind.Denied -> Resolution.Problem(Strings.composerPathDenied(linuxPath))
         PathKind.Unknown -> Resolution.Problem(Strings.composerPathUnknown())
     }
-}
+
+private fun checkSinglePath(
+    bridge: com.dzshzx.zeta.core.hub.ComposerHubBridge?,
+    shell: com.dzshzx.zeta.core.LinuxShell?,
+    conversation: Conversation,
+    linuxPath: String,
+): PathKind =
+    if (bridge != null) {
+        bridge.checkPaths(conversation.backend, listOf(linuxPath)).firstOrNull() ?: PathKind.Unknown
+    } else {
+        PathCheck.check(shell!!, linuxPath, hostKey = conversation.hostKey)
+    }
 
 /** 选手机上的一个文件夹：照“共享文件夹”那样用 root 一层层点进去，也可以输入路径或用系统选择器。 */
 @Stable
