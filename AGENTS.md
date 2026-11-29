@@ -12,7 +12,7 @@ Zeta 是面向多个 Code Agent（目前支持 Claude Code 与 Antigravity CLI `
 ## 产品取舍（改动前先征得确认）
 
 - Android 界面用 Kotlin + Jetpack Compose + Miuix（不引入 Web UI；组件参数以 Miuix 上游源码为准，补充件与用法见 `docs/ui.md`）；Windows 用 Go + mygo；iOS 用 Swift + SwiftUI。
-- 不自建终端，不自建模型客户端；第三方供应商统一做为各工具原生的「中转」接入点。工具配置页按 `harness` 直接读写各自真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`），不另造配置体系。
+- 不自建终端，不自建模型客户端；第三方供应商统一作为各工具原生的「中转」接入点。工具配置页按 `harness` 直接读写各自真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`），不另造配置体系。
 - SSH 直连远程主机不要求 root；Android 本机 Debian、手机操作与一键授权默认具备 root，不做无 root 兼容。
 - 版本号长期保持在 `0.x.x`，不发布 `1.0`；正式版仅在发版时递增 patch，递增 minor 须维护者确认（`0.8.0` 留给 Go 核心迁移完成并移除 `shared/` 后）。
 

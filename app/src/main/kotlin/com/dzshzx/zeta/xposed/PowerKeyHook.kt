@@ -21,7 +21,7 @@ import java.lang.reflect.Method
  * 拦 `ShortCutActionsUtils.triggerFunction`（签名见 [PowerKeySignature]）。只处理功能 launch_voice_assistant、
  * 来源是电源键的那几次（[PowerKeyPolicy]）：默认助理是本包、没锁屏时请系统显示当前默认助理的会话
  * （`IVoiceInteractionManagerService.showSessionForActiveService`，和 SystemUI 唤起助理同一个入口），
- * 成功才消费这次动作，失败走原逻辑。别的按键和动作原样放行。
+ * 成功才拦截这次动作，失败走原逻辑。别的按键和动作原样放行。
  *
  * 诊断：装没装上、每次电源键走了哪条路，都写进 LSPosed 的模块日志和 logcat（标签 [AppVariant.powerKeyTag]）。 Zeta 的 设置 › 诊断 › 数字助理
  * 读的就是这两处。
@@ -110,7 +110,7 @@ internal object PowerKeyHook {
                 val failure = showSession(source)
                 if (failure == null) {
                     gate.shown(now)
-                    log.info("$source：已显示 $who 的助理会话，消费这次动作")
+                    log.info("$source：已显示 $who 的助理会话，不再继续派发")
                     true
                 } else {
                     log.info("$source：显示 $who 的会话失败（$failure），走原逻辑")

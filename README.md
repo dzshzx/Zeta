@@ -16,7 +16,7 @@ Zeta 是面向多个 Code Agent 的跨平台原生客户端，目前支持 [Clau
 - **多 Code Agent 共存与统一会话**：同一台设备可同时安装并使用 Claude Code 与 Antigravity CLI，会话统一在同一列表中管理（`agy` 会话标有 `agy`），新对话发消息前可自由切换工具，也可按设备设默认工具。
 - **原生对话与任务界面**：Markdown、代码块与数学公式按平台原生排版；思考过程、工具调用、子代理与后台任务均可展开查看与控制；支持会话改名、归档、置顶、搜索、导出，以及从任意轮次改写或分支重来。
 - **工具配置与账号管理**：按工具直接读写各自的真实配置（Claude Code 的记忆与 `CLAUDE.md`、Antigravity 的全局/工作区规则 `AGENTS.md`、Skills、MCP、Subagent 与工具权限）；各台设备分工具独立管理账号、额度与第三方中转（支持 Claude 登录与中转，也支持 Antigravity 的远程 Google OAuth 登录、订阅/积分额度查看与 Gemini API Key 中转）。
-- **与终端无缝交接**：同一个会话可在远程终端里的 `claude` / `agy` 与 Zeta 之间来回接力（两轮之间交接）。会话正在终端里开着时，Zeta 里点「接管会话」，那边退出交回；Zeta 发起的远程会话会在主机的 tmux 会话 `zeta` 中维护对应窗口，回到电脑前 `tmux attach -t zeta` 回车即可继续。终端接回时也可通过 `SessionStart` hook 让 Zeta 自动让出（见下）。
+- **与终端来回交接**：同一个会话可在远程终端里的 `claude` / `agy` 与 Zeta 之间来回接力（在两轮间隙交接）。会话正在终端里开着时，Zeta 里点「接管会话」，那边退出交回；Zeta 发起的远程会话会在主机的 tmux 会话 `zeta` 中维护对应窗口，回到电脑前 `tmux attach -t zeta` 回车即可继续。终端接回时也可通过 `SessionStart` hook 让 Zeta 自动让出（见下）。
 
 ### Android 端扩展能力
 

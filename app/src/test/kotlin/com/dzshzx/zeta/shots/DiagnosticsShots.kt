@@ -58,7 +58,7 @@ class DiagnosticsShots : ShotTest() {
         DiagLog.info(DiagTopic.Env, "Linux 环境可用（/data/local/zeta/debian/rootfs，dzshzx）")
         DiagLog.info(DiagTopic.Claude, "起 Claude 进程（0a1b2c3d）：cwd /workspace/claude，模型 opus，手机工具")
         DiagLog.warn(DiagTopic.Accessibility, "无障碍服务不在系统的启用列表里了（Zeta 启动）")
-        DiagLog.info(DiagTopic.Accessibility, "已经 root 把无障碍服务加回启用列表")
+        DiagLog.info(DiagTopic.Accessibility, "已通过 root 把无障碍服务加回启用列表")
         DiagLog.warn(DiagTopic.Phone, "手机工具 tap 失败：没找到「确定」")
         DiagLog.error(
             DiagTopic.Helper,

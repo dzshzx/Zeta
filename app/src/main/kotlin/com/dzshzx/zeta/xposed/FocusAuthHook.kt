@@ -93,7 +93,7 @@ internal object FocusAuthHook {
                 .setId("${variant.packageName}.focus.$name")
                 .intercept { chain ->
                     if (chain.getArg(0) == variant.packageName) {
-                        if (granted.add(name)) log.info("对本包答是：$name")
+                        if (granted.add(name)) log.info("已对本包放行：$name")
                         true
                     } else chain.proceed()
                 }

@@ -36,7 +36,7 @@ func (b *background) start() {
 	mygo.App.OnBeforeQuit(func(*mygo.QuitEvent) { b.quitting = true })
 	tray, err := mygo.NewTray(trayOptions(b.version))
 	if err != nil {
-		log.Printf("zeta: 托盘图标起不来，关窗口就退出：%v", err)
+		log.Printf("zeta: 托盘图标启动失败，关窗口就退出：%v", err)
 		return
 	}
 	b.tray = tray

@@ -519,7 +519,7 @@ private fun HandoffHaptic(ready: Boolean) {
     }
 }
 
-/** 背景先覆盖导航区域，再让内容避开系统栏；IME 与导航栏取并集，布局阶段消费一次，跟随系统键盘动画。 */
+/** 背景先覆盖导航区域，再让内容避开系统栏；IME 与导航栏取并集，在布局阶段统一让位一次，跟随系统键盘动画。 */
 @Composable
 private fun Modifier.panelInsets(): Modifier =
     windowInsetsPadding(

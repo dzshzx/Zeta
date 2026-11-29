@@ -109,7 +109,7 @@ class PowerKeyTest {
         val dev = AppVariant("com.dzshzx.zeta.dev").powerKeyTag
         assertFalse(release.contains(dev) || dev.contains(release))
         val output =
-            "[ 2026-11-20T10:00:00.000 1000: 1650: 1650 I/$dev ] long_press_power_key：已显示 com.dzshzx.zeta.dev 的助理会话，消费这次动作\n" +
+            "[ 2026-11-20T10:00:00.000 1000: 1650: 1650 I/$dev ] long_press_power_key：已显示 com.dzshzx.zeta.dev 的助理会话，不再继续派发\n" +
                 PowerKeyLog.SPLIT +
                 "\n"
         assertEquals(1, PowerKeyLog.parse(output, dev).recent.size)
@@ -194,10 +194,10 @@ class PowerKeyTest {
         val output =
             """
             [ 2026-11-20T09:01:02.345     1000:  1650:  1650 I/ZetaPowerKey ] 装上了：ShortCutActionsUtils.triggerFunction(String, String, Bundle, boolean, String)
-            [ 2026-11-20T10:11:12.000     1000:  1650:  2010 I/ZetaPowerKey ] imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理会话，消费这次动作
-            [ 2026-11-20T10:11:12.200     1000:  1650:  2010 I/ZetaPowerKey ] long_press_power_key：同一次按键的重复派发，已吞掉
+            [ 2026-11-20T10:11:12.000     1000:  1650:  2010 I/ZetaPowerKey ] imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理会话，不再继续派发
+            [ 2026-11-20T10:11:12.200     1000:  1650:  2010 I/ZetaPowerKey ] long_press_power_key：同一次按键的重复派发，已忽略
             ${PowerKeyLog.SPLIT}
-            11-20 10:11:12.000 I/ZetaPowerKey( 1650): imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理会话，消费这次动作
+            11-20 10:11:12.000 I/ZetaPowerKey( 1650): imperceptible_press_power_key：已显示 com.dzshzx.zeta 的助理会话，不再继续派发
         """
                 .trimIndent()
         val status = PowerKeyLog.parse(output, releaseTag)
@@ -208,7 +208,7 @@ class PowerKeyTest {
             "09:01:02 装上了：ShortCutActionsUtils.triggerFunction(String, String, Bundle, boolean, String)",
             status.recent.first(),
         )
-        assertEquals("10:11:12 long_press_power_key：同一次按键的重复派发，已吞掉", status.recent.last())
+        assertEquals("10:11:12 long_press_power_key：同一次按键的重复派发，已忽略", status.recent.last())
     }
 
     @Test

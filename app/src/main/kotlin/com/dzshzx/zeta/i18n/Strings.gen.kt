@@ -5237,7 +5237,7 @@ object Strings {
     fun coreAgeDays(days: Int): String = catalog.say("coreAgeDays", mapOf("days" to days))
 
     /**
-     * 「无法解析核心返回的应答」
+     * 「无法解析返回结果」
      *
      * 接管时核心答的内容认不出（接在「接管失败：」后面）。 ¦
      */
@@ -7407,7 +7407,7 @@ object Strings {
     fun setupClaudeConflictTitle(): String = catalog.say("setupClaudeConflictTitle")
 
     /**
-     * 「编辑期间该文件已被修改，可能是 Claude 在对话中进行了更新。继续保存将用当前内容覆盖。」
+     * 「编辑期间该文件已被修改，可能是 Claude 在对话中更新过。继续保存将用当前内容覆盖。」
      *
      * 文件冲突确认框的说明。
      */
@@ -15009,7 +15009,7 @@ object Strings {
     fun aboutLibraries(): String = catalog.say("aboutLibraries")
 
     /**
-     * 「{count, plural, other {共 {count} 项，构建时由 licensee 从这个版本打包的依赖生成，许可证不在允许名单里的构建不过。}}」
+     * 「{count, plural, other {共 {count} 项，于构建时根据本版本打包的依赖自动生成；仅收录通过许可证审核的组件。}}」
      *
      * 「开源许可」页依赖库清单下面的说明；count 是清单里有几项。
      */
@@ -15303,7 +15303,7 @@ object Strings {
     fun updateApkWrongPackage(got: String, want: String): String = catalog.say("updateApkWrongPackage", mapOf("got" to got, "want" to want))
 
     /**
-     * 「安装包的 versionCode 是 {got}，清单写的是 {want}」
+     * 「安装包的版本号为 {got}，与更新清单中的 {want} 不一致」
      *
      * 核对失败的原因：版本号和更新清单对不上。
      */
@@ -15457,42 +15457,42 @@ object Strings {
     fun updateManifestNotObject(): String = catalog.say("updateManifestNotObject")
 
     /**
-     * 「versionCode 缺少或不是正整数」
+     * 「版本号缺失或不是正整数」
      *
      * 更新清单哪里不对。
      */
     fun updateManifestBadCode(): String = catalog.say("updateManifestBadCode")
 
     /**
-     * 「versionName 缺少或不是 X.Y.Z」
+     * 「版本名缺失或不是 X.Y.Z 格式」
      *
      * 更新清单哪里不对。
      */
     fun updateManifestBadName(): String = catalog.say("updateManifestBadName")
 
     /**
-     * 「apk 缺少或不是 .apk 文件名」
+     * 「安装包文件名缺失或不是 .apk 文件」
      *
      * 更新清单哪里不对。
      */
     fun updateManifestBadApk(): String = catalog.say("updateManifestBadApk")
 
     /**
-     * 「url 缺少或不是网址」
+     * 「下载地址缺失或不是有效网址」
      *
      * 更新清单哪里不对。
      */
     fun updateManifestBadUrl(): String = catalog.say("updateManifestBadUrl")
 
     /**
-     * 「size 缺失或无效」
+     * 「文件大小缺失或无效」
      *
      * 更新清单哪里不对。
      */
     fun updateManifestBadSize(): String = catalog.say("updateManifestBadSize")
 
     /**
-     * 「sha256 缺少或不是 64 位小写十六进制」
+     * 「SHA-256 校验值缺失或不是 64 位小写十六进制」
      *
      * 更新清单哪里不对。
      */
@@ -15870,7 +15870,7 @@ object Strings {
     fun thirdPartyEtaNote(): String = catalog.say("thirdPartyEtaNote")
 
     /**
-     * 「长按菜单的手势处理（按住不动满长按时长才弹菜单、不吃掉普通点按）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。」
+     * 「长按菜单的手势处理（按住不动满长按时长才弹菜单、不拦截普通点击）是从 COUI 2 拷来再改写的，按 Apache-2.0 使用。」
      *
      * 开源许可页 COUI 2 一条的说明。
      */
@@ -16703,7 +16703,7 @@ object Strings {
     fun setupAgentsToolSteps(): String = catalog.say("setupAgentsToolSteps")
 
     /**
-     * 「写规则模式，如 command(git status)、write_file(src/) 或 mcp(github/ *)。」
+     * 「按规则格式填写，例如 command(git status)、write_file(src/) 或 mcp(github/ *)。」
      *
      * Antigravity 工具权限页新增/编辑规则对话框底部的格式说明。
      */

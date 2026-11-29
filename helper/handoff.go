@@ -238,7 +238,7 @@ func cmdSessionStart(e *env, o *emitter, in io.Reader) error {
 	}
 	if _, busy := e.releaseSession(id, 0); busy {
 		o.out(obj{"systemMessage": "Zeta 一侧仍在执行此会话的本轮回答。请等它结束后再在这里发送消息，否则两侧会同时写入同一份会话记录；" +
-			"结束后重新执行一次 " + resumeCmd + "，Zeta 一侧即会退出。"})
+			"结束后重新运行 " + resumeCmd + "，Zeta 那边会自动退出。"})
 	}
 	return nil
 }

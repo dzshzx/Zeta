@@ -26,13 +26,13 @@ cp "$root/helper/host/zeta_host.sh" "$out/"
 ratex_version=0.1.16
 ratex_sha256=8d43782743633071097884384e534476b27e95f5249a95df3eac031b40d3fcf8
 want=$(sed -n 's/^ratex = "\(.*\)"$/\1/p' "$root/gradle/libs.versions.toml")
-[[ $want == "$ratex_version" ]] || { echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里钉的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2; exit 1; }
+[[ $want == "$ratex_version" ]] || { echo "assets.sh: 手机版的 RaTeX 是 ${want:-（没读出）}，这里固定的是 $ratex_version：改 ratex_version 和 ratex_sha256" >&2; exit 1; }
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/zeta-assets
 tgz=$cache/ratex-wasm-$ratex_version.tgz
 if ! [[ -f $tgz ]] || ! sha256sum --status -c <<<"$ratex_sha256  $tgz"; then
   mkdir -p "$cache"
   curl -fsSL --retry 3 -o "$tgz.part" "https://registry.npmjs.org/ratex-wasm/-/ratex-wasm-$ratex_version.tgz"
-  sha256sum --status -c <<<"$ratex_sha256  $tgz.part" || { echo "assets.sh: 下载的 ratex-wasm-$ratex_version.tgz 和钉的 sha256 对不上" >&2; exit 1; }
+  sha256sum --status -c <<<"$ratex_sha256  $tgz.part" || { echo "assets.sh: 下载的 ratex-wasm-$ratex_version.tgz 和固定的 sha256 对不上" >&2; exit 1; }
   mv "$tgz.part" "$tgz"
 fi
 mkdir -p "$out/ratex/fonts"

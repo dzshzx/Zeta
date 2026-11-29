@@ -1398,7 +1398,7 @@
   "@claudecfgPermAddRule": {
     "description": "工具权限页右上角的按钮，也是添加规则对话框的标题。"
   },
-  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，细粒度规则亦然。完全放行模式下，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
+  "claudecfgPermissionsIntro": "规则按「拒绝 > 询问 > 允许」取最严格的一项，规则再细也是如此。完全放行模式下，询问与拒绝规则依然生效。修改对所有项目及后续新建的对话生效。",
   "@claudecfgPermissionsIntro": {
     "description": "工具权限页顶上的说明。"
   },
