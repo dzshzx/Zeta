@@ -346,14 +346,16 @@ internal fun restoreBackup(
     if (!settings.restore(writes.filterKeys { it !in stores })) return false
     for ((key, value) in writes) stores[key]?.replace(context, value as String?)
     // 若尚未挂载平台运行期同步监听，且已迁移至共用中枢，则直接把归属中枢的恢复项落盘到 hubDir/zeta.json
-    if (!settings.hasHubSettingsObserver() && settings.hubMigratedSettings) {
-        val hubKeys = writes.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
-        if (hubKeys.isNotEmpty()) {
-            HubMigration.syncSettingsToDisk(
-                settings,
-                File(context.filesDir, AndroidHubPlatform.HUB_DIR_NAME),
-                hubKeys,
-            )
+    if (!settings.hasHubSettingsObserver()) {
+        val hubDir = File(context.filesDir, AndroidHubPlatform.HUB_DIR_NAME)
+        if (settings.hubMigratedSettings) {
+            val hubKeys = writes.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
+            if (hubKeys.isNotEmpty()) {
+                HubMigration.syncSettingsToDisk(settings, hubDir, hubKeys)
+            }
+        }
+        if (HubMigration.KEY_PINNED_SESSIONS in writes && settings.hubMigratedPins) {
+            HubMigration.syncPinsToDisk(settings.pinnedSessions, hubDir)
         }
     }
     return true

@@ -183,6 +183,12 @@ object HubMigration {
     /** 设备清单与归属共用中枢的设置迁移完成标记（存在 `zeta.xml`）。 */
     const val KEY_MIGRATED_SETTINGS = "hubMigratedSettings"
 
+    /** 置顶会话迁移完成标记（存在 `zeta.xml`）。 */
+    const val KEY_MIGRATED_PINS = "hubMigratedPins"
+
+    /** 置顶会话在 `zeta.xml` 与 `hubDir/zeta.json` 中的键名。 */
+    const val KEY_PINNED_SESSIONS = "pinnedSessions"
+
     /** 归属共用中枢的旧 `zeta.xml` 键集合。 */
     val HUB_OWNED_PREF_KEYS: Set<String> =
         setOf(
@@ -200,6 +206,9 @@ object HubMigration {
             "autoCompactPercent",
             "autoTitle",
         )
+
+    /** 需要在运行期及备份恢复后同步至共用中枢的 `zeta.xml` 键集合（含置顶会话）。 */
+    val HUB_SYNC_PREF_KEYS: Set<String> = HUB_OWNED_PREF_KEYS + KEY_PINNED_SESSIONS
 
     private val CLAUDE_PREF_KEYS: Set<String> =
         setOf("remoteClaude", "autoCompact", "autoCompactPercent", "autoTitle")
@@ -270,6 +279,105 @@ object HubMigration {
         DiagLog.info(DiagTopic.App, "设备清单与中枢设置迁移完成，共写入 ${migrated.size} 项")
         return Result.Migrated
     }
+
+    /**
+     * 将旧 `zeta.xml`（[prefs]）中的置顶会话（`pinnedSessions`）规整去重排序后迁移到 [hubDir]/zeta.json。 幂等：若
+     * [KEY_MIGRATED_PINS] 已为 `true` 则直接跳过；严格「读旧 → 原子写新 → 回读逐项核对一致 → 写标记」，保留旧数据不删。
+     */
+    fun migratePins(
+        prefs: PrefStore,
+        hubDir: File,
+        writer: (File, Map<String, HubJsonEntry>) -> Unit = HubJsonStore::writeAtomic,
+        reader: (File) -> Map<String, HubJsonEntry> = HubJsonStore::readEntries,
+    ): Result {
+        if (prefs.getBoolean(KEY_MIGRATED_PINS, false)) return Result.AlreadyMigrated
+        return synchronized(diskLock) {
+            if (prefs.getBoolean(KEY_MIGRATED_PINS, false))
+                return@synchronized Result.AlreadyMigrated
+            runPinsMigration(prefs, hubDir, writer, reader)
+        }
+    }
+
+    private fun runPinsMigration(
+        prefs: PrefStore,
+        hubDir: File,
+        writer: (File, Map<String, HubJsonEntry>) -> Unit,
+        reader: (File) -> Map<String, HubJsonEntry>,
+    ): Result {
+        val target = HubJsonStore.fileIn(hubDir)
+        val existing = runCatching {
+            reader(target)
+        }
+            .getOrElse { err ->
+                return failPins("read existing zeta.json failed", err)
+            }
+        val normalized = normalizePins(prefs.getStringSet(KEY_PINNED_SESSIONS, null).orEmpty())
+        val expectedEntry = HubJsonEntry.stringSet(normalized)
+        val merged = LinkedHashMap(existing).apply { put(KEY_PINNED_SESSIONS, expectedEntry) }
+        runCatching { writer(target, merged) }
+            .onFailure { err ->
+                return failPins("write zeta.json failed", err)
+            }
+        val reread = runCatching {
+            reader(target)
+        }
+            .getOrElse { err ->
+                return failPins("reread zeta.json failed", err)
+            }
+        val mismatch = findMismatch(merged, reread)
+        if (mismatch != null) return failPins("verify mismatch on key '$mismatch'")
+        if (!prefs.edit().putBoolean(KEY_MIGRATED_PINS, true).commit()) {
+            return failPins("commit pins migration marker failed")
+        }
+        DiagLog.info(DiagTopic.App, "置顶会话迁移完成，共写入 ${normalized.size} 项")
+        return Result.Migrated
+    }
+
+    private fun failPins(reason: String, err: Throwable? = null): Result.Failed {
+        val detail =
+            if (err == null) reason else "$reason: ${err.message ?: err.javaClass.simpleName}"
+        DiagLog.warn(DiagTopic.App, "置顶会话迁移失败（未写完成标记）：$detail")
+        return Result.Failed(detail)
+    }
+
+    /** 将置顶会话键集合规整：去掉首尾空白与空项、去重并稳定排序。 */
+    internal fun normalizePins(pins: Collection<String>): List<String> =
+        pins.asSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted().toList()
+
+    /** 将最新置顶会话集合直接落盘至 [hubDir]/zeta.json（用于备份导入且 `zeta-hub` 未运行时）。 */
+    fun syncPinsToDisk(pins: Collection<String>, hubDir: File): Boolean =
+        synchronized(diskLock) {
+            runCatching {
+                val file = HubJsonStore.fileIn(hubDir)
+                val current = HubJsonStore.readEntries(file)
+                current[KEY_PINNED_SESSIONS] = HubJsonEntry.stringSet(normalizePins(pins))
+                HubJsonStore.writeAtomic(file, current)
+            }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "同步置顶会话到 hub/zeta.json 失败：${err.message ?: err.javaClass.simpleName}",
+                    )
+                }
+                .isSuccess
+        }
+
+    /** 将最新置顶会话集合经 `settings.sync` 同步给正在运行的 `zeta-hub`（由中枢更新内存并原子落盘）。 */
+    fun syncPinsToRunningHub(client: ZetaHubClient, pins: Collection<String>): Boolean =
+        runCatching {
+            val items = normalizePins(pins)
+            val params = buildJsonObject {
+                put("pinned_sessions", buildJsonArray { items.forEach { add(JsonPrimitive(it)) } })
+            }
+            client.call("settings.sync", params)
+        }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "同步置顶会话到运行中的 zeta-hub 失败：${err.message ?: err.javaClass.simpleName}",
+            )
+        }
+        .isSuccess
 
     private fun fail(reason: String, err: Throwable? = null): Result.Failed {
         val detail =

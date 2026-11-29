@@ -90,3 +90,41 @@ func TestMigratePinsLocalSkipsRemotePrefixedKeys(t *testing.T) {
 		t.Fatalf("settings.Pins after r1 migrate = %v, want %v", remaining, wantAfterR1)
 	}
 }
+
+func TestSyncPinsPersistsAndMigratesAlreadyGreetedDevice(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+
+	h := New(s, d, syncRun, syncRun)
+	r1, err := h.AddHost("me@srv1", "", d.Found("srv1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Start()
+	d.Greet(r1.ID, "srv1")
+
+	var migrated []string
+	d.OnSessions = func(hostID string, c hubtest.Call) {
+		if hostID == r1.ID && c.Method == "sessions.pin" {
+			var p struct {
+				Session string `json:"session"`
+			}
+			_ = json.Unmarshal([]byte(c.JSON()), &p)
+			migrated = append(migrated, p.Session)
+		}
+	}
+
+	if err := h.SyncPins([]string{"local-a", settings.PinKey(r1.ID, "s-restored"), "local-a", " "}); err != nil {
+		t.Fatalf("SyncPins: %v", err)
+	}
+	if !slices.Equal(migrated, []string{"s-restored"}) {
+		t.Fatalf("already-greeted host migrated = %v, want [s-restored]", migrated)
+	}
+	if got := s.Pins(); !slices.Equal(got, []string{"local-a"}) {
+		t.Fatalf("remaining pins = %v, want [local-a]", got)
+	}
+}

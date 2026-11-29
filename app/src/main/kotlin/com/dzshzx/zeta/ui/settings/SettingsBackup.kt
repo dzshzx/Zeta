@@ -135,8 +135,9 @@ internal object SettingsBackup {
             "paneAll" to Strings::settingsBackupMachinePaneAll,
             "localName" to Strings::settingsBackupMachineLocalName,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
-            // 迁往共用中枢的本机一次性迁移完成标记（后续草稿/指令/置顶迁移标记也按此登记）
+            // 迁往共用中枢的本机一次性迁移完成标记（后续草稿/指令迁移标记也按此登记）
             HubMigration.KEY_MIGRATED_SETTINGS to Strings::settingsBackupMachineHubMigratedSettings,
+            HubMigration.KEY_MIGRATED_PINS to Strings::settingsBackupMachineHubMigratedPins,
         )
 
     val items: List<BackupItem> =

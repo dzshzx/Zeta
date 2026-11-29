@@ -5,6 +5,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.conv.sessionActivitiesOf
+import com.dzshzx.zeta.core.hub.HubSessionPatch
+import com.dzshzx.zeta.core.hub.SessionHubBridge
+import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
@@ -13,6 +16,15 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
+
+/** 会话全文搜索进行到哪一步（对齐 `hub/mobile.Side.Search` 与本地内容搜索）。 */
+enum class SessionSearchProgress {
+    Idle,
+    Running,
+    Done,
+    Partial,
+    Failed,
+}
 
 /**
  * 侧栏的会话列表：侧栏列着的主机（[ConversationHub.listedBackends]：正看着的那台，或全部主机）上 Claude Code 存在 ~/.claude/projects
@@ -25,8 +37,59 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     var sessions by mutableStateOf<List<SessionSummary>>(emptyList())
 
+    /** 当前是否由 Go 共用中枢 `zeta-hub` 驱动会话列表（为真时不再在 Kotlin 侧重复拉起 `HelperServe` 订阅）。 */
+    @Volatile private var hubBridge: SessionHubBridge? = null
+    private var hubDrivenState by mutableStateOf(false)
+
+    val hubDriven: Boolean
+        get() = hubDrivenState
+
+    /** Go 共用中枢投射的搜索状态、搜索结果列表与内容命中片段。 */
+    var searching by mutableStateOf(false)
+        private set
+
+    var searchProgress by mutableStateOf(SessionSearchProgress.Idle)
+        private set
+
+    var searchResults by mutableStateOf<List<SessionSummary>>(emptyList())
+        private set
+
+    var searchSnippets by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+
+    private var hubProblem by mutableStateOf<String?>(null)
+    private var hubPinnedKeys by mutableStateOf<Set<String>>(emptySet())
+    private var hubSort by mutableStateOf(hub.settings.sessionSort)
+    private var hubSessionActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
+    private var hubBackgroundActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
+
+    /** 当前生效的置顶会话键集合：由中枢驱动时取中枢投影，否则沿用本地设置。可观察。 */
+    val pinnedKeys: Set<String>
+        get() = if (hubDrivenState) hubPinnedKeys else hub.settings.pinnedSessions
+
+    /** 当前生效的排序方式：由中枢驱动时取中枢投影，否则沿用本地设置。可观察。 */
+    val sort: SessionSort
+        get() = if (hubDrivenState) hubSort else hub.settings.sessionSort
+
     /** 刚自动起好、列表可能还没读到的标题，按会话。在主线程上用。 */
     private val freshTitles = HashMap<String, String>()
+
+    /** 挂载 Go 共用中枢桥接并关闭 Kotlin 侧遗留的直连列表订阅。在主线程上调用。 */
+    fun attachHubBridge(bridge: SessionHubBridge) {
+        if (hubBridge === bridge) return
+        hubBridge?.close()
+        watches.keys.toList().forEach(::unwatch)
+        hubBridge = bridge
+        hubDrivenState = true
+        hubSort = hub.settings.sessionSort
+    }
+
+    /** 卸下当前 Go 共用中枢桥接（回退到无中枢模式，供测试或关闭时清理）。 */
+    fun detachHubBridge() {
+        hubBridge?.close()
+        hubBridge = null
+        hubDrivenState = false
+    }
 
     /**
      * 各台主机的核心报的会话忙闲（[SessionActivity]）：主机 → 会话号 → 样子。和列表同一条连接订阅（`conv.activity`），推来就整份换掉，
@@ -44,6 +107,7 @@ class SessionList constructor(private val hub: ConversationHub) {
     /** 没读成的原因，都读成了是 null；列着几台主机时每条前面注明是哪台。可观察。 */
     val problem: String?
         get() {
+            if (hubDrivenState) return hubProblem
             val listed = hub.listedBackends
             val mine = listed.mapNotNull { b -> problems[b]?.let { b to it } }
             return when {
@@ -71,6 +135,11 @@ class SessionList constructor(private val hub: ConversationHub) {
      */
     fun refresh(backends: List<String> = hub.listedBackends) {
         paused = false
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.refresh()
+            return
+        }
         val listed = hub.listedBackends
         (watches.keys - listed.toSet()).forEach(::unwatch)
         for (backend in backends) {
@@ -85,6 +154,165 @@ class SessionList constructor(private val hub: ConversationHub) {
             watches[backend] = watch(backend)
         }
     }
+
+    /** 切换为只列主机 [backend] 的会话。在主线程上调用。 */
+    fun listOnly(backend: String) {
+        val bridge = hubBridge
+        if (bridge != null) {
+            sessions = sessions.filter { it.backend == backend }
+            bridge.listOnly(backend)
+            return
+        }
+        keepOnly(backend)
+        refresh()
+    }
+
+    /** 切换为列出全部主机的会话；未接中枢时只补订新增的 [addedBackends]。在主线程上调用。 */
+    fun listAll(addedBackends: List<String> = hub.backends) {
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.listAll()
+            return
+        }
+        refresh(addedBackends)
+    }
+
+    /** 切换侧栏会话排序方式，并同步给设置与共用中枢。在主线程上调用。 */
+    fun setSort(next: SessionSort) {
+        hubSort = next
+        hub.settings.sessionSort = next
+        hubBridge?.setSort(next)
+    }
+
+    /** 置顶或取消置顶 [summary]：中枢驱动时经 `pin` RPC 同步到核心并乐观更新，否则写本地设置。在主线程上调用。 */
+    fun togglePin(summary: SessionSummary) {
+        val bridge = hubBridge
+        if (bridge == null) {
+            val pins = hub.settings.pinnedSessions
+            val key = summary.pinKey
+            hub.settings.pinnedSessions = if (key in pins) pins - key else pins + key
+            return
+        }
+        val nextPinned = summary.pinKey !in hubPinnedKeys
+        hubPinnedKeys =
+            if (nextPinned) hubPinnedKeys + summary.pinKey else hubPinnedKeys - summary.pinKey
+        patchSession(summary.backend, summary.id) { it.copy(pinned = nextPinned) }
+        bridge.togglePin(summary.backend, summary.id)
+    }
+
+    private fun patchSession(
+        backend: String,
+        id: String,
+        transform: (SessionSummary) -> SessionSummary,
+    ) {
+        val update: (SessionSummary) -> SessionSummary = { s ->
+            if (s.backend == backend && s.id == id) transform(s) else s
+        }
+        sessions = sessions.map(update)
+        if (searching) searchResults = searchResults.map(update)
+    }
+
+    /** 按关键词 [query] 发起会话全文搜索（仅在中枢驱动模式下转发至 `zeta-hub`）。在主线程上调用。 */
+    fun search(query: String) {
+        val bridge = hubBridge ?: return
+        val needle = query.trim()
+        if (needle.isEmpty()) {
+            clearSearch()
+            return
+        }
+        searching = true
+        searchProgress = SessionSearchProgress.Running
+        bridge.search(needle)
+    }
+
+    /** 清空会话全文搜索，恢复常规列表（仅在中枢驱动模式下转发至 `zeta-hub`）。在主线程上调用。 */
+    fun clearSearch() {
+        val bridge = hubBridge ?: return
+        if (!searching && searchResults.isEmpty() && searchProgress == SessionSearchProgress.Idle) {
+            return
+        }
+        searching = false
+        searchProgress = SessionSearchProgress.Idle
+        searchResults = emptyList()
+        searchSnippets = emptyMap()
+        bridge.clearSearch()
+    }
+
+    /** 将 [com.dzshzx.zeta.core.hub.HubSessionBridge] 解码后的状态快照或增量投射到可观察状态。在主线程上调用。 */
+    internal fun applyHubPatch(patch: HubSessionPatch) {
+        if (patch.sideUpdated) applyHubSide(patch)
+        if (patch.sessions != null) applyHubSessions(patch)
+        if (patch.problemUpdated) hubProblem = patch.problem
+        if (patch.unreadSessions.isNotEmpty()) hub.onTurnsEnded(patch.unreadSessions)
+        applyHubActivities(patch)
+    }
+
+    private fun applyHubSide(patch: HubSessionPatch) {
+        patch.sort?.let { hubSort = it }
+        val nowSearching = patch.searching == true
+        searching = nowSearching
+        searchProgress = patch.searchProgress ?: SessionSearchProgress.Idle
+        if (!nowSearching) {
+            searchResults = emptyList()
+            searchSnippets = emptyMap()
+        }
+    }
+
+    private fun applyHubSessions(patch: HubSessionPatch) {
+        val incoming = patch.sessions ?: return
+        if (searching) {
+            searchResults = incoming
+            searchSnippets = patch.snippets.orEmpty()
+            val touchedKeys = incoming.mapTo(HashSet()) { it.pinKey }
+            hubPinnedKeys = (hubPinnedKeys - touchedKeys) + patch.pinnedKeys.orEmpty()
+        } else {
+            listed(incoming)
+            hubPinnedKeys = patch.pinnedKeys.orEmpty()
+        }
+    }
+
+    private fun applyHubActivities(patch: HubSessionPatch) {
+        if (patch.sessionActivities == null && patch.backgroundActivities == null) return
+        patch.sessionActivities?.let { incoming ->
+            hubSessionActivities =
+                if (searching && !patch.full) mergeActivities(hubSessionActivities, incoming)
+                else incoming
+        }
+        patch.backgroundActivities?.let { hubBackgroundActivities = it }
+        val combined = mergeActivities(hubSessionActivities, hubBackgroundActivities)
+        activity = combined
+        for ((backend, map) in combined) {
+            hub.openRunning(backend, map)
+        }
+    }
+
+    private fun mergeActivities(
+        base: Map<String, Map<String, SessionActivity>>,
+        overlay: Map<String, Map<String, SessionActivity>>,
+    ): Map<String, Map<String, SessionActivity>> {
+        val out = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
+        for ((backend, map) in base) {
+            out[backend] = LinkedHashMap(map)
+        }
+        for ((backend, map) in overlay) {
+            val bucket = out.getOrPut(backend) { LinkedHashMap() }
+            for ((id, next) in map) {
+                val prev = bucket[id]
+                bucket[id] =
+                    if (prev == null || activityRank(next) >= activityRank(prev)) next else prev
+            }
+        }
+        return out
+    }
+
+    private fun activityRank(value: SessionActivity): Int =
+        when (value.activity) {
+            SessionStatus.Activity.Waiting -> 4
+            SessionStatus.Activity.Answering -> 3
+            SessionStatus.Activity.Background -> 2
+            SessionStatus.Activity.Idle -> 1
+            else -> 0
+        }
 
     /** 主机 [backend] 的列表订阅着、而且连着：那边一变就会推来，不用自己去查。 */
     private fun live(backend: String): Boolean =
@@ -156,6 +384,10 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     /** 界面退到后台：断开全部订阅，那边的 serve 随之退出，后台不留连接。在主线程上调用。 */
     fun pause() {
+        if (hubBridge != null) {
+            paused = true
+            return
+        }
         if (watches.isEmpty()) return
         watches.keys.toList().forEach(::unwatch)
         paused = true
@@ -214,8 +446,8 @@ class SessionList constructor(private val hub: ConversationHub) {
      * 连不上）时只重读这一项（新开的对话加进列表，时间、预览换新），不整份重读。没查成就不动，下次打开侧栏时再订阅。在主线程上调用。
      */
     fun touched(sessionId: String, backend: String) {
-        // 订阅着的话那边已经推来了
-        if (live(backend) || hub.shell(backend) == null) return
+        // 中枢或本地订阅着的话那边已经推来了
+        if (hubBridge != null || live(backend) || hub.shell(backend) == null) return
         thread(name = "zeta-sessions", isDaemon = true) {
             val found = find(listOf(sessionId), backend) ?: return@thread
             main.post { if (backend in hub.listedBackends) merged(found) }
@@ -266,11 +498,20 @@ class SessionList constructor(private val hub: ConversationHub) {
     }
 
     fun rename(summary: SessionSummary, title: String) {
-        if (hub.shell(summary.backend) == null) return
+        val bridge = hubBridge
+        if (bridge == null && hub.shell(summary.backend) == null) return
         val clean = title.trim().replace(Regex("\\s+"), " ").take(200)
         if (clean.isEmpty()) return
         freshTitles.remove(summary.id)
-        sessions = sessions.map { if (it.id == summary.id) it.copy(title = clean) else it }
+        patchSession(summary.backend, summary.id) { it.copy(title = clean) }
+        if (bridge != null) {
+            bridge.rename(summary.backend, summary.id, clean)
+            return
+        }
+        writeRename(summary, clean)
+    }
+
+    private fun writeRename(summary: SessionSummary, clean: String) {
         write(
             Strings::coreSessionsRenameFailed,
             summary.backend,
@@ -296,7 +537,20 @@ class SessionList constructor(private val hub: ConversationHub) {
         val ids = summaries.mapTo(LinkedHashSet()) { it.id }
         if (ids.isEmpty()) return
         if (archived && hub.current.sessionId in ids) hub.startNew()
-        sessions = sessions.map { if (it.id in ids) it.copy(archived = archived) else it }
+        val markArchived: (SessionSummary) -> SessionSummary = {
+            if (it.id in ids) it.copy(archived = archived) else it
+        }
+        sessions = sessions.map(markArchived)
+        val bridge = hubBridge
+        if (bridge != null) {
+            if (searching) searchResults = searchResults.map(markArchived)
+            bridge.archive(summaries.map { SessionRef(it.backend, it.id) }, archived)
+            return
+        }
+        archiveViaCore(summaries, archived)
+    }
+
+    private fun archiveViaCore(summaries: List<SessionSummary>, archived: Boolean) {
         // 归档标记存在各自主机上 Zeta 的目录里；归档的会话在电脑那边的窗口一并关掉
         for ((backend, group) in summaries.groupBy { it.backend }) {
             writeArchived(backend, group, archived)
@@ -337,11 +591,19 @@ class SessionList constructor(private val hub: ConversationHub) {
         if (ids.isEmpty()) return
         hub.closeSessions(ids)
         sessions = sessions.filterNot { it.id in ids }
+        hub.drafts.forget(ids)
+        val bridge = hubBridge
+        if (bridge != null) {
+            val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
+            hubPinnedKeys = hubPinnedKeys - pinKeys
+            if (searching) searchResults = searchResults.filterNot { it.id in ids }
+            bridge.delete(summaries.map { SessionRef(it.backend, it.id) })
+            return
+        }
         val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
         hub.settings.pinnedSessions
             .takeIf { pins -> pins.any { it in pinKeys } }
             ?.let { hub.settings.pinnedSessions = it - pinKeys }
-        hub.drafts.forget(ids)
         // 开着的对话、置顶、草稿已经去掉，撤不回来；没删掉的会话由重读列表放回去。电脑那边的窗口一并关掉
         for ((backend, group) in summaries.groupBy { it.backend }) {
             DeskWindows.close(hub, backend, group.map { it.id })
@@ -357,11 +619,31 @@ class SessionList constructor(private val hub: ConversationHub) {
         }
     }
 
+    /** 批量结束进行中的会话（中枢驱动时单次 `end` RPC 转发，由 Go 中枢按 `external` 区分本包或外部进程）。 */
+    fun end(summaries: List<SessionSummary>) {
+        val refs = summaries.map { SessionRef(it.backend, it.id) }.distinct()
+        if (refs.isEmpty()) return
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.end(refs)
+            return
+        }
+        for (summary in summaries) {
+            if (summary.external) endElsewhere(summary.id, summary.backend)
+            else end(summary.id, summary.backend)
+        }
+    }
+
     /**
      * 结束 [backend] 上正占着会话 [sessionId] 的、Zeta 之外的 Claude Code 进程（核心的 `sessions.end_elsewhere`：先
      * SIGTERM， 不退再 SIGKILL，最多十几秒），完了重读列表，侧栏不再标它在别处运行。
      */
-    fun endElsewhere(sessionId: String, backend: String) =
+    fun endElsewhere(sessionId: String, backend: String) {
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.end(listOf(SessionRef(backend, sessionId)))
+            return
+        }
         write(
             Strings::coreSessionsEndElsewhereFailed,
             backend,
@@ -369,16 +651,23 @@ class SessionList constructor(private val hub: ConversationHub) {
             buildJsonObject { put("session", sessionId) },
             done = ::refresh,
         )
+    }
 
     /**
      * 结束 [backend] 上本包占着会话 [sessionId] 的 Claude Code 进程（`sessions.end`，等于终端里的 /exit），等它退出，
      * 完了重读列表，侧栏把它灰着显示：侧栏里结束一个这边没开着的对话时（[ConversationHub.endSessions]）。经对话用的连接发
      * （[ConvLinks.endSession]），同放开过的对话结束时。
      */
-    fun end(sessionId: String, backend: String) =
+    fun end(sessionId: String, backend: String) {
+        val bridge = hubBridge
+        if (bridge != null) {
+            bridge.end(listOf(SessionRef(backend, sessionId)))
+            return
+        }
         inBackground(Strings::coreSessionsEndFailed, done = ::refresh) {
             hub.convLinks.endSession(backend, sessionId)
         }
+    }
 
     /**
      * 把界面上已经改了的经核心的方法 [method] 写进 [backend] 上的会话记录：界面先改，操作马上看得到；写在后台跑。没写成时在主线程上做 [undo]
@@ -420,5 +709,14 @@ class SessionList constructor(private val hub: ConversationHub) {
         watches.keys.toList().forEach(::unwatch)
         sessions = emptyList()
         problems = emptyMap()
+        hubProblem = null
+        hubPinnedKeys = emptySet()
+        hubSessionActivities = emptyMap()
+        hubBackgroundActivities = emptyMap()
+        activity = emptyMap()
+        searching = false
+        searchProgress = SessionSearchProgress.Idle
+        searchResults = emptyList()
+        searchSnippets = emptyMap()
     }
 }

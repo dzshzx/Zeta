@@ -393,6 +393,8 @@ data class SessionSummary(
     val replied: Long = updated,
     /** 这条会话由哪个工具托管（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
     val harness: String = Harnesses.CLAUDE,
+    /** 会话是否已置顶（由 Go 共用中枢投影时直接携带，未启用中枢桥时默认为 false）。 */
+    val pinned: Boolean = false,
 ) {
     /** 预览用界面语言说出来：核心写的按种类码出字，用户原话照原样。 */
     val shownPreview: String

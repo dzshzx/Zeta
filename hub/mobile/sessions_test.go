@@ -103,6 +103,12 @@ func TestSearch(t *testing.T) {
 	if st = call[State](t, c, "state", nil); st.Side.Searching || len(st.Sessions) != 2 || st.Sessions[1].Snippet != "" {
 		t.Fatalf("清空后 %+v %+v", st.Side, st.Sessions)
 	}
+	call[map[string]bool](t, c, "search", map[string]string{"query": "苹果"})
+	until(t, c, changed, func() bool { return c.state().Side.Searching })
+	call[map[string]bool](t, c, "search.clear", nil)
+	if st = call[State](t, c, "state", nil); st.Side.Searching || len(st.Sessions) != 2 {
+		t.Fatalf("search.clear 后 %+v %+v", st.Side, st.Sessions)
+	}
 }
 
 // 核心报的忙闲：行尾标在跑、等你，后台对话列出来；调过 alerts 后开始等你、答完一轮都交成提醒，交出去一次就清掉。

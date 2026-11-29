@@ -12251,6 +12251,13 @@ object Strings {
     fun settingsBackupMachineHubMigratedSettings(): String = catalog.say("settingsBackupMachineHubMigratedSettings")
 
     /**
+     * 「本机置顶会话是否已迁移到共用中枢的标记，更换手机或重装后会自动重新迁移」
+     *
+     * 导入设置时跳过的这台手机特有的一项（置顶会话迁移标记）的原因。
+     */
+    fun settingsBackupMachineHubMigratedPins(): String = catalog.say("settingsBackupMachineHubMigratedPins")
+
+    /**
      * 「对话进行中保持屏幕常亮」
      *
      * 备份确认清单里的设置项名。

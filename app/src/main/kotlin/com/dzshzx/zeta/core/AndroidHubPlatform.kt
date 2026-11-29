@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubMigration
+import com.dzshzx.zeta.core.hub.HubSessionBridge
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
 import com.dzshzx.zeta.core.hub.ZetaHubClient
@@ -38,6 +39,8 @@ import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 
 /**
  * 手机上的 [HubPlatform]：自带的 Debian（[environment]）、每个会话的手机工具和它们的后台屏幕、Zeta 之外经 root 连进来的客户端
@@ -75,6 +78,8 @@ class AndroidHubPlatform(
     private val hubSyncExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-sync").apply { isDaemon = true }
     }
+
+    @Volatile private var sessionBridge: HubSessionBridge? = null
 
     override val prompts: PromptList =
         object : PromptList {
@@ -135,12 +140,14 @@ class AndroidHubPlatform(
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
         ensureSettingsMigrated()
+        ensurePinsMigrated()
         ZetaHubClient(
-            ownKey = keyFactory,
-            keyStore = keyStore,
-            initConfig = ::buildHubInitConfig,
-            program = hubProgram,
-        )
+                ownKey = keyFactory,
+                keyStore = keyStore,
+                initConfig = ::buildHubInitConfig,
+                program = hubProgram,
+            )
+            .also { client -> sessionBridge?.bindClient(client) }
     }
 
     /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
@@ -151,11 +158,35 @@ class AndroidHubPlatform(
     fun ensureSettingsMigrated(): HubMigration.Result =
         HubMigration.migrateSettings(prefs(Settings.FILE), hubDir)
 
-    /** 将归属中枢的设置/设备变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
+    /** 确保旧 `zeta.xml` 中的置顶会话（`pinnedSessions`）已幂等迁移到 [hubDir]/zeta.json。 */
+    fun ensurePinsMigrated(): HubMigration.Result =
+        HubMigration.migratePins(prefs(Settings.FILE), hubDir)
+
+    private fun hubBinaryAvailable(): Boolean = runCatching {
+        hubProgram().isFile
+    }
+        .getOrDefault(false)
+
+    private fun activateSessionBridgeIfAvailable() {
+        if (!hubBinaryAvailable()) return
+        val bridge = HubSessionBridge(hub, hub.sessionList) { zetaHub }
+        sessionBridge = bridge
+        if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
+        hub.sessionList.attachHubBridge(bridge)
+    }
+
+    /** 将归属中枢的设置/设备/置顶变更同步到 `hubDir/zeta.json` 或运行中的 `zeta-hub`。 */
     internal fun syncHubSettings(changedKeys: Set<String>) {
+        val running = zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning
+        syncHubOwnedSettings(changedKeys, running)
+        if (HubMigration.KEY_PINNED_SESSIONS in changedKeys) {
+            syncHubPins(running)
+        }
+    }
+
+    private fun syncHubOwnedSettings(changedKeys: Set<String>, running: Boolean) {
         val relevant = changedKeys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
         if (relevant.isEmpty()) return
-        val running = zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning
         if (!settings.hubMigratedSettings) {
             val migrated = ensureSettingsMigrated()
             if (migrated is HubMigration.Result.Migrated && !running) return
@@ -175,20 +206,72 @@ class AndroidHubPlatform(
         }
     }
 
+    private fun syncHubPins(running: Boolean) {
+        val pins = settings.pinnedSessions
+        if (!settings.hubMigratedPins) {
+            val migrated = ensurePinsMigrated()
+            if (migrated is HubMigration.Result.Migrated && !running) return
+        }
+        if (running) {
+            runCatching {
+                hubSyncExecutor.execute {
+                    val synced =
+                        zetaHubLazy.value.isRunning &&
+                            HubMigration.syncPinsToRunningHub(zetaHubLazy.value, pins)
+                    if (!synced) HubMigration.syncPinsToDisk(pins, hubDir)
+                }
+            }
+                .onFailure { HubMigration.syncPinsToDisk(pins, hubDir) }
+        } else {
+            HubMigration.syncPinsToDisk(pins, hubDir)
+        }
+    }
+
     /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
     internal fun flushHubSync(timeoutMs: Long = 10_000L) {
         runCatching { hubSyncExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+        sessionBridge?.flush(timeoutMs)
     }
 
-    /** 优雅关闭已创建的 `zeta-hub` 子进程；尚未创建时不做任何操作。 */
+    /** 优雅关闭已创建的 `zeta-hub` 子进程与会话列表桥接；尚未创建时不做任何操作。 */
     fun shutdownHub() {
+        sessionBridge?.let {
+            sessionBridge = null
+            if (::hub.isInitialized) hub.sessionList.detachHubBridge() else it.close()
+        }
         if (zetaHubLazy.isInitialized()) {
             zetaHubLazy.value.shutdown()
         }
     }
 
+    override fun onLocalEnvironmentReady() {
+        if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) return
+        val env = settings.env ?: return
+        val params = buildLocalEnvParams(env, settings.localName ?: deviceName)
+        runCatching {
+            hubSyncExecutor.execute {
+                if (zetaHubLazy.value.isRunning) {
+                    runCatching { zetaHubLazy.value.call("local.set_env", params) }
+                }
+            }
+        }
+    }
+
+    private fun buildLocalEnvParams(env: LinuxEnvConfig, displayName: String) = buildJsonObject {
+        put("rootfs", env.rootfs)
+        put("user", env.user)
+        put("uid", env.uid)
+        put("gid", env.gid)
+        put("home", env.home)
+        if (env.defaultCwd.isNotEmpty()) put("default_cwd", env.defaultCwd)
+        put("linux_name", AppVariant.current.linuxName)
+        if (RootExec.androidUser != 0) put("android_user", RootExec.androidUser)
+        if (displayName.isNotEmpty()) put("display_name", displayName)
+    }
+
     private fun buildHubInitConfig(): HubInitConfig {
         ensureSettingsMigrated()
+        ensurePinsMigrated()
         val env = settings.env
         val localSpec = env?.let {
             LocalEnvSpec(
@@ -237,6 +320,8 @@ class AndroidHubPlatform(
 
     override fun started() {
         ensureSettingsMigrated()
+        ensurePinsMigrated()
+        activateSessionBridgeIfAvailable()
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {

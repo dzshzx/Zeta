@@ -77,6 +77,9 @@ interface HubPlatform {
 
     /** 远程主机清单变了：已经删掉的主机（不在 [ids] 里）名下的定时任务和通知触发规则一起删。 */
     fun hostsRemoved(ids: Set<String>)
+
+    /** 本机 Debian 环境检查就绪后的平台同步钩子（例如向已运行的 `zeta-hub` 补报 `local.set_env`）。 */
+    fun onLocalEnvironmentReady() {}
 }
 
 /** 弹一句不用回应的提示（与 [HubPlatform.toast] 同口径：默认短时，错误或需读完的说明设 [long] 为 true）。 */
