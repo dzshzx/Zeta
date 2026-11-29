@@ -256,7 +256,6 @@ internal fun DefaultEffortScreen(
                         effortRows(models, defaults, relay),
                         showOlder,
                         { showOlder = true },
-                        Strings.commonFollowClaudeCode(),
                         write,
                     )
                 }
@@ -270,7 +269,6 @@ private fun PreferenceGroupScope.effortItems(
     rows: List<EffortRow>,
     showOlder: Boolean,
     onShowOlder: () -> Unit,
-    followLabel: String,
     write: (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit,
 ) {
     val (shown, folded) = rows.partition { showOlder || !it.older }
@@ -280,7 +278,7 @@ private fun PreferenceGroupScope.effortItems(
                 title = row.title,
                 choices = row.choices,
                 value = row.value,
-                followLabel = followLabel,
+                followLabel = Strings.commonFollowClaudeCode(),
             ) { level ->
                 write { setDefaultEffort(row.model, level) }
             }

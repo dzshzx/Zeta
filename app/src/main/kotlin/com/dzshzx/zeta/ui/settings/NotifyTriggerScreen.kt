@@ -283,7 +283,7 @@ private fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
         }
     val prefix =
         listOfNotNull(
-            if (rule.harness == Harnesses.AGY) Harnesses.shortTitle(rule.harness) else null,
+            harnessBadge(rule.harness),
             rule.appLabel.ifBlank { rule.packageName },
         )
     return (prefix + state).joinToString(" · ")

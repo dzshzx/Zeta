@@ -260,14 +260,7 @@ internal object Diagnostics {
         backend: String,
         files: List<LogFile>,
     ): Map<LogFile, String> {
-        if (files.isEmpty() || !hub.usable(backend)) return emptyMap()
-        val out = LinkedHashMap<LogFile, String>(files.size)
-        for (file in files) {
-            val text =
-                runCatching { DiagCore.tail(hub, backend, file.path, redact = true)?.text }
-                    .getOrNull() ?: continue
-            out[file] = text
-        }
-        return out
+        if (!hub.usable(backend)) return emptyMap()
+        return files.mapNotNull { file -> tail(hub, backend, file)?.let { file to it } }.toMap()
     }
 }

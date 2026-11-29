@@ -8,7 +8,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -41,31 +40,14 @@ private val HookEvents =
 internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val cwd = hub.defaultCwd(backend)
-    val scope = rememberCoroutineScope()
-    var view by remember { mutableStateOf<AgyHooksView?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
+    val state = rememberConfigState<AgyHooksView>()
+    val view = state.value
+    val working = state.working
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
     var deleting by remember { mutableStateOf<AgyHookEntry?>(null) }
 
-    fun runOp(op: () -> AgyHooksView) {
-        working = true
-        scope.runConfig(op) { res ->
-            working = false
-            res.onSuccess { view = it }
-                .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                }
-        }
-    }
-
     LaunchedEffect(backend, cwd) {
-        scope.runConfig({ client.hooks(cwd) }) { res ->
-            res.onSuccess { view = it }
-                .onFailure {
-                    notice = ConfigNotice(Strings.setupAgyHooksLoadFailed(), it.problem())
-                }
-        }
+        state.load(Strings.setupAgyHooksLoadFailed()) { client.hooks(cwd) }
     }
 
     val shownDeleting = rememberRetained(deleting)
@@ -78,14 +60,14 @@ internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () ->
             }
         },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             HookEditorDialog(
                 draft = editing,
                 working = working,
                 onDismiss = { editing = null },
                 onSave = { draft ->
                     editing = null
-                    runOp { client.saveHook(cwd, draft) }
+                    state.change { client.saveHook(cwd, draft) }
                 },
             )
             ConfirmDialog(
@@ -97,7 +79,7 @@ internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () ->
                 onConfirm = {
                     val h = deleting
                     deleting = null
-                    if (h != null) runOp { client.deleteHook(cwd, h.scope, h.name) }
+                    if (h != null) state.change { client.deleteHook(cwd, h.scope, h.name) }
                 },
                 onDismissRequest = { deleting = null },
             )
@@ -119,7 +101,7 @@ internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () ->
                                     hook = hook,
                                     working = working,
                                     onToggle = { on ->
-                                        runOp {
+                                        state.change {
                                             client.setHookEnabled(cwd, hook.scope, hook.name, on)
                                         }
                                     },

@@ -1,20 +1,17 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ssh.DebianDirectMigration
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.rememberRetained
+import com.dzshzx.zeta.ui.settings.PassphraseDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -228,24 +225,15 @@ internal fun DebianDirectDialogs(flow: DebianDirectFlow) {
         onDismissRequest = flow::dismissTrust,
     )
 
-    ConfirmDialog(
+    PassphraseDialog(
         show = flow.passphrasePrompt != null,
-        title = Strings.sshKeyPassphraseTitle(),
-        summary = Strings.sshKeyPassphraseSummary(lastPass?.candidateName.orEmpty()),
-        confirmText = Strings.sshKeyPassphraseConfirm(),
-        confirmEnabled = !flow.busy && flow.passphraseDraft.isNotEmpty(),
+        name = lastPass?.candidateName.orEmpty(),
+        value = flow.passphraseDraft,
+        enabled = !flow.busy,
+        onValueChange = { flow.passphraseDraft = it },
         onConfirm = flow::submitPassphrase,
-        onDismissRequest = flow::dismissPassphrase,
-    ) {
-        DialogTextField(
-            value = flow.passphraseDraft,
-            onValueChange = { flow.passphraseDraft = it },
-            hint = Strings.sshKeyPassphraseHint(),
-            enabled = !flow.busy,
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-        )
-    }
+        onDismiss = flow::dismissPassphrase,
+    )
 
     ConfirmDialog(
         show = flow.fallbackPrompt != null,

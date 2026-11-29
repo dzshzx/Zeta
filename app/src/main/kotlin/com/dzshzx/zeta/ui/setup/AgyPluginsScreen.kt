@@ -5,7 +5,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.claude.AgyConfigCore
@@ -27,32 +26,15 @@ import top.yukonga.miuix.kmp.icon.extended.Add
 @Composable
 internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
-    val scope = rememberCoroutineScope()
-    var list by remember { mutableStateOf<List<AgyPlugin>?>(null) }
-    var working by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<ConfigNotice?>(null) }
+    val state = rememberConfigState<List<AgyPlugin>>()
+    val list = state.value
+    val working = state.working
     var showInstall by remember { mutableStateOf(false) }
     var target by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf<AgyPlugin?>(null) }
 
-    fun runOp(op: () -> List<AgyPlugin>) {
-        working = true
-        scope.runConfig(op) { res ->
-            working = false
-            res.onSuccess { list = it }
-                .onFailure {
-                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
-                }
-        }
-    }
-
     LaunchedEffect(backend) {
-        scope.runConfig({ client.plugins() }) { res ->
-            res.onSuccess { list = it }
-                .onFailure {
-                    notice = ConfigNotice(Strings.setupAgyPluginsLoadFailed(), it.problem())
-                }
-        }
+        state.load(Strings.setupAgyPluginsLoadFailed()) { client.plugins() }
     }
 
     val shownRemoving = rememberRetained(removing)
@@ -66,7 +48,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
             }
         },
         dialogs = {
-            ConfigNoticeDialog(notice) { notice = null }
+            ConfigNoticeDialog(state.notice) { state.notice = null }
             ConfirmDialog(
                 show = showInstall,
                 title = Strings.setupAgyPluginInstall(),
@@ -76,7 +58,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 onConfirm = {
                     val t = target.trim()
                     showInstall = false
-                    runOp { client.installPlugin(t) }
+                    state.change { client.installPlugin(t) }
                 },
                 onDismissRequest = { showInstall = false },
             ) {
@@ -97,7 +79,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                 onConfirm = {
                     val name = removing?.name
                     removing = null
-                    if (name != null) runOp { client.uninstallPlugin(name) }
+                    if (name != null) state.change { client.uninstallPlugin(name) }
                 },
                 onDismissRequest = { removing = null },
             )
@@ -119,7 +101,7 @@ internal fun AgyPluginsScreen(hub: ConversationHub, backend: String, onBack: () 
                                     plugin = plugin,
                                     working = working,
                                     onToggle = { on ->
-                                        runOp { client.setPluginEnabled(plugin.name, on) }
+                                        state.change { client.setPluginEnabled(plugin.name, on) }
                                     },
                                     onUninstall = { removing = plugin },
                                 )

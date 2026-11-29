@@ -20,11 +20,12 @@ fun modelChoices(models: List<ModelOption>): ModelMenu<Pair<String, String>> =
 fun <V : String?> orderSingleOrchestrator(choices: List<Pair<V, String>>): List<Pair<V, String>> {
     val (orch, rest) = choices.partition { it.first != null && isOrchestratorModel(it.first!!) }
     if (orch.size != 1) return choices
-    val hasLeadingDefault =
-        rest.isNotEmpty() &&
-            rest.first().first.let { it == null || it == Conversation.DEFAULT_MODEL }
-    return if (hasLeadingDefault) listOf(rest.first()) + orch + rest.drop(1) else orch + rest
+    return if (rest.startsWithDefault()) listOf(rest.first()) + orch + rest.drop(1) else orch + rest
 }
+
+/** 第一项是默认项（跟随，或 [Conversation.DEFAULT_MODEL]）。 */
+private fun <V : String?> List<Pair<V, String>>.startsWithDefault(): Boolean =
+    isNotEmpty() && first().first.let { it == null || it == Conversation.DEFAULT_MODEL }
 
 /**
  * 模型选择菜单：[top] 直接列出，≥2 个 Orchestrator 预设自动收进首位默认项后的「Orchestrator」二级菜单（1 个预设紧跟默认项）； [more]
@@ -61,13 +62,10 @@ fun <V : String?> choiceEntries(
             ?.let { submenu(Strings.settingsModelOrchestrator(), it) }
     val olderSub = submenu(Strings.settingsModelMore(), more)
     val topItems = ordered.map(::item)
-    val hasLeadingDefault =
-        ordered.isNotEmpty() &&
-            ordered.first().first.let { it == null || it == Conversation.DEFAULT_MODEL }
     val combined =
         when {
             orchSub == null -> topItems
-            hasLeadingDefault -> listOf(topItems.first(), orchSub) + topItems.drop(1)
+            ordered.startsWithDefault() -> listOf(topItems.first(), orchSub) + topItems.drop(1)
             else -> listOf(orchSub) + topItems
         }
     return listOf(MenuEntry(items = combined + listOfNotNull(olderSub)))
