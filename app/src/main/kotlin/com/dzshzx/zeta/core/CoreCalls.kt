@@ -31,7 +31,7 @@ fun ConversationHub.callCore(
     params: JsonObject,
     timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
 ): JsonElement? {
-    val bridge = configBridge ?: throw ServeError(unavailable(backend) ?: Strings.coreNoLinuxEnv())
+    val bridge = configBridge ?: throw ServeError(unavailableReason(backend))
     if (!ConfigHubBridge.isForwardable(method)) {
         throw ServeError("unsupported core method: $method")
     }

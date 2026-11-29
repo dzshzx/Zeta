@@ -25,6 +25,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -43,8 +44,7 @@ internal fun Conversation.coreItems(items: List<ChatItem>) =
     mirror(view.copy(items = items, connected = true))
 
 /**
- * 假的核心中枢桥接：装到 hub 上以后，对话操作与 `callCore` 请求都记在 [calls] 里，按 [respond] 应答； 测试用 [push] / [state]
- * 喂协议推送，[drop] / [reconnect] 模拟断线重连。
+ * 假的核心中枢桥接：装到 hub 上以后，对话操作与 `callCore` 请求都记在 [calls] 里，按 [respond] 应答； 测试用 [push] / [state] 喂协议推送。
  */
 internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     class Call(val method: String, val params: JsonObject) {
@@ -142,9 +142,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         when (o.str("type")) {
             "conv.state" -> {
                 val base = if (o.bool("full") == true) ConvState() else prev.state
-                val next = prev.copy(state = mergeState(base, o), connected = true, problem = null)
-                views[convId] = next
-                main.post { conv.mirror(next) }
+                publish(convId, conv, prev.copy(state = mergeState(base, o)))
             }
             "conv.items" -> {
                 val change =
@@ -159,9 +157,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                     )
                 val items =
                     if (change.full) change.items else (change.applyTo(prev.items) ?: prev.items)
-                val next = prev.copy(items = items, connected = true, problem = null)
-                views[convId] = next
-                main.post { conv.mirror(next) }
+                publish(convId, conv, prev.copy(items = items))
             }
             "conv.turn" -> {
                 val turn = convTurnOf(o)
@@ -176,33 +172,16 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         }
     }
 
+    /** 记下对话 [id] 推来后的样子 [next]（连着、没有问题），投回主线程照到 [conv] 上。 */
+    private fun publish(id: String, conv: Conversation, next: ConvView) {
+        val shown = next.copy(connected = true, problem = null)
+        views[id] = shown
+        main.post { conv.mirror(shown) }
+    }
+
     /** 推一份对话 [conv] 的状态变化（conv.state，[fields] 是 JSON 对象里的几项）。 */
     fun state(conv: String, fields: String) =
         push("""{"type":"conv.state","conv":"$conv",$fields}""")
-
-    /** 连接断了。 */
-    fun drop(why: String = "连接断了") {
-        for ((id, conv) in convs) {
-            val next = (views[id] ?: conv.view).copy(connected = false, problem = why)
-            views[id] = next
-            main.post { conv.mirror(next) }
-        }
-    }
-
-    /** 重新连上。 */
-    fun reconnect() {
-        for ((id, conv) in convs) {
-            openInternal(
-                conversation = conv,
-                convId = id,
-                sessionId = conv.sessionId,
-                file = null,
-                cwd = conv.cwd,
-                title = conv.title,
-                harness = conv.harness,
-            )
-        }
-    }
 
     /** 等下一个 [method] 请求（跳过别的），5 秒内没有就失败。 */
     fun next(method: String): Call {
@@ -220,17 +199,14 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         val value = call.params["value"]?.toString() ?: "null"
         when (call.method) {
             "conv.open" -> opened(call)
-            "conv.harness" -> push(stateOf(call, """"harness":$value"""))
-            "conv.model" -> push(stateOf(call, """"model":$value"""))
-            "conv.effort" -> push(stateOf(call, """"effort":$value"""))
+            "conv.harness" -> state(call.conv, """"harness":$value""")
+            "conv.model" -> state(call.conv, """"model":$value""")
+            "conv.effort" -> state(call.conv, """"effort":$value""")
             "conv.mode" ->
-                push(stateOf(call, """"mode":{"user":$value,"process":"","shown":$value}"""))
+                state(call.conv, """"mode":{"user":$value,"process":"","shown":$value}""")
         }
         return null
     }
-
-    private fun stateOf(call: Call, fields: String) =
-        """{"type":"conv.state","conv":"${call.conv}",$fields}"""
 
     private fun opened(call: Call) {
         val session = call.str("session") ?: newSession
@@ -371,14 +347,30 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         )
     }
 
-    override fun prepare(conversation: Conversation) {
+    /** 对话 [conversation] 上的一个操作：没开过就先开，再发 [method]（参数带上 `conv` 和 [extra] 里的几项）。 */
+    private fun op(
+        conversation: Conversation,
+        method: String,
+        extra: JsonObjectBuilder.() -> Unit = {},
+    ): Result<JsonElement?> {
         val id = ensureOpen(conversation)
-        runCatching { dispatch("conv.prepare", buildJsonObject { put("conv", id) }) }
+        return runCatching {
+            dispatch(
+                method,
+                buildJsonObject {
+                    put("conv", id)
+                    extra()
+                },
+            )
+        }
+    }
+
+    override fun prepare(conversation: Conversation) {
+        op(conversation, "conv.prepare")
     }
 
     override fun interrupt(conversation: Conversation) {
-        val id = ensureOpen(conversation)
-        runCatching { dispatch("conv.interrupt", buildJsonObject { put("conv", id) }) }
+        op(conversation, "conv.interrupt")
     }
 
     override fun leaveBackground(conversation: Conversation) {
@@ -387,42 +379,26 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     }
 
     override fun steer(conversation: Conversation) {
-        val id = ensureOpen(conversation)
-        runCatching { dispatch("conv.steer", buildJsonObject { put("conv", id) }) }
+        op(conversation, "conv.steer")
     }
 
     override fun cancelQueued(conversation: Conversation, uuid: String, recall: Boolean) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.cancel",
-                buildJsonObject {
-                    put("conv", id)
-                    put("uuid", uuid)
-                    put("recall", recall)
-                },
-            )
+        op(conversation, "conv.cancel") {
+            put("uuid", uuid)
+            put("recall", recall)
         }
     }
 
     override fun compact(conversation: Conversation) {
-        val id = ensureOpen(conversation)
-        runCatching { dispatch("conv.compact", buildJsonObject { put("conv", id) }) }
+        op(conversation, "conv.compact")
     }
 
     override fun takeRecalled(conversation: Conversation): ConvMessage? = null
 
     override fun answer(conversation: Conversation, requestId: String, reply: PermissionReply) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.answer",
-                buildJsonObject {
-                    put("conv", id)
-                    put("request_id", requestId)
-                    put("reply", replyJson(reply))
-                },
-            )
+        op(conversation, "conv.answer") {
+            put("request_id", requestId)
+            put("reply", replyJson(reply))
         }
     }
 
@@ -433,16 +409,9 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         values: Map<String, List<String>>?,
         onErrors: (Map<String, String>) -> Unit,
     ) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.elicit",
-                buildJsonObject {
-                    put("conv", id)
-                    put("id", requestId)
-                    put("action", action)
-                },
-            )
+        op(conversation, "conv.elicit") {
+            put("id", requestId)
+            put("action", action)
         }
     }
 
@@ -453,30 +422,14 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         images: List<ConvImage>,
         files: List<String>,
     ) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.rewrite",
-                buildJsonObject {
-                    put("conv", id)
-                    put("target", target)
-                    put("text", text)
-                },
-            )
+        op(conversation, "conv.rewrite") {
+            put("target", target)
+            put("text", text)
         }
     }
 
     override fun drop(conversation: Conversation, target: String) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.drop",
-                buildJsonObject {
-                    put("conv", id)
-                    put("target", target)
-                },
-            )
-        }
+        op(conversation, "conv.drop") { put("target", target) }
     }
 
     override fun codeChanges(
@@ -486,44 +439,21 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     ) = onResult(null)
 
     override fun restoreCode(conversation: Conversation, target: String, drop: Boolean) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.restore_code",
-                buildJsonObject {
-                    put("conv", id)
-                    put("target", target)
-                    put("drop", drop)
-                },
-            )
+        op(conversation, "conv.restore_code") {
+            put("target", target)
+            put("drop", drop)
         }
     }
 
     override fun regenerate(conversation: Conversation, target: String, withCode: Boolean) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                if (withCode) "conv.restore_code" else "conv.regenerate",
-                buildJsonObject {
-                    put("conv", id)
-                    put("target", target)
-                    if (withCode) put("resend", true)
-                },
-            )
+        op(conversation, if (withCode) "conv.restore_code" else "conv.regenerate") {
+            put("target", target)
+            if (withCode) put("resend", true)
         }
     }
 
     override fun setHarness(conversation: Conversation, value: String) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.harness",
-                buildJsonObject {
-                    put("conv", id)
-                    put("value", value)
-                },
-            )
-        }
+        op(conversation, "conv.harness") { put("value", value) }
     }
 
     override fun setLaunchOptions(
@@ -532,55 +462,19 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         dirs: List<String>,
         sandbox: Boolean?,
     ) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.launch_options",
-                buildJsonObject {
-                    put("conv", id)
-                    put("agent", agent)
-                },
-            )
-        }
+        op(conversation, "conv.launch_options") { put("agent", agent) }
     }
 
     override fun setModel(conversation: Conversation, value: String?) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.model",
-                buildJsonObject {
-                    put("conv", id)
-                    if (value != null) put("value", value)
-                },
-            )
-        }
+        op(conversation, "conv.model") { if (value != null) put("value", value) }
     }
 
     override fun setEffort(conversation: Conversation, value: String?) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.effort",
-                buildJsonObject {
-                    put("conv", id)
-                    if (value != null) put("value", value)
-                },
-            )
-        }
+        op(conversation, "conv.effort") { if (value != null) put("value", value) }
     }
 
     override fun setMode(conversation: Conversation, value: String?) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.mode",
-                buildJsonObject {
-                    put("conv", id)
-                    if (value != null) put("value", value)
-                },
-            )
-        }
+        op(conversation, "conv.mode") { if (value != null) put("value", value) }
     }
 
     override fun preset(
@@ -589,31 +483,15 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         effort: String?,
         hint: String?,
     ) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.preset",
-                buildJsonObject {
-                    put("conv", id)
-                    if (model != null) put("model", model)
-                    if (effort != null) put("effort", effort)
-                    if (hint != null) put("hint", hint)
-                },
-            )
+        op(conversation, "conv.preset") {
+            if (model != null) put("model", model)
+            if (effort != null) put("effort", effort)
+            if (hint != null) put("hint", hint)
         }
     }
 
     override fun stopTask(conversation: Conversation, taskId: String) {
-        val id = ensureOpen(conversation)
-        runCatching {
-            dispatch(
-                "conv.stop_task",
-                buildJsonObject {
-                    put("conv", id)
-                    put("task_id", taskId)
-                },
-            )
-        }
+        op(conversation, "conv.stop_task") { put("task_id", taskId) }
     }
 
     override fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean) =
@@ -627,25 +505,11 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         rest: Boolean,
         onDone: (Throwable?) -> Unit,
     ) {
-        val id = ensureOpen(conversation)
-        val result = runCatching {
-            dispatch(
-                "conv.earlier",
-                buildJsonObject {
-                    put("conv", id)
-                    put("rest", rest)
-                },
-            )
-        }
-        onDone(result.exceptionOrNull())
+        onDone(op(conversation, "conv.earlier") { put("rest", rest) }.exceptionOrNull())
     }
 
     override fun handOver(conversation: Conversation) {
-        val id = ensureOpen(conversation)
-        val reply = runCatching {
-            dispatch("conv.handoff", buildJsonObject { put("conv", id) }) as? JsonObject
-        }
-            .getOrNull()
+        val reply = op(conversation, "conv.handoff").getOrNull() as? JsonObject
         val handed = reply?.bool("handed") == true
         val status = reply?.str("status")
         val problem =

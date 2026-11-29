@@ -163,100 +163,105 @@ class AccountServiceTest {
             quotaRefreshing = false,
             quotaError = null,
         )
+}
 
-    private class FakeAccountsBridge : AccountsHubBridge {
-        var currentState: AccountsState? = null
-        var startedLogin = false
-        var submittedCode: String? = null
-        var cancelledLogin = false
-        var dismissedProblem = false
-        var switchedAccount: String? = null
-        var switchedRelay: String? = null
-        var removedAccount: String? = null
-        var savedRelay: RelayDraft? = null
-        var removedRelay: String? = null
+/** 记下各操作的假账号桥接（[AccountServiceTest]、[RelayQuotaTest] 共用）。 */
+internal class FakeAccountsBridge : AccountsHubBridge {
+    var currentState: AccountsState? = null
+    var startedLogin = false
+    var submittedCode: String? = null
+    var cancelledLogin = false
+    var dismissedProblem = false
+    var switchedAccount: String? = null
+    var switchedRelay: String? = null
+    var removedAccount: String? = null
+    var savedRelay: RelayDraft? = null
+    var removedRelay: String? = null
 
-        override fun openSettings() = Unit
+    override fun openSettings() = Unit
 
-        override fun refreshAccounts(
-            backend: String,
-            harness: String,
-            then: (AccountsState?) -> Unit,
-        ) {
-            currentState?.let { st ->
-                then(st)
-            } ?: then(null)
-        }
-
-        override fun dismissProblem(backend: String, harness: String) {
-            dismissedProblem = true
-        }
-
-        override fun switchAccount(backend: String, harness: String, name: String) {
-            switchedAccount = name
-        }
-
-        override fun switchRelay(backend: String, harness: String, name: String) {
-            switchedRelay = name
-        }
-
-        override fun removeAccount(backend: String, harness: String, name: String) {
-            removedAccount = name
-        }
-
-        override fun saveAccount(backend: String, harness: String) = Unit
-
-        override fun startLogin(backend: String, harness: String) {
-            startedLogin = true
-        }
-
-        override fun submitLoginCode(backend: String, harness: String, code: String) {
-            submittedCode = code
-        }
-
-        override fun cancelLogin(backend: String, harness: String) {
-            cancelledLogin = true
-        }
-
-        override fun saveRelay(
-            backend: String,
-            harness: String,
-            draft: RelayDraft,
-            create: Boolean,
-            onDone: (String?) -> Unit,
-        ) {
-            savedRelay = draft
-            onDone(null)
-        }
-
-        override fun removeRelay(
-            backend: String,
-            harness: String,
-            name: String,
-            onDone: (String?) -> Unit,
-        ) {
-            removedRelay = name
-            onDone(null)
-        }
-
-        override fun relayModels(
-            backend: String,
-            harness: String,
-            draft: RelayDraft,
-            existingRelay: Boolean,
-            onDone: (Result<List<RelayModel>>) -> Unit,
-        ) = onDone(Result.success(emptyList()))
-
-        override fun watchQuota(backend: String, harness: String) = Unit
-
-        override fun refreshQuota(backend: String, harness: String, force: Boolean) = Unit
-
-        override fun pauseQuota(backend: String, harness: String) = Unit
-
-        override fun resumeQuota(backend: String, harness: String) = Unit
-
-        override fun closeQuota(backend: String, harness: String) = Unit
-
-        override fun close() = Unit
+    override fun refreshAccounts(
+        backend: String,
+        harness: String,
+        then: (AccountsState?) -> Unit,
+    ) {
+        currentState?.let { st ->
+            then(st)
+        } ?: then(null)
     }
+
+    override fun dismissProblem(backend: String, harness: String) {
+        dismissedProblem = true
+    }
+
+    override fun switchAccount(backend: String, harness: String, name: String) {
+        switchedAccount = name
+    }
+
+    override fun switchRelay(backend: String, harness: String, name: String) {
+        switchedRelay = name
+    }
+
+    override fun removeAccount(backend: String, harness: String, name: String) {
+        removedAccount = name
+    }
+
+    override fun saveAccount(backend: String, harness: String) = Unit
+
+    override fun startLogin(backend: String, harness: String) {
+        startedLogin = true
+    }
+
+    override fun submitLoginCode(backend: String, harness: String, code: String) {
+        submittedCode = code
+    }
+
+    override fun cancelLogin(backend: String, harness: String) {
+        cancelledLogin = true
+    }
+
+    override fun saveRelay(
+        backend: String,
+        harness: String,
+        draft: RelayDraft,
+        create: Boolean,
+        onDone: (String?) -> Unit,
+    ) {
+        savedRelay = draft
+        onDone(null)
+    }
+
+    override fun removeRelay(
+        backend: String,
+        harness: String,
+        name: String,
+        onDone: (String?) -> Unit,
+    ) {
+        removedRelay = name
+        onDone(null)
+    }
+
+    override fun relayModels(
+        backend: String,
+        harness: String,
+        draft: RelayDraft,
+        existingRelay: Boolean,
+        onDone: (Result<List<RelayModel>>) -> Unit,
+    ) = onDone(Result.success(emptyList()))
+
+    override fun watchQuota(backend: String, harness: String) = Unit
+
+    var refreshQuotaCalls = 0
+
+    override fun refreshQuota(backend: String, harness: String, force: Boolean) {
+        refreshQuotaCalls++
+    }
+
+    override fun pauseQuota(backend: String, harness: String) = Unit
+
+    override fun resumeQuota(backend: String, harness: String) = Unit
+
+    override fun closeQuota(backend: String, harness: String) = Unit
+
+    override fun close() = Unit
 }

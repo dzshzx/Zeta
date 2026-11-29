@@ -106,6 +106,10 @@ class ConversationHub(val platform: HubPlatform) {
     fun shell(backend: String): LinuxShell? =
         if (backend == Backends.LOCAL) settings.env?.let(::EnvShell) else null
 
+    /** 同 [unavailable]，用得了时也给一句通用的「没有 Linux 环境」（调用方已确定走不通时用）。 */
+    fun unavailableReason(backend: String): String =
+        unavailable(backend) ?: Strings.coreNoLinuxEnv()
+
     /** 主机 [backend] 为什么用不了（[usable] 是 false 的原因）；用得了是 null。 */
     fun unavailable(backend: String): String? {
         if (usable(backend)) return null
@@ -238,9 +242,7 @@ class ConversationHub(val platform: HubPlatform) {
         timeoutMs: Long = 30_000,
         backend: String = Backends.LOCAL,
     ): HelperResult {
-        val shell =
-            shell(backend)
-                ?: return HelperResult.Failed(unavailable(backend) ?: Strings.coreNoLinuxEnv())
+        val shell = shell(backend) ?: return HelperResult.Failed(unavailableReason(backend))
         val result = runCatching {
             localHelper.run(shell, subcommand, arguments, timeoutMs)
         }
@@ -1017,10 +1019,7 @@ class ConversationHub(val platform: HubPlatform) {
      */
     fun closeIdleConversations(backend: String, harness: String? = null): Boolean {
         if (!canChangeLogin(backend, harness)) return false
-        val target = harness?.let(Harnesses::normalize)
-        val matches: (Conversation) -> Boolean = {
-            it.backend == backend && (target == null || Harnesses.normalize(it.harness) == target)
-        }
+        val matches = onHost(backend, harness)
         if (matches(current)) current.shutdown()
         val there = parked.filter(matches)
         there.forEach { it.shutdown() }
@@ -1034,12 +1033,17 @@ class ConversationHub(val platform: HubPlatform) {
      * 连的远程主机用的是它自己的登录，那边的对话不挡手机本机换号。
      */
     fun canChangeLogin(backend: String, harness: String? = null): Boolean {
+        val matches = onHost(backend, harness)
+        return liveConversations.none { it.active && matches(it) } &&
+            (backend != Backends.LOCAL || platform.local?.working != true)
+    }
+
+    /** 挑出主机 [backend] 上的对话；给了 [harness] 时只要用它的。 */
+    private fun onHost(backend: String, harness: String?): (Conversation) -> Boolean {
         val target = harness?.let(Harnesses::normalize)
-        return liveConversations.none {
-            it.active &&
-                it.backend == backend &&
-                (target == null || Harnesses.normalize(it.harness) == target)
-        } && (backend != Backends.LOCAL || platform.local?.working != true)
+        return {
+            it.backend == backend && (target == null || Harnesses.normalize(it.harness) == target)
+        }
     }
 
     fun open(summary: SessionSummary) {

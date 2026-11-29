@@ -45,8 +45,6 @@ import java.util.TimeZone
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * 手机上的 [HubPlatform]：自带的 Debian（[environment]）、每个会话的手机工具和它们的后台屏幕、Zeta 之外经 root 连进来的客户端
@@ -54,21 +52,8 @@ import kotlinx.serialization.json.put
  */
 class AndroidHubPlatform(
     val app: Application,
-    private val keyFactory: () -> SshKey = {
-        SshKey.keystore(
-                AppVariant.current.linuxName +
-                    "@" +
-                    Build.MODEL.replace(Regex("[^A-Za-z0-9._-]+"), "-"),
-            )
-            .also { key ->
-                // 公钥那一行也放进应用的私有目录：设备测试（和用 adb 的人）从这里取，不用开设置页
-                runCatching {
-                    File(app.filesDir, PUBLIC_KEY_FILE).writeText(key.authorizedKey + "\n")
-                }
-            }
-    },
-    private val keyStore: ImportedKeyStore =
-        AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME)),
+    private val keyFactory: () -> SshKey = zetaKey(app),
+    private val keyStore: ImportedKeyStore = importedKeys(app),
     private val hubProgram: () -> File = {
         ZetaHubClient.selectBinary(File(app.applicationInfo.nativeLibraryDir.orEmpty()))
     },
@@ -226,9 +211,7 @@ class AndroidHubPlatform(
      * Go 共用中枢子进程客户端（惰性创建）。首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放 `init`，并按版本戳提取 APK 外部资产目录。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
-        ensureSettingsMigrated()
-        ensurePinsMigrated()
-        ensureDraftsMigrated()
+        ensureMigrated()
         ZetaHubClient(
                 ownKey = keyFactory,
                 keyStore = keyStore,
@@ -252,9 +235,19 @@ class AndroidHubPlatform(
         }
     }
 
-    /** 惰性持有的 `zeta-hub` 客户端实例（供后续分块切换主流程使用）。 */
+    /** 惰性持有的 `zeta-hub` 客户端实例（首次访问时创建）。 */
     val zetaHub: ZetaHubClient
         get() = zetaHubLazy.value
+
+    /** 设置、置顶与草稿三项都确保已迁移到 [hubDir]（各自幂等）。 */
+    private fun ensureMigrated() {
+        ensureSettingsMigrated()
+        ensurePinsMigrated()
+        ensureDraftsMigrated()
+    }
+
+    private fun sharedFolderSpecs() =
+        SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
 
     /** 确保旧 `zeta.xml` 中的设备清单与归属共用中枢的设置已幂等迁移到 [hubDir]/zeta.json。 */
     fun ensureSettingsMigrated(): HubMigration.Result =
@@ -333,7 +326,7 @@ class AndroidHubPlatform(
         if ("phoneTools" in changedKeys) bridge.syncPhoneConfig()
         if ("sharedFolders" in changedKeys) {
             bridge.syncSharedFolders(
-                SharedFolders.current.map { SharedFolderSpec(it.name, it.source) },
+                sharedFolderSpecs(),
             )
         }
         if ("localEnv" in changedKeys) {
@@ -349,19 +342,11 @@ class AndroidHubPlatform(
             val migrated = ensureSettingsMigrated()
             if (migrated is HubMigration.Result.Migrated && !running) return
         }
-        if (running) {
-            runCatching {
-                hubSyncExecutor.execute {
-                    val synced =
-                        zetaHubLazy.value.isRunning &&
-                            HubMigration.syncToRunningHub(zetaHubLazy.value, settings, relevant)
-                    if (!synced) HubMigration.syncSettingsToDisk(settings, hubDir, relevant)
-                }
-            }
-                .onFailure { HubMigration.syncSettingsToDisk(settings, hubDir, relevant) }
-        } else {
-            HubMigration.syncSettingsToDisk(settings, hubDir, relevant)
-        }
+        pushOrPersist(
+            running,
+            toHub = { HubMigration.syncToRunningHub(it, settings, relevant) },
+            toDisk = { HubMigration.syncSettingsToDisk(settings, hubDir, relevant) },
+        )
     }
 
     private fun syncHubPins(running: Boolean) {
@@ -370,19 +355,27 @@ class AndroidHubPlatform(
             val migrated = ensurePinsMigrated()
             if (migrated is HubMigration.Result.Migrated && !running) return
         }
-        if (running) {
-            runCatching {
-                hubSyncExecutor.execute {
-                    val synced =
-                        zetaHubLazy.value.isRunning &&
-                            HubMigration.syncPinsToRunningHub(zetaHubLazy.value, pins)
-                    if (!synced) HubMigration.syncPinsToDisk(pins, hubDir)
-                }
+        pushOrPersist(
+            running,
+            toHub = { HubMigration.syncPinsToRunningHub(it, pins) },
+            toDisk = { HubMigration.syncPinsToDisk(pins, hubDir) },
+        )
+    }
+
+    /** 中枢在跑（[running]）时到同步线程上推给它（[toHub]），推不成或同步线程已关时写盘（[toDisk]）；没在跑时直接写盘。 */
+    private fun pushOrPersist(
+        running: Boolean,
+        toHub: (ZetaHubClient) -> Boolean,
+        toDisk: () -> Unit,
+    ) {
+        if (!running) return toDisk()
+        runCatching {
+            hubSyncExecutor.execute {
+                val client = zetaHubLazy.value
+                if (!(client.isRunning && toHub(client))) toDisk()
             }
-                .onFailure { HubMigration.syncPinsToDisk(pins, hubDir) }
-        } else {
-            HubMigration.syncPinsToDisk(pins, hubDir)
         }
+            .onFailure { toDisk() }
     }
 
     /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
@@ -433,35 +426,11 @@ class AndroidHubPlatform(
     }
 
     override fun onLocalEnvironmentReady() {
-        if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) return
+        // 桥只在中枢已经在跑时才发（不会因此拉起它）
+        val bridge = conversationBridge ?: return
         val env = settings.env ?: return
-        val params = buildLocalEnvParams(env, settings.localName ?: deviceName)
-        val tz = TimeZone.getDefault().id
-        runCatching {
-            hubSyncExecutor.execute {
-                if (zetaHubLazy.value.isRunning) {
-                    runCatching { zetaHubLazy.value.call("local.set_env", params) }
-                    runCatching {
-                        zetaHubLazy.value.call(
-                            "local.set_timezone",
-                            buildJsonObject { put("timezone", tz) },
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    private fun buildLocalEnvParams(env: LinuxEnvConfig, displayName: String) = buildJsonObject {
-        put("rootfs", env.rootfs)
-        put("user", env.user)
-        put("uid", env.uid)
-        put("gid", env.gid)
-        put("home", env.home)
-        if (env.defaultCwd.isNotEmpty()) put("default_cwd", env.defaultCwd)
-        put("linux_name", AppVariant.current.linuxName)
-        if (RootExec.androidUser != 0) put("android_user", RootExec.androidUser)
-        if (displayName.isNotEmpty()) put("display_name", displayName)
+        bridge.syncLocalEnv(buildLocalEnvSpec(env))
+        bridge.syncTimeZone(TimeZone.getDefault().id)
     }
 
     private fun buildLocalEnvSpec(env: LinuxEnvConfig): LocalEnvSpec =
@@ -478,9 +447,7 @@ class AndroidHubPlatform(
         )
 
     private fun buildHubInitConfig(): HubInitConfig {
-        ensureSettingsMigrated()
-        ensurePinsMigrated()
-        ensureDraftsMigrated()
+        ensureMigrated()
         val localSpec = settings.env?.let(::buildLocalEnvSpec)
         val phoneSpec =
             conversationBridge?.currentPhoneConfig()
@@ -498,7 +465,7 @@ class AndroidHubPlatform(
             lang = UiLanguage.current,
             assetsDir = HubAssets.extract(app).path,
             localEnv = localSpec,
-            sharedFolders = SharedFolders.current.map { SharedFolderSpec(it.name, it.source) },
+            sharedFolders = sharedFolderSpecs(),
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
             phoneConfig = phoneSpec,
@@ -527,9 +494,7 @@ class AndroidHubPlatform(
     private val startedActivities = HashSet<Activity>()
 
     override fun started() {
-        ensureSettingsMigrated()
-        ensurePinsMigrated()
-        ensureDraftsMigrated()
+        ensureMigrated()
         activateSessionBridgeIfAvailable()
         activateConversationBridgeIfAvailable()
         app.registerActivityLifecycleCallbacks(
@@ -789,6 +754,25 @@ class AndroidHubPlatform(
         /** `zeta-hub` 状态与配置目录名（在应用私有目录 `files/` 下）。 */
         const val HUB_DIR_NAME = "hub"
 
+        /** Zeta 自己的 Keystore 密钥（首次用时生成）。 */
+        fun zetaKey(app: Application): () -> SshKey = {
+            SshKey.keystore(
+                    AppVariant.current.linuxName +
+                        "@" +
+                        Build.MODEL.replace(Regex("[^A-Za-z0-9._-]+"), "-"),
+                )
+                .also { key ->
+                    // 公钥那一行也放进应用的私有目录：设备测试（和用 adb 的人）从这里取，不用开设置页
+                    runCatching {
+                        File(app.filesDir, PUBLIC_KEY_FILE).writeText(key.authorizedKey + "\n")
+                    }
+                }
+        }
+
+        /** 加密落盘的导入密钥库（`files/ssh_keys/`）。 */
+        fun importedKeys(app: Application): ImportedKeyStore =
+            AndroidSshKeyStore(File(app.filesDir, AndroidSshKeyStore.DIR_NAME))
+
         /** 本进程的那个 hub，登记在 [ProcessHub]（界面的 LocalHub 也从那里取）。 */
         fun hub(app: Application): ConversationHub =
             ProcessHub.current
@@ -805,12 +789,11 @@ fun ConversationHub(
     keyStore: ImportedKeyStore? = null,
 ): ConversationHub =
     ConversationHub(
-        when {
-            sshKey != null && keyStore != null -> AndroidHubPlatform(app, sshKey, keyStore)
-            sshKey != null -> AndroidHubPlatform(app, sshKey)
-            keyStore != null -> AndroidHubPlatform(app, keyStore = keyStore)
-            else -> AndroidHubPlatform(app)
-        },
+        AndroidHubPlatform(
+            app,
+            sshKey ?: AndroidHubPlatform.zetaKey(app),
+            keyStore ?: AndroidHubPlatform.importedKeys(app),
+        ),
     )
 
 /** 本进程的那个 hub。 */
