@@ -16,16 +16,23 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-func safeGo(where string, fn func()) {
-	go func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-			}
-		}()
-		fn()
-	}()
+// LogPanic 把 where 处接住的 panic r 连同调用栈写进日志。
+func LogPanic(where string, r any) {
+	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
 }
+
+// RunSafe 跑 fn，panic 时记日志后返回，不让它带崩整个进程。
+func RunSafe(where string, fn func()) {
+	defer func() {
+		if r := recover(); r != nil {
+			LogPanic(where, r)
+		}
+	}()
+	fn()
+}
+
+// Go 在新 goroutine 上 RunSafe(where, fn)。
+func Go(where string, fn func()) { go RunSafe(where, fn) }
 
 // ConnectionFailed 是连不上或连接断了时命令的退出码，和 ssh 一样；远端命令的退出码原样带回。
 const ConnectionFailed = 255
@@ -35,6 +42,8 @@ const (
 	keepalivePause    = 15 * time.Second // 有通道开着时隔这么久发一次保活包
 	keepaliveWait     = 30 * time.Second // 保活包这么久没回音就当连接断了（加上间隔约 45 秒发现，同 Kotlin 版）
 	maxSignersPerDial = 4                // 单次 SSH 握手最多试几把私钥：低于 OpenSSH 默认的 MaxAuthTries=6，超上限时分批重拨
+	// ProbeTimeout 是一次性探测（Probe 类）没给时限时用的时限。
+	ProbeTimeout = 45 * time.Second
 )
 
 // HostKeyChangedError：对方的主机公钥和记下的不一样。Seen 是对方现在的（base64）。
@@ -144,15 +153,21 @@ func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time
 		return seen, "", Result{}, err
 	}
 	defer client.Close()
+	r, err = runOnce(client, command, timeout)
+	return seen, matched, r, err
+}
+
+// runOnce 在 client 上开一个通道，限时 timeout 跑完 command 并收下结果（Probe 类一次性探测用）。
+func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result, error) {
 	session, err := client.NewSession()
 	if err != nil {
-		return seen, matched, Result{}, Problem(Describe(err))
+		return Result{}, Problem(Describe(err))
 	}
 	p, err := newProcess(session, Limited(command, timeout), func() {})
 	if err != nil {
-		return seen, matched, Result{}, Problem(Describe(err))
+		return Result{}, Problem(Describe(err))
 	}
-	return seen, matched, p.Capture(nil, timeout), nil
+	return p.Capture(nil, timeout), nil
 }
 
 // Retain 只留下 ids 这几台的连接，别的断开（设备删了），上面的命令都以 ConnectionFailed 结束。
@@ -215,22 +230,19 @@ func (l *Links) link(h Host, hostKey []byte) *link {
 	defer l.mu.Unlock()
 	old := l.links[h.ID]
 	if old != nil && old.target == h.Target && bytes.Equal(old.hostKey, hostKey) {
-		if old.key == h.Key {
-			return old
-		}
 		// 原本自动试通了某把私钥，上层随即将它写进 Host.Key：直接沿用当前这条已连好的连接
 		old.mu.Lock()
-		sameMatched := old.key == "" && h.Key != "" && old.matchedKey == h.Key
-		if sameMatched {
+		same := old.key == h.Key || (old.key == "" && old.matchedKey == h.Key)
+		if same {
 			old.key = h.Key
 		}
 		old.mu.Unlock()
-		if sameMatched {
+		if same {
 			return old
 		}
 	}
 	if old != nil {
-		safeGo("sshlink.link.close", old.close)
+		Go("sshlink.link.close", old.close)
 	}
 	lk := &link{owner: l, hostID: h.ID, target: h.Target, key: h.Key, hostKey: hostKey}
 	l.links[h.ID] = lk
@@ -277,14 +289,14 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 	lk.mu.Unlock()
 	if key == "" && matched != "" && lk.owner.onKeyMatched != nil {
 		cb := lk.owner.onKeyMatched
-		safeGo("sshlink.onKeyMatched", func() { cb(lk.hostID, matched) })
+		Go("sshlink.onKeyMatched", func() { cb(lk.hostID, matched) })
 	}
-	safeGo("sshlink.link.wait", func() {
+	Go("sshlink.link.wait", func() {
 		defer close(stop)
 		defer lk.forget(c)
 		_ = c.Wait() // 连接断了、被关掉
 	})
-	safeGo("sshlink.link.keepalive", func() { lk.keepalive(c, stop) })
+	Go("sshlink.link.keepalive", func() { lk.keepalive(c, stop) })
 	lk.idleIfUnused(c)
 	return c, false, nil
 }
@@ -328,17 +340,14 @@ func (lk *link) idleIfUnused(c *ssh.Client) {
 		lk.idle.Stop()
 	}
 	lk.idle = time.AfterFunc(lk.owner.idle, func() {
-		defer func() {
-			if r := recover(); r != nil {
-				log.Printf("zeta: panic in sshlink.link.idle: %v\n%s", r, debug.Stack())
+		RunSafe("sshlink.link.idle", func() {
+			lk.mu.Lock()
+			unused := lk.active == 0 && lk.conn == c
+			lk.mu.Unlock()
+			if unused {
+				lk.drop(c)
 			}
-		}()
-		lk.mu.Lock()
-		unused := lk.active == 0 && lk.conn == c
-		lk.mu.Unlock()
-		if unused {
-			lk.drop(c)
-		}
+		})
 	})
 }
 
@@ -359,7 +368,7 @@ func (lk *link) keepalive(c *ssh.Client, stop <-chan struct{}) {
 			continue
 		}
 		reply := make(chan error, 1)
-		safeGo("sshlink.keepalive.send", func() {
+		Go("sshlink.keepalive.send", func() {
 			var err error
 			defer func() { reply <- err }()
 			_, _, err = c.SendRequest("keepalive@openssh.com", true, nil)
@@ -409,8 +418,7 @@ func (lk *link) close() {
 }
 
 // dial 连上地址 target：实际连到哪、用哪些私钥问 auth，TCP 经 tcp 连。认 expected 这一个主机公钥（nil 时谁都认），seen 是对方的主机公钥
-// （握手到那一步才有），matched 是认证通过的那把私钥在 Route.SignerIDs 里的标识。候选私钥数超过单次上限时分批拨号，避免撞上服务端 MaxAuthTries。
-// ctx 取消时放弃，返回 ctx 的错误。
+// （握手到那一步才有），matched 是认证通过的那把私钥在 Route.SignerIDs 里的标识。ctx 取消时放弃，返回 ctx 的错误。
 func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, expected []byte) (c *ssh.Client, seen []byte, matched string, err error) {
 	route, err := auth.Resolve(target, key)
 	if err != nil {
@@ -419,36 +427,40 @@ func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, 
 	if len(route.Signers) == 0 {
 		return nil, nil, "", Problem(auth.Rejected(route))
 	}
-	batchSize := maxSignersPerDial
-	for start := 0; start < len(route.Signers); {
-		end := min(start+batchSize, len(route.Signers))
-		c, batchSeen, batchMatched, outcome, dialErr := dialBatch(ctx, auth, tcp, route, expected, start, end)
-		if batchSeen != nil {
-			seen = batchSeen
-		}
-		if dialErr == nil {
-			return c, seen, batchMatched, nil
-		}
-		switch outcome {
-		case authExhausted:
-			start = end
-			if start >= len(route.Signers) {
-				return nil, seen, "", dialErr
+	plan := dialPlan{
+		target:  route.Target,
+		signers: route.Signers,
+		algos:   hostKeyAlgorithms(expected),
+		hostKey: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			seen = key.Marshal()
+			if expected != nil && !bytes.Equal(seen, expected) {
+				return &HostKeyChangedError{Seen: base64.StdEncoding.EncodeToString(seen)}
 			}
-		case authCutShort:
-			if batchSize > 1 {
-				batchSize = max(batchSize/2, 1)
-				continue
-			}
-			start = end
-			if start >= len(route.Signers) {
-				return nil, seen, "", dialErr
-			}
-		default:
-			return nil, seen, "", dialErr
-		}
+			return nil
+		},
 	}
-	return nil, seen, "", Problem(auth.Rejected(route))
+	c, hit, err := dialSigners(ctx, tcp, plan)
+	if errors.Is(err, errAuthRejected) {
+		return nil, seen, "", Problem(auth.Rejected(route))
+	}
+	if err != nil {
+		return nil, seen, "", err
+	}
+	if hit >= 0 && hit < len(route.SignerIDs) {
+		matched = route.SignerIDs[hit]
+	}
+	return c, seen, matched, nil
+}
+
+// errAuthRejected：对方不认这几把私钥（或没给私钥），由调用方换成给人看的说法。
+var errAuthRejected = errors.New("auth rejected")
+
+// dialPlan 是一次拨号的输入：hostKey 核对对方的主机公钥，它返回的错误原样作为拨号结果。
+type dialPlan struct {
+	target  Target
+	signers []ssh.Signer
+	hostKey ssh.HostKeyCallback
+	algos   []string
 }
 
 type authOutcome int
@@ -459,65 +471,85 @@ const (
 	authCutShort                     // 服务端因认证次数上限提前断开，缩小批次重试本段
 )
 
-func dialBatch(ctx context.Context, auth Resolver, tcp DialFunc, route Route, expected []byte, start, end int) (c *ssh.Client, seen []byte, matched string, outcome authOutcome, err error) {
-	rec := &matchedRecorder{}
+// dialSigners 用 p.signers 认证连上 p.target：私钥数超过单次上限时分批拨号，服务端因 MaxAuthTries 提前断开时缩小批次重试，
+// 避免排在后面的私钥永远轮不到。hit 是认证通过的私钥在 p.signers 里的下标（没有私钥签名时为 -1）；都被拒时返回 errAuthRejected。
+// 没有私钥时也握手一次，让主机公钥先得到核对。
+func dialSigners(ctx context.Context, tcp DialFunc, p dialPlan) (c *ssh.Client, hit int, err error) {
+	batchSize := maxSignersPerDial
+	for start := 0; ; {
+		end := min(start+batchSize, len(p.signers))
+		c, hit, outcome, err := dialBatch(ctx, tcp, p, start, end)
+		switch {
+		case err == nil:
+			return c, hit, nil
+		case outcome == authFatal:
+			return nil, -1, err
+		case outcome == authCutShort && end-start > 1:
+			batchSize = max((end-start)/2, 1)
+		default:
+			start = end
+			if start >= len(p.signers) {
+				return nil, -1, err
+			}
+		}
+	}
+}
+
+func dialBatch(ctx context.Context, tcp DialFunc, p dialPlan, start, end int) (c *ssh.Client, hit int, outcome authOutcome, err error) {
+	hit = -1
 	batch := make([]ssh.Signer, 0, end-start)
 	for i := start; i < end; i++ {
-		id := ""
-		if i < len(route.SignerIDs) {
-			id = route.SignerIDs[i]
-		}
-		batch = append(batch, wrapSigner(route.Signers[i], func() { rec.set(id) }))
+		// 签名在 NewClientConn 的调用链上同步发生，返回后再读 hit，不用加锁
+		batch = append(batch, wrapSigner(p.signers[i], func() { hit = i }))
 	}
+	var sawHostKey bool
+	var hostErr error
 	config := &ssh.ClientConfig{
-		User: route.Target.User,
+		User: p.target.User,
 		Auth: []ssh.AuthMethod{ssh.PublicKeys(batch...)},
-		HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
-			seen = key.Marshal()
-			if expected != nil && !bytes.Equal(seen, expected) {
-				return &HostKeyChangedError{Seen: base64.StdEncoding.EncodeToString(seen)}
-			}
-			return nil
+		HostKeyCallback: func(host string, remote net.Addr, key ssh.PublicKey) error {
+			sawHostKey = true
+			hostErr = p.hostKey(host, remote, key)
+			return hostErr
 		},
-		HostKeyAlgorithms: hostKeyAlgorithms(expected),
+		HostKeyAlgorithms: p.algos,
 		Timeout:           dialTimeout,
 	}
+	addr := p.target.Addr()
 	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	conn, err := tcp(dialCtx, route.Target.Addr())
+	conn, err := tcp(dialCtx, addr)
 	if err != nil {
 		if ctx.Err() != nil {
-			return nil, nil, "", authFatal, ctx.Err()
+			return nil, -1, authFatal, ctx.Err()
 		}
-		return nil, nil, "", authFatal, Problem(Describe(err))
+		return nil, -1, authFatal, Problem(Describe(err))
 	}
 	// 握手也限时：对方接了 TCP 却不说话时不一直等；ctx 取消时马上放弃
 	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
 	stop := context.AfterFunc(ctx, func() { _ = conn.SetDeadline(time.Now()) })
-	sc, chans, reqs, err := ssh.NewClientConn(conn, route.Target.Addr(), config)
+	sc, chans, reqs, err := ssh.NewClientConn(conn, addr, config)
 	stop()
 	if err == nil && ctx.Err() != nil {
 		_ = sc.Close()
-		return nil, seen, "", authFatal, ctx.Err()
+		return nil, -1, authFatal, ctx.Err()
 	}
 	if err != nil {
 		_ = conn.Close()
-		if ctx.Err() != nil {
-			return nil, seen, "", authFatal, ctx.Err()
-		}
-		var changed *HostKeyChangedError
 		switch {
-		case errors.As(err, &changed):
-			return nil, seen, "", authFatal, changed
-		case isAuthCutShort(err, seen != nil):
-			return nil, seen, "", authCutShort, Problem(auth.Rejected(route))
+		case ctx.Err() != nil:
+			return nil, -1, authFatal, ctx.Err()
+		case hostErr != nil:
+			return nil, -1, authFatal, hostErr
+		case isAuthCutShort(err, sawHostKey):
+			return nil, -1, authCutShort, errAuthRejected
 		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, seen, "", authExhausted, Problem(auth.Rejected(route))
+			return nil, -1, authExhausted, errAuthRejected
 		}
-		return nil, seen, "", authFatal, Problem(Describe(err))
+		return nil, -1, authFatal, Problem(Describe(err))
 	}
 	_ = conn.SetDeadline(time.Time{})
-	return ssh.NewClient(sc, chans, reqs), seen, rec.get(), authFatal, nil
+	return ssh.NewClient(sc, chans, reqs), hit, authFatal, nil
 }
 
 // isAuthCutShort 判断服务端在 userauth 阶段因超过 MaxAuthTries 提前断开了连接。
@@ -670,7 +702,7 @@ func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				log.Printf("zeta: panic in sshlink.session: %v\n%s", r, debug.Stack())
+				LogPanic("sshlink.session", r)
 				done <- opened{err: errors.New("ssh session panic")}
 			}
 		}()
@@ -681,7 +713,7 @@ func (lk *link) session(c *ssh.Client) (*ssh.Session, error) {
 	case r := <-done:
 		return r.s, r.err
 	case <-gone:
-		safeGo("sshlink.session.cleanup", func() {
+		Go("sshlink.session.cleanup", func() {
 			if r := <-done; r.s != nil {
 				_ = r.s.Close()
 			}

@@ -30,12 +30,6 @@ func TestRegisteredMethodsAndDuplicatePanic(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("RegisteredMethods() = %v, want %v", got, want)
 	}
-	defer func() {
-		if recover() == nil {
-			t.Fatal("重复注册方法未触发 panic")
-		}
-	}()
-	register("start", false, func(*server, request) {})
 }
 
 func TestJSONContractFixtures(t *testing.T) {

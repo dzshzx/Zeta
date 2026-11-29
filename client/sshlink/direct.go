@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"strings"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -56,10 +55,7 @@ type CandidateProbeResult struct {
 	Result              Result
 }
 
-type untrustedHostKeyError struct {
-	seen   string
-	status string
-}
+type untrustedHostKeyError struct{ status string }
 
 func (e *untrustedHostKeyError) Error() string {
 	if e.status == TrustUnknown {
@@ -73,11 +69,11 @@ func (e *untrustedHostKeyError) Error() string {
 func (l *Links) ProbeWithCandidates(opts CandidateProbeOptions) (CandidateProbeResult, error) {
 	target, ok := ParseTarget(opts.Target)
 	if !ok {
-		return CandidateProbeResult{}, Problem("地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口")
+		return CandidateProbeResult{}, Problem(DirectHint)
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
-		timeout = 45 * time.Second
+		timeout = ProbeTimeout
 	}
 	trusted := parseTrustedHostKeys(opts.TrustedHostKeys)
 	var acceptBlob []byte
@@ -93,46 +89,51 @@ func (l *Links) ProbeWithCandidates(opts CandidateProbeOptions) (CandidateProbeR
 	if len(resolved) == 0 && firstLocked == nil {
 		return CandidateProbeResult{}, Problem("没有可用于直连的 SSH 私钥")
 	}
+	signers := make([]ssh.Signer, len(resolved))
+	for i, c := range resolved {
+		signers[i] = c.signer
+	}
 
-	seen, matched, client, err := dialWithHostCheck(l.dial, target, resolved, trusted, acceptBlob)
-	out := CandidateProbeResult{HostKey: seen, TrustStatus: TrustOK}
+	out := CandidateProbeResult{TrustStatus: TrustOK}
+	// 只有带口令的候选时 signers 为空，仍握手一次，先完成主机指纹核对，再提示需要口令
+	client, hit, err := dialSigners(context.Background(), l.dial, dialPlan{
+		target:  target,
+		signers: signers,
+		algos:   hostKeyAlgorithmsMulti(acceptBlob, trusted),
+		hostKey: func(_ string, _ net.Addr, key ssh.PublicKey) error {
+			out.HostKey = EncodeHostKey(key)
+			if status := trustOf(key.Marshal(), trusted, acceptBlob); status != TrustOK {
+				return &untrustedHostKeyError{status: status}
+			}
+			return nil
+		},
+	})
 	var untrusted *untrustedHostKeyError
-	if errors.As(err, &untrusted) {
-		out.HostKey = untrusted.seen
+	switch {
+	case errors.As(err, &untrusted):
 		out.TrustStatus = untrusted.status
 		return out, untrusted
-	}
-	if err != nil {
-		if firstLocked != nil && isAuthRejectedOrEmpty(err, len(resolved)) {
-			out.NeedsPassphraseID = firstLocked.ID
-			out.NeedsPassphraseName = firstLocked.Name
-			return out, ErrPassphraseMissing
-		}
+	case errors.Is(err, errAuthRejected) && firstLocked != nil:
+		out.NeedsPassphraseID = firstLocked.ID
+		out.NeedsPassphraseName = firstLocked.Name
+		return out, ErrPassphraseMissing
+	case errors.Is(err, errAuthRejected):
+		return out, Problem("服务器拒绝了候选私钥")
+	case err != nil:
 		return out, err
 	}
 	defer client.Close()
 
-	if matched != nil {
-		pub := matched.signer.PublicKey()
+	if hit >= 0 {
+		matched := resolved[hit]
 		out.MatchedID = matched.id
 		out.MatchedName = matched.name
 		out.MatchedExternal = matched.external
 		out.MatchedPEM = matched.plainPEM
-		out.MatchedPublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
-		out.MatchedFingerprint = ssh.FingerprintSHA256(pub)
-		out.MatchedAlgorithm = pub.Type()
+		out.MatchedPublicKey, out.MatchedFingerprint, out.MatchedAlgorithm = PublicKeyInfo(matched.signer.PublicKey())
 	}
-
-	session, err := client.NewSession()
-	if err != nil {
-		return out, Problem(Describe(err))
-	}
-	p, err := newProcess(session, Limited(opts.Command, timeout), func() {})
-	if err != nil {
-		return out, Problem(Describe(err))
-	}
-	out.Result = p.Capture(nil, timeout)
-	return out, nil
+	out.Result, err = runOnce(client, opts.Command, timeout)
+	return out, err
 }
 
 type preparedCandidate struct {
@@ -189,182 +190,23 @@ func parseTrustedHostKeys(list []string) [][]byte {
 	return out
 }
 
-func isAuthRejectedOrEmpty(err error, count int) bool {
-	if count == 0 {
-		return true
+// trustOf 核对主机公钥 blob：给了 acceptBlob 时只认它，否则须在 trusted 里。
+func trustOf(blob []byte, trusted [][]byte, acceptBlob []byte) string {
+	if acceptBlob != nil {
+		if bytes.Equal(blob, acceptBlob) {
+			return TrustOK
+		}
+		return TrustMismatch
 	}
-	if err == nil {
-		return false
+	if len(trusted) == 0 {
+		return TrustUnknown
 	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "拒绝") ||
-		strings.Contains(msg, "unable to authenticate") ||
-		strings.Contains(msg, "too many authentication failures")
-}
-
-func makeHostKeyCallback(trusted [][]byte, acceptBlob []byte, seen *string) ssh.HostKeyCallback {
-	return func(_ string, _ net.Addr, key ssh.PublicKey) error {
-		blob := key.Marshal()
-		*seen = EncodeHostKey(key)
-		if acceptBlob != nil {
-			if bytes.Equal(blob, acceptBlob) {
-				return nil
-			}
-			return &untrustedHostKeyError{seen: *seen, status: TrustMismatch}
-		}
-		if len(trusted) == 0 {
-			return &untrustedHostKeyError{seen: *seen, status: TrustUnknown}
-		}
-		for _, okBlob := range trusted {
-			if bytes.Equal(blob, okBlob) {
-				return nil
-			}
-		}
-		return &untrustedHostKeyError{seen: *seen, status: TrustMismatch}
-	}
-}
-
-func dialWithHostCheck(
-	tcp DialFunc,
-	target Target,
-	candidates []preparedCandidate,
-	trusted [][]byte,
-	acceptBlob []byte,
-) (seen string, matched *preparedCandidate, client *ssh.Client, err error) {
-	hostCallback := makeHostKeyCallback(trusted, acceptBlob, &seen)
-	algos := hostKeyAlgorithmsMulti(acceptBlob, trusted)
-	// 若只有带口令候选（candidates 为空），仍先发一次握手以便优先完成主机指纹核对，再在认证阶段提示需要口令。
-	if len(candidates) == 0 {
-		c, dialErr := dialHostOnly(tcp, target, hostCallback, algos)
-		if c != nil {
-			_ = c.Close()
-		}
-		return seen, nil, nil, dialErr
-	}
-	return dialCandidateBatches(tcp, target, candidates, hostCallback, algos, &seen)
-}
-
-func dialCandidateBatches(
-	tcp DialFunc,
-	target Target,
-	candidates []preparedCandidate,
-	hostCallback ssh.HostKeyCallback,
-	algos []string,
-	seen *string,
-) (string, *preparedCandidate, *ssh.Client, error) {
-	batchSize := maxSignersPerDial
-	for start := 0; start < len(candidates); {
-		end := min(start+batchSize, len(candidates))
-		c, hitIdx, outcome, dialErr := dialCandidateBatch(tcp, target, candidates[start:end], hostCallback, algos)
-		if dialErr == nil {
-			var matched *preparedCandidate
-			if hitIdx >= 0 && start+hitIdx < len(candidates) {
-				matched = &candidates[start+hitIdx]
-			}
-			return *seen, matched, c, nil
-		}
-		switch outcome {
-		case authExhausted:
-			start = end
-			if start >= len(candidates) {
-				return *seen, nil, nil, dialErr
-			}
-		case authCutShort:
-			if batchSize > 1 {
-				batchSize = max(batchSize/2, 1)
-				continue
-			}
-			start = end
-			if start >= len(candidates) {
-				return *seen, nil, nil, dialErr
-			}
-		default:
-			return *seen, nil, nil, dialErr
+	for _, okBlob := range trusted {
+		if bytes.Equal(blob, okBlob) {
+			return TrustOK
 		}
 	}
-	return *seen, nil, nil, Problem("服务器拒绝了候选私钥")
-}
-
-func dialHostOnly(tcp DialFunc, target Target, cb ssh.HostKeyCallback, algos []string) (*ssh.Client, error) {
-	cfg := &ssh.ClientConfig{
-		User:              target.User,
-		Auth:              nil,
-		HostKeyCallback:   cb,
-		HostKeyAlgorithms: algos,
-		Timeout:           dialTimeout,
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
-	defer cancel()
-	conn, err := tcp(ctx, target.Addr())
-	if err != nil {
-		return nil, Problem(Describe(err))
-	}
-	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
-	sc, chans, reqs, err := ssh.NewClientConn(conn, target.Addr(), cfg)
-	if err != nil {
-		_ = conn.Close()
-		var untrusted *untrustedHostKeyError
-		if errors.As(err, &untrusted) {
-			return nil, untrusted
-		}
-		return nil, Problem("服务器拒绝了候选私钥")
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return ssh.NewClient(sc, chans, reqs), nil
-}
-
-func dialCandidateBatch(
-	tcp DialFunc,
-	target Target,
-	batch []preparedCandidate,
-	cb ssh.HostKeyCallback,
-	algos []string,
-) (client *ssh.Client, hitIdx int, outcome authOutcome, err error) {
-	hitIdx = -1
-	rec := &matchedRecorder{}
-	signers := make([]ssh.Signer, 0, len(batch))
-	for i := range batch {
-		idx := i
-		signers = append(signers, wrapSigner(batch[i].signer, func() {
-			hitIdx = idx
-			rec.set(batch[idx].id)
-		}))
-	}
-	var sawHostKey bool
-	wrappedCB := func(h string, a net.Addr, k ssh.PublicKey) error {
-		sawHostKey = true
-		return cb(h, a, k)
-	}
-	cfg := &ssh.ClientConfig{
-		User:              target.User,
-		Auth:              []ssh.AuthMethod{ssh.PublicKeys(signers...)},
-		HostKeyCallback:   wrappedCB,
-		HostKeyAlgorithms: algos,
-		Timeout:           dialTimeout,
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
-	defer cancel()
-	conn, err := tcp(ctx, target.Addr())
-	if err != nil {
-		return nil, -1, authFatal, Problem(Describe(err))
-	}
-	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
-	sc, chans, reqs, err := ssh.NewClientConn(conn, target.Addr(), cfg)
-	if err != nil {
-		_ = conn.Close()
-		var untrusted *untrustedHostKeyError
-		switch {
-		case errors.As(err, &untrusted):
-			return nil, -1, authFatal, untrusted
-		case isAuthCutShort(err, sawHostKey):
-			return nil, -1, authCutShort, Problem("服务器拒绝了候选私钥")
-		case strings.Contains(err.Error(), "unable to authenticate"):
-			return nil, -1, authExhausted, Problem("服务器拒绝了候选私钥")
-		}
-		return nil, -1, authFatal, Problem(Describe(err))
-	}
-	_ = conn.SetDeadline(time.Time{})
-	return ssh.NewClient(sc, chans, reqs), hitIdx, authFatal, nil
+	return TrustMismatch
 }
 
 func hostKeyAlgorithmsMulti(acceptBlob []byte, trusted [][]byte) []string {

@@ -80,6 +80,26 @@ func StartWithOptions(t testing.TB, home string, opts Options, authorized ...ssh
 func NewKey(t testing.TB) ssh.Signer {
 	t.Helper()
 	_, private, err := ed25519.GenerateKey(rand.Reader)
+	return signerOf(t, private, err)
+}
+
+// NewRSAKey 生成一把 RSA-2048 客户端私钥（支持 rsa-sha2-256 / rsa-sha2-512），同时返回 PEM 编码文本（可带口令）。
+func NewRSAKey(t testing.TB, passphrase string) (ssh.Signer, string) {
+	t.Helper()
+	private, err := rsa.GenerateKey(rand.Reader, 2048)
+	return signerOf(t, private, err), MarshalPEM(t, private, passphrase)
+}
+
+// NewKeyPEM 生成一把 Ed25519 私钥，同时返回 OpenSSH PEM 文本（passphrase 非空时加密）。
+func NewKeyPEM(t testing.TB, passphrase string) (ssh.Signer, string) {
+	t.Helper()
+	_, private, err := ed25519.GenerateKey(rand.Reader)
+	return signerOf(t, private, err), MarshalPEM(t, private, passphrase)
+}
+
+// signerOf 把刚生成的私钥 private（生成出错时 err 非空）包成签名器，出错时让测试失败。
+func signerOf(t testing.TB, private any, err error) ssh.Signer {
+	t.Helper()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,34 +108,6 @@ func NewKey(t testing.TB) ssh.Signer {
 		t.Fatal(err)
 	}
 	return signer
-}
-
-// NewRSAKey 生成一把 RSA-2048 客户端私钥（支持 rsa-sha2-256 / rsa-sha2-512），同时返回 PEM 编码文本（可带口令）。
-func NewRSAKey(t testing.TB, passphrase string) (ssh.Signer, string) {
-	t.Helper()
-	private, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signer, MarshalPEM(t, private, passphrase)
-}
-
-// NewKeyPEM 生成一把 Ed25519 私钥，同时返回 OpenSSH PEM 文本（passphrase 非空时加密）。
-func NewKeyPEM(t testing.TB, passphrase string) (ssh.Signer, string) {
-	t.Helper()
-	_, private, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	signer, err := ssh.NewSignerFromKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return signer, MarshalPEM(t, private, passphrase)
 }
 
 // MarshalPEM 把私钥编成 OpenSSH PEM 文本，passphrase 非空时加密。

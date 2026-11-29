@@ -468,7 +468,7 @@ func TestKeyProblemsAreExplained(t *testing.T) {
 		t.Errorf("no key %+v", r)
 	}
 	h.Target = "zeta@host:99999"
-	if r := b.run(h, "true", false); r.problem != directHint {
+	if r := b.run(h, "true", false); r.problem != sshlink.DirectHint {
 		t.Errorf("bad target %+v", r)
 	}
 }

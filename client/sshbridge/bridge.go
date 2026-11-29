@@ -11,10 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"os"
-	"runtime/debug"
-	"strings"
 	"sync"
 	"time"
 
@@ -47,7 +44,7 @@ type Options struct {
 func Run(in io.Reader, out io.Writer, opts Options) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("sshbridge.Run", r)
+			sshlink.LogPanic("sshbridge.Run", r)
 			err = fmt.Errorf("sshbridge panic: %v", r)
 		}
 	}()
@@ -63,7 +60,7 @@ func Run(in io.Reader, out io.Writer, opts Options) (err error) {
 	s.links = sshlink.NewLinks(appAuth{s}, opts.Idle)
 	s.links.SetDial(s.dial)
 	s.links.SetOnKeyMatched(func(hostID, keyID string) {
-		runSafe("sshbridge.onKeyMatched", func() {
+		sshlink.RunSafe("sshbridge.onKeyMatched", func() {
 			_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
 		})
 	})
@@ -83,23 +80,6 @@ func Run(in io.Reader, out io.Writer, opts Options) (err error) {
 	}
 	s.failCalls()
 	return scanner.Err()
-}
-
-func logPanic(where string, r any) {
-	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-}
-
-func runSafe(where string, fn func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(where, r)
-		}
-	}()
-	fn()
-}
-
-func (s *server) spawn(where string, fn func()) {
-	go runSafe(where, fn)
 }
 
 // request 是应用发来的一行：method 决定用哪些字段，见 docs/core.md。
@@ -254,17 +234,17 @@ func (s *server) handle(r request) {
 		return
 	}
 	if rt.async {
-		s.spawn("sshbridge."+r.Method, func() { rt.run(s, r) })
+		sshlink.Go("sshbridge."+r.Method, func() { rt.run(s, r) })
 		return
 	}
-	runSafe("sshbridge."+r.Method, func() { rt.run(s, r) })
+	sshlink.RunSafe("sshbridge."+r.Method, func() { rt.run(s, r) })
 }
 
 // probe 连一次跑命令（加设备、检查连接），答 reply。命令在那边的登录 shell 里跑。
 func (s *server) probe(r request) {
 	timeout := time.Duration(r.TimeoutMS) * time.Millisecond
 	if timeout <= 0 {
-		timeout = 45 * time.Second
+		timeout = sshlink.ProbeTimeout
 	}
 	seen, matched, res, err := s.links.ProbeWithKey(r.Target, r.Key, r.HostKey, remoteCommand(r.Command, r.Name, r.TZ, true), timeout)
 	reply := probeReply{Type: "reply", ID: r.ID, HostKey: seen, MatchedKey: matched}
@@ -291,15 +271,12 @@ func (s *server) parseKey(r request) {
 	switch {
 	case errors.Is(err, sshlink.ErrPassphraseMissing):
 		reply.NeedsPassphrase = true
-		reply.Problem = "私钥受密码保护，请输入密码"
+		reply.Problem = sshlink.Describe(err)
 	case err != nil:
 		reply.Problem = "无法读取私钥（格式不对或密码有误）"
 	default:
-		pub := signer.PublicKey()
 		reply.PEM = pemText
-		reply.PublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
-		reply.Fingerprint = ssh.FingerprintSHA256(pub)
-		reply.Algorithm = pub.Type()
+		reply.PublicKey, reply.Fingerprint, reply.Algorithm = sshlink.PublicKeyInfo(signer.PublicKey())
 	}
 	_ = s.send(reply)
 }
