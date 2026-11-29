@@ -183,6 +183,7 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 		block := map[string]any{"type": kind}
 		if kind == "thinking" {
 			block["thinking"] = ""
+			block["fold"] = true
 		} else {
 			block["text"] = ""
 		}
@@ -576,6 +577,7 @@ func (b *bridge) closeOpenBlock(ts *turnStream) {
 	block := map[string]any{"type": kind}
 	if kind == "thinking" {
 		block["thinking"] = text
+		block["fold"] = true
 	} else {
 		block["text"] = text
 	}

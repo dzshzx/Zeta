@@ -1,13 +1,17 @@
 package conv
 
 import (
+	"bytes"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 type fakeAgyQuota struct {
@@ -274,5 +278,55 @@ func TestAgyHarnessSwitchClearsModelAndEffort(t *testing.T) {
 	h.call(1, "conv.harness", map[string]any{"conv": "a", "value": "claude"})
 	if h.state(1, "model") != nil || h.state(1, "effort") != nil {
 		t.Fatalf("切换引擎后 model/effort 应清空：model=%v effort=%v", h.state(1, "model"), h.state(1, "effort"))
+	}
+}
+
+func TestAgyHistoryFoldsThinkingIntoWorkGroup(t *testing.T) {
+	agyDir := t.TempDir()
+	sid := "11111111-2222-3333-4444-555555555555"
+	tp := agystore.TranscriptPath(agyDir, sid)
+	if err := os.MkdirAll(filepath.Dir(tp), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	raw := strings.Join([]string{
+		`{"step_index":0,"source":"USER","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n检查构建\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon-medium","thinking":"Target tests passed successfully. Shifting focus to the next module.","content":"测试全部通过，开始检查下一模块。","tool_calls":[{"id":"call-1","name":"read_file","args":{"Path":"\"README.md\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","output":"ok"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tp, []byte(raw), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := agystore.ReadTimeline(tp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	for _, ev := range tl.Events {
+		line, err := json.Marshal(ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf.Write(line)
+		buf.WriteByte('\n')
+	}
+	read := readHistory(buf.Bytes(), tp, "h-", false)
+	var sawWorkThinking, sawAnswer bool
+	for _, it := range read.reducer.Items {
+		if it.Kind == transcript.KindThought {
+			t.Fatalf("agy 历史不应产出顶层 KindThought：%#v", it)
+		}
+		if it.Kind == transcript.KindWork {
+			for _, st := range it.Steps {
+				if st.Kind == transcript.StepThinking && strings.Contains(st.Text, "Target tests passed successfully.") {
+					sawWorkThinking = true
+				}
+			}
+		}
+		if it.Kind == transcript.KindAnswer && it.Text == "测试全部通过，开始检查下一模块。" {
+			sawAnswer = true
+		}
+	}
+	if !sawWorkThinking || !sawAnswer {
+		t.Fatalf("期望思考折入工作组且中文进度为正文：workThinking=%v answer=%v items=%#v", sawWorkThinking, sawAnswer, read.reducer.Items)
 	}
 }

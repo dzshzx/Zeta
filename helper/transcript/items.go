@@ -20,7 +20,7 @@ const (
 	KindWork   Kind = "work"   // 连续的思考与工具调用折成的一组
 	// KindThought 是写给用户看的一段中间说明：带文字的思考块。Claude Code 的思考块平时只有签名、没有文字（界面上折进工作组，
 	// 显示「思考已完成」）；带文字的是 Claude 在工具调用之间说它在做什么、接下来做什么，同 ChatGPT 流式输出里的中间消息，
-	// 不折起来，单独一项排在时间线上。
+	// 不折起来，单独一项排在时间线上。带 fold 标记的思考块（如 Antigravity）会留在工作组作为 StepThinking，不提升为 KindThought。
 	KindThought Kind = "thought"
 )
 
