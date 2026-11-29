@@ -13486,13 +13486,13 @@ func (msgs Messages) ChatNextImage() string {
 // ChatImageSaveFailed says "保存失败：{error}"
 // in the language the app shows.
 //
-// 看大图底下：图片没存上，后面是原因。
+// 看大图底下或 toast：图片没存上，后面是原因。
 func ChatImageSaveFailed(error string) string { return In(i18n.Locale()).ChatImageSaveFailed(error) }
 
 // ChatImageSaveFailed says "保存失败：{error}"
 // in the language of msgs.
 //
-// 看大图底下：图片没存上，后面是原因。
+// 看大图底下或 toast：图片没存上，后面是原因。
 func (msgs Messages) ChatImageSaveFailed(error string) string {
 	return Catalog.Format(msgs.locale, "chatImageSaveFailed", map[string]any{"error": error})
 }
@@ -13500,13 +13500,13 @@ func (msgs Messages) ChatImageSaveFailed(error string) string {
 // ChatImageSaved says "已保存到 {path}"
 // in the language the app shows.
 //
-// 看大图底下：图片存好了，后面是存到哪。
+// 看大图底下或 toast：图片存好了，后面是存到哪。
 func ChatImageSaved(path string) string { return In(i18n.Locale()).ChatImageSaved(path) }
 
 // ChatImageSaved says "已保存到 {path}"
 // in the language of msgs.
 //
-// 看大图底下：图片存好了，后面是存到哪。
+// 看大图底下或 toast：图片存好了，后面是存到哪。
 func (msgs Messages) ChatImageSaved(path string) string {
 	return Catalog.Format(msgs.locale, "chatImageSaved", map[string]any{"path": path})
 }
@@ -13514,13 +13514,13 @@ func (msgs Messages) ChatImageSaved(path string) string {
 // ChatImageCopyFailed says "复制失败：{error}"
 // in the language the app shows.
 //
-// 看大图底下：图片没复制上，后面是原因。
+// 看大图底下或 toast：图片没复制上，后面是原因。
 func ChatImageCopyFailed(error string) string { return In(i18n.Locale()).ChatImageCopyFailed(error) }
 
 // ChatImageCopyFailed says "复制失败：{error}"
 // in the language of msgs.
 //
-// 看大图底下：图片没复制上，后面是原因。
+// 看大图底下或 toast：图片没复制上，后面是原因。
 func (msgs Messages) ChatImageCopyFailed(error string) string {
 	return Catalog.Format(msgs.locale, "chatImageCopyFailed", map[string]any{"error": error})
 }
@@ -13528,13 +13528,13 @@ func (msgs Messages) ChatImageCopyFailed(error string) string {
 // ChatImageCopied says "已复制图片"
 // in the language the app shows.
 //
-// 看大图底下：图片已放上剪贴板。
+// 看大图底下或 toast：图片已放上剪贴板。
 func ChatImageCopied() string { return In(i18n.Locale()).ChatImageCopied() }
 
 // ChatImageCopied says "已复制图片"
 // in the language of msgs.
 //
-// 看大图底下：图片已放上剪贴板。
+// 看大图底下或 toast：图片已放上剪贴板。
 func (msgs Messages) ChatImageCopied() string {
 	return Catalog.Format(msgs.locale, "chatImageCopied", nil)
 }
@@ -13565,6 +13565,80 @@ func ChatZoomPercent(percent int) string { return In(i18n.Locale()).ChatZoomPerc
 // 看大图里图的缩放（读屏说明）：百分比。
 func (msgs Messages) ChatZoomPercent(percent int) string {
 	return Catalog.Format(msgs.locale, "chatZoomPercent", map[string]any{"percent": percent})
+}
+
+// ChatImageCopy says "复制图片"
+// in the language the app shows.
+//
+// 聊天里、看大图里图片的右键菜单：把图片放上剪贴板。
+func ChatImageCopy() string { return In(i18n.Locale()).ChatImageCopy() }
+
+// ChatImageCopy says "复制图片"
+// in the language of msgs.
+//
+// 聊天里、看大图里图片的右键菜单：把图片放上剪贴板。
+func (msgs Messages) ChatImageCopy() string {
+	return Catalog.Format(msgs.locale, "chatImageCopy", nil)
+}
+
+// ChatImageSaveAs says "另存为…"
+// in the language the app shows.
+//
+// 聊天里、看大图里图片的右键菜单：弹保存对话框存到本机。
+func ChatImageSaveAs() string { return In(i18n.Locale()).ChatImageSaveAs() }
+
+// ChatImageSaveAs says "另存为…"
+// in the language of msgs.
+//
+// 聊天里、看大图里图片的右键菜单：弹保存对话框存到本机。
+func (msgs Messages) ChatImageSaveAs() string {
+	return Catalog.Format(msgs.locale, "chatImageSaveAs", nil)
+}
+
+// ChatImageOpen says "用默认应用打开"
+// in the language the app shows.
+//
+// 聊天里、看大图里图片的右键菜单：交给系统给图片的默认应用（比如「照片」）打开。
+func ChatImageOpen() string { return In(i18n.Locale()).ChatImageOpen() }
+
+// ChatImageOpen says "用默认应用打开"
+// in the language of msgs.
+//
+// 聊天里、看大图里图片的右键菜单：交给系统给图片的默认应用（比如「照片」）打开。
+func (msgs Messages) ChatImageOpen() string {
+	return Catalog.Format(msgs.locale, "chatImageOpen", nil)
+}
+
+// ChatShowInFolder says "在文件夹中显示"
+// in the language the app shows.
+//
+// 图片存到本机之后：右键菜单的一项、看大图底下结果后面的链接、toast
+// 上的按钮，在资源管理器里打开那个文件夹并选中它。
+func ChatShowInFolder() string { return In(i18n.Locale()).ChatShowInFolder() }
+
+// ChatShowInFolder says "在文件夹中显示"
+// in the language of msgs.
+//
+// 图片存到本机之后：右键菜单的一项、看大图底下结果后面的链接、toast
+// 上的按钮，在资源管理器里打开那个文件夹并选中它。
+func (msgs Messages) ChatShowInFolder() string {
+	return Catalog.Format(msgs.locale, "chatShowInFolder", nil)
+}
+
+// ChatImageOpenFailed says "打开失败：{error}"
+// in the language the app shows.
+//
+// 看大图底下或
+// toast：交给默认应用打开图片没成，后面是原因。
+func ChatImageOpenFailed(error string) string { return In(i18n.Locale()).ChatImageOpenFailed(error) }
+
+// ChatImageOpenFailed says "打开失败：{error}"
+// in the language of msgs.
+//
+// 看大图底下或
+// toast：交给默认应用打开图片没成，后面是原因。
+func (msgs Messages) ChatImageOpenFailed(error string) string {
+	return Catalog.Format(msgs.locale, "chatImageOpenFailed", map[string]any{"error": error})
 }
 
 // ChatWorkRunningStep says "正在处理第 {step} 步 · {title}"

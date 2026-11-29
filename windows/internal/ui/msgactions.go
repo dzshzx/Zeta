@@ -2,13 +2,13 @@ package ui
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"sync"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -187,7 +187,7 @@ func reattach(list []items.Image, load func(file, ref string) ([]byte, error), l
 	for i, im := range list {
 		wg.Go(func() {
 			data, err := chatview.ImageBytes(im, load, loadInline)
-			if kind := http.DetectContentType(data); err == nil && strings.HasPrefix(kind, "image/") {
+			if kind := sessionproto.ImageMime(data); err == nil && kind != "" {
 				got[i] = &coreapi.Image{MediaType: kind, Data: data, Original: im.Original}
 			}
 		})

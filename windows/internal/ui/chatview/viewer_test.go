@@ -7,6 +7,7 @@ import (
 	"image/gif"
 	"image/png"
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -19,17 +20,21 @@ import (
 
 // viewing 是测试窗里照窗口那样接上的看大图：列表发出 OpenImages 时建一个，画在最上层，关上后丢掉。
 type viewing struct {
-	v    *Viewer
-	save func(data []byte, name string) (string, error)
+	v *Viewer
 }
 
-// viewerTester 在无窗口的测试窗里画 ch，点了图打开看大图。
-func viewerTester(ch *Chat, dark bool, save func(data []byte, name string) (string, error)) (*ui.Tester, *viewing) {
-	w := &viewing{save: save}
-	ch.OpenImages = func(list []items.Image, index int) {
-		w.v = NewViewer(ch, list, index)
-		w.v.Save = w.save
+// viewerTester 在无窗口的测试窗里画 ch，点了图打开看大图；files 不为 nil 时交给 ch 当它的 Files。桌面要求少动画（开合不放动画）。
+func viewerTester(ch *Chat, dark bool, files *fakeFiles) (*ui.Tester, *viewing) {
+	return viewerTesterWith(ch, dark, files, true)
+}
+
+// viewerTesterWith 同 viewerTester，still 为假时放开合动画。
+func viewerTesterWith(ch *Chat, dark bool, files *fakeFiles, still bool) (*ui.Tester, *viewing) {
+	w := &viewing{}
+	if files != nil {
+		ch.Files = files
 	}
+	ch.OpenImages = func(list []items.Image, index int) { w.v = NewViewer(ch, list, index) }
 	view := func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
@@ -39,28 +44,20 @@ func viewerTester(ch *Chat, dark bool, save func(data []byte, name string) (stri
 			w.v = nil
 		}
 	}
-	return ui.NewTesterWith(view, 900, 700, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: true}}), w
+	return ui.NewTesterWith(view, 900, 700, ui.TesterOptions{Dark: dark, Preferences: ui.Preferences{ReduceMotion: still}}), w
 }
 
-// 点用户消息里的图打开看大图：显示第几张，左右键和两边的键翻页，到头不动；保存交给 Save，复制（按钮或 Ctrl+C）把 PNG 原样放上剪贴板；
-// Esc、返回关上。
+// 点用户消息里的图打开看大图：显示第几张，左右键和两边的键翻页，到头不动；保存交给 Files（按钮或 Ctrl+S），存好了能点「在文件夹中显示」；
+// 复制（按钮或 Ctrl+C）把 PNG 原样放上剪贴板；Esc、返回关上。
 func TestImageViewer(t *testing.T) {
 	shot := testPNG(t, 300, 200)
 	ch := New()
 	ch.LoadImage = func(file, ref string) ([]byte, error) { return shot, nil }
-	type saved struct {
-		data []byte
-		name string
-	}
-	got := make(chan saved, 1)
-	save := func(data []byte, name string) (string, error) {
-		got <- saved{data, name}
-		return `C:\Users\me\Pictures\` + name, nil
-	}
+	files := newFakeFiles(t)
 	ch.SetItems(decodeItems(t, `[
 		{"kind":"user","id":"u","text":"看图","images":[{"kind":"session","file":"/s.jsonl","ref":"1"},{"kind":"session","file":"/s.jsonl","ref":"2"},{"kind":"session","file":"/s.jsonl","ref":"3"}]}
 	]`))
-	tt, w := viewerTester(ch, false, save)
+	tt, w := viewerTester(ch, false, files)
 	settleImages(ch, tt)
 	images := tt.AccessAll()
 	var at ui.Rect
@@ -96,10 +93,20 @@ func TestImageViewer(t *testing.T) {
 	if err := tt.Click("保存"); err != nil {
 		t.Fatal(err)
 	}
-	s := <-got
-	if !bytes.Equal(s.data, shot) || !strings.HasPrefix(s.name, "Zeta_") || !strings.HasSuffix(s.name, ".png") {
-		t.Fatalf("保存：%d 字节，名字 %q", len(s.data), s.name)
+	waitText(t, tt, "已保存到 ")
+	saves := files.saves()
+	if len(saves) != 1 || !bytes.Equal(saves[0].data, shot) || !strings.HasPrefix(saves[0].name, "Zeta_") || !strings.HasSuffix(saves[0].name, ".png") {
+		t.Fatalf("保存：%+v", saves)
 	}
+	if err := tt.Click("在文件夹中显示"); err != nil {
+		t.Fatal(err)
+	}
+	if got := files.calls(); !slices.Contains(got, "reveal "+saves[0].path) {
+		t.Fatalf("在文件夹中显示：%q", got)
+	}
+	// Ctrl+S 也是保存
+	tt.Key(ui.Cmd, ui.KeyS)
+	waitFor(t, tt, func() bool { return len(files.saves()) == 2 })
 	waitText(t, tt, "已保存到 ")
 
 	if err := tt.Click("复制"); err != nil {
@@ -117,7 +124,7 @@ func TestImageViewer(t *testing.T) {
 	}
 
 	tt.Key(0, ui.KeyEscape)
-	tt.Frame()
+	finish(tt)
 	if w.v != nil {
 		t.Fatal("Esc 没关上")
 	}
@@ -126,7 +133,7 @@ func TestImageViewer(t *testing.T) {
 	if err := tt.Click("返回"); err != nil {
 		t.Fatal(err)
 	}
-	tt.Frame()
+	finish(tt)
 	if w.v != nil {
 		t.Fatal("返回没关上")
 	}
@@ -189,6 +196,7 @@ func TestToolImagesOfAGroup(t *testing.T) {
 		t.Fatalf("点第二张：%q", tt.Texts())
 	}
 	tt.Key(0, ui.KeyEscape)
+	finish(tt)
 	if err := tt.Click("已完成 2 个步骤"); err != nil {
 		t.Fatal(err)
 	}
@@ -268,33 +276,12 @@ func TestImageBytes(t *testing.T) {
 	}
 }
 
-func TestImageFileName(t *testing.T) {
-	now := time.Date(2026, 11, 22, 15, 4, 5, 0, time.Local)
-	if got := imageFileName(testPNG(t, 2, 2), now); got != "Zeta_20261122_150405.png" {
-		t.Errorf("png：%q", got)
-	}
-	if got := imageFileName([]byte("\xff\xd8\xff\xe0 jpeg"), now); got != "Zeta_20261122_150405.jpg" {
-		t.Errorf("jpeg：%q", got)
-	}
-	if got := imageFileName([]byte("不是图"), now); got != "Zeta_20261122_150405.png" {
-		t.Errorf("认不出：%q", got)
-	}
-}
-
-// waitText 等后台做完的事让界面出现以 prefix 开头的字，最多 5 秒。
+// waitText 等后台做完的事让界面出现以 prefix 开头的字。
 func waitText(t *testing.T, tt *ui.Tester, prefix string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		tt.Frame()
-		for _, s := range tt.Texts() {
-			if strings.HasPrefix(s, prefix) {
-				return
-			}
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("没等到 %q：%q", prefix, tt.Texts())
+	waitFor(t, tt, func() bool {
+		return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.HasPrefix(s, prefix) })
+	})
 }
 
 // 看大图里缩放（zoom.go）：滚轮一格放大一级、指针下的点留在原处；有上下限，离原大很近时落回原大；放大后拖动平移，没放大时拖不动；
@@ -318,7 +305,7 @@ func TestViewerZoom(t *testing.T) {
 	}
 	z := &w.v.zoom
 	// 图在 900×700 的窗口里：框是两边各让出翻页键、上下让出两条栏的那块，中心在窗口中心偏下
-	cx, cy := float32(450), float32(widget.TitleBarHeight+(700-widget.TitleBarHeight-viewerBottom)/2)
+	cx, cy := imageX, imageY
 	tt.Wheel(cx, cy, 0, -100)
 	tt.Frame()
 	if z.factor() != wheelStep || z.x != 0 || z.y != 0 {
@@ -384,6 +371,7 @@ func TestViewerZoom(t *testing.T) {
 		t.Errorf("原大时被拖动了：%+v", *z)
 	}
 	tt.Key(0, ui.KeyEscape)
+	finish(tt)
 	if w.v != nil {
 		t.Error("Esc 没关上")
 	}
@@ -437,7 +425,7 @@ func TestViewerBackdropCloses(t *testing.T) {
 		x, y   float32
 		closes bool
 	}{
-		{"图上", 450, 312, false},
+		{"图上", imageX, imageY, false},
 		{"标题栏", 450, 20, false},
 		{"图左边", 110, 312, true},
 		{"图下面", 450, 560, true},
@@ -446,7 +434,7 @@ func TestViewerBackdropCloses(t *testing.T) {
 	} {
 		open()
 		tt.ClickAt(c.x, c.y)
-		tt.Frame()
+		finish(tt)
 		if closed := w.v == nil; closed != c.closes {
 			t.Errorf("点%s：关上了 %v，要 %v", c.name, closed, c.closes)
 		}

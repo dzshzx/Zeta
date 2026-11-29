@@ -8,12 +8,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
 // TestMessageActionPreviews 在设了 ZETA_PREVIEW_DIR 时把消息操作的几个场景画成 PNG（浅色、深色）：回答下面的操作排、
-// 用户消息的右键菜单（这里画成窗口里的菜单，真窗口里是系统的）、编辑中、还原代码的确认、看大图。
+// 用户消息的右键菜单（这里画成窗口里的菜单，真窗口里是系统的）、编辑中、还原代码的确认、看大图（多张、单张、图上的右键菜单、
+// 存好后的提示）、聊天里图的右键菜单。
 func TestMessageActionPreviews(t *testing.T) {
 	dir := os.Getenv("ZETA_PREVIEW_DIR")
 	if dir == "" {
@@ -52,6 +54,24 @@ func TestMessageActionPreviews(t *testing.T) {
 			f.tt.Key(0, ui.KeyRight)
 			waitFor(t, f, func() bool { return f.tt.HasText("2 / 3") })
 		},
+		"msgactions-viewer-single": func(t *testing.T, f *chatFixture) { openOneImage(t, f) },
+		"msgactions-viewer-menu": func(t *testing.T, f *chatFixture) {
+			openOneImage(t, f)
+			f.tt.RightClickAt(560, 360)
+		},
+		"msgactions-viewer-saved": func(t *testing.T, f *chatFixture) {
+			openOneImage(t, f)
+			testSystem(f.app).save = func(_, name string, _ []mygo.FileFilter, _ []byte) (string, error) {
+				return `C:\Users\me\Pictures\` + name, nil
+			}
+			f.click(t, "保存")
+			waitFor(t, f, func() bool { return f.tt.HasText("在文件夹中显示") })
+		},
+		"msgactions-image-menu": func(t *testing.T, f *chatFixture) {
+			pushOneImage(t, f)
+			at, _ := f.tt.AccessByRole(ui.RoleImage, "图片")
+			f.tt.RightClickAt(at.Bounds.X+at.Bounds.W/2, at.Bounds.Y+at.Bounds.H/2)
+		},
 	}
 	for name, setup := range scenes {
 		for _, look := range previewLooks {
@@ -80,4 +100,22 @@ func TestMessageActionPreviews(t *testing.T) {
 			_ = out.Close()
 		}
 	}
+}
+
+// pushOneImage 让对话里有一条带一张截图（1600×1000）的用户消息，等它画出来。
+func pushOneImage(t *testing.T, f *chatFixture) {
+	t.Helper()
+	f.devices.ImageData = picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":[{"kind":"user","id":"u-1","uuid":"x1","text":"登录页这样对吗？",
+		"images":[{"kind":"session","file":"/s.jsonl","ref":"1"}]}]}`)
+	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
+	f.tt.Advance(time.Second)
+}
+
+// openOneImage 在 pushOneImage 之后点那张图看大图，等放大出来的动画放完。
+func openOneImage(t *testing.T, f *chatFixture) {
+	t.Helper()
+	pushOneImage(t, f)
+	f.click(t, "图片")
+	f.tt.Advance(time.Second)
 }

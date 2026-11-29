@@ -49,6 +49,9 @@ type Chat struct {
 	OpenLink func(url string)
 	// OpenImages：点了图时调它（同一组的图、点的是第几张），由调用方打开看大图（NewViewer）；没给时图点不开。
 	OpenImages func(list []items.Image, index int)
+	// Files 是图片的另存为、临时文件、用默认应用打开、在文件夹中显示（imagefile.go）。没给时图的右键菜单只能复制，
+	// 看大图的保存是灰的、图拖不出去。
+	Files ImageFiles
 	// AutoLoadRemote：为真时回答里的网络图直接取，不先显示「加载图片」等用户点（设置「常规」里的「自动加载网络图片」）。
 	// 每帧问一次，改了设置马上跟着变；没给时等用户点。
 	AutoLoadRemote func() bool
@@ -92,6 +95,16 @@ type Chat struct {
 	images  imageCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
+	// saved 记着各张图（按缓存键）这次存到了本机的哪，右键菜单据此给「在文件夹中显示」。
+	saved map[string]string
+	// jobs 是聊天里右键菜单发起、还没告诉用户结果的复制、保存、打开（做完弹 toast）。
+	jobs []*task
+	// placed 是这一帧画出来、露在可视区里的各张图在窗口里的位置（按缓存键，上一帧的布局），看大图从这里放大出来、缩回这里；
+	// viewport 是上一帧列表的可视区（窗口坐标，去掉顶上被浮着的东西盖住的 Top）。
+	placed   map[string]ui.Rect
+	viewport ui.Rect
+	// hidden 是看大图正从它放大出来、缩回到它的那张图（按缓存键，看大图每帧交代，只管下一帧）：聊天里的这张这时不画。
+	hidden, hiding string
 	// parts 是各段回答拆出的正文和图（按条目 id），原文或工作目录变了时重拆。
 	parts  map[string]*answerParts
 	paging paging
@@ -108,7 +121,8 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		parts: map[string]*answerParts{}}
+		parts: map[string]*answerParts{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.FollowAnimation = &ui.Smooth
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -198,6 +212,9 @@ const contentWidth = 768
 
 // View 画聊天列表，返回列表的元素，由调用方定大小（通常 Grow(1)）。
 func (ch *Chat) View(c *ui.Context) ui.Element {
+	ch.reportJobs(c)
+	clear(ch.placed)
+	ch.hiding, ch.hidden = ch.hidden, ""
 	rows := ch.shownRows()
 	if ch.paging.next(rows) && ch.Earlier.idle() && ch.LoadEarlier != nil {
 		ch.LoadEarlier()
@@ -223,6 +240,8 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 			ch.column(c).Children(func() { ch.header(c) })
 		}
 	})
+	ch.viewport = list.Bounds()
+	ch.viewport.Y, ch.viewport.H = ch.viewport.Y+ch.Top, ch.viewport.H-ch.Top
 	first, last := ch.list.Visible()
 	ch.scrolled = last >= first && (first > 0 || top < list.Bounds().Y+listTop+ch.Top-0.5)
 	// 照 Compose 从顶上往下排；内容多了跟到底部靠 FollowEnd

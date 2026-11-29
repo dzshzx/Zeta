@@ -101,6 +101,7 @@ func (a *App) syncChat() {
 		p.list.LoadEarlier = func() { a.loadEarlier(p, false) }
 		p.list.OpenSubagent = func(id string) { a.openSubagent(p, id) }
 		p.list.OpenImages = func(list []items.Image, index int) { a.openImages(p.list, list, index) }
+		p.list.Files = a.images
 		p.list.AutoLoadRemote = a.hub.Settings().AutoLoadRemoteImages
 		if x, ok := a.hub.Host(c.Backend); ok {
 			p.list.Home = x.Home

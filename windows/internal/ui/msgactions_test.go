@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"image/color"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -288,7 +289,7 @@ func TestViewAndSaveImage(t *testing.T) {
 		data        []byte
 	}
 	var got []saved
-	f.app.saveFile = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
+	testSystem(f.app).save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
 		got = append(got, saved{title, name, data})
 		return `C:\Users\me\Pictures\` + name, nil
 	}
@@ -297,6 +298,7 @@ func TestViewAndSaveImage(t *testing.T) {
 	f.tt.Frame()
 	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
 	f.click(t, "图片")
+	f.tt.Advance(time.Second) // 放大出来的动画放完
 	if f.app.viewer == nil {
 		t.Fatal("没打开看大图")
 	}
@@ -310,8 +312,22 @@ func TestViewAndSaveImage(t *testing.T) {
 	if len(got) != 1 || got[0].title != "保存图片" || !strings.HasPrefix(got[0].name, "Zeta_") || !bytes.Equal(got[0].data, shot) {
 		t.Fatalf("保存：%+v", got)
 	}
-	// 关上以后系统按钮回到跟着主题
+	// 存好了能在资源管理器里选中它；用默认应用打开的是写进临时目录、照同样规则起名的文件
+	calls := testSystem(f.app)
+	f.click(t, "在文件夹中显示")
+	f.tt.RightClickAt(640, 400) // 看大图里图的中心
+	if err := f.tt.ChooseMenuItem("用默认应用打开"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, f, func() bool { opened, _ := calls.got(); return len(opened) == 1 })
+	opened, revealed := calls.got()
+	if !slices.Equal(revealed, []string{`C:\Users\me\Pictures\` + got[0].name}) || !strings.HasPrefix(filepath.Base(opened[0]), "Zeta_") ||
+		!strings.HasPrefix(opened[0], f.app.images.dir) {
+		t.Fatalf("在文件夹中显示 %q，打开 %q", revealed, opened)
+	}
+	// 关上（缩回聊天里那张）以后系统按钮回到跟着主题
 	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Advance(time.Second)
 	f.tt.Frame()
 	if f.app.viewer != nil || !slices.Equal(f.win.buttons, []bool{true, false}) {
 		t.Fatalf("关上后：开着 %v，系统按钮 %v", f.app.viewer != nil, f.win.buttons)
@@ -376,7 +392,7 @@ func TestAnswerImagesFromTheHost(t *testing.T) {
 	shot := testImagePNG(t)
 	f.devices.FileImages = map[string][]byte{"/tmp/p/page-0.png": shot, "/home/box/web/out/page-4.png": shot}
 	var saved []byte
-	f.app.saveFile = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
+	testSystem(f.app).save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
 		saved = data
 		return `C:\Users\me\Pictures\` + name, nil
 	}

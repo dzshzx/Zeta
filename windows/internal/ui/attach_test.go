@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -66,7 +67,7 @@ func localFiles(t *testing.T) map[string]string {
 // pickReturns 让附件菜单的系统对话框选中 paths（记下问的是什么）。
 func (f *chatFixture) pickReturns(paths ...string) *[]string {
 	var asked []string
-	f.app.pick = func(title string, images, folder bool) []string {
+	testSystem(f.app).pick = func(title string, images, folder bool) []string {
 		asked = append(asked, title)
 		return paths
 	}
@@ -175,7 +176,7 @@ func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got []byte
-	f.app.saveFile = func(_, name string, _ []mygo.FileFilter, data []byte) (string, error) {
+	testSystem(f.app).save = func(_, name string, _ []mygo.FileFilter, data []byte) (string, error) {
 		got = data
 		return name, nil
 	}
@@ -187,6 +188,8 @@ func TestDraftPictureOpensOriginalAndRemovalDeletesUpload(t *testing.T) {
 		t.Fatalf("看的不是本机原文件：%d 字节，原文件 %d 字节", len(got), len(original))
 	}
 	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Advance(time.Second)
+	f.tt.Frame()
 	f.tt.Frame()
 	f.clickButton(t, "移除", 0)
 	if removed := f.devices.WaitRemoved(1); removed[0] != "/home/box/.cache/zeta/files/00000001/海边.png" {

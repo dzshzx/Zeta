@@ -6,7 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 看大图时缩放一张图（同手机版 ImageViewer.kt 的 ZoomState，手势换成鼠标的）：滚轮一格放大或缩小 wheelStep 倍，
+// 看大图时缩放一张图（按鼠标和触控板的手势）：滚轮一格放大或缩小 wheelStep 倍，
 // 以指针所在的那一点为中心；触控板双指捏合同样缩放；放大后按住拖动平移，触控板双指滑动也平移；双击回到原大，
 // 已经是原大时以双击处为中心放大到 doubleClickZoom 倍。倍数在 minZoom 到 maxZoom 之间，离原大不到 snapToFit 就落回原大；
 // 没放大时不平移。

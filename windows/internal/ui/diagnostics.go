@@ -20,7 +20,7 @@ func (a *App) startDiag() {
 		Run:     a.run,
 		Post:    a.post,
 		Save: func(name string, data []byte) (string, error) {
-			return a.saveFile(locales.DiagExport(), name, []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}, data)
+			return a.sys.SaveFile(locales.DiagExport(), name, []mygo.FileFilter{{Name: "ZIP", Extensions: []string{"zip"}}}, data)
 		},
 		Env: a.diagEnv,
 		Dir: a.DiagDir,

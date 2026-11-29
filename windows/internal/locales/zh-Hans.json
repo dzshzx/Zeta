@@ -5278,7 +5278,7 @@
   },
   "chatImageSaveFailed": "保存失败：{error}",
   "@chatImageSaveFailed": {
-    "description": "看大图底下：图片没存上，后面是原因。",
+    "description": "看大图底下或 toast：图片没存上，后面是原因。",
     "placeholders": {
       "error": {
         "type": "String"
@@ -5287,7 +5287,7 @@
   },
   "chatImageSaved": "已保存到 {path}",
   "@chatImageSaved": {
-    "description": "看大图底下：图片存好了，后面是存到哪。",
+    "description": "看大图底下或 toast：图片存好了，后面是存到哪。",
     "placeholders": {
       "path": {
         "type": "String"
@@ -5296,7 +5296,7 @@
   },
   "chatImageCopyFailed": "复制失败：{error}",
   "@chatImageCopyFailed": {
-    "description": "看大图底下：图片没复制上，后面是原因。",
+    "description": "看大图底下或 toast：图片没复制上，后面是原因。",
     "placeholders": {
       "error": {
         "type": "String"
@@ -5305,7 +5305,7 @@
   },
   "chatImageCopied": "已复制图片",
   "@chatImageCopied": {
-    "description": "看大图底下：图片已放上剪贴板。"
+    "description": "看大图底下或 toast：图片已放上剪贴板。"
   },
   "chatZoomActual": "原始大小",
   "@chatZoomActual": {
@@ -5317,6 +5317,31 @@
     "placeholders": {
       "percent": {
         "type": "int"
+      }
+    }
+  },
+  "chatImageCopy": "复制图片",
+  "@chatImageCopy": {
+    "description": "聊天里、看大图里图片的右键菜单：把图片放上剪贴板。"
+  },
+  "chatImageSaveAs": "另存为…",
+  "@chatImageSaveAs": {
+    "description": "聊天里、看大图里图片的右键菜单：弹保存对话框存到本机。"
+  },
+  "chatImageOpen": "用默认应用打开",
+  "@chatImageOpen": {
+    "description": "聊天里、看大图里图片的右键菜单：交给系统给图片的默认应用（比如「照片」）打开。"
+  },
+  "chatShowInFolder": "在文件夹中显示",
+  "@chatShowInFolder": {
+    "description": "图片存到本机之后：右键菜单的一项、看大图底下结果后面的链接、toast 上的按钮，在资源管理器里打开那个文件夹并选中它。"
+  },
+  "chatImageOpenFailed": "打开失败：{error}",
+  "@chatImageOpenFailed": {
+    "description": "看大图底下或 toast：交给默认应用打开图片没成，后面是原因。",
+    "placeholders": {
+      "error": {
+        "type": "String"
       }
     }
   },

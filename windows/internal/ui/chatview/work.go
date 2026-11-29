@@ -96,7 +96,7 @@ func (ch *Chat) workImages(c *ui.Context, steps []items.Step) {
 			if ch.waitsForTap(im) {
 				ui.Box(c.Key(at)).Children(func() { ch.remotePrompt(c, im) })
 			} else {
-				ch.opensImage(ui.Box(c.Key(at)), all, at).Children(func() { ch.picture(c, im) })
+				ch.opensImage(c, ui.Box(c.Key(at)), all, at).Children(func() { ch.picture(c, im) })
 			}
 		}
 	})

@@ -278,7 +278,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	f := newOpsFixture(t)
 	var asked []string
 	var data []byte
-	f.app.saveFile = func(title, name string, filters []mygo.FileFilter, content []byte) (string, error) {
+	testSystem(f.app).save = func(title, name string, filters []mygo.FileFilter, content []byte) (string, error) {
 		if title != "导出对话" || len(filters) != 1 || filters[0].Extensions[0] != "md" {
 			t.Errorf("保存框 %q、%+v", title, filters)
 		}
@@ -300,7 +300,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	if len(asked) != 2 || asked[1] != "Zeta-2个对话-20261122-1500.md" || len(f.app.ops.selected) != 0 {
 		t.Errorf("导出几个：%q，还选着 %v", asked, f.app.ops.selected)
 	}
-	f.app.saveFile = func(string, string, []mygo.FileFilter, []byte) (string, error) { return "", nil }
+	testSystem(f.app).save = func(string, string, []mygo.FileFilter, []byte) (string, error) { return "", nil }
 	f.menu(t, "部署脚本", "导出")
 	f.notSee(t, "导出没成功")
 }

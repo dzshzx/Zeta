@@ -88,7 +88,7 @@ func TestDiagnosticsExport(t *testing.T) {
 	}
 	f.app.DiagDir = local
 	var saved []byte
-	f.app.saveFile = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
+	testSystem(f.app).save = func(title, name string, filters []mygo.FileFilter, data []byte) (string, error) {
 		if title != "导出诊断包" || !strings.HasPrefix(name, "zeta-diag-") || !strings.HasSuffix(name, ".zip") {
 			t.Errorf("保存对话框：%q %q", title, name)
 		}
@@ -233,7 +233,7 @@ func TestDiagnosticsExportCarriesRunLog(t *testing.T) {
 	f := newSettingsFixture(t)
 	withRunLog(t, f)
 	var saved []byte
-	f.app.saveFile = func(_, name string, _ []mygo.FileFilter, data []byte) (string, error) {
+	testSystem(f.app).save = func(_, name string, _ []mygo.FileFilter, data []byte) (string, error) {
 		saved = data
 		return `C:\Users\someone\Downloads\` + name, nil
 	}

@@ -15,7 +15,6 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -68,12 +67,12 @@ type App struct {
 	layout   layout       // 侧栏的宽度、收起（layout.go）
 	zoom     int          // 界面缩放的百分数（zoom.go）
 
-	pick    picker     // 选本机的文件、文件夹（系统的对话框；测试里换掉）
 	path    pathAttach // 「输入路径」的对话框
 	prompts promptsUI  // 常用指令的对话框
-	// saveFile 弹系统的保存对话框（标题 title、默认文件名 name、可选的类型 filters），把 data 写到选好的地方，
-	// 返回存到哪，取消了是空的。阻塞，在后台调用；New 给的是系统的（systemSaveFile），测试里换掉。
-	saveFile func(title, name string, filters []mygo.FileFilter, data []byte) (path string, err error)
+	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，attachments.go）；New 给真的，测试里换掉。
+	sys system
+	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
+	images *imageFiles
 
 	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil；buttonsOverDark 是上次交代给窗口的系统按钮深浅。
 	viewer          *chatview.Viewer
@@ -129,8 +128,13 @@ type notice struct {
 
 // New 建窗口的状态。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update）。
 func New(h *hub.Hub, run, post func(func())) *App {
-	a := &App{hub: h, run: run, post: post, now: time.Now, pick: systemPicker, saveFile: systemSaveFile, Window: noWindow{}, Language: &memoryLanguage{},
-		About: defaultAbout(h)}
+	return newApp(h, run, post, osSystem{}, systemTempImages())
+}
+
+// newApp 同 New，碰系统经 sys，图片的临时文件写在 tempImages（测试给假的和测试的临时目录）。
+func newApp(h *hub.Hub, run, post func(func()), sys system, tempImages string) *App {
+	a := &App{hub: h, run: run, post: post, now: time.Now, sys: sys, Window: noWindow{}, Language: &memoryLanguage{},
+		About: defaultAbout(h), images: newImageFiles(tempImages, sys)}
 	h.OnAlert(a.alert)
 	a.loadLayout()
 	return a
@@ -191,13 +195,9 @@ func (a *App) View(c *ui.Context) {
 	a.viewImages(c)
 }
 
-// openImages 打开看大图：从 list 的第 index 张看起，图从发出它的列表 from 里取；保存经保存对话框。
+// openImages 打开看大图：从 list 的第 index 张看起，图从发出它的列表 from 里取，保存、打开经它的 Files（a.images）。
 func (a *App) openImages(from *chatview.Chat, list []items.Image, index int) {
-	v := chatview.NewViewer(from, list, index)
-	v.Save = func(data []byte, name string) (string, error) {
-		return a.saveFile(locales.AppSaveImage(), name, nil, data)
-	}
-	a.viewer = v
+	a.viewer = chatview.NewViewer(from, list, index)
 }
 
 // viewImages 画开着的看大图，关上了丢掉。看大图是黑底：开着时系统按钮画浅色字形，关上后回到跟着主题（只在变了时交代）。
