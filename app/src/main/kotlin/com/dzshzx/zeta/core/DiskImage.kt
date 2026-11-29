@@ -190,7 +190,7 @@ class DiskImageService(assets: (String) -> String) {
         .getOrElse { it.message ?: Strings.coreFailed() }
 
     private fun call(vararg arguments: String, timeoutMs: Long = 30_000): CommandResult =
-        LinuxEnv.runRoot(
+        RootExec.run(
             LinuxEnv.androidScript(INSTALL_AND_RUN, *arguments),
             timeoutMs,
             stdin = script,

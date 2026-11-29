@@ -2,7 +2,7 @@ package com.dzshzx.zeta.phone
 
 import android.content.Context
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.phone.tools.rootShell
@@ -143,7 +143,7 @@ internal class AudioFocusGuard(
     private fun appops(verb: String, packageName: String, mode: String? = null): CommandResult =
         runCatching {
             shell(
-                "cmd appops $verb --user $user ${LinuxEnv.quote(packageName)} $OP" +
+                "cmd appops $verb --user $user ${RootExec.quote(packageName)} $OP" +
                     (mode?.let { " $it" } ?: ""),
             )
         }
@@ -177,7 +177,7 @@ internal class AudioFocusGuard(
                         ?: AudioFocusGuard(
                                 shell = { rootShell(it, ROOT_TIMEOUT_MS) },
                                 store = SettingsStore(Settings.of(context)),
-                                user = LinuxEnv.androidUser,
+                                user = RootExec.androidUser,
                             )
                             .also { shared = it }
                 }

@@ -3,7 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.content.Context
 import android.content.pm.PackageManager
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
 import com.dzshzx.zeta.core.clipLine
@@ -491,13 +491,13 @@ internal object DeviceTools : PhoneToolGroup {
                 val key = settingKey(a)
                 val value = anyString(a, "value") ?: throw ToolError("put 要给 value")
                 val before = settingValue(namespace, key)
-                sh.out("settings put $namespace ${LinuxEnv.quote(key)} ${LinuxEnv.quote(value)}")
+                sh.out("settings put $namespace ${RootExec.quote(key)} ${RootExec.quote(value)}")
                 "$namespace/$key = " + settingValue(namespace, key) + " (was $before)"
             }
             "delete" -> {
                 val key = settingKey(a)
                 val before = settingValue(namespace, key)
-                sh.out("settings delete $namespace ${LinuxEnv.quote(key)}")
+                sh.out("settings delete $namespace ${RootExec.quote(key)}")
                 "$namespace/$key deleted (was $before)"
             }
             "list" -> settingList(namespace, a.str("filter")?.trim().orEmpty())
@@ -512,7 +512,7 @@ internal object DeviceTools : PhoneToolGroup {
 
     /** 一项设置现在的值，没设过是 `(not set)`。 */
     private fun settingValue(namespace: String, key: String): String =
-        sh.out("settings get $namespace ${LinuxEnv.quote(key)}").removeSuffix("\n").let {
+        sh.out("settings get $namespace ${RootExec.quote(key)}").removeSuffix("\n").let {
             if (it == "null") "(not set)" else it
         }
 
@@ -611,14 +611,14 @@ internal object DeviceTools : PhoneToolGroup {
 
     private fun forceStop(context: Context, p: String): String {
         if (appState(p).first == null) throw ToolError("没有安装 $p")
-        sh.out("am force-stop --user 0 ${LinuxEnv.quote(p)}")
+        sh.out("am force-stop --user 0 ${RootExec.quote(p)}")
         return "force-stopped ${named(context, p)}" +
             if (appState(p).second == true) "" else "（读回来还不是 stopped 状态）"
     }
 
     private fun freeze(context: Context, p: String): String {
         if (appState(p).first == null) throw ToolError("没有安装 $p")
-        sh.out("pm disable-user --user 0 ${LinuxEnv.quote(p)}")
+        sh.out("pm disable-user --user 0 ${RootExec.quote(p)}")
         val after = appState(p).first
         return "${named(context, p)}: " +
             if (after == "3" || after == "2") "frozen" else "state enabled=$after（没冻上）"
@@ -626,7 +626,7 @@ internal object DeviceTools : PhoneToolGroup {
 
     private fun unfreeze(context: Context, p: String): String {
         if (appState(p).first == null) throw ToolError("没有安装 $p")
-        sh.out("pm enable --user 0 ${LinuxEnv.quote(p)}")
+        sh.out("pm enable --user 0 ${RootExec.quote(p)}")
         val after = appState(p).first
         return "${named(context, p)}: " +
             if (after == "0" || after == "1") "enabled" else "state enabled=$after（没解冻）"

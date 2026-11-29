@@ -8,8 +8,8 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.provider.Settings
 import com.dzshzx.zeta.core.AppVariant
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings as ZetaSettings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -330,8 +330,8 @@ object AccessibilityGuard {
                 if (AccessibilityList.contains(expected, SERVICE)) return alreadyListed(context)
                 val next = AccessibilityList.withAdded(expected, SERVICE)
                 val result = runCatching {
-                    LinuxEnv.runRoot(
-                        LinuxEnv.androidScript(COMPARE_AND_SET, expected, next, "1"),
+                    RootExec.run(
+                        RootExec.busyboxScript(COMPARE_AND_SET, expected, next, "1"),
                         10_000,
                     )
                 }
@@ -343,7 +343,7 @@ object AccessibilityGuard {
                         expected = AccessibilityList.normalize(out.removePrefix(CHANGED))
                         retries++
                     }
-                    result == null || result.exitCode != 0 && !LinuxEnv.hasRoot() ->
+                    result == null || result.exitCode != 0 && !RootExec.hasRoot() ->
                         return AppendResult.NoRoot
                     else ->
                         return AppendResult.Failed(
@@ -359,8 +359,8 @@ object AccessibilityGuard {
     /** 列表里已经有本包的服务：总开关也要开着，系统才会去绑定。持着 [lock] 调用。 */
     private fun alreadyListed(context: Context): AppendResult {
         runCatching {
-            LinuxEnv.runRoot(
-                LinuxEnv.androidScript("settings put secure accessibility_enabled 1"),
+            RootExec.run(
+                RootExec.busyboxScript("settings put secure accessibility_enabled 1"),
                 10_000,
             )
         }
@@ -399,8 +399,8 @@ object AccessibilityGuard {
                 if (!AccessibilityList.contains(expected, SERVICE)) return@synchronized
                 val next = AccessibilityList.withRemoved(expected, SERVICE)
                 val result = runCatching {
-                    LinuxEnv.runRoot(
-                        LinuxEnv.androidScript(COMPARE_AND_SET, expected, next, "0"),
+                    RootExec.run(
+                        RootExec.busyboxScript(COMPARE_AND_SET, expected, next, "0"),
                         10_000,
                     )
                 }

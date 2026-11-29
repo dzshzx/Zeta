@@ -43,7 +43,7 @@ interface LinuxShell {
         timeoutMs: Long,
         plain: Boolean = false,
     ): CommandResult =
-        LinuxEnv.capture(
+        RootExec.capture(
                 if (plain) startPlain(command) else start(command),
                 stdin,
                 timeoutMs,
@@ -59,7 +59,7 @@ class EnvShell(private val config: LinuxEnvConfig) : LinuxShell {
 
     override fun start(command: String): Process = LinuxEnv.start(config, command)
 
-    override fun kill(process: Process) = LinuxEnv.kill(process)
+    override fun kill(process: Process) = RootExec.kill(process)
 }
 
 /**
@@ -92,7 +92,7 @@ sealed class RemoteShell(
         timeoutMs: Long,
         plain: Boolean,
     ): CommandResult =
-        LinuxEnv.capture(
+        RootExec.capture(
                 launch(limited(command, timeoutMs), login = !plain),
                 stdin,
                 timeoutMs,

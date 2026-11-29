@@ -164,7 +164,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
     fun status(base: String = LinuxEnv.OWN_BASE): EnvStatus {
         val result =
             runCatching {
-                LinuxEnv.runRoot(LinuxEnv.androidScript(androidScript, "status", base), 30_000)
+                RootExec.run(LinuxEnv.androidScript(androidScript, "status", base), 30_000)
             }
                 .getOrNull() ?: return EnvStatus()
         var status = EnvStatus()
@@ -228,7 +228,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
 
     fun cancel() {
         cancelled = true
-        process?.let(LinuxEnv::kill)
+        process?.let(RootExec::kill)
     }
 
     /** 返回 null 表示全部完成，否则是失败原因。 */
@@ -240,7 +240,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
                 ?: return Strings.coreInstallUnsupportedAbi(
                     Build.SUPPORTED_ABIS.firstOrNull() ?: Strings.coreInstallUnknownAbi(),
                 )
-        if (!LinuxEnv.hasRoot()) return Strings.coreInstallNoRoot()
+        if (!RootExec.hasRoot()) return Strings.coreInstallNoRoot()
 
         runAndroid(InstallStep.Check, "check", base)?.let {
             return it
@@ -336,7 +336,7 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
     }
 
     private fun runAndroid(step: InstallStep, vararg arguments: String): String? =
-        run(step) { LinuxEnv.startRoot(LinuxEnv.androidScript(androidScript, *arguments)) }
+        run(step) { RootExec.start(LinuxEnv.androidScript(androidScript, *arguments)) }
 
     private fun runDebian(
         step: InstallStep,

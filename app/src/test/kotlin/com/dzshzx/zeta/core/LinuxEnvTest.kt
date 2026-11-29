@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import java.io.File
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,5 +27,29 @@ class LinuxEnvTest {
     fun workspaceLivesOutsideTheEnvironment() {
         assertFalse(LinuxEnv.WORKSPACE.startsWith(LinuxEnv.OWN_BASE + "/"))
         assertFalse(LinuxEnv.WORKSPACE.startsWith(LinuxEnv.OWN_ROOTFS + "/"))
+    }
+
+    /** Debian 相关脚本全部带 FIND_BUSYBOX_MOUNTED，确保进入或检查 rootfs 前先挂载磁盘镜像。 */
+    @Test
+    fun debianScriptsIncludeMountImageBeforeNsenter() {
+        val scripts =
+            listOf(
+                LinuxEnv.enterScript(config, "true"),
+                LinuxEnv.androidScript("echo \"\$2\"", "arg"),
+                LinuxEnv.existsScript(LinuxEnv.OWN_ROOTFS),
+                LinuxEnv.detectScript(LinuxEnv.OWN_ROOTFS),
+            )
+        for (script in scripts) {
+            assertTrue(script, script.startsWith(LinuxEnv.FIND_BUSYBOX_MOUNTED))
+            assertTrue(
+                script,
+                script.indexOf(LinuxEnv.MOUNT_IMAGE) in 0 until script.indexOf("nsenter"),
+            )
+        }
+    }
+
+    @Test
+    fun quoteDelegatesToRootExec() {
+        assertEquals(RootExec.quote("it's ok"), LinuxEnv.quote("it's ok"))
     }
 }

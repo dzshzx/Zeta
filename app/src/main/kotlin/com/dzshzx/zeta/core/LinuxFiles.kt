@@ -332,7 +332,7 @@ object LinuxTransfers {
                     .exceptionOrNull() is ReadFailure
             val code =
                 if (cancelled || readFailed) {
-                    LinuxEnv.kill(started)
+                    RootExec.kill(started)
                     -1
                 } else {
                     started.waitFor()
@@ -419,7 +419,7 @@ object LinuxTransfers {
             val errors = Drain(started.errorStream)
             val failed = copyExport(started, marker, out, name, size)
             val code = exportExitCode(started, failed)
-            if (code == -1) LinuxEnv.kill(started)
+            if (code == -1) RootExec.kill(started)
             process = null
             return exportProblem(code, failed, exportErrorReason(errors))
         }
@@ -486,7 +486,7 @@ object LinuxTransfers {
     fun cancel() {
         if (!running) return
         cancelled = true
-        process?.let(LinuxEnv::kill)
+        process?.let(RootExec::kill)
     }
 
     /** 收起已经结束的那条结果。 */

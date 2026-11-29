@@ -123,7 +123,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     private fun detectSetupState(saved: LinuxEnvConfig?): SetupState =
         when {
-            !LinuxEnv.hasRoot() -> SetupState.NoRoot
+            !RootExec.hasRoot() -> SetupState.NoRoot
             // 环境可能已经不在了（比如被删掉），不能只凭存下来的设置就当它可用
             saved != null ->
                 if (LinuxEnv.exists(saved.rootfs)) SetupState.Ready else SetupState.NoEnvironment

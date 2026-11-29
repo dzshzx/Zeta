@@ -27,7 +27,7 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.fromIntent
 import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.offerIntake
@@ -192,8 +192,8 @@ class MainActivity : ComponentActivity() {
                 "am start --activity-single-top -n \"\$2\" --es \"\$3\" \"\$4\"$display >/dev/null 2>&1"
             val component = context.packageName + "/" + MainActivity::class.java.name
             runCatching {
-                LinuxEnv.runRoot(
-                    LinuxEnv.androidScript(script, component, EXTRA_CONVERSATION, key),
+                RootExec.run(
+                    RootExec.busyboxScript(script, component, EXTRA_CONVERSATION, key),
                     10_000,
                 )
             }

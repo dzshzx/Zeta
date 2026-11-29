@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.phone.tools
 
 import com.dzshzx.zeta.core.CommandResult
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 
 /** 设备工具执行命令的口子：平时是 [rootShell]，单元测试里换成假的。 */
 internal fun interface Shell {
@@ -29,7 +29,7 @@ internal fun Shell.out(command: String, timeoutMs: Long = 15_000): String {
 
 /**
  * app_process 起的 Java 进程要和系统一样的启动类路径；经 su 进来时环境里不一定有，从 system_server 那里抄一份。 [tr] 是用哪个 tr：经
- * [LinuxEnv.androidScript] 跑时用 $1 的 BusyBox，经 [rootShell] 跑时没有 $1，用系统的。
+ * [RootExec.busyboxScript] 跑时用 $1 的 BusyBox，经 [rootShell] 跑时没有 $1，用系统的。
  */
 private fun systemEnv(tr: String): String =
     "for kv in \$($tr '\\000' ' ' < /proc/\$(pidof system_server)/environ); do " +
@@ -40,7 +40,7 @@ internal val SYSTEM_ENV = systemEnv("tr")
 
 /**
  * 以 root 起 app_process 辅助进程，跑本 APK（[apk]）里的 [mainClass]，[args] 依次是它 main 的参数。 返回给 `su -c` 的整段脚本：经
- * [LinuxEnv.androidScript] 在 Android 一侧执行，APK 路径和参数走位置参数（$2 起），不拼进脚本。 [uid] 不为空时以这个身份（uid 和 gid
+ * [RootExec.busyboxScript] 在 Android 一侧执行，APK 路径和参数走位置参数（$2 起），不拼进脚本。 [uid] 不为空时以这个身份（uid 和 gid
  * 相同）起，用 BusyBox nsenter 的 -S、-G：Binder 在 app_process 起来时就按当时的身份打开了， 进程里再换身份不管用。
  */
 internal fun appProcess(
@@ -57,13 +57,13 @@ internal fun appProcess(
         systemEnv("\"\$1\" tr") +
             "CLASSPATH=\"\$2\" $launch /system/bin $mainClass" +
             args.indices.joinToString("") { " \"\$${it + 3}\"" }
-    return LinuxEnv.androidScript(script, apk, *args.toTypedArray())
+    return RootExec.busyboxScript(script, apk, *args.toTypedArray())
 }
 
 /** 同 [appProcess]，给 [rootShell] 跑的一段命令：APK 路径引好写进去，[words] 原样拼在后面，只放固定的词。 */
 internal fun appProcessCommand(apk: String, mainClass: String, vararg words: String): String =
     SYSTEM_ENV +
-        "CLASSPATH=${LinuxEnv.quote(apk)} exec app_process /system/bin $mainClass" +
+        "CLASSPATH=${RootExec.quote(apk)} exec app_process /system/bin $mainClass" +
         words.joinToString("") { " $it" }
 
 /** 一段脚本里用 `echo '##名字'` 分出的几节输出：名字 → 这一节的文字。 */

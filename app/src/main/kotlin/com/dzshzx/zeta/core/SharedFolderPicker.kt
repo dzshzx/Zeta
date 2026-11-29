@@ -9,5 +9,5 @@ fun SharedFolders.fromTreeUri(uri: Uri): String? {
     val id = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull() ?: return null
     if (!id.startsWith("primary:")) return null
     val rest = id.removePrefix("primary:").trim('/')
-    return normalize("/storage/emulated/${LinuxEnv.androidUser}/$rest")
+    return normalize("/storage/emulated/${RootExec.androidUser}/$rest")
 }

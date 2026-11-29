@@ -3,7 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.content.Context
 import com.dzshzx.zeta.core.CommandResult
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.schedule.UnattendedRun
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -75,7 +75,7 @@ internal object PhoneToolGroups {
 
 /** 以 root 在 Android 一侧执行一条 sh 命令（不在 Linux 环境里）。 */
 internal fun rootShell(command: String, timeoutMs: Long = 15_000): CommandResult =
-    LinuxEnv.runRoot(LinuxEnv.androidScript("exec /system/bin/sh -c \"\$2\"", command), timeoutMs)
+    RootExec.run(RootExec.busyboxScript("exec /system/bin/sh -c \"\$2\"", command), timeoutMs)
 
 internal fun toolText(value: String): JsonObject = buildJsonObject {
     putJsonArray("content") {

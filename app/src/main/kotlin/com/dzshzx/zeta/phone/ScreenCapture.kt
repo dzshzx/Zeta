@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.Attachments
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.fromBitmap
 import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.offerIntake
@@ -83,7 +83,7 @@ object ScreenCapture {
             val shot = if (service != null) service.withOverlaysHidden(shoot) else shoot()
             if (shot != null) return shot
         } else {
-            runCatching { LinuxEnv.runRoot(COLLAPSE_PANELS, 5_000) }
+            runCatching { RootExec.run(COLLAPSE_PANELS, 5_000) }
         }
         return ZetaAccessibilityService.instance?.screenshot(display)
     }
@@ -96,7 +96,7 @@ object ScreenCapture {
         val script = (before?.let { "$it; " } ?: "") + "exec screencap -p"
         // 限时：卡住时经 root 结束它，不让截屏磁贴和手机工具一直等着
         val result =
-            runCatching { LinuxEnv.runRootBytes(script, timeoutMs = 10_000) }
+            runCatching { RootExec.runBytes(script, timeoutMs = 10_000) }
                 .onFailure { Log.w(TAG, "screencap failed", it) }
                 .getOrNull() ?: return null
         if (result.timedOut) Log.w(TAG, "screencap timed out")
@@ -116,7 +116,7 @@ object ScreenCapture {
                 (if (target != 0) " --display $target" else "") +
                 " >/dev/null 2>&1"
         val component = AppVariant.current.component(MainActivity::class.java.name)
-        runCatching { LinuxEnv.runRoot(LinuxEnv.androidScript(script, component), 10_000) }
+        runCatching { RootExec.run(RootExec.busyboxScript(script, component), 10_000) }
     }
 }
 

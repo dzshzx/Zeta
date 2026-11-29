@@ -21,8 +21,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.PhoneSession
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.Unattended
 import com.dzshzx.zeta.core.bool
@@ -1359,7 +1359,7 @@ class PhoneTools(
     private fun inputText(value: String): String? {
         if (value.isEmpty()) return "这个输入框不接受直接填入，没能清空；可以长按选中后用 press_key delete"
         if (value.any { it.code > 126 || it.code < 32 }) return "这个输入框不接受直接填入，而备用的方式只能输入英文和数字"
-        return rootError("input -d $display text " + LinuxEnv.quote(value.replace(" ", "%s")))
+        return rootError("input -d $display text " + RootExec.quote(value.replace(" ", "%s")))
     }
 
     private fun pressKey(key: String, notes: MutableList<String>): String? {
@@ -1512,9 +1512,9 @@ class PhoneTools(
         val appPackage = opening.packageName
         val resolve =
             "cmd package resolve-activity --brief --user 0 -a " +
-                LinuxEnv.quote(request.intentAction) +
-                (request.uri?.let { " -d " + LinuxEnv.quote(it) } ?: "") +
-                (appPackage?.let { " -p " + LinuxEnv.quote(it) } ?: "")
+                RootExec.quote(request.intentAction) +
+                (request.uri?.let { " -d " + RootExec.quote(it) } ?: "") +
+                (appPackage?.let { " -p " + RootExec.quote(it) } ?: "")
         val component =
             SystemOutput.resolvedComponent(root(resolve).stdout)
                 ?: return Checked.bad(
@@ -1568,15 +1568,15 @@ class PhoneTools(
     private fun startCommand(request: OpenRequest, opening: OpeningApp, target: Int): String =
         if (request.isIntent) {
             "am start --user 0 --display $target -a " +
-                LinuxEnv.quote(request.intentAction) +
-                (request.uri?.let { " -d " + LinuxEnv.quote(it) } ?: "") +
-                (opening.packageName?.let { " -p " + LinuxEnv.quote(it) } ?: "") +
+                RootExec.quote(request.intentAction) +
+                (request.uri?.let { " -d " + RootExec.quote(it) } ?: "") +
+                (opening.packageName?.let { " -p " + RootExec.quote(it) } ?: "") +
                 " -f 0x10000000"
         } else {
             val launcher = opening.launcher!!
             "am start --user 0 --display $target -a android.intent.action.MAIN -c android.intent.category.LAUNCHER " +
                 "-n " +
-                LinuxEnv.quote("${launcher.packageName}/${launcher.activity}") +
+                RootExec.quote("${launcher.packageName}/${launcher.activity}") +
                 " -f 0x10200000"
         }
 

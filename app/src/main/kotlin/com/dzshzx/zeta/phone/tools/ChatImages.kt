@@ -2,7 +2,7 @@ package com.dzshzx.zeta.phone.tools
 
 import android.util.Base64
 import com.dzshzx.zeta.core.Images
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.i18n.Strings
 import java.security.MessageDigest
@@ -178,7 +178,7 @@ internal object ChatImages {
             RootFiles.lines(
                 if (kind == WECHAT) WECHAT_SCRIPT else QQ_SCRIPT,
                 listOf(
-                    LinuxEnv.androidUser.toString(),
+                    RootExec.androidUser.toString(),
                     start?.let(::seconds).orEmpty(),
                     end?.let(::seconds).orEmpty(),
                     max.toString(),

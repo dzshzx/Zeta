@@ -472,7 +472,7 @@ object Storage {
     /** Debian 环境整个占多少：在 Android 一侧（全局挂载命名空间，看不到进环境时的绑定挂载）用 du -x 量 rootfs。耗时。 */
     fun rootfsBytes(config: LinuxEnvConfig): Long? = runCatching {
         val result =
-            LinuxEnv.runRoot(
+            RootExec.run(
                 LinuxEnv.androidScript("exec \"\$1\" du -sxk \"\$2\"", config.rootfs),
                 timeoutMs = 240_000,
             )

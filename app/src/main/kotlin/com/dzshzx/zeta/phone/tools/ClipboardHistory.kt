@@ -3,7 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.content.Context
 import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -67,7 +67,7 @@ internal object ClipboardHistory {
     // ---- 读 ----
 
     fun search(context: Context, request: SearchRequest, zone: ZoneId, now: Long): String {
-        val user = LinuxEnv.androidUser
+        val user = RootExec.androidUser
         val problems = mutableListOf<String>()
         val miui = runCatching {
             parseMiui(RootFiles.read(miuiPrefs(user), MAX_PREFS).toString(Charsets.UTF_8))

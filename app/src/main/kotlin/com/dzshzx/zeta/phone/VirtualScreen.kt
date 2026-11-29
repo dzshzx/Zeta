@@ -12,7 +12,7 @@ import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.exitsWithin
 import com.dzshzx.zeta.phone.tools.appProcess
 import java.util.concurrent.ConcurrentHashMap
@@ -325,7 +325,7 @@ private constructor(
             process.outputStream.write("release\n".toByteArray())
             process.outputStream.close()
         }
-        if (!runCatching { process.exitsWithin(2_000) }.getOrDefault(false)) LinuxEnv.kill(process)
+        if (!runCatching { process.exitsWithin(2_000) }.getOrDefault(false)) RootExec.kill(process)
         handler.post {
             synchronized(lock) {
                 latest?.close()
@@ -372,7 +372,7 @@ private constructor(
                         HELPER,
                         listOf(VdSurfaceProvider.AUTHORITY, token, "$width", "$height", "$dpi"),
                     )
-                val started = ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+                val started = RootExec.start(script)
                 process = started
                 val ready = CountDownLatch(1)
                 var displayId: Int? = null
@@ -419,7 +419,7 @@ private constructor(
                 }
                 return created
             } catch (error: Throwable) {
-                process?.let { LinuxEnv.kill(it) }
+                process?.let { RootExec.kill(it) }
                 runCatching { reader.close() }
                 worker.quitSafely()
                 throw error

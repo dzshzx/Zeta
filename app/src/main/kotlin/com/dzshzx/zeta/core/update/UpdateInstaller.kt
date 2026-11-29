@@ -7,7 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.provider.Settings
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 
@@ -36,8 +36,8 @@ internal object UpdateInstaller {
      */
     fun installAsRoot(apk: File, component: String, displayId: Int): String? {
         val result =
-            LinuxEnv.runRoot(
-                LinuxEnv.androidScript(
+            RootExec.run(
+                RootExec.busyboxScript(
                     ROOT_INSTALL,
                     apk.path,
                     apk.length().toString(),

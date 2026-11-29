@@ -24,8 +24,8 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.dzshzx.zeta.core.BackgroundStart
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.notify.ZetaNotificationListener
@@ -639,7 +639,7 @@ internal object PermissionHealth {
     fun fixWithRoot(context: Context, id: PermissionId): Boolean {
         val app = context.applicationContext
         val pkg = app.packageName
-        val user = LinuxEnv.androidUser.toString()
+        val user = RootExec.androidUser.toString()
         return when (id) {
             PermissionId.Accessibility -> {
                 // 先放开“受限设置”：侧载的应用不放开的话，用户在系统设置里也开不了它的无障碍服务
@@ -772,7 +772,7 @@ internal object PermissionHealth {
     }
 
     private fun runScript(script: String, vararg arguments: String) {
-        runCatching { LinuxEnv.runRoot(LinuxEnv.androidScript(script, *arguments), 15_000) }
+        runCatching { RootExec.run(RootExec.busyboxScript(script, *arguments), 15_000) }
     }
 }
 

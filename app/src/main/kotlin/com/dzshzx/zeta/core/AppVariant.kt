@@ -83,7 +83,7 @@ interface AppPackage {
     /** 包名：APK 的 applicationId。 */
     val packageName: String
 
-    /** 本应用所在的 Android 用户的编号（[LinuxEnv.androidUser]）。 */
+    /** 本应用所在的 Android 用户的编号（[RootExec.androidUser]）。 */
     val androidUser: Int
         get() = 0
 

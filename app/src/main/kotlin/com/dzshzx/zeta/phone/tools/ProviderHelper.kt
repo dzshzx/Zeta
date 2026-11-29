@@ -19,7 +19,7 @@ import android.os.Process
 import android.service.notification.StatusBarNotification
 import android.util.Base64
 import com.dzshzx.zeta.core.Images
-import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.clipChars
@@ -522,7 +522,7 @@ internal object RootProvider {
         system: Boolean = false,
     ): List<JsonObject> {
         val request = buildJsonObject {
-            put("user", LinuxEnv.androidUser)
+            put("user", RootExec.androidUser)
             put("ops", JsonArray(ops))
         }
             .toString()
@@ -533,7 +533,7 @@ internal object RootProvider {
                 listOf(request),
                 if (system) Process.SYSTEM_UID else null,
             )
-        val result = LinuxEnv.runRoot(script, timeoutMs)
+        val result = RootExec.run(script, timeoutMs)
         if (result.timedOut) throw IllegalStateException("读取超时（${timeoutMs / 1000} 秒）")
         val line =
             result.stdout.lineSequence().lastOrNull { it.startsWith(ProviderHelper.MARK) }

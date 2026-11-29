@@ -19,7 +19,7 @@ class CommandResultTest {
     @Test
     fun bytesComeBackWithExitCodeAndStderr() {
         // 单元测试的 PATH 里的 su 总是失败（app/src/test/no-root/su）：退出码、stderr 照样收回来，不算超时
-        val result = LinuxEnv.runRootBytes("id -u", 10_000)
+        val result = RootExec.runBytes("id -u", 10_000)
         assertEquals(1, result.exitCode)
         assertEquals(0, result.stdout.size)
         assertTrue(result.stderr, "no root" in result.stderr)

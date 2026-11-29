@@ -88,7 +88,7 @@ object SharedFolders {
         Regex("/storage/emulated/(\\d+)(/.*)?").matchEntire(source)?.let {
             return "/data/media/" + it.groupValues[1] + it.groupValues[2]
         }
-        val primary = "/data/media/${LinuxEnv.androidUser}"
+        val primary = "/data/media/${RootExec.androidUser}"
         for (alias in listOf("/sdcard", "/storage/self/primary", "/mnt/sdcard")) {
             if (source == alias) return primary
             if (source.startsWith("$alias/")) return primary + source.removePrefix(alias)
@@ -127,7 +127,7 @@ object SharedFolders {
     fun defaultName(source: String, existing: List<SharedFolder>): String {
         val bind = bindSource(source)
         val base =
-            if (bind == "/data/media/${LinuxEnv.androidUser}") "sdcard"
+            if (bind == "/data/media/${RootExec.androidUser}") "sdcard"
             else source.trimEnd('/').substringAfterLast('/')
         val candidate =
             base
@@ -187,7 +187,7 @@ object SharedFolders {
             "cd \"\$2\" 2>/dev/null || exit 3; for d in *; do [ -d \"\$d\" ] && printf '%s\\n' \"\$d\"; done | \"\$1\" head -n 1000"
         val result =
             runCatching {
-                LinuxEnv.runRoot(LinuxEnv.androidScript(script, bindSource(path)), 15_000)
+                RootExec.run(RootExec.busyboxScript(script, bindSource(path)), 15_000)
             }
                 .getOrNull() ?: return null
         if (result.exitCode != 0) return null
@@ -205,7 +205,7 @@ object SharedFolders {
             "shift; while [ \$# -ge 2 ]; do [ -d \"\$2\" ] && echo \"\$1 1\" || echo \"\$1 0\"; shift 2; done"
         val arguments = folders.flatMap { listOf(it.name, bindSource(it.source)) }.toTypedArray()
         val result =
-            runCatching { LinuxEnv.runRoot(LinuxEnv.androidScript(script, *arguments), 15_000) }
+            runCatching { RootExec.run(RootExec.busyboxScript(script, *arguments), 15_000) }
                 .getOrNull() ?: return emptyMap()
         return result.stdout
             .lineSequence()
@@ -222,7 +222,7 @@ object SharedFolders {
     fun removeMountPoint(rootfs: String, name: String) {
         if (nameProblem(name, emptyList()) != null) return
         runCatching {
-            LinuxEnv.runRoot(
+            RootExec.run(
                 LinuxEnv.androidScript(
                     "rmdir \"\$2\" 2>/dev/null; exit 0",
                     "$rootfs$LINUX_ROOT/$name",
