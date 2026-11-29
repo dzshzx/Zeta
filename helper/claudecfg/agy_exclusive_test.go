@@ -43,7 +43,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatal("ReadAgySettings leaked raw proxy password")
 	}
 
-	// Update unrelated field: password and unknownKey must remain intact.
+	// 更新无关字段时，password 与 unknownKey 必须保持原样。
 	sandbox := true
 	policy := "agent-decides"
 	httpURL := "http://127.0.0.1:8080"
@@ -69,7 +69,7 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 		t.Fatalf("existing password should be preserved when not clearing")
 	}
 
-	// Clear password explicitly.
+	// 显式清除密码。
 	cleared, err := s.UpdateAgySettings(AgySettingsPatch{
 		SandboxProxy: &AgySandboxProxyPatch{ClearPassword: true},
 	})

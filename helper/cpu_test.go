@@ -10,7 +10,7 @@ import (
 
 func TestReadCPUTimes(t *testing.T) {
 	stat := filepath.Join(t.TempDir(), "stat")
-	// user nice system idle iowait irq softirq steal guest guest_nice
+	// /proc/stat 的 cpu 行字段顺序：user nice system idle iowait irq softirq steal guest guest_nice
 	if err := os.WriteFile(stat, []byte("cpu  100 5 50 800 20 3 2 0 9 9\ncpu0 1 2 3 4 5 6 7 8 9 10\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}

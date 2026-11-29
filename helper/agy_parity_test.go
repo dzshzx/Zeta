@@ -42,7 +42,7 @@ func TestReconcileAgyMarksClearsStaleLocalMarks(t *testing.T) {
 	if err := pinSessions(e, []string{id}, true); err != nil {
 		t.Fatal(err)
 	}
-	// Simulate native agy unarchiving and unpinning the session.
+	// 模拟原生 agy 取消归档和取消置顶该会话。
 	if err := agystore.SetAnnotationArchived(e.agy, id, false); err != nil {
 		t.Fatal(err)
 	}

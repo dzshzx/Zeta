@@ -156,10 +156,10 @@ func TestMCPSockDiscoverAndRelay(t *testing.T) {
 		t.Fatalf("discover reply = %q, err=%v", discoverLine, err)
 	}
 
-	// Notification (no id) must not block or emit stdout
+	// 不带 id 的通知不得阻塞或向标准输出写内容
 	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n")
 
-	// Normal request with id
+	// 带 id 的普通请求
 	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`+"\n")
 	reqID := <-reqCh
 	relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"screenshot"}]}}`))
@@ -205,7 +205,7 @@ done
 	t.Setenv("HOME", tmp)
 	t.Setenv("ZETA_AGY_BIN", fakeBin)
 
-	// 1) Concurrent initialize + user message calls session/new only ONCE.
+	// 1) 并发收到 initialize 与用户消息时，只调用一次 session/new。
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 	done := make(chan int, 1)
@@ -231,7 +231,7 @@ done
 		t.Fatalf("prompted session brain should remain: %v", err)
 	}
 
-	// 2) Unprompted session (only initialize, then end_session) cleans up empty brain/<id>.
+	// 2) 未发送 prompt 的会话（仅 initialize 后直接 end_session）会清理空的 brain/<id>。
 	inR2, inW2 := io.Pipe()
 	outR2, outW2 := io.Pipe()
 	done2 := make(chan int, 1)
@@ -377,7 +377,7 @@ func TestMCPRelayDeniedToolsFilteringAndBlocking(t *testing.T) {
 	}()
 
 	br := bufio.NewReader(clientOutR)
-	// 1) tools/list strips denied tools
+	// 1) tools/list 会剔除被禁用的工具
 	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":10,"method":"tools/list","params":{}}`+"\n")
 	reqID := <-reqCh
 	relay.handleReply(reqID, json.RawMessage(`{"jsonrpc":"2.0","id":10,"result":{"tools":[{"name":"create_scheduled_task"},{"name":"report_scheduled_run"}]}}`))
@@ -386,7 +386,7 @@ func TestMCPRelayDeniedToolsFilteringAndBlocking(t *testing.T) {
 		t.Fatalf("filtered tools/list = %q err=%v", listLine, err)
 	}
 
-	// 2) tools/call to denied tool is blocked locally without emitting to host
+	// 2) 对被禁用工具的 tools/call 会在本地拦截，不转发给宿主
 	_, _ = io.WriteString(clientInW, `{"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"create_scheduled_task","arguments":{}}}`+"\n")
 	callLine, err := br.ReadString('\n')
 	if err != nil || !strings.Contains(callLine, `"isError":true`) {
