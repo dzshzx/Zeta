@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.mutableStateOf
+import com.dzshzx.zeta.core.hub.HubMigration
 import kotlin.properties.ReadWriteProperty
 import kotlin.reflect.KProperty
 
@@ -14,18 +15,30 @@ import kotlin.reflect.KProperty
  */
 class Settings(private val prefs: PrefStore, private val owner: Any) {
 
+    /** 归属共用中枢的设置或设备清单写入（或经 [restore] 恢复）后的同步回调，参数为变更的键集合。 */
+    @Volatile private var hubSettingsObserver: ((Set<String>) -> Unit)? = null
+
+    /** 注册归属共用中枢的设置或设备清单变更同步回调；传 null 清除。 */
+    fun observeHubSettings(observer: ((Set<String>) -> Unit)?) {
+        hubSettingsObserver = observer
+    }
+
+    /** 当前是否已挂载平台级运行期中枢同步回调。 */
+    fun hasHubSettingsObserver(): Boolean = hubSettingsObserver != null
+
     /** 各项按存储重读自己（[restore] 之后）。要在各项之前初始化。 */
     private val reloads = ArrayList<() -> Unit>()
 
     /**
      * 一项设置：建好时从存储读出来放进 mutableStateOf，写的时候先换掉它再存盘（[commit] 时同步写盘）。 [onChange]
-     * 在读出、写入、重读后各调一次，给要把值交给别处的项用。
+     * 在读出、写入、重读后各调一次，给要把值交给别处的项用；[hubKey] 非空时，在用户实际修改后触发 [onHubSettingsChanged]。
      */
     private inner class Pref<T>(
         private val read: PrefStore.() -> T,
         private val write: PrefStore.Editor.(T) -> Unit,
         private val commit: Boolean,
         private val onChange: (T) -> Unit,
+        private val hubKey: String?,
     ) : ReadWriteProperty<Any?, T> {
         private val state = mutableStateOf(prefs.read())
 
@@ -42,6 +55,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             val editor = prefs.edit().apply { write(value) }
             if (commit) editor.commit() else editor.apply()
             onChange(value)
+            if (hubKey != null) hubSettingsObserver?.invoke(setOf(hubKey))
         }
     }
 
@@ -50,16 +64,25 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         write: PrefStore.Editor.(T) -> Unit,
         commit: Boolean = false,
         onChange: (T) -> Unit = {},
-    ): ReadWriteProperty<Any?, T> = Pref(read, write, commit, onChange)
+        hubKey: String? = null,
+    ): ReadWriteProperty<Any?, T> = Pref(read, write, commit, onChange, hubKey)
 
-    private fun pref(key: String, default: Boolean) =
-        pref({ getBoolean(key, default) }, { putBoolean(key, it) })
+    private fun pref(key: String, default: Boolean, hubSync: Boolean = false) =
+        pref(
+            { getBoolean(key, default) },
+            { putBoolean(key, it) },
+            hubKey = key.takeIf { hubSync },
+        )
 
     private fun pref(key: String, default: Float) =
         pref({ getFloat(key, default) }, { putFloat(key, it) })
 
-    private fun pref(key: String, default: String) =
-        pref({ getString(key, null) ?: default }, { putString(key, it) })
+    private fun pref(key: String, default: String, hubSync: Boolean = false) =
+        pref(
+            { getString(key, null) ?: default },
+            { putString(key, it) },
+            hubKey = key.takeIf { hubSync },
+        )
 
     /** 没设过时为 null；写 null 删掉这一项。 */
     private fun optionalString(key: String) =
@@ -69,7 +92,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         pref({ getStringSet(key, null)?.toSet().orEmpty() }, { putStringSet(key, it) }, commit)
 
     /** 存成“键=值”字符串集合的表。 */
-    private fun keyValues(key: String) =
+    private fun keyValues(key: String, hubSync: Boolean = false) =
         pref(
             read = {
                 getStringSet(key, null)
@@ -85,6 +108,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             write = { value ->
                 putStringSet(key, value.map { "${it.key}=${it.value}" }.toSet())
             },
+            hubKey = key.takeIf { hubSync },
         )
 
     /**
@@ -135,16 +159,17 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         pref(
             read = { RemoteHosts.decode(getString("remoteHosts", null)) },
             write = { putString("remoteHosts", RemoteHosts.encode(it)) },
+            hubKey = "remoteHosts",
         )
 
     /**
      * 侧栏正看着哪台主机（[Backends]）：会话列表列它的，新对话默认开在它上面。存的主机已经删掉时当作手机本机
      * （[ConversationHub.backend]）。只在主线程上写（[ConversationHub.selectBackend]）。
      */
-    var backend: String by pref("backend", Backends.LOCAL)
+    var backend: String by pref("backend", Backends.LOCAL, hubSync = true)
 
     /** 侧栏的会话列表列全部设备的（[ConversationHub.allHosts]），不只列 [backend] 那台。 */
-    var paneAll: Boolean by pref("paneAll", false)
+    var paneAll: Boolean by pref("paneAll", false, hubSync = true)
 
     /** 用户给这台手机在 Zeta 里起的名字；null 是没起，用系统设置里的设备名（[ConversationHub.backendName]）。 */
     var localName: String? by optionalString("localName")
@@ -154,6 +179,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         pref(
             read = { if (contains("dark")) getBoolean("dark", false) else null },
             write = { if (it == null) remove("dark") else putBoolean("dark", it) },
+            hubKey = "dark",
         )
 
     /** 把手机工具（读屏、点按、Android 侧命令）交给 Claude。只影响之后新开的 Claude Code 进程；已经开着的对话下次重启进程时生效。 */
@@ -172,13 +198,13 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
     var mutedApps: Set<String> by stringSet("mutedApps", commit = true)
 
     /** 回答里的网络图片是否不等点击就加载。 */
-    var autoLoadRemoteImages: Boolean by pref("autoLoadRemoteImages", false)
+    var autoLoadRemoteImages: Boolean by pref("autoLoadRemoteImages", false, hubSync = true)
 
     /** 一轮回答完了自动朗读（见 core/voice/ReadAloud.kt）。 */
     var autoReadAnswers: Boolean by pref("autoReadAnswers", false)
 
     /** 手机本机上：新对话第一轮结束后请 Claude Code 起一个简短标题，代替第一句话。每次要起标题时读，关掉后还没起的也不再起。 */
-    var autoTitle: Boolean by pref("autoTitle", true)
+    var autoTitle: Boolean by pref("autoTitle", true, hubSync = true)
 
     /** 侧栏里置顶的会话（会话 id）。只是应用这边的标记，会话记录不动。 */
     var pinnedSessions: Set<String> by stringSet("pinnedSessions")
@@ -188,6 +214,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         pref(
             read = { SessionSort.of(getString("sessionSort", null)) },
             write = { putString("sessionSort", it.key) },
+            hubKey = "sessionSort",
         )
 
     /** 外观：界面缩放比例（1 为系统默认大小）。界面读写时按 normalizeInterfaceScale 收到允许的范围里。 */
@@ -206,7 +233,7 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
     var assistantEffort: String? by optionalString("assistantEffort")
 
     /** 手机本机上 Zeta 起的对话是否让 Claude Code 自动压缩上下文（见 [AutoCompact]）。起进程时带上，已经在跑的对话下次起进程时生效。 */
-    var autoCompact: Boolean by pref("autoCompact", true)
+    var autoCompact: Boolean by pref("autoCompact", true, hubSync = true)
 
     /** 手机本机上自动压缩的触发点（有效窗口的百分比）；null 用 Claude Code 自己的（快满时）。 */
     var autoCompactPercent: Int? by
@@ -219,10 +246,11 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
             write = {
                 if (it == null) remove("autoCompactPercent") else putInt("autoCompactPercent", it)
             },
+            hubKey = "autoCompactPercent",
         )
 
     /** 远程主机上的自动压缩、压缩时机和自动标题（「主机编号/项=值」），读写经 [claude]；手机本机的是 [autoCompact] 等几项。 */
-    var remoteClaude: Map<String, String> by keyValues("remoteClaude")
+    var remoteClaude: Map<String, String> by keyValues("remoteClaude", hubSync = true)
 
     /** 主机 [backend] 上 Zeta 起的对话的自动压缩、压缩时机和自动标题。 */
     fun claude(backend: String) = HostClaude(this, backend)
@@ -242,15 +270,30 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
     }
 
     /** 每天最多自动检查一次新版本：手机正式版在回到前台时（app 的 core/update/AppUpdates.kt，只有正式发版证书签的包才查）。 */
-    var autoUpdateCheck: Boolean by pref("autoUpdateCheck", true)
+    var autoUpdateCheck: Boolean by pref("autoUpdateCheck", true, hubSync = true)
 
     /** 上次检查更新的时间（毫秒，手动、自动都算）；0 是没查过。自动检查据此一天最多一次。 */
     var updateCheckedAt: Long by
-        pref({ getLong("updateCheckedAt", 0L) }, { putLong("updateCheckedAt", it) })
+        pref(
+            { getLong("updateCheckedAt", 0L) },
+            { putLong("updateCheckedAt", it) },
+            hubKey = "updateCheckedAt",
+        )
 
     /** 已经发过通知的新版本（versionCode）：同一个版本只提醒一次；0 是还没发过。 */
     var updateNotified: Int by
-        pref({ getInt("updateNotified", 0) }, { putInt("updateNotified", it) })
+        pref(
+            { getInt("updateNotified", 0) },
+            { putInt("updateNotified", it) },
+            hubKey = "updateNotified",
+        )
+
+    /** 设备清单与归属共用中枢的设置是否已迁移到 `hubDir/zeta.json`（只迁一次，旧数据暂留不删）。每次直读直写存储避免缓存漂移。 */
+    var hubMigratedSettings: Boolean
+        get() = prefs.getBoolean(HubMigration.KEY_MIGRATED_SETTINGS, false)
+        set(value) {
+            prefs.edit().putBoolean(HubMigration.KEY_MIGRATED_SETTINGS, value).commit()
+        }
 
     /**
      * 测试版调试应用内更新用的覆盖（[com.dzshzx.zeta.core.update.UpdateTrust]）：清单地址、信任的签名证书（SHA-256）。
@@ -283,6 +326,8 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         }
         if (!editor.commit()) return false
         reloads.forEach { it() }
+        val hubKeys = values.keys.intersect(HubMigration.HUB_OWNED_PREF_KEYS)
+        if (hubKeys.isNotEmpty()) hubSettingsObserver?.invoke(hubKeys)
         return true
     }
 

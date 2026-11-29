@@ -8,6 +8,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/dzshzx/Zeta/hub/settings"
 )
 
 // 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」（见 docs/ios.md「设置」）。连接开关和删除是 mobile.go 的
@@ -84,6 +85,21 @@ type (
 	prefsParams struct {
 		AutoLoadRemoteImages bool `json:"auto_load_remote_images"`
 	}
+	devicesSyncParams struct {
+		Hosts string `json:"hosts"`
+	}
+	settingsSyncParams struct {
+		Backend              *string   `json:"backend,omitempty"`
+		PaneAll              *bool     `json:"pane_all,omitempty"`
+		SessionSort          *string   `json:"session_sort,omitempty"`
+		DarkSet              bool      `json:"dark_set,omitempty"`
+		Dark                 *bool     `json:"dark,omitempty"`
+		AutoLoadRemoteImages *bool     `json:"auto_load_remote_images,omitempty"`
+		AutoUpdateCheck      *bool     `json:"auto_update_check,omitempty"`
+		UpdateCheckedAt      *int64    `json:"update_checked_at,omitempty"`
+		UpdateNotified       *int      `json:"update_notified,omitempty"`
+		RemoteClaude         *[]string `json:"remote_claude,omitempty"`
+	}
 )
 
 // CwdCheck 是 device.checkcwd 的结果。Path 是换成绝对路径的目录；Problem 是进不去的原因（输入框留着让改）；
@@ -157,6 +173,61 @@ func init() {
 		c.hub.Settings().SetAutoLoadRemoteImages(p.AutoLoadRemoteImages)
 		return ok, nil
 	})
+	onLoop("devices.sync", func(c *Core, p devicesSyncParams) (any, error) {
+		hosts := sshlink.DecodeHosts(p.Hosts)
+		return ok, c.hub.SyncHosts(hosts)
+	})
+	onLoop("settings.sync", func(c *Core, p settingsSyncParams) (any, error) {
+		return ok, c.syncSettings(p)
+	})
+}
+
+func (c *Core) syncSettings(p settingsSyncParams) error {
+	s := c.hub.Settings()
+	refresh := false
+	if p.Backend != nil {
+		if err := s.SetBackend(*p.Backend); err != nil {
+			return err
+		}
+		refresh = true
+	}
+	if p.PaneAll != nil {
+		if err := s.SetPaneAll(*p.PaneAll); err != nil {
+			return err
+		}
+		refresh = true
+	}
+	if p.SessionSort != nil {
+		c.hub.SetSort(settings.SessionSort(*p.SessionSort))
+	}
+	if p.DarkSet {
+		if err := s.SetDark(p.Dark); err != nil {
+			return err
+		}
+	}
+	if p.AutoLoadRemoteImages != nil {
+		if err := s.SetAutoLoadRemoteImages(*p.AutoLoadRemoteImages); err != nil {
+			return err
+		}
+	}
+	if p.AutoUpdateCheck != nil {
+		s.SetAutoUpdateCheck(*p.AutoUpdateCheck)
+	}
+	if p.UpdateCheckedAt != nil {
+		s.SetUpdateCheckedAt(time.UnixMilli(*p.UpdateCheckedAt))
+	}
+	if p.UpdateNotified != nil {
+		s.SetUpdateNotified(*p.UpdateNotified)
+	}
+	if p.RemoteClaude != nil {
+		if err := s.Store().SetStrings("remoteClaude", *p.RemoteClaude); err != nil {
+			return err
+		}
+	}
+	if refresh {
+		c.hub.Refresh()
+	}
+	return nil
 }
 
 func (c *Core) refreshDeviceAll(id string) {

@@ -95,6 +95,7 @@ class SettingsKeysTest {
             "setRemoteClaude" to mapOf("r-00000001/autoCompact" to "false"),
             "setUpdateCheckedAt" to 1_795_000_300_000L,
             "setUpdateNotified" to 905,
+            "setHubMigratedSettings" to true,
         )
 
     private val task =

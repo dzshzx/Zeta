@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
+import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
@@ -134,6 +135,8 @@ internal object SettingsBackup {
             "paneAll" to Strings::settingsBackupMachinePaneAll,
             "localName" to Strings::settingsBackupMachineLocalName,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
+            // 迁往共用中枢的本机一次性迁移完成标记（后续草稿/指令/置顶迁移标记也按此登记）
+            HubMigration.KEY_MIGRATED_SETTINGS to Strings::settingsBackupMachineHubMigratedSettings,
         )
 
     val items: List<BackupItem> =
