@@ -14001,14 +14001,14 @@ object Strings {
     fun diagHubTitle(): String = catalog.say("diagHubTitle")
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它正常运行过后意外退出时，Zeta 跟着退出、由系统重新打开；刚启动就退出的不再起，记一次启动失败。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明（还没有记录时）。
      */
     fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它正常运行过后意外退出时，Zeta 跟着退出、由系统重新打开；刚启动就退出的不再起，记一次启动失败。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
      */
