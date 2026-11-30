@@ -37,22 +37,20 @@ class AccountsPerHostTest {
         assertSame(hub.quota(remote), hub.quota(remote))
         assertNotSame(hub.quota(Backends.LOCAL), hub.quota(remote))
         assertNotSame(hub.accounts(Backends.LOCAL), hub.accounts(remote))
-        hub.quota(Backends.LOCAL).forget()
-        hub.quota(remote).forget()
         hub.quota(Backends.LOCAL).received(snapshot("max"))
         hub.quota(remote).received(snapshot("team"))
         assertEquals("max", hub.quota(Backends.LOCAL).snapshot?.subscription)
         assertEquals("team", hub.quota(remote).snapshot?.subscription)
-        // 存下来的也分开：重开应用后各读各的
+        // 不在本地存盘：重开应用后内存快照为空，等中枢推送
         val reopened = hub()
-        assertEquals("max", reopened.quota(Backends.LOCAL).snapshot?.subscription)
-        assertEquals("team", reopened.quota(remote).snapshot?.subscription)
-        // 一台换了账号，只清它的
-        reopened.quota(remote).forget()
+        assertNull(reopened.quota(Backends.LOCAL).snapshot)
         assertNull(reopened.quota(remote).snapshot)
-        assertEquals("max", hub().quota(Backends.LOCAL).snapshot?.subscription)
-        // 核心说在用的账号还没有数：存着的也清掉
-        reopened.quota(Backends.LOCAL).received(null)
-        assertNull(hub().quota(Backends.LOCAL).snapshot)
+        // 一台换了账号，只清它的
+        hub.quota(remote).forget()
+        assertNull(hub.quota(remote).snapshot)
+        assertEquals("max", hub.quota(Backends.LOCAL).snapshot?.subscription)
+        // 核心说在用的账号还没有数：内存里的也清掉
+        hub.quota(Backends.LOCAL).received(null)
+        assertNull(hub.quota(Backends.LOCAL).snapshot)
     }
 }

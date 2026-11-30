@@ -9,7 +9,6 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -123,12 +122,6 @@ object Quota {
             updatedAt = time(o.str("updatedAt")) ?: return null,
         )
     }
-
-    /** 重新读取存在本机的那份（核心给的原文，见 QuotaService）；读不懂时为 null。 */
-    fun fromSaved(text: String?): QuotaSnapshot? = runCatching {
-        fromCore(Json.parseToJsonElement(text ?: return null) as? JsonObject)
-    }
-        .getOrNull()
 
     private fun window(w: JsonObject): QuotaWindow? =
         QuotaWindow(
