@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/i18n"
 )
@@ -262,7 +263,7 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 			bg.Session.Cwd = next.Cwd
 		}
 		if next.Harness != "" {
-			bg.Session.Harness = next.Harness
+			bg.Session.Harness = sessionproto.NormalizeHarness(next.Harness)
 		}
 	}
 

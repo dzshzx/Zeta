@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -207,7 +208,7 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 		Message: func(kind string, line []byte) {
 			switch kind {
 			case "zeta_sessions":
-				u, err := hostlink.ParseSessions(line, h.ID)
+				u, err := parseNormalizedSessions(line, h.ID)
 				if err != nil {
 					log.Printf("host: 会话列表的推送解不开：%v", err)
 					return
@@ -224,6 +225,18 @@ func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 		},
 		Problem: w.Problem,
 	})
+}
+
+// parseNormalizedSessions 解一行 zeta_sessions 并把每项的 Harness 归一（兼容旧版核心不返回 harness 字段）。
+func parseNormalizedSessions(line []byte, backend string) (hostlink.SessionsUpdate, error) {
+	u, err := hostlink.ParseSessions(line, backend)
+	if err != nil {
+		return u, err
+	}
+	for i := range u.Upsert {
+		u.Upsert[i].Harness = sessionproto.NormalizeHarness(u.Upsert[i].Harness)
+	}
+	return u, nil
 }
 
 // ConfigHosts 是 ~/.ssh/config 里能选的主机：优先桌面 Config，否则走本机 Debian 的 OpenSSH 配置。

@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
@@ -33,7 +34,7 @@ func (h *Hub) Fork(last string, failed func(err error)) {
 				}
 				harness := c.Harness()
 				if fh := fork.State().Harness; fh != "" {
-					harness = hostlink.NormalizeHarness(fh)
+					harness = sessionproto.NormalizeHarness(fh)
 				}
 				h.CloseChat()
 				h.chat = &Chat{Backend: c.Backend, Session: hostlink.Session{Cwd: cwd, Backend: c.Backend, Harness: harness}, Conv: fork}

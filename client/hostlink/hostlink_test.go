@@ -323,15 +323,12 @@ func TestSessionsDecodeLive(t *testing.T) {
 }
 
 func TestSessionsDecodeHarness(t *testing.T) {
-	u, err := ParseSessions([]byte(`{"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":"agy"},{"id":"c","file":"/h","harness":"claude"}]}`), "r-1")
-	if err != nil || len(u.Upsert) != 3 {
+	u, err := ParseSessions([]byte(`{"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":"agy"},{"id":"c","file":"/h","harness":"claude"},{"id":"d","file":"/i","harness":" AGY "}]}`), "r-1")
+	if err != nil || len(u.Upsert) != 4 {
 		t.Fatalf("%+v %v", u, err)
 	}
-	if u.Upsert[0].Harness != HarnessClaude || u.Upsert[1].Harness != HarnessAgy || u.Upsert[2].Harness != HarnessClaude {
-		t.Errorf("harness: %q %q %q", u.Upsert[0].Harness, u.Upsert[1].Harness, u.Upsert[2].Harness)
-	}
-	if NormalizeHarness(" AGY ") != HarnessAgy || NormalizeHarness("") != HarnessClaude || NormalizeHarness("other") != HarnessClaude {
-		t.Error("NormalizeHarness")
+	if u.Upsert[0].Harness != "" || u.Upsert[1].Harness != "agy" || u.Upsert[2].Harness != "claude" || u.Upsert[3].Harness != " AGY " {
+		t.Errorf("harness: %q %q %q %q", u.Upsert[0].Harness, u.Upsert[1].Harness, u.Upsert[2].Harness, u.Upsert[3].Harness)
 	}
 }
 

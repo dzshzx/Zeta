@@ -43,14 +43,14 @@ func (c *Chat) Fresh() bool { return c.Session.ID == "" }
 // Harness 是这个对话当前用的 CLI 工具（"claude" 或 "agy"）。
 func (c *Chat) Harness() string {
 	if c == nil {
-		return hostlink.HarnessClaude
+		return sessionproto.HarnessClaude
 	}
 	if c.Conv != nil {
 		if h := c.Conv.State().Harness; h != "" {
-			return hostlink.NormalizeHarness(h)
+			return sessionproto.NormalizeHarness(h)
 		}
 	}
-	return hostlink.NormalizeHarness(c.Session.Harness)
+	return sessionproto.NormalizeHarness(c.Session.Harness)
 }
 
 // chatConn 是一台设备上给对话用的 serve 连接，和它上面的对话协议层。
@@ -92,7 +92,7 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 	if s.Harness == "" && s.ID != "" {
 		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
-	s.Harness = hostlink.NormalizeHarness(s.Harness)
+	s.Harness = sessionproto.NormalizeHarness(s.Harness)
 	h.seen(s)
 	if h.showing(s.Backend, s.ID) && s.ID != "" {
 		return
@@ -152,7 +152,7 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 	if !ok {
 		return
 	}
-	harness = hostlink.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
+	harness = sessionproto.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
 	s := hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness}
 	if h.adoptBackground(s, h.findBackgroundByKey(backend, key)) {
