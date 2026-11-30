@@ -26,6 +26,7 @@ type DeviceInfo struct {
 	DefaultCwd string `json:"default_cwd"`
 	Via        string `json:"via"`
 	Hostname   string `json:"hostname"`
+	Key        string `json:"key"`
 	// Fingerprint 是记下的主机指纹。
 	Fingerprint    string `json:"fingerprint"`
 	Off            bool   `json:"off"`
@@ -44,7 +45,7 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 	original.CustomName = ""
 	dh := c.hub.DefaultHarness(x.ID)
 	d := DeviceInfo{ID: x.ID, Name: x.Name(), CustomName: x.CustomName, Original: original.Name(), Target: x.Target,
-		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Fingerprint: x.Fingerprint(), Off: x.Off,
+		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, Fingerprint: x.Fingerprint(), Off: x.Off,
 		DefaultHarness: dh, Used: -1, ClaudeUsed: -1, AgyUsed: -1}
 	r := c.hub.Remote(x.ID)
 	if r == nil {
@@ -77,6 +78,10 @@ type (
 	deviceRenameParams struct {
 		ID   string `json:"id"`
 		Name string `json:"name"`
+	}
+	deviceKeyParams struct {
+		ID  string `json:"id"`
+		Key string `json:"key"`
 	}
 	cwdParams struct {
 		ID   string `json:"id"`
@@ -152,6 +157,24 @@ func init() {
 			return nil, locales.Err(func() string { return problem })
 		}
 		x.CustomName = strings.TrimSpace(p.Name)
+		return ok, c.hub.UpdateHost(x)
+	})
+	onLoop("device.setkey", func(c *Core, p deviceKeyParams) (any, error) {
+		x, found := c.hub.Host(p.ID)
+		if !found || p.ID == settings.Local {
+			return nil, locales.Err(locales.MobileDeviceGone)
+		}
+		key := strings.TrimSpace(p.Key)
+		switch {
+		case key == "", key == sshlink.KeyZeta:
+		case c.auth != nil && c.auth.has(key):
+		default:
+			return nil, locales.Err(locales.SshImportedKeyInvalid)
+		}
+		if x.Via != sshlink.ViaDirect || x.Key == key {
+			return ok, nil
+		}
+		x.Key = key
 		return ok, c.hub.UpdateHost(x)
 	})
 	blocking("device.checkcwd", func(c *Core, p cwdParams) (any, error) { return c.checkCwd(p) })

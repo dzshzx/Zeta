@@ -7,7 +7,7 @@
 package mobile
 
 import (
-	"bytes"
+	"cmp"
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
@@ -22,7 +22,6 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -56,9 +55,10 @@ type Config struct {
 type Core struct {
 	hub     *hub.Hub
 	changed func()
-	auth    *appAuth    // Start 起的才有；测试里 New 建的没有，不调 key、importkey、resetkey
-	dir     string      // 设置目录，诊断包带上它下面 diag/ 里的文件
-	log     *runlog.Log // Zeta 自己的运行日志，见 Config.Log
+	auth    *appAuth       // Start 起的才有；测试里 New 建的没有，不调 key、key.load、key.import、key.delete
+	links   *sshlink.Links // Start 起的才有，供 key.delete 断开正在用该密钥的直连
+	dir     string         // 设置目录，诊断包带上它下面 diag/ 里的文件
+	log     *runlog.Log    // Zeta 自己的运行日志，见 Config.Log
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
@@ -96,6 +96,7 @@ type job struct {
 type probed struct {
 	target string
 	via    string
+	key    string
 	found  host.Found
 }
 
@@ -104,70 +105,6 @@ type devices struct{ *host.Devices }
 
 func (devices) ConfigHosts() ([]string, error) { return nil, nil }
 func (devices) Keys() []string                 { return nil }
-
-// appAuth 用 Zeta 的密钥登录，地址要写明用户：导入了私钥时用导入的，否则用 Zeta 自己生成的那把。
-// 换了以后新起的连接用新的，已经连着的不受影响。
-type appAuth struct {
-	mu       sync.Mutex
-	own      ssh.Signer
-	imported ssh.Signer
-}
-
-func (a *appAuth) signer() (ssh.Signer, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if a.imported != nil {
-		return a.imported, true
-	}
-	return a.own, false
-}
-
-func (a *appAuth) set(imported ssh.Signer) {
-	a.mu.Lock()
-	a.imported = imported
-	a.mu.Unlock()
-}
-
-// public 是在用的那把的公钥（authorized_keys 的一行），和在用的是不是导入的。
-func (a *appAuth) public() (string, bool) {
-	s, imported := a.signer()
-	line := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(s.PublicKey())))
-	if !imported {
-		line += " zeta-ios"
-	}
-	return line, imported
-}
-
-// Resolve 见 sshlink.Resolver。
-func (a *appAuth) Resolve(target, key string) (sshlink.Route, error) {
-	s, _ := a.signer()
-	return sshlink.KeyAuth{Signer: s}.Resolve(target, key)
-}
-
-// Rejected 见 sshlink.Resolver。
-// 按这次连接用的那把说，不看现在在用哪把（中途换了钥匙时两者不同）。
-func (a *appAuth) Rejected(route sshlink.Route) error {
-	a.mu.Lock()
-	own := a.own
-	a.mu.Unlock()
-	if len(route.Signers) == 1 && !bytes.Equal(route.Signers[0].PublicKey().Marshal(), own.PublicKey().Marshal()) {
-		return locales.Err(locales.MobileImportedKeyRejected)
-	}
-	return locales.Err(locales.MobileKeyRejected)
-}
-
-// parseKey 读导入的私钥（OpenSSH 或 PEM 格式，可以有密码），答签名用的和去掉密码后的 OpenSSH 格式（界面存进钥匙串，
-// 以后起核心时原样交回来，不用再问密码）。共用 client/sshlink.ParseKey。
-func parseKey(text, passphrase string) (ssh.Signer, string, error) {
-	signer, pemText, err := sshlink.ParseKey(text, passphrase)
-	if errors.Is(err, sshlink.ErrPassphraseMissing) {
-		return nil, "", locales.Err(locales.MobileKeyNeedsPassphrase)
-	}
-	if err != nil {
-		return nil, "", locales.Err(locales.MobileKeyUnreadable)
-	}
-	return signer, pemText, nil
-}
 
 // Start 起核心：读设置、取编进来的 zeta-helper 和 claude-switch，订阅列着的设备的会话列表。
 func Start(c Config) (core *Core, err error) {
@@ -183,6 +120,7 @@ func Start(c Config) (core *Core, err error) {
 	}
 	var dev hub.Devices
 	var auth *appAuth
+	var links *sshlink.Links
 	if c.Devices != nil {
 		dev = c.Devices
 	} else {
@@ -193,16 +131,27 @@ func Start(c Config) (core *Core, err error) {
 		if err != nil {
 			return nil, err
 		}
-		auth = &appAuth{own: signer}
+		auth = newAppAuth(signer)
 		set, err := host.NewDevices(auth)
 		if err != nil {
 			return nil, err
 		}
 		set.Device = c.Device
+		links = set.Links
 		dev = devices{set}
 	}
 	core = New(prefs, dev, c.Changed)
 	core.auth = auth
+	core.links = links
+	if links != nil {
+		links.SetOnKeyMatched(func(hostID, keyID string) {
+			core.post(func() {
+				if err := core.hub.SetHostMatchedKey(hostID, keyID); err != nil {
+					log.Printf("zeta: save matched key for %s: %v", hostID, err)
+				}
+			})
+		})
+	}
 	core.dir, core.log = c.Dir, c.Log
 	if c.Event != nil {
 		core.SetEventHandler(c.Event)
@@ -398,7 +347,7 @@ var ok = OKReply{OK: true}
 
 var errUnknown = errors.New("unknown method")
 
-// errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、importkey、resetkey 答的。
+// errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、key.load、key.import、key.delete 答的。
 var errNoKeyMgmt = errors.New("key management not available in this mode")
 
 func (c *Core) call(method string, raw []byte) (any, error) {
@@ -410,8 +359,9 @@ func (c *Core) call(method string, raw []byte) (any, error) {
 
 // 聊天页和设备的方法（见 docs/ios.md「核心桥」）。别的领域在各自的文件里登记。
 type (
-	targetParams struct {
+	probeParams struct {
 		Target string `json:"target"`
+		Key    string `json:"key,omitempty"`
 	}
 	tokenParams struct {
 		Token string `json:"token"`
@@ -440,33 +390,10 @@ type (
 		RequestID string          `json:"request_id"`
 		Reply     json.RawMessage `json:"reply"`
 	}
-	keyParams struct {
-		Key        string `json:"key"`
-		Passphrase string `json:"passphrase"`
-	}
 )
 
 func init() {
-	blocking("probe", func(c *Core, p targetParams) (any, error) { return c.probe(p.Target) })
-	blocking("key", func(c *Core, _ none) (any, error) { return c.key("") })
-	blocking("importkey", func(c *Core, p keyParams) (any, error) {
-		if c.auth == nil {
-			return nil, errNoKeyMgmt
-		}
-		signer, text, err := parseKey(p.Key, p.Passphrase)
-		if err != nil {
-			return nil, err
-		}
-		c.auth.set(signer)
-		return c.key(text)
-	})
-	blocking("resetkey", func(c *Core, _ none) (any, error) {
-		if c.auth == nil {
-			return nil, errNoKeyMgmt
-		}
-		c.auth.set(nil)
-		return c.key("")
-	})
+	blocking("probe", func(c *Core, p probeParams) (any, error) { return c.probe(p) })
 	// state 和 state.delta 取走的是同一份条目变化（Conv.Take）：state 交出去的不在增量基准里，作废基准，下一次 state.delta
 	// 回退全量；上一次是 state.delta 或 state.snapshot 取的（基准还在）时，这次 state 整份交条目，不漏掉那边取走的。
 	// 只用 state 的界面（iOS）基准一直是空的，照常只交变化，也不必每次算基准
@@ -565,19 +492,28 @@ type Probed struct {
 	System         string `json:"system,omitempty"`
 	HostKey        string `json:"host_key,omitempty"`
 	HostKeyChanged bool   `json:"host_key_changed,omitempty"`
+	MatchedKey     string `json:"matched_key,omitempty"`
 }
 
-func (c *Core) probe(target string) (Probed, error) {
-	target = strings.TrimSpace(target)
-	f, err := c.hub.Probe(target, "", "")
+func (c *Core) probe(p probeParams) (Probed, error) {
+	target := strings.TrimSpace(p.Target)
+	key := strings.TrimSpace(p.Key)
+	f, err := c.hub.Probe(target, "", key)
 	if err != nil {
 		return Probed{}, err
 	}
+	matched := cmp.Or(key, f.MatchedKey)
 	token := sshlink.NewID()
 	c.mu.Lock()
-	c.probes[token] = probed{target: target, found: f}
+	c.probes[token] = probed{target: target, key: matched, found: f}
 	c.mu.Unlock()
-	return Probed{Token: token, Summary: f.Summary(), Hostname: f.Hostname, Fingerprint: sshlink.Fingerprint(f.HostKey)}, nil
+	return Probed{
+		Token:       token,
+		Summary:     f.Summary(),
+		Hostname:    f.Hostname,
+		Fingerprint: sshlink.Fingerprint(f.HostKey),
+		MatchedKey:  matched,
+	}, nil
 }
 
 func (c *Core) add(token string) (any, error) {
@@ -589,27 +525,9 @@ func (c *Core) add(token string) (any, error) {
 		return nil, locales.Err(locales.MobileProbeFirst)
 	}
 	if p.via != "" {
-		_, err := c.hub.AddHostVia(p.target, p.via, "", p.found)
+		_, err := c.hub.AddHostVia(p.target, p.via, p.key, p.found)
 		return ok, err
 	}
-	_, err := c.hub.AddHost(p.target, "", p.found)
+	_, err := c.hub.AddHost(p.target, p.key, p.found)
 	return ok, err
-}
-
-// Key 是 key、importkey、resetkey 答的：在用的那把的公钥、是不是导入的、版本名；importkey 另答去掉密码的私钥 PEM，
-// 界面存进钥匙串，下次起核心后用 importkey 原样交回来。
-type Key struct {
-	Public   string `json:"public"`
-	Imported bool   `json:"imported"`
-	Version  string `json:"version"`
-	PEM      string `json:"pem,omitempty"`
-}
-
-// key 答在用的那把；pemText 是刚导入的私钥（importkey 才有）。换了钥匙以后新起的连接用新的，已经连着的不断开。
-func (c *Core) key(pemText string) (Key, error) {
-	if c.auth == nil {
-		return Key{}, errNoKeyMgmt
-	}
-	public, imported := c.auth.public()
-	return Key{Public: public, Imported: imported, Version: appversion.Current().Name, PEM: pemText}, nil
 }

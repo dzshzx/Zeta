@@ -657,6 +657,25 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 	return nil
 }
 
+// SetHostMatchedKey 在直连设备原先未指定私钥（自动模式）且刚通过认证试出 keyID 时记下该私钥并落盘，
+// 不走 UpdateHost，也不断开已在运行的会话列表订阅、对话连接或 SSH 连接（sshlink.Links 会直接沿用）。主线程上调用。
+func (h *Hub) SetHostMatchedKey(id, keyID string) error {
+	if keyID == "" {
+		return nil
+	}
+	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == id })
+	if i < 0 {
+		return nil
+	}
+	old := h.hosts[i]
+	if old.Via != sshlink.ViaDirect || old.Key != "" {
+		return nil
+	}
+	hosts := slices.Clone(h.hosts)
+	hosts[i].Key = keyID
+	return h.setHosts(hosts)
+}
+
 // RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。
 func (h *Hub) RemoveHost(id string) error {
 	hosts := slices.DeleteFunc(slices.Clone(h.hosts), func(x sshlink.Host) bool { return x.ID == id })

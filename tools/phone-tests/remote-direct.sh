@@ -99,14 +99,14 @@ vd prefs-set \
   "remoteHosts=[{\"id\":\"$mig_id\",\"name\":\"迁移测试\",\"target\":\"zeta-e2e-loopback\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\",\"via\":\"debian\"}]" \
   "backend=local" "rootfs=$ROOTFS"
 vd launch
-sleep 6
+wait_text '.' 30 || { echo "冷启动后一直没有控件"; vd shot migrate-launch-missing.png >/dev/null; exit 1; }
 
 # 进入设置首页 → 迁移测试主机页 → 滚到连接方式
 android "am start --display $DISPLAY_ID --activity-single-top -n $PKG/com.dzshzx.zeta.ui.MainActivity --es com.dzshzx.zeta.extra.SETTINGS_PAGE Permissions >/dev/null"
-sleep 2
+wait_text '^权限与状态$' 30 || { echo "没打开权限健康页"; vd shot migrate-permissions-missing.png >/dev/null; exit 1; }
+sleep 0.5
 vd key 4 >/dev/null
-sleep 1.5
-wait_text '^迁移测试$' 10 || { echo "设置页找不到「迁移测试」"; vd shot migrate-settings-missing.png >/dev/null; exit 1; }
+wait_text '^迁移测试$' 15 || { echo "设置页找不到「迁移测试」"; vd shot migrate-settings-missing.png >/dev/null; exit 1; }
 vd tap-text '^迁移测试$' >/dev/null
 sleep 1.5
 for _ in 1 2 3 4 5 6; do

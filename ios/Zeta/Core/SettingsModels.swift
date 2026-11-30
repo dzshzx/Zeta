@@ -15,6 +15,7 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     let hostname: String
     let fingerprint: String
     let off: Bool
+    private let rawKey: String?
     /// 在用的中转名；used 是最要紧的额度窗口用了百分之几，没有时是 -1。
     let relay: String
     let used: Int
@@ -28,12 +29,16 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
         case id, name, original, target, home, via, hostname, fingerprint, off, relay, used
         case customName = "custom_name"
         case defaultCwd = "default_cwd"
+        case rawKey = "key"
         case rawDefaultHarness = "default_harness"
         case claudeRelay = "claude_relay"
         case claudeUsed = "claude_used"
         case agyRelay = "agy_relay"
         case agyUsed = "agy_used"
     }
+
+    /// 设备选用的直连登录密钥（"" 为自动，"zeta" 为 Zeta 密钥，或导入密钥编号）。
+    var key: String { rawKey ?? "" }
 
     /// 这台设备新建对话默认用的工具，缺省回退 "claude"。
     var defaultHarness: String {
@@ -268,4 +273,59 @@ struct PathResult: Decodable, Sendable {
 
 struct TextResult: Decodable, Sendable {
     let text: String
+}
+
+/// 已导入的 SSH 私钥元数据（不含私钥明文与口令）。
+struct ImportedKey: Codable, Sendable, Identifiable, Hashable {
+    static let zeta = "zeta"
+    static let maxKeyBytes = 256 * 1024
+
+    let id: String
+    let name: String
+    let publicKey: String
+    let fingerprint: String
+    let algorithm: String
+    let createdAt: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, fingerprint, algorithm
+        case publicKey = "public"
+        case createdAt = "created_at"
+    }
+}
+
+/// 方法 key、key.load、key.delete 的结果。
+struct KeyInfo: Decodable, Sendable {
+    let `public`: String
+    let fingerprint: String
+    let version: String
+    let imported: [ImportedKey]
+}
+
+/// 方法 key.import 的结果（带去掉密码的 OpenSSH 私钥 PEM，供存进钥匙串）。
+struct ImportKeyReply: Decodable, Sendable {
+    let id: String
+    let name: String
+    let publicKey: String
+    let fingerprint: String
+    let algorithm: String
+    let createdAt: Int64
+    let pem: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, fingerprint, algorithm, pem
+        case publicKey = "public"
+        case createdAt = "created_at"
+    }
+
+    var meta: ImportedKey {
+        ImportedKey(
+            id: id,
+            name: name,
+            publicKey: publicKey,
+            fingerprint: fingerprint,
+            algorithm: algorithm,
+            createdAt: createdAt
+        )
+    }
 }

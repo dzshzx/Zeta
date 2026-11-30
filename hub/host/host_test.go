@@ -15,7 +15,27 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/egoist/mygo/i18n"
+	"golang.org/x/crypto/ssh"
 )
+
+type stubMultiAuth struct {
+	ids     []string
+	signers []ssh.Signer
+}
+
+func (a stubMultiAuth) Resolve(target, key string) (sshlink.Route, error) {
+	t, _ := sshlink.ParseTarget(target)
+	if key != "" {
+		for i, id := range a.ids {
+			if id == key {
+				return sshlink.Route{Target: t, Signers: []ssh.Signer{a.signers[i]}, SignerIDs: []string{id}, Keys: id}, nil
+			}
+		}
+	}
+	return sshlink.Route{Target: t, Signers: a.signers, SignerIDs: a.ids, Keys: "auto"}, nil
+}
+
+func (stubMultiAuth) Rejected(sshlink.Route) error { return sshlink.Problem("rejected") }
 
 // box 是测试里的一台设备：sshtest 的服务器，命令在临时家目录里真跑 bash。
 type box struct {
@@ -79,6 +99,17 @@ func TestProbeReportsTheDevice(t *testing.T) {
 	// 记下的指纹对得上才连
 	if _, err := Probe(b.links, b.host.Target, b.host.HostKey, ""); err != nil {
 		t.Errorf("expected key: %v", err)
+	}
+	// 自动探测带回通过认证的私钥标识
+	wrongKey, goodKey := sshtest.NewKey(t), sshtest.NewKey(t)
+	authServer := sshtest.Start(t, t.TempDir(), goodKey.PublicKey())
+	authLinks := sshlink.NewLinks(stubMultiAuth{ids: []string{"k-wrong", "k-good"}, signers: []ssh.Signer{wrongKey, goodKey}}, time.Minute)
+	authBox := &box{server: authServer}
+	authBox.fakeClaude(t)
+	authTarget := "zeta@127.0.0.1:" + strconv.Itoa(authServer.Port)
+	mf, err := Probe(authLinks, authTarget, "", "")
+	if err != nil || mf.MatchedKey != "k-good" {
+		t.Fatalf("auto Probe MatchedKey = %q, err = %v", mf.MatchedKey, err)
 	}
 	other := newBox(t)
 	_, err = Probe(b.links, b.host.Target, other.host.HostKey, "")

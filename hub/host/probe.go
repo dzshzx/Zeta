@@ -17,14 +17,15 @@ printf 'zeta_agy %s\n' "$(agy --version 2>/dev/null | head -n 1)"
 printf 'zeta_system %s\n' "$(uname -sm 2>/dev/null)"
 printf 'zeta_hostname %s\n' "$(uname -n 2>/dev/null)"`
 
-// Found 是连一次查到的情况。HostKey 是对方的主机公钥（base64），加设备时记下。
+// Found 是连一次查到的情况。HostKey 是对方的主机公钥（base64），加设备时记下；MatchedKey 是直连探测通过认证的私钥标识。
 type Found struct {
-	Home     string
-	Claude   string // 版本号
-	Agy      string // 版本号
-	System   string // uname -sm
-	Hostname string // 查不到是空
-	HostKey  string
+	Home       string
+	Claude     string // 版本号
+	Agy        string // 版本号
+	System     string // uname -sm
+	Hostname   string // 查不到是空
+	HostKey    string
+	MatchedKey string
 }
 
 // DefaultHarness 返回根据探测结果推荐的默认 CLI 工具：仅安装了 agy 时为 "agy"，其余默认为 "claude"。
@@ -62,12 +63,13 @@ func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found,
 		tz = hostlink.LocalTimeZone()
 	}
 	command := hostlink.RemoteCommand(ProbeScript, LinuxName, tz, true)
-	seen, r, err := links.Probe(target, key, expected, command, sshlink.ProbeTimeout)
+	seen, matched, r, err := links.ProbeWithKey(target, key, expected, command, sshlink.ProbeTimeout)
 	if err != nil {
 		return Found{}, err
 	}
 	f, err := parseProbe(r, lastLine)
 	f.HostKey = seen
+	f.MatchedKey = matched
 	return f, err
 }
 

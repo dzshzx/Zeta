@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"cmp"
 	"errors"
 	"strings"
 
@@ -123,9 +124,13 @@ func (c *Core) probeVia(p probeViaParams) (Probed, error) {
 		}
 		return Probed{}, err
 	}
+	matched := ""
+	if via == sshlink.ViaDirect {
+		matched = cmp.Or(strings.TrimSpace(p.Key), f.MatchedKey)
+	}
 	token := sshlink.NewID()
 	c.mu.Lock()
-	c.probes[token] = probed{target: target, via: via, found: f}
+	c.probes[token] = probed{target: target, via: via, key: matched, found: f}
 	c.mu.Unlock()
 	return Probed{
 		Token:       token,
@@ -137,5 +142,6 @@ func (c *Core) probeVia(p probeViaParams) (Probed, error) {
 		Agy:         f.Agy,
 		System:      f.System,
 		HostKey:     f.HostKey,
+		MatchedKey:  matched,
 	}, nil
 }

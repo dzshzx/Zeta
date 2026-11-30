@@ -63,10 +63,17 @@ struct DeviceSettingsView: View {
                 LabeledContent("默认工作目录", value: info.defaultCwd.isEmpty ? info.home : info.defaultCwd)
             }
             .tint(.primary)
+            if info.via != "debian" {
+                loginKeyPicker(info)
+            }
             Picker("新对话默认工具", selection: defaultHarnessBinding(info)) {
                 ForEach(Harness.all, id: \.self) { item in
                     Text(Harness.name(item)).tag(item)
                 }
+            }
+        } footer: {
+            if info.via != "debian", isSelectedKeyInvalid(info) {
+                Text("导入的密钥已失效，请重新导入").foregroundStyle(.red)
             }
         }
         harnessSection(info)
@@ -115,10 +122,39 @@ struct DeviceSettingsView: View {
         }
     }
 
-    private func reload() async {
-        if let list = try? await model.request("devices", as: [DeviceInfo].self) {
-            info = list.first { $0.id == id }
+    private func loginKeyPicker(_ info: DeviceInfo) -> some View {
+        let missing = isMissingKey(info)
+        return Picker("登录密钥", selection: Binding {
+            info.key
+        } set: { next in
+            model.setDeviceKey(id, key: next)
+        }) {
+            Text("自动").tag("")
+            Text("Zeta 的密钥").tag(ImportedKey.zeta)
+            ForEach(model.importedKeys) { item in
+                Text(item.name).tag(item.id)
+            }
+            if missing {
+                Text("已失效的密钥").tag(info.key)
+            }
         }
+    }
+
+    private func isMissingKey(_ info: DeviceInfo) -> Bool {
+        let current = info.key
+        return !current.isEmpty && current != ImportedKey.zeta
+            && !model.importedKeys.contains { $0.id == current }
+    }
+
+    private func isSelectedKeyInvalid(_ info: DeviceInfo) -> Bool {
+        let current = info.key
+        if current.isEmpty || current == ImportedKey.zeta { return false }
+        return isMissingKey(info) || !model.isKeyReadable(current)
+    }
+
+    private func reload() async {
+        await model.reloadDevices()
+        info = model.devices.first { $0.id == id }
     }
 }
 

@@ -1431,14 +1431,14 @@ func (msgs Messages) AccountsRelayRemoveFailed(error string) string {
 	return Catalog.Format(msgs.locale, "accountsRelayRemoveFailed", map[string]any{"error": error})
 }
 
-// MobileImportedKeyRejected says "服务器未接受导入的私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
+// MobileImportedKeyRejected says "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
 // in the language the app shows.
 //
 // iOS 版：用导入的私钥登录、SSH
 // 登录被拒时设备页和聊天页说的原因。
 func MobileImportedKeyRejected() string { return In(i18n.Locale()).MobileImportedKeyRejected() }
 
-// MobileImportedKeyRejected says "服务器未接受导入的私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
+// MobileImportedKeyRejected says "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys…"
 // in the language of msgs.
 //
 // iOS 版：用导入的私钥登录、SSH
