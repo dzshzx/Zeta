@@ -32,6 +32,7 @@ var literalExceptions = []literalcheck.Exception{
 	{"chat/subagent.go", "chat: %s 的 conv.subagent 解不开：%v", literalcheck.WhyLog},
 	{"chat/subagent.go", "chat: %s 的子代理 %s：%v，重新看", literalcheck.WhyLog},
 	{"chat/taskoutput.go", "chat: %s 的 conv.task_output 解不开：%v", literalcheck.WhyLog},
+	{"chat/swarm.go", "chat: %s 的 conv.swarm 解不开：%v", literalcheck.WhyLog},
 	{"chat/watch.go", "chat: %s 重新看 %v 没成：%v", literalcheck.WhyLog},
 	{"chat/items/items.go", "解码聊天条目：%w", literalcheck.WhyInner + "（解不开的推送只记日志）"},
 	{"chat/items/items.go", "聊天条目的替换越界：从 %d 起去掉 %d 项，列表只有 %d 项", literalcheck.WhyInner + "（对不上时记日志、整份重取）"},

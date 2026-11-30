@@ -28,6 +28,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
+		"watch", "swarm", "swarm.earlier",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
@@ -167,5 +168,74 @@ func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
 	st := call[State](t, c, "state", nil)
 	if st.Side.Sort != "created" || st.Seq == 0 {
 		t.Fatalf("core did not recover cleanly: %+v", st)
+	}
+}
+
+func TestSwarmContractCompatibility(t *testing.T) {
+	// 旧端 / iOS 仅解码 SwarmState 的旧字段（title、members[{name, model, role, status}]），
+	// 新字段全部为只加不改的可选字段，且 members 即使为空也必须是数组 [] 而非 null。
+	raw, err := json.Marshal(coreapi.SwarmState{
+		Title:             "发布",
+		Members:           []coreapi.SwarmMember{{Name: "w1", Model: "sonnet", Role: "worker", Status: "working", ConversationID: "c1"}},
+		WorkingCount:      1,
+		AlertCount:        0,
+		RemoteUnsupported: false,
+		Backend:           "local",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var legacy struct {
+		Title   string `json:"title"`
+		Members []struct {
+			Name   string `json:"name"`
+			Model  string `json:"model"`
+			Role   string `json:"role"`
+			Status string `json:"status"`
+		} `json:"members"`
+	}
+	if err := json.Unmarshal(raw, &legacy); err != nil {
+		t.Fatalf("旧端结构解码失败：%v", err)
+	}
+	if legacy.Title != "发布" || len(legacy.Members) != 1 || legacy.Members[0].Name != "w1" || legacy.Members[0].Status != "working" {
+		t.Fatalf("旧端解码内容不对：%+v", legacy)
+	}
+
+	// SwarmPage 与 SwarmEarlierReply 严格往返校验。
+	reply := SwarmEarlierReply{
+		Messages:    []coreapi.SwarmMessage{{Seq: 1, Agent: "coordinator", Text: "hi"}},
+		Omitted:     0,
+		Total:       1,
+		BoardEpoch:  1,
+		Located:     true,
+		Found:       true,
+		LocateSeq:   1,
+		LocateIndex: 0,
+		Board: SwarmPage{
+			Watched:  true,
+			Loaded:   true,
+			Rev:      2,
+			ID:       "sw-1",
+			Title:    "发布",
+			Head:     1,
+			Total:    1,
+			Channels: []coreapi.SwarmChannel{},
+			Alerts:   []SwarmAlertView{{SwarmAlert: coreapi.SwarmAlert{ID: "a1", Kind: "stuck", Member: "w1"}, Text: "w1 stuck"}},
+			Members:  []SwarmMemberView{{SwarmBoardMember: coreapi.SwarmBoardMember{Name: "w1", Status: "working"}, StatusText: "Working", RoleText: "Worker"}},
+			Messages: []coreapi.SwarmMessage{{Seq: 1, Agent: "coordinator", Text: "hi"}},
+		},
+	}
+	encoded, err := json.Marshal(reply)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded SwarmEarlierReply
+	dec := json.NewDecoder(bytes.NewReader(encoded))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&decoded); err != nil {
+		t.Fatalf("SwarmEarlierReply 严格解码失败：%v", err)
+	}
+	if !reflect.DeepEqual(reply, decoded) {
+		t.Fatalf("SwarmEarlierReply 往返不一致：\nwant: %+v\ngot:  %+v", reply, decoded)
 	}
 }

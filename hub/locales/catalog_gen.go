@@ -2418,3 +2418,263 @@ func AndroidSshNotReady() string { return In(i18n.Locale()).AndroidSshNotReady()
 func (msgs Messages) AndroidSshNotReady() string {
 	return Catalog.Format(msgs.locale, "androidSshNotReady", nil)
 }
+
+// SwarmStatusWorking says "工作中"
+// in the language the app shows.
+//
+// 协同工作板成员状态：正在执行任务。
+func SwarmStatusWorking() string { return In(i18n.Locale()).SwarmStatusWorking() }
+
+// SwarmStatusWorking says "工作中"
+// in the language of msgs.
+//
+// 协同工作板成员状态：正在执行任务。
+func (msgs Messages) SwarmStatusWorking() string {
+	return Catalog.Format(msgs.locale, "swarmStatusWorking", nil)
+}
+
+// SwarmStatusWaiting says "等待"
+// in the language the app shows.
+//
+// 协同工作板成员状态：等待消息板更新。
+func SwarmStatusWaiting() string { return In(i18n.Locale()).SwarmStatusWaiting() }
+
+// SwarmStatusWaiting says "等待"
+// in the language of msgs.
+//
+// 协同工作板成员状态：等待消息板更新。
+func (msgs Messages) SwarmStatusWaiting() string {
+	return Catalog.Format(msgs.locale, "swarmStatusWaiting", nil)
+}
+
+// SwarmStatusKilled says "已终止"
+// in the language the app shows.
+//
+// 协同工作板成员状态：已被终止。
+func SwarmStatusKilled() string { return In(i18n.Locale()).SwarmStatusKilled() }
+
+// SwarmStatusKilled says "已终止"
+// in the language of msgs.
+//
+// 协同工作板成员状态：已被终止。
+func (msgs Messages) SwarmStatusKilled() string {
+	return Catalog.Format(msgs.locale, "swarmStatusKilled", nil)
+}
+
+// SwarmStatusStopped says "已停止"
+// in the language the app shows.
+//
+// 协同工作板成员状态：已停止运行。
+func SwarmStatusStopped() string { return In(i18n.Locale()).SwarmStatusStopped() }
+
+// SwarmStatusStopped says "已停止"
+// in the language of msgs.
+//
+// 协同工作板成员状态：已停止运行。
+func (msgs Messages) SwarmStatusStopped() string {
+	return Catalog.Format(msgs.locale, "swarmStatusStopped", nil)
+}
+
+// SwarmRoleCoordinator says "协调者"
+// in the language the app shows.
+//
+// 协同工作板成员角色：协调者。
+func SwarmRoleCoordinator() string { return In(i18n.Locale()).SwarmRoleCoordinator() }
+
+// SwarmRoleCoordinator says "协调者"
+// in the language of msgs.
+//
+// 协同工作板成员角色：协调者。
+func (msgs Messages) SwarmRoleCoordinator() string {
+	return Catalog.Format(msgs.locale, "swarmRoleCoordinator", nil)
+}
+
+// SwarmRoleWorker says "执行成员"
+// in the language the app shows.
+//
+// 协同工作板成员角色：普通执行成员。
+func SwarmRoleWorker() string { return In(i18n.Locale()).SwarmRoleWorker() }
+
+// SwarmRoleWorker says "执行成员"
+// in the language of msgs.
+//
+// 协同工作板成员角色：普通执行成员。
+func (msgs Messages) SwarmRoleWorker() string {
+	return Catalog.Format(msgs.locale, "swarmRoleWorker", nil)
+}
+
+// SwarmRoleNarrator says "播报员"
+// in the language the app shows.
+//
+// 协同工作板成员角色：播报员。
+func SwarmRoleNarrator() string { return In(i18n.Locale()).SwarmRoleNarrator() }
+
+// SwarmRoleNarrator says "播报员"
+// in the language of msgs.
+//
+// 协同工作板成员角色：播报员。
+func (msgs Messages) SwarmRoleNarrator() string {
+	return Catalog.Format(msgs.locale, "swarmRoleNarrator", nil)
+}
+
+// SwarmRoleMonitor says "巡检员"
+// in the language the app shows.
+//
+// 协同工作板成员角色：巡检员。
+func SwarmRoleMonitor() string { return In(i18n.Locale()).SwarmRoleMonitor() }
+
+// SwarmRoleMonitor says "巡检员"
+// in the language of msgs.
+//
+// 协同工作板成员角色：巡检员。
+func (msgs Messages) SwarmRoleMonitor() string {
+	return Catalog.Format(msgs.locale, "swarmRoleMonitor", nil)
+}
+
+// SwarmAlertQuota says "{member} 额度已耗尽"
+// in the language the app shows.
+//
+// 协同工作板告警：某成员额度耗尽且无补充说明。
+func SwarmAlertQuota(member string) string { return In(i18n.Locale()).SwarmAlertQuota(member) }
+
+// SwarmAlertQuota says "{member} 额度已耗尽"
+// in the language of msgs.
+//
+// 协同工作板告警：某成员额度耗尽且无补充说明。
+func (msgs Messages) SwarmAlertQuota(member string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertQuota", map[string]any{"member": member})
+}
+
+// SwarmAlertQuotaDetail says "{member} 额度已耗尽：{detail}"
+// in the language the app shows.
+//
+// 协同工作板告警：某成员额度耗尽并附带原因说明。
+func SwarmAlertQuotaDetail(member string, detail string) string {
+	return In(i18n.Locale()).SwarmAlertQuotaDetail(member, detail)
+}
+
+// SwarmAlertQuotaDetail says "{member} 额度已耗尽：{detail}"
+// in the language of msgs.
+//
+// 协同工作板告警：某成员额度耗尽并附带原因说明。
+func (msgs Messages) SwarmAlertQuotaDetail(member string, detail string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertQuotaDetail", map[string]any{"member": member, "detail": detail})
+}
+
+// SwarmAlertError says "{member} 执行出错"
+// in the language the app shows.
+//
+// 协同工作板告警：某成员执行出错且无补充说明。
+func SwarmAlertError(member string) string { return In(i18n.Locale()).SwarmAlertError(member) }
+
+// SwarmAlertError says "{member} 执行出错"
+// in the language of msgs.
+//
+// 协同工作板告警：某成员执行出错且无补充说明。
+func (msgs Messages) SwarmAlertError(member string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertError", map[string]any{"member": member})
+}
+
+// SwarmAlertErrorDetail says "{member} 执行出错：{detail}"
+// in the language the app shows.
+//
+// 协同工作板告警：某成员执行出错并附带原因说明。
+func SwarmAlertErrorDetail(member string, detail string) string {
+	return In(i18n.Locale()).SwarmAlertErrorDetail(member, detail)
+}
+
+// SwarmAlertErrorDetail says "{member} 执行出错：{detail}"
+// in the language of msgs.
+//
+// 协同工作板告警：某成员执行出错并附带原因说明。
+func (msgs Messages) SwarmAlertErrorDetail(member string, detail string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertErrorDetail", map[string]any{"member": member, "detail": detail})
+}
+
+// SwarmAlertStuck says "{member} 超过 10 分钟无进展"
+// in the language the app shows.
+//
+// 协同工作板告警：某成员长时间处于工作中状态但无新进展。
+func SwarmAlertStuck(member string) string { return In(i18n.Locale()).SwarmAlertStuck(member) }
+
+// SwarmAlertStuck says "{member} 超过 10 分钟无进展"
+// in the language of msgs.
+//
+// 协同工作板告警：某成员长时间处于工作中状态但无新进展。
+func (msgs Messages) SwarmAlertStuck(member string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertStuck", map[string]any{"member": member})
+}
+
+// SwarmAlertOtherDetail says "{member}：{detail}"
+// in the language the app shows.
+//
+// 协同工作板其他类型告警的通用展示格式。
+func SwarmAlertOtherDetail(member string, detail string) string {
+	return In(i18n.Locale()).SwarmAlertOtherDetail(member, detail)
+}
+
+// SwarmAlertOtherDetail says "{member}：{detail}"
+// in the language of msgs.
+//
+// 协同工作板其他类型告警的通用展示格式。
+func (msgs Messages) SwarmAlertOtherDetail(member string, detail string) string {
+	return Catalog.Format(msgs.locale, "swarmAlertOtherDetail", map[string]any{"member": member, "detail": detail})
+}
+
+// SwarmRemoteUnsupported says "该协同工作板成员分布在多台机器上，暂不支持查看看板"
+// in the language the app shows.
+//
+// 协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。
+func SwarmRemoteUnsupported() string { return In(i18n.Locale()).SwarmRemoteUnsupported() }
+
+// SwarmRemoteUnsupported says "该协同工作板成员分布在多台机器上，暂不支持查看看板"
+// in the language of msgs.
+//
+// 协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。
+func (msgs Messages) SwarmRemoteUnsupported() string {
+	return Catalog.Format(msgs.locale, "swarmRemoteUnsupported", nil)
+}
+
+// SwarmRemoteUnsupportedBackend says "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板"
+// in the language the app shows.
+//
+// 协同工作板后端不是 local 时的提示说明。
+func SwarmRemoteUnsupportedBackend(backend string) string {
+	return In(i18n.Locale()).SwarmRemoteUnsupportedBackend(backend)
+}
+
+// SwarmRemoteUnsupportedBackend says "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板"
+// in the language of msgs.
+//
+// 协同工作板后端不是 local 时的提示说明。
+func (msgs Messages) SwarmRemoteUnsupportedBackend(backend string) string {
+	return Catalog.Format(msgs.locale, "swarmRemoteUnsupportedBackend", map[string]any{"backend": backend})
+}
+
+// SwarmReadError says "读取协同工作板失败：{detail}"
+// in the language the app shows.
+//
+// 协同工作板读取落盘文件失败且没有可用旧快照时的提示。
+func SwarmReadError(detail string) string { return In(i18n.Locale()).SwarmReadError(detail) }
+
+// SwarmReadError says "读取协同工作板失败：{detail}"
+// in the language of msgs.
+//
+// 协同工作板读取落盘文件失败且没有可用旧快照时的提示。
+func (msgs Messages) SwarmReadError(detail string) string {
+	return Catalog.Format(msgs.locale, "swarmReadError", map[string]any{"detail": detail})
+}
+
+// SwarmReadErrorStale says "读取最新落盘失败，当前显示上次快照：{detail}"
+// in the language the app shows.
+//
+// 协同工作板读取最新落盘失败但保留了上次快照时的提示。
+func SwarmReadErrorStale(detail string) string { return In(i18n.Locale()).SwarmReadErrorStale(detail) }
+
+// SwarmReadErrorStale says "读取最新落盘失败，当前显示上次快照：{detail}"
+// in the language of msgs.
+//
+// 协同工作板读取最新落盘失败但保留了上次快照时的提示。
+func (msgs Messages) SwarmReadErrorStale(detail string) string {
+	return Catalog.Format(msgs.locale, "swarmReadErrorStale", map[string]any{"detail": detail})
+}

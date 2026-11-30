@@ -249,7 +249,13 @@ func (c *Core) chatState(locale string) *Chat {
 	if out.Artifacts == nil {
 		out.Artifacts = []coreapi.ArtifactInfo{}
 	}
-	out.Swarm = s.Swarm
+	if s.Swarm != nil {
+		sw := *s.Swarm
+		if sw.Members == nil {
+			sw.Members = []coreapi.SwarmMember{}
+		}
+		out.Swarm = &sw
+	}
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.Title, out.Title)
 	if out.Title == "" {

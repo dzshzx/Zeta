@@ -10,10 +10,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 )
 
-// 看着的东西：子代理的记录（conv.subagent）和后台命令的输出（conv.task_output）。看着时核心先推一份、之后变了再推；
-// 断线重连后重新打开对话时一起重新看上（rewatch）。两样记在同一个集合里（Conversation.watched），按种类和 id。
+// 看着的东西：子代理的记录（conv.subagent）、后台命令的输出（conv.task_output）和协同工作板看板（conv.swarm）。
+// 看着时核心先推一份、之后变了再推；断线重连后重新打开对话时一起重新看上（rewatch）。三样记在同一个集合里（Conversation.watched），按种类和 id。
 
-// Target 是能看着的一样东西：子代理（ID 是发起它的 Agent 调用）或后台任务（ID 是任务）。
+// Target 是能看着的一样东西：子代理（ID 是发起它的 Agent 调用）、后台任务（ID 是任务）或协同工作板看板（ID 为空）。
 type Target struct {
 	kind targetKind
 	ID   string
@@ -24,6 +24,7 @@ type targetKind int
 const (
 	watchSubagent targetKind = iota
 	watchOutput
+	watchSwarm
 )
 
 // SubagentTarget 是 Agent 调用 toolUseID 发起的子代理，看着时用 Subagent 取它的记录。
@@ -32,12 +33,20 @@ func SubagentTarget(toolUseID string) Target { return Target{watchSubagent, tool
 // OutputTarget 是后台任务 task 的输出，看着时用 TaskOutput 取。
 func OutputTarget(task string) Target { return Target{watchOutput, task} }
 
+// SwarmTarget 是当前对话的协同工作板看板，看着时用 SwarmBoard 取合并后的状态。
+func SwarmTarget() Target { return Target{kind: watchSwarm} }
+
 // watch 经对话句柄开始（watch 为真）或停止看着 t。
 func (t Target) watch(ctx context.Context, v coreapi.Conv, watch bool) error {
-	if t.kind == watchSubagent {
+	switch t.kind {
+	case watchSubagent:
 		return v.WatchSubagent(ctx, t.ID, watch)
+	case watchOutput:
+		return v.WatchTaskOutput(ctx, t.ID, watch)
+	case watchSwarm:
+		return v.WatchSwarm(ctx, watch)
 	}
-	return v.WatchTaskOutput(ctx, t.ID, watch)
+	return nil
 }
 
 // Watch 开始（watch 为真）或停止看着 t。

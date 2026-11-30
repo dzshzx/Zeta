@@ -47,7 +47,7 @@ type (
 		Task string `json:"task"`
 	}
 	watchParams struct {
-		// Kind 是 output（后台命令的输出，ID 是任务）或 subagent（ID 是发起它的 tool_use_id）。
+		// Kind 是 output（后台命令的输出，ID 是任务）、subagent（ID 是发起它的 tool_use_id）或 swarm（协同工作板看板，ID 可空）。
 		Kind string `json:"kind"`
 		ID   string `json:"id"`
 		On   bool   `json:"on"`
@@ -85,6 +85,8 @@ func init() {
 			target = chat.OutputTarget(p.ID)
 		case "subagent":
 			target = chat.SubagentTarget(p.ID)
+		case "swarm":
+			target = chat.SwarmTarget()
 		default:
 			return nil, errUnknown
 		}
