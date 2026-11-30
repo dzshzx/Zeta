@@ -187,7 +187,23 @@ data class SwarmMember(
 )
 
 @Immutable
-data class SwarmState(val title: String = "", val members: List<SwarmMember> = emptyList())
+data class SwarmState(
+    val title: String = "",
+    val members: List<SwarmMember> = emptyList(),
+    val workingCount: Int = 0,
+    val alertCount: Int = 0,
+    val remoteUnsupported: Boolean = false,
+    val backend: String = "",
+    val readError: String = "",
+) {
+    /** 正在工作的成员数：优先采用核心汇总值，兼容未推该字段的旧核心。 */
+    val activeWorkingCount: Int
+        get() = if (workingCount > 0) workingCount else members.count { it.status == "working" }
+
+    /** 是否有可展示的协同工作板状态（含成员、多机不支持或读盘错误）。 */
+    val hasBoard: Boolean
+        get() = members.isNotEmpty() || remoteUnsupported || readError.isNotEmpty()
+}
 
 /** 排队的、撤回的一条消息（helper/conv/state.go 的 messageView）。 */
 @Immutable

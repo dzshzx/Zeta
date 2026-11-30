@@ -205,4 +205,92 @@ class HubChatDecoderTest {
             conv.items.filterIsInstance<AnswerItem>().map { it.text },
         )
     }
+
+    @Test
+    fun swarmStateNewFieldsDecodeAndDefaultSafely() {
+        val full =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","swarm":{"title":"Sample Swarm","workingCount":2,"alertCount":1,""" +
+                            """"remoteUnsupported":true,"backend":"remote-box","readError":"corrupt",""" +
+                            """"members":[{"name":"alpha","model":"Gemini 4","role":"worker","status":"working","conversationId":"c-a"}]}}""",
+                    ),
+                )
+                .chat!!
+                .state
+                .swarm!!
+        assertEquals("Sample Swarm", full.title)
+        assertEquals(2, full.workingCount)
+        assertEquals(1, full.alertCount)
+        assertTrue(full.remoteUnsupported)
+        assertEquals("remote-box", full.backend)
+        assertEquals("corrupt", full.readError)
+        assertEquals(1, full.members.size)
+        assertEquals("c-a", full.members[0].conversationId)
+
+        // 旧格式缺省字段按零值解码，activeWorkingCount 按成员 status 回退统计
+        val legacy =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","swarm":{"title":"Legacy","members":[{"name":"w1","status":"working"}]}}""",
+                    ),
+                )
+                .chat!!
+                .state
+                .swarm!!
+        assertEquals(0, legacy.workingCount)
+        assertEquals(1, legacy.activeWorkingCount)
+        assertFalse(legacy.remoteUnsupported)
+        assertEquals("", legacy.backend)
+        assertEquals("", legacy.readError)
+    }
+
+    @Test
+    fun swarmPageAndEarlierReplyDecode() {
+        val pageJson =
+            ZetaHubProtocol.parseObject(
+                """{"watched":true,"loaded":true,"rev":3,"id":"sw-1","title":"Sample Swarm","backend":"local",""" +
+                    """"head":12,"boardEpoch":2,"workingCount":1,"alertCount":1,"omitted":8,"total":12,""" +
+                    """"readError":"io err","readNotice":"读取最新落盘失败","stale":true,"lastPostTime":"21:53:00",""" +
+                    """"memberFilter":"alpha",""" +
+                    """"plan":{"goal":{"title":"Run test","line":"Dispatch commands"},"tasks":{"alpha":"Run echo"},""" +
+                    """"threads":[{"id":"t1","title":"Minimal","goal":"Check echo","tasks":["alpha"]}]},""" +
+                    """"channels":[{"name":"hub","topic":"中枢","createdBy":"coordinator","archived":false}],""" +
+                    """"alerts":[{"id":"a1","kind":"error","member":"beta","conversationId":"c-b","detail":"exit 1","since":100,"text":"beta 出错"}],""" +
+                    """"members":[{"name":"alpha","role":"worker","roleText":"执行成员","model":"Gemini","status":"working","statusText":"工作中",""" +
+                    """"conversationId":"c-a","steps":8,"activity":"运行 echo","activityKind":"tool","posts":1,"unread":0,"channels":["hub"],"isRoleWorker":true}],""" +
+                    """"messages":[{"seq":12,"agent":"coordinator","text":"@alpha see #1","time":"21:53:00","kind":"brief","channel":"main",""" +
+                    """"mentions":["alpha"],"all":false,"channelMentions":[],"viaChannel":[],"seqRefs":[1]}]}""",
+            )
+        val page = HubChatDecoder.decodeSwarmPage(pageJson)
+        assertTrue(page.watched)
+        assertTrue(page.loaded)
+        assertEquals(3, page.rev)
+        assertEquals("Sample Swarm", page.title)
+        assertEquals(8, page.omitted)
+        assertEquals(12, page.total)
+        assertEquals("alpha", page.memberFilter)
+        assertEquals("Run test", page.plan?.goal?.title)
+        assertEquals("Run echo", page.plan?.tasks?.get("alpha"))
+        assertEquals(1, page.plan?.threads?.size)
+        assertEquals("hub", page.channels.single().name)
+        assertEquals("beta 出错", page.alerts.single().text)
+        assertEquals("执行成员", page.members.single().roleText)
+        assertEquals("工作中", page.members.single().statusText)
+        assertEquals(listOf(1), page.messages.single().seqRefs)
+
+        val earlierJson =
+            ZetaHubProtocol.parseObject(
+                """{"messages":[{"seq":1,"agent":"coordinator","text":"init"}],"omitted":0,"total":12,""" +
+                    """"boardEpoch":2,"stale":false,"located":true,"found":true,"locateSeq":1,"locateIndex":0,""" +
+                    """"board":$pageJson}""",
+            )
+        val earlier = HubChatDecoder.decodeSwarmEarlier(earlierJson)
+        assertTrue(earlier.located)
+        assertTrue(earlier.found)
+        assertEquals(1, earlier.locateSeq)
+        assertEquals(0, earlier.locateIndex)
+        assertEquals(1, earlier.messages.single().seq)
+        assertEquals("Sample Swarm", earlier.board.title)
+    }
 }

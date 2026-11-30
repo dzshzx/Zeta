@@ -19,7 +19,8 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemsChange
-import com.dzshzx.zeta.core.conv.SwarmMember
+import com.dzshzx.zeta.core.conv.SwarmEarlierReply
+import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.conv.allowAllOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
@@ -323,20 +324,12 @@ internal object HubChatDecoder {
     private fun decodeArtifacts(array: JsonArray?): List<ArtifactInfo> =
         array.orEmpty().filterIsInstance<JsonObject>().map(::artifactInfoOf)
 
-    private fun decodeSwarm(obj: JsonObject): SwarmState =
-        SwarmState(
-            title = obj.str("title").orEmpty(),
-            members =
-                (obj["members"] as? JsonArray).orEmpty().filterIsInstance<JsonObject>().map { m ->
-                    SwarmMember(
-                        name = m.str("name").orEmpty(),
-                        model = m.str("model").orEmpty(),
-                        role = m.str("role").orEmpty(),
-                        status = m.str("status").orEmpty(),
-                        conversationId = m.str("conversationId").orEmpty(),
-                    )
-                },
-        )
+    private fun decodeSwarm(obj: JsonObject): SwarmState = HubSwarmDecoder.decodeSwarmState(obj)
+
+    fun decodeSwarmPage(obj: JsonObject): SwarmPage = HubSwarmDecoder.decodeSwarmPage(obj)
+
+    fun decodeSwarmEarlier(obj: JsonObject): SwarmEarlierReply =
+        HubSwarmDecoder.decodeSwarmEarlier(obj)
 
     fun decodeElicitProblems(result: JsonObject?): Map<String, String> {
         val problems = result?.get("problems") as? JsonObject ?: return emptyMap()

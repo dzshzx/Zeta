@@ -15,6 +15,8 @@ import com.dzshzx.zeta.core.conv.ConvSubagent
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
+import com.dzshzx.zeta.core.conv.SwarmEarlierReply
+import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
@@ -137,9 +139,13 @@ class Conversation(
     val busy: Boolean
         get() = !released && (state.busy || sending || turnRunning)
 
-    /** 还在跑的后台任务数（后台命令、后台子代理、监视器等）。 */
+    /** 协同工作板里正在工作的成员数。 */
+    val swarmWorkingCount: Int
+        get() = if (released) 0 else state.swarm?.activeWorkingCount ?: 0
+
+    /** 还在跑的后台任务数（后台命令、后台子代理、监视器、协同工作板工作中成员）。 */
     val backgroundTasks: Int
-        get() = if (released) 0 else state.tasks.count { it.running }
+        get() = if (released) 0 else state.tasks.count { it.running } + swarmWorkingCount
 
     /** 后台任务的清单和读到的输出，给后台任务面板看。 */
     val tasks = BackgroundTasks { if (released) emptyList() else state.tasks }
@@ -329,6 +335,10 @@ class Conversation(
     /** 看着的子代理（发起它的 Agent 调用 → 核心推来的样子）。 */
     private var subagents by mutableStateOf<Map<String, ConvSubagent>>(emptyMap())
 
+    /** 看着的协同工作板快照（中枢 `swarm` 返回的合并并本地化好的只读快照）。 */
+    var swarmBoard by mutableStateOf<SwarmPage?>(null)
+        private set
+
     private val main = MainHandler()
 
     // ---- 打开、放开
@@ -372,6 +382,7 @@ class Conversation(
         if (released || (!everOpened && !opening && hubBridge == null)) return false
         released = true
         subagents = emptyMap()
+        swarmBoard = null
         phoneSession?.detach()
         hub.onActivityChanged()
         return true
@@ -705,6 +716,67 @@ class Conversation(
         main.post { subagents = subagents + (subagent.toolUseId to subagent) }
     }
 
+    /** 看板开着（[watching]）时订阅协同工作板推送，关了就停。 */
+    fun watchSwarm(watching: Boolean, member: String = "") {
+        if (!watching) swarmBoard = null
+        hubBridge?.watchSwarm(this, watching, member)
+    }
+
+    /** 按成员筛选刷新看板快照（空串表示全部）。 */
+    fun fetchSwarmBoard(member: String = "") {
+        hubBridge?.fetchSwarm(this, member)
+    }
+
+    /** 拉取更早消息板帖子。 */
+    fun loadSwarmEarlier(
+        beforeSeq: Int = 0,
+        limit: Int = 0,
+        member: String = "",
+        onDone: (SwarmEarlierReply?, Throwable?) -> Unit = { _, _ -> },
+    ) {
+        val bridge = hubBridge
+        if (bridge == null) {
+            onDone(null, IllegalStateException(Strings.coreConvHostLost()))
+            return
+        }
+        bridge.loadSwarmEarlier(
+            conversation = this,
+            beforeSeq = beforeSeq,
+            limit = limit,
+            member = member,
+            onResult = onDone,
+        )
+    }
+
+    /** 定位消息板中的 `#序号`（落在省略区间时中枢自动补拉并合并）。 */
+    fun locateSwarmSeq(
+        seq: Int,
+        member: String = "",
+        onDone: (SwarmEarlierReply?, Throwable?) -> Unit,
+    ) {
+        val bridge = hubBridge
+        if (bridge == null) {
+            onDone(null, IllegalStateException(Strings.coreConvHostLost()))
+            return
+        }
+        bridge.loadSwarmEarlier(
+            conversation = this,
+            locateSeq = seq,
+            member = member,
+            onResult = onDone,
+        )
+    }
+
+    /** 看着的协同工作板快照有了变化。 */
+    internal fun coreSwarmBoard(page: SwarmPage) {
+        main.post { swarmBoard = page }
+    }
+
+    /** 直接设置协同工作板快照（供测试和截图使用）。 */
+    fun mirrorSwarmBoard(page: SwarmPage?) {
+        swarmBoard = page
+    }
+
     /** 看着的后台任务输出有了变化。 */
     internal fun coreTaskOutput(task: String, output: TaskOutput) {
         main.post { tasks.outputRead(task, output) }
@@ -740,8 +812,9 @@ class Conversation(
             hub.onPendingChanged(this)
         if (before.process && !next.process) phoneSession?.detach()
         if (before.occupant != next.occupant) handoff.occupantChanged()
-        val runningBefore = before.tasks.count { it.running }
-        val runningNow = next.tasks.count { it.running }
+        val runningBefore =
+            before.tasks.count { it.running } + (before.swarm?.activeWorkingCount ?: 0)
+        val runningNow = next.tasks.count { it.running } + (next.swarm?.activeWorkingCount ?: 0)
         if (runningBefore > 0 && runningNow == 0 && !busy) hub.onBackgroundTasksDone(this)
         if (
             linkChanged ||

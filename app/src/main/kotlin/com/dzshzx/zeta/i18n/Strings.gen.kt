@@ -17884,4 +17884,235 @@ object Strings {
      * 确认信任当前主机指纹的按钮文字。
      */
     fun setupRemoteTrustConfirm(): String = catalog.say("setupRemoteTrustConfirm")
+
+    /**
+     * 「{count} 位成员」
+     *
+     * 聊天页任务条与后台任务入口里协同工作板成员数。
+     */
+    fun tasksStripSwarmCount(count: Int): String = catalog.say("tasksStripSwarmCount", mapOf("count" to count))
+
+    /**
+     * 「{count} 工作中」
+     *
+     * 聊天页任务条与后台任务入口里协同工作板工作中成员数。
+     */
+    fun tasksStripSwarmWorking(count: Int): String = catalog.say("tasksStripSwarmWorking", mapOf("count" to count))
+
+    /**
+     * 「{count} 条告警」
+     *
+     * 后台任务页协同工作板入口与任务条的告警数。
+     */
+    fun tasksStripSwarmAlerts(count: Int): String = catalog.say("tasksStripSwarmAlerts", mapOf("count" to count))
+
+    /**
+     * 「后台任务 · {running} 个运行中 · 协同工作板」
+     *
+     * 聊天页任务条同时有普通后台任务和协同工作板时的标题。
+     */
+    fun tasksStripRunningWithSwarm(running: Int): String = catalog.say("tasksStripRunningWithSwarm", mapOf("running" to running))
+
+    /**
+     * 「{count} 个协同工作板」
+     *
+     * 侧栏后台运行入口里协同工作板的个数。
+     */
+    fun tasksEntrySwarm(count: Int): String = catalog.say("tasksEntrySwarm", mapOf("count" to count))
+
+    /**
+     * 「暂不支持多机看板」
+     *
+     * 多机协同工作板在入口摘要里的简短说明。
+     */
+    fun tasksSwarmRemoteShort(): String = catalog.say("tasksSwarmRemoteShort")
+
+    /**
+     * 「总览与成员 ({count})」
+     *
+     * 协同工作板页签：总览与成员（带成员数）。
+     */
+    fun swarmTabOverview(count: Int): String = catalog.say("swarmTabOverview", mapOf("count" to count))
+
+    /**
+     * 「消息板 ({count})」
+     *
+     * 协同工作板页签：消息板（带帖子总数）。
+     */
+    fun swarmTabFeed(count: Int): String = catalog.say("swarmTabFeed", mapOf("count" to count))
+
+    /**
+     * 「{count} 工作中」
+     *
+     * 协同工作板顶部副摘要里的工作中成员数。
+     */
+    fun swarmSummaryWorking(count: Int): String = catalog.say("swarmSummaryWorking", mapOf("count" to count))
+
+    /**
+     * 「{count} 等待」
+     *
+     * 协同工作板顶部副摘要里的等待成员数。
+     */
+    fun swarmSummaryWaiting(count: Int): String = catalog.say("swarmSummaryWaiting", mapOf("count" to count))
+
+    /**
+     * 「{count} 已终止」
+     *
+     * 协同工作板顶部副摘要里的已终止成员数。
+     */
+    fun swarmSummaryTerminated(count: Int): String = catalog.say("swarmSummaryTerminated", mapOf("count" to count))
+
+    /**
+     * 「最新发帖 {time}」
+     *
+     * 协同工作板顶部副摘要里的最新发帖时间。
+     */
+    fun swarmSummaryLastPost(time: String): String = catalog.say("swarmSummaryLastPost", mapOf("time" to time))
+
+    /**
+     * 「正在读取协同工作板…」
+     *
+     * 首次进入协同工作板、等待首份快照时的提示。
+     */
+    fun swarmLoading(): String = catalog.say("swarmLoading")
+
+    /**
+     * 「目标与任务进度」
+     *
+     * 协同工作板总览页里目标与计划分组的标题。
+     */
+    fun swarmPlanTitle(): String = catalog.say("swarmPlanTitle")
+
+    /**
+     * 「成员名册」
+     *
+     * 协同工作板总览页里成员名册分组的标题。
+     */
+    fun swarmMembersTitle(): String = catalog.say("swarmMembersTitle")
+
+    /**
+     * 「点击成员进入子代理查看页，查看完整记录。」
+     *
+     * 协同工作板总览页里成员名册底部的说明文字。
+     */
+    fun swarmMembersFooter(): String = catalog.say("swarmMembersFooter")
+
+    /**
+     * 「暂无成员」
+     *
+     * 协同工作板成员名册为空时的占位文案。
+     */
+    fun swarmMembersEmpty(): String = catalog.say("swarmMembersEmpty")
+
+    /**
+     * 「{count} 步」
+     *
+     * 协同工作板成员行里已执行的步数。
+     */
+    fun swarmMemberSteps(count: Int): String = catalog.say("swarmMemberSteps", mapOf("count" to count))
+
+    /**
+     * 「{count} 帖」
+     *
+     * 协同工作板成员行里已发布的帖子数。
+     */
+    fun swarmMemberPosts(count: Int): String = catalog.say("swarmMemberPosts", mapOf("count" to count))
+
+    /**
+     * 「{count} 未读」
+     *
+     * 协同工作板成员行里尚未读取的帖子数。
+     */
+    fun swarmMemberUnread(count: Int): String = catalog.say("swarmMemberUnread", mapOf("count" to count))
+
+    /**
+     * 「已终止成员 ({count})」
+     *
+     * 成员名册底部折叠的已终止成员分组标题。
+     */
+    fun swarmTerminatedGroup(count: Int): String = catalog.say("swarmTerminatedGroup", mapOf("count" to count))
+
+    /**
+     * 「展开」
+     *
+     * 展开已终止成员列表的按钮文字。
+     */
+    fun swarmExpand(): String = catalog.say("swarmExpand")
+
+    /**
+     * 「收起」
+     *
+     * 收起已终止成员列表的按钮文字。
+     */
+    fun swarmCollapse(): String = catalog.say("swarmCollapse")
+
+    /**
+     * 「全部」
+     *
+     * 消息板成员筛选条里表示全部成员的选项。
+     */
+    fun swarmFilterAll(): String = catalog.say("swarmFilterAll")
+
+    /**
+     * 「跟随最新」
+     *
+     * 消息板顶部跟随最新消息的开关芯片。
+     */
+    fun swarmFollowLatest(): String = catalog.say("swarmFollowLatest")
+
+    /**
+     * 「加载更早消息（已省略 {count} 条）」
+     *
+     * 消息板顶部加载更早帖子的按钮文字。
+     */
+    fun swarmLoadEarlier(count: Int): String = catalog.say("swarmLoadEarlier", mapOf("count" to count))
+
+    /**
+     * 「正在加载更早消息…」
+     *
+     * 消息板顶部正在拉取更早帖子时的提示。
+     */
+    fun swarmLoadingEarlier(): String = catalog.say("swarmLoadingEarlier")
+
+    /**
+     * 「交办」
+     *
+     * 消息板里任务交办帖（kind=brief）的小标签。
+     */
+    fun swarmBriefTag(): String = catalog.say("swarmBriefTag")
+
+    /**
+     * 「还没有消息」
+     *
+     * 消息板没有任何帖子时的空态提示。
+     */
+    fun swarmFeedEmpty(): String = catalog.say("swarmFeedEmpty")
+
+    /**
+     * 「当前筛选下没有消息」
+     *
+     * 按成员或频道筛选后没有匹配帖子时的提示。
+     */
+    fun swarmFeedEmptyFiltered(): String = catalog.say("swarmFeedEmptyFiltered")
+
+    /**
+     * 「未找到 #{seq}」
+     *
+     * 点击帖子里的序号引用后未能找到目标帖子时的提示。
+     */
+    fun swarmLocateNotFound(seq: Int): String = catalog.say("swarmLocateNotFound", mapOf("seq" to seq))
+
+    /**
+     * 「加载更早消息失败：{reason}」
+     *
+     * 拉取更早帖子失败时的提示。
+     */
+    fun swarmEarlierFailed(reason: String): String = catalog.say("swarmEarlierFailed", mapOf("reason" to reason))
+
+    /**
+     * 「该协同工作板成员分布在多台机器上，暂不支持查看看板」
+     *
+     * 多机协同工作板未携带中枢说明时的后备提示。
+     */
+    fun swarmRemoteFallback(): String = catalog.say("swarmRemoteFallback")
 }

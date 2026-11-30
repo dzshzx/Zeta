@@ -13347,5 +13347,227 @@
   "setupRemoteTrustConfirm": "信任并继续",
   "@setupRemoteTrustConfirm": {
     "description": "确认信任当前主机指纹的按钮文字。"
+  },
+  "tasksStripSwarmCount": "{count} 位成员",
+  "@tasksStripSwarmCount": {
+    "description": "聊天页任务条与后台任务入口里协同工作板成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksStripSwarmWorking": "{count} 工作中",
+  "@tasksStripSwarmWorking": {
+    "description": "聊天页任务条与后台任务入口里协同工作板工作中成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksStripSwarmAlerts": "{count} 条告警",
+  "@tasksStripSwarmAlerts": {
+    "description": "后台任务页协同工作板入口与任务条的告警数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksStripRunningWithSwarm": "后台任务 · {running} 个运行中 · 协同工作板",
+  "@tasksStripRunningWithSwarm": {
+    "description": "聊天页任务条同时有普通后台任务和协同工作板时的标题。",
+    "placeholders": {
+      "running": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksEntrySwarm": "{count} 个协同工作板",
+  "@tasksEntrySwarm": {
+    "description": "侧栏后台运行入口里协同工作板的个数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "tasksSwarmRemoteShort": "暂不支持多机看板",
+  "@tasksSwarmRemoteShort": {
+    "description": "多机协同工作板在入口摘要里的简短说明。"
+  },
+  "swarmTabOverview": "总览与成员 ({count})",
+  "@swarmTabOverview": {
+    "description": "协同工作板页签：总览与成员（带成员数）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmTabFeed": "消息板 ({count})",
+  "@swarmTabFeed": {
+    "description": "协同工作板页签：消息板（带帖子总数）。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmSummaryWorking": "{count} 工作中",
+  "@swarmSummaryWorking": {
+    "description": "协同工作板顶部副摘要里的工作中成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmSummaryWaiting": "{count} 等待",
+  "@swarmSummaryWaiting": {
+    "description": "协同工作板顶部副摘要里的等待成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmSummaryTerminated": "{count} 已终止",
+  "@swarmSummaryTerminated": {
+    "description": "协同工作板顶部副摘要里的已终止成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmSummaryLastPost": "最新发帖 {time}",
+  "@swarmSummaryLastPost": {
+    "description": "协同工作板顶部副摘要里的最新发帖时间。",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "swarmLoading": "正在读取协同工作板…",
+  "@swarmLoading": {
+    "description": "首次进入协同工作板、等待首份快照时的提示。"
+  },
+  "swarmPlanTitle": "目标与任务进度",
+  "@swarmPlanTitle": {
+    "description": "协同工作板总览页里目标与计划分组的标题。"
+  },
+  "swarmMembersTitle": "成员名册",
+  "@swarmMembersTitle": {
+    "description": "协同工作板总览页里成员名册分组的标题。"
+  },
+  "swarmMembersFooter": "点击成员进入子代理查看页，查看完整记录。",
+  "@swarmMembersFooter": {
+    "description": "协同工作板总览页里成员名册底部的说明文字。"
+  },
+  "swarmMembersEmpty": "暂无成员",
+  "@swarmMembersEmpty": {
+    "description": "协同工作板成员名册为空时的占位文案。"
+  },
+  "swarmMemberSteps": "{count} 步",
+  "@swarmMemberSteps": {
+    "description": "协同工作板成员行里已执行的步数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmMemberPosts": "{count} 帖",
+  "@swarmMemberPosts": {
+    "description": "协同工作板成员行里已发布的帖子数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmMemberUnread": "{count} 未读",
+  "@swarmMemberUnread": {
+    "description": "协同工作板成员行里尚未读取的帖子数。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmTerminatedGroup": "已终止成员 ({count})",
+  "@swarmTerminatedGroup": {
+    "description": "成员名册底部折叠的已终止成员分组标题。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmExpand": "展开",
+  "@swarmExpand": {
+    "description": "展开已终止成员列表的按钮文字。"
+  },
+  "swarmCollapse": "收起",
+  "@swarmCollapse": {
+    "description": "收起已终止成员列表的按钮文字。"
+  },
+  "swarmFilterAll": "全部",
+  "@swarmFilterAll": {
+    "description": "消息板成员筛选条里表示全部成员的选项。"
+  },
+  "swarmFollowLatest": "跟随最新",
+  "@swarmFollowLatest": {
+    "description": "消息板顶部跟随最新消息的开关芯片。"
+  },
+  "swarmLoadEarlier": "加载更早消息（已省略 {count} 条）",
+  "@swarmLoadEarlier": {
+    "description": "消息板顶部加载更早帖子的按钮文字。",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmLoadingEarlier": "正在加载更早消息…",
+  "@swarmLoadingEarlier": {
+    "description": "消息板顶部正在拉取更早帖子时的提示。"
+  },
+  "swarmBriefTag": "交办",
+  "@swarmBriefTag": {
+    "description": "消息板里任务交办帖（kind=brief）的小标签。"
+  },
+  "swarmFeedEmpty": "还没有消息",
+  "@swarmFeedEmpty": {
+    "description": "消息板没有任何帖子时的空态提示。"
+  },
+  "swarmFeedEmptyFiltered": "当前筛选下没有消息",
+  "@swarmFeedEmptyFiltered": {
+    "description": "按成员或频道筛选后没有匹配帖子时的提示。"
+  },
+  "swarmLocateNotFound": "未找到 #{seq}",
+  "@swarmLocateNotFound": {
+    "description": "点击帖子里的序号引用后未能找到目标帖子时的提示。",
+    "placeholders": {
+      "seq": {
+        "type": "int"
+      }
+    }
+  },
+  "swarmEarlierFailed": "加载更早消息失败：{reason}",
+  "@swarmEarlierFailed": {
+    "description": "拉取更早帖子失败时的提示。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "swarmRemoteFallback": "该协同工作板成员分布在多台机器上，暂不支持查看看板",
+  "@swarmRemoteFallback": {
+    "description": "多机协同工作板未携带中枢说明时的后备提示。"
   }
 }

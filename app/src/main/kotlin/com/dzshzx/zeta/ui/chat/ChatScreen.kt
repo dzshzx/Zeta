@@ -163,6 +163,8 @@ fun ChatScreen(
     onOpenRemoteHosts: () -> Unit = {},
     /** 打开后台任务面板，参数是对话的 key。 */
     onOpenTasks: (String) -> Unit = {},
+    /** 只有协同工作板时从任务条一步直达看板页，参数是对话的 key。 */
+    onOpenSwarm: (String) -> Unit = onOpenTasks,
     /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
     /** 侧栏开着：聊天页被推到一边，等用户回应的请求先不弹，收起侧栏后再弹。 */
@@ -246,6 +248,7 @@ fun ChatScreen(
                                     onOpenLogin,
                                     find,
                                     onOpenTasks,
+                                    onOpenSwarm,
                                     onOpenSubagent,
                                     onOpenClaudeConfig,
                                 )
@@ -449,6 +452,7 @@ private fun ConversationBody(
     onOpenLogin: (String) -> Unit,
     find: ChatFindState,
     onOpenTasks: (String) -> Unit,
+    onOpenSwarm: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
 ) {
@@ -581,6 +585,7 @@ private fun ConversationBody(
                 onPickFiles = pickers::pickFiles,
                 onRemoveFile = sink::remove,
                 onOpenTasks = onOpenTasks,
+                onOpenSwarm = onOpenSwarm,
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
                 modifier = bottomModifier,
@@ -841,6 +846,7 @@ private fun ConversationInput(
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     onOpenTasks: (String) -> Unit,
+    onOpenSwarm: (String) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
     modifier: Modifier = Modifier,
@@ -858,6 +864,7 @@ private fun ConversationInput(
         BackgroundTaskStrip(
             conversation,
             onOpen = { onOpenTasks(conversation.key) },
+            onOpenSwarm = { onOpenSwarm(conversation.key) },
             modifier = Modifier.padding(bottom = 6.dp),
         )
         TodoStrip(
