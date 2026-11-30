@@ -152,6 +152,86 @@ func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {
 	}
 }
 
+// 自动模式（Key=""）试通并被上层写回 Key 后，仍在途的旧自动模式调用（Key=""）必须继续复用同一条连接，
+// 不能把已升格的连接拆掉而打断并发通道；显式切换为别的密钥或 DropKey 后才重建。
+func TestAutoMatchedLinkReusedByInFlightAutoCallers(t *testing.T) {
+	k1 := sshtest.NewKey(t)
+	k2 := sshtest.NewKey(t)
+	server := sshtest.Start(t, t.TempDir(), k1.PublicKey(), k2.PublicKey())
+	auth := multiKeyAuth{
+		signers: []ssh.Signer{k1, k2},
+		ids:     []string{"k-1", "k-2"},
+	}
+	links := NewLinks(auth, time.Minute)
+	target := "zeta@127.0.0.1:" + strconv.Itoa(server.Port)
+	seen, _, _, err := links.ProbeWithKey(target, "", "", "echo probe", 10*time.Second)
+	if err != nil {
+		t.Fatalf("ProbeWithKey: %v", err)
+	}
+
+	hAuto := Host{ID: "r-auto", Target: target, Home: server.Home, DefaultCwd: server.Home, Via: ViaDirect, HostKey: seen}
+	p1, err := links.Start(hAuto, "echo first")
+	if err != nil {
+		t.Fatalf("Start auto: %v", err)
+	}
+	if got := p1.Capture(nil, 10*time.Second); got.Code != 0 || got.Stdout != "first\n" {
+		t.Fatalf("first capture: %+v", got)
+	}
+	dialedAfterAuto := server.Dialed()
+
+	// 上层写回匹配到的 k-1 后开启一条进行中的长通道
+	hMatched := hAuto
+	hMatched.Key = "k-1"
+	pLong, err := links.Start(hMatched, "cat")
+	if err != nil {
+		t.Fatalf("Start matched: %v", err)
+	}
+	defer pLong.Close()
+
+	// 在途的旧自动模式调用（如未重建的 WatchSessions）再次 Start(Key="") 不得拆掉 pLong 所在连接
+	p2, err := links.Start(hAuto, "echo still-shared")
+	if err != nil {
+		t.Fatalf("Start in-flight auto: %v", err)
+	}
+	if got := p2.Capture(nil, 10*time.Second); got.Code != 0 || got.Stdout != "still-shared\n" {
+		t.Fatalf("in-flight auto capture: %+v", got)
+	}
+	if got := pLong.Capture([]byte("alive\n"), 10*time.Second); got.Code != 0 || got.Stdout != "alive\n" {
+		t.Fatalf("concurrent channel on shared link was killed: %+v", got)
+	}
+	if server.Dialed() != dialedAfterAuto {
+		t.Fatalf("unexpected redial: before=%d after=%d", dialedAfterAuto, server.Dialed())
+	}
+
+	// 显式切换到另一把密钥 k-2 时仍应换新连接
+	hOther := hAuto
+	hOther.Key = "k-2"
+	p3, err := links.Start(hOther, "echo k2")
+	if err != nil {
+		t.Fatalf("Start explicit k-2: %v", err)
+	}
+	if got := p3.Capture(nil, 10*time.Second); got.Code != 0 || got.Stdout != "k2\n" {
+		t.Fatalf("k-2 capture: %+v", got)
+	}
+	if server.Dialed() != dialedAfterAuto+1 {
+		t.Fatalf("explicit key switch should redial once: before=%d after=%d", dialedAfterAuto, server.Dialed())
+	}
+
+	// DropKey 释放已删密钥对应的 link 记录，后续自动模式应重新拨号而非滞留在已删密钥上
+	links.DropKey("k-2")
+	dialedBeforeAuto := server.Dialed()
+	p4, err := links.Start(hAuto, "echo after-drop")
+	if err != nil {
+		t.Fatalf("Start auto after DropKey: %v", err)
+	}
+	if got := p4.Capture(nil, 10*time.Second); got.Code != 0 || got.Stdout != "after-drop\n" {
+		t.Fatalf("after-drop capture: %+v", got)
+	}
+	if server.Dialed() != dialedBeforeAuto+1 {
+		t.Fatalf("auto after DropKey should redial: before=%d after=%d", dialedBeforeAuto, server.Dialed())
+	}
+}
+
 // 候选密钥数超过服务端 MaxAuthTries 上限时，自动分批（并在提前断开时缩批）试通后面的密钥。
 func TestCandidatesExceedMaxAuthTries(t *testing.T) {
 	for _, maxTries := range []int{2, 3, 6} {

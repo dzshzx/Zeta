@@ -213,12 +213,13 @@ func (l *Links) DropKey(key string) {
 	}
 	l.mu.Lock()
 	var gone []*link
-	for _, lk := range l.links {
+	for id, lk := range l.links {
 		lk.mu.Lock()
 		match := lk.key == key || lk.matchedKey == key
 		lk.mu.Unlock()
 		if match {
 			gone = append(gone, lk)
+			delete(l.links, id)
 		}
 	}
 	l.mu.Unlock()
@@ -232,13 +233,20 @@ func (l *Links) link(h Host, hostKey []byte) *link {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	old := l.links[h.ID]
+	promotedFromAuto := false
 	if old != nil && old.target == h.Target && bytes.Equal(old.hostKey, hostKey) {
-		// 原本自动试通了某把私钥，上层随即将它写进 Host.Key：直接沿用当前这条已连好的连接
+		// 原本自动试通了某把私钥，上层随即将它写进 Host.Key：直接沿用当前这条已连好的连接；
+		// 仍在途的旧自动模式调用（h.Key == ""，例如未重建的会话订阅）也继续沿用，
+		// 避免新旧两种 Host 快照交替把已建好的 SSH 连接拆掉。
 		old.mu.Lock()
-		same := old.key == h.Key || (old.key == "" && old.matchedKey == h.Key)
-		if same {
+		same := old.key == h.Key ||
+			(old.key == "" && old.matchedKey == h.Key) ||
+			(old.promotedFromAuto && h.Key == "")
+		if same && old.key == "" && h.Key != "" {
 			old.key = h.Key
+			old.promotedFromAuto = true
 		}
+		promotedFromAuto = old.key == "" && old.matchedKey == "" && h.Key != ""
 		old.mu.Unlock()
 		if same {
 			return old
@@ -247,7 +255,14 @@ func (l *Links) link(h Host, hostKey []byte) *link {
 	if old != nil {
 		Go("sshlink.link.close", old.close)
 	}
-	lk := &link{owner: l, hostID: h.ID, target: h.Target, key: h.Key, hostKey: hostKey}
+	lk := &link{
+		owner:            l,
+		hostID:           h.ID,
+		target:           h.Target,
+		key:              h.Key,
+		hostKey:          hostKey,
+		promotedFromAuto: promotedFromAuto,
+	}
 	l.links[h.ID] = lk
 	return lk
 }
@@ -262,12 +277,13 @@ type link struct {
 
 	dialing sync.Mutex // 连的时候拿着：几个命令同时要连接时只连一次
 
-	mu         sync.Mutex
-	conn       *ssh.Client
-	matchedKey string        // 自动模式下上次拨号通过的那把密钥
-	gone       chan struct{} // conn 断了以后关掉
-	active     int           // 开着的通道
-	idle       *time.Timer   // 最后一个通道关掉后断开的定时器
+	mu               sync.Mutex
+	conn             *ssh.Client
+	matchedKey       string        // 自动模式下上次拨号通过的那把密钥
+	promotedFromAuto bool          // 最初以自动模式建起、匹配到密钥后沿用给写回 Host.Key 的调用
+	gone             chan struct{} // conn 断了以后关掉
+	active           int           // 开着的通道
+	idle             *time.Timer   // 最后一个通道关掉后断开的定时器
 }
 
 // client 是连着的连接，没有就连上。reused 是不是早就连着的（那样它可能刚好断了还没发现）。

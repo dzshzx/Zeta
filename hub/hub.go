@@ -653,7 +653,7 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 		h.closeConn(x.ID)
 		h.closeBulk(x.ID)
 		delete(h.remotes, x.ID)
-		if old.Via != x.Via || (old.Via == sshlink.ViaDebian && old.Target != x.Target) {
+		if old.Via != x.Via || old.Key != x.Key || (old.Via == sshlink.ViaDebian && old.Target != x.Target) {
 			other := slices.DeleteFunc(h.connectedIDs(), func(id string) bool { return id == x.ID })
 			h.devices.Retain(other)
 		}
