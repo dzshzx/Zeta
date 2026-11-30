@@ -164,7 +164,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 ## 工具配置（Claude Code 与 Antigravity）
 
-设备页上点「Claude Code 配置」或「Antigravity 配置」进去（`ClaudeConfigView(backend:harness:)`，`ios/Zeta/Views/ClaudeConfig/`），行为同桌面版 `windows/internal/ui/claudecfg/`：新对话默认（默认模型、默认思考强度、默认权限模式、上下文窗口）、运行时与 CLI 一组（Claude Code 的自动压缩、压缩时机、自动标题；共用的闲置超时；对应工具的 CLI 版本和「更新」，分别调 `system.claude` / `system.claude_update` 与 `system.agy` / `system.agy_update`）、记忆/规则（Claude Code 为 `~/.claude/CLAUDE.md` 与自动记忆，Antigravity 为全局规则 `~/.gemini/config/rules/AGENTS.md`、工作区 `AGENTS.md` 与 `.agents/rules`）、Skills、MCP 服务器、Subagent、工具权限。那台主机上的配置经 `core` 转给核心的 `config.*`（带 `harness` 参数）、`system.*`，解析、校验和改写都在核心，Swift 只按 `helper/coreapi/config.go` 的结果画；工具权限每行的状态、一键开关会加删的规则也由核心算好。只有自动压缩、压缩时机、自动标题存在这台手机上（`claudecfg.local`）。记忆与规则文件有内容时打开先预览，能切到编辑；预览照聊天里回答的样子排（`MarkdownView`，去掉开头的 --- 前言块）。Skill 从「文件」里选 ZIP 导入，最大 45 MB。
+设备页上点「Claude Code 配置」或「Antigravity 配置」进去（`ClaudeConfigView(backend:harness:)`，`ios/Zeta/Views/ClaudeConfig/`），行为同桌面版 `windows/internal/ui/claudecfg/`：新对话默认（默认模型、默认思考强度、默认权限模式（Antigravity 是默认模式和默认工具放行两行）、上下文窗口）、运行时与 CLI 一组（Claude Code 的自动压缩、压缩时机、自动标题；共用的闲置超时；对应工具的 CLI 版本和「更新」，分别调 `system.claude` / `system.claude_update` 与 `system.agy` / `system.agy_update`）、记忆/规则（Claude Code 为 `~/.claude/CLAUDE.md` 与自动记忆，Antigravity 为全局规则 `~/.gemini/config/rules/AGENTS.md`、工作区 `AGENTS.md` 与 `.agents/rules`）、Skills、MCP 服务器、Subagent、工具权限。那台主机上的配置经 `core` 转给核心的 `config.*`（带 `harness` 参数）、`system.*`，解析、校验和改写都在核心，Swift 只按 `helper/coreapi/config.go` 的结果画；工具权限每行的状态、一键开关会加删的规则也由核心算好。只有自动压缩、压缩时机、自动标题存在这台手机上（`claudecfg.local`）。记忆与规则文件有内容时打开先预览，能切到编辑；预览照聊天里回答的样子排（`MarkdownView`，去掉开头的 --- 前言块）。Skill 从「文件」里选 ZIP 导入，最大 45 MB。
 
 ## 构建与测试
 
