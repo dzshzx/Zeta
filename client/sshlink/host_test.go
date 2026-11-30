@@ -127,10 +127,10 @@ func TestFingerprintMatchesOpenSSH(t *testing.T) {
 }
 
 func TestNameProblem(t *testing.T) {
-	if p := NameProblem(strings.Repeat("名", 41), nil); p != "名字太长了" {
+	if p := NameProblem(strings.Repeat("名", 41), nil); p != "Name is too long" {
 		t.Errorf("long: %q", p)
 	}
-	if p := NameProblem(" 工作站 ", []string{"工作站"}); p != "已经有叫「工作站」的设备了" {
+	if p := NameProblem(" 工作站 ", []string{"工作站"}); p != "A device named “工作站” already exists" {
 		t.Errorf("taken: %q", p)
 	}
 	if p := NameProblem("", []string{""}); p != "" {

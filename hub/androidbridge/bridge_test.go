@@ -882,3 +882,68 @@ func TestBridgeInitRedirectsStdLogToRunlog(t *testing.T) {
 		t.Fatalf("zeta.log missing marker %q:\n%s", marker, data)
 	}
 }
+
+func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
+	h := startHarness(t)
+	h.initDefault(map[string]any{"lang": "zh-Hans"})
+
+	_, privRaw, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	encBlock, err := ssh.MarshalPrivateKeyWithPassphrase(privRaw, "", []byte("pw123"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	encPEM := string(pem.EncodeToMemory(encBlock))
+
+	h.mu.Lock()
+	auth := h.auth
+	h.mu.Unlock()
+
+	check := func(lang, wantPass, wantBadKey, wantMissingHost, wantDirect, wantRejected string) {
+		t.Helper()
+		h.request(map[string]any{"method": "set_lang", "lang": lang})
+
+		repPass := decodeAs[parseKeyReply](t, h.requestRaw(map[string]any{"method": "parse_key", "key_text": encPEM}))
+		if repPass.Problem != wantPass {
+			t.Errorf("%s parse_key missing passphrase = %q, want %q", lang, repPass.Problem, wantPass)
+		}
+		repBad := decodeAs[parseKeyReply](t, h.requestRaw(map[string]any{"method": "parse_key", "key_text": "not-a-key"}))
+		if repBad.Problem != wantBadKey {
+			t.Errorf("%s parse_key bad = %q, want %q", lang, repBad.Problem, wantBadKey)
+		}
+		repCfg := decodeAs[parseSSHConfigReply](t, h.requestRaw(map[string]any{
+			"method":       "parse_ssh_config",
+			"target":       "devbox",
+			"ssh_g_output": "user alice\n",
+		}))
+		if repCfg.Problem != wantMissingHost {
+			t.Errorf("%s parse_ssh_config = %q, want %q", lang, repCfg.Problem, wantMissingHost)
+		}
+		if _, err := auth.Resolve("bad-target", ""); err == nil || sshlink.Describe(err) != wantDirect {
+			t.Errorf("%s Resolve(bad-target) = %v, want %q", lang, err, wantDirect)
+		}
+		rejErr := auth.Rejected(sshlink.Route{SignerIDs: []string{sshlink.KeyZeta}})
+		if rejErr == nil || sshlink.Describe(rejErr) != wantRejected {
+			t.Errorf("%s Rejected = %v, want %q", lang, rejErr, wantRejected)
+		}
+	}
+
+	check(
+		"zh-Hans",
+		"私钥受密码保护，请输入密码",
+		"无法读取私钥（格式不对或密码有误）",
+		"SSH 配置中缺少 devbox 的 HostName",
+		"地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口",
+		"对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys",
+	)
+	check(
+		"en",
+		"This private key is protected by a passphrase; enter it",
+		"Couldn't read the private key (invalid format or wrong passphrase)",
+		"SSH config for devbox is missing HostName",
+		"Use user@host, or user@host:port if the port isn't 22",
+		"The server rejected Zeta's public key. Add it to ~/.ssh/authorized_keys on that device.",
+	)
+}

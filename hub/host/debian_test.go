@@ -333,3 +333,32 @@ exit 255
 		}
 	}
 }
+
+func TestDevicesLocalErrorsFollowLanguage(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
+	devices := &Devices{}
+	localHost := sshlink.Host{ID: hostlink.LocalBackendID, Home: "/home/zeta"}
+	debHost := sshlink.Host{ID: "r-deb", Target: "deb-box", Hostname: "deb-box", Via: sshlink.ViaDebian}
+
+	_, localErr := devices.CheckDir(localHost, "/home/zeta")
+	_, debErr := devices.CheckDir(debHost, "/home/zeta")
+	if localErr == nil || debErr == nil {
+		t.Fatalf("expected errors: local=%v deb=%v", localErr, debErr)
+	}
+
+	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
+	if got := localErr.Error(); got != "本机 Debian 环境未配置" {
+		t.Errorf("local zh = %q", got)
+	}
+	if got := debErr.Error(); got != "「deb-box」需要本机 Debian 环境" {
+		t.Errorf("deb zh = %q", got)
+	}
+
+	i18n.SetLocaleFunc(func() string { return "en" })
+	if got := localErr.Error(); got != "Local Debian environment isn't configured" {
+		t.Errorf("local en = %q", got)
+	}
+	if got := debErr.Error(); got != "deb-box requires the local Debian environment" {
+		t.Errorf("deb en = %q", got)
+	}
+}

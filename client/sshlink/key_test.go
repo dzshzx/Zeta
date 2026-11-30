@@ -60,12 +60,12 @@ func (a multiKeyAuth) Resolve(target, key string) (Route, error) {
 				return Route{Target: t, Signers: []ssh.Signer{a.signers[i]}, SignerIDs: []string{id}, Keys: id}, nil
 			}
 		}
-		return Route{}, Problem(ImportedKeyInvalid)
+		return Route{}, Problem("imported key invalid")
 	}
-	return Route{Target: t, Signers: a.signers, SignerIDs: a.ids, Keys: "多把密钥"}, nil
+	return Route{Target: t, Signers: a.signers, SignerIDs: a.ids, Keys: "multi-keys"}, nil
 }
 
-func (a multiKeyAuth) Rejected(Route) string { return "服务器拒绝了密钥" }
+func (a multiKeyAuth) Rejected(Route) error { return Problem("key rejected") }
 
 // 包装签名器必须保留 MultiAlgorithmSigner，确保 RSA 密钥在只接受 rsa-sha2-* 的 OpenSSH 8.8+ 上不会退化为 ssh-rsa（SHA-1）。
 func TestMultiKeysWithRSASHA2OnlyServer(t *testing.T) {

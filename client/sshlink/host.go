@@ -147,11 +147,11 @@ func NewID() string {
 func NameProblem(name string, others []string) string {
 	clean := strings.TrimSpace(name)
 	if len(utf16.Encode([]rune(clean))) > 40 {
-		return "名字太长了"
+		return format(CodeDeviceNameTooLong, "", "")
 	}
 	for _, other := range others {
 		if clean != "" && clean == other {
-			return "已经有叫「" + clean + "」的设备了"
+			return format(CodeDeviceNameTaken, clean, "")
 		}
 	}
 	return ""

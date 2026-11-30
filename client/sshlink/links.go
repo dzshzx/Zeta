@@ -53,7 +53,7 @@ const (
 type HostKeyChangedError struct{ Seen string }
 
 func (e *HostKeyChangedError) Error() string {
-	return "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）"
+	return format(CodeHostKeyChanged, "", "")
 }
 
 // Links 是 Zeta 直连各台设备的 SSH：每台一条连接，每个命令开一个通道，省得每次握手。连接断了（保活包约 45 秒没回音、
@@ -102,11 +102,11 @@ func (l *Links) Start(h Host, command string) (*Process, error) {
 // StartContext 同 Start；ctx 取消时不再连、也不再开通道（还在连的就此放弃，命令不会在那边跑起来），返回 ctx 的错误。
 func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Process, error) {
 	if h.Via != ViaDirect {
-		return nil, Problem("「" + h.Name() + "」要经手机的 Debian 连，电脑上连不了")
+		return nil, &Error{Code: CodeViaDebianOnly, Arg: h.Name()}
 	}
 	key := ParseHostKey(h.HostKey)
 	if key == nil {
-		return nil, Problem("「" + h.Name() + "」没有记下主机指纹")
+		return nil, &Error{Code: CodeMissingHostKey, Arg: h.Name()}
 	}
 	lk := l.link(h, key.Marshal())
 	client, reused, err := lk.client(ctx)
@@ -126,7 +126,7 @@ func (l *Links) StartContext(ctx context.Context, h Host, command string) (*Proc
 		p, err = lk.open(client, command)
 	}
 	if err != nil {
-		return nil, Problem(Describe(err))
+		return nil, Classify(err)
 	}
 	return p, nil
 }
@@ -144,7 +144,7 @@ func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time
 	if expected != "" {
 		k := ParseHostKey(expected)
 		if k == nil {
-			return "", "", Result{}, Problem("记下的主机指纹坏了")
+			return "", "", Result{}, &Error{Code: CodeCorruptHostKey}
 		}
 		want = k.Marshal()
 	}
@@ -164,11 +164,11 @@ func (l *Links) ProbeWithKey(target, key, expected, command string, timeout time
 func runOnce(client *ssh.Client, command string, timeout time.Duration) (Result, error) {
 	session, err := client.NewSession()
 	if err != nil {
-		return Result{}, Problem(Describe(err))
+		return Result{}, Classify(err)
 	}
 	p, err := newProcess(session, Limited(command, timeout), func() {})
 	if err != nil {
-		return Result{}, Problem(Describe(err))
+		return Result{}, Classify(err)
 	}
 	return p.Capture(nil, timeout), nil
 }
@@ -428,7 +428,7 @@ func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, 
 		return nil, nil, "", err
 	}
 	if len(route.Signers) == 0 {
-		return nil, nil, "", Problem(auth.Rejected(route))
+		return nil, nil, "", auth.Rejected(route)
 	}
 	plan := dialPlan{
 		target:  route.Target,
@@ -444,7 +444,7 @@ func dial(ctx context.Context, auth Resolver, tcp DialFunc, target, key string, 
 	}
 	c, hit, err := dialSigners(ctx, tcp, plan)
 	if errors.Is(err, errAuthRejected) {
-		return nil, seen, "", Problem(auth.Rejected(route))
+		return nil, seen, "", auth.Rejected(route)
 	}
 	if err != nil {
 		return nil, seen, "", err
@@ -526,7 +526,7 @@ func dialBatch(ctx context.Context, tcp DialFunc, p dialPlan, start, end int) (c
 		if ctx.Err() != nil {
 			return nil, -1, authFatal, ctx.Err()
 		}
-		return nil, -1, authFatal, Problem(Describe(err))
+		return nil, -1, authFatal, Classify(err)
 	}
 	// 握手也限时：对方接了 TCP 却不说话时不一直等；ctx 取消时马上放弃
 	_ = conn.SetDeadline(time.Now().Add(dialTimeout))
@@ -549,7 +549,7 @@ func dialBatch(ctx context.Context, tcp DialFunc, p dialPlan, start, end int) (c
 		case strings.Contains(err.Error(), "unable to authenticate"):
 			return nil, -1, authExhausted, errAuthRejected
 		}
-		return nil, -1, authFatal, Problem(Describe(err))
+		return nil, -1, authFatal, Classify(err)
 	}
 	_ = conn.SetDeadline(time.Time{})
 	return ssh.NewClient(sc, chans, reqs), hit, authFatal, nil
@@ -685,7 +685,7 @@ func (p *Process) Capture(stdin []byte, timeout time.Duration) Result {
 }
 
 // errGone：要开通道的那条连接已经断了。
-var errGone = errors.New("连接已经断了")
+var errGone = &Error{Code: CodeDisconnected}
 
 // session 在连接 c 上开一个会话通道。c 恰好在断时，x/crypto 可能在它丢掉所有通道之后才登记这个新通道，等确认就会一直等下去；
 // 所以同时等 c 断掉，断了就当没开成（那个还在等的 goroutine 留着，万一开成了就关掉）。

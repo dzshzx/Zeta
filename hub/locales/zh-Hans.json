@@ -786,5 +786,271 @@
   "mobileLicensesUnreadable": "无法读取许可证清单",
   "@mobileLicensesUnreadable": {
     "description": "iOS 版：关于页的开源许可清单格式不对，或要看的许可不在清单里。"
+  },
+  "sshConfigHint": "输入 SSH 配置中的主机名，或 用户@主机[:端口]。",
+  "@sshConfigHint": {
+    "description": "添加远程设备页手动输入地址时的格式提示，也是地址格式不对时的错误。"
+  },
+  "sshDirectHint": "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口",
+  "@sshDirectHint": {
+    "description": "直连远程设备时地址格式不对的提示。"
+  },
+  "sshProxyUnsupported": "暂不支持通过跳板机连接（{target}）",
+  "@sshProxyUnsupported": {
+    "description": "SSH 配置里用了 ProxyJump 或 ProxyCommand 时的错误。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "jump"
+      }
+    }
+  },
+  "sshKeysUnreadable": "无法读取 SSH 密钥 {keys}（暂不支持有密码保护的密钥）",
+  "@sshKeysUnreadable": {
+    "description": "OpenSSH 配置指定的私钥文件都读不了或受密码保护时的错误。",
+    "placeholders": {
+      "keys": {
+        "type": "String",
+        "example": "id_ed25519"
+      }
+    }
+  },
+  "sshKeyNotFound": "找不到 SSH 密钥 {key}",
+  "@sshKeyNotFound": {
+    "description": "设备指定的私钥文件不存在时的错误。",
+    "placeholders": {
+      "key": {
+        "type": "String",
+        "example": "id_ed25519"
+      }
+    }
+  },
+  "sshNoKeyForTarget": "没有可用于 {target} 的 SSH 密钥，请选择一个",
+  "@sshNoKeyForTarget": {
+    "description": "OpenSSH 配置里没找到可用于该目标的私钥文件时的错误。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
+  "sshKeyRejected": "服务器拒绝了 SSH 密钥 {keys}",
+  "@sshKeyRejected": {
+    "description": "OpenSSH 配置里提供的私钥被服务器拒绝时的错误。",
+    "placeholders": {
+      "keys": {
+        "type": "String",
+        "example": "id_ed25519"
+      }
+    }
+  },
+  "sshGivenKeyRejected": "服务器拒绝了给定的密钥",
+  "@sshGivenKeyRejected": {
+    "description": "使用指定私钥直连时服务器拒绝该密钥的错误。"
+  },
+  "sshConfigTimeout": "读取 SSH 配置超时",
+  "@sshConfigTimeout": {
+    "description": "执行 ssh -G 读取 OpenSSH 配置超时时的错误。"
+  },
+  "sshConfigInvalid": "SSH 配置有误：{detail}",
+  "@sshConfigInvalid": {
+    "description": "执行 ssh -G 读取 OpenSSH 配置失败时的错误。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "Bad configuration option"
+      }
+    }
+  },
+  "sshClientNotFound": "未找到 OpenSSH 客户端（{cmd}）：{detail}",
+  "@sshClientNotFound": {
+    "description": "本机未找到 OpenSSH 客户端可执行文件时的错误。",
+    "placeholders": {
+      "cmd": {
+        "type": "String",
+        "example": "ssh"
+      },
+      "detail": {
+        "type": "String",
+        "example": "executable file not found"
+      }
+    }
+  },
+  "sshConfigMissingHostName": "SSH 配置中缺少 {target} 的 HostName",
+  "@sshConfigMissingHostName": {
+    "description": "解析 ssh -G 输出时缺少 HostName 的错误。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
+  "sshConfigMissingUser": "SSH 配置中缺少 {target} 的 User",
+  "@sshConfigMissingUser": {
+    "description": "解析 ssh -G 输出时缺少 User 的错误。",
+    "placeholders": {
+      "target": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
+  "sshHostKeyUnknown": "known_hosts 中没有该主机的指纹记录",
+  "@sshHostKeyUnknown": {
+    "description": "直连迁移探测时 known_hosts 中找不到该主机指纹记录的错误。"
+  },
+  "sshHostKeyMismatch": "主机指纹与 known_hosts 记录不匹配",
+  "@sshHostKeyMismatch": {
+    "description": "直连迁移探测时主机指纹与 known_hosts 不一致的错误。"
+  },
+  "sshHostKeyChanged": "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）",
+  "@sshHostKeyChanged": {
+    "description": "连接已添加的直连设备时对方主机指纹变更的错误。"
+  },
+  "sshInvalidAcceptHostKey": "确认信任的主机指纹格式有误",
+  "@sshInvalidAcceptHostKey": {
+    "description": "直连探测传入的确认信任主机公钥格式不合法时的错误。"
+  },
+  "sshNoDirectKeys": "没有可用于直连的 SSH 私钥",
+  "@sshNoDirectKeys": {
+    "description": "直连探测时没有任何可用候选私钥的错误。"
+  },
+  "sshCandidateKeysRejected": "服务器拒绝了候选私钥",
+  "@sshCandidateKeysRejected": {
+    "description": "直连探测时所有候选私钥都被服务器拒绝的错误。"
+  },
+  "sshViaDebianOnly": "「{device}」要经手机的 Debian 连，电脑上连不了",
+  "@sshViaDebianOnly": {
+    "description": "桌面端尝试直连只能经手机 Debian 连接的设备时的错误。",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
+  "sshMissingHostKey": "「{device}」没有记下主机指纹",
+  "@sshMissingHostKey": {
+    "description": "直连设备缺少已保存主机指纹时的错误。",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "devbox"
+      }
+    }
+  },
+  "sshCorruptHostKey": "记下的主机指纹坏了",
+  "@sshCorruptHostKey": {
+    "description": "探测设备时已保存的预期主机公钥格式损坏的错误。"
+  },
+  "sshDisconnected": "连接已断开",
+  "@sshDisconnected": {
+    "description": "SSH 连接已断开，无法打开新通道时的错误。"
+  },
+  "sshPassphraseRequired": "私钥受密码保护，请输入密码",
+  "@sshPassphraseRequired": {
+    "description": "解析或探测受密码保护的私钥但未提供密码时的提示。"
+  },
+  "sshHostNotFound": "找不到这台设备（地址解析失败）",
+  "@sshHostNotFound": {
+    "description": "直连 SSH 域名解析失败时的错误。"
+  },
+  "sshUnreachable": "网络不通",
+  "@sshUnreachable": {
+    "description": "直连 SSH 路由不可达或无网络时的错误。"
+  },
+  "sshTimeout": "连接超时",
+  "@sshTimeout": {
+    "description": "直连 SSH 建立连接或握手超时时的错误。"
+  },
+  "sshRefused": "对方拒绝连接（端口上没有 SSH 服务）",
+  "@sshRefused": {
+    "description": "直连 SSH 目标端口拒绝连接时的错误。"
+  },
+  "sshNoCommonAlgorithm": "无法与服务器协商加密算法：{detail}",
+  "@sshNoCommonAlgorithm": {
+    "description": "直连 SSH 握手时算法协商失败的错误。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "ssh: no common algorithm for key exchange"
+      }
+    }
+  },
+  "sshConnectionReset": "对方断开了连接",
+  "@sshConnectionReset": {
+    "description": "直连 SSH 握手或通信期间被对方重置或断开连接的错误。"
+  },
+  "sshDeviceNameTooLong": "名字太长了",
+  "@sshDeviceNameTooLong": {
+    "description": "设备改名时超过 40 个 UTF-16 字符上限的提示。"
+  },
+  "sshDeviceNameTaken": "已经有叫「{name}」的设备了",
+  "@sshDeviceNameTaken": {
+    "description": "设备改名时与已有设备重名的提示。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "工作站"
+      }
+    }
+  },
+  "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
+  "@sshImportedKeyInvalid": {
+    "description": "Android 端导入的私钥文件缺失或无法解密时的提示。"
+  },
+  "sshKeyUnreadable": "无法读取私钥（格式不对或密码有误）",
+  "@sshKeyUnreadable": {
+    "description": "Android 端导入私钥解析失败（格式不对或密码错误）时的提示。"
+  },
+  "hostLocalNotConfigured": "本机 Debian 环境未配置",
+  "@hostLocalNotConfigured": {
+    "description": "尚未配置手机本机 Debian 环境时访问本机或经 Debian 探测时的错误。"
+  },
+  "hostBundledProgramMissing": "未内置 {program}：{error}",
+  "@hostBundledProgramMissing": {
+    "description": "加载内置程序（zeta-helper、claude-switch）失败时的错误。",
+    "placeholders": {
+      "program": {
+        "type": "String",
+        "example": "zeta-helper"
+      },
+      "error": {
+        "type": "String",
+        "example": "file does not exist"
+      }
+    }
+  },
+  "androidBridgeDisconnected": "应用已经断开",
+  "@androidBridgeDisconnected": {
+    "description": "Android 端中枢子进程向应用发起反向回调时应用连接已断开的错误。"
+  },
+  "androidBridgeNoResponse": "应用没有回应",
+  "@androidBridgeNoResponse": {
+    "description": "Android 端中枢子进程向应用发起反向回调超时的错误。"
+  },
+  "androidZetaKeyUnavailable": "无法获取 Zeta 的密钥：{error}",
+  "@androidZetaKeyUnavailable": {
+    "description": "Android 端直连时获取 Zeta 自带 Keystore 密钥失败的错误。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "keystore unavailable"
+      }
+    }
+  },
+  "androidImportedKeyRejected": "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys",
+  "@androidImportedKeyRejected": {
+    "description": "Android 端使用指定的导入私钥直连被服务器拒绝时的错误。"
+  },
+  "androidZetaKeyRejected": "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys",
+  "@androidZetaKeyRejected": {
+    "description": "Android 端使用 Zeta 自带密钥直连被服务器拒绝时的错误。"
+  },
+  "androidSshNotReady": "SSH 连接层未就绪",
+  "@androidSshNotReady": {
+    "description": "Android 端直连候选探测时 SSH 连接池尚未初始化的错误。"
   }
 }

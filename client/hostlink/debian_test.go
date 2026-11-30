@@ -572,7 +572,8 @@ func TestDebianOpenSSHEnvIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	oBad := &sshlink.OpenSSH{Home: f.home, LocalUser: "zeta", SSH: "bad-ssh", Env: env}
-	if _, err := oBad.Resolve("alpha", ""); err == nil || !strings.Contains(err.Error(), "SSH 配置有误") {
-		t.Fatalf("bad ssh exit error = %v, want SSH 配置有误", err)
+	var sshErr *sshlink.Error
+	if _, err := oBad.Resolve("alpha", ""); !errors.As(err, &sshErr) || sshErr.Code != sshlink.CodeConfigInvalid || !strings.Contains(sshErr.Detail, "Bad configuration option") {
+		t.Fatalf("bad ssh exit error = %v, want CodeConfigInvalid", err)
 	}
 }

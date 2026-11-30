@@ -147,14 +147,14 @@ func (a *appAuth) Resolve(target, key string) (sshlink.Route, error) {
 
 // Rejected 见 sshlink.Resolver。
 // 按这次连接用的那把说，不看现在在用哪把（中途换了钥匙时两者不同）。
-func (a *appAuth) Rejected(route sshlink.Route) string {
+func (a *appAuth) Rejected(route sshlink.Route) error {
 	a.mu.Lock()
 	own := a.own
 	a.mu.Unlock()
 	if len(route.Signers) == 1 && !bytes.Equal(route.Signers[0].PublicKey().Marshal(), own.PublicKey().Marshal()) {
-		return locales.MobileImportedKeyRejected()
+		return locales.Err(locales.MobileImportedKeyRejected)
 	}
-	return locales.MobileKeyRejected()
+	return locales.Err(locales.MobileKeyRejected)
 }
 
 // parseKey 读导入的私钥（OpenSSH 或 PEM 格式，可以有密码），答签名用的和去掉密码后的 OpenSSH 格式（界面存进钥匙串，

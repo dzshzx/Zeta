@@ -97,7 +97,7 @@ func SSHGArgs(target string) ([]string, string, error) {
 	if alias, ok := Alias(target); ok {
 		return []string{"-G", "--", alias}, alias, nil
 	}
-	return nil, "", Problem(ConfigHint)
+	return nil, "", &Error{Code: CodeBadConfigTarget}
 }
 
 // ParseResolvedConfig 是解析 `ssh -G` 输出的纯函数：提取用户、主机、端口、HostKeyAlias、ProxyJump/ProxyCommand、
@@ -123,10 +123,10 @@ func ParseResolvedConfig(target, output, home, localUser string) (ResolvedConfig
 	}
 	host, usr := first("hostname"), first("user")
 	if host == "" {
-		return ResolvedConfig{}, Problem("SSH 配置中缺少 " + target + " 的 HostName")
+		return ResolvedConfig{}, &Error{Code: CodeConfigMissingHostName, Arg: target}
 	}
 	if usr == "" {
-		return ResolvedConfig{}, Problem("SSH 配置中缺少 " + target + " 的 User")
+		return ResolvedConfig{}, &Error{Code: CodeConfigMissingUser, Arg: target}
 	}
 	port, err := strconv.Atoi(first("port"))
 	if err != nil || port < 1 || port > 65535 {

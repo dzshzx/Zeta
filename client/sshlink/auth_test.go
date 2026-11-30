@@ -109,7 +109,8 @@ func TestAliasAndAddressLogInWithTheConfiguredKey(t *testing.T) {
 func TestKeyTheHostDoesNotTrustIsExplained(t *testing.T) {
 	f := newSSHConfigFixture(t)
 	_, _, err := NewLinks(f.auth, time.Minute).Probe("other", "", "", "echo ok", 10*time.Second)
-	if err == nil || !strings.Contains(Describe(err), "服务器拒绝了 SSH 密钥 stranger") {
+	var sshErr *Error
+	if !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("err %v", err)
 	}
 }
@@ -128,25 +129,27 @@ func TestChosenKeyReplacesTheConfiguredOne(t *testing.T) {
 		t.Errorf("chosen k: %v %+v", err, r)
 	}
 	// 选了对方不认的那把：配置里的好钥匙也不再试
-	if _, _, err := links.Probe("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); err == nil || !strings.Contains(err.Error(), "SSH 密钥 stranger") {
+	var sshErr *Error
+	if _, _, err := links.Probe("box", "~/.ssh/stranger", "", "echo ok", 10*time.Second); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyRejected || sshErr.Arg != "stranger" {
 		t.Errorf("chosen stranger: %v", err)
 	}
-	if _, err := f.auth.Resolve("box", "~/.ssh/gone"); err == nil || !strings.Contains(err.Error(), "找不到 SSH 密钥 gone") {
+	sshErr = nil
+	if _, err := f.auth.Resolve("box", "~/.ssh/gone"); !errors.As(err, &sshErr) || sshErr.Code != CodeKeyNotFound || sshErr.Arg != "gone" {
 		t.Errorf("gone: %v", err)
 	}
 }
 
 func TestMissingKeysAndJumpsAreRefusedBeforeConnecting(t *testing.T) {
 	f := newSSHConfigFixture(t)
-	for target, want := range map[string]string{
-		"nokey":    "没有可用于 nokey 的 SSH 密钥",
-		"jump":     "跳板",
-		"bad name": "SSH 配置中的主机名",
+	for target, want := range map[string]Code{
+		"nokey":    CodeNoKeyForTarget,
+		"jump":     CodeProxyUnsupported,
+		"bad name": CodeBadConfigTarget,
 	} {
 		_, err := f.auth.Resolve(target, "")
-		var problem Problem
-		if !errors.As(err, &problem) || !strings.Contains(string(problem), want) {
-			t.Errorf("%s: %v", target, err)
+		var sshErr *Error
+		if !errors.As(err, &sshErr) || sshErr.Code != want {
+			t.Errorf("%s: %v, want code %s", target, err, want)
 		}
 	}
 	if f.server.Dialed() != 0 {
@@ -162,7 +165,8 @@ func TestPassphraseKeysAreNotSupported(t *testing.T) {
 		t.Fatalf("ssh-keygen: %v %s", err, out)
 	}
 	_, err = f.auth.Resolve("box", "~/.ssh/locked")
-	if err == nil || !strings.Contains(err.Error(), "无法读取 SSH 密钥 locked（暂不支持有密码保护的密钥）") {
+	var sshErr *Error
+	if !errors.As(err, &sshErr) || sshErr.Code != CodeKeysUnreadable || sshErr.Arg != "locked" {
 		t.Errorf("err %v", err)
 	}
 }
@@ -192,7 +196,9 @@ func TestParseOptionsKeepsEveryIdentityFileInOrder(t *testing.T) {
 
 func TestMissingSSHClientIsExplained(t *testing.T) {
 	a := &OpenSSH{Home: t.TempDir(), SSH: filepath.Join(t.TempDir(), "no-ssh")}
-	if _, err := a.Resolve("box", ""); err == nil || !strings.Contains(err.Error(), "未找到 OpenSSH 客户端") {
+	_, err := a.Resolve("box", "")
+	var sshErr *Error
+	if !errors.As(err, &sshErr) || sshErr.Code != CodeSSHClientNotFound || sshErr.Arg != a.SSH {
 		t.Errorf("err %v", err)
 	}
 }

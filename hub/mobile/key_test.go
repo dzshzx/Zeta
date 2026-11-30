@@ -114,7 +114,7 @@ func TestImportKey(t *testing.T) {
 	if err != nil || len(route.Signers) != 1 || authorizedLine(route.Signers[0]) != got.Public {
 		t.Fatalf("登录该用导入的钥匙：%v", err)
 	}
-	if c.auth.Rejected(route) != locales.MobileImportedKeyRejected() {
+	if c.auth.Rejected(route).Error() != locales.MobileImportedKeyRejected() {
 		t.Fatal("被拒时该说导入的私钥")
 	}
 
@@ -126,7 +126,7 @@ func TestImportKey(t *testing.T) {
 
 	back := call[Key](t, c, "resetkey", nil)
 	// route 是用导入那把登录的连接：换回以后它被拒时仍说导入的私钥。
-	if back.Imported || back.Public != own.Public || c.auth.Rejected(route) != locales.MobileImportedKeyRejected() {
+	if back.Imported || back.Public != own.Public || c.auth.Rejected(route).Error() != locales.MobileImportedKeyRejected() {
 		t.Fatalf("换回自己的：%+v", back)
 	}
 }
@@ -180,7 +180,7 @@ func TestRejectedFollowsRoute(t *testing.T) {
 	}
 	_, private, _ := ed25519.GenerateKey(rand.Reader)
 	call[Key](t, c, "importkey", map[string]string{"key": pemOf(t, private, "")})
-	if c.auth.Rejected(route) != locales.MobileKeyRejected() {
+	if c.auth.Rejected(route).Error() != locales.MobileKeyRejected() {
 		t.Fatal("该按这次连接用的那把说")
 	}
 }
