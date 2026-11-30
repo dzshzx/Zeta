@@ -12,7 +12,6 @@ import (
 	"context"
 	"io"
 	"log"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -122,23 +121,11 @@ func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 
 func safeWrap(where string, sched func(func())) func(func()) {
 	if sched == nil {
-		return func(f func()) { runSafe(where, f) }
+		return func(f func()) { sshlink.RunSafe(where, f) }
 	}
 	return func(f func()) {
-		sched(func() { runSafe(where, f) })
+		sched(func() { sshlink.RunSafe(where, f) })
 	}
-}
-
-func runSafe(where string, f func()) {
-	if f == nil {
-		return
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-		}
-	}()
-	f()
 }
 
 // Start 订阅侧栏列着的各台设备的会话列表。

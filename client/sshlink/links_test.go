@@ -1,12 +1,15 @@
 package sshlink
 
 import (
+	"bytes"
 	"errors"
 	"io"
+	"log"
 	"net"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -157,6 +160,59 @@ func TestRetainDropsRemovedHosts(t *testing.T) {
 	run(t, links, h, "true")
 	links.Retain([]string{"r-other"})
 	waitFor(t, func() bool { return server.Open() == 0 })
+}
+
+func TestRunSafeAndGo(t *testing.T) {
+	w := &notifyWriter{ch: make(chan struct{}, 8)}
+	prevOut := log.Writer()
+	log.SetOutput(w)
+	t.Cleanup(func() { log.SetOutput(prevOut) })
+
+	// fn 为 nil 时静默返回，不记 panic 日志
+	RunSafe("test.nil", nil)
+	if got := w.String(); got != "" {
+		t.Fatalf("nil fn logged unexpected output: %q", got)
+	}
+
+	// RunSafe 捕获 panic 并记日志
+	RunSafe("test.runSafe", func() { panic("sync boom") })
+	if got := w.String(); !strings.Contains(got, "zeta: panic in test.runSafe: sync boom") {
+		t.Fatalf("unexpected RunSafe log: %q", got)
+	}
+
+	// Go 在新 goroutine 捕获 panic 并记日志
+	Go("test.go", func() { panic("async boom") })
+	deadline := time.After(5 * time.Second)
+	for !strings.Contains(w.String(), "zeta: panic in test.go: async boom") {
+		select {
+		case <-w.ch:
+		case <-deadline:
+			t.Fatalf("timed out waiting for Go panic log, got: %q", w.String())
+		}
+	}
+}
+
+type notifyWriter struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+	ch  chan struct{}
+}
+
+func (w *notifyWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	n, err := w.buf.Write(p)
+	w.mu.Unlock()
+	select {
+	case w.ch <- struct{}{}:
+	default:
+	}
+	return n, err
+}
+
+func (w *notifyWriter) String() string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.String()
 }
 
 // waitFor 等 cond 成立，最多 5 秒。

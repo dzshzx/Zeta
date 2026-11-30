@@ -7,9 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
-	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
@@ -257,23 +255,10 @@ func (s *Serve) isClosed() bool {
 	return s.closed
 }
 
-func logPanic(where string, r any) {
-	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-}
-
-func runSafe(where string, fn func()) {
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(where, r)
-		}
-	}()
-	fn()
-}
-
 func (s *Serve) loop() {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("hostlink.Serve.loop", r)
+			sshlink.LogPanic("hostlink.Serve.loop", r)
 			s.end(fmt.Sprintf("serve loop panic: %v", r))
 		}
 	}()
@@ -310,28 +295,28 @@ func (s *Serve) notifyProblem(why string) {
 	if s.opts.Problem == nil {
 		return
 	}
-	runSafe("hostlink.Serve.Problem", func() { s.opts.Problem(why) })
+	sshlink.RunSafe("hostlink.Serve.Problem", func() { s.opts.Problem(why) })
 }
 
 func (s *Serve) notifyHello(h Hello) {
 	if s.opts.Hello == nil {
 		return
 	}
-	runSafe("hostlink.Serve.Hello", func() { s.opts.Hello(h) })
+	sshlink.RunSafe("hostlink.Serve.Hello", func() { s.opts.Hello(h) })
 }
 
 func (s *Serve) notifyMessage(kind string, line []byte) {
 	if s.opts.Message == nil {
 		return
 	}
-	runSafe("hostlink.Serve.Message", func() { s.opts.Message(kind, line) })
+	sshlink.RunSafe("hostlink.Serve.Message", func() { s.opts.Message(kind, line) })
 }
 
 // connectOnce 连一次，读到断开为止，返回连上过没有和断开的原因。
 func (s *Serve) connectOnce() (connected bool, why string) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("hostlink.Serve.connectOnce", r)
+			sshlink.LogPanic("hostlink.Serve.connectOnce", r)
 			why = fmt.Sprintf("serve connect panic: %v", r)
 		}
 	}()
@@ -351,7 +336,7 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	errDone := make(chan struct{})
 	go func() {
 		defer close(errDone)
-		runSafe("hostlink.Serve.stderr", func() { _, _ = io.Copy(stderr, p.Stderr) })
+		sshlink.RunSafe("hostlink.Serve.stderr", func() { _, _ = io.Copy(stderr, p.Stderr) })
 	}()
 	done := make(chan struct{})
 	refused := s.read(p, done, &connected)
@@ -417,7 +402,7 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			for _, method := range s.opts.Subscriptions {
 				s.send(p, method)
 			}
-			go runSafe("hostlink.Serve.pings", func() { s.pings(p, done) })
+			sshlink.Go("hostlink.Serve.pings", func() { s.pings(p, done) })
 			s.connect(p)
 			s.notifyHello(head.Hello)
 			s.notifyProblem("")

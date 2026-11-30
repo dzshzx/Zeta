@@ -25,6 +25,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
@@ -187,7 +188,7 @@ func (m *composer) remove(id int) {
 		}
 		if f.uploaded != "" {
 			backend, path := m.backend, f.uploaded
-			m.core.goRun("mobile.composer.removeUpload", func() { m.core.hub.UploadRemover(backend)(path) })
+			sshlink.Go("mobile.composer.removeUpload", func() { m.core.hub.UploadRemover(backend)(path) })
 		}
 		return true
 	})
@@ -227,7 +228,7 @@ func (m *composer) uploadFile(local, name string, size int64) {
 		return
 	}
 	c := m.core
-	c.goRun("mobile.composer.shrink", func() {
+	sshlink.Go("mobile.composer.shrink", func() {
 		im, err := shrink(local)
 		c.post(func() {
 			f.encoding = false
@@ -262,7 +263,7 @@ func (m *composer) startUpload(f *upFile) {
 	m.files = append(m.files, f)
 	upload := c.hub.Uploader(m.backend)
 	u := host.Upload{Local: f.local, Limit: attach.MaxBytes}
-	c.goRun("mobile.composer.upload", func() {
+	sshlink.Go("mobile.composer.upload", func() {
 		shown := int64(-1)
 		path, err := upload(ctx, u, func(n int64) {
 			// 按百分之一报回来，大文件不每一块都叫界面重画
@@ -467,7 +468,7 @@ func (m *composer) restore(r drafts.Draft) {
 		return
 	}
 	check, conv, c := m.core.hub.PathChecker(m.backend), m.conv, m.core
-	c.goRun("mobile.composer.restore", func() {
+	sshlink.Go("mobile.composer.restore", func() {
 		missing := map[string]bool{}
 		for _, entry := range uploaded {
 			if kind, err := check(entry); err == nil && kind == hostlink.PathMissing { // 查不成时当作还在
@@ -562,7 +563,7 @@ func (m *composer) saveWithExtra(extra map[string][]byte) (wait func()) {
 	gen := b.gen
 	b.mu.Unlock()
 	done := make(chan struct{})
-	m.core.goRun("mobile.composer.saveDrafts", func() {
+	sshlink.Go("mobile.composer.saveDrafts", func() {
 		defer close(done)
 		b.mu.Lock()
 		defer b.mu.Unlock()
@@ -639,7 +640,7 @@ func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
 	}
 	s.pending = true
 	core, c := r.CoreFor(h), m.core
-	c.goRun("mobile.composer.modelCatalog", func() {
+	sshlink.Go("mobile.composer.modelCatalog", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hub.ModelsTimeout)
 		defer cancel()
 		catalog, err := core.ModelCatalog(ctx)

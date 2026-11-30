@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/egoist/mygo/i18n"
@@ -174,7 +175,7 @@ func (h *Hub) emitConvEvent(ev ConvEvent) {
 	if h.onConvEvent == nil {
 		return
 	}
-	runSafe("hub.onConvEvent", func() { h.onConvEvent(ev) })
+	sshlink.RunSafe("hub.onConvEvent", func() { h.onConvEvent(ev) })
 }
 
 // wireClientEvents 把一台设备 chat.Client 的推送与生命周期钩子接到 Hub 事件流。

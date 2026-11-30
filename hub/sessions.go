@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	corelocales "github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -319,7 +320,7 @@ func fanOut[T any](list []hostlink.Session, do func(s hostlink.Session) T) []T {
 		wg.Go(func() {
 			slot <- struct{}{}
 			defer func() { <-slot }()
-			runSafe("hub.fanOut", func() { out[i] = do(s) })
+			sshlink.RunSafe("hub.fanOut", func() { out[i] = do(s) })
 		})
 	}
 	wg.Wait()
