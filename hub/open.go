@@ -600,10 +600,12 @@ func (h *Hub) detachChatOpening(ch *Chat) {
 }
 
 // cancelBackgroundOpening 在后台离开请求命中在途打开时取消其后台需求。
-func (h *Hub) cancelBackgroundOpening(ref ConvRef) {
+func (h *Hub) cancelBackgroundOpening(convID string) {
+	if convID == "" {
+		return
+	}
 	h.opening = slices.DeleteFunc(h.opening, func(op *openingConv) bool {
-		matched := (ref.ConvID != "" && op.convID == ref.ConvID) || op.matches(ref.Backend, ref.SessionID, ref.Key)
-		if !matched {
+		if op.convID != convID {
 			return false
 		}
 		op.bg = false

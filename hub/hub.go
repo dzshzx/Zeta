@@ -731,7 +731,7 @@ func (h *Hub) reconcileSyncedHost(id string, old, next sshlink.Host, kept bool) 
 	}
 	h.unwatch(id)
 	if turnedOff {
-		h.closeBackgroundForBackend(id, "host_disconnected")
+		h.releaseChatsForDisconnect(id)
 	}
 	h.dropLinks(id)
 	if connChanged && !next.Off {

@@ -379,8 +379,8 @@ class ConversationHub(val platform: HubPlatform) {
         if (backend == id) refreshClaudeDefaults(id)
         val shown = current
         val session = shown.sessionId ?: return
-        if (shown.backend == id)
-            replaceCurrent(
+        if (shown.backend == id) {
+            val next =
                 Conversation(
                     this,
                     shown.cwd,
@@ -389,14 +389,30 @@ class ConversationHub(val platform: HubPlatform) {
                     null,
                     backend = id,
                     harness = shown.harness,
-                ),
+                )
+            replaceCurrent(next)
+            conversationBridge?.openSession(
+                conversation = next,
+                backend = id,
+                sessionId = session,
+                file = null,
+                cwd = next.cwd,
+                title = next.title,
+                harness = next.harness,
             )
+        }
     }
 
     /** 远程主机 [id] 上的对话 Zeta 都放开（进程留给那台的闲置超时）：改连法、断开时。 */
     private fun releaseHost(id: String) {
         val there = liveConversations.filter { it.backend == id }
-        there.forEach { it.leave() }
+        val bridge = conversationBridge
+        if (bridge != null) {
+            there.forEach { it.detachLocally() }
+            bridge.detachBackend(id)
+        } else {
+            there.forEach { it.leave() }
+        }
         parked.removeAll(there.toSet())
         platform.prunePhones()
     }
@@ -999,11 +1015,16 @@ class ConversationHub(val platform: HubPlatform) {
             Harnesses.ALL.forEach { h -> resetModels(id, h, reread = false) }
         }
         val dropped = liveConversations.filter { needsDebian(it.backend) }
-        dropped.forEach { it.leave() }
+        val bridge = conversationBridge
+        if (bridge != null) {
+            dropped.forEach { it.detachLocally() }
+        } else {
+            dropped.forEach { it.leave() }
+        }
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
         platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
-        conversationBridge?.dropDebianConversations()
+        bridge?.dropDebianConversations()
         if (needsDebian(backend)) sessionList.clear()
     }
 

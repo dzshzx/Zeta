@@ -202,101 +202,42 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 	})
 }
 
-// ConvRef 指一个活跃对话：ConvID 是中枢交出去的编号；Backend、SessionID、Key 是它的设备、会话号和核心给的 key
-// （conv.state 的 key，还没有会话号的对话靠它认）。编号为空或对不上时按会话号或 key 找。
-type ConvRef struct {
-	ConvID    string `json:"conv_id"`
-	Backend   string `json:"backend,omitempty"`
-	SessionID string `json:"session_id,omitempty"`
-	Key       string `json:"key,omitempty"`
+// findConvStrict 只按非空 convID 在全部活跃对话中查找；convID 为空时不回退到当前聊天窗格。主线程上调用。
+func (h *Hub) findConvStrict(convID string) (conv *chat.Conversation, backend string, ok bool) {
+	if convID == "" {
+		return nil, "", false
+	}
+	return h.FindConv(convID)
 }
 
-// lookupConv 在已开着的对话（聊天窗格和后台）里找 ref 指的那个，不打开。编号指到的对话和 ref 的会话号对不上时
-// 不认这个编号，按会话号或 key 找。主线程上调用。
-func (h *Hub) lookupConv(ref ConvRef) (conv *chat.Conversation, backend, convID string, ok bool) {
-	if ref.ConvID != "" {
-		conv, backend, ok := h.FindConv(ref.ConvID)
-		if ok && (ref.SessionID == "" || conv.Session() == "" || conv.Session() == ref.SessionID) {
-			return conv, backend, ref.ConvID, true
-		}
-	}
-	if !ref.searchable() {
-		return nil, "", "", false
-	}
-	if h.chat != nil && h.chat.Conv != nil && h.chat.Backend == ref.Backend && ref.matches(h.chat.Session, h.chat.Conv) {
-		return h.chat.Conv, ref.Backend, h.ConvID(ref.Backend, h.chat.Conv), true
-	}
-	bg := h.findBackgroundByKey(ref.Backend, ref.Key)
-	if ref.SessionID != "" {
-		bg = h.findBackgroundBySession(ref.Backend, ref.SessionID)
-	}
-	if bg == nil || bg.Conv == nil {
-		return nil, "", "", false
-	}
-	return bg.Conv, bg.Backend, bg.ConvID, true
-}
-
-// searchable：编号作废时还能按会话号或 key 去找。
-func (ref ConvRef) searchable() bool {
-	return ref.Backend != "" && (ref.SessionID != "" || ref.Key != "")
-}
-
-// matches：会话 s 上的对话 conv 是 ref 指的那个（有会话号时比会话号，没有时比 key）。
-func (ref ConvRef) matches(s hostlink.Session, conv *chat.Conversation) bool {
-	if ref.SessionID != "" {
-		return holds(s, conv, ref.SessionID)
-	}
-	return conv.Key() == ref.Key
-}
-
-// resolveConv 找 ref 指的活跃对话，找到后在主线程上调用 then；已开着的里没有时在后台按会话号（没有会话号时按 key）接回它；
-// 都不成时把出错交给 done（可为 nil）。主线程上调用。
-func (h *Hub) resolveConv(ref ConvRef, then func(conv *chat.Conversation, backend, convID string), done func(error)) {
-	if done == nil {
-		done = func(error) {}
-	}
-	if conv, backend, convID, ok := h.lookupConv(ref); ok {
-		then(conv, backend, convID)
-		return
-	}
-	if !ref.searchable() {
-		done(locales.Err(locales.MobileChatNotOpen))
-		return
-	}
-	// 没有会话号时只按 key 接回核心里那一个（BackgroundOpenSpec.Key），它不在了就出错，不另开新对话
-	h.OpenBackground(BackgroundOpenSpec{Backend: ref.Backend, SessionID: ref.SessionID, Key: ref.Key}, func(convID string, err error) {
-		if err != nil {
-			done(err)
-			return
-		}
-		conv, backend, ok := h.FindConv(convID)
-		if !ok {
+// onConvByID 按非空 convID 查找活跃对话并执行 op；找不到或为空时返回 MobileChatNotOpen，绝不回退到聊天窗格。主线程上调用。
+func (h *Hub) onConvByID(convID string, op func(context.Context, *chat.Conversation) error, done func(error)) {
+	if convID == "" {
+		if done != nil {
 			done(locales.Err(locales.MobileChatNotOpen))
-			return
 		}
-		then(conv, backend, convID)
-	})
+		return
+	}
+	h.onConv(convID, op, done)
 }
 
-// onConvRef 同 onConv，对话按 resolveConv 找。主线程上调用。
-func (h *Hub) onConvRef(ref ConvRef, op func(context.Context, *chat.Conversation) error, done func(error)) {
-	h.resolveConv(ref, func(conv *chat.Conversation, _, _ string) {
-		h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return op(ctx, conv) }, done)
-	}, done)
-}
-
-// BackgroundSend 向活跃对话 ref 发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
-func (h *Hub) BackgroundSend(ref ConvRef, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
-	h.resolveConv(ref, func(conv *chat.Conversation, backend, convID string) {
-		if u != nil {
-			h.trackConv(backend, conv, u)
-			if bg := h.bg[convID]; bg != nil {
-				bg.setUnattended(u)
-			}
+// BackgroundSend 向编号为 convID 的活跃对话发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
+func (h *Hub) BackgroundSend(convID, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
+	conv, backend, ok := h.findConvStrict(convID)
+	if !ok {
+		if done != nil {
+			done(locales.Err(locales.MobileChatNotOpen))
 		}
-		h.runTimed(chat.OpenTimeout, func(ctx context.Context) error {
-			return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
-		}, done)
+		return
+	}
+	if u != nil {
+		h.trackConv(backend, conv, u)
+		if bg := h.bg[convID]; bg != nil {
+			bg.setUnattended(u)
+		}
+	}
+	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error {
+		return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
 	}, done)
 }
 
@@ -307,21 +248,25 @@ func (bg *BackgroundSession) setUnattended(u *Unattended) {
 	}
 }
 
-// BackgroundStop 打断活跃对话 ref 正在进行的轮次（conv.interrupt）。主线程上调用。
-func (h *Hub) BackgroundStop(ref ConvRef, done func(error)) {
-	h.onConvRef(ref, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
+// BackgroundStop 打断编号为 convID 的活跃对话正在进行的轮次（conv.interrupt）。主线程上调用。
+func (h *Hub) BackgroundStop(convID string, done func(error)) {
+	h.onConvByID(convID, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
 }
 
-// BackgroundLeave 放开并关闭活跃对话 ref（conv.close）；指向的是聊天窗格里的对话时关掉它。编号对不上时
-// 按会话号或 key 在已开着的里找，没开着的不为关它去打开。主线程上调用。
-func (h *Hub) BackgroundLeave(ref ConvRef, done func(error)) {
+// BackgroundLeave 放开并关闭编号为 convID 的活跃对话（conv.close）；指向的是聊天窗格里的对话时关掉它。
+// convID 为空或没开着时只清理记录与在途后台打开，绝不为关它去打开或碰聊天窗格。主线程上调用。
+func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 	if done == nil {
 		done = func(error) {}
 	}
-	conv, _, convID, ok := h.lookupConv(ref)
+	if convID == "" {
+		done(nil)
+		return
+	}
+	conv, _, ok := h.findConvStrict(convID)
 	if !ok {
-		delete(h.bg, ref.ConvID) // 还在打开、没有对话的那种
-		h.cancelBackgroundOpening(ref)
+		delete(h.bg, convID) // 还在打开、没有对话的那种
+		h.cancelBackgroundOpening(convID)
 		done(nil)
 		return
 	}
@@ -334,26 +279,20 @@ func (h *Hub) BackgroundLeave(ref ConvRef, done func(error)) {
 	h.runTimed(closeTimeout, conv.Close, done)
 }
 
-// BackgroundReplyPrompt 回应活跃对话 ref 的待确认请求（conv.answer）。对话没开着时先在后台按会话号打开它：
-// 核心接回托管进程时会把还没答的确认重新排上，这时答得上。主线程上调用。
-func (h *Hub) BackgroundReplyPrompt(ref ConvRef, requestID string, r prompt.Reply, done func(error)) {
-	h.onConvRef(ref, func(ctx context.Context, conv *chat.Conversation) error {
+// BackgroundReplyPrompt 回应编号为 convID 的活跃对话的待确认请求（conv.answer）。主线程上调用。
+func (h *Hub) BackgroundReplyPrompt(convID, requestID string, r prompt.Reply, done func(error)) {
+	h.onConvByID(convID, func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.Answer(ctx, requestID, r)
 	}, done)
 }
 
-// MCPReply 回送活跃对话 ref 的手机工具调用结果（conv.mcp_reply）；ref 什么都没给时是聊天窗格里的对话。
-// 编号对不上时按会话号或 key 找到那个对话回送：核心只把这次调用推一次，
-// 不重发，Claude Code 在等这个应答。主线程上调用。
-func (h *Hub) MCPReply(ref ConvRef, requestID string, response json.RawMessage, done func(error)) {
+// MCPReply 回送活跃对话的手机工具调用结果（conv.mcp_reply）；convID 为空时指向聊天窗格里的当前对话，
+// 非空时严格按 convID 匹配。主线程上调用。
+func (h *Hub) MCPReply(convID, requestID string, response json.RawMessage, done func(error)) {
 	op := func(ctx context.Context, conv *chat.Conversation) error {
 		return conv.MCPReply(ctx, requestID, response)
 	}
-	if ref == (ConvRef{}) {
-		h.onConv("", op, done)
-		return
-	}
-	h.onConvRef(ref, op, done)
+	h.onConv(convID, op, done)
 }
 
 // closeBackgroundForBackend 关闭并清理设备 id 上的全部后台对话（删设备、断连、换 Debian 环境时调用）。

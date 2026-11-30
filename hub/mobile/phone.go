@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 
-	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
@@ -13,9 +12,9 @@ type (
 		Phone     bool            `json:"phone"`
 		MCPConfig json.RawMessage `json:"mcp_config"`
 	}
-	// mcpReplyParams 的对话：conv_id 找不到时按 backend、session_id、key 找（见 hub.ConvRef）；都没给时是聊天窗格里的
+	// mcpReplyParams 的对话：按 conv_id 找；conv_id 为空时是聊天窗格里的当前对话。
 	mcpReplyParams struct {
-		hub.ConvRef
+		ConvID    string          `json:"conv_id"`
 		RequestID string          `json:"request_id"`
 		Response  json.RawMessage `json:"response"`
 	}
@@ -30,6 +29,6 @@ func init() {
 		if p.RequestID == "" {
 			return nil, fmt.Errorf("missing request_id")
 		}
-		return c.await(func(done func(error)) { c.hub.MCPReply(p.ConvRef, p.RequestID, p.Response, done) })
+		return c.await(func(done func(error)) { c.hub.MCPReply(p.ConvID, p.RequestID, p.Response, done) })
 	})
 }

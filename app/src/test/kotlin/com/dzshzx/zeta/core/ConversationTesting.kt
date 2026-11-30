@@ -558,6 +558,8 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun dropDebianConversations() = Unit
 
+    override fun detachBackend(backend: String) = Unit
+
     override fun syncSharedFolders(folders: List<SharedFolderSpec>) = Unit
 
     override fun syncTimeZone(timeZone: String) = Unit

@@ -305,12 +305,12 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 	link.Push(`{"type":"conv.reply","conv":"` + name + `","message_id":"m-1"}`)
 	link.Push(`{"type":"conv.phone_cancel","conv":"` + name + `"}`)
 
-	h.MCPReply(ConvRef{ConvID: bgConvID}, "mcp-7", json.RawMessage(`{"ok":true}`), func(err error) {
+	h.MCPReply(bgConvID, "mcp-7", json.RawMessage(`{"ok":true}`), func(err error) {
 		if err != nil {
 			t.Errorf("MCPReply: %v", err)
 		}
 	})
-	h.BackgroundReplyPrompt(ConvRef{ConvID: bgConvID}, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) {
+	h.BackgroundReplyPrompt(bgConvID, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) {
 		if err != nil {
 			t.Errorf("BackgroundReplyPrompt: %v", err)
 		}
@@ -322,7 +322,7 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 
 	assertTurnEventSequence(t, got, bgConvID)
 
-	h.BackgroundLeave(ConvRef{ConvID: bgConvID}, func(err error) {
+	h.BackgroundLeave(bgConvID, func(err error) {
 		if err != nil {
 			t.Errorf("BackgroundLeave: %v", err)
 		}

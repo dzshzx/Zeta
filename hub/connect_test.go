@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -77,5 +78,45 @@ func TestConnectSwitchIsSaved(t *testing.T) {
 	}
 	if hosts := again.Hosts(); len(hosts) != 1 || !hosts[0].Off {
 		t.Fatalf("重读设置：%+v", hosts)
+	}
+}
+
+// SyncHosts 把某台设备的 Off 设为 true 时，同时放开它的聊天窗格对话并关闭全部后台对话，不再监听该设备。
+func TestSyncHostsTurnedOffReleasesChatAndBackground(t *testing.T) {
+	h, d := newSyncHub(t)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+	h.NewChatOn(remote.ID)
+	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "sid-bg"})
+	if h.Chat() == nil || h.Chat().Conv == nil || len(h.BackgroundSessions()) != 1 {
+		t.Fatalf("setup failed: chat=%+v bg=%d", h.Chat(), len(h.BackgroundSessions()))
+	}
+	var closedIDs []string
+	h.OnConvEvent(func(ev ConvEvent) {
+		if ev.Type == EventConvClosed && ev.Reason == "host_disconnected" {
+			closedIDs = append(closedIDs, ev.ConvID)
+		}
+	})
+	link := d.Chat(remote.ID)
+	link.Took()
+
+	off := remote
+	off.Off = true
+	h.SyncHosts([]sshlink.Host{off})
+
+	if ch := h.Chat(); ch == nil || ch.Conv != nil || ch.Opening || ch.Backend != remote.ID {
+		t.Fatalf("chat after SyncHosts Off=true: %+v", ch)
+	}
+	if len(h.BackgroundSessions()) != 0 {
+		t.Fatalf("background sessions still active: %d", len(h.BackgroundSessions()))
+	}
+	if slices.Contains(d.Watching(), remote.ID) {
+		t.Fatalf("still watching %s after Off=true", remote.ID)
+	}
+	if !slices.Contains(closedIDs, bgID) || len(closedIDs) != 2 {
+		t.Fatalf("closed convs = %v, want fg and %s", closedIDs, bgID)
+	}
+	if !link.Closed() {
+		t.Fatal("chat link should be closed after host turned off")
 	}
 }

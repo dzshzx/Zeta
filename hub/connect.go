@@ -29,7 +29,21 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	err := h.setHosts(hosts)
 	c := h.chat
 	here := c != nil && c.Backend == id
-	if here && !on {
+	if !on {
+		h.releaseChatsForDisconnect(id)
+	}
+	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
+	h.dropLinks(id)
+	h.Refresh()
+	if here && on {
+		h.reopen(c)
+	}
+	return err
+}
+
+// releaseChatsForDisconnect 在设备断开或同步关闭时放开聊天窗格里该设备的对话，并关掉它的全部后台对话。
+func (h *Hub) releaseChatsForDisconnect(id string) {
+	if c := h.chat; c != nil && c.Backend == id {
 		convID := c.convID
 		key := c.key
 		if c.Conv != nil {
@@ -40,16 +54,7 @@ func (h *Hub) SetConnected(id string, on bool) error {
 		}
 		h.chat = released(c, convID, key) // 正在打开的那次回来时对话已经换走，打开的随即关掉
 	}
-	if !on {
-		h.closeBackgroundForBackend(id, "host_disconnected")
-	}
-	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
-	h.dropLinks(id)
-	h.Refresh()
-	if here && on {
-		h.reopen(c)
-	}
-	return err
+	h.closeBackgroundForBackend(id, "host_disconnected")
 }
 
 // dropLinks 关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置用的那几样，SSH 连接只留「连接」开着的设备的：
