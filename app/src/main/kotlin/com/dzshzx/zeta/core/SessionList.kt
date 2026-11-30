@@ -405,13 +405,12 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     fun delete(summary: SessionSummary) = delete(listOf(summary))
 
-    /** 删除会话：开着的对话、置顶标记、没发出的草稿一并去掉。 */
+    /** 删除会话：开着的对话与置顶标记马上收掉，草稿待中枢确认删除后由中枢清理并回推。 */
     fun delete(summaries: List<SessionSummary>) {
         val ids = summaries.mapTo(HashSet()) { it.id }
         if (ids.isEmpty()) return
         hub.closeSessions(ids)
         sessions = sessions.filterNot { it.id in ids }
-        hub.drafts.forget(ids)
         val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
         hubPinnedKeys = hubPinnedKeys - pinKeys
         if (searching) searchResults = searchResults.filterNot { it.id in ids }

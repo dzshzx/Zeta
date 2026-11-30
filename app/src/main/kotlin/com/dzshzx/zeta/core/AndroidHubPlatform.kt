@@ -22,7 +22,6 @@ import com.dzshzx.zeta.core.hub.HubComposerBridge
 import com.dzshzx.zeta.core.hub.HubConfigBridge
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
-import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.hub.HubSessionBridge
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.PhoneConfigSpec
@@ -199,11 +198,10 @@ class AndroidHubPlatform(
 
     /**
      * Go 共用中枢子进程客户端（惰性创建）。启动时按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言发 `init`，并按版本戳提取 APK 外部资产目录。
-     * 子进程正常运行过后意外退出时客户端结束应用进程（由系统重新拉起），启动即失败时弹提示（[hubStartFailures]）。 旧数据的迁移在创建客户端之前做（这时还没有
-     * `zeta-hub` 进程），之后 Kotlin 不再写 [hubDir] 下的文件。
+     * 子进程正常运行过后意外退出时客户端结束应用进程（由系统重新拉起），启动即失败时弹提示（[hubStartFailures]）。[hubDir] 下的文件由 `zeta-hub`
+     * 统一维护。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
-        migrateBeforeHubStarts()
         ZetaHubClient(
                 ownKey = keyFactory,
                 keyStore = keyStore,
@@ -241,19 +239,6 @@ class AndroidHubPlatform(
     /** 惰性持有的 `zeta-hub` 客户端实例（首次访问时创建）。 */
     val zetaHub: ZetaHubClient
         get() = zetaHubLazy.value
-
-    /**
-     * 把旧 `zeta_drafts` 与 `files/drafts` 里的输入草稿一次性迁到 [hubDir]（幂等，迁过的跳过）。只在 [zetaHubLazy] 创建客户端前调用一次。
-     */
-    private fun migrateBeforeHubStarts() {
-        val store = prefs(Settings.FILE)
-        HubMigration.migrateDrafts(
-            prefs = store,
-            draftPrefs = prefs(ComposerDrafts.PREFS),
-            oldImageDir = File(app.filesDir, HubMigration.DRAFTS_IMAGE_DIR),
-            hubDir = hubDir,
-        )
-    }
 
     private fun sharedFolderSpecs() =
         SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }

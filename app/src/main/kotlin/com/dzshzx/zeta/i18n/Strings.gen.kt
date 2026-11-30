@@ -6133,20 +6133,6 @@ object Strings {
     fun coreConvNoIdleReply(): String = catalog.say("coreConvNoIdleReply")
 
     /**
-     * 「{count} 张图片」
-     *
-     * 侧栏里只有图片的草稿的预览。
-     */
-    fun coreDraftImages(count: Int): String = catalog.say("coreDraftImages", mapOf("count" to count))
-
-    /**
-     * 「{first} 等 {count} 个文件」
-     *
-     * 侧栏里只有几个文件的草稿的预览：第一个文件名和一共几个（总在两个以上）。
-     */
-    fun coreDraftFiles(first: String, count: Int): String = catalog.say("coreDraftFiles", mapOf("first" to first, "count" to count))
-
-    /**
      * 「直连设备尚未记录主机指纹」
      *
      * 直连设备时没有记下的主机指纹。 ¦
@@ -12263,13 +12249,6 @@ object Strings {
      * 导入设置时跳过的这台手机特有的一项的原因。
      */
     fun settingsBackupMachineAlarms(): String = catalog.say("settingsBackupMachineAlarms")
-
-    /**
-     * 「本机输入草稿是否已迁移到共用中枢的标记，更换手机或重装后会自动重新迁移」
-     *
-     * 导入设置时跳过的这台手机特有的一项（输入草稿迁移标记）的原因。
-     */
-    fun settingsBackupMachineHubMigratedDrafts(): String = catalog.say("settingsBackupMachineHubMigratedDrafts")
 
     /**
      * 「对话进行中保持屏幕常亮」

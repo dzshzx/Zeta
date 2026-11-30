@@ -414,6 +414,9 @@ func (b *draftBook) forget(key string) {
 	delete(b.records, key)
 	delete(b.live, key)
 	delete(b.liveOn, key)
+	if b.key == key {
+		b.key = ""
+	}
 }
 
 // leave 收起正跟着的对话的草稿，马上存盘。

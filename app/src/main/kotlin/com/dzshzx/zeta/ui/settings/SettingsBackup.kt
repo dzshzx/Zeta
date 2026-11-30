@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.SessionIdPattern
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedFolders
-import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.schedule.ScheduleAlarms
@@ -129,7 +128,6 @@ internal object SettingsBackup {
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
-            HubMigration.KEY_MIGRATED_DRAFTS to Strings::settingsBackupMachineHubMigratedDrafts,
         )
 
     /** 归属共用中枢的备份键（导出/比对从中枢读取，导入拆到中枢 RPC 写入）。 */

@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.shots
 
-import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -13,14 +12,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
-import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DraftImage
 import com.dzshzx.zeta.core.DraftRecord
-import com.dzshzx.zeta.core.DraftRecords
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.hub.FakeComposerBridge
+import com.dzshzx.zeta.core.hub.FakeDraftStore
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.pane.SessionPane
@@ -94,8 +93,8 @@ class SessionPaneShots : ShotTest() {
 
     /** s4、s6 有没发出的草稿（一份是文字，一份只有图片）；正看着的 s2 也有，但不标。 */
     private fun hub(): ConversationHub {
-        val drafts =
-            DraftRecords.encode(
+        val store =
+            FakeDraftStore(
                 listOf(
                     DraftRecord(
                         "s4",
@@ -121,11 +120,10 @@ class SessionPaneShots : ShotTest() {
                     DraftRecord("s2", "正看着的对话不标", 0, 0, emptyList(), emptyList(), at = 1),
                 ),
             )
-        app.getSharedPreferences(ComposerDrafts.PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(ComposerDrafts.KEY, drafts)
-            .commit()
-        return Fixtures.readyHub(app).also { it.sessionList.replacePinnedKeys(setOf("s4")) }
+        return Fixtures.readyHub(app).also {
+            it.attachComposerBridge(FakeComposerBridge(it.drafts, store))
+            it.sessionList.replacePinnedKeys(setOf("s4"))
+        }
     }
 
     /** 各种状态各一行：在回答、正看着的闲着、等你确认、后台任务、有新回答；s5 起进程已结束（灰着），其余只是历史记录。 */

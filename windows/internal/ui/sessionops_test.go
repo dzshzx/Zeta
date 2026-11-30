@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -10,9 +11,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -508,5 +511,90 @@ func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
 	f.notSee(t, "早期配置")
 	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"old-1"}`) {
 		t.Fatalf("delete call = %q", got)
+	}
+}
+
+func diskDraftKeys(t *testing.T, f *chatFixture) []string {
+	t.Helper()
+	store, err := settings.Open(filepath.Join(f.hub.Settings().DraftsDir(), "zeta_drafts.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := store.String("drafts")
+	var keys []string
+	for _, r := range drafts.Decode(raw) {
+		keys = append(keys, r.Key)
+	}
+	slices.Sort(keys)
+	return keys
+}
+
+// 删会话成功时清掉内存与盘上草稿（含正在打开的会话），因 ErrActive 失败时不误清草稿。
+func TestDeleteSessionForgetsDraftAndPreservesActiveDraft(t *testing.T) {
+	f := newOpsFixture(t)
+	// 假 serve 打开会话时推回该会话自身的 ID 与标题（匹配真实 zeta-helper）
+	titles := map[string]string{"s1": "修登录页", "s2": "看看日志", "s3": "部署脚本"}
+	f.devices.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			switch c.Method {
+			case "conv.open":
+				sid := c.Str("session")
+				for _, line := range hubtest.Recorded(uitest.OpenRecording(c), c.Conv()) {
+					l.Push(line)
+				}
+				if sid != "" {
+					l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","session":"` + sid + `","title":"` + titles[sid] + `"}`)
+				}
+			case "config.models.read":
+				return json.RawMessage(`{}`), nil
+			}
+			return nil, nil
+		})
+	}
+	for _, item := range []struct{ row, text string }{
+		{"修登录页", "进行中草稿"},
+		{"看看日志", "普通草稿"},
+		{"部署脚本", "正开着要删的草稿"},
+	} {
+		f.click(t, item.row)
+		f.click(t, "消息")
+		f.tt.Type(item.text)
+	}
+	f.app.SaveDrafts()
+	if got := diskDraftKeys(t, f); !slices.Equal(got, []string{"s1", "s2", "s3"}) {
+		t.Fatalf("初始盘上草稿 %v", got)
+	}
+
+	// 1. 删除当前正开着的 s3：内存与盘上草稿一并清空，下一帧也不写回
+	f.menu(t, "部署脚本", "删除")
+	f.clickNamed(t, "删除", 0)
+	f.tt.Frame()
+	f.app.SaveDrafts()
+	if preview, ok := f.app.chat.RowDraft(hostlink.Session{ID: "s3"}); ok {
+		t.Fatalf("已删会话 s3 不应残留内存草稿：%q", preview)
+	}
+	if got := diskDraftKeys(t, f); !slices.Equal(got, []string{"s1", "s2"}) {
+		t.Fatalf("删 s3 后盘上草稿 %v", got)
+	}
+
+	// 2. 批量删 s1（核心答 ErrActive）与 s2（成功）：s2 草稿清掉，s1 草稿留在内存与盘上
+	f.devices.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	f.ctrlClick(t, "修登录页")
+	f.ctrlClick(t, "看看日志")
+	f.menu(t, "看看日志", "删除 2 个对话")
+	f.clickNamed(t, "删除", 0)
+	f.tt.Frame()
+	f.click(t, "好")
+	f.app.SaveDrafts()
+
+	if _, ok := f.app.chat.RowDraft(hostlink.Session{ID: "s2"}); ok {
+		t.Fatal("已删会话 s2 不应残留内存草稿")
+	}
+	if preview, ok := f.app.chat.RowDraft(hostlink.Session{ID: "s1"}); !ok || preview != "进行中草稿" {
+		t.Fatalf("ErrActive 的 s1 草稿应保留：ok=%v preview=%q", ok, preview)
+	}
+	if got := diskDraftKeys(t, f); !slices.Equal(got, []string{"s1"}) {
+		t.Fatalf("批删后盘上应只剩 s1：%v", got)
 	}
 }

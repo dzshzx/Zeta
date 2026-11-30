@@ -126,7 +126,7 @@ func (c *Core) needsFullDelta(since uint64, hasChat bool, conv *chat.Conversatio
 }
 
 func hasTransientSide(s Side) bool {
-	return len(s.Alerts) > 0 || s.Failed != ""
+	return len(s.Alerts) > 0 || s.Failed != "" || len(s.DraftsForgotten) > 0
 }
 
 func hasTransientChat(ch *Chat) bool {
@@ -156,6 +156,7 @@ func (c *Core) makeBaseline(st State) *stateBaseline {
 func stableSide(s Side) Side {
 	s.Alerts = []Alert{}
 	s.Failed = ""
+	s.DraftsForgotten = nil
 	return s
 }
 

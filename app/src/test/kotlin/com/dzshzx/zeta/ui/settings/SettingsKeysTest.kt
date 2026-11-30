@@ -3,13 +3,10 @@ package com.dzshzx.zeta.ui.settings
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolder
-import com.dzshzx.zeta.core.SharedPrefStore
-import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.of
@@ -18,7 +15,6 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.TaskRun
-import com.dzshzx.zeta.core.withTestDir
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.io.File
 import java.time.LocalDate
@@ -120,16 +116,6 @@ class SettingsKeysTest {
             .putString("updateDevManifest", "http://10.0.2.2:8765/update.json")
             .putString("updateDevCert", "0".repeat(64))
             .commit()
-        // 拉起中枢前的草稿一次性迁移（AndroidHubPlatform）写的完成标记
-        val store = SharedPrefStore(app, Settings.FILE)
-        withTestDir("settings-keys-hub") { hubDir ->
-            HubMigration.migrateDrafts(
-                store,
-                SharedPrefStore(app, ComposerDrafts.PREFS),
-                File(hubDir, "old-drafts"),
-                hubDir,
-            )
-        }
         return prefs().all.keys
     }
 

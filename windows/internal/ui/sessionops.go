@@ -108,6 +108,15 @@ func (a *App) deleteFailed(err error) {
 	a.say(title, err.Error())
 }
 
+// forgetDeletedDrafts 是删会话成功后的 gone 回调：清掉已删会话在内存与盘上的草稿。
+func (a *App) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
+	ids := make([]string, 0, len(gone))
+	for _, s := range gone {
+		ids = append(ids, s.ID)
+	}
+	return a.chat.ForgetDrafts(ids)
+}
+
 // export 导出 list：中枢取来 Markdown，经 saveFile 选好地方存下。几个一起导出、存好了退出多选。
 func (a *App) export(list []hostlink.Session) {
 	if len(list) == 0 {
@@ -323,13 +332,13 @@ func (a *App) sessionDialogs(c *ui.Context) {
 	if d := &o.deleting; d.open {
 		if widget.Alert(c, &d.open, locales.SessionDeleteTitle(), locales.SessionDeleteMessage(deleteName(d.target)),
 			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete([]hostlink.Session{d.target}, nil, a.deleteFailed)
+			h.Delete([]hostlink.Session{d.target}, a.forgetDeletedDrafts, a.deleteFailed)
 		}
 	}
 	if b := &o.batch; b.open {
 		if widget.Alert(c, &b.open, locales.SessionBatchDeleteTitle(len(b.list)), locales.SessionBatchDeleteMessage(),
 			widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.CommonDelete(), Style: widget.Destructive}) == 1 {
-			h.Delete(b.list, nil, a.deleteFailed)
+			h.Delete(b.list, a.forgetDeletedDrafts, a.deleteFailed)
 			a.clearSelection()
 		}
 	}

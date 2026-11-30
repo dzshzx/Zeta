@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -158,13 +159,20 @@ type composerSnapshot struct {
 
 // snapshot 收起输入栏现在的字和附件。正在读的图和还没说的问题不算：它们落回的是当时的输入栏。
 func (p *chatPane) snapshot() composerSnapshot {
-	return composerSnapshot{text: p.draft, att: attachments{images: p.att.images, files: p.att.files, next: p.att.next}}
+	return composerSnapshot{
+		text: p.draft,
+		att: attachments{
+			images: slices.Clone(p.att.images),
+			files:  slices.Clone(p.att.files),
+			next:   p.att.next,
+		},
+	}
 }
 
 // restore 把输入栏的字和附件换成 s（正在读的图、还没说的问题照旧）。附件的编号接着 s 的往后排，不和放回来的重号。
 func (p *chatPane) restore(s composerSnapshot) {
 	p.draft = s.text
-	p.att.images, p.att.files = s.att.images, s.att.files
+	p.att.images, p.att.files = slices.Clone(s.att.images), slices.Clone(s.att.files)
 	p.att.next = max(p.att.next, s.att.next)
 }
 
