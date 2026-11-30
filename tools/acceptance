@@ -17,7 +17,7 @@ items=(
   "remote-direct|直连远程主机|tools/phone-tests/remote-direct.sh"
   "remote-network-change|中途换网络|tools/phone-tests/remote-network-change.sh"
   "handoff-external|和终端交接|tools/phone-tests/handoff-external.sh"
-  "hub-restart|子进程被杀后恢复|tools/phone-tests/hub-restart.sh"
+  "hub-exit|子进程被杀后应用退出并由系统拉起|tools/phone-tests/hub-exit.sh"
   "upgrade|升级测试|tools/phone-tests/upgrade.sh"
 )
 names=()
