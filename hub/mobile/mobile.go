@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -175,7 +174,7 @@ func parseKey(text, passphrase string) (ssh.Signer, string, error) {
 func Start(c Config) (core *Core, err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("mobile.Start", r)
+			sshlink.LogPanic("mobile.Start", r)
 			core, err = nil, fmt.Errorf("internal panic: %v", r)
 		}
 	}()
@@ -225,7 +224,7 @@ func New(s *settings.Settings, d hub.Devices, changed func()) *Core {
 	}
 	c := &Core{changed: changed, probes: map[string]probed{}, wake: make(chan struct{}, 1), loopDone: make(chan struct{})}
 	c.seq.Store(1)
-	run := func(f func()) { c.goRun("mobile.run", f) }
+	run := func(f func()) { sshlink.Go("mobile.run", f) }
 	c.hub = hub.New(s, d, run, c.post)
 	go c.loop()
 	return c
@@ -250,26 +249,6 @@ func (c *Core) Close() {
 		c.queueMu.Unlock()
 		<-c.loopDone
 	})
-}
-
-func logPanic(where string, r any) {
-	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-}
-
-func runSafe(where string, f func()) {
-	if f == nil {
-		return
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(where, r)
-		}
-	}()
-	f()
-}
-
-func (c *Core) goRun(where string, f func()) {
-	go runSafe(where, f)
 }
 
 // post 把 f 排给核心 goroutine，不等它跑。
@@ -304,14 +283,14 @@ func (c *Core) loop() {
 			}
 			changed := false
 			for _, j := range batch {
-				runSafe("mobile.loop", j.run)
+				sshlink.RunSafe("mobile.loop", j.run)
 				if !j.quiet {
 					c.seq.Add(1)
 					changed = true
 				}
 			}
 			if changed {
-				runSafe("mobile.changed", c.changed)
+				sshlink.RunSafe("mobile.changed", c.changed)
 			}
 		}
 	}
@@ -326,7 +305,7 @@ func (c *Core) wait(f func(), quiet bool) (panicked any) {
 		defer func() {
 			if r := recover(); r != nil {
 				panicked = r
-				logPanic("mobile.loop", r)
+				sshlink.LogPanic("mobile.loop", r)
 			}
 			close(done)
 		}()
@@ -383,7 +362,7 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 func (c *Core) Call(method string, params []byte) (out []byte) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("mobile.Call:"+method, r)
+			sshlink.LogPanic("mobile.Call:"+method, r)
 			out, _ = json.Marshal(ErrorReply{Error: fmt.Sprintf("internal panic: %v", r)})
 		}
 	}()

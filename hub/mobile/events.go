@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/egoist/mygo/i18n"
 )
@@ -34,5 +35,5 @@ func (c *Core) emitEvent(ev hub.ConvEvent) {
 	if ev.Prompts != nil {
 		ev.Prompts = promptsSaid(ev.Prompts, i18n.Locale())
 	}
-	runSafe("mobile.event", func() { fn(ev) })
+	sshlink.RunSafe("mobile.event", func() { fn(ev) })
 }

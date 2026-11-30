@@ -15,11 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -61,7 +59,7 @@ type Options struct {
 func Run(in io.Reader, out io.Writer, opts Options) (err error) {
 	defer func() {
 		if r := recover(); r != nil {
-			logPanic("androidbridge.Run", r)
+			sshlink.LogPanic("androidbridge.Run", r)
 			err = fmt.Errorf("androidbridge panic: %v", r)
 		}
 	}()
@@ -101,22 +99,6 @@ func Run(in io.Reader, out io.Writer, opts Options) (err error) {
 		}
 	}
 	return scanner.Err()
-}
-
-func logPanic(where string, r any) {
-	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
-}
-
-func runSafe(where string, fn func()) {
-	if fn == nil {
-		return
-	}
-	defer func() {
-		if r := recover(); r != nil {
-			logPanic(where, r)
-		}
-	}()
-	fn()
 }
 
 type request struct {
@@ -221,7 +203,7 @@ func (s *server) newLinks() *sshlink.Links {
 }
 
 func (s *server) emitKeyMatched(hostID, keyID string) {
-	runSafe("androidbridge.onKeyMatched", func() {
+	sshlink.RunSafe("androidbridge.onKeyMatched", func() {
 		_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
 	})
 }
@@ -230,7 +212,7 @@ func (s *server) spawn(where string, fn func()) {
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
-		runSafe(where, fn)
+		sshlink.RunSafe(where, fn)
 	}()
 }
 
@@ -274,7 +256,7 @@ func (s *server) handle(r request) {
 		s.spawn("androidbridge."+r.Method, func() { rt.run(s, r) })
 		return
 	}
-	runSafe("androidbridge."+r.Method, func() { rt.run(s, r) })
+	sshlink.RunSafe("androidbridge."+r.Method, func() { rt.run(s, r) })
 }
 
 func (s *server) currentCore() *mobile.Core {

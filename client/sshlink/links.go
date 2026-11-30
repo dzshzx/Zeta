@@ -21,8 +21,11 @@ func LogPanic(where string, r any) {
 	log.Printf("zeta: panic in %s: %v\n%s", where, r, debug.Stack())
 }
 
-// RunSafe 跑 fn，panic 时记日志后返回，不让它带崩整个进程。
+// RunSafe 跑 fn，panic 时记日志后返回，不让它带崩整个进程；fn 为 nil 时什么都不做。
 func RunSafe(where string, fn func()) {
+	if fn == nil {
+		return
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			LogPanic(where, r)
