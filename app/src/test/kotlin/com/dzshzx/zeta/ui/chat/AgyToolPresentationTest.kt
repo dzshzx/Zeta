@@ -193,7 +193,10 @@ class AgyToolPresentationTest : ShotTest() {
         }
         compose.onNodeWithText("新对话默认工具").assertExists()
         compose.onNodeWithText("Antigravity 内置默认").assertExists()
-        compose.onNodeWithText("默认权限模式").assertExists()
+        // Antigravity 的模式和工具放行分开两行，没有 Claude Code 那行「默认权限模式」
+        compose.onNodeWithText("默认模式").assertExists()
+        compose.onNodeWithText("默认工具放行").assertExists()
+        compose.onNodeWithText("默认权限模式").assertDoesNotExist()
         compose.onNodeWithText("默认思考强度").assertDoesNotExist()
     }
 }

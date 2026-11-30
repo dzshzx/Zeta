@@ -214,7 +214,12 @@ private fun hostDefaultsGroup(
                 )
             }
         }
-        item { DefaultPermissionModePreference(hub, backend, harness) }
+        if (isAgy) {
+            item { AgyDefaultModePreference(hub, backend) }
+            item { AgyDefaultToolPermissionPreference(hub, backend) }
+        } else {
+            item { DefaultPermissionModePreference(hub, backend, harness) }
+        }
         item { CompactWindowPreference(hub, backend, harness) }
     }
 }

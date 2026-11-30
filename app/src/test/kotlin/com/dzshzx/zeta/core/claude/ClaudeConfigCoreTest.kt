@@ -74,6 +74,35 @@ class ClaudeConfigCoreTest {
         assertTrue(small.message!!, small.message!!.startsWith("上下文窗口最小为"))
     }
 
+    /**
+     * Antigravity 的默认模式（agentMode）和默认工具放行（toolPermission）分开读写：没写时核心答 auto、request-review，改一项不动另一项；
+     * Claude Code 没有工具放行，设它时核心答出错。
+     */
+    @Test
+    fun agyDefaultModeAndToolPermissionAreSeparate() {
+        val agySettings = File(home, ".gemini/antigravity-cli/settings.json")
+        val agy = core.agy
+        val unset = agy.defaults()
+        assertEquals("auto", unset.permissionMode)
+        assertEquals("request-review", unset.toolPermission)
+
+        val always = agy.setDefaultToolPermission("always-proceed")
+        assertEquals("always-proceed", always.toolPermission)
+        assertEquals("auto", always.permissionMode)
+        val plan = agy.setDefaultPermissionMode("plan")
+        assertEquals("plan", plan.permissionMode)
+        assertEquals("always-proceed", plan.toolPermission)
+        assertEquals(plan, agy.defaults())
+        val written = agySettings.readText()
+        assertTrue(written, written.contains("\"toolPermission\": \"always-proceed\""))
+        assertTrue(written, written.contains("\"agentMode\": \"plan\""))
+
+        assertThrows(ServeError::class.java) { agy.setDefaultToolPermission("whatever") }
+        assertThrows(ServeError::class.java) { agy.setDefaultPermissionMode("bypassPermissions") }
+        assertNull(client.defaults().toolPermission)
+        assertThrows(ServeError::class.java) { client.setDefaultToolPermission("always-proceed") }
+    }
+
     @Test
     fun memoryDocumentsAndConflicts() {
         val project = File(home, "proj").apply { mkdirs() }

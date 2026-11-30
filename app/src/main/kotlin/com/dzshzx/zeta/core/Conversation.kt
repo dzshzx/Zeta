@@ -4,6 +4,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ConvChoices
@@ -217,6 +218,14 @@ class Conversation(
     /** 输入栏显示的权限模式：核心算好的（这个对话的，没有时是 Claude Code 设置里的默认）。核心还没推来（新对话还没打开）、 或它读不到默认值时，用这边读到的那台主机的默认。 */
     val shownPermissionMode: String?
         get() = state.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
+
+    /** 这个对话的工具能选的模式（中枢给的，名字已按界面语言出好）；中枢还没推来时是空的。 */
+    val permissionModes: List<Pair<String, String>>
+        get() = state.modes
+
+    /** Antigravity 对话的本对话全部放行（开着、是否锁定，核心定好）；Claude Code 对话和还没推来时为 null。 */
+    val allowAll: AllowAll?
+        get() = state.allowAll
 
     /** 思考强度；null 表示不指定，沿用 Claude Code 自己的设置。 */
     val effort: String?
@@ -599,6 +608,11 @@ class Conversation(
     fun choosePermissionMode(value: String) {
         choices = choices.copy(mode = value)
         hubBridge?.setMode(this, value)
+    }
+
+    /** 用户在输入栏开关 Antigravity 对话的本对话全部放行：只管这个对话，不改设置；锁定时核心照样开着。 */
+    fun setAllowAll(on: Boolean) {
+        hubBridge?.setAllowAll(this, on)
     }
 
     /** 定时任务、数字助理给这个对话定的模型和思考强度；[hint] 追加进系统提示。 */

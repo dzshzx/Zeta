@@ -93,6 +93,10 @@ data class ConvState(
     /** 这个对话指定的思考强度；null 是用默认。 */
     val effort: String? = null,
     val mode: ConvMode = ConvMode(),
+    /** 这个对话的工具能选的模式（值和按界面语言出好的名字，中枢给的：Claude Code 五种，Antigravity 四种）；还没推来时是空的。 */
+    val modes: List<Pair<String, String>> = emptyList(),
+    /** Antigravity 对话的本对话全部放行；Claude Code 对话和还没推来时为 null。 */
+    val allowAll: AllowAll? = null,
     /** Claude Code 报的斜杠命令；进程还没起过时是核心按工作目录记着的上一份，都没有时是空的。 */
     val commands: List<SlashCommand> = emptyList(),
     /** Claude Code 报的可选模型，进程还没起过时是空的（界面用 FallbackModels）。 */
@@ -126,6 +130,12 @@ data class ConvState(
  */
 @Immutable
 data class ConvMode(val user: String = "", val process: String = "", val shown: String = "")
+
+/**
+ * Antigravity 对话的「本对话全部放行」（中枢输入栏状态和 conv.state 的 allow_all）：[on] 是开着（用户开的，或设置锁定的），[locked]
+ * 是设备设置里的默认工具放行已是全部放行、关不掉。核心定好，界面照着画，切换只发一条。
+ */
+@Immutable data class AllowAll(val on: Boolean = false, val locked: Boolean = false)
 
 @Immutable
 data class ArtifactInfo(
@@ -206,6 +216,7 @@ private val fieldReaders: Map<String, FieldReader> =
         "reported_model" to { s, v -> s.copy(reportedModel = v.text()) },
         "effort" to { s, v -> s.copy(effort = v.text()) },
         "mode" to { s, v -> s.copy(mode = modeOf(v as? JsonObject)) },
+        "allow_all" to { s, v -> s.copy(allowAll = allowAllOf(v as? JsonObject)) },
         "commands" to
             { s, v ->
                 s.copy(commands = (v as? JsonArray)?.let(::parseSlashCommands).orEmpty())
@@ -261,6 +272,11 @@ private fun JsonObject.textOrNull(key: String): String? = str(key)?.ifEmpty { nu
 
 private fun modeOf(o: JsonObject?): ConvMode =
     ConvMode(o?.str("user").orEmpty(), o?.str("process").orEmpty(), o?.str("shown").orEmpty())
+
+/** `{on, locked}`；没有（Claude Code 对话）时为 null。 */
+internal fun allowAllOf(o: JsonObject?): AllowAll? = o?.let {
+    AllowAll(on = it.bool("on") == true, locked = it.bool("locked") == true)
+}
 
 internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
     ArtifactInfo(

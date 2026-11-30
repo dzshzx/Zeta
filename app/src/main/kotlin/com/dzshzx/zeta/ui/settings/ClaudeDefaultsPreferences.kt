@@ -22,6 +22,8 @@ import com.dzshzx.zeta.core.modelName
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.AgyModes
+import com.dzshzx.zeta.ui.chat.AgyToolPermissions
 import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -199,6 +201,44 @@ internal fun DefaultPermissionModePreference(
         enabled = defaults != null,
     ) { value ->
         value?.let { mode -> write { setDefaultPermissionMode(mode) } }
+    }
+}
+
+/** Antigravity 的「默认模式」：settings.json 的 agentMode，四项（没有完全放行），toolPermission 不动；没写时核心答自动判断。 */
+@Composable
+internal fun AgyDefaultModePreference(hub: ConversationHub, backend: String) {
+    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
+    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsAgyMode(),
+        choices = AgyModes,
+        value = hub.defaultPermissionMode(backend, Harnesses.AGY),
+        unknown = ::permissionModeLabel,
+        followLabel = null,
+        summary = notReadFor(Harnesses.AGY).takeIf { defaults == null },
+        enabled = defaults != null,
+    ) { value ->
+        value?.let { mode -> write { setDefaultPermissionMode(mode) } }
+    }
+}
+
+/**
+ * Antigravity 的「默认工具放行」：settings.json 的 toolPermission（没写时核心答逐项审核），agentMode 不动。选全部放行以后，之后开始的对话的
+ * 「本对话全部放行」开着且关不掉（核心定）。
+ */
+@Composable
+internal fun AgyDefaultToolPermissionPreference(hub: ConversationHub, backend: String) {
+    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
+    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
+    FollowDropdownPreference(
+        title = Strings.settingsDefaultsAgyToolPerm(),
+        choices = AgyToolPermissions,
+        value = defaults?.toolPermission,
+        followLabel = null,
+        summary = notReadFor(Harnesses.AGY).takeIf { defaults == null },
+        enabled = defaults != null,
+    ) { value ->
+        value?.let { write { setDefaultToolPermission(it) } }
     }
 }
 

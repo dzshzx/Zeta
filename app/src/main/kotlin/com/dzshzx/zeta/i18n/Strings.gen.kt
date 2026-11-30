@@ -1324,6 +1324,69 @@ object Strings {
     fun composerModeUnset(): String = catalog.say("composerModeUnset")
 
     /**
+     * 「本对话全部放行」
+     *
+     * Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。
+     */
+    fun composerAgyAllowAll(): String = catalog.say("composerAgyAllowAll")
+
+    /**
+     * 「只管这一个对话，不改设置」
+     *
+     * 「本对话全部放行」下面的副文字。
+     */
+    fun composerAgyAllowAllSummary(): String = catalog.say("composerAgyAllowAllSummary")
+
+    /**
+     * 「设置里已是全部放行」
+     *
+     * 设置里的工具放行已是 always-proceed 时，「本对话全部放行」打勾且不可点，下面写这一句。
+     */
+    fun composerAgyAllowAllFromSettings(): String = catalog.say("composerAgyAllowAllFromSettings")
+
+    /**
+     * 「默认模式」
+     *
+     * 设备页 Antigravity「新对话默认」的一行：agentMode。
+     */
+    fun settingsDefaultsAgyMode(): String = catalog.say("settingsDefaultsAgyMode")
+
+    /**
+     * 「默认工具放行」
+     *
+     * 设备页 Antigravity「新对话默认」的一行：toolPermission。
+     */
+    fun settingsDefaultsAgyToolPerm(): String = catalog.say("settingsDefaultsAgyToolPerm")
+
+    /**
+     * 「逐项审核」
+     *
+     * Antigravity 工具放行：request-review。
+     */
+    fun settingsAgyToolPermRequestReview(): String = catalog.say("settingsAgyToolPermRequestReview")
+
+    /**
+     * 「沙箱内放行」
+     *
+     * Antigravity 工具放行：proceed-in-sandbox。
+     */
+    fun settingsAgyToolPermSandbox(): String = catalog.say("settingsAgyToolPermSandbox")
+
+    /**
+     * 「全部放行」
+     *
+     * Antigravity 工具放行：always-proceed。
+     */
+    fun settingsAgyToolPermAlways(): String = catalog.say("settingsAgyToolPermAlways")
+
+    /**
+     * 「严格」
+     *
+     * Antigravity 工具放行：strict。
+     */
+    fun settingsAgyToolPermStrict(): String = catalog.say("settingsAgyToolPermStrict")
+
+    /**
      * 「权限模式：{mode}」
      *
      * 输入栏权限模式按钮的无障碍说明。
@@ -17016,13 +17079,6 @@ object Strings {
      * Antigravity 设置页策略分组标题。
      */
     fun setupAgyPolicyGroup(): String = catalog.say("setupAgyPolicyGroup")
-
-    /**
-     * 「工具权限策略」
-     *
-     * Antigravity toolPermission。
-     */
-    fun setupAgyToolPerm(): String = catalog.say("setupAgyToolPerm")
 
     /**
      * 「终端沙箱」

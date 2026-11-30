@@ -32,8 +32,6 @@ import kotlinx.serialization.json.put
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-private val AgyToolPerms =
-    listOf("", "request-review", "proceed-in-sandbox", "always-proceed", "strict")
 private val AgyReviewPols = listOf("", "asks-for-review", "agent-decides", "always-proceed")
 private val AgyQueuePols = listOf("", "queue", "send-immediately")
 
@@ -195,17 +193,8 @@ private fun AgyPolicyGroup(
     working: Boolean,
     onPatch: (JsonObject) -> Unit,
 ) {
+    // 工具放行（toolPermission）在设备页「新对话默认」的「默认工具放行」里改，这里不重复
     PreferenceGroup(title = Strings.setupAgyPolicyGroup()) {
-        item {
-            AgyDropdown(
-                title = Strings.setupAgyToolPerm(),
-                values = AgyToolPerms,
-                selected = current.toolPermission,
-                enabled = !working,
-            ) {
-                onPatch(buildJsonObject { put("toolPermission", it) })
-            }
-        }
         item {
             SwitchPreference(
                 title = Strings.setupAgySandbox(),

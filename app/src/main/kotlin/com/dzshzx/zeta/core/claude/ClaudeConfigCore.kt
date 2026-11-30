@@ -121,6 +121,10 @@ class ClaudeConfigCore(
     fun setDefaultPermissionMode(mode: String): ClaudeDefaults =
         parseDefaults(result("config.defaults.setPermissionMode") { put("value", mode) })
 
+    /** Antigravity 的默认工具放行（toolPermission），agentMode 不动；Claude Code 的核心答出错。 */
+    fun setDefaultToolPermission(value: String): ClaudeDefaults =
+        parseDefaults(result("config.defaults.setToolPermission") { put("value", value) })
+
     /** 默认思考强度：[model] 是完整模型 ID 时只改这个模型的，null 时改没单独设的模型用的那一档；[level] 为 null 是删掉。 */
     fun setDefaultEffort(model: String?, level: String?): ClaudeDefaults =
         parseDefaults(
@@ -447,6 +451,7 @@ private fun parseDefaults(o: JsonObject): ClaudeDefaults =
                 .toMap(),
         effort = o.str("effort")?.ifEmpty { null },
         compactWindow = o.long("compactWindow")?.takeIf { it > 0 },
+        toolPermission = o.str("toolPermission")?.ifEmpty { null },
     )
 
 private fun configFile(o: JsonObject?): ConfigFile? = o?.let {

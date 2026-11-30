@@ -36,7 +36,6 @@ data class AgySandboxProxy(
 data class AgyGCP(val project: String = "", val location: String = "")
 
 data class AgySettings(
-    val toolPermission: String = "",
     val enableTerminalSandbox: Boolean = false,
     val allowNonWorkspaceAccess: Boolean = false,
     val artifactReviewPolicy: String = "",
@@ -200,7 +199,6 @@ private fun parseAgySettings(o: JsonObject): AgySettings {
     val proxy = o.obj("sandboxProxy")
     val gcp = o.obj("gcp")
     return AgySettings(
-        toolPermission = o.str("toolPermission").orEmpty(),
         enableTerminalSandbox = o.bool("enableTerminalSandbox") == true,
         allowNonWorkspaceAccess = o.bool("allowNonWorkspaceAccess") == true,
         artifactReviewPolicy = o.str("artifactReviewPolicy").orEmpty(),

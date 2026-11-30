@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.claude
 
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.TestHelper
 import java.io.File
 
@@ -31,6 +32,12 @@ class LocalConfigCore(private val home: File, fakeClaude: Boolean = true) : Auto
     val client = ClaudeConfigCore { method, params, timeoutMs ->
         serve.call(method, params, timeoutMs)
     }
+
+    /** 同一个 serve 上 Antigravity 的配置（请求带 harness=agy）。 */
+    val agy =
+        ClaudeConfigCore(Harnesses.AGY) { method, params, timeoutMs ->
+            serve.call(method, params, timeoutMs)
+        }
 
     override fun close() = serve.close()
 }
