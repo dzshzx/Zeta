@@ -262,23 +262,54 @@ func modeLabel(mode string) string {
 	return comp.ModeLabel(mode, locales.ComposerModeUnset())
 }
 
-// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。
+// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单按工具给（Claude Code 五种，Antigravity 四种）；
+// Antigravity 对话分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 	current := comp.EffectiveMode(p.state.Mode)
-	icon, tint := modeIcon(widget.Of(c), current)
+	icon, tint := modeIcon(widget.Of(c), current, p.state.AllowAll)
+	agy := sessionproto.NormalizeHarness(p.tool()) == sessionproto.HarnessAgy
 	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, modeLabel(current), tint) }, func(m *widget.Menu) {
-		for _, mode := range chat.PermissionModes {
-			if m.Choice(mode.Label(), mode.Value == current) {
+		if agy {
+			m.Heading(locales.ComposerAgyModeGroup())
+		}
+		for _, mode := range comp.ModeChoicesFor(p.tool()) {
+			if m.Choice(mode.Name, mode.Value == current) {
 				value := mode.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
+			}
+		}
+		if agy {
+			m.Separator()
+			m.Heading(locales.ComposerAgyToolGroup())
+			if m.Check(allowAllEntry(p.state.AllowAll)) {
+				on := p.state.AllowAll == nil || !p.state.AllowAll.On
+				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, on) })
 			}
 		}
 	})
 }
 
+// allowAllEntry 是「本对话全部放行」那一项：开着打勾；设置里已是全部放行时打勾、灰着，副文字说明为什么关不掉。
+// 状态还没到（nil）时按关着画。
+func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
+	e := widget.CheckEntry{Label: locales.ComposerAgyAllowAll(), Hint: locales.ComposerAgyAllowAllHint()}
+	if s == nil {
+		return e
+	}
+	e.On = s.On
+	if s.Locked {
+		e.Disabled, e.Hint = true, locales.ComposerAgyAllowAllLocked()
+	}
+	return e
+}
+
 // modeIcon 是权限模式按钮上的盾牌和颜色（同手机版 PermissionModeChip）：逐项确认和没指定时是灰色的 M，
-// 计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。
-func modeIcon(k *widget.Colors, mode string) (*ui.SVG, ui.Color) {
+// 计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。Antigravity 对话开着本对话全部放行时
+// 不论哪种模式都用完全放行的红色感叹号（按钮上的字仍是模式名）。
+func modeIcon(k *widget.Colors, mode string, allowAll *chat.AllowAll) (*ui.SVG, ui.Color) {
+	if allowAll != nil && allowAll.On {
+		return widget.IconShieldBypass, k.Error
+	}
 	switch mode {
 	case "auto":
 		return widget.IconShieldAuto, k.Blue

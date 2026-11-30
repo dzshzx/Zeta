@@ -28,9 +28,8 @@ type agySettingsState struct {
 }
 
 var (
-	agyToolPermissions = []string{"", "request-review", "proceed-in-sandbox", "always-proceed", "strict"}
-	agyArtifactPols    = []string{"", "asks-for-review", "agent-decides", "always-proceed"}
-	agyQueuePolicies   = []string{"", "queue", "send-immediately"}
+	agyArtifactPols  = []string{"", "asks-for-review", "agent-decides", "always-proceed"}
+	agyQueuePolicies = []string{"", "queue", "send-immediately"}
 )
 
 func (p *Page) openAgySettings() {
@@ -103,8 +102,6 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 
 func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
-		p.agyChoice(c, l, "agy-tool-perm", locales.ClaudecfgAgyToolPerm(), agyToolPermissions, d.ToolPermission,
-			func(v string) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{ToolPermission: &v} })
 		p.agySwitch(c, l, "agy-sandbox", locales.ClaudecfgAgySandbox(), d.EnableTerminalSandbox,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{EnableTerminalSandbox: &on} })
 		p.agySwitch(c, l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,

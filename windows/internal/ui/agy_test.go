@@ -84,11 +84,11 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 		return json.RawMessage(`{"minutes":0}`), nil
 	case "config.defaults.read":
 		if c.Str("harness") == "agy" {
-			return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","efforts":[],"effort":"high","compactWindow":0}`), nil
+			return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","toolPermission":"always-proceed","efforts":[],"effort":"high","compactWindow":0}`), nil
 		}
 		return json.RawMessage(`{"model":"","permissionMode":"default","efforts":[],"effort":"","compactWindow":0}`), nil
 	case "config.defaults.setEffort":
-		return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","efforts":[],"effort":"xhigh","compactWindow":0}`), nil
+		return json.RawMessage(`{"model":"gemini-4-neon","permissionMode":"default","toolPermission":"always-proceed","efforts":[],"effort":"xhigh","compactWindow":0}`), nil
 	case "config.models.read":
 		if c.Str("harness") == "agy" {
 			return json.RawMessage(`{"relay":"","model":"gemini-4-neon","models":[` +
@@ -138,7 +138,7 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 	// 先点分段控件切到 Antigravity 配置与账号，再把默认对话工具也改成 Antigravity
 	f.click(t, "Antigravity")
 	uitest.Until(t, f.tt, posts, "读到 Antigravity CLI 版本", 10*time.Second, func() bool { return f.shows("0.2.1") && f.shows("Gemini 4 Neon") })
-	f.see(t, "Antigravity CLI", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高")
+	f.see(t, "Antigravity CLI", "Antigravity 配置", "规则与指令", "工具权限", "默认思考强度", "高", "默认模式", "逐项确认", "默认工具放行", "全部放行")
 	f.press(t, "默认思考强度")
 	f.clickMenuItem(t, "超高")
 	uitest.Until(t, f.tt, posts, "保存 Antigravity 默认思考强度", 10*time.Second, func() bool { return f.shows("超高") })

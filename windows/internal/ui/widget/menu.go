@@ -46,6 +46,43 @@ func (m *Menu) Separator() {
 	ui.Box(m.c).Height(1).Margin(4, 10).Background(Of(m.c).Divider)
 }
 
+// Heading 加一组的小标题（「模式」「工具放行」这种）：小号灰字，和菜单项的字左对齐，点不了，键盘也不停在它上面。
+func (m *Menu) Heading(text string) {
+	ui.Text(m.c, text).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(Of(m.c).Secondary).Padding(6, 14, 2, 14).SingleLine()
+}
+
+// CheckEntry 是可勾选的一项：名字下面一行副文字（可以没有），On 时右边打勾，Disabled 时灰着点不了。
+type CheckEntry struct {
+	Label    string
+	Hint     string
+	On       bool
+	Disabled bool
+}
+
+// Check 加可勾选的一项，返回这一次是不是点了它（点了菜单就关上，调用方把开关翻过来）。
+// 样子同 Choice，名字下面多一行副文字；读屏看到的是勾选框菜单项。
+func (m *Menu) Check(e CheckEntry) bool {
+	c := m.c
+	k := Of(c)
+	it := m.parts.CheckItem(e.On).Disabled(e.Disabled).Label(e.Label).
+		MinHeight(30).Margin(0, 4).Radius(6).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	if it.Highlighted() && !e.Disabled {
+		it.Background(k.Hover)
+	}
+	it.Children(func() {
+		ui.Column(c).Grow(1).Gap(2).MinWidth(0).Children(func() {
+			ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(k.Text).SingleLine()
+			if e.Hint != "" {
+				ui.Text(c, e.Hint).FontSize(SizeBodyXS).TextColor(k.Secondary).SingleLine()
+			}
+		})
+		if e.On {
+			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary).Shrink(0)
+		}
+	})
+	return it.Clicked()
+}
+
 // Entry 是菜单的一项：前面的图标（可以没有）和名字；Disabled 时灰着点不了，Danger 时红字（删除这类）。
 type Entry struct {
 	Icon     *ui.SVG
