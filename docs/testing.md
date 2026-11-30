@@ -65,10 +65,10 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 ### 常用专项回归脚本
 - **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。把设备自己的回环 sshd（`127.0.0.1:8022`）当远程主机的脚本只在模拟器上跑（`remote-host.sh`、`remote-direct.sh`、`remote-network-change.sh` 整个脚本，`handoff-external.sh`、`handoff-wrapped.sh`、`end-external.sh` 的远程主机那一段），`lib.sh` 的回环辅助函数在手机上直接退出：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。手机上的远程链路用真实主机验（`remote-latency.sh` 的 `LATENCY_ALIAS`）。
 - **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
-- **zeta-hub 子进程重启**：`tools/phone-tests/hub-restart.sh`（假 Claude 一轮进行中经 root 按进程号 `kill -9` 子进程，核对自动重启、对话接着能用、退出记录进了诊断日志和诊断页）。
+- **zeta-hub 子进程意外退出**：`tools/phone-tests/hub-exit.sh`（只在模拟器上跑测试版：等子进程运行满 30 秒，经 root 按进程号 `kill -9` 它，核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用、退出记录在 `files/diag/hub-exits.json` 和诊断页；再在新起的子进程不到 30 秒时杀掉，核对应用不退出、记一次连续启动失败）。
 
 ### 成套验收
-- 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [项目名…]`，只在模拟器上跑。不给项目名时按顺序跑全部：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-restart`（子进程被杀后恢复）、`upgrade`（升级测试）；给了名字只跑那几项，失败后单独重跑用。
+- 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [项目名…]`，只在模拟器上跑。不给项目名时按顺序跑全部：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-exit`（子进程被杀后应用退出并由系统拉起）、`upgrade`（升级测试）；给了名字只跑那几项，失败后单独重跑用。
 - 测试版只构建一次，各项经 `tools/phone-run --no-build` 排队；不在第一个失败处停，脚本不存在的项记为失败。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，各项完整输出在同目录的 `<项目名>.log`），有失败时退出码为 1。
 - 成套验收的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-tests/local-chat.sh`（真机出口核对用它）。
 - 各项之间不串：`phone-run` 在脚本开跑前在设备上放一个记号（`ZETA_RUN_MARK`），`lib.sh` 的 `find_log` 默认只认比它新的托管日志。托管目录不随 `vd stop` 删掉，前面各项留下的、已经答过的日志不会被后面的脚本当成自己的。
