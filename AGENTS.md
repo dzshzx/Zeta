@@ -39,11 +39,11 @@
 - 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过对应 `tools/phone-tests/`。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（默认不跑全量检查，需要时加 `--gate`，见 `docs/release.md`）。仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release`。
 
-## 操作红线
+## 操作规范
 
-- 不替用户在 KernelSU 管理器中授予 root 权限。
+- 用户授权后可在 KernelSU 管理器中授予 root 权限。
 - 修改 `settings put secure enabled_accessibility_services` 时只能追加 Zeta，不得丢失其他应用的无障碍服务。
-- 手机界面测试一律在后台虚拟屏进行，不占用主屏前台；只读信息优先查文件或 `dumpsys`。
+- 手机界面测试优先在后台虚拟屏进行，占用主屏前台需用户要求或经用户同意；只读信息优先查文件或 `dumpsys`。
 - 开发时不修改用户真实的 `~/.claude` 或 `~/.gemini`，验证 CLI 行为一律使用临时 `HOME`；不打印 MCP 真实令牌。
 - 不盲目调用 `service call`（例如 `service call notification 1` 会清空全部用户通知）。
 
