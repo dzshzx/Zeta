@@ -37,9 +37,13 @@ class LatencyBench : BroadcastReceiver() {
     }
 
     private fun bench(hub: ConversationHub, warm: Int, cold: Int) {
-        val backends = listOf(Backends.LOCAL) + hub.settings.remoteHosts.map { it.id }
-        // 刚启动时手机的 Debian 可能还在检查
+        hub.deviceBridge?.ensureSynced()
+        // 刚启动时手机的 Debian 与中枢设备清单可能还在初始化
         val deadline = System.nanoTime() + 30_000_000_000L
+        while (hub.deviceBridge != null && !hub.devicesSynced && System.nanoTime() < deadline) {
+            Thread.sleep(100)
+        }
+        val backends = listOf(Backends.LOCAL) + hub.remoteHosts.map { it.id }
         while (backends.any { !hub.usable(it) } && System.nanoTime() < deadline) Thread.sleep(500)
         val ready = backends.filter { hub.usable(it) }
         backends

@@ -21,9 +21,9 @@ import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.CwdProblem
-import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.ssh.ImportedKey
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -72,7 +72,7 @@ fun RemoteHostsScreen(
 ) {
     val scope = rememberCoroutineScope()
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-    val hosts = hub.settings.remoteHosts
+    val hosts = hub.remoteHosts
     val debian = hub.usable(Backends.LOCAL)
     // Zeta 的密钥：第一次打开时从 Keystore 取（没有就生成），取不到时是原因
     var key by remember { mutableStateOf<Result<SshKey>?>(null) }
@@ -92,14 +92,34 @@ fun RemoteHostsScreen(
             }
     }
 
+    suspend fun finishAdd(
+        target: String,
+        via: RemoteHost.Via,
+        probe: RemoteHosts.Probe.Ok,
+    ): ProbeNotice {
+        val shownTarget = RemoteHosts.displayTarget(target)
+        val added = withContext(Dispatchers.IO) { hub.addRemoteHost(target, via, probe) }
+        return added.fold(
+            onSuccess = { host ->
+                hub.onRemoteHostAdded(host, probe)
+                addedNotice(host, via, probe)
+            },
+            onFailure = { err ->
+                ProbeNotice(
+                    Strings.setupRemoteAddFailed(shownTarget),
+                    err.message ?: Strings.coreNotConnected(),
+                )
+            },
+        )
+    }
+
     fun add(target: String, via: RemoteHost.Via, fromConfig: Boolean) {
         if (probing != null) return
         probing = Probing(target, fromConfig)
         val shownTarget = RemoteHosts.displayTarget(target)
         scope.launch {
             val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
-            probing = null
-            notice =
+            val resultNotice =
                 when (probe) {
                     is RemoteHosts.Probe.Failed ->
                         ProbeNotice(Strings.setupRemoteAddFailed(shownTarget), probe.reason)
@@ -108,8 +128,10 @@ fun RemoteHostsScreen(
                             Strings.setupRemoteAddFailed(shownTarget),
                             Strings.setupRemoteFingerprintMismatch(),
                         )
-                    is RemoteHosts.Probe.Ok -> addProbedHost(hub, target, via, probe)
+                    is RemoteHosts.Probe.Ok -> finishAdd(target, via, probe)
                 }
+            probing = null
+            notice = resultNotice
         }
     }
 
@@ -119,13 +141,13 @@ fun RemoteHostsScreen(
             scope = scope,
             allowDebianFallback = true,
             onReady = { ready ->
-                notice =
-                    addProbedHost(
-                        hub,
-                        ready.resolvedTarget,
-                        RemoteHost.Via.Direct,
-                        ready.probe,
-                    )
+                probing = Probing(ready.resolvedTarget, fromConfig = true)
+                scope.launch {
+                    val resultNotice =
+                        finishAdd(ready.resolvedTarget, RemoteHost.Via.Direct, ready.probe)
+                    probing = null
+                    notice = resultNotice
+                }
             },
             onFallbackDebian = { alias -> add(alias, RemoteHost.Via.Debian, fromConfig = true) },
             onNotice = { title, message -> notice = ProbeNotice(title, message) },
@@ -210,35 +232,17 @@ fun applyProbedHost(
     via: RemoteHost.Via,
     probe: RemoteHosts.Probe.Ok,
 ): RemoteHost {
-    val host =
-        RemoteHost(
-            Backends.newId(),
-            null,
-            target,
-            probe.home,
-            probe.home,
-            via,
-            probe.hostKey,
-            probe.hostname,
-            key = probe.matchedKey.takeIf { via == RemoteHost.Via.Direct },
-        )
-    hub.updateRemoteHosts(hub.settings.remoteHosts + host)
-    if (probe.claude.isEmpty() && probe.agy.isNotEmpty()) {
-        hub.settings.setDefaultHarness(host.id, Harnesses.AGY)
-        if (hub.current.backend == host.id) hub.renewBlank()
-    }
-    if (!hub.usable(hub.current.backend)) hub.selectBackend(host.id)
+    val host = hub.addRemoteHost(target, via, probe).getOrThrow()
+    hub.onRemoteHostAdded(host, probe)
     return host
 }
 
-/** 连上了：记下这台主机，返回给用户看的结果。 */
-private fun addProbedHost(
-    hub: ConversationHub,
-    target: String,
+/** 构造添加成功后的提示。 */
+private fun addedNotice(
+    host: RemoteHost,
     via: RemoteHost.Via,
     probe: RemoteHosts.Probe.Ok,
 ): ProbeNotice {
-    val host = applyProbedHost(hub, target, via, probe)
     val fingerprint =
         host.fingerprint?.let { "\n" + Strings.setupRemoteFingerprintLine(it) }.orEmpty()
     return ProbeNotice(
@@ -465,7 +469,7 @@ fun RemoteHostScreen(
     claude: LazyListScope.() -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val host = hub.settings.remoteHosts.firstOrNull { it.id == id }
+    val host = hub.remoteHost(id)
     val shown = rememberRetained(host) ?: return
     var renaming by remember { mutableStateOf(false) }
     var cwdEditing by remember { mutableStateOf(false) }
@@ -484,24 +488,25 @@ fun RemoteHostScreen(
     // 删掉以后退场动画期间 host 已经是 null：用最后一份画
     LaunchedEffect(host) { if (host == null) onBack() }
 
-    fun save(change: (RemoteHost) -> RemoteHost) {
-        hub.updateRemoteHosts(hub.settings.remoteHosts.replacing(id, change))
-    }
-
     val directFlow =
         rememberDebianDirectFlow(
             hub = hub,
             scope = scope,
             allowDebianFallback = false,
             onReady = { ready ->
-                notice =
-                    switchNotice(
-                        hub,
-                        id,
-                        RemoteHost.Via.Direct,
-                        ready.resolvedTarget,
-                        ready.probe,
-                    )
+                switching = RemoteHost.Via.Direct
+                scope.launch {
+                    val resultNotice =
+                        applyViaSwitch(
+                            hub = hub,
+                            id = id,
+                            via = RemoteHost.Via.Direct,
+                            target = ready.resolvedTarget,
+                            probe = ready.probe,
+                        )
+                    switching = null
+                    notice = resultNotice
+                }
             },
             onNotice = { title, message -> notice = ProbeNotice(title, message) },
         )
@@ -522,18 +527,20 @@ fun RemoteHostScreen(
         checking = true
         check = null
         scope.launch {
-            val probe =
-                withContext(Dispatchers.IO) {
-                    hub.probeRemote(shown.target, shown.via, shown.hostKey, key = shown.key)
-                }
+            val result = withContext(Dispatchers.IO) { hub.checkRemoteHost(id) }
             checking = false
             check =
-                checkMessage(
-                    probe,
-                    shown,
-                    onKeyChanged = { changedKey = it },
-                    onRefresh = { ok -> save { it.refreshedBy(ok) } },
-                )
+                when (result) {
+                    is DeviceCheckResult.Failed -> Strings.setupRemoteCheckFailed(result.reason)
+                    is DeviceCheckResult.HostKeyChanged -> {
+                        changedKey = result.hostKey
+                        Strings.setupRemoteCheckFingerprint()
+                    }
+                    is DeviceCheckResult.Ok ->
+                        Strings.setupRemoteCheckOk(
+                            result.summary.ifEmpty { checkSummary(result) },
+                        )
+                }
         }
     }
 
@@ -541,7 +548,7 @@ fun RemoteHostScreen(
         val fresh = changedKey
         changedKey = null
         if (fresh != null) {
-            save { it.copy(hostKey = fresh) }
+            hub.trustHostKey(id, fresh)
             check = Strings.setupRemoteTrusted()
         }
     }
@@ -572,14 +579,14 @@ fun RemoteHostScreen(
                 onDismissCwd = { cwdEditing = false },
                 onSaveCwd = { path ->
                     cwdEditing = false
-                    save { it.copy(defaultCwd = path) }
+                    hub.setDefaultCwd(id, path)
                 },
                 onTrustChangedKey = ::trustChangedKey,
                 onDismissChangedKey = { changedKey = null },
                 onDismissDisconnect = { disconnecting = false },
                 onRemove = {
                     removing = false
-                    hub.updateRemoteHosts(hub.settings.remoteHosts.filter { it.id != id })
+                    hub.removeRemoteHost(id)
                 },
                 onDismissRemove = { removing = false },
                 onDismissNotice = { notice = null },
@@ -755,8 +762,22 @@ private fun launchViaSwitch(
     onSwitching(via)
     scope.launch {
         val probe = withContext(Dispatchers.IO) { hub.probeRemote(target, via) }
+        val resultNotice =
+            when (probe) {
+                is RemoteHosts.Probe.Ok -> applyViaSwitch(hub, id, via, target, probe)
+                is RemoteHosts.Probe.Failed ->
+                    ProbeNotice(
+                        Strings.setupRemoteSwitchFailed(via.label),
+                        Strings.setupRemoteSwitchUnreachable(probe.reason),
+                    )
+                is RemoteHosts.Probe.HostKeyChanged ->
+                    ProbeNotice(
+                        Strings.setupRemoteSwitchFailed(via.label),
+                        Strings.setupRemoteFingerprintMismatch(),
+                    )
+            }
         onSwitching(null)
-        onNotice(switchNotice(hub, id, via, target, probe))
+        onNotice(resultNotice)
     }
 }
 
@@ -785,71 +806,47 @@ private fun switchRefusal(
         else -> null
     }
 
-/** 按新连法连过以后：连上了就改（这时又有对话在进行则不改），给用户看结果。 */
-private fun switchNotice(
+/** 探测成功后向中枢写回连法切换并更新本地状态，返回给用户看的结果。 */
+private suspend fun applyViaSwitch(
     hub: ConversationHub,
     id: String,
     via: RemoteHost.Via,
     target: String,
-    probe: RemoteHosts.Probe,
-): ProbeNotice =
-    when (probe) {
-        is RemoteHosts.Probe.Ok ->
-            if (hub.changeVia(id, via, target, probe.hostKey, probe.matchedKey)) {
-                ProbeNotice(
-                    Strings.setupRemoteSwitched(via.label),
-                    probeSummary(probe) +
-                        probe.hostKey
-                            ?.let(RemoteHosts::fingerprint)
-                            ?.let { "\n" + Strings.setupRemoteFingerprintLine(it) }
-                            .orEmpty() +
-                        "\n" +
-                        Strings.setupRemoteSwitchedIdle(),
-                )
-            } else {
-                ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), Strings.setupRemoteBusy())
-            }
-        is RemoteHosts.Probe.Failed ->
-            ProbeNotice(
-                Strings.setupRemoteSwitchFailed(via.label),
-                Strings.setupRemoteSwitchUnreachable(probe.reason),
-            )
-        is RemoteHosts.Probe.HostKeyChanged ->
-            ProbeNotice(
-                Strings.setupRemoteSwitchFailed(via.label),
-                Strings.setupRemoteFingerprintMismatch(),
-            )
+    probe: RemoteHosts.Probe.Ok,
+): ProbeNotice {
+    if (hub.hostWorking(id)) {
+        return ProbeNotice(Strings.setupRemoteSwitchFailed(via.label), Strings.setupRemoteBusy())
     }
-
-private fun List<RemoteHost>.replacing(id: String, change: (RemoteHost) -> RemoteHost) = map {
-    if (it.id == id) change(it) else it
+    val saved =
+        withContext(Dispatchers.IO) {
+            hub.changeViaRemote(id, via, target, probe.hostKey, probe.matchedKey)
+        }
+    if (saved.isFailure) {
+        return ProbeNotice(
+            Strings.setupRemoteSwitchFailed(via.label),
+            saved.exceptionOrNull()?.message ?: Strings.setupRemoteBusy(),
+        )
+    }
+    hub.applyViaChanged(id, via, target, probe.hostKey, probe.matchedKey)
+    return ProbeNotice(
+        Strings.setupRemoteSwitched(via.label),
+        probeSummary(probe) +
+            probe.hostKey
+                ?.let(RemoteHosts::fingerprint)
+                ?.let { "\n" + Strings.setupRemoteFingerprintLine(it) }
+                .orEmpty() +
+            "\n" +
+            Strings.setupRemoteSwitchedIdle(),
+    )
 }
 
-/** 检查连接的结果，显示在那一组下面。指纹变了交给 [onKeyChanged] 等用户决定；连上了而家目录或主机名变了交给 [onRefresh] 跟着改。 */
-private fun checkMessage(
-    probe: RemoteHosts.Probe,
-    host: RemoteHost,
-    onKeyChanged: (String) -> Unit,
-    onRefresh: (RemoteHosts.Probe.Ok) -> Unit,
-): String =
-    when (probe) {
-        is RemoteHosts.Probe.Failed -> Strings.setupRemoteCheckFailed(probe.reason)
-        is RemoteHosts.Probe.HostKeyChanged -> {
-            onKeyChanged(probe.hostKey)
-            Strings.setupRemoteCheckFingerprint()
-        }
-        is RemoteHosts.Probe.Ok -> {
-            // 家目录变了（换了用户）就跟着改，默认工作目录还在原来家目录下的一起换；主机名变了（改过名、重装过）也跟着改；自动模式试通密钥也一并记下
-            val keyLearned =
-                host.via == RemoteHost.Via.Direct &&
-                    host.key.isNullOrEmpty() &&
-                    !probe.matchedKey.isNullOrEmpty()
-            if (probe.home != host.home || probe.hostname != host.hostname || keyLearned) {
-                onRefresh(probe)
-            }
-            Strings.setupRemoteCheckOk(probeSummary(probe))
-        }
-    }
+private fun checkSummary(result: DeviceCheckResult.Ok): String =
+    listOfNotNull(
+            result.claude.takeIf { it.isNotBlank() }?.let { "Claude Code $it" },
+            result.agy.takeIf { it.isNotBlank() }?.let { "Antigravity $it" },
+            result.system.takeIf { it.isNotBlank() },
+        )
+        .joinToString(" · ")
 
 /** 「检查连接」一组；上次检查的结果写在下面。 */
 @Composable
@@ -865,15 +862,6 @@ private fun CheckGroup(check: String?, checking: Boolean, switching: Boolean, on
         }
     }
 }
-
-/** 检查连接时发现家目录、主机名变了或自动试通了登录密钥：跟着改，默认工作目录原来是家目录的一起换。 */
-private fun RemoteHost.refreshedBy(probe: RemoteHosts.Probe.Ok): RemoteHost =
-    copy(
-        home = probe.home,
-        defaultCwd = if (defaultCwd == home) probe.home else defaultCwd,
-        hostname = probe.hostname ?: hostname,
-        key = if (via == RemoteHost.Via.Direct && key.isNullOrEmpty()) probe.matchedKey else key,
-    )
 
 /** 「连接方式」下拉：经手机 Debian 或 Zeta 直连；[switching] 是正在试着改成的。 */
 @Composable

@@ -6,6 +6,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -19,8 +20,8 @@ import (
 func addBareDevice(t *testing.T, c *Core) string {
 	t.Helper()
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
-	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
-	return call[State](t, c, "state", nil).Devices[0].ID
+	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	return added.ID
 }
 
 func device(t *testing.T, c *Core, id string) DeviceInfo {
@@ -156,30 +157,39 @@ func TestDeviceHint(t *testing.T) {
 	}
 }
 
-// devices.sync 与 settings.sync 把设备清单与归属中枢的设置同步进内存并落盘。
-func TestDevicesSyncAndSettingsSync(t *testing.T) {
+// device.add 与 settings.sync 把设备与归属中枢的设置写入内存并落盘。
+func TestDeviceAddAndSettingsSync(t *testing.T) {
 	c, _ := newCore(t)
+	c.hasKey = func(id string) bool { return id == "k-1" }
 	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
-	hosts := []sshlink.Host{
-		{
-			ID: "r-11111111", CustomName: "工作站", Target: "me@10.0.0.1:2222",
-			Home: "/home/me", DefaultCwd: "/home/me/work", Via: sshlink.ViaDirect,
-			HostKey: hostKey, Hostname: "ws", Key: "k-1",
-		},
-		{
-			ID: "r-22222222", Target: "deb-box", Home: "/home/zeta", DefaultCwd: "/home/zeta",
-			Via: sshlink.ViaDebian, Off: true,
-		},
+	first := call[AddReply](t, c, "device.add", map[string]any{
+		"target":   "me@10.0.0.1:2222",
+		"via":      sshlink.ViaDirect,
+		"home":     "/home/me",
+		"hostname": "ws",
+		"host_key": hostKey,
+		"key":      "k-1",
+	})
+	if !first.OK || first.ID == "" || first.Device.ID != first.ID || first.Device.HostKey != hostKey || first.Device.Key != "k-1" {
+		t.Fatalf("first device.add = %+v", first)
 	}
-	call[OKReply](t, c, "devices.sync", map[string]any{"hosts": sshlink.EncodeHosts(hosts)})
+	call[OKReply](t, c, "device.rename", map[string]string{"id": first.ID, "name": "工作站"})
+	second := call[AddReply](t, c, "device.add", map[string]any{
+		"target": "deb-box",
+		"via":    sshlink.ViaDebian,
+		"home":   "/home/zeta",
+		"agy":    "1.2.3",
+	})
+	call[OKReply](t, c, "connect", map[string]any{"id": second.ID, "on": false})
+
 	list := call[[]DeviceInfo](t, c, "devices", nil)
-	if len(list) != 2 || list[0].ID != "r-11111111" || list[0].CustomName != "工作站" || !list[1].Off {
-		t.Fatalf("devices.sync 后 devices = %+v", list)
+	if len(list) != 2 || list[0].ID != first.ID || list[0].CustomName != "工作站" || list[0].HostKey != hostKey || !list[1].Off || list[1].DefaultHarness != "agy" {
+		t.Fatalf("devices = %+v", list)
 	}
 
 	dark := true
 	call[OKReply](t, c, "settings.sync", map[string]any{
-		"backend":                 "r-11111111",
+		"backend":                 first.ID,
 		"pane_all":                true,
 		"session_sort":            "created",
 		"dark_set":                true,
@@ -188,16 +198,16 @@ func TestDevicesSyncAndSettingsSync(t *testing.T) {
 		"auto_update_check":       false,
 		"update_checked_at":       int64(1795000300000),
 		"update_notified":         905,
-		"remote_claude":           []string{"r-11111111/defaultHarness=agy", "r-11111111/autoCompact=false"},
+		"remote_claude":           []string{first.ID + "/defaultHarness=agy", first.ID + "/autoCompact=false"},
 	})
 	st := call[State](t, c, "state", nil)
-	if st.Backend != "r-11111111" || st.Listed != "" || st.Side.Sort != "created" {
+	if st.Backend != first.ID || st.Listed != "" || st.Side.Sort != "created" {
 		t.Fatalf("settings.sync 后 state = backend:%q listed:%q sort:%q", st.Backend, st.Listed, st.Side.Sort)
 	}
 	if !call[Prefs](t, c, "prefs", nil).AutoLoadRemoteImages {
 		t.Fatal("autoLoadRemoteImages 未同步")
 	}
-	if d := device(t, c, "r-11111111"); d.DefaultHarness != "agy" {
+	if d := device(t, c, first.ID); d.DefaultHarness != "agy" {
 		t.Fatalf("defaultHarness = %q", d.DefaultHarness)
 	}
 	s := c.hub.Settings()
@@ -219,10 +229,144 @@ func TestDevicesSyncAndSettingsSync(t *testing.T) {
 
 	// pinned_sessions 同步落盘并刷新中枢内存
 	call[OKReply](t, c, "settings.sync", map[string]any{
-		"pinned_sessions": []string{"r-11111111/s1", "local-1", "r-11111111/s1"},
+		"pinned_sessions": []string{first.ID + "/s1", "local-1", first.ID + "/s1"},
 	})
-	if got := s.Pins(); len(got) != 2 || got[0] != "local-1" || got[1] != "r-11111111/s1" {
+	if got := s.Pins(); len(got) != 2 || got[0] != "local-1" || got[1] != first.ID+"/s1" {
 		t.Fatalf("pins after settings.sync = %v", got)
+	}
+}
+
+func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
+	c, _ := newCore(t)
+	snap := call[State](t, c, "state.snapshot", nil)
+	if snap.LocalName != "" {
+		t.Fatalf("initial LocalName = %q", snap.LocalName)
+	}
+
+	// 即使未配本机 Debian，也能给 local 改名并通过 state.delta 增量下发。
+	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
+	d1 := call[StateDelta](t, c, "state.delta", map[string]uint64{"since": snap.Seq})
+	if d1.Full || d1.LocalName == nil || *d1.LocalName != "我的手机" {
+		t.Fatalf("delta after local rename = %+v", d1)
+	}
+	snap = ApplyDelta(snap, d1)
+	if snap.LocalName != "我的手机" {
+		t.Fatalf("applied LocalName = %q", snap.LocalName)
+	}
+
+	// 启用本机 Debian 后，local 自动套用已落盘的 customName 和 defaultCwd。
+	call[OKReply](t, c, "device.setcwd", map[string]string{"id": settings.Local, "path": "/home/zeta/work"})
+	call[LocalStatus](t, c, "local.set_env", map[string]any{
+		"rootfs":       hostlink.DebianOwnRootfs,
+		"user":         "zeta",
+		"uid":          1000,
+		"gid":          1000,
+		"home":         "/home/zeta",
+		"default_cwd":  "/home/zeta",
+		"display_name": "Pixel 9",
+	})
+	st := call[State](t, c, "state.snapshot", nil)
+	if len(st.Devices) != 1 || st.Devices[0].ID != settings.Local || st.Devices[0].Name != "我的手机" ||
+		st.Devices[0].CustomName != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/work" {
+		t.Fatalf("local device after set_env = %+v", st.Devices)
+	}
+
+	// 清空本机自定义名后回退真实设备名 Pixel 9，且增量下发空串。
+	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": ""})
+	d2 := call[StateDelta](t, c, "state.delta", map[string]uint64{"since": st.Seq})
+	if d2.Full || d2.LocalName == nil || *d2.LocalName != "" {
+		t.Fatalf("delta after clear local rename = %+v", d2)
+	}
+	st = ApplyDelta(st, d2)
+	if st.LocalName != "" || st.Devices[0].Name != "Pixel 9" || st.Devices[0].CustomName != "" {
+		t.Fatalf("state after clearing local name = %+v", st)
+	}
+}
+
+func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
+	c, d := newCore(t)
+	var dropped []string
+	c.hasKey = func(id string) bool { return id == "k-1" }
+	c.dropKey = func(id string) { dropped = append(dropped, id) }
+
+	key1 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
+	key2 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
+	added := call[AddReply](t, c, "device.add", map[string]any{
+		"target":   "me@box",
+		"via":      sshlink.ViaDirect,
+		"home":     "/home/me",
+		"hostname": "old-host",
+		"host_key": key1,
+		"key":      "k-1",
+	})
+	id := added.ID
+
+	// device.trust_hostkey 拒绝非法公钥，合法公钥则更新并触发重连。
+	if got := failed(t, c, "device.trust_hostkey", map[string]string{"id": id, "host_key": "not-a-key"}); got != locales.SshInvalidAcceptHostKey() {
+		t.Fatalf("bad host key err = %q", got)
+	}
+	openedBefore := d.Opened(id)
+	call[OKReply](t, c, "device.trust_hostkey", map[string]string{"id": id, "host_key": key2})
+	if dev := device(t, c, id); dev.HostKey != key2 || d.Opened(id) != openedBefore+1 {
+		t.Fatalf("after trust_hostkey: dev=%+v opened=%d (before=%d)", dev, d.Opened(id), openedBefore)
+	}
+
+	// device.clear_key 调用 DropKey 并清空所有引用它的主机 Key。
+	call[OKReply](t, c, "device.clear_key", map[string]string{"key": "k-1"})
+	if len(dropped) != 1 || dropped[0] != "k-1" {
+		t.Fatalf("dropped = %v", dropped)
+	}
+	if dev := device(t, c, id); dev.Key != "" {
+		t.Fatalf("key not cleared: %+v", dev)
+	}
+
+	// device.check：刷新 home/defaultCwd/hostname/matchedKey 且不重建连接。
+	d.Probes["me@box"] = hubtest.Probe{
+		Found: host.Found{
+			Home:       "/home/newme",
+			Hostname:   "new-host",
+			Claude:     "2.0.0",
+			System:     "Linux x86_64",
+			HostKey:    key2,
+			MatchedKey: "k-1",
+		},
+	}
+	openedBefore = d.Opened(id)
+	chk := call[DeviceCheck](t, c, "device.check", map[string]string{"id": id})
+	if chk.HostKeyChanged || chk.Home != "/home/newme" || chk.Hostname != "new-host" || chk.MatchedKey != "k-1" ||
+		chk.Device == nil || chk.Device.DefaultCwd != "/home/newme" || chk.Device.Key != "k-1" {
+		t.Fatalf("device.check ok = %+v", chk)
+	}
+	if d.Opened(id) != openedBefore {
+		t.Fatalf("device.check should not tear down connection: before=%d after=%d", openedBefore, d.Opened(id))
+	}
+
+	// device.check 指纹变化时返回 HostKeyChanged。
+	key3 := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
+	d.Probes["me@box"] = hubtest.Probe{Err: &sshlink.HostKeyChangedError{Seen: key3}}
+	chkChanged := call[DeviceCheck](t, c, "device.check", map[string]string{"id": id})
+	if !chkChanged.HostKeyChanged || chkChanged.HostKey != key3 || chkChanged.Fingerprint != sshlink.Fingerprint(key3) {
+		t.Fatalf("device.check changed = %+v", chkChanged)
+	}
+
+	// device.setvia：切 Debian 清空 hostKey/key；再切回直连恢复 hostKey/key。
+	call[OKReply](t, c, "device.setvia", map[string]string{
+		"id":     id,
+		"via":    sshlink.ViaDebian,
+		"target": "box-alias",
+	})
+	if dev := device(t, c, id); dev.Via != sshlink.ViaDebian || dev.Target != "box-alias" || dev.HostKey != "" || dev.Key != "" {
+		t.Fatalf("after setvia debian = %+v", dev)
+	}
+	call[OKReply](t, c, "device.setvia", map[string]string{
+		"id":       id,
+		"via":      sshlink.ViaDirect,
+		"target":   "me@box:2222",
+		"host_key": key3,
+		"key":      "k-1",
+	})
+	if dev := device(t, c, id); dev.Via != sshlink.ViaDirect || dev.Target != "me@box:2222" || dev.HostKey != key3 || dev.Key != "k-1" {
+		t.Fatalf("after setvia direct = %+v", dev)
 	}
 }
 

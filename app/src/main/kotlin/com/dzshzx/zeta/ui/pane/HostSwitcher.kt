@@ -31,7 +31,7 @@ fun HostSwitcher(
     forList: Boolean = false,
     onSelected: () -> Unit = {},
 ) {
-    val hosts = hub.settings.remoteHosts
+    val hosts = hub.remoteHosts
     if (hosts.isEmpty()) return
     val current = hub.backend
     val all = forList && hub.allHosts
@@ -63,7 +63,7 @@ private fun hostMenu(
     val pick: (String) -> Unit = if (forList) hub::listOnly else hub::selectBackend
     val items =
         listOf(Triple(Backends.LOCAL, hub.backendName(Backends.LOCAL), RemoteHosts.LOCAL_SUMMARY)) +
-            hub.settings.remoteHosts.map {
+            hub.remoteHosts.map {
                 Triple(
                     it.id,
                     it.name,

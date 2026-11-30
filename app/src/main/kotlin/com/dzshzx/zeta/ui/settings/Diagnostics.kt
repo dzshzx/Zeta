@@ -54,7 +54,7 @@ internal object Diagnostics {
 
     /** 诊断页可供切换查看日志的设备列表（本机 + 全部已配置的远程主机）。 */
     fun logBackends(hub: ConversationHub): List<String> =
-        listOf(Backends.LOCAL) + hub.settings.remoteHosts.map { it.id }
+        listOf(Backends.LOCAL) + hub.remoteHosts.map { it.id }
 
     /** 诊断页默认选中哪台设备看日志：优先当前在用且可用的设备，否则第一台可用设备，否则当前设备。 */
     fun defaultLogBackend(hub: ConversationHub): String {
@@ -234,9 +234,9 @@ internal object Diagnostics {
         environment(context, hub, probe, probing = false).forEach {
             append(it.label).append("：").append(it.value).append('\n')
         }
-        if (hub.settings.remoteHosts.isNotEmpty()) {
+        if (hub.remoteHosts.isNotEmpty()) {
             append("\n[远程设备]\n")
-            hub.settings.remoteHosts.forEach { host ->
+            hub.remoteHosts.forEach { host ->
                 val state = if (host.connected) "已连接" else "已断开"
                 append(host.name)
                     .append("：")

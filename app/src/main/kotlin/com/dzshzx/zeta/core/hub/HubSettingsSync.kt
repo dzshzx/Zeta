@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.Backends
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
@@ -17,16 +16,15 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
 /**
- * 把归属中枢的设置（[HubMigration.HUB_SYNC_PREF_KEYS]：设备清单、界面设置、Claude 设置、置顶会话）推给 `zeta-hub`。
+ * 把归属中枢的设置（[HubMigration.HUB_SYNC_PREF_KEYS]：界面设置、Claude 设置、置顶会话）推给 `zeta-hub`。
  *
- * `zeta-hub` 拉起时把 `hubDir/zeta.json` 读进内存，之后每次改动整份存盘，所以这个文件只由它写：这里只走 RPC（`devices.sync`、
- * `settings.sync`），不碰中枢的任何文件。[record] 在改动发生时按当时的值生成参数并并进待推的一份（同一参数后记的覆盖先记的），
+ * `zeta-hub` 拉起时把 `hubDir/zeta.json` 读进内存，之后每次改动整份存盘，所以这个文件只由它写：这里只走 RPC（`settings.sync`），
+ * 不碰中枢的任何文件。[record] 在改动发生时按当时的值生成参数并并进待推的一份（同一参数后记的覆盖先记的），
  * 再到同步线程上推。中枢没拉起或还在初始化时，[ZetaHubClient.call] 会拉起它并等到就绪再发；推不成的参数留着， 中枢下一次就绪（[onStarted]）或再有改动时一起再推。
  */
 internal class HubSettingsSync(private val client: () -> ZetaHubClient?) :
     ZetaHubClient.ChildObserver {
     private val lock = Any()
-    private var pendingHosts: String? = null
     private val pendingParams = LinkedHashMap<String, JsonElement>()
     private val executor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-sync").apply { isDaemon = true }
@@ -36,12 +34,9 @@ internal class HubSettingsSync(private val client: () -> ZetaHubClient?) :
     fun record(settings: Settings, changedKeys: Set<String>) {
         val keys = changedKeys.intersect(HubMigration.HUB_SYNC_PREF_KEYS)
         if (keys.isEmpty()) return
-        val hosts = if ("remoteHosts" in keys) RemoteHosts.encode(settings.remoteHosts) else null
         val params = settingsSyncParams(settings, keys)
-        synchronized(lock) {
-            hosts?.let { pendingHosts = it }
-            pendingParams.putAll(params)
-        }
+        if (params.isEmpty()) return
+        synchronized(lock) { pendingParams.putAll(params) }
         schedule()
     }
 
@@ -58,28 +53,20 @@ internal class HubSettingsSync(private val client: () -> ZetaHubClient?) :
     }
 
     private fun drain() {
-        val (hosts, params) =
+        val params =
             synchronized(lock) {
-                (pendingHosts to LinkedHashMap(pendingParams)).also {
-                    pendingHosts = null
-                    pendingParams.clear()
-                }
+                LinkedHashMap(pendingParams).also { pendingParams.clear() }
             }
-        if (hosts == null && params.isEmpty()) return
-        val hub = client() ?: return requeue(hosts, params)
-        // 设备清单先推：settings.sync 里的 backend 可能指向刚加的设备
-        if (hosts != null && !push(hub, "devices.sync", buildJsonObject { put("hosts", hosts) })) {
-            return requeue(hosts, params)
-        }
-        if (params.isNotEmpty() && !push(hub, "settings.sync", JsonObject(params))) {
-            requeue(null, params)
+        if (params.isEmpty()) return
+        val hub = client() ?: return requeue(params)
+        if (!push(hub, "settings.sync", JsonObject(params))) {
+            requeue(params)
         }
     }
 
     /** 没推成的放回去；排队期间又记下的更新值优先。 */
-    private fun requeue(hosts: String?, params: Map<String, JsonElement>) {
+    private fun requeue(params: Map<String, JsonElement>) {
         synchronized(lock) {
-            if (hosts != null && pendingHosts == null) pendingHosts = hosts
             params.forEach { (key, value) -> pendingParams.putIfAbsent(key, value) }
         }
     }
@@ -100,7 +87,7 @@ internal class HubSettingsSync(private val client: () -> ZetaHubClient?) :
         private val CLAUDE_PREF_KEYS: Set<String> =
             setOf("remoteClaude", "autoCompact", "autoCompactPercent", "autoTitle")
 
-        /** [settings] 中 [keys] 对应的 `settings.sync` 参数（`remoteHosts` 走 `devices.sync`，不在其中）。 */
+        /** [settings] 中 [keys] 对应的 `settings.sync` 参数。 */
         internal fun settingsSyncParams(settings: Settings, keys: Set<String>): JsonObject =
             buildJsonObject {
                 putUiParams(settings, keys)

@@ -77,6 +77,7 @@ class HubConversationBridgeTest {
 
     private val clients = mutableListOf<ZetaHubClient>()
     private val bridges = mutableListOf<HubConversationBridge>()
+    private val sessionBridges = mutableListOf<HubSessionBridge>()
     private val servers = mutableListOf<TestSshServer>()
     private val platforms = mutableListOf<AndroidHubPlatform>()
 
@@ -89,6 +90,8 @@ class HubConversationBridgeTest {
 
     @After
     fun tearDown() {
+        sessionBridges.forEach { runCatching { it.close() } }
+        sessionBridges.clear()
         bridges.forEach { runCatching { it.close() } }
         bridges.clear()
         platforms.forEach { runCatching { it.shutdownHub() } }
@@ -197,7 +200,7 @@ class HubConversationBridgeTest {
         val phoneCalls: CopyOnWriteArrayList<String>,
         val home: File,
         val phone: FakePhoneSession,
-        val sync: HubSettingsSync? = null,
+        val sessionBridge: HubSessionBridge? = null,
     )
 
     private fun installFakeClaude(home: File, scenarioLines: List<String>) {
@@ -221,7 +224,7 @@ class HubConversationBridgeTest {
     private fun buildTestEnv(
         scenarioLines: List<String>,
         extraHosts: List<RemoteHost> = emptyList(),
-        wireSettingsSync: Boolean = false,
+        wireDeviceBridge: Boolean = false,
     ): TestEnv {
         val home = File(tempDir, "home-${System.nanoTime()}").apply { mkdirs() }
         installFakeClaude(home, scenarioLines)
@@ -311,16 +314,35 @@ class HubConversationBridgeTest {
                 )
                 .also(clients::add)
 
-        val sync =
-            if (wireSettingsSync) HubSettingsSync { client }.also(client::addObserver) else null
-        if (sync != null) {
-            hub.settings.observeHubSettings { keys -> sync.record(hub.settings, keys) }
-        }
+        val sessionBridge =
+            if (wireDeviceBridge) {
+                HubSessionBridge(hub, hub.sessionList) { client }
+                    .also(sessionBridges::add)
+                    .also { sb ->
+                        hub.sessionList.attachHubBridge(sb)
+                        hub.attachDeviceBridge(sb)
+                        sb.start()
+                        awaitMain(20_000L) { hub.devicesSynced && hub.remoteHost(host.id) != null }
+                    }
+            } else {
+                null
+            }
         val bridge =
-            HubConversationBridge(hub, { client }) { sync?.flush(10_000L) }.also(bridges::add)
+            HubConversationBridge(hub, { client }) { sessionBridge?.flush(10_000L) }
+                .also(bridges::add)
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)
-        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone, sync)
+        return TestEnv(
+            hub,
+            client,
+            bridge,
+            host,
+            alerts,
+            phoneCalls,
+            home,
+            fakePhone,
+            sessionBridge,
+        )
     }
 
     @Test
@@ -688,7 +710,7 @@ class HubConversationBridgeTest {
         val env =
             buildTestEnv(
                 listOf("""{"title":"重连会话","steps":[{"wait":"never-arrives","ms":60000}]}"""),
-                wireSettingsSync = true,
+                wireDeviceBridge = true,
             )
         val hub = env.hub
         hub.startNew()
@@ -701,12 +723,14 @@ class HubConversationBridgeTest {
 
         hub.setConnected(env.host.id, false)
         env.bridge.flush()
-        env.sync!!.flush(10_000L)
+        env.sessionBridge!!.flush(10_000L)
         assertEquals(null, env.bridge.convIdOf(conv))
         assertFalse(hub.hostWorking(env.host.id))
         assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
 
         hub.setConnected(env.host.id, true)
+        env.sessionBridge.flush(10_000L)
+        awaitMain(20_000L) { hub.current !== conv && hub.current.sessionId == sid }
         env.bridge.flush()
         val reopened = hub.current
         assertTrue(reopened !== conv)

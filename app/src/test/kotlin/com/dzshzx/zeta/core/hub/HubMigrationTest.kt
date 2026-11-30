@@ -211,7 +211,7 @@ class HubMigrationTest {
         assertEquals(HubJsonEntry.long(1_795_000_300_000L), entries["updateCheckedAt"])
         assertEquals(HubJsonEntry.int(905), entries["updateNotified"])
         assertEquals(HubJsonEntry.string("created"), entries["desktopSessionSort"])
-        assertNull("Android 独有设置 localName 不应迁入 zeta.json", entries["localName"])
+        assertEquals(HubJsonEntry.string("我的手机"), entries["localName"])
         assertNull("Android 独有设置 keepScreenOn 不应迁入 zeta.json", entries["keepScreenOn"])
         assertNull("Android 独有设置 phoneTools 不应迁入 zeta.json", entries["phoneTools"])
 
@@ -234,7 +234,7 @@ class HubMigrationTest {
                                     gid = 1000,
                                     home = "/home/zeta",
                                     defaultCwd = "/workspace",
-                                    displayName = "我的手机",
+                                    displayName = "Pixel-Migration",
                                 ),
                             timeZone = "Asia/Shanghai",
                             trackRunning = false,
@@ -385,16 +385,19 @@ class HubMigrationTest {
         )
         assertTrue(client.start() > 0L)
 
-        val remote =
-            newDirectHost(
-                id = "r-44444444",
-                customName = "开发机",
-                target = "dev@10.0.0.4",
+        val hostKey = RemoteHosts.encodeKey(SshKey.generate().blob)
+        val probe =
+            RemoteHosts.Probe.Ok(
                 home = "/home/dev",
-                cwd = "/home/dev/app",
+                claude = "2.0.0",
+                system = "Linux x86_64",
+                hostKey = hostKey,
                 hostname = "dev-4",
             )
-        hub.updateRemoteHosts(listOf(remote))
+        val remote = hub.addRemoteHost("dev@10.0.0.4", RemoteHost.Via.Direct, probe).getOrThrow()
+        hub.onRemoteHostAdded(remote, probe)
+        hub.rename(remote.id, "开发机")
+        hub.setDefaultCwd(remote.id, "/home/dev/app")
         hub.settings.backend = remote.id
         hub.settings.paneAll = true
         hub.settings.sessionSort = SessionSort.Created
@@ -405,6 +408,8 @@ class HubMigrationTest {
 
         val devices = client.call("devices").jsonArray.map { it.jsonObject }
         assertEquals(listOf(remote.id), devices.map { it.str("id") })
+        assertEquals("开发机", devices.single().str("custom_name"))
+        assertEquals("/home/dev/app", devices.single().str("default_cwd"))
         assertEquals(Harnesses.AGY, devices.single().str("default_harness"))
 
         val state = client.call("state").jsonObject

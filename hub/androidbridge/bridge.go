@@ -2,7 +2,7 @@
 //
 // 启动后首行输出 {"type":"hello","protocol":1,"pid":<pid>}，随后逐行读取 Android 发来的 JSON 请求
 // （init、call、drop_all、drop_key、parse_key、parse_ssh_config、probe_candidates、answer、shutdown），
-// 并主动推送状态变更通知（changed）、结构化对话与手机工具事件（event）、密钥匹配通知（key_matched）
+// 并主动推送状态变更通知（changed）、结构化对话与手机工具事件（event）
 // 及反向回调请求（call: public_key/sign/resolve/list_keys/imported_key）。
 package androidbridge
 
@@ -173,10 +173,9 @@ type (
 		Seq   uint64       `json:"seq"`
 		Event mobile.Event `json:"event"`
 	}
-	keyMatchedMsg struct {
-		Type   string `json:"type"`
-		HostID string `json:"host_id"`
-		Key    string `json:"key"`
+	matchedKeyEvent struct {
+		hostID string
+		keyID  string
 	}
 )
 
@@ -187,26 +186,44 @@ type server struct {
 	writing sync.Mutex
 	out     io.Writer
 
-	mu       sync.Mutex
-	core     *mobile.Core
-	links    *sshlink.Links
-	calls    map[int64]chan answer
-	nextID   int64
-	key      *appSigner
-	imported map[string]ssh.Signer
-	wg       sync.WaitGroup
+	mu             sync.Mutex
+	core           *mobile.Core
+	links          *sshlink.Links
+	calls          map[int64]chan answer
+	nextID         int64
+	key            *appSigner
+	imported       map[string]ssh.Signer
+	pendingMatched []matchedKeyEvent
+	wg             sync.WaitGroup
 }
 
 func (s *server) newLinks() *sshlink.Links {
 	links := sshlink.NewLinks(appAuth{s}, s.opts.Idle)
 	links.SetDial(s.dial)
-	links.SetOnKeyMatched(s.emitKeyMatched)
+	links.SetOnKeyMatched(s.onKeyMatched)
 	return links
 }
 
-func (s *server) emitKeyMatched(hostID, keyID string) {
-	sshlink.RunSafe("androidbridge.onKeyMatched", func() {
-		_ = s.send(keyMatchedMsg{Type: "key_matched", HostID: hostID, Key: keyID})
+func (s *server) onKeyMatched(hostID, keyID string) {
+	if hostID == "" || keyID == "" {
+		return
+	}
+	s.mu.Lock()
+	c := s.core
+	if c == nil {
+		s.pendingMatched = append(s.pendingMatched, matchedKeyEvent{hostID: hostID, keyID: keyID})
+		s.mu.Unlock()
+		return
+	}
+	s.mu.Unlock()
+	postMatchedKey(c, hostID, keyID)
+}
+
+func postMatchedKey(c *mobile.Core, hostID, keyID string) {
+	c.Post(func() {
+		if err := c.Hub().SetHostMatchedKey(hostID, keyID); err != nil {
+			log.Printf("androidbridge: save matched key for %s: %v", hostID, err)
+		}
 	})
 }
 
@@ -325,6 +342,8 @@ func (s *server) handleInit(r request) {
 		Device:       p.Device,
 		Log:          rl,
 		Devices:      dev,
+		HasKey:       s.hasImportedKey,
+		DropKey:      s.dropKey,
 		TrackRunning: trackRunning,
 		Changed: func() {
 			if cur := coreRef.Load(); cur != nil {
@@ -346,7 +365,12 @@ func (s *server) handleInit(r request) {
 	if links != nil {
 		s.links = links
 	}
+	pending := s.pendingMatched
+	s.pendingMatched = nil
 	s.mu.Unlock()
+	for _, ev := range pending {
+		postMatchedKey(c, ev.hostID, ev.keyID)
+	}
 
 	if p.LocalEnv != nil && p.LocalEnv.Rootfs != "" {
 		cfg := p.LocalEnv.ToDebianConfig()
@@ -362,7 +386,7 @@ func (s *server) handleInit(r request) {
 
 func (s *server) buildDevices(deviceName string) (hub.Devices, *sshlink.Links, error) {
 	if s.opts.NewDevices != nil {
-		return s.opts.NewDevices(appAuth{s}, s.dial, s.emitKeyMatched)
+		return s.opts.NewDevices(appAuth{s}, s.dial, s.onKeyMatched)
 	}
 	set, err := host.NewDevices(appAuth{s})
 	if err != nil {
@@ -430,6 +454,7 @@ func (s *server) cleanup() {
 	s.mu.Lock()
 	c := s.core
 	s.core = nil
+	s.pendingMatched = nil
 	links := s.links
 	s.mu.Unlock()
 	if c != nil {

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -23,6 +24,8 @@ type State struct {
 	// Seq 是单调递增的状态序号，供增量拉取（state.delta）与全量对齐使用。
 	Seq     uint64   `json:"seq"`
 	Devices []Device `json:"devices"`
+	// LocalName 是本机的自定义设备名（无本机 Debian 环境、Devices 里不含 local 时也供 Android 端读取），空时省略。
+	LocalName string `json:"local_name,omitempty"`
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
 	Listed  string `json:"listed"`
 	Backend string `json:"backend"`
@@ -37,14 +40,20 @@ type State struct {
 
 // Device 是一台设备。
 type Device struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Target      string `json:"target"`
-	Home        string `json:"home"`
-	Off         bool   `json:"off"`
-	Fingerprint string `json:"fingerprint"`
-	Via         string `json:"via,omitempty"`
-	Unavailable string `json:"unavailable,omitempty"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	CustomName     string `json:"custom_name,omitempty"`
+	Hostname       string `json:"hostname,omitempty"`
+	Target         string `json:"target"`
+	Home           string `json:"home"`
+	DefaultCwd     string `json:"default_cwd,omitempty"`
+	Off            bool   `json:"off"`
+	HostKey        string `json:"host_key,omitempty"`
+	Fingerprint    string `json:"fingerprint"`
+	Via            string `json:"via,omitempty"`
+	Key            string `json:"key,omitempty"`
+	DefaultHarness string `json:"default_harness,omitempty"`
+	Unavailable    string `json:"unavailable,omitempty"`
 }
 
 // Session 是会话列表的一行。
@@ -129,24 +138,42 @@ type Chat struct {
 	Recalled         *coreapi.Message  `json:"recalled,omitempty"`
 }
 
+func (c *Core) device(x sshlink.Host) Device {
+	h := c.hub
+	return Device{
+		ID:             x.ID,
+		Name:           x.Name(),
+		CustomName:     x.CustomName,
+		Hostname:       x.Hostname,
+		Target:         x.Target,
+		Home:           x.Home,
+		DefaultCwd:     x.DefaultCwd,
+		Off:            x.Off,
+		HostKey:        x.HostKey,
+		Fingerprint:    x.Fingerprint(),
+		Via:            x.Via,
+		Key:            x.Key,
+		DefaultHarness: h.DefaultHarness(x.ID),
+		Unavailable:    h.Unavailable(x.ID),
+	}
+}
+
 func (c *Core) state() State {
 	h := c.hub
 	locale := i18n.Locale()
-	st := State{Seq: c.seq.Load(), Backend: h.Backend(), Problem: h.Problem(), Devices: []Device{}, Sessions: []Session{}}
+	st := State{
+		Seq:       c.seq.Load(),
+		LocalName: h.Settings().LocalName(),
+		Backend:   h.Backend(),
+		Problem:   h.Problem(),
+		Devices:   []Device{},
+		Sessions:  []Session{},
+	}
 	if !h.AllHosts() {
 		st.Listed = h.Backend()
 	}
 	for _, x := range h.Hosts() {
-		st.Devices = append(st.Devices, Device{
-			ID:          x.ID,
-			Name:        x.Name(),
-			Target:      x.Target,
-			Home:        x.Home,
-			Off:         x.Off,
-			Fingerprint: x.Fingerprint(),
-			Via:         x.Via,
-			Unavailable: h.Unavailable(x.ID),
-		})
+		st.Devices = append(st.Devices, c.device(x))
 	}
 	var current hostlink.Session
 	var local hub.Local

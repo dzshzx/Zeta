@@ -56,6 +56,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     /** 重新检测前设着的默认工作目录：新识别出的环境里还有这个目录就接着用，见 [checkSetup]。 */
     private var keptCwd: String? = null
+    /** 重新检测后若原目录在新环境中不存在，需要同步回中枢的新默认工作目录。 */
+    @Volatile private var resetLocalCwd: String? = null
 
     /** 安装 Debian 环境、登录 Claude 账号。 */
     val installer = EnvInstaller(hub, assets)
@@ -133,18 +135,26 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     private fun detectFreshEnv(): SetupState {
         val detected = LinuxEnv.detect(rootfsHint) ?: return SetupState.NoEnvironment
         // 默认工作目录：第一次配环境时是用户的家目录（detect 给的）；重新检测前设过的，新环境里还有这个目录就不变
-        val kept = keptCwd?.takeIf { cwd ->
+        val previousKept = keptCwd
+        val kept = previousKept?.takeIf { cwd ->
             cwd != detected.defaultCwd &&
                 runCatching {
                         LinuxEnv.run(detected, "[ -d ${LinuxEnv.quote(cwd)} ]").exitCode == 0
                     }
                     .getOrDefault(false)
         }
-        settings.env = if (kept != null) detected.copy(defaultCwd = kept) else detected
+        val effectiveCwd = kept ?: detected.defaultCwd
+        settings.env = detected.copy(defaultCwd = effectiveCwd)
+        resetLocalCwd = effectiveCwd.takeIf { previousKept != null && it != previousKept }
         return SetupState.Ready
     }
 
     private fun onSetupReady(own: EnvStatus) {
+        keptCwd = null
+        resetLocalCwd?.let { cwd ->
+            resetLocalCwd = null
+            if (hub.deviceBridge != null) hub.setDefaultCwd(Backends.LOCAL, cwd)
+        }
         if (own.agy && !own.claude && !settings.hasDefaultHarness(Backends.LOCAL)) {
             settings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
         }
@@ -158,7 +168,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     fun redetect(rootfs: String) {
         rootfsHint = rootfs
         if (hub.conversationsWorking) return
-        settings.env?.let { keptCwd = it.defaultCwd }
+        if (settings.env != null) keptCwd = hub.defaultCwd(Backends.LOCAL)
+        resetLocalCwd = null
         settings.env = null
         account = null
         agyAccount = null
@@ -240,8 +251,9 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         val config = settings.env ?: return
         if (healthChecking) return
         healthChecking = true
+        val effectiveConfig = config.copy(defaultCwd = hub.defaultCwd(Backends.LOCAL))
         thread(name = "zeta-health", isDaemon = true) {
-            val result = installer.health(config)
+            val result = installer.health(effectiveConfig)
             main.post {
                 healthChecking = false
                 health = result
@@ -445,9 +457,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     /** 改默认工作目录：还没开始的新对话跟着换过去。 */
     fun setDefaultCwd(cwd: String) {
-        val updated = settings.env?.copy(defaultCwd = cwd) ?: return
-        settings.env = updated
-        hub.renewBlank()
+        if (settings.env == null) return
+        hub.setDefaultCwd(Backends.LOCAL, cwd)
     }
 
     internal companion object {

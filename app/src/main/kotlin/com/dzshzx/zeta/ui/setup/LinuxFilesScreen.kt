@@ -174,7 +174,7 @@ private class Previewing(val path: String, val entry: LinuxEntry)
 internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
     val context = LocalContext.current
     val env = hub.settings.env
-    val start = LinuxFiles.normalize(env?.defaultCwd ?: "/workspace")
+    val start = LinuxFiles.normalize(hub.defaultCwd(Backends.LOCAL))
     var path by rememberSaveable { mutableStateOf(start) }
     var listing by remember { mutableStateOf<LinuxListing?>(null) }
     var reload by remember { mutableIntStateOf(0) }

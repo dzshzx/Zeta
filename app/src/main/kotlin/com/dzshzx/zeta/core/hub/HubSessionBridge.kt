@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
@@ -15,6 +16,7 @@ import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -24,6 +26,7 @@ import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 
@@ -60,6 +63,7 @@ interface SessionHubBridge {
 /** 从 `zeta-hub` 的 `state.snapshot` 或 `state.delta` 解码出的会话列表投影补丁。 */
 internal data class HubSessionPatch(
     val full: Boolean,
+    val devices: HubDevicesPatch? = null,
     val sessions: List<SessionSummary>? = null,
     val pinnedKeys: Set<String>? = null,
     val snippets: Map<String, String>? = null,
@@ -86,7 +90,7 @@ class HubSessionBridge(
     private val hub: ConversationHub,
     private val sessionList: SessionList,
     private val clientProvider: () -> ZetaHubClient,
-) : SessionHubBridge {
+) : SessionHubBridge, DeviceHubBridge {
     private val main = MainHandler()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-sessions").apply { isDaemon = true }
@@ -185,10 +189,159 @@ class HubSessionBridge(
 
     override fun clearSearch() = submitRpc("search.clear")
 
+    override fun addProbed(token: String): Result<RemoteHost> =
+        callAddHost("add", buildJsonObject { put("token", token) })
+
+    override fun addDirect(
+        target: String,
+        via: RemoteHost.Via,
+        home: String,
+        hostname: String?,
+        hostKey: String?,
+        key: String?,
+        claude: String,
+        agy: String,
+        system: String,
+    ): Result<RemoteHost> =
+        callAddHost(
+            "device.add",
+            buildJsonObject {
+                put("target", target)
+                put("via", via.key)
+                put("home", home)
+                if (!hostname.isNullOrEmpty()) put("hostname", hostname)
+                if (!hostKey.isNullOrEmpty()) put("host_key", hostKey)
+                if (!key.isNullOrEmpty()) put("key", key)
+                if (claude.isNotEmpty()) put("claude", claude)
+                if (agy.isNotEmpty()) put("agy", agy)
+                if (system.isNotEmpty()) put("system", system)
+            },
+        )
+
+    override fun removeDevice(id: String) =
+        submitRpc(
+            "remove",
+            buildJsonObject { put("id", id) },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun setConnected(id: String, connected: Boolean, onDone: (() -> Unit)?) =
+        submitRpc(
+            "connect",
+            buildJsonObject {
+                put("id", id)
+                put("on", connected)
+            },
+            notifyOnError = true,
+            resyncOnError = true,
+            onDone = onDone,
+        )
+
+    override fun renameDevice(id: String, name: String) =
+        submitRpc(
+            "device.rename",
+            buildJsonObject {
+                put("id", id)
+                put("name", name)
+            },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun setDeviceCwd(id: String, path: String) =
+        submitRpc(
+            "device.setcwd",
+            buildJsonObject {
+                put("id", id)
+                put("path", path)
+            },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun setDeviceVia(
+        id: String,
+        via: RemoteHost.Via,
+        target: String,
+        hostKey: String?,
+        key: String?,
+    ): Result<Unit> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        client.call(
+            "device.setvia",
+            buildJsonObject {
+                put("id", id)
+                put("via", via.key)
+                put("target", target)
+                if (!hostKey.isNullOrEmpty()) put("host_key", hostKey)
+                if (!key.isNullOrEmpty()) put("key", key)
+            },
+        )
+    }
+        .map {}
+
+    override fun trustHostKey(id: String, hostKey: String) =
+        submitRpc(
+            "device.trust_hostkey",
+            buildJsonObject {
+                put("id", id)
+                put("host_key", hostKey)
+            },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun setDeviceKey(id: String, key: String?) =
+        submitRpc(
+            "device.setkey",
+            buildJsonObject {
+                put("id", id)
+                put("key", key.orEmpty())
+            },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun clearDeviceKey(keyId: String) =
+        submitRpc(
+            "device.clear_key",
+            buildJsonObject { put("key", keyId) },
+            notifyOnError = true,
+            resyncOnError = true,
+        )
+
+    override fun checkDevice(id: String): DeviceCheckResult {
+        val client = ensureReadyClient() ?: return DeviceCheckResult.Failed(Strings.sshNoResponse())
+        val reply = runCatching {
+            client
+                .call(
+                    "device.check",
+                    buildJsonObject { put("id", id) },
+                    timeoutMs = ZetaHubClient.PROBE_TIMEOUT_MS,
+                )
+                .jsonObject
+        }
+            .getOrElse {
+                return DeviceCheckResult.Failed(it.message ?: Strings.coreNotConnected())
+            }
+        return HubDevicesDecoder.decodeDeviceCheck(reply)
+    }
+
+    override fun ensureSynced(): Boolean = start()
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
         rpcExecutor.shutdownNow()
+    }
+
+    private fun callAddHost(method: String, params: JsonObject): Result<RemoteHost> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply = client.call(method, params).jsonObject
+        val devObj = reply["device"] as? JsonObject ?: throw HubException("missing device in reply")
+        HubDevicesDecoder.decodeRemoteHost(devObj)
+            ?: throw HubException("invalid device in $method reply")
     }
 
     private fun onDelta(delta: HubDelta) {
@@ -202,6 +355,7 @@ class HubSessionBridge(
 
     private fun applyOnMain(patch: HubSessionPatch) {
         if (closed.get()) return
+        patch.devices?.let(hub::applyHubDevices)
         sessionList.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
         if (failed != null && hub.foreground) {
@@ -213,24 +367,47 @@ class HubSessionBridge(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
         notifyOnError: Boolean = false,
+        resyncOnError: Boolean = false,
+        onDone: (() -> Unit)? = null,
     ) {
         if (closed.get()) return
-        runCatching { rpcExecutor.execute { executeRpc(method, params, notifyOnError) } }
+        runCatching {
+            rpcExecutor.execute {
+                executeRpc(method, params, notifyOnError, resyncOnError, onDone)
+            }
+        }
     }
 
-    private fun executeRpc(method: String, params: JsonObject, notifyOnError: Boolean) {
+    private fun executeRpc(
+        method: String,
+        params: JsonObject,
+        notifyOnError: Boolean,
+        resyncOnError: Boolean,
+        onDone: (() -> Unit)?,
+    ) {
         if (closed.get()) return
         val client = ensureReadyClient() ?: return
         runCatching { client.call(method, params) }
+            .onSuccess { if (onDone != null) main.post { if (!closed.get()) onDone() } }
             .onFailure { err ->
-                val detail = err.message ?: err.javaClass.simpleName
-                DiagLog.warn(DiagTopic.App, "zeta-hub 会话列表调用 $method 失败：$detail")
-                if (notifyOnError) {
-                    main.post {
-                        if (!closed.get() && hub.foreground) hub.platform.toast(detail, long = true)
-                    }
-                }
+                handleRpcFailure(client, method, err, notifyOnError, resyncOnError)
             }
+    }
+
+    private fun handleRpcFailure(
+        client: ZetaHubClient,
+        method: String,
+        err: Throwable,
+        notifyOnError: Boolean,
+        resyncOnError: Boolean,
+    ) {
+        val detail = err.message ?: err.javaClass.simpleName
+        DiagLog.warn(DiagTopic.App, "zeta-hub 调用 $method 失败：$detail")
+        if (resyncOnError) client.requestSnapshot()
+        if (!notifyOnError) return
+        main.post {
+            if (!closed.get() && hub.foreground) hub.platform.toast(detail, long = true)
+        }
     }
 
     private fun ensureReadyClient(): ZetaHubClient? {
@@ -275,6 +452,7 @@ internal object HubSessionDecoder {
         val problem = state.str("problem")?.takeIf { it.isNotEmpty() }
         return HubSessionPatch(
             full = true,
+            devices = HubDevicesDecoder.decodeSnapshot(state),
             sessions = decoded.sessions,
             pinnedKeys = decoded.pinnedKeys,
             snippets = decoded.snippets,
@@ -302,6 +480,7 @@ internal object HubSessionDecoder {
         val side = if (hasSide) decodeSide(raw["side"] as? JsonObject) else null
         return HubSessionPatch(
             full = false,
+            devices = HubDevicesDecoder.decodeDelta(delta),
             sessions = decoded?.sessions,
             pinnedKeys = decoded?.pinnedKeys,
             snippets = decoded?.snippets,

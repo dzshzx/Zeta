@@ -173,6 +173,12 @@ pref() {
     sed -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
 
+# hub_pref <键>：中枢设置（files/hub/zeta.json）里这一项的值；没有文件或这一项时是空的
+hub_pref() {
+  android "cat /data/user/0/$PKG/files/hub/zeta.json 2>/dev/null" |
+    jq -r --arg k "$1" '.[$k].v // empty'
+}
+
 # task：设置里 id 为 $ID 的那个定时任务（一行 JSON）。脚本先设好 ID
 task() {
   pref scheduledTasks | jq -c --arg id "$ID" '.[] | select(.id == $id)'

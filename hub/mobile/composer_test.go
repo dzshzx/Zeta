@@ -62,7 +62,7 @@ func openComposer(t *testing.T, dir string) *composerChat {
 		})
 	}
 	p := call[Probed](t, x.c, "probe", map[string]string{"target": "me@box"})
-	call[map[string]bool](t, x.c, "add", map[string]string{"token": p.Token})
+	call[AddReply](t, x.c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, x.c, "state", nil).Devices[0].ID
 	call[OpenReply](t, x.c, "new", map[string]string{"backend": id})
 	until(t, x.c, x.changed, func() bool { ch := x.c.hub.Chat(); return ch != nil && ch.Conv != nil })

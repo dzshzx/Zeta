@@ -379,7 +379,7 @@ private fun ChatTopBar(
 /** 手机本机用不了时连远程主机：已经加过的话给主机胶囊换过去，没加过给去加的按钮。 */
 @Composable
 fun RemoteChoice(hub: ConversationHub, onOpenRemoteHosts: () -> Unit) {
-    if (hub.settings.remoteHosts.isEmpty()) {
+    if (hub.remoteHosts.isEmpty()) {
         TextButton(text = Strings.chatConnectRemote(), onClick = onOpenRemoteHosts)
     } else {
         HostSwitcher(hub)

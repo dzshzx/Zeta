@@ -24,7 +24,8 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	for _, mustHave := range []string{
 		"state", "state.snapshot", "state.delta", "resync",
 		"probe", "add", "remove", "open", "new", "close",
-		"key", "key.load", "key.import", "key.delete", "device.setkey",
+		"key", "key.load", "key.import", "key.delete",
+		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
 	} {
@@ -32,13 +33,21 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
 		}
 	}
+	if slices.Contains(methods, "devices.sync") {
+		t.Fatalf("RegisteredMethods() must not contain deleted devices.sync")
+	}
 }
 
 func TestJSONContractFixtures(t *testing.T) {
 	fullState := State{
 		Seq: 3,
 		Devices: []Device{
-			{ID: "dev-1", Name: "box", Target: "me@box", Home: "/home/me", Off: false, Fingerprint: "SHA256:abc"},
+			{
+				ID: "dev-1", Name: "box", CustomName: "工作站", Hostname: "box-host",
+				Target: "me@box", Home: "/home/me", DefaultCwd: "/home/me/work",
+				Off: false, HostKey: "AAAAC3NzaC1lZDI1NTE5AAAA", Fingerprint: "SHA256:abc",
+				Key: "zeta", DefaultHarness: "claude",
+			},
 		},
 		Listed:  "dev-1",
 		Backend: "dev-1",

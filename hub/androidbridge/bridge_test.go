@@ -29,7 +29,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// harness 封装一条端到端 stdio 管道，把来自 zeta-hub 的应答、changed、event、key_matched 和反向回调分流到各自通道。
+// harness 封装一条端到端 stdio 管道，把来自 zeta-hub 的应答、changed、event 和反向回调分流到各自通道。
 type harness struct {
 	t   *testing.T
 	dev *hubtest.Devices
@@ -46,7 +46,6 @@ type harness struct {
 	hello      helloMsg
 	changedCh  chan uint64
 	eventCh    chan mobile.Event
-	keyMatchCh chan keyMatchedMsg
 	callbackCh chan callMsg
 	wireMu     sync.Mutex
 	wireLog    []json.RawMessage
@@ -85,7 +84,6 @@ func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubt
 		pending:    map[int64]chan json.RawMessage{},
 		changedCh:  make(chan uint64, 64),
 		eventCh:    make(chan mobile.Event, 64),
-		keyMatchCh: make(chan keyMatchedMsg, 16),
 		callbackCh: make(chan callMsg, 16),
 	}
 
@@ -193,11 +191,6 @@ func (h *harness) dispatchIncoming(raw []byte) {
 		if json.Unmarshal(raw, &m) == nil {
 			m.Event.Seq = m.Seq
 			h.eventCh <- m.Event
-		}
-	case "key_matched":
-		var m keyMatchedMsg
-		if json.Unmarshal(raw, &m) == nil {
-			h.keyMatchCh <- m
 		}
 	case "call":
 		var m callMsg
@@ -788,14 +781,40 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		t.Fatalf("expected re-fetched imported key: err=%v calls=%d", err, importedCalls.Load())
 	}
 
-	onKeyMatched("r-001", "k-imp")
-	select {
-	case km := <-h.keyMatchCh:
-		if km.HostID != "r-001" || km.Key != "k-imp" {
-			t.Fatalf("unexpected key_matched: %+v", km)
+	// onKeyMatched 直接写进中枢 SetHostMatchedKey：落盘并推 changed，不拆连接，也不再发送 key_matched 管道消息。
+	added := decodeAs[mobile.AddReply](t, h.call("device.add", map[string]any{
+		"target": "alice@example.com",
+		"via":    sshlink.ViaDirect,
+		"home":   "/home/alice",
+	}))
+	snapBefore := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	openedBefore := h.dev.Opened(added.ID)
+	onKeyMatched(added.ID, "k-imp")
+	h.waitChangedAfter(snapBefore.Seq)
+	snapAfter := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	if len(snapAfter.Devices) != 1 || snapAfter.Devices[0].Key != "k-imp" {
+		t.Fatalf("onKeyMatched did not persist key into hub state: %+v", snapAfter.Devices)
+	}
+	if h.dev.Opened(added.ID) != openedBefore {
+		t.Fatalf("onKeyMatched tore down connection: before=%d after=%d", openedBefore, h.dev.Opened(added.ID))
+	}
+	h.wireMu.Lock()
+	for _, raw := range h.wireLog {
+		if strings.Contains(string(raw), `"type":"key_matched"`) {
+			h.wireMu.Unlock()
+			t.Fatalf("unexpected key_matched wire message: %s", raw)
 		}
-	case <-time.After(5 * time.Second):
-		t.Fatal("timed out waiting for key_matched")
+	}
+	h.wireMu.Unlock()
+
+	// device.setkey 与 device.clear_key 经反向回调 list_keys 校验与清理导入密钥缓存。
+	h.call("device.clear_key", map[string]any{"key": "k-imp"})
+	if snapCleared := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); snapCleared.Devices[0].Key != "" {
+		t.Fatalf("device.clear_key did not clear host key: %+v", snapCleared.Devices)
+	}
+	h.call("device.setkey", map[string]any{"id": added.ID, "key": "k-imp"})
+	if snapSet := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); snapSet.Devices[0].Key != "k-imp" {
+		t.Fatalf("device.setkey did not set imported key via list_keys: %+v", snapSet.Devices)
 	}
 }
 

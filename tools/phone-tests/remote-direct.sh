@@ -123,7 +123,7 @@ wait_text '^Zeta 直连$' 5 || { echo "连接方式菜单里找不到「Zeta 直
 vd tap-text '^Zeta 直连$' >/dev/null
 wait_text '主机指纹与记录不符' 25 || { echo "指纹不符时未弹出确认框"; vd shot migrate-mismatch-missing.png >/dev/null; exit 1; }
 vd shot migrate-mismatch.png >/dev/null
-[[ $(pref remoteHosts | jq -r '.[0].via') == "debian" ]] || { echo "指纹不符时竟提前改成了直连"; exit 1; }
+[[ $(hub_pref remoteHosts | jq -r '.[0].via') == "debian" ]] || { echo "指纹不符时竟提前改成了直连"; exit 1; }
 vd tap-text '^取消$' >/dev/null
 sleep 1
 echo "指纹不符已正确拦截并保持经 Debian 连接"
@@ -137,14 +137,14 @@ wait_text '^Zeta 直连$' 5
 vd tap-text '^Zeta 直连$' >/dev/null
 migrated=''
 for _ in $(seq 30); do
-  cur=$(pref remoteHosts)
+  cur=$(hub_pref remoteHosts)
   if [[ $(jq -r '.[0].via // empty' <<<"$cur") == "direct" ]]; then
     migrated=$cur
     break
   fi
   sleep 1
 done
-[[ -n $migrated ]] || { echo "30 秒内未完成 Debian → 直连迁移：$(pref remoteHosts)"; vd shot migrate-direct-timeout.png >/dev/null; exit 1; }
+[[ -n $migrated ]] || { echo "30 秒内未完成 Debian → 直连迁移：$(hub_pref remoteHosts)"; vd shot migrate-direct-timeout.png >/dev/null; exit 1; }
 vd shot migrate-direct.png >/dev/null
 mig_key=$(jq -r '.[0].key // empty' <<<"$migrated")
 mig_hk=$(jq -r '.[0].hostKey // empty' <<<"$migrated")

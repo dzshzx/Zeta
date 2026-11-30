@@ -306,10 +306,11 @@ private fun EnvGroup(
                 ValueRow(Strings.setupRunUser(), "${env.user} (${env.uid})")
             }
             item {
+                val localCwd = hub.defaultCwd(Backends.LOCAL)
                 BasicComponent(
                     title = Strings.setupDefaultCwd(),
-                    summary = env.defaultCwd,
-                    onClick = { onEdit(LinuxEdit.Cwd, env.defaultCwd) },
+                    summary = localCwd,
+                    onClick = { onEdit(LinuxEdit.Cwd, localCwd) },
                 )
             }
         }

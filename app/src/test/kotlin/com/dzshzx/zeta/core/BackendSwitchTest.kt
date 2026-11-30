@@ -237,23 +237,6 @@ class BackendSwitchTest {
         assertEquals(remote.id, hub.backend)
     }
 
-    /** 连上 serve 时招呼里报的主机名记到远程设备上，没起名字的设备就叫它；空的不记，手机本机不管。 */
-    @Test
-    fun helloHostnameNamesTheDevice() {
-        val hub = Fixtures.readyHub(app)
-        val unnamed = RemoteHost("r-00000003", null, "me@10.0.0.9", "/home/me", "/home/me")
-        hub.settings.remoteHosts = listOf(unnamed)
-        assertEquals(RemoteHosts.displayTarget(unnamed.target), hub.backendName(unnamed.id))
-        hub.hostnameReported(unnamed.id, "devbox")
-        assertEquals("devbox", hub.backendName(unnamed.id))
-        hub.hostnameReported(unnamed.id, " ")
-        assertEquals("devbox", hub.remoteHost(unnamed.id)?.hostname)
-        hub.hostnameReported(unnamed.id, "devbox2")
-        assertEquals("主机名变了跟着改", "devbox2", hub.originalName(unnamed.id))
-        hub.hostnameReported(Backends.LOCAL, "phone")
-        assertEquals(listOf(unnamed.copy(hostname = "devbox2")), hub.settings.remoteHosts)
-    }
-
     /** 正在发送首条消息时（items 尚未回来、sessionId 仍空，但已 active），renewBlank 和 setHostKey 都不能替换当前对话。 */
     @Test
     fun activeBlankConversationIsNotReplacedByRenewBlankOrSetHostKey() {
