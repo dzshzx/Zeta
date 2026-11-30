@@ -16,7 +16,7 @@ share() {
 }
 
 # 上次没跑完留在输入栏里的草稿会和这次分享的文字拼在一起：先删掉测试版的草稿，再冷启动
-android "am force-stop $PKG; rm -f /data/user/0/$PKG/shared_prefs/zeta_drafts.xml"
+android "am force-stop $PKG; rm -rf /data/user/0/$PKG/files/hub/zeta_drafts.json /data/user/0/$PKG/files/hub/drafts"
 vd launch >/dev/null
 sleep 10
 vd fake "$HERE/fake/readme.jsonl"

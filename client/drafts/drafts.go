@@ -1,6 +1,5 @@
-// Package drafts 是输入草稿的规矩（同 app/.../core/ComposerDrafts.kt 的 DraftRecords）：每个对话没发出的字和附件一份，
-// 存盘的上限、超出时丢哪些，和存盘的 JSON 格式。和平台无关，只管数据；放在哪、图片文件怎么存由各端自己做
-// （桌面版在 hub/settings）。格式和 Kotlin 版一样，两边存的互相读得出来。
+// Package drafts 是输入草稿的规矩：每个对话没发出的字和附件一份，
+// 存盘的上限、超出时丢哪些，和存盘的 JSON 格式。和平台无关，只管数据；放在哪、图片文件怎么存由各端中枢层做（hub/settings）。
 package drafts
 
 import (
@@ -16,7 +15,7 @@ import (
 // NewKey 是还没开始的新对话那一份草稿的 key（别的都是会话号）。
 const NewKey = "new"
 
-// 存盘的上限，同 DraftRecords。
+// 存盘的上限。
 const (
 	MaxCount      = 30
 	MaxText       = 20_000 // 一份最多存这么多字（UTF-16 单位，同 Kotlin），再长的只存开头
@@ -56,7 +55,7 @@ func (d Draft) Empty() bool {
 	return strings.TrimSpace(d.Text) == "" && len(d.Images) == 0 && len(d.Files) == 0
 }
 
-// Fit 去掉空的，按最近改动排，裁到上限以内：新的先占额度（同 DraftRecords.fit）。
+// Fit 去掉空的，按最近改动排，裁到上限以内：新的先占额度。
 func Fit(list []Draft) []Draft {
 	sorted := slices.Clone(list)
 	slices.SortStableFunc(sorted, func(a, b Draft) int { return cmp.Compare(b.At, a.At) })
@@ -88,10 +87,10 @@ func Fit(list []Draft) []Draft {
 	return kept
 }
 
-// previewChars 是侧栏预览最多几个字（UTF-16 单位，同 DraftRecords 的 PREVIEW_CHARS）。
+// previewChars 是侧栏预览最多几个字（UTF-16 单位）。
 const previewChars = 60
 
-// Preview 是侧栏里这份草稿的一行预览（同 DraftRecords.preview）：第一行不空的字，连续的空白并成一个空格，最多 60 个字；
+// Preview 是侧栏里这份草稿的一行预览：第一行不空的字，连续的空白并成一个空格，最多 60 个字；
 // 没有字时是「N 张图片」，再没有是附件的名字（Label，多个时「a.txt 等 3 个文件」）。
 func Preview(d Draft) string {
 	for line := range strings.Lines(d.Text) {
@@ -116,7 +115,7 @@ type file struct {
 	Drafts  []json.RawMessage `json:"drafts"`
 }
 
-// Encode 写成存盘的 JSON（同 DraftRecords.encode）：空的图片、附件写成空数组。
+// Encode 写成存盘的 JSON：空的图片、附件写成空数组。
 func Encode(list []Draft) string {
 	out := file{Version: 1, Drafts: []json.RawMessage{}}
 	for _, r := range list {
@@ -145,7 +144,7 @@ func marshal(v any) ([]byte, error) {
 	return bytes.TrimRight(b.Bytes(), "\n"), nil
 }
 
-// Decode 读存盘的 JSON：坏的条目跳过，不让一条坏数据弄丢全部；同一个 key 只留第一份，空的不要（同 DraftRecords.decode）。
+// Decode 读存盘的 JSON：坏的条目跳过，不让一条坏数据弄丢全部；同一个 key 只留第一份，空的不要。
 func Decode(raw string) []Draft {
 	var root file
 	if json.Unmarshal([]byte(raw), &root) != nil {

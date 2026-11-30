@@ -976,14 +976,8 @@ class ConversationHub(val platform: HubPlatform) {
         if (reread) refreshClaudeDefaults(backend, harness)
     }
 
-    /** 各对话没发出的输入草稿，按会话号保管，Zeta 重开后还在。 */
-    val drafts =
-        ComposerDrafts(
-            platform.prefs(ComposerDrafts.PREFS),
-            java.io.File(platform.filesDir, "drafts"),
-            settings,
-            ::shell,
-        )
+    /** 各对话没发出的输入草稿，按会话号保管并由共用中枢落盘，Zeta 重开后还在。 */
+    val drafts = ComposerDrafts()
 
     /** 界面上的当前对话（可观察）。换了就告诉 [alerts]：看着的那个的提醒不必留着。 */
     var current: Conversation
@@ -1011,9 +1005,7 @@ class ConversationHub(val platform: HubPlatform) {
     internal var configBridge: ConfigHubBridge? = null
         private set
 
-    /**
-     * 输入栏、草稿、常用指令与附件/路径校验的 Go `zeta-hub` 桥接；非空时走中枢 RPC，不再经 Kotlin `LinuxShell` 或写旧 `zeta_drafts`。
-     */
+    /** 输入栏、草稿、常用指令与附件/路径校验的 Go `zeta-hub` 桥接。 */
     @Volatile
     internal var composerBridge: com.dzshzx.zeta.core.hub.ComposerHubBridge? = null
         private set

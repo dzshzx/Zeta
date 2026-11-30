@@ -179,6 +179,51 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 	}
 }
 
+// 删会话通过 state.delta 回推 side.drafts_forgotten：仅包含真正删掉的会话号，且交出去一次就清掉。
+func TestDeletePushesForgottenDraftsInDelta(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	id := addDevice(t, c, d, hostlink.Session{ID: "s1", Updated: 2}, hostlink.Session{ID: "s2", Updated: 1})
+	for _, key := range []string{"s1", "s2"} {
+		call[DraftsReply](t, c, "drafts.save", map[string]any{"key": key, "text": "草稿 " + key})
+	}
+	snap := call[State](t, c, "state.snapshot", nil)
+	since := snap.Seq
+
+	d.ErrBySession = map[string]error{"s1": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	answer := make(chan struct{})
+	d.OnSessions = func(string, hubtest.Call) { <-answer }
+	call[map[string]bool](t, c, "delete", map[string]any{
+		"sessions": []map[string]string{{"backend": id, "id": "s1"}, {"backend": id, "id": "s2"}},
+	})
+	// 首轮增量已从列表移除，但核心尚未应答，不该提前推 drafts_forgotten
+	first := call[StateDelta](t, c, "state.delta", map[string]any{"since": since})
+	since = first.Seq
+	if first.Side != nil && len(first.Side.DraftsForgotten) > 0 {
+		t.Fatalf("核心尚未应答就不应推 drafts_forgotten：%v", first.Side.DraftsForgotten)
+	}
+
+	close(answer)
+	var forgotten []string
+	until(t, c, changed, func() bool {
+		if c.Seq() == since {
+			return false
+		}
+		delta := c.stateDelta(since)
+		since = delta.Seq
+		if delta.Side != nil && len(delta.Side.DraftsForgotten) > 0 {
+			forgotten = append(forgotten, delta.Side.DraftsForgotten...)
+		}
+		return len(forgotten) > 0
+	})
+	if !slices.Equal(forgotten, []string{"s2"}) {
+		t.Fatalf("drafts_forgotten = %v, want [s2]", forgotten)
+	}
+	next := call[StateDelta](t, c, "state.delta", map[string]any{"since": since})
+	if next.Side != nil && len(next.Side.DraftsForgotten) > 0 {
+		t.Fatalf("drafts_forgotten 交出去后应清空：%v", next.Side.DraftsForgotten)
+	}
+}
+
 func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 	c, d, changed := newWatchedCore(t)
 	c.Do(func() { c.hub.SearchDelay = 0 })

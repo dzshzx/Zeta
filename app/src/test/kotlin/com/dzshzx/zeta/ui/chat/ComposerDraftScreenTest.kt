@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.content.Context
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasSetTextAction
@@ -12,13 +11,13 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
-import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.DraftRecords
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
+import com.dzshzx.zeta.core.hub.FakeComposerBridge
+import com.dzshzx.zeta.core.hub.FakeDraftStore
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
@@ -31,6 +30,13 @@ import org.junit.Test
  * 测试时钟一次拨很久时，输入框的改动要到这一段末尾的那一帧才被看到，停手的计时从那时才开始：一小段一小段地拨。
  */
 class ComposerDraftScreenTest : ShotTest() {
+    private val store = FakeDraftStore()
+
+    private fun readyHubWithDrafts(): ConversationHub =
+        Fixtures.readyHub(app).also {
+            it.attachComposerBridge(FakeComposerBridge(it.drafts, store))
+        }
+
     private fun ConversationHub.openSession(id: String, items: List<ChatItem> = emptyList()) {
         val conversation =
             Conversation(this, Fixtures.env.defaultCwd, id, "会话 $id", historyFile = null)
@@ -43,13 +49,7 @@ class ComposerDraftScreenTest : ShotTest() {
         openConversation(id)
     }
 
-    private fun storedText(key: String): String? =
-        DraftRecords.decode(
-                app.getSharedPreferences(ComposerDrafts.PREFS, Context.MODE_PRIVATE)
-                    .getString(ComposerDrafts.KEY, null),
-            )
-            .firstOrNull { it.key == key }
-            ?.text
+    private fun storedText(key: String): String? = store.records[key]?.text
 
     private fun show(hub: ConversationHub) = compose.setContent {
         ZetaTheme(windowBackdrop = false) {
@@ -82,7 +82,7 @@ class ComposerDraftScreenTest : ShotTest() {
 
     @Test
     fun draftComesBackAfterSwitching() {
-        val hub = Fixtures.readyHub(app)
+        val hub = readyHubWithDrafts()
         compose.runOnUiThread { hub.openSession("s-a") }
         show(hub)
         compose.onNode(hasSetTextAction()).performTextInput("写到一半")
@@ -100,7 +100,7 @@ class ComposerDraftScreenTest : ShotTest() {
 
     @Test
     fun draftsDoNotLeakBetweenConversations() {
-        val hub = Fixtures.readyHub(app)
+        val hub = readyHubWithDrafts()
         compose.runOnUiThread { hub.openSession("s-a") }
         show(hub)
         compose.onNode(hasSetTextAction()).performTextInput("甲的草稿")
@@ -120,7 +120,7 @@ class ComposerDraftScreenTest : ShotTest() {
 
     @Test
     fun typingIsSavedAfterAPause() {
-        val hub = Fixtures.readyHub(app)
+        val hub = readyHubWithDrafts()
         compose.runOnUiThread { hub.openSession("s-a") }
         show(hub)
         compose.onNode(hasSetTextAction()).performTextInput("停手就存")
@@ -129,7 +129,7 @@ class ComposerDraftScreenTest : ShotTest() {
 
     @Test
     fun editingKeepsTheRealDraft() {
-        val hub = Fixtures.readyHub(app)
+        val hub = readyHubWithDrafts()
         val chat =
             listOf(
                 // 能不能编辑看核心标的 rewindable

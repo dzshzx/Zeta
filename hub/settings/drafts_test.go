@@ -48,3 +48,85 @@ func TestDraftsSaveWritesAndPrunesImages(t *testing.T) {
 		t.Fatalf("读回 %+v", got)
 	}
 }
+
+func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *testing.T) {
+	dir := t.TempDir()
+	d, err := OpenDrafts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 1. 首次存图：写入 img-a
+	first := []drafts.Draft{{
+		Key:    "new",
+		Text:   "初版",
+		Images: []drafts.Image{{ID: "img-a", Type: "image/jpeg", Bytes: 5}},
+		At:     100,
+	}}
+	if err := d.Save(first, func(id string) []byte {
+		if id == "img-a" {
+			return []byte("alpha")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 2. 二次修改文字并新增 img-b，对已有 img-a 不再提供字节（image 返回 nil）：img-a 原文件保留，img-b 新写入
+	second := []drafts.Draft{{
+		Key:  "new",
+		Text: "改了文字",
+		Images: []drafts.Image{
+			{ID: "img-a", Type: "image/jpeg", Bytes: 5},
+			{ID: "img-b", Type: "image/png", Bytes: 4},
+		},
+		At: 200,
+	}}
+	if err := d.Save(second, func(id string) []byte {
+		if id == "img-b" {
+			return []byte("beta")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Image("img-a"); err != nil || string(got) != "alpha" {
+		t.Fatalf("省略 data 后既有 img-a 应保留：%q %v", got, err)
+	}
+	if got, err := d.Image("img-b"); err != nil || string(got) != "beta" {
+		t.Fatalf("新增 img-b 应写入：%q %v", got, err)
+	}
+
+	// 3. 改号（rekey）到会话 s1，仍不传字节：两张图都保留
+	rekeyed := []drafts.Draft{{
+		Key:    "s1",
+		Text:   "改了文字",
+		Images: second[0].Images,
+		At:     200,
+	}}
+	if err := d.Save(rekeyed, func(string) []byte { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := d.Image("img-a"); err != nil || string(got) != "alpha" {
+		t.Fatalf("rekey 后 img-a 应保留：%q %v", got, err)
+	}
+	if got, err := d.Image("img-b"); err != nil || string(got) != "beta" {
+		t.Fatalf("rekey 后 img-b 应保留：%q %v", got, err)
+	}
+
+	// 4. 删掉 img-a，仅留 img-b（且不传 data）：img-a 磁盘文件被清理，img-b 保留
+	pruned := []drafts.Draft{{
+		Key:    "s1",
+		Text:   "删掉第一张",
+		Images: []drafts.Image{{ID: "img-b", Type: "image/png", Bytes: 4}},
+		At:     300,
+	}}
+	if err := d.Save(pruned, func(string) []byte { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "drafts", "img-a")); !os.IsNotExist(err) {
+		t.Fatalf("删掉 img-a 后磁盘文件应已清理：%v", err)
+	}
+	if got, err := d.Image("img-b"); err != nil || string(got) != "beta" {
+		t.Fatalf("留下的 img-b 应完好：%q %v", got, err)
+	}
+}

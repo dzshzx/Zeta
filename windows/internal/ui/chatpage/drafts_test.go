@@ -2,10 +2,12 @@ package chatpage
 
 import (
 	"bytes"
+	"fmt"
 	"image/color"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/drafts"
@@ -201,5 +203,82 @@ func TestRowDrafts(t *testing.T) {
 	f.newChat(t)
 	if on, tip := marked(); on {
 		t.Fatalf("删空后：标了 %v，提示 %q", on, tip)
+	}
+}
+
+// ForgetDrafts 清掉已删会话在内存、盘上与图片目录的草稿，包括当前正开着的会话（切走时不写回去）。
+func TestForgetDraftsClearsMemoryAndDisk(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	f.click(t, "消息")
+	f.tt.Type("待删除会话草稿")
+	jpeg := picture(24, 24, color.NRGBA{0x28, 0x78, 0xDC, 255}, color.NRGBA{0xFA, 0xD2, 0x78, 255})
+	f.app.pane.att.images = append(f.app.pane.att.images, &draftImage{id: f.app.pane.att.id(), image: coreapi.Image{MediaType: "image/png", Data: jpeg}})
+	f.tt.Frame()
+	f.tt.Advance(draftSaveDelay)
+
+	wait := f.app.ForgetDrafts([]string{"s1"})
+	if wait == nil {
+		t.Fatal("已落盘草稿被删时应返回等待写盘的函数")
+	}
+	wait()
+	// 模拟 hub.Delete 关掉当前对话后下一帧 Sync 调 leaveDraft：不该把已删草稿写回去
+	f.hub.CloseChat()
+	f.tt.Frame()
+	f.app.SaveDrafts()
+
+	if _, ok := f.app.RowDraft(f.hub.Sessions()[0]); ok {
+		t.Fatal("已删会话的草稿预览不应残留")
+	}
+	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 0 {
+		t.Fatalf("盘上草稿应已清空：%+v", saved)
+	}
+	if images, _ := os.ReadDir(filepath.Join(f.hub.Settings().DraftsDir(), "drafts")); len(images) != 0 {
+		t.Fatalf("盘上草稿图片应已清理：%v", images)
+	}
+}
+
+// ForgetDrafts 在非主线程与主线程的 RowDraft / SaveDrafts 并发调用时无数据竞争。
+func TestForgetDraftsConcurrentSafe(t *testing.T) {
+	f := newChatFixture(t)
+	f.app.run = func(fn func()) { go fn() }
+	f.app.draftsMu.Lock()
+	b := f.app.draftBookLocked()
+	for i := range 20 {
+		id := fmt.Sprintf("s-%d", i)
+		b.records[id] = drafts.Draft{Key: id, Text: "草稿 " + id, At: int64(i + 1)}
+	}
+	f.app.draftsMu.Unlock()
+	f.app.SaveDrafts()
+
+	var wg sync.WaitGroup
+	for i := range 10 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			if wait := f.app.ForgetDrafts([]string{fmt.Sprintf("s-%d", i)}); wait != nil {
+				wait()
+			}
+		}(i)
+	}
+	for i := range 10 {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			f.app.RowDraft(hostlink.Session{ID: fmt.Sprintf("s-%d", i)})
+			f.app.SaveDrafts()
+		}(i)
+	}
+	wg.Wait()
+	f.app.SaveDrafts()
+
+	saved := drafts.Decode(draftsOnDisk(t, f))
+	if len(saved) != 10 {
+		t.Fatalf("删掉 10 条后盘上应剩 10 条，实际 %d", len(saved))
+	}
+	for _, r := range saved {
+		if strings.HasPrefix(r.Key, "s-") && len(r.Key) == 3 {
+			t.Fatalf("已删草稿残留：%q", r.Key)
+		}
 	}
 }

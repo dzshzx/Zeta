@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.str
 import java.io.File
@@ -109,6 +110,9 @@ class HubComposerBridge(
     private val syncQueued = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
+    /** 仅在 [rpcExecutor] 单线程读写：各草稿在中枢已成功落盘的图片 ID，用于 `drafts.save` 省略已有图片的 base64。 */
+    private val persistedImagesByKey = HashMap<String, Set<String>>()
+
     private var promptsState by mutableStateOf<List<SavedPrompt>>(emptyList())
 
     override val observedPrompts: List<SavedPrompt>
@@ -138,6 +142,7 @@ class HubComposerBridge(
             try {
                 val raw = client.call("drafts.list").jsonObject
                 val reply = HubComposerDecoder.decodeDraftsReply(raw)
+                updatePersistedImages(reply.records)
                 initialSynced.set(true)
                 main.post {
                     if (!closed.get()) drafts.applyHubDrafts(reply.records, reply.previews)
@@ -149,12 +154,14 @@ class HubComposerBridge(
     }
 
     override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) {
-        val params = HubComposerDecoder.encodeSaveParams(key, record, images)
         submitDraftTask { client ->
+            val params =
+                HubComposerDecoder.encodeSaveParams(key, record, images, persistedImageIds())
             val raw = client.call("drafts.save", params).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
+            updatePersistedImages(reply.records)
             main.post {
-                if (!closed.get()) drafts.applyHubPreviews(reply.previews)
+                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
             }
         }
     }
@@ -168,8 +175,9 @@ class HubComposerBridge(
         submitDraftTask { client ->
             val raw = client.call("drafts.rekey", params).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
+            updatePersistedImages(reply.records)
             main.post {
-                if (!closed.get()) drafts.applyHubPreviews(reply.previews)
+                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
             }
         }
     }
@@ -183,8 +191,9 @@ class HubComposerBridge(
         submitDraftTask { client ->
             val raw = client.call("drafts.forget", params).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
+            updatePersistedImages(reply.records)
             main.post {
-                if (!closed.get()) drafts.applyHubPreviews(reply.previews)
+                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
             }
         }
     }
@@ -380,6 +389,7 @@ class HubComposerBridge(
         if (closed.get()) return
         val source = if (delta.full && delta.state != null) delta.state else delta.raw
         applySessionPreviewsFromObject(source)
+        applyForgottenDraftsFromObject(source)
         // 开头没读成草稿簿（中枢忙、刚起来时出错）：中枢有了变化就再读一次
         if (!initialSynced.get()) syncDrafts()
     }
@@ -396,6 +406,41 @@ class HubComposerBridge(
         main.post {
             if (!closed.get()) drafts.applyHubSessionPreviews(previews)
         }
+    }
+
+    private fun applyForgottenDraftsFromObject(obj: JsonObject) {
+        val forgotten = runCatching {
+            obj.optObject("side")?.stringList("drafts_forgotten").orEmpty()
+        }
+            .getOrElse { emptyList() }
+        if (forgotten.isEmpty()) return
+        runCatching {
+            rpcExecutor.execute {
+                if (!closed.get()) forgetPersistedImages(forgotten)
+            }
+        }
+        main.post {
+            if (!closed.get()) drafts.forgetLocally(forgotten)
+        }
+    }
+
+    private fun persistedImageIds(): Set<String> {
+        if (persistedImagesByKey.isEmpty()) return emptySet()
+        val ids = HashSet<String>()
+        for (set in persistedImagesByKey.values) ids.addAll(set)
+        return ids
+    }
+
+    private fun updatePersistedImages(records: List<DraftRecord>) {
+        persistedImagesByKey.clear()
+        for (record in records) {
+            val ids = record.images.mapNotNullTo(HashSet()) { it.id.takeIf(String::isNotEmpty) }
+            if (ids.isNotEmpty()) persistedImagesByKey[record.key] = ids
+        }
+    }
+
+    private fun forgetPersistedImages(keys: Collection<String>) {
+        for (key in keys) persistedImagesByKey.remove(key)
     }
 
     private fun updateObservedPrompts(list: List<SavedPrompt>) {
@@ -503,6 +548,7 @@ internal object HubComposerDecoder {
         key: String,
         record: DraftRecord?,
         images: Map<String, String>,
+        persistedImageIds: Set<String> = emptySet(),
     ): JsonObject = buildJsonObject {
         put("key", key)
         if (record == null) {
@@ -525,7 +571,9 @@ internal object HubComposerDecoder {
                 put("id", img.id)
                 put("type", img.mediaType)
                 put("bytes", img.bytes)
-                images[img.id]?.let { put("data", it) }
+                if (img.id !in persistedImageIds) {
+                    images[img.id]?.takeIf { it.isNotEmpty() }?.let { put("data", it) }
+                }
             }
         }
         putJsonArray("files") {

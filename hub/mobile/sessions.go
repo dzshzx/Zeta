@@ -27,6 +27,8 @@ type Side struct {
 	// Alerts 是上次 state 以后中枢报来的别的会话的提醒（hub.Alert），交出去就清掉；要先调过 alerts 才有。
 	Alerts []Alert `json:"alerts"`
 	Failed string  `json:"failed"`
+	// DraftsForgotten 是刚被删掉会话、已由中枢清掉草稿的会话号，交出去一次就清掉，供界面同步清理内存草稿。
+	DraftsForgotten []string `json:"drafts_forgotten,omitempty"`
 }
 
 // BackgroundChat 是「后台对话」的一行：Activity 是核心报的 waiting、answering、background、idle。
@@ -49,18 +51,20 @@ type Alert struct {
 
 // sidebar 是 Core 上侧栏的状态，只在核心 goroutine 上读写。
 type sidebar struct {
-	alerts []Alert
-	failed string
+	alerts          []Alert
+	failed          string
+	forgottenDrafts []string
 }
 
 func (c *Core) side() Side {
 	h := c.hub
 	out := Side{Sort: string(h.Sort()), Searching: h.Searching(), Search: h.SearchProgress().String(),
-		Background: []BackgroundChat{}, Alerts: c.sidebar.alerts, Failed: c.sidebar.failed}
+		Background: []BackgroundChat{}, Alerts: c.sidebar.alerts, Failed: c.sidebar.failed,
+		DraftsForgotten: c.sidebar.forgottenDrafts}
 	if out.Alerts == nil {
 		out.Alerts = []Alert{}
 	}
-	c.sidebar.alerts, c.sidebar.failed = nil, ""
+	c.sidebar.alerts, c.sidebar.failed, c.sidebar.forgottenDrafts = nil, "", nil
 	for _, b := range h.BackgroundChats() {
 		s := b.Session
 		out.Background = append(out.Background, BackgroundChat{Backend: s.Backend, ID: s.ID, Title: hub.SessionLabel(s, i18n.Locale()),
@@ -144,17 +148,7 @@ func init() {
 		return ok, err
 	})
 	onLoop("delete", func(c *Core, p sessionsParams) (any, error) {
-		list, err := c.findAll(p.Sessions)
-		if err == nil {
-			c.hub.Delete(list, func(gone []hostlink.Session) (wait func()) {
-				ids := make([]string, 0, len(gone))
-				for _, s := range gone {
-					ids = append(ids, s.ID)
-				}
-				return c.comp().forgetDraftKeys(ids)
-			}, c.failed(""))
-		}
-		return ok, err
+		return ok, c.deleteSessions(p.Sessions)
 	})
 	onLoop("end", func(c *Core, p sessionsParams) (any, error) {
 		list, err := c.findAll(p.Sessions)
@@ -211,6 +205,28 @@ func init() {
 		}
 		return OKReply{OK: c.hub.Move(s, t, p.Below, c.failed(""))}, nil
 	})
+}
+
+func (c *Core) deleteSessions(refs []sessionRef) error {
+	list, err := c.findAll(refs)
+	if err != nil {
+		return err
+	}
+	c.hub.Delete(list, c.forgetDeletedDrafts, c.failed(""))
+	return nil
+}
+
+func (c *Core) forgetDeletedDrafts(gone []hostlink.Session) (wait func()) {
+	ids := make([]string, 0, len(gone))
+	for _, s := range gone {
+		if s.ID != "" {
+			ids = append(ids, s.ID)
+		}
+	}
+	if len(ids) > 0 {
+		c.sidebar.forgottenDrafts = append(c.sidebar.forgottenDrafts, ids...)
+	}
+	return c.comp().forgetDraftKeys(ids)
 }
 
 // find 找列着的会话（搜索结果、归档的也算）。

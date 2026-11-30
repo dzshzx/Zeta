@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -342,4 +343,70 @@ func TestRowDraft(t *testing.T) {
 	if !got1 || !strings.Contains(preview, "改一下标题") || got2 || got3 {
 		t.Fatalf("s1 %v %q，s2 %v，s3 %v", got1, preview, got2, got3)
 	}
+}
+
+func assertDraftImageBytes(t *testing.T, c *Core, id, want string) {
+	t.Helper()
+	got := call[DraftImageReply](t, c, "drafts.image", map[string]string{"id": id})
+	raw, err := base64.StdEncoding.DecodeString(got.Data)
+	if err != nil || string(raw) != want {
+		t.Fatalf("drafts.image(%q) = %q (%v), want %q", id, raw, err, want)
+	}
+}
+
+// drafts.save 省略已落盘图片的 data 时保留既有磁盘图片，新增图片写入磁盘，删掉某图 id 同步清理磁盘文件，rekey 后图片保留。
+func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
+	dir := t.TempDir()
+	x := openComposer(t, dir)
+	img1 := base64.StdEncoding.EncodeToString([]byte("first-png"))
+	img2 := base64.StdEncoding.EncodeToString([]byte("second-jpg"))
+
+	// 1. 首次存图带 data
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
+		"key":  drafts.NewKey,
+		"text": "第一版",
+		"images": []map[string]any{
+			{"id": "img-1", "type": "image/png", "bytes": 9, "data": img1},
+		},
+		"at": 100,
+	})
+	assertDraftImageBytes(t, x.c, "img-1", "first-png")
+
+	// 2. 二次修改文字 + 新增 img-2，对已落盘的 img-1 省略 data
+	reply := call[DraftsReply](t, x.c, "drafts.save", map[string]any{
+		"key":  drafts.NewKey,
+		"text": "第二版",
+		"images": []map[string]any{
+			{"id": "img-1", "type": "image/png", "bytes": 9},
+			{"id": "img-2", "type": "image/jpeg", "bytes": 10, "data": img2},
+		},
+		"at": 200,
+	})
+	if len(reply.Drafts) != 1 || len(reply.Drafts[0].Images) != 2 {
+		t.Fatalf("增量存图返回异常：%+v", reply.Drafts)
+	}
+	assertDraftImageBytes(t, x.c, "img-1", "first-png")
+	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
+
+	// 3. rekey 后两张磁盘图片继续保留
+	rekeyed := call[DraftsReply](t, x.c, "drafts.rekey", map[string]string{"from": drafts.NewKey, "to": "s-rekey"})
+	if len(rekeyed.Drafts) != 1 || rekeyed.Drafts[0].Key != "s-rekey" || len(rekeyed.Drafts[0].Images) != 2 {
+		t.Fatalf("rekey 返回异常：%+v", rekeyed.Drafts)
+	}
+	assertDraftImageBytes(t, x.c, "img-1", "first-png")
+	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
+
+	// 4. 删掉 img-1（仅保留 img-2 且省略 data）：img-1 磁盘文件清理，img-2 完好
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
+		"key":  "s-rekey",
+		"text": "只留第二张",
+		"images": []map[string]any{
+			{"id": "img-2", "type": "image/jpeg", "bytes": 10},
+		},
+		"at": 300,
+	})
+	if _, err := os.Stat(filepath.Join(dir, "drafts", "img-1")); !os.IsNotExist(err) {
+		t.Fatalf("删掉 img-1 后磁盘文件应已清理：%v", err)
+	}
+	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
 }
