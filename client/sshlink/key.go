@@ -13,9 +13,6 @@ import (
 // KeyZeta 是 Android 端 Host.Key 的保留值：明确只用 Zeta 自己存在 Keystore 里的那把 Ed25519 密钥。
 const KeyZeta = "zeta"
 
-// ImportedKeyInvalid 是导入密钥的密文解不开或文件不存在时的统一提示。
-const ImportedKeyInvalid = "导入的密钥已失效，请重新导入"
-
 // ErrPassphraseMissing 表示私钥受口令保护，但未提供口令。
 var ErrPassphraseMissing = errors.New("ssh key requires passphrase")
 

@@ -23,19 +23,16 @@ type Route struct {
 
 // Resolver 给出地址实际连到哪、用哪些私钥（Links 每次连都问，配置改了下次连接就照新的）。
 type Resolver interface {
-	// Resolve 算地址 target 连到哪；key 是用户给这台设备选的私钥，空是照默认的。用不了时返回 Problem。
+	// Resolve 算地址 target 连到哪；key 是用户给这台设备选的私钥，空是照默认的。用不了时返回面向用户的错误（*Error、Problem 等）。
 	Resolve(target, key string) (Route, error)
-	// Rejected 是对方不认 route 的私钥时给人看的一句话。
-	Rejected(route Route) string
+	// Rejected 是对方不认 route 的私钥时返回给用户的错误。
+	Rejected(route Route) error
 }
 
 // Problem 是已经写成一句给人看的话的连接问题。
 type Problem string
 
 func (p Problem) Error() string { return string(p) }
-
-// ConfigHint 是地址的写法。
-const ConfigHint = "输入 SSH 配置中的主机名，或 用户@主机[:端口]。"
 
 // OpenSSH 照这台电脑的 OpenSSH 配置直连：地址（别名或 用户@主机[:端口]）交给 ssh -G 算出实际的主机、用户、端口和
 // IdentityFile（Include、Match、通配都照 OpenSSH 自己的规矩），再用这几个私钥文件登录；设备也可以另选 ~/.ssh 里的一把，
@@ -95,7 +92,7 @@ func (a *OpenSSH) Resolve(target, key string) (Route, error) {
 		return Route{}, err
 	}
 	if cfg.HasProxy() {
-		return Route{}, Problem("暂不支持通过跳板机连接（" + target + "）")
+		return Route{}, &Error{Code: CodeProxyUnsupported, Arg: target}
 	}
 	files, err := a.keyFiles(target, key, cfg)
 	if err != nil {
@@ -103,7 +100,7 @@ func (a *OpenSSH) Resolve(target, key string) (Route, error) {
 	}
 	signers, names := a.loadKeys(files)
 	if len(signers) == 0 {
-		return Route{}, Problem("无法读取 SSH 密钥 " + names + "（暂不支持有密码保护的密钥）")
+		return Route{}, &Error{Code: CodeKeysUnreadable, Arg: names}
 	}
 	return Route{Target: cfg.Target, Signers: signers, Keys: names}, nil
 }
@@ -114,7 +111,7 @@ func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, er
 	if key != "" {
 		path := ExpandSSHPath(key, a.Home, cfg.Target.Host, cfg.Target.User, a.userName(), cfg.OriginalHost, cfg.Target.Port)
 		if !env.IsFile(path) {
-			return nil, Problem("找不到 SSH 密钥 " + KeyName(key))
+			return nil, &Error{Code: CodeKeyNotFound, Arg: KeyName(key)}
 		}
 		return []string{path}, nil
 	}
@@ -127,7 +124,7 @@ func (a *OpenSSH) keyFiles(target, key string, cfg ResolvedConfig) ([]string, er
 		}
 	}
 	if len(files) == 0 {
-		return nil, Problem("没有可用于 " + target + " 的 SSH 密钥，请选择一个")
+		return nil, &Error{Code: CodeNoKeyForTarget, Arg: target}
 	}
 	return files, nil
 }
@@ -150,7 +147,9 @@ func (a *OpenSSH) loadKeys(files []string) (signers []ssh.Signer, names string) 
 }
 
 // Rejected 见 Resolver。
-func (a *OpenSSH) Rejected(route Route) string { return "服务器拒绝了 SSH 密钥 " + route.Keys }
+func (a *OpenSSH) Rejected(route Route) error {
+	return &Error{Code: CodeKeyRejected, Arg: route.Keys}
+}
 
 // ConfigHosts 是 ~/.ssh/config（含 Include 子文件）与 config.local 里 Host 行列的具体主机（ParseAliases）；都不在时是空的。
 func (a *OpenSSH) ConfigHosts() ([]string, error) {
@@ -193,11 +192,11 @@ func (a *OpenSSH) run(args []string) (string, error) {
 	var exit *ExitError
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "", Problem("读取 SSH 配置超时")
+		return "", &Error{Code: CodeConfigTimeout}
 	case errors.As(err, &exit):
-		return "", Problem("SSH 配置有误：" + clip(lastLine(stderr), 200))
+		return "", &Error{Code: CodeConfigInvalid, Detail: clip(lastLine(stderr), 200)}
 	case err != nil:
-		return "", Problem("未找到 OpenSSH 客户端（" + a.SSH + "）：" + clip(err.Error(), 120))
+		return "", &Error{Code: CodeSSHClientNotFound, Arg: a.SSH, Detail: clip(err.Error(), 120)}
 	}
 	return stdout, nil
 }
@@ -267,9 +266,6 @@ func clip(s string, n int) string {
 	return s
 }
 
-// DirectHint 是直连地址的写法（同 shared 的 RemoteHosts.DIRECT_TARGET_HINT）。
-const DirectHint = "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
-
 // KeyAuth 用一把给定的私钥登录，地址只认写明用户的（不读 ~/.ssh 的配置）。测试里用它代替 OpenSSH。
 type KeyAuth struct{ Signer ssh.Signer }
 
@@ -277,10 +273,10 @@ type KeyAuth struct{ Signer ssh.Signer }
 func (a KeyAuth) Resolve(target, _ string) (Route, error) {
 	t, ok := ParseTarget(target)
 	if !ok {
-		return Route{}, Problem(DirectHint)
+		return Route{}, &Error{Code: CodeBadDirectTarget}
 	}
-	return Route{Target: t, Signers: []ssh.Signer{a.Signer}, Keys: "给定的密钥"}, nil
+	return Route{Target: t, Signers: []ssh.Signer{a.Signer}, Keys: "given key"}, nil
 }
 
 // Rejected 见 Resolver。
-func (a KeyAuth) Rejected(Route) string { return "服务器拒绝了给定的密钥" }
+func (a KeyAuth) Rejected(Route) error { return &Error{Code: CodeGivenKeyRejected} }

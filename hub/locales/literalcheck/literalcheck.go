@@ -40,6 +40,9 @@ func Check(t *testing.T, root string, dirs []string, exceptions []Exception) {
 		if err != nil {
 			t.Fatalf("扫 %s：%v", dir, err)
 		}
+		if len(paths) == 0 {
+			t.Fatalf("目录 %s 下一个 Go 文件也没扫到，目录或符号链接对不上了", dir)
+		}
 		files += len(paths)
 		for _, path := range paths {
 			rel, _ := filepath.Rel(root, path)
@@ -65,9 +68,15 @@ func Check(t *testing.T, root string, dirs []string, exceptions []Exception) {
 }
 
 // goFiles 是 root 下 dir 里的非测试 Go 文件（含子目录；dir 是 "." 时只要 root 这一层）。
+// dir 为指向目录的符号链接（如跨模块的 testdata 链接）时末尾带上分隔符，让 WalkDir 跟进目录并纳入 Go 测试缓存。
 func goFiles(root, dir string) ([]string, error) {
 	var out []string
-	err := filepath.WalkDir(filepath.Join(root, dir), func(path string, d fs.DirEntry, err error) error {
+	base := filepath.Join(root, dir)
+	walkRoot := base
+	if dir != "." {
+		walkRoot = base + string(filepath.Separator)
+	}
+	err := filepath.WalkDir(walkRoot, func(path string, d fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
 			return err

@@ -1766,3 +1766,623 @@ func MobileLicensesUnreadable() string { return In(i18n.Locale()).MobileLicenses
 func (msgs Messages) MobileLicensesUnreadable() string {
 	return Catalog.Format(msgs.locale, "mobileLicensesUnreadable", nil)
 }
+
+// SshConfigHint says "输入 SSH 配置中的主机名，或 用户@主机[:端口]。"
+// in the language the app shows.
+//
+// 添加远程设备页手动输入地址时的格式提示，也是地址格式不对时的错误。
+func SshConfigHint() string { return In(i18n.Locale()).SshConfigHint() }
+
+// SshConfigHint says "输入 SSH 配置中的主机名，或 用户@主机[:端口]。"
+// in the language of msgs.
+//
+// 添加远程设备页手动输入地址时的格式提示，也是地址格式不对时的错误。
+func (msgs Messages) SshConfigHint() string {
+	return Catalog.Format(msgs.locale, "sshConfigHint", nil)
+}
+
+// SshDirectHint says "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
+// in the language the app shows.
+//
+// 直连远程设备时地址格式不对的提示。
+func SshDirectHint() string { return In(i18n.Locale()).SshDirectHint() }
+
+// SshDirectHint says "地址写成 用户@主机，端口不是 22 的写成 用户@主机:端口"
+// in the language of msgs.
+//
+// 直连远程设备时地址格式不对的提示。
+func (msgs Messages) SshDirectHint() string {
+	return Catalog.Format(msgs.locale, "sshDirectHint", nil)
+}
+
+// SshProxyUnsupported says "暂不支持通过跳板机连接（{target}）"
+// in the language the app shows.
+//
+// SSH 配置里用了 ProxyJump 或 ProxyCommand 时的错误。
+func SshProxyUnsupported(target string) string { return In(i18n.Locale()).SshProxyUnsupported(target) }
+
+// SshProxyUnsupported says "暂不支持通过跳板机连接（{target}）"
+// in the language of msgs.
+//
+// SSH 配置里用了 ProxyJump 或 ProxyCommand 时的错误。
+func (msgs Messages) SshProxyUnsupported(target string) string {
+	return Catalog.Format(msgs.locale, "sshProxyUnsupported", map[string]any{"target": target})
+}
+
+// SshKeysUnreadable says "无法读取 SSH 密钥 {keys}（暂不支持有密码保护的密钥）"
+// in the language the app shows.
+//
+// OpenSSH
+// 配置指定的私钥文件都读不了或受密码保护时的错误。
+func SshKeysUnreadable(keys string) string { return In(i18n.Locale()).SshKeysUnreadable(keys) }
+
+// SshKeysUnreadable says "无法读取 SSH 密钥 {keys}（暂不支持有密码保护的密钥）"
+// in the language of msgs.
+//
+// OpenSSH
+// 配置指定的私钥文件都读不了或受密码保护时的错误。
+func (msgs Messages) SshKeysUnreadable(keys string) string {
+	return Catalog.Format(msgs.locale, "sshKeysUnreadable", map[string]any{"keys": keys})
+}
+
+// SshKeyNotFound says "找不到 SSH 密钥 {key}"
+// in the language the app shows.
+//
+// 设备指定的私钥文件不存在时的错误。
+func SshKeyNotFound(key string) string { return In(i18n.Locale()).SshKeyNotFound(key) }
+
+// SshKeyNotFound says "找不到 SSH 密钥 {key}"
+// in the language of msgs.
+//
+// 设备指定的私钥文件不存在时的错误。
+func (msgs Messages) SshKeyNotFound(key string) string {
+	return Catalog.Format(msgs.locale, "sshKeyNotFound", map[string]any{"key": key})
+}
+
+// SshNoKeyForTarget says "没有可用于 {target} 的 SSH 密钥，请选择一个"
+// in the language the app shows.
+//
+// OpenSSH
+// 配置里没找到可用于该目标的私钥文件时的错误。
+func SshNoKeyForTarget(target string) string { return In(i18n.Locale()).SshNoKeyForTarget(target) }
+
+// SshNoKeyForTarget says "没有可用于 {target} 的 SSH 密钥，请选择一个"
+// in the language of msgs.
+//
+// OpenSSH
+// 配置里没找到可用于该目标的私钥文件时的错误。
+func (msgs Messages) SshNoKeyForTarget(target string) string {
+	return Catalog.Format(msgs.locale, "sshNoKeyForTarget", map[string]any{"target": target})
+}
+
+// SshKeyRejected says "服务器拒绝了 SSH 密钥 {keys}"
+// in the language the app shows.
+//
+// OpenSSH 配置里提供的私钥被服务器拒绝时的错误。
+func SshKeyRejected(keys string) string { return In(i18n.Locale()).SshKeyRejected(keys) }
+
+// SshKeyRejected says "服务器拒绝了 SSH 密钥 {keys}"
+// in the language of msgs.
+//
+// OpenSSH 配置里提供的私钥被服务器拒绝时的错误。
+func (msgs Messages) SshKeyRejected(keys string) string {
+	return Catalog.Format(msgs.locale, "sshKeyRejected", map[string]any{"keys": keys})
+}
+
+// SshGivenKeyRejected says "服务器拒绝了给定的密钥"
+// in the language the app shows.
+//
+// 使用指定私钥直连时服务器拒绝该密钥的错误。
+func SshGivenKeyRejected() string { return In(i18n.Locale()).SshGivenKeyRejected() }
+
+// SshGivenKeyRejected says "服务器拒绝了给定的密钥"
+// in the language of msgs.
+//
+// 使用指定私钥直连时服务器拒绝该密钥的错误。
+func (msgs Messages) SshGivenKeyRejected() string {
+	return Catalog.Format(msgs.locale, "sshGivenKeyRejected", nil)
+}
+
+// SshConfigTimeout says "读取 SSH 配置超时"
+// in the language the app shows.
+//
+// 执行 ssh -G 读取 OpenSSH 配置超时时的错误。
+func SshConfigTimeout() string { return In(i18n.Locale()).SshConfigTimeout() }
+
+// SshConfigTimeout says "读取 SSH 配置超时"
+// in the language of msgs.
+//
+// 执行 ssh -G 读取 OpenSSH 配置超时时的错误。
+func (msgs Messages) SshConfigTimeout() string {
+	return Catalog.Format(msgs.locale, "sshConfigTimeout", nil)
+}
+
+// SshConfigInvalid says "SSH 配置有误：{detail}"
+// in the language the app shows.
+//
+// 执行 ssh -G 读取 OpenSSH 配置失败时的错误。
+func SshConfigInvalid(detail string) string { return In(i18n.Locale()).SshConfigInvalid(detail) }
+
+// SshConfigInvalid says "SSH 配置有误：{detail}"
+// in the language of msgs.
+//
+// 执行 ssh -G 读取 OpenSSH 配置失败时的错误。
+func (msgs Messages) SshConfigInvalid(detail string) string {
+	return Catalog.Format(msgs.locale, "sshConfigInvalid", map[string]any{"detail": detail})
+}
+
+// SshClientNotFound says "未找到 OpenSSH 客户端（{cmd}）：{detail}"
+// in the language the app shows.
+//
+// 本机未找到 OpenSSH 客户端可执行文件时的错误。
+func SshClientNotFound(cmd string, detail string) string {
+	return In(i18n.Locale()).SshClientNotFound(cmd, detail)
+}
+
+// SshClientNotFound says "未找到 OpenSSH 客户端（{cmd}）：{detail}"
+// in the language of msgs.
+//
+// 本机未找到 OpenSSH 客户端可执行文件时的错误。
+func (msgs Messages) SshClientNotFound(cmd string, detail string) string {
+	return Catalog.Format(msgs.locale, "sshClientNotFound", map[string]any{"cmd": cmd, "detail": detail})
+}
+
+// SshConfigMissingHostName says "SSH 配置中缺少 {target} 的 HostName"
+// in the language the app shows.
+//
+// 解析 ssh -G 输出时缺少 HostName 的错误。
+func SshConfigMissingHostName(target string) string {
+	return In(i18n.Locale()).SshConfigMissingHostName(target)
+}
+
+// SshConfigMissingHostName says "SSH 配置中缺少 {target} 的 HostName"
+// in the language of msgs.
+//
+// 解析 ssh -G 输出时缺少 HostName 的错误。
+func (msgs Messages) SshConfigMissingHostName(target string) string {
+	return Catalog.Format(msgs.locale, "sshConfigMissingHostName", map[string]any{"target": target})
+}
+
+// SshConfigMissingUser says "SSH 配置中缺少 {target} 的 User"
+// in the language the app shows.
+//
+// 解析 ssh -G 输出时缺少 User 的错误。
+func SshConfigMissingUser(target string) string {
+	return In(i18n.Locale()).SshConfigMissingUser(target)
+}
+
+// SshConfigMissingUser says "SSH 配置中缺少 {target} 的 User"
+// in the language of msgs.
+//
+// 解析 ssh -G 输出时缺少 User 的错误。
+func (msgs Messages) SshConfigMissingUser(target string) string {
+	return Catalog.Format(msgs.locale, "sshConfigMissingUser", map[string]any{"target": target})
+}
+
+// SshHostKeyUnknown says "known_hosts 中没有该主机的指纹记录"
+// in the language the app shows.
+//
+// 直连迁移探测时 known_hosts
+// 中找不到该主机指纹记录的错误。
+func SshHostKeyUnknown() string { return In(i18n.Locale()).SshHostKeyUnknown() }
+
+// SshHostKeyUnknown says "known_hosts 中没有该主机的指纹记录"
+// in the language of msgs.
+//
+// 直连迁移探测时 known_hosts
+// 中找不到该主机指纹记录的错误。
+func (msgs Messages) SshHostKeyUnknown() string {
+	return Catalog.Format(msgs.locale, "sshHostKeyUnknown", nil)
+}
+
+// SshHostKeyMismatch says "主机指纹与 known_hosts 记录不匹配"
+// in the language the app shows.
+//
+// 直连迁移探测时主机指纹与 known_hosts 不一致的错误。
+func SshHostKeyMismatch() string { return In(i18n.Locale()).SshHostKeyMismatch() }
+
+// SshHostKeyMismatch says "主机指纹与 known_hosts 记录不匹配"
+// in the language of msgs.
+//
+// 直连迁移探测时主机指纹与 known_hosts 不一致的错误。
+func (msgs Messages) SshHostKeyMismatch() string {
+	return Catalog.Format(msgs.locale, "sshHostKeyMismatch", nil)
+}
+
+// SshHostKeyChanged says "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）"
+// in the language the app shows.
+//
+// 连接已添加的直连设备时对方主机指纹变更的错误。
+func SshHostKeyChanged() string { return In(i18n.Locale()).SshHostKeyChanged() }
+
+// SshHostKeyChanged says "主机指纹和加设备时记下的不一样（设备重装过，或者连到了别的机器上）"
+// in the language of msgs.
+//
+// 连接已添加的直连设备时对方主机指纹变更的错误。
+func (msgs Messages) SshHostKeyChanged() string {
+	return Catalog.Format(msgs.locale, "sshHostKeyChanged", nil)
+}
+
+// SshInvalidAcceptHostKey says "确认信任的主机指纹格式有误"
+// in the language the app shows.
+//
+// 直连探测传入的确认信任主机公钥格式不合法时的错误。
+func SshInvalidAcceptHostKey() string { return In(i18n.Locale()).SshInvalidAcceptHostKey() }
+
+// SshInvalidAcceptHostKey says "确认信任的主机指纹格式有误"
+// in the language of msgs.
+//
+// 直连探测传入的确认信任主机公钥格式不合法时的错误。
+func (msgs Messages) SshInvalidAcceptHostKey() string {
+	return Catalog.Format(msgs.locale, "sshInvalidAcceptHostKey", nil)
+}
+
+// SshNoDirectKeys says "没有可用于直连的 SSH 私钥"
+// in the language the app shows.
+//
+// 直连探测时没有任何可用候选私钥的错误。
+func SshNoDirectKeys() string { return In(i18n.Locale()).SshNoDirectKeys() }
+
+// SshNoDirectKeys says "没有可用于直连的 SSH 私钥"
+// in the language of msgs.
+//
+// 直连探测时没有任何可用候选私钥的错误。
+func (msgs Messages) SshNoDirectKeys() string {
+	return Catalog.Format(msgs.locale, "sshNoDirectKeys", nil)
+}
+
+// SshCandidateKeysRejected says "服务器拒绝了候选私钥"
+// in the language the app shows.
+//
+// 直连探测时所有候选私钥都被服务器拒绝的错误。
+func SshCandidateKeysRejected() string { return In(i18n.Locale()).SshCandidateKeysRejected() }
+
+// SshCandidateKeysRejected says "服务器拒绝了候选私钥"
+// in the language of msgs.
+//
+// 直连探测时所有候选私钥都被服务器拒绝的错误。
+func (msgs Messages) SshCandidateKeysRejected() string {
+	return Catalog.Format(msgs.locale, "sshCandidateKeysRejected", nil)
+}
+
+// SshViaDebianOnly says "「{device}」要经手机的 Debian 连，电脑上连不了"
+// in the language the app shows.
+//
+// 桌面端尝试直连只能经手机 Debian
+// 连接的设备时的错误。
+func SshViaDebianOnly(device string) string { return In(i18n.Locale()).SshViaDebianOnly(device) }
+
+// SshViaDebianOnly says "「{device}」要经手机的 Debian 连，电脑上连不了"
+// in the language of msgs.
+//
+// 桌面端尝试直连只能经手机 Debian
+// 连接的设备时的错误。
+func (msgs Messages) SshViaDebianOnly(device string) string {
+	return Catalog.Format(msgs.locale, "sshViaDebianOnly", map[string]any{"device": device})
+}
+
+// SshMissingHostKey says "「{device}」没有记下主机指纹"
+// in the language the app shows.
+//
+// 直连设备缺少已保存主机指纹时的错误。
+func SshMissingHostKey(device string) string { return In(i18n.Locale()).SshMissingHostKey(device) }
+
+// SshMissingHostKey says "「{device}」没有记下主机指纹"
+// in the language of msgs.
+//
+// 直连设备缺少已保存主机指纹时的错误。
+func (msgs Messages) SshMissingHostKey(device string) string {
+	return Catalog.Format(msgs.locale, "sshMissingHostKey", map[string]any{"device": device})
+}
+
+// SshCorruptHostKey says "记下的主机指纹坏了"
+// in the language the app shows.
+//
+// 探测设备时已保存的预期主机公钥格式损坏的错误。
+func SshCorruptHostKey() string { return In(i18n.Locale()).SshCorruptHostKey() }
+
+// SshCorruptHostKey says "记下的主机指纹坏了"
+// in the language of msgs.
+//
+// 探测设备时已保存的预期主机公钥格式损坏的错误。
+func (msgs Messages) SshCorruptHostKey() string {
+	return Catalog.Format(msgs.locale, "sshCorruptHostKey", nil)
+}
+
+// SshDisconnected says "连接已断开"
+// in the language the app shows.
+//
+// SSH 连接已断开，无法打开新通道时的错误。
+func SshDisconnected() string { return In(i18n.Locale()).SshDisconnected() }
+
+// SshDisconnected says "连接已断开"
+// in the language of msgs.
+//
+// SSH 连接已断开，无法打开新通道时的错误。
+func (msgs Messages) SshDisconnected() string {
+	return Catalog.Format(msgs.locale, "sshDisconnected", nil)
+}
+
+// SshPassphraseRequired says "私钥受密码保护，请输入密码"
+// in the language the app shows.
+//
+// 解析或探测受密码保护的私钥但未提供密码时的提示。
+func SshPassphraseRequired() string { return In(i18n.Locale()).SshPassphraseRequired() }
+
+// SshPassphraseRequired says "私钥受密码保护，请输入密码"
+// in the language of msgs.
+//
+// 解析或探测受密码保护的私钥但未提供密码时的提示。
+func (msgs Messages) SshPassphraseRequired() string {
+	return Catalog.Format(msgs.locale, "sshPassphraseRequired", nil)
+}
+
+// SshHostNotFound says "找不到这台设备（地址解析失败）"
+// in the language the app shows.
+//
+// 直连 SSH 域名解析失败时的错误。
+func SshHostNotFound() string { return In(i18n.Locale()).SshHostNotFound() }
+
+// SshHostNotFound says "找不到这台设备（地址解析失败）"
+// in the language of msgs.
+//
+// 直连 SSH 域名解析失败时的错误。
+func (msgs Messages) SshHostNotFound() string {
+	return Catalog.Format(msgs.locale, "sshHostNotFound", nil)
+}
+
+// SshUnreachable says "网络不通"
+// in the language the app shows.
+//
+// 直连 SSH 路由不可达或无网络时的错误。
+func SshUnreachable() string { return In(i18n.Locale()).SshUnreachable() }
+
+// SshUnreachable says "网络不通"
+// in the language of msgs.
+//
+// 直连 SSH 路由不可达或无网络时的错误。
+func (msgs Messages) SshUnreachable() string {
+	return Catalog.Format(msgs.locale, "sshUnreachable", nil)
+}
+
+// SshTimeout says "连接超时"
+// in the language the app shows.
+//
+// 直连 SSH 建立连接或握手超时时的错误。
+func SshTimeout() string { return In(i18n.Locale()).SshTimeout() }
+
+// SshTimeout says "连接超时"
+// in the language of msgs.
+//
+// 直连 SSH 建立连接或握手超时时的错误。
+func (msgs Messages) SshTimeout() string {
+	return Catalog.Format(msgs.locale, "sshTimeout", nil)
+}
+
+// SshRefused says "对方拒绝连接（端口上没有 SSH 服务）"
+// in the language the app shows.
+//
+// 直连 SSH 目标端口拒绝连接时的错误。
+func SshRefused() string { return In(i18n.Locale()).SshRefused() }
+
+// SshRefused says "对方拒绝连接（端口上没有 SSH 服务）"
+// in the language of msgs.
+//
+// 直连 SSH 目标端口拒绝连接时的错误。
+func (msgs Messages) SshRefused() string {
+	return Catalog.Format(msgs.locale, "sshRefused", nil)
+}
+
+// SshNoCommonAlgorithm says "无法与服务器协商加密算法：{detail}"
+// in the language the app shows.
+//
+// 直连 SSH 握手时算法协商失败的错误。
+func SshNoCommonAlgorithm(detail string) string {
+	return In(i18n.Locale()).SshNoCommonAlgorithm(detail)
+}
+
+// SshNoCommonAlgorithm says "无法与服务器协商加密算法：{detail}"
+// in the language of msgs.
+//
+// 直连 SSH 握手时算法协商失败的错误。
+func (msgs Messages) SshNoCommonAlgorithm(detail string) string {
+	return Catalog.Format(msgs.locale, "sshNoCommonAlgorithm", map[string]any{"detail": detail})
+}
+
+// SshConnectionReset says "对方断开了连接"
+// in the language the app shows.
+//
+// 直连 SSH
+// 握手或通信期间被对方重置或断开连接的错误。
+func SshConnectionReset() string { return In(i18n.Locale()).SshConnectionReset() }
+
+// SshConnectionReset says "对方断开了连接"
+// in the language of msgs.
+//
+// 直连 SSH
+// 握手或通信期间被对方重置或断开连接的错误。
+func (msgs Messages) SshConnectionReset() string {
+	return Catalog.Format(msgs.locale, "sshConnectionReset", nil)
+}
+
+// SshDeviceNameTooLong says "名字太长了"
+// in the language the app shows.
+//
+// 设备改名时超过 40 个 UTF-16 字符上限的提示。
+func SshDeviceNameTooLong() string { return In(i18n.Locale()).SshDeviceNameTooLong() }
+
+// SshDeviceNameTooLong says "名字太长了"
+// in the language of msgs.
+//
+// 设备改名时超过 40 个 UTF-16 字符上限的提示。
+func (msgs Messages) SshDeviceNameTooLong() string {
+	return Catalog.Format(msgs.locale, "sshDeviceNameTooLong", nil)
+}
+
+// SshDeviceNameTaken says "已经有叫「{name}」的设备了"
+// in the language the app shows.
+//
+// 设备改名时与已有设备重名的提示。
+func SshDeviceNameTaken(name string) string { return In(i18n.Locale()).SshDeviceNameTaken(name) }
+
+// SshDeviceNameTaken says "已经有叫「{name}」的设备了"
+// in the language of msgs.
+//
+// 设备改名时与已有设备重名的提示。
+func (msgs Messages) SshDeviceNameTaken(name string) string {
+	return Catalog.Format(msgs.locale, "sshDeviceNameTaken", map[string]any{"name": name})
+}
+
+// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
+// in the language the app shows.
+//
+// Android 端导入的私钥文件缺失或无法解密时的提示。
+func SshImportedKeyInvalid() string { return In(i18n.Locale()).SshImportedKeyInvalid() }
+
+// SshImportedKeyInvalid says "导入的密钥已失效，请重新导入"
+// in the language of msgs.
+//
+// Android 端导入的私钥文件缺失或无法解密时的提示。
+func (msgs Messages) SshImportedKeyInvalid() string {
+	return Catalog.Format(msgs.locale, "sshImportedKeyInvalid", nil)
+}
+
+// SshKeyUnreadable says "无法读取私钥（格式不对或密码有误）"
+// in the language the app shows.
+//
+// Android
+// 端导入私钥解析失败（格式不对或密码错误）时的提示。
+func SshKeyUnreadable() string { return In(i18n.Locale()).SshKeyUnreadable() }
+
+// SshKeyUnreadable says "无法读取私钥（格式不对或密码有误）"
+// in the language of msgs.
+//
+// Android
+// 端导入私钥解析失败（格式不对或密码错误）时的提示。
+func (msgs Messages) SshKeyUnreadable() string {
+	return Catalog.Format(msgs.locale, "sshKeyUnreadable", nil)
+}
+
+// HostLocalNotConfigured says "本机 Debian 环境未配置"
+// in the language the app shows.
+//
+// 尚未配置手机本机 Debian 环境时访问本机或经 Debian
+// 探测时的错误。
+func HostLocalNotConfigured() string { return In(i18n.Locale()).HostLocalNotConfigured() }
+
+// HostLocalNotConfigured says "本机 Debian 环境未配置"
+// in the language of msgs.
+//
+// 尚未配置手机本机 Debian 环境时访问本机或经 Debian
+// 探测时的错误。
+func (msgs Messages) HostLocalNotConfigured() string {
+	return Catalog.Format(msgs.locale, "hostLocalNotConfigured", nil)
+}
+
+// HostBundledProgramMissing says "未内置 {program}：{error}"
+// in the language the app shows.
+//
+// 加载内置程序（zeta-helper、claude-switch）失败时的错误。
+func HostBundledProgramMissing(program string, error string) string {
+	return In(i18n.Locale()).HostBundledProgramMissing(program, error)
+}
+
+// HostBundledProgramMissing says "未内置 {program}：{error}"
+// in the language of msgs.
+//
+// 加载内置程序（zeta-helper、claude-switch）失败时的错误。
+func (msgs Messages) HostBundledProgramMissing(program string, error string) string {
+	return Catalog.Format(msgs.locale, "hostBundledProgramMissing", map[string]any{"program": program, "error": error})
+}
+
+// AndroidBridgeDisconnected says "应用已经断开"
+// in the language the app shows.
+//
+// Android
+// 端中枢子进程向应用发起反向回调时应用连接已断开的错误。
+func AndroidBridgeDisconnected() string { return In(i18n.Locale()).AndroidBridgeDisconnected() }
+
+// AndroidBridgeDisconnected says "应用已经断开"
+// in the language of msgs.
+//
+// Android
+// 端中枢子进程向应用发起反向回调时应用连接已断开的错误。
+func (msgs Messages) AndroidBridgeDisconnected() string {
+	return Catalog.Format(msgs.locale, "androidBridgeDisconnected", nil)
+}
+
+// AndroidBridgeNoResponse says "应用没有回应"
+// in the language the app shows.
+//
+// Android 端中枢子进程向应用发起反向回调超时的错误。
+func AndroidBridgeNoResponse() string { return In(i18n.Locale()).AndroidBridgeNoResponse() }
+
+// AndroidBridgeNoResponse says "应用没有回应"
+// in the language of msgs.
+//
+// Android 端中枢子进程向应用发起反向回调超时的错误。
+func (msgs Messages) AndroidBridgeNoResponse() string {
+	return Catalog.Format(msgs.locale, "androidBridgeNoResponse", nil)
+}
+
+// AndroidZetaKeyUnavailable says "无法获取 Zeta 的密钥：{error}"
+// in the language the app shows.
+//
+// Android 端直连时获取 Zeta 自带 Keystore 密钥失败的错误。
+func AndroidZetaKeyUnavailable(error string) string {
+	return In(i18n.Locale()).AndroidZetaKeyUnavailable(error)
+}
+
+// AndroidZetaKeyUnavailable says "无法获取 Zeta 的密钥：{error}"
+// in the language of msgs.
+//
+// Android 端直连时获取 Zeta 自带 Keystore 密钥失败的错误。
+func (msgs Messages) AndroidZetaKeyUnavailable(error string) string {
+	return Catalog.Format(msgs.locale, "androidZetaKeyUnavailable", map[string]any{"error": error})
+}
+
+// AndroidImportedKeyRejected says "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+// in the language the app shows.
+//
+// Android
+// 端使用指定的导入私钥直连被服务器拒绝时的错误。
+func AndroidImportedKeyRejected() string { return In(i18n.Locale()).AndroidImportedKeyRejected() }
+
+// AndroidImportedKeyRejected says "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+// in the language of msgs.
+//
+// Android
+// 端使用指定的导入私钥直连被服务器拒绝时的错误。
+func (msgs Messages) AndroidImportedKeyRejected() string {
+	return Catalog.Format(msgs.locale, "androidImportedKeyRejected", nil)
+}
+
+// AndroidZetaKeyRejected says "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
+// in the language the app shows.
+//
+// Android 端使用 Zeta
+// 自带密钥直连被服务器拒绝时的错误。
+func AndroidZetaKeyRejected() string { return In(i18n.Locale()).AndroidZetaKeyRejected() }
+
+// AndroidZetaKeyRejected says "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
+// in the language of msgs.
+//
+// Android 端使用 Zeta
+// 自带密钥直连被服务器拒绝时的错误。
+func (msgs Messages) AndroidZetaKeyRejected() string {
+	return Catalog.Format(msgs.locale, "androidZetaKeyRejected", nil)
+}
+
+// AndroidSshNotReady says "SSH 连接层未就绪"
+// in the language the app shows.
+//
+// Android 端直连候选探测时 SSH 连接池尚未初始化的错误。
+func AndroidSshNotReady() string { return In(i18n.Locale()).AndroidSshNotReady() }
+
+// AndroidSshNotReady says "SSH 连接层未就绪"
+// in the language of msgs.
+//
+// Android 端直连候选探测时 SSH 连接池尚未初始化的错误。
+func (msgs Messages) AndroidSshNotReady() string {
+	return Catalog.Format(msgs.locale, "androidSshNotReady", nil)
+}

@@ -16,31 +16,60 @@ var (
 	refused     = regexp.MustCompile(`(?i)refused`)
 )
 
-// Describe 把连接时的出错翻成一句给人看的话。系统给的说明文字随系统和语言变，先看错误的类型，再看说明里的关键词。
-func Describe(err error) string {
+// UserFacingError 表示已经按界面语言写好给用户看的错误，Classify/Describe 原样保留其文案，不再按底层网络关键词重判。
+type UserFacingError interface {
+	error
+	UserFacing()
+}
+
+// Classify 把底层网络或 SSH 错误归类为结构化的 *Error；已是面向用户的错误（Problem、UserFacingError、*Error、
+// *HostKeyChangedError）时原样返回。
+func Classify(err error) error {
+	if err == nil {
+		return nil
+	}
 	var problem Problem
+	var userFacing UserFacingError
+	var sshErr *Error
 	var changed *HostKeyChangedError
 	var dns *net.DNSError
 	text := err.Error()
 	switch {
-	case errors.As(err, &problem):
-		return string(problem)
+	case errors.As(err, &problem), errors.As(err, &userFacing), errors.As(err, &sshErr), errors.As(err, &changed):
+		return err
 	case errors.Is(err, ErrPassphraseMissing):
-		return "私钥受密码保护，请输入密码"
-	case errors.As(err, &changed):
-		return changed.Error()
+		return &Error{Code: CodePassphraseRequired}
 	case errors.As(err, &dns):
-		return "找不到这台设备（地址解析失败）"
+		return &Error{Code: CodeHostNotFound}
 	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH), unreachable.MatchString(text):
-		return "网络不通"
+		return &Error{Code: CodeUnreachable}
 	case errors.Is(err, os.ErrDeadlineExceeded), timedOut.MatchString(text):
-		return "连接超时"
+		return &Error{Code: CodeTimeout}
 	case errors.Is(err, syscall.ECONNREFUSED), refused.MatchString(text):
-		return "对方拒绝连接（端口上没有 SSH 服务）"
+		return &Error{Code: CodeRefused}
 	case strings.Contains(text, "no common algorithm"):
-		return "无法与服务器协商加密算法：" + clip(text, 160)
+		return &Error{Code: CodeNoCommonAlgorithm, Detail: clip(text, 160)}
 	case errors.Is(err, io.EOF), strings.Contains(text, "connection reset"):
-		return "对方断开了连接"
+		return &Error{Code: CodeConnectionReset}
 	}
-	return clip(text, 200)
+	return err
+}
+
+// Describe 把连接时的出错翻成一句按当前界面语言给人看的话。系统给的说明文字随系统和语言变，先看错误的类型，再看说明里的关键词。
+func Describe(err error) string {
+	if err == nil {
+		return ""
+	}
+	classified := Classify(err)
+	var problem Problem
+	var userFacing UserFacingError
+	var sshErr *Error
+	var changed *HostKeyChangedError
+	switch {
+	case errors.As(classified, &problem):
+		return string(problem)
+	case errors.As(classified, &userFacing), errors.As(classified, &sshErr), errors.As(classified, &changed):
+		return classified.Error()
+	}
+	return clip(classified.Error(), 200)
 }

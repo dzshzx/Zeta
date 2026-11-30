@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/mobile"
 	"golang.org/x/crypto/ssh"
 )
@@ -44,7 +45,7 @@ func (s *server) call(ctx context.Context, msg callMsg) (answer, error) {
 	msg.ID, msg.Type = s.nextID, "call"
 	if s.calls == nil {
 		s.mu.Unlock()
-		return answer{}, errors.New("应用已经断开")
+		return answer{}, locales.Err(locales.AndroidBridgeDisconnected)
 	}
 	s.calls[msg.ID] = reply
 	s.mu.Unlock()
@@ -63,14 +64,14 @@ func (s *server) call(ctx context.Context, msg callMsg) (answer, error) {
 	select {
 	case a, ok := <-reply:
 		if !ok {
-			return answer{}, errors.New("应用已经断开")
+			return answer{}, locales.Err(locales.AndroidBridgeDisconnected)
 		}
 		if a.err != "" {
 			return a, errors.New(a.err)
 		}
 		return a, nil
 	case <-timer.C:
-		return answer{}, errors.New("应用没有回应")
+		return answer{}, locales.Err(locales.AndroidBridgeNoResponse)
 	case <-ctx.Done():
 		return answer{}, ctx.Err()
 	}
@@ -144,11 +145,11 @@ func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
 	s.mu.Unlock()
 	a, err := s.call(context.Background(), callMsg{Method: callImportedKey, Key: keyID})
 	if err != nil || len(a.data) == 0 {
-		return nil, sshlink.Problem(sshlink.ImportedKeyInvalid)
+		return nil, locales.Err(locales.SshImportedKeyInvalid)
 	}
 	signer, _, err := sshlink.ParseKey(string(a.data), "")
 	if err != nil {
-		return nil, sshlink.Problem(sshlink.ImportedKeyInvalid)
+		return nil, locales.Err(locales.SshImportedKeyInvalid)
 	}
 	s.mu.Lock()
 	s.imported[keyID] = signer
@@ -176,18 +177,18 @@ type appAuth struct{ s *server }
 func (a appAuth) Resolve(target, key string) (sshlink.Route, error) {
 	t, ok := sshlink.ParseTarget(target)
 	if !ok {
-		return sshlink.Route{}, sshlink.Problem(sshlink.DirectHint)
+		return sshlink.Route{}, &sshlink.Error{Code: sshlink.CodeBadDirectTarget}
 	}
 	if key == sshlink.KeyZeta {
 		signer, err := a.s.signer()
 		if err != nil {
-			return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + err.Error())
+			return sshlink.Route{}, locales.Wrap(err, locales.AndroidZetaKeyUnavailable)
 		}
 		return sshlink.Route{
 			Target:    t,
 			Signers:   []ssh.Signer{signer},
 			SignerIDs: []string{sshlink.KeyZeta},
-			Keys:      "Zeta 的密钥",
+			Keys:      sshlink.KeyZeta,
 		}, nil
 	}
 	if key != "" {
@@ -236,22 +237,22 @@ func (a appAuth) resolveAuto(t sshlink.Target) (sshlink.Route, error) {
 	}
 	if len(signers) == 0 {
 		if invalidCount > 0 {
-			return sshlink.Route{}, sshlink.Problem(sshlink.ImportedKeyInvalid)
+			return sshlink.Route{}, locales.Err(locales.SshImportedKeyInvalid)
 		}
-		return sshlink.Route{}, sshlink.Problem("取不到 Zeta 的密钥：" + ownErr.Error())
+		return sshlink.Route{}, locales.Wrap(ownErr, locales.AndroidZetaKeyUnavailable)
 	}
-	label := "Zeta 的密钥"
+	label := sshlink.KeyZeta
 	if len(ids) > 1 || ids[0] != sshlink.KeyZeta {
-		label = "导入的密钥或 Zeta 的密钥"
+		label = "auto"
 	}
 	return sshlink.Route{Target: t, Signers: signers, SignerIDs: ids, Keys: label}, nil
 }
 
-func (a appAuth) Rejected(route sshlink.Route) string {
+func (a appAuth) Rejected(route sshlink.Route) error {
 	if len(route.SignerIDs) == 1 && route.SignerIDs[0] != sshlink.KeyZeta {
-		return "对方不认指定的导入密钥：请确认对应公钥已加入该设备的 ~/.ssh/authorized_keys"
+		return locales.Err(locales.AndroidImportedKeyRejected)
 	}
-	return "对方不认 Zeta 的公钥：把它加进那台设备的 ~/.ssh/authorized_keys"
+	return locales.Err(locales.AndroidZetaKeyRejected)
 }
 
 func (s *server) dial(ctx context.Context, addr string) (net.Conn, error) {
@@ -265,7 +266,7 @@ func (s *server) dial(ctx context.Context, addr string) (net.Conn, error) {
 	}
 	a, err := s.call(ctx, callMsg{Method: callResolve, Host: hostName})
 	if err == nil && len(a.addrs) == 0 {
-		err = errors.New("没有地址")
+		err = errors.New("no addresses returned")
 	}
 	if err != nil {
 		if ctx.Err() != nil {

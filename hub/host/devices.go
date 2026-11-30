@@ -11,6 +11,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -144,7 +145,7 @@ func (d *Devices) requireLocal() (*hostlink.DebianEnv, error) {
 	if local := d.LocalEnv(); local != nil {
 		return local, nil
 	}
-	return nil, sshlink.Problem("本机 Debian 环境未配置")
+	return nil, locales.Err(locales.HostLocalNotConfigured)
 }
 
 func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
@@ -158,7 +159,8 @@ func (d *Devices) shell(h sshlink.Host) (hostlink.Shell, error) {
 	if h.Via == sshlink.ViaDebian {
 		local := d.LocalEnv()
 		if local == nil {
-			return hostlink.Shell{}, sshlink.Problem("「" + h.Name() + "」需要本机 Debian 环境")
+			name := h.Name()
+			return hostlink.Shell{}, locales.Err(func() string { return locales.HubHostNeedsDebian(name) })
 		}
 		d.trackDebianTarget(h.ID, h.Target)
 		return hostlink.NewDebianSSHShell(local, h, LinuxName, d.timeZone()), nil

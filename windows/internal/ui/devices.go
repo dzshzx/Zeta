@@ -77,7 +77,7 @@ func (a *App) addSection(c *ui.Context) {
 			a.addHost(t)
 		}
 	}
-	widget.Group(c, locales.DevicesManual(), sshlink.ConfigHint, func(l *widget.List) {
+	widget.Group(c, locales.DevicesManual(), sshlink.ConfigHint(), func(l *widget.List) {
 		l.Custom(func() {
 			widget.Input(c.Key("draft"), &a.add.draft).Placeholder(locales.DevicesAddressPlaceholder()).Label(locales.DevicesAddress()).Grow(1).OnSubmit(submit)
 			label := locales.CommonAdd()

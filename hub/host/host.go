@@ -4,11 +4,10 @@
 package host
 
 import (
-	"fmt"
-
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/assets"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 // LinuxName 是 Zeta 在那边的目录名（ZETA_NAME）：正式版是 zeta，和手机正式版是同一个包；别的构建（测试版、go run、测试）是
@@ -28,7 +27,7 @@ func LoadProgram(name string) (*hostlink.Program, error) {
 	for _, arch := range hostlink.Arches {
 		data, err := assets.Read(name + "/linux-" + arch)
 		if err != nil {
-			return nil, fmt.Errorf("桌面版里没有 %s：%w", name, err)
+			return nil, locales.Wrap(err, func(e string) string { return locales.HostBundledProgramMissing(name, e) })
 		}
 		binaries[arch] = data
 	}

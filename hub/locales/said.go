@@ -44,6 +44,9 @@ type saying struct {
 func (s *saying) Error() string { return s.say() }
 func (s *saying) Unwrap() error { return s.err }
 
+// UserFacing 标记这是已按界面语言写好给用户看的错误，sshlink.Describe 原样保留其文案。
+func (*saying) UserFacing() {}
+
 // Now 是存下来的一句话 say 按界面现在的语言怎么说；say 为 nil 时是空。
 func Now(say func() string) string {
 	if say == nil {

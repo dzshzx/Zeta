@@ -102,12 +102,13 @@ func TestChangedHostKeyIsRefused(t *testing.T) {
 	other, _, _ := device(t)
 	h.HostKey = EncodeHostKey(other.HostKey.PublicKey())
 	links := NewLinks(auth, time.Minute)
-	if _, err := links.Start(h, "true"); err == nil || !strings.Contains(err.Error(), "主机指纹和加设备时记下的不一样") {
+	var changed *HostKeyChangedError
+	if _, err := links.Start(h, "true"); !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("start: %v", err)
 	}
 	// 重新检查时看得到对方现在的公钥，等用户决定认不认
 	_, _, err := links.Probe(h.Target, "", h.HostKey, "true", 10*time.Second)
-	var changed *HostKeyChangedError
+	changed = nil
 	if !errors.As(err, &changed) || len(changed.Seen) == 0 {
 		t.Errorf("probe: %v", err)
 	}
@@ -140,16 +141,19 @@ func TestConnectionProblemsAreDescribed(t *testing.T) {
 	port := listener.Addr().(*net.TCPAddr).Port
 	_ = listener.Close()
 	h.Target = "zeta@127.0.0.1:" + strconv.Itoa(port)
-	if _, err := NewLinks(auth, time.Minute).Start(h, "true"); err == nil || err.Error() != "对方拒绝连接（端口上没有 SSH 服务）" {
+	var sshErr *Error
+	if _, err := NewLinks(auth, time.Minute).Start(h, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeRefused {
 		t.Errorf("refused: %v", err)
 	}
 	stranger := KeyAuth{Signer: sshtest.NewKey(t)}
 	_, _, h2 := device(t)
-	if _, err := NewLinks(stranger, time.Minute).Start(h2, "true"); err == nil || err.Error() != "服务器拒绝了给定的密钥" {
+	sshErr = nil
+	if _, err := NewLinks(stranger, time.Minute).Start(h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeGivenKeyRejected {
 		t.Errorf("rejected: %v", err)
 	}
 	h2.Via = ViaDebian
-	if _, err := NewLinks(auth, time.Minute).Start(h2, "true"); err == nil || !strings.Contains(err.Error(), "手机的 Debian") {
+	sshErr = nil
+	if _, err := NewLinks(auth, time.Minute).Start(h2, "true"); !errors.As(err, &sshErr) || sshErr.Code != CodeViaDebianOnly {
 		t.Errorf("debian: %v", err)
 	}
 }

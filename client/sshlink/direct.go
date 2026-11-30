@@ -55,13 +55,11 @@ type CandidateProbeResult struct {
 	Result              Result
 }
 
-type untrustedHostKeyError struct{ status string }
-
-func (e *untrustedHostKeyError) Error() string {
-	if e.status == TrustUnknown {
-		return "known_hosts 中没有该主机的指纹记录"
+func untrustedHostKeyError(status string) *Error {
+	if status == TrustUnknown {
+		return &Error{Code: CodeHostKeyUnknown}
 	}
-	return "主机指纹与 known_hosts 记录不匹配"
+	return &Error{Code: CodeHostKeyMismatch}
 }
 
 // ProbeWithCandidates 使用仅驻留内存的候选私钥做一次直连探测，并严格对照 TrustedHostKeys / AcceptHostKey 核对主机公钥：
@@ -69,7 +67,7 @@ func (e *untrustedHostKeyError) Error() string {
 func (l *Links) ProbeWithCandidates(opts CandidateProbeOptions) (CandidateProbeResult, error) {
 	target, ok := ParseTarget(opts.Target)
 	if !ok {
-		return CandidateProbeResult{}, Problem(DirectHint)
+		return CandidateProbeResult{}, &Error{Code: CodeBadDirectTarget}
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -80,14 +78,14 @@ func (l *Links) ProbeWithCandidates(opts CandidateProbeOptions) (CandidateProbeR
 	if opts.AcceptHostKey != "" {
 		k := ParseHostKey(opts.AcceptHostKey)
 		if k == nil {
-			return CandidateProbeResult{}, Problem("确认信任的主机指纹格式有误")
+			return CandidateProbeResult{}, &Error{Code: CodeInvalidAcceptHostKey}
 		}
 		acceptBlob = k.Marshal()
 	}
 
 	resolved, firstLocked := prepareCandidates(opts.Candidates)
 	if len(resolved) == 0 && firstLocked == nil {
-		return CandidateProbeResult{}, Problem("没有可用于直连的 SSH 私钥")
+		return CandidateProbeResult{}, &Error{Code: CodeNoDirectKeys}
 	}
 	signers := make([]ssh.Signer, len(resolved))
 	for i, c := range resolved {
@@ -103,22 +101,25 @@ func (l *Links) ProbeWithCandidates(opts CandidateProbeOptions) (CandidateProbeR
 		hostKey: func(_ string, _ net.Addr, key ssh.PublicKey) error {
 			out.HostKey = EncodeHostKey(key)
 			if status := trustOf(key.Marshal(), trusted, acceptBlob); status != TrustOK {
-				return &untrustedHostKeyError{status: status}
+				return untrustedHostKeyError(status)
 			}
 			return nil
 		},
 	})
-	var untrusted *untrustedHostKeyError
+	var sshErr *Error
 	switch {
-	case errors.As(err, &untrusted):
-		out.TrustStatus = untrusted.status
-		return out, untrusted
+	case errors.As(err, &sshErr) && sshErr.Code == CodeHostKeyUnknown:
+		out.TrustStatus = TrustUnknown
+		return out, sshErr
+	case errors.As(err, &sshErr) && sshErr.Code == CodeHostKeyMismatch:
+		out.TrustStatus = TrustMismatch
+		return out, sshErr
 	case errors.Is(err, errAuthRejected) && firstLocked != nil:
 		out.NeedsPassphraseID = firstLocked.ID
 		out.NeedsPassphraseName = firstLocked.Name
 		return out, ErrPassphraseMissing
 	case errors.Is(err, errAuthRejected):
-		return out, Problem("服务器拒绝了候选私钥")
+		return out, &Error{Code: CodeCandidateKeysRejected}
 	case err != nil:
 		return out, err
 	}

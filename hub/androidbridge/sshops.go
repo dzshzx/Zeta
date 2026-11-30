@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 type candidateSpec struct {
@@ -76,7 +77,7 @@ func (s *server) handleParseKey(r request) {
 		reply.NeedsPassphrase = true
 		reply.Problem = sshlink.Describe(err)
 	case err != nil:
-		reply.Problem = "无法读取私钥（格式不对或密码有误）"
+		reply.Problem = locales.SshKeyUnreadable()
 	default:
 		reply.PEM = pemText
 		reply.PublicKey, reply.Fingerprint, reply.Algorithm = sshlink.PublicKeyInfo(signer.PublicKey())
@@ -118,7 +119,7 @@ func (s *server) handleProbeCandidates(r request) {
 	candidates := s.collectCandidates(r)
 	links := s.currentLinks()
 	if links == nil {
-		_ = s.send(probeCandidatesReply{Type: "reply", ID: r.ID, Problem: "SSH 链接层未就绪"})
+		_ = s.send(probeCandidatesReply{Type: "reply", ID: r.ID, Problem: locales.AndroidSshNotReady()})
 		return
 	}
 	res, err := links.ProbeWithCandidates(sshlink.CandidateProbeOptions{
