@@ -590,13 +590,15 @@ func TestQueueSlowConfigOptionDoesNotBlockTurnOrInterrupt(t *testing.T) {
 		t.Fatalf("慢配置 RPC 期间确认未自动批准：%s", string(autoReply.Result))
 	}
 
-	// 提问类确认弹出后，interrupt 立即取消并下发 session/cancel，不被慢配置 RPC 挡住
+	// 提问类确认弹出后，interrupt 立即取消并下发单向 session/cancel 通知，不被慢配置 RPC 挡住
 	h.sendACP(permRequestMsg(5002, testQueueSID, "tc-ask", "AskUserQuestion"))
 	h.waitOut("提问弹出", func(ev map[string]any) bool { return ev["type"] == "control_request" })
 	h.sendStdin(map[string]any{"type": "control_request", "request_id": "int-1", "request": map[string]any{"subtype": "interrupt"}})
 	h.waitOut("取消确认通知", func(ev map[string]any) bool { return ev["type"] == "control_cancel_request" })
 	cancelReq := h.waitACP("session/cancel", func(m rpcMsg) bool { return m.Method == "session/cancel" })
-	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": cancelReq.ID, "result": map[string]any{}})
+	if len(cancelReq.ID) != 0 {
+		t.Fatalf("session/cancel 必须是无 id 的单向通知，实际 id=%s", string(cancelReq.ID))
+	}
 	h.waitControlReply("int-1")
 
 	// 放行慢配置 RPC 与本轮 prompt，均正常收尾

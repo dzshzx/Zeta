@@ -32,6 +32,7 @@ type pendingPrompt struct {
 	reqID    string
 	rpcID    json.RawMessage
 	kind     string // "permission" | "elicitation"
+	agentID  string
 	options  []acpPermOpt
 	wireLine json.RawMessage
 }
@@ -136,9 +137,10 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 }
 
 func (b *bridge) registerPrompt(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, reqBody map[string]any) {
+	aid, _ := reqBody["agent_id"].(string)
 	wireMap := map[string]any{"type": "control_request", "request_id": reqID, "request": reqBody}
 	wireBytes, _ := json.Marshal(wireMap)
-	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, options: opts, wireLine: wireBytes})
+	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, agentID: aid, options: opts, wireLine: wireBytes})
 	b.emitRaw(wireBytes)
 }
 
@@ -150,6 +152,9 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 	}
 	if pp == nil {
 		return
+	}
+	if pp.agentID == "" && b.curStream != nil && b.curStream.outOfTurn {
+		b.touchOutOfTurnLocked()
 	}
 	if pp.kind == "elicitation" {
 		var el struct {
@@ -298,11 +303,19 @@ func isToolDenied(toolName string, denied []string) bool {
 	return false
 }
 
-func (b *bridge) cancelPendingPrompts() {
-	prompts := b.prompts
-	b.prompts = nil
+func (b *bridge) cancelPendingPrompts(all bool) {
+	var kept []*pendingPrompt
+	var toCancel []*pendingPrompt
+	for _, pp := range b.prompts {
+		if all || pp.agentID == "" {
+			toCancel = append(toCancel, pp)
+		} else {
+			kept = append(kept, pp)
+		}
+	}
+	b.prompts = kept
 
-	for _, pp := range prompts {
+	for _, pp := range toCancel {
 		if pp.kind == "elicitation" {
 			_ = b.acp.reply(pp.rpcID, map[string]any{"action": "cancel"})
 		} else {
@@ -310,6 +323,15 @@ func (b *bridge) cancelPendingPrompts() {
 		}
 		b.emit(map[string]any{"type": "control_cancel_request", "request_id": pp.reqID})
 	}
+}
+
+func (b *bridge) hasCoordinatorPendingPrompt() bool {
+	for _, pp := range b.prompts {
+		if pp.agentID == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func (b *bridge) pendingPermissionSnapshot() []json.RawMessage {

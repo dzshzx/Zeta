@@ -5338,6 +5338,64 @@ func (msgs Messages) ChatToolSwarm() string {
 	return Catalog.Format(msgs.locale, "chatToolSwarm", nil)
 }
 
+// ChatToolPostMessage says "发帖到消息板"
+// in the language the app shows.
+//
+// 工具步骤的标题：Antigravity 协同代理向消息板发帖。
+func ChatToolPostMessage() string { return In(i18n.Locale()).ChatToolPostMessage() }
+
+// ChatToolPostMessage says "发帖到消息板"
+// in the language of msgs.
+//
+// 工具步骤的标题：Antigravity 协同代理向消息板发帖。
+func (msgs Messages) ChatToolPostMessage() string {
+	return Catalog.Format(msgs.locale, "chatToolPostMessage", nil)
+}
+
+// ChatToolReadBoard says "读取消息板"
+// in the language the app shows.
+//
+// 工具步骤的标题：Antigravity 协同代理读取消息板。
+func ChatToolReadBoard() string { return In(i18n.Locale()).ChatToolReadBoard() }
+
+// ChatToolReadBoard says "读取消息板"
+// in the language of msgs.
+//
+// 工具步骤的标题：Antigravity 协同代理读取消息板。
+func (msgs Messages) ChatToolReadBoard() string {
+	return Catalog.Format(msgs.locale, "chatToolReadBoard", nil)
+}
+
+// ChatToolReadBoardSince says "读取消息板（#{seq} 起）"
+// in the language the app shows.
+//
+// 工具步骤的标题：Antigravity
+// 协同代理从指定序号起读取消息板，seq 是起始序号。
+func ChatToolReadBoardSince(seq string) string { return In(i18n.Locale()).ChatToolReadBoardSince(seq) }
+
+// ChatToolReadBoardSince says "读取消息板（#{seq} 起）"
+// in the language of msgs.
+//
+// 工具步骤的标题：Antigravity
+// 协同代理从指定序号起读取消息板，seq 是起始序号。
+func (msgs Messages) ChatToolReadBoardSince(seq string) string {
+	return Catalog.Format(msgs.locale, "chatToolReadBoardSince", map[string]any{"seq": seq})
+}
+
+// ChatToolSwarmWait says "等待协同代理"
+// in the language the app shows.
+//
+// 工具步骤的标题：Antigravity 协同代理等待消息板唤醒。
+func ChatToolSwarmWait() string { return In(i18n.Locale()).ChatToolSwarmWait() }
+
+// ChatToolSwarmWait says "等待协同代理"
+// in the language of msgs.
+//
+// 工具步骤的标题：Antigravity 协同代理等待消息板唤醒。
+func (msgs Messages) ChatToolSwarmWait() string {
+	return Catalog.Format(msgs.locale, "chatToolSwarmWait", nil)
+}
+
 // ChatToolSchedule says "定时提醒"
 // in the language the app shows.
 //

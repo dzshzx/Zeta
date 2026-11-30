@@ -169,6 +169,19 @@ func (c *acpClient) failAllPending() {
 	}
 }
 
+func (c *acpClient) notify(method string, params any) error {
+	select {
+	case <-c.done:
+		return errors.New("agy acp exited")
+	default:
+	}
+	pBytes, err := json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	return c.sendRaw(rpcMsg{JSONRPC: "2.0", Method: method, Params: pBytes})
+}
+
 func (c *acpClient) call(method string, params any) (json.RawMessage, error) {
 	id := c.seq.Add(1)
 	rawID := json.RawMessage(strconv.FormatInt(id, 10))

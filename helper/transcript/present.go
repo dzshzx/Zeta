@@ -1,7 +1,9 @@
 package transcript
 
 import (
+	"cmp"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -244,12 +246,13 @@ func presentAgyAuxTool(name string, in map[string]any, pretty func() string, lan
 		}
 		return presentSubagentTool(label, strOf(in, "Description"), pretty, lang), true
 	case "swarm":
-		detail := firstLine(firstNonEmpty(in, "title", "name", "action"), 40)
-		title := locales.M("chatToolSwarm").In(lang)
-		if detail != "" {
-			title += " · " + detail
-		}
-		return ToolPresentation{Icon: IconAgent, Title: title, Detail: pretty()}, true
+		return presentSwarmTool(in, pretty, lang), true
+	case "post_message":
+		return presentPostMessageTool(in, pretty, lang), true
+	case "read_board":
+		return presentReadBoardTool(in, pretty, lang), true
+	case "swarm_wait":
+		return presentSwarmWaitTool(in, pretty, lang), true
 	case "schedule":
 		return ToolPresentation{Icon: IconTimer, Title: locales.M("chatToolSchedule").In(lang), Detail: pretty()}, true
 	case "send_message":
@@ -412,6 +415,94 @@ func presentManageTaskTool(action, taskID string, pretty func() string, lang str
 		title = locales.M("chatToolManageTaskAction", "action", summary).In(lang)
 	}
 	return ToolPresentation{Icon: IconTimer, Title: title, Detail: pretty()}
+}
+
+func presentSwarmTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
+	summary := firstLine(strOf(in, "title"), 40)
+	if summary == "" {
+		action := strings.TrimSpace(strOf(in, "action"))
+		name := strings.TrimSpace(strOf(in, "name"))
+		if action != "" && name != "" {
+			summary = firstLine(action+" "+name, 40)
+		} else {
+			summary = firstLine(cmp.Or(name, action), 40)
+		}
+	}
+	title := locales.M("chatToolSwarm").In(lang)
+	if summary != "" {
+		title += " · " + summary
+	}
+	return ToolPresentation{Icon: IconAgent, Title: title, Detail: pretty()}
+}
+
+func presentPostMessageTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
+	channel := strings.TrimSpace(strOf(in, "channel"))
+	text := firstNonEmpty(in, "text", "message", "Message")
+	title := locales.M("chatToolPostMessage").In(lang)
+	if channel != "" {
+		title += " · #" + firstLine(channel, 30)
+	} else if summary := firstLine(text, 40); summary != "" {
+		title += " · " + summary
+	}
+	detail := text
+	if detail != "" && channel != "" {
+		detail = "#" + channel + "\n\n" + detail
+	}
+	if detail == "" {
+		detail = pretty()
+	}
+	return ToolPresentation{Icon: IconAgent, Title: title, Detail: detail}
+}
+
+func presentReadBoardTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
+	title := locales.M("chatToolReadBoard").In(lang)
+	if seq, ok := positiveIntArg(in, "since"); ok {
+		title = locales.M("chatToolReadBoardSince", "seq", strconv.FormatInt(seq, 10)).In(lang)
+	}
+	if channel := strings.TrimSpace(strOf(in, "channel")); channel != "" {
+		title += " · #" + firstLine(channel, 30)
+	}
+	return ToolPresentation{Icon: IconAgent, Title: title, Detail: pretty()}
+}
+
+func presentSwarmWaitTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
+	title := locales.M("chatToolSwarmWait").In(lang)
+	if detail := firstLine(firstNonEmpty(in, "reason", "channel"), 40); detail != "" {
+		title += " · " + detail
+	}
+	return ToolPresentation{Icon: IconTimer, Title: title, Detail: pretty()}
+}
+
+func positiveIntArg(m map[string]any, key string) (int64, bool) {
+	if m == nil {
+		return 0, false
+	}
+	v, ok := m[key]
+	if !ok || v == nil {
+		return 0, false
+	}
+	var n int64
+	switch x := v.(type) {
+	case float64:
+		n = int64(x)
+	case int:
+		n = int64(x)
+	case int64:
+		n = x
+	case json.Number:
+		var err error
+		if n, err = x.Int64(); err != nil {
+			return 0, false
+		}
+	case string:
+		var err error
+		if n, err = strconv.ParseInt(strings.TrimSpace(x), 10, 64); err != nil {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	return n, n > 0
 }
 
 func todoToolTitle(name string, in map[string]any, lang string) string {
