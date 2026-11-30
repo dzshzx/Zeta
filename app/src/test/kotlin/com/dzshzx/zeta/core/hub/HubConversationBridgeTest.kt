@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.ToolStep
@@ -752,5 +753,272 @@ class HubConversationBridgeTest {
             .writeText("""{"toolPermission":"always-proceed"}""")
         conv.setAllowAll(false)
         awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = true) }
+    }
+
+    @Test
+    fun openFollowedImmediatelyBySendWhileOpeningReceivesReply() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"原对话","steps":[{"text":"建立完成","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"重开后答复","chunk":4,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val first = hub.current
+        first.send("先建会话")
+        awaitMain(20_000L) { first.sessionId != null && !first.busy }
+        val sid = first.sessionId!!
+        val cwd = first.cwd
+
+        hub.startNew()
+        assertNotEquals(first, hub.current)
+
+        hub.open(
+            SessionSummary(
+                id = sid,
+                file = "",
+                cwd = cwd,
+                title = "重开会话",
+                preview = "",
+                updated = System.currentTimeMillis(),
+                backend = env.host.id,
+            ),
+        )
+        val reopened = hub.current
+        reopened.send("重开后立即发送")
+        awaitMain(20_000L) {
+            reopened.items.any { it is AnswerItem && it.text.contains("重开后答复") } && !reopened.busy
+        }
+        assertEquals(sid, reopened.sessionId)
+    }
+
+    private fun buildScriptedBridgeEnv(scriptText: String): TestEnv {
+        val home = File(tempDir, "script-home-${System.nanoTime()}").apply { mkdirs() }
+        val script =
+            File(tempDir, "scripted-bridge-hub-${System.nanoTime()}.sh").apply {
+                writeText(scriptText.trimIndent() + "\n")
+                setExecutable(true)
+            }
+        val host =
+            RemoteHost(
+                id = "r-conv0001",
+                customName = "脚本主机",
+                target = "zeta-test@127.0.0.1:22",
+                home = home.path,
+                defaultCwd = home.path,
+                via = RemoteHost.Via.Direct,
+                connected = true,
+            )
+        val alerts = RecordingAlerts()
+        val phoneCalls = CopyOnWriteArrayList<String>()
+        val fakePhone = FakePhoneSession(phoneCalls)
+        val basePlatform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                )
+                .also(platforms::add)
+        val wrappedPlatform =
+            object : HubPlatform by basePlatform {
+                override val alerts: TurnEvents = alerts
+
+                override fun phoneFor(key: String, backend: String): PhoneSession = fakePhone
+
+                override fun attachConversation(conversation: Conversation): Any? = null
+
+                override fun activityChanged() = Unit
+
+                override fun rekeyPhone(phone: PhoneSession, from: String, to: String) = Unit
+
+                override fun prunePhones(ids: Set<String>) = Unit
+
+                override fun dropPhones(kept: Set<PhoneSession>) = Unit
+            }
+        val hub = ConversationHub(wrappedPlatform)
+        hub.settings.remoteHosts = listOf(host)
+        hub.settings.backend = host.id
+        hub.settings.paneAll = false
+        val client =
+            ZetaHubClient(
+                    ownKey = { key },
+                    keyStore = MemorySshKeyStore(),
+                    initConfig = {
+                        HubInitConfig(
+                            dir = File(hubDir, "srun-${System.nanoTime()}").apply { mkdirs() }.path,
+                            device = "Pixel-Script",
+                            lang = "zh-Hans",
+                            assetsDir = assetsDir.path,
+                            timeZone = "UTC",
+                            trackRunning = true,
+                        )
+                    },
+                    program = { script },
+                )
+                .also(clients::add)
+        val bridge = HubConversationBridge(hub, { client }).also(bridges::add)
+        hub.selectBackend(host.id)
+        hub.attachConversationBridge(bridge)
+        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone)
+    }
+
+    @Test
+    fun coalescedHigherSeqDeltaProtectsStateFromOlderEventsWhileFiringAlerts() {
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"state.snapshot"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
+                    *'"call":"new"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c1"}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"emit_race"'*)
+                      echo '{"type":"changed","seq":5}'
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"state.delta"'*)
+                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
+                      if [ "${'$'}since" = "1" ]; then
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":false,"key":"k1","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}'
+                      else
+                        echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"r-conv0001","outcome":"done"}}'
+                        echo '{"type":"event","seq":4,"event":{"type":"pendingChanged","conv_id":"c1","backend":"r-conv0001","prompts":[{"request_id":"p-old","kind":"permission","tool_name":"OldTool"}]}}'
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":2,"chat":{"conv_id":"c1","backend":"r-conv0001","connected":true,"busy":true,"key":"k1","prompts":[{"request_id":"p-new","kind":"permission","tool_name":"NewTool"}]}}}'
+                      fi ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        awaitMain(10_000L) { conv.view.state.key == "k1" && env.bridge.convIdOf(conv) == "c1" }
+
+        env.client.call("emit_race")
+        awaitMain(10_000L) {
+            env.alerts.events.any { it.kind == "finished" && it.conversation === conv } &&
+                conv.pending != null
+        }
+        assertTrue("高序号 delta 已标为忙碌时，旧序号 turnFinished 不得把 busy 覆盖成 false", conv.busy)
+        val pending = conv.pending as PermissionRequest
+        assertEquals("旧序号 pendingChanged 不得覆盖高序号 delta 里的确认请求", "p-new", pending.requestId)
+        assertEquals("NewTool", pending.toolName)
+    }
+
+    @Test
+    fun fastSwitchAToBRoutesDelayedDeltaAndEventsByConvId() {
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                while IFS= read -r line; do
+                  echo "${'$'}line" >> "${'$'}0.in"
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"state.snapshot"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
+                    *'"call":"new"'*)
+                      if [ ! -e "${'$'}0.openedA" ]; then
+                        touch "${'$'}0.openedA"
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"cA"}}'
+                        echo '{"type":"changed","seq":2}'
+                      else
+                        echo '{"type":"changed","seq":3}'
+                        echo '{"type":"event","seq":4,"event":{"type":"turnFinished","conv_id":"cA","backend":"r-conv0001","outcome":"done"}}'
+                        echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"cB"}}'
+                        echo '{"type":"changed","seq":5}'
+                      fi ;;
+                    *'"call":"state.delta"'*)
+                      since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
+                      case "${'$'}since" in
+                        1) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}' ;;
+                        2) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":2,"chat":{"conv_id":"cA","backend":"r-conv0001","connected":true,"busy":true,"title":"对话A","key":"kA","items":[{"full":false,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-a","text":"来自A"}]}]}}}' ;;
+                        *) echo '{"type":"reply","id":'${'$'}id',"result":{"seq":5,"base_seq":3,"chat":{"conv_id":"cB","backend":"r-conv0001","connected":true,"busy":false,"title":"对话B","key":"kB","items":[{"full":true,"at":0,"remove":0,"items":[{"kind":"answer","id":"ans-b","text":"来自B"}]}]}}}' ;;
+                      esac ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        val hub = env.hub
+        hub.startNew()
+        val convA = hub.current
+        awaitMain(10_000L) { convA.busy && env.bridge.convIdOf(convA) == "cA" }
+
+        hub.startNew()
+        val convB = hub.current
+        assertNotEquals(convA, convB)
+
+        awaitMain(10_000L) {
+            convA.items.any { it is AnswerItem && it.text == "来自A" } &&
+                env.alerts.events.any { it.kind == "finished" && it.conversation === convA } &&
+                convB.items.any { it is AnswerItem && it.text == "来自B" } &&
+                env.bridge.convIdOf(convB) == "cB"
+        }
+        assertTrue(convB.items.none { it is AnswerItem && it.text == "来自A" })
+        assertTrue(env.alerts.events.none { it.conversation === convB })
+    }
+
+    @Test
+    fun coldStartLazyOpenSetsActiveTargetAndReusesSingleConvId() {
+        val callsFile = File(tempDir, "cold-start-calls-${System.nanoTime()}.log")
+        val env =
+            buildScriptedBridgeEnv(
+                """
+                #!/bin/sh
+                echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                new_count=0
+                while IFS= read -r line; do
+                  id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                  case "${'$'}line" in
+                    *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                    *'"call":"state.snapshot"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"chat":null}}' ;;
+                    *'"call":"new"'*)
+                      new_count=${'$'}((new_count + 1))
+                      echo "new:${'$'}new_count" >> "${callsFile.path}"
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c-cold-'${'$'}new_count'"}}'
+                      echo '{"type":"changed","seq":2}' ;;
+                    *'"call":"chat.prepare"'*)
+                      echo "chat.prepare" >> "${callsFile.path}"
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"composer.model"'*)
+                      echo "composer.model" >> "${callsFile.path}"
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"chat.send"'*)
+                      echo "chat.send" >> "${callsFile.path}"
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                    *'"call":"state.delta"'*)
+                      echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"chat":{"conv_id":"c-cold-1","backend":"r-conv0001","connected":true,"busy":false,"key":"k-cold","items":[{"full":true,"at":0,"remove":0,"items":[]}]}}}' ;;
+                    *) [ -n "${'$'}id" ] && echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                  esac
+                done
+                """,
+            )
+        val conv = env.hub.current
+        assertEquals(null, env.bridge.convIdOf(conv))
+
+        conv.prepare()
+        conv.chooseModel("opus")
+        conv.send("hello")
+        env.bridge.flush()
+        awaitMain(10_000L) { conv.view.state.key == "k-cold" }
+
+        assertEquals("c-cold-1", env.bridge.convIdOf(conv))
+        assertEquals(
+            listOf("new:1", "chat.prepare", "composer.model", "chat.send"),
+            callsFile.readLines(),
+        )
     }
 }

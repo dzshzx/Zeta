@@ -64,15 +64,3 @@ internal class HubClientBinding(
         observer?.let(old::removeObserver)
     }
 }
-
-/** 主线程上的补丁顺序判断：丢弃序号倒退的非全量补丁，避免旧增量覆盖之后的全量快照。只在主线程使用。 */
-internal class HubPatchOrder {
-    private var seq = -1L
-
-    /** 补丁应当应用时记下它的序号并返回 true。 */
-    fun accept(seq: Long, full: Boolean): Boolean {
-        if (!full && seq > 0L && seq < this.seq) return false
-        if (seq > 0L) this.seq = seq
-        return true
-    }
-}

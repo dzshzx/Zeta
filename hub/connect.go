@@ -51,6 +51,13 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 			convID = cmp.Or(h.convIDIfTracked(c.Conv), convID)
 			key = cmp.Or(c.Conv.Key(), key)
 			h.handleConvClosed(c.Backend, c.Conv, st.Key, c.Conv.Session(), "host_disconnected")
+		} else if fk := h.findForkingForChat(c); fk != nil {
+			if src := fk.srcChat; src != nil && src.Conv != nil && src.Conv.Session() != "" {
+				c = src
+				convID = cmp.Or(h.convIDIfTracked(src.Conv), src.convID)
+				key = cmp.Or(src.Conv.Key(), src.key)
+			}
+			h.detachChatForking(fk.chat, "host_disconnected")
 		}
 		h.chat = released(c, convID, key) // 正在打开的那次回来时对话已经换走，打开的随即关掉
 	}

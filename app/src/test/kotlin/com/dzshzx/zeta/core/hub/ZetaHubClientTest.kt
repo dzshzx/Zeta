@@ -14,13 +14,17 @@ import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -259,8 +263,8 @@ class ZetaHubClientTest {
     }
 
     /**
-     * 中枢答增量和发事件在两个 goroutine 上写管道：先算好的增量（对话还在忙）可能晚于随后的 turnFinished 写出来。脚本先写事件那行，
-     * 等事件交出去（收的一方建了标记文件）或至多约 2 秒才写增量的应答。
+     * 中枢把 `changed(seq=2)` 推来后，在拉增量的途中先写了一条带更高序号（`seq=3`）的 `event` 再答增量。 统一推送线程只按 `seq` 放行，先派发完增量
+     * `seq=2`，再放行 `event(seq=3)`。
      */
     private fun eventBeforeReplyHub(): File =
         File(tempDir, "event-first-hub.sh").apply {
@@ -276,9 +280,7 @@ class ZetaHubClientTest {
                       echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
                       echo '{"type":"changed","seq":2}' ;;
                     *'"call":"state.delta"'*)
-                      echo '{"type":"event","event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
-                      n=0
-                      while [ ! -e "${'$'}0.event-seen" ] && [ ${'$'}n -lt 100 ]; do sleep 0.02; n=${'$'}((n+1)); done
+                      echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
                       echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1}}' ;;
                   esac
                 done
@@ -295,16 +297,286 @@ class ZetaHubClientTest {
         val client = newClient { script }
         val order = LinkedBlockingQueue<String>()
         client.addDeltaListener { order.add("delta:${it.seq}") }
-        client.addEventListener {
-            order.add("event:${it.type}")
-            File(script.path + ".event-seen").createNewFile()
-        }
+        client.addEventListener { order.add("event:${it.type}:${it.seq}") }
         client.start()
         client.call("push")
         val first = order.poll(10, TimeUnit.SECONDS)
         val second = order.poll(10, TimeUnit.SECONDS)
         assertEquals("已经在拉的增量应先交出去", "delta:2", first)
-        assertEquals("event:turnFinished", second)
+        assertEquals("event:turnFinished:3", second)
+    }
+
+    @Test
+    fun pushOrdersEventsByUnifiedSeqAndPreservesZeroSeqFifo() {
+        val script =
+            File(tempDir, "ordered-push-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"gate_delta"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":2}' ;;
+                        *'"call":"burst"'*)
+                          echo '{"type":"event","seq":5,"event":{"type":"turnFinished","conv_id":"c1","backend":"local","text":"e5"}}'
+                          echo '{"type":"event","seq":0,"event":{"type":"turnFinished","conv_id":"c1","backend":"local","text":"e0a"}}'
+                          echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"local","text":"e3"}}'
+                          echo '{"type":"event","seq":0,"event":{"type":"turnFinished","conv_id":"c1","backend":"local","text":"e0b"}}'
+                          echo '{"type":"event","seq":2,"event":{"type":"turnFinished","conv_id":"c1","backend":"local","text":"e2"}}'
+                          echo '{"type":"changed","seq":4}'
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"state.delta"'*)
+                          if [ ! -e "${'$'}0.d1" ]; then
+                            touch "${'$'}0.d1"
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1}}'
+                          else
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":4,"base_seq":2}}'
+                          fi ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val gateEntered = CountDownLatch(1)
+        val releaseGate = CountDownLatch(1)
+        val timeline = CopyOnWriteArrayList<String>()
+        client.addDeltaListener { delta ->
+            timeline += "delta:${delta.seq}"
+            if (delta.seq == 2L) {
+                gateEntered.countDown()
+                releaseGate.await(10, TimeUnit.SECONDS)
+            }
+        }
+        client.addEventListener { ev -> timeline += "event:${ev.seq}:${ev.text}" }
+        client.start()
+        client.call("gate_delta")
+        assertTrue("应停在第一个增量门处", gateEntered.await(10, TimeUnit.SECONDS))
+        client.call("burst")
+        releaseGate.countDown()
+        assertTrue("所有事件和增量都应派发完毕", waitUntil(10) { timeline.size == 7 })
+        assertEquals(
+            listOf(
+                "delta:2",
+                "event:2:e2",
+                "delta:4",
+                "event:3:e3",
+                "event:5:e5",
+                "event:0:e0a",
+                "event:0:e0b",
+            ),
+            timeline.toList(),
+        )
+    }
+
+    @Test
+    fun eventsDoNotAdvanceSyncedSeqOrDeltaSince() {
+        val sinceFile = File(tempDir, "since.log")
+        val script =
+            File(tempDir, "event-since-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"emit_events"'*)
+                          echo '{"type":"event","seq":5,"event":{"type":"pendingChanged","conv_id":"c1","backend":"local"}}'
+                          echo '{"type":"event","seq":6,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"emit_changed"'*)
+                          echo '{"type":"changed","seq":7}'
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"state.delta"'*)
+                          since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
+                          echo "${'$'}since" >> "${sinceFile.path}"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":7,"base_seq":1}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val events = LinkedBlockingQueue<HubEvent>()
+        val deltas = LinkedBlockingQueue<HubDelta>()
+        client.addEventListener { events.add(it) }
+        client.addDeltaListener { deltas.add(it) }
+        client.start()
+        assertEquals(1L, client.stateSeq)
+
+        client.call("emit_events")
+        assertNotNull(events.poll(10, TimeUnit.SECONDS))
+        assertNotNull(events.poll(10, TimeUnit.SECONDS))
+        assertEquals("事件不得推高 stateSeq / syncedSeq", 1L, client.stateSeq)
+
+        client.call("emit_changed")
+        val delta = checkNotNull(deltas.poll(10, TimeUnit.SECONDS))
+        assertEquals(7L, delta.seq)
+        assertEquals(7L, client.stateSeq)
+        assertEquals(listOf("1"), sinceFile.readLines())
+    }
+
+    @Test
+    fun requestSnapshotSerializesWithPushesAndRespectsNewerChanged() {
+        val script =
+            File(tempDir, "snapshot-serialize-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"state.snapshot"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"chat":null}}' ;;
+                        *'"call":"emit_more"'*)
+                          echo '{"type":"event","seq":5,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}'
+                          echo '{"type":"changed","seq":4}'
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                        *'"call":"state.delta"'*)
+                          since=$(printf '%s' "${'$'}line" | sed -n 's/.*"since":\([0-9]*\).*/\1/p')
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":4,"base_seq":'${'$'}since'}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val snapGate = CountDownLatch(1)
+        val releaseSnap = CountDownLatch(1)
+        val timeline = CopyOnWriteArrayList<String>()
+        client.addDeltaListener { delta ->
+            timeline += "delta:${delta.full}:${delta.seq}"
+            if (delta.full) {
+                snapGate.countDown()
+                releaseSnap.await(10, TimeUnit.SECONDS)
+            }
+        }
+        client.addEventListener { ev -> timeline += "event:${ev.seq}" }
+        client.start()
+        client.requestSnapshot()
+        assertTrue(snapGate.await(10, TimeUnit.SECONDS))
+        client.call("emit_more")
+        releaseSnap.countDown()
+        assertTrue(waitUntil(10) { timeline.size == 3 })
+        assertEquals(listOf("delta:true:3", "delta:false:4", "event:5"), timeline.toList())
+        assertEquals(4L, client.stateSeq)
+    }
+
+    @Test
+    fun callOnResultRunsSynchronouslyBeforeFollowingPushLines() {
+        val script =
+            File(tempDir, "onresult-order-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"open"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"conv_id":"c-sync"}}'
+                          echo '{"type":"event","seq":2,"event":{"type":"turnFinished","conv_id":"c-sync","backend":"local"}}'
+                          echo '{"type":"changed","seq":3}' ;;
+                        *'"call":"open_fail"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"error":"open failed"}' ;;
+                        *'"call":"state.delta"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":3,"base_seq":1}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val timeline = CopyOnWriteArrayList<String>()
+        client.addEventListener { ev -> timeline += "event:${ev.convId}:${ev.seq}" }
+        client.addDeltaListener { delta -> timeline += "delta:${delta.seq}" }
+        client.start()
+        client.call("open") { res ->
+            assertTrue("onResult 必须先于后续推送行执行", timeline.isEmpty())
+            val convId = (res as? JsonObject)?.str("conv_id").orEmpty()
+            timeline += "onResult:$convId"
+        }
+        assertTrue(waitUntil(10) { timeline.size == 3 })
+        assertEquals("onResult:c-sync", timeline.first())
+        assertEquals(setOf("delta:3", "event:c-sync:2"), timeline.drop(1).toSet())
+
+        var failCallbackRan = false
+        val err = runCatching {
+            client.call("open_fail") { failCallbackRan = true }
+        }
+            .exceptionOrNull()
+        assertTrue(err is HubException)
+        assertFalse("error 应答不应触发 onResult", failCallbackRan)
+    }
+
+    @Test
+    fun deltaFailureDoesNotStarveQueuedEventsAndRecoversOnNextChanged() {
+        val script =
+            File(tempDir, "delta-stalled-recovery-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"fail_delta_then_event"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":2}'
+                          echo '{"type":"event","seq":3,"event":{"type":"turnFinished","conv_id":"c1","backend":"local"}}' ;;
+                        *'"call":"recover_delta"'*)
+                          touch "${'$'}0.ok"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":4}' ;;
+                        *'"call":"state.delta"'*)
+                          if [ -e "${'$'}0.ok" ]; then
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":4,"base_seq":1}}'
+                          else
+                            echo '{"type":"reply","id":'${'$'}id',"error":"delta error"}'
+                          fi ;;
+                        *'"call":"state.snapshot"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"error":"snapshot error"}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val events = LinkedBlockingQueue<HubEvent>()
+        val deltas = LinkedBlockingQueue<HubDelta>()
+        client.addEventListener { events.add(it) }
+        client.addDeltaListener { deltas.add(it) }
+        client.start()
+
+        client.call("fail_delta_then_event")
+        val ev = checkNotNull(events.poll(10, TimeUnit.SECONDS)) { "拉取增量失败时不得饿死事件" }
+        assertEquals(3L, ev.seq)
+        assertEquals(1L, client.stateSeq)
+
+        client.call("recover_delta")
+        val recovered = checkNotNull(deltas.poll(10, TimeUnit.SECONDS)) { "后续 changed 应恢复增量拉取" }
+        assertEquals(4L, recovered.seq)
+        assertEquals(4L, client.stateSeq)
     }
 
     @Test

@@ -48,6 +48,8 @@ type harness struct {
 	eventCh    chan mobile.Event
 	keyMatchCh chan keyMatchedMsg
 	callbackCh chan callMsg
+	wireMu     sync.Mutex
+	wireLog    []json.RawMessage
 
 	auth         sshlink.Resolver
 	dial         func(context.Context, string) (net.Conn, error)
@@ -158,6 +160,10 @@ func (h *harness) tryReadHello(raw []byte, helloReady chan<- helloMsg) bool {
 }
 
 func (h *harness) dispatchIncoming(raw []byte) {
+	h.wireMu.Lock()
+	h.wireLog = append(h.wireLog, slices.Clone(raw))
+	h.wireMu.Unlock()
+
 	var header struct {
 		Type string `json:"type"`
 		ID   int64  `json:"id"`
@@ -185,6 +191,7 @@ func (h *harness) dispatchIncoming(raw []byte) {
 	case "event":
 		var m eventMsg
 		if json.Unmarshal(raw, &m) == nil {
+			m.Event.Seq = m.Seq
 			h.eventCh <- m.Event
 		}
 	case "key_matched":
@@ -417,7 +424,7 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 	var convID string
 	for range 50 {
 		st := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-		if st.Chat != nil && st.Chat.ConvID != "" {
+		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID != "" {
 			convID = st.Chat.ConvID
 			break
 		}
@@ -481,7 +488,7 @@ func (h *harness) openForegroundOn(hostID string) string {
 	h.call("new", map[string]any{"backend": hostID})
 	for range 50 {
 		st := decodeAs[mobile.State](h.t, h.call("state.snapshot", nil))
-		if st.Chat != nil && st.Chat.ConvID != "" && st.Chat.Backend == hostID {
+		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID != "" && st.Chat.Backend == hostID {
 			return st.Chat.ConvID
 		}
 		h.waitChangedAfter(st.Seq)
@@ -647,7 +654,7 @@ func TestBridgeLocalEnvSwitchKeepsDirect(t *testing.T) {
 	var fgDirectID string
 	for range 50 {
 		s := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-		if s.Chat != nil && s.Chat.ConvID != "" && s.Chat.Backend == directID {
+		if s.Chat != nil && !s.Chat.Opening && s.Chat.ConvID != "" && s.Chat.Backend == directID {
 			fgDirectID = s.Chat.ConvID
 			break
 		}
@@ -946,4 +953,263 @@ func TestBridgeSSHErrorsFollowLanguage(t *testing.T) {
 		"Use user@host, or user@host:port if the port isn't 22",
 		"The server rejected Zeta's public key. Add it to ~/.ssh/authorized_keys on that device.",
 	)
+}
+
+func (h *harness) resetWireLog() {
+	h.wireMu.Lock()
+	h.wireLog = nil
+	h.wireMu.Unlock()
+	for {
+		select {
+		case <-h.changedCh:
+		default:
+			return
+		}
+	}
+}
+
+func (h *harness) wireSnapshot() []json.RawMessage {
+	h.wireMu.Lock()
+	defer h.wireMu.Unlock()
+	return slices.Clone(h.wireLog)
+}
+
+func (h *harness) waitChatOpened(convID string) mobile.State {
+	h.t.Helper()
+	var st mobile.State
+	for range 50 {
+		st = decodeAs[mobile.State](h.t, h.call("state.snapshot", nil))
+		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID == convID {
+			return st
+		}
+		h.waitChangedAfter(st.Seq)
+	}
+	h.t.Fatalf("chat %q did not finish opening: %+v", convID, st.Chat)
+	return st
+}
+
+func (h *harness) sendChatAsync(text string) <-chan error {
+	done := make(chan error, 1)
+	go func() {
+		raw := h.requestRaw(map[string]any{"method": "call", "call": "chat.send", "params": map[string]any{"text": text}})
+		var rep replyMsg
+		if err := json.Unmarshal(raw, &rep); err != nil {
+			done <- err
+			return
+		}
+		if rep.Error != "" {
+			done <- os.ErrInvalid
+			return
+		}
+		done <- nil
+	}()
+	return done
+}
+
+func assertReplyBeforePush(t *testing.T, wire []json.RawMessage, convID string) {
+	t.Helper()
+	replyIdx, firstPushIdx := -1, -1
+	for i, raw := range wire {
+		var hdr struct {
+			Type   string `json:"type"`
+			Result struct {
+				ConvID string `json:"conv_id"`
+			} `json:"result"`
+		}
+		if json.Unmarshal(raw, &hdr) != nil {
+			continue
+		}
+		if hdr.Type == "reply" && hdr.Result.ConvID == convID && replyIdx < 0 {
+			replyIdx = i
+			continue
+		}
+		if hdr.Type != "changed" && hdr.Type != "event" {
+			continue
+		}
+		if replyIdx < 0 {
+			// 允许旧对话 conv_closed 先于 reply；但 changed 绝不可早于 reply
+			if hdr.Type == "changed" {
+				t.Fatalf("changed arrived before reply: wire=%s", string(raw))
+			}
+			continue
+		}
+		if firstPushIdx < 0 {
+			firstPushIdx = i
+		}
+	}
+	if replyIdx < 0 || firstPushIdx <= replyIdx {
+		t.Fatalf("expected reply before changed/event, replyIdx=%d firstPushIdx=%d", replyIdx, firstPushIdx)
+	}
+}
+
+func assertMonotonicPushSeqs(t *testing.T, wire []json.RawMessage) {
+	t.Helper()
+	var pushSeqs []uint64
+	for _, raw := range wire {
+		var hdr struct {
+			Type string `json:"type"`
+			Seq  uint64 `json:"seq"`
+		}
+		if json.Unmarshal(raw, &hdr) == nil && (hdr.Type == "event" || hdr.Type == "changed") {
+			pushSeqs = append(pushSeqs, hdr.Seq)
+		}
+	}
+	if len(pushSeqs) < 2 {
+		t.Fatalf("expected >=2 push msgs with seq, got %v", pushSeqs)
+	}
+	for i := 1; i < len(pushSeqs); i++ {
+		if pushSeqs[i] <= pushSeqs[i-1] {
+			t.Fatalf("push seqs not strictly increasing: %v", pushSeqs)
+		}
+	}
+}
+
+func findMethodArg(calls []hubtest.Call, method, key string) string {
+	var out string
+	for _, c := range calls {
+		if c.Method == method {
+			if key == "" {
+				out = c.Conv()
+			} else {
+				out = c.Str(key)
+			}
+		}
+	}
+	return out
+}
+
+func waitSignal(t *testing.T, ch <-chan struct{}, label string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %s", label)
+	}
+}
+
+type seqOrderGate struct {
+	mu          sync.Mutex
+	releaseOpen chan struct{}
+	openEntered chan struct{}
+	sendSeen    chan struct{}
+}
+
+func attachSeqOrderGate(dev *hubtest.Devices) *seqOrderGate {
+	g := &seqOrderGate{
+		releaseOpen: make(chan struct{}),
+		openEntered: make(chan struct{}, 1),
+		sendSeen:    make(chan struct{}, 1),
+	}
+	dev.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			return g.handleCall(l, c)
+		})
+	}
+	return g
+}
+
+func (g *seqOrderGate) handleCall(l *hubtest.ChatLink, c hubtest.Call) (json.RawMessage, error) {
+	switch c.Method {
+	case "conv.open":
+		select {
+		case g.openEntered <- struct{}{}:
+		default:
+		}
+		g.mu.Lock()
+		rel := g.releaseOpen
+		g.mu.Unlock()
+		if rel != nil {
+			<-rel
+		}
+		for _, line := range hubtest.Recorded("open", c.Conv()) {
+			l.Push(line)
+		}
+	case "conv.send":
+		select {
+		case g.sendSeen <- struct{}{}:
+		default:
+		}
+	case "conv.fork":
+		l.Push(`{"type":"conv.state","conv":"` + c.Str("as") + `","full":true,"key":"k-fork","title":"分支"}`)
+	}
+	return nil, nil
+}
+
+func (g *seqOrderGate) unlockOpen() {
+	g.mu.Lock()
+	rel := g.releaseOpen
+	g.releaseOpen = nil
+	g.mu.Unlock()
+	if rel != nil {
+		close(rel)
+	}
+}
+
+// 验证 event 携带与 changed 共用的顶层 seq，open/new/fork 的 reply 严格早于其触发的 changed/event 写出，
+// 且 conv.open 未完成前紧随其后的 chat.send 不会报 MobileChatNotOpen。
+func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
+	h := startHarness(t)
+	h.initDefault(nil)
+	gate := attachSeqOrderGate(h.dev)
+
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	h.call("add", map[string]any{"token": p.Token})
+	snap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	hostID := snap.Devices[0].ID
+
+	// 1. new 在阻塞的 conv.open 返回前立即带回 conv_id，且 Opening 期间 chat.send 等待完成后发出
+	h.resetWireLog()
+	newRep := decodeAs[mobile.OpenReply](t, h.call("new", map[string]any{"backend": hostID}))
+	if !newRep.OK || newRep.ConvID == "" {
+		t.Fatalf("new reply = %+v", newRep)
+	}
+	_ = h.waitChangedAfter(snap.Seq)
+	waitSignal(t, gate.openEntered, "conv.open")
+	sendDone := h.sendChatAsync("hi")
+	gate.unlockOpen()
+	if err := <-sendDone; err != nil {
+		t.Fatalf("chat.send during Opening failed: %v", err)
+	}
+	waitSignal(t, gate.sendSeen, "conv.send")
+
+	h.waitChatOpened(newRep.ConvID)
+	link := h.dev.Chat(hostID)
+	if findMethodArg(link.Took(), "conv.open", "") == "" {
+		t.Fatal("missing conv.open")
+	}
+
+	// 2. fork 的 reply 同样带 conv_id 且早于其触发的 changed/event
+	h.resetWireLog()
+	forkRep := decodeAs[mobile.OpenReply](t, h.call("fork", map[string]any{"last": "a1"}))
+	if !forkRep.OK || forkRep.ConvID == "" || forkRep.ConvID == newRep.ConvID {
+		t.Fatalf("fork reply = %+v", forkRep)
+	}
+	snap2 := h.waitChatOpened(forkRep.ConvID)
+	assertReplyBeforePush(t, h.wireSnapshot(), forkRep.ConvID)
+
+	// 3. 推一轮事件与状态，核对顶层 seq 单调递增且与 changed 共用同一条序号线
+	forkName := findMethodArg(link.Took(), "conv.fork", "as")
+	if forkName == "" {
+		t.Fatal("missing conv.fork")
+	}
+	h.resetWireLog()
+	link.Push(`{"type":"conv.state","conv":"` + forkName + `","full":true,"key":"k-fork","busy":true,"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
+	link.Push(`{"type":"conv.turn","conv":"` + forkName + `","phase":"finished","outcome":"done","text":"完成"}`)
+
+	evs := h.collectEventsUntilFinished(forkRep.ConvID)
+	_ = h.waitChangedAfter(snap2.Seq)
+	var lastEvSeq uint64
+	for _, ev := range evs {
+		if ev.Seq == 0 || ev.Seq <= lastEvSeq || ev.Seq <= snap2.Seq {
+			t.Fatalf("event seq not monotonic after snap2.Seq=%d: prev=%d ev=%+v", snap2.Seq, lastEvSeq, ev)
+		}
+		lastEvSeq = ev.Seq
+	}
+	assertMonotonicPushSeqs(t, h.wireSnapshot())
+
+	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap2.Seq}))
+	if delta.Full || delta.Seq < lastEvSeq {
+		t.Fatalf("expected incremental delta after events, got %+v", delta)
+	}
 }

@@ -94,7 +94,6 @@ class HubSessionBridge(
 
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private val patchOrder = HubPatchOrder()
 
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
@@ -194,15 +193,15 @@ class HubSessionBridge(
 
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        postPatch(delta.seq, HubSessionDecoder.decodeDelta(delta))
+        postPatch(HubSessionDecoder.decodeDelta(delta))
     }
 
-    private fun postPatch(seq: Long, patch: HubSessionPatch) {
-        main.post { applyOnMain(seq, patch) }
+    private fun postPatch(patch: HubSessionPatch) {
+        main.post { applyOnMain(patch) }
     }
 
-    private fun applyOnMain(seq: Long, patch: HubSessionPatch) {
-        if (closed.get() || !patchOrder.accept(seq, patch.full)) return
+    private fun applyOnMain(patch: HubSessionPatch) {
+        if (closed.get()) return
         sessionList.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
         if (failed != null && hub.foreground) {
@@ -237,10 +236,11 @@ class HubSessionBridge(
     private fun ensureReadyClient(): ZetaHubClient? {
         val client = binding.obtain() ?: return null
         if (initialSynced.compareAndSet(false, true)) {
-            val snapshot = runCatching {
-                client.stateSnapshot()
+            runCatching {
+                client.start()
+                client.requestSnapshot()
             }
-                .getOrElse { err ->
+                .onFailure { err ->
                     initialSynced.set(false)
                     DiagLog.warn(
                         DiagTopic.App,
@@ -248,7 +248,6 @@ class HubSessionBridge(
                     )
                     return null
                 }
-            postPatch(snapshot.long("seq") ?: 0L, HubSessionDecoder.decodeSnapshot(snapshot))
         }
         return client
     }

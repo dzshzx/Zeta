@@ -58,7 +58,7 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 	if len(st.Sessions) != 1 || st.Sessions[0].Harness != "agy" {
 		t.Fatalf("sessions: %+v", st.Sessions)
 	}
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil })
 	st = call[State](t, c, "state", nil)
 	if st.Chat == nil || st.Chat.Harness != "agy" || !st.Chat.CanSwitchHarness {

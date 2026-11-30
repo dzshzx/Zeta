@@ -797,16 +797,30 @@ class Conversation(
         hub.onTurnEnding(this, text)
     }
 
-    /** 收到 `zeta-hub` 实时 `turnFinished` 事件（主线程）。 */
-    internal fun applyHubTurnFinished(stopped: Boolean, text: String, answer: String) {
-        if (this !== hub.current && answer.isNotEmpty() && view.items.lastOrNull() !is AnswerItem) {
+    /**
+     * 收到 `zeta-hub` 实时 `turnFinished` 事件（主线程）；[preserveNewerState] 为真时只触发完成提醒而不回退已被更高序号增量更新的忙碌状态。
+     */
+    internal fun applyHubTurnFinished(
+        stopped: Boolean,
+        text: String,
+        answer: String,
+        preserveNewerState: Boolean = false,
+    ) {
+        if (
+            !preserveNewerState &&
+                this !== hub.current &&
+                answer.isNotEmpty() &&
+                view.items.lastOrNull() !is AnswerItem
+        ) {
             val synthetic = AnswerItem("hub-answer-" + UUID.randomUUID(), answer, streaming = false)
             view = view.copy(items = view.items + synthetic)
         }
         turnRunning = false
-        sending = false
-        if (view.state.busy) {
-            view = view.copy(state = view.state.copy(busy = false))
+        if (!preserveNewerState) {
+            sending = false
+            if (view.state.busy) {
+                view = view.copy(state = view.state.copy(busy = false))
+            }
         }
         phoneSession?.onTurnEnded()
         hub.onTurnFinished(this, stopped = stopped, text = text)

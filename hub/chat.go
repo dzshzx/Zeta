@@ -81,6 +81,18 @@ func (c *chatConn) Call(ctx context.Context, method string, params map[string]an
 // Chat 是聊天窗格里的对话；没有时是 nil。
 func (h *Hub) Chat() *Chat { return h.chat }
 
+// ChatConvID 返回当前聊天窗格对话的稳定编号；尚未拿到 Conv（如正在打开、分支或离线占位）时返回预分配的 convID，没有对话时返回空串。主线程上调用。
+func (h *Hub) ChatConvID() string {
+	c := h.chat
+	if c == nil {
+		return ""
+	}
+	if c.Conv != nil {
+		return h.ConvID(c.Backend, c.Conv)
+	}
+	return c.convID
+}
+
 // ChatLinkProblem 是对话所在设备的连接现在的问题（断了、正在重连），连着时是空。
 func (h *Hub) ChatLinkProblem() string {
 	if h.chat == nil {
@@ -195,6 +207,7 @@ func (h *Hub) closeChatWithReason(reason string) {
 	ch := h.chat
 	h.chat = nil
 	h.detachChatOpening(ch)
+	h.detachChatForking(ch, reason)
 	h.endConv(ch.Backend, ch.Conv, reason)
 }
 

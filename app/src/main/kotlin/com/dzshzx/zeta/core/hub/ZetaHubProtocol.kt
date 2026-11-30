@@ -73,6 +73,7 @@ data class HubDelta(
 
 /** `zeta-hub` 主动推送的结构化事件（对应 `hub/mobile.Event`）。 */
 data class HubEvent(
+    val seq: Long = 0L,
     val type: String,
     val convId: String,
     val backend: String,
@@ -336,8 +337,9 @@ internal object ZetaHubProtocol {
             raw = obj,
         )
 
-    fun decodeEvent(obj: JsonObject): HubEvent =
+    fun decodeEvent(obj: JsonObject, seq: Long = 0L): HubEvent =
         HubEvent(
+            seq = seq,
             type = obj.str("type").orEmpty(),
             convId = obj.str("conv_id").orEmpty(),
             backend = obj.str("backend").orEmpty(),

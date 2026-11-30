@@ -22,11 +22,10 @@ import com.dzshzx.zeta.core.conv.taskOutputOf
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
-import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.IdentityHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -202,7 +201,6 @@ class HubConversationBridge(
 ) : ConversationHubBridge {
     private val main = MainHandler()
     private val mapLock = Any()
-    private val openLock = Any()
 
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-conv").apply { isDaemon = true }
@@ -210,20 +208,17 @@ class HubConversationBridge(
 
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private val patchOrder = HubPatchOrder()
 
     /** 请了中枢整份重发聊天页（[requestResync]），还没收到整份。 */
     private val resyncPending = AtomicBoolean(false)
 
-    // 对话与中枢 conv_id 的双向映射，及当前对话打开状态追踪
+    // 对话与中枢 conv_id 的双向映射，以及在途打开令牌和最近状态序号
     private val convById = ConcurrentHashMap<String, Conversation>()
     private val idByConv = IdentityHashMap<Conversation, String>()
+    private val pendingOpenIds = IdentityHashMap<Conversation, Long>()
+    private var nextOpenSeq: Long = 0L
+    private val lastProjectionSeq = ConcurrentHashMap<String, Long>()
     @Volatile private var activeChatTarget: Conversation? = null
-    @Volatile private var activeChatConvId: String = ""
-    @Volatile private var pendingOpenLatch: CountDownLatch? = null
-    @Volatile private var openWaitMinSeq: Long = 0L
-    @Volatile private var openWaitOldConvId: String = ""
-    @Volatile private var openWaitTarget: Conversation? = null
 
     private val watchedTasks = ConcurrentHashMap.newKeySet<String>()
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
@@ -274,11 +269,9 @@ class HubConversationBridge(
         title: String,
         harness: String,
     ) {
-        retarget(conversation)
+        val token = prepareOpen(conversation)
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
-        submitRpc { client ->
-            openAndWait(client, conversation, "open", params)
-        }
+        submitRpc { client -> openChat(client, conversation, "open", params, token) }
     }
 
     override fun startNew(
@@ -287,19 +280,15 @@ class HubConversationBridge(
         cwd: String,
         harness: String,
     ) {
-        retarget(conversation)
+        val token = prepareOpen(conversation)
         val params = HubConvParams.newParams(backend, cwd, harness)
-        submitRpc { client ->
-            openAndWait(client, conversation, "new", params)
-        }
+        submitRpc { client -> openChat(client, conversation, "new", params, token) }
     }
 
     override fun fork(child: Conversation, last: String) {
-        retarget(child)
+        val token = prepareOpen(child)
         val params = buildJsonObject { put("last", last) }
-        submitRpc { client ->
-            openAndWait(client, child, "fork", params)
-        }
+        submitRpc { client -> openChat(client, child, "fork", params, token) }
     }
 
     override fun closeCurrent() {
@@ -407,7 +396,10 @@ class HubConversationBridge(
         spec: HubBackgroundSendSpec,
     ): HubBackgroundInfo? {
         val params = HubConvParams.bgOpenAndSendParams(spec)
-        val res = client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) as? JsonObject
+        val res =
+            client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) { result ->
+                registerOpenResult(result, conversation)
+            } as? JsonObject
         val info = res?.let(HubChatDecoder::decodeBackgroundInfo) ?: return null
         registerConvId(info.convId, conversation)
         main.post { conversation.applyHubBackgroundInfo(info) }
@@ -730,18 +722,11 @@ class HubConversationBridge(
             dropEntries.forEach { (conv, id) ->
                 idByConv.remove(conv)
                 convById.remove(id, conv)
+                lastProjectionSeq.remove(id)
             }
-        }
-        synchronized(openLock) {
+            pendingOpenIds.keys.filter(predicate).forEach(pendingOpenIds::remove)
             if (activeChatTarget?.let(predicate) == true) {
                 activeChatTarget = null
-                activeChatConvId = ""
-            }
-            if (openWaitTarget?.let(predicate) == true) {
-                openWaitTarget = null
-                openWaitOldConvId = ""
-                pendingOpenLatch?.countDown()
-                pendingOpenLatch = null
             }
         }
     }
@@ -764,7 +749,6 @@ class HubConversationBridge(
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
-        signalCurrentReady()
         rpcExecutor.shutdownNow()
     }
 
@@ -774,18 +758,7 @@ class HubConversationBridge(
         if (closed.get()) return
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return
         if (!patch.hasChat) return
-        val chat = patch.chat
-        if (chat != null && pendingOpenLatch != null && isOpenSettled(delta.seq, chat)) {
-            settleOpen(chat.convId)
-        }
         postPatch(delta.seq, patch)
-    }
-
-    private fun isOpenSettled(seq: Long, chat: HubChatState): Boolean {
-        if (chat.opening) return false
-        if (seq > 0L && seq <= openWaitMinSeq) return false
-        if (chat.problem != null) return true
-        return chat.convId.isNotEmpty() && chat.convId != openWaitOldConvId
     }
 
     private fun postPatch(seq: Long, patch: HubChatPatch) {
@@ -793,24 +766,31 @@ class HubConversationBridge(
     }
 
     private fun applyOnMain(seq: Long, patch: HubChatPatch) {
-        if (closed.get() || !patchOrder.accept(seq, patch.full)) return
-        val chat = patch.chat ?: return
-        val target = resolveCurrentTarget(chat) ?: return
-        val owner = chat.convId.takeIf { it.isNotEmpty() }?.let { convById[it] }
-        if (owner != null && owner !== target) {
-            applyToLeft(owner, chat)
-            return
-        }
-        if (chat.convId.isNotEmpty()) {
-            activeChatConvId = chat.convId
-            registerConvId(chat.convId, target)
-        }
+        if (closed.get()) return
         if (patch.full) resyncPending.set(false)
+        val chat = patch.chat ?: return
+        val convId = chat.convId
+        if (convId.isEmpty()) return
+        val target = synchronized(mapLock) { convById[convId] } ?: return
+        val current = activeChatTarget ?: hub.current
+        if (target !== current && target !in hub.liveConversations) return
+        recordProjectionSeq(convId, seq)
         if (!target.applyHubProjection(chat)) {
             DiagLog.warn(DiagTopic.App, "聊天页条目的增量和这边的对不上，请 zeta-hub 整份重发")
             requestResync()
+            return
         }
-        refreshWatchedExtras(target)
+        if (target === current) refreshWatchedExtras(target)
+    }
+
+    private fun recordProjectionSeq(convId: String, seq: Long) {
+        if (seq > 0L) lastProjectionSeq.merge(convId, seq, ::maxOf)
+    }
+
+    private fun isStaleEvent(event: HubEvent): Boolean {
+        if (event.seq <= 0L || event.convId.isEmpty()) return false
+        val projected = lastProjectionSeq[event.convId] ?: 0L
+        return event.seq <= projected
     }
 
     /** 解码中枢推来的聊天页；格式不对时记一条诊断日志、请中枢整份重发（[requestResync]），这一份不用，返回 null。 */
@@ -832,17 +812,6 @@ class HubConversationBridge(
                 .onFailure { resyncPending.set(false) }
                 .getOrThrow()
         }
-    }
-
-    /** 别的对话的状态（界面换走后、中枢换过去前推来的）：那个对话还在后台跑着时照到它身上，已经放开的丢掉。 */
-    private fun applyToLeft(owner: Conversation, chat: HubChatState) {
-        if (owner in hub.liveConversations) owner.applyHubProjection(chat)
-    }
-
-    private fun resolveCurrentTarget(chat: HubChatState): Conversation? {
-        val target = activeChatTarget ?: hub.current
-        if (target.backend != chat.backend && chat.backend.isNotEmpty()) return null
-        return target
     }
 
     private fun refreshWatchedExtras(target: Conversation) {
@@ -877,11 +846,17 @@ class HubConversationBridge(
     private fun handleTurnFinished(event: HubEvent) {
         val conv = ensureConversationForEvent(event) ?: return
         val text = turnEventText(event)
-        conv.applyHubTurnFinished(event.stopped, text, event.answer)
+        conv.applyHubTurnFinished(
+            stopped = event.stopped,
+            text = text,
+            answer = event.answer,
+            preserveNewerState = isStaleEvent(event),
+        )
     }
 
     private fun handlePendingChanged(event: HubEvent) {
         val conv = ensureConversationForEvent(event) ?: return
+        if (isStaleEvent(event)) return
         val prompts = HubChatDecoder.decodeEventPrompts(event)
         conv.applyHubPendingChanged(prompts)
     }
@@ -892,13 +867,7 @@ class HubConversationBridge(
 
     private fun resolveConversationForEvent(event: HubEvent): Conversation? {
         if (event.convId.isEmpty()) return null
-        convById[event.convId]?.let {
-            return it
-        }
-        if (event.convId == activeChatConvId) {
-            return activeChatTarget ?: hub.current
-        }
-        return null
+        return synchronized(mapLock) { convById[event.convId] }
     }
 
     private fun ensureConversationForEvent(event: HubEvent): Conversation? {
@@ -964,98 +933,85 @@ class HubConversationBridge(
         main.post { conv.coreSubagent(sub) }
     }
 
-    private fun openAndWait(
+    private fun prepareOpen(conversation: Conversation): Long =
+        synchronized(mapLock) {
+            activeChatTarget = conversation
+            (++nextOpenSeq).also { pendingOpenIds[conversation] = it }
+        }
+
+    private fun beginOpenToken(conversation: Conversation): Long =
+        synchronized(mapLock) { (++nextOpenSeq).also { pendingOpenIds[conversation] = it } }
+
+    private fun finishOpenToken(conversation: Conversation, token: Long) {
+        synchronized(mapLock) {
+            if (pendingOpenIds[conversation] == token) pendingOpenIds.remove(conversation)
+        }
+    }
+
+    private fun openChat(
         client: ZetaHubClient,
         conversation: Conversation,
         method: String,
         params: JsonObject,
+        token: Long,
     ) {
-        val latch = armOpenWait(conversation, client.stateSeq)
-        client.call(method, params)
-        if (latch.await(OPEN_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)) return
-        val snap = runCatching { client.stateSnapshot() }.getOrNull() ?: return
-        val chat = decodeOrResync { HubChatDecoder.decodeSnapshot(snap) }?.chat ?: return
-        if (!chat.opening && chat.convId.isNotEmpty()) {
-            settleOpen(chat.convId)
-            postPatch(snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
+        val ready =
+            synchronized(mapLock) {
+                if (pendingOpenIds[conversation] != token) {
+                    false
+                } else {
+                    activeChatTarget = conversation
+                    true
+                }
+            }
+        if (!ready) return
+        try {
+            client.call(method, params) { result ->
+                registerOpenResult(result, conversation, token)
+            }
+        } finally {
+            finishOpenToken(conversation, token)
         }
     }
 
-    private fun armOpenWait(conversation: Conversation, minSeq: Long): CountDownLatch =
-        synchronized(openLock) {
-            val prevId = activeChatConvId
-            activeChatTarget = conversation
-            openWaitTarget = conversation
-            activeChatConvId = ""
-            openWaitMinSeq = minSeq
-            openWaitOldConvId = prevId
-            CountDownLatch(1).also { pendingOpenLatch = it }
+    private fun registerOpenResult(
+        result: JsonElement,
+        conversation: Conversation,
+        token: Long? = null,
+    ) {
+        val convId = (result as? JsonObject)?.str("conv_id").orEmpty()
+        if (convId.isEmpty()) return
+        synchronized(mapLock) {
+            if (token != null) {
+                if (pendingOpenIds[conversation] != token) return
+                pendingOpenIds.remove(conversation)
+            }
+            bindConvLocked(convId, conversation)
         }
-
-    /** 界面换到 [next]：记下正在离开的对话（[noteLeaving]）再换目标。在主线程上调用。 */
-    private fun retarget(next: Conversation) {
-        noteLeaving()
-        activeChatTarget = next
-    }
-
-    /**
-     * 界面要离开正显示的对话：把它的 conv_id 登记给它自己。中枢处理到换对话的请求之前还会推来它的补丁和事件，
-     * 按登记落回它身上（[applyOnMain]、[resolveConversationForEvent]），不落到界面接着显示的对话上。在主线程上调用。
-     */
-    private fun noteLeaving() {
-        val left = activeChatConvId
-        if (left.isNotEmpty()) activeChatTarget?.let { registerConvId(left, it) }
     }
 
     private fun closeCurrentTarget() {
-        val (target, convId) =
-            synchronized(openLock) {
-                val t = activeChatTarget
-                val id = activeChatConvId
-                activeChatTarget = null
-                activeChatConvId = ""
-                openWaitMinSeq = 0L
-                openWaitOldConvId = ""
-                openWaitTarget = null
-                pendingOpenLatch?.countDown()
-                pendingOpenLatch = null
-                t to id
+        val target =
+            synchronized(mapLock) {
+                activeChatTarget.also {
+                    activeChatTarget = null
+                    if (it != null) pendingOpenIds.remove(it)
+                }
             }
-        unregisterConvId(convId)
         target?.let(::unregisterConv)
     }
 
-    /** 等着的打开有了结果：把中枢报的 [convId] 登记给等着打开的那个对话（之后它的补丁和事件按登记落到它身上），再放行。 */
-    private fun settleOpen(convId: String) {
-        synchronized(openLock) {
-            val latch = pendingOpenLatch ?: return
-            if (convId.isNotEmpty()) {
-                activeChatConvId = convId
-                openWaitTarget?.let { registerConvId(convId, it) }
-            }
-            openWaitTarget = null
-            pendingOpenLatch = null
-            latch.countDown()
-        }
-    }
-
-    private fun signalCurrentReady() {
-        synchronized(openLock) {
-            pendingOpenLatch?.countDown()
-            pendingOpenLatch = null
-        }
-    }
-
     private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
-        if (activeChatTarget === conversation && activeChatConvId.isNotEmpty()) return
+        if (activeChatTarget === conversation && !convIdOf(conversation).isNullOrEmpty()) return
         openCurrent(client, conversation)
     }
 
     /** 让中枢的聊天窗格打开 [conversation]：有会话号按会话号，否则按核心 key 接回（没有 key 时是新对话）。 */
     private fun openCurrent(client: ZetaHubClient, conversation: Conversation) {
+        val token = beginOpenToken(conversation)
         val sid = conversation.sessionId
         if (!sid.isNullOrEmpty()) {
-            openAndWait(
+            openChat(
                 client,
                 conversation,
                 "open",
@@ -1067,9 +1023,10 @@ class HubConversationBridge(
                     title = conversation.title,
                     harness = conversation.harness,
                 ),
+                token,
             )
         } else {
-            openAndWait(
+            openChat(
                 client,
                 conversation,
                 "new",
@@ -1079,6 +1036,7 @@ class HubConversationBridge(
                     harness = conversation.harness,
                     key = conversation.view.state.key,
                 ),
+                token,
             )
         }
     }
@@ -1088,16 +1046,28 @@ class HubConversationBridge(
 
     private fun registerConvId(convId: String, conversation: Conversation) {
         if (convId.isEmpty()) return
-        synchronized(mapLock) {
-            convById[convId] = conversation
-            idByConv[conversation] = convId
+        synchronized(mapLock) { bindConvLocked(convId, conversation) }
+    }
+
+    private fun bindConvLocked(convId: String, conversation: Conversation) {
+        val prevId = idByConv.put(conversation, convId)
+        if (prevId != null && prevId != convId) {
+            convById.remove(prevId, conversation)
+            lastProjectionSeq.remove(prevId)
+        }
+        val prevConv = convById.put(convId, conversation)
+        if (prevConv != null && prevConv !== conversation && idByConv[prevConv] == convId) {
+            idByConv.remove(prevConv)
         }
     }
 
     private fun unregisterConv(conversation: Conversation): String? =
         synchronized(mapLock) {
             val id = idByConv.remove(conversation)
-            if (id != null) convById.remove(id, conversation)
+            if (id != null) {
+                convById.remove(id, conversation)
+                lastProjectionSeq.remove(id)
+            }
             id
         }
 
@@ -1108,9 +1078,7 @@ class HubConversationBridge(
             if (conv != null && idByConv[conv] == convId) {
                 idByConv.remove(conv)
             }
-        }
-        synchronized(openLock) {
-            if (activeChatConvId == convId) activeChatConvId = ""
+            lastProjectionSeq.remove(convId)
         }
     }
 
@@ -1146,10 +1114,11 @@ class HubConversationBridge(
     private fun ensureReadyClient(): ZetaHubClient? {
         val client = binding.obtain() ?: return null
         if (initialSynced.compareAndSet(false, true)) {
-            val snapshot = runCatching {
-                client.stateSnapshot()
+            runCatching {
+                client.start()
+                client.requestSnapshot()
             }
-                .getOrElse { err ->
+                .onFailure { err ->
                     initialSynced.set(false)
                     DiagLog.warn(
                         DiagTopic.App,
@@ -1157,8 +1126,6 @@ class HubConversationBridge(
                     )
                     return null
                 }
-            val seq = snapshot.long("seq") ?: 0L
-            decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }?.let { postPatch(seq, it) }
         }
         return client
     }
@@ -1211,7 +1178,6 @@ class HubConversationBridge(
     }
 
     companion object {
-        private const val OPEN_WAIT_TIMEOUT_MS = 15_000L
         private const val BG_CALL_TIMEOUT_MS = 60_000L
         private const val LONG_CALL_TIMEOUT_MS = 60_000L
         private const val MCP_CALL_TIMEOUT_MS = 150_000L

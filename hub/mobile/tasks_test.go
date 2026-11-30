@@ -22,7 +22,7 @@ func TestTasks(t *testing.T) {
 		})
 	}
 	id := addDevice(t, c, d)
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening && ch.Conv != nil })
 	conv := c.hub.Chat().Conv.Name()
 	l := d.Chat(id)

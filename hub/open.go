@@ -45,11 +45,23 @@ type openingConv struct {
 	conv atomic.Pointer[chat.Conversation]
 
 	// 以下字段只在主线程上读写。
-	chat       *Chat
-	bg         bool
-	abandoned  bool
-	unattended *Unattended
-	waiters    []func(conv *chat.Conversation, convID string, err error)
+	chat        *Chat
+	bg          bool
+	abandoned   bool
+	unattended  *Unattended
+	waiters     []func(conv *chat.Conversation, convID string, err error)
+	chatWaiters []func(conv *chat.Conversation, err error)
+}
+
+func notifyChatWaiters(op *openingConv, conv *chat.Conversation, err error) {
+	if len(op.chatWaiters) == 0 {
+		return
+	}
+	waiters := op.chatWaiters
+	op.chatWaiters = nil
+	for _, w := range waiters {
+		w(conv, err)
+	}
 }
 
 func (op *openingConv) sessionID() string {
@@ -307,9 +319,13 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 		sess.Harness = sessionproto.NormalizeHarness(sess.Harness)
 	}
 
+	convID := req.reuseConvID
+	if req.foreground && convID == "" {
+		convID = h.allocConvID(req.backend)
+	}
 	if x.Off {
 		if req.foreground {
-			h.chat = &Chat{Backend: req.backend, Session: sess, convID: req.reuseConvID, key: req.key}
+			h.chat = &Chat{Backend: req.backend, Session: sess, convID: convID, key: req.key}
 		}
 		notify(nil, "", errors.New(h.Unavailable(req.backend)))
 		return
@@ -317,13 +333,11 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 	if !h.Usable(req.backend) {
 		why := errors.New(h.Unavailable(req.backend))
 		if req.foreground {
-			h.chat = &Chat{Backend: req.backend, Session: sess, Problem: why, convID: req.reuseConvID, key: req.key}
+			h.chat = &Chat{Backend: req.backend, Session: sess, Problem: why, convID: convID, key: req.key}
 		}
 		notify(nil, "", why)
 		return
 	}
-
-	convID := req.reuseConvID
 	if convID == "" {
 		convID = h.allocConvID(req.backend)
 	}
@@ -436,6 +450,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		op.chat.Conv = conv
 		op.chat.CwdProblem = cwdProblem
 		op.chat.key = cmp.Or(conv.Key(), op.chat.key)
+		notifyChatWaiters(op, conv, nil)
 	case op.bg:
 		h.bg[op.convID] = &BackgroundSession{
 			ConvID:     op.convID,
@@ -444,10 +459,16 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 			Conv:       conv,
 			Unattended: cloneUnattended(op.unattended),
 		}
+		notifyChatWaiters(op, nil, locales.Err(locales.MobileChatNotOpen))
 	default:
 		// 打开途中前台已经换走且没有后台调用方在等：静默收掉
 		h.unbindConv(conv)
 		h.closeConv(conv)
+		werr := locales.Err(locales.MobileChatNotOpen)
+		for _, w := range op.waiters {
+			w(nil, "", werr)
+		}
+		notifyChatWaiters(op, nil, werr)
 		if wasUnnamed {
 			h.retryPendingActivity(op.backend)
 		}
@@ -469,7 +490,7 @@ func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, e
 	} else if created := op.conv.Load(); created != nil {
 		h.unbindConv(created)
 	}
-	if len(op.waiters) == 0 {
+	if len(op.waiters) == 0 && len(op.chatWaiters) == 0 {
 		return
 	}
 	werr := locales.Err(locales.MobileChatNotOpen)
@@ -479,6 +500,7 @@ func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, e
 	for _, w := range op.waiters {
 		w(nil, "", werr)
 	}
+	notifyChatWaiters(op, nil, werr)
 }
 
 func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error) {
@@ -487,6 +509,7 @@ func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error)
 	for _, w := range op.waiters {
 		w(nil, "", wrapped)
 	}
+	notifyChatWaiters(op, nil, wrapped)
 	if op.chat == nil || h.chat != op.chat {
 		return
 	}
@@ -584,13 +607,14 @@ func (h *Hub) abandonConnOpenings(c *chatConn) {
 	})
 }
 
-// detachChatOpening 在聊天窗格被显式关闭时摘除对应的在途打开（没有后台等待方时直接作废）。
+// detachChatOpening 在聊天窗格被显式关闭时摘除对应的在途打开（没有后台等待方时直接作废），并立即唤醒前台等待方。
 func (h *Hub) detachChatOpening(ch *Chat) {
 	h.opening = slices.DeleteFunc(h.opening, func(op *openingConv) bool {
 		if op.chat != ch {
 			return false
 		}
 		op.chat = nil
+		notifyChatWaiters(op, nil, locales.Err(locales.MobileChatNotOpen))
 		if op.bg {
 			return false
 		}
@@ -702,6 +726,38 @@ func (h *Hub) reopenBackground(bg *BackgroundSession) {
 		reuseConvID: convID,
 		unattended:  u,
 	})
+}
+
+// WaitChatReady 等当前聊天窗格里的对话打开成或分支完成：已有 Conv 时立即交回；
+// 正在打开或分支时挂进在途请求，完成或失败后在主线程回调；未打开或已失败时立即报错。主线程上调用。
+func (h *Hub) WaitChatReady(done func(conv *chat.Conversation, err error)) {
+	if done == nil {
+		return
+	}
+	c := h.chat
+	if c == nil {
+		done(nil, locales.Err(locales.MobileChatNotOpen))
+		return
+	}
+	if c.Conv != nil {
+		done(c.Conv, nil)
+		return
+	}
+	if c.Opening {
+		if op := h.findOpeningForChat(c); op != nil {
+			op.chatWaiters = append(op.chatWaiters, done)
+			return
+		}
+		if fk := h.findForkingForChat(c); fk != nil {
+			fk.waiters = append(fk.waiters, done)
+			return
+		}
+	}
+	if c.Problem != nil {
+		done(nil, c.Problem)
+		return
+	}
+	done(nil, locales.Err(locales.MobileChatNotOpen))
 }
 
 // reopenBackend 在设备 id 更换连接后，在新连接上重开该设备当前的聊天窗格对话与后台对话，编号保持不变。
