@@ -51,7 +51,7 @@ else
   APK=app/build/outputs/apk/debug/app-debug.apk
   [ -f "$APK" ] || { echo "没有 $APK" >&2; exit 1; }
   # 包名对不上（例如上次构建被别的变体覆盖）就不装
-  aapt2=$(ls -d "${ANDROID_HOME:-$HOME/Android/Sdk}"/build-tools/*/aapt2 2>/dev/null | tail -n 1 || true)
+  aapt2=$(zeta_aapt2)
   if [[ -n $aapt2 ]]; then
     built=$("$aapt2" dump packagename "$APK")
     [[ $built == com.dzshzx.zeta.dev ]] || { echo "$APK 是 $built 的包，不是测试版：去掉 --no-build 重新构建" >&2; exit 1; }
