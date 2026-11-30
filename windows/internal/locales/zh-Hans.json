@@ -888,6 +888,14 @@
   "@claudecfgAgentModel": {
     "description": "Subagent 编辑页的一组和下拉。"
   },
+  "claudecfgAgentEffort": "思考强度",
+  "@claudecfgAgentEffort": {
+    "description": "Subagent 编辑页模型一组里选思考强度（前言的 effort）的一行和下拉；只有 Claude Code 有。"
+  },
+  "claudecfgAgentEffortFollow": "跟随会话",
+  "@claudecfgAgentEffortFollow": {
+    "description": "Subagent 编辑页思考强度的选项：不写 effort，沿用会话的思考强度。"
+  },
   "claudecfgAgentModelFooter": "默认跟随主对话所用的模型。",
   "@claudecfgAgentModelFooter": {
     "description": "Subagent 编辑页模型一组下面的说明。"

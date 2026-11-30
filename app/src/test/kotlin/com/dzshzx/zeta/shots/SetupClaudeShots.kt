@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.shots
 
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -106,6 +107,27 @@ class SetupClaudeShots : ShotTest() {
             prepare = {
                 dismissNotice()
                 onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
+                mainClock.advanceTimeBy(600)
+                onNodeWithText(Strings.setupAgentsEffort()).assertExists()
+            },
+        ) {
+            ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+        }
+    }
+
+    /** 编辑页模型下面的「思考强度」一行展开：跟随会话加五档。 */
+    @Test
+    fun agentEditorEffort() {
+        val hub = Fixtures.readyHub(app)
+        shoot(
+            "claude-agent-editor-effort",
+            prepare = {
+                dismissNotice()
+                onNodeWithContentDescription(Strings.setupAgentsNew()).performClick()
+                mainClock.advanceTimeBy(600)
+                onNodeWithText(Strings.setupAgentsEffort()).scrollIntoView()
+                tap(Strings.setupAgentsEffort())
+                onNode(hasText(Strings.coreEffortXHigh()) and IsPlaced).assertExists()
             },
         ) {
             ClaudeAgentsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})

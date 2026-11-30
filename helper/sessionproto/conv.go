@@ -2,6 +2,10 @@ package sessionproto
 
 import "github.com/dzshzx/Zeta/helper/locales"
 
+// EffortLevels 是 Claude Code 认的几档思考强度（--effort、settings 的 effortLevel、Subagent 前言的 effort），从低到高。
+// 核心、中枢和桌面版共用这一份。
+var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
 // Todo 是 Claude 当前任务清单里的一项（conv.state 的 todos）。ActiveForm 是进行中时的说法（「正在运行测试」），没有时同 Content。
 type Todo struct {
 	Key        string `json:"key"`

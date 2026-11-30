@@ -138,16 +138,16 @@ func TestConfigMethods(t *testing.T) {
 
 		{"Agents", func(cl *Client) (any, error) { return cl.Agents(ctx) },
 			"config.agents.list", `{}`,
-			`[{"file":"rev.md","name":"rev","description":"审查","model":"","tools":null,"prompt":"p","extraKeys":["color"],"sha":"s1"}]`,
-			[]Subagent{{File: "rev.md", Name: "rev", Description: "审查", Prompt: "p", ExtraKeys: []string{"color"}, SHA: "s1"}}},
+			`[{"file":"rev.md","name":"rev","description":"审查","model":"","effort":"high","tools":null,"prompt":"p","extraKeys":["color"],"sha":"s1"}]`,
+			[]Subagent{{File: "rev.md", Name: "rev", Description: "审查", Effort: "high", Prompt: "p", ExtraKeys: []string{"color"}, SHA: "s1"}}},
 		{"SaveAgent", func(cl *Client) (any, error) {
-			return cl.SaveAgent(ctx, agent, SubagentDraft{Name: "rev2", Tools: []string{"Read"}, Prompt: "p"})
+			return cl.SaveAgent(ctx, agent, SubagentDraft{Name: "rev2", Effort: "low", Tools: []string{"Read"}, Prompt: "p"})
 		}, "config.agents.save",
-			`{"draft":{"name":"rev2","description":"","model":"","tools":["Read"],"prompt":"p"},` +
-				`"original":{"file":"rev.md","name":"rev","description":"","model":"","tools":null,"prompt":"","extraKeys":null,"sha":"s1"}}`,
+			`{"draft":{"name":"rev2","description":"","model":"","effort":"low","tools":["Read"],"prompt":"p"},` +
+				`"original":{"file":"rev.md","name":"rev","description":"","model":"","effort":"","tools":null,"prompt":"","extraKeys":null,"sha":"s1"}}`,
 			`{"file":"rev2.md"}`, "rev2.md"},
 		{"SaveAgent new", func(cl *Client) (any, error) { return cl.SaveAgent(ctx, nil, SubagentDraft{Name: "n"}) },
-			"config.agents.save", `{"draft":{"name":"n","description":"","model":"","tools":null,"prompt":""},"original":null}`,
+			"config.agents.save", `{"draft":{"name":"n","description":"","model":"","effort":"","tools":null,"prompt":""},"original":null}`,
 			`{"file":"n.md"}`, "n.md"},
 		{"DeleteAgent", func(cl *Client) (any, error) { return nil, cl.DeleteAgent(ctx, "rev.md") },
 			"config.agents.delete", `{"file":"rev.md"}`, `null`, nil},

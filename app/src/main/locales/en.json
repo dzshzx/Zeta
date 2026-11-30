@@ -1180,6 +1180,8 @@
   "setupAgentsWhenMissing": "Fill in “When to use” to save",
   "setupAgentsModelFooter": "“Default” usually works like “Same as main conversation” and uses the current conversation's model.",
   "setupAgentsModel": "Model",
+  "setupAgentsEffort": "Thinking effort",
+  "setupAgentsEffortFollow": "Same as session",
   "setupAgentsTools": "Tools",
   "setupAgentsToolsFooter": "With “All tools” off, it can only use the checked tools and those listed in “Other tools”, separated by commas.",
   "setupAgentsAllToolsSummary": "Same as the main conversation, including MCP tools",

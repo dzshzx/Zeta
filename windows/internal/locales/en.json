@@ -160,6 +160,8 @@
   "claudecfgAgentPromptPlaceholder": "You are a code reviewer…",
   "claudecfgAgentExtraKeys": "Also sets {keys}, which are kept as they are when saving.",
   "claudecfgAgentModel": "Model",
+  "claudecfgAgentEffort": "Thinking effort",
+  "claudecfgAgentEffortFollow": "Same as session",
   "claudecfgAgentModelFooter": "By default it uses the main conversation's model.",
   "claudecfgAgentToolsFooter": "With “All tools” off, it can use only the checked ones. Write MCP tools as mcp__server__tool, separated by commas.",
   "claudecfgTools": "Tools",

@@ -9,10 +9,12 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// ~/.claude/agents 下的 Subagent 文件：前言写 name、description、model、tools，正文是系统提示词。改写时只重写这四个键，
-// 界面不管的键（color、permissionMode、skills……）按原文行留着。
+// ~/.claude/agents 下的 Subagent 文件：前言写 name、description、model、effort、tools，正文是系统提示词。改写时只重写这几个键，
+// 界面不管的键（color、permissionMode、skills……）按原文行留着。effort 只有 Claude Code 的子代理有文档；Antigravity
+// （~/.gemini/config/agents）那边不管它，有的话按界面不管的键原样留着。
 
 // Subagent 是一个 Subagent 文件。
 type Subagent struct {
@@ -22,7 +24,8 @@ type Subagent struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
-	Tools       []string `json:"tools"` // null 是没写 tools，可以用全部工具
+	Effort      string   `json:"effort"` // 前言里 effort 的原值，没写为空；不在 sessionproto.EffortLevels 里的也照原样带出来；Antigravity 下总为空
+	Tools       []string `json:"tools"`  // null 是没写 tools，可以用全部工具
 	Prompt      string   `json:"prompt"`
 	ExtraKeys   []string `json:"extraKeys"` // 界面不管、原样留着的键
 	SHA         string   `json:"sha"`       // 读到时内容的 sha256，保存前判断文件在编辑期间有没有被改过
@@ -33,14 +36,24 @@ type SubagentDraft struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
-	Tools       []string `json:"tools"` // null 是全部工具
+	Effort      string   `json:"effort"` // 空是不写，Subagent 用主对话的模型时沿用会话的思考强度；Antigravity 下不用
+	Tools       []string `json:"tools"`  // null 是全部工具
 	Prompt      string   `json:"prompt"`
 }
 
 var (
-	agentKnown       = []string{"name", "description", "model", "tools"}
+	agentKnown       = []string{"name", "description", "model", "effort", "tools"}
+	agyAgentKnown    = []string{"name", "description", "model", "tools"}
 	agentNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
+
+// agentKeys 是这个工具的 Subagent 前言里 Zeta 改写的键。
+func (s *Store) agentKeys() []string {
+	if s.IsAgy() {
+		return agyAgentKnown
+	}
+	return agentKnown
+}
 
 // ValidAgentName：小写字母、数字和连字符，以字母或数字开头，最长 64。
 func ValidAgentName(name string) bool { return agentNamePattern.MatchString(name) }
@@ -53,7 +66,8 @@ func (s *Store) Agents() []Subagent { return s.AgentsIn("") }
 // AgentsIn 列出 Subagent；agy 下若传入 cwd，则一并列出工作区 .agents/agents 里的定义（标为只读）。
 func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
-	out := readAgentDir(dir, "", "user", false)
+	known := s.agentKeys()
+	out := readAgentDir(dir, "", "user", false, known)
 	if s.IsAgy() && cwd != "" {
 		wsRoot := agyWorkspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
@@ -61,7 +75,7 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 			for _, a := range out {
 				seen[a.Name] = true
 			}
-			for _, a := range readAgentDir(wsRoot+"/.agents/agents", ".agents/agents/", "project", true) {
+			for _, a := range readAgentDir(wsRoot+"/.agents/agents", ".agents/agents/", "project", true, known) {
 				if !seen[a.Name] {
 					out = append(out, a)
 				}
@@ -71,14 +85,14 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	return out
 }
 
-func readAgentDir(dir, filePrefix, scope string, readOnly bool) []Subagent {
+func readAgentDir(dir, filePrefix, scope string, readOnly bool, known []string) []Subagent {
 	out := []Subagent{}
 	for _, rel := range agentFiles(dir, "", 0) {
 		data, size, ok := readHead(dir+"/"+rel, MaxText+1)
 		if !ok || size > MaxText {
 			continue
 		}
-		a := parseAgent(filePrefix+rel, string(data))
+		a := parseAgent(filePrefix+rel, string(data), known)
 		a.Scope = scope
 		a.ReadOnly = readOnly
 		a.SHA = sha256Hex(data)
@@ -109,13 +123,17 @@ func agentFiles(dir, rel string, depth int) []string {
 	return out
 }
 
-func parseAgent(file, text string) Subagent {
+// parseAgent 读出一个 Subagent 文件；known 是这个工具改写的键，别的键进 ExtraKeys。
+func parseAgent(file, text string, known []string) Subagent {
 	frontText, body, _ := splitFront(text)
 	meta := parseFront(frontText)
 	a := Subagent{
 		File: file, Name: meta.get("name"), Model: meta.get("model"), Prompt: strings.Trim(body, "\n"),
 		// 有的文件把换行写成字面上的 \n
 		Description: strings.ReplaceAll(meta.get("description"), `\n`, "\n"),
+	}
+	if slices.Contains(known, "effort") {
+		a.Effort = meta.get("effort")
 	}
 	if v, ok := meta.values["tools"]; ok && v.fields == nil {
 		a.Tools = []string{}
@@ -130,7 +148,7 @@ func parseAgent(file, text string) Subagent {
 		}
 	}
 	for _, k := range meta.keys {
-		if !slices.Contains(agentKnown, k) {
+		if !slices.Contains(known, k) {
 			a.ExtraKeys = append(a.ExtraKeys, k)
 		}
 	}
@@ -174,11 +192,25 @@ func agentTarget(original, name string) string {
 	return name + ".md"
 }
 
-// renderAgent 拼出文件内容；original 是原文件的内容（新建为空），从里面留下不认识的键。
-func renderAgent(d SubagentDraft, original string) string {
+// effortProblem：思考强度只能不写或是 sessionproto.EffortLevels 里的一档；文件里原来写的别的值没改动时照原样留着。
+func effortProblem(effort, originalText string) error {
+	if effort == "" || slices.Contains(sessionproto.EffortLevels, effort) {
+		return nil
+	}
+	if frontText, _, ok := splitFront(originalText); ok && parseFront(frontText).get("effort") == effort {
+		return nil
+	}
+	return locales.Err("cfgAgentBadEffort", "value", effort)
+}
+
+// renderAgent 拼出文件内容；original 是原文件的内容（新建为空），从里面留下不认识的键。known 是这个工具改写的键。
+func renderAgent(d SubagentDraft, original string, known []string) string {
 	lines := []string{"---", "name: " + strings.TrimSpace(d.Name), "description: " + yamlValue(strings.TrimSpace(d.Description))}
 	if m := strings.TrimSpace(d.Model); m != "" {
 		lines = append(lines, "model: "+yamlValue(m))
+	}
+	if e := strings.TrimSpace(d.Effort); e != "" && slices.Contains(known, "effort") {
+		lines = append(lines, "effort: "+yamlValue(e))
 	}
 	if d.Tools != nil {
 		var cleaned []string
@@ -195,7 +227,7 @@ func renderAgent(d SubagentDraft, original string) string {
 	}
 	if frontText, _, ok := splitFront(original); ok {
 		for _, b := range frontBlocks(frontText) {
-			if !slices.Contains(agentKnown, b.key) && strings.TrimSpace(strings.Join(b.lines, "")) != "" {
+			if !slices.Contains(known, b.key) && strings.TrimSpace(strings.Join(b.lines, "")) != "" {
 				lines = append(lines, b.lines...)
 			}
 		}
@@ -206,7 +238,7 @@ func renderAgent(d SubagentDraft, original string) string {
 
 // SaveAgent 保存一个 Subagent，original 为 nil 是新建；改了名字时旧文件删掉。返回保存后的文件（相对 ~/.claude/agents）。
 func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
-	d.Name = strings.TrimSpace(d.Name)
+	d.Name, d.Effort = strings.TrimSpace(d.Name), strings.TrimSpace(d.Effort)
 	if err := draftProblemFor(d, s.toolDisplayName()); err != nil {
 		return "", err
 	}
@@ -238,7 +270,13 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			removeAfter = dir + "/" + original.File
 		}
 	}
-	_, err := store(dir+"/"+target, []byte(renderAgent(d, originalText)), expected, removeAfter)
+	known := s.agentKeys()
+	if slices.Contains(known, "effort") {
+		if err := effortProblem(d.Effort, originalText); err != nil {
+			return "", err
+		}
+	}
+	_, err := store(dir+"/"+target, []byte(renderAgent(d, originalText, known)), expected, removeAfter)
 	if err == ErrConflict {
 		return "", locales.Err("cfgAgentExists", "name", d.Name)
 	}

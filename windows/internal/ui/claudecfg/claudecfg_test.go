@@ -222,10 +222,11 @@ func TestNewSubagent(t *testing.T) {
 	f.typeInto("适用场景", "改完代码后审查")
 	f.press("全部工具")
 	f.press("读取文件")
+	f.pick("思考强度", "高")
 	f.typeInto("系统提示词", "你是审查员")
 	f.click("保存")
 	got := f.serve.Read(".claude/agents/code-reviewer.md")
-	for _, want := range []string{"name: code-reviewer", "description: 改完代码后审查", "tools: Read", "你是审查员"} {
+	for _, want := range []string{"name: code-reviewer", "description: 改完代码后审查", "effort: high", "tools: Read", "你是审查员"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("没有 %q：%s", want, got)
 		}
@@ -534,5 +535,26 @@ func TestAgyDefaultModeAndToolPermission(t *testing.T) {
 	f.see("终端沙箱")
 	if f.tt.HasText("工具权限策略") {
 		t.Fatal("高级设置页还有工具权限策略")
+	}
+}
+
+// 编辑已有的 Subagent：文件里不认得的思考强度照原样显示；选「跟随会话」保存后 effort 那一行没了。Antigravity 的编辑页没有这一行。
+func TestSubagentEffort(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\neffort: turbo\ncolor: green\n---\n快一点\n")
+	f.press("打开Subagent")
+	f.press(locales.ClaudecfgOpenEntry("fast"))
+	f.see("turbo")
+	f.pick("思考强度", "跟随会话")
+	f.click("保存")
+	if got := f.serve.Read(".claude/agents/fast.md"); strings.Contains(got, "effort") || !strings.Contains(got, "color: green") {
+		t.Errorf("保存后：%s", got)
+	}
+
+	agy := newFixture(t, Options{Harness: "agy"})
+	agy.press("打开Subagent")
+	agy.press("新建 Subagent")
+	if agy.tt.HasText("思考强度") {
+		t.Error("Antigravity 的编辑页有思考强度")
 	}
 }

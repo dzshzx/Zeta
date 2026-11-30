@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Subagent（同桌面版 agents.go）：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、工具，正文是系统提示词。
+/// Subagent（同桌面版 agents.go）：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、思考强度、工具，正文是系统提示词。
+/// 思考强度（effort）只有 Claude Code 的有，Antigravity 的编辑页不显示这一行。
 struct AgentsView: View {
     let calls: ConfigCalls
     @State private var list: [Subagent] = []
@@ -71,6 +72,8 @@ struct AgentDraft: Equatable {
     var name = ""
     var description = ""
     var model = ""
+    /// 空是不写 effort，沿用会话的思考强度
+    var effort = ""
     var prompt = ""
     var allTools = true
     var checked: Set<String> = []
@@ -101,6 +104,7 @@ struct AgentDraft: Equatable {
         name = agent.name
         description = agent.description
         model = agent.model
+        effort = agent.effort ?? ""
         prompt = agent.prompt
         allTools = agent.tools == nil
         let tools = agent.tools ?? []
@@ -127,15 +131,15 @@ struct AgentDraft: Equatable {
     }
 
     func same(as other: AgentDraft) -> Bool {
-        name == other.name && description == other.description && model == other.model && prompt == other.prompt
-            && selectedTools == other.selectedTools
+        name == other.name && description == other.description && model == other.model && effort == other.effort
+            && prompt == other.prompt && selectedTools == other.selectedTools
     }
 
     var params: [String: any Sendable] {
         var out: [String: any Sendable] = [
             "name": name.trimmingCharacters(in: .whitespaces),
             "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
-            "model": model, "prompt": prompt
+            "model": model, "effort": effort.trimmingCharacters(in: .whitespaces), "prompt": prompt
         ]
         if let tools = selectedTools { out["tools"] = tools }
         return out
@@ -154,6 +158,11 @@ struct AgentDraft: Equatable {
             "pro": "Pro"
         ]
         return labels[model.lowercased()] ?? model
+    }
+
+    /// 思考强度的说法：空是「跟随会话」，不认得的照原值。
+    static func effortLabel(_ effort: String) -> String {
+        effort.isEmpty ? String(localized: "跟随会话") : ConfigLabels.effort(effort)
     }
 
     static func toolLabel(_ tool: String) -> String {
@@ -215,6 +224,11 @@ struct AgentEditView: View {
                 Picker("模型", selection: $draft.model) {
                     ForEach(modelValues, id: \.self) { Text(AgentDraft.modelLabel($0)).tag($0) }
                 }
+                if !calls.isAgy {
+                    Picker("思考强度", selection: $draft.effort) {
+                        ForEach(effortValues, id: \.self) { Text(AgentDraft.effortLabel($0)).tag($0) }
+                    }
+                }
             } footer: {
                 Text("默认沿用主对话模型。")
             }
@@ -256,6 +270,12 @@ struct AgentEditView: View {
         let base = calls.isAgy ? AgentDraft.agyModels : AgentDraft.models
         return base.contains { $0.caseInsensitiveCompare(draft.model) == .orderedSame } ? base
             : base + [draft.model]
+    }
+
+    /// 思考强度的选项：跟随会话加五档；文件里写的不在其中时加在最后，照原值显示。
+    private var effortValues: [String] {
+        let base = [""] + ConfigLabels.effortLevels
+        return base.contains(draft.effort) ? base : base + [draft.effort]
     }
 
     private var toolsSection: some View {

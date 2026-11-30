@@ -12,7 +12,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// Subagent：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、工具，正文是系统提示词。
+// Subagent：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、思考强度、工具，正文是系统提示词。
+// 思考强度（effort）只有 Claude Code 的有，Antigravity 那边不显示这一行。
 
 type agentsState struct {
 	list    []coreapi.Subagent
@@ -27,11 +28,11 @@ type agentsState struct {
 
 // agentDraft 是编辑页上的内容；tools 只在 allTools 为假时用。
 type agentDraft struct {
-	name, description, model, prompt string
-	allTools                         bool
-	builtins                         []option
-	checked                          map[string]bool
-	others                           string
+	name, description, model, effort, prompt string
+	allTools                                 bool
+	builtins                                 []option
+	checked                                  map[string]bool
+	others                                   string
 }
 
 // agentModels 是模型下拉里的选项；不写时 Subagent 跟随主对话的模型（除非设了 CLAUDE_CODE_SUBAGENT_MODEL）。
@@ -97,7 +98,7 @@ func draftOfTools(a *coreapi.Subagent, list []option) agentDraft {
 	if a == nil {
 		return d
 	}
-	d.name, d.description, d.model, d.prompt = a.Name, a.Description, a.Model, a.Prompt
+	d.name, d.description, d.model, d.effort, d.prompt = a.Name, a.Description, a.Model, a.Effort, a.Prompt
 	d.allTools = a.Tools == nil
 	var others []string
 	for _, t := range a.Tools {
@@ -198,7 +199,7 @@ func (p *Page) openAgent(a *coreapi.Subagent) {
 func (p *Page) saveAgent() {
 	a := &p.agents
 	d := a.draft
-	draft := coreapi.SubagentDraft{Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description), Model: d.model, Tools: d.tools(), Prompt: d.prompt}
+	draft := coreapi.SubagentDraft{Name: strings.TrimSpace(d.name), Description: strings.TrimSpace(d.description), Model: d.model, Effort: strings.TrimSpace(d.effort), Tools: d.tools(), Prompt: d.prompt}
 	original := a.editing
 	a.saving, a.problem = true, ""
 	p.async(func(ctx context.Context) func() {
@@ -271,28 +272,43 @@ func (p *Page) agentPage(c *ui.Context) {
 }
 
 func agentDraftEqual(a, b agentDraft) bool {
-	return a.name == b.name && a.description == b.description && a.model == b.model && a.prompt == b.prompt &&
+	return a.name == b.name && a.description == b.description && a.model == b.model && a.effort == b.effort && a.prompt == b.prompt &&
 		slices.Equal(a.tools(), b.tools())
 }
 
-// agentModelSection 选模型；文件里写的不在选项里时加在最后，原样保留。
+// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort，Subagent 用主对话的模型时沿用会话的思考强度。
+var agentEfforts = append([]option{{"", locales.ClaudecfgAgentEffortFollow}}, effortLevels...)
+
+// agentModelSection 选模型和思考强度（Antigravity 只有模型）；文件里写的不在选项里时加在最后，原样保留。
 func (p *Page) agentModelSection(c *ui.Context) {
 	d := &p.agents.draft
-	values := []string{}
-	labels := []string{}
-	for _, m := range p.agentModelList() {
-		values, labels = append(values, m.value), append(labels, m.label())
-	}
-	selected := slices.IndexFunc(values, func(v string) bool { return strings.EqualFold(v, d.model) })
-	if selected < 0 {
-		values, labels = append(values, d.model), append(labels, d.model)
-		selected = len(values) - 1
-	}
+	saving := p.agents.saving
 	widget.Group(c, locales.ClaudecfgAgentModel(), locales.ClaudecfgAgentModelFooter(), func(l *widget.List) {
 		item(l, locales.ClaudecfgAgentModel(), "", func() {
-			choice(c, "model", locales.ClaudecfgAgentModel(), labels, selected, p.agents.saving, func(i int) { d.model = values[i] })
+			// 模型别名不分大小写
+			agentChoice(c, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), &d.model, strings.EqualFold, saving)
 		})
+		if !p.isAgy() {
+			item(l, locales.ClaudecfgAgentEffort(), "", func() {
+				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts, &d.effort, func(a, b string) bool { return a == b }, saving)
+			})
+		}
 	})
+}
+
+// agentChoice 是编辑页的一个下拉；*value 不在 list 里时加在最后，显示原值。
+func agentChoice(c *ui.Context, key, name string, list []option, value *string, same func(a, b string) bool, disabled bool) {
+	values := []string{}
+	labels := []string{}
+	for _, m := range list {
+		values, labels = append(values, m.value), append(labels, m.label())
+	}
+	selected := slices.IndexFunc(values, func(v string) bool { return same(v, *value) })
+	if selected < 0 {
+		values, labels = append(values, *value), append(labels, *value)
+		selected = len(values) - 1
+	}
+	choice(c, key, name, labels, selected, disabled, func(i int) { *value = values[i] })
 }
 
 func (p *Page) agentToolsSection(c *ui.Context) {

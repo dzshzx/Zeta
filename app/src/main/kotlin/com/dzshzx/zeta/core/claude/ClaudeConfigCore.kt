@@ -248,6 +248,7 @@ class ClaudeConfigCore(
                 prompt = it.str("prompt").orEmpty(),
                 extraKeys = it.arr("extraKeys").strings(),
                 sha = it.str("sha").orEmpty(),
+                effort = it.str("effort").orEmpty(),
             )
         }
 
@@ -261,6 +262,7 @@ class ClaudeConfigCore(
                     put("model", draft.model)
                     put("tools", draft.tools?.let(::jsonStrings) ?: JsonNull)
                     put("prompt", draft.prompt)
+                    put("effort", draft.effort)
                 }
             }
             .str("file")
@@ -498,6 +500,7 @@ private fun agentJson(agent: Subagent): JsonObject = buildJsonObject {
     put("prompt", agent.prompt)
     put("extraKeys", jsonStrings(agent.extraKeys))
     put("sha", agent.sha)
+    put("effort", agent.effort)
 }
 
 private fun mcpState(o: JsonObject?): McpState =

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
@@ -368,6 +369,7 @@ private fun AgentEditor(
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var description by remember { mutableStateOf(original?.description.orEmpty()) }
     var model by remember { mutableStateOf(original?.model.orEmpty()) }
+    var effort by remember { mutableStateOf(original?.effort.orEmpty()) }
     var allTools by remember { mutableStateOf(original?.tools == null) }
     var checked by remember {
         mutableStateOf(original?.tools.orEmpty().filter { it in commonNames }.toSet())
@@ -382,7 +384,8 @@ private fun AgentEditor(
 
     fun save() {
         val tools = if (allTools) null else chosenTools(checked, others, isAgy)
-        val draft = SubagentDraft(name.trim(), description.trim(), model, tools, prompt)
+        val draft =
+            SubagentDraft(name.trim(), description.trim(), model, tools, prompt, effort.trim())
         saving = true
         error = null
         scope.runConfig({ client.saveAgent(original, draft) }) { result ->
@@ -436,9 +439,11 @@ private fun AgentEditor(
         item(key = "model") {
             AgentModelGroup(
                 model = model,
+                effort = effort,
                 isAgy = isAgy,
                 enabled = !saving,
                 onModelChange = { model = it },
+                onEffortChange = { effort = it },
             )
         }
         item(key = "tools") {
@@ -491,32 +496,66 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 选模型；文件里写的不在选项里时把它加到最后，原样保留。 */
+/** 前言 effort 的选项：“跟随会话”是不写，沿用会话的思考强度。Antigravity 那边不显示这一行。 */
+private val EffortOptions: List<Pair<String, String>>
+    get() = listOf("" to Strings.setupAgentsEffortFollow()) + EffortLevels
+
+/** 选模型和思考强度；文件里写的不在选项里时把它加到最后，原样保留。 */
 @Composable
 private fun AgentModelGroup(
     model: String,
+    effort: String,
     isAgy: Boolean,
     enabled: Boolean,
     onModelChange: (String) -> Unit,
+    onEffortChange: (String) -> Unit,
 ) {
     // “默认”是不写 model：Claude Code 同样让它跟随主对话，只有设了环境变量 CLAUDE_CODE_SUBAGENT_MODEL 时改用那个模型
-    val baseOptions = modelOptions(isAgy)
     PreferenceGroup(footer = Strings.setupAgentsModelFooter()) {
         item {
-            val options =
-                if (baseOptions.any { it.first.equals(model, ignoreCase = true) }) baseOptions
-                else baseOptions + (model to model)
-            DropdownPreference(
-                items = options.map { it.second },
-                selectedIndex = options.indexOfFirst { it.first.equals(model, ignoreCase = true) },
+            OptionDropdown(
                 title = Strings.setupAgentsModel(),
+                baseOptions = modelOptions(isAgy),
+                value = model,
                 enabled = enabled,
-                onSelectedIndexChange = { index ->
-                    options.getOrNull(index)?.let { onModelChange(it.first) }
-                },
+                onChange = onModelChange,
             )
         }
+        if (!isAgy) {
+            item(key = "effort") {
+                OptionDropdown(
+                    title = Strings.setupAgentsEffort(),
+                    baseOptions = EffortOptions,
+                    value = effort,
+                    ignoreCase = false,
+                    enabled = enabled,
+                    onChange = onEffortChange,
+                )
+            }
+        }
     }
+}
+
+/** 编辑页的一行下拉；[value] 不在 [baseOptions] 里时把它加到最后，显示原值。模型别名不分大小写，effort 照原文比。 */
+@Composable
+private fun OptionDropdown(
+    title: String,
+    baseOptions: List<Pair<String, String>>,
+    value: String,
+    ignoreCase: Boolean = true,
+    enabled: Boolean,
+    onChange: (String) -> Unit,
+) {
+    val options =
+        if (baseOptions.any { it.first.equals(value, ignoreCase) }) baseOptions
+        else baseOptions + (value to value)
+    DropdownPreference(
+        items = options.map { it.second },
+        selectedIndex = options.indexOfFirst { it.first.equals(value, ignoreCase) },
+        title = title,
+        enabled = enabled,
+        onSelectedIndexChange = { index -> options.getOrNull(index)?.let { onChange(it.first) } },
+    )
 }
 
 /** 「工具」一组：全部工具，或者勾选常用工具再补写其他工具。 */

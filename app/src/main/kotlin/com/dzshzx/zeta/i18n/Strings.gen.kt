@@ -8268,6 +8268,20 @@ object Strings {
     fun setupAgentsModel(): String = catalog.say("setupAgentsModel")
 
     /**
+     * 「思考强度」
+     *
+     * 编辑 Subagent 页选思考强度（前言的 effort）的一行，在模型一行下面；只有 Claude Code 有。
+     */
+    fun setupAgentsEffort(): String = catalog.say("setupAgentsEffort")
+
+    /**
+     * 「跟随会话」
+     *
+     * 编辑 Subagent 页思考强度的选项：不写 effort，沿用会话的思考强度。
+     */
+    fun setupAgentsEffortFollow(): String = catalog.say("setupAgentsEffortFollow")
+
+    /**
      * 「工具」
      *
      * 编辑 Subagent 页「工具」一组的标题。

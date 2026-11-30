@@ -1064,6 +1064,16 @@
         }
       }
     },
+    "跟随会话": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same as session"
+          }
+        }
+      }
+    },
     "修改文件": {
       "localizations": {
         "en": {

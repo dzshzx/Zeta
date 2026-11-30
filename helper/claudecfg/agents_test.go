@@ -64,3 +64,75 @@ func TestAgentsSaveKeepsUnknownKeysAndRenames(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAgentsEffort(t *testing.T) {
+	home, c := newHost(t)
+	dir := filepath.Join(home, ".claude", "agents")
+	file := filepath.Join(dir, "fast.md")
+	write(t, file, "---\nname: fast\ndescription: 快速检查\nmodel: haiku\neffort: low\ncolor: green\n---\n\n快一点。\n")
+	a := c.Agents()[0]
+	if a.Effort != "low" || !slices.Equal(a.ExtraKeys, []string{"color"}) {
+		t.Fatalf("parsed %+v", a)
+	}
+
+	// 改档位：effort 跟在 model 后面，不认识的键照旧留着
+	draft := SubagentDraft{Name: "fast", Description: "快速检查", Model: "haiku", Effort: "xhigh", Tools: nil, Prompt: "快一点。"}
+	if _, err := c.SaveAgent(&a, draft); err != nil {
+		t.Fatal(err)
+	}
+	want := "---\nname: fast\ndescription: 快速检查\nmodel: haiku\neffort: xhigh\ncolor: green\n---\n\n快一点。\n"
+	if got := read(t, file); got != want {
+		t.Errorf("saved:\n%s\nwant:\n%s", got, want)
+	}
+
+	// 清空：effort 那一行没了
+	a = c.Agents()[0]
+	draft.Effort = ""
+	if _, err := c.SaveAgent(&a, draft); err != nil {
+		t.Fatal(err)
+	}
+	want = "---\nname: fast\ndescription: 快速检查\nmodel: haiku\ncolor: green\n---\n\n快一点。\n"
+	if got := read(t, file); got != want {
+		t.Errorf("cleared:\n%s\nwant:\n%s", got, want)
+	}
+
+	// 不认得的档位：新填的拒绝，文件里原来就写着、没改动的照原样留着
+	a = c.Agents()[0]
+	draft.Effort = "turbo"
+	if _, err := c.SaveAgent(&a, draft); err == nil || !strings.Contains(err.Error(), "turbo") {
+		t.Errorf("bad effort: %v", err)
+	}
+	if _, err := c.SaveAgent(nil, SubagentDraft{Name: "other", Description: "x", Effort: "turbo"}); err == nil {
+		t.Error("bad effort on new agent accepted")
+	}
+	write(t, file, "---\nname: fast\ndescription: 快速检查\neffort: turbo\n---\n\n快一点。\n")
+	a = c.Agents()[0]
+	if a.Effort != "turbo" || len(a.ExtraKeys) != 0 {
+		t.Fatalf("parsed unknown effort %+v", a)
+	}
+	if _, err := c.SaveAgent(&a, SubagentDraft{Name: "fast", Description: "改了说明", Effort: "turbo", Prompt: "快一点。"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(t, file); !strings.Contains(got, "\neffort: turbo\n") {
+		t.Errorf("unknown effort not kept:\n%s", got)
+	}
+}
+
+// Antigravity 的 Subagent 不管 effort：读出来算不认识的键，保存时原样留着，草稿里带了也不写。
+func TestAgyAgentsLeaveEffortAlone(t *testing.T) {
+	home := t.TempDir()
+	c := New(home).ForHarness("agy")
+	file := filepath.Join(home, ".gemini", "config", "agents", "fast.md")
+	write(t, file, "---\nname: fast\ndescription: 快速检查\neffort: low\n---\n\n快一点。\n")
+	a := c.Agents()[0]
+	if a.Effort != "" || !slices.Equal(a.ExtraKeys, []string{"effort"}) {
+		t.Fatalf("parsed %+v", a)
+	}
+	if _, err := c.SaveAgent(&a, SubagentDraft{Name: "fast", Description: "快速检查", Effort: "turbo", Prompt: "快一点。"}); err != nil {
+		t.Fatal(err)
+	}
+	want := "---\nname: fast\ndescription: 快速检查\neffort: low\n---\n\n快一点。\n"
+	if got := read(t, file); got != want {
+		t.Errorf("saved:\n%s\nwant:\n%s", got, want)
+	}
+}

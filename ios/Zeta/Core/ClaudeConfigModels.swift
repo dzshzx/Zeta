@@ -181,6 +181,8 @@ struct Subagent: Decodable, Sendable, Hashable {
     let name: String
     let description: String
     let model: String
+    /// 前言里 effort 的原值，没写为空；不认得的档位也照原样带出来。旧版核心不给这一项，解成 nil
+    let effort: String?
     /// nil 是全部工具
     let tools: [String]?
     let prompt: String
@@ -193,8 +195,8 @@ struct Subagent: Decodable, Sendable, Hashable {
     /// 交回 config.agents.save 的 original。
     var params: [String: any Sendable] {
         var out: [String: any Sendable] = [
-            "file": file, "name": name, "description": description, "model": model, "prompt": prompt,
-            "extraKeys": extraKeys, "sha": sha
+            "file": file, "name": name, "description": description, "model": model, "effort": effort ?? "",
+            "prompt": prompt, "extraKeys": extraKeys, "sha": sha
         ]
         if let tools { out["tools"] = tools }
         return out

@@ -36,7 +36,7 @@ func TestPreviews(t *testing.T) {
 		f := newFixture(t, Options{})
 		f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet","permissions":{"allow":["Bash(npm test)"]}}`)
 		f.serve.Write(t, ".claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: 整理代码，统一格式和命名\n---\n正文\n")
-		f.serve.Write(t, ".claude/agents/code-reviewer.md", "---\nname: code-reviewer\ndescription: 改完代码后审查改动\nmodel: sonnet\n---\n你是审查员\n")
+		f.serve.Write(t, ".claude/agents/code-reviewer.md", "---\nname: code-reviewer\ndescription: 改完代码后审查改动\nmodel: sonnet\neffort: high\n---\n你是审查员\n")
 		f.page.Load()
 		page := f.page
 		// 和设置窗口里一样：COUI 的主题；设备页的几组画在 widget.Body 里，子页自己带顶栏和内容
@@ -101,6 +101,12 @@ func TestPreviews(t *testing.T) {
 
 		f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents()))
 		shot("agents")
+		f.press(locales.ClaudecfgOpenEntry("code-reviewer"))
+		shot("agent-edit")
+		f.press(locales.ClaudecfgAgentEffort())
+		shot("agent-effort-menu")
+		f.tt.Key(0, ui.KeyEscape)
+		f.press(locales.WidgetBack())
 		f.press(locales.ClaudecfgAgentNew())
 		f.typeInto(locales.ClaudecfgName(), "code-reviewer")
 		f.press(locales.ClaudecfgAllTools())

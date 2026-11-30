@@ -223,25 +223,27 @@ class ClaudeConfigCoreTest {
     fun subagentsRoundTrip() {
         write(
             ".claude/agents/team/reviewer.md",
-            "---\nname: reviewer\ndescription: Old text\ntools: Read, Grep\ncolor: blue\n---\n\nYou review code.\n",
+            "---\nname: reviewer\ndescription: Old text\neffort: low\ntools: Read, Grep\ncolor: blue\n---\n\nYou review code.\n",
         )
         val original = client.agents().single()
         assertEquals("team/reviewer.md", original.file)
         assertEquals(listOf("Read", "Grep"), original.tools)
         assertEquals(listOf("color"), original.extraKeys)
+        assertEquals("low", original.effort)
         assertTrue(original.sha.isNotEmpty())
 
         // 改名：放在原来的子目录里，旧文件删掉，界面不管的键留着
         val file =
             client.saveAgent(
                 original,
-                SubagentDraft("checker", "New text", "sonnet", null, "Check things."),
+                SubagentDraft("checker", "New text", "sonnet", null, "Check things.", "high"),
             )
         assertEquals("team/checker.md", file)
         assertFalse(File(home, ".claude/agents/team/reviewer.md").exists())
         val saved = client.agents().single()
         assertEquals("checker", saved.name)
         assertEquals("sonnet", saved.model)
+        assertEquals("high", saved.effort)
         assertNull(saved.tools)
         assertEquals("Check things.", saved.prompt)
         assertEquals(listOf("color"), saved.extraKeys)
