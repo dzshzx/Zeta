@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/usage"
 )
 
 func TestBridgeEndToEndWithFakeACP(t *testing.T) {
@@ -68,8 +70,10 @@ done
 
 	sc := bufio.NewScanner(outR)
 	var sawInitResp, sawPerm, sawPatch, sawAnswer, sawResult bool
+	tracker := usage.New()
 	for sc.Scan() {
 		line := sc.Text()
+		tracker.Observe([]byte(line))
 		switch {
 		case strings.Contains(line, `"request_id":"init-1"`):
 			sawInitResp = strings.Contains(line, `"gemini-4-pro"`) && strings.Contains(line, `"compact"`)
@@ -116,6 +120,10 @@ done
 	}
 	if !sawInitResp || !sawPerm || !sawPatch || !sawAnswer || !sawResult {
 		t.Fatalf("missing events: init=%v perm=%v patch=%v answer=%v result=%v", sawInitResp, sawPerm, sawPatch, sawAnswer, sawResult)
+	}
+	// 上下文占用只认 agy 报的 used；一轮结束带的是整轮多次请求的累计用量，不能当占用。
+	if got := tracker.Snapshot(nil).ContextTokens; got == nil || *got != 12000 {
+		t.Fatalf("上下文占用应为 usage_update 的 12000，实际 %+v", tracker.Snapshot(nil))
 	}
 }
 

@@ -1256,15 +1256,13 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 		cacheWrite = pr.Usage.CachedWriteTokens
 		inTok = max(0, pr.Usage.InputTokens-cacheRead)
 		outTok = pr.Usage.OutputTokens + pr.Usage.ThoughtTokens
-		if total := pr.Usage.InputTokens + outTok; total > 0 {
-			b.contextTokens = total
-		}
 		b.cumInput += inTok
 		b.cumOutput += outTok
 		b.cumCacheRead += cacheRead
 		b.cumCacheWrite += cacheWrite
 	}
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
+	used := b.contextTokens
 	b.mu.Unlock()
 
 	subtype := "success"
@@ -1294,13 +1292,13 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 			"cache_creation_input_tokens": cacheWrite,
 		}
 		res["usage"] = usageMap
-		b.emit(map[string]any{
-			"type": "assistant",
-			"message": map[string]any{
-				"model": model,
-				"usage": usageMap,
-			},
-		})
+		// pr.Usage 是整轮多次请求的累计用量，缓存读取会重复计入，只用于计费；
+		// 上下文占用只认 usage_update 报的 used。
+		msg := map[string]any{"model": model}
+		if used > 0 {
+			msg["usage"] = map[string]any{"input_tokens": used}
+		}
+		b.emit(map[string]any{"type": "assistant", "message": msg})
 		mu := map[string]any{
 			"inputTokens":              cumIn,
 			"outputTokens":             cumOut,
