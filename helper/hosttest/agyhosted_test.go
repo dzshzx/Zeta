@@ -28,7 +28,10 @@ func agyHostedBy(t *testing.T, home, name, key, session string) string {
 		_ = cmd.Wait()
 	})
 	pid := cmd.Process.Pid
-	if !waitUntil(60*time.Second, func() bool { b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); return strings.HasPrefix(string(b), "agy\x00") }) {
+	if !waitUntil(60*time.Second, func() bool {
+		b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")
+		return strings.HasPrefix(string(b), "agy\x00")
+	}) {
 		t.Fatal("假 agy 没起来")
 	}
 	writeFile(t, filepath.Join(dir, "pid"), strconv.Itoa(pid)+"\n", 0o644)
