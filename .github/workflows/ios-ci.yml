@@ -1,30 +1,17 @@
 name: iOS CI
 
-# iOS 版的编译和模拟器上的测试（共用的步骤在 ios.yml）：推送改到 iOS 版要编的东西时跑，任务分支也跑；也能手动跑：
+# iOS 版的编译和模拟器上的测试（共用的步骤在 ios.yml）。iOS 版还在试验阶段，只手动跑，推送不触发：
 #   gh workflow run ios-ci.yml --ref <分支>
-# 不截图、不打 ipa，那些在 ios-build.yml（手动）。
+# 不截图、不打 ipa，那些在 ios-build.yml（也是手动）。
 on:
-  push:
-    paths:
-      - ios/**
-      - client/**
-      - hub/**
-      - helper/**
-      - tools/version.sh
-      - .github/workflows/ios.yml
-      - .github/workflows/ios-ci.yml
   workflow_dispatch:
 
 permissions:
   contents: read
 
-# master 上每个提交单独一组：连续合入时各次运行并行、互不取消，每个合入的提交都出结果。
-# 不用同一组加 cancel-in-progress: false：那样组里只留一个等待中的运行，后来的会取消先等着的那次；
-# queue: max 能让组里排队，但它不能和 cancel-in-progress: true 同用，而任务分支要取消旧的那次。
-# 任务分支按分支一组：新推送取消旧的那次，只要分支最新提交的结果；合入 master 后那次推送另按提交出结果。
-# 同时跑的 macOS job 受账号的并发上限约束（Free 和 Pro 计划都是 5 个），超出的等空位。
+# 同一个分支上再跑一次，取消还没跑完的那次。
 concurrency:
-  group: ios-ci-${{ github.ref == 'refs/heads/master' && github.sha || github.ref }}
+  group: ios-ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

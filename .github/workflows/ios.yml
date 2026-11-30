@@ -1,7 +1,7 @@
 name: iOS（共用）
 
 # iOS 版（ios/，见 docs/ios.md）在 GitHub 托管的 macOS 上编：本机和本机 runner 都没有 macOS，所以这一份放在云端。
-# 这是 ios-ci.yml（推送时编并跑模拟器上的测试）和 ios-build.yml（手动：截图、打不签名的 ipa、在 master 上发预构建）共用的
+# 这是 ios-ci.yml（手动：编并跑模拟器上的测试）和 ios-build.yml（手动：截图、打不签名的 ipa、在 master 上发预构建）共用的
 # 一段：编嵌进核心的东西、挑 Xcode、照 steps 跑 ios/scripts/build.sh。签名由用户用自己的开发者账号做。
 on:
   workflow_call:
