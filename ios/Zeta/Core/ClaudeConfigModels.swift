@@ -74,6 +74,8 @@ struct ConfigDefaults: Decodable, Sendable {
     @OrEmpty var efforts: [ModelEffort]
     let effort: String
     let compactWindow: Int64
+    /// 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），Claude Code 没有这一项。
+    let toolPermission: String?
 }
 
 struct IdleReply: Decodable, Sendable {

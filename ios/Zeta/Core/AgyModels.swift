@@ -23,7 +23,6 @@ struct AgyGCP: Codable, Sendable {
 }
 
 struct AgySettings: Decodable, Sendable {
-    let toolPermission: String
     let enableTerminalSandbox: Bool
     let allowNonWorkspaceAccess: Bool
     let artifactReviewPolicy: String

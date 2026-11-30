@@ -104,6 +104,22 @@ enum ConfigLabels {
         }
     }
 
+    /// Antigravity 的默认模式（settings.json 的 agentMode）只有这四种，没写时是 auto。
+    static let agyModes = ["default", "acceptEdits", "plan", "auto"]
+
+    /// Antigravity 的默认工具放行（settings.json 的 toolPermission），没写时是 request-review。
+    static let toolPermissions = ["request-review", "proceed-in-sandbox", "always-proceed", "strict"]
+
+    static func toolPermission(_ value: String) -> String {
+        switch value {
+        case "request-review": String(localized: "逐项审核")
+        case "proceed-in-sandbox": String(localized: "沙箱内放行")
+        case "always-proceed": String(localized: "全部放行")
+        case "strict": String(localized: "严格")
+        default: value
+        }
+    }
+
     static let behaviors = ["allow", "ask", "deny"]
 
     static func behavior(_ value: String) -> String {

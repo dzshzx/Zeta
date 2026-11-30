@@ -57,7 +57,7 @@ private struct ClaudeConfigForm: View {
     }
 }
 
-/// 新对话默认：默认模型、默认思考强度、默认权限模式、上下文窗口。
+/// 新对话默认：默认模型、默认思考强度、默认权限模式（Antigravity 是默认模式和默认工具放行两行）、上下文窗口。
 private struct DefaultsSection: View {
     let store: ClaudeConfigStore
 
@@ -79,10 +79,18 @@ private struct DefaultsSection: View {
                         LabeledContent("默认思考强度", value: Self.effortSummary(defaults, store))
                     }
                 }
-                Picker("默认权限模式", selection: modeBinding(defaults)) {
+                Picker(store.isAgy ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
                     ForEach(modes(defaults), id: \.self) { Text(ConfigLabels.permissionMode($0)).tag($0) }
                 }
                 .disabled(store.working)
+                if store.isAgy {
+                    Picker("默认工具放行", selection: toolPermissionBinding(defaults)) {
+                        ForEach(toolPermissions(defaults), id: \.self) {
+                            Text(ConfigLabels.toolPermission($0)).tag($0)
+                        }
+                    }
+                    .disabled(store.working)
+                }
                 Picker("上下文窗口", selection: windowBinding()) {
                     Text("沿用模型默认窗口").tag(Int64(0))
                     ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
@@ -132,18 +140,47 @@ private struct DefaultsSection: View {
         }
     }
 
+    /// 这台这个工具能选的默认模式：Claude Code 五种，Antigravity 四种（没有完全放行，工具放行另有一行）。
+    private var modeOptions: [String] {
+        store.isAgy ? ConfigLabels.agyModes : ConfigLabels.permissionModes
+    }
+
+    /// 设着的默认模式；没写时 Claude Code 是逐项确认，Antigravity 是自动判断。
+    private func currentMode(_ defaults: ConfigDefaults) -> String {
+        defaults.permissionMode.isEmpty ? (store.isAgy ? "auto" : "default") : defaults.permissionMode
+    }
+
     private func modes(_ defaults: ConfigDefaults) -> [String] {
-        let mode = defaults.permissionMode.isEmpty ? "default" : defaults.permissionMode
-        return ConfigLabels.permissionModes.contains(mode) ? ConfigLabels.permissionModes
-            : ConfigLabels.permissionModes + [mode]
+        modeOptions.contains(currentMode(defaults)) ? modeOptions : modeOptions + [currentMode(defaults)]
     }
 
     private func modeBinding(_ defaults: ConfigDefaults) -> Binding<String> {
         Binding {
-            defaults.permissionMode.isEmpty ? "default" : defaults.permissionMode
+            currentMode(defaults)
         } set: { mode in
-            if ConfigLabels.permissionModes.contains(mode) {
+            if modeOptions.contains(mode) {
                 store.setDefault("config.defaults.setPermissionMode", ["value": mode])
+            }
+        }
+    }
+
+    /// Antigravity 设着的默认工具放行；没写时是逐项审核。
+    private func currentToolPermission(_ defaults: ConfigDefaults) -> String {
+        let value = defaults.toolPermission ?? ""
+        return value.isEmpty ? "request-review" : value
+    }
+
+    private func toolPermissions(_ defaults: ConfigDefaults) -> [String] {
+        let all = ConfigLabels.toolPermissions, current = currentToolPermission(defaults)
+        return all.contains(current) ? all : all + [current]
+    }
+
+    private func toolPermissionBinding(_ defaults: ConfigDefaults) -> Binding<String> {
+        Binding {
+            currentToolPermission(defaults)
+        } set: { value in
+            if ConfigLabels.toolPermissions.contains(value) {
+                store.setDefault("config.defaults.setToolPermission", ["value": value])
             }
         }
     }

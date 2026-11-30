@@ -19,6 +19,8 @@ struct ComposerState: Decodable, Sendable {
     let effortLevels: [String]?
     let mode: String
     let modes: [Choice]
+    /// Antigravity 对话的「本对话全部放行」；Claude Code 对话没有这一项。
+    let allowAll: AllowAll?
     let agent: String?
     let extraDirs: [String]?
     let sandbox: Bool?
@@ -36,6 +38,18 @@ struct ComposerState: Decodable, Sendable {
         case effortLevels = "effort_levels"
         case extraDirs = "extra_dirs"
         case canEditLaunch = "can_edit_launch"
+        case allowAll = "allow_all"
+    }
+}
+
+/// chat.composer.allow_all：本对话全部放行是否开着；locked 是设备设置里已是全部放行、关不掉。
+struct AllowAll: Decodable, Sendable {
+    let enabled: Bool
+    let locked: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case locked
+        case enabled = "on"
     }
 }
 
@@ -199,6 +213,11 @@ extension AppModel {
         } else {
             perform(method)
         }
+    }
+
+    /// Antigravity 对话的「本对话全部放行」开或关（composer.set_allow_all），只管这个对话、不改设置。
+    func setAllowAll(_ enabled: Bool) {
+        perform("composer.set_allow_all", ["allow_all": enabled])
     }
 
     /// 常用指令的清单。
