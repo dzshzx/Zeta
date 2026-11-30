@@ -2,6 +2,7 @@ package hub
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -290,6 +291,46 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 	}
 	if x, _ := h.Host(deb.ID); x.Key != "" {
 		t.Fatalf("ViaDebian host should stay empty key, got %q", x.Key)
+	}
+}
+
+type retainLogDevices struct {
+	*hubtest.Devices
+	retainLog [][]string
+}
+
+func (d *retainLogDevices) Retain(ids []string) {
+	d.retainLog = append(d.retainLog, slices.Clone(ids))
+	d.Devices.Retain(ids)
+}
+
+func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {
+	d := &retainLogDevices{Devices: hubtest.NewDevices()}
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func(f func()) { f() }
+	h := New(s, d, sync, sync)
+	h.SearchDelay = 0
+	h.Start()
+	direct, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetHostMatchedKey(direct.ID, "k-1"); err != nil {
+		t.Fatal(err)
+	}
+	d.retainLog = nil
+
+	// 用户显式切回自动模式（Key=""）时，UpdateHost 必须先经 Retain 释放旧 SSH 连接再重订
+	cur, _ := h.Host(direct.ID)
+	cur.Key = ""
+	if err := h.UpdateHost(cur); err != nil {
+		t.Fatal(err)
+	}
+	if len(d.retainLog) == 0 || slices.Contains(d.retainLog[0], direct.ID) {
+		t.Fatalf("expected Retain excluding %s before Refresh, got retainLog=%v", direct.ID, d.retainLog)
 	}
 }
 
