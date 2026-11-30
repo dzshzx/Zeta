@@ -167,7 +167,7 @@ class HubComposerBridgeTest {
                     app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val hub = ConversationHub(platform)
@@ -247,7 +247,7 @@ class HubComposerBridgeTest {
                     app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val hub = ConversationHub(platform)
@@ -360,7 +360,7 @@ class HubComposerBridgeTest {
                     app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val hub = ConversationHub(platform)

@@ -112,7 +112,7 @@ class HubAccountsBridgeTest {
                     app = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         return ConversationHub(platform)
@@ -211,7 +211,7 @@ class HubAccountsBridgeTest {
 
         val service = hub.accounts(host.id, Harnesses.CLAUDE)
         val quota = hub.quota(host.id, Harnesses.CLAUDE)
-        assertTrue(service.hubDriven)
+        assertNotNull(service.bridge)
 
         // 1. 账号列表与订阅额度经 zeta-hub 读取：refresh 等中枢重读完才答，答的是重读到的（还没读过时不是 null）
         val listed = AtomicReference<AccountsState?>()

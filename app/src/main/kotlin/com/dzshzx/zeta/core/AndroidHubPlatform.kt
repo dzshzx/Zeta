@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
+import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubComposerBridge
@@ -51,13 +52,15 @@ import kotlin.concurrent.thread
  * 手机上的 [HubPlatform]：自带的 Debian（[environment]）、每个会话的手机工具和它们的后台屏幕、Zeta 之外经 root 连进来的客户端
  * （[PhoneBridge]）、胶囊与提醒（[alerts]）、前台服务，以及界面前后台和网络变化的监听。
  */
-class AndroidHubPlatform(
+class AndroidHubPlatform
+internal constructor(
     val app: Application,
     private val keyFactory: () -> SshKey = zetaKey(app),
     private val keyStore: ImportedKeyStore = importedKeys(app),
     private val hubProgram: () -> File = {
         ZetaHubClient.selectBinary(File(app.applicationInfo.nativeLibraryDir.orEmpty()))
     },
+    private val attachHubBridges: Boolean = true,
 ) : HubPlatform {
     private lateinit var hub: ConversationHub
 
@@ -73,18 +76,20 @@ class AndroidHubPlatform(
     @Volatile private var configBridge: HubConfigBridge? = null
     @Volatile private var composerBridge: HubComposerBridge? = null
 
+    private val activeComposerBridge: ComposerHubBridge?
+        get() = if (::hub.isInitialized) hub.composerBridge else composerBridge
+
     override val prompts: PromptList =
         object : PromptList {
             override val observed: List<SavedPrompt>
-                get() = composerBridge?.observedPrompts ?: PromptStore.observed
+                get() = activeComposerBridge?.observedPrompts.orEmpty()
 
-            override fun load(): List<SavedPrompt> =
-                composerBridge?.loadPrompts() ?: PromptStore.load(app)
+            override fun load(): List<SavedPrompt> = activeComposerBridge?.loadPrompts().orEmpty()
 
             override fun update(
                 change: (List<SavedPrompt>) -> List<SavedPrompt>,
             ): List<SavedPrompt> {
-                val bridge = composerBridge ?: return PromptStore.update(app, change)
+                val bridge = activeComposerBridge ?: return emptyList()
                 return bridge.replacePrompts(change(bridge.loadPrompts()))
             }
 
@@ -93,16 +98,18 @@ class AndroidHubPlatform(
                 text: String,
                 dedupe: Boolean,
             ): Result<List<SavedPrompt>> =
-                composerBridge?.addPrompt(name, text, dedupe) ?: super.add(name, text, dedupe)
+                activeComposerBridge?.addPrompt(name, text, dedupe)
+                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
 
             override fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> =
-                composerBridge?.updatePrompt(id, name, text) ?: super.edit(id, name, text)
+                activeComposerBridge?.updatePrompt(id, name, text)
+                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
 
             override fun remove(id: String): List<SavedPrompt> =
-                composerBridge?.removePrompt(id) ?: super.remove(id)
+                activeComposerBridge?.removePrompt(id).orEmpty()
 
             override fun move(id: String, delta: Int): List<SavedPrompt> =
-                composerBridge?.movePrompt(id, delta) ?: super.move(id, delta)
+                activeComposerBridge?.movePrompt(id, delta).orEmpty()
         }
 
     override fun attach(hub: ConversationHub) {
@@ -243,13 +250,8 @@ class AndroidHubPlatform(
     private fun sharedFolderSpecs() =
         SharedFolders.current.map { SharedFolderSpec(it.name, it.source) }
 
-    private fun hubBinaryAvailable(): Boolean = runCatching {
-        hubProgram().isFile
-    }
-        .getOrDefault(false)
-
-    private fun activateSessionBridgeIfAvailable() {
-        if (!hubBinaryAvailable()) return
+    private fun activateHubBridges() {
+        if (!attachHubBridges) return
         val bridge = HubSessionBridge(hub, hub.sessionList) { zetaHub }
         sessionBridge = bridge
         val acctBridge = HubAccountsBridge(hub) { zetaHub }
@@ -264,30 +266,26 @@ class AndroidHubPlatform(
                 zetaHub
             }
         composerBridge = compBridge
+        val convBridge =
+            HubConversationBridge(hub, { zetaHub }) {
+                configBridge?.flush(10_000L)
+                sessionBridge?.flush(10_000L)
+            }
+        conversationBridge = convBridge
         if (zetaHubLazy.isInitialized()) {
             val client = zetaHubLazy.value
             bridge.bindClient(client)
             acctBridge.bindClient(client)
             cfgBridge.bindClient(client)
             compBridge.bindClient(client)
+            convBridge.bindClient(client)
         }
         hub.sessionList.attachHubBridge(bridge)
         hub.attachDeviceBridge(bridge)
         hub.attachAccountsBridge(acctBridge)
         hub.attachConfigBridge(cfgBridge)
         hub.attachComposerBridge(compBridge)
-    }
-
-    private fun activateConversationBridgeIfAvailable() {
-        if (!hubBinaryAvailable()) return
-        val bridge =
-            HubConversationBridge(hub, { zetaHub }) {
-                configBridge?.flush(10_000L)
-                sessionBridge?.flush(10_000L)
-            }
-        conversationBridge = bridge
-        if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
-        hub.attachConversationBridge(bridge)
+        hub.attachConversationBridge(convBridge)
     }
 
     private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
@@ -423,8 +421,7 @@ class AndroidHubPlatform(
     private val startedActivities = HashSet<Activity>()
 
     override fun started() {
-        activateSessionBridgeIfAvailable()
-        activateConversationBridgeIfAvailable()
+        activateHubBridges()
         app.registerActivityLifecycleCallbacks(
             object : Application.ActivityLifecycleCallbacks {
                 override fun onActivityStarted(activity: Activity) {
@@ -720,17 +717,19 @@ class AndroidHubPlatform(
     }
 }
 
-/** 手机上的 hub：平台是 [AndroidHubPlatform]（[sshKey] 与 [keyStore] 给测试换成内存里的实现）。 */
-fun ConversationHub(
+/** 手机上的 hub：平台是 [AndroidHubPlatform]（[sshKey]、[keyStore] 与 [attachHubBridges] 给测试替换或隔离）。 */
+internal fun ConversationHub(
     app: Application,
     sshKey: (() -> SshKey)? = null,
     keyStore: ImportedKeyStore? = null,
+    attachHubBridges: Boolean = true,
 ): ConversationHub =
     ConversationHub(
         AndroidHubPlatform(
             app,
             sshKey ?: AndroidHubPlatform.zetaKey(app),
             keyStore ?: AndroidHubPlatform.importedKeys(app),
+            attachHubBridges = attachHubBridges,
         ),
     )
 

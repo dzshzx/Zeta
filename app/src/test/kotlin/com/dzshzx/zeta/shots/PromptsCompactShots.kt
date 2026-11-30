@@ -11,12 +11,12 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.PromptStore
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.FakeComposerBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -41,12 +41,19 @@ class PromptsCompactShots : ShotTest() {
                 ),
             ),
         )
-        PromptStore.reload(app)
-        PromptStore.update(app) { list ->
-            var next = SavedPrompts.add(list, "p3", "", "看看 /workspace 还剩多少空间，哪些目录最大")
-            next = SavedPrompts.add(next, "p2", "周报", "汇总这周的提交和改动，按项目分组，每组三五行。\n最后列出没做完的事。")
-            SavedPrompts.add(next, "p1", "", "检查 Git 状态和最近的提交，告诉我有哪些没提交的改动")
-        }
+        val samplePrompts =
+            SavedPrompts.add(
+                SavedPrompts.add(
+                    SavedPrompts.add(emptyList(), "p3", "", "看看 /workspace 还剩多少空间，哪些目录最大"),
+                    "p2",
+                    "周报",
+                    "汇总这周的提交和改动，按项目分组，每组三五行。\n最后列出没做完的事。",
+                ),
+                "p1",
+                "",
+                "检查 Git 状态和最近的提交，告诉我有哪些没提交的改动",
+            )
+        hub.attachComposerBridge(FakeComposerBridge(hub.drafts, initialPrompts = samplePrompts))
         // 40 万压缩窗口，Zeta 设了 70%：压缩点 26.6 万
         hub.current.core {
             it.copy(
@@ -148,7 +155,7 @@ class PromptsCompactShots : ShotTest() {
     @Test
     fun promptListEmpty() {
         val hub = hub()
-        PromptStore.update(app) { emptyList() }
+        hub.platform.prompts.update { emptyList() }
         shoot("prompts-empty", content = withPrompts(hub) { open() })
     }
 

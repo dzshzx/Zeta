@@ -91,9 +91,6 @@ import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
 import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -175,24 +172,21 @@ fun SessionPane(
 
     val exporter = rememberSessionExporter(hub, onSavedMany = exitSelection)
 
-    // 置顶由中枢驱动时从 SessionList 投影读取，否则沿用本地设置；从备份导入设置时可观察自动刷新
-    val hubDriven = hub.sessionList.hubDriven
     val pins = hub.sessionList.pinnedKeys
-    val farPinned = rememberFarPinned(hub, sessions, pins, hubDriven)
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
     // 按哪个时间排是这一端的设置；换了马上重排
     val sort = hub.sessionList.sort
     val all =
-        remember(sessions, farPinned, farRevealed, sort) {
-            withFarSessions(sessions, farPinned + farRevealed, sort)
+        remember(sessions, farRevealed, sort) {
+            withFarSessions(sessions, farRevealed, sort)
         }
 
-    // 搜索：中枢驱动时交由 zeta-hub 的 search / search.clear 统一检索，否则回退本地内容搜索
+    // 搜索统一交由 zeta-hub 的 search / search.clear 检索
     var query by rememberSaveable { mutableStateOf("") }
     val needle = query.trim()
     val searching = needle.isNotEmpty()
-    val paneSearch = rememberPaneSearch(hub, hubDriven, needle, all)
+    val paneSearch = rememberPaneSearch(hub, needle)
     val results = paneSearch.results
 
     val actions =
@@ -437,54 +431,6 @@ private fun withFarSessions(
     return sort.ordered(sessions + extra)
 }
 
-/** 列着的各台主机（[sessions] 里出现的）上置顶的会话里，不在 [sessions] 里的那些的 id，按主机；没有缺的主机不在里面。 */
-private fun missingPinned(
-    sessions: List<SessionSummary>,
-    pins: Set<String>,
-): Map<String, List<String>> {
-    val listed = sessions.mapTo(HashSet()) { it.id }
-    return sessions
-        .map { it.backend }
-        .distinct()
-        .associateWith { backend ->
-            pins.mapNotNull { key ->
-                SessionSummary.pinnedId(key, backend)?.takeIf { it !in listed }
-            }
-        }
-        .filterValues { it.isNotEmpty() }
-}
-
-/**
- * 把各台主机上缺的置顶会话（[missing]：主机 → id，见 [missingPinned]）单独取来交给 [onFound]，各台同时取，取不到的那台不动；
- * 确实已经不在了（别处删掉的）就把它们的置顶键交给 [dropPins] 去掉。
- */
-private suspend fun syncFarPinned(
-    hub: ConversationHub,
-    missing: Map<String, List<String>>,
-    onFound: (List<SessionSummary>) -> Unit,
-    dropPins: (Set<String>) -> Unit,
-) {
-    val results = coroutineScope {
-        missing
-            .map { (backend, ids) ->
-                async(Dispatchers.IO) { backend to hub.sessionList.find(ids, backend) }
-            }
-            .awaitAll()
-    }
-    onFound(results.flatMap { it.second.orEmpty() })
-    val gone = HashSet<String>()
-    for ((backend, found) in results) {
-        val there = found?.mapTo(HashSet()) { it.id } ?: continue
-        missing
-            .getValue(backend)
-            .filterNot { it in there }
-            .mapTo(gone) {
-                SessionSummary.pinKey(backend, it)
-            }
-    }
-    if (gone.isNotEmpty()) dropPins(gone)
-}
-
 /** 侧栏搜索视图状态：命中会话列表、正文片段与进度。 */
 private class PaneSearchView(
     val results: List<SessionSummary>,
@@ -492,50 +438,17 @@ private class PaneSearchView(
     val progress: SessionSearchProgress,
 )
 
-/** 中枢驱动时将搜索词转发给 `zeta-hub`，否则沿用本地内容搜索。 */
+/** 将侧栏搜索词转发给 `zeta-hub` 的 `search` / `search.clear`。 */
 @Composable
-private fun rememberPaneSearch(
-    hub: ConversationHub,
-    hubDriven: Boolean,
-    needle: String,
-    all: List<SessionSummary>,
-): PaneSearchView {
-    LaunchedEffect(hubDriven, needle) {
-        if (!hubDriven) return@LaunchedEffect
+private fun rememberPaneSearch(hub: ConversationHub, needle: String): PaneSearchView {
+    LaunchedEffect(needle) {
         if (needle.isEmpty()) hub.sessionList.clearSearch() else hub.sessionList.search(needle)
     }
-    val hits = if (hubDriven) hub.sessionList.searchSnippets else emptyMap()
-    val progress = if (hubDriven) hub.sessionList.searchProgress else SessionSearchProgress.Idle
-    val results =
-        remember(hubDriven, hub.sessionList.searchResults, all, needle, hits) {
-            if (hubDriven) hub.sessionList.searchResults else searchResults(all, needle, hits)
-        }
-    return PaneSearchView(results, hits, progress)
-}
-
-/** 未启用中枢桥时补齐不在最近 100 条中的远期置顶会话；中枢驱动时由核心直接返回，无需重复查询。 */
-@Composable
-private fun rememberFarPinned(
-    hub: ConversationHub,
-    sessions: List<SessionSummary>,
-    pins: Set<String>,
-    hubDriven: Boolean,
-): List<SessionSummary> {
-    var farPinned by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
-    val missingPins =
-        remember(sessions, pins, hubDriven) {
-            if (hubDriven) emptyMap() else missingPinned(sessions, pins)
-        }
-    LaunchedEffect(missingPins) {
-        if (missingPins.isEmpty()) {
-            farPinned = emptyList()
-            return@LaunchedEffect
-        }
-        syncFarPinned(hub, missingPins, onFound = { farPinned = it }) { gone ->
-            hub.sessionList.dropPinnedKeys(gone)
-        }
-    }
-    return farPinned
+    return PaneSearchView(
+        results = hub.sessionList.searchResults,
+        hits = hub.sessionList.searchSnippets,
+        progress = hub.sessionList.searchProgress,
+    )
 }
 
 /** 侧栏列表的内容：搜索时是结果，平时是分组。 */
@@ -552,32 +465,6 @@ private fun LazyListScope.paneItems(
     if (searching) searchItems(results, hits, searchProgress, rows)
     else groupItems(groups, problem, rows, onSort)
 }
-
-/** 几台主机各自的搜索结局合成一个：都没搜成是 null，有一台没搜全（或没搜成）是 false，都找完了是 true。 */
-fun combinedOutcome(outcomes: List<Boolean?>): Boolean? =
-    if (outcomes.all { it == null }) null else outcomes.all { it == true }
-
-/** 内容搜索的结局：找完了、只列了一部分、没搜成（null）。 */
-private fun searchOutcome(complete: Boolean?): SessionSearchProgress =
-    when (complete) {
-        true -> SessionSearchProgress.Done
-        false -> SessionSearchProgress.Partial
-        null -> SessionSearchProgress.Failed
-    }
-
-/** 搜索结果：内容里找到的，加上标题或首句里有 [needle] 的。 */
-private fun searchResults(
-    all: List<SessionSummary>,
-    needle: String,
-    hits: Map<String, String>,
-): List<SessionSummary> =
-    if (needle.isEmpty()) emptyList()
-    else
-        all.filter {
-            it.id in hits ||
-                it.title.contains(needle, ignoreCase = true) ||
-                it.shownPreview.contains(needle, ignoreCase = true)
-        }
 
 /**
  * 侧栏眼前这份列表的分组：主列表分“置顶 / 今天 / 更早”，看归档时只有一组（照常按时间排，只带个图钉）；分组和组内先后都按 [sort] 选的时间。 [archived]

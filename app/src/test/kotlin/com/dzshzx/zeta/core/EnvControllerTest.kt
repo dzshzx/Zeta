@@ -65,12 +65,12 @@ class EnvControllerTest {
         assertEquals(SetupState.NoRoot, environment.setup)
     }
 
-    /** 改默认工作目录：存进设置，还没开始的新对话跟着换过去；已经开始的不动。 */
+    /** 改默认工作目录：更新本端投影，还没开始的新对话跟着换过去；已经开始的不动。 */
     @Test
     fun defaultCwdRenewsTheBlankConversation() {
         val hub = Fixtures.readyHub(app)
         hub.environment.setDefaultCwd("/workspace/other")
-        assertEquals("/workspace/other", hub.settings.env?.defaultCwd)
+        assertEquals("/workspace/other", hub.defaultCwd(Backends.LOCAL))
         assertEquals("/workspace/other", hub.current.cwd)
         hub.current.coreItems(listOf(UserItem("u1", "你好")))
         val started = hub.current

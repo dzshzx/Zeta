@@ -7,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.hub.AccountsHubBridge
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
@@ -44,10 +43,6 @@ class ConversationHub(val platform: HubPlatform) {
     @Volatile
     var conversationBridge: ConversationHubBridge? = null
         private set
-
-    /** 对话是否由 Go `zeta-hub` 中枢驱动。 */
-    val conversationHubDriven: Boolean
-        get() = conversationBridge != null
 
     /** 挂载对话中枢桥接。 */
     fun attachConversationBridge(bridge: ConversationHubBridge) {
@@ -225,13 +220,8 @@ class ConversationHub(val platform: HubPlatform) {
     /** 仅在设备 [backend] 尚未显式配置默认工具时写入 [harness]（交由中枢按 `zeta.json` 裁定）。 */
     fun setDefaultHarnessIfUnset(backend: String, harness: String) {
         val normalized = Harnesses.normalize(harness)
-        val bridge = configBridge
-        if (bridge != null) {
-            if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
-            bridge.setDefaultHarness(backend, normalized, ifUnset = true)
-            return
-        }
         if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
+        configBridge?.setDefaultHarness(backend, normalized, ifUnset = true)
     }
 
     /** 备份导入写盘完成后在主线程同步内存状态（不重复发 RPC）。 */
@@ -332,58 +322,41 @@ class ConversationHub(val platform: HubPlatform) {
     fun hostWorking(id: String): Boolean = liveConversations.any { it.backend == id && it.active }
 
     /**
-     * 添加远程主机：挂有中枢桥接时经 `add`（有 probe token）或 `device.add`（Debian 转直连）写盘并返回中枢生成的设备；
-     * 阻塞，别在主线程上调用。成功后在主线程调用 [onRemoteHostAdded]。
+     * 添加远程主机：经中枢 `add`（有 probe token）或 `device.add`（Debian 转直连）写盘并返回中枢生成的设备； 阻塞，别在主线程上调用。成功后在主线程调用
+     * [onRemoteHostAdded]。
      */
     fun addRemoteHost(
         target: String,
         via: RemoteHost.Via,
         probe: RemoteHosts.Probe.Ok,
     ): Result<RemoteHost> {
-        val bridge = deviceBridge
-        if (bridge != null) {
-            val token = probe.token
-            return if (!token.isNullOrEmpty()) {
-                bridge.addProbed(token)
-            } else {
-                bridge.addDirect(
-                    target = target,
-                    via = via,
-                    home = probe.home,
-                    hostname = probe.hostname,
-                    hostKey = probe.hostKey,
-                    key = probe.matchedKey,
-                    claude = probe.claude,
-                    agy = probe.agy,
-                    system = probe.system,
-                )
-            }
+        val bridge =
+            deviceBridge
+                ?: return Result.failure(IllegalStateException("device bridge not attached"))
+        val token = probe.token
+        return if (!token.isNullOrEmpty()) {
+            bridge.addProbed(token)
+        } else {
+            bridge.addDirect(
+                target = target,
+                via = via,
+                home = probe.home,
+                hostname = probe.hostname,
+                hostKey = probe.hostKey,
+                key = probe.matchedKey,
+                claude = probe.claude,
+                agy = probe.agy,
+                system = probe.system,
+            )
         }
-        return Result.success(
-            RemoteHost(
-                Backends.newId(),
-                null,
-                target,
-                probe.home,
-                probe.home,
-                via,
-                probe.hostKey,
-                probe.hostname,
-                key = probe.matchedKey.takeIf { via == RemoteHost.Via.Direct },
-            ),
-        )
     }
 
     /** [addRemoteHost] 成功后在主线程更新本端设备投影；当前对话的主机用不了时直接切到新加的这台。 */
     fun onRemoteHostAdded(host: RemoteHost, probe: RemoteHosts.Probe.Ok) {
         val agyOnly = probe.claude.isEmpty() && probe.agy.isNotEmpty()
-        if (deviceBridge != null) {
-            if (hubRemoteHosts.none { it.id == host.id }) hubRemoteHosts = hubRemoteHosts + host
-            Harnesses.ALL.forEach { h ->
-                modelStates[harnessKey(host.id, h)] = DeviceModelState()
-            }
-        } else {
-            updateRemoteHosts(hubRemoteHosts + host)
+        if (hubRemoteHosts.none { it.id == host.id }) hubRemoteHosts = hubRemoteHosts + host
+        Harnesses.ALL.forEach { h ->
+            modelStates[harnessKey(host.id, h)] = DeviceModelState()
         }
         if (agyOnly) applyAddedAgyHarness(host.id)
         if (!usable(current.backend)) selectBackend(host.id)
@@ -397,14 +370,9 @@ class ConversationHub(val platform: HubPlatform) {
     /** 删掉远程主机 [id]：通知中枢落盘并立刻收掉本地该设备上的对话、模型状态与定时/通知规则。在主线程上调用。 */
     fun removeRemoteHost(id: String) {
         if (remoteHost(id) == null) return
-        val bridge = deviceBridge
-        if (bridge != null) {
-            hubRemoteHosts = hubRemoteHosts.filterNot { it.id == id }
-            cleanupRemovedHosts()
-            bridge.removeDevice(id)
-        } else {
-            updateRemoteHosts(hubRemoteHosts.filterNot { it.id == id })
-        }
+        hubRemoteHosts = hubRemoteHosts.filterNot { it.id == id }
+        cleanupRemovedHosts()
+        deviceBridge?.removeDevice(id)
     }
 
     /** 在后台线程把远程主机 [id] 的连法切换写进中枢（`device.setvia`）；成功后再在主线程调 [applyViaChanged]。 */
@@ -415,7 +383,9 @@ class ConversationHub(val platform: HubPlatform) {
         hostKey: String?,
         key: String? = null,
     ): Result<Unit> {
-        val bridge = deviceBridge ?: return Result.success(Unit)
+        val bridge =
+            deviceBridge
+                ?: return Result.failure(IllegalStateException("device bridge not attached"))
         return bridge.setDeviceVia(id, via, target, hostKey, key)
     }
 
@@ -438,12 +408,8 @@ class ConversationHub(val platform: HubPlatform) {
                 hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
                 key = key?.takeIf { via == RemoteHost.Via.Direct && it.isNotEmpty() },
             )
-        if (deviceBridge != null) {
-            hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
-            Harnesses.ALL.forEach { h -> resetModels(id, h) }
-        } else {
-            updateRemoteHosts(hubRemoteHosts.map { if (it.id == id) updated else it })
-        }
+        hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
+        Harnesses.ALL.forEach { h -> resetModels(id, h) }
         return true
     }
 
@@ -472,17 +438,10 @@ class ConversationHub(val platform: HubPlatform) {
     fun trustHostKey(id: String, hostKey: String) {
         val host = remoteHost(id) ?: return
         if (host.via != RemoteHost.Via.Direct || host.hostKey == hostKey) return
-        val bridge = deviceBridge
-        if (bridge != null) {
-            hubRemoteHosts = hubRemoteHosts.map {
-                if (it.id == id) it.copy(hostKey = hostKey) else it
-            }
-            bridge.trustHostKey(id, hostKey)
-        } else {
-            updateRemoteHosts(
-                hubRemoteHosts.map { if (it.id == id) it.copy(hostKey = hostKey) else it },
-            )
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == id) it.copy(hostKey = hostKey) else it
         }
+        deviceBridge?.trustHostKey(id, hostKey)
     }
 
     /** 修改直连远程主机 [id] 使用的登录密钥（null 或空串为自动）。在主线程上调用。 */
@@ -490,13 +449,8 @@ class ConversationHub(val platform: HubPlatform) {
         val clean = key?.trim()?.ifEmpty { null }
         val host = remoteHost(id) ?: return
         if (host.via != RemoteHost.Via.Direct || host.key == clean) return
-        val bridge = deviceBridge
-        if (bridge != null) {
-            hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
-            bridge.setDeviceKey(id, clean)
-        } else {
-            hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
-        }
+        hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
+        deviceBridge?.setDeviceKey(id, clean)
     }
 
     /** 返回当前绑定了指定导入密钥 [keyId] 的远程设备列表。 */
@@ -507,14 +461,8 @@ class ConversationHub(val platform: HubPlatform) {
     /** 删除已导入的密钥 [keyId]：清掉密文与子进程缓存，并把正使用该密钥的设备改回自动。在主线程上调用。 */
     fun deleteImportedKey(keyId: String) {
         ssh.keyStore.delete(keyId)
-        val bridge = deviceBridge
-        if (bridge != null) {
-            clearKeyInList(hubRemoteHosts, keyId)?.let { hubRemoteHosts = it }
-            bridge.clearDeviceKey(keyId)
-        } else {
-            ssh.dropKey(keyId)
-            clearKeyInList(hubRemoteHosts, keyId)?.let(::updateRemoteHosts)
-        }
+        clearKeyInList(hubRemoteHosts, keyId)?.let { hubRemoteHosts = it }
+        deviceBridge?.clearDeviceKey(keyId)
     }
 
     private fun clearKeyInList(hosts: List<RemoteHost>, keyId: String): List<RemoteHost>? =
@@ -525,51 +473,8 @@ class ConversationHub(val platform: HubPlatform) {
         }
 
     /** 检查远程主机 [id] 的连接并在中枢刷新其家目录/主机名/试通密钥。阻塞，别在主线程上调用。 */
-    fun checkRemoteHost(id: String): DeviceCheckResult {
-        val bridge = deviceBridge
-        if (bridge != null) return bridge.checkDevice(id)
-        val host = remoteHost(id) ?: return DeviceCheckResult.Failed(Strings.coreHubHostRemoved())
-        return checkRemoteHostOffline(host)
-    }
-
-    private fun checkRemoteHostOffline(host: RemoteHost): DeviceCheckResult =
-        when (val probe = probeRemote(host.target, host.via, host.hostKey, key = host.key)) {
-            is RemoteHosts.Probe.Failed -> DeviceCheckResult.Failed(probe.reason)
-            is RemoteHosts.Probe.HostKeyChanged ->
-                DeviceCheckResult.HostKeyChanged(
-                    hostKey = probe.hostKey,
-                    fingerprint = RemoteHosts.fingerprint(probe.hostKey).orEmpty(),
-                )
-            is RemoteHosts.Probe.Ok -> {
-                refreshOfflineHost(host, probe)
-                DeviceCheckResult.Ok(
-                    summary = "",
-                    home = probe.home,
-                    hostname = probe.hostname,
-                    claude = probe.claude,
-                    agy = probe.agy,
-                    system = probe.system,
-                    matchedKey = probe.matchedKey,
-                )
-            }
-        }
-
-    private fun refreshOfflineHost(host: RemoteHost, probe: RemoteHosts.Probe.Ok) {
-        val learnedKey =
-            if (host.via == RemoteHost.Via.Direct && host.key.isNullOrEmpty()) probe.matchedKey
-            else host.key
-        val refreshed =
-            host.copy(
-                home = probe.home,
-                defaultCwd = if (host.defaultCwd == host.home) probe.home else host.defaultCwd,
-                hostname = probe.hostname ?: host.hostname,
-                key = learnedKey,
-            )
-        if (refreshed == host) return
-        main.post {
-            updateRemoteHosts(hubRemoteHosts.map { if (it.id == host.id) refreshed else it })
-        }
-    }
+    fun checkRemoteHost(id: String): DeviceCheckResult =
+        deviceBridge?.checkDevice(id) ?: DeviceCheckResult.Failed(unavailableReason(id))
 
     /**
      * 连一次远程主机 [target] 看看（连法 [via]）：家目录、claude、CPU 架构。直连的只认 [expectedHostKey]，加主机时是 null（记下对方的）。
@@ -604,25 +509,14 @@ class ConversationHub(val platform: HubPlatform) {
     /** 给设备 [backend] 起名字；[name] 为空是不起，显示它自己的名字（[originalName]）。在主线程上调用。 */
     fun rename(backend: String, name: String?) {
         val clean = name?.trim()?.ifEmpty { null }
-        val bridge = deviceBridge
-        if (bridge != null) {
-            if (backend == Backends.LOCAL) {
-                hubLocalCustomName = clean
-            } else {
-                hubRemoteHosts = hubRemoteHosts.map {
-                    if (it.id == backend) it.copy(customName = clean) else it
-                }
+        if (backend == Backends.LOCAL) {
+            hubLocalCustomName = clean
+        } else {
+            hubRemoteHosts = hubRemoteHosts.map {
+                if (it.id == backend) it.copy(customName = clean) else it
             }
-            bridge.renameDevice(backend, clean.orEmpty())
-            return
         }
-        if (backend == Backends.LOCAL) hubLocalCustomName = clean
-        else
-            updateRemoteHosts(
-                hubRemoteHosts.map {
-                    if (it.id == backend) it.copy(customName = clean) else it
-                },
-            )
+        deviceBridge?.renameDevice(backend, clean.orEmpty())
     }
 
     /** 主机 [backend] 上新对话的默认工作目录。 */
@@ -635,30 +529,15 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 修改设备 [backend]（含手机本机与远程主机）的默认工作目录，并刷新尚未开始的空白新对话。在主线程上调用。 */
     fun setDefaultCwd(backend: String, path: String) {
-        val bridge = deviceBridge
-        if (bridge != null) {
-            if (backend == Backends.LOCAL) {
-                hubLocalDefaultCwd = path
-            } else {
-                hubRemoteHosts = hubRemoteHosts.map {
-                    if (it.id == backend) it.copy(defaultCwd = path) else it
-                }
-            }
-            renewBlank()
-            bridge.setDeviceCwd(backend, path)
-            return
-        }
         if (backend == Backends.LOCAL) {
             hubLocalDefaultCwd = path
-            settings.env?.let { settings.env = it.copy(defaultCwd = path) }
-            renewBlank()
         } else {
-            updateRemoteHosts(
-                hubRemoteHosts.map {
-                    if (it.id == backend) it.copy(defaultCwd = path) else it
-                },
-            )
+            hubRemoteHosts = hubRemoteHosts.map {
+                if (it.id == backend) it.copy(defaultCwd = path) else it
+            }
         }
+        renewBlank()
+        deviceBridge?.setDeviceCwd(backend, path)
     }
 
     /**
@@ -732,11 +611,7 @@ class ConversationHub(val platform: HubPlatform) {
     private fun readClaudeDefaults(backend: String, harness: String = Harnesses.CLAUDE) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingDefaults != null) return
-        if (configBridge != null) {
-            if (!usable(backend)) return
-        } else if (shell(backend) == null) {
-            return
-        }
+        if (configBridge == null || !usable(backend)) return
         readOnce(
             backend,
             harness,
@@ -780,36 +655,30 @@ class ConversationHub(val platform: HubPlatform) {
      * 主机页的「连接」开关：远程主机 [id] 连不连。关掉时 Zeta 这边放开那台上的对话（进行中的在那边照样跑完，进程留给那台的闲置超时）， 断开对话和会话列表的 serve
      * 连接、SSH 连接（直连的，经 Debian 的主连接），之后不再自动重连，[usable] 为 false、[shell] 为 null；
      * 当前对话留在那台上，聊天页说已断开。打开时马上连回去：列着它的会话列表重新订阅，侧栏在它上面时重读默认值，
-     * 当前对话在它上面、已经有会话的重新打开（接上还在跑的进程、载入历史），后台在进行的由核心推来的忙闲打开（[openRunning]）。在主线程上调用。
+     * 当前对话在它上面、已经有会话的重新打开（接上还在跑的进程、载入历史），后台在进行的由中枢按核心忙闲接回。在主线程上调用。
      */
     fun setConnected(id: String, connected: Boolean) {
         val host = remoteHost(id)?.takeIf { it.connected != connected } ?: return
         // 先放开再改清单：改清单时直连的 SSH 连接就断开了
         if (!connected) disconnect(host)
+        hubRemoteHosts = hubRemoteHosts.map {
+            if (it.id == id) it.copy(connected = connected) else it
+        }
+        Harnesses.ALL.forEach { h -> resetModels(id, h) }
         val bridge = deviceBridge
         if (bridge != null) {
-            hubRemoteHosts = hubRemoteHosts.map {
-                if (it.id == id) it.copy(connected = connected) else it
-            }
-            Harnesses.ALL.forEach { h -> resetModels(id, h) }
             bridge.setConnected(
                 id,
                 connected,
                 onDone = if (connected) ({ reconnect(id) }) else null,
             )
-            return
+        } else if (connected) {
+            reconnect(id)
         }
-        updateRemoteHosts(
-            hubRemoteHosts.map { if (it.id == id) it.copy(connected = connected) else it },
-        )
-        sessionList.refresh()
-        if (connected) reconnect(id)
     }
 
     /** 「连接」关掉的远程主机 [host]：放开它上面的对话并关闭额度订阅；经 Debian 的 ssh 主连接由 Go 中枢统一关闭。 */
     private fun disconnect(host: RemoteHost) {
-        val there = liveConversations.filter { it.backend == host.id }
-        openedFromActivity.removeAll(there.mapNotNullTo(HashSet()) { it.sessionId })
         releaseHost(host.id)
         quotas.keys.filter { it.backend == host.id }.forEach { quotas.remove(it)?.close() }
     }
@@ -846,13 +715,8 @@ class ConversationHub(val platform: HubPlatform) {
     /** 远程主机 [id] 上的对话 Zeta 都放开（进程留给那台的闲置超时）：改连法、断开时。 */
     private fun releaseHost(id: String) {
         val there = liveConversations.filter { it.backend == id }
-        val bridge = conversationBridge
-        if (bridge != null) {
-            there.forEach { it.detachLocally() }
-            bridge.detachBackend(id)
-        } else {
-            there.forEach { it.leave() }
-        }
+        there.forEach { it.detachLocally() }
+        conversationBridge?.detachBackend(id)
         parked.removeAll(there.toSet())
         platform.prunePhones()
     }
@@ -1002,7 +866,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (previous != null && previous !== bridge) previous.close()
     }
 
-    /** 卸载账号与额度桥接并回退旧路径。 */
+    /** 卸载账号与额度桥接。 */
     fun detachAccountsBridge() {
         val previous = accountsBridge ?: return
         accountsBridge = null
@@ -1016,7 +880,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (previous != null && previous !== bridge) previous.close()
     }
 
-    /** 卸载配置与默认值桥接并回退旧路径。 */
+    /** 卸载配置与默认值桥接。 */
     fun detachConfigBridge() {
         val previous = configBridge ?: return
         configBridge = null
@@ -1031,7 +895,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (previous != null && previous !== bridge) previous.close()
     }
 
-    /** 卸载输入栏与草稿桥接并回退旧路径。 */
+    /** 卸载输入栏与草稿桥接。 */
     fun detachComposerBridge() {
         val previous = composerBridge ?: return
         composerBridge = null
@@ -1081,13 +945,10 @@ class ConversationHub(val platform: HubPlatform) {
         platform.local?.takeIf { !it.ready }?.checkSetup()
         if (directStarted) return
         directStarted = true
-        if (sessionList.hubDriven) {
-            sessionList.refresh()
-        }
+        sessionList.refresh()
         configBridge?.refreshPrefs()
         if (needsDebian(backend)) return
         renewBlank()
-        if (!sessionList.hubDriven) sessionList.refresh()
         refreshClaudeDefaults(backend)
     }
 
@@ -1173,9 +1034,8 @@ class ConversationHub(val platform: HubPlatform) {
     /** 侧栏的会话列表改成列全部主机的。新对话仍开在 [backend] 上，当前对话不动。在主线程上调用。 */
     fun selectAllHosts() {
         if (allHosts || remoteHosts.isEmpty()) return
-        val listed = listedBackends
         rawPaneAll = true
-        sessionList.listAll(backends - listed)
+        sessionList.listAll()
     }
 
     /** 会话列表换成只列主机 [backend] 的：已经读到的它的那些先留着，再重读。 */
@@ -1309,43 +1169,6 @@ class ConversationHub(val platform: HubPlatform) {
         }
     }
 
-    /** 已经照核心报的忙闲打开过的会话（[openRunning]）：每个只打开一次。只在主线程上用。 */
-    private val openedFromActivity = HashSet<String>()
-
-    /**
-     * 核心推来了主机 [backend] 上各会话的忙闲（[SessionList.activityReceived]）。在进行（[SessionActivity.active]）、
-     * 这里却还没有对话对象的会话，比如应用被回收重开后核心接着跑的那些，按会话号打开放在后台（conv.open 拿到的就是核心里接着的那个），
-     * 提醒和胶囊才跟得上它；当前对话不换。每个会话只打开一次。 这里自己的新对话还在进行、还没拿到会话号时，核心报的忙着的会话可能就是它，这次先不打开，等下一次推来。在主线程上调用。
-     */
-    fun openRunning(backend: String, sessions: Map<String, SessionActivity>) {
-        if (conversationBridge != null) return
-        if (liveConversations.any { it.backend == backend && it.sessionId == null && it.active })
-            return
-        val running = sessions.filter { (session, activity) ->
-            activity.active && session !in openedFromActivity && findConversation(session) == null
-        }
-        if (running.isEmpty()) return
-        for (session in running.keys) {
-            openedFromActivity += session
-            val summary =
-                sessionList.sessions.firstOrNull { it.id == session && it.backend == backend }
-            // 列表里还没有它时，工作目录和标题等核心推来
-            park(
-                summary?.let(::conversationOf)
-                    ?: Conversation(
-                        this,
-                        defaultCwd(backend),
-                        session,
-                        "",
-                        null,
-                        backend = backend,
-                        harness = defaultHarness(backend),
-                    ),
-            )
-        }
-        onActivityChanged()
-    }
-
     /** 换上一个新对话，开在侧栏正看着的主机上，工作目录是 [cwd]（默认用那台主机的）。 */
     fun startNew(cwd: String? = null) {
         val next = if (cwd == null) blank() else blank(cwd = cwd)
@@ -1375,16 +1198,11 @@ class ConversationHub(val platform: HubPlatform) {
             Harnesses.ALL.forEach { h -> resetModels(id, h, reread = false) }
         }
         val dropped = liveConversations.filter { needsDebian(it.backend) }
-        val bridge = conversationBridge
-        if (bridge != null) {
-            dropped.forEach { it.detachLocally() }
-        } else {
-            dropped.forEach { it.leave() }
-        }
+        dropped.forEach { it.detachLocally() }
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
         platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
-        bridge?.dropDebianConversations()
+        conversationBridge?.dropDebianConversations()
         if (needsDebian(backend)) sessionList.clear()
     }
 
@@ -1528,13 +1346,9 @@ class ConversationHub(val platform: HubPlatform) {
             val open = findConversation(session.id)?.takeIf { it.backend == session.backend }
             when {
                 open === current -> endCurrent()
-                session.external ->
-                    if (sessionList.hubDriven) batchForHub += session
-                    else sessionList.endElsewhere(session.id, session.backend)
+                session.external -> batchForHub += session
                 open != null -> closeParked(open)
-                else ->
-                    if (sessionList.hubDriven) batchForHub += session
-                    else sessionList.end(session.id, session.backend)
+                else -> batchForHub += session
             }
         }
         if (batchForHub.isNotEmpty()) sessionList.end(batchForHub)

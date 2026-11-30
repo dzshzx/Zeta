@@ -187,9 +187,7 @@ object CwdProblem {
     /** 要把 [path] 设成主机 [backend] 上的工作目录：进不去时返回给用户的原因，进得去（或那台这会儿查不了）返回 null。耗时，别在主线程调用。 */
     fun check(hub: ConversationHub, backend: String, path: String): String? {
         val kind =
-            hub.composerBridge?.checkPaths(backend, listOf(path))?.firstOrNull()
-                ?: hub.shell(backend)?.let { PathCheck.check(it, path, null) }
-                ?: return null
+            hub.composerBridge?.checkPaths(backend, listOf(path))?.firstOrNull() ?: return null
         return when (kind) {
             PathKind.Missing ->
                 if (backend == Backends.LOCAL) Strings.coreCwdMissingLocal(path)

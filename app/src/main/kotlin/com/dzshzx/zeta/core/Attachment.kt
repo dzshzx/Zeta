@@ -6,9 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import java.io.InputStream
-import java.io.OutputStream
 import java.util.Base64
-import java.util.UUID
 
 /**
  * 随消息内联发给模型看的一张图片：已缩小并编码好，另带一张界面用的小图。用户选的图片另把原文件复制进主机（[FileUpload.inline]）， 这时 [original]
@@ -58,7 +56,7 @@ object Attachments {
 class FileUpload(
     val id: String,
     val name: String,
-    /** 这次复制进主机的文件是这份草稿自己传的、还没随消息发出去：从输入栏移除时把主机上那份删掉（[Uploads.discard]）。放回的、草稿里恢复的可能是发过的消息里的，不删。 */
+    /** 这次复制进主机的文件是这份草稿自己传的、还没随消息发出去：从输入栏移除时经中枢把主机上那份删掉。放回的、草稿里恢复的可能是发过的消息里的，不删。 */
     val fresh: Boolean = false,
     /** 这份草稿自己选的、分享来的本机文件：输入栏点开看大图时读它（原图，不经主机）。放回的、草稿里恢复的没有。 */
     val local: PickedFile? = null,
@@ -75,73 +73,6 @@ class FileUpload(
 object Uploads {
     /** 复制的结果：成功时 [path] 是 Linux 里的路径；[tooLarge] 是读到一半超过了上限，复制了一半的已经删掉。 */
     class Copied(val path: String?, val tooLarge: Boolean = false)
-
-    /** 把内存里的一段内容（太长的文字、放不下的截屏）当作文件复制进 Linux，返回路径；失败返回 null。 */
-    fun copyBytes(shell: LinuxShell, name: String, bytes: ByteArray): String? =
-        copyFrom(shell, name, Long.MAX_VALUE) { bytes.inputStream() }.path
-
-    fun copyFrom(
-        shell: LinuxShell,
-        name: String,
-        limit: Long,
-        open: () -> InputStream?,
-    ): Copied = runCatching {
-        val input = open() ?: return@runCatching Copied(null)
-        val directory = uploadRoot(shell) + UUID.randomUUID().toString().take(8)
-        val target = "$directory/$name"
-        val process =
-            shell.startPlain(
-                "mkdir -p " + LinuxEnv.quote(directory) + " && cat > " + LinuxEnv.quote(target),
-            )
-        val over = input.use { source ->
-            process.outputStream.use { sink -> copyLimited(source, sink, limit) }
-        }
-        // 关掉标准输入 cat 就会结束（app 给不了 su 的子进程发信号，只能这样让它停）
-        val ok = process.waitFor() == 0
-        if (over) {
-            removeDirectory(shell, directory)
-            return@runCatching Copied(null, tooLarge = true)
-        }
-        Copied(if (ok) target else null)
-    }
-        .getOrElse { Copied(null) }
-
-    /**
-     * 用户从输入栏移除了 [upload]：是这份草稿自己传的（[FileUpload.fresh]）就删掉主机上那次复制的目录（[copyFrom] 建的 `files/<8
-     * 位十六进制>`，路径对不上这个样子的不动）。还没复制完的什么也不做，复制完再调一次。阻塞，别在主线程调用。
-     */
-    fun discard(shell: LinuxShell, upload: FileUpload) {
-        val path = upload.path ?: return
-        if (!upload.fresh) return
-        val directory = path.substringBeforeLast('/')
-        val root = uploadRoot(shell)
-        if (directory.startsWith(root) && UploadDirectory.matches(directory.removePrefix(root)))
-            removeDirectory(shell, directory)
-    }
-
-    private val UploadDirectory = Regex("[0-9a-f]{8}")
-
-    /** 各次复制的目录都在它下面（以 / 结尾）。 */
-    private fun uploadRoot(shell: LinuxShell): String =
-        "${AppVariant.current.cacheDir(shell.home)}/files/"
-
-    /** 删掉一次复制的目录，尽力而为。 */
-    private fun removeDirectory(shell: LinuxShell, directory: String) {
-        runCatching { shell.run("rm -rf " + LinuxEnv.quote(directory), plain = true) }
-    }
-
-    /** 把 [source] 抄进 [sink]，超过 [limit] 字节就停下；返回是不是超了（超了的那一块不写）。 */
-    private fun copyLimited(source: InputStream, sink: OutputStream, limit: Long): Boolean {
-        val buffer = ByteArray(64 * 1024)
-        var total = 0L
-        while (true) {
-            val n = source.read(buffer)
-            if (n < 0) return false
-            total += n
-            if (total > limit) return true
-            sink.write(buffer, 0, n)
-        }
-    }
 }
 
 /**

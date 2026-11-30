@@ -13,10 +13,10 @@ import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
+import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
@@ -345,7 +345,13 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun paneUnreachable() {
         val hub = hub()
-        hub.sessionList.force("problems", mapOf("r-00000001" to "连不上「工作站」：网络不通"))
+        hub.sessionList.applyHubPatch(
+            HubSessionPatch(
+                full = false,
+                problemUpdated = true,
+                problem = "连不上「工作站」：网络不通",
+            ),
+        )
         shoot("remote-pane-unreachable") { PaneShot(emptyList()) }
     }
 

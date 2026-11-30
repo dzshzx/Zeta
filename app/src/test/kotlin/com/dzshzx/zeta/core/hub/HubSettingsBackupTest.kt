@@ -222,7 +222,7 @@ class HubSettingsBackupTest {
                     app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val hub = ConversationHub(platform)
