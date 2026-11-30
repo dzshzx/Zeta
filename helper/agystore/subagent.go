@@ -67,15 +67,16 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 	return SubagentFound{}, false
 }
 
-// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配的子代理会话号；
-// 供 ACP 实时流未返回子代理 UUID 且 transcript.jsonl 未记录 tool_call id 时使用。
-func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) string {
+// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配的子代理会话号，
+// 连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
+// 供 ACP 实时流未返回子代理 UUID 时使用：agy 1.5.20 的 ACP 在 invoke_subagent 完成时既不带 UUID 也不带结果文字。
+func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) (childID, output string) {
 	if !IsSessionID(parentSession) {
-		return ""
+		return "", ""
 	}
 	_, calls := scanTranscriptNode(agyDir, TranscriptPath(agyDir, parentSession), parentSession)
 	c, _ := lastSubagentCall(calls, role, typeName, prompt)
-	return c.childID
+	return c.childID, c.output
 }
 
 // lastSubagentCall 是 calls 里最近一次参数匹配 role/typeName/prompt 的调用；都没给或都不匹配时是最近一次调用。
@@ -109,6 +110,7 @@ type subagentCall struct {
 	altCallID string
 	rawArgs   map[string]any
 	childID   string
+	output    string
 }
 
 func (c subagentCall) matchesToolUse(toolUse string) bool {
@@ -148,6 +150,7 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 					altCallID: cur.altID(),
 					rawArgs:   cur.tool.Args,
 					childID:   cid,
+					output:    st.genericOutput(),
 				})
 			}
 		}
