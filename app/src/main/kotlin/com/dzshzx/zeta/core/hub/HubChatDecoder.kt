@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.SwarmMember
 import com.dzshzx.zeta.core.conv.SwarmState
+import com.dzshzx.zeta.core.conv.allowAllOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.core.conv.backgroundTaskOf
 import com.dzshzx.zeta.core.conv.chatUsageOf
@@ -205,6 +206,8 @@ internal object HubChatDecoder {
             reportedModel = obj.str("model")?.takeIf { it.isNotEmpty() },
             effort = effort,
             mode = mode,
+            modes = decodeModes(composer),
+            allowAll = allowAllOf(composer?.optObject("allow_all")),
             commands = decodeCommands(obj["commands"] as? JsonArray),
             models = decodeModels(obj["models"] as? JsonArray),
             usage = (obj["raw_usage"] as? JsonObject)?.let(::chatUsageOf) ?: ChatUsage(),
@@ -232,6 +235,12 @@ internal object HubChatDecoder {
         val shown = composer?.str("mode").orEmpty().ifEmpty { user.ifEmpty { process } }
         return ConvMode(user = user, process = process, shown = shown)
     }
+
+    /** 输入栏的 `modes`：`[{value, name}]`，名字中枢已按界面语言出好。 */
+    private fun decodeModes(composer: JsonObject?): List<Pair<String, String>> =
+        composer?.objectList("modes").orEmpty().mapNotNull { o ->
+            o.str("value")?.takeIf { it.isNotEmpty() }?.let { it to o.str("name").orEmpty() }
+        }
 
     /**
      * 条目的变化按位置套（[HubChatState.mergeItems]），丢掉一项就整串错位：格式不对的变化或条目不跳过，抛 [HubFormatException]，

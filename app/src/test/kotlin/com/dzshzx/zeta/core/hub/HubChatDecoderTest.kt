@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,6 +47,39 @@ class HubChatDecoderTest {
         assertTrue(chat.itemChanges.isEmpty())
         assertNull(chat.state.model)
         assertTrue(chat.state.prompts.isEmpty())
+    }
+
+    /** 输入栏的模式清单和本对话全部放行照中枢给的解出来；Claude Code 对话没有 allow_all，是 null；allow_all 不是对象时报错。 */
+    @Test
+    fun composerModesAndAllowAll() {
+        val agy =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"mode":"plan",""" +
+                            """"modes":[{"value":"default","name":"逐项确认"},{"value":"plan","name":"计划模式"}],""" +
+                            """"allow_all":{"on":true,"locked":true}}}""",
+                    ),
+                )
+                .chat!!
+                .state
+        assertEquals(listOf("default" to "逐项确认", "plan" to "计划模式"), agy.modes)
+        assertEquals(AllowAll(on = true, locked = true), agy.allowAll)
+        assertEquals("plan", agy.mode.shown)
+
+        val claude =
+            HubChatDecoder.decodeDelta(
+                    delta("""{"conv_id":"r1/w1","composer":{"mode":"default","modes":[]}}"""),
+                )
+                .chat!!
+                .state
+        assertNull(claude.allowAll)
+        assertTrue(claude.modes.isEmpty())
+
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(
+                delta("""{"conv_id":"r1/w1","composer":{"allow_all":true}}"""),
+            )
+        }
     }
 
     @Test

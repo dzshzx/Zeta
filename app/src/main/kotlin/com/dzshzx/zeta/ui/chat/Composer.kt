@@ -59,6 +59,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +78,7 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.SlashCommand
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.voice.SpeechPhase
 import com.dzshzx.zeta.core.voice.SpeechState
 import com.dzshzx.zeta.i18n.Strings
@@ -123,6 +125,24 @@ val PermissionModes: List<Pair<String, String>>
             "plan" to Strings.composerModePlan(),
             "auto" to Strings.composerModeAuto(),
             "bypassPermissions" to Strings.composerModeBypass(),
+        )
+
+/**
+ * Antigravity 的模式（agentMode）：Claude Code 那五项去掉「完全放行」，同中枢的 chat.AgyPermissionModes；工具放不放行另由
+ * toolPermission
+ * 管。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），只有配置页的「默认模式」和中枢还没推来时用它。
+ */
+val AgyModes: List<Pair<String, String>>
+    get() = PermissionModes.filter { it.first != "bypassPermissions" }
+
+/** Antigravity 的工具放行（toolPermission）四项，顺序同核心的 claudecfg.AgyToolPermissions。 */
+val AgyToolPermissions: List<Pair<String, String>>
+    get() =
+        listOf(
+            "request-review" to Strings.settingsAgyToolPermRequestReview(),
+            "proceed-in-sandbox" to Strings.settingsAgyToolPermSandbox(),
+            "always-proceed" to Strings.settingsAgyToolPermAlways(),
+            "strict" to Strings.settingsAgyToolPermStrict(),
         )
 
 fun permissionModeLabel(mode: String?): String =
@@ -804,20 +824,78 @@ private enum class SendFace {
 private val IdleTalk: StateFlow<SpeechState> = MutableStateFlow(SpeechState())
 
 /**
- * 权限模式按钮：一面盾牌，里面的字母和颜色看模式，颜色固定。 逐项确认和没指定时是灰色的 M，计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。
+ * 权限模式按钮上的盾牌：里面的字母和颜色看模式，颜色固定。 逐项确认和没指定时是灰色的 M，计划模式青色的 P，自动接受编辑紫色的 E，自动判断蓝色的 A，完全放行红色的感叹号。
  * 模式名在读屏说明、长按提示和点开的单选菜单里。
  */
 @Composable
-fun PermissionModeChip(mode: String?, onChange: (String) -> Unit) {
+private fun permissionIcon(mode: String?): Pair<ImageVector, Color?> {
     val colors = MiuixTheme.colorScheme
-    val (icon, tone) =
-        when (mode) {
-            "auto" -> ZetaIcons.ShieldA to colors.accentBlue
-            "plan" -> ZetaIcons.ShieldP to colors.accentCyan
-            "acceptEdits" -> ZetaIcons.ShieldE to colors.accentPurple
-            "bypassPermissions" -> ZetaIcons.ShieldAlert to colors.error
-            else -> ZetaIcons.ShieldM to null
-        }
+    return when (mode) {
+        "auto" -> ZetaIcons.ShieldA to colors.accentBlue
+        "plan" -> ZetaIcons.ShieldP to colors.accentCyan
+        "acceptEdits" -> ZetaIcons.ShieldE to colors.accentPurple
+        "bypassPermissions" -> ZetaIcons.ShieldAlert to colors.error
+        else -> ZetaIcons.ShieldM to null
+    }
+}
+
+/**
+ * Antigravity 对话的权限按钮：上面一组是 [modes]（中枢给的四种模式，没推来时用 [AgyModes]），分隔线下是「本对话全部放行」（只管这个对话，不改设置）。
+ * 开没开、锁没锁都照核心给的 [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的红色感叹号，否则按模式。
+ */
+@Composable
+fun AgyPermissionChip(
+    mode: String?,
+    modes: List<Pair<String, String>>,
+    allowAll: AllowAll?,
+    onChange: (String) -> Unit,
+    onAllowAll: (Boolean) -> Unit,
+) {
+    val on = allowAll?.on == true
+    val locked = allowAll?.locked == true
+    val (icon, tone) = permissionIcon(if (on) "bypassPermissions" else mode)
+    val entries =
+        listOf(
+            MenuEntry(
+                items =
+                    modes
+                        .ifEmpty { AgyModes }
+                        .map { (value, label) ->
+                            MenuItem(
+                                text = label,
+                                selected = value == mode,
+                                onClick = { onChange(value) },
+                            )
+                        },
+            ),
+            MenuEntry(
+                items =
+                    listOf(
+                        MenuItem(
+                            text = Strings.composerAgyAllowAll(),
+                            summary =
+                                if (locked) Strings.composerAgyAllowAllFromSettings()
+                                else Strings.composerAgyAllowAllSummary(),
+                            selected = on,
+                            enabled = !locked,
+                            onClick = { onAllowAll(!on) },
+                        ),
+                    ),
+            ),
+        )
+    BarMenuButton(
+        description = Strings.composerPermissionMode(permissionModeLabel(mode)),
+        entries = entries,
+        colors = barChipColors(tone),
+    ) {
+        Icon(imageVector = icon, contentDescription = null)
+    }
+}
+
+/** Claude Code 对话的权限按钮：五种模式单选。 */
+@Composable
+fun PermissionModeChip(mode: String?, onChange: (String) -> Unit) {
+    val (icon, tone) = permissionIcon(mode)
     val entries =
         listOf(
             MenuEntry(

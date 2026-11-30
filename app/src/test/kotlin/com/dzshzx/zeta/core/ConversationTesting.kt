@@ -194,7 +194,10 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         }
     }
 
-    /** 默认的应答（都答 null）：conv.open 先推整份的状态和条目；conv.model、conv.effort、conv.mode 像核心那样先推改了的那一项。 */
+    /**
+     * 默认的应答（都答 null）：conv.open 先推整份的状态和条目；conv.model、conv.effort、conv.mode、conv.set_allow_all
+     * 像核心那样先推改了的那一项。
+     */
     fun defaultReply(call: Call): String? {
         val value = call.params["value"]?.toString() ?: "null"
         when (call.method) {
@@ -204,6 +207,11 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             "conv.effort" -> state(call.conv, """"effort":$value""")
             "conv.mode" ->
                 state(call.conv, """"mode":{"user":$value,"process":"","shown":$value}""")
+            "conv.set_allow_all" ->
+                state(
+                    call.conv,
+                    """"allow_all":{"on":${call.params["allow_all"]},"locked":false}""",
+                )
         }
         return null
     }
@@ -475,6 +483,10 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun setMode(conversation: Conversation, value: String?) {
         op(conversation, "conv.mode") { if (value != null) put("value", value) }
+    }
+
+    override fun setAllowAll(conversation: Conversation, on: Boolean) {
+        op(conversation, "conv.set_allow_all") { put("allow_all", on) }
     }
 
     override fun preset(

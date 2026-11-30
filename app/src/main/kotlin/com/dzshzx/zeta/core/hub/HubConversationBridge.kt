@@ -141,6 +141,9 @@ interface ConversationHubBridge {
 
     fun setMode(conversation: Conversation, value: String?)
 
+    /** Antigravity 对话的本对话全部放行开或关（只管这个对话，不改设置）。 */
+    fun setAllowAll(conversation: Conversation, on: Boolean)
+
     fun preset(conversation: Conversation, model: String?, effort: String?, hint: String?)
 
     fun stopTask(conversation: Conversation, taskId: String)
@@ -549,6 +552,13 @@ class HubConversationBridge(
 
     override fun setMode(conversation: Conversation, value: String?) =
         submitChatRpc(conversation, "composer.mode", HubConvParams.choiceParams(value))
+
+    override fun setAllowAll(conversation: Conversation, on: Boolean) =
+        submitChatRpc(
+            conversation,
+            "composer.set_allow_all",
+            buildJsonObject { put("allow_all", on) },
+        )
 
     override fun preset(
         conversation: Conversation,

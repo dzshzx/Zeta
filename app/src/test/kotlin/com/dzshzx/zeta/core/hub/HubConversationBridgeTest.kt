@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.TurnEvents
 import com.dzshzx.zeta.core.Unattended
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -523,5 +524,38 @@ class HubConversationBridgeTest {
         hub.dropConversations()
         env.bridge.flush()
         assertTrue("依赖 Debian 的对话应被收掉替换", hub.current !== viaDebian)
+    }
+
+    /**
+     * Antigravity 对话的本对话全部放行：开关只发 composer.set_allow_all，开着、锁定和模式清单都照中枢的输入栏状态（核心定）；设备设置里的默认
+     * 工具放行已是全部放行时开着且关不掉。Claude Code 对话没有这个开关，模式是五种。
+     */
+    @Test
+    fun agyAllowAllFollowsHubComposerState() {
+        val env = buildTestEnv(emptyList())
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 5 }
+        assertEquals(null, conv.allowAll)
+
+        conv.setHarness(Harnesses.AGY)
+        val agyModes = listOf("default", "acceptEdits", "plan", "auto")
+        awaitMain(20_000L) {
+            conv.harness == Harnesses.AGY && conv.permissionModes.map { it.first } == agyModes
+        }
+        assertEquals(AllowAll(on = false, locked = false), conv.allowAll)
+        conv.setAllowAll(true)
+        awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = false) }
+        conv.setAllowAll(false)
+        awaitMain(20_000L) { conv.allowAll == AllowAll(on = false, locked = false) }
+
+        // 设置里已是全部放行：开着、锁定，关了也照样开着
+        File(env.home, ".gemini/antigravity-cli")
+            .apply { mkdirs() }
+            .resolve("settings.json")
+            .writeText("""{"toolPermission":"always-proceed"}""")
+        conv.setAllowAll(false)
+        awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = true) }
     }
 }
