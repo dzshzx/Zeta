@@ -28,7 +28,7 @@ data class ExternalNoticeText(
 /**
  * 卡片按那边的样子（[occupant]，核心推来的，还没查到是
  * null）说什么：标题说在哪（[occupantPlace]），说明只说那边的状态和接管后会怎样：闲着时能接过来；在等确认时也能接， 那个确认作废；正跑着一轮时等它跑完。 [handing]
- * 是正在接，[problem] 是上次没接过来的原因。同桌面版 `windows/internal/ui/handoff.go` 的 handoffText。
+ * 是正在接，[problem] 是上次没接过来的原因。同桌面版 `windows/internal/ui/chatpage/handoff.go` 的 handoffText。
  */
 fun externalNoticeText(
     occupant: Occupant?,

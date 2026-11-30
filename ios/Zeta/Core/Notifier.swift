@@ -18,7 +18,7 @@ struct SessionEvent: Sendable {
     let body: String
 }
 
-/// 本地通知（同桌面版 windows/internal/ui/notify.go）：App 不在前台，或在前台但看的不是那个会话时，答完一轮、开始等你回应就发一条。
+/// 本地通知（同桌面版 windows/internal/ui/chatpage/notify.go）：App 不在前台，或在前台但看的不是那个会话时，答完一轮、开始等你回应就发一条。
 /// 聊天页开着的对话照它自己的推送（答完的各轮、新来的请求），别的会话照核心报的忙闲（state 的 side.alerts）。
 /// 每个会话一个编号，后一条换掉前一条；点通知打开那个会话；聊天页对话的工具确认上有允许、拒绝两个按钮（reply）；
 /// 等你回应的那条在请求处理掉后撤掉。第一次要发时才请求权限。
