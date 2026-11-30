@@ -299,9 +299,9 @@ type retainLogDevices struct {
 	retainLog [][]string
 }
 
-func (d *retainLogDevices) Retain(ids []string) {
+func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
 	d.retainLog = append(d.retainLog, slices.Clone(ids))
-	d.Devices.Retain(ids)
+	d.Devices.Retain(ids, dropDebianTargets...)
 }
 
 func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {

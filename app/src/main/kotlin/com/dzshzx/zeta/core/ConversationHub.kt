@@ -806,13 +806,12 @@ class ConversationHub(val platform: HubPlatform) {
         if (connected) reconnect(id)
     }
 
-    /** 「连接」关掉的远程主机 [host]：放开它上面的对话，额度订阅和经 Debian 的 ssh 主连接一起断开。 */
+    /** 「连接」关掉的远程主机 [host]：放开它上面的对话并关闭额度订阅；经 Debian 的 ssh 主连接由 Go 中枢统一关闭。 */
     private fun disconnect(host: RemoteHost) {
         val there = liveConversations.filter { it.backend == host.id }
         openedFromActivity.removeAll(there.mapNotNullTo(HashSet()) { it.sessionId })
         releaseHost(host.id)
         quotas.keys.filter { it.backend == host.id }.forEach { quotas.remove(it)?.close() }
-        if (host.via == RemoteHost.Via.Debian) closeDebianMasters(listOf(host.target))
     }
 
     /** 「连接」打开的远程主机 [id]：侧栏在它上面时重读默认值，当前对话在它上面、已经有会话的重新打开。 */
@@ -856,20 +855,6 @@ class ConversationHub(val platform: HubPlatform) {
         }
         parked.removeAll(there.toSet())
         platform.prunePhones()
-    }
-
-    /**
-     * 关掉手机 Debian 里到 [targets] 的 ssh 主连接（[RemoteHosts.closeDebianMastersScript]），挂在上面的命令随即结束：
-     * 手机换了网络、远程主机断开时。Debian 没就绪时不做。在后台线程上做，哪个线程上都能调。
-     */
-    fun closeDebianMasters(targets: List<String>) {
-        if (targets.isEmpty()) return
-        val local = shell(Backends.LOCAL)?.takeIf { usable(Backends.LOCAL) } ?: return
-        thread(name = "zeta-ssh-close", isDaemon = true) {
-            runCatching {
-                local.run(RemoteHosts.closeDebianMastersScript(targets), timeoutMs = 15_000)
-            }
-        }
     }
 
     /**

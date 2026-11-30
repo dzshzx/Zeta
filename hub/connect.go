@@ -32,8 +32,12 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	if !on {
 		h.releaseChatsForDisconnect(id)
 	}
+	var dropDebian []string
+	if !on && hosts[i].Via == sshlink.ViaDebian && hosts[i].Target != "" {
+		dropDebian = append(dropDebian, hosts[i].Target)
+	}
 	// 两个方向都换掉连接：开着时连着的要断开，关着时留下的是答已断开的假连接
-	h.dropLinks(id)
+	h.dropLinks(id, dropDebian...)
 	h.Refresh()
 	if here && on {
 		h.reopen(c)
@@ -64,13 +68,31 @@ func (h *Hub) releaseChatsForDisconnect(id string) {
 	h.closeBackgroundForBackend(id, "host_disconnected")
 }
 
-// dropLinks 关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置用的那几样，SSH 连接只留「连接」开着的设备的：
-// 删设备、拨「连接」开关时。
-func (h *Hub) dropLinks(id string) {
+// dropLinks 关掉设备 id 上给对话用的和取大块数据的 serve 连接，丢掉它的设置用的那几样，SSH 连接只留「连接」开着的设备的，
+// 并关闭 dropDebian 中不再被任何已保留经 Debian 设备使用的 OpenSSH 主连接：删设备、拨「连接」开关时。
+func (h *Hub) dropLinks(id string, dropDebian ...string) {
 	h.closeConn(id)
 	h.closeBulk(id)
 	delete(h.remotes, id)
-	h.devices.Retain(h.connectedIDs())
+	keep := h.connectedIDs()
+	h.devices.Retain(keep, h.unretainedDebianTargets(keep, dropDebian)...)
+}
+
+// unretainedDebianTargets 从候选经 Debian 目标中去掉空串与仍在 keep 里保持连接的其它 ViaDebian 设备目标，去重后返回。
+func (h *Hub) unretainedDebianTargets(keep, candidates []string) []string {
+	var out []string
+	for _, target := range candidates {
+		if target == "" || slices.Contains(out, target) {
+			continue
+		}
+		stillUsed := slices.ContainsFunc(h.hosts, func(x sshlink.Host) bool {
+			return x.Via == sshlink.ViaDebian && x.Target == target && slices.Contains(keep, x.ID)
+		})
+		if !stillUsed {
+			out = append(out, target)
+		}
+	}
+	return out
 }
 
 // released 是断开设备后聊天窗格里留着的对话：还是那个会话（新对话已经有了会话号的接着它，没有会话号的记着 key 和原编号），没有打开着的对话。

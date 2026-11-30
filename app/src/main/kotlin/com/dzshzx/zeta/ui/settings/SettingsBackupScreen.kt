@@ -23,8 +23,6 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.EnvShell
-import com.dzshzx.zeta.core.PathCheck
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.PrefsListStore
 import com.dzshzx.zeta.core.SavedPrompts
@@ -325,10 +323,13 @@ private fun readBackup(context: Context, hub: ConversationHub, uri: Uri): Import
 }
 
 /** 备份里的默认工作目录在这台手机的 Linux 环境里用不了的原因；能用返回 null。 */
-private fun cwdProblem(hub: ConversationHub, cwd: String): String? {
-    val config = hub.settings.env ?: return Strings.settingsBackupCwdNoEnv()
+internal fun cwdProblem(hub: ConversationHub, cwd: String): String? {
+    if (hub.settings.env == null) return Strings.settingsBackupCwdNoEnv()
     if (hub.defaultCwd(Backends.LOCAL) == cwd) return null
-    return when (PathCheck.check(EnvShell(config), cwd, null)) {
+    val kind =
+        hub.composerBridge?.checkPaths(Backends.LOCAL, listOf(cwd))?.firstOrNull()
+            ?: PathKind.Unknown
+    return when (kind) {
         PathKind.Folder -> null
         PathKind.Missing -> Strings.settingsBackupCwdMissing()
         PathKind.File -> Strings.settingsBackupCwdIsFile()

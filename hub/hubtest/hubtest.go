@@ -53,22 +53,23 @@ type Devices struct {
 	// OnSessions 给了时在答每个 sessions.* 请求之前调（h 是设备编号），可以在这里等着，扮慢的核心。
 	OnSessions func(h string, c Call)
 
-	mu            sync.Mutex
-	hostKey       string
-	watchers      []*watcher
-	opened        map[string]int
-	retained      []string
-	dropped       [][]string
-	sharedFolders []hostlink.SharedFolder
-	timeZone      string
-	probed        []string
-	probedVias    []string
-	probedKeys    []string
-	chats         []*ChatLink
-	bulks         []*ChatLink
-	checked       []string
-	uploaded      []host.Upload
-	removed       []string
+	mu              sync.Mutex
+	hostKey         string
+	watchers        []*watcher
+	opened          map[string]int
+	retained        []string
+	retainedDropped [][]string
+	dropped         [][]string
+	sharedFolders   []hostlink.SharedFolder
+	timeZone        string
+	probed          []string
+	probedVias      []string
+	probedKeys      []string
+	chats           []*ChatLink
+	bulks           []*ChatLink
+	checked         []string
+	uploaded        []host.Upload
+	removed         []string
 	// removedMore 在 removed 多了一项时叫醒 WaitRemoved（有人等时才有）。
 	removedMore *sync.Cond
 	searched    []string
@@ -205,10 +206,11 @@ func (d *Devices) ConfigHosts() ([]string, error) { return slices.Clone(d.Config
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
 // Retain 见 hub.Devices。
-func (d *Devices) Retain(ids []string) {
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.retained = slices.Clone(ids)
+	d.retainedDropped = append(d.retainedDropped, slices.Clone(dropDebianTargets))
 }
 
 // Retained 是上次 Retain 留下的。
@@ -216,6 +218,17 @@ func (d *Devices) Retained() []string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return d.retained
+}
+
+// RetainedDropped 返回每次 Retain 收到的待关闭经 Debian 目标清单，按先后。
+func (d *Devices) RetainedDropped() [][]string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := make([][]string, len(d.retainedDropped))
+	for i, item := range d.retainedDropped {
+		out[i] = slices.Clone(item)
+	}
+	return out
 }
 
 type watcher struct {

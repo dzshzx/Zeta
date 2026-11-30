@@ -384,18 +384,21 @@ private fun KeyGroup(
 /** 手机 Debian 的 ~/.ssh/config 里能选的主机：读之前是 null，读不到时是原因。 */
 @Composable
 private fun rememberConfigHosts(hub: ConversationHub): Result<List<String>>? {
-    val local = hub.shell(Backends.LOCAL)?.takeIf { hub.usable(Backends.LOCAL) }
+    val usable = hub.usable(Backends.LOCAL)
     var hosts by remember { mutableStateOf<Result<List<String>>?>(null) }
-    LaunchedEffect(local != null) {
+    LaunchedEffect(usable) {
         hosts =
             withContext(Dispatchers.IO) {
-                if (local == null)
+                if (!usable) {
                     Result.failure(
                         IllegalStateException(
                             hub.unavailable(Backends.LOCAL) ?: Strings.setupRemoteDebianNotReady(),
                         ),
                     )
-                else runCatching { RemoteHosts.readAliases(local) }
+                } else {
+                    hub.deviceBridge?.configHosts()
+                        ?: Result.failure(IllegalStateException(Strings.sshNoResponse()))
+                }
             }
     }
     return hosts

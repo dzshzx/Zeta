@@ -8,6 +8,7 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxEnvConfig
+import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SessionSort
@@ -21,9 +22,11 @@ import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.BackupFile
 import com.dzshzx.zeta.ui.settings.SettingsBackup
 import com.dzshzx.zeta.ui.settings.backupSnapshot
+import com.dzshzx.zeta.ui.settings.cwdProblem
 import com.dzshzx.zeta.ui.settings.restoreBackup
 import com.dzshzx.zeta.ui.settings.restoreHubBackup
 import java.io.File
@@ -238,6 +241,59 @@ class HubSettingsBackupTest {
         hub.updateRemoteHosts(emptyList())
         assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })
         assertEquals(listOf("n-local"), NotifyRuleStore.load(app).map { it.id })
+    }
+
+    @Test
+    fun cwdProblemChecksViaComposerBridgeWithoutMutatingDefaultCwd() {
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        val calls = mutableListOf<Pair<String, List<String>>>()
+        var reply: List<PathKind> = listOf(PathKind.Folder)
+        val fakeComposer =
+            FakeComposerBridge(hub.drafts) { backend, paths ->
+                calls += backend to paths
+                reply
+            }
+        hub.attachComposerBridge(fakeComposer)
+
+        // 1. 尚未配置本机 Linux 环境时直接返回提示，不调中枢
+        hub.settings.env = null
+        assertEquals(Strings.settingsBackupCwdNoEnv(), cwdProblem(hub, "/workspace/demo"))
+        assertTrue(calls.isEmpty())
+
+        // 2. 与当前默认工作目录相同时提前返回 null，不调中枢
+        hub.settings.env =
+            LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/workspace")
+        assertNull(cwdProblem(hub, "/workspace"))
+        assertTrue(calls.isEmpty())
+
+        // 3. 不同目录经 composerBridge.checkPaths 校验，绝不覆盖已保存的默认工作目录
+        reply = listOf(PathKind.Folder)
+        assertNull(cwdProblem(hub, "/workspace/proj"))
+        assertEquals(listOf(Backends.LOCAL to listOf("/workspace/proj")), calls)
+        assertEquals("/workspace", hub.defaultCwd(Backends.LOCAL))
+
+        reply = listOf(PathKind.Missing)
+        assertEquals(Strings.settingsBackupCwdMissing(), cwdProblem(hub, "/workspace/missing"))
+        reply = listOf(PathKind.File)
+        assertEquals(Strings.settingsBackupCwdIsFile(), cwdProblem(hub, "/workspace/file.txt"))
+        reply = listOf(PathKind.Denied)
+        assertEquals(Strings.settingsBackupCwdDenied(), cwdProblem(hub, "/root/secret"))
+        reply = listOf(PathKind.Unknown)
+        assertEquals(Strings.settingsBackupCwdUnknown(), cwdProblem(hub, "/workspace/err"))
+        reply = emptyList()
+        assertEquals(Strings.settingsBackupCwdUnknown(), cwdProblem(hub, "/workspace/empty"))
+
+        // 4. 桥接为空时返回 Unknown 提示
+        hub.detachComposerBridge()
+        assertEquals(Strings.settingsBackupCwdUnknown(), cwdProblem(hub, "/workspace/other"))
     }
 
     private fun sampleTask(id: String, backend: String) =

@@ -254,16 +254,6 @@ object RemoteHosts {
                 it.isWhitespace() || it == '\'' || it == '"' || it == '\\' || it < ' '
             }
 
-    /** 在本地 Debian 里执行的那行：关掉到 [targets] 的 OpenSSH ControlMaster 主连接。 */
-    fun closeDebianMastersScript(targets: List<String>): String =
-        targets.joinToString("") {
-            "ssh -o " +
-                LinuxEnv.quote("ControlPath=~/.ssh/zeta-%C") +
-                " -O exit -- " +
-                LinuxEnv.quote(it) +
-                " 2>/dev/null; "
-        } + "exit 0"
-
     /** 存着的地址 [target] 合连法 [via] 的规矩：直连的是 `用户@主机[:端口]`，经 Debian 的交给 OpenSSH 认得的。 */
     private fun validTarget(target: String, via: RemoteHost.Via): Boolean =
         if (via == RemoteHost.Via.Direct) SshTarget.parse(target) != null
@@ -310,61 +300,6 @@ object RemoteHosts {
 
     /** 主机公钥 [text]（[encodeKey] 的结果）的指纹，坏的是 null。 */
     fun fingerprint(text: String): String? = decodeKey(text)?.let(SshKey::fingerprint)
-
-    /**
-     * 列出 Debian 里 ~/.ssh/config（递归跟进 Include 子文件，防循环、限深 8 层）与 ~/.ssh/config.local 的 Host 行， 交给
-     * [parseAliases]。自己总以 0 退出。
-     */
-    private const val AliasesScript =
-        "ssh_dir=\"\$HOME/.ssh\"; visited=\":\"; " +
-            "scan_ssh_cfg() { " +
-            "local file=\"\$1\" depth=\"\$2\"; " +
-            "[ \"\$depth\" -gt 8 ] && return 0; " +
-            "[ -f \"\$file\" ] && [ -r \"\$file\" ] || return 0; " +
-            "local real; real=\$(readlink -f -- \"\$file\" 2>/dev/null || printf '%s' \"\$file\"); " +
-            "case \"\$visited\" in *\":\$real:\"*) return 0 ;; esac; " +
-            "visited=\"\${visited}\${real}:\"; " +
-            "grep -iE '^[[:space:]]*Host[[:space:]]' \"\$file\" 2>/dev/null || true; " +
-            "while IFS= read -r inc_line; do " +
-            "for pat in \$inc_line; do " +
-            "case \"\$pat\" in '#'*) break ;; esac; " +
-            "case \"\$pat\" in '~/'*) pat=\"\$HOME/\${pat#'~/'}\" ;; '/'*) ;; *) pat=\"\$ssh_dir/\$pat\" ;; esac; " +
-            "for m in \$pat; do [ -f \"\$m\" ] && scan_ssh_cfg \"\$m\" \$((depth + 1)); done; " +
-            "done; " +
-            "done < <(sed -n -E 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]+//p' \"\$file\" 2>/dev/null); " +
-            "}; " +
-            "scan_ssh_cfg \"\$ssh_dir/config\" 0; " +
-            "scan_ssh_cfg \"\$ssh_dir/config.local\" 0; " +
-            "exit 0"
-
-    /**
-     * 手机 Debian（[local]）的 ~/.ssh/config 里能选的主机（[parseAliases]）。脚本自己总以 0 退出，不是 0 就是没跑成（进不去
-     * Debian、超时）： 这时抛出，消息是给人看的原因，不当成没有别名。阻塞，别在主线程上调用。
-     */
-    fun readAliases(local: LinuxShell): List<String> {
-        val result = local.run(AliasesScript)
-        check(result.exitCode == 0) { result.debianProblem() }
-        return parseAliases(result.stdout)
-    }
-
-    /** Host 行里的别名，按出现的先后、去重；带通配符的（*、?、!）不是一台具体的主机，跳过。 */
-    fun parseAliases(stdout: String): List<String> =
-        stdout
-            .lineSequence()
-            .map { it.trim() }
-            .filter {
-                it.length > 4 &&
-                    it.substring(0, 4).equals("host", ignoreCase = true) &&
-                    it[4].isWhitespace()
-            }
-            .flatMap { it.substring(5).trim().split(Regex("\\s+")) }
-            .filter { alias ->
-                alias.isNotEmpty() &&
-                    alias.none { it == '*' || it == '?' || it == '!' } &&
-                    validDebianTarget(alias)
-            }
-            .distinct()
-            .toList()
 
     /** ssh 连不上时它在标准错误里说的原因，翻成一句话；认不出的原样给最后一行。 */
     fun sshProblem(stderr: String): String {

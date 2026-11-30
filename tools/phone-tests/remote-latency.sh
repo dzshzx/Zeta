@@ -1,8 +1,8 @@
 #!/bin/bash
-# 每条命令要多久：手机本机的 Debian、经手机 Debian 的 OpenSSH 连远程主机、Zeta 直连远程主机，三条路走的都是测试版平常
-# 跑命令的那段代码（core/diag/LatencyBench，只在测试版的 manifest 里登记），命令是 true。两条远程的连同一台主机的同一个 sshd。
-# 几条路轮流跑：先各预热一次，再复用连接各跑 WARM 次（默认 20，登录 shell 和不登录的各一次：zeta-helper 这类命令不起登录 shell），
-# 远程的再各重新握手 COLD 次（默认 5）。不起 Claude，不建会话。
+# 每条核心 RPC 要多久：手机本机的 Debian、经手机 Debian 的 OpenSSH 连远程主机、Zeta 直连远程主机，三条路统一经测试版的
+# Go 中枢（core/diag/LatencyBench，只在测试版的 manifest 里登记）调用 system.cpu。两条远程的连同一台主机的同一个 sshd。
+# 几条路轮流跑：先各预热一次，再复用常驻连接各跑 WARM 次（默认 20，每轮记录 warm 与 plain 两组），
+# 远程的再各经中枢断开重连 COLD 次（默认 5）。不起 Claude，不建会话。
 # 模拟器上连回设备自己 Debian 里的 sshd（127.0.0.1:8022，同 remote-host.sh、remote-direct.sh，测试版的公钥由脚本加进去），
 # 不经网络，量的是两种连法各自的固定开销。手机上连 Debian 的 ~/.ssh/config 里的别名 LATENCY_ALIAS（或 git config zeta.latencyAlias）：
 # 直连的地址取 ssh -G 解析出的用户、主机、端口，主机指纹在手机 Debian 里用 ssh-keyscan 取。
@@ -84,7 +84,7 @@ stats() {
     END { if (NR) printf "%d 次，中位 %.0f，平均 %.0f，最少 %.0f，最多 %.0f\n", NR, NR % 2 ? a[(NR + 1) / 2] : (a[NR / 2] + a[NR / 2 + 1]) / 2, s / NR, a[1], a[NR] }'
 }
 {
-  echo "每条命令（true）从发出到收齐结果，毫秒；经 Debian：$debian_target，直连：$direct_target；网络：${NETWORK:-默认}"
+  echo "每条核心 RPC（system.cpu）从发出到收齐结果，毫秒；经 Debian：$debian_target，直连：$direct_target；网络：${NETWORK:-默认}"
   for via in local debian direct; do
     case $via in local) name=手机本机Debian ;; debian) name=经手机Debian ;; direct) name=Zeta直连 ;; esac
     for kind in warm plain cold; do

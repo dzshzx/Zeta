@@ -7,8 +7,6 @@ import android.content.Intent
 import android.util.Log
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.get
 import java.util.Locale
@@ -16,9 +14,9 @@ import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonObject
 
 /**
- * 量每条命令从发出到收齐结果要多久：手机本机的 Debian 和设置里的每台远程主机，走的都是应用平常跑命令的那条路 （[ConversationHub.shell]），命令是
- * `true`。几条路轮流跑，网络时好时坏不会只落在一条上。 每条路先跑一次预热（还没连上的这时连上），再复用连接跑 warm 次，登录 shell（[LinuxShell.start]）和不登录
- * （[LinuxShell.startPlain]，zeta-helper 这类命令）各一次；远程的再每次先关掉连接、跑 cold 次（每次重新握手）。 跑完关掉连接。
+ * 量每条核心 RPC 从发出到收齐结果要多久：手机本机的 Debian 和设置里的每台远程主机统一经 Go 中枢调用 `system.cpu`（[callCore]）。
+ * 几条路轮流跑，网络时好时坏不会只落在一条上。每条路先跑一次预热（还没连上的这时连上），再复用常驻连接跑 warm 次（每轮记录 `warm` 与 `plain` 两组）；
+ * 远程的再每次经中枢断开连接（[com.dzshzx.zeta.core.ssh.SshBridge.dropAll]）、跑 cold 次（每次重新握手）。跑完关掉连接。
  *
  * 结果写进 logcat（标签 [TAG]）：每次一行 `sample <连法> <warmup|warm|plain|cold> <毫秒> <退出码>`（连法是
  * local、debian、direct）， 用不了的路一行 `skip`，最后一行 `done`。tools/phone-tests/remote-latency.sh 发起并收集。
@@ -69,21 +67,11 @@ class LatencyBench : BroadcastReceiver() {
     private fun sample(hub: ConversationHub, backend: String, kind: String) {
         val start = System.nanoTime()
         val (exitCode, stderr) =
-            if (backend == Backends.LOCAL) {
-                val shell = hub.shell(Backends.LOCAL)
-                if (shell == null) {
-                    Log.w(TAG, "skip ${via(hub, backend)} ${hub.unavailable(backend)}")
-                    return
-                }
-                val result = shell.run("true", plain = kind == "plain")
-                result.exitCode to result.stderr
-            } else {
-                runCatching {
-                    hub.callCore(backend, "system.cpu", JsonObject(emptyMap()), 30_000L)
-                    0 to ""
-                }
-                    .getOrElse { 1 to (it.message ?: it.javaClass.simpleName) }
+            runCatching {
+                hub.callCore(backend, "system.cpu", JsonObject(emptyMap()), 30_000L)
+                0 to ""
             }
+                .getOrElse { 1 to (it.message ?: it.javaClass.simpleName) }
         val ms = (System.nanoTime() - start) / 1_000_000.0
         Log.i(
             TAG,
@@ -93,14 +81,10 @@ class LatencyBench : BroadcastReceiver() {
             Log.w(TAG, "stderr ${via(hub, backend)} ${DiagEvents.tail(stderr, lines = 2)}")
     }
 
-    /** 关掉到 [backend] 的连接，下一条请求重新握手。 */
+    /** 关掉到 [backend] 的连接（中枢 `drop_all` 会一并断开直连 SSH 与经 Debian 的主连接），下一条请求重新握手。 */
     private fun drop(hub: ConversationHub, backend: String) {
-        val host = hub.remoteHost(backend) ?: return
+        if (hub.remoteHost(backend) == null) return
         hub.ssh.dropAll()
-        if (host.via == RemoteHost.Via.Debian) {
-            hub.shell(Backends.LOCAL)
-                ?.run(RemoteHosts.closeDebianMastersScript(listOf(host.target)))
-        }
     }
 
     private fun via(hub: ConversationHub, backend: String): String =

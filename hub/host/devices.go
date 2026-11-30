@@ -31,6 +31,7 @@ type Devices struct {
 	tz            string
 	shared        []hostlink.SharedFolder
 	debianTargets map[string]string
+	probedDebian  map[string]struct{}
 }
 
 // NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper 和 claude-switch，SSH 连接闲一分钟断开。Config、Device 由调用方填。
@@ -140,6 +141,18 @@ func (d *Devices) trackDebianTarget(id, target string) {
 	d.mu.Unlock()
 }
 
+func (d *Devices) trackProbedDebianTarget(target string) {
+	if target == "" {
+		return
+	}
+	d.mu.Lock()
+	if d.probedDebian == nil {
+		d.probedDebian = map[string]struct{}{}
+	}
+	d.probedDebian[target] = struct{}{}
+	d.mu.Unlock()
+}
+
 // requireLocal 返回本机 Debian 环境；未配置时报错。
 func (d *Devices) requireLocal() (*hostlink.DebianEnv, error) {
 	if local := d.LocalEnv(); local != nil {
@@ -179,6 +192,9 @@ func (d *Devices) ProbeVia(target, via, expected, key string) (Found, error) {
 		local, err := d.requireLocal()
 		if err != nil {
 			return Found{}, err
+		}
+		if sshlink.ValidOpenSSH(target) {
+			d.trackProbedDebianTarget(target)
 		}
 		return ProbeDebian(local, target, d.timeZone())
 	}
@@ -242,13 +258,13 @@ func parseNormalizedSessions(line []byte, backend string) (hostlink.SessionsUpda
 	return u, nil
 }
 
-// ConfigHosts 是 ~/.ssh/config 里能选的主机：优先桌面 Config，否则走本机 Debian 的 OpenSSH 配置。
+// ConfigHosts 是 ~/.ssh/config 里能选的主机：优先桌面 Config，否则走本机 Debian 单次进环境的快速扫描。
 func (d *Devices) ConfigHosts() ([]string, error) {
 	if d.Config != nil {
 		return d.Config.ConfigHosts()
 	}
 	if local := d.LocalEnv(); local != nil {
-		return local.OpenSSH().ConfigHosts()
+		return local.ConfigHosts()
 	}
 	return nil, nil
 }
@@ -261,8 +277,8 @@ func (d *Devices) Keys() []string {
 	return d.Config.Keys()
 }
 
-// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭其余主机的 ControlMaster。
-func (d *Devices) Retain(ids []string) {
+// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭不再保留的主机以及 dropDebianTargets 的 ControlMaster。
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	if d.Links != nil {
 		d.Links.Retain(ids)
 	}
@@ -271,12 +287,28 @@ func (d *Devices) Retain(ids []string) {
 		keep[id] = true
 	}
 	d.mu.Lock()
-	var dropped []string
+	activeTargets := make(map[string]bool, len(d.debianTargets))
+	for id, target := range d.debianTargets {
+		if keep[id] && target != "" {
+			activeTargets[target] = true
+		}
+	}
+	dropped := make([]string, 0, len(dropDebianTargets)+len(d.debianTargets))
+	for _, target := range dropDebianTargets {
+		if target != "" && !activeTargets[target] {
+			dropped = append(dropped, target)
+		}
+	}
 	for id, target := range d.debianTargets {
 		if !keep[id] {
-			dropped = append(dropped, target)
 			delete(d.debianTargets, id)
+			if target != "" && !activeTargets[target] {
+				dropped = append(dropped, target)
+			}
 		}
+	}
+	for _, target := range dropped {
+		delete(d.probedDebian, target)
 	}
 	local := d.Local
 	d.mu.Unlock()
@@ -298,11 +330,15 @@ func (d *Devices) DropAll(targets ...string) {
 		d.Links.DropAll()
 	}
 	d.mu.Lock()
-	all := make([]string, 0, len(targets)+len(d.debianTargets))
+	all := make([]string, 0, len(targets)+len(d.debianTargets)+len(d.probedDebian))
 	all = append(all, targets...)
 	for _, target := range d.debianTargets {
 		all = append(all, target)
 	}
+	for target := range d.probedDebian {
+		all = append(all, target)
+	}
+	clear(d.probedDebian)
 	local := d.Local
 	d.mu.Unlock()
 	log.Printf("host: drop_all start debian_targets=%d", len(all))
