@@ -11,7 +11,7 @@ import (
 // 在回答、等确认、有后台任务的接上（没人拿着，跑完闲够了照常放开）；闲着的不动，看门狗按闲置超时收掉它，
 // 这之前有人打开那个会话发消息时 zeta_host.sh start 照常接回同一个进程。
 
-// Hosted 是一个托管进程（zeta-helper hosts 的一行）。
+// Hosted 是核心扫到的一个托管进程（helper/hosts.go 的 hostedProcesses）。
 type Hosted struct {
 	Key     string `json:"key"`
 	Cwd     string `json:"cwd"`

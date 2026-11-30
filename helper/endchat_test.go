@@ -40,25 +40,20 @@ func TestEndChatStopsHostedProcessNotAttached(t *testing.T) {
 	reopened := &convView{}
 	b.send(`{"id":1,"method":"conv.open","conv":"x","session":` + quote(session) + `,"cwd":` + quote(e.home) + `}`)
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("1") })
-	if reopened.state["process"] != false || !hostedFor(t, e, session) {
-		t.Fatalf("前提不对：核心里的对话应当没接着进程（process %v），托管进程应当还在（%v）", reopened.state["process"], hostedFor(t, e, session))
+	if reopened.state["process"] != false || !hostedFor(e, session) {
+		t.Fatalf("前提不对：核心里的对话应当没接着进程（process %v），托管进程应当还在（%v）", reopened.state["process"], hostedFor(e, session))
 	}
 
 	b.send(`{"id":2,"method":"conv.end","conv":"x"}`)
 	reopened.until(t, b, func(m obj) bool { return m["type"] == "zeta_reply" && m["id"] == json.Number("2") })
-	for deadline := time.Now().Add(15 * time.Second); hostedFor(t, e, session); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(15 * time.Second); hostedFor(e, session); time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatal("结束对话后，本包托管、跑着这个会话的进程 15 秒内还没结束")
 		}
 	}
 }
 
-// hostedFor：本包有活着的托管进程在跑会话 session（zeta-helper hosts 列出的）。
-func hostedFor(t *testing.T, e *env, session string) bool {
-	t.Helper()
-	hosted, err := hostedProcesses(e)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return slices.ContainsFunc(hosted, func(h conv.Hosted) bool { return h.Session == session })
+// hostedFor：本包有活着的托管进程在跑会话 session（hostedProcesses 列出的）。
+func hostedFor(e *env, session string) bool {
+	return slices.ContainsFunc(hostedProcesses(e), func(h conv.Hosted) bool { return h.Session == session })
 }

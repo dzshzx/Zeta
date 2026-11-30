@@ -48,7 +48,7 @@ func TestAgySessionListAndHistory(t *testing.T) {
 		`{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"Claude 回答"}]}}`,
 	)
 
-	listOut := mustCall(t, e, "list")
+	listOut := (&sessionWatch{e: e}).snapshot()
 	if len(listOut) != 2 {
 		t.Fatalf("list 应含父 agy 会话与 claude 会话（不含子代理）：%v", listOut)
 	}
@@ -60,7 +60,7 @@ func TestAgySessionListAndHistory(t *testing.T) {
 		t.Fatalf("list harness/title 不对：%v", byID)
 	}
 
-	hist := mustCall(t, e, "history", parentPath)
+	hist := mustHistory(t, e, parentPath)
 	if len(hist) < 3 || hist[0]["type"] != "zeta_history" || hist[0]["model"] != "gemini-4-pro" {
 		t.Fatalf("agy history 不对：%v", hist)
 	}
@@ -70,14 +70,14 @@ func TestAgySearchExportSubagentRenameDelete(t *testing.T) {
 	e := testEnv(t)
 	parentPath := seedAgySession(t, e)
 
-	hits := mustCall(t, e, "search", "独特标记")
-	if len(hits) != 2 || hits[0]["id"] != agyParentID || hits[1]["type"] != "zeta_search_done" {
-		t.Fatalf("agy search 不对：%v", hits)
+	hits, done, err := searched(t, e, "独特标记")
+	if err != nil || len(hits) != 1 || hits[0]["id"] != agyParentID || done.Matched != 1 {
+		t.Fatalf("agy search 不对：%v %+v %v", hits, done, err)
 	}
 
-	exp := mustCall(t, e, "export", parentPath)
-	if len(exp) != 1 || !strings.Contains(asString(exp[0]["markdown"]), "登录模块已修复完毕") {
-		t.Fatalf("agy export 不对：%v", exp)
+	markdown, _, err := exportSession(parentPath, "")
+	if err != nil || !strings.Contains(markdown, "登录模块已修复完毕") {
+		t.Fatalf("agy export 不对：%v %s", err, markdown)
 	}
 
 	subRaw, err := subagentOutput(e, []string{"0", "0", "call-sub-1", "-", agyParentID})

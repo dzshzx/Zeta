@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 核心读子代理记录走的是进程内的 zeta-helper subagent：参数和输出同命令行。
+// 核心读子代理记录在进程里直接跑（subagentOutput）：第一行概要，之后一行一个事件；参数不对时出错。
 func TestSubagentOutputInProcess(t *testing.T) {
 	e := testEnv(t)
 	path := subagentLog(t, e, "a1", "toolu_1",
@@ -16,15 +16,15 @@ func TestSubagentOutputInProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	lines := parseOutput(t, string(out))
+	lines := outputLines(t, out)
 	if head := lines[0]; head["type"] != "zeta_subagent" || head["agent_id"] != "a1" || head["file"] != realPath(path) {
 		t.Fatalf("概要：%v", head)
 	}
 	if len(lines) != 3 || lines[1]["prompt"] != true || lines[2]["type"] != "assistant" {
 		t.Fatalf("事件：%v", lines[1:])
 	}
-	if _, err := subagentOutput(e, []string{"0", "0", "toolu_1"}); !errors.Is(err, errUsage) {
-		t.Fatalf("参数不全时应报用法不对：%v", err)
+	if _, err := subagentOutput(e, []string{"0", "0", "toolu_1"}); !errors.Is(err, errReadArgs) {
+		t.Fatalf("参数不全时应出错：%v", err)
 	}
 }
 

@@ -10,7 +10,7 @@ import (
 
 // 子代理查看页的内容：一个子代理在做什么，归约成和聊天里一样的条目。
 //
-// 两个来源：Claude Code 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（zeta-helper subagent 按偏移增量读出），
+// 两个来源：Claude Code 写在 <会话目录>/subagents/agent-<id>.jsonl 的记录（核心按偏移增量读出，Deps.Subagent），
 // 这是全的；输出流里 parent_tool_use_id 是它的事件，比读文件及时，但不全（前台子代理的文字不进输出流），
 // 只在文件还没读到时补上，文件里有了就丢掉。
 
@@ -35,7 +35,7 @@ type subagentMeta struct {
 	Background *bool  `json:"background"`
 }
 
-// subagentHead 是 zeta-helper subagent 输出的第一行（见 helper/subagent.go 的 cmdSubagent）。
+// subagentHead 是 Deps.Subagent 读出的第一行（见 helper/subagent.go 的 cmdSubagent）。
 type subagentHead struct {
 	Type    string `json:"type"`
 	Missing bool   `json:"missing"`
@@ -104,7 +104,7 @@ type subagentTranscript struct {
 // settled：记录收齐了，没找到，或者已经有一会儿没写了。
 func (t *subagentTranscript) settled() bool { return t.missing || t.idleMs >= subagentSettleMs }
 
-// applyRead 收下一次 zeta-helper subagent 的输出：开头一行是概要，之后一行一个事件。没有概要行时什么也不改。
+// applyRead 收下 Deps.Subagent 一次读出的内容：开头一行是概要，之后一行一个事件。没有概要行时什么也不改。
 func (t *subagentTranscript) applyRead(out []byte) {
 	var head *subagentHead
 	var events []subagentEvent

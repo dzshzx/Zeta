@@ -20,7 +20,7 @@ import (
 //
 // 归并照 Claude Code 自己给远程会话还原清单的做法：任务工具的清单不空就用它，否则用最后一次 TodoWrite。
 // 另加一条：旧清单全部做完后又新建任务，算开了一份新清单，旧的那些不再显示。
-// 接着旧会话时，没载入的更早历史里的清单工具调用由 zeta-helper history 给出（todo_seed），先套用它们。
+// 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
 // todoTools 是清单工具。
@@ -48,7 +48,7 @@ func todosOf(seed []*transcript.Step, items []*transcript.Item) []sessionproto.T
 	return b.list()
 }
 
-// seedSteps 把 zeta-helper history 给的 todo_seed（Claude Code 的 assistant、user 事件）还原成工具步骤：
+// seedSteps 把读历史时给的 todo_seed（Claude Code 的 assistant、user 事件）还原成工具步骤：
 // 用归约条目的同一个归约器，步骤和列表里的一样。解不开时没有。
 func seedSteps(raw json.RawMessage) []*transcript.Step {
 	var events []struct {
@@ -270,7 +270,7 @@ func or(values ...string) string {
 	return ""
 }
 
-// setTodoSeed 换上没载入的历史里的清单工具调用（载入历史、往前翻一页时，zeta-helper history 的 todo_seed），还原成步骤。
+// setTodoSeed 换上没载入的历史里的清单工具调用（载入历史、往前翻一页时，读历史时给的 todo_seed），还原成步骤。
 func (c *Conversation) setTodoSeed(raw json.RawMessage) {
 	c.todoSeed = seedSteps(raw)
 }

@@ -10,7 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// historyHeader 是 zeta-helper history 输出的第一行。
+// historyHeader 是读出的历史（Deps.History）的第一行。
 type historyHeader struct {
 	Type          string          `json:"type"`
 	Stale         bool            `json:"stale"`
@@ -23,7 +23,7 @@ type historyHeader struct {
 	SwitchedModel string          `json:"switched_model"`
 }
 
-// historyLine 是 zeta-helper history 输出的一条消息。
+// historyLine 是读出的历史里的一条消息。
 type historyLine struct {
 	Type          string                    `json:"type"`
 	Subtype       string                    `json:"subtype"`
@@ -42,7 +42,7 @@ type historyRead struct {
 	lines   [][]byte // 原样的各行，用量从里面数
 }
 
-// readHistory 把 zeta-helper history 的输出归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
+// readHistory 把读出的历史归并成条目（编号以 prefix 开头）。keepRunningTools：载入后还要接着跟读进程，最后那几步其实还在跑。
 func readHistory(out []byte, file, prefix string, keepRunningTools bool) historyRead {
 	r := transcript.New(prefix)
 	var read historyRead

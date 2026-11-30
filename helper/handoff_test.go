@@ -15,23 +15,22 @@ const handoffID = "eeeeeeee-1111-4222-8333-444444444444"
 
 func TestOccupantReportsTheMostPressingStatus(t *testing.T) {
 	e := testEnv(t)
-	out := mustCall(t, e, "occupant", handoffID)
-	if out[0]["status"] != nil || out[0]["hands_over"] != true {
-		t.Fatalf("nobody holds it: %v", out)
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil || got["hands_over"] != true {
+		t.Fatalf("nobody holds it: %v", got)
 	}
 	idle, _ := tui(t, false)
 	registerStatus(t, e, idle, handoffID, "idle", "")
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != "idle" || got["waiting_for"] != nil || got["hands_over"] != true {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "idle" || got["waiting_for"] != nil || got["hands_over"] != true {
 		t.Fatalf("idle holder: %v", got)
 	}
 	waiting, _ := tui(t, false)
 	registerStatus(t, e, waiting, handoffID, "waiting", "approve Bash")
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != "waiting" || got["waiting_for"] != "approve Bash" {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "waiting" || got["waiting_for"] != "approve Bash" {
 		t.Fatalf("waiting holder: %v", got)
 	}
 	busy, _ := tui(t, false)
 	registerStatus(t, e, busy, handoffID, "busy", "")
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != "busy" || got["hands_over"] != false {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "busy" || got["hands_over"] != false {
 		t.Fatalf("busy holder: %v", got)
 	}
 }
@@ -40,7 +39,7 @@ func TestOccupantWithoutStatusIsUnknown(t *testing.T) {
 	e := testEnv(t)
 	pid, _ := tui(t, false)
 	registerStatus(t, e, pid, handoffID, "", "")
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != "unknown" || got["hands_over"] != true {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "unknown" || got["hands_over"] != true {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -51,7 +50,7 @@ func TestHandoffInterruptsAnIdleTerminal(t *testing.T) {
 	registerStatus(t, e, pid, handoffID, "idle", "")
 	other, otherDone := tui(t, false)
 	registerStatus(t, e, other, "ffffffff-1111-4222-8333-444444444444", "idle", "")
-	got := mustCall(t, e, "handoff", handoffID)[0]
+	got := jsonObj(t, e.handOff(handoffID))
 	if got["handed"] != true || !exited(done) {
 		t.Fatalf("got %v, exited %v", got, !stillUp(done))
 	}
@@ -65,7 +64,7 @@ func TestHandoffLeavesABusyTerminalAlone(t *testing.T) {
 	for _, status := range []string{"busy", "shell"} {
 		pid, done := tui(t, false)
 		registerStatus(t, e, pid, handoffID, status, "")
-		got := mustCall(t, e, "handoff", handoffID)[0]
+		got := jsonObj(t, e.handOff(handoffID))
 		if got["handed"] != false || got["status"] != status {
 			t.Fatalf("%s: got %v", status, got)
 		}
@@ -85,7 +84,7 @@ func TestHandoffReportsATerminalThatWillNotExit(t *testing.T) {
 	e := testEnv(t)
 	pid, done := tui(t, true)
 	registerStatus(t, e, pid, handoffID, "waiting", "approve Bash")
-	got := mustCall(t, e, "handoff", handoffID)[0]
+	got := jsonObj(t, e.handOff(handoffID))
 	if got["handed"] != false || got["status"] != "stuck" || !stillUp(done) {
 		t.Fatalf("got %v", got)
 	}
@@ -93,7 +92,7 @@ func TestHandoffReportsATerminalThatWillNotExit(t *testing.T) {
 
 func TestHandoffWithNobodyHoldingIt(t *testing.T) {
 	e := testEnv(t)
-	if got := mustCall(t, e, "handoff", handoffID)[0]; got["handed"] != true {
+	if got := jsonObj(t, e.handOff(handoffID)); got["handed"] != true {
 		t.Fatalf("got %v", got)
 	}
 }
@@ -193,12 +192,9 @@ func TestReleaseFallsBackToSigtermWhenTheProcessIgnoresTheRequest(t *testing.T) 
 	}
 }
 
-func TestHandoffCommandsRejectMalformedIDs(t *testing.T) {
+func TestDeskRejectsMalformedArgs(t *testing.T) {
 	e := testEnv(t)
-	for _, args := range [][]string{
-		{"occupant", "../x"}, {"handoff"}, {"release", handoffID}, {"desk-open", handoffID}, {"desk-open", handoffID, "/tmp", "x"},
-		{"desk-close", handoffID, "../x"}, {"desk", handoffID},
-	} {
+	for _, args := range [][]string{{"desk", handoffID}, {"desk", "../x", "/tmp"}, {"desk", handoffID, "/tmp", "x"}} {
 		if _, err := call(t, e, args...); err == nil {
 			t.Fatalf("%v was accepted", args)
 		}
@@ -236,7 +232,7 @@ func TestDeskOpenStartsTheZetaSessionThenAddsWindows(t *testing.T) {
 		}
 		return "", nil
 	})
-	got := mustCall(t, e, "desk-open", handoffID, "/work/a b")[0]
+	got := deskOpened(t, e, handoffID, "/work/a b")
 	if got["window"] != "@7" {
 		t.Fatalf("got %v", got)
 	}
@@ -246,7 +242,7 @@ func TestDeskOpenStartsTheZetaSessionThenAddsWindows(t *testing.T) {
 	if !strings.Contains(joined, want) || !strings.Contains(joined, "set-option -w -t @7 @zeta_session "+handoffID) {
 		t.Fatalf("calls:\n%s", joined)
 	}
-	mustCall(t, e, "desk-open", "ffffffff-1111-4222-8333-444444444444", "/w")
+	deskOpened(t, e, "ffffffff-1111-4222-8333-444444444444", "/w")
 	if last := strings.Join(*calls, "\n"); !strings.Contains(last, "new-window -d -t =zeta: -P -F #{window_id} -n ffffffff -c /w") {
 		t.Fatalf("calls:\n%s", last)
 	}
@@ -260,7 +256,7 @@ func TestDeskOpenLeavesAnExistingWindow(t *testing.T) {
 		}
 		return "", nil
 	})
-	if got := mustCall(t, e, "desk-open", handoffID, "/w")[0]; got["window"] != "@3" {
+	if got := deskOpened(t, e, handoffID, "/w"); got["window"] != "@3" {
 		t.Fatalf("got %v", got)
 	}
 	if joined := strings.Join(*calls, "\n"); joined != "list-windows -a -F #{window_id} #{@zeta_session}" {
@@ -315,20 +311,19 @@ func TestTitleFollowerReadsOnlyNewLines(t *testing.T) {
 func TestDeskOpenWithoutTmux(t *testing.T) {
 	e := testEnv(t)
 	fakeTmux(t, false, func([]string) (string, error) { t.Fatal("ran tmux"); return "", nil })
-	if got := mustCall(t, e, "desk-open", handoffID, "/w")[0]; got["window"] != nil {
+	if got := deskOpened(t, e, handoffID, "/w"); got["window"] != nil {
 		t.Fatalf("got %v", got)
 	}
 }
 
 func TestDeskCloseKillsOnlyThoseWindows(t *testing.T) {
-	e := testEnv(t)
 	calls := fakeTmux(t, true, func(args []string) (string, error) {
 		if args[0] == "list-windows" {
 			return "@1 " + handoffID + "\n@2 ffffffff-1111-4222-8333-444444444444", nil
 		}
 		return "", nil
 	})
-	if got := mustCall(t, e, "desk-close", handoffID, "aaaaaaaa-1111-4222-8333-444444444444")[0]; num(t, got["closed"]) != 1 {
+	if got := deskClose([]string{handoffID, "aaaaaaaa-1111-4222-8333-444444444444"}); got != 1 {
 		t.Fatalf("got %v", got)
 	}
 	if joined := strings.Join(*calls, "\n"); !strings.Contains(joined, "kill-window -t @1") || strings.Contains(joined, "@2") {
@@ -375,7 +370,7 @@ func TestDeskTitle(t *testing.T) {
 func TestHandoffEndsTheOtherPackagesProcessTheZetaWay(t *testing.T) {
 	e := testEnv(t)
 	dir, _, done := hosted(t, e, "zeta-dev", handoffID, turnDone...)
-	if got := mustCall(t, e, "handoff", handoffID)[0]; got["handed"] != true || !exited(done) {
+	if got := jsonObj(t, e.handOff(handoffID)); got["handed"] != true || !exited(done) {
 		t.Fatalf("got %v", got)
 	}
 	if _, err := os.Stat(filepath.Join(dir, releasedMark)); err != nil {
@@ -388,10 +383,10 @@ func TestHandoffEndsTheOtherPackagesProcessTheZetaWay(t *testing.T) {
 func TestHostedProcessesAreKnownByTheirMark(t *testing.T) {
 	e := testEnv(t)
 	hosted(t, e, "zeta", handoffID, turnDone...)
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != nil {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
 		t.Fatalf("our own process counts as elsewhere: %v", got)
 	}
-	if got := mustCall(t, newEnvAt(e.home, "zeta-dev"), "occupant", handoffID)[0]; got["status"] != "idle" {
+	if got := jsonObj(t, newEnvAt(e.home, "zeta-dev").occupancy(handoffID)); got["status"] != "idle" {
 		t.Fatalf("the other package does not see our process: %v", got)
 	}
 	for _, mark := range []string{"zeta", "zeta/", "zeta/..", "other/k", "zeta/a/b"} {
@@ -408,7 +403,7 @@ func TestAHostedProcessIsKnownAfterClearChangedItsSession(t *testing.T) {
 	const old = "ffffffff-1111-4222-8333-444444444444"
 	hosted(t, e, "zeta", handoffID, `{"type":"system","subtype":"init","session_id":"`+old+`"}`,
 		`{"type":"result","subtype":"success","session_id":"`+old+`"}`, turnDone[0], turnDone[1])
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != nil {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
 		t.Fatalf("our own process counts as elsewhere after /clear: %v", got)
 	}
 }
@@ -418,11 +413,11 @@ func TestAHostedProcessIsKnownAfterClearChangedItsSession(t *testing.T) {
 func TestAFreshHostedProcessIsKnownByItsStartedSession(t *testing.T) {
 	e := testEnv(t)
 	dir, _, done := hosted(t, e, "zeta", handoffID)
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != "idle" {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != "idle" {
 		t.Fatalf("without a session file the fresh process is not ours yet: %v", got)
 	}
 	writeFile(t, filepath.Join(dir, "session"), handoffID)
-	if got := mustCall(t, e, "occupant", handoffID)[0]; got["status"] != nil {
+	if got := jsonObj(t, e.occupancy(handoffID)); got["status"] != nil {
 		t.Fatalf("our fresh process counts as elsewhere: %v", got)
 	}
 	if got := hostSessionNow(dir); got != handoffID {
@@ -457,7 +452,7 @@ func TestAChildThatInheritedTheMarkIsNotTheHostedProcess(t *testing.T) {
 	const nested = "ffffffff-1111-4222-8333-444444444444"
 	pid, nestedDone := tui(t, false, hostMark+"=zeta/"+filepath.Base(dir))
 	registerStatus(t, e, pid, nested, "idle", "")
-	if got := mustCall(t, e, "occupant", nested)[0]; got["status"] != "idle" {
+	if got := jsonObj(t, e.occupancy(nested)); got["status"] != "idle" {
 		t.Fatalf("the nested claude is not elsewhere: %v", got)
 	}
 	if released, _ := e.releaseSession(nested, 0); released != 0 {
@@ -550,4 +545,14 @@ func TestHandoffThroughCoreDoesNotHoldTheConnection(t *testing.T) {
 	if r := c.next("zeta_reply"); r["ok"] != false {
 		t.Fatalf("没接过来却能发消息：%v", r)
 	}
+}
+
+// deskOpened 跑 deskOpen，结果写成 {"window": 窗口 id 或 null}。
+func deskOpened(t *testing.T, e *env, id, cwd string) obj {
+	t.Helper()
+	window, err := deskOpen(e, id, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return jsonObj(t, obj{"window": window})
 }

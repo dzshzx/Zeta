@@ -40,7 +40,7 @@ func TestMain(m *testing.M) {
 	dir, err := os.MkdirTemp("", "hosttest-helper-")
 	if err == nil {
 		out := filepath.Join(dir, "zeta-helper")
-		cmd := exec.Command("go", "build", "-o", out, "..")
+		cmd := exec.Command("go", "build", "-tags", "hosttest", "-o", out, "..") // hosts 子命令只在这个构建里有（helper/hosts_hosttest.go）
 		if text, buildErr := cmd.CombinedOutput(); buildErr != nil {
 			err = fmt.Errorf("%w\n%s", buildErr, text)
 		} else {

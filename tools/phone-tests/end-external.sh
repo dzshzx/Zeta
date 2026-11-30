@@ -43,7 +43,7 @@ for _ in \$(seq 50); do [ -f ~/.claude/sessions/\$p.json ] && echo \$p && exit; 
   vd shot "$name-confirm.png" >/dev/null
   vd debian "kill -0 $pid" >/dev/null 2>&1 || { echo "$name：还没确认，假 claude 就没了"; exit 1; }
   vd tap-text '^结束$' >/dev/null
-  # 15 秒内结束（zeta-helper end 先 SIGTERM，10 秒不退才 SIGKILL）
+  # 15 秒内结束（sessions.end_elsewhere 先 SIGTERM，10 秒不退才 SIGKILL）
   result=$(vd debian "for _ in \$(seq 150); do kill -0 $pid 2>/dev/null || break; sleep 0.1; done
 if kill -0 $pid 2>/dev/null; then echo 还在跑; elif [ -e ~/.claude/sessions/$pid.json ]; then echo 进程没了但登记还在; else echo ended; fi" | tr -d '\r')
   [[ $result == ended ]] || { echo "$name：确认后假 claude（$pid）$result"; exit 1; }

@@ -15,36 +15,36 @@
 # 可以同时接着同一个托管目录：输出各自跟读，输入整行地写进同一个管道。
 #
 # 托管目录 ~/.cache/<ZETA_NAME>/hosts/<标识>/ 里的文件。start 建目录；Claude Code 退出后由最后离开的接着的一方、stop（没人接着时）
-# 或 zeta-helper hosts（进程没了、也没人接着时）删掉，不抢在还接着的一方读到 exit 之前删；
-# 存储页（zeta-helper clean）清掉进程和接着的一方都已不在的。各版本的脚本随各自的客户端带着，可能同时操作同一个目录：
+# 或核心扫托管进程时（helper/hosts.go 的 hostedProcesses，进程没了、也没人接着时）删掉，不抢在还接着的一方读到 exit 之前删；
+# 存储页的清理（storage.clean）清掉进程和接着的一方都已不在的。各版本的脚本随各自的客户端带着，可能同时操作同一个目录：
 # 改这里的文件和规矩时，新旧两边都要能接着用。
 #   in         命名管道，Claude Code 的标准输入。start 建，起进程的那段以读写方式一直开着；接着的一方把应用的标准输入一行行转进来；
 #              stop、看门狗写 end_session，zeta-helper（releaseSession）写 zeta-release。写的一方都持着 lock 整行写（write_line、pump）。
 #   lock       写 in 的锁（flock），写的一方用时建，谁都不删它。几个写的一方各写各的大行（带图片的消息有几百 KB，管道一次收不下）
 #              不会互相插断。没有 flock（util-linux）的主机上不加锁。
 #   session    start 时要接着的会话号（--resume 的，不分支时才写）。Claude Code 还没输出（第一条消息之前）时，
-#              本脚本（host_session）和 zeta-helper（hostSessionNow、hosts）按它认出这个目录托管的是哪个会话；
+#              本脚本（host_session）和 zeta-helper（hostSessionNow、hostedProcesses）按它认出这个目录托管的是哪个会话；
 #              有了输出以输出里最新的 session_id 为准。
 #   attach.d/  接着的一方各一个记录：文件名是它的进程号，内容是它的启动时刻（/proc/<pid>/stat 第 22 项）。接上时写，离开时删自己的；
 #              进程已不在（或进程号被复用）的记录由看到它的人删（attachers）。看门狗据此知道还有没有应用接着；
-#              stop 据此决定删不删目录；zeta-helper（liveAttachers）的 hosts、存储页据此不删还有人接着的目录。
+#              stop 据此决定删不删目录；zeta-helper（liveAttachers）扫托管进程、存储页据此不删还有人接着的目录。
 #   out.jsonl  Claude Code 的标准输出（stream-json，一行一个事件，只追加）。接着的一方从指定的行起跟读给核心（helper/host 的 Link）；
-#              看门狗看这一轮和后台任务；zeta-helper hosts 摘出行数、会话、这一轮、待批准的调用、权限模式和后台任务，
+#              看门狗看这一轮和后台任务；核心扫托管进程时摘出行数、会话、这一轮、待批准的调用、权限模式和后台任务，
 #              核心起来时据此接回在干活的对话（helper/conversations.go 的 adoptHosts）；zeta-helper 的存储页从开头取会话号。
 #   pid        起进程的那段起的进程号，那段写：通常就是 Claude Code；登录配置把 claude 包成 shell 函数或不 exec 的脚本时是外面那层，
-#              Claude Code 是它的子进程。它活着就是 Claude Code 还在：本脚本 attach、stop、看门狗，zeta-helper 的 hosts、存储页据此看；
+#              Claude Code 是它的子进程。它活着就是 Claude Code 还在：本脚本 attach、stop、看门狗，zeta-helper 扫托管进程、存储页据此看；
 #              应用的 PathCheck（AttachedPaths.kt）经 /proc/<pid>/root 看这个进程的挂载命名空间。
 #              认哪个登记的进程是 Zeta 托管的不看它，看进程身上的记号：起进程的那段给 Claude Code 设环境变量 ZETA_HOST=<ZETA_NAME>/<标识>
 #              （host_mark 读，样子同 zeta-helper 的 hostMark）。记号会传给 Claude Code 起的子进程（Bash 工具里再起的 claude），
 #              所以还要会话对得上：托管目录输出里最新的会话（/clear 会换）就是登记的会话。held_elsewhere、zeta-helper（hostDirOf）都这样认。
-#   cwd        启动时的工作目录，start 写。zeta-helper hosts 接回时用。
-#   title      启动时的标题，start 写。zeta-helper hosts 在会话记录里没有标题时用；诊断页（DiagScripts.kt）列运行中的日志时带上。
-#   exit       Claude Code 的退出码，它退出后起进程的那段写。每个接着的一方见到它都报 zeta_exit；zeta-helper hosts 见到它就当已结束。
+#   cwd        启动时的工作目录，start 写。核心接回进程时用。
+#   title      启动时的标题，start 写。核心接回进程时会话记录里没有标题就用它；诊断页（DiagScripts.kt）列运行中的日志时带上。
+#   exit       Claude Code 的退出码，它退出后起进程的那段写。每个接着的一方见到它都报 zeta_exit；核心扫托管进程时见到它就当已结束。
 #   released   zeta-helper 让出会话（终端里接着了，releaseSession）结束进程前留的记号：接着的一方报 zeta_exit 时带上 "reason":"released"。
 #   err.log    Claude Code 的标准错误输出，起进程的那段追加。诊断页读运行中的；Claude Code 退出时留一份到 ~/.cache/<ZETA_NAME>/stderr/；
 #              接着的一方报 zeta_exit 时带上最后一段，进程没起来时打出来。
 #   user_mode  用户在这个对话里的权限模式（进程现在的模式可能是定时任务等后台运行的），Go 核心（helper/conv 的 keepUserMode）
-#              变了就写，目录已经没了时不写；zeta-helper hosts 读，核心重启后接回进程时照它恢复。本脚本不读不写。
+#              变了就写，目录已经没了时不写；核心重启后接回进程时读它、照它恢复。本脚本不读不写。
 #   client     最近一次在这个对话里发消息（或要起进程）的客户端是哪台设备：一行 JSON（helper/conv 的 Device，{"name":…} 或
 #              {"local":true}，核心按客户端的 core.client 定），Go 核心（helper/conv 的 keepDevice）变了就写，目录已经没了时不写；
 #              另一个包的 zeta-helper 查别处占用时读（occupantwhere.go 的 deviceOf），「别处运行」卡片说「在哪台设备的 Zeta 里」。本脚本不读不写。
@@ -112,7 +112,7 @@ stat_of() {
 # 会话 $1 正被 Zeta 之外（不是本包托管）的 Claude Code 进程占着，比如终端里开着的 claude：
 # 和 zeta-helper 的 outsideRegistrations 同一口径看 ~/.claude/sessions 的登记：进程还在、启动时刻（procStart）对得上、
 # 不是本包托管的（见开头 pid 一项：带着本包的记号、那个托管目录输出里最新的会话就是 $1）。
-# 两个进程同时写一份会话记录会错乱，所以这时不起进程，由 Zeta 先把会话从那边接过来（zeta-helper handoff）。
+# 两个进程同时写一份会话记录会错乱，所以这时不起进程，由 Zeta 先把会话从那边接过来（核心的 conv.handoff）。
 held_elsewhere() {
   local f pid m
   local -a STAT

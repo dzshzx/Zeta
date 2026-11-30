@@ -13,7 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// fakeSubagent 扮 zeta-helper subagent：记下每次的参数，按 reply 给输出。
+// fakeSubagent 扮 Deps.Subagent：记下每次的参数，按 reply 给输出。
 type fakeSubagent struct {
 	mu    sync.Mutex
 	calls [][]string
@@ -41,7 +41,7 @@ func (f *fakeSubagent) call(n int) []string {
 	return f.calls[n]
 }
 
-// subagentRead 是一次 zeta-helper subagent 的输出：概要一行，之后一行一个事件。
+// subagentRead 是 Deps.Subagent 一次读出的内容：概要一行，之后一行一个事件。
 func subagentRead(head map[string]any, events ...string) []byte {
 	head["type"] = "zeta_subagent"
 	b, _ := json.Marshal(head)

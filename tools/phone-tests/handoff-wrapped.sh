@@ -1,7 +1,7 @@
 #!/bin/bash
 # claude 被包了一层（不 exec 的脚本、shell 函数，见 zeta_host.sh 开头 pid 一项）时，Zeta 照样认得自己托管的进程。逐项核对：
 #   一、pid 文件记的和登记的不是一个进程（包装确实生效），登记的那个带着本包、本托管目录的记号；
-#   二、本包的进程不算别处占用：zeta-helper occupant 说没人占着，list 里这个会话不标 external（侧栏的「在别处运行」看它）；
+#   二、本包的进程不算别处占用：核心的 sessions.occupant 说没人占着，sessions.lookup 给的这一项不标 external（侧栏的「在别处运行」看它）；
 #       再按会话号打开它，不出「别处运行」卡片，原来那个进程接着答完第二轮
 #       （不 force-stop 再重开：闲着没人拿着的托管进程由核心断开、看门狗约十分钟后收掉，收掉了下一条消息就另起进程，见 docs/core.md「对话」）；
 #   三、终端里接回（SessionStart hook 跑 zeta-helper session-start）时，它闲着就照 stop 那样退出，外面那层一起没了。
@@ -45,6 +45,12 @@ exec "$(dirname "$0")/real.sh" "$@"
 EOF
 }
 
+# core_reply <请求>：经测试版的 zeta-helper serve 问一次核心（请求的 id 是 1），给出它的应答。等到应答就关掉输入、serve 跟着退出，最多等 10 秒
+core_reply() {
+  vd debian "out=\$(mktemp); { printf '%s\n' '$1'; for _ in \$(seq 100); do grep -q '\"type\":\"zeta_reply\"' \$out && break; sleep 0.1; done; } | \
+ZETA_NAME=zeta-dev ~/$HELPER serve >\$out; cat \$out; rm -f \$out" | tr -d '\r' | jq -c 'select(.type == "zeta_reply" and .id == 1)'
+}
+
 # 登记着这个会话、进程还活着的那个进程号
 registered() {
   vd debian "for f in ~/.claude/sessions/*.json; do grep -qs '\"sessionId\":\"$ID\"' \$f || continue; p=\$(basename \$f .json); \
@@ -73,10 +79,10 @@ check() {
   [[ $mark == "ZETA_HOST=zeta-dev/$key" ]] || { echo "$name：登记的进程身上的记号是「$mark」，该是 zeta-dev/$key"; exit 1; }
   echo "$name：pid 文件记外面那层 $outer，登记的 Claude Code 是 $claude，记号 $mark"
 
-  # 二、本包的进程不算别处占用：helper 说没人占着、列表不标 external；再按会话号打开，原来那个进程接着答完第二轮
-  occupant=$(vd debian "ZETA_NAME=zeta-dev ~/$HELPER occupant $ID" | tr -d '\r')
-  [[ $occupant == *'"status":null'* ]] || { echo "$name：zeta-helper occupant 把自己的进程当成别处的：$occupant"; exit 1; }
-  external=$(vd debian "ZETA_NAME=zeta-dev ~/$HELPER list" | tr -d '\r' | jq -r --arg id "$ID" 'select(.id == $id) | .external')
+  # 二、本包的进程不算别处占用：核心说没人占着、列表里这一项不标 external；再按会话号打开，原来那个进程接着答完第二轮
+  occupant=$(core_reply "{\"id\":1,\"method\":\"sessions.occupant\",\"session\":\"$ID\"}")
+  [[ $(jq -r '.ok and .result.status == null' <<<"$occupant") == true ]] || { echo "$name：sessions.occupant 把自己的进程当成别处的：$occupant"; exit 1; }
+  external=$(core_reply "{\"id\":1,\"method\":\"sessions.lookup\",\"sessions\":[\"$ID\"]}" | jq -r --arg id "$ID" '.result[]? | select(.id == $id) | .external')
   [[ $external == false ]] || { echo "$name：会话列表里这个会话的 external 是「$external」，该是 false"; exit 1; }
   open_conversation $ID 8
   send "second"

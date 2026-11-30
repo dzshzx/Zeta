@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// 核心上做完就答的方法（oneshots.go、endelsewhere.go）：经 serve 发到核心，结果和同名子命令的一样。
+// 核心上做完就答的方法（oneshots.go、endelsewhere.go）：经 serve 发到核心。
 
 func startOneShots(t *testing.T) (*env, *serveClient) {
 	t.Helper()
@@ -127,7 +127,7 @@ func TestFileMethodsOverServe(t *testing.T) {
 	refused(c, "images.file", `"path":`+quoted(dir+"/b.txt"))
 }
 
-// sessions.end_elsewhere 不管那边闲不闲都结束（同 zeta-helper end）；别的会话的不动。
+// sessions.end_elsewhere 不管那边闲不闲都结束；别的会话的不动。
 func TestEndElsewhereOverServe(t *testing.T) {
 	e, c := startOneShots(t)
 	const id = "aaaaaaaa-1111-4222-8333-444444444444"

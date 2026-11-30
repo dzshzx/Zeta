@@ -1,6 +1,8 @@
 package main
 
 import (
+	"cmp"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -22,15 +25,16 @@ var taskTools = map[string]bool{
 
 const maxTaskCalls = 64 // 记着最近这么多个发起后台任务的工具调用
 
-// cmdHosts 列出仍在运行的托管进程（应用被杀后重新接上用），顺手清掉已经结束的和过期的附件。
+// hostedProcesses 是本包仍在运行的托管进程（核心起来时接回在干活的用），顺手清掉已经结束的和过期的附件。
 // 结束了的托管目录还有人接着时不删（liveAttachers）：接着的一方还要读 exit 报 zeta_exit，最后离开的那个自己删。
-func cmdHosts(e *env, o *emitter) error {
+func hostedProcesses(e *env) []conv.Hosted {
 	e.pruneUploads()
 	dirs := globNames(e.hosts, false, nil)
 	for i, name := range dirs {
 		dirs[i] = joinPath(e.hosts, name)
 	}
 	sortNewestFirst(dirs)
+	var hosted []conv.Hosted
 	for _, dir := range dirs {
 		pid, known := readPid(joinPath(dir, "pid"))
 		if !hostRunning(dir, pid, known) {
@@ -41,15 +45,16 @@ func cmdHosts(e *env, o *emitter) error {
 		if err != nil {
 			continue
 		}
-		o.out(e.hostItem(dir, pid, scan))
+		hosted = append(hosted, e.hostItem(dir, scan))
 	}
-	return nil
+	return hosted
 }
 
-func (e *env) hostItem(dir string, pid int, scan hostScan) obj {
+func (e *env) hostItem(dir string, scan hostScan) conv.Hosted {
+	session, _ := scan.session.(string)
 	var files []string
-	if s, ok := scan.session.(string); ok && s != "" {
-		files = e.sessionFilesNamed(s)
+	if session != "" {
+		files = e.sessionFilesNamed(session)
 	}
 	// 会话记录里的标题（改过的名字、自动起的标题）比启动时记下的新；都没有时才整份读一遍取开头那句
 	title := ""
@@ -64,14 +69,24 @@ func (e *env) hostItem(dir string, pid int, scan hostScan) obj {
 			title = runePrefix(s.preview, 40)
 		}
 	}
-	var file any
+	var file string
 	if len(files) > 0 {
 		file = files[0]
 	}
-	harness := sessionproto.NormalizeHarness(readText(joinPath(dir, "harness")))
-	return obj{"key": baseName(dir), "pid": pid, "cwd": readText(joinPath(dir, "cwd")), "title": title,
-		"harness": harness, "session": scan.session, "file": file, "lines": scan.lines, "busy": scan.busy, "pending": scan.pending,
-		"mode": scan.mode, "user_mode": readText(joinPath(dir, userModeFile)), "tasks": scan.tasks, "task_events": scan.events}
+	mode, _ := scan.mode.(string)
+	return conv.Hosted{Key: baseName(dir), Cwd: cmp.Or(readText(joinPath(dir, "cwd")), e.home), Title: title,
+		Harness: sessionproto.NormalizeHarness(readText(joinPath(dir, "harness"))), Session: session, File: file,
+		Lines: scan.lines, Busy: scan.busy, Pending: rawLines(scan.pending), Mode: mode,
+		UserMode: readText(joinPath(dir, userModeFile)), Tasks: scan.tasks, TaskEvents: rawLines(scan.events)}
+}
+
+// rawLines 把扫出来的各行写回紧凑的 JSON，交给 conv 原样保存。
+func rawLines(items []any) []json.RawMessage {
+	out := make([]json.RawMessage, 0, len(items))
+	for _, v := range items {
+		out = append(out, json.RawMessage(compactJSON(v)))
+	}
+	return out
 }
 
 // userModeFile 是托管目录里记着用户在这个对话里的权限模式的文件（规矩见 zeta_host.sh 开头）。

@@ -9,7 +9,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
-// Deps 是对话用到的外部部件：核心进程里接上真的（托管进程经 zeta_host.sh、历史经 zeta-helper history），测试里换成假的。
+// Deps 是对话用到的外部部件：核心进程里接上真的（托管进程经 zeta_host.sh、历史经 helper/history.go），测试里换成假的。
 type Deps struct {
 	// Start 起一个 Claude Code 进程并接上（zeta_host.sh start）。
 	// 事件在 Events 的回调里按到达顺序交回，回调在别的 goroutine 上。
@@ -22,9 +22,9 @@ type Deps struct {
 	SessionHarness func(session string) string
 	// HostOutput 是托管标识 key 的进程的输出日志（zeta_host.sh 的 out.jsonl）；可以是 nil
 	HostOutput func(key string) string
-	// History 跑 zeta-helper history 的参数，返回它的输出（第一行 zeta_history，之后一行一条消息）
+	// History 按参数读一段历史（参数见 helper/conversations.go 的 historyOutput），一行一个 JSON：第一行 zeta_history，之后一行一条消息
 	History func(args ...string) ([]byte, error)
-	// Subagent 跑 zeta-helper subagent 的参数（子代理查看页增量读记录），返回它的输出（第一行 zeta_subagent，之后一行一个事件）
+	// Subagent 按参数增量读一段子代理记录（子代理查看页，参数见 subagentOutput），一行一个 JSON：第一行 zeta_subagent，之后一行一个事件
 	Subagent func(args ...string) ([]byte, error)
 	// DefaultMode 是这台主机上 Claude Code 设置里的默认权限模式（permissions.defaultMode），不知道时为空
 	DefaultMode func() string
@@ -38,13 +38,13 @@ type Deps struct {
 	SessionTitles func(cwd string) []string
 	// SessionChanged：对话拿到了（或换了）会话号；由 Manager 填
 	SessionChanged func(c *Conversation, before, after string)
-	// Desk 在这台主机的「Zeta」tmux 会话里给会话开窗口（zeta-helper desk-open，已经有就不动）；可以是 nil
+	// Desk 在这台主机的「Zeta」tmux 会话里给会话开窗口（已经有就不动）；可以是 nil
 	Desk func(session, cwd string)
 	// ActivityChanged：对话的会话号或忙闲变了（conv.activity）；由 Manager 填
 	ActivityChanged func(c *Conversation, session string, a Activity)
-	// Occupant 查 Zeta 之外有没有进程占着会话 session（zeta-helper occupant）；可以是 nil，那时当没人占着
+	// Occupant 查 Zeta 之外有没有进程占着会话 session；可以是 nil，那时当没人占着
 	Occupant func(session string) sessionproto.Occupancy
-	// Handoff 把会话 session 从别处接过来（zeta-helper handoff），要等那边退出；可以是 nil，那时当已交出来
+	// Handoff 把会话 session 从别处接过来，要等那边退出；可以是 nil，那时当已交出来
 	Handoff func(session string) sessionproto.Handoff
 	// EndHosted 结束本包托管、正跑着会话 session 的进程（zeta_host.sh stop），不等它退出，返回有没有这样的进程。
 	// 对话没接着进程时结束会话用（conv.end）：没人拿着闲够了核心会放开进程、交班时新核心不接闲着的，进程却要等看门狗按闲置超时才收。
@@ -68,7 +68,7 @@ type Deps struct {
 	// KeepDevice 把设备记到托管进程 key 上（托管目录的 client），另一个包查别处占用时说「在哪」；
 	// 没写成（托管脚本还没建好目录）时出错，下次推送时再写。可以是 nil
 	KeepDevice func(key string, d Device) error
-	// Rename 给会话记录 file 改名（追加一行 custom-title，同 zeta-helper rename），返回实际写下的标题；可以是 nil
+	// Rename 给会话记录 file 改名（追加一行 custom-title），返回实际写下的标题；可以是 nil
 	Rename func(file, title string) (string, error)
 	// SessionImage 取回会话记录 file 里位置 ref 的一张图（同 sessions.image），重新生成时原样重发用；可以是 nil，那时会话记录里的图发不了
 	SessionImage func(file, ref string) (Image, error)

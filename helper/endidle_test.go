@@ -28,7 +28,7 @@ func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 
 	busy, idle := "", ""
 	for deadline := time.Now().Add(15 * time.Second); busy == "" || idle == ""; time.Sleep(50 * time.Millisecond) {
-		hosted, _ := hostedProcesses(e)
+		hosted := hostedProcesses(e)
 		if time.Now().After(deadline) {
 			t.Fatalf("15 秒内没等到一个闲着、一个在回答的托管进程：%+v", hosted)
 		}
@@ -43,7 +43,7 @@ func TestEndIdleHostedLeavesBusyOnes(t *testing.T) {
 
 	endIdleHosted(e)
 	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(50 * time.Millisecond) {
-		hosted, _ := hostedProcesses(e)
+		hosted := hostedProcesses(e)
 		if len(hosted) == 1 && hosted[0].Key == busy {
 			break
 		}

@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sync"
 	"time"
 
@@ -105,35 +106,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 
 // adoptHosts：核心起来时扫一遍托管进程，在干活的接上，闲着的留给看门狗（见 conv.Manager.Adopt）。
 func adoptHosts(e *env, m *conv.Manager) {
-	hosted, err := hostedProcesses(e)
-	if err != nil {
-		log.Print("扫托管进程：", err)
-		return
-	}
-	m.Adopt(hosted)
-}
-
-// hostedProcesses 是本包的托管进程（zeta-helper hosts，在进程里直接跑）。
-func hostedProcesses(e *env) ([]conv.Hosted, error) {
-	var buf bytes.Buffer
-	o := newEmitter(&buf)
-	err := cmdHosts(e, o)
-	o.flush()
-	if err != nil {
-		return nil, err
-	}
-	var hosted []conv.Hosted
-	for line := range bytes.Lines(buf.Bytes()) {
-		var h conv.Hosted
-		if json.Unmarshal(line, &h) != nil || h.Key == "" {
-			continue
-		}
-		if h.Cwd == "" {
-			h.Cwd = e.home
-		}
-		hosted = append(hosted, h)
-	}
-	return hosted, nil
+	m.Adopt(hostedProcesses(e))
 }
 
 // endIdleHosted 结束本包闲着的托管进程（不在回答、不在等确认、没有后台任务，同 conv.Hosted.Active），在忙的不动；
@@ -141,13 +114,8 @@ func hostedProcesses(e *env) ([]conv.Hosted, error) {
 // 这几处等不了：换账号、登录前（claude-switch 有 Claude Code 开着就不换，留着的进程以后被接回时还用着旧的登录），
 // 换核心看新挂载时（留着的进程看不到新挂上的共享文件夹，以后被接回也看不到）。
 func endIdleHosted(e *env) {
-	hosted, err := hostedProcesses(e)
-	if err != nil {
-		log.Print("扫托管进程：", err)
-		return
-	}
 	var stopping []<-chan struct{}
-	for _, h := range hosted {
+	for _, h := range hostedProcesses(e) {
 		if !h.Active() {
 			stopping = append(stopping, host.Stop(h.Key))
 		}
@@ -228,20 +196,47 @@ func sessionTitles(e *env, cwd string) []string {
 	return titles
 }
 
-// historyOutput 是 zeta-helper history 的输出，在核心进程里直接跑，不另起进程。
+var (
+	historyAnchor      = regexp.MustCompile(`^(?:-|[A-Za-z0-9_-]{1,128})$`)
+	subagentArgPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	errReadArgs        = errors.New("读会话记录的参数不对")
+)
+
+// historyOutput 是对话载入历史读出的一段（conv.Deps.History）：第一行 zeta_history，之后一行一条消息。
+// 参数是 <文件> 或 <文件> <到哪条为止> <核对用的 uuid|-> [all]（见 cmdHistory）。
 func historyOutput(e *env, args []string) ([]byte, error) {
-	var buf bytes.Buffer
-	o := newEmitter(&buf)
-	err := dispatchHistory(e, o, args)
-	o.flush()
-	return buf.Bytes(), err
+	var pos historyPos
+	switch {
+	case len(args) == 1 && e.insideRoot(args[0]):
+	case (len(args) == 3 || len(args) == 4) && e.insideRoot(args[0]) && isDigits(args[1]) &&
+		historyAnchor.MatchString(args[2]) && (len(args) == 3 || args[3] == "all"):
+		pos = historyPos{given: true, end: parseCount(args[1]), anchor: args[2], rest: len(args) == 4}
+	default:
+		return nil, errReadArgs
+	}
+	return emitted(func(o *emitter) error { return cmdHistory(e, o, args[0], pos) })
 }
 
-// subagentOutput 是 zeta-helper subagent 的输出（子代理查看页增量读记录），同样在核心进程里直接跑。
+// subagentOutput 是子代理查看页增量读出的一段（conv.Deps.Subagent）：第一行 zeta_subagent，之后一行一个事件。
+// 参数是 <字节> <行> <tool_use id> <agent id|-> <会话 id>…（见 cmdSubagent）。
 func subagentOutput(e *env, args []string) ([]byte, error) {
+	if len(args) < 5 || !isDigits(args[0]) || !isDigits(args[1]) ||
+		!subagentArgPattern.MatchString(args[2]) || !subagentArgPattern.MatchString(args[3]) || !allOf(args[4:], isSessionID) {
+		return nil, errReadArgs
+	}
+	hint := args[3]
+	if hint == "-" {
+		hint = ""
+	}
+	req := subagentRequest{offset: parseCount(args[0]), line: parseCount(args[1]), toolUse: args[2], hint: hint, sessions: args[4:]}
+	return emitted(func(o *emitter) error { return cmdSubagent(e, o, req, subagentChunk) })
+}
+
+// emitted 是 write 一行一个 JSON 写出的内容。
+func emitted(write func(*emitter) error) ([]byte, error) {
 	var buf bytes.Buffer
 	o := newEmitter(&buf)
-	err := dispatchSubagent(e, o, args)
+	err := write(o)
 	o.flush()
 	return buf.Bytes(), err
 }

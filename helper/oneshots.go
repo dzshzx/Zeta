@@ -10,7 +10,7 @@ import (
 
 // 核心上做完就答的方法：存储页（storage.*）、文件浏览（files.*）和按路径取图片（images.file），见 docs/core.md「存储与文件」；
 // 诊断页读的日志（diag.*，见 diag.go）。
-// 每个和同名的子命令共用一份实现，子命令照旧留着（手机上看本机文件仍用它们，原因见 docs/core.md）。
+// files.ls、files.read、images.file 和同名的子命令（ls、read、file-image）共用一份实现：手机上看本机文件仍用子命令，原因见 docs/core.md。
 // 各在自己的 goroutine 里做（core.Mux.HandleAsync），慢的（存储统计与清理）不挡同一条连接后面的请求。
 
 // oneShotParams 是这一组方法的参数，和 id、method 平级；各方法用其中几项。
@@ -24,7 +24,7 @@ type oneShotParams struct {
 	Redact  bool     `json:"redact"`  // diag.tail：给内容打码（见 helper/redact）
 }
 
-// oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做（同子命令）。
+// oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做。
 var oneShots = map[string]func(e *env, p oneShotParams) (any, error){
 	"storage.scan":         storageScanMethod,
 	"storage.sessions":     storageSessionsMethod,

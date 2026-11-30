@@ -243,7 +243,7 @@ class HelperStorageTest {
 
     @Test
     fun liveSessionsAreProtectedEverywhere() {
-        // 先把核心拉起来：它起来时自己会清掉进程没了的托管目录（同 zeta-helper hosts），手机上它早就在跑
+        // 先把核心拉起来：它起来时自己会清掉进程没了的托管目录（同它接回托管进程时那一遍扫），手机上它早就在跑
         core("files.ls", buildJsonObject { put("path", home.path) })
         val pid = fakeProcess("claude")
         register(pid, running)

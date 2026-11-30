@@ -24,7 +24,7 @@ func cutLine(cut, leaf string) string {
 
 func historyTexts(t *testing.T, e *env, file string, args ...string) ([]string, obj) {
 	t.Helper()
-	out := mustCall(t, e, append([]string{"history", file}, args...)...)
+	out := mustHistory(t, e, append([]string{file}, args...)...)
 	var texts []string
 	for _, ev := range out[1:] {
 		texts = append(texts, textOf(ev))
@@ -84,7 +84,7 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 	e := testEnv(t)
 	file := e.root + "/-p/22222222-2222-2222-2222-222222222222.jsonl"
 	total := longSession(t, file, 900)
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	var pages [][]obj
 	pages = append(pages, out[1:])
 	header := out[0]
@@ -95,7 +95,7 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 		if len(asList(header["todo_seed"])) == 0 {
 			t.Error("todo_seed is empty while the early TodoWrite calls are not loaded")
 		}
-		out = mustCall(t, e, "history", file, fmt.Sprint(num(t, header["skipped"])), asString(header["anchor"]))
+		out = mustHistory(t, e, file, fmt.Sprint(num(t, header["skipped"])), asString(header["anchor"]))
 		header = out[0]
 		pages = append([][]obj{out[1:]}, pages...)
 	}
@@ -112,7 +112,7 @@ func TestHistoryPagesBackToTheStart(t *testing.T) {
 			t.Errorf("a page starts with %v", p[0])
 		}
 	}
-	whole := mustCall(t, e, "history", file, fmt.Sprint(len(all)), "-", "all")
+	whole := mustHistory(t, e, file, fmt.Sprint(len(all)), "-", "all")
 	if len(whole)-1 != total || num(t, whole[0]["skipped"]) != 0 {
 		t.Errorf("all: %d events, skipped %v", len(whole)-1, whole[0]["skipped"])
 	}
@@ -123,7 +123,7 @@ func TestHistoryRejectsStalePositions(t *testing.T) {
 	file := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
 	writeLines(t, file, userLine("u1", "a"), answerLine("a1", "A"), userLine("u2", "b"))
 	for _, args := range [][]string{{"2", "u1"}, {"0", "-"}, {"4", "-"}, {"99999999999999999999", "-"}} {
-		out := mustCall(t, e, append([]string{"history", file}, args...)...)
+		out := mustHistory(t, e, append([]string{file}, args...)...)
 		if len(out) != 1 || out[0]["stale"] != true {
 			t.Errorf("%v: %v", args, out)
 		}
@@ -178,7 +178,7 @@ func TestHistoryHeaderModelAndCompactDedup(t *testing.T) {
 		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":12345678901234567890},"uuid":"c1"}`,
 		`{"type":"user","message":{"content":"<command-name>/compact</command-name>"},"uuid":"cmd"}`,
 		`{"type":"assistant","message":{"id":"s","model":"<synthetic>","content":[{"type":"text","text":"err"}]},"uuid":"syn"}`)
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	if out[0]["model"] != "claude-real" || out[0]["effort"] != "high" {
 		t.Errorf("header %v", out[0])
 	}
@@ -205,7 +205,7 @@ func TestHistoryKeepsShellLinesRaw(t *testing.T) {
 		`{"type":"user","message":{"role":"user","content":"<bash-input>pwd</bash-input>"},"uuid":"b1"}`,
 		`{"type":"user","message":{"role":"user","content":"<bash-stdout>/w</bash-stdout><bash-stderr></bash-stderr>"},"uuid":"b2"}`,
 		userLine("u1", "a"))
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	var texts []string
 	for _, o := range out[1:] {
 		texts = append(texts, asString(asObj(asList(asObj(o["message"])["content"])[0])["text"]))
@@ -224,7 +224,7 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 	}
 	// 一个回答都没有的会话：只有终端里换的模型
 	writeLines(t, file, slashModel("s1", "Fable 5.2", " for this session only"))
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	if out[0]["switched_model"] != "Fable 5.2" || out[0]["model"] != nil || len(out) != 1 {
 		t.Errorf("bare %v", out)
 	}
@@ -233,14 +233,14 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 		userLine("u1", "a"), answerLine("a1", "x"),
 		slashModel("s1", "Opus 4.8", " and saved as your default for new sessions"),
 		slashModel("s2", "Fable 5.2", " for this session only with `high` effort"))
-	out = mustCall(t, e, "history", file)
+	out = mustHistory(t, e, file)
 	if out[0]["switched_model"] != "Fable 5.2" || out[0]["model"] != "claude-x" {
 		t.Errorf("after answer %v", out[0])
 	}
 	writeLines(t, file,
 		slashModel("s1", "Fable 5.2", " for this session only"),
 		userLine("u1", "a"), answerLine("a1", "x"))
-	out = mustCall(t, e, "history", file)
+	out = mustHistory(t, e, file)
 	if _, ok := out[0]["switched_model"]; ok {
 		t.Errorf("answered since %v", out[0])
 	}
@@ -250,7 +250,7 @@ func TestHistoryHeaderModelSwitchedInTerminal(t *testing.T) {
 		userLine("u2", "b"),
 		slashModel("s1", "Fable 5.2", " for this session only"),
 		`{"type":"last-prompt","explicit":true,"rewound":true,"cutUuid":"u2","leafUuid":"a1"}`)
-	out = mustCall(t, e, "history", file)
+	out = mustHistory(t, e, file)
 	if _, ok := out[0]["switched_model"]; ok || len(out) != 3 {
 		t.Errorf("cut %v", out)
 	}
@@ -266,7 +266,7 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 		userLine("u1", "你好"),
 		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"PreToolUse","content":["每次工具调用前"]},"uuid":"h2"}`,
 		answerLine("a1", "嗯"))
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	if len(out) != 4 {
 		t.Fatalf("events %v", out[1:])
 	}

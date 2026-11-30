@@ -118,7 +118,7 @@ type event struct {
 	Description  *string `json:"description"`
 	SubagentType string  `json:"subagent_type"`
 	Prompt       *string `json:"prompt"`
-	// 接回后台进程时，zeta-helper hosts 给 task_started 带上发起它的工具调用和当时的记录时间
+	// 接回后台进程时，核心扫托管进程时给 task_started 带上发起它的工具调用和当时的记录时间
 	ZetaTool *struct {
 		Name  string     `json:"name"`
 		Input *toolInput `json:"input"`

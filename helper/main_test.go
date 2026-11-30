@@ -12,20 +12,14 @@ import (
 func TestBadArgumentsPrintUsageAndExit1(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	bad := [][]string{
-		{}, {"nope"}, {"history"}, {"history", "/etc/passwd"}, {"rename", "x"}, {"archive", "1"}, {"archive", "abc", "1"},
-		{"image", "x"}, {"file-image"}, {"search"}, {"lookup", "x"}, {"export"}, {"ls", "rel"}, {"read", "/x", "-1"},
-		{"read", "/x", "１"}, {"storage", "bad!"}, {"storage-sessions"}, {"clean", "apt"}, {"clean"},
-		{"subagent", "0", "0", "t", "-"}, {"subagent", "0", "x", "t", "-", "aaaaaaaa"},
+		{}, {"nope"}, {"list"}, {"history", "/x"}, {"session-start", "x"}, {"desk", "x", "/w"}, {"file-image"},
+		{"ls", "rel"}, {"read", "/x", "-1"}, {"read", "/x", "１"}, {"serve", "x"}, {"core-takeover", "x"},
 	}
 	for _, args := range bad {
 		var stdout, stderr bytes.Buffer
-		if code := run(args, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: list |") || stdout.Len() != 0 {
+		if code := run(args, &stdout, &stderr); code != 1 || !strings.HasPrefix(stderr.String(), "usage: session-start |") || stdout.Len() != 0 {
 			t.Errorf("%q: exit %d, stderr %q, stdout %q", args, code, stderr.String(), stdout.String())
 		}
-	}
-	var stdout, stderr bytes.Buffer
-	if code := run([]string{"list", "ignored"}, &stdout, &stderr); code != 0 || stdout.Len() != 0 {
-		t.Errorf("list: %d %q %q", code, stdout.String(), stderr.String())
 	}
 }
 
@@ -34,9 +28,9 @@ func TestRenameAppendsCompactCustomTitle(t *testing.T) {
 	id := "77777777-7777-7777-7777-777777777777"
 	file := e.root + "/-p/" + id + ".jsonl"
 	writeFile(t, file, `{"type":"user","message":{"content":"hi"}}`) // 末尾没有换行
-	out := mustCall(t, e, "rename", file, "  新\t标题 \"q\" \\ \x01  ")
-	if out[0]["title"] != "新 标题 \"q\" \\ \x01" {
-		t.Errorf("title %q", out[0]["title"])
+	title, err := renameSession(file, "  新\t标题 \"q\" \\ \x01  ")
+	if err != nil || title != "新 标题 \"q\" \\ \x01" {
+		t.Errorf("title %q, err %v", title, err)
 	}
 	data, _ := os.ReadFile(file)
 	want := `{"type":"user","message":{"content":"hi"}}` + "\n" +
@@ -44,10 +38,10 @@ func TestRenameAppendsCompactCustomTitle(t *testing.T) {
 	if string(data) != want {
 		t.Errorf("file:\n%s\nwant:\n%s", data, want)
 	}
-	if _, err := call(t, e, "rename", file, " \n "); err == nil {
+	if _, err := renameSession(file, " \n "); err == nil {
 		t.Error("empty title accepted")
 	}
-	list := mustCall(t, e, "lookup", id)
+	list := lookupSessions(e, []string{id})
 	if len(list) != 1 || list[0]["title"] != "新 标题 \"q\" \\ \x01" {
 		t.Errorf("lookup after rename %v", list)
 	}
@@ -64,15 +58,19 @@ func TestDeleteRemovesSessionDirWithoutFollowingLinks(t *testing.T) {
 	if err := os.Symlink(outside, e.root+"/-p/"+id+"/escape"); err != nil {
 		t.Fatal(err)
 	}
-	out := mustCall(t, e, "delete", file, e.root+"/-p/99999999-9999-9999-9999-999999999999.jsonl")
-	if out[0]["dir"] != true || out[1]["dir"] != false || lexists(file) || lexists(e.root+"/-p/"+id) {
-		t.Errorf("delete %v", out)
+	withDir, err := deleteRecord(e, file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	without, err := deleteRecord(e, e.root+"/-p/99999999-9999-9999-9999-999999999999.jsonl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !withDir.Dir || without.Dir || lexists(file) || lexists(e.root+"/-p/"+id) {
+		t.Errorf("delete %+v %+v", withDir, without)
 	}
 	if _, err := os.Stat(outside + "/precious"); err != nil {
 		t.Error("deleted through a symlink")
-	}
-	if _, err := call(t, e, "delete", "/etc/passwd"); err != errUsage {
-		t.Error("deleted outside ~/.claude/projects")
 	}
 }
 
@@ -81,19 +79,22 @@ func TestArchiveKeepsOnlyExistingSessions(t *testing.T) {
 	a, b := "aaaaaaaa-0000-0000-0000-000000000000", "bbbbbbbb-0000-0000-0000-000000000000"
 	writeLines(t, e.root+"/-p/"+a+".jsonl", `{}`)
 	writeFile(t, e.archive, "stale-id\n  "+a+"  \n")
-	out := mustCall(t, e, "archive", b, "1")
-	data, _ := os.ReadFile(e.archive)
-	if string(data) != a+"\n"+b+"\n" || out[0]["archived"] != true {
-		t.Errorf("archive file %q, out %v", data, out)
+	if err := archiveSessions(e, []string{b}, true); err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := os.ReadFile(e.archive); string(data) != a+"\n"+b+"\n" {
+		t.Errorf("archive file %q", data)
 	}
 	// 取消归档时顺手清掉记录已经不在的（b 没有记录文件）
-	mustCall(t, e, "archive", a, "0")
+	if err := archiveSessions(e, []string{a}, false); err != nil {
+		t.Fatal(err)
+	}
 	if data, _ := os.ReadFile(e.archive); string(data) != "" {
 		t.Errorf("after unarchive %q", data)
 	}
 }
 
-// 几处同时改归档（核心里几个客户端、另一个进程里的子命令）一个一个来，谁归档的都不丢。
+// 几处同时改归档（核心里几个客户端）一个一个来，谁归档的都不丢。
 func TestArchiveConcurrentWritersKeepAll(t *testing.T) {
 	e := testEnv(t)
 	var ids []string

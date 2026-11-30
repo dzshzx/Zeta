@@ -80,19 +80,6 @@ type searcher struct {
 	lang    string          // 片段里核心自己加的字（来自会话、附件）用这个语言写，是发起搜索的客户端的语言
 }
 
-// cmdSearch 边找边输出 zeta_match，最后一行是汇总 zeta_search_done（见 searchSessions）。
-func cmdSearch(e *env, o *emitter, query string) error {
-	done, err := searchSessions(context.Background(), e, query, "", func(m searchMatch) {
-		o.out(obj{"type": "zeta_match", "id": m.ID, "role": m.Role, "snippet": m.Snippet})
-		o.flush()
-	})
-	if err != nil {
-		return err
-	}
-	o.out(obj{"type": "zeta_search_done", "scanned": done.Scanned, "total": done.Total, "matched": done.Matched, "complete": done.Complete})
-	return nil
-}
-
 // searchMatch 是一个会话里的第一处命中。
 type searchMatch struct {
 	ID      string `json:"id"`
@@ -111,7 +98,7 @@ type searchDone struct {
 // searchSessions 在最新的 listLimit 个会话里找关键词，只看用户和 Claude 说的话。逐行先按子串粗筛（工具结果、请求快照这类大行不解析），
 // 每个会话取第一处命中就换下一个，命中一个就交给 found。限时限量（e.searchTime、e.searchLimit），免得几百 MB 的记录把手机拖住；
 // ctx 取消时也停，每读完一份记录、一份里每读 searchCheckEvery 行看一次。停下时照样给出汇总，Complete 为假。
-// zeta-helper search 和核心的 sessions.search 都用它。
+// 核心的 sessions.search 用它。
 func searchSessions(ctx context.Context, e *env, query, lang string, found func(searchMatch)) (searchDone, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {

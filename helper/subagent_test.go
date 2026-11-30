@@ -31,7 +31,7 @@ func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]obj, []
 			t.Fatal(err)
 		}
 		o.flush()
-		out := parseOutput(t, buf.String())
+		out := outputLines(t, buf.Bytes())
 		headers = append(headers, out[0])
 		events = append(events, out[1:]...)
 		offset, line = num(t, out[0]["offset"]), num(t, out[0]["line"])
@@ -41,19 +41,6 @@ func readSubagentAll(t *testing.T, e *env, toolUse string, chunk int) ([]obj, []
 	}
 	t.Fatal("never finished")
 	return nil, nil
-}
-
-func parseOutput(t *testing.T, s string) []obj {
-	t.Helper()
-	var out []obj
-	for _, l := range strings.Split(strings.TrimSpace(s), "\n") {
-		m, ok := parseObject([]byte(l))
-		if !ok {
-			t.Fatalf("bad line %q", l)
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 func TestSubagentChunkedReadsSeeEveryLineOnce(t *testing.T) {
@@ -138,12 +125,12 @@ func TestSubagentFindsTheLogAndResetsWhenTheFileShrinks(t *testing.T) {
 		{[]string{"0", "0", "toolu_3", "-", "66666666-6666-6666-6666-666666666666"}, ""},
 	}
 	for _, c := range cases {
-		out := mustCall(t, e, append([]string{"subagent"}, c.args...)...)
+		out := mustSubagent(t, e, c.args...)
 		if got := asString(out[0]["agent_id"]); got != c.want || (c.want == "") != (out[0]["missing"] == true) {
 			t.Errorf("%v: %v", c.args, out[0])
 		}
 	}
-	out := mustCall(t, e, "subagent", "999", "7", "toolu_3", "-", testSession)
+	out := mustSubagent(t, e, "999", "7", "toolu_3", "-", testSession)
 	if out[0]["reset"] != true || num(t, out[0]["line"]) != 1 || len(out) != 2 {
 		t.Errorf("reset: %v", out)
 	}

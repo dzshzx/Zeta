@@ -44,11 +44,6 @@ func (b *box) file(t *testing.T, rel, text string, mode os.FileMode) string {
 	return path
 }
 
-// session 写一份最简单的会话记录。
-func (b *box) session(t *testing.T, id, text string) {
-	b.file(t, ".claude/projects/-w/"+id+".jsonl", `{"type":"user","cwd":"/w/proj","message":{"content":"`+text+`"}}`+"\n", 0o644)
-}
-
 func TestRemoteCommandQuotesForBash(t *testing.T) {
 	got := RemoteCommand(`echo 'a b' "$HOME"`, "zeta", "Asia/Shanghai", true)
 	want := `exec env ZETA_NAME='zeta' TZ='Asia/Shanghai' ZETA_LANG="$LANG" LANG=C.UTF-8 TERM=dumb bash -lc 'PATH="$PATH:$HOME/.local/bin"; echo '\''a b'\'' "$HOME"'`
@@ -82,7 +77,7 @@ func TestPosixZone(t *testing.T) {
 	}
 }
 
-func TestHelperInstallsOnceByContentHash(t *testing.T) {
+func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	b := newBox(t)
 	program := testHelper()
 	// 两份旧版本：装完留最近装的 KeptVersions 份（连新装的），删掉装得最早的
@@ -95,10 +90,13 @@ func TestHelperInstallsOnceByContentHash(t *testing.T) {
 		}
 	}
 	other := b.file(t, ".cache/"+testName+"/bin/claude-switch-0123456789abcdef", "other program", 0o755)
-	b.session(t, "11111111-2222-3333-4444-555555555555", "你好")
-	out, err := b.shell.Helper(program, 30*time.Second, "list")
-	if err != nil || !strings.Contains(out, `"id":"11111111-2222-3333-4444-555555555555"`) {
-		t.Fatalf("list: %v %q", err, out)
+	if r, err := program.Ensure(b.shell.plainExec(30*time.Second), testName); err != nil || r.Code != 0 {
+		t.Fatalf("ensure: %v %+v", err, r)
+	}
+	// 装上的是能跑的那一份
+	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
+		!strings.Contains(r.Stdout, `"zeta_ls"`) {
+		t.Fatalf("ls: %v %+v", err, r)
 	}
 	installed := filepath.Join(b.server.Home, program.RelativePath(testName))
 	info, err := os.Stat(installed)
@@ -117,30 +115,26 @@ func TestHelperInstallsOnceByContentHash(t *testing.T) {
 	if link, _ := os.Readlink(filepath.Join(b.server.Home, ".cache/"+testName+"/bin/zeta-helper")); link != "zeta-helper-"+program.Version {
 		t.Errorf("link %q", link)
 	}
-	// 装好了就直接跑，不再传程序
+	// 装好了就不再传程序
 	before := info.ModTime()
 	time.Sleep(20 * time.Millisecond)
-	if _, err := b.shell.Helper(program, 30*time.Second, "list"); err != nil {
-		t.Fatal(err)
+	if r, err := program.Ensure(b.shell.plainExec(30*time.Second), testName); err != nil || r.Code != 0 {
+		t.Fatalf("ensure again: %v %+v", err, r)
 	}
 	if after, _ := os.Stat(installed); !after.ModTime().Equal(before) {
 		t.Error("installed again")
 	}
 }
 
-func TestHelperErrorsAreExplained(t *testing.T) {
+func TestOpenServeErrorsAreExplained(t *testing.T) {
 	b := newBox(t)
-	program := testHelper()
-	if _, err := b.shell.Helper(program, 30*time.Second, "no-such-command"); err == nil || !strings.Contains(err.Error(), "| serve") {
-		t.Errorf("usage: %v", err)
-	}
 	// 没有这台的 CPU 能用的版本
 	odd := NewProgram("odd-helper", map[string][]byte{"arm64": []byte("x")})
-	if _, err := b.shell.Helper(odd, 10*time.Second, "list"); err == nil || !strings.Contains(err.Error(), "没有这台机器") {
+	if _, err := OpenServe(b.shell, odd); err == nil || !strings.Contains(err.Error(), "没有这台机器") {
 		t.Errorf("arch: %v", err)
 	}
 	b.server.Close()
-	if _, err := b.shell.Helper(program, 10*time.Second, "list"); err == nil || !strings.HasPrefix(err.Error(), "连不上「zeta@127.0.0.1:") {
+	if _, err := OpenServe(b.shell, testHelper()); err == nil || !strings.HasPrefix(err.Error(), "连不上「zeta@127.0.0.1:") {
 		t.Errorf("offline: %v", err)
 	}
 }

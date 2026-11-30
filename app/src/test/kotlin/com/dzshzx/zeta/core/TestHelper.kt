@@ -43,9 +43,6 @@ object TestHelper {
         }
     }
 
-    val path: String
-        get() = binary.path
-
     /** 假的 claude（helper/claudecfg/testdata/fakeclaude，Gradle 的 fakeClaudeHost 任务编的这台机器的一份）。 */
     val fakeClaude: File by lazy {
         File(

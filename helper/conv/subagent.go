@@ -12,7 +12,7 @@ import (
 )
 
 // 子代理查看页：客户端发 conv.subagent {tool_use_id, watch} 开始或停止看一个子代理，核心在有客户端看着时
-// 增量读它的记录（经 Deps.Subagent，即 zeta-helper subagent），把归约出的条目和概要推给看着的客户端（conv.subagent）。
+// 增量读它的记录（经 Deps.Subagent），把归约出的条目和概要推给看着的客户端（conv.subagent）。
 // 没人看着就不读；再有人看时从上次读到的地方接着读。输出流里子代理的事件、结局也在这里跟着。
 
 const (

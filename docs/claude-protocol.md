@@ -23,7 +23,7 @@
 - `--resume <id> --fork-session` 的新会话在收到首条消息时才落盘记录，`--name` 指定标题。
 
 ### 模型、权限模式与默认值（2.1.328–329）
-- **续接模型**：`--resume`（含 `--fork-session`）不带 `--model` 时沿用记录里的模型；`--model default` 强制使用内置默认模型（覆盖 `settings.json` 与记录）；思考强度不自动恢复。记录里的模型下线时仍会尝试，API 拒绝后可用 `set_model` 切换（`ClaudeResumeContractTest`）。终端里用 `/model` 切过的模型不会自动恢复，仅在记录中留下一句 `Set model to …`，`zeta-helper history` 据此提取 `switched_model`，由 Zeta 启动进程时显式传入。
+- **续接模型**：`--resume`（含 `--fork-session`）不带 `--model` 时沿用记录里的模型；`--model default` 强制使用内置默认模型（覆盖 `settings.json` 与记录）；思考强度不自动恢复。记录里的模型下线时仍会尝试，API 拒绝后可用 `set_model` 切换（`ClaudeResumeContractTest`）。终端里用 `/model` 切过的模型不会自动恢复，仅在记录中留下一句 `Set model to …`，核心读历史时（`helper/history.go`）据此提取 `switched_model`，由 Zeta 启动进程时显式传入。
 - **权限模式**：`set_permission_mode` 无需等待应答即可紧跟发消息，本轮即按新模式执行。启动进程若不带 `--allow-dangerously-skip-permissions` 则无法切入 `bypassPermissions`（报 `bypass_not_launched`），因此 Zeta 启动进程始终携带该参数（实测其本身不放行权限，也不改变发给模型的提示词与工具清单；`UnattendedRulesContractTest`）。
 - **默认值**：不带 `--permission-mode`、`--model` 启动时读取 `settings.json` 的 `permissions.defaultMode` 与 `model`；`update_settings`（`source: userSettings`）把思考强度写入 `modelSettings.<完整模型 ID>.effortLevel`。使用已保存中转时，默认模型改写该中转配置。
 
@@ -37,4 +37,4 @@
 - **后台任务**：`background_tasks_changed` 给出在跑全量清单且先于 `task_started` 到达；结束事件为 `task_updated`（`patch.status`）与 `task_notification`。`get_task_output` 读取后台命令/监视器最后 8 KiB 输出（子代理返回 error）；`stop_task` 对未知 ID 也回 `success`，须以后续事件为准。停止后台命令不另起一轮，子代理结束会另起一轮。Monitor 的 `task_type` 同样为 `local_bash`，需按发起工具区分。
 - **交互确认**（`ClaudeInteractionContractTest`）：发给 Zeta 的仅含 `can_use_tool`（工具确认、`ExitPlanMode`、`AskUserQuestion`）与 `elicitation`（MCP 表单/网址）。主对话与后台子代理确认可并行挂起（子代理带 `agent_id`）；重新 `initialize` 的 `pending_permission_requests` 返回全部未答确认（不含 `elicitation`）。多端同时答同一确认时以先到为准，另一端看到同 `tool_use_id` 的工具结果即自动收起确认框。「以后不再问」将 `permission_suggestions` 原样回传 `updatedPermissions`；拒绝带 `interrupt` 等同 Esc（`aborted_tools`），不带则把 `message` 交给模型。
 - **内置命令与文件快照**：`{"type":"bash_command","uuid","command"}` 对应终端 `!`，直接执行并回放 `<bash-input>`/`<bash-stdout>`，无 `result` 且不请求模型、不写会话记录。带 `"shouldQuery": false` 的用户消息只写入上下文与记录，不请求模型。文件快照需启动时设 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1`，`rewind_files`（`user_message_id`、`dry_run`）跨进程 `--resume` 仍有效。
-- **子代理**：默认后台运行，前台需 `run_in_background: false`。记录位于 `<项目>/<会话 id>/subagents/agent-<id>.jsonl`，配套 `agent-<id>.meta.json` 含 `toolUseId`、`finished`、`stoppedByUser`。前台子代理在主输出流中不送文本，子代理查看页统一经 `zeta-helper subagent` 按偏移增量读取记录文件。`finished` 与 `task_notification` 到达顺序不固定，结局以 `task_notification` 为准，结束后需等记录不再增长再停止读取。
+- **子代理**：默认后台运行，前台需 `run_in_background: false`。记录位于 `<项目>/<会话 id>/subagents/agent-<id>.jsonl`，配套 `agent-<id>.meta.json` 含 `toolUseId`、`finished`、`stoppedByUser`。前台子代理在主输出流中不送文本，子代理查看页统一由核心按偏移增量读取记录文件（`helper/subagent.go`）。`finished` 与 `task_notification` 到达顺序不固定，结局以 `task_notification` 为准，结束后需等记录不再增长再停止读取。
