@@ -76,12 +76,17 @@ func (h *Hub) background(timeout time.Duration, work func(ctx context.Context) f
 // sameSession：a、b 是同一台设备上的同一个会话。
 func sameSession(a, b hostlink.Session) bool { return a.Backend == b.Backend && a.ID == b.ID }
 
-// patch 改列表里（连同聊天窗格开着的）会话 s 的样子。
+// patch 改列表里（连同搜索额外命中和聊天窗格开着的）会话 s 的样子。
 func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	for i := range h.sessions {
 		if sameSession(h.sessions[i], s) {
 			change(&h.sessions[i])
 		}
+	}
+	key := Key(s)
+	if extra, ok := h.search.extra[key]; ok {
+		change(&extra)
+		h.search.extra[key] = extra
 	}
 	if c := h.chat; c != nil && sameSession(c.Session, s) {
 		change(&c.Session)
@@ -89,28 +94,40 @@ func (h *Hub) patch(s hostlink.Session, change func(x *hostlink.Session)) {
 	h.changed()
 }
 
-// forget 把会话 s 从列表和新回答的标记里去掉，返回把它照原样放回原处的办法（核心没删时用；这期间列表里又有了它就不动）。
+// forget 把会话 s 从列表、搜索额外命中和新回答的标记里去掉，返回把它照原样放回原处的办法（核心没删时用；这期间列表里又有了它就不动）。
 func (h *Hub) forget(s hostlink.Session) (restore func()) {
 	same := func(x hostlink.Session) bool { return sameSession(x, s) }
 	at := slices.IndexFunc(h.sessions, same)
 	key := Key(s)
 	unread := h.unread[key]
+	query := h.needle()
 	var old hostlink.Session
 	if at >= 0 {
 		old = h.sessions[at]
 		h.sessions = slices.Delete(h.sessions, at, at+1)
 	}
+	oldExtra, hadExtra := h.search.extra[key]
+	if hadExtra {
+		delete(h.search.extra, key)
+	}
 	delete(h.unread, key)
 	h.changed()
 	return func() {
-		if at < 0 || slices.ContainsFunc(h.sessions, same) {
-			return
+		restored := false
+		if at >= 0 && !slices.ContainsFunc(h.sessions, same) {
+			h.sessions = slices.Insert(h.sessions, min(at, len(h.sessions)), old)
+			if unread {
+				h.unread[key] = true
+			}
+			restored = true
 		}
-		h.sessions = slices.Insert(h.sessions, min(at, len(h.sessions)), old)
-		if unread {
-			h.unread[key] = true
+		if hadExtra && h.needle() == query && h.search.extra != nil && !slices.ContainsFunc(h.sessions, same) {
+			h.search.extra[key] = oldExtra
+			restored = true
 		}
-		h.changed()
+		if restored {
+			h.changed()
+		}
 	}
 }
 

@@ -481,3 +481,32 @@ func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
 		}
 	}
 }
+
+func TestSearchMultiSelectActsOnBeyondLimitHit(t *testing.T) {
+	f := newOpsFixture(t)
+	f.devices.SearchHits = map[string]map[string]string{f.id: {"old-1": "早期配置命中"}}
+	f.devices.SearchItems = map[string]map[string]hostlink.Session{
+		f.id: {"old-1": {ID: "old-1", File: "/home/box/.claude/projects/-w/old-1.jsonl", Title: "早期配置", Cwd: "/w", Updated: at(1), Created: at(1), Replied: at(1), Ended: true}},
+	}
+	f.app.query = "早期配置"
+	f.tt.Frame()
+	f.tt.Frame()
+	f.see(t, "早期配置")
+	f.ctrlClick(t, "早期配置")
+	f.menu(t, "早期配置", "归档")
+	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.archive {"archived":true,"session":"old-1"}`) {
+		t.Fatalf("archive call = %q", got)
+	}
+	if s, ok := f.hub.Session(f.id, "old-1"); !ok || !s.Archived {
+		t.Fatalf("archived state = %+v, ok=%v", s, ok)
+	}
+
+	f.ctrlClick(t, "早期配置")
+	f.menu(t, "早期配置", "删除")
+	f.clickNamed(t, "删除", 0)
+	f.tt.Frame()
+	f.notSee(t, "早期配置")
+	if got := f.devices.SessionCalls(); len(got) != 1 || !strings.Contains(got[0], `sessions.delete {"session":"old-1"}`) {
+		t.Fatalf("delete call = %q", got)
+	}
+}

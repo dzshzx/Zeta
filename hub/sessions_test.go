@@ -479,7 +479,7 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 	drain()
 
 	// 另直接构造解锁后迟到的 hit 回调：搜索结束后调用不应 panic 或阻塞
-	var capturedHit func(session, snippet string)
+	var capturedHit func(session, snippet string, item *hostlink.Session)
 	conn := h.chatConn(x.ID)
 	d.OnSearch = func(_ *hubtest.ChatLink, _ any, _ string) (json.RawMessage, error) {
 		conn.searchMu.Lock()
@@ -496,7 +496,7 @@ func TestSearchLateMatchAfterFinishNoPanic(t *testing.T) {
 	}
 	done := make(chan struct{})
 	go func() {
-		capturedHit("s1", "after finish")
+		capturedHit("s1", "after finish", nil)
 		close(done)
 	}()
 	select {
@@ -530,5 +530,101 @@ func TestDeleteHandsOverWhatIsGone(t *testing.T) {
 	f.hub.Delete([]hostlink.Session{find(f.hub, "s1")}, gone, failed)
 	if want := []string{"failed"}; !slices.Equal(order, want) {
 		t.Errorf("一个都没删成时 %v，应当 %v", order, want)
+	}
+}
+
+func TestOpenUnknownHarnessDoesNotForceClaude(t *testing.T) {
+	var openedHarness []string
+	var hasHarnessKey []bool
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				_, hasKey := c.Params["harness"]
+				hasHarnessKey = append(hasHarnessKey, hasKey)
+				openedHarness = append(openedHarness, c.Str("harness"))
+				pushAll(l, hubtest.Recorded("open", c.Conv()))
+			}
+			return nil, nil
+		})
+	}
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.OpenSession(hostlink.Session{Backend: x.ID, ID: "unlisted-unknown"})
+	if got := h.Chat().Session.Harness; got != "" {
+		t.Fatalf("unknown existing session coerced to %q", got)
+	}
+	if len(openedHarness) != 1 || openedHarness[0] != "" || hasHarnessKey[0] {
+		t.Fatalf("conv.open forced harness: val=%v present=%v", openedHarness, hasHarnessKey)
+	}
+}
+
+func TestOpsWorkOnBeyondLimitSearchHits(t *testing.T) {
+	d := hubtest.NewDevices()
+	var openHarnesses []string
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				openHarnesses = append(openHarnesses, c.Str("harness"))
+				pushAll(l, hubtest.Recorded("open", c.Conv()))
+			}
+			return nil, nil
+		})
+	}
+	h, _ := newHub(t, d)
+	h.SearchDelay = 0
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "top-1", Title: "recent", Replied: 10}}})
+	older := hostlink.Session{ID: "older-agy", File: "/tmp/agy/transcript.jsonl", Cwd: "/w", Title: "Old Agy", Harness: "agy", Replied: 5}
+	d.SearchHits = map[string]map[string]string{x.ID: {"older-agy": "old agy hit"}}
+	d.SearchItems = map[string]map[string]hostlink.Session{x.ID: {"older-agy": older}}
+
+	h.SetQuery("old agy")
+	if h.SearchProgress() != SearchDone {
+		t.Fatalf("progress = %v", h.SearchProgress())
+	}
+	results := h.Results(hostlink.Session{}, time.Now())
+	if len(results) != 1 || results[0].ID != "older-agy" || results[0].Harness != "agy" {
+		t.Fatalf("results = %+v", results)
+	}
+
+	h.OpenSession(hostlink.Session{Backend: x.ID, ID: "older-agy"})
+	if len(openHarnesses) != 1 || openHarnesses[0] != "agy" {
+		t.Fatalf("open harnesses = %v, want [agy]", openHarnesses)
+	}
+
+	var failures []string
+	failed := func(err error) { failures = append(failures, err.Error()) }
+	hit := h.Results(hostlink.Session{}, time.Now())[0]
+	h.Rename(hit, "Renamed Old Agy", failed)
+	h.TogglePin(hit, failed)
+	h.SetArchived([]hostlink.Session{hit}, true, failed)
+	after := h.Results(hostlink.Session{}, time.Now())[0]
+	if after.Title != "Renamed Old Agy" || !h.Pinned(after) || !after.Archived {
+		t.Fatalf("patched extra hit = %+v (pinned=%v)", after, h.Pinned(after))
+	}
+
+	// ErrActive 删除失败时，forget 的 restore 必须把超限命中放回 Results
+	d.ErrBySession = map[string]error{"older-agy": hubtest.Refuse("对话正在进行，结束后再删", sessionproto.CodeActive)}
+	h.Delete([]hostlink.Session{after}, nil, failed)
+	if len(h.Results(hostlink.Session{}, time.Now())) != 1 {
+		t.Fatal("failed delete did not restore extra search hit")
+	}
+
+	delete(d.ErrBySession, "older-agy")
+	h.Delete([]hostlink.Session{after}, nil, failed)
+	if len(h.Results(hostlink.Session{}, time.Now())) != 0 {
+		t.Fatal("successful delete did not remove extra search hit")
+	}
+	if len(failures) != 1 {
+		t.Fatalf("failures = %v", failures)
 	}
 }

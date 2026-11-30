@@ -2,8 +2,13 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
+	"sync"
 	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 func TestSnippetCountsCharactersAndFoldsWhitespace(t *testing.T) {
@@ -58,5 +63,223 @@ func TestSearchFindsSpokenTextOnly(t *testing.T) {
 	}
 	if _, _, err := searched(t, e, " \t "); err == nil {
 		t.Error("empty query accepted")
+	}
+}
+
+func TestSearchFindsOlderSessionTitlesAndPreviews(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	for i := range listLimit {
+		id := fmt.Sprintf("10000000-0000-0000-0000-%012d", i+1)
+		p := e.root + "/-p/" + id + ".jsonl"
+		writeLines(t, p, fmt.Sprintf(`{"type":"user","cwd":"/recent","message":{"content":"recent prompt %d"}}`, i))
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		if err := os.Chtimes(p, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	olderTitleID := "20000000-0000-0000-0000-000000000001"
+	olderTitlePath := e.root + "/-p/" + olderTitleID + ".jsonl"
+	writeLines(t, olderTitlePath,
+		`{"type":"user","timestamp":"2026-11-01T10:00:00Z","cwd":"/cwd-should-not-match","message":{"content":"first prompt"}}`,
+		`{"type":"assistant","timestamp":"2026-11-01T10:00:05Z","message":{"content":[{"type":"text","text":"deep body hidden"}]}}`,
+		`{"type":"custom-title","customTitle":"Alpha Older Title"}`,
+	)
+	mtTitle := now.Add(-200 * time.Hour)
+	_ = os.Chtimes(olderTitlePath, mtTitle, mtTitle)
+
+	olderPreviewID := "20000000-0000-0000-0000-000000000002"
+	olderPreviewPath := e.root + "/-p/" + olderPreviewID + ".jsonl"
+	writeLines(t, olderPreviewPath,
+		`{"type":"user","timestamp":"2026-11-01T09:00:00Z","cwd":"/only-cwd-needle","message":{"content":"Find Older Preview Needle please"}}`,
+		`{"type":"assistant","timestamp":"2026-11-01T09:00:09Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"deep-only-token"}]}}`,
+		strings.Repeat(`{"type":"progress","data":"pad"}`+"\n", 2500)+`{"type":"system","subtype":"turn_duration"}`,
+	)
+	mtPreview := now.Add(-201 * time.Hour)
+	_ = os.Chtimes(olderPreviewPath, mtPreview, mtPreview)
+
+	agyID := "33333333-0000-4000-8000-000000000099"
+	agyPath := agystore.TranscriptPath(e.agy, agyID)
+	writeLines(t, agyPath,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nAgy older user request\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-01T08:00:05Z","model":"gemini-4-pro","content":"Agy reply"}`,
+	)
+	agystore.WriteZetaMeta(e.agy, agyID, agystore.ZetaMeta{Cwd: "/agy/only-cwd-needle", Title: "Beta Agy Older Title"})
+	mtAgy := now.Add(-202 * time.Hour)
+	_ = os.Chtimes(agyPath, mtAgy, mtAgy)
+
+	// Top-100 match must not include item.
+	topMatches, done, err := searched(t, e, "recent prompt 0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(topMatches) != 1 || topMatches[0]["item"] != nil || !done.Complete {
+		t.Fatalf("topMatches = %v done = %+v", topMatches, done)
+	}
+
+	// Older Claude title match carries item without snippet.
+	titleMatches, _, err := searched(t, e, "alpha older")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(titleMatches) != 1 || titleMatches[0]["id"] != olderTitleID || titleMatches[0]["role"] != "title" || asString(titleMatches[0]["snippet"]) != "" {
+		t.Fatalf("titleMatches = %v", titleMatches)
+	}
+	item := asObj(titleMatches[0]["item"])
+	if item["id"] != olderTitleID || item["title"] != "Alpha Older Title" || item["harness"] != "claude" {
+		t.Fatalf("title item = %v", item)
+	}
+
+	// Older Claude preview match returns snippet & exact replied timestamp via summarizeAfter.
+	previewMatches, _, err := searched(t, e, "preview needle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(previewMatches) != 1 || previewMatches[0]["id"] != olderPreviewID || previewMatches[0]["role"] != "user" || !strings.Contains(asString(previewMatches[0]["snippet"]), "Preview Needle") {
+		t.Fatalf("previewMatches = %v", previewMatches)
+	}
+	previewItem := asObj(previewMatches[0]["item"])
+	wantReplied := time.Date(2026, 11, 1, 9, 0, 9, 0, time.UTC).UnixMilli()
+	if num(t, previewItem["replied"]) != wantReplied {
+		t.Fatalf("preview item replied = %v, want %d", previewItem["replied"], wantReplied)
+	}
+
+	// Older Agy title match carries harness=agy item.
+	agyMatches, _, err := searched(t, e, "beta agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(agyMatches) != 1 || agyMatches[0]["id"] != agyID || agyMatches[0]["role"] != "title" {
+		t.Fatalf("agyMatches = %v", agyMatches)
+	}
+	if agyItem := asObj(agyMatches[0]["item"]); agyItem["harness"] != "agy" || agyItem["title"] != "Beta Agy Older Title" {
+		t.Fatalf("agyItem = %v", agyItem)
+	}
+
+	// Older sessions do NOT match cwd or deep assistant body lines.
+	if m, _, err := searched(t, e, "only-cwd-needle"); err != nil || len(m) != 0 {
+		t.Fatalf("older cwd matched: %v %v", m, err)
+	}
+	if m, _, err := searched(t, e, "deep-only-token"); err != nil || len(m) != 0 {
+		t.Fatalf("older deep body matched: %v %v", m, err)
+	}
+}
+
+func TestSearchDeduplicatesAcrossProjectDirs(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	dupID := "44444444-0000-0000-0000-000000000001"
+	newerDup := e.root + "/-p-new/" + dupID + ".jsonl"
+	olderDup := e.root + "/-p-old/" + dupID + ".jsonl"
+	writeLines(t, newerDup, `{"type":"user","message":{"content":"newer project copy dupneedle"}}`)
+	writeLines(t, olderDup, `{"type":"user","message":{"content":"older project copy staleword"}}`)
+	_ = os.Chtimes(newerDup, now.Add(-1*time.Minute), now.Add(-1*time.Minute))
+	_ = os.Chtimes(olderDup, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+
+	for i := range listLimit - 1 {
+		id := fmt.Sprintf("44444444-0000-0000-0001-%012d", i+1)
+		p := e.root + "/-p-fill/" + id + ".jsonl"
+		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		mt := now.Add(-time.Duration(i+2) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+
+	matches, done, err := searched(t, e, "dupneedle")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done.Total != listLimit || len(matches) != 1 || matches[0]["id"] != dupID || matches[0]["item"] != nil {
+		t.Fatalf("dedup dupneedle matches=%v done=%+v", matches, done)
+	}
+	if stale, _, err := searched(t, e, "staleword"); err != nil || len(stale) != 0 {
+		t.Fatalf("stale duplicate leaked into older scan: %v %v", stale, err)
+	}
+}
+
+func TestSearchCacheInvalidationAndConcurrency(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	for i := range listLimit {
+		id := fmt.Sprintf("55555555-0000-0000-0000-%012d", i+1)
+		p := e.root + "/-p/" + id + ".jsonl"
+		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+	oldID := "55555555-0000-0000-0001-000000000001"
+	oldPath := e.root + "/-p/" + oldID + ".jsonl"
+	writeLines(t, oldPath,
+		`{"type":"user","message":{"content":"cached older prompt"}}`,
+		`{"type":"custom-title","customTitle":"First Cached Title"}`,
+	)
+	mt := now.Add(-150 * time.Hour)
+	_ = os.Chtimes(oldPath, mt, mt)
+
+	if m, _, err := searched(t, e, "first cached"); err != nil || len(m) != 1 {
+		t.Fatalf("initial search: %v %v", m, err)
+	}
+
+	// Same size/mtime should hit cache; changing size + mtime invalidates it.
+	writeLines(t, oldPath,
+		`{"type":"user","message":{"content":"cached older prompt"}}`,
+		`{"type":"custom-title","customTitle":"Second Updated Title"}`,
+	)
+	mt2 := mt.Add(2 * time.Second)
+	_ = os.Chtimes(oldPath, mt2, mt2)
+	if m, _, err := searched(t, e, "second updated"); err != nil || len(m) != 1 {
+		t.Fatalf("cache did not invalidate: %v %v", m, err)
+	}
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			m, _, err := searched(t, e, "second updated")
+			if err != nil || len(m) != 1 {
+				t.Errorf("concurrent search: %v %v", m, err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
+func TestSearchOlderTitlesNotStarvedBySlowTopSession(t *testing.T) {
+	e := testEnv(t)
+	e.searchTime = 120 * time.Millisecond
+	now := time.Now()
+
+	fifoPath := e.root + "/-p/66666666-0000-0000-0000-000000000001.jsonl"
+	if err := os.MkdirAll(e.root+"/-p", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	_, closed := endlessRecord(t, fifoPath)
+	_ = os.Chtimes(fifoPath, now, now)
+
+	for i := 1; i < listLimit; i++ {
+		id := fmt.Sprintf("66666666-0000-0000-0001-%012d", i)
+		p := e.root + "/-p/" + id + ".jsonl"
+		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		mt := now.Add(-time.Duration(i) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+
+	olderID := "66666666-0000-0000-0002-000000000001"
+	olderPath := e.root + "/-p/" + olderID + ".jsonl"
+	writeLines(t, olderPath,
+		`{"type":"user","message":{"content":"old"}}`,
+		`{"type":"custom-title","customTitle":"Unstarved Older Title"}`,
+	)
+	mtOld := now.Add(-200 * time.Hour)
+	_ = os.Chtimes(olderPath, mtOld, mtOld)
+
+	matches, done, err := searched(t, e, "unstarved older")
+	if err != nil {
+		t.Fatal(err)
+	}
+	receive(t, closed, "搜索超时后放开无限记录")
+	if len(matches) != 1 || matches[0]["id"] != olderID || done.Complete {
+		t.Fatalf("matches=%v done=%+v (expected unstarved older hit and incomplete top FIFO timeout)", matches, done)
 	}
 }

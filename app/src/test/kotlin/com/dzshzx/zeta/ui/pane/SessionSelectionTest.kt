@@ -144,4 +144,27 @@ class SessionSelectionTest {
         assertEquals(Strings.sidebarEndManySummaryActive(), text(listOf(a, elsewhere)).second)
         assertEquals(Strings.sidebarEndManySummaryIdle(), text(listOf(a, c)).second)
     }
+
+    @Test
+    fun chosenSessionsUsesSearchResultsWhenSearching() {
+        val older = session("older-1")
+        assertEquals(
+            listOf(older),
+            chosenSessions(
+                all = listOf(a, b),
+                results = listOf(a, older),
+                searching = true,
+                selected = setOf(older.id, c.id),
+            ),
+        )
+        assertEquals(
+            listOf(a),
+            chosenSessions(
+                all = listOf(a, b),
+                results = listOf(a, older),
+                searching = false,
+                selected = setOf(a.id, older.id),
+            ),
+        )
+    }
 }

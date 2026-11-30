@@ -2,6 +2,7 @@ package hub
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -309,4 +310,88 @@ func terminalClaude(t *testing.T, home, session string) (int, <-chan struct{}) {
 func running(pid int) bool {
 	p, err := os.FindProcess(pid)
 	return err == nil && p.Signal(syscall.Signal(0)) == nil
+}
+
+func TestSearchBeyondLimitThroughCore(t *testing.T) {
+	s := newSessionsE2E(t)
+	h := s.h
+	h.SearchDelay = 0
+	now := time.Now()
+	for i := range 98 {
+		id := fmt.Sprintf("aaaaaaaa-0000-4000-8000-10000000%04d", i+1)
+		p := s.transcript(t, id, fmt.Sprintf(`{"type":"user","cwd":"/w/proj","sessionId":%q,"message":{"role":"user","content":"填充 %d"}}`, id, i))
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+	olderClaudeID := "aaaaaaaa-0000-4000-8000-200000000001"
+	olderClaudePath := filepath.Join(s.dir, olderClaudeID+".jsonl")
+	claudeData := `{"type":"user","cwd":"/w/proj","sessionId":"` + olderClaudeID + `","message":{"role":"user","content":"旧话题首句"}}` + "\n" +
+		`{"type":"custom-title","customTitle":"E2E 超限旧对话"}` + "\n"
+	if err := os.WriteFile(olderClaudePath, []byte(claudeData), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(olderClaudePath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+
+	olderAgyID := "bbbbbbbb-0000-4000-8000-200000000002"
+	olderAgyBrainDir := filepath.Join(s.server.Home, ".gemini", "antigravity-cli", "brain", olderAgyID)
+	olderAgyPath := filepath.Join(olderAgyBrainDir, ".system_generated", "logs", "transcript.jsonl")
+	if err := os.MkdirAll(filepath.Dir(olderAgyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agyData := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nAgy 超限请求\n</USER_REQUEST>"}` + "\n"
+	if err := os.WriteFile(olderAgyPath, []byte(agyData), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(olderAgyBrainDir, ".zeta_meta.json"), []byte(`{"cwd":"/w/proj","title":"E2E 超限 Agy"}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_ = os.Chtimes(olderAgyPath, now.Add(-201*time.Hour), now.Add(-201*time.Hour))
+
+	if s.byID(olderClaudeID).ID != "" || s.byID(olderAgyID).ID != "" {
+		t.Fatal("older sessions should not be in listed top 100")
+	}
+
+	h.SetQuery("E2E 超限")
+	s.until(t, "搜完超限会话", func() bool {
+		return h.SearchProgress() != SearchIdle && h.SearchProgress() != SearchRunning
+	})
+	results := h.Results(hostlink.Session{}, now)
+	if h.SearchProgress() != SearchDone || len(results) != 2 {
+		s.mu.Lock()
+		lines := append([]string(nil), s.lines...)
+		s.mu.Unlock()
+		t.Fatalf("progress=%v results=%+v lines=%q", h.SearchProgress(), results, lines)
+	}
+	if !slices.Equal(ids(results), []string{olderClaudeID, olderAgyID}) {
+		t.Fatalf("results = %v", ids(results))
+	}
+
+	// 超限 agy 会话改名后仍在 listLimit 之外，核心使元数据缓存失效并在下次搜索立即带回新标题
+	h.Rename(results[1], "E2E Agy 改名", s.failed)
+	s.until(t, "超限 agy 改名写盘并在列表生效", func() bool {
+		r := h.Results(hostlink.Session{}, now)
+		if len(r) != 2 || r[1].Title != "E2E Agy 改名" {
+			return false
+		}
+		b, _ := os.ReadFile(filepath.Join(olderAgyBrainDir, ".zeta_meta.json"))
+		return strings.Contains(string(b), "E2E Agy 改名")
+	})
+	h.SetQuery("Agy 改名")
+	s.until(t, "核心按新标题搜出超限 agy 会话", func() bool {
+		r := h.Results(hostlink.Session{}, now)
+		return h.SearchProgress() == SearchDone && len(r) == 1 && r[0].ID == olderAgyID
+	})
+	if s.byID(olderAgyID).ID != "" {
+		t.Fatal("older agy hit unexpectedly appeared in top-100 list")
+	}
+
+	// 仅传 {backend, id} 打开超限 Claude 会话
+	h.OpenSession(hostlink.Session{Backend: s.id, ID: olderClaudeID})
+	s.until(t, "打开超限会话", func() bool {
+		ch := h.Chat()
+		return ch != nil && !ch.Opening && ch.Conv != nil && ch.Session.ID == olderClaudeID
+	})
+	if len(s.failures) != 0 {
+		t.Fatalf("failures = %q", s.failures)
+	}
 }

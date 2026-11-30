@@ -180,3 +180,57 @@ func TestBackgroundChatsAreRunningSessionsOtherThanTheOpenOne(t *testing.T) {
 		t.Errorf("all hosts: %+v", h.BackgroundChats())
 	}
 }
+
+func TestSearchMergesOlderExtraHitsAndLookup(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	h, _ := newHub(t, d)
+	h.SearchDelay = 0
+	a, _ := h.AddHost("a", "", d.Found("a"))
+	b, _ := h.AddHost("b", "", d.Found("b"))
+	h.ListOnly(a.ID)
+	now := time.Now()
+	d.Push(a.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "recent", Title: "needle recent", Replied: 100, Created: 100, Updated: 100},
+		{ID: "other", Title: "unrelated", Replied: 50, Created: 50, Updated: 50},
+	}})
+	d.SearchHits = map[string]map[string]string{
+		a.ID: {"recent": "needle in recent", "old-agy": "needle in older agy", "old-mid": "needle in older mid"},
+		b.ID: {"b-old": "needle on b"},
+	}
+	d.SearchItems = map[string]map[string]hostlink.Session{
+		a.ID: {
+			"old-agy": {ID: "old-agy", Title: "Older Agy", Harness: "agy", Archived: true, Replied: 200, Created: 200, Updated: 200},
+			"old-mid": {ID: "old-mid", Title: "Older Mid", Harness: "claude", Replied: 80, Created: 80, Updated: 80},
+			"recent":  {ID: "recent", Title: "stale copy", Replied: 10},
+		},
+		b.ID: {"b-old": {ID: "b-old", Title: "B Older", Replied: 300}},
+	}
+	h.SetQuery("needle")
+	if h.SearchProgress() != SearchDone {
+		t.Fatalf("progress = %v, want done", h.SearchProgress())
+	}
+	results := h.Results(hostlink.Session{}, now)
+	if got := ids(results); !reflect.DeepEqual(got, []string{"old-agy", "recent", "old-mid"}) {
+		t.Fatalf("results = %v, want [old-agy recent old-mid]", got)
+	}
+	if s, ok := h.Session(a.ID, "old-agy"); !ok || s.Harness != "agy" || s.Backend != a.ID || !s.Archived {
+		t.Fatalf("Session extra = %+v, %v", s, ok)
+	}
+	if s, ok := h.Session(a.ID, "recent"); !ok || s.Title != "needle recent" {
+		t.Fatalf("listed session should take precedence over extra: %+v, %v", s, ok)
+	}
+
+	h.ListAll()
+	h.SetQuery("needle")
+	// 换台只列 a 时，b 上的 extra 被 Refresh 清掉，results 不再带 b
+	h.ListOnly(a.ID)
+	if _, ok := h.Session(b.ID, "b-old"); ok {
+		t.Fatal("Refresh did not clear unlisted backend extra session")
+	}
+
+	h.SetQuery("")
+	if _, ok := h.Session(a.ID, "old-agy"); ok {
+		t.Fatal("SetQuery(\"\") did not clear extra cache")
+	}
+}

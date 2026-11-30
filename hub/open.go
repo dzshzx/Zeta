@@ -303,7 +303,9 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 
 	sess := req.session
 	sess.Backend = req.backend
-	sess.Harness = sessionproto.NormalizeHarness(sess.Harness)
+	if sess.ID == "" || sess.Harness != "" {
+		sess.Harness = sessionproto.NormalizeHarness(sess.Harness)
+	}
 
 	if x.Off {
 		if req.foreground {
@@ -632,7 +634,14 @@ func (h *Hub) cancelBackgroundOpeningsForBackend(id string) {
 // 沿用原来的编号，还没有会话号的按核心 key 接回。
 func (h *Hub) reopen(c *Chat) {
 	s := c.Session
-	s.Harness = c.Harness()
+	if c.Conv != nil {
+		if ch := c.Conv.State().Harness; ch != "" {
+			s.Harness = sessionproto.NormalizeHarness(ch)
+		}
+	}
+	if s.ID == "" || s.Harness != "" {
+		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	}
 	convID := c.convID
 	key := c.key
 	var u *Unattended

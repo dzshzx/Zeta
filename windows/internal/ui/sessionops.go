@@ -145,7 +145,7 @@ func (a *App) visible() []hostlink.Session {
 	return slices.Concat(g.Pinned, g.Today, g.Earlier, g.Chats)
 }
 
-// chosen 是选中的会话，照侧栏所选的排序（hub.Ordered，置顶的不提前；开着的会话不在列着的设备上时排在最后）；已经不在的不算。侧栏每帧算一次，传给要用的地方。
+// chosen 是选中的会话，照侧栏所选的排序（正在搜索时从搜索结果里取，含最新 100 个之外的命中；否则从 Ordered 里取，置顶的不提前；开着的会话不在列着的设备上时排在最后）；已经不在的不算。侧栏每帧算一次，传给要用的地方。
 func (a *App) chosen() []hostlink.Session {
 	var out []hostlink.Session
 	seen := map[string]bool{}
@@ -156,7 +156,11 @@ func (a *App) chosen() []hostlink.Session {
 		}
 	}
 	current := a.currentSession()
-	for _, s := range a.hub.Ordered(a.now(), current) {
+	list := a.hub.Ordered(a.now(), current)
+	if a.hub.Searching() {
+		list = a.hub.Results(current, a.now())
+	}
+	for _, s := range list {
 		pick(s)
 	}
 	pick(current) // 不在列着的设备上时 Ordered 里没有它

@@ -232,7 +232,10 @@ fun SessionPane(
     if (groups.archived.isEmpty()) showArchived = false
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
-    val chosen = remember(all, selected) { all.filter { it.id in selected } }
+    val chosen =
+        remember(all, results, searching, selected) {
+            chosenSessions(all, results, searching, selected)
+        }
 
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
     val listState = rememberLazyListState()

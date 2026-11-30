@@ -14,7 +14,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -549,14 +548,9 @@ func init() {
 	})
 }
 
-// session 找列着的会话。
+// session 从列表、搜索额外命中和当前打开的对话里按设备和会话号找会话。
 func (c *Core) session(backend, id string) (hostlink.Session, bool) {
-	list := c.hub.Sessions()
-	i := slices.IndexFunc(list, func(s hostlink.Session) bool { return s.Backend == backend && s.ID == id })
-	if i < 0 {
-		return hostlink.Session{}, false
-	}
-	return list[i], true
+	return c.hub.Session(backend, id)
 }
 
 // Probed 是探测的结果：凭据 token 交给 add 加上这台，别的给人看。

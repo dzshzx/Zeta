@@ -133,10 +133,10 @@ func inProgress(a hostlink.Activity) bool {
 	return a.State == "waiting" || a.State == "answering" || a.State == "background" || a.Tasks > 0
 }
 
-// listed 是会话列表里设备 backend 上的会话 id；列表里还没有（新会话那边还没推来，或在最近 100 个之外）时只有设备和会话号。
+// listed 是会话列表或搜索额外命中里设备 backend 上的会话 id；还没有（新会话那边还没推来，或未搜到）时只有设备和会话号。
 func (h *Hub) listed(backend, id string) hostlink.Session {
-	if i := slices.IndexFunc(h.sessions, func(x hostlink.Session) bool { return x.Backend == backend && x.ID == id }); i >= 0 {
-		return h.sessions[i]
+	if s, ok := h.Session(backend, id); ok {
+		return s
 	}
 	return hostlink.Session{Backend: backend, ID: id}
 }

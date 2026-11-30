@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -115,7 +116,11 @@ func (d *Devices) search(l *ChatLink, name any, query string) (json.RawMessage, 
 	matched := 0
 	for _, session := range slices.Sorted(maps.Keys(hits)) {
 		if strings.Contains(strings.ToLower(hits[session]), strings.ToLower(query)) {
-			l.PushMatch(name, session, hits[session])
+			var item *hostlink.Session
+			if it, ok := d.SearchItems[host][session]; ok {
+				item = &it
+			}
+			l.PushMatchItem(name, session, hits[session], item)
 			matched++
 		}
 	}
@@ -124,7 +129,19 @@ func (d *Devices) search(l *ChatLink, name any, query string) (json.RawMessage, 
 
 // PushMatch 推一行名叫 search 的搜索的命中（sessions.match）。
 func (l *ChatLink) PushMatch(search any, session, snippet string) {
-	line, _ := json.Marshal(map[string]any{"type": "sessions.match", "search": search, "id": session, "role": "user", "snippet": snippet})
+	l.PushMatchItem(search, session, snippet, nil)
+}
+
+// PushMatchItem 推一行名叫 search 的搜索的命中（sessions.match），可选带上会话列表项 item。
+func (l *ChatLink) PushMatchItem(search any, session, snippet string, item *hostlink.Session) {
+	m := map[string]any{"type": "sessions.match", "search": search, "id": session, "role": "user", "snippet": snippet}
+	if item != nil {
+		m["item"] = struct {
+			hostlink.Session
+			Live bool `json:"live"`
+		}{Session: *item, Live: !item.Ended}
+	}
+	line, _ := json.Marshal(m)
 	l.Push(string(line))
 }
 

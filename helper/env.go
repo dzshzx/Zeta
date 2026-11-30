@@ -32,6 +32,7 @@ type env struct {
 	// 一次搜索最多找多久、最多几个命中（search.go）。跟着 env 走：测试给自己的那份换值，不碰别的测试，也不用在搜索还没收工时改回去
 	searchTime  time.Duration
 	searchLimit int
+	summaries   *summaryCache
 }
 
 func newEnv() *env {
@@ -62,6 +63,7 @@ func newEnvAt(home, name string) *env {
 
 		searchTime:  searchTime,
 		searchLimit: searchLimit,
+		summaries:   newSummaryCache(),
 	}
 }
 
