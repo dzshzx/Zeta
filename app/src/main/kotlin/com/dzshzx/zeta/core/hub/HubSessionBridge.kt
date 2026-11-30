@@ -76,7 +76,6 @@ internal data class HubSessionPatch(
     val pinnedKeys: Set<String>? = null,
     val snippets: Map<String, String>? = null,
     val sessionActivities: Map<String, Map<String, SessionActivity>>? = null,
-    val unreadSessions: List<String> = emptyList(),
     val problemUpdated: Boolean = false,
     val problem: String? = null,
     val sideUpdated: Boolean = false,
@@ -519,7 +518,6 @@ internal object HubSessionDecoder {
             pinnedKeys = decoded.pinnedKeys,
             snippets = decoded.snippets,
             sessionActivities = decoded.activities,
-            unreadSessions = (decoded.unread + side.finishedAlerts).distinct(),
             problemUpdated = true,
             problem = problem,
             sideUpdated = true,
@@ -547,8 +545,6 @@ internal object HubSessionDecoder {
             pinnedKeys = decoded?.pinnedKeys,
             snippets = decoded?.snippets,
             sessionActivities = decoded?.activities,
-            unreadSessions =
-                (decoded?.unread.orEmpty() + side?.finishedAlerts.orEmpty()).distinct(),
             problemUpdated = hasProblem,
             problem = problem,
             sideUpdated = hasSide,
@@ -565,7 +561,6 @@ internal object HubSessionDecoder {
         val pinnedKeys: Set<String>,
         val snippets: Map<String, String>,
         val activities: Map<String, Map<String, SessionActivity>>,
-        val unread: List<String>,
     )
 
     private class DecodedSide(
@@ -573,7 +568,6 @@ internal object HubSessionDecoder {
         val searching: Boolean,
         val searchProgress: SessionSearchProgress,
         val backgroundActivities: Map<String, Map<String, SessionActivity>>,
-        val finishedAlerts: List<String>,
         val failed: String?,
     )
 
@@ -582,16 +576,15 @@ internal object HubSessionDecoder {
         val pinnedKeys = LinkedHashSet<String>()
         val snippets = LinkedHashMap<String, String>()
         val activities = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
-        val unread = ArrayList<String>()
         for (element in array.orEmpty()) {
             val obj = element as? JsonObject ?: continue
             val summary = decodeSession(obj) ?: continue
             sessions += summary
             if (summary.pinned) pinnedKeys += summary.pinKey
             obj.str("snippet")?.takeIf { it.isNotEmpty() }?.let { snippets[summary.id] = it }
-            recordSessionActivity(obj, summary, activities, unread)
+            recordSessionActivity(obj, summary, activities)
         }
-        return DecodedSessions(sessions, pinnedKeys, snippets, activities, unread)
+        return DecodedSessions(sessions, pinnedKeys, snippets, activities)
     }
 
     private fun decodeSession(obj: JsonObject): SessionSummary? {
@@ -622,14 +615,8 @@ internal object HubSessionDecoder {
         obj: JsonObject,
         summary: SessionSummary,
         activities: MutableMap<String, MutableMap<String, SessionActivity>>,
-        unread: MutableList<String>,
     ) {
-        val raw = obj.str("activity").orEmpty()
-        if (raw == "unread") {
-            unread += summary.id
-            return
-        }
-        val act = decodeActivity(raw) ?: return
+        val act = decodeActivity(obj.str("activity").orEmpty()) ?: return
         val tasks = obj.int("tasks") ?: 0
         activities.getOrPut(summary.backend) { LinkedHashMap() }[summary.id] =
             SessionActivity(activity = act, tasks = tasks)
@@ -640,9 +627,8 @@ internal object HubSessionDecoder {
         val searching = obj?.flag("searching") == true
         val progress = decodeSearchProgress(obj?.str("search"))
         val background = decodeBackground(obj?.get("background") as? JsonArray)
-        val finished = decodeFinishedAlerts(obj?.get("alerts") as? JsonArray)
         val failed = obj?.str("failed")?.takeIf { it.isNotEmpty() }
-        return DecodedSide(sort, searching, progress, background, finished, failed)
+        return DecodedSide(sort, searching, progress, background, failed)
     }
 
     private fun decodeBackground(array: JsonArray?): Map<String, Map<String, SessionActivity>> {
@@ -659,18 +645,12 @@ internal object HubSessionDecoder {
         return out
     }
 
-    private fun decodeFinishedAlerts(array: JsonArray?): List<String> =
-        array.orEmpty().mapNotNull { element ->
-            val obj = element as? JsonObject ?: return@mapNotNull null
-            if (obj.str("kind") != "finished") return@mapNotNull null
-            obj.str("id")?.takeIf { it.isNotEmpty() }
-        }
-
     internal fun decodeActivity(raw: String): SessionStatus.Activity? =
         when (raw) {
             "waiting" -> SessionStatus.Activity.Waiting
             "answering" -> SessionStatus.Activity.Answering
             "background" -> SessionStatus.Activity.Background
+            "unread" -> SessionStatus.Activity.Unread
             "idle" -> SessionStatus.Activity.Idle
             else -> null
         }

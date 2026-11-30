@@ -1145,32 +1145,14 @@ class ConversationHub(val platform: HubPlatform) {
             harness = defaultHarness(backend),
         )
 
-    /** 不在眼前时答完了一轮、用户还没点开看的会话；只记在内存里，应用进程结束就没了。 */
-    private val unread = mutableStateListOf<String>()
-
-    /** 会话列表里这个会话的状态；只是历史记录的没有。忙闲看主机上的核心报的（[SessionList.activityOf]，别的客户端开的对话也在里面）。 */
-    fun sessionStatus(sessionId: String): SessionStatus? {
-        val core = sessionList.activityOf(sessionId)
-        return SessionStatus.of(
-            waiting = core?.activity == SessionStatus.Activity.Waiting,
-            busy = core?.activity == SessionStatus.Activity.Answering,
-            tasks = core?.tasks ?: 0,
-            unread = sessionId in unread,
-            alive = core?.activity != null,
-        )
-    }
-
-    /** 这个会话的对话还在进行：在跑、等确认，或者后台任务没做完（主机上的核心报的）。批量删除跳过这些。 */
-    fun isActive(sessionId: String): Boolean =
-        sessionList.activityOf(sessionId)?.activity.let {
-            it != null && it != SessionStatus.Activity.Idle
+    /** 会话列表里这个会话的状态；只是历史记录的没有。忙闲与新回答标记均由中枢推送（[SessionList.activityOf]）。 */
+    fun sessionStatus(sessionId: String): SessionStatus? =
+        sessionList.activityOf(sessionId)?.let { core ->
+            core.activity?.let { SessionStatus(it, core.tasks) }
         }
 
-    /** 主机上的核心说这几个会话各结束了一轮（可能是别的客户端开的）：不在眼前的记成有新回答。在主线程上调用。 */
-    fun onTurnsEnded(sessions: List<String>) {
-        for (session in sessions) if (session != current.sessionId && session !in unread)
-            unread += session
-    }
+    /** 这个会话的对话还在进行：在跑、等确认，或者后台任务没做完（中枢推送）。未读与闲置均不算进行中，批量删除跳过这些。 */
+    fun isActive(sessionId: String): Boolean = sessionList.activityOf(sessionId)?.active == true
 
     /**
      * 环境检查完、就绪了（[EnvController.checkSetup]）：侧栏正看着要靠 Debian 的主机的话读会话列表和 Claude Code 的默认值。 直连的主机由
@@ -1586,7 +1568,6 @@ class ConversationHub(val platform: HubPlatform) {
     fun closeSessions(ids: Set<String>) {
         if (current.sessionId in ids) replaceCurrent(blank(), end = true)
         parked.filter { it.openKey in ids }.forEach(::closeParked)
-        unread.removeAll(ids)
         platform.prunePhones(ids)
     }
 
@@ -1609,7 +1590,6 @@ class ConversationHub(val platform: HubPlatform) {
             park(leaving)
         }
         parked.remove(next)
-        next.sessionId?.let(unread::remove)
         current = next
         platform.prunePhones()
     }
@@ -1622,7 +1602,6 @@ class ConversationHub(val platform: HubPlatform) {
     fun sessionChanged(conversation: Conversation, from: String, to: String) {
         conversation.phoneSession?.let { platform.rekeyPhone(it, from, to) }
         drafts.rekey(conversation, from, to)
-        if (unread.remove(from)) unread += to
     }
 
     /** 对话的这一轮就要结束（还没清 busy 和手机工具的状态），[text] 是胶囊上停留的那一句（“已完成”）。在主线程上调用。 */
@@ -1639,17 +1618,11 @@ class ConversationHub(val platform: HubPlatform) {
         text: String = Strings.coreTurnDone(),
     ) {
         retireWhenIdle(conversation)
-        if (conversation !== current && !stopped) markUnread(conversation)
         platform.alerts.turnFinished(conversation, stopped, text)
         // 侧栏列的是别的主机的话，这一轮没改到它
         if (conversation.backend !in listedBackends) return
         // 有会话编号的，中枢会推来它的新列表项，不用重读
         if (conversation.sessionId == null) sessionList.refresh()
-    }
-
-    private fun markUnread(conversation: Conversation) {
-        val session = conversation.sessionId ?: return
-        if (session !in unread) unread += session
     }
 
     /** 闲着的对话最后一个后台任务也结束了（这一轮早已结束）。 */

@@ -201,7 +201,6 @@ class SessionList constructor(private val hub: ConversationHub) {
         if (patch.sideUpdated) applyHubSide(patch)
         if (patch.sessions != null) applyHubSessions(patch)
         if (patch.problemUpdated) hubProblem = patch.problem
-        if (patch.unreadSessions.isNotEmpty()) hub.onTurnsEnded(patch.unreadSessions)
         applyHubActivities(patch)
     }
 
@@ -233,8 +232,15 @@ class SessionList constructor(private val hub: ConversationHub) {
         if (patch.sessionActivities == null && patch.backgroundActivities == null) return
         patch.sessionActivities?.let { incoming ->
             hubSessionActivities =
-                if (searching && !patch.full) mergeActivities(hubSessionActivities, incoming)
-                else incoming
+                if (searching && !patch.full) {
+                    replaceTouchedActivities(
+                        hubSessionActivities,
+                        patch.sessions.orEmpty(),
+                        incoming,
+                    )
+                } else {
+                    incoming
+                }
         }
         patch.backgroundActivities?.let { hubBackgroundActivities = it }
         val combined =
@@ -244,6 +250,26 @@ class SessionList constructor(private val hub: ConversationHub) {
         for ((backend, map) in combined) {
             hub.openRunning(backend, map)
         }
+    }
+
+    private fun replaceTouchedActivities(
+        base: Map<String, Map<String, SessionActivity>>,
+        touched: List<SessionSummary>,
+        incoming: Map<String, Map<String, SessionActivity>>,
+    ): Map<String, Map<String, SessionActivity>> {
+        val out = LinkedHashMap<String, MutableMap<String, SessionActivity>>()
+        for ((backend, map) in base) {
+            out[backend] = LinkedHashMap(map)
+        }
+        for (s in touched) {
+            val bucket = out[s.backend] ?: continue
+            bucket.remove(s.id)
+            if (bucket.isEmpty()) out.remove(s.backend)
+        }
+        for ((backend, map) in incoming) {
+            out.getOrPut(backend) { LinkedHashMap() }.putAll(map)
+        }
+        return out
     }
 
     private fun mergeActivities(
@@ -267,22 +293,17 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     private fun activityRank(value: SessionActivity): Int =
         when (value.activity) {
-            SessionStatus.Activity.Waiting -> 4
-            SessionStatus.Activity.Answering -> 3
-            SessionStatus.Activity.Background -> 2
+            SessionStatus.Activity.Waiting -> 5
+            SessionStatus.Activity.Answering -> 4
+            SessionStatus.Activity.Background -> 3
+            SessionStatus.Activity.Unread -> 2
             SessionStatus.Activity.Idle -> 1
             else -> 0
         }
 
     /** 主机 [backend] 推来了各会话的忙闲（供测试或离线状态投射）。在主线程上调用。 */
     fun activityReceived(backend: String, sessions: Map<String, SessionActivity>) {
-        val before = activity[backend].orEmpty()
-        val ended = sessions.mapNotNull { (session, now) ->
-            val was = before[session] ?: return@mapNotNull null
-            session.takeIf { (now.turnEnd ?: 0) > (was.turnEnd ?: 0) }
-        }
         activity = activity + (backend to sessions)
-        if (ended.isNotEmpty()) hub.onTurnsEnded(ended)
         hub.openRunning(backend, sessions)
     }
 

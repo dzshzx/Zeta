@@ -548,7 +548,12 @@ class HubSessionBridgeTest {
                             "activity": "answering", "tasks": 1, "harness": "claude"
                           }
                         ],
-                        "alerts": [],
+                        "alerts": [
+                          {
+                            "backend": "r-1", "id": "s-alert-only", "title": "仅提醒",
+                            "kind": "finished"
+                          }
+                        ],
                         "failed": ""
                       }
                     }
@@ -559,6 +564,7 @@ class HubSessionBridgeTest {
 
         hub.sessionList.applyHubPatch(HubSessionDecoder.decodeSnapshot(snapshotJson))
 
+        assertEquals(SessionStatus.Activity.Unread, HubSessionDecoder.decodeActivity("unread"))
         assertEquals(SessionSort.Created, hub.sessionList.sort)
         assertEquals(setOf("r-1/s-wait"), hub.sessionList.pinnedKeys)
         assertEquals(
@@ -568,6 +574,8 @@ class HubSessionBridgeTest {
         assertTrue(hub.isActive("s-wait"))
         assertEquals(SessionStatus(SessionStatus.Activity.Unread), hub.sessionStatus("s-unread"))
         assertFalse("未读但已闲置的会话不应阻塞删除", hub.isActive("s-unread"))
+        assertNull("未读但已闲置的会话不应被 openRunning 接回", hub.findConversation("s-unread"))
+        assertNull("side.alerts 不再单独制造本地未读状态", hub.sessionStatus("s-alert-only"))
         assertEquals(
             SessionStatus(SessionStatus.Activity.Answering, tasks = 1),
             hub.sessionStatus("s-bg"),
@@ -575,6 +583,105 @@ class HubSessionBridgeTest {
         // 验证 openRunning 自动接回了进行中的会话
         assertNotNull("s-wait 应由 openRunning 接回后台对话", hub.findConversation("s-wait"))
         assertNotNull("side.background 里的 s-bg 也应由 openRunning 接回", hub.findConversation("s-bg"))
+
+        // 后续增量将 unread 改为 idle 或 "" 时，状态应立即更新/清除
+        val deltaToIdle =
+            Json.parseToJsonElement(
+                    """
+                    {
+                      "sessions": [
+                        {
+                          "backend": "r-1", "id": "s-unread", "harness": "agy",
+                          "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
+                          "file": "/home/me/s-unread.jsonl", "updated": 800,
+                          "pinned": false, "external": true, "ended": false, "archived": false,
+                          "activity": "idle", "tasks": 0, "snippet": "", "draft": ""
+                        }
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                )
+                .jsonObject
+        hub.sessionList.applyHubPatch(
+            HubSessionDecoder.decodeDelta(
+                HubDelta(seq = 8, baseSeq = 7, full = false, state = null, raw = deltaToIdle),
+            ),
+        )
+        assertEquals(SessionStatus(SessionStatus.Activity.Idle), hub.sessionStatus("s-unread"))
+        assertFalse(hub.isActive("s-unread"))
+
+        val deltaToQuiet =
+            Json.parseToJsonElement(
+                    """
+                    {
+                      "sessions": [
+                        {
+                          "backend": "r-1", "id": "s-unread", "harness": "agy",
+                          "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
+                          "file": "/home/me/s-unread.jsonl", "updated": 800,
+                          "pinned": false, "external": true, "ended": false, "archived": false,
+                          "activity": "", "tasks": 0, "snippet": "", "draft": ""
+                        }
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                )
+                .jsonObject
+        hub.sessionList.applyHubPatch(
+            HubSessionDecoder.decodeDelta(
+                HubDelta(seq = 9, baseSeq = 8, full = false, state = null, raw = deltaToQuiet),
+            ),
+        )
+        assertNull("增量清成空串后应立即清除未读/闲置状态", hub.sessionStatus("s-unread"))
+        assertFalse(hub.isActive("s-unread"))
+
+        // 搜索状态下，增量清除命中的未读会话也应立即生效，同时保留未命中的会话状态
+        val searchingWithUnread =
+            Json.parseToJsonElement(
+                    """
+                    {
+                      "side": {
+                        "sort": "created",
+                        "searching": true,
+                        "search": "done",
+                        "background": [],
+                        "alerts": [],
+                        "failed": ""
+                      },
+                      "sessions": [
+                        {
+                          "backend": "r-1", "id": "s-unread", "harness": "agy",
+                          "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
+                          "file": "/home/me/s-unread.jsonl", "updated": 800,
+                          "pinned": false, "external": false, "ended": false, "archived": false,
+                          "activity": "unread", "tasks": 0, "snippet": "", "draft": ""
+                        }
+                      ]
+                    }
+                    """
+                        .trimIndent(),
+                )
+                .jsonObject
+        hub.sessionList.applyHubPatch(
+            HubSessionDecoder.decodeDelta(
+                HubDelta(
+                    seq = 10,
+                    baseSeq = 9,
+                    full = false,
+                    state = null,
+                    raw = searchingWithUnread,
+                ),
+            ),
+        )
+        assertEquals(SessionStatus(SessionStatus.Activity.Unread), hub.sessionStatus("s-unread"))
+        hub.sessionList.applyHubPatch(
+            HubSessionDecoder.decodeDelta(
+                HubDelta(seq = 11, baseSeq = 10, full = false, state = null, raw = deltaToQuiet),
+            ),
+        )
+        assertNull("搜索结果里增量清除未读也应立即生效", hub.sessionStatus("s-unread"))
 
         // 验证 endSessions 批量走单次 end RPC
         val list =

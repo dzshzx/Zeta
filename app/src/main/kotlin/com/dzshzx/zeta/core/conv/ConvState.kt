@@ -539,17 +539,15 @@ private fun subagentMetaOf(o: JsonObject): SubagentMeta =
         background = o.bool("background"),
     )
 
-/**
- * conv.activity 里一个会话的忙闲（helper/conv/activity.go 的 Activity）。[activity] 为 null 是进程没了；[turnEnd]
- * 是最后一轮结束的时刻 （Unix 毫秒），这个核心里还没结束过一轮时为 null。「有新回答没看」由调用方拿 [turnEnd] 算，这里不判断。
- */
+/** 中枢推送的一个会话的忙闲状态（`hub/sessionrow.go` 的 `Activity` 与 `Tasks`）。[activity] 为 null 是进程不在且无新回答。 */
 @Immutable
 data class SessionActivity(
     val activity: SessionStatus.Activity?,
     val tasks: Int = 0,
-    val turnEnd: Long? = null,
 ) {
-    /** 对话在进行：在回答、等确认，或还有后台任务在跑。 */
+    /**
+     * 对话在进行：在回答、等确认，或还有后台任务在跑（不含 [SessionStatus.Activity.Unread] 与 [SessionStatus.Activity.Idle]）。
+     */
     val active: Boolean
         get() =
             activity == SessionStatus.Activity.Answering ||
@@ -557,26 +555,6 @@ data class SessionActivity(
                 activity == SessionStatus.Activity.Background ||
                 tasks > 0
 }
-
-/** conv.activity 的 sessions：会话号 → 忙闲。认不出的 activity 当作没有。 */
-internal fun sessionActivitiesOf(o: JsonObject): Map<String, SessionActivity> =
-    o.obj("sessions")
-        .orEmpty()
-        .mapNotNull { (session, value) ->
-            (value as? JsonObject)?.let { a ->
-                session to
-                    SessionActivity(
-                        activity =
-                            SessionStatus.Activity.entries.firstOrNull {
-                                it != SessionStatus.Activity.Unread &&
-                                    it.name.lowercase() == a.str("activity")
-                            },
-                        tasks = a.int("tasks") ?: 0,
-                        turnEnd = a.long("turn_end")?.takeIf { it > 0 },
-                    )
-            }
-        }
-        .toMap()
 
 /** conv.code_changes 的 result（helper/conv/rewind.go 的 CodeChanges）。 */
 internal fun codeChangesOf(o: JsonObject): CodeRewind.Changes =
