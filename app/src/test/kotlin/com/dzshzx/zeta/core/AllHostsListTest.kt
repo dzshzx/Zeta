@@ -3,10 +3,8 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.ui.pane.combinedOutcome
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,13 +107,5 @@ class AllHostsListTest {
         val hub = Fixtures.readyHub(app)
         hub.selectAllHosts()
         assertFalse(hub.allHosts)
-    }
-
-    @Test
-    fun searchOutcomesCombine() {
-        assertNull(combinedOutcome(listOf(null, null)))
-        assertEquals(true, combinedOutcome(listOf(true, true)))
-        assertEquals(false, combinedOutcome(listOf(true, false)))
-        assertEquals(false, combinedOutcome(listOf(true, null)))
     }
 }

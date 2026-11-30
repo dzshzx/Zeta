@@ -28,7 +28,6 @@ import java.util.UUID
 import kotlin.concurrent.thread
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.JsonObject
 
 /** 撤回放回输入框的一条消息：文字、图片附件、主机上的文件路径。 */
 class QueuedMessage(
@@ -323,8 +322,8 @@ class Conversation(
         get() = !released && state.process
 
     /**
-     * 正跑着这个对话的后台运行（定时任务、通知触发）：[sendUnattended] 挂上，ScheduleRunner 跑完摘掉；平常为 null。 挂着时完成和确认提醒由
-     * ScheduleRunner 发（带任务名），TurnAlerts 只看这个标记。手机工具上同步挂一份（[PhoneSession.unattended]）。在主线程上读写。
+     * 正跑着这个对话的后台运行（定时任务、通知触发）：ScheduleRunner 发起后台发送前挂上，跑完摘掉；平常为 null。 挂着时完成和确认提醒由 ScheduleRunner
+     * 发（带任务名），TurnAlerts 只看这个标记。手机工具上同步挂一份（[PhoneSession.unattended]）。在主线程上读写。
      */
     var unattended: Unattended? = null
         set(value) {
@@ -379,7 +378,7 @@ class Conversation(
     }
 
     private fun markReleased(): Boolean {
-        if (released || (!everOpened && !opening && hubBridge == null)) return false
+        if (released || (!everOpened && !opening && !blankOpening && !sending)) return false
         released = true
         subagents = emptyMap()
         swarmBoard = null
@@ -411,29 +410,6 @@ class Conversation(
         text: String,
         attachments: List<Attachment> = emptyList(),
         files: List<String> = emptyList(),
-    ) = submit(text, attachments, files, mode = null, rules = null)
-
-    /**
-     * 后台运行 [run] 发指令：对话挂上它（[unattended]），这一条按 [mode]、[allowAll] 和叠加的 [rules] 跑（核心管模式、开关和规则什么时候换回来）。
-     */
-    fun sendUnattended(
-        text: String,
-        mode: String,
-        rules: JsonObject,
-        run: Unattended,
-        allowAll: Boolean = false,
-    ) {
-        unattended = run
-        submit(text, emptyList(), emptyList(), mode, rules, allowAll)
-    }
-
-    private fun submit(
-        text: String,
-        attachments: List<Attachment>,
-        files: List<String>,
-        mode: String?,
-        rules: JsonObject?,
-        allowAll: Boolean = false,
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
         localNotices = emptyList()
@@ -453,8 +429,8 @@ class Conversation(
             text = text,
             images = images,
             files = files,
-            mode = mode,
-            rules = rules,
+            mode = null,
+            rules = null,
             onFailed = { reason ->
                 sending = false
                 putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))
@@ -462,7 +438,6 @@ class Conversation(
                 hub.onActivityChanged()
             },
             onDone = { sending = false },
-            allowAll = allowAll,
         )
     }
 

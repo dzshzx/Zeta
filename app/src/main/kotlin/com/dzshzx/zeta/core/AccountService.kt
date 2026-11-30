@@ -17,10 +17,6 @@ class AccountService(
     internal val bridge: AccountsHubBridge?
         get() = hub.accountsBridge
 
-    /** 当前是否由 Go `zeta-hub` 中枢驱动账号读写。 */
-    val hubDriven: Boolean
-        get() = bridge != null
-
     /** 这台设备的模型来源、清单和新对话默认。 */
     var config = ClaudeConfigCore.of(hub, backend, harness)
 

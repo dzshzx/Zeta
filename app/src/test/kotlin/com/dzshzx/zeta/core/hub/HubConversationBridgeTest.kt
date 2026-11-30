@@ -260,7 +260,7 @@ class HubConversationBridgeTest {
                     app = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val wrappedPlatform =
@@ -355,7 +355,7 @@ class HubConversationBridgeTest {
                 ),
             )
         val hub = env.hub
-        assertTrue(hub.conversationHubDriven)
+        assertNotNull(hub.conversationBridge)
 
         // 1. 开对话发一轮并收到回答，且 turnEnding 早于 turnFinished（ending 时 busy==true，finished 时 busy==false）
         hub.startNew()
@@ -844,7 +844,7 @@ class HubConversationBridgeTest {
                     app = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         val wrappedPlatform =

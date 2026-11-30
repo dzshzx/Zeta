@@ -112,8 +112,8 @@ class HubSessionBridgeTest {
                     app = app,
                     keyFactory = { key },
                     keyStore = MemorySshKeyStore(),
-                    // 指向不存在的路径，由测试用例显式挂载受控桥接
-                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                    // 跳过自动挂桥，由测试用例显式挂载受控桥接
+                    attachHubBridges = false,
                 )
                 .also(platforms::add)
         return ConversationHub(platform)
@@ -211,7 +211,7 @@ class HubSessionBridgeTest {
         val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
         hub.sessionList.attachHubBridge(bridge)
         hub.attachDeviceBridge(bridge)
-        assertTrue(hub.sessionList.hubDriven)
+        assertNotNull(hub.sessionList.bridge)
 
         // 1. 首次刷新：拉到 host1 的两条会话并投影全部远程设备
         hub.sessionList.refresh()
@@ -455,7 +455,7 @@ class HubSessionBridgeTest {
     }
 
     @Test
-    fun activityProjectionDrivesSessionStatusUnreadAndOpenRunningAndEndBatch() {
+    fun activityProjectionDrivesSessionStatusUnreadAndEndBatch() {
         val hub = newOfflineHub()
         val recorded = mutableListOf<String>()
         val fakeBridge =
@@ -574,15 +574,11 @@ class HubSessionBridgeTest {
         assertTrue(hub.isActive("s-wait"))
         assertEquals(SessionStatus(SessionStatus.Activity.Unread), hub.sessionStatus("s-unread"))
         assertFalse("未读但已闲置的会话不应阻塞删除", hub.isActive("s-unread"))
-        assertNull("未读但已闲置的会话不应被 openRunning 接回", hub.findConversation("s-unread"))
         assertNull("side.alerts 不再单独制造本地未读状态", hub.sessionStatus("s-alert-only"))
         assertEquals(
             SessionStatus(SessionStatus.Activity.Answering, tasks = 1),
             hub.sessionStatus("s-bg"),
         )
-        // 验证 openRunning 自动接回了进行中的会话
-        assertNotNull("s-wait 应由 openRunning 接回后台对话", hub.findConversation("s-wait"))
-        assertNotNull("side.background 里的 s-bg 也应由 openRunning 接回", hub.findConversation("s-bg"))
 
         // 后续增量将 unread 改为 idle 或 "" 时，状态应立即更新/清除
         val deltaToIdle =

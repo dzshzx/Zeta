@@ -7,7 +7,6 @@ import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.hub.HubSessionPatch
 import com.dzshzx.zeta.core.hub.SessionHubBridge
 import com.dzshzx.zeta.core.hub.SessionRef
-import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -29,13 +28,9 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     /** Go 共用中枢 `zeta-hub` 会话列表桥接。 */
     @Volatile private var hubBridge: SessionHubBridge? = null
-    private var hubDrivenState by mutableStateOf(false)
 
     internal val bridge: SessionHubBridge?
         get() = hubBridge
-
-    val hubDriven: Boolean
-        get() = hubDrivenState
 
     /** Go 共用中枢投射的搜索状态、搜索结果列表与内容命中片段。 */
     var searching by mutableStateOf(false)
@@ -50,7 +45,10 @@ class SessionList constructor(private val hub: ConversationHub) {
     var searchSnippets by mutableStateOf<Map<String, String>>(emptyMap())
         private set
 
-    private var hubProblem by mutableStateOf<String?>(null)
+    /** 没读成的原因，都读成了是 null；列着几台主机时每条前面注明是哪台（由中枢拼好）。可观察。 */
+    var problem by mutableStateOf<String?>(null)
+        private set
+
     private var hubPinnedKeys by mutableStateOf<Set<String>>(emptySet())
     private var hubSort by mutableStateOf(SessionSort.Replied)
     private var hubSessionActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
@@ -72,14 +70,12 @@ class SessionList constructor(private val hub: ConversationHub) {
         if (hubBridge === bridge) return
         hubBridge?.close()
         hubBridge = bridge
-        hubDrivenState = true
     }
 
     /** 卸下当前 Go 共用中枢桥接（供测试或关闭时清理）。 */
     fun detachHubBridge() {
         hubBridge?.close()
         hubBridge = null
-        hubDrivenState = false
     }
 
     /** 各台主机的核心报的会话忙闲（[SessionActivity]）：主机 → 会话号 → 样子。 */
@@ -89,30 +85,11 @@ class SessionList constructor(private val hub: ConversationHub) {
     fun activityOf(sessionId: String): SessionActivity? =
         activity.values.firstNotNullOfOrNull { it[sessionId] }
 
-    /** 各台主机没读成的原因（未接中枢时由测试注入）。 */
-    private var problems by mutableStateOf<Map<String, String>>(emptyMap())
-
-    /** 没读成的原因，都读成了是 null；列着几台主机时每条前面注明是哪台。可观察。 */
-    val problem: String?
-        get() {
-            if (hubDrivenState) return hubProblem
-            val listed = hub.listedBackends
-            val mine = listed.mapNotNull { b -> problems[b]?.let { b to it } }
-            return when {
-                mine.isEmpty() -> null
-                listed.size == 1 -> mine.single().second
-                else ->
-                    mine.joinToString("\n") { (b, why) ->
-                        Strings.coreSessionsHostProblem(hub.backendName(b), why)
-                    }
-            }
-        }
-
     /** 界面退到后台时暂停了刷新（[pause]）：回到前台时刷新（[resume]）。 */
     private var paused = false
 
     /** 通知共用中枢刷新侧栏会话列表。在主线程上调用。 */
-    fun refresh(backends: List<String> = hub.listedBackends) {
+    fun refresh() {
         paused = false
         hubBridge?.refresh()
     }
@@ -120,12 +97,11 @@ class SessionList constructor(private val hub: ConversationHub) {
     /** 切换为只列主机 [backend] 的会话。在主线程上调用。 */
     fun listOnly(backend: String) {
         sessions = sessions.filter { it.backend == backend }
-        problems = problems.filterKeys { it == backend }
         hubBridge?.listOnly(backend)
     }
 
     /** 切换为列出全部主机的会话。在主线程上调用。 */
-    fun listAll(addedBackends: List<String> = hub.backends) {
+    fun listAll() {
         hubBridge?.listAll()
     }
 
@@ -140,18 +116,13 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubSort = next
     }
 
-    /** 置顶或取消置顶 [summary]：乐观更新本地投影，接有中枢桥接时经 `pin` RPC 同步到核心。在主线程上调用。 */
+    /** 置顶或取消置顶 [summary]：乐观更新本地投影并经 `pin` RPC 同步到中枢。在主线程上调用。 */
     fun togglePin(summary: SessionSummary) {
         val nextPinned = summary.pinKey !in hubPinnedKeys
         hubPinnedKeys =
             if (nextPinned) hubPinnedKeys + summary.pinKey else hubPinnedKeys - summary.pinKey
         patchSession(summary.backend, summary.id) { it.copy(pinned = nextPinned) }
         hubBridge?.togglePin(summary.backend, summary.id)
-    }
-
-    /** 仅更新本端置顶投影（用于离线清理失效远期置顶、备份导入回显或单测准备）。 */
-    internal fun dropPinnedKeys(keys: Set<String>) {
-        if (keys.isNotEmpty()) hubPinnedKeys = hubPinnedKeys - keys
     }
 
     internal fun replacePinnedKeys(keys: Set<String>) {
@@ -200,7 +171,7 @@ class SessionList constructor(private val hub: ConversationHub) {
     internal fun applyHubPatch(patch: HubSessionPatch) {
         if (patch.sideUpdated) applyHubSide(patch)
         if (patch.sessions != null) applyHubSessions(patch)
-        if (patch.problemUpdated) hubProblem = patch.problem
+        if (patch.problemUpdated) problem = patch.problem
         applyHubActivities(patch)
     }
 
@@ -247,9 +218,6 @@ class SessionList constructor(private val hub: ConversationHub) {
             if (hubBackgroundActivities.isEmpty()) hubSessionActivities
             else mergeActivities(hubSessionActivities, hubBackgroundActivities)
         activity = combined
-        for ((backend, map) in combined) {
-            hub.openRunning(backend, map)
-        }
     }
 
     private fun replaceTouchedActivities(
@@ -304,7 +272,6 @@ class SessionList constructor(private val hub: ConversationHub) {
     /** 主机 [backend] 推来了各会话的忙闲（供测试或离线状态投射）。在主线程上调用。 */
     fun activityReceived(backend: String, sessions: Map<String, SessionActivity>) {
         activity = activity + (backend to sessions)
-        hub.openRunning(backend, sessions)
     }
 
     /** 界面退到后台：标记暂停。在主线程上调用。 */
@@ -429,16 +396,10 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubBridge?.end(listOf(SessionRef(backend, sessionId)))
     }
 
-    /** 结束 [backend] 上本包占着会话 [sessionId] 的进程。 */
-    fun end(sessionId: String, backend: String) {
-        hubBridge?.end(listOf(SessionRef(backend, sessionId)))
-    }
-
     /** 换了环境或主机：原来的会话都不再列出。 */
     fun clear() {
         sessions = emptyList()
-        problems = emptyMap()
-        hubProblem = null
+        problem = null
         hubPinnedKeys = emptySet()
         hubSessionActivities = emptyMap()
         hubBackgroundActivities = emptyMap()

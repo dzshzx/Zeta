@@ -1,12 +1,18 @@
 package com.dzshzx.zeta.core.hub
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.DraftRecord
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Uploads
+import com.dzshzx.zeta.i18n.Strings
 import java.io.InputStream
 import java.util.Base64
+import java.util.UUID
 
 /** 测试专用的轻量内存草稿库，可跨多个 [ComposerDrafts] 实例共享以模拟中枢持久化与冷启动恢复。 */
 internal class FakeDraftStore(
@@ -81,15 +87,19 @@ internal class FakeDraftStore(
     }
 }
 
-/** 轻量内存 [ComposerHubBridge]，同步回推 [ComposerDrafts]，供不拉起真实 `zeta-hub` 的单测与截图测试使用。 */
+/** 轻量内存 [ComposerHubBridge]，同步回推 [ComposerDrafts] 与常用指令状态，供不拉起真实 `zeta-hub` 的单测与截图测试使用。 */
 internal class FakeComposerBridge(
     private val drafts: ComposerDrafts,
     val store: FakeDraftStore = FakeDraftStore(),
+    initialPrompts: List<SavedPrompt> = emptyList(),
     private val checkPathsHandler: (String, List<String>) -> List<PathKind> = { _, paths ->
         List(paths.size) { PathKind.Unknown }
     },
 ) : ComposerHubBridge {
-    override val observedPrompts: List<SavedPrompt> = emptyList()
+    private var promptsState by mutableStateOf(initialPrompts)
+
+    override val observedPrompts: List<SavedPrompt>
+        get() = promptsState
 
     override fun syncDrafts() {
         drafts.applyHubDrafts(store.stored(), store.previews())
@@ -114,19 +124,37 @@ internal class FakeComposerBridge(
 
     override fun flushDrafts(timeoutMs: Long) = Unit
 
-    override fun loadPrompts(): List<SavedPrompt> = emptyList()
+    override fun loadPrompts(): List<SavedPrompt> = promptsState
 
     override fun addPrompt(name: String, text: String, dedupe: Boolean): Result<List<SavedPrompt>> =
-        Result.success(emptyList())
+        runCatching {
+            if (dedupe && SavedPrompts.findSame(promptsState, text) != null) {
+                error(Strings.corePromptEmpty())
+            }
+            promptsState = SavedPrompts.add(promptsState, UUID.randomUUID().toString(), name, text)
+            promptsState
+        }
 
     override fun updatePrompt(id: String, name: String, text: String): Result<List<SavedPrompt>> =
-        Result.success(emptyList())
+        runCatching {
+            promptsState = SavedPrompts.update(promptsState, id, name, text)
+            promptsState
+        }
 
-    override fun removePrompt(id: String): List<SavedPrompt> = emptyList()
+    override fun removePrompt(id: String): List<SavedPrompt> {
+        promptsState = SavedPrompts.remove(promptsState, id)
+        return promptsState
+    }
 
-    override fun movePrompt(id: String, delta: Int): List<SavedPrompt> = emptyList()
+    override fun movePrompt(id: String, delta: Int): List<SavedPrompt> {
+        promptsState = SavedPrompts.move(promptsState, id, delta)
+        return promptsState
+    }
 
-    override fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt> = list
+    override fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt> {
+        promptsState = list
+        return promptsState
+    }
 
     override fun uploadFile(
         backend: String,

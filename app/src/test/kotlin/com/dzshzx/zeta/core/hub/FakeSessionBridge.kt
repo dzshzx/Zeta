@@ -1,0 +1,142 @@
+package com.dzshzx.zeta.core.hub
+
+import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.SessionList
+import com.dzshzx.zeta.core.SessionSearchProgress
+import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.SessionSummary
+
+/** 轻量内存 [SessionHubBridge]，同步回推搜索结果，供不拉起真实 `zeta-hub` 的单测与截图测试使用。 */
+internal class FakeSessionBridge(
+    private val sessionList: SessionList,
+    private val source: () -> List<SessionSummary> = { sessionList.sessions },
+) : SessionHubBridge {
+    override fun refresh() = Unit
+
+    override fun listOnly(backend: String) = Unit
+
+    override fun listAll() = Unit
+
+    override fun setSort(sort: SessionSort) = Unit
+
+    override fun setSortSync(sort: SessionSort): Boolean = true
+
+    override fun togglePin(backend: String, id: String) = Unit
+
+    override fun listPins(): Set<String> = sessionList.pinnedKeys
+
+    override fun importPins(pins: Collection<String>): Boolean {
+        sessionList.replacePinnedKeys(pins.toSet())
+        return true
+    }
+
+    override fun rename(backend: String, id: String, title: String) = Unit
+
+    override fun archive(sessions: List<SessionRef>, archived: Boolean) = Unit
+
+    override fun delete(sessions: List<SessionRef>) = Unit
+
+    override fun end(sessions: List<SessionRef>) = Unit
+
+    override fun search(query: String) {
+        val needle = query.trim()
+        val matched =
+            source().filter {
+                it.title.contains(needle, ignoreCase = true) ||
+                    it.shownPreview.contains(needle, ignoreCase = true)
+            }
+        val pins = sessionList.pinnedKeys
+        sessionList.applyHubPatch(
+            HubSessionPatch(
+                full = false,
+                sideUpdated = true,
+                searching = true,
+                searchProgress = SessionSearchProgress.Done,
+                sessions = matched,
+                pinnedKeys = matched.filter { it.pinKey in pins }.mapTo(HashSet()) { it.pinKey },
+                snippets = emptyMap(),
+            ),
+        )
+    }
+
+    override fun clearSearch() {
+        sessionList.applyHubPatch(
+            HubSessionPatch(
+                full = false,
+                sideUpdated = true,
+                searching = false,
+                searchProgress = SessionSearchProgress.Idle,
+            ),
+        )
+    }
+
+    override fun close() = Unit
+}
+
+/** 轻量内存 [DeviceHubBridge]，供不拉起真实 `zeta-hub` 的单测使用。 */
+internal open class FakeDeviceBridge : DeviceHubBridge {
+    override fun addProbed(token: String): Result<RemoteHost> =
+        Result.failure(UnsupportedOperationException("addProbed not stubbed"))
+
+    override fun addDirect(
+        target: String,
+        via: RemoteHost.Via,
+        home: String,
+        hostname: String?,
+        hostKey: String?,
+        key: String?,
+        claude: String,
+        agy: String,
+        system: String,
+    ): Result<RemoteHost> =
+        Result.success(
+            RemoteHost(
+                id = Backends.newId(),
+                customName = null,
+                target = target,
+                home = home,
+                defaultCwd = home,
+                via = via,
+                hostKey = hostKey,
+                hostname = hostname,
+                key = key.takeIf { via == RemoteHost.Via.Direct },
+            ),
+        )
+
+    override fun removeDevice(id: String) = Unit
+
+    override fun setConnected(id: String, connected: Boolean, onDone: (() -> Unit)?) {
+        onDone?.invoke()
+    }
+
+    override fun renameDevice(id: String, name: String) = Unit
+
+    override fun setDeviceCwd(id: String, path: String) = Unit
+
+    override fun setDeviceCwdSync(id: String, path: String): Boolean = true
+
+    override fun selectBackend(backend: String) = Unit
+
+    override fun setDeviceVia(
+        id: String,
+        via: RemoteHost.Via,
+        target: String,
+        hostKey: String?,
+        key: String?,
+    ): Result<Unit> = Result.success(Unit)
+
+    override fun trustHostKey(id: String, hostKey: String) = Unit
+
+    override fun setDeviceKey(id: String, key: String?) = Unit
+
+    override fun clearDeviceKey(keyId: String) = Unit
+
+    override fun checkDevice(id: String): DeviceCheckResult = DeviceCheckResult.Ok(summary = "")
+
+    override fun configHosts(): Result<List<String>> = Result.success(emptyList())
+
+    override fun ensureSynced(): Boolean = true
+
+    override fun close() = Unit
+}

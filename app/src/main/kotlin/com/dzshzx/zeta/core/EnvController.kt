@@ -153,7 +153,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         keptCwd = null
         resetLocalCwd?.let { cwd ->
             resetLocalCwd = null
-            if (hub.deviceBridge != null) hub.setDefaultCwd(Backends.LOCAL, cwd)
+            hub.setDefaultCwd(Backends.LOCAL, cwd)
         }
         if (own.agy && !own.claude) {
             hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)

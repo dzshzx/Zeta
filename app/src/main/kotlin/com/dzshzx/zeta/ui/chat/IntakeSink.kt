@@ -13,11 +13,10 @@ import com.dzshzx.zeta.core.FileLimits
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeParser
-import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.QueuedMessage
-import com.dzshzx.zeta.core.Uploads
 import com.dzshzx.zeta.core.dropIntake
+import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.intakeTarget
 import com.dzshzx.zeta.core.placeIntake
 import com.dzshzx.zeta.i18n.Strings
@@ -131,20 +130,17 @@ class IntakeSink(
             report(FileLimits.tooLargeReason(name, size), tooLarge = true)
             return
         }
-        val bridge = hub.composerBridge
-        val shell =
-            if (bridge != null) null
-            else
-                hub.shell(backend)
-                    ?: run {
-                        report(
-                            Strings.composerNotCopied(
-                                name,
-                                hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
-                            ),
-                        )
-                        return
-                    }
+        val bridge =
+            hub.composerBridge
+                ?: run {
+                    report(
+                        Strings.composerNotCopied(
+                            name,
+                            hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
+                        ),
+                    )
+                    return
+                }
         val upload =
             FileUpload(
                 UUID.randomUUID().toString(),
@@ -156,30 +152,25 @@ class IntakeSink(
         if (type?.startsWith("image/") == true || AttachedPaths.isImage(name)) {
             launch { upload.inline = withContext(Dispatchers.IO) { file.loadImage() } }
         }
-        launch { copyUpload(bridge, shell, file, name, upload) }
+        launch { copyUpload(bridge, file, name, upload) }
     }
 
     /** 把文件复制进 Linux，结果记在 [upload] 上；复制时才发现太大的，从输入栏拿掉并说明。 */
     private suspend fun copyUpload(
-        bridge: com.dzshzx.zeta.core.hub.ComposerHubBridge?,
-        shell: LinuxShell?,
+        bridge: ComposerHubBridge,
         file: PickedFile,
         name: String,
         upload: FileUpload,
     ) {
         val copied =
             withContext(Dispatchers.IO) {
-                if (bridge != null) {
-                    bridge.uploadFile(backend, name, FileLimits.MAX_BYTES, file::open)
-                } else {
-                    Uploads.copyFrom(shell!!, name, FileLimits.MAX_BYTES, file::open)
-                }
+                bridge.uploadFile(backend, name, FileLimits.MAX_BYTES, file::open)
             }
         when {
             copied.path != null -> {
                 upload.path = copied.path
                 // 复制的时候被移除了：主机上这份没人要了
-                if (upload.removed) discardUpload(bridge, shell, upload)
+                if (upload.removed) discardUpload(bridge, upload)
             }
             copied.tooLarge -> {
                 draft.uploads.remove(upload)
@@ -191,20 +182,17 @@ class IntakeSink(
 
     /** 内存里的一段内容（太长的文字、放不下的截屏）当文件复制进 Linux。 */
     private fun addBytes(name: String, bytes: ByteArray) {
-        val bridge = hub.composerBridge
-        val shell =
-            if (bridge != null) null
-            else
-                hub.shell(backend)
-                    ?: run {
-                        report(
-                            Strings.composerNotCopied(
-                                name,
-                                hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
-                            ),
-                        )
-                        return
-                    }
+        val bridge =
+            hub.composerBridge
+                ?: run {
+                    report(
+                        Strings.composerNotCopied(
+                            name,
+                            hub.unavailable(backend) ?: Strings.composerDeviceUnavailable(),
+                        ),
+                    )
+                    return
+                }
         val upload =
             FileUpload(
                 UUID.randomUUID().toString(),
@@ -213,13 +201,9 @@ class IntakeSink(
             )
         draft.uploads.add(upload)
         scope.launch {
-            val path =
-                withContext(Dispatchers.IO) {
-                    if (bridge != null) bridge.uploadBytes(backend, name, bytes)
-                    else Uploads.copyBytes(shell!!, name, bytes)
-                }
+            val path = withContext(Dispatchers.IO) { bridge.uploadBytes(backend, name, bytes) }
             if (path != null) upload.path = path else upload.failed = true
-            if (upload.removed) discardUpload(bridge, shell, upload)
+            if (upload.removed) discardUpload(bridge, upload)
         }
     }
 
@@ -227,22 +211,14 @@ class IntakeSink(
     fun remove(upload: FileUpload) {
         draft.uploads.remove(upload)
         upload.removed = true
-        val bridge = hub.composerBridge
-        val shell = if (bridge != null) null else hub.shell(backend) ?: return
-        scope.launch { discardUpload(bridge, shell, upload) }
+        val bridge = hub.composerBridge ?: return
+        scope.launch { discardUpload(bridge, upload) }
     }
 
-    private suspend fun discardUpload(
-        bridge: com.dzshzx.zeta.core.hub.ComposerHubBridge?,
-        shell: LinuxShell?,
-        upload: FileUpload,
-    ) {
+    private suspend fun discardUpload(bridge: ComposerHubBridge, upload: FileUpload) {
         val path = upload.path ?: return
         if (!upload.fresh) return
-        withContext(Dispatchers.IO) {
-            if (bridge != null) bridge.removeUpload(backend, path)
-            else if (shell != null) Uploads.discard(shell, upload)
-        }
+        withContext(Dispatchers.IO) { bridge.removeUpload(backend, path) }
     }
 
     private fun screenshotName(): String =

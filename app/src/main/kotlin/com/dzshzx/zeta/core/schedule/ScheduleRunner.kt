@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.get
-import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubUnattendedSpec
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
@@ -34,7 +33,7 @@ import kotlin.concurrent.thread
  * 不切换界面上正显示的对话；跑完记下结果，发一条通知（标题是任务名，内容是回答的开头），点通知打开那个对话。 只在有变化时提醒的，Claude 上报没有变化就不发（见
  * [Schedules.settle]）。 同一项上一次还没跑完就跳过这一次，记一笔。运行记录经 [RunRecords] 写回各自的清单。状态只在主线程上改。
  *
- * 跑的期间对话挂着这次运行（[UnattendedRun]，由 Conversation.sendUnattended 挂上），Claude 的上报、等没等过确认记在它上面。
+ * 跑的期间对话挂着这次运行（[UnattendedRun]，由本类发起后台发送前挂上），Claude 的上报、等没等过确认记在它上面。
  * 这次的权限模式和拦管理定时任务工具的权限规则（[ScheduleTools.unattendedRules]）随指令下发给进程，只管后台运行发的这几条：
  * 用户自己在这个对话里发下一条消息时换回用户的。接着已经开着的进程时不重起，这次的说明附在指令后面一起发。
  */
@@ -230,73 +229,17 @@ object ScheduleRunner {
         fresh: Boolean,
     ) {
         val app = hub.context
+        val bridge =
+            hub.conversationBridge
+                ?: run {
+                    fail(app, records, spec, manual, now, hub.unavailableReason(spec.backend))
+                    return
+                }
         // 接着已经开着的进程：说明进不了系统提示词（起进程时才给），附在指令后面一起发
         val prompt =
             spec.prompt.trim().let {
                 if (conversation.isProcessAlive) it + "\n\n[Zeta] " + spec.hint else it
             }
-        val bridge = hub.conversationBridge
-        if (bridge != null) {
-            launchViaHubBridge(bridge, hub, records, spec, manual, now, conversation, fresh, prompt)
-            return
-        }
-        conversation.preset(model = spec.model, effort = null, hint = spec.hint)
-        DiagLog.info(
-            DiagTopic.Schedule,
-            "开始跑后台任务（${records.kind}）：${spec.name}" +
-                (if (manual) "（手动）" else "") +
-                if (fresh) "，新对话" else "，接着原对话",
-        )
-        val run =
-            Run(
-                hub,
-                records,
-                spec.id,
-                conversation,
-                prompt,
-                now,
-                manual,
-                spec.newSession,
-                fresh,
-                UnattendedRun(spec.onlyOnChange),
-            )
-        runs[run.key] = run
-        val adopt = hub.findConversation(conversation.openKey) == null
-        conversation.sendUnattended(
-            prompt,
-            spec.permissionMode,
-            ScheduleTools.unattendedRules,
-            run.scope,
-            allowAll = conversation.harness == Harnesses.AGY && spec.allowAll,
-        )
-        if (!conversation.busy) {
-            // 没发出去（进程起不来之类），原因在对话里的提示上；这个对话不留在后台
-            finish(run)
-            return
-        }
-        // 发出去了才放进后台（事件是投递到主线程的，在这之后才到）；再报一次活动，前台服务把它算进去
-        if (adopt) {
-            hub.park(conversation)
-            hub.onActivityChanged()
-        }
-        records.update(app, spec.id) {
-            it.copy(lastRun = TaskRun(now, RunOutcome.Running, conversation.sessionId, "", manual))
-        }
-        poll()
-    }
-
-    private fun launchViaHubBridge(
-        bridge: ConversationHubBridge,
-        hub: ConversationHub,
-        records: RunRecords,
-        spec: RunSpec,
-        manual: Boolean,
-        now: Long,
-        conversation: Conversation,
-        fresh: Boolean,
-        prompt: String,
-    ) {
-        val app = hub.context
         DiagLog.info(
             DiagTopic.Schedule,
             "开始跑后台任务（${records.kind}）：${spec.name}" +

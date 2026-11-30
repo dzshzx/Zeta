@@ -15,8 +15,8 @@ import kotlinx.serialization.json.put
 @Immutable data class SavedPrompt(val id: String, val name: String, val text: String)
 
 /**
- * 常用指令（用户存下来的提问）的清单操作，纯函数。存在 SharedPreferences `zeta` 的 [KEY] 里（JSON 数组），读写在 [PromptStore]。
- * 顺序就是用户排的顺序，新加的放最前面。不进 `/` 菜单：那里是 Claude Code 的斜杠命令。
+ * 常用指令（用户存下来的提问）的清单操作，纯函数。由 Go 共用中枢 `zeta-hub` 持久化，备份格式中沿用 [KEY] 键名（JSON 数组）。 顺序就是用户排的顺序，新加的放最前面。不进
+ * `/` 菜单：那里是 Claude Code 的斜杠命令。
  */
 object SavedPrompts {
     const val KEY = "savedPrompts"
@@ -123,10 +123,7 @@ object SavedPrompts {
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 }
 
-/**
- * 常用指令存在哪：有 `zeta-hub` 时走共用中枢 `prompts.*` RPC，否则回退本地设置文件（app 的 core/PromptStore.kt）。见
- * [HubPlatform.prompts]。
- */
+/** 常用指令存取入口：经 Go 共用中枢 `zeta-hub` 的 `prompts.*` RPC 持久化。见 [HubPlatform.prompts]。 */
 interface PromptList {
     /** 界面看的那份（可观察），在主线程上更新。先 [load] 过才有内容。 */
     val observed: List<SavedPrompt>

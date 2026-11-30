@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
+import com.dzshzx.zeta.core.hub.FakeDeviceBridge
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.schedule.ScheduleRecords
@@ -177,7 +178,7 @@ class AgySupportTest {
         assertTrue(probeSummary(both).contains("Claude Code 2.1.330"))
         assertTrue(probeSummary(both).contains("Antigravity 1.5.18"))
 
-        val hub = Fixtures.readyHub(app)
+        val hub = Fixtures.readyHub(app).also { it.attachDeviceBridge(FakeDeviceBridge()) }
         val addedAgy = applyProbedHost(hub, "user@example.com", RemoteHost.Via.Debian, okAgy)
         assertEquals(Harnesses.AGY, hub.defaultHarness(addedAgy.id))
 

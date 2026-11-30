@@ -59,10 +59,9 @@ internal object ScheduleTools : PhoneToolGroup {
     private val MANAGE = setOf(CREATE, LIST, UPDATE, DELETE, RUN)
 
     /**
-     * 后台运行期间加给 Claude Code 的权限规则（apply_flag_settings 的 permissions 一层，见
-     * Conversation.sendUnattended）： 管理定时任务的工具拒绝，模型看不到，硬调 Claude Code 直接答没有这个工具，到不了 Zeta；上报结论的不用问。
-     * 只拦 Zeta 自己的工具，Claude Code 自带的 CronCreate、ScheduleWakeup 不管。UnattendedRulesContractTest
-     * 固定这些行为。
+     * 后台运行期间加给 Claude Code 的权限规则（apply_flag_settings 的 permissions 一层，经 ScheduleRunner 随后台发送下发）：
+     * 管理定时任务的工具拒绝，模型看不到，硬调 Claude Code 直接答没有这个工具，到不了 Zeta；上报结论的不用问。 只拦 Zeta 自己的工具，Claude Code 自带的
+     * CronCreate、ScheduleWakeup 不管。UnattendedRulesContractTest 固定这些行为。
      */
     val unattendedRules: JsonObject = buildJsonObject {
         putJsonArray("deny") { MANAGE.forEach { add(McpNames.tool(PhoneTools.SERVER, it)) } }

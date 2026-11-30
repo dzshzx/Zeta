@@ -95,7 +95,7 @@ object Fixtures {
     fun readyHub(app: Application): ConversationHub {
         nameThePhone(app)
         Settings.of(app).env = env
-        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
+        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore(), attachHubBridges = false)
         ProcessHub.current = hub
         hub.environment.setup = SetupState.Ready
         hub.environment.account =
@@ -107,7 +107,7 @@ object Fixtures {
     fun bareHub(app: Application, state: SetupState = SetupState.NoEnvironment): ConversationHub {
         nameThePhone(app)
         Settings.of(app).env = null
-        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore())
+        val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore(), attachHubBridges = false)
         ProcessHub.current = hub
         hub.environment.setup = state
         return hub

@@ -211,7 +211,6 @@ class SettingsKeysTest {
                 "AccessibilityGuard.kt",
                 "NotifyRuleStore.kt",
                 "PrefsListStore.kt",
-                "PromptStore.kt",
                 "ScheduleAlarms.kt",
                 "ScheduleStore.kt",
                 "SettingsOf.kt",

@@ -162,4 +162,26 @@ class ConversationEndTest {
         Conversation(hub, cwd, null, "", historyFile = null).shutdown { order += "never opened" }
         assertTrue(waitUntil { "never opened" in order })
     }
+
+    /** 空白新对话经 ensureOpened 向中枢发起打开后，在首次投影到达前离开或结束仍会正常释放；从未打开过的空白对话不发多余 close。 */
+    @Test
+    fun releasingBlankConversationRespectsOpenedState() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val sent = CopyOnWriteArrayList<String>()
+        core.respond = { call ->
+            sent += call.method
+            // 故意不推状态投影，使 everOpened 保持 false
+            null
+        }
+        val untouched = hub.current
+        untouched.leave()
+        assertFalse("从未打开过的空白对话不应发 conv.close", "conv.close" in sent)
+
+        hub.startNew()
+        assertTrue("startNew 会经 ensureOpened 打开空白对话", "conv.open" in sent)
+        sent.clear()
+        hub.current.leave()
+        assertTrue("已发起打开的空白对话离开时应发 conv.close", "conv.close" in sent)
+    }
 }

@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.hub.FakeComposerBridge
 import com.dzshzx.zeta.core.hub.FakeDraftStore
+import com.dzshzx.zeta.core.hub.FakeSessionBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.pane.SessionPane
@@ -122,6 +123,7 @@ class SessionPaneShots : ShotTest() {
             )
         return Fixtures.readyHub(app).also {
             it.attachComposerBridge(FakeComposerBridge(it.drafts, store))
+            it.sessionList.attachHubBridge(FakeSessionBridge(it.sessionList) { sessions })
             it.sessionList.replacePinnedKeys(setOf("s4"))
         }
     }
