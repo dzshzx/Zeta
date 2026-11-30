@@ -51,6 +51,9 @@ sealed interface AppPage {
 
     /** 子代理查看页：哪个对话（key）里哪一步（tool_use id）发起的子代理。 */
     @Serializable data class Subagent(val conversation: String, val toolUse: String) : AppPage
+
+    /** 协同工作板看板页：查看对话（key）的 Antigravity `/swarm` 只读看板。 */
+    @Serializable data class SwarmBoard(val conversation: String) : AppPage
 }
 
 /** 盖在聊天页上的页面，从下到上排：后开的在上面，画在上面，返回键先关它。 几页可以同时开着（比如设置上面再开 Linux 环境）。 */

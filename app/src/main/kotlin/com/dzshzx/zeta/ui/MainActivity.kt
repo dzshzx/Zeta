@@ -52,6 +52,7 @@ import com.dzshzx.zeta.ui.setup.SshScreen
 import com.dzshzx.zeta.ui.setup.ToolPermissionsScreen
 import com.dzshzx.zeta.ui.tasks.AllConversations
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksScreen
+import com.dzshzx.zeta.ui.tasks.SwarmBoardScreen
 import java.lang.ref.WeakReference
 
 class MainActivity : ComponentActivity() {
@@ -272,6 +273,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
             onOpenLogin = { pages.open(AppPage.Login(it)) },
             onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
             onOpenTasks = { pages.open(AppPage.Tasks(it)) },
+            onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
             onOpenSubagent = { conversation, use ->
                 pages.open(AppPage.Subagent(conversation, use))
             },
@@ -348,6 +350,16 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                     conversationKey = page.conversation,
                     toolUseId = page.toolUse,
                     onBack = { pages.close(page) },
+                )
+            is AppPage.SwarmBoard ->
+                SwarmBoardScreen(
+                    hub = hub,
+                    conversationKey = page.conversation,
+                    onBack = { pages.close(page) },
+                    onOpenConversation = { key ->
+                        hub.openConversation(key)
+                        showChat()
+                    },
                 )
         }
     }

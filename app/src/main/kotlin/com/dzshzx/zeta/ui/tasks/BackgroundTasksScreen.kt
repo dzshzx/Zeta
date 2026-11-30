@@ -41,6 +41,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -72,30 +73,39 @@ private fun listFooter(): String = Strings.tasksListFooter()
 
 private fun conversationsFooter(): String = Strings.tasksConversationsFooter()
 
-private fun androidx.compose.foundation.lazy.LazyListScope.swarmBoardItems(
-    shown: List<Conversation>,
-) {
-    shown.forEach { c ->
-        val swarm = c.swarm
-        if (swarm != null && swarm.members.isNotEmpty()) {
-            item(key = "swarm:" + c.key) { SwarmBoardGroup(swarm) }
-        }
-    }
-}
-
 @Composable
-private fun SwarmBoardGroup(swarm: com.dzshzx.zeta.core.conv.SwarmState) {
-    val title =
-        if (swarm.title.isNotBlank()) "${Strings.tasksSwarmTitle()} · ${swarm.title}"
-        else Strings.tasksSwarmTitle()
-    PreferenceGroup(title = title) {
-        swarm.members.forEach { m ->
-            item(key = m.name) {
-                val summary = listOf(m.model, m.role).filter { it.isNotBlank() }.joinToString(" · ")
-                BasicComponent(
-                    title = m.name,
+private fun SwarmEntriesGroup(
+    conversations: List<Conversation>,
+    all: Boolean,
+    current: Conversation,
+    onOpenSwarm: (Conversation) -> Unit,
+) {
+    PreferenceGroup(title = Strings.tasksSwarmTitle()) {
+        conversations.forEach { c ->
+            val swarm = c.swarm ?: return@forEach
+            item(key = "swarm:${c.key}") {
+                val title = swarm.title.ifBlank { c.label() }
+                val baseSummary = swarmEntrySummary(swarm, includeAlerts = false)
+                val summary =
+                    if (all && conversations.size > 1) {
+                        val convTitle = taskGroupTitle(c, all = true, current = c === current)
+                        listOf(convTitle, baseSummary)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                    } else {
+                        baseSummary
+                    }
+                val alertText =
+                    swarm.alertCount.takeIf { it > 0 }?.let { Strings.tasksStripSwarmAlerts(it) }
+                ArrowPreference(
+                    title = title,
                     summary = summary.ifBlank { null },
-                    endActions = { PreferenceValue(m.status, clickable = false) },
+                    endActions = {
+                        if (alertText != null) {
+                            PreferenceValue(alertText, color = StatusWarning)
+                        }
+                    },
+                    onClick = { onOpenSwarm(c) },
                 )
             }
         }
@@ -107,10 +117,11 @@ internal fun Conversation.label(): String = title.ifBlank { Strings.tasksUntitle
 /** 正在看哪个对话的哪个任务。 */
 private data class TaskRef(val conversation: String, val task: String)
 
-/** 面板上盖着的页：[viewing] 是任务详情，[steps] 是子代理查看页（对话的 key 和发起它的那一步 tool_use id）。 */
+/** 面板上盖着的页：[viewing] 是任务详情，[steps] 是子代理查看页，[swarm] 是协同工作板看板。 */
 private class OpenedTask {
     var viewing by mutableStateOf<TaskRef?>(null)
     var steps by mutableStateOf<TaskRef?>(null)
+    var swarm by mutableStateOf<String?>(null)
 
     /** 点了对话 [conversation] 的 [task]：子代理直接进它的查看页；还不知道是哪一步发起的（task_started 没到）才看任务详情。 */
     fun open(conversation: String, task: BackgroundTask) {
@@ -148,28 +159,60 @@ fun BackgroundTasksScreen(
                 )
         },
     ) {
-        if (all) {
-            item(key = "conversations") { ParkedConversationsGroup(hub, onOpenConversation) }
+        backgroundTaskPageItems(hub, shown, all, opened, onOpenConversation)
+    }
+
+    BackgroundTaskOverlays(hub, live, opened, onOpenConversation)
+}
+
+private fun LazyListScope.backgroundTaskPageItems(
+    hub: ConversationHub,
+    shown: List<Conversation>,
+    all: Boolean,
+    opened: OpenedTask,
+    onOpenConversation: (String) -> Unit,
+) {
+    if (all) {
+        item(key = "conversations") { ParkedConversationsGroup(hub, onOpenConversation) }
+    }
+    val swarmConvs = shown.filter { it.swarm?.hasBoard == true }
+    if (swarmConvs.isNotEmpty()) {
+        item(key = "swarm-entries") {
+            SwarmEntriesGroup(
+                conversations = swarmConvs,
+                all = all,
+                current = hub.current,
+                onOpenSwarm = { c ->
+                    if (c !== hub.current) hub.openConversation(c.openKey)
+                    opened.swarm = c.key
+                },
+            )
         }
-        swarmBoardItems(shown)
-        val hasSwarm = shown.any { it.swarm?.members?.isNotEmpty() == true }
-        val withTasks = shown.filter { it.tasks.list.isNotEmpty() }
-        if (withTasks.isEmpty() && !hasSwarm) {
-            item(key = "empty") { NoTasksGroup(gone = !all && shown.isEmpty()) }
-        }
-        withTasks.forEachIndexed { index, c ->
-            item(key = "tasks:" + c.key) {
-                ConversationTasksGroup(
-                    c,
-                    title = taskGroupTitle(c, all, current = c === hub.current),
-                    footer = if (index == withTasks.lastIndex) listFooter() else null,
-                ) { task ->
-                    opened.open(c.key, task)
-                }
+    }
+    val withTasks = shown.filter { it.tasks.list.isNotEmpty() }
+    if (withTasks.isEmpty() && swarmConvs.isEmpty()) {
+        item(key = "empty") { NoTasksGroup(gone = !all && shown.isEmpty()) }
+    }
+    withTasks.forEachIndexed { index, c ->
+        item(key = "tasks:" + c.key) {
+            ConversationTasksGroup(
+                c,
+                title = taskGroupTitle(c, all, current = c === hub.current),
+                footer = if (index == withTasks.lastIndex) listFooter() else null,
+            ) { task ->
+                opened.open(c.key, task)
             }
         }
     }
+}
 
+@Composable
+private fun BackgroundTaskOverlays(
+    hub: ConversationHub,
+    live: List<Conversation>,
+    opened: OpenedTask,
+    onOpenConversation: (String) -> Unit,
+) {
     SlideInPage(opened.viewing, onBack = { opened.viewing = null }) { ref ->
         TaskPage(
             live = live,
@@ -185,6 +228,15 @@ fun BackgroundTasksScreen(
             ref.conversation,
             ref.task,
             onBack = { opened.steps = null },
+            onOpenConversation = onOpenConversation,
+        )
+    }
+
+    SlideInPage(opened.swarm, onBack = { opened.swarm = null }) { convKey ->
+        SwarmBoardScreen(
+            hub = hub,
+            conversationKey = convKey,
+            onBack = { opened.swarm = null },
             onOpenConversation = onOpenConversation,
         )
     }
@@ -511,26 +563,26 @@ internal fun TextBlock(title: String, text: String, mono: Boolean = false) {
     }
 }
 
-/** 输入卡片上方的“后台任务”条：这个对话有后台任务在跑时出现，点进去看本对话的任务。 第二行是最新的那个在做什么。 */
+/** 输入卡片上方的“后台任务”条：这个对话有后台任务或协同工作板在跑时出现。只有协同工作板且无普通任务时一步直达看板页。 */
 @Composable
 fun BackgroundTaskStrip(
     conversation: Conversation,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenSwarm: () -> Unit = onOpen,
 ) {
     val running = conversation.tasks.list.filter { it.running }
-    val activeSwarm =
-        conversation.swarm?.members.orEmpty().filter {
-            it.status != "killed" && it.status != "stopped"
-        }
-    if (running.isEmpty() && activeSwarm.isEmpty()) return
-    val header =
-        if (running.isNotEmpty()) Strings.tasksStripRunning(running.size)
-        else "${Strings.tasksSwarmTitle()} · ${activeSwarm.size}"
-    val detail =
-        if (running.isNotEmpty()) stripDetail(running.first())
-        else activeSwarm.joinToString(" · ") { it.name }
+    val swarm = conversation.swarm
+    val activeSwarm = swarm?.members.orEmpty().filterNot { isTerminatedStatus(it.status) }
+    val showSwarm = swarm != null && (activeSwarm.isNotEmpty() || swarm.remoteUnsupported)
+    if (running.isEmpty() && !showSwarm) return
+    val swarmOnly = conversation.tasks.list.isEmpty() && showSwarm
+    val clickAction = if (swarmOnly) onOpenSwarm else onOpen
+    val header = stripHeader(running, swarm, showSwarm)
+    val detail = stripDetailText(running, swarm, activeSwarm)
     val colors = MiuixTheme.colorScheme
+    val hasAlert = (swarm?.alertCount ?: 0) > 0
+    val accent = if (hasAlert && running.isEmpty()) StatusWarning else colors.primary
     val clock = rememberIndicatorClock()
     Row(
         modifier =
@@ -538,7 +590,7 @@ fun BackgroundTaskStrip(
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
                 .entryPanel(18.dp, MiuixTheme.colorScheme.secondaryContainer)
-                .clickable(onClickLabel = Strings.tasksOpen(), onClick = onOpen)
+                .clickable(onClickLabel = Strings.tasksOpen(), onClick = clickAction)
                 .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -548,7 +600,7 @@ fun BackgroundTaskStrip(
                     Modifier.size(6.dp)
                         .graphicsLayer { alpha = pingPong(clock.value, 900, 0.35f, 1f) }
                         .clip(CircleShape)
-                        .background(colors.primary),
+                        .background(accent),
                 )
                 Spacer(Modifier.width(6.dp))
                 Text(
@@ -558,7 +610,9 @@ fun BackgroundTaskStrip(
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Medium,
                         ),
-                    color = colors.primary,
+                    color = accent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -578,6 +632,33 @@ fun BackgroundTaskStrip(
     }
 }
 
+private fun stripHeader(
+    running: List<BackgroundTask>,
+    swarm: com.dzshzx.zeta.core.conv.SwarmState?,
+    showSwarm: Boolean,
+): String =
+    when {
+        running.isNotEmpty() && showSwarm -> Strings.tasksStripRunningWithSwarm(running.size)
+        running.isNotEmpty() -> Strings.tasksStripRunning(running.size)
+        swarm != null -> {
+            val base = swarm.title.ifBlank { Strings.tasksSwarmTitle() }
+            val summary = swarmEntrySummary(swarm)
+            if (summary.isNotEmpty()) "$base · $summary" else base
+        }
+        else -> Strings.tasksSwarmTitle()
+    }
+
+private fun stripDetailText(
+    running: List<BackgroundTask>,
+    swarm: com.dzshzx.zeta.core.conv.SwarmState?,
+    activeSwarm: List<com.dzshzx.zeta.core.conv.SwarmMember>,
+): String =
+    when {
+        running.isNotEmpty() -> stripDetail(running.first())
+        swarm?.remoteUnsupported == true -> Strings.tasksSwarmRemoteShort()
+        else -> activeSwarm.joinToString(" · ") { it.name }
+    }
+
 private fun stripDetail(task: BackgroundTask): String {
     val title = TaskLabels.title(task)
     val progress = task.progress?.trim().orEmpty()
@@ -593,13 +674,17 @@ fun BackgroundTasksEntry(
 ) {
     val conversations = hub.parkedConversations.size
     val live = hub.liveConversations
-    val runningTasks = live.sumOf { c -> c.tasks.list.count { it.running } }
+    val runningTasks = live.sumOf { c -> c.tasks.list.count { it.running } + c.swarmWorkingCount }
     val finishedTasks = live.sumOf { c -> c.tasks.list.count { !it.running } }
-    if (conversations == 0 && runningTasks == 0 && finishedTasks == 0) return
+    val swarmBoards = live.count { it.swarm?.hasBoard == true }
+    if (conversations == 0 && runningTasks == 0 && finishedTasks == 0 && swarmBoards == 0) return
     val text =
         listOfNotNull(
                 conversations.takeIf { it > 0 }?.let { Strings.tasksEntryConversations(it) },
                 runningTasks.takeIf { it > 0 }?.let { Strings.tasksEntryRunning(it) },
+                swarmBoards
+                    .takeIf { it > 0 && runningTasks == 0 }
+                    ?.let { Strings.tasksEntrySwarm(it) },
                 finishedTasks
                     .takeIf { it > 0 && runningTasks == 0 }
                     ?.let { Strings.tasksEntryFinished(it) },

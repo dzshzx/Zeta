@@ -1,0 +1,383 @@
+package com.dzshzx.zeta.ui.tasks
+
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.conv.SwarmMessage
+import com.dzshzx.zeta.core.conv.SwarmPage
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.SubagentScreen
+import com.dzshzx.zeta.ui.chat.scrollToEnd
+import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.whileStarted
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * Antigravity `/swarm` 只读协同工作板页面。 页面打开时经中枢 `watch {kind: "swarm", on: true}` 订阅实时看板，通过
+ * [whileStarted] 消费高频推送； 点击成员或告警行打开现有 [SubagentScreen]。
+ */
+@Composable
+fun SwarmBoardScreen(
+    hub: ConversationHub,
+    conversationKey: String,
+    onBack: () -> Unit,
+    onOpenConversation: ((String) -> Unit)? = null,
+) {
+    val conversation = hub.liveConversations.firstOrNull { it.key == conversationKey }
+    if (conversation == null) {
+        MiuixPage(title = Strings.tasksSwarmTitle(), onBack = onBack) {
+            item(key = "gone") {
+                PreferenceGroup {
+                    item { BasicComponent(title = Strings.chatChatClosed(), enabled = false) }
+                }
+            }
+        }
+        return
+    }
+    var memberFilter by rememberSaveable(conversationKey) { mutableStateOf("") }
+    var openedMember by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(conversation) {
+        conversation.watchSwarm(true, member = memberFilter)
+        onDispose { conversation.watchSwarm(false) }
+    }
+
+    val liveBoard = whileStarted { conversation.swarmBoard }
+    val board = liveBoard ?: fallbackSwarmPage(conversation.swarm)
+
+    SwarmBoardPage(
+        board = board,
+        onBack = onBack,
+        memberFilter = memberFilter,
+        onSelectMember = { next ->
+            memberFilter = next
+            conversation.fetchSwarmBoard(next)
+        },
+        onLoadEarlier = { onDone ->
+            val firstSeq = board.messages.firstOrNull()?.seq ?: 0
+            conversation.loadSwarmEarlier(beforeSeq = firstSeq, member = memberFilter) { _, err ->
+                onDone(err?.message)
+            }
+        },
+        onLocateSeq = { seq, onDone ->
+            locateSwarmMessage(conversation, seq, memberFilter, onDone)
+        },
+        onOpenMember = { convId -> openedMember = convId },
+    )
+
+    SlideInPage(openedMember, onBack = { openedMember = null }) { convId ->
+        SubagentScreen(
+            hub = hub,
+            conversationKey = conversationKey,
+            toolUseId = convId,
+            onBack = { openedMember = null },
+            onOpenConversation = onOpenConversation,
+        )
+    }
+}
+
+private fun locateSwarmMessage(
+    conversation: Conversation,
+    seq: Int,
+    memberFilter: String,
+    onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit,
+) {
+    conversation.locateSwarmSeq(seq, member = memberFilter) { reply, err ->
+        if (err != null) {
+            onDone(false, false, err.message)
+        } else if (reply == null || !reply.found) {
+            onDone(false, false, null)
+        } else {
+            val needClear = reply.locateIndex < 0 && memberFilter.isNotEmpty()
+            onDone(true, needClear, null)
+        }
+    }
+}
+
+private class SwarmBoardUiState(initialTab: SwarmTab) {
+    var tab by mutableStateOf(initialTab)
+    var terminatedExpanded by mutableStateOf(false)
+    var channelFilter by mutableStateOf("")
+    var followingLatest by mutableStateOf(true)
+    var loadingEarlier by mutableStateOf(false)
+    var highlightedSeq by mutableStateOf<Int?>(null)
+    var pendingLocateSeq by mutableStateOf<Int?>(null)
+    var statusHint by mutableStateOf<String?>(null)
+}
+
+/** 无状态可测试的协同工作板界面（供生产与截图测试共用）。 */
+@Composable
+fun SwarmBoardPage(
+    board: SwarmPage,
+    onBack: () -> Unit,
+    initialTab: SwarmTab = SwarmTab.Overview,
+    memberFilter: String = board.memberFilter,
+    onSelectMember: (String) -> Unit = {},
+    onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit = { it(null) },
+    onLocateSeq:
+        (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit =
+        { _, cb ->
+            cb(true, false, null)
+        },
+    onOpenMember: (String) -> Unit = {},
+) {
+    val ui = remember(initialTab) { SwarmBoardUiState(initialTab) }
+    val overviewState = rememberLazyListState()
+    val feedState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    val displayedMessages = filterMessagesByChannel(board.messages, ui.channelFilter)
+
+    SwarmFeedEffects(
+        tab = ui.tab,
+        feedState = feedState,
+        displayedMessages = displayedMessages,
+        followingLatest = ui.followingLatest,
+        pendingLocateSeq = ui.pendingLocateSeq,
+        highlightedSeq = ui.highlightedSeq,
+        headerCount = feedHeaderCount(board, ui.statusHint),
+        onCancelFollow = { ui.followingLatest = false },
+        onLocated = { seq ->
+            ui.pendingLocateSeq = null
+            ui.highlightedSeq = seq
+        },
+        onClearHighlight = { ui.highlightedSeq = null },
+    )
+
+    val feedCallbacks =
+        buildFeedCallbacks(
+            ui = ui,
+            memberFilter = memberFilter,
+            onSelectMember = onSelectMember,
+            onLoadEarlier = onLoadEarlier,
+            onLocateSeq = onLocateSeq,
+            onScrollEnd = { scope.launch { feedState.scrollToEnd() } },
+        )
+
+    val activeListState = if (ui.tab == SwarmTab.Overview) overviewState else feedState
+    MiuixPage(
+        title = board.title.ifBlank { Strings.tasksSwarmTitle() },
+        onBack = onBack,
+        listState = activeListState,
+    ) {
+        swarmPageItems(
+            board = board,
+            ui = ui,
+            displayedMessages = displayedMessages,
+            feedCallbacks = feedCallbacks,
+            onOpenMember = onOpenMember,
+        )
+    }
+}
+
+private fun buildFeedCallbacks(
+    ui: SwarmBoardUiState,
+    memberFilter: String,
+    onSelectMember: (String) -> Unit,
+    onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit,
+    onLocateSeq:
+        (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
+    onScrollEnd: () -> Unit,
+): SwarmFeedCallbacks =
+    SwarmFeedCallbacks(
+        memberFilter = memberFilter,
+        channelFilter = ui.channelFilter,
+        followingLatest = ui.followingLatest,
+        loadingEarlier = ui.loadingEarlier,
+        highlightedSeq = ui.highlightedSeq,
+        statusHint = ui.statusHint,
+        onSelectMember = { next ->
+            ui.statusHint = null
+            onSelectMember(next)
+        },
+        onSelectChannel = { next ->
+            ui.statusHint = null
+            ui.channelFilter = next
+        },
+        onToggleFollow = {
+            val next = !ui.followingLatest
+            ui.followingLatest = next
+            if (next) onScrollEnd()
+        },
+        onLoadEarlier = { triggerLoadEarlier(ui, onLoadEarlier) },
+        onLocateSeq = { seq -> triggerLocateSeq(ui, seq, onSelectMember, onLocateSeq) },
+    )
+
+private fun triggerLoadEarlier(
+    ui: SwarmBoardUiState,
+    onLoadEarlier: (onDone: (error: String?) -> Unit) -> Unit,
+) {
+    if (ui.loadingEarlier) return
+    ui.loadingEarlier = true
+    ui.followingLatest = false
+    ui.statusHint = null
+    onLoadEarlier { err ->
+        ui.loadingEarlier = false
+        if (!err.isNullOrBlank()) ui.statusHint = Strings.swarmEarlierFailed(err)
+    }
+}
+
+private fun triggerLocateSeq(
+    ui: SwarmBoardUiState,
+    seq: Int,
+    onSelectMember: (String) -> Unit,
+    onLocateSeq:
+        (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
+) {
+    ui.followingLatest = false
+    ui.statusHint = null
+    onLocateSeq(seq) { found, clearFilter, err ->
+        when {
+            !err.isNullOrBlank() -> ui.statusHint = Strings.swarmEarlierFailed(err)
+            !found -> ui.statusHint = Strings.swarmLocateNotFound(seq)
+            else -> {
+                if (clearFilter) onSelectMember("")
+                ui.channelFilter = ""
+                ui.pendingLocateSeq = seq
+            }
+        }
+    }
+}
+
+private fun LazyListScope.swarmPageItems(
+    board: SwarmPage,
+    ui: SwarmBoardUiState,
+    displayedMessages: List<SwarmMessage>,
+    feedCallbacks: SwarmFeedCallbacks,
+    onOpenMember: (String) -> Unit,
+) {
+    val subtitle = swarmSubtitle(board)
+    if (subtitle.isNotEmpty()) {
+        item(key = "swarm-subtitle") { SwarmSubtitleRow(subtitle) }
+    }
+    if (board.remoteUnsupported) {
+        item(key = "swarm-remote-unsupported") {
+            SwarmNoticeCard(
+                text = board.remoteNotice.ifBlank { Strings.swarmRemoteFallback() },
+                isWarning = true,
+            )
+        }
+        return
+    }
+    val messageCount = maxOf(board.total, board.messages.size)
+    item(key = "swarm-tabs") {
+        SegmentedTabs(
+            tabs =
+                listOf(
+                    Strings.swarmTabOverview(board.members.size),
+                    Strings.swarmTabFeed(messageCount),
+                ),
+            selectedIndex = ui.tab.ordinal,
+            onSelect = { idx -> ui.tab = SwarmTab.entries.getOrElse(idx) { SwarmTab.Overview } },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+        )
+    }
+    if (board.readError.isNotBlank()) {
+        item(key = "swarm-read-error") {
+            SwarmNoticeCard(text = board.readNotice.ifBlank { board.readError }, isWarning = true)
+        }
+    }
+    when (ui.tab) {
+        SwarmTab.Overview ->
+            swarmOverviewItems(
+                board = board,
+                terminatedExpanded = ui.terminatedExpanded,
+                onToggleTerminated = { ui.terminatedExpanded = !ui.terminatedExpanded },
+                onOpenMember = onOpenMember,
+            )
+        SwarmTab.Feed ->
+            swarmFeedItems(
+                board = board,
+                displayedMessages = displayedMessages,
+                callbacks = feedCallbacks,
+            )
+    }
+}
+
+@Composable
+private fun SwarmSubtitleRow(subtitle: String) {
+    Text(
+        text = subtitle,
+        style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp),
+    )
+}
+
+private fun feedHeaderCount(board: SwarmPage, statusHint: String?): Int {
+    var count = 2 // tabs + filters
+    if (swarmSubtitle(board).isNotEmpty()) count++
+    if (board.readError.isNotBlank()) count++
+    if (!statusHint.isNullOrBlank()) count++
+    if (board.omitted > 0) count++
+    return count
+}
+
+@Composable
+private fun SwarmFeedEffects(
+    tab: SwarmTab,
+    feedState: LazyListState,
+    displayedMessages: List<SwarmMessage>,
+    followingLatest: Boolean,
+    pendingLocateSeq: Int?,
+    highlightedSeq: Int?,
+    headerCount: Int,
+    onCancelFollow: () -> Unit,
+    onLocated: (Int) -> Unit,
+    onClearHighlight: () -> Unit,
+) {
+    // 手动拖动且未停在底部时取消跟随最新
+    LaunchedEffect(feedState) {
+        feedState.interactionSource.interactions.collect { interaction ->
+            if (interaction is DragInteraction.Stop && feedState.canScrollForward) {
+                onCancelFollow()
+            }
+        }
+    }
+    // 跟随最新开启且消息板可见时，有新帖自动滚到底部
+    val lastSeq = displayedMessages.lastOrNull()?.seq ?: 0
+    LaunchedEffect(tab, followingLatest, lastSeq, displayedMessages.size) {
+        if (tab == SwarmTab.Feed && followingLatest && displayedMessages.isNotEmpty()) {
+            feedState.scrollToEnd()
+        }
+    }
+    // 点击 #序号 定位后滚动到目标帖并短暂高亮
+    LaunchedEffect(tab, pendingLocateSeq, displayedMessages) {
+        val targetSeq = pendingLocateSeq ?: return@LaunchedEffect
+        if (tab != SwarmTab.Feed) return@LaunchedEffect
+        val idx = displayedMessages.indexOfFirst { it.seq == targetSeq }
+        if (idx >= 0) {
+            feedState.animateScrollToItem(headerCount + idx)
+            onLocated(targetSeq)
+        }
+    }
+    LaunchedEffect(highlightedSeq) {
+        if (highlightedSeq != null) {
+            delay(2_000)
+            onClearHighlight()
+        }
+    }
+}

@@ -1,0 +1,148 @@
+package com.dzshzx.zeta.core.conv
+
+import androidx.compose.runtime.Immutable
+
+/** board.jsonl 中频道变更控制消息（对应 `helper/coreapi.SwarmControl`）。 */
+@Immutable
+data class SwarmControl(
+    val op: String = "",
+    val channel: String = "",
+    val topic: String = "",
+    val members: List<String> = emptyList(),
+)
+
+/** 共享消息板上的一条帖子（对应 `helper/coreapi.SwarmMessage`）。 */
+@Immutable
+data class SwarmMessage(
+    val seq: Int,
+    val agent: String,
+    val text: String,
+    val time: String = "",
+    val timestamp: Long = 0L,
+    val kind: String = "",
+    val requestId: String = "",
+    val channel: String = "",
+    val control: SwarmControl? = null,
+    val mentions: List<String> = emptyList(),
+    val all: Boolean = false,
+    val channelMentions: List<String> = emptyList(),
+    val viaChannel: List<String> = emptyList(),
+    val seqRefs: List<Int> = emptyList(),
+)
+
+/** 共享消息板的频道元信息（对应 `helper/coreapi.SwarmChannel`）。 */
+@Immutable
+data class SwarmChannel(
+    val name: String,
+    val topic: String = "",
+    val createdBy: String = "",
+    val archived: Boolean = false,
+)
+
+/** plan.json 中的总体目标（对应 `helper/coreapi.SwarmPlanGoal`）。 */
+@Immutable data class SwarmPlanGoal(val title: String = "", val line: String = "")
+
+/** plan.json 中的一条任务线（对应 `helper/coreapi.SwarmPlanThread`）。 */
+@Immutable
+data class SwarmPlanThread(
+    val id: String = "",
+    val title: String = "",
+    val goal: String = "",
+    val tasks: List<String> = emptyList(),
+)
+
+/** 协调者写入的 plan.json 概览计划（对应 `helper/coreapi.SwarmPlan`）。 */
+@Immutable
+data class SwarmPlan(
+    val goal: SwarmPlanGoal? = null,
+    val tasks: Map<String, String> = emptyMap(),
+    val threads: List<SwarmPlanThread> = emptyList(),
+) {
+    val hasContent: Boolean
+        get() =
+            (goal != null && (goal.title.isNotBlank() || goal.line.isNotBlank())) ||
+                threads.isNotEmpty() ||
+                tasks.isNotEmpty()
+}
+
+/** 成员最后一步出错的归类结果（对应 `helper/coreapi.SwarmFailure`）。 */
+@Immutable data class SwarmFailure(val kind: String = "", val text: String = "")
+
+/** 移动端看板中的一条告警（对应 `hub/mobile.SwarmAlertView`），带已本地化的展示文案。 */
+@Immutable
+data class SwarmAlertView(
+    val id: String,
+    val kind: String,
+    val member: String,
+    val conversationId: String = "",
+    val detail: String = "",
+    val since: Long = 0L,
+    val text: String = "",
+)
+
+/** 移动端看板中的单个成员（对应 `hub/mobile.SwarmMemberView`），带已本地化的状态与角色文案。 */
+@Immutable
+data class SwarmBoardMember(
+    val name: String,
+    val role: String = "",
+    val roleText: String = "",
+    val model: String = "",
+    val status: String = "",
+    val statusText: String = "",
+    val wakeMode: String = "",
+    val conversationId: String = "",
+    val steps: Int = 0,
+    val activity: String = "",
+    val activityKind: String = "",
+    val posts: Int = 0,
+    val lastPostSeq: Int = 0,
+    val lastPostTime: String = "",
+    val unread: Int = 0,
+    val channels: List<String> = emptyList(),
+    val failure: SwarmFailure? = null,
+    val isRoleWorker: Boolean = false,
+)
+
+/** 移动端只读协同工作板快照（对应 `hub/mobile.SwarmPage`）。 */
+@Immutable
+data class SwarmPage(
+    val watched: Boolean = false,
+    val loaded: Boolean = false,
+    val rev: Int = 0,
+    val id: String = "",
+    val title: String = "",
+    val backend: String = "",
+    val remoteUnsupported: Boolean = false,
+    val remoteNotice: String = "",
+    val head: Int = 0,
+    val boardEpoch: Int = 0,
+    val workingCount: Int = 0,
+    val alertCount: Int = 0,
+    val omitted: Int = 0,
+    val total: Int = 0,
+    val readError: String = "",
+    val readNotice: String = "",
+    val stale: Boolean = false,
+    val lastPostTime: String = "",
+    val memberFilter: String = "",
+    val plan: SwarmPlan? = null,
+    val channels: List<SwarmChannel> = emptyList(),
+    val alerts: List<SwarmAlertView> = emptyList(),
+    val members: List<SwarmBoardMember> = emptyList(),
+    val messages: List<SwarmMessage> = emptyList(),
+)
+
+/** 协同工作板更早帖子分页或 `#序号` 定位结果（对应 `hub/mobile.SwarmEarlierReply`）。 */
+@Immutable
+data class SwarmEarlierReply(
+    val messages: List<SwarmMessage> = emptyList(),
+    val omitted: Int = 0,
+    val total: Int = 0,
+    val boardEpoch: Int = 0,
+    val stale: Boolean = false,
+    val located: Boolean = false,
+    val found: Boolean = false,
+    val locateSeq: Int = 0,
+    val locateIndex: Int = -1,
+    val board: SwarmPage = SwarmPage(),
+)
