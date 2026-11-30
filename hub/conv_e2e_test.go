@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -25,6 +24,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/host"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -191,7 +191,7 @@ func newE2E(t *testing.T, scenario string) *e2e {
 		}
 		return New(s, &host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute), Helper: program}, run, post)
 	}
-	t.Cleanup(func() { stopCore(t, server.Home, program) })
+	t.Cleanup(func() { hubtest.StopCore(server.Home, program) })
 	return e
 }
 
@@ -350,20 +350,6 @@ func (e *e2e) flush(t *testing.T) {
 		}
 		if err := os.WriteFile(filepath.Join(dir, name+".jsonl"), b.Bytes(), 0o644); err != nil {
 			t.Fatal(err)
-		}
-	}
-}
-
-// stopCore 结束这台上的核心：它的进程号写在锁文件里（见 docs/core.md「对话」）。serve 跟着 SSH 关掉就退出。
-func stopCore(t *testing.T, home string, program *hostlink.Program) {
-	lock := filepath.Join(home, ".cache", host.LinuxName, "core", program.Version+".lock")
-	data, err := os.ReadFile(lock)
-	if err != nil {
-		return
-	}
-	if pid, _ := strconv.Atoi(strings.TrimSpace(string(data))); pid > 0 {
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Signal(syscall.SIGTERM)
 		}
 	}
 }

@@ -5,8 +5,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
-	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -15,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -49,7 +48,7 @@ func NewCore(t *testing.T) *Core {
 	posts := make(chan func(), 1000)
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }
-	t.Cleanup(func() { stopCore(server.Home, helper) })
+	t.Cleanup(func() { hubtest.StopCore(server.Home, helper) })
 	return &Core{Server: server, Host: x, Hub: hub.New(s, devices, run, post), Posts: posts, Run: run, Post: post}
 }
 
@@ -93,16 +92,3 @@ type noSSHConfig struct{ *host.Devices }
 
 func (noSSHConfig) Keys() []string                 { return nil }
 func (noSSHConfig) ConfigHosts() ([]string, error) { return nil, nil }
-
-// stopCore 停掉测试里拉起的核心：它自己记在锁文件里的进程号（同 hub 的端到端测试）。
-func stopCore(home string, program *hostlink.Program) {
-	data, err := os.ReadFile(filepath.Join(home, ".cache", host.LinuxName, "core", program.Version+".lock"))
-	if err != nil {
-		return
-	}
-	if pid, _ := strconv.Atoi(strings.TrimSpace(string(data))); pid > 0 {
-		if p, err := os.FindProcess(pid); err == nil {
-			_ = p.Signal(syscall.SIGTERM)
-		}
-	}
-}
