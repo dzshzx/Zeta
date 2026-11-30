@@ -68,7 +68,7 @@ internal fun HostSettingsScreen(
     onBack: () -> Unit,
     onOpenLinux: () -> Unit,
     onShowChat: () -> Unit,
-    initialHarness: String = hub.settings.defaultHarness(backend),
+    initialHarness: String = hub.defaultHarness(backend),
 ) {
     var page by rememberSaveable { mutableStateOf<HostPage?>(null) }
     var harness by
@@ -141,7 +141,7 @@ private fun DefaultHarnessPreference(
     backend: String,
     onSelected: (String) -> Unit,
 ) {
-    val current = hub.settings.defaultHarness(backend)
+    val current = hub.defaultHarness(backend)
     DropdownPreference(
         title = Strings.settingsHostDefaultHarness(),
         summary = Strings.settingsHostDefaultHarnessSummary(),
@@ -149,9 +149,7 @@ private fun DefaultHarnessPreference(
         selectedIndex = Harnesses.ALL.indexOf(current).coerceAtLeast(0),
         onSelectedIndexChange = { index ->
             val next = Harnesses.ALL.getOrNull(index) ?: return@DropdownPreference
-            val bridge = hub.configBridge
-            if (bridge != null) bridge.setDefaultHarness(backend, next)
-            else hub.settings.setDefaultHarness(backend, next)
+            hub.setDefaultHarness(backend, next)
             onSelected(next)
             val conv = hub.current
             if (conv.backend == backend && conv.canSwitchHarness) conv.setHarness(next)

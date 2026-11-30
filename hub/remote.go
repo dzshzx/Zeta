@@ -164,6 +164,11 @@ func (h *Hub) DefaultHarness(backend string) string {
 	return claudecfg.DeviceSettings(h.settings.Store(), backend).DefaultHarness()
 }
 
+// HasDefaultHarness 返回设备 backend 是否已显式保存过默认 CLI 工具。
+func (h *Hub) HasDefaultHarness(backend string) bool {
+	return claudecfg.DeviceSettings(h.settings.Store(), backend).HasDefaultHarness()
+}
+
 // SetDefaultHarness 设设备 backend 上新对话默认用的 CLI 工具（"claude" 或 "agy"）。
 func (h *Hub) SetDefaultHarness(backend, harness string) error {
 	return claudecfg.DeviceSettings(h.settings.Store(), backend).SetDefaultHarness(harness)

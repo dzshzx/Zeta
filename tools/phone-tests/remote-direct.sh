@@ -46,8 +46,9 @@ ensure_loopback_sshd
 hostkey=$(android "cut -d' ' -f2 $ROOTFS/etc/ssh/ssh_host_ed25519_key.pub" | tr -d '\r')
 [[ -n $hostkey ]] || { echo "读不到 sshd 的 Ed25519 主机密钥"; exit 1; }
 id=r-phonedirect
-vd prefs-set "remoteHosts=[{\"id\":\"$id\",\"name\":\"直连回环\",\"target\":\"$ZETA_LINUX_USER@127.0.0.1:8022\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\",\"via\":\"direct\",\"hostKey\":\"$hostkey\"}]" \
-  "backend=$id" "rootfs=/data/local/zeta/no-debian-for-this-test"
+vd hub-prefs-set "remoteHosts=[{\"id\":\"$id\",\"name\":\"直连回环\",\"target\":\"$ZETA_LINUX_USER@127.0.0.1:8022\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\",\"via\":\"direct\",\"hostKey\":\"$hostkey\"}]" \
+  "backend=$id"
+vd prefs-set "rootfs=/data/local/zeta/no-debian-for-this-test"
 android "rm -f $TEST_PUB"
 helper_bin=${HOSTS%/hosts}/bin
 android "rm -rf $helper_bin"
@@ -95,9 +96,10 @@ vd debian "set -e
 restart_loopback_sshd
 
 mig_id=r-e2emigrate
-vd prefs-set \
+vd hub-prefs-set \
   "remoteHosts=[{\"id\":\"$mig_id\",\"name\":\"迁移测试\",\"target\":\"zeta-e2e-loopback\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\",\"via\":\"debian\"}]" \
-  "backend=local" "rootfs=$ROOTFS"
+  "backend=local"
+vd prefs-set "rootfs=$ROOTFS"
 vd launch
 wait_text '.' 30 || { echo "冷启动后一直没有控件"; vd shot migrate-launch-missing.png >/dev/null; exit 1; }
 
@@ -160,7 +162,8 @@ vd debian "rm -f ~/.ssh/zeta_e2e_ed25519 ~/.ssh/zeta_e2e_ed25519.pub"
 android "touch $NEWER"
 log=''
 vd fake "$HERE/fake/remote.jsonl"
-vd prefs-set "remoteHosts=$migrated" "backend=$mig_id" "rootfs=/data/local/zeta/no-debian-for-this-test"
+vd hub-prefs-set "remoteHosts=$migrated" "backend=$mig_id"
+vd prefs-set "rootfs=/data/local/zeta/no-debian-for-this-test"
 vd launch
 sleep 6
 

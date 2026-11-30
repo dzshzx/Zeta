@@ -56,6 +56,12 @@ interface DeviceHubBridge {
     /** 修改设备 [id]（含 `local`）的默认工作目录（绝对路径）。 */
     fun setDeviceCwd(id: String, path: String)
 
+    /** 同步修改设备 [id]（含 `local`）的默认工作目录（供备份导入）；阻塞，在后台线程调用。 */
+    fun setDeviceCwdSync(id: String, path: String): Boolean
+
+    /** 仅切换默认设备（不退出全设备视图，对应 `backend` RPC）。 */
+    fun selectBackend(backend: String)
+
     /** 切换远程设备 [id] 的连接方式；阻塞，在后台线程调用。 */
     fun setDeviceVia(
         id: String,
@@ -94,6 +100,10 @@ internal data class HubDevicesPatch(
     val defaultHarnesses: Map<String, String> = emptyMap(),
     val localNameUpdated: Boolean = false,
     val localName: String? = null,
+    val backendUpdated: Boolean = false,
+    val backend: String? = null,
+    val listedUpdated: Boolean = false,
+    val listed: String? = null,
 )
 
 /** 将 `hub/mobile` 的 `Device`、`State`/`StateDelta` 与 `DeviceCheck` JSON 解码为 Kotlin 模型。 */
@@ -111,15 +121,23 @@ internal object HubDevicesDecoder {
             defaultHarnesses = decoded.defaultHarnesses,
             localNameUpdated = true,
             localName = topLocalName ?: decoded.localCustomName,
+            backendUpdated = true,
+            backend = state.str("backend")?.takeIf { it.isNotEmpty() },
+            listedUpdated = true,
+            listed = state.str("listed").orEmpty(),
         )
     }
+
+    private fun JsonObject.hasValue(key: String): Boolean = key in this && this[key] !is JsonNull
 
     fun decodeDelta(delta: HubDelta): HubDevicesPatch? {
         if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
         val raw = delta.raw
-        val hasDevices = "devices" in raw && raw["devices"] !is JsonNull
-        val hasLocalName = "local_name" in raw && raw["local_name"] !is JsonNull
-        if (!hasDevices && !hasLocalName) return null
+        val hasDevices = raw.hasValue("devices")
+        val hasLocalName = raw.hasValue("local_name")
+        val hasBackend = raw.hasValue("backend")
+        val hasListed = raw.hasValue("listed")
+        if (!hasDevices && !hasLocalName && !hasBackend && !hasListed) return null
         val decoded = if (hasDevices) decodeDevices(raw["devices"] as? JsonArray) else null
         return HubDevicesPatch(
             full = false,
@@ -130,7 +148,11 @@ internal object HubDevicesDecoder {
             localDefaultCwd = decoded?.localDefaultCwd,
             defaultHarnesses = decoded?.defaultHarnesses.orEmpty(),
             localNameUpdated = hasLocalName,
-            localName = if (hasLocalName) raw.str("local_name")?.trim()?.ifEmpty { null } else null,
+            localName = raw.str("local_name")?.trim()?.ifEmpty { null }.takeIf { hasLocalName },
+            backendUpdated = hasBackend,
+            backend = raw.str("backend")?.takeIf { it.isNotEmpty() }.takeIf { hasBackend },
+            listedUpdated = hasListed,
+            listed = raw.str("listed").orEmpty().takeIf { hasListed },
         )
     }
 

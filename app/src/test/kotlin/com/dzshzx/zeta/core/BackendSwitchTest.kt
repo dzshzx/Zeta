@@ -27,7 +27,7 @@ class BackendSwitchTest {
         RemoteHost("r-00000001", "工作站", "dev-box", "/home/user", "/home/user/workspace")
 
     private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.settings.remoteHosts = listOf(remote) }
+        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(remote)) }
 
     private companion object {
         /** 直连主机的地址：本机一个没人听的端口，连它立刻被拒绝。选中直连主机后 hub 会在后台去连（读默认值、会话列表）， 写成外网的名字，测试就真的往外连，还要等满连接超时。 */
@@ -86,7 +86,7 @@ class BackendSwitchTest {
                 RemoteHost.Via.Direct,
                 RemoteHosts.encodeKey(SshKey.generate().blob),
             )
-        hub.settings.remoteHosts = listOf(remote, direct)
+        hub.updateRemoteHosts(listOf(remote, direct))
         assertNull(hub.shell(Backends.LOCAL))
         assertEquals("尚未配置 Linux 环境，请前往设置检查", hub.unavailable(Backends.LOCAL))
         assertNull(hub.shell(remote.id))
@@ -113,7 +113,7 @@ class BackendSwitchTest {
                 RemoteHost.Via.Direct,
                 RemoteHosts.encodeKey(SshKey.generate().blob),
             )
-        hub.settings.remoteHosts = listOf(remote, direct)
+        hub.updateRemoteHosts(listOf(remote, direct))
         hub.selectBackend(direct.id)
         val onDirect = hub.current
         hub.dropConversations()
@@ -132,8 +132,6 @@ class BackendSwitchTest {
         val onRemote = hub.current
         hub.updateRemoteHosts(emptyList())
         assertEquals(Backends.LOCAL, hub.backend)
-        // 存着的也改回来（列表、默认值跟着换成手机的）
-        assertEquals(Backends.LOCAL, hub.settings.backend)
         assertEquals(Backends.LOCAL, hub.current.backend)
         assertNotSame(onRemote, hub.current)
         // 换回手机后再选一次手机：当前对话不换
@@ -179,7 +177,7 @@ class BackendSwitchTest {
                 RemoteHost.Via.Direct,
                 RemoteHosts.encodeKey(SshKey.generate().blob),
             )
-        hub.settings.remoteHosts = listOf(remote, direct)
+        hub.updateRemoteHosts(listOf(remote, direct))
         hub.selectBackend(direct.id)
         val target = RemoteHosts.targetFor(direct.target, RemoteHost.Via.Debian)!!
         assertEquals("ssh://$DIRECT_TARGET", target)
@@ -227,7 +225,7 @@ class BackendSwitchTest {
         assertSame(opened, hub.current)
         assertFalse(hub.hostWorking(remote.id))
         assertFalse(
-            RemoteHosts.decode(RemoteHosts.encode(hub.settings.remoteHosts)).single().connected,
+            RemoteHosts.decode(RemoteHosts.encode(hub.remoteHosts)).single().connected,
         )
         hub.setConnected(remote.id, true)
         assertTrue(hub.usable(remote.id))
@@ -251,7 +249,7 @@ class BackendSwitchTest {
                 RemoteHost.Via.Direct,
                 RemoteHosts.encodeKey(SshKey.generate().blob),
             )
-        hub.settings.remoteHosts = listOf(direct)
+        hub.updateRemoteHosts(listOf(direct))
         hub.selectBackend(direct.id)
         val active = hub.current
         active.core { it.copy(busy = true) }

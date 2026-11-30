@@ -114,7 +114,7 @@ fun rememberChatImage(ref: ImageRef): Loaded? {
 fun waitsForTap(ref: ImageRef): Boolean {
     if (ref !is RemoteImage) return false
     val hub = LocalHub.current
-    return !hub.settings.autoLoadRemoteImages &&
+    return !hub.autoLoadRemoteImages &&
         !ImageStore.isAllowed(ref) &&
         ImageStore.cached(ref, LocalBackend.current) == null
 }

@@ -26,7 +26,7 @@ class SettingsShots : ShotTest() {
     /** 手机和一台远程主机，各有各的默认模型和思考强度。 */
     private fun hostsHub(): ConversationHub {
         val hub = Fixtures.readyHub(app)
-        hub.settings.remoteHosts = listOf(workstation)
+        hub.updateRemoteHosts(listOf(workstation))
         hub.updateModelChoices(Backends.LOCAL, models)
         hub.updateModelChoices(workstation.id, models)
         hub.updateClaudeDefaults(
@@ -66,7 +66,7 @@ class SettingsShots : ShotTest() {
     @Test
     fun settingsWithoutDebian() {
         val hub = Fixtures.bareHub(app)
-        hub.settings.remoteHosts = listOf(workstation)
+        hub.updateRemoteHosts(listOf(workstation))
         ScheduleStore.update(app) { emptyList() }
         NotifyRuleStore.update(app) { emptyList() }
         shoot("settings-bare") {

@@ -72,10 +72,9 @@ internal fun AppearanceScreen(hub: ConversationHub, onBack: () -> Unit) {
                                 Strings.commonThemeLight(),
                                 Strings.commonThemeDark(),
                             ),
-                        selectedIndex = themeModes.indexOf(hub.settings.darkTheme),
+                        selectedIndex = themeModes.indexOf(hub.darkTheme),
                         onSelectedIndexChange = { index ->
-                            if (index in themeModes.indices)
-                                hub.settings.darkTheme = themeModes[index]
+                            if (index in themeModes.indices) hub.setDarkTheme(themeModes[index])
                         },
                     )
                 }

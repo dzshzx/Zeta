@@ -125,7 +125,7 @@ class SessionPaneShots : ShotTest() {
             .edit()
             .putString(ComposerDrafts.KEY, drafts)
             .commit()
-        return Fixtures.readyHub(app).also { it.settings.pinnedSessions = setOf("s4") }
+        return Fixtures.readyHub(app).also { it.sessionList.replacePinnedKeys(setOf("s4")) }
     }
 
     /** 各种状态各一行：在回答、正看着的闲着、等你确认、后台任务、有新回答；s5 起进程已结束（灰着），其余只是历史记录。 */

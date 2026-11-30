@@ -88,14 +88,13 @@ interface ComposerHubBridge {
 /**
  * 将 Android 输入栏、草稿、侧栏草稿预览、常用指令与附件上传/路径校验桥接到 Go 共用中枢 `zeta-hub`：
  * - 草稿存盘、切对话保留、新对话共用、改号（rekey）、删会话清草稿与侧栏草稿预览由 `zeta-hub` 统一落盘与广播；
- * - 常用指令走 `prompts.*` RPC，首次为空且本机旧配置有常用指令时自动同步入中枢；
+ * - 常用指令走 `prompts.*` RPC，直接由中枢持久化在 `files/hub/zeta.json`；
  * - 文件上传、取消移除与远端路径校验走 `composer.upload` / `composer.remove_upload` / `composer.check_paths`，不经
  *   Kotlin `LinuxShell`。
  */
 class HubComposerBridge(
     private val drafts: ComposerDrafts,
     private val tempUploadDir: File,
-    private val legacyPromptLoader: () -> List<SavedPrompt> = { emptyList() },
     private val clientProvider: () -> ZetaHubClient,
 ) : ComposerHubBridge {
     private val main = MainHandler()
@@ -108,7 +107,6 @@ class HubComposerBridge(
 
     /** 已经排了一次读草稿簿还没跑完，不重复排。 */
     private val syncQueued = AtomicBoolean(false)
-    private val legacyPromptsChecked = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
     private var promptsState by mutableStateOf<List<SavedPrompt>>(emptyList())
@@ -218,9 +216,8 @@ class HubComposerBridge(
                 DiagLog.warn(DiagTopic.App, "读取 zeta-hub 常用指令失败：${err.message}")
                 return promptsState
             }
-        val synced = migrateLegacyPromptsIfNeeded(client, loaded)
-        updateObservedPrompts(synced)
-        return synced
+        updateObservedPrompts(loaded)
+        return loaded
     }
 
     override fun addPrompt(
@@ -399,20 +396,6 @@ class HubComposerBridge(
         main.post {
             if (!closed.get()) drafts.applyHubSessionPreviews(previews)
         }
-    }
-
-    private fun migrateLegacyPromptsIfNeeded(
-        client: ZetaHubClient,
-        loaded: List<SavedPrompt>,
-    ): List<SavedPrompt> {
-        if (!legacyPromptsChecked.compareAndSet(false, true) || loaded.isNotEmpty()) return loaded
-        val legacy = runCatching(legacyPromptLoader).getOrDefault(emptyList())
-        if (legacy.isEmpty()) return loaded
-        val params = HubComposerDecoder.encodeReplacePromptsParams(legacy)
-        return runCatching {
-                HubComposerDecoder.decodePrompts(client.call("prompts.replace", params).jsonObject)
-            }
-            .getOrDefault(loaded)
     }
 
     private fun updateObservedPrompts(list: List<SavedPrompt>) {

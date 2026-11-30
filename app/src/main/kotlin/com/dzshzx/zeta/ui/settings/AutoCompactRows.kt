@@ -22,40 +22,32 @@ internal fun compactPercentLabel(percent: Int?): String =
  */
 @Composable
 internal fun AutoCompactSwitch(hub: ConversationHub, backend: String) {
-    val claude = hub.settings.claude(backend)
+    val claude = hub.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAuto(),
         startAction = { SettingsIcon(MiuixIcons.Backup) },
         checked = claude.autoCompact,
-        onCheckedChange = { on ->
-            val bridge = hub.configBridge
-            if (bridge != null) bridge.setLocalClaude(backend, autoCompact = on)
-            else claude.autoCompact = on
-        },
+        onCheckedChange = { on -> hub.setLocalClaude(backend, autoCompact = on) },
     )
 }
 
 /** 自动标题的开关：主机 [backend] 上的新对话第一轮回答后，由 Claude Code 用它的快速模型（Haiku）起个简短标题；改过名的不动。 */
 @Composable
 internal fun AutoTitleSwitch(hub: ConversationHub, backend: String) {
-    val claude = hub.settings.claude(backend)
+    val claude = hub.claudeLocal(backend)
     SwitchPreference(
         title = Strings.settingsCompactAutoTitle(),
         startAction = { SettingsIcon(ZetaIcons.Sparkle) },
         checked = claude.autoTitle,
-        onCheckedChange = { on ->
-            val bridge = hub.configBridge
-            if (bridge != null) bridge.setLocalClaude(backend, autoTitle = on)
-            else claude.autoTitle = on
-        },
+        onCheckedChange = { on -> hub.setLocalClaude(backend, autoTitle = on) },
     )
 }
 
 /** 设备页「压缩时机」（主机 [backend] 上的）：用到窗口的百分之几时压缩（百分比按窗口扣掉回答预留后算）；关掉自动压缩时不能选。 */
 @Composable
 internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
-    val claude = hub.settings.claude(backend)
-    val percent = claude.autoCompactPercent
+    val claude = hub.claudeLocal(backend)
+    val percent = claude.compactPercent
     // 菜单第一项是“默认”（null）；存着的值不在可选的几档里时也列出来，免得显示成别的
     val choices =
         listOf<Int?>(null) +
@@ -71,16 +63,11 @@ internal fun CompactTimingPreference(hub: ConversationHub, backend: String) {
         enabled = claude.autoCompact,
         onSelectedIndexChange = { index ->
             val chosen = choices.getOrNull(index)
-            val bridge = hub.configBridge
-            if (bridge != null) {
-                bridge.setLocalClaude(
-                    backend,
-                    compactPercent = chosen,
-                    clearCompactPercent = chosen == null,
-                )
-            } else {
-                claude.autoCompactPercent = chosen
-            }
+            hub.setLocalClaude(
+                backend,
+                compactPercent = chosen,
+                clearCompactPercent = chosen == null,
+            )
         },
     )
 }

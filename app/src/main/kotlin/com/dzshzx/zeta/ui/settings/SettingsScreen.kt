@@ -125,7 +125,10 @@ private fun SettingsHome(
     onOpenSubPage: (SettingsSubPage) -> Unit,
 ) {
     val context = LocalContext.current
-    LaunchedEffect(hub) { hub.accountsBridge?.openSettings() }
+    LaunchedEffect(hub) {
+        hub.accountsBridge?.openSettings()
+        hub.configBridge?.refreshPrefs()
+    }
     MiuixPage(
         title = Strings.settingsHomeTitle(),
         onBack = onBack,
@@ -188,7 +191,7 @@ private fun SettingsHome(
                         startAction = { SettingsIcon(MiuixIcons.Theme) },
                         endActions = {
                             PreferenceValue(
-                                when (hub.settings.darkTheme) {
+                                when (hub.darkTheme) {
                                     null -> Strings.commonFollowSystem()
                                     false -> Strings.commonThemeLight()
                                     true -> Strings.commonThemeDark()
@@ -212,8 +215,8 @@ private fun SettingsHome(
                     SwitchPreference(
                         title = Strings.settingsHomeAutoLoadImages(),
                         startAction = { SettingsIcon(MiuixIcons.Image) },
-                        checked = hub.settings.autoLoadRemoteImages,
-                        onCheckedChange = { hub.settings.autoLoadRemoteImages = it },
+                        checked = hub.autoLoadRemoteImages,
+                        onCheckedChange = { hub.setAutoLoadRemoteImages(it) },
                     )
                 }
                 item {
@@ -235,7 +238,7 @@ private fun SettingsHome(
                 }
             }
         }
-        item(key = "about") { AboutGroup(onOpenSubPage) }
+        item(key = "about") { AboutGroup(hub, onOpenSubPage) }
     }
 }
 
@@ -248,7 +251,7 @@ private fun SettingsHome(
 private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit) {
     val host = hub.remoteHost(backend)
     val usable = hub.usable(backend)
-    val harness = hub.settings.defaultHarness(backend)
+    val harness = hub.defaultHarness(backend)
     val defaults = hub.claudeDefaults(backend, harness)
     LaunchedEffect(backend, harness, usable) {
         if (usable && hub.claudeDefaults(backend, harness) == null) {

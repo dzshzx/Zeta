@@ -95,15 +95,48 @@ func TestDeviceCwd(t *testing.T) {
 	}
 }
 
-// 「常规」的自动加载网络图片存进设置。
+// prefs / prefs.set 支持全部中枢持有偏好项的局部更新与三态 dark 清空。
 func TestPrefs(t *testing.T) {
 	c, _ := newCore(t)
-	if call[Prefs](t, c, "prefs", nil).AutoLoadRemoteImages {
-		t.Fatal("默认就开着")
+	init := call[Prefs](t, c, "prefs", nil)
+	if init.Dark != nil || init.AutoLoadRemoteImages || !init.AutoUpdateCheck || init.UpdateCheckedAt != 0 || init.UpdateNotified != 0 || init.SessionSort != string(settings.SortReplied) {
+		t.Fatalf("默认 prefs 异常：%+v", init)
 	}
-	call[map[string]bool](t, c, "prefs.set", map[string]bool{"auto_load_remote_images": true})
-	if !call[Prefs](t, c, "prefs", nil).AutoLoadRemoteImages || !c.hub.Settings().AutoLoadRemoteImages() {
-		t.Fatal("没存上")
+
+	// 只传单个字段（iOS 兼容写法），其他字段保持不变。
+	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": true})
+	afterImg := call[Prefs](t, c, "prefs", nil)
+	if !afterImg.AutoLoadRemoteImages || !afterImg.AutoUpdateCheck || afterImg.Dark != nil {
+		t.Fatalf("只改图片开关后：%+v", afterImg)
+	}
+
+	// 同时改 dark 与更新三项，再局部改一个字段不覆盖 dark。
+	call[OKReply](t, c, "prefs.set", map[string]any{
+		"dark":              true,
+		"auto_update_check": false,
+		"update_checked_at": int64(1795000300000),
+		"update_notified":   905,
+	})
+	call[OKReply](t, c, "prefs.set", map[string]any{"auto_load_remote_images": false})
+	mid := call[Prefs](t, c, "prefs", nil)
+	if mid.Dark == nil || !*mid.Dark || mid.AutoLoadRemoteImages || mid.AutoUpdateCheck || mid.UpdateCheckedAt != 1795000300000 || mid.UpdateNotified != 905 {
+		t.Fatalf("局部更新后：%+v", mid)
+	}
+
+	// dark 显式传 null 清除回跟随系统，update_checked_at 传 0 回到 0。
+	call[OKReply](t, c, "prefs.set", map[string]any{"dark": nil, "update_checked_at": int64(0)})
+	cleared := call[Prefs](t, c, "prefs", nil)
+	if cleared.Dark != nil || cleared.UpdateCheckedAt != 0 || cleared.UpdateNotified != 905 {
+		t.Fatalf("清空 dark 与 checkedAt 后：%+v", cleared)
+	}
+	if _, set := c.hub.Settings().Dark(); set {
+		t.Fatal("dark 清除后不应仍为已设置")
+	}
+
+	// sort 写入后 prefs 只读返回最新排序。
+	call[OKReply](t, c, "sort", map[string]string{"sort": "created"})
+	if got := call[Prefs](t, c, "prefs", nil).SessionSort; got != "created" {
+		t.Fatalf("prefs.session_sort = %q, want created", got)
 	}
 }
 
@@ -157,9 +190,9 @@ func TestDeviceHint(t *testing.T) {
 	}
 }
 
-// device.add 与 settings.sync 把设备与归属中枢的设置写入内存并落盘。
-func TestDeviceAddAndSettingsSync(t *testing.T) {
-	c, _ := newCore(t)
+// device.add、backend、device.setharness（含 if_unset）与 pins.list / pins.import。
+func TestDeviceAddBackendHarnessAndPins(t *testing.T) {
+	c, d := newCore(t)
 	c.hasKey = func(id string) bool { return id == "k-1" }
 	hostKey := sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey())
 	first := call[AddReply](t, c, "device.add", map[string]any{
@@ -187,52 +220,48 @@ func TestDeviceAddAndSettingsSync(t *testing.T) {
 		t.Fatalf("devices = %+v", list)
 	}
 
-	dark := true
-	call[OKReply](t, c, "settings.sync", map[string]any{
-		"backend":                 first.ID,
-		"pane_all":                true,
-		"session_sort":            "created",
-		"dark_set":                true,
-		"dark":                    &dark,
-		"auto_load_remote_images": true,
-		"auto_update_check":       false,
-		"update_checked_at":       int64(1795000300000),
-		"update_notified":         905,
-		"remote_claude":           []string{first.ID + "/defaultHarness=agy", first.ID + "/autoCompact=false"},
-	})
+	// allHosts 模式下调 backend 只切默认设备不退出全设备视图。
+	call[OKReply](t, c, "list", map[string]string{"id": ""})
+	call[OKReply](t, c, "backend", map[string]string{"id": second.ID})
 	st := call[State](t, c, "state", nil)
-	if st.Backend != first.ID || st.Listed != "" || st.Side.Sort != "created" {
-		t.Fatalf("settings.sync 后 state = backend:%q listed:%q sort:%q", st.Backend, st.Listed, st.Side.Sort)
-	}
-	if !call[Prefs](t, c, "prefs", nil).AutoLoadRemoteImages {
-		t.Fatal("autoLoadRemoteImages 未同步")
-	}
-	if d := device(t, c, first.ID); d.DefaultHarness != "agy" {
-		t.Fatalf("defaultHarness = %q", d.DefaultHarness)
-	}
-	s := c.hub.Settings()
-	if got, set := s.Dark(); !set || !got {
-		t.Fatalf("dark = (%v, %v)", got, set)
-	}
-	if s.AutoUpdateCheck() || s.UpdateCheckedAt().UnixMilli() != 1795000300000 || s.UpdateNotified() != 905 {
-		t.Fatalf("update prefs mismatch: auto=%v at=%d notified=%d", s.AutoUpdateCheck(), s.UpdateCheckedAt().UnixMilli(), s.UpdateNotified())
-	}
-	if s.SessionSort() != settings.SortCreated {
-		t.Fatalf("sessionSort = %q", s.SessionSort())
+	if st.Backend != second.ID || st.Listed != "" {
+		t.Fatalf("list all + backend 后 state = backend:%q listed:%q", st.Backend, st.Listed)
 	}
 
-	// dark 改回跟随系统（dark_set=true, dark=nil）
-	call[OKReply](t, c, "settings.sync", map[string]any{"dark_set": true, "dark": nil})
-	if _, set := s.Dark(); set {
-		t.Fatal("dark 改回跟随系统后不应仍为已设置")
+	// device.setharness 支持 if_unset：未设过时写入，已设过时跳过。
+	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "agy", "if_unset": true})
+	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
+		t.Fatalf("if_unset 首次设置后 = %q, want agy", got)
+	}
+	call[OKReply](t, c, "device.setharness", map[string]any{"id": first.ID, "harness": "claude", "if_unset": true})
+	if got := device(t, c, first.ID).DefaultHarness; got != "agy" {
+		t.Fatalf("if_unset 二次不应覆盖 = %q, want agy", got)
 	}
 
-	// pinned_sessions 同步落盘并刷新中枢内存
-	call[OKReply](t, c, "settings.sync", map[string]any{
-		"pinned_sessions": []string{first.ID + "/s1", "local-1", first.ID + "/s1"},
+	// pins.import 与 pins.list 合并本地待迁置顶和核心已报置顶，且 settings.sync 已删除。
+	if why := failed(t, c, "settings.sync", map[string]any{}); why == "" {
+		t.Fatal("settings.sync 应已删除")
+	}
+	call[OKReply](t, c, "pins.import", map[string]any{
+		"pins": []string{first.ID + "/s1", "local-1", first.ID + "/s1"},
 	})
-	if got := s.Pins(); len(got) != 2 || got[0] != "local-1" || got[1] != first.ID+"/s1" {
-		t.Fatalf("pins after settings.sync = %v", got)
+	gotPins := call[PinsReply](t, c, "pins.list", nil).Pins
+	if len(gotPins) != 2 || gotPins[0] != "local-1" || gotPins[1] != first.ID+"/s1" {
+		t.Fatalf("pins.list = %v", gotPins)
+	}
+	// 核心推送新的已置顶会话后，pins.list 同时包含它。
+	d.Push(first.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "s-core", Pinned: true}}})
+	c.Do(func() {})
+	gotPins = call[PinsReply](t, c, "pins.list", nil).Pins
+	wantCore := first.ID + "/s-core"
+	foundCore := false
+	for _, k := range gotPins {
+		if k == wantCore {
+			foundCore = true
+		}
+	}
+	if !foundCore {
+		t.Fatalf("pins.list 缺少核心置顶 %q: %v", wantCore, gotPins)
 	}
 }
 

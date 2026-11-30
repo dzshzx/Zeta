@@ -995,7 +995,7 @@ class HubConversationBridge(
                 title = event.title,
                 historyFile = null,
                 backend = event.backend,
-                harness = hub.settings.defaultHarness(event.backend),
+                harness = hub.defaultHarness(event.backend),
             )
         if (event.convId.isNotEmpty()) registerConvId(event.convId, created)
         hub.park(created)

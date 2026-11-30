@@ -13,8 +13,11 @@ import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
 import com.dzshzx.zeta.core.hub.DeviceHubBridge
+import com.dzshzx.zeta.core.hub.HubClaudeLocal
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubModelChoices
+import com.dzshzx.zeta.core.hub.HubPrefs
+import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -71,6 +74,15 @@ class ConversationHub(val platform: HubPlatform) {
     private var hubRemoteHosts by mutableStateOf<List<RemoteHost>>(emptyList())
     private var hubLocalCustomName by mutableStateOf<String?>(null)
     private var hubLocalDefaultCwd by mutableStateOf<String?>(null)
+    private var rawBackend by mutableStateOf(Backends.LOCAL)
+    private var rawPaneAll by mutableStateOf(false)
+    private var hubDarkTheme by mutableStateOf(platform.settings.darkThemeCache)
+    private var hubAutoLoadRemoteImages by mutableStateOf(false)
+    private var hubAutoUpdateCheck by mutableStateOf(true)
+    private var hubUpdateCheckedAt by mutableStateOf(0L)
+    private var hubUpdateNotified by mutableStateOf(0)
+    private val hubClaudeLocals = mutableStateMapOf<String, HubClaudeLocal>()
+    private val hubDefaultHarnesses = mutableStateMapOf<String, String>()
 
     /** 挂载设备清单中枢桥接（替换旧桥接时会关闭旧实例）。 */
     fun attachDeviceBridge(bridge: DeviceHubBridge) {
@@ -80,7 +92,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (previous != null && previous !== bridge) previous.close()
     }
 
-    /** 卸载设备清单中枢桥接并回退本地设置。 */
+    /** 卸载设备清单中枢桥接。 */
     fun detachDeviceBridge() {
         val previous = deviceBridge ?: return
         deviceBridge = null
@@ -91,24 +103,178 @@ class ConversationHub(val platform: HubPlatform) {
     val settings: Settings
         get() = platform.settings
 
-    /** 当前所有远程主机：挂有中枢桥接时以中枢 state.devices 投影为唯一来源，否则读本地设置（离线单测）。 */
+    /** 当前所有远程主机（由中枢 state.devices 投影；离线单测经 [updateRemoteHosts] 注入）。 */
     val remoteHosts: List<RemoteHost>
-        get() = if (deviceBridge != null) hubRemoteHosts else settings.remoteHosts
+        get() = hubRemoteHosts
+
+    /** 外观深浅色（null 跟随系统，true 深色，false 浅色）：冷启动首帧取单向缓存，随后以中枢 `prefs` 为准。 */
+    val darkTheme: Boolean?
+        get() = hubDarkTheme
+
+    /** 回答里的网络图片是否自动加载（归属中枢 `prefs`）。 */
+    val autoLoadRemoteImages: Boolean
+        get() = hubAutoLoadRemoteImages
+
+    /** 是否每天最多自动检查一次更新（归属中枢 `prefs`）。 */
+    val autoUpdateCheck: Boolean
+        get() = hubAutoUpdateCheck
+
+    /** 上次检查更新的毫秒时间戳（归属中枢 `prefs`）。 */
+    val updateCheckedAt: Long
+        get() = hubUpdateCheckedAt
+
+    /** 最近已发通知的新版本 versionCode（归属中枢 `prefs`）。 */
+    val updateNotified: Int
+        get() = hubUpdateNotified
+
+    /** 修改外观深浅色：写入中枢 `prefs.set` 并单向刷新冷启动首帧缓存。 */
+    fun setDarkTheme(dark: Boolean?) {
+        hubDarkTheme = dark
+        settings.updateDarkThemeCache(dark)
+        configBridge?.setPrefs(HubPrefsPatch(darkSet = true, dark = dark))
+    }
+
+    /** 修改回答内网络图片自动加载开关（写入中枢 `prefs.set`）。 */
+    fun setAutoLoadRemoteImages(enabled: Boolean) {
+        hubAutoLoadRemoteImages = enabled
+        configBridge?.setPrefs(HubPrefsPatch(autoLoadRemoteImages = enabled))
+    }
+
+    /** 修改自动检查更新开关（写入中枢 `prefs.set`）。 */
+    fun setAutoUpdateCheck(enabled: Boolean) {
+        hubAutoUpdateCheck = enabled
+        configBridge?.setPrefs(HubPrefsPatch(autoUpdateCheck = enabled))
+    }
+
+    /** 记录上次检查更新的时间戳（写入中枢 `prefs.set`）。 */
+    fun setUpdateCheckedAt(at: Long) {
+        hubUpdateCheckedAt = at
+        configBridge?.setPrefs(HubPrefsPatch(updateCheckedAt = at))
+    }
+
+    /** 记录已通知的新版本号（写入中枢 `prefs.set`）。 */
+    fun setUpdateNotified(versionCode: Int) {
+        hubUpdateNotified = versionCode
+        configBridge?.setPrefs(HubPrefsPatch(updateNotified = versionCode))
+    }
+
+    /** 接收中枢 `prefs` 快照并单向刷新冷启动主题缓存。在主线程上调用。 */
+    internal fun applyHubPrefs(prefs: HubPrefs) {
+        hubDarkTheme = prefs.dark
+        settings.updateDarkThemeCache(prefs.dark)
+        hubAutoLoadRemoteImages = prefs.autoLoadRemoteImages
+        hubAutoUpdateCheck = prefs.autoUpdateCheck
+        hubUpdateCheckedAt = prefs.updateCheckedAt
+        hubUpdateNotified = prefs.updateNotified
+    }
+
+    /** 设备 [backend] 上 Zeta 启动 Claude 对话的本地选项（自动压缩、压缩时机、自动标题）。 */
+    fun claudeLocal(backend: String): HubClaudeLocal =
+        hubClaudeLocals[backend]
+            ?: HubClaudeLocal(
+                autoCompact = true,
+                compactPercent = null,
+                autoTitle = true,
+                cwd = defaultCwd(backend),
+            )
+
+    /** 修改设备 [backend] 的本地 Claude 选项：立即更新本端投影并写入中枢 `claudecfg.setlocal`。 */
+    fun setLocalClaude(
+        backend: String,
+        autoCompact: Boolean? = null,
+        compactPercent: Int? = null,
+        clearCompactPercent: Boolean = false,
+        autoTitle: Boolean? = null,
+    ) {
+        val current = claudeLocal(backend)
+        hubClaudeLocals[backend] =
+            current.copy(
+                autoCompact = autoCompact ?: current.autoCompact,
+                compactPercent =
+                    when {
+                        clearCompactPercent -> null
+                        compactPercent != null -> compactPercent
+                        else -> current.compactPercent
+                    },
+                autoTitle = autoTitle ?: current.autoTitle,
+            )
+        configBridge?.setLocalClaude(
+            backend = backend,
+            autoCompact = autoCompact,
+            compactPercent = compactPercent,
+            clearCompactPercent = clearCompactPercent,
+            autoTitle = autoTitle,
+        )
+    }
+
+    /** 接收中枢 `claudecfg.local` / `claudecfg.setlocal` 返回的本地 Claude 选项。在主线程上调用。 */
+    internal fun applyHubClaudeLocal(backend: String, local: HubClaudeLocal) {
+        hubClaudeLocals[backend] = local
+    }
+
+    /** 设备 [backend] 上新对话默认使用的命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    fun defaultHarness(backend: String): String = hubDefaultHarnesses[backend] ?: Harnesses.CLAUDE
+
+    /** 修改设备 [backend] 的新对话默认工具：立即更新本端投影并写入中枢 `device.setharness`。 */
+    fun setDefaultHarness(backend: String, harness: String) {
+        val normalized = Harnesses.normalize(harness)
+        hubDefaultHarnesses[backend] = normalized
+        configBridge?.setDefaultHarness(backend, normalized, ifUnset = false)
+    }
+
+    /** 仅在设备 [backend] 尚未显式配置默认工具时写入 [harness]（交由中枢按 `zeta.json` 裁定）。 */
+    fun setDefaultHarnessIfUnset(backend: String, harness: String) {
+        val normalized = Harnesses.normalize(harness)
+        val bridge = configBridge
+        if (bridge != null) {
+            if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
+            bridge.setDefaultHarness(backend, normalized, ifUnset = true)
+            return
+        }
+        if (backend !in hubDefaultHarnesses) hubDefaultHarnesses[backend] = normalized
+    }
+
+    /** 备份导入写盘完成后在主线程同步内存状态（不重复发 RPC）。 */
+    internal fun applyImportedHubState(writes: Map<String, Any?>) {
+        if ("dark" in writes) {
+            val dark = writes["dark"] as? Boolean
+            hubDarkTheme = dark
+            settings.updateDarkThemeCache(dark)
+        }
+        (writes["autoLoadRemoteImages"] as? Boolean)?.let { hubAutoLoadRemoteImages = it }
+        (writes["autoUpdateCheck"] as? Boolean)?.let { hubAutoUpdateCheck = it }
+        (writes["sessionSort"] as? String)?.let { sessionList.applyHubSort(SessionSort.of(it)) }
+        if ("pinnedSessions" in writes) {
+            val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
+            sessionList.replacePinnedKeys(pins.toSet())
+        }
+        if ("autoCompact" in writes || "autoCompactPercent" in writes || "autoTitle" in writes) {
+            val cur = claudeLocal(Backends.LOCAL)
+            hubClaudeLocals[Backends.LOCAL] =
+                cur.copy(
+                    autoCompact = (writes["autoCompact"] as? Boolean) ?: cur.autoCompact,
+                    compactPercent =
+                        if ("autoCompactPercent" in writes) writes["autoCompactPercent"] as? Int
+                        else cur.compactPercent,
+                    autoTitle = (writes["autoTitle"] as? Boolean) ?: cur.autoTitle,
+                )
+        }
+        (writes["cwd"] as? String)?.let { hubLocalDefaultCwd = it }
+    }
 
     /** 手机本机 Debian 单次执行 `zeta-helper` 子命令的封装（文件浏览、共享文件夹与 `core-takeover`）。 */
     private val localHelper = LocalHelper(platform::asset, AppVariant.current.linuxName)
 
     /**
-     * 侧栏正看着的主机（[Backends]）：新对话默认开在它上面，会话列表列它的（[allHosts] 时列全部主机的）。设置里存的那台已经删掉时是手机本机。 可观察。换主机用
+     * 侧栏正看着的主机（[Backends]）：新对话默认开在它上面，会话列表列它的（[allHosts] 时列全部主机的）。存着的那台已经删掉时回退到第一台可用主机。 可观察。换主机用
      * [selectBackend]。
      */
     val backend: String
-        get() =
-            settings.backend.takeIf { it in backends } ?: backends.firstOrNull() ?: Backends.LOCAL
+        get() = rawBackend.takeIf { it in backends } ?: backends.firstOrNull() ?: Backends.LOCAL
 
-    /** 侧栏的会话列表列全部主机的（设备胶囊里选了「全部设备」）；没有远程主机时不算。可观察。用 [selectAllHosts] 开，[selectBackend] 关。 */
+    /** 侧栏的会话列表列全部主机的（设备胶囊里选了「全部设备」）；没有远程主机时不算。可观察。用 [selectAllHosts] 开，[listOnly] 关。 */
     val allHosts: Boolean
-        get() = settings.paneAll && remoteHosts.isNotEmpty()
+        get() = rawPaneAll && remoteHosts.isNotEmpty()
 
     /** 侧栏的会话列表列哪几台主机的。 */
     val listedBackends: List<String>
@@ -217,18 +383,14 @@ class ConversationHub(val platform: HubPlatform) {
                 modelStates[harnessKey(host.id, h)] = DeviceModelState()
             }
         } else {
-            updateRemoteHosts(settings.remoteHosts + host)
+            updateRemoteHosts(hubRemoteHosts + host)
         }
         if (agyOnly) applyAddedAgyHarness(host.id)
         if (!usable(current.backend)) selectBackend(host.id)
     }
 
     private fun applyAddedAgyHarness(hostId: String) {
-        if (deviceBridge != null) {
-            settings.withoutHubSync { settings.setDefaultHarness(hostId, Harnesses.AGY) }
-        } else {
-            settings.setDefaultHarness(hostId, Harnesses.AGY)
-        }
+        hubDefaultHarnesses[hostId] = Harnesses.AGY
         if (current.backend == hostId) renewBlank()
     }
 
@@ -241,7 +403,7 @@ class ConversationHub(val platform: HubPlatform) {
             cleanupRemovedHosts()
             bridge.removeDevice(id)
         } else {
-            updateRemoteHosts(settings.remoteHosts.filterNot { it.id == id })
+            updateRemoteHosts(hubRemoteHosts.filterNot { it.id == id })
         }
     }
 
@@ -280,7 +442,7 @@ class ConversationHub(val platform: HubPlatform) {
             hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
             Harnesses.ALL.forEach { h -> resetModels(id, h) }
         } else {
-            updateRemoteHosts(settings.remoteHosts.map { if (it.id == id) updated else it })
+            updateRemoteHosts(hubRemoteHosts.map { if (it.id == id) updated else it })
         }
         return true
     }
@@ -318,7 +480,7 @@ class ConversationHub(val platform: HubPlatform) {
             bridge.trustHostKey(id, hostKey)
         } else {
             updateRemoteHosts(
-                settings.remoteHosts.map { if (it.id == id) it.copy(hostKey = hostKey) else it },
+                hubRemoteHosts.map { if (it.id == id) it.copy(hostKey = hostKey) else it },
             )
         }
     }
@@ -333,8 +495,7 @@ class ConversationHub(val platform: HubPlatform) {
             hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
             bridge.setDeviceKey(id, clean)
         } else {
-            settings.remoteHosts =
-                settings.remoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
+            hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) it.copy(key = clean) else it }
         }
     }
 
@@ -352,7 +513,7 @@ class ConversationHub(val platform: HubPlatform) {
             bridge.clearDeviceKey(keyId)
         } else {
             ssh.dropKey(keyId)
-            clearKeyInList(settings.remoteHosts, keyId)?.let(::updateRemoteHosts)
+            clearKeyInList(hubRemoteHosts, keyId)?.let(::updateRemoteHosts)
         }
     }
 
@@ -406,7 +567,7 @@ class ConversationHub(val platform: HubPlatform) {
             )
         if (refreshed == host) return
         main.post {
-            updateRemoteHosts(settings.remoteHosts.map { if (it.id == host.id) refreshed else it })
+            updateRemoteHosts(hubRemoteHosts.map { if (it.id == host.id) refreshed else it })
         }
     }
 
@@ -438,11 +599,7 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 用户给设备 [backend] 起的名字；没起是 null。 */
     fun customName(backend: String): String? =
-        if (backend == Backends.LOCAL) {
-            if (deviceBridge != null) hubLocalCustomName else settings.localName
-        } else {
-            remoteHost(backend)?.customName
-        }
+        if (backend == Backends.LOCAL) hubLocalCustomName else remoteHost(backend)?.customName
 
     /** 给设备 [backend] 起名字；[name] 为空是不起，显示它自己的名字（[originalName]）。在主线程上调用。 */
     fun rename(backend: String, name: String?) {
@@ -459,10 +616,10 @@ class ConversationHub(val platform: HubPlatform) {
             bridge.renameDevice(backend, clean.orEmpty())
             return
         }
-        if (backend == Backends.LOCAL) settings.localName = clean
+        if (backend == Backends.LOCAL) hubLocalCustomName = clean
         else
             updateRemoteHosts(
-                settings.remoteHosts.map {
+                hubRemoteHosts.map {
                     if (it.id == backend) it.copy(customName = clean) else it
                 },
             )
@@ -471,9 +628,7 @@ class ConversationHub(val platform: HubPlatform) {
     /** 主机 [backend] 上新对话的默认工作目录。 */
     fun defaultCwd(backend: String): String =
         if (backend == Backends.LOCAL) {
-            (if (deviceBridge != null) hubLocalDefaultCwd else null)
-                ?: settings.env?.defaultCwd
-                ?: "/workspace"
+            hubLocalDefaultCwd ?: settings.env?.defaultCwd ?: "/workspace"
         } else {
             remoteHost(backend)?.defaultCwd ?: "/"
         }
@@ -494,12 +649,12 @@ class ConversationHub(val platform: HubPlatform) {
             return
         }
         if (backend == Backends.LOCAL) {
-            val updated = settings.env?.copy(defaultCwd = path) ?: return
-            settings.env = updated
+            hubLocalDefaultCwd = path
+            settings.env?.let { settings.env = it.copy(defaultCwd = path) }
             renewBlank()
         } else {
             updateRemoteHosts(
-                settings.remoteHosts.map {
+                hubRemoteHosts.map {
                     if (it.id == backend) it.copy(defaultCwd = path) else it
                 },
             )
@@ -568,7 +723,7 @@ class ConversationHub(val platform: HubPlatform) {
      */
     fun refreshClaudeDefaults(
         backend: String,
-        harness: String = settings.defaultHarness(backend),
+        harness: String = defaultHarness(backend),
     ) {
         refreshModelChoices(backend, harness)
         readClaudeDefaults(backend, harness)
@@ -645,7 +800,7 @@ class ConversationHub(val platform: HubPlatform) {
             return
         }
         updateRemoteHosts(
-            settings.remoteHosts.map { if (it.id == id) it.copy(connected = connected) else it },
+            hubRemoteHosts.map { if (it.id == id) it.copy(connected = connected) else it },
         )
         sessionList.refresh()
         if (connected) reconnect(id)
@@ -952,6 +1107,7 @@ class ConversationHub(val platform: HubPlatform) {
         if (sessionList.hubDriven) {
             sessionList.refresh()
         }
+        configBridge?.refreshPrefs()
         if (needsDebian(backend)) return
         renewBlank()
         if (!sessionList.hubDriven) sessionList.refresh()
@@ -986,7 +1142,7 @@ class ConversationHub(val platform: HubPlatform) {
             title = "",
             historyFile = null,
             backend = backend,
-            harness = settings.defaultHarness(backend),
+            harness = defaultHarness(backend),
         )
 
     /** 不在眼前时答完了一轮、用户还没点开看的会话；只记在内存里，应用进程结束就没了。 */
@@ -1040,7 +1196,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun selectBackend(backend: String) {
         if (backend !in backends) return
         // 和存着的比，不和 [this.backend] 比：存着的那台刚删掉时它已经是手机本机，但列表、默认值还是那台的
-        if (backend == settings.backend && current.backend == backend) return
+        if (backend == rawBackend && current.backend == backend) return
         followBackend(backend)
         if (current.backend != backend) startNew()
     }
@@ -1049,9 +1205,9 @@ class ConversationHub(val platform: HubPlatform) {
     fun listOnly(backend: String) {
         if (backend !in backends) return
         val wasAll = allHosts
-        settings.paneAll = false
+        rawPaneAll = false
         // 换到别的主机时 followBackend 会换列表；还是这台就在这里收窄
-        if (wasAll && backend == settings.backend) relist(backend)
+        if (wasAll && backend == rawBackend) relist(backend)
         selectBackend(backend)
     }
 
@@ -1059,7 +1215,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun selectAllHosts() {
         if (allHosts || remoteHosts.isEmpty()) return
         val listed = listedBackends
-        settings.paneAll = true
+        rawPaneAll = true
         sessionList.listAll(backends - listed)
     }
 
@@ -1068,15 +1224,17 @@ class ConversationHub(val platform: HubPlatform) {
         sessionList.listOnly(backend)
     }
 
-    /** 侧栏换成主机 [backend] 的：Claude Code 的默认值，会话列表换成它的（列着全部主机时列表不用换）。 当前对话不动。 */
+    /**
+     * 侧栏换成主机 [backend] 的：Claude Code 的默认值，会话列表换成它的（列着全部主机时列表不用换，只发 `backend` RPC 持久默认设备）。当前对话不动。
+     */
     private fun followBackend(backend: String) {
-        if (backend == settings.backend) return
-        settings.backend = backend
-        if (!allHosts) relist(backend)
+        if (backend == rawBackend) return
+        rawBackend = backend
+        if (allHosts) deviceBridge?.selectBackend(backend) else relist(backend)
         refreshClaudeDefaults(backend)
     }
 
-    /** 接收来自 Go `zeta-hub` 的 `state.devices` / `local_name` 投影补丁。在主线程上调用。 */
+    /** 接收来自 Go `zeta-hub` 的 `state.devices` / `local_name` / `backend` / `listed` 投影补丁。在主线程上调用。 */
     internal fun applyHubDevices(patch: HubDevicesPatch) {
         val firstSync = !devicesSynced
         val before = hubRemoteHosts.associateBy { it.id }
@@ -1089,24 +1247,30 @@ class ConversationHub(val platform: HubPlatform) {
             }
             syncDefaultHarnessesFromHub(patch.defaultHarnesses)
         }
-        if (patch.localNameUpdated) {
-            hubLocalCustomName = patch.localName
-        }
-        if (patch.devicesUpdated || patch.full) {
-            devicesSynced = true
-        }
+        if (patch.localNameUpdated) hubLocalCustomName = patch.localName
+        applyHubSelection(patch)
+        if (patch.devicesUpdated || patch.full) devicesSynced = true
         if (patch.devicesUpdated) {
             reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
+        } else if (patch.backendUpdated && current.backend != backend) {
+            renewBlank()
         }
+    }
+
+    private fun applyHubSelection(patch: HubDevicesPatch) {
+        if (patch.backendUpdated && !patch.backend.isNullOrEmpty()) {
+            rawBackend = patch.backend
+        }
+        if (!patch.listedUpdated) return
+        val hasDevices =
+            if (patch.devicesUpdated) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
+            else hubRemoteHosts.isNotEmpty() || platform.local != null
+        if (hasDevices) rawPaneAll = patch.listed.isNullOrEmpty()
     }
 
     private fun syncDefaultHarnessesFromHub(harnesses: Map<String, String>) {
         if (harnesses.isEmpty()) return
-        settings.withoutHubSync {
-            harnesses.forEach { (id, harness) ->
-                if (settings.defaultHarness(id) != harness) settings.setDefaultHarness(id, harness)
-            }
-        }
+        harnesses.forEach { (id, harness) -> hubDefaultHarnesses[id] = harness }
     }
 
     private fun reconcileHubHostChanges(
@@ -1153,8 +1317,8 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 离线/单测模式直接改远程主机清单。在主线程上调用。 */
     internal fun updateRemoteHosts(hosts: List<RemoteHost>) {
-        val before = settings.remoteHosts.associateBy { it.id }
-        settings.remoteHosts = hosts
+        val before = hubRemoteHosts.associateBy { it.id }
+        hubRemoteHosts = hosts
         resetChangedHostModels(before, hosts)
         cleanupRemovedHosts()
     }
@@ -1176,17 +1340,10 @@ class ConversationHub(val platform: HubPlatform) {
         quotas.filterKeys { it.backend !in ids }.values.forEach(QuotaService::close)
         quotas.keys.retainAll { it.backend in ids }
         accountServices.keys.retainAll { it.backend in ids }
-        val prunedClaude =
-            settings.remoteClaude.filterKeys {
-                HostKeys.hostOf(it) == Backends.LOCAL || HostKeys.hostOf(it) in ids
-            }
-        if (deviceBridge != null) {
-            settings.withoutHubSync { settings.remoteClaude = prunedClaude }
-        } else {
-            settings.remoteClaude = prunedClaude
-        }
+        hubClaudeLocals.keys.retainAll { it == Backends.LOCAL || it in ids }
+        hubDefaultHarnesses.keys.retainAll { it == Backends.LOCAL || it in ids }
         platform.hostsRemoved(ids)
-        if (settings.backend !in ids) {
+        if (rawBackend !in ids) {
             selectBackend(backends.firstOrNull() ?: Backends.LOCAL)
         } else {
             renewBlank()
@@ -1223,7 +1380,7 @@ class ConversationHub(val platform: HubPlatform) {
                         "",
                         null,
                         backend = backend,
-                        harness = settings.defaultHarness(backend),
+                        harness = defaultHarness(backend),
                     ),
             )
         }

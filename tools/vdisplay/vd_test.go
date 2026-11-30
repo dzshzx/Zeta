@@ -16,7 +16,10 @@ func TestParse(t *testing.T) {
 	good := [][]string{
 		{"build"}, {"start"}, {"start", "1220", "2656", "520"}, {"shot", "a.png"}, {"tap", "1", "2"},
 		{"swipe", "1", "2", "3", "4"}, {"swipe", "1", "2", "3", "4", "300"}, {"text", "hi"}, {"key", "KEYCODE_BACK"},
-		{"prefs", "a", "b_c"}, {"prefs-set", "cwd=/tmp", "phoneDisplay:int=3"}, {"fake", "x.jsonl"}, {"fake", "--off"}, {"fake", "--mark", "paused"},
+		{"prefs", "a", "b_c"}, {"prefs-set", "cwd=/tmp", "phoneDisplay:int=3"},
+		{"hub-prefs"}, {"hub-prefs", "backend"}, {"--release", "hub-prefs", "dark"},
+		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `remoteClaude:set=["a=1"]`},
+		{"fake", "x.jsonl"}, {"fake", "--off"}, {"fake", "--mark", "paused"},
 		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"}, {"debian", "--stdin", "cat"},
 		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"},
 	}
@@ -28,6 +31,9 @@ func TestParse(t *testing.T) {
 	bad := [][]string{
 		{}, {"nope"}, {"start", "1"}, {"start", "1", "2"}, {"tap", "1"}, {"tap", "1", "x"}, {"swipe", "1", "2", "3"},
 		{"key", "3; reboot"}, {"prefs"}, {"prefs", "a=b"}, {"prefs-set", "a b=c"}, {"prefs-set", "n:int=x"},
+		{"hub-prefs", "a", "b"}, {"hub-prefs", "a=b"}, {"hub-prefs-set"}, {"--release", "hub-prefs-set", "backend=local"},
+		{"hub-prefs-set", "dark:b=1"}, {"hub-prefs-set", "n:i=x"}, {"hub-prefs-set", "n:l=x"},
+		{"hub-prefs-set", "x:set=notjson"}, {"hub-prefs-set", "x:set=null"}, {"hub-prefs-set", "x:int=1"},
 		{"--release", "prefs-set", "a=b"}, {"--release", "fake", "x"}, {"fake", "--mark"}, {"fake", "x.jsonl", "y"}, {"fake", "--mark", "a b"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
 		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"},
 	}
@@ -221,38 +227,58 @@ func TestParseMain(t *testing.T) {
 	}
 }
 
-func TestApplyHubPrefs(t *testing.T) {
-	orig := []byte(`{"backend":{"t":"s","v":"local"},"pinnedSessions":{"t":"set","v":["s1"]}}`)
-	out, changed, err := applyHubPrefs(orig, []string{
+func TestHubPrefsSetAndFormat(t *testing.T) {
+	orig := []byte(`{"backend":{"t":"s","v":"local"},"keep":{"t":"s","v":"ok"}}`)
+	out, keys, err := applyHubPrefsSet(orig, []string{
 		`remoteHosts=[{"id":"r-1","via":"direct"}]`,
 		`backend=r-1`,
-		`sessionSort=manual`,
-		`rootfs=/data/local/zeta/no-debian`,
+		`paneAll:b=false`,
+		`updateNotified:i=905`,
+		`updateCheckedAt:l=1795000300000`,
+		`remoteClaude:set=["local/defaultHarness=agy","r-1/autoCompact=false"]`,
 	})
-	if err != nil || !changed {
-		t.Fatalf("applyHubPrefs: changed=%v err=%v", changed, err)
+	if err != nil {
+		t.Fatalf("applyHubPrefsSet: %v", err)
 	}
-	var got map[string]struct {
-		T string `json:"t"`
-		V any    `json:"v"`
+	wantKeys := []string{"remoteHosts", "backend", "paneAll", "updateNotified", "updateCheckedAt", "remoteClaude"}
+	if !slices.Equal(keys, wantKeys) {
+		t.Fatalf("keys = %v, want %v", keys, wantKeys)
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
+
+	checks := map[string]string{
+		"remoteHosts":     "[{\"id\":\"r-1\",\"via\":\"direct\"}]\n",
+		"backend":         "r-1\n",
+		"paneAll":         "false\n",
+		"updateNotified":  "905\n",
+		"updateCheckedAt": "1795000300000\n",
+		"remoteClaude":    "[\"local/defaultHarness=agy\",\"r-1/autoCompact=false\"]\n",
+		"keep":            "ok\n",
+		"missing":         "",
+	}
+	for k, want := range checks {
+		got, err := formatHubPref(out, k)
+		if err != nil || got != want {
+			t.Errorf("formatHubPref(%s) = (%q, %v), want (%q, nil)", k, got, err, want)
+		}
+	}
+
+	// 从空文件直接创建也应产出合法 JSON。
+	fresh, _, err := applyHubPrefsSet(nil, []string{"dark:b=true"})
+	if err != nil {
+		t.Fatalf("fresh applyHubPrefsSet: %v", err)
+	}
+	if got, err := formatHubPref(fresh, "dark"); err != nil || got != "true\n" {
+		t.Fatalf("fresh dark = (%q, %v)", got, err)
+	}
+	if got, err := formatHubPref(nil, "dark"); err != nil || got != "" {
+		t.Fatalf("empty file formatHubPref = (%q, %v)", got, err)
+	}
+	// 验证输出结构确实是 {t,v} 格式。
+	var raw map[string]hubJSONRawEntry
+	if err := json.Unmarshal(out, &raw); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if got["backend"].T != "s" || got["backend"].V != "r-1" {
-		t.Errorf("backend = %+v", got["backend"])
-	}
-	if got["desktopSessionSort"].V != "manual" {
-		t.Errorf("desktopSessionSort = %+v", got["desktopSessionSort"])
-	}
-	if _, hasRootfs := got["rootfs"]; hasRootfs {
-		t.Errorf("Android 独有键 rootfs 不应写入 hub zeta.json")
-	}
-	if got["pinnedSessions"].T != "set" {
-		t.Errorf("未改动的键应保留：%v", got["pinnedSessions"])
-	}
-	_, changed2, err2 := applyHubPrefs(orig, []string{`rootfs=/tmp/x`})
-	if err2 != nil || changed2 {
-		t.Fatalf("仅改 Android 独有键不应触发变更：changed=%v err=%v", changed2, err2)
+	if raw["paneAll"].T != "b" || raw["updateCheckedAt"].T != "l" || raw["remoteClaude"].T != "set" {
+		t.Fatalf("entry types = %+v", raw)
 	}
 }

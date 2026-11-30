@@ -27,9 +27,12 @@ import com.dzshzx.zeta.core.EnvShell
 import com.dzshzx.zeta.core.PathCheck
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.PrefsListStore
-import com.dzshzx.zeta.core.PromptStore
+import com.dzshzx.zeta.core.SavedPrompts
+import com.dzshzx.zeta.core.SessionIdPattern
+import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolders
+import com.dzshzx.zeta.core.hub.HubPrefsPatch
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.showToast
@@ -260,18 +263,42 @@ private fun PlanDetails(plan: ImportPlan) {
     }
 }
 
+/** 合并 Android 本机设置与共用中枢当前状态，生成供备份导出与导入比对使用的统一快照。耗时（含中枢 RPC），别在主线程调用。 */
+internal fun backupSnapshot(hub: ConversationHub): Map<String, Any?> {
+    val out = HashMap<String, Any?>(hub.settings.snapshot())
+    for (key in SettingsBackup.HUB_KEYS) out.remove(key)
+
+    val prefs = hub.configBridge?.readPrefs()
+    val dark = if (prefs != null) prefs.dark else hub.darkTheme
+    if (dark != null) out["dark"] = dark
+    out["autoLoadRemoteImages"] = prefs?.autoLoadRemoteImages ?: hub.autoLoadRemoteImages
+    out["autoUpdateCheck"] = prefs?.autoUpdateCheck ?: hub.autoUpdateCheck
+    out["sessionSort"] = (prefs?.sessionSort ?: hub.sessionList.sort).key
+
+    val localClaude =
+        hub.configBridge?.readLocalClaude(Backends.LOCAL) ?: hub.claudeLocal(Backends.LOCAL)
+    out["autoCompact"] = localClaude.autoCompact
+    localClaude.compactPercent?.let { out["autoCompactPercent"] = it }
+    out["autoTitle"] = localClaude.autoTitle
+    if (hub.settings.env != null) {
+        out["cwd"] = localClaude.cwd.takeIf { it.isNotEmpty() } ?: hub.defaultCwd(Backends.LOCAL)
+    }
+
+    val rawPins = hub.sessionList.bridge?.listPins() ?: hub.sessionList.pinnedKeys
+    out["pinnedSessions"] = rawPins.filterTo(LinkedHashSet(), SessionIdPattern::matches)
+    out[SavedPrompts.KEY] = SavedPrompts.encode(hub.platform.prompts.load())
+    return out
+}
+
 private fun writeBackup(context: Context, hub: ConversationHub, uri: Uri): Boolean {
     val exportedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
-    val base = hub.settings.snapshot()
-    val snapshot =
-        if (hub.settings.env != null) base + ("cwd" to hub.defaultCwd(Backends.LOCAL)) else base
     return context.writeText(
         uri,
-        SettingsBackup.export(snapshot, BuildConfig.VERSION_NAME, exportedAt),
+        SettingsBackup.export(backupSnapshot(hub), BuildConfig.VERSION_NAME, exportedAt),
     )
 }
 
-/** 读文件、校验、和当前设置比对。耗时（读文件，查工作目录在不在），别在主线程调用。 */
+/** 读文件、校验、和当前设置比对。耗时（读文件，查工作目录与中枢状态），别在主线程调用。 */
 private fun readBackup(context: Context, hub: ConversationHub, uri: Uri): ImportReview {
     val bytes =
         runCatching {
@@ -293,7 +320,7 @@ private fun readBackup(context: Context, hub: ConversationHub, uri: Uri): Import
     }
     return ImportReview.Ready(
         backup,
-        SettingsBackup.plan(backup, hub.settings.snapshot(), extraSkips),
+        SettingsBackup.plan(backup, backupSnapshot(hub), extraSkips),
     )
 }
 
@@ -310,15 +337,19 @@ private fun cwdProblem(hub: ConversationHub, cwd: String): String? {
     }
 }
 
-/** 写回存储（[Settings.restore] 写完各项就按新值重读，界面跟着变），空着的新对话换到导入的默认工作目录。返回写了几项；没写成返回 null。在主线程上调用。 */
+/** 写回 Android 本机设置与共用中枢（各自拆开落盘），刷新内存状态并按需重建空白新对话。返回写了几项；没写成返回 null。在主线程上调用。 */
 private suspend fun applyBackup(
     context: Context,
     hub: ConversationHub,
     ready: ImportReview.Ready,
 ): Int? {
     val writes = SettingsBackup.writes(ready.backup, ready.plan)
-    if (!withContext(Dispatchers.IO) { restoreBackup(context, hub.settings, writes) }) return null
-    (writes["cwd"] as? String)?.let { hub.setDefaultCwd(Backends.LOCAL, it) }
+    val ok =
+        withContext(Dispatchers.IO) {
+            restoreBackup(context, hub.settings, writes) && restoreHubBackup(hub, writes)
+        }
+    if (!ok) return null
+    hub.applyImportedHubState(writes)
     hub.renewBlank()
     // 共享了内部存储的目录时，Linux 用户要在 media_rw 组里才能读写，和在共享文件夹页添加时一样补上
     val config = hub.settings.env
@@ -333,19 +364,76 @@ private suspend fun applyBackup(
 }
 
 /**
- * 把导入要写的值（[SettingsBackup.writes]）写回存储，成功返回 true。可以在后台线程调用。 存成清单的几项（常用指令、定时任务、通知触发）经各自的 store
- * 写：内存里的那份跟着换，定时任务的闹钟跟着重排；其余一次写进 [settings]，其中归属中枢的几项由 [Settings.restore] 交给平台推给 `zeta-hub`。
+ * 把导入要写的值中归属 Android 的部分写回 `zeta.xml`，成功返回 true。可以在后台线程调用。 存成清单的几项（定时任务、通知触发）经各自的 store
+ * 写；归属共用中枢的键不写进 `zeta.xml`，另由 [restoreHubBackup] 走中枢 RPC 写入。
  */
 internal fun restoreBackup(
     context: Context,
     settings: Settings,
     writes: Map<String, Any?>,
 ): Boolean {
-    val stores =
-        listOf<PrefsListStore<*>>(PromptStore, ScheduleStore, NotifyRuleStore).associateBy {
-            it.key
+    val stores = listOf<PrefsListStore<*>>(ScheduleStore, NotifyRuleStore).associateBy { it.key }
+    val androidWrites = writes.filterKeys { it !in SettingsBackup.HUB_KEYS }
+    if (!settings.restore(androidWrites.filterKeys { it !in stores })) return false
+    for ((key, value) in androidWrites) stores[key]?.replace(context, value as String?)
+    return true
+}
+
+/** 把导入要写的值中归属共用中枢的部分经中枢 RPC 同步落盘。耗时，别在主线程调用。 */
+internal fun restoreHubBackup(hub: ConversationHub, writes: Map<String, Any?>): Boolean =
+    restoreHubPrefs(hub, writes) &&
+        restoreHubClaude(hub, writes) &&
+        restoreHubSessionAndCwd(hub, writes)
+
+private fun restoreHubPrefs(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
+    val patch =
+        HubPrefsPatch(
+            darkSet = "dark" in writes,
+            dark = writes["dark"] as? Boolean,
+            autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+            autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
+        )
+    if (patch.isEmpty) return true
+    val bridge = hub.configBridge ?: return true
+    return bridge.setPrefsSync(patch)
+}
+
+private fun restoreHubClaude(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
+    val hasCompact = "autoCompact" in writes
+    val hasPercent = "autoCompactPercent" in writes
+    val hasTitle = "autoTitle" in writes
+    if (!hasCompact && !hasPercent && !hasTitle) return true
+    val bridge = hub.configBridge ?: return true
+    val pct = writes["autoCompactPercent"] as? Int
+    return bridge.setLocalClaudeSync(
+        backend = Backends.LOCAL,
+        autoCompact = writes["autoCompact"] as? Boolean,
+        compactPercent = pct,
+        clearCompactPercent = hasPercent && pct == null,
+        autoTitle = writes["autoTitle"] as? Boolean,
+    ) != null
+}
+
+private fun restoreHubSessionAndCwd(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
+    val sessionBridge = hub.sessionList.bridge
+    (writes["sessionSort"] as? String)?.let { sortKey ->
+        if (sessionBridge != null && !sessionBridge.setSortSync(SessionSort.of(sortKey))) {
+            return false
         }
-    if (!settings.restore(writes.filterKeys { it !in stores })) return false
-    for ((key, value) in writes) stores[key]?.replace(context, value as String?)
+    }
+    if ("pinnedSessions" in writes) {
+        val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
+        if (sessionBridge != null && !sessionBridge.importPins(pins)) return false
+    }
+    if (SavedPrompts.KEY in writes) {
+        val prompts = SavedPrompts.decode(writes[SavedPrompts.KEY] as? String)
+        hub.platform.prompts.update { prompts }
+    }
+    (writes["cwd"] as? String)?.let { cwd ->
+        val deviceBridge = hub.deviceBridge
+        if (deviceBridge != null && !deviceBridge.setDeviceCwdSync(Backends.LOCAL, cwd)) {
+            return false
+        }
+    }
     return true
 }

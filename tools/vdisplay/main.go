@@ -69,9 +69,16 @@ var commands = []spec{
 		help: "读 Zeta 设置（shared_prefs/zeta.xml）里这几项，只按键名取，不整份输出",
 		run:  func(v *vd, c *command) { v.prefs(c.args) }},
 	{name: "prefs-set", params: "键[:int]=值…", min: 1, max: -1, check: checkPrefsSet, devOnly: true,
-		help: `改测试版的设置（默认是字符串，:int 是整数）：force-stop 后原地改写；
+		help: `改测试版的设置（shared_prefs/zeta.xml，默认是字符串，:int 是整数）：force-stop 后原地改写；
 每个键第一次改时记下原值，stop 时改回去（phoneDisplay 一律删掉）`,
 		run: func(v *vd, c *command) { v.prefsSet(c.args) }},
+	{name: "hub-prefs", params: "[键名]", max: 1, check: checkHubPrefs,
+		help: "读中枢设置（files/hub/zeta.json）：不带键名输出整份 JSON，带键名输出解码后的值（缺失时输出空）",
+		run:  func(v *vd, c *command) { v.hubPrefs(c.args) }},
+	{name: "hub-prefs-set", params: "键[:s|i|l|b|set]=值…", min: 1, max: -1, check: checkHubPrefsSet, devOnly: true,
+		help: `改测试版的中枢设置（files/hub/zeta.json，不存在时以应用身份创建；默认 :s，支持 :i/:l/:b/:set）：
+force-stop 后原地改写；第一次改前备份原文件（或记下原先不存在），stop 时还原`,
+		run: func(v *vd, c *command) { v.hubPrefsSet(c.args) }},
 	{name: "sh", params: "[--stdin] '命令'", min: 1, max: 1, pipesStdin: true,
 		help: "在 Android 一侧以 root 跑一条 shell 命令，原样输出、带回退出码；--stdin 时把标准输入交给它",
 		run:  (*vd).sh},
@@ -87,7 +94,7 @@ fake --mark 标记名：放下剧本里 {"wait":"标记名"} 等的标记`,
 	{name: "status", help: "虚拟屏在不在、屏号",
 		run: func(v *vd, _ *command) { v.status() }},
 	{name: "stop",
-		help: `关掉虚拟屏（屏上的应用随屏销毁）；测试版另外 force-stop，撤销它的通知监听、改回 prefs-set 改过的设置，
+		help: `关掉虚拟屏（屏上的应用随屏销毁）；测试版另外 force-stop，撤销它的通知监听、改回 prefs-set 与 hub-prefs-set 改过的设置，
 并把它留在用户「最近任务」里的记录全部清掉，假 Claude 的剧本也删掉。
 force-stop 会让系统把那个包的无障碍服务从启用列表里拿掉，所以不对正式版做`,
 		run: func(v *vd, _ *command) { v.stop() }},
@@ -126,8 +133,9 @@ type command struct {
 }
 
 var (
-	keyName    = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
-	assignment = regexp.MustCompile(`(?s)^([A-Za-z0-9_]+)(?::(int))?=(.*)$`)
+	keyName       = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	assignment    = regexp.MustCompile(`(?s)^([A-Za-z0-9_]+)(?::(int))?=(.*)$`)
+	hubAssignment = regexp.MustCompile(`(?s)^([A-Za-z0-9_]+)(?::(s|i|l|b|set))?=(.*)$`)
 )
 
 // parse 认出命令、核对参数，出错时返回给人看的说明。
@@ -205,6 +213,22 @@ func checkPrefsSet(c *command) error {
 		}
 		if _, err := strconv.Atoi(m[3]); m[2] == "int" && err != nil {
 			return fmt.Errorf("%s 不是整数", a)
+		}
+	}
+	return nil
+}
+
+func checkHubPrefs(c *command) error {
+	if len(c.args) == 1 && !keyName.MatchString(c.args[0]) {
+		return fmt.Errorf("用法：vd [--release] hub-prefs [键名]（键名只含字母、数字、下划线）")
+	}
+	return nil
+}
+
+func checkHubPrefsSet(c *command) error {
+	for _, a := range c.args {
+		if _, _, err := parseHubAssignment(a); err != nil {
+			return err
 		}
 	}
 	return nil

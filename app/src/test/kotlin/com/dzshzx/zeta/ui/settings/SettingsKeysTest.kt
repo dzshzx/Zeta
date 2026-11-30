@@ -5,9 +5,7 @@ import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.ComposerDrafts
 import com.dzshzx.zeta.core.LinuxEnvConfig
-import com.dzshzx.zeta.core.PromptStore
-import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedFolder
 import com.dzshzx.zeta.core.SharedPrefStore
@@ -26,6 +24,7 @@ import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -36,8 +35,9 @@ import org.robolectric.annotation.Config
 
 /**
  * SharedPreferences `zeta`
- * 里的每个键，要么进备份（[SettingsBackup.items]），要么是这台手机特有的（[SettingsBackup.machineKeys]）。 用真的 [Settings] 和各个
- * store 把每个设置都写一遍，再看存储里出现了哪些键。 导入时清单类的几项经各自的 store 写回（[restoreBackup]），也在这里真走一遍。
+ * 里的每个键，要么进备份（[SettingsBackup.items]），要么是这台手机特有的（[SettingsBackup.machineKeys]）；
+ * 归属共用中枢的备份键（[SettingsBackup.HUB_ONLY_KEYS]）不再写入 `zeta.xml`（仅 `dark` 保留冷启动首帧只读缓存）。 用真的 [Settings]
+ * 和各个 store 把每个 Android 设置都写一遍，再看存储里出现了哪些键；导入时清单类的几项经各自的 store 写回（[restoreBackup]），也在这里真走一遍。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -47,7 +47,6 @@ class SettingsKeysTest {
     @Before
     fun setUp() {
         // 这几个 store 是全进程一份、带缓存的：先按这次测试的（空的）存储重读
-        PromptStore.reload(app)
         ScheduleStore.reload(app)
         NotifyRuleStore.reload(app)
     }
@@ -65,40 +64,15 @@ class SettingsKeysTest {
                     "/home/someone",
                     "/workspace/claude",
                 ),
-            "setDarkTheme" to true,
             "setPhoneTools" to false,
             "setAgentDisplay" to false,
             "setMutedApps" to setOf("com.example.music=allow"),
-            "setAutoLoadRemoteImages" to true,
             "setAutoReadAnswers" to true,
-            "setAutoTitle" to false,
-            "setPinnedSessions" to setOf("0a1b2c3d-0000-4000-8000-000000000001"),
-            "setSessionSort" to com.dzshzx.zeta.core.SessionSort.Created,
             "setInterfaceScale" to 0.9f,
             "setKeepScreenOn" to false,
             "setAssistantHarness" to "agy",
             "setAssistantModel" to "opus",
             "setAssistantEffort" to "high",
-            "setAutoCompact" to false,
-            "setAutoCompactPercent" to 70,
-            "setHostModes" to mapOf("k1" to "plan"),
-            "setRemoteHosts" to
-                listOf(
-                    RemoteHost(
-                        "r-00000001",
-                        "工作站",
-                        "dev-box",
-                        "/home/someone",
-                        "/home/someone/workspace",
-                    ),
-                ),
-            "setBackend" to "r-00000001",
-            "setLocalName" to "我的手机",
-            "setAutoUpdateCheck" to false,
-            "setPaneAll" to true,
-            "setRemoteClaude" to mapOf("r-00000001/autoCompact" to "false"),
-            "setUpdateCheckedAt" to 1_795_000_300_000L,
-            "setUpdateNotified" to 905,
         )
 
     private val task =
@@ -132,8 +106,9 @@ class SettingsKeysTest {
         val unknown = setters.map { it.name }.filter { it !in samples }
         assertTrue("Settings 新加的设置在 samples 里给一个值：$unknown", unknown.isEmpty())
         for (setter in setters) setter.invoke(settings, samples[setter.name])
+        // dark 由中枢推送/更新时单向写入冷启动首帧只读缓存（不经 Settings setter 暴露）
+        settings.updateDarkThemeCache(true)
         AccessibilityGuard.setAutoRestore(app, false)
-        PromptStore.update(app) { listOf(SavedPrompt("p1", "简报", "汇总今天的日程")) }
         // 改清单后重排闹钟，记下排过的任务（scheduleArmed）
         ScheduleStore.update(app) { listOf(task) }
         NotifyRuleStore.update(app) { listOf(rule) }
@@ -145,11 +120,9 @@ class SettingsKeysTest {
             .putString("updateDevManifest", "http://10.0.2.2:8765/update.json")
             .putString("updateDevCert", "0".repeat(64))
             .commit()
-        // 拉起中枢前的一次性迁移（AndroidHubPlatform）写的完成标记
+        // 拉起中枢前的草稿一次性迁移（AndroidHubPlatform）写的完成标记
         val store = SharedPrefStore(app, Settings.FILE)
         withTestDir("settings-keys-hub") { hubDir ->
-            HubMigration.migrateSettings(store, hubDir)
-            HubMigration.migratePins(store, hubDir)
             HubMigration.migrateDrafts(
                 store,
                 SharedPrefStore(app, ComposerDrafts.PREFS),
@@ -165,15 +138,24 @@ class SettingsKeysTest {
     @Test
     fun everyStoredKeyIsBackedUpOrMachineSpecific() {
         val stored = writeEverything()
-        val covered = SettingsBackup.items.map { it.key }.toSet() + SettingsBackup.machineKeys.keys
+        val itemKeys = SettingsBackup.items.map { it.key }.toSet()
+        assertTrue(
+            "中枢备份键必须登记在 SettingsBackup.items 里",
+            SettingsBackup.HUB_KEYS.all { it in itemKeys },
+        )
+        assertEquals(
+            "仅存中枢的键不该再写入 zeta.xml",
+            emptySet<String>(),
+            stored.intersect(SettingsBackup.HUB_ONLY_KEYS),
+        )
+        val covered = (itemKeys - SettingsBackup.HUB_ONLY_KEYS) + SettingsBackup.machineKeys.keys
         assertEquals("既不进备份、也不在本机键表里的键", emptySet<String>(), stored - covered)
         assertEquals("两张表里写不出来的键（去掉了的设置要从表里删掉）", emptySet<String>(), covered - stored)
     }
 
-    /** 导出、清空、再导入：清单经各自的 store 写回，界面看的那份跟着换，定时任务的闹钟按新的 id 重新登记。 */
+    /** 导出、清空、再导入：Android 本机清单经各自的 store 写回，定时任务的闹钟按新的 id 重新登记；归属中枢的键不写入 `zeta.xml`。 */
     @Test
     fun importWritesListsThroughTheirStores() {
-        PromptStore.update(app) { listOf(SavedPrompt("p1", "简报", "汇总今天的日程")) }
         ScheduleStore.update(app) { listOf(task) }
         NotifyRuleStore.update(app) { listOf(rule) }
         val settings = Settings.of(app)
@@ -184,7 +166,6 @@ class SettingsKeysTest {
                 exportedAt = "2026-11-20T10:00:00+08:00",
             )
 
-        PromptStore.update(app) { emptyList() }
         ScheduleStore.update(app) { emptyList() }
         NotifyRuleStore.update(app) { emptyList() }
         assertEquals(emptySet<String>(), prefs().getStringSet("scheduleArmed", null))
@@ -192,12 +173,19 @@ class SettingsKeysTest {
         val backup = SettingsBackup.parse(text) as BackupFile.Valid
         val plan = SettingsBackup.plan(backup, settings.snapshot())
         assertEquals(
-            setOf("savedPrompts", "scheduledTasks", "notifyRules"),
+            setOf("scheduledTasks", "notifyRules"),
             plan.changes.map { it.key }.toSet(),
         )
-        assertTrue(restoreBackup(app, settings, SettingsBackup.writes(backup, plan)))
+        val writesWithHubKey =
+            SettingsBackup.writes(backup, plan) +
+                mapOf(
+                    SavedPrompts.KEY to """[{"id":"p1","name":"简报","text":"汇总今天的日程"}]""",
+                    "autoLoadRemoteImages" to true,
+                )
+        assertTrue(restoreBackup(app, settings, writesWithHubKey))
 
-        assertEquals(listOf("简报" to "汇总今天的日程"), PromptStore.observed.map { it.name to it.text })
+        assertFalse("归属中枢的常用指令不写进 zeta.xml", prefs().contains(SavedPrompts.KEY))
+        assertFalse("归属中枢的自动加载网络图片不写进 zeta.xml", prefs().contains("autoLoadRemoteImages"))
         val restored = ScheduleStore.observed.single()
         assertEquals("早报", restored.name)
         assertTrue(restored.id != task.id)

@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
@@ -49,12 +50,15 @@ class RemoteHostShots : ShotTest() {
 
     private fun hub(selected: String? = "r-00000001"): ConversationHub {
         val hub = Fixtures.readyHub(app)
-        hub.settings.remoteHosts = hosts
-        // 不经 selectBackend：它会去读那台主机的会话列表，测试里进不了环境，侧栏会多一行“没读到”
-        if (selected != null) {
-            hub.settings.backend = selected
-            hub.startNew()
-        }
+        hub.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                devicesUpdated = true,
+                remoteHosts = hosts,
+                backendUpdated = selected != null,
+                backend = selected,
+            ),
+        )
         return hub
     }
 
@@ -125,7 +129,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun disconnectedHostPage() {
         val hub = hub()
-        hub.settings.remoteHosts = hosts.map { it.copy(connected = it.id != "r-00000001") }
+        hub.updateRemoteHosts(hosts.map { it.copy(connected = it.id != "r-00000001") })
         shoot("remote-host-disconnected", prepare = { toBottom() }) {
             HostSettingsScreen(
                 hub = hub,
@@ -141,7 +145,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun disconnectedChat() {
         val hub = hub()
-        hub.settings.remoteHosts = hosts.map { it.copy(connected = it.id != "r-00000001") }
+        hub.updateRemoteHosts(hosts.map { it.copy(connected = it.id != "r-00000001") })
         shoot("remote-disconnected-chat") {
             ChatScreen(
                 hub = hub,
@@ -265,7 +269,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun chatWithoutRoot() {
         val hub = Fixtures.bareHub(app, SetupState.NoRoot)
-        hub.settings.remoteHosts = hosts
+        hub.updateRemoteHosts(hosts)
         shoot("remote-noroot-chat") {
             ChatScreen(
                 hub = hub,
@@ -281,9 +285,15 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun directChatWithoutDebian() {
         val hub = Fixtures.bareHub(app)
-        hub.settings.remoteHosts = hosts
-        hub.settings.backend = "r-00000002"
-        hub.startNew()
+        hub.applyHubDevices(
+            HubDevicesPatch(
+                full = false,
+                devicesUpdated = true,
+                remoteHosts = hosts,
+                backendUpdated = true,
+                backend = "r-00000002",
+            ),
+        )
         shoot("remote-bare-direct-chat") {
             ChatScreen(
                 hub = hub,
@@ -343,7 +353,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun paneAllHosts() {
         val hub = hub()
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         val local =
             SessionSummary(
                 "p1",
@@ -360,7 +370,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun paneAllHostsMenu() {
         val hub = hub()
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         shoot(
             "remote-pane-all-menu",
             prepare = { onNodeWithText(Strings.sidebarAllDevices()).performClick() },

@@ -307,6 +307,88 @@ class ComposerDraftsTest {
         assertFalse(file.exists())
     }
 
+    @Test
+    fun applyHubDraftsHydratesPreAllocatedEmptyDraftsInPlace() {
+        val hub = Fixtures.readyHub(app)
+        // 冷启动首帧：zeta_drafts.xml 为空，界面在中枢 drafts.list 返回前先分配了空的 fresh 与 live 草稿
+        val fresh = hub.drafts.of(hub.current)
+        val open = hub.drafts.of(hub.session("s-open"))
+        assertTrue(fresh.isEmpty())
+        assertTrue(open.isEmpty())
+
+        hub.drafts.applyHubDrafts(
+            list =
+                listOf(
+                    DraftRecord(
+                        key = ComposerDrafts.NEW,
+                        text = "中枢里的新对话草稿",
+                        selectionStart = 2,
+                        selectionEnd = 5,
+                        images = emptyList(),
+                        files = listOf(DraftFile("@/workspace/docs/", "docs")),
+                        at = 200L,
+                    ),
+                    DraftRecord(
+                        key = "s-open",
+                        text = "中枢里的会话草稿",
+                        selectionStart = 1,
+                        selectionEnd = 4,
+                        images = emptyList(),
+                        files = emptyList(),
+                        at = 100L,
+                    ),
+                ),
+            hubPreviews = mapOf("s-open" to "中枢里的会话草稿"),
+        )
+
+        assertSame(fresh, hub.drafts.of(hub.current))
+        assertEquals("中枢里的新对话草稿", fresh.input.text.toString())
+        assertEquals(TextRange(2, 5), fresh.input.selection)
+        assertEquals(listOf("@/workspace/docs/"), fresh.uploads.map { it.path })
+
+        assertSame(open, hub.drafts.of(hub.session("s-open")))
+        assertEquals("中枢里的会话草稿", open.input.text.toString())
+        assertEquals(TextRange(1, 4), open.input.selection)
+        assertEquals("中枢里的会话草稿", hub.drafts.preview("s-open"))
+    }
+
+    @Test
+    fun applyHubDraftsDoesNotOverwriteUserEdits() {
+        val hub = Fixtures.readyHub(app)
+        val fresh = hub.drafts.of(hub.current)
+        val open = hub.drafts.of(hub.session("s-edited"))
+        fresh.type("用户刚打的新字")
+        open.type("用户刚打的会话字")
+
+        hub.drafts.applyHubDrafts(
+            list =
+                listOf(
+                    DraftRecord(
+                        key = ComposerDrafts.NEW,
+                        text = "中枢旧草稿",
+                        selectionStart = 0,
+                        selectionEnd = 0,
+                        images = emptyList(),
+                        files = emptyList(),
+                        at = 200L,
+                    ),
+                    DraftRecord(
+                        key = "s-edited",
+                        text = "中枢旧会话草稿",
+                        selectionStart = 0,
+                        selectionEnd = 0,
+                        images = emptyList(),
+                        files = emptyList(),
+                        at = 100L,
+                    ),
+                ),
+            hubPreviews = mapOf("s-edited" to "中枢旧会话草稿"),
+        )
+
+        assertEquals("用户刚打的新字", fresh.input.text.toString())
+        assertEquals("用户刚打的会话字", open.input.text.toString())
+    }
+
     private fun jpeg(color: Int): Attachment {
         val bitmap =
             Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }

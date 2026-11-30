@@ -19,9 +19,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
-import com.dzshzx.zeta.core.Settings
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.formatBytes
-import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.update.AppUpdates
 import com.dzshzx.zeta.core.update.UpdateInstaller
 import com.dzshzx.zeta.core.update.UpdateState
@@ -80,13 +79,12 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
 
 /** 「关于」里的自动检查更新开关（只有检查更新的包才有这一行）。 */
 @Composable
-internal fun AutoUpdateSwitch() {
-    val settings = Settings.of(LocalContext.current)
+internal fun AutoUpdateSwitch(hub: ConversationHub) {
     SwitchPreference(
         title = Strings.settingsAutoCheckUpdates(),
         startAction = { SettingsIcon(MiuixIcons.Update) },
-        checked = settings.autoUpdateCheck,
-        onCheckedChange = { settings.autoUpdateCheck = it },
+        checked = hub.autoUpdateCheck,
+        onCheckedChange = { hub.setAutoUpdateCheck(it) },
     )
 }
 

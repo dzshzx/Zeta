@@ -94,6 +94,9 @@ internal class AppUpdates private constructor(private val app: Context) {
         private set
 
     private var job: Job? = null
+    private var fgCheckJob: Job? = null
+
+    private fun hub(): ConversationHub? = (app as? Application)?.let(ConversationHub::get)
 
     /** 这次启动以来删过 update/ 下剩下的文件没有（[onForeground]）。 */
     private var cleaned = false
@@ -119,7 +122,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     /** 设置里点「检查更新」。 */
     fun check() {
         if (!enabled || state == UpdateState.Checking || state is UpdateState.Available) return
-        settings.updateCheckedAt = System.currentTimeMillis()
+        hub()?.setUpdateCheckedAt(System.currentTimeMillis())
         scope.launch { checkNow(notify = false) }
     }
 
@@ -132,21 +135,28 @@ internal class AppUpdates private constructor(private val app: Context) {
             cleanDownloads()
         }
         if (
-            !settings.autoUpdateCheck ||
-                state == UpdateState.Checking ||
-                state is UpdateState.Available
-        )
+            state == UpdateState.Checking ||
+                state is UpdateState.Available ||
+                fgCheckJob?.isActive == true
+        ) {
             return
+        }
+        fgCheckJob = scope.launch { autoCheckIfDue() }
+    }
+
+    private suspend fun autoCheckIfDue() {
+        val hub = hub()
+        val prefs = withContext(Dispatchers.IO) { hub?.configBridge?.readPrefs() }
+        if (prefs != null) hub?.applyHubPrefs(prefs)
+        val autoCheck = prefs?.autoUpdateCheck ?: (hub?.autoUpdateCheck ?: true)
+        val checkedAt = prefs?.updateCheckedAt ?: (hub?.updateCheckedAt ?: 0L)
+        if (!autoCheck || state == UpdateState.Checking || state is UpdateState.Available) return
         val today = LocalDate.now()
-        if (
-            LocalDate.ofInstant(
-                Instant.ofEpochMilli(settings.updateCheckedAt),
-                ZoneId.systemDefault(),
-            ) == today
-        )
+        if (LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), ZoneId.systemDefault()) == today) {
             return
-        settings.updateCheckedAt = System.currentTimeMillis()
-        scope.launch { checkNow(notify = true) }
+        }
+        hub?.setUpdateCheckedAt(System.currentTimeMillis())
+        checkNow(notify = true)
     }
 
     private suspend fun checkNow(notify: Boolean) {
@@ -286,9 +296,14 @@ internal class AppUpdates private constructor(private val app: Context) {
     }
 
     /** 同一个新版本只发一次通知，点开到「版本更新」页。 */
-    private fun notifyOnce(manifest: UpdateManifest) {
-        if (settings.updateNotified == manifest.versionCode) return
-        settings.updateNotified = manifest.versionCode
+    private suspend fun notifyOnce(manifest: UpdateManifest) {
+        val hub = hub()
+        val notified =
+            withContext(Dispatchers.IO) { hub?.configBridge?.readPrefs()?.updateNotified }
+                ?: hub?.updateNotified
+                ?: 0
+        if (notified == manifest.versionCode) return
+        hub?.setUpdateNotified(manifest.versionCode)
         val open =
             Intent(app, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)

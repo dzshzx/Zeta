@@ -173,10 +173,9 @@ pref() {
     sed -e 's/&quot;/"/g' -e "s/&apos;/'/g" -e 's/&lt;/</g' -e 's/&gt;/>/g' -e 's/&amp;/\&/g'
 }
 
-# hub_pref <键>：中枢设置（files/hub/zeta.json）里这一项的值；没有文件或这一项时是空的
+# hub_pref <键>：中枢设置（files/hub/zeta.json）里这一项解码后的值；没有文件或这一项时是空的
 hub_pref() {
-  android "cat /data/user/0/$PKG/files/hub/zeta.json 2>/dev/null" |
-    jq -r --arg k "$1" '.[$k].v // empty'
+  vd hub-prefs "$1"
 }
 
 # task：设置里 id 为 $ID 的那个定时任务（一行 JSON）。脚本先设好 ID
@@ -277,12 +276,12 @@ ensure_loopback_sshd() {
 }
 
 # use_loopback_host <id> [连法]：起好回环的 sshd，把测试版的远程主机设成只有这一台“回环”（ssh://<Linux 用户>@127.0.0.1:8022，
-# 经手机 Debian 的 OpenSSH；连法给了就写进 via），侧栏切到它。prefs-set 会先 force-stop 测试版，之后要 vd launch。
+# 经手机 Debian 的 OpenSSH；连法给了就写进 via），侧栏切到它。hub-prefs-set 会先 force-stop 测试版，之后要 vd launch。
 # vd stop（phone-run 收尾）改回 remoteHosts、backend。
 use_loopback_host() {
   local via=${2:+",\"via\":\"$2\""}
   ensure_loopback_sshd
-  vd prefs-set "remoteHosts=[{\"id\":\"$1\",\"name\":\"回环\",\"target\":\"ssh://$ZETA_LINUX_USER@127.0.0.1:8022\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\"$via}]" "backend=$1" >/dev/null
+  vd hub-prefs-set "remoteHosts=[{\"id\":\"$1\",\"name\":\"回环\",\"target\":\"ssh://$ZETA_LINUX_USER@127.0.0.1:8022\",\"home\":\"/home/$ZETA_LINUX_USER\",\"cwd\":\"/home/$ZETA_LINUX_USER\"$via}]" "backend=$1" >/dev/null
 }
 
 # 测试版底下名字是 ssh 的子孙进程（经手机 Debian 的 OpenSSH 连远程主机时才有）

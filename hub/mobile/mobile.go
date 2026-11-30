@@ -446,6 +446,12 @@ func init() {
 		}
 		return ok, nil
 	})
+	onLoop("backend", func(c *Core, p idParams) (any, error) {
+		if p.ID != "" {
+			c.hub.UseBackend(p.ID)
+		}
+		return ok, nil
+	})
 	onLoop("refresh", func(c *Core, _ none) (any, error) {
 		c.hub.Refresh()
 		return ok, nil

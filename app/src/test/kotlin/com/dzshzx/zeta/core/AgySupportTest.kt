@@ -179,20 +179,22 @@ class AgySupportTest {
 
         val hub = Fixtures.readyHub(app)
         val addedAgy = applyProbedHost(hub, "user@example.com", RemoteHost.Via.Debian, okAgy)
-        assertEquals(Harnesses.AGY, hub.settings.defaultHarness(addedAgy.id))
+        assertEquals(Harnesses.AGY, hub.defaultHarness(addedAgy.id))
 
         val addedBoth = applyProbedHost(hub, "both@example.com", RemoteHost.Via.Debian, both)
-        assertEquals(Harnesses.CLAUDE, hub.settings.defaultHarness(addedBoth.id))
+        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(addedBoth.id))
     }
 
     @Test
     fun settingsDefaultHarnessAndSessionSummaryHarness() {
         val hub = Fixtures.readyHub(app)
-        assertEquals(Harnesses.CLAUDE, hub.settings.defaultHarness(Backends.LOCAL))
-        assertFalse(hub.settings.hasDefaultHarness(Backends.LOCAL))
-        hub.settings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
-        assertTrue(hub.settings.hasDefaultHarness(Backends.LOCAL))
-        assertEquals(Harnesses.AGY, hub.settings.defaultHarness(Backends.LOCAL))
+        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(Backends.LOCAL))
+        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
+        assertEquals(Harnesses.AGY, hub.defaultHarness(Backends.LOCAL))
+        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.CLAUDE)
+        assertEquals(Harnesses.AGY, hub.defaultHarness(Backends.LOCAL))
+        hub.setDefaultHarness(Backends.LOCAL, Harnesses.CLAUDE)
+        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(Backends.LOCAL))
 
         val agySession =
             sessionSummaryOf(

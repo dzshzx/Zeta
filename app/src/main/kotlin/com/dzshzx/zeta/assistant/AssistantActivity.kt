@@ -84,7 +84,7 @@ class AssistantActivity : ComponentActivity() {
         val corner = cornerRadius(RoundedCorner.POSITION_TOP_LEFT)
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
-            val dark = hub.settings.darkTheme ?: isSystemInDarkTheme()
+            val dark = hub.darkTheme ?: isSystemInDarkTheme()
             DisposableEffect(dark) {
                 val bars =
                     if (dark) SystemBarStyle.dark(Color.TRANSPARENT)
@@ -92,7 +92,7 @@ class AssistantActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
                 onDispose {}
             }
-            ZetaTheme(darkTheme = hub.settings.darkTheme) {
+            ZetaTheme(darkTheme = hub.darkTheme) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AssistantScreen(
                         screen = chat.screenChip,
@@ -234,7 +234,7 @@ class AssistantActivity : ComponentActivity() {
 internal class AssistantChat(private val hub: ConversationHub, val capture: AssistCapture?) {
     val harness: String =
         Harnesses.normalize(
-            hub.settings.assistantHarness ?: hub.settings.defaultHarness(Backends.LOCAL),
+            hub.settings.assistantHarness ?: hub.defaultHarness(Backends.LOCAL),
         )
     val inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(harness))
     val draft = TextFieldState()

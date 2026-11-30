@@ -31,6 +31,9 @@ class SessionList constructor(private val hub: ConversationHub) {
     @Volatile private var hubBridge: SessionHubBridge? = null
     private var hubDrivenState by mutableStateOf(false)
 
+    internal val bridge: SessionHubBridge?
+        get() = hubBridge
+
     val hubDriven: Boolean
         get() = hubDrivenState
 
@@ -49,17 +52,17 @@ class SessionList constructor(private val hub: ConversationHub) {
 
     private var hubProblem by mutableStateOf<String?>(null)
     private var hubPinnedKeys by mutableStateOf<Set<String>>(emptySet())
-    private var hubSort by mutableStateOf(hub.settings.sessionSort)
+    private var hubSort by mutableStateOf(SessionSort.Replied)
     private var hubSessionActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
     private var hubBackgroundActivities: Map<String, Map<String, SessionActivity>> = emptyMap()
 
-    /** 当前生效的置顶会话键集合：由中枢驱动时取中枢投影，否则沿用本地设置。可观察。 */
+    /** 当前生效的置顶会话键集合（由中枢投影并随本端操作乐观更新）。可观察。 */
     val pinnedKeys: Set<String>
-        get() = if (hubDrivenState) hubPinnedKeys else hub.settings.pinnedSessions
+        get() = hubPinnedKeys
 
-    /** 当前生效的排序方式：由中枢驱动时取中枢投影，否则沿用本地设置。可观察。 */
+    /** 当前生效的排序方式（由中枢投影并随本端操作乐观更新）。可观察。 */
     val sort: SessionSort
-        get() = if (hubDrivenState) hubSort else hub.settings.sessionSort
+        get() = hubSort
 
     /** 刚自动起好、列表可能还没读到的标题，按会话。在主线程上用。 */
     private val freshTitles = HashMap<String, String>()
@@ -70,7 +73,6 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubBridge?.close()
         hubBridge = bridge
         hubDrivenState = true
-        hubSort = hub.settings.sessionSort
     }
 
     /** 卸下当前 Go 共用中枢桥接（供测试或关闭时清理）。 */
@@ -127,27 +129,33 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubBridge?.listAll()
     }
 
-    /** 切换侧栏会话排序方式，并同步给设置与共用中枢。在主线程上调用。 */
+    /** 切换侧栏会话排序方式，仅经共用中枢 `sort` 请求同步与落盘。在主线程上调用。 */
     fun setSort(next: SessionSort) {
         hubSort = next
-        hub.settings.sessionSort = next
         hubBridge?.setSort(next)
     }
 
-    /** 置顶或取消置顶 [summary]：中枢驱动时经 `pin` RPC 同步到核心并乐观更新，否则写本地设置。在主线程上调用。 */
+    /** 仅更新本端投影排序（用于中枢偏好读取或备份同步回显，不再发 `sort` 请求）。 */
+    internal fun applyHubSort(next: SessionSort) {
+        hubSort = next
+    }
+
+    /** 置顶或取消置顶 [summary]：乐观更新本地投影，接有中枢桥接时经 `pin` RPC 同步到核心。在主线程上调用。 */
     fun togglePin(summary: SessionSummary) {
-        val bridge = hubBridge
-        if (bridge == null) {
-            val pins = hub.settings.pinnedSessions
-            val key = summary.pinKey
-            hub.settings.pinnedSessions = if (key in pins) pins - key else pins + key
-            return
-        }
         val nextPinned = summary.pinKey !in hubPinnedKeys
         hubPinnedKeys =
             if (nextPinned) hubPinnedKeys + summary.pinKey else hubPinnedKeys - summary.pinKey
         patchSession(summary.backend, summary.id) { it.copy(pinned = nextPinned) }
-        bridge.togglePin(summary.backend, summary.id)
+        hubBridge?.togglePin(summary.backend, summary.id)
+    }
+
+    /** 仅更新本端置顶投影（用于离线清理失效远期置顶、备份导入回显或单测准备）。 */
+    internal fun dropPinnedKeys(keys: Set<String>) {
+        if (keys.isNotEmpty()) hubPinnedKeys = hubPinnedKeys - keys
+    }
+
+    internal fun replacePinnedKeys(keys: Set<String>) {
+        hubPinnedKeys = keys
     }
 
     private fun patchSession(
@@ -384,16 +392,9 @@ class SessionList constructor(private val hub: ConversationHub) {
         sessions = sessions.filterNot { it.id in ids }
         hub.drafts.forget(ids)
         val pinKeys = summaries.mapTo(HashSet()) { it.pinKey }
-        val bridge = hubBridge
-        if (bridge != null) {
-            hubPinnedKeys = hubPinnedKeys - pinKeys
-            if (searching) searchResults = searchResults.filterNot { it.id in ids }
-            bridge.delete(summaries.map { SessionRef(it.backend, it.id) })
-            return
-        }
-        hub.settings.pinnedSessions
-            .takeIf { pins -> pins.any { it in pinKeys } }
-            ?.let { hub.settings.pinnedSessions = it - pinKeys }
+        hubPinnedKeys = hubPinnedKeys - pinKeys
+        if (searching) searchResults = searchResults.filterNot { it.id in ids }
+        hubBridge?.delete(summaries.map { SessionRef(it.backend, it.id) })
     }
 
     /** 批量结束进行中的会话（经中枢单次 `end` RPC 转发）。 */
