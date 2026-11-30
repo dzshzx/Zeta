@@ -47,12 +47,12 @@ class SessionRekeyTest {
         assertSame(chat.phone, hub.phoneFor(chat.key, chat.backend))
 
         // 核心报来会话号（新对话的第一轮）
-        core.push("""{"type":"conv.state","conv":"${open.conv}","session":"s-first"}""")
+        core.state(open.conv) { it.copy(session = "s-first") }
         awaitCore { chat.sessionId == "s-first" }
         assertFoundUnder(hub, chat, draft, "s-first", chat.key)
 
         // /clear：换了新会话
-        core.push("""{"type":"conv.state","conv":"${open.conv}","session":"s-second"}""")
+        core.state(open.conv) { it.copy(session = "s-second") }
         awaitCore { chat.sessionId == "s-second" }
         assertFoundUnder(hub, chat, draft, "s-second", "s-first")
     }

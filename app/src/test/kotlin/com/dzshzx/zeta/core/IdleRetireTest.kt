@@ -33,13 +33,13 @@ class IdleRetireTest {
         core = FakeCore().install(hub)
         hub.current.prepare()
         conv = core.next("conv.open").conv
-        core.state(conv, """"process":true""")
+        core.state(conv) { it.copy(process = true) }
         awaitCore { hub.current.isProcessAlive }
     }
 
     /** 核心推来忙闲。 */
     private fun busy(hub: ConversationHub, busy: Boolean) {
-        core.state(conv, """"busy":$busy""")
+        core.state(conv) { it.copy(busy = busy) }
         awaitCore { hub.current.busy == busy }
     }
 
