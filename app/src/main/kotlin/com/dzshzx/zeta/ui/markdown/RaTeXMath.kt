@@ -143,7 +143,7 @@ internal class RaTeXLayout(val list: DisplayList) : MathLayout
 internal val InlineMathSpec.raTeX: DisplayList
     get() = (layout as RaTeXLayout).list
 
-/** 手机上的公式引擎：RaTeX 排版、画。登记在 app 的 META-INF/services 里。 */
+/** 手机上的公式引擎：RaTeX 排版、画。 */
 class RaTeXMathEngine : MathEngine {
     override fun layout(latex: String, displayMode: Boolean): MathLayout? =
         RaTeXMathLayoutEngine.layout(latex, displayMode)?.let(::RaTeXLayout)

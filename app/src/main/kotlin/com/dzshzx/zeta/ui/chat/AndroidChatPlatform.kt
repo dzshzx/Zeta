@@ -37,7 +37,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 手机上聊天页的平台部分：手机工具的标题、浏览器那步的钮、按住说话。登记在 app 的 META-INF/services 里。 */
+/** 手机上聊天页的平台部分：手机工具的标题、浏览器那步的钮、按住说话。 */
 class AndroidChatPlatform : ChatPlatform {
     override fun phoneToolTitle(tool: String, input: JsonObject): String? =
         PhoneToolCatalog.title(tool, input)
