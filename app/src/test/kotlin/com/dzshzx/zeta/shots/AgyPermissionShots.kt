@@ -176,7 +176,7 @@ class AgyPermissionShots : ShotTest() {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
         core.respond = { call ->
-            if (call.method == "config.agy.settings.read") AGY_SETTINGS else core.defaultReply(call)
+            if (call.method == "claudecfg.agy.read") AGY_SETTINGS else core.defaultReply(call)
         }
         shoot("agy-settings") {
             AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})

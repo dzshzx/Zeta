@@ -48,4 +48,59 @@ struct ModelDecodingTests {
         let claude = #"{"model":"","permissionMode":"","efforts":[],"effort":"","compactWindow":0}"#
         #expect(try JSONDecoder().decode(ConfigDefaults.self, from: Data(claude.utf8)).toolPermission == nil)
     }
+
+    /// Antigravity 设置补丁的 JSON 编码：区分 trustedWorkspaces 省略与清空、留空不发密码、编排模型与思考强度成对下发。
+    @Test func agySettingsPatchEncoding() throws {
+        let encoder = JSONEncoder()
+        let toggleData = try encoder.encode(AgySettingsPatch(enableTerminalSandbox: true))
+        let toggle = try #require(JSONSerialization.jsonObject(with: toggleData) as? [String: Any])
+        #expect(toggle["enableTerminalSandbox"] as? Bool == true)
+        #expect(toggle["trustedWorkspaces"] == nil)
+
+        let savePatch = AgySettingsPatch(
+            sandboxProxy: AgySandboxProxyPatch(
+                http: "http://127.0.0.1:7890",
+                https: "",
+                noProxy: "localhost",
+                username: "alice",
+                password: ""),
+            trustedWorkspaces: [],
+            customModelsConfig: "",
+            gcp: AgyGCP(project: "p1", location: "us-central1"))
+        let saveData = try encoder.encode(savePatch)
+        let save = try #require(JSONSerialization.jsonObject(with: saveData) as? [String: Any])
+        let workspaces = try #require(save["trustedWorkspaces"] as? [String])
+        #expect(workspaces.isEmpty)
+        let proxy = try #require(save["sandboxProxy"] as? [String: Any])
+        #expect(proxy["http"] as? String == "http://127.0.0.1:7890")
+        #expect(proxy["password"] == nil)
+        #expect(proxy["clearPassword"] == nil)
+
+        let clearData = try encoder.encode(
+            AgySettingsPatch(sandboxProxy: AgySandboxProxyPatch(clearPassword: true)))
+        let clear = try #require(JSONSerialization.jsonObject(with: clearData) as? [String: Any])
+        let clearProxy = try #require(clear["sandboxProxy"] as? [String: Any])
+        #expect(clearProxy["clearPassword"] as? Bool == true)
+        #expect(clearProxy.count == 1)
+
+        let orchData = try encoder.encode(
+            AgySettingsPatch(orchestrator: AgyOrchestratorPatch.planner(model: "gemini-4-neon", effort: "high")))
+        let orchBody = try #require(JSONSerialization.jsonObject(with: orchData) as? [String: Any])
+        let orch = try #require(orchBody["orchestrator"] as? [String: Any])
+        #expect(orch["plannerModel"] as? String == "gemini-4-neon")
+        #expect(orch["plannerEffort"] as? String == "high")
+    }
+
+    /// Antigravity 设置里的 trustedWorkspaces 为 null 时解成空数组。
+    @Test func agySettingsDecodesNullWorkspaces() throws {
+        let json = #"""
+            {"enableTerminalSandbox":true,"allowNonWorkspaceAccess":false,"artifactReviewPolicy":"",\#
+            "useG1Credits":false,"queuedMessages":"","orchestrator":{"planner":"","executor":""},\#
+            "sandboxProxy":{"http":"","https":"","noProxy":"","username":"","hasPassword":false},\#
+            "trustedWorkspaces":null,"customModelsConfig":"","gcp":{"project":"","location":""}}
+            """#
+        let parsed = try JSONDecoder().decode(AgySettings.self, from: Data(json.utf8))
+        #expect(parsed.enableTerminalSandbox)
+        #expect(parsed.trustedWorkspaces.isEmpty)
+    }
 }

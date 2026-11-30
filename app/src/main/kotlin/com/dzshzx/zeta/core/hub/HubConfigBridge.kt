@@ -7,12 +7,17 @@ import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.core.ServeError
+import com.dzshzx.zeta.core.claude.AgySettings
+import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.parseAgySettings
+import com.dzshzx.zeta.core.claude.toJsonObject
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.i18n.Strings
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -79,6 +84,12 @@ interface ConfigHubBridge {
     /** 写入设备 [backend] 的新对话默认工具（`device.setharness`）。 */
     fun setDefaultHarness(backend: String, harness: String)
 
+    /** 读取设备 [backend] 的 Antigravity 高级设置（`claudecfg.agy.read`）。 */
+    fun readAgySettings(backend: String): AgySettings
+
+    /** 按类型化补丁局部更新设备 [backend] 的 Antigravity 高级设置（`claudecfg.agy.update`）。 */
+    fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings
+
     fun close()
 
     companion object {
@@ -96,8 +107,8 @@ interface ConfigHubBridge {
 /**
  * 将 Android 配置页（Claude Code / Antigravity 配置、新对话默认值、模型清单与本地 Claude 设置）桥接到 Go 共用中枢 `zeta-hub`：
  * - `config.*` / `system.*` / `diag.*`、`storage.*`、`images.*` 等核心方法经 `core` RPC 转发；
- * - 模型清单走 `claudecfg.models`，自动压缩/自动标题走 `claudecfg.local` / `claudecfg.setlocal`，默认工具走
- *   `device.setharness`。
+ * - 模型清单走 `claudecfg.models`，Antigravity 高级设置走 `claudecfg.agy.read` / `claudecfg.agy.update`，
+ *   自动压缩/自动标题走 `claudecfg.local` / `claudecfg.setlocal`，默认工具走 `device.setharness`。
  */
 class HubConfigBridge(
     private val hub: ConversationHub,
@@ -242,6 +253,30 @@ class HubConfigBridge(
         }
     }
 
+    override fun readAgySettings(backend: String): AgySettings =
+        callAgySettings("claudecfg.agy.read", buildJsonObject { put("backend", backend) })
+
+    override fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings =
+        callAgySettings(
+            "claudecfg.agy.update",
+            buildJsonObject {
+                put("backend", backend)
+                put("patch", patch.toJsonObject())
+            },
+        )
+
+    private fun callAgySettings(method: String, params: JsonObject): AgySettings {
+        val client = readyClient()
+        val raw = runCatching {
+            client.call(method, params, AGY_SETTINGS_TIMEOUT_MS)
+        }
+            .getOrElse { err ->
+                throw ServeError(err.message ?: err.javaClass.simpleName)
+            }
+        val obj = raw as? JsonObject ?: throw ServeError(Strings.coreConfigBadReply(method))
+        return parseAgySettings(obj)
+    }
+
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
@@ -286,6 +321,7 @@ class HubConfigBridge(
 
     companion object {
         private const val MODELS_TIMEOUT_MS = 65_000L
+        private const val AGY_SETTINGS_TIMEOUT_MS = 65_000L
     }
 }
 

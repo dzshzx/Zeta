@@ -9,12 +9,56 @@ struct AgyOrchestrator: Codable, Sendable {
     var executorEffort: String?
 }
 
+struct AgyOrchestratorPatch: Encodable, Sendable {
+    var planner: String?
+    var executor: String?
+    var plannerModel: String?
+    var plannerEffort: String?
+    var executorModel: String?
+    var executorEffort: String?
+
+    static func planner(model: String, effort: String? = nil) -> Self {
+        Self(plannerModel: model, plannerEffort: effort)
+    }
+
+    static func executor(model: String, effort: String? = nil) -> Self {
+        Self(executorModel: model, executorEffort: effort)
+    }
+}
+
 struct AgySandboxProxy: Decodable, Sendable {
     let http: String
     let https: String
     let noProxy: String
     let username: String
     let hasPassword: Bool
+}
+
+struct AgySandboxProxyPatch: Encodable, Sendable {
+    var http: String?
+    var https: String?
+    var noProxy: String?
+    var username: String?
+    var password: String?
+    var clearPassword = false
+
+    enum CodingKeys: String, CodingKey {
+        case http, https, noProxy, username, password, clearPassword
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encodeIfPresent(http, forKey: .http)
+        try container.encodeIfPresent(https, forKey: .https)
+        try container.encodeIfPresent(noProxy, forKey: .noProxy)
+        try container.encodeIfPresent(username, forKey: .username)
+        if let password, !password.isEmpty {
+            try container.encode(password, forKey: .password)
+        }
+        if clearPassword {
+            try container.encode(true, forKey: .clearPassword)
+        }
+    }
 }
 
 struct AgyGCP: Codable, Sendable {
@@ -30,9 +74,28 @@ struct AgySettings: Decodable, Sendable {
     let queuedMessages: String
     let orchestrator: AgyOrchestrator
     let sandboxProxy: AgySandboxProxy
-    let trustedWorkspaces: [String]
+    @OrEmpty var trustedWorkspaces: [String]
     let customModelsConfig: String
     let gcp: AgyGCP
+}
+
+struct AgySettingsPatch: Encodable, Sendable {
+    var toolPermission: String?
+    var enableTerminalSandbox: Bool?
+    var allowNonWorkspaceAccess: Bool?
+    var artifactReviewPolicy: String?
+    var useG1Credits: Bool?
+    var queuedMessages: String?
+    var orchestrator: AgyOrchestratorPatch?
+    var sandboxProxy: AgySandboxProxyPatch?
+    var trustedWorkspaces: [String]?
+    var customModelsConfig: String?
+    var gcp: AgyGCP?
+}
+
+struct AgySettingsUpdateRequest: Encodable, Sendable {
+    let backend: String
+    let patch: AgySettingsPatch
 }
 
 struct AgyPlugin: Decodable, Sendable, Identifiable {

@@ -39,6 +39,16 @@ struct Core: Sendable {
     /// 调方法 method，参数是 JSON 对象；答的是出错（{"error": …}）时抛 Failure。
     func call(_ method: String, _ params: [String: any Sendable] = [:]) throws -> Data {
         let body = try JSONSerialization.data(withJSONObject: params)
+        return try callRaw(method, body: body)
+    }
+
+    /// 调方法 method，参数经 JSONEncoder 编码为 JSON 对象；答的是出错（{"error": …}）时抛 Failure。
+    func call<P: Encodable>(_ method: String, params: P) throws -> Data {
+        let body = try Self.encoder.encode(params)
+        return try callRaw(method, body: body)
+    }
+
+    private func callRaw(_ method: String, body: Data) throws -> Data {
         let answer: UnsafeMutablePointer<CChar>? = method.withCString { name in
             body.withUnsafeBytes { bytes in
                 ZetaCall(
@@ -61,7 +71,12 @@ struct Core: Sendable {
         try Self.decoder.decode(type, from: call(method, params))
     }
 
+    func call<P: Encodable, T: Decodable>(_ method: String, params: P, as type: T.Type) throws -> T {
+        try Self.decoder.decode(type, from: call(method, params: params))
+    }
+
     private static let decoder = JSONDecoder()
+    private static let encoder = JSONEncoder()
     private static let refusalPrefix = Data(#"{"error":"#.utf8)
 
     private struct Refusal: Decodable {

@@ -12,10 +12,14 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ModelOption
-import com.dzshzx.zeta.core.claude.AgyConfigCore
+import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
+import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
+import com.dzshzx.zeta.core.claude.AgySandboxProxyPatch
 import com.dzshzx.zeta.core.claude.AgySettings
-import com.dzshzx.zeta.core.claude.jsonStringArray
+import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.readAgySettings
+import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.isOrchestratorModel
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -26,9 +30,6 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
@@ -37,7 +38,6 @@ private val AgyQueuePols = listOf("", "queue", "send-immediately")
 
 @Composable
 internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
-    val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<AgySettings?>(null) }
     var working by remember { mutableStateOf(false) }
@@ -65,9 +65,10 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         workspaces = d.trustedWorkspaces.joinToString("\n")
     }
 
-    fun patch(body: JsonObject) {
+    fun patch(body: AgySettingsPatch) {
+        if (working) return
         working = true
-        scope.runConfig({ client.updateAgySettings(body) }) { res ->
+        scope.runConfig({ hub.updateAgySettings(backend, body) }) { res ->
             working = false
             res.onSuccess(::applyData).onFailure {
                 notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
@@ -77,7 +78,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
 
     LaunchedEffect(backend) {
         if (hub.usable(backend)) hub.ensureModelSource(backend, Harnesses.AGY)
-        scope.runConfig({ client.agySettings() }) { res ->
+        scope.runConfig({ hub.readAgySettings(backend) }) { res ->
             res.onSuccess(::applyData).onFailure {
                 notice = ConfigNotice(Strings.setupAgySettingsLoadFailed(), it.problem())
             }
@@ -86,26 +87,20 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
 
     fun saveFields() {
         val ws = workspaces.lines().map { it.trim() }.filter { it.isNotEmpty() }
-        val proxy = buildJsonObject {
-            put("http", proxyHttp)
-            put("https", proxyHttps)
-            put("noProxy", proxyNo)
-            put("username", proxyUser)
-            if (proxyPass.isNotEmpty()) put("password", proxyPass)
-        }
         patch(
-            buildJsonObject {
-                put("sandboxProxy", proxy)
-                put("trustedWorkspaces", jsonStringArray(ws))
-                put("customModelsConfig", customModels)
-                put(
-                    "gcp",
-                    buildJsonObject {
-                        put("project", gcpProject)
-                        put("location", gcpLocation)
-                    },
-                )
-            },
+            AgySettingsPatch(
+                sandboxProxy =
+                    AgySandboxProxyPatch(
+                        http = proxyHttp,
+                        https = proxyHttps,
+                        noProxy = proxyNo,
+                        username = proxyUser,
+                        password = proxyPass.ifEmpty { null },
+                    ),
+                trustedWorkspaces = ws,
+                customModelsConfig = customModels,
+                gcp = AgyGCP(project = gcpProject, location = gcpLocation),
+            ),
         )
     }
 
@@ -162,9 +157,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
                 working = working,
                 onClearPassword = {
                     patch(
-                        buildJsonObject {
-                            put("sandboxProxy", buildJsonObject { put("clearPassword", true) })
-                        },
+                        AgySettingsPatch(sandboxProxy = AgySandboxProxyPatch(clearPassword = true)),
                     )
                 },
             )
@@ -191,7 +184,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
 private fun AgyPolicyGroup(
     current: AgySettings,
     working: Boolean,
-    onPatch: (JsonObject) -> Unit,
+    onPatch: (AgySettingsPatch) -> Unit,
 ) {
     // 工具放行（toolPermission）在设备页「新对话默认」的「默认工具放行」里改，这里不重复
     PreferenceGroup(title = Strings.setupAgyPolicyGroup()) {
@@ -200,9 +193,7 @@ private fun AgyPolicyGroup(
                 title = Strings.setupAgySandbox(),
                 checked = current.enableTerminalSandbox,
                 enabled = !working,
-                onCheckedChange = {
-                    onPatch(buildJsonObject { put("enableTerminalSandbox", it) })
-                },
+                onCheckedChange = { onPatch(AgySettingsPatch(enableTerminalSandbox = it)) },
             )
         }
         item {
@@ -210,9 +201,7 @@ private fun AgyPolicyGroup(
                 title = Strings.setupAgyNonWorkspace(),
                 checked = current.allowNonWorkspaceAccess,
                 enabled = !working,
-                onCheckedChange = {
-                    onPatch(buildJsonObject { put("allowNonWorkspaceAccess", it) })
-                },
+                onCheckedChange = { onPatch(AgySettingsPatch(allowNonWorkspaceAccess = it)) },
             )
         }
         item {
@@ -222,7 +211,7 @@ private fun AgyPolicyGroup(
                 selected = current.artifactReviewPolicy,
                 enabled = !working,
             ) {
-                onPatch(buildJsonObject { put("artifactReviewPolicy", it) })
+                onPatch(AgySettingsPatch(artifactReviewPolicy = it))
             }
         }
         item {
@@ -230,7 +219,7 @@ private fun AgyPolicyGroup(
                 title = Strings.setupAgyUseG1Credits(),
                 checked = current.useG1Credits,
                 enabled = !working,
-                onCheckedChange = { onPatch(buildJsonObject { put("useG1Credits", it) }) },
+                onCheckedChange = { onPatch(AgySettingsPatch(useG1Credits = it)) },
             )
         }
         item {
@@ -240,7 +229,7 @@ private fun AgyPolicyGroup(
                 selected = current.queuedMessages,
                 enabled = !working,
             ) {
-                onPatch(buildJsonObject { put("queuedMessages", it) })
+                onPatch(AgySettingsPatch(queuedMessages = it))
             }
         }
     }
@@ -265,32 +254,27 @@ private fun AgyDropdown(
     )
 }
 
+private enum class OrchestratorSlot {
+    Planner,
+    Executor,
+}
+
 private data class OrchestratorRole(
-    val key: String,
+    val slot: OrchestratorSlot,
     val modelTitle: String,
     val effortTitle: String,
     val raw: String,
     val resolvedModel: String,
     val resolvedEffort: String,
+    val makePatch: (model: String, effort: String?) -> AgyOrchestratorPatch,
 )
-
-private fun orchestratorPatch(roleKey: String, model: String, effort: String? = null): JsonObject =
-    buildJsonObject {
-        put(
-            "orchestrator",
-            buildJsonObject {
-                put("${roleKey}Model", model)
-                if (effort != null) put("${roleKey}Effort", effort)
-            },
-        )
-    }
 
 @Composable
 internal fun AgyOrchestratorGroup(
     orchestrator: AgyOrchestrator,
     models: List<ModelOption>,
     working: Boolean,
-    onPatch: (JsonObject) -> Unit,
+    onPatch: (AgySettingsPatch) -> Unit,
 ) {
     val candidates =
         remember(models) {
@@ -307,12 +291,13 @@ internal fun AgyOrchestratorGroup(
         orchestratorRoleItems(
             role =
                 OrchestratorRole(
-                    key = "planner",
+                    slot = OrchestratorSlot.Planner,
                     modelTitle = Strings.setupAgyPlanner(),
                     effortTitle = Strings.setupAgyPlannerEffort(),
                     raw = orchestrator.planner,
                     resolvedModel = orchestrator.plannerModel,
                     resolvedEffort = orchestrator.plannerEffort,
+                    makePatch = AgyOrchestratorPatch::planner,
                 ),
             candidates = candidates,
             modelChoices = modelChoices,
@@ -322,12 +307,13 @@ internal fun AgyOrchestratorGroup(
         orchestratorRoleItems(
             role =
                 OrchestratorRole(
-                    key = "executor",
+                    slot = OrchestratorSlot.Executor,
                     modelTitle = Strings.setupAgyExecutor(),
                     effortTitle = Strings.setupAgyExecutorEffort(),
                     raw = orchestrator.executor,
                     resolvedModel = orchestrator.executorModel,
                     resolvedEffort = orchestrator.executorEffort,
+                    makePatch = AgyOrchestratorPatch::executor,
                 ),
             candidates = candidates,
             modelChoices = modelChoices,
@@ -342,11 +328,11 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
     candidates: List<ModelOption>,
     modelChoices: List<Pair<String, String>>,
     enabled: Boolean,
-    onPatch: (JsonObject) -> Unit,
+    onPatch: (AgySettingsPatch) -> Unit,
 ) {
     val effective = role.resolvedModel.ifBlank { role.raw }
     val matched = candidates.firstOrNull { it.value == role.resolvedModel }
-    item(key = "${role.key}-model") {
+    item(key = "${role.slot.name}-model") {
         FollowDropdownPreference(
             title = role.modelTitle,
             choices = modelChoices,
@@ -355,12 +341,14 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
             enabled = enabled,
         ) { next ->
             val picked = next.orEmpty()
-            if (picked != effective) onPatch(orchestratorPatch(role.key, picked))
+            if (picked != effective) {
+                onPatch(AgySettingsPatch(orchestrator = role.makePatch(picked, null)))
+            }
         }
     }
     val allowed = matched?.effortLevels.orEmpty()
     if (matched != null && allowed.isNotEmpty()) {
-        item(key = "${role.key}-effort") {
+        item(key = "${role.slot.name}-effort") {
             val levels = remember(allowed) { EffortLevels.filter { it.first in allowed } }
             if (levels.isNotEmpty()) {
                 FollowDropdownPreference(
@@ -371,7 +359,9 @@ private fun PreferenceGroupScope.orchestratorRoleItems(
                     enabled = enabled,
                 ) { next ->
                     if (next != null && next != role.resolvedEffort) {
-                        onPatch(orchestratorPatch(role.key, matched.value, next))
+                        onPatch(
+                            AgySettingsPatch(orchestrator = role.makePatch(matched.value, next)),
+                        )
                     }
                 }
             }

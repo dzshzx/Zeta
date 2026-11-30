@@ -201,6 +201,14 @@ final class AppModel {
         return try await Task.detached { try core.call(method, params, as: type) }.value
     }
 
+    /// 在后台线程上调核心的方法 method（参数经 Encodable 编码）并等它的结果；没成时抛出原因。
+    func request<P: Encodable & Sendable, T: Decodable & Sendable>(
+        _ method: String, params: P, as type: T.Type
+    ) async throws -> T {
+        guard let core else { throw Core.Failure(message: "core not started") }
+        return try await Task.detached { try core.call(method, params: params, as: type) }.value
+    }
+
     /// 把设备 backend 的核心方法 method（只有 config.*、diag.*、system.*，见 docs/ios.md「核心桥」）转过去，结果解成 T。
     func device<T: Decodable & Sendable>(
         _ backend: String, _ method: String, _ params: [String: any Sendable] = [:], as type: T.Type

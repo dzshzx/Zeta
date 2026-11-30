@@ -399,14 +399,20 @@ func mapBool(m map[string]any, key string) bool {
 }
 
 func mapStringSlice(m map[string]any, key string) []string {
-	arr, _ := m[key].([]any)
-	out := make([]string, 0, len(arr))
-	for _, it := range arr {
-		if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
-			out = append(out, strings.TrimSpace(s))
+	switch arr := m[key].(type) {
+	case []string:
+		return cleanStringList(arr)
+	case []any:
+		out := make([]string, 0, len(arr))
+		for _, it := range arr {
+			if s, ok := it.(string); ok && strings.TrimSpace(s) != "" {
+				out = append(out, strings.TrimSpace(s))
+			}
 		}
+		return out
+	default:
+		return []string{}
 	}
-	return out
 }
 
 func cleanStringList(in []string) []string {

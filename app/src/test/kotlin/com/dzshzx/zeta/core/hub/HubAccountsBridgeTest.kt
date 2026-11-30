@@ -13,10 +13,15 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.claude.AgyGCP
+import com.dzshzx.zeta.core.claude.AgySandboxProxyPatch
+import com.dzshzx.zeta.core.claude.AgySettingsPatch
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.PermissionBehavior
 import com.dzshzx.zeta.core.claude.PermissionRule
 import com.dzshzx.zeta.core.claude.PermissionsQuery
+import com.dzshzx.zeta.core.claude.readAgySettings
+import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -322,5 +327,49 @@ class HubAccountsBridgeTest {
         assertTrue(rule in updatedPerms.rules)
         val rereadPerms = configClient.permissions(query)
         assertTrue(rule in rereadPerms.rules)
+
+        // 8. Antigravity 高级设置经 zeta-hub 类型化接口（claudecfg.agy.read / update）读写
+        val agyInitial = hub.readAgySettings(host.id)
+        assertFalse(agyInitial.enableTerminalSandbox)
+        val agyUpdated =
+            hub.updateAgySettings(
+                host.id,
+                AgySettingsPatch(
+                    enableTerminalSandbox = true,
+                    sandboxProxy =
+                        AgySandboxProxyPatch(
+                            http = "http://127.0.0.1:7890",
+                            password = "secret",
+                        ),
+                    trustedWorkspaces = listOf("/w/a"),
+                    gcp = AgyGCP(project = "p1", location = "us-central1"),
+                ),
+            )
+        assertTrue(agyUpdated.enableTerminalSandbox)
+        assertTrue(agyUpdated.sandboxProxy.hasPassword)
+        assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
+        assertEquals("p1", agyUpdated.gcp.project)
+        // 未传 trustedWorkspaces 与 password 时保留原值；显式传 emptyList() 清空工作区，clearPassword=true 清除密码
+        val agyKeep =
+            hub.updateAgySettings(
+                host.id,
+                AgySettingsPatch(
+                    useG1Credits = true,
+                    sandboxProxy = AgySandboxProxyPatch(http = "http://127.0.0.1:8080"),
+                ),
+            )
+        assertTrue(agyKeep.useG1Credits)
+        assertTrue(agyKeep.sandboxProxy.hasPassword)
+        assertEquals(listOf("/w/a"), agyKeep.trustedWorkspaces)
+        val agyCleared =
+            hub.updateAgySettings(
+                host.id,
+                AgySettingsPatch(
+                    sandboxProxy = AgySandboxProxyPatch(clearPassword = true),
+                    trustedWorkspaces = emptyList(),
+                ),
+            )
+        assertFalse(agyCleared.sandboxProxy.hasPassword)
+        assertEquals(emptyList<String>(), agyCleared.trustedWorkspaces)
     }
 }

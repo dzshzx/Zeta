@@ -38,6 +38,23 @@ struct ConfigCalls {
         return try await model.request(method, all, as: type)
     }
 
+    func hub<P: Encodable & Sendable, T: Decodable & Sendable>(
+        _ method: String, params: P, as type: T.Type
+    ) async throws -> T {
+        try await model.request(method, params: params, as: type)
+    }
+
+    func agySettings() async throws -> AgySettings {
+        try await hub("claudecfg.agy.read", as: AgySettings.self)
+    }
+
+    func updateAgySettings(_ patch: AgySettingsPatch) async throws -> AgySettings {
+        try await hub(
+            "claudecfg.agy.update",
+            params: AgySettingsUpdateRequest(backend: backend, patch: patch),
+            as: AgySettings.self)
+    }
+
     func cliVersion() async throws -> String {
         try await get(isAgy ? "system.agy" : "system.claude", as: ClaudeVersion.self).version ?? ""
     }
