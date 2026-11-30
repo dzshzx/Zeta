@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
@@ -109,14 +110,33 @@ type trackedTool struct {
 }
 
 type turnStream struct {
-	turnSeq    int
-	msgID      string
-	startedMsg bool
-	msgPart    int
-	blockIndex int
-	openKind   string // "" | "thinking" | "text"
-	openBuf    strings.Builder
-	tools      map[string]*trackedTool
+	turnSeq               int
+	msgID                 string
+	startedMsg            bool
+	msgPart               int
+	blockIndex            int
+	openKind              string // "" | "thinking" | "text"
+	openBuf               strings.Builder
+	tools                 map[string]*trackedTool
+	outOfTurn             bool
+	startedAt             time.Time
+	idleGen               int
+	usedSwarm             bool
+	waitingAfterSwarmWait bool
+	waitingAfterText      bool
+}
+
+func (ts *turnStream) hasRunningTool() bool {
+	for _, tr := range ts.tools {
+		if !tr.done {
+			return true
+		}
+	}
+	return false
+}
+
+func (ts *turnStream) isCoordinatorWaiting() bool {
+	return !ts.hasRunningTool() && (ts.waitingAfterSwarmWait || ts.waitingAfterText)
 }
 
 func newTurnStream(turnSeq int) *turnStream {
@@ -152,10 +172,19 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	}
 	switch hdr.SessionUpdate {
 	case "agent_thought_chunk":
+		if b.bufferIfPreempting(params) {
+			return
+		}
 		b.onTextOrThoughtChunk(env.Update, "thinking")
 	case "agent_message_chunk":
+		if b.bufferIfPreempting(params) {
+			return
+		}
 		b.onTextOrThoughtChunk(env.Update, "text")
 	case "tool_call", "tool_call_update":
+		if !isSubagentToolUpdate(env.Update) && b.bufferIfPreempting(params) {
+			return
+		}
 		b.onToolUpdate(env.Update)
 	case "plan":
 		// ACP plan 通知不会写入 transcript.jsonl，不凭空合成伪 TodoWrite 步骤，避免重开历史后步骤消失。
@@ -173,14 +202,41 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 	}
 }
 
+func (b *bridge) bufferIfPreempting(params json.RawMessage) bool {
+	if b.preemptedTurn == nil || b.pendingTurn == nil {
+		return false
+	}
+	b.pendingUpdates = append(b.pendingUpdates, append(json.RawMessage(nil), params...))
+	return true
+}
+
+func (b *bridge) ensureActiveStreamLocked() *turnStream {
+	if b.curStream != nil {
+		return b.curStream
+	}
+	if b.activeTurn != nil {
+		return nil
+	}
+	return b.startOutOfTurnStreamLocked()
+}
+
 func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	var u acpChunkUpdate
 	if json.Unmarshal(raw, &u) != nil || u.Content.Text == "" {
 		return
 	}
-	ts := b.curStream
+	ts := b.ensureActiveStreamLocked()
 	if ts == nil {
 		return
+	}
+	if kind == "text" {
+		ts.waitingAfterText = true
+	} else {
+		ts.waitingAfterText = false
+		ts.waitingAfterSwarmWait = false
+	}
+	if ts.outOfTurn {
+		b.touchOutOfTurnLocked()
 	}
 	b.ensureStreamMsg(ts)
 	if ts.openKind != kind {
@@ -212,6 +268,17 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	})
 }
 
+func isSubagentToolUpdate(raw json.RawMessage) bool {
+	var u struct {
+		ToolCallID string `json:"toolCallId"`
+	}
+	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
+		return false
+	}
+	subID, _ := splitSubagentToolCallID(u.ToolCallID)
+	return subID != ""
+}
+
 func (b *bridge) onToolUpdate(raw json.RawMessage) {
 	var u acpToolUpdate
 	if json.Unmarshal(raw, &u) != nil || u.ToolCallID == "" {
@@ -224,9 +291,14 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 		}
 		return
 	}
-	ts := b.curStream
+	ts := b.ensureActiveStreamLocked()
 	if ts == nil {
 		return
+	}
+	ts.waitingAfterText = false
+	ts.waitingAfterSwarmWait = false
+	if ts.outOfTurn {
+		b.touchOutOfTurnLocked()
 	}
 	b.ensureStreamMsg(ts)
 	b.closeOpenBlock(ts)
@@ -252,6 +324,9 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 
 func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate) {
 	absorbToolUpdate(tr, u)
+	if isSwarmTool(tr.name) {
+		ts.usedSwarm = true
+	}
 	finished := u.Status == "completed" || u.Status == "failed"
 	if !tr.inputSent && (len(tr.rawInput) > 0 || finished) {
 		tr.inputSent = true
@@ -261,6 +336,8 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
+	} else if isSwarmTool(tr.name) && finished && !tr.done {
+		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
@@ -269,6 +346,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		return
 	}
 	tr.done = true
+	if tr.name == "swarm_wait" {
+		ts.waitingAfterSwarmWait = true
+	}
 	b.emitFinishedToolResult(callID, tr, u)
 	ts.advanceMsg()
 }

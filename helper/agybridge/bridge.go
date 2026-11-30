@@ -91,6 +91,16 @@ type queuedPrompt struct {
 	waitCh <-chan struct{}
 }
 
+type turnState struct {
+	seq      int
+	q        queuedPrompt
+	stream   *turnStream
+	start    time.Time
+	sid      string
+	finished bool
+	released bool
+}
+
 // UsageQueryFunc 由外部（如 agyacct）提供订阅额度查询结果，供 get_usage 控制请求返回。
 var UsageQueryFunc func(ctx context.Context, home string) (json.RawMessage, error)
 
@@ -156,12 +166,21 @@ type bridge struct {
 	promptSeq int
 	prompts   []*pendingPrompt
 
-	turnSeq    int
-	turnActive bool
-	queue      []queuedPrompt
+	turnSeq        int
+	activeTurn     *turnState
+	inFlightTurns  int
+	preemptedTurn  *turnState
+	pendingTurn    *turnState
+	pendingUpdates []json.RawMessage
+	queue          []queuedPrompt
 
-	curStream *turnStream
-	subTools  map[string]*trackedTool
+	curStream            *turnStream
+	subTools             map[string]*trackedTool
+	swarmReader          *agystore.SwarmReader
+	nowFunc              func() time.Time
+	outOfTurnIdleTimeout time.Duration
+	afterFunc            func(time.Duration, func()) func() bool
+	outOfTurnStop        func() bool
 }
 
 // runOnLoop 在桥的事件队列上同步执行 fn；未启动事件队列的单元测试直接执行。
@@ -359,6 +378,9 @@ func parseSupportsAppendSystemPrompt(raw json.RawMessage) bool {
 
 func (b *bridge) shutdown() {
 	b.closing.Store(true)
+	b.runOnLoop(func() {
+		b.stopOutOfTurnTimerLocked()
+	})
 	b.cleanupSession(false)
 	b.mcp.close()
 	if b.acp != nil {
@@ -1124,14 +1146,17 @@ func extractDeniedNonPhoneTools(rules []string) []string {
 }
 
 func (b *bridge) controlInterrupt(reqID string) {
-	b.cancelPendingPrompts()
+	b.cancelPendingPrompts(true)
+	if b.curStream != nil && b.curStream.outOfTurn {
+		b.finishOutOfTurnLocked("cancelled")
+	}
 	sid := b.sessionID
 	if sid == "" {
 		b.replyControlSuccess(reqID, map[string]any{})
 		return
 	}
 	go func() {
-		_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
+		_ = b.acp.notify("session/cancel", map[string]any{"sessionId": sid})
 		b.postToLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
 	}()
 }
@@ -1147,7 +1172,8 @@ func (b *bridge) controlRename(reqID, title string) {
 
 func (b *bridge) controlEndSession(reqID string) {
 	b.closing.Store(true)
-	b.cancelPendingPrompts()
+	b.stopOutOfTurnTimerLocked()
+	b.cancelPendingPrompts(true)
 	go func() {
 		b.cleanupSession(true)
 		b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
@@ -1211,12 +1237,15 @@ func parseInboundUserContent(raw json.RawMessage) ([]map[string]any, string) {
 }
 
 func (b *bridge) enqueuePrompt(q queuedPrompt) {
-	b.queue = append(b.queue, q)
-	if b.turnActive {
+	if b.curStream != nil && b.curStream.outOfTurn {
+		b.finishOutOfTurnLocked("end_turn")
+	}
+	if b.canPreemptActiveTurn() {
+		b.startPreemptingTurnLocked(q)
 		return
 	}
-	b.turnActive = true
-	go b.drainQueue()
+	b.queue = append(b.queue, q)
+	b.scheduleNextLocked()
 }
 
 func (b *bridge) cancelQueuedMessage(uuid string) {
@@ -1233,25 +1262,28 @@ func (b *bridge) cancelQueuedMessage(uuid string) {
 func (b *bridge) enqueueClear(uuid string) {
 	dropped := b.queue
 	b.queue = []queuedPrompt{{uuid: uuid, clear: true}}
-	active := b.turnActive
-	if !active {
-		b.turnActive = true
-	}
 
 	for _, q := range dropped {
 		if !q.clear && q.uuid != "" {
 			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "cancelled"})
 		}
 	}
-	if !active {
-		go b.drainQueue()
+	wasOutOfTurn := b.curStream != nil && b.curStream.outOfTurn
+	if wasOutOfTurn {
+		b.finishOutOfTurnLocked("cancelled")
+	}
+	if b.activeTurn == nil && b.inFlightTurns == 0 {
+		if wasOutOfTurn && b.sessionID != "" {
+			sid := b.sessionID
+			go func() { _ = b.acp.notify("session/cancel", map[string]any{"sessionId": sid}) }()
+		}
+		b.scheduleNextLocked()
 		return
 	}
-	b.cancelPendingPrompts()
-	sid := b.sessionID
-	if sid != "" {
+	b.cancelPendingPrompts(true)
+	if sid := b.sessionID; sid != "" {
 		go func() {
-			_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
+			_ = b.acp.notify("session/cancel", map[string]any{"sessionId": sid})
 		}()
 	}
 }
@@ -1265,53 +1297,75 @@ func (b *bridge) hasQueuedClear() bool {
 	return false
 }
 
-func (b *bridge) drainQueue() {
-	for {
-		var (
-			q    queuedPrompt
-			seq  int
-			more bool
-		)
-		if !b.runOnLoop(func() {
-			if len(b.queue) == 0 {
-				b.turnActive = false
-				return
-			}
-			q = b.queue[0]
-			b.queue = b.queue[1:]
-			more = true
-			if q.clear {
-				b.turnSeq = 0
-				return
-			}
-			b.turnSeq++
-			seq = b.turnSeq
-		}) || !more {
-			return
-		}
-		if q.clear {
-			b.runClear(q.uuid)
-			continue
-		}
-		b.runPromptTurn(seq, q)
+func (b *bridge) scheduleNextLocked() {
+	if b.activeTurn != nil || b.inFlightTurns > 0 || len(b.queue) == 0 {
+		return
 	}
+	q := b.queue[0]
+	b.queue = b.queue[1:]
+	if q.clear {
+		b.turnSeq = 0
+		t := &turnState{q: q, start: b.now()}
+		b.activeTurn = t
+		b.inFlightTurns++
+		go b.runClearTurn(t)
+		return
+	}
+	b.turnSeq++
+	t := &turnState{seq: b.turnSeq, q: q, stream: newTurnStream(b.turnSeq), start: b.now()}
+	b.activeTurn = t
+	b.inFlightTurns++
+	go b.runPromptTurn(t)
 }
 
-func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
-	start := time.Now()
-	if q.uuid != "" {
+func (b *bridge) startPreemptingTurnLocked(q queuedPrompt) {
+	b.preemptedTurn = b.activeTurn
+	b.turnSeq++
+	t := &turnState{
+		seq:    b.turnSeq,
+		q:      q,
+		stream: newTurnStream(b.turnSeq),
+		start:  b.now(),
+		sid:    b.sessionID,
+	}
+	b.activeTurn = t
+	b.pendingTurn = t
+	b.inFlightTurns++
+	go b.runPreemptingTurn(t)
+}
+
+func (b *bridge) releaseTurnLocked(t *turnState) {
+	if t.released {
+		return
+	}
+	t.released = true
+	b.inFlightTurns--
+	if b.activeTurn == t {
+		b.activeTurn = nil
+	}
+	b.scheduleNextLocked()
+}
+
+func (b *bridge) runClearTurn(t *turnState) {
+	defer func() {
+		b.postToLoop(func() { b.releaseTurnLocked(t) })
+	}()
+	b.runClear(t.q.uuid)
+}
+
+func (b *bridge) runPromptTurn(t *turnState) {
+	defer func() {
+		b.postToLoop(func() { b.releaseTurnLocked(t) })
+	}()
+	if t.q.uuid != "" {
 		if !b.runOnLoop(func() {
-			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "started"})
+			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": t.q.uuid, "state": "started"})
 		}) {
 			return
 		}
 	}
-	if q.waitCh != nil {
-		select {
-		case <-q.waitCh:
-		case <-b.acpDone():
-			return
-		}
+	if !b.waitConfigBarrier(t.q.waitCh) {
+		return
 	}
 	if err := b.ensureSession(); err != nil {
 		b.postToLoop(func() {
@@ -1334,11 +1388,12 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 	if !b.runOnLoop(func() {
 		b.prompted = true
 		sid = b.sessionID
+		t.sid = sid
 		model := b.currentModel
 		notes = b.contextNotes
 		b.contextNotes = nil
 		sysPrompt = strings.TrimSpace(b.opts.systemPrompt)
-		if seq > 1 || b.supportsAppendSystemPrompt {
+		if t.seq > 1 || b.supportsAppendSystemPrompt {
 			sysPrompt = ""
 		}
 		b.emit(b.withModeFields(map[string]any{
@@ -1348,63 +1403,199 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 			"model":      model,
 		}))
 		if b.hasQueuedClear() {
-			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, time.Since(start).Milliseconds())
+			t.finished = true
+			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, b.now().Sub(t.start).Milliseconds())
 			cancelled = true
+			return
 		}
+		b.curStream = t.stream
 	}) || cancelled {
 		return
 	}
 
-	blocks := prependPromptContext(q.blocks, notes, sysPrompt)
-	b.savePromptImages(sid, q.blocks)
-	ts := newTurnStream(seq)
-	if !b.runOnLoop(func() {
-		b.curStream = ts
-	}) {
-		return
-	}
-
+	blocks := prependPromptContext(t.q.blocks, notes, sysPrompt)
+	b.savePromptImages(sid, t.q.blocks)
 	resRaw, err := b.acp.call("session/prompt", map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
 	})
+	b.completePromptTurn(t, resRaw, err)
+}
 
-	// 经事件队列收口本轮：保证此前 ACP 读循环已入队的流式通知与确认请求先全部处理完，再关流与清确认。
+// runPreemptingTurn 在 swarm 等待期间并发发出新的 session/prompt 抢占前轮；
+// 对外事件（started / init / curStream 切换）推迟到前轮收尾之后再发出，保证时间线有序。
+func (b *bridge) runPreemptingTurn(t *turnState) {
+	defer func() {
+		b.postToLoop(func() { b.releaseTurnLocked(t) })
+	}()
+	if !b.waitConfigBarrier(t.q.waitCh) {
+		return
+	}
+	var (
+		sid       string
+		notes     []string
+		cancelled bool
+	)
 	if !b.runOnLoop(func() {
-		b.closeOpenBlock(ts)
-		b.curStream = nil
-		b.cancelPendingPrompts()
+		b.prompted = true
+		sid = b.sessionID
+		t.sid = sid
+		notes = b.contextNotes
+		b.contextNotes = nil
+		if b.hasQueuedClear() {
+			cancelled = true
+		}
 	}) {
+		return
+	}
+	if cancelled {
+		b.completePromptTurn(t, json.RawMessage(`{"stopReason":"cancelled"}`), nil)
+		return
+	}
+	blocks := prependPromptContext(t.q.blocks, notes, "")
+	b.savePromptImages(sid, t.q.blocks)
+	resRaw, err := b.acp.call("session/prompt", map[string]any{
+		"sessionId": sid,
+		"prompt":    blocks,
+	})
+	b.completePromptTurn(t, resRaw, err)
+}
+
+func (b *bridge) waitConfigBarrier(waitCh <-chan struct{}) bool {
+	if waitCh == nil {
+		return true
+	}
+	select {
+	case <-waitCh:
+		return true
+	case <-b.acpDone():
+		return false
+	}
+}
+
+func (b *bridge) completePromptTurn(t *turnState, resRaw json.RawMessage, err error) {
+	var pr acpPromptResult
+	if err == nil {
+		_ = json.Unmarshal(resRaw, &pr)
+	}
+	// 先在事件队列里关闭本轮的流（并仅在 curStream 仍指向本轮时置 nil），绝不误关新轮的流。
+	var alreadyFinished bool
+	if !b.runOnLoop(func() {
+		if t.finished {
+			alreadyFinished = true
+			b.accumulateUsageLocked(pr)
+			b.releaseTurnLocked(t)
+			return
+		}
+		if b.pendingTurn == t {
+			// 防御性兜底：若新轮早于被抢占的前轮返回，先收尾前轮再激活本轮。
+			b.forceFinishPreemptedLocked()
+			b.activatePendingTurnLocked()
+		}
+		b.closeOpenBlock(t.stream)
+		if b.curStream == t.stream {
+			b.curStream = nil
+		}
+		cancelAll := err != nil || pr.StopReason == "cancelled"
+		b.cancelPendingPrompts(cancelAll)
+	}) || alreadyFinished {
 		return
 	}
 
 	if err != nil {
 		b.reconcileActiveTasksAfterTurn("", err)
 		b.runOnLoop(func() {
-			b.emit(map[string]any{
-				"type":       "result",
-				"subtype":    "error_during_execution",
-				"is_error":   true,
-				"session_id": sid,
-				"result":     err.Error(),
-			})
+			b.emitTurnErrorAndFinishLocked(t, err)
 		})
 		return
 	}
 
-	var pr acpPromptResult
-	_ = json.Unmarshal(resRaw, &pr)
 	b.reconcileActiveTasksAfterTurn(pr.StopReason, nil)
 	b.runOnLoop(func() {
-		if isCompactPrompt(q.text) && pr.StopReason != "cancelled" {
+		b.emitTurnSuccessAndFinishLocked(t, pr)
+	})
+}
+
+func (b *bridge) emitTurnErrorAndFinishLocked(t *turnState, err error) {
+	if !t.finished {
+		t.finished = true
+		b.emit(map[string]any{
+			"type":       "result",
+			"subtype":    "error_during_execution",
+			"is_error":   true,
+			"session_id": t.sid,
+			"result":     err.Error(),
+		})
+	}
+	b.finishPreemptionHandoffLocked(t)
+	b.releaseTurnLocked(t)
+}
+
+func (b *bridge) emitTurnSuccessAndFinishLocked(t *turnState, pr acpPromptResult) {
+	if !t.finished {
+		t.finished = true
+		if isCompactPrompt(t.q.text) && pr.StopReason != "cancelled" {
 			b.emit(map[string]any{
 				"type":       "system",
 				"subtype":    "compact_boundary",
-				"session_id": sid,
+				"session_id": t.sid,
 			})
 		}
-		b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
-	})
+		b.emitPromptResult(t.sid, pr, max(int64(0), b.now().Sub(t.start).Milliseconds()))
+	}
+	b.finishPreemptionHandoffLocked(t)
+	b.releaseTurnLocked(t)
+}
+
+func (b *bridge) finishPreemptionHandoffLocked(t *turnState) {
+	if b.preemptedTurn != t {
+		return
+	}
+	b.preemptedTurn = nil
+	if b.pendingTurn != nil {
+		b.activatePendingTurnLocked()
+	}
+}
+
+func (b *bridge) forceFinishPreemptedLocked() {
+	prev := b.preemptedTurn
+	if prev == nil {
+		return
+	}
+	b.preemptedTurn = nil
+	if prev.finished {
+		return
+	}
+	prev.finished = true
+	b.closeOpenBlock(prev.stream)
+	if b.curStream == prev.stream {
+		b.curStream = nil
+	}
+	b.cancelPendingPrompts(false)
+	b.emitPromptResult(prev.sid, acpPromptResult{StopReason: "end_turn"}, max(int64(0), b.now().Sub(prev.start).Milliseconds()))
+}
+
+func (b *bridge) activatePendingTurnLocked() {
+	next := b.pendingTurn
+	if next == nil {
+		return
+	}
+	b.pendingTurn = nil
+	if next.q.uuid != "" {
+		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": next.q.uuid, "state": "started"})
+	}
+	b.emit(b.withModeFields(map[string]any{
+		"type":       "system",
+		"subtype":    "init",
+		"session_id": cmp.Or(next.sid, b.sessionID),
+		"model":      b.currentModel,
+	}))
+	b.curStream = next.stream
+	updates := b.pendingUpdates
+	b.pendingUpdates = nil
+	for _, raw := range updates {
+		b.handleACPNotify("session/update", raw)
+	}
 }
 
 func isCompactPrompt(text string) bool {
@@ -1454,20 +1645,25 @@ func prependPromptContext(blocks []map[string]any, notes []string, sysPrompt str
 	return append(extra, blocks...)
 }
 
+func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cacheRead, cacheWrite int64) {
+	if pr.Usage == nil {
+		return 0, 0, 0, 0
+	}
+	cacheRead = pr.Usage.CachedReadTokens
+	cacheWrite = pr.Usage.CachedWriteTokens
+	inTok = max(0, pr.Usage.InputTokens-cacheRead)
+	outTok = pr.Usage.OutputTokens + pr.Usage.ThoughtTokens
+	b.cumInput += inTok
+	b.cumOutput += outTok
+	b.cumCacheRead += cacheRead
+	b.cumCacheWrite += cacheWrite
+	return inTok, outTok, cacheRead, cacheWrite
+}
+
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.windowSize
-	var inTok, outTok, cacheRead, cacheWrite int64
-	if pr.Usage != nil {
-		cacheRead = pr.Usage.CachedReadTokens
-		cacheWrite = pr.Usage.CachedWriteTokens
-		inTok = max(0, pr.Usage.InputTokens-cacheRead)
-		outTok = pr.Usage.OutputTokens + pr.Usage.ThoughtTokens
-		b.cumInput += inTok
-		b.cumOutput += outTok
-		b.cumCacheRead += cacheRead
-		b.cumCacheWrite += cacheWrite
-	}
+	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
 	used := b.contextTokens
 
@@ -1520,9 +1716,11 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 }
 
 func (b *bridge) runClear(uuid string) {
-	var model, effort, mode string
+	var model, effort, mode, oldSID string
 	if !b.runOnLoop(func() {
+		b.stopOutOfTurnTimerLocked()
 		b.stopAllActiveTasks()
+		oldSID = b.sessionID
 		model = b.currentModel
 		effort = b.currentEffort
 		mode = b.userMode
@@ -1533,6 +1731,9 @@ func (b *bridge) runClear(uuid string) {
 		b.subagentLabels = nil
 		b.subTools = nil
 		b.turnSeq = 0
+		if b.swarmReader != nil && oldSID != "" {
+			b.swarmReader.Forget(b.agyDir, oldSID)
+		}
 	}) {
 		return
 	}

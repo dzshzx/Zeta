@@ -2528,6 +2528,34 @@ object CoreStrings {
     fun chatToolSwarm(): String = catalog.say("chatToolSwarm")
 
     /**
+     * 「发帖到消息板」
+     *
+     * 工具步骤的标题：Antigravity 协同代理向消息板发帖。
+     */
+    fun chatToolPostMessage(): String = catalog.say("chatToolPostMessage")
+
+    /**
+     * 「读取消息板」
+     *
+     * 工具步骤的标题：Antigravity 协同代理读取消息板。
+     */
+    fun chatToolReadBoard(): String = catalog.say("chatToolReadBoard")
+
+    /**
+     * 「读取消息板（#{seq} 起）」
+     *
+     * 工具步骤的标题：Antigravity 协同代理从指定序号起读取消息板，seq 是起始序号。
+     */
+    fun chatToolReadBoardSince(seq: String): String = catalog.say("chatToolReadBoardSince", mapOf("seq" to seq))
+
+    /**
+     * 「等待协同代理」
+     *
+     * 工具步骤的标题：Antigravity 协同代理等待消息板唤醒。
+     */
+    fun chatToolSwarmWait(): String = catalog.say("chatToolSwarmWait")
+
+    /**
      * 「定时提醒」
      *
      * 工具步骤的标题：定时或周期提醒工具。

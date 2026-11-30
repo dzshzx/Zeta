@@ -461,7 +461,6 @@ while IFS= read -r line; do
     fi
   elif [[ "$line" == *'"method":"session/cancel"'* ]]; then
     printf '%s\n' "$line" >> "` + cancelLog + `"
-    printf '{"jsonrpc":"2.0","id":%s,"result":{}}\n' "$id"
     if [[ -n "$pending_prompt_id" ]]; then
       printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"cancelled"}}\n' "$pending_prompt_id"
       pending_prompt_id=""
@@ -569,5 +568,8 @@ done
 	cancelRaw, _ := os.ReadFile(cancelLog)
 	if !strings.Contains(string(cancelRaw), `"sessionId":"`+sid1+`"`) {
 		t.Fatalf("expected session/cancel for %s, got %q", sid1, string(cancelRaw))
+	}
+	if strings.Contains(string(cancelRaw), `"id":`) {
+		t.Fatalf("session/cancel should be a JSON-RPC notification without id, got %q", string(cancelRaw))
 	}
 }

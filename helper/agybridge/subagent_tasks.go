@@ -35,6 +35,10 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	if b.agyDir == "" {
 		return ""
 	}
+	if lbl := b.resolveSwarmMemberLabel(agentID); lbl != "" {
+		b.cacheSubagentLabel(agentID, lbl)
+		return lbl
+	}
 	roots := make([]string, 0, len(b.activeTasks)+1)
 	if b.sessionID != "" {
 		roots = append(roots, b.sessionID)
@@ -44,12 +48,16 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	}
 	lbl := agystore.FindSubagentLabel(b.agyDir, agentID, roots...)
 	if lbl != "" {
-		if b.subagentLabels == nil {
-			b.subagentLabels = map[string]string{}
-		}
-		b.subagentLabels[agentID] = lbl
+		b.cacheSubagentLabel(agentID, lbl)
 	}
 	return lbl
+}
+
+func (b *bridge) cacheSubagentLabel(agentID, label string) {
+	if b.subagentLabels == nil {
+		b.subagentLabels = map[string]string{}
+	}
+	b.subagentLabels[agentID] = label
 }
 
 func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
