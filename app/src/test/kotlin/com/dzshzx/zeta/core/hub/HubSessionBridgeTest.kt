@@ -702,4 +702,18 @@ class HubSessionBridgeTest {
         hub.endSessions(list)
         assertEquals(listOf("end:r-1/s-live1,r-2/s-ext"), recorded)
     }
+
+    @Test
+    fun configHostsCallsLocalConfigHostsThroughRealZetaHub() {
+        val hub = newOfflineHub()
+        val client = startRealHubClient(hubDir)
+        val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
+        hub.attachDeviceBridge(bridge)
+
+        // 未配置本机 Debian 时，经中枢 local.config_hosts 返回未就绪错误而非空列表
+        val result = bridge.configHosts()
+        assertTrue("未配本机环境应返回失败：$result", result.isFailure)
+        val msg = result.exceptionOrNull()?.message.orEmpty()
+        assertTrue("失败原因应可读：$msg", msg.isNotBlank())
+    }
 }

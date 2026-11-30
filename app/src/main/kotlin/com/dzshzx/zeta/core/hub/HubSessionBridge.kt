@@ -389,6 +389,11 @@ class HubSessionBridge(
         return HubDevicesDecoder.decodeDeviceCheck(reply)
     }
 
+    override fun configHosts(): Result<List<String>> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        client.call("local.config_hosts").jsonObject.stringList("hosts")
+    }
+
     override fun ensureSynced(): Boolean = start()
 
     override fun close() {

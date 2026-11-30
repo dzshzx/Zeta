@@ -26,6 +26,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
+		"local.set_env", "local.clear_env", "local.config_hosts",
 		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
@@ -240,5 +241,28 @@ func TestSwarmContractCompatibility(t *testing.T) {
 	}
 	if !reflect.DeepEqual(reply, decoded) {
 		t.Fatalf("SwarmEarlierReply 往返不一致：\nwant: %+v\ngot:  %+v", reply, decoded)
+	}
+
+	// ConfigHostsReply 严格往返校验：空结果必须编成 JSON 数组 [] 而非 null。
+	for _, sample := range []ConfigHostsReply{
+		{Hosts: []string{}},
+		{Hosts: []string{"dev-box", "prod-box"}},
+	} {
+		raw, err := json.Marshal(sample)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(sample.Hosts) == 0 && string(raw) != `{"hosts":[]}` {
+			t.Fatalf("empty ConfigHostsReply = %s, want {\"hosts\":[]}", raw)
+		}
+		var out ConfigHostsReply
+		dec := json.NewDecoder(bytes.NewReader(raw))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&out); err != nil {
+			t.Fatalf("ConfigHostsReply 严格解码失败：%v", err)
+		}
+		if !reflect.DeepEqual(sample, out) {
+			t.Fatalf("ConfigHostsReply 往返不一致：want=%+v got=%+v", sample, out)
+		}
 	}
 }

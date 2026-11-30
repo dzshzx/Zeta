@@ -1,20 +1,13 @@
 package com.dzshzx.zeta.core
 
-import java.io.File
-import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 
-/** 远程主机的清单、连接检查的结果、ssh 那行命令怎么拼（经一个假 ssh 真跑一遍，看引号过两层 shell 后还对不对）。 */
+/** 远程主机的清单、连接检查的结果与地址换算。 */
 class RemoteHostsTest {
-    @get:Rule val tempRule = TestDir("zeta-remote")
-    private val temp: File
-        get() = tempRule.file
 
     @Test
     fun hostsRoundTripAndBadEntriesAreSkipped() {
@@ -177,44 +170,6 @@ class RemoteHostsTest {
         assertEquals("dev-box", RemoteHosts.displayTarget("dev-box"))
     }
 
-    /** 换网络时关掉 Debian 里各台的 ssh 主连接：每台各调一次 ssh -O exit，ControlPath 和平常连的一样；ssh 报错也以 0 结束。 */
-    @Test
-    fun closingMastersAsksSshForEachTarget() {
-        val bin = File(temp, "bin").apply { mkdirs() }
-        val log = File(temp, "argv")
-        File(bin, "ssh").apply {
-            writeText(
-                "#!/bin/bash\nprintf '%s ' \"\$@\" >> \"${log.path}\"\necho >> \"${log.path}\"\necho 'Control socket connect: No such file' >&2\nexit 255\n",
-            )
-            setExecutable(true)
-        }
-        val process =
-            ProcessBuilder(
-                    "bash",
-                    "-c",
-                    RemoteHosts.closeDebianMastersScript(
-                        listOf("dev-box", "ssh://me@example.com:2222"),
-                    ),
-                )
-                .apply {
-                    environment()["PATH"] = bin.path + ":" + System.getenv("PATH")
-                }
-                .redirectErrorStream(true)
-                .start()
-        val out = process.inputStream.bufferedReader().readText()
-        assertTrue(process.waitFor(20, TimeUnit.SECONDS))
-        assertEquals(0, process.exitValue())
-        assertEquals("", out)
-        val controlPath = "~/.ssh/zeta-%C"
-        assertEquals(
-            listOf(
-                "-o ControlPath=$controlPath -O exit -- dev-box",
-                "-o ControlPath=$controlPath -O exit -- ssh://me@example.com:2222",
-            ),
-            log.readLines().map { it.trim() },
-        )
-    }
-
     @Test
     fun probeResults() {
         fun probe(stdout: String, code: Int = 0, stderr: String = "") =
@@ -268,41 +223,5 @@ class RemoteHostsTest {
                 "ssh: Could not resolve hostname nope: Name or service not known",
             ),
         )
-    }
-
-    private fun shell(broken: Boolean = false) = BashShell(temp.path, broken)
-
-    @Test
-    fun aliasesComeFromHostLinesWithoutPatterns() {
-        val config =
-            """
-            Host personal-vps
-              HostName 1.2.3.4
-            host dev-box dev-box-gate
-            Host *
-              ConnectTimeout 30
-            Host *.example.com !bad
-            Host dev-box
-            Hostname not-a-host-line
-            """
-                .trimIndent()
-        File(temp, ".ssh").mkdirs()
-        File(temp, ".ssh/config").writeText(config)
-        File(temp, ".ssh/config.local").writeText("Host extra personal-vps\n")
-        assertEquals(
-            listOf("personal-vps", "dev-box", "dev-box-gate", "extra"),
-            RemoteHosts.readAliases(shell()),
-        )
-    }
-
-    /** 进不去 Debian 时是失败、带着原因，不当成没有别名；没有 ~/.ssh/config 才是没有。 */
-    @Test
-    fun aliasesThatCannotBeReadAreAFailure() {
-        val failure =
-            assertThrows(IllegalStateException::class.java) {
-                RemoteHosts.readAliases(shell(broken = true))
-            }
-        assertEquals("su: permission denied", failure.message)
-        assertEquals(emptyList<String>(), RemoteHosts.readAliases(shell()))
     }
 }

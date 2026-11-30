@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.LinuxShell
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
@@ -81,19 +80,6 @@ class DebianDirectMigrationTest {
     @After
     fun tearDown() {
         runCatching { hubClient.shutdown() }
-    }
-
-    @Test
-    fun readAliasesFollowsIncludeFilesWithoutLooping() {
-        val sshDir = File(debianHome, ".ssh").apply { mkdirs() }
-        val subDir = File(sshDir, "conf.d").apply { mkdirs() }
-        File(sshDir, "config")
-            .writeText("Include conf.d/*.conf\nHost alpha *\n  HostName 10.0.0.1\n")
-        File(subDir, "01.conf")
-            .writeText("Include ../config\nHost beta gamma\n  HostName 10.0.0.2\n")
-
-        val aliases = RemoteHosts.readAliases(localShell)
-        assertEquals(listOf("alpha", "beta", "gamma"), aliases)
     }
 
     @Test

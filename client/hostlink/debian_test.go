@@ -25,6 +25,7 @@ type fakeDebianFixture struct {
 	binDir   string
 	mountLog string
 	awkLog   string
+	suLog    string
 }
 
 func newFakeDebian(t *testing.T) *fakeDebianFixture {
@@ -51,11 +52,13 @@ func newFakeDebian(t *testing.T) *fakeDebianFixture {
 	}
 	mountLog := filepath.Join(dir, "mounts.log")
 	awkLog := filepath.Join(dir, "awk.log")
+	suLog := filepath.Join(dir, "su.log")
 	suPath := filepath.Join(dir, "fake-su")
 	bbPath := filepath.Join(dir, "fake-busybox")
 	fakePath := binDir + ":" + os.Getenv("PATH")
 
 	suScript := "#!/bin/sh\n" +
+		"printf 'su\\n' >> " + Quote(suLog) + "\n" +
 		"export FAKE_ROOTFS=" + Quote(rootfs) + "\n" +
 		"export FAKE_MOUNT_LOG=" + Quote(mountLog) + "\n" +
 		"export FAKE_AWK_LOG=" + Quote(awkLog) + "\n" +
@@ -184,6 +187,7 @@ esac
 		binDir:   binDir,
 		mountLog: mountLog,
 		awkLog:   awkLog,
+		suLog:    suLog,
 	}
 }
 
@@ -575,5 +579,125 @@ func TestDebianOpenSSHEnvIntegration(t *testing.T) {
 	var sshErr *sshlink.Error
 	if _, err := oBad.Resolve("alpha", ""); !errors.As(err, &sshErr) || sshErr.Code != sshlink.CodeConfigInvalid || !strings.Contains(sshErr.Detail, "Bad configuration option") {
 		t.Fatalf("bad ssh exit error = %v, want CodeConfigInvalid", err)
+	}
+}
+
+func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
+	f := newFakeDebian(t)
+	suCalls := func() int {
+		data, err := os.ReadFile(f.suLog)
+		if err != nil {
+			return 0
+		}
+		return len(nonEmptyLines(string(data)))
+	}
+	resetSuLog := func() {
+		_ = os.Remove(f.suLog)
+	}
+
+	// 1. 尚无 ~/.ssh/config 时返回空切片且无错，仅执行 1 次 su
+	resetSuLog()
+	aliases, err := f.env.ConfigHosts()
+	if err != nil || len(aliases) != 0 {
+		t.Fatalf("missing config = %v, err=%v", aliases, err)
+	}
+	if n := suCalls(); n != 1 {
+		t.Fatalf("missing config su calls = %d, want 1", n)
+	}
+
+	// 2. 完整语义：config + config.local + 多级 Include + 符号链接循环 + 深度限制 + 空白 HOME + 命令注入防护
+	spacedHome := filepath.Join(f.dir, "home with space")
+	sshDir := filepath.Join(spacedHome, ".ssh")
+	confD := filepath.Join(sshDir, "conf.d")
+	extraDir := filepath.Join(f.dir, "extra-ssh")
+	for _, p := range []string{confD, filepath.Join(confD, "subdir.conf"), extraDir} {
+		if err := os.MkdirAll(p, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	absConf := filepath.Join(extraDir, "abs.conf")
+	if err := os.WriteFile(absConf, []byte("Host abs-host\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tildeConf := filepath.Join(spacedHome, "tilde.conf")
+	if err := os.WriteFile(tildeConf, []byte("Host tilde-host\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(f.dir, "pwned-config")
+	if err := os.WriteFile(filepath.Join(f.binDir, "pwn"), []byte("#!/bin/sh\ntouch "+Quote(marker)+"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mainCfg := strings.Join([]string{
+		"Include conf.d/*.conf # trailing comment ignored",
+		"Include ~/tilde.conf " + absConf,
+		"Include $(pwn)* `pwn`*",
+		"Host alpha *",
+		"  HostName 10.0.0.1",
+		"host beta gamma",
+		"Host *.example.com !bad alpha",
+		"Hostname ignored-line",
+	}, "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(mainCfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// 01.conf 反向引用 ../config，并被符号链接 loop.conf 指向，测试 readlink -f 防循环
+	if err := os.WriteFile(filepath.Join(confD, "01.conf"), []byte("Include ../config\nInclude conf.d/loop.conf\nHost inc-1 beta\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(confD, "01.conf"), filepath.Join(confD, "loop.conf")); err != nil {
+		t.Fatal(err)
+	}
+	// 9 层链条验证 depth <= 8 截断：config(0) -> d1(1) -> ... -> d8(8) -> d9(9，被跳过)
+	for depth := 1; depth <= 9; depth++ {
+		var body string
+		if depth < 9 {
+			body = "Include conf.d/d" + strconv.Itoa(depth+1) + ".chain\n"
+		}
+		body += "Host depth-" + strconv.Itoa(depth) + "\n"
+		if err := os.WriteFile(filepath.Join(confD, "d"+strconv.Itoa(depth)+".chain"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(confD, "02.conf"), []byte("Include conf.d/d1.chain\nHost inc-2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config.local"), []byte("Host local-only alpha\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := f.env.Config()
+	cfg.Home = spacedHome
+	f.env.SetConfig(cfg)
+
+	resetSuLog()
+	aliases, err = f.env.ConfigHosts()
+	if err != nil {
+		t.Fatalf("ConfigHosts: %v", err)
+	}
+	if n := suCalls(); n != 1 {
+		t.Fatalf("multi-include ConfigHosts su calls = %d, want 1", n)
+	}
+	want := []string{
+		"alpha", "beta", "gamma",
+		"inc-1", "inc-2",
+		"depth-1", "depth-2", "depth-3", "depth-4", "depth-5", "depth-6", "depth-7",
+		"tilde-host", "abs-host", "local-only",
+	}
+	// config(0) -> 02.conf(1) -> d1(2) -> ... -> d7(8)，d8 为 depth 9 应被限深跳过
+	if !reflect.DeepEqual(aliases, want) {
+		t.Fatalf("ConfigHosts = %v\nwant:         %v", aliases, want)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatal("ConfigHosts executed command substitution!")
+	}
+
+	// 3. su 失败时返回包含 stderr 的错误，不当成空列表
+	brokenSu := filepath.Join(f.dir, "broken-su")
+	if err := os.WriteFile(brokenSu, []byte("#!/bin/sh\necho 'su: permission denied' >&2\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.env.SetSuBinary(brokenSu)
+	if _, err := f.env.ConfigHosts(); err == nil || !strings.Contains(err.Error(), "su: permission denied") {
+		t.Fatalf("broken su err = %v, want permission denied", err)
 	}
 }

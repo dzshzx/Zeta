@@ -460,6 +460,73 @@ func (t debianNamedTransport) Run(command string, stdin []byte, timeout time.Dur
 }
 func (t debianNamedTransport) LinkProblem(sshlink.Result) string { return "" }
 
+// configHostsTimeout 是单次进本机 Debian 扫描 ~/.ssh/config 别名的限时。
+const configHostsTimeout = 15 * time.Second
+
+// debianConfigHostsScript 在单次进入本机 Debian 时递归扫描 ~/.ssh/config（含 Include，按 readlink -f 防循环、限深 8 层）
+// 与 ~/.ssh/config.local 的 Host 行；自身总以 0 退出，非 0 表示未能进入 Debian 或超时。
+// 展开 Include 通配符时在独立函数内设 local IFS="" 并启用 nullglob，避免含空格路径被拆断及命令注入。
+const debianConfigHostsScript = `shopt -s nullglob
+ssh_dir="$HOME/.ssh"
+visited=()
+seen_file() {
+  local x
+  for x in "${visited[@]}"; do
+    [ "$x" = "$1" ] && return 0
+  done
+  return 1
+}
+glob_matches() {
+  local IFS=""
+  matches=($1)
+}
+scan_ssh_cfg() {
+  local file="$1" depth="$2" real inc_line pat m
+  [ "$depth" -gt 8 ] && return 0
+  [ -f "$file" ] && [ -r "$file" ] || return 0
+  real=$(readlink -f -- "$file" 2>/dev/null || printf '%s' "$file")
+  seen_file "$real" && return 0
+  visited+=("$real")
+  grep -iE '^[[:space:]]*Host[[:space:]]' -- "$file" 2>/dev/null || true
+  while IFS= read -r inc_line || [ -n "$inc_line" ]; do
+    local -a pats=()
+    IFS=$' \t\r' read -r -a pats <<< "$inc_line"
+    for pat in "${pats[@]}"; do
+      case "$pat" in '#'*) break ;; esac
+      case "$pat" in
+        '~') pat="$HOME" ;;
+        '~/'*) pat="$HOME/${pat#'~/'}" ;;
+        '/'*) ;;
+        *) pat="$ssh_dir/$pat" ;;
+      esac
+      local -a matches=()
+      glob_matches "$pat"
+      for m in "${matches[@]}"; do
+        [ -f "$m" ] && scan_ssh_cfg "$m" $((depth + 1))
+      done
+    done
+  done < <(sed -n -E 's/^[[:space:]]*[Ii][Nn][Cc][Ll][Uu][Dd][Ee][[:space:]]+//p' -- "$file" 2>/dev/null)
+}
+scan_ssh_cfg "$ssh_dir/config" 0
+scan_ssh_cfg "$ssh_dir/config.local" 0
+exit 0`
+
+// ConfigHosts 在单次进入本机 Debian 时递归扫描 ~/.ssh/config（含 Include，readlink -f 防循环、限深 8 层）
+// 与 ~/.ssh/config.local，返回解析去重后的具体主机别名列表。
+func (e *DebianEnv) ConfigHosts() ([]string, error) {
+	r, err := e.Run(debianConfigHostsScript, nil, configHostsTimeout, true)
+	if err != nil {
+		return nil, err
+	}
+	if r.TimedOut {
+		return nil, context.DeadlineExceeded
+	}
+	if r.Code != 0 {
+		return nil, errors.New(orDefault(strings.TrimSpace(r.Stderr), fmt.Sprintf("read ssh config failed (exit %d)", r.Code)))
+	}
+	return sshlink.ParseAliases(r.Stdout), nil
+}
+
 // OpenSSH 构造使用本机 Debian 环境里的 ~/.ssh 与 ssh 命令解析 OpenSSH 配置的 *sshlink.OpenSSH。
 func (e *DebianEnv) OpenSSH() *sshlink.OpenSSH {
 	cfg := e.Config()

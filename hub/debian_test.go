@@ -167,4 +167,89 @@ func TestHubViaDebianProbeAddUpdateAndDropAll(t *testing.T) {
 	if !reflect.DeepEqual(d.Retained(), []string{directHost.ID}) {
 		t.Fatalf("Retained after via change = %v, want [%s]", d.Retained(), directHost.ID)
 	}
+	if drops := d.RetainedDropped(); len(drops) != 1 || !reflect.DeepEqual(drops[0], []string{"deb-alias"}) {
+		t.Fatalf("RetainedDropped after via change = %v, want [[deb-alias]]", drops)
+	}
+}
+
+// 即便当前进程从未打开过该主机的连接（例如上一进程遗留 ControlPersist=300 主连接或仅探测过），
+// SetConnected(false)、RemoveHost、UpdateHost（目标/连法变更）与 DropAll 也都必须把不再保留的 ViaDebian 目标传给底层清理，
+// 同时绝不误杀另一台仍保持连接的 ViaDebian 主机共用的同一目标。
+func TestHubClosesUnopenedViaDebianMastersOnDisconnectRemoveUpdateAndDropAll(t *testing.T) {
+	dir := t.TempDir()
+	// 先模拟上一进程已落盘的 ViaDebian 主机清单，在全新的 Hub 中直接加载（从未发起任何连接或探测）
+	pre, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hA := sshlink.Host{ID: "r-deb-a", Target: "box-a", Home: "/home/a", DefaultCwd: "/home/a", Via: sshlink.ViaDebian}
+	hB := sshlink.Host{ID: "r-deb-b", Target: "box-b", Home: "/home/b", DefaultCwd: "/home/b", Via: sshlink.ViaDebian}
+	hShared1 := sshlink.Host{ID: "r-deb-s1", Target: "shared-box", Home: "/home/s", DefaultCwd: "/home/s", Via: sshlink.ViaDebian}
+	hShared2 := sshlink.Host{ID: "r-deb-s2", Target: "shared-box", Home: "/home/s", DefaultCwd: "/home/s", Via: sshlink.ViaDebian}
+	if err := pre.SetHosts([]sshlink.Host{hA, hB, hShared1, hShared2}); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+	h := New(s, d, syncRun, syncRun)
+	// 不调用 h.Start()，确保从未订阅或打开过任何连接
+
+	// 1. SetConnected(false) 必须把 box-a 传给 Retain 清理
+	if err := h.SetConnected(hA.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 1 || !reflect.DeepEqual(drops[0], []string{"box-a"}) {
+		t.Fatalf("SetConnected(false) RetainedDropped = %v, want [[box-a]]", drops)
+	}
+
+	// 2. 再次 SetConnected(true) 不应关闭 box-a
+	if err := h.SetConnected(hA.ID, true); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 2 || len(drops[1]) != 0 {
+		t.Fatalf("SetConnected(true) RetainedDropped = %v, want empty second entry", drops)
+	}
+
+	// 3. UpdateHost 更换 ViaDebian 目标：必须把旧目标 box-b 传给 Retain 清理
+	renamedTarget := hB
+	renamedTarget.Target = "box-b2"
+	if err := h.UpdateHost(renamedTarget); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 3 || !reflect.DeepEqual(drops[2], []string{"box-b"}) {
+		t.Fatalf("UpdateHost(target) RetainedDropped = %v, want [[box-b]]", drops)
+	}
+
+	// 4. 仍有另一台已连接主机共用 shared-box 时，断开其中一台不应误关 shared-box；两台都删/断后才关闭
+	if err := h.SetConnected(hShared1.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 4 || len(drops[3]) != 0 {
+		t.Fatalf("shared target still active should not drop: %v", drops)
+	}
+	if err := h.RemoveHost(hShared2.ID); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 5 || !reflect.DeepEqual(drops[4], []string{"shared-box"}) {
+		t.Fatalf("RemoveHost last shared user RetainedDropped = %v, want [[shared-box]]", drops)
+	}
+
+	// 5. RemoveHost 删掉普通未打开过的 ViaDebian 主机（含已关连接的主机）：仍传递其目标
+	if err := h.RemoveHost(hShared1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if drops := d.RetainedDropped(); len(drops) != 6 || !reflect.DeepEqual(drops[5], []string{"shared-box"}) {
+		t.Fatalf("RemoveHost off host RetainedDropped = %v, want [[shared-box]]", drops)
+	}
+
+	// 6. DropAll 收集当前所有 ViaDebian 主机目标（含未打开过的）
+	h.DropAll()
+	if dropped := d.Dropped(); len(dropped) != 1 || !reflect.DeepEqual(dropped[0], []string{"box-a", "box-b2"}) {
+		t.Fatalf("DropAll = %v, want [[box-a box-b2]]", dropped)
+	}
 }

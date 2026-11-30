@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -33,6 +34,11 @@ func (p LocalEnvParams) ToDebianConfig() hostlink.DebianConfig {
 type LocalStatus struct {
 	Ready       bool   `json:"ready"`
 	Unavailable string `json:"unavailable,omitempty"`
+}
+
+// ConfigHostsReply 是 local.config_hosts 的结果：本机 Debian ~/.ssh/config 里可选的主机别名列表。
+type ConfigHostsReply struct {
+	Hosts []string `json:"hosts"`
 }
 
 // DeviceUsable 描述一台设备的可用性状态与是否依赖本机 Debian。
@@ -90,6 +96,9 @@ func init() {
 			NeedsDebian: c.hub.NeedsDebian(p.ID),
 		}, nil
 	})
+	blocking("local.config_hosts", func(c *Core, _ none) (any, error) {
+		return c.localConfigHosts()
+	})
 	blocking("probe.via", func(c *Core, p probeViaParams) (any, error) {
 		return c.probeVia(p)
 	})
@@ -104,6 +113,22 @@ func (c *Core) localStatus() LocalStatus {
 		Ready:       c.hub.HasLocal(),
 		Unavailable: c.hub.Unavailable(settings.Local),
 	}
+}
+
+func (c *Core) localConfigHosts() (ConfigHostsReply, error) {
+	var ready bool
+	c.Do(func() { ready = c.hub.HasLocal() })
+	if !ready {
+		return ConfigHostsReply{}, locales.Err(locales.HubLocalNotReady)
+	}
+	hosts, err := c.hub.ConfigHosts(nil)
+	if err != nil {
+		return ConfigHostsReply{}, sshlink.Problem(sshlink.Describe(err))
+	}
+	if hosts == nil {
+		hosts = []string{}
+	}
+	return ConfigHostsReply{Hosts: hosts}, nil
 }
 
 func (c *Core) probeVia(p probeViaParams) (Probed, error) {

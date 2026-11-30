@@ -1,7 +1,10 @@
 package mobile
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -468,5 +471,43 @@ func TestProbeAndDeviceSetKey(t *testing.T) {
 	call[OKReply](t, sc, "device.setkey", map[string]string{"id": hostID, "key": imported.ID})
 	if got := device(t, sc, hostID); got.Key != imported.ID {
 		t.Fatalf("startCore device key = %q, want %q", got.Key, imported.ID)
+	}
+}
+
+func TestLocalConfigHosts(t *testing.T) {
+	c, d := newCore(t)
+
+	// 1. 未配置本机 Debian 时返回未就绪错误
+	if got := failed(t, c, "local.config_hosts", nil); got != locales.HubLocalNotReady() {
+		t.Fatalf("unconfigured local.config_hosts err = %q, want %q", got, locales.HubLocalNotReady())
+	}
+
+	// 2. 配置本机 Debian 后返回别名列表，过滤 localhost；无别名时返回空 JSON 数组 []
+	call[LocalStatus](t, c, "local.set_env", map[string]any{
+		"rootfs": hostlink.DebianOwnRootfs,
+		"user":   "zeta",
+		"uid":    1000,
+		"gid":    1000,
+		"home":   "/home/zeta",
+	})
+	rawEmpty := string(c.Call("local.config_hosts", nil))
+	if rawEmpty != `{"hosts":[]}` {
+		t.Fatalf("empty local.config_hosts = %s, want {\"hosts\":[]}", rawEmpty)
+	}
+
+	d.Config = []string{"alpha", "localhost", "beta"}
+	got := call[ConfigHostsReply](t, c, "local.config_hosts", nil)
+	if !slices.Equal(got.Hosts, []string{"alpha", "beta"}) {
+		t.Fatalf("local.config_hosts = %v, want [alpha beta]", got.Hosts)
+	}
+
+	// 3. 读取出错（含超时与底层错误）返回面向用户的错误消息
+	d.ConfigErr = context.DeadlineExceeded
+	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != sshlink.Describe(context.DeadlineExceeded) {
+		t.Fatalf("timeout err = %q, want %q", errMsg, sshlink.Describe(context.DeadlineExceeded))
+	}
+	d.ConfigErr = errors.New("su: permission denied")
+	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != "su: permission denied" {
+		t.Fatalf("raw err = %q, want su: permission denied", errMsg)
 	}
 }

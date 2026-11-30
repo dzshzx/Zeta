@@ -40,8 +40,8 @@ type Devices interface {
 	ConfigHosts() ([]string, error)
 	// Keys 是这台电脑 ~/.ssh 里能选的私钥。阻塞。
 	Keys() []string
-	// Retain 只留下 ids 这几台的连接。
-	Retain(ids []string)
+	// Retain 只留下 ids 这几台的连接，并一并关闭 dropDebianTargets 中不再保留的经 Debian OpenSSH 主连接。
+	Retain(ids []string, dropDebianTargets ...string)
 	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
 	DropAll(targets ...string)
 	// SetLocal 直接设置（nil 表示停用）本机 Debian 执行环境。
@@ -655,7 +655,11 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 		delete(h.remotes, x.ID)
 		if old.Via != x.Via || old.Key != x.Key || (old.Via == sshlink.ViaDebian && old.Target != x.Target) {
 			other := slices.DeleteFunc(h.connectedIDs(), func(id string) bool { return id == x.ID })
-			h.devices.Retain(other)
+			var dropDebian []string
+			if old.Via == sshlink.ViaDebian && old.Target != "" && (x.Via != sshlink.ViaDebian || old.Target != x.Target) {
+				dropDebian = append(dropDebian, old.Target)
+			}
+			h.devices.Retain(other, h.unretainedDebianTargets(other, dropDebian)...)
 		}
 		h.Refresh()
 		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
@@ -685,10 +689,12 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 
 // RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。
 func (h *Hub) RemoveHost(id string) error {
-	hosts := slices.DeleteFunc(slices.Clone(h.hosts), func(x sshlink.Host) bool { return x.ID == id })
-	if len(hosts) == len(h.hosts) {
+	idx := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
+	if idx < 0 {
 		return nil
 	}
+	removed := h.hosts[idx]
+	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
 	if err := h.setHosts(hosts); err != nil {
 		return err
 	}
@@ -698,7 +704,11 @@ func (h *Hub) RemoveHost(id string) error {
 		h.closeChatWithReason("host_removed")
 	}
 	h.closeBackgroundForBackend(id, "host_removed")
-	h.dropLinks(id)
+	var dropDebian []string
+	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
+		dropDebian = append(dropDebian, removed.Target)
+	}
+	h.dropLinks(id, dropDebian...)
 	return nil
 }
 

@@ -22,6 +22,7 @@ type fakeDebianHost struct {
 	home   string
 	binDir string
 	sshLog string
+	suLog  string
 }
 
 func newFakeDebianHost(t *testing.T) *fakeDebianHost {
@@ -48,9 +49,11 @@ func newFakeDebianHost(t *testing.T) *fakeDebianHost {
 	suPath := filepath.Join(dir, "fake-su")
 	bbPath := filepath.Join(dir, "fake-busybox")
 	sshLog := filepath.Join(dir, "ssh.log")
+	suLog := filepath.Join(dir, "su.log")
 	fakePath := binDir + ":" + os.Getenv("PATH")
 
 	suScript := "#!/bin/sh\n" +
+		"printf 'su\\n' >> " + hostlink.Quote(suLog) + "\n" +
 		"export FAKE_ROOTFS=" + hostlink.Quote(rootfs) + "\n" +
 		"export FAKE_PATH=" + hostlink.Quote(fakePath) + "\n" +
 		"if [ \"$1\" = \"-c\" ]; then shift; fi\n" +
@@ -152,7 +155,7 @@ exec /bin/sh -c "$last"
 		DisplayName: "本机",
 	})
 	env.SetSuBinary(suPath)
-	return &fakeDebianHost{env: env, dir: dir, home: home, binDir: binDir, sshLog: sshLog}
+	return &fakeDebianHost{env: env, dir: dir, home: home, binDir: binDir, sshLog: sshLog, suLog: suLog}
 }
 
 func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
@@ -360,5 +363,69 @@ func TestDevicesLocalErrorsFollowLanguage(t *testing.T) {
 	}
 	if got := debErr.Error(); got != "deb-box requires the local Debian environment" {
 		t.Errorf("deb en = %q", got)
+	}
+}
+
+func TestDevicesDebianConfigHostsSingleSuAndColdMasterCleanup(t *testing.T) {
+	f := newFakeDebianHost(t)
+	if err := os.WriteFile(filepath.Join(f.binDir, "claude"), []byte("#!/bin/sh\necho '2.1.400 (Claude Code)'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sshDir := filepath.Join(f.home, ".ssh")
+	confD := filepath.Join(sshDir, "conf.d")
+	if err := os.MkdirAll(confD, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include conf.d/*.conf\nHost alpha\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(confD, "01.conf"), []byte("Host beta\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config.local"), []byte("Host gamma\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	devices := &Devices{}
+	devices.SetLocal(f.env)
+	devices.SetTimeZone("Asia/Shanghai")
+
+	// 1. ConfigHosts 走 DebianEnv.ConfigHosts 单次进环境，不按 Include 文件数多次 su
+	_ = os.Remove(f.suLog)
+	aliases, err := devices.ConfigHosts()
+	if err != nil || !reflect.DeepEqual(aliases, []string{"alpha", "beta", "gamma"}) {
+		t.Fatalf("ConfigHosts = %v, %v", aliases, err)
+	}
+	suData, err := os.ReadFile(f.suLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if calls := len(strings.Split(strings.TrimSpace(string(suData)), "\n")); calls != 1 {
+		t.Fatalf("ConfigHosts su calls = %d, want 1", calls)
+	}
+
+	// 2. 本进程从未打开过连接的 ViaDebian 目标，Retain 传入 dropDebianTargets 时仍必须关闭其 ControlMaster
+	_ = os.Remove(f.sshLog)
+	devices.Retain(nil, "stale-prev-proc")
+	logged, err := os.ReadFile(f.sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- stale-prev-proc") {
+		t.Fatalf("Retain did not close cold target:\n%s", logged)
+	}
+
+	// 3. 仅经过 ProbeVia(ViaDebian) 而从未加入设备清单或打开连接的目标，DropAll 也必须关闭其 ControlMaster
+	if _, err := devices.ProbeVia("probe-only-box", sshlink.ViaDebian, "", ""); err != nil {
+		t.Fatalf("ProbeVia: %v", err)
+	}
+	_ = os.Remove(f.sshLog)
+	devices.DropAll()
+	logged, err = os.ReadFile(f.sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- probe-only-box") {
+		t.Fatalf("DropAll did not close probed-only target:\n%s", logged)
 	}
 }
