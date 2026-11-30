@@ -52,6 +52,8 @@ data class RunSpec(
     val onlyOnChange: Boolean = false,
     /** 使用哪个命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
     val harness: String = Harnesses.CLAUDE,
+    /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）。 */
+    val allowAll: Boolean = false,
 )
 
 /**
@@ -134,5 +136,6 @@ object ScheduleRecords : RunRecords {
                 ),
             onlyOnChange = task.onlyOnChange,
             harness = task.harness,
+            allowAll = task.harness == Harnesses.AGY && task.allowAll,
         )
 }

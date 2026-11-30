@@ -3,6 +3,7 @@ package com.dzshzx.zeta.phone.tools
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.schedule.RunReport
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -205,6 +206,77 @@ class ScheduleToolsTest {
                 .exceptionOrNull()
                 ?.message,
         )
+    }
+
+    @Test
+    fun agyModesAndAllowAllValidation() {
+        // agy 任务支持四项模式 + allow_all，并在列表描述里标出「全部放行」
+        val created =
+            ScheduleTools.call(
+                CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
+                "create_scheduled_task",
+                args(
+                    """{"name":"巡检","prompt":"看看日志","repeat":"daily","time":"09:00","permission_mode":"plan","allow_all":true}""",
+                ),
+            )
+        assertFalse(text(created), failed(created))
+        val agyTask = ScheduleStore.load(app).single()
+        assertEquals(Harnesses.AGY, agyTask.harness)
+        assertEquals("plan", agyTask.permissionMode)
+        assertTrue(agyTask.allowAll)
+        val desc = ScheduleTools.describe(agyTask, now, shanghai)
+        assertTrue(desc, "工具 Antigravity" in desc && "权限模式 plan" in desc && "全部放行" in desc)
+
+        // agy 拒绝 bypassPermissions
+        val badAgyCreate =
+            ScheduleTools.call(
+                CallContext(app, Backends.LOCAL, harness = Harnesses.AGY),
+                "create_scheduled_task",
+                args(
+                    """{"name":"坏任务","prompt":"看看","repeat":"daily","time":"09:00","permission_mode":"bypassPermissions"}""",
+                ),
+            )
+        assertTrue(failed(badAgyCreate))
+        assertTrue(
+            text(badAgyCreate),
+            "permission_mode 只能是 default、acceptEdits、plan、auto" in text(badAgyCreate),
+        )
+
+        // claude 任务拒绝 allow_all: true
+        val badClaudeCreate =
+            ScheduleTools.call(
+                CallContext(app, Backends.LOCAL, harness = Harnesses.CLAUDE),
+                "create_scheduled_task",
+                args(
+                    """{"name":"坏任务","prompt":"看看","repeat":"daily","time":"09:00","allow_all":true}""",
+                ),
+            )
+        assertTrue(failed(badClaudeCreate))
+
+        // claude + bypassPermissions 切到 agy 时不换 permission_mode 必须报错
+        val claudeBypass =
+            daily.copy(harness = Harnesses.CLAUDE, permissionMode = "bypassPermissions")
+        assertEquals(
+            "permission_mode 只能是 default、acceptEdits、plan、auto",
+            runCatching { update(claudeBypass, """{"id":"t1","harness":"agy"}""") }
+                .exceptionOrNull()
+                ?.message,
+        )
+
+        // claude + bypassPermissions 切到 agy 同时改成 auto + allow_all 成功
+        val migrated =
+            update(
+                claudeBypass,
+                """{"id":"t1","harness":"agy","permission_mode":"auto","allow_all":true}""",
+            )
+        assertEquals(Harnesses.AGY, migrated.harness)
+        assertEquals("auto", migrated.permissionMode)
+        assertTrue(migrated.allowAll)
+
+        // agy + allow_all 切回 claude 自动清空 allowAll
+        val backToClaude = update(migrated, """{"id":"t1","harness":"claude"}""")
+        assertEquals(Harnesses.CLAUDE, backToClaude.harness)
+        assertFalse(backToClaude.allowAll)
     }
 
     @Test

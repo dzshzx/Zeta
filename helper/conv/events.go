@@ -159,7 +159,7 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		}
 	case "status":
 		if e.PermissionMode != "" {
-			c.modes.reported(c.agyReportedMode(e.PermissionMode))
+			c.modes.reported(e.PermissionMode)
 		}
 		c.observeAllowAllLocked(e.AllowAllLocked)
 		if e.Status != nil && *e.Status == "compacting" {
@@ -199,7 +199,7 @@ func (c *Conversation) handleInit(e event) {
 	}
 	// 起进程时没指定模式才要 init 报的；之后的变化看 status
 	if e.PermissionMode != "" {
-		c.modes.reportedAtStart(c.agyReportedMode(e.PermissionMode))
+		c.modes.reportedAtStart(e.PermissionMode)
 	}
 	c.observeAllowAllLocked(e.AllowAllLocked)
 	c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")

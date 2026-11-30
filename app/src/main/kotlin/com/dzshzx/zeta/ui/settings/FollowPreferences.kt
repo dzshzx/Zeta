@@ -13,10 +13,12 @@ import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.isOrchestratorModel
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.AgyModes
 import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * 「跟随」（[followLabel]）加 [choices]（值和显示名）的扁平下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]
@@ -206,15 +208,46 @@ internal fun HarnessPreference(
         onChange = onChange,
     )
 
-/** 后台运行（定时任务、通知触发）的「权限模式」：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。 [mode] 不在清单里时补一项。 */
+/** 切换工具时规整权限模式与全部放行：Claude 的完全放行切到 Antigravity 拆成自动判断加全部放行；切回 Claude 清掉全部放行。 */
+internal fun migratePermissionForHarness(
+    targetHarness: String,
+    mode: String,
+    allowAll: Boolean,
+): Pair<String, Boolean> =
+    if (Harnesses.normalize(targetHarness) == Harnesses.AGY) {
+        if (mode == "bypassPermissions") "auto" to true else mode to allowAll
+    } else {
+        mode to false
+    }
+
+/**
+ * 后台运行（定时任务、通知触发）的权限设置：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。 Claude Code 仍是五项权限模式下拉；Antigravity
+ * 为四项模式（[AgyModes]）下拉加独立的「全部放行」开关。
+ */
 @Composable
-internal fun PermissionModePreference(mode: String, onChange: (String) -> Unit) =
+internal fun PermissionModePreference(
+    harness: String,
+    mode: String,
+    allowAll: Boolean,
+    onMode: (String) -> Unit,
+    onAllowAll: (Boolean) -> Unit,
+) {
+    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
     FollowDropdownPreference(
-        Strings.settingsFollowMode(),
-        PermissionModes,
-        mode,
+        title = if (isAgy) Strings.settingsFollowAgyMode() else Strings.settingsFollowMode(),
+        choices = if (isAgy) AgyModes else PermissionModes,
+        value = mode,
         unknown = ::permissionModeLabel,
         followLabel = null,
     ) {
-        it?.let(onChange)
+        it?.let(onMode)
     }
+    if (isAgy) {
+        SwitchPreference(
+            title = Strings.settingsFollowAgyAllowAll(),
+            summary = Strings.settingsFollowAgyAllowAllSummary(),
+            checked = allowAll,
+            onCheckedChange = onAllowAll,
+        )
+    }
+}

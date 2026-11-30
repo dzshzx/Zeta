@@ -88,11 +88,10 @@ type request struct {
 	Resend      bool                `json:"resend"`       // conv.rewrite、conv.restore_code：照 target 原样重发
 	ExtraDirs   []string            `json:"extra_dirs"`   // conv.set_extra_dirs
 	Sandbox     bool                `json:"sandbox"`      // conv.set_sandbox
-	AllowAll    bool                `json:"allow_all"`    // conv.set_allow_all
 	Name        string              `json:"name"`         // conv.artifact_read；conv.mcp_* 的服务器名
 	Enabled     bool                `json:"enabled"`      // conv.mcp_toggle
 	CallbackURL string              `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
-	Message
+	Message                         // conv.send / conv.adopt 等；其中的 AllowAll 也供 conv.set_allow_all 使用
 }
 
 var errUnknownConv = locales.Err("errConvNotOpen")

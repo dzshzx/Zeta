@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.PowerManager
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.alerts
@@ -266,6 +267,7 @@ object ScheduleRunner {
             spec.permissionMode,
             ScheduleTools.unattendedRules,
             run.scope,
+            allowAll = conversation.harness == Harnesses.AGY && spec.allowAll,
         )
         if (!conversation.busy) {
             // 没发出去（进程起不来之类），原因在对话里的提示上；这个对话不留在后台
@@ -335,6 +337,7 @@ object ScheduleRunner {
                 hint = spec.hint,
                 text = prompt,
                 mode = spec.permissionMode,
+                allowAll = conversation.harness == Harnesses.AGY && spec.allowAll,
                 rules = ScheduleTools.unattendedRules,
                 unattended =
                     HubUnattendedSpec(

@@ -106,7 +106,7 @@ struct ModeMenu: View {
     }
 
     private var label: String {
-        composer.modes.first { $0.value == composer.mode }?.name ?? String(localized: "权限模式")
+        composer.modeLabel
     }
 
     private var choice: Binding<String> {

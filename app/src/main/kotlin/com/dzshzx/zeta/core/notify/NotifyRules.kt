@@ -88,6 +88,8 @@ data class NotifyRule(
     val backend: String = Backends.LOCAL,
     /** 使用哪个命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
     val harness: String = Harnesses.CLAUDE,
+    /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
+    val allowAll: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些。 */
@@ -107,6 +109,7 @@ data class RuleDraft(
     val enabled: Boolean = true,
     val onlyOnChange: Boolean = false,
     val harness: String = Harnesses.CLAUDE,
+    val allowAll: Boolean = false,
 )
 
 /** 规则命中后能不能触发。 */
@@ -150,6 +153,10 @@ object NotifyRules {
 
     /** 不会自动放行危险操作的权限模式；别的模式下通知里的诱导文字可能让 Claude 不经确认改文件、执行命令。 */
     val SAFE_MODES = setOf("default", "plan")
+
+    /** 权限配置是不是有自动放行风险：[mode] 不在安全模式里，或 Antigravity 开着全部放行。 */
+    fun hasRisk(harness: String, mode: String, allowAll: Boolean): Boolean =
+        mode !in SAFE_MODES || (Harnesses.normalize(harness) == Harnesses.AGY && allowAll)
 
     /** 填进指令的通知内容各自最多多少字：标题、正文、应用名。 */
     const val MAX_TITLE = 300
@@ -299,11 +306,13 @@ object NotifyRules {
             rule.enabled,
             rule.onlyOnChange,
             rule.harness,
+            rule.harness == Harnesses.AGY && rule.allowAll,
         )
 
     /** 编辑保存：运行记录、冷却和今天的次数照旧。 */
-    fun applyDraft(rule: NotifyRule, draft: RuleDraft) =
-        rule.copy(
+    fun applyDraft(rule: NotifyRule, draft: RuleDraft): NotifyRule {
+        val nextHarness = Harnesses.normalize(draft.harness)
+        return rule.copy(
             name = draft.name.trim(),
             packageName = draft.packageName.trim(),
             appLabel = draft.appLabel.trim().ifEmpty { draft.packageName.trim() },
@@ -313,12 +322,14 @@ object NotifyRules {
             cwd = draft.cwd?.trim()?.takeIf { it.isNotEmpty() },
             model = draft.model,
             permissionMode = draft.permissionMode,
+            allowAll = nextHarness == Harnesses.AGY && draft.allowAll,
             cooldownMinutes = draft.cooldownMinutes,
             dailyLimit = draft.dailyLimit,
             enabled = draft.enabled,
             onlyOnChange = draft.onlyOnChange,
-            harness = Harnesses.normalize(draft.harness),
+            harness = nextHarness,
         )
+    }
 
     fun toRule(
         draft: RuleDraft,
@@ -412,6 +423,7 @@ object NotifyRules {
         rule.cwd?.let { put("cwd", it) }
         rule.model?.let { put("model", it) }
         put("permissionMode", rule.permissionMode)
+        if (rule.harness == Harnesses.AGY && rule.allowAll) put("allowAll", true)
         put("cooldown", rule.cooldownMinutes)
         put("dailyLimit", rule.dailyLimit)
         if (rule.onlyOnChange) put("onlyOnChange", true)
@@ -448,6 +460,9 @@ object NotifyRules {
                 val end = Schedules.parseTime(w.str("end"))
                 if (start != null && end != null && start != end) TimeWindow(start, end) else null
             }
+        val harness = Harnesses.normalize(o.str("harness"))
+        val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        val legacyBypass = harness == Harnesses.AGY && rawMode == "bypassPermissions"
         return NotifyRule(
             id = id,
             name =
@@ -468,8 +483,9 @@ object NotifyRules {
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
             backend = o.str("backend")?.takeIf { it.isNotBlank() } ?: Backends.LOCAL,
-            harness = Harnesses.normalize(o.str("harness")),
-            permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE,
+            harness = harness,
+            permissionMode = if (legacyBypass) "auto" else rawMode,
+            allowAll = harness == Harnesses.AGY && (legacyBypass || o.bool("allowAll") == true),
             cooldownMinutes =
                 o.int("cooldown")?.takeIf { it in 1..MAX_COOLDOWN } ?: DEFAULT_COOLDOWN,
             dailyLimit =

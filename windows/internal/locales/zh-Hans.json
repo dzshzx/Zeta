@@ -1936,10 +1936,6 @@
   "@composerImageAttachment": {
     "description": "输入栏里待发图片缩略图的读屏名字。"
   },
-  "composerModeUnset": "默认权限",
-  "@composerModeUnset": {
-    "description": "权限模式按钮上的字：这个对话没选过、进程也还没报时。"
-  },
   "composerDefault": "默认",
   "@composerDefault": {
     "description": "模型菜单、思考强度菜单里的「默认」一项：用 Claude Code 的设置。"

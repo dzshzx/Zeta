@@ -11,6 +11,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.dzshzx.zeta.core.AppVariant
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.schedule.RunRecord
 import com.dzshzx.zeta.core.schedule.RunRecords
 import com.dzshzx.zeta.core.schedule.RunSpec
@@ -74,6 +75,7 @@ internal object NotifyTriggers {
             hint = NotifyRules.hint(rule.name, rule.onlyOnChange),
             onlyOnChange = rule.onlyOnChange,
             harness = rule.harness,
+            allowAll = rule.harness == Harnesses.AGY && rule.allowAll,
         )
 
     /** 从系统给的通知里取规则要看的那些。正文先取展开后的长文本，没有时取聊天消息或多行摘要的最后几条。 */

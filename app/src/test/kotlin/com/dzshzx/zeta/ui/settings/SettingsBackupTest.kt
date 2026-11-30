@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRules
@@ -635,5 +636,94 @@ class SettingsBackupTest {
         )
         val tooLow = valid(file(buildJsonObject { put("interfaceScale", 0.5) }))
         assertTrue(tooLow.values.isEmpty())
+    }
+
+    @Test
+    fun agyAllowAllAndLegacyBypassBackupImportAndExport() {
+        val agyTask =
+            task.copy(
+                id = "t-agy",
+                harness = Harnesses.AGY,
+                permissionMode = "plan",
+                allowAll = true,
+            )
+        val agyRule =
+            rule.copy(
+                id = "r-agy",
+                harness = Harnesses.AGY,
+                permissionMode = "default",
+                allowAll = true,
+            )
+        val prefs =
+            mapOf(
+                Schedules.KEY to Schedules.encode(listOf(agyTask)),
+                NotifyRules.KEY to NotifyRules.encode(listOf(agyRule)),
+            )
+        val exported = export(prefs)
+        val parsed = valid(exported)
+        assertTrue(parsed.skipped.isEmpty())
+        val writes =
+            SettingsBackup.writes(parsed, SettingsBackup.plan(parsed, emptyMap<String, Any?>()))
+        val restoredTask = Schedules.decode(writes[Schedules.KEY] as String).single()
+        assertEquals(Harnesses.AGY, restoredTask.harness)
+        assertEquals("plan", restoredTask.permissionMode)
+        assertTrue(restoredTask.allowAll)
+        val restoredRule = NotifyRules.decode(writes[NotifyRules.KEY] as String).single()
+        assertEquals(Harnesses.AGY, restoredRule.harness)
+        assertEquals("default", restoredRule.permissionMode)
+        assertTrue(restoredRule.allowAll)
+
+        // 旧备份里 agy + bypassPermissions 导入后规整成 auto + allowAll=true
+        val daily = buildJsonObject {
+            put("kind", "daily")
+            put("time", "08:00")
+        }
+        val legacyBackup =
+            valid(
+                file(
+                    buildJsonObject {
+                        put(
+                            Schedules.KEY,
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("name", "旧任务")
+                                        put("prompt", "巡检")
+                                        put("rule", daily)
+                                        put("harness", "agy")
+                                        put("permissionMode", "bypassPermissions")
+                                    },
+                                )
+                            },
+                        )
+                        put(
+                            NotifyRules.KEY,
+                            buildJsonArray {
+                                add(
+                                    buildJsonObject {
+                                        put("name", "旧规则")
+                                        put("package", "com.example.a")
+                                        put("prompt", "处理")
+                                        put("harness", "agy")
+                                        put("permissionMode", "bypassPermissions")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                ),
+            )
+        assertTrue(legacyBackup.skipped.isEmpty())
+        val legacyWrites =
+            SettingsBackup.writes(
+                legacyBackup,
+                SettingsBackup.plan(legacyBackup, emptyMap<String, Any?>()),
+            )
+        val migratedTask = Schedules.decode(legacyWrites[Schedules.KEY] as String).single()
+        assertEquals("auto", migratedTask.permissionMode)
+        assertTrue(migratedTask.allowAll)
+        val migratedRule = NotifyRules.decode(legacyWrites[NotifyRules.KEY] as String).single()
+        assertEquals("auto", migratedRule.permissionMode)
+        assertTrue(migratedRule.allowAll)
     }
 }

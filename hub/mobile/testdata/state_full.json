@@ -89,6 +89,7 @@
         "high"
       ],
       "mode": "default",
+      "mode_label": "默认",
       "modes": [
         {
           "value": "default",

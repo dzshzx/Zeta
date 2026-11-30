@@ -168,6 +168,14 @@
   "@composerModeBypass": {
     "description": "权限模式的一项：所有操作都不问（Claude Code 的 bypassPermissions）。"
   },
+  "composerModeUnset": "默认权限",
+  "@composerModeUnset": {
+    "description": "Claude Code 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。"
+  },
+  "composerAgyModeUnset": "默认模式",
+  "@composerAgyModeUnset": {
+    "description": "Antigravity 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。"
+  },
   "chatNewTitle": "新对话",
   "@chatNewTitle": {
     "description": "还没有标题的对话在顶栏的标题。"

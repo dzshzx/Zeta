@@ -17,13 +17,14 @@ var (
 	errLoading = locales.Err("errHistoryLoading")
 )
 
-// Message 是 conv.send 的参数。Mode、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式和叠加的规则，用户自己发的不带。
+// Message 是 conv.send 的参数。Mode、AllowAll、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式、全部放行开关和叠加的规则，用户自己发的不带。
 type Message struct {
-	Text   string          `json:"text"`
-	Images []Image         `json:"images"`
-	Files  []string        `json:"files"`
-	Mode   string          `json:"mode"`
-	Rules  json.RawMessage `json:"rules"`
+	Text     string          `json:"text"`
+	Images   []Image         `json:"images"`
+	Files    []string        `json:"files"`
+	Mode     string          `json:"mode"`
+	AllowAll bool            `json:"allow_all,omitempty"`
+	Rules    json.RawMessage `json:"rules"`
 }
 
 // empty：没有字（只有空白也算没有）、没有图、没有文件。
@@ -55,7 +56,7 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 	}
 	c.startedBy(client)
 	// ! 开头的一行：和终端版一样由 Claude Code 在会话的目录里直接执行，命令和输出记进会话，不让模型回答
-	if m.Mode == "" && len(m.Images) == 0 && len(m.Files) == 0 && len(text) > 1 && text[0] == '!' {
+	if m.Mode == "" && !m.AllowAll && len(m.Images) == 0 && len(m.Files) == 0 && len(text) > 1 && text[0] == '!' {
 		c.runShell(strings.TrimSpace(text[1:]), m.Text)
 		return nil
 	}
@@ -63,7 +64,7 @@ func (c *Conversation) sendMessage(client int, m Message) error {
 		c.title = placeholderTitle(text, m, c.deps.langOf(client))
 		c.autoName.arm(c.title)
 	}
-	p := c.authorize(m.Mode, m.Rules)
+	p := c.authorize(m.Mode, m.AllowAll, m.Rules)
 	if p == nil {
 		return nil
 	}
@@ -88,13 +89,14 @@ func placeholderTitle(text string, m Message, lang string) string {
 
 // authorize：这一条按发的人的权限跑。后台运行的切到它的权限模式、加上它的规则；用户自己的切到用户的、撤掉规则。
 // 每条都做，不记上一条是谁发的；模式没变就不发。进程还没起来时按这个模式起。返回进程，起不来时为 nil。
-// Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关，后台运行的只在它的模式是旧值 bypassPermissions 时开。
-func (c *Conversation) authorize(runMode string, rules json.RawMessage) *process {
+// Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关（c.allow.user），后台运行的照这条消息的 runAllowAll。
+func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.RawMessage) *process {
 	mode, allow := runMode, c.allow.user
 	if mode == "" {
 		mode = c.modes.forUser()
-	} else if c.isAgy() {
-		mode, allow = splitAgyMode(mode)
+	}
+	if c.isAgy() && (runMode != "" || runAllowAll || len(rules) > 0) {
+		allow = runAllowAll
 	}
 	p := c.proc
 	if p == nil {
@@ -160,7 +162,7 @@ func (c *Conversation) runShell(command, typed string) {
 		c.changed()
 		return
 	}
-	p := c.authorize("", nil)
+	p := c.authorize("", false, nil)
 	if p == nil {
 		return
 	}
@@ -422,14 +424,7 @@ func (c *Conversation) chooseEffort(value string) {
 }
 
 // chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
-// Antigravity 对话收到旧值 bypassPermissions 时拆成 auto 加开着本对话全部放行（splitAgyMode）。
 func (c *Conversation) chooseMode(value string) {
-	if c.isAgy() {
-		var legacy bool
-		if value, legacy = splitAgyMode(value); legacy {
-			_ = c.chooseAllowAll(true)
-		}
-	}
 	c.modes.user = value
 	if p := c.proc; p != nil {
 		c.switchMode(p, value)

@@ -368,7 +368,6 @@
   "composerSavedPrompts": "Saved prompts",
   "commonRemove": "Remove",
   "composerImageAttachment": "Image attachment",
-  "composerModeUnset": "Default permissions",
   "composerDefault": "Default",
   "composerModelDefault": "Default ({model})",
   "composerEffortDefault": "Effort: default",

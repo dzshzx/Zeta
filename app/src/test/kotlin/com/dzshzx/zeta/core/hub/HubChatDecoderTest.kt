@@ -49,13 +49,13 @@ class HubChatDecoderTest {
         assertTrue(chat.state.prompts.isEmpty())
     }
 
-    /** 输入栏的模式清单和本对话全部放行照中枢给的解出来；Claude Code 对话没有 allow_all，是 null；allow_all 不是对象时报错。 */
+    /** 输入栏的模式清单、按钮文案和本对话全部放行照中枢给的解出来；Claude Code 对话没有 allow_all，是 null；allow_all 不是对象时报错。 */
     @Test
     fun composerModesAndAllowAll() {
         val agy =
             HubChatDecoder.decodeDelta(
                     delta(
-                        """{"conv_id":"r1/w1","composer":{"mode":"plan",""" +
+                        """{"conv_id":"r1/w1","composer":{"mode":"plan","mode_label":"计划模式",""" +
                             """"modes":[{"value":"default","name":"逐项确认"},{"value":"plan","name":"计划模式"}],""" +
                             """"allow_all":{"on":true,"locked":true}}}""",
                     ),
@@ -65,6 +65,18 @@ class HubChatDecoderTest {
         assertEquals(listOf("default" to "逐项确认", "plan" to "计划模式"), agy.modes)
         assertEquals(AllowAll(on = true, locked = true), agy.allowAll)
         assertEquals("plan", agy.mode.shown)
+        assertEquals("计划模式", agy.modeLabel)
+
+        val agyUnset =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"mode":"","mode_label":"默认模式","modes":[]}}""",
+                    ),
+                )
+                .chat!!
+                .state
+        assertEquals("", agyUnset.mode.shown)
+        assertEquals("默认模式", agyUnset.modeLabel)
 
         val claude =
             HubChatDecoder.decodeDelta(
@@ -74,6 +86,7 @@ class HubChatDecoderTest {
                 .state
         assertNull(claude.allowAll)
         assertTrue(claude.modes.isEmpty())
+        assertEquals("", claude.modeLabel)
 
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(

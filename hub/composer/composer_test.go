@@ -123,3 +123,30 @@ func TestDraftAndUsageHelpers(t *testing.T) {
 		t.Fatal("FormatContextSummary should not be empty")
 	}
 }
+
+func TestProjectModeLabelByHarness(t *testing.T) {
+	claudeUnset := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "claude"}})
+	if claudeUnset.ModeLabel != "默认权限" {
+		t.Fatalf("claude unset ModeLabel = %q, want 默认权限", claudeUnset.ModeLabel)
+	}
+	agyUnset := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "agy"}})
+	if agyUnset.ModeLabel != "默认模式" {
+		t.Fatalf("agy unset ModeLabel = %q, want 默认模式", agyUnset.ModeLabel)
+	}
+	agyFallback := Project(ProjectionInput{HasConv: true, Harness: "agy"})
+	if agyFallback.ModeLabel != "默认模式" || len(agyFallback.Modes) != 4 {
+		t.Fatalf("agy fallback ModeLabel = %q, modes = %d", agyFallback.ModeLabel, len(agyFallback.Modes))
+	}
+	agyPlan := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "agy", Mode: chat.Mode{User: "plan"}}})
+	if agyPlan.ModeLabel != "计划模式" {
+		t.Fatalf("agy plan ModeLabel = %q, want 计划模式", agyPlan.ModeLabel)
+	}
+	claudeBypass := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "claude", Mode: chat.Mode{User: "bypassPermissions"}}})
+	if claudeBypass.ModeLabel != "完全放行" {
+		t.Fatalf("claude bypass ModeLabel = %q, want 完全放行", claudeBypass.ModeLabel)
+	}
+	agyUnknown := Project(ProjectionInput{HasConv: true, State: chat.State{Harness: "agy", Mode: chat.Mode{User: "bypassPermissions"}}})
+	if agyUnknown.ModeLabel != "bypassPermissions" {
+		t.Fatalf("agy unknown ModeLabel = %q, want raw value", agyUnknown.ModeLabel)
+	}
+}

@@ -17,7 +17,7 @@ struct ModelDecodingTests {
             """
         let json = """
             {"text":"","rev":0,"ready":true,"uploading":false,"attachments":[],"problems":[],"too_large":false,\
-            "process":false,"model":\(model),"effort":"","applied_effort":"","mode":"plan",\
+            "process":false,"model":\(model),"effort":"","applied_effort":"","mode":"plan","mode_label":"计划模式",\
             "modes":[{"value":"plan","name":"计划模式"}],"queued":[],"steering":false,"usage":\(usage)\(extra)}
             """
         return Data(json.utf8)
@@ -28,6 +28,7 @@ struct ModelDecodingTests {
         let data = composerJSON(#","allow_all":{"on":true,"locked":true}"#)
         let state = try JSONDecoder().decode(ComposerState.self, from: data)
         #expect(state.mode == "plan")
+        #expect(state.modeLabel == "计划模式")
         #expect(state.allowAll?.enabled == true)
         #expect(state.allowAll?.locked == true)
     }
@@ -35,6 +36,7 @@ struct ModelDecodingTests {
     /// Claude Code 对话没有 allow_all，照样解得出来。
     @Test func composerWithoutAllowAll() throws {
         let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON())
+        #expect(state.modeLabel == "计划模式")
         #expect(state.allowAll == nil)
     }
 

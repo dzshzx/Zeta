@@ -219,6 +219,10 @@ class Conversation(
     val shownPermissionMode: String?
         get() = state.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
 
+    /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢还没推来时为空。 */
+    val permissionModeLabel: String
+        get() = state.modeLabel
+
     /** 这个对话的工具能选的模式（中枢给的，名字已按界面语言出好）；中枢还没推来时是空的。 */
     val permissionModes: List<Pair<String, String>>
         get() = state.modes
@@ -374,10 +378,18 @@ class Conversation(
         files: List<String> = emptyList(),
     ) = submit(text, attachments, files, mode = null, rules = null)
 
-    /** 后台运行 [run] 发指令：对话挂上它（[unattended]），这一条按 [mode] 和叠加的 [rules] 跑（核心管模式、规则什么时候换回来）。 */
-    fun sendUnattended(text: String, mode: String, rules: JsonObject, run: Unattended) {
+    /**
+     * 后台运行 [run] 发指令：对话挂上它（[unattended]），这一条按 [mode]、[allowAll] 和叠加的 [rules] 跑（核心管模式、开关和规则什么时候换回来）。
+     */
+    fun sendUnattended(
+        text: String,
+        mode: String,
+        rules: JsonObject,
+        run: Unattended,
+        allowAll: Boolean = false,
+    ) {
         unattended = run
-        submit(text, emptyList(), emptyList(), mode, rules)
+        submit(text, emptyList(), emptyList(), mode, rules, allowAll)
     }
 
     private fun submit(
@@ -386,6 +398,7 @@ class Conversation(
         files: List<String>,
         mode: String?,
         rules: JsonObject?,
+        allowAll: Boolean = false,
     ) {
         if (text.isBlank() && attachments.isEmpty() && files.isEmpty()) return
         localNotices = emptyList()
@@ -414,6 +427,7 @@ class Conversation(
                 hub.onActivityChanged()
             },
             onDone = { sending = false },
+            allowAll = allowAll,
         )
     }
 

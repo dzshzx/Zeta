@@ -8,7 +8,7 @@ var errAllowAllAgyOnly = locales.Err("errAllowAllAgyOnly")
 // Claude Code 的对话没有它（完全放行是 Claude Code 的一种模式）。和 modes 一样分两样记：
 //   - user：用户在这个对话里开没开，用户自己的消息按它跑。只管这个对话，不写设置文件；
 //     也记在托管进程上（托管目录的 allow_all，经 Deps.KeepAllowAll），核心重启后接回进程时照它恢复。
-//   - process：进程现在的：起进程时带的（--allow-all）、之后切到的（set_allow_all）。后台运行按它自己的模式定。
+//   - process：进程现在的：起进程时带的（--allow-all）、之后切到的（set_allow_all）。后台运行按它自己的开关定（conv.send 的 allow_all）。
 //
 // 设置里的 toolPermission 已是 always-proceed 时开关开着、关不掉（锁定）：进程报的为准，没进程或还没报时看 Deps.AllowAllLocked。
 type allowAll struct {
@@ -27,35 +27,6 @@ type allowAll struct {
 type allowAllView struct {
 	On     bool `json:"on"`
 	Locked bool `json:"locked"`
-}
-
-// legacyBypassMode 是旧版本给 Antigravity 对话存下的「完全放行」模式：托管目录的 user_mode、客户端记着的对话模式（conv.open 的
-// choices、conv.mode）、定时任务等后台运行带的模式，以及旧版本起的桥报的模式。现在拆成模式 auto 加本对话全部放行开着（splitAgyMode）。
-// 三端的 Antigravity 权限菜单改成四种模式加开关、定时任务存的 Antigravity 模式里不再有它，且各主机上这一版之前起的托管进程都结束以后，
-// 连同 splitAgyMode 的各处调用一起删。
-const legacyBypassMode = "bypassPermissions"
-
-// splitAgyMode 把 Antigravity 对话收到的模式拆成模式和要不要全部放行：旧值 bypassPermissions 是 auto 加开着，别的原样、不开。
-func splitAgyMode(mode string) (string, bool) {
-	if mode == legacyBypassMode {
-		return "auto", true
-	}
-	return mode, false
-}
-
-// agyReportedMode：进程报来的模式。旧版本起的桥会报 bypassPermissions，照 splitAgyMode 拆开记。
-func (c *Conversation) agyReportedMode(mode string) string {
-	if !c.isAgy() {
-		return mode
-	}
-	mode, legacy := splitAgyMode(mode)
-	if legacy {
-		if c.modes.process == c.modes.forUser() {
-			c.allow.user = true
-		}
-		c.allow.process = true
-	}
-	return mode
 }
 
 func (c *Conversation) allowAllLocked() bool {

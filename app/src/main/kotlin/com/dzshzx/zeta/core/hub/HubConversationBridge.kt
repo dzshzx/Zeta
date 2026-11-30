@@ -66,6 +66,7 @@ interface ConversationHubBridge {
         rules: JsonObject?,
         onFailed: (String) -> Unit,
         onDone: () -> Unit,
+        allowAll: Boolean = false,
     )
 
     fun openBackgroundAndSend(
@@ -80,6 +81,7 @@ interface ConversationHubBridge {
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
+        allowAll: Boolean = false,
         onDone: (String?) -> Unit,
     )
 
@@ -313,8 +315,9 @@ class HubConversationBridge(
         rules: JsonObject?,
         onFailed: (String) -> Unit,
         onDone: () -> Unit,
+        allowAll: Boolean,
     ) {
-        val params = HubConvParams.sendParams(text, images, files, mode, rules)
+        val params = HubConvParams.sendParams(text, images, files, mode, rules, allowAll)
         submitRpc { client ->
             runCatching {
                 ensureCurrentOpened(client, conversation)
@@ -352,10 +355,12 @@ class HubConversationBridge(
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
+        allowAll: Boolean,
         onDone: (String?) -> Unit,
     ) {
         submitRpc { client ->
-            val err = deliverBackgroundSend(client, conversation, text, mode, rules, unattended)
+            val err =
+                deliverBackgroundSend(client, conversation, text, mode, rules, unattended, allowAll)
             main.post { onDone(err) }
         }
     }
@@ -367,10 +372,11 @@ class HubConversationBridge(
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
+        allowAll: Boolean,
     ): String? {
         val convId = convIdOf(conversation).orEmpty()
         if (convId.isNotEmpty()) {
-            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended)
+            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended, allowAll)
             return runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
                 .exceptionOrNull()
                 ?.let { it.message ?: Strings.coreFailedGeneric() }
@@ -380,6 +386,7 @@ class HubConversationBridge(
                 conversation = conversation,
                 text = text,
                 mode = mode.orEmpty(),
+                allowAll = allowAll,
                 rules = rules,
                 unattended = unattended,
             ) ?: return Strings.coreConvClosed()
@@ -410,6 +417,7 @@ class HubConversationBridge(
         conversation: Conversation,
         text: String = "",
         mode: String = "",
+        allowAll: Boolean = false,
         rules: JsonObject? = null,
         unattended: HubUnattendedSpec? = null,
     ): HubBackgroundSendSpec? {
@@ -423,6 +431,7 @@ class HubConversationBridge(
             harness = conversation.harness,
             text = text,
             mode = mode,
+            allowAll = allowAll,
             rules = rules,
             unattended = unattended,
             key = key,

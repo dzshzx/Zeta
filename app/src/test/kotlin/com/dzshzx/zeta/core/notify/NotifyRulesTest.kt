@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core.notify
 
 import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.schedule.RunOutcome
 import com.dzshzx.zeta.core.schedule.TaskRun
 import java.time.Instant
@@ -386,5 +387,46 @@ class NotifyRulesTest {
             Instant.EPOCH.atZone(shanghai).toLocalTime() in
                 TimeWindow(LocalTime.of(8, 0), LocalTime.of(9, 0)),
         )
+    }
+
+    @Test
+    fun agyAllowAllRoundTripsMigratesLegacyAndTriggersRisk() {
+        val agyRule =
+            rule().copy(harness = Harnesses.AGY, permissionMode = "default", allowAll = true)
+        assertEquals(listOf(agyRule), NotifyRules.decode(NotifyRules.encode(listOf(agyRule))))
+
+        // 旧版存盘：agy + bypassPermissions 迁移成 auto + allowAll=true；claude 忽略 allowAll
+        val legacyJson =
+            """
+            [
+              {"id":"leg","name":"旧规则","package":"com.example.a","prompt":"处理","harness":"agy","permissionMode":"bypassPermissions"},
+              {"id":"cl","name":"Claude","package":"com.example.b","prompt":"处理","harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+            ]
+            """
+                .trimIndent()
+        val decoded = NotifyRules.decode(legacyJson)
+        assertEquals(2, decoded.size)
+        assertEquals("auto", decoded[0].permissionMode)
+        assertTrue(decoded[0].allowAll)
+        assertEquals("bypassPermissions", decoded[1].permissionMode)
+        assertFalse(decoded[1].allowAll)
+
+        // 切回 claude 强制清除 allowAll
+        val switched =
+            NotifyRules.applyDraft(
+                agyRule,
+                NotifyRules.draftOf(agyRule).copy(harness = Harnesses.CLAUDE),
+            )
+        assertFalse(switched.allowAll)
+
+        // 风险判断：agy 在 default / plan 下开着 allowAll 也必须报高风险
+        assertFalse(NotifyRules.hasRisk(Harnesses.AGY, "default", allowAll = false))
+        assertFalse(NotifyRules.hasRisk(Harnesses.AGY, "plan", allowAll = false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "default", allowAll = true))
+        assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "plan", allowAll = true))
+        assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "acceptEdits", allowAll = false))
+        assertTrue(NotifyRules.hasRisk(Harnesses.AGY, "auto", allowAll = false))
+        assertFalse(NotifyRules.hasRisk(Harnesses.CLAUDE, "default", allowAll = true))
+        assertTrue(NotifyRules.hasRisk(Harnesses.CLAUDE, "bypassPermissions", allowAll = false))
     }
 }

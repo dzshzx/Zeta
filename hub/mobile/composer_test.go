@@ -246,17 +246,24 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	}
 }
 
-// Antigravity 对话：模式只有四种，另带本对话全部放行（开、锁定），切换只发 composer.set_allow_all。
+// Antigravity 对话：模式只有四种，另带本对话全部放行（开、锁定），切换只发 composer.set_allow_all；未选模式时按钮文案由中枢给。
 func TestComposerAgyModesAndAllowAll(t *testing.T) {
 	x := openComposer(t, t.TempDir())
+	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认权限" {
+		t.Fatalf("Claude 未选模式时 Mode=%q ModeLabel=%q", got.Mode, got.ModeLabel)
+	}
+	x.push(t, `"harness":"agy","mode":{"user":"","process":""},"allow_all":{"on":false,"locked":false}`)
+	if got := composerOf(t, x.c); got.Mode != "" || got.ModeLabel != "默认模式" {
+		t.Fatalf("Antigravity 未选模式时 Mode=%q ModeLabel=%q", got.Mode, got.ModeLabel)
+	}
 	x.push(t, `"harness":"agy","mode":{"user":"plan","process":"plan"},"allow_all":{"on":true,"locked":false}`)
 	got := composerOf(t, x.c)
 	var modes []string
 	for _, m := range got.Modes {
 		modes = append(modes, m.Value)
 	}
-	if !slices.Equal(modes, []string{"default", "acceptEdits", "plan", "auto"}) || got.Mode != "plan" {
-		t.Fatalf("模式 %v，选的 %q", modes, got.Mode)
+	if !slices.Equal(modes, []string{"default", "acceptEdits", "plan", "auto"}) || got.Mode != "plan" || got.ModeLabel != "计划模式" {
+		t.Fatalf("模式 %v，选的 %q，文案 %q", modes, got.Mode, got.ModeLabel)
 	}
 	if got.AllowAll == nil || !got.AllowAll.On || got.AllowAll.Locked {
 		t.Fatalf("本对话全部放行 %+v", got.AllowAll)

@@ -61,7 +61,7 @@ func TestJSONContractFixtures(t *testing.T) {
 					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
 				},
 				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
-				Mode: "default", Modes: []Choice{{Value: "default", Name: "默认"}},
+				Mode: "default", ModeLabel: "默认", Modes: []Choice{{Value: "default", Name: "默认"}},
 				Queued: []Queued{{UUID: "q1", Preview: "接着检查测试"}},
 				Usage: UsageView{
 					AppliedEffort: "high", Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0",

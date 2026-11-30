@@ -56,9 +56,10 @@ type Outgoing struct {
 	Images []Image
 	// Files 是主机上的路径：本地的文件要先传到主机上。
 	Files []string
-	// Mode、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式和叠加的规则，用户自己发的不带。
-	Mode  string
-	Rules json.RawMessage
+	// Mode、AllowAll、Rules 是后台运行（定时任务、通知触发）这一条用的权限模式、全部放行开关（只有 Antigravity）和叠加的规则，用户自己发的不带。
+	Mode     string
+	AllowAll bool
+	Rules    json.RawMessage
 }
 
 // put 把消息的各项加进 p（文字总是带，别的有才带），返回 p。
@@ -72,6 +73,9 @@ func (m Outgoing) put(p params) params {
 	}
 	if m.Mode != "" {
 		p["mode"] = m.Mode
+	}
+	if m.AllowAll {
+		p["allow_all"] = true
 	}
 	if len(m.Rules) > 0 {
 		p["rules"] = m.Rules

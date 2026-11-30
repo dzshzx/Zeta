@@ -802,8 +802,10 @@ type Composer struct {
 	Effort        string   `json:"effort"`
 	AppliedEffort string   `json:"applied_effort"`
 	EffortLevels  []string `json:"effort_levels"`
-	// Mode 是权限模式：选过的，没选过时是进程此刻用的；Modes 是可选的几种（Claude Code 五种、Antigravity 四种，字已按界面语言出好）。
+	// Mode 是权限模式：选过的，没选过时是进程此刻用的；ModeLabel 是权限模式按钮上显示的字（未选时按工具给）；
+	// Modes 是可选的几种（Claude Code 五种、Antigravity 四种，字已按界面语言出好）。
 	Mode          string     `json:"mode"`
+	ModeLabel     string     `json:"mode_label"`
 	Modes         []Choice   `json:"modes"`
 	Agent         string     `json:"agent,omitempty"`
 	ExtraDirs     []string   `json:"extra_dirs,omitempty"`
@@ -891,12 +893,13 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 		FileEntryCount: len(m.entries()),
 		EmptySession:   ch.Session.ID == "",
 		ConvCanSwitch:  ch.Conv.CanSwitchHarness(),
+		Harness:        ch.Harness(),
 		State:          s,
 	})
 	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: m.uploading(), Attachments: m.attachments(),
 		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
-		Mode: proj.EffectiveMode, Modes: proj.Modes, AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
+		Mode: proj.EffectiveMode, ModeLabel: proj.ModeLabel, Modes: proj.Modes, AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
 	if v.Problems == nil {
 		v.Problems = []string{}

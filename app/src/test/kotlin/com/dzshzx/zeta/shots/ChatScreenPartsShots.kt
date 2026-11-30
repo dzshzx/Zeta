@@ -87,13 +87,11 @@ class ChatScreenPartsShots : ShotTest() {
     @Test
     fun permissionModeMenu() {
         val hub = chatHub()
+        hub.current.core { it.copy(modeLabel = "默认权限") }
         shoot(
             "chat-permission-menu",
             prepare = {
-                onNodeWithContentDescription(
-                        Strings.composerPermissionMode(Strings.composerModeUnset()),
-                    )
-                    .performClick()
+                onNodeWithContentDescription(Strings.composerPermissionMode("默认权限")).performClick()
             },
         ) {
             Chat(hub)

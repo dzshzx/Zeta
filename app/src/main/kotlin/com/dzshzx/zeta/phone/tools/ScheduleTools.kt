@@ -77,7 +77,8 @@ internal object ScheduleTools : PhoneToolGroup {
             null
         }
 
-    private val MODES = listOf("default", "acceptEdits", "plan", "auto", "bypassPermissions")
+    private val AGY_MODES = listOf("default", "acceptEdits", "plan", "auto")
+    private val CLAUDE_MODES = AGY_MODES + "bypassPermissions"
     private val REPEATS = RuleKind.entries.map { it.key }
 
     /** 改时间时看的参数：传了其中任一个才重算规则。 */
@@ -207,8 +208,14 @@ internal object ScheduleTools : PhoneToolGroup {
         )
         enumProp(
             "permission_mode",
-            MODES,
-            "Permission mode for the runs; default ${Schedules.DEFAULT_MODE}.",
+            CLAUDE_MODES,
+            "Permission mode for the runs; default ${Schedules.DEFAULT_MODE}. " +
+                "For agy, only default, acceptEdits, plan, auto are valid (use allow_all to auto-approve tool calls).",
+        )
+        prop(
+            "allow_all",
+            "boolean",
+            "For agy tasks only: auto-approve all tool calls during runs without changing device settings (default false).",
         )
         prop(
             "new_session",
@@ -279,6 +286,7 @@ internal object ScheduleTools : PhoneToolGroup {
     ): JsonObject {
         val zone = ZoneId.systemDefault()
         val now = Instant.now()
+        val targetHarness = harness(input, defaultHarness)
         val draft =
             TaskDraft(
                 name = input.str("name").orEmpty(),
@@ -286,10 +294,11 @@ internal object ScheduleTools : PhoneToolGroup {
                 rule = rule(input, base = null, now, zone)!!,
                 cwd = input.str("cwd"),
                 model = input.str("model")?.trim()?.takeIf { it.isNotEmpty() },
-                permissionMode = mode(input),
+                permissionMode = mode(input, targetHarness),
                 newSession = input.bool("new_session") ?: true,
                 onlyOnChange = input.bool("only_on_change") ?: false,
-                harness = harness(input, defaultHarness),
+                harness = targetHarness,
+                allowAll = allowAll(input, targetHarness),
             )
         // 手机上的 Linux 环境常用 UTC，Claude 照它的 date 算出来的时间会差几个小时：报错时带上手机本地的现在
         Schedules.problem(draft, now, zone)?.let { throw BadInput(it + localNote(now, zone)) }
@@ -343,6 +352,14 @@ internal object ScheduleTools : PhoneToolGroup {
         zone: ZoneId,
         defaultHarness: String = Harnesses.CLAUDE,
     ): ScheduledTask {
+        val nextHarness =
+            if (given(input, "harness")) harness(input, defaultHarness) else task.harness
+        val nextMode =
+            if (given(input, "permission_mode")) mode(input, nextHarness)
+            else validateMode(task.permissionMode, nextHarness)
+        val nextAllowAll =
+            if (given(input, "allow_all")) allowAll(input, nextHarness)
+            else nextHarness == Harnesses.AGY && task.allowAll
         val draft =
             TaskDraft(
                 name = input.str("name") ?: task.name,
@@ -353,12 +370,11 @@ internal object ScheduleTools : PhoneToolGroup {
                     if (given(input, "model"))
                         input.str("model")?.trim()?.takeIf { it.isNotEmpty() }
                     else task.model,
-                permissionMode =
-                    if (given(input, "permission_mode")) mode(input) else task.permissionMode,
+                permissionMode = nextMode,
                 newSession = input.bool("new_session") ?: task.newSession,
                 onlyOnChange = input.bool("only_on_change") ?: task.onlyOnChange,
-                harness =
-                    if (given(input, "harness")) harness(input, defaultHarness) else task.harness,
+                harness = nextHarness,
+                allowAll = nextAllowAll,
             )
         val edited = Schedules.edit(task, draft, input.bool("enabled"), now, zone)
         edited.problem?.let { throw BadInput(it + localNote(now, zone)) }
@@ -376,13 +392,29 @@ internal object ScheduleTools : PhoneToolGroup {
     private fun given(input: JsonObject, key: String) =
         input[key].let { it != null && it !is JsonNull }
 
+    private fun allowedModes(targetHarness: String): List<String> =
+        if (Harnesses.normalize(targetHarness) == Harnesses.AGY) AGY_MODES else CLAUDE_MODES
+
+    private fun validateMode(mode: String, targetHarness: String): String {
+        val allowed = allowedModes(targetHarness)
+        if (mode !in allowed) throw BadInput("permission_mode 只能是 " + allowed.joinToString("、"))
+        return mode
+    }
+
     /** permission_mode；没给或给了空字符串时是默认的（[Schedules.DEFAULT_MODE]）。 */
-    private fun mode(input: JsonObject): String {
-        val mode =
+    private fun mode(input: JsonObject, targetHarness: String): String {
+        val raw =
             input.str("permission_mode")?.trim()?.takeIf { it.isNotEmpty() }
                 ?: return Schedules.DEFAULT_MODE
-        if (mode !in MODES) throw BadInput("permission_mode 只能是 " + MODES.joinToString("、"))
-        return mode
+        return validateMode(raw, targetHarness)
+    }
+
+    private fun allowAll(input: JsonObject, targetHarness: String): Boolean {
+        val value = input.bool("allow_all") ?: false
+        if (value && Harnesses.normalize(targetHarness) != Harnesses.AGY) {
+            throw BadInput("allow_all 仅用于 agy 任务，claude 任务请用 permission_mode")
+        }
+        return value
     }
 
     /**
@@ -494,6 +526,7 @@ internal object ScheduleTools : PhoneToolGroup {
             task.cwd?.let { "工作目录 $it" },
             task.model?.let { "模型 $it" },
             "权限模式 " + task.permissionMode,
+            if (task.harness == Harnesses.AGY && task.allowAll) "全部放行" else null,
             if (task.newSession) null else "接着同一个对话",
             if (task.onlyOnChange) "只在有变化时提醒" else null,
         )

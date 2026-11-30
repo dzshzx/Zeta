@@ -206,6 +206,7 @@ internal object HubChatDecoder {
             reportedModel = obj.str("model")?.takeIf { it.isNotEmpty() },
             effort = effort,
             mode = mode,
+            modeLabel = composer?.str("mode_label").orEmpty(),
             modes = decodeModes(composer),
             allowAll = allowAllOf(composer?.optObject("allow_all")),
             commands = decodeCommands(obj["commands"] as? JsonArray),

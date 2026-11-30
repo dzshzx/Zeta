@@ -1317,13 +1317,6 @@ object Strings {
     fun composerModeBypass(): String = catalog.say("composerModeBypass")
 
     /**
-     * 「默认权限」
-     *
-     * 没设权限模式时它的名字。
-     */
-    fun composerModeUnset(): String = catalog.say("composerModeUnset")
-
-    /**
      * 「本对话全部放行」
      *
      * Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。
@@ -15112,6 +15105,27 @@ object Strings {
      * 定时任务、通知触发设置里选权限模式的一行。
      */
     fun settingsFollowMode(): String = catalog.say("settingsFollowMode")
+
+    /**
+     * 「模式」
+     *
+     * 定时任务、通知触发设置里 Antigravity 的模式下拉（四项，不含完全放行）。
+     */
+    fun settingsFollowAgyMode(): String = catalog.say("settingsFollowAgyMode")
+
+    /**
+     * 「全部放行」
+     *
+     * 定时任务、通知触发设置里 Antigravity 的全部放行开关，也用在通知触发的高风险提示标题里。
+     */
+    fun settingsFollowAgyAllowAll(): String = catalog.say("settingsFollowAgyAllowAll")
+
+    /**
+     * 「运行时自动批准工具调用，不改设备设置」
+     *
+     * 定时任务、通知触发设置里 Antigravity 全部放行开关的副文字。
+     */
+    fun settingsFollowAgyAllowAllSummary(): String = catalog.say("settingsFollowAgyAllowAllSummary")
 
     /**
      * 「默认（快满时）」

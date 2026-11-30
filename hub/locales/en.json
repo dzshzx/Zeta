@@ -25,6 +25,8 @@
   "claudecfgModePlan": "Plan mode",
   "claudecfgModeAuto": "Auto mode",
   "composerModeBypass": "Bypass permissions",
+  "composerModeUnset": "Default permissions",
+  "composerAgyModeUnset": "Default mode",
   "chatNewTitle": "New conversation",
   "hubSessionActive": "The conversation is in progress. End it before deleting.",
   "hubSessionSomeFailed": "{count, plural, one {# failed: {reason}} other {# failed: {reason}}}",

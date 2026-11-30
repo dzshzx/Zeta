@@ -1077,10 +1077,6 @@
   "@composerModeBypass": {
     "description": "权限模式：什么都不问（bypassPermissions）。"
   },
-  "composerModeUnset": "默认权限",
-  "@composerModeUnset": {
-    "description": "没设权限模式时它的名字。"
-  },
   "composerAgyAllowAll": "本对话全部放行",
   "@composerAgyAllowAll": {
     "description": "Antigravity 对话权限菜单第二组：这个对话里工具一律放行（always-proceed），不改设置。"
@@ -11568,6 +11564,18 @@
   "settingsFollowMode": "权限模式",
   "@settingsFollowMode": {
     "description": "定时任务、通知触发设置里选权限模式的一行。"
+  },
+  "settingsFollowAgyMode": "模式",
+  "@settingsFollowAgyMode": {
+    "description": "定时任务、通知触发设置里 Antigravity 的模式下拉（四项，不含完全放行）。"
+  },
+  "settingsFollowAgyAllowAll": "全部放行",
+  "@settingsFollowAgyAllowAll": {
+    "description": "定时任务、通知触发设置里 Antigravity 的全部放行开关，也用在通知触发的高风险提示标题里。"
+  },
+  "settingsFollowAgyAllowAllSummary": "运行时自动批准工具调用，不改设备设置",
+  "@settingsFollowAgyAllowAllSummary": {
+    "description": "定时任务、通知触发设置里 Antigravity 全部放行开关的副文字。"
   },
   "settingsCompactDefault": "默认（快满时）",
   "@settingsCompactDefault": {

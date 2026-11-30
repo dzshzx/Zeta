@@ -18,6 +18,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.MAX_INTERFACE_SCALE
 import com.dzshzx.zeta.ui.app.MIN_INTERFACE_SCALE
 import com.dzshzx.zeta.ui.app.normalizeInterfaceScale
+import com.dzshzx.zeta.ui.chat.AgyModes
 import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.pane.sessionSortLabel
 import java.time.Instant
@@ -342,6 +343,7 @@ internal object SettingsBackup {
             "cwd",
             "model",
             "permissionMode",
+            "allowAll",
             "newSession",
             "onlyOnChange",
         )
@@ -360,6 +362,7 @@ internal object SettingsBackup {
             "cwd",
             "model",
             "permissionMode",
+            "allowAll",
             "cooldown",
             "dailyLimit",
             "onlyOnChange",
@@ -597,7 +600,7 @@ internal object SettingsBackup {
                     Instant.now(),
                     ZoneId.systemDefault(),
                     checkRule = false,
-                ) ?: runProblem(task.model, task.permissionMode)
+                ) ?: runProblem(task.harness, task.model, task.permissionMode)
             if (problem != null)
                 return Checked.Bad(Strings.settingsBackupItemProblem(index + 1, task.name, problem))
             list += task
@@ -615,7 +618,7 @@ internal object SettingsBackup {
                 ruleOf(element) ?: return Checked.Bad(Strings.settingsBackupRuleMissing(index + 1))
             val problem =
                 NotifyRules.problem(NotifyRules.draftOf(rule))
-                    ?: runProblem(rule.model, rule.permissionMode)
+                    ?: runProblem(rule.harness, rule.model, rule.permissionMode)
             if (problem != null)
                 return Checked.Bad(
                     Strings.settingsBackupEntryNamedProblem(index + 1, rule.name, problem),
@@ -625,14 +628,16 @@ internal object SettingsBackup {
         return Checked.Ok(rulesJson(list))
     }
 
-    /** 运行用的模型和权限模式：模型是 Claude Code 认的名字（没有表示默认），模式是界面上能选的那几种。 */
-    private fun runProblem(model: String?, mode: String): String? =
-        when {
+    /** 运行用的模型和权限模式：模型是 Claude Code 认的名字（没有表示默认），模式按工具核对界面上能选的那几种。 */
+    private fun runProblem(harness: String, model: String?, mode: String): String? {
+        val allowed =
+            if (Harnesses.normalize(harness) == Harnesses.AGY) AgyModes else PermissionModes
+        return when {
             model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
-            PermissionModes.none { it.first == mode } ->
-                Strings.settingsBackupUnknownMode(mode.take(40))
+            allowed.none { it.first == mode } -> Strings.settingsBackupUnknownMode(mode.take(40))
             else -> null
         }
+    }
 
     private fun JsonObject.only(keys: Set<String>) = JsonObject(filterKeys { it in keys })
 

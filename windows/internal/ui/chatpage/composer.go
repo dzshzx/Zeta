@@ -258,21 +258,18 @@ func (a *Page) send(text string) bool {
 	return true
 }
 
-func modeLabel(mode string) string {
-	return comp.ModeLabel(mode, locales.ComposerModeUnset())
-}
-
-// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单按工具给（Claude Code 五种，Antigravity 四种）；
+// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单与按钮文案按工具由中枢给（Claude Code 五种，Antigravity 四种）；
 // Antigravity 对话分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
-	current := comp.EffectiveMode(p.state.Mode)
-	icon, tint := modeIcon(widget.Of(c), current, p.state.AllowAll)
+	proj := comp.Project(comp.ProjectionInput{HasConv: p.src.Conv != nil, Harness: p.tool(), State: p.state})
+	current := proj.EffectiveMode
+	icon, tint := modeIcon(widget.Of(c), current, proj.AllowAll)
 	agy := sessionproto.NormalizeHarness(p.tool()) == sessionproto.HarnessAgy
-	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, modeLabel(current), tint) }, func(m *widget.Menu) {
+	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, proj.ModeLabel, tint) }, func(m *widget.Menu) {
 		if agy {
 			m.Heading(locales.ComposerAgyModeGroup())
 		}
-		for _, mode := range comp.ModeChoicesFor(p.tool()) {
+		for _, mode := range proj.Modes {
 			if m.Choice(mode.Name, mode.Value == current) {
 				value := mode.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
@@ -281,8 +278,8 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 		if agy {
 			m.Separator()
 			m.Heading(locales.ComposerAgyToolGroup())
-			if m.Check(allowAllEntry(p.state.AllowAll)) {
-				on := p.state.AllowAll == nil || !p.state.AllowAll.On
+			if m.Check(allowAllEntry(proj.AllowAll)) {
+				on := proj.AllowAll == nil || !proj.AllowAll.On
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, on) })
 			}
 		}
