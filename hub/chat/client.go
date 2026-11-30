@@ -83,6 +83,9 @@ type Spec struct {
 	MCPConfig json.RawMessage
 	// Choices 是用户在这个对话里选的模型、思考强度、权限模式、工具及新对话启动项，Set* 记下，每次打开都带上。
 	Choices coreapi.Choices
+	// BeforeOpen 在新建 *Conversation 后、发出 conv.open 之前同步调用（可为 nil），
+	// 让调用方在首条 conv.state 推送到达之前完成编号与元数据绑定。
+	BeforeOpen func(*Conversation)
 }
 
 // Open 打开一个对话。核心里已有这个会话时拿到的就是它（别的客户端也开着时，大家看到的是同一份）。
@@ -94,6 +97,9 @@ func (c *Client) Open(ctx context.Context, spec Spec) (*Conversation, error) {
 	// 先登记再发：核心可能在应答之前就推来这个对话的整份状态。
 	c.convs[conv.name] = conv
 	c.mu.Unlock()
+	if spec.BeforeOpen != nil {
+		spec.BeforeOpen(conv)
+	}
 	if err := conv.open(ctx); err != nil {
 		c.forget(conv)
 		return nil, err

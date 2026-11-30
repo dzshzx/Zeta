@@ -149,6 +149,68 @@ func (h *Hub) trackConv(backend string, conv *chat.Conversation, u *Unattended) 
 	return m
 }
 
+// allocConvID 为设备 backend 上的新对话分配一个唯一编号。
+func (h *Hub) allocConvID(backend string) string {
+	h.metaMu.Lock()
+	defer h.metaMu.Unlock()
+	h.convSeq++
+	return backend + "/" + strconv.FormatUint(h.convSeq, 10)
+}
+
+// convIDIfTracked 返回已登记对话的编号；未登记时返回空串，不新分配编号。
+func (h *Hub) convIDIfTracked(conv *chat.Conversation) string {
+	if conv == nil {
+		return ""
+	}
+	h.metaMu.Lock()
+	defer h.metaMu.Unlock()
+	if m := h.convs[conv]; m != nil {
+		return m.convID
+	}
+	return ""
+}
+
+// bindConv 在发出 conv.open 之前把 conv 绑定到指定编号 convID（空时自动分配）和初始元数据。
+func (h *Hub) bindConv(backend, convID string, conv *chat.Conversation, ident string, u *Unattended) {
+	if conv == nil {
+		return
+	}
+	h.metaMu.Lock()
+	defer h.metaMu.Unlock()
+	if m := h.convs[conv]; m != nil {
+		if u != nil {
+			m.unattended = cloneUnattended(u)
+		}
+		return
+	}
+	if convID == "" {
+		h.convSeq++
+		convID = backend + "/" + strconv.FormatUint(h.convSeq, 10)
+	}
+	h.convs[conv] = &convMeta{
+		convID:     convID,
+		backend:    backend,
+		unattended: cloneUnattended(u),
+		lastIdent:  ident,
+	}
+}
+
+// unbindConv 在连接重建换对象或打开失败/作废时摘除 conv 的登记，并抢占其关闭事件资格，避免误发关闭事件。
+func (h *Hub) unbindConv(conv *chat.Conversation) (convID string, u *Unattended) {
+	if conv == nil {
+		return "", nil
+	}
+	conv.ClaimCloseNotify()
+	h.metaMu.Lock()
+	defer h.metaMu.Unlock()
+	if m := h.convs[conv]; m != nil {
+		convID = m.convID
+		u = cloneUnattended(m.unattended)
+		delete(h.convs, conv)
+	}
+	return convID, u
+}
+
 // registerLocked 按身份 ident 与待确认列表 prompts 登记 conv 的元数据；调用方须持有 metaMu。
 func (h *Hub) registerLocked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convMeta {
 	h.convSeq++
@@ -251,55 +313,65 @@ func (h *Hub) handleStateEvent(backend string, conv *chat.Conversation, prev, ne
 	}
 	h.metaMu.Unlock()
 
-	// 同步后台会话元信息
-	if bg := h.bg[convID]; bg != nil {
-		if next.Session != "" {
-			bg.Session.ID = next.Session
-		}
-		if next.Title != "" {
-			bg.Session.Title = next.Title
-		}
-		if next.Cwd != "" {
-			bg.Session.Cwd = next.Cwd
-		}
-		if next.Harness != "" {
-			bg.Session.Harness = sessionproto.NormalizeHarness(next.Harness)
-		}
-	}
+	h.syncBackgroundMeta(convID, next)
+
+	gainedSession := prev.Session == "" && next.Session != ""
+	unnamedStopped := conv.Session() == "" && !isConvActive(conv) && (prev.Busy || len(prev.Prompts) > 0 || prev.RunningTasks() > 0)
 
 	rekeyed := rekeyFrom != "" && rekeyTo != "" && rekeyFrom != rekeyTo
-	if !rekeyed && !promptsChanged {
+	if rekeyed || promptsChanged {
+		title := h.convTitle(backend, conv, next)
+		if rekeyed {
+			h.emitConvEvent(ConvEvent{
+				Type:       EventConvRekey,
+				ConvID:     convID,
+				Backend:    backend,
+				SessionID:  next.Session,
+				Key:        next.Key,
+				FromKey:    rekeyFrom,
+				ToKey:      rekeyTo,
+				Title:      title,
+				Unattended: u,
+			})
+		}
+		if promptsChanged {
+			list := slices.Clone(next.Prompts)
+			if list == nil {
+				list = []prompt.Prompt{}
+			}
+			h.emitConvEvent(ConvEvent{
+				Type:       EventPendingChanged,
+				ConvID:     convID,
+				Backend:    backend,
+				SessionID:  cmp.Or(next.Session, conv.Session()),
+				Key:        next.Key,
+				Title:      title,
+				Prompts:    list,
+				Unattended: u,
+			})
+		}
+	}
+	if gainedSession || unnamedStopped {
+		h.retryPendingActivity(backend)
+	}
+}
+
+func (h *Hub) syncBackgroundMeta(convID string, next chat.State) {
+	bg := h.bg[convID]
+	if bg == nil {
 		return
 	}
-	title := h.convTitle(backend, conv, next)
-	if rekeyed {
-		h.emitConvEvent(ConvEvent{
-			Type:       EventConvRekey,
-			ConvID:     convID,
-			Backend:    backend,
-			SessionID:  next.Session,
-			Key:        next.Key,
-			FromKey:    rekeyFrom,
-			ToKey:      rekeyTo,
-			Title:      title,
-			Unattended: u,
-		})
+	if next.Session != "" {
+		bg.Session.ID = next.Session
 	}
-	if promptsChanged {
-		list := slices.Clone(next.Prompts)
-		if list == nil {
-			list = []prompt.Prompt{}
-		}
-		h.emitConvEvent(ConvEvent{
-			Type:       EventPendingChanged,
-			ConvID:     convID,
-			Backend:    backend,
-			SessionID:  cmp.Or(next.Session, conv.Session()),
-			Key:        next.Key,
-			Title:      title,
-			Prompts:    list,
-			Unattended: u,
-		})
+	if next.Title != "" {
+		bg.Session.Title = next.Title
+	}
+	if next.Cwd != "" {
+		bg.Session.Cwd = next.Cwd
+	}
+	if next.Harness != "" {
+		bg.Session.Harness = sessionproto.NormalizeHarness(next.Harness)
 	}
 }
 
@@ -338,6 +410,10 @@ func (h *Hub) handleTurnFinish(backend string, conv *chat.Conversation, turn cha
 	ev.Type = EventTurnFinished
 	ev.Busy = conv.Busy()
 	h.emitConvEvent(ev)
+
+	if conv.Session() == "" && !isConvActive(conv) {
+		h.retryPendingActivity(backend)
+	}
 }
 
 // handleConvClosed 由主线程主动关闭路径调用，抢占关闭事件资格后发事件（避免随后后台 conv.Close 重复发）。
@@ -365,7 +441,9 @@ func (h *Hub) emitConvClosed(backend string, conv *chat.Conversation, key, sessi
 	}
 	h.metaMu.Unlock()
 
-	delete(h.bg, convID)
+	if bg := h.bg[convID]; bg != nil && bg.Conv == conv {
+		delete(h.bg, convID)
+	}
 	sid := cmp.Or(session, conv.Session())
 	k := cmp.Or(key, lastIdent)
 	base := ConvEvent{
@@ -383,6 +461,10 @@ func (h *Hub) emitConvClosed(backend string, conv *chat.Conversation, key, sessi
 	cleanupEv := base
 	cleanupEv.Type = EventPhoneCleanup
 	h.emitConvEvent(cleanupEv)
+
+	if sid == "" {
+		h.retryPendingActivity(backend)
+	}
 }
 
 func (h *Hub) convTitle(backend string, conv *chat.Conversation, st chat.State) string {

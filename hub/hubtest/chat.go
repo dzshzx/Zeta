@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -33,8 +34,8 @@ type ChatLink struct {
 	hello        func(hostlink.Hello)
 	problem      func(string)
 	closed       bool
-	// pushed 是推过几行（在 wire 锁里加），看 conv.prepare 的应答里推没推东西。
-	pushed int
+	// pushed 是推过几行，看 conv.prepare 的应答里推没推东西（原子计数，避免同步测试中 Push 回调再 Call 抢 wire 锁）。
+	pushed atomic.Int64
 }
 
 // Call 是发来的一个请求。
@@ -152,7 +153,7 @@ func (l *ChatLink) QuotaWatches() []Call {
 func (l *ChatLink) Push(line string) {
 	l.wire.Lock()
 	defer l.wire.Unlock()
-	l.pushed++
+	l.pushed.Add(1)
 	l.push([]byte(line))
 }
 
@@ -329,8 +330,6 @@ func (d *Devices) CheckPath(_ sshlink.Host, path string) (hostlink.PathKind, err
 }
 
 // pushes 是到现在推过几行。
-func (l *ChatLink) pushes() int {
-	l.wire.Lock()
-	defer l.wire.Unlock()
-	return l.pushed
+func (l *ChatLink) pushes() int64 {
+	return l.pushed.Load()
 }

@@ -2,7 +2,9 @@ package hub
 
 import (
 	"encoding/json"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -274,4 +276,487 @@ func TestActivityDuringReopenByKeyDoesNotOpenSecondCopy(t *testing.T) {
 	if !h.showing(remote.ID, "s-busy") {
 		t.Fatal("chat pane does not hold s-busy")
 	}
+}
+
+// 离开聊天窗格里还在进行的对话：把原对话移到后台而不关掉重开，核心推来忙闲后编号不变、不另开第二份。
+func TestLeavingActiveChatKeepsConvID(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	var closedIDs []string
+	h.OnConvEvent(func(ev ConvEvent) {
+		if ev.Type == EventConvClosed {
+			closedIDs = append(closedIDs, ev.ConvID)
+		}
+	})
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"session":"s1","busy":true}`)
+	link.Took()
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s2"})
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s1": {State: "answering"}})
+
+	calls := link.Took()
+	for _, c := range calls {
+		if c.Method == "conv.close" && c.Conv() == origConv.Name() {
+			t.Fatalf("leaving active chat sent conv.close for %s: %v", origConv.Name(), methodsOf(calls))
+		}
+		if c.Method == "conv.open" && c.Str("session") == "s1" {
+			t.Fatalf("leaving active chat reopened s1: %v", calls)
+		}
+	}
+	if len(closedIDs) != 0 {
+		t.Fatalf("leaving active chat emitted conv_closed for %v", closedIDs)
+	}
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Conv != origConv || bgs[0].ConvID != origID || bgs[0].Session.ID != "s1" {
+		t.Fatalf("BackgroundSessions = %+v, want Conv=%p ConvID=%q Session=s1", bgs, origConv, origID)
+	}
+	if ch := h.Chat(); ch == nil || ch.Conv == nil || ch.Conv == origConv || h.ConvID(remote.ID, ch.Conv) == origID {
+		t.Fatalf("foreground chat after switch = %+v", ch)
+	}
+}
+
+// 切回后台没开着的对话（离开活跃对话但未收到忙闲推送、或后台正在打开途中尚未入表）时，沿用同一对象与同一编号。
+func TestSwitchingBackToNotYetOpenedBackgroundKeepsConvID(t *testing.T) {
+	t.Run("after_leaving_active_session", testSwitchBackAfterLeavingActiveSession)
+	t.Run("after_leaving_active_unnamed_by_key", testSwitchBackAfterLeavingActiveUnnamed)
+	t.Run("while_background_opening_in_flight", testSwitchBackWhileBackgroundOpening)
+}
+
+func testSwitchBackAfterLeavingActiveSession(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"session":"s1","busy":true}`)
+	link.Took()
+
+	// 切走后未触发忙闲推送，再切回 s1
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s2"})
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
+
+	assertNoCloseOrReopen(t, link.Took(), origConv.Name(), "session", "s1")
+	ch := h.Chat()
+	if ch == nil || ch.Conv != origConv || h.ConvID(remote.ID, ch.Conv) != origID {
+		t.Fatalf("after switch back: chat=%+v id=%q, want Conv=%p id=%q", ch, h.ConvID(remote.ID, ch.Conv), origConv, origID)
+	}
+	if len(h.BackgroundSessions()) != 0 {
+		t.Fatalf("expected 0 background sessions after switching back, got %+v", h.BackgroundSessions())
+	}
+}
+
+func testSwitchBackAfterLeavingActiveUnnamed(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	h.NewChatOn(remote.ID)
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"key":"k-live","busy":true}`)
+	link.Took()
+
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s2"})
+	h.ReopenChat(remote.ID, "k-live", "", "")
+
+	assertNoCloseOrReopen(t, link.Took(), origConv.Name(), "key", "k-live")
+	ch := h.Chat()
+	if ch == nil || ch.Conv != origConv || h.ConvID(remote.ID, ch.Conv) != origID {
+		t.Fatalf("after switch back by key: chat=%+v id=%q, want Conv=%p id=%q", ch, h.ConvID(remote.ID, ch.Conv), origConv, origID)
+	}
+}
+
+func testSwitchBackWhileBackgroundOpening(t *testing.T) {
+	d := hubtest.NewDevices()
+	openStarted := make(chan struct{})
+	releaseOpen := make(chan struct{})
+	var openOnce sync.Once
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && c.Str("session") == "s-flight" {
+				openOnce.Do(func() { close(openStarted) })
+				<-releaseOpen
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"session":"s-flight","busy":true}`)
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, d)
+	var remoteID string
+	type bgRes struct {
+		id  string
+		err error
+	}
+	bgDone := make(chan bgRes, 1)
+	ah.do(func() {
+		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		remoteID = x.ID
+		ah.hub.SetTrackRunning(true)
+		ah.hub.Start()
+		ah.hub.OpenBackground(BackgroundOpenSpec{Backend: remoteID, SessionID: "s-flight"}, func(id string, err error) {
+			bgDone <- bgRes{id: id, err: err}
+		})
+	})
+
+	awaitSignal(t, openStarted, "background conv.open did not start")
+
+	// 后台打开还在途中（尚未放进 h.bg），聊天窗格切到同一个会话
+	ah.do(func() {
+		if n := len(ah.hub.BackgroundSessions()); n != 0 {
+			t.Fatalf("expected 0 background sessions while opening, got %d", n)
+		}
+		ah.hub.OpenSession(hostlink.Session{Backend: remoteID, ID: "s-flight"})
+	})
+	close(releaseOpen)
+
+	var got bgRes
+	select {
+	case got = <-bgDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("OpenBackground did not complete")
+	}
+	if got.err != nil || got.id == "" {
+		t.Fatalf("OpenBackground result = %+v", got)
+	}
+
+	var chatID string
+	var chatOpening bool
+	var bgCount int
+	ah.do(func() {
+		if ch := ah.hub.Chat(); ch != nil {
+			chatOpening = ch.Opening
+			chatID = ah.hub.ConvID(remoteID, ch.Conv)
+		}
+		bgCount = len(ah.hub.BackgroundSessions())
+	})
+	if chatOpening || chatID != got.id || bgCount != 0 {
+		t.Fatalf("after in-flight adopt: opening=%v chatID=%q bgID=%q bgCount=%d", chatOpening, chatID, got.id, bgCount)
+	}
+	if opens := countOpenCalls(d.Chat(remoteID).Took(), "session", "s-flight"); opens != 1 {
+		t.Fatalf("expected exactly 1 conv.open for s-flight, got %d", opens)
+	}
+}
+
+// 改连法（UpdateHost）或重开「连接」开关（SetConnected）时，新连接上重开的对话沿用原来的编号；
+// 还没有会话号的对话按核心 key 接回，不照空白新对话打开。
+func TestReopenOnHostChangeAndReconnectSwitchKeepsConvID(t *testing.T) {
+	t.Run("update_host_named", func(t *testing.T) { testReopenPreservesConvID(t, true, true) })
+	t.Run("update_host_unnamed_reattaches_by_key", func(t *testing.T) { testReopenPreservesConvID(t, true, false) })
+	t.Run("connect_switch_named", func(t *testing.T) { testReopenPreservesConvID(t, false, true) })
+	t.Run("connect_switch_unnamed_reattaches_by_key", func(t *testing.T) { testReopenPreservesConvID(t, false, false) })
+}
+
+func testReopenPreservesConvID(t *testing.T, viaUpdateHost, named bool) {
+	h, d := newSyncHub(t)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	var closedIDs []string
+	h.OnConvEvent(func(ev ConvEvent) {
+		if ev.Type == EventConvClosed {
+			closedIDs = append(closedIDs, ev.ConvID)
+		}
+	})
+
+	if named {
+		h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s1"})
+	} else {
+		h.NewChatOn(remote.ID)
+	}
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	if !named {
+		d.Chat(remote.ID).Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"key":"k-unnamed","busy":true}`)
+	}
+
+	if viaUpdateHost {
+		updated := remote
+		updated.Key = "~/.ssh/other"
+		if err := h.UpdateHost(updated); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		if err := h.SetConnected(remote.ID, false); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.SetConnected(remote.ID, true); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ch := h.Chat()
+	if ch == nil || ch.Conv == nil || ch.Conv == origConv {
+		t.Fatalf("expected new conv on new connection, got %+v", ch)
+	}
+	if got := h.ConvID(remote.ID, ch.Conv); got != origID {
+		t.Fatalf("ConvID changed: %q -> %q", origID, got)
+	}
+	open := findCall(d.Chat(remote.ID).Took(), "conv.open")
+	if named {
+		if open == nil || open.Str("session") != "s1" {
+			t.Fatalf("new link conv.open = %v, want session s1", open)
+		}
+	} else if open == nil || open.Str("key") != "k-unnamed" {
+		t.Fatalf("expected conv.open by key k-unnamed, got %v", open)
+	}
+	if viaUpdateHost && len(closedIDs) != 0 {
+		t.Fatalf("UpdateHost should not emit conv_closed, got %v", closedIDs)
+	}
+}
+
+// 难点：核心推来的忙闲里带着会话号，而对应对话自己还不知道会话号（在聊天窗格、在后台、或正在打开途中）。
+// 新的统一打开入口不能在后台另开第二份，且拿到会话号后要能接回同设备上别的进行中会话。
+func TestActivityWithSessionWhileConvUnnamedDoesNotDuplicate(t *testing.T) {
+	t.Run("foreground_unnamed_busy_then_learns_session", testActivityUnnamedForeground)
+	t.Run("background_unnamed_busy_then_learns_session", testActivityUnnamedBackground)
+	t.Run("reopen_by_key_activity_arrives_before_state", testActivityDuringInFlightKeyReopen)
+	t.Run("background_new_open_in_flight_defers_activity", testActivityDuringInFlightNewBackground)
+}
+
+func testActivityUnnamedForeground(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	h.NewChatOn(remote.ID)
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"key":"k-new","busy":true}`)
+	link.Took()
+
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{
+		"s-new":   {State: "answering"},
+		"s-other": {State: "answering"},
+	})
+	if n := len(h.BackgroundSessions()); n != 0 {
+		t.Fatalf("opened %d background sessions while unnamed chat was busy", n)
+	}
+
+	// 对话拿到自己的会话号后：不重开自己，同时接回同设备上别的进行中会话 s-other
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","session":"s-new"}`)
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Session.ID != "s-other" {
+		t.Fatalf("BackgroundSessions after learning session = %+v, want only s-other", bgs)
+	}
+	if h.ConvID(remote.ID, h.Chat().Conv) != origID {
+		t.Fatalf("foreground ConvID changed from %q", origID)
+	}
+}
+
+func testActivityUnnamedBackground(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	h.NewChatOn(remote.ID)
+	origConv := h.Chat().Conv
+	origID := h.ConvID(remote.ID, origConv)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","full":true,"key":"k-bg","busy":true}`)
+	link.Took()
+
+	// 切走后原对话留在后台且仍不知道会话号
+	h.OpenSession(hostlink.Session{Backend: remote.ID, ID: "s-fg"})
+	link.Took()
+
+	d.PushActivity(remote.ID, map[string]hostlink.Activity{"s-bg": {State: "answering"}})
+	if open := findCall(link.Took(), "conv.open"); open != nil {
+		t.Fatalf("opened duplicate copy for unnamed background chat: %v", open)
+	}
+	bgs := h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Conv != origConv || bgs[0].ConvID != origID {
+		t.Fatalf("BackgroundSessions = %+v, want single original conv %q", bgs, origID)
+	}
+
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","session":"s-bg"}`)
+	bgs = h.BackgroundSessions()
+	if len(bgs) != 1 || bgs[0].Conv != origConv || bgs[0].ConvID != origID || bgs[0].Session.ID != "s-bg" {
+		t.Fatalf("BackgroundSessions after learning session = %+v, want %q with s-bg", bgs, origID)
+	}
+	if open := findCall(link.Took(), "conv.open"); open != nil {
+		t.Fatalf("opened duplicate copy after learning session: %v", open)
+	}
+}
+
+func testActivityDuringInFlightKeyReopen(t *testing.T) {
+	d := hubtest.NewDevices()
+	openStarted := make(chan struct{})
+	releaseOpen := make(chan struct{})
+	reopenDone := make(chan struct{})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && c.Str("key") == "k-busy" {
+				close(openStarted)
+				<-releaseOpen
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"key":"k-busy","session":"s-busy","busy":true}`)
+				close(reopenDone)
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, d)
+	var remoteID string
+	ah.do(func() {
+		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		remoteID = x.ID
+		ah.hub.SetTrackRunning(true)
+		ah.hub.Start()
+		ah.hub.ReopenChat(remoteID, "k-busy", "", "")
+	})
+
+	awaitSignal(t, openStarted, "ReopenChat did not start conv.open")
+
+	// conv.state 还没到之前，核心先推来了忙闲
+	d.PushActivity(remoteID, map[string]hostlink.Activity{
+		"s-busy":  {State: "answering"},
+		"s-other": {State: "answering"},
+	})
+	ah.do(func() {
+		if n := len(ah.hub.BackgroundSessions()); n != 0 {
+			t.Fatalf("opened %d background sessions while ReopenChat by key was in flight", n)
+		}
+	})
+
+	otherOpened := make(chan struct{})
+	var otherOnce sync.Once
+	origLink := d.Chat(remoteID)
+	origLink.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "conv.open" && c.Str("session") == "s-other" {
+			otherOnce.Do(func() { close(otherOpened) })
+		}
+		return nil, nil
+	})
+	close(releaseOpen)
+
+	awaitSignal(t, reopenDone, "ReopenChat did not finish")
+	awaitSignal(t, otherOpened, "s-other was not opened after ReopenChat finished")
+
+	ah.waitFor(t, 3*time.Second, "s-other registered in background", func() bool {
+		bgs := ah.hub.BackgroundSessions()
+		return len(bgs) == 1 && bgs[0].Session.ID == "s-other" && ah.hub.showing(remoteID, "s-busy")
+	})
+	if opens := countOpenCalls(origLink.Took(), "session", "s-busy"); opens != 0 {
+		t.Fatalf("opened %d duplicate background copies of s-busy", opens)
+	}
+}
+
+func testActivityDuringInFlightNewBackground(t *testing.T) {
+	d := hubtest.NewDevices()
+	openStarted := make(chan struct{})
+	releaseOpen := make(chan struct{})
+	var openOnce sync.Once
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" && c.Str("session") == "" && c.Str("key") == "" {
+				openOnce.Do(func() { close(openStarted) })
+				<-releaseOpen
+				l.Push(`{"type":"conv.state","conv":"` + c.Conv() + `","full":true,"key":"k-sched","session":"s-sched","busy":true}`)
+			}
+			return nil, nil
+		})
+	}
+
+	ah := newAsyncHub(t, d)
+	var remoteID string
+	bgDone := make(chan string, 1)
+	ah.do(func() {
+		x, err := ah.hub.AddHost("srv", "", d.Found("srv"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		remoteID = x.ID
+		ah.hub.SetTrackRunning(true)
+		ah.hub.Start()
+		ah.hub.OpenBackground(BackgroundOpenSpec{Backend: remoteID, Cwd: "/srv", Text: "巡检"}, func(id string, err error) {
+			if err != nil {
+				t.Errorf("OpenBackground: %v", err)
+			}
+			bgDone <- id
+		})
+	})
+
+	awaitSignal(t, openStarted, "OpenBackground conv.open did not start")
+
+	// 新建后台对话尚未返回时核心先推来忙闲：不能另开第二份
+	d.PushActivity(remoteID, map[string]hostlink.Activity{"s-sched": {State: "answering"}})
+	ah.do(func() {
+		if n := len(ah.hub.BackgroundSessions()); n != 0 {
+			t.Fatalf("opened %d duplicate background sessions while new OpenBackground was in flight", n)
+		}
+	})
+
+	close(releaseOpen)
+	var gotID string
+	select {
+	case gotID = <-bgDone:
+	case <-time.After(3 * time.Second):
+		t.Fatal("OpenBackground did not finish")
+	}
+
+	ah.waitFor(t, 3*time.Second, "s-sched in background", func() bool {
+		bgs := ah.hub.BackgroundSessions()
+		return len(bgs) == 1 && bgs[0].ConvID == gotID && bgs[0].Session.ID == "s-sched"
+	})
+	if opens := countOpenCalls(d.Chat(remoteID).Took(), "session", "s-sched"); opens != 0 {
+		t.Fatalf("opened %d duplicate copies for s-sched", opens)
+	}
+}
+
+func awaitSignal(t *testing.T, ch <-chan struct{}, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(3 * time.Second):
+		t.Fatal(msg)
+	}
+}
+
+func assertNoCloseOrReopen(t *testing.T, calls []hubtest.Call, convName, field, val string) {
+	t.Helper()
+	for _, c := range calls {
+		if c.Method == "conv.close" && c.Conv() == convName {
+			t.Fatalf("unexpected conv.close on %s: %v", convName, calls)
+		}
+		if c.Method == "conv.open" && c.Str(field) == val {
+			t.Fatalf("reopened %s=%q instead of moving object: %v", field, val, calls)
+		}
+	}
+}
+
+func countOpenCalls(calls []hubtest.Call, field, val string) int {
+	n := 0
+	for _, c := range calls {
+		if c.Method == "conv.open" && c.Str(field) == val {
+			n++
+		}
+	}
+	return n
 }

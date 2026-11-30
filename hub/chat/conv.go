@@ -113,6 +113,7 @@ func newConversation(client *Client, name string, spec Spec) *Conversation {
 		h = sessionproto.NormalizeHarness(*spec.Choices.Harness)
 	}
 	spec.Harness = h
+	spec.BeforeOpen = nil
 	return &Conversation{client: client, name: name, api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
 }
@@ -405,11 +406,11 @@ func (c *Conversation) Session() string {
 	return c.spec.Session
 }
 
-// Key 是核心给这个对话的 key（State().Key），不复制整份状态。可以在任何 goroutine 里调。
+// Key 是核心给这个对话的 key（还没收到推送时回退到打开时的 spec.Key，conversation_gone 退回新对话时已清空），不复制整份状态。可以在任何 goroutine 里调。
 func (c *Conversation) Key() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.state.Key
+	return cmp.Or(c.state.Key, c.spec.Key)
 }
 
 // State 是此刻的状态（同 Take 给的那份，不取走变化）。可以在任何 goroutine 里调。

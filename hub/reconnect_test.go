@@ -164,9 +164,12 @@ func (d *serveLikeDevices) currentLink() *serveLikeLink {
 
 // asyncHub 使用真实异步 goroutine 运行 h.run，通过串行队列跑 h.post，贴近 mobile.Core 的并发时序。
 type asyncHub struct {
-	hub  *Hub
-	post chan func()
-	done chan struct{}
+	hub     *Hub
+	post    chan func()
+	stepped chan struct{}
+	done    chan struct{}
+	mu      sync.Mutex
+	closed  bool
 }
 
 func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
@@ -176,13 +179,18 @@ func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
 		t.Fatal(err)
 	}
 	a := &asyncHub{
-		post: make(chan func(), 256),
-		done: make(chan struct{}),
+		post:    make(chan func(), 256),
+		stepped: make(chan struct{}, 1),
+		done:    make(chan struct{}),
 	}
 	go func() {
 		defer close(a.done)
 		for fn := range a.post {
 			fn()
+			select {
+			case a.stepped <- struct{}{}:
+			default:
+			}
 		}
 	}()
 	t.Cleanup(func() {
@@ -191,11 +199,18 @@ func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
 				a.hub.closeConn(id)
 			}
 		})
+		a.mu.Lock()
+		a.closed = true
 		close(a.post)
+		a.mu.Unlock()
 		<-a.done
 	})
 	a.hub = New(s, dev, func(fn func()) { go fn() }, func(fn func()) {
-		defer func() { _ = recover() }()
+		a.mu.Lock()
+		defer a.mu.Unlock()
+		if a.closed {
+			return
+		}
 		a.post <- fn
 	})
 	a.hub.SearchDelay = 0
@@ -205,11 +220,36 @@ func newAsyncHub(t *testing.T, dev Devices) *asyncHub {
 
 func (a *asyncHub) do(fn func()) {
 	ch := make(chan struct{})
+	a.mu.Lock()
+	if a.closed {
+		a.mu.Unlock()
+		return
+	}
 	a.post <- func() {
 		defer close(ch)
 		fn()
 	}
+	a.mu.Unlock()
 	<-ch
+}
+
+// waitFor 按主线程每次处理完任务的事件等待 cond 成立，不用轮询休眠。
+func (a *asyncHub) waitFor(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
+	t.Helper()
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	for {
+		var ok bool
+		a.do(func() { ok = cond() })
+		if ok {
+			return
+		}
+		select {
+		case <-a.stepped:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for %s", desc)
+		}
+	}
 }
 
 func waitUntil(t *testing.T, timeout time.Duration, desc string, cond func() bool) {

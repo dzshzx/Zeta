@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -29,11 +30,15 @@ func (h *Hub) SetConnected(id string, on bool) error {
 	c := h.chat
 	here := c != nil && c.Backend == id
 	if here && !on {
+		convID := c.convID
+		key := c.key
 		if c.Conv != nil {
 			st := c.Conv.State()
+			convID = cmp.Or(h.convIDIfTracked(c.Conv), convID)
+			key = cmp.Or(c.Conv.Key(), key)
 			h.handleConvClosed(c.Backend, c.Conv, st.Key, c.Conv.Session(), "host_disconnected")
 		}
-		h.chat = released(c) // 正在打开的那次回来时对话已经换走，打开的随即关掉
+		h.chat = released(c, convID, key) // 正在打开的那次回来时对话已经换走，打开的随即关掉
 	}
 	if !on {
 		h.closeBackgroundForBackend(id, "host_disconnected")
@@ -56,14 +61,14 @@ func (h *Hub) dropLinks(id string) {
 	h.devices.Retain(h.connectedIDs())
 }
 
-// released 是断开设备后聊天窗格里留着的对话：还是那个会话（新对话已经有了会话号的接着它），没有打开着的对话。
-func released(c *Chat) *Chat {
+// released 是断开设备后聊天窗格里留着的对话：还是那个会话（新对话已经有了会话号的接着它，没有会话号的记着 key 和原编号），没有打开着的对话。
+func released(c *Chat, convID, key string) *Chat {
 	s := c.Session
 	if c.Conv != nil && c.Conv.Session() != "" {
 		s.ID = c.Conv.Session()
 	}
 	s.Harness = c.Harness()
-	return &Chat{Backend: c.Backend, Session: s}
+	return &Chat{Backend: c.Backend, Session: s, convID: convID, key: key}
 }
 
 // Working：设备 id 上本客户端开着的对话有在进行的（在回答、等确认、有后台任务），断开前要问一声。

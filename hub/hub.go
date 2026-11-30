@@ -95,15 +95,15 @@ type Hub struct {
 	remotes map[string]*Remote   // 设置里各台的 Claude Code 配置、账号与额度（remote.go）
 	alerted func(Alert)          // 收提醒的（notify.go）
 
-	phoneCfg           chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
-	onConvEvent        func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
-	hasEventHandler    atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
-	trackRunning       bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
-	bg                 map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
-	openedFromActivity map[string]bool               // 已按 conv.activity 接回过的会话 Key
-	metaMu             sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
-	convs              map[*chat.Conversation]*convMeta
-	convSeq            uint64 // 已发出的 ConvID 个数，metaMu 保护
+	phoneCfg        chat.OpenOptions              // 新开对话默认的手机工具与 MCP 配置（events.go）
+	onConvEvent     func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
+	hasEventHandler atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
+	trackRunning    bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
+	bg              map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
+	opening         []*openingConv                // 正在进行 conv.open 的在途请求（open.go）
+	metaMu          sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
+	convs           map[*chat.Conversation]*convMeta
+	convSeq         uint64 // 已发出的 ConvID 个数，metaMu 保护
 
 	// SearchDelay 是关键词停下多久才去搜对话内容（打字时不必每个字都搜一次）；测试里设成 0。
 	SearchDelay time.Duration
@@ -119,7 +119,7 @@ func New(s *settings.Settings, d Devices, run, post func(func())) *Hub {
 		watches: map[string]io.Closer{}, problems: map[string]func() string{}, conns: map[string]*chatConn{}, remotes: map[string]*Remote{},
 		activity: map[string]map[string]hostlink.Activity{}, unread: map[string]bool{}, SearchDelay: searchDelay,
 		bulks: map[string]*bulkLink{}, bulkIdle: bulkIdle,
-		bg: map[string]*BackgroundSession{}, openedFromActivity: map[string]bool{}, convs: map[*chat.Conversation]*convMeta{}}
+		bg: map[string]*BackgroundSession{}, convs: map[*chat.Conversation]*convMeta{}}
 }
 
 func safeWrap(where string, sched func(func())) func(func()) {
@@ -624,10 +624,8 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 			h.devices.Retain(other)
 		}
 		h.Refresh()
-		// 对话也照新的连法重连：开着的那个在新连接上重新打开
-		if c := h.chat; c != nil && c.Backend == x.ID {
-			h.reopen(c)
-		}
+		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
+		h.reopenBackend(x.ID)
 	}
 	return nil
 }
@@ -710,9 +708,7 @@ func (h *Hub) reconcileSyncedHost(id string, old, next sshlink.Host, kept bool) 
 	}
 	h.dropLinks(id)
 	if connChanged && !next.Off {
-		if c := h.chat; c != nil && c.Backend == id {
-			h.reopen(c)
-		}
+		h.reopenBackend(id)
 	}
 }
 

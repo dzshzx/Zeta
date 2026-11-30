@@ -151,7 +151,7 @@ func (h *Hub) SetArchived(list []hostlink.Session, archived bool, failed func(er
 	}
 	for _, s := range list {
 		if archived && h.chat != nil && h.showing(s.Backend, s.ID) {
-			h.CloseChat()
+			h.leaveChat()
 		}
 		h.patch(s, func(x *hostlink.Session) { x.Archived = archived })
 	}
