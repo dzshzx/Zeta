@@ -53,7 +53,7 @@ notice 2 >notif-before.txt
 echo "发消息前：$(summary notif-before.txt)"
 
 # 用任务清单工具（不要权限确认）分三项写，通知上能看到进度条；不用别的工具
-send "Use your task list tools to create 3 tasks, then do them one at a time and mark each completed. Each task: write one short sentence about a lighthouse. Use no other tools. Tag: $MARK" 1
+send "Use your task list tools to create 3 tasks, then do them one at a time and mark each completed. Each task: write one short sentence about a lighthouse. Use no other tools. Tag: $MARK"
 background
 
 seen=0 progress=0 promoted=0 service=0 ended=0 i=0

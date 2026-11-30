@@ -40,7 +40,7 @@ parenthesis, isError yes or no. For health also list the words before the first 
 For the two id calls instead list which of these Chinese labels appear at the start of a line, written in pinyin: luyinji beizhu, \
 luyinji zhaiyao, luyinji zhuanxie (voice recorder note, summary, transcript), biaoti, xinjian, xiugai, zhengwen, zhuanxie \
 (title, created, modified, body, transcript), or the line saying they could not be read, nothing else."
-send "${prompt// /%s}" 1
+send "${prompt// /%s}"
 
 # 等这一轮的 result（最多 200 秒，整个脚本要在 phone-run 的 300 秒内跑完），只取最后那段回答
 out=''
