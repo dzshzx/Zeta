@@ -101,6 +101,7 @@ type Hub struct {
 	trackRunning    bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
 	bg              map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
 	opening         []*openingConv                // 正在进行 conv.open 的在途请求（open.go）
+	forking         []*forkingConv                // 正在进行 conv.fork 的在途请求（fork.go）
 	metaMu          sync.Mutex                    // 保护 convs 映射（后台 Open 成功后可立即写入 unattended）
 	convs           map[*chat.Conversation]*convMeta
 	convSeq         uint64 // 已发出的 ConvID 个数，metaMu 保护

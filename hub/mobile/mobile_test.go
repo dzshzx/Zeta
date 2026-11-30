@@ -95,11 +95,11 @@ func TestProbeAddListOpen(t *testing.T) {
 		t.Errorf("点开没有的设备上的：%q", why)
 	}
 	// 列表里没有的（点通知打开另一台上的）只带设备和会话号去开
-	call[map[string]bool](t, c, "open", map[string]string{"backend": id, "id": "elsewhere"})
+	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "elsewhere"})
 	if st := call[State](t, c, "state", nil); st.Chat == nil || st.Chat.Session != "elsewhere" || st.Chat.Backend != id {
 		t.Fatalf("列表外的会话 %+v", st.Chat)
 	}
-	call[map[string]bool](t, c, "open", map[string]string{"backend": id, "id": "s1"})
+	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "s1"})
 	st = call[State](t, c, "state", nil)
 	if st.Chat == nil || st.Chat.Session != "s1" || st.Chat.Backend != id || st.Chat.Title != "第一个" {
 		t.Fatalf("对话 %+v", st.Chat)

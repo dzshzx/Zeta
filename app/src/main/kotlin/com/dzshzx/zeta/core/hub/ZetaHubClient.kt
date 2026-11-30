@@ -28,6 +28,7 @@ import com.dzshzx.zeta.i18n.Strings
 import java.io.BufferedReader
 import java.io.File
 import java.net.InetAddress
+import java.util.PriorityQueue
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -52,7 +53,7 @@ import kotlinx.serialization.json.put
  * 协议对齐 `hub/androidbridge`：
  * - 第一次调用时拉起子进程：在 [helloTimeoutMs] 内等待首行 `hello`（记录 PID），随后发送最新 [initConfig] 完成 `init`。
  * - 反向回调接通 `public_key`、`sign`、`resolve`、`list_keys`、`imported_key`（绝不把私钥或口令写进日志）。
- * - 收到 `changed` 推送后在独立单线程自动拉取 `state.delta`（落后或 `full == true` 切全量），跟踪最新 [stateSeq]。
+ * - 收到 `changed` / `event` 推送与显式快照请求后在独立单线程（`zeta-hub-push`）按统一 `seq` 顺序拉取状态与派发事件，跟踪最新 [stateSeq]。
  * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾）。
  * - 就绪过的子进程意外退出：记录落盘后结束应用进程（[exitApp]），由系统把应用重新拉起。起来不到 [stableUptimeMs] 就退出的另记一次连续启动失败；连续启动失败达到
  *   [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），交给
@@ -100,17 +101,20 @@ class ZetaHubClient(
     private val closed = AtomicBoolean(false)
     private val shutdownLatch = CountDownLatch(1)
     private val ids = AtomicLong(0L)
-    private val syncedSeq = AtomicLong(0L)
-    private val latestChangedSeq = AtomicLong(0L)
-    private val deltaScheduled = AtomicBoolean(false)
 
     /**
-     * 增量线程发出去的拉取次数和已经派发完的次数（拉不到的也算完）。中枢答增量和发事件不在同一个 goroutine 上写管道，事件那行可能先到、
-     * 带的却是之后的状态；事件交出去之前先等读到它那一刻已经发出的拉取都派发完（[awaitDeltaPulls]），收的一方看到的先后才和中枢一致。
+     * 所有 `changed` 增量拉取、`state.snapshot` 与 `event` 派发共用同一把锁和一条串行通道（[pushExecutor]）， 按中枢统一 `seq`
+     * 推进状态并放行事件；[syncedSeq] 只在快照或增量成功落地时往前推，绝不因 `event` 改动。
      */
-    private val deltaPullsStarted = AtomicLong(0L)
-    private val deltaPullsDone = AtomicLong(0L)
-    private val deltaPullLock = Object()
+    private val pushLock = Any()
+    private var syncedSeq: Long = 0L
+    private var latestChangedSeq: Long = 0L
+    private var snapshotRequested: Boolean = false
+    private var deltaStalled: Boolean = false
+    private var pushScheduled: Boolean = false
+    private var eventArrivalSeq: Long = 0L
+    private val pendingEvents =
+        PriorityQueue<QueuedEvent>(compareBy({ eventSortSeq(it.event.seq) }, { it.arrival }))
 
     /** 就绪过的子进程很快又退出时的原因；有了以后不再起子进程（见类注释）。 */
     @Volatile private var failure: String? = null
@@ -122,16 +126,13 @@ class ZetaHubClient(
     private val callbackPool: ExecutorService = Executors.newCachedThreadPool { r ->
         Thread(r, "zeta-hub-cb").apply { isDaemon = true }
     }
-    private val deltaExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "zeta-hub-delta").apply { isDaemon = true }
-    }
-    private val eventExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "zeta-hub-event").apply { isDaemon = true }
+    private val pushExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-push").apply { isDaemon = true }
     }
 
     /** 当前已同步到的最新状态序号。 */
     val stateSeq: Long
-        get() = syncedSeq.get()
+        get() = synchronized(pushLock) { syncedSeq }
 
     /** 当前是否有存活子进程。 */
     val isRunning: Boolean
@@ -167,16 +168,30 @@ class ZetaHubClient(
     /** 显式启动子进程并完成 `hello` + `init` 握手，返回子进程 PID。 */
     fun start(): Long = ensureRunning().pid
 
-    /** 调用 `hub/mobile` 方法（经 `zeta-hub` `method:"call"`）。 */
+    /**
+     * 调用 `hub/mobile` 方法（经 `zeta-hub` `method:"call"`）。 若传入
+     * [onResult]，会在读循环收到成功应答时、继续读取后续推送行之前同步回调（不可阻塞等待中枢）。
+     */
     fun call(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
         timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS,
+        onResult: ((JsonElement) -> Unit)? = null,
     ): JsonElement {
         val active = ensureRunning()
         val id = ids.incrementAndGet()
-        val reply = active.request(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs)
+        val reply =
+            active.request(id, ZetaHubProtocol.encodeCall(id, method, params), timeoutMs, onResult)
         return extractCallResult(reply)
+    }
+
+    /** 请求在统一推送线程拉取一次整份快照，并与 `changed` / `event` 按序号串行。 */
+    fun requestSnapshot() {
+        synchronized(pushLock) {
+            snapshotRequested = true
+            deltaStalled = false
+        }
+        schedulePushDrain()
     }
 
     /** 拉取全量状态快照，并更新内部跟踪的 [stateSeq]。 */
@@ -382,8 +397,7 @@ class ZetaHubClient(
         val existing = synchronized(stateLock) { child.also { child = null } }
         existing?.stopGracefully()
         callbackPool.shutdownNow()
-        deltaExecutor.shutdownNow()
-        eventExecutor.shutdownNow()
+        pushExecutor.shutdownNow()
     }
 
     private fun currentChild(): Child? = child?.takeIf { it.alive && it.ready }
@@ -425,6 +439,9 @@ class ZetaHubClient(
         exitLog.started(startedPid)
         observers.forEach { runCatching { it.onStarted(startedPid) } }
         watchStable(created)
+        if (synchronized(pushLock) { hasPendingPushWorkLocked() }) {
+            schedulePushDrain()
+        }
         return created
     }
 
@@ -468,8 +485,10 @@ class ZetaHubClient(
         val result = extractCallResult(reply).jsonObject
         val seq = result.long("seq") ?: 0L
         if (seq > 0L) {
-            syncedSeq.set(seq)
-            latestChangedSeq.set(seq)
+            synchronized(pushLock) {
+                syncedSeq = maxOf(syncedSeq, seq)
+                latestChangedSeq = maxOf(latestChangedSeq, seq)
+            }
         }
     }
 
@@ -483,8 +502,12 @@ class ZetaHubClient(
             )
         val snapshot = extractCallResult(reply).jsonObject
         val seq = snapshot.long("seq") ?: 0L
-        syncedSeq.set(seq)
-        latestChangedSeq.set(seq)
+        if (seq > 0L) {
+            synchronized(pushLock) {
+                syncedSeq = maxOf(syncedSeq, seq)
+                latestChangedSeq = maxOf(latestChangedSeq, seq)
+            }
+        }
         return snapshot
     }
 
@@ -545,53 +568,131 @@ class ZetaHubClient(
         }
 
     private fun onChangedPushed(seq: Long) {
-        latestChangedSeq.accumulateAndGet(seq, ::maxOf)
-        scheduleDeltaSync()
+        synchronized(pushLock) {
+            latestChangedSeq = maxOf(latestChangedSeq, seq)
+            deltaStalled = false
+        }
+        schedulePushDrain()
     }
 
-    private fun scheduleDeltaSync() {
-        if (closed.get() || !deltaScheduled.compareAndSet(false, true)) return
-        runCatching { deltaExecutor.execute(::drainDeltaSync) }
-            .onFailure { deltaScheduled.set(false) }
+    private fun onEventPushed(event: HubEvent) {
+        synchronized(pushLock) {
+            pendingEvents.add(QueuedEvent(event, ++eventArrivalSeq))
+        }
+        schedulePushDrain()
+    }
+
+    private fun eventSortSeq(seq: Long): Long = if (seq > 0L) seq else Long.MAX_VALUE
+
+    private fun hasPendingPushWorkLocked(): Boolean {
+        if (snapshotRequested) return true
+        if (!deltaStalled && latestChangedSeq > syncedSeq) return true
+        return pendingEvents.isNotEmpty()
+    }
+
+    private fun schedulePushDrain() {
+        if (closed.get()) return
+        synchronized(pushLock) {
+            if (pushScheduled) return
+            pushScheduled = true
+        }
+        runCatching { pushExecutor.execute(::runPushDrain) }
+            .onFailure { synchronized(pushLock) { pushScheduled = false } }
+    }
+
+    private fun runPushDrain() {
+        try {
+            drainPush()
+        } finally {
+            val reschedule =
+                synchronized(pushLock) {
+                    pushScheduled = false
+                    !closed.get() && currentChild() != null && hasPendingPushWorkLocked()
+                }
+            if (reschedule) schedulePushDrain()
+        }
     }
 
     /**
-     * 拉增量直到对齐最新的 changed。拉不到（出错、答的格式不对、序号没往前走）时这一轮到此为止，等下一次 changed 再拉，不立刻重排：中枢那边一直答不对时重排会一圈圈空转。
+     * 单线程按统一 `seq` 串行消化推送与快照请求：先处理显式快照，再放行不高于已同步序号的事件， 再追平 `changed`
+     * 对应的增量，最后逐条放行其余事件并在每条前复查是否有新快照或增量到来。
      */
-    private fun drainDeltaSync() {
-        var stalled = false
-        try {
-            while (!closed.get() && latestChangedSeq.get() > syncedSeq.get()) {
-                val active = currentChild() ?: return
-                val since = syncedSeq.get()
-                deltaPullsStarted.incrementAndGet()
-                try {
-                    val delta = fetchDelta(active, since)
-                    if (delta == null) {
-                        stalled = true
-                        return
-                    }
-                    advanceSyncedSeq(delta.seq)
-                    dispatchDelta(delta)
-                    if (delta.seq <= since) {
-                        stalled = true
-                        return
-                    }
-                } finally {
-                    markDeltaPullDone()
-                }
-            }
-        } finally {
-            deltaScheduled.set(false)
-            if (
-                !stalled &&
-                    !closed.get() &&
-                    latestChangedSeq.get() > syncedSeq.get() &&
-                    currentChild() != null
-            ) {
-                scheduleDeltaSync()
-            }
+    private fun drainPush() {
+        while (!closed.get()) {
+            val active = currentChild() ?: return
+            if (tryPullSnapshot(active)) continue
+            if (dispatchReadyEvents()) continue
+            if (tryPullDelta(active)) continue
+            if (dispatchNextQueuedEvent()) continue
+            return
         }
+    }
+
+    private fun tryPullSnapshot(active: Child): Boolean {
+        val needed =
+            synchronized(pushLock) {
+                if (!snapshotRequested) return false
+                snapshotRequested = false
+                deltaStalled = false
+                true
+            }
+        if (!needed) return false
+        val snap =
+            runCatching { fetchSnapshot(active) }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "拉取 zeta-hub 整份状态没成：${err.message ?: err.javaClass.simpleName}",
+                    )
+                    synchronized(pushLock) { deltaStalled = true }
+                }
+                .getOrNull() ?: return true
+        val seq = snap.long("seq") ?: 0L
+        dispatchDelta(HubDelta(seq = seq, baseSeq = seq, full = true, state = snap, raw = snap))
+        return true
+    }
+
+    private fun dispatchReadyEvents(): Boolean {
+        val queued =
+            synchronized(pushLock) {
+                if (snapshotRequested) return false
+                val head = pendingEvents.peek() ?: return false
+                if (head.event.seq !in 1L..syncedSeq) return false
+                pendingEvents.poll()
+            } ?: return false
+        deliverEvent(queued.event)
+        return true
+    }
+
+    private fun tryPullDelta(active: Child): Boolean {
+        val since =
+            synchronized(pushLock) {
+                if (deltaStalled || latestChangedSeq <= syncedSeq) return false
+                syncedSeq
+            }
+        val delta = fetchDelta(active, since)
+        if (delta == null) {
+            synchronized(pushLock) { deltaStalled = true }
+            return true
+        }
+        advanceSyncedSeq(delta.seq)
+        dispatchDelta(delta)
+        if (delta.seq <= since) {
+            synchronized(pushLock) { deltaStalled = true }
+        }
+        return true
+    }
+
+    private fun dispatchNextQueuedEvent(): Boolean {
+        val queued =
+            synchronized(pushLock) {
+                if (snapshotRequested || (!deltaStalled && latestChangedSeq > syncedSeq)) {
+                    return false
+                }
+                pendingEvents.poll()
+            } ?: return false
+        deliverEvent(queued.event)
+        return true
     }
 
     /** 拉一次 [since] 以来的增量；拉不成或答的格式不对时记一条诊断日志，改取一次整份快照；快照也拿不到时是 null。 */
@@ -638,38 +739,19 @@ class ZetaHubClient(
         return delta.copy(seq = seq, state = snapshot)
     }
 
-    private fun markDeltaPullDone() {
-        synchronized(deltaPullLock) {
-            deltaPullsDone.incrementAndGet()
-            deltaPullLock.notifyAll()
-        }
-    }
-
-    /** 等到第 [pulls] 次拉取派发完。一次拉取最多是一次增量加一次整份快照，各有调用超时，这里等两份超时多一点就不再等；关闭或线程被打断时也直接返回。 */
-    private fun awaitDeltaPulls(pulls: Long) {
-        val deadline =
-            System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(DEFAULT_CALL_TIMEOUT_MS * 2 + 1_000L)
-        synchronized(deltaPullLock) {
-            while (deltaPullsDone.get() < pulls && !closed.get()) {
-                val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
-                if (left <= 0L) return
-                try {
-                    deltaPullLock.wait(left)
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return
-                }
-            }
-        }
-    }
-
     private fun dispatchDelta(delta: HubDelta) {
         runCatching { onStateDelta?.invoke(delta) }
         deltaListeners.forEach { runCatching { it(delta) } }
     }
 
+    private fun deliverEvent(event: HubEvent) {
+        runCatching { onEvent?.invoke(event) }
+        eventListeners.forEach { runCatching { it(event) } }
+    }
+
     private fun advanceSyncedSeq(seq: Long) {
-        if (seq > 0L) syncedSeq.accumulateAndGet(seq, ::maxOf)
+        if (seq <= 0L) return
+        synchronized(pushLock) { syncedSeq = maxOf(syncedSeq, seq) }
     }
 
     private fun extractCallResult(reply: JsonObject): JsonElement {
@@ -683,7 +765,7 @@ class ZetaHubClient(
             ProcessBuilder(binary.path).redirectErrorStream(false).start()
         private val input = process.outputStream.buffered()
         private val output = process.inputStream.bufferedReader()
-        private val pending = ConcurrentHashMap<Long, CompletableFuture<JsonObject>>()
+        private val pending = ConcurrentHashMap<Long, PendingRequest>()
         private val dead = AtomicBoolean(false)
         private val spawnedAt = System.nanoTime()
 
@@ -762,12 +844,18 @@ class ZetaHubClient(
                     .isSuccess
             }
 
-        fun request(id: Long, message: JsonObject, timeoutMs: Long): JsonObject {
+        fun request(
+            id: Long,
+            message: JsonObject,
+            timeoutMs: Long,
+            onResult: ((JsonElement) -> Unit)? = null,
+        ): JsonObject {
             val future = CompletableFuture<JsonObject>()
-            pending[id] = future
+            pending[id] = PendingRequest(future, onResult)
             if (!alive) {
                 pending
                     .remove(id)
+                    ?.future
                     ?.completeExceptionally(HubException(reason.ifEmpty { "zeta-hub exited" }))
             } else if (!send(message)) {
                 markLost()
@@ -809,7 +897,8 @@ class ZetaHubClient(
             when (message.str("type")) {
                 "reply" -> {
                     val id = message.long("id") ?: return
-                    pending.remove(id)?.complete(message)
+                    val pendingReq = pending.remove(id) ?: return
+                    deliverReply(pendingReq, message)
                 }
                 "changed" -> {
                     val seq = message.long("seq") ?: return
@@ -819,8 +908,8 @@ class ZetaHubClient(
                     val eventObj =
                         message["event"] as? JsonObject
                             ?: throw HubFormatException("event", "an object")
-                    val event = ZetaHubProtocol.decodeEvent(eventObj)
-                    dispatchEvent(event, deltaPullsStarted.get())
+                    val seq = message.long("seq") ?: 0L
+                    onEventPushed(ZetaHubProtocol.decodeEvent(eventObj, seq))
                 }
                 "key_matched" -> {
                     val hostId = message.str("host_id")
@@ -833,15 +922,19 @@ class ZetaHubClient(
             }
         }
 
-        /** 交出事件；先等读到它时已经发出的 [pulls] 次增量拉取派发完（见 [deltaPullsStarted]）。 */
-        private fun dispatchEvent(event: HubEvent, pulls: Long) {
-            runCatching {
-                eventExecutor.execute {
-                    awaitDeltaPulls(pulls)
-                    runCatching { onEvent?.invoke(event) }
-                    eventListeners.forEach { runCatching { it(event) } }
+        private fun deliverReply(req: PendingRequest, message: JsonObject) {
+            val callback = req.onResult
+            if (callback != null && message.str("error").isNullOrEmpty()) {
+                val callbackError = runCatching {
+                    callback(message["result"] ?: JsonNull)
+                }
+                    .exceptionOrNull()
+                if (callbackError != null) {
+                    req.future.completeExceptionally(callbackError)
+                    return
                 }
             }
+            req.future.complete(message)
         }
 
         private fun submitCallback(task: () -> Unit) {
@@ -979,10 +1072,17 @@ class ZetaHubClient(
 
         private fun failAllPending(why: String) {
             val exception = HubException(why)
-            pending.values.forEach { it.completeExceptionally(exception) }
+            pending.values.forEach { it.future.completeExceptionally(exception) }
             pending.clear()
         }
     }
+
+    private class QueuedEvent(val event: HubEvent, val arrival: Long)
+
+    private class PendingRequest(
+        val future: CompletableFuture<JsonObject>,
+        val onResult: ((JsonElement) -> Unit)? = null,
+    )
 
     private class CallbackAnswer(
         val data: ByteArray? = null,

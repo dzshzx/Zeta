@@ -198,7 +198,7 @@ func (c *Core) chatState(locale string) *Chat {
 		c.shown = nil
 		return nil
 	}
-	out := &Chat{Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
+	out := &Chat{ConvID: h.ChatConvID(), Backend: ch.Backend, Session: ch.Session.ID, Harness: ch.Harness(),
 		Title: hub.SessionLabel(ch.Session, locale), Device: h.Name(ch.Backend),
 		Cwd: ch.Session.Cwd, Off: h.Off(ch.Backend), Opening: ch.Opening, Problem: cmp.Or(locales.ErrorText(ch.Problem), ch.CwdProblem),
 		LinkProblem: h.ChatLinkProblem(), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Failed: c.problem}
@@ -230,7 +230,6 @@ func (c *Core) chatState(locale string) *Chat {
 		out.Title = locales.ChatNewTitle()
 	}
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
-	out.ConvID = h.ConvID(ch.Backend, ch.Conv)
 	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, ch.Conv.Busy(), s.Blocked, s.Earlier
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel

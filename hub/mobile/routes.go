@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/hub"
@@ -23,6 +24,11 @@ type (
 	// OKReply 是只报告成功与否的方法应答。
 	OKReply struct {
 		OK bool `json:"ok"`
+	}
+	// OpenReply 是 open、new、fork 的应答：立即带回预分配或已有的 conv_id，不阻塞等待远端 conv.open/conv.fork 完成。
+	OpenReply struct {
+		OK     bool   `json:"ok"`
+		ConvID string `json:"conv_id,omitempty"`
 	}
 	// TextReply 是返回单段文本的方法应答（如 license、math.source）。
 	TextReply struct {
@@ -130,40 +136,142 @@ func decode[P any](raw json.RawMessage) (P, error) {
 // none 是没有参数的方法的参数。
 type none struct{}
 
-// dispatch 按方法表跑 method。
-func (c *Core) dispatch(method string, raw json.RawMessage) (any, error) {
+// dispatchWith 按方法表跑 method，并在完成时把 (result, err) 交给 deliver。
+// 对 onLoop/reading 及已就绪的 inChat 方法，deliver 在核心 goroutine 上当场调用，严格早于本批结束的 changed 通知和后续推送。
+func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any, error)) {
 	r, found := routes[method]
 	if !found {
-		return nil, fmt.Errorf("%w: %s", errUnknown, method)
+		deliver(nil, fmt.Errorf("%w: %s", errUnknown, method))
+		return
 	}
 	if r.blocking != nil {
-		return r.blocking(c, raw)
+		res, err := r.blocking(c, raw)
+		deliver(res, err)
+		return
 	}
-	var result any
-	run := func() (any, error) { return r.loop(c, raw) }
 	if r.chat != nil {
 		do, err := r.chat(raw)
 		if err != nil || do == nil {
-			return ok, err
+			deliver(ok, err)
+			return
 		}
-		result = ok // 核心已关、没跑成时也答 ok
-		run = func() (any, error) { return c.runChat(do) }
+		c.runChatRoute(do, deliver)
+		return
 	}
-	var err error
-	if p := c.wait(func() { result, err = run() }, r.quiet); p != nil {
-		return nil, fmt.Errorf("internal panic: %v", p)
+	ran := false
+	if p := c.wait(func() {
+		ran = true
+		res, err := r.loop(c, raw)
+		deliver(res, err)
+	}, r.quiet); p != nil {
+		deliver(nil, fmt.Errorf("internal panic: %v", p))
+		return
 	}
-	return result, err
+	if !ran {
+		deliver(nil, nil)
+	}
 }
 
-// runChat 在后台对聊天页里的对话做 do（核心 goroutine 上调）。
-func (c *Core) runChat(do convDo) (any, error) {
-	if c.hub.Chat() == nil || c.hub.Chat().Conv == nil {
-		return nil, locales.Err(locales.MobileChatNotOpen)
+type chatReadyResult struct {
+	conv *chat.Conversation
+	err  error
+}
+
+// awaitChatReady 在核心 goroutine 上等待当前聊天窗格对话就绪（正在打开或分支时在调用方线程上等至 OpenTimeout）。
+// 若当场就绪（或已出错），onSync 在核心 goroutine 上同步调用；handled 为真表示已由 onSync 交付结果。
+func (c *Core) awaitChatReady(
+	quiet bool,
+	onLoopReady func(conv *chat.Conversation) error,
+	onSync func(conv *chat.Conversation, err error),
+	closedErr error,
+) (*chat.Conversation, error, bool) {
+	ch := make(chan chatReadyResult, 1)
+	started := false
+	syncDone := false
+	var timedOut atomic.Bool
+	panicked := c.wait(func() {
+		started = true
+		c.hub.WaitChatReady(func(conv *chat.Conversation, err error) {
+			if timedOut.Load() {
+				return
+			}
+			if err == nil && conv != nil && onLoopReady != nil {
+				err = onLoopReady(conv)
+			}
+			select {
+			case ch <- chatReadyResult{conv: conv, err: err}:
+			default:
+			}
+		})
+		if onSync != nil {
+			select {
+			case r := <-ch:
+				syncDone = true
+				onSync(r.conv, r.err)
+			default:
+			}
+		}
+	}, quiet)
+	if panicked != nil {
+		return nil, fmt.Errorf("internal panic: %v", panicked), false
 	}
-	c.problem = ""
-	c.hub.RunChat(do, func(err error) { c.problem = locales.ErrorText(err) })
-	return ok, nil
+	if !started {
+		return nil, closedErr, false
+	}
+	if syncDone {
+		return nil, nil, true
+	}
+	timer := time.NewTimer(chat.OpenTimeout)
+	defer timer.Stop()
+	select {
+	case r := <-ch:
+		return r.conv, r.err, false
+	case <-c.loopDone:
+		select {
+		case r := <-ch:
+			return r.conv, r.err, false
+		default:
+			return nil, closedErr, false
+		}
+	case <-timer.C:
+		timedOut.Store(true)
+		select {
+		case r := <-ch:
+			return r.conv, r.err, false
+		default:
+			return nil, locales.Err(locales.MobileChatNotOpen), false
+		}
+	}
+}
+
+func (c *Core) runChatRoute(do convDo, deliver func(any, error)) {
+	_, err, handled := c.awaitChatReady(
+		false,
+		func(conv *chat.Conversation) error {
+			if cur := c.hub.Chat(); cur != nil && cur.Conv == conv {
+				c.problem = ""
+				c.hub.RunChat(do, func(err error) { c.problem = locales.ErrorText(err) })
+				return nil
+			}
+			return locales.Err(locales.MobileChatNotOpen)
+		},
+		func(_ *chat.Conversation, err error) {
+			if err != nil {
+				deliver(nil, err)
+			} else {
+				deliver(ok, nil)
+			}
+		},
+		nil,
+	)
+	if handled {
+		return
+	}
+	if err != nil {
+		deliver(nil, err)
+		return
+	}
+	deliver(ok, nil)
 }
 
 // 转给一台设备核心的方法（docs/core.md 的 config.*、diag.*、system.*、storage.*、images.* 及只读的 sessions.image、sessions.export、conv.image）：

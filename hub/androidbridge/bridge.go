@@ -170,6 +170,7 @@ type (
 	}
 	eventMsg struct {
 		Type  string       `json:"type"`
+		Seq   uint64       `json:"seq"`
 		Event mobile.Event `json:"event"`
 	}
 	keyMatchedMsg struct {
@@ -331,7 +332,7 @@ func (s *server) handleInit(r request) {
 			}
 		},
 		Event: func(ev mobile.Event) {
-			_ = s.send(eventMsg{Type: "event", Event: ev})
+			_ = s.send(eventMsg{Type: "event", Seq: ev.Seq, Event: ev})
 		},
 	})
 	if err != nil {
@@ -385,13 +386,14 @@ func (s *server) handleCall(r request) {
 		s.sendReply(r.ID, nil, errors.New("missing call method"))
 		return
 	}
-	out := c.Call(method, r.Params)
-	var errReply mobile.ErrorReply
-	if json.Unmarshal(out, &errReply) == nil && errReply.Error != "" {
-		s.sendReply(r.ID, nil, errors.New(errReply.Error))
-		return
-	}
-	s.sendReply(r.ID, json.RawMessage(out), nil)
+	c.CallWith(method, r.Params, func(out []byte) {
+		var errReply mobile.ErrorReply
+		if json.Unmarshal(out, &errReply) == nil && errReply.Error != "" {
+			s.sendReply(r.ID, nil, errors.New(errReply.Error))
+			return
+		}
+		s.sendReply(r.ID, json.RawMessage(out), nil)
+	})
 }
 
 func (s *server) handleDropAll(r request) {

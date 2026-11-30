@@ -198,7 +198,7 @@ func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
 	}
 
 	// 只传 {backend, id} 打开不在 Sessions() 里的旧会话，c.session 仍能查出 Harness="agy"
-	call[map[string]bool](t, c, "open", map[string]string{"backend": id, "id": "old-agy"})
+	call[OpenReply](t, c, "open", map[string]string{"backend": id, "id": "old-agy"})
 	st = call[State](t, c, "state", nil)
 	if st.Chat == nil || st.Chat.Session != "old-agy" || st.Chat.Harness != "agy" {
 		t.Fatalf("opened chat = %+v", st.Chat)

@@ -46,25 +46,39 @@ func (c *Conversation) Regenerate(ctx context.Context, target string, restoreCod
 	})
 }
 
+// ForkSpec 是 ForkWith 的参数（类比 Open 的 Spec），用于在 conv.fork 应答返回前绑定新建对话的标识。
+type ForkSpec struct {
+	Last       string
+	BeforeFork func(*Conversation)
+}
+
 // Fork 从条目 last 所在那一轮之后分支：返回新的对话，由这个客户端拿着（核心推来它的整份状态和条目），原对话不动。
 // 新对话还没有会话号，发出第一条消息时才有；在那之前断线重连按核心给的 key 重新打开。
 func (c *Conversation) Fork(ctx context.Context, last string) (*Conversation, error) {
+	return c.ForkWith(ctx, ForkSpec{Last: last})
+}
+
+// ForkWith 同 Fork，可在发出 conv.fork 之前经 BeforeFork 完成编号与元数据绑定。
+func (c *Conversation) ForkWith(ctx context.Context, spec ForkSpec) (*Conversation, error) {
 	cl := c.client
 	c.mu.Lock()
-	spec := Spec{Cwd: c.state.Cwd, Harness: c.state.Harness, Options: c.spec.Options}
-	if spec.Cwd == "" {
-		spec.Cwd = c.spec.Cwd
+	openSpec := Spec{Cwd: c.state.Cwd, Harness: c.state.Harness, Options: c.spec.Options}
+	if openSpec.Cwd == "" {
+		openSpec.Cwd = c.spec.Cwd
 	}
 	c.mu.Unlock()
 	cl.mu.Lock()
 	cl.seq++
-	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), spec)
+	fork := newConversation(cl, "w"+strconv.Itoa(cl.seq), openSpec)
 	fork.forked = true
 	// 先登记再发：核心在应答之前就推来新对话的整份状态
 	cl.convs[fork.name] = fork
 	cl.mu.Unlock()
+	if spec.BeforeFork != nil {
+		spec.BeforeFork(fork)
+	}
 	// 不带 options：核心沿用这个客户端给原对话的，和 spec.Options 一样
-	if err := c.do(func(v coreapi.Conv) error { return v.Fork(ctx, coreapi.ForkSpec{As: fork.name, Last: last}) }); err != nil {
+	if err := c.do(func(v coreapi.Conv) error { return v.Fork(ctx, coreapi.ForkSpec{As: fork.name, Last: spec.Last}) }); err != nil {
 		cl.forget(fork)
 		return nil, err
 	}

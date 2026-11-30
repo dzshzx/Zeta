@@ -42,7 +42,7 @@ func TestChatItemsAndAnswer(t *testing.T) {
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
 	st := call[State](t, c, "state", nil)
 	if st.Chat == nil || st.Chat.Opening || !st.Chat.Connected || len(st.Chat.Items) != 1 || !st.Chat.Items[0].Full {
@@ -118,7 +118,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
 
 	l := d.Chat(id)
@@ -134,7 +134,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 
 	// 1) 切到一个正在打开中的新对话（Conv==nil）：必须发 Full:true 空条目，apply 后清空旧条目
 	blockOpen = true
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	st = call[State](t, c, "state", nil)
 	if st.Chat == nil || !st.Chat.Opening || st.Chat.Off {
 		t.Fatalf("打开中状态异常：%+v", st.Chat)
@@ -150,7 +150,7 @@ func TestChatSwitchClearsItemsAndReportsOff(t *testing.T) {
 
 	// 2) 设备断开（Off=true）后再打开新对话：Chat.Off 为真，且同样清空条目
 	call[map[string]bool](t, c, "connect", map[string]any{"id": id, "on": false})
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	st = call[State](t, c, "state", nil)
 	if st.Chat == nil || !st.Chat.Off || st.Chat.Opening {
 		t.Fatalf("离线设备状态异常：%+v", st.Chat)

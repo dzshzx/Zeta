@@ -32,7 +32,7 @@ func openChat(t *testing.T, answer func(hubtest.Call) (json.RawMessage, error)) 
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
 	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && ch.Conv != nil && !ch.Opening })
 	for !call[State](t, c, "state", nil).Chat.Connected {
 		<-changed
@@ -131,7 +131,7 @@ func TestFork(t *testing.T) {
 	c, _, l, changed := openChat(t, nil)
 	var before any
 	c.Do(func() { before = c.hub.Chat().Conv })
-	call[map[string]bool](t, c, "fork", map[string]string{"last": "a1"})
+	call[OpenReply](t, c, "fork", map[string]string{"last": "a1"})
 	if x := tookCall(t, c, changed, l, "conv.fork"); x.Str("last") != "a1" {
 		t.Fatalf("分支 %s", x.JSON())
 	}

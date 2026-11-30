@@ -321,23 +321,43 @@ func (c *Core) await(start func(done func(error))) (any, error) {
 // Call 调一个方法：params 是参数的 JSON（没有参数时可以是空），结果是结果的 JSON；出错时结果是 {"error":"原因"}。
 // 方法见 docs/ios.md「核心桥」。可以在任意线程上调；probe 会阻塞到探测完（最多约 45 秒），别的很快返回。
 func (c *Core) Call(method string, params []byte) (out []byte) {
+	c.CallWith(method, params, func(b []byte) { out = b })
+	return out
+}
+
+// CallWith 同 Call，只是通过 deliver 交付应答：对于在核心 goroutine 上完成的方法，deliver 在核心 goroutine 本次任务返回前调用，
+// 从而在写出通道应答时严格早于本批结束的 changed 通知和后续推送。
+func (c *Core) CallWith(method string, params []byte, deliver func([]byte)) {
+	var once sync.Once
+	finish := func(out []byte) {
+		once.Do(func() { deliver(out) })
+	}
 	defer func() {
 		if r := recover(); r != nil {
 			sshlink.LogPanic("mobile.Call:"+method, r)
-			out, _ = json.Marshal(ErrorReply{Error: fmt.Sprintf("internal panic: %v", r)})
+			finish(marshalReply(nil, fmt.Errorf("internal panic: %v", r)))
 		}
 	}()
 	if len(params) == 0 {
 		params = []byte("{}")
 	}
-	result, err := c.call(method, params)
+	if !json.Valid(params) {
+		finish(marshalReply(nil, errors.New("params are not JSON")))
+		return
+	}
+	c.dispatchWith(method, params, func(result any, err error) {
+		finish(marshalReply(result, err))
+	})
+}
+
+func marshalReply(result any, err error) []byte {
 	if err != nil {
-		out, _ = json.Marshal(ErrorReply{Error: locales.ErrorText(err)})
+		out, _ := json.Marshal(ErrorReply{Error: locales.ErrorText(err)})
 		return out
 	}
-	out, err = json.Marshal(result)
-	if err != nil {
-		out, _ = json.Marshal(ErrorReply{Error: err.Error()})
+	out, merr := json.Marshal(result)
+	if merr != nil {
+		out, _ = json.Marshal(ErrorReply{Error: merr.Error()})
 	}
 	return out
 }
@@ -349,13 +369,6 @@ var errUnknown = errors.New("unknown method")
 
 // errNoKeyMgmt 是没经 Start 起（测试里 New 建的）、没有 Zeta 密钥时 key、key.load、key.import、key.delete 答的。
 var errNoKeyMgmt = errors.New("key management not available in this mode")
-
-func (c *Core) call(method string, raw []byte) (any, error) {
-	if !json.Valid(raw) {
-		return nil, errors.New("params are not JSON")
-	}
-	return c.dispatch(method, raw)
-}
 
 // 聊天页和设备的方法（见 docs/ios.md「核心桥」）。别的领域在各自的文件里登记。
 type (
@@ -443,18 +456,25 @@ func init() {
 			}
 		}
 		c.hub.OpenSession(s)
-		return ok, nil
+		return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
 	})
 	// 先换设备再开一次：换设备时不能先在默认目录开一个，否则设备上多起一个 Claude Code 进程
 	onLoop("new", func(c *Core, p openParams) (any, error) {
 		if p.Key != "" && p.Backend != "" {
+			if _, known := c.hub.Host(p.Backend); !known {
+				return OpenReply{OK: true}, nil
+			}
 			c.hub.ReopenChat(p.Backend, p.Key, p.Cwd, p.Harness)
-			return ok, nil
+			return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
 		}
-		if p.Backend == "" || c.hub.UseBackend(p.Backend) {
-			c.hub.NewChatIn(p.Cwd)
+		if p.Backend != "" && !c.hub.UseBackend(p.Backend) {
+			return OpenReply{OK: true}, nil
 		}
-		return ok, nil
+		if _, known := c.hub.Host(c.hub.Backend()); !known {
+			return OpenReply{OK: true}, nil
+		}
+		c.hub.NewChatIn(p.Cwd)
+		return OpenReply{OK: true, ConvID: c.hub.ChatConvID()}, nil
 	})
 	onLoop("close", func(c *Core, _ none) (any, error) {
 		c.hub.CloseChat()

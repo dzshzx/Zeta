@@ -124,8 +124,13 @@ func init() {
 	})
 	onLoop("fork", func(c *Core, p forkParams) (any, error) {
 		c.problem = ""
+		before := c.hub.Chat()
 		c.hub.Fork(p.Last, func(err error) { c.problem = locales.ErrorText(err) })
-		return ok, nil
+		convID := ""
+		if cur := c.hub.Chat(); cur != nil && cur != before {
+			convID = c.hub.ChatConvID()
+		}
+		return OpenReply{OK: true, ConvID: convID}, nil
 	})
 	onLoop("handover", func(c *Core, _ none) (any, error) {
 		c.hub.HandOver()
@@ -210,14 +215,12 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 	return Picture{Data: base64.StdEncoding.EncodeToString(data)}, nil
 }
 
-// chatConv 是聊天页里打开成的对话（在调用方线程上取）。
+// chatConv 是聊天页里打开成的对话（正在打开或分支时等待其完成，在调用方线程上取）。
 func (c *Core) chatConv() (*chat.Conversation, error) {
-	var conv *chat.Conversation
-	c.Do(func() {
-		if ch := c.hub.Chat(); ch != nil {
-			conv = ch.Conv
-		}
-	})
+	conv, err, _ := c.awaitChatReady(true, nil, nil, errClosed)
+	if err != nil {
+		return nil, err
+	}
 	if conv == nil {
 		return nil, locales.Err(locales.MobileChatNotOpen)
 	}

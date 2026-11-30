@@ -41,7 +41,7 @@ func TestNewOnOtherBackendWithCwdOpensOnce(t *testing.T) {
 	if id == "" {
 		t.Fatalf("前提不成立：找不到 Backend（%s）以外的远程设备", c.hub.Backend())
 	}
-	call[map[string]bool](t, c, "new", map[string]string{"backend": id, "cwd": "/work"})
+	call[OpenReply](t, c, "new", map[string]string{"backend": id, "cwd": "/work"})
 	until(t, c, changed, func() bool { ch := c.hub.Chat(); return ch != nil && !ch.Opening })
 	c.Do(func() {})
 	mu.Lock()
