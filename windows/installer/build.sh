@@ -26,8 +26,10 @@ if [[ $release == 0 ]]; then
   name="Zeta Dev"
   stage=$(mktemp -d)
   trap 'rm -rf "$stage"' EXIT # 里面只有链接和一份 mygo.json，rm 不跟着链接走
-  # windows/go.mod 的 replace 指着 ../client、../helper，替身旁边也要有
-  ln -s "$windows/../client" "$windows/../helper" "$stage/"
+  # windows/go.mod 的 replace 指着仓根的几个模块（../<名字>），替身旁边也要有：照 go.mod 里写的链接，那边加了模块这里不用跟着改
+  sed -n 's#^replace .* => \.\./\([^/ ]*\)$#\1#p' "$windows/go.mod" | while read -r module; do
+    ln -s "$windows/../$module" "$stage/"
+  done
   mkdir "$stage/windows"
   for f in "$windows"/*; do
     [[ $(basename "$f") == mygo.json ]] || ln -s "$f" "$stage/windows/"
