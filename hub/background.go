@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -122,23 +120,6 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 		return
 	}
 
-	// 1. 若指定的 sessionID 已经开在当前聊天窗格或后台列表中，直接复用并可选发消息
-	if spec.SessionID != "" {
-		if h.chat != nil && h.chat.Conv != nil && h.showing(spec.Backend, spec.SessionID) {
-			conv := h.chat.Conv
-			convID := h.ConvID(spec.Backend, conv)
-			h.trackConv(spec.Backend, conv, spec.Unattended)
-			h.sendOnConv(conv, convID, spec, finish)
-			return
-		}
-		if existing := h.findBackgroundBySession(spec.Backend, spec.SessionID); existing != nil && existing.Conv != nil {
-			h.trackConv(spec.Backend, existing.Conv, spec.Unattended)
-			existing.setUnattended(spec.Unattended)
-			h.sendOnConv(existing.Conv, existing.ConvID, spec, finish)
-			return
-		}
-	}
-
 	x, _ := h.Host(spec.Backend)
 	listed := h.listed(spec.Backend, spec.SessionID)
 	harness := sessionproto.NormalizeHarness(cmp.Or(spec.Harness, listed.Harness, h.DefaultHarness(spec.Backend)))
@@ -146,63 +127,29 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 	file := cmp.Or(spec.File, listed.File)
 	title := cmp.Or(spec.Title, listed.Title)
 
-	opts := h.options(spec.Backend, harness)
-	if spec.Phone != nil {
-		opts.Phone = *spec.Phone
-	}
-	mcpCfg := h.phoneCfg.MCPConfig
-	if len(spec.MCPConfig) > 0 {
-		mcpCfg = spec.MCPConfig
-	}
-	chatSpec := chat.Spec{
-		Session:   spec.SessionID,
-		Key:       spec.Key,
-		KeyOnly:   spec.SessionID == "" && spec.Key != "",
-		File:      file,
-		Cwd:       cwd,
-		Title:     title,
-		Harness:   harness,
-		Options:   opts,
-		Phone:     opts.Phone,
-		MCPConfig: mcpCfg,
-	}
-	conn := h.chatConn(spec.Backend)
-
-	h.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
-		defer cancel()
-		conv, err := conn.client.Open(ctx, chatSpec)
-		if err != nil {
-			h.post(func() {
-				h.dropDeadConn(spec.Backend, conn)
-				finish("", locales.Wrap(err, locales.HubOpenFailed))
-			})
-			return
-		}
-		// 立即登记元数据（含 unattended），确保首条推送与 Send 之前已经就位
-		m := h.trackConv(spec.Backend, conv, spec.Unattended)
-		convID := m.convID
-
-		sendErr := h.presetAndSend(ctx, conv, spec)
-		h.post(func() {
-			st := conv.State()
-			sess := hostlink.Session{
-				Backend: spec.Backend,
-				ID:      cmp.Or(st.Session, spec.SessionID),
-				File:    file,
-				Cwd:     cmp.Or(st.Cwd, cwd),
-				Title:   cmp.Or(st.Title, title),
-				Harness: sessionproto.NormalizeHarness(cmp.Or(st.Harness, harness)),
+	h.openConv(openRequest{
+		foreground: false,
+		backend:    spec.Backend,
+		session: hostlink.Session{
+			Backend: spec.Backend,
+			ID:      spec.SessionID,
+			File:    file,
+			Cwd:     cwd,
+			Title:   title,
+			Harness: harness,
+		},
+		key:        spec.Key,
+		keyOnly:    spec.SessionID == "" && spec.Key != "",
+		phone:      spec.Phone,
+		mcpConfig:  spec.MCPConfig,
+		unattended: spec.Unattended,
+		done: func(conv *chat.Conversation, convID string, err error) {
+			if err != nil {
+				finish("", err)
+				return
 			}
-			h.bg[convID] = &BackgroundSession{
-				ConvID:     convID,
-				Backend:    spec.Backend,
-				Session:    sess,
-				Conv:       conv,
-				Unattended: cloneUnattended(spec.Unattended),
-			}
-			finish(convID, sendErr)
-		})
+			h.sendOnConv(conv, convID, spec, finish)
+		},
 	})
 }
 
@@ -374,6 +321,7 @@ func (h *Hub) BackgroundLeave(ref ConvRef, done func(error)) {
 	conv, _, convID, ok := h.lookupConv(ref)
 	if !ok {
 		delete(h.bg, ref.ConvID) // 还在打开、没有对话的那种
+		h.cancelBackgroundOpening(ref)
 		done(nil)
 		return
 	}
@@ -420,47 +368,33 @@ func (h *Hub) closeBackgroundForBackend(id, reason string) {
 	for _, bg := range closing {
 		h.endConv(bg.Backend, bg.Conv, reason)
 	}
-	h.clearOpenedActivity(id)
+	h.cancelBackgroundOpeningsForBackend(id)
 }
 
-func (h *Hub) clearOpenedActivity(id string) {
-	prefix := Key(hostlink.Session{Backend: id})
-	maps.DeleteFunc(h.openedFromActivity, func(k string, _ bool) bool { return strings.HasPrefix(k, prefix) })
-}
-
-// openRunningFromActivity 按核心推来的忙闲在后台接回尚未打开的进行中会话（类似 Kotlin ConversationHub.openRunning）。
+// openRunningFromActivity 按核心推来的忙闲在后台接回尚未打开的进行中会话（判重和未命名暂缓统一在 openConv）。
 func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Activity) {
 	if !h.trackRunning || !h.Usable(id) {
 		return
 	}
-	if h.hasUnnamedBusyOn(id) {
-		return
-	}
-	// 聊天窗格正按 key 接回一个对话（还不知道它的会话号）：这时接回会把同一个对话在后台另开一份，等它打开成再做
-	if c := h.chat; c != nil && c.Backend == id && c.Opening && c.reattachKey != "" {
-		return
-	}
+	x, _ := h.Host(id)
 	for sid, a := range sessions {
 		if sid == "" || !inProgress(a) {
 			continue
 		}
-		key := Key(hostlink.Session{Backend: id, ID: sid})
-		if h.openedFromActivity[key] || h.showing(id, sid) || h.findBackgroundBySession(id, sid) != nil {
-			continue
-		}
-		h.openedFromActivity[key] = true
-		h.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: sid}, nil)
+		listed := h.listed(id, sid)
+		harness := sessionproto.NormalizeHarness(cmp.Or(listed.Harness, h.DefaultHarness(id)))
+		h.openConv(openRequest{
+			foreground: false,
+			backend:    id,
+			session: hostlink.Session{
+				Backend: id,
+				ID:      sid,
+				File:    listed.File,
+				Cwd:     cmp.Or(listed.Cwd, x.DefaultCwd, x.Home),
+				Title:   listed.Title,
+				Harness: harness,
+			},
+			fromActivity: true,
+		})
 	}
-}
-
-func (h *Hub) hasUnnamedBusyOn(id string) bool {
-	if h.chat != nil && h.chat.Backend == id && h.chat.Conv != nil && h.chat.Conv.Session() == "" && h.chat.Conv.Busy() {
-		return true
-	}
-	for _, bg := range h.bg {
-		if bg.Backend == id && bg.Conv != nil && bg.Conv.Session() == "" && bg.Conv.Busy() {
-			return true
-		}
-	}
-	return false
 }

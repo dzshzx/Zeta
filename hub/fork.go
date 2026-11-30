@@ -36,9 +36,15 @@ func (h *Hub) Fork(last string, failed func(err error)) {
 				if fh := fork.State().Harness; fh != "" {
 					harness = sessionproto.NormalizeHarness(fh)
 				}
-				h.CloseChat()
-				h.chat = &Chat{Backend: c.Backend, Session: hostlink.Session{Cwd: cwd, Backend: c.Backend, Harness: harness}, Conv: fork}
-				h.trackConv(c.Backend, fork, nil)
+				h.leaveChat()
+				convID := h.ConvID(c.Backend, fork)
+				h.chat = &Chat{
+					Backend: c.Backend,
+					Session: hostlink.Session{Cwd: cwd, Backend: c.Backend, Harness: harness},
+					Conv:    fork,
+					convID:  convID,
+					key:     fork.Key(),
+				}
 			}
 		}
 	})

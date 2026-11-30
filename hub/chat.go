@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"log"
 	"sync"
 	"time"
@@ -14,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
-	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 // Chat 是聊天窗格里的对话：侧栏点开的会话，或新对话。界面只读它的字段；条目、状态从 Conv 的 Take 取。
@@ -33,8 +31,9 @@ type Chat struct {
 	CwdProblem string
 	// Handoff 是会话正在别处运行时「接管」的状态（handoff.go）。
 	Handoff Handoff
-	// reattachKey 是按核心 key 接回时的 key（ReopenChat）：打开成之前不知道它的会话号，后台接回进行中的会话要等它打开成再判断
-	reattachKey string
+	// convID、key 记录对话尚未拿到 Conv 或断开占位时的编号与核心 key，供重开时沿用编号并按 key 接回。
+	convID string
+	key    string
 }
 
 // Fresh：新对话（不是接着已有的会话打开的）。
@@ -93,21 +92,18 @@ func (h *Hub) ChatLinkProblem() string {
 	return ""
 }
 
-// OpenSession 在聊天窗格里打开会话 s，关掉原来的。已经开着它时什么也不做。
+// OpenSession 在聊天窗格里打开会话 s，离开原来的（还在进行的移到后台，闲着的关掉）。已经开着它时什么也不做。
 func (h *Hub) OpenSession(s hostlink.Session) {
 	if s.Harness == "" && s.ID != "" {
 		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
 	s.Harness = sessionproto.NormalizeHarness(s.Harness)
 	h.seen(s)
-	if h.showing(s.Backend, s.ID) && s.ID != "" {
-		return
-	}
-	if h.adoptBackground(s, h.findBackgroundBySession(s.Backend, s.ID)) {
-		return
-	}
-	h.open(&Chat{Backend: s.Backend, Session: s},
-		chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(s.Backend, s.Harness)}, false)
+	h.openConv(openRequest{
+		foreground: true,
+		backend:    s.Backend,
+		session:    s,
+	})
 }
 
 // NewChat 在 Backend 那台设备上开一个新对话（只列一台时是侧栏列着的那台，列着全部设备时是上次选的那台，见 NewChatOn），
@@ -147,8 +143,12 @@ func (h *Hub) NewChatIn(cwd string) {
 		harness = h.chat.Harness()
 	}
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
-	h.open(&Chat{Backend: x.ID, Session: hostlink.Session{Cwd: cwd, Backend: x.ID, Harness: harness}},
-		chat.Spec{Cwd: cwd, Harness: harness, Options: h.options(x.ID, harness)}, true)
+	h.openConv(openRequest{
+		foreground: true,
+		backend:    x.ID,
+		session:    hostlink.Session{Cwd: cwd, Backend: x.ID, Harness: harness},
+		checkCwd:   true,
+	})
 }
 
 // ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），比如切回一个
@@ -160,24 +160,12 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 	}
 	harness = sessionproto.NormalizeHarness(cmp.Or(harness, h.DefaultHarness(backend)))
 	cwd = cmp.Or(cwd, x.DefaultCwd, x.Home)
-	s := hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness}
-	if h.adoptBackground(s, h.findBackgroundByKey(backend, key)) {
-		return
-	}
-	h.open(&Chat{Backend: backend, Session: s, reattachKey: key},
-		chat.Spec{Key: key, Cwd: cwd, Harness: harness, Options: h.options(backend, harness)}, false)
-}
-
-// adoptBackground：后台已经开着要打开的那个对话 bg（比如按核心推来的忙闲先在后台打开了、为回送应答按 key 接回了）
-// 时把它换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份一直拿着进程）。bg 为 nil 时什么也不做、返回 false。
-func (h *Hub) adoptBackground(s hostlink.Session, bg *BackgroundSession) bool {
-	if bg == nil || bg.Conv == nil {
-		return false
-	}
-	h.CloseChat()
-	delete(h.bg, bg.ConvID)
-	h.chat = &Chat{Backend: bg.Backend, Session: s, Conv: bg.Conv}
-	return true
+	h.openConv(openRequest{
+		foreground: true,
+		backend:    backend,
+		session:    hostlink.Session{Cwd: cwd, Backend: backend, Harness: harness},
+		key:        key,
+	})
 }
 
 // findBackgroundByKey 查找设备 backend 上核心 key 是 key 的后台对话。
@@ -193,52 +181,6 @@ func (h *Hub) findBackgroundByKey(backend, key string) *BackgroundSession {
 	return nil
 }
 
-// open 换成对话 c：关掉原来的，在后台连设备、打开，结果回主线程填进 c。checkCwd 时先看工作目录进不进得去。
-func (h *Hub) open(c *Chat, spec chat.Spec, checkCwd bool) {
-	h.CloseChat()
-	x, ok := h.Host(c.Backend)
-	if !ok {
-		return
-	}
-	h.chat = c
-	if x.Off {
-		return // 聊天窗格说已断开，打开连接时再打开（SetConnected）
-	}
-	if !h.Usable(c.Backend) {
-		c.Problem = errors.New(h.Unavailable(c.Backend))
-		return
-	}
-	c.Opening = true
-	conn := h.chatConn(c.Backend)
-	h.run(func() {
-		var cwdProblem string
-		if checkCwd {
-			// 查不成（连不上等）时不拦：打开时会报连不上
-			cwdProblem, _ = h.devices.CheckDir(x, spec.Cwd)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
-		defer cancel()
-		conv, err := conn.client.Open(ctx, spec)
-		h.post(func() {
-			if h.chat != c {
-				h.closeConv(conv) // 打开的时候已经换走了
-				return
-			}
-			c.Opening, c.Conv, c.CwdProblem = false, conv, cwdProblem
-			if err != nil {
-				c.Problem = locales.Wrap(err, locales.HubOpenFailed)
-				h.dropDeadConn(c.Backend, conn)
-				return
-			}
-			h.trackConv(c.Backend, conv, nil)
-			if c.reattachKey != "" {
-				// 打开期间推来的忙闲没接回会话（见 openRunningFromActivity）：现在知道了会话号，按最近一份补做
-				h.openRunningFromActivity(c.Backend, h.activity[c.Backend])
-			}
-		})
-	})
-}
-
 // CloseChat 关掉聊天窗格里的对话（conv.close：别的客户端没拿着、又闲着时核心会断开进程）。
 func (h *Hub) CloseChat() {
 	h.closeChatWithReason("closed")
@@ -250,6 +192,7 @@ func (h *Hub) closeChatWithReason(reason string) {
 	}
 	ch := h.chat
 	h.chat = nil
+	h.detachChatOpening(ch)
 	h.endConv(ch.Backend, ch.Conv, reason)
 }
 
@@ -484,6 +427,7 @@ func (h *Hub) dropDeadConn(id string, c *chatConn) {
 func (h *Hub) closeConn(id string) {
 	if c := h.conns[id]; c != nil {
 		delete(h.conns, id)
+		h.abandonConnOpenings(c)
 		c.cancelReconnect()
 		_ = c.link.Close()
 	}
@@ -556,19 +500,4 @@ func (h *Hub) RunChatThen(do func(ctx context.Context, conv *chat.Conversation) 
 			}
 		}
 	})
-}
-
-// reopen 在新的连接上重新打开对话 c（设备的连法改了）：接着它已经有的会话号。
-func (h *Hub) reopen(c *Chat) {
-	s := c.Session
-	s.Harness = c.Harness()
-	if c.Conv != nil {
-		s.ID = c.Conv.Session()
-	}
-	h.chat = nil // 原来的连接已经关了，不再发 conv.close
-	if s.ID == "" {
-		h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Cwd: s.Cwd, Harness: s.Harness, Options: h.options(c.Backend, s.Harness)}, true)
-		return
-	}
-	h.open(&Chat{Backend: c.Backend, Session: s}, chat.Spec{Session: s.ID, File: s.File, Cwd: s.Cwd, Title: s.Title, Harness: s.Harness, Options: h.options(c.Backend, s.Harness)}, false)
 }
