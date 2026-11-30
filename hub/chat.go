@@ -55,12 +55,18 @@ func (c *Chat) Harness() string {
 
 // chatConn 是一台设备上给对话用的 serve 连接，和它上面的对话协议层。
 type chatConn struct {
+	id      string
 	link    host.ChatLink
 	client  *chat.Client
 	onQuota func(coreapi.QuotaState)
 	// problem 是连接现在的问题（断了、连不上），空是连着；ever：连上过。只在主线程上读写。
 	problem string
 	ever    bool
+	// 重连恢复的代次与取消控制：断连、关闭或新一轮连上时取消上一轮未完成的 Reconnected，并按代次串行执行。
+	reconnMu     sync.Mutex
+	reconnGen    uint64
+	reconnCancel context.CancelFunc
+	reconnDone   chan struct{}
 	// 这条连接上最近一次搜索（sessions.search）：searchName 是给它起的名字，推来的 sessions.match 里 search 等于它的交给 searchHit；
 	// 搜完了 searchHit 为 nil（search.go）。
 	searchMu   sync.Mutex
@@ -287,16 +293,141 @@ func (h *Hub) quotaUpdater(id string, c *chatConn) func(coreapi.QuotaState) {
 	}
 }
 
+func defaultReconnectRetry(attempt int) time.Duration {
+	switch {
+	case attempt <= 1:
+		return 500 * time.Millisecond
+	case attempt <= 5:
+		return time.Second << (attempt - 2)
+	default:
+		return 15 * time.Second
+	}
+}
+
+func (h *Hub) retryDelay(attempt int) time.Duration {
+	if h.reconnectRetry != nil {
+		return h.reconnectRetry(attempt)
+	}
+	return defaultReconnectRetry(attempt)
+}
+
+func (c *chatConn) isCurrentGen(gen uint64) bool {
+	c.reconnMu.Lock()
+	defer c.reconnMu.Unlock()
+	return c.reconnGen == gen
+}
+
+func (c *chatConn) cancelReconnect() {
+	c.reconnMu.Lock()
+	c.reconnGen++
+	cancel := c.reconnCancel
+	c.reconnCancel = nil
+	c.reconnMu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
 func (c *chatConn) handleConnected(h *Hub) {
+	c.reconnMu.Lock()
+	c.reconnGen++
+	gen := c.reconnGen
+	prevCancel := c.reconnCancel
+	prevDone := c.reconnDone
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	c.reconnCancel = cancel
+	c.reconnDone = done
+	c.reconnMu.Unlock()
+	if prevCancel != nil {
+		prevCancel()
+	}
 	h.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer close(done)
 		defer cancel()
-		if err := c.client.Reconnected(ctx); err != nil {
-			log.Printf("zeta: 重连后重新打开对话：%v", err)
+		if prevDone != nil {
+			select {
+			case <-prevDone:
+			case <-ctx.Done():
+				return
+			}
 		}
-		api := coreapi.New(c)
-		_ = api.WatchQuota(ctx, true)
-		_ = api.WithHarness(sessionproto.HarnessAgy).WatchQuota(ctx, true)
+		c.runConnected(h, ctx, gen)
+	})
+}
+
+func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
+	if !c.reopenStale(h, ctx, gen) {
+		return
+	}
+	if ctx.Err() != nil || !c.isCurrentGen(gen) {
+		return
+	}
+	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
+	defer qcancel()
+	api := coreapi.New(c)
+	_ = api.WatchQuota(qctx, true)
+	_ = api.WithHarness(sessionproto.HarnessAgy).WatchQuota(qctx, true)
+}
+
+// reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。
+func (c *chatConn) reopenStale(h *Hub, ctx context.Context, gen uint64) bool {
+	if !c.client.HasStale() {
+		return true
+	}
+	log.Printf("chat: conn[%s] reopen start gen=%d", c.id, gen)
+	for attempt := 1; ; attempt++ {
+		if ctx.Err() != nil || !c.isCurrentGen(gen) {
+			log.Printf("chat: conn[%s] reopen canceled gen=%d attempt=%d", c.id, gen, attempt)
+			return false
+		}
+		if !c.client.HasStale() {
+			return true
+		}
+		attemptCtx, cancel := context.WithTimeout(ctx, chat.OpenTimeout)
+		err := c.client.Reconnected(attemptCtx)
+		cancel()
+		if err == nil && !c.client.HasStale() {
+			log.Printf("chat: conn[%s] reopen done gen=%d attempt=%d", c.id, gen, attempt)
+			return true
+		}
+		if ctx.Err() != nil || !c.isCurrentGen(gen) {
+			log.Printf("chat: conn[%s] reopen canceled gen=%d attempt=%d err=%v", c.id, gen, attempt, err)
+			return false
+		}
+		delay := h.retryDelay(attempt)
+		log.Printf("chat: conn[%s] reopen failed gen=%d attempt=%d err=%v retry=%v", c.id, gen, attempt, err, delay)
+		if !sleepContext(ctx, delay) {
+			return false
+		}
+	}
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
+}
+
+func (c *chatConn) handleProblem(h *Hub, why string, ready bool) {
+	if why == "" {
+		log.Printf("chat: conn[%s] state=connected ready=%v", c.id, ready)
+		if ready {
+			c.handleConnected(h)
+		}
+	} else {
+		log.Printf("chat: conn[%s] state=disconnected why=%s", c.id, why)
+		c.cancelReconnect()
+		c.client.Disconnected()
+	}
+	h.post(func() {
+		c.problem = why
+		c.ever = c.ever || why == ""
 	})
 }
 
@@ -305,7 +436,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 		return c
 	}
 	x, _ := h.Host(id)
-	c := &chatConn{}
+	c := &chatConn{id: id}
 	c.onQuota = h.quotaUpdater(id, c)
 	c.client = chat.NewClient(c, func() { h.post(func() {}) })
 	h.wireClientEvents(id, c.client)
@@ -329,15 +460,7 @@ func (h *Hub) chatConn(id string) *chatConn {
 				pendingConnect = false
 			}
 			mu.Unlock()
-			if why == "" && ready {
-				c.handleConnected(h)
-			} else if why != "" {
-				c.client.Disconnected()
-			}
-			h.post(func() {
-				c.problem = why
-				c.ever = c.ever || why == ""
-			})
+			c.handleProblem(h, why, ready)
 		})
 	mu.Lock()
 	c.link = link
@@ -361,6 +484,7 @@ func (h *Hub) dropDeadConn(id string, c *chatConn) {
 func (h *Hub) closeConn(id string) {
 	if c := h.conns[id]; c != nil {
 		delete(h.conns, id)
+		c.cancelReconnect()
 		_ = c.link.Close()
 	}
 }

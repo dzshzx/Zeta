@@ -289,12 +289,14 @@ authorize_test_key() {
 
 # keep_evidence <前缀>：等超时的时候把设备上的现场留在产物目录，回头看卡在哪一步。只收测试版自己的东西：
 #   <前缀>-events.jsonl  测试版运行日志（files/diag/events.jsonl）的末尾
+#   <前缀>-hub.log       中枢运行日志（files/hub/diag/zeta.log）的末尾
 #   <前缀>-logcat.txt    测试版各进程最近的 logcat
 #   <前缀>-state.txt     此刻的默认网络、回环 sshd 在不在听、Debian 里的 ssh 进程、这次对话的托管目录
 # 哪一样取不到就留空，不让它盖过原来的失败。
 keep_evidence() {
   local name=$1 pids p
   android "tail -n 300 /data/user/0/$PKG/files/diag/events.jsonl" >"$name-events.jsonl" 2>&1 || true
+  android "tail -n 300 /data/user/0/$PKG/files/hub/diag/zeta.log" >"$name-hub.log" 2>&1 || true
   pids=$(android "pidof $PKG" | tr -d '\r' || true)
   : >"$name-logcat.txt"
   for p in $pids; do android "logcat -d -t 400 --pid=$p" >>"$name-logcat.txt" 2>&1 || true; done
@@ -313,7 +315,7 @@ keep_evidence() {
       android "ls -l ${log%/out.jsonl}; echo; tail -n 5 $log" || true
     fi
   } >"$name-state.txt" 2>&1
-  echo "现场留在 $name-events.jsonl、$name-logcat.txt、$name-state.txt"
+  echo "现场留在 $name-events.jsonl、$name-hub.log、$name-logcat.txt、$name-state.txt"
 }
 
 # 远程主机上的对话断线重连（剧本 fake/remote.jsonl）：发一轮、截 first.png，调 $1 掐断 Zeta 的连接，再发一轮、截 reconnected.png；

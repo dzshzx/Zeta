@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -55,9 +56,22 @@ type harness struct {
 
 func startHarness(t *testing.T) *harness {
 	t.Helper()
-	t.Cleanup(assets.ResetExternal)
+	return startHarnessWithDevices(t, hubtest.NewDevices(), nil)
+}
 
-	dev := hubtest.NewDevices()
+func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubtest.Devices) hub.Devices) *harness {
+	t.Helper()
+	t.Cleanup(assets.ResetExternal)
+	origLogOut, origLogFlags := log.Writer(), log.Flags()
+	t.Cleanup(func() {
+		log.SetOutput(origLogOut)
+		log.SetFlags(origLogFlags)
+	})
+
+	var injected hub.Devices = dev
+	if wrap != nil {
+		injected = wrap(dev)
+	}
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
 
@@ -85,7 +99,7 @@ func startHarness(t *testing.T) *harness {
 			h.dial = dial
 			h.onKeyMatched = onKeyMatched
 			h.mu.Unlock()
-			return dev, nil, nil
+			return injected, nil, nil
 		},
 	}
 
@@ -775,5 +789,96 @@ func TestBridgeSSHCallbacksAndHelpers(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for key_matched")
+	}
+}
+
+type blockingDropDevices struct {
+	*hubtest.Devices
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (d *blockingDropDevices) DropAll(targets ...string) {
+	d.once.Do(func() {
+		close(d.entered)
+		<-d.release
+	})
+	d.Devices.DropAll(targets...)
+}
+
+// 根因 B 回归测试：handleDropAll 在 CloseMasters/DropAll 阻塞期间不得卡住 mobile.Core 主循环，
+// state.snapshot 等依赖主循环的请求必须立即返回。
+func TestBridgeDropAllDoesNotBlockCoreLoop(t *testing.T) {
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	h := startHarnessWithDevices(t, hubtest.NewDevices(), func(d *hubtest.Devices) hub.Devices {
+		return &blockingDropDevices{Devices: d, entered: entered, release: release}
+	})
+	h.initDefault(nil)
+
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-box", "via": sshlink.ViaDebian}))
+	h.call("add", map[string]any{"token": p.Token})
+
+	dropDone := make(chan struct{})
+	go func() {
+		defer close(dropDone)
+		h.request(map[string]any{"method": "drop_all"})
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("drop_all did not enter Devices.DropAll")
+	}
+
+	// DropAll 正在阻塞中，此时调 state.snapshot（需进 mobile.Core.loop()）必须立即完成
+	snapDone := make(chan mobile.State, 1)
+	go func() {
+		snapDone <- decodeAs[mobile.State](t, h.call("state.snapshot", nil))
+	}()
+	select {
+	case snap := <-snapDone:
+		if len(snap.Devices) != 1 || snap.Devices[0].Target != "deb-box" {
+			t.Fatalf("unexpected snapshot while drop_all blocked: %+v", snap.Devices)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("mobile.Core loop blocked by drop_all")
+	}
+
+	close(release)
+	select {
+	case <-dropDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("drop_all did not finish after release")
+	}
+	dropped := h.dev.Dropped()
+	if len(dropped) == 0 || !slices.Equal(dropped[0], []string{"deb-box"}) {
+		t.Fatalf("unexpected dropped targets: %+v", dropped)
+	}
+}
+
+// init 打开 runlog 后应将标准库 log 接入 <dir>/diag/zeta.log，确保中枢日志真正落盘。
+func TestBridgeInitRedirectsStdLogToRunlog(t *testing.T) {
+	h := startHarness(t)
+	dir := t.TempDir()
+	h.initDefault(map[string]any{"dir": dir})
+
+	const marker = "bridge-runlog-test-marker"
+	log.Printf("host: %s", marker)
+
+	data, err := os.ReadFile(filepath.Join(dir, "diag", "zeta.log"))
+	if err != nil {
+		t.Fatalf("read zeta.log: %v", err)
+	}
+	if !strings.Contains(string(data), marker) {
+		t.Fatalf("zeta.log missing marker %q:\n%s", marker, data)
 	}
 }

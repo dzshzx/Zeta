@@ -109,6 +109,8 @@ type Hub struct {
 	SearchDelay time.Duration
 	// bulkIdle 是取大块数据的连接闲多久关掉；测试里改短。
 	bulkIdle time.Duration
+	// reconnectRetry 是重连后 Reconnected 失败的重试间隔（nil 时走 defaultReconnectRetry）；测试里改短。
+	reconnectRetry func(attempt int) time.Duration
 }
 
 // New 建中枢：设置 s，设备 d；run 把要等设备的事放到后台，post 把一个函数交回主线程跑。还不连设备，界面起来后调 Start。
@@ -168,15 +170,23 @@ func (h *Hub) SetTimeZone(tz string) {
 	h.devices.SetTimeZone(tz)
 }
 
-// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
-func (h *Hub) DropAll() {
+// PrepareDropAll 在主线程上收集当前经本机 Debian 的主机目标快照，返回可在后台安全执行的断开函数，避免阻塞主循环。
+func (h *Hub) PrepareDropAll() func() {
 	var targets []string
 	for _, x := range h.hosts {
 		if x.Via == sshlink.ViaDebian && x.Target != "" {
 			targets = append(targets, x.Target)
 		}
 	}
-	h.devices.DropAll(targets...)
+	devices := h.devices
+	return func() {
+		devices.DropAll(targets...)
+	}
+}
+
+// DropAll 统一断开所有直连 SSH 连接并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字（网络切换时调用）。
+func (h *Hub) DropAll() {
+	h.PrepareDropAll()()
 }
 
 func (h *Hub) clearLocal() {

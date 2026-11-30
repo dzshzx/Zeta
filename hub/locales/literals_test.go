@@ -17,7 +17,6 @@ const whyBundle = "诊断包里的文件名：维护者按固定的名字找，�
 
 var literalExceptions = []literalcheck.Exception{
 	{"chat.go", "zeta: 关掉对话：%v", literalcheck.WhyLog},
-	{"chat.go", "zeta: 重连后重新打开对话：%v", literalcheck.WhyLog},
 	{"hub.go", "zeta: 设置没存上：%v", literalcheck.WhyLog},
 	{"pins.go", "zeta: 置顶没迁到「%s」：%v", literalcheck.WhyLog},
 	{"remote.go", "zeta: 换号前结束对话进程：%v", literalcheck.WhyLog},

@@ -587,3 +587,92 @@ func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
 	}
 	_ = conv
 }
+
+// 并发调用 Reconnected 必须串行化并尊重 ctx 取消；同一连接上重连失败后再次重试前会先发 conv.close 清理可能残留的同名对话。
+func TestReconnectedSerializesAndClosesBeforeRetry(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	conv, err := client.Open(context.Background(), Spec{Cwd: "/h/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	link.took()
+	client.Disconnected()
+	if !client.HasStale() {
+		t.Fatal("断线后 HasStale 应为真")
+	}
+
+	// 第一次 Reconnected 阻塞在 conv.open 中，第二个调用在 ctx 取消时立即返回，不并发发 conv.open
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	link.mu.Lock()
+	link.errs = map[string]error{"conv.open": errors.New("timeout")}
+	link.onCall = func(method string, _ map[string]any) {
+		if method == "conv.open" {
+			close(entered)
+			<-release
+		}
+	}
+	link.mu.Unlock()
+
+	firstErr := make(chan error, 1)
+	go func() { firstErr <- client.Reconnected(context.Background()) }()
+	<-entered
+
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := client.Reconnected(cancelCtx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("并发被取消的 Reconnected 应返回 context.Canceled，实际 %v", err)
+	}
+	close(release)
+	if err := <-firstErr; err == nil {
+		t.Fatal("第一次应返回失败")
+	}
+	if !client.HasStale() || conv.Take().Connected {
+		t.Fatal("失败后应仍保持 stale 且未连上")
+	}
+	link.took()
+
+	// 同一连接上第二次重试：应先发 conv.close 再发 conv.open 并恢复连上
+	link.mu.Lock()
+	link.errs = nil
+	link.onCall = nil
+	link.mu.Unlock()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatalf("重试应成功：%v", err)
+	}
+	calls := link.took()
+	if len(calls) != 2 || calls[0].method != "conv.close" || calls[1].method != "conv.open" {
+		t.Fatalf("同连接重试应先 close 再 open：%v", calls)
+	}
+	if client.HasStale() || !conv.Take().Connected {
+		t.Fatal("重试成功后应恢复 connected 且不再 stale")
+	}
+}
+
+// 断线切到新连接后重置重试前的 close 标记，首次重连直接发 conv.open，不发多余的 conv.close。
+func TestDisconnectResetsCloseBeforeReopenFlag(t *testing.T) {
+	link := &fakeLink{}
+	client := NewClient(link, nil)
+	if _, err := client.Open(context.Background(), Spec{Cwd: "/h/p"}); err != nil {
+		t.Fatal(err)
+	}
+	client.Disconnected()
+	link.mu.Lock()
+	link.errs = map[string]error{"conv.open": errors.New("fail once")}
+	link.mu.Unlock()
+	_ = client.Reconnected(context.Background())
+
+	client.Disconnected() // 换新连接，清掉 needCloseBeforeReopen
+	link.took()
+	link.mu.Lock()
+	link.errs = nil
+	link.mu.Unlock()
+	if err := client.Reconnected(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	calls := link.took()
+	if len(calls) != 1 || calls[0].method != "conv.open" {
+		t.Fatalf("新连接首次重连不应发 conv.close：%v", calls)
+	}
+}

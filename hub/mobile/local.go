@@ -93,7 +93,7 @@ func init() {
 		return c.probeVia(p)
 	})
 	blocking("drop_all", func(c *Core, _ none) (any, error) {
-		c.Do(func() { c.hub.DropAll() })
+		c.DropAll()
 		return ok, nil
 	})
 }

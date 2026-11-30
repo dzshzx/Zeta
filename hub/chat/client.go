@@ -9,6 +9,7 @@ package chat
 import (
 	"context"
 	"encoding/json"
+	"log"
 	"strconv"
 	"sync"
 	"time"
@@ -24,6 +25,9 @@ type Client struct {
 	// api 是经这条连接调的核心。
 	api    *coreapi.Client
 	notify func()
+
+	// reopenSem 串行化 Reconnected，确保同一连接上不会并发对同名对话发 conv.open。
+	reopenSem chan struct{}
 
 	mu     sync.Mutex
 	seq    int
@@ -50,7 +54,12 @@ func NewClient(link coreapi.Caller, notify func()) *Client {
 	if notify == nil {
 		notify = func() {}
 	}
-	return &Client{api: coreapi.New(link), notify: notify, convs: map[string]*Conversation{}}
+	return &Client{
+		api:       coreapi.New(link),
+		notify:    notify,
+		reopenSem: make(chan struct{}, 1),
+		convs:     map[string]*Conversation{},
+	}
 }
 
 // Spec 是打开对话时给核心的。
@@ -113,18 +122,57 @@ func (c *Client) Disconnected() {
 	c.notify()
 }
 
+// HasStale 报告是否存在断线后尚未在新连接上重新打开的对话。
+func (c *Client) HasStale() bool {
+	for _, conv := range c.Conversations() {
+		if conv.needsReopen() {
+			return true
+		}
+	}
+	return false
+}
+
 // Reconnected：连接连上了（第一次，或断开后新的 serve 进程）。在更早的、已经断了的连接上打开成的对话（Disconnected 标过的）
 // 按原来的名字重新打开，核心推来整份状态和条目；连接断开期间核心也可能重启过，这样都能接上。
 // 在这条连接上打开成的、还在打开的不动：同一条连接上再开同一个名字核心会拒绝。
-// 打不开的对话留着、标成没连上，下次连上再开，返回遇到的第一个错误。
+// 同一 Client 上并发调用 Reconnected 会按次序串行执行；ctx 取消时立即返回。
+// 打不开的对话留着、标成没连上，由调用方按退避重试或下次连上再开，返回遇到的第一个错误。
+func (c *Client) reopenOne(ctx context.Context, conv *Conversation) error {
+	if !conv.needsReopen() {
+		return nil
+	}
+	err := conv.reopen(ctx)
+	if err != nil {
+		log.Printf("chat: reopen conv=%s session=%s err=%v", conv.name, conv.Session(), err)
+		return err
+	}
+	log.Printf("chat: reopen conv=%s session=%s ok", conv.name, conv.Session())
+	return nil
+}
+
 func (c *Client) Reconnected(ctx context.Context) error {
+	select {
+	case c.reopenSem <- struct{}{}:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	defer func() { <-c.reopenSem }()
+
 	var first error
 	for _, conv := range c.Conversations() {
-		if !conv.needsReopen() {
-			continue
+		if err := ctx.Err(); err != nil {
+			if first == nil {
+				first = err
+			}
+			return first
 		}
-		if err := conv.open(ctx); err != nil && first == nil {
-			first = err
+		if err := c.reopenOne(ctx, conv); err != nil {
+			if first == nil {
+				first = err
+			}
+			if ctx.Err() != nil {
+				return first
+			}
 		}
 	}
 	return first

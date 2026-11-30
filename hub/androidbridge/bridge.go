@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"os"
 	"path/filepath"
@@ -296,6 +297,8 @@ func (s *server) handleInit(r request) {
 	var rl *runlog.Log
 	if p.Dir != "" {
 		rl = runlog.Open(filepath.Join(p.Dir, "diag"), nil)
+		log.SetFlags(0)
+		log.SetOutput(rl)
 	}
 
 	dev, links, err := s.buildDevices(p.Device)
@@ -392,12 +395,16 @@ func (s *server) handleCall(r request) {
 }
 
 func (s *server) handleDropAll(r request) {
+	start := time.Now()
+	log.Printf("host: drop_all requested")
 	if c := s.currentCore(); c != nil {
-		c.Do(func() { c.Hub().DropAll() })
+		c.DropAll()
 	}
 	if links := s.currentLinks(); links != nil {
 		links.DropAll()
 	}
+	hostlink.KickAll()
+	log.Printf("host: drop_all completed elapsed=%v", time.Since(start).Round(time.Millisecond))
 	s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 }
 
