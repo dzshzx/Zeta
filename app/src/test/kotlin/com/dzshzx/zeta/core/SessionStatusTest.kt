@@ -5,14 +5,17 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.SessionStatus.Activity
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.ui.pane.deletable
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 会话列表里各会话的状态：忙闲看主机上的核心报的，几样同时成立时报最要紧的；不在眼前时答完的记成有新回答，点开就不再记。 */
+/** 会话列表里各会话的状态：忙闲与新回答标记均由中枢推送；未读和闲置不算进行中，不阻塞删除。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class SessionStatusTest {
@@ -26,99 +29,75 @@ class SessionStatusTest {
         SessionSummary(id, "/home/u/.claude/projects/-w/$id.jsonl", "/workspace/claude", "", "", 0)
 
     @Test
-    fun mostUrgentWins() {
-        fun of(waiting: Boolean, busy: Boolean, tasks: Int, unread: Boolean, alive: Boolean) =
-            SessionStatus.of(waiting, busy, tasks, unread, alive)?.activity
-        assertEquals(Activity.Waiting, of(true, true, 2, true, true))
-        assertEquals(Activity.Answering, of(false, true, 2, true, true))
-        assertEquals(Activity.Background, of(false, false, 2, true, true))
-        assertEquals(Activity.Unread, of(false, false, 0, true, true))
-        assertEquals(Activity.Idle, of(false, false, 0, false, true))
-        assertNull(of(false, false, 0, false, false))
-        assertEquals(2, SessionStatus.of(false, true, 2, false, true)?.tasks)
+    fun projectsHubActivityAndActiveState() {
+        val hub = Fixtures.readyHub(app)
+        hub.sessionList.activityReceived(
+            "local",
+            mapOf(
+                "s-wait" to SessionActivity(Activity.Waiting, tasks = 2),
+                "s-ans" to SessionActivity(Activity.Answering, tasks = 1),
+                "s-bg" to SessionActivity(Activity.Background, tasks = 3),
+                "s-unread" to SessionActivity(Activity.Unread),
+                "s-idle" to SessionActivity(Activity.Idle),
+            ),
+        )
+        assertEquals(SessionStatus(Activity.Waiting, tasks = 2), hub.sessionStatus("s-wait"))
+        assertEquals(SessionStatus(Activity.Answering, tasks = 1), hub.sessionStatus("s-ans"))
+        assertEquals(SessionStatus(Activity.Background, tasks = 3), hub.sessionStatus("s-bg"))
+        assertEquals(SessionStatus(Activity.Unread), hub.sessionStatus("s-unread"))
+        assertEquals(SessionStatus(Activity.Idle), hub.sessionStatus("s-idle"))
+        assertNull(hub.sessionStatus("s-none"))
+
+        assertTrue(hub.isActive("s-wait"))
+        assertTrue(hub.isActive("s-ans"))
+        assertTrue(hub.isActive("s-bg"))
+        assertFalse("未读不算进行中", hub.isActive("s-unread"))
+        assertFalse("闲置不算进行中", hub.isActive("s-idle"))
+        assertFalse(hub.isActive("s-none"))
+
+        val removable =
+            deletable(
+                listOf("s-wait", "s-ans", "s-bg", "s-unread", "s-idle", "s-none").map(::summary),
+                hub::isActive,
+            )
+        assertEquals(listOf("s-unread", "s-idle", "s-none"), removable.map { it.id })
     }
 
     @Test
-    fun turnFinishedOutOfSightIsUnreadUntilOpened() {
+    fun unreadClearsWhenHubUpdatesActivity() {
+        val hub = Fixtures.readyHub(app)
+        hub.sessionList.activityReceived("local", mapOf("s-a" to SessionActivity(Activity.Unread)))
+        assertEquals(SessionStatus(Activity.Unread), hub.sessionStatus("s-a"))
+        assertFalse(hub.isActive("s-a"))
+
+        hub.sessionList.activityReceived("local", mapOf("s-a" to SessionActivity(Activity.Idle)))
+        assertEquals(SessionStatus(Activity.Idle), hub.sessionStatus("s-a"))
+
+        hub.sessionList.activityReceived("local", emptyMap())
+        assertNull(hub.sessionStatus("s-a"))
+    }
+
+    @Test
+    fun localTurnFinishedDoesNotFabricateUnread() {
         val hub = Fixtures.readyHub(app)
         val chat = parked(hub, "s-bg")
-        fun core(activity: Activity) =
-            hub.sessionList.activityReceived(
-                "local",
-                mapOf("s-bg" to SessionActivity(activity, 0, 0)),
-            )
-        core(Activity.Answering)
-        assertEquals(Activity.Answering, hub.sessionStatus("s-bg")?.activity)
-
-        core(Activity.Idle)
         hub.onTurnFinished(chat)
-        assertEquals(Activity.Unread, hub.sessionStatus("s-bg")?.activity)
+        assertNull("不再在 ConversationHub 本地记录新回答", hub.sessionStatus("s-bg"))
 
-        hub.open(summary("s-bg"))
-        assertEquals("点开看过就不再记", Activity.Idle, hub.sessionStatus("s-bg")?.activity)
+        hub.sessionChanged(chat, "s-bg", "s-new")
+        assertNull(hub.sessionStatus("s-new"))
     }
 
     @Test
-    fun stoppedOrWatchedTurnIsNotUnread() {
-        val hub = Fixtures.readyHub(app)
-        val chat = parked(hub, "s-stopped")
-        hub.onTurnFinished(chat, stopped = true)
-        assertNull("自己叫停的不算新回答", hub.sessionStatus("s-stopped"))
-
-        hub.open(summary("s-seen"))
-        hub.onTurnFinished(hub.current)
-        assertNull("正看着的不算新回答", hub.sessionStatus("s-seen"))
-    }
-
-    @Test
-    fun unreadFollowsTheSessionIdAndGoesWithTheSession() {
-        val hub = Fixtures.readyHub(app)
-        val chat = parked(hub, "s-old")
-        hub.onTurnFinished(chat)
-        hub.sessionChanged(chat, "s-old", "s-new")
-        assertNull(hub.sessionStatus("s-old"))
-        assertEquals(Activity.Unread, hub.sessionStatus("s-new")?.activity)
-
-        hub.closeSessions(setOf("s-new"))
-        assertNull("删掉的会话不再记", hub.sessionStatus("s-new"))
-    }
-
-    @Test
-    fun coreReportsSessionsOpenedElsewhere() {
-        val hub = Fixtures.readyHub(app)
-        fun core(vararg sessions: Pair<String, SessionActivity>) =
-            hub.sessionList.activityReceived("local", mapOf(*sessions))
-        core(
-            "s-a" to SessionActivity(Activity.Answering, 0, 100),
-            "s-b" to SessionActivity(Activity.Waiting, 1, 0),
-        )
-        assertEquals(Activity.Answering, hub.sessionStatus("s-a")?.activity)
-        assertEquals(Activity.Waiting, hub.sessionStatus("s-b")?.activity)
-        assertEquals(true, hub.isActive("s-a"))
-
-        hub.open(summary("s-b"))
-        core(
-            "s-a" to SessionActivity(Activity.Idle, 0, 200),
-            "s-b" to SessionActivity(Activity.Idle, 0, 300),
-        )
-        assertEquals("别处开的对话答完了，不在眼前的记成有新回答", Activity.Unread, hub.sessionStatus("s-a")?.activity)
-        assertEquals("正看着的不算新回答", Activity.Idle, hub.sessionStatus("s-b")?.activity)
-        assertEquals(false, hub.isActive("s-a"))
-
-        core("s-c" to SessionActivity(Activity.Idle, 0, 400))
-        assertEquals("第一次见到的会话不算刚答完", Activity.Idle, hub.sessionStatus("s-c")?.activity)
-    }
-
-    @Test
-    fun onlyTheCoreCounts() {
-        // 忙闲只看核心报的：这边的对话怎么说都不算（核心里同一个对话的状态就是它报的）
+    fun onlyHubActivityCounts() {
+        // 忙闲只看中枢推送：本地对话状态不单独生成会话角标
         val hub = Fixtures.readyHub(app)
         val chat = parked(hub, "s-both")
         chat.core { it.copy(busy = true) }
         assertNull(hub.sessionStatus("s-both"))
         hub.sessionList.activityReceived(
             "local",
-            mapOf("s-both" to SessionActivity(Activity.Background, 3, 0)),
+            mapOf("s-both" to SessionActivity(Activity.Background, tasks = 3)),
         )
         val status = hub.sessionStatus("s-both")
         assertEquals(Activity.Background, status?.activity)
