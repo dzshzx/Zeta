@@ -655,7 +655,7 @@ func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
 // Choice 是菜单里的一项（复用 hub/composer.Choice）。
 type Choice = comp.Choice
 
-// ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字；
+// ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字，InUseDefault 是它就是「默认」现在指向的（为假时按钮只写 InUse）；
 // Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。Available 为假时按钮不能点。
 type ModelMenu struct {
 	Available     bool     `json:"available"`
@@ -663,6 +663,7 @@ type ModelMenu struct {
 	Chosen        string   `json:"chosen"`
 	ChosenName    string   `json:"chosen_name"`
 	InUse         string   `json:"in_use"`
+	InUseDefault  bool     `json:"in_use_default"`
 	Orchestrators []Choice `json:"orchestrators,omitempty"`
 	Latest        []Choice `json:"latest"`
 	Older         []Choice `json:"older"`
@@ -692,6 +693,7 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 	out.Chosen = spec.Chosen
 	out.ChosenName = spec.ChosenName
 	out.InUse = spec.InUse
+	out.InUseDefault = spec.InUseIsDefault
 	out.Orchestrators = toMenuChoices(spec.Orchestrators)
 	out.Latest = toMenuChoices(spec.Latest)
 	out.Older = toMenuChoices(spec.Older)

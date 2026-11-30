@@ -402,20 +402,22 @@ type ModelMenuInput struct {
 	AccountWorking bool
 }
 
-// ModelMenuSpec 是跨端共用的输入栏模型选择器投影。
+// ModelMenuSpec 是跨端共用的输入栏模型选择器投影。InUseIsDefault：没选模型时，在用的就是「默认」现在指向的那个
+// （或清单说不出默认指向谁）；为假时按钮只写 InUse，不写「默认」，免得照会话记录接着别的模型的对话也显示成默认。
 type ModelMenuSpec struct {
-	Available     bool
-	Harness       bool
-	CanOpen       bool
-	Chosen        string
-	ChosenName    string
-	InUse         string
-	FallbackModel string
-	Orchestrators []MenuChoice
-	Latest        []MenuChoice
-	Older         []MenuChoice
-	LatestOptions []ModelOption
-	OlderOptions  []ModelOption
+	Available      bool
+	Harness        bool
+	CanOpen        bool
+	Chosen         string
+	ChosenName     string
+	InUse          string
+	InUseIsDefault bool
+	FallbackModel  string
+	Orchestrators  []MenuChoice
+	Latest         []MenuChoice
+	Older          []MenuChoice
+	LatestOptions  []ModelOption
+	OlderOptions   []ModelOption
 }
 
 // BuildModelMenu 统一计算输入栏模型菜单的可用性、默认/当前模型展示与分组条目。
@@ -436,6 +438,7 @@ func BuildModelMenu(in ModelMenuInput) ModelMenuSpec {
 
 	if reported := EffectiveReportedModel(in.State, in.Catalog); reported != "" {
 		spec.InUse = ModelName(reported, latest, older)
+		spec.InUseIsDefault = IsDefaultTarget(reported, in.HarnessModels, latest, older)
 	}
 	if in.State.Model != nil && *in.State.Model != DefaultModel {
 		spec.Chosen = *in.State.Model
@@ -506,4 +509,14 @@ func BuildEffortSpec(s State, fallbackModel string, lists ...[]ModelOption) Effo
 		ActiveIndex: EffortLevelIndex(active),
 		Levels:      levels,
 	}
+}
+
+// IsDefaultTarget：模型 id 是不是清单里「默认」那一项现在对应的完整模型；清单说不出默认指向谁时算是。
+func IsDefaultTarget(id string, lists ...[]ModelOption) bool {
+	for _, models := range lists {
+		if i := slices.IndexFunc(models, func(o ModelOption) bool { return o.Value == DefaultModel }); i >= 0 && models[i].ResolvedModel != "" {
+			return models[i].ResolvedModel == id
+		}
+	}
+	return true
 }

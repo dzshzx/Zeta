@@ -180,7 +180,10 @@ struct ModelMenuButton: View {
 
     private var label: String {
         if !menu.chosenName.isEmpty { return menu.chosenName }
-        if !menu.inUse.isEmpty { return String(localized: "默认（\(menu.inUse)）") }
+        if !menu.inUse.isEmpty {
+            // 在用的不是「默认」现在指向的那个（照会话记录接着别的模型）时只写它的名字
+            return menu.inUseDefault ? String(localized: "默认（\(menu.inUse)）") : menu.inUse
+        }
         return String(localized: "默认")
     }
 
