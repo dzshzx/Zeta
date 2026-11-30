@@ -43,6 +43,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	agyToolPermission := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyToolPermissionFromSettings}).get
 	claudeQuota := newQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessClaude) })
 	agyQuota := newAgyQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessAgy) })
+	swarmReader := agystore.NewSwarmReader(nil)
 	h.m = conv.NewManager(conv.Deps{
 		Start:       startHost(e),
 		Attach:      attachHost(e),
@@ -107,6 +108,9 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		Artifacts:    func(session string) []agystore.ArtifactInfo { return agystore.ListArtifacts(e.agy, session) },
 		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
 			return agystore.ReadArtifact(e.agy, session, name)
+		},
+		Swarm: func(session string) *agystore.SwarmSnapshot {
+			return swarmReader.Read(e.agy, session)
 		},
 	}, h.send)
 	go adoptHosts(e, h.m)

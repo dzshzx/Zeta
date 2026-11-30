@@ -114,6 +114,7 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 			return false
 		}
 		c.r.ApplyAssistant(*e.Message, false)
+		c.observeSwarmAssistant(e.Message)
 		return true
 	case "user":
 		return c.handleUser(e, fromSubagent)
@@ -231,6 +232,7 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 		return true
 	}
 	c.r.ApplyUser(*e.Message, false, transcript.UserOptions{Result: e.ToolUseResult})
+	c.observeSwarmUser(e.Message)
 	return true
 }
 
@@ -347,6 +349,7 @@ func (c *Conversation) handleResult(e event) bool {
 			c.endTurn(outcomeDone)
 		}
 	}
+	c.refreshSwarm()
 	return true
 }
 
@@ -454,6 +457,7 @@ func (c *Conversation) setSession(id string) {
 	if c.deps.SessionChanged != nil {
 		c.deps.SessionChanged(c, before, id)
 	}
+	c.refreshSwarm()
 	c.changed()
 }
 

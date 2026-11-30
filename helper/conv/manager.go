@@ -456,6 +456,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		delete(c.options, client)
 		c.unwatchSubagents(client)
 		c.unwatchTaskOutputs(client)
+		c.syncSwarmWatch()
 		return nil, nil
 	})
 }
@@ -527,9 +528,9 @@ func (c *Conversation) releasable(now time.Time) bool {
 	return true
 }
 
-// active：在回答、在等用户回应，或者还有后台任务在跑。
+// active：在回答、在等用户回应，或者还有后台任务或 Swarm 成员在跑。
 func (c *Conversation) active() bool {
-	return c.busy || len(c.prompts) > 0 || c.backgroundTasks > 0
+	return c.busy || len(c.prompts) > 0 || c.backgroundTasks > 0 || c.swarmWorkingCount() > 0
 }
 
 // sessionChanged：对话拿到了（或换了）会话号，按会话号找对话的地方跟着换。

@@ -8,23 +8,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
-func TestSwarmSeedExtraction(t *testing.T) {
-	skipped := []obj{
-		{"type": "assistant", "message": obj{"id": "m1", "content": []any{
-			obj{"type": "tool_use", "id": "s1", "name": "swarm", "input": obj{"action": "title", "title": "测试"}},
-			obj{"type": "tool_use", "id": "other", "name": "read_file", "input": obj{}},
-		}}},
-		{"type": "user", "message": obj{"content": []any{
-			obj{"type": "tool_result", "tool_use_id": "s1", "content": "ok"},
-			obj{"type": "tool_result", "tool_use_id": "other", "content": "ignored"},
-		}}},
-	}
-	seed := swarmSeed(skipped)
-	if len(seed) != 2 {
-		t.Fatalf("swarmSeed len = %d, want 2", len(seed))
-	}
-}
-
 func TestReconcileAgyMarksClearsStaleLocalMarks(t *testing.T) {
 	home := t.TempDir()
 	e := newEnvAt(home, "zeta")

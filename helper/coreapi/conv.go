@@ -484,10 +484,15 @@ type SwarmMember struct {
 	ConversationID string `json:"conversationId,omitempty"`
 }
 
-// SwarmState 是 Antigravity 协同工作板状态。
+// SwarmState 是 Antigravity 协同工作板状态（慢变字段，随 conv.state.swarm 推送）。
 type SwarmState struct {
-	Title   string        `json:"title,omitempty"`
-	Members []SwarmMember `json:"members"`
+	Title             string        `json:"title,omitempty"`
+	Members           []SwarmMember `json:"members"`
+	WorkingCount      int           `json:"workingCount,omitempty"`
+	AlertCount        int           `json:"alertCount,omitempty"`
+	RemoteUnsupported bool          `json:"remoteUnsupported,omitempty"`
+	Backend           string        `json:"backend,omitempty"`
+	ReadError         string        `json:"readError,omitempty"`
 }
 
 // SetAgent 设新对话（两种工具都行）的 `--agent` 启动项（conv.set_agent）。

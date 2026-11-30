@@ -290,6 +290,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)
+	c.refreshSwarm()
 	c.changed()
 }
 
@@ -409,6 +410,8 @@ func (c *Conversation) endTurnState() {
 	c.r.FinishTurn(false)
 	c.subagentsProcessEnded()
 	c.taskOutputsProcessEnded()
+	clear(c.swarmToolIDs)
+	c.refreshSwarm()
 	c.changed()
 }
 

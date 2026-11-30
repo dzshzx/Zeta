@@ -15,13 +15,14 @@ type Activity struct {
 }
 
 func (c *Conversation) activity() Activity {
-	a := Activity{Tasks: c.backgroundTasks, TurnEnd: c.turnEnd}
+	tasks := c.backgroundTasks + c.swarmWorkingCount()
+	a := Activity{Tasks: tasks, TurnEnd: c.turnEnd}
 	switch {
 	case len(c.prompts) > 0:
 		a.State = "waiting"
 	case c.busy:
 		a.State = "answering"
-	case c.backgroundTasks > 0:
+	case tasks > 0:
 		a.State = "background"
 	case c.proc != nil:
 		a.State = "idle"
