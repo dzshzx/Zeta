@@ -345,23 +345,22 @@ class ClaudeDefaultsTest {
         assertTrue(agyDefaultEffortChoices(hub, Backends.LOCAL).isEmpty())
     }
 
-    /** 导入备份（[Settings.restore]）后各项按导入的值重读：盖在设置首页上的备份页关掉后，首页显示的是导入的值。 */
+    /** 导入备份后各项按导入的值刷新内存状态与本机设置：空着的新对话换到导入的默认工作目录。 */
     @Test
     fun restoreRefreshesObservedSettings() {
         val hub = Fixtures.readyHub(app)
-        assertTrue(
-            hub.settings.restore(
-                mapOf(
-                    "autoTitle" to false,
-                    "autoCompact" to false,
-                    "autoCompactPercent" to 70,
-                    "cwd" to "/workspace/other",
-                ),
-            ),
-        )
-        assertFalse(hub.settings.autoTitle)
-        assertFalse(hub.settings.autoCompact)
-        assertEquals(70, hub.settings.autoCompactPercent)
+        val writes =
+            mapOf<String, Any?>(
+                "autoTitle" to false,
+                "autoCompact" to false,
+                "autoCompactPercent" to 70,
+                "cwd" to "/workspace/other",
+            )
+        assertTrue(hub.settings.restore(mapOf("cwd" to "/workspace/other")))
+        hub.applyImportedHubState(writes)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
+        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
         assertEquals("/workspace/other", hub.settings.env?.defaultCwd)
         // 空着的新对话换到导入的默认工作目录
         hub.renewBlank()

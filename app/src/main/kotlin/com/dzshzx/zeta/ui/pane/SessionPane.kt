@@ -532,7 +532,7 @@ private fun rememberFarPinned(
             return@LaunchedEffect
         }
         syncFarPinned(hub, missingPins, onFound = { farPinned = it }) { gone ->
-            hub.settings.pinnedSessions = hub.settings.pinnedSessions - gone
+            hub.sessionList.dropPinnedKeys(gone)
         }
     }
     return farPinned

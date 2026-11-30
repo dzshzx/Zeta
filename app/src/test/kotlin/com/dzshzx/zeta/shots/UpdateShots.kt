@@ -31,9 +31,12 @@ class UpdateShots : ShotTest() {
         )
 
     private fun about(name: String, state: UpdateState) {
+        val hub = Fixtures.readyHub(app)
         AppUpdates.get(app).preview(enabled = true, state = state)
         shoot(name) {
-            MiuixPage(title = "设置", onBack = {}) { item { AboutGroup(onOpenSubPage = {}) } }
+            MiuixPage(title = "设置", onBack = {}) {
+                item { AboutGroup(hub = hub, onOpenSubPage = {}) }
+            }
         }
     }
 

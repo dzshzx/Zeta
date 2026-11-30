@@ -18,6 +18,33 @@ import (
 // Pinned：会话 s 置顶了（核心报的，或本机设置里还没迁过去的）。
 func (h *Hub) Pinned(s hostlink.Session) bool { return s.Pinned || h.pins.has(s) }
 
+// PinnedKeys 返回当前所有置顶会话的键集合（合并核心已报置顶与本机待迁置顶，已去重排序）。
+func (h *Hub) PinnedKeys() []string {
+	seen := make(map[string]struct{}, len(h.pins.keys))
+	for k := range h.pins.keys {
+		if trimmed := strings.TrimSpace(k); trimmed != "" {
+			seen[trimmed] = struct{}{}
+		}
+	}
+	add := func(s hostlink.Session) {
+		if s.Pinned && s.ID != "" {
+			seen[settings.PinKey(s.Backend, s.ID)] = struct{}{}
+		}
+	}
+	for _, s := range h.sessions {
+		add(s)
+	}
+	for _, s := range h.search.extra {
+		add(s)
+	}
+	out := make([]string, 0, len(seen))
+	for k := range seen {
+		out = append(out, k)
+	}
+	slices.Sort(out)
+	return out
+}
+
 // TogglePin 置顶或取消置顶会话 s（sessions.pin）：只是标记，会话记录不动。界面先改，核心改完经 sessions.watch 推来；
 // 没改成时改回去，原因交给 failed（主线程上）。取消置顶时本机设置里还没迁过去的那一项也删掉。
 func (h *Hub) TogglePin(s hostlink.Session, failed func(error)) {

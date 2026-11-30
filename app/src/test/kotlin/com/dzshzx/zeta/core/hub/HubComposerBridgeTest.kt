@@ -189,7 +189,7 @@ class HubComposerBridgeTest {
     }
 
     @Test
-    fun savedPromptsCrudAndLegacyMigrationThroughZetaHub() {
+    fun savedPromptsCrudThroughZetaHub() {
         val platform =
             AndroidHubPlatform(app, keyFactory = { key }, keyStore = MemorySshKeyStore())
                 .also(platforms::add)
@@ -204,20 +204,18 @@ class HubComposerBridgeTest {
         val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
-        val legacy = listOf(SavedPrompt("legacy-1", "旧指令", "总结本周改动"))
         val bridge =
             HubComposerBridge(
                     drafts = drafts,
                     tempUploadDir = File(tempDir, "stage-prompts"),
-                    legacyPromptLoader = { legacy },
                     clientProvider = { client },
                 )
                 .also(bridges::add)
         bridge.bindClient(client)
 
-        // 首次加载时中枢为空，自动迁入旧常用指令
-        val initial = bridge.loadPrompts()
-        assertEquals(listOf("旧指令" to "总结本周改动"), initial.map { it.name to it.text })
+        assertTrue(bridge.loadPrompts().isEmpty())
+        val seeded = bridge.replacePrompts(listOf(SavedPrompt("prompt-1", "旧指令", "总结本周改动")))
+        assertEquals(listOf("旧指令" to "总结本周改动"), seeded.map { it.name to it.text })
 
         // 新增、修改、排序、删除均走 prompts.* RPC
         val afterAdd = bridge.addPrompt("巡检", "检查服务健康状态").getOrThrow()
@@ -233,8 +231,8 @@ class HubComposerBridgeTest {
 
         val afterRemove = bridge.removePrompt(addedId)
         assertEquals(1, afterRemove.size)
-        assertEquals("legacy-1", afterRemove[0].id)
-        awaitMain(5) { bridge.observedPrompts.map { it.id } == listOf("legacy-1") }
+        assertEquals("prompt-1", afterRemove[0].id)
+        awaitMain(5) { bridge.observedPrompts.map { it.id } == listOf("prompt-1") }
     }
 
     @Test

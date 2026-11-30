@@ -81,7 +81,7 @@ internal fun AssistantSettingsScreen(
 ) {
     val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
     var harness by remember { mutableStateOf(hub.settings.assistantHarness) }
-    val effectiveHarness = harness ?: hub.settings.defaultHarness(Backends.LOCAL)
+    val effectiveHarness = harness ?: hub.defaultHarness(Backends.LOCAL)
     MiuixPage(title = Strings.settingsAssistantTitle(), onBack = onBack) {
         // HyperOS 的长按电源键默认直接拉起小爱，要靠 Zeta 自带的 LSPosed 模块交给
         // Zeta；模块装没装上、最近的记录在诊断页（AssistantDiagnosticsGroup）

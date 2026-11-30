@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.Component
 import com.dzshzx.zeta.core.about.Licenses
 import com.dzshzx.zeta.core.about.ThirdParty
@@ -54,11 +55,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 组下一行非官方声明。
  */
 @Composable
-internal fun AboutGroup(onOpenSubPage: (SettingsSubPage) -> Unit) {
+internal fun AboutGroup(hub: ConversationHub, onOpenSubPage: (SettingsSubPage) -> Unit) {
     val updates = AppUpdates.get(LocalContext.current)
     PreferenceGroup(title = Strings.aboutTitle(), footer = ZetaInfo.unofficial) {
         item { VersionRow(updates, onOpenUpdate = { onOpenSubPage(SettingsSubPage.Update) }) }
-        if (updates.enabled) item { AutoUpdateSwitch() }
+        if (updates.enabled) item { AutoUpdateSwitch(hub) }
         item {
             val context = LocalContext.current
             ArrowPreference(

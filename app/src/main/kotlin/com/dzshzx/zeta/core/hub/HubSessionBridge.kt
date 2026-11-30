@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.str
@@ -24,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -43,7 +45,13 @@ interface SessionHubBridge {
 
     fun setSort(sort: SessionSort)
 
+    fun setSortSync(sort: SessionSort): Boolean
+
     fun togglePin(backend: String, id: String)
+
+    fun listPins(): Set<String>?
+
+    fun importPins(pins: Collection<String>): Boolean
 
     fun rename(backend: String, id: String, title: String)
 
@@ -135,6 +143,17 @@ class HubSessionBridge(
     override fun setSort(sort: SessionSort) =
         submitRpc("sort", buildJsonObject { put("sort", sort.key) })
 
+    override fun setSortSync(sort: SessionSort): Boolean {
+        val client = ensureReadyClient() ?: return false
+        return runCatching {
+            client.call("sort", buildJsonObject { put("sort", sort.key) })
+        }
+            .onFailure { err ->
+                DiagLog.warn(DiagTopic.App, "zeta-hub 同步排序失败：${err.message}")
+            }
+            .isSuccess
+    }
+
     override fun togglePin(backend: String, id: String) =
         submitRpc(
             "pin",
@@ -144,6 +163,29 @@ class HubSessionBridge(
             },
             notifyOnError = true,
         )
+
+    override fun listPins(): Set<String>? {
+        val client = ensureReadyClient() ?: return null
+        return runCatching {
+            client.call("pins.list").jsonObject.stringList("pins").toCollection(LinkedHashSet())
+        }
+            .onFailure { err ->
+                DiagLog.warn(DiagTopic.App, "zeta-hub 读取置顶列表失败：${err.message}")
+            }
+            .getOrNull()
+    }
+
+    override fun importPins(pins: Collection<String>): Boolean {
+        val client = ensureReadyClient() ?: return false
+        val params = buildJsonObject {
+            putJsonArray("pins") { pins.forEach { add(JsonPrimitive(it)) } }
+        }
+        return runCatching { client.call("pins.import", params) }
+            .onFailure { err ->
+                DiagLog.warn(DiagTopic.App, "zeta-hub 导入置顶列表失败：${err.message}")
+            }
+            .isSuccess
+    }
 
     override fun rename(backend: String, id: String, title: String) =
         submitRpc(
@@ -259,6 +301,26 @@ class HubSessionBridge(
             notifyOnError = true,
             resyncOnError = true,
         )
+
+    override fun setDeviceCwdSync(id: String, path: String): Boolean {
+        val client = ensureReadyClient() ?: return false
+        return runCatching {
+            client.call(
+                "device.setcwd",
+                buildJsonObject {
+                    put("id", id)
+                    put("path", path)
+                },
+            )
+        }
+            .onFailure { err ->
+                DiagLog.warn(DiagTopic.App, "zeta-hub 同步工作目录失败（$id）：${err.message}")
+            }
+            .isSuccess
+    }
+
+    override fun selectBackend(backend: String) =
+        submitRpc("backend", buildJsonObject { put("id", backend) })
 
     override fun setDeviceVia(
         id: String,

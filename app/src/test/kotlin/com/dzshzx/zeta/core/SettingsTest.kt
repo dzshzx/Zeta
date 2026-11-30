@@ -36,8 +36,8 @@ class SettingsTest {
         try {
             snapshot.enter {
                 settings.phoneTools
-                settings.darkTheme
-                settings.pinnedSessions
+                settings.darkThemeCache
+                settings.keepScreenOn
                 settings.env
             }
         } finally {
@@ -49,17 +49,17 @@ class SettingsTest {
     @Test
     fun writesGoToTheSettingsFile() {
         val settings = Settings.of(app)
-        settings.darkTheme = true
-        settings.autoCompactPercent = 70
-        settings.pinnedSessions = setOf("s1")
+        settings.updateDarkThemeCache(true)
+        settings.keepScreenOn = false
+        settings.assistantModel = "opus"
         assertTrue(prefs().getBoolean("dark", false))
-        assertEquals(70, prefs().getInt("autoCompactPercent", 0))
-        assertEquals(setOf("s1"), prefs().getStringSet("pinnedSessions", null))
+        assertFalse(prefs().getBoolean("keepScreenOn", true))
+        assertEquals("opus", prefs().getString("assistantModel", null))
         // 写 null 是删掉这一项，回到默认
-        settings.darkTheme = null
-        settings.autoCompactPercent = null
+        settings.updateDarkThemeCache(null)
+        settings.assistantModel = null
         assertFalse(prefs().contains("dark"))
-        assertFalse(prefs().contains("autoCompactPercent"))
+        assertFalse(prefs().contains("assistantModel"))
     }
 
     /** 存着的默认工作目录原样读出；存的环境里没有这一项时用 Linux 用户的家目录。 */
@@ -85,27 +85,22 @@ class SettingsTest {
     fun restoreRereadsEveryPref() {
         val settings = Settings.of(app)
         settings.keepScreenOn = true
-        settings.darkTheme = null
         val folders = listOf(SharedFolder("Download", "/storage/emulated/0/Download"))
         assertTrue(
             settings.restore(
                 mapOf(
                     "keepScreenOn" to false,
-                    "dark" to true,
                     "interfaceScale" to 0.9f,
                     "assistantModel" to "opus",
                     "sharedFolders" to SharedFolders.encode(folders),
-                    "remoteClaude" to setOf("r-1/autoTitle=false"),
                 ),
             ),
         )
         assertFalse(settings.keepScreenOn)
-        assertEquals(true, settings.darkTheme)
         assertEquals(0.9f, settings.interfaceScale)
         assertEquals("opus", settings.assistantModel)
         assertEquals(folders, settings.sharedFolders)
         assertEquals(folders, SharedFolders.current)
-        assertEquals(mapOf("r-1/autoTitle" to "false"), settings.remoteClaude)
         assertTrue(settings.restore(mapOf("assistantModel" to null)))
         assertNull(settings.assistantModel)
     }

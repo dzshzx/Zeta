@@ -46,7 +46,7 @@ class SshKeyStoreTest {
                 hostKey,
                 key = k2.id,
             )
-        hub.settings.remoteHosts = listOf(h1, h2)
+        hub.updateRemoteHosts(listOf(h1, h2))
 
         assertEquals(listOf("工作机"), hub.hostsUsingKey(k1.id).map { it.name })
         hub.deleteImportedKey(k1.id)

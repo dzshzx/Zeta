@@ -24,7 +24,6 @@ import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.HubMigration
 import com.dzshzx.zeta.core.hub.HubSessionBridge
-import com.dzshzx.zeta.core.hub.HubSettingsSync
 import com.dzshzx.zeta.core.hub.LocalEnvSpec
 import com.dzshzx.zeta.core.hub.PhoneConfigSpec
 import com.dzshzx.zeta.core.hub.SharedFolderSpec
@@ -69,9 +68,6 @@ class AndroidHubPlatform(
     val hubDir: File
         get() = File(app.filesDir, HUB_DIR_NAME)
 
-    /** 归属中枢的设置改动只经它推给 `zeta-hub`；装包里没有 `zeta-hub` 时没有可推的对象。 */
-    private val hubSettingsSync = HubSettingsSync { if (hubBinaryAvailable()) zetaHub else null }
-
     @Volatile private var sessionBridge: HubSessionBridge? = null
     @Volatile private var conversationBridge: HubConversationBridge? = null
     @Volatile private var accountsBridge: HubAccountsBridge? = null
@@ -112,7 +108,7 @@ class AndroidHubPlatform(
 
     override fun attach(hub: ConversationHub) {
         this.hub = hub
-        settings.observeHubSettings(::syncHubSettings)
+        settings.observeRuntimeConfig(::syncConversationRuntimeConfig)
         HubExitLog.shared.attach(File(app.filesDir, "diag/hub-exits.json"))
         DiagLog.init(File(app.filesDir, "diag/events.jsonl")) { level, text ->
             when (level) {
@@ -215,7 +211,6 @@ class AndroidHubPlatform(
                 program = hubProgram,
             )
             .also { client ->
-                client.addObserver(hubSettingsSync)
                 client.addObserver(hubStartFailures)
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
@@ -248,13 +243,10 @@ class AndroidHubPlatform(
         get() = zetaHubLazy.value
 
     /**
-     * 把旧 `zeta.xml` 里的设备清单与设置、置顶会话，旧 `zeta_drafts` 与 `files/drafts` 里的输入草稿迁到 [hubDir]（各自幂等，
-     * 迁过的跳过）。只在 [zetaHubLazy] 创建客户端前调用一次；失败的留到下次进程启动再迁。
+     * 把旧 `zeta_drafts` 与 `files/drafts` 里的输入草稿一次性迁到 [hubDir]（幂等，迁过的跳过）。只在 [zetaHubLazy] 创建客户端前调用一次。
      */
     private fun migrateBeforeHubStarts() {
         val store = prefs(Settings.FILE)
-        HubMigration.migrateSettings(store, hubDir)
-        HubMigration.migratePins(store, hubDir)
         HubMigration.migrateDrafts(
             prefs = store,
             draftPrefs = prefs(ComposerDrafts.PREFS),
@@ -283,7 +275,6 @@ class AndroidHubPlatform(
             HubComposerBridge(
                 drafts = hub.drafts,
                 tempUploadDir = File(app.cacheDir, "hub-uploads"),
-                legacyPromptLoader = { PromptStore.load(app) },
             ) {
                 zetaHub
             }
@@ -306,18 +297,12 @@ class AndroidHubPlatform(
         if (!hubBinaryAvailable()) return
         val bridge =
             HubConversationBridge(hub, { zetaHub }) {
-                hubSettingsSync.flush(10_000L)
+                configBridge?.flush(10_000L)
                 sessionBridge?.flush(10_000L)
             }
         conversationBridge = bridge
         if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
         hub.attachConversationBridge(bridge)
-    }
-
-    /** 把归属中枢的设置、置顶会话（[hubSettingsSync]）与运行期对话环境的改动推给 `zeta-hub`。 */
-    private fun syncHubSettings(changedKeys: Set<String>) {
-        hubSettingsSync.record(settings, changedKeys)
-        syncConversationRuntimeConfig(changedKeys)
     }
 
     private fun syncConversationRuntimeConfig(changedKeys: Set<String>) {
@@ -336,7 +321,6 @@ class AndroidHubPlatform(
 
     /** 等待已排队的运行期中枢同步任务执行完毕（供测试确定性等待）。 */
     internal fun flushHubSync(timeoutMs: Long = 10_000L) {
-        hubSettingsSync.flush(timeoutMs)
         sessionBridge?.flush(timeoutMs)
         conversationBridge?.flush(timeoutMs)
         accountsBridge?.flush(timeoutMs)

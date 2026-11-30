@@ -47,45 +47,46 @@ class HostClaudeTest {
             backend = backend,
         )
 
-    /** 远程设备没设过的照手机的；设过以后和手机互不影响。 */
+    /** 各台设备的本地 Claude 选项（自动压缩、压缩时机、自动标题）按设备独立维护，互不影响。 */
     @Test
-    fun remoteFollowsThePhoneUntilSet() {
-        val settings = hub().settings
-        val phone = settings.claude(Backends.LOCAL)
-        val station = settings.claude(remote)
-        phone.autoCompact = false
-        phone.autoCompactPercent = 70
-        phone.autoTitle = false
-        assertFalse(station.autoCompact)
-        assertEquals(70, station.autoCompactPercent)
-        assertFalse(station.autoTitle)
+    fun perHostClaudeLocalSettingsAreIsolated() {
+        val hub = hub()
+        hub.setLocalClaude(
+            Backends.LOCAL,
+            autoCompact = false,
+            compactPercent = 70,
+            autoTitle = false,
+        )
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
+        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
 
-        station.autoCompact = true
-        station.autoCompactPercent = null
-        station.autoTitle = true
-        assertTrue(station.autoCompact)
-        assertNull("明确设成默认点，不再照手机的 70%", station.autoCompactPercent)
-        assertTrue(station.autoTitle)
-        assertFalse(settings.autoCompact)
-        assertEquals(70, settings.autoCompactPercent)
-        assertFalse(settings.autoTitle)
+        hub.setLocalClaude(remote, autoCompact = true, clearCompactPercent = true, autoTitle = true)
+        assertTrue(hub.claudeLocal(remote).autoCompact)
+        assertNull(hub.claudeLocal(remote).compactPercent)
+        assertTrue(hub.claudeLocal(remote).autoTitle)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
+        assertEquals(70, hub.claudeLocal(Backends.LOCAL).compactPercent)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoTitle)
 
-        phone.autoCompact = true
-        station.autoCompact = false
-        assertTrue(settings.autoCompact)
-        assertFalse(settings.claude(remote).autoCompact)
+        hub.setLocalClaude(Backends.LOCAL, autoCompact = true)
+        hub.setLocalClaude(remote, autoCompact = false)
+        assertTrue(hub.claudeLocal(Backends.LOCAL).autoCompact)
+        assertFalse(hub.claudeLocal(remote).autoCompact)
     }
 
     @Test
     fun removingAHostDropsWhatBelongsToIt() {
         val hub = hub()
-        hub.settings.claude(remote).autoTitle = false
+        hub.setLocalClaude(remote, autoTitle = false)
+        hub.setDefaultHarness(remote, Harnesses.AGY)
         ScheduleStore.update(app) { listOf(task("phone", Backends.LOCAL), task("station", remote)) }
         NotifyRuleStore.update(app) {
             listOf(rule("phone", Backends.LOCAL), rule("station", remote))
         }
         hub.updateRemoteHosts(emptyList())
-        assertEquals(emptyMap<String, String>(), hub.settings.remoteClaude)
+        assertTrue(hub.claudeLocal(remote).autoTitle)
+        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(remote))
         assertEquals(listOf("phone"), ScheduleStore.load(app).map { it.id })
         assertEquals(listOf("phone"), NotifyRuleStore.load(app).map { it.id })
     }

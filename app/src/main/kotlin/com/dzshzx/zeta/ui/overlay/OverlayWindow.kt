@@ -58,7 +58,7 @@ internal class OverlayWindow(
             setViewTreeSavedStateRegistryOwner(this@OverlayWindow)
             setContent {
                 val hub = ConversationHub.get(service.application)
-                ZetaTheme(darkTheme = hub.settings.darkTheme) {
+                ZetaTheme(darkTheme = hub.darkTheme) {
                     // 部分 ROM 给悬浮层分配软件 Canvas，Miuix 的连续圆角和毛玻璃用 RuntimeShader，它只看系统版本，所以悬浮层里都关掉：
                     // 圆角退回普通圆角，弹出的东西用不透明底色。
                     // 悬浮窗不在 Miuix 的 Scaffold 里：要弹东西用 Window* 版本

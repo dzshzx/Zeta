@@ -155,8 +155,8 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             resetLocalCwd = null
             if (hub.deviceBridge != null) hub.setDefaultCwd(Backends.LOCAL, cwd)
         }
-        if (own.agy && !own.claude && !settings.hasDefaultHarness(Backends.LOCAL)) {
-            settings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+        if (own.agy && !own.claude) {
+            hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
         }
         // 顺带把磁盘上的镜像脚本换成这个版本的
         image.refresh()

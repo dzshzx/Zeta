@@ -206,8 +206,6 @@ class HubSessionBridgeTest {
         )
 
         val hub = newOfflineHub()
-        hub.settings.backend = host1.id
-        hub.settings.paneAll = false
 
         val client = startRealHubClient(hubDir)
         val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
@@ -332,7 +330,7 @@ class HubSessionBridgeTest {
         val added = hub.addRemoteHost(target, RemoteHost.Via.Direct, probed).getOrThrow()
         hub.onRemoteHostAdded(added, probed)
         awaitMain { hub.remoteHost(added.id)?.target == target }
-        assertTrue("设备变动不应写回 zeta.xml 的 remoteHosts", hub.settings.remoteHosts.isEmpty())
+        assertNull("设备变动不应写回 zeta.xml 的 remoteHosts", hub.settings.snapshot()["remoteHosts"])
 
         // 2. 改名、改默认目录、开关连接、信任新指纹、切换登录密钥与删密钥清引用
         hub.rename(added.id, "工作站甲")
@@ -478,9 +476,15 @@ class HubSessionBridgeTest {
                     recorded += "sort:${sort.key}"
                 }
 
+                override fun setSortSync(sort: SessionSort): Boolean = true
+
                 override fun togglePin(backend: String, id: String) {
                     recorded += "pin:$backend/$id"
                 }
+
+                override fun listPins(): Set<String> = emptySet()
+
+                override fun importPins(pins: Collection<String>): Boolean = true
 
                 override fun rename(backend: String, id: String, title: String) {
                     recorded += "rename:$backend/$id:$title"

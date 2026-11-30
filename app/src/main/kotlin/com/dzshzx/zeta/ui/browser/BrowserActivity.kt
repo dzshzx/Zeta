@@ -104,7 +104,7 @@ class BrowserActivity : ComponentActivity() {
         enableEdgeToEdge()
         val hub = ConversationHub.get(application)
         setContent {
-            val dark = hub.settings.darkTheme ?: isSystemInDarkTheme()
+            val dark = hub.darkTheme ?: isSystemInDarkTheme()
             DisposableEffect(dark) {
                 val style =
                     if (dark) SystemBarStyle.dark(AndroidColor.TRANSPARENT)
@@ -112,7 +112,7 @@ class BrowserActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            ZetaTheme(darkTheme = hub.settings.darkTheme) { BrowserScreen(onExit = ::finish) }
+            ZetaTheme(darkTheme = hub.darkTheme) { BrowserScreen(onExit = ::finish) }
         }
     }
 

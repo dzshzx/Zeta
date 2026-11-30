@@ -12251,20 +12251,6 @@ object Strings {
     fun settingsBackupMachineUpdateDevCert(): String = catalog.say("settingsBackupMachineUpdateDevCert")
 
     /**
-     * 「本机上次检查更新的时间」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineUpdateCheckedAt(): String = catalog.say("settingsBackupMachineUpdateCheckedAt")
-
-    /**
-     * 「本机已提醒过的新版本」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineUpdateNotified(): String = catalog.say("settingsBackupMachineUpdateNotified")
-
-    /**
      * 「为后台运行临时静音且尚未恢复的应用，属于本机当前状态」
      *
      * 导入设置时跳过的这台手机特有的一项的原因。
@@ -12272,60 +12258,11 @@ object Strings {
     fun settingsBackupMachineMutedApps(): String = catalog.say("settingsBackupMachineMutedApps")
 
     /**
-     * 「各远程设备的自动压缩、压缩时机与自动标题设置，随远程设备列表保存」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineRemoteClaude(): String = catalog.say("settingsBackupMachineRemoteClaude")
-
-    /**
-     * 「远程设备通过本机密钥连接（Debian 中的 ~/.ssh 密钥，或保存在本机的 Zeta 直连密钥），更换手机后请先在远程设备添加新手机公钥后再重新添加」
-     *
-     * 导入设置时跳过的这台手机特有的一项（远程设备清单）的原因。
-     */
-    fun settingsBackupMachineRemoteHosts(): String = catalog.say("settingsBackupMachineRemoteHosts")
-
-    /**
-     * 「侧栏当前选中的设备，随远程设备列表保存」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineBackend(): String = catalog.say("settingsBackupMachineBackend")
-
-    /**
-     * 「侧栏是否显示全部设备的对话，随远程设备列表保存」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachinePaneAll(): String = catalog.say("settingsBackupMachinePaneAll")
-
-    /**
-     * 「本机自定义名称，更换手机后将按新设备名称显示」
-     *
-     * 导入设置时跳过的这台手机特有的一项的原因。
-     */
-    fun settingsBackupMachineLocalName(): String = catalog.say("settingsBackupMachineLocalName")
-
-    /**
      * 「定时任务在本机已注册的闹钟记录，用于重排时取消已删除任务的闹钟；导入定时任务后会自动重新编排」
      *
      * 导入设置时跳过的这台手机特有的一项的原因。
      */
     fun settingsBackupMachineAlarms(): String = catalog.say("settingsBackupMachineAlarms")
-
-    /**
-     * 「本机设置是否已迁移到共用中枢的标记，更换手机或重装后会自动重新迁移」
-     *
-     * 导入设置时跳过的这台手机特有的一项（中枢设置迁移标记）的原因。
-     */
-    fun settingsBackupMachineHubMigratedSettings(): String = catalog.say("settingsBackupMachineHubMigratedSettings")
-
-    /**
-     * 「本机置顶会话是否已迁移到共用中枢的标记，更换手机或重装后会自动重新迁移」
-     *
-     * 导入设置时跳过的这台手机特有的一项（置顶会话迁移标记）的原因。
-     */
-    fun settingsBackupMachineHubMigratedPins(): String = catalog.say("settingsBackupMachineHubMigratedPins")
 
     /**
      * 「本机输入草稿是否已迁移到共用中枢的标记，更换手机或重装后会自动重新迁移」

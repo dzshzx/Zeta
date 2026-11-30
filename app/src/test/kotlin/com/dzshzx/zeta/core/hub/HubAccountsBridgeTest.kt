@@ -200,8 +200,7 @@ class HubAccountsBridgeTest {
         )
 
         val hub = newOfflineHub()
-        hub.settings.remoteHosts = listOf(host)
-        hub.settings.backend = host.id
+        hub.updateRemoteHosts(listOf(host))
         hub.selectBackend(host.id)
 
         val client = startRealHubClient(hubDir)

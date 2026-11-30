@@ -624,7 +624,17 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             )
     }
 
+    override fun refreshPrefs() = Unit
+
+    override fun readPrefs(): com.dzshzx.zeta.core.hub.HubPrefs? = null
+
+    override fun setPrefs(patch: com.dzshzx.zeta.core.hub.HubPrefsPatch) = Unit
+
+    override fun setPrefsSync(patch: com.dzshzx.zeta.core.hub.HubPrefsPatch): Boolean = true
+
     override fun refreshLocalClaude(backend: String) = Unit
+
+    override fun readLocalClaude(backend: String): com.dzshzx.zeta.core.hub.HubClaudeLocal? = null
 
     override fun setLocalClaude(
         backend: String,
@@ -634,7 +644,15 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         autoTitle: Boolean?,
     ) = Unit
 
-    override fun setDefaultHarness(backend: String, harness: String) = Unit
+    override fun setLocalClaudeSync(
+        backend: String,
+        autoCompact: Boolean?,
+        compactPercent: Int?,
+        clearCompactPercent: Boolean,
+        autoTitle: Boolean?,
+    ): com.dzshzx.zeta.core.hub.HubClaudeLocal? = null
+
+    override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) = Unit
 
     override fun readAgySettings(backend: String): AgySettings {
         val params = buildJsonObject { put("backend", backend) }

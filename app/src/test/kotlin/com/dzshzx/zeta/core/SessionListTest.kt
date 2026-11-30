@@ -123,12 +123,12 @@ class SessionListTest {
         val hub = Fixtures.readyHub(app)
         val list = hub.sessionList
         list.listed(listOf(summary("a"), summary("b")))
-        hub.settings.pinnedSessions = setOf("a", "b")
+        list.replacePinnedKeys(setOf("a", "b"))
         hub.open(list.sessions.first())
         val opened = hub.current
         list.delete(list.sessions.first())
         assertEquals(listOf("b"), list.sessions.map { it.id })
-        assertEquals(setOf("b"), hub.settings.pinnedSessions)
+        assertEquals(setOf("b"), list.pinnedKeys)
         assertNotSame(opened, hub.current)
         assertTrue(hub.current.sessionId == null && hub.current.items.isEmpty())
     }

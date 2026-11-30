@@ -21,7 +21,7 @@ class AllHostsListTest {
     private val remote = Fixtures.workstation.id
 
     private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.settings.remoteHosts = listOf(Fixtures.workstation) }
+        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
 
     private fun session(id: String, backend: String, updated: Long) =
         SessionSummary(id, "/p/$id.jsonl", "/w", id, "", updated, backend = backend)
@@ -30,7 +30,7 @@ class AllHostsListTest {
     fun listsOfAllHostsAreMerged() {
         val hub = hub()
         assertEquals(listOf(Backends.LOCAL), hub.listedBackends)
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         assertTrue(hub.allHosts)
         assertEquals(listOf(Backends.LOCAL, remote), hub.listedBackends)
 
@@ -50,7 +50,7 @@ class AllHostsListTest {
     @Test
     fun pushedChangesTouchOnlyTheirHost() {
         val hub = hub()
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         val list = hub.sessionList
         list.received(
             Backends.LOCAL,
@@ -83,7 +83,7 @@ class AllHostsListTest {
     @Test
     fun choosingOneHostLeavesAllHosts() {
         val hub = hub()
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         hub.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
         // 新对话空白页上的胶囊只换新对话开在哪台，列表照旧列全部
         hub.selectBackend(remote)
@@ -96,18 +96,18 @@ class AllHostsListTest {
         assertEquals(listOf(Backends.LOCAL), hub.listedBackends)
         assertTrue(hub.sessionList.sessions.isEmpty())
         // 选的就是侧栏正看着的那台：它已经读到的那些留着
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         hub.sessionList.listedOn(Backends.LOCAL, listOf(session("p1", Backends.LOCAL, 10)))
         hub.sessionList.listedOn(remote, listOf(session("w1", remote, 20)))
         hub.listOnly(Backends.LOCAL)
         assertEquals(listOf("p1"), hub.sessionList.sessions.map { it.id })
     }
 
-    /** 没有远程设备了，存着的「全部设备」不算数。 */
+    /** 没有远程设备了，「全部设备」不算数。 */
     @Test
     fun allHostsNeedsARemoteHost() {
         val hub = Fixtures.readyHub(app)
-        hub.settings.paneAll = true
+        hub.selectAllHosts()
         assertFalse(hub.allHosts)
     }
 

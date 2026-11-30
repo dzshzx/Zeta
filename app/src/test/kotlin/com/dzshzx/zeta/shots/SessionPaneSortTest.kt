@@ -66,7 +66,7 @@ class SessionPaneSortTest : ShotTest() {
 
     private fun show(sort: SessionSort): ConversationHub {
         val hub = Fixtures.readyHub(app)
-        hub.settings.sessionSort = sort
+        hub.sessionList.setSort(sort)
         compose.mainClock.autoAdvance = false
         compose.setContent {
             ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(sessions) }
@@ -102,7 +102,7 @@ class SessionPaneSortTest : ShotTest() {
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
         compose.tap(Strings.sidebarSortCreated())
         settle()
-        assertEquals(SessionSort.Created, hub.settings.sessionSort)
+        assertEquals(SessionSort.Created, hub.sessionList.sort)
         assertOrder("今天", "今天发起的", "更早", "昨天发起的", "三天前的")
     }
 }

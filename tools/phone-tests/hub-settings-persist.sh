@@ -1,7 +1,7 @@
 #!/bin/bash
 # 归属中枢的设置冷启动后改、重启后还在：设置首页的「自动加载网络图片」在冷启动后点一下，等 zeta-hub 把新值存进
-# files/hub/zeta.json，force-stop 后重开，文件和 zeta.xml 里还是新值；重开后一能点就再点一下改回原值，再重开一次确认改回去的也留着。
-# zeta.json 只由 zeta-hub 写（Kotlin 经 settings.sync 推给它），这里只按键名读这一项。
+# files/hub/zeta.json，force-stop 后重开，files/hub/zeta.json 仍是新值；重开后一能点就再点一下改回原值（验证界面
+# 冷启动时也按中枢里的新值回显），再重开一次确认改回去的也留着。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/hub-settings-persist.sh
 # 测试版被 force-stop 后无障碍服务由 AccessibilityGuard 加回去，要几十秒，所以找控件的等待放得宽。
 set -euo pipefail
@@ -9,17 +9,10 @@ set -euo pipefail
 
 COMPONENT=$PKG/com.dzshzx.zeta.ui.MainActivity
 EXTRA=com.dzshzx.zeta.extra.SETTINGS_PAGE
-HUB_JSON=/data/user/0/$PKG/files/hub/zeta.json
 TITLE='^自动加载网络图片$'
 
-# zeta.json 里 autoLoadRemoteImages 的值（true、false；没有这一项时为空）
-hub_value() {
-  android "grep -oE '\"autoLoadRemoteImages\": *\\{[^}]*\\}' $HUB_JSON 2>/dev/null || true" |
-    grep -oE 'true|false' || true
-}
-
-# zeta.xml 里 autoLoadRemoteImages 的值（没有这一项时为空）
-pref_value() { vd prefs autoLoadRemoteImages | grep -oE 'value="(true|false)"' | grep -oE 'true|false' || true; }
+# files/hub/zeta.json 里 autoLoadRemoteImages 的值（true、false；没有这一项时为空）
+hub_value() { vd hub-prefs autoLoadRemoteImages | tr -d '\r'; }
 
 # 冷启动：force-stop 后在测试屏上重开
 relaunch() {
@@ -52,26 +45,24 @@ wait_hub() {
   return 1
 }
 
-# expect_kept <值>：重开后 zeta.json 和 zeta.xml 里都还是 <值>
+# expect_kept <值>：重开后 files/hub/zeta.json 里仍是 <值>
 expect_kept() {
   relaunch
   wait_text '.' 90 || true
   [[ $(hub_value) == "$1" ]] || { echo "重开后 zeta.json 里是「$(hub_value)」，应为 $1"; exit 1; }
-  [[ $(pref_value) == "$1" ]] || { echo "重开后 zeta.xml 里是「$(pref_value)」，应为 $1"; exit 1; }
 }
 
-orig=$(pref_value)
+orig=$(hub_value)
 [[ -n $orig ]] || orig=false
 if [[ $orig == true ]]; then flipped=false; else flipped=true; fi
 echo "原值 $orig，先改成 $flipped"
 
 toggle
 wait_hub "$flipped" 15 || exit 1
-[[ $(pref_value) == "$flipped" ]] || { echo "zeta.xml 里没跟着改：$(pref_value)"; exit 1; }
 expect_kept "$flipped"
 echo "改成 $flipped 后重开，设置还在"
 
-# 重开后一能点就改回去（无障碍服务回来之前点不了，所以不一定赶在中枢初始化期间；那种时序由 HubSettingsSyncTest 覆盖）
+# 重开后界面按中枢里的 $flipped 回显，再点一次切回 $orig，验证冷启动读取与再次写入都正常
 toggle
 wait_hub "$orig" 15 || exit 1
 expect_kept "$orig"

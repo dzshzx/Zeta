@@ -76,7 +76,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 ### 升级测试
 - 用法：`tools/tag-apk && ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/upgrade.sh`，只在模拟器上跑。动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）时跑它。
 - 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时工作树里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让脚本从别的 tag 升级。
-- 脚本把测试版的 `shared_prefs`、`files/hub`、`files/drafts` 挪到一边，以测试版自己的身份按旧版本的存法放进测试数据，冷启动旧版本确认它认得，再覆盖安装当前构建，逐类核对新位置（`files/hub/zeta.json`、`zeta_drafts.json`、`drafts/`、核心的置顶）和界面上的草稿、常用指令列表；当前构建有一次性迁移时，轮询中任何一次看到完成标记已写而数据不在新位置都算失败。收尾挪回原来的数据，删掉测试会话，换装时被系统拿掉的无障碍服务只追加回测试版这一项。
+- 脚本把测试版的 `shared_prefs`、`files/hub`、`files/drafts` 挪到一边，以测试版自己的身份按共用中枢的存法放进测试数据（`files/hub/zeta.json`、`zeta_drafts.json`、`drafts/`、核心的 `~/.config/zeta-dev/pinned`，以及 `zeta.xml` 里的 Linux 环境与 Android 独有设置），冷启动旧版本确认它认得，再覆盖安装当前构建，逐类核对五类数据与界面上的草稿、常用指令列表。收尾挪回原来的数据，删掉测试会话和核心里它的置顶，换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
 - **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
@@ -90,7 +90,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 - **输入与动画**：冷启动后等约 10 秒再输入。`vd text` 仅支持 ASCII。若出现打字极慢或丢字，查 logcat 是否有 `Excessive delay in interceptKeyBeforeQueueing` / `Timed out waiting for animations`（多为主屏有应用动画卡死，例如 SukiSU 管理器，`am force-stop` 该应用即可）。
 - **切后台与白屏排查**：切后台可在虚拟屏启动另一个 activity（如 `am start --display <屏号> -n com.android.traceur/.MainActivity`），拉回用 `vd launch`；自己调 `am start` 必须带 `--display <屏号>`。截图一片白时先查 `dumpsys activity activities`，确认是用户把 Zeta 切回主屏，还是 MIUI GreezeManager 冻结（`reason=tobg`，`vd launch` 可解冻）或一键清理。
 - **读写设置与触发 Intent**：
-  - 读设置用 `vd prefs <键名…>`（或 root 查 `/data/user/0/<包名>/shared_prefs/zeta.xml`，只 grep 键名，勿整份 cat）。
-  - 临时改设置用 `vd prefs-set`（首次改键自动记录原值，`vd stop` 自动恢复）。
+  - 读 Android 设置用 `vd prefs <键名…>`（或 root 查 `/data/user/0/<包名>/shared_prefs/zeta.xml`，只 grep 键名，勿整份 cat）；读中枢设置用 `vd hub-prefs [键名]`（`/data/user/0/<包名>/files/hub/zeta.json`）。
+  - 临时改设置用 `vd prefs-set`（Android 独有键）和 `vd hub-prefs-set`（中枢键，首次改动自动备份原状态，`vd stop` 自动恢复）。
   - 通过 Intent 传入文件：`am start --display <屏号> -n <包名>/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t <mime> --eu android.intent.extra.STREAM file:///data/user/0/<包名>/files/<名字>`。
   - 触发通知栏停止：`am startservice -n <包名>/com.dzshzx.zeta.core.AgentService -a <包名>.action.STOP`。

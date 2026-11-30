@@ -1,7 +1,9 @@
 package mobile
 
 import (
+	"bytes"
 	"cmp"
+	"encoding/json"
 	"errors"
 	"path"
 	"slices"
@@ -117,23 +119,42 @@ type (
 		ID   string `json:"id"`
 		Path string `json:"path"`
 	}
-	prefsParams struct {
-		AutoLoadRemoteImages bool `json:"auto_load_remote_images"`
+	deviceSetHarnessParams struct {
+		ID      string `json:"id"`
+		Harness string `json:"harness"`
+		IfUnset bool   `json:"if_unset,omitempty"`
 	}
-	settingsSyncParams struct {
-		Backend              *string   `json:"backend,omitempty"`
-		PaneAll              *bool     `json:"pane_all,omitempty"`
-		SessionSort          *string   `json:"session_sort,omitempty"`
-		DarkSet              bool      `json:"dark_set,omitempty"`
-		Dark                 *bool     `json:"dark,omitempty"`
-		AutoLoadRemoteImages *bool     `json:"auto_load_remote_images,omitempty"`
-		AutoUpdateCheck      *bool     `json:"auto_update_check,omitempty"`
-		UpdateCheckedAt      *int64    `json:"update_checked_at,omitempty"`
-		UpdateNotified       *int      `json:"update_notified,omitempty"`
-		RemoteClaude         *[]string `json:"remote_claude,omitempty"`
-		PinnedSessions       *[]string `json:"pinned_sessions,omitempty"`
+	prefsParams struct {
+		Dark                 optBool `json:"dark"`
+		AutoLoadRemoteImages *bool   `json:"auto_load_remote_images,omitempty"`
+		AutoUpdateCheck      *bool   `json:"auto_update_check,omitempty"`
+		UpdateCheckedAt      *int64  `json:"update_checked_at,omitempty"`
+		UpdateNotified       *int    `json:"update_notified,omitempty"`
+	}
+	pinsImportParams struct {
+		Pins []string `json:"pins"`
 	}
 )
+
+// optBool 区分 JSON 字段未提供、显式 null（清空该键）与显式 bool 值，供三态 dark 使用。
+type optBool struct {
+	set bool
+	val *bool
+}
+
+func (o *optBool) UnmarshalJSON(data []byte) error {
+	o.set = true
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		o.val = nil
+		return nil
+	}
+	var b bool
+	if err := json.Unmarshal(data, &b); err != nil {
+		return err
+	}
+	o.val = &b
+	return nil
+}
 
 // CwdCheck 是 device.checkcwd 的结果。Path 是换成绝对路径的目录；Problem 是进不去的原因（输入框留着让改）；
 // Unchecked 是核对不了的原因（连不上），Off 是「连接」关着：这两种界面问仍然保存还是取消。都没有时进得去，已经存好。
@@ -159,9 +180,19 @@ type DeviceCheck struct {
 	Device         *Device `json:"device,omitempty"`
 }
 
-// Prefs 是「常规」里存在设置文件里的几项。
+// Prefs 是由中枢统一保存的用户偏好（外加只读的当前排序，写排序走 sort）。
 type Prefs struct {
-	AutoLoadRemoteImages bool `json:"auto_load_remote_images"`
+	Dark                 *bool  `json:"dark"`
+	AutoLoadRemoteImages bool   `json:"auto_load_remote_images"`
+	AutoUpdateCheck      bool   `json:"auto_update_check"`
+	UpdateCheckedAt      int64  `json:"update_checked_at"`
+	UpdateNotified       int    `json:"update_notified"`
+	SessionSort          string `json:"session_sort"`
+}
+
+// PinsReply 是 pins.list 的结果。
+type PinsReply struct {
+	Pins []string `json:"pins"`
 }
 
 func init() {
@@ -180,9 +211,12 @@ func init() {
 		}
 		return ok, nil
 	})
-	onLoop("device.setharness", func(c *Core, p deviceParams) (any, error) {
+	onLoop("device.setharness", func(c *Core, p deviceSetHarnessParams) (any, error) {
 		if _, found := c.hub.Host(p.ID); !found && p.ID != settings.Local {
 			return nil, locales.Err(locales.MobileDeviceGone)
+		}
+		if p.IfUnset && c.hub.HasDefaultHarness(p.ID) {
+			return ok, nil
 		}
 		if err := c.hub.SetDefaultHarness(p.ID, p.Harness); err != nil {
 			return nil, err
@@ -227,14 +261,16 @@ func init() {
 		return ok, c.hub.UpdateHost(x)
 	})
 	reading("prefs", func(c *Core, _ none) (any, error) {
-		return Prefs{AutoLoadRemoteImages: c.hub.Settings().AutoLoadRemoteImages()}, nil
+		return c.prefs(), nil
 	})
 	onLoop("prefs.set", func(c *Core, p prefsParams) (any, error) {
-		c.hub.Settings().SetAutoLoadRemoteImages(p.AutoLoadRemoteImages)
-		return ok, nil
+		return ok, c.setPrefs(p)
 	})
-	onLoop("settings.sync", func(c *Core, p settingsSyncParams) (any, error) {
-		return ok, c.syncSettings(p)
+	reading("pins.list", func(c *Core, _ none) (any, error) {
+		return PinsReply{Pins: c.hub.PinnedKeys()}, nil
+	})
+	onLoop("pins.import", func(c *Core, p pinsImportParams) (any, error) {
+		return ok, c.hub.SyncPins(p.Pins)
 	})
 }
 
@@ -535,26 +571,30 @@ func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {
 	return cur, changed
 }
 
-func (c *Core) syncSettings(p settingsSyncParams) error {
+func (c *Core) prefs() Prefs {
 	s := c.hub.Settings()
-	refresh := false
-	if p.Backend != nil {
-		if err := s.SetBackend(*p.Backend); err != nil {
-			return err
-		}
-		refresh = true
+	var dark *bool
+	if v, set := s.Dark(); set {
+		dark = &v
 	}
-	if p.PaneAll != nil {
-		if err := s.SetPaneAll(*p.PaneAll); err != nil {
-			return err
-		}
-		refresh = true
+	var checkedAt int64
+	if t := s.UpdateCheckedAt(); !t.IsZero() {
+		checkedAt = t.UnixMilli()
 	}
-	if p.SessionSort != nil {
-		c.hub.SetSort(settings.SessionSort(*p.SessionSort))
+	return Prefs{
+		Dark:                 dark,
+		AutoLoadRemoteImages: s.AutoLoadRemoteImages(),
+		AutoUpdateCheck:      s.AutoUpdateCheck(),
+		UpdateCheckedAt:      checkedAt,
+		UpdateNotified:       s.UpdateNotified(),
+		SessionSort:          string(s.SessionSort()),
 	}
-	if p.DarkSet {
-		if err := s.SetDark(p.Dark); err != nil {
+}
+
+func (c *Core) setPrefs(p prefsParams) error {
+	s := c.hub.Settings()
+	if p.Dark.set {
+		if err := s.SetDark(p.Dark.val); err != nil {
 			return err
 		}
 	}
@@ -571,19 +611,6 @@ func (c *Core) syncSettings(p settingsSyncParams) error {
 	}
 	if p.UpdateNotified != nil {
 		s.SetUpdateNotified(*p.UpdateNotified)
-	}
-	if p.RemoteClaude != nil {
-		if err := s.Store().SetStrings("remoteClaude", *p.RemoteClaude); err != nil {
-			return err
-		}
-	}
-	if p.PinnedSessions != nil {
-		if err := c.hub.SyncPins(*p.PinnedSessions); err != nil {
-			return err
-		}
-	}
-	if refresh {
-		c.hub.Refresh()
 	}
 	return nil
 }

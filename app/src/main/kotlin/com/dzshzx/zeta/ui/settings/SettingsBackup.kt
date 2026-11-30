@@ -127,20 +127,27 @@ internal object SettingsBackup {
             "phoneDisplay" to Strings::settingsBackupMachinePhoneDisplay,
             "updateDevManifest" to Strings::settingsBackupMachineUpdateDevManifest,
             "updateDevCert" to Strings::settingsBackupMachineUpdateDevCert,
-            "updateCheckedAt" to Strings::settingsBackupMachineUpdateCheckedAt,
-            "updateNotified" to Strings::settingsBackupMachineUpdateNotified,
             "mutedApps" to Strings::settingsBackupMachineMutedApps,
-            "remoteClaude" to Strings::settingsBackupMachineRemoteClaude,
-            "remoteHosts" to Strings::settingsBackupMachineRemoteHosts,
-            "backend" to Strings::settingsBackupMachineBackend,
-            "paneAll" to Strings::settingsBackupMachinePaneAll,
-            "localName" to Strings::settingsBackupMachineLocalName,
             ScheduleAlarms.ARMED to Strings::settingsBackupMachineAlarms,
-            // 迁往共用中枢的本机一次性迁移完成标记
-            HubMigration.KEY_MIGRATED_SETTINGS to Strings::settingsBackupMachineHubMigratedSettings,
-            HubMigration.KEY_MIGRATED_PINS to Strings::settingsBackupMachineHubMigratedPins,
             HubMigration.KEY_MIGRATED_DRAFTS to Strings::settingsBackupMachineHubMigratedDrafts,
         )
+
+    /** 归属共用中枢的备份键（导出/比对从中枢读取，导入拆到中枢 RPC 写入）。 */
+    val HUB_KEYS: Set<String> =
+        setOf(
+            "dark",
+            "autoLoadRemoteImages",
+            "autoTitle",
+            "autoCompact",
+            "autoUpdateCheck",
+            "autoCompactPercent",
+            "pinnedSessions",
+            "sessionSort",
+            SavedPrompts.KEY,
+        )
+
+    /** 仅存中枢、不再由 Android 写入 `zeta.xml` 的备份键（`dark` 在 `zeta.xml` 保留单向冷启动首帧缓存）。 */
+    val HUB_ONLY_KEYS: Set<String> = HUB_KEYS - "dark"
 
     val items: List<BackupItem> =
         listOf(

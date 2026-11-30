@@ -244,7 +244,7 @@ class AccountsShots : ShotTest() {
     fun remoteHostAccounts() {
         val hub = Fixtures.readyHub(app)
         val remote = Fixtures.workstation.id
-        hub.settings.remoteHosts = listOf(Fixtures.workstation)
+        hub.updateRemoteHosts(listOf(Fixtures.workstation))
         hub.fakeQuota(remote)
         shoot(
             "accounts-remote",
@@ -262,7 +262,7 @@ class AccountsShots : ShotTest() {
     fun remoteHostLogin() {
         val hub = Fixtures.readyHub(app)
         val remote = Fixtures.workstation.id
-        hub.settings.remoteHosts = listOf(Fixtures.workstation)
+        hub.updateRemoteHosts(listOf(Fixtures.workstation))
         val loggedOut = accountsState().let { it.copy(current = null, all = it.all) }
         shoot(
             "login-remote",

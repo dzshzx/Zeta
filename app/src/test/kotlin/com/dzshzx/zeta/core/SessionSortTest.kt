@@ -65,10 +65,11 @@ class SessionSortTest {
     }
 
     @Test
-    fun settingIsStored() {
+    fun setSortUpdatesProjectionWithoutWritingZetaXml() {
         val hub = Fixtures.readyHub(app)
-        assertEquals(SessionSort.Replied, hub.settings.sessionSort)
-        hub.settings.sessionSort = SessionSort.Created
-        assertEquals(SessionSort.Created, Settings.of(app).sessionSort)
+        assertEquals(SessionSort.Replied, hub.sessionList.sort)
+        hub.sessionList.setSort(SessionSort.Created)
+        assertEquals(SessionSort.Created, hub.sessionList.sort)
+        assertEquals(null, hub.settings.snapshot()["sessionSort"])
     }
 }

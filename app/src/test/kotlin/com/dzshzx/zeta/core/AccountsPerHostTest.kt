@@ -22,7 +22,7 @@ class AccountsPerHostTest {
     private val remote = Fixtures.workstation.id
 
     private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.settings.remoteHosts = listOf(Fixtures.workstation) }
+        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
 
     /** 那台核心推来的额度（quota.snapshot 里的 snapshot）。 */
     private fun snapshot(subscription: String) =

@@ -281,9 +281,8 @@ class HubConversationBridgeTest {
             }
 
         val hub = ConversationHub(wrappedPlatform)
-        hub.settings.remoteHosts = allHosts
-        hub.settings.backend = host.id
-        hub.settings.paneAll = false
+        hub.updateRemoteHosts(allHosts)
+        hub.selectBackend(host.id)
         hub.settings.phoneTools = true
 
         val helperBin = TestHelper.binary
@@ -865,9 +864,8 @@ class HubConversationBridgeTest {
                 override fun dropPhones(kept: Set<PhoneSession>) = Unit
             }
         val hub = ConversationHub(wrappedPlatform)
-        hub.settings.remoteHosts = listOf(host)
-        hub.settings.backend = host.id
-        hub.settings.paneAll = false
+        hub.updateRemoteHosts(listOf(host))
+        hub.selectBackend(host.id)
         val client =
             ZetaHubClient(
                     ownKey = { key },

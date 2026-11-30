@@ -23,9 +23,10 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	}
 	for _, mustHave := range []string{
 		"state", "state.snapshot", "state.delta", "resync",
-		"probe", "add", "remove", "open", "new", "close",
+		"probe", "add", "remove", "open", "new", "close", "list", "backend",
 		"key", "key.load", "key.import", "key.delete",
 		"device.add", "device.setkey", "device.setvia", "device.trust_hostkey", "device.clear_key", "device.check",
+		"prefs", "prefs.set", "pins.list", "pins.import",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
 		"watch", "swarm", "swarm.earlier",
@@ -34,8 +35,10 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)
 		}
 	}
-	if slices.Contains(methods, "devices.sync") {
-		t.Fatalf("RegisteredMethods() must not contain deleted devices.sync")
+	for _, deleted := range []string{"devices.sync", "settings.sync"} {
+		if slices.Contains(methods, deleted) {
+			t.Fatalf("RegisteredMethods() must not contain deleted %s", deleted)
+		}
 	}
 }
 

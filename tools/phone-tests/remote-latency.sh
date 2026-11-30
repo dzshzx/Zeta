@@ -42,7 +42,7 @@ fi
 echo "经 Debian：$debian_target；直连：$direct_target；家目录 $home"
 
 entry() { echo "{\"id\":\"$1\",\"name\":\"$2\",\"target\":\"$3\",\"home\":\"$home\",\"cwd\":\"$home\",\"via\":\"$4\"${5:+,\"hostKey\":\"$5\"}}"; }
-vd prefs-set "remoteHosts=[$(entry r-latdebian 延迟-经Debian "$debian_target" debian),$(entry r-latdirect 延迟-直连 "$direct_target" direct "$hostkey")]"
+vd hub-prefs-set "remoteHosts=[$(entry r-latdebian 延迟-经Debian "$debian_target" debian),$(entry r-latdirect 延迟-直连 "$direct_target" direct "$hostkey")]"
 vd launch
 [[ $ZETA_DEVICE != emu ]] || authorize_test_key
 sleep 8 # 启动时连远程主机的那几条命令（会话列表、默认值）跑完，不和计时的抢

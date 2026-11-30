@@ -34,6 +34,9 @@ class ComposerDraft constructor(text: String = "", selection: TextRange = TextRa
     val attachments = mutableStateListOf<Attachment>()
     val uploads = mutableStateListOf<FileUpload>()
 
+    /** 输入框文字、图片与文件附件均为空（尚未被用户编辑）。 */
+    fun isEmpty(): Boolean = input.text.isEmpty() && attachments.isEmpty() && uploads.isEmpty()
+
     /**
      * 发送时随消息内联的图：图片附件（截屏、放回的旧图），和复制好了的图片文件的缩小图（[FileUpload.inline]，带上 original 指明是哪个文件的）。先后由核心排。
      */
@@ -100,6 +103,9 @@ class ComposerDrafts(
     /** 内存里的草稿，按会话号；存盘的都在这里。 */
     private val live = HashMap<String, ComposerDraft>()
 
+    /** 内存里各会话草稿所属设备，供冷启动回填时校验已上传文件。 */
+    private val liveBackends = HashMap<String, String>()
+
     /** 已经开始、还没有会话号的对话的草稿，按对话的 key：重开 Zeta 后找不回这个对话，不存盘。 */
     private val unsaved = HashMap<String, ComposerDraft>()
 
@@ -148,10 +154,19 @@ class ComposerDrafts(
         return kept
     }
 
-    /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引（启动与崩溃恢复时在主线程调用）。 */
+    /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引，并回填冷启动首帧已分配且未编辑的空草稿（主线程调用）。 */
     internal fun applyHubDrafts(list: List<DraftRecord>, hubPreviews: Map<String, String>) {
-        val kept = refit(list)
+        refit(list)
         applyHubPreviews(hubPreviews)
+        val currentFresh = fresh
+        if (currentFresh != null && currentFresh.isEmpty() && freshOwner?.notStarted != false) {
+            records[NEW]?.let { hydrate(currentFresh, it, freshOwner?.backend ?: Backends.LOCAL) }
+        }
+        for ((id, draft) in live) {
+            if (!draft.isEmpty()) continue
+            val record = records[id] ?: continue
+            hydrate(draft, record, liveBackends[id] ?: Backends.LOCAL)
+        }
     }
 
     /** 用 `zeta-hub` 返回的草稿预览表全量刷新侧栏预览（主线程调用）。 */
@@ -188,6 +203,7 @@ class ComposerDrafts(
         }
         val id =
             conversation.sessionId ?: return unsaved.getOrPut(conversation.key) { ComposerDraft() }
+        liveBackends[id] = conversation.backend
         return live.getOrPut(id) {
             records[id]?.let { restore(it, conversation.backend) } ?: ComposerDraft()
         }
@@ -213,6 +229,7 @@ class ComposerDrafts(
                 return
             }
             live[id] = draft
+            liveBackends[id] = owner.backend
             return store(id, draft, force = true)
         }
         val key = live.entries.firstOrNull { it.value === draft }?.key ?: return
@@ -233,7 +250,9 @@ class ComposerDrafts(
             } else {
                 live.remove(from)?.also { drop(from) } ?: unsaved.remove(from)
             } ?: return
+        liveBackends.remove(from)
         live[to] = draft
+        liveBackends[to] = conversation.backend
         val bridge = hubBridge
         if (bridge != null) {
             bridge.rekeyDraft(if (wasFresh) NEW else from, to)
@@ -248,6 +267,7 @@ class ComposerDrafts(
         var changed = false
         for (id in sessionIds) {
             live.remove(id)
+            liveBackends.remove(id)
             changed = drop(id) || changed
         }
         val bridge = hubBridge
@@ -318,10 +338,28 @@ class ComposerDrafts(
     private fun restore(record: DraftRecord, backend: String): ComposerDraft {
         val draft =
             ComposerDraft(record.text, TextRange(record.selectionStart, record.selectionEnd))
+        restoreAttachments(draft, record, backend)
+        return draft
+    }
+
+    /** 原地回填冷启动首帧已分配且尚未编辑的空草稿（文字、光标、路径附件与异步图片/缺失文件核对）。 */
+    private fun hydrate(draft: ComposerDraft, record: DraftRecord, backend: String) {
+        draft.input.edit {
+            replace(0, length, record.text)
+            selection =
+                TextRange(
+                    record.selectionStart.coerceIn(0, length),
+                    record.selectionEnd.coerceIn(0, length),
+                )
+        }
+        restoreAttachments(draft, record, backend)
+    }
+
+    private fun restoreAttachments(draft: ComposerDraft, record: DraftRecord, backend: String) {
         for (file in record.files) draft.uploads +=
             FileUpload(UUID.randomUUID().toString(), file.label).also { it.path = file.entry }
         val copied = record.files.map { it.entry }.filterNot(AttachedPaths::isReference)
-        if (record.images.isEmpty() && copied.isEmpty()) return draft
+        if (record.images.isEmpty() && copied.isEmpty()) return
         scope.launch {
             val bridge = hubBridge
             val images =
@@ -340,7 +378,6 @@ class ComposerDrafts(
             // 读不出来的图片、已经不在的文件，存着的那份也去掉；读取完成前存过一次的，把图片补回去
             save(draft)
         }
-        return draft
     }
 
     private fun loadRestoredImageBytes(bridge: ComposerHubBridge?, id: String): ByteArray? {

@@ -214,8 +214,8 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
                     finished = true
                     step = null
                     detail = ""
-                    if (cli == InstallCli.Agy && !hub.settings.hasDefaultHarness(Backends.LOCAL)) {
-                        hub.settings.setDefaultHarness(Backends.LOCAL, Harnesses.AGY)
+                    if (cli == InstallCli.Agy) {
+                        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
                     }
                 } else if (!cancelled) {
                     error = failure

@@ -28,7 +28,7 @@ class RelayQuotaTest {
     private val remote = Fixtures.workstation.id
 
     private fun hub(): ConversationHub =
-        Fixtures.readyHub(app).also { it.settings.remoteHosts = listOf(Fixtures.workstation) }
+        Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
 
     private fun snapshot() =
         Json.parseToJsonElement(

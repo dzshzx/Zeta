@@ -127,6 +127,12 @@ func (d Device) DefaultHarness() string {
 	return sessionproto.NormalizeHarness(v)
 }
 
+// HasDefaultHarness 返回这台设备是否已显式保存过默认 CLI 工具。
+func (d Device) HasDefaultHarness() bool {
+	v, ok := d.get(prefDefaultHarness)
+	return ok && strings.TrimSpace(v) != ""
+}
+
 // SetDefaultHarness 设这台设备上新对话默认用的 CLI 工具（"claude" 或 "agy"）。
 func (d Device) SetDefaultHarness(h string) error {
 	return d.store(prefDefaultHarness, sessionproto.NormalizeHarness(h))
