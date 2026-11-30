@@ -37,6 +37,8 @@
 #              认哪个登记的进程是 Zeta 托管的不看它，看进程身上的记号：起进程的那段给 Claude Code 设环境变量 ZETA_HOST=<ZETA_NAME>/<标识>
 #              （host_mark 读，样子同 zeta-helper 的 hostMark）。记号会传给 Claude Code 起的子进程（Bash 工具里再起的 claude），
 #              所以还要会话对得上：托管目录输出里最新的会话（/clear 会换）就是登记的会话。held_elsewhere、zeta-helper（hostDirOf）都这样认。
+#   harness    托管的是哪个工具（claude 或 agy，ZETA_HARNESS），start 写。托管的 agy（经 ACP）不开 presence 下的锁文件（1.5.20 实测），认它在跑看这里：
+#              另一个包认它占着会话（held_elsewhere_agy），zeta-helper 的会话列表、交接、存储页认它在跑（hostedAgyRegistrations）。
 #   cwd        启动时的工作目录，start 写。核心接回进程时用。
 #   title      启动时的标题，start 写。核心接回进程时会话记录里没有标题就用它；诊断页（DiagScripts.kt）列运行中的日志时带上。
 #   exit       Claude Code 的退出码，它退出后起进程的那段写。每个接着的一方见到它都报 zeta_exit；核心扫托管进程时见到它就当已结束。
@@ -133,8 +135,19 @@ held_elsewhere() {
   return 1
 }
 
+# 会话 $1 正被 Zeta 之外的 agy 进程占着，和 zeta-helper 的 agyRegistrations 同一口径，两条来源：
+# 另一个包的托管目录里 harness 为 agy、没留下退出码、pid 记的进程还在跑、现在的会话（host_session）就是 $1 的
+# （Zeta 经 ACP 起的 agy 不开 presence 下的任何文件，agy 1.5.20 实测，只能按托管记录认）；
+# 开着 presence/$1.lock、不是本包托管的进程（终端里自己开的 agy）。本包托管着的由 start 先用 hosted_for 接上。
 held_elsewhere_agy() {
   local agy_dir="${ZETA_AGY_DIR:-$HOME/.gemini/antigravity-cli}"
+  local d n
+  for d in "$HOME"/.cache/zeta*/hosts/*/; do
+    d=${d%/}
+    n=${d%/hosts/*}
+    [ "${n##*/}" != "${ZETA_NAME:-zeta}" ] && [ "$(cat "$d/harness" 2>/dev/null)" = agy ] && [ ! -f "$d/exit" ] &&
+      running "$(cat "$d/pid" 2>/dev/null)" && [ "$(host_session "$d")" = "$1" ] && return 0
+  done
   [ -d "$agy_dir/presence" ] || return 1
   local lock_path="$agy_dir/presence/$1.lock"
   local resolved fd pid m

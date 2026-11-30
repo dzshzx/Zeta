@@ -9,8 +9,6 @@ import (
 	"strings"
 	"syscall"
 	"time"
-
-	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 // 存储页的各类：每类列出能删的候选，规矩见 storage.go。
@@ -280,13 +278,6 @@ var (
 // planAgyOrphan：已经没有 brain/<id> 目录的 agy 残留文件（conversations/<id>.db*、annotations/<id>.pbtxt、presence/<id>.lock）。
 func planAgyOrphan(ctx *storageCtx) *plan {
 	p := newPlan(ctx)
-	active := map[string]bool{}
-	for id := range ctx.keep {
-		active[id] = true
-	}
-	for _, holder := range agystore.ActiveHolders(ctx.e.agy, "") {
-		active[holder.Session] = true
-	}
 	hasBrain := func(id string) bool {
 		return isRealDir(joinPath(joinPath(ctx.e.agy, "brain"), id))
 	}
@@ -299,7 +290,7 @@ func planAgyOrphan(ctx *storageCtx) *plan {
 			}
 			path := joinPath(root, name)
 			u := p.count(path)
-			if !active[m[1]] && ctx.now-u.newest >= freshSeconds {
+			if !ctx.keep[m[1]] && ctx.now-u.newest >= freshSeconds {
 				p.add(root, name, isRealDir(path), u.bytes, sub)
 			}
 		}

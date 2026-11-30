@@ -546,10 +546,7 @@ func storageSessions(e *env, project string, keep []string) (projectUsage, error
 }
 
 func storageAgySessions(e *env, keep []string) projectUsage {
-	ctx := newStorageCtx(e, keep)
-	for _, holder := range agystore.ActiveHolders(e.agy, "") {
-		ctx.keep[holder.Session] = true
-	}
+	ctx := newStorageCtx(e, keep) // ctx.keep 已含在跑的 agy 会话（registeredSessions 里的 agyRegistrations）
 	brainRoot := joinPath(e.agy, "brain")
 	convRoot := joinPath(e.agy, "conversations")
 	subagents := agystore.SubagentSessionIDs(e.agy)
