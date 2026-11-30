@@ -88,6 +88,7 @@ type queuedPrompt struct {
 	blocks []map[string]any
 	text   string
 	clear  bool
+	waitCh <-chan struct{}
 }
 
 // UsageQueryFunc 由外部（如 agyacct）提供订阅额度查询结果，供 get_usage 控制请求返回。
@@ -102,15 +103,18 @@ type bridge struct {
 	agyDir   string
 	acp      *acpClient
 	mcp      *mcpRelay
-	outM     sync.Mutex
 	out      *bufio.Writer
 	stderr   io.Writer
 	exitCh   chan int
 	exitOnce sync.Once
 	closing  atomic.Bool
 
-	sessMu                     sync.Mutex
-	mu                         sync.Mutex
+	// events 是单一有序事件循环，拥有下面全部对话/流式/确认/队列状态与 stdout 输出；
+	// configRPC 串行执行会发起 ACP RPC 的会话与配置控制请求，绝不阻塞 events 或 ACP 读循环。
+	events    *eventQueue
+	configRPC *eventQueue
+	sessMu    sync.Mutex
+
 	sessionID                  string
 	resumed                    bool
 	prompted                   bool
@@ -132,8 +136,10 @@ type bridge struct {
 
 	// allowAll 是这个对话的「本对话全部放行」开关：开着时工具确认自动批准（提问类除外），和模式无关。
 	// allowAllLocked：会话开始时设置里的 toolPermission 已是 always-proceed，开关当开着、关不掉。
-	allowAll       bool
-	allowAllLocked bool
+	// pendingAllowAll：会话未建好前排在 configRPC 里的 set_allow_all 个数，用来保证连续切换不乱序。
+	allowAll        bool
+	allowAllLocked  bool
+	pendingAllowAll int
 
 	cumInput      int64
 	cumOutput     int64
@@ -150,14 +156,64 @@ type bridge struct {
 	promptSeq int
 	prompts   []*pendingPrompt
 
-	turnM      sync.Mutex
 	turnSeq    int
 	turnActive bool
 	queue      []queuedPrompt
 
-	streamM   sync.Mutex
 	curStream *turnStream
 	subTools  map[string]*trackedTool
+}
+
+// runOnLoop 在桥的事件队列上同步执行 fn；未启动事件队列的单元测试直接执行。
+func (b *bridge) runOnLoop(fn func()) bool {
+	if b.events == nil {
+		fn()
+		return true
+	}
+	return b.events.do(fn)
+}
+
+// postToLoop 把 fn 投递到桥的事件队列；未启动事件队列的单元测试直接执行。
+func (b *bridge) postToLoop(fn func()) bool {
+	if b.events == nil {
+		fn()
+		return true
+	}
+	return b.events.post(fn)
+}
+
+// postConfigRPC 把需要发起 ACP RPC 的控制任务投递到串行配置队列；单元测试未启动队列时直接执行。
+func (b *bridge) postConfigRPC(fn func()) {
+	if b.configRPC == nil {
+		fn()
+		return
+	}
+	b.configRPC.post(fn)
+}
+
+func (b *bridge) acpDone() <-chan struct{} {
+	if b.acp == nil {
+		return nil
+	}
+	return b.acp.done
+}
+
+func (b *bridge) enqueueACPNotify(method string, params json.RawMessage) {
+	b.postToLoop(func() {
+		b.handleACPNotify(method, params)
+	})
+}
+
+func (b *bridge) enqueueACPRequest(rpcID json.RawMessage, method string, params json.RawMessage) {
+	b.postToLoop(func() {
+		b.handleACPRequest(rpcID, method, params)
+	})
+}
+
+func (b *bridge) emitFromExternal(v any) {
+	b.postToLoop(func() {
+		b.emit(v)
+	})
 }
 
 // Run 执行 `zeta-helper agy-bridge [flags]`，返回进程退出码。
@@ -251,17 +307,27 @@ func parseArgs(args []string) options {
 }
 
 func (b *bridge) start() error {
+	b.events = newEventQueue()
+	b.configRPC = newEventQueue()
+	fail := func(err error) error {
+		b.mcp.close()
+		if b.acp != nil {
+			b.acp.close()
+		}
+		b.configRPC.close()
+		b.events.close()
+		return err
+	}
 	if b.opts.phoneMCP && b.opts.helperBin != "" {
-		relay, err := startMCPRelay(b.emit)
+		relay, err := startMCPRelay(b.emitFromExternal)
 		if err != nil {
-			return err
+			return fail(err)
 		}
 		b.mcp = relay
 	}
-	acp, err := startACP(os.Getenv("ZETA_AGY_BIN"), "", b.opts.cwd, b.opts.extraDirs, b.opts.agent, b.opts.sandbox, b.stderr, b.handleACPNotify, b.handleACPRequest)
+	acp, err := startACP(os.Getenv("ZETA_AGY_BIN"), "", b.opts.cwd, b.opts.extraDirs, b.opts.agent, b.opts.sandbox, b.stderr, b.enqueueACPNotify, b.enqueueACPRequest)
 	if err != nil {
-		b.mcp.close()
-		return err
+		return fail(err)
 	}
 	b.acp = acp
 	initRaw, err := b.acp.initialize(map[string]any{
@@ -270,9 +336,7 @@ func (b *bridge) start() error {
 		"elicitation": map[string]any{"form": map[string]any{}},
 	})
 	if err != nil {
-		b.acp.close()
-		b.mcp.close()
-		return err
+		return fail(err)
 	}
 	b.supportsAppendSystemPrompt = parseSupportsAppendSystemPrompt(initRaw)
 	return nil
@@ -294,19 +358,28 @@ func parseSupportsAppendSystemPrompt(raw json.RawMessage) bool {
 }
 
 func (b *bridge) shutdown() {
+	b.closing.Store(true)
 	b.cleanupSession(false)
 	b.mcp.close()
 	if b.acp != nil {
 		b.acp.close()
 	}
+	if b.configRPC != nil {
+		b.configRPC.close()
+	}
+	if b.events != nil {
+		b.events.close()
+	}
 }
 
 func (b *bridge) cleanupSession(closeRemote bool) {
-	b.mu.Lock()
-	sid := b.sessionID
-	unpromptedNew := sid != "" && !b.resumed && !b.prompted
-	b.sessionID = ""
-	b.mu.Unlock()
+	var sid string
+	var unpromptedNew bool
+	b.runOnLoop(func() {
+		sid = b.sessionID
+		unpromptedNew = sid != "" && !b.resumed && !b.prompted
+		b.sessionID = ""
+	})
 	if sid == "" {
 		return
 	}
@@ -322,13 +395,20 @@ func (b *bridge) ensureSession() error {
 	b.sessMu.Lock()
 	defer b.sessMu.Unlock()
 
-	b.mu.Lock()
-	if b.sessionID != "" {
-		b.mu.Unlock()
+	var alreadyReady bool
+	var resume string
+	if !b.runOnLoop(func() {
+		if b.sessionID != "" {
+			alreadyReady = true
+			return
+		}
+		resume = b.opts.resume
+	}) {
+		return errors.New("agy bridge closed")
+	}
+	if alreadyReady {
 		return nil
 	}
-	resume := b.opts.resume
-	b.mu.Unlock()
 
 	params := map[string]any{
 		"cwd":        b.opts.cwd,
@@ -362,42 +442,44 @@ func (b *bridge) ensureSession() error {
 		}
 	}
 	cat := buildCatalogFromSession(res)
-	b.mu.Lock()
-	if len(cat.Models) > 0 || len(cat.Variants) > 0 {
-		b.catalog = cat
-	}
-	b.mu.Unlock()
 	resumed := resume != ""
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
 	if len(cat.Models) > 0 && !relay {
 		_ = agystore.SaveModelCatalog(b.home, cat)
 	}
-	b.applyConfigOptions(res.ConfigOptions)
-	b.mu.Lock()
-	b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
-	b.sessionID = res.SessionID
-	b.resumed = resumed
-	b.opts.resume = ""
-	if b.defaultModel == "" {
-		b.defaultModel = b.currentModel
+	var initModel, initEffort, initMode, initTitle string
+	if !b.runOnLoop(func() {
+		if len(cat.Models) > 0 || len(cat.Variants) > 0 {
+			b.catalog = cat
+		}
+		b.applyConfigOptions(res.ConfigOptions)
+		b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
+		b.sessionID = res.SessionID
+		b.resumed = resumed
+		b.opts.resume = ""
+		if b.defaultModel == "" {
+			b.defaultModel = b.currentModel
+		}
+		if b.defaultEffort == "" {
+			b.defaultEffort = b.currentEffort
+		}
+		initModel = b.opts.model
+		initEffort = b.opts.effort
+		initMode = cmp.Or(b.userMode, settings.mode)
+		initTitle = b.title
+	}) {
+		return errors.New("agy bridge closed")
 	}
-	if b.defaultEffort == "" {
-		b.defaultEffort = b.currentEffort
-	}
-	initModel := b.opts.model
-	initEffort := b.opts.effort
-	initMode := cmp.Or(b.userMode, settings.mode)
-	initTitle := b.title
-	b.mu.Unlock()
 
 	if !resumed && !relay {
 		b.syncSettingsDefault(initModel, settingsModel)
 	}
 	b.applyInitialOptions(initModel, initEffort, initMode)
-	b.mu.Lock()
-	appliedModel, appliedEffort := b.currentModel, b.currentEffort
-	b.mu.Unlock()
+	var appliedModel, appliedEffort string
+	b.runOnLoop(func() {
+		appliedModel, appliedEffort = b.currentModel, b.currentEffort
+	})
 	agystore.WriteZetaMeta(b.agyDir, res.SessionID, agystore.ZetaMeta{
 		Cwd:    b.opts.cwd,
 		Title:  initTitle,
@@ -413,17 +495,21 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	if rawSetting == "" {
 		return
 	}
-	b.mu.Lock()
-	cat := b.catalog
-	curModel := b.currentModel
-	b.mu.Unlock()
+	var cat agystore.ModelCatalog
+	var curModel string
+	if !b.runOnLoop(func() {
+		cat = b.catalog
+		curModel = b.currentModel
+	}) {
+		return
+	}
 	targetBase, targetEffort, known := cat.ResolveSetting(rawSetting)
 	if initModel != "" && initModel != "default" {
 		if known && targetBase != "" {
-			b.mu.Lock()
-			b.defaultModel = targetBase
-			b.defaultEffort = targetEffort
-			b.mu.Unlock()
+			b.runOnLoop(func() {
+				b.defaultModel = targetBase
+				b.defaultEffort = targetEffort
+			})
 		}
 		return
 	}
@@ -431,9 +517,8 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 		if targetBase != curModel {
 			b.setConfigOption("model", targetBase)
 		}
-		b.mu.Lock()
-		curEffort := b.currentEffort
-		b.mu.Unlock()
+		var curEffort string
+		b.runOnLoop(func() { curEffort = b.currentEffort })
 		if targetEffort != "" && targetEffort != curEffort {
 			b.setConfigOption("thought_level", targetEffort)
 		}
@@ -441,10 +526,10 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 		// 未知或已下线的展示名：尽力尝试设置，ACP 返回错误（如 -32602）时容错忽略并沿用内置默认。
 		b.setConfigOption("model", rawSetting)
 	}
-	b.mu.Lock()
-	b.defaultModel = b.currentModel
-	b.defaultEffort = b.currentEffort
-	b.mu.Unlock()
+	b.runOnLoop(func() {
+		b.defaultModel = b.currentModel
+		b.defaultEffort = b.currentEffort
+	})
 }
 
 // agySettings 是会话开始时从 settings.json 读的：relay 是走中转（GEMINI_API_KEY 或 modelProvider 为 gemini），
@@ -478,22 +563,21 @@ func (b *bridge) readAgySettings() agySettings {
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
-	b.mu.Lock()
-	curModel, curEffort, curMode := b.currentModel, b.currentEffort, b.acpMode
-	b.mu.Unlock()
+	var curModel, curEffort, curMode string
+	if !b.runOnLoop(func() {
+		curModel, curEffort, curMode = b.currentModel, b.currentEffort, b.acpMode
+	}) {
+		return
+	}
 	if model != "" && model != "default" && model != curModel {
 		b.setConfigOption("model", model)
-		b.mu.Lock()
-		curEffort = b.currentEffort
-		b.mu.Unlock()
+		b.runOnLoop(func() { curEffort = b.currentEffort })
 	}
 	if effort != "" && effort != curEffort {
 		b.setConfigOption("thought_level", effort)
 	}
 	if mode != "" {
-		b.mu.Lock()
-		b.userMode = mode
-		b.mu.Unlock()
+		b.runOnLoop(func() { b.userMode = mode })
 		acpMode := zetaModeToACP(mode)
 		if acpMode != zetaModeToACP(curMode) {
 			b.setConfigOption("mode", acpMode)
@@ -516,8 +600,6 @@ func (b *bridge) mcpServersParam() []any {
 }
 
 func (b *bridge) applyConfigOptions(opts []acpConfigOption) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	var sawModel, sawThought bool
 	for _, opt := range opts {
 		switch opt.ID {
@@ -563,10 +645,8 @@ func (b *bridge) applyModelOption(opt acpConfigOption) {
 }
 
 func (b *bridge) setConfigOption(configID, value string) {
-	b.mu.Lock()
-	sid := b.sessionID
-	b.mu.Unlock()
-	if sid == "" {
+	var sid string
+	if !b.runOnLoop(func() { sid = b.sessionID }) || sid == "" {
 		return
 	}
 	resRaw, err := b.acp.call("session/set_config_option", map[string]any{
@@ -578,25 +658,30 @@ func (b *bridge) setConfigOption(configID, value string) {
 		return
 	}
 	var res acpConfigUpdate
+	var curModel, curEffort string
 	if json.Unmarshal(resRaw, &res) == nil && len(res.ConfigOptions) > 0 {
-		b.applyConfigOptions(res.ConfigOptions)
-		b.mu.Lock()
-		curModel, curEffort := b.currentModel, b.currentEffort
-		b.mu.Unlock()
+		if !b.runOnLoop(func() {
+			b.applyConfigOptions(res.ConfigOptions)
+			curModel, curEffort = b.currentModel, b.currentEffort
+		}) {
+			return
+		}
 		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort})
 		return
 	}
-	b.mu.Lock()
-	switch configID {
-	case "model":
-		b.currentModel = value
-	case "thought_level":
-		b.currentEffort = value
-	case "mode":
-		b.acpMode = acpModeToZeta(value)
+	if !b.runOnLoop(func() {
+		switch configID {
+		case "model":
+			b.currentModel = value
+		case "thought_level":
+			b.currentEffort = value
+		case "mode":
+			b.acpMode = acpModeToZeta(value)
+		}
+		curModel, curEffort = b.currentModel, b.currentEffort
+	}) {
+		return
 	}
-	curModel, curEffort := b.currentModel, b.currentEffort
-	b.mu.Unlock()
 	agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort})
 }
 
@@ -618,23 +703,17 @@ func acpModeToZeta(mode string) string {
 	return mode
 }
 
-func (b *bridge) applyPermissionMode(mode string) {
-	b.mu.Lock()
-	b.userMode = mode
-	b.mu.Unlock()
+func (b *bridge) applyPermissionModeRPC(mode string) {
+	b.runOnLoop(func() { b.userMode = mode })
 	b.setConfigOption("mode", zetaModeToACP(mode))
 }
 
 func (b *bridge) effectiveMode() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	return cmp.Or(b.acpMode, b.userMode, "default")
 }
 
 // allowAllState 是「本对话全部放行」现在的样子：on 是开着（用户开的，或设置锁定的），locked 是设置里已是 always-proceed、关不掉。
 func (b *bridge) allowAllState() (on, locked bool) {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	return b.allowAll || b.allowAllLocked, b.allowAllLocked
 }
 
@@ -653,15 +732,31 @@ func (b *bridge) emitModeStatus() {
 }
 
 // controlSetAllowAll 开关「本对话全部放行」（set_allow_all）：只管这个对话，不写设置文件；锁定时关了也照样开着。
-// 应答和随后的 status 行报开关现在的样子。
+// 会话已就绪且前面没有排队中的开关时就在事件循环上立即生效，确保紧随其后的确认请求立即可见；
+// 否则先在 configRPC 上建好会话再回到事件循环生效。
 func (b *bridge) controlSetAllowAll(reqID string, on bool) {
-	_ = b.ensureSession()
-	b.mu.Lock()
+	if b.sessionID != "" && b.pendingAllowAll == 0 {
+		b.applyAllowAllAndReply(reqID, on)
+		return
+	}
+	b.pendingAllowAll++
+	b.postConfigRPC(func() {
+		_ = b.ensureSession()
+		b.runOnLoop(func() {
+			b.pendingAllowAll--
+			if b.closing.Load() {
+				return
+			}
+			b.applyAllowAllAndReply(reqID, on)
+		})
+	})
+}
+
+func (b *bridge) applyAllowAllAndReply(reqID string, on bool) {
 	b.allowAll = on
-	b.mu.Unlock()
 	b.emitModeStatus()
-	on, locked := b.allowAllState()
-	b.replyControlSuccess(reqID, map[string]any{"allow_all": on, "allow_all_locked": locked})
+	curOn, locked := b.allowAllState()
+	b.replyControlSuccess(reqID, map[string]any{"allow_all": curOn, "allow_all_locked": locked})
 }
 
 func (b *bridge) readStdin(stdin io.Reader) {
@@ -670,10 +765,14 @@ func (b *bridge) readStdin(stdin io.Reader) {
 		line, err := br.ReadBytes('\n')
 		trimmed := bytes.TrimSpace(line)
 		if len(trimmed) > 0 {
-			b.handleInboundLine(trimmed)
+			b.postToLoop(func() {
+				b.handleInboundLine(trimmed)
+			})
 		}
 		if err != nil {
-			b.requestExit(0)
+			if !b.postToLoop(func() { b.requestExit(0) }) {
+				b.requestExit(0)
+			}
 			return
 		}
 	}
@@ -697,11 +796,13 @@ func (b *bridge) handleInboundLine(line []byte) {
 	}
 	switch hdr.Type {
 	case "control_request":
-		go b.handleControlRequest(hdr.RequestID, hdr.Request)
+		b.handleControlRequest(hdr.RequestID, hdr.Request)
 	case "control_response":
 		b.handleControlResponse(hdr.Response)
 	case "bash_command":
-		go b.handleBashCommand(hdr.UUID, hdr.Command)
+		b.prompted = true
+		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": hdr.UUID, "state": "started"})
+		go b.runBashCommand(hdr.UUID, hdr.Command)
 	case "user":
 		b.handleUserMessage(hdr.UUID, hdr.ShouldQuery, hdr.Message.Content)
 	}
@@ -743,27 +844,21 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	}
 	switch req.Subtype {
 	case "initialize":
-		b.controlInitialize(reqID)
+		b.postConfigRPC(func() { b.controlInitialize(reqID) })
 	case "get_context_usage":
 		b.controlContextUsage(reqID)
 	case "get_settings":
-		b.mu.Lock()
-		effort := b.currentEffort
-		b.mu.Unlock()
-		b.replyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": effort}})
+		b.replyControlSuccess(reqID, map[string]any{"applied": map[string]any{"effort": b.currentEffort}})
 	case "get_usage":
-		b.controlGetUsage(reqID)
+		if UsageQueryFunc == nil {
+			b.replyControlError(reqID, "quota query unavailable")
+			return
+		}
+		go b.controlGetUsage(reqID)
 	case "set_model":
-		if err := b.ensureSession(); err == nil {
-			b.controlSetModel(req.Model)
-		}
-		b.replyControlSuccess(reqID, map[string]any{})
+		b.postConfigRPC(func() { b.controlSetModelRPC(reqID, req.Model) })
 	case "set_permission_mode":
-		if err := b.ensureSession(); err == nil {
-			b.applyPermissionMode(req.Mode)
-			b.emitModeStatus()
-		}
-		b.replyControlSuccess(reqID, map[string]any{})
+		b.postConfigRPC(func() { b.controlSetPermissionModeRPC(reqID, req.Mode) })
 	case "set_allow_all":
 		b.controlSetAllowAll(reqID, req.AllowAll)
 	case "apply_flag_settings":
@@ -778,7 +873,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "stop_task":
 		b.replyControlError(reqID, locales.M("errAgyStopTaskUnsupported").String())
 	case "get_task_output":
-		b.controlGetTaskOutput(reqID, req.TaskID)
+		go b.controlGetTaskOutput(reqID, req.TaskID)
 	case "end_session":
 		b.controlEndSession(reqID)
 	default:
@@ -788,13 +883,13 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 
 func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 	if !agystore.IsSessionID(taskID) {
-		b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String())
+		b.postToLoop(func() { b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
 	path := agystore.TranscriptPath(b.agyDir, taskID)
 	text, err := agystore.ReadAssistantText(path)
 	if err != nil {
-		b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String())
+		b.postToLoop(func() { b.replyControlError(reqID, locales.M("errAgyTaskOutputMissing").String()) })
 		return
 	}
 	const maxOut = 8192
@@ -804,87 +899,116 @@ func (b *bridge) controlGetTaskOutput(reqID, taskID string) {
 		text = text[len(text)-maxOut:]
 		truncated = true
 	}
-	b.replyControlSuccess(reqID, map[string]any{
-		"output":      text,
-		"total_bytes": total,
-		"truncated":   truncated,
+	b.postToLoop(func() {
+		b.replyControlSuccess(reqID, map[string]any{
+			"output":      text,
+			"total_bytes": total,
+			"truncated":   truncated,
+		})
 	})
 }
 
 func (b *bridge) controlInitialize(reqID string) {
 	if err := b.ensureSession(); err != nil {
-		b.replyControlError(reqID, err.Error())
+		if !b.closing.Load() {
+			b.postToLoop(func() { b.replyControlError(reqID, err.Error()) })
+		}
 		return
 	}
-	b.mu.Lock()
-	hasCmds := len(b.commands) > 0
-	b.mu.Unlock()
+	var hasCmds bool
+	if !b.runOnLoop(func() { hasCmds = len(b.commands) > 0 }) {
+		return
+	}
 	if !hasCmds {
 		select {
 		case <-b.commandsReady:
+		case <-b.acpDone():
+			return
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
-	b.mu.Lock()
-	models := b.models
-	cmds := b.commands
-	b.mu.Unlock()
-	if len(models) == 0 {
-		models = json.RawMessage(`[]`)
-	}
-	if len(cmds) == 0 {
-		cmds = json.RawMessage(`[]`)
-	}
-	allowAll, allowAllLocked := b.allowAllState()
-	resp := map[string]any{
-		"models":                  models,
-		"commands":                cmds,
-		"current_permission_mode": b.effectiveMode(),
-		"allow_all":               allowAll,
-		"allow_all_locked":        allowAllLocked,
-		"capabilities":            []string{},
-	}
-	b.emit(map[string]any{
-		"type": "control_response",
-		"response": map[string]any{
-			"subtype":                     "success",
-			"request_id":                  reqID,
-			"response":                    resp,
-			"pending_permission_requests": b.pendingPermissionSnapshot(),
-		},
+	b.runOnLoop(func() {
+		if b.closing.Load() {
+			return
+		}
+		models := b.models
+		cmds := b.commands
+		if len(models) == 0 {
+			models = json.RawMessage(`[]`)
+		}
+		if len(cmds) == 0 {
+			cmds = json.RawMessage(`[]`)
+		}
+		allowAll, allowAllLocked := b.allowAllState()
+		resp := map[string]any{
+			"models":                  models,
+			"commands":                cmds,
+			"current_permission_mode": b.effectiveMode(),
+			"allow_all":               allowAll,
+			"allow_all_locked":        allowAllLocked,
+			"capabilities":            []string{},
+		}
+		b.emit(map[string]any{
+			"type": "control_response",
+			"response": map[string]any{
+				"subtype":                     "success",
+				"request_id":                  reqID,
+				"response":                    resp,
+				"pending_permission_requests": b.pendingPermissionSnapshot(),
+			},
+		})
 	})
 }
 
 func (b *bridge) controlContextUsage(reqID string) {
-	b.mu.Lock()
-	win := b.windowSize
-	tok := b.contextTokens
-	model := b.currentModel
-	b.mu.Unlock()
 	res := map[string]any{
-		"maxTokens":            win,
-		"model":                model,
+		"maxTokens":            b.windowSize,
+		"model":                b.currentModel,
 		"isAutoCompactEnabled": false,
 	}
-	if tok > 0 {
-		res["totalTokens"] = tok
+	if b.contextTokens > 0 {
+		res["totalTokens"] = b.contextTokens
 	}
 	b.replyControlSuccess(reqID, res)
 }
 
 func (b *bridge) controlGetUsage(reqID string) {
-	if UsageQueryFunc == nil {
-		b.replyControlError(reqID, "quota query unavailable")
-		return
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	raw, err := UsageQueryFunc(ctx, b.home)
 	if err != nil {
-		b.replyControlError(reqID, err.Error())
+		b.postToLoop(func() { b.replyControlError(reqID, err.Error()) })
 		return
 	}
-	b.replyControlSuccess(reqID, raw)
+	b.postToLoop(func() { b.replyControlSuccess(reqID, raw) })
+}
+
+func (b *bridge) controlSetModelRPC(reqID, model string) {
+	if err := b.ensureSession(); err == nil {
+		b.controlSetModel(model)
+	}
+	if b.closing.Load() {
+		return
+	}
+	b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
+}
+
+func (b *bridge) controlSetPermissionModeRPC(reqID, mode string) {
+	if err := b.ensureSession(); err == nil {
+		b.applyPermissionModeRPC(mode)
+		if b.closing.Load() {
+			return
+		}
+		b.runOnLoop(func() {
+			b.emitModeStatus()
+			b.replyControlSuccess(reqID, map[string]any{})
+		})
+		return
+	}
+	if b.closing.Load() {
+		return
+	}
+	b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
 }
 
 func (b *bridge) controlSetModel(model string) {
@@ -892,19 +1016,20 @@ func (b *bridge) controlSetModel(model string) {
 	val := model
 	var defEffort string
 	if isDefault {
-		b.mu.Lock()
-		val = b.defaultModel
-		defEffort = b.defaultEffort
-		b.mu.Unlock()
+		if !b.runOnLoop(func() {
+			val = b.defaultModel
+			defEffort = b.defaultEffort
+		}) {
+			return
+		}
 	}
 	if val == "" {
 		return
 	}
 	b.setConfigOption("model", val)
 	if isDefault && defEffort != "" {
-		b.mu.Lock()
-		curEffort := b.currentEffort
-		b.mu.Unlock()
+		var curEffort string
+		b.runOnLoop(func() { curEffort = b.currentEffort })
 		if curEffort != defEffort {
 			b.setConfigOption("thought_level", defEffort)
 		}
@@ -913,10 +1038,10 @@ func (b *bridge) controlSetModel(model string) {
 
 func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMessage) {
 	var fields map[string]json.RawMessage
+	var rawEffort json.RawMessage
+	var hasEffort bool
 	if json.Unmarshal(rawSettings, &fields) == nil {
-		if rawEffort, hasEffort := fields["effortLevel"]; hasEffort {
-			b.applyEffortFlag(rawEffort)
-		}
+		rawEffort, hasEffort = fields["effortLevel"]
 		if rawPerms, ok := fields["permissions"]; ok {
 			var p struct {
 				Deny []string `json:"deny"`
@@ -925,11 +1050,19 @@ func (b *bridge) controlApplyFlagSettings(reqID string, rawSettings json.RawMess
 				if b.mcp != nil {
 					b.mcp.setDeniedTools(extractDeniedPhoneTools(p.Deny))
 				}
-				b.mu.Lock()
 				b.deniedTools = extractDeniedNonPhoneTools(p.Deny)
-				b.mu.Unlock()
 			}
 		}
+	}
+	if hasEffort {
+		b.postConfigRPC(func() {
+			b.applyEffortFlag(rawEffort)
+			if b.closing.Load() {
+				return
+			}
+			b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
+		})
+		return
 	}
 	b.replyControlSuccess(reqID, map[string]any{})
 }
@@ -949,11 +1082,15 @@ func (b *bridge) applyEffortFlag(rawEffort json.RawMessage) {
 }
 
 func (b *bridge) restoreDefaultEffort() {
-	b.mu.Lock()
-	curModel, curEffort := b.currentModel, b.currentEffort
-	defModel, defEffort := b.defaultModel, b.defaultEffort
-	cat := b.catalog
-	b.mu.Unlock()
+	var curModel, curEffort, defModel, defEffort string
+	var cat agystore.ModelCatalog
+	if !b.runOnLoop(func() {
+		curModel, curEffort = b.currentModel, b.currentEffort
+		defModel, defEffort = b.defaultModel, b.defaultEffort
+		cat = b.catalog
+	}) {
+		return
+	}
 	target := ""
 	if curModel == defModel && defEffort != "" {
 		target = defEffort
@@ -988,20 +1125,20 @@ func extractDeniedNonPhoneTools(rules []string) []string {
 
 func (b *bridge) controlInterrupt(reqID string) {
 	b.cancelPendingPrompts()
-	b.mu.Lock()
 	sid := b.sessionID
-	b.mu.Unlock()
-	if sid != "" {
-		_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
+	if sid == "" {
+		b.replyControlSuccess(reqID, map[string]any{})
+		return
 	}
-	b.replyControlSuccess(reqID, map[string]any{})
+	go func() {
+		_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
+		b.postToLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
+	}()
 }
 
 func (b *bridge) controlRename(reqID, title string) {
-	b.mu.Lock()
 	sid := b.sessionID
 	b.title = title
-	b.mu.Unlock()
 	if sid != "" && strings.TrimSpace(title) != "" {
 		_ = agystore.Rename(b.agyDir, sid, strings.TrimSpace(title))
 	}
@@ -1011,21 +1148,20 @@ func (b *bridge) controlRename(reqID, title string) {
 func (b *bridge) controlEndSession(reqID string) {
 	b.closing.Store(true)
 	b.cancelPendingPrompts()
-	b.cleanupSession(true)
-	b.replyControlSuccess(reqID, map[string]any{})
-	b.requestExit(0)
+	go func() {
+		b.cleanupSession(true)
+		b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
+		b.requestExit(0)
+	}()
 }
 
 func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent json.RawMessage) {
 	acpBlocks, text := parseInboundUserContent(rawContent)
 	if shouldQuery != nil && !*shouldQuery {
 		if strings.TrimSpace(text) != "" {
-			b.mu.Lock()
 			b.contextNotes = append(b.contextNotes, text)
-			sid := b.sessionID
-			b.mu.Unlock()
-			b.emit(map[string]any{"type": "system", "subtype": "init", "session_id": sid, "user_message_uuids": []string{uuid}})
-			b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": sid, "num_turns": 0, "user_message_uuids": []string{uuid}})
+			b.emit(map[string]any{"type": "system", "subtype": "init", "session_id": b.sessionID, "user_message_uuids": []string{uuid}})
+			b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": b.sessionID, "num_turns": 0, "user_message_uuids": []string{uuid}})
 		}
 		return
 	}
@@ -1033,7 +1169,11 @@ func (b *bridge) handleUserMessage(uuid string, shouldQuery *bool, rawContent js
 		b.enqueueClear(uuid)
 		return
 	}
-	b.enqueuePrompt(queuedPrompt{uuid: uuid, blocks: acpBlocks, text: text})
+	q := queuedPrompt{uuid: uuid, blocks: acpBlocks, text: text}
+	if b.configRPC != nil {
+		q.waitCh = b.configRPC.barrier()
+	}
+	b.enqueuePrompt(q)
 }
 
 func parseInboundUserContent(raw json.RawMessage) ([]map[string]any, string) {
@@ -1071,14 +1211,11 @@ func parseInboundUserContent(raw json.RawMessage) ([]map[string]any, string) {
 }
 
 func (b *bridge) enqueuePrompt(q queuedPrompt) {
-	b.turnM.Lock()
 	b.queue = append(b.queue, q)
 	if b.turnActive {
-		b.turnM.Unlock()
 		return
 	}
 	b.turnActive = true
-	b.turnM.Unlock()
 	go b.drainQueue()
 }
 
@@ -1086,26 +1223,20 @@ func (b *bridge) cancelQueuedMessage(uuid string) {
 	if uuid == "" {
 		return
 	}
-	b.turnM.Lock()
 	idx := slices.IndexFunc(b.queue, func(q queuedPrompt) bool { return q.uuid == uuid })
 	if idx >= 0 {
 		b.queue = slices.Delete(b.queue, idx, idx+1)
-	}
-	b.turnM.Unlock()
-	if idx >= 0 {
 		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "cancelled"})
 	}
 }
 
 func (b *bridge) enqueueClear(uuid string) {
-	b.turnM.Lock()
 	dropped := b.queue
 	b.queue = []queuedPrompt{{uuid: uuid, clear: true}}
 	active := b.turnActive
 	if !active {
 		b.turnActive = true
 	}
-	b.turnM.Unlock()
 
 	for _, q := range dropped {
 		if !q.clear && q.uuid != "" {
@@ -1117,9 +1248,7 @@ func (b *bridge) enqueueClear(uuid string) {
 		return
 	}
 	b.cancelPendingPrompts()
-	b.mu.Lock()
 	sid := b.sessionID
-	b.mu.Unlock()
 	if sid != "" {
 		go func() {
 			_, _ = b.acp.call("session/cancel", map[string]any{"sessionId": sid})
@@ -1128,8 +1257,6 @@ func (b *bridge) enqueueClear(uuid string) {
 }
 
 func (b *bridge) hasQueuedClear() bool {
-	b.turnM.Lock()
-	defer b.turnM.Unlock()
 	for _, q := range b.queue {
 		if q.clear {
 			return true
@@ -1140,24 +1267,32 @@ func (b *bridge) hasQueuedClear() bool {
 
 func (b *bridge) drainQueue() {
 	for {
-		b.turnM.Lock()
-		if len(b.queue) == 0 {
-			b.turnActive = false
-			b.turnM.Unlock()
+		var (
+			q    queuedPrompt
+			seq  int
+			more bool
+		)
+		if !b.runOnLoop(func() {
+			if len(b.queue) == 0 {
+				b.turnActive = false
+				return
+			}
+			q = b.queue[0]
+			b.queue = b.queue[1:]
+			more = true
+			if q.clear {
+				b.turnSeq = 0
+				return
+			}
+			b.turnSeq++
+			seq = b.turnSeq
+		}) || !more {
 			return
 		}
-		q := b.queue[0]
-		b.queue = b.queue[1:]
 		if q.clear {
-			b.turnSeq = 0
-			b.turnM.Unlock()
 			b.runClear(q.uuid)
 			continue
 		}
-		b.turnSeq++
-		seq := b.turnSeq
-		b.turnM.Unlock()
-
 		b.runPromptTurn(seq, q)
 	}
 }
@@ -1165,82 +1300,111 @@ func (b *bridge) drainQueue() {
 func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 	start := time.Now()
 	if q.uuid != "" {
-		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "started"})
+		if !b.runOnLoop(func() {
+			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": q.uuid, "state": "started"})
+		}) {
+			return
+		}
+	}
+	if q.waitCh != nil {
+		select {
+		case <-q.waitCh:
+		case <-b.acpDone():
+			return
+		}
 	}
 	if err := b.ensureSession(); err != nil {
-		b.emit(map[string]any{
-			"type":     "result",
-			"subtype":  "error_during_execution",
-			"is_error": true,
-			"result":   err.Error(),
+		b.postToLoop(func() {
+			b.emit(map[string]any{
+				"type":     "result",
+				"subtype":  "error_during_execution",
+				"is_error": true,
+				"result":   err.Error(),
+			})
 		})
 		return
 	}
-	b.mu.Lock()
-	b.prompted = true
-	sid := b.sessionID
-	model := b.currentModel
-	notes := b.contextNotes
-	b.contextNotes = nil
-	sysPrompt := strings.TrimSpace(b.opts.systemPrompt)
-	if seq > 1 || b.supportsAppendSystemPrompt {
-		sysPrompt = ""
-	}
-	b.mu.Unlock()
 
-	b.emit(b.withModeFields(map[string]any{
-		"type":       "system",
-		"subtype":    "init",
-		"session_id": sid,
-		"model":      model,
-	}))
-
-	if b.hasQueuedClear() {
-		b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, time.Since(start).Milliseconds())
+	var (
+		sid       string
+		notes     []string
+		sysPrompt string
+		cancelled bool
+	)
+	if !b.runOnLoop(func() {
+		b.prompted = true
+		sid = b.sessionID
+		model := b.currentModel
+		notes = b.contextNotes
+		b.contextNotes = nil
+		sysPrompt = strings.TrimSpace(b.opts.systemPrompt)
+		if seq > 1 || b.supportsAppendSystemPrompt {
+			sysPrompt = ""
+		}
+		b.emit(b.withModeFields(map[string]any{
+			"type":       "system",
+			"subtype":    "init",
+			"session_id": sid,
+			"model":      model,
+		}))
+		if b.hasQueuedClear() {
+			b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, time.Since(start).Milliseconds())
+			cancelled = true
+		}
+	}) || cancelled {
 		return
 	}
 
 	blocks := prependPromptContext(q.blocks, notes, sysPrompt)
 	b.savePromptImages(sid, q.blocks)
 	ts := newTurnStream(seq)
-	b.streamM.Lock()
-	b.curStream = ts
-	b.streamM.Unlock()
+	if !b.runOnLoop(func() {
+		b.curStream = ts
+	}) {
+		return
+	}
 
 	resRaw, err := b.acp.call("session/prompt", map[string]any{
 		"sessionId": sid,
 		"prompt":    blocks,
 	})
 
-	b.streamM.Lock()
-	b.closeOpenBlock(ts)
-	b.curStream = nil
-	b.streamM.Unlock()
-	b.cancelPendingPrompts()
+	// 经事件队列收口本轮：保证此前 ACP 读循环已入队的流式通知与确认请求先全部处理完，再关流与清确认。
+	if !b.runOnLoop(func() {
+		b.closeOpenBlock(ts)
+		b.curStream = nil
+		b.cancelPendingPrompts()
+	}) {
+		return
+	}
 
 	if err != nil {
 		b.reconcileActiveTasksAfterTurn("", err)
-		b.emit(map[string]any{
-			"type":       "result",
-			"subtype":    "error_during_execution",
-			"is_error":   true,
-			"session_id": sid,
-			"result":     err.Error(),
+		b.runOnLoop(func() {
+			b.emit(map[string]any{
+				"type":       "result",
+				"subtype":    "error_during_execution",
+				"is_error":   true,
+				"session_id": sid,
+				"result":     err.Error(),
+			})
 		})
 		return
 	}
 
 	var pr acpPromptResult
 	_ = json.Unmarshal(resRaw, &pr)
-	if isCompactPrompt(q.text) && pr.StopReason != "cancelled" {
-		b.emit(map[string]any{
-			"type":       "system",
-			"subtype":    "compact_boundary",
-			"session_id": sid,
-		})
-	}
 	b.reconcileActiveTasksAfterTurn(pr.StopReason, nil)
-	b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
+	b.runOnLoop(func() {
+		if isCompactPrompt(q.text) && pr.StopReason != "cancelled" {
+			b.emit(map[string]any{
+				"type":       "system",
+				"subtype":    "compact_boundary",
+				"session_id": sid,
+			})
+		}
+		b.emitPromptResult(sid, pr, time.Since(start).Milliseconds())
+	})
 }
 
 func isCompactPrompt(text string) bool {
@@ -1291,7 +1455,6 @@ func prependPromptContext(blocks []map[string]any, notes []string, sysPrompt str
 }
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
-	b.mu.Lock()
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.windowSize
 	var inTok, outTok, cacheRead, cacheWrite int64
@@ -1307,7 +1470,6 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 	}
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
 	used := b.contextTokens
-	b.mu.Unlock()
 
 	subtype := "success"
 	isErr := false
@@ -1358,56 +1520,60 @@ func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int
 }
 
 func (b *bridge) runClear(uuid string) {
-	b.stopAllActiveTasks()
-	b.mu.Lock()
-	model := b.currentModel
-	effort := b.currentEffort
-	mode := b.userMode
-	b.contextTokens = 0
-	b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
-	b.contextNotes = nil
-	b.subagentTask = nil
-	b.subagentLabels = nil
-	b.mu.Unlock()
-
-	b.streamM.Lock()
-	b.subTools = nil
-	b.streamM.Unlock()
-
-	b.turnM.Lock()
-	b.turnSeq = 0
-	b.turnM.Unlock()
-
-	b.cleanupSession(true)
-	b.mu.Lock()
-	b.resumed = false
-	b.prompted = false
-	b.opts.model = model
-	b.opts.effort = effort
-	b.userMode = mode
-	b.mu.Unlock()
-	if uuid != "" {
-		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
-	}
-	if err := b.ensureSession(); err != nil {
-		b.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
+	var model, effort, mode string
+	if !b.runOnLoop(func() {
+		b.stopAllActiveTasks()
+		model = b.currentModel
+		effort = b.currentEffort
+		mode = b.userMode
+		b.contextTokens = 0
+		b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite = 0, 0, 0, 0
+		b.contextNotes = nil
+		b.subagentTask = nil
+		b.subagentLabels = nil
+		b.subTools = nil
+		b.turnSeq = 0
+	}) {
 		return
 	}
-	b.mu.Lock()
-	newID := b.sessionID
-	curModel := cmp.Or(b.currentModel, model)
-	b.mu.Unlock()
-	b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-	b.emit(b.withModeFields(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel}))
-	b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
+
+	b.cleanupSession(true)
+	if !b.runOnLoop(func() {
+		b.resumed = false
+		b.prompted = false
+		b.opts.model = model
+		b.opts.effort = effort
+		b.userMode = mode
+		if uuid != "" {
+			b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
+		}
+	}) {
+		return
+	}
+	if err := b.ensureSession(); err != nil {
+		b.postToLoop(func() {
+			b.emit(map[string]any{"type": "result", "subtype": "error_during_execution", "is_error": true, "result": err.Error()})
+		})
+		return
+	}
+	b.runOnLoop(func() {
+		newID := b.sessionID
+		curModel := cmp.Or(b.currentModel, model)
+		b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
+		b.emit(b.withModeFields(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel}))
+		b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
+	})
 }
 
 func (b *bridge) handleBashCommand(uuid, command string) {
-	b.mu.Lock()
-	b.prompted = true
-	b.mu.Unlock()
-	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
+	b.runOnLoop(func() {
+		b.prompted = true
+		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "started"})
+	})
+	b.runBashCommand(uuid, command)
+}
 
+func (b *bridge) runBashCommand(uuid, command string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", "-lc", command)
@@ -1426,30 +1592,30 @@ func (b *bridge) handleBashCommand(uuid, command string) {
 	}
 
 	inText := "<bash-input>" + command + "</bash-input>"
-	b.emit(map[string]any{
-		"type":     "user",
-		"isReplay": true,
-		"message":  map[string]any{"content": inText},
-	})
 	outText := "<bash-stdout>" + stdoutBuf.String() + "</bash-stdout><bash-stderr>" + stderrBuf.String() + "</bash-stderr>"
 	if exitCode != 0 {
 		outText += fmt.Sprintf("<bash-exit-code>%d</bash-exit-code>", exitCode)
 	}
-	b.emit(map[string]any{
-		"type":     "user",
-		"isReplay": true,
-		"message":  map[string]any{"content": outText},
+	b.runOnLoop(func() {
+		b.emit(map[string]any{
+			"type":     "user",
+			"isReplay": true,
+			"message":  map[string]any{"content": inText},
+		})
+		b.emit(map[string]any{
+			"type":     "user",
+			"isReplay": true,
+			"message":  map[string]any{"content": outText},
+		})
+		b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
+		b.emit(map[string]any{
+			"type":      "result",
+			"subtype":   "success",
+			"is_error":  false,
+			"num_turns": 0,
+		})
+		b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 	})
-	b.mu.Lock()
-	b.contextNotes = append(b.contextNotes, inText+"\n"+outText)
-	b.mu.Unlock()
-	b.emit(map[string]any{
-		"type":      "result",
-		"subtype":   "success",
-		"is_error":  false,
-		"num_turns": 0,
-	})
-	b.emit(map[string]any{"type": "command_lifecycle", "command_uuid": uuid, "state": "completed"})
 }
 
 func (b *bridge) replyControlSuccess(reqID string, resp any) {
@@ -1476,13 +1642,8 @@ func (b *bridge) replyControlError(reqID, errMsg string) {
 
 func (b *bridge) emit(v any) {
 	if m, ok := v.(map[string]any); ok {
-		if _, has := m["session_id"]; !has {
-			b.mu.Lock()
-			sid := b.sessionID
-			b.mu.Unlock()
-			if sid != "" {
-				m["session_id"] = sid
-			}
+		if _, has := m["session_id"]; !has && b.sessionID != "" {
+			m["session_id"] = b.sessionID
 		}
 	}
 	data, err := json.Marshal(v)
@@ -1493,8 +1654,6 @@ func (b *bridge) emit(v any) {
 }
 
 func (b *bridge) emitRaw(data []byte) {
-	b.outM.Lock()
-	defer b.outM.Unlock()
 	_, _ = b.out.Write(data)
 	_ = b.out.WriteByte('\n')
 	_ = b.out.Flush()

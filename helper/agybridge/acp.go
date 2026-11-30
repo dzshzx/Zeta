@@ -94,6 +94,12 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	return newACPClient(cmd, stdin, stdout, onNotify, onReq), nil
+}
+
+// newACPClient 用给定的读写流创建 ACP 客户端并启动读循环。
+// onNotify 与 onRequest 在读循环上按到达顺序同步回调，调用方只做入队等非阻塞动作，不得在回调里直接调用 call。
+func newACPClient(cmd *exec.Cmd, stdin io.WriteCloser, stdout io.Reader, onNotify func(string, json.RawMessage), onReq func(json.RawMessage, string, json.RawMessage)) *acpClient {
 	c := &acpClient{
 		cmd:       cmd,
 		stdin:     stdin,
@@ -103,12 +109,14 @@ func startACP(agyBin, home, cwd string, extraDirs []string, agent string, sandbo
 		done:      make(chan struct{}),
 	}
 	go c.readLoop(stdout)
-	return c, nil
+	return c
 }
 
 func (c *acpClient) readLoop(r io.Reader) {
 	defer func() {
-		_ = c.cmd.Wait()
+		if c.cmd != nil {
+			_ = c.cmd.Wait()
+		}
 		c.failAllPending()
 		close(c.done)
 	}()
@@ -133,7 +141,7 @@ func (c *acpClient) dispatchLine(line []byte) {
 	switch {
 	case m.Method != "" && len(m.ID) > 0 && string(m.ID) != "null":
 		if c.onRequest != nil {
-			go c.onRequest(m.ID, m.Method, m.Params)
+			c.onRequest(m.ID, m.Method, m.Params)
 		}
 	case m.Method != "":
 		if c.onNotify != nil {
@@ -270,8 +278,10 @@ func (c *acpClient) sendRaw(msg rpcMsg) error {
 }
 
 func (c *acpClient) close() {
-	_ = c.stdin.Close()
-	if c.cmd.Process != nil {
+	if c.stdin != nil {
+		_ = c.stdin.Close()
+	}
+	if c.cmd != nil && c.cmd.Process != nil {
 		_ = c.cmd.Process.Signal(syscall.SIGTERM)
 	}
 }

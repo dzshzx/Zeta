@@ -24,16 +24,16 @@ func splitSubagentToolCallID(toolCallID string) (subagentID, rawCallID string) {
 }
 
 func (b *bridge) resolveSubagentLabel(agentID string) string {
-	b.mu.Lock()
 	if t := b.activeTasks[agentID]; t != nil {
 		if lbl := cmp.Or(strings.TrimSpace(t.description), strings.TrimSpace(t.agentType)); lbl != "" {
-			b.mu.Unlock()
 			return lbl
 		}
 	}
 	if lbl := b.subagentLabels[agentID]; lbl != "" {
-		b.mu.Unlock()
 		return lbl
+	}
+	if b.agyDir == "" {
+		return ""
 	}
 	roots := make([]string, 0, len(b.activeTasks)+1)
 	if b.sessionID != "" {
@@ -42,57 +42,42 @@ func (b *bridge) resolveSubagentLabel(agentID string) string {
 	for tid := range b.activeTasks {
 		roots = append(roots, tid)
 	}
-	agyDir := b.agyDir
-	b.mu.Unlock()
-	if agyDir == "" {
-		return ""
-	}
-	lbl := agystore.FindSubagentLabel(agyDir, agentID, roots...)
+	lbl := agystore.FindSubagentLabel(b.agyDir, agentID, roots...)
 	if lbl != "" {
-		b.mu.Lock()
 		if b.subagentLabels == nil {
 			b.subagentLabels = map[string]string{}
 		}
 		b.subagentLabels[agentID] = lbl
-		b.mu.Unlock()
 	}
 	return lbl
 }
 
 func (b *bridge) findActiveTaskIDForSubagent(subagentID string) string {
-	b.mu.Lock()
 	if b.activeTasks[subagentID] != nil {
-		b.mu.Unlock()
 		return subagentID
 	}
 	if cached := b.subagentTask[subagentID]; cached != "" && b.activeTasks[cached] != nil {
-		b.mu.Unlock()
 		return cached
 	}
 	activeIDs := make([]string, 0, len(b.activeTasks))
 	for id := range b.activeTasks {
 		activeIDs = append(activeIDs, id)
 	}
-	agyDir := b.agyDir
-	b.mu.Unlock()
-
 	if len(activeIDs) == 0 {
 		return ""
 	}
 	if len(activeIDs) == 1 {
 		return activeIDs[0]
 	}
-	if agyDir == "" {
+	if b.agyDir == "" {
 		return ""
 	}
-	tid := agystore.FindAncestorTask(agyDir, subagentID, activeIDs)
+	tid := agystore.FindAncestorTask(b.agyDir, subagentID, activeIDs)
 	if tid != "" {
-		b.mu.Lock()
 		if b.subagentTask == nil {
 			b.subagentTask = map[string]string{}
 		}
 		b.subagentTask[subagentID] = tid
-		b.mu.Unlock()
 	}
 	return tid
 }
@@ -147,18 +132,14 @@ func (b *bridge) bumpAsyncProgressFromTool(subagentID, toolName string, u acpToo
 		return
 	}
 
-	b.mu.Lock()
 	target := b.activeTasks[tid]
 	if target == nil {
-		b.mu.Unlock()
 		return
 	}
 	target.idlePolls = 0
 	target.lastToolUses++
 	target.lastProgress = progress
-	toolUses := target.lastToolUses
-	b.mu.Unlock()
-	b.emitTaskProgress(tid, progress, toolUses)
+	b.emitTaskProgress(tid, progress, target.lastToolUses)
 }
 
 func toolSummaryForProgress(toolName string, u acpToolUpdate) string {
@@ -187,19 +168,13 @@ func (b *bridge) emitTaskProgress(taskID, description string, toolUses int) {
 }
 
 func (b *bridge) markAsyncSubagent(id string) {
-	b.mu.Lock()
 	t := b.activeTasks[id]
 	if t == nil {
-		b.mu.Unlock()
 		return
 	}
 	t.async = true
-	start := !b.asyncWatchRunning
-	if start {
+	if !b.asyncWatchRunning {
 		b.asyncWatchRunning = true
-	}
-	b.mu.Unlock()
-	if start {
 		go b.watchAsyncSubagents()
 	}
 }
@@ -212,21 +187,13 @@ func (b *bridge) watchAsyncSubagents() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	for {
-		var doneCh <-chan struct{}
-		if b.acp != nil {
-			doneCh = b.acp.done
-		}
 		select {
-		case <-doneCh:
-			b.mu.Lock()
-			b.asyncWatchRunning = false
-			b.mu.Unlock()
+		case <-b.acpDone():
+			b.runOnLoop(func() { b.asyncWatchRunning = false })
 			return
 		case <-ticker.C:
 			if b.closing.Load() {
-				b.mu.Lock()
-				b.asyncWatchRunning = false
-				b.mu.Unlock()
+				b.runOnLoop(func() { b.asyncWatchRunning = false })
 				return
 			}
 			b.pollAsyncTasks()
@@ -238,54 +205,57 @@ func (b *bridge) watchAsyncSubagents() {
 }
 
 func (b *bridge) finishWatcherIfIdle() bool {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if !b.closing.Load() {
-		for _, t := range b.activeTasks {
-			if t.async {
-				return false
+	idle := true
+	if !b.runOnLoop(func() {
+		if !b.closing.Load() {
+			for _, t := range b.activeTasks {
+				if t.async {
+					idle = false
+					return
+				}
 			}
 		}
+		b.asyncWatchRunning = false
+	}) {
+		return true
 	}
-	b.asyncWatchRunning = false
-	return true
+	return idle
 }
 
 // pollAsyncTasks 轮询所有异步子代理的进度与完成状态。
 func (b *bridge) pollAsyncTasks() {
-	b.mu.Lock()
-	var ids []string
-	for id, t := range b.activeTasks {
-		if t.async {
-			ids = append(ids, id)
-		}
+	if b.agyDir == "" {
+		return
 	}
-	agyDir := b.agyDir
-	b.mu.Unlock()
-	if len(ids) == 0 || agyDir == "" {
+	var ids []string
+	if !b.runOnLoop(func() {
+		for id, t := range b.activeTasks {
+			if t.async {
+				ids = append(ids, id)
+			}
+		}
+	}) || len(ids) == 0 {
 		return
 	}
 	for _, id := range ids {
-		prog := agystore.InspectSubagentProgress(agyDir, id)
+		prog := agystore.InspectSubagentProgress(b.agyDir, id)
 		if !prog.Known {
 			continue
 		}
-		b.applyPolledProgress(id, prog)
+		b.runOnLoop(func() {
+			b.applyPolledProgress(id, prog)
+		})
 	}
 }
 
 func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) {
-	b.mu.Lock()
 	t := b.activeTasks[id]
 	if t == nil {
-		b.mu.Unlock()
 		return
 	}
 	if !prog.Running {
 		t.idlePolls++
-		done := t.idlePolls >= asyncIdleConfirmPolls
-		b.mu.Unlock()
-		if done {
+		if t.idlePolls >= asyncIdleConfirmPolls {
 			b.finishActiveTask(id, "completed", prog.Summary)
 		}
 		return
@@ -300,17 +270,13 @@ func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) 
 		t.lastToolUses = prog.ToolUses
 		changed = true
 	}
-	progress, toolUses := t.lastProgress, t.lastToolUses
-	b.mu.Unlock()
 	if changed {
-		b.emitTaskProgress(id, progress, toolUses)
+		b.emitTaskProgress(id, t.lastProgress, t.lastToolUses)
 	}
 }
 
 func (b *bridge) finishActiveTask(id, status, summary string) {
-	b.mu.Lock()
 	if _, ok := b.activeTasks[id]; !ok {
-		b.mu.Unlock()
 		return
 	}
 	delete(b.activeTasks, id)
@@ -321,7 +287,6 @@ func (b *bridge) finishActiveTask(id, status, summary string) {
 			delete(b.subagentLabels, subID)
 		}
 	}
-	b.mu.Unlock()
 
 	ev := map[string]any{
 		"type":    "system",
@@ -345,14 +310,13 @@ type activeTaskSnap struct {
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
 // 对刚派发尚未落盘或仍在后台运行的异步子代理保持跟踪，由异步轮询负责收口。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {
-	b.mu.Lock()
-	snaps := make([]activeTaskSnap, 0, len(b.activeTasks))
-	for id, t := range b.activeTasks {
-		snaps = append(snaps, activeTaskSnap{id: id, async: t.async})
-	}
-	agyDir := b.agyDir
-	b.mu.Unlock()
-	if len(snaps) == 0 {
+	var snaps []activeTaskSnap
+	if !b.runOnLoop(func() {
+		snaps = make([]activeTaskSnap, 0, len(b.activeTasks))
+		for id, t := range b.activeTasks {
+			snaps = append(snaps, activeTaskSnap{id: id, async: t.async})
+		}
+	}) || len(snaps) == 0 {
 		return
 	}
 
@@ -363,26 +327,37 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 		status = "failed"
 	}
 
+	type doneTask struct {
+		id      string
+		summary string
+	}
+	var toFinish []doneTask
 	for _, snap := range snaps {
 		var summary string
-		if status == "completed" && agyDir != "" {
-			prog := agystore.InspectSubagentProgress(agyDir, snap.id)
+		if status == "completed" && b.agyDir != "" {
+			prog := agystore.InspectSubagentProgress(b.agyDir, snap.id)
 			if prog.Running || (snap.async && !prog.Known) {
 				continue
 			}
 			summary = prog.Summary
 		}
-		b.finishActiveTask(snap.id, status, summary)
+		toFinish = append(toFinish, doneTask{id: snap.id, summary: summary})
 	}
+	if len(toFinish) == 0 {
+		return
+	}
+	b.runOnLoop(func() {
+		for _, item := range toFinish {
+			b.finishActiveTask(item.id, status, item.summary)
+		}
+	})
 }
 
 func (b *bridge) stopAllActiveTasks() {
-	b.mu.Lock()
 	ids := make([]string, 0, len(b.activeTasks))
 	for id := range b.activeTasks {
 		ids = append(ids, id)
 	}
-	b.mu.Unlock()
 	for _, id := range ids {
 		b.finishActiveTask(id, "stopped", "")
 	}
