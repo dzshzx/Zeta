@@ -13,8 +13,10 @@ import (
 )
 
 // ~/.claude/agents 下的 Subagent 文件：前言写 name、description、model、effort、tools，正文是系统提示词。改写时只重写这几个键，
-// 界面不管的键（color、permissionMode、skills……）按原文行留着。effort 只有 Claude Code 的子代理有文档；Antigravity
-// （~/.gemini/config/agents）那边不管它，有的话按界面不管的键原样留着。
+// 界面不管的键（color、permissionMode、skills……）按原文行留着。effort 只有 Claude Code 的子代理支持；实测 agy 1.5.20 的
+// 自定义代理前言（AgentFrontmatter）只解析 name、description、model、tools、subagent 等字段，不解析 effort，
+// define_subagent / invoke_subagent 入参也不含 effort（--effort 仅用于主会话），故 Antigravity（~/.gemini/config/agents）
+// 沿用 ExtraKeys 原样留着。
 
 // Subagent 是一个 Subagent 文件。
 type Subagent struct {
