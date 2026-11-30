@@ -9,6 +9,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
+source tools/config.sh
 
 latest_tag() {
   git tag --merged HEAD --no-contains HEAD --sort=-v:refname --list 'v[0-9]*.[0-9]*.[0-9]*' |
@@ -41,7 +42,7 @@ git -C "$root" worktree add --detach --quiet "$tree" "$tag"
   grep -E '^e: |BUILD|FAILED|What went wrong|error:' -A3 | cut -c1-400 >&2 || true
 built=$tree/app/build/outputs/apk/debug/app-debug.apk
 [[ -s $built ]] || { echo "$tag 没构建出 $built" >&2; exit 1; }
-aapt2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1)
+aapt2=$(zeta_aapt2)
 [[ -n $aapt2 ]] || { echo "找不到 aapt2，核对不了包名" >&2; exit 1; }
 pkg=$("$aapt2" dump packagename "$built")
 [[ $pkg == com.dzshzx.zeta.dev ]] || { echo "$tag 构建出的是 $pkg 的包，不是测试版" >&2; exit 1; }

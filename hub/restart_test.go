@@ -111,12 +111,7 @@ func TestReopenChatByKeyFallsBackWhenGone(t *testing.T) {
 		return nil, nil
 	})
 	h.ReopenChat(remote.ID, "k-gone", "", "")
-	var opens []hubtest.Call
-	for _, c := range link.Took() {
-		if c.Method == "conv.open" {
-			opens = append(opens, c)
-		}
-	}
+	opens := callsOf(link.Took(), "conv.open")
 	if len(opens) != 2 || opens[0].Str("key") != "k-gone" || opens[1].Str("key") != "" {
 		t.Fatalf("expected keyed open then plain open, got %v", opens)
 	}
@@ -132,6 +127,16 @@ func findCall(calls []hubtest.Call, method string) *hubtest.Call {
 		}
 	}
 	return nil
+}
+
+func callsOf(calls []hubtest.Call, method string) []hubtest.Call {
+	var out []hubtest.Call
+	for _, c := range calls {
+		if c.Method == method {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func methodsOf(calls []hubtest.Call) []string {
@@ -248,13 +253,7 @@ func TestStaleRefReattachesByKeyOnly(t *testing.T) {
 	})
 	h.MCPReply(ConvRef{ConvID: "stale", Backend: remote.ID, Key: "k-gone"}, "mcp-2", json.RawMessage(`{}`), func(err error) { mcpErr = err })
 	calls = link.Took()
-	opens := 0
-	for _, c := range calls {
-		if c.Method == "conv.open" {
-			opens++
-		}
-	}
-	if mcpErr == nil || opens != 1 || findCall(calls, "conv.mcp_reply") != nil {
+	if mcpErr == nil || len(callsOf(calls, "conv.open")) != 1 || findCall(calls, "conv.mcp_reply") != nil {
 		t.Fatalf("gone key: err=%v calls=%v", mcpErr, methodsOf(calls))
 	}
 }

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.diag
 
+import com.dzshzx.zeta.core.hub.writeFileAtomic
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -254,57 +255,37 @@ class HubExitLog(file: File? = null) {
     fun running(): HubRun? = synchronized(lock) { run }
 
     /** 记一次启动成功（握手和 `init` 都成了），返回累计启动次数。头一次启动的时刻就是开始计数的时刻。 */
-    fun started(pid: Long, at: Long = System.currentTimeMillis()): Int {
-        val total =
-            synchronized(lock) {
-                val cur = load()
-                val next =
-                    cur.copy(starts = cur.starts + 1, since = cur.since.takeIf { it > 0L } ?: at)
-                state = next
+    fun started(pid: Long, at: Long = System.currentTimeMillis()): Int =
+        mutate(at) {
                 run = HubRun(pid, at)
-                save()
-                next.starts
+                it.copy(starts = it.starts + 1)
             }
-        changes.update { it + 1 }
-        return total
-    }
+            .starts
 
     /** 记一次退出，返回记完后的累计退出次数。 */
-    fun record(exit: HubExit): Int {
-        val total =
-            synchronized(lock) {
-                val cur = load()
+    fun record(exit: HubExit): Int =
+        mutate(exit.at) {
                 if (run?.pid == exit.pid) run = null
-                val next =
-                    cur.copy(
-                        exits = cur.exits + 1,
-                        since = cur.since.takeIf { it > 0L } ?: exit.at,
-                        recent = (cur.recent + exit).takeLast(KEEP),
-                    )
-                state = next
-                save()
-                next.exits
+                it.copy(exits = it.exits + 1, recent = (it.recent + exit).takeLast(KEEP))
             }
-        changes.update { it + 1 }
-        return total
-    }
+            .exits
 
     /** 记一次自动重启成功，返回累计次数。 */
-    fun restarted(at: Long = System.currentTimeMillis()): Int {
-        val total =
+    fun restarted(at: Long = System.currentTimeMillis()): Int =
+        mutate(at) { it.copy(restarts = it.restarts + 1) }.restarts
+
+    /** 在锁内按 [change] 改记录、补上开始计数的时刻（还没有时取 [at]）并存盘，再通知诊断页。返回改后的记录。 */
+    private inline fun mutate(at: Long, change: (HubExitState) -> HubExitState): HubExitState {
+        val next =
             synchronized(lock) {
-                val cur = load()
-                val next =
-                    cur.copy(
-                        restarts = cur.restarts + 1,
-                        since = cur.since.takeIf { it > 0L } ?: at,
-                    )
-                state = next
-                save()
-                next.restarts
+                val changed = change(load())
+                changed.copy(since = changed.since.takeIf { it > 0L } ?: at).also {
+                    state = it
+                    save()
+                }
             }
         changes.update { it + 1 }
-        return total
+        return next
     }
 
     private fun load(): HubExitState {
@@ -321,15 +302,7 @@ class HubExitLog(file: File? = null) {
     private fun save() {
         val f = target ?: return
         val s = state ?: return
-        runCatching {
-            f.parentFile?.mkdirs()
-            val temp = File(f.parentFile, f.name + ".tmp")
-            temp.writeText(encode(s))
-            if (!temp.renameTo(f)) {
-                f.writeText(encode(s))
-                temp.delete()
-            }
-        }
+        runCatching { writeFileAtomic(f, encode(s).toByteArray()) }
     }
 
     companion object {

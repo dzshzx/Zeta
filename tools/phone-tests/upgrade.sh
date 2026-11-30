@@ -26,6 +26,7 @@
 # shellcheck disable=SC2016 # 单引号里的是 jq、awk 的程序和交给设备上 shell 的命令，本来就不该由这里展开
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
+. "$ZETA_ROOT/tools/config.sh"
 [[ $ZETA_DEVICE == emu ]] || { echo "升级测试要换装旧版本，只在模拟器上跑" >&2; exit 2; }
 
 D=/data/user/0/$PKG
@@ -55,11 +56,11 @@ PNG_BYTES=$(base64 -d <<<"$PNG_B64" | wc -c)
 PNG_MD5=$(base64 -d <<<"$PNG_B64" | md5sum | cut -d' ' -f1)
 NOW_MS=$(($(date +%s) * 1000))
 PINNED_FILE=$ROOTFS/home/$ZETA_LINUX_USER/.config/zeta-dev/pinned
+# 三类数据各自的一次性迁移完成标记（记在 zeta.xml）
+declare -A marker_of=([settings]=hubMigratedSettings [pins]=hubMigratedPins [drafts]=hubMigratedDrafts)
 # 要测的 zeta.xml 键：放测试值前先去掉原有的；三个完成标记也去掉（旧版本没有它们）
 TESTED_KEYS="remoteHosts backend paneAll sessionSort dark autoLoadRemoteImages autoUpdateCheck updateCheckedAt updateNotified \
-remoteClaude autoCompact autoCompactPercent autoTitle harness keepScreenOn pinnedSessions savedPrompts \
-hubMigratedSettings hubMigratedPins hubMigratedDrafts"
-MARKERS=(hubMigratedSettings hubMigratedPins hubMigratedDrafts)
+remoteClaude autoCompact autoCompactPercent autoTitle harness keepScreenOn pinnedSessions savedPrompts ${marker_of[*]}"
 
 # xml_text：把字符串转成 XML 文本里的写法（SharedPreferences 写字符串值时就这么转）
 xml_text() { sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' -e 's/"/\&quot;/g'; }
@@ -118,7 +119,7 @@ rm -rf $BK"
 
 installed_version() { android "dumpsys package $PKG | awk '/versionName=/ && !n++'" | tr -d '\r' | sed 's/.*versionName=//'; }
 apk_version() { "$AAPT2" dump badging "$1" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p"; }
-AAPT2=$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1)
+AAPT2=$(zeta_aapt2)
 [[ -n $AAPT2 ]] || { echo "找不到 aapt2，核对不了装上的版本"; exit 1; }
 NEW_VERSION=$(apk_version "$NEW_APK")
 OLD_VERSION=$(apk_version "$OLD_APK")
@@ -230,7 +231,7 @@ vd launch >/dev/null
 # snapshot：一次读出要核对的全部：三个标记、zeta.json、zeta_drafts.json、草稿图片的 md5、核心的置顶里有没有这个会话
 SNAP=''
 snapshot() {
-  SNAP=$(android "for m in ${MARKERS[*]}; do grep -q \"name=\\\"\$m\\\" value=\\\"true\\\"\" $D/shared_prefs/zeta.xml && echo \"marker \$m\"; done; \
+  SNAP=$(android "for m in ${marker_of[*]}; do grep -q \"name=\\\"\$m\\\" value=\\\"true\\\"\" $D/shared_prefs/zeta.xml && echo \"marker \$m\"; done; \
 echo -n 'json '; cat $D/files/hub/zeta.json 2>/dev/null | tr -d '\n'; echo; \
 echo -n 'drafts '; cat $D/files/hub/zeta_drafts.json 2>/dev/null | tr -d '\n'; echo; \
 echo \"image \$(md5sum $D/files/hub/drafts/$IMAGE_ID 2>/dev/null | cut -d' ' -f1)\"; \
@@ -242,18 +243,20 @@ marker_set() { grep -qx "marker $1" <<<"$SNAP"; }
 
 # 各类数据在新位置的核对：对上时返回 0，对不上时把差在哪写进 WHY
 WHY=''
+# need_json：把 zeta.json 放进调用方的 json；没有时把原因写进 WHY、返回 1
+need_json() {
+  json=$(snap_field json)
+  [[ -n $json ]] || { WHY="没有 files/hub/zeta.json"; return 1; }
+}
 json_check() {
   local json filter=$1
   shift
-  json=$(snap_field json)
-  [[ -n $json ]] || { WHY="没有 files/hub/zeta.json"; return 1; }
+  need_json || return 1
   jq -e "$@" "$filter" <<<"$json" >/dev/null 2>&1
 }
 settings_ok() {
   local json bad
-  json=$(snap_field json)
-  WHY="没有 files/hub/zeta.json"
-  [[ -n $json ]] || return 1
+  need_json || return 1
   # 逐项核对，对不上的列出键名（不打印值：zeta.json 里还有别的设置）
   bad=$(jq -r --arg host "$HOST_ID" --arg name "$HOST_NAME" --argjson now "$NOW_MS" '[
     {k: "remoteHosts", ok: ((.remoteHosts.v // "[]" | fromjson | map(select(.id == $host and .name == $name and .off == true)) | length) == 1)},
@@ -301,7 +304,6 @@ android_ok() {
   grep -qx android-kept <<<"$SNAP"
 }
 
-declare -A marker_of=([settings]=hubMigratedSettings [pins]=hubMigratedPins [drafts]=hubMigratedDrafts)
 declare -A early=() # 标记写了而数据还没到的那一类，记下当时差在哪
 # 常用指令没有完成标记，中枢在用户打开常用指令列表时才从旧位置搬（HubComposerBridge 的 loadPrompts），放在后面单独核对
 CATS=(settings pins drafts android)

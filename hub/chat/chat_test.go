@@ -548,11 +548,6 @@ type codeErr struct{ code string }
 func (e codeErr) Error() string { return "出错了：" + e.code }
 func (e codeErr) Code() string  { return e.code }
 
-type codedErr string
-
-func (e codedErr) Error() string { return string(e) }
-func (e codedErr) Code() string  { return string(e) }
-
 // 连接断开重连时，还没有会话号的新对话按核心给的 key 接回原来那个（它可能正在回答第一条消息），
 // 不另开一个；核心里已经没有它时照新对话打开，之后不再带这个 key。
 func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
@@ -575,7 +570,7 @@ func TestReconnectReattachesUnnamedConversationByKey(t *testing.T) {
 
 	// 核心里已经没有它：带 key 的打开答 conversation_gone，再照新对话打开一次
 	link.mu.Lock()
-	link.errs = map[string]error{"conv.open": codedErr("conversation_gone")}
+	link.errs = map[string]error{"conv.open": codeErr{code: "conversation_gone"}}
 	link.onCall = func(string, map[string]any) { // 只有第一次（带 key 的）答 conversation_gone
 		link.mu.Lock()
 		defer link.mu.Unlock()

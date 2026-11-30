@@ -18,3 +18,8 @@ zeta_phone_ssh() {
   [[ -n $alias ]] || { echo "连手机要知道它 Debian 的 ssh 别名：设 ZETA_PHONE_SSH，或 git config zeta.phoneSsh <别名>" >&2; exit 2; }
   printf '%s' "$alias"
 }
+
+# Android SDK 里版本最高的 aapt2 的路径；SDK 在 ANDROID_HOME（默认 ~/Android/Sdk，同 tools/gradle）。没有时打印空的。
+zeta_aapt2() {
+  find "${ANDROID_HOME:-$HOME/Android/Sdk}/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -n 1
+}

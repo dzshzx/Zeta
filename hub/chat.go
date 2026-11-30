@@ -180,7 +180,7 @@ func (h *Hub) findBackgroundByKey(backend, key string) *BackgroundSession {
 		return nil
 	}
 	for _, bg := range h.bg {
-		if bg.Backend == backend && bg.Conv != nil && bg.Conv.State().Key == key {
+		if bg.Backend == backend && bg.Conv != nil && bg.Conv.Key() == key {
 			return bg
 		}
 	}

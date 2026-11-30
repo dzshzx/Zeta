@@ -356,6 +356,13 @@ func (c *Conversation) Session() string {
 	return c.spec.Session
 }
 
+// Key 是核心给这个对话的 key（State().Key），不复制整份状态。可以在任何 goroutine 里调。
+func (c *Conversation) Key() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.state.Key
+}
+
 // State 是此刻的状态（同 Take 给的那份，不取走变化）。可以在任何 goroutine 里调。
 func (c *Conversation) State() State {
 	c.mu.Lock()
