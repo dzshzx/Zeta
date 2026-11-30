@@ -1,8 +1,0 @@
-{
-  "type": "reply",
-  "id": 3,
-  "pem": "synthetic-pem-body",
-  "public_key": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA",
-  "fingerprint": "SHA256:abcdef",
-  "algorithm": "ssh-ed25519"
-}

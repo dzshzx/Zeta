@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.ssh.SSH_CONNECTION_FAILED
-import com.dzshzx.zeta.core.ssh.SSH_PROBLEM_PREFIX
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.SshTarget
 import com.dzshzx.zeta.i18n.Strings
@@ -366,12 +365,10 @@ object RemoteHosts {
             .distinct()
             .toList()
 
-    /** ssh 连不上时它在标准错误里说的原因，翻成一句话；认不出的原样给最后一行。直连的已经是一句话（[SSH_PROBLEM_PREFIX] 后面）。 */
+    /** ssh 连不上时它在标准错误里说的原因，翻成一句话；认不出的原样给最后一行。 */
     fun sshProblem(stderr: String): String {
         val text = stderr.trim()
         return when {
-            text.contains(SSH_PROBLEM_PREFIX) ->
-                text.substringAfterLast(SSH_PROBLEM_PREFIX).lineSequence().first().trim()
             text.contains("Permission denied") -> Strings.coreSshKeyRejected()
             text.contains("Could not resolve hostname") -> Strings.coreSshHostNotFound()
             text.contains("Host key verification failed") ||

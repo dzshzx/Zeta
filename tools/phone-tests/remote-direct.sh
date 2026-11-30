@@ -5,7 +5,7 @@
 #    - known_hosts 主机指纹不符时停下弹「主机指纹与记录不符」，不自动信任、保持经 Debian；
 #    - known_hosts 匹配时自动探通并把命中的 Debian 私钥加密存入密钥库，主机切为 direct 并记下 key 与 hostKey。
 # 3. 用已导入密钥直连（无 Debian，且删掉 Debian 原私钥文件、authorized_keys 仅放行导入密钥）：
-#    - 确认重启后 zeta-ssh 经应用解密导入密钥完成直连认证与对话。
+#    - 确认重启后 zeta-hub 经应用解密导入密钥完成直连认证与对话。
 #
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/remote-direct.sh
 set -euo pipefail

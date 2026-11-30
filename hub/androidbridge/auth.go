@@ -12,7 +12,7 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
-// 请 Android 应用完成的反向回调方法名（与 client/sshbridge 同口径）。
+// 请 Android 应用完成的反向回调方法名。
 const (
 	callPublicKey   = "public_key"   // 取 Zeta 自身 Keystore 密钥的公钥（SSH 线上格式）
 	callSign        = "sign"         // 用 Keystore 私钥对 data 签名

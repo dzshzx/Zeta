@@ -272,8 +272,6 @@ class RemoteHostsTest {
                 "ssh: Could not resolve hostname nope: Name or service not known",
             ),
         )
-        // 直连的原因已经是一句话
-        assertEquals("网络不通", RemoteHosts.sshProblem("前面的输出\nzeta-ssh: 网络不通\n"))
     }
 
     private fun shell(broken: Boolean = false) = BashShell(temp.path, broken)

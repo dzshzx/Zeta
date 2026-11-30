@@ -2,7 +2,6 @@ package host
 
 import (
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -16,9 +15,6 @@ printf 'zeta_claude %s\n' "$(claude --version 2>/dev/null | head -n 1)"
 printf 'zeta_agy %s\n' "$(agy --version 2>/dev/null | head -n 1)"
 printf 'zeta_system %s\n' "$(uname -sm 2>/dev/null)"
 printf 'zeta_hostname %s\n' "$(uname -n 2>/dev/null)"`
-
-// probeTimeout 是探测最多等多久。
-const probeTimeout = 45 * time.Second
 
 // Found 是连一次查到的情况。HostKey 是对方的主机公钥（base64），加设备时记下。
 type Found struct {
@@ -65,7 +61,7 @@ func ProbeWithTZ(links *sshlink.Links, target, expected, key, tz string) (Found,
 		tz = hostlink.LocalTimeZone()
 	}
 	command := hostlink.RemoteCommand(ProbeScript, LinuxName, tz, true)
-	seen, r, err := links.Probe(target, key, expected, command, probeTimeout)
+	seen, r, err := links.Probe(target, key, expected, command, sshlink.ProbeTimeout)
 	if err != nil {
 		return Found{}, err
 	}
@@ -83,7 +79,7 @@ func ProbeDebian(local hostlink.Transport, target, tz string) (Found, error) {
 		tz = hostlink.LocalTimeZone()
 	}
 	shell := hostlink.NewDebianSSHShell(local, sshlink.Host{ID: "probe", Target: target, Via: sshlink.ViaDebian}, LinuxName, tz)
-	r, err := shell.Run(ProbeScript, nil, probeTimeout, false)
+	r, err := shell.Run(ProbeScript, nil, sshlink.ProbeTimeout, false)
 	if err != nil {
 		return Found{}, sshlink.Problem(err.Error())
 	}
