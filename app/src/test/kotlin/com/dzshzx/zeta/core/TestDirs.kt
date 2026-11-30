@@ -4,6 +4,34 @@ import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.Assert.assertTrue
+import org.junit.rules.ExternalResource
+
+/**
+ * JUnit4 Rule：每个测试前建一个临时目录（规范路径），测试结束后在所有 `@After` 之后经 [removeTestDir] 结束用着目录的进程并删除。 用 `assumeTrue`
+ * 跳过的测试类也照样会建并删。
+ */
+class TestDir(private val prefix: String) : ExternalResource() {
+    lateinit var file: File
+        private set
+
+    override fun before() {
+        file = Files.createTempDirectory(prefix).toFile().canonicalFile
+    }
+
+    override fun after() {
+        if (::file.isInitialized) removeTestDir(file)
+    }
+}
+
+/** 测试方法内临时建一个目录（规范路径），[block] 返回或抛异常后经 [removeTestDir] 清理。 */
+internal fun <T> withTestDir(prefix: String, block: (File) -> T): T {
+    val dir = Files.createTempDirectory(prefix).toFile().canonicalFile
+    return try {
+        block(dir)
+    } finally {
+        removeTestDir(dir)
+    }
+}
 
 /**
  * 测试收尾：结束用着 [dirs] 的进程，等它们都退出了再删这些目录。「用着」是当前目录或任一环境变量的值在这些目录里：经 [HostTesting.builder] 起的进程的

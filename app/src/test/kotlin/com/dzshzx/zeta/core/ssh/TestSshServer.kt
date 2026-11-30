@@ -1,13 +1,11 @@
 package com.dzshzx.zeta.core.ssh
 
-import com.dzshzx.zeta.core.removeTestDir
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.nio.file.Files
 import java.util.Collections
 import kotlin.concurrent.thread
 import org.apache.sshd.common.config.keys.KeyUtils
@@ -30,7 +28,6 @@ class TestSshServer(
     val home: File,
     private val authorizedFingerprint: String = clientKey.fingerprint,
 ) : AutoCloseable {
-    private val dir = Files.createTempDirectory("zeta-sshd").toFile()
     private val server =
         SshServer.setUpDefaultServer().apply {
             host = "127.0.0.1"
@@ -77,7 +74,6 @@ class TestSshServer(
     override fun close() {
         relay.close()
         runCatching { server.stop(true) }
-        removeTestDir(dir)
     }
 
     /** sh -c 跑一条命令；setsid 让它自成一组，连接断了时整组结束。 */

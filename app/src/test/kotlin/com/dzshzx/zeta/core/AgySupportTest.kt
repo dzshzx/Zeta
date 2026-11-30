@@ -16,16 +16,15 @@ import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.setup.applyProbedHost
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
-import java.nio.file.Files
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -35,13 +34,10 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class AgySupportTest {
+    @get:Rule val tempRule = TestDir("zeta-agy-test")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private val temp = Files.createTempDirectory("zeta-agy-test").toFile().canonicalFile
-
-    @After
-    fun tearDown() {
-        removeTestDir(temp)
-    }
+    private val temp: File
+        get() = tempRule.file
 
     @Test
     fun envStatusAndInstallCliSteps() {

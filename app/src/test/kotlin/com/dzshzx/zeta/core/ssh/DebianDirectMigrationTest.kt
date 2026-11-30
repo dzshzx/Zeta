@@ -3,25 +3,34 @@ package com.dzshzx.zeta.core.ssh
 import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.LinuxShell
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
 import com.dzshzx.zeta.core.hub.ZetaHubClient
-import com.dzshzx.zeta.core.removeTestDir
 import java.io.File
-import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /** 端到端验证「从 Debian SSH 配置建立直连」：Include 子文件、ProxyJump 拦截、known_hosts 散列匹配与指纹不匹配阻断、成功后才保存私钥。 */
 class DebianDirectMigrationTest {
-    private lateinit var debianHome: File
-    private lateinit var remoteHome: File
-    private lateinit var hubDir: File
+    @get:Rule val debianHomeRule = TestDir("zeta-debian-home")
+    @get:Rule val remoteHomeRule = TestDir("zeta-remote-home")
+    @get:Rule val hubDirRule = TestDir("zeta-migration-hub")
+    private val debianHome: File
+        get() = debianHomeRule.file
+
+    private val remoteHome: File
+        get() = remoteHomeRule.file
+
+    private val hubDir: File
+        get() = hubDirRule.file
+
     private lateinit var assetsDir: File
     private lateinit var ownKey: SshKey
     private lateinit var keyStore: MemorySshKeyStore
@@ -30,9 +39,6 @@ class DebianDirectMigrationTest {
 
     @Before
     fun setUp() {
-        debianHome = Files.createTempDirectory("zeta-debian-home").toFile()
-        remoteHome = Files.createTempDirectory("zeta-remote-home").toFile()
-        hubDir = Files.createTempDirectory("zeta-migration-hub").toFile()
         assetsDir =
             HubAssets.extract(
                 targetDir = File(hubDir, HubAssets.DIR_NAME),
@@ -75,7 +81,6 @@ class DebianDirectMigrationTest {
     @After
     fun tearDown() {
         runCatching { hubClient.shutdown() }
-        removeTestDir(debianHome, remoteHome, hubDir)
     }
 
     @Test

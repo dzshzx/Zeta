@@ -20,13 +20,11 @@ func agyHostedBy(t *testing.T, home, name, key, session string) string {
 	writeFile(t, filepath.Join(dir, "session"), session, 0o644)
 	writeFile(t, filepath.Join(dir, "out.jsonl"), "", 0o644)
 	cmd := exec.Command("bash", "-c", "exec -a agy sleep 300")
+	cmd.Dir = home
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
+	go func() { _ = cmd.Wait() }()
 	pid := cmd.Process.Pid
 	if !waitUntil(60*time.Second, func() bool {
 		b, _ := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline")

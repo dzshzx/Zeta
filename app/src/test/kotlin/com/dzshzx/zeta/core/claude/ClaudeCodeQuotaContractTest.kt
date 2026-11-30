@@ -2,9 +2,9 @@ package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.TestDeps
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.TestHelperServe
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.waitUntil
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -29,6 +29,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -41,7 +42,10 @@ import org.junit.Test
  * 一律连不上，假令牌不会出本机。
  */
 class ClaudeCodeQuotaContractTest {
-    private lateinit var home: File
+    @get:Rule val homeRule = TestDir("zeta-quota")
+    private val home: File
+        get() = homeRule.file
+
     private lateinit var server: HttpServer
     private val json = Json { ignoreUnknownKeys = true }
     private val bearers = mutableListOf<String>()
@@ -51,7 +55,6 @@ class ClaudeCodeQuotaContractTest {
     @Before
     fun setUp() {
         TestDeps.requireClaude()
-        home = java.nio.file.Files.createTempDirectory("zeta-quota").toFile().canonicalFile
         File(home, ".claude").mkdirs()
         File(home, "proj").mkdirs()
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
@@ -69,7 +72,6 @@ class ClaudeCodeQuotaContractTest {
     fun tearDown() {
         core?.close()
         if (::server.isInitialized) server.stop(0)
-        if (::home.isInitialized) removeTestDir(home)
     }
 
     private val env: Map<String, String>

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -215,8 +214,7 @@ class AttachedPathsTest {
             "/bin/sh 和 /proc",
             File("/bin/sh").canExecute() && File("/proc/self/root").exists(),
         )
-        val home = Files.createTempDirectory("zeta-path").toFile()
-        try {
+        withTestDir("zeta-path") { home ->
             val dir = File(home, "a dir").apply { mkdirs() }
             val file = File(dir, "it's.txt").apply { writeText("x") }
             val key = "host-1"
@@ -253,12 +251,11 @@ class AttachedPathsTest {
                 runAll(listOf(file.path, dir.path + "/gone", dir.path), null),
             )
             if (System.getProperty("user.name") != "root" && file.setReadable(false, false)) {
-                assertEquals(PathKind.Denied, run(file.path, key))
-            }
-        } finally {
-            home.walkBottomUp().forEach {
-                it.setReadable(true)
-                it.delete()
+                try {
+                    assertEquals(PathKind.Denied, run(file.path, key))
+                } finally {
+                    file.setReadable(true)
+                }
             }
         }
     }

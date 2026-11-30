@@ -1,13 +1,12 @@
 package com.dzshzx.zeta.core.update
 
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.TestDir
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
-import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.Collections
 import kotlin.concurrent.thread
@@ -18,6 +17,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -45,16 +45,17 @@ class UpdateHttpTest {
         }
     }
 
+    @get:Rule val dirRule = TestDir("zeta-update")
     private lateinit var github: Fake
     private lateinit var proxy: Fake
     private val closers = ArrayList<() -> Unit>()
-    private lateinit var dir: File
+    private val dir: File
+        get() = dirRule.file
 
     @Before
     fun setUp() {
         github = Fake()
         proxy = Fake()
-        dir = Files.createTempDirectory("zeta-update").toFile()
     }
 
     @After
@@ -62,7 +63,6 @@ class UpdateHttpTest {
         github.server.stop(0)
         proxy.server.stop(0)
         closers.forEach { it() }
-        removeTestDir(dir)
     }
 
     private fun http(mirrored: String = github.base) =

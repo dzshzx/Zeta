@@ -59,6 +59,7 @@ func (f *handoffFixture) terminalHolding(session, mark string) int {
 	script := filepath.Join(f.home, "bin", "claude-terminal")
 	writeFile(f.t, script, "#!/bin/bash\necho ready\nwhile :; do sleep 0.2; done\n", 0o755)
 	cmd := markedCmd([]string{script}, mark)
+	cmd.Dir = f.home
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		f.t.Fatal(err)
@@ -66,13 +67,12 @@ func (f *handoffFixture) terminalHolding(session, mark string) int {
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
-	f.t.Cleanup(func() {
+	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
 		_ = cmd.Process.Kill()
 		_ = cmd.Wait()
-	})
-	if line, err := bufio.NewReader(stdout).ReadString('\n'); line != "ready\n" {
 		f.t.Fatalf("终端里的 Claude Code 没报 ready：%q %v", line, err)
 	}
+	go func() { _ = cmd.Wait() }()
 	pid := cmd.Process.Pid
 	f.register(pid, session, "")
 	return pid
@@ -235,10 +235,7 @@ func (f *handoffFixture) exitAfter(released bool) string {
 	if err := cmd.Start(); err != nil {
 		f.t.Fatal(err)
 	}
-	f.t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-	})
+	defer func() { go func() { _ = cmd.Wait() }() }()
 	reader := bufio.NewReader(stdout)
 	first, err := reader.ReadString('\n')
 	if err != nil || !strings.Contains(first, "zeta_attached") {

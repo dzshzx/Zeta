@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.TestDeps
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.withTestDir
 import com.dzshzx.zeta.phone.tools.ScheduleTools
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -492,66 +492,69 @@ class FakeClaudeContractTest {
 
     // ---- 像 Zeta 那样驱动一个进程 ----
 
-    private fun record(case: Case, fake: Boolean): Run {
-        val home =
-            java.nio.file.Files.createTempDirectory("zeta-fake-contract").toFile().canonicalFile
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        val stalls = AtomicInteger()
-        server.executor = Executors.newCachedThreadPool { r -> Thread(r).apply { isDaemon = true } }
-        server.createContext("/") { ex ->
-            runCatching { serve(case.mode, stalls, ex) }.onFailure { runCatching { ex.close() } }
-        }
-        server.start()
-        try {
-            File(home, ".claude").mkdirs()
-            File(home, "proj").mkdirs()
-            File(home, ".claude/settings.json").writeText("{}")
-            val scenario =
-                File(home, "scenario.jsonl").apply {
-                    writeText(case.scenario.joinToString("\n") + "\n")
-                }
-            val arguments =
-                listOf(
-                    if (fake) this.fake.path else "claude",
-                    "-p",
-                    "--input-format",
-                    "stream-json",
-                    "--output-format",
-                    "stream-json",
-                    "--verbose",
-                    "--include-partial-messages",
-                    "--permission-prompt-tool",
-                    "stdio",
-                    "--append-system-prompt",
-                    "test",
-                    "--mcp-config",
-                    """{"mcpServers":{"phone":{"type":"sdk","name":"phone"}}}""",
-                ) + (case.permissionMode?.let { listOf("--permission-mode", it) } ?: emptyList())
-            val builder =
-                ProcessBuilder(arguments)
-                    .directory(File(home, "proj"))
-                    .redirectError(File("/dev/null"))
-            builder.environment().apply {
-                val path = TestDeps.searchPath
-                clear()
-                put("HOME", home.path)
-                put("PATH", path)
-                put("LANG", "C.UTF-8")
-                put("ANTHROPIC_API_KEY", "fake-key-1")
-                put("ANTHROPIC_BASE_URL", "http://127.0.0.1:${server.address.port}")
-                put("NO_PROXY", "127.0.0.1,localhost")
-                put("DISABLE_TELEMETRY", "1")
-                put("DISABLE_ERROR_REPORTING", "1")
-                put("DISABLE_AUTOUPDATER", "1")
-                put("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
-                put("FAKE_CLAUDE_SCENARIO", scenario.path)
+    private fun record(case: Case, fake: Boolean): Run =
+        withTestDir("zeta-fake-contract") { home ->
+            val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+            val stalls = AtomicInteger()
+            server.executor = Executors.newCachedThreadPool { r ->
+                Thread(r).apply { isDaemon = true }
             }
-            return Driver(builder.start(), case.mode).use { it.play() }
-        } finally {
-            server.stop(0)
-            removeTestDir(home)
+            server.createContext("/") { ex ->
+                runCatching { serve(case.mode, stalls, ex) }
+                    .onFailure { runCatching { ex.close() } }
+            }
+            server.start()
+            try {
+                File(home, ".claude").mkdirs()
+                File(home, "proj").mkdirs()
+                File(home, ".claude/settings.json").writeText("{}")
+                val scenario =
+                    File(home, "scenario.jsonl").apply {
+                        writeText(case.scenario.joinToString("\n") + "\n")
+                    }
+                val arguments =
+                    listOf(
+                        if (fake) this.fake.path else "claude",
+                        "-p",
+                        "--input-format",
+                        "stream-json",
+                        "--output-format",
+                        "stream-json",
+                        "--verbose",
+                        "--include-partial-messages",
+                        "--permission-prompt-tool",
+                        "stdio",
+                        "--append-system-prompt",
+                        "test",
+                        "--mcp-config",
+                        """{"mcpServers":{"phone":{"type":"sdk","name":"phone"}}}""",
+                    ) +
+                        (case.permissionMode?.let { listOf("--permission-mode", it) }
+                            ?: emptyList())
+                val builder =
+                    ProcessBuilder(arguments)
+                        .directory(File(home, "proj"))
+                        .redirectError(File("/dev/null"))
+                builder.environment().apply {
+                    val path = TestDeps.searchPath
+                    clear()
+                    put("HOME", home.path)
+                    put("PATH", path)
+                    put("LANG", "C.UTF-8")
+                    put("ANTHROPIC_API_KEY", "fake-key-1")
+                    put("ANTHROPIC_BASE_URL", "http://127.0.0.1:${server.address.port}")
+                    put("NO_PROXY", "127.0.0.1,localhost")
+                    put("DISABLE_TELEMETRY", "1")
+                    put("DISABLE_ERROR_REPORTING", "1")
+                    put("DISABLE_AUTOUPDATER", "1")
+                    put("CLAUDE_CODE_ENABLE_TODO_TOOLS", "1")
+                    put("FAKE_CLAUDE_SCENARIO", scenario.path)
+                }
+                Driver(builder.start(), case.mode).use { it.play() }
+            } finally {
+                server.stop(0)
+            }
         }
-    }
 
     private inner class Driver(private val process: java.lang.Process, private val mode: String) :
         AutoCloseable {

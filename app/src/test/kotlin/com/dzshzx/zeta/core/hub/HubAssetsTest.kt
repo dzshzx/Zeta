@@ -1,28 +1,18 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.TestDir
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
-import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 class HubAssetsTest {
-    private lateinit var tempDir: File
-
-    @Before
-    fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-assets-test").toFile()
-    }
-
-    @After
-    fun tearDown() {
-        removeTestDir(tempDir)
-    }
+    @get:Rule val tempDirRule = TestDir("zeta-hub-assets-test")
+    private val tempDir: File
+        get() = tempDirRule.file
 
     @Test
     fun extractsAssetsAndSkipsWhenStampMatches() {

@@ -163,6 +163,7 @@ func (h *testHost) spawn(name string, env ...string) int {
 		h.t.Fatal(err)
 	}
 	cmd := exec.Command(bin)
+	cmd.Dir = h.home
 	cmd.Env = append([]string{"HOME=" + h.home, "PATH=" + os.Getenv("PATH"), sleeper + "=1"}, env...)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

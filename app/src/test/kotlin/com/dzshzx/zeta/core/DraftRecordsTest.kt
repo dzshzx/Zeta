@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -154,8 +153,7 @@ class DraftRecordsTest {
     /** 恢复草稿时查复制进去的文件还在不在（[PathCheck] 一次查几个）：整条命令在本机 sh 里跑一遍，路径里有空格、引号也不出错。 */
     @Test
     fun missingFilesCheck() {
-        val dir = Files.createTempDirectory("zeta-drafts").toFile()
-        try {
+        withTestDir("zeta-drafts") { dir ->
             val there = File(dir, "有 空格 的'文件'.txt").apply { writeText("x") }
             val gone = File(dir, "已经清掉了.pdf").path
             val process =
@@ -166,8 +164,6 @@ class DraftRecordsTest {
             val out = process.inputStream.bufferedReader().readText()
             assertEquals(0, process.waitFor())
             assertEquals(listOf(PathKind.File, PathKind.Missing), PathCheck.parse(out))
-        } finally {
-            removeTestDir(dir)
         }
     }
 }

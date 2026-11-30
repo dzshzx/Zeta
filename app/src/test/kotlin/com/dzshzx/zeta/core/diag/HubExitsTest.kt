@@ -1,8 +1,7 @@
 package com.dzshzx.zeta.core.diag
 
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.withTestDir
 import java.io.File
-import java.nio.file.Files
 import java.time.ZoneOffset
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -72,8 +71,7 @@ class HubExitsTest {
 
     @Test
     fun countsSurviveAReopenAndOnlyRecentAreKept() {
-        val dir = Files.createTempDirectory("hub-exits").toFile()
-        try {
+        withTestDir("hub-exits") { dir ->
             val file = File(dir, "diag/hub-exits.json")
             val log = HubExitLog(file)
             repeat(HubExitLog.KEEP + 5) { log.record(exit(137, at = 1_000L + it)) }
@@ -92,15 +90,12 @@ class HubExitsTest {
             reopened.stable()
             assertEquals(0, HubExitLog(file).snapshot().failures)
             assertFalse(File(dir, "diag/hub-exits.json.tmp").exists())
-        } finally {
-            removeTestDir(dir)
         }
     }
 
     @Test
     fun attachReadsTheFileWrittenBefore() {
-        val dir = Files.createTempDirectory("hub-exits").toFile()
-        try {
+        withTestDir("hub-exits") { dir ->
             val file = File(dir, "hub-exits.json")
             HubExitLog(file).record(exit(137))
             val shared = HubExitLog()
@@ -108,8 +103,6 @@ class HubExitsTest {
             shared.attach(file)
             assertEquals(1, shared.snapshot().exits)
             assertEquals(2, shared.record(exit(0)))
-        } finally {
-            removeTestDir(dir)
         }
     }
 

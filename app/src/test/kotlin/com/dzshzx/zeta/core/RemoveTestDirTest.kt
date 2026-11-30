@@ -1,31 +1,36 @@
 package com.dzshzx.zeta.core
 
 import java.io.File
-import java.nio.file.Files
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.Description
+import org.junit.runners.model.Statement
 
-/** 测试收尾的 [removeTestDir]：先结束用着这个目录的进程（HOME、当前目录或别的环境变量在里面，连同子进程）并等它们退出，再删目录；别的进程不碰。 */
+/** 测试收尾的 [removeTestDir]、[TestDir] 与 [withTestDir]：先结束用着目录的进程并等退出，再删目录；别的进程不碰。 */
 class RemoveTestDirTest {
-    private lateinit var dir: File
-    private lateinit var elsewhere: File
+    @get:Rule val dirRule = TestDir("zeta-remove")
+    @get:Rule val elsewhereRule = TestDir("zeta-remove-elsewhere")
+    private val dir: File
+        get() = dirRule.file
+
+    private val elsewhere: File
+        get() = elsewhereRule.file
+
     private val started = ArrayList<Process>()
 
     @Before
     fun setUp() {
         TestDeps.require("Linux 的 /proc", File("/proc/self/environ").exists())
-        dir = Files.createTempDirectory("zeta-remove").toFile().canonicalFile
-        elsewhere = Files.createTempDirectory("zeta-remove-elsewhere").toFile().canonicalFile
     }
 
     @After
     fun tearDown() {
         started.forEach { it.destroyForcibly() }
-        dir.deleteRecursively()
-        elsewhere.deleteRecursively()
     }
 
     private fun start(builder: ProcessBuilder): Process = builder.start().also { started += it }
@@ -96,5 +101,39 @@ class RemoveTestDirTest {
 
         assertTrue(HostTesting.alive(other.pid().toInt()))
         assertFalse(dir.exists())
+    }
+
+    @Test
+    fun ruleCleansUpEvenWhenSkippedByAssumeTrue() {
+        val rule = TestDir("zeta-rule-skip")
+        var created: File? = null
+        val statement =
+            rule.apply(
+                object : Statement() {
+                    override fun evaluate() {
+                        created = rule.file
+                        assertTrue(rule.file.isDirectory)
+                        assumeTrue("模拟条件跳过", false)
+                    }
+                },
+                Description.createTestDescription(javaClass, "skip"),
+            )
+        runCatching { statement.evaluate() }
+        assertTrue("Rule 应该已创建临时目录", created != null)
+        assertFalse("assumeTrue 跳过后 Rule 仍应删掉临时目录", created!!.exists())
+    }
+
+    @Test
+    fun withTestDirRemovesDirectoryAndStopsProcesses() {
+        var created: File? = null
+        var pid = -1
+        withTestDir("zeta-with") { tmp ->
+            created = tmp
+            val proc = start(HostTesting.builder(tmp, listOf("sleep", "1000")))
+            pid = proc.pid().toInt()
+            assertTrue(HostTesting.alive(pid))
+        }
+        assertFalse(HostTesting.alive(pid))
+        assertFalse(created!!.exists())
     }
 }
