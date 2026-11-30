@@ -31,7 +31,8 @@ class ProcessWaitTest {
     /** 应用代码等进程一律用 exitsWithin：Process.waitFor(超时) 在 Android 上每 100 毫秒才看一次结束没有，悄悄拖慢每条命令。 */
     @Test
     fun appCodeDoesNotUseTimedWaitFor() {
-        val timed = Regex("""\.waitFor\([^)]""")
+        // 带超时的 Process.waitFor 只有 (timeout, unit) 两个参数的一种；认逗号，不误认名叫 waitFor 的扩展函数声明
+        val timed = Regex("""\.waitFor\([^)]*,""")
         assertEquals(
             "改用 Process.exitsWithin",
             emptyList<String>(),
