@@ -651,7 +651,7 @@
       }
     }
   },
-  "mobileImportedKeyRejected": "服务器未接受导入的私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys，或在设置中切回 Zeta 自带密钥",
+  "mobileImportedKeyRejected": "服务器未接受指定的导入私钥：请将其对应的公钥添加到该设备的 ~/.ssh/authorized_keys，或在设备页更换登录密钥",
   "@mobileImportedKeyRejected": {
     "description": "iOS 版：用导入的私钥登录、SSH 登录被拒时设备页和聊天页说的原因。"
   },

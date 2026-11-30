@@ -136,6 +136,12 @@ struct Probed: Decodable, Sendable {
     let summary: String
     let hostname: String
     let fingerprint: String
+    let matchedKey: String?
+
+    enum CodingKeys: String, CodingKey {
+        case token, summary, hostname, fingerprint
+        case matchedKey = "matched_key"
+    }
 }
 
 /// 任意 JSON（工具参数）。

@@ -94,7 +94,7 @@
   "accountsRelaySaveFailed": "Not saved: {error}",
   "accountsRelayRemoving": "Deleting {name}",
   "accountsRelayRemoveFailed": "Not deleted: {error}",
-  "mobileImportedKeyRejected": "The server rejected the imported private key. Add its public key to ~/.ssh/authorized_keys on that device, or switch back to Zeta’s own key in Settings.",
+  "mobileImportedKeyRejected": "The server rejected the selected imported key. Add its public key to ~/.ssh/authorized_keys on that device, or change the login key in device settings.",
   "mobileKeyNeedsPassphrase": "This private key is protected by a passphrase. Enter it and import again.",
   "mobileKeyUnreadable": "Couldn’t read this private key. Use an OpenSSH or PEM private key (not a public key) with the right passphrase.",
   "mobileKeyRejected": "The server rejected Zeta’s public key. Copy it in Settings and add it to ~/.ssh/authorized_keys on that device.",

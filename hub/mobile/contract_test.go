@@ -24,6 +24,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 	for _, mustHave := range []string{
 		"state", "state.snapshot", "state.delta", "resync",
 		"probe", "add", "remove", "open", "new", "close",
+		"key", "key.load", "key.import", "key.delete", "device.setkey",
 		"composer.draft", "composer.complete", "composer.send",
 		"core", "claudecfg.models",
 	} {

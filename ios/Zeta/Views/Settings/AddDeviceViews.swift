@@ -1,11 +1,12 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 添加设备：输入地址，检查连接（核对能登录、装着 Claude Code，记下主机指纹），确认后添加。
+/// 添加设备：输入地址并可选登录密钥，检查连接（核对能登录、装着 Claude Code 或 agy，记下主机指纹），确认后添加。
 struct AddDeviceView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var target = ""
+    @State private var selectedKey = ""
     @State private var probing = false
     @State private var probed: Probed?
     @State private var problem: String?
@@ -18,6 +19,20 @@ struct AddDeviceView: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .onChange(of: target) { probed = nil }
+                Picker("登录密钥", selection: $selectedKey) {
+                    Text("自动").tag("")
+                    Text("Zeta 的密钥").tag(ImportedKey.zeta)
+                    ForEach(model.importedKeys) { item in
+                        Text(item.name).tag(item.id)
+                    }
+                }
+                .onChange(of: selectedKey) { probed = nil }
+                .onChange(of: model.importedKeys) { _, keys in
+                    if !selectedKey.isEmpty, selectedKey != ImportedKey.zeta,
+                       !keys.contains(where: { $0.id == selectedKey }) {
+                        selectedKey = ""
+                    }
+                }
                 Button {
                     Task { await probe() }
                 } label: {
@@ -42,21 +57,36 @@ struct AddDeviceView: View {
                 }
             }
             if let probed {
-                Section("已找到设备") {
-                    LabeledContent("主机名", value: probed.hostname)
-                    LabeledContent("环境", value: probed.summary)
-                    LabeledContent("主机指纹") {
-                        Text(probed.fingerprint).font(.caption.monospaced())
-                    }
-                }
-                Section {
-                    Button("添加这台设备") { add(probed) }
-                        .buttonStyle(.glassProminent)
-                        .frame(maxWidth: .infinity)
+                probedSection(probed)
+            }
+            Section {
+                NavigationLink {
+                    SshKeysView()
+                } label: {
+                    Label("管理 SSH 密钥", systemImage: "key")
                 }
             }
         }
         .navigationTitle("添加设备")
+    }
+
+    @ViewBuilder
+    private func probedSection(_ found: Probed) -> some View {
+        Section("已找到设备") {
+            LabeledContent("主机名", value: found.hostname)
+            LabeledContent("环境", value: found.summary)
+            if let matched = found.matchedKey, !matched.isEmpty {
+                LabeledContent("登录密钥", value: model.keyLabel(matched))
+            }
+            LabeledContent("主机指纹") {
+                Text(found.fingerprint).font(.caption.monospaced())
+            }
+        }
+        Section {
+            Button("添加这台设备") { add(found) }
+                .buttonStyle(.glassProminent)
+                .frame(maxWidth: .infinity)
+        }
     }
 
     private func probe() async {
@@ -64,7 +94,7 @@ struct AddDeviceView: View {
         problem = nil
         probed = nil
         do {
-            probed = try await model.probe(target)
+            probed = try await model.probe(target, key: selectedKey)
         } catch {
             problem = error.localizedDescription
         }
@@ -81,18 +111,30 @@ struct AddDeviceView: View {
     }
 }
 
-/// 导入私钥：从文件选取或粘贴，有密码时填上。核心认得出才换上，之后新的连接用它登录。
+/// 导入私钥：可起名，从文件选取或粘贴，有密码时填上。核心认得出才去掉密码存进钥匙串。
 struct ImportKeyView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var autoName = ""
     @State private var text = ""
     @State private var passphrase = ""
     @State private var picking = false
     @State private var problem: String?
     @State private var saving = false
 
+    private enum ReadOutcome: Sendable {
+        case loaded(name: String, text: String)
+        case tooLarge
+        case invalid
+    }
+
     var body: some View {
         Form {
+            Section("名称") {
+                TextField("可选（留空按指纹命名）", text: $name)
+                    .autocorrectionDisabled()
+            }
             Section {
                 TextEditor(text: $text)
                     .font(.caption.monospaced())
@@ -128,24 +170,42 @@ struct ImportKeyView: View {
         .fileImporter(isPresented: $picking, allowedContentTypes: [.item]) { result in Task { await load(result) } }
     }
 
-    /// 私钥文件不过几 KB：大于 64 KB 的不读；读文件（可能要先从 iCloud 下载）放在后台线程上。
+    /// 读文件放在后台线程（上限 256 KiB，防止误选大文件），选中文件后自动以文件名作为默认名称。
     private func load(_ result: Result<URL, any Error>) async {
         do {
             let url = try result.get()
-            let read = try await Task.detached { () throws -> String? in
+            let outcome = try await Task.detached { () throws -> ReadOutcome in
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 64 << 10 { return nil }
-                return String(bytes: try Data(contentsOf: url), encoding: .utf8)
+                if let size = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+                   size > ImportedKey.maxKeyBytes {
+                    return .tooLarge
+                }
+                let data = try Data(contentsOf: url)
+                if data.count > ImportedKey.maxKeyBytes { return .tooLarge }
+                guard let content = String(bytes: data, encoding: .utf8) else { return .invalid }
+                let pickedName = url.lastPathComponent.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .loaded(name: pickedName, text: content)
             }.value
-            guard let read else {
-                problem = String(localized: "该文件不是有效的私钥格式")
-                return
-            }
-            text = read
-            problem = nil
+            applyRead(outcome)
         } catch {
             problem = error.localizedDescription
+        }
+    }
+
+    private func applyRead(_ outcome: ReadOutcome) {
+        switch outcome {
+        case .loaded(let pickedName, let content):
+            text = content
+            if !pickedName.isEmpty, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || name == autoName {
+                name = pickedName
+                autoName = pickedName
+            }
+            problem = nil
+        case .tooLarge:
+            problem = String(localized: "密钥文件过大")
+        case .invalid:
+            problem = String(localized: "该文件不是有效的私钥格式")
         }
     }
 
@@ -153,7 +213,7 @@ struct ImportKeyView: View {
         saving = true
         defer { saving = false }
         do {
-            try await model.importKey(text, passphrase: passphrase)
+            try await model.importKey(name: name, text: text, passphrase: passphrase)
             dismiss()
         } catch {
             problem = error.localizedDescription

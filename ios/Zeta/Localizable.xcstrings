@@ -654,16 +654,6 @@
         }
       }
     },
-    "恢复使用 Zeta 密钥": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Zeta’s Own Key"
-          }
-        }
-      }
-    },
     "导入的私钥": {
       "localizations": {
         "en": {
@@ -674,32 +664,222 @@
         }
       }
     },
-    "恢复使用 Zeta 密钥？": {
+    "SSH 密钥": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch back to Zeta’s own key?"
+            "value": "SSH Keys"
           }
         }
       }
     },
-    "恢复": {
+    "Zeta 直连密钥": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Switch Back"
+            "value": "Key for Zeta Direct"
           }
         }
       }
     },
-    "将从此设备移除已导入的私钥，之后改用 Zeta 自带密钥登录。": {
+    "Zeta 直连时使用此密钥登录：复制公钥并添加到远程设备的 ~/.ssh/authorized_keys。私钥仅保存在本机钥匙串中，无法导出。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The imported private key is deleted from this device, and Zeta signs in with its own key again."
+            "value": "Zeta signs in with this key when connecting directly: copy the public key and add it to ~/.ssh/authorized_keys on that device. The private key stays in this device’s keychain and cannot be exported."
+          }
+        }
+      }
+    },
+    "已导入的密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Imported Keys"
+          }
+        }
+      }
+    },
+    "直连设备未指定密钥时，优先依次尝试已导入的密钥，再尝试 Zeta 的密钥，成功后自动记住。私钥仅保存在本机钥匙串中，口令不保存。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When a direct-connection device has no key selected, imported keys are tried first, then Zeta’s key, and the matching key is saved automatically. Private keys stay in this device’s keychain; passphrases are never stored."
+          }
+        }
+      }
+    },
+    "尚未导入密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No imported keys yet"
+          }
+        }
+      }
+    },
+    "导入的密钥已失效，请重新导入": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The imported key is no longer valid. Please import it again."
+          }
+        }
+      }
+    },
+    "导入密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Import Key"
+          }
+        }
+      }
+    },
+    "公钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Public Key"
+          }
+        }
+      }
+    },
+    "算法": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Algorithm"
+          }
+        }
+      }
+    },
+    "指纹": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fingerprint"
+          }
+        }
+      }
+    },
+    "删除密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete Key"
+          }
+        }
+      }
+    },
+    "删除密钥「%@」？": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete key “%@”?"
+          }
+        }
+      }
+    },
+    "删除后无法恢复，但不会影响远程设备上的 ~/.ssh/authorized_keys。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This cannot be undone. Remote ~/.ssh/authorized_keys files are not modified."
+          }
+        }
+      }
+    },
+    "以下设备正在使用此密钥：\n%@\n确认删除后，这些设备的登录密钥将改回「自动」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The following devices currently use this key:\n%@\nAfter deleting it, their login key will revert to Automatic."
+          }
+        }
+      }
+    },
+    "登录密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Login Key"
+          }
+        }
+      }
+    },
+    "自动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Automatic"
+          }
+        }
+      }
+    },
+    "Zeta 的密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zeta’s Key"
+          }
+        }
+      }
+    },
+    "已失效的密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Invalid Key"
+          }
+        }
+      }
+    },
+    "管理 SSH 密钥": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage SSH Keys"
+          }
+        }
+      }
+    },
+    "可选（留空按指纹命名）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optional (defaults to fingerprint)"
+          }
+        }
+      }
+    },
+    "密钥文件过大": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Key file is too large"
           }
         }
       }
@@ -770,36 +950,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Import"
-          }
-        }
-      }
-    },
-    "Zeta 当前使用已导入的私钥登录，上方为其对应公钥。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeta signs in with the imported private key; its public key is shown above."
-          }
-        }
-      }
-    },
-    "将这一行添加到目标设备的 ~/.ssh/authorized_keys，Zeta 方可登录。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Add this line to ~/.ssh/authorized_keys on your device so Zeta can sign in."
-          }
-        }
-      }
-    },
-    "私钥仅保存在本机钥匙串中。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "The private key stays in this device’s keychain."
           }
         }
       }

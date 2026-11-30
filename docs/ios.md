@@ -22,7 +22,7 @@ ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、
 ## 和别的客户端的约定
 
 - 在主机上和别的客户端用同一个包：版本号、版本名同桌面版（`tools/version.sh`），经 `-ldflags` 写进 `hub/appversion`；不是干净 X.Y.Z 的构建是测试版，在主机上用 `zeta-dev` 包，App 叫 Zeta Dev（`com.dzshzx.zeta.dev`，橙色图标），和正式版（Zeta，`com.dzshzx.zeta`）能同时装着。
-- 认证：Zeta 自己的一把 Ed25519 密钥，32 字节的种子存在钥匙串里（只在这台设备上、首次解锁后可读，不进备份），第一次打开时生成；公钥在设置里复制或分享，用户自己加进设备的 `~/.ssh/authorized_keys`。也可以在设置里导入自己的私钥（粘贴或选文件，OpenSSH 或 PEM 格式，Ed25519、RSA、ECDSA，有密码时填上）：核心认得出才换上，答去掉密码的 OpenSSH 格式，Swift 存进钥匙串（同样只在这台设备上），每次起核心后用 `importkey` 交回去；导入了就只用导入的那把，「换回 Zeta 的密钥」删掉它。换了以后新起的连接用新的，已经连着的不断开。地址写成 `用户@主机[:端口]`，没有 `~/.ssh/config`。主机指纹在添加设备时记下，以后只认它。
+- 认证：Zeta 自己的一把 Ed25519 密钥，32 字节的种子存在钥匙串里（只在这台设备上、首次解锁后可读，不进备份），第一次打开时生成；公钥在设置「SSH 密钥」里查看、复制或分享，用户自己加进设备的 `~/.ssh/authorized_keys`。也可以导入多把自己的私钥（取名后粘贴或选文件，OpenSSH 或 PEM 格式，Ed25519、RSA、ECDSA，有密码时填上）：核心认得出才去掉密码返回 `key.import`，Swift 将元数据索引和每把私钥（`imported-key-<id>`）存进钥匙串，每次起核心后用 `key.load` 批量交回；启动时若钥匙串里留有旧版单钥匙项，自动迁入新索引并删除旧项。添加设备和设备页支持按台选择登录密钥（自动 / Zeta 的密钥 / 已导入密钥）：选「自动」时依次尝试已导入密钥再尝试 Zeta 的密钥，试通后自动记住并绑定到该设备；删除密钥会断开正在使用它的直连并把相关设备改回「自动」。地址写成 `用户@主机[:端口]`，没有 `~/.ssh/config`。主机指纹在添加设备时记下，以后只认它。
 - 设置存在 App 的 Application Support 下的 `Zeta/`，格式同桌面版（`hub/settings`）；Zeta 的运行日志在它的 `diag/` 下。
 - 界面语言：系统首选语言是中文时简体中文，否则英文；Swift 一侧的字在 `ios/Zeta/Localizable.xcstrings`（源语言简体中文），核心说的话（出错、提示、工具结果）由 Go 按同一种语言出好再交过来。
 
@@ -38,12 +38,13 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 | 方法 | 参数 | 结果 |
 |---|---|---|
-| `key` | | `{public, imported, version}`：在用的那把的公钥（authorized_keys 格式）、是不是导入的、版本名 |
-| `importkey` | `key`、`passphrase` | 换用导入的私钥，答同 `key`，另有 `pem`：去掉密码的 OpenSSH 格式，界面存进钥匙串；认不出、没填密码时出错，不换 |
-| `resetkey` | | 换回 Zeta 自己的密钥，答同 `key` |
+| `key` | | `{public, fingerprint, version, imported}`：Zeta 自身公钥与指纹、版本名、已加载的导入密钥元数据列表 |
+| `key.load` | `keys`（`[{id, name, pem, created_at}]`） | 启动时批量加载钥匙串里保存的导入私钥，保留编号、名称与创建时间；答同 `key` |
+| `key.import` | `name`、`key`、`passphrase` | 解析导入私钥，按指纹新增或更新（沿用原编号与创建时间），答 `{id, name, public, fingerprint, algorithm, created_at, pem}` 供存进钥匙串；认不出、没填密码时出错 |
+| `key.delete` | `id` | 移除指定导入密钥、断开正在使用它的直连连接，并将使用该密钥的设备改回自动；答同 `key` |
 | `state` | | 界面要画的全部（`mobile.State`）：设备、会话列表（每项带 `harness`: `"claude"` \| `"agy"`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`，`can_edit_launch` 两种工具的新对话都有，同 `can_switch_harness`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
 | `resync` | | 下一次 `state` 整份交聊天页的条目（界面套变化对不上时） |
-| `probe` | `target` | 连一次查到的：`{token, summary, hostname, fingerprint}`；阻塞，最多约 45 秒 |
+| `probe` | `target`、可选 `key` | 连一次查到的：`{token, summary, hostname, fingerprint, matched_key?}`；阻塞，最多约 45 秒 |
 | `add` | `token` | 添加探测过的设备 |
 | `remove`、`connect` | `id`（`connect` 另有 `on`） | 删设备；设备页的「连接」开关 |
 | `list` | `id` | 会话列表列哪台，空是全部设备 |
@@ -91,9 +92,10 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `math` | `tex`、`display` | 排一条公式（`hub/mathtex`，同桌面版的 RaTeX）：`{items, width, height, depth}`，坐标以 em 为单位，`items` 每项的 `kind` 是 0 字（`font`、`char`、`scale`）、1 横线、2 矩形、3 路径（`commands`），`defaultInk` 为真时用正文的颜色，否则用 `color`（RGBA）；排不出时出错；阻塞 |
 | `math.fonts` | | 画公式用的 KaTeX 字体：`[{id, data}]`（TTF，base64）；阻塞 |
 | `math.source` | `text` | 哪些算公式照手机版（`mathtex.Source`）：答 `{text}`，配上的单个 $ 换成 `\(` `\)`，不算块公式的 `\[` 换成 `&#91;`；不算变化 |
-| `devices` | | 设置里的各台（`DeviceInfo`）：名字、地址、家目录、默认工作目录、新对话默认工具 `default_harness`、连法、指纹、「连接」，和首页那一行右边写的（在用的中转名 `relay`，或最要紧的额度窗口已用百分比 `used`，没有时 -1） |
+| `devices` | | 设置里的各台（`DeviceInfo`）：名字、地址、家目录、默认工作目录、新对话默认工具 `default_harness`、登录密钥 `key`、连法、指纹、「连接」，和首页那一行右边写的（在用的中转名 `relay`，或最要紧的额度窗口已用百分比 `used`，没有时 -1） |
 | `settings.open` | | 打开设置时让各台还没读过的账号、额度读一遍 |
 | `device.rename` | `id`、`name` | 改名，空是用设备自己的名字；和别的设备重名时出错 |
+| `device.setkey` | `id`、`key` | 改这台设备直连用的登录密钥（空为自动、`"zeta"` 或导入密钥编号）并按新密钥重连 |
 | `device.setharness` | `id`、`harness`（`"claude"` \| `"agy"`） | 改这台设备新建对话默认用的工具 |
 | `device.checkcwd` | `id`、`path` | 改默认工作目录：先到设备上核对，进得去就存；答 `{path, problem, unchecked, off}`（进不去的原因、连不上的原因、「连接」关着），后两种不存；阻塞 |
 | `device.setcwd` | `id`、`path` | 核对不了时用户选「仍然保存」 |
@@ -154,9 +156,9 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 ## 设置
 
-首页照手机版：常规、设备（每台一行，右边写那台的额度已用比例，在用中转时写「中转 名字」，「连接」关着写已断开）、密钥（公钥的复制分享、导入私钥）、诊断、关于。页面都在 `ios/Zeta/Views/Settings/`，读的是上面那组方法；`AppModel.revision` 每取到一次 `state` 加一，各页按它重读自己的那份。
+首页照手机版：常规、设备（每台一行，右边写那台的额度已用比例，在用中转时写「中转 名字」，「连接」关着写已断开）、SSH 密钥（独立管理页：Zeta 公钥的查看复制分享、多把已导入密钥的查看与删除、导入新私钥）、诊断、关于。页面都在 `ios/Zeta/Views/Settings/`，读的是上面那组方法；`AppModel.revision` 每取到一次 `state` 加一，各页按它重读自己的那份。
 
-- 设备页：最上面「连接」开关；名字、地址、默认工作目录（改时照桌面版先核对，连不上或「连接」关着时问仍然保存还是取消）、新对话默认工具（`device.setharness`）；分段切换管理 **Claude Code** 与 **Antigravity**，进入对应工具的「账号与额度」和配置页（「连接」关着时灰着）；主机指纹；删除。
+- 设备页：最上面「连接」开关；名字、地址、默认工作目录（改时照桌面版先核对，连不上或「连接」关着时问仍然保存还是取消）、登录密钥（`device.setkey`：自动 / Zeta 的密钥 / 已导入密钥）、新对话默认工具（`device.setharness`）；分段切换管理 **Claude Code** 与 **Antigravity**，进入对应工具的「账号与额度」和配置页（「连接」关着时灰着）；主机指纹；删除。
 - 账号与额度：账号和中转的逻辑都在中枢里按 `harness` 分开管，界面只画核心给的。切换账号、中转先确认；添加账号时显示授权网址（在 Safari 里打开）和填授权码的框（Antigravity 的 Google OAuth 同时支持粘贴授权码或整条回调网址）；中转的名称加好以后不能改，密钥遮着、能显示（Antigravity 用于配置 Gemini API Key 与可选 Base URL），Zeta 改不了的（`keyEditable` 为假）灰着说明。在用中转时没有订阅额度一组。
 - 诊断：运行日志、环境（版本、系统、机型、各台怎么连）、各台设备上的日志（核心的 `diag.files`、`diag.tail`，经 `core` 转发，看最后 64 KB，能复制、刷新），导出诊断包后用分享面板交出去。
 - 关于：版本、源码、鸣谢（只列 iOS 版用到的）、开源许可（`hub/assets` 里的全文：Zeta 自己的、App 链接的 `ios` 一组、带到设备上的 `host` 一组）。

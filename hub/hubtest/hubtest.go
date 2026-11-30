@@ -63,6 +63,7 @@ type Devices struct {
 	timeZone      string
 	probed        []string
 	probedVias    []string
+	probedKeys    []string
 	chats         []*ChatLink
 	bulks         []*ChatLink
 	checked       []string
@@ -107,10 +108,11 @@ func (d *Devices) Probe(target, expected, key string) (host.Found, error) {
 }
 
 // ProbeVia 见 hub.Devices。
-func (d *Devices) ProbeVia(target, via, _, _ string) (host.Found, error) {
+func (d *Devices) ProbeVia(target, via, _, key string) (host.Found, error) {
 	d.mu.Lock()
 	d.probed = append(d.probed, target)
 	d.probedVias = append(d.probedVias, via)
+	d.probedKeys = append(d.probedKeys, key)
 	p, ok := d.Probes[target]
 	d.mu.Unlock()
 	if !ok {
@@ -121,6 +123,13 @@ func (d *Devices) ProbeVia(target, via, _, _ string) (host.Found, error) {
 		return f, nil
 	}
 	return p.Found, p.Err
+}
+
+// ProbedKeys 返回每次 ProbeVia 传入的 key，按先后。
+func (d *Devices) ProbedKeys() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.probedKeys)
 }
 
 // ProbedVias 返回每次 ProbeVia 传入的 via，按先后。

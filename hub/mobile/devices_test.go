@@ -8,7 +8,9 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
 
@@ -221,5 +223,77 @@ func TestDevicesSyncAndSettingsSync(t *testing.T) {
 	})
 	if got := s.Pins(); len(got) != 2 || got[0] != "local-1" || got[1] != "r-11111111/s1" {
 		t.Fatalf("pins after settings.sync = %v", got)
+	}
+}
+
+func TestProbeAndDeviceSetKey(t *testing.T) {
+	c, d := newCore(t)
+	foundAuto := d.Found("auto-box")
+	foundAuto.MatchedKey = "k-matched"
+	d.Probes["auto@box"] = hubtest.Probe{Found: foundAuto}
+
+	p1 := call[Probed](t, c, "probe", map[string]string{"target": "auto@box"})
+	if p1.MatchedKey != "k-matched" {
+		t.Fatalf("p1.MatchedKey = %q, want k-matched", p1.MatchedKey)
+	}
+	call[OKReply](t, c, "add", map[string]string{"token": p1.Token})
+
+	p2 := call[Probed](t, c, "probe", map[string]string{"target": "explicit@box", "key": sshlink.KeyZeta})
+	if p2.MatchedKey != sshlink.KeyZeta {
+		t.Fatalf("p2.MatchedKey = %q, want %q", p2.MatchedKey, sshlink.KeyZeta)
+	}
+	call[OKReply](t, c, "add", map[string]string{"token": p2.Token})
+
+	if got := d.ProbedKeys(); len(got) != 2 || got[0] != "" || got[1] != sshlink.KeyZeta {
+		t.Fatalf("ProbedKeys = %v", got)
+	}
+
+	devs := call[[]DeviceInfo](t, c, "devices", nil)
+	if len(devs) != 2 || devs[0].Key != "k-matched" || devs[1].Key != sshlink.KeyZeta {
+		t.Fatalf("devices keys = %+v", devs)
+	}
+
+	// device.setkey 校验：不存在的设备、无效密钥 ID 均报错；改为 "" 或 "zeta" 走 UpdateHost 重连。
+	if got := failed(t, c, "device.setkey", map[string]string{"id": "gone", "key": "zeta"}); got != locales.MobileDeviceGone() {
+		t.Fatalf("gone err = %q", got)
+	}
+	if got := failed(t, c, "device.setkey", map[string]string{"id": devs[0].ID, "key": "k-missing"}); got != locales.SshImportedKeyInvalid() {
+		t.Fatalf("missing key err = %q", got)
+	}
+
+	openedBefore := d.Opened(devs[0].ID)
+	call[OKReply](t, c, "device.setkey", map[string]string{"id": devs[0].ID, "key": sshlink.KeyZeta})
+	if got := device(t, c, devs[0].ID); got.Key != sshlink.KeyZeta {
+		t.Fatalf("device key after set zeta = %q", got.Key)
+	}
+	if d.Opened(devs[0].ID) != openedBefore+1 {
+		t.Fatalf("expected watch reopen on setkey, before=%d after=%d", openedBefore, d.Opened(devs[0].ID))
+	}
+
+	call[OKReply](t, c, "device.setkey", map[string]string{"id": devs[0].ID, "key": ""})
+	if got := device(t, c, devs[0].ID); got.Key != "" {
+		t.Fatalf("device key after set auto = %q", got.Key)
+	}
+
+	// 带 c.auth 的实例上可选中已导入密钥。
+	sc := startCore(t)
+	_, pemText := sshtest.NewKeyPEM(t, "")
+	imported := call[ImportKeyReply](t, sc, "key.import", map[string]string{
+		"name": "ed",
+		"key":  pemText,
+	})
+	var hostID string
+	sc.Do(func() {
+		h, err := sc.hub.AddHost("me@box", "", host.Found{
+			Home: "/home/me", System: "Linux x86_64", HostKey: sshlink.EncodeHostKey(sshtest.NewKey(t).PublicKey()),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		hostID = h.ID
+	})
+	call[OKReply](t, sc, "device.setkey", map[string]string{"id": hostID, "key": imported.ID})
+	if got := device(t, sc, hostID); got.Key != imported.ID {
+		t.Fatalf("startCore device key = %q, want %q", got.Key, imported.ID)
 	}
 }

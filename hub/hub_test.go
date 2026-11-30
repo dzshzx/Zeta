@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -227,4 +228,67 @@ func TestGroupsFollowChanges(t *testing.T) {
 	check("过了零点", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, nil, []string{"n"}, []string{"a", "c"})
 	h.ListOnly(x.ID) // 列哪几台没变，照样重算
 	check("刷新", now.Add(24*time.Hour), hostlink.Session{}, []string{"b"}, nil, []string{"n"}, []string{"a", "c"})
+}
+
+func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) { l.Connect() }
+	h, _, dir := newHubIn(t, d)
+	h.Start()
+	direct, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.NewChat()
+	watchBefore := h.watches[direct.ID]
+	connBefore := h.conns[direct.ID]
+	if watchBefore == nil || connBefore == nil {
+		t.Fatalf("expected active watch and conn, got watch=%v conn=%v", watchBefore, connBefore)
+	}
+
+	// 空 keyID 不写入
+	if err := h.SetHostMatchedKey(direct.ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := h.Host(direct.ID); x.Key != "" {
+		t.Fatalf("empty keyID should not update host: %q", x.Key)
+	}
+
+	// 自动模式首次匹配：写盘、不重建 watch/conn
+	if err := h.SetHostMatchedKey(direct.ID, "k-12345678"); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := h.Host(direct.ID); x.Key != "k-12345678" {
+		t.Fatalf("expected Key=k-12345678, got %q", x.Key)
+	}
+	if h.watches[direct.ID] != watchBefore || h.conns[direct.ID] != connBefore || d.Opened(direct.ID) != 1 {
+		t.Fatalf("SetHostMatchedKey tore down active links: opened=%d", d.Opened(direct.ID))
+	}
+	reloaded, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Hosts(); len(got) != 1 || got[0].Key != "k-12345678" {
+		t.Fatalf("persisted hosts = %+v", got)
+	}
+
+	// 已有 Key 时不再覆盖
+	if err := h.SetHostMatchedKey(direct.ID, "k-99999999"); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := h.Host(direct.ID); x.Key != "k-12345678" {
+		t.Fatalf("existing Key should not be overwritten, got %q", x.Key)
+	}
+
+	// ViaDebian 不写入 Key
+	deb, err := h.AddHostVia("deb-box", sshlink.ViaDebian, "", d.Found("deb-box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetHostMatchedKey(deb.ID, "k-12345678"); err != nil {
+		t.Fatal(err)
+	}
+	if x, _ := h.Host(deb.ID); x.Key != "" {
+		t.Fatalf("ViaDebian host should stay empty key, got %q", x.Key)
+	}
 }

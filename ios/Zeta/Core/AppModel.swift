@@ -13,8 +13,13 @@ final class AppModel {
     /// 每取到一份新的 state 加一：看着后台任务输出、子代理的页据此重取（taskoutput、subagent），设置各页据此重读自己的那份（账号、设备清单）。
     private(set) var revision = 0
     private(set) var publicKey = ""
-    /// 登录用的是导入的私钥（不是 Zeta 自己生成的那把）。
-    private(set) var keyImported = false
+    private(set) var publicKeyFingerprint = ""
+    /// 已导入的 SSH 私钥元数据清单（按导入顺序）。
+    private(set) var importedKeys: [ImportedKey] = []
+    /// 钥匙串中密文缺失或无法载入的导入密钥编号集合。
+    private(set) var unreadableKeyIDs: Set<String> = []
+    /// 设置页设备清单缓存（含每台设备选用的登录密钥）。
+    private(set) var devices: [DeviceInfo] = []
     private(set) var version = ""
     /// 核心起不来的原因（界面整页显示它）。
     private(set) var startProblem: String?
@@ -38,7 +43,7 @@ final class AppModel {
             do {
                 let launched = try await Task.detached { try Self.launch(lang: lang, device: device) }.value
                 core = launched.core
-                useKey(launched.key)
+                applyKey(launched.key, stored: launched.stored)
                 alert = launched.problem
                 _ = try? launched.core.call("alerts", [:])
                 if let route = pendingRoute {
@@ -46,6 +51,7 @@ final class AppModel {
                     open(route)
                 }
                 refresh()
+                await reloadDevices()
             } catch {
                 startProblem = error.localizedDescription
             }
@@ -55,11 +61,12 @@ final class AppModel {
     private struct Launched: Sendable {
         let core: Core
         let key: KeyInfo
-        /// 上次导入的私钥交不回核心的原因（不该发生），这时照用 Zeta 自己的密钥。
+        let stored: [KeyStore.StoredKey]
+        /// 钥匙串里导入的私钥交不回核心的原因（不该发生），这时仍照常启动。
         let problem: String?
     }
 
-    /// 起核心，并把上次导入、存在钥匙串里的私钥交回去（都在后台线程上）。
+    /// 起核心，并把钥匙串里保存的导入私钥批量交回核心（都在后台线程上）；如存在旧版单钥匙存储项则顺便迁移。
     private nonisolated static func launch(lang: String, device: String) throws -> Launched {
         let support = try FileManager.default.url(
             for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
@@ -70,14 +77,37 @@ final class AppModel {
         }
         var problem: String?
         do {
-            if let pem = try KeyStore.imported() {
-                let key = try core.call("importkey", ["key": pem], as: KeyInfo.self)
-                return Launched(core: core, key: key, problem: nil)
+            let stored = try KeyStore.loadAll()
+            let loadItems: [[String: any Sendable]] = stored.compactMap { entry in
+                guard let pem = entry.pem else { return nil }
+                return [
+                    "id": entry.meta.id,
+                    "name": entry.meta.name,
+                    "pem": pem,
+                    "created_at": entry.meta.createdAt
+                ]
+            }
+            if !loadItems.isEmpty {
+                _ = try core.call("key.load", ["keys": loadItems], as: KeyInfo.self)
             }
         } catch {
             problem = error.localizedDescription
         }
-        return try Launched(core: core, key: core.call("key", as: KeyInfo.self), problem: problem)
+        do {
+            if let legacyPem = try KeyStore.legacyImported() {
+                let reply = try core.call(
+                    "key.import",
+                    ["name": String(localized: "已导入的私钥"), "key": legacyPem, "passphrase": ""],
+                    as: ImportKeyReply.self)
+                try KeyStore.save(reply.meta, pem: reply.pem)
+                KeyStore.clearLegacyImported()
+            }
+        } catch {
+            if problem == nil { problem = error.localizedDescription }
+        }
+        let keyInfo = try core.call("key", as: KeyInfo.self)
+        let finalStored = (try? KeyStore.loadAll()) ?? []
+        return Launched(core: core, key: keyInfo, stored: finalStored, problem: problem)
     }
 
     func scheduleRefresh() {
@@ -178,9 +208,11 @@ final class AppModel {
         try await request("core", ["backend": backend, "method": method, "params": params], as: type)
     }
 
-    /// 探测地址 target（会等到连上、查完，最多约 45 秒），不在主线程上等。
-    func probe(_ target: String) async throws -> Probed {
-        try await request("probe", ["target": target], as: Probed.self)
+    /// 探测地址 target（可指定登录密钥 key，空为自动；最多等约 45 秒），不在主线程上等。
+    func probe(_ target: String, key: String = "") async throws -> Probed {
+        var params: [String: any Sendable] = ["target": target]
+        if !key.isEmpty { params["key"] = key }
+        return try await request("probe", params, as: Probed.self)
     }
 
     /// 添加探测过的设备。
@@ -189,46 +221,109 @@ final class AppModel {
         _ = try core.call("add", ["token": probed.token])
     }
 
-    private struct KeyInfo: Decodable, Sendable {
-        let `public`: String
-        let imported: Bool
-        let version: String
-        /// 只有 importkey 答。
-        let pem: String?
-    }
-
-    private func useKey(_ key: KeyInfo) {
-        publicKey = key.public
-        keyImported = key.imported
-        version = key.version
-    }
-
-    /// 导入私钥 text（OpenSSH 或 PEM，有密码时给 passphrase）：核心认得出才换上并存进钥匙串，认不出时抛出原因。
-    /// 解密要算一阵（bcrypt），和写钥匙串一起放在后台线程上。
-    func importKey(_ text: String, passphrase: String) async throws {
-        guard let core else { throw Core.Failure(message: "core not started") }
-        let key = try await Task.detached {
-            let key = try core.call("importkey", ["key": text, "passphrase": passphrase], as: KeyInfo.self)
-            guard let pem = key.pem else { throw Core.Failure(message: "core returned no key") }
-            try KeyStore.saveImported(pem)
-            return key
-        }.value
-        useKey(key)
-    }
-
-    /// 换回 Zeta 自己的密钥，删掉钥匙串里导入的私钥。
-    func resetKey() {
-        guard let core else { return }
-        do {
-            let key = try core.call("resetkey", as: KeyInfo.self)
-            KeyStore.clearImported()
-            useKey(key)
-        } catch {
-            alert = error.localizedDescription
+    /// 重新加载设置页设备清单。
+    func reloadDevices() async {
+        if let list = try? await request("devices", as: [DeviceInfo].self) {
+            devices = list
         }
     }
 
     func deviceName(_ id: String) -> String {
         state.devices.first { $0.id == id }?.name ?? id
+    }
+}
+
+extension AppModel {
+    /// 修改直连设备选用的登录密钥（"" 为自动，"zeta" 为 Zeta 密钥，或导入密钥编号）。
+    func setDeviceKey(_ id: String, key: String) {
+        perform("device.setkey", ["id": id, "key": key])
+    }
+
+    /// 当前绑定了指定导入密钥的设备清单。
+    func hostsUsingKey(_ id: String) -> [DeviceInfo] {
+        devices.filter { $0.via != "debian" && $0.key == id }
+    }
+
+    /// 该导入密钥的私钥内容是否在钥匙串中可读且已成功加载。
+    func isKeyReadable(_ id: String) -> Bool {
+        !unreadableKeyIDs.contains(id)
+    }
+
+    /// 将设备或探测结果里的密钥编号转成界面显示名。
+    func keyLabel(_ keyID: String) -> String {
+        if keyID.isEmpty { return String(localized: "自动") }
+        if keyID == ImportedKey.zeta { return String(localized: "Zeta 的密钥") }
+        return importedKeys.first { $0.id == keyID }?.name ?? String(localized: "已失效的密钥")
+    }
+
+    fileprivate func applyKey(_ keyInfo: KeyInfo, stored: [KeyStore.StoredKey]) {
+        publicKey = keyInfo.public
+        publicKeyFingerprint = keyInfo.fingerprint
+        version = keyInfo.version
+        let loadedByID = Dictionary(uniqueKeysWithValues: keyInfo.imported.map { ($0.id, $0) })
+        if stored.isEmpty {
+            importedKeys = keyInfo.imported
+            unreadableKeyIDs = []
+            return
+        }
+        var merged: [ImportedKey] = []
+        var badIDs: Set<String> = []
+        var seen: Set<String> = []
+        for entry in stored {
+            seen.insert(entry.meta.id)
+            if let loaded = loadedByID[entry.meta.id], entry.pem != nil {
+                merged.append(loaded)
+            } else {
+                merged.append(entry.meta)
+                badIDs.insert(entry.meta.id)
+            }
+        }
+        for loaded in keyInfo.imported where !seen.contains(loaded.id) {
+            merged.append(loaded)
+        }
+        importedKeys = merged
+        unreadableKeyIDs = badIDs
+    }
+
+    /// 导入私钥 text（OpenSSH 或 PEM，有密码时给 passphrase）：核心认得出才保存并写入钥匙串，认不出时抛出原因。
+    /// 解密要算一阵（bcrypt），和写钥匙串一起放在后台线程上。
+    @discardableResult
+    func importKey(name: String, text: String, passphrase: String) async throws -> ImportedKey {
+        guard let core else { throw Core.Failure(message: "core not started") }
+        let reply = try await Task.detached {
+            let reply = try core.call(
+                "key.import",
+                ["name": name, "key": text, "passphrase": passphrase],
+                as: ImportKeyReply.self)
+            try KeyStore.save(reply.meta, pem: reply.pem)
+            return reply
+        }.value
+        let item = reply.meta
+        unreadableKeyIDs.remove(item.id)
+        if let idx = importedKeys.firstIndex(where: { $0.id == item.id || $0.fingerprint == item.fingerprint }) {
+            importedKeys[idx] = item
+        } else {
+            importedKeys.append(item)
+        }
+        return item
+    }
+
+    /// 删除指定导入密钥：从核心移除、断开正使用它的直连、将受影响设备改回自动并删掉钥匙串密文。
+    func deleteKey(_ id: String) {
+        guard let core else { return }
+        Task {
+            do {
+                let (key, stored) = try await Task.detached {
+                    let key = try core.call("key.delete", ["id": id], as: KeyInfo.self)
+                    try KeyStore.delete(id: id)
+                    let stored = (try? KeyStore.loadAll()) ?? []
+                    return (key, stored)
+                }.value
+                applyKey(key, stored: stored)
+                await reloadDevices()
+            } catch {
+                alert = error.localizedDescription
+            }
+        }
     }
 }
