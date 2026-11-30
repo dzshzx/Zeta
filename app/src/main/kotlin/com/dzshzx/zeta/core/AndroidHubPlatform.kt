@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
@@ -550,8 +551,8 @@ class AndroidHubPlatform(
     }
 
     /**
-     * 手机换了网络（Wi-Fi 和移动数据之间）：远程主机的旧连接多半已经死了，两种连法都马上断开（直连的在 Zeta 里， 经 Debian 的关掉 Debian 里 ssh
-     * 的主连接），上面的对话随即重连，不等保活包超时（约 45 秒）。 重新有网时，等着重连的对话也马上去连。
+     * 手机换了网络或断网恢复（如 Wi-Fi 与移动数据切换、开关飞行模式）：通知已运行的 `zeta-hub` 统一断开全部远程连接 （直连 SSH 与经 Debian 的 OpenSSH
+     * 主连接都归中枢管理）并立即唤醒重连退避，不等保活包超时。
      */
     private fun watchNetwork() {
         val connectivity = app.getSystemService(ConnectivityManager::class.java) ?: return
@@ -559,34 +560,44 @@ class AndroidHubPlatform(
             connectivity.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
                     private var last: Network? = null
+                    private var lost = false
 
                     override fun onAvailable(network: Network) {
                         val previous = last
+                        val wasLost = lost
                         last = network
-                        if (previous != null && previous != network) {
+                        lost = false
+                        if (previous != null && (previous != network || wasLost)) {
+                            DiagLog.info(
+                                DiagTopic.App,
+                                "默认网络恢复或切换（$previous → $network，曾断网=$wasLost），通知中枢重连",
+                            )
                             dropHubLinks()
-                            dropDebianLinks()
                         }
-                        // 等着重连的对话不等满退避的时间
-                        NetworkWake.signal()
+                    }
+
+                    override fun onLost(network: Network) {
+                        if (last == network) lost = true
+                        DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
                     }
                 },
             )
         }
     }
 
-    /** 通知已运行的 `zeta-hub` 断开所有远程连接（网络切换时调用，不因此惰性拉起子进程）。 */
+    /** 通知已运行的 `zeta-hub` 断开所有远程连接并唤醒退避（网络切换或恢复时调用，不因此惰性拉起子进程）。 */
     private fun dropHubLinks() {
-        if (zetaHubLazy.isInitialized() && zetaHubLazy.value.isRunning) {
-            thread(name = "zeta-hub-drop", isDaemon = true) { zetaHubLazy.value.dropAll() }
+        if (!zetaHubLazy.isInitialized() || !zetaHubLazy.value.isRunning) {
+            DiagLog.info(DiagTopic.App, "中枢未运行，跳过网络切换断连")
+            return
+        }
+        thread(name = "zeta-hub-drop", isDaemon = true) {
+            val start = System.nanoTime()
+            zetaHubLazy.value.dropAll()
+            val ms = (System.nanoTime() - start) / 1_000_000L
+            DiagLog.info(DiagTopic.App, "已通知中枢断开旧连接并触发重连（耗时 ${ms}ms）")
         }
     }
-
-    /** 关掉手机 Debian 里到各台经 Debian 连的主机的 ssh 主连接（[ConversationHub.closeDebianMasters]）。 */
-    private fun dropDebianLinks() =
-        hub.closeDebianMasters(
-            settings.remoteHosts.filter { it.via == RemoteHost.Via.Debian }.map { it.target },
-        )
 
     override fun phoneFor(key: String, backend: String): PhoneTools =
         synchronized(phones) {

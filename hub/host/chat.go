@@ -20,6 +20,7 @@ import (
 // 请求用返回的连接（一个 *Serve）的 Call。第一次就没连上时 Serve 停掉，Call 返回那次的原因，要再用得重新 OpenChat。
 func (d *Devices) OpenChat(h sshlink.Host, push func(line []byte), hello func(hostlink.Hello), problem func(why string)) ChatLink {
 	return hostlink.StartServe(hostlink.ServeOptions{
+		Name: "chat:" + h.ID,
 		Open: func() (*sshlink.Process, error) {
 			shell, err := d.shell(h)
 			if err != nil {

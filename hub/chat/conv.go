@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -33,6 +34,8 @@ type Conversation struct {
 	connected, opened bool
 	// stale：打开成它的那条连接已经断了，Reconnected 要重新打开它；在当前连接上打开成的不是。
 	stale bool
+	// needCloseBeforeReopen：同一条连接上上次 reopen 失败（如超时或同名占位），下次重试前先 conv.close 清掉残留名字。
+	needCloseBeforeReopen bool
 	// drops 是 disconnected 调过的次数：conv.open 发出到应答记下之间它变了，应答可能是断掉的那条连接上的。
 	drops int
 	// turnRunning：已收到 conv.turn(started) 或进行中整份状态、尚未完成 turnFinished 清理；保证 turnEnding 触发时 Busy() 仍为 true。
@@ -141,8 +144,50 @@ func (c *Conversation) Items() []items.Item {
 	return slices.Clone(c.items)
 }
 
+const closeBeforeReopenTimeout = 5 * time.Second
+
+// reopen 在重连后重新打开本对话；同一连接上先前重试失败过时先尽力 conv.close 清掉核心可能残留的同名占位。
+func (c *Conversation) reopen(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	if !c.stale {
+		c.mu.Unlock()
+		return nil
+	}
+	needClose := c.needCloseBeforeReopen
+	drops := c.drops
+	c.mu.Unlock()
+	if needClose {
+		closeCtx, cancel := context.WithTimeout(ctx, closeBeforeReopenTimeout)
+		_ = c.api.Close(closeCtx)
+		cancel()
+		c.mu.Lock()
+		if c.drops == drops {
+			c.needCloseBeforeReopen = false
+		}
+		c.mu.Unlock()
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	err := c.open(ctx)
+	if err != nil {
+		c.mu.Lock()
+		if c.drops == drops && c.stale {
+			c.needCloseBeforeReopen = true
+		}
+		c.mu.Unlock()
+	}
+	return err
+}
+
 // open 发 conv.open。重连后再发一次时，接着的是此前收到的会话号（新对话第一轮以后才有）。
 func (c *Conversation) open(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.mu.Lock()
 	spec := c.spec
 	if c.state.Session != "" {
@@ -196,6 +241,9 @@ func (c *Conversation) markOpened(drops int) bool {
 	c.opened = true
 	c.stale = c.drops != drops
 	c.connected = !c.stale
+	if c.connected {
+		c.needCloseBeforeReopen = false
+	}
 	return c.connected
 }
 
@@ -207,6 +255,7 @@ func (c *Conversation) disconnected() {
 	c.turnRunning = false
 	c.drops++
 	c.stale = c.stale || c.opened
+	c.needCloseBeforeReopen = false
 }
 
 // needsReopen：打开成它的那条连接断了，还没在新连接上重新打开。

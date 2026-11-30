@@ -212,3 +212,80 @@ func TestServeCallKeepsTheReplyArgs(t *testing.T) {
 		t.Fatalf("%v（%T）：args %v", err, err, replyErr)
 	}
 }
+
+func waitForAttempt(t *testing.T, ch <-chan int, min int) {
+	t.Helper()
+	deadline := time.After(10 * time.Second)
+	for {
+		select {
+		case a := <-ch:
+			if a >= min {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("did not reach backoff attempt >= %d", min)
+		}
+	}
+}
+
+func waitConnected(t *testing.T, ch <-chan struct{}, timeout time.Duration, msg string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(timeout):
+		t.Fatal(msg)
+	}
+}
+
+// KickAll 在 Serve 处于长退避等待时必须立刻打断退避、重置退避计数并重新连上。
+func TestServeKickInterruptsBackoffAndResetsAttempt(t *testing.T) {
+	b := newBox(t)
+	var failNext atomic.Bool
+	backoffAttempts := make(chan int, 16)
+	connectedCh := make(chan struct{}, 16)
+
+	s := StartServe(ServeOptions{
+		Name: "test-kick",
+		Open: func() (*sshlink.Process, error) {
+			if failNext.Load() {
+				return nil, errors.New("network temporarily down")
+			}
+			return b.shell.StartPlain(fakeServe)
+		},
+		Message: func(string, []byte) {},
+		Problem: func(why string) {
+			if why == "" {
+				connectedCh <- struct{}{}
+			}
+		},
+		Backoff: func(attempt int) time.Duration {
+			backoffAttempts <- attempt
+			if attempt >= 2 {
+				return 10 * time.Minute // 若未被 Kick 唤醒必超时
+			}
+			return 5 * time.Millisecond
+		},
+	})
+	defer s.Close()
+
+	// 1. 等待首次连上
+	waitConnected(t, connectedCh, 10*time.Second, "initial connect timed out")
+
+	// 2. 断网：令后续 Open 失败，进入 attempt=1（5ms）后立刻进入 attempt=2（10 分钟长退避）
+	failNext.Store(true)
+	b.server.DropAll()
+	waitForAttempt(t, backoffAttempts, 2)
+
+	// 3. 网络恢复：允许 Open 成功，调用 KickAll() 打断 10 分钟退避并瞬间连上
+	failNext.Store(false)
+	KickAll()
+	waitConnected(t, connectedCh, 5*time.Second, "KickAll did not wake Serve from long backoff")
+
+	// 4. 确认新连接能正常处理请求
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	got, err := s.Call(ctx, "good", map[string]any{"n": 42})
+	if err != nil || string(got) != `{"echo":42}` {
+		t.Fatalf("Call after KickAll: %s, %v", got, err)
+	}
+}

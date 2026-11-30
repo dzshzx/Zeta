@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"maps"
 	"strconv"
 	"strings"
@@ -44,6 +45,8 @@ type ServeOptions struct {
 	Backoff func(attempt int) time.Duration
 	// Ping 是多久发一次 ping；0 时是 PingEvery。
 	Ping time.Duration
+	// Name 是日志里标识这条连接的名字（如 "chat:r-1"），空时默认 "serve"。
+	Name string
 }
 
 // Hello 是 serve 连上时先发来的招呼（zeta_hello）里客户端要用的。
@@ -71,6 +74,7 @@ type Serve struct {
 	pending map[int64]chan reply // 发出去还没收到应答的 Call
 	writing sync.Mutex           // 写请求时拿着（不和 mu 合用：写卡住时 Close 不跟着卡）
 	stop    chan struct{}
+	kick    chan struct{} // 网络切换或恢复时唤醒退避等待并重置 attempt
 }
 
 // StartServe 开始连。
@@ -81,12 +85,53 @@ func StartServe(opts ServeOptions) *Serve {
 	if opts.Ping == 0 {
 		opts.Ping = PingEvery
 	}
-	s := &Serve{opts: opts, stop: make(chan struct{}), changed: make(chan struct{}), pending: map[int64]chan reply{}}
+	s := &Serve{
+		opts:    opts,
+		stop:    make(chan struct{}),
+		kick:    make(chan struct{}, 1),
+		changed: make(chan struct{}),
+		pending: map[int64]chan reply{},
+	}
 	live.Lock()
 	live.serves[s] = true
 	live.Unlock()
 	go s.loop()
 	return s
+}
+
+func (s *Serve) tag() string {
+	if s.opts.Name != "" {
+		return s.opts.Name
+	}
+	return "serve"
+}
+
+// Kick 立刻打断重连退避并重置退避计数（换网或网络恢复后调用）；已连着或已关闭时无副作用。
+func (s *Serve) Kick() {
+	select {
+	case s.kick <- struct{}{}:
+	default:
+	}
+}
+
+func (s *Serve) drainKick() {
+	select {
+	case <-s.kick:
+	default:
+	}
+}
+
+// KickAll 唤醒所有处于重连退避中的 Serve 连接，立即重新拨号（换网或 DropAll 后调用）。
+func KickAll() {
+	live.Lock()
+	all := make([]*Serve, 0, len(live.serves))
+	for s := range live.serves {
+		all = append(all, s)
+	}
+	live.Unlock()
+	for _, s := range all {
+		s.Kick()
+	}
 }
 
 // live 是还没结束的连接，换语言时 IntroduceAll 让它们都再报一次 core.client。
@@ -255,6 +300,29 @@ func (s *Serve) isClosed() bool {
 	return s.closed
 }
 
+func (s *Serve) waitBackoff(attempt int) (stopped, woken bool) {
+	delay := s.opts.Backoff(attempt)
+	log.Printf("host: serve[%s] backoff attempt=%d delay=%v", s.tag(), attempt, delay)
+	timer := time.NewTimer(delay)
+	defer timer.Stop()
+	select {
+	case <-s.stop:
+		return true, false
+	case <-s.kick:
+		log.Printf("host: serve[%s] backoff woken by kick", s.tag())
+		return false, true
+	case <-timer.C:
+		return false, false
+	}
+}
+
+func (s *Serve) nextAttempt(attempt int, connected bool) int {
+	if connected {
+		return 1
+	}
+	return attempt + 1
+}
+
 func (s *Serve) loop() {
 	defer func() {
 		if r := recover(); r != nil {
@@ -266,16 +334,20 @@ func (s *Serve) loop() {
 	everConnected := false
 	for {
 		if attempt > 0 {
-			select {
-			case <-s.stop:
+			stopped, woken := s.waitBackoff(attempt)
+			if stopped {
 				return
-			case <-time.After(s.opts.Backoff(attempt)):
+			}
+			if woken {
+				attempt = 0
 			}
 		}
+		log.Printf("host: serve[%s] dial attempt=%d", s.tag(), attempt)
 		connected, why := s.connectOnce()
 		if s.isClosed() {
 			return
 		}
+		log.Printf("host: serve[%s] disconnected connected=%v why=%s", s.tag(), connected, why)
 		s.notifyProblem(why)
 		everConnected = everConnected || connected
 		// 一次都没连上（地址不对、设备关着）：报了原因就停，等调用方下次要时再新建
@@ -283,11 +355,7 @@ func (s *Serve) loop() {
 			s.end(why)
 			return
 		}
-		if connected {
-			attempt = 1
-		} else {
-			attempt++
-		}
+		attempt = s.nextAttempt(attempt, connected)
 	}
 }
 
@@ -322,6 +390,7 @@ func (s *Serve) connectOnce() (connected bool, why string) {
 	}()
 	p, err := s.opts.Open()
 	if err != nil {
+		log.Printf("host: serve[%s] open failed: %v", s.tag(), err)
 		return false, err.Error()
 	}
 	s.mu.Lock()
@@ -397,6 +466,8 @@ func (s *Serve) read(p *sshlink.Process, done <-chan struct{}, connected *bool) 
 			s.notifyMessage(head.Type, line)
 		case head.Type == "zeta_hello" && head.Protocol == Protocol:
 			*connected = true
+			s.drainKick()
+			log.Printf("host: serve[%s] connected hostname=%q", s.tag(), head.Hostname)
 			// 排在能 Call 之前：这条连接上的第一条消息就记在这台设备名下、按这个语言出字
 			s.write(p, "core.client", s.introduction(), nil)
 			for _, method := range s.opts.Subscriptions {

@@ -236,13 +236,26 @@ func (c *Core) Seq() uint64 { return c.seq.Load() }
 // Hub 返回底层中枢实例（供同仓子进程桥接在核心 goroutine 内调用）。
 func (c *Core) Hub() *hub.Hub { return c.hub }
 
+// DropAll 在核心 goroutine 上只采集需要断开的经 Debian 主机目标快照，实际的断开与关主连接在调用方 goroutine 上执行，不阻塞核心主循环。
+func (c *Core) DropAll() {
+	var drop func()
+	c.Do(func() { drop = c.hub.PrepareDropAll() })
+	if drop != nil {
+		drop()
+	}
+}
+
 // Close 优雅关闭核心：关闭当前对话并停止核心循环，幂等安全。
 func (c *Core) Close() {
 	c.stopOnce.Do(func() {
+		var drop func()
 		c.Do(func() {
 			c.hub.CloseChat()
-			c.hub.DropAll()
+			drop = c.hub.PrepareDropAll()
 		})
+		if drop != nil {
+			drop()
+		}
 		c.queueMu.Lock()
 		c.closed = true
 		close(c.wake)

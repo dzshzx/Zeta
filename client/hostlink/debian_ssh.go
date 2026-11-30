@@ -1,6 +1,7 @@
 package hostlink
 
 import (
+	"log"
 	"strings"
 	"time"
 
@@ -68,7 +69,13 @@ func CloseMasters(local Transport, targets []string, timeout time.Duration) erro
 	if timeout <= 0 {
 		timeout = defaultCloseMastersTimeout
 	}
+	start := time.Now()
 	_, err := local.Run(closeMastersCommand(unique), nil, timeout, false)
+	if err != nil {
+		log.Printf("host: close_masters targets=%v elapsed=%v err=%v", unique, time.Since(start).Round(time.Millisecond), err)
+	} else {
+		log.Printf("host: close_masters targets=%v elapsed=%v", unique, time.Since(start).Round(time.Millisecond))
+	}
 	return err
 }
 

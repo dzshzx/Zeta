@@ -195,6 +195,7 @@ type SessionWatch struct {
 // WatchSessions 订阅设备 h 的会话列表和各会话的忙闲（同一条连接，同 Kotlin 版的 SessionList）。
 func (d *Devices) WatchSessions(h sshlink.Host, w SessionWatch) io.Closer {
 	return hostlink.StartServe(hostlink.ServeOptions{
+		Name: "sessions:" + h.ID,
 		Open: func() (*sshlink.Process, error) {
 			shell, err := d.shell(h)
 			if err != nil {
@@ -287,8 +288,10 @@ func closeDebianMasters(local *hostlink.DebianEnv, targets []string) {
 	}
 }
 
-// DropAll 统一断开所有直连 SSH（sshlink.Links.DropAll）并清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字。
+// DropAll 统一断开所有直连 SSH（sshlink.Links.DropAll）、清理经本机 Debian 建立的 OpenSSH ControlMaster 套接字，
+// 并在清理完成后唤醒处于退避等待中的 Serve 连接。
 func (d *Devices) DropAll(targets ...string) {
+	start := time.Now()
 	if d.Links != nil {
 		d.Links.DropAll()
 	}
@@ -300,5 +303,8 @@ func (d *Devices) DropAll(targets ...string) {
 	}
 	local := d.Local
 	d.mu.Unlock()
+	log.Printf("host: drop_all start debian_targets=%d", len(all))
 	closeDebianMasters(local, all)
+	hostlink.KickAll()
+	log.Printf("host: drop_all done elapsed=%v", time.Since(start).Round(time.Millisecond))
 }
