@@ -1,7 +1,6 @@
 package agystore
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -37,23 +36,5 @@ func TestArtifactsListReadAndSecurity(t *testing.T) {
 	}
 	if _, err := ReadArtifact(agyDir, sessionID, "../outside.txt"); err == nil {
 		t.Fatal("expected path traversal to be rejected")
-	}
-}
-
-func TestSwarmStateExtraction(t *testing.T) {
-	var st *SwarmState
-	st = ApplySwarmCall(st, json.RawMessage(`{"action":"title","title":"Refactor Auth"}`), "")
-	st = ApplySwarmCall(st, json.RawMessage(`{"action":"add","name":"worker","model":"pro","brief":"Audit auth middleware","n":2}`), "")
-	st = ApplySwarmCall(st, json.RawMessage(`{"action":"kill","name":"worker-2"}`), "")
-	st = ApplySwarmCall(st, json.RawMessage(`{"action":"status"}`), `{"members":[{"name":"worker-1","status":"waiting","conversationId":"conv-abc"}]}`)
-
-	if st == nil || st.Title != "Refactor Auth" || len(st.Members) != 2 {
-		t.Fatalf("unexpected swarm state: %+v", st)
-	}
-	if st.Members[0].Status != "waiting" || st.Members[0].ConversationID != "conv-abc" {
-		t.Fatalf("unexpected worker-1: %+v", st.Members[0])
-	}
-	if st.Members[1].Status != "killed" {
-		t.Fatalf("unexpected worker-2: %+v", st.Members[1])
 	}
 }

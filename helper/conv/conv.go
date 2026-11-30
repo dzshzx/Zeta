@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -54,13 +55,16 @@ type Conversation struct {
 	occupant           *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
 	watchingOccupant   bool                    // 在盯着占着会话的进程
 	loadingHistory     bool
-	earlier            int                // 会话记录里还没载入的更早事件数
-	earlierAnchor      string             // 已载入那段之前的一行（uuid），要更早一页时交回去
-	earlierFile        string             // 还没载入的那段在哪份会话记录里（分支是原会话的）
-	earlierLoading     bool               // 正在载入更早的一页（conv.earlier）
-	deferredEarlier    func()             // 剪的期间读出来的更早一页，剪完再接上
-	todoSeed           []*transcript.Step // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
-	swarmSeed          []*transcript.Step // 没载入的更早历史里的 swarm 工具调用（读历史时给的 swarm_seed）还原成的工具步骤，Swarm 看板先套用它们
+	earlier            int                  // 会话记录里还没载入的更早事件数
+	earlierAnchor      string               // 已载入那段之前的一行（uuid），要更早一页时交回去
+	earlierFile        string               // 还没载入的那段在哪份会话记录里（分支是原会话的）
+	earlierLoading     bool                 // 正在载入更早的一页（conv.earlier）
+	deferredEarlier    func()               // 剪的期间读出来的更早一页，剪完再接上
+	todoSeed           []*transcript.Step   // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
+	swarm              *agystore.SwarmState // 从落盘读取的 Antigravity swarm 慢变状态（见 agy_options.go）
+	watchingSwarm      bool                 // 正在低频轮询落盘 swarm 状态
+	swarmStop          chan struct{}        // 停止当前 swarm 轮询 goroutine
+	swarmToolIDs       map[string]bool      // 本对话正在执行的 swarm 工具调用 id（收到结果时立刻刷新落盘）
 	queued             []*outgoing
 	steering           bool
 	recalled           *outgoing
@@ -157,7 +161,7 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}),
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
-		options: map[int]Options{}, holders: map[int]string{},
+		swarmToolIDs: map[string]bool{}, options: map[int]Options{}, holders: map[int]string{},
 		usage: usage.New(), tasks: tasks.New(),
 	}
 	c.modes.claudeDefault = c.defaultModeFunc()
@@ -254,6 +258,7 @@ func (c *Conversation) flush() {
 // Hold：客户端 client 拿起这个对话。先把攒着的变化推给已经拿着的，再给它整份的状态和条目，之后它和别人收到一样的增量。
 func (c *Conversation) Hold(client int, name string, opts Options) error {
 	_, err := c.Call(func() (any, error) {
+		c.refreshSwarmOnly()
 		c.flush()
 		state := maps.Clone(c.lastState)
 		state["type"], state["conv"], state["full"] = raw("conv.state"), raw(name), raw(true)
@@ -262,6 +267,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.holders[client] = name
 		c.options[client] = opts
 		c.idleFrom = time.Time{}
+		c.syncSwarmWatch()
 		return nil, nil
 	})
 	return err

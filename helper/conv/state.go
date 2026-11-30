@@ -49,7 +49,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"extra_dirs":      raw(nonNilSlice(c.extraDirs)),
 		"sandbox":         raw(c.sandbox),
 		"artifacts":       raw(c.listArtifacts()),
-		"swarm":           raw(swarmOf(c.swarmSeed, c.r.Items)),
+		"swarm":           raw(c.swarmView()),
 		"mode":            raw(c.modes.view()),
 		"allow_all":       raw(c.allowAllView()),
 		"commands":        nonNull(c.commands, "null"),

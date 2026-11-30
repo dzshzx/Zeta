@@ -1,0 +1,18 @@
+{
+  "goal": {
+    "title": "Run Sample Swarm verification test",
+    "line": "Dispatch alpha and beta commands, confirm board posts, and clean up."
+  },
+  "tasks": {
+    "alpha": "Run echo alpha-ok and report to coordinator",
+    "beta": "Run echo beta-ok, reference #1, and report"
+  },
+  "threads": [
+    {
+      "id": "t-sample",
+      "title": "Minimal echo verification",
+      "goal": "Both workers execute echo commands and report results on the board.",
+      "tasks": ["alpha", "beta"]
+    }
+  ]
+}

@@ -84,6 +84,10 @@ type Deps struct {
 	Artifacts func(session string) []agystore.ArtifactInfo
 	// ReadArtifact 读取 Antigravity 会话单份产物正文；可以是 nil
 	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)
+	// Swarm 读取 Antigravity 会话的落盘 swarm 快照；无 swarm 时返回 nil。可以是 nil
+	Swarm func(session string) *agystore.SwarmSnapshot
+	// SwarmPoll 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔；<=0 时使用默认值，测试里可调短
+	SwarmPoll time.Duration
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。
