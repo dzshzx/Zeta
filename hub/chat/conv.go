@@ -44,7 +44,7 @@ type Conversation struct {
 	forked bool
 	// pending 是上次 Take 以后的变化。
 	pending Update
-	// watched 是看着的东西（watch.go）和它们最近推来的样子（*Subagent、*tasks.Output），还没推来时为 nil。
+	// watched 是看着的东西（watch.go）和它们最近推来的样子（*Subagent、*tasks.Output、*SwarmBoard），还没推来时为 nil。
 	watched map[Target]any
 	// wake 在每次推送带来变化时关上、换一个新的，Wait 等它。
 	wake chan struct{}
@@ -277,6 +277,8 @@ func (c *Conversation) apply(kind string, line []byte) bool {
 		return c.applySubagent(line)
 	case "conv.task_output":
 		return c.applyTaskOutput(line)
+	case coreapi.EventConvSwarm:
+		return c.applySwarm(line)
 	case "conv.turn":
 		return c.applyTurn(line)
 	case "conv.mcp", "conv.reply", "conv.phone_cancel":

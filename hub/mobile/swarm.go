@@ -1,0 +1,212 @@
+package mobile
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/egoist/mygo/i18n"
+)
+
+// 协同工作板看板的只读读取（swarm）与更早帖子分页 / #序号 定位（swarm.earlier）：
+// 界面先通过 watch {kind: "swarm", on: true} 订阅，推送到达时经统一序号通知 changed，
+// 界面再调 swarm 取合并并本地化好的快照；翻更早帖子或点 #序号 时调 swarm.earlier。
+
+type (
+	swarmParams struct {
+		// Member 可选：非空时按成员筛选帖子（由 hub/chat.FilterSwarmMessages 统一计算）。
+		Member string `json:"member,omitempty"`
+	}
+	swarmEarlierParams struct {
+		// BeforeSeq 取严格早于该序号的帖子；<=0 时自动取当前已加载最早帖子的序号。
+		BeforeSeq int `json:"before_seq,omitempty"`
+		// Limit 单次拉取条数，<=0 时取核心默认 200（上限 500）。
+		Limit int `json:"limit,omitempty"`
+		// FromSeq 可选：配合 BeforeSeq 拉取覆盖 [FromSeq, BeforeSeq) 的全部帖子。
+		FromSeq int `json:"from_seq,omitempty"`
+		// LocateSeq 可选：>0 时定位 #序号（已在已加载帖子中不发请求；落在省略区间自动拉取并合并）。
+		LocateSeq int `json:"locate_seq,omitempty"`
+		// Member 可选：返回 Board 时按该成员筛选帖子；空串返回全部。
+		Member string `json:"member,omitempty"`
+	}
+)
+
+// SwarmMemberView 是移动端看板中的单个成员，在 coreapi.SwarmBoardMember 基础上附带已按当前界面语言填好的状态与角色文案。
+type SwarmMemberView struct {
+	coreapi.SwarmBoardMember
+	StatusText string `json:"statusText"`
+	RoleText   string `json:"roleText,omitempty"`
+}
+
+// SwarmAlertView 是移动端看板中的一条告警，在 coreapi.SwarmAlert 基础上附带已按当前界面语言填好的展示文案。
+type SwarmAlertView struct {
+	coreapi.SwarmAlert
+	Text string `json:"text"`
+}
+
+// SwarmPage 是 swarm 方法的结果：合并好的协同工作板状态，所有展示文案已按当前界面语言填好。
+type SwarmPage struct {
+	Watched           bool                   `json:"watched"`
+	Loaded            bool                   `json:"loaded"`
+	Rev               int                    `json:"rev"`
+	ID                string                 `json:"id,omitempty"`
+	Title             string                 `json:"title,omitempty"`
+	Backend           string                 `json:"backend,omitempty"`
+	RemoteUnsupported bool                   `json:"remoteUnsupported,omitempty"`
+	RemoteNotice      string                 `json:"remoteNotice,omitempty"`
+	Head              int                    `json:"head"`
+	BoardEpoch        int                    `json:"boardEpoch,omitempty"`
+	WorkingCount      int                    `json:"workingCount,omitempty"`
+	AlertCount        int                    `json:"alertCount,omitempty"`
+	Omitted           int                    `json:"omitted"`
+	Total             int                    `json:"total"`
+	ReadError         string                 `json:"readError,omitempty"`
+	ReadNotice        string                 `json:"readNotice,omitempty"`
+	Stale             bool                   `json:"stale,omitempty"`
+	LastPostTime      string                 `json:"lastPostTime,omitempty"`
+	MemberFilter      string                 `json:"memberFilter,omitempty"`
+	Plan              *coreapi.SwarmPlan     `json:"plan,omitempty"`
+	Channels          []coreapi.SwarmChannel `json:"channels"`
+	Alerts            []SwarmAlertView       `json:"alerts"`
+	Members           []SwarmMemberView      `json:"members"`
+	Messages          []coreapi.SwarmMessage `json:"messages"`
+}
+
+// SwarmEarlierReply 是 swarm.earlier 方法的结果：
+// 既带本次拉取的更早帖子区间（分页模式），也带 #序号 定位结果与合并后的最新看板快照。
+type SwarmEarlierReply struct {
+	Messages    []coreapi.SwarmMessage `json:"messages"`
+	Omitted     int                    `json:"omitted"`
+	Total       int                    `json:"total"`
+	BoardEpoch  int                    `json:"boardEpoch,omitempty"`
+	Stale       bool                   `json:"stale,omitempty"`
+	Located     bool                   `json:"located,omitempty"`
+	Found       bool                   `json:"found,omitempty"`
+	LocateSeq   int                    `json:"locateSeq,omitempty"`
+	LocateIndex int                    `json:"locateIndex"`
+	Board       SwarmPage              `json:"board"`
+}
+
+func init() {
+	reading("swarm", func(c *Core, p swarmParams) (any, error) {
+		conv, err := c.conv()
+		if err != nil {
+			return nil, err
+		}
+		return buildSwarmPage(conv.SwarmBoard(), p.Member, i18n.Locale()), nil
+	})
+	convBlocking("swarm.earlier", chatOpTimeout, handleSwarmEarlier)
+}
+
+func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEarlierParams) (any, error) {
+	locale := i18n.Locale()
+	if p.LocateSeq > 0 {
+		loc, err := conv.LocateSwarmSeq(ctx, p.LocateSeq)
+		if err != nil {
+			return nil, err
+		}
+		page := buildSwarmPage(loc.Board, p.Member, locale)
+		idx := loc.Index
+		if strings.TrimSpace(p.Member) != "" {
+			idx = findSwarmSeq(page.Messages, p.LocateSeq)
+		}
+		return SwarmEarlierReply{
+			Messages:    []coreapi.SwarmMessage{},
+			Omitted:     loc.Board.Omitted,
+			Total:       loc.Board.Total,
+			BoardEpoch:  loc.Board.BoardEpoch,
+			Stale:       loc.Board.Stale,
+			Located:     true,
+			Found:       loc.Found,
+			LocateSeq:   p.LocateSeq,
+			LocateIndex: idx,
+			Board:       page,
+		}, nil
+	}
+	res, err := conv.LoadSwarmEarlier(ctx, p.BeforeSeq, p.Limit, p.FromSeq)
+	if err != nil {
+		return nil, err
+	}
+	msgs := res.Messages
+	if msgs == nil {
+		msgs = []coreapi.SwarmMessage{}
+	}
+	return SwarmEarlierReply{
+		Messages:    msgs,
+		Omitted:     res.Omitted,
+		Total:       res.Total,
+		BoardEpoch:  res.BoardEpoch,
+		Stale:       res.Stale,
+		LocateIndex: -1,
+		Board:       buildSwarmPage(conv.SwarmBoard(), p.Member, locale),
+	}, nil
+}
+
+func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
+	members := make([]SwarmMemberView, len(b.Members))
+	for i, m := range b.Members {
+		members[i] = SwarmMemberView{
+			SwarmBoardMember: m.SwarmBoardMember,
+			StatusText:       m.StatusText(locale),
+			RoleText:         m.RoleText(locale),
+		}
+	}
+	alerts := make([]SwarmAlertView, len(b.Alerts))
+	for i, a := range b.Alerts {
+		alerts[i] = SwarmAlertView{
+			SwarmAlert: a,
+			Text:       b.AlertText(a, locale),
+		}
+	}
+	channels := slices.Clone(b.Channels)
+	if channels == nil {
+		channels = []coreapi.SwarmChannel{}
+	}
+	filter := strings.TrimSpace(member)
+	msgs := b.FilterMessages(filter)
+	if msgs == nil {
+		msgs = []coreapi.SwarmMessage{}
+	}
+	return SwarmPage{
+		Watched:           b.Watched,
+		Loaded:            b.Loaded,
+		Rev:               b.Rev,
+		ID:                b.ID,
+		Title:             b.Title,
+		Backend:           b.Backend,
+		RemoteUnsupported: b.RemoteUnsupported,
+		RemoteNotice:      b.RemoteNotice(locale),
+		Head:              b.Head,
+		BoardEpoch:        b.BoardEpoch,
+		WorkingCount:      b.WorkingCount,
+		AlertCount:        b.AlertCount,
+		Omitted:           b.Omitted,
+		Total:             b.Total,
+		ReadError:         b.ReadError,
+		ReadNotice:        b.ReadNotice(locale),
+		Stale:             b.Stale,
+		LastPostTime:      b.LastPostTime,
+		MemberFilter:      filter,
+		Plan:              b.Plan,
+		Channels:          channels,
+		Alerts:            alerts,
+		Members:           members,
+		Messages:          msgs,
+	}
+}
+
+func findSwarmSeq(msgs []coreapi.SwarmMessage, seq int) int {
+	if seq <= 0 || len(msgs) == 0 {
+		return -1
+	}
+	idx, found := slices.BinarySearchFunc(msgs, seq, func(m coreapi.SwarmMessage, target int) int {
+		return cmp.Compare(m.Seq, target)
+	})
+	if !found {
+		return -1
+	}
+	return idx
+}

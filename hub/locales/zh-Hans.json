@@ -1060,5 +1060,143 @@
   "androidSshNotReady": "SSH 连接层未就绪",
   "@androidSshNotReady": {
     "description": "Android 端直连候选探测时 SSH 连接池尚未初始化的错误。"
+  },
+  "swarmStatusWorking": "工作中",
+  "@swarmStatusWorking": {
+    "description": "协同工作板成员状态：正在执行任务。"
+  },
+  "swarmStatusWaiting": "等待",
+  "@swarmStatusWaiting": {
+    "description": "协同工作板成员状态：等待消息板更新。"
+  },
+  "swarmStatusKilled": "已终止",
+  "@swarmStatusKilled": {
+    "description": "协同工作板成员状态：已被终止。"
+  },
+  "swarmStatusStopped": "已停止",
+  "@swarmStatusStopped": {
+    "description": "协同工作板成员状态：已停止运行。"
+  },
+  "swarmRoleCoordinator": "协调者",
+  "@swarmRoleCoordinator": {
+    "description": "协同工作板成员角色：协调者。"
+  },
+  "swarmRoleWorker": "执行成员",
+  "@swarmRoleWorker": {
+    "description": "协同工作板成员角色：普通执行成员。"
+  },
+  "swarmRoleNarrator": "播报员",
+  "@swarmRoleNarrator": {
+    "description": "协同工作板成员角色：播报员。"
+  },
+  "swarmRoleMonitor": "巡检员",
+  "@swarmRoleMonitor": {
+    "description": "协同工作板成员角色：巡检员。"
+  },
+  "swarmAlertQuota": "{member} 额度已耗尽",
+  "@swarmAlertQuota": {
+    "description": "协同工作板告警：某成员额度耗尽且无补充说明。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      }
+    }
+  },
+  "swarmAlertQuotaDetail": "{member} 额度已耗尽：{detail}",
+  "@swarmAlertQuotaDetail": {
+    "description": "协同工作板告警：某成员额度耗尽并附带原因说明。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      },
+      "detail": {
+        "type": "String",
+        "example": "RESOURCE_EXHAUSTED"
+      }
+    }
+  },
+  "swarmAlertError": "{member} 执行出错",
+  "@swarmAlertError": {
+    "description": "协同工作板告警：某成员执行出错且无补充说明。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      }
+    }
+  },
+  "swarmAlertErrorDetail": "{member} 执行出错：{detail}",
+  "@swarmAlertErrorDetail": {
+    "description": "协同工作板告警：某成员执行出错并附带原因说明。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      },
+      "detail": {
+        "type": "String",
+        "example": "command exited with code 1"
+      }
+    }
+  },
+  "swarmAlertStuck": "{member} 超过 10 分钟无进展",
+  "@swarmAlertStuck": {
+    "description": "协同工作板告警：某成员长时间处于工作中状态但无新进展。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      }
+    }
+  },
+  "swarmAlertOtherDetail": "{member}：{detail}",
+  "@swarmAlertOtherDetail": {
+    "description": "协同工作板其他类型告警的通用展示格式。",
+    "placeholders": {
+      "member": {
+        "type": "String",
+        "example": "worker-1"
+      },
+      "detail": {
+        "type": "String",
+        "example": "warning"
+      }
+    }
+  },
+  "swarmRemoteUnsupported": "该协同工作板成员分布在多台机器上，暂不支持查看看板",
+  "@swarmRemoteUnsupported": {
+    "description": "协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。"
+  },
+  "swarmRemoteUnsupportedBackend": "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板",
+  "@swarmRemoteUnsupportedBackend": {
+    "description": "协同工作板后端不是 local 时的提示说明。",
+    "placeholders": {
+      "backend": {
+        "type": "String",
+        "example": "remote-cluster"
+      }
+    }
+  },
+  "swarmReadError": "读取协同工作板失败：{detail}",
+  "@swarmReadError": {
+    "description": "协同工作板读取落盘文件失败且没有可用旧快照时的提示。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "invalid JSON"
+      }
+    }
+  },
+  "swarmReadErrorStale": "读取最新落盘失败，当前显示上次快照：{detail}",
+  "@swarmReadErrorStale": {
+    "description": "协同工作板读取最新落盘失败但保留了上次快照时的提示。",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "board.jsonl: unexpected EOF"
+      }
+    }
   }
 }
