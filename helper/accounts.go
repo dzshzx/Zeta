@@ -31,7 +31,7 @@ type accountsParams struct {
 	Harness string `json:"harness"`
 	// Name 是 accounts.switch、accounts.remove 的账号名，accounts.switch、accounts.relay_save、accounts.relay_remove 的中转名。
 	Name string `json:"name"`
-	// Program 是 claude-switch 相对家目录的路径（客户端带的版本，同 HelperProgram.relativePath）；不给时在 ~/.cache/<包>/bin 下找。
+	// Program 是 claude-switch 相对家目录的路径（客户端带的版本，同 client/hostlink.Program.RelativePath）；不给时在 ~/.cache/<包>/bin 下找。
 	Program string `json:"program"`
 	// Response 是 quota.usage 的 get_usage 应答（control_response 的 response.response），Info 是 quota.event 的 rate_limit_info。
 	Response json.RawMessage `json:"response"`

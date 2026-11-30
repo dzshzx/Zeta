@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// 随消息附带的主机上的路径（conv.send 的 files），写法同 shared 的 AttachedPaths.kt：
+// 随消息附带的主机上的路径（conv.send 的 files），写法同 app/.../core/AttachedPaths.kt：
 //   - 以 / 开头：传到主机上的文件（~/.cache/<ZETA_NAME>/files/…，见 Upload），核心写成 [Attached file: 路径]；
 //   - 以 @ 开头：引用主机上本来就有的路径，结尾带 / 的是文件夹，核心写成 [Attached file: @"路径"] 或 [Attached folder: @"路径"]。
 
@@ -55,7 +55,7 @@ const (
 	PathDenied // 那边的用户读不了
 )
 
-// pathScript 同 shared 的 PathCheck.Script：$1 是对话的托管标识（远程主机上不看进程的挂载，给空的），之后每个路径输出一行
+// pathScript 同 app/.../core/AttachedPaths.kt 的 PathCheck.Script：$1 是对话的托管标识（远程主机上不看进程的挂载，给空的），之后每个路径输出一行
 // zeta_path <种类>。手机本机那台要比对进程看不看得到（hidden-*），远程主机上不会出现。
 const pathScript = `r=
 if [ -n "$1" ]; then

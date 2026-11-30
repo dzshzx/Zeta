@@ -1,5 +1,5 @@
 // Package coreapi 是核心（zeta-helper core，经 serve 转发）全部请求方法的 Go 调用层：每个方法一个带类型的函数，
-// 参数和结果都是结构体，客户端（Windows 桌面版，以及以后撤掉 shared/ 后的手机版）直接调它，不各自拼方法名和参数、
+// 参数和结果都是结构体，Go 端（Windows 桌面版与共用中枢 hub/）直接调它，不各自拼方法名和参数、
 // 不各写一份结果类型。方法的含义、参数、结果以 docs/core.md 为准；TestMethodsMatchTheDocs 核对这里的方法和那几张表一一对上。
 //
 // 本包只管「发什么、收到什么」：连接、重连、超时、在哪个线程上调都是客户端的事（经 Caller 接进来）。推送（conv.items、

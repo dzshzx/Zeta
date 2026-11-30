@@ -1,7 +1,7 @@
 // Package settings 读写桌面版的设置：%APPDATA%\Zeta 下的 JSON 文件。
 //
 // 文件格式：一个 JSON 对象，每项是 {"t":类型,"v":值}，类型是 s（字符串）、i、l（整数：i 是 32 位，l 是 64 位）、
-// f（小数）、b（真假）、set（字符串数组）。不是这个样子的项读的时候跳过。键和取值和手机版的设置一样（shared 的 Settings.kt），
+// f（小数）、b（真假）、set（字符串数组）。不是这个样子的项读的时候跳过。键和取值和手机版的设置一样（app/.../core/Settings.kt），
 // 比如设备清单 remoteHosts 是字符串类型的 JSON 数组，格式见 client/sshlink 的 DecodeHosts。
 package settings
 

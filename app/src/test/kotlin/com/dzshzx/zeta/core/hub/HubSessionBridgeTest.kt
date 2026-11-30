@@ -36,7 +36,7 @@ import org.robolectric.annotation.Config
  * 端到端验证 [HubSessionBridge] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务：
  * - `state.snapshot` / `state.delta` 投射到 `SessionList`（多设备、`pinned`、排序、搜索、`problem`、活动状态）
  * - 会话列表写操作与查询 RPC（`list`、`sort`、`pin`、`rename`、`archive`、`delete`、`end`、`search`、`search.clear`）
- * - `SessionList` 由 Go 中枢驱动时不再在 Kotlin 侧重复建立 `HelperServe` 订阅连接
+ * - `SessionList` 由 Go 中枢 `zeta-hub` 统一维护订阅连接并推送增量状态
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

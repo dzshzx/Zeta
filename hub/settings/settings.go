@@ -12,7 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/appversion"
 )
 
-// 设置文件里的键，同 shared 的 Settings.kt。
+// 设置文件里的键，同 app/.../core/Settings.kt。
 const (
 	keyHosts        = "remoteHosts"    // 设备清单（JSON 数组的字符串，见 sshlink.EncodeHosts）
 	keyBackend      = "backend"        // 侧栏正看着哪台设备

@@ -10,7 +10,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 - 换一个看得到新挂载的核心：手机上每次进 Debian 都在一个新的私有挂载环境里（`zeta_enter.sh` 的 `unshare -m`），共享文件夹在进入时挂上，常驻的核心和它起的 Claude Code 只看得到核心启动那一刻的挂载和组。共享文件夹增删以后，客户端经一次新的进入跑 `zeta-helper core-takeover`：在跑的核心不论版本都交班，由这个进程拉起新核心（`helper/takeover.go`）。进行中的对话照「新的接手」接上；已经在跑、看不到新文件夹的 Claude Code 由客户端按 `host_key` 判断要不要重起：先结束它（`conv.end`），再跑 `core-takeover`，下次发消息时由新核心起。顺序不能反：新核心不接闲着的托管进程，先换核心的话结束不到它，下次 start 又会接回这个看不到的（Android 的引用文件夹、路径对话框，`ui/chat/AttachPathDialogs.kt`）。
 - 协议只做加法：新方法、新字段可以加，已有的不改不删；客户端忽略不认识的字段，核心对缺的字段按零值处理。非改不可的不兼容改动提升 `protocol`，比核心旧的客户端连上时明说「主机上的 Zeta 服务比这个客户端新，请更新」。
 - 托管层：`zeta_host.sh` 托管对话子进程，serve 重启、升级或崩溃都不结束进行中的对话；serve 里存的只是能重建的状态。
-- 三端接入：客户端共用、与界面无关的 Go 代码在 `client/`（SSH 直连 `client/sshlink`、主机命令与 serve 连接 `client/hostlink`、草稿 `client/drafts`）与 `hub/`（中枢状态机、`hub/mobile`、`hub/androidbridge`、`hub/ios`）。Windows 桌面端直接链接 `hub/`；iOS 经 XCFramework 链接 `hub/`；Android 经应用子进程 `zeta-hub`（`hub/cmd/zeta-hub`，打包为 `libzeta_hub.so`）驱动会话、对话、账号、额度、配置、草稿与远程主机连接，Kotlin 层只保留原生界面、系统能力（手机工具、悬浮层、无障碍、虚拟屏、数字助理、语音、通知与前台服务、闹钟、应用内更新）以及手机本机 Debian 单次命令通道（`EnvShell`、`LocalHelper`）。
+- 三端接入：客户端共用、与界面无关的 Go 代码在 `client/`（SSH 直连 `client/sshlink`、主机命令与 serve 连接 `client/hostlink`、草稿 `client/drafts`）与 `hub/`（中枢状态机、`hub/mobile`、`hub/androidbridge`、`hub/cmd/zeta-ios`）。Windows 桌面端直接链接 `hub/`；iOS 经 XCFramework 链接 `hub/`；Android 经应用子进程 `zeta-hub`（`hub/cmd/zeta-hub`，打包为 `libzeta_hub.so`）驱动会话、对话、账号、额度、配置、草稿与远程主机连接，Kotlin 层只保留原生界面、系统能力（手机工具、悬浮层、无障碍、虚拟屏、数字助理、语音、通知与前台服务、闹钟、应用内更新）以及手机本机 Debian 单次命令通道（`EnvShell`、`LocalHelper`）。
 - 手机工具：Claude 调手机工具时，serve 把请求转给给这个对话登记了手机能力的客户端（`PhoneBridge`）。
 - 测试：核心与中枢逻辑由 Go 测试覆盖；Android 界面测试使用假桥接与录好的状态数据驱动，不依赖真核心。
 
@@ -126,15 +126,14 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `sessions.desk_open` | `session` | 在 tmux 会话 `zeta` 里给它开窗口，已经有就不动；窗口的工作目录是会话记录里的 `cwd`，还没有记录时是家目录。`result` 是 `{window}`：tmux 的窗口号，主机上没有 tmux 时为 `null` |
 | `sessions.desk_close` | `session` | 关掉它的窗口，`result` 是 `{closed}`：关掉了几个 |
 
-客户端改走这些方法时一并删掉各自重复写的规则（Windows 版已经改走，下面列的是 Kotlin 还要做的；Windows 的置顶迁移在 `hub/pins.go`，删的时机写在那里）：
+三端（Windows、Android、iOS）的会话列表订阅与操作均经共用中枢 `hub/` 调核心的 `sessions.*` 方法（Android 经 `zeta-hub` + `HubSessionBridge`，Windows 直接链接 `hub/`，iOS 经 XCFramework 链接 `hub/`）：
 
-- 置顶：Kotlin 的 `Settings.pinnedSessions`（连同 `SessionSummary.pinKey`、设置备份里的 `pinnedSessions` 一项）、侧栏取回不在最近 100 个里的置顶会话的 `missingPinned`、`syncFarPinned` 和 `farPinned`（`withFarSessions` 留给存储页定位用）、`SessionList.delete` 里去掉置顶的那段。置顶看列表项的 `pinned`，点置顶发 `sessions.pin`。
-- 本地置顶一次性迁过来：客户端对一台设备的会话列表订阅连上（收到 `zeta_hello`；对话连接的招呼不算）时，本地设置里还有这台的置顶键（手机本机的就是会话号，远程设备的是 `<设备编号>/<会话号>`）就逐个发 `sessions.pin`（`pinned` 为真），答成功或答 `no_session` 的从本地设置里删掉这个键，别的出错留着；同一个进程里每台设备只迁一次，没迁成的等下次启动再迁；还没迁完时列表里的置顶取 `pinned` 和本地键的并集，取消置顶也同时删本地键。本地没有键了就不再做什么。这段迁移代码在带它的手机正式版和 Windows 版都发出以后的下一次发版时删掉，连同读旧键的代码：到那时没连过的设备上的置顶会丢，只是标记，会话不丢。
-- 导出：Kotlin 的 `exportMarkdown`、`exportMarkdowns`、`combineExports`、`exportName` 改成发 `sessions.export`（总是带 `sessions` 和 `utc_offset`），照上表用 `parts` 按选的顺序合成、起文件名（同 Windows 的 `hub.Export`）；`SessionTools.kt` 的 `exportFileName` 只剩设置备份在用。
-- 删除：Kotlin 的 `deletable` 和 `confirmedDeletion` 里按「正在进行」的筛选、`DeletePrompt.Blocked` 的判断改成看 `sessions.delete` 是不是答 `active`：答了就提示「对话正在进行，结束后再删」，批量删除时其余照删。
-- 搜索：客户端给每次搜索起名字（比如递增的序号）放进 `search`，只认推送里 `search` 等于最新名字的命中。各客户端都带 `search` 以后，核心里没带时用请求 `id` 的那条退路（`sessionSearches.Request` 里的 `searchName`）可以删掉，这一行文档同时改掉。
+- 置顶：核心在各台主机保存 `pinned` 标记并在列表项中下发；`hub/pins.go` 统一调用 `sessions.pin`，并负责把旧版客户端本地设置里的置顶键一次性迁到核心（迁完前取核心与本地的并集，删的时机见 `hub/pins.go`）。
+- 导出：中枢（`hub.Export`）发 `sessions.export`（带 `sessions` 和 `utc_offset`），按 `parts` 用 `sessionproto.CombineExports` 合成、用 `sessionproto.ExportFileName` 起文件名；Android 侧 `ui/pane/SessionTools.kt` 的 `exportMarkdown` / `exportMarkdowns` 也经 `hub.callCore` 调核心的 `sessions.export`。
+- 删除：调用 `sessions.delete`，会话正在进行时核心答 `active` 并提示「对话正在进行，结束后再删」。
+- 搜索：中枢（`hub/search.go`）调用 `sessions.search` 并带上递增的 `search` 编号，只认推送里 `search` 等于最新编号的命中；未带 `search` 时核心回退到请求 `id`（`helper/sessionmethods.go` 的 `searchName`）。
 - 主机名：见「协议」里 `zeta_hello` 的 `hostname`。
-- Go 写的客户端（Windows）用到导出文件名、标题清理、图片类型与文件名、接管的 `Occupancy`、`Handoff` 和状态时导入 `helper/sessionproto`，不自己写。
+- Go 中枢与 Windows 客户端用到导出文件名、标题清理、图片类型与文件名、接管的 `Occupancy`、`Handoff` 和状态时统一导入 `helper/sessionproto`。
 
 ## Claude Code 配置
 
@@ -241,7 +240,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 `files.ls`、`files.read` 读不了时答出错，`code` 是 `missing`（不存在）、`not_dir`（不是目录）、`not_file`（不是普通文件）、`denied`（没有权限）或 `error`。
 
-看到的是核心进程自己的文件系统。手机上核心只看得到它启动那一刻挂着的共享文件夹和组，共享文件夹页增删以后才换一个新的（`core-takeover`，见「目标」）；单起的子命令每次进 Debian 时现挂，总是现在的样子。所以手机客户端浏览本机文件、读本机的图片文件仍各起一次子命令，不依赖换核心是否及时；查共享文件夹（`zeta-helper mounts`）要看的正是新进入的进程挂不挂得上，而且在换核心之前做，也走子命令，核心里不设 `files.mounts`。远程主机上没有这回事。
+看到的是核心进程自己的文件系统。手机上核心只看得到它启动那一刻挂着的共享文件夹和组，共享文件夹页增删以后才换一个新的（`core-takeover`，见「架构」）；单起的子命令每次进 Debian 时现挂，总是现在的样子。所以手机客户端浏览本机文件、读本机的图片文件仍各起一次子命令，不依赖换核心是否及时；查共享文件夹（`zeta-helper mounts`）要看的正是新进入的进程挂不挂得上，而且在换核心之前做，也走子命令，核心里不设 `files.mounts`。远程主机上没有这回事。
 
 ## 主机
 
@@ -268,7 +267,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `diag.files` | 无 | `{files: [{kind, path, size, modified, title}]}`：`kind` 是 `running`（在跑的，`title` 是托管目录记的对话标题）、`finished`（结束的，最近 20 份）、`debug`（调试日志，最近 30 个），按这个顺序列，同一类里新的在前；`modified` 是毫秒。符号链接不列（`~/.claude/debug/latest`） |
 | `diag.tail` | `path`（`diag.files` 列的那几处之一）、`redact`（为真时打码） | `{text, size, truncated}`：文件的最后 64 KiB，按 UTF-8 解，开头被切开的半个字丢掉、坏字节换成替代符；`size` 是整个文件多大，`truncated` 为真是前面还有没取的。别处的路径、带 `.` 或 `..` 的、符号链接都答出错 |
 
-打码（`redact` 为真）用 `helper/redact`：token、密码、Cookie、私钥块、网址里的密码这类值换成「[已打码]」，规则和用例同手机版诊断包的 `Redact.kt`。桌面版的诊断页（设置「诊断」）看日志不打码，导出诊断包时用 `redact` 取各文件，自己的环境信息和安装记录在本地用同一个包打码。手机版的诊断页还是经 Debian 跑 `DiagScripts` 的脚本、只看手机本机；它改走这两个方法时删掉 `DiagScripts` 里列文件、取尾部的脚本和 `readable`，远程主机也就能看了。
+打码（`redact` 为真）用 `helper/redact`：token、密码、Cookie、私钥块、网址里的密码这类值换成「[已打码]」，规则和用例同手机版诊断包的 `Redact.kt`。桌面版与手机版的诊断页均经 `diag.files` / `diag.tail` 读取任意设备（手机本机、经 Debian 远程或直连远程）的日志并按需打码导出（手机版在 `core/diag/DiagCore.kt`，另由 `DiagScripts.PROBE` 探测本机 Debian 版本号）；各自的环境信息和安装记录在本地打码。
 
 ## Android 共用中枢（zeta-hub）
 

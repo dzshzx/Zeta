@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
  * 真实 `claude-switch` + 真实 SSH 服务：
  * - 账号列表、切换与「本机/本设备有对话在进行时不让换」约束
  * - 中转保存、切换（切到中转后订阅额度隐藏）与切回账号
- * - 订阅额度经 `zeta-hub` 读取且 Kotlin 侧不另开 `HelperServe` 连接
+ * - 订阅额度经 `zeta-hub` 的 `accounts.*` / `quota.*` RPC 读取与推送
  * - 模型清单（`claudecfg.models`）、新对话默认值（`config.defaults.*`、`claudecfg.setlocal`、
  *   `device.setharness`）读写与 `remoteClaude` 键口径对齐
  * - Claude Code 工具权限（`config.permissions.*`）经 `zeta-hub` `core` RPC 读写

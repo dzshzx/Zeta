@@ -57,7 +57,7 @@ type Hello struct {
 
 // Serve 是到一台设备上 zeta-helper serve 的常驻连接（协议见 helper/serve.go），不为每个操作各起一次命令。
 // 新建后就在自己的 goroutine 上连：连上过以后断了（网络、那边的进程没了）隔一会儿重连，重连后照样再订阅一遍；
-// 第一次就没连上的不重试，报了原因就停（同 Kotlin 的 HelperServe）。Close 以后不再重连、不再回调。
+// 第一次就没连上的不重试，报了原因就停。Close 以后不再重连、不再回调。
 type Serve struct {
 	opts ServeOptions
 

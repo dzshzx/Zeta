@@ -55,7 +55,7 @@ import org.robolectric.annotation.Config
 /**
  * 端到端验证 [HubConversationBridge] 与真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` + 真实 SSH 服务 + 假
  * Claude（`tools/fake-claude`）：
- * - 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished` 且都在、Kotlin 侧不另开 `HelperServe` 连接
+ * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished` 且都在
  * - 等确认请求的回答（`pendingChanged` + `reply`）与打断（`interrupt`）
  * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`）及卡片标题优先走
  *   `PhoneToolCatalog.title`
