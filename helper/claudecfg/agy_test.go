@@ -14,13 +14,13 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 	s := New(home).ForHarness("agy")
 	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
 
-	// 省略 agentMode 时返回空（跟随 CLI 默认）
+	// 省略 agentMode 时是 agy 的默认 auto
 	write(t, settingsFile, `{"model":"gemini-4-neon-high","effortLevel":"high","autoCompactWindow":400000}`)
 	d, err := s.Defaults()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if d.Model != "gemini-4-neon-high" || d.PermissionMode != "" || d.Effort != "" || d.CompactWindow != 0 {
+	if d.Model != "gemini-4-neon-high" || d.PermissionMode != "auto" || d.Effort != "" || d.CompactWindow != 0 {
 		t.Fatalf("unexpected agy defaults: %+v", d)
 	}
 
@@ -226,5 +226,21 @@ func TestAgyMcpListExactMatchAndServerUrl(t *testing.T) {
 	raw := read(t, mcpFile)
 	if !strings.Contains(raw, `"serverUrl"`) || strings.Contains(raw, `"foo": {\n      "serverUrl": "https://foo.example/mcp",\n      "url"`) {
 		t.Fatalf("unexpected mcp_config.json:\n%s", raw)
+	}
+}
+
+func TestAgyDefaultModeFromSettings(t *testing.T) {
+	for _, c := range []struct{ name, settings, want string }{
+		{"没写 agentMode 时是 agy 的默认 auto", `{"model":"x"}`, "auto"},
+		{"没写 agentMode、toolPermission 是默认值", `{"toolPermission":"request-review"}`, "auto"},
+		{"没写 agentMode、always-proceed", `{"toolPermission":"always-proceed"}`, "bypassPermissions"},
+		{"空串是逐项确认", `{"agentMode":""}`, "default"},
+		{"auto", `{"agentMode":"auto"}`, "auto"},
+		{"accept-edits", `{"agentMode":"accept-edits"}`, "acceptEdits"},
+		{"文件不是 JSON", `not json`, ""},
+	} {
+		if got := AgyDefaultModeFromSettings([]byte(c.settings)); got != c.want {
+			t.Errorf("%s：得到 %q，应为 %q", c.name, got, c.want)
+		}
 	}
 }

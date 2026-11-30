@@ -89,6 +89,8 @@ while IFS= read -r line; do
     printf '%s\n' "$line" >> "` + setLog + `"
     if [[ "$line" == *'"value":"gemini-pro-orchestrator-neon"'* ]]; then
       printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[{"id":"model","currentValue":"gemini-pro-orchestrator-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"}]}]}}\n' "$id"
+    elif [[ "$line" == *'"configId":"mode"'* ]]; then
+      printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
     elif [[ "$line" == *'"configId":"thought_level"'* ]]; then
       lv=$(printf '%s' "$line" | sed -n 's/.*"value":"\([^"]*\)".*/\1/p')
       printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[{"id":"model","currentValue":"gemini-4-neon","options":[{"value":"gemini-4-neon","name":"Gemini 4 Neon"},{"value":"gemini-pro-orchestrator-neon","name":"Orchestrator (Neon)"}]},{"id":"thought_level","currentValue":"%s","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"},{"value":"xhigh","name":"Extra"}]}]}}\n' "$id" "$lv"
