@@ -178,8 +178,6 @@ func (b *bridge) onTextOrThoughtChunk(raw json.RawMessage, kind string) {
 	if json.Unmarshal(raw, &u) != nil || u.Content.Text == "" {
 		return
 	}
-	b.streamM.Lock()
-	defer b.streamM.Unlock()
 	ts := b.curStream
 	if ts == nil {
 		return
@@ -220,16 +218,12 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 		return
 	}
 	if subagentID, _ := splitSubagentToolCallID(u.ToolCallID); subagentID != "" {
-		b.streamM.Lock()
 		toolName, shouldBump := b.onSubagentToolUpdate(subagentID, u)
-		b.streamM.Unlock()
 		if shouldBump {
 			b.bumpAsyncProgressFromTool(subagentID, toolName, u)
 		}
 		return
 	}
-	b.streamM.Lock()
-	defer b.streamM.Unlock()
 	ts := b.curStream
 	if ts == nil {
 		return
@@ -280,7 +274,6 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 }
 
 func (b *bridge) emitBackgroundTasksChanged() {
-	b.mu.Lock()
 	list := make([]map[string]any, 0, len(b.activeTasks))
 	for _, t := range b.activeTasks {
 		item := map[string]any{
@@ -295,7 +288,6 @@ func (b *bridge) emitBackgroundTasksChanged() {
 		}
 		list = append(list, item)
 	}
-	b.mu.Unlock()
 	b.emit(map[string]any{
 		"type":    "system",
 		"subtype": "background_tasks_changed",
@@ -305,7 +297,6 @@ func (b *bridge) emitBackgroundTasksChanged() {
 
 func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 	tr.subagentStarted = true
-	b.mu.Lock()
 	if b.activeTasks == nil {
 		b.activeTasks = map[string]*bgTask{}
 	}
@@ -315,7 +306,6 @@ func (b *bridge) emitSubagentStarted(callID string, tr *trackedTool) {
 		description: tr.subagentDesc,
 		agentType:   tr.subagentType,
 	}
-	b.mu.Unlock()
 	b.emitBackgroundTasksChanged()
 	ev := map[string]any{
 		"type":        "system",
@@ -475,7 +465,6 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 	if json.Unmarshal(raw, &u) != nil {
 		return
 	}
-	b.mu.Lock()
 	if u.Size > 0 {
 		b.windowSize = u.Size
 	}
@@ -483,7 +472,6 @@ func (b *bridge) onUsageUpdate(raw json.RawMessage) {
 		b.contextTokens = u.Used
 	}
 	used := b.contextTokens
-	b.mu.Unlock()
 
 	if used > 0 {
 		b.emitStreamEvent(map[string]any{
@@ -502,10 +490,8 @@ func (b *bridge) onSessionInfoUpdate(raw json.RawMessage) {
 	if title == "" {
 		return
 	}
-	b.mu.Lock()
 	sid := b.sessionID
 	b.title = title
-	b.mu.Unlock()
 	if sid != "" {
 		agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Title: title})
 	}
@@ -531,9 +517,7 @@ func (b *bridge) onCommandsUpdate(raw json.RawMessage) {
 		cmds = append(cmds, item)
 	}
 	data, _ := json.Marshal(cmds)
-	b.mu.Lock()
 	b.commands = data
-	b.mu.Unlock()
 	select {
 	case b.commandsReady <- struct{}{}:
 	default:
@@ -550,12 +534,9 @@ func (b *bridge) ensureStreamMsg(ts *turnStream) {
 		return
 	}
 	ts.startedMsg = true
-	b.mu.Lock()
-	model := b.currentModel
-	b.mu.Unlock()
 	b.emitStreamEvent(map[string]any{
 		"type":    "message_start",
-		"message": map[string]any{"id": ts.msgID, "model": model},
+		"message": map[string]any{"id": ts.msgID, "model": b.currentModel},
 	})
 }
 
@@ -590,14 +571,11 @@ func (b *bridge) emitAssistantBlocks(msgID string, blocks []any) {
 }
 
 func (b *bridge) emitAssistantBlocksFor(parentToolUseID, msgID string, blocks []any) {
-	b.mu.Lock()
-	model := b.currentModel
-	b.mu.Unlock()
 	ev := map[string]any{
 		"type": "assistant",
 		"message": map[string]any{
 			"id":      msgID,
-			"model":   model,
+			"model":   b.currentModel,
 			"content": blocks,
 		},
 	}
@@ -731,10 +709,7 @@ func (b *bridge) fillSubagentFromTranscript(tr *trackedTool, u acpToolUpdate) {
 	if tr.subagentID != "" && !missingText {
 		return
 	}
-	b.mu.Lock()
-	sid := b.sessionID
-	b.mu.Unlock()
-	childID, output := agystore.FindSubagentByCall(b.agyDir, sid, tr.subagentRole, tr.subagentType, tr.subagentPrompt)
+	childID, output := agystore.FindSubagentByCall(b.agyDir, b.sessionID, tr.subagentRole, tr.subagentType, tr.subagentPrompt)
 	if childID == "" || tr.subagentID != "" && tr.subagentID != childID {
 		return
 	}

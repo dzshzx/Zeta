@@ -56,13 +56,11 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	toolName := inferToolName(p.ToolCall)
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
-	b.mu.Lock()
 	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）照常交给用户
 	allowAll := b.allowAll || b.allowAllLocked
 	denied := isToolDenied(toolName, b.deniedTools)
 	b.promptSeq++
 	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
-	b.mu.Unlock()
 
 	if denied {
 		if rejID := pickPermOption(p.Options, "reject_once", "reject_always"); rejID != "" {
@@ -121,10 +119,8 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 		_ = b.acp.replyError(rpcID, -32602, "Invalid params")
 		return
 	}
-	b.mu.Lock()
 	b.promptSeq++
 	reqID := "agy-elicit-" + strconv.Itoa(b.promptSeq)
-	b.mu.Unlock()
 
 	reqBody := map[string]any{
 		"subtype":         "elicitation",
@@ -142,20 +138,16 @@ func (b *bridge) onElicitationRequest(rpcID json.RawMessage, rawParams json.RawM
 func (b *bridge) registerPrompt(reqID, kind string, rpcID json.RawMessage, opts []acpPermOpt, reqBody map[string]any) {
 	wireMap := map[string]any{"type": "control_request", "request_id": reqID, "request": reqBody}
 	wireBytes, _ := json.Marshal(wireMap)
-	b.mu.Lock()
 	b.prompts = append(b.prompts, &pendingPrompt{reqID: reqID, rpcID: rpcID, kind: kind, options: opts, wireLine: wireBytes})
-	b.mu.Unlock()
 	b.emitRaw(wireBytes)
 }
 
 func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
-	b.mu.Lock()
 	var pp *pendingPrompt
 	if idx := slices.IndexFunc(b.prompts, func(p *pendingPrompt) bool { return p.reqID == reqID }); idx >= 0 {
 		pp = b.prompts[idx]
 		b.prompts = slices.Delete(b.prompts, idx, idx+1)
 	}
-	b.mu.Unlock()
 	if pp == nil {
 		return
 	}
@@ -190,10 +182,6 @@ func (b *bridge) handlePromptResponse(reqID string, resp json.RawMessage) {
 
 func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.RawMessage, updatedInput json.RawMessage) {
 	setMode, hasAllowAlways := parseUpdatedPermissions(updatedPerms)
-	if setMode != "" {
-		b.applyPermissionMode(setMode)
-		b.emitModeStatus()
-	}
 	optID := matchAnswerOption(pp.options, updatedInput)
 	if optID == "" {
 		if hasAllowAlways {
@@ -208,6 +196,16 @@ func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.Raw
 	reply := map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": optID}}
 	if len(updatedInput) > 0 && string(updatedInput) != "null" {
 		reply["_meta"] = map[string]any{"updatedInput": updatedInput}
+	}
+	if setMode != "" {
+		b.postConfigRPC(func() {
+			b.applyPermissionModeRPC(setMode)
+			b.runOnLoop(func() {
+				b.emitModeStatus()
+				_ = b.acp.reply(pp.rpcID, reply)
+			})
+		})
+		return
 	}
 	_ = b.acp.reply(pp.rpcID, reply)
 }
@@ -301,10 +299,8 @@ func isToolDenied(toolName string, denied []string) bool {
 }
 
 func (b *bridge) cancelPendingPrompts() {
-	b.mu.Lock()
 	prompts := b.prompts
 	b.prompts = nil
-	b.mu.Unlock()
 
 	for _, pp := range prompts {
 		if pp.kind == "elicitation" {
@@ -317,8 +313,6 @@ func (b *bridge) cancelPendingPrompts() {
 }
 
 func (b *bridge) pendingPermissionSnapshot() []json.RawMessage {
-	b.mu.Lock()
-	defer b.mu.Unlock()
 	out := []json.RawMessage{}
 	for _, pp := range b.prompts {
 		out = append(out, pp.wireLine)
