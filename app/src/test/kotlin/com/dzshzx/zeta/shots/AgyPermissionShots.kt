@@ -35,7 +35,6 @@ class AgyPermissionShots : ShotTest() {
     ): ConversationHub {
         val hub = Fixtures.readyHub(app)
         hub.showChat(TITLE, chat)
-        hub.current.setHarness(Harnesses.AGY)
         hub.current.core {
             it.copy(
                 harness = Harnesses.AGY,

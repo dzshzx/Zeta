@@ -21,16 +21,6 @@ data class ClaudeUpdate(
 /** `system.cpu` 的结果：主机整机的 CPU 忙碌百分比（读不了时为 null）和逻辑核数。 */
 @Immutable data class HostCpu(val percent: Int?, val cores: Int)
 
-/** 对话级启动选择（引擎、模型、思考强度、权限模式与追加提示）。 */
-@Immutable
-data class ConvChoices(
-    val harness: String? = null,
-    val model: String? = null,
-    val effort: String? = null,
-    val mode: String? = null,
-    val hint: String? = null,
-)
-
 /** 一个对话此刻的只读快照。 */
 @Immutable
 data class ConvView(

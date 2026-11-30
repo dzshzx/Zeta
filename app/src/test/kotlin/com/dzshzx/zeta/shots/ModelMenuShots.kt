@@ -164,7 +164,6 @@ class ModelMenuShots : ShotTest() {
     @Test
     fun agyOrchestratorMenu() {
         val hub = Fixtures.readyHub(app)
-        hub.current.setHarness(Harnesses.AGY)
         hub.current.core {
             it.copy(
                 harness = Harnesses.AGY,
