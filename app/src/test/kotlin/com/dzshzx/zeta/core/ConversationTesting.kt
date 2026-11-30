@@ -1,6 +1,10 @@
 package com.dzshzx.zeta.core
 
 import android.os.Looper
+import com.dzshzx.zeta.core.claude.AgySettings
+import com.dzshzx.zeta.core.claude.AgySettingsPatch
+import com.dzshzx.zeta.core.claude.parseAgySettings
+import com.dzshzx.zeta.core.claude.toJsonObject
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
@@ -592,6 +596,25 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     ) = Unit
 
     override fun setDefaultHarness(backend: String, harness: String) = Unit
+
+    override fun readAgySettings(backend: String): AgySettings {
+        val params = buildJsonObject { put("backend", backend) }
+        val obj =
+            dispatch("claudecfg.agy.read", params) as? JsonObject
+                ?: throw ServeError("claudecfg.agy.read 返回无效")
+        return parseAgySettings(obj)
+    }
+
+    override fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings {
+        val params = buildJsonObject {
+            put("backend", backend)
+            put("patch", patch.toJsonObject())
+        }
+        val obj =
+            dispatch("claudecfg.agy.update", params) as? JsonObject
+                ?: throw ServeError("claudecfg.agy.update 返回无效")
+        return parseAgySettings(obj)
+    }
 
     override fun close() = Unit
 }

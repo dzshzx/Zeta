@@ -26,7 +26,7 @@ func TestRegisteredMethodsIncludesCoreProtocol(t *testing.T) {
 		"probe", "add", "remove", "open", "new", "close",
 		"key", "key.load", "key.import", "key.delete", "device.setkey",
 		"composer.draft", "composer.complete", "composer.send",
-		"core", "claudecfg.models",
+		"core", "claudecfg.models", "claudecfg.agy.read", "claudecfg.agy.update",
 	} {
 		if !slices.Contains(methods, mustHave) {
 			t.Fatalf("RegisteredMethods() missing %q", mustHave)

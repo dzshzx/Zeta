@@ -79,6 +79,32 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	if cleared.SandboxProxy.HasPassword {
 		t.Fatal("expected HasPassword=false after ClearPassword")
 	}
+
+	// 可信工作区更新后返回值必须立刻反映新列表；未传时保留原列表；传空切片时清空。
+	ws := []string{"/w/a", " /w/b ", "/w/a"}
+	withWS, err := s.UpdateAgySettings(AgySettingsPatch{TrustedWorkspaces: &ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(withWS.TrustedWorkspaces, []string{"/w/a", "/w/b"}) {
+		t.Fatalf("expected updated TrustedWorkspaces returned immediately, got %+v", withWS.TrustedWorkspaces)
+	}
+	g1 := true
+	keptWS, err := s.UpdateAgySettings(AgySettingsPatch{UseG1Credits: &g1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !keptWS.UseG1Credits || !slices.Equal(keptWS.TrustedWorkspaces, []string{"/w/a", "/w/b"}) {
+		t.Fatalf("expected TrustedWorkspaces preserved when nil, got %+v", keptWS)
+	}
+	emptyWS := []string{}
+	clearedWS, err := s.UpdateAgySettings(AgySettingsPatch{TrustedWorkspaces: &emptyWS})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(clearedWS.TrustedWorkspaces) != 0 {
+		t.Fatalf("expected TrustedWorkspaces cleared on empty slice, got %+v", clearedWS.TrustedWorkspaces)
+	}
 }
 
 func TestAgyPluginsRunnerMock(t *testing.T) {

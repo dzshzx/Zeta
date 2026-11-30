@@ -50,11 +50,23 @@ struct AgySettingsView: View {
     @ViewBuilder
     private func policySection(_ cur: AgySettings) -> some View {
         Section("权限与沙箱") {
-            Toggle("终端沙箱", isOn: binding(cur.enableTerminalSandbox, key: "enableTerminalSandbox"))
-            Toggle("允许访问工作区外文件", isOn: binding(cur.allowNonWorkspaceAccess, key: "allowNonWorkspaceAccess"))
-            policyPicker("产物审查策略", Self.reviewPols, binding(cur.artifactReviewPolicy, key: "artifactReviewPolicy"))
-            Toggle("使用 Google One AI Credits", isOn: binding(cur.useG1Credits, key: "useG1Credits"))
-            policyPicker("排队消息处理", Self.queuePols, binding(cur.queuedMessages, key: "queuedMessages"))
+            Toggle(
+                "终端沙箱",
+                isOn: binding(cur.enableTerminalSandbox) { AgySettingsPatch(enableTerminalSandbox: $0) })
+            Toggle(
+                "允许访问工作区外文件",
+                isOn: binding(cur.allowNonWorkspaceAccess) { AgySettingsPatch(allowNonWorkspaceAccess: $0) })
+            policyPicker(
+                "产物审查策略",
+                Self.reviewPols,
+                binding(cur.artifactReviewPolicy) { AgySettingsPatch(artifactReviewPolicy: $0) })
+            Toggle(
+                "使用 Google One AI Credits",
+                isOn: binding(cur.useG1Credits) { AgySettingsPatch(useG1Credits: $0) })
+            policyPicker(
+                "排队消息处理",
+                Self.queuePols,
+                binding(cur.queuedMessages) { AgySettingsPatch(queuedMessages: $0) })
         }
         .disabled(working)
     }
@@ -65,8 +77,7 @@ struct AgySettingsView: View {
         let raw: String
         let resolvedModel: String
         let resolvedEffort: String
-        let modelKey: String
-        let effortKey: String
+        let makePatch: (String, String?) -> AgyOrchestratorPatch
     }
 
     @ViewBuilder
@@ -78,16 +89,14 @@ struct AgySettingsView: View {
                 raw: orch.planner,
                 resolvedModel: orch.plannerModel ?? "",
                 resolvedEffort: orch.plannerEffort ?? "",
-                modelKey: "plannerModel",
-                effortKey: "plannerEffort"))
+                makePatch: { AgyOrchestratorPatch.planner(model: $0, effort: $1) }))
             orchestratorRolePickers(OrchestratorRole(
                 modelTitle: String(localized: "执行模型"),
                 effortTitle: String(localized: "执行思考强度"),
                 raw: orch.executor,
                 resolvedModel: orch.executorModel ?? "",
                 resolvedEffort: orch.executorEffort ?? "",
-                modelKey: "executorModel",
-                effortKey: "executorEffort"))
+                makePatch: { AgyOrchestratorPatch.executor(model: $0, effort: $1) }))
         } header: {
             Text("双模型编排（Orchestrator）")
         } footer: {
@@ -105,7 +114,7 @@ struct AgySettingsView: View {
             get: { effective },
             set: { next in
                 guard next != effective else { return }
-                patch(["orchestrator": [role.modelKey: next]])
+                patch(AgySettingsPatch(orchestrator: role.makePatch(next, nil)))
             })
         Picker(role.modelTitle, selection: modelBinding) {
             Text("跟随默认").tag("")
@@ -128,7 +137,7 @@ struct AgySettingsView: View {
                 get: { role.resolvedEffort },
                 set: { next in
                     guard next != role.resolvedEffort, !next.isEmpty else { return }
-                    patch(["orchestrator": [role.modelKey: matched.value, role.effortKey: next]])
+                    patch(AgySettingsPatch(orchestrator: role.makePatch(matched.value, next)))
                 })
             Picker(role.effortTitle, selection: effortBinding) {
                 ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
@@ -156,7 +165,7 @@ struct AgySettingsView: View {
             SecureField(cur.sandboxProxy.hasPassword ? "已设置密码（留空保持不变）" : "可选密码", text: $proxyPass)
             if cur.sandboxProxy.hasPassword {
                 Button("清除已保存的代理密码", role: .destructive) {
-                    patch(["sandboxProxy": ["clearPassword": true]])
+                    patch(AgySettingsPatch(sandboxProxy: AgySandboxProxyPatch(clearPassword: true)))
                 }
             }
         }
@@ -185,13 +194,15 @@ struct AgySettingsView: View {
         }
     }
 
-    private func binding<T: Sendable>(_ current: T, key: String) -> Binding<T> {
-        Binding(get: { current }, set: { patch([key: $0]) })
+    private func binding<T: Sendable>(
+        _ current: T, _ makePatch: @escaping (T) -> AgySettingsPatch
+    ) -> Binding<T> {
+        Binding(get: { current }, set: { patch(makePatch($0)) })
     }
 
     private func load() async {
         do {
-            apply(try await store.calls.get("config.agy.settings.read", as: AgySettings.self))
+            apply(try await store.calls.agySettings())
         } catch {
             failure = ConfigFailure(String(localized: "读取 Antigravity 设置失败"), error)
         }
@@ -211,29 +222,25 @@ struct AgySettingsView: View {
     }
 
     private func saveFields() {
-        var proxy: [String: any Sendable] = [
-            "http": proxyHTTP, "https": proxyHTTPS, "noProxy": proxyNo, "username": proxyUser
-        ]
-        if !proxyPass.isEmpty { proxy["password"] = proxyPass }
-        patch([
-            "sandboxProxy": proxy,
-            "trustedWorkspaces": workspaces.nonEmptyLines,
-            "customModelsConfig": customModels,
-            "gcp": ["project": gcpProject, "location": gcpLocation]
-        ])
+        patch(AgySettingsPatch(
+            sandboxProxy: AgySandboxProxyPatch(
+                http: proxyHTTP,
+                https: proxyHTTPS,
+                noProxy: proxyNo,
+                username: proxyUser,
+                password: proxyPass.isEmpty ? nil : proxyPass),
+            trustedWorkspaces: workspaces.nonEmptyLines,
+            customModelsConfig: customModels,
+            gcp: AgyGCP(project: gcpProject, location: gcpLocation)))
     }
 
-    private func patch(_ fields: [String: any Sendable]) {
+    private func patch(_ body: AgySettingsPatch) {
         guard !working else { return }
         working = true
         Task {
             defer { working = false }
             do {
-                let updated = try await store.calls.get(
-                    "config.agy.settings.update",
-                    ["patch": fields],
-                    as: AgySettings.self)
-                apply(updated)
+                apply(try await store.calls.updateAgySettings(body))
             } catch {
                 failure = ConfigFailure(String(localized: "保存失败"), error)
             }

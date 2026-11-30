@@ -2,8 +2,8 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
+import com.dzshzx.zeta.core.claude.parseAgySettings
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
 import com.dzshzx.zeta.core.schedule.ScheduleRecords
@@ -437,24 +437,26 @@ class AgySupportTest {
         )
 
         // parseAgySettings 解析结构化 plannerModel/plannerEffort/executorModel/executorEffort
-        val agyCfg = AgyConfigCore { _, _, _ ->
-            Json.parseToJsonElement(
-                """
-                {
-                  "orchestrator": {
-                    "planner": "Gemini 4 Neon (Medium)",
-                    "executor": "Gemini 4 Neon (Low)",
-                    "plannerModel": "gemini-4-neon",
-                    "plannerEffort": "medium",
-                    "executorModel": "gemini-4-neon",
-                    "executorEffort": "low"
-                  }
-                }
-                """
-                    .trimIndent(),
-            )
-        }
-        val parsed = agyCfg.agySettings().orchestrator
+        val parsed =
+            parseAgySettings(
+                    Json.parseToJsonElement(
+                            """
+                            {
+                              "orchestrator": {
+                                "planner": "Gemini 4 Neon (Medium)",
+                                "executor": "Gemini 4 Neon (Low)",
+                                "plannerModel": "gemini-4-neon",
+                                "plannerEffort": "medium",
+                                "executorModel": "gemini-4-neon",
+                                "executorEffort": "low"
+                              }
+                            }
+                            """
+                                .trimIndent(),
+                        )
+                        .jsonObject,
+                )
+                .orchestrator
         assertEquals("Gemini 4 Neon (Medium)", parsed.planner)
         assertEquals("gemini-4-neon", parsed.plannerModel)
         assertEquals("medium", parsed.plannerEffort)
