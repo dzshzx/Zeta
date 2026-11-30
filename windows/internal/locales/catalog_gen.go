@@ -5873,6 +5873,20 @@ func (msgs Messages) ChatOpening() string {
 	return Catalog.Format(msgs.locale, "chatOpening", nil)
 }
 
+// ChatLoadingHistory says "正在载入对话记录"
+// in the language the app shows.
+//
+// 对话已经打开、设备还在读会话记录或记录还没传过来时窗格中间的字。
+func ChatLoadingHistory() string { return In(i18n.Locale()).ChatLoadingHistory() }
+
+// ChatLoadingHistory says "正在载入对话记录"
+// in the language of msgs.
+//
+// 对话已经打开、设备还在读会话记录或记录还没传过来时窗格中间的字。
+func (msgs Messages) ChatLoadingHistory() string {
+	return Catalog.Format(msgs.locale, "chatLoadingHistory", nil)
+}
+
 // ChatScrollToBottom says "回到底部"
 // in the language the app shows.
 //

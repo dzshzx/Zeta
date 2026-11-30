@@ -405,6 +405,7 @@
   "chatDisconnectedNote": "Zeta isn't connected to this device. Conversations on it keep running there. Connect to pick up where you left off.",
   "chatConnect": "Connect",
   "chatOpening": "Opening",
+  "chatLoadingHistory": "Loading conversation history",
   "chatScrollToBottom": "Scroll to bottom",
   "chatChangeCwd": "Change working directory",
   "chatCwdTitle": "Working directory",
