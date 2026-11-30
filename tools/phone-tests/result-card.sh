@@ -29,7 +29,7 @@ card_frame() {
 }
 
 send_turn() {
-  send "$1" 1
+  send "$1"
   sleep 2
   vd shot sent.png
   background

@@ -80,13 +80,43 @@ claude_default_mode() {
   echo "${m:-default}"
 }
 
-# send <文字> [打完字后等几秒，默认 0.5]：在聊天页的输入框里输入并发送（vd text 只能输 ASCII）
+# send <文字>：在聊天页的输入框里输入并发送（vd text 只能输 ASCII，%s 输成空格）。冷启动后头几秒的点按和输入会整个丢掉，
+# 所以不靠固定的停顿：等有控件的文字和要发的完全一样才点发送；输入框里有东西可发时右下角的键是「发送」，
+# 发出去、输入框清空后换成「停止」或「按住说话」，等它不再是「发送」才算发出。等不到就重来，三轮都不成就截图退出。
+# 发送键隔 10 秒还在才重点：点早了可能落在发出后换上的「停止」上。
 send() {
-  vd tap $INPUT_X $INPUT_Y
-  sleep 1
-  vd text "$1"
-  sleep "${2:-0.5}"
-  vd tap $SEND_X $SEND_Y
+  local want=${1//%s/ } i
+  for ((i = 1; ; i++)); do
+    vd tap $INPUT_X $INPUT_Y >/dev/null
+    vd text "$1"
+    composer_shows "$want" 5 && break
+    ((i < 3)) || { echo "输入框里等不到「$want」"; vd shot send-typed.png >/dev/null; exit 1; }
+  done
+  for ((i = 1; ; i++)); do
+    vd tap $SEND_X $SEND_Y >/dev/null
+    send_key_gone 10 && return 0
+    ((i < 3)) || { echo "点了 3 次发送键，输入框还没清空"; vd shot send-stuck.png >/dev/null; exit 1; }
+  done
+}
+
+# composer_shows <文字> <最多等几秒>：等测试屏上有控件的文字正好是它（输入框里打好的字）
+composer_shows() {
+  local i
+  for ((i = 0; i < $2 * 2; i++)); do
+    vd nodes | awk -F'\t' -v w="$1" '$3 == w { found = 1 } END { exit !found }' && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# send_key_gone <最多等几秒>：等右下角的「发送」键消失
+send_key_gone() {
+  local i
+  for ((i = 0; i < $1 * 2; i++)); do
+    [[ -z $(vd nodes '^发送$') ]] && return 0
+    sleep 0.5
+  done
+  return 1
 }
 
 # mark <名字>：放下剧本里 {"wait":"<名字>"} 等的标记，假 Claude 接着往下走。剧本在要和脚本对上的地方等标记，不用固定的停顿：
