@@ -50,7 +50,11 @@ class HelperDeleteTest {
     private fun helper(vararg args: String): Pair<Int, String> {
         val process =
             ProcessBuilder(listOf(TestHelper.path) + args)
-                .apply { environment()["HOME"] = home.path }
+                .apply {
+                    environment()["HOME"] = home.path
+                    // 测试跑在 Zeta 测试版托管的会话里时会继承来 ZETA_NAME=zeta-dev，归档就写到 ~/.config/zeta-dev 去了
+                    environment().remove("ZETA_NAME")
+                }
                 .start()
         process.outputStream.close()
         val out = process.inputStream.bufferedReader().readText()
