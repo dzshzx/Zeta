@@ -6164,5 +6164,273 @@
   "composerAgyAllowAllLocked": "设置里已是全部放行",
   "@composerAgyAllowAllLocked": {
     "description": "设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。"
+  },
+  "swarmOpen": "查看协同工作板",
+  "@swarmOpen": {
+    "description": "聊天页任务条直接打开协同工作板看板时的读屏名字。"
+  },
+  "swarmStripWorking": "协同工作板 · {count} 工作中",
+  "@swarmStripWorking": {
+    "description": "聊天页任务条在有协同工作板成员正在工作时的首行文案。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "swarmStripActive": "协同工作板 · {count} 位活跃成员",
+  "@swarmStripActive": {
+    "description": "聊天页任务条在协同工作板有活跃成员但当前无人工作中时的首行文案。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "swarmStripMembers": "协同工作板 · {count} 位成员",
+  "@swarmStripMembers": {
+    "description": "聊天页任务条在协同工作板成员均已终止时的首行文案。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "swarmCountWorking": "{count} 工作中",
+  "@swarmCountWorking": {
+    "description": "协同工作板顶栏或入口行里的工作中成员计数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmCountWaiting": "{count} 等待",
+  "@swarmCountWaiting": {
+    "description": "协同工作板顶栏或入口行里的等待中成员计数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "swarmCountEnded": "{count} 已终止",
+  "@swarmCountEnded": {
+    "description": "协同工作板顶栏或入口行里的已终止成员计数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmAlertCount": "{count} 条告警",
+  "@swarmAlertCount": {
+    "description": "协同工作板入口行或摘要里的告警条数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmLastPost": "最新发帖 {time}",
+  "@swarmLastPost": {
+    "description": "协同工作板顶栏显示的最新一条消息发帖时间。",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "21:53"
+      }
+    }
+  },
+  "swarmTabOverview": "总览与成员 ({count})",
+  "@swarmTabOverview": {
+    "description": "协同工作板看板的第一个页签：总览与成员，括号内为成员数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "swarmTabMessages": "消息板 ({count})",
+  "@swarmTabMessages": {
+    "description": "协同工作板看板的第二个页签：消息板，括号内为帖子总数。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "swarmEscBack": "Esc 返回",
+  "@swarmEscBack": {
+    "description": "协同工作板页签栏右侧的键盘返回提示。"
+  },
+  "swarmWatchFailed": "无法订阅协同工作板：{error}",
+  "@swarmWatchFailed": {
+    "description": "打开协同工作板看板时订阅失败的提示。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
+  "swarmPlanTitle": "目标与任务进度",
+  "@swarmPlanTitle": {
+    "description": "协同工作板总览页中计划卡片的分组标题。"
+  },
+  "swarmMembersTitle": "成员名册",
+  "@swarmMembersTitle": {
+    "description": "协同工作板总览页中成员列表卡片的分组标题。"
+  },
+  "swarmMembersFooter": "点击成员可查看它的完整对话与工具步骤记录。",
+  "@swarmMembersFooter": {
+    "description": "协同工作板成员名册卡片底部的提示说明。"
+  },
+  "swarmMembersEmpty": "暂无成员",
+  "@swarmMembersEmpty": {
+    "description": "协同工作板尚无成员时的空状态说明。"
+  },
+  "swarmMemberStats": "{steps} 步 · {posts} 帖 · {unread} 未读",
+  "@swarmMemberStats": {
+    "description": "协同工作板成员行中的统计信息：步数、发帖数、未读数。",
+    "placeholders": {
+      "steps": {
+        "type": "int",
+        "example": "8"
+      },
+      "posts": {
+        "type": "int",
+        "example": "1"
+      },
+      "unread": {
+        "type": "int",
+        "example": "0"
+      }
+    }
+  },
+  "swarmEndedMembers": "已终止成员 ({count})",
+  "@swarmEndedMembers": {
+    "description": "协同工作板成员名册底部折叠已终止成员的行标题。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmExpand": "展开",
+  "@swarmExpand": {
+    "description": "协同工作板展开已终止成员的标签。"
+  },
+  "swarmCollapse": "收起",
+  "@swarmCollapse": {
+    "description": "协同工作板收起已终止成员的标签。"
+  },
+  "swarmFailureError": "出错",
+  "@swarmFailureError": {
+    "description": "成员状态旁标注最后一步执行出错的短标签。"
+  },
+  "swarmFailureQuota": "额度耗尽",
+  "@swarmFailureQuota": {
+    "description": "成员状态旁标注额度耗尽的短标签。"
+  },
+  "swarmStatusFailure": "{status} · {failure}",
+  "@swarmStatusFailure": {
+    "description": "成员行右侧同时展示状态和异常标签。",
+    "placeholders": {
+      "status": {
+        "type": "String",
+        "example": "等待"
+      },
+      "failure": {
+        "type": "String",
+        "example": "出错"
+      }
+    }
+  },
+  "swarmFilterAll": "全部",
+  "@swarmFilterAll": {
+    "description": "消息板按成员筛选芯片的第一项：显示全部成员的帖子。"
+  },
+  "swarmChannelAll": "全部频道",
+  "@swarmChannelAll": {
+    "description": "消息板按频道筛选芯片的第一项：显示全部频道。"
+  },
+  "swarmFollowLatest": "跟随最新",
+  "@swarmFollowLatest": {
+    "description": "消息板右上角自动滚到最新消息的开关标签。"
+  },
+  "swarmBackToLatest": "回到最新",
+  "@swarmBackToLatest": {
+    "description": "消息板上滚离开底部后浮出的回到底部按钮文案。"
+  },
+  "swarmLoadEarlier": "加载更早消息（已省略 {count} 条）",
+  "@swarmLoadEarlier": {
+    "description": "消息板顶部存在省略帖子时的加载更早按钮。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "swarmLoadingEarlier": "正在加载更早消息…",
+  "@swarmLoadingEarlier": {
+    "description": "消息板正在拉取更早帖子时的按钮状态。"
+  },
+  "swarmLoadEarlierFailed": "加载更早消息失败：{error}",
+  "@swarmLoadEarlierFailed": {
+    "description": "消息板拉取更早帖子失败时的提示。",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
+  "swarmKindBrief": "交办",
+  "@swarmKindBrief": {
+    "description": "消息板中 kind 为 brief 的交办帖子标签。"
+  },
+  "swarmMessagesEmpty": "暂无消息",
+  "@swarmMessagesEmpty": {
+    "description": "消息板没有任何帖子时的空状态。"
+  },
+  "swarmMessagesFilteredEmpty": "当前筛选条件下没有消息",
+  "@swarmMessagesFilteredEmpty": {
+    "description": "消息板在筛选后没有匹配帖子时的空状态。"
+  },
+  "swarmJumpToSeq": "跳转到 #{seq}",
+  "@swarmJumpToSeq": {
+    "description": "帖子正文中可点击 #序号 引用的提示与读屏名字。",
+    "placeholders": {
+      "seq": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmSeqNotFound": "未找到 #{seq}",
+  "@swarmSeqNotFound": {
+    "description": "点击 #序号 定位但未能找到该帖子时的提示。",
+    "placeholders": {
+      "seq": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "swarmMessagesListLabel": "共享消息板",
+  "@swarmMessagesListLabel": {
+    "description": "消息板滚动列表的读屏名字。"
   }
 }

@@ -17,10 +17,11 @@ import (
 // 列表里点子代理直接是子代理页，任务详情页给后台命令和监视器用。
 // 它们盖住聊天窗格，返回键一层层退回去；跟着窗格走，换了对话就都关掉。
 
-// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，两样都没有时是任务列表。
+// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，三样都没有时是任务列表。
 type subpage struct {
 	task  *taskView
 	agent *subagentView
+	swarm *swarmView
 }
 
 // taskView 是任务详情页：id 是任务；watching：看着它的输出（后台命令、监视器才有），failed 是没看上的原因。
@@ -55,13 +56,15 @@ func (a *Page) openTask(p *chatPane, t tasks.Task) {
 	}
 }
 
-// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出；别的页没有。
+// watching 是这一页看着的东西：子代理页看着子代理，后台命令、监视器的详情页看着输出，看板页看着协同工作板；别的页没有。
 func (s subpage) watching() (chat.Target, bool) {
 	switch {
 	case s.agent != nil:
 		return chat.SubagentTarget(s.agent.toolUseID), true
 	case s.task != nil && s.task.watching:
 		return chat.OutputTarget(s.task.id), true
+	case s.swarm != nil:
+		return chat.SwarmTarget(), true
 	}
 	return chat.Target{}, false
 }
@@ -107,6 +110,8 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 			a.subagentPage(c, p, top.agent)
 		case top.task != nil:
 			a.taskPage(c, p, top.task)
+		case top.swarm != nil:
+			a.swarmPage(c, p, top.swarm)
 		default:
 			a.taskListPage(c, p)
 		}
@@ -115,33 +120,49 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 	return true
 }
 
-// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑或活跃 Swarm 成员时出现，
-// 第一行说几个在运行，第二行是最新的那个在做什么；点进去看这个对话的后台任务。
+// taskStrip 是输入栏上方的后台任务条（同手机版 BackgroundTaskStrip）：这个对话有后台任务在跑或有协同工作板时出现，
+// 第一行说几个在运行，第二行是最新的那个在做什么；只有协同工作板时直接点进看板，否则进这个对话的后台任务列表。
 func (a *Page) taskStrip(c *ui.Context, p *chatPane) {
-	headline, detail, ok := taskStripSummary(p.state)
+	info, ok := taskStripSummary(p.state)
 	if !ok {
 		return
 	}
 	k := widget.Of(c)
+	dotColor := k.Primary
+	if info.alert {
+		dotColor = k.Warning
+	}
 	panel(c, func() {
-		b := ui.ButtonBase(c).Label(locales.TasksView()).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
+		b := ui.ButtonBase(c).Label(info.label).FillWidth().MinHeight(44).Padding(4, 8, 4, 14).Gap(8).AlignItems(ui.Center).
 			Cursor(ui.CursorPointer)
 		b.Children(func() {
 			ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 				ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Box(c).Size(6, 6).Radius(3).Background(k.Primary)
-					ui.Text(c, headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
+					ui.Box(c).Size(6, 6).Radius(3).Background(dotColor)
+					ui.Text(c, info.headline).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
 						TextColor(k.PrimaryText)
 				})
-				ui.Text(c, detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
+				ui.Text(c, info.detail).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().Ellipsis("…")
 			})
 			ui.Icon(c, widget.IconForward).Size(18, 18).TextColor(k.Tertiary).Shrink(0)
 		})
-		b.OnClick(p.openTasks)
+		if info.directSwarm {
+			b.OnClick(func() { a.openSwarm(p) })
+		} else {
+			b.OnClick(p.openTasks)
+		}
 	})
 }
 
-func taskStripSummary(s chat.State) (headline, detail string, ok bool) {
+type taskStripInfo struct {
+	headline    string
+	detail      string
+	label       string
+	directSwarm bool
+	alert       bool
+}
+
+func taskStripSummary(s chat.State) (taskStripInfo, bool) {
 	if running := s.RunningTasks(); running > 0 {
 		var latest tasks.Task // 核心给的顺序：在跑的在前，新的在前
 		for _, t := range s.Tasks {
@@ -150,40 +171,54 @@ func taskStripSummary(s chat.State) (headline, detail string, ok bool) {
 				break
 			}
 		}
-		title := taskTitle(latest)
-		if p := strings.TrimSpace(latest.Progress); p != "" && p != title {
-			title += " · " + p
+		detail := taskTitle(latest)
+		if p := strings.TrimSpace(latest.Progress); p != "" && p != detail {
+			detail += " · " + p
 		}
-		return locales.TasksRunningStrip(running), title, true
-	}
-	if s.Swarm == nil {
-		return "", "", false
-	}
-	for _, m := range s.Swarm.Members {
-		if m.Status != "killed" && m.Status != "stopped" {
-			detail = s.Swarm.Title
-			if detail == "" {
-				detail = m.Name
+		totalRunning := running + swarmWorkingCount(s.Swarm)
+		if hasSwarmEntry(s.Swarm) {
+			if st := swarmStateTitle(s.Swarm); st != "" {
+				detail += " · " + st
 			}
-			return locales.TasksSwarmTitle(), detail, true
 		}
+		return taskStripInfo{
+			headline: locales.TasksRunningStrip(totalRunning),
+			detail:   detail,
+			label:    locales.TasksView(),
+		}, true
 	}
-	return "", "", false
+	if !hasSwarmEntry(s.Swarm) {
+		return taskStripInfo{}, false
+	}
+	direct := len(s.Tasks) == 0
+	label := locales.TasksView()
+	if direct {
+		label = locales.SwarmOpen()
+	}
+	return taskStripInfo{
+		headline:    swarmStripHeadline(s.Swarm),
+		detail:      swarmStripDetail(s.Swarm),
+		label:       label,
+		directSwarm: direct,
+		alert:       s.Swarm.AlertCount > 0,
+	}, true
 }
 
 // 任务列表下面的说明是 locales.TasksListFooter。桌面版的列表不留清除已结束的按钮：结束了的由核心留最近 20 个。
 
 // taskListPage 是这个对话的后台任务，点一个看详情。
 func (a *Page) taskListPage(c *ui.Context, p *chatPane) {
+	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.TasksTitle(), func() { a.back(p) })
 	list := p.state.Tasks // 核心给的顺序：在跑的在前，各自按开始时间新的在前
 	running := false
 	widget.Body(c, "tasks", func() {
-		if p.state.Swarm != nil {
-			a.swarmBoard(c, p.state.Swarm)
+		hasSwarm := hasSwarmEntry(p.state.Swarm)
+		if hasSwarm {
+			a.swarmEntryCard(c, p, p.state.Swarm)
 		}
 		if len(list) == 0 {
-			if p.state.Swarm == nil {
+			if !hasSwarm {
 				noTasks(c)
 			}
 			return
