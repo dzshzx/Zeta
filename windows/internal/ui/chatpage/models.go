@@ -245,7 +245,7 @@ func (a *Page) askHarnessModels(x sshlink.Host, s *modelSource, ts *DeviceModels
 
 // ForgetModels 丢掉设备 id 的模型来源（设备页打开时那台没有连接）。
 func (a *Page) ForgetModels(id string) {
-	delete(a.modelLists, id)
+	delete(a.modelLists, modelListKey(id, sessionproto.HarnessClaude))
 	delete(a.modelLists, modelListKey(id, sessionproto.HarnessAgy))
 }
 

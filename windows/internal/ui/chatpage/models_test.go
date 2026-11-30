@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -175,5 +176,18 @@ func TestDeviceModelChoicesRelayID(t *testing.T) {
 	}
 	if want := []string{"gpt-x/gpt-x/GPT X", "claude-opus-5-5/claude-opus-5-5/Opus"}; !slices.Equal(got, want) {
 		t.Fatalf("得到 %v，要 %v", got, want)
+	}
+}
+
+// 丢掉一台设备的模型来源时两种工具的都丢，别的设备的不动。
+func TestForgetModelsDropsBothHarnesses(t *testing.T) {
+	a := &Page{modelLists: map[string]*modelSource{
+		modelListKey("d", sessionproto.HarnessClaude): {},
+		modelListKey("d", sessionproto.HarnessAgy):    {},
+		modelListKey("e", sessionproto.HarnessClaude): {},
+	}}
+	a.ForgetModels("d")
+	if _, kept := a.modelLists[modelListKey("e", sessionproto.HarnessClaude)]; len(a.modelLists) != 1 || !kept {
+		t.Fatalf("modelLists = %v", a.modelLists)
 	}
 }
