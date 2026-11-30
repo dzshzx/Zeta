@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
@@ -88,6 +89,36 @@ func TestOpeningASessionShowsItsHistory(t *testing.T) {
 	}
 	f.see(t, "新对话", "box · Claude Code · /home/zeta")
 	f.notSee(t, "你好，介绍一下自己")
+}
+
+// 打开大会话时核心先答应 conv.open，后台读会话记录（loading_history），读完先推状态（earlier）、再推条目：
+// 条目到之前窗格中间说正在载入，不是一片空白，也不先露出「载入更早的」。
+func TestOpeningALargeSessionShowsLoading(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				l.Push(`{"type":"conv.state","conv":"w1","full":true,"session":"s1","loading_history":true}`)
+				l.Push(`{"type":"conv.items","conv":"w1","full":true,"items":[]}`)
+			}
+			return nil, nil
+		})
+	}
+	f.click(t, "修登录页")
+	f.see(t, locales.ChatLoadingHistory())
+	f.push(`"loading_history":false,"earlier":550`)
+	f.see(t, locales.ChatLoadingHistory())
+	f.notSee(t, locales.ChatLoadEarlier(550))
+	f.pushItems(`[{"kind":"user","id":"u1","text":"把登录页修好"},{"kind":"answer","id":"a1","text":"好的，先看代码。"}]`)
+	f.see(t, "把登录页修好", "好的，先看代码。", locales.ChatLoadEarlier(550))
+	f.notSee(t, locales.ChatLoadingHistory())
+	// 会话记录读完是空的（整份都载入了、没有条目）：不一直转圈
+	f.pushItems(`[]`)
+	f.push(`"loading_history":true,"earlier":0`)
+	f.see(t, locales.ChatLoadingHistory())
+	f.push(`"loading_history":false`)
+	f.notSee(t, locales.ChatLoadingHistory())
 }
 
 func TestComposerSendsWithEnter(t *testing.T) {

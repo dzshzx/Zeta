@@ -2161,6 +2161,10 @@
   "@chatOpening": {
     "description": "打开一个对话、还没读到内容时窗格中间的字。"
   },
+  "chatLoadingHistory": "正在载入对话记录",
+  "@chatLoadingHistory": {
+    "description": "对话已经打开、设备还在读会话记录或记录还没传过来时窗格中间的字。"
+  },
   "chatScrollToBottom": "回到底部",
   "@chatScrollToBottom": {
     "description": "对话没在最底下时浮在输入栏上方的按钮（读屏名字和悬停提示）。"

@@ -32,6 +32,8 @@ type chatPane struct {
 	harness *harnessModels
 	// connected：对话开着、连接在；断线重连期间为假，照旧显示，操作会失败。
 	connected bool
+	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。
+	historyDue bool
 
 	draft string
 	// marks 是输入框里 Markdown 的显示样式，按 draft 缓存（composermd.go）。
@@ -129,6 +131,7 @@ func (a *Page) Sync() {
 			p.list.SetItems(c.Conv.Items()) // 对不上了（不该发生）：整份重来
 		}
 	}
+	p.historyDue = (p.historyDue || p.state.LoadingHistory) && len(p.list.Items()) == 0
 	a.syncMessageActions(p)
 	p.list.Earlier = chatview.Earlier{Skipped: u.State.Earlier, Loading: p.earlier.asked || u.State.EarlierLoading,
 		Failed: clientlocales.ErrorText(p.earlier.failed), Retry: !p.earlier.stale}
@@ -217,10 +220,9 @@ func (a *Page) View(c *ui.Context) {
 			case a.hub.Off(p.src.Backend):
 				a.disconnected(c, p)
 			case p.src.Opening:
-				ui.Row(c).Grow(1).Center().Gap(8).Margin(headerHeight, 0, 0, 0).Children(func() {
-					ui.Spinner(c).Size(16, 16)
-					ui.Text(c, locales.ChatOpening()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
-				})
+				waiting(c, locales.ChatOpening())
+			case p.src.Conv != nil && loadingHistory(p):
+				waiting(c, locales.ChatLoadingHistory())
 			case p.src.Conv == nil:
 				ui.Column(c).Grow(1).Center().Padding(32).Margin(headerHeight, 0, 0, 0).Children(func() {
 					ui.Text(c, clientlocales.ErrorText(p.src.Problem)).FontSize(widget.SizeBodyM).TextColor(k.Secondary).MaxWidth(520).TextAlign(ui.Center)
@@ -341,6 +343,21 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 		})
 		b.OnClick(func() { p.cwd.open, p.cwd.value = true, cwd })
 	})
+}
+
+// waiting 是窗格中间转圈加一句 text：打开对话、载入会话记录时。
+func waiting(c *ui.Context, text string) {
+	ui.Row(c).Grow(1).Center().Gap(8).Margin(headerHeight, 0, 0, 0).Children(func() {
+		ui.Spinner(c).Size(16, 16)
+		ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary)
+	})
+}
+
+// loadingHistory：对话打开了，会话记录的条目还没到。核心答应 conv.open 后才在后台读会话记录（loading_history），
+// 读完先推状态（earlier 是没载入的更早条数）、再推条目；条目大时传过来也要一阵。这两段里列表是空的。
+// 读完时 earlier 为 0 的（整份都载入了），条目可能本来就没有，不等。
+func loadingHistory(p *chatPane) bool {
+	return len(p.list.Items()) == 0 && (p.state.LoadingHistory || p.historyDue && p.state.Earlier > 0)
 }
 
 // newChat：窗格里是还没发过消息的新对话（没有会话号），这时还能换工作目录。
