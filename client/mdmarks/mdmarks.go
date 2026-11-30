@@ -2,7 +2,7 @@
 // 标记包住的内容按 Markdown 显示。只管显示，发出去的还是原文。认的是常用的一小部分，按行扫描，
 // 不求和回答里的 Markdown 渲染完全一致。
 //
-// 手机版在 Kotlin 里有同一套算法（shared 的 ui/chat/ComposerMarkdown.kt），两边都跑 testdata/cases.json，
+// 手机版在 Kotlin 里有同一套算法（app/.../ui/chat/ComposerMarkdown.kt），两边都跑 testdata/cases.json，
 // 改规则时两边一起改、用例加在那份文件里。
 package mdmarks
 

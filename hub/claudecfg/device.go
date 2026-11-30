@@ -12,7 +12,7 @@ import (
 )
 
 // Prefs 是客户端本地存的设置（%APPDATA%\Zeta 下的设置文件，格式见 settings 包），方法和 *settings.Store 的一样，
-// 可以直接把它传进来。键和取值照 shared/…/core/Settings.kt。
+// 可以直接把它传进来。键和取值同 app/.../core/Settings.kt。
 type Prefs interface {
 	// BoolOr 是布尔值，没设过时是 def。
 	BoolOr(key string, def bool) bool

@@ -21,7 +21,7 @@ import (
 )
 
 // 本机的文件、文件夹传到主机上，随消息附带（conv.send 的 files 只收主机上的路径，传上去归客户端，见 docs/core.md）。
-// 放在 ~/.cache/<ZETA_NAME>/files/<8 位随机>/<名字>，同 shared 的 Uploads.copyFrom：手机和电脑传的在同一处，谁的清理都认得。
+// 放在 ~/.cache/<ZETA_NAME>/files/<8 位随机>/<名字>，同 app/.../core/Attachment.kt 的 Uploads.copyFrom：手机和电脑传的在同一处，谁的清理都认得。
 // 经一条 SSH 通道（StartPlain）把内容灌进那边 cat 的标准输入，文件夹打成 tar 流给 tar -x。
 
 // ErrTooLarge：内容超过了上限，传了一半的已经删掉。

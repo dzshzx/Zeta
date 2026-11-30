@@ -80,7 +80,7 @@ internal data class HubSessionPatch(
  *
  * - 监听 [ZetaHubClient] 的增量状态推送（`state.delta`），在主线程将
  *   `sessions`、`problem`、`side`（排序、搜索结果与进度、置顶标记、活动状态、后台对话与失败提示）投射至 [SessionList]。
- * - 将所有会话列表查询与写操作按序经单线程执行器转发给 `zeta-hub` RPC，不在 Kotlin 侧重复拉起 `HelperServe` 订阅连接。
+ * - 将所有会话列表查询与写操作按序经单线程执行器转发给 `zeta-hub` RPC，由中枢统一维护会话列表订阅连接。
  */
 class HubSessionBridge(
     private val hub: ConversationHub,

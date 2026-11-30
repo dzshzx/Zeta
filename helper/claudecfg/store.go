@@ -1,6 +1,6 @@
 // Package claudecfg 读写这台主机上 Claude Code 自己的配置：~/.claude 下的记忆、Skills、Subagent，settings.json 里的
 // 新对话默认和工具权限，以及经 claude mcp 管的 MCP 服务器。zeta-helper 核心的 config.* 方法（config.go）用它，
-// 手机版和桌面版都经那几个方法读写。行为照手机版原来的 shared/…/core/claude。
+// 各端都经那几个方法读写，直接操作主机上的 Claude Code 配置目录与文件。
 //
 // 文件直接在本机读写（zeta-helper 以 Claude Code 所属的用户身份跑，文件的所有者自然是那个用户）；要用登录环境的
 // （claude 命令、MCP 配置引用的环境变量、stdio 的 MCP 服务器）经 bash -lc 起。方法之间不共享状态，可以在多个 goroutine

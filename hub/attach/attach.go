@@ -1,4 +1,4 @@
-// Package attach 是输入栏收附件的规矩，同 shared 的 Attachments、FileLimits：文件（图片也是）原样传到主机上
+// Package attach 是输入栏收附件的规矩，同 app/ 的 Attachments、FileLimits：文件（图片也是）原样传到主机上
 // （client/hostlink 的 Upload），太大的不收；图片另做一张长边 1568 的 JPEG 缩小图随消息内联发给模型看（EncodeImage）。
 package attach
 
@@ -126,7 +126,7 @@ func TooLargeReason(name string, size int64) string {
 	return locales.AttachTooLarge(name, FormatBytes(MaxBytes))
 }
 
-// FormatBytes 是给人看的大小，按 1000 进位，三位有效数字（同 shared 的 formatBytes）：999 B、1.5 KB、12.3 MB、200 MB。
+// FormatBytes 是给人看的大小，按 1000 进位，三位有效数字（同 app/.../core/Bytes.kt 的 formatBytes）：999 B、1.5 KB、12.3 MB、200 MB。
 func FormatBytes(n int64) string {
 	if n < 1000 {
 		return strconv.FormatInt(n, 10) + " B"

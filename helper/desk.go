@@ -25,7 +25,7 @@ import (
 //                              回车先让 Zeta 那边放手（releaseSession：闲着就让它退出，正忙就等），再在这个窗口里
 //                              `claude --resume <id>`；它退出（/exit，或 Zeta 用 handoff 接走）后回到提示
 //
-// 窗口里跑的是装好的程序旁边那个不带版本的链接（HelperProgram 装程序时建），Zeta 升级换了程序也照样能用。
+// 窗口里跑的是装好的程序旁边那个不带版本的链接（client/hostlink.Program 装程序时建），Zeta 升级换了程序也照样能用。
 
 // deskSession 是那个 tmux 会话的名字。
 const deskSession = "zeta"

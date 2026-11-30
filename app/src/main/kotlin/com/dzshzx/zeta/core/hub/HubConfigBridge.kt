@@ -95,7 +95,7 @@ interface ConfigHubBridge {
 
 /**
  * 将 Android 配置页（Claude Code / Antigravity 配置、新对话默认值、模型清单与本地 Claude 设置）桥接到 Go 共用中枢 `zeta-hub`：
- * - `config.*` / `system.*` / `diag.*` 经 `core` RPC 转发，不再在 Kotlin 侧另建 `HelperServe` 连接；
+ * - `config.*` / `system.*` / `diag.*`、`storage.*`、`images.*` 等核心方法经 `core` RPC 转发；
  * - 模型清单走 `claudecfg.models`，自动压缩/自动标题走 `claudecfg.local` / `claudecfg.setlocal`，默认工具走
  *   `device.setharness`。
  */

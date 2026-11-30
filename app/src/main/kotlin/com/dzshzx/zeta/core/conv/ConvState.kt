@@ -75,7 +75,7 @@ data class ConvState(
     val steering: Boolean = false,
     /** 等用户回应的请求，按到达顺序，界面弹第一个。 */
     val prompts: List<UserPrompt> = emptyList(),
-    /** 撤回放回输入框、还没取走的那条（取走用 [CoreConversation.takeRecalled]）。 */
+    /** 撤回放回输入框、还没取走的那条（取走用 `Conversation.takeRecalled`）。 */
     val recalled: ConvMessage? = null,
     /** 这个对话指定的模型；null 是用默认。 */
     val model: String? = null,

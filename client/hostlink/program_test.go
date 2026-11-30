@@ -13,14 +13,14 @@ import (
 	"time"
 )
 
-// installFixture 是两种语言的安装命令共同核对的那一份输入：两份空程序（版本是空内容的哈希）装到 testName 下，传的是 installBinary。
+// installFixture 是安装命令快照测试的固定输入：两份空程序（版本是空内容的哈希）装到 testName 下，传的是 installBinary。
 var (
 	installFixture = NewProgram(ZetaHelper, map[string][]byte{"arm64": nil, "amd64": nil})
 	installBinary  = []byte("#!/bin/sh\necho ok\n")
 )
 
-// 安装命令和手机版 HelperProgram.installCommand 拼出来一字不差（HelperProgramTest 读同一个文件核对）。
-// 改了命令就照这里报的重写 testdata/install-command.txt，Kotlin 那份跟着改到也对得上。
+// 核对 Program.InstallCommand 拼出的安装命令与 testdata/install-command.txt 一致。
+// 改动安装命令时按测试提示更新 testdata/install-command.txt。
 func TestInstallCommandMatchesKotlin(t *testing.T) {
 	want, err := os.ReadFile("testdata/install-command.txt")
 	if err != nil {

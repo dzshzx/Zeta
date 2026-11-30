@@ -10,7 +10,7 @@ import androidx.core.content.FileProvider
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 
-// 手机上把 [ImageExport] 存进相册、交给系统分享面板。认类型、起文件名在 shared 的 ImageExport.kt。
+// 手机上把 [ImageExport] 存进相册、交给系统分享面板。认类型、起文件名在同包的 ImageExport.kt。
 // 存进系统相册的 Pictures/Zeta（Android 10 起应用写自己的条目不用存储权限）；分享经本包的 FileProvider（authority 是
 // `<包名>.images`，只开放缓存里的 [ShareDir]）交给系统分享面板。
 

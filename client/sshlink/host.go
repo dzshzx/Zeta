@@ -47,7 +47,7 @@ func (h Host) Name() string {
 // Fingerprint 是主机指纹（SHA256:…）；没记下或坏了是空。
 func (h Host) Fingerprint() string { return Fingerprint(h.HostKey) }
 
-// hostJSON 是设置里 remoteHosts 数组的一项，键和先后同 shared 的 RemoteHosts.encode。
+// hostJSON 是设置里 remoteHosts 数组的一项，键和先后同 app/.../core/RemoteHosts.kt 的 RemoteHosts.encode。
 type hostJSON struct {
 	ID       string `json:"id"`
 	Name     string `json:"name,omitempty"`

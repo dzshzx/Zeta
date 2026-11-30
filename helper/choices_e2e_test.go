@@ -54,7 +54,7 @@ func TestModelChoiceNotAwaitedStillPrecedesTheSend(t *testing.T) {
 	wantModel(t, hostedArgs(t, e, view), "sonnet")
 }
 
-// 选了模型以后核心交班（Zeta 升级、换共享文件夹）：新核心里没有这个还没发过消息的对话。客户端照 CoreConversation 的做法重连：
+// 选了模型以后核心交班（Zeta 升级、换共享文件夹）：新核心里没有这个还没发过消息的对话。客户端（hub/chat）重连时：
 // 按 key 重开答 conversation_gone，再按打开时的参数带上 choices 新开，第一条消息起的进程带着选的模型。
 func TestModelChoiceSurvivesHandover(t *testing.T) {
 	e0, p := coreEnv(t)
