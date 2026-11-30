@@ -10,9 +10,12 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/ui"
 )
 
 func TestLateCatalogCannotReplaceCurrentSource(t *testing.T) {
@@ -189,5 +192,174 @@ func TestForgetModelsDropsBothHarnesses(t *testing.T) {
 	a.ForgetModels("d")
 	if _, kept := a.modelLists[modelListKey("e", sessionproto.HarnessClaude)]; len(a.modelLists) != 1 || !kept {
 		t.Fatalf("modelLists = %v", a.modelLists)
+	}
+}
+
+// 按钮标签与选中态：默认指向当前模型写「默认（…）」；沿会话记录接着别的模型只写模型名；显式选模型写 ChosenName。
+func TestComposerModelButtonLabels(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,"reported_model":"claude-opus-5-5","models":` + uitest.ReportedModels)
+	f.see(t, "默认（Opus 5.5）")
+	f.click(t, "默认（Opus 5.5）")
+	radios := f.menuItems(ui.RoleMenuItemRadio)
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
+		t.Fatalf("默认指向当前模型时应勾选默认项：%+v", radios)
+	}
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
+
+	f.push(`"model":"default"`)
+	f.see(t, "默认（Opus 5.5）")
+
+	// 接着旧会话的非默认模型：不写「默认（…）」，菜单仍勾选「默认」
+	f.push(`"model":null,"reported_model":"claude-sonnet-4-6"`)
+	f.see(t, "Sonnet 4.6")
+	f.notSee(t, "默认（Sonnet 4.6）")
+	f.click(t, "Sonnet 4.6")
+	radios = f.menuItems(ui.RoleMenuItemRadio)
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || !radios[idx].Checked {
+		t.Fatalf("未选模型时默认项应保持勾选：%+v", radios)
+	}
+	f.clickMenuItem(t, "Opus 5.5")
+	if got := f.sent("conv.model"); !slices.Equal(got, []string{`{"conv":"w1","value":"opus"}`}) {
+		t.Fatalf("选中模型请求：%q", got)
+	}
+
+	// 显式选中模型后显示 ChosenName，勾选对应项
+	f.push(`"model":"opus"`)
+	f.see(t, "Opus 5.5")
+	f.click(t, "Opus 5.5")
+	radios = f.menuItems(ui.RoleMenuItemRadio)
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "Opus 5.5" }); idx < 0 || !radios[idx].Checked {
+		t.Fatalf("显式选模型时应勾选 Opus 5.5：%+v", radios)
+	}
+	if idx := slices.IndexFunc(radios, func(a ui.AccessInfo) bool { return a.Name == "默认" }); idx < 0 || radios[idx].Checked {
+		t.Fatalf("显式选模型时不应勾选默认：%+v", radios)
+	}
+}
+
+// control 返回无障碍名字为 name 的非文本控件（按钮、菜单触发器等）。
+func (f *chatFixture) control(t *testing.T, name string) ui.AccessInfo {
+	t.Helper()
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == name && a.Role != ui.RoleText {
+			return a
+		}
+	}
+	t.Fatalf("没有控件 %q；全部：%q", name, f.tt.Texts())
+	return ui.AccessInfo{}
+}
+
+// 中转没有可用模型时按钮禁用（!CanOpen），点击不弹菜单。
+func TestComposerModelMenuDisabledWhenRelayEmpty(t *testing.T) {
+	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"gw","models":[]}`
+	f.newChat(t)
+	if btn := f.control(t, "默认"); !btn.Disabled {
+		t.Fatalf("空列表的中转模型按钮应禁用：%+v", btn)
+	}
+	f.click(t, "默认")
+	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
+		t.Fatalf("空列表中转不应打开模型菜单：%+v", items)
+	}
+}
+
+// 账号切换期间模型按钮禁用（!Available），切换完成后恢复可点。
+func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := hubtest.NewDevices()
+	var pending []func()
+	deferPost := false
+	run := func(fn func()) { fn() }
+	post := func(fn func()) {
+		if deferPost {
+			pending = append(pending, fn)
+			return
+		}
+		fn()
+	}
+	h := hub.New(s, d, run, post)
+	f := &chatFixture{fixture: newWindow(t, h, run, post, 860), answers: map[string]string{}}
+	f.devices, f.win = d, f.shell.window
+	f.app.now = func() time.Time { return now }
+	h.Start()
+	uitest.ServeChats(f.devices, f.answers)
+	f.id = f.withHosts(t, "box")[0].ID
+	f.tt.Frame()
+
+	f.newChat(t)
+	if btn := f.control(t, "默认"); btn.Disabled {
+		t.Fatalf("切换账号前模型按钮应可点：%+v", btn)
+	}
+	deferPost = true
+	f.hub.Remote(f.id).Accounts.Switch(coreapi.Account{Name: "other"})
+	f.tt.Frame()
+	if btn := f.control(t, "默认"); !btn.Disabled {
+		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)
+	}
+	f.click(t, "默认")
+	if items := f.menuItems(ui.RoleMenuItemRadio); len(items) != 0 {
+		t.Fatalf("切换账号中不应打开模型菜单：%+v", items)
+	}
+	deferPost = false
+	for len(pending) > 0 {
+		q := pending
+		pending = nil
+		for _, fn := range q {
+			fn()
+		}
+	}
+	f.tt.Frame()
+	if btn := f.control(t, "默认"); btn.Disabled {
+		t.Fatalf("切换账号完成后模型按钮应恢复可点：%+v", btn)
+	}
+	f.click(t, "默认")
+	f.see(t, "Opus", "Sonnet")
+}
+
+// Antigravity ≥2 个 Orchestrator 预设收进 Orchestrator 子菜单，选中后按钮写完整名、子菜单旁写短名。
+func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "config.models.read" && c.Str("harness") == "agy" {
+			return json.RawMessage(`{"relay":"","model":"","models":[` +
+				`{"id":"gemini-4-neon","displayName":"Gemini 4 Neon"},` +
+				`{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)"},` +
+				`{"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)"}` +
+				`]}`), nil
+		}
+		return json.RawMessage(`{}`), nil
+	})
+	f.click(t, "对话工具")
+	f.clickMenuItem(t, "Antigravity")
+	f.push(`"harness":"agy"`)
+	f.click(t, "默认")
+	f.see(t, "默认", "Orchestrator", "Gemini 4 Neon")
+	for _, hidden := range []string{"Neon", "Carbon", "Orchestrator (Neon)", "Orchestrator (Carbon)"} {
+		if f.shows(hidden) {
+			t.Fatalf("展开子菜单前不应直接列出 %q：%q", hidden, f.tt.Texts())
+		}
+	}
+	f.clickMenuItem(t, "Orchestrator")
+	f.see(t, "Neon", "Carbon")
+	f.clickMenuItem(t, "Neon")
+	if got := f.sent("conv.model"); !slices.Equal(got, []string{`{"conv":"w1","value":"gemini-pro-orchestrator-neon"}`}) {
+		t.Fatalf("选择 Orchestrator 预设：%q", got)
+	}
+	f.push(`"model":"gemini-pro-orchestrator-neon"`)
+	f.see(t, "Orchestrator (Neon)")
+	f.click(t, "Orchestrator (Neon)")
+	texts := f.tt.Texts()
+	n := slices.Index(texts, "Orchestrator")
+	for n >= 0 && n+1 < len(texts) && texts[n+1] == "Orchestrator" {
+		n++
+	}
+	if n < 0 || n+1 >= len(texts) || texts[n+1] != "Neon" {
+		t.Fatalf("Orchestrator 旁边没写选中的预设：%q", texts)
 	}
 }

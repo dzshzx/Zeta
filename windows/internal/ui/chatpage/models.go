@@ -24,16 +24,15 @@ type modelSource struct {
 	ready    bool
 	pending  bool
 	catalog  coreapi.ModelCatalog
-	relay    []chat.ModelOption // catalog 里中转报的模型，读到时换好
 	harness  *harnessModels
 	probe    bool
 	readAt   time.Time
 	gen      uint64 // 可选的模型每变一次加一，设备页据此判断要不要重新交给配置页
 }
 
-// harnessModels 是工具报的模型清单和分好的两层（chat.SplitModels）。同一来源定期重查时保留；
+// harnessModels 是工具报的模型清单。同一来源定期重查时保留；
 // 查到过中转后换新的，之后回到订阅账号不沿用以前对话报的。
-type harnessModels struct{ list, latest, older []chat.ModelOption }
+type harnessModels struct{ list []chat.ModelOption }
 
 const (
 	modelsTimeout = hub.ModelsTimeout
@@ -103,18 +102,15 @@ func (a *Page) readCatalog(s *modelSource) {
 func (s *modelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at time.Time) {
 	s.catalog = catalog
 	s.ready, s.pending, s.readAt = hub.ModelCatalogReady(catalog, err), false, at
-	s.relay = nil
-	// 中转报的就是具体 ID，它对应的完整 ID 就是它自己（同手机版），之后和 Claude Code 的清单一样按 FullID 取
-	opts := chat.CatalogModelOptions(catalog.Models)
-	if catalog.Relay != "" {
-		s.relay = opts
-	} else if sessionproto.NormalizeHarness(s.tool) == sessionproto.HarnessAgy && len(opts) > 0 && len(s.harness.list) == 0 {
-		s.setHarness(opts)
+	if catalog.Relay == "" && sessionproto.NormalizeHarness(s.tool) == sessionproto.HarnessAgy && len(s.harness.list) == 0 {
+		if opts := chat.CatalogModelOptions(catalog.Models); len(opts) > 0 {
+			s.setHarness(opts)
+		}
 	}
 	s.gen++
 }
 
-// setHarness 换上 Claude Code 报的清单，清单变了才重新分层。
+// setHarness 换上工具报的模型清单，清单变了才递增 gen。
 func (s *modelSource) setHarness(list []chat.ModelOption) {
 	h := s.harness
 	if slices.EqualFunc(h.list, list, func(a, b chat.ModelOption) bool {
@@ -124,7 +120,6 @@ func (s *modelSource) setHarness(list []chat.ModelOption) {
 		return
 	}
 	h.list = list
-	h.latest, h.older = chat.SplitModels(list)
 	s.gen++
 }
 
@@ -150,13 +145,7 @@ func (s *modelSource) choices() (latest, older []chat.ModelOption) {
 	if s == nil || !s.ready {
 		return nil, nil
 	}
-	if s.catalog.Relay != "" {
-		return s.relay, nil
-	}
-	if len(s.harness.list) > 0 {
-		return s.harness.latest, s.harness.older
-	}
-	return chat.ResolveModelOptions(s.catalog, nil, s.tool)
+	return chat.ResolveModelOptions(s.catalog, s.harness.list, s.tool)
 }
 
 func deviceModelChoices(s *modelSource) []claudecfg.Model {

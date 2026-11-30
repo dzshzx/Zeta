@@ -71,8 +71,8 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				a.launchButton(c, p)
 			}
 			a.artifactsButton(c, p)
-			ms, latest, older := a.modelMenu(c, p)
-			a.effortMenu(c, p, ms, latest, older)
+			spec := a.modelMenu(c, p)
+			a.effortMenu(c, p, spec)
 			a.hostLoadChip(c, p)
 			a.usageButton(c, p)
 		}
@@ -358,100 +358,80 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 	a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, h) })
 }
 
-// modelMenu 按对话所在设备与工具列模型。中转只列具体 ID；Claude Code 的「默认」别名不代表中转默认值。
-func (a *Page) modelMenu(c *ui.Context, p *chatPane) (*modelSource, []chat.ModelOption, []chat.ModelOption) {
+// modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态。
+func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	id := p.src.Backend
 	s := a.modelSourceFor(id, p.tool(), a.hub.Remote(id), p.harness == nil)
 	s.useConversation(p)
-	latest, older := s.choices()
-	available := s.available()
-	harness := available && s.catalog.Relay == ""
-	state := p.state
-	if s != nil {
-		state.ReportedModel = chat.EffectiveReportedModel(state, s.catalog)
-	}
-	chosen := ""
-	if state.Model != nil {
-		chosen = *state.Model
-	}
-	label := modelLabel(state, latest, older)
+	in := chat.ModelMenuInput{State: p.state, Tool: p.tool()}
 	key := "model/" + id
 	if s != nil {
 		key = s.key
+		in.Catalog = s.catalog
+		in.HarnessModels = s.harness.list
+		in.Ready = s.ready
+		in.AccountWorking = s.remote.AccountsFor(s.tool).Working() != ""
 	}
+	spec := chat.BuildModelMenu(in)
+	label := modelButtonLabel(spec)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
 		widget.ToolPill(c, t, nil, label, ui.Color{})
-		t.Disabled(!available || !harness && len(latest) == 0)
+		t.Disabled(!spec.CanOpen)
 	}, func(m *widget.Menu) {
-		if !available {
+		if !spec.Available {
 			return
 		}
-		if harness && m.Choice(locales.ComposerDefault(), chosen == "" || chosen == chat.DefaultModel) {
+		if spec.Harness && m.Choice(locales.ComposerDefault(), spec.Chosen == "") {
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, nil) })
 		}
-		a.renderTopModels(m, latest, chosen)
-		if len(older) == 0 {
-			return
+		if len(spec.Orchestrators) > 0 {
+			m.Sub("Orchestrator", menuChoiceHint(spec.Orchestrators, spec.Chosen), func(sm *widget.Menu) {
+				a.menuChoices(sm, spec.Orchestrators, spec.Chosen)
+			})
 		}
-		hint := ""
-		for _, o := range older {
-			if o.Value == chosen {
-				hint = o.Name()
-			}
+		a.menuChoices(m, spec.Latest, spec.Chosen)
+		if len(spec.Older) > 0 {
+			m.Sub(locales.CommonMoreModels(), menuChoiceHint(spec.Older, spec.Chosen), func(sm *widget.Menu) {
+				a.menuChoices(sm, spec.Older, spec.Chosen)
+			})
 		}
-		m.Sub(locales.CommonMoreModels(), hint, func(m *widget.Menu) { a.modelChoices(m, older, chosen) })
 	})
-	return s, latest, older
+	return spec
 }
 
-func (a *Page) renderTopModels(m *widget.Menu, latest []chat.ModelOption, chosen string) {
-	sub, flat := chat.SplitOrchestrators(latest, func(o chat.ModelOption) string { return o.Value })
-	if len(sub) > 0 {
-		hint := ""
-		for _, o := range sub {
-			if o.Value == chosen {
-				hint = chat.OrchestratorPresetLabel(o.Name(), o.Value)
-			}
-		}
-		m.Sub("Orchestrator", hint, func(sm *widget.Menu) {
-			for _, o := range sub {
-				if sm.Choice(chat.OrchestratorPresetLabel(o.Name(), o.Value), o.Value == chosen) {
-					value := o.Value
-					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
-				}
-			}
-		})
+func modelButtonLabel(spec chat.ModelMenuSpec) string {
+	switch {
+	case spec.ChosenName != "":
+		return spec.ChosenName
+	case spec.InUse != "" && spec.InUseIsDefault:
+		return locales.ComposerModelDefault(spec.InUse)
+	case spec.InUse != "":
+		return spec.InUse
+	default:
+		return locales.ComposerDefault()
 	}
-	a.modelChoices(m, flat, chosen)
 }
 
-// modelChoices 把 models 列成模型菜单里的选项（「默认」不列，菜单自己有那一项），选了就换。
-func (a *Page) modelChoices(m *widget.Menu, models []chat.ModelOption, chosen string) {
-	for _, o := range models {
-		if o.Value == chat.DefaultModel {
-			continue
+func menuChoiceHint(items []chat.MenuChoice, chosen string) string {
+	if chosen == "" {
+		return ""
+	}
+	for _, item := range items {
+		if item.Value == chosen {
+			return item.Name
 		}
-		if m.Choice(o.Name(), o.Value == chosen) {
+	}
+	return ""
+}
+
+// menuChoices 把 items 列成模型菜单里的选项，选了就换。
+func (a *Page) menuChoices(m *widget.Menu, items []chat.MenuChoice, chosen string) {
+	for _, o := range items {
+		if m.Choice(o.Name, o.Value == chosen) {
 			value := o.Value
 			a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetModel(ctx, &value) })
 		}
 	}
-}
-
-// modelLabel 是模型按钮上的字：选了的写它的名字；没选时是「默认」，Claude Code 报了实际用的模型时写在括号里；
-// 实际用的不是「默认」现在指向的那个（照会话记录接着别的模型）时只写它的名字。
-func modelLabel(s chat.State, groups ...[]chat.ModelOption) string {
-	if s.Model != nil && *s.Model != "" && *s.Model != chat.DefaultModel {
-		return chat.ModelName(*s.Model, groups...)
-	}
-	if s.ReportedModel == "" {
-		return locales.ComposerDefault()
-	}
-	name := chat.ModelName(s.ReportedModel, groups...)
-	if !chat.IsDefaultTarget(s.ReportedModel, groups...) {
-		return name
-	}
-	return locales.ComposerModelDefault(name)
 }
 
 // effortLevels 是思考强度的几档（Claude Code 的 effort）。
@@ -473,12 +453,8 @@ func effortLabel(v string) string {
 }
 
 // effortMenu 是思考强度：「默认」（实际生效的写在括号里）和当前模型支持的档位；模型明确不支持思考强度时隐藏。
-func (a *Page) effortMenu(c *ui.Context, p *chatPane, s *modelSource, latest, older []chat.ModelOption) {
-	fallbackModel := ""
-	if s != nil && s.ready {
-		fallbackModel = s.catalog.Model
-	}
-	spec := chat.BuildEffortSpec(p.state, fallbackModel, latest, older)
+func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
+	spec := chat.BuildEffortSpec(p.state, m.FallbackModel, m.LatestOptions, m.OlderOptions)
 	if !spec.Visible {
 		return
 	}
