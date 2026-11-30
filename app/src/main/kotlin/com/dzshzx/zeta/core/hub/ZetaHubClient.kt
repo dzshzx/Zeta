@@ -37,7 +37,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import kotlinx.serialization.json.JsonElement
@@ -48,15 +47,16 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 
 /**
- * Android 端管理 Go 共用中枢子进程 `zeta-hub` 的生命周期、JSON-line 请求应答、反向回调、增量状态同步与崩溃自动恢复。
+ * Android 端管理 Go 共用中枢子进程 `zeta-hub` 的生命周期、JSON-line 请求应答、反向回调与增量状态同步。
  *
  * 协议对齐 `hub/androidbridge`：
- * - 启动后在 [helloTimeoutMs] 内等待首行 `hello`（记录 PID），随后发送最新 [initConfig] 完成 `init`。
+ * - 第一次调用时拉起子进程：在 [helloTimeoutMs] 内等待首行 `hello`（记录 PID），随后发送最新 [initConfig] 完成 `init`。
  * - 反向回调接通 `public_key`、`sign`、`resolve`、`list_keys`、`imported_key`（绝不把私钥或口令写进日志）。
  * - 收到 `changed` 推送后在独立单线程自动拉取 `state.delta`（落后或 `full == true` 切全量），跟踪最新 [stateSeq]。
- * - 非主动关闭异常退出时：立即唤醒并失败所有在途请求，记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾、累计次数），按指数退避重启新进程（首次立即重拉，上限 5
- *   秒；连续启动失败和起来不到 [STABLE_UPTIME_MS] 就退出都算一次失败，稳定运行过再退出才归零），重放最新 `init` 状态并拉取 `state.snapshot`
- *   全量恢复，触发 [onRecovered] 与 [ChildObserver.onRecovered]。
+ * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、 标准错误末尾）：正常运行满
+ *   [stableUptimeMs] 后退出的，记录落盘后结束应用进程（[exitApp]），由系统把应用重新拉起； 启动即失败的（起不来、握手或 `init` 不成、起来不到
+ *   [stableUptimeMs] 就退出）不结束应用，连续失败次数记进退出记录并交给
+ *   [ChildObserver.onStartFailed]（界面报错）。就绪之前失败的，下一次调用再试；就绪过又很快退出的，之后的调用都以它的原因失败。
  * - 子进程由应用进程直接 `ProcessBuilder` 起，与应用同一个 uid，退出码经 `Process.exitValue()` 拿得到。
  */
 class ZetaHubClient(
@@ -65,19 +65,18 @@ class ZetaHubClient(
     private val initConfig: () -> HubInitConfig,
     private val helloTimeoutMs: Long = DEFAULT_HELLO_TIMEOUT_MS,
     private val initTimeoutMs: Long = DEFAULT_INIT_TIMEOUT_MS,
-    private val autoRestart: Boolean = true,
     private val resolver: (String) -> List<String> = ::defaultResolve,
     private val exitLog: HubExitLog = HubExitLog.shared,
+    private val stableUptimeMs: Long = STABLE_UPTIME_MS,
+    private val exitApp: (HubExit) -> Unit = { endAppProcess() },
     private val program: () -> File,
 ) : SshBridge {
-    /** 观察 `zeta-hub` 子进程启停与自动恢复事件。 */
+    /** 观察 `zeta-hub` 子进程启动成功与启动失败。 */
     interface ChildObserver {
         fun onStarted(pid: Long) {}
 
-        /** 子进程意外结束（不含 [shutdown]）；[exit] 是记进 [HubExitLog] 的那一条。 */
-        fun onExited(pid: Long, exit: HubExit) {}
-
-        fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {}
+        /** 启动即失败（见类注释）；[exit] 是记进 [HubExitLog] 的那一条，[failures] 是记完后的连续启动失败次数。 */
+        fun onStartFailed(exit: HubExit, failures: Int) {}
     }
 
     /** Zeta 自身 Keystore 密钥（首次需要时按需取，签名不出 Keystore）。 */
@@ -85,9 +84,6 @@ class ZetaHubClient(
 
     /** 收到 `changed` 并拉取完 `state.delta`（或全量回退）后的回调。 */
     @Volatile var onStateDelta: ((HubDelta) -> Unit)? = null
-
-    /** 子进程异常退出并自动重启、拉完 `state.snapshot` 后的全量恢复回调。 */
-    @Volatile var onRecovered: ((JsonObject) -> Unit)? = null
 
     /** 收到 `event` 推送后的回调。 */
     @Volatile var onEvent: ((HubEvent) -> Unit)? = null
@@ -113,11 +109,9 @@ class ZetaHubClient(
     private val deltaPullsStarted = AtomicLong(0L)
     private val deltaPullsDone = AtomicLong(0L)
     private val deltaPullLock = Object()
-    private val hasInitialized = AtomicBoolean(false)
-    private val needsRecovery = AtomicBoolean(false)
-    private val recoveryScheduled = AtomicBoolean(false)
-    private val restarts = AtomicInteger(0)
-    private val consecutiveFailures = AtomicInteger(0)
+
+    /** 就绪过的子进程很快又退出时的原因；有了以后不再起子进程（见类注释）。 */
+    @Volatile private var failure: String? = null
 
     private val observers = CopyOnWriteArrayList<ChildObserver>()
     private val eventListeners = CopyOnWriteArrayList<(HubEvent) -> Unit>()
@@ -132,13 +126,6 @@ class ZetaHubClient(
     private val eventExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-event").apply { isDaemon = true }
     }
-    private val recoveryExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "zeta-hub-recover").apply { isDaemon = true }
-    }
-
-    /** 已发生的异常重启并恢复次数。 */
-    val restartCount: Int
-        get() = restarts.get()
 
     /** 当前已同步到的最新状态序号。 */
     val stateSeq: Long
@@ -386,7 +373,7 @@ class ZetaHubClient(
         return ZetaHubProtocol.decodeProbeCandidates(answer)
     }
 
-    /** 优雅关闭 `zeta-hub`：发送 `shutdown` 并等待进程退出，彻底清理资源，关闭后不再触发自动重启。 */
+    /** 优雅关闭 `zeta-hub`：发送 `shutdown` 并等待进程退出，彻底清理资源。这样结束的不算意外退出，不记退出记录。 */
     fun shutdown() {
         if (!closed.compareAndSet(false, true)) return
         shutdownLatch.countDown()
@@ -395,7 +382,6 @@ class ZetaHubClient(
         callbackPool.shutdownNow()
         deltaExecutor.shutdownNow()
         eventExecutor.shutdownNow()
-        recoveryExecutor.shutdownNow()
     }
 
     private fun currentChild(): Child? = child?.takeIf { it.alive && it.ready }
@@ -410,44 +396,69 @@ class ZetaHubClient(
 
     private fun startAndInit(): Child {
         var startedPid = 0L
-        var recoveredSnapshot: JsonObject? = null
-        var recoveredCount = 0
         val created: Child =
             synchronized(startLock) {
                 if (closed.get()) throw HubException("zeta-hub is shut down")
+                failure?.let { throw HubException(it) }
                 currentChild()?.let {
                     return it
                 }
-                val spawned = Child(program())
+                val spawned = spawn()
                 try {
                     spawned.handshake()
                     initializeChild(spawned)
-                    val recovering = needsRecovery.compareAndSet(true, false)
-                    val snapshot = if (recovering) fetchSnapshot(spawned) else null
                     if (closed.get()) {
                         spawned.discard()
                         throw HubException("zeta-hub is shut down")
                     }
                     spawned.ready = true
                     synchronized(stateLock) { child = spawned }
-                    hasInitialized.set(true)
                     startedPid = spawned.pid
-                    if (snapshot != null) {
-                        recoveredCount = restarts.incrementAndGet()
-                        recoveredSnapshot = snapshot
-                    }
                     spawned
                 } catch (e: Throwable) {
                     spawned.abandon()
                     throw e
                 }
             }
-        if (startedPid > 0L) {
-            exitLog.started(startedPid)
-            observers.forEach { runCatching { it.onStarted(startedPid) } }
-        }
-        recoveredSnapshot?.let { snap -> notifyRecovered(startedPid, recoveredCount, snap) }
+        exitLog.started(startedPid)
+        observers.forEach { runCatching { it.onStarted(startedPid) } }
+        watchStable(created)
         return created
+    }
+
+    /** 起子进程；可执行文件起不来（装不上、没有执行权限）时记一次启动失败再抛出。 */
+    private fun spawn(): Child = runCatching {
+        Child(program())
+    }
+        .getOrElse { err ->
+            val why = err.message ?: err.javaClass.simpleName
+            startFailed(
+                HubExit(
+                    at = System.currentTimeMillis(),
+                    pid = 0L,
+                    uptimeMs = 0L,
+                    exitCode = null,
+                    killedByZeta = false,
+                    started = false,
+                    reason = why,
+                    stderr = "",
+                ),
+                terminal = false,
+            )
+            throw HubException(why, err)
+        }
+
+    /** 子进程稳定运行满 [stableUptimeMs] 后，退出记录里的连续启动失败次数归零。 */
+    private fun watchStable(target: Child) {
+        runCatching {
+            callbackPool.execute {
+                val stopped = runCatching {
+                    shutdownLatch.await(stableUptimeMs, TimeUnit.MILLISECONDS)
+                }
+                    .getOrDefault(true)
+                if (!stopped && child === target && target.alive) exitLog.stable()
+            }
+        }
     }
 
     private fun initializeChild(target: Child) {
@@ -476,78 +487,50 @@ class ZetaHubClient(
         return snapshot
     }
 
-    private fun notifyRecovered(pid: Long, count: Int, snapshot: JsonObject) {
-        val total = exitLog.restarted()
-        DiagLog.info(DiagTopic.App, "zeta-hub 已自动恢复 pid=$pid，本次运行第 $count 次，累计 $total 次")
-        runCatching { onRecovered?.invoke(snapshot) }
-        observers.forEach { runCatching { it.onRecovered(pid, count, snapshot) } }
-    }
-
+    /**
+     * 子进程意外结束（[shutdown] 关掉的不算）。正常运行满 [stableUptimeMs] 后退出的：退出记录落盘后结束应用进程（[exitApp]），
+     * 由系统按无障碍服务与数字助理把应用重新拉起；起来不到这么久就退出的按启动失败记，这个应用进程里不再起新的子进程。
+     */
     private fun onChildLost(lostChild: Child, exit: HubExit) {
-        val wasActive =
-            synchronized(stateLock) {
-                if (child === lostChild) {
-                    child = null
-                    true
-                } else {
-                    false
-                }
-            }
-        recordExit(exit)
-        // 起来很快又退出的与启动失败同样退避；启动中退出的由重启循环计数
-        if (exit.started) {
-            if (exit.uptimeMs >= STABLE_UPTIME_MS) consecutiveFailures.set(0)
-            else consecutiveFailures.incrementAndGet()
-        }
-        observers.forEach { runCatching { it.onExited(exit.pid, exit) } }
-        if (!closed.get() && autoRestart && (wasActive || hasInitialized.get())) {
-            needsRecovery.set(true)
-            scheduleRecovery()
+        synchronized(stateLock) { if (child === lostChild) child = null }
+        if (closed.get()) return
+        if (exit.started && exit.uptimeMs >= stableUptimeMs) {
+            endWithHub(exit)
+        } else {
+            startFailed(exit, terminal = exit.started)
         }
     }
 
-    private fun recordExit(exit: HubExit) {
+    private fun endWithHub(exit: HubExit) {
         val total = exitLog.record(exit)
-        val level =
-            when (exit.kind) {
-                HubExitKind.GoPanic,
-                HubExitKind.Error -> DiagLevel.Error
-                else -> DiagLevel.Warn
-            }
-        DiagLog.log(level, DiagTopic.App, HubExits.logMessage(exit, total))
+        DiagLog.log(
+            levelOf(exit),
+            DiagTopic.App,
+            HubExits.logMessage(exit, total) + "\nZeta 跟着退出，由系统重新拉起",
+        )
+        DiagLog.flush(EXIT_FLUSH_MS)
+        exitApp(exit)
     }
 
-    /** 下一次重启前要等多久（测试用来确认退避在累加）。 */
-    internal val nextRestartDelayMs: Long
-        get() = backoffMs(consecutiveFailures.get())
-
-    private fun scheduleRecovery() {
-        if (closed.get() || !recoveryScheduled.compareAndSet(false, true)) return
-        runCatching { recoveryExecutor.execute(::runRecoveryLoop) }
-            .onFailure { recoveryScheduled.set(false) }
+    /** 记一次启动失败（连续次数存进退出记录）并告诉观察者；[terminal] 为真时这个应用进程里不再起子进程，之后的调用都以这个原因失败。 */
+    private fun startFailed(exit: HubExit, terminal: Boolean) {
+        val failures = exitLog.failed(exit)
+        val total = exitLog.snapshot().exits
+        DiagLog.log(
+            levelOf(exit),
+            DiagTopic.App,
+            HubExits.logMessage(exit, total) + "\n连续启动失败 $failures 次",
+        )
+        if (terminal) failure = exit.reason.ifEmpty { HubExits.cause(exit) }
+        observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
     }
 
-    private fun runRecoveryLoop() {
-        try {
-            while (!closed.get() && needsRecovery.get() && currentChild() == null) {
-                val delay = backoffMs(consecutiveFailures.get())
-                if (delay > 0L && shutdownLatch.await(delay, TimeUnit.MILLISECONDS)) return
-                val attempt = runCatching { startAndInit() }
-                if (attempt.isSuccess) return
-                val failures = consecutiveFailures.incrementAndGet()
-                val cause = attempt.exceptionOrNull()?.message.orEmpty()
-                DiagLog.warn(
-                    DiagTopic.App,
-                    "zeta-hub 重启失败（第 $failures 次）：$cause",
-                )
-            }
-        } finally {
-            recoveryScheduled.set(false)
-            if (!closed.get() && needsRecovery.get() && currentChild() == null) {
-                scheduleRecovery()
-            }
+    private fun levelOf(exit: HubExit): DiagLevel =
+        when (exit.kind) {
+            HubExitKind.GoPanic,
+            HubExitKind.Error -> DiagLevel.Error
+            else -> DiagLevel.Warn
         }
-    }
 
     private fun onChangedPushed(seq: Long) {
         latestChangedSeq.accumulateAndGet(seq, ::maxOf)
@@ -892,7 +875,7 @@ class ZetaHubClient(
                 CallbackAnswer(error = message)
             }
 
-        /** 标准输出断了或写不进去：先让在途请求失败，再等进程自己结束（等不到就结束它），记下退出并安排重启。 */
+        /** 标准输出断了或写不进去：先让在途请求失败，再等进程自己结束（等不到就结束它），交给 [onChildLost]。 */
         fun markLost() {
             val why = lastError.ifEmpty { "zeta-hub exited" }
             reason = why
@@ -913,7 +896,7 @@ class ZetaHubClient(
             stopProcess()
             val exit = collectExit(started = false, killedByZeta = alive)
             failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
-            if (!closed.get()) recordExit(exit)
+            if (!closed.get()) startFailed(exit, terminal = false)
             return exit
         }
 
@@ -1021,13 +1004,14 @@ class ZetaHubClient(
          */
         const val PROBE_TIMEOUT_MS = 45_000L + 60_000L
 
-        private const val INITIAL_RESTART_BACKOFF_MS = 250L
-        private const val MAX_RESTART_BACKOFF_MS = 5_000L
         private const val SHUTDOWN_WAIT_MS = 2_000L
         private const val DESTROY_WAIT_MS = 1_500L
 
-        /** 起来不到这么久就退出的，按启动失败退避。 */
+        /** 起来不到这么久就退出的按启动失败记，不结束应用（见类注释）。 */
         const val STABLE_UPTIME_MS = 30_000L
+
+        /** 结束应用进程前等运行日志写完多久。 */
+        private const val EXIT_FLUSH_MS = 2_000L
 
         /** 标准输出断了以后等进程自己结束多久，过了由 Zeta 结束它。 */
         private const val EXIT_WAIT_MS = 1_500L
@@ -1041,11 +1025,9 @@ class ZetaHubClient(
                 Build.SUPPORTED_ABIS.firstOrNull() == "x86_64" && it.isFile
             } ?: File(nativeLibraryDir, LIBRARY)
 
-        /** 退避计算：首次失败前（[failures] == 0）立即重启，连续失败指数退避上限 5 秒。 */
-        internal fun backoffMs(failures: Int): Long {
-            if (failures <= 0) return 0L
-            val shift = (failures - 1).coerceAtMost(10)
-            return minOf(MAX_RESTART_BACKOFF_MS, INITIAL_RESTART_BACKOFF_MS shl shift)
+        /** 结束应用进程（自己给自己发 SIGKILL）；系统因为绑着无障碍服务与数字助理会把应用重新拉起。 */
+        fun endAppProcess() {
+            android.os.Process.killProcess(android.os.Process.myPid())
         }
 
         private fun defaultResolve(host: String): List<String> =

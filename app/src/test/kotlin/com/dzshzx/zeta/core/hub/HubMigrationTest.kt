@@ -239,7 +239,6 @@ class HubMigrationTest {
                             trackRunning = false,
                         )
                     },
-                    autoRestart = false,
                     program = ::hubBinary,
                 )
                 .also(clients::add)
@@ -484,7 +483,6 @@ class HubMigrationTest {
                                 trackRunning = false,
                             )
                         },
-                        autoRestart = false,
                         program = ::hubBinary,
                     )
                     .also(clients::add)
@@ -602,7 +600,6 @@ class HubMigrationTest {
                                 trackRunning = false,
                             )
                         },
-                        autoRestart = false,
                         program = ::hubBinary,
                     )
                     .also(clients::add)
@@ -816,7 +813,6 @@ class HubMigrationTest {
                             trackRunning = false,
                         )
                     },
-                    autoRestart = false,
                     program = ::hubBinary,
                 )
                 .also(clients::add)

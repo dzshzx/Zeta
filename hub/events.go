@@ -3,8 +3,6 @@ package hub
 import (
 	"cmp"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"log"
 	"slices"
@@ -115,20 +113,13 @@ func (h *Hub) SetPhoneConfig(opts chat.OpenOptions) {
 }
 
 // ConvID 返回设备 backend 上对话 conv 的标识（第一次问到时登记）；conv 为 nil 时返回空串。
-// 标识形如「设备/实例标记-序号」，在这个中枢实例里只发一次：对话的名字（chat.Client 里的 w1、w2）在连接重建、
-// Android 的 zeta-hub 子进程重启后会从头再来，拿它当标识时客户端手里的旧编号会指到另一个对话上。
+// 标识形如「设备/序号」，在这个中枢里只发一次：对话的名字（chat.Client 里的 w1、w2）在连接重建后会从头再来，
+// 拿它当标识时客户端手里的旧编号会指到另一个对话上。
 func (h *Hub) ConvID(backend string, conv *chat.Conversation) string {
 	if conv == nil {
 		return ""
 	}
 	return h.trackConv(backend, conv, nil).convID
-}
-
-// newConvEpoch 是一个中枢实例的随机标记（8 个十六进制字符）。
-func newConvEpoch() string {
-	var b [4]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
 }
 
 func cloneUnattended(u *Unattended) *Unattended {
@@ -160,7 +151,7 @@ func (h *Hub) trackConv(backend string, conv *chat.Conversation, u *Unattended) 
 func (h *Hub) registerLocked(backend string, conv *chat.Conversation, ident string, prompts []prompt.Prompt) *convMeta {
 	h.convSeq++
 	m := &convMeta{
-		convID:      backend + "/" + h.convEpoch + "-" + strconv.FormatUint(h.convSeq, 10),
+		convID:      backend + "/" + strconv.FormatUint(h.convSeq, 10),
 		backend:     backend,
 		lastIdent:   ident,
 		lastPrompts: promptSignature(prompts),

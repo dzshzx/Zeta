@@ -17,8 +17,6 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -26,7 +24,6 @@ import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -40,7 +37,6 @@ import org.robolectric.annotation.Config
  * - `state.snapshot` / `state.delta` 投射到 `SessionList`（多设备、`pinned`、排序、搜索、`problem`、活动状态）
  * - 会话列表写操作与查询 RPC（`list`、`sort`、`pin`、`rename`、`archive`、`delete`、`end`、`search`、`search.clear`）
  * - `SessionList` 由 Go 中枢驱动时不再在 Kotlin 侧重复建立 `HelperServe` 订阅连接
- * - `zeta-hub` 被 `kill -9` 自动重启后，`SessionList` 自动完成全量状态恢复
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -98,9 +94,8 @@ class HubSessionBridgeTest {
     private fun probeHostKey(target: String): String =
         probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
-    private fun startRealHubClient(dir: File, autoRestart: Boolean = true): ZetaHubClient =
-        realHubClient(key, assetsDir, dir, "Pixel-Bridge", realHelperAssets(), autoRestart)
-            .also(clients::add)
+    private fun startRealHubClient(dir: File): ZetaHubClient =
+        realHubClient(key, assetsDir, dir, "Pixel-Bridge", realHelperAssets()).also(clients::add)
 
     private fun newOfflineHub(): ConversationHub {
         val platform =
@@ -206,7 +201,7 @@ class HubSessionBridgeTest {
         hub.settings.backend = host1.id
         hub.settings.paneAll = false
 
-        val client = startRealHubClient(hubDir, autoRestart = true)
+        val client = startRealHubClient(hubDir)
         val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
         hub.sessionList.attachHubBridge(bridge)
         assertTrue(hub.sessionList.hubDriven)
@@ -267,37 +262,7 @@ class HubSessionBridgeTest {
         hub.listOnly(host1.id)
         awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) }
 
-        // 9. kill -9 强杀真实 zeta-hub 子进程：自动重启并通过 onRecovered 自动全量恢复 SessionList
-        val pidBefore = checkNotNull(client.currentPid())
-        val recoveredLatch = CountDownLatch(1)
-        client.addObserver(
-            object : ZetaHubClient.ChildObserver {
-                override fun onRecovered(
-                    pid: Long,
-                    restartCount: Int,
-                    snapshot: kotlinx.serialization.json.JsonObject,
-                ) {
-                    recoveredLatch.countDown()
-                }
-            },
-        )
-        // 先清空 SessionList 的内存，验证恢复必须真正来自新子进程的全量快照与推送
-        hub.sessionList.clear()
-        assertTrue(hub.sessionList.sessions.isEmpty())
-
-        assertEquals(0, ProcessBuilder("kill", "-9", pidBefore.toString()).start().waitFor())
-        assertTrue("kill -9 后应自动恢复", recoveredLatch.await(15, TimeUnit.SECONDS))
-        val pidAfter = checkNotNull(client.currentPid())
-        assertNotEquals(pidBefore, pidAfter)
-
-        awaitMain {
-            hub.sessionList.sort == SessionSort.Created &&
-                hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) &&
-                hub.sessionList.sessions.firstOrNull { it.id == s2 }?.title == "缓存已核对" &&
-                hub.sessionList.sessions.firstOrNull { it.id == s2 }?.pinned == true
-        }
-
-        // 10. 批量删除 RPC：同时删掉 s1 与 s2，确认列表清空且远端记录文件被真正删除
+        // 9. 批量删除 RPC：同时删掉 s1 与 s2，确认列表清空且远端记录文件被真正删除
         val file1 = File(home1, ".claude/projects/-home-one/$s1.jsonl")
         val file2 = File(home1, ".claude/projects/-home-one/$s2.jsonl")
         hub.sessionList.delete(hub.sessionList.sessions.filter { it.id == s1 || it.id == s2 })

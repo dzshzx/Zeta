@@ -12,7 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 internal class HubClientBinding(
     private val closed: AtomicBoolean,
     private val provider: () -> ZetaHubClient,
-    private val observer: ZetaHubClient.ChildObserver,
+    private val observer: ZetaHubClient.ChildObserver? = null,
     private val deltaListener: ((HubDelta) -> Unit)? = null,
     private val eventListener: ((HubEvent) -> Unit)? = null,
 ) {
@@ -32,7 +32,7 @@ internal class HubClientBinding(
             client = next
             deltaListener?.let(next::addDeltaListener)
             eventListener?.let(next::addEventListener)
-            next.addObserver(observer)
+            observer?.let(next::addObserver)
         }
     }
 
@@ -61,20 +61,17 @@ internal class HubClientBinding(
     private fun detach(old: ZetaHubClient) {
         deltaListener?.let(old::removeDeltaListener)
         eventListener?.let(old::removeEventListener)
-        old.removeObserver(observer)
+        observer?.let(old::removeObserver)
     }
 }
 
-/** 主线程上的补丁顺序判断：丢弃 `zeta-hub` 崩溃重启前（更早一代）的补丁，以及同一代里序号倒退的非全量补丁， 避免旧增量覆盖恢复后的全量快照。只在主线程使用。 */
+/** 主线程上的补丁顺序判断：丢弃序号倒退的非全量补丁，避免旧增量覆盖之后的全量快照。只在主线程使用。 */
 internal class HubPatchOrder {
-    private var generation = -1L
     private var seq = -1L
 
-    /** 补丁应当应用时记下它的代与序号并返回 true。 */
-    fun accept(gen: Long, seq: Long, full: Boolean): Boolean {
-        if (gen < generation) return false
-        if (gen == generation && !full && seq > 0L && seq < this.seq) return false
-        generation = gen
+    /** 补丁应当应用时记下它的序号并返回 true。 */
+    fun accept(seq: Long, full: Boolean): Boolean {
+        if (!full && seq > 0L && seq < this.seq) return false
         if (seq > 0L) this.seq = seq
         return true
     }

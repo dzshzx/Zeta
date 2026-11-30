@@ -90,8 +90,7 @@ interface ComposerHubBridge {
  * - 草稿存盘、切对话保留、新对话共用、改号（rekey）、删会话清草稿与侧栏草稿预览由 `zeta-hub` 统一落盘与广播；
  * - 常用指令走 `prompts.*` RPC，首次为空且本机旧配置有常用指令时自动同步入中枢；
  * - 文件上传、取消移除与远端路径校验走 `composer.upload` / `composer.remove_upload` / `composer.check_paths`，不经
- *   Kotlin `LinuxShell`；
- * - 监听 [ZetaHubClient.ChildObserver.onRecovered]，子进程被 `kill -9` 重启后自动从中枢恢复草稿与常用指令。
+ *   Kotlin `LinuxShell`。
  */
 class HubComposerBridge(
     private val drafts: ComposerDrafts,
@@ -121,13 +120,6 @@ class HubComposerBridge(
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) syncDrafts()
-            }
-
-            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                if (closed.get()) return
-                initialSynced.set(true)
-                applySessionPreviewsFromObject(snapshot)
-                runCatching { rpcExecutor.execute(::recoverFromHub) }
             }
         }
 
@@ -406,21 +398,6 @@ class HubComposerBridge(
                 } ?: return
         main.post {
             if (!closed.get()) drafts.applyHubSessionPreviews(previews)
-        }
-    }
-
-    private fun recoverFromHub() {
-        val client = binding.obtain() ?: return
-        runCatching {
-            val raw = client.call("drafts.list").jsonObject
-            val reply = HubComposerDecoder.decodeDraftsReply(raw)
-            main.post {
-                if (!closed.get()) drafts.applyHubDrafts(reply.records, reply.previews)
-            }
-        }
-        runCatching {
-            val list = HubComposerDecoder.decodePrompts(client.call("prompts").jsonObject)
-            updateObservedPrompts(list)
         }
     }
 

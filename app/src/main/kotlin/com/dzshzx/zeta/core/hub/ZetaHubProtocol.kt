@@ -48,7 +48,7 @@ data class SharedFolderSpec(val name: String, val source: String)
 /** `zeta-hub` `init` 中的手机工具配置（对应 `hub/mobile.phoneConfigParams`）。 */
 data class PhoneConfigSpec(val phone: Boolean = false, val mcpConfig: JsonElement? = null)
 
-/** 传给 `zeta-hub` `init` 的初始化参数快照，子进程重启时原样重放最新状态。 */
+/** 传给 `zeta-hub` `init` 的初始化参数快照，拉起子进程时按当时的最新状态生成。 */
 data class HubInitConfig(
     val dir: String,
     val device: String,

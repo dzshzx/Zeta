@@ -111,9 +111,7 @@ private data class AccountTarget(val backend: String, val harness: String)
  * 将 Android 的 [com.dzshzx.zeta.core.AccountService] 与 [com.dzshzx.zeta.core.QuotaService] 桥接到 Go
  * 共用中枢 `zeta-hub`：
  * - 账号列表、切换、移除、登录（授权网址与授权码）、中转增删改与拉模型、订阅额度查询与刷新都经 `zeta-hub` RPC 执行；
- * - 监听 [ZetaHubClient] 的增量状态推送（`state.delta`）按需拉取最新 `accounts` 视图并投射至主线程；
- * - 监听 [ZetaHubClient.ChildObserver.onRecovered]，`zeta-hub` 崩溃重启后自动为已跟踪设备重新执行 `accounts.open`
- *   恢复账号与额度状态。
+ * - 监听 [ZetaHubClient] 的增量状态推送（`state.delta`）按需拉取最新 `accounts` 视图并投射至主线程。
  */
 class HubAccountsBridge(
     private val hub: ConversationHub,
@@ -147,16 +145,7 @@ class HubAccountsBridge(
         }
     }
 
-    private val childObserver =
-        object : ZetaHubClient.ChildObserver {
-            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                if (closed.get()) return
-                notifyDeltaSignal()
-                runCatching { rpcExecutor.execute(::recoverWatched) }
-            }
-        }
-
-    private val binding = HubClientBinding(closed, clientProvider, childObserver, deltaListener)
+    private val binding = HubClientBinding(closed, clientProvider, deltaListener = deltaListener)
 
     /** 将监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
     fun bindClient(client: ZetaHubClient) = binding.bind(client)
@@ -575,15 +564,6 @@ class HubAccountsBridge(
             }
         } finally {
             syncScheduled.set(false)
-        }
-    }
-
-    private fun recoverWatched() {
-        val client = binding.obtain() ?: return
-        for (target in activeTargets()) {
-            runCatching { client.call("accounts.open", targetParams(target)) }
-            val patch = fetchPatch(client, target) ?: continue
-            main.post { applyPatch(target, patch) }
         }
     }
 

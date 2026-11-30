@@ -304,10 +304,8 @@ class ConversationHub(val platform: HubPlatform) {
     private fun readClaudeDefaults(backend: String, harness: String = Harnesses.CLAUDE) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingDefaults != null) return
-        val activeBridge = configBridge
-        if (activeBridge != null) {
+        if (configBridge != null) {
             if (!usable(backend)) return
-            activeBridge.trackDefaults(backend, harness)
         } else if (shell(backend) == null) {
             return
         }

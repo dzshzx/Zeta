@@ -88,7 +88,6 @@ class DiagnosticsShots : ShotTest() {
                     stderr = "zeta: 连上 local",
                 ),
             )
-            restarted()
             record(
                 HubExit(
                     at = now - 600_000,
@@ -113,7 +112,6 @@ class DiagnosticsShots : ShotTest() {
                             .trimIndent(),
                 ),
             )
-            restarted()
         }
 
     @Composable

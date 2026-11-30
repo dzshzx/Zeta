@@ -19,7 +19,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -79,7 +78,7 @@ internal data class HubSessionPatch(
 /**
  * 将 Go 共用中枢 `zeta-hub` 的会话列表状态与操作桥接到 Android [SessionList]。
  *
- * - 监听 [ZetaHubClient] 的增量状态推送（`state.delta`）与崩溃重启全量恢复（`onRecovered`），在主线程将
+ * - 监听 [ZetaHubClient] 的增量状态推送（`state.delta`），在主线程将
  *   `sessions`、`problem`、`side`（排序、搜索结果与进度、置顶标记、活动状态、后台对话与失败提示）投射至 [SessionList]。
  * - 将所有会话列表查询与写操作按序经单线程执行器转发给 `zeta-hub` RPC，不在 Kotlin 侧重复拉起 `HelperServe` 订阅连接。
  */
@@ -95,8 +94,6 @@ class HubSessionBridge(
 
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private val generation = AtomicLong(0L)
-
     private val patchOrder = HubPatchOrder()
 
     private val childObserver =
@@ -105,14 +102,6 @@ class HubSessionBridge(
                 if (!closed.get() && !initialSynced.get()) {
                     runCatching { rpcExecutor.execute { ensureReadyClient() } }
                 }
-            }
-
-            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                if (closed.get()) return
-                val gen = generation.incrementAndGet()
-                val seq = snapshot.long("seq") ?: 0L
-                initialSynced.set(true)
-                postPatch(gen, seq, HubSessionDecoder.decodeSnapshot(snapshot))
             }
         }
 
@@ -205,17 +194,15 @@ class HubSessionBridge(
 
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        val gen = generation.get()
-        val patch = HubSessionDecoder.decodeDelta(delta)
-        postPatch(gen, delta.seq, patch)
+        postPatch(delta.seq, HubSessionDecoder.decodeDelta(delta))
     }
 
-    private fun postPatch(gen: Long, seq: Long, patch: HubSessionPatch) {
-        main.post { applyOnMain(gen, seq, patch) }
+    private fun postPatch(seq: Long, patch: HubSessionPatch) {
+        main.post { applyOnMain(seq, patch) }
     }
 
-    private fun applyOnMain(gen: Long, seq: Long, patch: HubSessionPatch) {
-        if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
+    private fun applyOnMain(seq: Long, patch: HubSessionPatch) {
+        if (closed.get() || !patchOrder.accept(seq, patch.full)) return
         sessionList.applyHubPatch(patch)
         val failed = patch.failedMessage?.takeIf { it.isNotEmpty() }
         if (failed != null && hub.foreground) {
@@ -261,9 +248,7 @@ class HubSessionBridge(
                     )
                     return null
                 }
-            val gen = generation.get()
-            val seq = snapshot.long("seq") ?: 0L
-            postPatch(gen, seq, HubSessionDecoder.decodeSnapshot(snapshot))
+            postPatch(snapshot.long("seq") ?: 0L, HubSessionDecoder.decodeSnapshot(snapshot))
         }
         return client
     }

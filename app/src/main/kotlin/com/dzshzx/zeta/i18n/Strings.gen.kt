@@ -14001,14 +14001,14 @@ object Strings {
     fun diagHubTitle(): String = catalog.say("diagHubTitle")
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它正常运行过后意外退出时，Zeta 跟着退出、由系统重新打开；刚启动就退出的不再起，记一次启动失败。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明（还没有记录时）。
      */
     fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接，意外退出后自动重启。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它正常运行过后意外退出时，Zeta 跟着退出、由系统重新打开；刚启动就退出的不再起，记一次启动失败。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
      */
@@ -14022,16 +14022,23 @@ object Strings {
     fun diagHubExits(): String = catalog.say("diagHubExits")
 
     /**
-     * 「累计自动重启」
+     * 「连续启动失败」
      *
-     * 「zeta-hub 子进程」一组里累计自动重启成功次数那一行。
+     * 「zeta-hub 子进程」一组里连续启动失败次数那一行（子进程稳定运行过一次就归零）。
      */
-    fun diagHubRestarts(): String = catalog.say("diagHubRestarts")
+    fun diagHubFailures(): String = catalog.say("diagHubFailures")
+
+    /**
+     * 「{count, plural, other {Zeta 中枢没能启动（连续第 {count} 次）：{reason}}}」
+     *
+     * zeta-hub 子进程启动即失败（起不来、握手不成、起来很快又退出）时弹出的提示；reason 是退出原因。
+     */
+    fun hubStartFailed(count: Int, reason: String): String = catalog.say("hubStartFailed", mapOf("count" to count, "reason" to reason))
 
     /**
      * 「{count, plural, other {{count} 次}}」
      *
-     * 次数，显示在「累计退出」「累计自动重启」右边。
+     * 次数，显示在「累计退出」「连续启动失败」右边。
      */
     fun diagHubTimes(count: Int): String = catalog.say("diagHubTimes", mapOf("count" to count))
 

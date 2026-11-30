@@ -42,7 +42,6 @@ internal fun realHubClient(
     dir: File,
     device: String,
     assetFiles: Map<String, String> = emptyMap(),
-    autoRestart: Boolean = true,
 ): ZetaHubClient =
     ZetaHubClient(
         ownKey = { key },
@@ -58,7 +57,6 @@ internal fun realHubClient(
                 trackRunning = false,
             )
         },
-        autoRestart = autoRestart,
         program = ::hubBinary,
     )
 
@@ -76,7 +74,6 @@ internal fun probeHubHostKey(
                 assetsDir = assetsDir,
                 dir = File(tempDir, "probe-${System.nanoTime()}").apply { mkdirs() },
                 device = "Pixel-Probe",
-                autoRestart = false,
             )
             .also(track)
     val reply =

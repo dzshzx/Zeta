@@ -2,7 +2,6 @@ package hub
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -11,37 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
-// Android 的 zeta-hub 子进程重启后，新进程从头给对话起名（w1、w2……）。交给客户端的 ConvID 不能跟着名字走：
-// 否则客户端手里重启前的编号会指到新进程里另一个对话上。
-func TestConvIDsAreNotReusedByANewHub(t *testing.T) {
-	var ids []string
-	for range 2 {
-		h, _ := newSyncHub(t)
-		remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
-		h.Start()
-		h.NewChatOn(remote.ID)
-		ch := h.Chat()
-		if ch == nil || ch.Conv == nil {
-			t.Fatal("chat not opened")
-		}
-		if ch.Conv.Name() != "w1" {
-			t.Fatalf("conv name = %q, want w1", ch.Conv.Name())
-		}
-		id := h.ConvID(remote.ID, ch.Conv)
-		if !strings.HasPrefix(id, remote.ID+"/") || id == remote.ID+"/w1" {
-			t.Fatalf("ConvID = %q", id)
-		}
-		if again := h.ConvID(remote.ID, ch.Conv); again != id {
-			t.Fatalf("ConvID changed: %q then %q", id, again)
-		}
-		ids = append(ids, id)
-	}
-	if ids[0] == ids[1] {
-		t.Fatalf("two hubs gave the same ConvID %q", ids[0])
-	}
-}
-
-// 客户端拿着重启前的编号回答确认：中枢里没有这个编号，按会话号在后台接回那个对话再答，不落到聊天窗格里的对话上。
+// 客户端给的编号在中枢里对不上（还没对上编号、或那一份已经关掉）时回答确认：按会话号在后台打开那个对话再答，不落到聊天窗格里的对话上。
 func TestReplyPromptWithStaleIDReopensBySession(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -91,7 +60,7 @@ type codedErr string
 func (e codedErr) Error() string { return string(e) }
 func (e codedErr) Code() string  { return string(e) }
 
-// 重启前开着的新对话（还没有会话号）按核心的 key 接回；核心里已经没有它时照新对话打开。
+// 还没有会话号的对话按核心的 key 重开到聊天窗格；核心里已经没有它时照新对话打开。
 func TestReopenChatByKeyFallsBackWhenGone(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -147,7 +116,7 @@ func methodsOf(calls []hubtest.Call) []string {
 	return out
 }
 
-// zeta-hub 子进程重启后，核心推来的忙闲先到：中枢在后台接回了进行中的会话；界面接着重开同一个会话时，
+// 核心推来的忙闲先到：中枢在后台打开了进行中的会话；界面接着打开同一个会话时，
 // 要把后台那份换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份还一直拿着进程）。
 func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 	h, d := newSyncHub(t)
@@ -179,7 +148,7 @@ func TestOpenSessionAdoptsBackgroundCopy(t *testing.T) {
 	}
 }
 
-// 重启后后台接回的对话还没在客户端重新对上编号：按会话号离开它要关掉中枢那份；没开着的不为关它去打开。
+// 中枢按忙闲在后台打开的对话，客户端还没对上编号：按会话号离开它要关掉中枢那份；没开着的不为关它去打开。
 func TestBackgroundLeaveWithStaleIDFindsBySession(t *testing.T) {
 	h, d := newSyncHub(t)
 	h.SetTrackRunning(true)
@@ -203,7 +172,7 @@ func TestBackgroundLeaveWithStaleIDFindsBySession(t *testing.T) {
 	}
 }
 
-// 后台还没有会话号的对话（客户端只知道核心的 key）：编号作废后按 key 在已开着的里找到它，确认、打断、手机工具应答照样送达。
+// 后台还没有会话号的对话（客户端只知道核心的 key）：编号对不上时按 key 在已开着的里找到它，确认、打断、手机工具应答照样送达。
 func TestStaleRefFindsUnnamedConversationByKey(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
@@ -226,7 +195,7 @@ func TestStaleRefFindsUnnamedConversationByKey(t *testing.T) {
 	}
 }
 
-// 只知道 key 的对话还没在新进程里开着（手机工具调用途中重启，核心报会话号的推送还没到）：按 key 接回核心里那一个再回送；
+// 只知道 key 的对话在中枢里没开着（核心报会话号的推送还没到）：按 key 接回核心里那一个再回送；
 // 核心里已经没有它时出错，不为回送去开一个新对话。
 func TestStaleRefReattachesByKeyOnly(t *testing.T) {
 	h, d := newSyncHub(t)

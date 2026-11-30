@@ -13,7 +13,6 @@ import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -80,9 +79,6 @@ interface ConfigHubBridge {
     /** 写入设备 [backend] 的新对话默认工具（`device.setharness`）。 */
     fun setDefaultHarness(backend: String, harness: String)
 
-    /** 登记已加载过默认值的 `(backend, harness)`，便于 `zeta-hub` 崩溃重启后自动恢复。 */
-    fun trackDefaults(backend: String, harness: String)
-
     fun close()
 
     companion object {
@@ -101,8 +97,7 @@ interface ConfigHubBridge {
  * 将 Android 配置页（Claude Code / Antigravity 配置、新对话默认值、模型清单与本地 Claude 设置）桥接到 Go 共用中枢 `zeta-hub`：
  * - `config.*` / `system.*` / `diag.*` 经 `core` RPC 转发，不再在 Kotlin 侧另建 `HelperServe` 连接；
  * - 模型清单走 `claudecfg.models`，自动压缩/自动标题走 `claudecfg.local` / `claudecfg.setlocal`，默认工具走
- *   `device.setharness`；
- * - 监听 [ZetaHubClient.ChildObserver.onRecovered]，`zeta-hub` 被杀重启后自动重拉已跟踪设备的默认值与本地设置。
+ *   `device.setharness`。
  */
 class HubConfigBridge(
     private val hub: ConversationHub,
@@ -110,23 +105,13 @@ class HubConfigBridge(
 ) : ConfigHubBridge {
     private val main = MainHandler()
     private val closed = AtomicBoolean(false)
-    private val trackedLocal = ConcurrentHashMap.newKeySet<String>()
-    private val trackedDefaults = ConcurrentHashMap.newKeySet<Pair<String, String>>()
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-config").apply { isDaemon = true }
     }
 
-    private val childObserver =
-        object : ZetaHubClient.ChildObserver {
-            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                if (closed.get()) return
-                recoverTracked()
-            }
-        }
+    private val binding = HubClientBinding(closed, clientProvider)
 
-    private val binding = HubClientBinding(closed, clientProvider, childObserver)
-
-    /** 将恢复监听挂到已创建的 [client] 上（幂等，不主动拉起子进程）。 */
+    /** 记下已创建的 [client]（幂等，不主动拉起子进程）。 */
     fun bindClient(client: ZetaHubClient) = binding.bind(client)
 
     /** 等待已排队的异步配置 RPC 执行完毕（供测试确定性等待）。 */
@@ -158,7 +143,6 @@ class HubConfigBridge(
 
     override fun fetchModels(backend: String, harness: String): HubModelChoices {
         val normalized = Harnesses.normalize(harness)
-        trackedDefaults += backend to normalized
         val client = readyClient()
         val params = buildJsonObject {
             put("backend", backend)
@@ -175,7 +159,6 @@ class HubConfigBridge(
 
     override fun refreshLocalClaude(backend: String) {
         if (closed.get()) return
-        trackedLocal += backend
         runCatching {
             rpcExecutor.execute {
                 val client = binding.obtain() ?: return@execute
@@ -203,7 +186,6 @@ class HubConfigBridge(
         autoTitle: Boolean?,
     ) {
         if (closed.get()) return
-        trackedLocal += backend
         applyLocalPatchToSettings(
             backend,
             autoCompact,
@@ -241,7 +223,6 @@ class HubConfigBridge(
     override fun setDefaultHarness(backend: String, harness: String) {
         if (closed.get()) return
         val normalized = Harnesses.normalize(harness)
-        trackedLocal += backend
         hub.settings.withoutHubSync { hub.settings.setDefaultHarness(backend, normalized) }
         val params = buildJsonObject {
             put("id", backend)
@@ -261,47 +242,10 @@ class HubConfigBridge(
         }
     }
 
-    override fun trackDefaults(backend: String, harness: String) {
-        trackedDefaults += backend to Harnesses.normalize(harness)
-    }
-
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
         rpcExecutor.shutdownNow()
-    }
-
-    private fun recoverTracked() {
-        val locals = trackedLocal.toList()
-        locals.forEach(::refreshLocalClaude)
-        syncDevicesDefaultHarness()
-        val defaults = trackedDefaults.toList()
-        if (defaults.isEmpty()) return
-        main.post {
-            if (closed.get()) return@post
-            defaults.forEach { (backend, harness) ->
-                if (backend in hub.backends) hub.refreshClaudeDefaults(backend, harness)
-            }
-        }
-    }
-
-    private fun syncDevicesDefaultHarness() {
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                val arr =
-                    runCatching { client.call("devices") as? JsonArray }.getOrNull()
-                        ?: return@execute
-                val harnesses = HubConfigDecoder.decodeDeviceHarnesses(arr)
-                if (harnesses.isEmpty()) return@execute
-                main.post {
-                    if (closed.get()) return@post
-                    hub.settings.withoutHubSync {
-                        harnesses.forEach { (id, h) -> hub.settings.setDefaultHarness(id, h) }
-                    }
-                }
-            }
-        }
     }
 
     private fun applyLocalPatchToSettings(

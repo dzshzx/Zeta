@@ -20,13 +20,10 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -41,7 +38,6 @@ import org.robolectric.annotation.Config
  * - 草稿同步、切换对话保留草稿、新对话共用草稿、改号（rekey）、删会话清草稿与侧栏预览，且不再写旧 `zeta_drafts`
  * - 常用指令经 `prompts.*` RPC 增删改排，且首次为空时兼容迁入本机旧常用指令
  * - 附件上传、取消移除与远端路径校验经 `zeta-hub` RPC 执行，不走 Kotlin `LinuxShell`
- * - `zeta-hub` 被 `kill -9` 重启后，经 `onRecovered` 自动恢复草稿与侧栏预览
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -80,9 +76,8 @@ class HubComposerBridgeTest {
     private fun probeHostKey(target: String): String =
         probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
-    private fun startRealHubClient(dir: File, autoRestart: Boolean = true): ZetaHubClient =
-        realHubClient(key, assetsDir, dir, "Pixel-Composer", realHelperAssets(), autoRestart)
-            .also(clients::add)
+    private fun startRealHubClient(dir: File): ZetaHubClient =
+        realHubClient(key, assetsDir, dir, "Pixel-Composer", realHelperAssets()).also(clients::add)
 
     private fun newRemoteSetup(hostId: String = "r-comp0001"): Pair<TestSshServer, RemoteHost> {
         val sshHome = File(tempDir, "ssh-home-$hostId").apply { mkdirs() }
@@ -139,7 +134,7 @@ class HubComposerBridgeTest {
                     null
                 },
             )
-        val client = startRealHubClient(hubDir, autoRestart = false)
+        val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
@@ -205,7 +200,7 @@ class HubComposerBridgeTest {
                 settings = hub.settings,
                 shellFor = { null },
             )
-        val client = startRealHubClient(hubDir, autoRestart = false)
+        val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val legacy = listOf(SavedPrompt("legacy-1", "旧指令", "总结本周改动"))
@@ -264,7 +259,7 @@ class HubComposerBridgeTest {
                     null
                 },
             )
-        val client = startRealHubClient(hubDir, autoRestart = false)
+        val client = startRealHubClient(hubDir)
         assertTrue(client.start() > 0L)
 
         val bridge =
@@ -305,68 +300,6 @@ class HubComposerBridgeTest {
         assertEquals("# 摘要", File(bytesPath!!).readText(Charsets.UTF_8))
 
         assertEquals("全流程绝不走 Kotlin LinuxShell", 0, shellCalls.get())
-    }
-
-    @Test
-    fun kill9RestartsZetaHubAndRecoversDraftsAutomatically() {
-        val platform =
-            AndroidHubPlatform(app, keyFactory = { key }, keyStore = MemorySshKeyStore())
-                .also(platforms::add)
-        val hub = ConversationHub(platform)
-        val drafts =
-            ComposerDrafts(
-                prefs = SharedPrefStore(app, "unused_drafts_recover"),
-                imageDir = File(tempDir, "unused-img-recover"),
-                settings = hub.settings,
-                shellFor = { null },
-            )
-        val client = startRealHubClient(hubDir, autoRestart = true)
-        val firstPid = client.start()
-        assertTrue(firstPid > 0L)
-
-        val recoveredLatch = CountDownLatch(1)
-        client.addObserver(
-            object : ZetaHubClient.ChildObserver {
-                override fun onRecovered(
-                    pid: Long,
-                    restartCount: Int,
-                    snapshot: kotlinx.serialization.json.JsonObject,
-                ) {
-                    recoveredLatch.countDown()
-                }
-            },
-        )
-
-        val bridge =
-            HubComposerBridge(
-                    drafts = drafts,
-                    tempUploadDir = File(tempDir, "stage-recover"),
-                    clientProvider = { client },
-                )
-                .also(bridges::add)
-        bridge.bindClient(client)
-        drafts.attachHubBridge(bridge)
-        bridge.flush()
-
-        val conv = testConv(hub, sessionId = "s-recover-01")
-        val draft = drafts.of(conv)
-        draft.input.setTextAndPlaceCursorAtEnd("进程崩溃后必须还在的草稿")
-        drafts.save(draft)
-        bridge.flush()
-        awaitMain(5) { drafts.preview("s-recover-01") == "进程崩溃后必须还在的草稿" }
-
-        // 清空本地预览缓存以验证恢复确实来自重启后的 zeta-hub
-        drafts.applyHubPreviews(emptyMap())
-        assertNull(drafts.preview("s-recover-01"))
-
-        // 向真实 zeta-hub 子进程发送 SIGKILL (kill -9)
-        val killExit = ProcessBuilder("kill", "-9", firstPid.toString()).start().waitFor()
-        assertEquals(0, killExit)
-        assertTrue("zeta-hub 应在 kill -9 后自动重启恢复", recoveredLatch.await(15, TimeUnit.SECONDS))
-        val newPid = checkNotNull(client.currentPid())
-        assertNotEquals("重启后的 PID 应不同", firstPid, newPid)
-
-        awaitMain(10) { drafts.preview("s-recover-01") == "进程崩溃后必须还在的草稿" }
     }
 
     /** 前两次 drafts.list 答出错、之后答一份草稿预览的假中枢；`push` 答完再推一次 changed，state.delta 答一份空增量。 */
@@ -427,7 +360,6 @@ class HubComposerBridgeTest {
                     ownKey = { key },
                     keyStore = MemorySshKeyStore(),
                     initConfig = { HubInitConfig(dir = hubDir.path, device = "Pixel-Retry") },
-                    autoRestart = false,
                     program = { script },
                 )
                 .also(clients::add)
