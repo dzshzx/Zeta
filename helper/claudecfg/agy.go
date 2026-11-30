@@ -181,6 +181,9 @@ func agyModeToZeta(agentMode string, hasAgentMode bool, toolPerm string) string 
 		if toolPerm == "always-proceed" {
 			return "bypassPermissions"
 		}
+		// 没写 agentMode 时 agy（CLI 1.5.7+）以 auto 启动；agy acp 新建会话不照这条默认走，
+		// 报的是 default，所以这里按 auto 返回，由桥设过去。
+		return "auto"
 	}
 	return ""
 }
