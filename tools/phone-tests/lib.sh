@@ -287,12 +287,41 @@ authorize_test_key() {
   restart_loopback_sshd
 }
 
+# keep_evidence <前缀>：等超时的时候把设备上的现场留在产物目录，回头看卡在哪一步。只收测试版自己的东西：
+#   <前缀>-events.jsonl  测试版运行日志（files/diag/events.jsonl）的末尾
+#   <前缀>-logcat.txt    测试版各进程最近的 logcat
+#   <前缀>-state.txt     此刻的默认网络、回环 sshd 在不在听、Debian 里的 ssh 进程、这次对话的托管目录
+# 哪一样取不到就留空，不让它盖过原来的失败。
+keep_evidence() {
+  local name=$1 pids p
+  android "tail -n 300 /data/user/0/$PKG/files/diag/events.jsonl" >"$name-events.jsonl" 2>&1 || true
+  pids=$(android "pidof $PKG" | tr -d '\r' || true)
+  : >"$name-logcat.txt"
+  for p in $pids; do android "logcat -d -t 400 --pid=$p" >>"$name-logcat.txt" 2>&1 || true; done
+  {
+    echo "== 时间"
+    android "date '+%F %T'" || true
+    echo "== 测试版进程：${pids:-没有}"
+    echo "== 默认网络"
+    android "dumpsys connectivity | grep 'Active default network'; cmd connectivity airplane-mode" || true
+    echo "== 回环 sshd"
+    loopback_sshd_listening && echo 在听 || echo 没在听
+    echo "== Debian 里的 ssh 进程"
+    android "for d in /proc/[0-9]*; do c=\$(cat \$d/cmdline 2>/dev/null | tr '\\0' ' '); case \"\$c\" in ssh*|sshd*|*/ssh\\ *) echo \"\${d#/proc/} \$c\";; esac; done; true" || true
+    if [[ -n $log ]]; then
+      echo "== 托管目录 ${log%/out.jsonl}"
+      android "ls -l ${log%/out.jsonl}; echo; tail -n 5 $log" || true
+    fi
+  } >"$name-state.txt" 2>&1
+  echo "现场留在 $name-events.jsonl、$name-logcat.txt、$name-state.txt"
+}
+
 # 远程主机上的对话断线重连（剧本 fake/remote.jsonl）：发一轮、截 first.png，调 $1 掐断 Zeta 的连接，再发一轮、截 reconnected.png；
-# 核对托管的还是同一个进程、两轮都答完。$2 是两轮答完时各查一次的检查（可省）。结果留在 run.jsonl。
+# 核对托管的还是同一个进程、两轮都答完。$2 是两轮答完时各查一次的检查（可省）。结果留在 run.jsonl；哪一轮没等到就 keep_evidence 留现场。
 two_turns_across_drop() {
   local cut=$1 check=${2:-true} host_dir pid after results
   send "remote-1"
-  wait_result 1 40 || { vd shot first-timeout.png >/dev/null; return 1; }
+  wait_result 1 40 || { vd shot first-timeout.png >/dev/null; keep_evidence first-timeout; return 1; }
   sleep 1.5
   vd shot first.png >/dev/null
   host_dir=${log%/out.jsonl}
@@ -301,7 +330,7 @@ two_turns_across_drop() {
   "$cut" || return 1
   sleep 3 # 重连第一次在 1 秒后
   send "remote-2"
-  wait_result 2 60 || { vd shot second-timeout.png >/dev/null; return 1; }
+  wait_result 2 60 || { vd shot second-timeout.png >/dev/null; keep_evidence second-timeout; return 1; }
   sleep 1.5
   vd shot reconnected.png >/dev/null
   after=$(android "cat $host_dir/pid" | tr -d '\r')
