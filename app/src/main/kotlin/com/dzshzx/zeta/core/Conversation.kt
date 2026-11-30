@@ -8,7 +8,6 @@ import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
-import com.dzshzx.zeta.core.conv.ConvChoices
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvState
@@ -564,21 +563,15 @@ class Conversation(
 
     // ---- 模型、思考强度、权限模式
 
-    @Volatile private var choices = ConvChoices()
-
-    /** 接着 [other] 里还没送出去的选择：还没开始的新对话按新的默认工作目录重建时（[ConversationHub.renewBlank]）。 */
+    /** 接着 [other] 当前选中的工具：还没开始的新对话按新的默认工作目录重建时（[ConversationHub.renewBlank]）。 */
     internal fun takeChoicesFrom(other: Conversation) {
-        initialHarness = other.initialHarness
-        choices = other.choices
+        initialHarness = other.harness
     }
 
-    /** 切换尚未开始的新对话所用的工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 切换尚未开始的新对话所用的工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]），经中枢 `composer.harness` 推送新状态。 */
     fun setHarness(value: String) {
         val normalized = Harnesses.normalize(value)
         if (!canSwitchHarness || normalized == harness) return
-        initialHarness = normalized
-        hub.refreshClaudeDefaults(backend, normalized)
-        choices = choices.copy(harness = normalized, model = "")
         hubBridge?.setHarness(this, normalized)
     }
 
@@ -627,19 +620,16 @@ class Conversation(
 
     /** 用户在这个对话里选了模型（[value] 是选择器里的值，null 或 "default" 是默认模型），只管这个对话。 */
     fun chooseModel(value: String?) {
-        choices = choices.copy(model = value.orEmpty())
         hubBridge?.setModel(this, value)
     }
 
     /** 思考强度：只管这个对话，null 回到默认设置。 */
     fun chooseEffort(value: String?) {
-        choices = choices.copy(effort = value.orEmpty())
         hubBridge?.setEffort(this, value)
     }
 
     /** 用户在输入栏选的权限模式：只管这个对话，之后按它跑。 */
     fun choosePermissionMode(value: String) {
-        choices = choices.copy(mode = value)
         hubBridge?.setMode(this, value)
     }
 
@@ -650,12 +640,6 @@ class Conversation(
 
     /** 定时任务、数字助理给这个对话定的模型和思考强度；[hint] 追加进系统提示。 */
     fun preset(model: String?, effort: String?, hint: String? = null) {
-        choices =
-            choices.copy(
-                model = model ?: choices.model,
-                effort = effort ?: choices.effort,
-                hint = hint.orEmpty(),
-            )
         hubBridge?.preset(this, model, effort, hint)
     }
 

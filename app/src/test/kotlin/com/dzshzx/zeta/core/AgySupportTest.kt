@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
@@ -28,6 +29,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 /** Antigravity CLI（agy）探测、环境安装脚本、默认工具设置、会话与对话切换、模型与账号配置的单元测试。 */
@@ -220,14 +222,15 @@ class AgySupportTest {
         assertTrue(conv.canSwitchHarness)
 
         conv.setHarness(Harnesses.AGY)
-        assertEquals(Harnesses.AGY, conv.harness)
+        assertEquals(Harnesses.CLAUDE, conv.harness)
         val open = core.next("conv.open")
-        assertEquals(Harnesses.AGY, open.str("harness"))
+        assertEquals(Harnesses.CLAUDE, open.str("harness"))
         assertEquals(Harnesses.AGY, core.next("conv.harness").str("value"))
-        awaitCore { conv.view.state.key.isNotEmpty() }
+        awaitCore { conv.harness == Harnesses.AGY && conv.view.state.key.isNotEmpty() }
 
         // 已经在核心打开的空白新对话再切回 Claude，发 conv.harness
         conv.setHarness(Harnesses.CLAUDE)
+        assertEquals(Harnesses.AGY, conv.harness)
         val switched = core.next("conv.harness")
         assertEquals(Harnesses.CLAUDE, switched.str("value"))
         awaitCore { conv.harness == Harnesses.CLAUDE }
@@ -235,6 +238,49 @@ class AgySupportTest {
         // 一旦有了消息条目，不能再切工具
         conv.coreItems(listOf(UserItem("u1", "你好")))
         assertFalse(conv.canSwitchHarness)
+    }
+
+    @Test
+    fun setHarnessDelegatesToHubWithoutMutatingLocalStateBeforeProjection() {
+        val hub = Fixtures.readyHub(app)
+        hub.renewBlank()
+        val core = FakeCore().install(hub)
+        core.respond = { null }
+        val conv = hub.current
+        assertEquals(Harnesses.CLAUDE, conv.harness)
+
+        // 未收到中枢投影前不本地改写 initialHarness，也不额外触发本地默认刷新
+        conv.setHarness(Harnesses.AGY)
+        joinThreadsNamed("zeta-defaults")
+        joinThreadsNamed("zeta-models")
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(Harnesses.CLAUDE, conv.harness)
+        assertEquals(Harnesses.CLAUDE, core.next("conv.open").str("harness"))
+        assertEquals(Harnesses.AGY, core.next("conv.harness").str("value"))
+        assertTrue(
+            core.calls.none {
+                it.method == "config.defaults.read" || it.method == "claudecfg.models"
+            },
+        )
+
+        // 中枢推送新工具后才生效，随后重建空白对话沿用该工具
+        conv.core { it.copy(harness = Harnesses.AGY) }
+        assertEquals(Harnesses.AGY, conv.harness)
+        conv.setHarness(Harnesses.AGY)
+        assertTrue(core.calls.none { it.method == "conv.harness" })
+
+        // 未知工具名归一化为 Claude 后走中枢切换，同样不本地改写
+        conv.setHarness("unknown")
+        assertEquals(Harnesses.AGY, conv.harness)
+        assertEquals(Harnesses.CLAUDE, core.next("conv.harness").str("value"))
+
+        hub.renewBlank()
+        assertEquals(Harnesses.AGY, hub.current.harness)
+
+        // 有消息后不能再切工具，不发请求
+        hub.current.coreItems(listOf(UserItem("u1", "已开始")))
+        hub.current.setHarness(Harnesses.CLAUDE)
+        assertTrue(core.calls.none { it.method == "conv.harness" })
     }
 
     @Test

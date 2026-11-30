@@ -199,15 +199,22 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     }
 
     /**
-     * 默认的应答（都答 null）：conv.open 先推整份的状态和条目；conv.model、conv.effort、conv.mode、conv.set_allow_all
-     * 像核心那样先推改了的那一项。
+     * 默认的应答（都答 null）：conv.open
+     * 先推整份的状态和条目；conv.harness、conv.model、conv.effort、conv.mode、conv.set_allow_all 像核心那样先推改了的那一项。
      */
     fun defaultReply(call: Call): String? {
         val value = call.str("value")
         when (call.method) {
             "conv.open" -> opened(call)
             "conv.harness" ->
-                state(call.conv) { it.copy(harness = Harnesses.normalize(value?.ifEmpty { null })) }
+                state(call.conv) {
+                    it.copy(
+                        harness = Harnesses.normalize(value?.ifEmpty { null }),
+                        model = null,
+                        effort = null,
+                        mode = ConvMode(),
+                    )
+                }
             "conv.model" -> {
                 val chosen =
                     value?.takeUnless { it.isEmpty() || it == Conversation.DEFAULT_MODEL }.orEmpty()
