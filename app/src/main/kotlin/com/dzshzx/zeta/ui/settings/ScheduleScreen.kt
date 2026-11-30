@@ -269,6 +269,7 @@ private fun TaskEditor(
     var cwd by remember { mutableStateOf(original?.cwd.orEmpty()) }
     var model by remember { mutableStateOf(original?.model) }
     var mode by remember { mutableStateOf(original?.permissionMode ?: Schedules.DEFAULT_MODE) }
+    var allowAll by remember { mutableStateOf(original?.allowAll ?: false) }
     var newSession by remember { mutableStateOf(original?.newSession ?: true) }
     var onlyOnChange by remember { mutableStateOf(original?.onlyOnChange ?: false) }
     var dialog by remember { mutableStateOf<EditorDialog?>(null) }
@@ -290,6 +291,7 @@ private fun TaskEditor(
                 newSession,
                 onlyOnChange = onlyOnChange,
                 harness = harness,
+                allowAll = allowAll,
             ),
             enabled = null,
             now,
@@ -389,15 +391,21 @@ private fun TaskEditor(
                 defaultCwd = defaultCwd,
                 model = model,
                 mode = mode,
+                allowAll = allowAll,
                 newSession = newSession,
                 onHarness = { chosen ->
                     if (chosen != harness) {
+                        val (nextMode, nextAllowAll) =
+                            migratePermissionForHarness(chosen, mode, allowAll)
                         harness = chosen
                         model = null
+                        mode = nextMode
+                        allowAll = nextAllowAll
                     }
                 },
                 onModel = { model = it },
                 onMode = { mode = it },
+                onAllowAll = { allowAll = it },
                 onNewSession = { newSession = it },
                 onPickCwd = { dialog = EditorDialog.Cwd },
             )
@@ -616,10 +624,12 @@ private fun TaskRunGroup(
     defaultCwd: String,
     model: String?,
     mode: String,
+    allowAll: Boolean,
     newSession: Boolean,
     onHarness: (String) -> Unit,
     onModel: (String?) -> Unit,
     onMode: (String) -> Unit,
+    onAllowAll: (Boolean) -> Unit,
     onNewSession: (Boolean) -> Unit,
     onPickCwd: () -> Unit,
 ) {
@@ -636,7 +646,7 @@ private fun TaskRunGroup(
             )
         }
         item { ModelPreference(hub, backend, model, harness, onModel) }
-        item { PermissionModePreference(mode, onMode) }
+        item { PermissionModePreference(harness, mode, allowAll, onMode, onAllowAll) }
         item {
             SwitchPreference(
                 title = Strings.settingsScheduleNewSession(),

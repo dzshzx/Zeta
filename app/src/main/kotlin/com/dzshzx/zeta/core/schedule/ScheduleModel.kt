@@ -161,6 +161,8 @@ data class ScheduledTask(
     val backend: String = Backends.LOCAL,
     /** 使用哪个命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
     val harness: String = Harnesses.CLAUDE,
+    /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
+    val allowAll: Boolean = false,
 )
 
 /** 新建、编辑时用户填的那些；[toTask] 时再补上 id 和运行记录。 */
@@ -175,6 +177,7 @@ data class TaskDraft(
     val enabled: Boolean = true,
     val onlyOnChange: Boolean = false,
     val harness: String = Harnesses.CLAUDE,
+    val allowAll: Boolean = false,
 )
 
 /** Claude 在只在有变化时提醒的运行里上报的结论（手机工具 report_scheduled_run）。 */
@@ -238,6 +241,7 @@ object Schedules {
             task.enabled,
             task.onlyOnChange,
             task.harness,
+            task.harness == Harnesses.AGY && task.allowAll,
         )
 
     /** 编辑保存：规则以外的运行记录照旧；换了“开新对话”的方式或切换工具就不再接着原来那个会话。 */
@@ -251,6 +255,7 @@ object Schedules {
             cwd = draft.cwd?.trim()?.takeIf { it.isNotEmpty() },
             model = draft.model,
             permissionMode = draft.permissionMode,
+            allowAll = nextHarness == Harnesses.AGY && draft.allowAll,
             newSession = draft.newSession,
             enabled = draft.enabled,
             onlyOnChange = draft.onlyOnChange,
@@ -536,6 +541,7 @@ object Schedules {
         if (task.backend != Backends.LOCAL) put("backend", task.backend)
         if (task.harness != Harnesses.CLAUDE) put("harness", task.harness)
         put("permissionMode", task.permissionMode)
+        if (task.harness == Harnesses.AGY && task.allowAll) put("allowAll", true)
         put("newSession", task.newSession)
         task.sessionId?.let { put("sessionId", it) }
         if (task.onlyOnChange) put("onlyOnChange", true)
@@ -610,6 +616,9 @@ object Schedules {
         val id = o.str("id")?.takeIf { it.isNotBlank() } ?: return null
         val prompt = o.str("prompt")?.takeIf { it.isNotBlank() } ?: return null
         val rule = decodeRule(o.obj("rule")) ?: return null
+        val harness = Harnesses.normalize(o.str("harness"))
+        val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
+        val legacyBypass = harness == Harnesses.AGY && rawMode == "bypassPermissions"
         return ScheduledTask(
             id = id,
             name =
@@ -620,12 +629,13 @@ object Schedules {
             enabled = o.bool("enabled") ?: true,
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
-            permissionMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE,
+            permissionMode = if (legacyBypass) "auto" else rawMode,
+            allowAll = harness == Harnesses.AGY && (legacyBypass || o.bool("allowAll") == true),
             newSession = o.bool("newSession") ?: true,
             sessionId = o.str("sessionId")?.takeIf { it.isNotBlank() },
             onlyOnChange = o.bool("onlyOnChange") == true,
             backend = o.str("backend")?.takeIf { it.isNotBlank() } ?: Backends.LOCAL,
-            harness = Harnesses.normalize(o.str("harness")),
+            harness = harness,
             created = o.long("created") ?: 0L,
             lastRun = decodeRun(o.obj("lastRun")),
             skips = (o.int("skips") ?: 0).coerceAtLeast(0),

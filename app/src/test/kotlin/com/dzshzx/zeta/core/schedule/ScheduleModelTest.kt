@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core.schedule
 
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
@@ -495,5 +496,45 @@ class ScheduleModelTest {
         assertEquals("abcde…", Schedules.preview("abcdefgh", limit = 5))
         // 摘要默认的上限；截断不从表情中间切开
         assertEquals(Schedules.MAX_SUMMARY + 1, Schedules.preview("长".repeat(300)).length)
+    }
+
+    @Test
+    fun agyAllowAllRoundTripsAndMigratesLegacyBypass() {
+        val agyTask =
+            ScheduledTask(
+                id = "a1",
+                name = "agy 任务",
+                prompt = "巡检",
+                rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
+                harness = Harnesses.AGY,
+                permissionMode = "plan",
+                allowAll = true,
+            )
+        assertEquals(listOf(agyTask), Schedules.decode(Schedules.encode(listOf(agyTask))))
+
+        // 旧版存盘：agy + bypassPermissions 迁移成 auto + allowAll=true
+        val legacyJson =
+            """
+            [
+              {"id":"leg","name":"旧任务","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"harness":"agy","permissionMode":"bypassPermissions"},
+              {"id":"cl","name":"Claude","prompt":"做点事","rule":{"kind":"daily","time":"08:00"},"harness":"claude","permissionMode":"bypassPermissions","allowAll":true}
+            ]
+            """
+                .trimIndent()
+        val decoded = Schedules.decode(legacyJson)
+        assertEquals(2, decoded.size)
+        assertEquals("auto", decoded[0].permissionMode)
+        assertTrue(decoded[0].allowAll)
+        assertEquals("bypassPermissions", decoded[1].permissionMode)
+        assertTrue(!decoded[1].allowAll)
+
+        // 切回 claude 时强制清除 allowAll
+        val switched =
+            Schedules.applyDraft(
+                agyTask,
+                Schedules.draftOf(agyTask).copy(harness = Harnesses.CLAUDE),
+            )
+        assertEquals(Harnesses.CLAUDE, switched.harness)
+        assertTrue(!switched.allowAll)
     }
 }

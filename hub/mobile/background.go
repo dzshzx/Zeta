@@ -32,6 +32,7 @@ type (
 		ConvID     string          `json:"conv_id"`
 		Text       string          `json:"text"`
 		Mode       string          `json:"mode,omitempty"`
+		AllowAll   bool            `json:"allow_all,omitempty"`
 		Rules      json.RawMessage `json:"rules,omitempty"`
 		Unattended *hub.Unattended `json:"unattended,omitempty"`
 	}
@@ -65,7 +66,7 @@ func init() {
 
 	blocking("bg.send", func(c *Core, p bgSendParams) (any, error) {
 		return c.await(func(done func(error)) {
-			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.Rules, p.Unattended, done)
+			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.AllowAll, p.Rules, p.Unattended, done)
 		})
 	})
 

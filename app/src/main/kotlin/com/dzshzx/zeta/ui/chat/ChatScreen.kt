@@ -909,18 +909,24 @@ private fun ConversationInput(
             onStop = conversation::interrupt,
             harness = conversation.harness,
             tools = {
+                val shownMode = conversation.shownPermissionMode
+                val shownModeLabel =
+                    if (shownMode != null && conversation.view.state.mode.shown.isEmpty()) ""
+                    else conversation.permissionModeLabel
                 if (conversation.harness == Harnesses.AGY) {
                     AgyPermissionChip(
-                        mode = conversation.shownPermissionMode,
+                        mode = shownMode,
                         modes = conversation.permissionModes,
                         allowAll = conversation.allowAll,
                         onChange = conversation::choosePermissionMode,
                         onAllowAll = conversation::setAllowAll,
+                        modeLabel = shownModeLabel,
                     )
                 } else {
                     PermissionModeChip(
-                        mode = conversation.shownPermissionMode,
+                        mode = shownMode,
                         onChange = conversation::choosePermissionMode,
+                        modeLabel = shownModeLabel,
                     )
                 }
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度

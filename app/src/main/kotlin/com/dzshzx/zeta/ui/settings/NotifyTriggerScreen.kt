@@ -700,7 +700,18 @@ private fun RuleRunGroup(
     ) {
         item(key = "harness") {
             HarnessPreference(draft.harness) { chosen ->
-                if (chosen != draft.harness) update { copy(harness = chosen, model = null) }
+                if (chosen != draft.harness) {
+                    val (nextMode, nextAllowAll) =
+                        migratePermissionForHarness(chosen, draft.permissionMode, draft.allowAll)
+                    update {
+                        copy(
+                            harness = chosen,
+                            model = null,
+                            permissionMode = nextMode,
+                            allowAll = nextAllowAll,
+                        )
+                    }
+                }
             }
         }
         item(key = "cwd") {
@@ -718,21 +729,34 @@ private fun RuleRunGroup(
         }
         val mode = draft.permissionMode
         item(key = "mode") {
-            PermissionModePreference(mode) { chosen -> update { copy(permissionMode = chosen) } }
+            PermissionModePreference(
+                harness = draft.harness,
+                mode = mode,
+                allowAll = draft.allowAll,
+                onMode = { chosen -> update { copy(permissionMode = chosen) } },
+                onAllowAll = { on -> update { copy(allowAll = on) } },
+            )
         }
-        if (mode !in NotifyRules.SAFE_MODES) {
-            // 自动接受编辑只放行改文件；完全放行放行所有操作；自动判断由 Claude Code 决定放行哪些。只给信得过的应用这样设
-            item(key = "risk") {
-                BasicComponent(
-                    title = Strings.notifyModeRisk(permissionModeLabel(mode)),
-                    summary =
-                        if (mode == "acceptEdits") Strings.notifyRiskEdits()
-                        else Strings.notifyRiskAll(),
-                    titleColor = BasicComponentDefaults.titleColor(color = StatusWarning),
-                )
-            }
+        if (NotifyRules.hasRisk(draft.harness, mode, draft.allowAll)) {
+            item(key = "risk") { RuleRiskRow(draft.harness, mode, draft.allowAll) }
         }
     }
+}
+
+@Composable
+private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
+    // 自动接受编辑只放行改文件；完全放行与 Antigravity 的全部放行放行所有操作；自动判断由工具自己决定放行哪些。只给信得过的应用这样设
+    val agyAllowAll = Harnesses.normalize(harness) == Harnesses.AGY && allowAll
+    val riskLabel =
+        if (agyAllowAll) Strings.settingsFollowAgyAllowAll() else permissionModeLabel(mode)
+    val riskSummary =
+        if (!agyAllowAll && mode == "acceptEdits") Strings.notifyRiskEdits()
+        else Strings.notifyRiskAll()
+    BasicComponent(
+        title = Strings.notifyModeRisk(riskLabel),
+        summary = riskSummary,
+        titleColor = BasicComponentDefaults.titleColor(color = StatusWarning),
+    )
 }
 
 /** 运行记录：上一次运行、今天触发几次（和冷却到什么时候），有跳过的说明跳过了几次。 */

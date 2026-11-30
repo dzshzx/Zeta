@@ -327,7 +327,7 @@ func (c *Conversation) initialized(r controlResponse) {
 			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
 		}
 		if body.CurrentPermissionMode != "" {
-			c.modes.reportedAtStart(c.agyReportedMode(body.CurrentPermissionMode))
+			c.modes.reportedAtStart(body.CurrentPermissionMode)
 		}
 		c.observeAllowAllLocked(body.AllowAllLocked)
 	}

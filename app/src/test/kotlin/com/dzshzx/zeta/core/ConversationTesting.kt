@@ -309,12 +309,14 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         rules: JsonObject?,
         onFailed: (String) -> Unit,
         onDone: () -> Unit,
+        allowAll: Boolean,
     ) {
         val id = ensureOpen(conversation)
         val params = buildJsonObject {
             put("conv", id)
             put("text", text)
             if (mode != null) put("mode", mode)
+            if (allowAll) put("allow_all", true)
             if (rules != null) put("rules", rules)
             if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
         }
@@ -351,6 +353,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             rules = spec.rules,
             onFailed = { onDone(null, it) },
             onDone = { onDone(id, null) },
+            allowAll = spec.allowAll,
         )
     }
 
@@ -360,6 +363,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
+        allowAll: Boolean,
         onDone: (String?) -> Unit,
     ) {
         send(
@@ -371,6 +375,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             rules = rules,
             onFailed = { onDone(it) },
             onDone = { onDone(null) },
+            allowAll = allowAll,
         )
     }
 

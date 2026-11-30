@@ -145,8 +145,8 @@ val AgyToolPermissions: List<Pair<String, String>>
             "strict" to Strings.settingsAgyToolPermStrict(),
         )
 
-fun permissionModeLabel(mode: String?): String =
-    PermissionModes.firstOrNull { it.first == mode }?.second ?: mode ?: Strings.composerModeUnset()
+fun permissionModeLabel(mode: String): String =
+    PermissionModes.firstOrNull { it.first == mode }?.second ?: mode
 
 /** 输入栏一带的面板（输入卡片、它上方的几种条、说明卡）的圆角。 */
 val ChatPanelCorner = ZetaCorner.XXL
@@ -850,10 +850,12 @@ fun AgyPermissionChip(
     allowAll: AllowAll?,
     onChange: (String) -> Unit,
     onAllowAll: (Boolean) -> Unit,
+    modeLabel: String = "",
 ) {
     val on = allowAll?.on == true
     val locked = allowAll?.locked == true
     val (icon, tone) = permissionIcon(if (on) "bypassPermissions" else mode)
+    val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
     val entries =
         listOf(
             MenuEntry(
@@ -884,7 +886,9 @@ fun AgyPermissionChip(
             ),
         )
     BarMenuButton(
-        description = Strings.composerPermissionMode(permissionModeLabel(mode)),
+        description =
+            if (label.isNotEmpty()) Strings.composerPermissionMode(label)
+            else Strings.settingsFollowAgyMode(),
         entries = entries,
         colors = barChipColors(tone),
     ) {
@@ -894,8 +898,9 @@ fun AgyPermissionChip(
 
 /** Claude Code 对话的权限按钮：五种模式单选。 */
 @Composable
-fun PermissionModeChip(mode: String?, onChange: (String) -> Unit) {
+fun PermissionModeChip(mode: String?, onChange: (String) -> Unit, modeLabel: String = "") {
     val (icon, tone) = permissionIcon(mode)
+    val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
     val entries =
         listOf(
             MenuEntry(
@@ -910,7 +915,9 @@ fun PermissionModeChip(mode: String?, onChange: (String) -> Unit) {
             ),
         )
     BarMenuButton(
-        description = Strings.composerPermissionMode(permissionModeLabel(mode)),
+        description =
+            if (label.isNotEmpty()) Strings.composerPermissionMode(label)
+            else Strings.settingsFollowMode(),
         entries = entries,
         colors = barChipColors(tone),
     ) {

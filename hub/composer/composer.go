@@ -15,9 +15,11 @@ import (
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 // DraftSaveDelay 是输入停顿多久后把草稿写盘。
@@ -40,6 +42,7 @@ type ProjectionInput struct {
 	FileEntryCount int
 	EmptySession   bool
 	ConvCanSwitch  bool
+	Harness        string
 	State          chat.State
 }
 
@@ -54,6 +57,7 @@ type Projection struct {
 	CanSwitchHarness bool
 	CanEditLaunch    bool
 	EffectiveMode    string
+	ModeLabel        string   // 权限模式按钮上显示的字（未选时按工具给：默认权限 / 默认模式）
 	Modes            []Choice // 这个对话的工具能选的模式：Claude Code 五种，Antigravity 四种
 	Queued           []QueuedItem
 	AllowAll         *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
@@ -63,6 +67,8 @@ type Projection struct {
 func Project(in ProjectionInput) Projection {
 	ready := in.HasConv && in.CwdProblem == ""
 	canSwitch := in.HasConv && in.EmptySession && in.State.CanSwitchHarness() && in.ConvCanSwitch
+	harness := cmp.Or(in.State.Harness, in.Harness)
+	effectiveMode := EffectiveMode(in.State.Mode)
 	return Projection{
 		Ready:            ready,
 		CanSend:          CanSend(ready, in.Uploading, in.Text, in.ImageCount, in.FileEntryCount),
@@ -72,8 +78,9 @@ func Project(in ProjectionInput) Projection {
 		CanCancelQueued:  in.HasConv && len(in.State.Queued) > 0,
 		CanSwitchHarness: canSwitch,
 		CanEditLaunch:    canSwitch,
-		EffectiveMode:    EffectiveMode(in.State.Mode),
-		Modes:            ModeChoicesFor(in.State.Harness),
+		EffectiveMode:    effectiveMode,
+		ModeLabel:        ModeLabelFor(harness, effectiveMode),
+		Modes:            ModeChoicesFor(harness),
 		AllowAll:         in.State.AllowAll,
 		Queued:           ProjectQueued(in.State.Queued),
 	}
@@ -102,15 +109,19 @@ func ModeChoicesFor(harness string) []Choice {
 	return out
 }
 
-// ModeLabel 返回权限模式 mode 按当前语言显示的标签；空串返回 unsetLabel，不认识时原样返回。
-func ModeLabel(mode, unsetLabel string) string {
-	for _, m := range chat.PermissionModes {
+// ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
+// 空串返回按工具定好的未选文案（Claude Code 为「默认权限」，Antigravity 为「默认模式」），不认识时原样返回。
+func ModeLabelFor(harness, mode string) string {
+	for _, m := range chat.PermissionModesFor(harness) {
 		if m.Value == mode {
 			return m.Label()
 		}
 	}
 	if mode == "" {
-		return unsetLabel
+		if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
+			return locales.ComposerAgyModeUnset()
+		}
+		return locales.ComposerModeUnset()
 	}
 	return mode
 }

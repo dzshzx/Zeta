@@ -56,11 +56,12 @@ type (
 		Original  string `json:"original,omitempty"`
 	}
 	chatSendParams struct {
-		Text   string           `json:"text"`
-		Images []chatImageParam `json:"images,omitempty"`
-		Files  []string         `json:"files,omitempty"`
-		Mode   string           `json:"mode,omitempty"`
-		Rules  json.RawMessage  `json:"rules,omitempty"`
+		Text     string           `json:"text"`
+		Images   []chatImageParam `json:"images,omitempty"`
+		Files    []string         `json:"files,omitempty"`
+		Mode     string           `json:"mode,omitempty"`
+		AllowAll bool             `json:"allow_all,omitempty"`
+		Rules    json.RawMessage  `json:"rules,omitempty"`
 	}
 	chatPresetParams struct {
 		Model  string `json:"model,omitempty"`
@@ -157,11 +158,12 @@ func init() {
 		imgs := p.outgoingImages()
 		return func(ctx context.Context, conv *chat.Conversation) error {
 			return conv.Send(ctx, coreapi.Outgoing{
-				Text:   p.Text,
-				Images: imgs,
-				Files:  p.Files,
-				Mode:   p.Mode,
-				Rules:  p.Rules,
+				Text:     p.Text,
+				Images:   imgs,
+				Files:    p.Files,
+				Mode:     p.Mode,
+				AllowAll: p.AllowAll,
+				Rules:    p.Rules,
 			})
 		}, nil
 	})

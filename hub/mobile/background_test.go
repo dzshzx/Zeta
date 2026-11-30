@@ -116,3 +116,48 @@ func TestBackgroundRPCsRequireKnownConvID(t *testing.T) {
 
 	var _ hubtest.Call = fgCall
 }
+
+func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
+	c, _, l, changed := openChat(t, nil)
+	id := call[State](t, c, "state", nil).Devices[0].ID
+	l.Took()
+
+	// 1. bg.open_and_send 透传 allow_all
+	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{
+		"backend":    id,
+		"session_id": "sid-agy-bg",
+		"harness":    "agy",
+		"text":       "定时巡检",
+		"mode":       "default",
+		"allow_all":  true,
+	})
+	openSend := tookCall(t, c, changed, l, "conv.send")
+	if openSend.Str("mode") != "default" || !strings.Contains(openSend.JSON(), `"allow_all":true`) {
+		t.Fatalf("bg.open_and_send conv.send = %s", openSend.JSON())
+	}
+
+	// 2. bg.send 透传 allow_all
+	l.Took()
+	call[map[string]bool](t, c, "bg.send", map[string]any{
+		"conv_id":   bg.ConvID,
+		"text":      "再次巡检",
+		"mode":      "plan",
+		"allow_all": true,
+	})
+	bgSend := tookCall(t, c, changed, l, "conv.send")
+	if bgSend.Str("mode") != "plan" || !strings.Contains(bgSend.JSON(), `"allow_all":true`) {
+		t.Fatalf("bg.send conv.send = %s", bgSend.JSON())
+	}
+
+	// 3. chat.send 透传 allow_all
+	l.Took()
+	call[map[string]bool](t, c, "chat.send", map[string]any{
+		"text":      "前台后台运行",
+		"mode":      "auto",
+		"allow_all": true,
+	})
+	chatSend := tookCall(t, c, changed, l, "conv.send")
+	if chatSend.Str("mode") != "auto" || !strings.Contains(chatSend.JSON(), `"allow_all":true`) {
+		t.Fatalf("chat.send conv.send = %s", chatSend.JSON())
+	}
+}

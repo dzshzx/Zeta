@@ -36,7 +36,7 @@ func TestBackgroundOpsRequireKnownConvID(t *testing.T) {
 	}
 	for _, badID := range []string{"", "gone", remote.ID + "/w99"} {
 		assertNotOpen("BackgroundSend", badID, func(done func(error)) {
-			h.BackgroundSend(badID, "hello", "", nil, nil, done)
+			h.BackgroundSend(badID, "hello", "", false, nil, nil, done)
 		})
 		assertNotOpen("BackgroundStop", badID, func(done func(error)) {
 			h.BackgroundStop(badID, done)
@@ -61,7 +61,7 @@ func TestBackgroundOpsRequireKnownConvID(t *testing.T) {
 
 	var replyErr, sendErr error
 	h.BackgroundReplyPrompt(bgID, "p1", prompt.Reply{Kind: prompt.ReplyAllow}, func(err error) { replyErr = err })
-	h.BackgroundSend(bgID, "hi", "", nil, nil, func(err error) { sendErr = err })
+	h.BackgroundSend(bgID, "hi", "", false, nil, nil, func(err error) { sendErr = err })
 	calls := link.Took()
 	answer, send := findCall(calls, "conv.answer"), findCall(calls, "conv.send")
 	if replyErr != nil || sendErr != nil || answer == nil || send == nil ||

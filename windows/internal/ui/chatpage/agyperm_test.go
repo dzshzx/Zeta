@@ -127,3 +127,13 @@ func TestModeIconAllowAll(t *testing.T) {
 		}
 	}
 }
+
+// 还没选过模式时按钮上的字由中枢按工具给：Claude Code 是「默认权限」，Antigravity 是「默认模式」。
+func TestUnsetModeLabelByHarness(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.see(t, "默认权限")
+	f.push(`"harness":"agy","mode":{"user":"","process":""},"allow_all":{"on":false,"locked":false}`)
+	f.see(t, "默认模式")
+	f.notSee(t, "默认权限")
+}

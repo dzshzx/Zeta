@@ -429,6 +429,38 @@ func (msgs Messages) ComposerModeBypass() string {
 	return Catalog.Format(msgs.locale, "composerModeBypass", nil)
 }
 
+// ComposerModeUnset says "默认权限"
+// in the language the app shows.
+//
+// Claude Code
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。
+func ComposerModeUnset() string { return In(i18n.Locale()).ComposerModeUnset() }
+
+// ComposerModeUnset says "默认权限"
+// in the language of msgs.
+//
+// Claude Code
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。
+func (msgs Messages) ComposerModeUnset() string {
+	return Catalog.Format(msgs.locale, "composerModeUnset", nil)
+}
+
+// ComposerAgyModeUnset says "默认模式"
+// in the language the app shows.
+//
+// Antigravity
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。
+func ComposerAgyModeUnset() string { return In(i18n.Locale()).ComposerAgyModeUnset() }
+
+// ComposerAgyModeUnset says "默认模式"
+// in the language of msgs.
+//
+// Antigravity
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时。
+func (msgs Messages) ComposerAgyModeUnset() string {
+	return Catalog.Format(msgs.locale, "composerAgyModeUnset", nil)
+}
+
 // ChatNewTitle says "新对话"
 // in the language the app shows.
 //

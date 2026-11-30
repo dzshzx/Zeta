@@ -35,6 +35,7 @@ data class HubBackgroundSendSpec(
     val hint: String = "",
     val text: String = "",
     val mode: String = "",
+    val allowAll: Boolean = false,
     val rules: JsonObject? = null,
     val unattended: HubUnattendedSpec? = null,
     val key: String = "",
@@ -82,22 +83,27 @@ internal object HubConvParams {
         files: List<String>,
         mode: String?,
         rules: JsonObject?,
+        allowAll: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("text", text)
-        if (images.isNotEmpty()) {
-            putJsonArray("images") {
-                images.forEach { im ->
-                    addJsonObject {
-                        put("media_type", im.mediaType)
-                        put("data", im.data)
-                        if (im.original.isNotEmpty()) put("original", im.original)
-                    }
+        putImages(images)
+        if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
+        if (!mode.isNullOrEmpty()) put("mode", mode)
+        if (allowAll) put("allow_all", true)
+        if (rules != null) put("rules", rules)
+    }
+
+    private fun kotlinx.serialization.json.JsonObjectBuilder.putImages(images: List<ConvImage>) {
+        if (images.isEmpty()) return
+        putJsonArray("images") {
+            images.forEach { im ->
+                addJsonObject {
+                    put("media_type", im.mediaType)
+                    put("data", im.data)
+                    if (im.original.isNotEmpty()) put("original", im.original)
                 }
             }
         }
-        if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
-        if (!mode.isNullOrEmpty()) put("mode", mode)
-        if (rules != null) put("rules", rules)
     }
 
     fun bgOpenAndSendParams(spec: HubBackgroundSendSpec): JsonObject = buildJsonObject {
@@ -113,6 +119,7 @@ internal object HubConvParams {
         putIfNotEmpty("hint", spec.hint)
         putIfNotEmpty("text", spec.text)
         putIfNotEmpty("mode", spec.mode)
+        if (spec.allowAll) put("allow_all", true)
         spec.rules?.let { put("rules", it) }
         spec.unattended?.let { putUnattended(it) }
     }
@@ -130,10 +137,12 @@ internal object HubConvParams {
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
+        allowAll: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("conv_id", convId)
         put("text", text)
         if (!mode.isNullOrEmpty()) put("mode", mode)
+        if (allowAll) put("allow_all", true)
         rules?.let { put("rules", it) }
         unattended?.let { putUnattended(it) }
     }

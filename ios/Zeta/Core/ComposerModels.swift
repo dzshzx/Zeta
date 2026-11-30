@@ -18,6 +18,7 @@ struct ComposerState: Decodable, Sendable {
     let appliedEffort: String
     let effortLevels: [String]?
     let mode: String
+    let modeLabel: String
     let modes: [Choice]
     /// Antigravity 对话的「本对话全部放行」；Claude Code 对话没有这一项。
     let allowAll: AllowAll?
@@ -36,6 +37,7 @@ struct ComposerState: Decodable, Sendable {
         case tooLarge = "too_large"
         case appliedEffort = "applied_effort"
         case effortLevels = "effort_levels"
+        case modeLabel = "mode_label"
         case extraDirs = "extra_dirs"
         case canEditLaunch = "can_edit_launch"
         case allowAll = "allow_all"

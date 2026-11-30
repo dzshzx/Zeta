@@ -156,31 +156,86 @@ func TestClaudeHasNoAllowAll(t *testing.T) {
 	}
 }
 
-// 旧值 bypassPermissions（客户端记着的对话模式、托管目录的 user_mode、后台运行带的模式）拆成 auto 加开着全部放行。
-func TestAgyLegacyBypassMode(t *testing.T) {
-	t.Run("客户端记着的模式", func(t *testing.T) {
+// 后台运行（定时任务、通知触发）带 mode 与 allow_all 时只管这一条，用户的开关不变，用户下一条恢复为用户的开关。
+func TestAgyBackgroundAllowAll(t *testing.T) {
+	t.Run("进程已在跑时切换并恢复", func(t *testing.T) {
 		h := newAgyHarness(t, nil)
-		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy",
-			"choices": map[string]any{"mode": "bypassPermissions"}})
-		if mode := h.state(1, "mode").(map[string]any); mode["user"] != "auto" {
-			t.Fatalf("模式应拆成 auto：%v", mode)
-		}
-		wantAllowAllState(t, h, true, false)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+		h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "plan"})
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-		args := h.starts[0].Args
-		if i := slices.Index(args, "--permission-mode"); i < 0 || args[i+1] != "auto" || !slices.Contains(args, "--allow-all") {
-			t.Fatalf("起桥参数：%v", args)
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, agyInit("s1", "plan", false, false), resultOK)
+
+		// 定时任务按 default + allow_all 跑：这一条切到 default 加全部放行
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "default", "allow_all": true})
+		h.feed(c, l, agyInit("s1", "default", true, false), resultOK)
+		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "default" {
+			t.Fatalf("后台运行切的模式：%v", req)
+		}
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("后台运行切的全部放行：%v", got)
+		}
+		wantAllowAllState(t, h, false, false) // 用户的开关不变
+
+		// 用户自己的下一条切回用户的模式与开关
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+		h.settle(c)
+		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "plan" {
+			t.Fatalf("切回的模式：%v", req)
+		}
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{true, false}) {
+			t.Fatalf("切回的全部放行：%v", got)
 		}
 	})
 
-	t.Run("托管目录的 user_mode", func(t *testing.T) {
-		kept := &keptAllowAll{}
-		var mu sync.Mutex
-		var modes []string
+	t.Run("用户开着全部放行时后台关闭并恢复", func(t *testing.T) {
+		h := newAgyHarness(t, nil)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+		h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "auto"})
+		h.call(1, "conv.set_allow_all", map[string]any{"conv": "a", "allow_all": true})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+		c, l := h.conv(1, "a"), h.link(0)
+		h.feed(c, l, agyInit("s1", "auto", true, false), resultOK)
+
+		// 后台任务不开 allow_all：进程临时切到 false，用户开关保持 true
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "通知触发", "mode": "default"})
+		h.feed(c, l, agyInit("s1", "default", false, false), resultOK)
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
+			t.Fatalf("后台运行应临时关闭全部放行：%v", got)
+		}
+		wantAllowAllState(t, h, true, false)
+
+		// 用户下一条切回 true
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+		h.settle(c)
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{false, true}) {
+			t.Fatalf("用户下一条应恢复全部放行：%v", got)
+		}
+	})
+
+	t.Run("冷启动由后台运行起桥", func(t *testing.T) {
+		h := newAgyHarness(t, nil)
+		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "acceptEdits", "allow_all": true})
+		c, l := h.conv(1, "a"), h.link(0)
+		args := h.starts[0].Args
+		if i := slices.Index(args, "--permission-mode"); i < 0 || args[i+1] != "acceptEdits" || !slices.Contains(args, "--allow-all") {
+			t.Fatalf("后台冷启动参数：%v", args)
+		}
+		h.feed(c, l, agyInit("s1", "acceptEdits", true, false), resultOK)
+		wantAllowAllState(t, h, false, false) // 用户的开关仍为关
+
+		// 用户自己发下一条：切回 c.allow.user（false）
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "用户消息"})
+		h.settle(c)
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
+			t.Fatalf("用户下一条应切回 false：%v", got)
+		}
+	})
+
+	t.Run("接回托管进程恢复 allow_all", func(t *testing.T) {
 		var h *harness
 		h = newAgyHarness(t, func(d *Deps) {
-			d.KeepAllowAll = kept.keep
-			d.KeepMode = func(key, mode string) error { mu.Lock(); modes = append(modes, key+"="+mode); mu.Unlock(); return nil }
 			d.Attach = func(key string, from int, ev Events) (Link, error) {
 				h.mu.Lock()
 				defer h.mu.Unlock()
@@ -190,56 +245,17 @@ func TestAgyLegacyBypassMode(t *testing.T) {
 			}
 		})
 		h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", Cwd: "/w", Harness: "agy", Busy: true,
-			Mode: "bypassPermissions", UserMode: "bypassPermissions"}})
+			Mode: "plan", UserMode: "plan", AllowAll: true}})
 		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": "agy"})
 		c := h.conv(1, "a")
 		h.settle(c)
-		mode := h.state(1, "mode").(map[string]any)
-		if mode["user"] != "auto" || mode["process"] != "auto" {
-			t.Fatalf("接回后的模式：%v", mode)
-		}
 		wantAllowAllState(t, h, true, false)
-		mu.Lock()
-		gotModes := slices.Clone(modes)
-		mu.Unlock()
-		if !slices.Equal(gotModes, []string{"k1=auto"}) || !slices.Equal(kept.get(), []string{"k1=true"}) {
-			t.Fatalf("托管目录应改写成新的样子：user_mode %v，allow_all %v", gotModes, kept.get())
-		}
-		// 用户的下一条：模式和开关都已是这样，不用再切
 		l := linkOf(t, h, "k1")
 		h.feed(c, l, resultOK)
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 		h.settle(c)
-		if n := len(l.lines("control_request/set_permission_mode")); n != 0 || len(allowAllRequests(l)) != 0 {
-			t.Fatalf("不该再切：set_permission_mode %d 次，set_allow_all %v", n, allowAllRequests(l))
-		}
-	})
-
-	t.Run("后台运行带的模式", func(t *testing.T) {
-		h := newAgyHarness(t, nil)
-		h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
-		h.call(1, "conv.mode", map[string]any{"conv": "a", "value": "plan"})
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
-		c, l := h.conv(1, "a"), h.link(0)
-		h.feed(c, l, agyInit("s1", "plan", false, false), resultOK)
-		// 定时任务按旧值跑：这一条切到 auto 加全部放行
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "定时任务", "mode": "bypassPermissions"})
-		h.feed(c, l, agyInit("s1", "auto", true, false), resultOK)
-		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "auto" {
-			t.Fatalf("后台运行切的模式：%v", req)
-		}
-		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
-			t.Fatalf("后台运行切的全部放行：%v", got)
-		}
-		wantAllowAllState(t, h, false, false) // 用户的开关不变
-		// 用户自己的下一条切回用户的
-		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
-		h.settle(c)
-		if req, _ := lastRequest(t, l, "set_permission_mode"); req["mode"] != "plan" {
-			t.Fatalf("切回的模式：%v", req)
-		}
-		if got := allowAllRequests(l); !slices.Equal(got, []bool{true, false}) {
-			t.Fatalf("切回的全部放行：%v", got)
+		if len(allowAllRequests(l)) != 0 {
+			t.Fatalf("已开着不该重复切：%v", allowAllRequests(l))
 		}
 	})
 }

@@ -71,7 +71,7 @@ func (c *Conversation) rewrite(client int, target string, m Message) error {
 		return err
 	}
 	c.startedBy(client)
-	p := c.authorize("", nil)
+	p := c.authorize("", false, nil)
 	if p == nil {
 		return nil
 	}

@@ -97,15 +97,6 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.modes.kept.key, c.modes.kept.mode = h.Key, h.UserMode
 	c.allow.user, c.allow.process = h.AllowAll, h.AllowAll
 	c.allow.kept.key, c.allow.kept.on = h.Key, h.AllowAll
-	if c.isAgy() {
-		var legacy bool
-		if c.modes.user, legacy = splitAgyMode(h.UserMode); legacy {
-			c.allow.user = true
-		}
-		if c.modes.process, legacy = splitAgyMode(h.Mode); legacy {
-			c.allow.process = true
-		}
-	}
 	if h.File != "" {
 		c.attachAfterHistory = h
 		return

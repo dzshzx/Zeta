@@ -31,6 +31,7 @@ type BackgroundOpenSpec struct {
 	Hint       string          `json:"hint,omitempty"`
 	Text       string          `json:"text,omitempty"`
 	Mode       string          `json:"mode,omitempty"`
+	AllowAll   bool            `json:"allow_all,omitempty"`
 	Rules      json.RawMessage `json:"rules,omitempty"`
 	Unattended *Unattended     `json:"unattended,omitempty"`
 	Phone      *bool           `json:"phone,omitempty"`
@@ -196,9 +197,10 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 		return nil
 	}
 	return conv.Send(ctx, coreapi.Outgoing{
-		Text:  spec.Text,
-		Mode:  spec.Mode,
-		Rules: spec.Rules,
+		Text:     spec.Text,
+		Mode:     spec.Mode,
+		AllowAll: spec.AllowAll,
+		Rules:    spec.Rules,
 	})
 }
 
@@ -221,8 +223,8 @@ func (h *Hub) onConvByID(convID string, op func(context.Context, *chat.Conversat
 	h.onConv(convID, op, done)
 }
 
-// BackgroundSend 向编号为 convID 的活跃对话发送消息（可携带 mode、rules、unattended），不切换当前对话。主线程上调用。
-func (h *Hub) BackgroundSend(convID, text, mode string, rules json.RawMessage, u *Unattended, done func(error)) {
+// BackgroundSend 向编号为 convID 的活跃对话发送消息（可携带 mode、allowAll、rules、unattended），不切换当前对话。主线程上调用。
+func (h *Hub) BackgroundSend(convID, text, mode string, allowAll bool, rules json.RawMessage, u *Unattended, done func(error)) {
 	conv, backend, ok := h.findConvStrict(convID)
 	if !ok {
 		if done != nil {
@@ -237,7 +239,7 @@ func (h *Hub) BackgroundSend(convID, text, mode string, rules json.RawMessage, u
 		}
 	}
 	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error {
-		return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, Rules: rules})
+		return conv.Send(ctx, coreapi.Outgoing{Text: text, Mode: mode, AllowAll: allowAll, Rules: rules})
 	}, done)
 }
 

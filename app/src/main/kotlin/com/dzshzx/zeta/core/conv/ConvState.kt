@@ -84,6 +84,8 @@ data class ConvState(
     /** 这个对话指定的思考强度；null 是用默认。 */
     val effort: String? = null,
     val mode: ConvMode = ConvMode(),
+    /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；还没推来时为空。 */
+    val modeLabel: String = "",
     /** 这个对话的工具能选的模式（值和按界面语言出好的名字，中枢给的：Claude Code 五种，Antigravity 四种）；还没推来时是空的。 */
     val modes: List<Pair<String, String>> = emptyList(),
     /** Antigravity 对话的本对话全部放行；Claude Code 对话和还没推来时为 null。 */
