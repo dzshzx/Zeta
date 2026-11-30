@@ -125,6 +125,20 @@ func TestConvRequests(t *testing.T) {
 			"conv.quota", `{"conv":"w1"}`, json.RawMessage(`{"five_hour":{"utilization":12}}`)},
 		{"看子代理", "", func(v Conv) (any, error) { return nil, v.WatchSubagent(ctx, "toolu_1", true) },
 			"conv.subagent", `{"conv":"w1","tool_use_id":"toolu_1","watch":true}`, nil},
+		{"订阅看板", "", func(v Conv) (any, error) { return nil, v.WatchSwarm(ctx, true) },
+			MethodConvSwarm, `{"conv":"w1","watch":true}`, nil},
+		{"取更早帖子", `{"messages":[{"seq":1,"agent":"coordinator","text":"@alpha go","mentions":["alpha"]}],"omitted":0,"total":5,"boardEpoch":2,"stale":true}`,
+			func(v Conv) (any, error) {
+				return v.SwarmEarlier(ctx, SwarmEarlierSpec{BeforeSeq: 2, Limit: 50, FromSeq: 1, BoardEpoch: 1})
+			},
+			MethodConvSwarmEarlier, `{"beforeSeq":2,"boardEpoch":1,"conv":"w1","fromSeq":1,"limit":50}`,
+			SwarmEarlier{
+				Messages:   []SwarmMessage{{Seq: 1, Agent: "coordinator", Text: "@alpha go", Mentions: []string{"alpha"}}},
+				Omitted:    0,
+				Total:      5,
+				BoardEpoch: 2,
+				Stale:      true,
+			}},
 	}
 	for _, r := range run {
 		t.Run(r.name, func(t *testing.T) {

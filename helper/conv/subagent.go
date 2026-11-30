@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -67,6 +68,11 @@ type subagentLog struct {
 	items    []json.RawMessage
 	readSeen []json.RawMessage // 上次读完时的条目，看这次读完变没变
 	call     *agentCall        // 发起它的 Agent 调用的参数，记录还没读到时先用它说话；还没找到时为 nil
+
+	// swarmMember：通过本对话 swarm 名册成员会话号打开的子代理查看页
+	swarmMember bool
+	swarmMeta   *subagentMeta
+	swarmStatus string
 }
 
 // subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
@@ -132,10 +138,13 @@ func (s *subagentTracker) log(toolUseID string) *subagentLog {
 	return l
 }
 
-// agentID 是子代理 l 的 id：记录的 meta 里有就用它，没有时用输出流里见过的；都没有时为空。
+// agentID 是子代理 l 的 id：记录的 meta 里有就用它，swarm 成员直接用成员会话号，没有时用输出流里见过的；都没有时为空。
 func (s *subagentTracker) agentID(l *subagentLog) string {
 	if l.t.meta != nil && l.t.meta.AgentID != "" {
 		return l.t.meta.AgentID
+	}
+	if l.swarmMember {
+		return l.toolUseID
 	}
 	return s.ids.get(l.toolUseID)
 }
@@ -184,8 +193,8 @@ func (c *Conversation) subagentSessions() []string {
 	return out
 }
 
-// watchSubagent：客户端 client 开始（watch）或停止看 Agent 调用 toolUseID 发起的子代理。开始时先推一份整份的，
-// 再接着读记录；再发一次开始也是从整份重来。
+// watchSubagent：客户端 client 开始（watch）或停止看 Agent 调用 toolUseID 发起的子代理（或当前对话 swarm 名册里的成员会话号）。
+// 开始时先推一份整份的，再接着读记录；再发一次开始也是从整份重来。
 func (c *Conversation) watchSubagent(client int, toolUseID string, watch bool) error {
 	if toolUseID == "" {
 		return errors.New("缺 tool_use_id")
@@ -196,11 +205,50 @@ func (c *Conversation) watchSubagent(client int, toolUseID string, watch bool) e
 		}
 		return nil
 	}
+	swarmMember, swarmMeta, swarmStatus, err := c.resolveSwarmSubagent(toolUseID)
+	if err != nil {
+		return err
+	}
 	l := c.subagents.log(toolUseID)
+	if swarmMember {
+		l.swarmMember = true
+		l.swarmMeta = swarmMeta
+		l.swarmStatus = swarmStatus
+	}
 	l.watchers[client] = &subagentWatcher{}
 	c.publishSubagent(l)
 	c.readSubagentNow(l)
 	return nil
+}
+
+// resolveSwarmSubagent 在 toolUseID 不属于普通子代理且为合法会话号时，严格校验它位于本对话当前 swarm 名册中；
+// 不在名册中时拒绝越权读取。
+func (c *Conversation) resolveSwarmSubagent(toolUseID string) (bool, *subagentMeta, string, error) {
+	if c.isNormalSubagent(toolUseID) || !agystore.IsSessionID(toolUseID) {
+		return false, nil, "", nil
+	}
+	snap, member, ok := c.lookupSwarmMember(toolUseID)
+	if !ok {
+		return false, nil, "", errors.New("成员不在当前对话的协同工作板名册中")
+	}
+	return true, swarmMemberMeta(snap, member), member.Status, nil
+}
+
+func (c *Conversation) isNormalSubagent(toolUseID string) bool {
+	if c.subagents.ids.get(toolUseID) != "" || findAgentCallInItems(c.r.Items, toolUseID) != nil {
+		return true
+	}
+	for _, other := range c.subagents.logs {
+		if len(other.t.findToolInput(toolUseID)) > 0 {
+			return true
+		}
+	}
+	for _, t := range c.tasks.Tasks() {
+		if t.ID == toolUseID {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Conversation) unwatchSubagent(l *subagentLog, client int) {
@@ -321,9 +369,20 @@ func (c *Conversation) scheduleSubagent(l *subagentLog) {
 
 // publishSubagent 更新子代理 l 在不在跑，把变了的推给看着它的客户端。
 // 没有结局的子代理在对话的进程活着、在回答或有后台任务时算在跑（前台的在回答里，后台的在后台任务里）。
-func (c *Conversation) publishSubagent(l *subagentLog) {
+func (c *Conversation) subagentOutcomeAndRunning(l *subagentLog) (string, bool) {
 	outcome := c.subagents.outcome(l)
-	l.running = outcome == "" && c.proc != nil && (c.busy || c.backgroundTasks > 0)
+	if l.swarmMember {
+		if l.swarmStatus == "killed" && outcome == "" {
+			outcome = sessionproto.SubagentStopped
+		}
+		return outcome, c.proc != nil && l.swarmStatus == "working"
+	}
+	return outcome, outcome == "" && c.proc != nil && (c.busy || c.backgroundTasks > 0)
+}
+
+func (c *Conversation) publishSubagent(l *subagentLog) {
+	outcome, running := c.subagentOutcomeAndRunning(l)
+	l.running = running
 	if len(l.watchers) == 0 {
 		return
 	}

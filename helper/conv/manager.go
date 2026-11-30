@@ -91,6 +91,10 @@ type request struct {
 	Name        string              `json:"name"`         // conv.artifact_read；conv.mcp_* 的服务器名
 	Enabled     bool                `json:"enabled"`      // conv.mcp_toggle
 	CallbackURL string              `json:"callback_url"` // conv.mcp_login_callback：登录后浏览器最后跳到的网址
+	BeforeSeq   int                 `json:"beforeSeq"`    // conv.swarm_earlier：取严格早于该序号的帖子
+	Limit       int                 `json:"limit"`        // conv.swarm_earlier：单次条数上限
+	FromSeq     int                 `json:"fromSeq"`      // conv.swarm_earlier：定位区间起始序号
+	BoardEpoch  int                 `json:"boardEpoch"`   // conv.swarm_earlier：客户端持有的 boardEpoch 基线
 	Message                         // conv.send / conv.adopt 等；其中的 AllowAll 也供 conv.set_allow_all 使用
 }
 
@@ -166,6 +170,8 @@ func (m *Manager) startSpecial(c *Conversation, client int, method string, r req
 	switch method {
 	case "conv.earlier":
 		v, err = startEarlier(c, r.Rest)
+	case "conv.swarm_earlier":
+		v, err = startSwarmEarlier(c, r)
 	case "conv.occupant":
 		v, err = c.Call(func() (any, error) { return c.session, nil })
 		if err == nil {
@@ -326,6 +332,9 @@ var handlers = map[string]func(c *Conversation, client int, r request) (any, err
 	"conv.subagent": func(c *Conversation, client int, r request) (any, error) {
 		return nil, c.watchSubagent(client, r.ToolUseID, r.Watch)
 	},
+	"conv.swarm": func(c *Conversation, client int, r request) (any, error) {
+		return nil, c.watchSwarm(client, r.Watch)
+	},
 	"conv.set_agent": func(c *Conversation, _ int, r request) (any, error) {
 		return nil, c.chooseAgent(value(r))
 	},
@@ -456,6 +465,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		delete(c.options, client)
 		c.unwatchSubagents(client)
 		c.unwatchTaskOutputs(client)
+		c.unwatchSwarm(client)
 		c.syncSwarmWatch()
 		return nil, nil
 	})

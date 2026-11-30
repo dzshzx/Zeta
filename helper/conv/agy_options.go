@@ -45,34 +45,31 @@ func (c *Conversation) swarmWorkingCount() int {
 	return c.swarm.WorkingCount
 }
 
-func (c *Conversation) readSwarmState() *agystore.SwarmState {
+func (c *Conversation) readSwarmSnapshot() *agystore.SwarmSnapshot {
 	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
 		return nil
 	}
-	return c.deps.Swarm(c.session).State()
+	return c.deps.Swarm(c.session)
 }
 
-// refreshSwarmOnly 从落盘同步慢变 swarm 状态，返回是否有变化（不触发 changed 和轮询启停）。
+// refreshSwarmOnly 从落盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 changed 和轮询启停）。
 func (c *Conversation) refreshSwarmOnly() bool {
-	next := c.readSwarmState()
-	if swarmStateEqual(c.swarm, next) {
-		return false
-	}
-	c.swarm = next
-	return true
+	c.swarmWatch.readGen++
+	return c.applySwarmSnapshot(c.readSwarmSnapshot())
 }
 
-// refreshSwarm 从落盘刷新 swarm 状态，变化时标记推送并同步低频轮询状态。
+// refreshSwarm 从落盘刷新 swarm 状态，变化时标记推送并同步轮询状态。
 func (c *Conversation) refreshSwarm() {
 	if c.refreshSwarmOnly() {
 		c.changed()
 	}
 	c.syncSwarmWatch()
+	c.scheduleSwarmWatch()
 }
 
-// shouldPollSwarm：仅在 Antigravity 对话存在已落盘的 swarm，且进程仍存活或有客户端看着时低频刷新。
+// shouldPollSwarm：仅在 Antigravity 对话存在已落盘的 swarm、无看板实时订阅、且进程仍存活或有客户端看着时低频刷新。
 func (c *Conversation) shouldPollSwarm() bool {
-	return c.isAgy() && c.session != "" && c.deps.Swarm != nil && c.swarm != nil && (c.proc != nil || len(c.holders) > 0)
+	return len(c.swarmWatch.watchers) == 0 && c.isAgy() && c.session != "" && c.deps.Swarm != nil && c.swarm != nil && (c.proc != nil || len(c.holders) > 0)
 }
 
 func (c *Conversation) syncSwarmWatch() {
@@ -143,9 +140,7 @@ func (c *Conversation) swarmPolled(session string, stop <-chan struct{}, snap *a
 		return ""
 	}
 	if session == c.session {
-		next := snap.State()
-		if !swarmStateEqual(c.swarm, next) {
-			c.swarm = next
+		if c.applySwarmSnapshot(snap) {
 			c.changed()
 		}
 	}
