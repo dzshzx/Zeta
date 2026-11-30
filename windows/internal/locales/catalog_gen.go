@@ -15119,20 +15119,6 @@ func (msgs Messages) ClaudecfgAgyPolicyGroup() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPolicyGroup", nil)
 }
 
-// ClaudecfgAgyToolPerm says "工具权限策略"
-// in the language the app shows.
-//
-// Antigravity settings.json 的 toolPermission。
-func ClaudecfgAgyToolPerm() string { return In(i18n.Locale()).ClaudecfgAgyToolPerm() }
-
-// ClaudecfgAgyToolPerm says "工具权限策略"
-// in the language of msgs.
-//
-// Antigravity settings.json 的 toolPermission。
-func (msgs Messages) ClaudecfgAgyToolPerm() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyToolPerm", nil)
-}
-
 // ClaudecfgAgySandbox says "终端沙箱"
 // in the language the app shows.
 //
@@ -16039,4 +16025,172 @@ func ComposerAgyHintBusy() string { return In(i18n.Locale()).ComposerAgyHintBusy
 // Antigravity 正在回复时输入栏的占位提示。
 func (msgs Messages) ComposerAgyHintBusy() string {
 	return Catalog.Format(msgs.locale, "composerAgyHintBusy", nil)
+}
+
+// ClaudecfgAgyDefaultMode says "默认模式"
+// in the language the app shows.
+//
+// Antigravity 设备页「新对话默认」组里选模式（settings.json
+// 的
+// agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。
+func ClaudecfgAgyDefaultMode() string { return In(i18n.Locale()).ClaudecfgAgyDefaultMode() }
+
+// ClaudecfgAgyDefaultMode says "默认模式"
+// in the language of msgs.
+//
+// Antigravity 设备页「新对话默认」组里选模式（settings.json
+// 的
+// agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。
+func (msgs Messages) ClaudecfgAgyDefaultMode() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultMode", nil)
+}
+
+// ClaudecfgAgyDefaultToolPerm says "默认工具放行"
+// in the language the app shows.
+//
+// Antigravity
+// 设备页「新对话默认」组里选工具放行（settings.json 的
+// toolPermission）的那一行。
+func ClaudecfgAgyDefaultToolPerm() string { return In(i18n.Locale()).ClaudecfgAgyDefaultToolPerm() }
+
+// ClaudecfgAgyDefaultToolPerm says "默认工具放行"
+// in the language of msgs.
+//
+// Antigravity
+// 设备页「新对话默认」组里选工具放行（settings.json 的
+// toolPermission）的那一行。
+func (msgs Messages) ClaudecfgAgyDefaultToolPerm() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultToolPerm", nil)
+}
+
+// ClaudecfgAgyToolPermReview says "逐项审核"
+// in the language the app shows.
+//
+// 默认工具放行选
+// request-review：每次用工具都要用户确认。
+func ClaudecfgAgyToolPermReview() string { return In(i18n.Locale()).ClaudecfgAgyToolPermReview() }
+
+// ClaudecfgAgyToolPermReview says "逐项审核"
+// in the language of msgs.
+//
+// 默认工具放行选
+// request-review：每次用工具都要用户确认。
+func (msgs Messages) ClaudecfgAgyToolPermReview() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermReview", nil)
+}
+
+// ClaudecfgAgyToolPermSandbox says "沙箱内放行"
+// in the language the app shows.
+//
+// 默认工具放行选
+// proceed-in-sandbox：在终端沙箱里跑的直接放行。
+func ClaudecfgAgyToolPermSandbox() string { return In(i18n.Locale()).ClaudecfgAgyToolPermSandbox() }
+
+// ClaudecfgAgyToolPermSandbox says "沙箱内放行"
+// in the language of msgs.
+//
+// 默认工具放行选
+// proceed-in-sandbox：在终端沙箱里跑的直接放行。
+func (msgs Messages) ClaudecfgAgyToolPermSandbox() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermSandbox", nil)
+}
+
+// ClaudecfgAgyToolPermAlways says "全部放行"
+// in the language the app shows.
+//
+// 默认工具放行选 always-proceed：工具一律直接放行。
+func ClaudecfgAgyToolPermAlways() string { return In(i18n.Locale()).ClaudecfgAgyToolPermAlways() }
+
+// ClaudecfgAgyToolPermAlways says "全部放行"
+// in the language of msgs.
+//
+// 默认工具放行选 always-proceed：工具一律直接放行。
+func (msgs Messages) ClaudecfgAgyToolPermAlways() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermAlways", nil)
+}
+
+// ClaudecfgAgyToolPermStrict says "严格"
+// in the language the app shows.
+//
+// 默认工具放行选 strict。
+func ClaudecfgAgyToolPermStrict() string { return In(i18n.Locale()).ClaudecfgAgyToolPermStrict() }
+
+// ClaudecfgAgyToolPermStrict says "严格"
+// in the language of msgs.
+//
+// 默认工具放行选 strict。
+func (msgs Messages) ClaudecfgAgyToolPermStrict() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermStrict", nil)
+}
+
+// ComposerAgyModeGroup says "模式"
+// in the language the app shows.
+//
+// Antigravity 对话输入栏权限菜单第一组的小标题。
+func ComposerAgyModeGroup() string { return In(i18n.Locale()).ComposerAgyModeGroup() }
+
+// ComposerAgyModeGroup says "模式"
+// in the language of msgs.
+//
+// Antigravity 对话输入栏权限菜单第一组的小标题。
+func (msgs Messages) ComposerAgyModeGroup() string {
+	return Catalog.Format(msgs.locale, "composerAgyModeGroup", nil)
+}
+
+// ComposerAgyToolGroup says "工具放行"
+// in the language the app shows.
+//
+// Antigravity 对话输入栏权限菜单第二组的小标题。
+func ComposerAgyToolGroup() string { return In(i18n.Locale()).ComposerAgyToolGroup() }
+
+// ComposerAgyToolGroup says "工具放行"
+// in the language of msgs.
+//
+// Antigravity 对话输入栏权限菜单第二组的小标题。
+func (msgs Messages) ComposerAgyToolGroup() string {
+	return Catalog.Format(msgs.locale, "composerAgyToolGroup", nil)
+}
+
+// ComposerAgyAllowAll says "本对话全部放行"
+// in the language the app shows.
+//
+// Antigravity
+// 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。
+func ComposerAgyAllowAll() string { return In(i18n.Locale()).ComposerAgyAllowAll() }
+
+// ComposerAgyAllowAll says "本对话全部放行"
+// in the language of msgs.
+//
+// Antigravity
+// 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。
+func (msgs Messages) ComposerAgyAllowAll() string {
+	return Catalog.Format(msgs.locale, "composerAgyAllowAll", nil)
+}
+
+// ComposerAgyAllowAllHint says "只管这一个对话，不改设置"
+// in the language the app shows.
+//
+// 「本对话全部放行」下面的副文字。
+func ComposerAgyAllowAllHint() string { return In(i18n.Locale()).ComposerAgyAllowAllHint() }
+
+// ComposerAgyAllowAllHint says "只管这一个对话，不改设置"
+// in the language of msgs.
+//
+// 「本对话全部放行」下面的副文字。
+func (msgs Messages) ComposerAgyAllowAllHint() string {
+	return Catalog.Format(msgs.locale, "composerAgyAllowAllHint", nil)
+}
+
+// ComposerAgyAllowAllLocked says "设置里已是全部放行"
+// in the language the app shows.
+//
+// 设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。
+func ComposerAgyAllowAllLocked() string { return In(i18n.Locale()).ComposerAgyAllowAllLocked() }
+
+// ComposerAgyAllowAllLocked says "设置里已是全部放行"
+// in the language of msgs.
+//
+// 设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。
+func (msgs Messages) ComposerAgyAllowAllLocked() string {
+	return Catalog.Format(msgs.locale, "composerAgyAllowAllLocked", nil)
 }

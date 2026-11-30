@@ -1052,7 +1052,6 @@
   "claudecfgAgySettings": "Antigravity settings",
   "claudecfgAgySettingsLoadFailed": "Failed to load Antigravity settings",
   "claudecfgAgyPolicyGroup": "Permissions and sandbox",
-  "claudecfgAgyToolPerm": "Tool permission policy",
   "claudecfgAgySandbox": "Terminal sandbox",
   "claudecfgAgyNonWorkspace": "Allow non-workspace access",
   "claudecfgAgyArtifactReview": "Artifact review policy",
@@ -1115,5 +1114,16 @@
   "mcpLoginNoCallback": "After you finish signing in in your browser, come back and click Refresh",
   "claudecfgAgyUpdateError": "agy update failed",
   "composerAgyHint": "Ask Antigravity to do something",
-  "composerAgyHintBusy": "Antigravity is working. You can keep sending."
+  "composerAgyHintBusy": "Antigravity is working. You can keep sending.",
+  "claudecfgAgyDefaultMode": "Default mode",
+  "claudecfgAgyDefaultToolPerm": "Default tool approval",
+  "claudecfgAgyToolPermReview": "Review each",
+  "claudecfgAgyToolPermSandbox": "Allow in sandbox",
+  "claudecfgAgyToolPermAlways": "Always allow",
+  "claudecfgAgyToolPermStrict": "Strict",
+  "composerAgyModeGroup": "Mode",
+  "composerAgyToolGroup": "Tool approval",
+  "composerAgyAllowAll": "Allow all in this chat",
+  "composerAgyAllowAllHint": "This chat only; settings unchanged",
+  "composerAgyAllowAllLocked": "Settings already allow all"
 }

@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -118,6 +119,9 @@ func (p *Page) defaultsSection(c *ui.Context) {
 			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d), "", true, func() { p.push(viewEffort) })
 		}
 		p.permissionModeRow(l, *d, disabled)
+		if p.isAgy() {
+			p.toolPermissionRow(l, *d, disabled)
+		}
 		p.compactWindowRow(l, *d, disabled || p.isAgy())
 	})
 }
@@ -244,31 +248,64 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 	choices(m, flat)
 }
 
+// permissionModeRow 是默认权限模式：Claude Code 五种（没写时是逐项确认），Antigravity 叫「默认模式」、四种（没写时是自动判断）。
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	c := l.Context()
-	var labels []string
-	selected := -1
-	for i, m := range chat.PermissionModes {
-		labels = append(labels, m.Label())
-		if m.Value == d.PermissionMode {
-			selected = i
-		}
+	modes := chat.PermissionModesFor(p.opts.Harness)
+	title, unset := locales.ClaudecfgDefaultMode(), "default"
+	if p.isAgy() {
+		title, unset = locales.ClaudecfgAgyDefaultMode(), "auto"
 	}
-	if d.PermissionMode == "" {
-		selected = 0
-	} else if selected < 0 {
-		labels = append(labels, d.PermissionMode)
+	values := make([]string, len(modes))
+	labels := make([]string, len(modes))
+	for i, m := range modes {
+		values[i], labels[i] = m.Value, m.Label()
+	}
+	valueChoice(l, "default-mode", title, values, labels, cmp.Or(d.PermissionMode, unset), disabled, func(mode string) {
+		p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+			return p.opts.Core.SetDefaultPermissionMode(ctx, mode)
+		})
+	})
+}
+
+// agyToolPermissions 是 Antigravity 默认工具放行（settings.json 的 toolPermission）的四档。
+var agyToolPermissions = []struct {
+	value string
+	label func() string
+}{
+	{"request-review", locales.ClaudecfgAgyToolPermReview},
+	{"proceed-in-sandbox", locales.ClaudecfgAgyToolPermSandbox},
+	{"always-proceed", locales.ClaudecfgAgyToolPermAlways},
+	{"strict", locales.ClaudecfgAgyToolPermStrict},
+}
+
+// toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时是逐项审核；改它不动模式。
+func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+	values := make([]string, len(agyToolPermissions))
+	labels := make([]string, len(agyToolPermissions))
+	for i, t := range agyToolPermissions {
+		values[i], labels[i] = t.value, t.label()
+	}
+	valueChoice(l, "default-tool-perm", locales.ClaudecfgAgyDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, "request-review"), disabled,
+		func(v string) {
+			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
+				return p.opts.Core.SetDefaultToolPermission(ctx, v)
+			})
+		})
+}
+
+// valueChoice 是一行下拉：values 各项叫 labels 里同位置的名字，current 不在其中时原样列在最后（选它不改）。
+func valueChoice(l *widget.List, key, title string, values, labels []string, current string, disabled bool, set func(string)) {
+	c := l.Context()
+	selected := slices.Index(values, current)
+	if selected < 0 {
+		labels = append(slices.Clip(labels), current)
 		selected = len(labels) - 1
 	}
-	item(l, locales.ClaudecfgDefaultMode(), "", func() {
-		choice(c, "default-mode", locales.ClaudecfgDefaultMode(), labels, selected, disabled, func(i int) {
-			if i >= len(chat.PermissionModes) {
-				return
+	item(l, title, "", func() {
+		choice(c, key, title, labels, selected, disabled, func(i int) {
+			if i < len(values) {
+				set(values[i])
 			}
-			mode := chat.PermissionModes[i].Value
-			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
-				return p.opts.Core.SetDefaultPermissionMode(ctx, mode)
-			})
 		})
 	})
 }

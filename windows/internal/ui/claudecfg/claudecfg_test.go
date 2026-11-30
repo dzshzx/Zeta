@@ -496,3 +496,43 @@ func TestAgyOrchestratorMenuAndAdvancedSettings(t *testing.T) {
 		t.Fatalf("settings.json orchestrator：%s", got)
 	}
 }
+
+// Antigravity 的「默认模式」（四项，没写时是自动判断）和紧挨着的「默认工具放行」（没写时是逐项审核）各写各的那一项；
+// 高级设置页不再有工具权限策略。
+func TestAgyDefaultModeAndToolPermission(t *testing.T) {
+	f := newFixture(t, Options{Harness: "agy"})
+	f.serve.Write(t, ".gemini/antigravity-cli/settings.json", `{"model":"Gemini 4 Neon"}`)
+	f.page.Load()
+	f.see("默认模式", "自动判断", "默认工具放行", "逐项审核")
+	if f.tt.HasText("默认权限模式") {
+		t.Fatal("Antigravity 还叫默认权限模式")
+	}
+
+	f.press("默认模式")
+	f.see("逐项确认", "自动接受编辑", "计划模式")
+	if f.tt.HasText("完全放行") {
+		t.Fatal("默认模式里有完全放行")
+	}
+	f.click("计划模式")
+	f.pick("默认工具放行", "全部放行")
+	got := f.serve.Read(".gemini/antigravity-cli/settings.json")
+	if !strings.Contains(got, `"agentMode": "plan"`) || !strings.Contains(got, `"toolPermission": "always-proceed"`) {
+		t.Fatalf("settings.json：%s", got)
+	}
+	f.see("计划模式", "全部放行")
+
+	// 改模式不动工具放行，反过来也一样；逐项确认在 agy 设置里写成空串（核心的写法：显式写空串才以 default 启动）
+	f.pick("默认模式", "逐项确认")
+	f.pick("默认工具放行", "沙箱内放行")
+	got = f.serve.Read(".gemini/antigravity-cli/settings.json")
+	if !strings.Contains(got, `"agentMode": ""`) || !strings.Contains(got, `"toolPermission": "proceed-in-sandbox"`) {
+		t.Fatalf("settings.json：%s", got)
+	}
+	f.see("逐项确认", "沙箱内放行")
+
+	f.press("打开Antigravity 高级设置")
+	f.see("终端沙箱")
+	if f.tt.HasText("工具权限策略") {
+		t.Fatal("高级设置页还有工具权限策略")
+	}
+}

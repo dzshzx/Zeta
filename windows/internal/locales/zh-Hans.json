@@ -5845,10 +5845,6 @@
   "@claudecfgAgyPolicyGroup": {
     "description": "Antigravity 设置页策略分组标题。"
   },
-  "claudecfgAgyToolPerm": "工具权限策略",
-  "@claudecfgAgyToolPerm": {
-    "description": "Antigravity settings.json 的 toolPermission。"
-  },
   "claudecfgAgySandbox": "终端沙箱",
   "@claudecfgAgySandbox": {
     "description": "Antigravity enableTerminalSandbox 与 --sandbox 开关。"
@@ -6120,5 +6116,49 @@
   "composerAgyHintBusy": "Antigravity 正在回复，可继续发送消息",
   "@composerAgyHintBusy": {
     "description": "Antigravity 正在回复时输入栏的占位提示。"
+  },
+  "claudecfgAgyDefaultMode": "默认模式",
+  "@claudecfgAgyDefaultMode": {
+    "description": "Antigravity 设备页「新对话默认」组里选模式（settings.json 的 agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。"
+  },
+  "claudecfgAgyDefaultToolPerm": "默认工具放行",
+  "@claudecfgAgyDefaultToolPerm": {
+    "description": "Antigravity 设备页「新对话默认」组里选工具放行（settings.json 的 toolPermission）的那一行。"
+  },
+  "claudecfgAgyToolPermReview": "逐项审核",
+  "@claudecfgAgyToolPermReview": {
+    "description": "默认工具放行选 request-review：每次用工具都要用户确认。"
+  },
+  "claudecfgAgyToolPermSandbox": "沙箱内放行",
+  "@claudecfgAgyToolPermSandbox": {
+    "description": "默认工具放行选 proceed-in-sandbox：在终端沙箱里跑的直接放行。"
+  },
+  "claudecfgAgyToolPermAlways": "全部放行",
+  "@claudecfgAgyToolPermAlways": {
+    "description": "默认工具放行选 always-proceed：工具一律直接放行。"
+  },
+  "claudecfgAgyToolPermStrict": "严格",
+  "@claudecfgAgyToolPermStrict": {
+    "description": "默认工具放行选 strict。"
+  },
+  "composerAgyModeGroup": "模式",
+  "@composerAgyModeGroup": {
+    "description": "Antigravity 对话输入栏权限菜单第一组的小标题。"
+  },
+  "composerAgyToolGroup": "工具放行",
+  "@composerAgyToolGroup": {
+    "description": "Antigravity 对话输入栏权限菜单第二组的小标题。"
+  },
+  "composerAgyAllowAll": "本对话全部放行",
+  "@composerAgyAllowAll": {
+    "description": "Antigravity 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。"
+  },
+  "composerAgyAllowAllHint": "只管这一个对话，不改设置",
+  "@composerAgyAllowAllHint": {
+    "description": "「本对话全部放行」下面的副文字。"
+  },
+  "composerAgyAllowAllLocked": "设置里已是全部放行",
+  "@composerAgyAllowAllLocked": {
+    "description": "设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。"
   }
 }
