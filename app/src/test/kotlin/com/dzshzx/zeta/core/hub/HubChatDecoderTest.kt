@@ -5,6 +5,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.conv.AllowAll
+import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.shots.Fixtures
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -91,6 +93,64 @@ class HubChatDecoderTest {
         assertThrows(HubFormatException::class.java) {
             HubChatDecoder.decodeDelta(
                 delta("""{"conv_id":"r1/w1","composer":{"allow_all":true}}"""),
+            )
+        }
+    }
+
+    /** 中枢推送的 `composer.model`、`composer.effort_levels` 与 `composer.usage.model` 完整解码；格式不对报错。 */
+    @Test
+    fun composerModelEffortLevelsAndUsageLabel() {
+        val state =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{""" +
+                            """"model":{"available":true,"harness":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
+                            """"in_use":"Opus 5.5","in_use_default":true,""" +
+                            """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
+                            """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
+                            """"older":[{"value":"claude-opus-4-6","name":"Opus 4.6"}]},""" +
+                            """"effort_levels":["low","medium","high"],""" +
+                            """"usage":{"model":"Opus 5.5"}}}""",
+                    ),
+                )
+                .chat!!
+                .state
+        assertEquals(
+            ComposerModelMenu(
+                available = true,
+                harness = true,
+                chosen = "opus",
+                chosenName = "Opus 5.5",
+                inUse = "Opus 5.5",
+                inUseDefault = true,
+                orchestrators = listOf(ComposerModelChoice("orch-a", "Neon")),
+                latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
+                older = listOf(ComposerModelChoice("claude-opus-4-6", "Opus 4.6")),
+            ),
+            state.composerModel,
+        )
+        assertEquals("opus", state.model)
+        assertEquals(listOf("low", "medium", "high"), state.effortLevels)
+        assertEquals("Opus 5.5", state.usageModelLabel)
+
+        // 空数组 effort_levels:[] 代表不可调思考强度（与缺失时的 null 区分）
+        val locked =
+            HubChatDecoder.decodeDelta(
+                    delta("""{"conv_id":"r1/w1","composer":{"effort_levels":[]}}"""),
+                )
+                .chat!!
+                .state
+        assertEquals(emptyList<String>(), locked.effortLevels)
+        assertNull(locked.usageModelLabel)
+
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(
+                delta("""{"conv_id":"r1/w1","composer":{"model":"bad"}}"""),
+            )
+        }
+        assertThrows(HubFormatException::class.java) {
+            HubChatDecoder.decodeDelta(
+                delta("""{"conv_id":"r1/w1","composer":{"effort_levels":"high"}}"""),
             )
         }
     }

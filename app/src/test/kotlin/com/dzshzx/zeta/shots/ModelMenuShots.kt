@@ -6,13 +6,15 @@ import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
-import com.dzshzx.zeta.core.ReportedModels
+import com.dzshzx.zeta.core.ReportedComposerModelMenu
+import com.dzshzx.zeta.core.ReportedModelChoices
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
+import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatScreen
@@ -20,24 +22,17 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.setup.AgyOrchestratorGroup
-import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 模型菜单只直接列各系列最新的，旧版本在「更多模型」二级菜单里；清单是 Claude Code 2.1.329 实际报的那 14 项。 */
+/** 模型菜单只直接列各系列最新的，旧版本在「更多模型」二级菜单里；清单由中枢按最新/旧版分好层下发。 */
 class ModelMenuShots : ShotTest() {
     private fun hub(): ConversationHub {
         val hub = Fixtures.readyHub(app)
         val backend = Backends.LOCAL
-        hub.accounts(backend).config = ClaudeConfigCore { method, _, _ ->
-            if (method == "config.models.read")
-                Json.parseToJsonElement("""{"relay":"","model":"","models":[]}""")
-            else null
-        }
-        hub.refreshModelOptions(backend)
-        awaitCore { !hub.modelSourceChanging(backend) }
-        hub.models = mapOf(backend to ReportedModels)
+        hub.updateModelChoices(backend, ReportedModelChoices)
+        hub.current.core { it.copy(composerModel = ReportedComposerModelMenu) }
         return hub
     }
 
@@ -60,7 +55,16 @@ class ModelMenuShots : ShotTest() {
     @Test
     fun chatMenuOlder() {
         val hub = hub()
-        hub.current.core { it.copy(model = "claude-opus-4-8") }
+        hub.current.core {
+            it.copy(
+                model = "claude-opus-4-8",
+                composerModel =
+                    ReportedComposerModelMenu.copy(
+                        chosen = "claude-opus-4-8",
+                        chosenName = "Opus 4.8",
+                    ),
+            )
+        }
         shoot(
             "model-menu-older",
             prepare = {
@@ -160,37 +164,32 @@ class ModelMenuShots : ShotTest() {
     @Test
     fun agyOrchestratorMenu() {
         val hub = Fixtures.readyHub(app)
-        val backend = Backends.LOCAL
-        hub.accounts(backend, Harnesses.AGY).config =
-            ClaudeConfigCore(Harnesses.AGY) { method, _, _ ->
-                if (method == "config.models.read")
-                    Json.parseToJsonElement(
-                        """
-                        {
-                          "relay": "",
-                          "model": "gemini-pro-orchestrator-neon",
-                          "models": [
-                            {"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},
-                            {"id":"gemini-4-carbon","displayName":"Gemini 4 Carbon","supportsEffort":true,"supportedEffortLevels":["low","medium","high"]},
-                            {"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]},
-                            {"id":"gemini-pro-orchestrator","displayName":"Orchestrator (Carbon)","supportsEffort":false,"supportedEffortLevels":[]},
-                            {"id":"gemini-pro-orchestrator-argon","displayName":"Orchestrator (Argon)","supportsEffort":false,"supportedEffortLevels":[]}
-                          ]
-                        }
-                        """
-                            .trimIndent(),
-                    )
-                else null
-            }
-        hub.refreshModelOptions(backend, Harnesses.AGY)
-        awaitCore {
-            hub.modelOptions(backend, Harnesses.AGY).any {
-                it.value == "gemini-pro-orchestrator-neon"
-            }
-        }
         hub.current.setHarness(Harnesses.AGY)
         hub.current.core {
-            it.copy(harness = Harnesses.AGY, model = "gemini-pro-orchestrator-neon")
+            it.copy(
+                harness = Harnesses.AGY,
+                model = "gemini-pro-orchestrator-neon",
+                composerModel =
+                    ComposerModelMenu(
+                        available = true,
+                        harness = true,
+                        chosen = "gemini-pro-orchestrator-neon",
+                        chosenName = "Orchestrator (Neon)",
+                        inUse = "Orchestrator (Neon)",
+                        orchestrators =
+                            listOf(
+                                ComposerModelChoice("gemini-pro-orchestrator-neon", "Neon"),
+                                ComposerModelChoice("gemini-pro-orchestrator", "Carbon"),
+                                ComposerModelChoice("gemini-pro-orchestrator-argon", "Argon"),
+                            ),
+                        latest =
+                            listOf(
+                                ComposerModelChoice("gemini-4-neon", "Gemini 4 Neon"),
+                                ComposerModelChoice("gemini-4-carbon", "Gemini 4 Carbon"),
+                            ),
+                    ),
+                effortLevels = emptyList(),
+            )
         }
         shoot(
             "model-menu-agy-orchestrator",
@@ -214,26 +213,25 @@ class ModelMenuShots : ShotTest() {
     fun agyOrchestratorSettings() {
         val models =
             listOf(
-                ModelOption(
-                    "gemini-4-neon",
-                    "Gemini 4 Neon",
-                    "",
-                    "gemini-4-neon",
-                    listOf("low", "medium", "high", "xhigh"),
+                HubModelChoice(
+                    value = "gemini-4-neon",
+                    label = "Gemini 4 Neon",
+                    id = "gemini-4-neon",
+                    effortLevels = listOf("low", "medium", "high", "xhigh"),
                 ),
-                ModelOption(
-                    "gemini-4-carbon",
-                    "Gemini 4 Carbon",
-                    "",
-                    "gemini-4-carbon",
-                    listOf("low", "medium", "high"),
+                HubModelChoice(
+                    value = "gemini-4-carbon",
+                    label = "Gemini 4 Carbon",
+                    id = "gemini-4-carbon",
+                    effortLevels = listOf("low", "medium", "high"),
                 ),
-                ModelOption(
-                    "gemini-pro-orchestrator-neon",
-                    "Orchestrator (Neon)",
-                    "",
-                    "gemini-pro-orchestrator-neon",
-                    emptyList(),
+                HubModelChoice(
+                    value = "gemini-pro-orchestrator-neon",
+                    label = "Orchestrator (Neon)",
+                    id = "gemini-pro-orchestrator-neon",
+                    effortLevels = emptyList(),
+                    orchestrator = true,
+                    preset = "Neon",
                 ),
             )
         val orch =

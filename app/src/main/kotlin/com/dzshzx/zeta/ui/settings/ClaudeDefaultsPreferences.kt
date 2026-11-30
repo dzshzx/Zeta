@@ -12,13 +12,11 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
-import com.dzshzx.zeta.core.modelMenu
-import com.dzshzx.zeta.core.modelName
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
@@ -97,20 +95,18 @@ internal fun DefaultModelPreference(
 ) {
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
-    val changing = hub.modelSourceChanging(backend, harness)
+    val choices = hub.modelChoices(backend, harness)
+    val unavailable = choices.isUnknown
     ModelDropdownPreference(
         title = Strings.settingsDefaultsModel(),
-        // 「默认」就是不设，和跟随那一项合成一项
-        models = hub.modelOptions(backend, harness),
+        choices = choices,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
         followLabel =
-            if (hub.usesRelayModels(backend, harness)) harnessFollowLabel(harness)
-            else builtinModelLabel(harness),
-        summary = notReadFor(harness).takeIf { defaults == null || changing },
-        enabled = defaults != null && !changing,
-        excludeDefault = true,
+            if (choices.isRelay) harnessFollowLabel(harness) else builtinModelLabel(harness),
+        summary = notReadFor(harness).takeIf { defaults == null || unavailable },
+        enabled = defaults != null && !unavailable,
     ) { value ->
-        if (hub.modelSelectable(backend, value, harness)) write { setDefaultModel(value) }
+        if (hub.modelChoiceSelectable(backend, value, harness)) write { setDefaultModel(value) }
     }
 }
 
@@ -120,15 +116,15 @@ internal fun agyDefaultEffortChoices(
     backend: String,
 ): List<Pair<String, String>> {
     val defaults = hub.claudeDefaults(backend, Harnesses.AGY) ?: return emptyList()
-    if (
-        hub.modelSourceChanging(backend, Harnesses.AGY) ||
-            hub.usesRelayModels(backend, Harnesses.AGY)
-    ) {
-        return emptyList()
-    }
+    val choices = hub.modelChoices(backend, Harnesses.AGY)
+    if (!choices.isHarness) return emptyList()
     val modelId =
         defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
-    val allowed = hub.modelEffortLevels(backend, modelId, Harnesses.AGY).orEmpty()
+    val allowed =
+        choices.models
+            .firstOrNull { it.value == modelId || it.id == modelId }
+            ?.effortLevels
+            .orEmpty()
     if (allowed.isEmpty()) return emptyList()
     return EffortLevels.filter { it.first in allowed }
 }
@@ -271,20 +267,12 @@ internal fun DefaultEffortScreen(
 ) {
     val write = rememberDefaultsWriter(hub, backend)
     val defaults = hub.claudeDefaults(backend)
-    val models = hub.reportedModelOptions(backend)
-    val relay = hub.usesRelayModels(backend)
-    val waiting = models.isEmpty() && !relay
+    val choices = hub.modelChoices(backend)
+    val waiting = choices.isUnknown
     var showOlder by remember { mutableStateOf(false) }
-    val changing = hub.modelSourceChanging(backend)
-    LaunchedEffect(hub, backend, waiting, changing) {
-        if (
-            waiting &&
-                !changing &&
-                hub.current.backend == backend &&
-                hub.current.harness == Harnesses.CLAUDE
-        ) {
-            hub.current.prepare()
-        }
+    val usable = hub.usable(backend)
+    LaunchedEffect(hub, backend, usable) {
+        if (usable) hub.ensureModelChoices(backend, Harnesses.CLAUDE)
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
@@ -293,7 +281,7 @@ internal fun DefaultEffortScreen(
                     item { ArrowPreference(title = notRead, enabled = false) }
                 } else {
                     effortItems(
-                        effortRows(models, defaults, relay),
+                        effortRows(choices, defaults),
                         showOlder,
                         { showOlder = true },
                         write,
@@ -347,40 +335,33 @@ internal data class EffortRow(
 )
 
 /**
- * 默认思考强度页有哪几行：Claude Code 清单里的模型按模型菜单的顺序（[modelMenu]：各系列最新的在前，旧版本在后）， 同一个完整 ID
- * 只列一次（「默认」和它指向的那个是同一个），档位只列这个模型支持的；不支持思考强度、也没设过的不列。 没设过的旧版本标上 [EffortRow.older]。settings.json
- * 里设过、清单里没有的（下线的模型）接在后面，好让人改掉或删掉。 顶层设过一档时最后一行是「其他模型」。
+ * 默认思考强度页有哪几行：按中枢 `claudecfg.models` 分好层的清单顺序（各系列最新的在前，旧版本在后），同一个完整 ID
+ * 只列一次，档位只列这个模型支持的；不支持思考强度、也没设过的不列。没设过的旧版本标上 [EffortRow.older]。settings.json
+ * 里设过、清单里没有的（下线的模型）接在后面，好让人改掉或删掉。顶层设过一档时最后一行是「其他模型」。
  */
 internal fun effortRows(
-    models: List<ModelOption>,
+    choices: HubModelChoices,
     defaults: ClaudeDefaults,
-    relay: Boolean = false,
 ): List<EffortRow> {
-    val menu = modelMenu(if (relay) models.map { it.copy(resolvedModel = it.value) } else models)
-    val olderIds = menu.older.mapNotNullTo(HashSet()) { it.resolvedModel }
-    val listed =
-        (menu.latest + menu.older)
-            .filter { it.resolvedModel != null }
-            .distinctBy { it.resolvedModel }
-    val rows = listed.mapNotNull { option ->
-        val id = option.resolvedModel!!
-        val choices = EffortLevels.filter { level ->
-            option.effortLevels?.contains(level.first) ?: true
+    val listed = choices.models.filter { it.id.isNotEmpty() }.distinctBy { it.id }
+    val rows = listed.mapNotNull { choice ->
+        val levels = EffortLevels.filter { level ->
+            choice.effortLevels?.contains(level.first) ?: true
         }
-        val value = defaults.efforts[id]
-        if (choices.isEmpty() && value == null) null
+        val value = defaults.efforts[choice.id]
+        if (levels.isEmpty() && value == null) null
         else
             EffortRow(
-                id,
-                if (relay) option.displayName else readableModelId(id),
-                choices,
-                value,
-                older = id in olderIds && value == null,
+                model = choice.id,
+                title = if (choices.isRelay) choice.label else readableModelId(choice.id),
+                choices = levels,
+                value = value,
+                older = choice.older && value == null,
             )
     }
     val others =
         defaults.efforts
-            .filterKeys { id -> listed.none { it.resolvedModel == id } }
+            .filterKeys { id -> listed.none { it.id == id } }
             .map { (id, level) -> EffortRow(id, readableModelId(id), EffortLevels, level) }
     val rest =
         defaults.effort?.let {
@@ -410,13 +391,23 @@ internal fun effortSummary(defaults: ClaudeDefaults): String {
 }
 
 /**
- * 设置首页一台主机那一行右边的值：默认模型和它的默认思考强度，比如「Opus 5.5 · 超高」。别名（opus、没设时的默认）按这台的 模型清单 [models] 换成它指向的完整 ID
- * 再写名字；还没拿到清单时写别名的显示名。这个模型没单独设思考强度时用没单独设的 模型共用的那一档，都没设时只写模型。
+ * 设置首页一台主机那一行右边的值：默认模型和它的默认思考强度，比如「Opus 5.5 · 超高」。未指定模型时显示默认模型； 非默认别名按中枢清单 [choices] 映射到完整 ID
+ * 再查按模型存的思考强度，没单独设时用顶层那一档，都没设时只写模型。
  */
-internal fun hostDefaultsSummary(defaults: ClaudeDefaults, models: List<ModelOption>): String {
-    val model = defaults.model ?: Conversation.DEFAULT_MODEL
-    val id = models.firstOrNull { it.value == model }?.resolvedModel
-    val name = modelName(model, models) ?: Strings.settingsDefaultsModel()
-    val effort = effortLabel(defaults.efforts[id ?: model] ?: defaults.effort)
+internal fun hostDefaultsSummary(defaults: ClaudeDefaults, choices: HubModelChoices): String {
+    val model = defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
+    val choice = model?.let { m -> choices.models.firstOrNull { it.value == m || it.id == m } }
+    val id = choice?.id?.ifEmpty { null } ?: model
+    val name =
+        when {
+            model == null -> Strings.settingsDefaultsModel()
+            choice == null -> readableModelId(model)
+            choice.id.isNotEmpty() && !choices.isRelay -> {
+                val readable = readableModelId(choice.id)
+                if (readable != choice.id) readable else choice.label
+            }
+            else -> choice.label
+        }
+    val effort = effortLabel(id?.let(defaults.efforts::get) ?: defaults.effort)
     return listOfNotNull(name, effort).joinToString(" · ")
 }

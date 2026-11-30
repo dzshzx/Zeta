@@ -277,7 +277,8 @@ class HubAccountsBridgeTest {
         hub.refreshClaudeDefaults(host.id, Harnesses.CLAUDE)
         awaitMain(30_000) {
             hub.claudeDefaults(host.id, Harnesses.CLAUDE) != null &&
-                hub.modelOptions(host.id, Harnesses.CLAUDE).isNotEmpty()
+                !hub.modelChoices(host.id, Harnesses.CLAUDE).isUnknown &&
+                hub.modelChoices(host.id, Harnesses.CLAUDE).models.isNotEmpty()
         }
         val configClient = ClaudeConfigCore.of(hub, host.id, Harnesses.CLAUDE)
         val afterModel = configClient.setDefaultModel("opus")

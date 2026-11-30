@@ -5,12 +5,12 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.FakeCore
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
 import com.dzshzx.zeta.core.claude.AgySettingsPatch
 import com.dzshzx.zeta.core.effortLabel
+import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
@@ -99,11 +99,10 @@ class AgySettingsScreenTest : ShotTest() {
         val emitted = mutableListOf<AgySettingsPatch>()
         val models =
             listOf(
-                ModelOption(
+                HubModelChoice(
                     value = "gemini-4-neon",
-                    displayName = "Gemini 4 Neon",
-                    description = "",
-                    resolvedModel = "gemini-4-neon",
+                    label = "Gemini 4 Neon",
+                    id = "gemini-4-neon",
                     effortLevels = listOf("low", "medium", "high"),
                 ),
             )

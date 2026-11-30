@@ -7,13 +7,16 @@ import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.LinuxEnvConfig
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.coreItems
 import com.dzshzx.zeta.core.environment
+import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
@@ -41,15 +44,35 @@ object Fixtures {
     val workstation =
         RemoteHost("r-00000001", "工作站", "dev-box", "/home/user", "/home/user/workspace")
 
-    /** Claude Code 在 initialize 里报的模型清单的样子：别名和它指向的完整 ID，每个都能选全部几档思考强度。 */
-    val models: List<ModelOption> by lazy {
+    /** 中枢 `claudecfg.models` 返回的模型清单样例：别名与完整 ID，每个都能选全部几档思考强度。 */
+    val modelChoices: HubModelChoices by lazy {
         val all = EffortLevels.map { it.first }
-        listOf(
-            ModelOption("default", "Default (recommended)", "", "claude-opus-5-5", all),
-            ModelOption("opus", "Opus", "", "claude-opus-5-5", all),
-            ModelOption("fable", "Fable", "", "claude-fable-5-2", all),
-            ModelOption("sonnet", "Sonnet", "", "claude-sonnet-5-5", all),
-            ModelOption("haiku", "Haiku", "", "claude-haiku-5-5", all),
+        HubModelChoices(
+            source = HubModelChoices.SOURCE_HARNESS,
+            models =
+                listOf(
+                    HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = all),
+                    HubModelChoice("fable", "Fable", "claude-fable-5-2", effortLevels = all),
+                    HubModelChoice("sonnet", "Sonnet", "claude-sonnet-5-5", effortLevels = all),
+                    HubModelChoice("haiku", "Haiku", "claude-haiku-5-5", effortLevels = all),
+                ),
+        )
+    }
+
+    /** 中枢 `composer.model` 推送的聊天页模型菜单样例。 */
+    val composerModelMenu: ComposerModelMenu by lazy {
+        ComposerModelMenu(
+            available = true,
+            harness = true,
+            inUse = "Opus 5.5",
+            inUseDefault = true,
+            latest =
+                listOf(
+                    ComposerModelChoice("opus", "Opus 5.5"),
+                    ComposerModelChoice("fable", "Fable 5.2"),
+                    ComposerModelChoice("sonnet", "Sonnet 5.5"),
+                    ComposerModelChoice("haiku", "Haiku 5.5"),
+                ),
         )
     }
 

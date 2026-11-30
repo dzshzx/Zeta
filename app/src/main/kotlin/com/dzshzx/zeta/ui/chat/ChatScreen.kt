@@ -75,14 +75,13 @@ import com.dzshzx.zeta.core.CwdProblem
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
-import com.dzshzx.zeta.core.modelName
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
@@ -108,7 +107,6 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
-import com.dzshzx.zeta.ui.settings.modelChoices
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -177,9 +175,7 @@ fun ChatScreen(
     val listState = remember(conversation) { LazyListState() }
     // 对话能不能显示：要靠 Debian 的主机等它就绪，直连的远程主机不用
     val usable = hub.usable(conversation.backend)
-    LaunchedEffect(hub, conversation.backend, conversation.harness, usable) {
-        if (usable) hub.refreshClaudeDefaults(conversation.backend, conversation.harness)
-    }
+    SyncChatEntry(hub = hub, conversation = conversation, usable = usable)
     val pageBackdrop = rememberPageBackdrop()
     // MCP 服务器面板：只在 Claude Code 对话里有，换对话时连状态一起换
     var viewingMcp by remember(conversation) { mutableStateOf(false) }
@@ -930,19 +926,11 @@ private fun ConversationInput(
                     )
                 }
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度
-                val activeModel =
-                    conversation.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
-                        ?: conversation.reportedModel
-                        ?: hub.claudeDefaults(conversation.backend, conversation.harness)
-                            ?.model
-                            ?.takeUnless { it == Conversation.DEFAULT_MODEL }
-                val allowedEfforts =
-                    hub.modelEffortLevels(conversation.backend, activeModel, conversation.harness)
                 EffortChip(
                     effort = conversation.effort,
                     applied = conversation.usage.appliedEffort,
                     enabled = !conversation.loadingHistory,
-                    allowed = allowedEfforts,
+                    allowed = conversation.effortLevels,
                     onChange = conversation::chooseEffort,
                 )
                 ArtifactsChip(conversation)
@@ -967,12 +955,7 @@ private fun ConversationInput(
             canCompact = !conversation.busy && !conversation.loadingHistory && items.isNotEmpty(),
             onCompact = conversation::compact,
             onDismissRequest = { viewingUsage = false },
-            modelLabel = {
-                conversation.usage.model?.let { id ->
-                    modelName(id, hub.modelOptions(conversation.backend, conversation.harness))
-                        ?: id
-                }
-            },
+            modelLabel = { conversation.usageModelLabel },
             quota = {
                 QuotaDialogSection(
                     hub,
@@ -1068,22 +1051,33 @@ fun MutableList<FileUpload>.addPath(path: String) {
 }
 
 /**
- * 顶栏中间：有标题时是“标题 + 模型”两行，新对话时是模型胶囊；点击弹出模型菜单。 显示的是 [Conversation.shownModel]。接旧会话又没在这个对话里选过模型时，模型由
- * Claude Code 照会话记录定，菜单不勾任何一项。 菜单只直接列各系列最新的，旧版本收进「更多模型」二级菜单（[choiceEntries]）；选的是旧版本时那一项下面写着它。
+ * 顶栏中间：有标题时是“标题 + 模型”两行，新对话时是模型胶囊；点击弹出模型菜单。显示的是中枢推来的 [Conversation.shownModelName]。
+ * 接旧会话又没在这个对话里选过模型时，模型由工具照会话记录定，菜单不勾「默认」。菜单分层（Orchestrator / 最新 / 更多模型）由中枢算好下发。
  */
+@Composable
+private fun SyncChatEntry(
+    hub: ConversationHub,
+    conversation: Conversation,
+    usable: Boolean,
+) {
+    LaunchedEffect(hub, conversation, usable) { if (usable) conversation.ensureOpened() }
+    LaunchedEffect(hub, conversation.backend, conversation.harness, usable) {
+        if (usable) hub.refreshClaudeDefaults(conversation.backend, conversation.harness)
+    }
+}
+
 @Composable
 private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
     if (conversation.title.isBlank()) {
-        AgentModelPill(hub = hub, conversation = conversation)
+        AgentModelPill(conversation = conversation)
         return
     }
     val colors = MiuixTheme.colorScheme
     val harness = conversation.harness
     val host =
         hub.backendName(conversation.backend).takeIf { conversation.backend != Backends.LOCAL }
-    val models = hub.modelOptions(conversation.backend, harness)
-    val modelName = conversation.shownModelName(models)
-    AgentModelMenuBox(conversation = conversation, models = models) { openMenu ->
+    val modelName = conversation.shownModelName
+    AgentModelMenuBox(conversation = conversation) { openMenu ->
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier =
@@ -1126,16 +1120,13 @@ private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
 /** 切换 Agent 与模型的胶囊控件：空对话页中央带前置图标，未出标题的进行中对话顶栏不带前置图标。 */
 @Composable
 private fun AgentModelPill(
-    hub: ConversationHub,
     conversation: Conversation,
     modifier: Modifier = Modifier,
     leadIcon: ImageVector? = null,
 ) {
     val harness = conversation.harness
-    val models = hub.modelOptions(conversation.backend, harness)
-    val modelName = conversation.shownModelName(models)
-    AgentModelMenuBox(conversation = conversation, models = models, modifier = modifier) { openMenu
-        ->
+    val modelName = conversation.shownModelName
+    AgentModelMenuBox(conversation = conversation, modifier = modifier) { openMenu ->
         DropdownPill(
             text = "${Harnesses.shortTitle(harness)} · $modelName",
             chevronDescription = Strings.chatSwitchModel(),
@@ -1150,18 +1141,15 @@ private fun AgentModelPill(
 @Composable
 private fun AgentModelMenuBox(
     conversation: Conversation,
-    models: List<ModelOption>,
     modifier: Modifier = Modifier,
     content: @Composable (openMenu: () -> Unit) -> Unit,
 ) {
     var expanded by remember(conversation) { mutableStateOf(false) }
-    val showMenu = expanded && (models.isNotEmpty() || conversation.canSwitchHarness)
-    val entries = rememberAgentModelEntries(conversation, models, showMenu)
+    val menu = conversation.composerModel
+    val showMenu = expanded && (menu.canOpen || conversation.canSwitchHarness)
+    val entries = rememberAgentModelEntries(conversation, menu, showMenu)
     Box(modifier) {
-        content {
-            conversation.ensureModelOptions()
-            expanded = true
-        }
+        content { expanded = true }
         AnchoredMenu(show = showMenu, entries = entries, onDismiss = { expanded = false })
     }
 }
@@ -1169,7 +1157,7 @@ private fun AgentModelMenuBox(
 @Composable
 private fun rememberAgentModelEntries(
     conversation: Conversation,
-    models: List<ModelOption>,
+    menu: ComposerModelMenu,
     show: Boolean,
 ): List<MenuEntry> {
     // 首次点开前不构造模型菜单树；开过一次后保留到换对话，确保关闭退场动画期间 entries 不变。
@@ -1177,21 +1165,49 @@ private fun rememberAgentModelEntries(
     val opened = remember(conversation) { BooleanArray(1) }
     if (show) opened[0] = true
     if (!opened[0]) return emptyList()
-    val selected = conversation.selectedModelForMenu()
     val harness = conversation.harness
     val canSwitchHarness = conversation.canSwitchHarness
-    return remember(models, selected, harness, canSwitchHarness, conversation) {
-        val choices = modelChoices(models)
-        val modelMenu =
-            choiceEntries(
-                choices.latest,
-                choices.older,
-                selected,
-                conversation::chooseListedModel,
-            )
-        if (!canSwitchHarness) modelMenu
-        else harnessMenuEntries(harness, conversation::setHarness) + modelMenu
+    val modelFromSession = conversation.modelFromSession
+    return remember(menu, harness, canSwitchHarness, modelFromSession, conversation) {
+        buildAgentModelEntries(
+            menu = menu,
+            harness = harness,
+            canSwitchHarness = canSwitchHarness,
+            modelFromSession = modelFromSession,
+            onSelectHarness = conversation::setHarness,
+            onSelectModel = conversation::chooseModel,
+        )
     }
+}
+
+internal fun buildAgentModelEntries(
+    menu: ComposerModelMenu,
+    harness: String,
+    canSwitchHarness: Boolean,
+    modelFromSession: Boolean,
+    onSelectHarness: (String) -> Unit,
+    onSelectModel: (String?) -> Unit,
+): List<MenuEntry> {
+    val harnessMenu =
+        if (canSwitchHarness) harnessMenuEntries(harness, onSelectHarness) else emptyList()
+    if (!menu.canOpen) return harnessMenu
+    val lead = if (menu.harness) listOf("" to Strings.coreModelDefault()) else emptyList()
+    val selected =
+        when {
+            menu.chosen.isNotEmpty() -> menu.chosen
+            !modelFromSession -> ""
+            else -> null
+        }
+    val modelMenu =
+        choiceEntries(
+            latest = menu.latest.map { it.value to it.name },
+            older = menu.older.map { it.value to it.name },
+            selected = selected,
+            onPick = { value -> onSelectModel(value.ifEmpty { null }) },
+            lead = lead,
+            orchestrators = menu.orchestrators.map { it.value to it.name },
+        )
+    return harnessMenu + modelMenu
 }
 
 /** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code 对话里）、设置。 */
@@ -1322,7 +1338,6 @@ private fun EmptyState(
             )
             Spacer(Modifier.height(16.dp))
             AgentModelPill(
-                hub = hub,
                 conversation = conversation,
                 leadIcon = ZetaIcons.Sparkle,
                 modifier = Modifier.padding(bottom = 10.dp),

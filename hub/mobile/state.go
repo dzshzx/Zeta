@@ -117,17 +117,16 @@ type Chat struct {
 	HandoffProblem string                  `json:"handoff_problem"`
 	AutoImages     bool                    `json:"auto_images"`
 	// 以下可选字段供 Android 端直接投射到现有 Conversation 状态（零值省略，保持 iOS 协议与契约样例兼容）。
-	Key              string             `json:"key,omitempty"`
-	LoadingHistory   bool               `json:"loading_history,omitempty"`
-	ChosenModel      string             `json:"chosen_model,omitempty"`
-	ModelFromSession bool               `json:"model_from_session,omitempty"`
-	ConvMode         *chat.Mode         `json:"conv_mode,omitempty"`
-	Commands         []chat.Command     `json:"commands,omitempty"`
-	Models           []chat.ModelOption `json:"models,omitempty"`
-	RawUsage         *usage.Usage       `json:"raw_usage,omitempty"`
-	LastActivity     int64              `json:"last_activity,omitempty"`
-	RawQueued        []coreapi.Message  `json:"raw_queued,omitempty"`
-	Recalled         *coreapi.Message   `json:"recalled,omitempty"`
+	Key              string            `json:"key,omitempty"`
+	LoadingHistory   bool              `json:"loading_history,omitempty"`
+	ChosenModel      string            `json:"chosen_model,omitempty"`
+	ModelFromSession bool              `json:"model_from_session,omitempty"`
+	ConvMode         *chat.Mode        `json:"conv_mode,omitempty"`
+	Commands         []chat.Command    `json:"commands,omitempty"`
+	RawUsage         *usage.Usage      `json:"raw_usage,omitempty"`
+	LastActivity     int64             `json:"last_activity,omitempty"`
+	RawQueued        []coreapi.Message `json:"raw_queued,omitempty"`
+	Recalled         *coreapi.Message  `json:"recalled,omitempty"`
 }
 
 func (c *Core) state() State {
@@ -257,7 +256,7 @@ func fillAndroidChatFields(out *Chat, s chat.State) {
 		m := s.Mode
 		out.ConvMode = &m
 	}
-	out.Commands, out.Models, out.RawQueued = s.Commands, s.Models, s.Queued // 都是 omitempty，空的不出现
+	out.Commands, out.RawQueued = s.Commands, s.Queued // 都是 omitempty，空的不出现
 	if hasUsageData(s.Usage) {
 		u := s.Usage
 		out.RawUsage = &u

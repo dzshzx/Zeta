@@ -70,6 +70,7 @@ class ChatScreenPartsShots : ShotTest() {
     @Test
     fun modelMenu() {
         val hub = chatHub()
+        hub.current.core { it.copy(composerModel = Fixtures.composerModelMenu) }
         shoot("chat-model-menu", prepare = { onNodeWithText(TITLE).performClick() }) { Chat(hub) }
     }
 

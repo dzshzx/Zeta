@@ -84,7 +84,7 @@ class RemoteHostShots : ShotTest() {
     @Test
     fun hostPage() {
         val hub = hub()
-        hub.models = mapOf("r-00000001" to Fixtures.models)
+        hub.updateModelChoices("r-00000001", Fixtures.modelChoices)
         hub.updateClaudeDefaults(
             "r-00000001",
             ClaudeDefaults(

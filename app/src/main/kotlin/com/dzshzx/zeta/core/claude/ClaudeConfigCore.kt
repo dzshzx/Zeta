@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.jsonStrings
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
-import com.dzshzx.zeta.core.relayModel
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
@@ -92,18 +91,6 @@ class ClaudeConfigCore(
         timeoutMs: Long = TIMEOUT_MS,
         params: JsonObjectBuilder.() -> Unit = {},
     ): List<JsonObject> = (request(method, timeoutMs, params) as? JsonArray).objects()
-
-    /** 当前来源和中转清单；订阅的清单仍由 Claude Code 的 initialize 提供。 */
-    fun modelSource(): ModelSource {
-        val o = result("config.models.read")
-        val relay =
-            o.str("relay") ?: throw ServeError(Strings.coreConfigBadReply("config.models.read"))
-        return ModelSource(
-            relay.ifBlank { null },
-            o.str("model")?.ifBlank { null },
-            o.arr("models").orEmpty().mapNotNull(::relayModel),
-        )
-    }
 
     // ---------- 新对话默认 ----------
 

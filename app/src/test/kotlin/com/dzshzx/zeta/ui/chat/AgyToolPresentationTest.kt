@@ -129,8 +129,8 @@ class AgyToolPresentationTest : ShotTest() {
         }
         compose.onNodeWithText("Claude · 默认").performClick()
         compose.onNodeWithText("Antigravity").performClick()
-        val opened = core.next("conv.open")
-        assertEquals(Harnesses.AGY, opened.str("harness"))
+        val switched = core.next("conv.harness")
+        assertEquals(Harnesses.AGY, switched.str("value"))
         awaitCore { hub.current.harness == Harnesses.AGY }
         compose.onNodeWithText("Antigravity · 默认").assertExists()
         compose.onNodeWithText("交给 Antigravity 去完成").assertExists()
