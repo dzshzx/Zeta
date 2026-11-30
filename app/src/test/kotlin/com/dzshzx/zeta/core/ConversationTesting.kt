@@ -1,14 +1,15 @@
 package com.dzshzx.zeta.core
 
 import android.os.Looper
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
+import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
 import com.dzshzx.zeta.core.conv.ConvView
 import com.dzshzx.zeta.core.conv.ItemsChange
 import com.dzshzx.zeta.core.conv.convTurnOf
-import com.dzshzx.zeta.core.conv.mergeState
 import com.dzshzx.zeta.core.conv.replyJson
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
@@ -140,10 +141,6 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         val conv = convs[convId] ?: return
         val prev = views[convId] ?: conv.view
         when (o.str("type")) {
-            "conv.state" -> {
-                val base = if (o.bool("full") == true) ConvState() else prev.state
-                publish(convId, conv, prev.copy(state = mergeState(base, o)))
-            }
             "conv.items" -> {
                 val change =
                     ItemsChange(
@@ -179,9 +176,12 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         main.post { conv.mirror(shown) }
     }
 
-    /** 推一份对话 [conv] 的状态变化（conv.state，[fields] 是 JSON 对象里的几项）。 */
-    fun state(conv: String, fields: String) =
-        push("""{"type":"conv.state","conv":"$conv",$fields}""")
+    /** 推一份对话 [convId] 的状态变化。 */
+    fun state(convId: String, change: (ConvState) -> ConvState) {
+        val conv = convs[convId] ?: return
+        val prev = views[convId] ?: conv.view
+        publish(convId, conv, prev.copy(state = change(prev.state)))
+    }
 
     /** 等下一个 [method] 请求（跳过别的），5 秒内没有就失败。 */
     fun next(method: String): Call {
@@ -199,19 +199,26 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
      * 像核心那样先推改了的那一项。
      */
     fun defaultReply(call: Call): String? {
-        val value = call.params["value"]?.toString() ?: "null"
+        val value = call.str("value")
         when (call.method) {
             "conv.open" -> opened(call)
-            "conv.harness" -> state(call.conv, """"harness":$value""")
-            "conv.model" -> state(call.conv, """"model":$value""")
-            "conv.effort" -> state(call.conv, """"effort":$value""")
-            "conv.mode" ->
-                state(call.conv, """"mode":{"user":$value,"process":"","shown":$value}""")
+            "conv.harness" ->
+                state(call.conv) { it.copy(harness = Harnesses.normalize(value?.ifEmpty { null })) }
+            "conv.model" -> state(call.conv) { it.copy(model = value?.ifEmpty { null }) }
+            "conv.effort" -> state(call.conv) { it.copy(effort = value?.ifEmpty { null }) }
+            "conv.mode" -> {
+                val mode = value.orEmpty()
+                state(call.conv) {
+                    it.copy(mode = ConvMode(user = mode, process = "", shown = mode))
+                }
+            }
             "conv.set_allow_all" ->
-                state(
-                    call.conv,
-                    """"allow_all":{"on":${call.params["allow_all"]},"locked":false}""",
-                )
+                state(call.conv) {
+                    it.copy(
+                        allowAll =
+                            AllowAll(on = call.params.bool("allow_all") == true, locked = false),
+                    )
+                }
         }
         return null
     }
@@ -221,13 +228,21 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         val harness =
             call.str("harness") ?: call.params.obj("choices")?.str("harness") ?: Harnesses.CLAUDE
         keys++
-        val sessionField = session?.let { ",\"session\":\"$it\"" }.orEmpty()
-        push(
-            """{"type":"conv.state","conv":"${call.conv}","full":true,"key":"c$keys"$sessionField,""" +
-                """"harness":"$harness","cwd":"${call.str("cwd").orEmpty()}","title":"${call.str("title").orEmpty()}"}""",
-        )
-        push(
-            """{"type":"conv.items","conv":"${call.conv}","full":true,"at":0,"remove":0,"items":[]}""",
+        val conv = convs[call.conv] ?: return
+        publish(
+            call.conv,
+            conv,
+            ConvView(
+                state =
+                    ConvState(
+                        key = "c$keys",
+                        session = session?.ifEmpty { null },
+                        harness = Harnesses.normalize(harness.ifEmpty { null }),
+                        cwd = call.str("cwd").orEmpty(),
+                        title = call.str("title").orEmpty(),
+                    ),
+                items = emptyList(),
+            ),
         )
     }
 

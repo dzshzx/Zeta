@@ -72,7 +72,7 @@ class SessionRestoreTest {
             """{"type":"conv.items","conv":"$opened","full":true,"items":[""" +
                 """{"kind":"user","id":"u1","text":"你好","uuid":"uuid-1"},{"kind":"answer","id":"a1","text":"你好！"}]}""",
         )
-        core.state(opened, """"can_rewind":true""")
+        core.state(opened) { it.copy(canRewind = true) }
         awaitCore { source.canRewind && source.items.size == 2 }
         hub.branch("a1")
         val branch = hub.current

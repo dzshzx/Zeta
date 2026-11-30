@@ -19,9 +19,7 @@ import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
-import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
-import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserPrompt
@@ -30,20 +28,13 @@ import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.double
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.modelOption
 import com.dzshzx.zeta.core.obj
-import com.dzshzx.zeta.core.parseSlashCommands
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.longOrNull
 
 /**
  * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 docs/core.md「对话」、helper/conv/state.go 的 stateFields）。
@@ -186,92 +177,10 @@ data class ConvImage(
     val original: String = "",
 )
 
-/** 一个字段的读法：把推来的值放进状态。 */
-private typealias FieldReader = (ConvState, JsonElement) -> ConvState
-
-/** conv.state 各字段怎么读，键是字段名。没列的字段（核心以后加的）不管。Go 一侧把空的模型、思考强度写成空串， 这里读成 null（用默认）。 */
-private val fieldReaders: Map<String, FieldReader> =
-    mapOf(
-        "key" to { s, v -> s.copy(key = v.text().orEmpty()) },
-        "session" to { s, v -> s.copy(session = v.text()) },
-        "title" to { s, v -> s.copy(title = v.text().orEmpty()) },
-        "cwd" to { s, v -> s.copy(cwd = v.text().orEmpty()) },
-        "process" to { s, v -> s.copy(process = v.flag()) },
-        "busy" to { s, v -> s.copy(busy = v.flag()) },
-        "status" to { s, v -> s.copy(status = v.text().orEmpty()) },
-        "status_code" to { s, v -> s.copy(statusCode = v.text().orEmpty()) },
-        "status_args" to { s, v -> s.copy(statusArgs = v as? JsonObject) },
-        "blocked" to { s, v -> s.copy(blocked = v.flag()) },
-        "occupant" to { s, v -> s.copy(occupant = (v as? JsonObject)?.let(Occupant::of)) },
-        "loading_history" to { s, v -> s.copy(loadingHistory = v.flag()) },
-        "earlier" to { s, v -> s.copy(earlier = (v as? JsonPrimitive)?.intOrNull ?: 0) },
-        "earlier_loading" to { s, v -> s.copy(earlierLoading = v.flag()) },
-        "todos" to { s, v -> s.copy(todos = todoListOf(v.objects())) },
-        "tasks" to { s, v -> s.copy(tasks = v.objects().map(::backgroundTaskOf)) },
-        "queued" to { s, v -> s.copy(queued = v.objects().map(::convMessageOf)) },
-        "steering" to { s, v -> s.copy(steering = v.flag()) },
-        "prompts" to { s, v -> s.copy(prompts = v.objects().mapNotNull(::userPromptOf)) },
-        "recalled" to { s, v -> s.copy(recalled = (v as? JsonObject)?.let(::convMessageOf)) },
-        "model" to { s, v -> s.copy(model = v.text()) },
-        "reported_model" to { s, v -> s.copy(reportedModel = v.text()) },
-        "effort" to { s, v -> s.copy(effort = v.text()) },
-        "mode" to { s, v -> s.copy(mode = modeOf(v as? JsonObject)) },
-        "allow_all" to { s, v -> s.copy(allowAll = allowAllOf(v as? JsonObject)) },
-        "commands" to
-            { s, v ->
-                s.copy(commands = (v as? JsonArray)?.let(::parseSlashCommands).orEmpty())
-            },
-        "models" to { s, v -> s.copy(models = v.objects().mapNotNull(::modelOption)) },
-        "usage" to
-            { s, v ->
-                s.copy(usage = (v as? JsonObject)?.let(::chatUsageOf) ?: ChatUsage())
-            },
-        "can_rewind" to { s, v -> s.copy(canRewind = v.flag()) },
-        "rewinding" to { s, v -> s.copy(rewinding = v.flag()) },
-        "last_activity" to
-            { s, v ->
-                s.copy(lastActivity = (v as? JsonPrimitive)?.longOrNull ?: 0)
-            },
-        "model_from_session" to { s, v -> s.copy(modelFromSession = v.flag()) },
-        "host_key" to { s, v -> s.copy(hostKey = v.text()) },
-        "harness" to { s, v -> s.copy(harness = Harnesses.normalize(v.text())) },
-        "agent" to { s, v -> s.copy(agent = v.text()) },
-        "extra_dirs" to
-            { s, v ->
-                s.copy(
-                    extraDirs =
-                        (v as? JsonArray)
-                            ?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-                            .orEmpty(),
-                )
-            },
-        "sandbox" to { s, v -> s.copy(sandbox = v.flag()) },
-        "artifacts" to { s, v -> s.copy(artifacts = v.objects().map(::artifactInfoOf)) },
-        "swarm" to { s, v -> s.copy(swarm = (v as? JsonObject)?.let(::swarmStateOf)) },
-    )
-
-/** 把一条 conv.state 里的字段放进 [base]（整份时 [base] 是空的 [ConvState]）。type、conv、full 这几个键不是字段，读的时候跳过。 */
-internal fun mergeState(base: ConvState, push: JsonObject): ConvState =
-    push.entries.fold(base) { state, (key, value) ->
-        fieldReaders[key]?.invoke(state, value) ?: state
-    }
-
-/** 字符串值；空串、null、不是字符串时是 null。 */
-private fun JsonElement.text(): String? =
-    (this as? JsonPrimitive)?.takeIf { it.isString }?.content?.ifEmpty { null }
-
-private fun JsonElement.flag(): Boolean = (this as? JsonPrimitive)?.booleanOrNull == true
-
-private fun JsonElement.objects(): List<JsonObject> =
-    (this as? JsonArray)?.filterIsInstance<JsonObject>().orEmpty()
-
 private fun JsonObject.strings(key: String): List<String> =
     arr(key).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
 private fun JsonObject.textOrNull(key: String): String? = str(key)?.ifEmpty { null }
-
-private fun modeOf(o: JsonObject?): ConvMode =
-    ConvMode(o?.str("user").orEmpty(), o?.str("process").orEmpty(), o?.str("shown").orEmpty())
 
 /** `{on, locked}`；没有（Claude Code 对话）时为 null。 */
 internal fun allowAllOf(o: JsonObject?): AllowAll? = o?.let {
@@ -296,21 +205,6 @@ internal fun artifactContentOf(o: JsonObject): ArtifactContent =
         size = o.long("size") ?: 0,
     )
 
-private fun swarmStateOf(o: JsonObject): SwarmState =
-    SwarmState(
-        title = o.str("title").orEmpty(),
-        members =
-            o.arr("members").orEmpty().filterIsInstance<JsonObject>().map { m ->
-                SwarmMember(
-                    name = m.str("name").orEmpty(),
-                    model = m.str("model").orEmpty(),
-                    role = m.str("role").orEmpty(),
-                    status = m.str("status").orEmpty(),
-                    conversationId = m.str("conversationId").orEmpty(),
-                )
-            },
-    )
-
 internal fun convMessageOf(o: JsonObject): ConvMessage =
     ConvMessage(
         uuid = o.str("uuid").orEmpty(),
@@ -325,26 +219,6 @@ internal fun convMessageOf(o: JsonObject): ConvMessage =
             },
         files = o.strings("files"),
     )
-
-/** 任务清单（helper/conv/todos.go 的 todo）；空的是没有清单。认不出的状态当作还没做。 */
-private fun todoListOf(entries: List<JsonObject>): TodoList? =
-    entries
-        .map {
-            TodoEntry(
-                key = it.str("key").orEmpty(),
-                content = it.str("content").orEmpty(),
-                activeForm = it.str("active_form").orEmpty(),
-                contentCode = it.str("content_code").orEmpty(),
-                status =
-                    when (it.str("status")) {
-                        "in_progress" -> TodoStatus.InProgress
-                        "completed" -> TodoStatus.Completed
-                        else -> TodoStatus.Pending
-                    },
-            )
-        }
-        .ifEmpty { null }
-        ?.let(::TodoList)
 
 /** 后台任务（helper/tasks/task.go 的 Task）。running、readable 两项 [BackgroundTask] 自己算，不读。 */
 internal fun backgroundTaskOf(o: JsonObject): BackgroundTask =

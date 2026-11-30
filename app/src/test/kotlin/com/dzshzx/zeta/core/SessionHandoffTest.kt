@@ -139,11 +139,8 @@ class SessionHandoffTest {
                 "conv.open" -> {
                     // 打开时会话正被别处占着：核心在整份状态里就给 blocked，查到那边的样子后推 occupant
                     core.defaultReply(call)
-                    core.state(call.conv, """"blocked":true""")
-                    core.state(
-                        call.conv,
-                        """"occupant":{"status":"idle","waiting_for":null,"hands_over":true}""",
-                    )
+                    core.state(call.conv) { it.copy(blocked = true) }
+                    core.state(call.conv) { it.copy(occupant = Occupant(Occupant.IDLE)) }
                     null
                 }
                 "conv.handoff" -> handoff.get()
@@ -164,7 +161,7 @@ class SessionHandoffTest {
         assertTrue(chat.blockedByExternal)
 
         // 核心查到那边换了样子：卡片照新的说，上次没接成的原因不再作数
-        core.state(name, """"occupant":{"status":"busy","waiting_for":null,"hands_over":false}""")
+        core.state(name) { it.copy(occupant = Occupant("busy", handsOver = false)) }
         awaitCore { chat.occupant?.status == "busy" }
         assertNull(chat.handoff.problem)
         assertFalse(
@@ -172,7 +169,7 @@ class SessionHandoffTest {
         )
 
         // 那边自己退出了：核心解开 blocked、清掉 occupant，卡片随之收起，客户端不发 conv.handoff
-        core.state(name, """"blocked":false,"occupant":null""")
+        core.state(name) { it.copy(blocked = false, occupant = null) }
         awaitCore { !chat.blockedByExternal }
         assertNull(chat.occupant)
         assertFalse(core.calls.any { it.method == "conv.handoff" || it.method == "conv.occupant" })
