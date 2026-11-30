@@ -20,7 +20,7 @@ func (l hostLink) Stop() { l.Link.Stop() }
 func startHost(e *env) func(conv.StartOptions, conv.Events) (conv.Link, error) {
 	return func(o conv.StartOptions, ev conv.Events) (conv.Link, error) {
 		args, env := prepareHostLaunch(e, o)
-		l, err := host.Start(host.StartOptions{Key: o.Key, Cwd: o.Cwd, Title: o.Title, Args: args, Env: env,
+		l, err := host.Start(host.StartOptions{Key: o.Key, Cwd: o.Cwd, Title: o.Title, Args: args, Harness: o.Harness, Env: env,
 			OnJoin: o.OnJoin})
 		if err != nil {
 			return nil, err
@@ -38,12 +38,8 @@ func prepareHostLaunch(e *env, o conv.StartOptions) ([]string, map[string]string
 	if env == nil {
 		env = map[string]string{}
 	}
-	env["ZETA_HARNESS"] = sessionproto.HarnessAgy
 	if exe, err := os.Executable(); err == nil && exe != "" {
 		env["ZETA_HELPER_BIN"] = exe
-	}
-	if e.agy != "" {
-		env["ZETA_AGY_DIR"] = e.agy
 	}
 	for k, v := range agyacct.ActiveRelayEnv(e.home) {
 		if env[k] == "" {

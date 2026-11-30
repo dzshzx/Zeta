@@ -21,11 +21,8 @@ const (
 	maxClipRunes      = 32000
 )
 
-// Dir 返回 agy 数据根目录（默认 ~/.gemini/antigravity-cli，支持 ZETA_AGY_DIR 覆盖）。
+// Dir 返回家目录 home 下的 agy 数据根目录 ~/.gemini/antigravity-cli。
 func Dir(home string) string {
-	if override := strings.TrimSpace(os.Getenv("ZETA_AGY_DIR")); override != "" {
-		return filepath.Clean(override)
-	}
 	return filepath.Join(home, ".gemini", "antigravity-cli")
 }
 

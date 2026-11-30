@@ -43,7 +43,7 @@ var (
 	accountName = regexp.MustCompile(`^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$`)
 )
 
-// AgyDir 返回家目录 home 下的 Antigravity CLI 数据目录；设了 ZETA_AGY_DIR 时优先用它（供单测隔离）。
+// AgyDir 返回家目录 home 下的 Antigravity CLI 数据目录。
 func AgyDir(home string) string { return agystore.Dir(home) }
 
 func oauthTokenPath(home string) string {

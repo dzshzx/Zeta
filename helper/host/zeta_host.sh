@@ -142,7 +142,7 @@ held_elsewhere() {
 # （Zeta 经 ACP 起的 agy 不开 presence 下的任何文件，agy 1.5.20 实测，只能按托管记录认）；
 # 开着 presence/$1.lock、不是本包托管的进程（终端里自己开的 agy）。本包托管着的由 start 先用 hosted_for 接上。
 held_elsewhere_agy() {
-  local agy_dir="${ZETA_AGY_DIR:-$HOME/.gemini/antigravity-cli}"
+  local agy_dir="$HOME/.gemini/antigravity-cli"
   local d n
   for d in "$HOME"/.cache/zeta*/hosts/*/; do
     d=${d%/}
