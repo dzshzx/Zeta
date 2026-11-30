@@ -9,6 +9,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 // 核心的 sessions.* 方法：经真的 serve 和核心走，临时 HOME 里有真的会话记录。
@@ -513,4 +515,59 @@ func TestSessionsEndEndsAnOwnHostedProcess(t *testing.T) {
 	if !stillUp(otherDone) {
 		t.Fatal("另一个包托管的进程被结束了")
 	}
+}
+
+func TestSessionsSearchBeyondLimitEmitsItemAndRefreshesOnRename(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	for i := range listLimit {
+		id := fmt.Sprintf("77777777-0000-0000-0000-%012d", i+1)
+		p := writeSession(t, e, id, fmt.Sprintf("top body %d", i))
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+	olderID := "77777777-0000-0000-0001-000000000001"
+	olderPath := writeSession(t, e, olderID, "older preview keyword")
+	mtOld := now.Add(-120 * time.Hour)
+	_ = os.Chtimes(olderPath, mtOld, mtOld)
+
+	olderAgyID := "88888888-0000-0000-0001-000000000002"
+	olderAgyPath := agystore.TranscriptPath(e.agy, olderAgyID)
+	writeLines(t, olderAgyPath,
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nolder agy prompt\n</USER_REQUEST>"}`,
+	)
+	agystore.WriteZetaMeta(e.agy, olderAgyID, agystore.ZetaMeta{Cwd: "/w/agy", Title: "Initial Older Agy"})
+	_ = os.Chtimes(olderAgyPath, now.Add(-130*time.Hour), now.Add(-130*time.Hour))
+
+	c := startSessions(t, e)
+	c.ok("sessions.watch", "")
+	c.nextWhere("zeta_sessions", func(m obj) bool { return m["full"] == true })
+	res := asObj(c.ok("sessions.search", `"query":"older preview"`))
+	if num(t, res["matched"]) != 1 || res["complete"] != true {
+		t.Fatalf("search result = %v", res)
+	}
+	matches := c.stashed("sessions.match")
+	if len(matches) != 1 || matches[0]["id"] != olderID || matches[0]["item"] == nil {
+		t.Fatalf("matches = %v", matches)
+	}
+	listed := lookupSessions(e, []string{olderID})[0]
+	if compactJSON(matches[0]["item"]) != compactJSON(roundTrip(t, listed)) {
+		t.Fatalf("match item = %v, want %v", matches[0]["item"], listed)
+	}
+
+	// agy 改名不动 transcript mtime，靠元数据指纹失效 summaryCache，立即被下次搜索找到
+	c.ok("sessions.search", `"query":"initial older agy"`)
+	if m := c.stashed("sessions.match"); len(m) != 1 || m[0]["id"] != olderAgyID {
+		t.Fatalf("initial agy search = %v", m)
+	}
+	c.ok("sessions.rename", `"session":"`+olderAgyID+`","title":"Renamed Agy Beyond Limit"`)
+	c.ok("sessions.search", `"query":"renamed agy beyond"`)
+	renamedAgy := c.stashed("sessions.match")
+	if len(renamedAgy) != 1 || renamedAgy[0]["id"] != olderAgyID || asObj(renamedAgy[0]["item"])["title"] != "Renamed Agy Beyond Limit" {
+		t.Fatalf("after agy rename search = %v", renamedAgy)
+	}
+
+	// claude 改名后文件 mtime 变新，会进最新 listLimit 列表并经 zeta_sessions 推来
+	c.ok("sessions.rename", `"session":"`+olderID+`","title":"Renamed Beyond Limit"`)
+	c.nextWhere("zeta_sessions", upserted(olderID, func(it obj) bool { return it["title"] == "Renamed Beyond Limit" }))
 }

@@ -1,14 +1,18 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"os"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // searchTime、searchLimit 是一次搜索最多找多久、最多几个命中（env 里同名两项的取值）。
@@ -80,11 +84,12 @@ type searcher struct {
 	lang    string          // 片段里核心自己加的字（来自会话、附件）用这个语言写，是发起搜索的客户端的语言
 }
 
-// searchMatch 是一个会话里的第一处命中。
+// searchMatch 是一个会话里的第一处命中。超过最新 listLimit 个的旧会话命中时带上列表项 item，供客户端补进侧栏。
 type searchMatch struct {
 	ID      string `json:"id"`
 	Role    string `json:"role"`
 	Snippet string `json:"snippet"`
+	Item    obj    `json:"item,omitempty"`
 }
 
 // searchDone 是一次搜索的汇总：看了几份、一共几份、命中几个；Complete 为假是到了时限、个数，或被取消。
@@ -95,10 +100,187 @@ type searchDone struct {
 	Complete bool `json:"complete"`
 }
 
-// searchSessions 在最新的 listLimit 个会话里找关键词，只看用户和 Claude 说的话。逐行先按子串粗筛（工具结果、请求快照这类大行不解析），
-// 每个会话取第一处命中就换下一个，命中一个就交给 found。限时限量（e.searchTime、e.searchLimit），免得几百 MB 的记录把手机拖住；
-// ctx 取消时也停，每读完一份记录、一份里每读 searchCheckEvery 行看一次。停下时照样给出汇总，Complete 为假。
-// 核心的 sessions.search 用它。
+type cachedSummary struct {
+	size      int64
+	mtime     int64
+	metaStamp string
+	s         summary
+	ok        bool
+	hasReply  bool
+}
+
+// summaryCache 缓存旧会话记录的标题和预览概要，避免连续输入搜索词时重复读大量文件；文件大小、修改时刻或 agy 元数据变了就失效。
+type summaryCache struct {
+	mu      sync.RWMutex
+	entries map[string]cachedSummary
+}
+
+func newSummaryCache() *summaryCache {
+	return &summaryCache{entries: map[string]cachedSummary{}}
+}
+
+func (c *summaryCache) get(path string, dbStamps map[string]string) (summary, bool) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return summary{}, false
+	}
+	size, mtime := fi.Size(), fi.ModTime().UnixNano()
+	stamp := agyMetaStamp(path, dbStamps)
+	if c != nil {
+		c.mu.RLock()
+		e, ok := c.entries[path]
+		c.mu.RUnlock()
+		if ok && e.size == size && e.mtime == mtime && e.metaStamp == stamp {
+			return e.s, e.ok
+		}
+	}
+	s, ok, err := summarize(path)
+	if err != nil {
+		return summary{}, false
+	}
+	if c != nil {
+		c.mu.Lock()
+		c.entries[path] = cachedSummary{size: size, mtime: mtime, metaStamp: stamp, s: s, ok: ok}
+		c.mu.Unlock()
+	}
+	return s, ok
+}
+
+// ensureReply 在旧会话命中需要下发 item 时补齐准确的最新回答时间 replied（Claude 概要默认只看头尾，长记录会缺）。
+func (c *summaryCache) ensureReply(path string, sum summary, dbStamps map[string]string) summary {
+	if sum.harness == sessionproto.HarnessAgy {
+		return sum
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return sum
+	}
+	size, mtime := fi.Size(), fi.ModTime().UnixNano()
+	if c != nil {
+		c.mu.RLock()
+		e, ok := c.entries[path]
+		c.mu.RUnlock()
+		if ok && e.size == size && e.mtime == mtime && e.hasReply {
+			return e.s
+		}
+	}
+	full, ok, err := summarizeAfter(path, replyMark{})
+	if err != nil || !ok {
+		return sum
+	}
+	if c != nil {
+		c.mu.Lock()
+		c.entries[path] = cachedSummary{
+			size:      size,
+			mtime:     mtime,
+			metaStamp: agyMetaStamp(path, dbStamps),
+			s:         full,
+			ok:        true,
+			hasReply:  true,
+		}
+		c.mu.Unlock()
+	}
+	return full
+}
+
+func (c *summaryCache) pruneMissing(files []string) {
+	if c == nil {
+		return
+	}
+	c.mu.RLock()
+	excess := len(c.entries) > len(files)+64
+	c.mu.RUnlock()
+	if !excess {
+		return
+	}
+	keep := make(map[string]bool, len(files))
+	for _, f := range files {
+		keep[f] = true
+	}
+	c.mu.Lock()
+	for p := range c.entries {
+		if !keep[p] {
+			delete(c.entries, p)
+		}
+	}
+	c.mu.Unlock()
+}
+
+func deduplicateSessionFiles(paths []string) []string {
+	sortNewestFirst(paths)
+	seen := make(map[string]bool, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		id := sessionIDOfPath(p)
+		if id != "" {
+			if seen[id] {
+				continue
+			}
+			seen[id] = true
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func matchSummary(sum summary, needle string) (role, snip string, ok bool) {
+	if sum.title != "" && strings.Contains(strings.ToLower(sum.title), needle) {
+		return "title", "", true
+	}
+	if sum.preview != "" {
+		lower := strings.ToLower(sum.preview)
+		if at := strings.Index(lower, needle); at >= 0 {
+			return "user", snippet(sum.preview, utf8.RuneCountInString(lower[:at]), runeLen(needle)), true
+		}
+	}
+	return "", "", false
+}
+
+func searchOlderSessions(ctx context.Context, e *env, older, allFiles []string, needle string, scanned *int, matched *int, found func(searchMatch)) bool {
+	budget := e.searchTime / 2
+	if budget == 0 {
+		budget = e.searchTime
+	}
+	olderCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	dbStamps := map[string]string{}
+	var marks sessionMarks
+	hasMarks := false
+	complete := true
+	for _, path := range older {
+		if olderCtx.Err() != nil || *matched >= e.searchLimit {
+			complete = false
+			break
+		}
+		*scanned++
+		sum, ok := e.summaries.get(path, dbStamps)
+		if !ok {
+			continue
+		}
+		role, snip, matchedSummary := matchSummary(sum, needle)
+		if !matchedSummary {
+			continue
+		}
+		sum = e.summaries.ensureReply(path, sum, dbStamps)
+		if !hasMarks {
+			marks = e.sessionMarks()
+			hasMarks = true
+		}
+		*matched++
+		found(searchMatch{
+			ID:      cmp.Or(sum.id, sessionIDOfPath(path)),
+			Role:    role,
+			Snippet: snip,
+			Item:    sum.item(marks),
+		})
+	}
+	e.summaries.pruneMissing(allFiles)
+	return complete
+}
+
+// searchSessions 先按最新排序并对同会话去重：最新 listLimit 个会话找正文里用户和助手说的话（每个会话取第一处命中；不读概要，避免阻塞管道），
+// 之外的旧会话扫标题与首句预览（先用有限时间窗跑旧会话，以免前 listLimit 个里的超大记录饿死旧标题命中，并带上列表项 item）。
+// 限时限量（e.searchTime、e.searchLimit），ctx 取消时也停。核心的 sessions.search 用它。
 func searchSessions(ctx context.Context, e *env, query, lang string, found func(searchMatch)) (searchDone, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
@@ -108,11 +290,16 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	defer cancel()
 	quoted := appendQuoted(nil, needle)
 	s := searcher{ctx: ctx, needle: needle, escaped: string(quoted[1 : len(quoted)-1]), lang: lang}
-	files := e.sessionFiles()
-	sortNewestFirst(files)
-	files = files[:min(len(files), listLimit)]
+	files := deduplicateSessionFiles(e.sessionFiles())
+	topCount := min(len(files), listLimit)
+	top, older := files[:topCount], files[topCount:]
 	done := searchDone{Total: len(files), Complete: true}
-	for _, path := range files {
+	if len(older) > 0 {
+		if !searchOlderSessions(ctx, e, older, files, needle, &done.Scanned, &done.Matched, found) {
+			done.Complete = false
+		}
+	}
+	for _, path := range top {
 		if ctx.Err() != nil || done.Matched >= e.searchLimit {
 			done.Complete = false
 			break

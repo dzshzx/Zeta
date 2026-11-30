@@ -70,7 +70,7 @@ type chatConn struct {
 	// 搜完了 searchHit 为 nil（search.go）。
 	searchMu   sync.Mutex
 	searchName int64
-	searchHit  func(session, snippet string)
+	searchHit  func(session, snippet string, item *hostlink.Session)
 }
 
 // Call 把请求交给连接：Client 建在连接之前，经它转一手。
@@ -97,7 +97,9 @@ func (h *Hub) OpenSession(s hostlink.Session) {
 	if s.Harness == "" && s.ID != "" {
 		s.Harness = h.listed(s.Backend, s.ID).Harness
 	}
-	s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	if s.ID == "" || s.Harness != "" {
+		s.Harness = sessionproto.NormalizeHarness(s.Harness)
+	}
 	h.seen(s)
 	h.openConv(openRequest{
 		foreground: true,

@@ -11,6 +11,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 侧栏的搜索（同 Kotlin 版 SessionPane 的搜索）：标题、首句当场比对；对话内容交给各台列着的设备上的核心（sessions.search，
@@ -37,7 +38,8 @@ const (
 
 type search struct {
 	query    string
-	hits     map[string]string // 内容里找到的会话（按 Key）→ 命中处的片段
+	hits     map[string]string           // 内容里找到的会话（按 Key）→ 命中处的片段
+	extra    map[string]hostlink.Session // 最新 100 个之外、搜索命中的会话项（按 Key）
 	progress SearchProgress
 	cancel   context.CancelFunc
 }
@@ -64,7 +66,7 @@ func (h *Hub) SetQuery(q string) {
 	if h.search.cancel != nil {
 		h.search.cancel()
 	}
-	h.search.hits, h.search.cancel = map[string]string{}, nil
+	h.search.hits, h.search.extra, h.search.cancel = map[string]string{}, map[string]hostlink.Session{}, nil
 	if needle == "" {
 		h.search.progress = SearchIdle
 		return
@@ -101,12 +103,18 @@ func (h *Hub) searchHosts(ctx context.Context, conns map[string]*chatConn, needl
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			complete, err := conn.search(ctx, needle, func(session, snippet string) {
+			complete, err := conn.search(ctx, needle, func(session, snippet string, item *hostlink.Session) {
 				key := Key(hostlink.Session{Backend: id, ID: session})
 				select {
 				case posts <- func() {
 					if ctx.Err() == nil {
 						h.search.hits[key] = snippet
+						if item != nil {
+							s := *item
+							s.Backend = id
+							s.Harness = sessionproto.NormalizeHarness(s.Harness)
+							h.search.extra[key] = s
+						}
 					}
 				}:
 				case <-done:
@@ -165,10 +173,11 @@ func (c *chatConn) received(line []byte) {
 		}
 	}
 	var m struct {
-		Type    string `json:"type"`
-		Search  int64  `json:"search"`
-		ID      string `json:"id"`
-		Snippet string `json:"snippet"`
+		Type    string            `json:"type"`
+		Search  int64             `json:"search"`
+		ID      string            `json:"id"`
+		Snippet string            `json:"snippet"`
+		Item    *hostlink.Session `json:"item"`
 	}
 	if !bytes.Contains(line, []byte(`"sessions.match"`)) || json.Unmarshal(line, &m) != nil || m.Type != "sessions.match" {
 		c.client.Handle(line)
@@ -181,13 +190,13 @@ func (c *chatConn) received(line []byte) {
 	}
 	c.searchMu.Unlock()
 	if hit != nil && m.ID != "" {
-		hit(m.ID, m.Snippet)
+		hit(m.ID, m.Snippet, m.Item)
 	}
 }
 
 // search 在这条连接的核心里搜 needle（sessions.search）：给这次搜索起个新名字放进 search，推来的命中里名字是它的交给 hit
 // （在读的 goroutine 上），搜完返回是不是都搜完了（false 是到了时限或个数被截断）。同一个客户端发新的搜索时核心取消上一个。在后台调用。
-func (c *chatConn) search(ctx context.Context, needle string, hit func(session, snippet string)) (bool, error) {
+func (c *chatConn) search(ctx context.Context, needle string, hit func(session, snippet string, item *hostlink.Session)) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, searchTimeout)
 	defer cancel()
 	c.searchMu.Lock()
@@ -215,19 +224,35 @@ func combined(outcomes []searchOutcome) SearchProgress {
 	return SearchDone
 }
 
-// Results 是搜索结果：列着的会话（连同 current，见 Groups）里内容找到的，和标题或首句里有关键词的（不分大小写），照所选的排序
-// （Ordered，置顶的不提前）；归档的也算。不在搜时是空。
+// Results 是搜索结果：列着的会话（连同 current，见 Groups）里内容找到的，标题或首句里有关键词的，以及最新 listLimit 个之外搜到的旧会话，
+// 照所选的排序（Ordered 排序，置顶的不提前）；归档的也算。不在搜时是空。
 func (h *Hub) Results(current hostlink.Session, now time.Time) []hostlink.Session {
 	needle := strings.ToLower(h.needle())
 	if needle == "" {
 		return nil
 	}
+	listed := h.Listed()
+	seen := map[string]bool{}
 	var out []hostlink.Session
 	for _, s := range h.Ordered(now, current) {
-		_, hit := h.search.hits[Key(s)]
+		key := Key(s)
+		seen[key] = true
+		_, hit := h.search.hits[key]
 		if hit || strings.Contains(strings.ToLower(s.Title), needle) || strings.Contains(strings.ToLower(s.Preview), needle) {
 			out = append(out, s)
 		}
+	}
+	added := false
+	for key, s := range h.search.extra {
+		if seen[key] || !slices.Contains(listed, s.Backend) {
+			continue
+		}
+		out = append(out, s)
+		added = true
+	}
+	if added {
+		mode := h.Sort()
+		slices.SortFunc(out, func(a, b hostlink.Session) int { return compareIn(mode, a, b) })
 	}
 	return out
 }

@@ -178,3 +178,49 @@ func TestDeleteForgetsDraftsOfWhatIsGone(t *testing.T) {
 		t.Errorf("草稿 %v", got)
 	}
 }
+
+func TestMobileSearchOpenAndOpsBeyondLimit(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	c.Do(func() { c.hub.SearchDelay = 0 })
+	id := addDevice(t, c, d, hostlink.Session{ID: "top-1", Title: "recent", Updated: 20})
+	older := hostlink.Session{ID: "old-agy", File: "/tmp/agy/transcript.jsonl", Cwd: "/w/agy", Title: "Old Agy", Harness: "agy", Updated: 5, Replied: 5}
+	d.SearchHits = map[string]map[string]string{id: {"old-agy": "old agy snippet"}}
+	d.SearchItems = map[string]map[string]hostlink.Session{id: {"old-agy": older}}
+
+	call[map[string]bool](t, c, "search", map[string]string{"query": "old agy"})
+	var st State
+	until(t, c, changed, func() bool {
+		st = c.state()
+		return st.Side.Search == "done" && len(st.Sessions) == 1
+	})
+	if st.Sessions[0].ID != "old-agy" || st.Sessions[0].Harness != "agy" {
+		t.Fatalf("search state sessions = %+v", st.Sessions)
+	}
+
+	// 只传 {backend, id} 打开不在 Sessions() 里的旧会话，c.session 仍能查出 Harness="agy"
+	call[map[string]bool](t, c, "open", map[string]string{"backend": id, "id": "old-agy"})
+	st = call[State](t, c, "state", nil)
+	if st.Chat == nil || st.Chat.Session != "old-agy" || st.Chat.Harness != "agy" {
+		t.Fatalf("opened chat = %+v", st.Chat)
+	}
+
+	ref := map[string]string{"backend": id, "id": "old-agy"}
+	refs := map[string]any{"sessions": []map[string]string{ref}}
+	call[map[string]bool](t, c, "rename", map[string]string{"backend": id, "id": "old-agy", "title": "Renamed Old Agy"})
+	call[map[string]bool](t, c, "pin", ref)
+	call[map[string]bool](t, c, "archive", map[string]any{"sessions": []map[string]string{ref}, "archived": true})
+	exp := call[Exported](t, c, "export", refs)
+	if !strings.Contains(exp.Content, "对话 old-agy") {
+		t.Fatalf("export = %+v", exp)
+	}
+	st = call[State](t, c, "state", nil)
+	if len(st.Sessions) != 1 || st.Sessions[0].Title != "Renamed Old Agy" || !st.Sessions[0].Pinned || !st.Sessions[0].Archived {
+		t.Fatalf("patched mobile search hit = %+v", st.Sessions)
+	}
+
+	call[map[string]bool](t, c, "delete", refs)
+	st = call[State](t, c, "state", nil)
+	if len(st.Sessions) != 0 {
+		t.Fatalf("deleted hit still visible = %+v", st.Sessions)
+	}
+}

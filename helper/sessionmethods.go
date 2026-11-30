@@ -131,7 +131,11 @@ func (s *sessionSearches) Request(c *core.Client, r core.Request) (any, error) {
 	ctx, run := s.start(c)
 	go func() {
 		done, err := searchSessions(ctx, s.e, p.Query, c.Lang(), func(m searchMatch) {
-			_ = c.Send(obj{"type": "sessions.match", "search": name, "id": m.ID, "role": m.Role, "snippet": m.Snippet})
+			msg := obj{"type": "sessions.match", "search": name, "id": m.ID, "role": m.Role, "snippet": m.Snippet}
+			if m.Item != nil {
+				msg["item"] = m.Item
+			}
+			_ = c.Send(msg)
 		})
 		s.finish(c, run)
 		if err != nil {

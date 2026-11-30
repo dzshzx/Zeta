@@ -37,6 +37,14 @@ fun toggleAll(selected: Set<String>, scope: List<SessionSummary>): Set<String> {
     return if (allSelected(selected, scope)) selected - ids else selected + ids
 }
 
+/** 当前多选命中的会话：正在搜时从 [results] 里取（含最新 100 个之外的命中），否则从 [all] 里取，已经不在的不算。 */
+fun chosenSessions(
+    all: List<SessionSummary>,
+    results: List<SessionSummary>,
+    searching: Boolean,
+    selected: Set<String>,
+): List<SessionSummary> = (if (searching) results else all).filter { it.id in selected }
+
 /** 底部那个按钮是归档（true）还是取消归档（false）：选中的全是已归档的才是取消归档。 */
 fun archiveAction(chosen: List<SessionSummary>): Boolean =
     chosen.isEmpty() || !chosen.all { it.archived }

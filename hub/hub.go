@@ -332,6 +332,11 @@ func (h *Hub) Refresh() {
 		}
 	}
 	h.sessions = slices.DeleteFunc(h.sessions, func(s hostlink.Session) bool { return !slices.Contains(listed, s.Backend) })
+	for k, s := range h.search.extra {
+		if !slices.Contains(listed, s.Backend) {
+			delete(h.search.extra, k)
+		}
+	}
 	for id := range h.problems {
 		if !slices.Contains(listed, id) {
 			delete(h.problems, id)
@@ -423,6 +428,11 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	for i := range upsert {
 		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
 		dropped[upsert[i].ID] = true
+		if k := Key(upsert[i]); len(h.search.extra) > 0 {
+			if _, ok := h.search.extra[k]; ok {
+				h.search.extra[k] = upsert[i]
+			}
+		}
 	}
 	for _, sid := range u.Remove {
 		dropped[sid] = true
@@ -435,6 +445,23 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 
 // Sessions 是列着的各台的会话，不按什么排（侧栏的先后见 Groups、Ordered）。只读。
 func (h *Hub) Sessions() []hostlink.Session { return h.sessions }
+
+// Session 按设备和会话号找会话，依次查列表、搜索额外命中和当前聊天窗格；找不到时返回零值和 false。
+func (h *Hub) Session(backend, id string) (hostlink.Session, bool) {
+	if backend == "" || id == "" {
+		return hostlink.Session{}, false
+	}
+	if i := slices.IndexFunc(h.sessions, func(s hostlink.Session) bool { return s.Backend == backend && s.ID == id }); i >= 0 {
+		return h.sessions[i], true
+	}
+	if s, ok := h.search.extra[Key(hostlink.Session{Backend: backend, ID: id})]; ok {
+		return s, true
+	}
+	if c := h.chat; c != nil && c.Backend == backend && c.Session.ID == id {
+		return c.Session, true
+	}
+	return hostlink.Session{}, false
+}
 
 // Problem 是没读成会话列表的原因；都读成了是空。列着几台时每条前面注明是哪台。
 func (h *Hub) Problem() string {

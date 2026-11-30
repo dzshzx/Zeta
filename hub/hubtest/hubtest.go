@@ -37,10 +37,11 @@ type Devices struct {
 	// OnChat 在每起一条对话连接时调（比如先定好怎么应答）。
 	OnChat func(*ChatLink)
 	// SearchHits 是各台设备上对话内容里找得到的：设备编号 → 会话号 → 片段（sessions.search 照它答，片段里含关键词的算命中，
-	// 不分大小写）；SearchErr 是没搜成的设备的原因，Partial 里的设备报只搜了一部分。
-	SearchHits map[string]map[string]string
-	SearchErr  map[string]error
-	Partial    map[string]bool
+	// 不分大小写）；SearchItems 是可选的额外列表项（模拟超出最新 100 个时随命中下发的 item）；SearchErr 是没搜成的设备的原因，Partial 里的设备报只搜了一部分。
+	SearchHits  map[string]map[string]string
+	SearchItems map[string]map[string]hostlink.Session
+	SearchErr   map[string]error
+	Partial     map[string]bool
 	// SessionsErr 是各个 sessions.* 方法答的错（方法名 → 错误）；ErrBySession 是对各个会话的 sessions.* 答的错（会话号 → 错误，
 	// 比如 Refuse 带的 code）。
 	ErrBySession map[string]error
