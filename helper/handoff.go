@@ -70,12 +70,6 @@ func orText(s, fallback string) string {
 	return s
 }
 
-// cmdOccupant 输出一行 occupancy 的结果（sessionproto.Occupancy）。
-func cmdOccupant(e *env, o *emitter, id string) error {
-	o.out(e.occupancy(id))
-	return nil
-}
-
 // occupancy：Zeta 之外占着会话 id 的进程的样子（sessionproto.Occupancy）：没有时 status 是 null；有时是 idle、waiting、busy、shell，
 // 旧版不报状态时是 unknown。hands_over：现在能交给 Zeta（sessionproto.HandsOver）。核心的 conv.occupant 也用它。
 // app、device 是那个进程是什么应用、用户在哪台设备上用它（appOf、e.deviceOf）。
@@ -93,12 +87,6 @@ func (e *env) occupancy(id string) sessionproto.Occupancy {
 		result.WaitingFor = &waiting
 	}
 	return result
-}
-
-// cmdHandoff 输出一行 handOff 的结果（sessionproto.Handoff）。
-func cmdHandoff(e *env, o *emitter, id string) error {
-	o.out(e.handOff(id))
-	return nil
 }
 
 // handOff 把会话 id 从别处接过来（sessionproto.Handoff）：没人占着也算交出来了；那边正忙时 handed 为假、status 是它的状态；
@@ -184,7 +172,7 @@ func (e *env) releaseSession(id string, wait time.Duration) (released int, busy 
 }
 
 // endHosted 照 zeta_host.sh 的 end_claude 结束这些托管进程：先各留下 released 记号、往输入管道写 end_session，
-// 一起等 releaseGrace，还在的 SIGTERM，再过 5 秒 SIGKILL。托管目录留给接着的一方或 zeta-helper hosts 清。
+// 一起等 releaseGrace，还在的 SIGTERM，再过 5 秒 SIGKILL。托管目录留给接着的一方或核心扫托管进程时（hostedProcesses）清。
 func endHosted(holders []registered) {
 	procs := map[int]string{}
 	for _, h := range holders {

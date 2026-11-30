@@ -19,9 +19,9 @@ import (
 // 电脑那边的「Zeta」tmux 会话：Zeta 在远程主机上起的对话，每个在 tmux 会话 zeta 里有一个窗口（窗口名是标题），
 // 回到电脑前 `tmux attach -t zeta` 就找得到，回车就在终端里接着。
 //
-//   desk-open <id> <工作目录>   没有这个会话的窗口就开一个（窗口选项 @zeta_session 记着会话 id），有就不动
-//   desk-close <id>…           关掉这些会话的窗口（Zeta 里删除、归档时）
-//   desk <id> <工作目录>       窗口里跑的：平时只显示一行提示、不起 claude，按会话记录里的标题（不管在哪边改的）改窗口名；
+//   开窗口（deskOpen）         没有这个会话的窗口就开一个（窗口选项 @zeta_session 记着会话 id），有就不动
+//   关窗口（deskClose）        关掉这些会话的窗口（Zeta 里删除、归档时）
+//   desk <id> <工作目录>       窗口里跑的子命令：平时只显示一行提示、不起 claude，按会话记录里的标题（不管在哪边改的）改窗口名；
 //                              回车先让 Zeta 那边放手（releaseSession：闲着就让它退出，正忙就等），再在这个窗口里
 //                              `claude --resume <id>`；它退出（/exit，或 Zeta 用 handoff 接走）后回到提示
 //
@@ -84,18 +84,8 @@ func deskTitle(title, id string) string {
 // shellQuote 给 sh 用的单引号写法。
 func shellQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
 
-// cmdDeskOpen 输出一行 {"window": 窗口 id}；这台机器没有 tmux 时是 null（见 deskOpen）。
-func cmdDeskOpen(e *env, o *emitter, id, cwd string) error {
-	window, err := deskOpen(e, id, cwd)
-	if err != nil {
-		return err
-	}
-	o.out(obj{"window": window})
-	return nil
-}
-
 // deskOpen 给会话 id 在 tmux 会话 zeta 里开窗口，已经有就不动；给出窗口 id，这台机器没有 tmux 时是 nil。
-// 窗口名先是会话 id 的前 8 位，desk 读到标题后改。zeta-helper desk-open、核心的 sessions.desk_open，
+// 窗口名先是会话 id 的前 8 位，desk 读到标题后改。核心的 sessions.desk_open
 // 和对话起进程时（conv.Deps.Desk，见 newConversations）都用它。
 func deskOpen(e *env, id, cwd string) (*string, error) {
 	if !tmuxPresent() {
@@ -120,14 +110,8 @@ func deskOpen(e *env, id, cwd string) (*string, error) {
 	return &window, nil
 }
 
-// cmdDeskClose 输出一行 {"closed": 关了几个}。
-func cmdDeskClose(o *emitter, ids []string) error {
-	o.out(obj{"closed": deskClose(ids)})
-	return nil
-}
-
 // deskClose 关掉这些会话在 tmux 会话 zeta 里的窗口，给出关了几个；没有 tmux、没有窗口时是 0。
-// zeta-helper desk-close 和核心的 sessions.delete、sessions.archive、sessions.desk_close 都用它。
+// 核心的 sessions.delete、sessions.archive、sessions.desk_close 都用它。
 func deskClose(ids []string) int {
 	windows := deskWindows()
 	closed := 0

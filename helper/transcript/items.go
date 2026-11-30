@@ -127,7 +127,7 @@ type Image struct {
 	Key  string `json:"key,omitempty"`  // inline：缓存键
 	Data string `json:"data,omitempty"` // inline：base64
 	File string `json:"file,omitempty"` // session：会话记录
-	Ref  string `json:"ref,omitempty"`  // session：在记录里的位置（zeta-helper history 给的）
+	Ref  string `json:"ref,omitempty"`  // session：在记录里的位置（核心读历史时给的）
 	// Original 是这张图对应的原文件（消息里的一个附件说明）：它是那个图片文件的缩小图，客户端把两者画成一张。
 	Original string `json:"original,omitempty"`
 }

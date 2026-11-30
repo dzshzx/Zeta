@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-// Session 是会话列表里的一项：zeta-helper list、lookup 的一行，serve 推来的 zeta_sessions 里的一项（字段见 helper/sessions.go）。
+// Session 是会话列表里的一项：serve 推来的 zeta_sessions 里的一项，或 sessions.lookup 结果里的一项（字段见 helper/sessions.go）。
 const (
 	HarnessClaude = "claude"
 	HarnessAgy    = "agy"

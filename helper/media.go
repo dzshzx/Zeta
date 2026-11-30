@@ -16,16 +16,6 @@ var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".
 
 const maxImageBytes = 30 * 1024 * 1024
 
-// cmdImage 输出一行 zeta_image（见 sessionImage）。
-func cmdImage(o *emitter, path, position string) error {
-	img, err := sessionImage(path, position)
-	if err != nil {
-		return err
-	}
-	o.out(obj{"type": "zeta_image", "media_type": img.MediaType, "data": img.Data})
-	return nil
-}
-
 // recordImage 是取回的一张图片（会话记录里的或主机上的文件），Data 是 base64。
 type recordImage struct {
 	MediaType any `json:"media_type"`
@@ -33,7 +23,7 @@ type recordImage struct {
 }
 
 // sessionImage 按 history 给出的位置（行号.块序号[.内层序号]，或 agy 会话的 "agy:<文件名>"）取回会话记录 path 里的一张图片。
-// zeta-helper image 和核心的 sessions.image 都用它。
+// 核心的 sessions.image 用它。
 func sessionImage(path, position string) (recordImage, error) {
 	if strings.HasPrefix(position, "agy:") {
 		agyDir, sid, ok := agystore.ParseTranscriptPath(path)
@@ -139,7 +129,7 @@ func cmdFileImage(e *env, o *emitter, path string) error {
 }
 
 // fileImage 读 Linux 环境里的一个图片文件（按扩展名认类型，最大 30 MB；~ 开头的从家目录算）。
-// zeta-helper file-image 和核心的 images.file 都用它。
+// file-image 子命令和核心的 images.file 都用它。
 func fileImage(e *env, path string) (recordImage, error) {
 	path = e.expandUser(path)
 	kind := imageTypes[strings.ToLower(extension(path))]

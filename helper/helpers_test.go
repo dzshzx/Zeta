@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -49,20 +50,7 @@ func call(t *testing.T, e *env, args ...string) ([]obj, error) {
 	o := newEmitter(&buf)
 	err := runCommand(e, o, args)
 	o.flush()
-	var out []obj
-	for _, line := range strings.Split(strings.TrimSpace(buf.String()), "\n") {
-		if line == "" {
-			continue
-		}
-		dec := json.NewDecoder(strings.NewReader(line))
-		dec.UseNumber()
-		var m obj
-		if err := dec.Decode(&m); err != nil {
-			t.Fatalf("output line is not a JSON object: %q", line)
-		}
-		out = append(out, m)
-	}
-	return out, err
+	return outputLines(t, buf.Bytes()), err
 }
 
 func mustCall(t *testing.T, e *env, args ...string) []obj {
@@ -72,6 +60,55 @@ func mustCall(t *testing.T, e *env, args ...string) []obj {
 		t.Fatalf("%v: %v", args, err)
 	}
 	return out
+}
+
+// mustHistory 读一段历史（historyOutput，参数同它），返回解析后的各行。
+func mustHistory(t *testing.T, e *env, args ...string) []obj {
+	t.Helper()
+	out, err := historyOutput(e, args)
+	if err != nil {
+		t.Fatalf("history %v: %v", args, err)
+	}
+	return outputLines(t, out)
+}
+
+// mustSubagent 读一段子代理记录（subagentOutput，参数同它），返回解析后的各行。
+func mustSubagent(t *testing.T, e *env, args ...string) []obj {
+	t.Helper()
+	out, err := subagentOutput(e, args)
+	if err != nil {
+		t.Fatalf("subagent %v: %v", args, err)
+	}
+	return outputLines(t, out)
+}
+
+// outputLines 把一行一个 JSON 的输出解析成 obj（数字保留原样）。
+func outputLines(t *testing.T, data []byte) []obj {
+	t.Helper()
+	var out []obj
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if line == "" {
+			continue
+		}
+		out = append(out, jsonObj(t, json.RawMessage(line)))
+	}
+	return out
+}
+
+// jsonObj 把核心方法的结果按 JSON 转成 obj（数字保留原样），断言照 JSON 的字段名写。
+func jsonObj(t *testing.T, v any) obj {
+	t.Helper()
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var m obj
+	if err := dec.Decode(&m); err != nil {
+		t.Fatalf("not a JSON object: %s", data)
+	}
+	return m
 }
 
 func num(t *testing.T, v any) int64 {
@@ -177,4 +214,12 @@ func stillUp(done <-chan struct{}) bool {
 	default:
 		return true
 	}
+}
+
+// searched 跑一次 searchSessions（核心的 sessions.search 用的那份），命中按 JSON 转成 obj。
+func searched(t *testing.T, e *env, query string) ([]obj, searchDone, error) {
+	t.Helper()
+	var found []obj
+	done, err := searchSessions(context.Background(), e, query, "", func(m searchMatch) { found = append(found, jsonObj(t, m)) })
+	return found, done, err
 }

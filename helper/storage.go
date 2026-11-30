@@ -384,27 +384,7 @@ type storageProject struct {
 	Cwd      string `json:"cwd"`
 }
 
-// cmdStorage 输出 scanStorage 的结果：每类一行 zeta_storage，每个项目一行 zeta_storage_project，再是 zeta_storage_settings 和
-// 收尾的 zeta_storage_done。
-func cmdStorage(e *env, o *emitter, keep []string) {
-	r := scanStorage(e, keep)
-	for _, k := range r.Kinds {
-		o.out(struct {
-			Type string `json:"type"`
-			storageKind
-		}{"zeta_storage", k})
-	}
-	for _, p := range r.Projects {
-		o.out(struct {
-			Type string `json:"type"`
-			storageProject
-		}{"zeta_storage_project", p})
-	}
-	o.out(obj{"type": "zeta_storage_settings", "cleanupPeriodDays": r.CleanupPeriodDays})
-	o.out(obj{"type": "zeta_storage_done"})
-}
-
-// scanStorage 统计各类和各项目；keep 是客户端认为正在进行、要保护的会话。storage 和核心的 storage.scan 共用。
+// scanStorage 统计各类和各项目；keep 是客户端认为正在进行、要保护的会话。核心的 storage.scan 用它。
 func scanStorage(e *env, keep []string) storageReport {
 	ctx := newStorageCtx(e, keep)
 	r := storageReport{Kinds: []storageKind{}, Projects: []storageProject{}, CleanupPeriodDays: cleanupPeriod(e)}
@@ -528,21 +508,6 @@ type projectUsage struct {
 	Rest     int64          `json:"rest"`
 }
 
-func cmdStorageSessions(e *env, o *emitter, project string, keep []string) error {
-	u, err := storageSessions(e, project, keep)
-	if err != nil {
-		return err
-	}
-	for _, s := range u.Sessions {
-		o.out(struct {
-			Type string `json:"type"`
-			sessionUsage
-		}{"zeta_storage_session", s})
-	}
-	o.out(obj{"type": "zeta_storage_rest", "bytes": u.Rest})
-	return nil
-}
-
 // storageSessions 量 ~/.claude/projects 下的项目目录 project（或 __agy__ 下的 agy 会话）里每个会话的占用。
 func storageSessions(e *env, project string, keep []string) (projectUsage, error) {
 	if project == agyStorageProjectDir {
@@ -618,7 +583,7 @@ func storageAgySessions(e *env, keep []string) projectUsage {
 	return u
 }
 
-// cleaned 是清掉一类的结果（clean、核心的 storage.clean）：腾出多少字节、删了几项、几项核对不过没删；Busy 不为 null 时那个工具
+// cleaned 是清掉一类的结果（核心的 storage.clean）：腾出多少字节、删了几项、几项核对不过没删；Busy 不为 null 时那个工具
 // 正在运行，这次整类没清。
 type cleaned struct {
 	Key     string  `json:"key"`
@@ -628,14 +593,7 @@ type cleaned struct {
 	Busy    *string `json:"busy"`
 }
 
-func cmdClean(e *env, o *emitter, key string, keep []string) {
-	o.out(struct {
-		Type string `json:"type"`
-		cleaned
-	}{"zeta_cleaned", cleanStorage(e, key, keep)})
-}
-
-// cleanStorage 清掉一类（key 要是 cleanable 的）里能安全删的。clean 和核心的 storage.clean 共用。
+// cleanStorage 清掉一类（key 要是 cleanable 的）里能安全删的。核心的 storage.clean 用它。
 func cleanStorage(e *env, key string, keep []string) cleaned {
 	p := findPlan(key)(newStorageCtx(e, keep))
 	r := cleaned{Key: key, Busy: nonEmpty(p.busy)}

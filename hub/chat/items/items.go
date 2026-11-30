@@ -1,4 +1,4 @@
-// Package items 是聊天列表的条目：zeta-helper 的 history 和 serve 推来的条目 JSON（格式见 helper/transcript/items.go）
+// Package items 是聊天列表的条目：serve 推来的条目 JSON（格式见 helper/transcript/items.go）
 // 解码成的结构体。只依赖 JSON：没写出的字段、写成 null 的字段都按零值处理。
 package items
 

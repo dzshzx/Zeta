@@ -184,7 +184,7 @@ class SubagentShots : ShotTest() {
         val log =
             unread(
                 SubagentState.ReadFailed,
-                failure = "zeta-helper subagent: exit status 1: permission denied",
+                failure = "open agent-a1.jsonl: permission denied",
             )
         shoot("subagent-read-failed") { SubagentPage(log, onBack = {}) }
     }

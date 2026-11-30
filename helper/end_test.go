@@ -57,9 +57,8 @@ func TestEndStopsOnlyOutsideProcessesOfThatSession(t *testing.T) {
 	reused, reusedDone := fakeClaude(t, false)
 	register(t, e, reused, id, "1")
 
-	out := mustCall(t, e, "end", id)
-	if len(out) != 1 || num(t, out[0]["ended"]) != 1 {
-		t.Fatalf("out = %v, want ended 1", out)
+	if ended := endElsewhere(e, id); ended != 1 {
+		t.Fatalf("ended %d, want 1", ended)
 	}
 	if !exited(outsideDone) {
 		t.Fatal("the outside process of the session is still running")
@@ -81,19 +80,14 @@ func TestEndKillsProcessThatIgnoresTerm(t *testing.T) {
 	const id = "cccccccc-1111-4222-8333-444444444444"
 	pid, done := fakeClaude(t, true)
 	register(t, e, pid, id, "")
-	out := mustCall(t, e, "end", id)
-	if num(t, out[0]["ended"]) != 1 || !exited(done) {
-		t.Fatalf("out = %v, process exited = false", out)
+	if ended := endElsewhere(e, id); ended != 1 || !exited(done) {
+		t.Fatalf("ended %d, process exited = false", ended)
 	}
 }
 
 func TestEndWithNothingToEndReportsZero(t *testing.T) {
 	e := testEnv(t)
-	out := mustCall(t, e, "end", "dddddddd-1111-4222-8333-444444444444")
-	if len(out) != 1 || num(t, out[0]["ended"]) != 0 {
-		t.Fatalf("out = %v, want ended 0", out)
-	}
-	if _, err := call(t, e, "end", "../x"); err == nil {
-		t.Fatal("a malformed id was accepted")
+	if ended := endElsewhere(e, "dddddddd-1111-4222-8333-444444444444"); ended != 0 {
+		t.Fatalf("ended %d, want 0", ended)
 	}
 }

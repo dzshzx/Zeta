@@ -13,21 +13,21 @@ class DiagEventsTest {
     fun helperSubcommand() {
         // 应用里拼 helper 命令行的那一处，诊断日志要认得出子命令
         assertEquals(
-            "storage",
+            "mounts",
             DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" storage 'it'\''s' '1'""",
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" mounts 'it'\''s' '1'""",
             ),
         )
         assertEquals(
-            "list",
+            "core-takeover",
             DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" list""",
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" core-takeover""",
             ),
         )
         assertEquals(
-            "history",
+            "read",
             DiagEvents.helperCommand(
-                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" history '/home/x/.claude/projects/a/b.jsonl'""",
+                """f="/home/x/.cache/zeta/bin/zeta-helper-abc"; exec "${'$'}f" read '/home/x/notes.md' '262144'""",
             ),
         )
         assertEquals(

@@ -7,8 +7,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/core"
 )
 
-// endElsewhereHandler 做 sessions.end_elsewhere {session}：结束 Zeta 之外占着这个会话的 Claude Code 进程（同 zeta-helper end，
-// 见 end.go 的 endElsewhere：先 SIGTERM，不退再 SIGKILL），不管那边闲不闲；只接管闲着的是 sessions.handoff。
+// endElsewhereHandler 做 sessions.end_elsewhere {session}：结束 Zeta 之外占着这个会话的 Claude Code 进程（见 end.go 的
+// endElsewhere：先 SIGTERM，不退再 SIGKILL），不管那边闲不闲；只接管闲着的是 sessions.handoff。
 // 在 corehandlers.go 里单独登记，比 "sessions." 长，Mux 先分给它。最多十几秒，挂在 HandleAsync 上。
 type endElsewhereHandler struct{ e *env }
 

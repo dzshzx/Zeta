@@ -149,28 +149,27 @@ func TestStoragePlansKeepLiveFreshAndForeignThings(t *testing.T) {
 	}
 }
 
-func TestStorageSessionsAndCleanOutputs(t *testing.T) {
+func TestStorageSessionsAndClean(t *testing.T) {
 	e := testEnv(t)
 	id := "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
 	writeLines(t, e.root+"/-p/"+id+".jsonl", `{"type":"user","cwd":"/work/\"q\""}`)
 	writeFile(t, e.root+"/-p/"+id+"/tool-results/r", "r")
 	writeFile(t, e.root+"/-p/memory/MEMORY.md", "m")
-	out := mustCall(t, e, "storage-sessions", "-p", id)
-	if len(out) != 2 || out[0]["id"] != id || out[0]["live"] != true || num(t, out[0]["bytes"]) <= 0 || out[1]["type"] != "zeta_storage_rest" {
-		t.Errorf("storage-sessions %v", out)
+	u, err := storageSessions(e, "-p", []string{id})
+	if err != nil || len(u.Sessions) != 1 || u.Sessions[0].ID != id || !u.Sessions[0].Live || u.Sessions[0].Bytes <= 0 {
+		t.Errorf("storage sessions %+v %v", u, err)
 	}
-	if _, err := call(t, e, "storage-sessions", ".."); err == nil {
+	if _, err := storageSessions(e, "..", nil); err == nil {
 		t.Error("accepted ..")
 	}
 	if got := projectCwd(e.root+"/-p", []string{id + ".jsonl"}); got != `/work/"q"` {
 		t.Errorf("projectCwd %q", got)
 	}
 	t.Setenv("ZETA_STORAGE_TEST_TMP", filepath.Join(t.TempDir(), "zeta-test-tmp"))
-	cleaned := mustCall(t, e, "clean", "claude-debug")
-	if len(cleaned) != 1 || cleaned[0]["type"] != "zeta_cleaned" || cleaned[0]["busy"] != nil {
-		t.Errorf("clean %v", cleaned)
+	if cleaned := cleanStorage(e, "claude-debug", nil); cleaned.Key != "claude-debug" || cleaned.Busy != nil {
+		t.Errorf("clean %+v", cleaned)
 	}
-	if _, err := call(t, e, "clean", "apt"); err != errUsage {
-		t.Errorf("clean apt: %v", err)
+	if cleanable("apt") {
+		t.Error("apt is cleanable")
 	}
 }

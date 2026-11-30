@@ -3,7 +3,6 @@ package hostlink
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -92,11 +91,6 @@ func (p *Program) InstallCommand(linuxName string, binary []byte) string {
 // Exec 在那边跑一行（plain，可带标准输入），返回结果；连不上时是错误。
 type Exec func(command string, stdin []byte) (sshlink.Result, error)
 
-// Run 经 exec 跑子命令 sub；没装就先装上再跑一次。linuxName 同 RelativePath。
-func (p *Program) Run(exec Exec, linuxName, sub string, args ...string) (sshlink.Result, error) {
-	return p.installing(exec, linuxName, func() (sshlink.Result, error) { return exec(p.Command(linuxName, sub, args...), nil) })
-}
-
 // Ensure 只确认装好了（没装就装上）：要自己起进程（serve）之前用。装好了是退出码 0 的结果。linuxName 同 RelativePath。
 func (p *Program) Ensure(exec Exec, linuxName string) (sshlink.Result, error) {
 	return p.installing(exec, linuxName, func() (sshlink.Result, error) { return exec(p.check(linuxName), nil) })
@@ -151,27 +145,6 @@ func archOf(machine string) string {
 func HelperRuns(system string) bool {
 	i := strings.LastIndex(system, " ")
 	return strings.HasPrefix(system, "Linux ") && archOf(system[i+1:]) != ""
-}
-
-// Helper 在 s 那台上跑 zeta-helper 的子命令（没装先装上），返回它的标准输出。退出码 0 才算跑成，
-// 没跑成时的错误是给人看的原因：连不上、超时、它在标准错误里说的。
-func (s Shell) Helper(p *Program, timeout time.Duration, sub string, args ...string) (string, error) {
-	r, err := p.Run(s.plainExec(timeout), s.Name, sub, args...)
-	if err != nil {
-		return "", errors.New("连不上「" + s.DisplayName() + "」：" + err.Error())
-	}
-	if problem := s.LinkProblem(r); problem != "" {
-		return "", errors.New(problem)
-	}
-	switch {
-	case r.Code == 0:
-		return r.Stdout, nil
-	case r.TimedOut:
-		return "", errors.New("「" + s.DisplayName() + "」没有响应（超时）")
-	case strings.TrimSpace(r.Stderr) != "":
-		return "", errors.New(tail(r.Stderr, 300))
-	}
-	return "", fmt.Errorf("%s 出错（退出码 %d）", p.Name, r.Code)
 }
 
 // plainExec 是 Program 用的 Exec：不起登录 shell，限时 timeout（装程序时至少给一分钟）。

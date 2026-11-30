@@ -33,9 +33,12 @@ func TestSearchFindsSpokenTextOnly(t *testing.T) {
 	quoted := session(3, `{"type":"user","message":{"content":"[Attached file: /very/long/path/needle \"Q\".txt]\nSay NEEDLE \"q\" please"}}`)
 	queued := session(4, `{"type":"attachment","attachment":{"type":"queued_command","prompt":"插话 needle \"q\""}}`)
 	answer := session(5, `{"type":"assistant","message":{"content":[{"type":"text","text":"Needle \"Q\" here"}]}}`)
-	out := mustCall(t, e, "search", `  NEEDLE "q"  `)
+	matches, done, err := searched(t, e, `  NEEDLE "q"  `)
+	if err != nil {
+		t.Fatal(err)
+	}
 	found := map[string]obj{}
-	for _, m := range out[:len(out)-1] {
+	for _, m := range matches {
 		found[asString(m["id"])] = m
 	}
 	if _, ok := found[inTool]; ok {
@@ -50,11 +53,10 @@ func TestSearchFindsSpokenTextOnly(t *testing.T) {
 	if found[queued]["role"] != "user" || found[answer]["role"] != "assistant" {
 		t.Errorf("roles: %v %v", found[queued], found[answer])
 	}
-	done := out[len(out)-1]
-	if done["type"] != "zeta_search_done" || num(t, done["matched"]) != 3 || num(t, done["scanned"]) != 5 || done["complete"] != true {
-		t.Errorf("done %v", done)
+	if done.Matched != 3 || done.Scanned != 5 || !done.Complete {
+		t.Errorf("done %+v", done)
 	}
-	if _, err := call(t, e, "search", " \t "); err == nil {
+	if _, _, err := searched(t, e, " \t "); err == nil {
 		t.Error("empty query accepted")
 	}
 }

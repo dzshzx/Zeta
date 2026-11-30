@@ -23,7 +23,7 @@ func TestHistoryPeerMessages(t *testing.T) {
 	e := testEnv(t)
 	file := e.root + "/-p/66666666-6666-4666-8666-666666666666.jsonl"
 	writeLines(t, file, peerLine("home-repo-e8", "README 已改正", true), peerLine("old-1", "旧版本的正文", false), userLine("u1", "a"))
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	type msg struct{ peer, text string }
 	var got []msg
 	for _, o := range out[1:] {
@@ -46,9 +46,12 @@ func TestPeerMessageSearchAndExport(t *testing.T) {
 	id := "77777777-7777-4777-8777-777777777777"
 	file := e.root + "/-p/" + id + ".jsonl"
 	writeLines(t, file, userLine("u1", "开头"), peerLine("home-repo-e8", "场馆图 needle 已补进仓", true))
-	out := mustCall(t, e, "search", "needle")
+	matches, _, err := searched(t, e, "needle")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var snippet string
-	for _, m := range out[:len(out)-1] {
+	for _, m := range matches {
 		if m["id"] == id {
 			snippet = asString(m["snippet"])
 		}

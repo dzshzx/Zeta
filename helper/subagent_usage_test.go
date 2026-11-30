@@ -42,7 +42,7 @@ func TestHistoryFollowsSubagentCallsWithTheirUsage(t *testing.T) {
 		agentAnswer("h1", "claude-haiku-5-5", "low", 10, 20, 30, 40),
 		agentAnswer("s3", "claude-sonnet-5-5", "low", 1, 1, 1, 1))
 
-	out := mustCall(t, e, "history", file)
+	out := mustHistory(t, e, file)
 	var kinds []string
 	for _, ev := range out[1:] {
 		kinds = append(kinds, asString(ev["type"]))
@@ -75,7 +75,7 @@ func TestSubagentEventsCarryModelAndEffort(t *testing.T) {
 		agentAnswer("s1", "claude-sonnet-5-5", "medium", 1, 1, 1, 1),
 		`{"type":"assistant","effort":"high","message":{"id":"s2","model":"<synthetic>","content":[{"type":"text","text":"x"}]}}`)
 	writeFile(t, dir+"/agent-cc.meta.json", `{"toolUseId":"toolu_c","model":"sonnet","effort":"medium"}`)
-	out := mustCall(t, e, "subagent", "0", "0", "toolu_c", "-", testSession)
+	out := mustSubagent(t, e, "0", "0", "toolu_c", "-", testSession)
 	if meta := asObj(out[0]["meta"]); meta["model"] != "sonnet" || meta["effort"] != "medium" {
 		t.Errorf("meta %v", meta)
 	}

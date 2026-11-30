@@ -67,7 +67,7 @@ class DiagnosticsShots : ShotTest() {
         DiagLog.warn(DiagTopic.Phone, "手机工具 tap 失败：没找到「确定」")
         DiagLog.error(
             DiagTopic.Helper,
-            "helper history 出错（退出码 1）：Traceback (most recent call last):\n  File \"<stdin>\", line 401\nSystemExit: no such line",
+            "helper read 出错（退出码 1）：Traceback (most recent call last):\n  File \"<stdin>\", line 401\nSystemExit: no such line",
         )
         DiagLog.info(DiagTopic.Schedule, "定时任务到点：每天早上的新闻摘要")
         DiagLog.warn(DiagTopic.Claude, "Claude 进程退出（0a1b2c3d），退出码 1\nError: spawn npx ENOENT")

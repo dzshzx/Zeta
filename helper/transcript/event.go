@@ -69,14 +69,14 @@ type Block struct {
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`
-	Clipped   bool            `json:"clipped"` // tool_use：zeta-helper history 截断过参数里的长字符串
+	Clipped   bool            `json:"clipped"` // tool_use：核心读历史时截断过参数里的长字符串
 	ToolUseID string          `json:"tool_use_id"`
 	IsError   bool            `json:"is_error"`
 	Content   Content         `json:"content"`
 	Source    struct {
 		Data string `json:"data"`
 	} `json:"source"`
-	// Ref 是会话记录里图片的位置：zeta-helper history 把图片的数据换成它，界面要看时再去取
+	// Ref 是会话记录里图片的位置：核心读历史时把图片的数据换成它，界面要看时再去取
 	Ref string `json:"ref"`
 }
 

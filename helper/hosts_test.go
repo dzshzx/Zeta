@@ -2,7 +2,6 @@ package main
 
 import (
 	"errors"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -99,7 +98,7 @@ func TestHostsDoesNotRemoveAnEndedHostSomeoneIsStillAttachedTo(t *testing.T) {
 	attachRecord(t, attached, me, start)
 	reused := endedHost(t, e, "k-reused")
 	attachRecord(t, reused, me, start+"0")
-	if out := mustCall(t, e, "hosts"); len(out) != 0 {
+	if out := hostedProcesses(e); len(out) != 0 {
 		t.Fatalf("listed an ended host: %v", out)
 	}
 	if !lexists(attached) {
@@ -111,7 +110,7 @@ func TestHostsDoesNotRemoveAnEndedHostSomeoneIsStillAttachedTo(t *testing.T) {
 	if err := os.Remove(filepath.Join(attached, "attach.d", strconv.Itoa(me))); err != nil {
 		t.Fatal(err)
 	}
-	mustCall(t, e, "hosts")
+	hostedProcesses(e)
 	if lexists(attached) {
 		t.Fatal("the last one left but the dir stayed")
 	}
@@ -149,9 +148,9 @@ func TestKeepHostModeIsListedByHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	item := e.hostItem(dir, 0, scan)
-	if item["user_mode"] != "plan" || item["mode"] != "acceptEdits" {
-		t.Fatalf("user_mode %v，mode %v", item["user_mode"], item["mode"])
+	item := e.hostItem(dir, scan)
+	if item.UserMode != "plan" || item.Mode != "acceptEdits" {
+		t.Fatalf("user_mode %v，mode %v", item.UserMode, item.Mode)
 	}
 	if err := e.keepHostMode("gone", "plan"); !errors.Is(err, fs.ErrNotExist) || lexists(filepath.Join(e.hosts, "gone")) {
 		t.Fatalf("目录没了时：%v", err)
@@ -200,21 +199,14 @@ func TestHostsLeavesADirBeingStarted(t *testing.T) {
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
 		t.Fatal(err)
 	}
-	hosts := func() {
-		o := newEmitter(io.Discard)
-		if err := cmdHosts(e, o); err != nil {
-			t.Fatal(err)
-		}
-		o.flush()
-	}
-	hosts()
+	hostedProcesses(e)
 	if _, err := os.Stat(dir); err != nil {
 		t.Fatalf("start 还持着锁时目录被删了：%v", err)
 	}
 	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_UN); err != nil {
 		t.Fatal(err)
 	}
-	hosts()
+	hostedProcesses(e)
 	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("锁放开以后没有 pid 的目录还在：%v", err)
 	}

@@ -20,7 +20,7 @@ import "strconv"
 //     的累计（Carried、Rebase）。还是不知道时（接上的进程还一轮没跑完、/clear 之后）第一轮的基线未知：token 改用
 //     result.usage（只含主对话这一轮），费用只在累计与这一轮完全对得上时才算。
 //   - 会话记录里没有费用，从记录恢复的轮次按各条消息的模型和 token 数估（prices）；实时的一轮算不出来时也这样估。
-//     子代理的消息不在主记录里：zeta-helper history 在发起子代理的回答后面跟一行 subagent_usage（它和它又派的子代理各模型的
+//     子代理的消息不在主记录里：核心读历史时在发起子代理的回答后面跟一行 subagent_usage（它和它又派的子代理各模型的
 //     token 数），算进那一轮。
 type Tracker struct {
 	contextTokens *int64
@@ -120,7 +120,7 @@ type event struct {
 	TotalCostUSD *float64              `json:"total_cost_usd"`
 	Usage        *apiUsage             `json:"usage"`
 	DurationMs   *int64                `json:"duration_ms"`
-	// subagent_usage 行（zeta-helper history 跟在发起子代理的回答后面的，见 helper/subagent_usage.go）
+	// subagent_usage 行（核心读历史时跟在发起子代理的回答后面的，见 helper/subagent_usage.go）
 	ToolUseID string          `json:"tool_use_id"`
 	Models    []subagentModel `json:"models"`
 }

@@ -5,23 +5,18 @@ import (
 	"time"
 )
 
-// end <id>：结束正占着会话 <id> 的、Zeta 之外的 Claude Code 进程（比如终端或 tmux 里开着的交互式 claude）。
+// endElsewhere：结束正占着一个会话的、Zeta 之外的 Claude Code 进程（比如终端或 tmux 里开着的交互式 claude）。
 // 进程按 ~/.claude/sessions 的登记找（见 outsideRegistrations：启动时刻对得上、身上没有本包的记号 ZETA_HOST），命令行里还要有 claude；
 // Zeta 自己托管的进程不在这里结束，它们由 zeta_host.sh stop 经 end_session 结束。
 // 先 SIGTERM（交互式 Claude Code 收到后自己收尾退出，删掉登记，实测 2.1.330 约 2 秒），
-// 过了 endGrace 还在的 SIGKILL。输出一行 {"ended": 结束了几个}；一个也没有时是 0，不算出错。
+// 过了 endGrace 还在的 SIGKILL。给出结束了几个，一个也没有时是 0，不算出错；核心的 sessions.end_elsewhere 用它。
 
 // endGrace 是 SIGTERM 之后等进程自己退出的时间；测试里改短。
 var endGrace = 10 * time.Second
 
 const endPoll = 100 * time.Millisecond
 
-func cmdEnd(e *env, o *emitter, id string) error {
-	o.out(endedResult{Ended: endElsewhere(e, id)})
-	return nil
-}
-
-// endedResult 是 end 和核心的 sessions.end_elsewhere 的结果：结束了几个进程。
+// endedResult 是核心的 sessions.end_elsewhere 的结果：结束了几个进程。
 type endedResult struct {
 	Ended int `json:"ended"`
 }

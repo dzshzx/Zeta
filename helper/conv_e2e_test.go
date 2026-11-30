@@ -54,7 +54,7 @@ func TestConversationThroughCore(t *testing.T) {
 		t.Fatalf("托管目录 %q 里记的设备：%q", key, got)
 	}
 
-	// 改名：核心照 zeta-helper rename 往会话记录里追加 custom-title，推新标题（假 Claude 不写会话记录，这里先摆一份）
+	// 改名：核心往会话记录里追加 custom-title，推新标题（假 Claude 不写会话记录，这里先摆一份）
 	session, _ := view.state["session"].(string)
 	transcript := filepath.Join(e.root, "-w", session+".jsonl")
 	writeLines(t, transcript, `{"type":"user","sessionId":`+quote(session)+`}`)

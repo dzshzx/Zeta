@@ -38,17 +38,6 @@ var toolDetailKeys = map[string][]string{
 	"manage_task": {"Action", "TaskId"}, "schedule": {"Prompt"},
 }
 
-func cmdExport(e *env, o *emitter, paths []string) {
-	for _, path := range paths {
-		md, title, err := exportSession(path, "")
-		if err != nil { // 一个会话导不出来不影响别的
-			o.out(obj{"type": "zeta_export_failed", "file": path})
-			continue
-		}
-		o.out(obj{"type": "zeta_export", "file": path, "title": title, "markdown": md})
-	}
-}
-
 // exportSession 导出会话记录 path：标题和 Markdown。核心自己写的字用语言 lang（发起导出的客户端的语言）。
 func exportSession(path, lang string) (markdown, title string, err error) {
 	s, _, err := summarize(path)

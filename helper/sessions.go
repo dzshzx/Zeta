@@ -330,17 +330,6 @@ func previewText(text string) string {
 	return text
 }
 
-func cmdList(e *env, o *emitter) error {
-	marks := e.sessionMarks()
-	for _, path := range listedFiles(e, marks.pinned) {
-		s, ok, err := summarizeAfter(path, replyMark{})
-		if err == nil && ok {
-			o.out(s.item(marks))
-		}
-	}
-	return nil
-}
-
 // listedFiles 是列表要列的记录：最新的 listLimit 份，加上置顶了（pinned）却不在里面的会话各自最新的那份，
 // 都按时间从新到旧，置顶的排在后面。同一个会话号的几份由读的一方只认第一份。
 func listedFiles(e *env, pinned map[string]bool) []string {
@@ -364,15 +353,8 @@ func listedFiles(e *env, pinned map[string]bool) []string {
 	return append(files, far...)
 }
 
-func cmdLookup(e *env, o *emitter, ids []string) error {
-	for _, item := range lookupSessions(e, ids) {
-		o.out(item)
-	}
-	return nil
-}
-
 // lookupSessions 按 id 取会话概要（格式同 list 的每一项），按 ids 的顺序，找不到的不在里面。
-// zeta-helper lookup 和核心的 sessions.lookup 都用它。
+// 核心的 sessions.lookup 用它。
 func lookupSessions(e *env, ids []string) []obj {
 	marks := e.sessionMarks()
 	items := []obj{}
@@ -459,17 +441,7 @@ func readMarkLines(path string) map[string]string {
 	return marks
 }
 
-func cmdArchive(e *env, o *emitter, sessions []string, on bool) error {
-	if err := archiveSessions(e, sessions, on); err != nil {
-		return err
-	}
-	for _, id := range sessions {
-		o.out(obj{"type": "zeta_archived", "id": id, "archived": on})
-	}
-	return nil
-}
-
-// archiveSessions 把这些会话记成归档（on）或取消归档（markSessions）。zeta-helper archive 和核心的 sessions.archive 都用它。
+// archiveSessions 把这些会话记成归档（on）或取消归档（markSessions）。核心的 sessions.archive 用它。
 func archiveSessions(e *env, sessions []string, on bool) error {
 	var local []string
 	for _, id := range sessions {
@@ -520,7 +492,7 @@ func markSessions(e *env, path string, sessions []string, on bool) error {
 
 // editMarks 改标记文件 path（归档、置顶、手动排序，格式见 readMarkLines）：读出来、顺手清掉记录文件已经不在的、交给 edit 改，
 // 再按 id 排好先写临时文件再改名换上。读、改、换整个过程持着同目录的 <文件名>.lock（flock）：核心里几个客户端同时改，
-// 和 zeta-helper archive 子命令在另一个进程里改，都一个一个来（同一个进程里各自打开的锁文件也互相挡着）。
+// 也一个一个来（同一个进程里各自打开的锁文件也互相挡着）。
 func editMarks(e *env, path string, edit func(marks map[string]string)) error {
 	if err := os.MkdirAll(dirName(path), 0o777); err != nil {
 		return err
@@ -554,19 +526,9 @@ func editMarks(e *env, path string, edit func(marks map[string]string)) error {
 	return writeFileAtomic(path, []byte(b.String()))
 }
 
-// cmdRename 给会话改名（renameSession），报出实际写下的标题。
-func cmdRename(o *emitter, path, title string) error {
-	title, err := renameSession(path, title)
-	if err != nil {
-		return err
-	}
-	o.out(obj{"type": "zeta_renamed", "title": title})
-	return nil
-}
-
 // renameSession 给会话记录 path 改名：标题照 sessionproto.CleanTitle（空白压成一个空格、最多 200 字），追加一行 custom-title
 // （与 Claude Code 自己的 /rename 写的一样，紧凑的 JSON），文件末尾没有换行时先补一个。返回实际写下的标题。
-// zeta-helper rename 和核心的 conv.title 都用它。
+// 核心的 conv.title、sessions.rename 都用它。
 func renameSession(path, title string) (string, error) {
 	title = sessionproto.CleanTitle(title)
 	if title == "" {
@@ -616,18 +578,6 @@ func lacksFinalNewline(f *os.File) (bool, error) {
 	return last[0] != '\n', nil
 }
 
-// cmdDelete 删这些会话记录（deleteRecord），每份输出一行 zeta_deleted。
-func cmdDelete(e *env, o *emitter, paths []string) error {
-	for _, path := range paths {
-		d, err := deleteRecord(e, path)
-		if err != nil {
-			return err
-		}
-		o.out(obj{"type": "zeta_deleted", "file": d.File, "dir": d.Dir})
-	}
-	return nil
-}
-
 // deletedRecord 是删掉的一份会话记录；Dir 是它的同名目录删掉了（没有同名目录时为假）。
 type deletedRecord struct {
 	File string `json:"file"`
@@ -635,7 +585,7 @@ type deletedRecord struct {
 }
 
 // deleteRecord 删会话记录 path 和它的同名目录（工具结果、子代理记录等）。目录用 removeTree，删到符号链接只删链接本身，不跟进去。
-// 记录已经不在不算出错。zeta-helper delete 和核心的 sessions.delete 都用它。
+// 记录已经不在不算出错。核心的 sessions.delete 用它。
 func deleteRecord(e *env, path string) (deletedRecord, error) {
 	if _, id, ok := agyDirFromTranscript(path); ok {
 		had, err := agystore.Delete(e.agy, id)

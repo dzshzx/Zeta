@@ -263,22 +263,28 @@ func TestServeWatchPushesOnlyWhatChanged(t *testing.T) {
 		t.Fatalf("new %v", got)
 	}
 
-	// 改名（和 rename 一样追加一行）：推那一项，带新标题
-	mustCall(t, e, "rename", a, "新名字")
+	// 改名（追加一行 custom-title）：推那一项，带新标题
+	if _, err := renameSession(a, "新名字"); err != nil {
+		t.Fatal(err)
+	}
 	got = c.next("zeta_sessions")
 	if up := asList(got["upsert"]); len(up) != 1 || asObj(up[0])["title"] != "新名字" {
 		t.Fatalf("rename %v", got)
 	}
 
 	// 归档：标记在 Zeta 自己的目录里，第一次归档时那个目录才建出来
-	mustCall(t, e, "archive", sessionB, "1")
+	if err := archiveSessions(e, []string{sessionB}, true); err != nil {
+		t.Fatal(err)
+	}
 	got = c.next("zeta_sessions")
 	if up := asList(got["upsert"]); len(up) != 1 || asObj(up[0])["id"] != sessionB || asObj(up[0])["archived"] != true {
 		t.Fatalf("archive %v", got)
 	}
 
 	// 删除：推 remove
-	mustCall(t, e, "delete", a)
+	if _, err := deleteRecord(e, a); err != nil {
+		t.Fatal(err)
+	}
 	got = c.next("zeta_sessions")
 	if !slices.Equal(strs(got["remove"]), []string{sessionA}) || len(asList(got["upsert"])) != 0 {
 		t.Fatalf("delete %v", got)

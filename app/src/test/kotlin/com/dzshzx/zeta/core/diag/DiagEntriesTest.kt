@@ -47,7 +47,7 @@ class DiagEntriesTest {
     fun filterByTopicLevelAndText() {
         val info = DiagEntry(at, DiagLevel.Info, DiagTopic.Claude, "起 Claude 进程")
         val warn = DiagEntry(at, DiagLevel.Warn, DiagTopic.Accessibility, "无障碍服务被关掉了")
-        val error = DiagEntry(at, DiagLevel.Error, DiagTopic.Helper, "helper list 出错（退出码 1）")
+        val error = DiagEntry(at, DiagLevel.Error, DiagTopic.Helper, "helper ls 出错（退出码 1）")
         val all = listOf(info, warn, error)
         assertEquals(all, all.filter { DiagEntries.matches(it, null, DiagLevel.Info) })
         assertEquals(

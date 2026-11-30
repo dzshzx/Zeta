@@ -17,7 +17,7 @@ import (
 )
 
 // 核心的 sessions.* 方法里订阅（sessions.watch、sessions.unwatch，见 corehandlers.go）以外的：侧栏对会话的操作，
-// 几个客户端读写同一份，逻辑和同名的 zeta-helper 子命令是同一份。参数、结果、错误代号见 docs/core.md「会话」。
+// 几个客户端读写同一份。参数、结果、错误代号见 docs/core.md「会话」。
 
 // sessionOps 做 sessions.search 以外的会话操作。挂在 HandleAsync 上：各在自己的 goroutine 里做、做完再答，
 // 不挡同一个客户端后面的请求（要读写会话记录、关 tmux 窗口、等别处的进程退出）。

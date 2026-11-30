@@ -151,7 +151,7 @@ func TestFailedCommandKeepsItsExitSummary(t *testing.T) {
 }
 
 func TestReplayFromTheHelperCarriesTheCallAndStartTime(t *testing.T) {
-	// 接回后台进程：zeta-helper hosts 给的 task_started 带着发起它的调用（zeta_tool）和当时的时间（zeta_at）
+	// 接回后台进程：核心扫托管进程时给的 task_started 带着发起它的调用（zeta_tool）和当时的时间（zeta_at）
 	b := New()
 	b.see(`{"type":"system","subtype":"task_started","task_id":"bvsjk0cv8","tool_use_id":"toolu_0","description":"ticker in background","task_type":"local_bash","zeta_at":1234,"zeta_tool":{"name":"Bash","input":{"command":"make test"}}}`, 9999)
 	b.see(bashListed, 9999)
@@ -217,7 +217,7 @@ func TestTerminalTextAndElapsed(t *testing.T) {
 	eq(t, "2 min", FormatElapsedIn("en", 125_000), "2 min 05 s")
 }
 
-// 接回后台进程时，zeta-helper hosts 从输出日志里摘出还在跑的后台任务的事件（task_events），重放后和实时收到时一样：
+// 接回后台进程时，核心扫托管进程时从输出日志里摘出还在跑的后台任务的事件（task_events），重放后和实时收到时一样：
 // 命令、开始时间、子代理的进展都在。下面是 Kotlin 的 HostTasksTest 那份输出日志经 hosts 摘出的事件
 // （各任务的 task_started 带上 zeta_tool、zeta_at，再是最后的清单，最后是各任务最近的进展）。
 func TestRunningTasksAreReplayedWithTheirCallAndStartTime(t *testing.T) {

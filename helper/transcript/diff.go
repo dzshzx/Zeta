@@ -26,7 +26,7 @@ const (
 
 // 行级对比与截断标记的默认参数。
 const (
-	// ClipMarker 是 zeta-helper history 截断过长参数时附加的尾巴；只在 Clipped 为真时剥离。
+	// ClipMarker 是 核心读历史时截断过长参数时附加的尾巴；只在 Clipped 为真时剥离。
 	ClipMarker = "\n…"
 	// DiffMaxEdits 是 Myers 差分允许的最大编辑步数；超过时退回整段替换，避免大文件卡顿。
 	DiffMaxEdits = 400
