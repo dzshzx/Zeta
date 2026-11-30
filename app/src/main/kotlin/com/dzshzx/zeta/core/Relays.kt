@@ -5,6 +5,8 @@ import com.dzshzx.zeta.i18n.CoreStrings
 import java.net.URI
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
  * 一台主机上的一个中转（claude-switch 的非账号目标，docs/core.md「账号与额度」）：一份 Claude Code 设置，地址、读密钥的 apiKeyHelper、
@@ -38,7 +40,10 @@ data class RelayModel(
 fun relayModel(item: JsonElement): RelayModel? {
     val o = item as? JsonObject ?: return null
     val id = o.str("id")?.ifBlank { null } ?: return null
-    return RelayModel(id, o.str("displayName").orEmpty(), o.parseEffortLevels())
+    val effortLevels =
+        if (o.bool("supportsEffort") == false) emptyList()
+        else o.arr("supportedEffortLevels")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    return RelayModel(id, o.str("displayName").orEmpty(), effortLevels)
 }
 
 /**

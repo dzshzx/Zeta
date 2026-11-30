@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvChoices
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -80,6 +81,9 @@ class Conversation(
     /** 正在打开：接着已有会话的建好就打开，打开前算作在载入历史。 */
     private var opening by
         mutableStateOf((sessionId != null || fork != null) && hub.conversationBridge != null)
+
+    /** 空白新对话已向中枢发过一次 `new`，避免重复打开。 */
+    private var blankOpening = false
 
     /** 上次通知 hub 时的会话号，换了要告诉它（[ConversationHub.sessionChanged]）。 */
     private var knownSession: String? = sessionId
@@ -203,13 +207,26 @@ class Conversation(
     val shownModel: String?
         get() = model ?: reportedModel
 
-    /**
-     * 顶栏写的模型名，是具体的模型（Opus 5.5），不写「默认」：[shownModel] 没有时是所在主机 Claude Code 设置里的默认模型，别名按清单 [models]
-     * 换成它指向的那个。那台还没起过进程、清单没到时，默认模型说不出是哪个，才写「默认」。
-     */
-    fun shownModelName(models: List<ModelOption>): String =
-        modelName(shownModel ?: hub.defaultModel(backend, harness) ?: DEFAULT_MODEL, models)
-            ?: Strings.coreModelDefault()
+    /** 中枢算好的模型菜单、可用性与当前模型展示（`composer.model`）。 */
+    val composerModel: ComposerModelMenu
+        get() = state.composerModel
+
+    /** 顶栏和胶囊写的具体模型名（优先已选模型，其次在用模型，都没有时写「默认」）。 */
+    val shownModelName: String
+        get() =
+            state.composerModel.chosenName
+                .ifEmpty { state.composerModel.inUse }
+                .ifEmpty {
+                    Strings.coreModelDefault()
+                }
+
+    /** 当前模型支持的思考强度档位（中枢 `composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
+    val effortLevels: List<String>?
+        get() = state.effortLevels
+
+    /** 用量弹窗显示的模型名（中枢 `composer.usage.model` 格式化好的名字，缺省回退原始 ID）。 */
+    val usageModelLabel: String?
+        get() = state.usageModelLabel ?: state.usage.model?.let(::readableModelId)
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?
@@ -316,6 +333,14 @@ class Conversation(
     private val main = MainHandler()
 
     // ---- 打开、放开
+
+    /** 空白新对话还没在中枢里打开过时请求中枢打开，好让中枢推来模型菜单、思考强度档位与权限模式。 */
+    internal fun ensureOpened() {
+        if (everOpened || blankOpening || released || sessionId != null || fork != null) return
+        val bridge = hubBridge ?: return
+        blankOpening = true
+        bridge.startNew(this, backend, cwd, harness)
+    }
 
     /** 提前起好进程、不发消息（`chat.prepare`）。 */
     fun prepare() {
@@ -553,7 +578,6 @@ class Conversation(
         if (!canSwitchHarness || normalized == harness) return
         initialHarness = normalized
         hub.refreshClaudeDefaults(backend, normalized)
-        hub.ensureModelSource(backend, normalized)
         choices = choices.copy(harness = normalized, model = "")
         hubBridge?.setHarness(this, normalized)
     }
@@ -605,21 +629,6 @@ class Conversation(
     fun chooseModel(value: String?) {
         choices = choices.copy(model = value.orEmpty())
         hubBridge?.setModel(this, value)
-    }
-
-    internal fun selectedModelForMenu(): String? =
-        model
-            ?: when {
-                modelFromSession -> null
-                hub.usesRelayModels(backend, harness) ->
-                    reportedModel ?: hub.defaultModel(backend, harness)
-                else -> DEFAULT_MODEL
-            }
-
-    internal fun ensureModelOptions() = hub.ensureModelSource(backend, harness)
-
-    internal fun chooseListedModel(value: String) {
-        if (hub.modelSelectable(backend, value, harness)) chooseModel(value)
     }
 
     /** 思考强度：只管这个对话，null 回到默认设置。 */
@@ -725,13 +734,6 @@ class Conversation(
         if (next.connected && !before.connected && !next.state.busy) turnRunning = false
         followSession()
         followTitle(before.state, next.state)
-        if (
-            !released &&
-                (before.state.models != next.state.models ||
-                    before.state.harness != next.state.harness)
-        ) {
-            hub.rememberHarnessModels(backend, null, next.state.models, next.state.harness)
-        }
         if (next.connected) everOpened = true
         noticeChanges(before.state, next.state, before.connected != next.connected)
     }

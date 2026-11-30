@@ -4,7 +4,6 @@ import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ChatUsage
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TodoEntry
@@ -13,6 +12,8 @@ import com.dzshzx.zeta.core.TodoStatus
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.chatItemOf
 import com.dzshzx.zeta.core.conv.ArtifactInfo
+import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.ConvState
@@ -28,16 +29,18 @@ import com.dzshzx.zeta.core.conv.convMessageOf
 import com.dzshzx.zeta.core.conv.userPromptOf
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.modelOption
 import com.dzshzx.zeta.core.parseSlashCommands
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** 从 `zeta-hub` 的 `state.snapshot` 或 `state.delta` 解码出的对话投影补丁。 */
 internal data class HubChatPatch(
@@ -175,10 +178,13 @@ internal object HubChatDecoder {
         coreKey: String,
     ): ConvState {
         val mode = decodeMode(obj["conv_mode"] as? JsonObject, composer)
+        val composerModel = decodeComposerModel(composer)
         val model =
             obj.str("chosen_model")?.takeIf { it.isNotEmpty() }
-                ?: composer?.let { decodeChosenModel(it) }
+                ?: composerModel.chosen.ifEmpty { null }
         val effort = composer?.str("effort")?.takeIf { it.isNotEmpty() }
+        val effortLevels = decodeEffortLevels(composer)
+        val usageModelLabel = composer?.optObject("usage")?.str("model")?.takeIf { it.isNotEmpty() }
         val agent = composer?.str("agent")?.takeIf { it.isNotEmpty() }
         val extraDirs = composer?.stringList("extra_dirs").orEmpty()
         val sandbox = composer?.flag("sandbox") == true
@@ -210,7 +216,9 @@ internal object HubChatDecoder {
             modes = decodeModes(composer),
             allowAll = allowAllOf(composer?.optObject("allow_all")),
             commands = decodeCommands(obj["commands"] as? JsonArray),
-            models = decodeModels(obj["models"] as? JsonArray),
+            composerModel = composerModel,
+            effortLevels = effortLevels,
+            usageModelLabel = usageModelLabel,
             usage = (obj["raw_usage"] as? JsonObject)?.let(::chatUsageOf) ?: ChatUsage(),
             canRewind = obj.flag("can_rewind"),
             rewinding = obj.flag("rewinding"),
@@ -225,10 +233,29 @@ internal object HubChatDecoder {
         )
     }
 
-    private fun decodeChosenModel(composer: JsonObject): String? {
-        val menu = composer["model"] as? JsonObject ?: return null
-        return menu.str("chosen")?.takeIf { it.isNotEmpty() }
+    private fun decodeComposerModel(composer: JsonObject?): ComposerModelMenu {
+        val menu = composer?.optObject("model") ?: return ComposerModelMenu()
+        return ComposerModelMenu(
+            available = menu.flag("available"),
+            harness = menu.flag("harness"),
+            chosen = menu.str("chosen").orEmpty(),
+            chosenName = menu.str("chosen_name").orEmpty(),
+            inUse = menu.str("in_use").orEmpty(),
+            inUseDefault = menu.flag("in_use_default"),
+            orchestrators = decodeModelChoices(menu, "orchestrators"),
+            latest = decodeModelChoices(menu, "latest"),
+            older = decodeModelChoices(menu, "older"),
+        )
     }
+
+    private fun decodeModelChoices(menu: JsonObject, key: String): List<ComposerModelChoice> =
+        menu.objectList(key).mapNotNull { o ->
+            val value = o.str("value")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            ComposerModelChoice(value = value, name = o.str("name").orEmpty().ifEmpty { value })
+        }
+
+    private fun decodeEffortLevels(composer: JsonObject?): List<String>? =
+        composer?.optArray("effort_levels")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
     private fun decodeMode(rawMode: JsonObject?, composer: JsonObject?): ConvMode {
         val user = rawMode?.str("user").orEmpty()
@@ -292,9 +319,6 @@ internal object HubChatDecoder {
 
     private fun decodeCommands(array: JsonArray?): List<SlashCommand> =
         array?.let(::parseSlashCommands).orEmpty()
-
-    private fun decodeModels(array: JsonArray?): List<ModelOption> =
-        array.orEmpty().filterIsInstance<JsonObject>().mapNotNull(::modelOption)
 
     private fun decodeArtifacts(array: JsonArray?): List<ArtifactInfo> =
         array.orEmpty().filterIsInstance<JsonObject>().map(::artifactInfoOf)

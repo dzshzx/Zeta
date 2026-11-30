@@ -279,7 +279,7 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
                     )
                 defaults != null ->
                     PreferenceValue(
-                        hostDefaultsSummary(defaults, hub.modelOptions(backend, harness)),
+                        hostDefaultsSummary(defaults, hub.modelChoices(backend, harness)),
                     )
             }
         },

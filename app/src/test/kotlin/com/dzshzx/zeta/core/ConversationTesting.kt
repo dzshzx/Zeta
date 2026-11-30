@@ -208,7 +208,23 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             "conv.open" -> opened(call)
             "conv.harness" ->
                 state(call.conv) { it.copy(harness = Harnesses.normalize(value?.ifEmpty { null })) }
-            "conv.model" -> state(call.conv) { it.copy(model = value?.ifEmpty { null }) }
+            "conv.model" -> {
+                val chosen =
+                    value?.takeUnless { it.isEmpty() || it == Conversation.DEFAULT_MODEL }.orEmpty()
+                state(call.conv) { prev ->
+                    val menu = prev.composerModel
+                    val chosenName =
+                        if (chosen.isEmpty()) ""
+                        else
+                            (menu.orchestrators + menu.latest + menu.older)
+                                .firstOrNull { it.value == chosen }
+                                ?.name ?: readableModelId(chosen)
+                    prev.copy(
+                        model = value?.ifEmpty { null },
+                        composerModel = menu.copy(chosen = chosen, chosenName = chosenName),
+                    )
+                }
+            }
             "conv.effort" -> state(call.conv) { it.copy(effort = value?.ifEmpty { null }) }
             "conv.mode" -> {
                 val mode = value.orEmpty()
@@ -233,6 +249,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             call.str("harness") ?: call.params.obj("choices")?.str("harness") ?: Harnesses.CLAUDE
         keys++
         val conv = convs[call.conv] ?: return
+        val existing = conv.view.state
         publish(
             call.conv,
             conv,
@@ -244,6 +261,9 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                         harness = Harnesses.normalize(harness.ifEmpty { null }),
                         cwd = call.str("cwd").orEmpty(),
                         title = call.str("title").orEmpty(),
+                        composerModel = existing.composerModel,
+                        effortLevels = existing.effortLevels,
+                        usageModelLabel = existing.usageModelLabel,
                     ),
                 items = emptyList(),
             ),
@@ -583,12 +603,19 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     override fun fetchModels(
         backend: String,
         harness: String,
-    ): com.dzshzx.zeta.core.hub.HubModelChoices =
-        com.dzshzx.zeta.core.hub.HubModelChoices(
-            source = "official",
-            models = emptyList(),
-            relayModels = emptyList(),
-        )
+    ): com.dzshzx.zeta.core.hub.HubModelChoices {
+        val params = buildJsonObject {
+            put("backend", backend)
+            put("harness", harness)
+        }
+        val obj = dispatch("claudecfg.models", params) as? JsonObject
+        return if (obj != null) com.dzshzx.zeta.core.hub.HubConfigDecoder.decodeModels(obj)
+        else
+            com.dzshzx.zeta.core.hub.HubModelChoices(
+                source = com.dzshzx.zeta.core.hub.HubModelChoices.SOURCE_HARNESS,
+                models = emptyList(),
+            )
+    }
 
     override fun refreshLocalClaude(backend: String) = Unit
 

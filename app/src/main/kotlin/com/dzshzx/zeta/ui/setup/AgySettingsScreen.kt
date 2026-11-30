@@ -11,7 +11,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.claude.AgyGCP
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.AgyOrchestratorPatch
@@ -20,7 +19,7 @@ import com.dzshzx.zeta.core.claude.AgySettings
 import com.dzshzx.zeta.core.claude.AgySettingsPatch
 import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.updateAgySettings
-import com.dzshzx.zeta.core.isOrchestratorModel
+import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -77,7 +76,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     }
 
     LaunchedEffect(backend) {
-        if (hub.usable(backend)) hub.ensureModelSource(backend, Harnesses.AGY)
+        if (hub.usable(backend)) hub.ensureModelChoices(backend, Harnesses.AGY)
         scope.runConfig({ hub.readAgySettings(backend) }) { res ->
             res.onSuccess(::applyData).onFailure {
                 notice = ConfigNotice(Strings.setupAgySettingsLoadFailed(), it.problem())
@@ -125,7 +124,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         item(key = "orchestrator") {
             AgyOrchestratorGroup(
                 current.orchestrator,
-                hub.modelOptions(backend, Harnesses.AGY),
+                hub.modelChoices(backend, Harnesses.AGY).models,
                 working,
                 ::patch,
             )
@@ -272,18 +271,16 @@ private data class OrchestratorRole(
 @Composable
 internal fun AgyOrchestratorGroup(
     orchestrator: AgyOrchestrator,
-    models: List<ModelOption>,
+    models: List<HubModelChoice>,
     working: Boolean,
     onPatch: (AgySettingsPatch) -> Unit,
 ) {
     val candidates =
         remember(models) {
-            models.filter {
-                it.value != Conversation.DEFAULT_MODEL && !isOrchestratorModel(it.value)
-            }
+            models.filter { it.value != Conversation.DEFAULT_MODEL && !it.orchestrator }
         }
     val modelChoices =
-        remember(candidates) { candidates.map { it.value to it.displayName.ifBlank { it.value } } }
+        remember(candidates) { candidates.map { it.value to it.label.ifBlank { it.value } } }
     PreferenceGroup(
         title = Strings.setupAgyOrchestratorGroup(),
         footer = Strings.setupAgyOrchestratorFooter(),
@@ -325,13 +322,15 @@ internal fun AgyOrchestratorGroup(
 
 private fun PreferenceGroupScope.orchestratorRoleItems(
     role: OrchestratorRole,
-    candidates: List<ModelOption>,
+    candidates: List<HubModelChoice>,
     modelChoices: List<Pair<String, String>>,
     enabled: Boolean,
     onPatch: (AgySettingsPatch) -> Unit,
 ) {
     val effective = role.resolvedModel.ifBlank { role.raw }
-    val matched = candidates.firstOrNull { it.value == role.resolvedModel }
+    val matched = candidates.firstOrNull {
+        it.value == role.resolvedModel || it.id == role.resolvedModel
+    }
     item(key = "${role.slot.name}-model") {
         FollowDropdownPreference(
             title = role.modelTitle,

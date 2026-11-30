@@ -1,11 +1,10 @@
 package com.dzshzx.zeta.core.hub
 
+import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
-import com.dzshzx.zeta.core.ModelOption
-import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.claude.AgySettings
 import com.dzshzx.zeta.core.claude.AgySettingsPatch
@@ -38,12 +37,31 @@ data class HubClaudeLocal(
     val cwd: String,
 )
 
+/** 从 `zeta-hub` 的 `claudecfg.models` 返回的单个模型选项（对应 `hub/chat.ModelChoice`）。 */
+@Immutable
+data class HubModelChoice(
+    val value: String,
+    val label: String,
+    val id: String = "",
+    val older: Boolean = false,
+    val effortLevels: List<String>? = null,
+    val orchestrator: Boolean = false,
+    val preset: String = "",
+) {
+    /** Orchestrator 二级菜单短名（如 `"Neon"`）；缺省回退 [label]。 */
+    val presetLabel: String
+        get() = preset.ifEmpty { label }
+}
+
 /** 从 `zeta-hub` 的 `claudecfg.models` 返回的模型来源与清单。 */
+@Immutable
 data class HubModelChoices(
     val source: String,
-    val models: List<ModelOption>,
-    val relayModels: List<RelayModel>,
+    val models: List<HubModelChoice>,
 ) {
+    val isHarness: Boolean
+        get() = source == SOURCE_HARNESS
+
     val isRelay: Boolean
         get() = source == SOURCE_RELAY
 
@@ -51,8 +69,11 @@ data class HubModelChoices(
         get() = source == SOURCE_UNKNOWN
 
     companion object {
+        const val SOURCE_HARNESS = "harness"
         const val SOURCE_RELAY = "relay"
         const val SOURCE_UNKNOWN = "unknown"
+
+        val UNKNOWN = HubModelChoices(source = SOURCE_UNKNOWN, models = emptyList())
     }
 }
 
@@ -340,37 +361,27 @@ internal object HubConfigDecoder {
     fun decodeModels(obj: JsonObject): HubModelChoices {
         val source = obj.str("source").orEmpty().ifEmpty { HubModelChoices.SOURCE_UNKNOWN }
         val array = obj["models"] as? JsonArray
-        val options = ArrayList<ModelOption>(array?.size ?: 0)
-        val relays = ArrayList<RelayModel>(array?.size ?: 0)
+        val models = ArrayList<HubModelChoice>(array?.size ?: 0)
         for (item in array.orEmpty()) {
             val row = item as? JsonObject ?: continue
             val value = row.str("value").orEmpty()
             val id = row.str("id").orEmpty()
+            if (value.isEmpty() && id.isEmpty()) continue
             val label = row.str("label").orEmpty().ifEmpty { id.ifEmpty { value } }
             val effortLevels =
-                if ("effortLevels" in row && row["effortLevels"] is JsonArray) {
-                    row.stringList("effortLevels")
-                } else {
-                    null
-                }
-            if (value.isNotEmpty() || id.isNotEmpty()) {
-                options +=
-                    ModelOption(
-                        value = value.ifEmpty { id },
-                        displayName = label,
-                        description = "",
-                        resolvedModel = id.ifEmpty { null },
-                        effortLevels = effortLevels,
-                    )
-                relays +=
-                    RelayModel(
-                        id = id.ifEmpty { value },
-                        displayName = label,
-                        effortLevels = effortLevels,
-                    )
-            }
+                if (row["effortLevels"] is JsonArray) row.stringList("effortLevels") else null
+            models +=
+                HubModelChoice(
+                    value = value.ifEmpty { id },
+                    label = label,
+                    id = id,
+                    older = row.flag("older"),
+                    effortLevels = effortLevels,
+                    orchestrator = row.flag("orchestrator"),
+                    preset = row.str("preset").orEmpty(),
+                )
         }
-        return HubModelChoices(source = source, models = options, relayModels = relays)
+        return HubModelChoices(source = source, models = models)
     }
 
     fun decodeDeviceHarnesses(array: JsonArray): Map<String, String> {

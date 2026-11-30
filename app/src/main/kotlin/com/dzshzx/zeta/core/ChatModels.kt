@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -210,91 +209,6 @@ data class ToolStep(
         get() = status == ToolStatus.Running
 }
 
-/** 模型选择器里的一项（Claude Code 报的）。 */
-@Immutable
-data class ModelOption(
-    val value: String,
-    val displayName: String,
-    val description: String,
-    /** 这一项现在对应的完整模型 ID（initialize 的 resolvedModel）；按模型存的默认思考强度以它为键。没报时为 null。 */
-    val resolvedModel: String? = null,
-    /** 能选的思考强度（supportedEffortLevels，不支持时是空的）；没报时为 null，按 [EffortLevels] 全部几档算。 */
-    val effortLevels: List<String>? = null,
-)
-
-/** 解析模型 JSON 中的 supportsEffort / supportedEffortLevels；明确不支持时返回空列表，未声明时返回 null。 */
-internal fun JsonObject.parseEffortLevels(): List<String>? =
-    if (bool("supportsEffort") == false) emptyList()
-    else arr("supportedEffortLevels")?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
-
-/** initialize 应答 models 里的一项；没有 value 的不算。supportsEffort 为 false 时能选的思考强度是空的。 */
-fun modelOption(m: JsonObject): ModelOption? =
-    ModelOption(
-        value = m.str("value") ?: return null,
-        displayName = m.str("displayName").orEmpty(),
-        description = m.str("description").orEmpty(),
-        resolvedModel = m.str("resolvedModel")?.takeIf { it.isNotBlank() },
-        effortLevels = m.parseEffortLevels(),
-    )
-
-/** 还没连上进程、拿不到 Claude Code 的清单时先给的几个常用别名（Claude Code 自己解析）。 */
-val FallbackModels: List<ModelOption>
-    get() =
-        listOf(
-            ModelOption(Conversation.DEFAULT_MODEL, Strings.coreModelDefault(), ""),
-            ModelOption("fable", "Fable", ""),
-            ModelOption("opus", "Opus", ""),
-            ModelOption("sonnet", "Sonnet", ""),
-            ModelOption("haiku", "Haiku", ""),
-        )
-
-/** 还没拿到 Antigravity CLI 的模型清单时先给的默认项。 */
-val AgyFallbackModels: List<ModelOption>
-    get() = listOf(ModelOption(Conversation.DEFAULT_MODEL, Strings.coreModelDefault(), ""))
-
-fun fallbackModels(harness: String): List<ModelOption> =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) AgyFallbackModels else FallbackModels
-
-/**
- * 选择器里模型 [value] 这一项的名字，模型菜单、设置页用它：默认模型（null 或 "default"）写明它现在指向哪个，比如「默认（Opus 5.5）」， 清单 [models]
- * 还没报它指向谁时只写「默认」；别的项清单里有显示名的用它，完整 ID 写成「Opus 5.5」，别的原样。
- */
-fun modelLabel(value: String?, models: List<ModelOption>): String =
-    when {
-        value == null || value == Conversation.DEFAULT_MODEL ->
-            modelName(Conversation.DEFAULT_MODEL, models)?.let(Strings::coreModelDefaultIs)
-                ?: Strings.coreModelDefault()
-        else -> displayModel(value, models)
-    }
-
-/**
- * 模型 [value] 实际是哪个模型，写成「Opus 5.5」这样的名字，顶栏和设置首页用它：别名（opus、default）按清单 [models] 换成它指向的完整 ID
- * 再写；清单里没有它指向谁的别名写显示名，这时默认模型说不出是哪个，是 null。
- */
-fun modelName(value: String, models: List<ModelOption>): String? {
-    val resolved = models.firstOrNull { it.value == value }?.resolvedModel
-    val target =
-        if (value == Conversation.DEFAULT_MODEL) resolved ?: return null else resolved ?: value
-    return displayModel(target, models)
-}
-
-private fun displayModel(id: String, models: List<ModelOption>): String =
-    models.firstOrNull { it.value == id }?.displayName?.ifBlank { null } ?: readableModelId(id)
-
-/** 报告 [id] 是否为 Antigravity 的 Orchestrator 预设模型。 */
-fun isOrchestratorModel(id: String): Boolean = id.trim().startsWith("gemini-pro-orchestrator")
-
-/** 从 "Orchestrator (Neon)" 中提取子菜单短名 "Neon"；不匹配时回退显示名或 ID。 */
-fun orchestratorPresetLabel(displayName: String, id: String): String {
-    val prefix = "Orchestrator ("
-    val name = displayName.trim()
-    if (name.startsWith(prefix) && name.endsWith(")")) {
-        val inner = name.substring(prefix.length, name.length - 1).trim()
-        if (inner.isNotEmpty()) return inner
-    }
-    return name.ifEmpty { id.trim() }
-}
-
 private val ModelId = Regex("claude-([a-z]+)-(\\d+(?:-\\d{1,2})*)(?:-\\d{8})?(\\[1m])?")
 
 /**
@@ -308,64 +222,6 @@ fun readableModelId(id: String): String {
         " " +
         version.replace('-', '.') +
         if (wide.isNotEmpty()) " (1M)" else ""
-}
-
-/**
- * 完整模型 ID 的系列和版本：claude-opus-4-6 是 opus、[4, 6]，claude-opus-5-5[1m] 是 opus[1m]、[5,
- * 5]；别名（opus、default）和认不出的是 null。
- */
-private fun modelSeries(id: String): Pair<String, List<Int>>? {
-    val match = ModelId.matchEntire(id) ?: return null
-    val (family, version, wide) = match.destructured
-    return family + wide to version.split('-').map { it.toIntOrNull() ?: return null }
-}
-
-private val VersionOrder =
-    Comparator<List<Int>> { a, b ->
-        a.zip(b).firstOrNull { (x, y) -> x != y }?.let { (x, y) -> x.compareTo(y) }
-            ?: a.size.compareTo(b.size)
-    }
-
-/** 模型菜单的两层：[latest] 直接列出，[older] 收进「更多模型」。 */
-@Immutable
-data class ModelMenu<T>(val latest: List<T>, val older: List<T>) {
-    fun <R> map(transform: (T) -> R): ModelMenu<R> =
-        ModelMenu(latest.map(transform), older.map(transform))
-}
-
-/**
- * 模型菜单怎么分层，和 Claude 应用一样只直接列各系列最新的：「默认」和 Claude Code 报的别名（opus、fable、sonnet、haiku 等，
- * 总是指向那个系列最新的）照它给的顺序放上层；固定版本的完整 ID（claude-opus-4-6）是旧版本，收进 [ModelMenu.older]，
- * 按系列（上层的顺序）、版本从新到旧排。没有别名的系列，最新的那个完整 ID 也放上层；和别名指向同一个模型的完整 ID 不重复列。
- */
-fun modelMenu(models: List<ModelOption>): ModelMenu<ModelOption> {
-    val parsed = models.associateWith { modelSeries(it.value) }
-    val (pinned, aliases) = models.partition { parsed[it] != null }
-    val aliasTargets = aliases.mapNotNullTo(HashSet()) { it.resolvedModel }
-    // 系列：完整 ID 看它自己；别名看它指向的完整 ID，没报就按别名本身（opus 就是 opus 系列）
-    fun seriesOf(option: ModelOption): String? =
-        parsed[option]?.first
-            ?: option.resolvedModel?.let(::modelSeries)?.first
-            ?: option.value.takeIf { it != Conversation.DEFAULT_MODEL }
-    fun version(option: ModelOption): List<Int> = parsed.getValue(option)!!.second
-    val covered = aliases.mapNotNullTo(HashSet(), ::seriesOf)
-    val newestUncovered =
-        pinned
-            .filter { seriesOf(it) !in covered }
-            .groupBy(::seriesOf)
-            .values
-            .mapTo(HashSet()) { group -> group.maxWith(compareBy(VersionOrder, ::version)) }
-    val latest = models.filter { it in aliases || it in newestUncovered }
-    // 旧版本的系列都在上层出现过：有别名，或者那个系列最新的在上层
-    val order = latest.mapNotNull(::seriesOf).distinct()
-    val older =
-        pinned
-            .filter { it !in newestUncovered && it.value !in aliasTargets }
-            .sortedWith(
-                compareBy<ModelOption> { order.indexOf(seriesOf(it)) }
-                    .thenByDescending(VersionOrder, ::version),
-            )
-    return ModelMenu(latest, older)
 }
 
 /** 历史会话的概要（来自 ~/.claude/projects 下的记录文件）。 */

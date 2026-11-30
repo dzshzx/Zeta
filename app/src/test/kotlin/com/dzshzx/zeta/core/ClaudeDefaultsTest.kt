@@ -3,8 +3,9 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
-import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.agyDefaultEffortChoices
 import com.dzshzx.zeta.ui.settings.effortRows
@@ -13,8 +14,8 @@ import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -116,86 +117,99 @@ class ClaudeDefaultsTest {
     @Test
     fun relayModelsStayOnTheirDeviceAndIgnoreRemovedDeviceRequests() {
         val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
         val remote = Fixtures.workstation
         val backend = remote.id
         hub.updateRemoteHosts(listOf(remote))
-        hub.models = mapOf(Backends.LOCAL to Fixtures.models, backend to Fixtures.models)
+        hub.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
         val started = LinkedBlockingQueue<Thread>()
         val finishOld = CountDownLatch(1)
-        hub.accounts(backend).config = ClaudeConfigCore { method, params, _ ->
-            assertEquals("config.models.read", method)
-            assertEquals(JsonObject(emptyMap()), params)
-            started.put(Thread.currentThread())
-            check(finishOld.await(5, TimeUnit.SECONDS))
-            Json.parseToJsonElement("""{"relay":"old","model":"old-model","models":[]}""")
+        val replyOld = AtomicBoolean(true)
+        core.respond = { call ->
+            if (call.method == "claudecfg.models") {
+                started.put(Thread.currentThread())
+                if (replyOld.get()) {
+                    check(finishOld.await(5, TimeUnit.SECONDS))
+                    """{"source":"relay","models":[{"value":"old-model","label":"Old Model","id":"old-model"}]}"""
+                } else {
+                    """{"source":"relay","models":[{"value":"relay-v2","label":"Relay V2","id":"relay-v2"},{"value":"preset","label":"Preset","id":"preset"}]}"""
+                }
+            } else {
+                core.defaultReply(call)
+            }
         }
-        hub.refreshModelOptions(backend)
+        hub.refreshModelChoices(backend)
         val oldWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
         try {
-            assertTrue(hub.modelSourceChanging(backend))
-            assertTrue(hub.modelOptions(backend).isEmpty())
-            assertEquals(Fixtures.models, hub.modelOptions(Backends.LOCAL))
+            assertTrue(hub.modelChoices(backend).isUnknown)
+            assertEquals(Fixtures.modelChoices, hub.modelChoices(Backends.LOCAL))
             hub.updateRemoteHosts(emptyList())
             hub.updateRemoteHosts(listOf(remote))
-            hub.accounts(backend).config = ClaudeConfigCore { _, _, _ ->
-                started.put(Thread.currentThread())
-                Json.parseToJsonElement(
-                    """{"relay":"new","model":"preset","models":[{"id":"relay-v2","displayName":"Relay V2"}]}""",
-                )
-            }
-            hub.refreshModelOptions(backend)
+            replyOld.set(false)
+            hub.refreshModelChoices(backend)
             val newWorker = checkNotNull(started.poll(5, TimeUnit.SECONDS))
             newWorker.join(5_000)
             assertFalse(newWorker.isAlive)
             shadowOf(Looper.getMainLooper()).idle()
-            assertTrue(hub.usesRelayModels(backend))
+            assertTrue(hub.modelChoices(backend).isRelay)
         } finally {
             finishOld.countDown()
             oldWorker.join(5_000)
         }
         assertFalse(oldWorker.isAlive)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals(listOf("relay-v2", "preset"), hub.modelOptions(backend).map { it.value })
-        assertEquals("Relay V2", hub.modelOptions(backend).first().displayName)
-        assertEquals("preset", hub.defaultModel(backend))
-        assertEquals(Fixtures.models, hub.modelOptions(Backends.LOCAL))
+        assertEquals(
+            listOf("relay-v2", "preset"),
+            hub.modelChoices(backend).models.map { it.value },
+        )
+        assertEquals("Relay V2", hub.modelChoices(backend).models.first().label)
+        assertEquals(Fixtures.modelChoices, hub.modelChoices(Backends.LOCAL))
     }
 
-    /** 设置首页一台主机右边的值：默认模型（别名按这台的清单换成完整 ID）和它的思考强度，没单独设时用共用的那一档。 */
+    /** 设置首页一台主机右边的值：未设默认模型显示「默认模型」，非默认别名按中枢清单映射到完整 ID 查按模型思考强度。 */
     @Test
     fun hostSummaryShowsModelAndItsEffort() {
-        val models = Fixtures.models
+        val choices = Fixtures.modelChoices
         val efforts = mapOf("claude-opus-5-5" to "xhigh")
         assertEquals(
             "Opus 5.5 · 超高",
-            hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), models),
-        )
-        assertEquals(
-            "Opus 5.5 · 超高",
-            hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), models),
-        )
-        assertEquals(
-            "Sonnet 5.5 · 中",
-            hostDefaultsSummary(ClaudeDefaults("sonnet", null, efforts, "medium"), models),
-        )
-        assertEquals(
-            "Sonnet 5.5",
-            hostDefaultsSummary(ClaudeDefaults("sonnet", null, efforts, null), models),
-        )
-        // 还没拿到这台的清单：别名找不到完整 ID，只写模型
-        assertEquals(
-            "Opus",
-            hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), FallbackModels),
+            hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), choices),
         )
         assertEquals(
             "默认模型",
-            hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), FallbackModels),
+            hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), choices),
+        )
+        assertEquals(
+            "默认模型 · 中",
+            hostDefaultsSummary(ClaudeDefaults(null, null, efforts, "medium"), choices),
+        )
+        assertEquals(
+            "Sonnet 5.5 · 中",
+            hostDefaultsSummary(ClaudeDefaults("sonnet", null, efforts, "medium"), choices),
+        )
+        assertEquals(
+            "Sonnet 5.5",
+            hostDefaultsSummary(ClaudeDefaults("sonnet", null, efforts, null), choices),
+        )
+        // 清单还没带完整 ID（后备别名）：只写模型名
+        val fallback =
+            HubModelChoices(
+                source = HubModelChoices.SOURCE_HARNESS,
+                models = listOf(HubModelChoice("opus", "Opus")),
+            )
+        assertEquals(
+            "Opus",
+            hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), fallback),
+        )
+        assertEquals(
+            "默认模型",
+            hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), HubModelChoices.UNKNOWN),
         )
         assertEquals(
             "Opus 5.5 · 超高",
             hostDefaultsSummary(
                 ClaudeDefaults("claude-opus-5-5", null, efforts, null),
-                FallbackModels,
+                HubModelChoices.UNKNOWN,
             ),
         )
     }
@@ -227,19 +241,26 @@ class ClaudeDefaultsTest {
     }
 
     /**
-     * 默认思考强度页：清单里的模型按完整 ID 各一行（「默认」和 Opus 是同一个，只列一次），档位只列支持的，不支持也没设过的不列； settings.json
-     * 里有、清单里没有的旧模型接在后面；顶层设过时最后是「其他模型」。
+     * 默认思考强度页：中枢清单里的模型按完整 ID 各一行，档位只列支持的，不支持也没设过的不列；settings.json 里有、清单里没有的旧模型接在后面；顶层设过时最后是「其他模型」。
      */
     @Test
     fun effortRowsFollowTheModelList() {
         val all = EffortLevels.map { it.first }
-        val models =
-            listOf(
-                ModelOption("default", "Default", "", "claude-opus-5-5", all),
-                ModelOption("opus", "Opus", "", "claude-opus-5-5", all),
-                ModelOption("fable", "Fable", "", "claude-fable-5-2", listOf("low", "high")),
-                ModelOption("lite", "Lite", "", "claude-lite-1", emptyList()),
-                ModelOption("custom", "Custom", "", null, all),
+        val choices =
+            HubModelChoices(
+                source = HubModelChoices.SOURCE_HARNESS,
+                models =
+                    listOf(
+                        HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = all),
+                        HubModelChoice(
+                            "fable",
+                            "Fable",
+                            "claude-fable-5-2",
+                            effortLevels = listOf("low", "high"),
+                        ),
+                        HubModelChoice("lite", "Lite", "claude-lite-1", effortLevels = emptyList()),
+                        HubModelChoice("custom", "Custom", "", effortLevels = all),
+                    ),
             )
         val defaults =
             ClaudeDefaults(
@@ -248,7 +269,7 @@ class ClaudeDefaultsTest {
                 mapOf("claude-fable-5-1" to "high", "claude-opus-5-5" to "xhigh"),
                 "medium",
             )
-        val rows = effortRows(models, defaults)
+        val rows = effortRows(choices, defaults)
         assertEquals(
             listOf("claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1", null),
             rows.map { it.model },
@@ -259,30 +280,11 @@ class ClaudeDefaultsTest {
         // 还没拿到清单：只列设过的
         assertEquals(
             listOf("claude-fable-5-1", "claude-opus-5-5"),
-            effortRows(emptyList(), defaults.copy(effort = null)).map { it.model },
+            effortRows(HubModelChoices.UNKNOWN, defaults.copy(effort = null)).map { it.model },
         )
     }
 
-    /** initialize 应答里每个模型的完整 ID 和能选的思考强度；不支持思考强度的能选的是空的。 */
-    @Test
-    fun initializeModelsCarryIdAndEffortLevels() {
-        fun parse(text: String) = modelOption(Json.parseToJsonElement(text) as JsonObject)
-        assertEquals(
-            ModelOption("opus", "Opus", "Opus 5.5", "claude-opus-5-5", listOf("low", "high")),
-            parse(
-                """{"value":"opus","resolvedModel":"claude-opus-5-5","displayName":"Opus","description":"Opus 5.5","supportsEffort":true,"supportedEffortLevels":["low","high"]}""",
-            ),
-        )
-        assertEquals(
-            emptyList<String>(),
-            parse("""{"value":"lite","resolvedModel":"claude-lite-1","supportsEffort":false}""")
-                ?.effortLevels,
-        )
-        assertEquals(ModelOption("x", "", ""), parse("""{"value":"x"}"""))
-        assertNull(parse("""{"displayName":"没有 value"}"""))
-    }
-
-    /** config.models.read 的 Antigravity 模型目录透传档位，内联默认思考强度仅对可调默认模型出现。 */
+    /** 中转模型解析与中枢 Antigravity 模型清单档位透传，内联默认思考强度仅对可调默认模型出现。 */
     @Test
     fun agyRelayModelAndDefaultEffortChoices() {
         val neon =
@@ -304,19 +306,22 @@ class ClaudeDefaultsTest {
         assertNull(plain?.effortLevels)
 
         val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
         val loaded = CountDownLatch(1)
-        hub.accounts(Backends.LOCAL, Harnesses.AGY).config = ClaudeConfigCore { _, _, _ ->
-            loaded.countDown()
-            Json.parseToJsonElement(
-                """{"relay":"","model":"gemini-4-neon","models":[""" +
-                    """{"id":"gemini-4-neon","displayName":"Gemini 4 Neon","supportsEffort":true,"supportedEffortLevels":["low","medium","high","xhigh"]},""" +
-                    """{"id":"gemini-pro-orchestrator-neon","displayName":"Orchestrator (Neon)","supportsEffort":false,"supportedEffortLevels":[]}""" +
-                    """]}""",
-            )
+        core.respond = { call ->
+            if (call.method == "claudecfg.models") {
+                loaded.countDown()
+                """{"source":"harness","models":[""" +
+                    """{"value":"gemini-4-neon","label":"Gemini 4 Neon","id":"gemini-4-neon","effortLevels":["low","medium","high","xhigh"]},""" +
+                    """{"value":"gemini-pro-orchestrator-neon","label":"Orchestrator (Neon)","id":"gemini-pro-orchestrator-neon","effortLevels":[],"orchestrator":true,"preset":"Neon"}""" +
+                    """]}"""
+            } else {
+                core.defaultReply(call)
+            }
         }
-        hub.refreshModelOptions(Backends.LOCAL, Harnesses.AGY)
+        hub.refreshModelChoices(Backends.LOCAL, Harnesses.AGY)
         assertTrue(loaded.await(5, TimeUnit.SECONDS))
-        awaitCore { hub.reportedModelOptions(Backends.LOCAL, Harnesses.AGY).size == 2 }
+        awaitCore { hub.modelChoices(Backends.LOCAL, Harnesses.AGY).models.size == 2 }
         hub.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults("gemini-4-neon", "auto", emptyMap(), "xhigh"),

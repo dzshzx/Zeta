@@ -238,22 +238,35 @@ class AgySupportTest {
     }
 
     @Test
-    fun effortIncludesXhighAndModelMenuPreservesAgyFullIds() {
+    fun effortIncludesXhighAndConfigModelsPreservesAgyFullIds() {
         assertTrue(EffortLevels.any { it.first == "xhigh" })
-        val agyModels =
-            listOf(
-                ModelOption("default", "默认", "", "gemini-2.5-pro", EffortLevels.map { it.first }),
-                ModelOption("gemini-2.5-pro", "Gemini 2.5 Pro", "", "gemini-2.5-pro"),
-                ModelOption("gemini-2.5-flash", "Gemini 2.5 Flash", "", "gemini-2.5-flash"),
-                ModelOption("gpt-5", "GPT-5", "", "gpt-5"),
-                ModelOption("claude-sonnet-4-6", "Claude Sonnet 4.6", "", "claude-sonnet-4-6"),
+        val decoded =
+            com.dzshzx.zeta.core.hub.HubConfigDecoder.decodeModels(
+                Json.parseToJsonElement(
+                        """
+                        {
+                          "source": "harness",
+                          "models": [
+                            {"value":"gemini-2.5-pro","label":"Gemini 2.5 Pro","id":"gemini-2.5-pro","effortLevels":["low","medium","high","xhigh"]},
+                            {"value":"gemini-2.5-flash","label":"Gemini 2.5 Flash","id":"gemini-2.5-flash"},
+                            {"value":"gpt-5","label":"GPT-5","id":"gpt-5"},
+                            {"value":"claude-sonnet-4-6","label":"Claude Sonnet 4.6","id":"claude-sonnet-4-6"}
+                          ]
+                        }
+                        """
+                            .trimIndent(),
+                    )
+                    .jsonObject,
             )
-        val menu = modelMenu(agyModels)
-        val values = (menu.latest + menu.older).map { it.value }
-        assertTrue(values.contains("default"))
-        assertTrue(values.contains("gemini-2.5-flash"))
-        assertTrue(values.contains("gpt-5"))
-        assertTrue(values.contains("claude-sonnet-4-6"))
+        val values = decoded.models.map { it.value }
+        assertEquals(
+            listOf("gemini-2.5-pro", "gemini-2.5-flash", "gpt-5", "claude-sonnet-4-6"),
+            values,
+        )
+        assertEquals(
+            listOf("low", "medium", "high", "xhigh"),
+            decoded.models.first().effortLevels,
+        )
     }
 
     @Test
@@ -360,79 +373,44 @@ class AgySupportTest {
 
     @Test
     fun orchestratorDisplayNameGroupingAndStructuredSettings() {
-        val agyModels =
-            listOf(
-                ModelOption("default", "默认", "", "gemini-pro-orchestrator-neon"),
-                ModelOption(
-                    "gemini-4-neon",
-                    "Gemini 4 Neon",
-                    "",
-                    "gemini-4-neon",
-                    listOf("low", "medium", "high", "xhigh"),
-                ),
-                ModelOption(
-                    "gemini-pro-orchestrator-neon",
-                    "Orchestrator (Neon)",
-                    "",
-                    "gemini-pro-orchestrator-neon",
-                    emptyList(),
-                ),
-                ModelOption(
-                    "gemini-pro-orchestrator",
-                    "Orchestrator (Carbon)",
-                    "",
-                    "gemini-pro-orchestrator",
-                    emptyList(),
-                ),
-                ModelOption(
-                    "gemini-pro-orchestrator-argon",
-                    "Orchestrator (Argon)",
-                    "",
-                    "gemini-pro-orchestrator-argon",
-                    emptyList(),
-                ),
-            )
-        // resolvedModel == value 时优先用 displayName，不再回退到只认 claude-* 的 readableModelId
-        assertEquals("Orchestrator (Neon)", modelName("gemini-pro-orchestrator-neon", agyModels))
-        assertEquals("Gemini 4 Neon", modelName("gemini-4-neon", agyModels))
-        assertEquals("Orchestrator (Neon)", modelName("default", agyModels))
-        assertTrue(modelLabel("default", agyModels).contains("Orchestrator (Neon)"))
-
-        assertTrue(isOrchestratorModel("gemini-pro-orchestrator-neon"))
-        assertTrue(isOrchestratorModel("gemini-pro-orchestrator"))
-        assertFalse(isOrchestratorModel("gemini-4-neon"))
-        assertEquals(
-            "Neon",
-            orchestratorPresetLabel("Orchestrator (Neon)", "gemini-pro-orchestrator-neon"),
-        )
-        assertEquals("Custom", orchestratorPresetLabel("Custom", "gemini-pro-orchestrator-x"))
-
-        // ≥2 预设收进 Orchestrator 二级菜单；1 预设直接紧跟默认项
-        val pairs = agyModels.map { it.value to modelLabel(it.value, agyModels) }
         val entries =
             choiceEntries(
-                top = pairs,
-                more = emptyList(),
+                latest = listOf("gemini-4-neon" to "Gemini 4 Neon"),
+                older = emptyList(),
                 selected = "gemini-pro-orchestrator-neon",
                 onPick = {},
+                lead = listOf("" to "默认"),
+                orchestrators =
+                    listOf(
+                        "gemini-pro-orchestrator-neon" to "Neon",
+                        "gemini-pro-orchestrator" to "Carbon",
+                        "gemini-pro-orchestrator-argon" to "Argon",
+                    ),
             )
         val items = entries.single().items
+        assertEquals("默认", items[0].text)
         assertEquals("Orchestrator", items[1].text)
         assertEquals("Neon", items[1].summary)
         assertEquals(listOf("Neon", "Carbon", "Argon"), items[1].children?.map { it.text })
         assertEquals("Gemini 4 Neon", items[2].text)
 
+        // 单个 Orchestrator 预设由中枢排进 latest 首位，不建二级菜单
         val singleItems =
             choiceEntries(
-                    top = pairs.take(3),
-                    more = emptyList(),
+                    latest =
+                        listOf(
+                            "gemini-pro-orchestrator-neon" to "Orchestrator (Neon)",
+                            "gemini-4-neon" to "Gemini 4 Neon",
+                        ),
+                    older = emptyList(),
                     selected = "gemini-pro-orchestrator-neon",
                     onPick = {},
+                    lead = listOf("" to "默认"),
                 )
                 .single()
                 .items
         assertEquals(
-            listOf(modelLabel("default", agyModels), "Orchestrator (Neon)", "Gemini 4 Neon"),
+            listOf("默认", "Orchestrator (Neon)", "Gemini 4 Neon"),
             singleItems.map { it.text },
         )
 

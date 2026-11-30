@@ -20,14 +20,15 @@ import com.dzshzx.zeta.ui.settings.SettingsScreen
 import org.junit.Test
 
 class SettingsShots : ShotTest() {
-    private val models = Fixtures.models
+    private val models = Fixtures.modelChoices
     private val workstation = Fixtures.workstation
 
     /** 手机和一台远程主机，各有各的默认模型和思考强度。 */
     private fun hostsHub(): ConversationHub {
         val hub = Fixtures.readyHub(app)
         hub.settings.remoteHosts = listOf(workstation)
-        hub.models = mapOf(Backends.LOCAL to models, workstation.id to models)
+        hub.updateModelChoices(Backends.LOCAL, models)
+        hub.updateModelChoices(workstation.id, models)
         hub.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(
@@ -177,7 +178,7 @@ class SettingsShots : ShotTest() {
     @Test
     fun defaultEffort() {
         val hub = Fixtures.readyHub(app)
-        hub.models = mapOf(Backends.LOCAL to models)
+        hub.updateModelChoices(Backends.LOCAL, models)
         hub.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(

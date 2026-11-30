@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.core
 
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -8,7 +7,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.claude.ModelSource
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.hub.AccountsHubBridge
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
@@ -251,21 +249,20 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /**
-     * 各台设备的模型状态（设备 → [ModelState]）：新对话的默认值（那台 Claude Code 自己的设置 ~/.claude/settings.json，见
-     * [ClaudeDefaults]，Zeta 不另存一份，所以每台各是各的）、模型来源和 Claude Code 报的模型清单。新对话起进程时不带模型、 思考强度和权限模式，由那台的
-     * Claude Code 照它定；对话里选的只管那个对话。来源变了整个换成新对象（[resetModels]），删设备时删掉那一项。 读的那一侧不建状态，还没有的当作什么都还没读到。
-     * 可观察，只在主线程上改。
+     * 各台设备的配置页默认值与模型清单（设备加工具 → [DeviceModelState]）：新对话的默认值（~/.claude/settings.json，见
+     * [ClaudeDefaults]）和由中枢 `claudecfg.models` 返回的模型来源与清单（[HubModelChoices]）。
+     * 来源变了整个换成新对象（[resetModels]），删设备时删掉那一项。读的那一侧不建状态，还没有的当作还没读到。可观察，只在主线程上改。
      */
     private data class HarnessKey(val backend: String, val harness: String)
 
-    private val modelStates = mutableStateMapOf<HarnessKey, ModelState>()
+    private val modelStates = mutableStateMapOf<HarnessKey, DeviceModelState>()
 
     private fun harnessKey(backend: String, harness: String = Harnesses.CLAUDE): HarnessKey =
         HarnessKey(backend, Harnesses.normalize(harness))
 
-    /** 设备 [backend] 的模型状态，没有就建一个（从启动起就没作废过的那一份，见 [ModelState.initial]）。在主线程上调用。 */
-    private fun modelState(backend: String, harness: String = Harnesses.CLAUDE): ModelState =
-        modelStates.getOrPut(harnessKey(backend, harness)) { ModelState(initial = true) }
+    /** 设备 [backend] 的配置状态，没有就建一个（从启动起就没作废过的那一份，见 [DeviceModelState.initial]）。在主线程上调用。 */
+    private fun modelState(backend: String, harness: String = Harnesses.CLAUDE): DeviceModelState =
+        modelStates.getOrPut(harnessKey(backend, harness)) { DeviceModelState(initial = true) }
 
     /** 主机 [backend] 上新对话的默认值；还没读到时为 null。 */
     fun claudeDefaults(backend: String, harness: String = Harnesses.CLAUDE): ClaudeDefaults? =
@@ -290,14 +287,14 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /**
-     * 重读主机 [backend] 上的模型来源和 Claude Code 的默认值：侧栏正看着的那台在环境就绪时、换过去时读（输入栏要显示它的默认权限模式），
-     * 设置首页上还没读过的主机读一次，打开一台主机的页面时重读那台（默认值可能在终端里改过）。那台正在读就不再读；读不到就照旧。在主线程上调用。
+     * 重读主机 [backend] 上的模型清单（`claudecfg.models`）和新对话默认值（`config.defaults.read`）：侧栏正看着的那台在环境就绪、
+     * 换过去时读，设置首页上还没读过的主机读一次，打开一台主机的页面时重读那台（默认值可能在终端里改过）。正在读就不再读；读不到就照旧。在主线程上调用。
      */
     fun refreshClaudeDefaults(
         backend: String,
         harness: String = settings.defaultHarness(backend),
     ) {
-        refreshModelOptions(backend, harness)
+        refreshModelChoices(backend, harness)
         readClaudeDefaults(backend, harness)
     }
 
@@ -314,7 +311,7 @@ class ConversationHub(val platform: HubPlatform) {
             harness,
             "zeta-defaults",
             ClaudeConfigCore::defaults,
-            ModelState::readingDefaults,
+            DeviceModelState::readingDefaults,
         ) {
             defaults = it
         }
@@ -329,8 +326,8 @@ class ConversationHub(val platform: HubPlatform) {
         harness: String,
         name: String,
         read: (ClaudeConfigCore) -> T,
-        pending: KMutableProperty1<ModelState, Any?>,
-        accept: ModelState.(T) -> Unit,
+        pending: KMutableProperty1<DeviceModelState, Any?>,
+        accept: DeviceModelState.(T) -> Unit,
     ) {
         val key = harnessKey(backend, harness)
         val state = modelState(backend, harness)
@@ -458,30 +455,7 @@ class ConversationHub(val platform: HubPlatform) {
     /** 已经定了放进当前对话、等它的输入栏取走的东西。 */
     var incoming by mutableStateOf<Intake?>(null)
 
-    /**
-     * 各主机（[Backends]）上 Claude Code 报的模型选项（initialize 的应答，[ModelState.harness]）。只放在内存里：别名对应的完整 ID 随
-     * Claude Code 升级而变，按模型存的默认思考强度要以正开着的进程报的为准。还没起过进程的主机没有，见 [modelOptions]；删主机时一起删。 截图和测试经它直接摆出清单。
-     */
-    var models: Map<String, List<ModelOption>>
-        get() =
-            modelStates
-                .filterKeys { it.harness == Harnesses.CLAUDE }
-                .entries
-                .associate { (key, state) -> key.backend to state.harness }
-                .filterValues { it.isNotEmpty() }
-        set(value) {
-            modelStates.forEach { (key, state) ->
-                if (key.harness == Harnesses.CLAUDE && key.backend !in value) {
-                    state.harness = emptyList()
-                }
-            }
-            value.forEach { (backend, list) -> modelState(backend).harness = list }
-        }
-
-    /**
-     * 设备 [backend] 模型状态现在的版本：会话打开时在请求线程上记下它（[rememberHarnessModels]），状态作废后旧会话随后推来的清单不能填回去。 还没有状态时是
-     * null，见 [isCurrentModelEpoch]。
-     */
+    /** 设备 [backend] 模型状态现在的版本，供配置写回时核对来源有没有在请求期间切换。还没有状态时是 null，见 [isCurrentModelEpoch]。 */
     fun modelEpoch(backend: String, harness: String = Harnesses.CLAUDE): Any? =
         modelStates[harnessKey(backend, harness)]
 
@@ -495,161 +469,78 @@ class ConversationHub(val platform: HubPlatform) {
         return state === epoch || (epoch == null && state?.initial != false)
     }
 
-    fun usesRelayModels(backend: String, harness: String = Harnesses.CLAUDE): Boolean =
-        modelStates[harnessKey(backend, harness)]?.source?.relay != null
-
-    fun modelSourceChanging(backend: String, harness: String = Harnesses.CLAUDE): Boolean =
-        modelStates[harnessKey(backend, harness)]?.changing == true
-
-    /** 还没读过设备 [backend] 的模型来源时读一次；读过就沿用，来源变没变由聊天页进入时的 [refreshClaudeDefaults] 核对。 */
-    fun ensureModelSource(backend: String, harness: String = Harnesses.CLAUDE) {
-        if (modelStates[harnessKey(backend, harness)]?.source == null)
-            refreshModelOptions(backend, harness)
-    }
-
-    fun defaultModel(backend: String, harness: String = Harnesses.CLAUDE): String? =
-        modelStates[harnessKey(backend, harness)]?.defaultModel
-
-    /** 设备上实际报的清单。不把订阅别名当作中转的模型。 */
-    fun reportedModelOptions(
+    /**
+     * 设备 [backend] 指定 [harness] 的中枢模型来源与清单（`claudecfg.models`）；尚未读到或来源切换中时返回
+     * [HubModelChoices.UNKNOWN]。
+     */
+    fun modelChoices(
         backend: String,
         harness: String = Harnesses.CLAUDE,
-    ): List<ModelOption> {
-        val state = modelStates[harnessKey(backend, harness)] ?: return emptyList()
-        return when {
-            state.changing -> emptyList()
-            state.source?.relay != null -> state.relayOptions
-            state.harness.isNotEmpty() -> state.harness
-            Harnesses.normalize(harness) == Harnesses.AGY -> state.sourceOptions
-            else -> emptyList()
-        }
-    }
+    ): HubModelChoices =
+        modelStates[harnessKey(backend, harness)]?.choices ?: HubModelChoices.UNKNOWN
 
-    fun modelOptions(backend: String, harness: String = Harnesses.CLAUDE): List<ModelOption> {
-        val normalized = Harnesses.normalize(harness)
-        val reported = reportedModelOptions(backend, normalized)
-        return when {
-            usesRelayModels(backend, normalized) || modelSourceChanging(backend, normalized) ->
-                reported
-            reported.isEmpty() -> fallbackModels(normalized)
-            normalized == Harnesses.AGY &&
-                reported.none { it.value == Conversation.DEFAULT_MODEL } ->
-                AgyFallbackModels + reported
-            else -> reported
-        }
-    }
-
-    /** 返回设备 [backend] 上模型 [model] 声明的思考强度档位；不可调为空列表，未声明或找不到时为 null。 */
-    fun modelEffortLevels(
+    /** 写入设备 [backend] 的模型清单（测试与截图摆状态用）；正在读的那次作废。在主线程上调用。 */
+    fun updateModelChoices(
         backend: String,
-        model: String?,
+        choices: HubModelChoices,
         harness: String = Harnesses.CLAUDE,
-    ): List<String>? = model?.let { id ->
-        modelOptions(backend, harness)
-            .firstOrNull { it.value == id || it.resolvedModel == id }
-            ?.effortLevels
+    ) {
+        val state = modelState(backend, harness)
+        state.readingChoices = null
+        state.choices = choices
     }
 
-    /** 设备 [backend] 上能选模型 [value]（null 是跟随默认）：来源不在切换中，选的在它现在的清单（[modelOptions]）里。 */
-    fun modelSelectable(
+    /** 设备 [backend] 上能选模型 [value]（null 是跟随默认）：来源已知，且 [value] 在清单里（或为 null）。 */
+    fun modelChoiceSelectable(
         backend: String,
         value: String?,
         harness: String = Harnesses.CLAUDE,
-    ): Boolean =
-        !modelSourceChanging(backend, harness) &&
-            (value == null || modelOptions(backend, harness).any { it.value == value })
+    ): Boolean {
+        val choices = modelChoices(backend, harness)
+        return !choices.isUnknown && (value == null || choices.models.any { it.value == value })
+    }
 
-    fun refreshModelOptions(backend: String, harness: String = Harnesses.CLAUDE) {
+    /** 还没读到设备 [backend] 的模型清单（或为 unknown）时向中枢拉取一次；已读到则沿用。 */
+    fun ensureModelChoices(backend: String, harness: String = Harnesses.CLAUDE) {
+        if (modelChoices(backend, harness).isUnknown) refreshModelChoices(backend, harness)
+    }
+
+    /** 经中枢 `claudecfg.models` 拉取设备 [backend] 指定 [harness] 的模型来源与清单。在主线程上调用。 */
+    fun refreshModelChoices(backend: String, harness: String = Harnesses.CLAUDE) {
         val key = harnessKey(backend, harness)
-        if (modelStates[key]?.readingSource != null || !usable(backend)) return
-        val activeBridge = configBridge
-        if (activeBridge != null) {
-            readOnce(
-                backend,
-                harness,
-                "zeta-models",
-                { activeBridge.fetchModels(backend, harness) },
-                ModelState::readingSource,
-            ) {
-                acceptHubModelChoices(backend, harness, this, it)
-            }
-            return
-        }
+        if (modelStates[key]?.readingChoices != null || !usable(backend)) return
+        val activeBridge = configBridge ?: return
         readOnce(
             backend,
             harness,
             "zeta-models",
-            ClaudeConfigCore::modelSource,
-            ModelState::readingSource,
-        ) {
-            acceptModelSource(backend, harness, this, it)
+            { activeBridge.fetchModels(backend, harness) },
+            DeviceModelState::readingChoices,
+        ) { next ->
+            val prev = choices
+            choices = next
+            if (prev != null && !prev.isUnknown && !next.isUnknown && prev.source != next.source) {
+                defaults = null
+                readClaudeDefaults(backend, harness)
+            }
         }
     }
 
-    private fun acceptHubModelChoices(
-        backend: String,
-        harness: String,
-        state: ModelState,
-        choices: HubModelChoices,
-    ) {
-        if (choices.isUnknown) {
-            state.sourceChanged = true
-            return
-        }
-        val relayTag = if (choices.isRelay) HUB_RELAY_TAG else null
-        val source = ModelSource(relay = relayTag, model = null, models = choices.relayModels)
-        acceptModelSource(backend, harness, state, source)
-        val currentState = modelStates[harnessKey(backend, harness)] ?: return
-        if (!choices.isRelay && choices.models.isNotEmpty()) {
-            currentState.harness = choices.models
-        }
-    }
-
-    /** 读到了设备 [backend] 的模型来源 [source]：和 [state] 原来的不是同一个中转时，原来的清单、默认值都不能沿用，换新状态重读默认值。 */
-    private fun acceptModelSource(
-        backend: String,
-        harness: String,
-        state: ModelState,
-        source: ModelSource,
-    ) {
-        val key = harnessKey(backend, harness)
-        val previous = state.source
-        val target =
-            if (previous != null && previous.relay != source.relay)
-                ModelState().also { modelStates[key] = it }
-            else state
-        target.source = source
-        target.sourceChanged = false
-        if (target !== state) readClaudeDefaults(backend, harness)
-    }
-
-    /** 切换账号/中转或修改正在用的中转后，两种清单及默认值都不能沿用。 */
+    /** 切换账号/中转或修改正在用的中转后，配置页模型清单与默认值都不能沿用。 */
     internal fun accountSourceChanged(backend: String, service: AccountService) {
         val key = harnessKey(backend, service.harness)
         if (accountServices[key] === service) resetModels(backend, service.harness)
     }
 
-    /** 设备 [backend] 的模型来源变了：状态整个换成新的（读到新来源前算切换中），[reread] 时马上重读。在主线程上调用。 */
+    /** 设备 [backend] 的模型来源变了：状态整个换成新的（读到新清单前为 unknown），[reread] 时马上重读。在主线程上调用。 */
     private fun resetModels(
         backend: String,
         harness: String = Harnesses.CLAUDE,
         reread: Boolean = true,
     ) {
         if (backend !in backends) return
-        modelStates[harnessKey(backend, harness)] = ModelState(sourceChanged = true)
+        modelStates[harnessKey(backend, harness)] = DeviceModelState()
         if (reread) refreshClaudeDefaults(backend, harness)
-    }
-
-    internal fun rememberHarnessModels(
-        backend: String,
-        epoch: Any?,
-        reported: List<ModelOption>,
-        harness: String = Harnesses.CLAUDE,
-    ) {
-        if (backend !in backends || !isCurrentModelEpoch(backend, epoch, harness)) return
-        if (usesRelayModels(backend, harness) || reported.isEmpty()) return
-        val state = modelState(backend, harness)
-        if (state.harness != reported) state.harness = reported
     }
 
     /** 各对话没发出的输入草稿，按会话号保管，Zeta 重开后还在。 */
@@ -912,7 +803,9 @@ class ConversationHub(val platform: HubPlatform) {
         hosts
             .filter { it.id !in before }
             .forEach {
-                Harnesses.ALL.forEach { h -> modelStates[harnessKey(it.id, h)] = ModelState() }
+                Harnesses.ALL.forEach { h ->
+                    modelStates[harnessKey(it.id, h)] = DeviceModelState()
+                }
             }
         hosts
             .filter { host ->
@@ -990,7 +883,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun startNew(cwd: String? = null) {
         val next = if (cwd == null) blank() else blank(cwd = cwd)
         replaceCurrent(next)
-        conversationBridge?.startNew(next, next.backend, next.cwd, next.harness)
+        next.ensureOpened()
     }
 
     /**
@@ -1303,67 +1196,24 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /**
-     * 一台设备的模型状态（[modelStates]）。来源变了不逐项清，整个换一个新对象，对象本身就是版本（[modelEpoch]）：
-     * 旧的读取回来、旧会话推来的清单对不上现在的对象就丢掉。只在主线程上改。
+     * 一台设备一个工具的配置页状态（[modelStates]）。来源变了整个换一个新对象，对象本身就是版本（[modelEpoch]）： 旧的读取回来对不上现在的对象就丢掉。只在主线程上改。
      *
-     * [initial]：从启动起没作废过的那一份（第一次用到时建的）。还没有状态时打开的会话记下的版本是 null，仍算它的（[isCurrentModelEpoch]）。
-     * [sourceChanged]：来源刚变、新的还没读到。
+     * [initial]：从启动起没作废过的那一份（第一次用到时建的）。
      */
-    private class ModelState(val initial: Boolean = false, sourceChanged: Boolean = false) {
-        /** 模型来源（中转或账号）；还没读到时为 null。 */
-        var source by mutableStateOf<ModelSource?>(null)
-
-        var sourceChanged by mutableStateOf(sourceChanged)
-
-        /** Claude Code 报的模型清单（initialize 的应答），没报过是空的。 */
-        var harness by mutableStateOf(emptyList<ModelOption>())
-
-        /** 那台 Claude Code 设置里新对话的默认值；还没读到时为 null。 */
+    private class DeviceModelState(val initial: Boolean = false) {
+        /** 那台工具设置里新对话的默认值；还没读到时为 null。 */
         var defaults by mutableStateOf<ClaudeDefaults?>(null)
 
-        /** 正在读来源、默认值的那一次（[readOnce]），没在读是 null。 */
-        var readingSource by mutableStateOf<Any?>(null)
+        /** 中枢 `claudecfg.models` 返回的模型来源与清单；还没读到时为 null（按 [HubModelChoices.UNKNOWN] 处理）。 */
+        var choices by mutableStateOf<HubModelChoices?>(null)
+
+        /** 正在读默认值、模型清单的那一次（[readOnce]），没在读是 null。 */
         var readingDefaults by mutableStateOf<Any?>(null)
-
-        /** 来源在切换：刚变，或还没读到过就在读。 */
-        val changing: Boolean
-            get() = sourceChanged || (source == null && readingSource != null)
-
-        /** 默认模型：读到了设置就按设置（没设是 null），没读到时用来源报的。 */
-        val defaultModel: String?
-            get() = defaults.let { if (it != null) it.model else source?.model }
-
-        /** 走中转时给界面的清单：中转报的模型，加上不在里面的默认模型；收下来源、默认值时才重算。 */
-        val relayOptions by derivedStateOf {
-            val fallback = defaultModel?.takeUnless { it == Conversation.DEFAULT_MODEL }
-            (source?.models.orEmpty() +
-                    listOfNotNull(fallback?.let { RelayModel(it, readableModelId(it)) }))
-                .filterNot { it.id == Conversation.DEFAULT_MODEL }
-                .distinctBy { it.id }
-                .map { ModelOption(it.id, it.title, "") }
-        }
-
-        /** config.models.read 直接报出的模型列表（如 Antigravity 的 ACP 模型目录）。 */
-        val sourceOptions by derivedStateOf {
-            source
-                ?.models
-                .orEmpty()
-                .distinctBy { it.id }
-                .map {
-                    ModelOption(
-                        it.id,
-                        it.title,
-                        "",
-                        resolvedModel = it.id,
-                        effortLevels = it.effortLevels,
-                    )
-                }
-        }
+        var readingChoices by mutableStateOf<Any?>(null)
     }
 
     companion object {
         /** 没人看着又闲着的对话等多久再放开（[retireWhenIdle]）。 */
         const val RETIRE_DELAY_MS = 5_000L
-        private const val HUB_RELAY_TAG = "relay"
     }
 }

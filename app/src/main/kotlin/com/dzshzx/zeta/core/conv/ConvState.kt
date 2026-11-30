@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -92,8 +91,12 @@ data class ConvState(
     val allowAll: AllowAll? = null,
     /** Claude Code 报的斜杠命令；进程还没起过时是核心按工作目录记着的上一份，都没有时是空的。 */
     val commands: List<SlashCommand> = emptyList(),
-    /** Claude Code 报的可选模型，进程还没起过时是空的（界面用 FallbackModels）。 */
-    val models: List<ModelOption> = emptyList(),
+    /** 中枢算好的输入栏模型菜单与当前模型展示（`composer.model`）。 */
+    val composerModel: ComposerModelMenu = ComposerModelMenu(),
+    /** 当前模型支持的思考强度档位（`composer.effort_levels`）；null 表示未推来（按全档），空列表表示不可调。 */
+    val effortLevels: List<String>? = null,
+    /** 用量弹窗里由中枢格式化好的模型名（`composer.usage.model`）；为空或未推来时为 null。 */
+    val usageModelLabel: String? = null,
     val usage: ChatUsage = ChatUsage(),
     /** 能还原到某条消息之前（核心第二批的字段，没推来时为 false）。 */
     val canRewind: Boolean = false,
@@ -115,6 +118,32 @@ data class ConvState(
 ) {
     /** 等待指示旁的一句用界面语言说出来；没有时是空串。 */
     fun statusSaid(): String = coreSaid(statusCode, statusArgs, status)
+}
+
+/** 输入栏模型菜单里的一项（对应 `hub/mobile.Choice`）。 */
+@Immutable data class ComposerModelChoice(val value: String, val name: String)
+
+/**
+ * 输入栏模型菜单与当前展示状态（对应 `hub/mobile.ModelMenu`）：由中枢统一计算可用性、当前模型名与分层选项。 [available]
+ * 为假时不能打开模型菜单；[harness] 为真时菜单顶部带「默认」项。
+ */
+@Immutable
+data class ComposerModelMenu(
+    val available: Boolean = false,
+    val harness: Boolean = false,
+    val chosen: String = "",
+    val chosenName: String = "",
+    val inUse: String = "",
+    val inUseDefault: Boolean = false,
+    val orchestrators: List<ComposerModelChoice> = emptyList(),
+    val latest: List<ComposerModelChoice> = emptyList(),
+    val older: List<ComposerModelChoice> = emptyList(),
+) {
+    /** 菜单里是否有可选项（中枢不可用，或走中转且无模型时不能展开模型菜单）。 */
+    val canOpen: Boolean
+        get() =
+            available &&
+                (harness || orchestrators.isNotEmpty() || latest.isNotEmpty() || older.isNotEmpty())
 }
 
 /**

@@ -5,12 +5,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.ModelOption
-import com.dzshzx.zeta.core.isOrchestratorModel
+import com.dzshzx.zeta.core.hub.HubModelChoice
+import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.AgyModes
@@ -64,35 +63,47 @@ private fun followOptions(
             value?.takeIf { v -> known.none { it.first == v } }?.let { it to unknown(it) },
         )
 
+private data class GroupedModelChoices(
+    val orchestrators: List<Pair<String, String>>,
+    val latest: List<Pair<String, String>>,
+    val older: List<Pair<String, String>>,
+)
+
+private fun groupHubModelChoices(models: List<HubModelChoice>): GroupedModelChoices {
+    val top = models.filterNot { it.older }
+    val older = models.filter { it.older }.map { it.value to it.label }
+    val (orch, regular) = top.partition { it.orchestrator }
+    return if (orch.size >= 2) {
+        GroupedModelChoices(
+            orchestrators = orch.map { it.value to it.presetLabel },
+            latest = regular.map { it.value to it.label },
+            older = older,
+        )
+    } else {
+        GroupedModelChoices(
+            orchestrators = emptyList(),
+            latest = (orch + regular).map { it.value to it.label },
+            older = older,
+        )
+    }
+}
+
 /** 带「Orchestrator」与「更多模型」二级菜单的模型下拉，供设备页默认模型与任务/助理模型选择共用。 */
 @Composable
 internal fun ModelDropdownPreference(
     title: String,
-    models: List<ModelOption>,
+    choices: HubModelChoices,
     value: String?,
     followLabel: String,
     summary: String? = null,
     enabled: Boolean = true,
-    excludeDefault: Boolean = false,
     onChange: (String?) -> Unit,
 ) {
-    val menu =
-        remember(models, excludeDefault) {
-            val base = modelChoices(models)
-            val latest =
-                if (excludeDefault) base.latest.filter { it.first != Conversation.DEFAULT_MODEL }
-                else base.latest
-            base.copy(latest = latest)
-        }
-    val hasSubmenu =
-        remember(menu) {
-            menu.older.isNotEmpty() || menu.latest.count { isOrchestratorModel(it.first) } >= 2
-        }
-    if (!hasSubmenu) {
-        val ordered = remember(menu.latest) { orderSingleOrchestrator(menu.latest) }
+    val grouped = remember(choices.models) { groupHubModelChoices(choices.models) }
+    if (grouped.older.isEmpty() && grouped.orchestrators.isEmpty()) {
         FollowDropdownPreference(
             title = title,
-            choices = ordered,
+            choices = grouped.latest,
             value = value,
             unknown = ::readableModelId,
             followLabel = followLabel,
@@ -102,28 +113,33 @@ internal fun ModelDropdownPreference(
         )
         return
     }
-    val options =
-        remember(menu, value, followLabel) {
-            followOptions(
-                followLabel,
-                menu.latest,
-                value,
-                ::readableModelId,
-                menu.latest + menu.older,
-            )
+    val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
+    val latestWithUnknown =
+        remember(grouped.latest, known, value) {
+            val extra =
+                value
+                    ?.takeIf { v -> known.none { it.first == v } }
+                    ?.let { it to readableModelId(it) }
+            grouped.latest + listOfNotNull(extra)
         }
     val currentOnChange by rememberUpdatedState(onChange)
     val shownValue =
-        remember(options, menu.older, value) {
-            (options.firstOrNull { it.first == value }
-                    ?: menu.older.firstOrNull { it.first == value })
-                ?.second
+        remember(choices.models, value, followLabel) {
+            if (value == null) followLabel
+            else choices.models.firstOrNull { it.value == value }?.label ?: readableModelId(value)
         }
     DropdownValuePreference(
         title = title,
         entries =
-            remember(options, menu.older, value) {
-                choiceEntries(options, menu.older, value) { currentOnChange(it) }
+            remember(latestWithUnknown, grouped, value, followLabel) {
+                choiceEntries(
+                    latest = latestWithUnknown,
+                    older = grouped.older,
+                    selected = value,
+                    onPick = { currentOnChange(it) },
+                    lead = listOf(null to followLabel),
+                    orchestrators = grouped.orchestrators,
+                )
             },
         summary = summary,
         value = shownValue,
@@ -140,8 +156,8 @@ internal fun harnessBadge(harness: String): String? =
     if (Harnesses.normalize(harness) == Harnesses.CLAUDE) null else Harnesses.shortTitle(harness)
 
 /**
- * 「模型」：跟随对应工具的默认，或 [modelChoices] 里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
- * 报的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。
+ * 「模型」：跟随对应工具的默认，或中枢清单里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
+ * 的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。
  */
 @Composable
 internal fun ModelPreference(
@@ -153,16 +169,17 @@ internal fun ModelPreference(
 ) {
     val usable = hub.usable(backend)
     LaunchedEffect(hub, backend, harness, usable) {
-        if (usable) hub.ensureModelSource(backend, harness)
+        if (usable) hub.ensureModelChoices(backend, harness)
     }
+    val choices = hub.modelChoices(backend, harness)
     ModelDropdownPreference(
         title = Strings.settingsFollowModel(),
-        models = hub.modelOptions(backend, harness),
+        choices = choices,
         value = model,
         followLabel = harnessFollowLabel(harness),
-        enabled = !hub.modelSourceChanging(backend, harness),
+        enabled = !choices.isUnknown,
     ) { value ->
-        if (hub.modelSelectable(backend, value, harness)) onChange(value)
+        if (hub.modelChoiceSelectable(backend, value, harness)) onChange(value)
     }
 }
 
