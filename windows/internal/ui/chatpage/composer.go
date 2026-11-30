@@ -438,10 +438,14 @@ func (a *Page) modelChoices(m *widget.Menu, models []chat.ModelOption, chosen st
 	}
 }
 
-// modelLabel 是模型按钮上的字：选了的写它的名字；没选时是「默认」，Claude Code 报了实际用的模型时写在括号里。
+// modelLabel 是模型按钮上的字：选了的写它的名字；没选时是「默认」，Claude Code 报了实际用的模型时写在括号里；
+// 实际用的不是「默认」现在指向的那个（照会话记录接着别的模型）时只写它的名字。
 func modelLabel(s chat.State, groups ...[]chat.ModelOption) string {
 	if s.Model != nil && *s.Model != "" && *s.Model != chat.DefaultModel {
 		return chat.ModelName(*s.Model, groups...)
+	}
+	if s.ReportedModel != "" && !chat.IsDefaultTarget(s.ReportedModel, groups...) {
+		return chat.ModelName(s.ReportedModel, groups...)
 	}
 	if s.ReportedModel != "" {
 		return locales.ComposerModelDefault(chat.ModelName(s.ReportedModel, groups...))

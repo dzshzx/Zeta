@@ -74,6 +74,7 @@ struct ModelMenu: Decodable, Sendable {
     let chosen: String
     let chosenName: String
     let inUse: String
+    let inUseDefault: Bool
     let orchestrators: [Choice]?
     let latest: [Choice]
     let older: [Choice]
@@ -84,6 +85,7 @@ struct ModelMenu: Decodable, Sendable {
         case available, harness, chosen, orchestrators, latest, older
         case chosenName = "chosen_name"
         case inUse = "in_use"
+        case inUseDefault = "in_use_default"
     }
 }
 

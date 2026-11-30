@@ -66,3 +66,32 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 		t.Fatalf("expected empty non-nil effortLevels for haiku: %#v", choices[1].EffortLevels)
 	}
 }
+
+// 没选模型的两个对话：一个用的就是「默认」现在指向的，一个照会话记录接着别的模型，后者不能也写成默认。
+func TestBuildModelMenuInUseIsDefault(t *testing.T) {
+	models := []ModelOption{
+		{Value: DefaultModel, DisplayName: "Default (recommended)", ResolvedModel: "claude-opus-5-5"},
+		{Value: "claude-opus-5-5", DisplayName: "Opus 5.5"},
+		{Value: "claude-fable-5-2", DisplayName: "Fable 5.2"},
+	}
+	for _, tc := range []struct {
+		name     string
+		reported string
+		models   []ModelOption
+		want     bool
+	}{
+		{"用的是默认指向的", "claude-opus-5-5", models, true},
+		{"接着别的模型", "claude-fable-5-2", models, false},
+		{"清单没报默认指向谁", "claude-fable-5-2", []ModelOption{{Value: DefaultModel, DisplayName: "Default"}}, true},
+	} {
+		spec := BuildModelMenu(ModelMenuInput{
+			State:         State{ReportedModel: tc.reported, Process: true},
+			HarnessModels: tc.models,
+			Tool:          sessionproto.HarnessClaude,
+			Ready:         true,
+		})
+		if spec.InUseIsDefault != tc.want || spec.InUse == "" {
+			t.Errorf("%s：InUse=%q InUseIsDefault=%v，要 %v", tc.name, spec.InUse, spec.InUseIsDefault, tc.want)
+		}
+	}
+}
