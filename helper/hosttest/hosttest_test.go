@@ -376,6 +376,21 @@ func runHost(t *testing.T, home string, command []string, env map[string]string)
 		b, rerr := io.ReadAll(stdout)
 		outCh <- readRes{b, rerr}
 	}()
+	// 先读到标准输出关闭，再 Wait：Wait 会关掉管道的读端，抢在读完之前调会把输出截断（os/exec 的 StdoutPipe 文档）。
+	var out []byte
+	select {
+	case res := <-outCh:
+		if res.err != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+			t.Fatalf("读标准输出失败：%v：%v", command, res.err)
+		}
+		out = res.data
+	case <-time.After(60 * time.Second):
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+		t.Fatalf("命令超时或标准输出一直没关：%v", command)
+	}
 	waitCh := make(chan error, 1)
 	go func() {
 		waitCh <- cmd.Wait()
@@ -386,13 +401,7 @@ func runHost(t *testing.T, home string, command []string, env map[string]string)
 		_ = cmd.Process.Kill()
 		t.Fatalf("命令超时：%v", command)
 	}
-	select {
-	case res := <-outCh:
-		return string(res.data)
-	case <-time.After(60 * time.Second):
-		t.Fatalf("等待标准输出关闭超时：%v", command)
-		return ""
-	}
+	return string(out)
 }
 
 func writeFile(t *testing.T, path, content string, mode os.FileMode) {
