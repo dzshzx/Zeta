@@ -53,10 +53,12 @@ import kotlinx.serialization.json.put
  * - 第一次调用时拉起子进程：在 [helloTimeoutMs] 内等待首行 `hello`（记录 PID），随后发送最新 [initConfig] 完成 `init`。
  * - 反向回调接通 `public_key`、`sign`、`resolve`、`list_keys`、`imported_key`（绝不把私钥或口令写进日志）。
  * - 收到 `changed` 推送后在独立单线程自动拉取 `state.delta`（落后或 `full == true` 切全量），跟踪最新 [stateSeq]。
- * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、 标准错误末尾）：正常运行满
- *   [stableUptimeMs] 后退出的，记录落盘后结束应用进程（[exitApp]），由系统把应用重新拉起； 启动即失败的（起不来、握手或 `init` 不成、起来不到
- *   [stableUptimeMs] 就退出）不结束应用，连续失败次数记进退出记录并交给
- *   [ChildObserver.onStartFailed]（界面报错）。就绪之前失败的，下一次调用再试；就绪过又很快退出的，之后的调用都以它的原因失败。
+ * - 一个应用进程里至多有一个就绪过的子进程，不自动重启。意外退出时先让在途请求失败，再记一条退出记录（[HubExitLog]：退出码或信号、已运行多久、标准错误末尾）。
+ * - 就绪过的子进程意外退出：记录落盘后结束应用进程（[exitApp]），由系统把应用重新拉起。起来不到 [stableUptimeMs] 就退出的另记一次连续启动失败；连续启动失败达到
+ *   [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），交给
+ *   [ChildObserver.onStartFailed]（界面报错），这个应用进程里之后的调用都以带原因的报错失败。
+ * - 就绪之前就失败的（起不来、握手或 `init` 不成）：不结束应用，记一次连续启动失败并交给 [ChildObserver.onStartFailed]，下一次调用再试。
+ * - 连续启动失败次数存在退出记录里，子进程稳定运行满 [stableUptimeMs] 后归零。
  * - 子进程由应用进程直接 `ProcessBuilder` 起，与应用同一个 uid，退出码经 `Process.exitValue()` 拿得到。
  */
 class ZetaHubClient(
@@ -443,7 +445,6 @@ class ZetaHubClient(
                     reason = why,
                     stderr = "",
                 ),
-                terminal = false,
             )
             throw HubException(why, err)
         }
@@ -488,40 +489,51 @@ class ZetaHubClient(
     }
 
     /**
-     * 子进程意外结束（[shutdown] 关掉的不算）。正常运行满 [stableUptimeMs] 后退出的：退出记录落盘后结束应用进程（[exitApp]），
-     * 由系统按无障碍服务与数字助理把应用重新拉起；起来不到这么久就退出的按启动失败记，这个应用进程里不再起新的子进程。
+     * 子进程意外结束（[shutdown] 关掉的不算）。就绪之前就结束的按启动失败记（[startFailed]）。就绪过的：退出记录落盘后结束应用进程
+     * （[exitApp]），由系统按无障碍服务与数字助理把应用重新拉起；起来不到 [stableUptimeMs] 就退出的另记一次启动失败，连续启动失败 达到
+     * [MAX_START_FAILURES] 次时不再结束应用（防止拉起、再崩、再拉起的循环），留在界面上报错，这个应用进程里不再起子进程。
      */
     private fun onChildLost(lostChild: Child, exit: HubExit) {
         synchronized(stateLock) { if (child === lostChild) child = null }
         if (closed.get()) return
-        if (exit.started && exit.uptimeMs >= stableUptimeMs) {
-            endWithHub(exit)
+        if (!exit.started) return startFailed(exit)
+        if (exit.uptimeMs >= stableUptimeMs) return endWithHub(exit, exitLog.record(exit), 0)
+        val failures = exitLog.failed(exit)
+        if (failures < MAX_START_FAILURES) {
+            endWithHub(exit, exitLog.snapshot().exits, failures)
         } else {
-            startFailed(exit, terminal = exit.started)
+            reportFailed(exit, failures, terminal = true)
         }
     }
 
-    private fun endWithHub(exit: HubExit) {
-        val total = exitLog.record(exit)
+    /** [failures] 是这次算进的连续启动失败次数，没算（正常运行过）时为 0。 */
+    private fun endWithHub(exit: HubExit, total: Int, failures: Int) {
         DiagLog.log(
             levelOf(exit),
             DiagTopic.App,
-            HubExits.logMessage(exit, total) + "\nZeta 跟着退出，由系统重新拉起",
+            HubExits.logMessage(exit, total) +
+                (if (failures > 0) "\n连续启动失败 $failures 次" else "") +
+                "\nZeta 跟着退出，由系统重新拉起",
         )
         DiagLog.flush(EXIT_FLUSH_MS)
         exitApp(exit)
     }
 
-    /** 记一次启动失败（连续次数存进退出记录）并告诉观察者；[terminal] 为真时这个应用进程里不再起子进程，之后的调用都以这个原因失败。 */
-    private fun startFailed(exit: HubExit, terminal: Boolean) {
-        val failures = exitLog.failed(exit)
+    /** 就绪之前就失败（起不来、握手或 `init` 不成）：记一次启动失败，下一次调用再试。 */
+    private fun startFailed(exit: HubExit) =
+        reportFailed(exit, exitLog.failed(exit), terminal = false)
+
+    /** 告诉观察者这次启动失败（[failures] 是记完后的连续次数）；[terminal] 为真时这个应用进程里不再起子进程，之后的调用都以这个原因失败。 */
+    private fun reportFailed(exit: HubExit, failures: Int, terminal: Boolean) {
         val total = exitLog.snapshot().exits
         DiagLog.log(
             levelOf(exit),
             DiagTopic.App,
             HubExits.logMessage(exit, total) + "\n连续启动失败 $failures 次",
         )
-        if (terminal) failure = exit.reason.ifEmpty { HubExits.cause(exit) }
+        if (terminal) {
+            failure = Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) })
+        }
         observers.forEach { runCatching { it.onStartFailed(exit, failures) } }
     }
 
@@ -896,7 +908,7 @@ class ZetaHubClient(
             stopProcess()
             val exit = collectExit(started = false, killedByZeta = alive)
             failAllPending(exit.reason.ifEmpty { "zeta-hub exited" })
-            if (!closed.get()) startFailed(exit, terminal = false)
+            if (!closed.get()) startFailed(exit)
             return exit
         }
 
@@ -1007,8 +1019,11 @@ class ZetaHubClient(
         private const val SHUTDOWN_WAIT_MS = 2_000L
         private const val DESTROY_WAIT_MS = 1_500L
 
-        /** 起来不到这么久就退出的按启动失败记，不结束应用（见类注释）。 */
+        /** 起来不到这么久就退出的记一次连续启动失败；运行满这么久归零（见类注释）。 */
         const val STABLE_UPTIME_MS = 30_000L
+
+        /** 连续启动失败到这么多次时，就绪过的子进程很快退出也不再结束应用，留在界面上报错（防止拉起、再崩、再拉起的循环）。 */
+        const val MAX_START_FAILURES = 3
 
         /** 结束应用进程前等运行日志写完多久。 */
         private const val EXIT_FLUSH_MS = 2_000L

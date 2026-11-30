@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitKind
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.diag.HubExitState
+import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.removeTestDir
@@ -17,7 +18,6 @@ import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
 import java.nio.file.Files
-import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -348,10 +348,36 @@ class ZetaHubClientTest {
         assertNull("只结束应用一次", ended.poll(200, TimeUnit.MILLISECONDS))
     }
 
-    /** 起来不到门槛就退出：不结束应用，记一次启动失败交给观察者，之后的调用都以它的原因失败、不再起子进程。 */
+    /** 起来不到门槛就退出（偶然一次）：记一次连续启动失败，照样结束应用进程，不留在没有中枢的状态。 */
     @Test
-    fun quickExitCountsAFailedStartAndStopsStarting() {
+    fun quickExitCountsAFailedStartAndStillEndsTheApp() {
         val exits = HubExitLog()
+        val failed = LinkedBlockingQueue<Int>()
+        val client = newClient(exitLog = exits)
+        client.addObserver(
+            object : ZetaHubClient.ChildObserver {
+                override fun onStartFailed(exit: HubExit, failures: Int) {
+                    failed.add(failures)
+                }
+            },
+        )
+        val pid = client.start()
+        assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
+        val exit = checkNotNull(appExits.poll(15, TimeUnit.SECONDS)) { "应结束应用进程" }
+        assertEquals(pid, exit.pid)
+        assertTrue(exit.started)
+        val state = exits.snapshot()
+        assertEquals(1, state.exits)
+        assertEquals(1, state.failures)
+        assertTrue("结束应用时不报启动失败", failed.isEmpty())
+    }
+
+    /** 连续第 [ZetaHubClient.MAX_START_FAILURES] 次很快退出：不再结束应用，报启动失败，之后的调用以带原因的报错失败、不再起子进程。 */
+    @Test
+    fun quickExitAtTheFailureLimitStaysAndStopsStarting() {
+        val exits = HubExitLog()
+        val earlier = HubExit(1L, 1L, 100L, 137, false, true, "", "")
+        repeat(ZetaHubClient.MAX_START_FAILURES - 1) { exits.failed(earlier) }
         val failed = LinkedBlockingQueue<Pair<HubExit, Int>>()
         val client = newClient(exitLog = exits)
         client.addObserver(
@@ -365,16 +391,16 @@ class ZetaHubClientTest {
         assertEquals(0, ProcessBuilder("kill", "-9", pid.toString()).start().waitFor())
         val (exit, failures) = checkNotNull(failed.poll(15, TimeUnit.SECONDS)) { "应报启动失败" }
         assertEquals(pid, exit.pid)
-        assertTrue(exit.started)
-        assertEquals(1, failures)
-        assertTrue("不应结束应用进程", appExits.isEmpty())
+        assertEquals(ZetaHubClient.MAX_START_FAILURES, failures)
+        assertTrue("到上限后不应结束应用进程", appExits.isEmpty())
         val err = runCatching { client.call("state") }.exceptionOrNull()
         assertTrue(err is HubException)
+        assertEquals(
+            Strings.hubStartFailed(failures, exit.reason.ifEmpty { HubExits.cause(exit) }),
+            err!!.message,
+        )
         assertFalse(client.isRunning)
-        val state = exits.snapshot()
-        assertEquals(1, state.starts)
-        assertEquals(1, state.exits)
-        assertEquals(1, state.failures)
+        assertEquals(1, exits.snapshot().starts)
     }
 
     /** 起不来（可执行文件不在）：记一次启动失败；下一次调用再试，起来并稳定运行后连续失败次数归零。 */
@@ -529,22 +555,11 @@ class ZetaHubClientTest {
                 )
                 setExecutable(true)
             }
-        val exited = CountDownLatch(1)
-        val lost = AtomicReference<HubExit?>(null)
         val exitFile = File(tempDir, "diag/hub-exits.json")
         val client = newClient(exitLog = HubExitLog(exitFile)) { script }
-        client.addObserver(
-            object : ZetaHubClient.ChildObserver {
-                override fun onStartFailed(exit: HubExit, failures: Int) {
-                    lost.set(exit)
-                    exited.countDown()
-                }
-            },
-        )
         val pid = client.start()
         client.dropAll() // 假子进程读到这一行就崩溃
-        assertTrue("起来很快就崩溃，应报启动失败", exited.await(10, TimeUnit.SECONDS))
-        val exit = checkNotNull(lost.get())
+        val exit = checkNotNull(appExits.poll(10, TimeUnit.SECONDS)) { "崩溃后应结束应用进程" }
         assertEquals(pid, exit.pid)
         assertEquals(2, exit.exitCode)
         assertEquals(HubExitKind.GoPanic, exit.kind)
