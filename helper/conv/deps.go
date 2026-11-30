@@ -88,6 +88,8 @@ type Deps struct {
 	Swarm func(session string) *agystore.SwarmSnapshot
 	// SwarmPoll 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔；<=0 时使用默认值，测试里可调短
 	SwarmPoll time.Duration
+	// SwarmWatchPoll 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 SwarmPoll 或默认值
+	SwarmWatchPoll time.Duration
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。

@@ -34,6 +34,7 @@ type Conversation struct {
 	send Send
 	in   chan func()
 	quit chan struct{}
+	done chan struct{}
 	once sync.Once
 	bg   sync.WaitGroup
 
@@ -65,6 +66,7 @@ type Conversation struct {
 	watchingSwarm      bool                 // 正在低频轮询落盘 swarm 状态
 	swarmStop          chan struct{}        // 停止当前 swarm 轮询 goroutine
 	swarmToolIDs       map[string]bool      // 本对话正在执行的 swarm 工具调用 id（收到结果时立刻刷新落盘）
+	swarmWatch         swarmWatchState      // 看板实时订阅（conv.swarm，见 swarm.go）
 	queued             []*outgoing
 	steering           bool
 	recalled           *outgoing
@@ -158,7 +160,7 @@ type Spec struct {
 func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 	harness := sessionproto.NormalizeHarness(spec.Harness)
 	c := &Conversation{
-		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}),
+		ID: id, deps: deps, send: send, in: make(chan func(), 256), quit: make(chan struct{}), done: make(chan struct{}),
 		cwd: spec.Cwd, title: spec.Title, harness: harness, session: spec.Session, file: spec.File, openedSession: spec.Session,
 		r: transcript.New(""), recalling: map[string]bool{}, shellCommands: map[string]bool{}, contextNotes: map[string]bool{},
 		swarmToolIDs: map[string]bool{}, options: map[int]Options{}, holders: map[int]string{},
@@ -182,11 +184,14 @@ func New(id string, spec Spec, deps Deps, send Send) *Conversation {
 }
 
 func (c *Conversation) loop() {
+	defer close(c.done)
 	for {
 		select {
 		case f := <-c.in:
 			f()
 		case <-c.quit:
+			c.stopSwarmWatch()
+			c.stopSwarmWatchTimer()
 			return
 		}
 	}
@@ -220,9 +225,10 @@ func (c *Conversation) Call(f func() (any, error)) (any, error) {
 	}
 }
 
-// close 停掉对话的 goroutine（进程该断开的由调用方先做）。
+// close 停掉对话的 goroutine 并等它退出（进程该断开的由调用方先做）。
 func (c *Conversation) close() {
 	c.once.Do(func() { close(c.quit) })
+	<-c.done
 }
 
 // changed 记下有变化，稍后合成一次推出去。

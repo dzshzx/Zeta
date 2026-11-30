@@ -46,6 +46,10 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 		if f, ok := subagentFromID(agyDir, hint, callArgs, rows, tree); ok {
 			return f, true
 		}
+		// 按成员会话号直查时（toolUse == hint）找不到就报缺失，不退回父会话最近一次 invoke_subagent。
+		if toolUse == hint {
+			return SubagentFound{}, false
+		}
 	}
 	for _, parent := range tree.order {
 		for _, c := range tree.calls[parent] {

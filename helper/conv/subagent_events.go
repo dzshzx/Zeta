@@ -107,9 +107,13 @@ func (a *agentCall) normalize() {
 }
 
 // fillSubagentStatus 填上 status 的 meta：记录旁的 meta 读到了就用它，其中空着的说明、类型、模型、思考强度用发起它的
-// Agent 调用的参数补上；还没读到时先整份用调用的参数填，交给它的任务也一样，查看页一打开就有概要。
+// Agent 调用的参数（或 swarm 名册）补上；还没读到时先整份用调用参数或名册填，查看页一打开就有概要。
 // 记录里有了回答时，模型和思考强度换成回答实际用的。
 func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus) {
+	if l.swarmMember {
+		c.fillSwarmSubagentStatus(l, status)
+		return
+	}
 	call := c.agentCallOf(l)
 	if l.t.meta != nil {
 		meta := *l.t.meta
@@ -133,6 +137,35 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 	if status.Prompt == "" {
 		status.Prompt = call.Prompt
 	}
+}
+
+func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
+	sm := l.swarmMeta
+	if l.t.meta != nil {
+		meta := *l.t.meta
+		if sm != nil {
+			meta.AgentID = cmp.Or(meta.AgentID, sm.AgentID)
+			meta.Description = cmp.Or(sm.Description, meta.Description)
+			meta.AgentType = cmp.Or(sm.AgentType, meta.AgentType)
+			meta.Model = cmp.Or(meta.Model, sm.Model)
+			if sm.Stopped && !meta.Finished {
+				meta.Stopped = true
+			}
+		}
+		if l.t.model != "" {
+			meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
+		}
+		status.Meta = &meta
+		return
+	}
+	if sm == nil {
+		return
+	}
+	meta := *sm
+	if l.t.model != "" {
+		meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
+	}
+	status.Meta = &meta
 }
 
 // agentCallOf 是列表里发起子代理 l 的那次调用的参数（参数收齐以后就不变，找到一次就记下）；
