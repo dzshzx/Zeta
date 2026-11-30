@@ -279,7 +279,7 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
         mapOf(
             "github.com/dzshzx/Zeta/hub/appversion.versionName" to versionLabel,
             "github.com/dzshzx/Zeta/hub/appversion.versionCode" to commitCount.toString(),
-        )
+        ),
     )
     segmentAlign.set(65536)
 }
