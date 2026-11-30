@@ -97,6 +97,15 @@ func (c *Conversation) SetMode(ctx context.Context, value *string) error {
 	return c.do(func(v coreapi.Conv) error { return v.SetMode(ctx, value) })
 }
 
+// SetAllowAll 开关 Antigravity 对话的「本对话全部放行」：只管这个对话，不改设置；锁定时（State.AllowAll.Locked）关不掉。
+// 同 SetMode 记进 Choices。
+func (c *Conversation) SetAllowAll(ctx context.Context, on bool) error {
+	c.mu.Lock()
+	c.spec.Choices.AllowAll = &on
+	c.mu.Unlock()
+	return c.do(func(v coreapi.Conv) error { return v.SetAllowAll(ctx, on) })
+}
+
 // SetHarness 切换尚未开始的新对话所用的 CLI 工具（"claude" 或 "agy"），并记录进 Choices.Harness。
 func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	h := sessionproto.NormalizeHarness(value)
@@ -109,6 +118,7 @@ func (c *Conversation) SetHarness(ctx context.Context, value string) error {
 	c.spec.Choices.Model = nil
 	c.spec.Choices.Effort = nil
 	c.spec.Choices.Mode = nil
+	c.spec.Choices.AllowAll = nil
 	if c.state.Session == "" {
 		c.state.Harness = h
 	}

@@ -149,8 +149,17 @@ func TestKeepHostModeIsListedByHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	item := e.hostItem(dir, scan)
-	if item.UserMode != "plan" || item.Mode != "acceptEdits" {
-		t.Fatalf("user_mode %v，mode %v", item.UserMode, item.Mode)
+	if item.UserMode != "plan" || item.Mode != "acceptEdits" || item.AllowAll {
+		t.Fatalf("user_mode %v，mode %v，allow_all %v", item.UserMode, item.Mode, item.AllowAll)
+	}
+	// Antigravity 对话的本对话全部放行同样记在托管目录里
+	for _, on := range []bool{true, false} {
+		if err := e.keepHostAllowAll("k1", on); err != nil {
+			t.Fatal(err)
+		}
+		if item := e.hostItem(dir, scan); item.AllowAll != on {
+			t.Fatalf("allow_all 记的是 %v，列出来是 %v", on, item.AllowAll)
+		}
 	}
 	if err := e.keepHostMode("gone", "plan"); !errors.Is(err, fs.ErrNotExist) || lexists(filepath.Join(e.hosts, "gone")) {
 		t.Fatalf("目录没了时：%v", err)

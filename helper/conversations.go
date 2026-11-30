@@ -40,6 +40,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	}
 	claudeDefault := (&defaultModeCache{path: e.claude + "/settings.json"}).get
 	agyDefault := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyDefaultModeFromSettings}).get
+	agyToolPermission := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyToolPermissionFromSettings}).get
 	claudeQuota := newQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessClaude) })
 	agyQuota := newAgyQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessAgy) })
 	h.m = conv.NewManager(conv.Deps{
@@ -62,12 +63,13 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 			}
 			return claudeDefault()
 		},
-		Windows:       windows,
-		SessionTitles: func(cwd string) []string { return sessionTitles(e, cwd) },
-		Occupant:      e.occupancy,
-		Handoff:       e.handOff,
-		EndHosted:     func(session string) bool { return stopOwnHosts(e, session) > 0 },
-		Quota:         claudeQuota,
+		AllowAllLocked: func() bool { return agyToolPermission() == claudecfg.AgyToolAlwaysProceed },
+		Windows:        windows,
+		SessionTitles:  func(cwd string) []string { return sessionTitles(e, cwd) },
+		Occupant:       e.occupancy,
+		Handoff:        e.handOff,
+		EndHosted:      func(session string) bool { return stopOwnHosts(e, session) > 0 },
+		Quota:          claudeQuota,
 		QuotaFor: func(harness string) conv.Quota {
 			if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
 				return agyQuota
@@ -86,6 +88,13 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 			err := e.keepHostMode(key, mode)
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				log.Print("记下用户的权限模式：", err)
+			}
+			return err
+		},
+		KeepAllowAll: func(key string, on bool) error {
+			err := e.keepHostAllowAll(key, on)
+			if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				log.Print("记下本对话全部放行：", err)
 			}
 			return err
 		},

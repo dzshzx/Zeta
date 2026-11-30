@@ -28,10 +28,13 @@ func (cl *Client) ModelCatalog(ctx context.Context) (ModelCatalog, error) {
 // Defaults 是一台主机上新对话的默认值，生效中转的模型优先于 ~/.claude/settings.json 的模型。
 type Defaults struct {
 	Model          string        `json:"model"`          // 空是 Claude Code 内置的默认模型
-	PermissionMode string        `json:"permissionMode"` // 空是逐项确认
+	PermissionMode string        `json:"permissionMode"` // 空是逐项确认；Antigravity 是 default、acceptEdits、plan、auto 之一
 	Efforts        []ModelEffort `json:"efforts"`        // 按模型存的思考强度
 	Effort         string        `json:"effort"`         // 没单独设的模型用的那一档
 	CompactWindow  int64         `json:"compactWindow"`  // 上下文窗口（token 数），0 是按模型的
+	// ToolPermission 只有 Antigravity 有：默认工具放行（request-review、proceed-in-sandbox、always-proceed、strict），
+	// Claude Code 为空。是 always-proceed 时各对话的「本对话全部放行」开着且关不掉
+	ToolPermission string `json:"toolPermission,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -66,6 +69,11 @@ func (cl *Client) SetDefaultModel(ctx context.Context, model string) (Defaults, 
 // SetDefaultPermissionMode 设默认权限模式（config.defaults.setPermissionMode）。
 func (cl *Client) SetDefaultPermissionMode(ctx context.Context, mode string) (Defaults, error) {
 	return get[Defaults](ctx, cl.c, "config.defaults.setPermissionMode", params{"value": mode})
+}
+
+// SetDefaultToolPermission 设 Antigravity 的默认工具放行（config.defaults.setToolPermission）；Claude Code 答出错。
+func (cl *Client) SetDefaultToolPermission(ctx context.Context, value string) (Defaults, error) {
+	return get[Defaults](ctx, cl.c, "config.defaults.setToolPermission", params{"value": value})
 }
 
 // SetDefaultEffort 设默认思考强度：model 是完整模型 ID，空是没单独设的模型共用的那一档；level 空是删掉（config.defaults.setEffort）。

@@ -21,6 +21,7 @@ type event struct {
 	SessionID      string            `json:"session_id"`
 	Model          string            `json:"model"`
 	PermissionMode string            `json:"permissionMode"`
+	AllowAllLocked *bool             `json:"allowAllLocked"` // 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
 	Capabilities   []string          `json:"capabilities"`
 	Status         *string           `json:"status"`
 	Title          string            `json:"title"`
@@ -158,8 +159,9 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		}
 	case "status":
 		if e.PermissionMode != "" {
-			c.modes.reported(e.PermissionMode)
+			c.modes.reported(c.agyReportedMode(e.PermissionMode))
 		}
+		c.observeAllowAllLocked(e.AllowAllLocked)
 		if e.Status != nil && *e.Status == "compacting" {
 			c.status = locales.M("statusCompacting")
 			c.lastActivity = c.deps.now()
@@ -197,8 +199,9 @@ func (c *Conversation) handleInit(e event) {
 	}
 	// 起进程时没指定模式才要 init 报的；之后的变化看 status
 	if e.PermissionMode != "" {
-		c.modes.reportedAtStart(e.PermissionMode)
+		c.modes.reportedAtStart(c.agyReportedMode(e.PermissionMode))
 	}
+	c.observeAllowAllLocked(e.AllowAllLocked)
 	c.sendNow = slices.Contains(e.Capabilities, "interrupt_send_now_v1")
 	// 每一轮开头都有 init。闲着时来的是 Claude Code 自己起的一轮：后台任务跑完（或后台子代理交回结果）后
 	// 它会接着处理，这一轮没有 Zeta 发的消息，也没有 command_lifecycle，同样以 result 结束。

@@ -47,7 +47,9 @@
 #              接着的一方报 zeta_exit 时带上最后一段，进程没起来时打出来。
 #   user_mode  用户在这个对话里的权限模式（进程现在的模式可能是定时任务等后台运行的），Go 核心（helper/conv 的 keepUserMode）
 #              变了就写，目录已经没了时不写；核心重启后接回进程时读它、照它恢复。本脚本不读不写。
-#   client     最近一次在这个对话里发消息（或要起进程）的客户端是哪台设备：一行 JSON（helper/conv 的 Device，{"name":…} 或
+#   allow_all  Antigravity 对话的本对话全部放行开没开（true 或 false，没有是关着），Go 核心（helper/conv 的 keepAllowAll）
+#              变了就写，规矩同 user_mode。本脚本不读不写。
+#   client    最近一次在这个对话里发消息（或要起进程）的客户端是哪台设备：一行 JSON（helper/conv 的 Device，{"name":…} 或
 #              {"local":true}，核心按客户端的 core.client 定），Go 核心（helper/conv 的 keepDevice）变了就写，目录已经没了时不写；
 #              另一个包的 zeta-helper 查别处占用时读（occupantwhere.go 的 deviceOf），「别处运行」卡片说「在哪台设备的 Zeta 里」。本脚本不读不写。
 #

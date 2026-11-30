@@ -31,6 +31,7 @@ var configMethods = map[string]func(context.Context, *claudecfg.Store, json.RawM
 	"config.defaults.read":              noParams(readDefaults),
 	"config.defaults.setModel":          withParams(setDefaultModel),
 	"config.defaults.setPermissionMode": withParams(setDefaultPermissionMode),
+	"config.defaults.setToolPermission": withParams(setDefaultToolPermission),
 	"config.defaults.setEffort":         withParams(setDefaultEffort),
 	"config.defaults.setCompactWindow":  withParams(setCompactWindow),
 
@@ -339,6 +340,10 @@ func setDefaultPermissionMode(ctx context.Context, s *claudecfg.Store, p valuePa
 		return nil, errConfigParams
 	}
 	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultPermissionMode(p.Value) })
+}
+
+func setDefaultToolPermission(ctx context.Context, s *claudecfg.Store, p valueParams) (any, error) {
+	return withEffectiveModel(ctx, s, func() (claudecfg.Defaults, error) { return s.SetDefaultToolPermission(p.Value) })
 }
 
 func setDefaultEffort(ctx context.Context, s *claudecfg.Store, p struct {

@@ -74,7 +74,8 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `chat.mcp_status` | | 聊天页对话的进程连着的 MCP 服务器 `{servers: [{name, status, action, can_logout, builtin, summary}]}`（核心的 `conv.mcp_status`，每行给什么操作、能不能退出登录、是不是 Zeta 自己挂的、小字都由核心定好；还没起进程时核心起一个）；阻塞，最多 `chat.MCPTimeout` |
 | `chat.mcp_toggle`、`chat.mcp_reconnect`、`chat.mcp_logout` | `name`（`toggle` 另有 `enabled`） | 只对这个对话开关、重连、退出登录，答之后的整份状态（同 `chat.mcp_status`）；阻塞，同上 |
 | `chat.mcp_login`、`chat.mcp_login_callback` | `name`（`callback` 另有 `callback_url`） | 开始登录：`{auth_url, callback_expected, servers?}`，`auth_url` 空时已连好、`servers` 是新状态；交回浏览器最后的网址，答整份状态。出错的文字核心已按语言写好，照原样显示；阻塞，同上 |
-| `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式 |
+| `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式（取 `chat.composer.modes` 里的一项：Claude Code 五种，Antigravity 四种） |
+| `composer.set_allow_all` | `allow_all` | Antigravity 对话的「本对话全部放行」开或关，只管这个对话、不改设置；`chat.composer.allow_all`（`{on, locked}`，Claude 对话没有）是现在的样子，`locked` 时关不掉，界面不另做判断 |
 | `composer.steer`、`composer.cancel`、`composer.compact` | 无；`uuid`、`recall` | 立即插话；撤回一条排队的（`recall` 时放回输入框）；压缩上下文 |
 | `composer.quota` | `force` | 让对话所在设备的订阅额度刷新（不够新才问，`force` 时一定问） |
 | `composer.flush` | | 马上把草稿写盘（退到后台时）；阻塞 |

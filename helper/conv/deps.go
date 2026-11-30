@@ -30,6 +30,9 @@ type Deps struct {
 	DefaultMode func() string
 	// DefaultModeFor 按引擎读取默认权限模式；不设时回落到 DefaultMode
 	DefaultModeFor func(harness string) string
+	// AllowAllLocked：Antigravity 设置里的 toolPermission 已是 always-proceed，各对话的「本对话全部放行」开着且关不掉；
+	// 进程还没报时用它。可以是 nil，那时当没锁定
+	AllowAllLocked func() bool
 	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil
 	Windows *usage.Windows
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
@@ -60,6 +63,9 @@ type Deps struct {
 	// KeepMode 把用户在这个对话里的权限模式记到托管进程 key 上（托管目录的 user_mode），核心重启后接回时恢复；
 	// 没写成（比如托管脚本还没建好目录）时出错，下次推送时再写。可以是 nil
 	KeepMode func(key, mode string) error
+	// KeepAllowAll 把 Antigravity 对话的「本对话全部放行」记到托管进程 key 上（托管目录的 allow_all），核心重启后接回时恢复；
+	// 没写成时出错，下次推送时再写。可以是 nil
+	KeepAllowAll func(key string, on bool) error
 	// ClientDevice 是客户端 client 是哪台设备（按它的 core.client 定），没报过时是零值；可以是 nil
 	ClientDevice func(client int) Device
 	// ClientLang 是客户端 client 界面的语言（core.client 报的 lang，没报过时为空）：会存下来的字（分支标题、新对话的临时标题）

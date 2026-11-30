@@ -24,7 +24,7 @@ func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
 		t.Fatalf("unexpected agy defaults: %+v", d)
 	}
 
-	// 显式设置 default 写 agentMode=""，不破坏已有非 always-proceed 的 toolPermission
+	// 显式设置 default 写 agentMode=""，toolPermission 不动
 	write(t, settingsFile, `{"toolPermission":"proceed-in-sandbox"}`)
 	if d, err = s.SetDefaultPermissionMode("default"); err != nil || d.PermissionMode != "default" {
 		t.Fatalf("set default mode: %+v %v", d, err)
@@ -233,14 +233,76 @@ func TestAgyDefaultModeFromSettings(t *testing.T) {
 	for _, c := range []struct{ name, settings, want string }{
 		{"没写 agentMode 时是 agy 的默认 auto", `{"model":"x"}`, "auto"},
 		{"没写 agentMode、toolPermission 是默认值", `{"toolPermission":"request-review"}`, "auto"},
-		{"没写 agentMode、always-proceed", `{"toolPermission":"always-proceed"}`, "bypassPermissions"},
+		{"模式不看 toolPermission", `{"toolPermission":"always-proceed"}`, "auto"},
+		{"auto 加 always-proceed 仍是 auto", `{"agentMode":"auto","toolPermission":"always-proceed"}`, "auto"},
 		{"空串是逐项确认", `{"agentMode":""}`, "default"},
 		{"auto", `{"agentMode":"auto"}`, "auto"},
+		{"plan", `{"agentMode":"plan"}`, "plan"},
 		{"accept-edits", `{"agentMode":"accept-edits"}`, "acceptEdits"},
+		{"不认识的", `{"agentMode":"yolo"}`, ""},
 		{"文件不是 JSON", `not json`, ""},
 	} {
 		if got := AgyDefaultModeFromSettings([]byte(c.settings)); got != c.want {
 			t.Errorf("%s：得到 %q，应为 %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestAgyToolPermissionFromSettings(t *testing.T) {
+	for _, c := range []struct{ name, settings, want string }{
+		{"没写时是 agy 的默认 request-review", `{"agentMode":"auto"}`, "request-review"},
+		{"always-proceed", `{"toolPermission":"always-proceed"}`, "always-proceed"},
+		{"strict", `{"toolPermission":" strict "}`, "strict"},
+		{"文件不是 JSON", `not json`, ""},
+	} {
+		if got := AgyToolPermissionFromSettings([]byte(c.settings)); got != c.want {
+			t.Errorf("%s：得到 %q，应为 %q", c.name, got, c.want)
+		}
+	}
+}
+
+// 默认模式只写 agentMode、默认工具放行只写 toolPermission，互不影响，别的键原样留着。
+func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
+	home := t.TempDir()
+	s := New(home).ForHarness("agy")
+	settingsFile := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	write(t, settingsFile, `{"agentMode":"auto","toolPermission":"always-proceed","model":"m"}`)
+
+	d, err := s.Defaults()
+	if err != nil || d.PermissionMode != "auto" || d.ToolPermission != "always-proceed" {
+		t.Fatalf("读到 %+v %v，应为 auto、always-proceed", d, err)
+	}
+	for _, mode := range []string{"default", "acceptEdits", "plan", "auto"} {
+		if d, err = s.SetDefaultPermissionMode(mode); err != nil || d.PermissionMode != mode || d.ToolPermission != "always-proceed" {
+			t.Fatalf("改默认模式为 %s：%+v %v", mode, d, err)
+		}
+		if got := AgyToolPermissionFromSettings([]byte(read(t, settingsFile))); got != "always-proceed" {
+			t.Fatalf("改默认模式为 %s 动了 toolPermission：%s", mode, read(t, settingsFile))
+		}
+	}
+	if _, err := s.SetDefaultPermissionMode("bypassPermissions"); err == nil {
+		t.Fatal("agy 的默认模式不该收 bypassPermissions")
+	}
+
+	for _, perm := range AgyToolPermissions {
+		if d, err = s.SetDefaultToolPermission(perm); err != nil || d.ToolPermission != perm || d.PermissionMode != "auto" {
+			t.Fatalf("改默认工具放行为 %s：%+v %v", perm, d, err)
+		}
+	}
+	if _, err := s.SetDefaultToolPermission("yolo"); err == nil {
+		t.Fatal("不认识的工具放行取值应出错")
+	}
+	got := read(t, settingsFile)
+	if !strings.Contains(got, `"agentMode": "auto"`) || !strings.Contains(got, `"toolPermission": "strict"`) || !strings.Contains(got, `"model": "m"`) {
+		t.Fatalf("最后的设置：\n%s", got)
+	}
+
+	// 没写 toolPermission 时读作 request-review；Claude Code 没有这一项
+	write(t, settingsFile, `{}`)
+	if d, err = s.Defaults(); err != nil || d.ToolPermission != "request-review" {
+		t.Fatalf("没写时读到 %+v %v", d, err)
+	}
+	if _, err := New(home).SetDefaultToolPermission("strict"); err == nil {
+		t.Fatal("Claude Code 设默认工具放行应出错")
 	}
 }

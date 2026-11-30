@@ -77,7 +77,8 @@ func (e *env) hostItem(dir string, scan hostScan) conv.Hosted {
 	return conv.Hosted{Key: baseName(dir), Cwd: cmp.Or(readText(joinPath(dir, "cwd")), e.home), Title: title,
 		Harness: sessionproto.NormalizeHarness(readText(joinPath(dir, "harness"))), Session: session, File: file,
 		Lines: scan.lines, Busy: scan.busy, Pending: rawLines(scan.pending), Mode: mode,
-		UserMode: readText(joinPath(dir, userModeFile)), Tasks: scan.tasks, TaskEvents: rawLines(scan.events)}
+		UserMode: readText(joinPath(dir, userModeFile)), AllowAll: readText(joinPath(dir, allowAllFile)) == "true",
+		Tasks: scan.tasks, TaskEvents: rawLines(scan.events)}
 }
 
 // rawLines 把扫出来的各行写回紧凑的 JSON，交给 conv 原样保存。
@@ -96,6 +97,15 @@ const userModeFile = "user_mode"
 // 托管目录已经没了时什么也不写，不另建目录。
 func (e *env) keepHostMode(key, mode string) error {
 	return e.writeHostFile(key, userModeFile, mode)
+}
+
+// allowAllFile 是托管目录里记着 Antigravity 对话的本对话全部放行开没开的文件（规矩见 zeta_host.sh 开头）：true 或 false，没有是关着。
+const allowAllFile = "allow_all"
+
+// keepHostAllowAll 把本对话全部放行 on 记进托管进程 key 的托管目录：核心重启后接回时照它恢复（conv.Hosted.AllowAll）。
+// 托管目录已经没了时什么也不写，不另建目录。
+func (e *env) keepHostAllowAll(key string, on bool) error {
+	return e.writeHostFile(key, allowAllFile, strconv.FormatBool(on))
 }
 
 // writeHostFile 把一行 text 写成本包托管进程 key 的托管目录里的文件 name。托管目录已经没了时出错，不另建目录。

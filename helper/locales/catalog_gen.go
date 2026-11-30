@@ -1432,6 +1432,22 @@ func (msgs Messages) ErrSandboxAgyOnly() string {
 	return Catalog.Format(msgs.locale, "errSandboxAgyOnly", nil)
 }
 
+// ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"
+// in the language the app shows.
+//
+// 出错应答：在 Claude Code
+// 对话里开关本对话全部放行（conv.set_allow_all）。
+func ErrAllowAllAgyOnly() string { return In(i18n.Locale()).ErrAllowAllAgyOnly() }
+
+// ErrAllowAllAgyOnly says "仅 Antigravity 对话有「本对话全部放行」"
+// in the language of msgs.
+//
+// 出错应答：在 Claude Code
+// 对话里开关本对话全部放行（conv.set_allow_all）。
+func (msgs Messages) ErrAllowAllAgyOnly() string {
+	return Catalog.Format(msgs.locale, "errAllowAllAgyOnly", nil)
+}
+
 // ErrRewinding says "正在等待 Claude Code 回退会话，请完成后再发送"
 // in the language the app shows.
 //
@@ -4649,15 +4665,33 @@ func (msgs Messages) ToolAgyAgent() string {
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"
 // in the language the app shows.
 //
-// 配置页出错：对 Antigravity 调用 Claude 专有配置方法。
+// 配置页出错：对 Antigravity 调用 Claude
+// 专有配置方法，或写了 Antigravity 不认的取值。
 func ErrAgyConfigUnsupported() string { return In(i18n.Locale()).ErrAgyConfigUnsupported() }
 
 // ErrAgyConfigUnsupported says "Antigravity 不支持该配置项"
 // in the language of msgs.
 //
-// 配置页出错：对 Antigravity 调用 Claude 专有配置方法。
+// 配置页出错：对 Antigravity 调用 Claude
+// 专有配置方法，或写了 Antigravity 不认的取值。
 func (msgs Messages) ErrAgyConfigUnsupported() string {
 	return Catalog.Format(msgs.locale, "errAgyConfigUnsupported", nil)
+}
+
+// CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
+// in the language the app shows.
+//
+// 配置页出错：对 Claude Code
+// 设默认工具放行（config.defaults.setToolPermission）。
+func CfgToolPermissionAgyOnly() string { return In(i18n.Locale()).CfgToolPermissionAgyOnly() }
+
+// CfgToolPermissionAgyOnly says "仅 Antigravity 有默认工具放行"
+// in the language of msgs.
+//
+// 配置页出错：对 Claude Code
+// 设默认工具放行（config.defaults.setToolPermission）。
+func (msgs Messages) CfgToolPermissionAgyOnly() string {
+	return Catalog.Format(msgs.locale, "cfgToolPermissionAgyOnly", nil)
 }
 
 // CfgAgyRuleMalformed says "规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/*)"

@@ -81,6 +81,7 @@ type Conversation struct {
 	extraDirs          []string
 	sandbox            bool
 	modes              modes
+	allow              allowAll
 	commands           json.RawMessage
 	models             json.RawMessage
 	usage              *usage.Tracker
@@ -236,6 +237,7 @@ func (c *Conversation) flush() {
 	}
 	c.dirty = false
 	c.keepUserMode()
+	c.keepAllowAll()
 	c.keepDevice()
 	c.markRounds()
 	if fields := c.stateDelta(); len(fields) > 0 {

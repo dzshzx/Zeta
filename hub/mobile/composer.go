@@ -799,7 +799,7 @@ type Composer struct {
 	Effort        string   `json:"effort"`
 	AppliedEffort string   `json:"applied_effort"`
 	EffortLevels  []string `json:"effort_levels"`
-	// Mode 是权限模式：选过的，没选过时是进程此刻用的；Modes 是可选的几种（字已按界面语言出好）。
+	// Mode 是权限模式：选过的，没选过时是进程此刻用的；Modes 是可选的几种（Claude Code 五种、Antigravity 四种，字已按界面语言出好）。
 	Mode          string     `json:"mode"`
 	Modes         []Choice   `json:"modes"`
 	Agent         string     `json:"agent,omitempty"`
@@ -810,6 +810,10 @@ type Composer struct {
 	Steering      bool       `json:"steering"`
 	Usage         UsageView  `json:"usage"`
 	Quota         *QuotaView `json:"quota"`
+
+	// AllowAll 是 Antigravity 对话的「本对话全部放行」{on, locked}：开着时工具确认自动批准，和 Mode 任意搭配；locked 是设备设置里
+	// 已是全部放行、关不掉。切换发 composer.set_allow_all。Claude Code 的对话没有这一项。
+	AllowAll *chat.AllowAll `json:"allow_all,omitempty"`
 }
 
 // Attachment 是输入栏上方一个待发的：Picture 的画成缩略图（Thumb 是本机的图片文件，空是灰块），别的画成文件标签。
@@ -889,7 +893,7 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	v := &Composer{Text: m.text, Rev: m.rev, Ready: proj.Ready, Uploading: m.uploading(), Attachments: m.attachments(),
 		Problems: slices.Clone(m.problems), TooLarge: m.tooLarge, Process: s.Process, Model: menu,
 		Effort: effort.Chosen, AppliedEffort: effort.Applied, EffortLevels: effort.Levels,
-		Mode: proj.EffectiveMode, Modes: proj.Modes, Queued: queued(proj.Queued), Steering: s.Steering,
+		Mode: proj.EffectiveMode, Modes: proj.Modes, AllowAll: proj.AllowAll, Queued: queued(proj.Queued), Steering: s.Steering,
 		Usage: usageView(s.Usage, s.Earlier, locale, s.Models, latest, older)}
 	if v.Problems == nil {
 		v.Problems = []string{}
@@ -1070,6 +1074,11 @@ func init() {
 	})
 	inChat("composer.mode", func(p choiceParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, p.Value) }, nil
+	})
+	inChat("composer.set_allow_all", func(p struct {
+		AllowAll bool `json:"allow_all"`
+	}) (convDo, error) {
+		return func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, p.AllowAll) }, nil
 	})
 	inChat("composer.steer", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Steer(ctx) }, nil

@@ -57,6 +57,16 @@ func TestServeConfigMethods(t *testing.T) {
 	if out := mustConfig(t, `{"id":3,"method":"config.defaults.setPermissionMode","value":"bypassPermissions"}`); !strings.Contains(out, `"permissionMode":"bypassPermissions"`) {
 		t.Errorf("bypass: %s", out)
 	}
+	if strings.Contains(mustConfig(t, `{"id":3,"method":"config.defaults.read"}`), "toolPermission") {
+		t.Error("Claude Code 的默认值不该有 toolPermission")
+	}
+	if _, err := configCall(t, `{"id":3,"method":"config.defaults.setToolPermission","value":"strict"}`); err == nil {
+		t.Error("Claude Code 设默认工具放行应出错")
+	}
+	writeFile(t, filepath.Join(home, ".gemini", "antigravity-cli", "settings.json"), `{"agentMode":"plan"}`)
+	if out := mustConfig(t, `{"id":3,"method":"config.defaults.setToolPermission","harness":"agy","value":"always-proceed"}`); !strings.Contains(out, `"toolPermission":"always-proceed"`) || !strings.Contains(out, `"permissionMode":"plan"`) {
+		t.Errorf("agy 默认工具放行：%s", out)
+	}
 
 	out := mustConfig(t, `{"id":4,"method":"config.memory.read","cwd":"`+home+`"}`)
 	var mem struct {

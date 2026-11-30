@@ -54,8 +54,9 @@ type Projection struct {
 	CanSwitchHarness bool
 	CanEditLaunch    bool
 	EffectiveMode    string
-	Modes            []Choice
+	Modes            []Choice // 这个对话的工具能选的模式：Claude Code 五种，Antigravity 四种
 	Queued           []QueuedItem
+	AllowAll         *chat.AllowAll // Antigravity 对话的「本对话全部放行」（开、锁定），Claude Code 的对话为 nil
 }
 
 // Project 一次性算出输入栏的可用性、权限模式与排队摘要。
@@ -72,7 +73,8 @@ func Project(in ProjectionInput) Projection {
 		CanSwitchHarness: canSwitch,
 		CanEditLaunch:    canSwitch,
 		EffectiveMode:    EffectiveMode(in.State.Mode),
-		Modes:            ModeChoices(),
+		Modes:            ModeChoicesFor(in.State.Harness),
+		AllowAll:         in.State.AllowAll,
 		Queued:           ProjectQueued(in.State.Queued),
 	}
 }
@@ -90,10 +92,11 @@ func EffectiveMode(mode chat.Mode) string {
 	return cmp.Or(mode.User, mode.Process)
 }
 
-// ModeChoices 返回按当前语言出好标签的有序权限模式选项列表。
-func ModeChoices() []Choice {
-	out := make([]Choice, 0, len(chat.PermissionModes))
-	for _, m := range chat.PermissionModes {
+// ModeChoicesFor 返回工具 harness 按当前语言出好标签的有序模式选项列表（Antigravity 四种，没有完全放行）。
+func ModeChoicesFor(harness string) []Choice {
+	modes := chat.PermissionModesFor(harness)
+	out := make([]Choice, 0, len(modes))
+	for _, m := range modes {
 		out = append(out, Choice{Value: m.Value, Name: m.Label()})
 	}
 	return out
