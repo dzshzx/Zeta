@@ -723,8 +723,15 @@ func (e *env) registrations(withHost, withStatus bool) []registered {
 	return append(out, e.agyRegistrations(withHost, withStatus)...)
 }
 
+// agyRegistrations 是在跑的 agy 进程占着的会话，两条来源并起来：
+//   - 开着 presence/<会话号>.lock 的进程（agystore.ActiveHolders）：终端里自己开的 agy 靠它认。
+//   - 两个包的托管记录里还在跑的 agy（hostedAgyRegistrations）：Zeta 经 ACP 起的 agy 不开 presence 下的任何文件
+//     （agy 1.5.20 实测，zeta-helper agy-bridge → agy acp → agy acp --worker 都没开），只能按 Zeta 自己的记录认。
+//
+// presence 那条已认出托管目录（withHost 为真时）的，不再按记录重复加；withHost 为假时同一个会话可能出现两次，只看会话号的用处不受影响。
 func (e *env) agyRegistrations(withHost, withStatus bool) []registered {
 	var out []registered
+	seen := map[string]bool{}
 	for _, h := range agystore.ActiveHolders(e.agy, "") {
 		var host string
 		if withHost {
@@ -747,6 +754,42 @@ func (e *env) agyRegistrations(withHost, withStatus bool) []registered {
 			entrypoint: ep,
 			harness:    sessionproto.HarnessAgy,
 		})
+		if host != "" {
+			seen[host] = true
+		}
+	}
+	for _, r := range e.hostedAgyRegistrations() {
+		if seen[r.host] {
+			continue
+		}
+		if withStatus {
+			r.status = agystore.SessionRunStatus(e.agy, r.session.(string))
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// hostedAgyRegistrations 是两个包的托管目录（allHostDirs）里 harness 为 agy、pid 文件记的进程（zeta-helper agy-bridge）还在跑、
+// 没留下退出码的（hostRunning）；会话是托管目录现在的会话（hostSessionNow），还不知道会话号的（新对话还没有输出）不算。
+// zeta_host.sh 的 held_elsewhere_agy 认另一个包托管的 agy 时是同一口径。
+func (e *env) hostedAgyRegistrations() []registered {
+	var out []registered
+	for _, dir := range e.allHostDirs() {
+		if readText(joinPath(dir, "harness")) != sessionproto.HarnessAgy {
+			continue
+		}
+		pid, known := readPid(joinPath(dir, "pid"))
+		if !hostRunning(dir, pid, known) {
+			continue
+		}
+		session := hostSessionNow(dir)
+		started, ok := procStart(pid)
+		if session == "" || !ok {
+			continue
+		}
+		out = append(out, registered{pid: pid, start: started, session: session, host: dir,
+			entrypoint: "sdk-cli", harness: sessionproto.HarnessAgy})
 	}
 	return out
 }
