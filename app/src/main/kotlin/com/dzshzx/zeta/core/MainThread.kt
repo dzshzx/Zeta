@@ -1,16 +1,12 @@
 package com.dzshzx.zeta.core
 
-import java.util.ServiceLoader
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 
-/**
- * 界面线程（Compose 的状态只在它上面改），即 Android 的主线程。实现在 META-INF/services/com.dzshzx.zeta.core.MainLoop
- * 里登记，第一次用时经 [ServiceLoader] 取，不用等哪个入口先初始化。
- */
+/** 界面线程（Compose 的状态只在它上面改），即 Android 的主线程（[AndroidMainLoop]），第一次用时构造，不用等哪个入口先初始化。 */
 interface MainLoop {
     fun isMainThread(): Boolean
 
@@ -23,7 +19,7 @@ interface MainLoop {
 
     companion object {
         val current: MainLoop by lazy {
-            platformService<MainLoop>()
+            AndroidMainLoop()
         }
     }
 }

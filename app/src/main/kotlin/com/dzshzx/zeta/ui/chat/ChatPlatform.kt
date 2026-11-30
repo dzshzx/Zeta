@@ -9,14 +9,10 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ImageExport
 import com.dzshzx.zeta.core.PickedFile
 import com.dzshzx.zeta.core.ToolStep
-import com.dzshzx.zeta.core.platformService
 import com.dzshzx.zeta.ui.pane.SessionExporter
 import kotlinx.serialization.json.JsonObject
 
-/**
- * 聊天页里碰 Android 的东西：手机工具、浏览器、按住说话等。实现是 app 的 ui/chat/AndroidChatPlatform.kt， 登记在 META-INF/services
- * 里。
- */
+/** 聊天页里碰 Android 的东西：手机工具、浏览器、按住说话等。实现是 [AndroidChatPlatform]（ui/chat/AndroidChatPlatform.kt）。 */
 interface ChatPlatform {
     /** 手机工具 [tool]（`mcp__phone__` 后面那段）这一步的标题；认不出是 null，显示「手机 · 工具名」。 */
     fun phoneToolTitle(tool: String, input: JsonObject): String?
@@ -69,7 +65,7 @@ interface ChatPlatform {
 
     companion object {
         val current: ChatPlatform by lazy {
-            platformService<ChatPlatform>()
+            AndroidChatPlatform()
         }
     }
 }

@@ -15,8 +15,7 @@ import java.lang.reflect.Method
  * - [AppToolBindHook]：放行本包绑定系统应用开给系统智能体的工具服务（签名级权限，Zeta 拿不到）。
  * - [FocusAuthHook]（系统界面）：放行本包的超级岛焦点通知，不用向小米申请权限。
  *
- * 正式版、测试版各带一个，在 LSPosed 里各自启用，互不干扰。本包是哪个取 LSPosed 给的模块信息（[variant]），不用 [AppVariant.current]：它经
- * ServiceLoader 读 APK 里的登记，在系统界面进程里实测读不到。
+ * 正式版、测试版各带一个，在 LSPosed 里各自启用，互不干扰。本包是哪个取 LSPosed 给的模块信息（[variant]）。
  */
 class ZetaModule : XposedModule() {
     private val variant by lazy { AppVariant(moduleApplicationInfo.packageName) }

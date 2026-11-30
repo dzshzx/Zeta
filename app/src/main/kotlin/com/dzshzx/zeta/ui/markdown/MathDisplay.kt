@@ -23,14 +23,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextMotion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.platformService
 import kotlin.math.min
 import top.yukonga.miuix.kmp.basic.Text
 
 /** 排好版的一个公式。共用代码只存着它，交回排出它的那个 [MathEngine] 去画（手机上包着 RaTeX 的 DisplayList）。 */
 interface MathLayout
 
-/** 公式的排版和绘制：RaTeX（app 的 ui/markdown/RaTeXMath.kt），登记在 META-INF/services 里。 */
+/** 公式的排版和绘制：RaTeX（[RaTeXMathEngine]，ui/markdown/RaTeXMath.kt）。 */
 interface MathEngine {
     /** 排版；排不了（不认识的写法、引擎不可用）是 null，界面按原文显示。在后台线程上调用。 */
     fun layout(latex: String, displayMode: Boolean): MathLayout?
@@ -58,7 +57,7 @@ interface MathEngine {
 
     companion object {
         val current: MathEngine by lazy {
-            platformService<MathEngine>()
+            RaTeXMathEngine()
         }
     }
 }

@@ -67,8 +67,8 @@ class AppVariant(val packageName: String) {
         const val LINUX_NAME_ENV = "ZETA_NAME"
 
         /**
-         * 正在运行的这个包。包名在构建时就定了（手机上是 build type 的 applicationIdSuffix），由各平台的 [AppPackage] 在
-         * META-INF/services 里登记，不用等 Context。
+         * 正在运行的这个包。包名在构建时就定了（手机上是 build type 的 applicationIdSuffix），从 [AppPackage.current] 取， 不用等
+         * Context。
          */
         val current: AppVariant by lazy { AppVariant(AppPackage.current.packageName) }
 
@@ -78,7 +78,7 @@ class AppVariant(val packageName: String) {
     }
 }
 
-/** 正在运行的这个包，由各平台在 META-INF/services 里登记（见 [current]）。 */
+/** 正在运行的这个包，手机上是 [AndroidAppPackage]（见 [current]）。 */
 interface AppPackage {
     /** 包名：APK 的 applicationId。 */
     val packageName: String
@@ -93,7 +93,7 @@ interface AppPackage {
 
     companion object {
         val current: AppPackage by lazy {
-            platformService<AppPackage>()
+            AndroidAppPackage()
         }
     }
 }

@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.ui.text.font.FontFamily
-import com.dzshzx.zeta.core.platformService
 
 /**
  * 随包的等宽字体（JetBrains Mono），代码块、命令、路径、日志都用它。不用 [FontFamily.Monospace]： 部分系统会把它换成比例字体。CJK
@@ -9,13 +8,13 @@ import com.dzshzx.zeta.core.platformService
  */
 val MonoFont: FontFamily by lazy { Fonts.current.mono }
 
-/** 平台怎么取随包的字体。实现登记在 META-INF/services/com.dzshzx.zeta.ui.components.Fonts 里。 */
+/** 平台怎么取随包的字体。手机上是 [AndroidFonts]。 */
 interface Fonts {
     val mono: FontFamily
 
     companion object {
         val current: Fonts by lazy {
-            platformService<Fonts>()
+            AndroidFonts()
         }
     }
 }
