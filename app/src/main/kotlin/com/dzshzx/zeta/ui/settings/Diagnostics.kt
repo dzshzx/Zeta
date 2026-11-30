@@ -201,9 +201,8 @@ internal object Diagnostics {
         val info = buildExportInfo(context, hub, backend, probe, logFiles != null, snapshot, zone)
         val log = DiagLog.entries().joinToString("\n") { DiagEntries.format(it, zone) }
         val tails = logFiles?.let { tails(hub, backend, it) }.orEmpty()
-        val exits = HubExitLog.shared.snapshot()
         val exitText =
-            if (exits.exits > 0 || exits.restarts > 0) HubExits.exportText(exits, zone) else ""
+            HubExits.exportText(HubExitLog.shared.snapshot(), zone, HubExitLog.shared.running())
         val files = DiagBundle.files(info, log, logcat.await(), tails, exitText)
         val stream =
             context.contentResolver.openOutputStream(uri, "wt")

@@ -91,7 +91,8 @@ object DiagScripts {
 object DiagBundle {
     /**
      * [info] 环境与权限，[log] 运行日志，[logcat] 本应用的 logcat，[tails] 所选设备各日志文件的尾部（键是
-     * [LogFile]，值是内容），[hubExits] 是 `zeta-hub` 子进程的退出记录（空时不放）。同名的文件加序号区分。
+     * [LogFile]，值是内容），[hubExits] 是 `zeta-hub`
+     * 子进程的退出记录（应用里总是给，没退出过也有开始计数的时刻和现在这一个已运行多久；空时不放）。同名的文件加序号区分。
      */
     fun files(
         info: String,

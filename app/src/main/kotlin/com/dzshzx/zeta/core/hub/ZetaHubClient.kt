@@ -443,6 +443,7 @@ class ZetaHubClient(
                 }
             }
         if (startedPid > 0L) {
+            exitLog.started(startedPid)
             observers.forEach { runCatching { it.onStarted(startedPid) } }
         }
         recoveredSnapshot?.let { snap -> notifyRecovered(startedPid, recoveredCount, snap) }

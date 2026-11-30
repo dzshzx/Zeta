@@ -130,4 +130,29 @@ class HubExitsTest {
         val killed = text.indexOf("== 1970-01-01 00:00:00 · 被信号 9（SIGKILL）结束")
         assertTrue(text, panic in 0 until killed)
     }
+
+    // 没退出过也说得出观察了多久：开始计数的时刻是头一次启动，导出里有累计启动次数和现在这一个已运行多久
+    @Test
+    fun startsGiveTheObservationWindowEvenWithoutExits() {
+        val log = HubExitLog()
+        assertNull(log.running())
+        assertEquals(1, log.started(pid = 42L, at = 1_000L))
+        assertEquals(HubRun(42L, 1_000L), log.running())
+        val text =
+            HubExits.exportText(log.snapshot(), ZoneOffset.UTC, log.running(), now = 3_601_000L)
+        assertTrue(text, text.contains("累计启动：1 次"))
+        assertTrue(text, text.contains("累计退出：0 次"))
+        assertTrue(text, text.contains("自 1970-01-01 00:00:01 起（到导出时 1时0分）"))
+        assertTrue(text, text.contains("现在：pid 42，已运行 1时0分"))
+
+        // 退出了就不算在运行；再起来一次，开始计数的时刻不变，存取一遍次数还在
+        log.record(exit(137, at = 4_000_000L))
+        assertNull(log.running())
+        assertTrue(HubExits.exportText(log.snapshot(), ZoneOffset.UTC).contains("现在：没在运行"))
+        assertEquals(2, log.started(pid = 43L, at = 5_000_000L))
+        val kept = HubExitLog.decode(HubExitLog.encode(log.snapshot()))
+        assertEquals(2, kept.starts)
+        assertEquals(1, kept.exits)
+        assertEquals(1_000L, kept.since)
+    }
 }

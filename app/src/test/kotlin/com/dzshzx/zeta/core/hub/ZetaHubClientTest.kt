@@ -537,6 +537,9 @@ class ZetaHubClientTest {
             assertEquals(ZetaHubClient.backoffMs(round), client.nextRestartDelayMs)
         }
         val state = exits.snapshot()
+        // 头一次加三次自动重启都算启动；现在在跑的是最后恢复出来的那个
+        assertEquals(4, state.starts)
+        assertEquals(pid, exits.running()?.pid)
         assertEquals(3, state.exits)
         assertEquals(3, state.restarts)
         assertTrue(state.recent.all { it.kind == HubExitKind.Signal && it.started })
