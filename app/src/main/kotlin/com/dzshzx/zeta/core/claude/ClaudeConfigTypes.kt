@@ -109,6 +109,8 @@ data class Subagent(
     val extraKeys: List<String>,
     /** 读到时文件内容的 sha256，保存时核心用它判断文件在编辑期间有没有被改过。 */
     val sha: String = "",
+    /** 前言里 effort 的原值，没写为空；Antigravity 下总为空。 */
+    val effort: String = "",
 )
 
 data class SubagentDraft(
@@ -117,6 +119,8 @@ data class SubagentDraft(
     val model: String,
     val tools: List<String>?,
     val prompt: String,
+    /** 空是不写 effort。 */
+    val effort: String = "",
 )
 
 // ---------- MCP ----------

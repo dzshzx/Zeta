@@ -1793,6 +1793,13 @@ object CoreStrings {
     fun cfgAgentNoDescription(tool: String): String = catalog.say("cfgAgentNoDescription", mapOf("tool" to tool))
 
     /**
+     * 「思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话」
+     *
+     * Subagent 页出错：effort 不是认得的档位。
+     */
+    fun cfgAgentBadEffort(value: String): String = catalog.say("cfgAgentBadEffort", mapOf("value" to value))
+
+    /**
      * 「规则不能为空」
      *
      * 工具权限页出错：规则是空的。

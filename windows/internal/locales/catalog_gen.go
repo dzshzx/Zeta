@@ -2339,6 +2339,38 @@ func (msgs Messages) ClaudecfgAgentModel() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgentModel", nil)
 }
 
+// ClaudecfgAgentEffort says "思考强度"
+// in the language the app shows.
+//
+// Subagent 编辑页模型一组里选思考强度（前言的
+// effort）的一行和下拉；只有 Claude Code 有。
+func ClaudecfgAgentEffort() string { return In(i18n.Locale()).ClaudecfgAgentEffort() }
+
+// ClaudecfgAgentEffort says "思考强度"
+// in the language of msgs.
+//
+// Subagent 编辑页模型一组里选思考强度（前言的
+// effort）的一行和下拉；只有 Claude Code 有。
+func (msgs Messages) ClaudecfgAgentEffort() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgentEffort", nil)
+}
+
+// ClaudecfgAgentEffortFollow says "跟随会话"
+// in the language the app shows.
+//
+// Subagent 编辑页思考强度的选项：不写
+// effort，沿用会话的思考强度。
+func ClaudecfgAgentEffortFollow() string { return In(i18n.Locale()).ClaudecfgAgentEffortFollow() }
+
+// ClaudecfgAgentEffortFollow says "跟随会话"
+// in the language of msgs.
+//
+// Subagent 编辑页思考强度的选项：不写
+// effort，沿用会话的思考强度。
+func (msgs Messages) ClaudecfgAgentEffortFollow() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgentEffortFollow", nil)
+}
+
 // ClaudecfgAgentModelFooter says "默认跟随主对话所用的模型。"
 // in the language the app shows.
 //

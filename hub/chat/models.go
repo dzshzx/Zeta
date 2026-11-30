@@ -10,8 +10,8 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// EffortLevels 是对话与配置页共用的思考强度档位（含 Antigravity CLI 与最新模型支持的 xhigh）。
-var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+// EffortLevels 是对话与配置页共用的思考强度档位（含 Antigravity CLI 与最新模型支持的 xhigh），清单本身在 sessionproto。
+var EffortLevels = sessionproto.EffortLevels
 
 // SupportsEffort 报告模型是否支持指定思考强度档位，排除 Orchestrator 预设模型。
 func SupportsEffort(model, level string) bool {

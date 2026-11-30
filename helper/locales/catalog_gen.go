@@ -3818,6 +3818,20 @@ func (msgs Messages) CfgAgentNoDescription(tool string) string {
 	return Catalog.Format(msgs.locale, "cfgAgentNoDescription", map[string]any{"tool": tool})
 }
 
+// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话"
+// in the language the app shows.
+//
+// Subagent 页出错：effort 不是认得的档位。
+func CfgAgentBadEffort(value string) string { return In(i18n.Locale()).CfgAgentBadEffort(value) }
+
+// CfgAgentBadEffort says "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话"
+// in the language of msgs.
+//
+// Subagent 页出错：effort 不是认得的档位。
+func (msgs Messages) CfgAgentBadEffort(value string) string {
+	return Catalog.Format(msgs.locale, "cfgAgentBadEffort", map[string]any{"value": value})
+}
+
 // CfgRuleEmpty says "规则不能为空"
 // in the language the app shows.
 //

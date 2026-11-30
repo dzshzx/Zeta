@@ -242,7 +242,8 @@ type Subagent struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
-	Tools       []string `json:"tools"` // nil 是全部工具
+	Effort      string   `json:"effort"` // 前言里 effort 的原值，没写为空
+	Tools       []string `json:"tools"`  // nil 是全部工具
 	Prompt      string   `json:"prompt"`
 	ExtraKeys   []string `json:"extraKeys"`
 	SHA         string   `json:"sha"`
@@ -253,7 +254,8 @@ type SubagentDraft struct {
 	Name        string   `json:"name"`
 	Description string   `json:"description"`
 	Model       string   `json:"model"`
-	Tools       []string `json:"tools"` // nil 是全部工具
+	Effort      string   `json:"effort"` // 空是不写
+	Tools       []string `json:"tools"`  // nil 是全部工具
 	Prompt      string   `json:"prompt"`
 }
 

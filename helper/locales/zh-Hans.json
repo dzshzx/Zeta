@@ -510,6 +510,8 @@
   "@cfgAgentBadName": { "description": "Subagent 页出错：名称不对。" },
   "cfgAgentNoDescription": "请填写适用场景（description），{tool} 会据此决定是否交给该 Subagent",
   "@cfgAgentNoDescription": { "description": "Subagent 页出错：没写 description。" },
+  "cfgAgentBadEffort": "思考强度「{value}」无效，可选 low、medium、high、xhigh、max，或留空跟随会话",
+  "@cfgAgentBadEffort": { "description": "Subagent 页出错：effort 不是认得的档位。", "placeholders": { "value": { "type": "String" } } },
   "cfgRuleEmpty": "规则不能为空",
   "@cfgRuleEmpty": { "description": "工具权限页出错：规则是空的。" },
   "cfgRuleSpaces": "规则前后不能有空格",

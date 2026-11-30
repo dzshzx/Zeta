@@ -160,8 +160,8 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.skills.import` | `fileName`、`zip`（base64）、`replace` | `{name, exists, existingDescription, replaced, enabled}`；同名的已有又没 `replace` 时 `exists` 为真，什么都不装 |
 | `config.skills.setEnabled` | `name`、`title`、`enabled` | 写 skillOverrides |
 | `config.skills.delete` | `name` | |
-| `config.agents.list` | | `[{file, name, description, model, tools, prompt, extraKeys, sha}]`（`tools` 为 null 是全部工具） |
-| `config.agents.save` | `original`（编辑时是读到的那一项，新建为 null）、`draft`（`{name, description, model, tools, prompt}`） | `{file}`；改名时旧文件删掉，不认识的 frontmatter 字段原样留着 |
+| `config.agents.list` | | `[{file, name, description, model, effort, tools, prompt, extraKeys, sha}]`（`tools` 为 null 是全部工具；`effort` 是前言里 effort 的原值，没写为空，不在 low、medium、high、xhigh、max 里的也照原样带出来；Antigravity 不管 effort，那边的 effort 算在 `extraKeys` 里，`effort` 总为空） |
+| `config.agents.save` | `original`（编辑时是读到的那一项，新建为 null）、`draft`（`{name, description, model, effort, tools, prompt}`） | `{file}`；改名时旧文件删掉，不认识的 frontmatter 字段原样留着。`effort` 为空时不写这一行（原来有的去掉），否则只能是 low、medium、high、xhigh、max 之一，或原文件里没改动的原值，别的值报错；Antigravity 下忽略 `effort` |
 | `config.agents.delete` | `file` | |
 | `config.permissions.read` | `cwd`、`server`、`tools` | 工具权限页：`rules`、`builtin`（每个内置工具的状态；`own` 是它自己那条规则，`rule` 是改它时交给 `setTool` 的名字）、`builtinBulk`、`servers`（每个 MCP 服务器整体的状态和一键开关会加删的规则）；给了 `server` 时 `serverTools` 是它这几个工具的状态，`focus` 是它整体的设置（同 `servers` 的一项；不在配置里的服务器也有，比如手机版的手机工具 `phone`，这时 `scope` 为空），没给时 `focus` 为 null |
 | `config.permissions.setTool` | `tool`、`behavior`（allow、ask、deny，空串是去掉），和 read 的参数 | 同 read |

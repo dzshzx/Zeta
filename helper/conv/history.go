@@ -6,6 +6,7 @@ import (
 	"slices"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -129,16 +130,13 @@ func (c *Conversation) restoreModel(answered, switched string) {
 	}
 }
 
-// effortLevels 是 Claude Code 认的几档思考强度。
-var effortLevels = []string{"low", "medium", "high", "xhigh", "max"}
-
 // restoreEffort：思考强度照这个对话主线上最后一次真实回答用的恢复，只改这个对话。进程已经起来了（定时任务不等历史载完就发出消息）不改。
 func (c *Conversation) restoreEffort(recorded json.RawMessage) {
 	var level string
 	if c.proc != nil || json.Unmarshal(recorded, &level) != nil {
 		return
 	}
-	if slices.Contains(effortLevels, level) {
+	if slices.Contains(sessionproto.EffortLevels, level) {
 		c.effort = level
 	}
 }
