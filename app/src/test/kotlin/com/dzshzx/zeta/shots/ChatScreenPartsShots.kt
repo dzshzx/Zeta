@@ -4,6 +4,7 @@ import android.graphics.PixelFormat
 import android.media.ImageReader
 import android.os.Handler
 import android.os.HandlerThread
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.isDialog
@@ -280,6 +281,31 @@ class ChatScreenPartsShots : ShotTest() {
             ),
         )
         shoot("chat-permission") { Chat(hub) }
+    }
+
+    /** 说明很长（几十行）时说明跟着内容一起滚动，按钮栏仍在屏幕里、点得到。 */
+    @Test
+    fun permissionLongReason() {
+        val hub = chatHub()
+        hub.current.showPrompts(
+            listOf(
+                PermissionRequest(
+                    "r1",
+                    "Bash",
+                    buildJsonObject {
+                        put("command", "uname -a")
+                        put("description", "看系统信息")
+                    },
+                    reason = (1..60).joinToString("\n") { "echo \"=== 第 $it 段 ===\"" },
+                ),
+            ),
+        )
+        shoot(
+            "chat-permission-long-reason",
+            prepare = { onNodeWithText(Strings.composerAllow()).assertIsDisplayed() },
+        ) {
+            Chat(hub)
+        }
     }
 
     /** 计划审批：计划正文，批准后用哪种模式，不批准时写要改什么。 */
