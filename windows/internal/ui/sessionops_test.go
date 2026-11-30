@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -29,17 +30,6 @@ func newOpsFixture(t *testing.T) *chatFixture {
 	}})
 	f.tt.Frame()
 	return f
-}
-
-func (f *chatFixture) menu(t *testing.T, row, item string) {
-	t.Helper()
-	if err := f.tt.RightClick(row); err != nil {
-		t.Fatalf("右键 %q：%v", row, err)
-	}
-	if err := f.tt.ChooseMenuItem(item); err != nil {
-		t.Fatalf("菜单 %q：%v；有 %q", item, err, f.tt.Menu())
-	}
-	f.tt.Frame()
 }
 
 func TestSessionMenu(t *testing.T) {
@@ -278,7 +268,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	f := newOpsFixture(t)
 	var asked []string
 	var data []byte
-	testSystem(f.app).save = func(title, name string, filters []mygo.FileFilter, content []byte) (string, error) {
+	testSystem(f.app).Save = func(title, name string, filters []mygo.FileFilter, content []byte) (string, error) {
 		if title != "导出对话" || len(filters) != 1 || filters[0].Extensions[0] != "md" {
 			t.Errorf("保存框 %q、%+v", title, filters)
 		}
@@ -300,7 +290,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 	if len(asked) != 2 || asked[1] != "Zeta-2个对话-20261122-1500.md" || len(f.app.ops.selected) != 0 {
 		t.Errorf("导出几个：%q，还选着 %v", asked, f.app.ops.selected)
 	}
-	testSystem(f.app).save = func(string, string, []mygo.FileFilter, []byte) (string, error) { return "", nil }
+	testSystem(f.app).Save = func(string, string, []mygo.FileFilter, []byte) (string, error) { return "", nil }
 	f.menu(t, "部署脚本", "导出")
 	f.notSee(t, "导出没成功")
 }
@@ -337,23 +327,23 @@ func TestSessionOpsPreviews(t *testing.T) {
 		},
 	}
 	for name, setup := range scenes {
-		for _, look := range previewLooks {
+		for _, look := range uitest.Looks {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			dark := look.dark
+			dark := look.Dark
 			f := newOpsFixture(t)
-			f.tt.SetTitleBar(windowTitleBar)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
 			f.tt.SetDark(dark)
 			setup(t, f)
 			f.tt.Advance(2 * time.Second)
 			f.tt.Frame()
-			look.speak(t, f.tt)
+			look.Speak(t, f.tt)
 			f.tt.Frame()
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, name+"-"+look.suffix()+".png"))
+			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := png.Encode(out, withCaptionButtons(f.tt.Image(), dark)); err != nil {
+			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), dark)); err != nil {
 				t.Fatal(err)
 			}
 			_ = out.Close()
@@ -455,4 +445,39 @@ func (f *chatFixture) ended(id string) bool {
 		}
 	}
 	return false
+}
+
+func TestEndConfirmSummarySaysWhere(t *testing.T) {
+	ext := []hostlink.Session{{External: true}}
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "terminal", Device: "work-pc"}); !strings.HasPrefix(got, "该对话正在 work-pc 的终端中运行，结束将停止对方进程") {
+		t.Errorf("%q", got)
+	}
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "zeta", Local: true}); !strings.HasPrefix(got, "该对话正在本机的 Zeta 中运行，") {
+		t.Errorf("%q", got)
+	}
+	if got := endConfirmSummary(ext, false, nil); !strings.HasPrefix(got, "该对话正在别处运行，") {
+		t.Errorf("%q", got)
+	}
+	if got := endConfirmSummary(ext, false, &sessionproto.Occupancy{App: "sdk-py"}); !strings.HasPrefix(got, "该对话正在别处运行，") {
+		t.Errorf("%q", got)
+	}
+}
+
+// 结束确认框的说明按闲着、还在进行分开说，几个的同样。
+func TestEndConfirmSummarySaysWhatStops(t *testing.T) {
+	one, two := []hostlink.Session{{}}, []hostlink.Session{{}, {}}
+	for _, c := range []struct {
+		list []hostlink.Session
+		busy bool
+		want string
+	}{
+		{one, false, "结束将停止其后台对话进程。"},
+		{one, true, "该对话仍在进行"},
+		{two, false, "结束将停止它们的后台对话进程。"},
+		{two, true, "其中包含正在进行"},
+	} {
+		if got := endConfirmSummary(c.list, c.busy, nil); !strings.HasPrefix(got, c.want) {
+			t.Errorf("%d 个、busy=%v：%q", len(c.list), c.busy, got)
+		}
+	}
 }

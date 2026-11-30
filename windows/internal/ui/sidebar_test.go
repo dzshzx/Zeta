@@ -5,7 +5,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/egoist/mygo/ui"
@@ -71,7 +70,7 @@ func TestCurrentSessionCard(t *testing.T) {
 // sidebarScenes 是侧栏的预览：搜索中、正开着的会话在回答、别的会话有草稿。
 var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 	"sidebar-search": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.listSample()
 		f.push(`"session":"s1"`)
 		f.devices.SearchHits = map[string]map[string]string{f.id: {"s3": "…日志里 README 的构建命令报错…"}}
@@ -80,19 +79,21 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 		f.tt.Frame()
 	},
 	"sidebar-current": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.listSample()
 		f.push(`"session":"s1","busy":true`)
 	},
 	"sidebar-draft": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.listSample()
-		f.app.draftBook().records["s2"] = drafts.Draft{Key: "s2", Text: "登录按钮再大一点，颜色换成"}
-		f.tt.Frame()
+		f.click(t, "修登录页") // 在 s2 里写一半，回到 s1
+		f.click(t, "消息")
+		f.tt.Type("登录按钮再大一点，颜色换成")
+		f.click(t, "改 README 的构建命令")
 	},
 	// 排序菜单开着（最新回答）
 	"sidebar-sort-menu": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.sortSample()
 		f.push(`"session":"s1"`)
 		f.tt.Move(120, 500)
@@ -109,7 +110,7 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 	},
 	// 手动排序：按住「部署脚本」拖到「修登录页」的下半，还没松手
 	"sidebar-manual-drag": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.sortSample()
 		f.push(`"session":"s1"`)
 		f.hub.SetSort(settings.SortManual)
@@ -123,9 +124,9 @@ var sidebarScenes = map[string]func(t *testing.T, f *chatFixture){
 	},
 	// 后台任务面板：别的两个会话在后台进行，当前对话有两个后台任务
 	"all-tasks": func(t *testing.T, f *chatFixture) {
-		f.showTurn(t, false)
+		f.openChat(t)
 		f.listSample()
-		f.push(`"session":"s1",` + twoTasks)
+		f.push(`"session":"s1",` + oneTask)
 		f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s2": {State: "answering", Tasks: 1}, "s3": {State: "waiting"}})
 		f.tt.Frame()
 		f.click(t, "后台任务")
@@ -296,5 +297,29 @@ func TestAgo(t *testing.T) {
 		if got := ago(now.Add(-c.d), now); got != c.want {
 			t.Errorf("%v 前：%q，要 %q", c.d, got, c.want)
 		}
+	}
+}
+
+// 侧栏里有没发出的草稿的会话行尾标「草稿」（同手机版），草稿的开头接在悬停提示里；正开着的那个不标。
+// 什么时候有草稿、提示里写什么在 chatpage 的 TestRowDrafts。
+func TestSidebarMarksDrafts(t *testing.T) {
+	f := newChatFixture(t)
+	marked := func() (bool, string) {
+		t.Helper()
+		row, ok := f.tt.AccessByRole(ui.RoleButton, "修登录页")
+		if !ok {
+			t.Fatalf("没有这一行：%q", f.tt.Texts())
+		}
+		return f.shows("草稿"), row.Description
+	}
+	f.click(t, "修登录页")
+	f.click(t, "消息")
+	f.tt.Type("登录页的按钮\n  再大一点")
+	if on, _ := marked(); on {
+		t.Fatalf("正开着的会话不标草稿：%q", f.tt.Texts())
+	}
+	f.newChat(t)
+	if on, tip := marked(); !on || !strings.HasSuffix(tip, "草稿：登录页的按钮") {
+		t.Fatalf("切走后：标了 %v，提示 %q", on, tip)
 	}
 }

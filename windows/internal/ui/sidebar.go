@@ -7,8 +7,8 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
-	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,7 +29,7 @@ func (a *App) sidebar(c *ui.Context) {
 		if hosts {
 			ui.Column(c).Padding(0, 10, 8, 10).Gap(6).Shrink(0).Children(func() {
 				widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(a.newChat)
-				a.tasksEntry(c)
+				a.chat.TasksEntry(c)
 				ui.Row(c).FillWidth().Children(func() { a.searchField(c) })
 				ui.Row(c).FillWidth().Padding(2, 0, 0, 0).Children(func() { a.hostSwitcher(c) })
 			})
@@ -85,7 +85,7 @@ func (a *App) hostSwitcher(c *ui.Context) {
 		m.Separator()
 		for _, x := range h.Hosts() {
 			name := x.Name()
-			if off := offLabel(x); off != "" {
+			if off := chatpage.OffLabel(x); off != "" {
 				name += " · " + off
 			}
 			if m.Choice(name, !all && x.ID == h.Backend()) {
@@ -193,8 +193,8 @@ func (a *App) currentSession() hostlink.Session {
 	if c == nil {
 		return hostlink.Session{}
 	}
-	if p := a.pane; p != nil && p.src == c {
-		return hub.MergeCurrentSession(c, &p.state)
+	if state, src := a.chat.State(); state != nil && src == c {
+		return hub.MergeCurrentSession(c, state)
 	}
 	return hub.MergeCurrentSession(c, nil)
 }
@@ -210,13 +210,13 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	current := a.showing(s)
 	needle := strings.TrimSpace(a.hub.Query())
 	place := a.place(s, needle != "")
-	draft, hasDraft := a.rowDraft(s)
+	draft, hasDraft := a.chat.RowDraft(s)
 	if hasDraft {
 		place += "\n" + locales.SidebarDraftLine(draft)
 	}
 	key := hub.Key(s)
 	row := ui.Row(c.Key(key)).Margin(0.5, 10).MinHeight(36).Padding(0, 6, 0, 10).Gap(8).AlignItems(ui.Center).
-		Focusable().Label(rowTitle(s)).Description(place).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+		Focusable().Label(chatpage.RowTitle(s)).Description(place).Role(ui.RoleButton).Cursor(ui.CursorPointer)
 	a.rowCard(c, row, s, draft, hasDraft, needle != "")
 	line := noLine
 	if movable {
@@ -257,7 +257,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	row.Children(func() {
 		harnessMark(c, s.Harness, s.Ended, emphasized, rowBg)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
-			highlighted(c, rowTitle(s), needle, widget.SizeBodyM, titleWeight, titleInk).SingleLine().Ellipsis("…")
+			highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, titleInk).SingleLine().Ellipsis("…")
 			if snippet != "" {
 				highlighted(c, snippet, needle, widget.SizeBodyXS, 0, k.Secondary).MaxLines(2).Ellipsis("…")
 			}
@@ -307,9 +307,9 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 		ink = k.Text
 	}
 	box := ui.Box(c).Size(18, 18).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Label(harnessDisplayName(harness))
+		Label(chatpage.HarnessDisplayName(harness))
 	box.Children(func() {
-		ui.Icon(c, harnessIcon(harness)).Size(14, 14).TextColor(ink)
+		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(14, 14).TextColor(ink)
 		if !ended {
 			ui.Box(c).Absolute().Right(0).Bottom(0).Size(6.6, 6.6).Radius(3.3).
 				Background(k.Success).Border(1, bg)
@@ -317,16 +317,11 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 	})
 }
 
-// rowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。
-func rowTitle(s hostlink.Session) string {
-	return hub.SessionTitle(s, i18n.Locale(), locales.SidebarUntitled())
-}
-
 // rowStatus 是会话 s 行尾的状态：复用 hub.RowStatus，当前会话确认框就在眼前，等确认统一降为回答中。
 func (a *App) rowStatus(s hostlink.Session, current bool) hub.Status {
 	var local hub.Local
-	if p := a.pane; current && p != nil {
-		local = hub.LocalFromState(p.state)
+	if state, _ := a.chat.State(); current && state != nil {
+		local = hub.LocalFromState(*state)
 	}
 	return a.hub.RowStatus(s, current, local)
 }
@@ -348,7 +343,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 		tip.Children(func() {
 			ui.Column(c).FillWidth().Gap(6).Children(func() {
 				ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, rowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).
+					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if s.Updated > 0 {
 						ui.Text(c, ago(time.UnixMilli(s.Updated), time.Now())).FontSize(widget.SizeBodyXS).
@@ -357,7 +352,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 				})
 				line(widget.IconFolder, s.Place(), k.Secondary)
 				line(widget.IconServer, a.hub.Name(s.Backend), k.Secondary)
-				line(harnessIcon(s.Harness), harnessCLIName(s.Harness), k.Secondary)
+				line(chatpage.HarnessIcon(s.Harness), chatpage.HarnessCLIName(s.Harness), k.Secondary)
 				switch {
 				case s.External:
 					line(widget.IconTerminal, locales.SidebarRunningElsewhere(), k.Secondary)

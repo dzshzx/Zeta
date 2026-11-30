@@ -1,0 +1,124 @@
+// Package chatpage 是桌面版的聊天页：聊天窗格（标题栏、聊天列表、输入栏、确认卡片）、盖在窗格上的后台任务页与子代理页、
+// 后台任务面板、各对话没发的输入、输入栏的模型来源和聊天里的系统通知。窗口外壳（侧栏、设置、设备页）在上一层的 ui 包，
+// 经 Shell 交给它做的事；这里只画中枢（hub）的对话、把操作交给它，要等设备的事放到后台跑，结果经 post 回到主线程再改状态。
+package chatpage
+
+import (
+	"time"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/egoist/mygo/i18n"
+	"github.com/egoist/mygo/ui"
+)
+
+// Shell 是聊天页要窗口外壳做的事。都在主线程上调。
+type Shell interface {
+	// OpenSession 打开会话 s（侧栏点了一行那样）。
+	OpenSession(s hostlink.Session)
+	// NewChat 开一个新对话（侧栏的「新对话」）。
+	NewChat()
+	// SetConnected 打开、关上设备 id 的「连接」。
+	SetConnected(id string, on bool)
+	// OpenDeviceSettings 打开设备 id 上工具 tool 的设置页；permissions 时直接进权限，工作目录是 cwd。打不开（没这台、
+	// 要权限而那台关着连接）时返回 false。
+	OpenDeviceSettings(id, tool string, permissions bool, cwd string) bool
+	// Say 弹框说一声结果。
+	Say(title, message string)
+	// Window 是真窗口（在不在前台、发通知、撤通知）。
+	Window() Window
+	// SidebarHidden 报告侧栏收起了没有（收起时左上角浮着展开侧栏、新对话两个按钮）。
+	SidebarHidden() bool
+	// ShowTasks 让主区域换成后台任务面板（true）或回到聊天（false）；TasksShown 报告它这一帧在不在显示。
+	ShowTasks(on bool)
+	TasksShown() bool
+}
+
+// Window 是聊天页碰真窗口的几样。
+type Window interface {
+	// Foreground 报告窗口在不在前台。
+	Foreground() bool
+	// Notify 发一条系统通知（notify.go：回答完了、等你回应而窗口不在前台时）。
+	Notify(n Note)
+	// Withdraw 撤掉编号 id 的系统通知（等的请求处理掉了）；已经没了的什么也不做。
+	Withdraw(id string)
+}
+
+// Page 是聊天页的状态：跟着中枢的对话的窗格，和窗格以外、跟着整个窗口的（各对话的草稿、各台设备的模型来源、看大图、通知）。
+// 接收者叫 a，同 ui 包的 App。
+type Page struct {
+	hub   *hub.Hub
+	run   func(func()) // 在后台跑
+	post  func(func()) // 交回主线程跑（窗口的 Update）
+	now   func() time.Time
+	shell Shell
+
+	pane       *chatPane               // 聊天窗格，跟着中枢的对话
+	drafts     *draftBook              // 各对话没发的输入（drafts.go）
+	modelLists map[string]*modelSource // 各台设备的模型来源（models.go）
+
+	path    pathAttach // 「输入路径」的对话框
+	prompts promptsUI  // 常用指令的对话框
+	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，attachments.go）；New 给真的，测试里换掉。
+	sys System
+	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
+	images *imageFiles
+	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil。
+	viewer *chatview.Viewer
+
+	// waitingNotes 是正显示着「等你回应」的系统通知的编号（notify.go）：那个请求处理掉了就撤掉。
+	waitingNotes map[string]bool
+}
+
+// New 建聊天页。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update），now 是时钟，shell 是窗口外壳；
+// 碰系统经 sys（真的是 OSSystem），图片的临时文件写在 tempImages（真的是 SystemTempImages）。
+func New(h *hub.Hub, run, post func(func()), now func() time.Time, shell Shell, sys System, tempImages string) *Page {
+	return &Page{hub: h, run: run, post: post, now: now, shell: shell, sys: sys, images: newImageFiles(tempImages, sys)}
+}
+
+// async 在后台跑 work，它返回的函数交回主线程跑。
+func (a *Page) async(work func() func()) {
+	a.run(func() {
+		apply := work()
+		a.post(apply)
+	})
+}
+
+// openImages 打开看大图：从 list 的第 index 张看起，图从发出它的列表 from 里取，保存、打开经它的 Files（a.images）。
+func (a *Page) openImages(from *chatview.Chat, list []items.Image, index int) {
+	a.viewer = chatview.NewViewer(from, list, index)
+}
+
+// ViewImages 画开着的看大图（盖住整个窗口），关上了丢掉；返回画完以后它还开着。
+func (a *Page) ViewImages(c *ui.Context) bool {
+	if a.viewer != nil && !a.viewer.View(c) {
+		a.viewer = nil
+	}
+	return a.viewer != nil
+}
+
+// RowTitle 是一行会话的标题：没有标题时是第一句话，都没有时是「未命名对话」。
+func RowTitle(s hostlink.Session) string {
+	return hub.SessionTitle(s, i18n.Locale(), locales.SidebarUntitled())
+}
+
+// OffLabel 是「连接」关着的设备在设置侧栏和侧栏设备菜单里注明的字；开着时是空。
+func OffLabel(x sshlink.Host) string {
+	if x.Off {
+		return locales.SettingsOff()
+	}
+	return ""
+}
+
+// State 是聊天窗格开着的对话的状态和窗格跟着的中枢对话；没开着窗格时都是 nil。
+func (a *Page) State() (*chat.State, *hub.Chat) {
+	if a.pane == nil {
+		return nil, nil
+	}
+	return &a.pane.state, a.pane.src
+}

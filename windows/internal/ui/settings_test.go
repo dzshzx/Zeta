@@ -324,9 +324,9 @@ func TestSettingsPreviews(t *testing.T) {
 		}},
 	}
 	for _, s := range scenes {
-		for _, look := range previewLooks {
+		for _, look := range uitest.Looks {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			dark := look.dark
+			dark := look.Dark
 			f := newSettingsFixture(t)
 			f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet","permissions":{"defaultMode":"acceptEdits"}}`)
 			f.updates.available = true
@@ -337,10 +337,10 @@ func TestSettingsPreviews(t *testing.T) {
 			f.tt.Move(1275, 5) // 指针挪开，不留悬停的底色
 			f.tt.Advance(2 * time.Second)
 			f.tt.Frame()
-			look.speak(t, f.tt)
+			look.Speak(t, f.tt)
 			f.tt.Frame()
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, s.name+"-"+look.suffix()+".png"))
+			out, err := os.Create(filepath.Join(dir, s.name+"-"+look.Suffix()+".png"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -350,19 +350,6 @@ func TestSettingsPreviews(t *testing.T) {
 			_ = out.Close()
 		}
 	}
-}
-
-// press 点无障碍名字是 name 的那个控件（开关、下拉这类，不算同名的一段字）。
-func (f *fixture) press(t *testing.T, name string) {
-	t.Helper()
-	for _, a := range f.tt.AccessAll() {
-		if a.Name == name && a.Role != ui.RoleText {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			f.tt.Frame()
-			return
-		}
-	}
-	t.Fatalf("没有 %q；%q", name, f.tt.Texts())
 }
 
 // 聊天页的用量弹出框最上面是这台的订阅额度（同手机版），打开时先读存着的（核心据此说是不是订阅），再借开着的进程问一次。
@@ -448,5 +435,16 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.notSee(t, "每周 · 全部模型", "还没有登录")
 	if f.shows("订阅额度") || f.shows("刷新") { // 中转一组的说明里也有「订阅额度」几个字，按整段比
 		t.Fatalf("在用中转还显示额度：%q", f.tt.Texts())
+	}
+}
+
+// 设置「常规」里的「自动加载网络图片」存进设置（键同手机版）；聊天里跟着它的样子在 chatpage 的 TestAutoLoadRemoteImagesSetting。
+func TestAutoLoadRemoteImagesSwitch(t *testing.T) {
+	f := newFixture(t)
+	f.click(t, "设置")
+	f.see(t, "对话", "自动加载网络图片")
+	f.press(t, "自动加载网络图片")
+	if !f.hub.Settings().AutoLoadRemoteImages() {
+		t.Fatal("开关没存上")
 	}
 }
