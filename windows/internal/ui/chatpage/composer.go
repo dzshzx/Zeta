@@ -444,13 +444,14 @@ func modelLabel(s chat.State, groups ...[]chat.ModelOption) string {
 	if s.Model != nil && *s.Model != "" && *s.Model != chat.DefaultModel {
 		return chat.ModelName(*s.Model, groups...)
 	}
-	if s.ReportedModel != "" && !chat.IsDefaultTarget(s.ReportedModel, groups...) {
-		return chat.ModelName(s.ReportedModel, groups...)
+	if s.ReportedModel == "" {
+		return locales.ComposerDefault()
 	}
-	if s.ReportedModel != "" {
-		return locales.ComposerModelDefault(chat.ModelName(s.ReportedModel, groups...))
+	name := chat.ModelName(s.ReportedModel, groups...)
+	if !chat.IsDefaultTarget(s.ReportedModel, groups...) {
+		return name
 	}
-	return locales.ComposerDefault()
+	return locales.ComposerModelDefault(name)
 }
 
 // effortLevels 是思考强度的几档（Claude Code 的 effort）。

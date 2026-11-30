@@ -103,6 +103,8 @@ type trackedTool struct {
 	subagentID      string
 	subagentDesc    string
 	subagentType    string
+	subagentRole    string
+	subagentPrompt  string
 	subagentStarted bool
 }
 
@@ -263,6 +265,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 			map[string]any{"type": "tool_use", "id": callID, "name": tr.name, "input": normalizeInputObj(tr.rawInput)},
 		})
 	}
+	if tr.name == "invoke_subagent" && finished && !tr.done {
+		b.fillSubagentFromTranscript(tr, u)
+	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
 	}
@@ -370,10 +375,13 @@ func absorbSubagentInfo(tr *trackedTool, u acpToolUpdate) {
 		var in struct {
 			Role     string `json:"Role"`
 			TypeName string `json:"TypeName"`
+			Prompt   string `json:"Prompt"`
 		}
 		if json.Unmarshal(tr.rawInput, &in) == nil {
-			tr.subagentDesc = cmp.Or(strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName))
+			tr.subagentRole = strings.TrimSpace(in.Role)
 			tr.subagentType = strings.TrimSpace(in.TypeName)
+			tr.subagentPrompt = strings.TrimSpace(in.Prompt)
+			tr.subagentDesc = cmp.Or(tr.subagentRole, tr.subagentType)
 		}
 	}
 	if tr.subagentID != "" {
@@ -423,12 +431,6 @@ func findUUIDInAny(v any) string {
 
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
 	resText := toolResultText(tr, u.RawOutput)
-	if tr.name == "invoke_subagent" {
-		resText = b.resolveSubagentFromTranscript(tr, resText)
-		if tr.subagentID != "" && !tr.subagentStarted {
-			b.emitSubagentStarted(callID, tr)
-		}
-	}
 	var content any = resText
 	if len(tr.images) > 0 {
 		blocks := make([]any, 0, len(tr.images)+1)
@@ -722,27 +724,22 @@ func stringifyOutput(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// resolveSubagentFromTranscript 在 ACP 没带子代理 UUID 或结果文字时，到父会话 transcript.jsonl 里按调用参数补上；
-// 返回这次调用的结果文字（ACP 给了就用 ACP 的）。
-func (b *bridge) resolveSubagentFromTranscript(tr *trackedTool, resText string) string {
-	if tr.subagentID != "" && resText != "" {
-		return resText
+// fillSubagentFromTranscript：invoke_subagent 完成时 ACP 没带子代理 UUID 或结果文字（agy 1.5.20 两样都不带），
+// 按调用参数到父会话 transcript.jsonl 里补上；结果文字只在查到的就是这个子代理时采用，后台子代理是「Created the following subagent」回执。
+func (b *bridge) fillSubagentFromTranscript(tr *trackedTool, u acpToolUpdate) {
+	missingText := toolResultText(tr, u.RawOutput) == ""
+	if tr.subagentID != "" && !missingText {
+		return
 	}
 	b.mu.Lock()
 	sid := b.sessionID
 	b.mu.Unlock()
-	var in struct {
-		Role     string `json:"Role"`
-		TypeName string `json:"TypeName"`
-		Prompt   string `json:"Prompt"`
+	childID, output := agystore.FindSubagentByCall(b.agyDir, sid, tr.subagentRole, tr.subagentType, tr.subagentPrompt)
+	if childID == "" || tr.subagentID != "" && tr.subagentID != childID {
+		return
 	}
-	_ = json.Unmarshal(tr.rawInput, &in)
-	childID, output := agystore.FindSubagentByCall(b.agyDir, sid, strings.TrimSpace(in.Role), strings.TrimSpace(in.TypeName), strings.TrimSpace(in.Prompt))
-	if tr.subagentID == "" {
-		tr.subagentID = childID
+	tr.subagentID = childID
+	if missingText && output != "" {
+		tr.texts = []string{output}
 	}
-	if resText == "" && childID == tr.subagentID {
-		return output
-	}
-	return resText
 }
