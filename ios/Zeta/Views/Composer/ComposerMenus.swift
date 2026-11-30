@@ -74,10 +74,11 @@ struct ModeMenu: View {
 
     var body: some View {
         Menu {
-            Picker("权限模式", selection: choice) {
-                ForEach(composer.modes, id: \.value) { mode in
-                    Text(mode.name).tag(mode.value)
-                }
+            if let allowAll = composer.allowAll {
+                Section("模式") { modePicker }
+                Section("工具放行") { allowAllToggle(allowAll) }
+            } else {
+                modePicker
             }
         } label: {
             Label(label, systemImage: icon)
@@ -85,6 +86,23 @@ struct ModeMenu: View {
                 .foregroundStyle(tint)
                 .frame(width: 32, height: 32)
         }
+    }
+
+    private var modePicker: some View {
+        Picker("权限模式", selection: choice) {
+            ForEach(composer.modes, id: \.value) { mode in
+                Text(mode.name).tag(mode.value)
+            }
+        }
+    }
+
+    /// Antigravity 对话的「本对话全部放行」：菜单里的 Toggle 画成可勾选的一项；锁定时由设置决定，勾着且不能点。
+    private func allowAllToggle(_ allowAll: AllowAll) -> some View {
+        Toggle(isOn: Binding(get: { allowAll.enabled }, set: { model.setAllowAll($0) })) {
+            Text("本对话全部放行")
+            Text(allowAll.locked ? "设置里已是全部放行" : "只管这一个对话，不改设置")
+        }
+        .disabled(allowAll.locked)
     }
 
     private var label: String {
@@ -95,9 +113,14 @@ struct ModeMenu: View {
         Binding(get: { composer.mode }, set: { model.choose("composer.mode", $0) })
     }
 
+    /// 按钮按哪一档画：Antigravity 开着本对话全部放行时和 Claude Code 的完全放行一样用红色警示，否则按模式。
+    private var shownMode: String {
+        composer.allowAll?.enabled == true ? "bypassPermissions" : composer.mode
+    }
+
     /// 同桌面版 modeIcon：逐项确认和没指定时灰色，计划青色，自动接受编辑紫色，自动判断蓝色，完全放行红色。
     private var icon: String {
-        switch composer.mode {
+        switch shownMode {
         case "plan": "map"
         case "acceptEdits": "pencil.circle"
         case "auto": "a.circle"
@@ -107,7 +130,7 @@ struct ModeMenu: View {
     }
 
     private var tint: Color {
-        switch composer.mode {
+        switch shownMode {
         case "plan": .cyan
         case "acceptEdits": .purple
         case "auto": .blue

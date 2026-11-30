@@ -15,7 +15,6 @@ struct AgySettingsView: View {
     @State private var gcpLocation = ""
     @State private var workspaces = ""
 
-    private static let toolPerms = ["", "request-review", "proceed-in-sandbox", "always-proceed", "strict"]
     private static let reviewPols = ["", "asks-for-review", "agent-decides", "always-proceed"]
     private static let queuePols = ["", "queue", "send-immediately"]
 
@@ -51,7 +50,6 @@ struct AgySettingsView: View {
     @ViewBuilder
     private func policySection(_ cur: AgySettings) -> some View {
         Section("权限与沙箱") {
-            policyPicker("工具权限策略", Self.toolPerms, binding(cur.toolPermission, key: "toolPermission"))
             Toggle("终端沙箱", isOn: binding(cur.enableTerminalSandbox, key: "enableTerminalSandbox"))
             Toggle("允许访问工作区外文件", isOn: binding(cur.allowNonWorkspaceAccess, key: "allowNonWorkspaceAccess"))
             policyPicker("产物审查策略", Self.reviewPols, binding(cur.artifactReviewPolicy, key: "artifactReviewPolicy"))

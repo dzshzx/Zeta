@@ -1874,6 +1874,116 @@
         }
       }
     },
+    "默认模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default mode"
+          }
+        }
+      }
+    },
+    "默认工具放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Default tool approval"
+          }
+        }
+      }
+    },
+    "逐项审核": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review each"
+          }
+        }
+      }
+    },
+    "沙箱内放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow in sandbox"
+          }
+        }
+      }
+    },
+    "全部放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all"
+          }
+        }
+      }
+    },
+    "严格": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strict"
+          }
+        }
+      }
+    },
+    "模式": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode"
+          }
+        }
+      }
+    },
+    "工具放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool approval"
+          }
+        }
+      }
+    },
+    "本对话全部放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow all in this chat"
+          }
+        }
+      }
+    },
+    "只管这一个对话，不改设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This chat only; settings stay the same"
+          }
+        }
+      }
+    },
+    "设置里已是全部放行": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Already set to allow all in settings"
+          }
+        }
+      }
+    },
     "询问": {
       "localizations": {
         "en": {
@@ -7781,9 +7891,6 @@
     },
     "权限与沙箱": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Permissions & Sandbox" } } }
-    },
-    "工具权限策略": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Tool permission policy" } } }
     },
     "终端沙箱": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Terminal sandbox" } } }
