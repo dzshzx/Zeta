@@ -183,6 +183,7 @@ object RemoteHosts {
             val hostname: String? = null,
             val agy: String = "",
             val matchedKey: String? = null,
+            val token: String? = null,
         ) : Probe
 
         data class Failed(val reason: String) : Probe

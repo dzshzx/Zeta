@@ -81,8 +81,8 @@ func TestConnectSwitchIsSaved(t *testing.T) {
 	}
 }
 
-// SyncHosts 把某台设备的 Off 设为 true 时，同时放开它的聊天窗格对话并关闭全部后台对话，不再监听该设备。
-func TestSyncHostsTurnedOffReleasesChatAndBackground(t *testing.T) {
+// SetConnected(id, false) 关掉某台设备时，同时放开它的聊天窗格对话并关闭全部后台对话，不再监听该设备。
+func TestSetConnectedOffReleasesChatAndBackground(t *testing.T) {
 	h, d := newSyncHub(t)
 	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
 	h.Start()
@@ -100,12 +100,12 @@ func TestSyncHostsTurnedOffReleasesChatAndBackground(t *testing.T) {
 	link := d.Chat(remote.ID)
 	link.Took()
 
-	off := remote
-	off.Off = true
-	h.SyncHosts([]sshlink.Host{off})
+	if err := h.SetConnected(remote.ID, false); err != nil {
+		t.Fatalf("SetConnected false: %v", err)
+	}
 
 	if ch := h.Chat(); ch == nil || ch.Conv != nil || ch.Opening || ch.Backend != remote.ID {
-		t.Fatalf("chat after SyncHosts Off=true: %+v", ch)
+		t.Fatalf("chat after SetConnected false: %+v", ch)
 	}
 	if len(h.BackgroundSessions()) != 0 {
 		t.Fatalf("background sessions still active: %d", len(h.BackgroundSessions()))

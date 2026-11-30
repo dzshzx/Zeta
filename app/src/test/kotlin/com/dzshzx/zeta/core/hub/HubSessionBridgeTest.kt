@@ -3,7 +3,10 @@ package com.dzshzx.zeta.core.hub
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.LinuxEnv
+import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSearchProgress
@@ -12,18 +15,23 @@ import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.core.notify.NotifyRule
+import com.dzshzx.zeta.core.notify.NotifyRuleStore
+import com.dzshzx.zeta.core.schedule.ScheduleRule
+import com.dzshzx.zeta.core.schedule.ScheduleStore
+import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
+import java.time.LocalTime
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -198,18 +206,22 @@ class HubSessionBridgeTest {
         )
 
         val hub = newOfflineHub()
-        hub.settings.remoteHosts = listOf(host1, host2)
         hub.settings.backend = host1.id
         hub.settings.paneAll = false
 
         val client = startRealHubClient(hubDir)
         val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
         hub.sessionList.attachHubBridge(bridge)
+        hub.attachDeviceBridge(bridge)
         assertTrue(hub.sessionList.hubDriven)
 
-        // 1. 首次刷新：拉到 host1 的两条会话
+        // 1. 首次刷新：拉到 host1 的两条会话并投影全部远程设备
         hub.sessionList.refresh()
-        awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) }
+        awaitMain {
+            hub.devicesSynced &&
+                hub.remoteHosts.map { it.id } == listOf(host1.id, host2.id) &&
+                hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2)
+        }
         assertEquals(SessionSort.Replied, hub.sessionList.sort)
         assertEquals(listOf(s1, s2), hub.sessionList.sessions.map { it.id })
 
@@ -272,16 +284,176 @@ class HubSessionBridgeTest {
         assertFalse(file1.exists())
         assertFalse(file2.exists())
 
-        // 11. 不可达设备的 problem 投射到 SessionList.problem
-        val hosts = listOf(host1, host2, badHost)
-        hub.settings.remoteHosts = hosts
-        client.call(
-            "devices.sync",
-            buildJsonObject { put("hosts", RemoteHosts.encode(hosts)) },
-        )
-        hub.sessionList.listOnly(badHost.id)
+        // 11. 经 device.add 添加不可达设备，problem 投射到 SessionList.problem
+        val badProbe =
+            RemoteHosts.Probe.Ok(
+                home = badHost.home,
+                claude = "2.0.0",
+                system = "Linux x86_64",
+                hostKey = badHost.hostKey,
+            )
+        val addedBad =
+            hub.addRemoteHost(badHost.target, RemoteHost.Via.Direct, badProbe).getOrThrow()
+        hub.onRemoteHostAdded(addedBad, badProbe)
+        hub.sessionList.listOnly(addedBad.id)
         awaitMain { !hub.sessionList.problem.isNullOrBlank() }
         assertNotNull(hub.sessionList.problem)
+    }
+
+    @Test
+    fun realZetaHubDrivesDeviceSingleOpMutationsAndLocalPersistence() {
+        ScheduleStore.reload(app)
+        NotifyRuleStore.reload(app)
+        val remoteHome = File(tempDir, "dev-home").apply { mkdirs() }
+        File(remoteHome, ".local/bin").mkdirs()
+        File(remoteHome, ".local/bin/claude").apply {
+            writeText("#!/bin/sh\necho '2.1.0 (Claude Code)'\n")
+            setExecutable(true)
+        }
+        val srv = TestSshServer(key, remoteHome).also(servers::add)
+        val target = "zeta-test@127.0.0.1:${srv.target.port}"
+        val keyStore = MemorySshKeyStore()
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = keyStore,
+                    hubProgram = ::hubBinary,
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        hub.settings.env =
+            LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/home/zeta")
+        assertTrue(platform.zetaHub.start() > 0L)
+
+        // 1. 经 probe.via → add(token) 添加远程直连设备（不写 zeta.xml 的 remoteHosts）
+        val probed = hub.probeRemote(target, RemoteHost.Via.Direct) as RemoteHosts.Probe.Ok
+        assertNotNull("probe.via 应返回 token", probed.token)
+        val added = hub.addRemoteHost(target, RemoteHost.Via.Direct, probed).getOrThrow()
+        hub.onRemoteHostAdded(added, probed)
+        awaitMain { hub.remoteHost(added.id)?.target == target }
+        assertTrue("设备变动不应写回 zeta.xml 的 remoteHosts", hub.settings.remoteHosts.isEmpty())
+
+        // 2. 改名、改默认目录、开关连接、信任新指纹、切换登录密钥与删密钥清引用
+        hub.rename(added.id, "工作站甲")
+        hub.setDefaultCwd(added.id, "${remoteHome.path}/work")
+        hub.rename(Backends.LOCAL, "我的测试机")
+        hub.setDefaultCwd(Backends.LOCAL, "/home/zeta/proj")
+        platform.flushHubSync()
+        awaitMain {
+            hub.backendName(added.id) == "工作站甲" &&
+                hub.defaultCwd(added.id) == "${remoteHome.path}/work" &&
+                hub.backendName(Backends.LOCAL) == "我的测试机" &&
+                hub.defaultCwd(Backends.LOCAL) == "/home/zeta/proj"
+        }
+
+        // 清空本机自定义名应回退到平台真实设备名
+        hub.rename(Backends.LOCAL, "")
+        platform.flushHubSync()
+        awaitMain {
+            hub.customName(Backends.LOCAL) == null &&
+                hub.backendName(Backends.LOCAL) == platform.deviceName
+        }
+
+        val tmpKey = File(tempDir, "imp_ed25519")
+        assertEquals(
+            0,
+            ProcessBuilder("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", tmpKey.path)
+                .start()
+                .waitFor(),
+        )
+        val parsedKey =
+            platform.zetaHub.parseKey(tmpKey.readText())
+                as com.dzshzx.zeta.core.ssh.KeyParseResult.Ok
+        val savedKey =
+            keyStore.save(
+                "工作密钥",
+                parsedKey.pem,
+                parsedKey.publicKey,
+                parsedKey.fingerprint,
+                parsedKey.algorithm,
+            )
+        hub.setHostKey(added.id, savedKey.id)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id)?.key == savedKey.id }
+
+        hub.deleteImportedKey(savedKey.id)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id)?.key == null }
+
+        hub.setConnected(added.id, false)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id)?.connected == false }
+        hub.setConnected(added.id, true)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id)?.connected == true }
+
+        // 3. device.check 正常探测并返回结果
+        val check = hub.checkRemoteHost(added.id)
+        assertTrue("device.check 应成功：$check", check is DeviceCheckResult.Ok)
+
+        // 4. device.trust_hostkey 写入新主机公钥并同步投影
+        val newHostKey = RemoteHosts.encodeKey(SshKey.generate("new-host").blob)
+        hub.trustHostKey(added.id, newHostKey)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id)?.hostKey == newHostKey }
+
+        // 5. device.setvia 切换连法为经 Debian
+        val viaResult =
+            hub.changeViaRemote(added.id, RemoteHost.Via.Debian, "deb-alias", null, null)
+        assertTrue("device.setvia 应成功：$viaResult", viaResult.isSuccess)
+        hub.applyViaChanged(added.id, RemoteHost.Via.Debian, "deb-alias", null, null)
+        awaitMain {
+            val h = hub.remoteHost(added.id)
+            h?.via == RemoteHost.Via.Debian && h.target == "deb-alias" && h.hostKey == null
+        }
+
+        // 6. 删除设备时同步清理定时任务与通知规则，并回退到 local
+        ScheduleStore.update(app) {
+            listOf(
+                ScheduledTask(
+                    "t-local",
+                    "本地",
+                    "hi",
+                    ScheduleRule.Daily(LocalTime.of(9, 0)),
+                    backend = Backends.LOCAL,
+                ),
+                ScheduledTask(
+                    "t-remote",
+                    "远端",
+                    "hi",
+                    ScheduleRule.Daily(LocalTime.of(9, 0)),
+                    backend = added.id,
+                ),
+            )
+        }
+        NotifyRuleStore.update(app) {
+            listOf(
+                NotifyRule(
+                    id = "n-local",
+                    name = "本地",
+                    packageName = "pkg.a",
+                    appLabel = "A",
+                    prompt = "p",
+                    backend = Backends.LOCAL,
+                ),
+                NotifyRule(
+                    id = "n-remote",
+                    name = "远端",
+                    packageName = "pkg.b",
+                    appLabel = "B",
+                    prompt = "p",
+                    backend = added.id,
+                ),
+            )
+        }
+        hub.selectBackend(added.id)
+        hub.removeRemoteHost(added.id)
+        platform.flushHubSync()
+        awaitMain { hub.remoteHost(added.id) == null && hub.backend == Backends.LOCAL }
+        assertNull(hub.remoteHost(added.id))
+        assertEquals(listOf("t-local"), ScheduleStore.load(app).map { it.id })
+        assertEquals(listOf("n-local"), NotifyRuleStore.load(app).map { it.id })
     }
 
     @Test

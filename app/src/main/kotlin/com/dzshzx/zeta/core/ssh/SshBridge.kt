@@ -73,9 +73,6 @@ interface SshBridge {
     /** 已导入的外部私钥库。 */
     val keyStore: ImportedKeyStore
 
-    /** 设备未指定密钥时自动试通某把私钥后的回调。 */
-    var onKeyMatched: ((hostId: String, keyId: String) -> Unit)?
-
     /** 校验并解开导入的 SSH 私钥（支持口令），绝不把私钥或口令写进日志。 */
     fun parseKey(keyText: String, passphrase: String = ""): KeyParseResult
 

@@ -144,21 +144,12 @@ class AndroidHubPlatform(
     override val ssh: SshBridge =
         object : SshBridge {
             private val ownKeyLazy: SshKey by lazy(keyFactory)
-            @Volatile
-            private var keyMatchedCallback: ((hostId: String, keyId: String) -> Unit)? = null
 
             override val key: SshKey
                 get() = if (zetaHubLazy.isInitialized()) zetaHubLazy.value.key else ownKeyLazy
 
             override val keyStore: ImportedKeyStore
                 get() = this@AndroidHubPlatform.keyStore
-
-            override var onKeyMatched: ((hostId: String, keyId: String) -> Unit)?
-                get() = keyMatchedCallback
-                set(value) {
-                    keyMatchedCallback = value
-                    if (zetaHubLazy.isInitialized()) zetaHubLazy.value.onKeyMatched = value
-                }
 
             override fun parseKey(keyText: String, passphrase: String) =
                 zetaHub.parseKey(keyText, passphrase)
@@ -226,7 +217,6 @@ class AndroidHubPlatform(
             .also { client ->
                 client.addObserver(hubSettingsSync)
                 client.addObserver(hubStartFailures)
-                client.onKeyMatched = ssh.onKeyMatched
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
                 accountsBridge?.bindClient(client)
@@ -306,6 +296,7 @@ class AndroidHubPlatform(
             compBridge.bindClient(client)
         }
         hub.sessionList.attachHubBridge(bridge)
+        hub.attachDeviceBridge(bridge)
         hub.attachAccountsBridge(acctBridge)
         hub.attachConfigBridge(cfgBridge)
         hub.attachComposerBridge(compBridge)
@@ -313,13 +304,17 @@ class AndroidHubPlatform(
 
     private fun activateConversationBridgeIfAvailable() {
         if (!hubBinaryAvailable()) return
-        val bridge = HubConversationBridge(hub, { zetaHub }) { hubSettingsSync.flush(10_000L) }
+        val bridge =
+            HubConversationBridge(hub, { zetaHub }) {
+                hubSettingsSync.flush(10_000L)
+                sessionBridge?.flush(10_000L)
+            }
         conversationBridge = bridge
         if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
         hub.attachConversationBridge(bridge)
     }
 
-    /** 把归属中枢的设置、设备清单、置顶会话（[hubSettingsSync]）与运行期对话环境的改动推给 `zeta-hub`。 */
+    /** 把归属中枢的设置、置顶会话（[hubSettingsSync]）与运行期对话环境的改动推给 `zeta-hub`。 */
     private fun syncHubSettings(changedKeys: Set<String>) {
         hubSettingsSync.record(settings, changedKeys)
         syncConversationRuntimeConfig(changedKeys)
@@ -372,7 +367,12 @@ class AndroidHubPlatform(
         sessionBridge
             ?.also { sessionBridge = null }
             ?.let {
-                if (attached) hub.sessionList.detachHubBridge() else it.close()
+                if (attached) {
+                    hub.detachDeviceBridge()
+                    hub.sessionList.detachHubBridge()
+                } else {
+                    it.close()
+                }
             }
         accountsBridge
             ?.also { accountsBridge = null }
@@ -404,7 +404,7 @@ class AndroidHubPlatform(
             defaultCwd = env.defaultCwd,
             linuxName = AppVariant.current.linuxName,
             androidUser = RootExec.androidUser,
-            displayName = settings.localName ?: deviceName,
+            displayName = deviceName,
         )
 
     private fun buildHubInitConfig(): HubInitConfig {

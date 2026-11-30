@@ -204,18 +204,14 @@ func (h *Hub) clearLocal() {
 func (h *Hub) applyLocalConfig(cfg hostlink.DebianConfig) {
 	had := h.local != nil
 	changedConn := had && localConnChanged(h.localCfg, cfg)
-	var customName string
-	if h.local != nil {
-		customName = h.local.CustomName
-	}
 	h.localCfg = cfg
 	h.local = &sshlink.Host{
 		ID:         settings.Local,
-		CustomName: customName,
+		CustomName: h.settings.LocalName(),
 		Hostname:   cmp.Or(cfg.DisplayName, settings.Local),
 		Target:     settings.Local,
 		Home:       cfg.Home,
-		DefaultCwd: cmp.Or(cfg.DefaultCwd, cfg.Home, "/workspace"),
+		DefaultCwd: cmp.Or(h.settings.LocalCwd(), cfg.DefaultCwd, cfg.Home, "/workspace"),
 		Via:        sshlink.ViaDebian,
 	}
 	if changedConn {
@@ -624,10 +620,20 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 // UpdateHost 存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
 func (h *Hub) UpdateHost(x sshlink.Host) error {
 	if x.ID == settings.Local {
+		name := strings.TrimSpace(x.CustomName)
+		cwd := strings.TrimSpace(x.DefaultCwd)
 		if h.local != nil {
-			h.local.CustomName = x.CustomName
-			if x.DefaultCwd != "" {
-				h.local.DefaultCwd = x.DefaultCwd
+			h.local.CustomName = name
+			if cwd != "" {
+				h.local.DefaultCwd = cwd
+			}
+		}
+		if err := h.settings.SetLocalName(name); err != nil {
+			return err
+		}
+		if cwd != "" {
+			if err := h.settings.SetLocalCwd(cwd); err != nil {
+				return err
 			}
 		}
 		return nil
@@ -694,69 +700,6 @@ func (h *Hub) RemoveHost(id string) error {
 	h.closeBackgroundForBackend(id, "host_removed")
 	h.dropLinks(id)
 	return nil
-}
-
-// SyncHosts 用外部（如 Android 过渡期设置层）同步过来的远端设备清单替换 h.hosts 并落盘。
-// 仅对删掉、断开或连接参数变动的远端设备做连接与对话清理，保留本机 local 与其余在用设备连接不动。
-func (h *Hub) SyncHosts(hosts []sshlink.Host) error {
-	before := make(map[string]sshlink.Host, len(h.hosts))
-	for _, x := range h.hosts {
-		before[x.ID] = x
-	}
-	clean, after := dedupRemoteHosts(hosts)
-	if err := h.setHosts(clean); err != nil {
-		return err
-	}
-	for id, old := range before {
-		next, kept := after[id]
-		h.reconcileSyncedHost(id, old, next, kept)
-	}
-	h.devices.Retain(h.connectedIDs())
-	if h.started {
-		h.Refresh()
-	}
-	return nil
-}
-
-func dedupRemoteHosts(hosts []sshlink.Host) ([]sshlink.Host, map[string]sshlink.Host) {
-	clean := make([]sshlink.Host, 0, len(hosts))
-	seen := make(map[string]sshlink.Host, len(hosts))
-	for _, x := range hosts {
-		if x.ID == "" || x.ID == settings.Local {
-			continue
-		}
-		if _, dup := seen[x.ID]; dup {
-			continue
-		}
-		seen[x.ID] = x
-		clean = append(clean, x)
-	}
-	return clean, seen
-}
-
-func (h *Hub) reconcileSyncedHost(id string, old, next sshlink.Host, kept bool) {
-	if !kept {
-		h.unwatch(id)
-		if c := h.chat; c != nil && c.Backend == id {
-			h.closeChatWithReason("host_removed")
-		}
-		h.closeBackgroundForBackend(id, "host_removed")
-		h.dropLinks(id)
-		return
-	}
-	connChanged := hostConnChanged(old, next)
-	turnedOff := !old.Off && next.Off
-	if !connChanged && !turnedOff {
-		return
-	}
-	h.unwatch(id)
-	if turnedOff {
-		h.releaseChatsForDisconnect(id)
-	}
-	h.dropLinks(id)
-	if connChanged && !next.Off {
-		h.reopenBackend(id)
-	}
 }
 
 // setHosts 换掉设备清单并存盘；存不上时内存里照样换（这次运行里能用），把原因交回去。

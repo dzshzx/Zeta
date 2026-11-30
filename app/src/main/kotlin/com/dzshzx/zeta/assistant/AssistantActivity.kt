@@ -327,7 +327,7 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
             val started =
                 Conversation(
                     hub,
-                    config.defaultCwd,
+                    hub.defaultCwd(Backends.LOCAL),
                     sessionId = null,
                     title = "",
                     historyFile = null,

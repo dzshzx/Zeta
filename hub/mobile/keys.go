@@ -329,22 +329,9 @@ func (c *Core) keyDelete(p keyDeleteParams) (Key, error) {
 		return c.key()
 	}
 	c.auth.remove(id)
-	if c.links != nil {
-		c.links.DropKey(id)
-	}
-	var updateErr error
-	c.Do(func() {
-		for _, x := range slices.Clone(c.hub.Hosts()) {
-			if x.Via == sshlink.ViaDirect && x.Key == id {
-				x.Key = ""
-				if err := c.hub.UpdateHost(x); err != nil && updateErr == nil {
-					updateErr = err
-				}
-			}
-		}
-	})
-	if updateErr != nil {
-		return Key{}, updateErr
+	c.dropDirectKey(id)
+	if err := c.clearHostsKey(id); err != nil {
+		return Key{}, err
 	}
 	return c.key()
 }

@@ -4,10 +4,16 @@
     {
       "id": "dev-1",
       "name": "box",
+      "custom_name": "工作站",
+      "hostname": "box-host",
       "target": "me@box",
       "home": "/home/me",
+      "default_cwd": "/home/me/work",
       "off": false,
-      "fingerprint": "SHA256:abc"
+      "host_key": "AAAAC3NzaC1lZDI1NTE5AAAA",
+      "fingerprint": "SHA256:abc",
+      "key": "zeta",
+      "default_harness": "claude"
     }
   ],
   "listed": "dev-1",

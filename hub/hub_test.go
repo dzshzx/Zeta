@@ -292,3 +292,59 @@ func TestSetHostMatchedKeyPersistsWithoutReconnecting(t *testing.T) {
 		t.Fatalf("ViaDebian host should stay empty key, got %q", x.Key)
 	}
 }
+
+func TestLocalConfigPersistenceAndUpdateHost(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _, dir := newHubIn(t, d)
+	h.SetLocal(hostlink.DebianConfig{
+		Rootfs:      hostlink.DebianOwnRootfs,
+		User:        "zeta",
+		UID:         1000,
+		GID:         1000,
+		Home:        "/home/zeta",
+		DefaultCwd:  "/home/zeta/default",
+		DisplayName: "Pixel 9",
+	})
+	x, ok := h.Host(settings.Local)
+	if !ok || x.Name() != "Pixel 9" || x.DefaultCwd != "/home/zeta/default" {
+		t.Fatalf("initial local = %+v, ok=%v", x, ok)
+	}
+
+	x.CustomName = "开发机"
+	x.DefaultCwd = "/home/zeta/proj"
+	if err := h.UpdateHost(x); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.Host(settings.Local); got.Name() != "开发机" || got.CustomName != "开发机" || got.DefaultCwd != "/home/zeta/proj" {
+		t.Fatalf("after UpdateHost: %+v", got)
+	}
+
+	// 模拟重启并再次传入真实的 DisplayName（不含旧自定义名）：从设置恢复自定义名与目录。
+	s2, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h2 := New(s2, d, func(f func()) { f() }, func(f func()) { f() })
+	h2.SetLocal(hostlink.DebianConfig{
+		Rootfs:      hostlink.DebianOwnRootfs,
+		User:        "zeta",
+		UID:         1000,
+		GID:         1000,
+		Home:        "/home/zeta",
+		DefaultCwd:  "/home/zeta/default",
+		DisplayName: "Pixel 9",
+	})
+	got2, ok := h2.Host(settings.Local)
+	if !ok || got2.Name() != "开发机" || got2.CustomName != "开发机" || got2.DefaultCwd != "/home/zeta/proj" {
+		t.Fatalf("reloaded local = %+v, ok=%v", got2, ok)
+	}
+
+	// 清空自定义名回退回真实的 DisplayName（Pixel 9），同时保持自定义工作目录。
+	got2.CustomName = ""
+	if err := h2.UpdateHost(got2); err != nil {
+		t.Fatal(err)
+	}
+	if got3, _ := h2.Host(settings.Local); got3.Name() != "Pixel 9" || got3.CustomName != "" || got3.DefaultCwd != "/home/zeta/proj" {
+		t.Fatalf("after clearing custom name: %+v", got3)
+	}
+}

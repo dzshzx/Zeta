@@ -19,6 +19,8 @@ const (
 	keyPaneAll      = "paneAll"        // 侧栏列全部设备的会话
 	keyPins         = "pinnedSessions" // 从前置顶的会话（PinKey），只剩迁到核心用，删的时机见 hub/pins.go
 	keyRemoteClaude = "remoteClaude"   // 各台设备的自动压缩、自动标题（「设备编号/项=值」）
+	keyLocalName    = "localName"      // 手机本机的自定义设备名
+	keyLocalCwd     = "localCwd"       // 手机本机新对话的默认工作目录
 )
 
 // Local 是手机本机那台的编号；桌面版没有这一台，存着它时当作没选。
@@ -82,6 +84,34 @@ func (s *Settings) SetHosts(hosts []sshlink.Host) error {
 		return nil
 	}
 	return s.store.SetStrings(keyRemoteClaude, left)
+}
+
+// LocalName 是用户给手机本机起的自定义设备名；没起是空。
+func (s *Settings) LocalName() string {
+	return strings.TrimSpace(s.store.StringOr(keyLocalName, ""))
+}
+
+// SetLocalName 存手机本机的自定义设备名；空串时删掉该键。
+func (s *Settings) SetLocalName(name string) error {
+	clean := strings.TrimSpace(name)
+	if clean == "" {
+		return s.store.Delete(keyLocalName)
+	}
+	return s.store.SetString(keyLocalName, clean)
+}
+
+// LocalCwd 是手机本机新对话的默认工作目录；没设是空。
+func (s *Settings) LocalCwd() string {
+	return strings.TrimSpace(s.store.StringOr(keyLocalCwd, ""))
+}
+
+// SetLocalCwd 存手机本机的默认工作目录；空串时删掉该键。
+func (s *Settings) SetLocalCwd(cwd string) error {
+	clean := strings.TrimSpace(cwd)
+	if clean == "" {
+		return s.store.Delete(keyLocalCwd)
+	}
+	return s.store.SetString(keyLocalCwd, clean)
 }
 
 // Backend 是侧栏正看着的设备编号；没存过是 Local。

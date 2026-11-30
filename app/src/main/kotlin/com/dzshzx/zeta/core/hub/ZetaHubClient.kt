@@ -91,9 +91,6 @@ class ZetaHubClient(
     /** 收到 `event` 推送后的回调。 */
     @Volatile var onEvent: ((HubEvent) -> Unit)? = null
 
-    /** 设备未指定密钥时自动试通某把私钥后的回调。 */
-    @Volatile override var onKeyMatched: ((hostId: String, keyId: String) -> Unit)? = null
-
     private val stateLock = Any()
     private val startLock = Any()
 
@@ -264,7 +261,8 @@ class ZetaHubClient(
             hostKey = hostKey,
             hostname = reply.str("hostname")?.ifEmpty { null },
             agy = reply.str("agy").orEmpty(),
-            matchedKey = key?.ifEmpty { null },
+            matchedKey = reply.str("matched_key")?.ifEmpty { null } ?: key?.ifEmpty { null },
+            token = reply.str("token")?.ifEmpty { null },
         )
     }
 
@@ -910,13 +908,6 @@ class ZetaHubClient(
                             ?: throw HubFormatException("event", "an object")
                     val seq = message.long("seq") ?: 0L
                     onEventPushed(ZetaHubProtocol.decodeEvent(eventObj, seq))
-                }
-                "key_matched" -> {
-                    val hostId = message.str("host_id")
-                    val keyId = message.str("key")
-                    if (!hostId.isNullOrEmpty() && !keyId.isNullOrEmpty()) {
-                        submitCallback { onKeyMatched?.invoke(hostId, keyId) }
-                    }
                 }
                 "call" -> submitCallback { answerCallback(message) }
             }

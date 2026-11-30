@@ -1,12 +1,16 @@
 package mobile
 
 import (
+	"cmp"
+	"errors"
 	"path"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -27,6 +31,7 @@ type DeviceInfo struct {
 	Via        string `json:"via"`
 	Hostname   string `json:"hostname"`
 	Key        string `json:"key"`
+	HostKey    string `json:"host_key,omitempty"`
 	// Fingerprint 是记下的主机指纹。
 	Fingerprint    string `json:"fingerprint"`
 	Off            bool   `json:"off"`
@@ -45,7 +50,7 @@ func (c *Core) deviceInfo(x sshlink.Host, now time.Time) DeviceInfo {
 	original.CustomName = ""
 	dh := c.hub.DefaultHarness(x.ID)
 	d := DeviceInfo{ID: x.ID, Name: x.Name(), CustomName: x.CustomName, Original: original.Name(), Target: x.Target,
-		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, Fingerprint: x.Fingerprint(), Off: x.Off,
+		Home: x.Home, DefaultCwd: x.DefaultCwd, Via: x.Via, Hostname: x.Hostname, Key: x.Key, HostKey: x.HostKey, Fingerprint: x.Fingerprint(), Off: x.Off,
 		DefaultHarness: dh, Used: -1, ClaudeUsed: -1, AgyUsed: -1}
 	r := c.hub.Remote(x.ID)
 	if r == nil {
@@ -83,15 +88,37 @@ type (
 		ID  string `json:"id"`
 		Key string `json:"key"`
 	}
+	deviceAddParams struct {
+		Target   string `json:"target"`
+		Via      string `json:"via,omitempty"`
+		Home     string `json:"home"`
+		Hostname string `json:"hostname,omitempty"`
+		HostKey  string `json:"host_key,omitempty"`
+		Key      string `json:"key,omitempty"`
+		Claude   string `json:"claude,omitempty"`
+		Agy      string `json:"agy,omitempty"`
+		System   string `json:"system,omitempty"`
+	}
+	deviceSetViaParams struct {
+		ID      string `json:"id"`
+		Via     string `json:"via"`
+		Target  string `json:"target"`
+		HostKey string `json:"host_key,omitempty"`
+		Key     string `json:"key,omitempty"`
+	}
+	deviceHostKeyParams struct {
+		ID      string `json:"id"`
+		HostKey string `json:"host_key"`
+	}
+	deviceClearKeyParams struct {
+		Key string `json:"key"`
+	}
 	cwdParams struct {
 		ID   string `json:"id"`
 		Path string `json:"path"`
 	}
 	prefsParams struct {
 		AutoLoadRemoteImages bool `json:"auto_load_remote_images"`
-	}
-	devicesSyncParams struct {
-		Hosts string `json:"hosts"`
 	}
 	settingsSyncParams struct {
 		Backend              *string   `json:"backend,omitempty"`
@@ -115,6 +142,21 @@ type CwdCheck struct {
 	Problem   string `json:"problem"`
 	Unchecked string `json:"unchecked"`
 	Off       bool   `json:"off"`
+}
+
+// DeviceCheck 是 device.check 的结果：连上时给出探测摘要、最新主机信息与设备投影，指纹变了时给出新公钥与指纹。
+type DeviceCheck struct {
+	Summary        string  `json:"summary,omitempty"`
+	Hostname       string  `json:"hostname,omitempty"`
+	Home           string  `json:"home,omitempty"`
+	Claude         string  `json:"claude,omitempty"`
+	Agy            string  `json:"agy,omitempty"`
+	System         string  `json:"system,omitempty"`
+	HostKey        string  `json:"host_key,omitempty"`
+	Fingerprint    string  `json:"fingerprint,omitempty"`
+	MatchedKey     string  `json:"matched_key,omitempty"`
+	HostKeyChanged bool    `json:"host_key_changed,omitempty"`
+	Device         *Device `json:"device,omitempty"`
 }
 
 // Prefs 是「常规」里存在设置文件里的几项。
@@ -151,7 +193,10 @@ func init() {
 	onLoop("device.rename", func(c *Core, p deviceRenameParams) (any, error) {
 		x, found := c.hub.Host(p.ID)
 		if !found {
-			return nil, locales.Err(locales.MobileDeviceGone)
+			if p.ID != settings.Local {
+				return nil, locales.Err(locales.MobileDeviceGone)
+			}
+			x = sshlink.Host{ID: settings.Local}
 		}
 		if problem := sshlink.NameProblem(p.Name, c.hub.OtherNames(p.ID)); problem != "" {
 			return nil, locales.Err(func() string { return problem })
@@ -159,29 +204,20 @@ func init() {
 		x.CustomName = strings.TrimSpace(p.Name)
 		return ok, c.hub.UpdateHost(x)
 	})
-	onLoop("device.setkey", func(c *Core, p deviceKeyParams) (any, error) {
-		x, found := c.hub.Host(p.ID)
-		if !found || p.ID == settings.Local {
-			return nil, locales.Err(locales.MobileDeviceGone)
-		}
-		key := strings.TrimSpace(p.Key)
-		switch {
-		case key == "", key == sshlink.KeyZeta:
-		case c.auth != nil && c.auth.has(key):
-		default:
-			return nil, locales.Err(locales.SshImportedKeyInvalid)
-		}
-		if x.Via != sshlink.ViaDirect || x.Key == key {
-			return ok, nil
-		}
-		x.Key = key
-		return ok, c.hub.UpdateHost(x)
-	})
+	blocking("device.add", func(c *Core, p deviceAddParams) (any, error) { return c.addDevice(p) })
+	blocking("device.setkey", func(c *Core, p deviceKeyParams) (any, error) { return c.setDeviceKey(p) })
+	blocking("device.setvia", func(c *Core, p deviceSetViaParams) (any, error) { return c.setDeviceVia(p) })
+	onLoop("device.trust_hostkey", func(c *Core, p deviceHostKeyParams) (any, error) { return c.trustDeviceHostKey(p) })
+	blocking("device.clear_key", func(c *Core, p deviceClearKeyParams) (any, error) { return c.clearDeviceKey(p) })
+	blocking("device.check", func(c *Core, p idParams) (any, error) { return c.checkDevice(p.ID) })
 	blocking("device.checkcwd", func(c *Core, p cwdParams) (any, error) { return c.checkCwd(p) })
 	onLoop("device.setcwd", func(c *Core, p cwdParams) (any, error) {
 		x, found := c.hub.Host(p.ID)
 		if !found {
-			return nil, locales.Err(locales.MobileDeviceGone)
+			if p.ID != settings.Local {
+				return nil, locales.Err(locales.MobileDeviceGone)
+			}
+			x = sshlink.Host{ID: settings.Local, CustomName: c.hub.Settings().LocalName()}
 		}
 		cwd, valid := normalizeCwd(p.Path, x.Home)
 		if !valid {
@@ -197,13 +233,306 @@ func init() {
 		c.hub.Settings().SetAutoLoadRemoteImages(p.AutoLoadRemoteImages)
 		return ok, nil
 	})
-	onLoop("devices.sync", func(c *Core, p devicesSyncParams) (any, error) {
-		hosts := sshlink.DecodeHosts(p.Hosts)
-		return ok, c.hub.SyncHosts(hosts)
-	})
 	onLoop("settings.sync", func(c *Core, p settingsSyncParams) (any, error) {
 		return ok, c.syncSettings(p)
 	})
+}
+
+func (c *Core) hasDirectKey(key string) bool {
+	if key == "" || key == sshlink.KeyZeta {
+		return true
+	}
+	if c.hasKey != nil {
+		return c.hasKey(key)
+	}
+	return c.auth != nil && c.auth.has(key)
+}
+
+func (c *Core) dropDirectKey(key string) {
+	if key == "" || key == sshlink.KeyZeta {
+		return
+	}
+	if c.dropKey != nil {
+		c.dropKey(key)
+	} else if c.links != nil {
+		c.links.DropKey(key)
+	}
+}
+
+func (c *Core) clearHostsKey(key string) error {
+	var updateErr error
+	c.Do(func() {
+		for _, x := range slices.Clone(c.hub.Hosts()) {
+			if x.Via == sshlink.ViaDirect && x.Key == key {
+				x.Key = ""
+				if err := c.hub.UpdateHost(x); err != nil && updateErr == nil {
+					updateErr = err
+				}
+			}
+		}
+	})
+	return updateErr
+}
+
+func (c *Core) validateViaTarget(via, target, hostKey, key string) (string, string, error) {
+	if via == sshlink.ViaDebian {
+		if !sshlink.ValidOpenSSH(target) {
+			return "", "", locales.Err(locales.HostProbeBadTarget)
+		}
+		return "", "", nil
+	}
+	if _, valid := sshlink.ParseTarget(target); !valid {
+		return "", "", locales.Err(locales.HostProbeBadTarget)
+	}
+	if hostKey != "" {
+		if sshlink.ParseHostKey(hostKey) == nil {
+			return "", "", locales.Err(locales.SshInvalidAcceptHostKey)
+		}
+	}
+	if !c.hasDirectKey(key) {
+		return "", "", locales.Err(locales.SshImportedKeyInvalid)
+	}
+	return hostKey, key, nil
+}
+
+func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
+	via := p.Via
+	if via != sshlink.ViaDebian {
+		via = sshlink.ViaDirect
+	}
+	target := strings.TrimSpace(p.Target)
+	home := strings.TrimSpace(p.Home)
+	if home == "" || !strings.HasPrefix(home, "/") {
+		return AddReply{}, locales.Err(locales.MobileCwdNotAbsolute)
+	}
+	hostKey, key, err := c.validateViaTarget(via, target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
+	if err != nil {
+		return AddReply{}, err
+	}
+	f := host.Found{
+		Home:       path.Clean(home),
+		Hostname:   strings.TrimSpace(p.Hostname),
+		HostKey:    hostKey,
+		Claude:     strings.TrimSpace(p.Claude),
+		Agy:        strings.TrimSpace(p.Agy),
+		System:     strings.TrimSpace(p.System),
+		MatchedKey: key,
+	}
+	var (
+		x      sshlink.Host
+		dev    Device
+		addErr error
+	)
+	c.Do(func() {
+		x, addErr = c.hub.AddHostVia(target, via, key, f)
+		if addErr == nil {
+			dev = c.device(x)
+		}
+	})
+	if addErr != nil {
+		return AddReply{}, addErr
+	}
+	return AddReply{OK: true, ID: x.ID, Device: dev}, nil
+}
+
+func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
+	var (
+		cur   sshlink.Host
+		found bool
+	)
+	c.Do(func() {
+		cur, found = c.hub.Host(p.ID)
+	})
+	if !found || p.ID == settings.Local {
+		return nil, locales.Err(locales.MobileDeviceGone)
+	}
+	key := strings.TrimSpace(p.Key)
+	if !c.hasDirectKey(key) {
+		return nil, locales.Err(locales.SshImportedKeyInvalid)
+	}
+	if cur.Via != sshlink.ViaDirect || cur.Key == key {
+		return ok, nil
+	}
+	var saveErr error
+	c.Do(func() {
+		x, still := c.hub.Host(p.ID)
+		if !still || p.ID == settings.Local {
+			saveErr = locales.Err(locales.MobileDeviceGone)
+			return
+		}
+		if x.Via != sshlink.ViaDirect || x.Key == key {
+			return
+		}
+		x.Key = key
+		saveErr = c.hub.UpdateHost(x)
+	})
+	if saveErr != nil {
+		return nil, saveErr
+	}
+	return ok, nil
+}
+
+func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
+	via := p.Via
+	if via != sshlink.ViaDebian && via != sshlink.ViaDirect {
+		return nil, locales.Err(locales.HostProbeBadTarget)
+	}
+	var found bool
+	c.Do(func() {
+		_, found = c.hub.Host(p.ID)
+	})
+	if !found || p.ID == settings.Local {
+		return nil, locales.Err(locales.MobileDeviceGone)
+	}
+	target := strings.TrimSpace(p.Target)
+	hostKey, key, err := c.validateViaTarget(via, target, strings.TrimSpace(p.HostKey), strings.TrimSpace(p.Key))
+	if err != nil {
+		return nil, err
+	}
+	var saveErr error
+	c.Do(func() {
+		x, still := c.hub.Host(p.ID)
+		if !still || p.ID == settings.Local {
+			saveErr = locales.Err(locales.MobileDeviceGone)
+			return
+		}
+		if c.hub.Working(p.ID) {
+			saveErr = locales.Err(locales.AccountsOwnBusy)
+			return
+		}
+		x.Via = via
+		x.Target = target
+		x.HostKey = hostKey
+		x.Key = key
+		saveErr = c.hub.UpdateHost(x)
+	})
+	if saveErr != nil {
+		return nil, saveErr
+	}
+	return ok, nil
+}
+
+func (c *Core) trustDeviceHostKey(p deviceHostKeyParams) (any, error) {
+	x, found := c.hub.Host(p.ID)
+	if !found || p.ID == settings.Local {
+		return nil, locales.Err(locales.MobileDeviceGone)
+	}
+	hostKey := strings.TrimSpace(p.HostKey)
+	if hostKey == "" || sshlink.ParseHostKey(hostKey) == nil {
+		return nil, locales.Err(locales.SshInvalidAcceptHostKey)
+	}
+	if x.Via != sshlink.ViaDirect || x.HostKey == hostKey {
+		return ok, nil
+	}
+	x.HostKey = hostKey
+	return ok, c.hub.UpdateHost(x)
+}
+
+func (c *Core) clearDeviceKey(p deviceClearKeyParams) (any, error) {
+	key := strings.TrimSpace(p.Key)
+	if key == "" || key == sshlink.KeyZeta {
+		return ok, nil
+	}
+	c.dropDirectKey(key)
+	if err := c.clearHostsKey(key); err != nil {
+		return nil, err
+	}
+	return ok, nil
+}
+
+func (c *Core) checkDevice(id string) (DeviceCheck, error) {
+	var (
+		x     sshlink.Host
+		found bool
+	)
+	c.Do(func() {
+		x, found = c.hub.Host(id)
+	})
+	if !found || id == settings.Local {
+		return DeviceCheck{}, locales.Err(locales.MobileDeviceGone)
+	}
+	f, err := c.hub.ProbeVia(x.Target, x.Via, x.HostKey, x.Key)
+	if err != nil {
+		return checkProbeError(err)
+	}
+	var (
+		dev     Device
+		matched string
+		saveErr error
+	)
+	c.Do(func() {
+		dev, matched, saveErr = c.applyCheckRefresh(id, f)
+	})
+	if saveErr != nil {
+		return DeviceCheck{}, saveErr
+	}
+	return DeviceCheck{
+		Summary:     f.Summary(),
+		Hostname:    f.Hostname,
+		Home:        f.Home,
+		Claude:      f.Claude,
+		Agy:         f.Agy,
+		System:      f.System,
+		HostKey:     f.HostKey,
+		Fingerprint: sshlink.Fingerprint(f.HostKey),
+		MatchedKey:  matched,
+		Device:      &dev,
+	}, nil
+}
+
+func checkProbeError(err error) (DeviceCheck, error) {
+	var changed *sshlink.HostKeyChangedError
+	if errors.As(err, &changed) {
+		return DeviceCheck{
+			HostKey:        changed.Seen,
+			Fingerprint:    sshlink.Fingerprint(changed.Seen),
+			HostKeyChanged: true,
+		}, nil
+	}
+	return DeviceCheck{}, err
+}
+
+func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error) {
+	cur, still := c.hub.Host(id)
+	if !still || id == settings.Local {
+		return Device{}, "", locales.Err(locales.MobileDeviceGone)
+	}
+	updated, changed := refreshHostMetadata(cur, f)
+	var saveErr error
+	if changed {
+		cur = updated
+		saveErr = c.hub.UpdateHost(cur)
+	}
+	matched := ""
+	if cur.Via == sshlink.ViaDirect {
+		matched = cmp.Or(cur.Key, f.MatchedKey)
+		if cur.Key == "" && f.MatchedKey != "" {
+			if err := c.hub.SetHostMatchedKey(cur.ID, f.MatchedKey); err != nil && saveErr == nil {
+				saveErr = err
+			}
+			if latest, ok := c.hub.Host(id); ok {
+				cur = latest
+			}
+		}
+	}
+	return c.device(cur), matched, saveErr
+}
+
+func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {
+	changed := false
+	if f.Home != "" && f.Home != cur.Home {
+		oldHome := cur.Home
+		cur.Home = f.Home
+		if cur.DefaultCwd == oldHome || cur.DefaultCwd == "" {
+			cur.DefaultCwd = f.Home
+		}
+		changed = true
+	}
+	if f.Hostname != "" && f.Hostname != cur.Hostname {
+		cur.Hostname = f.Hostname
+		changed = true
+	}
+	return cur, changed
 }
 
 func (c *Core) syncSettings(p settingsSyncParams) error {

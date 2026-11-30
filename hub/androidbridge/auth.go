@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -157,16 +158,32 @@ func (s *server) importedSigner(keyID string) (ssh.Signer, error) {
 	return signer, nil
 }
 
-func (s *server) handleDropKey(r request) {
-	if r.Key != "" {
-		s.mu.Lock()
-		delete(s.imported, r.Key)
-		links := s.links
-		s.mu.Unlock()
-		if links != nil {
-			links.DropKey(r.Key)
-		}
+func (s *server) hasImportedKey(keyID string) bool {
+	if keyID == "" || keyID == sshlink.KeyZeta {
+		return true
 	}
+	list, err := s.call(context.Background(), callMsg{Method: callListKeys})
+	if err != nil {
+		return false
+	}
+	return slices.Contains(list.keys, keyID)
+}
+
+func (s *server) dropKey(keyID string) {
+	if keyID == "" {
+		return
+	}
+	s.mu.Lock()
+	delete(s.imported, keyID)
+	links := s.links
+	s.mu.Unlock()
+	if links != nil {
+		links.DropKey(keyID)
+	}
+}
+
+func (s *server) handleDropKey(r request) {
+	s.dropKey(r.Key)
 	if r.ID != 0 {
 		s.sendReply(r.ID, mobile.OKReply{OK: true}, nil)
 	}

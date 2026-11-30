@@ -17,32 +17,34 @@ type deltaParams struct {
 //   - Full 为真时携带完整 State（客户端首次拉取、序号断层、换对话或 resync 后回退全量对齐）；
 //   - Full 为假时只携带本期间发生变化的顶层块，未变化的指针字段经 omitempty 省略。
 type StateDelta struct {
-	Seq      uint64     `json:"seq"`
-	BaseSeq  uint64     `json:"base_seq"`
-	Full     bool       `json:"full"`
-	State    *State     `json:"state,omitempty"`
-	Devices  *[]Device  `json:"devices,omitempty"`
-	Listed   *string    `json:"listed,omitempty"`
-	Backend  *string    `json:"backend,omitempty"`
-	Sessions *[]Session `json:"sessions,omitempty"`
-	Problem  *string    `json:"problem,omitempty"`
-	Chat     *Chat      `json:"chat,omitempty"`
-	Side     *Side      `json:"side,omitempty"`
+	Seq       uint64     `json:"seq"`
+	BaseSeq   uint64     `json:"base_seq"`
+	Full      bool       `json:"full"`
+	State     *State     `json:"state,omitempty"`
+	Devices   *[]Device  `json:"devices,omitempty"`
+	LocalName *string    `json:"local_name,omitempty"`
+	Listed    *string    `json:"listed,omitempty"`
+	Backend   *string    `json:"backend,omitempty"`
+	Sessions  *[]Session `json:"sessions,omitempty"`
+	Problem   *string    `json:"problem,omitempty"`
+	Chat      *Chat      `json:"chat,omitempty"`
+	Side      *Side      `json:"side,omitempty"`
 }
 
 // stateBaseline 记录上次交付给客户端的稳态快照（瞬态一次性事件已归零），用于按顶层块计算最小增量。
 // Device、Session 只有可比较的字段，直接存切片逐项比；Side、Chat 含切片和指针，存 JSON 指纹比。
 type stateBaseline struct {
-	seq      uint64
-	conv     *chat.Conversation
-	hasChat  bool
-	devices  []Device
-	listed   string
-	backend  string
-	sessions []Session
-	problem  string
-	side     []byte
-	chat     []byte
+	seq       uint64
+	conv      *chat.Conversation
+	hasChat   bool
+	devices   []Device
+	localName string
+	listed    string
+	backend   string
+	sessions  []Session
+	problem   string
+	side      []byte
+	chat      []byte
 }
 
 func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
@@ -79,6 +81,10 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 	if !slices.Equal(next.devices, prev.devices) {
 		devices := cur.Devices
 		d.Devices = &devices
+	}
+	if next.localName != prev.localName {
+		localName := cur.LocalName
+		d.LocalName = &localName
 	}
 	if next.listed != prev.listed {
 		listed := cur.Listed
@@ -130,15 +136,16 @@ func hasTransientChat(ch *Chat) bool {
 func (c *Core) makeBaseline(st State) *stateBaseline {
 	hasChat, conv := c.currentConv()
 	b := &stateBaseline{
-		seq:      st.Seq,
-		conv:     conv,
-		hasChat:  hasChat,
-		devices:  st.Devices,
-		listed:   st.Listed,
-		backend:  st.Backend,
-		sessions: st.Sessions,
-		problem:  st.Problem,
-		side:     mustJSON(stableSide(st.Side)),
+		seq:       st.Seq,
+		conv:      conv,
+		hasChat:   hasChat,
+		devices:   st.Devices,
+		localName: st.LocalName,
+		listed:    st.Listed,
+		backend:   st.Backend,
+		sessions:  st.Sessions,
+		problem:   st.Problem,
+		side:      mustJSON(stableSide(st.Side)),
 	}
 	if st.Chat != nil {
 		b.chat = mustJSON(stableChat(*st.Chat))
@@ -175,6 +182,9 @@ func ApplyDelta(prev State, d StateDelta) State {
 	next.Seq = d.Seq
 	if d.Devices != nil {
 		next.Devices = slices.Clone(*d.Devices)
+	}
+	if d.LocalName != nil {
+		next.LocalName = *d.LocalName
 	}
 	if d.Listed != nil {
 		next.Listed = *d.Listed

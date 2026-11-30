@@ -45,6 +45,10 @@ type Config struct {
 	Event func(Event)
 	// Devices 可选的自定义设备层（Android 子进程注入带管道 SSH 认证与本机 Debian 的 Devices）；nil 时按 iOS 默认用 Seed 构建。
 	Devices hub.Devices
+	// HasKey 可选的导入密钥存在性校验（Android 经管道向宿主密钥库确认；为 nil 时在 iOS 走 appAuth）。
+	HasKey func(keyID string) bool
+	// DropKey 可选的导入密钥释放钩子（Android 清除子进程缓存并断开该密钥直连；为 nil 时在 iOS 走 links.DropKey）。
+	DropKey func(keyID string)
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
 	TrackRunning bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它），设置里的诊断页看它；nil 时诊断页没有这一组。
@@ -57,8 +61,10 @@ type Core struct {
 	changed func()
 	auth    *appAuth       // Start 起的才有；测试里 New 建的没有，不调 key、key.load、key.import、key.delete
 	links   *sshlink.Links // Start 起的才有，供 key.delete 断开正在用该密钥的直连
-	dir     string         // 设置目录，诊断包带上它下面 diag/ 里的文件
-	log     *runlog.Log    // Zeta 自己的运行日志，见 Config.Log
+	hasKey  func(string) bool
+	dropKey func(string)
+	dir     string      // 设置目录，诊断包带上它下面 diag/ 里的文件
+	log     *runlog.Log // Zeta 自己的运行日志，见 Config.Log
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
@@ -143,6 +149,8 @@ func Start(c Config) (core *Core, err error) {
 	core = New(prefs, dev, c.Changed)
 	core.auth = auth
 	core.links = links
+	core.hasKey = c.HasKey
+	core.dropKey = c.DropKey
 	if links != nil {
 		links.SetOnKeyMatched(func(hostID, keyID string) {
 			core.post(func() {
@@ -214,6 +222,9 @@ func (c *Core) Close() {
 
 // post 把 f 排给核心 goroutine，不等它跑。
 func (c *Core) post(f func()) { c.enqueue(job{run: f}) }
+
+// Post 把 f 排给核心 goroutine 异步执行并在完成后递增状态序号与触发 Changed（供同仓桥接层调用）。
+func (c *Core) Post(f func()) { c.post(f) }
 
 func (c *Core) enqueue(j job) bool {
 	c.queueMu.Lock()
@@ -536,6 +547,13 @@ func (c *Core) probe(p probeParams) (Probed, error) {
 	}, nil
 }
 
+// AddReply 是 add 与 device.add 的结果：保留 ok:true 兼容 iOS，并带上新设备的编号和完整设备投影。
+type AddReply struct {
+	OK     bool   `json:"ok"`
+	ID     string `json:"id"`
+	Device Device `json:"device"`
+}
+
 func (c *Core) add(token string) (any, error) {
 	c.mu.Lock()
 	p, found := c.probes[token]
@@ -544,10 +562,17 @@ func (c *Core) add(token string) (any, error) {
 	if !found {
 		return nil, locales.Err(locales.MobileProbeFirst)
 	}
+	var (
+		x   sshlink.Host
+		err error
+	)
 	if p.via != "" {
-		_, err := c.hub.AddHostVia(p.target, p.via, p.key, p.found)
-		return ok, err
+		x, err = c.hub.AddHostVia(p.target, p.via, p.key, p.found)
+	} else {
+		x, err = c.hub.AddHost(p.target, p.key, p.found)
 	}
-	_, err := c.hub.AddHost(p.target, p.key, p.found)
-	return ok, err
+	if err != nil {
+		return nil, err
+	}
+	return AddReply{OK: true, ID: x.ID, Device: c.device(x)}, nil
 }

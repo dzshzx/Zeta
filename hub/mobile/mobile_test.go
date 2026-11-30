@@ -77,7 +77,10 @@ func TestProbeAddListOpen(t *testing.T) {
 	if p.Token == "" || p.Fingerprint == "" || p.Hostname != "me@box" {
 		t.Fatalf("探测 %+v", p)
 	}
-	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
+	added := call[AddReply](t, c, "add", map[string]string{"token": p.Token})
+	if !added.OK || added.ID == "" || added.Device.ID != added.ID {
+		t.Fatalf("add 返回异常：%+v", added)
+	}
 	if why := failure(c, "add", `{"token":"`+p.Token+`"}`); why != locales.MobileProbeFirst() {
 		t.Errorf("凭据用了第二次：%q", why)
 	}

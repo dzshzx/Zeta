@@ -21,7 +21,7 @@ func TestCoreForwardsOnlyListedGroups(t *testing.T) {
 		})
 	}
 	p := call[Probed](t, c, "probe", map[string]string{"target": "me@box"})
-	call[map[string]bool](t, c, "add", map[string]string{"token": p.Token})
+	call[AddReply](t, c, "add", map[string]string{"token": p.Token})
 	id := call[State](t, c, "state", nil).Devices[0].ID
 
 	got := call[map[string]string](t, c, "core", map[string]any{"backend": id, "method": "config.memory.read",

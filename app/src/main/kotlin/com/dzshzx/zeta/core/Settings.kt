@@ -170,7 +170,6 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         pref(
             read = { RemoteHosts.decode(getString("remoteHosts", null)) },
             write = { putString("remoteHosts", RemoteHosts.encode(it)) },
-            hubKey = "remoteHosts",
         )
 
     /**

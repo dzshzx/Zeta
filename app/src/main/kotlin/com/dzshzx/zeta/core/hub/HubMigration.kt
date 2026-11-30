@@ -182,8 +182,8 @@ object HubMigration {
             "autoTitle",
         )
 
-    /** 改动后（含备份导入）要经 [HubSettingsSync] 推给 `zeta-hub` 的 `zeta.xml` 键集合（含置顶会话）。 */
-    val HUB_SYNC_PREF_KEYS: Set<String> = HUB_OWNED_PREF_KEYS + KEY_PINNED_SESSIONS
+    /** 改动后（含备份导入）要经 [HubSettingsSync] 推给 `zeta-hub` 的 `zeta.xml` 键集合（含置顶会话；设备清单直走中枢单项 RPC）。 */
+    val HUB_SYNC_PREF_KEYS: Set<String> = HUB_OWNED_PREF_KEYS - "remoteHosts" + KEY_PINNED_SESSIONS
 
     private const val KEY_HUB_SESSION_SORT = "desktopSessionSort"
     private const val HUB_SORT_MANUAL = "manual"
@@ -482,6 +482,14 @@ object HubMigration {
         (all["remoteHosts"] as? String)?.let { raw ->
             out["remoteHosts"] = HubJsonEntry.string(RemoteHosts.encode(RemoteHosts.decode(raw)))
         }
+        (all["localName"] as? String)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { out["localName"] = HubJsonEntry.string(it) }
+        (all["cwd"] as? String)
+            ?.trim()
+            ?.takeIf { it.startsWith("/") }
+            ?.let { out["localCwd"] = HubJsonEntry.string(it) }
         (all["backend"] as? String)
             ?.takeIf { it.isNotEmpty() }
             ?.let {

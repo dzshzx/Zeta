@@ -21,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.BuildConfig
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EnvShell
 import com.dzshzx.zeta.core.PathCheck
@@ -261,9 +262,12 @@ private fun PlanDetails(plan: ImportPlan) {
 
 private fun writeBackup(context: Context, hub: ConversationHub, uri: Uri): Boolean {
     val exportedAt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date())
+    val base = hub.settings.snapshot()
+    val snapshot =
+        if (hub.settings.env != null) base + ("cwd" to hub.defaultCwd(Backends.LOCAL)) else base
     return context.writeText(
         uri,
-        SettingsBackup.export(hub.settings.snapshot(), BuildConfig.VERSION_NAME, exportedAt),
+        SettingsBackup.export(snapshot, BuildConfig.VERSION_NAME, exportedAt),
     )
 }
 
@@ -296,7 +300,7 @@ private fun readBackup(context: Context, hub: ConversationHub, uri: Uri): Import
 /** 备份里的默认工作目录在这台手机的 Linux 环境里用不了的原因；能用返回 null。 */
 private fun cwdProblem(hub: ConversationHub, cwd: String): String? {
     val config = hub.settings.env ?: return Strings.settingsBackupCwdNoEnv()
-    if (config.defaultCwd == cwd) return null
+    if (hub.defaultCwd(Backends.LOCAL) == cwd) return null
     return when (PathCheck.check(EnvShell(config), cwd, null)) {
         PathKind.Folder -> null
         PathKind.Missing -> Strings.settingsBackupCwdMissing()
@@ -314,6 +318,7 @@ private suspend fun applyBackup(
 ): Int? {
     val writes = SettingsBackup.writes(ready.backup, ready.plan)
     if (!withContext(Dispatchers.IO) { restoreBackup(context, hub.settings, writes) }) return null
+    (writes["cwd"] as? String)?.let { hub.setDefaultCwd(Backends.LOCAL, it) }
     hub.renewBlank()
     // 共享了内部存储的目录时，Linux 用户要在 media_rw 组里才能读写，和在共享文件夹页添加时一样补上
     val config = hub.settings.env
