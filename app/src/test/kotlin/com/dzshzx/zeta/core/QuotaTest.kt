@@ -82,12 +82,9 @@ class QuotaTest {
         assertNull(none.extra)
         // 核心说还没有数
         assertNull(Quota.fromCore(null))
-        // 不是核心给的样子：没有收到的时刻，或者时刻是毫秒数（早先应用自己存的那种）
+        // 不是核心给的样子：没有收到的时刻，或者时刻不是 RFC 3339 文本
         assertNull(Quota.fromCore(obj("""{"windows":[]}""")))
-        assertNull(Quota.fromSaved("""{"windows":[],"updatedAt":1795000000000}"""))
-        assertNull(Quota.fromSaved("not json"))
-        assertNull(Quota.fromSaved(null))
-        assertEquals(Quota.fromCore(core), Quota.fromSaved(core.toString()))
+        assertNull(Quota.fromCore(obj("""{"windows":[],"updatedAt":1795000000000}""")))
     }
 
     @Test

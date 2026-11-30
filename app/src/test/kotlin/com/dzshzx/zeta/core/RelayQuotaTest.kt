@@ -1,7 +1,9 @@
 package com.dzshzx.zeta.core
 
 import android.app.Application
+import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.core.hub.HubAccountsPatch
 import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -17,7 +19,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 在用中转时没有订阅额度：「是不是订阅」只看核心给的 relay（quota.snapshot 推送、quota.usage 的结果，账号页换好后的 accounts.list），
- * 记在各台设备自己的 [QuotaService.relay] 里。是中转时不存、不显示额度，也不向 Claude Code 要（不借对话进程、不单起）；换回账号恢复。
+ * 仅保存在各台设备内存里的 [QuotaService.relay] 中。是中转时不显示额度，也不向中枢要额度；换回账号恢复；中枢推来空快照时清掉旧快照。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -43,17 +45,19 @@ class RelayQuotaTest {
         far.received(snapshot(), "")
         assertTrue(local.subscribed)
 
-        // 核心推来在用中转：额度清掉，存着的也清掉；另一台不受影响
+        // 核心推来在用中转：内存里的额度清掉，另一台不受影响
         local.received(null, "gw")
         assertEquals("gw", local.relay)
         assertFalse(local.subscribed)
         assertNull(local.snapshot)
         assertTrue(far.subscribed)
         assertNotNull(far.snapshot)
-        // 重开应用：先按存着的显示，仍是中转、没有额度
-        val reopened = hub().quota(Backends.LOCAL)
-        assertEquals("gw", reopened.relay)
-        assertNull(reopened.snapshot)
+        // 不在本地存盘：重开应用后不带旧的中转或额度快照
+        val reopened = hub()
+        assertNull(reopened.quota(Backends.LOCAL).relay)
+        assertNull(reopened.quota(Backends.LOCAL).snapshot)
+        assertNull(reopened.quota(remote).snapshot)
+        assertTrue(app.getSharedPreferences("quota", Context.MODE_PRIVATE).all.isEmpty())
 
         // 在用中转时推来的额度也不收（核心不会这么推，这里固定只看 relay）
         local.received(snapshot(), "gw")
@@ -62,8 +66,52 @@ class RelayQuotaTest {
         // 换回账号：relay 为空串，额度照常
         local.received(snapshot(), "")
         assertTrue(local.subscribed)
+        assertNull(local.relay)
         assertEquals("max", local.snapshot?.subscription)
-        assertNull(hub().quota(Backends.LOCAL).relay)
+    }
+
+    /** 中枢推来空快照时清掉内存里的旧快照，不留上一账号或退出前的旧数，也不写本机缓存。 */
+    @Test
+    fun applyHubPatchClearsInMemorySnapshotWhenNull() {
+        val hub = hub()
+        val quota = hub.quota(Backends.LOCAL)
+        val snap = Quota.fromCore(snapshot())!!
+
+        quota.applyHubPatch(
+            HubAccountsPatch(
+                loaded = true,
+                state = null,
+                working = null,
+                problem = null,
+                loginUrl = null,
+                loginNotice = null,
+                relay = null,
+                quotaSnapshot = snap,
+                quotaRefreshing = false,
+                quotaError = null,
+            ),
+        )
+        assertEquals("max", quota.snapshot?.subscription)
+        assertNull(hub().quota(Backends.LOCAL).snapshot)
+        assertTrue(app.getSharedPreferences("quota", Context.MODE_PRIVATE).all.isEmpty())
+
+        quota.applyHubPatch(
+            HubAccountsPatch(
+                loaded = true,
+                state = null,
+                working = null,
+                problem = null,
+                loginUrl = null,
+                loginNotice = null,
+                relay = null,
+                quotaSnapshot = null,
+                quotaRefreshing = true,
+                quotaError = "refreshing",
+            ),
+        )
+        assertNull(quota.snapshot)
+        assertTrue(quota.refreshing)
+        assertEquals("refreshing", quota.error)
     }
 
     /** 刷新：订阅账号时会经中枢桥接去问额度；在用中转时一步也不做。 */
