@@ -241,6 +241,34 @@ func TestComposerModelsAndChoices(t *testing.T) {
 	x.waitCall(t, "conv.effort")
 	call[map[string]bool](t, x.c, "composer.mode", map[string]any{"value": "auto"})
 	x.waitCall(t, "conv.mode")
+	if got.AllowAll != nil {
+		t.Fatalf("Claude Code 对话不该有本对话全部放行：%+v", got.AllowAll)
+	}
+}
+
+// Antigravity 对话：模式只有四种，另带本对话全部放行（开、锁定），切换只发 composer.set_allow_all。
+func TestComposerAgyModesAndAllowAll(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	x.push(t, `"harness":"agy","mode":{"user":"plan","process":"plan"},"allow_all":{"on":true,"locked":false}`)
+	got := composerOf(t, x.c)
+	var modes []string
+	for _, m := range got.Modes {
+		modes = append(modes, m.Value)
+	}
+	if !slices.Equal(modes, []string{"default", "acceptEdits", "plan", "auto"}) || got.Mode != "plan" {
+		t.Fatalf("模式 %v，选的 %q", modes, got.Mode)
+	}
+	if got.AllowAll == nil || !got.AllowAll.On || got.AllowAll.Locked {
+		t.Fatalf("本对话全部放行 %+v", got.AllowAll)
+	}
+	call[map[string]bool](t, x.c, "composer.set_allow_all", map[string]any{"allow_all": false})
+	if m := x.waitCall(t, "conv.set_allow_all"); !strings.Contains(m.JSON(), `"allow_all":false`) {
+		t.Fatalf("发给核心的 %s", m.JSON())
+	}
+	x.push(t, `"allow_all":{"on":true,"locked":true}`)
+	if got := composerOf(t, x.c); got.AllowAll == nil || !got.AllowAll.On || !got.AllowAll.Locked {
+		t.Fatalf("锁定后 %+v", got.AllowAll)
+	}
 }
 
 // 排队的消息显示出来，能插话、撤回；用量写成给人看的。

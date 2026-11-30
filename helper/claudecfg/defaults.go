@@ -2,6 +2,7 @@ package claudecfg
 
 import (
 	"encoding/json"
+	"slices"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -14,10 +15,14 @@ import (
 // Defaults 是一台设备上新对话的默认值。
 type Defaults struct {
 	Model          string        `json:"model"`          // model；空是没设，用 Claude Code 内置的默认模型
-	PermissionMode string        `json:"permissionMode"` // permissions.defaultMode；空是没设（逐项确认）
+	PermissionMode string        `json:"permissionMode"` // permissions.defaultMode；空是没设（逐项确认）。agy 是 agentMode 对应的四种之一
 	Efforts        []ModelEffort `json:"efforts"`        // modelSettings.<模型>.effortLevel，按文件里的顺序
 	Effort         string        `json:"effort"`         // 顶层的 effortLevel：模型没有单独设时用它
 	CompactWindow  int64         `json:"compactWindow"`  // autoCompactWindow（token 数）；0 是没设，按模型本身的窗口
+
+	// ToolPermission 只有 agy 有：settings.json 的 toolPermission，没写时是 request-review；是 always-proceed 时各对话的
+	// 「本对话全部放行」开着且关不掉
+	ToolPermission string `json:"toolPermission,omitempty"`
 }
 
 // ModelEffort 是按模型存的一档思考强度。
@@ -108,13 +113,10 @@ func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
 	})
 }
 
-// SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode 或 agy 的 agentMode/toolPermission），其余键原样留着。
+// SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
 	if st.IsAgy() {
-		return st.editDefaults(func(s *object) error {
-			applyAgyDefaultMode(s, mode)
-			return nil
-		})
+		return st.editDefaults(func(s *object) error { return applyAgyDefaultMode(s, mode) })
 	}
 	return st.editDefaults(func(s *object) error {
 		p, err := childObject(s, "permissions", errInvalidPermissions)
@@ -122,6 +124,21 @@ func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
 			return err
 		}
 		p.set("defaultMode", mode)
+		return nil
+	})
+}
+
+// SetDefaultToolPermission 设 agy 的默认工具放行（settings.json 的 toolPermission，AgyToolPermissions 之一），其余键原样留着。
+// Claude Code 没有这一项。
+func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
+	if !st.IsAgy() {
+		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
+	}
+	if !slices.Contains(AgyToolPermissions, value) {
+		return Defaults{}, locales.Err("errAgyConfigUnsupported")
+	}
+	return st.editDefaults(func(s *object) error {
+		s.set("toolPermission", value)
 		return nil
 	})
 }

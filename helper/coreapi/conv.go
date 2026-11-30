@@ -198,6 +198,7 @@ type Choices struct {
 	Agent     *string   `json:"agent,omitempty"`
 	ExtraDirs *[]string `json:"extra_dirs,omitempty"`
 	Sandbox   *bool     `json:"sandbox,omitempty"`
+	AllowAll  *bool     `json:"allow_all,omitempty"`
 }
 
 // Open 打开这个对话（conv.open）；接着推来整份的 conv.state 和 conv.items，可能比应答先到。
@@ -498,6 +499,12 @@ func (v Conv) SetExtraDirs(ctx context.Context, dirs []string) error {
 // SetSandbox 设新 Antigravity 对话的 `--sandbox` 沙箱开关（conv.set_sandbox）。
 func (v Conv) SetSandbox(ctx context.Context, sandbox bool) error {
 	return call(ctx, v.c, "conv.set_sandbox", v.p(params{"sandbox": sandbox}))
+}
+
+// SetAllowAll 开关 Antigravity 对话的「本对话全部放行」（conv.set_allow_all）：只管这个对话，不写设置文件；
+// 设置里已是全部放行时关不掉。Claude Code 的对话答出错。
+func (v Conv) SetAllowAll(ctx context.Context, on bool) error {
+	return call(ctx, v.c, "conv.set_allow_all", v.p(params{"allow_all": on}))
 }
 
 // Artifacts 列出 Antigravity 会话的产物摘要（conv.artifacts）。

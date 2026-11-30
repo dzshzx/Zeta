@@ -180,6 +180,10 @@ func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
 	if c.sandbox {
 		args = append(args, "--sandbox")
 	}
+	// 本对话全部放行跟着对话走：桥闲置收掉后再起（--resume）照样开着
+	if c.allow.process {
+		args = append(args, "--allow-all")
+	}
 	if c.phoneHolder() {
 		args = append(args, "--phone-mcp")
 	}
@@ -187,11 +191,14 @@ func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
 }
 
 // joinRequests：托管脚本没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
-// 起进程的参数里这个对话自己定的权限模式、模型和思考强度，在那个进程上照样定下来。
+// 起进程的参数里这个对话自己定的权限模式、模型和思考强度（Antigravity 另有本对话全部放行），在那个进程上照样定下来。
 func (c *Conversation) joinRequests(mode string) []map[string]any {
 	var out []map[string]any
 	if mode != "" {
 		out = append(out, control("set_permission_mode", "mode", mode))
+	}
+	if c.isAgy() {
+		out = append(out, control("set_allow_all", "allow_all", c.allow.process))
 	}
 	if c.model != nil {
 		out = append(out, control("set_model", "model", *c.model))
@@ -202,12 +209,20 @@ func (c *Conversation) joinRequests(mode string) []map[string]any {
 	return out
 }
 
-// ensureProcess：进程没起来就起一个，权限模式是 mode；起来了就直接用，不切模式。起不来时在列表里说明原因、返回 nil。
+// ensureProcess：进程没起来就起一个，权限模式是 mode，Antigravity 的本对话全部放行照用户的开关；起来了就直接用，不切模式。
+// 起不来时在列表里说明原因、返回 nil。
 func (c *Conversation) ensureProcess(mode string) *process {
+	return c.ensureProcessFor(mode, c.allow.user)
+}
+
+// ensureProcessFor 同 ensureProcess，本对话全部放行是 allow（后台运行按它自己的定）。
+func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	if c.proc != nil {
 		return c.proc
 	}
 	c.modes.process = mode
+	c.allow.process = allow
+	c.allow.reportedLocked = nil
 	o := c.launchOptions()
 	env := map[string]string{}
 	for k, v := range o.Env {
@@ -297,6 +312,8 @@ type initializeResponse struct {
 	Models                []json.RawMessage `json:"models"`
 	Commands              json.RawMessage   `json:"commands"`
 	CurrentPermissionMode string            `json:"current_permission_mode"`
+	// AllowAllLocked 只有 Antigravity 的桥报：设置里已是全部放行，本对话全部放行关不掉
+	AllowAllLocked *bool `json:"allow_all_locked"`
 }
 
 func (c *Conversation) initialized(r controlResponse) {
@@ -310,8 +327,9 @@ func (c *Conversation) initialized(r controlResponse) {
 			c.deps.Commands.RememberFor(c.harness, c.cwd, c.commands)
 		}
 		if body.CurrentPermissionMode != "" {
-			c.modes.reportedAtStart(body.CurrentPermissionMode)
+			c.modes.reportedAtStart(c.agyReportedMode(body.CurrentPermissionMode))
 		}
+		c.observeAllowAllLocked(body.AllowAllLocked)
 	}
 	// 接回进程时：还在等的工具确认以 Claude Code 报的为准（输出里看不出答没答过）。MCP 表单不在这份清单里，照读到的留着
 	if r.PendingPermissionRequests != nil {

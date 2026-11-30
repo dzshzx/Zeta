@@ -88,18 +88,22 @@ func placeholderTitle(text string, m Message, lang string) string {
 
 // authorize：这一条按发的人的权限跑。后台运行的切到它的权限模式、加上它的规则；用户自己的切到用户的、撤掉规则。
 // 每条都做，不记上一条是谁发的；模式没变就不发。进程还没起来时按这个模式起。返回进程，起不来时为 nil。
+// Antigravity 的本对话全部放行同样按发的人定：用户的照用户的开关，后台运行的只在它的模式是旧值 bypassPermissions 时开。
 func (c *Conversation) authorize(runMode string, rules json.RawMessage) *process {
-	mode := runMode
+	mode, allow := runMode, c.allow.user
 	if mode == "" {
 		mode = c.modes.forUser()
+	} else if c.isAgy() {
+		mode, allow = splitAgyMode(mode)
 	}
 	p := c.proc
 	if p == nil {
-		if p = c.ensureProcess(mode); p == nil {
+		if p = c.ensureProcessFor(mode, allow); p == nil {
 			return nil
 		}
 	} else {
 		c.switchMode(p, mode)
+		c.switchAllowAll(p, allow)
 	}
 	// 后台运行的权限规则走 apply_flag_settings 的 permissions：和用户 settings.json 里的规则叠加，撤时只撤这一层
 	if len(rules) == 0 {
@@ -336,6 +340,8 @@ type Choices struct {
 	Agent     *string   `json:"agent,omitempty"`
 	ExtraDirs *[]string `json:"extra_dirs,omitempty"`
 	Sandbox   *bool     `json:"sandbox,omitempty"`
+	// AllowAll 是 Antigravity 对话的「本对话全部放行」（conv.set_allow_all）
+	AllowAll *bool `json:"allow_all,omitempty"`
 }
 
 // chooseHarness 在对话尚未开始时切换引擎（claude / agy）。
@@ -353,6 +359,7 @@ func (c *Conversation) chooseHarness(value string) error {
 	c.model = nil
 	c.reportedModel = ""
 	c.effort = ""
+	c.allow.user = false
 	c.changed()
 	return nil
 }
@@ -386,6 +393,9 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	if v := ch.Sandbox; v != nil {
 		_ = c.chooseSandbox(*v)
 	}
+	if v := ch.AllowAll; v != nil && c.isAgy() && *v != c.allow.user {
+		_ = c.chooseAllowAll(*v)
+	}
 }
 
 func sameModel(a, b *string) bool {
@@ -412,7 +422,14 @@ func (c *Conversation) chooseEffort(value string) {
 }
 
 // chooseMode：用户在输入栏选的权限模式，只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
+// Antigravity 对话收到旧值 bypassPermissions 时拆成 auto 加开着本对话全部放行（splitAgyMode）。
 func (c *Conversation) chooseMode(value string) {
+	if c.isAgy() {
+		var legacy bool
+		if value, legacy = splitAgyMode(value); legacy {
+			_ = c.chooseAllowAll(true)
+		}
+	}
 	c.modes.user = value
 	if p := c.proc; p != nil {
 		c.switchMode(p, value)

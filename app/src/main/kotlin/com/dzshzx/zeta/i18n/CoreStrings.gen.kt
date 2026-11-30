@@ -645,6 +645,13 @@ object CoreStrings {
     fun errSandboxAgyOnly(): String = catalog.say("errSandboxAgyOnly")
 
     /**
+     * 「仅 Antigravity 对话有「本对话全部放行」」
+     *
+     * 出错应答：在 Claude Code 对话里开关本对话全部放行（conv.set_allow_all）。
+     */
+    fun errAllowAllAgyOnly(): String = catalog.say("errAllowAllAgyOnly")
+
+    /**
      * 「正在等待 Claude Code 回退会话，请完成后再发送」
      *
      * 出错应答：正在剪会话时发了消息。
@@ -2201,9 +2208,16 @@ object CoreStrings {
     /**
      * 「Antigravity 不支持该配置项」
      *
-     * 配置页出错：对 Antigravity 调用 Claude 专有配置方法。
+     * 配置页出错：对 Antigravity 调用 Claude 专有配置方法，或写了 Antigravity 不认的取值。
      */
     fun errAgyConfigUnsupported(): String = catalog.say("errAgyConfigUnsupported")
+
+    /**
+     * 「仅 Antigravity 有默认工具放行」
+     *
+     * 配置页出错：对 Claude Code 设默认工具放行（config.defaults.setToolPermission）。
+     */
+    fun cfgToolPermissionAgyOnly(): String = catalog.say("cfgToolPermissionAgyOnly")
 
     /**
      * 「规则格式应为 动作(目标)，例如 command(git status)、write_file(src/)、mcp(github/ *)」

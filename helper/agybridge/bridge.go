@@ -35,6 +35,9 @@ type options struct {
 	sandbox        bool
 	phoneMCP       bool
 	helperBin      string
+
+	// allowAll 是「本对话全部放行」（--allow-all）：核心起桥时照它在这个对话里记着的开关带上，桥换了进程也接着开着
+	allowAll bool
 }
 
 type acpConfigOption struct {
@@ -127,6 +130,11 @@ type bridge struct {
 	commandsReady              chan struct{}
 	contextNotes               []string
 
+	// allowAll 是这个对话的「本对话全部放行」开关：开着时工具确认自动批准（提问类除外），和模式无关。
+	// allowAllLocked：会话开始时设置里的 toolPermission 已是 always-proceed，开关当开着、关不掉。
+	allowAll       bool
+	allowAllLocked bool
+
 	cumInput      int64
 	cumOutput     int64
 	cumCacheRead  int64
@@ -168,6 +176,7 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		stderr:        stderr,
 		exitCh:        make(chan int, 1),
 		userMode:      opts.permissionMode,
+		allowAll:      opts.allowAll,
 		title:         opts.title,
 		commandsReady: make(chan struct{}, 1),
 	}
@@ -230,6 +239,8 @@ func parseArgs(args []string) options {
 			}
 		case "--sandbox":
 			o.sandbox = true
+		case "--allow-all":
+			o.allowAll = true
 		case "--phone-mcp":
 			o.phoneMCP = true
 		case "--mcp-config", "--settings", "--name":
@@ -357,16 +368,14 @@ func (b *bridge) ensureSession() error {
 	}
 	b.mu.Unlock()
 	resumed := resume != ""
-	var relay bool
-	var settingsModel, settingsMode string
-	if len(cat.Models) > 0 || !resumed || b.userMode == "" {
-		relay, settingsModel, settingsMode = b.readAgySettings()
-	}
+	settings := b.readAgySettings()
+	relay, settingsModel := settings.relay, settings.model
 	if len(cat.Models) > 0 && !relay {
 		_ = agystore.SaveModelCatalog(b.home, cat)
 	}
 	b.applyConfigOptions(res.ConfigOptions)
 	b.mu.Lock()
+	b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
 	b.sessionID = res.SessionID
 	b.resumed = resumed
 	b.opts.resume = ""
@@ -378,7 +387,7 @@ func (b *bridge) ensureSession() error {
 	}
 	initModel := b.opts.model
 	initEffort := b.opts.effort
-	initMode := cmp.Or(b.userMode, settingsMode)
+	initMode := cmp.Or(b.userMode, settings.mode)
 	initTitle := b.title
 	b.mu.Unlock()
 
@@ -438,25 +447,34 @@ func (b *bridge) syncSettingsDefault(initModel, rawSetting string) {
 	b.mu.Unlock()
 }
 
-func (b *bridge) readAgySettings() (relay bool, model, mode string) {
-	if strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != "" {
-		relay = true
-	}
+// agySettings 是会话开始时从 settings.json 读的：relay 是走中转（GEMINI_API_KEY 或 modelProvider 为 gemini），
+// model 是默认模型的原生展示名，mode 是默认模式（只看 agentMode），toolPermission 是默认工具放行。读不到的为零值。
+type agySettings struct {
+	relay          bool
+	model          string
+	mode           string
+	toolPermission string
+}
+
+func (b *bridge) readAgySettings() agySettings {
+	var out agySettings
+	out.relay = strings.TrimSpace(os.Getenv("GEMINI_API_KEY")) != ""
 	data, err := os.ReadFile(agystore.SettingsPath(b.agyDir))
 	if err != nil {
-		return relay, "", ""
+		return out
 	}
 	var s struct {
 		Model         string `json:"model"`
 		ModelProvider string `json:"modelProvider"`
 	}
 	if json.Unmarshal(data, &s) != nil {
-		return relay, "", ""
+		return out
 	}
-	if strings.TrimSpace(s.ModelProvider) == "gemini" {
-		relay = true
-	}
-	return relay, strings.TrimSpace(s.Model), claudecfg.AgyDefaultModeFromSettings(data)
+	out.relay = out.relay || strings.TrimSpace(s.ModelProvider) == "gemini"
+	out.model = strings.TrimSpace(s.Model)
+	out.mode = claudecfg.AgyDefaultModeFromSettings(data)
+	out.toolPermission = claudecfg.AgyToolPermissionFromSettings(data)
+	return out
 }
 
 func (b *bridge) applyInitialOptions(model, effort, mode string) {
@@ -575,7 +593,7 @@ func (b *bridge) setConfigOption(configID, value string) {
 	case "thought_level":
 		b.currentEffort = value
 	case "mode":
-		b.acpMode = b.acpModeToZetaLocked(value)
+		b.acpMode = acpModeToZeta(value)
 	}
 	curModel, curEffort := b.currentModel, b.currentEffort
 	b.mu.Unlock()
@@ -586,8 +604,6 @@ func zetaModeToACP(mode string) string {
 	switch mode {
 	case "acceptEdits":
 		return "accept-edits"
-	case "bypassPermissions":
-		return "auto"
 	case "":
 		return "default"
 	default:
@@ -602,13 +618,6 @@ func acpModeToZeta(mode string) string {
 	return mode
 }
 
-func (b *bridge) acpModeToZetaLocked(mode string) string {
-	if mode == "auto" && b.userMode == "bypassPermissions" {
-		return "bypassPermissions"
-	}
-	return acpModeToZeta(mode)
-}
-
 func (b *bridge) applyPermissionMode(mode string) {
 	b.mu.Lock()
 	b.userMode = mode
@@ -619,10 +628,40 @@ func (b *bridge) applyPermissionMode(mode string) {
 func (b *bridge) effectiveMode() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.userMode == "bypassPermissions" {
-		return "bypassPermissions"
-	}
 	return cmp.Or(b.acpMode, b.userMode, "default")
+}
+
+// allowAllState 是「本对话全部放行」现在的样子：on 是开着（用户开的，或设置锁定的），locked 是设置里已是 always-proceed、关不掉。
+func (b *bridge) allowAllState() (on, locked bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.allowAll || b.allowAllLocked, b.allowAllLocked
+}
+
+// withModeFields 给 system 行（init、status）填上模式和全部放行开关：permissionMode、allowAll、allowAllLocked。
+func (b *bridge) withModeFields(line map[string]any) map[string]any {
+	on, locked := b.allowAllState()
+	line["permissionMode"] = b.effectiveMode()
+	line["allowAll"] = on
+	line["allowAllLocked"] = locked
+	return line
+}
+
+// emitModeStatus 报一行 system status，带上现在的模式和全部放行开关。
+func (b *bridge) emitModeStatus() {
+	b.emit(b.withModeFields(map[string]any{"type": "system", "subtype": "status"}))
+}
+
+// controlSetAllowAll 开关「本对话全部放行」（set_allow_all）：只管这个对话，不写设置文件；锁定时关了也照样开着。
+// 应答和随后的 status 行报开关现在的样子。
+func (b *bridge) controlSetAllowAll(reqID string, on bool) {
+	_ = b.ensureSession()
+	b.mu.Lock()
+	b.allowAll = on
+	b.mu.Unlock()
+	b.emitModeStatus()
+	on, locked := b.allowAllState()
+	b.replyControlSuccess(reqID, map[string]any{"allow_all": on, "allow_all_locked": locked})
 }
 
 func (b *bridge) readStdin(stdin io.Reader) {
@@ -696,6 +735,7 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 		TaskID      string          `json:"task_id"`
 		MessageUUID string          `json:"message_uuid"`
 		Settings    json.RawMessage `json:"settings"`
+		AllowAll    bool            `json:"allow_all"`
 	}
 	if json.Unmarshal(rawReq, &req) != nil {
 		b.replyControlError(reqID, "invalid control request")
@@ -721,9 +761,11 @@ func (b *bridge) handleControlRequest(reqID string, rawReq json.RawMessage) {
 	case "set_permission_mode":
 		if err := b.ensureSession(); err == nil {
 			b.applyPermissionMode(req.Mode)
-			b.emit(map[string]any{"type": "system", "subtype": "status", "permissionMode": b.effectiveMode()})
+			b.emitModeStatus()
 		}
 		b.replyControlSuccess(reqID, map[string]any{})
+	case "set_allow_all":
+		b.controlSetAllowAll(reqID, req.AllowAll)
 	case "apply_flag_settings":
 		b.controlApplyFlagSettings(reqID, req.Settings)
 	case "interrupt":
@@ -793,10 +835,13 @@ func (b *bridge) controlInitialize(reqID string) {
 	if len(cmds) == 0 {
 		cmds = json.RawMessage(`[]`)
 	}
+	allowAll, allowAllLocked := b.allowAllState()
 	resp := map[string]any{
 		"models":                  models,
 		"commands":                cmds,
 		"current_permission_mode": b.effectiveMode(),
+		"allow_all":               allowAll,
+		"allow_all_locked":        allowAllLocked,
 		"capabilities":            []string{},
 	}
 	b.emit(map[string]any{
@@ -1143,13 +1188,12 @@ func (b *bridge) runPromptTurn(seq int, q queuedPrompt) {
 	}
 	b.mu.Unlock()
 
-	b.emit(map[string]any{
-		"type":           "system",
-		"subtype":        "init",
-		"session_id":     sid,
-		"model":          model,
-		"permissionMode": b.effectiveMode(),
-	})
+	b.emit(b.withModeFields(map[string]any{
+		"type":       "system",
+		"subtype":    "init",
+		"session_id": sid,
+		"model":      model,
+	}))
 
 	if b.hasQueuedClear() {
 		b.emitPromptResult(sid, acpPromptResult{StopReason: "cancelled"}, time.Since(start).Milliseconds())
@@ -1354,7 +1398,7 @@ func (b *bridge) runClear(uuid string) {
 	curModel := cmp.Or(b.currentModel, model)
 	b.mu.Unlock()
 	b.emit(map[string]any{"type": "conversation_reset", "new_conversation_id": newID})
-	b.emit(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel, "permissionMode": b.effectiveMode()})
+	b.emit(b.withModeFields(map[string]any{"type": "system", "subtype": "init", "session_id": newID, "model": curModel}))
 	b.emit(map[string]any{"type": "result", "subtype": "success", "session_id": newID})
 }
 

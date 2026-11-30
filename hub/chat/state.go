@@ -50,6 +50,8 @@ type State struct {
 	Swarm         *coreapi.SwarmState    `json:"swarm"`
 	ReportedModel string                 `json:"reported_model"`
 	Mode          Mode                   `json:"mode"`
+	// AllowAll 是 Antigravity 对话的「本对话全部放行」；Claude Code 的对话没有（nil）。
+	AllowAll *AllowAll `json:"allow_all"`
 	// Prompts 是等用户回应的请求，按到达顺序，界面弹第一个。
 	Prompts []prompt.Prompt `json:"prompts"`
 	Tasks   []tasks.Task    `json:"tasks"`
@@ -83,6 +85,13 @@ func (s State) CanSwitchHarness() bool {
 type Mode struct {
 	User    string `json:"user"`
 	Process string `json:"process"`
+}
+
+// AllowAll 是 Antigravity 对话的「本对话全部放行」：On 是开着（用户开的，或设置锁定的），Locked 是设备设置里的默认工具放行
+// 已是全部放行、关不掉。核心定好，界面照着画，切换只发 SetAllowAll。
+type AllowAll struct {
+	On     bool `json:"on"`
+	Locked bool `json:"locked"`
 }
 
 // stateFields 是 State 各字段的 json 名 → 字段下标（applyState 清掉增量里出现的字段用）。

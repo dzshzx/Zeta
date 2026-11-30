@@ -57,7 +57,8 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 	input := normalizeInputObj(p.ToolCall.RawInput)
 
 	b.mu.Lock()
-	bypass := b.userMode == "bypassPermissions"
+	// 本对话全部放行开着时自动批准，和模式无关；提问类（AskUserQuestion、ask_question）照常交给用户
+	allowAll := b.allowAll || b.allowAllLocked
 	denied := isToolDenied(toolName, b.deniedTools)
 	b.promptSeq++
 	reqID := "agy-perm-" + strconv.Itoa(b.promptSeq)
@@ -72,7 +73,7 @@ func (b *bridge) onPermissionRequest(rpcID json.RawMessage, rawParams json.RawMe
 		return
 	}
 
-	if bypass && toolName != "AskUserQuestion" && toolName != "ask_question" {
+	if allowAll && toolName != "AskUserQuestion" && toolName != "ask_question" {
 		if allowID := pickPermOption(p.Options, "allow_once", "allow_always"); allowID != "" {
 			_ = b.acp.reply(rpcID, map[string]any{"outcome": map[string]any{"outcome": "selected", "optionId": allowID}})
 			return
@@ -191,11 +192,7 @@ func (b *bridge) replyPermissionAllow(pp *pendingPrompt, updatedPerms []json.Raw
 	setMode, hasAllowAlways := parseUpdatedPermissions(updatedPerms)
 	if setMode != "" {
 		b.applyPermissionMode(setMode)
-		b.emit(map[string]any{
-			"type":           "system",
-			"subtype":        "status",
-			"permissionMode": b.effectiveMode(),
-		})
+		b.emitModeStatus()
 	}
 	optID := matchAnswerOption(pp.options, updatedInput)
 	if optID == "" {

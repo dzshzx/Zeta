@@ -72,7 +72,8 @@ func agyDefaultsOf(s *object) Defaults {
 	agentMode, hasAgentMode := s.str("agentMode")
 	return Defaults{
 		Model:          nonBlank(s, "model"),
-		PermissionMode: agyModeToZeta(strings.TrimSpace(agentMode), hasAgentMode, nonBlank(s, "toolPermission")),
+		PermissionMode: agyModeToZeta(strings.TrimSpace(agentMode), hasAgentMode),
+		ToolPermission: cmp.Or(nonBlank(s, "toolPermission"), AgyToolRequestReview),
 		Efforts:        []ModelEffort{},
 	}
 }
@@ -145,11 +146,11 @@ func (st *Store) setAgyDefaultEffort(level string) (Defaults, error) {
 	})
 }
 
-// AgyDefaultModeFromSettings 从 ~/.gemini/antigravity-cli/settings.json 的 JSON 解析默认权限模式。
+// AgyDefaultModeFromSettings 从 ~/.gemini/antigravity-cli/settings.json 的 JSON 解析默认模式：只看 agentMode，
+// 是 default、acceptEdits、plan、auto 之一；文件不是 JSON 或 agentMode 不认识时为空。
 func AgyDefaultModeFromSettings(data []byte) string {
 	var raw struct {
-		AgentMode      *string `json:"agentMode"`
-		ToolPermission string  `json:"toolPermission"`
+		AgentMode *string `json:"agentMode"`
 	}
 	if json.Unmarshal(data, &raw) != nil {
 		return ""
@@ -158,28 +159,41 @@ func AgyDefaultModeFromSettings(data []byte) string {
 	if raw.AgentMode != nil {
 		agentMode, hasAgentMode = strings.TrimSpace(*raw.AgentMode), true
 	}
-	return agyModeToZeta(agentMode, hasAgentMode, strings.TrimSpace(raw.ToolPermission))
+	return agyModeToZeta(agentMode, hasAgentMode)
 }
 
-func agyModeToZeta(agentMode string, hasAgentMode bool, toolPerm string) string {
+// Antigravity 的工具放行（settings.json 的 toolPermission）取值。
+const (
+	AgyToolRequestReview    = "request-review"
+	AgyToolProceedInSandbox = "proceed-in-sandbox"
+	AgyToolAlwaysProceed    = "always-proceed"
+	AgyToolStrict           = "strict"
+)
+
+// AgyToolPermissions 是 toolPermission 能写的四个取值，按配置页的顺序。
+var AgyToolPermissions = []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict}
+
+// AgyToolPermissionFromSettings 从 settings.json 的 JSON 解析默认工具放行；没写时是 agy 的默认 request-review，
+// 文件不是 JSON 时为空。
+func AgyToolPermissionFromSettings(data []byte) string {
+	var raw struct {
+		ToolPermission string `json:"toolPermission"`
+	}
+	if json.Unmarshal(data, &raw) != nil {
+		return ""
+	}
+	return cmp.Or(strings.TrimSpace(raw.ToolPermission), AgyToolRequestReview)
+}
+
+func agyModeToZeta(agentMode string, hasAgentMode bool) string {
 	switch agentMode {
 	case "accept-edits":
 		return "acceptEdits"
-	case "plan":
-		return "plan"
-	case "default":
-		return "default"
-	case "auto":
-		if toolPerm == "always-proceed" {
-			return "bypassPermissions"
-		}
-		return "auto"
+	case "plan", "default", "auto":
+		return agentMode
 	case "":
 		if hasAgentMode {
 			return "default"
-		}
-		if toolPerm == "always-proceed" {
-			return "bypassPermissions"
 		}
 		// 没写 agentMode 时 agy（CLI 1.5.7+）以 auto 启动；agy acp 新建会话不照这条默认走，
 		// 报的是 default，所以这里按 auto 返回，由桥设过去。
@@ -188,30 +202,20 @@ func agyModeToZeta(agentMode string, hasAgentMode bool, toolPerm string) string 
 	return ""
 }
 
-func applyAgyDefaultMode(s *object, mode string) {
-	if mode == "bypassPermissions" {
-		s.set("agentMode", "auto")
-		s.set("toolPermission", "always-proceed")
-		return
-	}
+// applyAgyDefaultMode 把默认模式 mode 写成 agentMode；不认识的模式出错。toolPermission 不动。
+func applyAgyDefaultMode(s *object, mode string) error {
 	switch mode {
 	case "acceptEdits":
 		s.set("agentMode", "accept-edits")
-	case "auto":
-		s.set("agentMode", "auto")
-	case "plan":
-		s.set("agentMode", "plan")
-	default:
+	case "auto", "plan":
+		s.set("agentMode", mode)
+	case "default":
 		// CLI 1.5.7+ 省略 agentMode 时默认以 auto 启动；显式写空串表示始终以 default 启动。
 		s.set("agentMode", "")
+	default:
+		return locales.Err("errAgyConfigUnsupported")
 	}
-	clearAlwaysProceed(s)
-}
-
-func clearAlwaysProceed(s *object) {
-	if nonBlank(s, "toolPermission") == "always-proceed" {
-		s.set("toolPermission", "request-review")
-	}
+	return nil
 }
 
 // agyMemory 把 agy 的全局规则（~/.gemini/config/rules）与工作区规则（<cwd>/AGENTS.md、<cwd>/.agents/rules）映射成记忆页结构。

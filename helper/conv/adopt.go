@@ -28,6 +28,8 @@ type Hosted struct {
 	Mode string `json:"mode"`
 	// UserMode 是用户在这个对话里的权限模式（核心记在托管目录的 user_mode，见 Deps.KeepMode）；没记过时为空
 	UserMode string `json:"user_mode"`
+	// AllowAll 是 Antigravity 对话的本对话全部放行开没开（核心记在托管目录的 allow_all，见 Deps.KeepAllowAll）；没记过时为假
+	AllowAll bool `json:"allow_all"`
 	// Tasks 是还在跑的后台任务数；TaskEvents 是它们的事件（task_started、最后一条 background_tasks_changed、最近的 task_progress）
 	Tasks      int               `json:"tasks"`
 	TaskEvents []json.RawMessage `json:"task_events"`
@@ -93,6 +95,17 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.modes.process = h.Mode
 	c.modes.user = h.UserMode
 	c.modes.kept.key, c.modes.kept.mode = h.Key, h.UserMode
+	c.allow.user, c.allow.process = h.AllowAll, h.AllowAll
+	c.allow.kept.key, c.allow.kept.on = h.Key, h.AllowAll
+	if c.isAgy() {
+		var legacy bool
+		if c.modes.user, legacy = splitAgyMode(h.UserMode); legacy {
+			c.allow.user = true
+		}
+		if c.modes.process, legacy = splitAgyMode(h.Mode); legacy {
+			c.allow.process = true
+		}
+	}
 	if h.File != "" {
 		c.attachAfterHistory = h
 		return

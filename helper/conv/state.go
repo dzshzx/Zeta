@@ -51,6 +51,7 @@ func (c *Conversation) stateFields() map[string]json.RawMessage {
 		"artifacts":       raw(c.listArtifacts()),
 		"swarm":           raw(swarmOf(c.swarmSeed, c.r.Items)),
 		"mode":            raw(c.modes.view()),
+		"allow_all":       raw(c.allowAllView()),
 		"commands":        nonNull(c.commands, "null"),
 		"models":          nonNull(c.models, "null"),
 		"usage":           raw(c.usageView()),
