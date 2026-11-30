@@ -63,10 +63,8 @@ type Conversation struct {
 	deferredEarlier    func()               // 剪的期间读出来的更早一页，剪完再接上
 	todoSeed           []*transcript.Step   // 没载入的更早历史里的清单工具调用（读历史时给的 todo_seed）还原成的工具步骤，任务清单先套用它们
 	swarm              *agystore.SwarmState // 从落盘读取的 Antigravity swarm 慢变状态（见 agy_options.go）
-	watchingSwarm      bool                 // 正在低频轮询落盘 swarm 状态
-	swarmStop          chan struct{}        // 停止当前 swarm 轮询 goroutine
 	swarmToolIDs       map[string]bool      // 本对话正在执行的 swarm 工具调用 id（收到结果时立刻刷新落盘）
-	swarmWatch         swarmWatchState      // 看板实时订阅（conv.swarm，见 swarm.go）
+	swarmWatch         swarmWatchState      // 看板实时订阅与统一落盘轮询（conv.swarm，见 swarm.go）
 	queued             []*outgoing
 	steering           bool
 	recalled           *outgoing
@@ -190,8 +188,7 @@ func (c *Conversation) loop() {
 		case f := <-c.in:
 			f()
 		case <-c.quit:
-			c.stopSwarmWatch()
-			c.stopSwarmWatchTimer()
+			c.stopSwarmPoll()
 			return
 		}
 	}
@@ -273,7 +270,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.holders[client] = name
 		c.options[client] = opts
 		c.idleFrom = time.Time{}
-		c.syncSwarmWatch()
+		c.syncSwarmPoll()
 		return nil, nil
 	})
 	return err

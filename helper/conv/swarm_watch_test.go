@@ -268,7 +268,7 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
 	c.bg.Wait()
 	v, _ := c.Call(func() (any, error) {
-		return len(c.swarmWatch.watchers) == 0 && c.swarmWatch.timer == nil && !c.watchingSwarm, nil
+		return len(c.swarmWatch.watchers) == 0 && c.swarmWatch.timer == nil && !c.swarmWatch.reading, nil
 	})
 	if v != true {
 		t.Fatal("所有客户端放开/断开后，swarm 订阅与轮询应完全停掉")

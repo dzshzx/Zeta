@@ -1,7 +1,6 @@
 package mobile
 
 import (
-	"cmp"
 	"context"
 	"slices"
 	"strings"
@@ -111,7 +110,7 @@ func handleSwarmEarlier(ctx context.Context, conv *chat.Conversation, p swarmEar
 		page := buildSwarmPage(loc.Board, p.Member, locale)
 		idx := loc.Index
 		if strings.TrimSpace(p.Member) != "" {
-			idx = findSwarmSeq(page.Messages, p.LocateSeq)
+			idx = chat.FindSwarmSeq(page.Messages, p.LocateSeq)
 		}
 		return SwarmEarlierReply{
 			Messages:    []coreapi.SwarmMessage{},
@@ -167,9 +166,6 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
 	}
 	filter := strings.TrimSpace(member)
 	msgs := b.FilterMessages(filter)
-	if msgs == nil {
-		msgs = []coreapi.SwarmMessage{}
-	}
 	return SwarmPage{
 		Watched:           b.Watched,
 		Loaded:            b.Loaded,
@@ -196,17 +192,4 @@ func buildSwarmPage(b chat.SwarmBoard, member, locale string) SwarmPage {
 		Members:           members,
 		Messages:          msgs,
 	}
-}
-
-func findSwarmSeq(msgs []coreapi.SwarmMessage, seq int) int {
-	if seq <= 0 || len(msgs) == 0 {
-		return -1
-	}
-	idx, found := slices.BinarySearchFunc(msgs, seq, func(m coreapi.SwarmMessage, target int) int {
-		return cmp.Compare(m.Seq, target)
-	})
-	if !found {
-		return -1
-	}
-	return idx
 }

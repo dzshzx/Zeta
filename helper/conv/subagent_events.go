@@ -141,8 +141,12 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 
 func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
 	sm := l.swarmMeta
+	if l.t.meta == nil && sm == nil {
+		return
+	}
+	var meta subagentMeta
 	if l.t.meta != nil {
-		meta := *l.t.meta
+		meta = *l.t.meta
 		if sm != nil {
 			meta.AgentID = cmp.Or(meta.AgentID, sm.AgentID)
 			meta.Description = cmp.Or(sm.Description, meta.Description)
@@ -152,16 +156,9 @@ func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentS
 				meta.Stopped = true
 			}
 		}
-		if l.t.model != "" {
-			meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
-		}
-		status.Meta = &meta
-		return
+	} else {
+		meta = *sm
 	}
-	if sm == nil {
-		return
-	}
-	meta := *sm
 	if l.t.model != "" {
 		meta.Model, meta.Effort = l.t.model, cmp.Or(l.t.effort, meta.Effort)
 	}

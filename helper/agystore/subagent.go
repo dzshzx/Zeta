@@ -83,6 +83,174 @@ func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) (c
 	return c.childID, c.output
 }
 
+type pairedToolResult struct {
+	call        queuedCall
+	plannerStep *rawStep
+	res         rawStep
+}
+
+// FindToolOutput 直接扫描会话的 transcript.jsonl，按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
+// 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl，跳过完整时间线构建与元信息读取。
+func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
+	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
+		return ""
+	}
+	path := TranscriptPath(agyDir, sessionID)
+	steps, err := readSteps(path)
+	if err != nil || len(steps) == 0 {
+		return ""
+	}
+	matchedID, candidates := collectPairedToolResults(sessionID, toolName, callID, steps)
+	if matchedID != nil {
+		if out := resolveRawStepOutput(path, *matchedID); out != "" {
+			return out
+		}
+	}
+	return pickCandidateToolOutput(path, candidates, marshalJSONFieldValues(rawInput))
+}
+
+func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep) (*rawStep, []pairedToolResult) {
+	var (
+		pending    callQueue
+		matchedID  *rawStep
+		candidates []pairedToolResult
+	)
+	plannerByIdx := map[int]*rawStep{}
+	for i := range steps {
+		st := &steps[i]
+		switch st.Type {
+		case "USER_INPUT":
+			pending = nil
+		case "PLANNER_RESPONSE":
+			plannerByIdx[st.StepIndex] = st
+			pending.push(sessionID, *st)
+		case "GENERIC":
+			call, ok := pending.pop(*st)
+			if !ok {
+				continue
+			}
+			if callID != "" && call.id == callID && (st.genericOutput() != "" || len(st.TruncatedFields) > 0) {
+				matchedID = st
+			}
+			if toolName != "" && rawToolMatchesName(call.tool, toolName) {
+				candidates = append(candidates, pairedToolResult{
+					call:        call,
+					plannerStep: plannerByIdx[call.stepIndex],
+					res:         *st,
+				})
+			}
+		}
+	}
+	return matchedID, candidates
+}
+
+func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInput map[string]string) string {
+	finish := func(hydratedOut string, res rawStep) string {
+		if hydratedOut != "" {
+			return hydratedOut
+		}
+		return resolveRawStepOutput(path, res)
+	}
+	fallbackIdx := -1
+	var fallbackOut string
+	for i := len(candidates) - 1; i >= 0; i-- {
+		c := candidates[i]
+		ok, hydratedOut := candidateHasOutput(path, c.res)
+		if !ok {
+			continue
+		}
+		if len(wantInput) == 0 {
+			return finish(hydratedOut, c.res)
+		}
+		if fallbackIdx < 0 {
+			fallbackIdx = i
+			fallbackOut = hydratedOut
+		}
+		if toolInputMatchesMarshaled(wantInput, resolvePairedToolArgs(path, c)) {
+			return finish(hydratedOut, c.res)
+		}
+	}
+	if fallbackIdx >= 0 {
+		return finish(fallbackOut, candidates[fallbackIdx].res)
+	}
+	return ""
+}
+
+func candidateHasOutput(path string, res rawStep) (bool, string) {
+	if res.genericOutput() != "" {
+		return true, ""
+	}
+	if len(res.TruncatedFields) == 0 {
+		return false, ""
+	}
+	out := resolveRawStepOutput(path, res)
+	return out != "", out
+}
+
+func resolvePairedToolArgs(path string, c pairedToolResult) map[string]any {
+	args := c.call.tool.Args
+	if c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
+		full := hydrateFullStep(path, *c.plannerStep)
+		if c.call.idx < len(full.ToolCalls) {
+			args = full.ToolCalls[c.call.idx].Args
+		}
+	}
+	return DecodeToolArgs(args)
+}
+
+func rawToolMatchesName(tc rawTool, wantName string) bool {
+	if tc.Name == wantName || NormalizeMCPToolName(tc.Name) == wantName {
+		return true
+	}
+	if tc.Name == "call_mcp_tool" {
+		return NormalizeToolName(tc.Name, DecodeToolArgs(tc.Args)) == wantName
+	}
+	return false
+}
+
+func resolveRawStepOutput(transcriptPath string, st rawStep) string {
+	st = hydrateFullStep(transcriptPath, st)
+	return clipString(st.genericOutput())
+}
+
+func marshalJSONFieldValues(raw json.RawMessage) map[string]string {
+	if len(raw) == 0 {
+		return nil
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var m map[string]any
+	if dec.Decode(&m) != nil || len(m) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil
+		}
+		out[k] = string(b)
+	}
+	return out
+}
+
+func toolInputMatchesMarshaled(want map[string]string, got map[string]any) bool {
+	if len(want) == 0 || len(got) == 0 {
+		return false
+	}
+	for k, wantJSON := range want {
+		gv, ok := got[k]
+		if !ok {
+			return false
+		}
+		gb, err := json.Marshal(gv)
+		if err != nil || string(gb) != wantJSON {
+			return false
+		}
+	}
+	return true
+}
+
 // lastSubagentCall 是 calls 里最近一次参数匹配 role/typeName/prompt 的调用；都没给或都不匹配时是最近一次调用。
 func lastSubagentCall(calls []subagentCall, role, typeName, prompt string) (subagentCall, bool) {
 	if len(calls) == 0 {

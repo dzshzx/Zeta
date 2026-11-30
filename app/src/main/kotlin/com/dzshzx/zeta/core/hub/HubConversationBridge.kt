@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
+import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.codeChangesOf
 import com.dzshzx.zeta.core.conv.convMessageOf
@@ -164,7 +165,6 @@ interface ConversationHubBridge {
         conversation: Conversation,
         beforeSeq: Int = 0,
         limit: Int = 0,
-        fromSeq: Int = 0,
         locateSeq: Int = 0,
         member: String = "",
         onResult: (SwarmEarlierReply?, Throwable?) -> Unit = { _, _ -> },
@@ -243,6 +243,7 @@ class HubConversationBridge(
     private val watchedSubagents = ConcurrentHashMap.newKeySet<String>()
     @Volatile private var watchedSwarm: Conversation? = null
     @Volatile private var watchedSwarmMember: String = ""
+    private val swarmRefreshPending = AtomicBoolean(false)
 
     private val phoneBridge =
         HubPhoneBridge(
@@ -714,7 +715,6 @@ class HubConversationBridge(
         conversation: Conversation,
         beforeSeq: Int,
         limit: Int,
-        fromSeq: Int,
         locateSeq: Int,
         member: String,
         onResult: (SwarmEarlierReply?, Throwable?) -> Unit,
@@ -726,7 +726,6 @@ class HubConversationBridge(
         val params = buildJsonObject {
             if (beforeSeq > 0) put("before_seq", beforeSeq)
             if (limit > 0) put("limit", limit)
-            if (fromSeq > 0) put("from_seq", fromSeq)
             if (locateSeq > 0) put("locate_seq", locateSeq)
             if (member.isNotEmpty()) put("member", member)
         }
@@ -740,7 +739,7 @@ class HubConversationBridge(
             main.post {
                 outcome
                     .onSuccess { reply ->
-                        conversation.coreSwarmBoard(reply.board)
+                        applySwarmBoard(conversation, reply.board)
                         onResult(reply, null)
                     }
                     .onFailure { err -> onResult(null, err) }
@@ -855,7 +854,7 @@ class HubConversationBridge(
         if (patch.hasChat) {
             postPatch(delta.seq, patch)
         } else {
-            refreshWatchedSwarmIfActive()
+            refreshWatchedExtras(activeChatTarget ?: hub.current)
         }
     }
 
@@ -914,27 +913,32 @@ class HubConversationBridge(
 
     private fun refreshWatchedExtras(target: Conversation) {
         val client = binding.running ?: return
-        val watchSwarm = watchedSwarm === target
-        if (watchedTasks.isEmpty() && watchedSubagents.isEmpty() && !watchSwarm) return
-        val tasks = watchedTasks.toList()
-        val agents = watchedSubagents.toList()
-        val member = watchedSwarmMember
-        runCatching {
-            rpcExecutor.execute {
-                tasks.forEach { fetchTaskOutput(client, target, it) }
-                agents.forEach { fetchSubagent(client, target, it) }
-                if (watchSwarm) fetchSwarmNow(client, target, member)
+        if (watchedTasks.isNotEmpty() || watchedSubagents.isNotEmpty()) {
+            val tasks = watchedTasks.toList()
+            val agents = watchedSubagents.toList()
+            runCatching {
+                rpcExecutor.execute {
+                    tasks.forEach { fetchTaskOutput(client, target, it) }
+                    agents.forEach { fetchSubagent(client, target, it) }
+                }
             }
         }
+        if (watchedSwarm === target) scheduleSwarmRefresh(client)
     }
 
-    private fun refreshWatchedSwarmIfActive() {
-        val target = watchedSwarm ?: return
-        val client = binding.running ?: return
-        val current = activeChatTarget ?: hub.current
-        if (target !== current) return
-        val member = watchedSwarmMember
-        runCatching { rpcExecutor.execute { fetchSwarmNow(client, target, member) } }
+    private fun scheduleSwarmRefresh(client: ZetaHubClient) {
+        if (closed.get() || !swarmRefreshPending.compareAndSet(false, true)) return
+        val queued = runCatching {
+            rpcExecutor.execute {
+                swarmRefreshPending.set(false)
+                if (closed.get()) return@execute
+                val target = watchedSwarm ?: return@execute
+                val current = activeChatTarget ?: hub.current
+                if (target !== current) return@execute
+                fetchSwarmNow(client, target, watchedSwarmMember)
+            }
+        }
+        if (queued.isFailure) swarmRefreshPending.set(false)
     }
 
     private fun onEvent(event: HubEvent) {
@@ -1047,7 +1051,21 @@ class HubConversationBridge(
         val params = buildJsonObject { if (member.isNotEmpty()) put("member", member) }
         val res = runCatching { client.call("swarm", params) as? JsonObject }.getOrNull() ?: return
         val page = HubChatDecoder.decodeSwarmPage(res)
-        main.post { conv.coreSwarmBoard(page) }
+        main.post { applySwarmBoard(conv, page) }
+    }
+
+    private fun applySwarmBoard(conv: Conversation, page: SwarmPage) {
+        val prev = conv.swarmBoard
+        if (
+            prev != null &&
+                prev.rev == page.rev &&
+                prev.loaded == page.loaded &&
+                prev.memberFilter == page.memberFilter &&
+                prev == page
+        ) {
+            return
+        }
+        conv.coreSwarmBoard(page)
     }
 
     private fun prepareOpen(conversation: Conversation): Long =

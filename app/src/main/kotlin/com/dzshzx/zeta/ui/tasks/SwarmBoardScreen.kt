@@ -13,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -149,7 +150,10 @@ fun SwarmBoardPage(
     val overviewState = rememberLazyListState()
     val feedState = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val displayedMessages = filterMessagesByChannel(board.messages, ui.channelFilter)
+    val displayedMessages =
+        remember(board.messages, ui.channelFilter) {
+            filterMessagesByChannel(board.messages, ui.channelFilter)
+        }
 
     SwarmFeedEffects(
         tab = ui.tab,
@@ -168,7 +172,7 @@ fun SwarmBoardPage(
     )
 
     val feedCallbacks =
-        buildFeedCallbacks(
+        rememberFeedCallbacks(
             ui = ui,
             memberFilter = memberFilter,
             onSelectMember = onSelectMember,
@@ -193,7 +197,8 @@ fun SwarmBoardPage(
     }
 }
 
-private fun buildFeedCallbacks(
+@Composable
+private fun rememberFeedCallbacks(
     ui: SwarmBoardUiState,
     memberFilter: String,
     onSelectMember: (String) -> Unit,
@@ -201,30 +206,52 @@ private fun buildFeedCallbacks(
     onLocateSeq:
         (seq: Int, onDone: (found: Boolean, clearFilter: Boolean, error: String?) -> Unit) -> Unit,
     onScrollEnd: () -> Unit,
-): SwarmFeedCallbacks =
-    SwarmFeedCallbacks(
+): SwarmFeedCallbacks {
+    val currentSelectMember by rememberUpdatedState(onSelectMember)
+    val currentLoadEarlier by rememberUpdatedState(onLoadEarlier)
+    val currentLocateSeq by rememberUpdatedState(onLocateSeq)
+    val currentScrollEnd by rememberUpdatedState(onScrollEnd)
+    val selectMember =
+        remember(ui) {
+            { next: String ->
+                ui.statusHint = null
+                currentSelectMember(next)
+            }
+        }
+    val selectChannel =
+        remember(ui) {
+            { next: String ->
+                ui.statusHint = null
+                ui.channelFilter = next
+            }
+        }
+    val toggleFollow =
+        remember(ui) {
+            {
+                val next = !ui.followingLatest
+                ui.followingLatest = next
+                if (next) currentScrollEnd()
+            }
+        }
+    val loadEarlier = remember(ui) { { triggerLoadEarlier(ui, currentLoadEarlier) } }
+    val locateSeq =
+        remember(ui) {
+            { seq: Int -> triggerLocateSeq(ui, seq, currentSelectMember, currentLocateSeq) }
+        }
+    return SwarmFeedCallbacks(
         memberFilter = memberFilter,
         channelFilter = ui.channelFilter,
         followingLatest = ui.followingLatest,
         loadingEarlier = ui.loadingEarlier,
         highlightedSeq = ui.highlightedSeq,
         statusHint = ui.statusHint,
-        onSelectMember = { next ->
-            ui.statusHint = null
-            onSelectMember(next)
-        },
-        onSelectChannel = { next ->
-            ui.statusHint = null
-            ui.channelFilter = next
-        },
-        onToggleFollow = {
-            val next = !ui.followingLatest
-            ui.followingLatest = next
-            if (next) onScrollEnd()
-        },
-        onLoadEarlier = { triggerLoadEarlier(ui, onLoadEarlier) },
-        onLocateSeq = { seq -> triggerLocateSeq(ui, seq, onSelectMember, onLocateSeq) },
+        onSelectMember = selectMember,
+        onSelectChannel = selectChannel,
+        onToggleFollow = toggleFollow,
+        onLoadEarlier = loadEarlier,
+        onLocateSeq = locateSeq,
     )
+}
 
 private fun triggerLoadEarlier(
     ui: SwarmBoardUiState,

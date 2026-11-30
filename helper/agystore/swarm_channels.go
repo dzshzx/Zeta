@@ -17,7 +17,6 @@ const (
 )
 
 var (
-	swarmRoleWorkerRe = regexp.MustCompile(`^(?:narrator|monitor)(?:-\d+)?$`)
 	swarmRolePrefixRe = regexp.MustCompile(`^(narrator|monitor)(?:-\d+)?$`)
 	swarmChannelRe    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,23}$`)
 	swarmReservedCh   = map[string]bool{"main": true, "all": true, "here": true}
@@ -37,7 +36,7 @@ func SwarmRoleOf(name, role string) string {
 // IsSwarmRoleWorker 判断成员是否为系统观察者角色（如 narrator、monitor），这类成员不计入任务团队统计和关系图。
 func IsSwarmRoleWorker(name, role string) bool {
 	r := SwarmRoleOf(name, role)
-	return (r != "" && r != "worker" && r != "coordinator") || swarmRoleWorkerRe.MatchString(name)
+	return (r != "" && r != "worker" && r != "coordinator") || swarmRolePrefixRe.MatchString(name)
 }
 
 func isSwarmNameRune(r rune) bool {
@@ -110,11 +109,6 @@ func ParseSwarmMentions(text string, names []string) (mentions []string, all boo
 		}
 	}
 	return mentions, namedMention(lower, "all")
-}
-
-func mentionsMember(text, name string) bool {
-	lower := strings.ToLower(text)
-	return namedMention(lower, strings.ToLower(name)) || namedMention(lower, "all")
 }
 
 // ParseSwarmChannelMentions 按官方看板规则解析帖子中的 @#频道 提及（小写、去重、按首次出现顺序，含 main）。
@@ -212,11 +206,8 @@ func effectiveChannels(role string, set *[]string, name string) []string {
 	if set != nil {
 		return *set
 	}
-	switch role {
+	switch SwarmRoleOf(name, role) {
 	case "coordinator", "narrator", "monitor":
-		return []string{SwarmAllChannels}
-	}
-	if (role == "" || role == "worker") && swarmRoleWorkerRe.MatchString(name) {
 		return []string{SwarmAllChannels}
 	}
 	return nil
@@ -305,11 +296,16 @@ func memberChannelsAt(name string, current *[]string, msgs []rawBoardMsg) []*[]s
 	return out
 }
 
-// activeChannelsAt 返回每条消息时刻某个频道是否处于活跃状态的判定函数切片。
-func activeChannelsAt(registry []SwarmChannel, msgs []rawBoardMsg) []func(string) bool {
-	out := make([]func(string) bool, len(msgs))
+// channelTimeline 记录各频道的创建与归档序号，按消息序号判断某个频道当时是否处于活跃状态。
+type channelTimeline struct {
+	reg      map[string]SwarmChannel
+	created  map[string]int
+	archived map[string]int
+}
+
+func newChannelTimeline(registry []SwarmChannel, msgs []rawBoardMsg) *channelTimeline {
 	if len(registry) == 0 {
-		return out
+		return nil
 	}
 	reg := make(map[string]SwarmChannel, len(registry))
 	for _, ch := range registry {
@@ -329,64 +325,64 @@ func activeChannelsAt(registry []SwarmChannel, msgs []rawBoardMsg) []func(string
 			archived[c.Channel] = m.Seq
 		}
 	}
-	for i, m := range msgs {
-		seq := m.Seq
-		out[i] = func(chName string) bool {
-			ch, ok := reg[chName]
-			if !ok {
-				return false
-			}
-			if cSeq, hasCreate := created[chName]; hasCreate && seq < cSeq {
-				return false
-			}
-			if ch.Archived {
-				aSeq, hasArchive := archived[chName]
-				return hasArchive && seq < aSeq
-			}
-			return true
-		}
-	}
-	return out
+	return &channelTimeline{reg: reg, created: created, archived: archived}
 }
 
-func mentionsInChannel(text, name string, set []string, active func(string) bool) bool {
-	if mentionsMember(text, name) {
-		return true
-	}
-	if active == nil {
+func (t *channelTimeline) isActive(chName string, seq int) bool {
+	if t == nil {
 		return false
 	}
-	hasAll := slices.Contains(set, SwarmAllChannels)
-	for _, c := range ParseSwarmChannelMentions(text) {
-		if c != SwarmMainChannel && (hasAll || slices.Contains(set, c)) && active(c) {
+	ch, ok := t.reg[chName]
+	if !ok {
+		return false
+	}
+	if cSeq, hasCreate := t.created[chName]; hasCreate && seq < cSeq {
+		return false
+	}
+	if ch.Archived {
+		aSeq, hasArchive := t.archived[chName]
+		return hasArchive && seq < aSeq
+	}
+	return true
+}
+
+func seesSwarmMessage(name string, set []string, m SwarmMessage) bool {
+	if m.Channel == "" || m.Channel == SwarmMainChannel || m.Agent == name {
+		return true
+	}
+	if slices.Contains(set, SwarmAllChannels) || slices.Contains(set, m.Channel) {
+		return true
+	}
+	if m.All || slices.Contains(m.Mentions, name) {
+		return true
+	}
+	for _, c := range m.ChannelMentions {
+		if slices.Contains(set, c) {
 			return true
 		}
 	}
 	return false
 }
 
-func seesMessageIn(name string, set []string, m rawBoardMsg, active func(string) bool) bool {
-	ch := messageChannel(m)
-	if ch == SwarmMainChannel || m.Agent == name {
-		return true
+// visibleUnreadCount 按 channels.mjs 的 visibleUnread 规则，复用已派生的提及与频道提及统计成员在 lastRead 之后可见且计入未读的帖子数。
+func visibleUnreadCount(name, role string, current *[]string, msgs []SwarmMessage, lastRead int) int {
+	set := current
+	for _, m := range msgs {
+		if controlTouches(m.Control, name) {
+			set = storedChannelSet(m.Control.Prev, name)
+			break
+		}
 	}
-	if slices.Contains(set, SwarmAllChannels) || slices.Contains(set, ch) {
-		return true
-	}
-	return mentionsInChannel(m.Text, name, set, active)
-}
-
-// visibleUnreadCount 按 channels.mjs 的 visibleUnread 规则统计成员在 lastRead 之后可见且计入未读的帖子数。
-func visibleUnreadCount(name, role string, current *[]string, msgs []rawBoardMsg, lastRead int, registry []SwarmChannel) int {
-	sets := memberChannelsAt(name, current, msgs)
-	active := activeChannelsAt(registry, msgs)
 	n := 0
-	for i, m := range msgs {
+	for _, m := range msgs {
+		if controlTouches(m.Control, name) {
+			set = storedChannelSet(m.Control.Next, name)
+		}
 		if m.Control != nil || m.Seq <= lastRead {
 			continue
 		}
-		eff := effectiveChannels(role, sets[i], name)
-		if seesMessageIn(name, eff, m, active[i]) {
+		eff := effectiveChannels(role, set, name)
+		if seesSwarmMessage(name, eff, m) {
 			n++
 		}
 	}

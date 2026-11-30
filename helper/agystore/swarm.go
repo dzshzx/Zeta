@@ -22,6 +22,15 @@ const (
 
 var swarmQuotaRe = regexp.MustCompile(`(?i)RESOURCE_EXHAUSTED|quota|\b429\b|exhausted your capacity|rate.?limit`)
 
+// IsSwarmTool 判断工具名是否为 Antigravity 原生 swarm 协调工具。
+func IsSwarmTool(name string) bool {
+	switch name {
+	case "swarm", "post_message", "read_board", "swarm_wait":
+		return true
+	}
+	return false
+}
+
 // SwarmMember 是 Antigravity 协同工作板（swarm）中的一位成员（慢变字段，随 conv.state.swarm 推送）。
 type SwarmMember struct {
 	Name           string `json:"name"`
@@ -174,6 +183,7 @@ type SwarmMemberDetail struct {
 }
 
 // SwarmSnapshot 是单个 swarm 的完整落盘快照（供看板订阅与慢变状态投影复用）。
+// Read 返回的快照及其内部切片、映射与指针均为只读不可变数据，调用方不得就地修改。
 type SwarmSnapshot struct {
 	SessionID         string              `json:"sessionId"`
 	SwarmID           string              `json:"swarmId,omitempty"`
@@ -305,7 +315,39 @@ type swarmCacheEntry struct {
 	lastGoodEpoch int
 	derived       *derivedBoardState
 
-	lastGood *SwarmSnapshot
+	lastGood            *SwarmSnapshot
+	lastGoodAnchorStat  fileStat
+	lastGoodMembersStat fileStat
+	lastGoodPlanStat    fileStat
+	lastGoodDerived     *derivedBoardState
+	lastGoodTranscripts []*transcriptSummary
+	lastGoodNow         time.Time
+	nextAlertAt         time.Time
+}
+
+func (e *swarmCacheEntry) canReuseLastGood(
+	anchorStat, membersStat, planStat fileStat,
+	derived *derivedBoardState,
+	trs []*transcriptSummary,
+	now time.Time,
+) bool {
+	if e.lastGood == nil || e.lastGood.RemoteUnsupported {
+		return false
+	}
+	if e.lastGoodAnchorStat != anchorStat || e.lastGoodMembersStat != membersStat ||
+		e.lastGoodPlanStat != planStat || e.lastGoodDerived != derived {
+		return false
+	}
+	if !slices.Equal(e.lastGoodTranscripts, trs) {
+		return false
+	}
+	if now.Before(e.lastGoodNow) {
+		return false
+	}
+	if !e.nextAlertAt.IsZero() && !now.Before(e.nextAlertAt) {
+		return false
+	}
+	return true
 }
 
 type swarmReaderMetrics struct {
@@ -434,8 +476,14 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 
 	names := sortedRosterNames(roster)
 	derived := r.computeDerivedBoard(entry, roster, names, rawMsgs, boardStat, boardEpoch)
+	trs := r.readMemberTranscripts(agyDir, roster, names)
+	now := r.now()
+	if len(errs) == 0 && entry.canReuseLastGood(anchorRes.stat, membersRes.stat, entry.planStat, derived, trs, now) {
+		return entry.lastGood
+	}
+
 	head := boardHeadSeq(rawMsgs)
-	members, alerts, workingCount := r.buildMemberDetails(agyDir, roster, names, rawMsgs, derived, head, r.now())
+	members, alerts, workingCount, nextAlertAt := buildMemberDetails(roster, names, rawMsgs, derived, trs, head, now)
 
 	snap := &SwarmSnapshot{
 		SessionID:    sessionID,
@@ -456,10 +504,17 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 	if len(errs) > 0 {
 		snap.ReadError = strings.Join(errs, "; ")
 		snap.Stale = true
-	} else {
-		entry.lastGood = cloneSnapshot(snap)
+		return snap
 	}
-	return cloneSnapshot(snap)
+	entry.lastGood = snap
+	entry.lastGoodAnchorStat = anchorRes.stat
+	entry.lastGoodMembersStat = membersRes.stat
+	entry.lastGoodPlanStat = entry.planStat
+	entry.lastGoodDerived = derived
+	entry.lastGoodTranscripts = trs
+	entry.lastGoodNow = now
+	entry.nextAlertAt = nextAlertAt
+	return snap
 }
 
 func (r *SwarmReader) ensureEntry(key string) *swarmCacheEntry {
@@ -515,7 +570,7 @@ func buildRemoteSnapshot(entry *swarmCacheEntry, sessionID string, anchor rawSwa
 		snap.Stale = true
 		return snap
 	}
-	entry.lastGood = cloneSnapshot(snap)
+	entry.lastGood = snap
 	return snap
 }
 
@@ -586,30 +641,50 @@ func boardHeadSeq(msgs []rawBoardMsg) int {
 	return len(msgs)
 }
 
-func (r *SwarmReader) buildMemberDetails(
-	agyDir string,
+func (r *SwarmReader) readMemberTranscripts(agyDir string, roster rawSwarmRoster, names []string) []*transcriptSummary {
+	trs := make([]*transcriptSummary, len(names))
+	for i, name := range names {
+		if m := roster.Members[name]; m != nil && IsSessionID(m.ConversationID) {
+			trs[i] = r.readTranscriptSummary(agyDir, m.ConversationID)
+		}
+	}
+	return trs
+}
+
+func buildMemberDetails(
 	roster rawSwarmRoster,
 	names []string,
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
+	trs []*transcriptSummary,
 	head int,
 	now time.Time,
-) ([]SwarmMemberDetail, []SwarmAlert, int) {
+) ([]SwarmMemberDetail, []SwarmAlert, int, time.Time) {
 	members := make([]SwarmMemberDetail, 0, len(names))
 	var alerts []SwarmAlert
 	workingCount := 0
-	for _, name := range names {
+	var nextAlertAt time.Time
+	recordNext := func(t time.Time) {
+		if nextAlertAt.IsZero() || t.Before(nextAlertAt) {
+			nextAlertAt = t
+		}
+	}
+	for i, name := range names {
 		m := roster.Members[name]
 		if m == nil {
 			continue
 		}
-		detail, trMtimeNs := r.buildMemberDetail(agyDir, name, m, rawMsgs, derived, head, now)
+		tr := trs[i]
+		detail, trMtimeNs := buildMemberDetail(name, m, tr, rawMsgs, derived, head, now)
 		members = append(members, detail)
 		if !detail.Killed && !detail.IsRoleWorker && detail.Role != "coordinator" && detail.Status == "working" {
 			workingCount++
 		}
 		if alert, ok := memberAlertOf(detail, trMtimeNs, now); ok {
 			alerts = append(alerts, alert)
+		}
+		if t, ok := nextMemberAlertTransition(detail, tr, trMtimeNs, now); ok {
+			recordNext(t)
 		}
 	}
 	sort.Slice(members, func(i, j int) bool {
@@ -620,12 +695,31 @@ func (r *SwarmReader) buildMemberDetails(
 		}
 		return members[i].Name < members[j].Name
 	})
-	return members, alerts, workingCount
+	return members, alerts, workingCount, nextAlertAt
 }
 
-func (r *SwarmReader) buildMemberDetail(
-	agyDir, name string,
+// nextMemberAlertTransition 返回成员在落盘文件未变的前提下，最早可能因时钟推进而改变 Failure 或 stuck 告警的时刻。
+func nextMemberAlertTransition(detail SwarmMemberDetail, tr *transcriptSummary, trMtimeNs int64, now time.Time) (time.Time, bool) {
+	var next time.Time
+	consider := func(t time.Time) {
+		if now.Before(t) && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	if tr != nil && tr.HasLast && tr.Last.Type != "ERROR_MESSAGE" && tr.Last.Status == "ERROR" && tr.MtimeNs > 0 {
+		consider(time.Unix(0, tr.MtimeNs).Add(swarmStepErrorSettle))
+	}
+	if !detail.Killed && !detail.IsRoleWorker && detail.Failure == nil && detail.Status == "working" && trMtimeNs > 0 {
+		// stuck 判定为严格大于 swarmStuckThreshold，+1ns 后首次满足。
+		consider(time.Unix(0, trMtimeNs).Add(swarmStuckThreshold).Add(1))
+	}
+	return next, !next.IsZero()
+}
+
+func buildMemberDetail(
+	name string,
 	m *rawSwarmMember,
+	tr *transcriptSummary,
 	rawMsgs []rawBoardMsg,
 	derived *derivedBoardState,
 	head int,
@@ -634,17 +728,13 @@ func (r *SwarmReader) buildMemberDetail(
 	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED"
 	role := SwarmRoleOf(name, m.Role)
 	roleWorker := IsSwarmRoleWorker(name, m.Role)
-	var tr *transcriptSummary
-	if IsSessionID(m.ConversationID) {
-		tr = r.readTranscriptSummary(agyDir, m.ConversationID)
-	}
 	status := memberStatusOf(killed, m.WakeMode, tr)
 
 	unread := max(0, head-m.LastReadSeq)
 	var effChannels []string
 	if len(derived.channels) > 0 {
 		current := currentMemberChannels(name, m.Channels, rawMsgs)
-		unread = visibleUnreadCount(name, m.Role, current, rawMsgs, m.LastReadSeq, derived.channels)
+		unread = visibleUnreadCount(name, m.Role, current, derived.messages, m.LastReadSeq)
 		effChannels = slices.Clone(effectiveChannels(m.Role, current, name))
 	}
 
@@ -725,10 +815,10 @@ func swarmDirPath(agyDir, sessionID string) string {
 
 func staleSnapshot(lastGood *SwarmSnapshot, sessionID string, anchor rawSwarmAnchor, readErr string) *SwarmSnapshot {
 	if lastGood != nil {
-		out := cloneSnapshot(lastGood)
+		out := *lastGood
 		out.Stale = true
 		out.ReadError = readErr
-		return out
+		return &out
 	}
 	return &SwarmSnapshot{
 		SessionID: sessionID,
@@ -741,25 +831,26 @@ func staleSnapshot(lastGood *SwarmSnapshot, sessionID string, anchor rawSwarmAnc
 	}
 }
 
-func parseSwarmAnchor(data []byte) (rawSwarmAnchor, error) {
+func parseSwarmJSONObject[T any](data []byte) (T, error) {
+	var zero T
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return rawSwarmAnchor{}, fmt.Errorf("invalid JSON object")
+		return zero, fmt.Errorf("invalid JSON object")
 	}
-	var a rawSwarmAnchor
-	if err := json.Unmarshal(trimmed, &a); err != nil {
-		return rawSwarmAnchor{}, err
+	var out T
+	if err := json.Unmarshal(trimmed, &out); err != nil {
+		return zero, err
 	}
-	return a, nil
+	return out, nil
+}
+
+func parseSwarmAnchor(data []byte) (rawSwarmAnchor, error) {
+	return parseSwarmJSONObject[rawSwarmAnchor](data)
 }
 
 func parseSwarmRoster(data []byte) (rawSwarmRoster, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return rawSwarmRoster{}, fmt.Errorf("invalid JSON object")
-	}
-	var r rawSwarmRoster
-	if err := json.Unmarshal(trimmed, &r); err != nil {
+	r, err := parseSwarmJSONObject[rawSwarmRoster](data)
+	if err != nil {
 		return rawSwarmRoster{}, err
 	}
 	if r.Members == nil {
@@ -769,12 +860,8 @@ func parseSwarmRoster(data []byte) (rawSwarmRoster, error) {
 }
 
 func parseSwarmPlan(data []byte) (*SwarmPlan, error) {
-	trimmed := bytes.TrimSpace(data)
-	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, fmt.Errorf("invalid JSON object")
-	}
-	var p SwarmPlan
-	if err := json.Unmarshal(trimmed, &p); err != nil {
+	p, err := parseSwarmJSONObject[SwarmPlan](data)
+	if err != nil {
 		return nil, err
 	}
 	return &p, nil
@@ -904,7 +991,7 @@ func buildChannelAddressees(roster rawSwarmRoster, names []string, msgs []rawBoa
 	if !hasAtHash {
 		return nil
 	}
-	active := activeChannelsAt(channels, msgs)
+	active := newChannelTimeline(channels, msgs)
 	sets := make(map[string][][]string, len(names))
 	for _, n := range names {
 		m := roster.Members[n]
@@ -917,12 +1004,13 @@ func buildChannelAddressees(roster rawSwarmRoster, names []string, msgs []rawBoa
 		sets[n] = eff
 	}
 	return func(i int, text string) *channelAddresseeResult {
-		if active[i] == nil {
+		if active == nil {
 			return nil
 		}
+		seq := msgs[i].Seq
 		var chans []string
 		for _, c := range ParseSwarmChannelMentions(text) {
-			if c != SwarmMainChannel && active[i](c) {
+			if c != SwarmMainChannel && active.isActive(c, seq) {
 				chans = append(chans, c)
 			}
 		}
@@ -1163,88 +1251,32 @@ func parseBoardTimeMs(s string) int64 {
 	return 0
 }
 
+func cloneChannelMap(m map[string]*[]string) map[string]*[]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]*[]string, len(m))
+	for k, v := range m {
+		if v != nil {
+			s := slices.Clone(*v)
+			out[k] = &s
+		} else {
+			out[k] = nil
+		}
+	}
+	return out
+}
+
 func cloneControl(c *SwarmControl) *SwarmControl {
 	if c == nil {
 		return nil
 	}
-	cp := &SwarmControl{
+	return &SwarmControl{
 		Op:      c.Op,
 		Channel: c.Channel,
 		Topic:   c.Topic,
 		Members: slices.Clone(c.Members),
+		Prev:    cloneChannelMap(c.Prev),
+		Next:    cloneChannelMap(c.Next),
 	}
-	if c.Prev != nil {
-		cp.Prev = make(map[string]*[]string, len(c.Prev))
-		for k, v := range c.Prev {
-			if v != nil {
-				s := slices.Clone(*v)
-				cp.Prev[k] = &s
-			} else {
-				cp.Prev[k] = nil
-			}
-		}
-	}
-	if c.Next != nil {
-		cp.Next = make(map[string]*[]string, len(c.Next))
-		for k, v := range c.Next {
-			if v != nil {
-				s := slices.Clone(*v)
-				cp.Next[k] = &s
-			} else {
-				cp.Next[k] = nil
-			}
-		}
-	}
-	return cp
-}
-
-func clonePlan(p *SwarmPlan) *SwarmPlan {
-	if p == nil {
-		return nil
-	}
-	cp := &SwarmPlan{
-		Tasks: maps.Clone(p.Tasks),
-	}
-	if p.Goal != nil {
-		g := *p.Goal
-		cp.Goal = &g
-	}
-	if len(p.Threads) > 0 {
-		cp.Threads = make([]SwarmPlanThread, len(p.Threads))
-		for i, th := range p.Threads {
-			th.Tasks = slices.Clone(th.Tasks)
-			cp.Threads[i] = th
-		}
-	}
-	return cp
-}
-
-func cloneSnapshot(s *SwarmSnapshot) *SwarmSnapshot {
-	if s == nil {
-		return nil
-	}
-	out := *s
-	out.Members = make([]SwarmMemberDetail, len(s.Members))
-	for i, m := range s.Members {
-		m.Channels = slices.Clone(m.Channels)
-		if m.Failure != nil {
-			f := *m.Failure
-			m.Failure = &f
-		}
-		out.Members[i] = m
-	}
-	out.Messages = make([]SwarmMessage, len(s.Messages))
-	for i, msg := range s.Messages {
-		msg.Control = cloneControl(msg.Control)
-		msg.Mentions = slices.Clone(msg.Mentions)
-		msg.ChannelMentions = slices.Clone(msg.ChannelMentions)
-		msg.ViaChannel = slices.Clone(msg.ViaChannel)
-		msg.SeqRefs = slices.Clone(msg.SeqRefs)
-		out.Messages[i] = msg
-	}
-	out.Channels = slices.Clone(s.Channels)
-	out.Edges = slices.Clone(s.Edges)
-	out.Plan = clonePlan(s.Plan)
-	out.Alerts = slices.Clone(s.Alerts)
-	return &out
 }

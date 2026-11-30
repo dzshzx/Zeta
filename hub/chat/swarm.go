@@ -53,29 +53,39 @@ type SwarmBoard struct {
 	Messages          []coreapi.SwarmMessage `json:"messages"`
 }
 
+// SwarmRemoteNotice 返回非本机后端不支持查看看板时的本地化说明（按 lang 出字）。
+func SwarmRemoteNotice(backend, lang string) string {
+	msgs := locales.In(lang)
+	if b := strings.TrimSpace(backend); b != "" {
+		return msgs.SwarmRemoteUnsupportedBackend(b)
+	}
+	return msgs.SwarmRemoteUnsupported()
+}
+
+// SwarmReadNotice 返回读取协同工作板落盘出错时的本地化提示；readError 为空时返回空串。
+func SwarmReadNotice(readError string, stale, hasData bool, lang string) string {
+	detail := strings.TrimSpace(readError)
+	if detail == "" {
+		return ""
+	}
+	msgs := locales.In(lang)
+	if stale && hasData {
+		return msgs.SwarmReadErrorStale(detail)
+	}
+	return msgs.SwarmReadError(detail)
+}
+
 // RemoteNotice 在成员分布在非本机后端（RemoteUnsupported 为真）时返回按 lang 本地化的说明，否则返回空串。
 func (b SwarmBoard) RemoteNotice(lang string) string {
 	if !b.RemoteUnsupported {
 		return ""
 	}
-	msgs := locales.In(lang)
-	if backend := strings.TrimSpace(b.Backend); backend != "" {
-		return msgs.SwarmRemoteUnsupportedBackend(backend)
-	}
-	return msgs.SwarmRemoteUnsupported()
+	return SwarmRemoteNotice(b.Backend, lang)
 }
 
 // ReadNotice 在读取落盘出错（ReadError 非空）时返回按 lang 本地化的提示，否则返回空串。
 func (b SwarmBoard) ReadNotice(lang string) string {
-	detail := strings.TrimSpace(b.ReadError)
-	if detail == "" {
-		return ""
-	}
-	msgs := locales.In(lang)
-	if b.Stale && (len(b.Members) > 0 || len(b.Messages) > 0) {
-		return msgs.SwarmReadErrorStale(detail)
-	}
-	return msgs.SwarmReadError(detail)
+	return SwarmReadNotice(b.ReadError, b.Stale, len(b.Members) > 0 || len(b.Messages) > 0, lang)
 }
 
 // AlertText 返回一条告警按 lang 本地化的展示文案。
@@ -88,18 +98,23 @@ func (b SwarmBoard) FilterMessages(member string) []coreapi.SwarmMessage {
 	return FilterSwarmMessages(b.Messages, member)
 }
 
-// FindSeq 在当前已加载的升序帖子中查找指定 #序号 的下标，未找到时返回 -1。
-func (b SwarmBoard) FindSeq(seq int) int {
-	if seq <= 0 || len(b.Messages) == 0 {
+// FindSwarmSeq 在升序帖子切片中查找指定 #序号 的下标，未找到时返回 -1。
+func FindSwarmSeq(msgs []coreapi.SwarmMessage, seq int) int {
+	if seq <= 0 || len(msgs) == 0 {
 		return -1
 	}
-	idx, found := slices.BinarySearchFunc(b.Messages, seq, func(m coreapi.SwarmMessage, target int) int {
+	idx, found := slices.BinarySearchFunc(msgs, seq, func(m coreapi.SwarmMessage, target int) int {
 		return cmp.Compare(m.Seq, target)
 	})
 	if !found {
 		return -1
 	}
 	return idx
+}
+
+// FindSeq 在当前已加载的升序帖子中查找指定 #序号 的下标，未找到时返回 -1。
+func (b SwarmBoard) FindSeq(seq int) int {
+	return FindSwarmSeq(b.Messages, seq)
 }
 
 // SwarmStatusText 把成员状态码（working、waiting、killed、stopped）转为界面语言 lang 的文案。
@@ -413,10 +428,43 @@ func (c *Conversation) LocateSwarmSeq(ctx context.Context, seq int) (SwarmLocate
 	return SwarmLocateResult{Found: false, Seq: seq, Index: -1, Board: board}, nil
 }
 
+// isStrictlyOrderedSwarmMsgs 判断切片内每条帖子均为正序号且严格递增。
+func isStrictlyOrderedSwarmMsgs(msgs []coreapi.SwarmMessage) bool {
+	prev := 0
+	for _, m := range msgs {
+		if m.Seq <= prev {
+			return false
+		}
+		prev = m.Seq
+	}
+	return true
+}
+
 // mergeSwarmMessages 合并两段帖子并按 Seq 去重升序排列，同 Seq 时保留 incoming 中的版本。
 func mergeSwarmMessages(base, incoming []coreapi.SwarmMessage) []coreapi.SwarmMessage {
 	if len(base) == 0 && len(incoming) == 0 {
 		return []coreapi.SwarmMessage{}
+	}
+	if len(base) == 0 && isStrictlyOrderedSwarmMsgs(incoming) {
+		return slices.Clone(incoming)
+	}
+	if len(incoming) == 0 && isStrictlyOrderedSwarmMsgs(base) {
+		return slices.Clone(base)
+	}
+	// 快路径：两段均已按正序号严格递增且区间不重叠时直接拷贝拼接，免去建 map 与排序。
+	if len(base) > 0 && len(incoming) > 0 && isStrictlyOrderedSwarmMsgs(base) && isStrictlyOrderedSwarmMsgs(incoming) {
+		if base[len(base)-1].Seq < incoming[0].Seq {
+			out := make([]coreapi.SwarmMessage, len(base)+len(incoming))
+			copy(out, base)
+			copy(out[len(base):], incoming)
+			return out
+		}
+		if incoming[len(incoming)-1].Seq < base[0].Seq {
+			out := make([]coreapi.SwarmMessage, len(incoming)+len(base))
+			copy(out, incoming)
+			copy(out[len(incoming):], base)
+			return out
+		}
 	}
 	bySeq := make(map[int]coreapi.SwarmMessage, len(base)+len(incoming))
 	var unindexed []coreapi.SwarmMessage

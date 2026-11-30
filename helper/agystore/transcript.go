@@ -512,6 +512,21 @@ func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 	}
 }
 
+func hydrateFullStep(transcriptPath string, st rawStep) rawStep {
+	if transcriptPath == "" || len(st.TruncatedFields) == 0 {
+		return st
+	}
+	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
+	fullSteps, err := readSelectedFullSteps(fullPath, map[int]bool{st.StepIndex: true})
+	if err != nil {
+		return st
+	}
+	if full, ok := fullSteps[st.StepIndex]; ok {
+		return mergeFullStep(st, full)
+	}
+	return st
+}
+
 func mergeFullStep(st, full rawStep) rawStep {
 	if full.Output != "" {
 		st.Output = full.Output
