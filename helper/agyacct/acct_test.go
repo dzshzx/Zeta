@@ -19,8 +19,6 @@ import (
 func setupIsolatedAgyEnv(t *testing.T) (string, *Host) {
 	t.Helper()
 	home := t.TempDir()
-	agyDir := filepath.Join(home, ".gemini", "antigravity-cli")
-	t.Setenv("ZETA_AGY_DIR", agyDir)
 	h := &Host{
 		Home:    home,
 		Lang:    "zh-Hans",

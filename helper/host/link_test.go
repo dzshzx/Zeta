@@ -450,3 +450,17 @@ func TestStartDropsRelaySettingsForOwnBaseURL(t *testing.T) {
 		expectSilentEnd(t, l)
 	}
 }
+
+// 起进程的这一边（核心、测试）自己跑在托管的 agy 会话里时，环境里带着那个会话的 ZETA_HARNESS=agy：
+// 没说要起 agy 的 Start 照样起 claude，托管目录记的也是 claude，不沿用外层的值。
+func TestStartIgnoresInheritedHarness(t *testing.T) {
+	home := setupHome(t)
+	t.Setenv("ZETA_HARNESS", "agy")
+	t.Setenv("ZETA_HELPER_BIN", filepath.Join(home, "bin", "no-such-helper"))
+	l, _ := startReady(t, home, "k")
+	if got, err := os.ReadFile(filepath.Join(hostsDir(home), "k", "harness")); err != nil || string(got) != "claude" {
+		t.Fatalf("托管目录记的 harness 不对：%q %v", got, err)
+	}
+	<-l.Stop()
+	expectSilentEnd(t, l)
+}

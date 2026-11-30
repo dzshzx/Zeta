@@ -9,7 +9,6 @@ import (
 
 func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("ZETA_AGY_DIR", filepath.Join(home, ".gemini", "antigravity-cli"))
 	h := &Host{Home: home}
 
 	tokenPath := oauthTokenPath(home)
@@ -46,7 +45,6 @@ func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
 
 func TestRestorePendingLoginAndLogout(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("ZETA_AGY_DIR", filepath.Join(home, ".gemini", "antigravity-cli"))
 	h := &Host{Home: home}
 
 	tokenPath := oauthTokenPath(home)

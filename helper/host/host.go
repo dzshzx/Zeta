@@ -6,6 +6,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	_ "embed"
 	"maps"
@@ -14,6 +15,8 @@ import (
 	"slices"
 	"strconv"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // Script 是托管脚本 zeta_host.sh 的内容。手机版、桌面版也带着同一份，交给各自那头的 bash 跑。
@@ -31,6 +34,9 @@ type StartOptions struct {
 	// Args 是交给 claude 的参数。接着旧会话（--resume，不带 --fork-session）而本包已有进程在跑这个会话时，
 	// 脚本不另起、接上那一个（Attached.Joined），那个进程不是按这些参数起的。
 	Args []string
+	// Harness 是托管的工具（sessionproto.HarnessClaude 或 HarnessAgy，空时是 claude），经 ZETA_HARNESS 交给脚本。
+	// 总是显式给：起进程的这一边自己跑在托管的 agy 会话里时，环境里带着那个会话的 ZETA_HARNESS。
+	Harness string
 	// Env 是只给这个 Claude Code 进程的环境变量，进程脱离出去后也一直带着。名字不像环境变量名的丢掉。
 	Env map[string]string
 	// OnJoin 是接上本包现成的进程（Attached.Joined）时要先写的几行（不带换行），排在别的还没写的消息前面，
@@ -54,6 +60,7 @@ func Start(opts StartOptions) (*Link, error) {
 			args = append(args, name+"="+opts.Env[name])
 		}
 	}
+	args = append(args, "ZETA_HARNESS="+cmp.Or(opts.Harness, sessionproto.HarnessClaude))
 	args = append(args, "bash", "-c", Script, "zeta-host", "start", opts.Key, opts.Cwd, opts.Title)
 	args = append(args, opts.Args...)
 	return open(exec.Command("bash", args...), opts.Key, opts.OnJoin)
