@@ -37,36 +37,19 @@ data class HubBackgroundSendSpec(
     val mode: String = "",
     val rules: JsonObject? = null,
     val unattended: HubUnattendedSpec? = null,
-)
-
-/**
- * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号为空或对不上时中枢按 [backend] 与 [sessionId]
- * 找（没开着就在后台打开它），没有会话号时按核心给的 [key] 找（没开着时只接回核心里那一个，不另开）。
- */
-internal data class HubConvRef(
-    val convId: String,
-    val backend: String,
-    val sessionId: String?,
     val key: String = "",
 )
 
 /** 构造发往 `zeta-hub` 对话与本机门控 RPC 的 JSON 参数。 */
 internal object HubConvParams {
-    fun refParams(ref: HubConvRef): JsonObject = buildJsonObject { putRef(ref) }
+    fun refParams(convId: String): JsonObject = buildJsonObject { put("conv_id", convId) }
 
-    fun mcpReplyParams(ref: HubConvRef, requestId: String, response: JsonElement): JsonObject =
+    fun mcpReplyParams(convId: String, requestId: String, response: JsonElement): JsonObject =
         buildJsonObject {
-            putRef(ref)
+            put("conv_id", convId)
             put("request_id", requestId)
             put("response", response)
         }
-
-    private fun kotlinx.serialization.json.JsonObjectBuilder.putRef(ref: HubConvRef) {
-        put("conv_id", ref.convId)
-        if (ref.backend.isNotEmpty()) put("backend", ref.backend)
-        if (!ref.sessionId.isNullOrEmpty()) put("session_id", ref.sessionId)
-        if (ref.key.isNotEmpty()) put("key", ref.key)
-    }
 
     fun openParams(
         backend: String,
@@ -121,6 +104,7 @@ internal object HubConvParams {
         put("backend", spec.backend)
         putIfNotEmpty("cwd", spec.cwd)
         putIfNotEmpty("session_id", spec.sessionId)
+        putIfNotEmpty("key", spec.key)
         putIfNotEmpty("file", spec.file)
         putIfNotEmpty("title", spec.title)
         putIfNotEmpty("harness", spec.harness)
@@ -141,13 +125,13 @@ internal object HubConvParams {
     }
 
     fun bgSendParams(
-        ref: HubConvRef,
+        convId: String,
         text: String,
         mode: String?,
         rules: JsonObject?,
         unattended: HubUnattendedSpec?,
     ): JsonObject = buildJsonObject {
-        putRef(ref)
+        put("conv_id", convId)
         put("text", text)
         if (!mode.isNullOrEmpty()) put("mode", mode)
         rules?.let { put("rules", it) }
@@ -159,9 +143,9 @@ internal object HubConvParams {
         put("reply", replyJson(reply))
     }
 
-    fun bgReplyParams(ref: HubConvRef, requestId: String, reply: PermissionReply): JsonObject =
+    fun bgReplyParams(convId: String, requestId: String, reply: PermissionReply): JsonObject =
         buildJsonObject {
-            putRef(ref)
+            put("conv_id", convId)
             put("request_id", requestId)
             put("reply", replyJson(reply))
         }

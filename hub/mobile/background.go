@@ -25,19 +25,18 @@ type BackgroundInfo struct {
 }
 
 type (
-	// bgRefParams 指一个活跃对话：conv_id 找不到时按 backend、session_id 找（见 hub.ConvRef）
 	bgRefParams struct {
-		hub.ConvRef
+		ConvID string `json:"conv_id"`
 	}
 	bgSendParams struct {
-		hub.ConvRef
+		ConvID     string          `json:"conv_id"`
 		Text       string          `json:"text"`
 		Mode       string          `json:"mode,omitempty"`
 		Rules      json.RawMessage `json:"rules,omitempty"`
 		Unattended *hub.Unattended `json:"unattended,omitempty"`
 	}
 	bgReplyPromptParams struct {
-		hub.ConvRef
+		ConvID    string          `json:"conv_id"`
 		RequestID string          `json:"request_id"`
 		Reply     json.RawMessage `json:"reply"`
 	}
@@ -66,7 +65,7 @@ func init() {
 
 	blocking("bg.send", func(c *Core, p bgSendParams) (any, error) {
 		return c.await(func(done func(error)) {
-			c.hub.BackgroundSend(p.ConvRef, p.Text, p.Mode, p.Rules, p.Unattended, done)
+			c.hub.BackgroundSend(p.ConvID, p.Text, p.Mode, p.Rules, p.Unattended, done)
 		})
 	})
 
@@ -80,11 +79,11 @@ func init() {
 	})
 
 	blocking("bg.stop", func(c *Core, p bgRefParams) (any, error) {
-		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvRef, done) })
+		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvID, done) })
 	})
 
 	blocking("bg.leave", func(c *Core, p bgRefParams) (any, error) {
-		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvRef, done) })
+		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvID, done) })
 	})
 
 	blocking("bg.reply_prompt", func(c *Core, p bgReplyPromptParams) (any, error) {
@@ -92,7 +91,7 @@ func init() {
 		if err := json.Unmarshal(p.Reply, &r); err != nil {
 			return nil, fmt.Errorf("bad reply: %w", err)
 		}
-		return c.await(func(done func(error)) { c.hub.BackgroundReplyPrompt(p.ConvRef, p.RequestID, r, done) })
+		return c.await(func(done func(error)) { c.hub.BackgroundReplyPrompt(p.ConvID, p.RequestID, r, done) })
 	})
 }
 

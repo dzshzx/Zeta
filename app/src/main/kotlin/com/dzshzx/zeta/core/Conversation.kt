@@ -335,11 +335,22 @@ class Conversation(
     /** 这边不再拿着对话（`close` / `bg.leave`）：闲着收掉、切走、换连法、换环境时。 */
     fun leave() = release(end = false)
 
-    private fun release(end: Boolean) {
-        if (released || (!everOpened && !opening && hubBridge == null)) return
+    /** 本地断开追踪并清掉电话与子代理引用，不向中枢发 `close` 或 `bg.leave`（由中枢整端收掉时调用）。 */
+    internal fun detachLocally() {
+        markReleased()
+    }
+
+    private fun markReleased(): Boolean {
+        if (released || (!everOpened && !opening && hubBridge == null)) return false
         released = true
         subagents = emptyMap()
         phoneSession?.detach()
+        hub.onActivityChanged()
+        return true
+    }
+
+    private fun release(end: Boolean) {
+        if (!markReleased()) return
         hubBridge?.let { bridge ->
             when {
                 this !== hub.current -> bridge.leaveBackground(this)
@@ -347,7 +358,6 @@ class Conversation(
                 else -> bridge.closeCurrent()
             }
         }
-        hub.onActivityChanged()
     }
 
     /** 在列表末尾说一句（请求没成、核心收不到的事）。 */

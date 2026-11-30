@@ -313,7 +313,7 @@ class AndroidHubPlatform(
 
     private fun activateConversationBridgeIfAvailable() {
         if (!hubBinaryAvailable()) return
-        val bridge = HubConversationBridge(hub) { zetaHub }
+        val bridge = HubConversationBridge(hub, { zetaHub }) { hubSettingsSync.flush(10_000L) }
         conversationBridge = bridge
         if (zetaHubLazy.isInitialized()) bridge.bindClient(zetaHubLazy.value)
         hub.attachConversationBridge(bridge)

@@ -1,10 +1,12 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PermissionReply
+import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -183,6 +185,8 @@ interface ConversationHubBridge {
 
     fun dropDebianConversations()
 
+    fun detachBackend(backend: String)
+
     fun syncSharedFolders(folders: List<SharedFolderSpec>)
 
     fun syncTimeZone(timeZone: String)
@@ -194,6 +198,7 @@ interface ConversationHubBridge {
 class HubConversationBridge(
     private val hub: ConversationHub,
     private val clientProvider: () -> ZetaHubClient,
+    private val flushSettingsSync: () -> Unit = {},
 ) : ConversationHubBridge {
     private val main = MainHandler()
     private val mapLock = Any()
@@ -229,6 +234,7 @@ class HubConversationBridge(
             main = main,
             resolveConversation = ::resolveConversationForEvent,
             sendMcpReply = ::sendMcpReply,
+            onConvClosed = ::unregisterConvId,
         )
 
     private val childObserver =
@@ -297,16 +303,16 @@ class HubConversationBridge(
     }
 
     override fun closeCurrent() {
-        clearCurrentTarget()
+        closeCurrentTarget()
         submitRpc { client -> client.call("close") }
     }
 
     override fun endCurrent() {
+        closeCurrentTarget()
         submitRpc { client ->
             runCatching { client.call("chat.end") }
             client.call("close")
         }
-        clearCurrentTarget()
     }
 
     override fun send(
@@ -338,22 +344,11 @@ class HubConversationBridge(
         spec: HubBackgroundSendSpec,
         onDone: (convId: String?, error: String?) -> Unit,
     ) {
-        val params = HubConvParams.bgOpenAndSendParams(spec)
         submitRpc { client ->
-            runCatching {
-                val res = client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) as? JsonObject
-                res?.let(HubChatDecoder::decodeBackgroundInfo)
-            }
+            runCatching { openBackgroundFor(client, conversation, spec) }
                 .onSuccess { info ->
-                    if (info != null) {
-                        registerConvId(info.convId, conversation)
-                        main.post {
-                            conversation.applyHubBackgroundInfo(info)
-                            onDone(info.convId, null)
-                        }
-                    } else {
-                        main.post { onDone(null, Strings.coreConvCantOpen()) }
-                    }
+                    val err = if (info == null) Strings.coreConvCantOpen() else null
+                    main.post { onDone(info?.convId, err) }
                 }
                 .onFailure { err ->
                     val detail = err.message ?: Strings.coreFailedGeneric()
@@ -371,18 +366,88 @@ class HubConversationBridge(
         onDone: (String?) -> Unit,
     ) {
         submitRpc { client ->
-            val ref = refOf(conversation)
-            if (ref.convId.isEmpty() && ref.sessionId.isNullOrEmpty()) {
-                main.post { onDone(Strings.coreConvClosed()) }
-                return@submitRpc
-            }
-            val params = HubConvParams.bgSendParams(ref, text, mode, rules, unattended)
-            runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
-                .onSuccess { main.post { onDone(null) } }
-                .onFailure { err ->
-                    main.post { onDone(err.message ?: Strings.coreFailedGeneric()) }
-                }
+            val err = deliverBackgroundSend(client, conversation, text, mode, rules, unattended)
+            main.post { onDone(err) }
         }
+    }
+
+    private fun deliverBackgroundSend(
+        client: ZetaHubClient,
+        conversation: Conversation,
+        text: String,
+        mode: String?,
+        rules: JsonObject?,
+        unattended: HubUnattendedSpec?,
+    ): String? {
+        val convId = convIdOf(conversation).orEmpty()
+        if (convId.isNotEmpty()) {
+            val params = HubConvParams.bgSendParams(convId, text, mode, rules, unattended)
+            return runCatching { client.call("bg.send", params, BG_CALL_TIMEOUT_MS) }
+                .exceptionOrNull()
+                ?.let { it.message ?: Strings.coreFailedGeneric() }
+        }
+        val spec =
+            bgSpecFor(
+                conversation = conversation,
+                text = text,
+                mode = mode.orEmpty(),
+                rules = rules,
+                unattended = unattended,
+            ) ?: return Strings.coreConvClosed()
+        return runCatching { openBackgroundFor(client, conversation, spec) }
+            .fold(
+                onSuccess = { info -> if (info == null) Strings.coreConvCantOpen() else null },
+                onFailure = { it.message ?: Strings.coreFailedGeneric() },
+            )
+    }
+
+    private fun openBackgroundFor(
+        client: ZetaHubClient,
+        conversation: Conversation,
+        spec: HubBackgroundSendSpec,
+    ): HubBackgroundInfo? {
+        val params = HubConvParams.bgOpenAndSendParams(spec)
+        val res = client.call("bg.open_and_send", params, BG_CALL_TIMEOUT_MS) as? JsonObject
+        val info = res?.let(HubChatDecoder::decodeBackgroundInfo) ?: return null
+        registerConvId(info.convId, conversation)
+        main.post { conversation.applyHubBackgroundInfo(info) }
+        return info
+    }
+
+    private fun bgSpecFor(
+        conversation: Conversation,
+        text: String = "",
+        mode: String = "",
+        rules: JsonObject? = null,
+        unattended: HubUnattendedSpec? = null,
+    ): HubBackgroundSendSpec? {
+        val sid = conversation.sessionId ?: conversation.view.state.session
+        val key = conversation.view.state.key
+        if (sid.isNullOrEmpty() && key.isEmpty()) return null
+        return HubBackgroundSendSpec(
+            backend = conversation.backend,
+            cwd = conversation.cwd,
+            sessionId = sid.orEmpty(),
+            harness = conversation.harness,
+            text = text,
+            mode = mode,
+            rules = rules,
+            unattended = unattended,
+            key = key,
+        )
+    }
+
+    private fun ensureBackgroundConvId(
+        client: ZetaHubClient,
+        conversation: Conversation,
+    ): String? {
+        convIdOf(conversation)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                return it
+            }
+        val spec = bgSpecFor(conversation) ?: return null
+        return openBackgroundFor(client, conversation, spec)?.convId
     }
 
     override fun prepare(conversation: Conversation) {
@@ -399,7 +464,8 @@ class HubConversationBridge(
             if (isForeground(conversation)) {
                 client.call("interrupt")
             } else {
-                client.call("bg.stop", HubConvParams.refParams(refOf(conversation)))
+                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitRpc
+                client.call("bg.stop", HubConvParams.refParams(convId))
             }
         }
     }
@@ -407,10 +473,9 @@ class HubConversationBridge(
     override fun leaveBackground(conversation: Conversation) {
         submitRpc { client ->
             if (isForeground(conversation)) return@submitRpc
-            // 还没对上编号时也要关掉中枢那份：中枢按会话号或 key 找
-            val ref = refOf(conversation)
-            unregisterConv(conversation)
-            client.call("bg.leave", HubConvParams.refParams(ref))
+            val convId =
+                unregisterConv(conversation)?.takeIf { it.isNotEmpty() } ?: return@submitRpc
+            client.call("bg.leave", HubConvParams.refParams(convId))
         }
     }
 
@@ -440,10 +505,10 @@ class HubConversationBridge(
             if (isForeground(conversation)) {
                 client.call("answer", HubConvParams.answerParams(requestId, reply))
             } else {
-                // 还没对上编号时中枢按会话号找，没开着就在后台打开这个对话再答
+                val convId = ensureBackgroundConvId(client, conversation) ?: return@submitRpc
                 client.call(
                     "bg.reply_prompt",
-                    HubConvParams.bgReplyParams(refOf(conversation), requestId, reply),
+                    HubConvParams.bgReplyParams(convId, requestId, reply),
                 )
             }
         }
@@ -643,9 +708,42 @@ class HubConversationBridge(
         submitRpc { runCatching { client.call("local.clear_env") } }
     }
 
+    override fun detachBackend(backend: String) {
+        detachWhere { it.backend == backend }
+    }
+
     override fun dropDebianConversations() {
+        detachWhere { conv ->
+            conv.backend == Backends.LOCAL ||
+                hub.remoteHost(conv.backend)?.via == RemoteHost.Via.Debian
+        }
         val client = binding.running ?: return
         submitRpc { runCatching { client.call("local.drop_conversations") } }
+    }
+
+    private fun detachWhere(predicate: (Conversation) -> Boolean) {
+        synchronized(mapLock) {
+            val dropEntries =
+                idByConv.entries
+                    .filter { (conv, _) -> predicate(conv) }
+                    .map { (conv, id) -> conv to id }
+            dropEntries.forEach { (conv, id) ->
+                idByConv.remove(conv)
+                convById.remove(id, conv)
+            }
+        }
+        synchronized(openLock) {
+            if (activeChatTarget?.let(predicate) == true) {
+                activeChatTarget = null
+                activeChatConvId = ""
+            }
+            if (openWaitTarget?.let(predicate) == true) {
+                openWaitTarget = null
+                openWaitOldConvId = ""
+                pendingOpenLatch?.countDown()
+                pendingOpenLatch = null
+            }
+        }
     }
 
     override fun syncSharedFolders(folders: List<SharedFolderSpec>) {
@@ -793,17 +891,14 @@ class HubConversationBridge(
         else event.text.ifEmpty { Strings.coreTurnDone() }
 
     private fun resolveConversationForEvent(event: HubEvent): Conversation? {
-        if (event.convId.isNotEmpty()) {
-            convById[event.convId]?.let {
-                return it
-            }
-            if (event.convId == activeChatConvId) {
-                return activeChatTarget ?: hub.current
-            }
+        if (event.convId.isEmpty()) return null
+        convById[event.convId]?.let {
+            return it
         }
-        val current = hub.current
-        if (matchesConversation(current, event)) return current
-        return hub.liveConversations.firstOrNull { matchesConversation(it, event) }
+        if (event.convId == activeChatConvId) {
+            return activeChatTarget ?: hub.current
+        }
+        return null
     }
 
     private fun ensureConversationForEvent(event: HubEvent): Conversation? {
@@ -828,31 +923,12 @@ class HubConversationBridge(
         return created
     }
 
-    private fun matchesConversation(conv: Conversation, event: HubEvent): Boolean {
-        if (event.backend.isNotEmpty() && conv.backend != event.backend) return false
-        if (event.sessionId.isNotEmpty() && conv.sessionId == event.sessionId) return true
-        if (event.key.isNotEmpty() && (conv.key == event.key || conv.view.state.key == event.key)) {
-            return true
-        }
-        return false
-    }
-
     // ---- 辅助 ----
 
-    /**
-     * 回送手机工具的应答。带上会话号和 key：[event] 的编号在中枢里对不上时，中枢按它们找到那个对话回送（核心只推一次这次调用，不重发， Claude Code 一直在等这个应答）。
-     */
+    /** 回送手机工具的应答：按事件带的 `conv_id` 原样回送（空编号在 Go 中枢指向聊天窗格里的当前对话）。 */
     private fun sendMcpReply(event: HubEvent, requestId: String, response: JsonElement) {
         val client = binding.running ?: return
-        val conv = resolveConversationForEvent(event)
-        val ref =
-            HubConvRef(
-                convId = event.convId,
-                backend = event.backend.ifEmpty { conv?.backend.orEmpty() },
-                sessionId = event.sessionId.ifEmpty { null } ?: conv?.sessionId,
-                key = event.key.ifEmpty { conv?.view?.state?.key.orEmpty() },
-            )
-        val params = HubConvParams.mcpReplyParams(ref, requestId, response)
+        val params = HubConvParams.mcpReplyParams(event.convId, requestId, response)
         runCatching { client.call("conv.mcp_reply", params) }
             .onFailure { err ->
                 DiagLog.warn(
@@ -931,17 +1007,22 @@ class HubConversationBridge(
         if (left.isNotEmpty()) activeChatTarget?.let { registerConvId(left, it) }
     }
 
-    private fun clearCurrentTarget() {
-        synchronized(openLock) {
-            noteLeaving()
-            activeChatTarget = null
-            activeChatConvId = ""
-            openWaitMinSeq = 0L
-            openWaitOldConvId = ""
-            openWaitTarget = null
-            pendingOpenLatch?.countDown()
-            pendingOpenLatch = null
-        }
+    private fun closeCurrentTarget() {
+        val (target, convId) =
+            synchronized(openLock) {
+                val t = activeChatTarget
+                val id = activeChatConvId
+                activeChatTarget = null
+                activeChatConvId = ""
+                openWaitMinSeq = 0L
+                openWaitOldConvId = ""
+                openWaitTarget = null
+                pendingOpenLatch?.countDown()
+                pendingOpenLatch = null
+                t to id
+            }
+        unregisterConvId(convId)
+        target?.let(::unregisterConv)
     }
 
     /** 等着的打开有了结果：把中枢报的 [convId] 登记给等着打开的那个对话（之后它的补丁和事件按登记落到它身上），再放行。 */
@@ -1005,31 +1086,31 @@ class HubConversationBridge(
     private fun isForeground(conversation: Conversation): Boolean =
         conversation === activeChatTarget || conversation === hub.current
 
-    private fun refOf(conversation: Conversation): HubConvRef =
-        HubConvRef(
-            convId = convIdOf(conversation).orEmpty(),
-            backend = conversation.backend,
-            sessionId = conversation.sessionId ?: conversation.view.state.session,
-            key = conversation.view.state.key,
-        )
-
     private fun registerConvId(convId: String, conversation: Conversation) {
+        if (convId.isEmpty()) return
         synchronized(mapLock) {
-            // 同一个对话换了编号（离开后重新打开）时旧编号不再指它
-            idByConv
-                .put(conversation, convId)
-                ?.takeIf { it != convId }
-                ?.let {
-                    convById.remove(it, conversation)
-                }
             convById[convId] = conversation
+            idByConv[conversation] = convId
         }
     }
 
-    private fun unregisterConv(conversation: Conversation) {
+    private fun unregisterConv(conversation: Conversation): String? =
         synchronized(mapLock) {
             val id = idByConv.remove(conversation)
             if (id != null) convById.remove(id, conversation)
+            id
+        }
+
+    private fun unregisterConvId(convId: String) {
+        if (convId.isEmpty()) return
+        synchronized(mapLock) {
+            val conv = convById.remove(convId)
+            if (conv != null && idByConv[conv] == convId) {
+                idByConv.remove(conv)
+            }
+        }
+        synchronized(openLock) {
+            if (activeChatConvId == convId) activeChatConvId = ""
         }
     }
 
@@ -1050,6 +1131,7 @@ class HubConversationBridge(
             rpcExecutor.execute {
                 if (closed.get()) return@execute
                 val client = ensureReadyClient() ?: return@execute
+                flushSettingsSync()
                 runCatching { block(client) }
                     .onFailure { err ->
                         DiagLog.warn(

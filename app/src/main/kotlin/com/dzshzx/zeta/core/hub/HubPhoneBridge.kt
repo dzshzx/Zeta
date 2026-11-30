@@ -24,6 +24,7 @@ internal class HubPhoneBridge(
     private val main: MainHandler,
     private val resolveConversation: (HubEvent) -> Conversation?,
     private val sendMcpReply: (event: HubEvent, requestId: String, response: JsonElement) -> Unit,
+    private val onConvClosed: (String) -> Unit = {},
 ) {
     /** 构造传给 `zeta-hub` `init` 或 `phone.set_config` 的手机工具配置。 */
     fun currentPhoneConfig(): PhoneConfigSpec {
@@ -120,12 +121,16 @@ internal class HubPhoneBridge(
     }
 
     private fun handleClosed(event: HubEvent) {
-        main.post { resolvePhoneOnMain(event)?.detach() }
+        main.post {
+            resolvePhoneOnMain(event)?.detach()
+            if (event.convId.isNotEmpty()) onConvClosed(event.convId)
+        }
     }
 
     private fun handleCleanup(event: HubEvent) {
         main.post {
             resolvePhoneOnMain(event)?.detach()
+            if (event.convId.isNotEmpty()) onConvClosed(event.convId)
             hub.platform.prunePhones()
         }
     }

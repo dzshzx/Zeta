@@ -196,6 +196,7 @@ class HubConversationBridgeTest {
         val phoneCalls: CopyOnWriteArrayList<String>,
         val home: File,
         val phone: FakePhoneSession,
+        val sync: HubSettingsSync? = null,
     )
 
     private fun installFakeClaude(home: File, scenarioLines: List<String>) {
@@ -219,6 +220,7 @@ class HubConversationBridgeTest {
     private fun buildTestEnv(
         scenarioLines: List<String>,
         extraHosts: List<RemoteHost> = emptyList(),
+        wireSettingsSync: Boolean = false,
     ): TestEnv {
         val home = File(tempDir, "home-${System.nanoTime()}").apply { mkdirs() }
         installFakeClaude(home, scenarioLines)
@@ -308,10 +310,16 @@ class HubConversationBridgeTest {
                 )
                 .also(clients::add)
 
-        val bridge = HubConversationBridge(hub) { client }.also(bridges::add)
+        val sync =
+            if (wireSettingsSync) HubSettingsSync { client }.also(client::addObserver) else null
+        if (sync != null) {
+            hub.settings.observeHubSettings { keys -> sync.record(hub.settings, keys) }
+        }
+        val bridge =
+            HubConversationBridge(hub, { client }) { sync?.flush(10_000L) }.also(bridges::add)
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)
-        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone)
+        return TestEnv(hub, client, bridge, host, alerts, phoneCalls, home, fakePhone, sync)
     }
 
     @Test
@@ -524,7 +532,193 @@ class HubConversationBridgeTest {
         assertEquals(debianHost.id, viaDebian.backend)
         hub.dropConversations()
         env.bridge.flush()
+        assertEquals(null, env.bridge.convIdOf(viaDebian))
         assertTrue("依赖 Debian 的对话应被收掉替换", hub.current !== viaDebian)
+    }
+
+    @Test
+    fun unopenedBackgroundLeaveIsNoopAndSendBackgroundOpensLazily() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"后台目标","steps":[{"text":"初次回答","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"后台初次发送","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"后台再次发送","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"前台仍可用","chunk":4,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val first = hub.current
+        first.send("先建会话")
+        awaitMain(20_000L) { first.sessionId != null && !first.busy }
+        val sid = first.sessionId!!
+        val cwd = first.cwd
+
+        hub.startNew()
+        val fg = hub.current
+        val unopened =
+            Conversation(
+                hub = hub,
+                cwd = cwd,
+                sessionId = sid,
+                title = "未开后台",
+                historyFile = null,
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+        hub.park(unopened)
+        assertEquals(null, env.bridge.convIdOf(unopened))
+
+        // 未在中枢开过：leaveBackground 不调 bg.open_and_send，也不影响前台与后台列表
+        env.bridge.leaveBackground(unopened)
+        env.bridge.flush()
+        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+        assertSame(fg, hub.current)
+
+        // 还没有 conv_id 时 sendBackground 先经 bg.open_and_send 打开并登记 conv_id
+        var err1: String? = "pending"
+        env.bridge.sendBackground(unopened, "后台第一句", null, null, null) { err1 = it }
+        awaitMain(20_000L) {
+            err1 != "pending" && !unopened.busy && env.bridge.convIdOf(unopened) != null
+        }
+        assertEquals(null, err1)
+        val bgConvId = env.bridge.convIdOf(unopened)!!
+        assertTrue(unopened.items.any { it is AnswerItem && it.text.contains("后台初次发送") })
+        val bgList = env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray
+        assertEquals(1, bgList.size)
+        assertEquals(
+            bgConvId,
+            (bgList.first().jsonObject["conv_id"] as? JsonPrimitive)?.content,
+        )
+
+        // 已有 conv_id 时继续走 bg.send，沿用同一个 conv_id
+        val finishedBeforeSecond =
+            env.alerts.events.count { it.kind == "finished" && it.conversation === unopened }
+        var err2: String? = "pending"
+        env.bridge.sendBackground(unopened, "后台第二句", null, null, null) { err2 = it }
+        awaitMain(20_000L) {
+            err2 != "pending" &&
+                !unopened.busy &&
+                env.alerts.events.count { it.kind == "finished" && it.conversation === unopened } >
+                    finishedBeforeSecond
+        }
+        assertEquals(null, err2)
+        assertEquals(bgConvId, env.bridge.convIdOf(unopened))
+
+        env.bridge.leaveBackground(unopened)
+        env.bridge.flush()
+        assertEquals(null, env.bridge.convIdOf(unopened))
+        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+
+        fg.send("前台测试")
+        awaitMain(20_000L) { fg.items.any { it is AnswerItem && it.text.contains("前台仍可用") } }
+    }
+
+    @Test
+    fun backgroundAnswerAndInterruptWithoutConvIdOpenLazily() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"待确认后台","steps":[{"tool":"Bash","input":{"command":"echo ok"},"result":"ok","ask":true},{"wait":"never-arrives","ms":60000}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val permConv = hub.current
+        permConv.send("触发确认")
+        awaitMain(20_000L) { permConv.pending is PermissionRequest && permConv.sessionId != null }
+        val req = permConv.pending as PermissionRequest
+        val sid = permConv.sessionId!!
+        val cwd = permConv.cwd
+
+        hub.startNew()
+        env.bridge.leaveBackground(permConv)
+        awaitMain(20_000L) {
+            (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).isEmpty()
+        }
+
+        val bgAnswer =
+            Conversation(
+                hub = hub,
+                cwd = cwd,
+                sessionId = sid,
+                title = "待答后台",
+                historyFile = null,
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+        hub.park(bgAnswer)
+        assertEquals(null, env.bridge.convIdOf(bgAnswer))
+        env.bridge.answer(bgAnswer, req.requestId, PermissionReply.Allow)
+        awaitMain(20_000L) {
+            env.bridge.convIdOf(bgAnswer) != null && bgAnswer.pending == null && bgAnswer.busy
+        }
+
+        env.bridge.leaveBackground(bgAnswer)
+        awaitMain(20_000L) {
+            (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).isEmpty()
+        }
+
+        val bgStop =
+            Conversation(
+                hub = hub,
+                cwd = cwd,
+                sessionId = sid,
+                title = "待停后台",
+                historyFile = null,
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+        hub.park(bgStop)
+        assertEquals(null, env.bridge.convIdOf(bgStop))
+        env.bridge.interrupt(bgStop)
+        awaitMain(20_000L) {
+            env.bridge.convIdOf(bgStop) != null &&
+                !bgStop.busy &&
+                env.alerts.events.any {
+                    it.kind == "finished" && it.conversation === bgStop && it.stopped
+                }
+        }
+    }
+
+    @Test
+    fun disconnectAndReconnectClearsMappingsAndAvoidsDuplicateOpenRunning() {
+        val env =
+            buildTestEnv(
+                listOf("""{"title":"重连会话","steps":[{"wait":"never-arrives","ms":60000}]}"""),
+                wireSettingsSync = true,
+            )
+        val hub = env.hub
+        hub.startNew()
+        val conv = hub.current
+        conv.send("一直跑")
+        awaitMain(20_000L) {
+            conv.busy && conv.sessionId != null && env.bridge.convIdOf(conv) != null
+        }
+        val sid = conv.sessionId!!
+
+        hub.setConnected(env.host.id, false)
+        env.bridge.flush()
+        env.sync!!.flush(10_000L)
+        assertEquals(null, env.bridge.convIdOf(conv))
+        assertFalse(hub.hostWorking(env.host.id))
+        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+
+        hub.setConnected(env.host.id, true)
+        env.bridge.flush()
+        val reopened = hub.current
+        assertTrue(reopened !== conv)
+        assertEquals(sid, reopened.sessionId)
+        awaitMain(20_000L) {
+            reopened.busy &&
+                reopened.view.connected &&
+                env.bridge.convIdOf(reopened)?.isNotEmpty() == true
+        }
+        assertEquals(0, (env.client.call("bg.list", JsonObject(emptyMap())) as JsonArray).size)
+
+        reopened.interrupt()
+        awaitMain(20_000L) { !reopened.busy }
     }
 
     /**
