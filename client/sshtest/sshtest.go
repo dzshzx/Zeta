@@ -44,6 +44,7 @@ type Server struct {
 	conns   map[net.Conn]bool
 	dialed  int
 	stopped bool
+	wg      sync.WaitGroup
 }
 
 // Start 在 127.0.0.1 的随机端口上起一个服务器，只认 authorized 这几把公钥；测试结束时关掉。
@@ -79,6 +80,12 @@ func StartWithOptions(t testing.TB, home string, opts Options, authorized ...ssh
 	if err != nil {
 		t.Fatal(err)
 	}
+	// 收尾按注册逆序跑：先 Close 禁起新命令，再停 tmux，再结束仍用着 Home 的进程并等所有 run 收尸，
+	// 全部退干净后才轮到调用方 t.TempDir() 删目录。
+	t.Cleanup(func() {
+		cleanupDirProcesses(t, s.Home)
+		s.wg.Wait()
+	})
 	t.Cleanup(func() {
 		kill := exec.Command("tmux", "kill-server")
 		kill.Env = append(os.Environ(), "TMUX_TMPDIR="+s.tmuxDir, "TMUX=")
@@ -256,9 +263,18 @@ func (s *Server) run(channel ssh.Channel, command string) int {
 	if err != nil {
 		return 1
 	}
+	s.mu.Lock()
+	if s.stopped {
+		s.mu.Unlock()
+		return 1
+	}
 	if err := cmd.Start(); err != nil {
+		s.mu.Unlock()
 		return 127
 	}
+	s.wg.Add(1)
+	s.mu.Unlock()
+	defer s.wg.Done()
 	go func() {
 		_, _ = io.Copy(stdin, channel)
 		_ = stdin.Close()

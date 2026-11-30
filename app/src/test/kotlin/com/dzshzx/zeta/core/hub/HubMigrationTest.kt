@@ -20,13 +20,13 @@ import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.SharedPrefStore
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.of
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
@@ -37,7 +37,6 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.ui.settings.restoreBackup
 import java.io.File
-import java.nio.file.Files
 import java.time.LocalTime
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -51,6 +50,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,8 +60,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubMigrationTest {
+    @get:Rule val tempDirRule = TestDir("zeta-hub-migration-test")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var tempDir: File
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var hubDir: File
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
@@ -72,7 +75,6 @@ class HubMigrationTest {
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-migration-test").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
         assetsDir = fakeHubAssets(tempDir, "migration-test-stamp")
         key = SshKey.generate("zeta-migration-test")
@@ -87,7 +89,6 @@ class HubMigrationTest {
         platforms.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
-        removeTestDir(tempDir)
     }
 
     private fun newDirectHost(

@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.TurnEvents
@@ -20,14 +21,12 @@ import com.dzshzx.zeta.core.Unattended
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.AllowAll
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -47,6 +46,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -65,8 +65,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubConversationBridgeTest {
+    @get:Rule val tempDirRule = TestDir("zeta-hub-conv-bridge")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var tempDir: File
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var hubDir: File
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
@@ -78,7 +81,6 @@ class HubConversationBridgeTest {
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-conv-bridge").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
         assetsDir = fakeHubAssets(tempDir, "conv-bridge-test")
         key = SshKey.generate("zeta-conv-bridge-test")
@@ -94,7 +96,6 @@ class HubConversationBridgeTest {
         clients.clear()
         servers.forEach { runCatching { it.close() } }
         servers.clear()
-        removeTestDir(tempDir)
     }
 
     private data class RecordedTurnEvent(

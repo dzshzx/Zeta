@@ -10,13 +10,12 @@ import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
-import java.nio.file.Files
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -27,6 +26,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -41,8 +41,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubSessionBridgeTest {
+    @get:Rule val tempDirRule = TestDir("zeta-hub-session-bridge")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var tempDir: File
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var hubDir: File
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
@@ -53,7 +56,6 @@ class HubSessionBridgeTest {
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-session-bridge").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
         assetsDir = fakeHubAssets(tempDir, "session-bridge-test")
         key = SshKey.generate("zeta-session-bridge-test")
@@ -69,7 +71,6 @@ class HubSessionBridgeTest {
         clients.clear()
         servers.forEach { runCatching { it.close() } }
         servers.clear()
-        removeTestDir(tempDir)
     }
 
     private fun writeSessionFile(

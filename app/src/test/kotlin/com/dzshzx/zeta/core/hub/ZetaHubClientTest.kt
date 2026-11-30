@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitKind
@@ -8,7 +9,6 @@ import com.dzshzx.zeta.core.diag.HubExitState
 import com.dzshzx.zeta.core.diag.HubExits
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.long
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.ImportedKeyStore
 import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.ssh.TestSshServer
 import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.i18n.Strings
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,6 +30,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -38,7 +38,10 @@ import org.junit.Test
  * 子进程生命周期、握手、增量状态、意外退出（结束应用或记启动失败）、反向回调、超时回收与优雅关闭。
  */
 class ZetaHubClientTest {
-    private lateinit var tempDir: File
+    @get:Rule val tempDirRule = TestDir("zeta-hub-client-test")
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var hubDir: File
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
@@ -49,7 +52,6 @@ class ZetaHubClientTest {
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-client-test").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
         assetsDir = fakeHubAssets(tempDir, "test-stamp")
         key = SshKey.generate("zeta-hub-test")
@@ -59,7 +61,6 @@ class ZetaHubClientTest {
     fun tearDown() {
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
-        removeTestDir(tempDir)
     }
 
     private fun newClient(

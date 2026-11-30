@@ -12,14 +12,13 @@ import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.SharedPrefStore
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.diag.DiagLog
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -28,6 +27,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -42,8 +42,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubComposerBridgeTest {
+    @get:Rule val tempDirRule = TestDir("zeta-hub-composer-bridge")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var tempDir: File
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var hubDir: File
     private lateinit var assetsDir: File
     private lateinit var key: SshKey
@@ -54,7 +57,6 @@ class HubComposerBridgeTest {
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-composer-bridge").toFile()
         hubDir = File(tempDir, "hub").apply { mkdirs() }
         assetsDir = fakeHubAssets(tempDir, "composer-bridge-test")
         key = SshKey.generate("zeta-composer-bridge-test")
@@ -70,7 +72,6 @@ class HubComposerBridgeTest {
         clients.clear()
         servers.forEach { runCatching { it.close() } }
         servers.clear()
-        removeTestDir(tempDir)
     }
 
     private fun probeHostKey(target: String): String =

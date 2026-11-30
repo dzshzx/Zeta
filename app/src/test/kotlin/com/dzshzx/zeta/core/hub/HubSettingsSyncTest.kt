@@ -5,15 +5,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.diag.HubExit
-import com.dzshzx.zeta.core.removeTestDir
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.core.waitUntil
 import com.dzshzx.zeta.ui.settings.restoreBackup
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -24,6 +23,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -36,15 +36,17 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
 class HubSettingsSyncTest {
+    @get:Rule val tempDirRule = TestDir("zeta-hub-settings-sync-test")
     private val app = ApplicationProvider.getApplicationContext<Application>()
-    private lateinit var tempDir: File
+    private val tempDir: File
+        get() = tempDirRule.file
+
     private lateinit var key: SshKey
     private val platforms = mutableListOf<AndroidHubPlatform>()
     private val clients = mutableListOf<ZetaHubClient>()
 
     @Before
     fun setUp() {
-        tempDir = Files.createTempDirectory("zeta-hub-settings-sync-test").toFile()
         key = SshKey.generate("zeta-settings-sync-test")
     }
 
@@ -54,7 +56,6 @@ class HubSettingsSyncTest {
         platforms.clear()
         clients.forEach { runCatching { it.shutdown() } }
         clients.clear()
-        removeTestDir(tempDir)
     }
 
     /** 先执行 [prelude]（sh 片段）再换成真 `zeta-hub` 的启动脚本。 */

@@ -61,6 +61,14 @@ skip_gradle=$(gradle_skip_reason)
 source scripts/gatelib.sh
 gate_python_allowlist # 没有清单文件：仓里不许有 .py
 
+# 单元测试的临时目录统一由 TestDirs.kt（TestDir Rule 或 withTestDir）建和删，
+# 保证收尾前先结束用着目录的进程，不许直接调 createTempDirectory。
+direct_tmp=$(grep -rn 'createTempDirectory' app/src/test | grep -v '^app/src/test/kotlin/com/dzshzx/zeta/core/TestDirs\.kt:' || true)
+if [[ -n $direct_tmp ]]; then
+  printf 'gate: app/src/test 里不能直接调 createTempDirectory，改用 TestDir Rule 或 withTestDir（TestDirs.kt）：\n%s\n' "$direct_tmp" >&2
+  exit 1
+fi
+
 # Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找
 scripts/format.sh --check
 scripts/format.sh --lint

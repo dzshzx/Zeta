@@ -12,6 +12,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -20,9 +21,18 @@ import org.junit.Test
  * 重点是删除的边界：只删预期那一层、不跟符号链接（链接本身和它指向的外面都不动）、正在进行的会话的一律不删。
  */
 class HelperStorageTest {
-    private lateinit var home: File
-    private lateinit var outside: File
-    private lateinit var tmp: File
+    @get:Rule val homeRule = TestDir("zeta-storage-home")
+    @get:Rule val outsideRule = TestDir("zeta-storage-outside")
+    @get:Rule val tmpRule = TestDir("zeta-test-tmp")
+    private val home: File
+        get() = homeRule.file
+
+    private val outside: File
+        get() = outsideRule.file
+
+    private val tmp: File
+        get() = tmpRule.file
+
     private val processes = ArrayList<Process>()
     private val claude
         get() = File(home, ".claude")
@@ -42,9 +52,6 @@ class HelperStorageTest {
     @Before
     fun setUp() {
         TestDeps.require("Linux 的 /proc 和 find、touch、mkfifo", File("/proc/self/stat").exists())
-        home = Files.createTempDirectory("zeta-storage-home").toFile().canonicalFile
-        outside = Files.createTempDirectory("zeta-storage-outside").toFile().canonicalFile
-        tmp = Files.createTempDirectory("zeta-test-tmp").toFile().canonicalFile
         File(outside, "keep.txt").writeText("keep")
         File(outside, gone).mkdirs()
         File(outside, "$gone/inside.txt").writeText("keep")
@@ -56,14 +63,6 @@ class HelperStorageTest {
     @After
     fun tearDown() {
         serve?.close()
-        removeTestDir(
-            *listOfNotNull(
-                    if (::home.isInitialized) home else null,
-                    if (::outside.isInitialized) outside else null,
-                    if (::tmp.isInitialized) tmp else null,
-                )
-                .toTypedArray(),
-        )
     }
 
     /**

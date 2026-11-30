@@ -1,24 +1,20 @@
 package com.dzshzx.zeta.core
 
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.TimeUnit
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** 远程主机的清单、连接检查的结果、ssh 那行命令怎么拼（经一个假 ssh 真跑一遍，看引号过两层 shell 后还对不对）。 */
 class RemoteHostsTest {
-    private val temp = Files.createTempDirectory("zeta-remote").toFile()
-
-    @After
-    fun tearDown() {
-        removeTestDir(temp)
-    }
+    @get:Rule val tempRule = TestDir("zeta-remote")
+    private val temp: File
+        get() = tempRule.file
 
     @Test
     fun hostsRoundTripAndBadEntriesAreSkipped() {

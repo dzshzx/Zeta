@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.TestDeps
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.phone.tools.ScheduleTools
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
@@ -26,6 +26,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -51,7 +52,10 @@ import org.junit.Test
  *   permissions.defaultMode， Zeta 主机页显示的默认（ConversationHub.defaultPermissionMode）读的就是这个键，和进程实际用的一致。
  */
 class UnattendedRulesContractTest {
-    private lateinit var home: File
+    @get:Rule val homeRule = TestDir("zeta-rules-contract")
+    private val home: File
+        get() = homeRule.file
+
     private lateinit var server: HttpServer
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -70,7 +74,6 @@ class UnattendedRulesContractTest {
 
     @Before
     fun setUp() {
-        home = java.nio.file.Files.createTempDirectory("zeta-rules-contract").toFile().canonicalFile
         File(home, ".claude").mkdirs()
         File(home, "proj").mkdirs()
         // 用户自己的规则：允许 run_scheduled_task（后台运行的拒绝要压过它），拒绝 WebSearch（撤规则时不能连带撤掉）
@@ -92,7 +95,6 @@ class UnattendedRulesContractTest {
     @After
     fun tearDown() {
         if (::server.isInitialized) server.stop(0)
-        if (::home.isInitialized) removeTestDir(home)
     }
 
     // ---- 假的 Messages API ----

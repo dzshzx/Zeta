@@ -1,9 +1,8 @@
 package com.dzshzx.zeta.core.diag
 
 import com.dzshzx.zeta.core.TestDeps
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.withTestDir
 import java.io.File
-import java.nio.file.Files
 import java.util.concurrent.TimeUnit
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -150,8 +149,7 @@ class DiagScriptsTest {
     @Test
     fun probeScriptRunsInBash() {
         TestDeps.require("Linux 的 bash", File("/proc/self/cmdline").exists())
-        val dir = Files.createTempDirectory("zeta-probe").toFile().canonicalFile
-        try {
+        withTestDir("zeta-probe") { dir ->
             File(dir, "bin/claude").apply {
                 parentFile!!.mkdirs()
                 writeText("#!/bin/sh\necho '9.9.9 (Claude Code)'\n")
@@ -172,8 +170,6 @@ class DiagScriptsTest {
             val probe = DiagScripts.parseProbe(out)
             assertEquals("9.9.9", probe.claude)
             assertEquals("1.2.3", probe.agy)
-        } finally {
-            removeTestDir(dir)
         }
     }
 }

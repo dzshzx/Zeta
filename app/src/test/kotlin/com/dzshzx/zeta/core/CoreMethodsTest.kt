@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.ui.pane.exportedMarkdown
 import java.io.File
-import java.nio.file.Files
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -10,6 +9,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -17,14 +18,20 @@ import org.junit.Test
  * 应用里那几个解析（[lookedUpSessions]、[exportedMarkdown]）读得出核心答的。
  */
 class CoreMethodsTest {
-    private val dir = Files.createTempDirectory("zeta-core-methods").toFile().canonicalFile
+    @get:Rule val dirRule = TestDir("zeta-core-methods")
+    private val dir: File
+        get() = dirRule.file
 
-    private val serve = TestHelper.serve(dir)
+    private lateinit var serve: TestHelperServe
+
+    @Before
+    fun setUp() {
+        serve = TestHelper.serve(dir)
+    }
 
     @After
     fun cleanup() {
         serve.close()
-        removeTestDir(dir)
     }
 
     private fun writeSession(id: String, text: String): File =

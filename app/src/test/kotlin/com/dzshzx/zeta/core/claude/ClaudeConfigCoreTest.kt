@@ -1,10 +1,9 @@
 package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ServeError
-import com.dzshzx.zeta.core.removeTestDir
+import com.dzshzx.zeta.core.TestDir
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.file.Files
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import org.junit.After
@@ -14,6 +13,8 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /**
@@ -22,15 +23,25 @@ import org.junit.Test
  * helper/claudecfg 的 Go 测试锁定，这里核对的是手机版发的参数、读取到的结果和界面靠着的那几种结局（冲突、已有同名、出错的说明）。
  */
 class ClaudeConfigCoreTest {
-    private val home: File = Files.createTempDirectory("zeta-config").toFile().canonicalFile
-    private val core = LocalConfigCore(home)
-    private val client = core.client
-    private val settings = File(home, ".claude/settings.json")
+    @get:Rule val homeRule = TestDir("zeta-config")
+    private val home: File
+        get() = homeRule.file
+
+    private lateinit var core: LocalConfigCore
+    private val client
+        get() = core.client
+
+    private val settings
+        get() = File(home, ".claude/settings.json")
+
+    @Before
+    fun setUp() {
+        core = LocalConfigCore(home)
+    }
 
     @After
     fun tearDown() {
         core.close()
-        removeTestDir(home)
     }
 
     private fun write(path: String, text: String) =

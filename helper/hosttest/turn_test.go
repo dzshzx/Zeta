@@ -317,13 +317,11 @@ func TestHelperAndWatchdogAgreeAfterEveryLine(t *testing.T) {
 	helper := helperBinaryPath(t)
 
 	aliveCmd := exec.Command("bash", "-c", "exec -a claude-fake sleep 300")
+	aliveCmd.Dir = home
 	if err := aliveCmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		_ = aliveCmd.Process.Kill()
-		_ = aliveCmd.Wait()
-	})
+	go func() { _ = aliveCmd.Wait() }()
 
 	samples := turnSamples()
 	hosts := filepath.Join(home, ".cache", releaseName, "hosts")

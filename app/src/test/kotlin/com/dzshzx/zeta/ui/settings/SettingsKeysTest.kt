@@ -20,9 +20,9 @@ import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleStore
 import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.schedule.TaskRun
+import com.dzshzx.zeta.core.withTestDir
 import com.dzshzx.zeta.phone.AccessibilityGuard
 import java.io.File
-import java.nio.file.Files
 import java.time.LocalDate
 import java.time.LocalTime
 import org.junit.Assert.assertEquals
@@ -147,8 +147,7 @@ class SettingsKeysTest {
             .commit()
         // 拉起中枢前的一次性迁移（AndroidHubPlatform）写的完成标记
         val store = SharedPrefStore(app, Settings.FILE)
-        val hubDir = Files.createTempDirectory("settings-keys-hub").toFile()
-        try {
+        withTestDir("settings-keys-hub") { hubDir ->
             HubMigration.migrateSettings(store, hubDir)
             HubMigration.migratePins(store, hubDir)
             HubMigration.migrateDrafts(
@@ -157,8 +156,6 @@ class SettingsKeysTest {
                 File(hubDir, "old-drafts"),
                 hubDir,
             )
-        } finally {
-            hubDir.deleteRecursively()
         }
         return prefs().all.keys
     }

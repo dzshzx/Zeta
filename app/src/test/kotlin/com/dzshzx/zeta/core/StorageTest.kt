@@ -5,29 +5,27 @@ import java.nio.file.Files
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
-import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 
 /** 存储页的解析、文字和 Android 缓存目录的清理（在临时目录上，带指到外面的符号链接）。 */
 class StorageTest {
-    private lateinit var root: File
-    private lateinit var outside: File
+    @get:Rule val rootRule = TestDir("zeta-cache")
+    @get:Rule val outsideRule = TestDir("zeta-cache-outside")
+    private val root: File
+        get() = rootRule.file
+
+    private val outside: File
+        get() = outsideRule.file
 
     @Before
     fun setUp() {
-        root = Files.createTempDirectory("zeta-cache").toFile()
-        outside = Files.createTempDirectory("zeta-cache-outside").toFile()
         File(outside, "keep.txt").writeText("keep")
-    }
-
-    @After
-    fun tearDown() {
-        removeTestDir(root, outside)
     }
 
     private fun json(text: String): JsonObject = Json.parseToJsonElement(text).jsonObject
