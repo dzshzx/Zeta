@@ -273,7 +273,14 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
     )
     targets.put(target, path)
     outputDir.set(layout.buildDirectory.dir("generated/$dir"))
-    linkVars.set(emptyMap())
+    // 版本写进 hub/appversion（同 ios/scripts/core.sh、windows/installer/build.sh）：中枢靠它判断是不是正式版，
+    // 定远程主机上用哪个包的目录（hub/host 的 LinuxName：正式版 zeta，别的 zeta-dev），和 AppVariant 一致。
+    linkVars.set(
+        mapOf(
+            "github.com/dzshzx/Zeta/hub/appversion.versionName" to versionLabel,
+            "github.com/dzshzx/Zeta/hub/appversion.versionCode" to commitCount.toString(),
+        )
+    )
     segmentAlign.set(65536)
 }
 
@@ -296,6 +303,7 @@ tasks
         // 配置缓存不收引用脚本对象的 doLast：用到的值先取到局部变量里
         val merged = outputs.files
         val hubEmulator = zetaHubEmulatorLibrary
+        val label = versionLabel
         doLast {
             val names = merged.asFileTree.files.map { it.name }.toSet()
             check("libzeta_hub.so" in names) {
@@ -303,6 +311,11 @@ tasks
             }
             check(hubEmulator !in names) {
                 "正式版的原生库里有 $hubEmulator：它只给测试版用（见 zetaHubEmulator）"
+            }
+            // 中枢里没有版本名时把自己当测试版，连远程主机会用 zeta-dev 的目录和规则（configureZetaHub 的 linkVars）
+            val hub = merged.asFileTree.files.first { it.name == "libzeta_hub.so" }
+            check(String(hub.readBytes(), Charsets.ISO_8859_1).contains(label)) {
+                "正式版的 libzeta_hub.so 里没有版本名 $label"
             }
         }
     }
@@ -312,6 +325,8 @@ val zetaHubHost =
         val arch =
             if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
         configureZetaHub("linux/$arch", "zeta-hub", "zeta-hub-host")
+        // 单元测试用的这份不写版本：在发版的那个提交上跑也是开发构建，用 zeta-dev
+        linkVars.set(emptyMap())
     }
 
 /**
