@@ -1,0 +1,232 @@
+package chatpage
+
+import (
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/ui"
+)
+
+// fixture 是一个不连设备的窗口：假设备（hubtest），后台的事当场跑完，时钟停在 now。窗口外壳是 testShell：
+// 左边一条简化的侧栏（新对话、后台任务、各个会话的标题），右边是聊天页，和真窗口一样宽。
+type fixture struct {
+	devices *hubtest.Devices
+	hub     *hub.Hub
+	app     *Page
+	shell   *testShell
+	tt      *ui.Tester
+}
+
+var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
+
+func newFixture(t *testing.T) *fixture {
+	t.Helper()
+	d, h := uitest.Hub(t)
+	sync := func(f func()) { f() }
+	f := newWindow(t, h, sync, sync, 860)
+	f.devices = d
+	f.app.now = func() time.Time { return now }
+	h.Start()
+	return f
+}
+
+// newWindow 是中枢 h 的 1280×height 测试窗口（run、post 交给聊天页），外壳是 testShell。
+func newWindow(t *testing.T, h *hub.Hub, run, post func(func()), height int) *fixture {
+	t.Helper()
+	f := &fixture{hub: h}
+	f.shell = &testShell{hub: h, window: &testWindow{front: true}, width: settings.DefaultSidebarWidth}
+	f.app = newTestPage(t, h, run, post, f.shell)
+	h.OnAlert(f.app.Alert)
+	f.tt = ui.NewTester(f.view, uitest.PreviewWidth, height)
+	return f
+}
+
+// newTestPage 是测试用的聊天页：碰系统的都换成 uitest.System（testSystem 取它），图片的临时文件写进测试的临时目录。
+func newTestPage(t *testing.T, h *hub.Hub, run, post func(func()), shell Shell) *Page {
+	t.Helper()
+	return New(h, run, post, time.Now, shell, &uitest.System{}, t.TempDir())
+}
+
+// testSystem 是 newTestPage 建的聊天页的 uitest.System。
+func testSystem(a *Page) *uitest.System { return a.sys.(*uitest.System) }
+
+// view 是测试窗口的一帧：同 ui 包的 App.View 里聊天页那一份（跟上对话、存草稿、主区域画聊天页或后台任务面板、看大图）。
+func (f *fixture) view(c *ui.Context) {
+	a, s := f.app, f.shell
+	c.SetTheme(widget.Theme(c.Theme().Dark))
+	a.Sync()
+	a.SaveDraftsWhenDue(c)
+	if s.shown && !s.tasks {
+		a.LeftTasks()
+	}
+	s.shown = s.tasks
+	k := widget.Of(c)
+	ui.Split(c, &s.width, func() { f.sidebar(c) }, func() {
+		main := ui.Column(c).Fill().Background(k.Window)
+		if s.tasks {
+			main.Background(k.Page)
+		}
+		main.Children(func() {
+			state, _ := a.State()
+			switch {
+			case s.tasks:
+				a.TasksPanel(c)
+			case state != nil:
+				a.View(c)
+			}
+		})
+	}).Fill()
+	if s.said != nil {
+		widget.Alert(c, &s.saying, s.said[0], s.said[1], widget.Action{Label: locales.CommonGotIt(), Style: widget.Recommend})
+		if !s.saying {
+			s.said = nil
+		}
+	}
+	if on := a.ViewImages(c); on != s.buttonsOverDark {
+		s.buttonsOverDark = on
+		s.window.ButtonsOverDark(on)
+	}
+}
+
+// sidebar 是简化的侧栏：新对话、后台任务，下面一行一个会话（按标题，点了打开）。
+func (f *fixture) sidebar(c *ui.Context) {
+	k := widget.Of(c)
+	ui.Column(c).Fill().Background(k.Sidebar).Padding(48, 10, 8, 10).Gap(6).Children(func() {
+		if len(f.hub.Hosts()) == 0 {
+			return
+		}
+		widget.NavItem(c, widget.IconNewChat, locales.CommonNewChat(), "Ctrl+N", false).OnClick(f.shell.NewChat)
+		f.app.TasksEntry(c)
+		for _, s := range f.hub.Sessions() {
+			ui.Text(c.Key(hub.Key(s)), RowTitle(s)).FontSize(widget.SizeBodyM).TextColor(k.Text).SingleLine().
+				Role(ui.RoleButton).Focusable().Cursor(ui.CursorPointer).OnClick(func() { f.shell.OpenSession(s) })
+		}
+	})
+}
+
+// withHosts 先加好名叫 names 的几台。
+func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
+	t.Helper()
+	hosts := uitest.AddHosts(t, f.hub, f.devices, names...)
+	f.tt.Frame()
+	return hosts
+}
+
+func (f *fixture) click(t *testing.T, text string) { t.Helper(); uitest.Click(t, f.tt, text) }
+
+func (f *fixture) see(t *testing.T, texts ...string) { t.Helper(); uitest.See(t, f.tt, texts...) }
+
+func (f *fixture) notSee(t *testing.T, texts ...string) { t.Helper(); uitest.NotSee(t, f.tt, texts...) }
+
+func (f *fixture) shows(text string) bool { return uitest.Shows(f.tt, text) }
+
+func (f *fixture) clickButton(t *testing.T, name string, n int) {
+	t.Helper()
+	uitest.ClickButton(t, f.tt, name, n)
+}
+
+func (f *fixture) clickMenuItem(t *testing.T, name string) {
+	t.Helper()
+	uitest.ClickMenuItem(t, f.tt, name)
+}
+
+func (f *fixture) clickRole(t *testing.T, role ui.Role, name string) {
+	t.Helper()
+	uitest.ClickRole(t, f.tt, role, name)
+}
+
+func (f *fixture) buttons(name string) []ui.AccessInfo { return uitest.Buttons(f.tt, name) }
+
+func at(hours int) int64 {
+	return time.Date(2026, 11, 22, hours, 0, 0, 0, time.Local).UnixMilli()
+}
+
+// testShell 是测试里的窗口外壳（Shell）：打开会话、新对话、连接开关交给中枢，打开设备设置只记下来，弹框照真窗口画。
+type testShell struct {
+	hub    *hub.Hub
+	window *testWindow
+	width  float32 // 侧栏宽度（同真窗口没拖过时）
+	hidden bool    // 侧栏收起了
+
+	tasks, shown bool // 主区域在看后台任务面板；上一帧在看
+	said         []string
+	saying       bool
+	// settings 是打开过的设备设置：设备、工具、是不是直接进权限、工作目录，各一行。
+	settings []settingsOpened
+	// buttonsOverDark 是上次交代给窗口的系统按钮深浅（同 App.viewImages）。
+	buttonsOverDark bool
+}
+
+type settingsOpened struct {
+	id, tool    string
+	permissions bool
+	cwd         string
+}
+
+func (s *testShell) OpenSession(x hostlink.Session) { s.tasks = false; s.hub.OpenSession(x) }
+
+func (s *testShell) NewChat() {
+	if len(s.hub.Hosts()) == 0 {
+		return
+	}
+	s.tasks = false
+	s.hub.NewChat()
+}
+
+func (s *testShell) SetConnected(id string, on bool) {
+	if err := s.hub.SetConnected(id, on); err != nil {
+		s.Say(locales.CommonSaveFailed(), err.Error())
+	}
+}
+
+func (s *testShell) OpenDeviceSettings(id, tool string, permissions bool, cwd string) bool {
+	x, ok := s.hub.Host(id)
+	if !ok || (permissions && x.Off) {
+		return false
+	}
+	s.tasks = false
+	s.settings = append(s.settings, settingsOpened{id: id, tool: tool, permissions: permissions, cwd: cwd})
+	return true
+}
+
+func (s *testShell) Say(title, message string) { s.said, s.saying = []string{title, message}, true }
+
+func (s *testShell) Window() Window { return s.window }
+
+func (s *testShell) SidebarHidden() bool { return s.hidden }
+
+func (s *testShell) ShowTasks(on bool) { s.tasks = on }
+
+func (s *testShell) TasksShown() bool { return s.tasks }
+
+// testWindow 是测试里的窗口：前台与否由测试定，记下发出的通知、撤掉的通知编号和交代过的系统按钮深浅。
+type testWindow struct {
+	front     bool
+	notes     []string
+	opens     []func()
+	withdrawn []string
+	buttons   []bool
+}
+
+func (w *testWindow) Foreground() bool { return w.front }
+func (w *testWindow) Notify(n Note) {
+	w.notes = append(w.notes, n.Title+"："+n.Body)
+	w.opens = append(w.opens, n.Open)
+}
+func (w *testWindow) Withdraw(id string)      { w.withdrawn = append(w.withdrawn, id) }
+func (w *testWindow) ButtonsOverDark(on bool) { w.buttons = append(w.buttons, on) }
+
+func (f *fixture) showsPrefix(text string) bool { return uitest.ShowsPrefix(f.tt, text) }
+
+func (f *chatFixture) menu(t *testing.T, row, item string) {
+	t.Helper()
+	uitest.Menu(t, f.tt, row, item)
+}

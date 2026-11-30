@@ -12,8 +12,8 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
-	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -30,14 +30,8 @@ var now = time.Date(2026, 11, 22, 15, 0, 0, 0, time.Local)
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	s, err := settings.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	d := hubtest.NewDevices()
+	d, h := uitest.Hub(t)
 	sync := func(f func()) { f() }
-	h := hub.New(s, d, sync, sync)
-	h.SearchDelay = 0
 	app := newTestApp(t, h, sync, sync)
 	app.now = func() time.Time { return now }
 	h.Start()
@@ -47,48 +41,22 @@ func newFixture(t *testing.T) *fixture {
 // withHosts 先加好名叫 names 的几台。
 func (f *fixture) withHosts(t *testing.T, names ...string) []sshlink.Host {
 	t.Helper()
-	var hosts []sshlink.Host
-	for _, name := range names {
-		x, err := f.hub.AddHost(name, "", f.devices.Found(name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		hosts = append(hosts, x)
-	}
+	hosts := uitest.AddHosts(t, f.hub, f.devices, names...)
 	f.tt.Frame()
 	return hosts
 }
 
-func (f *fixture) click(t *testing.T, text string) {
-	t.Helper()
-	if err := f.tt.Click(text); err != nil {
-		t.Fatalf("click %q: %v; texts %q", text, err, f.tt.Texts())
-	}
-}
+func (f *fixture) click(t *testing.T, text string) { t.Helper(); uitest.Click(t, f.tt, text) }
 
-func (f *fixture) see(t *testing.T, texts ...string) {
-	t.Helper()
-	for _, text := range texts {
-		if !f.tt.HasText(text) {
-			t.Errorf("no %q in %q", text, f.tt.Texts())
-		}
-	}
-}
+func (f *fixture) see(t *testing.T, texts ...string) { t.Helper(); uitest.See(t, f.tt, texts...) }
 
-func (f *fixture) notSee(t *testing.T, texts ...string) {
-	t.Helper()
-	for _, text := range texts {
-		if f.tt.HasText(text) {
-			t.Errorf("%q still shown in %q", text, f.tt.Texts())
-		}
-	}
-}
+func (f *fixture) notSee(t *testing.T, texts ...string) { t.Helper(); uitest.NotSee(t, f.tt, texts...) }
 
-// shows：有一处文字正好是 text。
-func (f *fixture) shows(text string) bool {
-	_, ok := f.tt.Find(text)
-	return ok
-}
+func (f *fixture) shows(text string) bool { return uitest.Shows(f.tt, text) }
+
+func (f *fixture) showsPrefix(text string) bool { return uitest.ShowsPrefix(f.tt, text) }
+
+func (f *fixture) press(t *testing.T, name string) { t.Helper(); uitest.Press(t, f.tt, name) }
 func at(hours int) int64 {
 	return time.Date(2026, 11, 22, hours, 0, 0, 0, time.Local).UnixMilli()
 }
@@ -304,7 +272,7 @@ func TestNormalizeCwd(t *testing.T) {
 }
 
 // TestPreviews 在设了 ZETA_PREVIEW_DIR 时把几个场景画成 PNG（简体中文浅色、深色，英文浅色，文件名带 -en 看译文挤不挤），给人看样子；不设时不画。
-// Context.TitleBar 照真窗口给，右上角画出系统按钮的示意（withCaptionButtons），看得出整窗的样子。
+// Context.TitleBar 照真窗口给，右上角画出系统按钮的示意（uitest.WithCaptionButtons），看得出整窗的样子。
 func TestPreviews(t *testing.T) {
 	dir := os.Getenv("ZETA_PREVIEW_DIR")
 	if dir == "" {
@@ -344,21 +312,19 @@ func TestPreviews(t *testing.T) {
 		}
 	}
 	for name, setup := range all {
-		for _, look := range previewLooks {
+		for _, look := range uitest.Looks {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			previewCoreLang = look.lang
 			f := setup(t)
-			previewCoreLang = ""
-			look.speak(t, f.tt)
-			f.tt.SetTitleBar(windowTitleBar)
-			f.tt.SetDark(look.dark)
+			look.Speak(t, f.tt)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
+			f.tt.SetDark(look.Dark)
 			f.tt.Advance(2 * time.Second) // 列表跟到底部的动画走完
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, name+"-"+look.suffix()+".png"))
+			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := png.Encode(out, withCaptionButtons(f.tt.Image(), look.dark)); err != nil {
+			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
 				t.Fatal(err)
 			}
 			_ = out.Close()
@@ -366,64 +332,12 @@ func TestPreviews(t *testing.T) {
 	}
 }
 
-// clickButton 点第 n 个（从 0 数）名叫 name 的按钮：同一页上有几个同名的按钮时用。
 func (f *fixture) clickButton(t *testing.T, name string, n int) {
 	t.Helper()
-	for _, a := range f.tt.AccessAll() {
-		if a.Role != ui.RoleButton || a.Name != name {
-			continue
-		}
-		if n == 0 {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			return
-		}
-		n--
-	}
-	t.Fatalf("no button %q", name)
+	uitest.ClickButton(t, f.tt, name, n)
 }
 
-// clickMenuItem 点开着的菜单里名叫 name 的那一项（界面上别处也有同样的字时用）。
 func (f *fixture) clickMenuItem(t *testing.T, name string) {
 	t.Helper()
-	for _, a := range f.tt.AccessAll() {
-		if a.Name == name && (a.Role == ui.RoleMenuItem || a.Role == ui.RoleMenuItemRadio || a.Role == ui.RoleMenuItemCheckBox) {
-			f.tt.ClickAt(a.Bounds.X+a.Bounds.W/2, a.Bounds.Y+a.Bounds.H/2)
-			f.tt.Frame()
-			return
-		}
-	}
-	t.Fatalf("菜单里没有 %q", name)
-}
-
-// previewLook 是预览图的一种样子：语言和深浅色。
-type previewLook struct {
-	lang string
-	dark bool
-}
-
-// previewCoreLang 是摆预览场景时假核心出字用的语言（核心按客户端的语言写好的字，比如 MCP 面板的小字），
-// 和这次要画的样子一致；不画预览时为空，即源语言。
-var previewCoreLang string
-
-// previewLooks 是每个场景画的几种样子：浅色、深色，和浅色的英文（看译文挤不挤、截不截断）。
-var previewLooks = []previewLook{{"zh-Hans", false}, {"zh-Hans", true}, {"en", false}}
-
-// suffix 是这种样子的文件名后缀：light、dark、light-en。
-func (l previewLook) suffix() string {
-	s := "light"
-	if l.dark {
-		s = "dark"
-	}
-	if l.lang != "zh-Hans" {
-		s += "-" + l.lang
-	}
-	return s
-}
-
-// speak 把取字函数和 tt 换成这种样子的语言。场景按源语言的文字点控件（摆场景前 i18n.SetLocaleFunc(nil)），画之前再换；
-// 测试结束时换回源语言。
-func (l previewLook) speak(t *testing.T, tt *ui.Tester) {
-	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
-	i18n.SetLocaleFunc(func() string { return l.lang })
-	tt.SetLocale(l.lang)
+	uitest.ClickMenuItem(t, f.tt, name)
 }

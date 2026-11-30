@@ -18,8 +18,8 @@ const (
 )
 
 var literalExceptions = []literalcheck.Exception{
-	{"internal/ui/drafts.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
-	{"internal/ui/drafts.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
+	{"internal/ui/chatpage/drafts.go", "zeta: 读草稿：%v", literalcheck.WhyLog},
+	{"internal/ui/chatpage/drafts.go", "zeta: 存草稿：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出去用的图片文件没写成：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/viewerdrag.go", "chat: 拖出图片：%v", literalcheck.WhyLog},
 	{"internal/ui/chatview/images.go", "chat: 看大图的图片没写进临时文件：%v", literalcheck.WhyLog},
@@ -32,6 +32,12 @@ var literalExceptions = []literalcheck.Exception{
 	{"internal/ui/chatview/images.go", "没有取图片的办法", literalcheck.WhyInner + "（调用方没给取这种图的函数）"},
 	{"internal/ui/chatview/images.go", "不认识的图片种类 %q", literalcheck.WhyInner + "（条目里的图片种类只有那几种）"},
 	{"internal/ui/uitest/uitest.go", "%v 内没等到%s；界面上：%q", whyTestAid},
+	{"internal/ui/uitest/core.go", "假 Claude 要 %s：%v", whyTestAid},
+	{"internal/ui/uitest/screen.go", "菜单里没有 %q", whyTestAid},
+	{"internal/ui/uitest/screen.go", "没有名叫 %q 的 %v", whyTestAid},
+	{"internal/ui/uitest/screen.go", "没有 %q；%q", whyTestAid},
+	{"internal/ui/uitest/screen.go", "右键 %q：%v", whyTestAid},
+	{"internal/ui/uitest/screen.go", "菜单 %q：%v；有 %q", whyTestAid},
 }
 
 func TestNoHanLiteralsOutsideTheCatalog(t *testing.T) {

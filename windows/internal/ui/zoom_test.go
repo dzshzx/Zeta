@@ -70,8 +70,8 @@ func TestZoomWhileTyping(t *testing.T) {
 	if f.app.zoom != 90 {
 		t.Fatalf("输入框里按缩放键以后缩放是 %d", f.app.zoom)
 	}
-	if f.app.pane.draft != "你好" {
-		t.Fatalf("输入框里成了 %q", f.app.pane.draft)
+	if in, _ := f.tt.AccessByRole(ui.RoleTextField, "消息"); in.Value != "你好" {
+		t.Fatalf("输入框里成了 %q", in.Value)
 	}
 }
 

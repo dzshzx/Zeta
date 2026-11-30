@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -21,9 +22,7 @@ import (
 type toolEditState struct {
 	cfg    *claudecfg.Page
 	loaded bool
-	models *modelSource // 配置页显示的模型来源
-	probed *modelSource // 本次打开首页已经向该工具要过清单的来源
-	fed    *modelFeed   // 上次交给配置页的模型来源
+	models chatpage.DeviceModels // 配置页用着的模型来源（chatpage 的 models.go）
 }
 
 // editing 是一台设备的页面上的状态。
@@ -223,11 +222,11 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	cur := a.hub.DefaultHarness(x.ID)
 	l.Row(widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary(), End: func() {
 		widget.MenuButton(c.Key("default-harness"), func(t ui.Element) {
-			widget.Dropdown(c, t, harnessDisplayName(cur))
+			widget.Dropdown(c, t, chatpage.HarnessDisplayName(cur))
 			t.Label(locales.DeviceDefaultHarness())
 		}, func(m *widget.Menu) {
 			for _, h := range []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy} {
-				if m.Choice(harnessDisplayName(h), h == cur) && h != cur {
+				if m.Choice(chatpage.HarnessDisplayName(h), h == cur) && h != cur {
 					if err := a.hub.SetDefaultHarness(x.ID, h); err != nil {
 						a.say(locales.CommonSaveFailed(), err.Error())
 					}
@@ -452,4 +451,13 @@ func (a *App) setCwd(id, cwd string) {
 		x.DefaultCwd = cwd
 		a.save(x)
 	}
+}
+
+// syncDeviceModels 把设备页上那台、在看的工具的模型来源交给配置页（chatpage 的 SyncDeviceModels）。
+func (a *App) syncDeviceModels(x sshlink.Host) {
+	if a.cfg == nil {
+		return
+	}
+	tool := a.editTool(x.ID)
+	a.chat.SyncDeviceModels(a.cfg, x, tool, a.edit.remote, &a.edit.toolState(tool).models)
 }

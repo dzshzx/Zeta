@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/dzshzx/Zeta/windows/internal/update"
@@ -120,7 +121,7 @@ func (a *App) accountsHint(c *ui.Context, x sshlink.Host) string {
 func (a *App) accountsHintFor(c *ui.Context, x sshlink.Host, tool string) string {
 	r := a.hub.Remote(x.ID)
 	if r == nil {
-		return offLabel(x)
+		return chatpage.OffLabel(x)
 	}
 	q := r.QuotaFor(tool)
 	if relay := q.Relay(); relay != "" {
@@ -148,14 +149,6 @@ func (a *App) settingsPage(c *ui.Context) {
 		a.chatSection(c)
 		shortcutsSection(c)
 	})
-}
-
-// offLabel 是「连接」关着的设备在设置侧栏和侧栏设备菜单里注明的字；开着时是空。
-func offLabel(x sshlink.Host) string {
-	if x.Off {
-		return locales.SettingsOff()
-	}
-	return ""
 }
 
 // headline 是额度里最要紧的那个窗口；没有数、这种登录没有订阅额度、在用中转时 ok 为 false。
@@ -307,17 +300,18 @@ func (a *App) aboutPage(c *ui.Context) {
 	})
 }
 
-// openChatDeviceSettings 从对话打开它所在设备与对应工具的设置，不用侧栏所选的设备。
-func (a *App) openChatDeviceSettings(p *chatPane, permissions bool) bool {
-	x, ok := a.hub.Host(p.src.Backend)
+// openChatDeviceSettings 从对话打开它所在设备 id 与对应工具 tool 的设置，不用侧栏所选的设备；permissions 时直接进权限，
+// 工作目录是对话的 cwd（空时用设备的默认目录）。
+func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd string) bool {
+	x, ok := a.hub.Host(id)
 	if !ok || (permissions && x.Off) {
 		return false
 	}
 	a.device = x.ID
 	a.open(pageDevice)
-	a.selectDeviceTool(x, p.tool())
+	a.selectDeviceTool(x, tool)
 	if permissions && a.cfg != nil {
-		a.cfg.OpenPermissions(cmp.Or(a.chatCwd(p), x.DefaultCwd))
+		a.cfg.OpenPermissions(cmp.Or(cwd, x.DefaultCwd))
 	}
 	return true
 }
@@ -329,13 +323,11 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	r := a.hub.Remote(x.ID)
 	a.edit.remote = r
 	if r == nil {
-		delete(a.modelLists, x.ID)
-		delete(a.modelLists, modelListKey(x.ID, sessionproto.HarnessAgy))
+		a.chat.ForgetModels(x.ID)
 		a.cfg = nil
 		return
 	}
 	makeCfg := func(tool string) *claudecfg.Page {
-		listKey := modelListKey(x.ID, tool)
 		return claudecfg.New(claudecfg.Options{
 			Core:    r.CoreFor(tool),
 			Harness: tool,
@@ -344,9 +336,7 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			Run:     a.run,
 			Post:    a.post,
 			OnDefaultModel: func(model string) {
-				if s := a.modelLists[listKey]; s.current(r) {
-					s.catalog.Model = model
-				}
+				a.chat.SetDefaultModel(x.ID, tool, r, model)
 			},
 		})
 	}

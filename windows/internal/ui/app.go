@@ -6,12 +6,11 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/hub"
-	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/about"
 	uiacct "github.com/dzshzx/Zeta/windows/internal/ui/accounts"
-	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/ui/diag"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -25,7 +24,8 @@ const (
 	pageDevices  = "devices" // 添加远程设备
 	pageDevice   = "device"  // App.device 那一台
 	pageAbout    = "about"
-	pageDiag     = "diag" // 诊断：Zeta 的运行日志、环境，各台设备上 Claude Code 的日志
+	pageDiag     = "diag"  // 诊断：Zeta 的运行日志、环境，各台设备上 Claude Code 的日志
+	pageTasks    = "tasks" // 后台任务面板（chatpage 的 alltasks.go）
 )
 
 // App 是窗口的状态：中枢，和界面自己的（在看哪一页、对话框、输入框里的字）。
@@ -39,10 +39,9 @@ type App struct {
 	device string // pageDevice 时看的那台
 	shown  string // 上一帧画的那一页（离开设备页时把改过的设置交给开着的对话）
 
-	cfg        *claudecfg.Page         // 设备页上那台的 Claude Code 配置
-	modelLists map[string]*modelSource // 各台设备的模型来源（models.go）
-	acct       *uiacct.Page            // 账号与额度页
-	diag       *diag.Page              // 诊断页，打开时建
+	cfg  *claudecfg.Page // 设备页上那台的 Claude Code 配置
+	acct *uiacct.Page    // 账号与额度页
+	diag *diag.Page      // 诊断页，打开时建
 	// DiagEnv 是诊断包里这台电脑的几行环境（Windows 版本），由入口给；Zeta 的版本和设备清单诊断页自己取。
 	DiagEnv func() []diag.Line
 	// DiagDir 是这台电脑上 Zeta 自己的诊断目录（设置目录的 diag：运行日志、崩溃记录、安装记录），由入口给；空是没有。
@@ -57,29 +56,19 @@ type App struct {
 	notice   *notice // 弹出的结果
 	add      adding
 	edit     editing
-	pane     *chatPane    // 聊天窗格，跟着中枢的对话
-	drafts   *draftBook   // 各对话没发的输入（drafts.go）
-	query    string       // 侧栏搜索框里的字（每帧交给中枢，见 searchField）
-	ops      sessionOps   // 侧栏的会话操作（sessionops.go）
-	order    sortState    // 侧栏的排序菜单和拖动（sidebarsort.go）
-	sideList ui.ListState // 侧栏的会话列表（sidebar.go 的 sideRows）
-	rows     []sideRow    // sideRows 每帧重用的切片
-	layout   layout       // 侧栏的宽度、收起（layout.go）
-	zoom     int          // 界面缩放的百分数（zoom.go）
+	chat     *chatpage.Page // 聊天页：聊天窗格、后台任务面板、草稿、看大图（chatpage）
+	query    string         // 侧栏搜索框里的字（每帧交给中枢，见 searchField）
+	ops      sessionOps     // 侧栏的会话操作（sessionops.go）
+	order    sortState      // 侧栏的排序菜单和拖动（sidebarsort.go）
+	sideList ui.ListState   // 侧栏的会话列表（sidebar.go 的 sideRows）
+	rows     []sideRow      // sideRows 每帧重用的切片
+	layout   layout         // 侧栏的宽度、收起（layout.go）
+	zoom     int            // 界面缩放的百分数（zoom.go）
 
-	path    pathAttach // 「输入路径」的对话框
-	prompts promptsUI  // 常用指令的对话框
-	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，attachments.go）；New 给真的，测试里换掉。
-	sys system
-	// images 是聊天里、看大图里的图碰本机的几样（imagefiles.go），交给各个聊天列表；碰系统也经 sys。
-	images *imageFiles
-
-	// viewer 是开着的看大图（盖住整个窗口），没开时为 nil；buttonsOverDark 是上次交代给窗口的系统按钮深浅。
-	viewer          *chatview.Viewer
+	// sys 是碰这台电脑的系统的几样（选文件、保存对话框、默认应用、资源管理器，chatpage 的 System）；New 给真的，测试里换掉。
+	sys chatpage.System
+	// buttonsOverDark 是上次交代给窗口的系统按钮深浅（看大图时按深色底画）。
 	buttonsOverDark bool
-
-	// waitingNotes 是正显示着「等你回应」的系统通知的编号（notify.go）：那个请求处理掉了就撤掉。
-	waitingNotes map[string]bool
 
 	// Window 是真窗口（在不在前台、通知、系统按钮）。New 给的是窗口起来之前的（总在前台、什么也不做），
 	// 窗口起来后由入口换成真的。
@@ -100,19 +89,17 @@ type memoryLanguage struct{ tag string }
 func (l *memoryLanguage) Chosen() string    { return l.tag }
 func (l *memoryLanguage) Choose(tag string) { l.tag = tag }
 
-// Window 是 App 碰真窗口的几样。
+// Window 是 App 碰真窗口的几样：聊天页要的（在不在前台、发通知、撤通知，见 chatpage.Window），和系统按钮。
 type Window interface {
-	// Foreground 报告窗口在不在前台。
-	Foreground() bool
-	// Notify 发一条系统通知（notify.go：回答完了、等你回应而窗口不在前台时）。
-	Notify(n Note)
-	// Withdraw 撤掉编号 id 的系统通知（等的请求处理掉了）；已经没了的什么也不做。
-	Withdraw(id string)
+	chatpage.Window
 	// ButtonsOverDark 让系统的最小化、最大化、关闭按钮按深色底画（on，看大图时），或回到跟着主题。
 	ButtonsOverDark(on bool)
 }
 
 // noWindow 是窗口起来之前的：总在前台，不发通知，系统按钮不管。
+// Note 是一条系统通知（chatpage.Note）。
+type Note = chatpage.Note
+
 type noWindow struct{}
 
 func (noWindow) Foreground() bool     { return true }
@@ -128,14 +115,15 @@ type notice struct {
 
 // New 建窗口的状态。run 把要等设备的事放到后台，post 把结果交回主线程（窗口的 Update）。
 func New(h *hub.Hub, run, post func(func())) *App {
-	return newApp(h, run, post, osSystem{}, systemTempImages())
+	return newApp(h, run, post, chatpage.OSSystem{}, chatpage.SystemTempImages())
 }
 
 // newApp 同 New，碰系统经 sys，图片的临时文件写在 tempImages（测试给假的和测试的临时目录）。
-func newApp(h *hub.Hub, run, post func(func()), sys system, tempImages string) *App {
+func newApp(h *hub.Hub, run, post func(func()), sys chatpage.System, tempImages string) *App {
 	a := &App{hub: h, run: run, post: post, now: time.Now, sys: sys, Window: noWindow{}, Language: &memoryLanguage{},
-		About: defaultAbout(h), images: newImageFiles(tempImages, sys)}
-	h.OnAlert(a.alert)
+		About: defaultAbout(h)}
+	a.chat = chatpage.New(h, run, post, func() time.Time { return a.now() }, chatShell{a}, sys, tempImages)
+	h.OnAlert(a.chat.Alert)
 	a.loadLayout()
 	return a
 }
@@ -153,12 +141,15 @@ func (a *App) View(c *ui.Context) {
 	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
 	widget.SetTranslucent(a.hub.Settings().Translucent())
 	a.applyZoom(c)
-	a.syncChat()
-	a.saveDraftsWhenDue(c)
+	a.chat.Sync()
+	a.chat.SaveDraftsWhenDue(c)
 	if a.shown == pageDevice && a.page != pageDevice {
 		a.hub.ApplyOptions(a.device) // 设备页上改过的自动压缩、自动标题
 	}
-	a.leftAllTasks()
+	// 上一帧还在后台任务面板、这一帧离开了：面板里点开的任务页一起关掉（chatpage 的 LeftTasks）
+	if a.shown == pageTasks && a.page != pageTasks {
+		a.chat.LeftTasks()
+	}
 	a.shown = a.page
 	k := widget.Of(c)
 	a.shortcuts(c)
@@ -180,9 +171,9 @@ func (a *App) View(c *ui.Context) {
 			case a.page == pageDiag:
 				a.diagPage(c)
 			case a.page == pageTasks:
-				a.tasksPanel(c) // 后台任务面板（alltasks.go）
-			case a.pane != nil:
-				a.chatPage(c)
+				a.chat.TasksPanel(c) // 后台任务面板（chatpage 的 alltasks.go）
+			case chatOpen(a.chat):
+				a.chat.View(c)
 			default:
 				a.home(c)
 				widget.DragStrip(c)
@@ -195,17 +186,12 @@ func (a *App) View(c *ui.Context) {
 	a.viewImages(c)
 }
 
-// openImages 打开看大图：从 list 的第 index 张看起，图从发出它的列表 from 里取，保存、打开经它的 Files（a.images）。
-func (a *App) openImages(from *chatview.Chat, list []items.Image, index int) {
-	a.viewer = chatview.NewViewer(from, list, index)
-}
+// SaveDrafts 马上把正显示的对话的草稿存盘，等写完才返回（关窗口时，见 chatpage 的 SaveDrafts）。
+func (a *App) SaveDrafts() { a.chat.SaveDrafts() }
 
-// viewImages 画开着的看大图，关上了丢掉。看大图是黑底：开着时系统按钮画浅色字形，关上后回到跟着主题（只在变了时交代）。
+// viewImages 画开着的看大图（chatpage），关上了丢掉。看大图是黑底：开着时系统按钮画浅色字形，关上后回到跟着主题（只在变了时交代）。
 func (a *App) viewImages(c *ui.Context) {
-	if a.viewer != nil && !a.viewer.View(c) {
-		a.viewer = nil
-	}
-	if on := a.viewer != nil; on != a.buttonsOverDark {
+	if on := a.chat.ViewImages(c); on != a.buttonsOverDark {
 		a.buttonsOverDark = on
 		a.Window.ButtonsOverDark(on)
 	}

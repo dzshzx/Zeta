@@ -10,6 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/i18n"
@@ -410,7 +411,7 @@ func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occup
 	case list[0].External:
 		place := locales.SessionEndElsewhere()
 		if o != nil {
-			place = cmp.Or(occupantPlace(o.App, o.Device, o.Local), place)
+			place = cmp.Or(chatpage.OccupantPlace(o.App, o.Device, o.Local), place)
 		}
 		what = cjkSpaced(locales.SessionEndExternal(place))
 	case busy:
@@ -423,18 +424,18 @@ func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occup
 
 // occupantOf 是占着会话 s 的进程的样子：只有 s 就是开着的对话、核心查到了占着它的进程时才知道，别的为 nil。
 func (a *App) occupantOf(s hostlink.Session) *sessionproto.Occupancy {
-	if p := a.pane; p != nil && p.state.Blocked && p.state.Session == s.ID {
-		return p.state.Occupant
+	if state, _ := a.chat.State(); state != nil && state.Blocked && state.Session == s.ID {
+		return state.Occupant
 	}
 	return nil
 }
 
-// cjkSpaced 在 s 里汉字和英文字母、数字相接处补一个空格（见 spaced）：拼进整句的地点（「work-pc 的终端里」）两边用。
-func cjkSpaced(s string) string { return spaced(strings.Split(s, "")...) }
+// cjkSpaced 在 s 里汉字和英文字母、数字相接处补一个空格（见 chatpage.Spaced）：拼进整句的地点（「work-pc 的终端里」）两边用。
+func cjkSpaced(s string) string { return chatpage.Spaced(strings.Split(s, "")...) }
 
 // deleteName 是删除确认框里这个对话的名字：标题或首句，最多 60 字。
 func deleteName(s hostlink.Session) string {
-	name := []rune(rowTitle(s))
+	name := []rune(chatpage.RowTitle(s))
 	return string(name[:min(60, len(name))])
 }
 
@@ -450,7 +451,7 @@ func (a *App) togglePin(s hostlink.Session) {
 // rename 弹出给 s 改名的对话框（右键菜单、Ctrl+Alt+R）：先填着现在的标题，没有标题时是第一句话的前 40 字。
 func (a *App) rename(s hostlink.Session) {
 	r := &a.ops.renaming
-	r.target, r.draft, r.open = s, rowTitle(s), true
+	r.target, r.draft, r.open = s, chatpage.RowTitle(s), true
 	if s.Title == "" {
 		first := []rune(hub.SessionLabel(s, i18n.Locale()))
 		r.draft = string(first[:min(40, len(first))])
