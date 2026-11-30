@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -108,7 +108,7 @@ func SettingsCommands() []Command {
 // SettingsCommandsFor 按当前对话引擎返回 /config 和 /permissions 的说明。
 func SettingsCommandsFor(harness string) []Command {
 	cfgDesc := locales.ChatSlashConfig()
-	if hostlink.NormalizeHarness(harness) == hostlink.HarnessAgy {
+	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
 		cfgDesc = locales.ChatSlashConfigAgy()
 	}
 	return []Command{

@@ -20,6 +20,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -408,8 +409,10 @@ func (h *Hub) unwatch(id string) {
 func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	defer h.changed()
 	dropped := map[string]bool{}
-	for _, s := range u.Upsert {
-		dropped[s.ID] = true
+	upsert := slices.Clone(u.Upsert)
+	for i := range upsert {
+		upsert[i].Harness = sessionproto.NormalizeHarness(upsert[i].Harness)
+		dropped[upsert[i].ID] = true
 	}
 	for _, sid := range u.Remove {
 		dropped[sid] = true
@@ -417,7 +420,7 @@ func (h *Hub) received(id string, u hostlink.SessionsUpdate) {
 	kept := slices.DeleteFunc(slices.Clone(h.sessions), func(s hostlink.Session) bool {
 		return s.Backend == id && (u.Full || dropped[s.ID])
 	})
-	h.sessions = append(slices.Clone(u.Upsert), kept...)
+	h.sessions = append(upsert, kept...)
 }
 
 // Sessions 是列着的各台的会话，不按什么排（侧栏的先后见 Groups、Ordered）。只读。
@@ -514,6 +517,7 @@ func (h *Hub) withCurrent(current hostlink.Session, now time.Time) []hostlink.Se
 		return h.sessions
 	}
 	ms := now.UnixMilli()
+	current.Harness = sessionproto.NormalizeHarness(current.Harness)
 	current.Updated = cmp.Or(current.Updated, ms)
 	current.Created = cmp.Or(current.Created, ms)
 	current.Replied = cmp.Or(current.Replied, ms)
@@ -572,8 +576,8 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	if first {
 		logSave(h.settings.SetBackend(x.ID))
 	}
-	if f.DefaultHarness() == hostlink.HarnessAgy {
-		logSave(h.SetDefaultHarness(x.ID, hostlink.HarnessAgy))
+	if f.DefaultHarness() == sessionproto.HarnessAgy {
+		logSave(h.SetDefaultHarness(x.ID, sessionproto.HarnessAgy))
 	}
 	h.Refresh()
 	return x, nil

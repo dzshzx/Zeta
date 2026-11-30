@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -83,7 +84,7 @@ func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 	if len(calls) == 0 || calls[0].Method != "conv.open" || calls[0].Str("cwd") != "/workspace" {
 		t.Fatalf("local NewChat calls: %+v", calls)
 	}
-	if opts := h.options(settings.Local, hostlink.HarnessClaude); opts.Desk {
+	if opts := h.options(settings.Local, sessionproto.HarnessClaude); opts.Desk {
 		t.Fatal("local backend should have Desk=false")
 	}
 
@@ -95,7 +96,7 @@ func TestHubLocalLifecycleSharedFoldersAndTimezone(t *testing.T) {
 	if ids := []string{h.Hosts()[0].ID, h.Hosts()[1].ID}; !reflect.DeepEqual(ids, []string{settings.Local, remote.ID}) {
 		t.Fatalf("Hosts order = %v", ids)
 	}
-	if opts := h.options(remote.ID, hostlink.HarnessClaude); !opts.Desk {
+	if opts := h.options(remote.ID, sessionproto.HarnessClaude); !opts.Desk {
 		t.Fatal("remote backend should have Desk=true")
 	}
 	// settings.Hosts() 不应把 local 写进远程主机清单

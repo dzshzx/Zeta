@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -140,7 +141,7 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 
 	x, _ := h.Host(spec.Backend)
 	listed := h.listed(spec.Backend, spec.SessionID)
-	harness := hostlink.NormalizeHarness(cmp.Or(spec.Harness, listed.Harness, h.DefaultHarness(spec.Backend)))
+	harness := sessionproto.NormalizeHarness(cmp.Or(spec.Harness, listed.Harness, h.DefaultHarness(spec.Backend)))
 	cwd := cmp.Or(spec.Cwd, listed.Cwd, x.DefaultCwd, x.Home)
 	file := cmp.Or(spec.File, listed.File)
 	title := cmp.Or(spec.Title, listed.Title)
@@ -191,7 +192,7 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 				File:    file,
 				Cwd:     cmp.Or(st.Cwd, cwd),
 				Title:   cmp.Or(st.Title, title),
-				Harness: cmp.Or(st.Harness, harness),
+				Harness: sessionproto.NormalizeHarness(cmp.Or(st.Harness, harness)),
 			}
 			h.bg[convID] = &BackgroundSession{
 				ConvID:     convID,

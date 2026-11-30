@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -134,5 +136,44 @@ func TestAgyQuotaQueriesCoreDirectlyWhenIdle(t *testing.T) {
 	}
 	if snap, ok := r.AgyQuota.Snapshot(); !ok || len(snap.Windows) != 1 {
 		t.Fatalf("snapshot: %+v %v", snap, ok)
+	}
+}
+
+// 旧核心未传 harness、或收到不规范值时，Hub 写入与投影入口均归一化为 claude/agy。
+func TestSessionHarnessNormalizedOnEntry(t *testing.T) {
+	d := hubtest.NewDevices()
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.received(x.ID, hostlink.SessionsUpdate{
+		Full: true,
+		Upsert: []hostlink.Session{
+			{ID: "s-empty", Backend: x.ID, File: "/f1", Updated: 3},
+			{ID: "s-agy", Backend: x.ID, File: "/f2", Harness: " AGY ", Updated: 2},
+			{ID: "s-odd", Backend: x.ID, File: "/f3", Harness: "unknown", Updated: 1},
+		},
+	})
+	got := map[string]string{}
+	for _, s := range h.Sessions() {
+		got[s.ID] = s.Harness
+	}
+	if got["s-empty"] != sessionproto.HarnessClaude || got["s-agy"] != sessionproto.HarnessAgy || got["s-odd"] != sessionproto.HarnessClaude {
+		t.Fatalf("received sessions harness = %v", got)
+	}
+
+	cur := MergeCurrentSession(&Chat{Backend: x.ID, Session: hostlink.Session{ID: "s-new", Backend: x.ID, Harness: " AGY "}}, nil)
+	if cur.Harness != sessionproto.HarnessAgy {
+		t.Fatalf("MergeCurrentSession = %q, want agy", cur.Harness)
+	}
+	row := h.SessionRow(hostlink.Session{ID: "s-raw", Backend: x.ID}, hostlink.Session{}, Local{}, "zh-Hans", "")
+	if row.Harness != sessionproto.HarnessClaude || row.Session.Harness != sessionproto.HarnessClaude {
+		t.Fatalf("SessionRow harness = %q / %q", row.Harness, row.Session.Harness)
+	}
+	ordered := h.Ordered(time.Now(), hostlink.Session{ID: "s-unlisted", Backend: x.ID})
+	idx := slices.IndexFunc(ordered, func(s hostlink.Session) bool { return s.ID == "s-unlisted" })
+	if idx < 0 || ordered[idx].Harness != sessionproto.HarnessClaude {
+		t.Fatalf("withCurrent harness = %+v", ordered)
 	}
 }

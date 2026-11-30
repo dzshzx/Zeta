@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -29,9 +30,9 @@ type Found struct {
 // DefaultHarness 返回根据探测结果推荐的默认 CLI 工具：仅安装了 agy 时为 "agy"，其余默认为 "claude"。
 func (f Found) DefaultHarness() string {
 	if f.Claude == "" && f.Agy != "" {
-		return hostlink.HarnessAgy
+		return sessionproto.HarnessAgy
 	}
-	return hostlink.HarnessClaude
+	return sessionproto.HarnessClaude
 }
 
 // Summary 是给人看的一行：已检测到的 CLI 版本和系统。

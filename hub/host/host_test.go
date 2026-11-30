@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -263,6 +264,21 @@ func TestOpenSSHProblem(t *testing.T) {
 	for i, c := range cases {
 		if got := openSSHProblem(c.stderr); got != c.en {
 			t.Errorf("第 %d 项英文：%q，要 %q", i, got, c.en)
+		}
+	}
+}
+
+// 兼容旧版核心不返回 harness 字段，或返回大小写/空白不规范的值：host 解析入口统一归一。
+func TestParseNormalizedSessions(t *testing.T) {
+	line := []byte(`{"full":true,"upsert":[{"id":"a","file":"/f"},{"id":"b","file":"/g","harness":" AGY "},{"id":"c","file":"/h","harness":"other"}]}`)
+	u, err := parseNormalizedSessions(line, "r-1")
+	if err != nil || len(u.Upsert) != 3 {
+		t.Fatalf("%+v %v", u, err)
+	}
+	want := []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy, sessionproto.HarnessClaude}
+	for i, w := range want {
+		if u.Upsert[i].Harness != w {
+			t.Errorf("Upsert[%d].Harness = %q, want %q", i, u.Upsert[i].Harness, w)
 		}
 	}
 }
