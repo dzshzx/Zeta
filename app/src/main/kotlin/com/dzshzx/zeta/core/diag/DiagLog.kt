@@ -7,6 +7,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -207,6 +208,11 @@ object DiagLog {
         changes.update { it + 1 }
         runCatching { echo(level, "[${topic.code}] ${entry.message}") }
         if (ready) io.execute { append(entry) }
+    }
+
+    /** 等已经记下的各条都写进文件，最多等 [timeoutMs]（应用进程马上要结束时用）。 */
+    fun flush(timeoutMs: Long) {
+        runCatching { io.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 
     /** 内存里的全部记录，旧的在前。 */

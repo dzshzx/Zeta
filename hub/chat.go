@@ -145,8 +145,8 @@ func (h *Hub) NewChatIn(cwd string) {
 		chat.Spec{Cwd: cwd, Harness: harness, Options: h.options(x.ID, harness)}, true)
 }
 
-// ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），比如 Android 的
-// zeta-hub 子进程重启后接回重启前开着的新对话；核心里已经没有它时照新对话打开。cwd、harness 是它的工作目录与引擎，空时用设备的默认。
+// ReopenChat 在聊天窗格里接回设备 backend 上核心里还没有会话号的对话 key（conv.state 的 key），比如切回一个
+// 发出第一条就切走、还不知道会话号的对话；核心里已经没有它时照新对话打开。cwd、harness 是它的工作目录与引擎，空时用设备的默认。
 func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 	x, ok := h.Host(backend)
 	if !ok {
@@ -162,7 +162,7 @@ func (h *Hub) ReopenChat(backend, key, cwd, harness string) {
 		chat.Spec{Key: key, Cwd: cwd, Harness: harness, Options: h.options(backend, harness)}, false)
 }
 
-// adoptBackground：后台已经开着要打开的那个对话 bg（比如 zeta-hub 重启后按核心推来的忙闲先接回了、为回送应答按 key 接回了）
+// adoptBackground：后台已经开着要打开的那个对话 bg（比如按核心推来的忙闲先在后台打开了、为回送应答按 key 接回了）
 // 时把它换到聊天窗格，不在核心里另开一份（另开时两份各推一次答完，后台那份一直拿着进程）。bg 为 nil 时什么也不做、返回 false。
 func (h *Hub) adoptBackground(s hostlink.Session, bg *BackgroundSession) bool {
 	if bg == nil || bg.Conv == nil {

@@ -24,17 +24,13 @@ import com.dzshzx.zeta.core.ssh.TestSshServer
 import java.io.File
 import java.nio.file.Files
 import java.security.MessageDigest
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -53,7 +49,6 @@ import org.robolectric.annotation.Config
  * - 模型清单（`claudecfg.models`）、新对话默认值（`config.defaults.*`、`claudecfg.setlocal`、
  *   `device.setharness`）读写与 `remoteClaude` 键口径对齐
  * - Claude Code 工具权限（`config.permissions.*`）经 `zeta-hub` `core` RPC 读写
- * - `zeta-hub` 被 `kill -9` 重启后，账号、额度、默认值与本地 Claude 设置自动恢复
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -95,14 +90,13 @@ class HubAccountsBridgeTest {
     private fun probeHostKey(target: String): String =
         probeHubHostKey(key, assetsDir, tempDir, target, clients::add)
 
-    private fun startRealHubClient(dir: File, autoRestart: Boolean = true): ZetaHubClient =
+    private fun startRealHubClient(dir: File): ZetaHubClient =
         realHubClient(
                 key,
                 assetsDir,
                 dir,
                 "Pixel-Accounts",
                 realHelperAssets(withClaudeSwitch = true),
-                autoRestart,
             )
             .also(clients::add)
 
@@ -204,7 +198,7 @@ class HubAccountsBridgeTest {
         hub.settings.backend = host.id
         hub.selectBackend(host.id)
 
-        val client = startRealHubClient(hubDir, autoRestart = true)
+        val client = startRealHubClient(hubDir)
         val acctBridge = HubAccountsBridge(hub) { client }.also(accountsBridges::add)
         val cfgBridge = HubConfigBridge(hub) { client }.also(configBridges::add)
         hub.attachAccountsBridge(acctBridge)
@@ -327,38 +321,5 @@ class HubAccountsBridgeTest {
         assertTrue(rule in updatedPerms.rules)
         val rereadPerms = configClient.permissions(query)
         assertTrue(rule in rereadPerms.rules)
-
-        // 8. kill -9 强杀真实 zeta-hub 子进程：自动重启后账号、额度、默认值与本地设置自动恢复
-        val pidBefore = checkNotNull(client.currentPid())
-        val recoveredLatch = CountDownLatch(1)
-        client.addObserver(
-            object : ZetaHubClient.ChildObserver {
-                override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                    recoveredLatch.countDown()
-                }
-            },
-        )
-        // 先篡改本地镜像，确认恢复后由新 zeta-hub 进程重新拉回真实值
-        hub.settings.withoutHubSync {
-            hub.settings.claude(host.id).autoCompact = true
-            hub.settings.claude(host.id).autoTitle = true
-        }
-        quota.forget()
-        assertNull(quota.snapshot)
-
-        assertEquals(0, ProcessBuilder("kill", "-9", pidBefore.toString()).start().waitFor())
-        assertTrue("kill -9 后应自动恢复", recoveredLatch.await(30, TimeUnit.SECONDS))
-        val pidAfter = checkNotNull(client.currentPid())
-        assertNotEquals(pidBefore, pidAfter)
-
-        awaitMain(30_000) {
-            service.state?.current?.email == "alpha@example.com" &&
-                quota.snapshot?.windows?.firstOrNull()?.percent == 42 &&
-                !hub.settings.claude(host.id).autoCompact &&
-                !hub.settings.claude(host.id).autoTitle &&
-                hub.claudeDefaults(host.id, Harnesses.CLAUDE)?.permissionMode == "acceptEdits"
-        }
-        // 重启后继续经 core RPC 读写 Claude 配置也应正常
-        assertTrue(rule in configClient.permissions(query).rules)
     }
 }

@@ -77,17 +77,20 @@ class HubExitsTest {
             val file = File(dir, "diag/hub-exits.json")
             val log = HubExitLog(file)
             repeat(HubExitLog.KEEP + 5) { log.record(exit(137, at = 1_000L + it)) }
-            assertEquals(1, log.restarted())
+            assertEquals(1, log.failed(exit(1, at = 1_100L)))
             // 另起一份读同一个文件：相当于 Zeta 进程重启
             val reopened = HubExitLog(file)
             val state = reopened.snapshot()
-            assertEquals(HubExitLog.KEEP + 5, state.exits)
-            assertEquals(1, state.restarts)
+            assertEquals(HubExitLog.KEEP + 6, state.exits)
+            assertEquals(1, state.failures)
             assertEquals(1_000L, state.since)
             assertEquals(HubExitLog.KEEP, state.recent.size)
-            assertEquals(1_005L, state.recent.first().at)
-            assertEquals(HubExitLog.KEEP + 6, reopened.record(exit(2, at = 9_999L)))
-            assertEquals(2, reopened.restarted())
+            assertEquals(1_006L, state.recent.first().at)
+            assertEquals(HubExitLog.KEEP + 7, reopened.record(exit(2, at = 9_999L)))
+            assertEquals(2, reopened.failed(exit(1, at = 10_000L)))
+            // 稳定运行过一次：连续启动失败次数归零，也存进文件
+            reopened.stable()
+            assertEquals(0, HubExitLog(file).snapshot().failures)
             assertFalse(File(dir, "diag/hub-exits.json.tmp").exists())
         } finally {
             removeTestDir(dir)
@@ -115,7 +118,7 @@ class HubExitsTest {
         val state =
             HubExitState(
                 exits = 2,
-                restarts = 1,
+                failures = 1,
                 since = 0L,
                 recent =
                     listOf(
@@ -125,7 +128,7 @@ class HubExitsTest {
             )
         val text = HubExits.exportText(state, ZoneOffset.UTC)
         assertTrue(text, text.contains("累计退出：2 次"))
-        assertTrue(text, text.contains("累计自动重启：1 次"))
+        assertTrue(text, text.contains("连续启动失败：1 次"))
         val panic = text.indexOf("== 1970-01-01 00:01:00 · Go 崩溃（退出码 2）")
         val killed = text.indexOf("== 1970-01-01 00:00:00 · 被信号 9（SIGKILL）结束")
         assertTrue(text, panic in 0 until killed)

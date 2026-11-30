@@ -151,7 +151,7 @@ func (c *Conversation) open(ctx context.Context) error {
 	if c.state.Harness != "" {
 		spec.Harness = c.state.Harness
 	}
-	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建、子进程重启后），不另开一个：它可能正在回答第一条消息
+	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建后），不另开一个：它可能正在回答第一条消息
 	key := ""
 	if spec.Session == "" {
 		key = cmp.Or(c.state.Key, spec.Key)

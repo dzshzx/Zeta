@@ -29,7 +29,6 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
@@ -203,8 +202,6 @@ class HubConversationBridge(
 
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
-    private val generation = AtomicLong(0L)
-
     private val patchOrder = HubPatchOrder()
 
     /** 请了中枢整份重发聊天页（[requestResync]），还没收到整份。 */
@@ -231,25 +228,12 @@ class HubConversationBridge(
             sendMcpReply = ::sendMcpReply,
         )
 
-    internal val childObserver =
+    private val childObserver =
         object : ZetaHubClient.ChildObserver {
             override fun onStarted(pid: Long) {
                 if (!closed.get() && !initialSynced.get()) {
                     runCatching { rpcExecutor.execute { ensureReadyClient() } }
                 }
-            }
-
-            override fun onRecovered(pid: Long, restartCount: Int, snapshot: JsonObject) {
-                if (closed.get()) return
-                val gen = generation.incrementAndGet()
-                val seq = snapshot.long("seq") ?: 0L
-                initialSynced.set(true)
-                // 新进程里没有旧进程交出的对话编号：全部作废，之后按会话号或 key 重新对上
-                forgetConvIds()
-                // 快照格式不对时这一份不用、请中枢整份重发，后面接回对话的步骤照做
-                decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }
-                    ?.let { postPatch(gen, seq, it) }
-                runCatching { rpcExecutor.execute { recoverActiveConversations() } }
             }
         }
 
@@ -420,7 +404,7 @@ class HubConversationBridge(
     override fun leaveBackground(conversation: Conversation) {
         submitRpc { client ->
             if (isForeground(conversation)) return@submitRpc
-            // 子进程重启后还没重新对上编号时也要关掉中枢接回的那份：中枢按会话号或 key 找
+            // 还没对上编号时也要关掉中枢那份：中枢按会话号或 key 找
             val ref = refOf(conversation)
             unregisterConv(conversation)
             client.call("bg.leave", HubConvParams.refParams(ref))
@@ -453,7 +437,7 @@ class HubConversationBridge(
             if (isForeground(conversation)) {
                 client.call("answer", HubConvParams.answerParams(requestId, reply))
             } else {
-                // 编号可能是子进程重启前的：中枢找不到时按会话号接回这个对话再答
+                // 还没对上编号时中枢按会话号找，没开着就在后台打开这个对话再答
                 client.call(
                     "bg.reply_prompt",
                     HubConvParams.bgReplyParams(refOf(conversation), requestId, reply),
@@ -680,14 +664,13 @@ class HubConversationBridge(
 
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        val gen = generation.get()
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return
         if (!patch.hasChat) return
         val chat = patch.chat
         if (chat != null && pendingOpenLatch != null && isOpenSettled(delta.seq, chat)) {
             settleOpen(chat.convId)
         }
-        postPatch(gen, delta.seq, patch)
+        postPatch(delta.seq, patch)
     }
 
     private fun isOpenSettled(seq: Long, chat: HubChatState): Boolean {
@@ -697,12 +680,12 @@ class HubConversationBridge(
         return chat.convId.isNotEmpty() && chat.convId != openWaitOldConvId
     }
 
-    private fun postPatch(gen: Long, seq: Long, patch: HubChatPatch) {
-        main.post { applyOnMain(gen, seq, patch) }
+    private fun postPatch(seq: Long, patch: HubChatPatch) {
+        main.post { applyOnMain(seq, patch) }
     }
 
-    private fun applyOnMain(gen: Long, seq: Long, patch: HubChatPatch) {
-        if (closed.get() || !patchOrder.accept(gen, seq, patch.full)) return
+    private fun applyOnMain(seq: Long, patch: HubChatPatch) {
+        if (closed.get() || !patchOrder.accept(seq, patch.full)) return
         val chat = patch.chat ?: return
         val target = resolveCurrentTarget(chat) ?: return
         val owner = chat.convId.takeIf { it.isNotEmpty() }?.let { convById[it] }
@@ -844,55 +827,10 @@ class HubConversationBridge(
         return false
     }
 
-    // ---- 恢复与辅助 ----
+    // ---- 辅助 ----
 
     /**
-     * 子进程重启后接回界面正看着的对话：有会话号的按会话号打开；还没有会话号但核心里有它（`conv.state` 的 key）的按 key 接回，
-     * 核心里已经没有时中枢照新对话打开；两样都没有的（还没打开过的空白新对话）等发消息时再打开。在后台的对话由中枢按核心推来的忙闲接回，
-     * 编号对上靠之后事件里的会话号，操作它们时带会话号（[refOf]）。
-     */
-    private fun recoverActiveConversations() {
-        val client = binding.running ?: return
-        val target = activeChatTarget ?: hub.current
-        if (!target.sessionId.isNullOrEmpty() || target.view.state.key.isNotEmpty()) {
-            runCatching { openCurrent(client, target) }
-                .onFailure { err ->
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "zeta-hub 重启后接回当前对话失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                }
-        }
-        runCatching {
-            val bgArr = client.call("bg.list") as? JsonArray
-            val list = HubChatDecoder.decodeBackgroundList(bgArr)
-            main.post { syncRecoveredBackgrounds(list) }
-        }
-    }
-
-    private fun syncRecoveredBackgrounds(list: List<HubBackgroundInfo>) {
-        for (info in list) {
-            val existing =
-                convById[info.convId]
-                    ?: info.sessionId?.let(hub::findConversation)
-                    ?: Conversation(
-                            hub = hub,
-                            cwd = info.cwd.ifEmpty { hub.defaultCwd(info.backend) },
-                            sessionId = info.sessionId,
-                            title = info.title,
-                            historyFile = null,
-                            backend = info.backend,
-                            harness = info.harness,
-                        )
-                        .also(hub::park)
-            registerConvId(info.convId, existing)
-            existing.applyHubBackgroundInfo(info)
-        }
-    }
-
-    /**
-     * 回送手机工具的应答。调用途中子进程重启过时 [event] 的编号已作废：带上会话号和 key，中枢找到接回的那一份回送 （核心只推一次这次调用，不重发，Claude Code
-     * 一直在等这个应答）。
+     * 回送手机工具的应答。带上会话号和 key：[event] 的编号在中枢里对不上时，中枢按它们找到那个对话回送（核心只推一次这次调用，不重发， Claude Code 一直在等这个应答）。
      */
     private fun sendMcpReply(event: HubEvent, requestId: String, response: JsonElement) {
         val client = binding.running ?: return
@@ -953,7 +891,7 @@ class HubConversationBridge(
         val chat = decodeOrResync { HubChatDecoder.decodeSnapshot(snap) }?.chat ?: return
         if (!chat.opening && chat.convId.isNotEmpty()) {
             settleOpen(chat.convId)
-            postPatch(generation.get(), snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
+            postPatch(snap.long("seq") ?: 0L, HubChatPatch(true, true, chat))
         }
     }
 
@@ -1067,7 +1005,7 @@ class HubConversationBridge(
 
     private fun registerConvId(convId: String, conversation: Conversation) {
         synchronized(mapLock) {
-            // 同一个对话换了编号（子进程重启后重新打开）时旧编号不再指它
+            // 同一个对话换了编号（离开后重新打开）时旧编号不再指它
             idByConv
                 .put(conversation, convId)
                 ?.takeIf { it != convId }
@@ -1075,18 +1013,6 @@ class HubConversationBridge(
                     convById.remove(it, conversation)
                 }
             convById[convId] = conversation
-        }
-    }
-
-    /** 子进程重启后作废全部对话编号（旧进程交出的编号在新进程里对不上任何对话）。 */
-    private fun forgetConvIds() {
-        synchronized(mapLock) {
-            convById.clear()
-            idByConv.clear()
-        }
-        synchronized(openLock) {
-            activeChatConvId = ""
-            openWaitOldConvId = ""
         }
     }
 
@@ -1139,10 +1065,8 @@ class HubConversationBridge(
                     )
                     return null
                 }
-            val gen = generation.get()
             val seq = snapshot.long("seq") ?: 0L
-            decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }
-                ?.let { postPatch(gen, seq, it) }
+            decodeOrResync { HubChatDecoder.decodeSnapshot(snapshot) }?.let { postPatch(seq, it) }
         }
         return client
     }

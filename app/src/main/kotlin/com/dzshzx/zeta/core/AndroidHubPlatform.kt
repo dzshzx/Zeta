@@ -13,6 +13,7 @@ import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
 import com.dzshzx.zeta.core.diag.DiagLevel
 import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
@@ -42,6 +43,7 @@ import com.dzshzx.zeta.phone.AccessibilityGuard
 import com.dzshzx.zeta.phone.PhoneBridge
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.ProcessHub
+import com.dzshzx.zeta.ui.settings.hubExitCause
 import java.io.File
 import java.util.TimeZone
 import kotlin.concurrent.thread
@@ -208,8 +210,9 @@ class AndroidHubPlatform(
         }
 
     /**
-     * Go 共用中枢子进程客户端（惰性创建）。首次启动与异常重启时自动按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言重放 `init`，并按版本戳提取 APK 外部资产目录。
-     * 旧数据的迁移在创建客户端之前做（这时还没有 `zeta-hub` 进程），之后 Kotlin 不再写 [hubDir] 下的文件。
+     * Go 共用中枢子进程客户端（惰性创建）。启动时按最新设置、本机 Debian 环境、共享文件夹、时区与界面语言发 `init`，并按版本戳提取 APK 外部资产目录。
+     * 子进程正常运行过后意外退出时客户端结束应用进程（由系统重新拉起），启动即失败时弹提示（[hubStartFailures]）。 旧数据的迁移在创建客户端之前做（这时还没有
+     * `zeta-hub` 进程），之后 Kotlin 不再写 [hubDir] 下的文件。
      */
     private val zetaHubLazy: Lazy<ZetaHubClient> = lazy {
         migrateBeforeHubStarts()
@@ -221,6 +224,7 @@ class AndroidHubPlatform(
             )
             .also { client ->
                 client.addObserver(hubSettingsSync)
+                client.addObserver(hubStartFailures)
                 client.onKeyMatched = ssh.onKeyMatched
                 sessionBridge?.bindClient(client)
                 conversationBridge?.bindClient(client)
@@ -229,6 +233,17 @@ class AndroidHubPlatform(
                 composerBridge?.bindClient(client)
             }
     }
+
+    /** 中枢启动即失败时在界面上弹一条提示：原因与连续失败次数（次数另记在诊断页「zeta-hub 子进程」一组）。 */
+    private val hubStartFailures =
+        object : ZetaHubClient.ChildObserver {
+            override fun onStartFailed(exit: HubExit, failures: Int) {
+                val reason = exit.reason.ifEmpty { hubExitCause(exit) }
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    toast(Strings.hubStartFailed(failures, reason), long = true)
+                }
+            }
+        }
 
     /** 通知运行中的 `zeta-hub` 更新界面语言并重新向核心上报 `core.client`（未运行时跳过）。 */
     fun setHubLanguage(lang: String) {

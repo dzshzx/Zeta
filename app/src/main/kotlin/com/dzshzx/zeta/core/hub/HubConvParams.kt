@@ -40,8 +40,8 @@ data class HubBackgroundSendSpec(
 )
 
 /**
- * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号在 `zeta-hub` 子进程重启后作废，这时中枢按 [backend] 与
- * [sessionId] 找（没开着就在后台打开它），没有会话号时按核心给的 [key] 找（没开着时只接回核心里那一个，不另开）。
+ * 指一个后台活跃对话（对应 `hub.ConvRef`）：[convId] 是中枢交出的编号（不知道时为空）；编号为空或对不上时中枢按 [backend] 与 [sessionId]
+ * 找（没开着就在后台打开它），没有会话号时按核心给的 [key] 找（没开着时只接回核心里那一个，不另开）。
  */
 internal data class HubConvRef(
     val convId: String,

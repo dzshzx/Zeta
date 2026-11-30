@@ -146,55 +146,40 @@ class HubSettingsSyncTest {
 
     @Test
     fun settingsWhosePushFailedReachHubWhenItIsReadyAgain() {
-        val launches = File(tempDir, "launches")
-        val allow = File(tempDir, "allow-restart")
-        // 第一次照常拉起；之后在放行前每次都握手前退出，推送必然失败
-        val program =
-            wrappedHub(
-                """
-                n=${'$'}(cat "${launches.path}" 2>/dev/null || echo 0)
-                n=${'$'}((n + 1))
-                echo "${'$'}n" > "${launches.path}"
-                if [ "${'$'}n" -gt 1 ] && [ ! -f "${allow.path}" ]; then exit 1; fi
-                """
-                    .trimIndent(),
-            )
+        val allow = File(tempDir, "allow-start")
+        // 放行前每次都在握手前退出（启动即失败），推送必然失败
+        val program = wrappedHub("[ -f \"${allow.path}\" ] || exit 1")
         val (platform, hub) = newPlatform(program)
         val client = platform.zetaHub
-        val exited = CountDownLatch(1)
-        val restarted = CountDownLatch(1)
-        val pid1 = client.start()
+        val started = CountDownLatch(1)
+        val failed = CountDownLatch(1)
         client.addObserver(
             object : ZetaHubClient.ChildObserver {
-                override fun onExited(pid: Long, exit: HubExit) {
-                    if (pid == pid1) exited.countDown()
-                }
+                override fun onStarted(pid: Long) = started.countDown()
 
-                override fun onStarted(pid: Long) {
-                    if (pid != pid1) restarted.countDown()
-                }
+                override fun onStartFailed(exit: HubExit, failures: Int) = failed.countDown()
             },
         )
-
-        assertEquals(0, ProcessBuilder("kill", "-9", pid1.toString()).start().waitFor())
-        assertTrue("应收到子进程退出事件", exited.await(15, TimeUnit.SECONDS))
 
         hub.settings.paneAll = true
         hub.settings.sessionSort = SessionSort.Created
         platform.flushHubSync()
-        assertFalse("放行前中枢起不来", client.isRunning)
+        assertTrue("放行前中枢起不来，应报启动失败", failed.await(15, TimeUnit.SECONDS))
+        assertFalse(client.isRunning)
         assertNotEquals(
             "推送失败时 Kotlin 不应把设置写进 zeta.json",
             HubJsonEntry.bool(true),
             diskEntries(platform)["paneAll"],
         )
 
+        // 放行后下一次调用拉起中枢，就绪时把没推成的推上去
         assertTrue(allow.createNewFile())
-        assertTrue("放行后中枢应重新就绪", restarted.await(30, TimeUnit.SECONDS))
+        assertTrue(client.start() > 0L)
+        assertTrue("放行后中枢应就绪", started.await(30, TimeUnit.SECONDS))
         platform.flushHubSync()
 
         val state = client.call("state").jsonObject
-        assertEquals("推送失败的设置应在中枢重新就绪后推上去", "", state.str("listed"))
+        assertEquals("推送失败的设置应在中枢就绪后推上去", "", state.str("listed"))
         assertEquals("created", state["side"]!!.jsonObject.str("sort"))
         assertEquals(HubJsonEntry.bool(true), diskEntries(platform)["paneAll"])
     }

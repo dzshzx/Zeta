@@ -255,7 +255,7 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 }
 
 // ConvRef 指一个活跃对话：ConvID 是中枢交出去的编号；Backend、SessionID、Key 是它的设备、会话号和核心给的 key
-// （conv.state 的 key，还没有会话号的对话靠它认）。编号在 zeta-hub 子进程重启后作废，找不到时按会话号或 key 找。
+// （conv.state 的 key，还没有会话号的对话靠它认）。编号为空或对不上时按会话号或 key 找。
 type ConvRef struct {
 	ConvID    string `json:"conv_id"`
 	Backend   string `json:"backend,omitempty"`
@@ -364,7 +364,7 @@ func (h *Hub) BackgroundStop(ref ConvRef, done func(error)) {
 	h.onConvRef(ref, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
 }
 
-// BackgroundLeave 放开并关闭活跃对话 ref（conv.close）；指向的是聊天窗格里的对话时关掉它。编号作废（子进程重启后）时
+// BackgroundLeave 放开并关闭活跃对话 ref（conv.close）；指向的是聊天窗格里的对话时关掉它。编号对不上时
 // 按会话号或 key 在已开着的里找，没开着的不为关它去打开。主线程上调用。
 func (h *Hub) BackgroundLeave(ref ConvRef, done func(error)) {
 	if done == nil {
@@ -394,7 +394,7 @@ func (h *Hub) BackgroundReplyPrompt(ref ConvRef, requestID string, r prompt.Repl
 }
 
 // MCPReply 回送活跃对话 ref 的手机工具调用结果（conv.mcp_reply）；ref 什么都没给时是聊天窗格里的对话。
-// 调用途中 zeta-hub 子进程重启过时编号已作废，按会话号或 key 找到接回的那一份回送：核心只把这次调用推一次，
+// 编号对不上时按会话号或 key 找到那个对话回送：核心只把这次调用推一次，
 // 不重发，Claude Code 在等这个应答。主线程上调用。
 func (h *Hub) MCPReply(ref ConvRef, requestID string, response json.RawMessage, done func(error)) {
 	op := func(ctx context.Context, conv *chat.Conversation) error {

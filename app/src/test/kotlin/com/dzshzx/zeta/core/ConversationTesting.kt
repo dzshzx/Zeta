@@ -564,8 +564,6 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun setDefaultHarness(backend: String, harness: String) = Unit
 
-    override fun trackDefaults(backend: String, harness: String) = Unit
-
     override fun close() = Unit
 }
 

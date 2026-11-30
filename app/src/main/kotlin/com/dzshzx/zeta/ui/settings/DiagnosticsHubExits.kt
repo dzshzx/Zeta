@@ -32,7 +32,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 诊断页上列几条最近的退出。 */
 private const val SHOWN_EXITS = 10
 
-/** 诊断页的「zeta-hub 子进程」一组：累计退出与自动重启次数（跨 Zeta 重启累计）和最近几次退出，点一条看全文。 */
+/** 诊断页的「zeta-hub 子进程」一组：累计退出次数、连续启动失败次数（跨 Zeta 重启累计）和最近几次退出，点一条看全文。 */
 @Composable
 internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
     val zone = ZoneId.systemDefault()
@@ -44,8 +44,8 @@ internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
         item(key = "hub-exits") {
             ValueRow(Strings.diagHubExits(), Strings.diagHubTimes(state.exits))
         }
-        item(key = "hub-restarts") {
-            ValueRow(Strings.diagHubRestarts(), Strings.diagHubTimes(state.restarts))
+        item(key = "hub-failures") {
+            ValueRow(Strings.diagHubFailures(), Strings.diagHubTimes(state.failures))
         }
         val recent = state.recent.asReversed().take(SHOWN_EXITS)
         if (recent.isEmpty()) {

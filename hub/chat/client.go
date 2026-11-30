@@ -57,8 +57,8 @@ func NewClient(link coreapi.Caller, notify func()) *Client {
 type Spec struct {
 	// Session 是接着的会话号，新对话为空。
 	Session string
-	// Key 是核心里一个还没有会话号的对话（conv.state 的 key）：Session 为空时按它接回那个对话，比如 zeta-hub 子进程
-	// 重启后接回重启前开着的新对话；它已经不在核心里时照新对话打开（KeyOnly 时出错）。
+	// Key 是核心里一个还没有会话号的对话（conv.state 的 key）：Session 为空时按它接回那个对话，比如切回一个
+	// 还不知道会话号的对话；它已经不在核心里时照新对话打开（KeyOnly 时出错）。
 	Key string
 	// KeyOnly：只接回 Key 指的那个对话，核心里已经没有它时打开出错，不照新对话打开（为回送应答、打断去找它时用）。
 	KeyOnly bool

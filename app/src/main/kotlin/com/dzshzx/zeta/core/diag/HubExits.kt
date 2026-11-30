@@ -182,7 +182,7 @@ object HubExits {
         append("zeta-hub 子进程退出记录\n")
         append("累计启动：").append(state.starts).append(" 次\n")
         append("累计退出：").append(state.exits).append(" 次\n")
-        append("累计自动重启：").append(state.restarts).append(" 次\n")
+        append("连续启动失败：").append(state.failures).append(" 次\n")
         if (state.since > 0L) {
             append("自 ").append(time(state.since, zone)).append(" 起")
             append("（到导出时 ").append(duration((now - state.since).coerceAtLeast(0L))).append("）\n")
@@ -210,13 +210,13 @@ object HubExits {
 }
 
 /**
- * 退出记录的全部内容：累计启动次数（握手成了才算，含 Zeta 重启后的头一次和自动重启）、累计退出次数、累计自动重启次数、
- * 开始计数的时刻（第一次启动；启动没成就退出时是那次退出）和最近几条，旧的在前。
+ * 退出记录的全部内容：累计启动次数（握手和 `init` 都成了才算）、累计退出次数、连续启动失败次数（子进程稳定运行过一次就归零， 见
+ * [HubExitLog.failed]）、开始计数的时刻（第一次启动；启动没成就退出时是那次退出）和最近几条，旧的在前。
  */
 data class HubExitState(
     val starts: Int = 0,
     val exits: Int = 0,
-    val restarts: Int = 0,
+    val failures: Int = 0,
     val since: Long = 0L,
     val recent: List<HubExit> = emptyList(),
 )
@@ -251,7 +251,7 @@ class HubExitLog(file: File? = null) {
 
     fun snapshot(): HubExitState = synchronized(lock) { load() }
 
-    /** 正在运行的那个子进程；没在运行（还没起、退出了还没重启）时是 null。只在内存里：Zeta 进程没了它也没了。 */
+    /** 正在运行的那个子进程；没在运行（还没起、启动失败了）时是 null。只在内存里：Zeta 进程没了它也没了。 */
     fun running(): HubRun? = synchronized(lock) { run }
 
     /** 记一次启动成功（握手和 `init` 都成了），返回累计启动次数。头一次启动的时刻就是开始计数的时刻。 */
@@ -270,9 +270,23 @@ class HubExitLog(file: File? = null) {
             }
             .exits
 
-    /** 记一次自动重启成功，返回累计次数。 */
-    fun restarted(at: Long = System.currentTimeMillis()): Int =
-        mutate(at) { it.copy(restarts = it.restarts + 1) }.restarts
+    /** 记一次启动失败（起不来、握手或 `init` 不成、起来很快又退出），返回记完后的连续启动失败次数。 */
+    fun failed(exit: HubExit): Int =
+        mutate(exit.at) {
+                if (run?.pid == exit.pid) run = null
+                it.copy(
+                    exits = it.exits + 1,
+                    failures = it.failures + 1,
+                    recent = (it.recent + exit).takeLast(KEEP),
+                )
+            }
+            .failures
+
+    /** 子进程稳定运行过了：连续启动失败次数归零（本来就是零时不写盘）。 */
+    fun stable() {
+        if (snapshot().failures == 0) return
+        mutate(System.currentTimeMillis()) { it.copy(failures = 0) }
+    }
 
     /** 在锁内按 [change] 改记录、补上开始计数的时刻（还没有时取 [at]）并存盘，再通知诊断页。返回改后的记录。 */
     private inline fun mutate(at: Long, change: (HubExitState) -> HubExitState): HubExitState {
@@ -317,7 +331,7 @@ class HubExitLog(file: File? = null) {
         fun encode(state: HubExitState): String = buildJsonObject {
             put("starts", state.starts)
             put("exits", state.exits)
-            put("restarts", state.restarts)
+            put("failures", state.failures)
             put("since", state.since)
             put(
                 "recent",
@@ -365,7 +379,7 @@ class HubExitLog(file: File? = null) {
             return HubExitState(
                 starts = num(o, "starts")?.toInt() ?: 0,
                 exits = num(o, "exits")?.toInt() ?: recent.size,
-                restarts = num(o, "restarts")?.toInt() ?: 0,
+                failures = num(o, "failures")?.toInt() ?: 0,
                 since = num(o, "since") ?: 0L,
                 recent = recent,
             )
