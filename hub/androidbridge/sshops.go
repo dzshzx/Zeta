@@ -2,12 +2,10 @@ package androidbridge
 
 import (
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"golang.org/x/crypto/ssh"
 )
 
 type candidateSpec struct {
@@ -76,15 +74,12 @@ func (s *server) handleParseKey(r request) {
 	switch {
 	case errors.Is(err, sshlink.ErrPassphraseMissing):
 		reply.NeedsPassphrase = true
-		reply.Problem = "私钥受密码保护，请输入密码"
+		reply.Problem = sshlink.Describe(err)
 	case err != nil:
 		reply.Problem = "无法读取私钥（格式不对或密码有误）"
 	default:
-		pub := signer.PublicKey()
 		reply.PEM = pemText
-		reply.PublicKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub)))
-		reply.Fingerprint = ssh.FingerprintSHA256(pub)
-		reply.Algorithm = pub.Type()
+		reply.PublicKey, reply.Fingerprint, reply.Algorithm = sshlink.PublicKeyInfo(signer.PublicKey())
 	}
 	_ = s.send(reply)
 }
@@ -118,7 +113,7 @@ func (s *server) handleParseSSHConfig(r request) {
 func (s *server) handleProbeCandidates(r request) {
 	timeout := time.Duration(r.TimeoutMS) * time.Millisecond
 	if timeout <= 0 {
-		timeout = 45 * time.Second
+		timeout = sshlink.ProbeTimeout
 	}
 	candidates := s.collectCandidates(r)
 	links := s.currentLinks()
@@ -150,8 +145,6 @@ func (s *server) handleProbeCandidates(r request) {
 		NeedsPassphraseName: res.NeedsPassphraseName,
 	}
 	switch {
-	case errors.Is(err, sshlink.ErrPassphraseMissing):
-		reply.Problem = "私钥受密码保护，请输入密码"
 	case err != nil:
 		reply.Problem = sshlink.Describe(err)
 	default:

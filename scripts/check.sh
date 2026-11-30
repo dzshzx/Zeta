@@ -27,7 +27,7 @@ changed_files() {
 }
 
 # Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：只有设备流程、发版、文档和 CI 用。
-# 构建读 app/、helper/、client/（zeta-ssh 编进 APK）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
+# 构建读 app/、helper/、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
 # 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-claude/、THIRD_PARTY.md。
 # 各仓共用的 scripts/gatelib.sh、scripts/format.sh 也读不到：它们的函数只用在上面的排版、lint 和 Go 模块检查里（那些
 # 每次都跑），下面起 Gradle 的那一段只经 tools/gradle。本文件不算：它决定 Gradle 怎么起。
@@ -111,7 +111,7 @@ check_go_module -race helper
 (cd helper && gate_go_deps go-tools-allowlist.txt tool)
 check_go_module tools/release
 check_go_module tools/vdisplay
-# 客户端共用的 SSH 与主机连接，中枢和桌面版链接它（go.mod 的 replace），所以排在前面；手机和 Linux 主机上的 zeta-ssh 也用它
+# 客户端共用的 SSH 与主机连接，中枢和桌面版链接它（go.mod 的 replace），所以排在前面
 check_go_module -race client linux windows
 # 先放好中枢要嵌进程序的 zeta-helper、claude-switch 和脚本（见 hub/scripts/assets.sh），桌面版和 iOS 版都带它们
 hub/scripts/assets.sh

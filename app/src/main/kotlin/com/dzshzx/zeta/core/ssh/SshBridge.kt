@@ -7,9 +7,6 @@ import com.dzshzx.zeta.core.RemoteHosts
 /** 连不上、连接断了时的退出码，和 OpenSSH 一样。 */
 const val SSH_CONNECTION_FAILED = 255
 
-/** 连不上的原因写进标准错误时的开头，后面是一句给人看的话。 */
-const val SSH_PROBLEM_PREFIX = "zeta-ssh: "
-
 /** `parse_key` 的结果：校验并解口令后的私钥信息。 */
 sealed interface KeyParseResult {
     data class Ok(

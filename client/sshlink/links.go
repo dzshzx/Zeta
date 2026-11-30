@@ -75,7 +75,7 @@ func NewLinks(auth Resolver, idle time.Duration) *Links {
 }
 
 // SetDial 换掉连 TCP 的办法，在第一次用 l 之前调用。Android 上 Go 自己解析不了域名（没有 /etc/resolv.conf，又不用 cgo），
-// 交给应用经系统解析（见 sshbridge）。
+// 交给应用经系统解析（见 hub/androidbridge）。
 func (l *Links) SetDial(dial DialFunc) { l.dial = dial }
 
 // SetOnKeyMatched 登记「自动试通某把私钥」后的回调（在第一次用 l 之前调用）：

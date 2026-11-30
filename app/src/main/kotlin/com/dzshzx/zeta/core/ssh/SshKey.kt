@@ -13,7 +13,7 @@ import java.util.Base64
 /**
  * Zeta 直连远程主机用的那把密钥：Ed25519。手机上私钥在 Android Keystore 里生成、存放，取不出来，签名也在里面做（app 的 keystore）；
  * 测试里用内存里的（[generate]）。用户把 [authorizedKey] 这一行加进远程主机的 ~/.ssh/authorized_keys，Zeta 就能登录。
- * 连接、验对方主机的签名都在 zeta-ssh（Go）里，它要签名时请应用调 [sign]。
+ * 连接、验对方主机的签名都在 Go 中枢（zeta-hub）里，它要签名时请应用调 [sign]。
  */
 class SshKey(private val private: PrivateKey, public: PublicKey, private val comment: String) {
     /** 公钥的 32 字节（X.509 编码的最后 32 字节，前面是固定的算法标识）。 */
@@ -82,7 +82,7 @@ class SshKey(private val private: PrivateKey, public: PublicKey, private val com
                     .encodeToString(MessageDigest.getInstance("SHA-256").digest(blob))
 
         /**
-         * 主机公钥 [blob]（SSH 线上格式）的类型；不是一个完整的、认得的主机公钥（截断了、多出字节、类型不认得）时是 null。 只看格式： 连接时 zeta-ssh
+         * 主机公钥 [blob]（SSH 线上格式）的类型；不是一个完整的、认得的主机公钥（截断了、多出字节、类型不认得）时是 null。 只看格式： 连接时 Go 中枢
          * 还会整个解析、照它核对。
          */
         fun hostKeyType(blob: ByteArray): String? {
