@@ -466,7 +466,7 @@ func (m *Manager) release(client int, name string, c *Conversation) {
 		c.unwatchSubagents(client)
 		c.unwatchTaskOutputs(client)
 		c.unwatchSwarm(client)
-		c.syncSwarmWatch()
+		c.syncSwarmPoll()
 		return nil, nil
 	})
 }

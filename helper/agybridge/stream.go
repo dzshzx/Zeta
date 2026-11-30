@@ -182,7 +182,7 @@ func (b *bridge) handleACPNotify(method string, params json.RawMessage) {
 		}
 		b.onTextOrThoughtChunk(env.Update, "text")
 	case "tool_call", "tool_call_update":
-		if !isSubagentToolUpdate(env.Update) && b.bufferIfPreempting(params) {
+		if b.preemptedTurn != nil && b.pendingTurn != nil && !isSubagentToolUpdate(env.Update) && b.bufferIfPreempting(params) {
 			return
 		}
 		b.onToolUpdate(env.Update)
@@ -324,7 +324,7 @@ func (b *bridge) onToolUpdate(raw json.RawMessage) {
 
 func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool, u acpToolUpdate) {
 	absorbToolUpdate(tr, u)
-	if isSwarmTool(tr.name) {
+	if agystore.IsSwarmTool(tr.name) {
 		ts.usedSwarm = true
 	}
 	finished := u.Status == "completed" || u.Status == "failed"
@@ -336,7 +336,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	}
 	if tr.name == "invoke_subagent" && finished && !tr.done {
 		b.fillSubagentFromTranscript(tr, u)
-	} else if isSwarmTool(tr.name) && finished && !tr.done {
+	} else if agystore.IsSwarmTool(tr.name) && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {

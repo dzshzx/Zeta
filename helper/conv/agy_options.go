@@ -3,13 +3,10 @@ package conv
 import (
 	"errors"
 	"slices"
-	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
-
-const defaultSwarmPoll = 3 * time.Second
 
 func (c *Conversation) listArtifacts() []agystore.ArtifactInfo {
 	if !c.isAgy() || c.session == "" || c.deps.Artifacts == nil {
@@ -63,92 +60,7 @@ func (c *Conversation) refreshSwarm() {
 	if c.refreshSwarmOnly() {
 		c.changed()
 	}
-	c.syncSwarmWatch()
-	c.scheduleSwarmWatch()
-}
-
-// shouldPollSwarm：仅在 Antigravity 对话存在已落盘的 swarm、无看板实时订阅、且进程仍存活或有客户端看着时低频刷新。
-func (c *Conversation) shouldPollSwarm() bool {
-	return len(c.swarmWatch.watchers) == 0 && c.isAgy() && c.session != "" && c.deps.Swarm != nil && c.swarm != nil && (c.proc != nil || len(c.holders) > 0)
-}
-
-func (c *Conversation) syncSwarmWatch() {
-	if !c.shouldPollSwarm() {
-		c.stopSwarmWatch()
-		return
-	}
-	if c.watchingSwarm {
-		return
-	}
-	c.watchingSwarm = true
-	stop := make(chan struct{})
-	c.swarmStop = stop
-	session := c.session
-	c.bg.Add(1)
-	go func() {
-		defer c.bg.Done()
-		c.followSwarm(session, stop)
-	}()
-}
-
-func (c *Conversation) stopSwarmWatch() {
-	if !c.watchingSwarm {
-		return
-	}
-	c.watchingSwarm = false
-	if c.swarmStop != nil {
-		close(c.swarmStop)
-		c.swarmStop = nil
-	}
-}
-
-func (c *Conversation) followSwarm(session string, stop <-chan struct{}) {
-	interval := c.deps.SwarmPoll
-	if interval <= 0 {
-		interval = defaultSwarmPoll
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ticker.C:
-		case <-stop:
-			return
-		case <-c.quit:
-			return
-		}
-		snap := c.deps.Swarm(session)
-		next := make(chan string, 1)
-		c.do(func() { next <- c.swarmPolled(session, stop, snap) })
-		select {
-		case s, ok := <-next:
-			if !ok || s == "" {
-				return
-			}
-			session = s
-		case <-stop:
-			return
-		case <-c.quit:
-			return
-		}
-	}
-}
-
-func (c *Conversation) swarmPolled(session string, stop <-chan struct{}, snap *agystore.SwarmSnapshot) string {
-	// 已被新一轮轮询替代或停掉
-	if !c.watchingSwarm || c.swarmStop != stop {
-		return ""
-	}
-	if session == c.session {
-		if c.applySwarmSnapshot(snap) {
-			c.changed()
-		}
-	}
-	if !c.shouldPollSwarm() {
-		c.stopSwarmWatch()
-		return ""
-	}
-	return c.session
+	c.syncSwarmPoll()
 }
 
 func swarmStateEqual(a, b *agystore.SwarmState) bool {
@@ -164,14 +76,6 @@ func swarmStateEqual(a, b *agystore.SwarmState) bool {
 		slices.Equal(a.Members, b.Members)
 }
 
-func isSwarmToolName(name string) bool {
-	switch name {
-	case "swarm", "post_message", "read_board", "swarm_wait":
-		return true
-	}
-	return false
-}
-
 // observeSwarmAssistant 记录新发起的 swarm 相关工具调用并在有落盘时顺手刷新。
 func (c *Conversation) observeSwarmAssistant(m *transcript.Message) {
 	if !c.isAgy() || m == nil {
@@ -179,7 +83,7 @@ func (c *Conversation) observeSwarmAssistant(m *transcript.Message) {
 	}
 	hit := false
 	for _, b := range m.Content.Blocks {
-		if b.Type == "tool_use" && isSwarmToolName(b.Name) {
+		if b.Type == "tool_use" && agystore.IsSwarmTool(b.Name) {
 			if b.ID != "" {
 				c.swarmToolIDs[b.ID] = true
 			}

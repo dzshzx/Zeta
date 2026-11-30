@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -212,35 +213,35 @@ private fun SwarmChannelFilterRow(
 @Composable
 private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val background = if (selected) colors.primary else colors.surfaceContainer
-    val textColor = if (selected) colors.onPrimary else colors.onBackground
-    Box(
-        modifier =
-            Modifier.clip(RoundedCornerShape(50))
-                .squircleBackground(background, 16.dp)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                ),
-            color = textColor,
-            maxLines = 1,
-        )
-    }
+    SwarmPill(
+        label = label,
+        emphasized = selected,
+        background = if (selected) colors.primary else colors.surfaceContainer,
+        textColor = if (selected) colors.onPrimary else colors.onBackground,
+        onClick = onClick,
+    )
 }
 
 @Composable
 private fun FollowLatestPill(active: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val background = if (active) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainer
-    val textColor = if (active) colors.primary else colors.onSurfaceVariantSummary
-    val label = if (active) "${Strings.swarmFollowLatest()} ✓" else Strings.swarmFollowLatest()
+    SwarmPill(
+        label = if (active) "${Strings.swarmFollowLatest()} ✓" else Strings.swarmFollowLatest(),
+        emphasized = active,
+        background = if (active) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainer,
+        textColor = if (active) colors.primary else colors.onSurfaceVariantSummary,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun SwarmPill(
+    label: String,
+    emphasized: Boolean,
+    background: Color,
+    textColor: Color,
+    onClick: () -> Unit,
+) {
     Box(
         modifier =
             Modifier.clip(RoundedCornerShape(50))
@@ -254,7 +255,7 @@ private fun FollowLatestPill(active: Boolean, onClick: () -> Unit) {
             style =
                 MiuixTheme.textStyles.footnote1.copy(
                     fontSize = 13.sp,
-                    fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
                 ),
             color = textColor,
             maxLines = 1,
@@ -428,14 +429,17 @@ private fun PostMetaTag(label: String) {
 @Composable
 private fun SwarmMessageBody(msg: SwarmMessage, onLocateSeq: (Int) -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val codeBg = colors.fill8
     val annotated =
-        buildSwarmBodyText(
-            text = msg.text,
-            seqRefs = msg.seqRefs.toSet(),
-            primary = colors.primary,
-            codeBg = colors.fill8,
-            onLocateSeq = onLocateSeq,
-        )
+        remember(msg.text, msg.seqRefs, colors.primary, codeBg, onLocateSeq) {
+            buildSwarmBodyText(
+                text = msg.text,
+                seqRefs = msg.seqRefs.toSet(),
+                primary = colors.primary,
+                codeBg = codeBg,
+                onLocateSeq = onLocateSeq,
+            )
+        }
     SelectionContainer {
         Text(
             text = annotated,

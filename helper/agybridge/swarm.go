@@ -1,7 +1,6 @@
 package agybridge
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -9,14 +8,6 @@ import (
 )
 
 const defaultOutOfTurnIdleTimeout = 3 * time.Second
-
-func isSwarmTool(name string) bool {
-	switch name {
-	case "swarm", "post_message", "read_board", "swarm_wait":
-		return true
-	}
-	return false
-}
 
 func (b *bridge) now() time.Time {
 	if b.nowFunc != nil {
@@ -152,103 +143,7 @@ func (b *bridge) fillSwarmToolFromTranscript(callID string, tr *trackedTool, u a
 	if toolResultText(tr, u.RawOutput) != "" {
 		return
 	}
-	if b.agyDir == "" || !agystore.IsSessionID(b.sessionID) {
-		return
-	}
-	if out := findSwarmToolOutput(b.agyDir, b.sessionID, tr.name, callID, tr.rawInput); out != "" {
+	if out := agystore.FindToolOutput(b.agyDir, b.sessionID, tr.name, callID, tr.rawInput); out != "" {
 		tr.texts = []string{out}
 	}
-}
-
-type transcriptToolUse struct {
-	id    string
-	name  string
-	input map[string]any
-}
-
-func findSwarmToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
-	tl, err := agystore.ReadTimeline(agystore.TranscriptPath(agyDir, sessionID))
-	if err != nil || tl == nil {
-		return ""
-	}
-	uses, results := collectTranscriptTools(tl.Events, toolName)
-	if callID != "" {
-		if out := results[callID]; out != "" {
-			return out
-		}
-	}
-	wantInput := decodeJSONNumberMap(rawInput)
-	var fallback string
-	for i := len(uses) - 1; i >= 0; i-- {
-		out := results[uses[i].id]
-		if out == "" {
-			continue
-		}
-		if fallback == "" {
-			fallback = out
-		}
-		if len(wantInput) > 0 && toolInputMatches(wantInput, uses[i].input) {
-			return out
-		}
-	}
-	return fallback
-}
-
-func collectTranscriptTools(events []map[string]any, wantName string) ([]transcriptToolUse, map[string]string) {
-	var uses []transcriptToolUse
-	results := map[string]string{}
-	for _, ev := range events {
-		msg, _ := ev["message"].(map[string]any)
-		blocks, _ := msg["content"].([]any)
-		for _, rawBlk := range blocks {
-			blk, _ := rawBlk.(map[string]any)
-			switch blk["type"] {
-			case "tool_use":
-				name, _ := blk["name"].(string)
-				id, _ := blk["id"].(string)
-				if name == wantName && id != "" {
-					in, _ := blk["input"].(map[string]any)
-					uses = append(uses, transcriptToolUse{id: id, name: name, input: in})
-				}
-			case "tool_result":
-				id, _ := blk["tool_use_id"].(string)
-				content, _ := blk["content"].(string)
-				if id != "" && content != "" {
-					results[id] = content
-				}
-			}
-		}
-	}
-	return uses, results
-}
-
-func decodeJSONNumberMap(raw json.RawMessage) map[string]any {
-	if len(raw) == 0 {
-		return nil
-	}
-	dec := json.NewDecoder(strings.NewReader(string(raw)))
-	dec.UseNumber()
-	var m map[string]any
-	if dec.Decode(&m) != nil {
-		return nil
-	}
-	return m
-}
-
-func toolInputMatches(want, got map[string]any) bool {
-	if len(want) == 0 || len(got) == 0 {
-		return false
-	}
-	for k, wv := range want {
-		gv, ok := got[k]
-		if !ok {
-			return false
-		}
-		wb, err1 := json.Marshal(wv)
-		gb, err2 := json.Marshal(gv)
-		if err1 != nil || err2 != nil || string(wb) != string(gb) {
-			return false
-		}
-	}
-	return true
 }

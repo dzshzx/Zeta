@@ -1016,21 +1016,19 @@ func (b *bridge) controlSetModelRPC(reqID, model string) {
 }
 
 func (b *bridge) controlSetPermissionModeRPC(reqID, mode string) {
-	if err := b.ensureSession(); err == nil {
+	applied := b.ensureSession() == nil
+	if applied {
 		b.applyPermissionModeRPC(mode)
-		if b.closing.Load() {
-			return
-		}
-		b.runOnLoop(func() {
-			b.emitModeStatus()
-			b.replyControlSuccess(reqID, map[string]any{})
-		})
-		return
 	}
 	if b.closing.Load() {
 		return
 	}
-	b.runOnLoop(func() { b.replyControlSuccess(reqID, map[string]any{}) })
+	b.runOnLoop(func() {
+		if applied {
+			b.emitModeStatus()
+		}
+		b.replyControlSuccess(reqID, map[string]any{})
+	})
 }
 
 func (b *bridge) controlSetModel(model string) {

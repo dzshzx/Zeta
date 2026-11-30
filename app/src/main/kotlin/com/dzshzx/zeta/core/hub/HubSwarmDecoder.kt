@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.conv.SwarmAlertView
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmChannel
@@ -14,10 +15,11 @@ import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
+import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
-import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -57,7 +59,7 @@ internal object HubSwarmDecoder {
             stale = obj.flag("stale"),
             lastPostTime = obj.str("lastPostTime").orEmpty(),
             memberFilter = obj.str("memberFilter").orEmpty(),
-            plan = (obj["plan"] as? JsonObject)?.let(::decodePlan),
+            plan = obj.obj("plan")?.let(::decodePlan),
             channels = obj.objectArray("channels").map(::decodeChannel),
             alerts = obj.objectArray("alerts").map(::decodeAlert),
             members = obj.objectArray("members").map(::decodeBoardMember),
@@ -75,7 +77,7 @@ internal object HubSwarmDecoder {
             found = obj.flag("found"),
             locateSeq = obj.int("locateSeq") ?: 0,
             locateIndex = obj.int("locateIndex") ?: -1,
-            board = (obj["board"] as? JsonObject)?.let(::decodeSwarmPage) ?: SwarmPage(),
+            board = obj.obj("board")?.let(::decodeSwarmPage) ?: SwarmPage(),
         )
 
     private fun decodeSwarmMember(obj: JsonObject): SwarmMember =
@@ -104,8 +106,8 @@ internal object HubSwarmDecoder {
             lastPostSeq = obj.int("lastPostSeq") ?: 0,
             lastPostTime = obj.str("lastPostTime").orEmpty(),
             unread = obj.int("unread") ?: 0,
-            channels = obj.stringArray("channels"),
-            failure = (obj["failure"] as? JsonObject)?.let(::decodeFailure),
+            channels = obj.stringList("channels"),
+            failure = obj.obj("failure")?.let(::decodeFailure),
             isRoleWorker = obj.flag("isRoleWorker"),
         )
 
@@ -133,8 +135,8 @@ internal object HubSwarmDecoder {
 
     private fun decodePlan(obj: JsonObject): SwarmPlan =
         SwarmPlan(
-            goal = (obj["goal"] as? JsonObject)?.let(::decodeGoal),
-            tasks = decodeStringMap(obj["tasks"] as? JsonObject),
+            goal = obj.obj("goal")?.let(::decodeGoal),
+            tasks = decodeStringMap(obj.obj("tasks")),
             threads = obj.objectArray("threads").map(::decodeThread),
         )
 
@@ -146,7 +148,7 @@ internal object HubSwarmDecoder {
             id = obj.str("id").orEmpty(),
             title = obj.str("title").orEmpty(),
             goal = obj.str("goal").orEmpty(),
-            tasks = obj.stringArray("tasks"),
+            tasks = obj.stringList("tasks"),
         )
 
     private fun decodeControl(obj: JsonObject): SwarmControl =
@@ -154,7 +156,7 @@ internal object HubSwarmDecoder {
             op = obj.str("op").orEmpty(),
             channel = obj.str("channel").orEmpty(),
             topic = obj.str("topic").orEmpty(),
-            members = obj.stringArray("members"),
+            members = obj.stringList("members"),
         )
 
     private fun decodeMessage(obj: JsonObject): SwarmMessage =
@@ -167,22 +169,19 @@ internal object HubSwarmDecoder {
             kind = obj.str("kind").orEmpty(),
             requestId = obj.str("requestId").orEmpty(),
             channel = obj.str("channel").orEmpty(),
-            control = (obj["control"] as? JsonObject)?.let(::decodeControl),
-            mentions = obj.stringArray("mentions"),
+            control = obj.obj("control")?.let(::decodeControl),
+            mentions = obj.stringList("mentions"),
             all = obj.flag("all"),
-            channelMentions = obj.stringArray("channelMentions"),
-            viaChannel = obj.stringArray("viaChannel"),
+            channelMentions = obj.stringList("channelMentions"),
+            viaChannel = obj.stringList("viaChannel"),
             seqRefs = obj.intArray("seqRefs"),
         )
 
     private fun JsonObject.objectArray(key: String): List<JsonObject> =
-        (this[key] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
-
-    private fun JsonObject.stringArray(key: String): List<String> =
-        (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+        arr(key).orEmpty().filterIsInstance<JsonObject>()
 
     private fun JsonObject.intArray(key: String): List<Int> =
-        (this[key] as? JsonArray).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+        arr(key).orEmpty().mapNotNull { (it as? JsonPrimitive)?.intOrNull }
 
     private fun decodeStringMap(obj: JsonObject?): Map<String, String> =
         obj.orEmpty()

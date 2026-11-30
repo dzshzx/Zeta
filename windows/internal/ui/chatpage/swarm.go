@@ -20,22 +20,36 @@ const (
 	swarmTabMessages
 )
 
+type swarmTokenCacheKey struct {
+	seq  int
+	text string
+}
+
 // swarmView 是协同工作板看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
 type swarmView struct {
-	tab              int
-	watchFailed      string
-	endedOpen        bool
-	filterMember     string
-	filterChannel    string
-	followLatest     bool
-	scrollPending    bool
-	msgList          ui.ListState
-	loadingEarlier   bool
-	earlierError     string
-	locateError      string
-	pendingScrollSeq int
-	highlightSeq     int
-	highlightUntil   time.Time
+	tab                 int
+	watchFailed         string
+	endedOpen           bool
+	filterMember        string
+	filterChannel       string
+	followLatest        bool
+	scrollPending       bool
+	msgList             ui.ListState
+	loadingEarlier      bool
+	earlierError        string
+	locateError         string
+	pendingScrollSeq    int
+	highlightSeq        int
+	highlightUntil      time.Time
+	cachedMetaRev       int
+	cachedMembers       []string
+	cachedChannels      []string
+	cachedFilterRev     int
+	cachedFilterMember  string
+	cachedFilterChannel string
+	cachedFiltered      []coreapi.SwarmMessage
+	cachedTokenRev      int
+	tokenCache          map[swarmTokenCacheKey][]swarmToken
 }
 
 func newSwarmView() *swarmView {
@@ -117,9 +131,9 @@ func swarmStripDetail(s *coreapi.SwarmState) string {
 	if detail == "" {
 		switch {
 		case s.RemoteUnsupported:
-			detail = chat.SwarmBoard{RemoteUnsupported: true, Backend: s.Backend}.RemoteNotice(i18n.Locale())
+			detail = chat.SwarmRemoteNotice(s.Backend, i18n.Locale())
 		case strings.TrimSpace(s.ReadError) != "":
-			detail = chat.SwarmBoard{ReadError: s.ReadError}.ReadNotice(i18n.Locale())
+			detail = chat.SwarmReadNotice(s.ReadError, false, false, i18n.Locale())
 		case len(s.Members) > 0:
 			detail = s.Members[0].Name
 		default:
@@ -156,19 +170,19 @@ func (a *Page) swarmEntryCard(c *ui.Context, p *chatPane, swarm *coreapi.SwarmSt
 
 func swarmEntrySummary(s *coreapi.SwarmState, lang string) string {
 	if s.RemoteUnsupported {
-		return chat.SwarmBoard{RemoteUnsupported: true, Backend: s.Backend}.RemoteNotice(lang)
+		return chat.SwarmRemoteNotice(s.Backend, lang)
 	}
-	working, waiting, ended := countSwarmStateStatuses(s)
+	working, waiting, ended := countSwarmStatuses(s.Members, func(m coreapi.SwarmMember) string { return m.Status }, s.WorkingCount)
 	parts := swarmStatusCountParts(working, waiting, ended)
 	if len(parts) == 0 && strings.TrimSpace(s.ReadError) != "" {
-		return chat.SwarmBoard{ReadError: s.ReadError}.ReadNotice(lang)
+		return chat.SwarmReadNotice(s.ReadError, false, false, lang)
 	}
 	return strings.Join(parts, " · ")
 }
 
-func countSwarmStateStatuses(s *coreapi.SwarmState) (working, waiting, ended int) {
-	for _, m := range s.Members {
-		switch strings.ToLower(strings.TrimSpace(m.Status)) {
+func countSwarmStatuses[T any](members []T, statusOf func(T) string, workingFloor int) (working, waiting, ended int) {
+	for _, m := range members {
+		switch strings.ToLower(strings.TrimSpace(statusOf(m))) {
 		case "working":
 			working++
 		case "killed", "stopped":
@@ -177,25 +191,8 @@ func countSwarmStateStatuses(s *coreapi.SwarmState) (working, waiting, ended int
 			waiting++
 		}
 	}
-	if s.WorkingCount > working {
-		working = s.WorkingCount
-	}
-	return working, waiting, ended
-}
-
-func countSwarmBoardStatuses(b chat.SwarmBoard) (working, waiting, ended int) {
-	for _, m := range b.Members {
-		switch strings.ToLower(strings.TrimSpace(m.Status)) {
-		case "working":
-			working++
-		case "killed", "stopped":
-			ended++
-		default:
-			waiting++
-		}
-	}
-	if b.WorkingCount > working {
-		working = b.WorkingCount
+	if workingFloor > working {
+		working = workingFloor
 	}
 	return working, waiting, ended
 }
@@ -252,9 +249,9 @@ func swarmHeaderMeta(board chat.SwarmBoard, fallback *coreapi.SwarmState) string
 	var working, waiting, ended int
 	switch {
 	case board.Loaded:
-		working, waiting, ended = countSwarmBoardStatuses(board)
+		working, waiting, ended = countSwarmStatuses(board.Members, func(m chat.SwarmBoardMember) string { return m.Status }, board.WorkingCount)
 	case fallback != nil:
-		working, waiting, ended = countSwarmStateStatuses(fallback)
+		working, waiting, ended = countSwarmStatuses(fallback.Members, func(m coreapi.SwarmMember) string { return m.Status }, fallback.WorkingCount)
 	}
 	parts := swarmStatusCountParts(working, waiting, ended)
 	if t := strings.TrimSpace(board.LastPostTime); t != "" {
@@ -574,7 +571,7 @@ func (a *Page) swarmMemberRow(c *ui.Context, l *widget.List, p *chatPane, m chat
 		}
 		row.FillWidth().Padding(6, 4).Gap(16).AlignItems(ui.Center).Radius(8).Children(func() {
 			swarmMemberLeft(c, m, ended, hasAlert)
-			swarmMemberRight(c, m, ended, convID != "")
+			swarmMemberRight(c, m, convID != "")
 		})
 	})
 }
@@ -605,9 +602,9 @@ func swarmMemberLeft(c *ui.Context, m chat.SwarmBoardMember, ended, hasAlert boo
 	})
 }
 
-func swarmMemberRight(c *ui.Context, m chat.SwarmBoardMember, ended, clickable bool) {
+func swarmMemberRight(c *ui.Context, m chat.SwarmBoardMember, clickable bool) {
 	k := widget.Of(c)
-	statusText, statusColor := swarmMemberStatusDisplay(m, c.Locale(), ended, k)
+	statusText, statusColor := swarmMemberStatusDisplay(m, c.Locale(), k)
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 		ui.Text(c, statusText).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(statusColor).SingleLine()
 		if clickable {
@@ -643,7 +640,7 @@ func swarmMemberMeta(m chat.SwarmBoardMember, lang string) string {
 	return strings.Join(parts, " · ")
 }
 
-func swarmMemberStatusDisplay(m chat.SwarmBoardMember, lang string, ended bool, k *widget.Colors) (string, ui.Color) {
+func swarmMemberStatusDisplay(m chat.SwarmBoardMember, lang string, k *widget.Colors) (string, ui.Color) {
 	base := m.StatusText(lang)
 	if m.Failure != nil {
 		fail := locales.SwarmFailureError()
@@ -658,9 +655,6 @@ func swarmMemberStatusDisplay(m chat.SwarmBoardMember, lang string, ended bool, 
 	case "killed", "stopped":
 		return base, k.EndedText
 	default:
-		if ended {
-			return base, k.EndedText
-		}
 		return base, k.Tertiary
 	}
 }

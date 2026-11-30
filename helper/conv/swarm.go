@@ -19,6 +19,7 @@ const (
 	swarmSnapshotWindow      = 200
 	defaultSwarmEarlierLimit = 200
 	maxSwarmEarlierLimit     = 500
+	defaultSwarmPoll         = 3 * time.Second
 	defaultSwarmWatchPoll    = time.Second
 )
 
@@ -94,13 +95,13 @@ type swarmWatcher struct {
 	metaJSON   []byte
 }
 
-// swarmWatchState 管一个对话的看板订阅者与轮询定时器，只在对话的 goroutine 里读写。
+// swarmWatchState 管一个对话的看板订阅者与统一的 swarm 落盘轮询定时器，只在对话的 goroutine 里读写。
 type swarmWatchState struct {
 	watchers map[int]*swarmWatcher
-	lastSnap *agystore.SwarmSnapshot
 	reading  bool
 	readGen  uint64
 	timer    *time.Timer
+	interval time.Duration
 }
 
 // watchSwarm：客户端 client 开始（watch 为真）或停止订阅当前对话的协同工作板。
@@ -108,7 +109,7 @@ type swarmWatchState struct {
 func (c *Conversation) watchSwarm(client int, watch bool) error {
 	if !watch {
 		c.unwatchSwarm(client)
-		c.syncSwarmWatch()
+		c.syncSwarmPoll()
 		return nil
 	}
 	if c.swarmWatch.watchers == nil {
@@ -120,59 +121,79 @@ func (c *Conversation) watchSwarm(client int, watch bool) error {
 	if c.applySwarmSnapshot(snap) {
 		c.changed()
 	}
-	c.syncSwarmWatch()
-	c.scheduleSwarmWatch()
+	c.syncSwarmPoll()
 	return nil
 }
 
-// unwatchSwarm：客户端 client 退订或放开对话，没人看时停掉看板轮询定时器。
+// unwatchSwarm：客户端 client 退订或放开对话。
 func (c *Conversation) unwatchSwarm(client int) {
 	delete(c.swarmWatch.watchers, client)
-	if len(c.swarmWatch.watchers) == 0 {
-		c.stopSwarmWatchTimer()
-	}
 }
 
-func (c *Conversation) stopSwarmWatchTimer() {
+func (c *Conversation) stopSwarmPoll() {
 	if c.swarmWatch.timer != nil {
 		c.swarmWatch.timer.Stop()
 		c.swarmWatch.timer = nil
 	}
+	c.swarmWatch.interval = 0
 }
 
-func (c *Conversation) canPollSwarmWatch() bool {
-	return len(c.swarmWatch.watchers) > 0 && c.isAgy() && c.session != "" && c.deps.Swarm != nil
-}
-
-func (c *Conversation) swarmWatchInterval() time.Duration {
-	if c.deps.SwarmWatchPoll > 0 {
-		return c.deps.SwarmWatchPoll
+// swarmPollInterval 返回当前应采用的 swarm 落盘轮询间隔：
+// 有看板订阅者时用看板高频间隔；否则在已有落盘 swarm 且进程存活或有客户端看着时用低频间隔；其余情况停轮询。
+func (c *Conversation) swarmPollInterval() (time.Duration, bool) {
+	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
+		return 0, false
 	}
-	if c.deps.SwarmPoll > 0 {
-		return c.deps.SwarmPoll
+	if len(c.swarmWatch.watchers) > 0 {
+		if c.deps.SwarmWatchPoll > 0 {
+			return c.deps.SwarmWatchPoll, true
+		}
+		if c.deps.SwarmPoll > 0 {
+			return c.deps.SwarmPoll, true
+		}
+		return defaultSwarmWatchPoll, true
 	}
-	return defaultSwarmWatchPoll
+	if c.swarm != nil && (c.proc != nil || len(c.holders) > 0) {
+		if c.deps.SwarmPoll > 0 {
+			return c.deps.SwarmPoll, true
+		}
+		return defaultSwarmPoll, true
+	}
+	return 0, false
 }
 
-func (c *Conversation) scheduleSwarmWatch() {
-	if !c.canPollSwarmWatch() || c.swarmWatch.reading || c.swarmWatch.timer != nil {
+func (c *Conversation) syncSwarmPoll() {
+	interval, ok := c.swarmPollInterval()
+	if !ok {
+		c.stopSwarmPoll()
 		return
 	}
+	if c.swarmWatch.reading {
+		return
+	}
+	if c.swarmWatch.timer != nil {
+		if c.swarmWatch.interval == interval {
+			return
+		}
+		c.stopSwarmPoll()
+	}
 	var t *time.Timer
-	t = time.AfterFunc(c.swarmWatchInterval(), func() {
+	t = time.AfterFunc(interval, func() {
 		c.do(func() {
 			if c.swarmWatch.timer != t {
 				return
 			}
 			c.swarmWatch.timer = nil
-			c.readSwarmWatchAsync()
+			c.swarmWatch.interval = 0
+			c.readSwarmAsync()
 		})
 	})
 	c.swarmWatch.timer = t
+	c.swarmWatch.interval = interval
 }
 
-func (c *Conversation) readSwarmWatchAsync() {
-	if !c.canPollSwarmWatch() || c.swarmWatch.reading {
+func (c *Conversation) readSwarmAsync() {
+	if _, ok := c.swarmPollInterval(); !ok || c.swarmWatch.reading {
 		return
 	}
 	session := c.session
@@ -189,7 +210,7 @@ func (c *Conversation) readSwarmWatchAsync() {
 					c.changed()
 				}
 			}
-			c.scheduleSwarmWatch()
+			c.syncSwarmPoll()
 		})
 	}()
 }
@@ -197,7 +218,6 @@ func (c *Conversation) readSwarmWatchAsync() {
 // applySwarmSnapshot 用最新落盘快照同步慢变状态、看板推送和正在查看的 swarm 成员子代理；
 // 慢变状态有变化时返回 true。
 func (c *Conversation) applySwarmSnapshot(snap *agystore.SwarmSnapshot) bool {
-	c.swarmWatch.lastSnap = snap
 	next := snap.State()
 	stateChanged := !swarmStateEqual(c.swarm, next)
 	if stateChanged {

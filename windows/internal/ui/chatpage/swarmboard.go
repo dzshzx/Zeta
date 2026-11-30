@@ -55,8 +55,7 @@ func (a *Page) swarmMessagesBody(c *ui.Context, p *chatPane, v *swarmView, board
 
 func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 	k := widget.Of(c)
-	members := swarmFilterMemberNames(board.Members)
-	channels := swarmExtraChannels(board.Channels)
+	members, channels := v.filterMeta(board)
 
 	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
@@ -136,12 +135,55 @@ func (v *swarmView) setFollowLatest(on bool) {
 	}
 }
 
+func (v *swarmView) filterMeta(board chat.SwarmBoard) (members, channels []string) {
+	if board.Rev > 0 && v.cachedMetaRev == board.Rev {
+		return v.cachedMembers, v.cachedChannels
+	}
+	members = swarmFilterMemberNames(board.Members)
+	channels = swarmExtraChannels(board.Channels)
+	if board.Rev > 0 {
+		v.cachedMetaRev = board.Rev
+		v.cachedMembers = members
+		v.cachedChannels = channels
+	}
+	return members, channels
+}
+
+func (v *swarmView) filteredMessages(board chat.SwarmBoard) []coreapi.SwarmMessage {
+	if board.Rev > 0 && v.cachedFilterRev == board.Rev &&
+		v.cachedFilterMember == v.filterMember &&
+		v.cachedFilterChannel == v.filterChannel {
+		return v.cachedFiltered
+	}
+	msgs := filterSwarmBoardMessages(board, v.filterMember, v.filterChannel)
+	if board.Rev > 0 {
+		v.cachedFilterRev = board.Rev
+		v.cachedFilterMember = v.filterMember
+		v.cachedFilterChannel = v.filterChannel
+		v.cachedFiltered = msgs
+	}
+	return msgs
+}
+
+func (v *swarmView) tokensFor(seq int, text string, seqRefs []int) []swarmToken {
+	if v.cachedTokenRev <= 0 || seq <= 0 {
+		return tokenizeSwarmText(text, seqRefs)
+	}
+	key := swarmTokenCacheKey{seq: seq, text: text}
+	if cached, ok := v.tokenCache[key]; ok {
+		return cached
+	}
+	tokens := tokenizeSwarmText(text, seqRefs)
+	if v.tokenCache == nil {
+		v.tokenCache = map[swarmTokenCacheKey][]swarmToken{}
+	}
+	v.tokenCache[key] = tokens
+	return tokens
+}
+
 func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
-	active, ended := sortSwarmMembers(members)
-	// 协调者排在最前，便于快速筛选；随后是其他成员。
-	ordered := make([]chat.SwarmBoardMember, 0, len(active)+len(ended))
-	ordered = append(ordered, active...)
-	ordered = append(ordered, ended...)
+	// 协调者排在最前，便于快速筛选；随后是其他未终止成员、已终止成员，按名字不区分大小写排序。
+	ordered := slices.Clone(members)
 	slices.SortStableFunc(ordered, func(a, b chat.SwarmBoardMember) int {
 		aCoord := strings.EqualFold(strings.TrimSpace(a.Role), "coordinator")
 		bCoord := strings.EqualFold(strings.TrimSpace(b.Role), "coordinator")
@@ -159,7 +201,13 @@ func swarmFilterMemberNames(members []chat.SwarmBoardMember) []string {
 			}
 			return 1
 		}
-		return cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
+		if c := cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(swarmStatusRank(a.Status), swarmStatusRank(b.Status)); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.Name, b.Name)
 	})
 	names := make([]string, 0, len(ordered))
 	for _, m := range ordered {
@@ -186,8 +234,15 @@ func swarmExtraChannels(channels []coreapi.SwarmChannel) []string {
 }
 
 func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []coreapi.SwarmMessage {
-	msgs := board.FilterMessages(member)
+	memTarget := strings.TrimSpace(member)
 	chTarget := strings.TrimSpace(channel)
+	if memTarget == "" && chTarget == "" {
+		return board.Messages
+	}
+	msgs := board.Messages
+	if memTarget != "" {
+		msgs = board.FilterMessages(memTarget)
+	}
 	if chTarget == "" {
 		return msgs
 	}
@@ -205,7 +260,11 @@ func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []c
 }
 
 func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
-	msgs := filterSwarmBoardMessages(board, v.filterMember, v.filterChannel)
+	if board.Rev != v.cachedTokenRev {
+		clear(v.tokenCache)
+		v.cachedTokenRev = board.Rev
+	}
+	msgs := v.filteredMessages(board)
 	if v.pendingScrollSeq > 0 {
 		if idx := slices.IndexFunc(msgs, func(m coreapi.SwarmMessage) bool { return m.Seq == v.pendingScrollSeq }); idx >= 0 {
 			v.msgList.ScrollTo(idx, ui.Center)
@@ -403,7 +462,7 @@ func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m core
 	if text == "" && m.Control != nil {
 		text = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
 	}
-	tokens := tokenizeSwarmText(text, m.SeqRefs)
+	tokens := v.tokensFor(m.Seq, text, m.SeqRefs)
 	if len(tokens) == 1 && tokens[0].kind == swarmTokPlain {
 		ui.Text(c, text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
 		return
@@ -496,10 +555,18 @@ func tokenizeSwarmText(text string, seqRefs []int) []swarmToken {
 	if text == "" {
 		return []swarmToken{{kind: swarmTokPlain, text: ""}}
 	}
-	refSet := make(map[int]bool, len(seqRefs))
-	for _, s := range seqRefs {
-		if s > 0 {
-			refSet[s] = true
+	hasAt := strings.IndexByte(text, '@') >= 0
+	hasHash := len(seqRefs) > 0 && strings.IndexByte(text, '#') >= 0
+	if !hasAt && !hasHash {
+		return []swarmToken{{kind: swarmTokPlain, text: text}}
+	}
+	var refSet map[int]bool
+	if hasHash {
+		refSet = make(map[int]bool, len(seqRefs))
+		for _, s := range seqRefs {
+			if s > 0 {
+				refSet[s] = true
+			}
 		}
 	}
 	var out []swarmToken

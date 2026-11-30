@@ -65,11 +65,37 @@ type smallFileEntry struct {
 }
 
 type smallFileResult struct {
-	stat     fileStat
-	data     []byte
-	hit      bool
-	tooLarge bool
-	readErr  string
+	stat    fileStat
+	data    []byte
+	readErr string
+}
+
+// readRegularFileBounded 以字节上限安全打开并读取普通文件，避免读入超大或非常规文件。
+func readRegularFileBounded(path string, maxBytes int64) (st fileStat, data []byte, tooLarge bool, readErr string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return fileStat{}, nil, false, err.Error()
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return fileStat{}, nil, false, err.Error()
+	}
+	st = statFromInfo(fi)
+	if !st.regular {
+		return st, nil, false, "not a regular file"
+	}
+	if st.size > maxBytes {
+		return st, nil, true, "file too large"
+	}
+	data, err = io.ReadAll(io.LimitReader(f, maxBytes+1))
+	if err != nil {
+		return st, nil, false, err.Error()
+	}
+	if int64(len(data)) > maxBytes {
+		return st, nil, true, "file too large"
+	}
+	return st, data, false, ""
 }
 
 func readSmallFileCached(cache map[string]*smallFileEntry, path string, maxBytes int64) smallFileResult {
@@ -84,36 +110,20 @@ func readSmallFileCached(cache map[string]*smallFileEntry, path string, maxBytes
 	}
 	if st.size > maxBytes {
 		delete(cache, path)
-		return smallFileResult{stat: st, tooLarge: true, readErr: "file too large"}
+		return smallFileResult{stat: st, readErr: "file too large"}
 	}
 	if hit, ok := cache[path]; ok && hit.stat == st {
-		return smallFileResult{stat: st, data: hit.data, hit: true}
+		return smallFileResult{stat: st, data: hit.data}
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return smallFileResult{stat: st, readErr: err.Error()}
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return smallFileResult{stat: st, readErr: err.Error()}
-	}
-	realStat := statFromInfo(fi)
-	if !realStat.regular {
-		delete(cache, path)
-		return smallFileResult{stat: realStat, readErr: "not a regular file"}
-	}
-	if realStat.size > maxBytes {
-		delete(cache, path)
-		return smallFileResult{stat: realStat, tooLarge: true, readErr: "file too large"}
-	}
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return smallFileResult{stat: realStat, readErr: err.Error()}
-	}
-	if int64(len(data)) > maxBytes {
-		delete(cache, path)
-		return smallFileResult{stat: realStat, tooLarge: true, readErr: "file too large"}
+	realStat, data, tooLarge, readErr := readRegularFileBounded(path, maxBytes)
+	if readErr != "" {
+		if !realStat.exists {
+			return smallFileResult{stat: st, readErr: readErr}
+		}
+		if !realStat.regular || tooLarge {
+			delete(cache, path)
+		}
+		return smallFileResult{stat: realStat, readErr: readErr}
 	}
 	if len(cache) >= swarmFileCacheMaxEntries {
 		clear(cache)
@@ -146,15 +156,10 @@ type boardFileEntry struct {
 }
 
 type boardReadResult struct {
-	stat     fileStat
-	msgs     []rawBoardMsg
-	epoch    int
-	hit      bool
-	appended bool
-	fullRead bool
-	tooLarge bool
-	corrupt  bool
-	readErr  string
+	stat    fileStat
+	msgs    []rawBoardMsg
+	epoch   int
+	readErr string
 }
 
 type fileChunk struct {
@@ -261,28 +266,9 @@ func readAppendedTail(path string, hitStat fileStat, hitOffset int64, hitHead, h
 }
 
 func readFullBounded(path string, maxBytes int64) (*fileChunk, bool, string) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, false, err.Error()
-	}
-	defer f.Close()
-	fi, err := f.Stat()
-	if err != nil {
-		return nil, false, err.Error()
-	}
-	st := statFromInfo(fi)
-	if !st.regular {
-		return nil, false, "not a regular file"
-	}
-	if st.size > maxBytes {
-		return nil, true, "file too large"
-	}
-	buf, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
-	if err != nil {
-		return nil, false, err.Error()
-	}
-	if int64(len(buf)) > maxBytes {
-		return nil, true, "file too large"
+	st, buf, tooLarge, readErr := readRegularFileBounded(path, maxBytes)
+	if readErr != "" {
+		return nil, tooLarge, readErr
 	}
 	lastNl := bytes.LastIndexByte(buf, '\n')
 	readOffset := int64(0)
@@ -342,12 +328,12 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 		return boardReadResult{stat: st, readErr: "board.jsonl is not a regular file"}
 	}
 	if st.size > r.maxBoardBytes {
-		return boardReadResult{stat: st, tooLarge: true, readErr: "board.jsonl too large"}
+		return boardReadResult{stat: st, readErr: "board.jsonl too large"}
 	}
 	hit := r.boards[path]
 	if hit != nil && hit.stat == st {
 		r.metrics.boardCacheHits++
-		return boardReadResult{stat: st, msgs: hit.msgs, epoch: hit.epoch, hit: true}
+		return boardReadResult{stat: st, msgs: hit.msgs, epoch: hit.epoch}
 	}
 
 	var chunk *fileChunk
@@ -361,7 +347,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 	if chunk == nil {
 		full, tooLarge, errText := readFullBounded(path, r.maxBoardBytes)
 		if tooLarge {
-			return boardReadResult{stat: st, tooLarge: true, readErr: "board.jsonl too large"}
+			return boardReadResult{stat: st, readErr: "board.jsonl too large"}
 		}
 		if full == nil {
 			return boardReadResult{stat: st, readErr: errText}
@@ -372,7 +358,7 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 	added, addedNonEmpty, addedFailed := parseBoardLines(chunk.completeBuf)
 	remMsgs, _, _ := parseBoardLines(chunk.remBuf)
 	if !isAppend && addedNonEmpty > 0 && len(added) == 0 && addedFailed == addedNonEmpty {
-		return boardReadResult{stat: chunk.stat, corrupt: true, readErr: "board.jsonl parse error"}
+		return boardReadResult{stat: chunk.stat, readErr: "board.jsonl parse error"}
 	}
 	var completeMsgs []rawBoardMsg
 	if isAppend {
@@ -415,11 +401,9 @@ func (r *SwarmReader) readBoardCached(path string) boardReadResult {
 		epoch:        epoch,
 	}
 	return boardReadResult{
-		stat:     chunk.stat,
-		msgs:     msgs,
-		epoch:    epoch,
-		appended: isAppend,
-		fullRead: !isAppend,
+		stat:  chunk.stat,
+		msgs:  msgs,
+		epoch: epoch,
 	}
 }
 
@@ -570,44 +554,69 @@ func extractThinkingHeading(thinking string) string {
 	return oneLineText(matches[len(matches)-1][1], 96)
 }
 
-// transcriptTurnEnded 判定成员当前一轮是否已停止（main.mjs turnEnded）。
-func transcriptTurnEnded(lines []string) bool {
-	var results []swarmTranscriptStep
-	for i := len(lines) - 1; i >= 0; i-- {
-		var step swarmTranscriptStep
-		if json.Unmarshal([]byte(lines[i]), &step) != nil {
-			return false
-		}
-		if step.Type == "GENERIC" {
-			results = append(results, step)
-			continue
-		}
-		if step.Type != "PLANNER_RESPONSE" {
-			return false
-		}
-		if step.Status == "RUNNING" {
-			return false
-		}
-		if len(step.ToolCalls) == 0 {
-			return len(results) == 0
-		}
-		// results 按倒序收集，下标 len(results)-1-wait 对应第 wait 个调用的结果。
-		wait := -1
-		for idx, c := range step.ToolCalls {
-			if c.Name == "swarm_wait" {
-				wait = idx
-				break
-			}
-		}
-		if wait < 0 || len(results) < len(step.ToolCalls) {
-			return false
-		}
-		return results[len(results)-1-wait].Status == "DONE"
+// evalPlannerTurnEnded 判定在倒序扫描中遇到的首条 PLANNER_RESPONSE 是否代表本轮已停止（main.mjs turnEnded）。
+// trailingGenericStatuses 按倒序收集其后的 GENERIC 状态，下标 len-1-wait 对应第 wait 个调用的结果。
+func evalPlannerTurnEnded(step swarmTranscriptStep, trailingGenericStatuses []string) bool {
+	if step.Status == "RUNNING" {
+		return false
 	}
-	return false
+	if len(step.ToolCalls) == 0 {
+		return len(trailingGenericStatuses) == 0
+	}
+	wait := -1
+	for idx, c := range step.ToolCalls {
+		if c.Name == "swarm_wait" {
+			wait = idx
+			break
+		}
+	}
+	if wait < 0 || len(trailingGenericStatuses) < len(step.ToolCalls) {
+		return false
+	}
+	return trailingGenericStatuses[len(trailingGenericStatuses)-1-wait] == "DONE"
 }
 
-// summarizeTranscriptLines 归纳成员 transcript 尾部行；局部窗口内找不到本轮边界时返回 nil 触发扩窗或全量读。
+type turnEndedTracker struct {
+	genericStatuses []string
+	decided         bool
+	idle            bool
+}
+
+func (t *turnEndedTracker) feed(step swarmTranscriptStep) {
+	if t.decided {
+		return
+	}
+	if step.Type == "GENERIC" {
+		t.genericStatuses = append(t.genericStatuses, step.Status)
+		return
+	}
+	t.decided = true
+	if step.Type == "PLANNER_RESPONSE" {
+		t.idle = evalPlannerTurnEnded(step, t.genericStatuses)
+	}
+}
+
+func plannerActivityOf(step swarmTranscriptStep) (activity, kind string, stop bool) {
+	label := ""
+	for _, tc := range step.ToolCalls {
+		if tc.Name == "swarm_wait" {
+			return "", "", true
+		}
+		if d := describeSwarmToolCall(tc); d != "" {
+			label = d
+		}
+	}
+	if label != "" {
+		return label, "tool", true
+	}
+	if heading := extractThinkingHeading(step.Thinking); heading != "" {
+		return heading, "thinking", true
+	}
+	return "", "", false
+}
+
+// summarizeTranscriptLines 单次倒序归纳成员 transcript 尾部行（同时判定本轮是否已停止）；
+// 局部窗口内找不到本轮边界时返回 nil 触发扩窗或全量读。
 func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isPartial bool) *transcriptSummary {
 	steps := totalLines
 	activity := ""
@@ -615,19 +624,19 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 	hasLast := false
 	var last transcriptLastStep
 	bounded := !isPartial
+	var turn turnEndedTracker
 
 	for i := len(lines) - 1; i >= 0; i-- {
 		var step swarmTranscriptStep
 		if json.Unmarshal([]byte(lines[i]), &step) != nil {
+			turn.decided = true
 			continue
 		}
-		if !hasLast && step.StepIndex != nil && *step.StepIndex >= 0 {
-			inferred := *step.StepIndex + 1 + (len(lines) - 1 - i)
-			if inferred > steps {
-				steps = inferred
-			}
-		}
+		turn.feed(step)
 		if !hasLast {
+			if step.StepIndex != nil && *step.StepIndex >= 0 {
+				steps = max(steps, *step.StepIndex+1+(len(lines)-1-i))
+			}
 			hasLast = true
 			last = transcriptLastStep{
 				Type:   step.Type,
@@ -642,31 +651,8 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 		if step.Type != "PLANNER_RESPONSE" {
 			continue
 		}
-		hasWait := false
-		label := ""
-		for _, tc := range step.ToolCalls {
-			if tc.Name == "swarm_wait" {
-				hasWait = true
-				break
-			}
-			if d := describeSwarmToolCall(tc); d != "" {
-				label = d
-			}
-		}
-		if hasWait {
-			bounded = true
-			break
-		}
-		heading := extractThinkingHeading(step.Thinking)
-		if label != "" {
-			activity = label
-			activityKind = "tool"
-			bounded = true
-			break
-		}
-		if heading != "" {
-			activity = heading
-			activityKind = "thinking"
+		if act, kind, stop := plannerActivityOf(step); stop {
+			activity, activityKind = act, kind
 			bounded = true
 			break
 		}
@@ -680,7 +666,7 @@ func summarizeTranscriptLines(lines []string, totalLines int, mtimeNs int64, isP
 		ActivityKind: activityKind,
 		HasLast:      hasLast,
 		Last:         last,
-		Idle:         transcriptTurnEnded(lines),
+		Idle:         turn.idle,
 		MtimeNs:      mtimeNs,
 	}
 }
@@ -705,14 +691,16 @@ func nonEmptyTextLines(buf []byte) []string {
 
 func inferStepCountFromTail(lines []string) (count int, ok bool, missingIndex bool) {
 	for i := len(lines) - 1; i >= 0; i-- {
-		var step swarmTranscriptStep
-		if json.Unmarshal([]byte(lines[i]), &step) != nil {
+		var probe struct {
+			StepIndex *int `json:"step_index"`
+		}
+		if json.Unmarshal([]byte(lines[i]), &probe) != nil {
 			continue
 		}
-		if step.StepIndex == nil || *step.StepIndex < 0 {
+		if probe.StepIndex == nil || *probe.StepIndex < 0 {
 			return 0, false, true
 		}
-		inferred := *step.StepIndex + 1 + (len(lines) - 1 - i)
+		inferred := *probe.StepIndex + 1 + (len(lines) - 1 - i)
 		if inferred < len(lines) {
 			return 0, false, true
 		}
