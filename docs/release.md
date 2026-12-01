@@ -181,6 +181,7 @@ keytool -genkeypair -keystore "$work/zeta-release.p12" -storetype PKCS12 -storep
 | `update.json` | 应用内检查更新读的，格式见下 |
 | `Zeta-vX.Y.Z.msi` | Windows 桌面版（`windows/`，Go + mygo）的安装包（`windows/installer/build.sh` 打的，未做代码签名），按用户装到 `%LOCALAPPDATA%\Programs\Zeta` |
 | `Zeta-vX.Y.Z.msi.sha256` | 同上的格式 |
+| `zeta-helper-linux-amd64.gz`、`zeta-helper-linux-arm64.gz` | 装到主机上的 zeta-helper，gzip 压过：`tools/release package` 从签好的 APK 里带的那两份压出来，解开后和包里的逐字节相同。主机装 zeta-helper 时自己下载它（见 `docs/desktop.md`「和手机版的约定」），客户端按自己带的那一份的哈希核对，所以没有 `.sha256` |
 
 `tools/install.sh --release` 和 `check-download` 只取、只核对手机的前三个。
 

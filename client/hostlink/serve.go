@@ -578,7 +578,7 @@ func (s *Serve) pings(p *sshlink.Process, done <-chan struct{}) {
 
 // OpenServe 在 shell 那台上起 serve：没装 zeta-helper 就先装上。装不上时的错误是给人看的原因。
 func OpenServe(shell Shell, program *Program) (*sshlink.Process, error) {
-	r, err := program.Ensure(shell.plainExec(time.Minute), shell.Name)
+	r, err := program.Ensure(shell)
 	if err != nil {
 		return nil, errors.New("连不上「" + shell.DisplayName() + "」：" + err.Error())
 	}

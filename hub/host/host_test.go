@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/egoist/mygo/i18n"
 	"golang.org/x/crypto/ssh"
 )
@@ -256,6 +257,16 @@ func TestWatchSessionsFollowsTheDevice(t *testing.T) {
 	ev.waitFor(t, "the new session", func() bool { return len(ev.updates) == 2 })
 	if u := ev.updates[1]; u.Full || len(u.Upsert) != 1 || u.Upsert[0].ID != "22222222-2222-3333-4444-555555555555" {
 		t.Errorf("update %+v", u)
+	}
+}
+
+// 正式版的 zeta-helper 让主机从那个版本的 Release 下载（资产名同 tools/release 的 helperAsset）；测试版没有地方下。
+func TestProgramDownloadFollowsBuild(t *testing.T) {
+	if programDownload("zeta-helper", appversion.Version{Code: 7, Name: "0.7.6-dev.3+gabc1234"}) != nil {
+		t.Error("测试版不该有下载地址")
+	}
+	if got := programDownload("zeta-helper", appversion.Version{Code: 7, Name: "0.7.6"})("amd64"); got != "https://github.com/dzshzx/Zeta/releases/download/v0.7.6/zeta-helper-linux-amd64.gz" {
+		t.Errorf("下载地址 %s", got)
 	}
 }
 
