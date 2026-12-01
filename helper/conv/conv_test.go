@@ -69,8 +69,9 @@ type harness struct {
 	starts      []StartOptions
 	history     []byte
 	historyArgs [][]string
-	desks       chan string // 开过的 tmux 窗口：会话号 工作目录
-	attaches    []string    // 接上过的托管进程：标识@从第几行读起
+	historyHold chan struct{} // 不为空时读历史要等它关上才返回
+	desks       chan string   // 开过的 tmux 窗口：会话号 工作目录
+	attaches    []string      // 接上过的托管进程：标识@从第几行读起
 }
 
 func newHarness(t *testing.T) *harness {
@@ -94,6 +95,12 @@ func newHarness(t *testing.T) *harness {
 			return l, nil
 		},
 		History: func(args ...string) ([]byte, error) {
+			h.mu.Lock()
+			hold := h.historyHold
+			h.mu.Unlock()
+			if hold != nil {
+				<-hold
+			}
 			h.mu.Lock()
 			defer h.mu.Unlock()
 			h.historyArgs = append(h.historyArgs, args)

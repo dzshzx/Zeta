@@ -294,6 +294,25 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 	if got, want := mustHistory(t, e, file)[0]["hook_seen"], []any{conv.HookContextKey("第二段")}; !reflect.DeepEqual(got, want) {
 		t.Errorf("压缩之后的 hook_seen %v，应为 %v", got, want)
 	}
+
+	// 被剪掉的那几轮里有过的照样算（Claude Code 比的是文件里的，见 helper/tests/contract/hookcontext）：
+	// 提示跟着那一轮不再显示，表头里照报；事件里不带指纹
+	writeLines(t, file,
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第一段"]},"uuid":"h1"}`,
+		userLine("u1", "你好"),
+		answerLine("a1", "嗯"),
+		userLine("u2", "接着"),
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第二段"]},"uuid":"h2"}`,
+		userLine("u3", "再接着"),
+		cutLine("u2", "a1"),
+		userLine("u4", "改写的"))
+	out = mustHistory(t, e, file)
+	if want := []any{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(out[0]["hook_seen"], want) {
+		t.Errorf("剪过以后的 hook_seen %v，应为 %v", out[0]["hook_seen"], want)
+	}
+	if len(out) != 5 || out[2]["text"] != "第一段" || out[2]["seen"] != nil || out[4]["type"] != "user" {
+		t.Errorf("剪过以后的事件 %v", out[1:])
+	}
 }
 
 // 在子代理里跑的技能：记录里那条结果的 toolUseResult 带着子代理 id（Claude Code 2.x 实际写的字段：status 是 forked），
