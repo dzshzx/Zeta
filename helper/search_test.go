@@ -469,8 +469,8 @@ func TestAgySummaryCacheFollowsItsOwnSummaryRow(t *testing.T) {
 	}
 	sql(`CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
   step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL, workspace_uris text NOT NULL, status text NOT NULL DEFAULT "",
-  parent_conversation_id text NOT NULL DEFAULT "", not_fully_idle numeric NOT NULL DEFAULT false, last_user_input_time datetime NOT NULL);
-INSERT INTO conversation_summaries VALUES
+  parent_conversation_id text NOT NULL DEFAULT "", not_fully_idle numeric NOT NULL DEFAULT false, killed numeric NOT NULL DEFAULT false, last_user_input_time datetime NOT NULL);
+INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES
   ('` + idA + `','First Title','',1,'2026-11-01 08:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','',0,'2026-11-01 08:00:00+00:00'),
   ('` + idB + `','Busy','',1,'2026-11-01 09:00:00+00:00','[]','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-01 09:00:00+00:00');`)
 

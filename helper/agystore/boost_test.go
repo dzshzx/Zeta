@@ -24,6 +24,7 @@ func seedBoostDB(t *testing.T, agyDir string, rowsSQL string) {
 		status TEXT,
 		parent_conversation_id TEXT,
 		not_fully_idle INTEGER,
+		killed INTEGER NOT NULL DEFAULT 0,
 		last_user_input_time TEXT
 	);`
 	cmd := exec.Command(sqlite3Path(), dbPath)
@@ -83,9 +84,9 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 
 	// 2. 运行中状态：L0 仍在跑，Coordinator 虽输出了“Waiting...”但不应被误判 finished
 	seedBoostDB(t, agyDir,
-		`INSERT INTO conversation_summaries VALUES ('`+rootID+`','Fix calc','',4,'2026-11-29T06:50:36Z','','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-29T06:50:30Z');`+
-			`INSERT INTO conversation_summaries VALUES ('`+coordID+`','','',5,'2026-11-29T06:50:41Z','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',1,'');`+
-			`INSERT INTO conversation_summaries VALUES ('`+l0ID+`','','',3,'2026-11-29T06:50:48Z','','CASCADE_RUN_STATUS_RUNNING','`+coordID+`',1,'');`,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+rootID+`','Fix calc','',4,'2026-11-29T06:50:36Z','','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-29T06:50:30Z');`+
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+coordID+`','','',5,'2026-11-29T06:50:41Z','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',1,'');`+
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+l0ID+`','','',3,'2026-11-29T06:50:48Z','','CASCADE_RUN_STATUS_RUNNING','`+coordID+`',1,'');`,
 	)
 
 	// 3. FindSubagent 可从根会话依次下钻 L1 Coordinator 与 L2 Worker
@@ -140,7 +141,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 	}
 
 	// 5. InspectSubagentProgress 汇报运行中阶段与累计工具数
-	prog := InspectSubagentProgress(agyDir, coordID)
+	prog := InspectSubagentProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running || prog.ToolUses != 2 || !strings.Contains(prog.Progress, "Layer 0 Coding Worker") || !strings.Contains(prog.Progress, "Run unit tests") {
 		t.Fatalf("InspectSubagentProgress running = %+v", prog)
 	}
@@ -159,7 +160,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		`{"step_index":0,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-29T06:50:40Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-11-29T06:50:40Z sender=`+coordID+` priority=MESSAGE_PRIORITY_HIGH content=task\n</SYSTEM_MESSAGE>"}`,
 		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:55Z","model":"gemini-4-neon-high","content":"Done."}`,
 	)
-	progDone := InspectSubagentProgress(agyDir, coordID)
+	progDone := InspectSubagentProgress(agyDir, "", coordID)
 	if !progDone.Known || progDone.Running {
 		t.Fatalf("InspectSubagentProgress done = %+v, want Running=false", progDone)
 	}
@@ -287,12 +288,12 @@ func TestBoostRunningWhenDBReportsIdle(t *testing.T) {
 
 	// 还原 agy 1.5.20 真实行为：L1 正在执行工具，但 SQLite 行全部是 IDLE 且 not_fully_idle=0
 	seedBoostDB(t, agyDir,
-		`INSERT INTO conversation_summaries VALUES ('`+coordID+`','','',8,'2026-11-29T07:31:36Z','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',0,'');`+
-			`INSERT INTO conversation_summaries VALUES ('`+l0ID+`','','',2,'2026-11-29T07:31:07Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,'');`+
-			`INSERT INTO conversation_summaries VALUES ('`+l1ID+`','','',2,'2026-11-29T07:35:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,'');`,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+coordID+`','','',8,'2026-11-29T07:31:36Z','','CASCADE_RUN_STATUS_IDLE','`+rootID+`',0,'');`+
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+l0ID+`','','',2,'2026-11-29T07:31:07Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,'');`+
+			`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES ('`+l1ID+`','','',2,'2026-11-29T07:35:00Z','','CASCADE_RUN_STATUS_IDLE','`+coordID+`',0,'');`,
 	)
 
-	prog := InspectSubagentProgress(agyDir, coordID)
+	prog := InspectSubagentProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running {
 		t.Fatalf("SQLite 报 IDLE 但 L1 transcript 未终结时应仍为 Running: %+v", prog)
 	}
@@ -331,7 +332,7 @@ func TestFindSubagentLabelAndPendingChildWithoutDB(t *testing.T) {
 	if anc := FindAncestorTask(agyDir, l0ID, []string{otherCoordID, coordID}); anc != coordID {
 		t.Fatalf("FindAncestorTask = %q, want %q", anc, coordID)
 	}
-	prog := InspectSubagentProgress(agyDir, coordID)
+	prog := InspectSubagentProgress(agyDir, "", coordID)
 	if !prog.Known || !prog.Running || prog.Progress != "Layer 0 Coding Worker" {
 		t.Fatalf("新派发子代理尚未落盘时应视为运行中: %+v", prog)
 	}

@@ -353,6 +353,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		ts.waitingAfterSwarmWait = true
 	}
 	b.emitFinishedToolResult(callID, tr, u)
+	b.applySubagentKill(tr, u.Status == "failed")
 	ts.advanceMsg()
 }
 
@@ -742,6 +743,8 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "exit_plan_mode"
 	case in["TypeName"] != nil && in["Prompt"] != nil:
 		return "invoke_subagent"
+	case isManageSubagentsAction(in["Action"]):
+		return "manage_subagents"
 	case in["CommandLine"] != nil:
 		return "run_command"
 	case in["Target"] != nil && in["Replacement"] != nil:
@@ -762,6 +765,16 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "search_web"
 	}
 	return ""
+}
+
+// isManageSubagentsAction 认 manage_subagents 的 Action 参数（list、kill、kill_all；记录里是 JSON 编码过的字符串）。
+func isManageSubagentsAction(v any) bool {
+	s, _ := v.(string)
+	switch strings.Trim(s, `"`) {
+	case "list", "kill", "kill_all":
+		return true
+	}
+	return false
 }
 
 func hasNonEmptyJSONObject(raw json.RawMessage) bool {
