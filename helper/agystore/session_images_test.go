@@ -24,12 +24,13 @@ func mustWrite(t *testing.T, path string, data []byte) {
 	}
 }
 
-// 产物按内容分种类：图片不读成文字（一张 PNG 读成文字是几十万字的乱码，界面画它会卡死），只给出取图的位置；
-// 认不出的二进制不带正文；文字截在完整的字上。
-func TestArtifactKinds(t *testing.T) {
-	agyDir := t.TempDir()
-	brain := filepath.Join(agyDir, "brain", imageTestSID)
-	png := append(testPNG(""), make([]byte, 4096)...)
+// artifactKindsFixture 在临时目录里放几种产物（图片、Markdown、纯文字、二进制、超过上限的长文字、开头之后才有坏字节的日志），
+// 返回 agy 目录、会话的 brain 目录、那张图的内容，和清单里按名字排好的各项。
+func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds map[string]ArtifactInfo) {
+	t.Helper()
+	agyDir = t.TempDir()
+	brain = filepath.Join(agyDir, "brain", imageTestSID)
+	png = append(testPNG(""), make([]byte, 4096)...)
 	mustWrite(t, filepath.Join(brain, "mockup.png"), png)
 	mustWrite(t, filepath.Join(brain, "plan.md"), []byte("# 计划\n正文"))
 	mustWrite(t, filepath.Join(brain, "notes.txt"), []byte("plain"))
@@ -39,11 +40,17 @@ func TestArtifactKinds(t *testing.T) {
 	mustWrite(t, filepath.Join(brain, "long.txt"), []byte(long))
 	// 开头是文字、认种类的那一段之后才有坏字节：清单和读正文都只看开头，都算文字
 	mustWrite(t, filepath.Join(brain, "mixed.log"), append([]byte(strings.Repeat("a", artifactHeadBytes+10)), 0xff, 'b'))
-
-	kinds := map[string]ArtifactInfo{}
+	kinds = map[string]ArtifactInfo{}
 	for _, a := range new(ArtifactReader).List(agyDir, imageTestSID) {
 		kinds[a.Name] = a
 	}
+	return agyDir, brain, png, kinds
+}
+
+// 产物按内容分种类：图片不读成文字（一张 PNG 读成文字是几十万字的乱码，界面画它会卡死），只给出取图的位置；
+// 清单里带文字产物开头的一小段。
+func TestArtifactKinds(t *testing.T) {
+	agyDir, _, _, kinds := artifactKindsFixture(t)
 	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText, "mixed.log": ArtifactText} {
 		if kinds[name].Kind != want {
 			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
@@ -70,7 +77,11 @@ func TestArtifactKinds(t *testing.T) {
 	if got := artifactPreview([]byte("\n\n" + many)); strings.Count(got, "\n") != artifactPreviewLines-1 || strings.HasPrefix(got, "\n") {
 		t.Errorf("多行只留前 %d 行：%q", artifactPreviewLines, got)
 	}
+}
 
+// 读一份产物的正文：图片和认不出的二进制不带正文；文字截在完整的字上；种类和清单里的一致，开头之后的坏字节换成 U+FFFD。
+func TestReadArtifactByKind(t *testing.T) {
+	agyDir, _, _, kinds := artifactKindsFixture(t)
 	for _, name := range []string{"mockup.png", "dump.bin"} {
 		got, err := ReadArtifact(agyDir, imageTestSID, name)
 		if err != nil || got.Content != "" || got.Kind != kinds[name].Kind || got.Size == 0 {
@@ -84,16 +95,23 @@ func TestArtifactKinds(t *testing.T) {
 	if err != nil || got.Kind != ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
 		t.Errorf("long.txt：种类 %q，截断 %v，长度 %d，合法 UTF-8 %v，err=%v", got.Kind, got.Truncated, len(got.Content), utf8.ValidString(got.Content), err)
 	}
-
 	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
 		t.Errorf("mixed.log：种类 %q，正文长 %d，合法 UTF-8 %v，err=%v", got.Kind, len(got.Content), utf8.ValidString(got.Content), err)
 	}
+}
 
+// 图片产物按清单给的位置取；位置里的版本可以不带；产物被重写后位置跟着变，界面按位置缓存的旧图才会换掉；
+// 指到别处的位置被拒绝。
+func TestArtifactImageByRef(t *testing.T) {
+	agyDir, brain, png, kinds := artifactKindsFixture(t)
+	img := kinds["mockup.png"].Image
+	if img == nil {
+		t.Fatal("图片产物没带位置")
+	}
 	mt, data, err := ReadSessionImage(agyDir, imageTestSID, img.Ref)
 	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(png) {
 		t.Fatalf("按位置取图片产物：类型 %q，%d 字节，err=%v", mt, len(raw), err)
 	}
-	// 位置里的版本可以不带；产物被重写后位置跟着变，界面按位置缓存的旧图才会换掉
 	if _, _, err := ReadSessionImage(agyDir, imageTestSID, ArtifactImagePrefix+"mockup.png"); err != nil {
 		t.Errorf("不带版本的位置取不到：%v", err)
 	}
