@@ -2,7 +2,6 @@ package chatpage
 
 import (
 	"cmp"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -11,7 +10,6 @@ import (
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
-	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/egoist/mygo/i18n"
 )
 
@@ -139,8 +137,5 @@ func waitingText(pr prompt.Prompt) string {
 	case pr.IsPlan:
 		return locales.NotifyPlan()
 	}
-	var input map[string]any
-	_ = json.Unmarshal(pr.Input, &input)
-	title, _ := chatview.DescribeTool(pr.ToolName, input)
-	return locales.NotifyApprove(title)
+	return locales.NotifyApprove(pr.TitleIn(i18n.Locale()))
 }

@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
@@ -146,7 +147,8 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	t := c.Theme()
 	k := inkOf(t)
-	title, detail := stepText(s, c.Locale())
+	locale := c.Locale()
+	title, expandable := stepText(s, locale)
 	header := func(progress float32, expandable bool) {
 		tint := k.icon
 		if s.Running() {
@@ -172,7 +174,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		b.OnClick(func() { open(s.ID) })
 		return
 	}
-	if detail == "" {
+	if !expandable {
 		rowStyle(ui.Row(c)).Children(func() { header(0, false) })
 		return
 	}
@@ -183,15 +185,15 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	rowStyle(p.Trigger).Cursor(ui.CursorPointer).Children(func() { header(p.Progress(), true) })
 	panel := p.Panel(func() {
-		ch.stepDetailView(c, s, detail)
+		ch.stepDetailView(c, s, stepBody(s, locale))
 	})
 	if panel.Valid() {
 		panel.FillWidth().Gap(8).Padding(0, 0, 8, 25)
 	}
 }
 
-// stepText 是一步的标题和展开后的详情（核心写的结果按界面语言 locale 出字）。
-func stepText(s items.Step, locale string) (title, detail string) {
+// stepText 是一步的标题，和它有没有展开后的内容：思考有正文，工具调用有参数或结果（核心写的结果按界面语言 locale 出字）。
+func stepText(s items.Step, locale string) (title string, expandable bool) {
 	if s.Kind == items.Thinking {
 		switch {
 		case s.Thinking:
@@ -201,17 +203,28 @@ func stepText(s items.Step, locale string) (title, detail string) {
 		default:
 			title = locales.ChatThinkingDone()
 		}
-		return title, s.Text
+		return title, s.Text != ""
 	}
-	look := lookOf(s)
-	return look.title, stepDetail(look, s.ResultSaid(locale))
+	return lookOf(s).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != ""
 }
 
-// stepDetailView 是一步展开后的样子：思考按 Markdown 排成淡色字，工具调用是等宽字的灰底块（结果里的图在卡片下面，见 workImages）。
+// stepBody 是一步展开后的文字：思考的正文；工具调用的参数说明接结果，展开时才算。
+func stepBody(s items.Step, locale string) string {
+	if s.Kind == items.Thinking {
+		return s.Text
+	}
+	return stepDetail(ToolDetail(s.Name, s.Input), s.ResultSaid(locale))
+}
+
+// stepDetailView 是一步展开后的样子：思考按 Markdown 排成淡色字，工具调用是等宽字的灰底块（结果里的图在卡片下面，见 workImages）；
+// 参数里没有可说明的、也没有结果时不画块。
 func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	t := c.Theme()
 	if s.Kind == items.Thinking {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
+		return
+	}
+	if detail == "" {
 		return
 	}
 	bg := t.Text.Alpha(0.035)

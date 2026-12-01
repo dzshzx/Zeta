@@ -7,6 +7,8 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/transcript"
+	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
 // 窗口不在前台时：开着的对话来了确认提醒一次（同一个请求再推不再提醒）；别的会话由核心报的忙闲提醒，第一次见的不算；
@@ -150,7 +152,8 @@ func TestWaitingText(t *testing.T) {
 			t.Errorf("%+v：%q，要 %q", c.pr, got, c.want)
 		}
 	}
-	if got := waitingText(prompt.Prompt{Kind: prompt.KindPermission, ToolName: "Bash", Input: []byte(`{"command":"ls"}`)}); !strings.HasPrefix(got, "需要你确认：") || got == "需要你确认：" {
+	if got := waitingText(prompt.Prompt{Kind: prompt.KindPermission, ToolName: "Bash", Input: []byte(`{"command":"ls"}`),
+		Look: transcript.Look{Icon: transcript.IconTerminal, Title: "ls"}}); got != locales.NotifyApprove("ls") {
 		t.Errorf("工具：%q", got)
 	}
 }

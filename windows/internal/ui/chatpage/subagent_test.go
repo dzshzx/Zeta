@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 )
 
 // agentItems 是聊天里派了一个子代理的一轮。
@@ -45,7 +46,7 @@ func TestSubagentPageFromTheChat(t *testing.T) {
 		"prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":0,"running":false,"loaded":false,"missing":false,"file":"","skipped":0,"state":"loading"}`)
 	f.tt.Frame()
 	f.see(t, "查找读配置的地方", "正在读取", "子代理类型 Explore", "交给它的指令", "正在读取…")
-	f.link().Push(agentLog)
+	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
 	f.see(t, "运行中", "子代理类型 Explore · 模型 claude-haiku-4-5 · 工具调用 2 次", "找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。", "正在工作")
 	f.notSee(t, "正在读取…")
@@ -124,7 +125,7 @@ func TestSubagentPageSplicesPushes(t *testing.T) {
 	f.newChat(t)
 	f.pushItems(agentItems)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
-	f.link().Push(agentLog)
+	f.link().Push(uitest.ToolLooks(agentLog))
 	f.tt.Frame()
 	v := f.app.pane.pages.stack[0].agent
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","at":2,"remove":0,"items":[{"kind":"answer","id":"s3","text":"再看 server.go。"}],
@@ -145,7 +146,7 @@ func TestSubagentPromptExpands(t *testing.T) {
 	long := strings.Repeat("一行很长的指令。", 30)
 	f.pushItems(agentItems)
 	f.app.openSubagent(f.app.pane, "toolu_a1")
-	f.link().Push(strings.Replace(agentLog, "找出所有直接读 config 文件的地方，列出文件和行号", long, 1))
+	f.link().Push(uitest.ToolLooks(strings.Replace(agentLog, "找出所有直接读 config 文件的地方，列出文件和行号", long, 1)))
 	f.tt.Frame()
 	f.click(t, "展开指令")
 	f.click(t, "收起")
@@ -256,7 +257,7 @@ func (f *chatFixture) openSubagentWith(t *testing.T, log string) {
 	f.tt.Advance(time.Second) // 展开的动画走完
 	f.tt.Frame()
 	f.click(t, "子代理：查找读配置的地方")
-	f.link().Push(log)
+	f.link().Push(uitest.ToolLooks(log))
 	f.tt.Frame()
 	f.tt.Advance(2 * time.Second)
 	f.tt.Frame()

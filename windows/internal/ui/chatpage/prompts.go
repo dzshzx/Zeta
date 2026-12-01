@@ -139,8 +139,7 @@ func cardButton(c *ui.Context, label string, primary, disabled bool, do func()) 
 func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 	var input map[string]any
 	_ = json.Unmarshal(pr.Input, &input)
-	title, detail := chatview.DescribeTool(pr.ToolName, input)
-	summary := []string{title}
+	summary := []string{pr.TitleIn(c.Locale())}
 	if pr.AgentID != "" {
 		summary = append(summary, locales.PromptFromSubagent(cmp.Or(pr.AgentLabelIn(c.Locale()), locales.PromptBackgroundSubagent())))
 	}
@@ -149,7 +148,7 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 	}
 	f := &p.form
 	widget.Panel(c, locales.PromptToolTitle(), strings.Join(summary, "\n"), 460, func() {
-		detailBlock(c, detail)
+		detailBlock(c, chatview.ToolDetail(pr.ToolName, input))
 		if len(pr.SuggestionLines) > 0 {
 			widget.Choice(c, locales.PromptDontAskAgain(), strings.Join(pr.SuggestionLinesIn(c.Locale()), "\n"), widget.MarkCheck, f.remember).
 				OnClick(func() { f.remember = !f.remember })

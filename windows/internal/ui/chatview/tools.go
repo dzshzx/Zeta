@@ -11,25 +11,33 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolLook 是一次工具调用在列表里的样子：图标、一行标题、展开后先显示的参数说明（结果接在它后面）。
+// toolLook 是一次工具调用在列表里的样子：图标和一行标题。展开后的详情另算（ToolDetail）。
 type toolLook struct {
-	icon   *ui.SVG
-	title  string
-	detail string
+	icon  *ui.SVG
+	title string
 }
 
 // maxResultRunes：展开后结果最多显示这么多字，再多的截掉。
 const maxResultRunes = 3000
 
-// lookOf 是一步工具调用的样子：标题和说明由核心 transcript.PresentToolMap 按当前界面语言给出（各端同一套说法），
-// 这里只把它的图标类别换成桌面版的图标。
+// lookOf 是一步工具调用的样子，照核心随步骤下发的（docs/core.md「工具调用的样子」）：标题有种类码时按当前界面语言出字，
+// 图标类别换成桌面版的图标。
 func lookOf(s items.Step) toolLook {
-	p := transcript.PresentToolMap(s.Name, s.Input, i18n.Locale())
-	icon, ok := toolIcons[p.Icon]
-	if !ok {
-		icon = iconWrench
+	return toolLook{toolIcon(s.Icon), s.TitleSaid(i18n.Locale())}
+}
+
+// toolIcon 是图标类别 kind 在桌面版的图标；认不出的是扳手。
+func toolIcon(kind string) *ui.SVG {
+	if icon, ok := toolIcons[transcript.ToolIcon(kind)]; ok {
+		return icon
 	}
-	return toolLook{icon, p.Title, p.Detail}
+	return iconWrench
+}
+
+// ToolDetail 是一次工具调用（工具名 name、参数 input）展开后先显示的参数说明，按当前界面语言。
+// 桌面版和核心在同一个进程里，直接调核心的 transcript.PresentToolMap；要显示时才算（整份参数、Write 的整个文件可能很长）。
+func ToolDetail(name string, input map[string]any) string {
+	return transcript.PresentToolMap(name, input, i18n.Locale()).Detail
 }
 
 // toolIcons 把核心的图标类别对应到桌面版的图标。
@@ -62,9 +70,9 @@ func firstNonBlank(values ...string) string {
 }
 
 // stepDetail 是一步工具调用展开后的文字：参数说明，空一行接结果（太长的截掉）。
-func stepDetail(look toolLook, result string) string {
+func stepDetail(detail, result string) string {
 	var b strings.Builder
-	b.WriteString(strings.TrimSpace(look.detail))
+	b.WriteString(strings.TrimSpace(detail))
 	if r := strings.TrimSpace(result); r != "" {
 		if b.Len() > 0 {
 			b.WriteString("\n\n")
@@ -81,10 +89,4 @@ func stepDetail(look toolLook, result string) string {
 func baseName(path string) string {
 	path = strings.TrimRight(path, "/")
 	return path[strings.LastIndexByte(path, '/')+1:]
-}
-
-// DescribeTool 是一次工具调用（工具名 name、参数 input）的一行标题和说明，和列表里的说法一样；工具确认用。
-func DescribeTool(name string, input map[string]any) (title, detail string) {
-	look := lookOf(items.Step{Kind: items.Tool, Name: name, Input: input})
-	return look.title, look.detail
 }
