@@ -28,6 +28,9 @@ type QuotaStore struct {
 // quotaDir 是存额度的目录（相对家目录）。
 const quotaDir = ".cache/zeta-quota"
 
+// credentialsFile 是 Claude Code 存登录令牌的文件（相对家目录）。
+const credentialsFile = ".claude/.credentials.json"
+
 // login 是在用的登录（~/.claude.json 的 oauthAccount）：登录编号和套餐展示名（Claude Code 照服务器的账号资料写的，Max 20x
 // 现在叫 Ultra，get_usage 报的订阅类型仍是 max）。没登录时都为空。只解码这两项。
 type login struct {
@@ -88,7 +91,33 @@ func (s QuotaStore) load(account string) (*Snapshot, error) {
 	if json.Unmarshal(data, &snap) != nil || snap.UpdatedAt.IsZero() {
 		return nil, nil // 坏了的当作没有，下次有数时覆盖
 	}
+	if snap.Unavailable && s.credentialsChanged().After(snap.UpdatedAt) {
+		return nil, nil
+	}
 	return &snap, nil
+}
+
+// credentialsChanged 是凭据文件上次改写的时刻：重新登录、换号、令牌续期都会改写它。凭据不在这个文件里（macOS 存在钥匙串）
+// 或读不到时为零值。
+//
+// 「这种登录没有订阅额度」（Snapshot.Unavailable）是答话的进程照自己的登录状态说的：Claude Code 不联网，只看进程里有没有
+// 带 profile 权限的订阅登录（2.1.333 的 get_usage 实测），令牌失效被清掉、还没登录好的进程也这么答。所以这句判断只在凭据
+// 没再改写时算数（load）；起进程时顺便问额度的间隔也只对同一份登录算（LoginStamp）。
+func (s QuotaStore) credentialsChanged() time.Time {
+	info, err := os.Stat(filepath.Join(s.Home, credentialsFile))
+	if err != nil {
+		return time.Time{}
+	}
+	return info.ModTime()
+}
+
+// LoginStamp 认得出在用的登录换没换：登录编号加凭据文件改写的时刻，重新登录、换号、令牌续期后不一样。没登录时为空。
+func (s QuotaStore) LoginStamp() string {
+	in, err := s.login()
+	if err != nil || in.UUID == "" {
+		return ""
+	}
+	return in.UUID + "@" + s.credentialsChanged().UTC().Format(time.RFC3339Nano)
 }
 
 func (s QuotaStore) save(account string, snap Snapshot) error {

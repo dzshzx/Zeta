@@ -239,3 +239,32 @@ func TestQuotaSink(t *testing.T) {
 		t.Fatalf("存下的额度：%v", snap)
 	}
 }
+
+// 起进程时顺便问额度的五分钟间隔只对同一份登录算：重新登录（凭据重写）后起的头一个进程照问，新登录的额度不用等上一份
+// 登录问过以后的五分钟。
+func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
+	home := t.TempDir()
+	fakeLogin(t, home, "uuid-a", "a@example.com")
+	credentials := filepath.Join(home, ".claude/.credentials.json")
+	writeFile(t, credentials, `{}`)
+	loggedIn := time.Date(2026, 11, 22, 7, 0, 0, 0, time.UTC)
+	if err := os.Chtimes(credentials, loggedIn, loggedIn); err != nil {
+		t.Fatal(err)
+	}
+	q := newQuotaSink(newEnvAt(home, "zeta"), nil)
+	q.now = func() time.Time { return loggedIn.Add(time.Hour) }
+
+	if !q.ClaimQuery() || q.ClaimQuery() {
+		t.Fatal("头一次该问、紧接着不该再问")
+	}
+	relogin := loggedIn.Add(time.Hour)
+	if err := os.Chtimes(credentials, relogin, relogin); err != nil {
+		t.Fatal(err)
+	}
+	if !q.ClaimQuery() {
+		t.Fatal("重新登录后起的进程该问")
+	}
+	if q.ClaimQuery() {
+		t.Fatal("同一份登录紧接着不该再问")
+	}
+}

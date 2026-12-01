@@ -266,7 +266,8 @@ func relayQuotaReply(harness, method, relay string) (any, error) {
 	return nil, errors.New("unknown method: " + method)
 }
 
-// autoQuotaEvery 是起对话进程时顺便问额度的最短间隔，这台主机上的对话共用：Claude Code 取额度的接口会限流。
+// autoQuotaEvery 是起对话进程时顺便问额度的最短间隔，这台主机上的对话共用：Claude Code 取额度的接口会限流。只对同一份
+// 登录算：登录换了（quotaSink.loginStamp 变了）以后起的头一个进程照问。
 const autoQuotaEvery = 5 * time.Minute
 
 // quotaSink 是对话交来的额度的去处（conv.Deps.Quota）：输出里的 rate_limit_event、起进程时顺便问的 get_usage，
@@ -274,17 +275,22 @@ const autoQuotaEvery = 5 * time.Minute
 type quotaSink struct {
 	store        quotaStore
 	currentRelay func() string
-	logPrefix    string
-	now          func() time.Time
-	changed      func() // 存了以后调（推给订阅的客户端，见 quotaWatch）；可以是 nil
+	// loginStamp 认得出在用的登录换没换（accounts.QuotaStore.LoginStamp）；nil 是不分（agy 的额度由桥自己问，不看这个）。
+	loginStamp func() string
+	logPrefix  string
+	now        func() time.Time
+	changed    func() // 存了以后调（推给订阅的客户端，见 quotaWatch）；可以是 nil
 
 	mu        sync.Mutex
 	lastAsked time.Time // 上次起进程时顺便问的时刻
+	askedAs   string    // 那次问的是哪份登录（loginStamp）
 }
 
 func newQuotaSink(e *env, changed func()) *quotaSink {
 	b := quotaBackendFor(e, sessionproto.HarnessClaude)
-	return &quotaSink{store: b.store, currentRelay: b.currentRelay, logPrefix: "存额度", now: time.Now, changed: changed}
+	stamp := accounts.QuotaStore{Home: e.home}.LoginStamp
+	return &quotaSink{store: b.store, currentRelay: b.currentRelay, loginStamp: stamp, logPrefix: "存额度", now: time.Now,
+		changed: changed}
 }
 
 func newAgyQuotaSink(e *env, changed func()) *quotaSink {
@@ -318,11 +324,15 @@ func (q *quotaSink) ClaimQuery() bool {
 	}
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	stamp := ""
+	if q.loginStamp != nil {
+		stamp = q.loginStamp()
+	}
 	now := q.now()
-	if !q.lastAsked.IsZero() && now.Sub(q.lastAsked) < autoQuotaEvery {
+	if !q.lastAsked.IsZero() && now.Sub(q.lastAsked) < autoQuotaEvery && stamp == q.askedAs {
 		return false
 	}
-	q.lastAsked = now
+	q.lastAsked, q.askedAs = now, stamp
 	return true
 }
 
