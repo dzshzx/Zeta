@@ -187,7 +187,7 @@ func cmdDesk(e *env, w io.Writer, id, cwd string) error {
 	}
 }
 
-// deskHarness 是会话 id 所属的工具：有会话记录 file 时按记录认，没有时（托管进程刚起）按会话号认。
+// deskHarness 是会话 id 所属的工具：有会话记录 file 时按记录认，没有时（托管进程刚起）按会话号认。终端窗口、打开对话时用。
 func deskHarness(e *env, id, file string) harness {
 	if file != "" {
 		return recordHarness(file)

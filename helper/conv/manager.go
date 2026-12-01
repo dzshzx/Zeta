@@ -440,13 +440,10 @@ func (m *Manager) resolveOpenHarness(r request) string {
 	if r.Harness != "" {
 		return sessionproto.NormalizeHarness(r.Harness)
 	}
-	if strings.HasSuffix(r.File, "/.system_generated/logs/transcript.jsonl") {
-		return sessionproto.HarnessAgy
+	if (r.Session != "" || r.File != "") && m.deps.SessionHarness != nil {
+		return sessionproto.NormalizeHarness(m.deps.SessionHarness(r.Session, r.File))
 	}
-	if r.Session != "" && m.deps.SessionHarness != nil {
-		return sessionproto.NormalizeHarness(m.deps.SessionHarness(r.Session))
-	}
-	return sessionproto.HarnessClaude
+	return sessionproto.NormalizeHarness("")
 }
 
 func (m *Manager) find(client int, name string) *Conversation {

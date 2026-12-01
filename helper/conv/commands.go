@@ -10,7 +10,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // 斜杠命令（conv.state 的 commands）：Claude Code 在 initialize 的应答里给，核心滤掉 __ 开头的内部命令，按工作目录记下这台主机上
@@ -50,23 +50,22 @@ func (s *CommandStore) load() {
 	}
 }
 
-const agyCommandPrefix = "agy\x00"
-
+// commandBucketKey 是工具 harness 在工作目录 cwd 的那一项的键：默认的工具（Claude Code，这个文件分工具之前就有）只用 cwd，
+// 别的工具前面加上「工具名\x00」。
 func commandBucketKey(harness, cwd string) string {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return agyCommandPrefix + cwd
+	if name := harnessdef.For(harness).Name(); name != harnessdef.For("").Name() {
+		return name + "\x00" + cwd
 	}
 	return cwd
 }
 
+// sameCommandHarness：键 bucketKey 是工具 harness 的。
 func sameCommandHarness(bucketKey, harness string) bool {
-	isAgy := sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy
-	return strings.HasPrefix(bucketKey, agyCommandPrefix) == isAgy
-}
-
-// Recall 是工作目录 cwd 上次拿到的 Claude 斜杠命令。
-func (s *CommandStore) Recall(cwd string) json.RawMessage {
-	return s.RecallFor(sessionproto.HarnessClaude, cwd)
+	name, _, ok := strings.Cut(bucketKey, "\x00")
+	if !ok {
+		name = ""
+	}
+	return harnessdef.For(name).Name() == harnessdef.For(harness).Name()
 }
 
 // RecallFor 是引擎 harness 在工作目录 cwd 上次拿到的命令；没有时用同一引擎最近拿到的那份。
@@ -90,11 +89,6 @@ func (s *CommandStore) RecallFor(harness, cwd string) json.RawMessage {
 		return nil
 	}
 	return newest.Commands
-}
-
-// Remember 记下工作目录 cwd 刚拿到的 Claude 斜杠命令 list。
-func (s *CommandStore) Remember(cwd string, list json.RawMessage) {
-	s.RememberFor(sessionproto.HarnessClaude, cwd, list)
 }
 
 // RememberFor 记下引擎 harness 在工作目录 cwd 刚拿到的命令 list，写进文件；和记着的一样时不写。

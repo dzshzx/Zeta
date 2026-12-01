@@ -210,7 +210,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 额度都是 Claude Code 给的。各账号最近一次的数存在 `~/.cache/zeta-quota/`（按 `~/.claude.json` 里的登录编号分开，同一台上各个包共用），换了号读到的就是新号的。这一组只读写小文件，快。数从三条路进来，存进同一份：
 
-- 对话输出里的 `rate_limit_event`（模型请求的响应头带着 5 小时和每周窗口，数变了 Claude Code 就发一条）：核心收到就把 `rate_limit_info` 并进存着的额度（`conv.Deps.QuotaFor` → `helper/accounts.go` 的 `quotaSink` → `QuotaStore.Event`），客户端不用转交。
+- 对话输出里的 `rate_limit_event`（模型请求的响应头带着 5 小时和每周窗口，数变了 Claude Code 就发一条）：核心收到就把 `rate_limit_info` 并进存着的额度（`conv.Harness.Quota` → `helper/accounts.go` 的 `quotaSink` → `QuotaStore.Event`），客户端不用转交。
 - 核心起或接上对话进程时顺便问一次 get_usage（排在 initialize 之后），成功的应答存进去（`QuotaStore.Usage`）；这台主机上同一份登录 5 分钟内只问一次（`autoQuotaEvery`），Claude Code 取额度的接口会限流；登录换了（重新登录、换号，`QuotaStore.LoginStamp` 变了）以后起的头一个进程照问；问了但进程的连接先结束、没等到应答的（取模型清单的临时对话拿到清单就结束）不算问过（`Quota.QueryDropped`）。
 - 客户端要马上刷新时（打开额度页、点刷新）：`conv.quota` 借开着的进程问，应答交给 `quota.usage`；没有开着的进程可借，或借的进程没等到应答就结束了（`conv.quota` 答 `errNoProcess`）时，交给 `quota.usage` 的是空的应答，核心自己单起一个只答这个问题的 Claude Code（`accounts.QueryUsage`：不发消息、不存会话、不起 MCP 服务器，带着 `ZETA_HOST=<包>/quota` 的记号，全程拿着换号的锁；没登录时不起，答存着的），问到的同样存进去。
 

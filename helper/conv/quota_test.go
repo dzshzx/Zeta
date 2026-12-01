@@ -96,7 +96,7 @@ func (q *fakeQuota) got() (infos, usages []string) {
 func TestRateLimitEventToQuota(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{}
-	h.m.deps.Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
@@ -117,7 +117,7 @@ func TestRateLimitEventToQuota(t *testing.T) {
 func TestQuotaAskedWhenProcessStarts(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 1}
-	h.m.deps.Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
@@ -189,7 +189,7 @@ func (q *fakeQuota) claimed() int {
 func TestQuotaNotAskedOnRelay(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{relay: true}
-	h.m.deps.Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c, l := h.conv(1, "a"), h.link(0)
@@ -248,7 +248,7 @@ func (q *fakeQuota) droppedCount() int {
 func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 	h := newHarness(t)
 	q := &fakeQuota{allow: 2}
-	h.m.deps.Quota = q
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).Quota = q
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
 	c := h.conv(1, "a")

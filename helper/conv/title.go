@@ -102,7 +102,7 @@ func describe(items []*transcript.Item) string {
 
 // requestTitle：一轮正常结束后，新对话请 Claude Code 起标题。
 func (c *Conversation) requestTitle() {
-	if c.isAgy() {
+	if !c.def().Caps().AutoTitle {
 		return
 	}
 	p := c.proc

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/usage"
@@ -104,9 +105,6 @@ func control(subtype string, fields ...any) map[string]any {
 // 后台子代理接着跑；不声明时 Claude Code 会把后台子代理一起结束。一个进程只认第一次 initialize 里的声明。
 func initializeRequest() map[string]any { return control("initialize", "perTaskStopAffordance", true) }
 
-// codeRewindEnv 打开 Claude Code 的文件快照，「还原代码」要用。
-var codeRewindEnv = map[string]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"}
-
 // launchOptions 是现在起进程用的客户端设置。
 func (c *Conversation) launchOptions() Options {
 	if o, ok := c.options[c.starter]; ok {
@@ -137,83 +135,19 @@ func (c *Conversation) phoneHolder() bool {
 	return false
 }
 
-// imagesHint 告诉模型发图的规矩：用户选的图片，原文件传到主机上、写进消息开头的附件行，客户端另把缩小的一份
-// 随消息内联（Image.Original 指明是哪个文件的），orderImages 排在别的图后面、和附件行同序。内联的那份长边只有约 1568，
-// 看不清时去读原文件。
-const imagesHint = "When the user attaches image files ([Attached file: ...] lines), the message also carries a downscaled copy of each one as an inline image, " +
-	"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
-	"read the original file with the Read tool or other tools instead of guessing."
-
-const agyImagesHint = "When the user attaches image files ([Attached file: ...] lines), the message also carries a downscaled copy of each one as an inline image, " +
-	"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
-	"read the original file with read_file or other tools instead of guessing."
-
-func (c *Conversation) appendCommonLaunchArgs(args []string, mode, prompt string) []string {
+// launchArgs 是起进程的参数（harnessdef.Harness.LaunchArgs）。没指定模型时不指定：接着已有会话时照记录用原来的模型；
+// 终端里换过模型、之后还没有回答的指定换成的那个。
+func (c *Conversation) launchArgs(mode string, o Options) []string {
 	model := c.switchedInTerminal
 	if c.model != nil {
 		model = *c.model
 	}
-	if model != "" {
-		args = append(args, "--model", model)
-	}
-	if mode != "" {
-		args = append(args, "--permission-mode", mode)
-	}
-	if c.effort != "" {
-		args = append(args, "--effort", c.effort)
-	}
-	if prompt != "" {
-		args = append(args, "--append-system-prompt", prompt)
-	}
-	return args
-}
-
-// launchArgs 是起 Claude Code 进程的参数。没指定模型时不带 --model：接着已有会话时 Claude Code 照记录用原来的模型；
-// 终端里换过模型、之后还没有回答的指定换成的那个。
-func (c *Conversation) launchArgs(mode string, o Options) []string {
-	if c.isAgy() {
-		return c.agyLaunchArgs(mode, o)
-	}
-	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
-		"--include-partial-messages", "--permission-prompt-tool", "stdio"}
-	// 接着原会话；分支则从原会话复制出新会话（发出第一条消息时才写出记录）
-	args = append(args, c.sessionArgs()...)
-	// 只是允许之后切到完全放行（没有它 set_permission_mode 切不过去），不放行任何东西
-	args = append(args, "--allow-dangerously-skip-permissions")
-	args = c.appendCommonLaunchArgs(args, mode, strings.TrimSpace(imagesHint+" "+o.SystemPrompt+" "+c.launchHint))
-	args = append(args, c.launchChoiceArgs()...)
-	// 手机工具：一个不开端口的 MCP 服务器，消息走控制通道，由声明了 phone 的客户端应答
-	if o.MCPConfig != "" && c.phoneHolder() {
-		args = append(args, "--mcp-config", o.MCPConfig)
-	}
-	return args
-}
-
-// agyLaunchArgs 生成传给 agy-bridge 的启动参数。
-func (c *Conversation) agyLaunchArgs(mode string, o Options) []string {
-	var args []string
-	if c.cwd != "" {
-		args = append(args, "--cwd", c.cwd)
-	}
-	if c.session != "" {
-		args = append(args, "--resume", c.session)
-	}
-	args = c.appendCommonLaunchArgs(args, mode, strings.TrimSpace(agyImagesHint+" "+o.SystemPrompt+" "+c.launchHint))
-	if strings.TrimSpace(c.title) != "" {
-		args = append(args, "--title", c.title)
-	}
-	args = append(args, c.launchChoiceArgs()...)
-	if c.sandbox {
-		args = append(args, "--sandbox")
-	}
-	// 本对话全部放行跟着对话走：桥闲置收掉后再起（--resume）照样开着
-	if c.allow.process {
-		args = append(args, "--allow-all")
-	}
-	if c.phoneHolder() {
-		args = append(args, "--phone-mcp")
-	}
-	return args
+	return c.def().LaunchArgs(harnessdef.Launch{
+		Cwd: c.cwd, Title: c.title, Session: c.session, ForkSource: c.forkSource,
+		Model: model, Mode: mode, Effort: c.effort, SystemPrompt: o.SystemPrompt + " " + c.launchHint,
+		Agent: c.agent, ExtraDirs: c.extraDirs, Sandbox: c.sandbox, AllowAll: c.allow.process,
+		Phone: c.phoneHolder(), MCPConfig: o.MCPConfig,
+	})
 }
 
 // joinRequests：托管脚本没起新进程、接上了本包已在跑这个会话的进程时先发的请求：
@@ -223,7 +157,7 @@ func (c *Conversation) joinRequests(mode string) []map[string]any {
 	if mode != "" {
 		out = append(out, control("set_permission_mode", "mode", mode))
 	}
-	if c.isAgy() {
+	if c.def().Caps().AllowAll {
 		out = append(out, control("set_allow_all", "allow_all", c.allow.process))
 	}
 	if c.model != nil {
@@ -254,10 +188,8 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 	for k, v := range o.Env {
 		env[k] = v
 	}
-	if !c.isAgy() {
-		for k, v := range codeRewindEnv {
-			env[k] = v
-		}
+	for k, v := range c.def().LaunchEnv() {
+		env[k] = v
 	}
 	p := newProcess()
 	var join [][]byte
@@ -280,11 +212,11 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 // carriedUsage 是要起的进程带着的累计用量（usage.Carried）：新对话从零起；续上会话、分支时是 --resume 的那份会话记录里
 // 最后一行 cost-state 记的，Claude Code 从它接着累计。找不到、读不了记录时不知道（nil）。
 func (c *Conversation) carriedUsage() *usage.Carried {
-	resumed := cmp.Or(c.session, c.forkSource) // 同 sessionArgs
+	resumed := cmp.Or(c.session, c.forkSource) // 同起进程时接着的（harnessdef.Launch 的 Session、ForkSource）
 	if resumed == "" {
 		return &usage.Carried{}
 	}
-	if c.isAgy() || c.deps.SessionFile == nil {
+	if !c.def().Caps().CarriedUsage || c.deps.SessionFile == nil {
 		return nil
 	}
 	file := c.deps.SessionFile(resumed)
@@ -320,7 +252,7 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.changed()
 }
 
-// autoQueryQuota：起进程时顺便问一次订阅额度，应答交给 Deps.Quota 存起来，客户端不用再问。多久问一次由 Deps.Quota 定；
+// autoQueryQuota：起进程时顺便问一次订阅额度，应答交给工具给的 Harness.Quota 存起来，客户端不用再问。多久问一次由它定；
 // 答的是错误（比如这种登录没有额度可查）时不算数。
 func (c *Conversation) autoQueryQuota(p *process) {
 	q := c.quotaSink()
@@ -462,17 +394,13 @@ func (c *Conversation) onExit(p *process, e Exit) {
 		c.turnFinished(outcomeInterrupted)
 	}
 	if wasBusy || e.Code != 0 {
-		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.cwd, c.isAgy()), true)
+		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.cwd, c.def().DisplayName()), true)
 	}
 	c.changed()
 }
 
-// exitNotice 是进程意外退出时列表里的那句。
-func exitNotice(e Exit, fresh bool, cwd string, isAgy bool) locales.Msg {
-	tool := "Claude Code"
-	if isAgy {
-		tool = "Antigravity"
-	}
+// exitNotice 是进程意外退出时列表里的那句，tool 是工具的名字（harnessdef.Harness.DisplayName）。
+func exitNotice(e Exit, fresh bool, cwd, tool string) locales.Msg {
 	detail := strings.TrimSpace(e.Stderr)
 	if n := len([]rune(detail)); n > 600 {
 		detail = string([]rune(detail)[n-600:])

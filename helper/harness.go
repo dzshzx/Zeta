@@ -14,18 +14,18 @@ import (
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// harness 是核心对一种工具（Claude Code、Antigravity）在这台主机上要做的事：账号与额度、对话进程、会话记录与会话。
-// 每种工具一个实现。按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；
+// harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
+// harnessdef.Harness，这里加上在这台主机上要做的事：账号与额度、对话的部件、会话记录与会话。每种工具一个实现。按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；
 // 调用方只调方法，不按名字分支，加一种工具只加一个实现。
 //
 // 实现都是没有状态的值：要用这台主机的目录时传 e，要缓存的由调用方拿着（defaultMode 返回的读取函数、quota 的存储）。
 // 方法可以在几个 goroutine 里同时调。
 type harness interface {
-	// name 是协议里的工具名（sessionproto.HarnessClaude、HarnessAgy）。
-	name() string
+	harnessdef.Harness
 
 	// accounts 是这种工具在这台主机上的账号（accounts.* 方法），lang 是发请求的客户端的语言。
 	accounts(e *env, lang string) accountHost
@@ -34,12 +34,11 @@ type harness interface {
 	// quota 是这种工具的订阅额度（quota.* 方法、对话交来的额度、quota.watch）。
 	quota(e *env) quotaBackend
 
-	// defaultMode 返回读新对话默认权限模式的函数：读这种工具的设置文件，文件没变不重读，没设时为空。
-	defaultMode(e *env) func() string
 	// launch 是起托管进程前对参数和环境的最后一步（在用中转时带上中转的设置）。不改传进来的 env。
 	launch(e *env, args []string, env map[string]string) ([]string, map[string]string)
-	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存。
-	conversation(e *env) *conv.Harness
+	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存，
+	// 额度存了以后调 quotaChanged。
+	conversation(e *env, quotaChanged func()) *conv.Harness
 	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
 	ownsProcess(argv [][]byte) bool
 
@@ -71,12 +70,12 @@ const (
 )
 
 // harnesses 是核心认得的全部工具。Claude Code 排最后：它的会话记录和会话号没有别的工具那样的记号，认不出是别的就是它的。
-var harnesses = []harness{agyHarness{}, claudeHarness{}}
+var harnesses = []harness{agyHarness{harnessdef.Agy}, claudeHarness{harnessdef.Claude}}
 
 // harnessFor 是名字 name 的工具；空串和不认识的按 Claude Code（sessionproto.NormalizeHarness）。
 func harnessFor(name string) harness {
 	name = sessionproto.NormalizeHarness(name)
-	return pickHarness(func(h harness) bool { return h.name() == name })
+	return pickHarness(func(h harness) bool { return h.Name() == name })
 }
 
 // recordHarness 是会话记录 path 所属的工具。
@@ -115,9 +114,7 @@ type accountHost interface {
 }
 
 // claudeHarness 是 Claude Code：配置在 ~/.claude，会话记录在 ~/.claude/projects，账号由 claude-switch 管（helper/accounts）。
-type claudeHarness struct{}
-
-func (claudeHarness) name() string { return sessionproto.HarnessClaude }
+type claudeHarness struct{ harnessdef.Harness }
 
 type claudeAccounts struct {
 	*accounts.Host
@@ -155,15 +152,16 @@ func (claudeHarness) quota(e *env) quotaBackend {
 	}
 }
 
-func (claudeHarness) defaultMode(e *env) func() string {
-	return (&defaultModeCache{path: e.claude + "/settings.json"}).get
-}
-
 func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
 	return launchArgs(e.home, args), env
 }
 
-func (claudeHarness) conversation(*env) *conv.Harness { return &conv.Harness{} }
+func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
+	return &conv.Harness{
+		DefaultMode: (&defaultModeCache{path: e.claude + "/settings.json"}).get,
+		Quota:       newQuotaSink(h.quota(e), quotaChanged),
+	}
+}
 
 func (claudeHarness) ownsProcess(argv [][]byte) bool {
 	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
@@ -197,11 +195,9 @@ func (claudeHarness) resumeCommand(id string) string { return "claude --resume "
 
 // agyHarness 是 Antigravity CLI（agy）：配置和会话都在 ~/.gemini/antigravity-cli（helper/agystore），账号由 helper/agyacct 管，
 // 对话经 zeta-helper agy-bridge 起。
-type agyHarness struct{}
+type agyHarness struct{ harnessdef.Harness }
 
 var agyLogins agyacct.LoginFlow
-
-func (agyHarness) name() string { return sessionproto.HarnessAgy }
 
 type agyAccounts struct{ *agyacct.Host }
 
@@ -229,10 +225,6 @@ func (agyHarness) quota(e *env) quotaBackend {
 	}
 }
 
-func (agyHarness) defaultMode(e *env) func() string {
-	return (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyDefaultModeFromSettings}).get
-}
-
 func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
 	env = maps.Clone(env)
 	if env == nil {
@@ -249,10 +241,17 @@ func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string
 	return args, env
 }
 
-func (agyHarness) conversation(e *env) *conv.Harness {
+func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	artifacts, swarm := new(agystore.ArtifactReader), agystore.NewSwarmReader(nil)
+	settings := e.agy + "/settings.json"
+	toolPermission := (&defaultModeCache{path: settings, parse: claudecfg.AgyToolPermissionFromSettings}).get
+	quota := h.quota(e)
 	return &conv.Harness{
-		Artifacts: func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
+		DefaultMode:    (&defaultModeCache{path: settings, parse: claudecfg.AgyDefaultModeFromSettings}).get,
+		Quota:          newQuotaSink(quota, quotaChanged),
+		QueryQuota:     func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
+		AllowAllLocked: func() bool { return toolPermission() == claudecfg.AgyToolAlwaysProceed },
+		Artifacts:      func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
 		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
 			return agystore.ReadArtifact(e.agy, session, name)
 		},

@@ -39,7 +39,7 @@ type quotaPush struct {
 func newQuotaWatch(e *env) *quotaWatch {
 	w := &quotaWatch{buckets: map[string]*quotaBucket{}}
 	for _, h := range harnesses {
-		w.buckets[h.name()] = newQuotaBucket(h.quota(e))
+		w.buckets[h.Name()] = newQuotaBucket(h.quota(e))
 	}
 	return w
 }
@@ -64,7 +64,7 @@ func newQuotaBucket(b quotaBackend) *quotaBucket {
 }
 
 func (w *quotaWatch) bucket(harness string) *quotaBucket {
-	return w.buckets[harnessFor(harness).name()]
+	return w.buckets[harnessFor(harness).Name()]
 }
 
 func (b *quotaBucket) current() (quotaPush, []byte) {

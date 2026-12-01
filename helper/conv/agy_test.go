@@ -25,16 +25,19 @@ func (q *fakeAgyQuota) QueryDropped()             {}
 func (q *fakeAgyQuota) Subscribed() bool          { return q.subscribed }
 func (q *fakeAgyQuota) Usage(raw json.RawMessage) { q.usages = append(q.usages, string(raw)) }
 
-// agyTool 是 d 里 Antigravity 给对话的部件，没有时先建上，测试往里填假的。
-func agyTool(d *Deps) *Harness {
+// toolOf 是 d 里工具 name 给对话的部件，没有时先建上，测试往里填假的。
+func toolOf(d *Deps, name string) *Harness {
 	if d.Harnesses == nil {
 		d.Harnesses = map[string]*Harness{}
 	}
-	if d.Harnesses[sessionproto.HarnessAgy] == nil {
-		d.Harnesses[sessionproto.HarnessAgy] = &Harness{}
+	if d.Harnesses[name] == nil {
+		d.Harnesses[name] = &Harness{}
 	}
-	return d.Harnesses[sessionproto.HarnessAgy]
+	return d.Harnesses[name]
 }
+
+// agyTool 是 d 里 Antigravity 给对话的部件（toolOf）。
+func agyTool(d *Deps) *Harness { return toolOf(d, sessionproto.HarnessAgy) }
 
 func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 	t.Helper()
@@ -92,12 +95,8 @@ func TestAgyHarnessSwitchBeforeStart(t *testing.T) {
 	cmds.RememberFor(sessionproto.HarnessAgy, "/w", json.RawMessage(`[{"name":"plan"}]`))
 	h := newAgyHarness(t, func(d *Deps) {
 		d.Commands = cmds
-		d.DefaultModeFor = func(harness string) string {
-			if harness == sessionproto.HarnessAgy {
-				return "auto"
-			}
-			return "default"
-		}
+		toolOf(d, sessionproto.HarnessAgy).DefaultMode = func() string { return "auto" }
+		toolOf(d, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	if h.state(1, "harness") != "claude" || !strings.Contains(stringify(h.state(1, "mode")), "default") {
@@ -206,19 +205,14 @@ func TestAgyAutoDetectSessionAndDirectQuota(t *testing.T) {
 	q := &fakeAgyQuota{subscribed: true}
 	queried := 0
 	h := newAgyHarness(t, func(d *Deps) {
-		d.SessionHarness = func(s string) string {
+		d.SessionHarness = func(s, _ string) string {
 			if s == sid {
 				return sessionproto.HarnessAgy
 			}
 			return sessionproto.HarnessClaude
 		}
-		d.QuotaFor = func(harness string) Quota {
-			if harness == sessionproto.HarnessAgy {
-				return q
-			}
-			return nil
-		}
-		d.QueryAgyQuota = func() (json.RawMessage, error) {
+		agyTool(d).Quota = q
+		agyTool(d).QueryQuota = func() (json.RawMessage, error) {
 			queried++
 			return json.RawMessage(`{"rate_limits_available":true,"windows":[]}`), nil
 		}

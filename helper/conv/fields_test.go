@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // conv.state 里替客户端算好的几项（rewinding、last_activity、mode.shown、model_from_session、确认的 agent_label），
@@ -136,7 +137,7 @@ func TestPromptAgentLabel(t *testing.T) {
 // mode.shown 是用户选的，没选时是 Claude Code 的默认；model_from_session 是接着已有会话、又没在这个对话里指定模型。
 func TestShownModeAndModelFromSession(t *testing.T) {
 	h := newHarness(t)
-	h.m.deps.DefaultMode = func() string { return "acceptEdits" }
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "acceptEdits" }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
 	mode := func(client int) map[string]any { return h.state(client, "mode").(map[string]any) }
 	if m := mode(1); m["shown"] != "acceptEdits" || m["user"] != "" {
@@ -326,7 +327,7 @@ func TestAdoptRestoresUserModeAndAgentLabel(t *testing.T) {
 	var mu sync.Mutex
 	var kept []string
 	h.m.deps.KeepMode = func(key, mode string) error { mu.Lock(); kept = append(kept, key+"="+mode); mu.Unlock(); return nil }
-	h.m.deps.DefaultMode = func() string { return "default" }
+	toolOf(&h.m.deps, sessionproto.HarnessClaude).DefaultMode = func() string { return "default" }
 	// 会话记录里有发起后台子代理的 Agent 调用；输出日志里摘出来的 task_started 说它的 id 是 ag1
 	h.history = []byte(`{"type":"zeta_history","skipped":0}
 {"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"跑一下测试"}]}}

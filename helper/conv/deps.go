@@ -18,21 +18,15 @@ type Deps struct {
 	Attach func(key string, from int, ev Events) (Link, error)
 	// SessionFile 是会话号 session 的会话记录（几份时取最新的），没有时为空；可以是 nil
 	SessionFile func(session string) string
-	// SessionHarness 识别已有会话 session 属于哪个引擎（claude 或 agy）；可以是 nil
-	SessionHarness func(session string) string
+	// SessionHarness 认已有会话属于哪个工具（返回工具名）：有会话记录 file 时按记录认，没有时按会话号 session；
+	// 可以是 nil，那时按默认的工具
+	SessionHarness func(session, file string) string
 	// HostOutput 是托管标识 key 的进程的输出日志（zeta_host.sh 的 out.jsonl）；可以是 nil
 	HostOutput func(key string) string
 	// History 按参数读一段历史（参数见 helper/conversations.go 的 historyOutput），一行一个 JSON：第一行 zeta_history，之后一行一条消息
 	History func(args ...string) ([]byte, error)
 	// Subagent 按参数增量读一段子代理记录（子代理查看页，参数见 subagentOutput），一行一个 JSON：第一行 zeta_subagent，之后一行一个事件
 	Subagent func(args ...string) ([]byte, error)
-	// DefaultMode 是这台主机上 Claude Code 设置里的默认权限模式（permissions.defaultMode），不知道时为空
-	DefaultMode func() string
-	// DefaultModeFor 按引擎读取默认权限模式；不设时回落到 DefaultMode
-	DefaultModeFor func(harness string) string
-	// AllowAllLocked：Antigravity 设置里的 toolPermission 已是 always-proceed，各对话的「本对话全部放行」开着且关不掉；
-	// 进程还没报时用它。可以是 nil，那时当没锁定
-	AllowAllLocked func() bool
 	// Windows 是这台主机上学到的各模型的上下文窗口（用量条用），几个对话共用；可以是 nil
 	Windows *usage.Windows
 	// Now 是现在的时刻，测试里换成假的；不给时用 time.Now
@@ -53,13 +47,6 @@ type Deps struct {
 	// 对话没接着进程时结束会话用（conv.end）：没人拿着闲够了核心会放开进程、交班时新核心不接闲着的，进程却要等看门狗按闲置超时才收。
 	// 可以是 nil，那时只结束对话接着的进程
 	EndHosted func(session string) bool
-	// Quota 收下 Claude Code 给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）；可以是 nil：
-	// 那样输出里的 rate_limit_event 不管，起进程时也不问额度
-	Quota Quota
-	// QuotaFor 按引擎返回订阅额度存储；不设时回落到 Quota
-	QuotaFor func(harness string) Quota
-	// QueryAgyQuota 在 agy 对话尚未起子进程时直接查询订阅额度；可以是 nil
-	QueryAgyQuota func() (json.RawMessage, error)
 	// KeepMode 把用户在这个对话里的权限模式记到托管进程 key 上（托管目录的 user_mode），核心重启后接回时恢复；
 	// 没写成（比如托管脚本还没建好目录）时出错，下次推送时再写。可以是 nil
 	KeepMode func(key, mode string) error
@@ -92,8 +79,18 @@ type Deps struct {
 }
 
 // Harness 是一种工具在这台主机上给对话的部件（核心里由 helper/harness.go 的实现给）。对话按自己的工具取（Conversation.tool），
-// 不按名字分支：某一样为 nil 就是这种工具没有它，入口照样能调，答「没有」。
+// 不按名字分支：某一样为 nil 就是这种工具没有它，入口照样能调，答「没有」。不依赖主机的（能做什么、进程怎么起）在
+// helper/harnessdef（Conversation.def）。
 type Harness struct {
+	// DefaultMode 是这种工具设置里新对话的默认权限模式，没设时为空
+	DefaultMode func() string
+	// Quota 收下这种工具给的这台主机的订阅额度（核心里接到额度存储，quota.get 读的那份）：输出里的 rate_limit_event、
+	// 起进程时顺便问的 get_usage。nil 时这些不管，起进程时也不问额度
+	Quota Quota
+	// QueryQuota 不经对话进程、由核心直接问一次订阅额度（conv.quota 在还没起进程时用），答的同 get_usage 的应答
+	QueryQuota func() (json.RawMessage, error)
+	// AllowAllLocked：设置里已经全部放行，各对话的「本对话全部放行」开着且关不掉；进程还没报时用它
+	AllowAllLocked func() bool
 	// Artifacts 列出会话 session 的可见工件（brain/<session> 下的）；ReadArtifact 读其中一份的正文
 	Artifacts    func(session string) []agystore.ArtifactInfo
 	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)

@@ -4,7 +4,14 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
+
+// imagesHint 是 Claude Code 的对话进程追加的系统提示里打头的发图规矩：没有别的提示时追加的就是它。
+var imagesHint = func() string {
+	args := harnessdef.Claude.LaunchArgs(harnessdef.Launch{})
+	return args[len(args)-1]
+}()
 
 // 工件按对话的工具取：工具给了 Artifacts、ReadArtifact 才有，Claude Code 的对话是空的、读不了，也不去问。
 func TestArtifactsFollowTheTool(t *testing.T) {

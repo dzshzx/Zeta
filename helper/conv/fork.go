@@ -37,21 +37,6 @@ func (c *Conversation) forkCutDone(p *process) {
 	}
 }
 
-// sessionArgs 是起进程时接上哪个会话：接着原会话；分支从原会话复制出一个新会话，标题用 --name 定；新对话什么都不加。
-func (c *Conversation) sessionArgs() []string {
-	switch {
-	case c.session != "":
-		return []string{"--resume", c.session}
-	case c.forkSource != "":
-		args := []string{"--resume", c.forkSource, "--fork-session"}
-		if strings.TrimSpace(c.title) != "" {
-			args = append(args, "--name", c.title)
-		}
-		return args
-	}
-	return nil
-}
-
 // deliver 把消息交给进程。分支的第一条消息要先在新进程里剪掉原会话的后几轮，剪成了再交；没剪成时消息放回输入框。
 func (c *Conversation) deliver(p *process, m *outgoing) {
 	if !c.forkPending() || c.fork.cut == "" {
@@ -104,7 +89,7 @@ var (
 // forkPlan 从条目 last 所在那一轮的末尾分支：那一轮之后的内容丢掉。
 func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 	switch {
-	case c.isAgy():
+	case !c.def().Caps().Rewind:
 		return nil, locales.Err("errAgyNoRewind")
 	case c.session == "":
 		return nil, errForkNoSession
