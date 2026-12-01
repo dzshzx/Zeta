@@ -6,41 +6,74 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/transcript"
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/egoist/mygo/i18n"
 )
 
-// 核心推来的工具步骤带着自己算好的样子（icon、title、title_code、title_args、phone_tool、phone_args）。桌面版现在仍照
-// 工具名和参数自己算（lookOf），这些字段在不在、写的是哪种语言，读出来的标题、图标、详情都一样。
-func TestLookIgnoresPushedToolLook(t *testing.T) {
+// pushedStep 是核心推来的工具步骤：带着核心按源语言算好的样子（同 helper/transcript 的 Step）。
+func pushedStep(t *testing.T, name, input string) items.Step {
+	t.Helper()
+	look, err := json.Marshal(transcript.PresentTool(name, json.RawMessage(input), "").Look)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return step(t, `{"kind":"tool","id":"1","status":"running","name":"`+name+`","input":`+input+`,`+string(look[1:]))
+}
+
+// 工具卡片的标题和图标照核心推来的样子画：有种类码的标题按界面语言出字，和核心按那种语言算的一样；原文标题照原样。
+func TestLookFollowsPushedLook(t *testing.T) {
+	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	cases := []struct{ name, input string }{
 		{"Bash", `{"command":"ls -la","description":""}`},
+		{"Bash", `{"command":"ls","description":"列出文件"}`},
+		{"Read", `{"file_path":"/w/dir/a.go"}`},
 		{"Write", `{"file_path":"/w/a.txt","content":"整个文件"}`},
 		{"swarm", `{"title":"review"}`},
 		{"mcp__phone__tap", `{"match":"确定"}`},
 		{"call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`},
 		{"mcp__github__create_issue", `{"title":"bug"}`},
+		{"SomethingNew", `{}`},
 	}
-	for _, c := range cases {
-		bare := `{"kind":"tool","id":"1","status":"running","name":"` + c.name + `","input":` + c.input + `}`
-		look := transcript.PresentTool(c.name, json.RawMessage(c.input), "en").Look
-		look.Title = "别的语言的标题"
-		extra, err := json.Marshal(look)
-		if err != nil {
-			t.Fatal(err)
-		}
-		pushed := bare[:len(bare)-1] + "," + string(extra[1:])
-		want, got := lookOf(step(t, bare)), lookOf(step(t, pushed))
-		if got != want {
-			t.Errorf("%s：带着推来的样子读成 %+v，不带时 %+v", c.name, got, want)
+	for _, lang := range []string{"en", "zh-Hans"} {
+		i18n.SetLocaleFunc(func() string { return lang })
+		for _, c := range cases {
+			want := transcript.PresentTool(c.name, json.RawMessage(c.input), lang)
+			got := lookOf(pushedStep(t, c.name, c.input))
+			if got.title != want.Title || got.icon != toolIcons[want.Icon] {
+				t.Errorf("%s %s：标题 %q，应为 %q；图标对不上类别 %q", lang, c.name, got.title, want.Title, want.Icon)
+			}
 		}
 	}
+}
 
+// 只看推来的字段，不看工具名；认不出的图标类别画扳手；不认识的字段忽略。
+func TestLookIgnoresToolName(t *testing.T) {
 	list, err := items.Decode([]byte(`[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"1","name":"Read",
-		"input":{"file_path":"/w/a.go"},"status":"success","icon":"file","title":"读取 a.go","title_code":"chatToolRead",
-		"title_args":{"name":"a.go"},"phone_tool":"","phone_args":null,"some_future_field":{"x":1}}]}]`))
-	if err != nil || len(list) != 1 || len(list[0].Steps) != 1 {
+		"input":{"file_path":"/w/a.go"},"status":"success","icon":"terminal","title":"核心给的标题",
+		"phone_tool":"","phone_args":null,"some_future_field":{"x":1}},
+		{"kind":"tool","id":"2","name":"Bash","icon":"hologram","title":"新图标"}]}]`))
+	if err != nil || len(list) != 1 || len(list[0].Steps) != 2 {
 		t.Fatalf("解码带新字段的条目：%v %+v", err, list)
 	}
-	if got := lookOf(list[0].Steps[0]).title; got != "读取 a.go" {
-		t.Errorf("标题 = %q", got)
+	if got := lookOf(list[0].Steps[0]); got.title != "核心给的标题" || got.icon != iconTerminal {
+		t.Errorf("样子 = %+v", got)
+	}
+	if got := lookOf(list[0].Steps[1]); got.icon != iconWrench {
+		t.Errorf("认不出的图标类别：%+v", got)
+	}
+}
+
+// 有参数或结果的工具步骤能展开；展开后的参数说明是核心按界面语言算的详情。
+func TestStepBody(t *testing.T) {
+	bare := step(t, `{"kind":"tool","id":"1","name":"Bash","icon":"terminal","title":"执行命令"}`)
+	if _, ok := stepText(bare, "en"); ok {
+		t.Error("没有参数和结果的一步不该能展开")
+	}
+	grep := pushedStep(t, "Grep", `{"pattern":"x","path":"/w"}`)
+	if _, ok := stepText(grep, "en"); !ok {
+		t.Error("有参数的一步应能展开")
+	}
+	want := transcript.PresentToolMap("Grep", grep.Input, "").Detail
+	if got := stepBody(grep, "en"); got != want || got == "" {
+		t.Errorf("Grep 展开后 %q，应为 %q", got, want)
 	}
 }

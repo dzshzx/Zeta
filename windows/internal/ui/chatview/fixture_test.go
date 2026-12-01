@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -61,10 +62,10 @@ func testPNG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-// decodeItems 把 JSON 写的条目解码成列表，测试里的条目都照 serve 推来的 JSON 写。
+// decodeItems 把 JSON 写的条目解码成列表，测试里的条目都照 serve 推来的 JSON 写，工具调用的样子由 uitest.ToolLooks 补上。
 func decodeItems(t *testing.T, js string) []items.Item {
 	t.Helper()
-	list, err := items.Decode([]byte(js))
+	list, err := items.Decode([]byte(uitest.ToolLooks(js)))
 	if err != nil {
 		t.Fatal(err)
 	}

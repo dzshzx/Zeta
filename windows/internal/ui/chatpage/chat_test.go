@@ -46,7 +46,7 @@ func (f *chatFixture) link() *hubtest.ChatLink { return f.devices.Chat(f.id) }
 // replay 推一段录好的消息，画一帧。
 func (f *chatFixture) replay(name string) {
 	for _, line := range hubtest.Recorded(name, "w1") {
-		f.link().Push(line)
+		f.link().Push(uitest.ToolLooks(line))
 	}
 	f.tt.Frame()
 }

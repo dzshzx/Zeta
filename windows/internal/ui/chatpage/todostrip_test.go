@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 )
 
 // todoList 是核心归并好的清单（conv.state 的 todos）：三项里做完一项、正在做一项。
@@ -21,7 +22,7 @@ const todoItems = `[{"kind":"user","id":"u1","text":"把登录页修好"},
 
 // pushItems 推一份整份的条目。
 func (f *chatFixture) pushItems(list string) {
-	f.link().Push(`{"type":"conv.items","conv":"w1","full":true,"items":` + list + `}`)
+	f.link().Push(uitest.ToolLooks(`{"type":"conv.items","conv":"w1","full":true,"items":` + list + `}`))
 	f.tt.Frame()
 }
 
