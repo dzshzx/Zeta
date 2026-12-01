@@ -37,18 +37,20 @@ func TestArtifactKinds(t *testing.T) {
 	// 文字正好在一个汉字中间超过上限：前面是 ASCII，上限处是三字节的汉字
 	long := strings.Repeat("a", maxArtifactBytes-1) + strings.Repeat("字", 10)
 	mustWrite(t, filepath.Join(brain, "long.txt"), []byte(long))
+	// 开头是文字、认种类的那一段之后才有坏字节：清单和读正文都只看开头，都算文字
+	mustWrite(t, filepath.Join(brain, "mixed.log"), append([]byte(strings.Repeat("a", artifactHeadBytes+10)), 0xff, 'b'))
 
 	kinds := map[string]ArtifactInfo{}
 	for _, a := range new(ArtifactReader).List(agyDir, imageTestSID) {
 		kinds[a.Name] = a
 	}
-	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText} {
+	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText, "mixed.log": ArtifactText} {
 		if kinds[name].Kind != want {
 			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
 		}
 	}
 	img := kinds["mockup.png"].Image
-	if img == nil || img.Kind != "session" || img.File != TranscriptPath(agyDir, imageTestSID) || img.Ref != ArtifactImagePrefix+"mockup.png" {
+	if img == nil || img.Kind != "session" || img.File != TranscriptPath(agyDir, imageTestSID) || !strings.HasPrefix(img.Ref, ArtifactImagePrefix+"mockup.png/") {
 		t.Fatalf("图片产物的位置 = %+v", img)
 	}
 	if kinds["plan.md"].Image != nil {
@@ -83,9 +85,23 @@ func TestArtifactKinds(t *testing.T) {
 		t.Errorf("long.txt：种类 %q，截断 %v，长度 %d，合法 UTF-8 %v，err=%v", got.Kind, got.Truncated, len(got.Content), utf8.ValidString(got.Content), err)
 	}
 
+	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
+		t.Errorf("mixed.log：种类 %q，正文长 %d，合法 UTF-8 %v，err=%v", got.Kind, len(got.Content), utf8.ValidString(got.Content), err)
+	}
+
 	mt, data, err := ReadSessionImage(agyDir, imageTestSID, img.Ref)
 	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(png) {
 		t.Fatalf("按位置取图片产物：类型 %q，%d 字节，err=%v", mt, len(raw), err)
+	}
+	// 位置里的版本可以不带；产物被重写后位置跟着变，界面按位置缓存的旧图才会换掉
+	if _, _, err := ReadSessionImage(agyDir, imageTestSID, ArtifactImagePrefix+"mockup.png"); err != nil {
+		t.Errorf("不带版本的位置取不到：%v", err)
+	}
+	mustWrite(t, filepath.Join(brain, "mockup.png"), testPNG("重画的"))
+	for _, a := range new(ArtifactReader).List(agyDir, imageTestSID) {
+		if a.Name == "mockup.png" && (a.Image == nil || a.Image.Ref == img.Ref) {
+			t.Errorf("重写以后图片产物的位置没变：%+v", a.Image)
+		}
 	}
 	for _, ref := range []string{ArtifactImagePrefix + "plan.md", ArtifactImagePrefix + "../" + imageTestSID + "/mockup.png", ArtifactImagePrefix + ".system_generated", MediaImagePrefix + "../mockup.png", MediaImagePrefix + "none.png"} {
 		if _, _, err := ReadSessionImage(agyDir, imageTestSID, ref); err == nil {

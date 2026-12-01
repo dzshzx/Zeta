@@ -31,6 +31,8 @@ func IsImageRef(ref string) bool {
 func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error) {
 	var file string
 	if name, ok := strings.CutPrefix(ref, ArtifactImagePrefix); ok {
+		// 文件名后面的「/版本」只是让位置跟着文件变，取图不看它
+		name, _, _ = strings.Cut(name, "/")
 		file, _, err = artifactFile(agyDir, id, name)
 	} else if name, ok := strings.CutPrefix(ref, MediaImagePrefix); ok {
 		file, err = sessionFileIn(mediaDir(agyDir, id), id, name)
