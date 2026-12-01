@@ -42,6 +42,7 @@ class CameraPhotosTest {
         assertFalse(stale.exists())
         // 相机经这个地址写进来的就是这个文件，输入栏照选的图片那样读它
         val shot = photo("IMG_20261201_201103.jpg")
+        CameraPhotos.keep(target)
         val picked = UriFile(app, target)
         assertEquals("IMG_20261201_201103.jpg", picked.describe().first)
         assertEquals(3L, picked.size())

@@ -641,6 +641,10 @@ func hostKeyAlgorithms(expected []byte) []string {
 }
 
 // Process 是一个通道上的远程命令（或兼容同一抽象的本机进程）。Stdout、Stderr 都要读（不读的话对方写满窗口就停下）。
+// 调用方可以一边 Wait 一边读，先后不限；经 NewProcess 接进来的执行层要保证这三条：
+//   - Wait 返回以后，命令退出前写出的输出仍然读得完。
+//   - Wait 和读可以同时进行。
+//   - Close 以后读的那边会结束（读到结尾或出错），还有别的进程拿着输出时也一样。
 type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader
