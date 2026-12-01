@@ -39,7 +39,7 @@ func TestArtifactKinds(t *testing.T) {
 	mustWrite(t, filepath.Join(brain, "long.txt"), []byte(long))
 
 	kinds := map[string]ArtifactInfo{}
-	for _, a := range ListArtifacts(agyDir, imageTestSID) {
+	for _, a := range new(ArtifactReader).List(agyDir, imageTestSID) {
 		kinds[a.Name] = a
 	}
 	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText} {

@@ -44,6 +44,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	claudeQuota := newQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessClaude) })
 	agyQuota := newAgyQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessAgy) })
 	swarmReader := agystore.NewSwarmReader(nil)
+	artifacts := new(agystore.ArtifactReader)
 	h.m = conv.NewManager(conv.Deps{
 		Start:       startHost(e),
 		Attach:      attachHost(e),
@@ -105,7 +106,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		Rename:       renameSession,
 		SessionImage: func(file, ref string) (conv.Image, error) { return convImage(e, file, ref) },
 		Commands:     conv.NewCommandStore(commandsFile(e)),
-		Artifacts:    func(session string) []agystore.ArtifactInfo { return agystore.ListArtifacts(e.agy, session) },
+		Artifacts:    func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
 		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
 			return agystore.ReadArtifact(e.agy, session, name)
 		},
