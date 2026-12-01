@@ -7,9 +7,9 @@ struct ArtifactsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let artifacts: [ArtifactInfo]
 
-    private var images: [ArtifactInfo] { artifacts.filter { $0.isShownImage } }
-    private var documents: [ArtifactInfo] { artifacts.filter { $0.isDocument } }
-    private var others: [ArtifactInfo] { artifacts.filter { !$0.isDocument && !$0.isShownImage } }
+    private var images: [ArtifactInfo] { artifacts.filter { $0.section == .image } }
+    private var documents: [ArtifactInfo] { artifacts.filter { $0.section == .document } }
+    private var others: [ArtifactInfo] { artifacts.filter { $0.section == .other } }
 
     var body: some View {
         NavigationStack {
@@ -48,12 +48,18 @@ struct ArtifactsSheet: View {
     }
 }
 
-extension ArtifactInfo {
-    /// 能当图片看的：种类是图片，并且带着从哪里取。
-    var isShownImage: Bool { kind == "image" && image != nil }
+/// 产物页上的一块。
+enum ArtifactSection { case image, document, other }
 
-    /// 能读成文字的：Markdown 和纯文字。没带种类的按文字。
-    var isDocument: Bool { kind == nil || kind == "markdown" || kind == "text" }
+extension ArtifactInfo {
+    /// 照核心给的 group 归到产物页的哪一块；认不出的分组、没带位置的图片归其余。
+    var section: ArtifactSection {
+        switch group ?? "" {
+        case "image" where image != nil: .image
+        case "document": .document
+        default: .other
+        }
+    }
 
     /// 带单位的文件大小。
     var bytes: String { size.formatted(.byteCount(style: .file)) }

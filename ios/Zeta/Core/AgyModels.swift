@@ -147,6 +147,8 @@ struct ArtifactInfo: Decodable, Sendable, Identifiable, Hashable {
     let name: String
     /// 核心按文件内容认的种类：image、markdown、text、binary。
     let kind: String?
+    /// 核心定的分组：image、document、other，产物页照它分块画。
+    let group: String?
     let summary: String?
     let userFacing: Bool?
     let updatedAt: String?
