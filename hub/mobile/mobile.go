@@ -51,6 +51,9 @@ type Config struct {
 	DropKey func(keyID string)
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
 	TrackRunning bool
+	// UIDrafts 为真时输入框的字和草稿归界面管（Android）：界面经 drafts.save、drafts.rekey、drafts.forget 交草稿，
+	// 输入栏（composer.go）不跟着对话记草稿，草稿只有界面一个写入方。iOS 为假，字经 composer.draft 交给输入栏管。
+	UIDrafts bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它），设置里的诊断页看它；nil 时诊断页没有这一组。
 	Log *runlog.Log
 }
@@ -63,8 +66,10 @@ type Core struct {
 	links   *sshlink.Links // Start 起的才有，供 key.delete 断开正在用该密钥的直连
 	hasKey  func(string) bool
 	dropKey func(string)
-	dir     string      // 设置目录，诊断包带上它下面 diag/ 里的文件
-	log     *runlog.Log // Zeta 自己的运行日志，见 Config.Log
+	// uiDrafts 见 Config.UIDrafts。
+	uiDrafts bool
+	dir      string      // 设置目录，诊断包带上它下面 diag/ 里的文件
+	log      *runlog.Log // Zeta 自己的运行日志，见 Config.Log
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
@@ -155,6 +160,7 @@ func Start(c Config) (core *Core, err error) {
 	core.links = links
 	core.hasKey = c.HasKey
 	core.dropKey = c.DropKey
+	core.uiDrafts = c.UIDrafts
 	if links != nil {
 		links.SetOnKeyMatched(func(hostID, keyID string) {
 			core.post(func() {

@@ -99,6 +99,9 @@ rules=(
   'hub/pins.go|local-chat upgrade'
   'hub/order.go|local-chat upgrade'
   'client/drafts/*|local-chat upgrade'
+  # 草稿的写入方：Android 经 drafts.* 交来、iOS 由输入栏记（输入栏也在对话主干上）
+  'hub/mobile/drafts_bridge.go|local-chat upgrade'
+  'hub/mobile/composer.go|local-chat remote-host handoff-external upgrade'
   'helper/storage.go|local-chat upgrade'
   'helper/storage_plans.go|local-chat upgrade'
   'helper/config.go|local-chat upgrade'

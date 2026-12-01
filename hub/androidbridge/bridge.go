@@ -345,6 +345,8 @@ func (s *server) handleInit(r request) {
 		HasKey:       s.hasImportedKey,
 		DropKey:      s.dropKey,
 		TrackRunning: trackRunning,
+		// Android 的输入框自己管字，草稿经 drafts.* 交来
+		UIDrafts: true,
 		Changed: func() {
 			if cur := coreRef.Load(); cur != nil {
 				_ = s.send(changedMsg{Type: "changed", Seq: cur.Seq()})
