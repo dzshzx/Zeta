@@ -24,7 +24,6 @@
 ## 性能
 
 - [ ] **`invoke_subagent` 完成时不整份扫父会话记录。** `helper/agystore` 取工具输出和取工具结果的图都只读尾部窗口了（`pairToolResultsInTail`），子代理完成时找它的会话号和结果的那条路（`helper/agybridge/stream.go` 调 `FindSubagentByCall`，里面的 `scanTranscriptNode`）还在整份读协调者的记录。
-- [ ] **没有成员在干活时拉长协同工作板的慢轮询。** 成员被 `@` 后醒来只能靠轮询落盘发现，所以不能停；`WorkingCount` 为 0 时把间隔拉长。
 - [ ] **Antigravity 工具结果的图和产物页的图不整张搬。** 工具完成时桥把落盘的图整张读进内存、转成 base64 随条目带着（单张上限 30 MB），在事件队列上读；产物页那一排图每张也是取整图再由界面缩小。实时条目改成只带位置、由界面按需取（会话记录里读出来的条目已经这样），`sessions.image` 加一个最长边参数给缩略图用。
 
 ## 工具

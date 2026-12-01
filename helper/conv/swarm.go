@@ -21,6 +21,9 @@ const (
 	maxSwarmEarlierLimit     = 500
 	defaultSwarmPoll         = 3 * time.Second
 	defaultSwarmWatchPoll    = time.Second
+	// defaultSwarmIdlePoll：没有成员在干活时，成员只会被不经协调者输出流的事唤醒（比如它自己的后台任务做完），
+	// 这时落盘轮询是发现它醒来的唯一途径，只影响任务数、活动状态这些计数晚几秒更新，所以放慢。
+	defaultSwarmIdlePoll = 10 * time.Second
 )
 
 // swarmBoardMember 是 conv.swarm 推送中单个成员的动态视图。
@@ -134,27 +137,33 @@ func (c *Conversation) stopSwarmPoll() {
 }
 
 // swarmPollInterval 返回当前应采用的 swarm 落盘轮询间隔：
-// 有看板订阅者时用看板高频间隔；否则在已有落盘 swarm 且进程存活或有客户端看着时用低频间隔；其余情况停轮询。
+// 有看板订阅者时用看板高频间隔；否则在已有落盘 swarm 且进程存活或有客户端看着时用低频间隔，
+// 其中有客户端拿着、没有成员在干活、协调者也没在回答时再放慢到空闲间隔；其余情况停轮询。
+// 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
 func (c *Conversation) swarmPollInterval() (time.Duration, bool) {
 	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
 		return 0, false
 	}
 	if len(c.swarmWatch.watchers) > 0 {
-		if c.deps.SwarmWatchPoll > 0 {
-			return c.deps.SwarmWatchPoll, true
-		}
-		if c.deps.SwarmPoll > 0 {
-			return c.deps.SwarmPoll, true
-		}
-		return defaultSwarmWatchPoll, true
+		return firstPositive(c.deps.SwarmWatchPoll, c.deps.SwarmPoll, defaultSwarmWatchPoll), true
 	}
-	if c.swarm != nil && (c.proc != nil || len(c.holders) > 0) {
-		if c.deps.SwarmPoll > 0 {
-			return c.deps.SwarmPoll, true
-		}
-		return defaultSwarmPoll, true
+	if c.swarm == nil || (c.proc == nil && len(c.holders) == 0) {
+		return 0, false
 	}
-	return 0, false
+	if len(c.holders) > 0 && !c.busy && c.swarmWorkingCount() == 0 {
+		return firstPositive(c.deps.SwarmIdlePoll, defaultSwarmIdlePoll), true
+	}
+	return firstPositive(c.deps.SwarmPoll, defaultSwarmPoll), true
+}
+
+// firstPositive 是 ds 里第一个大于 0 的间隔；都不是时为 0。
+func firstPositive(ds ...time.Duration) time.Duration {
+	for _, d := range ds {
+		if d > 0 {
+			return d
+		}
+	}
+	return 0
 }
 
 func (c *Conversation) syncSwarmPoll() {

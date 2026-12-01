@@ -201,6 +201,91 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 	c.bg.Wait()
 }
 
+// 有人拿着、没有成员在干活、协调者也没在回答时，落盘轮询放慢到空闲间隔；有成员干活、协调者在回答或没人拿着时回到低频间隔。
+// 间隔都设得很长，定时器不会到点，只看对话排下的是哪个间隔。
+func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
+	const (
+		sid      = "7a111111-1111-1111-1111-111111111111"
+		alphaID  = "7a222222-2222-2222-2222-222222222222"
+		slowPoll = time.Hour
+		idlePoll = 2 * time.Hour
+	)
+	var mu sync.Mutex
+	working := 0
+	h := newAgyHarness(t, func(d *Deps) {
+		d.SwarmPoll = slowPoll
+		d.SwarmIdlePoll = idlePoll
+		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			status := "waiting"
+			if working > 0 {
+				status = "working"
+			}
+			return &agystore.SwarmSnapshot{
+				SessionID:    sid,
+				WorkingCount: working,
+				Members: []agystore.SwarmMemberDetail{
+					{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+					{Name: "alpha", Role: "worker", Status: status, ConversationID: alphaID},
+				},
+			}
+		}
+	})
+	setWorking := func(n int) {
+		mu.Lock()
+		working = n
+		mu.Unlock()
+	}
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "开始"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine(sid), resultOK)
+
+	interval := func(step string, setup func()) time.Duration {
+		t.Helper()
+		v, err := c.Call(func() (any, error) {
+			if setup != nil {
+				setup()
+			}
+			c.refreshSwarm()
+			return c.swarmWatch.interval, nil
+		})
+		if err != nil {
+			t.Fatalf("%s：%v", step, err)
+		}
+		return v.(time.Duration)
+	}
+
+	if got := interval("没有成员干活", nil); got != idlePoll {
+		t.Fatalf("有人拿着、没有成员干活时应排空闲间隔：got %v", got)
+	}
+	setWorking(1)
+	if got := interval("有成员干活", nil); got != slowPoll {
+		t.Fatalf("有成员干活时应回到低频间隔：got %v", got)
+	}
+	setWorking(0)
+	if got := interval("成员都停下", nil); got != idlePoll {
+		t.Fatalf("成员都停下后应再放慢：got %v", got)
+	}
+	if got := interval("协调者在回答", func() { c.busy = true }); got != slowPoll {
+		t.Fatalf("协调者在回答时应回到低频间隔：got %v", got)
+	}
+	if got := interval("协调者答完", func() { c.busy = false }); got != idlePoll {
+		t.Fatalf("协调者答完、没有成员干活时应放慢：got %v", got)
+	}
+
+	// 没人拿着时不放慢：对话闲着满 releaseAfter 会连进程一起收掉，被唤醒的成员要赶在那之前发现
+	h.call(1, "conv.close", map[string]any{"conv": "a"})
+	if got := interval("没人拿着", nil); got != slowPoll {
+		t.Fatalf("没人拿着、进程还在时应用低频间隔：got %v", got)
+	}
+}
+
 func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 	const sid = "71111111-1111-1111-1111-111111111111"
 	h := newAgyHarness(t, func(d *Deps) {

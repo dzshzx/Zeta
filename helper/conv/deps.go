@@ -90,6 +90,8 @@ type Deps struct {
 	SwarmPoll time.Duration
 	// SwarmWatchPoll 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 SwarmPoll 或默认值
 	SwarmWatchPoll time.Duration
+	// SwarmIdlePoll 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔；<=0 时使用默认值，测试里可调
+	SwarmIdlePoll time.Duration
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。
