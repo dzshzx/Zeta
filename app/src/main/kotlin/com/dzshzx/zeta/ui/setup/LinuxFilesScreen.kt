@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -57,6 +55,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.ChatImage
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
@@ -126,11 +125,7 @@ private class CreateDocument : ActivityResultContract<String, Uri?>() {
 }
 
 /** 把路径放进剪贴板（Android 13 起系统自己会提示已复制）。 */
-internal fun copyLinuxPath(context: Context, path: String) {
-    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
-        ClipData.newPlainText("path", path),
-    )
-}
+internal fun copyLinuxPath(context: Context, path: String) = copyText(context, "path", path)
 
 private val SameYear = DateTimeFormatter.ofPattern("MM-dd HH:mm")
 private val OtherYear = DateTimeFormatter.ofPattern("yyyy-MM-dd")

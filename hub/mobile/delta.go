@@ -175,7 +175,13 @@ func stableSide(s Side) Side {
 }
 
 func stableChat(ch Chat) Chat {
+	ch = withoutOneShots(ch)
 	ch.Items = []chat.ItemsChange{}
+	return ch
+}
+
+// withoutOneShots 是 ch 去掉一次性事件（Failed、Finished）以后的样子：这一轮没带它的对话照这个留着。
+func withoutOneShots(ch Chat) Chat {
 	ch.Failed = ""
 	ch.Finished = []string{}
 	return ch
@@ -225,10 +231,8 @@ func ApplyDelta(prev State, d StateDelta) State {
 		}
 		next.Chat = &merged
 	} else if next.Chat != nil {
-		copied := *next.Chat
-		copied.Failed = ""
-		copied.Finished = []string{}
-		next.Chat = &copied
+		kept := withoutOneShots(*next.Chat)
+		next.Chat = &kept
 	}
 	next.Background = mergeBackground(prev.Background, d.Background)
 	return next
@@ -241,9 +245,7 @@ func mergeBackground(prev, delta []Chat) []Chat {
 	}
 	out := make([]Chat, 0, len(prev)+len(delta))
 	for _, p := range prev {
-		p.Failed = ""
-		p.Finished = []string{}
-		out = append(out, p)
+		out = append(out, withoutOneShots(p))
 	}
 	for _, bg := range delta {
 		i := slices.IndexFunc(out, func(x Chat) bool { return x.ConvID == bg.ConvID })

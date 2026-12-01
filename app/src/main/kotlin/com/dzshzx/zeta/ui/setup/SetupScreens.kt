@@ -1,7 +1,5 @@
 package com.dzshzx.zeta.ui.setup
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -42,6 +40,7 @@ import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.optionalName
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
@@ -789,7 +788,7 @@ internal fun LoginScreen(
                         flow.clearNotice()
                     },
                     onOpen = { openLoginPage(context, it) },
-                    onCopy = { copyLoginLink(context, it) },
+                    onCopy = { copyText(context, "login", it) },
                     onSubmit = { flow.submit(code) },
                 )
             LoginState.Done -> {
@@ -922,12 +921,6 @@ private fun openLoginPage(context: Context, url: String) {
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
-}
-
-private fun copyLoginLink(context: Context, url: String) {
-    (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
-        ClipData.newPlainText("login", url),
-    )
 }
 
 /** 一段说明或报错，放在卡片之间。 */

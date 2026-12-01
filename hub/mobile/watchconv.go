@@ -50,7 +50,7 @@ func (c *Core) backgroundState(locale string) []Chat {
 	var out []Chat
 	for _, id := range c.bgWatch {
 		conv, backend, found := c.hub.FindConv(id)
-		if id == "" || !found || conv == inChat {
+		if !found || conv == inChat {
 			delete(c.bgShown, id)
 			continue
 		}

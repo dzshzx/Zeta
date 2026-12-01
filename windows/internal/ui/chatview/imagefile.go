@@ -126,36 +126,33 @@ func exportName(im items.Image, mime string) string {
 
 // start 在后台对图 im（缓存键 key，认出的类型 mime）做 act，做完让窗口重画。Files 没给时保存、打开什么也不做（调用方不给这两项）。
 func (ch *Chat) start(c *ui.Context, im items.Image, key, mime string, act imageAction) *task {
-	s := &task{key: key}
-	files, services := ch.Files, c.Services()
+	files := ch.Files
 	name, fetch := ch.export(im, mime)
-	go func() {
-		out, err := act.do(files, key, name, fetch)
-		if err != nil {
-			out = outcome{note: act.failure(err.Error())}
-		}
-		s.mu.Lock()
-		s.outcome, s.done = out, true
-		s.mu.Unlock()
-		services.Invalidate()
-	}()
-	return s
+	return runTask(c, key, act, func() (outcome, error) { return act.do(files, key, name, fetch) })
 }
 
 // startFetched 同 start，只是图 im 还没载入过（画的是它的缩略图）：先取原图、按内容认出类型，再照它起文件名做 act。
 func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imageAction) *task {
-	s := &task{key: key}
-	files, services, fetch := ch.Files, c.Services(), ch.fetcher(im)
-	go func() {
+	files, fetch := ch.Files, ch.fetcher(im)
+	return runTask(c, key, act, func() (outcome, error) {
 		data, err := fetch()
+		if err != nil {
+			return outcome{}, err
+		}
 		mime := sessionproto.ImageMime(data)
-		if err == nil && mime == "" {
-			err = errors.New(locales.ChatImageUnavailable())
+		if mime == "" {
+			return outcome{}, errors.New(locales.ChatImageUnavailable())
 		}
-		var out outcome
-		if err == nil {
-			out, err = act.do(files, key, exportName(im, mime), func() ([]byte, error) { return data, nil })
-		}
+		return act.do(files, key, exportName(im, mime), func() ([]byte, error) { return data, nil })
+	})
+}
+
+// runTask 在后台跑 work（对缓存键 key 的图做 act），把结果（出错时是 act 的失败提示）记进任务，再让窗口重画。
+func runTask(c *ui.Context, key string, act imageAction, work func() (outcome, error)) *task {
+	s := &task{key: key}
+	services := c.Services()
+	go func() {
+		out, err := work()
 		if err != nil {
 			out = outcome{note: act.failure(err.Error())}
 		}

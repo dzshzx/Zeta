@@ -254,6 +254,55 @@ reap_marked() {
 # alive <进程号>：设备上这个进程还在（Android 一侧看 /proc，Debian 里的进程也看得到）
 alive() { android "[ -d /proc/$1 ]"; }
 
+# pid_gone <进程号>：设备上这个进程不在了
+pid_gone() { ! alive "$1"; }
+
+# until_ok <最多等几秒> <命令…>：每半秒试一次命令，成了返回 0；到点还不成返回 1
+until_ok() {
+  local deadline=$((SECONDS + $1))
+  shift
+  until "$@"; do
+    ((SECONDS < deadline)) || return 1
+    sleep 0.5
+  done
+}
+
+# ---- 测试版的 zeta-hub 子进程和它的退出记录 ----
+# 退出记录与诊断事件所在的目录
+DIAG=/data/user/0/$PKG/files/diag
+# 子进程正常运行过的门槛，对应 ZetaHubClient.STABLE_UPTIME_MS
+STABLE_SEC=30
+# 测试版的无障碍服务
+SVC=$PKG/com.dzshzx.zeta.phone.ZetaAccessibilityService
+
+# app_pid：测试版主进程的进程号；没在跑时为空
+app_pid() { android "pidof $PKG || true" | tr -d '\r' | cut -d' ' -f1; }
+
+# hub_of <应用进程号>：父进程是它、可执行文件是 libzeta_hub*.so 的那个进程的进程号；没有时为空
+hub_of() {
+  android "for d in /proc/[0-9]*; do [ \"\$(cut -d' ' -f4 \$d/stat 2>/dev/null)\" = $1 ] || continue; \
+case \$(readlink \$d/exe 2>/dev/null) in *libzeta_hub*) echo \${d#/proc/} ;; esac; done; true" | tr -d '\r' | head -n 1
+}
+
+# hub_pid：测试版主进程的 zeta-hub 子进程的进程号；没有时为空
+hub_pid() {
+  local app
+  app=$(app_pid)
+  [[ -n $app ]] || return 0
+  hub_of "$app"
+}
+hub_up() { [[ -n $(hub_pid) ]]; }
+
+# exits_json：子进程的退出记录（hub-exits.json），没有这份文件时是 {}；failures_at <次数>：连续启动失败正好是这么多次
+exits_json() { android "cat $DIAG/hub-exits.json 2>/dev/null || echo '{}'" | tr -d '\r'; }
+failures_at() { (($(exits_json | jq '.failures // 0') == $1)); }
+
+# a11y_on：测试版的无障碍服务在启用列表里，且无障碍总开关开着
+a11y_on() {
+  [[ $(android "settings get secure enabled_accessibility_services" | tr -d '\r') == *"$SVC"* &&
+    $(android "settings get secure accessibility_enabled" | tr -d '\r') == 1 ]]
+}
+
 # end_pids <进程号…>：结束设备上的这些进程，等它们都不在了才返回；5 秒后还有在的就失败，并列出是哪几个。
 # 一起结束的进程常常互相带着退（比如同一条 SSH 连接的几个进程，前一个结束后一个跟着退出），轮到时已经不在的不算失败。
 end_pids() {

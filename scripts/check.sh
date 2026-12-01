@@ -15,24 +15,23 @@ cd "$(dirname "$0")/.."
 tracked_state() { git status --porcelain --untracked-files=no && git diff HEAD | git hash-object --stdin; }
 before=$(tracked_state)
 
-# changed_files：这次要合入的改动涉及的文件，一行一个（设备上的成套验收 tools/acceptance 也按它挑项）
+# changed_files：这次要合入的改动涉及的文件，一行一个；outside_app：进不了测试版的路径
+# （设备上的成套验收 tools/acceptance 也用这两个挑项）
 # shellcheck source=scripts/changed-files.sh
 source scripts/changed-files.sh
 
-# Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：只有设备流程、发版、文档和 CI 用。
+# Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：outside_app 的那些，加上只有设备流程用的。
 # 构建读 app/、helper/、cli/（zeta-helper 链接它）、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
 # 经 tools/gradle、tools/java-home、tools/own-scope.sh 启动，版本号由 tools/version.sh 算；单元测试另读 tools/fake-claude/、THIRD_PARTY.md。
 # 各仓共用的 scripts/gatelib.sh、scripts/format.sh 也读不到：它们的函数只用在上面的排版、lint 和 Go 模块检查里（那些
 # 每次都跑），下面起 Gradle 的那一段只经 tools/gradle。本文件不算：它决定 Gradle 怎么起。
 # 这些和拿不准的路径都不往这里加：不在这里的一律当作会影响构建。
 gradle_blind() {
+  outside_app "$1" && return 0
   case $1 in
-    AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | docs/*) ;;
     scripts/gatelib.sh | scripts/format.sh) ;;
-    .github/* | .gitignore | .gitleaks-test-values.toml) ;;
     tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
-    tools/shots | tools/vd | tools/vdisplay/* | tools/release/*) ;;
-    windows/* | ios/*) ;;
+    tools/vd | tools/vdisplay/*) ;;
     *) return 1 ;;
   esac
 }

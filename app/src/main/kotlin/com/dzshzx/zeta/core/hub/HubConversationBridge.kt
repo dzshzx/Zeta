@@ -274,8 +274,7 @@ class HubConversationBridge(
                     runCatching { rpcExecutor.execute { ensureReadyClient() } }
                 }
                 // 新起的中枢不知道这边订阅了哪些后台对话
-                runCatching { rpcExecutor.execute { sentLiveWatch = null } }
-                scheduleLiveWatchSync()
+                scheduleLiveWatchSync(resend = true)
             }
         }
 
@@ -741,11 +740,12 @@ class HubConversationBridge(
     private fun isLiveWatched(conversation: Conversation): Boolean =
         synchronized(mapLock) { liveWatchers.containsKey(conversation) }
 
-    /** 订阅了的对话或它们的编号变了：在对话 RPC 线程上把此刻的整份编号交给中枢（和上次交的一样就不交）。 */
-    private fun scheduleLiveWatchSync() {
+    /** 订阅了的对话或它们的编号变了：在对话 RPC 线程上把此刻的整份编号交给中枢（和上次交的一样就不交）。[resend] 是中枢换了一个，上次交的不算数。 */
+    private fun scheduleLiveWatchSync(resend: Boolean = false) {
         if (closed.get()) return
         runCatching {
             rpcExecutor.execute {
+                if (resend) sentLiveWatch = null
                 val ids =
                     synchronized(mapLock) {
                         liveWatchers.keys
