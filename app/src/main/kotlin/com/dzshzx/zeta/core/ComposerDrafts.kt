@@ -96,8 +96,14 @@ class ComposerDrafts {
     /** 中枢已落盘的草稿快照（已由中枢按上限裁好），按 key。 */
     private val records = LinkedHashMap<String, DraftRecord>()
 
-    /** 尚未收到中枢成功回包的草稿 key，用于保存失败后重发，同时避免无改动离开时误发重复保存。 */
+    /** 最近一次写入还没得到中枢成功回包的草稿 key，用于保存失败后重发，同时避免无改动离开时误发重复保存。 */
     private val unsyncedKeys = HashSet<String>()
+
+    /**
+     * 这台设备向中枢写过（存过、删过、改记过）的草稿 key。写入排在冷启动 `drafts.list` 之后，`drafts.list` 回来时这些 key
+     * 的记录已经旧了（比如发出了消息、清空了输入框），不回填进输入栏。
+     */
+    private val writtenKeys = HashSet<String>()
 
     /** 侧栏显示的一行，按会话号（可观察）。 */
     private val previews = mutableStateMapOf<String, String>()
@@ -125,7 +131,6 @@ class ComposerDrafts {
     private fun replaceRecords(list: List<DraftRecord>) {
         records.clear()
         for (record in list) records[record.key] = record
-        unsyncedKeys.clear()
     }
 
     /** 用 `zeta-hub` 下发的全量草稿与侧栏预览刷新本地内存索引，并回填冷启动首帧已分配且未编辑的空草稿（主线程调用）。 */
@@ -133,20 +138,38 @@ class ComposerDrafts {
         replaceRecords(list)
         applyHubPreviews(hubPreviews)
         val currentFresh = fresh
-        if (currentFresh != null && currentFresh.isEmpty() && freshOwner?.notStarted != false) {
+        if (
+            currentFresh != null &&
+                currentFresh.isEmpty() &&
+                freshOwner?.notStarted != false &&
+                NEW !in writtenKeys
+        ) {
             records[NEW]?.let { hydrate(currentFresh, it, freshOwner?.backend ?: Backends.LOCAL) }
         }
         for ((id, draft) in live) {
-            if (!draft.isEmpty()) continue
+            if (!draft.isEmpty() || id in writtenKeys) continue
             val record = records[id] ?: continue
             hydrate(draft, record, liveBackends[id] ?: Backends.LOCAL)
         }
     }
 
-    /** 用 `zeta-hub` 写操作（`drafts.save` / `rekey` / `forget`）返回的权威草稿簿与预览刷新内存状态（主线程调用）。 */
-    internal fun applyHubReply(list: List<DraftRecord>, hubPreviews: Map<String, String>) {
+    /**
+     * 用 `zeta-hub` 写操作（`drafts.save` / `rekey` / `forget`）返回的权威草稿簿与预览刷新内存状态（主线程调用）。[confirmed]
+     * 是这次写入涉及的 key：只清它们的未同步标记，别的 key 的写入可能还在途。
+     */
+    internal fun applyHubReply(
+        list: List<DraftRecord>,
+        hubPreviews: Map<String, String>,
+        confirmed: Collection<String>,
+    ) {
         replaceRecords(list)
+        unsyncedKeys -= confirmed.toSet()
         applyHubPreviews(hubPreviews)
+    }
+
+    /** 中枢写操作没成（取不到中枢或调用出错）：[keys] 记回未同步，下次存时重发（主线程调用）。 */
+    internal fun applyHubWriteFailed(keys: Collection<String>) {
+        unsyncedKeys += keys
     }
 
     /** 用 `zeta-hub` 返回的草稿预览表全量刷新侧栏预览（主线程调用）。 */
@@ -194,11 +217,12 @@ class ComposerDrafts {
 
     /**
      * 把 [draft] 现在的样子交给中枢存盘（空了就删掉存着的那份）。已经不归谁（会话删了）的不存。 新对话那一份在它的对话开始后（发出了第一条）归那个对话，下一个新对话从空的开始。
+     * [cleared] 是发出了消息、输入框清空了：这台设备还没读到中枢里那份时也发一次删除，存着的那份不再回来。
      */
-    fun save(draft: ComposerDraft) {
+    fun save(draft: ComposerDraft, cleared: Boolean = false) {
         if (draft === fresh) {
             val owner = freshOwner
-            if (owner == null || owner.notStarted) return store(NEW, draft)
+            if (owner == null || owner.notStarted) return store(NEW, draft, force = cleared)
             fresh = null
             freshOwner = null
             drop(NEW)
@@ -207,16 +231,18 @@ class ComposerDrafts {
                 // 刚发出第一条、会话号还没来：先放在内存里，存着的新对话那份已经去掉
                 unsaved[owner.key] = draft
                 unsyncedKeys += NEW
+                writtenKeys += NEW
                 hubBridge?.saveDraft(NEW, null, emptyMap())
                 return
             }
             live[id] = draft
             liveBackends[id] = owner.backend
+            writtenKeys += NEW
             hubBridge?.rekeyDraft(NEW, id)
             return store(id, draft, force = true)
         }
         val key = live.entries.firstOrNull { it.value === draft }?.key ?: return
-        store(key, draft)
+        store(key, draft, force = cleared)
     }
 
     /** 对话的会话号变了（新对话拿到会话号、/clear 换了新会话）：草稿跟着改记。 */
@@ -236,6 +262,7 @@ class ComposerDrafts {
         liveBackends.remove(from)
         live[to] = draft
         liveBackends[to] = conversation.backend
+        writtenKeys += if (wasFresh) NEW else from
         hubBridge?.rekeyDraft(if (wasFresh) NEW else from, to)
         store(to, draft, force = true)
     }
@@ -268,12 +295,14 @@ class ComposerDrafts {
             val retry = key in unsyncedKeys
             if (!drop(key) && !force && !retry) return
             unsyncedKeys += key
+            writtenKeys += key
             hubBridge?.saveDraft(key, null, emptyMap())
             return
         }
         if (!force && key !in unsyncedKeys && record.sameContent(records[key])) return
         records[key] = record
         unsyncedKeys += key
+        writtenKeys += key
         val images = draft.attachments.associate { it.id to it.base64 }
         hubBridge?.saveDraft(key, record, images)
     }

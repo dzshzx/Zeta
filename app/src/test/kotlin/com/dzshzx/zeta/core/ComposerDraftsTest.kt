@@ -398,6 +398,54 @@ class ComposerDraftsTest {
         assertEquals("用户刚打的会话字", open.input.text.toString())
     }
 
+    @Test
+    fun replyForOneDraftKeepsAnotherInFlightDraftUnsynced() {
+        val hub = Fixtures.readyHub(app)
+        val store = FakeDraftStore()
+        val bridge = FakeComposerBridge(hub.drafts, store).apply { deferWrites = true }
+        hub.attachComposerBridge(bridge)
+        val a = hub.drafts.of(hub.session("s-a"))
+        val b = hub.drafts.of(hub.session("s-b"))
+        a.type("给甲的")
+        hub.drafts.save(a)
+        b.type("给乙的")
+        hub.drafts.save(b)
+        // 甲的回包先到（那时中枢还没有乙）；乙这边超时当作失败，其实中枢已经存下了
+        bridge.completeNextWrite()
+        bridge.failNextWrite(applied = true)
+        assertEquals(setOf("s-a", "s-b"), store.stored().map { it.key }.toSet())
+        // 清空乙：乙的写入没确认过，要发一次删除，中枢里那份不留
+        b.type("")
+        hub.drafts.save(b)
+        bridge.completeAllWrites()
+        assertEquals(listOf("s-a"), store.stored().map { it.key })
+    }
+
+    @Test
+    fun lateDraftListDoesNotRefillDraftClearedBySending() {
+        val hub = Fixtures.readyHub(app)
+        val bridge = FakeComposerBridge(hub.drafts).apply { deferWrites = true }
+        hub.attachComposerBridge(bridge)
+        // 冷启动：中枢 drafts.list 还没回来（下面再手动推），输入栏先拿到空的草稿
+        val sent = hub.drafts.of(hub.session("s-sent"))
+        val untouched = hub.drafts.of(hub.session("s-untouched"))
+        sent.type("刚发出的话")
+        sent.type("")
+        hub.drafts.save(sent, cleared = true)
+        // 本机还没读到中枢那份也发一次删除
+        assertEquals(1, bridge.pendingWriteCount)
+        // 只是离开、没动过的那份照常回填
+        hub.drafts.save(untouched)
+        fun record(key: String, text: String) =
+            DraftRecord(key, text, 0, 0, emptyList(), emptyList(), at = 100L)
+        hub.drafts.applyHubDrafts(
+            list = listOf(record("s-sent", "中枢里的旧草稿"), record("s-untouched", "没动过的草稿")),
+            hubPreviews = emptyMap(),
+        )
+        assertTrue(sent.input.text.isEmpty())
+        assertEquals("没动过的草稿", untouched.input.text.toString())
+    }
+
     private fun jpeg(color: Int): Attachment {
         val bitmap =
             Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
