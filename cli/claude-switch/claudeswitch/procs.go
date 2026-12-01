@@ -42,12 +42,14 @@ func claudeProcesses(proc, home string) ([]Process, error) {
 			continue
 		}
 		environ, err := os.ReadFile(filepath.Join(dir, "environ"))
-		// 读到空的：进程正在退出，内存已经放掉（exe 是在这之前读的）。它不再用令牌，不算；不能当成没设 HOME 而记到 home 头上
 		if err != nil || len(environ) == 0 {
 			continue
 		}
 		cmdline, err := os.ReadFile(filepath.Join(dir, "cmdline"))
-		if err != nil {
+		// 命令行或环境读到空的：进程正在启动（exec 到一半）或正在退出（内存已经放掉），exe 和进程名是在这之前换好的。
+		// 这时环境可能只读到半截、里面没有 HOME（实测高频启动一个名叫 claude 的程序，约千分之一的扫描撞上），
+		// 不能当成没设 HOME 而记到 home 头上。正在退出的不再用令牌；还没起好的和「查完才启动的」是同一种情形。
+		if err != nil || len(cmdline) == 0 {
 			continue
 		}
 		if configDirOf(parseEnviron(environ), home) == defaultDir {
