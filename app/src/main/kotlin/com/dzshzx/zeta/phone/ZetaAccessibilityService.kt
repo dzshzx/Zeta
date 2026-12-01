@@ -61,12 +61,7 @@ class ZetaAccessibilityService : AccessibilityService() {
         if (ProcessHub.current == null && SwipedAway.lastExit(this)) {
             DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
             Notifier.clearProgress(this)
-            AndroidHubPlatform.whenHubCreated {
-                if (instance === this) {
-                    attachOverlays()
-                    DiagLog.info(DiagTopic.App, "中枢已启动，悬浮层挂上了")
-                }
-            }
+            AndroidHubPlatform.whenHubCreated(attachWhenHubCreated)
         } else {
             attachOverlays()
         }
@@ -659,6 +654,9 @@ class ZetaAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: ZetaAccessibilityService? = null
             private set
+
+        /** hub 建出来后给那时连着的服务挂悬浮层。不拿着某一个服务实例：服务断开重连后登记的还是这同一个。 */
+        private val attachWhenHubCreated: () -> Unit = { instance?.attachOverlays() }
 
         /** 手势路径向外放宽多少再和胶囊比（照 Eta 胶囊触摸范围的余量，略放大）。 */
         private const val CLEARANCE_MARGIN_DP = 12f
