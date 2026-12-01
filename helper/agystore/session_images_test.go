@@ -85,13 +85,14 @@ func TestArtifactKinds(t *testing.T) {
 // 清单经 coreapi.ArtifactInfo 解出再编回来不丢字段：中枢和桌面版都经它拿清单。
 func TestArtifactGroups(t *testing.T) {
 	_, _, _, kinds := artifactKindsFixture(t)
-	for name, want := range map[string]string{"mockup.png": ArtifactGroupImage, "plan.md": ArtifactGroupDocument, "notes.txt": ArtifactGroupDocument, "dump.bin": ArtifactGroupOther, "long.txt": ArtifactGroupDocument, "mixed.log": ArtifactGroupDocument} {
+	for name, want := range map[string]string{"mockup.png": coreapi.ArtifactGroupImage, "plan.md": coreapi.ArtifactGroupDocument, "notes.txt": coreapi.ArtifactGroupDocument,
+		"dump.bin": coreapi.ArtifactGroupOther, "long.txt": coreapi.ArtifactGroupDocument, "mixed.log": coreapi.ArtifactGroupDocument} {
 		if kinds[name].Group != want {
 			t.Errorf("%s 的分组 = %q，应为 %q", name, kinds[name].Group, want)
 		}
 	}
-	if got := artifactGroup(ArtifactInfo{Kind: ArtifactImage}); got != ArtifactGroupOther {
-		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, ArtifactGroupOther)
+	if got := artifactGroup(ArtifactInfo{Kind: ArtifactImage}); got != coreapi.ArtifactGroupOther {
+		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, coreapi.ArtifactGroupOther)
 	}
 	// 每个字段都有值的几份（长文字的开头一段太长，出错时不好看，不放进来）
 	list := []ArtifactInfo{kinds["mockup.png"], kinds["plan.md"], kinds["dump.bin"]}
@@ -106,15 +107,6 @@ func TestArtifactGroups(t *testing.T) {
 	}
 	if again, _ := json.Marshal(decoded); string(again) != string(core) {
 		t.Errorf("经 coreapi.ArtifactInfo 解出再编回来变了：\n核心给的 %s\n解出来的 %s", core, again)
-	}
-	for _, c := range []struct{ core, api string }{
-		{ArtifactGroupImage, coreapi.ArtifactGroupImage},
-		{ArtifactGroupDocument, coreapi.ArtifactGroupDocument},
-		{ArtifactGroupOther, coreapi.ArtifactGroupOther},
-	} {
-		if c.core != c.api {
-			t.Errorf("分组码对不上：核心 %q，coreapi %q", c.core, c.api)
-		}
 	}
 }
 

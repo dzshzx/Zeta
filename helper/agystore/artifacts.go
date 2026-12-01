@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -26,13 +27,6 @@ const (
 	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
 )
 
-// 产物的分组：界面按它把产物分成几块画，组内保持清单的顺序。由种类定，见 artifactGroup。
-const (
-	ArtifactGroupImage    = "image"    // 带着取图位置的图片
-	ArtifactGroupDocument = "document" // 能读成文字的：Markdown 和别的文字
-	ArtifactGroupOther    = "other"    // 其余：认不出的文件
-)
-
 // ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名，再跟「/」和这份文件的版本（artifactVersion）。
 // 界面按位置缓存取到的图，产物被重写后版本变了、位置跟着变，界面才会重新取；取图时只看文件名，版本可以不带。
 const ArtifactImagePrefix = "agy-artifact:"
@@ -41,7 +35,7 @@ const ArtifactImagePrefix = "agy-artifact:"
 type ArtifactInfo struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind"`
-	Group      string `json:"group"` // ArtifactGroup* 之一
+	Group      string `json:"group"` // coreapi.ArtifactGroup* 之一，由种类定（artifactGroup）
 	Summary    string `json:"summary,omitempty"`
 	UserFacing bool   `json:"userFacing,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
@@ -262,15 +256,15 @@ func artifactKind(name string, head []byte) string {
 	return ArtifactText
 }
 
-// artifactGroup 是产物在界面上归哪一组：带着取图位置的图片、能读成文字的、其余。
+// artifactGroup 是产物在界面上归哪一组（界面按它把产物分成几块画，组内保持清单的顺序）：带着取图位置的图片、能读成文字的、其余。
 func artifactGroup(a ArtifactInfo) string {
 	switch {
 	case a.Kind == ArtifactImage && a.Image != nil:
-		return ArtifactGroupImage
+		return coreapi.ArtifactGroupImage
 	case a.Kind == ArtifactMarkdown || a.Kind == ArtifactText:
-		return ArtifactGroupDocument
+		return coreapi.ArtifactGroupDocument
 	}
-	return ArtifactGroupOther
+	return coreapi.ArtifactGroupOther
 }
 
 // trimPartialRune 去掉 buf 末尾被截断的半个字（最多 3 字节）；末尾本来就是坏字节的不动，留给 utf8.Valid 判成二进制。
