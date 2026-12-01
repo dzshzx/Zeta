@@ -53,6 +53,16 @@ func TestHarnessPicking(t *testing.T) {
 	if got := deskHarness(e, "", agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("只给 agy 的记录时认成了 %s", got)
 	}
+	// 打开对话：记录路径认不出是哪个工具（不规范）时再按会话号认；认得出时照记录
+	if got := openHarness(e, agyID, "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessAgy {
+		t.Errorf("记录路径不规范的 agy 会话打开时认成了 %s", got)
+	}
+	if got := openHarness(e, "", "/somewhere/else/transcript.jsonl").Name(); got != sessionproto.HarnessClaude {
+		t.Errorf("没有会话号、记录认不出时认成了 %s", got)
+	}
+	if got := openHarness(e, agyID, agyRecord).Name(); got != sessionproto.HarnessAgy {
+		t.Errorf("agy 的记录打开时认成了 %s", got)
+	}
 
 	argv := func(args ...string) [][]byte {
 		var out [][]byte

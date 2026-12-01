@@ -97,6 +97,11 @@ func editedPath(input map[string]any) string {
 	return firstNonEmpty(input, "file_path", "notebook_path", "Path", "TargetFile", "path")
 }
 
+// isFileEditTool：名为 name 的工具改文件（整份写、改一处、改多处、改笔记本）。
+func isFileEditTool(name string) bool {
+	return isWriteFileTool(name) || isSingleEditTool(name) || isMultiEditTool(name) || name == "NotebookEdit"
+}
+
 // isReadImageTool：名为 name 的工具读文件，读的是图片时结果里带着那张图。
 func isReadImageTool(name string) bool {
 	switch name {
@@ -125,11 +130,15 @@ func readPath(input map[string]any) string {
 // 文件是 file_path、notebook_path、Path、TargetFile、path 里先有的那个；全部替换看 replace_all、ReplaceAll、AllowMultiple。
 func patchOf(name string, input map[string]any, given *Patch, clipped bool) *Patch {
 	path := editedPath(input)
+	if path == "" || !isFileEditTool(name) {
+		return nil
+	}
 	if given != nil && (len(given.Hunks) > 0 || given.Created) {
 		return givenPatch(name, path, input, given, clipped)
 	}
-	if path == "" {
-		return nil
+	if given != nil && isWriteFileTool(name) {
+		// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
+		return &Patch{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
 	}
 	var p *Patch
 	switch {

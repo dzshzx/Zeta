@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -284,4 +285,16 @@ func runAgyResume(w io.Writer, home, id, cwd string) {
 			fmt.Fprintf(w, "起不了 agy：%v\n", err)
 		}
 	}
+}
+
+// openHarness 是打开对话时会话所属的工具：先按会话记录 file 认；记录认不出是哪个工具（路径不是哪个工具的写法）而
+// 带着会话号时，再按会话号认，免得别的工具的会话因为客户端交来的记录路径不规范被当成默认工具打开。
+func openHarness(e *env, session, file string) harness {
+	if file != "" {
+		h := recordHarness(file)
+		if session == "" || h.Name() != harnessdef.Default.Name() {
+			return h
+		}
+	}
+	return sessionHarness(e, session)
 }
