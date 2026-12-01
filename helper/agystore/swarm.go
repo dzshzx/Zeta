@@ -665,7 +665,7 @@ func buildMemberDetails(
 	workingCount := 0
 	var nextAlertAt time.Time
 	recordNext := func(t time.Time) {
-		if nextAlertAt.IsZero() || t.Before(nextAlertAt) {
+		if !t.IsZero() && now.Before(t) && (nextAlertAt.IsZero() || t.Before(nextAlertAt)) {
 			nextAlertAt = t
 		}
 	}
@@ -675,17 +675,17 @@ func buildMemberDetails(
 			continue
 		}
 		tr := trs[i]
-		detail, trMtimeNs := buildMemberDetail(name, m, tr, rawMsgs, derived, head, now)
+		detail, trMtimeNs, failNextAt := buildMemberDetail(name, m, tr, rawMsgs, derived, head, now)
 		members = append(members, detail)
 		if !detail.Killed && !detail.IsRoleWorker && detail.Role != "coordinator" && detail.Status == "working" {
 			workingCount++
 		}
-		if alert, ok := memberAlertOf(detail, trMtimeNs, now); ok {
+		recordNext(failNextAt)
+		alert, ok, alertNextAt := memberAlertOf(detail, trMtimeNs, now)
+		if ok {
 			alerts = append(alerts, alert)
 		}
-		if t, ok := nextMemberAlertTransition(detail, tr, trMtimeNs, now); ok {
-			recordNext(t)
-		}
+		recordNext(alertNextAt)
 	}
 	sort.Slice(members, func(i, j int) bool {
 		ci := members[i].Role == "coordinator"
@@ -698,24 +698,6 @@ func buildMemberDetails(
 	return members, alerts, workingCount, nextAlertAt
 }
 
-// nextMemberAlertTransition 返回成员在落盘文件未变的前提下，最早可能因时钟推进而改变 Failure 或 stuck 告警的时刻。
-func nextMemberAlertTransition(detail SwarmMemberDetail, tr *transcriptSummary, trMtimeNs int64, now time.Time) (time.Time, bool) {
-	var next time.Time
-	consider := func(t time.Time) {
-		if now.Before(t) && (next.IsZero() || t.Before(next)) {
-			next = t
-		}
-	}
-	if tr != nil && tr.HasLast && tr.Last.Type != "ERROR_MESSAGE" && tr.Last.Status == "ERROR" && tr.MtimeNs > 0 {
-		consider(time.Unix(0, tr.MtimeNs).Add(swarmStepErrorSettle))
-	}
-	if !detail.Killed && !detail.IsRoleWorker && detail.Failure == nil && detail.Status == "working" && trMtimeNs > 0 {
-		// stuck 判定为严格大于 swarmStuckThreshold，+1ns 后首次满足。
-		consider(time.Unix(0, trMtimeNs).Add(swarmStuckThreshold).Add(1))
-	}
-	return next, !next.IsZero()
-}
-
 func buildMemberDetail(
 	name string,
 	m *rawSwarmMember,
@@ -724,7 +706,7 @@ func buildMemberDetail(
 	derived *derivedBoardState,
 	head int,
 	now time.Time,
-) (SwarmMemberDetail, int64) {
+) (SwarmMemberDetail, int64, time.Time) {
 	killed := m.Killed || m.DesiredState == "KILLED" || m.Phase == "KILLED"
 	role := SwarmRoleOf(name, m.Role)
 	roleWorker := IsSwarmRoleWorker(name, m.Role)
@@ -751,6 +733,7 @@ func buildMemberDetail(
 	}
 
 	ps := derived.posts[name]
+	failure, failNextAt := memberStepFailure(tr, now)
 	return SwarmMemberDetail{
 		Name:               name,
 		ConversationID:     m.ConversationID,
@@ -779,14 +762,14 @@ func buildMemberDetail(
 		LastPostTime:       ps.lastPostTime,
 		LastPostTs:         ps.lastPostTs,
 		Unread:             unread,
-		Failure:            memberStepFailure(tr, now),
+		Failure:            failure,
 		TranscriptMtime:    trMtimeMs,
-	}, trMtimeNs
+	}, trMtimeNs, failNextAt
 }
 
-func memberAlertOf(m SwarmMemberDetail, trMtimeNs int64, now time.Time) (SwarmAlert, bool) {
+func memberAlertOf(m SwarmMemberDetail, trMtimeNs int64, now time.Time) (SwarmAlert, bool, time.Time) {
 	if m.Killed || m.IsRoleWorker {
-		return SwarmAlert{}, false
+		return SwarmAlert{}, false, time.Time{}
 	}
 	if m.Failure != nil {
 		return SwarmAlert{
@@ -795,18 +778,22 @@ func memberAlertOf(m SwarmMemberDetail, trMtimeNs int64, now time.Time) (SwarmAl
 			Member:         m.Name,
 			ConversationID: m.ConversationID,
 			Detail:         m.Failure.Text,
-		}, true
+		}, true, time.Time{}
 	}
-	if m.Status == "working" && trMtimeNs > 0 && now.Sub(time.Unix(0, trMtimeNs)) > swarmStuckThreshold {
-		return SwarmAlert{
-			ID:             "sys-" + m.Name + "-stuck",
-			Kind:           "stuck",
-			Member:         m.Name,
-			ConversationID: m.ConversationID,
-			Since:          m.TranscriptMtime,
-		}, true
+	if m.Status == "working" && trMtimeNs > 0 {
+		if now.Sub(time.Unix(0, trMtimeNs)) > swarmStuckThreshold {
+			return SwarmAlert{
+				ID:             "sys-" + m.Name + "-stuck",
+				Kind:           "stuck",
+				Member:         m.Name,
+				ConversationID: m.ConversationID,
+				Since:          m.TranscriptMtime,
+			}, true, time.Time{}
+		}
+		// stuck 判定为严格大于 swarmStuckThreshold，+1ns 后首次满足。
+		return SwarmAlert{}, false, time.Unix(0, trMtimeNs).Add(swarmStuckThreshold).Add(1)
 	}
-	return SwarmAlert{}, false
+	return SwarmAlert{}, false, time.Time{}
 }
 
 func swarmDirPath(agyDir, sessionID string) string {
@@ -1075,7 +1062,7 @@ func processBoardMsg(
 			Kind:      m.Kind,
 			RequestID: m.RequestID,
 			Channel:   chanField,
-			Control:   cloneControl(m.Control),
+			Control:   m.Control,
 		}
 	}
 	mentions, all := ParseSwarmMentions(m.Text, names)
@@ -1213,14 +1200,19 @@ func memberStatusOf(killed bool, wakeMode string, tr *transcriptSummary) string 
 	return "working"
 }
 
-func memberStepFailure(tr *transcriptSummary, now time.Time) *SwarmFailure {
+func memberStepFailure(tr *transcriptSummary, now time.Time) (*SwarmFailure, time.Time) {
 	if tr == nil || !tr.HasLast {
-		return nil
+		return nil, time.Time{}
 	}
 	modelErr := tr.Last.Type == "ERROR_MESSAGE"
-	settledToolErr := tr.Last.Status == "ERROR" && tr.MtimeNs > 0 && now.Sub(time.Unix(0, tr.MtimeNs)) >= swarmStepErrorSettle
-	if !modelErr && !settledToolErr {
-		return nil
+	if !modelErr {
+		if tr.Last.Status != "ERROR" || tr.MtimeNs <= 0 {
+			return nil, time.Time{}
+		}
+		settleAt := time.Unix(0, tr.MtimeNs).Add(swarmStepErrorSettle)
+		if now.Before(settleAt) {
+			return nil, settleAt
+		}
 	}
 	text := tr.Last.Error
 	if text == "" {
@@ -1234,7 +1226,7 @@ func memberStepFailure(tr *transcriptSummary, now time.Time) *SwarmFailure {
 	if swarmQuotaRe.MatchString(text) {
 		kind = "quota"
 	}
-	return &SwarmFailure{Kind: kind, Text: text}
+	return &SwarmFailure{Kind: kind, Text: text}, time.Time{}
 }
 
 func parseBoardTimeMs(s string) int64 {
@@ -1249,34 +1241,4 @@ func parseBoardTimeMs(s string) int64 {
 		return t.UnixMilli()
 	}
 	return 0
-}
-
-func cloneChannelMap(m map[string]*[]string) map[string]*[]string {
-	if m == nil {
-		return nil
-	}
-	out := make(map[string]*[]string, len(m))
-	for k, v := range m {
-		if v != nil {
-			s := slices.Clone(*v)
-			out[k] = &s
-		} else {
-			out[k] = nil
-		}
-	}
-	return out
-}
-
-func cloneControl(c *SwarmControl) *SwarmControl {
-	if c == nil {
-		return nil
-	}
-	return &SwarmControl{
-		Op:      c.Op,
-		Channel: c.Channel,
-		Topic:   c.Topic,
-		Members: slices.Clone(c.Members),
-		Prev:    cloneChannelMap(c.Prev),
-		Next:    cloneChannelMap(c.Next),
-	}
 }

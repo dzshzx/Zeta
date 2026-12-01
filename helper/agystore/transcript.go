@@ -484,6 +484,19 @@ func genericToolResultEvent(callID, status, output string) map[string]any {
 	}
 }
 
+// readFullStepsFor 从同目录 transcript_full.jsonl 读取指定 step_index 集合的完整步骤；路径为空、集合为空或读取失败返回 nil。
+func readFullStepsFor(transcriptPath string, need map[int]bool) map[int]rawStep {
+	if transcriptPath == "" || len(need) == 0 {
+		return nil
+	}
+	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
+	fullSteps, err := readSelectedFullSteps(fullPath, need)
+	if err != nil {
+		return nil
+	}
+	return fullSteps
+}
+
 // hydrateFullSteps 从同目录 transcript_full.jsonl 原地补齐被截断步骤的完整字段。
 func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 	if transcriptPath == "" {
@@ -495,12 +508,8 @@ func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 			need[st.StepIndex] = true
 		}
 	}
-	if len(need) == 0 {
-		return
-	}
-	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
-	fullSteps, err := readSelectedFullSteps(fullPath, need)
-	if err != nil {
+	fullSteps := readFullStepsFor(transcriptPath, need)
+	if len(fullSteps) == 0 {
 		return
 	}
 	for i := range steps {
@@ -516,15 +525,9 @@ func hydrateFullStep(transcriptPath string, st rawStep) rawStep {
 	if transcriptPath == "" || len(st.TruncatedFields) == 0 {
 		return st
 	}
-	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
-	fullSteps, err := readSelectedFullSteps(fullPath, map[int]bool{st.StepIndex: true})
-	if err != nil {
-		return st
-	}
-	if full, ok := fullSteps[st.StepIndex]; ok {
-		return mergeFullStep(st, full)
-	}
-	return st
+	steps := [1]rawStep{st}
+	hydrateFullSteps(transcriptPath, steps[:])
+	return steps[0]
 }
 
 func mergeFullStep(st, full rawStep) rawStep {

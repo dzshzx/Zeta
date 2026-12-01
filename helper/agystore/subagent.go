@@ -145,52 +145,75 @@ func collectPairedToolResults(sessionID, toolName, callID string, steps []rawSte
 }
 
 func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInput map[string]string) string {
-	finish := func(hydratedOut string, res rawStep) string {
-		if hydratedOut != "" {
-			return hydratedOut
+	// 首次遇到截断候选时按需一次性扫描 transcript_full.jsonl，确保整次匹配至多读一遍全量文件。
+	var fullSteps map[int]rawStep
+	fullLoaded := false
+	loadFull := func(upTo int) {
+		if fullLoaded || path == "" {
+			return
 		}
-		return resolveRawStepOutput(path, res)
+		fullLoaded = true
+		need := map[int]bool{}
+		for j := 0; j <= upTo; j++ {
+			c := candidates[j]
+			if len(c.res.TruncatedFields) > 0 {
+				need[c.res.StepIndex] = true
+			}
+			if c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
+				need[c.plannerStep.StepIndex] = true
+			}
+		}
+		fullSteps = readFullStepsFor(path, need)
 	}
+	hydrate := func(upTo int, st rawStep) rawStep {
+		if len(st.TruncatedFields) == 0 {
+			return st
+		}
+		loadFull(upTo)
+		if full, ok := fullSteps[st.StepIndex]; ok {
+			return mergeFullStep(st, full)
+		}
+		return st
+	}
+
 	fallbackIdx := -1
 	var fallbackOut string
 	for i := len(candidates) - 1; i >= 0; i-- {
 		c := candidates[i]
-		ok, hydratedOut := candidateHasOutput(path, c.res)
+		ok, out := candidateHasOutput(c.res, func(st rawStep) rawStep { return hydrate(i, st) })
 		if !ok {
 			continue
 		}
 		if len(wantInput) == 0 {
-			return finish(hydratedOut, c.res)
+			return out
 		}
 		if fallbackIdx < 0 {
 			fallbackIdx = i
-			fallbackOut = hydratedOut
+			fallbackOut = out
 		}
-		if toolInputMatchesMarshaled(wantInput, resolvePairedToolArgs(path, c)) {
-			return finish(hydratedOut, c.res)
+		args := resolvePairedToolArgs(c, func(st rawStep) rawStep { return hydrate(i, st) })
+		if toolInputMatchesMarshaled(wantInput, args) {
+			return out
 		}
 	}
 	if fallbackIdx >= 0 {
-		return finish(fallbackOut, candidates[fallbackIdx].res)
+		return fallbackOut
 	}
 	return ""
 }
 
-func candidateHasOutput(path string, res rawStep) (bool, string) {
-	if res.genericOutput() != "" {
-		return true, ""
+func candidateHasOutput(res rawStep, hydrate func(rawStep) rawStep) (bool, string) {
+	if len(res.TruncatedFields) > 0 {
+		res = hydrate(res)
 	}
-	if len(res.TruncatedFields) == 0 {
-		return false, ""
-	}
-	out := resolveRawStepOutput(path, res)
+	out := clipString(res.genericOutput())
 	return out != "", out
 }
 
-func resolvePairedToolArgs(path string, c pairedToolResult) map[string]any {
+func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) map[string]any {
 	args := c.call.tool.Args
 	if c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
-		full := hydrateFullStep(path, *c.plannerStep)
+		full := hydrate(*c.plannerStep)
 		if c.call.idx < len(full.ToolCalls) {
 			args = full.ToolCalls[c.call.idx].Args
 		}

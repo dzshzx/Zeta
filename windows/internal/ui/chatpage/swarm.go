@@ -20,9 +20,10 @@ const (
 	swarmTabMessages
 )
 
-type swarmTokenCacheKey struct {
-	seq  int
-	text string
+type swarmTokenCacheEntry struct {
+	text    string
+	seqRefs []int
+	tokens  []swarmToken
 }
 
 // swarmView 是协同工作板看板页的界面状态（挂在聊天窗格页栈 subpage 上，Esc 返回）。
@@ -48,8 +49,9 @@ type swarmView struct {
 	cachedFilterMember  string
 	cachedFilterChannel string
 	cachedFiltered      []coreapi.SwarmMessage
-	cachedTokenRev      int
-	tokenCache          map[swarmTokenCacheKey][]swarmToken
+	tokenBoardID        string
+	tokenBoardEpoch     int
+	tokenCache          map[int]swarmTokenCacheEntry
 }
 
 func newSwarmView() *swarmView {

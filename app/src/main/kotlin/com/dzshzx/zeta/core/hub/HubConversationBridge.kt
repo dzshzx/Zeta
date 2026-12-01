@@ -13,7 +13,6 @@ import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.McpLogin
 import com.dzshzx.zeta.core.conv.McpServer
 import com.dzshzx.zeta.core.conv.SwarmEarlierReply
-import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.codeChangesOf
 import com.dzshzx.zeta.core.conv.convMessageOf
@@ -739,7 +738,7 @@ class HubConversationBridge(
             main.post {
                 outcome
                     .onSuccess { reply ->
-                        applySwarmBoard(conversation, reply.board)
+                        conversation.coreSwarmBoard(reply.board)
                         onResult(reply, null)
                     }
                     .onFailure { err -> onResult(null, err) }
@@ -1051,20 +1050,6 @@ class HubConversationBridge(
         val params = buildJsonObject { if (member.isNotEmpty()) put("member", member) }
         val res = runCatching { client.call("swarm", params) as? JsonObject }.getOrNull() ?: return
         val page = HubChatDecoder.decodeSwarmPage(res)
-        main.post { applySwarmBoard(conv, page) }
-    }
-
-    private fun applySwarmBoard(conv: Conversation, page: SwarmPage) {
-        val prev = conv.swarmBoard
-        if (
-            prev != null &&
-                prev.rev == page.rev &&
-                prev.loaded == page.loaded &&
-                prev.memberFilter == page.memberFilter &&
-                prev == page
-        ) {
-            return
-        }
         conv.coreSwarmBoard(page)
     }
 
