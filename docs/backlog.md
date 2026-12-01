@@ -12,6 +12,10 @@
 - [ ] **Antigravity 对话进行中也显示 SessionStart hook 注入的内容。** agy 1.5.21 实测：hook 输出的 `injectSteps` 写成记录里的一步，读历史时显示（`helper/agystore/transcript.go` 的 `parseHookStep`）；ACP 的 `session/update` 里没有这一步，对话进行中不显示，要重新打开对话才看得到。这一步在回答的第一段到达之前已写进记录（量过一次），只有新会话的第一轮有（接着会话时 hook 不再跑）。做法：桥（`helper/agybridge`）在新会话第一轮收到第一段内容时读一次记录，读到就发一条 `system`/`hook_context`，没读到的在这一轮结束时再读一次；核心收到后照 `helper/conv/hookcontext.go` 的 `addHookContext` 加提示。
 - [ ] **超过一万字的 hook 附加上下文在对话进行中和读历史时显示得不一样。** Claude Code 2.1.333 把这样的一段在记录里存成 `<persisted-output>` 预览（约 2 KB 加一个文件路径），对话进行中从 `hook_response` 拿到的是全文：两边显示不同、指纹也不同，重开对话接着会话时会把全文再显示一遍。先定显示什么（比如对话进行中也截短、读历史的一方按存下的文件算指纹）。见 `helper/conv/hookcontext.go`。
 - [ ] **`/clear` 之后记下的会话号和记录文件对不上。** Claude Code 2.1.333 上见到一次：`conversation_reset` 的 `new_conversation_id` 和随后 `init` 的 `session_id` 不一样，记录文件用的是 `init` 的那个；`helper/conv/events.go` 在 `conversation_reset` 时就 `setSession`，中间有一小段记着一个没有记录的会话号。先多跑几次确认，再看要不要等下一次 `init` 才换。
+- [ ] **协同工作板成员报错停下或被终止后可能仍算在工作。** `helper/agystore/swarm.go` 的 `memberStatusOf` 只看成员自己的记录，和子代理原来的判定是同一种写法：停下的事实在父会话记录和摘要库里，成员自己的记录里没有。读代码得出，没有复现。照 `helper/agystore/subagent_ends.go` 的做法读父会话记录里的报错通知、终止结果和摘要库的 `killed`。
+- [ ] **没被订阅的后台对话，下一轮回答以上一轮回答的全文开头时会被当成同一段。** `Conversation` 的 `withFinalAnswer` 在最后一条是推来的那段回答时把它换成完整的；一个对话先被订阅着答完一轮、之后不再订阅，下一轮的回答又恰好以上一轮回答的全文开头时，会换掉上一轮而不是接在后面。推演得出，没有测试覆盖。
+- [ ] **`new` 回成功但没带对话编号时，空白新对话的「正在开」标记不复位。** `Conversation` 的 `blankOpening` 在这种应答下一直是真（Android 和中枢对设备清单的看法不一致时才会这样），要等第一份设备快照换上新的空白对话才清掉。读代码得出。
+- [ ] **读配置失败后不自动再试。** 聊天页的 `refreshClaudeDefaults` 在本机 Debian 上读失败后，要等可用状态、设备或引擎变了才重读（第一份设备快照只给不靠 Debian 的直连设备补读一次）；设置里几页（如 `HostSettingsScreen`）读失败后要重新进页面才重读。读代码得出，没有在设备上核实。
 - [ ] **进程起来后第一条是 `!` 命令时，hook 附加上下文的提示位置两边不一样。** 对话进行中排在那条命令后面，读历史时（`helper/history.go` 的 `!` 命令那一支不接 hook 提示）排在之后第一条普通消息后面。在那一支里直接接上会把命令和它的输出隔开。
 
 ## 新功能与体验
@@ -24,3 +28,6 @@
 
 - [ ] **升级测试在界面上核对设备清单和设置。** `tools/phone-tests/upgrade.sh` 对设备清单、设置、置顶只核对文件，界面上只看了草稿和常用指令。补上设置页与设备页各看一眼。
 - [ ] **升级测试核对本机自定义名。** 本机自定义名存在中枢的 `zeta.json`（`localName`），`tools/phone-tests/upgrade.sh` 放的测试数据里没有它，升级后也不核对。放进测试数据，在设置一项里核对它还在。
+- [ ] **每晚在模拟器上跑一遍全部七项验收。** `tools/acceptance` 平时按改动挑项，规则表漏掉的间接影响要全部跑一遍才看得出来，现在只有发版前按需跑的 `--all`。每晚的全量检查跑在 CI 的 runner 账户下，那个账户开不了模拟器（用不了 KVM、读不到模拟器镜像、连不上别的账户起的服务，是有意隔离的），所以不挂在那里：用维护者账户下的定时任务，夜里对 master 跑 `tools/acceptance --all`，失败时发告警。
+- [ ] **`agy-boost.sh` 在模拟器上过不了。** 停在「未弹出权限确认弹层」，2026-12-01 的 master 上一样：截图里输入栏的全部放行开着，假 agy 收到的是自动批准，那一轮正常结束。查清全部放行是谁留在模拟器上的；脚本开跑前把它关掉、收尾改回。
+- [ ] **复制会话链接在真机上核对放进剪贴板的内容。** `tools/phone-tests/copy-session-link.sh` 在手机上只核对到菜单：后台测试屏上粘贴读不回剪贴板，没查清是系统不让没有焦点的应用读，还是 HyperOS 另有限制。找一个不占主屏也读得到的办法，或做成经 `ZETA_ALLOW_PHONE_MAIN=1` 在主屏上跑。
