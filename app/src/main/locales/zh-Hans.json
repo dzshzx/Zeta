@@ -1175,6 +1175,14 @@
   "@composerMenuImages": {
     "description": "附件菜单：选图片。"
   },
+  "composerMenuCamera": "拍照",
+  "@composerMenuCamera": {
+    "description": "附件菜单：打开系统相机拍一张照片当附件。"
+  },
+  "composerNoCameraApp": "没有找到能拍照的应用",
+  "@composerNoCameraApp": {
+    "description": "点了附件菜单的「拍照」，但系统里没有相机应用能接手时的提示。"
+  },
   "composerMenuFiles": "文件",
   "@composerMenuFiles": {
     "description": "附件菜单：选文件。"

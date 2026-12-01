@@ -207,6 +207,8 @@
   "composerRecognizing": "Recognizing…",
   "composerListening": "Listening…",
   "composerMenuImages": "Images",
+  "composerMenuCamera": "Take photo",
+  "composerNoCameraApp": "No app available to take a photo",
   "composerMenuFiles": "Files",
   "composerMenuFolder": "Folder",
   "composerMenuEnterPath": "Enter a path",

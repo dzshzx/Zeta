@@ -32,6 +32,7 @@ fun ShotTest.shootComposer(
                     files = emptyList(),
                     commands = emptyList(),
                     onPickImages = {},
+                    onTakePhoto = {},
                     onPickFiles = {},
                     onPickFolder = {},
                     onEnterPath = {},

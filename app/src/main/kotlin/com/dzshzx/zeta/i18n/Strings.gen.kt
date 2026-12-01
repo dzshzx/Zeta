@@ -1457,6 +1457,20 @@ object Strings {
     fun composerMenuImages(): String = catalog.say("composerMenuImages")
 
     /**
+     * 「拍照」
+     *
+     * 附件菜单：打开系统相机拍一张照片当附件。
+     */
+    fun composerMenuCamera(): String = catalog.say("composerMenuCamera")
+
+    /**
+     * 「没有找到能拍照的应用」
+     *
+     * 点了附件菜单的「拍照」，但系统里没有相机应用能接手时的提示。
+     */
+    fun composerNoCameraApp(): String = catalog.say("composerNoCameraApp")
+
+    /**
      * 「文件」
      *
      * 附件菜单：选文件。

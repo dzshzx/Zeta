@@ -9,12 +9,16 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AnswerItem
+import com.dzshzx.zeta.core.CameraPhotos
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FileLimits
@@ -23,6 +27,7 @@ import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UriFile
 import com.dzshzx.zeta.core.fromTreeUri
+import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.core.voice.ReadAloud
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
@@ -63,12 +68,37 @@ class AndroidChatPlatform : ChatPlatform {
                 uris ->
                 onPicked(uris.map { UriFile(context, it) })
             }
-        return remember(images, files) {
+        // 相机正往哪个地址写；跟着界面状态存，拍照时进程被系统收走、回来时还认得
+        var shooting by rememberSaveable { mutableStateOf<Uri?>(null) }
+        val camera =
+            rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { saved ->
+                val target = shooting ?: return@rememberLauncherForActivityResult
+                shooting = null
+                if (saved) {
+                    CameraPhotos.keep(target)
+                    onPicked(listOf(UriFile(context, target)))
+                } else {
+                    CameraPhotos.discard(context, target)
+                }
+            }
+        return remember(images, files, camera) {
             object : FilePickers {
                 override fun pickImages() =
                     images.launch(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
+
+                override fun takePhoto() {
+                    val target = CameraPhotos.newTarget(context)
+                    shooting = target
+                    // 系统里没有相机应用能接手时 launch 抛 ActivityNotFoundException
+                    runCatching { camera.launch(target) }
+                        .onFailure {
+                            shooting = null
+                            CameraPhotos.discard(context, target)
+                            context.showToast(Strings.composerNoCameraApp(), long = true)
+                        }
+                }
 
                 override fun pickFiles() = files.launch(arrayOf("*/*"))
             }
