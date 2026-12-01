@@ -26,9 +26,12 @@
 - [ ] **换对话后的第一份状态里，会话行的草稿标记按上一个对话算。** `hub/mobile/state.go` 的 `state` 先用 `rowDraft` 建会话行，之后才在 `fillComposer` 里调输入栏的 `sync` 更新正打开的对话的草稿键。从有草稿的会话切到另一个有草稿的会话，第一份状态里前一个不标草稿、正开着的那个反而标着，下一次有变化的状态才对。建会话行之前先 `sync` 一次，配一份带会话列表的状态级测试。
 - [ ] **文字表里没有的种类码，出字时用核心给的原文。** `locales.Msg` 的 `In` 对文字表里没有的键返回键名本身；中枢的 `said`、`promptsSaid` 用它覆盖核心给的源语言文字（`items.Step` 的 `TitleSaid`、`ResultSaid`，`Item.Said`，`prompt.Prompt` 的 `TitleIn`、`NoticeIn`、`AgentLabelIn`）。中枢比核心旧时（多个客户端共用的远程主机上核心被较新的客户端换成新版），新加的种类码在界面上显示成种类码原文。在 `locales.Msg` 上给一个「没有这个键时用原文」的出字入口，这几处一起换。
 - [ ] **家目录是根目录时，核心拼出的 Antigravity 数据目录是相对路径。** `helper/env.go` 的 `newEnvAt` 先把家目录末尾的 `/` 去掉，家目录是 `/` 时成了空串，`agystore.Dir` 用 `filepath.Join` 拼出 `.gemini/antigravity-cli`，读写落到核心的当前工作目录下。`helper/claudecfg` 里同样的情况已经归一成绝对路径（`agy.go` 的 `agyAbs`）；这里照样处理，或让 `agystore` 的几个路径函数自己保证是绝对路径、两处都不用再包一层。
+- [ ] **换 Antigravity 账号后，核对 agy 用的账号信息是新号的。** Zeta 换号只替换令牌文件 `antigravity-oauth-token`（`helper/agyacct/accounts.go` 的 `activateAccountLocked`），不经过 agy 自己的换号流程。agy 1.5.21 启动时复用磁盘上缓存的账号信息，它修掉的「换号后留着上一个号的凭据范围和账号缓存」只管 agy 自己换号的那条路。本机看到的缓存 `~/.gemini/antigravity-cli/cache/onboarding.json` 只有两个布尔值，不按账号分；凭据范围存在哪没有找到。读更新日志和代码得出，没有实测。先换一次号核对三样：`session/new` 报的套餐名（`SaveCurrentPlan` 按令牌指纹存的就是它）是不是新号的，MCP 和插件的登录态有没有沿用上一个号，换到没走过引导的新号时会不会跳过引导。有对不上的，换号时把对应的缓存一起清掉。
+- [ ] **Skills 页认得带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 这种目录只加载一个版本：有 `stable` 用 `stable`，没有取 SemVer 最高的。`helper/claudecfg/agy.go` 的 `readSkillDir` 只看一层：这样的包在用户级目录里显示成没有 `SKILL.md` 的技能，在工作区、插件等其余目录里只有包名、没有说明。读代码得出，手头没有这种结构的技能。照 agy 的规则挑出那一个版本，读它的 `SKILL.md`。
 
 ## 新功能与体验
 
+- [ ] **回答里的 `conversation://` 会话链接，点了打开那个会话。** agy 1.5.21 的终端版把这种链接（Markdown 链接和 `<conversation://…>` 自动链接）显示成纯文字加 8 位短会话号，`agy acp` 发来的仍是原样的链接；核心和三端都没有处理这个协议头的代码。先在真实的 ACP 回答里取一份，看链接的写法和现在三端点了是什么表现。做法：核心把它认成会话引用交给客户端，客户端点了打开对应的会话；这台主机上找不到的会话照终端版显示成短会话号的纯文字。
 
 ## 性能
 
