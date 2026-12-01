@@ -190,7 +190,9 @@ internal fun AccountsScreen(
                 )
             },
         ) {
-            item(key = "quota") { QuotaGroup(quota, now) }
+            item(key = "quota") {
+                QuotaGroup(quota, now, loginEnded = service.state?.current?.expired(now) == true)
+            }
             item(key = "accounts") {
                 AccountsGroup(
                     service = service,
@@ -265,15 +267,20 @@ private fun AccountDialogs(
     )
 }
 
-/** 订阅额度：各个时间窗的用量（有的话）和刷新。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句。 */
+/**
+ * 订阅额度：各个时间窗的用量（有的话）和刷新。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；当前账号登录已失效 （账号列表里的 [loginEnded]
+ * 或额度快照带的标记）时也只说一句。
+ */
 @Composable
-private fun QuotaGroup(quota: QuotaService, now: Long) {
-    val relay = quota.relay
-    if (relay != null) {
-        PreferenceGroup(title = Strings.settingsAccountsQuota()) {
-            item(key = "relay") {
-                BasicComponent(title = Strings.settingsAccountsQuotaRelay(relay))
+private fun QuotaGroup(quota: QuotaService, now: Long, loginEnded: Boolean) {
+    val note =
+        quota.relay?.let { Strings.settingsAccountsQuotaRelay(it) }
+            ?: Strings.settingsAccountsLoginEnded().takeIf {
+                loginEnded || quota.snapshot?.loginEnded == true
             }
+    if (note != null) {
+        PreferenceGroup(title = Strings.settingsAccountsQuota()) {
+            item(key = "note") { BasicComponent(title = note) }
         }
         return
     }
@@ -308,7 +315,7 @@ private fun QuotaGroup(quota: QuotaService, now: Long) {
     }
 }
 
-/** 账号：claude-switch 管着的几个账号，在用的标“当前”，别的点开可以切换或移除；最后是添加账号。 */
+/** 账号：claude-switch 管着的几个账号，在用的标“当前”（登录已失效时换成“重新登录”，点了走添加账号的登录流程），别的点开可以切换或移除；最后是添加账号。 */
 @Composable
 private fun AccountsGroup(
     service: AccountService,
@@ -341,6 +348,7 @@ private fun AccountsGroup(
                     enabled = working == null,
                     onSwitch,
                     onRemove,
+                    onRelogin = onAdd.takeIf { isCurrent && account.expired(now) },
                 )
             }
         }
@@ -361,13 +369,13 @@ private fun accountSummary(account: ClaudeAccount, now: Long): String? =
             account.id.ifBlank { null },
             account.organization.ifBlank { null },
             account.plan.ifBlank { null },
-            if (account.expired(now)) Strings.settingsAccountsExpired() else null,
+            if (account.expired(now)) Strings.settingsAccountsLoginEnded() else null,
             if (account.id.isBlank()) Strings.settingsAccountsUnnamed() else null,
         )
         .joinToString(" · ")
         .ifBlank { null }
 
-/** 一个账号：在用的只标“当前”，别的点开是切换和移除的菜单。 */
+/** 一个账号：在用的只标“当前”，登录已失效时换成能点的“重新登录”（[onRelogin]）；别的点开是切换和移除的菜单。 */
 @Composable
 private fun AccountRow(
     account: ClaudeAccount,
@@ -376,9 +384,19 @@ private fun AccountRow(
     enabled: Boolean,
     onSwitch: (ClaudeAccount) -> Unit,
     onRemove: (ClaudeAccount) -> Unit,
+    onRelogin: (() -> Unit)? = null,
 ) {
     if (isCurrent) {
-        ValueRow(account.title, Strings.commonCurrent(), summary = summary)
+        if (onRelogin != null)
+            ValueRow(
+                account.title,
+                Strings.settingsAccountsRelogin(),
+                summary = summary,
+                color = MiuixTheme.colorScheme.primary,
+                enabled = enabled,
+                onClick = onRelogin,
+            )
+        else ValueRow(account.title, Strings.commonCurrent(), summary = summary)
         return
     }
     DropdownValuePreference(

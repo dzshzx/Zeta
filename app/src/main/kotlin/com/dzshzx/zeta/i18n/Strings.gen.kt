@@ -14666,11 +14666,18 @@ object Strings {
     fun settingsAccountsAdd(): String = catalog.say("settingsAccountsAdd")
 
     /**
-     * 「登录已过期」
+     * 「登录已失效」
      *
-     * 一个账号的说明里的一段：它的登录过期了。
+     * 账号的登录失效了：账号说明里的一段，也是额度一组和用量弹窗额度段里唯一的一句。
      */
-    fun settingsAccountsExpired(): String = catalog.say("settingsAccountsExpired")
+    fun settingsAccountsLoginEnded(): String = catalog.say("settingsAccountsLoginEnded")
+
+    /**
+     * 「重新登录」
+     *
+     * 当前账号登录失效时这一行右侧的蓝字，点了进登录流程。
+     */
+    fun settingsAccountsRelogin(): String = catalog.say("settingsAccountsRelogin")
 
     /**
      * 「未记录名称」

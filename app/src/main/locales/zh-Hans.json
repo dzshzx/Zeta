@@ -11272,9 +11272,13 @@
   "@settingsAccountsAdd": {
     "description": "账号一组最后一行，点了登录另一个 Claude 账号。"
   },
-  "settingsAccountsExpired": "登录已过期",
-  "@settingsAccountsExpired": {
-    "description": "一个账号的说明里的一段：它的登录过期了。"
+  "settingsAccountsLoginEnded": "登录已失效",
+  "@settingsAccountsLoginEnded": {
+    "description": "账号的登录失效了：账号说明里的一段，也是额度一组和用量弹窗额度段里唯一的一句。"
+  },
+  "settingsAccountsRelogin": "重新登录",
+  "@settingsAccountsRelogin": {
+    "description": "当前账号登录失效时这一行右侧的蓝字，点了进登录流程。"
   },
   "settingsAccountsUnnamed": "未记录名称",
   "@settingsAccountsUnnamed": {
