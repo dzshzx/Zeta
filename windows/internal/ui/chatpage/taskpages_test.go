@@ -97,7 +97,6 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("悬停在子代理副标题上光标 = %v，应为 %v", got, ui.CursorPointer)
 	}
 	f.tt.ClickAt(sx, sy)
-	f.tt.Frame()
 	f.see(t, "子代理", "子代理类型 Explore", "用时", "6 秒", "交给它的指令", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "输出", "报告")
 	if got := f.sent("conv.task_output"); got != nil {
