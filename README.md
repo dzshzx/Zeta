@@ -150,6 +150,13 @@ Antigravity CLI（可选）在远程主机的 `~/.gemini/antigravity-cli/setting
 
 Bug 和功能建议请提 [Issue](https://github.com/dzshzx/Zeta/issues)，安全问题见 [SECURITY.md](SECURITY.md)，参与方式见 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
+## 仓里的两个命令行工具
+
+`cli/` 里有两个可以单独使用的命令行工具，不装 Zeta 也能用，按 MIT 授权：
+
+- [claude-switch](cli/claude-switch/README.md)：给 Claude Code 冷切换多个 claude.ai 账号。Zeta 的账号页用的就是它。原独立仓：[dzshzx/claude-switch](https://github.com/dzshzx/claude-switch)。
+- [agent-usage](cli/agent-usage/README.md)：统计 Claude Code 各账号的用量与折算金额，估算每周额度。Zeta 把收到的额度读数记给它。原独立仓：[dzshzx/agent-usage](https://github.com/dzshzx/agent-usage)。
+
 ## 鸣谢
 
 - [Eta](https://github.com/Mangi-11/Eta)：早期参考项目，Android 端的 Markdown 渲染、侧栏骨架等部分代码改写自它（GPL-3.0）。
@@ -160,7 +167,7 @@ Bug 和功能建议请提 [Issue](https://github.com/dzshzx/Zeta/issues)，安�
 
 ## 许可证
 
-Zeta 按 [GPL-3.0-only](LICENSE) 授权。APK 里带的第三方组件和它们的许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)，应用里 设置 › 关于 › 开源许可 也能看。
+Zeta 按 [GPL-3.0-only](LICENSE) 授权；`cli/` 里的两个工具按 MIT 授权（各自目录的 `LICENSE`）。APK 里带的第三方组件和它们的许可证见 [THIRD_PARTY.md](THIRD_PARTY.md)，应用里 设置 › 关于 › 开源许可 也能看。
 
 ## English
 

@@ -19,3 +19,5 @@ require (
 replace github.com/dzshzx/Zeta/helper => ../helper
 
 replace github.com/dzshzx/Zeta/client => ../client
+
+replace github.com/dzshzx/Zeta/cli => ../cli

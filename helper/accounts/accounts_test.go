@@ -1,6 +1,6 @@
 package accounts
 
-// 在本机一个临时 HOME 里真跑 claude-switch（helper/go.mod 里 tool 一行的那个，go tool -n 给出编好的程序）。登录状态是
+// 在本机一个临时 HOME 里真跑 claude-switch（从仓根 cli/ 现编）。登录状态是
 // 假的：邮箱用 example.com，令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名
 // 的一份（见 TestMain）。
 
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -33,19 +34,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// switchProgram 是编好的 claude-switch，整个测试只问一次 go。
-var switchProgram = sync.OnceValues(func() (string, error) {
-	// 编哪一版由 helper 的 go.mod、go.sum 定；子进程读它们，go test 的缓存看不见，这里先读一遍
-	for _, f := range []string{"../go.mod", "../go.sum"} {
-		if _, err := os.ReadFile(f); err != nil {
-			return "", err
-		}
+// switchProgram 是从仓根 cli/ 编出的 claude-switch 的内容，整个测试只编一次。go build 是子进程、cli/ 又在本模块目录外，
+// go test 的缓存都看不见：经 helper/testdata/cli 这个符号链接把源码走一遍，缓存才跟着它变。
+var switchProgram = sync.OnceValues(func() ([]byte, error) {
+	if err := filepath.WalkDir("../testdata/cli"+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
+		return nil, err
 	}
-	out, err := exec.Command("go", "tool", "-n", "claude-switch").Output()
+	dir, err := os.MkdirTemp("", "claude-switch-")
 	if err != nil {
-		return "", fmt.Errorf("go tool -n claude-switch：%w", err)
+		return nil, err
 	}
-	return strings.TrimSpace(string(out)), nil
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "claude-switch")
+	build := exec.Command("go", "build", "-o", out, "./claude-switch")
+	build.Dir = "../../cli"
+	if msg, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%w：%s", err, msg)
+	}
+	return os.ReadFile(out)
 })
 
 // testHost 是临时 HOME 上的一台「主机」。
@@ -67,11 +73,7 @@ func newHost(t *testing.T) *testHost {
 		t.Fatal(err)
 	}
 	h := &testHost{t: t, home: home}
-	src, err := switchProgram()
-	if err != nil {
-		t.Fatal(err)
-	}
-	data, err := os.ReadFile(src)
+	data, err := switchProgram()
 	if err != nil {
 		t.Fatal(err)
 	}

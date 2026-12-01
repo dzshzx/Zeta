@@ -15,7 +15,11 @@ for arch in arm64 amd64; do
     cd "$root/helper"
     export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
     go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$out/zeta-helper/linux-$arch" .
-    go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$out/claude-switch/linux-$arch" github.com/dzshzx/claude-switch
+  )
+  (
+    cd "$root/cli"
+    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
+    go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$out/claude-switch/linux-$arch" ./claude-switch
   )
 done
 cp "$root/helper/host/zeta_host.sh" "$out/"
@@ -40,8 +44,8 @@ tar -xzf "$tgz" -O package/pkg/ratex_wasm_bg.wasm >"$out/ratex/ratex.wasm"
 tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/fonts/KaTeX_*.ttf'
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
-# 带到主机上的 zeta-helper 和 claude-switch 链接的（按 linux 编的 helper/ 和它的 tool）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
-# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（windows/ 经 replace 引用的 helper 模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
+# 带到主机上的 zeta-helper 和 claude-switch 链接的（按 linux 编的 helper/ 和 cli/claude-switch）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
+# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（经 replace 引用的 helper、cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 mkdir -p "$lic"
 cp "$root/LICENSE" "$lic/Zeta"
@@ -94,4 +98,5 @@ for where in app ios; do
 done
 # iOS 版链接的（按 ios 编的核心桥 hub/mobile 和它的入口用到的包）记作 ios，iOS 的关于页列 ios 和 host 两组
 licenses ios "$root/hub" ios ./mobile ./runlog
-licenses host "$root/helper" linux ./... tool
+licenses host "$root/helper" linux ./...
+licenses host "$root/cli" linux ./claude-switch

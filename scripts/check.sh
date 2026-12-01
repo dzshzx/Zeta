@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
-# （scripts/format.sh）；检查六个 Go 模块，helper/ 的 zeta-helper、tools/release 的发版工具、tools/vdisplay 的虚拟屏驱动 tools/vd、
-# client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
-# vet、staticcheck、测试、认知复杂度、第三方模块只许各自清单里的，helper/go.mod 按 tool 编进 APK 的程序另有一份清单）；
+# （scripts/format.sh）；检查七个 Go 模块，cli/ 的 claude-switch 与 agent-usage 两个命令行工具、helper/ 的 zeta-helper、tools/release 的发版工具、
+# tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
+# vet、staticcheck、测试、认知复杂度、第三方模块只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper 和 claude-switch），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 合入时（wt land）单元测试不跑截图测试（shots 包里类名以 Shots 结尾的，依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
@@ -114,9 +114,11 @@ check_go_module() {
   )
   gate_no_marker 'gocognit:ignore' "$dir/*.go"
 }
+# 两个命令行工具（claude-switch、agent-usage），zeta-helper 链接其中认账号、记读数的包（go.mod 的 replace），所以排在前面
+check_go_module -race cli
+# claude-switch 随安装包带到主机上，只许用标准库
+(cd cli && gate_go_deps claude-switch/go-deps-allowlist.txt ./claude-switch/...)
 check_go_module -race helper
-# helper/go.mod 的 tool：单独编进 APK 的程序（claude-switch），它们链接的模块另有一份清单，不算 zeta-helper 的依赖
-(cd helper && gate_go_deps go-tools-allowlist.txt tool)
 check_go_module tools/release
 check_go_module tools/vdisplay
 # 客户端共用的 SSH 与主机连接，中枢和桌面版链接它（go.mod 的 replace），所以排在前面

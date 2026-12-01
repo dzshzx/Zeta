@@ -118,7 +118,7 @@ class ThirdPartyTest {
         )
     }
 
-    /** helper/go.mod：Go 版本和 Go 标准库那条一致；require 的每个模块（含按 tool 编进 APK 的）在 GO_MODULES 里各有一条，版本相同。 */
+    /** helper/go.mod：Go 版本和 Go 标准库那条一致；require 的每个第三方模块在 GO_MODULES 里各有一条，版本相同（本仓的模块不算）。 */
     @Test
     fun goModulesMatchGoMod() {
         val mod = GoMod.parse(File(repo, "helper/go.mod").readText())
@@ -126,7 +126,7 @@ class ThirdPartyTest {
         assertEquals("Go 标准库那条的版本照 helper/go.mod 的 go 行", mod.go, stdlib.version)
         assertEquals(
             "ThirdParty.GO_MODULES 和 helper/go.mod 的 require",
-            mod.require,
+            mod.require.filterKeys { !it.startsWith("github.com/dzshzx/Zeta/") },
             ThirdParty.GO_MODULES.associate { it.name to it.version },
         )
         for (c in ThirdParty.GO_MODULES) assertTrue(

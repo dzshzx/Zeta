@@ -1,12 +1,14 @@
 package main
 
-// serve 的 accounts.*、quota.*：直接调入口 handleAccounts，在临时 HOME 里真跑 claude-switch（go tool -n 给出编好的程序）。
+// serve 的 accounts.*、quota.*：直接调入口 handleAccounts，在临时 HOME 里真跑 claude-switch（从仓根 cli/ 现编）。
 // 登录状态是假的：邮箱用 example.com，令牌是随手写的字符串。
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,20 +18,30 @@ import (
 	"time"
 )
 
+// switchProgram 是从仓根 cli/ 编出的 claude-switch 的内容，整个测试只编一次。go build 是子进程、cli/ 又在本模块目录外，
+// go test 的缓存都看不见：经 testdata/cli 这个符号链接把源码走一遍，缓存才跟着它变。
+var switchProgram = sync.OnceValues(func() ([]byte, error) {
+	if err := filepath.WalkDir("testdata/cli"+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
+		return nil, err
+	}
+	dir, err := os.MkdirTemp("", "claude-switch-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "claude-switch")
+	build := exec.Command("go", "build", "-o", out, "./claude-switch")
+	build.Dir = "../cli"
+	if msg, err := build.CombinedOutput(); err != nil {
+		return nil, fmt.Errorf("%w：%s", err, msg)
+	}
+	return os.ReadFile(out)
+})
+
 // accountsHome 摆好一个临时 HOME：装上 claude-switch，登录 uuid-a。
 func accountsHome(t *testing.T) *env {
 	t.Helper()
-	// 编哪一版 claude-switch 由 go.mod、go.sum 定；子进程读它们，go test 的缓存看不见，这里先读一遍
-	for _, f := range []string{"go.mod", "go.sum"} {
-		if _, err := os.ReadFile(f); err != nil {
-			t.Fatal(err)
-		}
-	}
-	out, err := exec.Command("go", "tool", "-n", "claude-switch").Output()
-	if err != nil {
-		t.Fatalf("要 go 编 claude-switch：%v", err)
-	}
-	bin, err := os.ReadFile(strings.TrimSpace(string(out)))
+	bin, err := switchProgram()
 	if err != nil {
 		t.Fatal(err)
 	}

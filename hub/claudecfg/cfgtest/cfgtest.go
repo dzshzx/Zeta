@@ -35,8 +35,8 @@ func helper() (string, error) {
 			buildErr = err
 			return
 		}
-		// 打开一遍源码：编它的是子进程，go test 的缓存看不见
-		if err := testinput.Tree(src); err != nil {
+		// 打开一遍源码（helper 和它链接的 cli/，后者经 testdata/cli 这个符号链接）：编它的是子进程，go test 的缓存看不见
+		if err := errors.Join(testinput.Tree(src), testinput.Tree(filepath.Join(filepath.Dir(src), "cli"))); err != nil {
 			buildErr = err
 			return
 		}
