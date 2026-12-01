@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
+import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SlashCommand
 import com.dzshzx.zeta.core.TaskKind
@@ -160,13 +161,24 @@ data class ConvMode(val user: String = "", val process: String = "", val shown: 
 @Immutable data class AllowAll(val on: Boolean = false, val locked: Boolean = false)
 
 @Immutable
+/** 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类；图片带 [image]，经 sessions.image 取。 */
 data class ArtifactInfo(
     val name: String,
     val summary: String = "",
     val userFacing: Boolean = false,
     val updatedAt: String = "",
     val size: Long = 0,
+    val kind: String = ArtifactKind.TEXT,
+    val image: SessionImage? = null,
 )
+
+/** 产物的种类（核心定的字面量）。 */
+object ArtifactKind {
+    const val IMAGE = "image"
+    const val MARKDOWN = "markdown"
+    const val TEXT = "text"
+    const val BINARY = "binary"
+}
 
 @Immutable
 data class ArtifactContent(
@@ -175,6 +187,7 @@ data class ArtifactContent(
     val content: String = "",
     val truncated: Boolean = false,
     val size: Long = 0,
+    val kind: String = ArtifactKind.TEXT,
 )
 
 @Immutable
@@ -241,6 +254,13 @@ internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
         userFacing = o.bool("userFacing") == true,
         updatedAt = o.str("updatedAt").orEmpty(),
         size = o.long("size") ?: 0,
+        kind = o.str("kind") ?: ArtifactKind.TEXT,
+        image =
+            o.obj("image")?.let { image ->
+                val file = image.str("file").orEmpty()
+                val ref = image.str("ref").orEmpty()
+                if (file.isEmpty() || ref.isEmpty()) null else SessionImage(file, ref)
+            },
     )
 
 internal fun artifactContentOf(o: JsonObject): ArtifactContent =
@@ -250,6 +270,7 @@ internal fun artifactContentOf(o: JsonObject): ArtifactContent =
         content = o.str("content").orEmpty(),
         truncated = o.bool("truncated") == true,
         size = o.long("size") ?: 0,
+        kind = o.str("kind") ?: ArtifactKind.TEXT,
     )
 
 internal fun convMessageOf(o: JsonObject): ConvMessage =

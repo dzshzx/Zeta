@@ -12923,7 +12923,7 @@
   },
   "chatArtifactsCount": "产物 ({count})",
   "@chatArtifactsCount": {
-    "description": "聊天页输入栏产物查看按钮。",
+    "description": "聊天页「更多」菜单里打开会话产物页的一项，带产物个数。",
     "placeholders": {
       "count": {
         "type": "int"
@@ -12932,11 +12932,35 @@
   },
   "chatArtifactsTitle": "会话产物",
   "@chatArtifactsTitle": {
-    "description": "会话产物弹窗标题。"
+    "description": "会话产物页标题。"
   },
-  "chatArtifactTruncated": "已截断至 512 KiB（共 {size} 字节）",
+  "chatArtifactsEmpty": "这个会话还没有产物",
+  "@chatArtifactsEmpty": {
+    "description": "会话产物页没有任何产物时的一行。"
+  },
+  "chatArtifactsImages": "图片",
+  "@chatArtifactsImages": {
+    "description": "会话产物页里图片产物一组的标题。"
+  },
+  "chatArtifactsDocuments": "文档",
+  "@chatArtifactsDocuments": {
+    "description": "会话产物页里 Markdown 和文字产物一组的标题。"
+  },
+  "chatArtifactsOther": "其他文件",
+  "@chatArtifactsOther": {
+    "description": "会话产物页里不能预览的产物一组的标题。"
+  },
+  "chatArtifactNoPreview": "这些文件不是图片也不是文字，不能在这里预览。",
+  "@chatArtifactNoPreview": {
+    "description": "会话产物页「其他文件」一组下面的说明。"
+  },
+  "chatArtifactLoadFailed": "读不到这份产物",
+  "@chatArtifactLoadFailed": {
+    "description": "打开一份文档产物、正文没读到时页面中间的一行。"
+  },
+  "chatArtifactTruncated": "内容较长，只显示了前 512 KiB（共 {size}）",
   "@chatArtifactTruncated": {
-    "description": "产物正文截断提示。",
+    "description": "文档产物正文被截断时，正文末尾的提示。size 是带单位的文件大小。",
     "placeholders": {
       "size": {
         "type": "String"

@@ -33,6 +33,7 @@ import com.dzshzx.zeta.core.get
 import com.dzshzx.zeta.core.offerIntake
 import com.dzshzx.zeta.core.update.AppUpdates
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.chat.ArtifactsScreen
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.ClaudeConfigCommand
 import com.dzshzx.zeta.ui.chat.IntakeChooser
@@ -274,6 +275,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
             onOpenRemoteHosts = { pages.open(AppPage.RemoteHosts) },
             onOpenTasks = { pages.open(AppPage.Tasks(it)) },
             onOpenSwarm = { pages.open(AppPage.SwarmBoard(it)) },
+            onOpenArtifacts = { pages.open(AppPage.Artifacts(it)) },
             onOpenSubagent = { conversation, use ->
                 pages.open(AppPage.Subagent(conversation, use))
             },
@@ -360,6 +362,12 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                         hub.openConversation(key)
                         showChat()
                     },
+                )
+            is AppPage.Artifacts ->
+                ArtifactsScreen(
+                    hub = hub,
+                    conversationKey = page.conversation,
+                    onBack = { pages.close(page) },
                 )
         }
     }

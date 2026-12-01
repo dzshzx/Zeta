@@ -17293,21 +17293,63 @@ object Strings {
     /**
      * 「产物 ({count})」
      *
-     * 聊天页输入栏产物查看按钮。
+     * 聊天页「更多」菜单里打开会话产物页的一项，带产物个数。
      */
     fun chatArtifactsCount(count: Int): String = catalog.say("chatArtifactsCount", mapOf("count" to count))
 
     /**
      * 「会话产物」
      *
-     * 会话产物弹窗标题。
+     * 会话产物页标题。
      */
     fun chatArtifactsTitle(): String = catalog.say("chatArtifactsTitle")
 
     /**
-     * 「已截断至 512 KiB（共 {size} 字节）」
+     * 「这个会话还没有产物」
      *
-     * 产物正文截断提示。
+     * 会话产物页没有任何产物时的一行。
+     */
+    fun chatArtifactsEmpty(): String = catalog.say("chatArtifactsEmpty")
+
+    /**
+     * 「图片」
+     *
+     * 会话产物页里图片产物一组的标题。
+     */
+    fun chatArtifactsImages(): String = catalog.say("chatArtifactsImages")
+
+    /**
+     * 「文档」
+     *
+     * 会话产物页里 Markdown 和文字产物一组的标题。
+     */
+    fun chatArtifactsDocuments(): String = catalog.say("chatArtifactsDocuments")
+
+    /**
+     * 「其他文件」
+     *
+     * 会话产物页里不能预览的产物一组的标题。
+     */
+    fun chatArtifactsOther(): String = catalog.say("chatArtifactsOther")
+
+    /**
+     * 「这些文件不是图片也不是文字，不能在这里预览。」
+     *
+     * 会话产物页「其他文件」一组下面的说明。
+     */
+    fun chatArtifactNoPreview(): String = catalog.say("chatArtifactNoPreview")
+
+    /**
+     * 「读不到这份产物」
+     *
+     * 打开一份文档产物、正文没读到时页面中间的一行。
+     */
+    fun chatArtifactLoadFailed(): String = catalog.say("chatArtifactLoadFailed")
+
+    /**
+     * 「内容较长，只显示了前 512 KiB（共 {size}）」
+     *
+     * 文档产物正文被截断时，正文末尾的提示。size 是带单位的文件大小。
      */
     fun chatArtifactTruncated(size: String): String = catalog.say("chatArtifactTruncated", mapOf("size" to size))
 
