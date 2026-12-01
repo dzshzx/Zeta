@@ -5,6 +5,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -106,7 +107,7 @@ internal data class HubDevicesPatch(
 /** 将 `hub/mobile` 的 `Device`、`State`/`StateDelta` 与 `DeviceCheck` JSON 解码为 Kotlin 模型。 */
 internal object HubDevicesDecoder {
     fun decodeSnapshot(state: JsonObject): HubDevicesPatch {
-        val decoded = decodeDevices(state["devices"] as? JsonArray)
+        val decoded = decodeDevices(state.optArray("devices"))
         val topLocalName = state.str("local_name")?.trim()?.ifEmpty { null }
         return HubDevicesPatch(
             full = true,
@@ -133,7 +134,7 @@ internal object HubDevicesDecoder {
         val hasBackend = raw.hasValue("backend")
         val hasListed = raw.hasValue("listed")
         if (!hasDevices && !hasLocalName && !hasBackend && !hasListed) return null
-        val decoded = if (hasDevices) decodeDevices(raw["devices"] as? JsonArray) else null
+        val decoded = if (hasDevices) decodeDevices(raw.optArray("devices")) else null
         return HubDevicesPatch(
             full = false,
             remoteHosts = decoded?.remotes,
