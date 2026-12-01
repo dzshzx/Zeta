@@ -443,6 +443,8 @@ func (c *Conversation) setBusy() {
 	}
 	c.busy = true
 	c.lastActivity = c.deps.now()
+	// 协同工作板闲着时落盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
+	c.syncSwarmPoll()
 	c.flush()
 	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} }, false)
 }
