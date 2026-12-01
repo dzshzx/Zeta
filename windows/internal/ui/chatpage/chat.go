@@ -78,7 +78,6 @@ type chatPane struct {
 		stale  bool
 	}
 	launch    launchState
-	artifacts artifactsState
 	// mcp 是对话菜单里打开的 MCP 服务器面板（mcp.go）。
 	mcp mcpPanel
 }
@@ -567,7 +566,7 @@ const (
 	chatMenuInset = 12
 )
 
-// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器。
+// chatMenu 是顶栏右边的「…」（对话菜单，同手机版聊天页右上角的「更多」）：新对话、在对话中查找，Claude Code 对话还有 MCP 服务器，有会话产物时还有产物。
 func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 	if p.src.Conv == nil {
 		return
@@ -584,6 +583,9 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			}
 			if p.tool() == sessionproto.HarnessClaude && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
 				a.openMCP(p)
+			}
+			if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {
+				p.openArtifacts()
 			}
 		})
 	})

@@ -17,11 +17,14 @@ import (
 // 列表里点子代理直接是子代理页，任务详情页给后台命令和监视器用。
 // 它们盖住聊天窗格，返回键一层层退回去；跟着窗格走，换了对话就都关掉。
 
-// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，三样都没有时是任务列表。
+// subpage 是盖着的一页：agent 是子代理页看着的子代理，task 是任务详情页，swarm 是协同工作板看板，artifacts 是会话产物页，
+// doc 是点开的一份文档产物；都没有时是任务列表。
 type subpage struct {
-	task  *taskView
-	agent *subagentView
-	swarm *swarmView
+	task      *taskView
+	agent     *subagentView
+	swarm     *swarmView
+	artifacts bool
+	doc       *artifactDoc
 }
 
 // taskView 是任务详情页：id 是任务；watching：看着它的输出（后台命令、监视器才有），failed 是没看上的原因。
@@ -112,6 +115,10 @@ func (a *Page) chatSubpage(c *ui.Context, p *chatPane) bool {
 			a.taskPage(c, p, top.task)
 		case top.swarm != nil:
 			a.swarmPage(c, p, top.swarm)
+		case top.doc != nil:
+			a.artifactDocPage(c, p, top.doc)
+		case top.artifacts:
+			a.artifactsPage(c, p)
 		default:
 			a.taskListPage(c, p)
 		}

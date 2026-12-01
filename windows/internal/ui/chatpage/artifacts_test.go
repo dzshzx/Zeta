@@ -1,0 +1,125 @@
+package chatpage
+
+import (
+	"encoding/json"
+	"image/color"
+	"image/png"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/i18n"
+)
+
+// artifactsStateJSON 是带四样产物的对话状态：两张图片、一份 Markdown、一份文字、一个认不出的文件。
+const artifactsStateJSON = `"process":true,"artifacts":[
+	{"name":"mockup_android.png","kind":"image","size":368771,"updatedAt":"2026-11-29T05:10:45Z",
+		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_android.png"}},
+	{"name":"mockup_windows.png","kind":"image","size":512904,"updatedAt":"2026-11-29T05:12:51Z",
+		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_windows.png"}},
+	{"name":"implementation_plan.md","kind":"markdown","summary":"产物页改成整页列表","size":6420,"updatedAt":"2026-11-29T05:10:45Z"},
+	{"name":"build.log","kind":"text","size":48300,"updatedAt":"2026-11-29T05:10:45Z"},
+	{"name":"trace.perfetto","kind":"binary","size":2310000,"updatedAt":"2026-11-29T05:10:45Z"}]`
+
+const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜单，点开是一整页。\n\n## 要改的地方\n\n" +
+	"1. 图片排成缩略图，点开看大图\n2. 文档点开按 **Markdown** 显示\n3. 认不出的文件只列名字\n\n" +
+	"| 情形 | 期望 |\n| --- | --- |\n| 两张图片 | 都能看到缩略图 |\n| 长文档 | 滚动不卡 |\n"
+
+// openArtifactsPage 摆出带产物的对话，在顶栏的对话菜单里点「产物」；读正文的请求照 name 答。
+func (f *chatFixture) openArtifactsPage(t *testing.T) {
+	t.Helper()
+	f.newChat(t)
+	f.devices.ImageData = picture(1600, 1000, color.NRGBA{R: 70, G: 120, B: 210, A: 255}, color.NRGBA{R: 230, G: 170, B: 90, A: 255})
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method != "conv.artifact_read" {
+			return nil, nil
+		}
+		switch c.Str("name") {
+		case "implementation_plan.md":
+			return json.Marshal(map[string]any{"name": c.Str("name"), "kind": "markdown", "content": artifactPlan, "size": 6420})
+		case "build.log":
+			return json.Marshal(map[string]any{"name": c.Str("name"), "kind": "text", "content": "09:00:01 compile step 1\n09:00:02 compile step 2", "size": 48300, "truncated": true})
+		}
+		return nil, hubtest.Refuse("没有这份产物", "errFailed")
+	})
+	f.push(artifactsStateJSON)
+	f.click(t, "对话操作")
+	f.clickMenuItem(t, "产物 (5)")
+	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
+}
+
+// 产物入口在顶栏的对话菜单里，输入栏不放按钮；页面按图片、文档、其他文件分组；文档点开读正文，图片不当文字读。
+func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
+	f := newChatFixture(t)
+	f.openArtifactsPage(t)
+	f.see(t, "会话产物", "图片", "mockup_android.png", "mockup_windows.png", "文档", "implementation_plan.md", "产物页改成整页列表",
+		"build.log", "其他文件", "trace.perfetto", "这些文件不是图片也不是文字，不能在这里预览。")
+	if got := f.sent("conv.artifact_read"); len(got) != 0 {
+		t.Fatalf("打开产物页不该读正文：%v", got)
+	}
+
+	f.click(t, "implementation_plan.md")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
+	if got := f.sent("conv.artifact_read"); len(got) != 1 || !strings.Contains(got[0], `"name":"implementation_plan.md"`) {
+		t.Fatalf("conv.artifact_read：%v", got)
+	}
+	f.click(t, "返回")
+
+	f.click(t, "build.log")
+	waitFor(t, f, func() bool {
+		return slices.ContainsFunc(f.tt.Texts(), func(s string) bool { return strings.Contains(s, "compile step 2") })
+	})
+	f.see(t, "内容较长，只显示了前 512 KiB（共 48.3 KB）")
+	f.click(t, "返回")
+	f.click(t, "返回")
+	if _, ok := f.tt.Access("产物 (5)"); ok {
+		t.Error("输入栏不该再有产物按钮")
+	}
+}
+
+// TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把会话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
+func TestArtifactsPreviews(t *testing.T) {
+	dir := os.Getenv("ZETA_PREVIEW_DIR")
+	if dir == "" {
+		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
+	}
+	for _, scene := range []struct {
+		name string
+		open string
+	}{{"artifacts-list", ""}, {"artifacts-markdown", "implementation_plan.md"}, {"artifacts-menu", "menu"}} {
+		for _, look := range uitest.Looks[:2] {
+			i18n.SetLocaleFunc(nil)
+			f := newChatFixture(t)
+			switch scene.open {
+			case "menu":
+				f.newChat(t)
+				f.push(artifactsStateJSON)
+				f.click(t, "对话操作")
+			case "":
+				f.openArtifactsPage(t)
+			default:
+				f.openArtifactsPage(t)
+				f.click(t, scene.open)
+				waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
+			}
+			look.Speak(t, f.tt)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
+			f.tt.SetDark(look.Dark)
+			f.tt.Advance(2 * time.Second)
+			f.tt.Frame()
+			out, err := os.Create(filepath.Join(dir, scene.name+"-"+look.Suffix()+".png"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
+				t.Fatal(err)
+			}
+			_ = out.Close()
+		}
+	}
+}

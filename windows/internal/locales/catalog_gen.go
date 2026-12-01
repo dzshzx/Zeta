@@ -15682,13 +15682,13 @@ func (msgs Messages) ComposerLaunchAgentPlaceholder() string {
 // ChatArtifactsCount says "产物 ({count})"
 // in the language the app shows.
 //
-// 聊天页输入栏产物查看按钮。
+// 聊天页顶栏对话菜单里打开会话产物页的一项，带产物个数。
 func ChatArtifactsCount(count int) string { return In(i18n.Locale()).ChatArtifactsCount(count) }
 
 // ChatArtifactsCount says "产物 ({count})"
 // in the language of msgs.
 //
-// 聊天页输入栏产物查看按钮。
+// 聊天页顶栏对话菜单里打开会话产物页的一项，带产物个数。
 func (msgs Messages) ChatArtifactsCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatArtifactsCount", map[string]any{"count": count})
 }
@@ -15696,27 +15696,117 @@ func (msgs Messages) ChatArtifactsCount(count int) string {
 // ChatArtifactsTitle says "会话产物"
 // in the language the app shows.
 //
-// 产物查看弹窗标题。
+// 会话产物页标题。
 func ChatArtifactsTitle() string { return In(i18n.Locale()).ChatArtifactsTitle() }
 
 // ChatArtifactsTitle says "会话产物"
 // in the language of msgs.
 //
-// 产物查看弹窗标题。
+// 会话产物页标题。
 func (msgs Messages) ChatArtifactsTitle() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsTitle", nil)
 }
 
-// ChatArtifactTruncated says "已截断至 512 KiB（共 {size} 字节）"
+// ChatArtifactsEmpty says "这个会话还没有产物"
 // in the language the app shows.
 //
-// 产物正文超长截断提示。
-func ChatArtifactTruncated(size string) string { return In(i18n.Locale()).ChatArtifactTruncated(size) }
+// 会话产物页没有任何产物时的一行。
+func ChatArtifactsEmpty() string { return In(i18n.Locale()).ChatArtifactsEmpty() }
 
-// ChatArtifactTruncated says "已截断至 512 KiB（共 {size} 字节）"
+// ChatArtifactsEmpty says "这个会话还没有产物"
 // in the language of msgs.
 //
-// 产物正文超长截断提示。
+// 会话产物页没有任何产物时的一行。
+func (msgs Messages) ChatArtifactsEmpty() string {
+	return Catalog.Format(msgs.locale, "chatArtifactsEmpty", nil)
+}
+
+// ChatArtifactsImages says "图片"
+// in the language the app shows.
+//
+// 会话产物页里图片产物一组的标题。
+func ChatArtifactsImages() string { return In(i18n.Locale()).ChatArtifactsImages() }
+
+// ChatArtifactsImages says "图片"
+// in the language of msgs.
+//
+// 会话产物页里图片产物一组的标题。
+func (msgs Messages) ChatArtifactsImages() string {
+	return Catalog.Format(msgs.locale, "chatArtifactsImages", nil)
+}
+
+// ChatArtifactsDocuments says "文档"
+// in the language the app shows.
+//
+// 会话产物页里 Markdown 和文字产物一组的标题。
+func ChatArtifactsDocuments() string { return In(i18n.Locale()).ChatArtifactsDocuments() }
+
+// ChatArtifactsDocuments says "文档"
+// in the language of msgs.
+//
+// 会话产物页里 Markdown 和文字产物一组的标题。
+func (msgs Messages) ChatArtifactsDocuments() string {
+	return Catalog.Format(msgs.locale, "chatArtifactsDocuments", nil)
+}
+
+// ChatArtifactsOther says "其他文件"
+// in the language the app shows.
+//
+// 会话产物页里不能预览的产物一组的标题。
+func ChatArtifactsOther() string { return In(i18n.Locale()).ChatArtifactsOther() }
+
+// ChatArtifactsOther says "其他文件"
+// in the language of msgs.
+//
+// 会话产物页里不能预览的产物一组的标题。
+func (msgs Messages) ChatArtifactsOther() string {
+	return Catalog.Format(msgs.locale, "chatArtifactsOther", nil)
+}
+
+// ChatArtifactNoPreview says "这些文件不是图片也不是文字，不能在这里预览。"
+// in the language the app shows.
+//
+// 会话产物页「其他文件」一组下面的说明。
+func ChatArtifactNoPreview() string { return In(i18n.Locale()).ChatArtifactNoPreview() }
+
+// ChatArtifactNoPreview says "这些文件不是图片也不是文字，不能在这里预览。"
+// in the language of msgs.
+//
+// 会话产物页「其他文件」一组下面的说明。
+func (msgs Messages) ChatArtifactNoPreview() string {
+	return Catalog.Format(msgs.locale, "chatArtifactNoPreview", nil)
+}
+
+// ChatArtifactLoadFailed says "读不到这份产物：{reason}"
+// in the language the app shows.
+//
+// 打开一份文档产物、正文没读到时页面中间的一行。reason
+// 是出错原因。
+func ChatArtifactLoadFailed(reason string) string {
+	return In(i18n.Locale()).ChatArtifactLoadFailed(reason)
+}
+
+// ChatArtifactLoadFailed says "读不到这份产物：{reason}"
+// in the language of msgs.
+//
+// 打开一份文档产物、正文没读到时页面中间的一行。reason
+// 是出错原因。
+func (msgs Messages) ChatArtifactLoadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "chatArtifactLoadFailed", map[string]any{"reason": reason})
+}
+
+// ChatArtifactTruncated says "内容较长，只显示了前 512 KiB（共 {size}）"
+// in the language the app shows.
+//
+// 文档产物正文被截断时，正文末尾的提示。size
+// 是带单位的文件大小。
+func ChatArtifactTruncated(size string) string { return In(i18n.Locale()).ChatArtifactTruncated(size) }
+
+// ChatArtifactTruncated says "内容较长，只显示了前 512 KiB（共 {size}）"
+// in the language of msgs.
+//
+// 文档产物正文被截断时，正文末尾的提示。size
+// 是带单位的文件大小。
 func (msgs Messages) ChatArtifactTruncated(size string) string {
 	return Catalog.Format(msgs.locale, "chatArtifactTruncated", map[string]any{"size": size})
 }
