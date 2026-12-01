@@ -336,7 +336,7 @@ class AgySupportTest {
                 null,
         )
 
-        // system.agy 与 system.agy_update
+        // system.agy、system.agy_update 与 system.agy_install
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
         core.respond = { call ->
@@ -344,6 +344,8 @@ class AgySupportTest {
                 "system.agy" -> """{"version":"1.5.18"}"""
                 "system.agy_update" ->
                     """{"ok":true,"before":"1.5.17","version":"1.5.18","output":"updated"}"""
+                "system.agy_install" ->
+                    """{"ok":true,"before":null,"version":"1.5.20","output":"installed"}"""
                 else -> core.defaultReply(call)
             }
         }
@@ -351,6 +353,9 @@ class AgySupportTest {
         val updated = hub.updateAgy(Backends.LOCAL)
         assertTrue(updated.ok)
         assertEquals("1.5.18", updated.version)
+        val installed = hub.installAgy(Backends.LOCAL)
+        assertTrue(installed.ok)
+        assertEquals("1.5.20", installed.version)
     }
 
     @Test

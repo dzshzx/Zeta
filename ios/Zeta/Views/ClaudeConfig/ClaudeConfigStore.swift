@@ -16,12 +16,24 @@ final class ClaudeConfigStore {
     var claudeVersion = ""
     var claudeNote = ""
     var updating = false
+    var installing = false
     /// 正在改新对话默认。
     var working = false
     var failure: ConfigFailure?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
     var isAgy: Bool { calls.isAgy }
+    var cliBusy: Bool { updating || installing }
+    var cliNotInstalled: Bool { claudeLoaded && claudeVersion.isEmpty }
+    var cliVersionLabel: String {
+        !claudeLoaded ? "…" : claudeVersion.isEmpty ? String(localized: "未安装") : claudeVersion
+    }
+    var cliSummary: String {
+        installing ? String(localized: "正在安装…") : updating ? String(localized: "正在更新…") : claudeNote
+    }
+    var cliActionLabel: String {
+        cliNotInstalled ? String(localized: "安装") : String(localized: "更新")
+    }
 
     init(model: AppModel, backend: String, harness: String = Harness.claude) {
         calls = ConfigCalls(model: model, backend: backend, harness: harness)
@@ -121,21 +133,59 @@ final class ClaudeConfigStore {
         }
     }
 
+    /// 未安装时安装，已安装时更新。
+    func triggerCLIAction() {
+        runCLIAction(install: cliNotInstalled)
+    }
+
     /// 在那台主机上跑 claude update 或 agy update，最多几分钟。
     func updateClaude() {
-        updating = true
+        runCLIAction(install: false)
+    }
+
+    /// 在那台主机上通过官方脚本安装 Claude Code 或 Antigravity CLI，最多几分钟。
+    func installClaude() {
+        runCLIAction(install: true)
+    }
+
+    private func runCLIAction(install: Bool) {
+        if install {
+            installing = true
+        } else {
+            updating = true
+        }
         claudeNote = ""
         let agy = isAgy
         Task {
-            defer { updating = false }
+            defer {
+                updating = false
+                installing = false
+            }
             do {
-                let update = try await calls.updateCLI()
-                claudeVersion = update.version
-                claudeNote = Self.note(update, isAgy: agy)
+                let result = install ? try await calls.installCLI() : try await calls.updateCLI()
+                claudeVersion = result.version
+                claudeNote = install
+                    ? Self.installNote(result, isAgy: agy)
+                    : Self.note(result, isAgy: agy)
             } catch {
-                claudeNote = String(localized: "更新失败：\(error.localizedDescription)")
+                claudeNote = install
+                    ? String(localized: "安装失败：\(error.localizedDescription)")
+                    : String(localized: "更新失败：\(error.localizedDescription)")
             }
         }
+    }
+
+    /// 安装完的一句话：成了说新版本，没成说输出的最后一行。
+    static func installNote(_ update: ClaudeUpdate, isAgy: Bool = false) -> String {
+        if !update.succeeded || update.version.isEmpty {
+            let last = update.output.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            let fallback = isAgy
+                ? String(localized: "Antigravity CLI 安装失败")
+                : String(localized: "Claude Code 安装失败")
+            let reason = last.map { String($0) } ?? fallback
+            return String(localized: "安装失败：\(reason)")
+        }
+        return String(localized: "已安装 \(update.version)")
     }
 
     /// 更新完的一句话：成了说新旧版本，没成说 update 输出的最后一行。

@@ -309,7 +309,7 @@ private struct ClaudeSection: View {
             Text(store.isAgy ? "Antigravity" : "Claude")
         } footer: {
             Text(store.isAgy
-                ? "闲置超时作用于此设备上托管的进程并立即生效；更新会运行 agy update，不影响进行中的对话。"
+                ? "闲置超时作用于此设备上托管的进程并立即生效；未安装时可安装，已安装时运行 agy update 更新，不影响进行中的对话。"
                 : "仅对 Zeta 在此设备发起的对话生效。闲置超时立即生效，其余设置将在下次启动进程时生效。")
         }
     }
@@ -333,17 +333,15 @@ private struct ClaudeSection: View {
 
     private var claudeRow: some View {
         HStack {
-            let value = !store.claudeLoaded ? "…"
-                : store.claudeVersion.isEmpty ? String(localized: "未安装") : store.claudeVersion
             TitledRow(
                 title: store.isAgy ? "Antigravity CLI" : "Claude Code",
-                summary: store.updating ? String(localized: "正在更新…") : store.claudeNote)
+                summary: store.cliSummary)
             Spacer()
-            Text(value).foregroundStyle(.secondary)
-            if store.updating {
+            Text(store.cliVersionLabel).foregroundStyle(.secondary)
+            if store.cliBusy {
                 ProgressView()
             } else {
-                Button("更新") { store.updateClaude() }
+                Button(store.cliActionLabel) { store.triggerCLIAction() }
                     .buttonStyle(.bordered)
                     .disabled(!store.claudeLoaded)
             }

@@ -712,13 +712,43 @@
   "@claudecfgClaudeUpdating": {
     "description": "设备页 Claude Code 一行的说明：正在跑 claude update。"
   },
+  "claudecfgClaudeInstalling": "正在安装…",
+  "@claudecfgClaudeInstalling": {
+    "description": "设备页 CLI 一行的说明：正在安装对应 CLI。"
+  },
   "claudecfgClaudeNotInstalled": "未安装",
   "@claudecfgClaudeNotInstalled": {
     "description": "设备页 Claude Code 一行的版本：那边没装。"
   },
+  "claudecfgClaudeInstall": "安装",
+  "@claudecfgClaudeInstall": {
+    "description": "设备页 CLI 一行右边的按钮：未安装时在那台上安装。"
+  },
   "claudecfgClaudeUpdate": "更新",
   "@claudecfgClaudeUpdate": {
     "description": "设备页 Claude Code 一行右边的按钮：在那台上跑 claude update。"
+  },
+  "claudecfgClaudeInstallFailed": "安装失败：{reason}",
+  "@claudecfgClaudeInstallFailed": {
+    "description": "设备页 CLI 一行的说明：安装没成，原因是报错或安装脚本输出的最后一行。",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "claudecfgClaudeInstallError": "Claude Code 安装失败",
+  "@claudecfgClaudeInstallError": {
+    "description": "Claude Code 安装失败又没有输出时的原因。"
+  },
+  "claudecfgClaudeInstalled": "已安装 {version}",
+  "@claudecfgClaudeInstalled": {
+    "description": "设备页 CLI 一行的说明：安装成了。",
+    "placeholders": {
+      "version": {
+        "type": "String"
+      }
+    }
   },
   "claudecfgClaudeUpdateFailed": "更新失败：{reason}",
   "@claudecfgClaudeUpdateFailed": {
@@ -5717,7 +5747,7 @@
   "@claudecfgAgyConfigFooter": {
     "description": "设备设置页 Antigravity 配置入口一组底下的说明。"
   },
-  "claudecfgAgyFooter": "闲置超时作用于该设备上托管的进程；更新会在该主机上运行 agy update，进行中的对话不受影响。",
+  "claudecfgAgyFooter": "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update 更新，进行中的对话不受影响。",
   "@claudecfgAgyFooter": {
     "description": "设备设置页 Antigravity 运行与版本更新一组底下的说明。"
   },
@@ -6129,6 +6159,10 @@
   "claudecfgAgyUpdateError": "agy update 执行失败",
   "@claudecfgAgyUpdateError": {
     "description": "设备页 Antigravity CLI 一行的说明：更新没成且 agy update 没有输出。"
+  },
+  "claudecfgAgyInstallError": "Antigravity CLI 安装失败",
+  "@claudecfgAgyInstallError": {
+    "description": "设备页 Antigravity CLI 一行的说明：安装没成且没有输出。"
   },
   "composerAgyHint": "交给 Antigravity 去完成",
   "@composerAgyHint": {

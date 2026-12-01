@@ -15121,11 +15121,25 @@ object Strings {
     fun settingsClaudeUpdateUpdating(): String = catalog.say("settingsClaudeUpdateUpdating")
 
     /**
+     * 「正在安装…」
+     *
+     * 远程设备页 CLI 一行的摘要：正在安装对应 CLI。
+     */
+    fun settingsClaudeInstallInstalling(): String = catalog.say("settingsClaudeInstallInstalling")
+
+    /**
      * 「点按更新到最新版」
      *
      * 远程设备页「Claude Code」一行的摘要：点它更新。
      */
     fun settingsClaudeUpdateHint(): String = catalog.say("settingsClaudeUpdateHint")
+
+    /**
+     * 「点按安装」
+     *
+     * 远程设备页 CLI 一行的摘要：未安装时点它安装。
+     */
+    fun settingsClaudeInstallHint(): String = catalog.say("settingsClaudeInstallHint")
 
     /**
      * 「更新失败：{reason}」
@@ -15135,6 +15149,13 @@ object Strings {
     fun settingsClaudeUpdateFailed(reason: String): String = catalog.say("settingsClaudeUpdateFailed", mapOf("reason" to reason))
 
     /**
+     * 「安装失败：{reason}」
+     *
+     * 安装 CLI 失败，reason 是原因或安装脚本输出的最后一行。
+     */
+    fun settingsClaudeInstallFailed(reason: String): String = catalog.say("settingsClaudeInstallFailed", mapOf("reason" to reason))
+
+    /**
      * 「claude update 执行出错」
      *
      * claude update 失败、又没有输出时的原因。
@@ -15142,11 +15163,25 @@ object Strings {
     fun settingsClaudeUpdateError(): String = catalog.say("settingsClaudeUpdateError")
 
     /**
+     * 「Claude Code 安装失败」
+     *
+     * Claude Code 安装失败、又没有输出时的原因。
+     */
+    fun settingsClaudeInstallError(): String = catalog.say("settingsClaudeInstallError")
+
+    /**
      * 「已从 {before} 更新到 {after}」
      *
      * 更新 Claude Code 成功：旧版本和新版本。
      */
     fun settingsClaudeUpdateUpdated(before: String, after: String): String = catalog.say("settingsClaudeUpdateUpdated", mapOf("before" to before, "after" to after))
+
+    /**
+     * 「已安装 {version}」
+     *
+     * 安装 CLI 成功：安装后的版本。
+     */
+    fun settingsClaudeInstalled(version: String): String = catalog.say("settingsClaudeInstalled", mapOf("version" to version))
 
     /**
      * 「自定义设备名」
@@ -17527,6 +17562,13 @@ object Strings {
      * 更新 Antigravity CLI 失败且没有输出时的兜底原因。
      */
     fun settingsAgyUpdateError(): String = catalog.say("settingsAgyUpdateError")
+
+    /**
+     * 「Antigravity CLI 安装失败」
+     *
+     * 安装 Antigravity CLI 失败且没有输出时的兜底原因。
+     */
+    fun settingsAgyInstallError(): String = catalog.say("settingsAgyInstallError")
 
     /**
      * 「导入的密钥已失效，请重新导入」

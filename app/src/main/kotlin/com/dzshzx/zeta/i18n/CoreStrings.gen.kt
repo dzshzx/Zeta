@@ -1275,11 +1275,32 @@ object CoreStrings {
     fun errClaudeUpdateTimeout(): String = catalog.say("errClaudeUpdateTimeout")
 
     /**
+     * 「安装超时，未能完成」
+     *
+     * 出错应答：CLI 安装脚本超时没跑完。
+     */
+    fun errCliInstallTimeout(): String = catalog.say("errCliInstallTimeout")
+
+    /**
      * 「当前主机正在更新 Claude Code」
      *
      * 出错应答：已经有一次 claude update 在跑。
      */
     fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
+
+    /**
+     * 「当前主机正在安装或更新 Claude Code」
+     *
+     * 出错应答：已经有一次 Claude Code 安装或更新在跑。
+     */
+    fun errClaudeInstalling(): String = catalog.say("errClaudeInstalling")
+
+    /**
+     * 「Claude Code 安装完成，但未能检测到可执行文件」
+     *
+     * 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
+     */
+    fun errClaudeInstallVerify(): String = catalog.say("errClaudeInstallVerify")
 
     /**
      * 「闲置时长须为 0～{max} 分钟之间的整数」
@@ -2141,6 +2162,20 @@ object CoreStrings {
      * 出错应答：已经有一次 agy update 在跑。
      */
     fun errAgyUpdating(): String = catalog.say("errAgyUpdating")
+
+    /**
+     * 「当前主机正在安装或更新 Antigravity」
+     *
+     * 出错应答：已经有一次 Antigravity 安装或更新在跑。
+     */
+    fun errAgyInstalling(): String = catalog.say("errAgyInstalling")
+
+    /**
+     * 「Antigravity CLI 安装完成，但未能检测到可执行文件」
+     *
+     * 安装脚本退出码为 0，但安装后仍读不到 agy 版本。
+     */
+    fun errAgyInstallVerify(): String = catalog.say("errAgyInstallVerify")
 
     /**
      * 「当前正在使用该账号，请先切换到其他账号或中转后再删除」

@@ -1807,6 +1807,20 @@ func (msgs Messages) ClaudecfgClaudeUpdating() string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdating", nil)
 }
 
+// ClaudecfgClaudeInstalling says "正在安装…"
+// in the language the app shows.
+//
+// 设备页 CLI 一行的说明：正在安装对应 CLI。
+func ClaudecfgClaudeInstalling() string { return In(i18n.Locale()).ClaudecfgClaudeInstalling() }
+
+// ClaudecfgClaudeInstalling says "正在安装…"
+// in the language of msgs.
+//
+// 设备页 CLI 一行的说明：正在安装对应 CLI。
+func (msgs Messages) ClaudecfgClaudeInstalling() string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstalling", nil)
+}
+
 // ClaudecfgClaudeNotInstalled says "未安装"
 // in the language the app shows.
 //
@@ -1819,6 +1833,20 @@ func ClaudecfgClaudeNotInstalled() string { return In(i18n.Locale()).ClaudecfgCl
 // 设备页 Claude Code 一行的版本：那边没装。
 func (msgs Messages) ClaudecfgClaudeNotInstalled() string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeNotInstalled", nil)
+}
+
+// ClaudecfgClaudeInstall says "安装"
+// in the language the app shows.
+//
+// 设备页 CLI 一行右边的按钮：未安装时在那台上安装。
+func ClaudecfgClaudeInstall() string { return In(i18n.Locale()).ClaudecfgClaudeInstall() }
+
+// ClaudecfgClaudeInstall says "安装"
+// in the language of msgs.
+//
+// 设备页 CLI 一行右边的按钮：未安装时在那台上安装。
+func (msgs Messages) ClaudecfgClaudeInstall() string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstall", nil)
 }
 
 // ClaudecfgClaudeUpdate says "更新"
@@ -1835,6 +1863,54 @@ func ClaudecfgClaudeUpdate() string { return In(i18n.Locale()).ClaudecfgClaudeUp
 // update。
 func (msgs Messages) ClaudecfgClaudeUpdate() string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdate", nil)
+}
+
+// ClaudecfgClaudeInstallFailed says "安装失败：{reason}"
+// in the language the app shows.
+//
+// 设备页 CLI
+// 一行的说明：安装没成，原因是报错或安装脚本输出的最后一行。
+func ClaudecfgClaudeInstallFailed(reason string) string {
+	return In(i18n.Locale()).ClaudecfgClaudeInstallFailed(reason)
+}
+
+// ClaudecfgClaudeInstallFailed says "安装失败：{reason}"
+// in the language of msgs.
+//
+// 设备页 CLI
+// 一行的说明：安装没成，原因是报错或安装脚本输出的最后一行。
+func (msgs Messages) ClaudecfgClaudeInstallFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallFailed", map[string]any{"reason": reason})
+}
+
+// ClaudecfgClaudeInstallError says "Claude Code 安装失败"
+// in the language the app shows.
+//
+// Claude Code 安装失败又没有输出时的原因。
+func ClaudecfgClaudeInstallError() string { return In(i18n.Locale()).ClaudecfgClaudeInstallError() }
+
+// ClaudecfgClaudeInstallError says "Claude Code 安装失败"
+// in the language of msgs.
+//
+// Claude Code 安装失败又没有输出时的原因。
+func (msgs Messages) ClaudecfgClaudeInstallError() string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallError", nil)
+}
+
+// ClaudecfgClaudeInstalled says "已安装 {version}"
+// in the language the app shows.
+//
+// 设备页 CLI 一行的说明：安装成了。
+func ClaudecfgClaudeInstalled(version string) string {
+	return In(i18n.Locale()).ClaudecfgClaudeInstalled(version)
+}
+
+// ClaudecfgClaudeInstalled says "已安装 {version}"
+// in the language of msgs.
+//
+// 设备页 CLI 一行的说明：安装成了。
+func (msgs Messages) ClaudecfgClaudeInstalled(version string) string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstalled", map[string]any{"version": version})
 }
 
 // ClaudecfgClaudeUpdateFailed says "更新失败：{reason}"
@@ -14717,13 +14793,13 @@ func (msgs Messages) ClaudecfgAgyConfigFooter() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyConfigFooter", nil)
 }
 
-// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；更新会在该主机上运行 agy update…"
+// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update …"
 // in the language the app shows.
 //
 // 设备设置页 Antigravity 运行与版本更新一组底下的说明。
 func ClaudecfgAgyFooter() string { return In(i18n.Locale()).ClaudecfgAgyFooter() }
 
-// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；更新会在该主机上运行 agy update…"
+// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update …"
 // in the language of msgs.
 //
 // 设备设置页 Antigravity 运行与版本更新一组底下的说明。
@@ -16063,6 +16139,22 @@ func ClaudecfgAgyUpdateError() string { return In(i18n.Locale()).ClaudecfgAgyUpd
 // 没有输出。
 func (msgs Messages) ClaudecfgAgyUpdateError() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyUpdateError", nil)
+}
+
+// ClaudecfgAgyInstallError says "Antigravity CLI 安装失败"
+// in the language the app shows.
+//
+// 设备页 Antigravity CLI
+// 一行的说明：安装没成且没有输出。
+func ClaudecfgAgyInstallError() string { return In(i18n.Locale()).ClaudecfgAgyInstallError() }
+
+// ClaudecfgAgyInstallError says "Antigravity CLI 安装失败"
+// in the language of msgs.
+//
+// 设备页 Antigravity CLI
+// 一行的说明：安装没成且没有输出。
+func (msgs Messages) ClaudecfgAgyInstallError() string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyInstallError", nil)
 }
 
 // ComposerAgyHint says "交给 Antigravity 去完成"

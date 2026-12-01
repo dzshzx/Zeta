@@ -2768,6 +2768,20 @@ func (msgs Messages) ErrClaudeUpdateTimeout() string {
 	return Catalog.Format(msgs.locale, "errClaudeUpdateTimeout", nil)
 }
 
+// ErrCliInstallTimeout says "安装超时，未能完成"
+// in the language the app shows.
+//
+// 出错应答：CLI 安装脚本超时没跑完。
+func ErrCliInstallTimeout() string { return In(i18n.Locale()).ErrCliInstallTimeout() }
+
+// ErrCliInstallTimeout says "安装超时，未能完成"
+// in the language of msgs.
+//
+// 出错应答：CLI 安装脚本超时没跑完。
+func (msgs Messages) ErrCliInstallTimeout() string {
+	return Catalog.Format(msgs.locale, "errCliInstallTimeout", nil)
+}
+
 // ErrClaudeUpdating says "当前主机正在更新 Claude Code"
 // in the language the app shows.
 //
@@ -2780,6 +2794,34 @@ func ErrClaudeUpdating() string { return In(i18n.Locale()).ErrClaudeUpdating() }
 // 出错应答：已经有一次 claude update 在跑。
 func (msgs Messages) ErrClaudeUpdating() string {
 	return Catalog.Format(msgs.locale, "errClaudeUpdating", nil)
+}
+
+// ErrClaudeInstalling says "当前主机正在安装或更新 Claude Code"
+// in the language the app shows.
+//
+// 出错应答：已经有一次 Claude Code 安装或更新在跑。
+func ErrClaudeInstalling() string { return In(i18n.Locale()).ErrClaudeInstalling() }
+
+// ErrClaudeInstalling says "当前主机正在安装或更新 Claude Code"
+// in the language of msgs.
+//
+// 出错应答：已经有一次 Claude Code 安装或更新在跑。
+func (msgs Messages) ErrClaudeInstalling() string {
+	return Catalog.Format(msgs.locale, "errClaudeInstalling", nil)
+}
+
+// ErrClaudeInstallVerify says "Claude Code 安装完成，但未能检测到可执行文件"
+// in the language the app shows.
+//
+// 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
+func ErrClaudeInstallVerify() string { return In(i18n.Locale()).ErrClaudeInstallVerify() }
+
+// ErrClaudeInstallVerify says "Claude Code 安装完成，但未能检测到可执行文件"
+// in the language of msgs.
+//
+// 安装脚本退出码为 0，但安装后仍读不到 claude 版本。
+func (msgs Messages) ErrClaudeInstallVerify() string {
+	return Catalog.Format(msgs.locale, "errClaudeInstallVerify", nil)
 }
 
 // ErrIdleMinutes says "闲置时长须为 0～{max} 分钟之间的整数"
@@ -4520,6 +4562,34 @@ func ErrAgyUpdating() string { return In(i18n.Locale()).ErrAgyUpdating() }
 // 出错应答：已经有一次 agy update 在跑。
 func (msgs Messages) ErrAgyUpdating() string {
 	return Catalog.Format(msgs.locale, "errAgyUpdating", nil)
+}
+
+// ErrAgyInstalling says "当前主机正在安装或更新 Antigravity"
+// in the language the app shows.
+//
+// 出错应答：已经有一次 Antigravity 安装或更新在跑。
+func ErrAgyInstalling() string { return In(i18n.Locale()).ErrAgyInstalling() }
+
+// ErrAgyInstalling says "当前主机正在安装或更新 Antigravity"
+// in the language of msgs.
+//
+// 出错应答：已经有一次 Antigravity 安装或更新在跑。
+func (msgs Messages) ErrAgyInstalling() string {
+	return Catalog.Format(msgs.locale, "errAgyInstalling", nil)
+}
+
+// ErrAgyInstallVerify says "Antigravity CLI 安装完成，但未能检测到可执行文件"
+// in the language the app shows.
+//
+// 安装脚本退出码为 0，但安装后仍读不到 agy 版本。
+func ErrAgyInstallVerify() string { return In(i18n.Locale()).ErrAgyInstallVerify() }
+
+// ErrAgyInstallVerify says "Antigravity CLI 安装完成，但未能检测到可执行文件"
+// in the language of msgs.
+//
+// 安装脚本退出码为 0，但安装后仍读不到 agy 版本。
+func (msgs Messages) ErrAgyInstallVerify() string {
+	return Catalog.Format(msgs.locale, "errAgyInstallVerify", nil)
 }
 
 // ErrAgyAccountInUse says "当前正在使用该账号，请先切换到其他账号或中转后再删除"

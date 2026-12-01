@@ -26,21 +26,23 @@ type oneShotParams struct {
 
 // oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做。
 var oneShots = map[string]func(e *env, p oneShotParams) (any, error){
-	"storage.scan":         storageScanMethod,
-	"storage.sessions":     storageSessionsMethod,
-	"storage.clean":        storageCleanMethod,
-	"files.ls":             lsMethod,
-	"files.read":           readMethod,
-	"images.file":          fileImageMethod,
-	"system.cpu":           systemCPUMethod,
-	"system.idle":          systemIdleMethod,
-	"system.set_idle":      systemSetIdleMethod,
-	"system.claude":        systemClaudeMethod,
-	"system.claude_update": systemClaudeUpdateMethod,
-	"system.agy":           systemAgyMethod,
-	"system.agy_update":    systemAgyUpdateMethod,
-	"diag.files":           diagFilesMethod,
-	"diag.tail":            diagTailMethod,
+	"storage.scan":          storageScanMethod,
+	"storage.sessions":      storageSessionsMethod,
+	"storage.clean":         storageCleanMethod,
+	"files.ls":              lsMethod,
+	"files.read":            readMethod,
+	"images.file":           fileImageMethod,
+	"system.cpu":            systemCPUMethod,
+	"system.idle":           systemIdleMethod,
+	"system.set_idle":       systemSetIdleMethod,
+	"system.claude":         systemClaudeMethod,
+	"system.claude_update":  systemClaudeUpdateMethod,
+	"system.claude_install": systemClaudeInstallMethod,
+	"system.agy":            systemAgyMethod,
+	"system.agy_update":     systemAgyUpdateMethod,
+	"system.agy_install":    systemAgyInstallMethod,
+	"diag.files":            diagFilesMethod,
+	"diag.tail":             diagTailMethod,
 }
 
 // oneShotHandler 做 oneShots 里的方法，挂在 "storage."、"files."、"images."、"system."、"diag." 上（newCoreHandler）。
