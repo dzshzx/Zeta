@@ -181,7 +181,7 @@ struct SwarmMember: Decodable, Sendable, Identifiable {
 
     var id: String { name }
     /// 显示用的状态：中枢给的字，没有时是状态原值。
-    var statusLabel: String { statusText.flatMap { $0.isEmpty ? nil : $0 } ?? status }
+    var statusLabel: String { statusText.nonEmpty ?? status }
 }
 
 struct SwarmState: Decodable, Sendable {

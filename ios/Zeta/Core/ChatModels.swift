@@ -117,7 +117,7 @@ struct Step: Decodable, Sendable, Identifiable {
     var failed: Bool { status == "failed" }
 
     /// 工具调用的一行标题；核心没给时是工具名。
-    var label: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? name }
+    var label: String { title.nonEmpty ?? name }
 
     /// 图标类别对应的 SF Symbols 名字，认不出的当 wrench。
     var symbol: String { icon.flatMap { Self.symbols[$0] } ?? "wrench.and.screwdriver" }
@@ -201,7 +201,7 @@ struct Prompt: Decodable, Sendable, Identifiable {
 
     var id: String { requestID }
     /// 工具确认里说的是哪个工具：核心给的标题，没有时是工具名。
-    var toolLabel: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? toolName ?? "" }
+    var toolLabel: String { title.nonEmpty ?? toolName ?? "" }
     var isPermission: Bool { kind == "permission" }
     /// 普通的工具确认（不是提问、计划审批、MCP 表单）：通知上能直接允许、拒绝。
     var isToolConfirmation: Bool { isPermission && (questions ?? []).isEmpty && isPlan != true }

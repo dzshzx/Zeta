@@ -11,7 +11,7 @@ struct ElicitPrompt: View {
     @State private var sending = false
 
     private var isURL: Bool { prompt.url?.isEmpty == false }
-    private var server: String { prompt.server.flatMap { $0.isEmpty ? nil : $0 } ?? "MCP" }
+    private var server: String { prompt.server.nonEmpty ?? "MCP" }
 
     var body: some View {
         Text(isURL ? String(localized: "\(server) 请你打开网页") : String(localized: "\(server) 请你填写"))
