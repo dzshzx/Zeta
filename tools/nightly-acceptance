@@ -1,0 +1,24 @@
+#!/bin/bash
+# 每晚核对：在专用的工作树里检出 origin/master 的最新提交，跑全部七项成套验收（tools/acceptance --all）。
+# 平时的成套验收按改动挑项，规则表漏掉的间接影响靠这一遍发现。
+# 用法：tools/nightly-acceptance
+#   给维护者机器上的定时任务用（每晚一次），也可以手动跑。有一项失败、拉取或检出不成时退出码不为 0，
+#   告警由定时任务那边按退出码发。
+# 工作树在 ${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance：头一回自动建，长期留着（构建的增量状态在里面），
+# 加了锁，不会被清理工作树的命令删掉。它是本仓的一个工作树，读得到主工作区 .git/config 里的本机配置
+# （AGENTS.md「本机配置」），所以不用另外的克隆。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+common=$(git rev-parse --path-format=absolute --git-common-dir)
+dir=${XDG_DATA_HOME:-$HOME/.local/share}/zeta-nightly-acceptance
+
+git --git-dir="$common" fetch --quiet origin master
+if [[ ! -e $dir/.git ]]; then
+  git --git-dir="$common" worktree add --quiet --detach --lock --reason "tools/nightly-acceptance 每晚核对用，长期保留" \
+    "$dir" refs/remotes/origin/master
+fi
+# 工作树里有已跟踪文件被改过时检出会失败：构建不该改已跟踪的文件，改了就让这一晚失败、留给人看
+git -C "$dir" checkout --quiet --detach refs/remotes/origin/master
+echo "每晚核对：$(git -C "$dir" log -1 --format='%h %s')"
+cd "$dir"
+ZETA_PHONE_OWNER=${ZETA_PHONE_OWNER:-nightly} exec tools/acceptance --all

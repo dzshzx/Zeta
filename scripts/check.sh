@@ -30,7 +30,7 @@ gradle_blind() {
     AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | docs/*) ;;
     scripts/gatelib.sh | scripts/format.sh) ;;
     .github/* | .gitignore | .gitleaks-test-values.toml) ;;
-    tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/install.sh | tools/config.sh) ;;
+    tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
     tools/shots | tools/vd | tools/vdisplay/* | tools/release/*) ;;
     windows/* | ios/*) ;;
     *) return 1 ;;

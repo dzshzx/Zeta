@@ -70,7 +70,8 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 ### 成套验收
 - 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。一共七项：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-exit`（子进程被杀后应用退出并由系统拉起）、`upgrade`（升级测试）。
 - 不带参数时只跑这次改动影响得到的项：改动的文件（相对 `origin/master` 的分叉点，和合入前检查用同一份算法，`scripts/changed-files.sh`）对着 `tools/acceptance` 里的规则表挑。文档、别的端、测试代码影响不到任何一项，这时不构建、不碰设备；Antigravity 和界面的改动只跑 `local-chat`；对话主干（核心、中枢、Android 一侧其余代码）跑 `local-chat`、`remote-host`、`handoff-external`；远程连接、交接与占用、进程与启动、存在设备上的数据各加跑自己那几项；设备工具、构建配置和规则表里没写的路径全部都跑。改动为空（在 master 自己的提交上）时也全部都跑。`--list` 只打印会跑哪几项、各因为哪个文件。
-- `--all` 不看改动跑全部七项，发版前由维护者按需跑；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
+- `--all` 不看改动跑全部七项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
+- 每晚核对：`tools/nightly-acceptance` 在专用的工作树（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
 - 测试版只构建一次，各项经 `tools/phone-run --no-build` 排队；不在第一个失败处停，脚本不存在的项记为失败。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，各项完整输出在同目录的 `<项目名>.log`），有失败时退出码为 1。
 - 成套验收的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-tests/local-chat.sh`（真机出口核对用它）。
 - 各项之间不串：`phone-run` 在脚本开跑前在设备上放一个记号（`ZETA_RUN_MARK`），`lib.sh` 的 `find_log` 默认只认比它新的托管日志。托管目录不随 `vd stop` 删掉，前面各项留下的、已经答过的日志不会被后面的脚本当成自己的。

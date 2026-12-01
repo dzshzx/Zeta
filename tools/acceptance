@@ -54,6 +54,7 @@ rules=(
   'tools/phone-tests/lib.sh|all'
   'tools/phone-tests/*|'
   'tools/tag-apk|upgrade'
+  'tools/nightly-acceptance|'
   'tools/*|all'
   # Antigravity：成套验收不走 agy，只看核心照常起来、对话照常走
   'helper/agybridge/*|local-chat'
