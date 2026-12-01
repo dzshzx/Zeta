@@ -915,21 +915,6 @@ class Conversation(
         hub.onActivityChanged()
     }
 
-    /**
-     * 中枢没推条目的对话一轮答完时把最终回答 [answer] 接到 [items] 末尾：最后一条已经是这段回答时不动（事件重复）；
-     * 最后一条是推来的、还在出字的那段（离开聊天窗格时这一轮还没答完）时换成完整的；别的情况都是新的一轮，接在后面。
-     */
-    private fun withFinalAnswer(items: List<ChatItem>, answer: String): List<ChatItem> {
-        val last = items.lastOrNull() as? AnswerItem
-        return when {
-            last?.text == answer -> items
-            last != null && !last.id.startsWith(SYNTHETIC_ANSWER) && answer.startsWith(last.text) ->
-                items.dropLast(1) + last.copy(text = answer, streaming = false)
-            else ->
-                items + AnswerItem(SYNTHETIC_ANSWER + UUID.randomUUID(), answer, streaming = false)
-        }
-    }
-
     /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
     internal fun applyHubPendingChanged(prompts: List<UserPrompt>) {
         if (view.state.prompts == prompts) return
@@ -943,9 +928,27 @@ class Conversation(
 
         /** conv.earlier 答出错、重试也没用（会话记录在别处改过）时的 code。 */
         private const val HISTORY_CHANGED = "history_changed"
+    }
+}
 
-        /** 一轮答完时由 turnFinished 补上的回答（[withFinalAnswer]）的编号前缀。 */
-        private const val SYNTHETIC_ANSWER = "hub-answer-"
+/** 一轮答完时由 turnFinished 补上的回答（[withFinalAnswer]）的编号前缀。 */
+private const val SYNTHETIC_ANSWER = "hub-answer-"
+
+/**
+ * 中枢没推条目的对话一轮答完时把最终回答 [answer] 接到 [items] 末尾。最后一条是推来的、还在出字的那段（[AnswerItem.streaming]，
+ * 离开聊天窗格时这一轮还没答完）时：这一轮答完了它不会再出字，[answer] 接着它往下写的就把它换成完整的，不是的收住它、[answer] 另接在后面。 最后一条是已经出完字的回答、文字和
+ * [answer] 一样时不动（推来的就是这一段，或事件重复）；别的情况都是新的一轮，接在后面。 认「还在出字」而不比对文字开头：上一轮出完字的回答不会因为这一轮的回答恰好以它开头就被换掉。
+ */
+internal fun withFinalAnswer(items: List<ChatItem>, answer: String): List<ChatItem> {
+    val last = items.lastOrNull() as? AnswerItem
+    val added = AnswerItem(SYNTHETIC_ANSWER + UUID.randomUUID(), answer, streaming = false)
+    return when {
+        last == null -> items + added
+        last.streaming && answer.startsWith(last.text) ->
+            items.dropLast(1) + last.copy(text = answer, streaming = false)
+        last.streaming -> items.dropLast(1) + last.copy(streaming = false) + added
+        last.text == answer -> items
+        else -> items + added
     }
 }
 
