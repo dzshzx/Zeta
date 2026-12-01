@@ -290,8 +290,15 @@ class AgentService : Service() {
             return START_NOT_STICKY
         }
         starting = false
-        // 这个进程里还没发过状态：不是 [publish] 叫起来的，是上一个进程被结束后系统把服务重新起了一遍，没有要保的，当作不活跃
-        val state = published ?: StatusNotice(active = false, busy = false, running = emptyList())
+        // 这个进程里还没发过状态：不是 [publish] 叫起来的，是上一个进程被结束后系统把服务重新起了一遍。上次是从最近任务划掉的就没有要保的，
+        // 当作不活跃；别的原因退出的先保着，等 hub 起来发状态
+        val state =
+            published
+                ?: StatusNotice(
+                    active = !SwipedAway.lastExit(this),
+                    busy = false,
+                    running = emptyList(),
+                )
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
         // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉，否则整个应用被系统结束
         show(state.takeIf { it.active } ?: state.copy(active = true, busy = false))
