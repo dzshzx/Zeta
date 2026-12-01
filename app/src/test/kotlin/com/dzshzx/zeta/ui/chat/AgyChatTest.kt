@@ -9,37 +9,16 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
-import com.dzshzx.zeta.core.fileChangeOf
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.PaneShot
 import com.dzshzx.zeta.shots.ShotTest
 import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 
-/** Antigravity 在聊天里的几处：改文件的工具画成对比，新对话工具切换、会话角标与主机设置页切换。 */
+/** Antigravity 在聊天里的几处：新对话工具切换、会话角标与主机设置页切换。 */
 class AgyChatTest : ShotTest() {
-    private fun input(json: String): JsonObject = Json.parseToJsonElement(json).jsonObject
-
-    /** Antigravity 改文件的工具（edit_file、write_file）画成对比。 */
-    @Test
-    fun agyFileToolsAreDrawnAsDiffs() {
-        val editIn =
-            input(
-                """{"Path":"/workspace/app/Main.kt","Target":"val a = 1","Replacement":"val a = 2"}""",
-            )
-        val editChange = fileChangeOf("edit_file", editIn, patch = null)
-        assertNotNull(editChange)
-        assertEquals("/workspace/app/Main.kt", editChange!!.path)
-
-        val writeIn = input("""{"Path":"/workspace/app/New.kt","Content":"package app\n"}""")
-        assertNotNull(fileChangeOf("write_file", writeIn, patch = null))
-    }
 
     @Test
     fun newChatHarnessSwitcherUpdatesConversationAndHeader() {

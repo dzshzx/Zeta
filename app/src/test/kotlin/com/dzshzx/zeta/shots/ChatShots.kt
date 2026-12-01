@@ -229,6 +229,8 @@ class ChatShots : ShotTest() {
                         patch =
                             EditPatch(
                                 created = false,
+                                path = readme,
+                                numbered = true,
                                 hunks =
                                     listOf(
                                         DiffHunk(

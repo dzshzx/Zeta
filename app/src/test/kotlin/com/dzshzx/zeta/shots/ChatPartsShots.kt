@@ -389,6 +389,22 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "File created successfully",
                 look = ToolLook("edit", "写入 hello.sh"),
+                patch =
+                    EditPatch(
+                        created = true,
+                        hunks =
+                            listOf(
+                                DiffHunk(
+                                    listOf("#!/bin/sh", "set -eu", "echo hello").mapIndexed {
+                                        index,
+                                        text ->
+                                        DiffLine(DiffKind.Added, text, newLine = index + 1)
+                                    },
+                                ),
+                            ),
+                        path = "/workspace/claude/zeta/tools/hello.sh",
+                        numbered = true,
+                    ),
             ),
             ToolStep(
                 "e2",
@@ -404,6 +420,8 @@ class ChatPartsShots : ShotTest() {
                 patch =
                     EditPatch(
                         created = false,
+                        path = "/workspace/claude/zeta/app/build.gradle.kts",
+                        numbered = true,
                         hunks =
                             listOf(
                                 DiffHunk(
@@ -448,6 +466,13 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "The file has been updated.",
                 look = ToolLook("edit", "编辑 README.md"),
+                patch =
+                    replacement(
+                        "/workspace/claude/zeta/README.md",
+                        "./gradlew :app:assembleDebug",
+                        "tools/gradle :app:assembleDebug",
+                        replaceAll = true,
+                    ),
             ),
             ToolStep(
                 "e4",
@@ -460,6 +485,24 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "The file has been updated.",
                 look = ToolLook("edit", "编辑 CLAUDE.md"),
+                patch = replacement("/workspace/claude/zeta/CLAUDE.md", "a", "b"),
             ),
+        )
+
+    /** 核心按新旧字符串对比出来的一处改动：行号只是两段文字里的，不显示。 */
+    private fun replacement(path: String, old: String, new: String, replaceAll: Boolean = false) =
+        EditPatch(
+            created = false,
+            hunks =
+                listOf(
+                    DiffHunk(
+                        listOf(
+                            DiffLine(DiffKind.Removed, old, oldLine = 1),
+                            DiffLine(DiffKind.Added, new, newLine = 1),
+                        ),
+                    ),
+                ),
+            path = path,
+            replaceAll = replaceAll,
         )
 }

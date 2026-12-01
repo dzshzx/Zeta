@@ -47,8 +47,6 @@ import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileChange
-import com.dzshzx.zeta.core.FileEditTools
-import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
 import com.dzshzx.zeta.core.fileChangeOf
@@ -78,13 +76,10 @@ private const val MaxLineChars = 400
 /** 工作组折叠时，在摘要下面直接露出的改动最多几处。 */
 private const val CollapsedCards = 3
 
-/** 改文件的那一步能画成对比时返回改动；失败了的（没改成）不画，照普通步骤显示报错。 */
+/** 改文件的那一步画成什么：核心给了改动（[ToolStep.patch]）就有；没改成的核心不给，照普通步骤显示报错。 */
 @Composable
 fun rememberFileChange(step: ToolStep): FileChange? =
-    remember(step.name, step.input, step.patch, step.status) {
-        if (step.status == ToolStatus.Failed) null
-        else fileChangeOf(step.name, step.input, step.patch, step.clipped)
-    }
+    remember(step.patch) { fileChangeOf(step.patch) }
 
 /** 时间线里改文件的一步：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
 @Composable
@@ -135,9 +130,7 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
 /** 工作组折叠时摘要下面露出的改动：最多 [CollapsedCards] 处，多出来的点一下展开整组看。 */
 @Composable
 fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
-    val edits = steps.filter {
-        it is ToolStep && it.name in FileEditTools && it.status != ToolStatus.Failed
-    }
+    val edits = steps.filter { it is ToolStep && it.patch != null }
     if (edits.isEmpty()) return
     val changes = edits.mapNotNull { step -> key(step.id) { rememberFileChange(step as ToolStep) } }
     if (changes.isEmpty()) return
