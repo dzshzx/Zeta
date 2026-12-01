@@ -138,6 +138,17 @@ func (c *Conversation) Take() Update {
 	return u
 }
 
+// TakeAll 同 Take，只是 Items 换成此刻的整份条目：在同一把锁里取，整份和之后的 Take 之间不漏也不重。界面开始看这个对话时用。
+func (c *Conversation) TakeAll() Update {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	u := c.pending
+	c.pending = Update{}
+	u.State, u.Connected = c.state, c.connected
+	u.Items = []ItemsChange{{Full: true, Items: slices.Clone(c.items)}}
+	return u
+}
+
 // Items 是此刻的整份条目（副本）。界面和推送对不上时用它整份重来。
 func (c *Conversation) Items() []items.Item {
 	c.mu.Lock()
