@@ -14,6 +14,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 )
 
 // 每项的类型记号。
@@ -37,9 +38,13 @@ type Store struct {
 	path  string
 	mu    sync.Mutex
 	items map[string]entry
+	// unreadable 不为空：打开时原文件在却读不出来，也没能挪到一边。这次运行不写它，免得拿空的一份把它盖掉。
+	unreadable error
 }
 
-// Open 打开设置文件 path。文件不在是空的设置；读不了或坏了也给一份空的能用的 Store，同时返回原因（下次写会盖掉坏的那份）。
+// Open 打开设置文件 path。文件不在是空的设置；读不了或坏了也给一份空的 Store，同时返回原因。原文件不拿空的盖掉
+// （设备清单、草稿只有这一份）：坏了的挪成旁边的 path.bad-<时间> 留着，之后照常写新的一份；读不了、挪不走的，这次运行里
+// 写它的调用都报错。
 func Open(path string) (*Store, error) {
 	s := &Store{path: path, items: map[string]entry{}}
 	data, err := os.ReadFile(path)
@@ -47,11 +52,18 @@ func Open(path string) (*Store, error) {
 		return s, nil
 	}
 	if err != nil {
+		s.unreadable = err
 		return s, err
 	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil {
-		return s, fmt.Errorf("设置文件 %s 坏了：%w", path, err)
+		err = fmt.Errorf("设置文件 %s 坏了：%w", path, err)
+		kept := path + ".bad-" + time.Now().Format("20060102-150405")
+		if moveErr := os.Rename(path, kept); moveErr != nil {
+			s.unreadable = err
+			return s, errors.Join(err, moveErr)
+		}
+		return s, fmt.Errorf("%w（原文件留在 %s）", err, kept)
 	}
 	for key, value := range raw {
 		var e entry
@@ -185,6 +197,9 @@ func (s *Store) put(key, t string, v any) error {
 
 // save 整份写进文件：先写同目录下的临时文件并落盘，再换名。拿着锁时调用。
 func (s *Store) save() error {
+	if s.unreadable != nil {
+		return fmt.Errorf("设置文件 %s 打开时没读出来，这次运行不写它：%w", s.path, s.unreadable)
+	}
 	data, err := marshal(s.items)
 	if err != nil {
 		return err
@@ -193,15 +208,15 @@ func (s *Store) save() error {
 		return err
 	}
 	temp := s.path + ".tmp"
-	if err := writeSynced(temp, data); err != nil {
+	if err := writeSynced(temp, data, 0o644); err != nil {
 		return err
 	}
 	return os.Rename(temp, s.path)
 }
 
 // writeSynced 把 data 写成文件 path 并落盘。换名前先落盘：只换名不落盘时，断电后新名字下可能是一份空文件，旧的那份也没了。
-func writeSynced(path string, data []byte) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+func writeSynced(path string, data []byte, perm fs.FileMode) error {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}

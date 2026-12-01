@@ -386,6 +386,17 @@ type draftBook struct {
 	mu      sync.Mutex // 写盘：gen 是最后一次交出去的，written 是已经写下的（晚到的旧的不写）
 	gen     int
 	written int
+	// pending 是界面随某次存盘交来、还没写成文件的图片（按图片 ID）。几次存盘各起一个 goroutine、谁先拿到 mu 不一定，
+	// 所以不跟着交它来的那一次走：哪一次写盘都从这里取，写成的那一次把它交出时已经有的清掉。
+	pending map[string]pendingImage
+	// writes 数着还没写完的存盘，Core.Close 等它们写完。
+	writes sync.WaitGroup
+}
+
+// pendingImage 是一张等着写成文件的草稿图片：gen 是交它来的那一次存盘。
+type pendingImage struct {
+	data []byte
+	gen  int
 }
 
 func (m *composer) drafts() *draftBook {
@@ -546,13 +557,11 @@ func (m *composer) save() (wait func()) {
 	return m.saveWithExtra(nil)
 }
 
+// saveWithExtra 同 save，另带界面这次交来的图片 extra（按图片 ID；不在输入栏里的草稿的图，中枢手里没有内容）。
 func (m *composer) saveWithExtra(extra map[string][]byte) (wait func()) {
 	b := m.drafts()
 	b.due = false
 	images := map[string][]byte{}
-	for id, data := range extra {
-		images[id] = data
-	}
 	add := func(list []*inlineImage) {
 		for _, im := range list {
 			images[im.contentHash()] = im.image.Data
@@ -563,24 +572,51 @@ func (m *composer) saveWithExtra(extra map[string][]byte) (wait func()) {
 		add(s.images)
 	}
 	list := slices.Collect(maps.Values(b.records))
-	b.mu.Lock()
-	b.gen++
-	gen := b.gen
-	b.mu.Unlock()
+	gen := b.queue(extra)
 	done := make(chan struct{})
+	b.writes.Add(1)
 	sshlink.Go("mobile.composer.saveDrafts", func() {
+		defer b.writes.Done()
 		defer close(done)
-		b.mu.Lock()
-		defer b.mu.Unlock()
-		if gen < b.written {
-			return
-		}
-		b.written = gen
-		if err := b.store.Save(list, func(id string) []byte { return images[id] }); err != nil {
-			log.Printf("zeta: 存草稿：%v", err)
-		}
+		b.write(gen, list, images)
 	})
 	return func() { <-done }
+}
+
+// queue 给一次存盘排号，把界面随它交来的图片 extra 记进 pending。
+func (b *draftBook) queue(extra map[string][]byte) (gen int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.gen++
+	for id, data := range extra {
+		if b.pending == nil {
+			b.pending = map[string]pendingImage{}
+		}
+		b.pending[id] = pendingImage{data: data, gen: b.gen}
+	}
+	return b.gen
+}
+
+// write 写下排号为 gen 的那次存盘：list 是当时的全部草稿，images 是当时中枢手里的图片内容（按图片 ID），
+// 这里没有的图向 pending 要。比已经写下的还旧的不写。
+func (b *draftBook) write(gen int, list []drafts.Draft, images map[string][]byte) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if gen < b.written {
+		return
+	}
+	b.written = gen
+	err := b.store.Save(list, func(id string) []byte {
+		if data := images[id]; data != nil {
+			return data
+		}
+		return b.pending[id].data
+	})
+	if err != nil {
+		log.Printf("zeta: 存草稿：%v", err)
+		return
+	}
+	maps.DeleteFunc(b.pending, func(_ string, p pendingImage) bool { return p.gen <= gen })
 }
 
 // ---- 斜杠命令（复用 hub/composer 光标换算与补全规则）----

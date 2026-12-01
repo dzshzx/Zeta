@@ -121,6 +121,37 @@ func TestMissingAndBrokenFiles(t *testing.T) {
 	if data, _ := os.ReadFile(path); !strings.Contains(string(data), `"backend":{"t":"s","v":"r-1"}`) {
 		t.Errorf("rewritten %s", data)
 	}
+	// 坏的那份挪在旁边留着
+	kept, _ := filepath.Glob(path + ".bad-*")
+	if len(kept) != 1 {
+		t.Fatalf("坏文件该留一份在旁边：%v", kept)
+	}
+	if data, _ := os.ReadFile(kept[0]); string(data) != "{not json" {
+		t.Errorf("留下的坏文件内容变了：%q", data)
+	}
+}
+
+// 设置文件在却读不出来时，这次运行不写它：拿空的一份盖上去，设备清单就没了。
+func TestUnreadableFileIsNotOverwritten(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "zeta.json")
+	// 读一个目录会报错，而且不是「文件不在」
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Load(dir)
+	if err == nil || s.Backend() != Local {
+		t.Fatalf("读不出来的设置文件：%v", err)
+	}
+	if err := s.SetBackend("r-1"); err == nil {
+		t.Fatal("设置文件没读出来，写它却没报错")
+	}
+	if info, err := os.Stat(path); err != nil || !info.IsDir() {
+		t.Fatalf("原来的那份被动了：%v", err)
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf("不该写临时文件：%v", err)
+	}
 }
 
 func TestPinKey(t *testing.T) {
