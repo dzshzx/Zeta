@@ -79,7 +79,7 @@ type chatPane struct {
 		failed error
 		stale  bool
 	}
-	launch    launchState
+	launch launchState
 	// mcp 是对话菜单里打开的 MCP 服务器面板（mcp.go）。
 	mcp mcpPanel
 }

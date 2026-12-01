@@ -199,7 +199,9 @@ func (ch *Chat) exportable(key string) string {
 }
 
 // thumbnail 是固定大小、裁切填满的小图（用户消息带的图）。
-func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) { ch.cover(c, im, size, size, 0.5) }
+func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
+	ch.cover(c, im, size, size, 0.5)
+}
 
 // Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
 // 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（会话产物）。
