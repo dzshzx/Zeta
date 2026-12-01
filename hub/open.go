@@ -416,9 +416,14 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem string, err error) {
 	h.removeOpening(op)
 	wasUnnamed := op.session.ID == ""
-	log.Printf("chat: open done conv=%s backend=%s session=%s outcome=%s err=%v", op.convID, op.backend, op.session.ID, h.openOutcome(op, err), err)
+	// done 记下这次打开落到了哪：abandoned 是途中被放弃（聊天窗格换成了别的对话、关掉了），failed 是没打开，
+	// foreground、background 是成了聊天窗格里的、后台的对话，dropped 是打开了但已经没人要它、收掉了。
+	done := func(outcome string) {
+		log.Printf("chat: open done conv=%s backend=%s session=%s outcome=%s err=%v", op.convID, op.backend, op.session.ID, outcome, err)
+	}
 
 	if op.abandoned {
+		done("abandoned")
 		h.finishAbandonedOpening(op, conv, err)
 		if wasUnnamed {
 			h.retryPendingActivity(op.backend)
@@ -427,6 +432,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 	}
 
 	if err != nil {
+		done("failed")
 		if created := op.conv.Load(); created != nil {
 			h.unbindConv(created)
 		}
@@ -449,12 +455,14 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 
 	switch {
 	case op.chat != nil && h.chat == op.chat:
+		done("foreground")
 		op.chat.Opening = false
 		op.chat.Conv = conv
 		op.chat.CwdProblem = cwdProblem
 		op.chat.key = cmp.Or(conv.Key(), op.chat.key)
 		notifyChatWaiters(&op.chatWaiters, conv, nil)
 	case op.bg:
+		done("background")
 		h.bg[op.convID] = &BackgroundSession{
 			ConvID:     op.convID,
 			Backend:    op.backend,
@@ -465,6 +473,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		notifyChatWaiters(&op.chatWaiters, nil, locales.Err(locales.MobileChatNotOpen))
 	default:
 		// 打开途中前台已经换走且没有后台调用方在等：静默收掉
+		done("dropped")
 		h.unbindConv(conv)
 		h.closeConv(conv)
 		werr := locales.Err(locales.MobileChatNotOpen)
@@ -483,23 +492,6 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 	}
 	if wasUnnamed {
 		h.retryPendingActivity(op.backend)
-	}
-}
-
-// openOutcome 是一次打开落到了哪：abandoned 是途中被放弃（聊天窗格换成了别的对话、关掉了），failed 是没打开，
-// foreground、background 是成了聊天窗格里的、后台的对话，dropped 是打开了但已经没人要它、收掉了。只给运行日志用。
-func (h *Hub) openOutcome(op *openingConv, err error) string {
-	switch {
-	case op.abandoned:
-		return "abandoned"
-	case err != nil:
-		return "failed"
-	case op.chat != nil && h.chat == op.chat:
-		return "foreground"
-	case op.bg:
-		return "background"
-	default:
-		return "dropped"
 	}
 }
 

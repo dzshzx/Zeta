@@ -12,8 +12,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 被换走的空白新对话不再去中枢打开自己。聊天页在空白对话显示出来后才叫它去打开（`new`），晚一拍执行；这期间当前对话换成了别的 （冷启动时按会话号查到了要打开的会话）时，再发 `new`
- * 会让中枢把这个空白对话当成聊天窗格里的对话，刚打开的会话被顶掉，界面一直在载入。
+ * 被换走的空白新对话不再去中枢打开自己。
+ *
+ * 聊天页在空白对话显示出来后才叫它去打开，晚一拍执行。冷启动按会话号查到要打开的会话、当前对话换成它以后，被换走的那个再发 `new`，
+ * 中枢会把它当成聊天窗格里的对话，刚打开的会话被顶掉，界面一直在载入。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
