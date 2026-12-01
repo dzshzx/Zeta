@@ -116,12 +116,7 @@ func (c *Conversation) watchSwarm(client int, watch bool) error {
 		c.swarmWatch.watchers = map[int]*swarmWatcher{}
 	}
 	c.swarmWatch.watchers[client] = &swarmWatcher{}
-	c.swarmWatch.readGen++
-	snap := c.readSwarmSnapshot()
-	if c.applySwarmSnapshot(snap) {
-		c.changed()
-	}
-	c.syncSwarmPoll()
+	c.refreshSwarm()
 	return nil
 }
 

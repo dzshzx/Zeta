@@ -165,19 +165,27 @@ func (v *swarmView) filteredMessages(board chat.SwarmBoard) []coreapi.SwarmMessa
 	return msgs
 }
 
-func (v *swarmView) tokensFor(seq int, text string, seqRefs []int) []swarmToken {
-	if v.cachedTokenRev <= 0 || seq <= 0 {
+const swarmTokenCacheLimit = 512
+
+func (v *swarmView) tokensFor(board chat.SwarmBoard, seq int, text string, seqRefs []int) []swarmToken {
+	if board.Rev <= 0 || seq <= 0 {
 		return tokenizeSwarmText(text, seqRefs)
 	}
-	key := swarmTokenCacheKey{seq: seq, text: text}
-	if cached, ok := v.tokenCache[key]; ok {
-		return cached
+	if v.tokenBoardID != board.ID || v.tokenBoardEpoch != board.BoardEpoch {
+		clear(v.tokenCache)
+		v.tokenBoardID = board.ID
+		v.tokenBoardEpoch = board.BoardEpoch
+	}
+	if cached, ok := v.tokenCache[seq]; ok && cached.text == text && slices.Equal(cached.seqRefs, seqRefs) {
+		return cached.tokens
 	}
 	tokens := tokenizeSwarmText(text, seqRefs)
 	if v.tokenCache == nil {
-		v.tokenCache = map[swarmTokenCacheKey][]swarmToken{}
+		v.tokenCache = map[int]swarmTokenCacheEntry{}
+	} else if len(v.tokenCache) >= swarmTokenCacheLimit {
+		clear(v.tokenCache)
 	}
-	v.tokenCache[key] = tokens
+	v.tokenCache[seq] = swarmTokenCacheEntry{text: text, seqRefs: seqRefs, tokens: tokens}
 	return tokens
 }
 
@@ -260,13 +268,9 @@ func filterSwarmBoardMessages(board chat.SwarmBoard, member, channel string) []c
 }
 
 func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard) {
-	if board.Rev != v.cachedTokenRev {
-		clear(v.tokenCache)
-		v.cachedTokenRev = board.Rev
-	}
 	msgs := v.filteredMessages(board)
 	if v.pendingScrollSeq > 0 {
-		if idx := slices.IndexFunc(msgs, func(m coreapi.SwarmMessage) bool { return m.Seq == v.pendingScrollSeq }); idx >= 0 {
+		if idx := chat.FindSwarmSeq(msgs, v.pendingScrollSeq); idx >= 0 {
 			v.msgList.ScrollTo(idx, ui.Center)
 			v.pendingScrollSeq = 0
 		}
@@ -285,7 +289,7 @@ func (a *Page) swarmMessagesStream(c *ui.Context, p *chatPane, v *swarmView, boa
 				if row == 0 && board.Omitted > 0 {
 					a.swarmLoadEarlierButton(c, p, v, board.Omitted)
 				}
-				a.swarmMessageSegment(c, p, v, msgs[row], row == 0, row == len(msgs)-1)
+				a.swarmMessageSegment(c, p, v, board, msgs[row], row == 0, row == len(msgs)-1)
 			})
 		})
 		list.Children(func() {
@@ -372,7 +376,7 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 	})
 }
 
-func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m coreapi.SwarmMessage, first, last bool) {
+func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, m coreapi.SwarmMessage, first, last bool) {
 	k := widget.Of(c)
 	fill := k.Card
 	if m.Seq > 0 && m.Seq == v.highlightSeq && a.now().Before(v.highlightUntil) {
@@ -404,7 +408,7 @@ func (a *Page) swarmMessageSegment(c *ui.Context, p *chatPane, v *swarmView, m c
 		}
 		ui.Column(c).FillWidth().Padding(12, 16).Gap(6).Children(func() {
 			swarmMessageHeader(c, m)
-			a.swarmMessageBody(c, p, v, m)
+			a.swarmMessageBody(c, p, v, board, m)
 		})
 	})
 }
@@ -456,13 +460,13 @@ func swarmMessageRecipients(m coreapi.SwarmMessage) string {
 	return strings.Join(parts, " ")
 }
 
-func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, m coreapi.SwarmMessage) {
+func (a *Page) swarmMessageBody(c *ui.Context, p *chatPane, v *swarmView, board chat.SwarmBoard, m coreapi.SwarmMessage) {
 	k := widget.Of(c)
 	text := m.Text
 	if text == "" && m.Control != nil {
 		text = strings.TrimSpace(m.Control.Op + " #" + m.Control.Channel)
 	}
-	tokens := v.tokensFor(m.Seq, text, m.SeqRefs)
+	tokens := v.tokensFor(board, m.Seq, text, m.SeqRefs)
 	if len(tokens) == 1 && tokens[0].kind == swarmTokPlain {
 		ui.Text(c, text).FontSize(widget.SizeBodyS).LineHeight(1.5).TextColor(k.Text).FillWidth().Selectable()
 		return
@@ -524,7 +528,7 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 			}
 			// 若当前筛选条件把目标帖子藏起来了，先清掉筛选再定位，确保用户看得到目标帖子。
 			shown := filterSwarmBoardMessages(res.Board, v.filterMember, v.filterChannel)
-			if !slices.ContainsFunc(shown, func(m coreapi.SwarmMessage) bool { return m.Seq == seq }) {
+			if chat.FindSwarmSeq(shown, seq) < 0 {
 				v.filterMember = ""
 				v.filterChannel = ""
 			}

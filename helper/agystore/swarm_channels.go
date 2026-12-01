@@ -373,15 +373,16 @@ func visibleUnreadCount(name, role string, current *[]string, msgs []SwarmMessag
 			break
 		}
 	}
+	eff := effectiveChannels(role, set, name)
 	n := 0
 	for _, m := range msgs {
 		if controlTouches(m.Control, name) {
 			set = storedChannelSet(m.Control.Next, name)
+			eff = effectiveChannels(role, set, name)
 		}
 		if m.Control != nil || m.Seq <= lastRead {
 			continue
 		}
-		eff := effectiveChannels(role, set, name)
 		if seesSwarmMessage(name, eff, m) {
 			n++
 		}
