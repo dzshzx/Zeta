@@ -8,8 +8,8 @@ set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
 
 fail() { echo "$1（看 $2）"; exit 1; }
-# until_ok <说明> <命令…>：命令成功就返回；10 秒还不成功就截图、失败退出
-until_ok() {
+# expect_soon <说明> <命令…>：命令成功就返回；10 秒还不成功就截图、失败退出
+expect_soon() {
   local what=$1 end=$((SECONDS + 10))
   shift
   until "$@"; do
@@ -30,16 +30,16 @@ plus_above() { local y; plus_shown && read -r _ y _ <<<"$PLUS" && ((y < $1)); }
 ROWS=''
 menu_shown() { ROWS=$(vd nodes --main '^(图片|文件|文件夹|输入路径|常用指令)$'); [[ -n $ROWS ]]; }
 
-until_ok "主屏上出现输入栏" plus_shown
+expect_soon "主屏上出现输入栏" plus_shown
 read -r px low _ <<<"$PLUS"
 # 输入框本身不在控件清单里（没有文字）：点 + 号右上方的输入区
 android "input tap $((px + 250)) $((low - 100))"
-until_ok "输入法弹出来" ime_shown
-until_ok "输入栏随键盘上移" plus_above "$low"
+expect_soon "输入法弹出来" ime_shown
+expect_soon "输入栏随键盘上移" plus_above "$low"
 vd shot --main 01-keyboard.png >/dev/null
 read -r _ py _ <<<"$PLUS"
 vd tap-text --main '^添加附件$' >/dev/null
-until_ok "附件菜单弹出来" menu_shown
+expect_soon "附件菜单弹出来" menu_shown
 vd shot --main 02-menu.png >/dev/null
 ime_shown || fail "点 + 号后键盘收起了，这一轮验不到" 02-menu.png
 android "input keyevent KEYCODE_BACK"
