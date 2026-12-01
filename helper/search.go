@@ -128,12 +128,12 @@ type sessionFileMeta struct {
 	statOK    bool
 }
 
-func (c *summaryCache) get(f sessionFileMeta, dbStamps map[string]string) (summary, bool) {
+func (c *summaryCache) get(f sessionFileMeta, dbRows map[string]map[string]string) (summary, bool) {
 	if !f.statOK {
 		return summary{}, false
 	}
 	size, mtime := f.size, f.mtimeNano
-	stamp := agyMetaStamp(f.path, dbStamps)
+	stamp := agyMetaStamp(f.path, dbRows)
 	if c != nil {
 		c.mu.RLock()
 		e, ok := c.entries[f.path]
@@ -264,7 +264,7 @@ func matchSummary(sum summary, needle string) (role, snip string, ok bool) {
 }
 
 func searchOlderSessions(ctx context.Context, e *env, older, allFiles []sessionFileMeta, needle string, scanned *int, matched *int, found func(searchMatch)) bool {
-	dbStamps := map[string]string{}
+	dbRows := map[string]map[string]string{}
 	var marks sessionMarks
 	hasMarks := false
 	complete := true
@@ -274,7 +274,7 @@ func searchOlderSessions(ctx context.Context, e *env, older, allFiles []sessionF
 			break
 		}
 		*scanned++
-		sum, ok := e.summaries.get(f, dbStamps)
+		sum, ok := e.summaries.get(f, dbRows)
 		if !ok {
 			continue
 		}

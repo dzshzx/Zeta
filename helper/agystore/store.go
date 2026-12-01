@@ -118,6 +118,8 @@ type dbCacheEntry struct {
 	dbSize, dbMtime   int64
 	walSize, walMtime int64
 	rows              map[string]dbSummaryRow
+	// stamps 是 rows 各行的变化标记（SummaryRowStamps），和 rows 一起在查库时算好
+	stamps map[string]string
 }
 
 var dbCache struct {
@@ -140,10 +142,15 @@ func sqlite3Path() string {
 }
 
 func readDBRows(agyDir string) map[string]dbSummaryRow {
+	return readDB(agyDir).rows
+}
+
+// readDB 是共用摘要库现在的内容，按库与 -wal 的大小、修改时刻缓存；库不在时为零值。
+func readDB(agyDir string) dbCacheEntry {
 	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
 	dbSize, dbMtime, ok := statSig(dbPath)
 	if !ok {
-		return nil
+		return dbCacheEntry{}
 	}
 	walSize, walMtime, _ := statSig(dbPath + "-wal")
 	dbCache.mu.Lock()
@@ -152,15 +159,28 @@ func readDBRows(agyDir string) map[string]dbSummaryRow {
 	}
 	if c, hit := dbCache.entries[dbPath]; hit && c.dbSize == dbSize && c.dbMtime == dbMtime && c.walSize == walSize && c.walMtime == walMtime {
 		dbCache.mu.Unlock()
-		return c.rows
+		return c
 	}
 	dbCache.mu.Unlock()
 
 	rows := querySQLiteSummaries(dbPath)
+	stamps := make(map[string]string, len(rows))
+	for id, r := range rows {
+		b, _ := json.Marshal(r)
+		stamps[id] = string(b)
+	}
+	e := dbCacheEntry{dbSize: dbSize, dbMtime: dbMtime, walSize: walSize, walMtime: walMtime, rows: rows, stamps: stamps}
 	dbCache.mu.Lock()
-	dbCache.entries[dbPath] = dbCacheEntry{dbSize: dbSize, dbMtime: dbMtime, walSize: walSize, walMtime: walMtime, rows: rows}
+	dbCache.entries[dbPath] = e
 	dbCache.mu.Unlock()
-	return rows
+	return e
+}
+
+// SummaryRowStamps 是共用摘要库里每个会话那一行的变化标记（会话号 → 标记，整行内容）。各会话的概要缓存用它判断
+// 自己那一行变没变：别的会话在跑、摘要库跟着变时，没变的会话的标记不变。标记在查库时算好、和库的内容一起按库的 stat 缓存（readDB），
+// 库没变时不再查也不再算。返回的表各处共用，只读。
+func SummaryRowStamps(agyDir string) map[string]string {
+	return readDB(agyDir).stamps
 }
 
 func invalidateDBCache(agyDir string) {
