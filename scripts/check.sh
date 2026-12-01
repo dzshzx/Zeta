@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Zeta 的检查，也是 wt land 合入前跑的检查。工作站和手机 Debian 里都能跑：bash scripts/check.sh
 # 核对仓里没有 Python；Kotlin 按 ktfmt 排版、函数认知复杂度不超过上限、文件不超过行数上限
-# （scripts/format.sh）；检查七个 Go 模块，cli/ 的 claude-switch 与 agent-usage 两个命令行工具、helper/ 的 zeta-helper、tools/release 的发版工具、
+# （scripts/format.sh）；界面端和 hub/ 里按工具名判断的行数不超过基线（scripts/harness-count.sh）；检查七个 Go 模块，cli/ 的 claude-switch 与 agent-usage 两个命令行工具、helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块只许各自清单里的）；
 # 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
@@ -72,6 +72,9 @@ fi
 # Kotlin 的工具（ktfmt、detekt）要的 JDK 由 scripts/format.conf 找
 scripts/format.sh --check
 scripts/format.sh --lint
+
+# 三个界面端和 hub/ 里按工具名判断的行数只许降不许升，统计写法和基线见 scripts/harness-count.sh。
+scripts/harness-count.sh --check
 
 # Go 模块：版本只由各自 go.mod 的 go 行定；之后用这份工具链的绝对路径。
 # go test 用测试缓存，没变的包取上次的结果：缓存认测试进程读过的模块内文件和环境变量，测试经子进程或在模块目录外
