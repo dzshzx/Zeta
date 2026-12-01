@@ -93,6 +93,12 @@ func quotaBackendFor(e *env, harness string) quotaBackend {
 		harness:      sessionproto.HarnessClaude,
 		store:        accounts.QuotaStore{Home: e.home},
 		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
+		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+			if (accounts.QuotaStore{Home: e.home}).LoginStamp() == "" {
+				return nil, nil // 没登录：没有可问的
+			}
+			return accounts.QueryUsage(ctx, e.home, e.name)
+		},
 	}
 }
 
@@ -218,7 +224,8 @@ func accountsError(err error) error {
 	return err
 }
 
-// handleQuota 处理 quota.get、quota.usage、quota.event。在用中转（非账号目标）时没有订阅额度：不读、不存，snapshot 为 null，
+// handleQuota 处理 quota.get、quota.usage、quota.event。quota.usage 没带应答时核心自己问一次（fetchUsage：单起一个 Claude Code，
+// 或查 agy）。在用中转（非账号目标）时没有订阅额度：不读、不存，snapshot 为 null，
 // relay 是那个中转的名字（客户端据它说「正在用中转」，不显示额度）；在用账号时 relay 为空。
 func handleQuota(ctx context.Context, b quotaBackend, method string, p accountsParams) (any, error) {
 	now := time.Now()
@@ -237,6 +244,10 @@ func handleQuota(ctx context.Context, b quotaBackend, method string, p accountsP
 			raw, err = b.fetchUsage(ctx)
 			if err != nil {
 				return nil, err
+			}
+			if len(bytes.TrimSpace(raw)) == 0 { // 没有可问的：答存着的
+				snap, err := b.store.Get()
+				return map[string]any{"harness": b.harness, "snapshot": snap, "fresh": false}, err
 			}
 		}
 		snap, fresh, err := b.store.Usage(raw, now)

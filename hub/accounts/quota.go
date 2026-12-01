@@ -104,7 +104,7 @@ type fetched struct {
 }
 
 // fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转就到此为止；ask 为真时再向
-// Claude Code 要、交给核心读（quota.usage），否则就是读到的这份。
+// Claude Code 要、交给核心读（quota.usage；没有进程可借时交的是空的，核心自己单起一个问），否则就是读到的这份。
 func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 	var got *coreapi.QuotaState
 	get := func() fetched {
@@ -124,8 +124,6 @@ func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 	}
 	raw, err := q.source.Usage(ctx)
 	switch code, _ := hostlink.ReplyCode(err); {
-	case errors.Is(err, ErrNoProcess):
-		return get()
 	case code == coreapi.CodeNoSubscription: // 读过以后换成了中转：重读一次，拿到中转名
 		got = nil
 		return get()

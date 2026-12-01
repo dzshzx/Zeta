@@ -84,7 +84,9 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		return json.RawMessage(`{"snapshot":` + or(f.quota, "null") + `}`), nil
 	case "quota.usage":
 		raw, _ := json.Marshal(p["response"])
-		if !strings.Contains(string(raw), "rate_limits_available") {
+		if string(raw) == "null" { // 没带应答：核心自己单起一个 Claude Code 问
+			f.calls = append(f.calls, "quota.usage(自己问)")
+		} else if !strings.Contains(string(raw), "rate_limits_available") {
 			return nil, errors.New("不是额度的应答")
 		}
 		f.quota = snapshotJSON(86)
@@ -180,6 +182,7 @@ func (f *fakeConvs) CloseIdle() bool {
 type source struct {
 	asked atomic.Int32
 	err   error
+	none  bool       // 没有进程可借：返回空的，由核心自己问
 	serve *fakeServe // 在用中转时同核心一样拒绝（errNoSubscription），不问 Claude Code
 }
 
@@ -194,6 +197,9 @@ func (s *source) Usage(context.Context) (json.RawMessage, error) {
 		}
 	}
 	s.asked.Add(1)
+	if s.none {
+		return nil, nil
+	}
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -417,5 +423,22 @@ func TestQuotaWithoutSource(t *testing.T) {
 	}
 	if serve.called("quota.usage") {
 		t.Fatal("没有 UsageSource 时不该要")
+	}
+}
+
+// 那台上没有开着的对话进程可借：把空的应答交给核心，由核心自己问，问到的照常显示（账号页的「刷新」没有对话时也管用）。
+func TestQuotaAsksCoreWhenNoProcessToBorrow(t *testing.T) {
+	clock := time.Now()
+	f := newFixture()
+	f.quota.now = func() time.Time { return clock }
+	f.src.none = true
+	f.quota.Refresh(true)
+	f.loop.until(t, "取到", func() bool { return !f.quota.Refreshing() })
+	s, ok := f.quota.Snapshot()
+	if h, _ := s.Headline(); !ok || h.Percent() != 86 || !f.serve.called("quota.usage(自己问)") {
+		t.Fatalf("%+v %v %q", s, ok, f.serve.calls)
+	}
+	if f.quota.Footnote(clock) != "刚刚更新" {
+		t.Fatalf("%q", f.quota.Footnote(clock))
 	}
 }

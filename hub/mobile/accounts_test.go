@@ -28,7 +28,7 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 		return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1"}`), nil
 	case "accounts.relay_models":
 		return json.RawMessage(`{"models":[{"id":"m1"},{"id":"m2","displayName":"M2"}]}`), nil
-	case "quota.get":
+	case "quota.get", "quota.usage": // 没有进程可借时中枢请核心自己问（quota.usage），答的同存着的
 		if f.current == "r1" {
 			return quotaAnswer("r1"), nil
 		}

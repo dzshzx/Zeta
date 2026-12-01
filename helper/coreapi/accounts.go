@@ -22,6 +22,9 @@ const CodeClaudeSwitchMissing = "claude_switch_missing"
 // CodeNoSubscription 是 conv.quota（Conversation.Quota）出错时的 code：这台主机在用中转，没有订阅额度可问。
 const CodeNoSubscription = sessionproto.CodeNoSubscription
 
+// CodeNoProcess 是 conv.quota 出错时的 code：这个对话没有进程可借，或借的进程没等到应答就结束了。
+const CodeNoProcess = "errNoProcess"
+
 // accountsParams 是一个 accounts.* 请求的参数：p 加上 program。
 func accountsParams(program string, p params) params {
 	if p == nil {

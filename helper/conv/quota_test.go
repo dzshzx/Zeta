@@ -272,3 +272,33 @@ func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
 		t.Fatalf("答过以后结束也报了没问成：%d 次", n)
 	}
 }
+
+// 借进程问额度（conv.quota），应答还没到这个进程就结束了：马上答 errNoProcess（客户端改请核心自己问），不让客户端等到超时。
+func TestQuotaAnswersNoProcessWhenProcessEndsFirst(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	done := make(chan error, 1)
+	go func() {
+		_, err := h.m.Request(1, "conv.quota", []byte(`{"conv":"a"}`))
+		done <- err
+	}()
+	deadline := time.Now().Add(5 * time.Second)
+	for len(l.lines("control_request/get_usage")) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("没发 get_usage")
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	h.call(1, "conv.end", map[string]any{"conv": "a"})
+	select {
+	case err := <-done:
+		if err != errNoProcess {
+			t.Fatalf("进程先结束时：%v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("进程结束了，conv.quota 还在等")
+	}
+}
