@@ -60,17 +60,11 @@ func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 	ui.Column(c).FillWidth().Padding(10, 16, 6, 16).Gap(8).Children(func() {
 		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
 			ui.Row(c).Grow(1).MinWidth(0).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-				swarmFilterChip(c, locales.SwarmFilterAll(), v.filterMember == "", func() {
-					v.filterMember = ""
-					v.locateError = ""
-				})
+				swarmFilterChip(c, locales.SwarmFilterAll(), v.filterMember == "", func() { v.setFilter("", v.filterChannel) })
 				for _, name := range members {
 					selected := strings.EqualFold(v.filterMember, name)
 					memberName := name
-					swarmFilterChip(c, memberName, selected, func() {
-						v.filterMember = memberName
-						v.locateError = ""
-					})
+					swarmFilterChip(c, memberName, selected, func() { v.setFilter(memberName, v.filterChannel) })
 				}
 			})
 			prevFollow := v.followLatest
@@ -90,20 +84,11 @@ func swarmFilterBar(c *ui.Context, v *swarmView, board chat.SwarmBoard) {
 
 func swarmChannelFilterRow(c *ui.Context, v *swarmView, channels []string) {
 	ui.Row(c).FillWidth().Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-		swarmFilterChip(c, locales.SwarmChannelAll(), v.filterChannel == "", func() {
-			v.filterChannel = ""
-			v.locateError = ""
-		})
-		swarmFilterChip(c, "#main", strings.EqualFold(v.filterChannel, "main"), func() {
-			v.filterChannel = "main"
-			v.locateError = ""
-		})
+		swarmFilterChip(c, locales.SwarmChannelAll(), v.filterChannel == "", func() { v.setFilter(v.filterMember, "") })
+		swarmFilterChip(c, "#main", strings.EqualFold(v.filterChannel, "main"), func() { v.setFilter(v.filterMember, "main") })
 		for _, ch := range channels {
 			chName := ch
-			swarmFilterChip(c, "#"+chName, strings.EqualFold(v.filterChannel, chName), func() {
-				v.filterChannel = chName
-				v.locateError = ""
-			})
+			swarmFilterChip(c, "#"+chName, strings.EqualFold(v.filterChannel, chName), func() { v.setFilter(v.filterMember, chName) })
 		}
 	})
 }
@@ -124,10 +109,19 @@ func swarmFilterChip(c *ui.Context, label string, selected bool, onClick func())
 	b.OnClick(onClick)
 }
 
+// setFilter 换成员/频道筛选，同时清掉定位提示和待滚动的目标：目标可能已不在新列表里，留着的话之后哪次推送把它带回来，列表会突然跳过去。
+func (v *swarmView) setFilter(member, channel string) {
+	v.filterMember, v.filterChannel = member, channel
+	v.locateError = ""
+	v.pendingScrollSeq = 0
+}
+
 func (v *swarmView) setFollowLatest(on bool) {
 	v.followLatest = on
 	v.msgList.FollowEnd = on
 	if on {
+		// 跟随最新优先于尚未完成的 #序号 定位。
+		v.pendingScrollSeq = 0
 		v.scrollPending = true
 		v.msgList.ScrollToEnd()
 	} else {
@@ -519,7 +513,7 @@ func (a *Page) locateSwarmSeq(p *chatPane, v *swarmView, seq int) {
 		res, err := conv.LocateSwarmSeq(ctx, seq)
 		return func() {
 			if err != nil {
-				v.earlierError = err.Error()
+				v.locateError = locales.SwarmLocateFailed(seq, err.Error())
 				return
 			}
 			if !res.Found {

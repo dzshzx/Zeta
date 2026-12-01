@@ -19,8 +19,8 @@ import (
 // draftSaveDelay 是输入栏停下多久才存盘（复用 hub/composer.DraftSaveDelay）。
 const draftSaveDelay = comp.DraftSaveDelay
 
-// draftBook 保管各对话的草稿。内存状态由 Page.draftsMu 保护（供主线程与删会话的 gone 回调安全并发访问），
-// 后台写盘队列由 mu 保护（加锁顺序固定为 draftsMu → mu，实际写盘与等待都在释放 draftsMu 后进行）。
+// draftBook 保管各对话的草稿。内存状态只在主线程访问（删会话的 gone 回调也由中枢交回主线程调）；
+// 后台写盘队列由 mu 保护，写盘与等待写完在后台进行。
 type draftBook struct {
 	store   *settings.Drafts
 	records map[string]drafts.Draft // 存盘的那份，按 key
@@ -103,8 +103,8 @@ type draftWrite struct {
 	images map[string][]byte
 }
 
-// draftBookLocked 在已持有 a.draftsMu 时取窗口草稿簿，头一次用时从设置目录读出来。
-func (a *Page) draftBookLocked() *draftBook {
+// draftBook 取窗口的草稿，头一次用时从设置目录读出来。
+func (a *Page) draftBook() *draftBook {
 	if a.drafts == nil {
 		store, err := settings.OpenDrafts(a.hub.Settings().DraftsDir())
 		if err != nil {
@@ -124,13 +124,6 @@ func (a *Page) draftBookLocked() *draftBook {
 		a.drafts = b
 	}
 	return a.drafts
-}
-
-// draftBook 取窗口的草稿，头一次用时从设置目录读出来。
-func (a *Page) draftBook() *draftBook {
-	a.draftsMu.Lock()
-	defer a.draftsMu.Unlock()
-	return a.draftBookLocked()
 }
 
 // draftKey 是窗格 p 的草稿记在哪（复用 hub/composer.DraftKey）。
@@ -156,15 +149,13 @@ func (a *Page) leaveDraft(p *chatPane) {
 	snap := p.snapshot()
 	now := a.now()
 
-	a.draftsMu.Lock()
-	b := a.draftBookLocked()
+	b := a.draftBook()
 	if key != "" && key == b.dropped {
 		b.dropped = ""
 		b.tracked.reset()
-		a.draftsMu.Unlock()
 		return
 	}
-	b.trackLocked(key, snap.text, snap.att.images, snap.att.files, now)
+	b.track(key, snap.text, snap.att.images, snap.att.files, now)
 	if b.key != "" {
 		b.live[b.key], b.liveOn[b.key] = snap, p.src.Backend
 		b.key = ""
@@ -172,9 +163,8 @@ func (a *Page) leaveDraft(p *chatPane) {
 	}
 	var start bool
 	if b.changed || !b.due.IsZero() {
-		start = b.scheduleSaveLocked()
+		start = b.scheduleSave()
 	}
-	a.draftsMu.Unlock()
 	if start {
 		a.run(b.writeQueued)
 	}
@@ -183,16 +173,13 @@ func (a *Page) leaveDraft(p *chatPane) {
 // enterDraft 把对话 p 的草稿放回它的输入栏（窗格刚建好、还是空的时候调）。
 func (a *Page) enterDraft(p *chatPane) {
 	key := draftKey(p)
-	a.draftsMu.Lock()
-	b := a.draftBookLocked()
+	b := a.draftBook()
 	b.dropped = ""
 	b.key = key
 	b.tracked.reset()
 	liveSnap, hasLive := b.live[key]
 	liveBackend := b.liveOn[key]
 	rec, hasRec := b.records[key]
-	store := b.store
-	a.draftsMu.Unlock()
 
 	if hasLive {
 		if liveBackend != p.src.Backend {
@@ -200,19 +187,15 @@ func (a *Page) enterDraft(p *chatPane) {
 		}
 		p.restore(liveSnap)
 	} else if hasRec {
-		a.restoreDraft(p, store, rec)
+		a.restoreDraft(p, b.store, rec)
 	}
 	text, images, files := p.draftView()
 	sig := ""
 	if key != "" {
 		sig = draftSignature(text, images, files)
 	}
-	a.draftsMu.Lock()
-	if a.drafts == b && b.key == key {
-		b.sig = sig
-		b.tracked.set(key, text, images, files)
-	}
-	a.draftsMu.Unlock()
+	b.sig = sig
+	b.tracked.set(key, text, images, files)
 }
 
 // restoreDraft 从存盘的那份恢复：字和附件说明马上放回去，图片在后台读回来，传上去的文件在后台核对还在不在。
@@ -262,12 +245,10 @@ func (a *Page) trackDraft(p *chatPane) {
 	key := draftKey(p)
 	text, images, files := p.draftView()
 	now := a.now()
-	a.draftsMu.Lock()
-	a.draftBookLocked().trackLocked(key, text, images, files, now)
-	a.draftsMu.Unlock()
+	a.draftBook().track(key, text, images, files, now)
 }
 
-func (b *draftBook) trackLocked(key, text string, images []*draftImage, files []*draftFile, now time.Time) {
+func (b *draftBook) track(key, text string, images []*draftImage, files []*draftFile, now time.Time) {
 	if key != "" && key == b.dropped {
 		return
 	}
@@ -299,11 +280,11 @@ func (b *draftBook) trackLocked(key, text string, images []*draftImage, files []
 			b.images[d.contentHash()] = d.image.Data
 		}
 	}
-	b.pruneImagesLocked()
+	b.pruneImages()
 	b.changed = true
 }
 
-func (b *draftBook) pruneImagesLocked() {
+func (b *draftBook) pruneImages() {
 	if len(b.images) == 0 {
 		return
 	}
@@ -320,7 +301,7 @@ func (b *draftBook) pruneImagesLocked() {
 	}
 }
 
-func (b *draftBook) forgetKeysLocked(ids []string) bool {
+func (b *draftBook) forgetKeys(ids []string) bool {
 	changed := false
 	for _, id := range ids {
 		if id == "" {
@@ -342,22 +323,18 @@ func (b *draftBook) forgetKeysLocked(ids []string) bool {
 	return changed
 }
 
-// ForgetDrafts 清掉已删除会话 ids 在内存与盘上的草稿（删会话成功后的 gone 回调，线程安全）。
+// ForgetDrafts 清掉已删除会话 ids 在内存与盘上的草稿（删会话成功后的 gone 回调，hub.Delete 在主线程上调它）。
 // 若盘上草稿有变化，排一次后台写盘并返回等待写完的函数；否则返回 nil。
 func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 	if len(ids) == 0 {
 		return nil
 	}
-	a.draftsMu.Lock()
-	b := a.draftBookLocked()
-	if !b.forgetKeysLocked(ids) {
-		a.draftsMu.Unlock()
+	b := a.draftBook()
+	if !b.forgetKeys(ids) {
 		return nil
 	}
-	b.pruneImagesLocked()
-	start := b.scheduleSaveLocked()
-	a.draftsMu.Unlock()
-	if start {
+	b.pruneImages()
+	if b.scheduleSave() {
 		a.run(b.writeQueued)
 	}
 	return b.waitWritten
@@ -366,59 +343,43 @@ func (a *Page) ForgetDrafts(ids []string) (wait func()) {
 // SaveDraftsWhenDue 在每一帧末尾看草稿该不该存盘：样子变了以后停下 draftSaveDelay 才存，还没到时到点再画一帧。
 func (a *Page) SaveDraftsWhenDue(c *ui.Context) {
 	now := c.Now()
-	a.draftsMu.Lock()
 	b := a.drafts
 	if b == nil {
-		a.draftsMu.Unlock()
 		return
 	}
 	if b.changed {
 		b.changed, b.due = false, now.Add(draftSaveDelay)
 	}
 	if b.due.IsZero() {
-		a.draftsMu.Unlock()
 		return
 	}
 	if wait := b.due.Sub(now); wait > 0 {
-		a.draftsMu.Unlock()
 		c.After(wait)
 		return
 	}
-	start := b.scheduleSaveLocked()
-	a.draftsMu.Unlock()
-	if start {
+	if b.scheduleSave() {
 		a.run(b.writeQueued)
 	}
 }
 
 // SaveDrafts 马上把正显示的对话的草稿存盘，等写完才返回（关窗口时）。
 func (a *Page) SaveDrafts() {
-	a.draftsMu.Lock()
-	has := a.drafts != nil
-	a.draftsMu.Unlock()
-	if !has {
+	b := a.drafts
+	if b == nil {
 		return
 	}
 	if a.pane != nil {
 		a.trackDraft(a.pane)
 	}
-	a.draftsMu.Lock()
-	b := a.drafts
-	if b == nil {
-		a.draftsMu.Unlock()
-		return
-	}
-	start := b.scheduleSaveLocked()
-	a.draftsMu.Unlock()
-	if start {
+	if b.scheduleSave() {
 		b.writeQueued()
 	} else {
 		b.waitWritten()
 	}
 }
 
-// scheduleSaveLocked 在已持有 Page.draftsMu 时生成写盘快照并排进写盘队列；返回是否需要启动写盘循环。
-func (b *draftBook) scheduleSaveLocked() bool {
+// scheduleSave 生成写盘快照并排进写盘队列；返回是否需要启动写盘循环。
+func (b *draftBook) scheduleSave() bool {
 	b.changed, b.due = false, time.Time{}
 	w := &draftWrite{
 		list:   slices.Collect(maps.Values(b.records)),
@@ -492,8 +453,6 @@ func draftRecord(key, text string, images []*draftImage, files []*draftFile, at 
 
 // RowDraft 是侧栏会话 s 没发出的草稿的一行预览（复用 hub/composer.RowDraftPreview）。
 func (a *Page) RowDraft(s hostlink.Session) (preview string, ok bool) {
-	a.draftsMu.Lock()
-	defer a.draftsMu.Unlock()
-	b := a.draftBookLocked()
+	b := a.draftBook()
 	return comp.RowDraftPreview(b.records, b.key, s.ID)
 }

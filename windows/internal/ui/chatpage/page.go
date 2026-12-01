@@ -4,7 +4,6 @@
 package chatpage
 
 import (
-	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -60,8 +59,7 @@ type Page struct {
 	shell Shell
 
 	pane       *chatPane               // 聊天窗格，跟着中枢的对话
-	draftsMu   sync.Mutex              // 保护 drafts 指针及草稿簿内存状态（主线程与删会话的 gone 回调共用）
-	drafts     *draftBook              // 各对话没发的输入（drafts.go）
+	drafts     *draftBook              // 各对话没发的输入（drafts.go），只在主线程访问
 	modelLists map[string]*modelSource // 各台设备的模型来源（models.go）
 
 	path    pathAttach // 「输入路径」的对话框

@@ -1166,5 +1166,6 @@
   "swarmMessagesFilteredEmpty": "No messages match the current filter",
   "swarmJumpToSeq": "Jump to #{seq}",
   "swarmSeqNotFound": "Post #{seq} not found",
+  "swarmLocateFailed": "Couldn't locate #{seq}: {error}",
   "swarmMessagesListLabel": "Shared message board"
 }

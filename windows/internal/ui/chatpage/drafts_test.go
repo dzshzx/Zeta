@@ -238,36 +238,24 @@ func TestForgetDraftsClearsMemoryAndDisk(t *testing.T) {
 	}
 }
 
-// ForgetDrafts 在非主线程与主线程的 RowDraft / SaveDrafts 并发调用时无数据竞争。
-func TestForgetDraftsConcurrentSafe(t *testing.T) {
+// 草稿簿的内存状态只在主线程访问（ForgetDrafts 由 hub.Delete 在主线程上调），写盘和等待写完在后台：
+// 主线程连着删、读预览、存盘，同时后台写盘循环和各次的 wait 在别的 goroutine 上跑，不应有数据竞争，盘上结果对得上。
+func TestForgetDraftsWithBackgroundWrites(t *testing.T) {
 	f := newChatFixture(t)
 	f.app.run = func(fn func()) { go fn() }
-	f.app.draftsMu.Lock()
-	b := f.app.draftBookLocked()
+	b := f.app.draftBook()
 	for i := range 20 {
 		id := fmt.Sprintf("s-%d", i)
 		b.records[id] = drafts.Draft{Key: id, Text: "草稿 " + id, At: int64(i + 1)}
 	}
-	f.app.draftsMu.Unlock()
 	f.app.SaveDrafts()
 
 	var wg sync.WaitGroup
 	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			if wait := f.app.ForgetDrafts([]string{fmt.Sprintf("s-%d", i)}); wait != nil {
-				wait()
-			}
-		}(i)
-	}
-	for i := range 10 {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			f.app.RowDraft(hostlink.Session{ID: fmt.Sprintf("s-%d", i)})
-			f.app.SaveDrafts()
-		}(i)
+		if wait := f.app.ForgetDrafts([]string{fmt.Sprintf("s-%d", i)}); wait != nil {
+			wg.Go(wait) // 同 hub.Delete：wait 在后台等
+		}
+		f.app.RowDraft(hostlink.Session{ID: fmt.Sprintf("s-%d", i)})
 	}
 	wg.Wait()
 	f.app.SaveDrafts()

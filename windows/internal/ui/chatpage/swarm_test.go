@@ -248,6 +248,64 @@ func TestSwarmMessagesFilterAndLocateSeq(t *testing.T) {
 	f.notSee(t, "Main post text")
 }
 
+// 点 #序号 定位时拉取更早帖子出错：提示写成「定位失败」，不占用「加载更早消息失败」那条；切筛选后提示消失。
+func TestSwarmLocateSeqFailureShowsLocateError(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,` + sampleSwarmStateJSON)
+	f.click(t, "查看协同工作板")
+	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
+		"head":4,"boardEpoch":1,"omitted":2,"total":4,"lastPostTime":"21:53",
+		"members":[{"name":"alpha","role":"worker","status":"working"},{"name":"beta","role":"worker","status":"waiting"}],
+		"messages":[
+			{"seq":3,"agent":"alpha","text":"@coordinator [done] alpha-ok","time":"21:53","mentions":["coordinator"]},
+			{"seq":4,"agent":"beta","text":"@coordinator [done] beta-ok (ref #1)","time":"21:53","mentions":["coordinator"],"seqRefs":[1]}
+		]}`)
+	f.click(t, "消息板 (4)")
+
+	// 应答不是对象，中枢解码出错，LocateSwarmSeq 返回错误。
+	f.answers["conv.swarm_earlier"] = `"not an object"`
+	f.click(t, "跳转到 #1")
+	f.see(t, "定位 #1 失败：")
+	f.notSee(t, "加载更早消息失败")
+	v := f.app.pane.pages.stack[0].swarm
+	if v.earlierError != "" || v.pendingScrollSeq != 0 {
+		t.Fatalf("定位失败不应写加载更早的错误或留下待滚动目标：earlierError=%q pendingScrollSeq=%d", v.earlierError, v.pendingScrollSeq)
+	}
+
+	f.click(t, "alpha")
+	f.notSee(t, "定位 #1 失败：")
+}
+
+// 待滚动的目标序号不在当前列表里时会一直挂着；用户切筛选或重新开启跟随最新后应清掉，免得之后的推送把列表拽过去。
+func TestSwarmPendingScrollClearedByFilterAndFollow(t *testing.T) {
+	f := newChatFixture(t)
+	f.newChat(t)
+	f.push(`"process":true,` + sampleSwarmStateJSON)
+	f.click(t, "查看协同工作板")
+	f.pushSwarm(sampleSwarmPushJSON)
+	f.click(t, "消息板 (4)")
+	v := f.app.pane.pages.stack[0].swarm
+
+	v.pendingScrollSeq = 99
+	f.tt.Frame()
+	if v.pendingScrollSeq != 99 {
+		t.Fatalf("目标不在列表里时应保留待滚动序号，实际 %d", v.pendingScrollSeq)
+	}
+	f.click(t, "alpha")
+	if v.pendingScrollSeq != 0 {
+		t.Fatalf("切成员筛选后应清掉待滚动序号，实际 %d", v.pendingScrollSeq)
+	}
+
+	v.setFollowLatest(false)
+	v.pendingScrollSeq = 99
+	f.tt.Frame()
+	f.clickRole(t, ui.RoleSwitch, "跟随最新")
+	if !v.followLatest || v.pendingScrollSeq != 0 {
+		t.Fatalf("重新开启跟随最新后应清掉待滚动序号：followLatest=%v pendingScrollSeq=%d", v.followLatest, v.pendingScrollSeq)
+	}
+}
+
 // 覆盖：多机远端不支持提示、读盘失败提示（保留上一份数据不清空）。
 func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f := newChatFixture(t)

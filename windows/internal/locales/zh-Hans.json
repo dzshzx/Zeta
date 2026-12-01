@@ -6446,6 +6446,20 @@
       }
     }
   },
+  "swarmLocateFailed": "定位 #{seq} 失败：{error}",
+  "@swarmLocateFailed": {
+    "description": "点击 #序号 定位时拉取更早帖子出错的提示。",
+    "placeholders": {
+      "seq": {
+        "type": "int",
+        "example": "1"
+      },
+      "error": {
+        "type": "String",
+        "example": "connection lost"
+      }
+    }
+  },
   "swarmMessagesListLabel": "共享消息板",
   "@swarmMessagesListLabel": {
     "description": "消息板滚动列表的读屏名字。"

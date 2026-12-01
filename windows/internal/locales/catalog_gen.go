@@ -16771,6 +16771,22 @@ func (msgs Messages) SwarmSeqNotFound(seq int) string {
 	return Catalog.Format(msgs.locale, "swarmSeqNotFound", map[string]any{"seq": seq})
 }
 
+// SwarmLocateFailed says "定位 #{seq} 失败：{error}"
+// in the language the app shows.
+//
+// 点击 #序号 定位时拉取更早帖子出错的提示。
+func SwarmLocateFailed(seq int, error string) string {
+	return In(i18n.Locale()).SwarmLocateFailed(seq, error)
+}
+
+// SwarmLocateFailed says "定位 #{seq} 失败：{error}"
+// in the language of msgs.
+//
+// 点击 #序号 定位时拉取更早帖子出错的提示。
+func (msgs Messages) SwarmLocateFailed(seq int, error string) string {
+	return Catalog.Format(msgs.locale, "swarmLocateFailed", map[string]any{"seq": seq, "error": error})
+}
+
 // SwarmMessagesListLabel says "共享消息板"
 // in the language the app shows.
 //
