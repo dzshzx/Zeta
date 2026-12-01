@@ -11,7 +11,8 @@ enum Harness {
     }
 }
 
-/// 工具调用的显示名、SF Symbols 图标和参数摘要（覆盖 Claude Code 与 Antigravity CLI 内置工具及 MCP 工具）。
+/// 子代理可用工具的叫法（AgentsView）：Antigravity CLI 内置工具的中文名，MCP 工具写成「服务器 · 工具」。
+/// 聊天里工具调用的样子由核心下发（Step、Prompt 的 icon、title），不用这里。
 enum ToolLabels {
     static func title(_ name: String) -> String {
         if let label = agyTitles[name] { return label }
@@ -20,82 +21,6 @@ enum ToolLabels {
             if parts.count == 2 { return "\(parts[0]) · \(parts[1])" }
         }
         return name
-    }
-
-    static func icon(_ name: String) -> String {
-        if let symbol = symbols[name] { return symbol }
-        if name.hasPrefix("mcp__") { return "puzzlepiece.extension" }
-        return "wrench.and.screwdriver"
-    }
-
-    static func command(_ input: JSONValue?) -> String? {
-        nonEmpty(input?["command"]?.string) ?? nonEmpty(input?["CommandLine"]?.string)
-    }
-
-    static func summary(name: String, input: JSONValue?) -> String {
-        guard let input else { return "" }
-        if let special = specialSummary(name: name, input: input) { return special }
-        return input.summary ?? ""
-    }
-
-    private static func specialSummary(name: String, input: JSONValue) -> String? {
-        switch name {
-        case "read_file":
-            return readFileSummary(input)
-        case "grep_search":
-            return joined([input["Query"]?.string, input["SearchPath"]?.string])
-        case "find_by_name":
-            return joined([input["Pattern"]?.string, input["SearchDirectory"]?.string])
-        case "invoke_subagent":
-            return joined([input["TypeName"]?.string, input["Role"]?.string]) ?? nonEmpty(input["Prompt"]?.string)
-        case "send_message":
-            return nonEmpty(input["Message"]?.string) ?? nonEmpty(input["message"]?.string)
-        case "manage_task", "manage_subagents":
-            return joined([input["Action"]?.string, input["TaskId"]?.string])
-        case "call_mcp_tool", "list_resources", "read_resource":
-            return joined([input["ServerName"]?.string, input["ToolName"]?.string, input["Uri"]?.string])
-        case "ask_question", "AskUserQuestion":
-            return firstQuestion(input)
-        case "update_steps":
-            return stepsSummary(input)
-        default:
-            return nil
-        }
-    }
-
-    private static func readFileSummary(_ input: JSONValue) -> String? {
-        guard let path = nonEmpty(input["Path"]?.string) else { return nil }
-        if let start = input["StartLine"]?.int, let end = input["EndLine"]?.int {
-            return "\(path)#L\(start)-\(end)"
-        }
-        if let start = input["StartLine"]?.int {
-            return "\(path)#L\(start)"
-        }
-        return path
-    }
-
-    private static func firstQuestion(_ input: JSONValue) -> String? {
-        guard let list = input["questions"]?.array, let first = list.first else { return nil }
-        return nonEmpty(first["question"]?.string)
-    }
-
-    private static func stepsSummary(_ input: JSONValue) -> String? {
-        guard let steps = input["steps"]?.array, !steps.isEmpty else { return nil }
-        if let active = steps.first(where: { $0["status"]?.string == "in_progress" }),
-            let title = nonEmpty(active["title"]?.string) {
-            return title
-        }
-        return String(localized: "\(steps.count) 个步骤")
-    }
-
-    private static func nonEmpty(_ text: String?) -> String? {
-        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
-        return trimmed
-    }
-
-    private static func joined(_ parts: [String?]) -> String? {
-        let items = parts.compactMap(nonEmpty)
-        return items.isEmpty ? nil : items.joined(separator: " · ")
     }
 
     private static var agyTitles: [String: String] {
@@ -132,58 +57,4 @@ enum ToolLabels {
             "read_resource": String(localized: "读取资源")
         ]
     }
-
-    private static let symbols: [String: String] = [
-        "run_command": "terminal",
-        "Bash": "terminal",
-        "read_file": "doc.text",
-        "view_file": "doc.text",
-        "view_file_outline": "list.bullet.indent",
-        "view_code_item": "doc.text.magnifyingglass",
-        "Read": "doc.text",
-        "edit_file": "pencil",
-        "replace_file_content": "pencil",
-        "multi_replace_file_content": "pencil",
-        "Edit": "pencil",
-        "NotebookEdit": "pencil",
-        "write_file": "square.and.pencil",
-        "write_to_file": "square.and.pencil",
-        "Write": "square.and.pencil",
-        "grep_search": "text.magnifyingglass",
-        "Grep": "text.magnifyingglass",
-        "find_by_name": "folder.badge.magnifyingglass",
-        "list_dir": "folder",
-        "Glob": "folder.badge.magnifyingglass",
-        "search_web": "globe",
-        "read_url_content": "globe",
-        "WebSearch": "globe",
-        "WebFetch": "globe",
-        "invoke_subagent": "person.2",
-        "define_subagent": "person.badge.plus",
-        "manage_subagents": "person.2.badge.gearshape",
-        "Agent": "person.2",
-        "Task": "person.2",
-        "send_message": "paperplane",
-        "SendMessage": "paperplane",
-        "ask_question": "questionmark.bubble",
-        "AskUserQuestion": "questionmark.bubble",
-        "exit_plan_mode": "checklist",
-        "swarm": "person.3",
-        "update_steps": "checklist",
-        "TodoWrite": "checklist",
-        "manage_task": "timer",
-        "command_status": "timer",
-        "Monitor": "timer",
-        "TaskOutput": "timer",
-        "TaskStop": "stop.circle",
-        "schedule": "calendar.badge.clock",
-        "CronCreate": "calendar.badge.clock",
-        "CronDelete": "calendar.badge.minus",
-        "CronList": "calendar",
-        "run_workflow": "point.3.connected.trianglepath.dotted",
-        "Skill": "sparkles",
-        "call_mcp_tool": "puzzlepiece.extension",
-        "list_resources": "puzzlepiece.extension",
-        "read_resource": "puzzlepiece.extension"
-    ]
 }

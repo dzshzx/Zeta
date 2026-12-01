@@ -133,8 +133,7 @@ private struct WorkView: View {
     private var title: String {
         if let running = steps.last(where: \.isRunning) {
             if running.isThinking { return String(localized: "正在思考") }
-            let name = ToolLabels.title(running.name)
-            return running.summary.isEmpty ? name : "\(name) · \(running.summary)"
+            return running.label
         }
         let tools = steps.filter { !$0.isThinking }.count
         return tools == 0 ? String(localized: "思考") : String(localized: "\(tools) 次工具调用")
@@ -175,13 +174,11 @@ private struct StepView: View {
     private func stepLabel(showPatch: Bool) -> some View {
         HStack(spacing: 6) {
             status
-            Image(systemName: ToolLabels.icon(step.name))
+            Image(systemName: step.symbol)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(ToolLabels.title(step.name)).font(.footnote.bold())
-            Text(step.summary)
+            Text(step.label)
                 .font(.footnote)
-                .foregroundStyle(.secondary)
                 .lineLimit(1)
             if showPatch, let patch = step.effectivePatch {
                 Text("+\(patch.added)").font(.caption.monospaced()).foregroundStyle(.green)
@@ -190,16 +187,17 @@ private struct StepView: View {
         }
     }
 
+    /// 展开后：改文件的是红绿对比，别的是核心给的详情（命令、参数），后面接结果。
     private var detail: some View {
         let resolvedPatch = step.effectivePatch
         return VStack(alignment: .leading, spacing: 8) {
-            if let cmd = ToolLabels.command(step.input) {
-                DetailBlock(text: cmd)
-            }
             if let patch = resolvedPatch, !patch.hunks.isEmpty {
                 FileChangeView(patch: patch, clipped: step.clipped == true)
-            } else if step.clipped == true {
-                Text("参数过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
+            } else {
+                ToolDetailBlock(name: step.name, input: step.input)
+                if step.clipped == true {
+                    Text("参数过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
+                }
             }
             ForEach(step.images ?? [], id: \.cacheKey) { ChatImageView(image: $0) }
             if resolvedPatch == nil || step.failed {

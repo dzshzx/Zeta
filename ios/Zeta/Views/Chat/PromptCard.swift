@@ -53,7 +53,36 @@ struct DetailBlock: View {
     }
 }
 
-/// 工具确认：命令或参数；Claude Code 给了「以后不再问」的建议时可以勾上；拒绝时可以写理由让 Claude 换个做法。
+/// 工具调用展开后的详情（命令、整份参数、Write 的整个文件）：不随推送下发，出现时经 tool.detail 按步骤或确认请求里的
+/// 名字和参数取，按界面语言出好（docs/core.md「工具调用的样子」）；没有详情时不占地方。
+struct ToolDetailBlock: View {
+    @Environment(AppModel.self) private var model
+    let name: String
+    let input: JSONValue?
+    @State private var text: String?
+
+    var body: some View {
+        let query = ToolDetailQuery(name: name, input: input)
+        VStack(alignment: .leading, spacing: 0) {
+            if let text, !text.isEmpty {
+                DetailBlock(text: text)
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
+        .task(id: query) {
+            text = try? await model.request("tool.detail", params: query, as: TextResult.self).text
+        }
+    }
+}
+
+/// tool.detail 的参数：步骤的 name、input，或确认请求的 tool_name、input，原样交回。
+private struct ToolDetailQuery: Encodable, Hashable, Sendable {
+    let name: String
+    let input: JSONValue?
+}
+
+/// 工具确认：核心给的标题和详情（命令、参数）；Claude Code 给了「以后不再问」的建议时可以勾上；拒绝时可以写理由让 Claude 换个做法。
 private struct ToolPrompt: View {
     let prompt: Prompt
     let answer: ([String: any Sendable]) -> Void
@@ -61,10 +90,8 @@ private struct ToolPrompt: View {
     @State private var feedback = ""
 
     var body: some View {
-        Text("允许 \(ToolLabels.title(prompt.toolName ?? ""))？").font(.headline)
-        if let detail {
-            DetailBlock(text: detail)
-        }
+        Text("允许 \(prompt.toolLabel)？").font(.headline)
+        ToolDetailBlock(name: prompt.toolName ?? "", input: prompt.input)
         if let reason = prompt.reason, !reason.isEmpty {
             Text(reason).font(.footnote).foregroundStyle(.secondary)
         }
@@ -89,13 +116,6 @@ private struct ToolPrompt: View {
             Button("允许") { answer(["kind": remember ? "allow_always" : "allow"]) }
                 .buttonStyle(.glassProminent)
         }
-    }
-
-    /// 命令照原样，别的工具列出参数里最能说明的一项。
-    private var detail: String? {
-        if let command = ToolLabels.command(prompt.input) { return command }
-        let summary = ToolLabels.summary(name: prompt.toolName ?? "", input: prompt.input)
-        return summary.isEmpty ? nil : summary
     }
 }
 

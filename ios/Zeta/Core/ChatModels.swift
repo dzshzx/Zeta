@@ -31,11 +31,11 @@ struct Item: Decodable, Sendable, Identifiable {
         case roundLast = "round_last"
     }
 
-    /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、参数摘要和结果。
+    /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、标题和结果。
     var searchable: String {
         guard let steps else { return text }
         return steps.map {
-            [$0.text, $0.name, ToolLabels.title($0.name), $0.summary, $0.result].joined(separator: "\n")
+            [$0.text, $0.name, $0.title ?? "", $0.result].joined(separator: "\n")
         }.joined(separator: "\n")
     }
 }
@@ -107,13 +107,38 @@ struct Step: Decodable, Sendable, Identifiable {
     let clipped: Bool?
     /// 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理页。核心定的。
     let subagent: Bool?
+    /// 工具调用的样子，核心按工具名和参数算好、中枢按界面语言出好字的（docs/core.md「工具调用的样子」）：
+    /// 图标类别和一行标题。展开后的详情另经 tool.detail 取（ToolDetailBlock）。
+    let icon: String?
+    let title: String?
 
     var isThinking: Bool { kind == "thinking" }
     var isRunning: Bool { isThinking ? running : status == "running" }
     var failed: Bool { status == "failed" }
 
-    /// 工具调用给人看的一行：参数里最能说明它在做什么的那项。
-    var summary: String { ToolLabels.summary(name: name, input: input) }
+    /// 工具调用的一行标题；核心没给时是工具名。
+    var label: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? name }
+
+    /// 图标类别对应的 SF Symbols 名字，认不出的当 wrench。
+    var symbol: String { icon.flatMap { Self.symbols[$0] } ?? "wrench.and.screwdriver" }
+
+    private static let symbols: [String: String] = [
+        "terminal": "terminal",
+        "file": "doc.text",
+        "edit": "pencil",
+        "search": "magnifyingglass",
+        "globe": "globe",
+        "agent": "person.2",
+        "checklist": "checklist",
+        "question": "questionmark.bubble",
+        "sparkle": "sparkles",
+        "timer": "timer",
+        "puzzle": "puzzlepiece.extension",
+        "phone": "iphone",
+        "tap": "hand.tap",
+        "swipe": "hand.draw",
+        "link": "link"
+    ]
 
     /// 优先用核心返回的 patch；历史记录里未带 patch 时按编辑/写入工具参数合成对比。
     var effectivePatch: Patch? {
@@ -209,14 +234,18 @@ struct Prompt: Decodable, Sendable, Identifiable {
     let message: String?
     let url: String?
     let fields: [Field]?
+    /// 要批准的这次工具调用的一行标题（同 Step.title，核心算、中枢按界面语言出字）。
+    let title: String?
 
     var id: String { requestID }
+    /// 工具确认里说的是哪个工具：核心给的标题，没有时是工具名。
+    var toolLabel: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? toolName ?? "" }
     var isPermission: Bool { kind == "permission" }
     /// 普通的工具确认（不是提问、计划审批、MCP 表单）：通知上能直接允许、拒绝。
     var isToolConfirmation: Bool { isPermission && (questions ?? []).isEmpty && isPlan != true }
 
     enum CodingKeys: String, CodingKey {
-        case kind, input, questions, suggestions, reason, server, message, url, fields
+        case kind, input, questions, suggestions, reason, server, message, url, fields, title
         case requestID = "request_id"
         case toolName = "tool_name"
         case suggestionLines = "suggestion_lines"
