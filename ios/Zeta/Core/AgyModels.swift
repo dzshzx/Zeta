@@ -145,16 +145,21 @@ struct AgySidecar: Decodable, Sendable, Identifiable {
 
 struct ArtifactInfo: Decodable, Sendable, Identifiable, Hashable {
     let name: String
+    /// 核心按文件内容认的种类：image、markdown、text、binary。
+    let kind: String?
     let summary: String?
     let userFacing: Bool?
     let updatedAt: String?
     let size: Int64
+    /// 图片产物从哪里取（会话记录里的图，经核心桥的 image 取）。
+    let image: ChatImage?
 
     var id: String { name }
 }
 
 struct ArtifactContent: Decodable, Sendable {
     let name: String
+    let kind: String?
     let summary: String?
     let content: String
     let truncated: Bool?

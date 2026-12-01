@@ -8205,8 +8205,23 @@
     "产物 (%lld)": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Artifacts (%lld)" } } }
     },
-    "已截断至 512 KiB（共 %lld 字节）": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Truncated to 512 KiB (%lld bytes total)" } } }
+    "内容较长，只显示了前 512 KiB（共 %@）": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Long content: only the first 512 KiB is shown (%@ total)" } } }
+    },
+    "读不到这份产物：%@": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Couldn't read this artifact: %@" } } }
+    },
+    "这个会话还没有产物": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No artifacts in this session yet" } } }
+    },
+    "文档": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Documents" } } }
+    },
+    "其他文件": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Other Files" } } }
+    },
+    "这些文件不是图片也不是文字，不能在这里预览。": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "These files are neither images nor text, so they can't be previewed here." } } }
     },
     "协同工作板": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Swarm" } } }

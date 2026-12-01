@@ -41,16 +41,13 @@ struct ComposerView: View {
             if !slash.isEmpty {
                 SlashList(commands: slash, pick: complete)
             }
-            if chat.canSwitchHarness == true || !(chat.artifacts ?? []).isEmpty {
+            if chat.canSwitchHarness == true {
                 HStack(spacing: 8) {
                     if chat.canSwitchHarness == true {
                         HarnessMenu(harness: chat.harness)
                     }
                     if let state, state.canEditLaunch == true {
                         LaunchButton(composer: state, harness: chat.harness)
-                    }
-                    if let artifacts = chat.artifacts, !artifacts.isEmpty {
-                        ArtifactsButton(artifacts: artifacts)
                     }
                     Spacer()
                 }
