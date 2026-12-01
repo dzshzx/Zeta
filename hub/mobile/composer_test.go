@@ -33,6 +33,8 @@ type composerChat struct {
 	calls   []hubtest.Call
 	// recalled 是假核心里撤回放回输入框、还没取走的那条（JSON）：conv.take_recalled 取走一次后清空，并推 recalled 为空。
 	recalled string
+	// takeGate 不为空时，conv.take_recalled 取走那条以后等它关掉才答（测取到一半时又来一条）。
+	takeGate chan struct{}
 }
 
 func openComposer(t *testing.T, dir string) *composerChat {
@@ -70,8 +72,13 @@ func openComposer(t *testing.T, dir string) *composerChat {
 				x.mu.Lock()
 				m := cmp.Or(x.recalled, "null")
 				x.recalled = ""
+				gate := x.takeGate
+				x.takeGate = nil
 				x.mu.Unlock()
 				l.Push(`{"type":"conv.state","conv":"` + call.Conv() + `","recalled":null}`)
+				if gate != nil {
+					<-gate
+				}
 				return json.RawMessage(m), nil
 			}
 			return nil, nil
@@ -353,6 +360,39 @@ func TestComposerTakeRecalledPutsBack(t *testing.T) {
 	for {
 		got := composerOf(t, x.c)
 		if got.Text == "再看看" && got.Rev != before.Rev && len(got.Attachments) == 1 {
+			return
+		}
+		<-x.changed
+	}
+}
+
+// 取第一条撤回的还没答回来时又撤回了一条：界面为第二条发的请求碰上正在取、没取成，第一条答回来以后中枢接着把第二条也取进输入栏。
+func TestComposerTakeRecalledPicksUpNextOne(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	const first = `{"uuid":"q1","text":"第一条","images":[],"files":[]}`
+	const second = `{"uuid":"q2","text":"第二条","images":[],"files":[]}`
+	gate := make(chan struct{})
+	x.mu.Lock()
+	x.recalled, x.takeGate = first, gate
+	x.mu.Unlock()
+	x.push(t, `"queued":[],"recalled":`+first)
+	call[map[string]bool](t, x.c, "composer.take_recalled", nil)
+	x.waitCall(t, "conv.take_recalled")
+	// 假核心取走第一条时推的「没有了」先到，第二条才不会被它盖掉
+	until(t, x.c, x.changed, func() bool { return x.c.hub.Chat().Conv.State().Recalled == nil })
+	x.mu.Lock()
+	x.recalled = second
+	x.mu.Unlock()
+	x.push(t, `"recalled":`+second)
+	// 界面是在状态里看到第二条才请求的
+	until(t, x.c, x.changed, func() bool {
+		r := x.c.hub.Chat().Conv.State().Recalled
+		return r != nil && r.UUID == "q2"
+	})
+	call[map[string]bool](t, x.c, "composer.take_recalled", nil)
+	close(gate)
+	for {
+		if got := composerOf(t, x.c).Text; strings.Contains(got, "第一条") && strings.Contains(got, "第二条") {
 			return
 		}
 		<-x.changed
