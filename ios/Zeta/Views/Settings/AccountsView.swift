@@ -73,8 +73,13 @@ struct AccountsView: View {
     private func accountsSection(_ state: AccountsState) -> some View {
         Section {
             ForEach(state.accounts) { account in
+                // 当前账号登录已失效时点这一行重新登录：走「添加账号」那条登录，同一个号登回来仍记在原来的名字下。
                 Button {
-                    if !account.current { switching = account }
+                    if !account.current {
+                        switching = account
+                    } else if account.expired, state.working.isEmpty {
+                        model.perform("accounts.login", params())
+                    }
                 } label: {
                     AccountLabel(account: account)
                 }
@@ -194,14 +199,16 @@ private struct AccountLabel: View {
                     Text(account.email).font(.caption).foregroundStyle(.secondary)
                 }
                 if account.expired {
-                    Text("登录已过期，请重新添加").font(.caption).foregroundStyle(.red)
+                    Text("登录已失效").font(.caption).foregroundStyle(.red)
                 }
             }
             Spacer()
             if !account.plan.isEmpty {
                 Text(account.plan).font(.caption).foregroundStyle(.secondary)
             }
-            if account.current {
+            if account.current, account.expired {
+                Text("重新登录").foregroundStyle(Color.accentColor)
+            } else if account.current {
                 Image(systemName: "checkmark").foregroundStyle(.tint)
             }
         }

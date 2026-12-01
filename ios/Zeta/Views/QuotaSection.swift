@@ -1,13 +1,33 @@
 import SwiftUI
 
 /// 订阅额度一节（设置的账号与额度页、输入栏的用量弹框共用）：各窗口用了多少、什么时候重置，额外用量，说明和刷新。
-/// 在用中转、还不知道时核心不给额度（accounts.Quota.Shown），调用方就不放这一节。
+/// 在用中转、还不知道时核心不给额度（accounts.Quota.Shown），调用方就不放这一节；当前账号登录已失效时只说「登录已失效」。
 struct QuotaSection: View {
     let quota: QuotaView
     /// 点「刷新」时做的事：向 Claude Code 要一次新的数。
     let refresh: () -> Void
 
     var body: some View {
+        if quota.loginEnded == true {
+            Section {
+                Text("登录已失效")
+            } header: {
+                header
+            }
+        } else {
+            details
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            Text("订阅额度")
+            Spacer()
+            Text(quota.plan)
+        }
+    }
+
+    private var details: some View {
         Section {
             if quota.blocked {
                 let until = quota.blockedUntil
@@ -36,11 +56,7 @@ struct QuotaSection: View {
                    systemImage: "arrow.clockwise", action: refresh)
                 .disabled(quota.refreshing)
         } header: {
-            HStack {
-                Text("订阅额度")
-                Spacer()
-                Text(quota.plan)
-            }
+            header
         } footer: {
             Text(quota.footnote)
         }

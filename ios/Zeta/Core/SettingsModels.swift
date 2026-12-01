@@ -105,6 +105,7 @@ struct AccountRow: Decodable, Sendable, Identifiable {
     let email: String
     let plan: String
     let current: Bool
+    /// 登录已失效：登录已结束，或续期令牌已到期。
     let expired: Bool
 
     var id: String { name }
@@ -135,9 +136,11 @@ struct QuotaView: Decodable, Sendable {
     let extra: QuotaExtra?
     let footnote: String
     let refreshing: Bool
+    /// 当前账号登录已失效：额度一节只说这一句。为假时核心可能不给这个字段。
+    let loginEnded: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case plan, unavailable, blocked, windows, extra, footnote, refreshing
+        case plan, unavailable, blocked, windows, extra, footnote, refreshing, loginEnded
         case blockedUntil = "blocked_until"
     }
 }
