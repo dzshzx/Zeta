@@ -67,6 +67,8 @@ data class QuotaSnapshot(
     val plan: String? = null,
     /** false：这种登录方式没有订阅额度（API key、Bedrock、Vertex，或登录缺 profile 权限）。 */
     val available: Boolean = true,
+    /** 当前账号的登录已失效（核心带的 `loginEnded`）：这时没有额度可显示。 */
+    val loginEnded: Boolean = false,
     /** 请求已经被拒：到上限了，[blockedUntil] 解除。 */
     val blocked: Boolean = false,
     val blockedUntil: Long? = null,
@@ -117,6 +119,7 @@ object Quota {
             subscription = o.str("subscription")?.ifEmpty { null },
             plan = o.str("plan")?.ifEmpty { null },
             available = o.bool("unavailable") != true,
+            loginEnded = o.bool("loginEnded") == true,
             blocked = o.bool("blocked") == true,
             blockedUntil = time(o.str("blockedUntil")),
             updatedAt = time(o.str("updatedAt")) ?: return null,

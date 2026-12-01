@@ -109,14 +109,29 @@ class AccountsShots : ShotTest() {
                 ),
         )
 
-    /** 账号页：打开页面时会去 Linux 环境里读账号，JVM 上读不到，换成摆好的 [state]；[then] 是摆好以后要做的操作。 */
+    /** 当前账号登录已失效时核心推来的额度：没有窗口，带着 loginEnded。 */
+    private fun ConversationHub.loginEndedQuota(backend: String = Backends.LOCAL) {
+        quota(backend)
+            .force(
+                "snapshot",
+                QuotaSnapshot(
+                    windows = emptyList(),
+                    available = false,
+                    loginEnded = true,
+                    updatedAt = now - 60_000,
+                ),
+            )
+    }
+
+    /** 账号页：打开页面时会去 Linux 环境里读账号，JVM 上读不到，换成摆好的 [state]；[setQuota] 摆额度，[then] 是摆好以后要做的操作。 */
     private fun shootAccounts(
         name: String,
         state: AccountsState,
+        setQuota: ConversationHub.() -> Unit = { fakeQuota() },
         then: AndroidComposeTestRule<*, *>.() -> Unit = {},
     ) {
         val hub = Fixtures.readyHub(app)
-        hub.fakeQuota()
+        hub.setQuota()
         shoot(
             name,
             prepare = {
@@ -130,6 +145,27 @@ class AccountsShots : ShotTest() {
     }
 
     @Test fun accountsPage() = shootAccounts("accounts", accountsState())
+
+    /** 在用的 claude 登录已失效：额度一组只说一句，这一行右侧是“重新登录”，说明末尾标着。 */
+    @Test
+    fun accountsCurrentLoginEnded() {
+        val current = account("claude", "shots@example.invalid").copy(loginEnded = true)
+        val state =
+            accountsState().let {
+                it.copy(current = current, all = listOf(current) + it.all.drop(1))
+            }
+        shootAccounts("accounts-current-login-ended", state, setQuota = { loginEndedQuota() })
+    }
+
+    /** 存着档的 claude-b 登录已失效：说明末尾标着，在用的 claude 照常。 */
+    @Test
+    fun accountsSavedLoginEnded() {
+        val state =
+            accountsState().let {
+                it.copy(all = listOf(it.all[0], it.all[1].copy(loginEnded = true)))
+            }
+        shootAccounts("accounts-saved-login-ended", state)
+    }
 
     /** 两个中转：gw（带默认模型），own 是用户自己放的（密钥不是从文件读的）。 */
     private fun relays(current: Boolean) =
@@ -213,16 +249,22 @@ class AccountsShots : ShotTest() {
             onNodeWithText("work@example.invalid").performClick()
         }
 
+    @Test fun chatQuotaChipAndUsageDialog() = shootUsageDialog("chat-quota") { fakeQuota() }
+
+    /** 当前账号登录已失效：用量弹窗的额度段只说一句。 */
     @Test
-    fun chatQuotaChipAndUsageDialog() {
+    fun chatUsageDialogLoginEnded() =
+        shootUsageDialog("chat-quota-login-ended") { loginEndedQuota() }
+
+    private fun shootUsageDialog(name: String, setQuota: ConversationHub.() -> Unit) {
         val hub = Fixtures.readyHub(app)
-        hub.fakeQuota()
+        hub.setQuota()
         hub.showChat(
             "额度",
             listOf(UserItem("u1", "还剩多少额度？"), AnswerItem("a1", "点输入栏右边的圆环看。", streaming = false)),
         )
         shoot(
-            "chat-quota",
+            name,
             prepare = {
                 onAllNodes(hasContentDescription(Strings.composerContextUsage(), substring = true))
                     .onFirst()

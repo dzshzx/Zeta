@@ -682,6 +682,7 @@ internal object HubAccountsDecoder {
             subscription = obj.str("subscription").orEmpty(),
             refreshExpiresAt = obj.long("refresh_expires_at")?.takeIf { it > 0L },
             planName = obj.str("plan").orEmpty(),
+            loginEnded = obj.flag("loginEnded"),
         )
     }
 
