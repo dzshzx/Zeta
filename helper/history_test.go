@@ -283,6 +283,17 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 	if want := []any{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(out[0]["hook_seen"], want) {
 		t.Errorf("hook_seen %v，应为 %v", out[0]["hook_seen"], want)
 	}
+
+	// 压缩之前的不算（Claude Code 已经看不到，hook 再给它会重新写），压缩之后的照算
+	writeLines(t, file,
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第一段","第二段"]},"uuid":"h1"}`,
+		userLine("u1", "你好"),
+		`{"type":"system","subtype":"compact_boundary","compactMetadata":{"trigger":"manual","preTokens":100},"uuid":"c1"}`,
+		`{"type":"attachment","attachment":{"type":"hook_additional_context","hookEvent":"SessionStart","content":["第二段"]},"uuid":"h3"}`,
+		userLine("u2", "接着"))
+	if got, want := mustHistory(t, e, file)[0]["hook_seen"], []any{conv.HookContextKey("第二段")}; !reflect.DeepEqual(got, want) {
+		t.Errorf("压缩之后的 hook_seen %v，应为 %v", got, want)
+	}
 }
 
 // 在子代理里跑的技能：记录里那条结果的 toolUseResult 带着子代理 id（Claude Code 2.x 实际写的字段：status 是 forked），

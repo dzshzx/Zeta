@@ -97,7 +97,7 @@ func (c *Conversation) loadHistory(file string) {
 		c.usage.PrependHistory(read.usage())
 		c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
 		c.setTodoSeed(read.header.TodoSeed)
-		c.seenHookContext(read.header.HookSeen)
+		c.seenHookContext(read.header.HookSeen...)
 		c.loadingHistory = false
 		if err != nil {
 			c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(err)), true)
