@@ -244,6 +244,10 @@ func Run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		home = h
 	}
 	agyDir := agystore.Dir(home)
+	if _, ok := zetaModeToACP(opts.permissionMode); !ok {
+		_, _ = io.WriteString(stderr, "agy-bridge: unknown permission mode: "+opts.permissionMode+"; using the settings default\n")
+		opts.permissionMode = ""
+	}
 	b := &bridge{
 		opts:          opts,
 		home:          home,
@@ -603,10 +607,9 @@ func (b *bridge) applyInitialOptions(model, effort, mode string) {
 	if effort != "" && effort != curEffort {
 		b.setConfigOption("thought_level", effort)
 	}
-	if mode != "" {
+	if acpMode, ok := zetaModeToACP(mode); ok && mode != "" {
 		b.runOnLoop(func() { b.userMode = mode })
-		acpMode := zetaModeToACP(mode)
-		if acpMode != zetaModeToACP(curMode) {
+		if cur, _ := zetaModeToACP(curMode); acpMode != cur {
 			b.setConfigOption("mode", acpMode)
 		}
 	}
@@ -712,14 +715,18 @@ func (b *bridge) setConfigOption(configID, value string) {
 	agystore.WriteZetaMeta(b.agyDir, sid, agystore.ZetaMeta{Model: curModel, Effort: curEffort})
 }
 
-func zetaModeToACP(mode string) string {
+// zetaModeToACP 把 Zeta 的权限模式换成 agy acp 的 mode 取值；空串是 default。agy 只有这四种模式，
+// 别的值 ok 为假，不交给 agy、也不记成当前模式。
+func zetaModeToACP(mode string) (acp string, ok bool) {
 	switch mode {
 	case "acceptEdits":
-		return "accept-edits"
+		return "accept-edits", true
 	case "":
-		return "default"
+		return "default", true
+	case "default", "auto", "plan":
+		return mode, true
 	default:
-		return mode
+		return "", false
 	}
 }
 
@@ -730,9 +737,11 @@ func acpModeToZeta(mode string) string {
 	return mode
 }
 
+// applyPermissionModeRPC 把模式切到 mode；mode 须是 zetaModeToACP 认得的。
 func (b *bridge) applyPermissionModeRPC(mode string) {
+	acp, _ := zetaModeToACP(mode)
 	b.runOnLoop(func() { b.userMode = mode })
-	b.setConfigOption("mode", zetaModeToACP(mode))
+	b.setConfigOption("mode", acp)
 }
 
 func (b *bridge) effectiveMode() string {
@@ -1026,6 +1035,10 @@ func (b *bridge) controlSetModelRPC(reqID, model string) {
 }
 
 func (b *bridge) controlSetPermissionModeRPC(reqID, mode string) {
+	if _, ok := zetaModeToACP(mode); !ok {
+		b.runOnLoop(func() { b.replyControlError(reqID, "unknown permission mode: "+mode) })
+		return
+	}
 	applied := b.ensureSession() == nil
 	if applied {
 		b.applyPermissionModeRPC(mode)

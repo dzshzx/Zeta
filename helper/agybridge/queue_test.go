@@ -630,3 +630,23 @@ func TestQueueConsecutiveSetPermissionModeSerialized(t *testing.T) {
 	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req2.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "default"}}}})
 	h.waitControlReply("m2")
 }
+
+// TestUnknownPermissionModeIsRejected：agy 只有 default、acceptEdits、auto、plan 四种模式。别的值（例如旧的 bypassPermissions）
+// 答出错，不交给 agy、也不记成当前模式；之后正常的切换照常生效。
+func TestUnknownPermissionModeIsRejected(t *testing.T) {
+	h := startInProcBridge(t, testQueueSID)
+	h.sendStdin(
+		map[string]any{"type": "control_request", "request_id": "m1", "request": map[string]any{"subtype": "set_permission_mode", "mode": "bypassPermissions"}},
+		map[string]any{"type": "control_request", "request_id": "m2", "request": map[string]any{"subtype": "set_permission_mode", "mode": "plan"}},
+	)
+	reply := h.waitControlReply("m1")
+	if resp, _ := reply["response"].(map[string]any); resp["subtype"] != "error" {
+		t.Fatalf("不认识的模式应答出错：%v", reply)
+	}
+	req := h.waitACP("set_config_option", func(m rpcMsg) bool { return m.Method == "session/set_config_option" })
+	if !strings.Contains(string(req.Params), `"value":"plan"`) {
+		t.Fatalf("交给 agy 的第一个模式应为 plan，实际：%s", string(req.Params))
+	}
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": req.ID, "result": map[string]any{"configOptions": []any{map[string]any{"id": "mode", "currentValue": "plan"}}}})
+	h.waitControlReply("m2")
+}
