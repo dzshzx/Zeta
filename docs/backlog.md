@@ -6,6 +6,7 @@
 
 ## 缺陷
 
+- [ ] **核心里工具名与参数键的表合成一份。** `helper/transcript/present.go`（标题、图标、详情）和 `diff.go`（`isWriteFileTool`、`isSingleEditTool`、`isMultiEditTool`、`isReadImageTool`、`editedPath`、`readPath`）各有一份按工具名认参数键的写法，已经对不上：读文件的路径键、Write 的内容键先后、Edit 新旧内容要不要成对都不同；`helper/export.go` 的 `toolDetailKeys` 是第三份，Antigravity 的 `write_to_file`、`replace_file_content`、`view_file` 不在里面。做法：按工具名立一张表（类别、路径键、内容键、新旧键），三处都查它；放进「工具描述由核心下发」要用的共同接口里，由两个工具各自的实现给出。
 - [ ] **本机这台设备分清用户设的目录和生效的目录。** `hub/hub.go` 的 `PrepareUpdateHost` 收到的是整份设备，本机的默认目录是「设置里的 → Linux 环境给的 → 家目录」推出来的，现在靠「交来的目录和当前生效的一样就当它是推出来的、不存」来猜；用户真把目录设成和默认一样的值时存不进去。调用方有 `hub/hostname.go`、`hub/mobile/devices.go`、Windows 的 `ui/device.go`。本机的设备上把两样分开放，或者本机改名、改目录各走专用入口，整份回写不再带这两项。
 - [ ] **测试结束后不留下托管的 agy 对话进程。** 2026-12-01 在本机查到两批残留，都是 `zeta-helper agy-bridge` 带着 `agy acp`，父进程已是 init，工作目录已被删：一批 11 组来自 `go test`，工作目录是 `TestModelChoiceNotAwaitedStillPrecedesTheSend`、`TestConversationThroughCore`、`TestEndIdleHostedLeavesBusyOnes`、`TestSessionsDeleteWaitsForTheTurn` 等测试的临时目录（`helper/choices_e2e_test.go`、`conv_e2e_test.go`、`endidle_test.go`、`sessionrules_test.go`），桥用的是 `~/.cache/zeta/bin/zeta-helper-<hash>`，挂了一天多；另一批 2 组是一次在线验收留下的（临时目录 `/tmp/zs-live-*`，桥外面还包着托管脚本的 `bash -c`），挂了 15 小时。收尾只停核心（`helper/serve_test.go` 的 `coreEnv` 杀核心进程，`hub/hubtest.StopCore` 只发 SIGTERM），核心托管的对话进程被留下；`cleanupDirProcesses` 按目录清进程，只管传进去的目录，没覆盖到对话的工作目录。查清托管进程为什么没随核心退出：如果是核心被杀时不收托管进程，就在产品代码里修；如果是测试漏传目录，就在收尾里按进程组或按核心记下的托管进程收掉，并让收尾发现残留时测试失败。
 - [ ] **Antigravity 对话进行中也显示 SessionStart hook 注入的内容。** agy 1.5.21 实测：hook 输出的 `injectSteps` 写成记录里的一步，读历史时显示（`helper/agystore/transcript.go` 的 `parseHookStep`）；ACP 的 `session/update` 里没有这一步，对话进行中不显示，要重新打开对话才看得到。这一步在回答的第一段到达之前已写进记录（量过一次），只有新会话的第一轮有（接着会话时 hook 不再跑）。做法：桥（`helper/agybridge`）在新会话第一轮收到第一段内容时读一次记录，读到就发一条 `system`/`hook_context`，没读到的在这一轮结束时再读一次；核心收到后照 `helper/conv/hookcontext.go` 的 `addHookContext` 加提示。
@@ -37,6 +38,8 @@
 - [ ] **回答里的 `conversation://` 会话链接，点了打开那个会话。** agy 1.5.21 的终端版把这种链接（Markdown 链接和 `<conversation://…>` 自动链接）显示成纯文字加 8 位短会话号，`agy acp` 发来的仍是原样的链接；核心和三端都没有处理这个协议头的代码。先在真实的 ACP 回答里取一份，看链接的写法和现在三端点了是什么表现。做法：核心把它认成会话引用交给客户端，客户端点了打开对应的会话；这台主机上找不到的会话照终端版显示成短会话号的纯文字。
 
 ## 性能
+
+- [ ] **工具步骤的推送瘦身。** 改文件的一步在推送里带两份内容：参数 `input` 里一份，核心合成的对比 `patch` 里一份（Write 的整份文件逐行编码，约原文的 1.8 倍）；连续的工具步骤同在一个工作组条目里，组里任一步变了整组重推（`helper/transcript/reducer.go` 的 `appendStep`、`helper/conv/state.go` 按条目修订号比），组越长越接近平方增长。做法：推送用的 `input` 只留短的部分并标出有没有详情，`tool.detail` 改成按对话与步骤号（或请求号）取，不再把整份参数传回去；Android（`ui/chat/ToolLooks.kt`）与 iOS（`PromptCard.swift`）的详情按步骤号缓存在会话这一层；推送粒度细到单步。另外 `Step.derive` 只用 `Look` 却让 `PresentToolMap` 连 `Detail` 一起算（`helper/transcript/present.go`），工具结果到达时参数没变也整份重算一遍。
 
 
 ## 工具
