@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -216,8 +217,13 @@ func TestLongChangeExpands(t *testing.T) {
 	for k := range 30 {
 		content.WriteString("line " + string(rune('A'+k%26)) + "\n")
 	}
+	var lines []string
+	for k := range 30 {
+		lines = append(lines, `{"kind":"added","text":"line `+string(rune('A'+k%26))+`","new":`+strconv.Itoa(k+1)+`}`)
+	}
 	list := decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"t","name":"Write","status":"success",
-		"input":{"file_path":"/work/big.txt","content":`+jsonString(content.String())+`}}]}]`)
+		"input":{"file_path":"/work/big.txt","content":`+jsonString(content.String())+`},
+		"patch":{"path":"/work/big.txt","created":true,"numbered":true,"hunks":[{"lines":[`+strings.Join(lines, ",")+`]}]}}]}]`)
 	ch := New()
 	ch.SetItems(list)
 	tt := newTester(ch, 900, 3000, false)
@@ -303,7 +309,7 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 		t.Fatal("没算对比")
 	}
 	next := manyEdits(t, 2)[1]
-	next.Steps[1].Input["new_string"] = "a := 2\nb := 3"
+	next.Steps[1].Patch.Hunks[0].Lines = append(next.Steps[1].Patch.Hunks[0].Lines, items.Line{Kind: items.Added, Text: "b := 3", New: 2})
 	if err := ch.Splice(1, 1, []items.Item{next}); err != nil {
 		t.Fatal(err)
 	}
