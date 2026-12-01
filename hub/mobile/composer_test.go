@@ -575,3 +575,52 @@ func TestDraftImageKeptWhenWriteFails(t *testing.T) {
 		t.Fatalf("写盘没成，图片却从 pending 里清掉了：%v", b.pending)
 	}
 }
+
+// Android 的输入框自己管字：把草稿清空以后，中枢再算状态不能照自己手里的旧字把草稿写回来。
+func TestClearedDraftStaysClearedAfterState(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	call[State](t, x.c, "state.snapshot", nil)
+	var key string
+	x.c.Do(func() { key = x.c.comp().drafts().key })
+	if key == "" {
+		t.Fatal("开着对话却没有草稿键")
+	}
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": key, "text": "写了一半", "at": 100})
+	call[State](t, x.c, "state.snapshot", nil)
+	if got := call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": key, "text": "", "at": 200}); len(got.Drafts) != 0 {
+		t.Fatalf("清空后还有草稿：%+v", got.Drafts)
+	}
+	call[State](t, x.c, "state.snapshot", nil)
+	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 0 {
+		t.Fatalf("取过状态后草稿又回来了：%+v", got.Drafts)
+	}
+}
+
+// 新对话拿到会话号、草稿换地方记时，界面交来的那条（图片不在中枢手里）整条挪过去，图片不丢。
+func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
+	dir := t.TempDir()
+	x := openComposer(t, dir)
+	call[State](t, x.c, "state.snapshot", nil)
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
+		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
+		"images": []map[string]any{{"id": "img-1", "type": "image/png", "bytes": 3, "data": base64.StdEncoding.EncodeToString([]byte("abc"))}},
+	})
+	x.push(t, `"session":"s1"`)
+	var moved drafts.Draft
+	until(t, x.c, x.changed, func() bool {
+		x.c.comp().sync()
+		r, ok := x.c.comp().drafts().records["s1"]
+		moved = r
+		return ok
+	})
+	if moved.Text != "带图的草稿" || len(moved.Images) != 1 || moved.Images[0].ID != "img-1" {
+		t.Fatalf("挪过去的草稿：%+v", moved)
+	}
+	var wait func()
+	x.c.Do(func() { wait = x.c.comp().save() })
+	wait()
+	assertDraftImageBytes(t, x.c, "img-1", "abc")
+	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Key != "s1" {
+		t.Fatalf("挪完后的草稿：%+v", got.Drafts)
+	}
+}

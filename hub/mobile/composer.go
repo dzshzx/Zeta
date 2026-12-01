@@ -510,17 +510,34 @@ func (m *composer) signature() string {
 // track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就挪过去，样子变了就记下、约一秒后存盘。
 func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 	key := draftKey(ch, s)
+	moved := false
 	if key != b.key {
-		if b.key != "" {
-			b.forget(b.key)
+		if old := b.key; old == "" {
+			b.sig = "\x00"
+		} else {
+			// 存着的那条整条挪过去，不照中枢手里的重写一遍：界面自己管输入框的那一端（Android 经 drafts.save 交草稿），
+			// 图片和附件不在中枢手里，重写会把它们丢掉
+			r, stored := b.records[old]
+			b.forget(old)
+			if stored && key != "" {
+				r.Key = key
+				b.records[key] = r
+			}
+			moved = stored
 		}
-		b.key, b.sig = key, "\x00"
+		b.key = key
 	}
 	if key == "" {
+		if moved {
+			b.saveSoon(m)
+		}
 		return
 	}
 	sig := m.signature()
 	if sig == b.sig {
+		if moved {
+			b.saveSoon(m)
+		}
 		return
 	}
 	b.sig = sig
@@ -540,6 +557,11 @@ func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 	} else {
 		b.records[key] = r
 	}
+	b.saveSoon(m)
+}
+
+// saveSoon 定一次约一秒后的存盘；已经定了的不再定。
+func (b *draftBook) saveSoon(m *composer) {
 	if !b.due {
 		b.due = true
 		time.AfterFunc(comp.DraftSaveDelay, func() { m.core.post(m.saveIfDue) })
@@ -697,9 +719,10 @@ func (m *composer) source(backend, tool string, r *hub.Remote) *modelSource {
 type Choice = comp.Choice
 
 // ModelMenu 是模型按钮：Chosen 是这个对话选的（空是默认），InUse 是 Claude Code（或中转）报的在用的那个的名字，InUseDefault 是它就是「默认」现在指向的（为假时按钮只写 InUse）；
-// Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。Available 为假时按钮不能点。
+// Harness 时菜单最上面有「默认」；Latest 直接列，Older 收进「更多模型」。CanOpen 为假时按钮不能点（没有可用账号，或菜单里一项也没有）。
 type ModelMenu struct {
 	Available     bool     `json:"available"`
+	CanOpen       bool     `json:"can_open"`
 	Harness       bool     `json:"harness"`
 	Chosen        string   `json:"chosen"`
 	ChosenName    string   `json:"chosen_name"`
@@ -730,6 +753,7 @@ func (m *composer) modelMenu(backend string, s chat.State) (out ModelMenu, fallb
 		AccountWorking: r.AccountsFor(h).Working() != "",
 	})
 	out.Available = spec.Available
+	out.CanOpen = spec.CanOpen
 	out.Harness = spec.Harness
 	out.Chosen = spec.Chosen
 	out.ChosenName = spec.ChosenName

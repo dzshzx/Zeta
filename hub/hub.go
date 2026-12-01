@@ -606,9 +606,8 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		x.Key = key
 	}
 	first := h.Backend() == ""
-	if err := h.setHosts(append(slices.Clone(h.hosts), x)); err != nil {
-		return x, err
-	}
+	// 没存上时内存里已经有这台（见 setHosts）：后面的照做，这次运行里它能用，原因最后交回去
+	saveErr := h.setHosts(append(slices.Clone(h.hosts), x))
 	if first {
 		logSave(h.settings.SetBackend(x.ID))
 	}
@@ -616,7 +615,7 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 		logSave(h.SetDefaultHarness(x.ID, sessionproto.HarnessAgy))
 	}
 	h.Refresh()
-	return x, nil
+	return x, saveErr
 }
 
 // PrepareUpdateHost 在主线程上存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）并在连法变化时重连，
@@ -625,16 +624,19 @@ func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 	if x.ID == settings.Local {
 		name := strings.TrimSpace(x.CustomName)
 		cwd := strings.TrimSpace(x.DefaultCwd)
+		// 调用方多半是拿 Host(Local) 的整份副本改一项再交来：目录和现在用的一样时它是推算出来的默认值，不当成用户定的存下去，
+		// 不然只改个名字，以后 Linux 环境换了默认目录也跟不上
+		setCwd := cwd != "" && (h.local == nil || cwd != h.local.DefaultCwd)
 		if h.local != nil {
 			h.local.CustomName = name
-			if cwd != "" {
+			if setCwd {
 				h.local.DefaultCwd = cwd
 			}
 		}
 		if err := h.settings.SetLocalName(name); err != nil {
 			return func() {}, err
 		}
-		if cwd != "" {
+		if setCwd {
 			if err := h.settings.SetLocalCwd(cwd); err != nil {
 				return func() {}, err
 			}
@@ -648,9 +650,8 @@ func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 	old := h.hosts[i]
 	hosts := slices.Clone(h.hosts)
 	hosts[i] = x
-	if err := h.setHosts(hosts); err != nil {
-		return func() {}, err
-	}
+	// 没存上时内存里已经换成新的（见 setHosts）：连接照新的重连，不然清单写着新连法、连着的还是旧的
+	saveErr := h.setHosts(hosts)
 	closeMasters := func() {}
 	if hostConnChanged(old, x) {
 		h.unwatch(x.ID)
@@ -671,7 +672,7 @@ func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
 		h.reopenBackend(x.ID)
 	}
-	return closeMasters, nil
+	return closeMasters, saveErr
 }
 
 // UpdateHost 存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
@@ -711,9 +712,8 @@ func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	}
 	removed := h.hosts[idx]
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
-	if err := h.setHosts(hosts); err != nil {
-		return func() {}, err
-	}
+	// 没存上时内存里已经删掉这台（见 setHosts）：订阅、对话和连接照样收掉
+	saveErr := h.setHosts(hosts)
 	h.unwatch(id)
 	h.Refresh()
 	if c := h.chat; c != nil && c.Backend == id {
@@ -728,7 +728,7 @@ func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	if closeMasters == nil {
 		closeMasters = func() {}
 	}
-	return closeMasters, nil
+	return closeMasters, saveErr
 }
 
 // RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。

@@ -316,6 +316,28 @@ func TestLocalPersistenceAndRenameWithoutDebian(t *testing.T) {
 	}
 }
 
+// 给本机改名不把当时推算出来的默认目录存成用户定的：之后 Linux 环境换了默认目录，本机跟着换。
+func TestLocalRenameDoesNotPinDefaultCwd(t *testing.T) {
+	c, _ := newCore(t)
+	env := map[string]any{
+		"rootfs": hostlink.DebianOwnRootfs, "user": "zeta", "uid": 1000, "gid": 1000,
+		"home": "/home/zeta", "default_cwd": "/home/zeta/a", "display_name": "Pixel 9",
+	}
+	call[LocalStatus](t, c, "local.set_env", env)
+	call[OKReply](t, c, "device.rename", map[string]string{"id": settings.Local, "name": "我的手机"})
+	var saved string
+	c.Do(func() { saved = c.hub.Settings().LocalCwd() })
+	if saved != "" {
+		t.Fatalf("只改了名字，默认目录却存成了 %q", saved)
+	}
+	env["default_cwd"] = "/home/zeta/b"
+	call[LocalStatus](t, c, "local.set_env", env)
+	st := call[State](t, c, "state.snapshot", nil)
+	if len(st.Devices) != 1 || st.Devices[0].Name != "我的手机" || st.Devices[0].DefaultCwd != "/home/zeta/b" {
+		t.Fatalf("换了 Linux 环境的默认目录后 = %+v", st.Devices)
+	}
+}
+
 func TestDeviceSetViaTrustHostKeyClearKeyAndCheck(t *testing.T) {
 	c, d := newCore(t)
 	var dropped []string

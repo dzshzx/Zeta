@@ -422,3 +422,28 @@ func hostResultForServer(srv *sshtest.Server) host.Found {
 		HostKey:  sshlink.EncodeHostKey(srv.HostKey.PublicKey()),
 	}
 }
+
+// 界面交来密钥以前就没连上的设备，交来以后重连一次。
+func TestKeyLoadReconnectsDevicesThatFailed(t *testing.T) {
+	c, d, _ := newWatchedCore(t)
+	// 假设备上的核心没有密钥管理（Start 只在连真设备时装）：照 iOS 的样子装一份
+	signer, err := ssh.NewSignerFromKey(ed25519.NewKeyFromSeed(make([]byte, ed25519.SeedSize)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.Do(func() { c.auth = newAppAuth(signer) })
+	id := addDevice(t, c, d)
+	d.Fail(id, "导入的私钥无效")
+	c.Do(func() {})
+	if got := call[State](t, c, "state", nil).Problem; got == "" {
+		t.Fatal("设备没连上却没有原因")
+	}
+	opened := d.Opened(id)
+	_, private, _ := ed25519.GenerateKey(rand.Reader)
+	call[Key](t, c, "key.load", map[string]any{"keys": []map[string]any{
+		{"id": "k-11111111", "name": "alpha", "pem": pemOf(t, private, ""), "created_at": int64(1700000001000)},
+	}})
+	if d.Opened(id) != opened+1 {
+		t.Fatalf("交来密钥后没重连：订阅开了 %d 次，原来 %d 次", d.Opened(id), opened)
+	}
+}
