@@ -129,8 +129,6 @@ func formatHubPref(raw []byte, key string) (string, error) {
 			return "", err
 		}
 		return strconv.FormatBool(b) + "\n", nil
-	case "i", "l", "f":
-		return strings.TrimSpace(string(entry.V)) + "\n", nil
 	case "set":
 		var arr []string
 		if err := json.Unmarshal(entry.V, &arr); err != nil {

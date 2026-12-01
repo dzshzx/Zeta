@@ -205,12 +205,18 @@ func (d *Devices) ConfigHosts() ([]string, error) { return slices.Clone(d.Config
 // Keys 见 hub.Devices。
 func (d *Devices) Keys() []string { return slices.Clone(d.KeyList) }
 
-// Retain 见 hub.Devices。
-func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
+// PrepareRetain 见 hub.Devices。
+func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
 	d.mu.Lock()
-	defer d.mu.Unlock()
 	d.retained = slices.Clone(ids)
 	d.retainedDropped = append(d.retainedDropped, slices.Clone(dropDebianTargets))
+	d.mu.Unlock()
+	return func() {}
+}
+
+// Retain 见 hub.Devices。
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
+	d.PrepareRetain(ids, dropDebianTargets...)()
 }
 
 // Retained 是上次 Retain 留下的。

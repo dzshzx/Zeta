@@ -3,6 +3,7 @@ package com.dzshzx.zeta.core.hub
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
+import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
@@ -11,17 +12,9 @@ import kotlinx.serialization.json.JsonObject
 
 /** `device.check` 的结果：检查连接成功（已在中枢刷新元信息）、主机指纹变化，或失败。 */
 sealed interface DeviceCheckResult {
-    data class Ok(
-        val summary: String,
-        val home: String = "",
-        val hostname: String? = null,
-        val claude: String = "",
-        val agy: String = "",
-        val system: String = "",
-        val matchedKey: String? = null,
-    ) : DeviceCheckResult
+    data class Ok(val summary: String) : DeviceCheckResult
 
-    data class HostKeyChanged(val hostKey: String, val fingerprint: String) : DeviceCheckResult
+    data class HostKeyChanged(val hostKey: String) : DeviceCheckResult
 
     data class Failed(val reason: String) : DeviceCheckResult
 }
@@ -95,7 +88,6 @@ interface DeviceHubBridge {
 /** 从 `zeta-hub` 的 `state.snapshot` / `state.delta` 解码出的设备清单与本机信息补丁。 */
 internal data class HubDevicesPatch(
     val full: Boolean,
-    val devicesUpdated: Boolean,
     val remoteHosts: List<RemoteHost>? = null,
     val hasLocalDevice: Boolean = false,
     val localCustomName: String? = null,
@@ -105,7 +97,6 @@ internal data class HubDevicesPatch(
     val localName: String? = null,
     val backendUpdated: Boolean = false,
     val backend: String? = null,
-    val listedUpdated: Boolean = false,
     val listed: String? = null,
 )
 
@@ -116,7 +107,6 @@ internal object HubDevicesDecoder {
         val topLocalName = state.str("local_name")?.trim()?.ifEmpty { null }
         return HubDevicesPatch(
             full = true,
-            devicesUpdated = true,
             remoteHosts = decoded.remotes,
             hasLocalDevice = decoded.hasLocal,
             localCustomName = decoded.localCustomName,
@@ -126,7 +116,6 @@ internal object HubDevicesDecoder {
             localName = topLocalName ?: decoded.localCustomName,
             backendUpdated = true,
             backend = state.str("backend")?.takeIf { it.isNotEmpty() },
-            listedUpdated = true,
             listed = state.str("listed").orEmpty(),
         )
     }
@@ -144,7 +133,6 @@ internal object HubDevicesDecoder {
         val decoded = if (hasDevices) decodeDevices(raw["devices"] as? JsonArray) else null
         return HubDevicesPatch(
             full = false,
-            devicesUpdated = hasDevices,
             remoteHosts = decoded?.remotes,
             hasLocalDevice = decoded?.hasLocal == true,
             localCustomName = decoded?.localCustomName,
@@ -154,7 +142,6 @@ internal object HubDevicesDecoder {
             localName = raw.str("local_name")?.trim()?.ifEmpty { null }.takeIf { hasLocalName },
             backendUpdated = hasBackend,
             backend = raw.str("backend")?.takeIf { it.isNotEmpty() }.takeIf { hasBackend },
-            listedUpdated = hasListed,
             listed = raw.str("listed").orEmpty().takeIf { hasListed },
         )
     }
@@ -184,20 +171,17 @@ internal object HubDevicesDecoder {
     fun decodeDeviceCheck(obj: JsonObject): DeviceCheckResult {
         val hostKey = obj.str("host_key")?.ifEmpty { null }
         if (obj.flag("host_key_changed") && hostKey != null) {
-            return DeviceCheckResult.HostKeyChanged(
-                hostKey = hostKey,
-                fingerprint = obj.str("fingerprint").orEmpty(),
-            )
+            return DeviceCheckResult.HostKeyChanged(hostKey = hostKey)
         }
-        return DeviceCheckResult.Ok(
-            summary = obj.str("summary").orEmpty(),
-            home = obj.str("home").orEmpty(),
-            hostname = obj.str("hostname")?.ifEmpty { null },
-            claude = obj.str("claude").orEmpty(),
-            agy = obj.str("agy").orEmpty(),
-            system = obj.str("system").orEmpty(),
-            matchedKey = obj.str("matched_key")?.ifEmpty { null },
-        )
+        val summary =
+            obj.str("summary").orEmpty().ifEmpty {
+                RemoteHosts.probeSummary(
+                    claude = obj.str("claude").orEmpty(),
+                    agy = obj.str("agy").orEmpty(),
+                    system = obj.str("system").orEmpty(),
+                )
+            }
+        return DeviceCheckResult.Ok(summary = summary)
     }
 
     private class DecodedDevices(

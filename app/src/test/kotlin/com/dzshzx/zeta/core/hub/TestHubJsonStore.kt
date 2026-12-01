@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.RemoteHost
 import java.io.File
 import java.io.IOException
 import kotlinx.serialization.json.Json
@@ -7,6 +8,8 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.put
@@ -67,4 +70,25 @@ internal object HubJsonStore {
         }
         writeFileAtomic(file, root.toString().toByteArray(Charsets.UTF_8))
     }
+
+    /** 将测试远程设备列表编码为 `hubDir/zeta.json` 的 `remoteHosts` JSON 字符串。 */
+    fun encodeRemoteHosts(hosts: List<RemoteHost>): String = buildJsonArray {
+        hosts.forEach {
+            addJsonObject {
+                put("id", it.id)
+                it.customName?.let { name -> put("name", name) }
+                it.hostname?.let { name -> put("hostname", name) }
+                put("target", it.target)
+                put("home", it.home)
+                put("cwd", it.defaultCwd)
+                put("via", it.via.key)
+                it.hostKey?.let { key -> put("hostKey", key) }
+                if (!it.connected) put("off", true)
+                it.key
+                    ?.takeIf { k -> it.via == RemoteHost.Via.Direct && k.isNotEmpty() }
+                    ?.let { key -> put("key", key) }
+            }
+        }
+    }
+        .toString()
 }

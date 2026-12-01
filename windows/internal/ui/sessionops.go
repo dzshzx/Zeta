@@ -165,9 +165,11 @@ func (a *App) chosen() []hostlink.Session {
 		}
 	}
 	current := a.currentSession()
-	list := a.hub.Ordered(a.now(), current)
+	var list []hostlink.Session
 	if a.hub.Searching() {
 		list = a.hub.Results(current, a.now())
+	} else {
+		list = a.hub.Ordered(a.now(), current)
 	}
 	for _, s := range list {
 		pick(s)

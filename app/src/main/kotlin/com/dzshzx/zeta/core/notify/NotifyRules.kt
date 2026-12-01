@@ -462,7 +462,8 @@ object NotifyRules {
             }
         val harness = Harnesses.normalize(o.str("harness"))
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
-        val legacyBypass = harness == Harnesses.AGY && rawMode == "bypassPermissions"
+        val (permissionMode, allowAll) =
+            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
         return NotifyRule(
             id = id,
             name =
@@ -484,8 +485,8 @@ object NotifyRules {
             model = o.str("model")?.takeIf { it.isNotBlank() },
             backend = o.str("backend")?.takeIf { it.isNotBlank() } ?: Backends.LOCAL,
             harness = harness,
-            permissionMode = if (legacyBypass) "auto" else rawMode,
-            allowAll = harness == Harnesses.AGY && (legacyBypass || o.bool("allowAll") == true),
+            permissionMode = permissionMode,
+            allowAll = allowAll,
             cooldownMinutes =
                 o.int("cooldown")?.takeIf { it in 1..MAX_COOLDOWN } ?: DEFAULT_COOLDOWN,
             dailyLimit =

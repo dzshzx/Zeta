@@ -22,6 +22,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -105,6 +106,7 @@ class HubSessionBridge(
 
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
+    private val pendingWrites = AtomicInteger(0)
 
     private val childObserver =
         object : ZetaHubClient.ChildObserver {
@@ -132,7 +134,13 @@ class HubSessionBridge(
         runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 
-    override fun refresh() = submitRpc("refresh")
+    /** 等待在途会话/设备写操作执行完毕；无写操作排队时直接返回，不碰执行器。 */
+    fun flushPendingWrites(timeoutMs: Long = 10_000L) {
+        if (closed.get() || pendingWrites.get() == 0) return
+        runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
+    override fun refresh() = submitRpc("refresh", trackWrite = false)
 
     override fun listOnly(backend: String) =
         submitRpc("list", buildJsonObject { put("id", backend) })
@@ -142,16 +150,14 @@ class HubSessionBridge(
     override fun setSort(sort: SessionSort) =
         submitRpc("sort", buildJsonObject { put("sort", sort.key) })
 
-    override fun setSortSync(sort: SessionSort): Boolean {
-        val client = ensureReadyClient() ?: return false
-        return runCatching {
-            client.call("sort", buildJsonObject { put("sort", sort.key) })
+    override fun setSortSync(sort: SessionSort): Boolean =
+        runSync(false, trackWrite = true) { client ->
+            runCatching { client.call("sort", buildJsonObject { put("sort", sort.key) }) }
+                .onFailure { err ->
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 同步排序失败：${err.message}")
+                }
+                .isSuccess
         }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 同步排序失败：${err.message}")
-            }
-            .isSuccess
-    }
 
     override fun togglePin(backend: String, id: String) =
         submitRpc(
@@ -163,27 +169,28 @@ class HubSessionBridge(
             notifyOnError = true,
         )
 
-    override fun listPins(): Set<String>? {
-        val client = ensureReadyClient() ?: return null
-        return runCatching {
-            client.call("pins.list").jsonObject.stringList("pins").toCollection(LinkedHashSet())
-        }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 读取置顶列表失败：${err.message}")
+    override fun listPins(): Set<String>? =
+        runSync(null) { client ->
+            runCatching {
+                client.call("pins.list").jsonObject.stringList("pins").toCollection(LinkedHashSet())
             }
-            .getOrNull()
-    }
+                .onFailure { err ->
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 读取置顶列表失败：${err.message}")
+                }
+                .getOrNull()
+        }
 
     override fun importPins(pins: Collection<String>): Boolean {
-        val client = ensureReadyClient() ?: return false
         val params = buildJsonObject {
             putJsonArray("pins") { pins.forEach { add(JsonPrimitive(it)) } }
         }
-        return runCatching { client.call("pins.import", params) }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 导入置顶列表失败：${err.message}")
-            }
-            .isSuccess
+        return runSync(false, trackWrite = true) { client ->
+            runCatching { client.call("pins.import", params) }
+                .onFailure { err ->
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 导入置顶列表失败：${err.message}")
+                }
+                .isSuccess
+        }
     }
 
     override fun rename(backend: String, id: String, title: String) =
@@ -225,10 +232,10 @@ class HubSessionBridge(
             clearSearch()
             return
         }
-        submitRpc("search", buildJsonObject { put("query", needle) })
+        submitRpc("search", buildJsonObject { put("query", needle) }, trackWrite = false)
     }
 
-    override fun clearSearch() = submitRpc("search.clear")
+    override fun clearSearch() = submitRpc("search.clear", trackWrite = false)
 
     override fun addProbed(token: String): Result<RemoteHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
@@ -302,20 +309,17 @@ class HubSessionBridge(
         )
 
     override fun setDeviceCwdSync(id: String, path: String): Boolean {
-        val client = ensureReadyClient() ?: return false
-        return runCatching {
-            client.call(
-                "device.setcwd",
-                buildJsonObject {
-                    put("id", id)
-                    put("path", path)
-                },
-            )
+        val params = buildJsonObject {
+            put("id", id)
+            put("path", path)
         }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 同步工作目录失败（$id）：${err.message}")
-            }
-            .isSuccess
+        return runSync(false, trackWrite = true) { client ->
+            runCatching { client.call("device.setcwd", params) }
+                .onFailure { err ->
+                    DiagLog.warn(DiagTopic.App, "zeta-hub 同步工作目录失败（$id）：${err.message}")
+                }
+                .isSuccess
+        }
     }
 
     override fun selectBackend(backend: String) =
@@ -434,14 +438,50 @@ class HubSessionBridge(
         params: JsonObject = JsonObject(emptyMap()),
         notifyOnError: Boolean = false,
         resyncOnError: Boolean = false,
+        trackWrite: Boolean = true,
         onDone: (() -> Unit)? = null,
     ) {
         if (closed.get()) return
-        runCatching {
+        if (trackWrite) pendingWrites.incrementAndGet()
+        val submitted = runCatching {
             rpcExecutor.execute {
-                executeRpc(method, params, notifyOnError, resyncOnError, onDone)
+                try {
+                    executeRpc(method, params, notifyOnError, resyncOnError, onDone)
+                } finally {
+                    if (trackWrite) pendingWrites.decrementAndGet()
+                }
             }
         }
+        if (submitted.isFailure && trackWrite) pendingWrites.decrementAndGet()
+    }
+
+    private fun <T> runSync(
+        fallback: T,
+        trackWrite: Boolean = false,
+        block: (ZetaHubClient) -> T,
+    ): T {
+        if (closed.get()) return fallback
+        if (trackWrite) pendingWrites.incrementAndGet()
+        val future = runCatching {
+            rpcExecutor.submit<T> {
+                try {
+                    if (closed.get()) return@submit fallback
+                    val client = ensureReadyClient() ?: return@submit fallback
+                    block(client)
+                } finally {
+                    if (trackWrite) pendingWrites.decrementAndGet()
+                }
+            }
+        }
+            .getOrElse {
+                if (trackWrite) pendingWrites.decrementAndGet()
+                return fallback
+            }
+        return runCatching { future.get() }
+            .getOrElse {
+                if (it is InterruptedException) Thread.currentThread().interrupt()
+                fallback
+            }
     }
 
     private fun executeRpc(
@@ -476,24 +516,8 @@ class HubSessionBridge(
         }
     }
 
-    private fun ensureReadyClient(): ZetaHubClient? {
-        val client = binding.obtain() ?: return null
-        if (initialSynced.compareAndSet(false, true)) {
-            runCatching {
-                client.start()
-                client.requestSnapshot()
-            }
-                .onFailure { err ->
-                    initialSynced.set(false)
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "拉取 zeta-hub 初始会话快照失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                    return null
-                }
-        }
-        return client
-    }
+    private fun ensureReadyClient(): ZetaHubClient? =
+        binding.obtainSynced(initialSynced, "sessions")
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.putSessionRefs(
         sessions: List<SessionRef>,

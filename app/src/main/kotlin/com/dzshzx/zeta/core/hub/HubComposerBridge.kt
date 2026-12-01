@@ -153,18 +153,10 @@ class HubComposerBridge(
         }
     }
 
-    override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) {
-        submitDraftTask { client ->
-            val params =
-                HubComposerDecoder.encodeSaveParams(key, record, images, persistedImageIds())
-            val raw = client.call("drafts.save", params).jsonObject
-            val reply = HubComposerDecoder.decodeDraftsReply(raw)
-            updatePersistedImages(reply.records)
-            main.post {
-                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
-            }
+    override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) =
+        mutateDrafts("drafts.save") {
+            HubComposerDecoder.encodeSaveParams(key, record, images, persistedImageIds())
         }
-    }
 
     override fun rekeyDraft(from: String, to: String) {
         if (from.isEmpty() || to.isEmpty() || from == to) return
@@ -172,14 +164,7 @@ class HubComposerBridge(
             put("from", from)
             put("to", to)
         }
-        submitDraftTask { client ->
-            val raw = client.call("drafts.rekey", params).jsonObject
-            val reply = HubComposerDecoder.decodeDraftsReply(raw)
-            updatePersistedImages(reply.records)
-            main.post {
-                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
-            }
-        }
+        mutateDrafts("drafts.rekey") { params }
     }
 
     override fun forgetDrafts(keys: Collection<String>) {
@@ -188,8 +173,12 @@ class HubComposerBridge(
         val params = buildJsonObject {
             putJsonArray("keys") { clean.forEach { add(JsonPrimitive(it)) } }
         }
+        mutateDrafts("drafts.forget") { params }
+    }
+
+    private fun mutateDrafts(method: String, buildParams: () -> JsonObject) {
         submitDraftTask { client ->
-            val raw = client.call("drafts.forget", params).jsonObject
+            val raw = client.call(method, buildParams()).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
             updatePersistedImages(reply.records)
             main.post {

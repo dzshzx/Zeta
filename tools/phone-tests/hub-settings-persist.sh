@@ -12,7 +12,7 @@ EXTRA=com.dzshzx.zeta.extra.SETTINGS_PAGE
 TITLE='^自动加载网络图片$'
 
 # files/hub/zeta.json 里 autoLoadRemoteImages 的值（true、false；没有这一项时为空）
-hub_value() { vd hub-prefs autoLoadRemoteImages | tr -d '\r'; }
+hub_value() { hub_pref autoLoadRemoteImages; }
 
 # 冷启动：force-stop 后在测试屏上重开
 relaunch() {

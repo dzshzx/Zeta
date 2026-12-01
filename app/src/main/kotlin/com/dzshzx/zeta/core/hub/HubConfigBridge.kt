@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.core.hub
 
 import androidx.compose.runtime.Immutable
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
@@ -23,6 +22,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -129,6 +129,9 @@ interface ConfigHubBridge {
     /** 同步读取中枢偏好项（`prefs`，供备份与自动检查更新在后台线程调用）。 */
     fun readPrefs(): HubPrefs?
 
+    /** 同步读取中枢偏好项（`prefs`），若期间无新的写入则在主线程投射到 [ConversationHub]（供自动检查更新调用）。 */
+    fun readAndSyncPrefs(): HubPrefs?
+
     /** 异步局部更新中枢偏好项（`prefs.set`）。 */
     fun setPrefs(patch: HubPrefsPatch)
 
@@ -197,6 +200,8 @@ class HubConfigBridge(
     private val closed = AtomicBoolean(false)
     private val prefsWriteGen = AtomicLong(0L)
     private val localClaudeWriteGen = AtomicLong(0L)
+    private val queuedRefreshGen = AtomicLong(NO_REFRESH_QUEUED)
+    private val pendingWrites = AtomicInteger(0)
     private val rpcExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
         Thread(r, "zeta-hub-config").apply { isDaemon = true }
     }
@@ -216,6 +221,12 @@ class HubConfigBridge(
     /** 等待已排队的异步配置 RPC 执行完毕（供测试确定性等待）。 */
     fun flush(timeoutMs: Long = 10_000L) {
         if (closed.get()) return
+        runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
+    }
+
+    /** 等待在途配置写操作执行完毕；无写操作排队时直接返回，不碰执行器。 */
+    fun flushPendingWrites(timeoutMs: Long = 10_000L) {
+        if (closed.get() || pendingWrites.get() == 0) return
         runCatching { rpcExecutor.submit {}.get(timeoutMs, TimeUnit.MILLISECONDS) }
     }
 
@@ -259,97 +270,54 @@ class HubConfigBridge(
     override fun refreshPrefs() {
         if (closed.get()) return
         val expectedGen = prefsWriteGen.get()
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                val raw =
-                    runCatching { client.call("prefs").jsonObject }
-                        .onFailure { err ->
-                            DiagLog.warn(DiagTopic.App, "zeta-hub 读取偏好设置失败：${err.message}")
-                        }
-                        .getOrNull() ?: return@execute
-                val prefs = HubConfigDecoder.decodePrefs(raw)
-                main.post {
-                    if (!closed.get() && prefsWriteGen.get() == expectedGen) {
-                        hub.applyHubPrefs(prefs)
-                    }
-                }
-            }
+        if (!tryQueuePrefsRefresh(expectedGen)) return
+        submitAsync(
+            onFinish = { queuedRefreshGen.compareAndSet(expectedGen, NO_REFRESH_QUEUED) },
+        ) { client ->
+            val prefs = fetchPrefs(client) ?: return@submitAsync
+            postPrefsIfCurrent(expectedGen, prefs)
         }
     }
 
-    override fun readPrefs(): HubPrefs? {
+    override fun readPrefs(): HubPrefs? =
+        runSync(null) { client -> fetchPrefs(client, sync = true) }
+
+    override fun readAndSyncPrefs(): HubPrefs? {
         if (closed.get()) return null
-        val client = binding.obtain() ?: return null
-        return runCatching { HubConfigDecoder.decodePrefs(client.call("prefs").jsonObject) }
-            .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 同步读取偏好设置失败：${err.message}") }
-            .getOrNull()
+        val expectedGen = prefsWriteGen.get()
+        val prefs = runSync(null) { client -> fetchPrefs(client, sync = true) } ?: return null
+        postPrefsIfCurrent(expectedGen, prefs)
+        return prefs
     }
 
     override fun setPrefs(patch: HubPrefsPatch) {
         if (closed.get() || patch.isEmpty) return
         prefsWriteGen.incrementAndGet()
         val params = HubConfigDecoder.encodePrefsPatch(patch)
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                runCatching { client.call("prefs.set", params) }
-                    .onFailure { err ->
-                        DiagLog.warn(DiagTopic.App, "zeta-hub 写入偏好设置失败：${err.message}")
-                    }
-            }
-        }
+        submitAsync(trackWrite = true) { client -> writePrefs(client, params) }
     }
 
     override fun setPrefsSync(patch: HubPrefsPatch): Boolean {
         if (closed.get()) return false
         if (patch.isEmpty) return true
         prefsWriteGen.incrementAndGet()
-        val client = binding.obtain() ?: return false
         val params = HubConfigDecoder.encodePrefsPatch(patch)
-        return runCatching { client.call("prefs.set", params) }
-            .onFailure { err -> DiagLog.warn(DiagTopic.App, "zeta-hub 同步写入偏好设置失败：${err.message}") }
-            .isSuccess
+        return runSync(false, trackWrite = true) { client ->
+            writePrefs(client, params, sync = true)
+        }
     }
 
     override fun refreshLocalClaude(backend: String) {
         if (closed.get()) return
         val expectedGen = localClaudeWriteGen.get()
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                val params = buildJsonObject { put("backend", backend) }
-                val raw =
-                    runCatching { client.call("claudecfg.local", params).jsonObject }
-                        .onFailure { err ->
-                            DiagLog.warn(
-                                DiagTopic.App,
-                                "zeta-hub 读取本地 Claude 设置失败（$backend）：${err.message}",
-                            )
-                        }
-                        .getOrNull() ?: return@execute
-                val local = HubConfigDecoder.decodeLocal(raw)
-                main.post {
-                    if (!closed.get() && localClaudeWriteGen.get() == expectedGen) {
-                        hub.applyHubClaudeLocal(backend, local)
-                    }
-                }
-            }
+        submitAsync { client ->
+            val local = fetchLocalClaude(client, backend) ?: return@submitAsync
+            postLocalClaudeIfCurrent(expectedGen, backend, local)
         }
     }
 
-    override fun readLocalClaude(backend: String): HubClaudeLocal? {
-        if (closed.get()) return null
-        val client = binding.obtain() ?: return null
-        val params = buildJsonObject { put("backend", backend) }
-        return runCatching {
-            HubConfigDecoder.decodeLocal(client.call("claudecfg.local", params).jsonObject)
-        }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 同步读取本地 Claude 设置失败（$backend）：${err.message}")
-            }
-            .getOrNull()
-    }
+    override fun readLocalClaude(backend: String): HubClaudeLocal? =
+        runSync(null) { client -> fetchLocalClaude(client, backend, sync = true) }
 
     override fun setLocalClaude(
         backend: String,
@@ -368,25 +336,9 @@ class HubConfigBridge(
                 clearCompactPercent,
                 autoTitle,
             )
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                val raw =
-                    runCatching { client.call("claudecfg.setlocal", params).jsonObject }
-                        .onFailure { err ->
-                            DiagLog.warn(
-                                DiagTopic.App,
-                                "zeta-hub 写入本地 Claude 设置失败（$backend）：${err.message}",
-                            )
-                        }
-                        .getOrNull() ?: return@execute
-                val local = HubConfigDecoder.decodeLocal(raw)
-                main.post {
-                    if (!closed.get() && localClaudeWriteGen.get() == expectedGen) {
-                        hub.applyHubClaudeLocal(backend, local)
-                    }
-                }
-            }
+        submitAsync(trackWrite = true) { client ->
+            val local = writeLocalClaude(client, backend, params) ?: return@submitAsync
+            postLocalClaudeIfCurrent(expectedGen, backend, local)
         }
     }
 
@@ -399,7 +351,6 @@ class HubConfigBridge(
     ): HubClaudeLocal? {
         if (closed.get()) return null
         localClaudeWriteGen.incrementAndGet()
-        val client = binding.obtain() ?: return null
         val params =
             encodeSetLocalParams(
                 backend,
@@ -408,13 +359,9 @@ class HubConfigBridge(
                 clearCompactPercent,
                 autoTitle,
             )
-        return runCatching {
-            HubConfigDecoder.decodeLocal(client.call("claudecfg.setlocal", params).jsonObject)
+        return runSync(null, trackWrite = true) { client ->
+            writeLocalClaude(client, backend, params, sync = true)
         }
-            .onFailure { err ->
-                DiagLog.warn(DiagTopic.App, "zeta-hub 同步写入本地 Claude 设置失败（$backend）：${err.message}")
-            }
-            .getOrNull()
     }
 
     override fun setDefaultHarness(backend: String, harness: String, ifUnset: Boolean) {
@@ -425,17 +372,14 @@ class HubConfigBridge(
             put("harness", normalized)
             if (ifUnset) put("if_unset", true)
         }
-        runCatching {
-            rpcExecutor.execute {
-                val client = binding.obtain() ?: return@execute
-                runCatching { client.call("device.setharness", params) }
-                    .onFailure { err ->
-                        DiagLog.warn(
-                            DiagTopic.App,
-                            "zeta-hub 写入默认工具失败（$backend）：${err.message}",
-                        )
-                    }
-            }
+        submitAsync(trackWrite = true) { client ->
+            runCatching { client.call("device.setharness", params) }
+                .onFailure { err ->
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "zeta-hub 写入默认工具失败（$backend）：${err.message}",
+                    )
+                }
         }
     }
 
@@ -469,6 +413,149 @@ class HubConfigBridge(
         rpcExecutor.shutdownNow()
     }
 
+    private fun tryQueuePrefsRefresh(gen: Long): Boolean {
+        while (true) {
+            val current = queuedRefreshGen.get()
+            if (current >= gen) return false
+            if (queuedRefreshGen.compareAndSet(current, gen)) return true
+        }
+    }
+
+    private fun submitAsync(
+        trackWrite: Boolean = false,
+        onFinish: (() -> Unit)? = null,
+        block: (ZetaHubClient) -> Unit,
+    ) {
+        if (closed.get()) {
+            onFinish?.invoke()
+            return
+        }
+        if (trackWrite) pendingWrites.incrementAndGet()
+        val submitted = runCatching {
+            rpcExecutor.execute {
+                try {
+                    if (closed.get()) return@execute
+                    val client = binding.obtain() ?: return@execute
+                    block(client)
+                } finally {
+                    onFinish?.invoke()
+                    if (trackWrite) pendingWrites.decrementAndGet()
+                }
+            }
+        }
+        if (submitted.isFailure) {
+            onFinish?.invoke()
+            if (trackWrite) pendingWrites.decrementAndGet()
+        }
+    }
+
+    private fun <T> runSync(
+        fallback: T,
+        trackWrite: Boolean = false,
+        block: (ZetaHubClient) -> T,
+    ): T {
+        if (closed.get()) return fallback
+        if (trackWrite) pendingWrites.incrementAndGet()
+        val future = runCatching {
+            rpcExecutor.submit<T> {
+                try {
+                    if (closed.get()) return@submit fallback
+                    val client = binding.obtain() ?: return@submit fallback
+                    block(client)
+                } finally {
+                    if (trackWrite) pendingWrites.decrementAndGet()
+                }
+            }
+        }
+            .getOrElse {
+                if (trackWrite) pendingWrites.decrementAndGet()
+                return fallback
+            }
+        return runCatching { future.get() }
+            .getOrElse {
+                if (it is InterruptedException) Thread.currentThread().interrupt()
+                fallback
+            }
+    }
+
+    private fun fetchPrefs(client: ZetaHubClient, sync: Boolean = false): HubPrefs? = runCatching {
+        HubConfigDecoder.decodePrefs(client.call("prefs").jsonObject)
+    }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub ${if (sync) "同步" else ""}读取偏好设置失败：${err.message}",
+            )
+        }
+        .getOrNull()
+
+    private fun writePrefs(
+        client: ZetaHubClient,
+        params: JsonObject,
+        sync: Boolean = false,
+    ): Boolean = runCatching {
+        client.call("prefs.set", params)
+    }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub ${if (sync) "同步" else ""}写入偏好设置失败：${err.message}",
+            )
+        }
+        .isSuccess
+
+    private fun fetchLocalClaude(
+        client: ZetaHubClient,
+        backend: String,
+        sync: Boolean = false,
+    ): HubClaudeLocal? = runCatching {
+        val params = buildJsonObject { put("backend", backend) }
+        HubConfigDecoder.decodeLocal(client.call("claudecfg.local", params).jsonObject)
+    }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub ${if (sync) "同步" else ""}读取本地 Claude 设置失败（$backend）：${err.message}",
+            )
+        }
+        .getOrNull()
+
+    private fun writeLocalClaude(
+        client: ZetaHubClient,
+        backend: String,
+        params: JsonObject,
+        sync: Boolean = false,
+    ): HubClaudeLocal? = runCatching {
+        HubConfigDecoder.decodeLocal(client.call("claudecfg.setlocal", params).jsonObject)
+    }
+        .onFailure { err ->
+            DiagLog.warn(
+                DiagTopic.App,
+                "zeta-hub ${if (sync) "同步" else ""}写入本地 Claude 设置失败（$backend）：${err.message}",
+            )
+        }
+        .getOrNull()
+
+    private fun postPrefsIfCurrent(expectedGen: Long, prefs: HubPrefs) {
+        main.post {
+            if (!closed.get() && prefsWriteGen.get() == expectedGen) {
+                hub.applyHubPrefs(prefs)
+            }
+        }
+    }
+
+    private fun postLocalClaudeIfCurrent(
+        expectedGen: Long,
+        backend: String,
+        local: HubClaudeLocal,
+    ) {
+        main.post {
+            if (!closed.get() && localClaudeWriteGen.get() == expectedGen) {
+                hub.applyHubClaudeLocal(backend, local)
+            }
+        }
+    }
+
     private fun encodeSetLocalParams(
         backend: String,
         autoCompact: Boolean?,
@@ -498,10 +585,11 @@ class HubConfigBridge(
     companion object {
         private const val MODELS_TIMEOUT_MS = 65_000L
         private const val AGY_SETTINGS_TIMEOUT_MS = 65_000L
+        private const val NO_REFRESH_QUEUED = -1L
     }
 }
 
-/** 解码 `prefs`、`claudecfg.local`、`claudecfg.models` 与 `devices` 中的配置相关字段。 */
+/** 解码 `prefs`、`claudecfg.local` 与 `claudecfg.models` 中的配置相关字段。 */
 internal object HubConfigDecoder {
     fun decodePrefs(obj: JsonObject): HubPrefs {
         val dark = (obj["dark"] as? JsonPrimitive)?.takeUnless { it.isString }?.booleanOrNull
@@ -562,18 +650,5 @@ internal object HubConfigDecoder {
                 )
         }
         return HubModelChoices(source = source, models = models)
-    }
-
-    fun decodeDeviceHarnesses(array: JsonArray): Map<String, String> {
-        val out = LinkedHashMap<String, String>()
-        for (item in array) {
-            val obj = item as? JsonObject ?: continue
-            val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: continue
-            val harness = obj.str("default_harness")?.takeIf { it.isNotEmpty() } ?: continue
-            if (id == Backends.LOCAL || id.isNotEmpty()) {
-                out[id] = Harnesses.normalize(harness)
-            }
-        }
-        return out
     }
 }

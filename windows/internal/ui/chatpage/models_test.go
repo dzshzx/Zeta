@@ -363,3 +363,15 @@ func TestComposerAgyOrchestratorSubmenu(t *testing.T) {
 		t.Fatalf("Orchestrator 旁边没写选中的预设：%q", texts)
 	}
 }
+
+// SetDefaultModel 变更中转默认模型后，必须递增 source.gen 以刷新缓存的 ModelMenuSpec 按钮文案。
+func TestSetDefaultModelInvalidatesModelMenuCache(t *testing.T) {
+	f := newChatFixture(t)
+	f.answers["config.models.read"] = `{"relay":"gw","model":"relay-a","models":[{"id":"relay-a","displayName":"Relay A"},{"id":"relay-b","displayName":"Relay B"}]}`
+	f.newChat(t)
+	f.see(t, "默认（Relay A）")
+
+	f.app.SetDefaultModel(f.id, sessionproto.HarnessClaude, f.hub.Remote(f.id), "relay-b")
+	f.tt.Frame()
+	f.see(t, "默认（Relay B）")
+}

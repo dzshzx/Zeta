@@ -299,9 +299,13 @@ type retainLogDevices struct {
 	retainLog [][]string
 }
 
-func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
+func (d *retainLogDevices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
 	d.retainLog = append(d.retainLog, slices.Clone(ids))
-	d.Devices.Retain(ids, dropDebianTargets...)
+	return d.Devices.PrepareRetain(ids, dropDebianTargets...)
+}
+
+func (d *retainLogDevices) Retain(ids []string, dropDebianTargets ...string) {
+	d.PrepareRetain(ids, dropDebianTargets...)()
 }
 
 func TestUpdateHostKeyChangeDropsExistingLink(t *testing.T) {

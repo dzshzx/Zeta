@@ -1,11 +1,11 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionList
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
+import java.util.UUID
 
 /** 轻量内存 [SessionHubBridge]，同步回推搜索结果，供不拉起真实 `zeta-hub` 的单测与截图测试使用。 */
 internal class FakeSessionBridge(
@@ -92,7 +92,7 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
     ): Result<RemoteHost> =
         Result.success(
             RemoteHost(
-                id = Backends.newId(),
+                id = "r-" + UUID.randomUUID().toString().take(8),
                 customName = null,
                 target = target,
                 home = home,

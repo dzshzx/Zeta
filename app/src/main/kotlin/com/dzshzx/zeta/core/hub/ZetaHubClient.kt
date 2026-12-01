@@ -96,6 +96,8 @@ class ZetaHubClient(
 
     @Volatile private var child: Child? = null
     private val closed = AtomicBoolean(false)
+    private val initialSnapshotRequested = AtomicBoolean(false)
+    @Volatile private var initialSnapshotDelivered = false
     private val shutdownLatch = CountDownLatch(1)
     private val ids = AtomicLong(0L)
 
@@ -189,6 +191,20 @@ class ZetaHubClient(
             deltaStalled = false
         }
         schedulePushDrain()
+    }
+
+    /**
+     * 按当前子进程生命周期去重触发一次初始全量快照：首个调用者负责入队 `state.snapshot`，共用监听器的其他 Bridge 不再重复并发拉取；
+     * 若启动或首次拉取失败则回滚标记允许后续重试。
+     */
+    fun ensureInitialSnapshot() {
+        ensureRunning()
+        if (!initialSnapshotRequested.compareAndSet(false, true)) return
+        runCatching { requestSnapshot() }
+            .onFailure {
+                initialSnapshotRequested.set(false)
+                throw it
+            }
     }
 
     /** 拉取全量状态快照，并更新内部跟踪的 [stateSeq]。 */
@@ -425,6 +441,8 @@ class ZetaHubClient(
                         spawned.discard()
                         throw HubException("zeta-hub is shut down")
                     }
+                    initialSnapshotRequested.set(false)
+                    initialSnapshotDelivered = false
                     spawned.ready = true
                     synchronized(stateLock) { child = spawned }
                     startedPid = spawned.pid
@@ -627,24 +645,23 @@ class ZetaHubClient(
     }
 
     private fun tryPullSnapshot(active: Child): Boolean {
-        val needed =
-            synchronized(pushLock) {
-                if (!snapshotRequested) return false
-                snapshotRequested = false
-                deltaStalled = false
-                true
-            }
-        if (!needed) return false
+        synchronized(pushLock) {
+            if (!snapshotRequested) return false
+            snapshotRequested = false
+            deltaStalled = false
+        }
         val snap =
             runCatching { fetchSnapshot(active) }
                 .onFailure { err ->
+                    synchronized(pushLock) { deltaStalled = true }
+                    if (!initialSnapshotDelivered) initialSnapshotRequested.set(false)
                     DiagLog.warn(
                         DiagTopic.App,
                         "拉取 zeta-hub 整份状态没成：${err.message ?: err.javaClass.simpleName}",
                     )
-                    synchronized(pushLock) { deltaStalled = true }
                 }
                 .getOrNull() ?: return true
+        initialSnapshotDelivered = true
         val seq = snap.long("seq") ?: 0L
         dispatchDelta(HubDelta(seq = seq, baseSeq = seq, full = true, state = snap, raw = snap))
         return true

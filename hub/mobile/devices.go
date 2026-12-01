@@ -296,17 +296,27 @@ func (c *Core) dropDirectKey(key string) {
 }
 
 func (c *Core) clearHostsKey(key string) error {
-	var updateErr error
+	var (
+		closes    []func()
+		updateErr error
+	)
 	c.Do(func() {
 		for _, x := range slices.Clone(c.hub.Hosts()) {
 			if x.Via == sshlink.ViaDirect && x.Key == key {
 				x.Key = ""
-				if err := c.hub.UpdateHost(x); err != nil && updateErr == nil {
+				closeMasters, err := c.hub.PrepareUpdateHost(x)
+				if closeMasters != nil {
+					closes = append(closes, closeMasters)
+				}
+				if err != nil && updateErr == nil {
 					updateErr = err
 				}
 			}
 		}
 	})
+	for _, fn := range closes {
+		fn()
+	}
 	return updateErr
 }
 
@@ -389,7 +399,10 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 	if cur.Via != sshlink.ViaDirect || cur.Key == key {
 		return ok, nil
 	}
-	var saveErr error
+	var (
+		closeMasters func()
+		saveErr      error
+	)
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
 		if !still || p.ID == settings.Local {
@@ -400,8 +413,11 @@ func (c *Core) setDeviceKey(p deviceKeyParams) (any, error) {
 			return
 		}
 		x.Key = key
-		saveErr = c.hub.UpdateHost(x)
+		closeMasters, saveErr = c.hub.PrepareUpdateHost(x)
 	})
+	if closeMasters != nil {
+		closeMasters()
+	}
 	if saveErr != nil {
 		return nil, saveErr
 	}
@@ -425,7 +441,10 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var saveErr error
+	var (
+		closeMasters func()
+		saveErr      error
+	)
 	c.Do(func() {
 		x, still := c.hub.Host(p.ID)
 		if !still || p.ID == settings.Local {
@@ -440,8 +459,11 @@ func (c *Core) setDeviceVia(p deviceSetViaParams) (any, error) {
 		x.Target = target
 		x.HostKey = hostKey
 		x.Key = key
-		saveErr = c.hub.UpdateHost(x)
+		closeMasters, saveErr = c.hub.PrepareUpdateHost(x)
 	})
+	if closeMasters != nil {
+		closeMasters()
+	}
 	if saveErr != nil {
 		return nil, saveErr
 	}

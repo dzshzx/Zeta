@@ -144,28 +144,34 @@ internal class AppUpdates private constructor(private val app: Context) {
         fgCheckJob = scope.launch { autoCheckIfDue() }
     }
 
+    private fun checkedToday(checkedAt: Long): Boolean =
+        LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), ZoneId.systemDefault()) ==
+            LocalDate.now()
+
     private suspend fun autoCheckIfDue() {
         val hub = hub()
-        val prefs = withContext(Dispatchers.IO) { hub?.configBridge?.readPrefs() }
-        if (prefs != null) hub?.applyHubPrefs(prefs)
+        val skipRpc =
+            hub != null &&
+                hub.prefsSynced &&
+                (!hub.autoUpdateCheck || checkedToday(hub.updateCheckedAt))
+        val prefs =
+            if (skipRpc) null
+            else withContext(Dispatchers.IO) { hub?.configBridge?.readAndSyncPrefs() }
         val autoCheck = prefs?.autoUpdateCheck ?: (hub?.autoUpdateCheck ?: true)
         val checkedAt = prefs?.updateCheckedAt ?: (hub?.updateCheckedAt ?: 0L)
         if (!autoCheck || state == UpdateState.Checking || state is UpdateState.Available) return
-        val today = LocalDate.now()
-        if (LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), ZoneId.systemDefault()) == today) {
-            return
-        }
+        if (checkedToday(checkedAt)) return
         hub?.setUpdateCheckedAt(System.currentTimeMillis())
-        checkNow(notify = true)
+        checkNow(notify = true, notified = prefs?.updateNotified ?: hub?.updateNotified ?: 0)
     }
 
-    private suspend fun checkNow(notify: Boolean) {
+    private suspend fun checkNow(notify: Boolean, notified: Int = 0) {
         state = UpdateState.Checking
         state =
             try {
                 val manifest = http.manifest(UpdateTrust.manifestUrl(settings))
                 if (manifest.isNewerThan(BuildConfig.VERSION_CODE)) {
-                    if (notify) notifyOnce(manifest)
+                    if (notify) notifyOnce(manifest, notified)
                     UpdateState.Available(manifest)
                 } else {
                     UpdateState.UpToDate
@@ -296,13 +302,10 @@ internal class AppUpdates private constructor(private val app: Context) {
     }
 
     /** 同一个新版本只发一次通知，点开到「版本更新」页。 */
-    private suspend fun notifyOnce(manifest: UpdateManifest) {
+    private fun notifyOnce(manifest: UpdateManifest, notified: Int) {
         val hub = hub()
-        val notified =
-            withContext(Dispatchers.IO) { hub?.configBridge?.readPrefs()?.updateNotified }
-                ?: hub?.updateNotified
-                ?: 0
-        if (notified == manifest.versionCode) return
+        val alreadyNotified = if (notified > 0) notified else hub?.updateNotified ?: 0
+        if (alreadyNotified == manifest.versionCode) return
         hub?.setUpdateNotified(manifest.versionCode)
         val open =
             Intent(app, MainActivity::class.java)

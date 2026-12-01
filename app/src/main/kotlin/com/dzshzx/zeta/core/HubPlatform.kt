@@ -67,9 +67,6 @@ interface HubPlatform {
     /** 外面送进来的一个文件地址 [uri]（分享来的 content://）。 */
     fun sharedFile(uri: String): PickedFile
 
-    /** 常用指令（聊天页输入框左边的“+”里）。 */
-    val prompts: PromptList
-
     /** 起了对话 [conversation]、还在跑的定时任务或通知触发规则叫什么；不是后台运行起的为 null。 */
     fun unattendedName(conversation: Conversation): String?
 

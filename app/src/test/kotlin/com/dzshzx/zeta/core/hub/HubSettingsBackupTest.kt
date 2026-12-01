@@ -98,7 +98,7 @@ class HubSettingsBackupTest {
         hub.sessionList.setSort(SessionSort.Created)
         val pinUuid = "0a1b2c3d-0000-4000-8000-000000000001"
         assertTrue(hub.sessionList.bridge!!.importPins(listOf(pinUuid)))
-        hub.platform.prompts.update { listOf(SavedPrompt("p1", "简报", "总结今日进展")) }
+        hub.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展")))
         hub.settings.keepScreenOn = false
         platform.flushHubSync()
 
@@ -131,7 +131,7 @@ class HubSettingsBackupTest {
         )
         hub.sessionList.setSort(SessionSort.Replied)
         assertTrue(hub.sessionList.bridge!!.importPins(emptyList()))
-        hub.platform.prompts.update { emptyList() }
+        hub.prompts.replace(emptyList())
         hub.settings.keepScreenOn = true
         platform.flushHubSync()
         assertNull("清空 dark 后冷启动首帧缓存也应清除", hub.settings.darkThemeCache)
@@ -171,7 +171,7 @@ class HubSettingsBackupTest {
         assertEquals(setOf(pinUuid), hub.sessionList.bridge!!.listPins())
         assertEquals(
             listOf("简报" to "总结今日进展"),
-            hub.platform.prompts.load().map { it.name to it.text },
+            hub.prompts.load().map { it.name to it.text },
         )
         assertFalse(hub.settings.keepScreenOn)
 

@@ -6,10 +6,12 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -304,14 +306,33 @@ func (c *Core) checkComposerPaths(p composerCheckPathsParams) (ComposerCheckPath
 	var check func(string) (hostlink.PathKind, error)
 	c.Do(func() { check = c.hub.PathChecker(p.Backend) })
 	kinds := make([]string, len(p.Paths))
-	for i, path := range p.Paths {
+	resolve := func(path string) string {
 		kind, err := check(path)
 		if err != nil {
-			kinds[i] = "unknown"
-			continue
+			return "unknown"
 		}
-		kinds[i] = pathKindString(kind)
+		return pathKindString(kind)
 	}
+	if len(p.Paths) == 1 {
+		kinds[0] = resolve(p.Paths[0])
+		return ComposerCheckPathsReply{Kinds: kinds}, nil
+	}
+	const maxCheckPathsConcurrency = 4
+	sem := make(chan struct{}, min(maxCheckPathsConcurrency, len(p.Paths)))
+	var wg sync.WaitGroup
+	for i, path := range p.Paths {
+		kinds[i] = "unknown"
+		sem <- struct{}{}
+		wg.Add(1)
+		sshlink.Go("mobile.checkPaths", func() {
+			defer func() {
+				<-sem
+				wg.Done()
+			}()
+			kinds[i] = resolve(path)
+		})
+	}
+	wg.Wait()
 	return ComposerCheckPathsReply{Kinds: kinds}, nil
 }
 

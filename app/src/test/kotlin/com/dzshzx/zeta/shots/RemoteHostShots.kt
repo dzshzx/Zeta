@@ -53,7 +53,6 @@ class RemoteHostShots : ShotTest() {
         hub.applyHubDevices(
             HubDevicesPatch(
                 full = false,
-                devicesUpdated = true,
                 remoteHosts = hosts,
                 backendUpdated = selected != null,
                 backend = selected,
@@ -288,7 +287,6 @@ class RemoteHostShots : ShotTest() {
         hub.applyHubDevices(
             HubDevicesPatch(
                 full = false,
-                devicesUpdated = true,
                 remoteHosts = hosts,
                 backendUpdated = true,
                 backend = "r-00000002",

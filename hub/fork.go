@@ -45,14 +45,7 @@ func (h *Hub) detachChatForking(ch *Chat, reason string) {
 			fk.srcHandled = true
 			h.endConv(fk.srcChat.Backend, fk.srcChat.Conv, reason)
 		}
-		if len(fk.waiters) > 0 {
-			waiters := fk.waiters
-			fk.waiters = nil
-			werr := locales.Err(locales.MobileChatNotOpen)
-			for _, w := range waiters {
-				w(nil, werr)
-			}
-		}
+		notifyChatWaiters(&fk.waiters, nil, locales.Err(locales.MobileChatNotOpen))
 	}
 }
 
@@ -111,9 +104,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 		if err != nil {
 			werr = err
 		}
-		for _, w := range fk.waiters {
-			w(nil, werr)
-		}
+		notifyChatWaiters(&fk.waiters, nil, werr)
 		return
 	}
 
@@ -125,9 +116,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 		if failed != nil {
 			failed(err)
 		}
-		for _, w := range fk.waiters {
-			w(nil, err)
-		}
+		notifyChatWaiters(&fk.waiters, nil, err)
 		return
 	}
 
@@ -142,9 +131,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 	fk.chat.Opening = false
 	fk.chat.Conv = fork
 	fk.chat.key = fork.Key()
-	for _, w := range fk.waiters {
-		w(fork, nil)
-	}
+	notifyChatWaiters(&fk.waiters, fork, nil)
 }
 
 func (h *Hub) leaveSrcChat(c *Chat) {

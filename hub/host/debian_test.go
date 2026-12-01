@@ -429,3 +429,24 @@ func TestDevicesDebianConfigHostsSingleSuAndColdMasterCleanup(t *testing.T) {
 		t.Fatalf("DropAll did not close probed-only target:\n%s", logged)
 	}
 }
+
+func TestDevicesPrepareRetainDefersCloseMasters(t *testing.T) {
+	f := newFakeDebianHost(t)
+	devices := &Devices{}
+	devices.SetLocal(f.env)
+	devices.SetTimeZone("Asia/Shanghai")
+
+	_ = os.Remove(f.sshLog)
+	closeMasters := devices.PrepareRetain(nil, "deferred-box")
+	if data, err := os.ReadFile(f.sshLog); err == nil && strings.TrimSpace(string(data)) != "" {
+		t.Fatalf("PrepareRetain should not run ssh -O exit before calling returned closure:\n%s", data)
+	}
+	closeMasters()
+	logged, err := os.ReadFile(f.sshLog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(logged), "-o ControlPath=~/.ssh/zeta-%C -O exit -- deferred-box") {
+		t.Fatalf("returned closure did not close deferred master:\n%s", logged)
+	}
+}

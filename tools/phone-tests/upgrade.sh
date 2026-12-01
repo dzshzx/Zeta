@@ -37,7 +37,7 @@ OLD_APK=${XDG_CACHE_HOME:-$HOME/.cache}/zeta/tag-apk/$FROM.apk
 # 测试值。设置都取和默认不同的值，升级后才看得出是不是原样保留
 ID=$(cat /proc/sys/kernel/random/uuid)
 SESSION_DIR=/tmp/zeta-upgrade-test
-HOST_ID=r-upgrade # 远程主机的编号要以 r- 开头，否则读的时候当坏条目跳过（RemoteHosts.decode）
+HOST_ID=r-upgrade # 远程主机的编号要以 r- 开头，否则中枢读盘时当坏条目跳过
 HOST_NAME=升级测试主机
 LOCAL_NAME=升级测试本机
 LOCAL_CWD=/tmp

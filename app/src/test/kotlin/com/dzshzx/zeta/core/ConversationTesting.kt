@@ -332,6 +332,24 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         text: String,
         images: List<ConvImage>,
         files: List<String>,
+        onFailed: (String) -> Unit,
+        onDone: () -> Unit,
+    ) =
+        dispatchSend(
+            conversation = conversation,
+            text = text,
+            files = files,
+            mode = null,
+            rules = null,
+            onFailed = onFailed,
+            onDone = onDone,
+            allowAll = false,
+        )
+
+    private fun dispatchSend(
+        conversation: Conversation,
+        text: String,
+        files: List<String>,
         mode: String?,
         rules: JsonObject?,
         onFailed: (String) -> Unit,
@@ -371,10 +389,9 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             spec.title,
             spec.harness,
         )
-        send(
+        dispatchSend(
             conversation = conversation,
             text = spec.text,
-            images = emptyList(),
             files = emptyList(),
             mode = spec.mode,
             rules = spec.rules,
@@ -393,10 +410,9 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         allowAll: Boolean,
         onDone: (String?) -> Unit,
     ) {
-        send(
+        dispatchSend(
             conversation = conversation,
             text = text,
-            images = emptyList(),
             files = emptyList(),
             mode = mode,
             rules = rules,
@@ -627,6 +643,8 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
     override fun refreshPrefs() = Unit
 
     override fun readPrefs(): com.dzshzx.zeta.core.hub.HubPrefs? = null
+
+    override fun readAndSyncPrefs(): com.dzshzx.zeta.core.hub.HubPrefs? = null
 
     override fun setPrefs(patch: com.dzshzx.zeta.core.hub.HubPrefsPatch) = Unit
 

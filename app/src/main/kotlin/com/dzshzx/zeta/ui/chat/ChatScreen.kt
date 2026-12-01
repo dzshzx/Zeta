@@ -913,9 +913,7 @@ private fun ConversationInput(
             harness = conversation.harness,
             tools = {
                 val shownMode = conversation.shownPermissionMode
-                val shownModeLabel =
-                    if (shownMode != null && conversation.view.state.mode.shown.isEmpty()) ""
-                    else conversation.permissionModeLabel
+                val shownModeLabel = conversation.permissionModeLabel
                 if (conversation.harness == Harnesses.AGY) {
                     AgyPermissionChip(
                         mode = shownMode,

@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.AgyGCP
@@ -194,7 +193,7 @@ class HubAccountsBridgeTest {
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(hubDir),
             mapOf(
-                "remoteHosts" to HubJsonEntry.string(RemoteHosts.encode(listOf(host))),
+                "remoteHosts" to HubJsonEntry.string(HubJsonStore.encodeRemoteHosts(listOf(host))),
                 "backend" to HubJsonEntry.string(host.id),
             ),
         )

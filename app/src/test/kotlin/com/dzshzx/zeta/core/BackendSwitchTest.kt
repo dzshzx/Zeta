@@ -183,10 +183,10 @@ class BackendSwitchTest {
         assertEquals("ssh://$DIRECT_TARGET", target)
         hub.current.core { it.copy(busy = true) }
         assertTrue(hub.hostWorking(direct.id))
-        assertFalse(hub.changeVia(direct.id, RemoteHost.Via.Debian, target, null))
+        assertFalse(hub.applyViaChanged(direct.id, RemoteHost.Via.Debian, target, null))
         assertEquals(direct, hub.remoteHost(direct.id))
         hub.current.core { it.copy(busy = false) }
-        assertTrue(hub.changeVia(direct.id, RemoteHost.Via.Debian, target, "ignored"))
+        assertTrue(hub.applyViaChanged(direct.id, RemoteHost.Via.Debian, target, "ignored"))
         val changed = hub.remoteHost(direct.id)!!
         assertEquals(RemoteHost.Via.Debian, changed.via)
         assertEquals(target, changed.target)
@@ -224,9 +224,7 @@ class BackendSwitchTest {
         assertEquals("「工作站」已断开，请在设置中该设备的页面开启「连接」", hub.unavailable(remote.id))
         assertSame(opened, hub.current)
         assertFalse(hub.hostWorking(remote.id))
-        assertFalse(
-            RemoteHosts.decode(RemoteHosts.encode(hub.remoteHosts)).single().connected,
-        )
+        assertFalse(hub.remoteHosts.single().connected)
         hub.setConnected(remote.id, true)
         assertTrue(hub.usable(remote.id))
         assertNotSame(opened, hub.current)

@@ -30,6 +30,8 @@ type chatPane struct {
 	state chat.State
 	// harness 是第一次看到这份对话状态时那台设备的 Claude Code 模型清单；还是它时才拿对话报的清单去更新（models.go）。
 	harness *harnessModels
+	// modelMenu 缓存按当前模型来源与对话状态算好的 ModelMenuSpec，输入不变时每帧直接复用。
+	modelMenu modelMenuCache
 	// connected：对话开着、连接在；断线重连期间为假，照旧显示，操作会失败。
 	connected bool
 	// historyDue：核心读过会话记录（见过 loading_history），读出的条目还没到（loadingHistory）。

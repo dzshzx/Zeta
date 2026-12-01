@@ -63,11 +63,8 @@ interface ConversationHubBridge {
         text: String,
         images: List<ConvImage>,
         files: List<String>,
-        mode: String?,
-        rules: JsonObject?,
         onFailed: (String) -> Unit,
         onDone: () -> Unit,
-        allowAll: Boolean = false,
     )
 
     fun openBackgroundAndSend(
@@ -292,7 +289,9 @@ class HubConversationBridge(
     ) {
         val token = prepareOpen(conversation)
         val params = HubConvParams.openParams(backend, sessionId, file, cwd, title, harness)
-        submitRpc { client -> openChat(client, conversation, "open", params, token) }
+        submitRpc(flushSettings = true) { client ->
+            openChat(client, conversation, "open", params, token)
+        }
     }
 
     override fun startNew(
@@ -303,13 +302,15 @@ class HubConversationBridge(
     ) {
         val token = prepareOpen(conversation)
         val params = HubConvParams.newParams(backend, cwd, harness)
-        submitRpc { client -> openChat(client, conversation, "new", params, token) }
+        submitRpc(flushSettings = true) { client ->
+            openChat(client, conversation, "new", params, token)
+        }
     }
 
     override fun fork(child: Conversation, last: String) {
         val token = prepareOpen(child)
         val params = buildJsonObject { put("last", last) }
-        submitRpc { client -> openChat(client, child, "fork", params, token) }
+        submitRpc(flushSettings = true) { client -> openChat(client, child, "fork", params, token) }
     }
 
     override fun closeCurrent() {
@@ -330,13 +331,10 @@ class HubConversationBridge(
         text: String,
         images: List<ConvImage>,
         files: List<String>,
-        mode: String?,
-        rules: JsonObject?,
         onFailed: (String) -> Unit,
         onDone: () -> Unit,
-        allowAll: Boolean,
     ) {
-        val params = HubConvParams.sendParams(text, images, files, mode, rules, allowAll)
+        val params = HubConvParams.sendParams(text, images, files)
         submitRpc { client ->
             runCatching {
                 ensureCurrentOpened(client, conversation)
@@ -355,7 +353,7 @@ class HubConversationBridge(
         spec: HubBackgroundSendSpec,
         onDone: (convId: String?, error: String?) -> Unit,
     ) {
-        submitRpc { client ->
+        submitRpc(flushSettings = true) { client ->
             runCatching { openBackgroundFor(client, conversation, spec) }
                 .onSuccess { info ->
                     val err = if (info == null) Strings.coreConvCantOpen() else null
@@ -409,6 +407,7 @@ class HubConversationBridge(
                 rules = rules,
                 unattended = unattended,
             ) ?: return Strings.coreConvClosed()
+        flushSettingsSync()
         return runCatching { openBackgroundFor(client, conversation, spec) }
             .fold(
                 onSuccess = { info -> if (info == null) Strings.coreConvCantOpen() else null },
@@ -467,6 +466,7 @@ class HubConversationBridge(
                 return it
             }
         val spec = bgSpecFor(conversation) ?: return null
+        flushSettingsSync()
         return openBackgroundFor(client, conversation, spec)?.convId
     }
 
@@ -1127,6 +1127,7 @@ class HubConversationBridge(
 
     private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
         if (activeChatTarget === conversation && !convIdOf(conversation).isNullOrEmpty()) return
+        flushSettingsSync()
         openCurrent(client, conversation)
     }
 
@@ -1217,13 +1218,13 @@ class HubConversationBridge(
         }
     }
 
-    private fun submitRpc(block: (ZetaHubClient) -> Unit) {
+    private fun submitRpc(flushSettings: Boolean = false, block: (ZetaHubClient) -> Unit) {
         if (closed.get()) return
         runCatching {
             rpcExecutor.execute {
                 if (closed.get()) return@execute
                 val client = ensureReadyClient() ?: return@execute
-                flushSettingsSync()
+                if (flushSettings) flushSettingsSync()
                 runCatching { block(client) }
                     .onFailure { err ->
                         DiagLog.warn(
@@ -1235,24 +1236,7 @@ class HubConversationBridge(
         }
     }
 
-    private fun ensureReadyClient(): ZetaHubClient? {
-        val client = binding.obtain() ?: return null
-        if (initialSynced.compareAndSet(false, true)) {
-            runCatching {
-                client.start()
-                client.requestSnapshot()
-            }
-                .onFailure { err ->
-                    initialSynced.set(false)
-                    DiagLog.warn(
-                        DiagTopic.App,
-                        "拉取 zeta-hub 初始对话快照失败：${err.message ?: err.javaClass.simpleName}",
-                    )
-                    return null
-                }
-        }
-        return client
-    }
+    private fun ensureReadyClient(): ZetaHubClient? = binding.obtainSynced(initialSynced, "chat")
 
     override fun mcpStatus(conversation: Conversation): List<McpServer> =
         mcpServersOf(callMcp("chat.mcp_status", JsonObject(emptyMap())))

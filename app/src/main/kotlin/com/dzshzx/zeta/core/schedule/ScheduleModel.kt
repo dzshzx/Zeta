@@ -618,7 +618,8 @@ object Schedules {
         val rule = decodeRule(o.obj("rule")) ?: return null
         val harness = Harnesses.normalize(o.str("harness"))
         val rawMode = o.str("permissionMode")?.takeIf { it.isNotBlank() } ?: DEFAULT_MODE
-        val legacyBypass = harness == Harnesses.AGY && rawMode == "bypassPermissions"
+        val (permissionMode, allowAll) =
+            Harnesses.normalizePermission(harness, rawMode, o.bool("allowAll") == true)
         return ScheduledTask(
             id = id,
             name =
@@ -629,8 +630,8 @@ object Schedules {
             enabled = o.bool("enabled") ?: true,
             cwd = o.str("cwd")?.takeIf { it.isNotBlank() },
             model = o.str("model")?.takeIf { it.isNotBlank() },
-            permissionMode = if (legacyBypass) "auto" else rawMode,
-            allowAll = harness == Harnesses.AGY && (legacyBypass || o.bool("allowAll") == true),
+            permissionMode = permissionMode,
+            allowAll = allowAll,
             newSession = o.bool("newSession") ?: true,
             sessionId = o.str("sessionId")?.takeIf { it.isNotBlank() },
             onlyOnChange = o.bool("onlyOnChange") == true,

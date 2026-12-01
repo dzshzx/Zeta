@@ -283,3 +283,71 @@ func TestSearchOlderTitlesNotStarvedBySlowTopSession(t *testing.T) {
 		t.Fatalf("matches=%v done=%+v (expected unstarved older hit and incomplete top FIFO timeout)", matches, done)
 	}
 }
+
+func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	for i := range listLimit {
+		id := fmt.Sprintf("77777777-0000-0000-0000-%012d", i+1)
+		p := e.root + "/-p/" + id + ".jsonl"
+		writeLines(t, p, `{"type":"user","message":{"content":"filler"}}`)
+		mt := now.Add(-time.Duration(i+1) * time.Minute)
+		_ = os.Chtimes(p, mt, mt)
+	}
+
+	// 短记录：尾部就有回答，summaryCache.get 一次即标记 hasReply=true。
+	shortID := "77777777-0000-0000-0001-000000000001"
+	shortPath := e.root + "/-p/" + shortID + ".jsonl"
+	writeLines(t, shortPath,
+		`{"type":"user","timestamp":"2026-11-02T10:00:00Z","message":{"content":"short older session"}}`,
+		`{"type":"assistant","timestamp":"2026-11-02T10:00:08Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
+		`{"type":"custom-title","customTitle":"Short Replied Title"}`,
+	)
+	_ = os.Chtimes(shortPath, now.Add(-200*time.Hour), now.Add(-200*time.Hour))
+
+	// 长记录：回答落在头尾 64KB 之外，未命中时不补齐，命中后由 ensureReply 补齐并置 hasReply=true。
+	longID := "77777777-0000-0000-0001-000000000002"
+	longPath := e.root + "/-p/" + longID + ".jsonl"
+	writeLines(t, longPath,
+		`{"type":"user","timestamp":"2026-11-02T09:00:00Z","message":{"content":"long older session"}}`,
+		`{"type":"assistant","timestamp":"2026-11-02T09:00:07Z","message":{"stop_reason":"end_turn","content":[{"type":"text","text":"done"}]}}`,
+		strings.Repeat(`{"type":"progress","data":"pad"}`+"\n", 2500)+`{"type":"custom-title","customTitle":"Long Replied Title"}`,
+	)
+	_ = os.Chtimes(longPath, now.Add(-201*time.Hour), now.Add(-201*time.Hour))
+
+	// 先搜短记录，顺带扫过长记录（长记录未命中）：验证短记录直接 hasReply=true，长记录 hasReply=false。
+	m1, _, err := searched(t, e, "short replied")
+	if err != nil || len(m1) != 1 {
+		t.Fatalf("short search = %v, %v", m1, err)
+	}
+	wantShortReplied := time.Date(2026, 11, 2, 10, 0, 8, 0, time.UTC).UnixMilli()
+	if got := num(t, asObj(m1[0]["item"])["replied"]); got != wantShortReplied {
+		t.Fatalf("short replied = %d, want %d", got, wantShortReplied)
+	}
+	e.summaries.mu.RLock()
+	shortEntry := e.summaries.entries[shortPath]
+	longEntryBefore := e.summaries.entries[longPath]
+	e.summaries.mu.RUnlock()
+	if !shortEntry.hasReply || shortEntry.s.replied != wantShortReplied {
+		t.Fatalf("short cache entry = %+v, want hasReply=true replied=%d", shortEntry, wantShortReplied)
+	}
+	if longEntryBefore.hasReply {
+		t.Fatalf("unmatched long cache entry should not have hasReply yet: %+v", longEntryBefore)
+	}
+
+	// 再搜长记录：命中后 ensureReply 补齐精确 replied 并缓存 hasReply=true。
+	m2, _, err := searched(t, e, "long replied")
+	if err != nil || len(m2) != 1 {
+		t.Fatalf("long search = %v, %v", m2, err)
+	}
+	wantLongReplied := time.Date(2026, 11, 2, 9, 0, 7, 0, time.UTC).UnixMilli()
+	if got := num(t, asObj(m2[0]["item"])["replied"]); got != wantLongReplied {
+		t.Fatalf("long replied = %d, want %d", got, wantLongReplied)
+	}
+	e.summaries.mu.RLock()
+	longEntryAfter := e.summaries.entries[longPath]
+	e.summaries.mu.RUnlock()
+	if !longEntryAfter.hasReply || longEntryAfter.s.replied != wantLongReplied {
+		t.Fatalf("long cache entry after hit = %+v, want hasReply=true replied=%d", longEntryAfter, wantLongReplied)
+	}
+}

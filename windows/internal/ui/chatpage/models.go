@@ -82,6 +82,7 @@ func (a *Page) modelSourceFor(id, tool string, r *hub.Remote, reopen bool) *mode
 		return s
 	case s.catalog.Relay != "":
 		s.harness = &harnessModels{}
+		s.gen++
 	}
 	a.readCatalog(s)
 	return s
@@ -240,7 +241,8 @@ func (a *Page) ForgetModels(id string) {
 
 // SetDefaultModel 是设备页的配置页改了设备 id 上工具 tool 的默认模型：那份模型来源还对应连接 r 时记下 model。
 func (a *Page) SetDefaultModel(id, tool string, r *hub.Remote, model string) {
-	if s := a.modelLists[modelListKey(id, tool)]; s.current(r) {
+	if s := a.modelLists[modelListKey(id, tool)]; s.current(r) && s.catalog.Model != model {
 		s.catalog.Model = model
+		s.gen++
 	}
 }

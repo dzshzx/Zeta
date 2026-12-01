@@ -102,7 +102,7 @@ class PromptsCompactShots : ShotTest() {
     private fun withPrompts(hub: ConversationHub, open: PromptsUi.() -> Unit) =
         @Composable {
             val ui = remember {
-                PromptsUi(hub.platform.prompts, hub.platform::toast, TextFieldState()).apply(open)
+                PromptsUi(hub.prompts, hub.platform::toast, TextFieldState()).apply(open)
             }
             Scaffold {
                 ChatScreen(
@@ -155,7 +155,7 @@ class PromptsCompactShots : ShotTest() {
     @Test
     fun promptListEmpty() {
         val hub = hub()
-        hub.platform.prompts.update { emptyList() }
+        hub.prompts.replace(emptyList())
         shoot("prompts-empty", content = withPrompts(hub) { open() })
     }
 

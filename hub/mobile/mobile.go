@@ -436,8 +436,28 @@ func init() {
 		return ok, nil
 	})
 	onLoop("add", func(c *Core, p tokenParams) (any, error) { return c.add(p.Token) })
-	onLoop("remove", func(c *Core, p idParams) (any, error) { return ok, c.hub.RemoveHost(p.ID) })
-	onLoop("connect", func(c *Core, p idParams) (any, error) { return ok, c.hub.SetConnected(p.ID, p.On) })
+	blocking("remove", func(c *Core, p idParams) (any, error) {
+		var (
+			closeMasters func()
+			err          error
+		)
+		c.Do(func() { closeMasters, err = c.hub.PrepareRemoveHost(p.ID) })
+		if closeMasters != nil {
+			closeMasters()
+		}
+		return ok, err
+	})
+	blocking("connect", func(c *Core, p idParams) (any, error) {
+		var (
+			closeMasters func()
+			err          error
+		)
+		c.Do(func() { closeMasters, err = c.hub.PrepareSetConnected(p.ID, p.On) })
+		if closeMasters != nil {
+			closeMasters()
+		}
+		return ok, err
+	})
 	onLoop("list", func(c *Core, p idParams) (any, error) {
 		if p.ID == "" {
 			c.hub.ListAll()

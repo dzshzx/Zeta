@@ -199,7 +199,8 @@ class HubSessionBridgeTest {
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(hubDir),
             mapOf(
-                "remoteHosts" to HubJsonEntry.string(RemoteHosts.encode(listOf(host1, host2))),
+                "remoteHosts" to
+                    HubJsonEntry.string(HubJsonStore.encodeRemoteHosts(listOf(host1, host2))),
                 "backend" to HubJsonEntry.string(host1.id),
                 "paneAll" to HubJsonEntry.bool(false),
             ),

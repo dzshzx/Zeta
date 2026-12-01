@@ -277,8 +277,9 @@ func (d *Devices) Keys() []string {
 	return d.Config.Keys()
 }
 
-// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭不再保留的主机以及 dropDebianTargets 的 ControlMaster。
-func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
+// PrepareRetain 同步只留下 ids 这几台的直连 SSH 连接并更新经 Debian 目标状态，
+// 返回可在主循环外执行的清理函数以关闭不再保留的主机及 dropDebianTargets 的 OpenSSH ControlMaster。
+func (d *Devices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
 	if d.Links != nil {
 		d.Links.Retain(ids)
 	}
@@ -312,7 +313,14 @@ func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
 	}
 	local := d.Local
 	d.mu.Unlock()
-	closeDebianMasters(local, dropped)
+	return func() {
+		closeDebianMasters(local, dropped)
+	}
+}
+
+// Retain 只留下 ids 这几台的连接：直连 SSH 释放其余连接，经 Debian 的关闭不再保留的主机以及 dropDebianTargets 的 ControlMaster。
+func (d *Devices) Retain(ids []string, dropDebianTargets ...string) {
+	d.PrepareRetain(ids, dropDebianTargets...)()
 }
 
 // closeDebianMasters 经本机 Debian local 关闭 targets 的 OpenSSH ControlMaster（尽力而为）；local 为 nil 或没有目标时不做事。

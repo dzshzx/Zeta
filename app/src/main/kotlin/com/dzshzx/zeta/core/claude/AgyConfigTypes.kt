@@ -7,6 +7,7 @@ import com.dzshzx.zeta.core.arr
 import com.dzshzx.zeta.core.bool
 import com.dzshzx.zeta.core.callCore
 import com.dzshzx.zeta.core.int
+import com.dzshzx.zeta.core.jsonStrings
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
@@ -251,7 +252,7 @@ internal fun AgySettingsPatch.toJsonObject(): JsonObject = buildJsonObject {
     queuedMessages?.let { put("queuedMessages", it) }
     orchestrator?.let { put("orchestrator", it.toJsonObject()) }
     sandboxProxy?.let { put("sandboxProxy", it.toJsonObject()) }
-    trustedWorkspaces?.let { put("trustedWorkspaces", jsonStringArray(it)) }
+    trustedWorkspaces?.let { put("trustedWorkspaces", jsonStrings(it)) }
     customModelsConfig?.let { put("customModelsConfig", it) }
     gcp?.let { put("gcp", it.toJsonObject()) }
 }
@@ -355,8 +356,6 @@ private fun parseAgySidecar(o: JsonObject): AgySidecar =
         enabled = o.bool("enabled") == true,
         projectId = o.str("projectId").orEmpty(),
     )
-
-private fun jsonStringArray(items: List<String>): JsonArray = JsonArray(items.map(::JsonPrimitive))
 
 private fun JsonArray?.stringItems(): List<String> =
     orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }

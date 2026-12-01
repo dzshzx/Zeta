@@ -225,18 +225,6 @@ fun RemoteHostsScreen(
     }
 }
 
-/** 连上了：记下这台主机；当前对话的主机用不了时（手机本机没配好），直接用上加的这台。 */
-fun applyProbedHost(
-    hub: ConversationHub,
-    target: String,
-    via: RemoteHost.Via,
-    probe: RemoteHosts.Probe.Ok,
-): RemoteHost {
-    val host = hub.addRemoteHost(target, via, probe).getOrThrow()
-    hub.onRemoteHostAdded(host, probe)
-    return host
-}
-
 /** 构造添加成功后的提示。 */
 private fun addedNotice(
     host: RemoteHost,
@@ -451,12 +439,7 @@ private fun SshConfigHostsScreen(
 }
 
 fun probeSummary(probe: RemoteHosts.Probe.Ok): String =
-    listOfNotNull(
-            probe.claude.takeIf { it.isNotBlank() }?.let { "Claude Code $it" },
-            probe.agy.takeIf { it.isNotBlank() }?.let { "Antigravity $it" },
-            probe.system.takeIf { it.isNotBlank() },
-        )
-        .joinToString(" · ")
+    RemoteHosts.probeSummary(probe.claude, probe.agy, probe.system)
 
 /**
  * 设置 › 一台远程主机：上面是 [claude]（这台上新对话的默认值、Claude Code 自己的配置，见
@@ -539,10 +522,7 @@ fun RemoteHostScreen(
                         changedKey = result.hostKey
                         Strings.setupRemoteCheckFingerprint()
                     }
-                    is DeviceCheckResult.Ok ->
-                        Strings.setupRemoteCheckOk(
-                            result.summary.ifEmpty { checkSummary(result) },
-                        )
+                    is DeviceCheckResult.Ok -> Strings.setupRemoteCheckOk(result.summary)
                 }
         }
     }
@@ -842,14 +822,6 @@ private suspend fun applyViaSwitch(
             Strings.setupRemoteSwitchedIdle(),
     )
 }
-
-private fun checkSummary(result: DeviceCheckResult.Ok): String =
-    listOfNotNull(
-            result.claude.takeIf { it.isNotBlank() }?.let { "Claude Code $it" },
-            result.agy.takeIf { it.isNotBlank() }?.let { "Antigravity $it" },
-            result.system.takeIf { it.isNotBlank() },
-        )
-        .joinToString(" · ")
 
 /** 「检查连接」一组；上次检查的结果写在下面。 */
 @Composable

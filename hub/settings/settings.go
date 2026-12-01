@@ -138,7 +138,7 @@ func (s *Settings) Pins() []string {
 // SetPins 存置顶的会话。
 func (s *Settings) SetPins(pins []string) error { return s.store.SetStrings(keyPins, pins) }
 
-// PinKey 是置顶记的键：手机本机的就是会话号，远程设备的前面加设备编号和 /（同 Kotlin 的 HostKeys.key），各台的置顶分得开。
+// PinKey 是置顶记的键：手机本机的就是会话号，远程设备的前面加设备编号和 /（同 Kotlin 的 SessionSummary.pinKey），各台的置顶分得开。
 func PinKey(backend, sessionID string) string {
 	if backend == Local {
 		return sessionID
