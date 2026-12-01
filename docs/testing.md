@@ -54,11 +54,11 @@
 
 调用方式：
 ```bash
-ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <脚本>
+ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools/phone-run [--no-build] <脚本>
 ```
 
 - 在排队外完成测试版构建与启动模拟器，随后排队拿锁；轮到后装包、在后台虚拟屏冷启动 Zeta、将 Zeta 的「主屏」指向测试屏并等待 10 秒，然后限时执行脚本（`ZETA_PHONE_RUN_TIMEOUT`，默认 300 秒）。
-- 需弹出系统输入法的测试在脚本中写一行 `# phone-run: --main`（改在设备主屏冷启动，仅模拟器支持；手机上仅允许只读截图 `vd shot --main`）。
+- 需弹出系统输入法的测试在脚本中写一行 `# phone-run: --main`，改在设备主屏冷启动（输入法只服务全局焦点所在的屏）。模拟器上直接跑；手机的主屏是用户在用的，须先经维护者同意占用主屏，再加 `ZETA_ALLOW_PHONE_MAIN=1`（只认 `1`），不加时 `phone-run` 开跑前就拒绝。这个开关经环境变量传给脚本里调用的 `vd`，脚本不用改。
 - 结束时自动截 `final.png`、收集崩溃日志 `crash.txt`、执行 `vd stop` 清理测试版并释放占用锁。退出码 `124` 为脚本超时，`75` 为排队超时。
 - 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。回归脚本放在 `tools/phone-tests/`（可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数）。
 
@@ -87,6 +87,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
 `tools/vd` 是 `tools/vdisplay` 下的 Go 工具（不带参数运行打印全部子命令），用于在后台虚拟屏（`1220×2656`）上驱动测试版，不打扰用户主屏。
 
 - **控件定位**：优先用 `vd tap-text <正则>` 与 `vd nodes [正则]`（经测试版无障碍服务 `core/diag/UiNodes` 读取，包含悬浮层胶囊与结果卡片，避免 uiautomator 冲突）。
+- **主屏（`--main`）**：`launch`、`nodes`、`tap-text`、`shot` 带 `--main` 时对设备的主屏做。模拟器上随便用；手机上只读截图 `vd shot --main` 不用开关，其余三个要经维护者同意占用主屏后设 `ZETA_ALLOW_PHONE_MAIN=1`（与 `phone-run` 认同一个开关），不设时拒绝。
 - **输入与动画**：冷启动后等约 10 秒再输入。`vd text` 仅支持 ASCII。若出现打字极慢或丢字，查 logcat 是否有 `Excessive delay in interceptKeyBeforeQueueing` / `Timed out waiting for animations`（多为主屏有应用动画卡死，例如 SukiSU 管理器，`am force-stop` 该应用即可）。
 - **切后台与白屏排查**：切后台可在虚拟屏启动另一个 activity（如 `am start --display <屏号> -n com.android.traceur/.MainActivity`），拉回用 `vd launch`；自己调 `am start` 必须带 `--display <屏号>`。截图一片白时先查 `dumpsys activity activities`，确认是用户把 Zeta 切回主屏，还是 MIUI GreezeManager 冻结（`reason=tobg`，`vd launch` 可解冻）或一键清理。
 - **读写设置与触发 Intent**：

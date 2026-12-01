@@ -21,7 +21,7 @@ func TestParse(t *testing.T) {
 		{"hub-prefs-set", "backend=local", "dark:b=true", "updateNotified:i=905", "updateCheckedAt:l=1795000300000", `remoteClaude:set=["a=1"]`},
 		{"fake", "x.jsonl"}, {"fake", "--off"}, {"fake", "--mark", "paused"},
 		{"status"}, {"stop"}, {"--release", "stop"}, {"sh", "ls"}, {"sh", "--stdin", "cat"}, {"debian", "--stdin", "cat"},
-		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"},
+		{"nodes"}, {"nodes", "^继续$"}, {"nodes", "--main"}, {"nodes", "--main", "^图片$"}, {"tap-text", "结束"}, {"tap-text", "--main", "结束"}, {"launch", "--main"}, {"shot", "--main", "a.png"}, {"main-check"},
 	}
 	for _, argv := range good {
 		if _, err := parse(argv); err != nil {
@@ -35,7 +35,7 @@ func TestParse(t *testing.T) {
 		{"hub-prefs-set", "dark:b=1"}, {"hub-prefs-set", "n:i=x"}, {"hub-prefs-set", "n:l=x"},
 		{"hub-prefs-set", "x:set=notjson"}, {"hub-prefs-set", "x:set=null"}, {"hub-prefs-set", "x:int=1"},
 		{"--release", "prefs-set", "a=b"}, {"--release", "fake", "x"}, {"fake", "--mark"}, {"fake", "x.jsonl", "y"}, {"fake", "--mark", "a b"}, {"sh"}, {"sh", "--stdin"}, {"sh", "a", "b"},
-		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"},
+		{"tap-text"}, {"tap-text", "--main"}, {"nodes", "--main", "a", "b"}, {"nodes", "("}, {"--release", "nodes"}, {"status", "extra"}, {"main-check", "x"},
 	}
 	for _, argv := range bad {
 		if _, err := parse(argv); err == nil {
@@ -280,5 +280,74 @@ func TestHubPrefsSetAndFormat(t *testing.T) {
 	}
 	if raw["paneAll"].T != "b" || raw["updateCheckedAt"].T != "l" || raw["remoteClaude"].T != "set" {
 		t.Fatalf("entry types = %+v", raw)
+	}
+}
+
+// 手机上带 --main 的命令要显式给开关才放行，只截图的不用；模拟器上都不用。
+func TestMainAllowed(t *testing.T) {
+	cases := []struct {
+		argv    []string
+		device  string
+		allowed bool
+		ok      bool
+	}{
+		{[]string{"launch", "--main"}, "phone", false, false},
+		{[]string{"nodes", "--main"}, "phone", false, false},
+		{[]string{"tap-text", "--main", "x"}, "phone", false, false},
+		{[]string{"launch", "--main"}, "phone", true, true},
+		{[]string{"nodes", "--main"}, "phone", true, true},
+		{[]string{"tap-text", "--main", "x"}, "phone", true, true},
+		{[]string{"launch", "--main"}, "emu", false, true},
+		{[]string{"nodes", "--main"}, "emu", false, true},
+		{[]string{"tap-text", "--main", "x"}, "emu", false, true},
+		{[]string{"shot", "--main", "a.png"}, "phone", false, true},
+	}
+	for _, tc := range cases {
+		c, err := parse(tc.argv)
+		if err != nil || !c.main {
+			t.Fatalf("%q: main=%v err=%v", tc.argv, c.main, err)
+		}
+		if err := mainAllowed(tc.device, c.mainAnywhere, tc.allowed); (err == nil) != tc.ok {
+			t.Errorf("%q on %s allowed=%v: err=%v, want ok=%v", tc.argv, tc.device, tc.allowed, err, tc.ok)
+		}
+	}
+	// 只读主屏、不碰用户在用的界面的只有截图
+	for _, s := range commands {
+		if s.mainAnywhere && s.name != "shot" {
+			t.Errorf("%s 不该在手机主屏上免开关", s.name)
+		}
+	}
+}
+
+// 开关只认 ZETA_ALLOW_PHONE_MAIN=1：没设、空、别的值都当没给。
+func TestPhoneMainAllowed(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "0": false, "yes": false, "true": false, "1": true} {
+		t.Setenv(allowPhoneMain, value)
+		if got := phoneMainAllowed(); got != want {
+			t.Errorf("%s=%q: got %v, want %v", allowPhoneMain, value, got, want)
+		}
+	}
+}
+
+// phone-run 开跑前的核对：ZETA_DEVICE 选模拟器时都行，选手机时要开关；手机 Debian 里跑时设备就是这台手机。
+func TestMainCheck(t *testing.T) {
+	cases := []struct {
+		onPhone bool
+		want    string
+		allowed bool
+		ok      bool
+	}{
+		{false, "", false, true},
+		{false, "emu", false, true},
+		{false, "phone", false, false},
+		{false, "phone", true, true},
+		{true, "", false, false},
+		{true, "", true, true},
+		{false, "pixel", true, false},
+	}
+	for _, tc := range cases {
+		if err := mainCheck(tc.onPhone, tc.want, tc.allowed); (err == nil) != tc.ok {
+			t.Errorf("onPhone=%v ZETA_DEVICE=%q allowed=%v: err=%v, want ok=%v", tc.onPhone, tc.want, tc.allowed, err, tc.ok)
+		}
 	}
 }

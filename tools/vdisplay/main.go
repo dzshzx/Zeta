@@ -24,6 +24,8 @@ const usageHead = `后台虚拟屏：在不占用主屏的情况下运行、截�
   ZETA_PHONE_OWNER 不是 main（子代理）时只能在 phone-run 里用，直接调会被拒绝。
   --release 操作手机上的正式版（com.dzshzx.zeta），只由主会话在上线后验证时用：命令前要写明 ZETA_PHONE_OWNER=main，没设或是别的名字都不做，phone-run 里也不做。
   测试版和正式版各有自己的虚拟屏。
+  --main 对设备的主屏做：模拟器上随便用；手机的主屏是用户在用的，只截图（shot --main）不用开关，别的要经维护者同意占用主屏后
+  设 ZETA_ALLOW_PHONE_MAIN=1（phone-run 认同一个开关，脚本里的 vd 跟着继承）。
 `
 
 // spec 是一条命令。用法、参数个数、参数核对、怎么执行都写在 commands 这一张表里：加命令只加一项。
@@ -34,8 +36,8 @@ type spec struct {
 	local        bool                   // 只在本机做，不碰设备
 	pipesStdin   bool                   // 认 --stdin：把本地的标准输入交给远端
 	devOnly      bool                   // 只给测试版用：带了 --release 就拒绝
-	onMain       bool                   // 认 --main：对设备的主屏（屏号 0）做，不是虚拟屏；只在模拟器上（main 里拒绝手机），mainAnywhere 的除外
-	mainAnywhere bool                   // --main 只读主屏、不碰用户在用的界面，手机上也行
+	onMain       bool                   // 认 --main：对设备的主屏（屏号 0）做，不是虚拟屏；手机上要开关（见 mainAllowed），mainAnywhere 的除外
+	mainAnywhere bool                   // --main 只读主屏、不碰用户在用的界面，手机上不用开关
 	check        func(c *command) error // 核对参数；只看个数的不写
 	run          func(v *vd, c *command)
 }
@@ -58,7 +60,7 @@ var commands = []spec{
 	{name: "key", params: "键码", min: 1, max: 1, check: checkKey, help: "按一个键，比如 KEYCODE_BACK",
 		run: func(v *vd, c *command) { v.input("keyevent " + c.args[0]) }},
 	{name: "nodes", params: "[--main] [正则]", max: 1, check: compileMatch, devOnly: true, onMain: true,
-		help: `虚拟屏（带 --main 时是设备的主屏，只在模拟器上能用：手机的主屏是用户在用的）上看得见、带文字或说明的控件，含 Zeta 自己的悬浮层（胶囊、结果卡片），最上层窗口的在前；
+		help: `虚拟屏（带 --main 时是设备的主屏）上看得见、带文字或说明的控件，含 Zeta 自己的悬浮层（胶囊、结果卡片），最上层窗口的在前；
 一行一个：中心 x、y、文字、说明，以制表符分隔。给了正则时只列文字或说明对得上的。
 经测试版自己的无障碍服务读（core/diag/UiNodes），只给测试版用`,
 		run: func(v *vd, c *command) { v.nodes(c.match, c.main) }},
@@ -91,6 +93,13 @@ force-stop 后原地改写；第一次改前备份原文件（或记下原先不
 ~/.config/zeta-dev/fake-claude/，进度从第一轮算起；fake --off 或 stop 删掉，回到真的 claude。
 fake --mark 标记名：放下剧本里 {"wait":"标记名"} 等的标记`,
 		run: func(v *vd, c *command) { v.fake(c.args[0], c.args[len(c.args)-1]) }},
+	{name: "main-check", local: true,
+		help: "tools/phone-run 用：核对 ZETA_DEVICE 选的设备上能不能用 --main 开测试版，不能时说明原因、以退出码 1 失败；不碰设备",
+		run: func(v *vd, _ *command) {
+			if err := mainCheck(v.onPhone, os.Getenv("ZETA_DEVICE"), phoneMainAllowed()); err != nil {
+				die("%s", err)
+			}
+		}},
 	{name: "status", help: "虚拟屏在不在、屏号",
 		run: func(v *vd, _ *command) { v.status() }},
 	{name: "stop",
@@ -254,6 +263,29 @@ func compileMatch(c *command) error {
 	return nil
 }
 
+// allowPhoneMain 是放行手机主屏的开关（环境变量）：手机的主屏是用户在用的，维护者同意占用时设成 1。
+// tools/phone-run 认同一个，脚本里调的 vd 从环境里继承它。
+const allowPhoneMain = "ZETA_ALLOW_PHONE_MAIN"
+
+func phoneMainAllowed() bool { return os.Getenv(allowPhoneMain) == "1" }
+
+// mainAllowed 核对能不能对设备 device 的主屏做带 --main 的命令：模拟器上都行；手机上只读的（anywhere）不用开关，别的要 allowed。
+func mainAllowed(device string, anywhere, allowed bool) error {
+	if device == "emu" || anywhere || allowed {
+		return nil
+	}
+	return fmt.Errorf("手机的主屏是用户在用的，经维护者同意占用后设 %s=1 再跑", allowPhoneMain)
+}
+
+// mainCheck 是 main-check 的判断：按 ZETA_DEVICE（want）选出测试版所在的设备，再看能不能在它的主屏上开测试版。
+func mainCheck(onPhone bool, want string, allowed bool) error {
+	device, err := pickDevice(true, onPhone, want)
+	if err != nil {
+		return err
+	}
+	return mainAllowed(device, false, allowed)
+}
+
 // die 把说明写到标准错误，以退出码 1 退出。
 func die(format string, a ...any) {
 	fmt.Fprintf(os.Stderr, format+"\n", a...)
@@ -269,8 +301,10 @@ func main() {
 	if !c.local {
 		v.connect()
 	}
-	if c.main && !c.mainAnywhere && v.device != "emu" {
-		die("vd %s --main 只在模拟器上用：手机的主屏是用户在用的", c.name)
+	if c.main {
+		if err := mainAllowed(v.device, c.mainAnywhere, phoneMainAllowed()); err != nil {
+			die("vd %s --main：%s", c.name, err)
+		}
 	}
 	c.run(v, &c)
 }
