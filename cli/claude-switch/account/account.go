@@ -1,5 +1,5 @@
-// Package account 是 claude-switch 的切换记录与名字规则，给 claude-switch 自己和别的程序（比如按账号统计会话的
-// Claude Code hook）共用。
+// Package account 是 claude-switch 的切换记录、名字规则和起 claude 时带哪份设置（Launch），给 claude-switch 自己和
+// 别的程序（比如按账号统计会话的 Claude Code hook、Zeta 核心）共用。
 //
 // 切换记录是 ~/.local/state/claude-switch/current，内容是当前的账号名或非账号目标名，加一个换行。
 // 没有这个文件、或名字不合 Valid 时算 Default。
@@ -35,7 +35,7 @@ var namePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
 // reservedNames 不能当名字：claude-switch 的子命令（update 是 v0.0.6 及更早的程序里的，那些程序还装在一些机器上），
 // 以及状态目录里别的文件的名字（存档是 <账号名>.json）。
-var reservedNames = []string{"add", "remove", "version", "update", "accounts", "pending"}
+var reservedNames = []string{"add", "remove", "version", "update", "accounts", "pending", "settings"}
 
 // Valid 报告 name 能不能当账号名或非账号目标名：合写法、不是保留名。
 func Valid(name string) bool {

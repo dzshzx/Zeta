@@ -51,10 +51,11 @@ claude-switch --json            同上，给程序读的 JSON（没有令牌）
 claude-switch <名字>            换到这个账号或非账号目标
 claude-switch add <账号名>      加一个账号
 claude-switch remove <账号名>   删掉一个不在用的账号的存档与记录
+claude-switch settings          打印这次启动 claude 该带的 --settings 文件（见下面「非账号目标」）
 claude-switch version           打印版本
 ```
 
-名字由小写字母、数字和连字符组成，字母或数字开头，至多 32 个字符；`add`、`remove`、`version`、`update`、`accounts`、`pending` 不能用。
+名字由小写字母、数字和连字符组成，字母或数字开头，至多 32 个字符；`add`、`remove`、`version`、`update`、`accounts`、`pending`、`settings` 不能用。
 
 **第一次用**：默认配置目录里已经登录的那个号叫 `claude`，不用 add。`claude` 总能用作目标。
 
@@ -82,21 +83,18 @@ claude-switch claude     # 换回去；之后 claude-switch work 换过来
 }
 ```
 
-`claude-switch gateway`：在用的账号照常存档并退出登录，切换记录写成 `gateway`。claude-switch 只确认这份文件是 JSON 对象，不读其中的值，也不运行其中的命令。要让 `claude` 用上它，启动时加 `--settings <这份文件>`。在 shell 里包一层就不用每次手写（bash、zsh 都适用，放进 `~/.bashrc` 或 `~/.zshrc`）：
+`claude-switch gateway`：在用的账号照常存档并退出登录，切换记录写成 `gateway`。claude-switch 只确认这份文件是 JSON 对象，不读其中的值，也不运行其中的命令。要让 `claude` 用上它，启动时加 `--settings <这份文件>`。`claude-switch settings` 打印这次启动该带的设置文件：切换记录指着非账号目标、并且没有自己配地址时是那份文件的路径，否则什么都不打；总是退出 0。自己配地址指环境变量 `ANTHROPIC_BASE_URL` 不为空，或配置目录（`CLAUDE_CONFIG_DIR`，没设时 `~/.claude`）里 `settings.json` 的 `env.ANTHROPIC_BASE_URL` 是不全是空白的字符串，这时 `--settings` 里的地址会盖过它，所以不带。它只读几个小文件，不看进程、不拿锁。在 shell 里包一层就不用每次手写（bash、zsh 都适用，放进 `~/.bashrc` 或 `~/.zshrc`）：
 
 ```sh
 claude() {
-  local target="" settings
-  { read -r target <"$HOME/.local/state/claude-switch/current"; } 2>/dev/null || true
-  settings="$HOME/.config/claude-switch/targets/$target.json"
-  if [ -n "$target" ] && [ -f "$settings" ]; then
+  local settings
+  settings=$(claude-switch settings 2>/dev/null) || settings=""
+  if [ -n "$settings" ]; then
     set -- --settings "$settings" "$@"
   fi
   command claude "$@"
 }
 ```
-
-想让显式配置的地址（环境变量 `ANTHROPIC_BASE_URL`，或 `~/.claude/settings.json` 里的 `env.ANTHROPIC_BASE_URL`）优先，就在加 `--settings` 前先查一下它们。
 
 换回账号用 `claude-switch claude`（或别的账号名）。目标名不能再当账号名用；同名的账号存档与目标同时存在时，claude-switch 拒绝换过去。
 
@@ -104,7 +102,7 @@ claude() {
 
 | 退出码 | 含义                                                                                                               |
 | ------ | ------------------------------------------------------------------------------------------------------------------ |
-| 0      | 已换好或无需换；显示状态成功                                                                                       |
+| 0      | 已换好或无需换；显示状态成功；`settings` 总是 0                                                                    |
 | 1      | 拒绝：有 Claude Code 进程在跑、认不出在用的账号、要删的是在用的账号、上次换号中途出错还没处理                      |
 | 2      | 用法错误、没有这个账号或目标、名字已被占用、目标的设置文件不是 JSON 对象、锁一直被占、读不了 `/proc`、读写文件出错 |
 
@@ -202,14 +200,14 @@ claude-switch cold-switches [Claude Code](https://docs.anthropic.com/en/docs/cla
 
 **Install.** `go install github.com/dzshzx/Zeta/cli/claude-switch@latest` (the source lives in the [Zeta](https://github.com/dzshzx/Zeta) repository under `cli/claude-switch`; versions are commits of its main branch, and `claude-switch version` prints the installed one). For another Linux machine: `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …` (the binary lands in `$(go env GOPATH)/bin/linux_arm64/` when cross-compiling; use `amd64` for x86-64). Linux (including WSL) only. Zeta clients bundle it. Versions up to v0.0.6 are in the former standalone repository [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch).
 
-**Usage.** `claude-switch` shows the status; `--json` prints it for programs (no tokens); `claude-switch <name>` switches to an account or settings target; `add <name>` adds an account (parks and logs out the live one, or just names an unrecorded live login); `remove <name>` deletes a parked account's local copy; `version`. The login already present on first use is called `claude`, which is always a valid target. Names: lowercase letters, digits and hyphens, starting with a letter or digit, up to 32 characters.
+**Usage.** `claude-switch` shows the status; `--json` prints it for programs (no tokens); `claude-switch <name>` switches to an account or settings target; `add <name>` adds an account (parks and logs out the live one, or just names an unrecorded live login); `remove <name>` deletes a parked account's local copy; `settings` prints the settings file to pass to `claude` (see below); `version`. The login already present on first use is called `claude`, which is always a valid target. Names: lowercase letters, digits and hyphens, starting with a letter or digit, up to 32 characters.
 
-**Settings targets.** Put a Claude Code settings file (a JSON object) at `~/.config/claude-switch/targets/<name>.json`. `claude-switch <name>` parks and logs out the live account and records `<name>`; it only checks that the file is a JSON object and never runs anything in it. Start `claude` with `--settings <that file>`; the shell function in the Chinese section above does this automatically when the current record names a target.
+**Settings targets.** Put a Claude Code settings file (a JSON object) at `~/.config/claude-switch/targets/<name>.json`. `claude-switch <name>` parks and logs out the live account and records `<name>`; it only checks that the file is a JSON object and never runs anything in it. Start `claude` with `--settings <that file>`. `claude-switch settings` prints that path when the current record names a target and you have not set your own base URL (a non-empty `ANTHROPIC_BASE_URL` in the environment, or a non-blank string `env.ANTHROPIC_BASE_URL` in `settings.json` under `CLAUDE_CONFIG_DIR` or `~/.claude`), and prints nothing otherwise; it always exits 0, reads a few small files, and takes no locks. The shell function in the Chinese section above calls it on every start.
 
 **Exit codes.** 0 switched, nothing to do, or status shown. 1 refused: Claude Code is running, the live login is unknown, removing the live account, or an unhandled `pending.json`. 2 usage error, no such account or target, name taken, settings file not a JSON object, lock held, `/proc` unreadable, or a file error. Messages go to stderr prefixed with `claude-switch: `.
 
 **`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms, `loginEnded` true when Claude Code has ended the login (it cleared the refresh token to an empty string) and it needs `/login` again; empty fields omitted), `targets` (`name`, `settings`), `pending` (`{target, file}` or `null`), `running` (`{pid, command}` entries).
 
-**For other programs.** The Go package `github.com/dzshzx/Zeta/cli/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`).
+**For other programs.** The Go package `github.com/dzshzx/Zeta/cli/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`); `account.Launch{…}.Settings(home)` is the rule behind `claude-switch settings`, for programs that start `claude` themselves.
 
 License: [MIT](LICENSE).

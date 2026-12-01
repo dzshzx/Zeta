@@ -13,7 +13,7 @@ import (
 // 退出码：0 已换好或无需换；1 有 Claude Code 进程在跑、认不出在用的账号、要删的是在用的账号，或上次换号中途出错未处理；
 // 2 用法错误、没有这个账号或目标、名字已被占用、目标的设置文件不是 JSON 对象、锁被占、读不了 /proc 或读写文件出错。
 
-const usage = "用法: claude-switch [--json | <名字> | add <账号名> | remove <账号名>| version]\n" +
+const usage = "用法: claude-switch [--json | <名字> | add <账号名> | remove <账号名>| settings | version]\n" +
 	"名字是账号名或非账号目标名（~/" + TargetsDir + "/<名字>.json）：小写字母、数字和连字符，字母或数字开头，至多 32 个字符"
 
 // Run 执行 claude-switch 的参数（不含程序名），结果写到 stdout，出错写到 stderr，返回退出码。
@@ -24,6 +24,8 @@ func (s *Switcher) Run(args []string, stdout, stderr io.Writer) int {
 		err = s.printStatus(stdout)
 	case len(args) == 1 && args[0] == "--json":
 		err = s.printJSON(stdout)
+	case len(args) == 1 && args[0] == "settings":
+		return s.printSettings(stdout)
 	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
 		fmt.Fprintln(stdout, usage)
 		return 0

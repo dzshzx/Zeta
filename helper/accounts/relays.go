@@ -81,25 +81,21 @@ func CurrentRelay(home string) string {
 	return name
 }
 
-// Settings 是切换记录指着中转时那份设置文件的路径（起 claude 时要带 --settings 它，否则 Claude Code 当成没登录）；
-// 指着账号时为空。起对话进程前调。
+// Settings 是起 claude 时要带的 --settings 文件（切换记录指着中转时那份设置，不带时 Claude Code 当成没登录）；不该带时为空。
+// 起对话进程前调。规则在 claude-switch 的 account.Launch 里，终端经 claude-switch settings 用的是同一份。
 //
-// 用户在这台 Claude Code 的 settings.json 里自己配了 env.ANTHROPIC_BASE_URL 时也为空：--settings 里的 env 盖过 settings.json
-// 的（2.1.330 实测），带上就把用户自己的地址换掉了。和终端里一样（dotfiles 的 shell-environment.sh 给 claude 定义的函数）；
-// 登录环境里的 ANTHROPIC_BASE_URL 核心看不到，由托管脚本和 tmux 窗口自己看（zeta_host.sh、desk.go 的 runResume）。
+// 登录环境里的 ANTHROPIC_BASE_URL 和 CLAUDE_CONFIG_DIR 核心看不到：配置目录按 ~/.claude 算，环境里的地址由托管脚本和
+// tmux 窗口自己看（zeta_host.sh、desk.go 的 runResume）。
 func Settings(home string) string {
-	if name := selectedRelay(home); name != "" {
-		return targetPath(home, name)
-	}
-	return ""
+	return account.Launch{}.Settings(home)
 }
 
+// selectedRelay 是起 claude 时要带上设置的中转名；不带时为空。
 func selectedRelay(home string) string {
-	name := CurrentRelay(home)
-	if name == "" || ownBaseURL(home) {
-		return ""
+	if path := Settings(home); path != "" {
+		return strings.TrimSuffix(filepath.Base(path), ".json")
 	}
-	return name
+	return ""
 }
 
 // effectiveRelay 和新对话启动一样：先看用户设置，再看登录 shell 传给托管脚本的环境。
@@ -182,21 +178,6 @@ func lockRelayFiles(home string) (func(), error) {
 		return nil, writeErr
 	}
 	return func() { _ = f.Close() }, nil
-}
-
-// ownBaseURL 是 ~/.claude/settings.json 是一个 JSON 对象、env.ANTHROPIC_BASE_URL 是不全是空白的字符串。
-func ownBaseURL(home string) bool {
-	data, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
-	if err != nil {
-		return false
-	}
-	var s struct {
-		Env map[string]any `json:"env"`
-	}
-	if json.Unmarshal(data, &s) != nil {
-		return false
-	}
-	return targetEnv(s.Env, "ANTHROPIC_BASE_URL") != ""
 }
 
 func targetPath(home, name string) string {

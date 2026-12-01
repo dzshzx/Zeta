@@ -4,6 +4,7 @@
 //	claude-switch [--json]              显示当前账号或目标、已存档的账号与非账号目标
 //	claude-switch <名字>                换到这个账号或非账号目标
 //	claude-switch add|remove <账号名>   加一个账号，或删掉一个不在用的账号的存档
+//	claude-switch settings              打印这次起 claude 该带的 --settings 文件（不该带时不打）
 //	claude-switch version               打印版本
 package main
 
