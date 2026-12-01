@@ -6,13 +6,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
-// harnessdef 认得的每种工具在这里都有自己的一份配置：认不出时会回落到 Claude Code 的，悄悄读写错地方。
+// harnessdef 认得的每种工具在这里都有自己的一份配置。
 func TestEveryHarnessHasASpec(t *testing.T) {
 	seen := map[*harnessSpec]bool{}
 	for _, h := range harnessdef.All {
-		spec := specFor(h.Name())
-		if spec.Name() != h.Name() || seen[spec] {
-			t.Errorf("%s 没有自己的配置（拿到的是 %s 的）", h.Name(), spec.Name())
+		spec := specs[h]
+		if spec == nil || spec.Harness != h || seen[spec] {
+			t.Fatalf("%s 没有自己的配置", h.Name())
 		}
 		seen[spec] = true
 		if got := New(t.TempDir()).ForHarness(h.Name()).Harness(); got != h {

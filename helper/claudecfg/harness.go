@@ -1,104 +1,130 @@
 package claudecfg
 
-import "context"
+import (
+	"context"
 
-// toolConfig 是一种工具的配置在读写上和别的工具不同的那部分：Store 的公开方法照它做，不按名字分支。能力有无的
-// （能不能设上下文窗口、单独启停 Skill 等）不在这里，查 harnessdef.Caps。Claude Code 的实现在各功能文件里（claude 开头），
-// Antigravity 的在 agy*.go 里。
-type toolConfig interface {
-	defaults(st *Store, settings *object) Defaults
-	setDefaultModel(st *Store, model string) (Defaults, error)
-	applyDefaultMode(settings *object, mode string) error
-	setDefaultEffort(st *Store, model, level string) (Defaults, error)
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+)
 
-	scanMcp(s *Store, cwd string) ([]mcpEntry, error)
-	mcpStatus(s *Store, ctx context.Context, cwd string) (McpStatus, error)
-	addMcpJSON(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
-	removeMcp(s *Store, ctx context.Context, scope, name, cwd string) error
-	setMcpToken(s *Store, ctx context.Context, scope, name, cwd, token string) error
+// harnessSpec 是一种工具的配置：名字和能力（harnessdef）、文件在哪、各页用到的表，和读写上与别的工具不同的那部分。
+// Store 的公开方法照它做，不按名字分支。能力有无的（能不能设上下文窗口、单独启停 Skill 等）查 harnessdef.Caps。
+// Claude Code 的读写函数在各功能文件里（claude 开头），Antigravity 的在 agy*.go 里。
+type harnessSpec struct {
+	harnessdef.Harness
+	settingsPath    func(home string) string
+	settingsDisplay string
+	agentsDir       func(home string) string
+	skillsDir       func(home string) string
+	commonTools     []ToolInfo
+	otherTools      []ToolInfo
+	builtinGroup    func() PermissionGroup
+	protectedMemory func(home, path, name string) bool
+	// agentKeys 是 Subagent 定义里认得的键
+	agentKeys []string
+	// reservedSkills 是用户的 Skill 不能用的名字
+	reservedSkills []string
+	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空；nil 是这种工具没有工作区的 Subagent。
+	workspaceRoot func(cwd, home string) string
 
-	memory(s *Store, cwd, project string) Memory
-	checkEditable(s *Store, path string) error
-	skills(s *Store, cwd string) Skills
-	// workspaceRoot 是工作目录 cwd 所在的工作区里另有 Subagent（只读列出）的根，没有时为空。
-	workspaceRoot(cwd, home string) string
+	defaults         func(st *Store, settings *object) Defaults
+	setDefaultModel  func(st *Store, model string) (Defaults, error)
+	applyDefaultMode func(settings *object, mode string) error
+	setDefaultEffort func(st *Store, model, level string) (Defaults, error)
 
-	permissionsView(s *Store, rs Rules, cwd, server string, tools []string) PermissionsView
-	withTool(o *object, tool string, b Behavior) error
-	withBulk(o *object, g PermissionGroup, enable bool) error
-	ruleProblem(rule string) error
+	scanMcp     func(s *Store, cwd string) ([]mcpEntry, error)
+	mcpStatus   func(s *Store, ctx context.Context, cwd string) (McpStatus, error)
+	addMcpJSON  func(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error
+	removeMcp   func(s *Store, ctx context.Context, scope, name, cwd string) error
+	setMcpToken func(s *Store, ctx context.Context, scope, name, cwd, token string) error
+
+	memory        func(s *Store, cwd, project string) Memory
+	checkEditable func(s *Store, path string) error
+	skills        func(s *Store, cwd string) Skills
+
+	permissionsView func(s *Store, rs Rules, cwd, server string, tools []string) PermissionsView
+	withTool        func(o *object, tool string, b Behavior) error
+	withBulk        func(o *object, g PermissionGroup, enable bool) error
+	ruleProblem     func(rule string) error
 }
 
-type claudeConfig struct{}
+var (
+	claudeSpec = harnessSpec{
+		Harness:         harnessdef.Claude,
+		settingsPath:    settingsPath,
+		settingsDisplay: "~/.claude/settings.json",
+		agentsDir:       agentsDir,
+		skillsDir:       func(home string) string { return claudeDir(home) + "/skills" },
+		commonTools:     CommonTools,
+		otherTools:      OtherTools,
+		builtinGroup:    BuiltinGroup,
+		protectedMemory: func(home, path, name string) bool {
+			return name == "MEMORY.md" || path == instructions(home)
+		},
+		agentKeys:      agentKnown,
+		reservedSkills: []string{"synced"},
 
-func (claudeConfig) defaults(_ *Store, s *object) Defaults { return defaultsOf(s) }
-func (claudeConfig) setDefaultModel(st *Store, model string) (Defaults, error) {
-	return st.claudeSetDefaultModel(model)
-}
-func (claudeConfig) applyDefaultMode(s *object, mode string) error { return applyDefaultMode(s, mode) }
-func (claudeConfig) setDefaultEffort(st *Store, model, level string) (Defaults, error) {
-	return st.claudeSetDefaultEffort(model, level)
-}
-func (claudeConfig) scanMcp(s *Store, cwd string) ([]mcpEntry, error) { return s.claudeScanMcp(cwd) }
-func (claudeConfig) mcpStatus(s *Store, ctx context.Context, cwd string) (McpStatus, error) {
-	return s.claudeMcpStatus(ctx, cwd)
-}
-func (claudeConfig) addMcpJSON(s *Store, ctx context.Context, cwd, scope, name string, cfg *object) error {
-	return s.claudeAddJSON(ctx, cwd, scope, name, cfg)
-}
-func (claudeConfig) removeMcp(s *Store, ctx context.Context, scope, name, cwd string) error {
-	return s.claudeRemoveMcp(ctx, scope, name, cwd)
-}
-func (claudeConfig) setMcpToken(s *Store, ctx context.Context, scope, name, cwd, token string) error {
-	return s.claudeSetMcpToken(ctx, scope, name, cwd, token)
-}
-func (claudeConfig) memory(s *Store, cwd, project string) Memory { return s.claudeMemory(cwd, project) }
-func (claudeConfig) checkEditable(s *Store, path string) error   { return s.claudeCheckEditable(path) }
-func (claudeConfig) skills(s *Store, cwd string) Skills          { return s.claudeSkills(cwd) }
-func (claudeConfig) workspaceRoot(string, string) string         { return "" }
-func (claudeConfig) permissionsView(s *Store, rs Rules, cwd, server string, tools []string) PermissionsView {
-	return s.claudePermissionsView(rs, cwd, server, tools)
-}
-func (claudeConfig) withTool(o *object, tool string, b Behavior) error { return withTool(o, tool, b) }
-func (claudeConfig) withBulk(o *object, g PermissionGroup, enable bool) error {
-	return withBulk(o, g, enable)
-}
-func (claudeConfig) ruleProblem(rule string) error { return RuleProblem(rule) }
+		defaults:         func(_ *Store, s *object) Defaults { return defaultsOf(s) },
+		setDefaultModel:  (*Store).claudeSetDefaultModel,
+		applyDefaultMode: applyDefaultMode,
+		setDefaultEffort: (*Store).claudeSetDefaultEffort,
 
-type agyConfig struct{}
+		scanMcp:     (*Store).claudeScanMcp,
+		mcpStatus:   (*Store).claudeMcpStatus,
+		addMcpJSON:  (*Store).claudeAddJSON,
+		removeMcp:   (*Store).claudeRemoveMcp,
+		setMcpToken: (*Store).claudeSetMcpToken,
 
-func (agyConfig) defaults(st *Store, s *object) Defaults { return st.agyDefaults(s) }
+		memory:        (*Store).claudeMemory,
+		checkEditable: (*Store).claudeCheckEditable,
+		skills:        (*Store).claudeSkills,
 
-// setDefaultModel、setDefaultEffort：agy 的默认模型和思考强度不分模型存。
-func (agyConfig) setDefaultModel(st *Store, model string) (Defaults, error) {
-	return st.setAgyDefaultModel(model)
-}
-func (agyConfig) applyDefaultMode(s *object, mode string) error { return applyAgyDefaultMode(s, mode) }
-func (agyConfig) setDefaultEffort(st *Store, _, level string) (Defaults, error) {
-	return st.setAgyDefaultEffort(level)
-}
-func (agyConfig) scanMcp(s *Store, cwd string) ([]mcpEntry, error) { return s.scanAgyMcp(cwd) }
-func (agyConfig) mcpStatus(s *Store, ctx context.Context, cwd string) (McpStatus, error) {
-	return s.agyMcpStatus(ctx, cwd)
-}
-func (agyConfig) addMcpJSON(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
-	return s.addAgyJSON(scope, name, cfg)
-}
-func (agyConfig) removeMcp(s *Store, _ context.Context, scope, name, _ string) error {
-	return s.removeAgyMcp(scope, name)
-}
-func (agyConfig) setMcpToken(s *Store, _ context.Context, scope, name, cwd, token string) error {
-	return s.setAgyMcpToken(scope, name, cwd, token)
-}
-func (agyConfig) memory(s *Store, cwd, project string) Memory { return s.agyMemory(cwd, project) }
-func (agyConfig) checkEditable(s *Store, path string) error   { return s.checkAgyEditable(path) }
-func (agyConfig) skills(s *Store, cwd string) Skills          { return s.agySkills(cwd) }
-func (agyConfig) workspaceRoot(cwd, home string) string       { return agyWorkspaceRoot(cwd, home) }
-func (agyConfig) permissionsView(s *Store, rs Rules, cwd, server string, tools []string) PermissionsView {
-	return s.agyPermissionsView(rs, cwd, server, tools)
-}
-func (agyConfig) withTool(o *object, tool string, b Behavior) error { return agyWithTool(o, tool, b) }
-func (agyConfig) withBulk(o *object, g PermissionGroup, enable bool) error {
-	return agyWithBulk(o, g, enable)
-}
-func (agyConfig) ruleProblem(rule string) error { return agyRuleProblem(rule) }
+		permissionsView: (*Store).claudePermissionsView,
+		withTool:        withTool,
+		withBulk:        withBulk,
+		ruleProblem:     RuleProblem,
+	}
+	agySpec = harnessSpec{
+		Harness:         harnessdef.Agy,
+		settingsPath:    agySettingsPath,
+		settingsDisplay: "~/.gemini/antigravity-cli/settings.json",
+		agentsDir:       agyAgentsDir,
+		skillsDir:       agySkillsDir,
+		commonTools:     AgyCommonTools,
+		otherTools:      AgyOtherTools,
+		builtinGroup:    AgyBuiltinGroup,
+		protectedMemory: func(home, path, name string) bool {
+			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
+		},
+		agentKeys:     agyAgentKnown,
+		workspaceRoot: agyWorkspaceRoot,
+
+		defaults:         (*Store).agyDefaults,
+		setDefaultModel:  (*Store).setAgyDefaultModel,
+		applyDefaultMode: applyAgyDefaultMode,
+		// agy 的思考强度不分模型存
+		setDefaultEffort: func(st *Store, _, level string) (Defaults, error) { return st.setAgyDefaultEffort(level) },
+
+		scanMcp:   (*Store).scanAgyMcp,
+		mcpStatus: (*Store).agyMcpStatus,
+		// agy 的 MCP 配置直接改文件，不经命令行，用不到 ctx
+		addMcpJSON: func(s *Store, _ context.Context, _, scope, name string, cfg *object) error {
+			return s.addAgyJSON(scope, name, cfg)
+		},
+		removeMcp: func(s *Store, _ context.Context, scope, name, _ string) error { return s.removeAgyMcp(scope, name) },
+		setMcpToken: func(s *Store, _ context.Context, scope, name, cwd, token string) error {
+			return s.setAgyMcpToken(scope, name, cwd, token)
+		},
+
+		memory:        (*Store).agyMemory,
+		checkEditable: (*Store).checkAgyEditable,
+		skills:        (*Store).agySkills,
+
+		permissionsView: (*Store).agyPermissionsView,
+		withTool:        agyWithTool,
+		withBulk:        agyWithBulk,
+		ruleProblem:     agyRuleProblem,
+	}
+)
+
+// specs 是每种工具的配置，按 harnessdef 里的工具取。
+var specs = map[harnessdef.Harness]*harnessSpec{harnessdef.Claude: &claudeSpec, harnessdef.Agy: &agySpec}
