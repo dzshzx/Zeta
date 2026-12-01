@@ -89,18 +89,26 @@ type pairedToolResult struct {
 	res         rawStep
 }
 
-// FindToolOutput 直接扫描会话的 transcript.jsonl，按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
-// 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl，跳过完整时间线构建与元信息读取。
+// toolOutputTailBytes、toolOutputFullTailBytes 是 FindToolOutput 在 transcript.jsonl、transcript_full.jsonl 里看的文件尾部窗口：
+// 它在桥的事件队列上、工具刚完成时调用，要找的这一步就在文件末尾附近；协调者的记录在长时间的 swarm 里能到几十 MB，
+// 不能每完成一个工具就整份读一遍。这一步的那一行比窗口还大时找不到，工具输出照 ACP 报的（空）。
+const (
+	toolOutputTailBytes     = 4 << 20
+	toolOutputFullTailBytes = 8 << 20
+)
+
+// FindToolOutput 扫描会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes），按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
+// 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl 的尾部窗口，跳过完整时间线构建与元信息读取。
 func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
 	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
 		return ""
 	}
 	path := TranscriptPath(agyDir, sessionID)
-	steps, err := readSteps(path)
+	steps, head, err := readStepsTail(path, toolOutputTailBytes)
 	if err != nil || len(steps) == 0 {
 		return ""
 	}
-	matchedID, candidates := collectPairedToolResults(sessionID, toolName, callID, steps)
+	matchedID, candidates := collectPairedToolResults(sessionID, toolName, callID, steps, head)
 	if matchedID != nil {
 		if out := resolveRawStepOutput(path, *matchedID); out != "" {
 			return out
@@ -109,7 +117,9 @@ func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.Ra
 	return pickCandidateToolOutput(path, candidates, marshalJSONFieldValues(rawInput))
 }
 
-func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep) (*rawStep, []pairedToolResult) {
+// collectPairedToolResults 把 steps 里的 GENERIC 结果和发起它的调用配对。head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：
+// 结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
+func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
 	var (
 		pending    callQueue
 		matchedID  *rawStep
@@ -125,6 +135,9 @@ func collectPairedToolResults(sessionID, toolName, callID string, steps []rawSte
 			plannerByIdx[st.StepIndex] = st
 			pending.push(sessionID, *st)
 		case "GENERIC":
+			if head && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
+				continue
+			}
 			call, ok := pending.pop(*st)
 			if !ok {
 				continue
@@ -163,7 +176,7 @@ func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInp
 				need[c.plannerStep.StepIndex] = true
 			}
 		}
-		fullSteps = readFullStepsFor(path, need)
+		fullSteps = readFullStepsFor(path, need, toolOutputFullTailBytes)
 	}
 	hydrate := func(upTo int, st rawStep) rawStep {
 		if len(st.TruncatedFields) == 0 {
@@ -232,7 +245,11 @@ func rawToolMatchesName(tc rawTool, wantName string) bool {
 }
 
 func resolveRawStepOutput(transcriptPath string, st rawStep) string {
-	st = hydrateFullStep(transcriptPath, st)
+	if len(st.TruncatedFields) > 0 {
+		if full, ok := readFullStepsFor(transcriptPath, map[int]bool{st.StepIndex: true}, toolOutputFullTailBytes)[st.StepIndex]; ok {
+			st = mergeFullStep(st, full)
+		}
+	}
 	return clipString(st.genericOutput())
 }
 

@@ -496,12 +496,13 @@ func genericToolResultEvent(callID, status, output string, images []string) map[
 }
 
 // readFullStepsFor 从同目录 transcript_full.jsonl 读取指定 step_index 集合的完整步骤；路径为空、集合为空或读取失败返回 nil。
-func readFullStepsFor(transcriptPath string, need map[int]bool) map[int]rawStep {
+// window 大于 0 时只看 transcript_full.jsonl 最后 window 字节（见 openTail）。
+func readFullStepsFor(transcriptPath string, need map[int]bool, window int64) map[int]rawStep {
 	if transcriptPath == "" || len(need) == 0 {
 		return nil
 	}
 	fullPath := filepath.Join(filepath.Dir(transcriptPath), "transcript_full.jsonl")
-	fullSteps, err := readSelectedFullSteps(fullPath, need)
+	fullSteps, err := readSelectedFullSteps(fullPath, need, window)
 	if err != nil {
 		return nil
 	}
@@ -519,7 +520,7 @@ func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 			need[st.StepIndex] = true
 		}
 	}
-	fullSteps := readFullStepsFor(transcriptPath, need)
+	fullSteps := readFullStepsFor(transcriptPath, need, 0)
 	if len(fullSteps) == 0 {
 		return
 	}
@@ -530,15 +531,6 @@ func hydrateFullSteps(transcriptPath string, steps []rawStep) {
 			}
 		}
 	}
-}
-
-func hydrateFullStep(transcriptPath string, st rawStep) rawStep {
-	if transcriptPath == "" || len(st.TruncatedFields) == 0 {
-		return st
-	}
-	steps := [1]rawStep{st}
-	hydrateFullSteps(transcriptPath, steps[:])
-	return steps[0]
 }
 
 func mergeFullStep(st, full rawStep) rawStep {
@@ -559,13 +551,46 @@ func mergeFullStep(st, full rawStep) rawStep {
 }
 
 func readSteps(path string) ([]rawStep, error) {
-	f, err := os.Open(path)
+	steps, _, err := readStepsTail(path, 0)
+	return steps, err
+}
+
+// openTail 打开 path 准备逐行读：window 大于 0 且文件比它大时只读最后 window 字节，从其中第一个整行读起，head 为真。
+func openTail(path string, window int64) (f *os.File, br *bufio.Reader, head bool, err error) {
+	f, err = os.Open(path)
 	if err != nil {
-		return nil, err
+		return nil, nil, false, err
+	}
+	var start int64
+	if window > 0 {
+		if fi, err := f.Stat(); err == nil && fi.Size() > window {
+			start = fi.Size() - window
+		}
+	}
+	if start > 0 {
+		if _, err := f.Seek(start, io.SeekStart); err != nil {
+			f.Close()
+			return nil, nil, false, err
+		}
+	}
+	br = bufio.NewReaderSize(f, 64*1024)
+	if start > 0 {
+		// 窗口开头落在某一行中间：这半行不要
+		if _, err := br.ReadBytes('\n'); err != nil && err != io.EOF {
+			f.Close()
+			return nil, nil, false, err
+		}
+	}
+	return f, br, start > 0, nil
+}
+
+// readStepsTail 同 readSteps，window 大于 0 时只读文件最后 window 字节里的整行（见 openTail）；head 为真是前面还有没读的。
+func readStepsTail(path string, window int64) (steps []rawStep, head bool, err error) {
+	f, br, head, err := openTail(path, window)
+	if err != nil {
+		return nil, false, err
 	}
 	defer f.Close()
-	var steps []rawStep
-	br := bufio.NewReaderSize(f, 64*1024)
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
@@ -578,20 +603,20 @@ func readSteps(path string) ([]rawStep, error) {
 			if err == io.EOF {
 				break
 			}
-			return nil, err
+			return nil, false, err
 		}
 	}
-	return steps, nil
+	return steps, head, nil
 }
 
-func readSelectedFullSteps(path string, need map[int]bool) (map[int]rawStep, error) {
-	f, err := os.Open(path)
+// readSelectedFullSteps 读 path 里 step_index 在 need 里的步骤；window 大于 0 时只看文件最后 window 字节（见 openTail）。
+func readSelectedFullSteps(path string, need map[int]bool, window int64) (map[int]rawStep, error) {
+	f, br, _, err := openTail(path, window)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 	out := make(map[int]rawStep, len(need))
-	br := bufio.NewReaderSize(f, 64*1024)
 	for len(out) < len(need) {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
