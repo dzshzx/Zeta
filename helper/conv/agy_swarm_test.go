@@ -278,6 +278,17 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	if got := interval("协调者答完", func() { c.busy = false }); got != idlePoll {
 		t.Fatalf("协调者答完、没有成员干活时应放慢：got %v", got)
 	}
+	// 协调者开始回答时不等看板重读，当场换回低频间隔
+	started, err := c.Call(func() (any, error) {
+		c.setBusy()
+		return c.swarmWatch.interval, nil
+	})
+	if err != nil || started.(time.Duration) != slowPoll {
+		t.Fatalf("协调者开始回答时应当场换回低频间隔：got %v err %v", started, err)
+	}
+	if got := interval("协调者再答完", func() { c.busy = false }); got != idlePoll {
+		t.Fatalf("协调者再答完、没有成员干活时应放慢：got %v", got)
+	}
 
 	// 没人拿着时不放慢：对话闲着满 releaseAfter 会连进程一起收掉，被唤醒的成员要赶在那之前发现
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
