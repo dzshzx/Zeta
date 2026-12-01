@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.conv.ArtifactContent
+import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.core
@@ -22,7 +23,13 @@ import org.junit.Test
 /** 会话产物：聊天页「更多」菜单里的入口、产物页（一排大图、带正文预览的文档卡片、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
 class ArtifactsShots : ShotTest() {
     private fun image(name: String, size: Long) =
-        ArtifactInfo(name, updatedAt = STAMP, size = size, kind = ArtifactKind.IMAGE)
+        ArtifactInfo(
+            name,
+            updatedAt = STAMP,
+            size = size,
+            kind = ArtifactKind.IMAGE,
+            group = ArtifactGroup.IMAGE,
+        )
 
     private val artifacts =
         listOf(
@@ -35,6 +42,7 @@ class ArtifactsShots : ShotTest() {
                 updatedAt = STAMP,
                 size = 6_420,
                 kind = ArtifactKind.MARKDOWN,
+                group = ArtifactGroup.DOCUMENT,
                 preview = PLAN.lineSequence().take(14).joinToString("\n"),
             ),
             ArtifactInfo(
@@ -43,6 +51,7 @@ class ArtifactsShots : ShotTest() {
                 updatedAt = STAMP,
                 size = 1_180,
                 kind = ArtifactKind.MARKDOWN,
+                group = ArtifactGroup.DOCUMENT,
                 preview = TASKS,
             ),
             ArtifactInfo(
@@ -50,6 +59,7 @@ class ArtifactsShots : ShotTest() {
                 updatedAt = STAMP,
                 size = 48_300,
                 kind = ArtifactKind.TEXT,
+                group = ArtifactGroup.DOCUMENT,
                 preview = LOG.lineSequence().take(14).joinToString("\n"),
             ),
             ArtifactInfo(

@@ -53,6 +53,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.ArtifactContent
+import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.formatBytes
@@ -138,17 +139,17 @@ internal fun ArtifactsPage(
     }
 }
 
-@Immutable private class ArtifactImage(val info: ArtifactInfo, val ref: ImageRef)
+@Immutable internal class ArtifactImage(val info: ArtifactInfo, val ref: ImageRef)
 
 @Immutable
-private class ArtifactGroups(
+internal class ArtifactGroups(
     val images: List<ArtifactImage>,
     val documents: List<ArtifactInfo>,
     val others: List<ArtifactInfo>,
 )
 
-/** 按怎么看分三组：能取到图的图片、能读成文字的、其余（认不出的文件，和没带位置的图片）。组内保持核心给的顺序。 */
-private fun groupArtifacts(
+/** 按核心给的 [ArtifactInfo.group] 分块，组内保持核心给的顺序；认不出的分组、取不到图的图片放进其余。 */
+internal fun groupArtifacts(
     artifacts: List<ArtifactInfo>,
     imageOf: (ArtifactInfo) -> ImageRef?,
 ): ArtifactGroups {
@@ -156,11 +157,10 @@ private fun groupArtifacts(
     val documents = ArrayList<ArtifactInfo>()
     val others = ArrayList<ArtifactInfo>()
     for (item in artifacts) {
-        val ref = if (item.kind == ArtifactKind.IMAGE) imageOf(item) else null
+        val ref = if (item.group == ArtifactGroup.IMAGE) imageOf(item) else null
         when {
             ref != null -> images += ArtifactImage(item, ref)
-            item.kind == ArtifactKind.MARKDOWN || item.kind == ArtifactKind.TEXT ->
-                documents += item
+            item.group == ArtifactGroup.DOCUMENT -> documents += item
             else -> others += item
         }
     }
