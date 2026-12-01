@@ -100,21 +100,28 @@ const (
 // FindToolOutput 扫描会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes），按调用 ID 或工具名与入参匹配对应的 GENERIC 工具输出。
 // 仅在命中的那一条结果存在截断字段时才按需读取 transcript_full.jsonl 的尾部窗口，跳过完整时间线构建与元信息读取。
 func FindToolOutput(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) string {
-	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
-		return ""
-	}
-	path := TranscriptPath(agyDir, sessionID)
-	steps, head, err := readStepsTail(path, toolOutputTailBytes)
-	if err != nil || len(steps) == 0 {
-		return ""
-	}
-	matchedID, candidates := collectPairedToolResults(sessionID, toolName, callID, steps, head)
+	path, matchedID, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
 	if matchedID != nil {
 		if out := resolveRawStepOutput(path, *matchedID); out != "" {
 			return out
 		}
 	}
 	return pickCandidateToolOutput(path, candidates, marshalJSONFieldValues(rawInput))
+}
+
+// pairToolResultsInTail 读会话 transcript.jsonl 的尾部窗口（toolOutputTailBytes）并把里面的工具结果和调用配对
+// （见 collectPairedToolResults），path 是那份记录。参数不全、读不出时后两项为空。
+func pairToolResultsInTail(agyDir, sessionID, toolName, callID string) (path string, matchedID *rawStep, candidates []pairedToolResult) {
+	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
+		return "", nil, nil
+	}
+	path = TranscriptPath(agyDir, sessionID)
+	steps, head, err := readStepsTail(path, toolOutputTailBytes)
+	if err != nil || len(steps) == 0 {
+		return path, nil, nil
+	}
+	matchedID, candidates = collectPairedToolResults(sessionID, toolName, callID, steps, head)
+	return path, matchedID, candidates
 }
 
 // collectPairedToolResults 把 steps 里的 GENERIC 结果和发起它的调用配对。head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：

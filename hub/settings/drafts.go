@@ -90,12 +90,7 @@ func (d *Drafts) syncImages(image func(id string) []byte, wanted map[string]bool
 			continue
 		}
 		if data := image(id); data != nil {
-			temp := file + ".tmp"
-			if err := writeSynced(temp, data, 0o600); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-			errs = append(errs, os.Rename(temp, file))
+			errs = append(errs, writeAtomic(file, data, 0o600))
 		}
 	}
 	entries, err := os.ReadDir(d.dir)

@@ -26,7 +26,7 @@ func compactWindow(size int64, override string) int64 {
 		return 0
 	}
 	if n := parseCompactOverride(override, size); n > 0 {
-		return min(n, size)
+		return n
 	}
 	return min(defaultCompactWindow, size)
 }

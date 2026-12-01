@@ -486,7 +486,6 @@ func (b *bridge) ensureSession() error {
 		b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
 		b.sessionID = res.SessionID
 		b.resumed = resumed
-		b.media = toolMedia{}
 		b.media.baseline(mediaBefore)
 		b.opts.resume = ""
 		if b.defaultModel == "" {

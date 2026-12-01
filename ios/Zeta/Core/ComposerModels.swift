@@ -77,16 +77,13 @@ struct ModelMenu: Decodable, Sendable {
     let chosenName: String
     let inUse: String
     let inUseDefault: Bool
-    /// 中枢算好的模型菜单能不能点开；缺失时由 opens 照本地算法兜底。
-    let canOpen: Bool?
+    /// 模型菜单能不能点开，中枢算好的。
+    let canOpen: Bool
     let orchestrators: [Choice]?
     let latest: [Choice]
     let older: [Choice]
 
     var orchestratorChoices: [Choice] { orchestrators ?? [] }
-
-    /// 模型菜单能不能点开：照中枢给的 can_open，中枢没给时按「可用且（能选工具或有可选模型）」算。
-    var opens: Bool { canOpen ?? (available && (harness || !latest.isEmpty)) }
 
     enum CodingKeys: String, CodingKey {
         case available, harness, chosen, orchestrators, latest, older

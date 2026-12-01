@@ -175,7 +175,7 @@ struct ModelMenuButton: View {
         } label: {
             Text(label).font(.footnote).lineLimit(1)
         }
-        .disabled(!menu.opens)
+        .disabled(!menu.canOpen)
     }
 
     private var label: String {

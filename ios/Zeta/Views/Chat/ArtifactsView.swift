@@ -7,11 +7,9 @@ struct ArtifactsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let artifacts: [ArtifactInfo]
 
-    private var images: [ArtifactInfo] { artifacts.filter { $0.kind == "image" && $0.image != nil } }
+    private var images: [ArtifactInfo] { artifacts.filter { $0.isShownImage } }
     private var documents: [ArtifactInfo] { artifacts.filter { $0.isDocument } }
-    private var others: [ArtifactInfo] {
-        artifacts.filter { !$0.isDocument && !($0.kind == "image" && $0.image != nil) }
-    }
+    private var others: [ArtifactInfo] { artifacts.filter { !$0.isDocument && !$0.isShownImage } }
 
     var body: some View {
         NavigationStack {
@@ -51,6 +49,9 @@ struct ArtifactsSheet: View {
 }
 
 extension ArtifactInfo {
+    /// 能当图片看的：种类是图片，并且带着从哪里取。
+    var isShownImage: Bool { kind == "image" && image != nil }
+
     /// 能读成文字的：Markdown 和纯文字。没带种类的按文字。
     var isDocument: Bool { kind == nil || kind == "markdown" || kind == "text" }
 
