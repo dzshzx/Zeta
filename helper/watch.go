@@ -310,10 +310,10 @@ func (w *sessionWatch) snapshot() []obj {
 	files := listedFiles(w.e, marks.pinned)
 	seen := map[string]bool{}
 	kept := make(map[string]cached, len(files))
-	dbStamps := map[string]string{}
+	dbRows := map[string]map[string]string{}
 	var items []obj
 	for _, path := range files {
-		c, ok := w.summaryOf(path, dbStamps)
+		c, ok := w.summaryOf(path, dbRows)
 		if !ok {
 			continue
 		}
@@ -336,34 +336,33 @@ func statStamp(path string) string {
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
-// agyMetaStamp 是 agy 记录 path 的元数据（批注、Zeta 元数据、共用摘要库）的变化标记；
-// 共用摘要库各会话都一样，按 agy 目录记在 dbStamps 里，一次 snapshot 只查一遍。
-func agyMetaStamp(path string, dbStamps map[string]string) string {
+// agyMetaStamp 是 agy 记录 path 的元数据（批注、Zeta 元数据、共用摘要库里它那一行）的变化标记；
+// 共用摘要库各行的标记按 agy 目录记在 dbRows 里，一次 snapshot 只取一遍。
+func agyMetaStamp(path string, dbRows map[string]map[string]string) string {
 	agyDir, id, ok := agyDirFromTranscript(path)
 	if !ok {
 		return ""
 	}
-	db, ok := dbStamps[agyDir]
+	rows, ok := dbRows[agyDir]
 	if !ok {
-		db = statStamp(filepath.Join(agyDir, "conversation_summaries.db")) + "|" +
-			statStamp(filepath.Join(agyDir, "conversation_summaries.db-wal"))
-		dbStamps[agyDir] = db
+		rows = agystore.SummaryRowStamps(agyDir)
+		dbRows[agyDir] = rows
 	}
 	return strings.Join([]string{
 		statStamp(agystore.AnnotationPath(agyDir, id)),
 		statStamp(filepath.Join(agyDir, "brain", id, ".zeta_meta.json")),
-		db,
+		rows[id],
 	}, "|")
 }
 
 // summaryOf 是记录 path 的概要：大小、修改时刻和 agy 元数据都没变时用上次读的。只是变长了时，最新回答时间只往回找到上次的大小（replyMark）。读不了时 ok 为假。
-func (w *sessionWatch) summaryOf(path string, dbStamps map[string]string) (cached, bool) {
+func (w *sessionWatch) summaryOf(path string, dbRows map[string]map[string]string) (cached, bool) {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return cached{}, false
 	}
 	size, mtime := fi.Size(), fi.ModTime().UnixNano()
-	stamp := agyMetaStamp(path, dbStamps)
+	stamp := agyMetaStamp(path, dbRows)
 	if c, ok := w.cache[path]; ok && c.size == size && c.mtime == mtime && c.metaStamp == stamp {
 		return c, true
 	}

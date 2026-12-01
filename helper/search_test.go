@@ -3,6 +3,8 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -434,5 +436,64 @@ func TestSearchUsesTheListedSessions(t *testing.T) {
 	}
 	if len(pinned) != 1 || pinned[0]["id"] != pinnedID || pinned[0]["item"] != nil {
 		t.Fatalf("置顶在列表里的会话应找正文、不带 item：%v", pinned)
+	}
+}
+
+// 旧 agy 会话的概要缓存只在它自己在共用摘要库里那一行变了时失效：别的会话在跑、库跟着变时照用缓存，
+// 它自己的标题在库里改了时照样读到新的。
+func TestAgySummaryCacheFollowsItsOwnSummaryRow(t *testing.T) {
+	sqliteBin, err := exec.LookPath("sqlite3")
+	if err != nil {
+		if os.Getenv("CI") != "" {
+			t.Skip("CI 环境未安装 sqlite3，跳过 SQLite 集成测试")
+		}
+		t.Fatalf("本机缺少 sqlite3：%v", err)
+	}
+	e := testEnv(t)
+	const idA, idB = "99999999-0000-4000-8000-00000000000a", "99999999-0000-4000-8000-00000000000b"
+	pathA := agystore.TranscriptPath(e.agy, idA)
+	mt := time.Now().Add(-300 * time.Hour)
+	writeA := func(word string) {
+		writeLines(t, pathA, `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-01T08:00:00Z","content":"<USER_REQUEST>\nhello `+word+`\n</USER_REQUEST>"}`)
+		if err := os.Chtimes(pathA, mt, mt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeA("alpha")
+	db := filepath.Join(e.agy, "conversation_summaries.db")
+	sql := func(stmt string) {
+		t.Helper()
+		if out, err := exec.Command(sqliteBin, db, stmt).CombinedOutput(); err != nil {
+			t.Fatalf("sqlite3：%v %s", err, out)
+		}
+	}
+	sql(`CREATE TABLE conversation_summaries (conversation_id text PRIMARY KEY, title text NOT NULL DEFAULT "", preview text NOT NULL DEFAULT "",
+  step_count integer NOT NULL DEFAULT 0, last_modified_time datetime NOT NULL, workspace_uris text NOT NULL, status text NOT NULL DEFAULT "",
+  parent_conversation_id text NOT NULL DEFAULT "", not_fully_idle numeric NOT NULL DEFAULT false, last_user_input_time datetime NOT NULL);
+INSERT INTO conversation_summaries VALUES
+  ('` + idA + `','First Title','',1,'2026-11-01 08:00:00+00:00','[]','CASCADE_RUN_STATUS_IDLE','',0,'2026-11-01 08:00:00+00:00'),
+  ('` + idB + `','Busy','',1,'2026-11-01 09:00:00+00:00','[]','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-01 09:00:00+00:00');`)
+
+	c := newSummaryCache()
+	get := func() summary {
+		t.Helper()
+		s, ok := c.get(sortedSessionFiles([]string{pathA})[0], map[string]map[string]string{})
+		if !ok {
+			t.Fatal("概要读不出")
+		}
+		return s
+	}
+	if s := get(); s.title != "First Title" || !strings.Contains(s.preview, "alpha") {
+		t.Fatalf("第一次：title %q preview %q", s.title, s.preview)
+	}
+	// 记录换了内容但大小、修改时刻都没变：缓存没失效时照旧给 alpha，借此看出有没有重新概要
+	writeA("omega")
+	sql(`UPDATE conversation_summaries SET step_count = 2, last_modified_time = '2026-11-01 09:30:00+00:00' WHERE conversation_id = '` + idB + `';`)
+	if s := get(); !strings.Contains(s.preview, "alpha") {
+		t.Fatalf("别的会话那一行变了，不该重新概要：preview %q", s.preview)
+	}
+	sql(`UPDATE conversation_summaries SET title = 'Second Title' WHERE conversation_id = '` + idA + `';`)
+	if s := get(); s.title != "Second Title" {
+		t.Fatalf("自己那一行变了应读到新标题：title %q", s.title)
 	}
 }
