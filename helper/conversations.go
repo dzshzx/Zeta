@@ -13,13 +13,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -38,32 +36,26 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	if err != nil {
 		log.Print(err)
 	}
-	claudeDefault := (&defaultModeCache{path: e.claude + "/settings.json"}).get
-	agyDefault := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyDefaultModeFromSettings}).get
+	defaultModes := map[string]func() string{}
+	quotas := map[string]conv.Quota{}
+	for _, t := range harnesses {
+		name := t.name()
+		defaultModes[name] = t.defaultMode(e)
+		quotas[name] = newQuotaSink(t.quota(e), func() { quota.changedFor(name) })
+	}
 	agyToolPermission := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyToolPermissionFromSettings}).get
-	claudeQuota := newQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessClaude) })
-	agyQuota := newAgyQuotaSink(e, func() { quota.changedFor(sessionproto.HarnessAgy) })
 	swarmReader := agystore.NewSwarmReader(nil)
 	artifacts := new(agystore.ArtifactReader)
 	h.m = conv.NewManager(conv.Deps{
-		Start:       startHost(e),
-		Attach:      attachHost(e),
-		SessionFile: func(session string) string { return sessionFile(e, session) },
-		SessionHarness: func(session string) string {
-			if e.isAgyDeskSession(session) {
-				return sessionproto.HarnessAgy
-			}
-			return sessionproto.HarnessClaude
-		},
-		HostOutput:  func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
-		Subagent:    func(args ...string) ([]byte, error) { return subagentOutput(e, args) },
-		History:     func(args ...string) ([]byte, error) { return historyOutput(e, args) },
-		DefaultMode: claudeDefault,
-		DefaultModeFor: func(harness string) string {
-			if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-				return agyDefault()
-			}
-			return claudeDefault()
+		Start:          startHost(e),
+		Attach:         attachHost(e),
+		SessionFile:    func(session string) string { return sessionFile(e, session) },
+		SessionHarness: func(session string) string { return sessionHarness(e, session).name() },
+		HostOutput:     func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
+		Subagent:       func(args ...string) ([]byte, error) { return subagentOutput(e, args) },
+		History:        func(args ...string) ([]byte, error) { return historyOutput(e, args) },
+		DefaultModeFor: func(name string) string {
+			return defaultModes[harnessFor(name).name()]()
 		},
 		AllowAllLocked: func() bool { return agyToolPermission() == claudecfg.AgyToolAlwaysProceed },
 		Windows:        windows,
@@ -71,15 +63,9 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		Occupant:       e.occupancy,
 		Handoff:        e.handOff,
 		EndHosted:      func(session string) bool { return stopOwnHosts(e, session) > 0 },
-		Quota:          claudeQuota,
-		QuotaFor: func(harness string) conv.Quota {
-			if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-				return agyQuota
-			}
-			return claudeQuota
-		},
+		QuotaFor:       func(name string) conv.Quota { return quotas[harnessFor(name).name()] },
 		QueryAgyQuota: func() (json.RawMessage, error) {
-			return agyacct.QueryUsageJSON(context.Background(), e.home)
+			return agyHarness{}.quota(e).fetchUsage(context.Background())
 		},
 		Desk: func(session, cwd string) {
 			if _, err := deskOpen(e, session, cwd); err != nil {

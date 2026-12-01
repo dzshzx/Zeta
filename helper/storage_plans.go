@@ -53,7 +53,7 @@ func planZetaHosts(ctx *storageCtx) *plan {
 // hostAlive：Zeta 托管的一个对话还在：Claude Code 进程活着，或者还有应用那头的接入脚本连着（liveAttachers）。
 func hostAlive(dir string) bool {
 	pid, known := readPid(joinPath(dir, "pid"))
-	if _, alive := claudeArgv(pid, known); alive {
+	if _, alive := sessionArgv(pid, known); alive {
 		return true
 	}
 	return len(liveAttachers(dir)) > 0

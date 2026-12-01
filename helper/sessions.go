@@ -24,23 +24,27 @@ const listLimit = 100 // list、search 只看最新的这么多个会话
 
 // summary 是会话列表里的一项。
 type summary struct {
-	id       string
-	file     string
-	cwd      any
-	title    string
-	preview  string
-	updated  int64
-	created  int64 // 发起时间：记录里第一条带时刻的（毫秒）；没有时同 updated
-	replied  int64 // 最后一次回答完的时刻（isReply，毫秒）；还没回答过时是 0，列表项里的 replied 这时用 created
-	harness  string
+	id      string
+	file    string
+	cwd     any
+	title   string
+	preview string
+	updated int64
+	created int64 // 发起时间：记录里第一条带时刻的（毫秒）；没有时同 updated
+	replied int64 // 最后一次回答完的时刻（isReply，毫秒）；还没回答过时是 0，列表项里的 replied 这时用 created
+	harness string
+	// ownMarks：归档、置顶记在工具自己那里（harness.mark），archived、pinned 是读到的；为假时看 Zeta 的标记文件
+	ownMarks bool
 	archived bool
 	pinned   bool
+	// fullReply：replied 是按整份记录定的，不用 summarizeAfter 再往回找
+	fullReply bool
 }
 
 // item 是列表里的这一项（zeta_sessions 的 upsert、sessions.lookup 的每一项），带上 marks 里它的标记。
 func (s summary) item(marks sessionMarks) obj {
 	archived, pinned := marks.archived[s.id], marks.pinned[s.id]
-	if s.harness == sessionproto.HarnessAgy {
+	if s.ownMarks {
 		archived, pinned = s.archived, s.pinned
 	}
 	return obj{"id": s.id, "file": s.file, "cwd": s.cwd, "title": s.title, "preview": s.preview, "preview_code": s.previewCode(), "updated": s.updated,
@@ -99,11 +103,13 @@ func summarizeAfter(path string, known replyMark) (summary, bool, error) {
 	return scanSummary(path, &known)
 }
 
-// scanSummary 读头尾得出概要；known 不为 nil 时再定下 replied（findReply）。
+// scanSummary 读概要，按记录所属的工具读（harness.summarize）；known 不为 nil 时再定下 replied。
 func scanSummary(path string, known *replyMark) (summary, bool, error) {
-	if agyDir, _, ok := agyDirFromTranscript(path); ok {
-		return summarizeAgy(agyDir, path)
-	}
+	return recordHarness(path).summarize(path, known)
+}
+
+// scanClaudeSummary 读 Claude Code 会话记录的头尾得出概要；known 不为 nil 时再定下 replied（findReply）。
+func scanClaudeSummary(path string, known *replyMark) (summary, bool, error) {
 	f, err := openFile(path)
 	if err != nil {
 		return summary{}, false, err
@@ -157,17 +163,19 @@ func summarizeAgy(agyDir, path string) (summary, bool, error) {
 		preview = imagePreview
 	}
 	return summary{
-		id:       as.ID,
-		file:     as.File,
-		cwd:      as.Cwd,
-		title:    as.Title,
-		preview:  preview,
-		updated:  as.Updated,
-		created:  as.Created,
-		replied:  as.Replied,
-		harness:  sessionproto.HarnessAgy,
-		archived: as.Archived,
-		pinned:   as.Pinned,
+		id:        as.ID,
+		file:      as.File,
+		cwd:       as.Cwd,
+		title:     as.Title,
+		preview:   preview,
+		updated:   as.Updated,
+		created:   as.Created,
+		replied:   as.Replied,
+		harness:   sessionproto.HarnessAgy,
+		ownMarks:  true,
+		archived:  as.Archived,
+		pinned:    as.Pinned,
+		fullReply: true,
 	}, true, nil
 }
 
@@ -448,38 +456,36 @@ func readMarkLines(path string) map[string]string {
 
 // archiveSessions 把这些会话记成归档（on）或取消归档（markSessions）。核心的 sessions.archive 用它。
 func archiveSessions(e *env, sessions []string, on bool) error {
-	var local []string
-	for _, id := range sessions {
-		if agystore.IsSessionID(id) && agystore.HasSessionData(e.agy, id) {
-			if err := agystore.SetAnnotationArchived(e.agy, id, on); err != nil {
-				return err
-			}
-			continue
-		}
-		local = append(local, id)
-	}
-	if len(local) == 0 {
-		return nil
-	}
-	return markSessions(e, e.archive, local, on)
+	return markEach(e, markArchived, e.archive, sessions, on)
 }
 
 // pinSessions 把这些会话置顶（on）或取消置顶（markSessions）。核心的 sessions.pin 用它。
 func pinSessions(e *env, sessions []string, on bool) error {
+	return markEach(e, markPinned, e.pinned, sessions, on)
+}
+
+// markEach 给这些会话记上（on）或去掉标记 mark：工具自己记的（harness.mark）记在那里，其余的一起记进 Zeta 的标记文件 path。
+func markEach(e *env, mark, path string, sessions []string, on bool) error {
 	var local []string
 	for _, id := range sessions {
-		if agystore.IsSessionID(id) && agystore.HasSessionData(e.agy, id) {
-			if err := agystore.SetAnnotationPinned(e.agy, id, on); err != nil {
+		done := false
+		for _, h := range harnesses {
+			var err error
+			if done, err = h.mark(e, id, mark, on); err != nil {
 				return err
 			}
-			continue
+			if done {
+				break
+			}
 		}
-		local = append(local, id)
+		if !done {
+			local = append(local, id)
+		}
 	}
 	if len(local) == 0 {
 		return nil
 	}
-	return markSessions(e, e.pinned, local, on)
+	return markSessions(e, path, local, on)
 }
 
 // markSessions 在标记文件 path（归档、置顶）里记上（on）或去掉这些会话（editMarks）。
@@ -539,17 +545,19 @@ func renameSession(path, title string) (string, error) {
 	if title == "" {
 		return "", errors.New("empty title")
 	}
-	if agyDir, id, ok := agyDirFromTranscript(path); ok {
-		return title, agystore.Rename(agyDir, id, title)
-	}
+	return title, recordHarness(path).rename(path, title)
+}
+
+// appendCustomTitle 往 Claude Code 的会话记录 path 末尾追加一行 custom-title。
+func appendCustomTitle(path, title string) error {
 	f, err := openFile(path)
 	if err != nil {
-		return "", err
+		return err
 	}
 	needsNewline, err := lacksFinalNewline(f)
 	f.Close()
 	if err != nil {
-		return "", err
+		return err
 	}
 	line := []byte{}
 	if needsNewline {
@@ -562,13 +570,13 @@ func renameSession(path, title string) (string, error) {
 	line = append(line, "}\n"...)
 	w, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o666)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if _, err := w.Write(line); err != nil {
 		w.Close()
-		return "", err
+		return err
 	}
-	return title, w.Close()
+	return w.Close()
 }
 
 func lacksFinalNewline(f *os.File) (bool, error) {
@@ -592,10 +600,11 @@ type deletedRecord struct {
 // deleteRecord 删会话记录 path 和它的同名目录（工具结果、子代理记录等）。目录用 removeTree，删到符号链接只删链接本身，不跟进去。
 // 记录已经不在不算出错。核心的 sessions.delete 用它。
 func deleteRecord(e *env, path string) (deletedRecord, error) {
-	if _, id, ok := agyDirFromTranscript(path); ok {
-		had, err := agystore.Delete(e.agy, id)
-		return deletedRecord{File: path, Dir: had}, err
-	}
+	return recordHarness(path).deleteRecord(e, path)
+}
+
+// deleteClaudeRecord 删 Claude Code 的会话记录 path 和它的同名目录。
+func deleteClaudeRecord(e *env, path string) (deletedRecord, error) {
 	dir, hasDir := e.sessionDir(path)
 	if err := unlinkFile(path); err != nil && !isNotExist(err) {
 		return deletedRecord{}, err
@@ -701,8 +710,17 @@ func (e *env) registeredSessions() []registered { return e.registrations(true, f
 // registeredSessionsWithStatus 同 registeredSessions，但会为 agy 进程查 SQLite 忙闲（仅 occupied、activeSession 需要）。
 func (e *env) registeredSessionsWithStatus() []registered { return e.registrations(true, true) }
 
-// registrations 同 registeredSessions；withHost 为假时不查 host，withStatus 为假时不查 agy 的 SQLite 忙闲。
+// registrations 同 registeredSessions；withHost 为假时不查 host，withStatus 为假时不查忙闲（agy 的要查 SQLite）。
 func (e *env) registrations(withHost, withStatus bool) []registered {
+	var out []registered
+	for _, h := range harnesses {
+		out = append(out, h.registrations(e, withHost, withStatus)...)
+	}
+	return out
+}
+
+// claudeRegistrations 是 Claude Code 在 ~/.claude/sessions 登记的、进程还在跑的会话。
+func (e *env) claudeRegistrations(withHost bool) []registered {
 	var out []registered
 	for _, name := range globNames(e.sessions, false, func(n string) bool { return strings.HasSuffix(n, ".json") }) {
 		info := readJSONObject(joinPath(e.sessions, name))
@@ -725,7 +743,7 @@ func (e *env) registrations(withHost, withStatus bool) []registered {
 			status: asString(info["status"]), waiting: asString(info["waitingFor"]), host: host,
 			entrypoint: asString(info["entrypoint"])})
 	}
-	return append(out, e.agyRegistrations(withHost, withStatus)...)
+	return out
 }
 
 // agyRegistrations 是在跑的 agy 进程占着的会话，两条来源并起来：

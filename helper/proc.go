@@ -69,10 +69,10 @@ func procArgv(pid int) ([][]byte, bool) {
 	return bytes.Split(data, []byte{0}), true
 }
 
-// claudeArgv：进程 pid 是活着的 Claude Code 时返回它的命令行；没有 pid（0 也算没有）、进程不在了、pid 被别的进程复用了时 ok 为假。
-// 命令行读出来是空的、进程又还在（procExecing）时也算活着，argv 为 nil：托管脚本起 Claude Code 的那一下（包了一层时还有里面那次）
+// sessionArgv：进程 pid 是活着的会话进程（Claude Code 或别的工具的，harness.ownsProcess）时返回它的命令行；没有 pid（0 也算没有）、进程不在了、pid 被别的进程复用了时 ok 为假。
+// 命令行读出来是空的、进程又还在（procExecing）时也算活着，argv 为 nil：托管脚本起工具进程的那一下（包了一层时还有里面那次）
 // 正好碰上 hosts、存储页时，不能把正在用的托管目录当成没人用删掉。
-func claudeArgv(pid int, known bool) ([][]byte, bool) {
+func sessionArgv(pid int, known bool) ([][]byte, bool) {
 	if !known || pid == 0 {
 		return nil, false
 	}
@@ -83,13 +83,10 @@ func claudeArgv(pid int, known bool) ([][]byte, bool) {
 	if len(argv) == 1 && len(argv[0]) == 0 {
 		return nil, procExecing(pid)
 	}
-	for _, a := range argv {
-		if bytes.Contains(a, []byte("claude")) {
+	for _, h := range harnesses {
+		if h.ownsProcess(argv) {
 			return argv, true
 		}
-	}
-	if isAgyArgv(argv) {
-		return argv, true
 	}
 	return nil, false
 }
