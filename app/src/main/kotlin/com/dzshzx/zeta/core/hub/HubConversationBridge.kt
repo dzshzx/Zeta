@@ -152,8 +152,6 @@ interface ConversationHubBridge {
     /** Antigravity 对话的本对话全部放行开或关（只管这个对话，不改设置）。 */
     fun setAllowAll(conversation: Conversation, on: Boolean)
 
-    fun preset(conversation: Conversation, model: String?, effort: String?, hint: String?)
-
     fun stopTask(conversation: Conversation, taskId: String)
 
     fun watchTaskOutput(conversation: Conversation, taskId: String, watching: Boolean)
@@ -366,8 +364,7 @@ class HubConversationBridge(
         val unavailable = { main.post { onFailed(Strings.coreConvHostLost()) } }
         submitRpc(onUnavailable = unavailable) { client ->
             runCatching {
-                ensureCurrentOpened(client, conversation)
-                client.call("chat.send", params)
+                client.call("chat.send", params.onConv(chatTarget(client, conversation)))
             }
                 .onSuccess { main.post(onDone) }
                 .onFailure { err ->
@@ -500,14 +497,7 @@ class HubConversationBridge(
         return openBackgroundFor(client, conversation, spec)?.convId
     }
 
-    override fun prepare(conversation: Conversation) {
-        submitRpc { client ->
-            runCatching {
-                ensureCurrentOpened(client, conversation)
-                client.call("chat.prepare")
-            }
-        }
-    }
+    override fun prepare(conversation: Conversation) = submitChatRpc(conversation, "chat.prepare")
 
     override fun interrupt(conversation: Conversation) {
         submitRpc { client ->
@@ -647,14 +637,21 @@ class HubConversationBridge(
         sandbox: Boolean?,
     ) {
         submitRpc { client ->
-            ensureCurrentOpened(client, conversation)
-            client.call("composer.set_agent", buildJsonObject { put("value", agent) })
+            val target = chatTarget(client, conversation)
+            client.call(
+                "composer.set_agent",
+                buildJsonObject { put("value", agent) }.onConv(target),
+            )
             client.call(
                 "composer.set_extra_dirs",
-                buildJsonObject { put("dirs", JsonArray(dirs.map(::JsonPrimitive))) },
+                buildJsonObject { put("dirs", JsonArray(dirs.map(::JsonPrimitive))) }
+                    .onConv(target),
             )
             if (sandbox != null) {
-                client.call("composer.set_sandbox", buildJsonObject { put("sandbox", sandbox) })
+                client.call(
+                    "composer.set_sandbox",
+                    buildJsonObject { put("sandbox", sandbox) }.onConv(target),
+                )
             }
         }
     }
@@ -674,13 +671,6 @@ class HubConversationBridge(
             "composer.set_allow_all",
             buildJsonObject { put("allow_all", on) },
         )
-
-    override fun preset(
-        conversation: Conversation,
-        model: String?,
-        effort: String?,
-        hint: String?,
-    ) = submitChatRpc(conversation, "chat.preset", HubConvParams.presetParams(model, effort, hint))
 
     override fun stopTask(conversation: Conversation, taskId: String) =
         submitChatRpc(conversation, "stoptask", buildJsonObject { put("task", taskId) })
@@ -828,7 +818,13 @@ class HubConversationBridge(
         }
     }
 
-    override fun handOver(conversation: Conversation) = submitChatRpc(conversation, "handover")
+    /** 交接只对聊天页上的对话做（`handover` 不收 `conv_id`）。 */
+    override fun handOver(conversation: Conversation) {
+        submitRpc { client ->
+            check(chatTarget(client, conversation) == null) { Strings.coreConvClosed() }
+            client.call("handover")
+        }
+    }
 
     override fun readArtifact(conversation: Conversation, name: String): ArtifactContent? {
         val client = ensureReadyClient() ?: return null
@@ -1203,6 +1199,35 @@ class HubConversationBridge(
         target?.let(::unregisterConv)
     }
 
+    /**
+     * 对 [conversation] 调只认聊天窗的方法前定下落点。聊天页上的对话（[isForeground]）让中枢的聊天窗打开它，返回 null，照旧对聊天窗做；
+     * 别的对话不换走聊天窗，返回它在中枢里的编号（没开着时在后台打开或接回），调用带上 `conv_id`。
+     */
+    private fun chatTarget(client: ZetaHubClient, conversation: Conversation): String? {
+        if (isForeground(conversation)) {
+            ensureCurrentOpened(client, conversation)
+            return null
+        }
+        convIdOf(conversation)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let {
+                return it
+            }
+        val spec =
+            bgSpecFor(conversation)
+                ?: HubBackgroundSendSpec(
+                    backend = conversation.backend,
+                    cwd = conversation.cwd,
+                    harness = conversation.harness,
+                )
+        flushSettingsSync()
+        return openBackgroundFor(client, conversation, spec)?.convId
+            ?: error(Strings.coreConvCantOpen())
+    }
+
+    private fun JsonObject.onConv(convId: String?): JsonObject =
+        if (convId == null) this else JsonObject(this + ("conv_id" to JsonPrimitive(convId)))
+
     private fun ensureCurrentOpened(client: ZetaHubClient, conversation: Conversation) {
         if (activeChatTarget === conversation && !convIdOf(conversation).isNullOrEmpty()) return
         flushSettingsSync()
@@ -1294,10 +1319,7 @@ class HubConversationBridge(
         method: String,
         params: JsonObject = JsonObject(emptyMap()),
     ) {
-        submitRpc { client ->
-            ensureCurrentOpened(client, conversation)
-            client.call(method, params)
-        }
+        submitRpc { client -> client.call(method, params.onConv(chatTarget(client, conversation))) }
     }
 
     /**

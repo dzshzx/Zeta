@@ -19,6 +19,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.geometry.Rect as ComposeRect
+import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.ConversationFocus
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.alerts
 import com.dzshzx.zeta.core.get
@@ -110,6 +112,9 @@ object OverlayHost {
     private val materializeTimeout = Runnable { finishMaterialize() }
     private val applyLater = Runnable { applyWindow() }
 
+    /** 胶囊正显示的对话：显示着时订阅它的实时内容（[Conversation.watchLive]），胶囊上的步骤、补充后的进展不用等它换进聊天窗格。 */
+    private var watched: Conversation? = null
+
     fun attach(service: AccessibilityService) {
         detach()
         this.service = service
@@ -141,6 +146,7 @@ object OverlayHost {
     fun detach() {
         scope?.cancel()
         scope = null
+        watch(null)
         main.removeCallbacks(materializeTimeout)
         main.removeCallbacks(applyLater)
         materialize?.destroy()
@@ -155,6 +161,7 @@ object OverlayHost {
     }
 
     private fun onFocus(next: OverlayFocus?) {
+        watch((next as? ConversationFocus)?.conversation)
         if (next == null) {
             // 先放退场动画，放完（onExitSettled）再移除窗口
             state.shown = false
@@ -168,6 +175,13 @@ object OverlayHost {
         state.focus = next
         state.shown = true
         if (capsule == null) createCapsule() else applyWindow()
+    }
+
+    private fun watch(conversation: Conversation?) {
+        if (conversation === watched) return
+        watched?.watchLive(false)
+        conversation?.watchLive(true)
+        watched = conversation
     }
 
     private fun createCapsule() {

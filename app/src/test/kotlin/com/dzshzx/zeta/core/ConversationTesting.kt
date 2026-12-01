@@ -390,6 +390,13 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
             spec.title,
             spec.harness,
         )
+        if (spec.model.isNotEmpty() || spec.effort.isNotEmpty() || spec.hint.isNotEmpty()) {
+            op(conversation, "conv.preset") {
+                if (spec.model.isNotEmpty()) put("model", spec.model)
+                if (spec.effort.isNotEmpty()) put("effort", spec.effort)
+                if (spec.hint.isNotEmpty()) put("hint", spec.hint)
+            }
+        }
         dispatchSend(
             conversation = conversation,
             text = spec.text,
@@ -555,19 +562,6 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun setAllowAll(conversation: Conversation, on: Boolean) {
         op(conversation, "conv.set_allow_all") { put("allow_all", on) }
-    }
-
-    override fun preset(
-        conversation: Conversation,
-        model: String?,
-        effort: String?,
-        hint: String?,
-    ) {
-        op(conversation, "conv.preset") {
-            if (model != null) put("model", model)
-            if (effort != null) put("effort", effort)
-            if (hint != null) put("hint", hint)
-        }
     }
 
     override fun stopTask(conversation: Conversation, taskId: String) {

@@ -64,11 +64,6 @@ type (
 		AllowAll bool             `json:"allow_all,omitempty"`
 		Rules    json.RawMessage  `json:"rules,omitempty"`
 	}
-	chatPresetParams struct {
-		Model  string `json:"model,omitempty"`
-		Effort string `json:"effort,omitempty"`
-		Hint   string `json:"hint,omitempty"`
-	}
 )
 
 // Elicited 是 elicit 的结果：表单有几项不对时 Problems 是键 → 原因，表单留着。
@@ -173,11 +168,6 @@ func init() {
 	})
 	inChat("chat.end", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.End(ctx) }, nil
-	})
-	inChat("chat.preset", func(p chatPresetParams) (convDo, error) {
-		return func(ctx context.Context, conv *chat.Conversation) error {
-			return conv.Preset(ctx, p.Model, p.Effort, p.Hint)
-		}, nil
 	})
 	convBlocking("chat.take_recalled", chatOpTimeout, func(ctx context.Context, conv *chat.Conversation, _ none) (any, error) {
 		return conv.TakeRecalled(ctx)

@@ -34,6 +34,7 @@ data class HubBackgroundSendSpec(
     val effort: String = "",
     val hint: String = "",
     val text: String = "",
+    val images: List<ConvImage> = emptyList(),
     val mode: String = "",
     val allowAll: Boolean = false,
     val rules: JsonObject? = null,
@@ -112,6 +113,7 @@ internal object HubConvParams {
         putIfNotEmpty("effort", spec.effort)
         putIfNotEmpty("hint", spec.hint)
         putIfNotEmpty("text", spec.text)
+        putImages(spec.images)
         putIfNotEmpty("mode", spec.mode)
         if (spec.allowAll) put("allow_all", true)
         spec.rules?.let { put("rules", it) }
@@ -191,12 +193,6 @@ internal object HubConvParams {
 
     fun choiceParams(value: String?): JsonObject = buildJsonObject {
         put("value", value?.let(::JsonPrimitive) ?: JsonNull)
-    }
-
-    fun presetParams(model: String?, effort: String?, hint: String?): JsonObject = buildJsonObject {
-        if (!model.isNullOrEmpty()) put("model", model)
-        if (!effort.isNullOrEmpty()) put("effort", effort)
-        if (!hint.isNullOrEmpty()) put("hint", hint)
     }
 
     fun localEnvParams(env: LocalEnvSpec): JsonObject = buildJsonObject {

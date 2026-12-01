@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -162,5 +163,77 @@ func TestAllowAllPassedInBackgroundAndChatSend(t *testing.T) {
 	chatSend := tookCall(t, c, changed, l, "conv.send")
 	if chatSend.Str("mode") != "auto" || !strings.Contains(chatSend.JSON(), `"allow_all":true`) {
 		t.Fatalf("chat.send conv.send = %s", chatSend.JSON())
+	}
+}
+
+// 聊天页方法带 conv_id 时只对那个编号的对话做：聊天窗格不换，请求落在后台对话上；编号对不上时报未打开。
+func TestChatMethodsWithConvIDTargetThatConv(t *testing.T) {
+	c, _, l, changed := openChat(t, nil)
+	st := call[State](t, c, "state", nil)
+	fgID, id := st.Chat.ConvID, st.Devices[0].ID
+	bg := call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{"backend": id, "session_id": "sid-other"})
+	l.Took()
+	var fgName, bgName string
+	c.Do(func() {
+		fgName = c.hub.Chat().Conv.Name()
+		s, _ := c.hub.BackgroundSession(bg.ConvID)
+		bgName = s.Conv.Name()
+	})
+
+	call[map[string]bool](t, c, "chat.prepare", map[string]any{"conv_id": bg.ConvID})
+	if x := tookCall(t, c, changed, l, "conv.prepare"); x.Conv() != bgName {
+		t.Fatalf("chat.prepare with conv_id went to %q, want %q", x.Conv(), bgName)
+	}
+	call[map[string]bool](t, c, "chat.send", map[string]any{
+		"conv_id": bg.ConvID,
+		"text":    "问一句",
+		"images":  []map[string]any{{"media_type": "image/png", "data": []byte("png")}},
+	})
+	send := tookCall(t, c, changed, l, "conv.send")
+	if send.Conv() != bgName || !strings.Contains(send.JSON(), `"images"`) {
+		t.Fatalf("chat.send with conv_id = %s, want on %q with images", send.JSON(), bgName)
+	}
+	if cur := call[State](t, c, "state", nil).Chat; cur == nil || cur.ConvID != fgID {
+		t.Fatalf("foreground chat disturbed: %+v", cur)
+	}
+
+	// 不带 conv_id 的照旧对聊天窗格做
+	call[map[string]bool](t, c, "chat.send", map[string]any{"text": "前台"})
+	if x := tookCall(t, c, changed, l, "conv.send"); x.Conv() != fgName {
+		t.Fatalf("chat.send without conv_id went to %q, want %q", x.Conv(), fgName)
+	}
+
+	wantNotOpen := locales.Err(locales.MobileChatNotOpen).Error()
+	if got := failure(c, "chat.send", `{"conv_id":"stale","text":"hi"}`); !strings.Contains(got, wantNotOpen) {
+		t.Fatalf("chat.send stale conv_id = %q, want %q", got, wantNotOpen)
+	}
+}
+
+// bg.open_and_send 带的图随第一条一起发出，模型与思考强度先经 conv.preset 定好。
+func TestOpenAndSendCarriesImagesAndPreset(t *testing.T) {
+	c, _, l, changed := openChat(t, nil)
+	id := call[State](t, c, "state", nil).Devices[0].ID
+	l.Took()
+	call[BackgroundInfo](t, c, "bg.open_and_send", map[string]any{
+		"backend": id,
+		"effort":  "low",
+		"hint":    "assistant",
+		"text":    "看看屏幕",
+		"images":  []map[string]any{{"media_type": "image/png", "data": []byte("png")}},
+	})
+	// tookCall 一次取走连接上收到的全部请求：conv.preset 与 conv.send 一起收
+	var took []hubtest.Call
+	until(t, c, changed, func() bool {
+		took = append(took, l.Took()...)
+		return slices.ContainsFunc(took, func(x hubtest.Call) bool { return x.Method == "conv.send" })
+	})
+	pi := slices.IndexFunc(took, func(x hubtest.Call) bool { return x.Method == "conv.preset" })
+	si := slices.IndexFunc(took, func(x hubtest.Call) bool { return x.Method == "conv.send" })
+	if pi < 0 || pi > si || !strings.Contains(took[pi].JSON(), `"low"`) {
+		t.Fatalf("want conv.preset with effort before conv.send, got %+v", took)
+	}
+	send := took[si]
+	if !strings.Contains(send.JSON(), `"images"`) || !strings.Contains(send.JSON(), "看看屏幕") {
+		t.Fatalf("conv.send = %s", send.JSON())
 	}
 }
