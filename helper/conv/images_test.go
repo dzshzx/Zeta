@@ -114,3 +114,49 @@ func TestAgyLiveToolImageRef(t *testing.T) {
 		t.Fatalf("实时工具结果里的图：%v", got)
 	}
 }
+
+// agy 的图比「工具完成」的通知晚落盘时，桥先发不带图的结果，配上图以后把带图的结果再发一遍：
+// 后一份盖掉前一份，那一步的文字和状态不变，客户端收到图。
+func TestAgyToolImageArrivesInALaterResult(t *testing.T) {
+	const sid = "0a1b2c3d-0000-4000-8000-0000000000ab"
+	const file = "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs/transcript.jsonl"
+	const binary = "Showing binary file of type image/png"
+	h := newAgyHarness(t, func(d *Deps) {
+		d.SessionFile = func(string) string { return file }
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看图"})
+	c, l := h.conv(1, "a"), h.link(0)
+	result := func(content any) string {
+		b, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
+			"type": "tool_result", "tool_use_id": "t1", "content": content}}}})
+		return string(b)
+	}
+	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], result(binary))
+	if got := images(t, h, 1); len(got) != 0 {
+		t.Fatalf("第一份结果不带图：%v", got)
+	}
+	// 模型已经答完了，带图的那份才到（排在这一轮的 result 前面）
+	h.feed(c, l, answerLines("m2", "看到了")...)
+	h.feed(c, l, result([]any{
+		map[string]any{"type": "text", "text": binary},
+		map[string]any{"type": "image", "ref": "agy-media:step_4_media_0.png"}}))
+	h.feed(c, l, resultOK)
+
+	got := images(t, h, 1)
+	if len(got) != 1 || got[0]["kind"] != "session" || got[0]["file"] != file || got[0]["ref"] != "agy-media:step_4_media_0.png" {
+		t.Fatalf("后一份结果里的图：%v", got)
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var steps []map[string]any
+	for _, it := range h.client(1).items {
+		list, _ := it.(map[string]any)["steps"].([]any)
+		for _, s := range list {
+			steps = append(steps, s.(map[string]any))
+		}
+	}
+	if len(steps) != 1 || steps[0]["result"] != binary || steps[0]["status"] != "success" {
+		t.Fatalf("那一步应当还是一步、文字和状态不变：%v", steps)
+	}
+}

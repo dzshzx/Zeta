@@ -133,14 +133,10 @@ func pairToolResultsInTail(agyDir, sessionID, toolName, callID string) (path str
 	return path, matchedID, candidates
 }
 
-// collectPairedToolResults 把 steps 里的 GENERIC 结果和发起它的调用配对。head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：
-// 结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
-func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
-	var (
-		pending    callQueue
-		matchedID  *rawStep
-		candidates []pairedToolResult
-	)
+// eachPairedToolResult 把 steps 里的 GENERIC 结果和发起它的调用配对，每配上一对调一次 fn（plannerStep 是发起调用的那一步）。
+// head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
+func eachPairedToolResult(sessionID string, steps []rawStep, head bool, fn func(call queuedCall, plannerStep, res *rawStep)) {
+	var pending callQueue
 	plannerByIdx := map[int]*rawStep{}
 	for i := range steps {
 		st := &steps[i]
@@ -154,22 +150,27 @@ func collectPairedToolResults(sessionID, toolName, callID string, steps []rawSte
 			if head && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
 				continue
 			}
-			call, ok := pending.pop(*st)
-			if !ok {
-				continue
-			}
-			if callID != "" && call.id == callID && (st.genericOutput() != "" || len(st.TruncatedFields) > 0) {
-				matchedID = st
-			}
-			if toolName != "" && rawToolMatchesName(call.tool, toolName) {
-				candidates = append(candidates, pairedToolResult{
-					call:        call,
-					plannerStep: plannerByIdx[call.stepIndex],
-					res:         *st,
-				})
+			if call, ok := pending.pop(*st); ok {
+				fn(call, plannerByIdx[call.stepIndex], st)
 			}
 		}
 	}
+}
+
+// collectPairedToolResults 在配好对的工具结果里（见 eachPairedToolResult）找调用号是 callID 的那一步，和工具名是 toolName 的各次结果。
+func collectPairedToolResults(sessionID, toolName, callID string, steps []rawStep, head bool) (*rawStep, []pairedToolResult) {
+	var (
+		matchedID  *rawStep
+		candidates []pairedToolResult
+	)
+	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
+		if callID != "" && call.id == callID && (st.genericOutput() != "" || len(st.TruncatedFields) > 0) {
+			matchedID = st
+		}
+		if toolName != "" && rawToolMatchesName(call.tool, toolName) {
+			candidates = append(candidates, pairedToolResult{call: call, plannerStep: plannerStep, res: *st})
+		}
+	})
 	return matchedID, candidates
 }
 

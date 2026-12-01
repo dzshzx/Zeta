@@ -135,23 +135,53 @@ func MediaFiles(agyDir, id string) []string {
 	return names
 }
 
-// FindToolImages 找一次工具调用落盘的结果里的图：在 transcript.jsonl 里按调用 ID 或工具名与入参配对到那一步结果
-// （做法同 FindToolOutput，同样在桥的事件队列上调用、只读文件尾部窗口 toolOutputTailBytes），给出它 media 字段指的各张图的位置。
-// 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。没配上、那一步没有图时为空。
-func FindToolImages(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) []ToolImage {
-	_, matched, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
-	var media []rawMedia
-	if matched != nil && len(matched.Media) > 0 {
-		media = matched.Media
-	} else {
-		media = pickCandidateToolMedia(candidates, marshalJSONFieldValues(rawInput))
+// MediaStep 是会话记录里带图的一步工具结果，连同发起它的那次调用。
+type MediaStep struct {
+	Images         []ToolImage // 这一步的 media 字段指的图里，要找的那几张
+	call           queuedCall
+	inputTruncated bool // 记录里这次调用的入参被截断，没法比
+}
+
+// Matches 报告这一步是不是工具 toolName 的那次调用（调用号 callID、入参 rawInput）的结果：调用号对得上，或者工具名和入参都对得上。
+// 没给入参、记录里那次调用的入参被截断没法比时，只比工具名。
+func (s MediaStep) Matches(toolName, callID string, rawInput json.RawMessage) bool {
+	if callID != "" && s.call.id == callID {
+		return true
 	}
-	var out []ToolImage
-	for _, ref := range mediaImageRefs(media) {
-		if name := strings.TrimPrefix(ref, MediaImagePrefix); mediaIsImage(agyDir, sessionID, name) {
-			out = append(out, ToolImage{Name: name, Ref: ref})
+	if toolName == "" || !rawToolMatchesName(s.call.tool, toolName) {
+		return false
+	}
+	want := marshalJSONFieldValues(rawInput)
+	return len(want) == 0 || s.inputTruncated || toolInputMatchesMarshaled(want, DecodeToolArgs(s.call.tool.Args))
+}
+
+// FindMediaSteps 在会话记录里找 media 字段指到 names（logs/media 下的文件名）里某个文件的各步工具结果，从旧到新。
+// 它在桥的事件队列上调用，要找的是刚落盘的图，那几步就在记录末尾：只读文件尾部窗口 toolOutputTailBytes（同 FindToolOutput）。
+// 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。记录行还没写上的文件不在结果里。
+func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
+	if agyDir == "" || !IsSessionID(sessionID) || len(names) == 0 {
+		return nil
+	}
+	steps, head, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
+	if err != nil {
+		return nil
+	}
+	var out []MediaStep
+	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
+		var images []ToolImage
+		for _, ref := range mediaImageRefs(st.Media) {
+			if name := strings.TrimPrefix(ref, MediaImagePrefix); slices.Contains(names, name) && mediaIsImage(agyDir, sessionID, name) {
+				images = append(images, ToolImage{Name: name, Ref: ref})
+			}
 		}
-	}
+		if len(images) > 0 {
+			out = append(out, MediaStep{
+				Images:         images,
+				call:           call,
+				inputTruncated: plannerStep != nil && slices.Contains(plannerStep.TruncatedFields, "tool_calls"),
+			})
+		}
+	})
 	return out
 }
 
@@ -172,23 +202,4 @@ func mediaIsImage(agyDir, id, name string) bool {
 	head := make([]byte, imageHeadBytes)
 	n, _ := io.ReadFull(f, head)
 	return sessionproto.ImageMime(head[:n]) != ""
-}
-
-// pickCandidateToolMedia 从同名工具的各次结果里挑带图的那一次：从新到旧找入参对得上的。入参对不上的不取，
-// 免得把别的调用读到的图配给这一次；只有记录里那次调用的入参被截断、没法比时，才取最新带图的那一次。
-func pickCandidateToolMedia(candidates []pairedToolResult, wantInput map[string]string) []rawMedia {
-	var fallback []rawMedia
-	for i := len(candidates) - 1; i >= 0; i-- {
-		c := candidates[i]
-		if len(c.res.Media) == 0 {
-			continue
-		}
-		if len(wantInput) == 0 || toolInputMatchesMarshaled(wantInput, DecodeToolArgs(c.call.tool.Args)) {
-			return c.res.Media
-		}
-		if fallback == nil && c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
-			fallback = c.res.Media
-		}
-	}
-	return fallback
 }

@@ -129,7 +129,7 @@ func TestArtifactImageByRef(t *testing.T) {
 }
 
 // 会话记录里一步工具结果的 media 字段指向 logs/media 下的图：读历史时结果带上图的位置，按位置取得到；
-// 实时一侧按调用找到同一张图。
+// 实时一侧按新落盘的文件找到同一步，再认是哪次调用。
 func TestToolResultMediaInTimeline(t *testing.T) {
 	agyDir := t.TempDir()
 	transcript := TranscriptPath(agyDir, imageTestSID)
@@ -193,19 +193,27 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
 	}
 
-	found := FindToolImages(agyDir, imageTestSID, "read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`))
-	if len(found) != 1 || found[0].Name != "step_2_media_0.png" || found[0].Ref != image["ref"] {
-		t.Fatalf("按调用找图 = %+v，应只给出和读历史时同一个位置", found)
+	// 桥按新落盘的文件找它属于哪一步，再用工具名和入参认是哪次调用
+	steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png", "not-in-record.png"})
+	if len(steps) != 1 || len(steps[0].Images) != 1 || steps[0].Images[0].Name != "step_2_media_0.png" || steps[0].Images[0].Ref != image["ref"] {
+		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)
 	}
-	if got := FindToolImages(agyDir, imageTestSID, "read_file", "call-z", json.RawMessage(`{"Path":"/w/a.txt"}`)); len(got) != 0 {
-		t.Fatalf("读文字文件的那次调用不该配到别的调用的图：%+v", got)
+	step := steps[0]
+	if !step.Matches("read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`)) || !step.Matches("read_file", "call-x", nil) {
+		t.Fatal("工具名和入参都对得上（或没给入参）的调用应当认这一步")
 	}
-	if got := FindToolImages(agyDir, imageTestSID, "run_command", "call-y", json.RawMessage(`{"CommandLine":"ls"}`)); len(got) != 0 {
-		t.Fatalf("别的工具不该配到图：%+v", got)
+	if step.Matches("read_file", "call-z", json.RawMessage(`{"Path":"/w/a.txt"}`)) {
+		t.Fatal("读文字文件的那次调用不该认到别的调用的图")
+	}
+	if step.Matches("run_command", "call-y", json.RawMessage(`{"CommandLine":"ls"}`)) {
+		t.Fatal("别的工具不该认到图")
+	}
+	if got := FindMediaSteps(agyDir, imageTestSID, []string{"other.png"}); len(got) != 0 {
+		t.Fatalf("没问到的文件不该给出步骤：%+v", got)
 	}
 	// 文件头认不出是图片的不给位置
 	mustWrite(t, filepath.Join(media, "step_2_media_0.png"), []byte("not an image"))
-	if got := FindToolImages(agyDir, imageTestSID, "read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`)); len(got) != 0 {
+	if got := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png"}); len(got) != 0 {
 		t.Fatalf("不是图片的文件不该给出位置：%+v", got)
 	}
 }
