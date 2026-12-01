@@ -112,4 +112,21 @@ struct ModelDecodingTests {
         #expect(parsed.enableTerminalSandbox)
         #expect(parsed.trustedWorkspaces.isEmpty)
     }
+
+    /// CLI 安装/更新回包中的 before、version 为 null 时解成空串。
+    @Test func claudeUpdateDecodesNullVersions() throws {
+        let installedJSON = #"{"ok":true,"before":null,"version":"1.5.20","output":"installed"}"#
+        let installed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(installedJSON.utf8))
+        #expect(installed.succeeded)
+        #expect(installed.before.isEmpty)
+        #expect(installed.version == "1.5.20")
+        #expect(installed.output == "installed")
+
+        let failedJSON = #"{"ok":false,"before":null,"version":null,"output":"network error"}"#
+        let failed = try JSONDecoder().decode(ClaudeUpdate.self, from: Data(failedJSON.utf8))
+        #expect(!failed.succeeded)
+        #expect(failed.before.isEmpty)
+        #expect(failed.version.isEmpty)
+        #expect(failed.output == "network error")
+    }
 }

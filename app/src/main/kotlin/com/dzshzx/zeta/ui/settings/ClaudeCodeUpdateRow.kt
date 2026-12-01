@@ -21,6 +21,7 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
+import kotlinx.coroutines.CoroutineScope
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Update
@@ -39,6 +40,7 @@ internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: B
         loadVersion = { hub.claudeVersion(backend) },
         runInstall = { hub.installClaude(backend) },
         runUpdate = { hub.updateClaude(backend) },
+        onChanged = { hub.refreshModelChoices(backend, Harnesses.CLAUDE) },
     )
 }
 
@@ -53,6 +55,7 @@ internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean)
         loadVersion = { hub.agyVersion(backend) },
         runInstall = { hub.installAgy(backend) },
         runUpdate = { hub.updateAgy(backend) },
+        onChanged = { hub.refreshModelChoices(backend, Harnesses.AGY) },
     )
 }
 
@@ -65,6 +68,7 @@ private fun CliUpdateRow(
     loadVersion: () -> String?,
     runInstall: () -> ClaudeUpdate,
     runUpdate: () -> ClaudeUpdate,
+    onChanged: () -> Unit,
 ) {
     var version by remember(key) { mutableStateOf<String?>(null) }
     var loaded by remember(key) { mutableStateOf(false) }
@@ -88,24 +92,23 @@ private fun CliUpdateRow(
         summary = cliRowSummary(busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixIcons.Update, enabled = usable) },
         endActions = {
-            PreferenceValue(
-                if (!loaded) "…" else version ?: Strings.commonNotInstalled(),
-                clickable = usable,
-            )
+            PreferenceValue(cliVersionLabel(loaded, version), clickable = usable)
         },
         enabled = usable,
         onClick = {
+            if (!usable) return@BasicComponent
             val action = if (notInstalled) CliAction.INSTALL else CliAction.UPDATE
             busyAction = action
-            val task = if (action == CliAction.INSTALL) runInstall else runUpdate
-            scope.runConfig(task) { result ->
+            runCliAction(
+                scope = scope,
+                action = action,
+                harness = harness,
+                task = if (action == CliAction.INSTALL) runInstall else runUpdate,
+                onVersion = { version = it },
+                onChanged = onChanged,
+            ) { newNote ->
                 busyAction = null
-                result
-                    .onSuccess {
-                        version = it.version
-                        note = cliActionNote(action, it, harness)
-                    }
-                    .onFailure { note = cliActionError(action, it) }
+                note = newNote
             }
         },
     )
@@ -116,12 +119,35 @@ private enum class CliAction {
     UPDATE,
 }
 
+private fun runCliAction(
+    scope: CoroutineScope,
+    action: CliAction,
+    harness: String,
+    task: () -> ClaudeUpdate,
+    onVersion: (String?) -> Unit,
+    onChanged: () -> Unit,
+    onDone: (String) -> Unit,
+) {
+    scope.runConfig(task) { result ->
+        result
+            .onSuccess {
+                onVersion(it.version)
+                if (it.ok && it.version != null) onChanged()
+                onDone(cliActionNote(action, it, harness))
+            }
+            .onFailure { onDone(cliActionError(action, it)) }
+    }
+}
+
 private fun cliActionNote(action: CliAction, update: ClaudeUpdate, harness: String): String =
     if (action == CliAction.INSTALL) installNote(update, harness) else updateNote(update, harness)
 
 private fun cliActionError(action: CliAction, error: Throwable): String =
     if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
     else Strings.settingsClaudeUpdateFailed(error.problem())
+
+private fun cliVersionLabel(loaded: Boolean, version: String?): String =
+    if (!loaded) "…" else version ?: Strings.commonNotInstalled()
 
 private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boolean): String =
     when {

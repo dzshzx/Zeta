@@ -96,6 +96,21 @@ struct ClaudeUpdate: Decodable, Sendable {
         case before, version, output
         case succeeded = "ok"
     }
+
+    init(succeeded: Bool, before: String, version: String, output: String) {
+        self.succeeded = succeeded
+        self.before = before
+        self.version = version
+        self.output = output
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        succeeded = try container.decodeIfPresent(Bool.self, forKey: .succeeded) ?? false
+        before = try container.decodeIfPresent(String.self, forKey: .before) ?? ""
+        version = try container.decodeIfPresent(String.self, forKey: .version) ?? ""
+        output = try container.decodeIfPresent(String.self, forKey: .output) ?? ""
+    }
 }
 
 // MARK: 记忆

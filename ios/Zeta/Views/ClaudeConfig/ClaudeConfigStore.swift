@@ -12,24 +12,32 @@ final class ClaudeConfigStore {
     var modelsPending = true
     var local: ClaudeLocal?
     var idle: Int?
+    enum CLIAction {
+        case install
+        case update
+    }
+
     var claudeLoaded = false
     var claudeVersion = ""
     var claudeNote = ""
-    var updating = false
-    var installing = false
+    var busyAction: CLIAction?
     /// 正在改新对话默认。
     var working = false
     var failure: ConfigFailure?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
     var isAgy: Bool { calls.isAgy }
-    var cliBusy: Bool { updating || installing }
+    var cliBusy: Bool { busyAction != nil }
     var cliNotInstalled: Bool { claudeLoaded && claudeVersion.isEmpty }
     var cliVersionLabel: String {
         !claudeLoaded ? "…" : claudeVersion.isEmpty ? String(localized: "未安装") : claudeVersion
     }
     var cliSummary: String {
-        installing ? String(localized: "正在安装…") : updating ? String(localized: "正在更新…") : claudeNote
+        switch busyAction {
+        case .install: String(localized: "正在安装…")
+        case .update: String(localized: "正在更新…")
+        case nil: claudeNote
+        }
     }
     var cliActionLabel: String {
         cliNotInstalled ? String(localized: "安装") : String(localized: "更新")
@@ -133,42 +141,26 @@ final class ClaudeConfigStore {
         }
     }
 
-    /// 未安装时安装，已安装时更新。
+    /// 未安装时安装，已安装时更新（最多几分钟）。
     func triggerCLIAction() {
-        runCLIAction(install: cliNotInstalled)
-    }
-
-    /// 在那台主机上跑 claude update 或 agy update，最多几分钟。
-    func updateClaude() {
-        runCLIAction(install: false)
-    }
-
-    /// 在那台主机上通过官方脚本安装 Claude Code 或 Antigravity CLI，最多几分钟。
-    func installClaude() {
-        runCLIAction(install: true)
-    }
-
-    private func runCLIAction(install: Bool) {
-        if install {
-            installing = true
-        } else {
-            updating = true
-        }
+        guard claudeLoaded, busyAction == nil else { return }
+        let action: CLIAction = cliNotInstalled ? .install : .update
+        busyAction = action
         claudeNote = ""
         let agy = isAgy
         Task {
-            defer {
-                updating = false
-                installing = false
-            }
+            defer { busyAction = nil }
             do {
-                let result = install ? try await calls.installCLI() : try await calls.updateCLI()
+                let result = action == .install ? try await calls.installCLI() : try await calls.updateCLI()
                 claudeVersion = result.version
-                claudeNote = install
+                claudeNote = action == .install
                     ? Self.installNote(result, isAgy: agy)
                     : Self.note(result, isAgy: agy)
+                if result.succeeded, !result.version.isEmpty {
+                    await loadModels()
+                }
             } catch {
-                claudeNote = install
+                claudeNote = action == .install
                     ? String(localized: "安装失败：\(error.localizedDescription)")
                     : String(localized: "更新失败：\(error.localizedDescription)")
             }
@@ -178,11 +170,10 @@ final class ClaudeConfigStore {
     /// 安装完的一句话：成了说新版本，没成说输出的最后一行。
     static func installNote(_ update: ClaudeUpdate, isAgy: Bool = false) -> String {
         if !update.succeeded || update.version.isEmpty {
-            let last = update.output.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             let fallback = isAgy
                 ? String(localized: "Antigravity CLI 安装失败")
                 : String(localized: "Claude Code 安装失败")
-            let reason = last.map { String($0) } ?? fallback
+            let reason = update.output.nonEmptyLines.last ?? fallback
             return String(localized: "安装失败：\(reason)")
         }
         return String(localized: "已安装 \(update.version)")
@@ -191,9 +182,8 @@ final class ClaudeConfigStore {
     /// 更新完的一句话：成了说新旧版本，没成说 update 输出的最后一行。
     static func note(_ update: ClaudeUpdate, isAgy: Bool = false) -> String {
         if !update.succeeded {
-            let last = update.output.split(separator: "\n").last { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
             let fallback = isAgy ? String(localized: "agy update 执行失败") : String(localized: "claude update 执行失败")
-            let reason = last.map { String($0) } ?? fallback
+            let reason = update.output.nonEmptyLines.last ?? fallback
             return String(localized: "更新失败：\(reason)")
         }
         if !update.version.isEmpty, update.version != update.before {

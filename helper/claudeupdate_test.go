@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // installFakeClaude 在 e 的家目录 ~/.local/bin 放一个假的 claude：--version 报 version 文件里的版本，
@@ -111,10 +112,15 @@ echo "Installed claude 2.1.333"
 		t.Fatalf("agy 安装失败应返回 ok=false 及原因：%v", r)
 	}
 
-	// 脚本退出 0 但没装出可用二进制时，不能误报成功。
+	// 脚本退出 0 但没装出可用二进制时，不能误报成功，且按连接语言返回提示。
 	agyCLI.installURL = srv.URL + "/agy-nobin.sh"
 	if r := result(c, "system.agy_install", ""); r["ok"] != false || r["version"] != nil {
 		t.Fatalf("agy 装完不可运行不应报成功：%v", r)
+	}
+	if enRep, err := agyCLI.install(e, "en"); err != nil {
+		t.Fatal(err)
+	} else if m := enRep.(obj); m["ok"] != false || !strings.Contains(asString(m["output"]), "executable could not be found") {
+		t.Fatalf("英文连接应返回英文提示：%v", m)
 	}
 
 	// 正常安装后 system.agy 可读出新版本。
@@ -135,4 +141,50 @@ echo "Installed claude 2.1.333"
 		t.Fatalf("安装后 system.claude = %v", v)
 	}
 	_ = e
+}
+
+func TestSystemCLIInstallTimeoutKillsProcessGroupAndUnlocks(t *testing.T) {
+	e := testEnv(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	t.Setenv("NO_PROXY", "127.0.0.1,localhost")
+	t.Setenv("no_proxy", "127.0.0.1,localhost")
+	t.Setenv("ZETA_AGY_BIN", "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/hang.sh":
+			_, _ = w.Write([]byte("#!/bin/bash\nsleep 30 &\nwait\n"))
+		case "/fast-fail.sh":
+			_, _ = w.Write([]byte("#!/bin/bash\nexit 1\n"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	origURL, origTimeout := agyCLI.installURL, claudeUpdateTimeout
+	t.Cleanup(func() {
+		agyCLI.installURL, claudeUpdateTimeout = origURL, origTimeout
+	})
+
+	agyCLI.installURL = srv.URL + "/hang.sh"
+	claudeUpdateTimeout = 200 * time.Millisecond
+	start := time.Now()
+	if _, err := agyCLI.install(e, "zh-Hans"); err == nil {
+		t.Fatal("卡住的安装脚本应触发超时错误")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("超时后进程组未及时终止，耗时 %v", elapsed)
+	}
+
+	// 锁必须已释放，紧接着的调用不会报忙。
+	agyCLI.installURL = srv.URL + "/fast-fail.sh"
+	claudeUpdateTimeout = 5 * time.Second
+	rep, err := agyCLI.install(e, "zh-Hans")
+	if err != nil {
+		t.Fatalf("超时后互斥锁未释放：%v", err)
+	}
+	if m := rep.(obj); m["ok"] != false {
+		t.Fatalf("fast-fail 应返回 ok=false：%v", m)
+	}
 }

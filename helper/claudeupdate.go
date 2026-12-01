@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
@@ -22,23 +23,22 @@ import (
 
 const (
 	claudeVersionTimeout = 20 * time.Second
-	claudeUpdateTimeout  = 5 * time.Minute
 	claudeOutputLines    = 8 // 更新或安装的输出交回最后几行
 
 	cliInstallScript = `set -o pipefail
 PATH="$PATH:$HOME/.local/bin"
-tmp=$(mktemp "${TMPDIR:-/tmp}/zeta-cli-install.XXXXXX") || exit 1
-trap 'rm -f "$tmp"' EXIT
 if command -v curl >/dev/null 2>&1; then
-  curl -fsSL --connect-timeout 20 --retry 2 "$1" -o "$tmp" || exit $?
+  curl -fsSL --connect-timeout 20 --retry 2 "$1" -o "$2" || exit $?
 elif command -v wget >/dev/null 2>&1; then
-  wget -q --timeout=20 -O "$tmp" "$1" || exit $?
+  wget --no-verbose --tries=3 --timeout=20 -O "$2" "$1" || exit $?
 else
   echo "curl or wget is required" >&2
   exit 1
 fi
-bash "$tmp"`
+bash "$2"`
 )
+
+var claudeUpdateTimeout = 5 * time.Minute
 
 type cliTool struct {
 	mu              sync.Mutex
@@ -46,9 +46,9 @@ type cliTool struct {
 	argv0           string
 	installURL      string
 	busyErr         func() error
-	installBusyErr  func() error
-	installNoBinErr func() error
+	installNoBinMsg locales.Msg
 	parseVersion    func(string) string
+	onSuccess       func(home string)
 }
 
 var (
@@ -58,8 +58,7 @@ var (
 		argv0:           "zeta-claude",
 		installURL:      "https://claude.ai/install.sh",
 		busyErr:         func() error { return locales.Err("errClaudeUpdating") },
-		installBusyErr:  func() error { return locales.Err("errClaudeInstalling") },
-		installNoBinErr: func() error { return locales.Err("errClaudeInstallVerify") },
+		installNoBinMsg: locales.M("errClaudeInstallVerify"),
 		parseVersion: func(out string) string {
 			version, _, _ := strings.Cut(out, " ")
 			return version
@@ -70,9 +69,9 @@ var (
 		argv0:           "zeta-agy",
 		installURL:      "https://antigravity.google/cli/install.sh",
 		busyErr:         func() error { return locales.Err("errAgyUpdating") },
-		installBusyErr:  func() error { return locales.Err("errAgyInstalling") },
-		installNoBinErr: func() error { return locales.Err("errAgyInstallVerify") },
+		installNoBinMsg: locales.M("errAgyInstallVerify"),
 		parseVersion:    parseAgyVersion,
+		onSuccess:       agystore.InvalidateModelCatalog,
 	}
 )
 
@@ -90,6 +89,18 @@ func (t *cliTool) runScript(e *env, timeout time.Duration, script string, timeou
 	}
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home)
+	// 单独进程组，超时时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
+		}
+		return nil
+	}
+	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	err := cmd.Run()
@@ -117,48 +128,50 @@ func tailLines(out string, limit int) string {
 	return strings.Join(lines[max(0, len(lines)-limit):], "\n")
 }
 
-func (t *cliTool) update(e *env) (any, error) {
+func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script string, verifyBin bool, args ...string) (any, error) {
 	if !t.mu.TryLock() {
 		return nil, t.busyErr()
 	}
 	defer t.mu.Unlock()
 	before := t.version(e)
-	out, code, err := t.run(e, claudeUpdateTimeout, "update")
-	if err != nil {
-		return nil, err
-	}
-	reply := versionReply(t.version(e))
-	reply["before"] = versionReply(before)["version"]
-	reply["ok"] = code == 0
-	reply["output"] = tailLines(out, claudeOutputLines)
-	return reply, nil
-}
-
-func (t *cliTool) install(e *env) (any, error) {
-	if !t.mu.TryLock() {
-		return nil, t.installBusyErr()
-	}
-	defer t.mu.Unlock()
-	before := t.version(e)
-	out, code, err := t.runScript(e, claudeUpdateTimeout, cliInstallScript, func() error { return locales.Err("errCliInstallTimeout") }, t.installURL)
+	out, code, err := t.runScript(e, claudeUpdateTimeout, script, timeoutErr, args...)
 	if err != nil {
 		return nil, err
 	}
 	after := t.version(e)
-	ok := code == 0 && after != ""
-	if code == 0 && after == "" {
-		msg := t.installNoBinErr().Error()
+	ok := code == 0
+	if verifyBin && code == 0 && after == "" {
+		ok = false
+		msg := t.installNoBinMsg.In(lang)
 		if out != "" {
 			out += "\n" + msg
 		} else {
 			out = msg
 		}
 	}
+	if ok && t.onSuccess != nil {
+		t.onSuccess(e.home)
+	}
 	reply := versionReply(after)
 	reply["before"] = versionReply(before)["version"]
 	reply["ok"] = ok
 	reply["output"] = tailLines(out, claudeOutputLines)
 	return reply, nil
+}
+
+func (t *cliTool) update(e *env) (any, error) {
+	return t.runAction(e, "", func() error { return locales.Err("errClaudeUpdateTimeout") }, t.script, false, "update")
+}
+
+func (t *cliTool) install(e *env, lang string) (any, error) {
+	tmp, err := os.CreateTemp("", "zeta-cli-install-*.sh")
+	if err != nil {
+		return nil, err
+	}
+	tmpPath := tmp.Name()
+	_ = tmp.Close()
+	defer os.Remove(tmpPath)
+	return t.runAction(e, lang, func() error { return locales.Err("errCliInstallTimeout") }, cliInstallScript, true, t.installURL, tmpPath)
 }
 
 // versionReply 是 system.claude / system.agy 的结果：version 没装时为 null。
@@ -187,28 +200,16 @@ func systemClaudeMethod(e *env, _ oneShotParams) (any, error) {
 
 func systemClaudeUpdateMethod(e *env, _ oneShotParams) (any, error) { return claudeCLI.update(e) }
 
-func systemClaudeInstallMethod(e *env, _ oneShotParams) (any, error) { return claudeCLI.install(e) }
+func systemClaudeInstallMethod(e *env, p oneShotParams) (any, error) {
+	return claudeCLI.install(e, p.lang)
+}
 
 func systemAgyMethod(e *env, _ oneShotParams) (any, error) {
 	return versionReply(agyCLI.version(e)), nil
 }
 
-func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) {
-	rep, err := agyCLI.update(e)
-	if err == nil {
-		if m, ok := rep.(obj); ok && m["ok"] == true {
-			agystore.InvalidateModelCatalog(e.home)
-		}
-	}
-	return rep, err
-}
+func systemAgyUpdateMethod(e *env, _ oneShotParams) (any, error) { return agyCLI.update(e) }
 
-func systemAgyInstallMethod(e *env, _ oneShotParams) (any, error) {
-	rep, err := agyCLI.install(e)
-	if err == nil {
-		if m, ok := rep.(obj); ok && m["ok"] == true {
-			agystore.InvalidateModelCatalog(e.home)
-		}
-	}
-	return rep, err
+func systemAgyInstallMethod(e *env, p oneShotParams) (any, error) {
+	return agyCLI.install(e, p.lang)
 }

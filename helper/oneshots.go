@@ -22,6 +22,7 @@ type oneShotParams struct {
 	Bytes   int64    `json:"bytes"`
 	Minutes *int     `json:"minutes"` // system.set_idle：闲置多少分钟结束进程，0 是不自动结束
 	Redact  bool     `json:"redact"`  // diag.tail：给内容打码（见 helper/redact）
+	lang    string   // 当前客户端连接的界面语言，由 oneShotHandler 注入
 }
 
 // oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做。
@@ -48,7 +49,7 @@ var oneShots = map[string]func(e *env, p oneShotParams) (any, error){
 // oneShotHandler 做 oneShots 里的方法，挂在 "storage."、"files."、"images."、"system."、"diag." 上（newCoreHandler）。
 type oneShotHandler struct{ e *env }
 
-func (h oneShotHandler) Request(_ *core.Client, r core.Request) (any, error) {
+func (h oneShotHandler) Request(c *core.Client, r core.Request) (any, error) {
 	run := oneShots[r.Method]
 	if run == nil {
 		return nil, errors.New("unknown method: " + r.Method)
@@ -56,6 +57,9 @@ func (h oneShotHandler) Request(_ *core.Client, r core.Request) (any, error) {
 	var p oneShotParams
 	if err := json.Unmarshal(r.Raw, &p); err != nil {
 		return nil, errors.New("bad params: " + err.Error())
+	}
+	if c != nil {
+		p.lang = c.Lang()
 	}
 	return run(h.e, p)
 }
