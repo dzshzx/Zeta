@@ -9,11 +9,14 @@ var errAllowAllAgyOnly = locales.Err("errAllowAllAgyOnly")
 //   - user：用户在这个对话里开没开，用户自己的消息按它跑。只管这个对话，不写设置文件；
 //     也记在托管进程上（托管目录的 allow_all，经 Deps.KeepAllowAll），核心重启后接回进程时照它恢复。
 //   - process：进程现在的：起进程时带的（--allow-all）、之后切到的（set_allow_all）。后台运行按它自己的开关定（conv.send 的 allow_all）。
+//     接回的托管进程不知道它现在的开关（托管目录只记用户的，后台运行可能把它切成了别的），processUnknown 为真，
+//     下一次 switchAllowAll 一定发 set_allow_all。之后进程的开关只经核心发的请求改变，核心记的就是进程实际的。
 //
 // 设置里的 toolPermission 已是 always-proceed 时开关开着、关不掉（锁定）：进程报的为准，没进程或还没报时看 Deps.AllowAllLocked。
 type allowAll struct {
-	user    bool
-	process bool
+	user           bool
+	process        bool
+	processUnknown bool
 	// reportedLocked 是接着的进程报的锁定（allowAllLocked、allow_all_locked），没报过时为 nil
 	reportedLocked *bool
 	// kept 是上次记到托管进程上的：哪个进程（托管标识）、开没开
@@ -59,12 +62,12 @@ func (c *Conversation) chooseAllowAll(on bool) error {
 	return nil
 }
 
-// switchAllowAll 把进程的全部放行切到 on，已经是了不发。只有 Antigravity 的对话有。
+// switchAllowAll 把进程的全部放行切到 on，已经是了不发（进程的开关未知时照发）。只有 Antigravity 的对话有。
 func (c *Conversation) switchAllowAll(p *process, on bool) {
-	if !c.isAgy() || on == c.allow.process {
+	if !c.isAgy() || (on == c.allow.process && !c.allow.processUnknown) {
 		return
 	}
-	c.allow.process = on
+	c.allow.process, c.allow.processUnknown = on, false
 	p.request(control("set_allow_all", "allow_all", on), nil)
 }
 

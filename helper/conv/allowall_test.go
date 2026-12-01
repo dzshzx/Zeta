@@ -2,6 +2,7 @@ package conv
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -254,8 +255,69 @@ func TestAgyBackgroundAllowAll(t *testing.T) {
 		h.feed(c, l, resultOK)
 		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
 		h.settle(c)
-		if len(allowAllRequests(l)) != 0 {
-			t.Fatalf("已开着不该重复切：%v", allowAllRequests(l))
+		// 托管目录记的是用户的开关，不是进程的：接回后第一次照用户的开关发一次，之后才按记下的比较
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("接回后用户第一条应照用户的开关发一次：%v", got)
+		}
+		h.feed(c, l, agyInit("s1", "plan", true, false), resultOK)
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "再来"})
+		h.settle(c)
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{true}) {
+			t.Fatalf("已切过的不该重复切：%v", got)
 		}
 	})
+
+	// 定时任务带 allow_all 在用户开关关着的对话里跑，进程被切成开；这时核心重启接回它。托管目录里记的用户开关是关，
+	// 进程实际是开：用户自己的下一条必须先把进程切回关，否则这一轮的工具确认会被自动批准，界面上却显示关着。
+	t.Run("接回后台运行中的托管进程后用户的下一条切回关", func(t *testing.T) {
+		var h *harness
+		h = newAgyHarness(t, func(d *Deps) {
+			d.Attach = func(key string, from int, ev Events) (Link, error) {
+				h.mu.Lock()
+				defer h.mu.Unlock()
+				l := &fakeLink{key: key, events: ev}
+				h.links = append(h.links, l)
+				return l, nil
+			}
+		})
+		h.m.Adopt([]Hosted{{Key: "k1", Session: "s1", Cwd: "/w", Harness: "agy", Busy: true,
+			Mode: "default", UserMode: "default", AllowAll: false}})
+		h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w", "harness": "agy"})
+		c := h.conv(1, "a")
+		h.settle(c)
+		wantAllowAllState(t, h, false, false)
+		l := linkOf(t, h, "k1")
+		// 后台运行的这一轮在接回的进程上跑完
+		h.feed(c, l, `{"type":"system","subtype":"status","permissionMode":"default","allowAll":true,"allowAllLocked":false}`, resultOK)
+		wantAllowAllState(t, h, false, false)
+
+		h.call(1, "conv.send", map[string]any{"conv": "a", "text": "用户自己的"})
+		h.settle(c)
+		if got := allowAllRequests(l); !slices.Equal(got, []bool{false}) {
+			t.Fatalf("用户的下一条应把进程切回关：%v", got)
+		}
+		// set_allow_all 要排在这条消息之前，桥才会按关着跑这一轮
+		if got := sentKinds(l, "control_request/set_allow_all", "user"); !slices.Equal(got, []string{"control_request/set_allow_all", "user"}) {
+			t.Fatalf("发给进程的先后：%v", got)
+		}
+	})
+}
+
+// sentKinds 是发给进程的各行里属于 kinds 的那些的类别（同 fakeLink.lines 的写法），按先后。
+func sentKinds(l *fakeLink, kinds ...string) []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	var out []string
+	for _, b := range l.sent {
+		var m map[string]any
+		_ = json.Unmarshal(b, &m)
+		k, _ := m["type"].(string)
+		if req, ok := m["request"].(map[string]any); ok {
+			k += "/" + fmt.Sprint(req["subtype"])
+		}
+		if slices.Contains(kinds, k) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
