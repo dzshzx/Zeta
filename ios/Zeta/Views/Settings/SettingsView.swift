@@ -84,6 +84,9 @@ struct SshKeysView: View {
     @State private var showingOwn = false
     @State private var inspected: ImportedKey?
     @State private var deleting: ImportedKey?
+    /// 在详情页里点了「删除密钥」的那一把：等详情页关掉后（sheet 的 onDismiss）再交给 deleting 弹确认框，
+    /// sheet 关闭动画期间弹宿主页的确认框可能不出现。
+    @State private var pendingDelete: ImportedKey?
 
     var body: some View {
         Form {
@@ -100,16 +103,21 @@ struct SshKeysView: View {
         .navigationTitle("SSH 密钥")
         .task(id: model.revision) { await model.reloadDevices() }
         .sheet(isPresented: $showingOwn) { OwnKeySheet(publicKey: model.publicKey) }
-        .sheet(item: $inspected) { item in
+        .sheet(item: $inspected, onDismiss: {
+            if let item = pendingDelete {
+                pendingDelete = nil
+                deleting = item
+            }
+        }, content: { item in
             ImportedKeySheet(
                 item: item,
                 readable: model.isKeyReadable(item.id),
                 onDelete: {
+                    pendingDelete = item
                     inspected = nil
-                    deleting = item
                 }
             )
-        }
+        })
         .confirmationDialog(
             "删除密钥「\(deleting?.name ?? "")」？",
             isPresented: Binding { deleting != nil } set: { if !$0 { deleting = nil } },

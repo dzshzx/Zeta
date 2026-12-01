@@ -4,8 +4,8 @@ import Testing
 
 /// 核心答的 JSON 解得成 Swift 的类型：新加、可缺省的字段两种情况都解得出来。
 struct ModelDecodingTests {
-    /// 只带必填字段的一份 chat.composer；extra 拼在对象末尾（比如 allow_all）。
-    private func composerJSON(_ extra: String = "") -> Data {
+    /// 只带必填字段的一份 chat.composer；extra 拼在对象末尾（比如 allow_all），modelExtra 拼在 model 对象末尾。
+    private func composerJSON(_ extra: String = "", modelExtra: String = #","can_open":true"#) -> Data {
         let usage = """
             {"level":"ok","context":"","context_known":false,"context_estimated":false,"auto_compact_off":false,\
             "compact_at":"","compactions":0,"model":"","applied_effort":"","input":"","cache_read":"",\
@@ -13,7 +13,8 @@ struct ModelDecodingTests {
             "turn_count":0,"turns":[]}
             """
         let model = """
-            {"available":true,"harness":true,"chosen":"","chosen_name":"","in_use":"","latest":[],"older":[]}
+            {"available":true,"harness":true,"chosen":"","chosen_name":"","in_use":"","in_use_default":false,\
+            "latest":[],"older":[]\(modelExtra)}
             """
         let json = """
             {"text":"","rev":0,"ready":true,"uploading":false,"attachments":[],"problems":[],"too_large":false,\
@@ -38,6 +39,20 @@ struct ModelDecodingTests {
         let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON())
         #expect(state.modeLabel == "计划模式")
         #expect(state.allowAll == nil)
+    }
+
+    /// 模型菜单能不能点开照中枢给的 can_open。
+    @Test func modelMenuCanOpen() throws {
+        let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON(modelExtra: #","can_open":false"#))
+        #expect(state.model.canOpen == false)
+        #expect(state.model.opens == false)
+    }
+
+    /// 中枢没给 can_open 时照样解得出来，按本地算法兜底（可用且能选工具，可以点开）。
+    @Test func modelMenuWithoutCanOpen() throws {
+        let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON(modelExtra: ""))
+        #expect(state.model.canOpen == nil)
+        #expect(state.model.opens)
     }
 
     /// Antigravity 的默认值带 toolPermission，Claude Code 的没有。

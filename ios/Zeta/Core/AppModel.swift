@@ -243,8 +243,15 @@ final class AppModel {
 
 extension AppModel {
     /// 修改直连设备选用的登录密钥（"" 为自动，"zeta" 为 Zeta 密钥，或导入密钥编号）。
+    /// 中枢要等核心循环并同步断开这台设备的 SSH 主连接，网络慢时较久，所以在后台线程上调，没成时弹出原因。
     func setDeviceKey(_ id: String, key: String) {
-        perform("device.setkey", ["id": id, "key": key])
+        Task {
+            do {
+                _ = try await request("device.setkey", ["id": id, "key": key], as: Ignored.self)
+            } catch {
+                alert = error.localizedDescription
+            }
+        }
     }
 
     /// 当前绑定了指定导入密钥的设备清单。
