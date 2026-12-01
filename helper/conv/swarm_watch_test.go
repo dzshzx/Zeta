@@ -128,7 +128,7 @@ func TestConvSwarmWatchSnapshotTruncates200AndDeltaAppend(t *testing.T) {
 	polled := make(chan struct{}, 128)
 	h := newAgyHarness(t, func(d *Deps) {
 		d.SwarmWatchPoll = 5 * time.Millisecond
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			snap := reader.Read(agyDir, session)
 			select {
 			case polled <- struct{}{}:
@@ -219,7 +219,7 @@ func TestConvSwarmWatchMultiClientUnwatchAndDisconnect(t *testing.T) {
 	h := newAgyHarness(t, func(d *Deps) {
 		d.SwarmWatchPoll = 5 * time.Millisecond
 		d.SwarmPoll = 5 * time.Millisecond
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			snap := reader.Read(agyDir, session)
 			select {
 			case polled <- struct{}{}:
@@ -284,7 +284,7 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 		`{"version":1,"backend":"remote-cluster","swarm_id":"`+remoteSID+`"}`)
 	remoteReader := agystore.NewSwarmReader(nil)
 	hr := newAgyHarness(t, func(d *Deps) {
-		d.Swarm = func(session string) *agystore.SwarmSnapshot { return remoteReader.Read(remoteDir, session) }
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot { return remoteReader.Read(remoteDir, session) }
 	})
 	hr.call(1, "conv.open", map[string]any{"conv": "a", "session": remoteSID, "cwd": "/w", "harness": "agy"})
 	hr.call(1, "conv.swarm", map[string]any{"conv": "a", "watch": true})
@@ -307,7 +307,7 @@ func TestConvSwarmWatchRemoteUnsupportedAndCorruptStale(t *testing.T) {
 	polled := make(chan struct{}, 128)
 	hl := newAgyHarness(t, func(d *Deps) {
 		d.SwarmWatchPoll = 5 * time.Millisecond
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			snap := localReader.Read(localDir, session)
 			select {
 			case polled <- struct{}{}:
@@ -359,7 +359,7 @@ func TestConvSwarmEarlierPaginationAndFromSeqAndStale(t *testing.T) {
 
 	reader := agystore.NewSwarmReader(nil)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Swarm = func(session string) *agystore.SwarmSnapshot { return reader.Read(agyDir, session) }
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot { return reader.Read(agyDir, session) }
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": sid, "cwd": "/w", "harness": "agy"})
 
@@ -466,7 +466,7 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 
 	h := newAgyHarness(t, func(d *Deps) {
 		d.Subagent = fake.run
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -565,7 +565,7 @@ func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
 				"more": false, "skipped": 0, "reset": false, "idle_ms": 5000, "meta": map[string]any{}}
 			return subagentRead(head, wake, reportEvent), nil
 		}}).run
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}

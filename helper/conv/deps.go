@@ -80,18 +80,25 @@ type Deps struct {
 	SessionImage func(file, ref string) (Image, error)
 	// Commands 记着这台主机上各工作目录最近一次拿到的斜杠命令，还没起进程时打开对话也给得出来；可以是 nil
 	Commands *CommandStore
-	// Artifacts 列出 Antigravity 会话 brain/<session> 下的可见产物；可以是 nil
-	Artifacts func(session string) []agystore.ArtifactInfo
-	// ReadArtifact 读取 Antigravity 会话单份产物正文；可以是 nil
-	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)
-	// Swarm 读取 Antigravity 会话的落盘 swarm 快照；无 swarm 时返回 nil。可以是 nil
-	Swarm func(session string) *agystore.SwarmSnapshot
+	// Harnesses 是各工具在这台主机上给对话的部件，按工具名（sessionproto.HarnessClaude、HarnessAgy）取；
+	// 没有的工具按全空的算（见 Harness）。可以是 nil
+	Harnesses map[string]*Harness
 	// SwarmPoll 是有活跃进程或客户端观察者时低频刷新落盘 swarm 的间隔；<=0 时使用默认值，测试里可调短
 	SwarmPoll time.Duration
 	// SwarmWatchPoll 是有客户端通过 conv.swarm 订阅看板时的刷新间隔；<=0 时回落到 SwarmPoll 或默认值
 	SwarmWatchPoll time.Duration
 	// SwarmIdlePoll 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔；<=0 时使用默认值，测试里可调
 	SwarmIdlePoll time.Duration
+}
+
+// Harness 是一种工具在这台主机上给对话的部件（核心里由 helper/harness.go 的实现给）。对话按自己的工具取（Conversation.tool），
+// 不按名字分支：某一样为 nil 就是这种工具没有它，入口照样能调，答「没有」。
+type Harness struct {
+	// Artifacts 列出会话 session 的可见工件（brain/<session> 下的）；ReadArtifact 读其中一份的正文
+	Artifacts    func(session string) []agystore.ArtifactInfo
+	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)
+	// Swarm 读会话 session 落盘的协同工作板，没有工作板时返回 nil
+	Swarm func(session string) *agystore.SwarmSnapshot
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。

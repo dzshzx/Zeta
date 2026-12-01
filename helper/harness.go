@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -37,6 +38,8 @@ type harness interface {
 	defaultMode(e *env) func() string
 	// launch 是起托管进程前对参数和环境的最后一步（在用中转时带上中转的设置）。不改传进来的 env。
 	launch(e *env, args []string, env map[string]string) ([]string, map[string]string)
+	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存。
+	conversation(e *env) *conv.Harness
 	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
 	ownsProcess(argv [][]byte) bool
 
@@ -160,6 +163,8 @@ func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]str
 	return launchArgs(e.home, args), env
 }
 
+func (claudeHarness) conversation(*env) *conv.Harness { return &conv.Harness{} }
+
 func (claudeHarness) ownsProcess(argv [][]byte) bool {
 	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
 }
@@ -242,6 +247,17 @@ func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string
 		}
 	}
 	return args, env
+}
+
+func (agyHarness) conversation(e *env) *conv.Harness {
+	artifacts, swarm := new(agystore.ArtifactReader), agystore.NewSwarmReader(nil)
+	return &conv.Harness{
+		Artifacts: func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
+		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
+			return agystore.ReadArtifact(e.agy, session, name)
+		},
+		Swarm: func(session string) *agystore.SwarmSnapshot { return swarm.Read(e.agy, session) },
+	}
 }
 
 func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }

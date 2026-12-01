@@ -141,7 +141,7 @@ func (c *Conversation) stopSwarmPoll() {
 // 其中有客户端拿着、没有成员在干活、协调者也没在回答时再放慢到空闲间隔；其余情况停轮询。
 // 没人拿着时不放慢：对话闲着满 releaseAfter 就会连进程一起收掉，被唤醒的成员要赶在那之前发现。
 func (c *Conversation) swarmPollInterval() (time.Duration, bool) {
-	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
+	if c.session == "" || c.tool().Swarm == nil {
 		return 0, false
 	}
 	if len(c.swarmWatch.watchers) > 0 {
@@ -200,13 +200,13 @@ func (c *Conversation) readSwarmAsync() {
 	if _, ok := c.swarmPollInterval(); !ok || c.swarmWatch.reading {
 		return
 	}
-	session := c.session
+	session, read := c.session, c.tool().Swarm
 	gen := c.swarmWatch.readGen
 	c.swarmWatch.reading = true
 	c.bg.Add(1)
 	go func() {
 		defer c.bg.Done()
-		snap := c.deps.Swarm(session)
+		snap := read(session)
 		c.do(func() {
 			c.swarmWatch.reading = false
 			if gen == c.swarmWatch.readGen && session == c.session {
@@ -398,8 +398,10 @@ func startSwarmEarlier(c *Conversation, r request) (any, error) {
 	if r.BeforeSeq <= 0 {
 		return nil, errors.New("缺 beforeSeq")
 	}
+	var read func(string) *agystore.SwarmSnapshot
 	v, err := c.Call(func() (any, error) {
-		if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
+		read = c.tool().Swarm
+		if c.session == "" || read == nil {
 			return "", nil
 		}
 		return c.session, nil
@@ -408,7 +410,6 @@ func startSwarmEarlier(c *Conversation, r request) (any, error) {
 		return nil, err
 	}
 	session := v.(string)
-	read := c.deps.Swarm
 	return Pending(func() (any, error) {
 		var snap *agystore.SwarmSnapshot
 		if session != "" && read != nil {
@@ -468,10 +469,11 @@ func earlierStartIndex(msgs []agystore.SwarmMessage, endIdx, beforeSeq, limit, f
 
 // lookupSwarmMember 严格核对会话号 convID 是否属于当前对话的本地 swarm 名册。
 func (c *Conversation) lookupSwarmMember(convID string) (*agystore.SwarmSnapshot, agystore.SwarmMemberDetail, bool) {
-	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil || !agystore.IsSessionID(convID) {
+	read := c.tool().Swarm
+	if c.session == "" || read == nil || !agystore.IsSessionID(convID) {
 		return nil, agystore.SwarmMemberDetail{}, false
 	}
-	snap := c.deps.Swarm(c.session)
+	snap := read(c.session)
 	if snap == nil || snap.RemoteUnsupported {
 		return nil, agystore.SwarmMemberDetail{}, false
 	}
