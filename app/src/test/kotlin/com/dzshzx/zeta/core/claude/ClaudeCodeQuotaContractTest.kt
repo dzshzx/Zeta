@@ -339,7 +339,8 @@ class ClaudeCodeQuotaContractTest {
             assertEquals(35.0, limits.obj("five_hour")!!.num("utilization")!!, 1e-6)
             assertEquals(40.0, limits.obj("seven_day")!!.num("utilization")!!, 1e-6)
 
-            // 开着的进程在 ~/.claude/sessions 里登记着（pid、启动时刻、状态），核心据此说清是谁挡着；claude-switch 也认出它，不让换
+            // 开着的进程在 ~/.claude/sessions 里登记着（pid、启动时刻、状态），核心据此说清是谁挡着；账号逻辑也认出它，不让换到别的号
+            // （换到的就是在用的号时不搬令牌，不拒绝）
             assertEquals(
                 "其他位置还运行着 1 个 Claude Code（如终端中的 claude），请先退出。",
                 callAccount("accounts.list").str("blocker"),
@@ -347,7 +348,7 @@ class ClaudeCodeQuotaContractTest {
             assertEquals("claude", callAccount("accounts.save").str("name"))
             val refused =
                 assertThrows(ServeError::class.java) {
-                    callAccount("accounts.switch", mapOf("name" to "claude"))
+                    callAccount("accounts.switch", mapOf("name" to "claude-b"))
                 }
             assertEquals(refused.message, "busy", refused.code)
         }

@@ -323,15 +323,15 @@ func relay(svc *accounts.Service, name string) (coreapi.Relay, error) {
 
 func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 	return AccountRow{
-		Name:             a.Name,
-		Title:            a.Title(),
-		Email:            a.Email,
-		Plan:             a.PlanLabel(),
-		Current:          current,
-		Expired:          a.Expired(now),
-		Organization:     a.Organization,
-		DisplayName:      a.DisplayName,
-		Subscription:     a.Subscription,
+		Name:         a.Name,
+		Title:        a.Title(),
+		Email:        a.Email,
+		Plan:         a.PlanLabel(),
+		Current:      current,
+		Expired:      a.Expired(now),
+		Organization: a.Organization,
+		DisplayName:  a.DisplayName,
+		Subscription: a.Subscription,
 	}
 }
 

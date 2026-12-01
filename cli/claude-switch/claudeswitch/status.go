@@ -164,6 +164,18 @@ func listAccounts(p paths, live *Account, known *object, names []string, current
 // Status 读账号状态。读不了 /proc（确认不了有没有 Claude Code 在跑）时出错。
 func (s *Switcher) Status() (Status, error) {
 	p := newPaths(s.Home)
+	st, err := accountsStatus(p)
+	if err != nil {
+		return Status{}, err
+	}
+	if st.Running, err = s.running(p.home); err != nil {
+		return Status{}, err
+	}
+	return st, nil
+}
+
+// accountsStatus 是 Status 里不看进程的那部分（Running 为空）。文字状态不列进程，用它：读不了 /proc 时照样显示。
+func accountsStatus(p paths) (Status, error) {
 	known, names, err := knownAccounts(p)
 	if err != nil {
 		return Status{}, err
@@ -184,9 +196,6 @@ func (s *Switcher) Status() (Status, error) {
 	}
 	for _, name := range targets {
 		st.Targets = append(st.Targets, Target{Name: name, Settings: p.settings(name)})
-	}
-	if st.Running, err = s.running(p.home); err != nil {
-		return Status{}, err
 	}
 	return st, nil
 }

@@ -2,7 +2,7 @@
 # 把桌面版和 iOS 版要带到主机上的程序和脚本放进 hub/assets/gen（go:embed 读它，不进 Git）：
 # zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
 # 所以和 APK 里的逐字节一样，主机上按内容哈希装的是同一份；托管脚本照抄 helper/host；排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）；还有关于页列的开源许可全文（见文件末尾）。
-# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
+# 检查在检查 hub/、windows/ 之前跑它；改了 helper/、它链接的 cli/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen

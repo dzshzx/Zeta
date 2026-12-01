@@ -82,7 +82,7 @@ func TestGateCloseWaitsForSwitchInProgress(t *testing.T) {
 	}
 }
 
-// 还在等本包的进程退出时核心要退出：不再等，没动登录就返回，Close 也跟着返回。
+// 还在等本包的进程退出时核心要退出：不再等，没动登录就返回（出错是 ErrClosing，和关上以后才到的一样），Close 也跟着返回。
 func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -96,7 +96,7 @@ func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
 	go func() { switched <- host.Switch(context.Background(), "claude-b") }()
 	<-waiting
 	host.Gate.Close()
-	if err := <-switched; !errors.Is(err, context.Canceled) {
+	if err := <-switched; !errors.Is(err, ErrClosing) {
 		t.Fatalf("等进程时关上：%v", err)
 	}
 	if h.liveUUID() != "uuid-a" {

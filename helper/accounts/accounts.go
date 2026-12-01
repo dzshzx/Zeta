@@ -231,7 +231,7 @@ func (h *Host) List(context.Context) (State, error) {
 }
 
 // LoginEnded 报告 Claude Code 已经结束了这台主机在用的登录（Account.LoginEnded），未登录时为假：这时没有订阅额度可问，
-// 核心不问、不存。只读 ~/.claude.json 和凭据文件，快。
+// 核心不问、不存。先读凭据文件，续期令牌被清空了才读 ~/.claude.json，快。
 func LoginEnded(home string) (bool, error) { return claudeswitch.New(home).LoginEnded() }
 
 // Switch 换成存着的账号或中转（非账号目标） name。没换成时是 *BusyError、ErrMissing 或账号逻辑的出错。
@@ -330,8 +330,9 @@ func (h *Host) Remove(ctx context.Context, name string) error {
 // （2.1.330 实测：约 25 毫秒删登记，约 540 毫秒才退出），账号逻辑按 /proc 认进程，那时交给它会被拒。所以叫停前记下
 // 本包登记着的进程，叫停后连它们一起等。
 func (h *Host) change(ctx context.Context, op func(*claudeswitch.Switcher) error) error {
-	if err := ctx.Err(); err != nil {
-		return err
+	// 不做、不再等的出错取 context.Cause：闸门关上时是 ErrClosing，请求到期时是 context.DeadlineExceeded
+	if ctx.Err() != nil {
+		return context.Cause(ctx)
 	}
 	var mine []procID
 	for _, p := range h.procs() {
@@ -350,7 +351,7 @@ func (h *Host) change(ctx context.Context, op func(*claudeswitch.Switcher) error
 	for worthWaiting(h.procs(), mine, h.Package) && time.Now().Before(deadline) {
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return context.Cause(ctx)
 		case <-time.After(50 * time.Millisecond):
 		}
 	}
