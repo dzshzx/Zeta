@@ -239,6 +239,11 @@ class HubConversationBridge(
         Thread(r, "zeta-hub-conv").apply { isDaemon = true }
     }
 
+    /** 取工具详情（`tool.detail`）：中枢那边只算不碰状态，不排在对话请求后面，免得确认卡和提醒跟着慢请求一起等。 */
+    private val detailExecutor: ExecutorService = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "zeta-hub-detail").apply { isDaemon = true }
+    }
+
     private val initialSynced = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
 
@@ -614,7 +619,7 @@ class HubConversationBridge(
     }
 
     override fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
-        submitRpc(onUnavailable = { main.post { onResult(null) } }) { client ->
+        submitRpc(detailExecutor, onUnavailable = { main.post { onResult(null) } }) { client ->
             val text = runCatching {
                 val params = buildJsonObject {
                     put("name", name)
@@ -928,6 +933,7 @@ class HubConversationBridge(
         if (!closed.compareAndSet(false, true)) return
         binding.unbind()
         rpcExecutor.shutdownNow()
+        detailExecutor.shutdownNow()
     }
 
     // ---- 状态投影与事件分发 ----
@@ -1349,6 +1355,7 @@ class HubConversationBridge(
      * [onUnavailable]：带回调的调用经它回一次失败，调用方不会一直等。
      */
     private fun submitRpc(
+        executor: ExecutorService = rpcExecutor,
         flushSettings: Boolean = false,
         onUnavailable: (() -> Unit)? = null,
         block: (ZetaHubClient) -> Unit,
@@ -1358,7 +1365,7 @@ class HubConversationBridge(
             return
         }
         val queued = runCatching {
-            rpcExecutor.execute {
+            executor.execute {
                 val client = if (closed.get()) null else ensureReadyClient()
                 if (client == null) {
                     onUnavailable?.invoke()

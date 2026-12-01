@@ -9,8 +9,10 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.toolDetail
+import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Edit
@@ -63,17 +65,22 @@ fun ToolStep.titleSaid(): String = look.titleFor(input)
 fun PermissionRequest.titleSaid(): String = look.titleFor(input)
 
 /**
- * 工具调用展开后的详情：[load] 为真时经中枢取（[toolDetail]），取的时候是 null，取不到时是空串。取到的留着，收起再展开不再取。[name]、[input]
- * 是步骤或工具确认里的，原样交回。
+ * 工具调用展开后的详情：[load] 为真时经中枢取（[toolDetail]），按界面语言算。还没取到时是 null；取不到（中枢正在重连、出错）时隔 [DETAIL_RETRY_MS]
+ * 再取，不把失败当成没有详情留着。取到的留着，收起再展开不再取。[name]、[input] 是步骤或工具确认里的，原样交回。
  */
 @Composable
 fun rememberToolDetail(name: String, input: JsonObject?, load: Boolean = true): String? {
-    val detail = remember(name, input) { mutableStateOf<String?>(null) }
+    val detail = remember(name, input, UiLanguage.current) { mutableStateOf<String?>(null) }
     if (load) {
         val hub = LocalHub.current
         LaunchedEffect(detail) {
-            if (detail.value == null) detail.value = hub.toolDetail(name, input).orEmpty()
+            while (detail.value == null) {
+                val text = hub.toolDetail(name, input)
+                if (text != null) detail.value = text else delay(DETAIL_RETRY_MS)
+            }
         }
     }
     return detail.value
 }
+
+private const val DETAIL_RETRY_MS = 2_000L
