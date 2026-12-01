@@ -48,7 +48,7 @@ sealed interface ImageRef {
     val original: String?
         get() = null
 
-    /** 这张图是读图片的工具读到的，读的是这个文件（核心下发的 `path`）；不是时为 null。 */
+    /** 这张图是读图片的工具读到的，读的是这个文件（核心下发的 `read_from`）；不是时为 null。 */
     val readFrom: String?
         get() = null
 }

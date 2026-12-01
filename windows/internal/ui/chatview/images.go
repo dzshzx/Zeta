@@ -151,7 +151,7 @@ func (ch *Chat) readImage(im items.Image) (items.Image, bool) {
 		steps := ch.items[i].Steps
 		for j := len(steps) - 1; j >= 0; j-- {
 			for _, read := range steps[j].Images {
-				if read.Path == path {
+				if read.ReadFrom == path {
 					return read, true
 				}
 			}

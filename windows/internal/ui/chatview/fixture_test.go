@@ -104,7 +104,7 @@ func demoItems(t *testing.T) []items.Item {
 		{"kind":"tool","id":"t4","name":"Write","input":{"file_path":"/work/project/env.go","content":"package config\n\nimport \"os\"\n\n// overrideFromEnv 用环境变量盖过文件里的值。\nfunc (c *Config) overrideFromEnv() *Config {\n\tif v := os.Getenv(\"APP_PORT\"); v != \"\" {\n\t\tc.Port = v\n\t}\n\treturn c\n}\n"},
 		 "status":"success","result":"已写入","patch":{"path":"/work/project/env.go","created":true,"numbered":true,"hunks":[{"lines":[{"kind":"added","text":"package config","new":1},{"kind":"added","text":"","new":2},{"kind":"added","text":"import \"os\"","new":3},{"kind":"added","text":"","new":4},{"kind":"added","text":"// overrideFromEnv 用环境变量盖过文件里的值。","new":5},{"kind":"added","text":"func (c *Config) overrideFromEnv() *Config {","new":6},{"kind":"added","text":"\tif v := os.Getenv(\"APP_PORT\"); v != \"\" {","new":7},{"kind":"added","text":"\t\tc.Port = v","new":8},{"kind":"added","text":"\t}","new":9},{"kind":"added","text":"\treturn c","new":10},{"kind":"added","text":"}","new":11}]}]}},
 		{"kind":"tool","id":"t5","name":"Read","input":{"file_path":"/work/project/screenshot.png"},"status":"success","result":"读到图片",
-		 "images":[{"kind":"session","file":"/home/u/.claude/projects/-work-project/s.jsonl","ref":"12.0.1","path":"/work/project/screenshot.png"}]}
+		 "images":[{"kind":"session","file":"/home/u/.claude/projects/-work-project/s.jsonl","ref":"12.0.1","read_from":"/work/project/screenshot.png"}]}
 	]},
 	{"kind":"answer","id":"a1","text":`+jsonString(demoAnswer)+`,"streaming":false},
 	{"kind":"user","id":"u2","text":"把日志级别也加上","files":[],"images":[]},

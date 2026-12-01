@@ -179,8 +179,8 @@ type Image struct {
 	URL  string    `json:"url"`  // linked：主机上的路径或网址
 	// Original：用户消息里这张图是 Files 里这一项（传上去的图片文件）的缩小图，两者画成一张；单独的图是空的。
 	Original string `json:"original"`
-	// Path：这张图是读图片的工具（Read 一类）读到的，读的是这个文件（核心标的）。回答里写的图片路径读不到时拿它找这张图代替。
-	Path string `json:"read_from"`
+	// ReadFrom：这张图是读图片的工具（Read 一类）读到的，读的是这个文件（核心标的）。回答里写的图片路径读不到时拿它找这张图代替。
+	ReadFrom string `json:"read_from"`
 	// MaxEdge：session 图只要缩略图时最长边最多多少像素（sessions.image 的 max_edge），核心推来的条目里没有；0 是原图。
 	MaxEdge int `json:"max_edge,omitempty"`
 }
