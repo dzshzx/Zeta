@@ -40,6 +40,10 @@ import kotlinx.serialization.json.put
 
 /** Android 对话层与 Go 共用中枢（`zeta-hub`）之间的桥接抽象，便于生产环境接真进程、单测按需替换。 */
 interface ConversationHubBridge {
+    /**
+     * 让中枢的聊天窗格打开一个会话。[openSession]、[startNew]、[fork] 开出来的对话，中枢都当成聊天窗格里的那个，原来在那里的被换走：
+     * 只为当前对话（[ConversationHub.current]）调用。
+     */
     fun openSession(
         conversation: Conversation,
         backend: String,
