@@ -304,3 +304,26 @@ func TestBridgeAllowAllKeptOnResumeAndToggledOff(t *testing.T) {
 		t.Fatalf("没有接着原会话：%s", raw)
 	}
 }
+
+// 起桥时给了 agy 没有的模式（例如旧的 bypassPermissions）：不交给 agy，按设置里的默认模式起。
+func TestBridgeIgnoresUnknownLaunchMode(t *testing.T) {
+	home := t.TempDir()
+	settings := filepath.Join(home, ".gemini", "antigravity-cli", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(settings), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(settings, []byte(`{"agentMode":"plan"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := startAllowAllBridge(t, home, "--permission-mode", "bypassPermissions")
+	r.control("init-1", map[string]any{"subtype": "initialize"})
+	init := r.controlReply("init-1")
+	if init["current_permission_mode"] != "plan" {
+		t.Fatalf("模式应照设置里的 agentMode 为 plan，实际 %v", init["current_permission_mode"])
+	}
+	wantAllowAll(t, "initialize", init["allow_all"], init["allow_all_locked"], false, false)
+	r.finish()
+	if got := configModes(t, filepath.Join(home, "config.log")); !slices.Equal(got, []string{"plan"}) {
+		t.Fatalf("设给 ACP 的模式 = %v，应为 [plan]", got)
+	}
+}
