@@ -211,3 +211,8 @@ extension JSONValue: Encodable {
         }
     }
 }
+
+extension String? {
+    /// 空串当没有：中枢省掉的字段和给了空串的一样处理。
+    var nonEmpty: String? { self?.isEmpty == false ? self : nil }
+}
