@@ -22,9 +22,6 @@ interface HubPlatform {
     /** Zeta 自己的设置（全进程一份，界面也读写同一份）。 */
     val settings: Settings
 
-    /** 名为 [name] 的设置文件（手机上是 shared_prefs/<name>.xml）。 */
-    fun prefs(name: String): PrefStore
-
     /** 应用自己的私有目录：输入草稿里的图片、诊断日志放这里。 */
     val filesDir: File
 

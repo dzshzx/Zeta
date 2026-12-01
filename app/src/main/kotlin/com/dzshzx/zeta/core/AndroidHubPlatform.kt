@@ -90,8 +90,6 @@ internal constructor(
 
     override fun asset(name: String): ByteArray = app.assets.open(name).use { it.readBytes() }
 
-    override fun prefs(name: String): PrefStore = SharedPrefStore(app, name)
-
     override val filesDir: File
         get() = app.filesDir
 
