@@ -200,12 +200,6 @@ func TestSwarmChannelsVisibilityAndUnread(t *testing.T) {
 		t.Fatalf("unread counts wrong: alice=%d bob=%d coord=%d",
 			byName["alice"].Unread, byName["bob"].Unread, byName["coordinator"].Unread)
 	}
-	// 关系边不应包含 roleWorker monitor
-	for _, e := range snap.Edges {
-		if e.From == "monitor" || e.To == "monitor" {
-			t.Fatalf("role worker should not appear in edges: %+v", snap.Edges)
-		}
-	}
 }
 
 func TestSwarmMemberStatusAndActivity(t *testing.T) {

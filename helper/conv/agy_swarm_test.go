@@ -89,7 +89,7 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 		t.Fatalf("swarm.workingCount = %v, want 1", sw["workingCount"])
 	}
 	// 快变字段不得混入 conv.state.swarm
-	for _, forbidden := range []string{"messages", "plan", "channels", "edges", "alerts"} {
+	for _, forbidden := range []string{"messages", "plan", "channels", "alerts"} {
 		if _, exists := sw[forbidden]; exists {
 			t.Fatalf("conv.state.swarm 不应包含快变字段 %q：%v", forbidden, sw)
 		}

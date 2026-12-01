@@ -103,15 +103,6 @@ type SwarmChannel struct {
 	Archived  bool   `json:"archived,omitempty"`
 }
 
-// SwarmEdge 是成员间的提及关系边（用于后续关系图）。
-type SwarmEdge struct {
-	From   string `json:"from"`
-	To     string `json:"to"`
-	Count  int    `json:"count"`
-	Direct int    `json:"direct"`
-	ViaAll int    `json:"viaAll"`
-}
-
 // SwarmPlanGoal 是 plan.json 中的总体目标。
 type SwarmPlanGoal struct {
 	Title string `json:"title,omitempty"`
@@ -195,7 +186,6 @@ type SwarmSnapshot struct {
 	Members           []SwarmMemberDetail `json:"members"`
 	Messages          []SwarmMessage      `json:"messages"`
 	Channels          []SwarmChannel      `json:"channels,omitempty"`
-	Edges             []SwarmEdge         `json:"edges,omitempty"`
 	Plan              *SwarmPlan          `json:"plan,omitempty"`
 	Alerts            []SwarmAlert        `json:"alerts,omitempty"`
 	WorkingCount      int                 `json:"workingCount,omitempty"`
@@ -294,8 +284,6 @@ type derivedBoardState struct {
 	messages   []SwarmMessage
 	channels   []SwarmChannel
 	posts      map[string]memberPostStats
-	edges      map[string]SwarmEdge
-	edgeList   []SwarmEdge
 }
 
 type swarmCacheEntry struct {
@@ -495,7 +483,6 @@ func (r *SwarmReader) Read(agyDir, sessionID string) *SwarmSnapshot {
 		Members:      members,
 		Messages:     derived.messages,
 		Channels:     derived.channels,
-		Edges:        derived.edgeList,
 		Plan:         plan,
 		Alerts:       alerts,
 		WorkingCount: workingCount,
@@ -917,8 +904,7 @@ func (r *SwarmReader) computeDerivedBoard(
 		}
 		if canAppend {
 			posts := maps.Clone(prev.posts)
-			edges := maps.Clone(prev.edges)
-			added := processBoardSlice(roster, names, msgs, prev.msgCount, nil, posts, edges)
+			added := processBoardSlice(names, msgs, prev.msgCount, nil, posts)
 			messages := make([]SwarmMessage, len(prev.messages)+len(added))
 			copy(messages, prev.messages)
 			copy(messages[len(prev.messages):], added)
@@ -930,8 +916,6 @@ func (r *SwarmReader) computeDerivedBoard(
 				messages:   messages,
 				channels:   prev.channels,
 				posts:      posts,
-				edges:      edges,
-				edgeList:   sortedEdgeList(edges),
 			}
 			entry.derived = d
 			return d
@@ -940,10 +924,9 @@ func (r *SwarmReader) computeDerivedBoard(
 
 	r.metrics.derivedRebuilds++
 	posts := map[string]memberPostStats{}
-	edges := map[string]SwarmEdge{}
 	channels := buildChannelRegistry(msgs)
 	byChannel := buildChannelAddressees(roster, names, msgs, channels)
-	messages := processBoardSlice(roster, names, msgs, 0, byChannel, posts, edges)
+	messages := processBoardSlice(names, msgs, 0, byChannel, posts)
 	d := &derivedBoardState{
 		boardStat:  boardStat,
 		boardEpoch: boardEpoch,
@@ -952,8 +935,6 @@ func (r *SwarmReader) computeDerivedBoard(
 		messages:   messages,
 		channels:   channels,
 		posts:      posts,
-		edges:      edges,
-		edgeList:   sortedEdgeList(edges),
 	}
 	entry.derived = d
 	return d
@@ -1023,29 +1004,25 @@ func buildChannelAddressees(roster rawSwarmRoster, names []string, msgs []rawBoa
 }
 
 func processBoardSlice(
-	roster rawSwarmRoster,
 	names []string,
 	msgs []rawBoardMsg,
 	startIdx int,
 	byChannel func(int, string) *channelAddresseeResult,
 	posts map[string]memberPostStats,
-	edges map[string]SwarmEdge,
 ) []SwarmMessage {
 	out := make([]SwarmMessage, 0, len(msgs)-startIdx)
 	for i := startIdx; i < len(msgs); i++ {
-		out = append(out, processBoardMsg(roster, names, msgs[i], i, byChannel, posts, edges))
+		out = append(out, processBoardMsg(names, msgs[i], i, byChannel, posts))
 	}
 	return out
 }
 
 func processBoardMsg(
-	roster rawSwarmRoster,
 	names []string,
 	m rawBoardMsg,
 	idx int,
 	byChannel func(int, string) *channelAddresseeResult,
 	posts map[string]memberPostStats,
-	edges map[string]SwarmEdge,
 ) SwarmMessage {
 	ts := parseBoardTimeMs(m.Time)
 	chanField := ""
@@ -1074,7 +1051,6 @@ func processBoardMsg(
 	ps.lastPostTs = ts
 	posts[m.Agent] = ps
 
-	recordMentionEdges(roster, names, m.Agent, mentions, viaChannel, all, edges)
 	return SwarmMessage{
 		Seq:             m.Seq,
 		Agent:           m.Agent,
@@ -1111,77 +1087,6 @@ func resolveChannelMentions(
 		}
 	}
 	return res.channels, viaChannel
-}
-
-func rosterMemberRole(roster rawSwarmRoster, name string) string {
-	if m := roster.Members[name]; m != nil {
-		return m.Role
-	}
-	return ""
-}
-
-func recordMentionEdges(
-	roster rawSwarmRoster,
-	names []string,
-	sender string,
-	mentions, viaChannel []string,
-	all bool,
-	edges map[string]SwarmEdge,
-) {
-	if IsSwarmRoleWorker(sender, rosterMemberRole(roster, sender)) {
-		return
-	}
-	directSet := make(map[string]bool, len(mentions)+len(viaChannel))
-	for _, n := range mentions {
-		directSet[n] = true
-	}
-	for _, n := range viaChannel {
-		directSet[n] = true
-	}
-	targets := make(map[string]bool, len(directSet))
-	if all {
-		for _, n := range names {
-			targets[n] = true
-		}
-	}
-	for n := range directSet {
-		targets[n] = true
-	}
-	delete(targets, sender)
-	for to := range targets {
-		if IsSwarmRoleWorker(to, rosterMemberRole(roster, to)) {
-			continue
-		}
-		ek := sender + "\x00" + to
-		e := edges[ek]
-		if e.From == "" {
-			e.From, e.To = sender, to
-		}
-		e.Count++
-		if directSet[to] {
-			e.Direct++
-		} else {
-			e.ViaAll++
-		}
-		edges[ek] = e
-	}
-}
-
-func sortedEdgeList(edges map[string]SwarmEdge) []SwarmEdge {
-	if len(edges) == 0 {
-		return nil
-	}
-	out := make([]SwarmEdge, 0, len(edges))
-	for _, e := range edges {
-		out = append(out, e)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].From != out[j].From {
-			return out[i].From < out[j].From
-		}
-		return out[i].To < out[j].To
-	})
-	return out
 }
 
 // memberStatusOf 是成员的状态：记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
