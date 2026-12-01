@@ -39,6 +39,17 @@ type composerChat struct {
 
 func openComposer(t *testing.T, dir string) *composerChat {
 	t.Helper()
+	return openComposerWith(t, dir, false)
+}
+
+// openAndroidComposer 同 openComposer，核心照 Android 的起法：草稿归界面管（Config.UIDrafts）。
+func openAndroidComposer(t *testing.T, dir string) *composerChat {
+	t.Helper()
+	return openComposerWith(t, dir, true)
+}
+
+func openComposerWith(t *testing.T, dir string, uiDrafts bool) *composerChat {
+	t.Helper()
 	s, err := settings.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +62,7 @@ func openComposer(t *testing.T, dir string) *composerChat {
 		default:
 		}
 	})
+	x.c.uiDrafts = uiDrafts
 	x.c.Do(x.c.hub.Start)
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
@@ -616,51 +628,78 @@ func TestDraftImageKeptWhenWriteFails(t *testing.T) {
 	}
 }
 
-// Android 的输入框自己管字：把草稿清空以后，中枢再算状态不能照自己手里的旧字把草稿写回来。
+// Android 的输入框自己管字（UIDrafts）：存着草稿的对话重开以后，界面把草稿清空，中枢再算状态不能照存着的字把草稿写回来。
 func TestClearedDraftStaysClearedAfterState(t *testing.T) {
-	x := openComposer(t, t.TempDir())
-	call[State](t, x.c, "state.snapshot", nil)
-	var key string
-	x.c.Do(func() { key = x.c.comp().drafts().key })
-	if key == "" {
-		t.Fatal("开着对话却没有草稿键")
+	dir := t.TempDir()
+	x := openAndroidComposer(t, dir)
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": drafts.NewKey, "text": "写了一半", "at": 100})
+	// 重开 App，再开新对话：存着的那条在
+	y := openAndroidComposer(t, dir)
+	if got := call[DraftsReply](t, y.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Text != "写了一半" {
+		t.Fatalf("重开后的草稿：%+v", got.Drafts)
 	}
-	call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": key, "text": "写了一半", "at": 100})
-	call[State](t, x.c, "state.snapshot", nil)
-	if got := call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": key, "text": "", "at": 200}); len(got.Drafts) != 0 {
+	call[State](t, y.c, "state.snapshot", nil)
+	if got := call[DraftsReply](t, y.c, "drafts.save", map[string]any{"key": drafts.NewKey, "text": "", "at": 200}); len(got.Drafts) != 0 {
 		t.Fatalf("清空后还有草稿：%+v", got.Drafts)
 	}
-	call[State](t, x.c, "state.snapshot", nil)
-	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 0 {
+	call[State](t, y.c, "state.snapshot", nil)
+	call[map[string]bool](t, y.c, "composer.flush", nil)
+	if got := call[DraftsReply](t, y.c, "drafts.list", nil); len(got.Drafts) != 0 {
 		t.Fatalf("取过状态后草稿又回来了：%+v", got.Drafts)
 	}
 }
 
-// 新对话拿到会话号、草稿换地方记时，界面交来的那条（图片不在中枢手里）整条挪过去，图片不丢。
+// Android 的新对话发出第一句前存了带图的草稿（UIDrafts）：拿到会话号时中枢不动它（图片不在中枢的输入栏里），
+// 界面经 drafts.rekey 整条挪到会话号下，图片不丢。
 func TestDraftFromUIKeepsImagesWhenConversationGetsSession(t *testing.T) {
-	dir := t.TempDir()
-	x := openComposer(t, dir)
+	x := openAndroidComposer(t, t.TempDir())
 	call[State](t, x.c, "state.snapshot", nil)
 	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
 		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
 		"images": []map[string]any{{"id": "img-1", "type": "image/png", "bytes": 3, "data": base64.StdEncoding.EncodeToString([]byte("abc"))}},
 	})
 	x.push(t, `"session":"s1"`)
-	var moved drafts.Draft
 	until(t, x.c, x.changed, func() bool {
 		x.c.comp().sync()
-		r, ok := x.c.comp().drafts().records["s1"]
-		moved = r
+		return x.c.comp().drafts().key == "s1"
+	})
+	call[State](t, x.c, "state.snapshot", nil)
+	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Key != drafts.NewKey || len(got.Drafts[0].Images) != 1 {
+		t.Fatalf("拿到会话号后、界面改记之前的草稿：%+v", got.Drafts)
+	}
+	call[DraftsReply](t, x.c, "drafts.rekey", map[string]string{"from": drafts.NewKey, "to": "s1"})
+	call[State](t, x.c, "state.snapshot", nil)
+	call[map[string]bool](t, x.c, "composer.flush", nil)
+	got := call[DraftsReply](t, x.c, "drafts.list", nil)
+	if len(got.Drafts) != 1 || got.Drafts[0].Key != "s1" || got.Drafts[0].Text != "带图的草稿" || len(got.Drafts[0].Images) != 1 || got.Drafts[0].Images[0].ID != "img-1" {
+		t.Fatalf("改记后的草稿：%+v", got.Drafts)
+	}
+	assertDraftImageBytes(t, x.c, "img-1", "abc")
+}
+
+// iOS 的输入框归中枢的输入栏管：新对话拿到会话号时，草稿照输入栏手里的（这里是存盘恢复的字和图）改记到会话号下，图不丢。
+func TestComposerDraftMovesToSession(t *testing.T) {
+	dir := t.TempDir()
+	// 先用界面管草稿的核心放一条带图的新对话草稿，再起 iOS 的核心从存盘恢复它
+	x := openAndroidComposer(t, dir)
+	call[DraftsReply](t, x.c, "drafts.save", map[string]any{
+		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
+		"images": []map[string]any{{"id": "img-1", "type": "image/png", "bytes": 3, "data": base64.StdEncoding.EncodeToString([]byte("abc"))}},
+	})
+	y := openComposer(t, dir)
+	if got := composerOf(t, y.c); got.Text != "带图的草稿" || len(got.Attachments) != 1 {
+		t.Fatalf("恢复的输入栏：%q %+v", got.Text, got.Attachments)
+	}
+	y.push(t, `"session":"s1"`)
+	until(t, y.c, y.changed, func() bool {
+		y.c.comp().sync()
+		_, ok := y.c.comp().drafts().records["s1"]
 		return ok
 	})
-	if moved.Text != "带图的草稿" || len(moved.Images) != 1 || moved.Images[0].ID != "img-1" {
-		t.Fatalf("挪过去的草稿：%+v", moved)
+	call[map[string]bool](t, y.c, "composer.flush", nil)
+	got := call[DraftsReply](t, y.c, "drafts.list", nil)
+	if len(got.Drafts) != 1 || got.Drafts[0].Key != "s1" || got.Drafts[0].Text != "带图的草稿" || len(got.Drafts[0].Images) != 1 || got.Drafts[0].Images[0].ID != "img-1" {
+		t.Fatalf("改记后的草稿：%+v", got.Drafts)
 	}
-	var wait func()
-	x.c.Do(func() { wait = x.c.comp().save() })
-	wait()
-	assertDraftImageBytes(t, x.c, "img-1", "abc")
-	if got := call[DraftsReply](t, x.c, "drafts.list", nil); len(got.Drafts) != 1 || got.Drafts[0].Key != "s1" {
-		t.Fatalf("挪完后的草稿：%+v", got.Drafts)
-	}
+	assertDraftImageBytes(t, y.c, "img-1", "abc")
 }

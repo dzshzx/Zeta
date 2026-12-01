@@ -160,11 +160,20 @@ func (m *composer) setText(text string) {
 }
 
 // sync 让输入栏跟上聊天页里的对话：换了对话就收起上一个的草稿、换上这一个的。核心 goroutine 上调。
+// 草稿归界面管时（Config.UIDrafts）不跟，只记下正打开的对话的草稿键：会话行不标它的草稿（rowDraft）。
 func (m *composer) sync() *hub.Chat {
 	ch := m.core.hub.Chat()
 	var conv *chat.Conversation
 	if ch != nil {
 		conv = ch.Conv
+	}
+	if m.core.uiDrafts {
+		b := m.drafts()
+		b.key = ""
+		if conv != nil {
+			b.key = draftKey(ch, conv.State())
+		}
+		return ch
 	}
 	if conv != m.conv {
 		m.leave()
@@ -511,37 +520,24 @@ func (m *composer) signature() string {
 	return comp.DraftSignature(m.text, imageHashes, m.entries())
 }
 
-// track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就挪过去，样子变了就记下、约一秒后存盘。
+// track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就去掉原来那条、照输入栏手里的重记，样子变了就记下、约一秒后存盘。
+// 字、图片和附件都在输入栏手里，重记不丢东西。
 func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
 	key := draftKey(ch, s)
-	moved := false
 	if key != b.key {
-		if old := b.key; old == "" {
-			b.sig = "\x00"
-		} else {
-			// 存着的那条整条挪过去，不照中枢手里的重写一遍：界面自己管输入框的那一端（Android 经 drafts.save 交草稿），
-			// 图片和附件不在中枢手里，重写会把它们丢掉
-			r, stored := b.records[old]
-			b.forget(old)
-			if stored && key != "" {
-				r.Key = key
-				b.records[key] = r
+		if old := b.key; old != "" {
+			if _, stored := b.records[old]; stored {
+				b.saveSoon(m)
 			}
-			moved = stored
+			b.forget(old)
 		}
-		b.key = key
+		b.key, b.sig = key, "\x00"
 	}
 	if key == "" {
-		if moved {
-			b.saveSoon(m)
-		}
 		return
 	}
 	sig := m.signature()
 	if sig == b.sig {
-		if moved {
-			b.saveSoon(m)
-		}
 		return
 	}
 	b.sig = sig
@@ -667,7 +663,9 @@ func (m *composer) typed(text string, caret int) SlashView {
 		return out
 	}
 	s := ch.Conv.State()
-	m.book.track(m, ch, s)
+	if !m.core.uiDrafts {
+		m.book.track(m, ch, s)
+	}
 	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
 	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, ch.CwdProblem, s)
 	m.typing = typing

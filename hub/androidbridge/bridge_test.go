@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -19,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
@@ -1229,5 +1231,31 @@ func TestBridgeUnifiedSeqAndOpenReplyOrder(t *testing.T) {
 	delta := decodeAs[mobile.StateDelta](t, h.call("state.delta", map[string]any{"since": snap2.Seq}))
 	if delta.Full || delta.Seq < lastEvSeq {
 		t.Fatalf("expected incremental delta after events, got %+v", delta)
+	}
+}
+
+// Android 起的核心草稿归界面管（mobile.Config.UIDrafts）：新对话拿到会话号时，界面存的带图草稿中枢的输入栏不动，
+// 等界面经 drafts.rekey 改记。
+func TestBridgeDraftsOwnedByUI(t *testing.T) {
+	h := startHarness(t)
+	h.initDefault(nil)
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	h.call("add", map[string]any{"token": p.Token})
+	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+	opened := decodeAs[mobile.OpenReply](t, h.call("new", map[string]any{"backend": hostID}))
+	h.waitChatOpened(opened.ConvID)
+
+	h.call("drafts.save", map[string]any{
+		"key": drafts.NewKey, "text": "带图的草稿", "at": 100,
+		"images": []map[string]any{{"id": "img-1", "type": "image/png", "bytes": 3, "data": base64.StdEncoding.EncodeToString([]byte("abc"))}},
+	})
+	link := h.dev.Chat(hostID)
+	link.Push(`{"type":"conv.state","conv":"` + findMethodArg(link.Took(), "conv.open", "") + `","session":"s1"}`)
+	for st := decodeAs[mobile.State](t, h.call("state.snapshot", nil)); st.Chat == nil || st.Chat.Session != "s1"; st = decodeAs[mobile.State](t, h.call("state.snapshot", nil)) {
+		h.waitChangedAfter(st.Seq)
+	}
+	got := decodeAs[mobile.DraftsReply](t, h.call("drafts.list", nil))
+	if len(got.Drafts) != 1 || got.Drafts[0].Key != drafts.NewKey || len(got.Drafts[0].Images) != 1 {
+		t.Fatalf("拿到会话号后的草稿：%+v", got.Drafts)
 	}
 }
