@@ -17410,6 +17410,13 @@ object Strings {
     fun chatMcpServers(): String = catalog.say("chatMcpServers")
 
     /**
+     * 「复制会话链接」
+     *
+     * 聊天页「更多」菜单的一项：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
+     */
+    fun chatCopySessionLink(): String = catalog.say("chatCopySessionLink")
+
+    /**
      * 「刷新」
      *
      * MCP 服务器面板右上的按钮，以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。

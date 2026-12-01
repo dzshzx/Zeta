@@ -231,6 +231,7 @@ internal object HubChatDecoder {
             sandbox = sandbox,
             artifacts = decodeArtifacts(obj["artifacts"] as? JsonArray),
             swarm = (obj["swarm"] as? JsonObject)?.let(::decodeSwarm),
+            sessionLink = obj.str("session_link").orEmpty(),
         )
     }
 

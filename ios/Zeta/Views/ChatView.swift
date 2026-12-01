@@ -14,8 +14,10 @@ struct ChatView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     let artifacts = chat.artifacts ?? []
-                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）；会话产物有了才列出来
-                    if !chat.isAgy || !artifacts.isEmpty {
+                    let link = chat.sessionLink ?? ""
+                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）；会话产物有了才列出来；
+                    // 复制会话链接要有会话号，空白新对话没有
+                    if !chat.isAgy || !artifacts.isEmpty || !link.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
                             Menu("更多", systemImage: "ellipsis.circle") {
                                 if !chat.isAgy {
@@ -24,6 +26,9 @@ struct ChatView: View {
                                 }
                                 if !artifacts.isEmpty {
                                     Button("产物 (\(artifacts.count))", systemImage: "folder") { artifactsShown = true }
+                                }
+                                if !link.isEmpty {
+                                    Button("复制会话链接", systemImage: "link") { UIPasteboard.general.string = link }
                                 }
                             }
                         }

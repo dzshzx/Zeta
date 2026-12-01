@@ -505,6 +505,7 @@
   "sessionUnpin": "Unpin",
   "sessionRename": "Rename",
   "sessionExport": "Export",
+  "sessionCopyLink": "Copy session link",
   "sessionArchive": "Archive",
   "sessionUnarchive": "Unarchive",
   "sessionEnd": "End conversation",

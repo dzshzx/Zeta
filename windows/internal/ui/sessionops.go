@@ -17,7 +17,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 侧栏对会话的操作：右键菜单（或行尾的「…」）里置顶、重命名、导出、归档、结束对话（还在运行的），删除单独一组。多选照 Windows 资源管理器：
+// 侧栏对会话的操作：右键菜单（或行尾的「…」）里置顶、重命名、导出、复制会话链接（有会话号的）、归档、结束对话（还在运行的），删除单独一组。多选照 Windows 资源管理器：
 // Ctrl+点击加选或去掉一个，Shift+点击从上次点的那个选到这个，焦点在侧栏列表上时 Ctrl+A 全选眼前列着的（多选时右键菜单
 // 最上面也有「全选」）；在选中的行上右键是对这几个一起归档、导出、结束、删除，Delete 删除选中的，Esc 或不带键地点一下别的行
 // 取消选择。归档的会话收在底部的入口里单独看。事情交给中枢，没成时弹框说原因。
@@ -56,7 +56,7 @@ type sessionOps struct {
 }
 
 // sessionMenu 是一行会话的右键菜单。
-func (a *App) sessionMenu(m *ui.Menu, s hostlink.Session) {
+func (a *App) sessionMenu(c *ui.Context, m *ui.Menu, s hostlink.Session) {
 	if chosen := a.chosen(); len(chosen) > 1 && a.ops.selected[hub.Key(s)] {
 		a.batchMenu(m, chosen)
 		return
@@ -76,6 +76,9 @@ func (a *App) sessionMenu(m *ui.Menu, s hostlink.Session) {
 	}
 	if m.Item(locales.SessionExport()).Chosen() {
 		a.export([]hostlink.Session{s})
+	}
+	if link := a.hub.RowLink(s); link != "" && m.Item(locales.SessionCopyLink()).Chosen() {
+		c.Services().WriteClipboard(link)
 	}
 	archive := locales.SessionArchive()
 	if s.Archived {

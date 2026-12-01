@@ -116,6 +116,8 @@ data class ConvState(
     val sandbox: Boolean = false,
     val artifacts: List<ArtifactInfo> = emptyList(),
     val swarm: SwarmState? = null,
+    /** 「复制会话链接」的文字（`session_link`，中枢按对话状态给的）；还没有会话号时为空。 */
+    val sessionLink: String = "",
 ) {
     /** 等待指示旁的一句用界面语言说出来；没有时是空串。 */
     fun statusSaid(): String = coreSaid(statusCode, statusArgs, status)

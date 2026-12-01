@@ -2486,6 +2486,7 @@
   "composerLaunchDirs": "Extra directories (--add-dir, one per line)",
   "composerLaunchSandboxNote": "Antigravity conversations also have a Terminal sandbox switch here.",
   "chatMcpServers": "MCP servers",
+  "chatCopySessionLink": "Copy session link",
   "chatMcpRefresh": "Refresh",
   "chatMcpHint": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → Claude Code configuration → MCP servers.",
   "chatMcpEmpty": "No MCP servers are connected to this conversation",
