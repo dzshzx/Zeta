@@ -28,4 +28,3 @@
 - [ ] **升级测试在界面上核对设备清单和设置。** `tools/phone-tests/upgrade.sh` 对设备清单、设置、置顶只核对文件，界面上只看了草稿和常用指令。补上设置页与设备页各看一眼。
 - [ ] **升级测试核对本机自定义名。** 本机自定义名存在中枢的 `zeta.json`（`localName`），`tools/phone-tests/upgrade.sh` 放的测试数据里没有它，升级后也不核对。放进测试数据，在设置一项里核对它还在。
 - [ ] 手机主屏上的设备测试经明确开关可用。`tools/phone-run` 遇到带 `# phone-run: --main` 的脚本、`tools/vd` 的 `launch`、`nodes`、`tap-text` 带 `--main` 时现在一律拒绝手机，而 `AGENTS.md` 的规则是占用主屏经维护者同意即可。加一个要显式给出的开关，不给时照旧拒绝；在手机上跑通 `tools/phone-tests/ime-menu.sh`（开跑前问维护者手机是否空着），`docs/testing.md` 的说法一并改成现状。
-- [ ] **「起 claude 时带不带中转设置」只写一份。** 这条判断现在核心里一份（`helper/accounts/relays.go` 的 `Settings`）、终端的 shell 函数里一份。改成 claude-switch 的一个子命令给出该带的设置文件，终端的函数调它。
