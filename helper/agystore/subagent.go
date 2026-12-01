@@ -78,12 +78,17 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 // FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配的子代理会话号，
 // 连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
 // 供 ACP 实时流未返回子代理 UUID 时使用：agy 1.5.20 的 ACP 在 invoke_subagent 完成时既不带 UUID 也不带结果文字。
+// 它在桥的事件队列上、invoke_subagent 刚完成时调用，这次调用和结果就在记录末尾，只读尾部窗口（toolOutputTailBytes），
+// 不整份读协调者几十 MB 的记录。
 func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) (childID, output string) {
 	if !IsSessionID(parentSession) {
 		return "", ""
 	}
-	_, calls := scanTranscriptNode(agyDir, TranscriptPath(agyDir, parentSession), parentSession)
-	c, _ := lastSubagentCall(calls, role, typeName, prompt)
+	steps, head, err := readStepsTail(TranscriptPath(agyDir, parentSession), toolOutputTailBytes)
+	if err != nil {
+		return "", ""
+	}
+	c, _ := lastSubagentCall(collectSubagentCalls(agyDir, parentSession, steps, head), role, typeName, prompt)
 	return c.childID, c.output
 }
 
@@ -348,8 +353,6 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 	}
 	snap := transcriptProgressSnap{exists: true}
 	var (
-		pending     callQueue
-		calls       []subagentCall
 		lastTool    rawTool
 		hasLastTool bool
 	)
@@ -357,12 +360,30 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 		if lt, ok := applyProgressStep(&snap, st); ok {
 			lastTool, hasLastTool = lt, true
 		}
+	}
+	if hasLastTool {
+		snap.lastTool = formatBriefToolCall(lastTool)
+	}
+	return snap, collectSubagentCalls(agyDir, sessionID, steps, false)
+}
+
+// collectSubagentCalls 把 steps 里 invoke_subagent 的调用和结果配对，返回派发出去的子代理。
+// head 为真时 steps 只是文件尾部，窗口前发起的调用不在队列里：结果带的 tool_call_id 在队列里找不到时跳过，不按先后配给窗口里别的调用。
+func collectSubagentCalls(agyDir, sessionID string, steps []rawStep, head bool) []subagentCall {
+	var (
+		pending callQueue
+		calls   []subagentCall
+	)
+	for _, st := range steps {
 		switch st.Type {
 		case "USER_INPUT":
 			pending = nil
 		case "PLANNER_RESPONSE":
 			pending.push(sessionID, st)
 		case "GENERIC":
+			if head && st.ToolCallID != "" && !slices.ContainsFunc(pending, func(c queuedCall) bool { return c.id == st.ToolCallID }) {
+				continue
+			}
 			cur, ok := pending.pop(st)
 			if !ok {
 				continue
@@ -378,10 +399,7 @@ func scanTranscriptNode(agyDir, path, sessionID string) (transcriptProgressSnap,
 			}
 		}
 	}
-	if hasLastTool {
-		snap.lastTool = formatBriefToolCall(lastTool)
-	}
-	return snap, calls
+	return calls
 }
 
 func isRowRunning(row dbSummaryRow) bool {
