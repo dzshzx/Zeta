@@ -47,7 +47,7 @@ func TestDecodeFixtures(t *testing.T) {
 		t.Errorf("Read 那一步：%+v", read)
 	}
 	if len(read.Images) != 2 || read.Images[0].Kind != Session || read.Images[1].Kind != Inline || read.Images[1].Data != "AAAA" ||
-		read.Images[0].Path != "/work/x.png" || read.Images[1].Path != "/work/x.png" {
+		read.Images[0].ReadFrom != "/work/x.png" || read.Images[1].ReadFrom != "/work/x.png" {
 		t.Errorf("Read 的图（该标着读的文件）：%+v", read.Images)
 	}
 	if read.Patch != nil || read.Running() {

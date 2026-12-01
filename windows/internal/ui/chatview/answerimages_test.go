@@ -179,7 +179,7 @@ func TestAnswerImageFallsBackToReadResult(t *testing.T) {
 	// 读图片的一步：核心给读到的图标上读的文件
 	read := func(id, path string, images ...items.Image) items.Step {
 		for i := range images {
-			images[i].Path = path
+			images[i].ReadFrom = path
 		}
 		return items.Step{Kind: items.Tool, ID: id, Name: "tool", Status: items.ToolSuccess, Images: images}
 	}
