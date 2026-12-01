@@ -180,7 +180,7 @@ private struct StepView: View {
             Text(step.label)
                 .font(.footnote)
                 .lineLimit(1)
-            if showPatch, let patch = step.effectivePatch {
+            if showPatch, let patch = step.patch {
                 Text("+\(patch.added)").font(.caption.monospaced()).foregroundStyle(.green)
                 Text("-\(patch.removed)").font(.caption.monospaced()).foregroundStyle(.red)
             }
@@ -189,10 +189,9 @@ private struct StepView: View {
 
     /// 展开后：改文件的是红绿对比，别的是核心给的详情（命令、参数），后面接结果。
     private var detail: some View {
-        let resolvedPatch = step.effectivePatch
-        return VStack(alignment: .leading, spacing: 8) {
-            if let patch = resolvedPatch, !patch.hunks.isEmpty {
-                FileChangeView(patch: patch, clipped: step.clipped == true)
+        VStack(alignment: .leading, spacing: 8) {
+            if let patch = step.patch {
+                FileChangeView(patch: patch)
             } else {
                 ToolDetailBlock(name: step.name, input: step.input)
                 if step.clipped == true {
@@ -200,7 +199,7 @@ private struct StepView: View {
                 }
             }
             ForEach(step.images ?? [], id: \.cacheKey) { ChatImageView(image: $0) }
-            if resolvedPatch == nil || step.failed {
+            if step.patch == nil {
                 ScrollView(.horizontal) {
                     Text(step.result.isEmpty ? String(localized: "（没有输出）") : String(step.result.prefix(4000)))
                         .font(.caption.monospaced())
@@ -230,16 +229,15 @@ private struct StepView: View {
     }
 }
 
-/// 改文件的红绿对比（同桌面版 filechange.go）：各段之间隔一行，行号用新文件的（删掉的行用原文件的）；
-/// 参数被核心截断时（clipped）说只画得出一部分。
+/// 改文件的红绿对比（同桌面版 filechange.go），照核心下发的 patch 画：各段之间隔一行，行号是文件里的时（numbered）
+/// 用新文件的（删掉的行用原文件的），不是时不显示；参数被核心截断过时（truncated）说只画得出一部分。
 struct FileChangeView: View {
     let patch: Patch
-    let clipped: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if patch.created == true {
-                Text("新文件").font(.caption).foregroundStyle(.secondary)
+            if let label = patch.label {
+                Text(label).font(.caption).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal) {
                 VStack(alignment: .leading, spacing: 0) {
@@ -256,14 +254,14 @@ struct FileChangeView: View {
                 .textSelection(.enabled)
             }
             .background(.fill.quaternary, in: .rect(cornerRadius: 10))
-            if clipped {
+            if patch.truncated == true {
                 Text("变更内容过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
     private func row(_ line: Patch.Line) -> some View {
-        let number = line.kind == "removed" ? line.old : line.new
+        let number = patch.numbered == true ? (line.kind == "removed" ? line.old : line.new) : 0
         let sign = line.kind == "added" ? "+" : line.kind == "removed" ? "-" : " "
         let tint: Color =
             line.kind == "added" ? .green.opacity(0.15) : line.kind == "removed" ? .red.opacity(0.15) : .clear
