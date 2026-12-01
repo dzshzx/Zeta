@@ -1119,6 +1119,22 @@ func (msgs Messages) AccountsQuotaUnavailable() string {
 	return Catalog.Format(msgs.locale, "accountsQuotaUnavailable", nil)
 }
 
+// AccountsLoginExpired says "登录已失效"
+// in the language the app shows.
+//
+// 额度说明：在用账号的登录已经结束（Claude Code
+// 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。
+func AccountsLoginExpired() string { return In(i18n.Locale()).AccountsLoginExpired() }
+
+// AccountsLoginExpired says "登录已失效"
+// in the language of msgs.
+//
+// 额度说明：在用账号的登录已经结束（Claude Code
+// 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。
+func (msgs Messages) AccountsLoginExpired() string {
+	return Catalog.Format(msgs.locale, "accountsLoginExpired", nil)
+}
+
 // AccountsQuotaNotYet says "尚未获取到该账号的额度"
 // in the language the app shows.
 //

@@ -2356,18 +2356,18 @@ func (msgs Messages) ErrRelayWrite(path string) string {
 	return Catalog.Format(msgs.locale, "errRelayWrite", map[string]any{"path": path})
 }
 
-// ErrNoSubscription says "当前设备正在使用中转，没有订阅额度"
+// ErrNoSubscription says "当前设备正在使用中转或登录已失效，没有订阅额度可查"
 // in the language the app shows.
 //
 // 出错应答（code 是
-// errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标）。
+// errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。
 func ErrNoSubscription() string { return In(i18n.Locale()).ErrNoSubscription() }
 
-// ErrNoSubscription says "当前设备正在使用中转，没有订阅额度"
+// ErrNoSubscription says "当前设备正在使用中转或登录已失效，没有订阅额度可查"
 // in the language of msgs.
 //
 // 出错应答（code 是
-// errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标）。
+// errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。
 func (msgs Messages) ErrNoSubscription() string {
 	return Catalog.Format(msgs.locale, "errNoSubscription", nil)
 }

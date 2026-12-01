@@ -978,6 +978,7 @@
   "accountsCurrent": "Current",
   "accountsSave": "Save",
   "accountsExpired": "Login expired",
+  "accountsRelogin": "Sign in again",
   "accountsUnnamed": "Not saved yet",
   "accountsBlocked": "Limit reached. Requests can't be sent for now",
   "accountsBlockedUntil": "Limit reached. Requests can't be sent for now. {reset}",

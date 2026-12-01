@@ -74,7 +74,18 @@ type quotaBackend struct {
 	harness      string
 	store        quotaStore
 	currentRelay func() string
-	fetchUsage   func(context.Context) (json.RawMessage, error)
+	// loginEnded 报告在用的登录已经结束（没有订阅额度可问，见 accounts.LoginEnded）；nil 是不分（agy）。
+	loginEnded func() bool
+	fetchUsage func(context.Context) (json.RawMessage, error)
+}
+
+// isLoginEnded 是 b.loginEnded 的结果，没有时为假。
+func (b quotaBackend) isLoginEnded() bool { return b.loginEnded != nil && b.loginEnded() }
+
+// claudeLoginEnded 报告这台主机在用的 Claude 登录已经结束；读不了凭据时当作没结束：照常读存着的额度，问不到时有出错可看。
+func claudeLoginEnded(home string) bool {
+	out, _ := accounts.LoginEnded(home)
+	return out
 }
 
 func quotaBackendFor(e *env, harness string) quotaBackend {
@@ -90,6 +101,7 @@ func quotaBackendFor(e *env, harness string) quotaBackend {
 		harness:      sessionproto.HarnessClaude,
 		store:        accounts.QuotaStore{Home: e.home},
 		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
+		loginEnded:   func() bool { return claudeLoginEnded(e.home) },
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
 			if (accounts.QuotaStore{Home: e.home}).LoginStamp() == "" {
 				return nil, nil // 没登录：没有可问的
@@ -211,16 +223,21 @@ func accountsError(err error) error {
 
 // handleQuota 处理 quota.get、quota.usage、quota.event。quota.usage 没带应答时核心自己问一次（fetchUsage：单起一个 Claude Code，
 // 或查 agy）。在用中转（非账号目标）时没有订阅额度：不读、不存，snapshot 为 null，
-// relay 是那个中转的名字（客户端据它说「正在用中转」，不显示额度）；在用账号时 relay 为空。
+// relay 是那个中转的名字（客户端据它说「正在用中转」，不显示额度）；在用账号时 relay 为空。在用的登录已经结束（Claude Code
+// 把续期令牌清空了）时同样不读、不问、不存（它这时答的「这种登录没有订阅额度」不算数），snapshot 为 null、loginEnded 为真，
+// 客户端只说「登录已失效」。
 func handleQuota(ctx context.Context, b quotaBackend, method string, p accountsParams) (any, error) {
 	now := time.Now()
 	if relay := b.currentRelay(); relay != "" {
-		return relayQuotaReply(b.harness, method, relay)
+		return noQuotaReply(b.harness, method, relay, false)
+	}
+	if b.isLoginEnded() {
+		return noQuotaReply(b.harness, method, "", true)
 	}
 	switch method {
 	case "quota.get":
 		snap, err := b.store.Get()
-		return map[string]any{"harness": b.harness, "snapshot": snap, "relay": ""}, err
+		return map[string]any{"harness": b.harness, "snapshot": snap, "relay": "", "loginEnded": false}, err
 	case "quota.usage":
 		raw := p.Response
 		trimmed := bytes.TrimSpace(raw)
@@ -250,16 +267,19 @@ func handleQuota(ctx context.Context, b quotaBackend, method string, p accountsP
 	return nil, errors.New("unknown method: " + method)
 }
 
-func relayQuotaReply(harness, method, relay string) (any, error) {
+// noQuotaReply 是没有订阅额度时的结果：在用中转 relay，或在用的登录已经结束（loginEnded）。
+func noQuotaReply(harness, method, relay string, loginEnded bool) (any, error) {
+	out := map[string]any{"harness": harness, "snapshot": nil, "relay": relay, "loginEnded": loginEnded}
 	switch method {
 	case "quota.get":
-		return map[string]any{"harness": harness, "snapshot": nil, "relay": relay}, nil
 	case "quota.usage":
-		return map[string]any{"harness": harness, "snapshot": nil, "fresh": false, "relay": relay}, nil
+		out["fresh"] = false
 	case "quota.event":
-		return map[string]any{"harness": harness, "snapshot": nil, "changed": false, "relay": relay}, nil
+		out["changed"] = false
+	default:
+		return nil, errors.New("unknown method: " + method)
 	}
-	return nil, errors.New("unknown method: " + method)
+	return out, nil
 }
 
 // autoQuotaEvery 是起对话进程时顺便问额度的最短间隔，这台主机上的对话共用：Claude Code 取额度的接口会限流。只对同一份
@@ -269,8 +289,7 @@ const autoQuotaEvery = 5 * time.Minute
 // quotaSink 是对话交来的额度的去处（conv.Deps.Quota）：输出里的 rate_limit_event、起进程时顺便问的 get_usage，
 // 和客户端经 quota.event、quota.usage 交来的一样存进额度存储，quota.get 读到的就是它们。
 type quotaSink struct {
-	store        quotaStore
-	currentRelay func() string
+	backend quotaBackend
 	// loginStamp 认得出在用的登录换没换（accounts.QuotaStore.LoginStamp）；nil 是不分（agy 的额度由桥自己问，不看这个）。
 	loginStamp func() string
 	logPrefix  string
@@ -285,13 +304,13 @@ type quotaSink struct {
 func newQuotaSink(e *env, changed func()) *quotaSink {
 	b := quotaBackendFor(e, sessionproto.HarnessClaude)
 	stamp := accounts.QuotaStore{Home: e.home}.LoginStamp
-	return &quotaSink{store: b.store, currentRelay: b.currentRelay, loginStamp: stamp, logPrefix: "存额度", now: time.Now,
+	return &quotaSink{backend: b, loginStamp: stamp, logPrefix: "存额度", now: time.Now,
 		changed: changed}
 }
 
 func newAgyQuotaSink(e *env, changed func()) *quotaSink {
 	b := quotaBackendFor(e, sessionproto.HarnessAgy)
-	return &quotaSink{store: b.store, currentRelay: b.currentRelay, logPrefix: "存 agy 额度", now: time.Now, changed: changed}
+	return &quotaSink{backend: b, logPrefix: "存 agy 额度", now: time.Now, changed: changed}
 }
 
 func (q *quotaSink) stored() {
@@ -300,14 +319,16 @@ func (q *quotaSink) stored() {
 	}
 }
 
-// Subscribed 是这台主机在用订阅账号（不是中转）：只有这时才问、才存额度。
-func (q *quotaSink) Subscribed() bool { return q.currentRelay() == "" }
+// Subscribed 是这台主机有订阅额度可问：在用订阅账号（不是中转），登录也没结束。只有这时才问、才存额度。
+func (q *quotaSink) Subscribed() bool {
+	return q.backend.currentRelay() == "" && !q.backend.isLoginEnded()
+}
 
 func (q *quotaSink) RateLimit(info json.RawMessage) {
 	if !q.Subscribed() {
 		return
 	}
-	if _, changed, err := q.store.Event(info, q.now()); err != nil {
+	if _, changed, err := q.backend.store.Event(info, q.now()); err != nil {
 		log.Print(q.logPrefix+"（rate_limit_event）：", err)
 	} else if changed {
 		q.stored()
@@ -343,7 +364,7 @@ func (q *quotaSink) Usage(response json.RawMessage) {
 	if !q.Subscribed() {
 		return
 	}
-	if _, _, err := q.store.Usage(response, q.now()); err != nil {
+	if _, _, err := q.backend.store.Usage(response, q.now()); err != nil {
 		log.Print(q.logPrefix+"（get_usage）：", err)
 	} else {
 		q.stored()

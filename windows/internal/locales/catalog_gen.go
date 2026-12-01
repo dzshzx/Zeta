@@ -14045,18 +14045,32 @@ func (msgs Messages) AccountsSave() string {
 	return Catalog.Format(msgs.locale, "accountsSave", nil)
 }
 
-// AccountsExpired says "登录已过期"
+// AccountsExpired says "登录已失效"
 // in the language the app shows.
 //
-// 账号页一行的说明：这个账号的登录过期了。
+// 账号页一行说明的末尾：这个账号的登录已经结束或过期，只能重新登录。
 func AccountsExpired() string { return In(i18n.Locale()).AccountsExpired() }
 
-// AccountsExpired says "登录已过期"
+// AccountsExpired says "登录已失效"
 // in the language of msgs.
 //
-// 账号页一行的说明：这个账号的登录过期了。
+// 账号页一行说明的末尾：这个账号的登录已经结束或过期，只能重新登录。
 func (msgs Messages) AccountsExpired() string {
 	return Catalog.Format(msgs.locale, "accountsExpired", nil)
+}
+
+// AccountsRelogin says "重新登录"
+// in the language the app shows.
+//
+// 账号页：在用的账号登录已失效时，右边代替「当前」的按钮，点了进登录流程，同一个号登回来仍记在原来的名字下。
+func AccountsRelogin() string { return In(i18n.Locale()).AccountsRelogin() }
+
+// AccountsRelogin says "重新登录"
+// in the language of msgs.
+//
+// 账号页：在用的账号登录已失效时，右边代替「当前」的按钮，点了进登录流程，同一个号登回来仍记在原来的名字下。
+func (msgs Messages) AccountsRelogin() string {
+	return Catalog.Format(msgs.locale, "accountsRelogin", nil)
 }
 
 // AccountsUnnamed says "未保存名称"

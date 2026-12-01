@@ -5495,9 +5495,13 @@
   "@accountsSave": {
     "description": "账号页：在用的登录还没记下名字时右边的按钮，记下后就能在这里切换。"
   },
-  "accountsExpired": "登录已过期",
+  "accountsExpired": "登录已失效",
   "@accountsExpired": {
-    "description": "账号页一行的说明：这个账号的登录过期了。"
+    "description": "账号页一行说明的末尾：这个账号的登录已经结束或过期，只能重新登录。"
+  },
+  "accountsRelogin": "重新登录",
+  "@accountsRelogin": {
+    "description": "账号页：在用的账号登录已失效时，右边代替「当前」的按钮，点了进登录流程，同一个号登回来仍记在原来的名字下。"
   },
   "accountsUnnamed": "未保存名称",
   "@accountsUnnamed": {

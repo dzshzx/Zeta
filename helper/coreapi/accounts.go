@@ -14,7 +14,7 @@ import (
 // 账号与额度：accounts.* 和 quota.*（docs/core.md「账号与额度」，核心里的实现在 helper/accounts.go 与 helper/accounts）。
 // 本文件分三段：账号（列、换、记下、删）、登录、额度。出错的 code 见 docs/core.md。
 
-// CodeNoSubscription 是 conv.quota（Conversation.Quota）出错时的 code：这台主机在用中转，没有订阅额度可问。
+// CodeNoSubscription 是 conv.quota（Conversation.Quota）出错时的 code：这台主机在用中转或登录已经结束，没有订阅额度可问（Quota 分得清是哪种）。
 const CodeNoSubscription = sessionproto.CodeNoSubscription
 
 // CodeNoProcess 是 conv.quota 出错时的 code：这个对话没有进程可借，或借的进程没等到应答就结束了。
@@ -35,6 +35,8 @@ type Account struct {
 	Plan string `json:"plan,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
+	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串），只能重新登录。
+	LoginEnded bool `json:"loginEnded,omitempty"`
 	// Current、Parked：在用的、存着档的。
 	Current bool `json:"current"`
 	Parked  bool `json:"parked"`
@@ -53,9 +55,10 @@ func (a Account) Title() string {
 // PlanLabel 是套餐的显示名：核心给的展示名，没有时由订阅类型写成。
 func (a Account) PlanLabel() string { return planLabel(a.Plan, a.Subscription) }
 
-// Expired 报告续期凭证在 now 时是不是已经过期。
+// Expired 报告这个号在 now 时只能重新登录：Claude Code 结束了它的登录（LoginEnded），或续期凭证过了期。两种对用户是一回事，
+// 界面都说「登录已失效」；在用的号是这样时额度那里也只说这一句，「当前」换成「重新登录」。
 func (a Account) Expired(now time.Time) bool {
-	return a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli()
+	return a.LoginEnded || (a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli())
 }
 
 // planLabel 是套餐的显示名：展示名 plan 不为空就用它，否则把订阅类型（pro、max…）首字母大写。
@@ -344,14 +347,16 @@ func (s QuotaSnapshot) Headline() (w QuotaWindow, ok bool) {
 
 // QuotaState 是 quota.get 的结果，也是推送 quota.snapshot 的样子：在用账号存着的额度（还没有时 Snapshot 为 nil）。Relay 不空时
 // 这台设备在用中转（claude-switch 的非账号目标），没有订阅额度，Snapshot 一定为 nil：客户端据 Subscribed 决定显不显示额度，
-// 不在各个界面自己猜。
+// 不在各个界面自己猜。LoginEnded 为真时 Claude Code 已经结束了在用的登录，Snapshot 同样为 nil：额度那里只说「登录已失效」（和「这种登录
+// 没有订阅额度」的 QuotaSnapshot.Unavailable 是两回事）。
 type QuotaState struct {
-	Harness  string         `json:"harness,omitempty"`
-	Snapshot *QuotaSnapshot `json:"snapshot"`
-	Relay    string         `json:"relay"`
+	Harness    string         `json:"harness,omitempty"`
+	Snapshot   *QuotaSnapshot `json:"snapshot"`
+	Relay      string         `json:"relay"`
+	LoginEnded bool           `json:"loginEnded"`
 }
 
-// Subscribed 是在用订阅账号（不是中转）：只有这时才有订阅额度可显示。
+// Subscribed 是在用订阅账号（不是中转）：只有这时才有订阅额度一节（登录失效时这一节只说「登录已失效」）。
 func (s QuotaState) Subscribed() bool { return s.Relay == "" }
 
 // Quota 读在用账号存着的额度（quota.get）。
@@ -371,6 +376,8 @@ type QuotaUsage struct {
 	Fresh bool `json:"fresh"`
 	// Relay 不空时在用中转：没读没存，Snapshot 为 nil。
 	Relay string `json:"relay"`
+	// LoginEnded：在用的登录已经结束，没读没存，Snapshot 为 nil。
+	LoginEnded bool `json:"loginEnded"`
 }
 
 // SubmitQuotaUsage 把 get_usage 的应答（control_response 的 response.response）交给核心读成额度并存起来（quota.usage）。
@@ -385,6 +392,8 @@ type QuotaEvent struct {
 	Changed bool `json:"changed"`
 	// Relay 不空时在用中转：没并没存，Snapshot 为 nil。
 	Relay string `json:"relay"`
+	// LoginEnded：在用的登录已经结束，没并没存，Snapshot 为 nil。
+	LoginEnded bool `json:"loginEnded"`
 }
 
 // SubmitQuotaEvent 把对话里 rate_limit_event 的 rate_limit_info 并进存着的额度（quota.event）。核心接着的对话里的事件核心已经存了，不用再交。

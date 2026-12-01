@@ -34,9 +34,11 @@ type Quota struct {
 	loop   Loop
 	now    func() time.Time
 
-	// known：核心说过在用的是不是中转；relay 是在用的中转名，在用订阅账号时为空。
-	known bool
-	relay string
+	// known：核心说过在用的是不是中转；relay 是在用的中转名，在用订阅账号时为空。loginEnded：核心说过在用的登录已经结束
+	// （额度那里只说「登录已失效」，不问 Claude Code）。
+	known      bool
+	relay      string
+	loginEnded bool
 
 	snapshot   *coreapi.QuotaSnapshot
 	refreshing bool
@@ -54,9 +56,9 @@ func NewQuota(core *coreapi.Client, source UsageSource, loop Loop, now func() ti
 	return &Quota{core: core, source: source, loop: loop, now: now}
 }
 
-// Snapshot 是收到的额度，界面按自己的时刻看（Snapshot.At）；还没有、不是订阅账号时 ok 为 false。
+// Snapshot 是收到的额度，界面按自己的时刻看（Snapshot.At）；还没有、不是订阅账号、登录已经结束时 ok 为 false。
 func (q *Quota) Snapshot() (s coreapi.QuotaSnapshot, ok bool) {
-	if q.snapshot == nil || q.relay != "" {
+	if q.snapshot == nil || q.relay != "" || q.loginEnded {
 		return coreapi.QuotaSnapshot{}, false
 	}
 	return *q.snapshot, true
@@ -75,15 +77,19 @@ func (q *Quota) Shown() bool { return q.Subscribed() || (!q.known && q.err != ni
 // Relay 是在用的中转名；在用订阅账号、还不知道时为空。
 func (q *Quota) Relay() string { return q.relay }
 
+// LoginEnded 报告核心说过在用的登录已经结束：额度那里只说「登录已失效」（Footnote），没有窗口和「刷新」。
+func (q *Quota) LoginEnded() bool { return q.loginEnded }
+
 // Refresh 取一次额度。数够新、force 为 false（页面打开、小控件展开）时只读主机上存着的；数旧了或点了刷新（force）时
-// 向 Claude Code 要（两次至少隔 15 秒，没有 UsageSource 时也只读存着的）。不是订阅账号、还不知道时先只读 quota.get。
+// 向 Claude Code 要（两次至少隔 15 秒，没有 UsageSource 时也只读存着的）。不是订阅账号、登录已经结束、还不知道时只读 quota.get
+// （看重新登录、换号没有）。
 func (q *Quota) Refresh(force bool) {
 	if q.refreshing {
 		return
 	}
 	now := q.now()
 	stale := q.snapshot == nil || now.Sub(q.snapshot.UpdatedAt) >= staleAfter
-	ask := q.source != nil && q.relay == "" && (force || stale) && (q.lastAsked.IsZero() || now.Sub(q.lastAsked) >= askGap)
+	ask := q.source != nil && q.relay == "" && !q.loginEnded && (force || stale) && (q.lastAsked.IsZero() || now.Sub(q.lastAsked) >= askGap)
 	if ask {
 		q.lastAsked = now
 	}
@@ -97,13 +103,13 @@ func (q *Quota) Refresh(force bool) {
 	})
 }
 
-// fetched 是取一次的结果：Relay 不空时在用中转（没有额度）；Fresh 为假是 Claude Code 这次没取到服务器的数、核心留着已有的。
+// fetched 是取一次的结果：Relay 不空时在用中转、LoginEnded 为真时登录已经结束（都没有额度）；Fresh 为假是 Claude Code 这次没取到服务器的数、核心留着已有的。
 type fetched struct {
 	coreapi.QuotaUsage
 	err error
 }
 
-// fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转就到此为止；ask 为真时再向
+// fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转、登录已经结束就到此为止；ask 为真时再向
 // Claude Code 要、交给核心读（quota.usage；没有进程可借时交的是空的，核心自己单起一个问），否则就是读到的这份。
 func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 	var got *coreapi.QuotaState
@@ -115,16 +121,16 @@ func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 			}
 			got = &st
 		}
-		return fetched{QuotaUsage: coreapi.QuotaUsage{Snapshot: got.Snapshot, Fresh: true, Relay: got.Relay}}
+		return fetched{QuotaUsage: coreapi.QuotaUsage{Snapshot: got.Snapshot, Fresh: true, Relay: got.Relay, LoginEnded: got.LoginEnded}}
 	}
 	if !known || !ask {
-		if r := get(); r.err != nil || !ask || r.Relay != "" {
+		if r := get(); r.err != nil || !ask || r.Relay != "" || r.LoginEnded {
 			return r
 		}
 	}
 	raw, err := q.source.Usage(ctx)
 	switch code, _ := hostlink.ReplyCode(err); {
-	case code == coreapi.CodeNoSubscription: // 读过以后换成了中转：重读一次，拿到中转名
+	case code == coreapi.CodeNoSubscription: // 读过以后换成了中转或登录结束了：重读一次，拿到中转名或失效的说法
 		got = nil
 		return get()
 	case errors.Is(err, context.DeadlineExceeded):
@@ -143,9 +149,9 @@ func (q *Quota) received(r fetched) {
 		q.err = r.err
 		return
 	}
-	q.follow(r.Relay)
-	if r.Relay != "" {
-		q.lastAsked = time.Time{} // 在用中转时没问 Claude Code，换回账号后不用等间隔
+	q.follow(r.Relay, r.LoginEnded)
+	if r.Relay != "" || r.LoginEnded {
+		q.lastAsked = time.Time{} // 在用中转、登录结束时没问 Claude Code，换回账号、重新登录后不用等间隔
 		return
 	}
 	if r.Snapshot != nil {
@@ -154,13 +160,14 @@ func (q *Quota) received(r fetched) {
 	q.err, q.stale = nil, !r.Fresh && r.Snapshot != nil
 }
 
-// follow 收下核心说的在用中转（空是在用订阅账号或未登录）：换成中转时丢掉额度；换回账号时数旧了，下次取会问。
-func (q *Quota) follow(relay string) {
+// follow 收下核心说的在用中转（空是在用订阅账号或未登录）和在用的登录结束了没有：换成中转、登录结束时丢掉额度；
+// 换回账号、重新登录时数旧了，下次取会问。
+func (q *Quota) follow(relay string, loginEnded bool) {
 	q.known = true
-	if relay != "" && relay != q.relay {
+	if (relay != "" && relay != q.relay) || (loginEnded && !q.loginEnded) {
 		q.snapshot, q.err, q.stale = nil, nil, false
 	}
-	q.relay = relay
+	q.relay, q.loginEnded = relay, loginEnded
 }
 
 // switched：换了号，上一个号的数不再显示，向 Claude Code 重要一次。
@@ -171,8 +178,8 @@ func (q *Quota) switched() {
 
 // ApplyState 收下核心推送的 quota.snapshot（界面线程上）。
 func (q *Quota) ApplyState(st coreapi.QuotaState) {
-	q.follow(st.Relay)
-	if st.Relay != "" {
+	q.follow(st.Relay, st.LoginEnded)
+	if st.Relay != "" || st.LoginEnded {
 		return
 	}
 	if st.Snapshot != nil {
@@ -189,14 +196,18 @@ func (q *Quota) Problem(now time.Time) string {
 	switch {
 	case q.err != nil:
 		return locales.AccountsQuotaFailed(locales.ErrorText(q.err))
-	case q.stale && q.snapshot != nil && q.relay == "":
+	case q.stale && q.snapshot != nil && q.relay == "" && !q.loginEnded:
 		return locales.AccountsQuotaStale(AgeText(q.snapshot.UpdatedAt, now))
 	}
 	return ""
 }
 
-// Footnote 是额度的一句说明：多久以前的数、有没有在刷新、上次为什么没取到。按界面现在的语言出字。
+// Footnote 是额度的一句说明：多久以前的数、有没有在刷新、上次为什么没取到；登录已经结束时只有「登录已失效」。按界面现在的
+// 语言出字。
 func (q *Quota) Footnote(now time.Time) string {
+	if q.loginEnded {
+		return locales.AccountsLoginExpired()
+	}
 	s, ok := q.Snapshot()
 	var text string
 	switch {

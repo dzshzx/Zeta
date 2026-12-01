@@ -77,6 +77,10 @@ func (p *Page) quota(c *ui.Context) {
 	if !q.Shown() { // 在用中转（在用的那个在中转一组里写着「当前」）、还不知道时没有这一组
 		return
 	}
+	if q.LoginEnded() { // 在用的登录已经结束：只有一句「登录已失效」，没有窗口和「刷新」（重新登录在账号那一行）
+		widget.Group(c, locales.AccountsQuotaTitle(), "", func(l *widget.List) { l.Message(q.Footnote(c.Now())) })
+		return
+	}
 	widget.Group(c, locales.AccountsQuotaTitle(), q.Footnote(c.Now()), func(l *widget.List) {
 		if s, ok := q.Snapshot(); ok && !s.Unavailable && (len(s.Windows) > 0 || (s.Extra != nil && s.Extra.Enabled)) {
 			l.Custom(func() {
@@ -118,10 +122,7 @@ func (p *Page) accounts(c *ui.Context) {
 		if _, logging := svc.Login(); loaded && !logging {
 			l.Custom(func() {
 				ui.Text(c, locales.AccountsAdd()).FontSize(widget.SizeHeadlineXS).TextColor(widget.Of(c).Text).Grow(1)
-				widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(func() {
-					p.code = ""
-					svc.StartLogin()
-				})
+				widget.SmallButton(c, locales.CommonAdd()).Disabled(svc.Working() != "").OnClick(p.startLogin)
 			})
 		}
 		if w := svc.Working(); w != "" {
@@ -136,17 +137,24 @@ func (p *Page) accounts(c *ui.Context) {
 	}
 }
 
-// row 是一个账号：在用的右边写「当前」（还没记下名字的给「记下」），别的给「切换」「移除」。
+// row 是一个账号：在用的右边写「当前」（还没记下名字的给「记下」，登录已失效的换成「重新登录」），别的给「切换」「移除」。
 func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Time) {
 	c := l.Context()
 	idle := p.Accounts.Working() == ""
 	row := widget.Row{Key: "account:" + a.Name, Title: a.Title(), Summary: summary(a, now)}
-	if current {
+	_, logging := p.Accounts.Login()
+	switch {
+	case current && a.Name == "":
 		row.Value = locales.AccountsCurrent()
-		if a.Name == "" {
-			row.End = func() { widget.SmallPrimaryButton(c, locales.AccountsSave()).Disabled(!idle).OnClick(p.Accounts.Save) }
+		row.End = func() { widget.SmallPrimaryButton(c, locales.AccountsSave()).Disabled(!idle).OnClick(p.Accounts.Save) }
+	case current && a.Expired(now):
+		// 走添加账号同一条登录流程：在用的号先存档，同一个号登回来时核心把它记回原来的名字
+		row.End = func() {
+			widget.SmallPrimaryButton(c, locales.AccountsRelogin()).Disabled(!idle || logging).OnClick(p.startLogin)
 		}
-	} else {
+	case current:
+		row.Value = locales.AccountsCurrent()
+	default:
 		row.End = func() {
 			widget.SmallButton(c, locales.AccountsSwitch()).Disabled(!idle).OnClick(func() { p.switching, p.askSwitch = a, true })
 			widget.SmallDangerButton(c, locales.CommonRemove()).Disabled(!idle).OnClick(func() { p.removing, p.askRemove = a, true })
@@ -155,7 +163,13 @@ func (p *Page) row(l *widget.List, a coreapi.Account, current bool, now time.Tim
 	l.Row(row)
 }
 
-// summary 是账号一行的说明：名字（和终端里 claude-switch 列的一样）、组织、套餐、过期了没有。
+// startLogin 开始登录（添加账号、重新登录失效的号）：清掉上次输入的授权码，请主机起登录命令。
+func (p *Page) startLogin() {
+	p.code = ""
+	p.Accounts.StartLogin()
+}
+
+// summary 是账号一行的说明：名字（和终端里 claude-switch 列的一样）、组织、套餐，末尾是登录失效了没有。
 func summary(a coreapi.Account, now time.Time) string {
 	var parts []string
 	for _, s := range []string{a.Name, a.Organization, a.PlanLabel()} {
@@ -163,11 +177,11 @@ func summary(a coreapi.Account, now time.Time) string {
 			parts = append(parts, s)
 		}
 	}
-	if a.Expired(now) {
-		parts = append(parts, locales.AccountsExpired())
-	}
 	if a.Name == "" {
 		parts = append(parts, locales.AccountsUnnamed())
+	}
+	if a.Expired(now) {
+		parts = append(parts, locales.AccountsExpired())
 	}
 	return strings.Join(parts, " · ")
 }

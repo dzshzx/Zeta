@@ -43,7 +43,7 @@ func TestAccountsMethods(t *testing.T) {
 	}{
 		{
 			name:  "列账号",
-			reply: `{"current":{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},"accounts":[{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},{"name":"claude-b","refreshExpiresAt":1700000000000,"parked":true}],"procs":[{"pid":42,"owner":"zeta","status":"idle","kind":"interactive"}],"blocker":"终端里有 Claude Code 开着"}`,
+			reply: `{"current":{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},"accounts":[{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},{"name":"claude-b","refreshExpiresAt":1700000000000,"loginEnded":true,"parked":true}],"procs":[{"pid":42,"owner":"zeta","status":"idle","kind":"interactive"}],"blocker":"终端里有 Claude Code 开着"}`,
 			run: func(cl *Client) (any, error) {
 				return cl.ListAccounts(context.Background())
 			},
@@ -53,7 +53,7 @@ func TestAccountsMethods(t *testing.T) {
 				Current: &Account{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
 				Accounts: []Account{
 					{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
-					{Name: "claude-b", RefreshExpiresAt: 1700000000000, Parked: true},
+					{Name: "claude-b", RefreshExpiresAt: 1700000000000, LoginEnded: true, Parked: true},
 				},
 				Procs:   []ClaudeProcess{{PID: 42, Owner: "zeta", Status: "idle", Kind: "interactive"}},
 				Blocker: "终端里有 Claude Code 开着",
@@ -198,6 +198,16 @@ func TestAccountsMethods(t *testing.T) {
 			method:     "quota.get",
 			params:     map[string]any{},
 			wantResult: false,
+		},
+		{
+			name:  "登录已失效",
+			reply: `{"harness":"claude","snapshot":null,"relay":"","loginEnded":true}`,
+			run: func(cl *Client) (any, error) {
+				return cl.Quota(context.Background())
+			},
+			method:     "quota.get",
+			params:     map[string]any{},
+			wantResult: QuotaState{Harness: "claude", LoginEnded: true},
 		},
 		{
 			name: "订阅额度",

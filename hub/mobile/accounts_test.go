@@ -15,6 +15,8 @@ type fakeAccounts struct {
 	mu      sync.Mutex
 	current string
 	calls   []hubtest.Call
+	// ended：在用的登录已经结束（账号带 loginEnded，额度答 loginEnded）。
+	ended bool
 }
 
 func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
@@ -32,10 +34,14 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 		if f.current == "r1" {
 			return quotaAnswer("r1"), nil
 		}
+		if f.ended {
+			return json.RawMessage(`{"snapshot":null,"relay":"","loginEnded":true}`), nil
+		}
 		return quotaAnswer(""), nil
 	case "accounts.list":
 		acct := func(name string) map[string]any {
-			return map[string]any{"name": name, "email": name + "@x", "plan": "Max", "current": f.current == name, "parked": true}
+			return map[string]any{"name": name, "email": name + "@x", "plan": "Max", "current": f.current == name, "parked": true,
+				"loginEnded": f.ended && f.current == name}
 		}
 		list := map[string]any{"accounts": []any{acct("a"), acct("b")},
 			"relays": []any{map[string]any{"name": "r1", "baseUrl": "https://r1", "hasKey": true, "keyEditable": false,
@@ -178,5 +184,27 @@ func TestAccountsReadingUntilListAnswered(t *testing.T) {
 	until(t, c, changed, func() bool { return !c.hub.Remote(id).Accounts.Reading() })
 	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Reading || !v.Loaded || len(v.Accounts) != 2 {
 		t.Fatalf("重读答回来后 %+v", v)
+	}
+}
+
+// 在用的登录已经结束：在用那一行 expired、login_ended 为真（界面把「当前」换成「重新登录」），额度只有一句「登录已失效」，
+// 没有窗口和快照；重新登录走 accounts.login（同添加账号）。
+func TestAccountsLoginEnded(t *testing.T) {
+	c, id, changed, f := accountsCore(t)
+	f.mu.Lock()
+	f.ended = true
+	f.mu.Unlock()
+	call[map[string]bool](t, c, "accounts.refresh", map[string]any{"id": id, "force": true})
+	until(t, c, changed, func() bool {
+		r := c.hub.Remote(id)
+		return !r.Accounts.Reading() && !r.Quota.Refreshing() && r.Quota.LoginEnded()
+	})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	if a := v.Accounts[0]; !a.Current || !a.Expired || !a.LoginEnded || v.Accounts[1].Expired || v.Accounts[1].LoginEnded {
+		t.Fatalf("账号 %+v", v.Accounts)
+	}
+	if q := v.Quota; q == nil || !q.LoginEnded || q.Footnote != "登录已失效" || len(q.Windows) != 0 || q.Unavailable ||
+		!v.QuotaLoginEnded || v.QuotaSnapshot != nil {
+		t.Fatalf("额度 %+v，快照 %+v", v.Quota, v.QuotaSnapshot)
 	}
 }

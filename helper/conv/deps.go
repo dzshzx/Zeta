@@ -103,7 +103,7 @@ type Quota interface {
 	QueryDropped()
 	// Usage 收下 get_usage 的应答（control_response 的 response.response，原样）。
 	Usage(response json.RawMessage)
-	// Subscribed 是这台主机在用订阅账号；在用中转（claude-switch 的非账号目标）时为假，那时没有订阅额度，conv.quota 不问。
+	// Subscribed 是这台主机有订阅额度可问：在用中转（claude-switch 的非账号目标）或在用的登录已经结束时为假，conv.quota 不问。
 	Subscribed() bool
 }
 

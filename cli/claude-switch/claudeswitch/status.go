@@ -5,6 +5,8 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/cli/claude-switch/account"
 )
@@ -27,6 +29,14 @@ type Account struct {
 	Plan string `json:"plan,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时间（Unix 毫秒），过了就要重新 /login；凭据里没有时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
+	// LoginEnded 是 Claude Code 已经结束了这份登录：凭据里的续期令牌是空字符串（见 loginEnded），只能重新 /login。
+	LoginEnded bool `json:"loginEnded,omitempty"`
+}
+
+// Expired 报告这份登录在 now 时已经用不了、只能重新 /login：Claude Code 结束了它（LoginEnded），或续期凭证过了到期时刻。
+// 两种对用户是一回事，给人看的都说「登录已失效」。
+func (a Account) Expired(now time.Time) bool {
+	return a.LoginEnded || (a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli())
 }
 
 // Target 是一个非账号目标。
@@ -76,8 +86,31 @@ func describe(name string, config, credentials *object) Account {
 				info.RefreshExpiresAt = at
 			}
 		}
+		info.LoginEnded = loginEnded(oauth)
 	}
 	return info
+}
+
+// loginEnded 是 Claude Code 结束了凭据里这份 claude.ai 登录（claudeAiOauth）的标记：续期令牌字段还在、值是空字符串（续期
+// 失败后它这样清掉，之后的请求都要重新登录）。没有这个字段的（走密钥的登录）、是 null 的不算。
+func loginEnded(oauth *object) bool {
+	raw, ok := oauth.get("refreshToken")
+	return ok && strings.TrimSpace(string(raw)) == `""`
+}
+
+// LoginEnded 报告 Claude Code 已经结束了在用的登录（Account.LoginEnded）；未登录时为假。只读 ~/.claude.json 和凭据文件，
+// 不看进程，比 Status 快，额度这类要常问的地方用它。
+func (s *Switcher) LoginEnded() (bool, error) {
+	p := newPaths(s.Home)
+	config, err := readJSON(p.config)
+	if err != nil || accountUUID(config) == "" {
+		return false, err
+	}
+	credentials, err := readJSON(p.credentials)
+	if err != nil {
+		return false, err
+	}
+	return describe("", config, credentials.filter(isAccountCredential)).LoginEnded, nil
 }
 
 // liveInfo 是在用的登录；未登录为 nil。认不出是哪个号时 name 为空串，这里只报告，不拒绝。

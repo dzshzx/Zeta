@@ -193,12 +193,12 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 | 方法 | 参数 | 做什么 |
 |---|---|---|
-| `accounts.list` | | `result` 是 `{current, accounts, procs, blocker, relays}`：在用的登录（未登录为 `null`，认不出是哪个号时 `name` 为空）、要列的账号（在用的在前，每项 `{name, email, organization, displayName, subscription, plan, refreshExpiresAt, current, parked}`，`subscription` 是订阅类型（pro、max、team…，Max 与 Ultra 都是 max），`plan` 是套餐的展示名（Pro、Max、Ultra…，claude-switch 取 Claude Code 存在 `~/.claude.json` 里的服务器资料，旧存档里没有时省略，界面回落到订阅类型）；、`~/.claude/sessions` 登记的还开着的 Claude Code（`{pid, owner, status, kind}`，`owner` 是托管它的 Zeta 包，按进程身上的 `ZETA_HOST` 认）、别的包或终端里的进程挡着换号时的一句说明、中转（见下，每项 `{name, baseUrl, model, hasKey, keyEditable, current}`，没有密钥的值；在用中转时 `current` 为 `null`、那一项的 `current` 为真） |
+| `accounts.list` | | `result` 是 `{current, accounts, procs, blocker, relays}`：在用的登录（未登录为 `null`，认不出是哪个号时 `name` 为空）、要列的账号（在用的在前，每项 `{name, email, organization, displayName, subscription, plan, refreshExpiresAt, loginEnded, current, parked}`，`refreshExpiresAt` 是续期凭证的到期时刻（Unix 毫秒，不知道时省略），`loginEnded` 为真是 Claude Code 已经结束了这个号的登录（凭据里续期令牌字段还在、值是空字符串；为假时省略），在用的和存着档的都报；`loginEnded` 或续期凭证已到期的号只能重新登录，界面说「登录已失效」，`subscription` 是订阅类型（pro、max、team…，Max 与 Ultra 都是 max），`plan` 是套餐的展示名（Pro、Max、Ultra…，claude-switch 取 Claude Code 存在 `~/.claude.json` 里的服务器资料，旧存档里没有时省略，界面回落到订阅类型）；、`~/.claude/sessions` 登记的还开着的 Claude Code（`{pid, owner, status, kind}`，`owner` 是托管它的 Zeta 包，按进程身上的 `ZETA_HOST` 认）、别的包或终端里的进程挡着换号时的一句说明、中转（见下，每项 `{name, baseUrl, model, hasKey, keyEditable, current}`，没有密钥的值；在用中转时 `current` 为 `null`、那一项的 `current` 为真） |
 | `accounts.switch` | `name` | 换成存着的这个号或这个中转 |
-| `accounts.save` | | 在用的登录还没记过（在终端里登录了新号）时给它起个空闲的名字记下，`result` 是 `{name}` |
+| `accounts.save` | | 在用的登录还没记过（在终端里登录了新号）时给它起个空闲的名字记下，`result` 是 `{name}`；在用的是记过的号、切换记录却指着别的账号名（登录时登回了记过的号，比如重新登录失效的号）时把切换记录改回这个号的名字、删掉它登录前存下的旧存档，`name` 是它原来的名字 |
 | `accounts.prepare_login` | | 登录另一个号之前：起好新号的名字，把在用的号存档并退出登录，`result` 是 `{name}`；之后的登录（`claude auth login`）由调用方自己跑，登录后的新号由 claude-switch 记成这个名字。手机版和桌面版都用 `accounts.login_start`，这个方法留给自己跑登录命令的调用方（Kotlin 的 `ClaudeCodeQuotaContractTest` 就这样用：真的 `claude auth login` 会打开浏览器） |
 | `accounts.remove` | `name` | 删掉一个不在用的号在这台主机上的存档与记录（服务端仍是登录状态） |
-| `accounts.login_start` | | 在这台主机上登录一个新号：先同 `accounts.prepare_login` 把在用的号存档并退出登录，再起 `claude auth login`（登录 shell 的环境），`result` 是 `{url, name}`：授权网址和登录后新号的名字（没登录过时 `name` 为空）。客户端打开网址、让用户把授权码贴回来。核心里同时只有一个登录，再开始时结束上一个；15 分钟没交成授权码就结束它 |
+| `accounts.login_start` | | 在这台主机上登录一个新号：先同 `accounts.prepare_login` 把在用的号存档并退出登录，再起 `claude auth login`（登录 shell 的环境），`result` 是 `{url, name}`：授权网址和登录后新号的名字（没登录过时 `name` 为空）。客户端打开网址、让用户把授权码贴回来。账号页上在用的号登录已失效时的「重新登录」走的也是它：失效的号照常存档，同一个号登回来时 `accounts.login_code` 记下新号用的是 `accounts.save` 的做法，仍记在原来的名字下。核心里同时只有一个登录，再开始时结束上一个；15 分钟没交成授权码就结束它 |
 | `accounts.login_code` | `code` | 把授权码交给在等的登录命令，最多等 1 分钟。成功时记下新号（同 `accounts.save`），`result` 是 `{name}`。出错时 `code` 为 `login_incomplete`：授权码不完整（少了 `#` 和后半段），登录还在等，改了再交；`no_login`：没有在等的登录（没开始、取消了、超时），要重新开始；不带 `code` 的（码没被接受、登录命令出错）登录已经结束，也要重新开始 |
 | `accounts.login_cancel` | | 结束正在进行的登录，没有时什么也不做。在用的号已经存档，换号能换回去 |
 | `accounts.relay_save` | `name`、`baseUrl`、`key`、`model`、`create` | 添加（`create` 为真；名字不能和已有的账号、中转重名，要填 `key`）或修改一个中转：`baseUrl` 要是 http(s)，`key` 修改时为空表示不改，`model` 为空是不设默认模型 |
@@ -215,11 +215,11 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 三条路进来的数（`QuotaStore.Event`、`QuotaStore.Usage`）也都交给 agent-usage（仓根 `cli/agent-usage`）的 `reading` 包，在进程内记进那台主机上它的数据目录（`~/.local/share/agent-usage`，按 claude-switch 的切换记录分账号，每周读数有变化才追加一行）：agent-usage 统计各账号的用量和折算金额，靠这些读数估算每周额度，Claude Code 不把额度写进文件，别处拿不到。记不下只写日志，不影响这边的额度。
 
-要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude` 与 `agy` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy","snapshot":…,"relay":…}`（同 `quota.get` 的结果），之后这个核心存了新的数或换了号时，存着的额度（连同 `updatedAt`）和上次推的不一样就再推一行。别的包的核心、终端里的 claude-switch 改的推不到，只读一次的用 `quota.get`。
+要跟着变的客户端发 `quota.watch` 订阅（可选 `harness`，不带 `watch` 或为真；`watch` 为假时退订，断开连接也退订，`claude` 与 `agy` 按客户端分开订阅）：先推一行 `{"type":"quota.snapshot","harness":"claude"|"agy","snapshot":…,"relay":…,"loginEnded":…}`（同 `quota.get` 的结果），之后这个核心存了新的数或换了号时，存着的额度（连同 `updatedAt`）和上次推的不一样就再推一行。别的包的核心、终端里的 claude-switch 改的推不到，只读一次的用 `quota.get`。
 
 | 方法 | 参数 | 做什么 |
 |---|---|---|
-| `quota.get` | 可选 `harness` | `result` 是 `{harness, snapshot, relay}`：在用的账号最近一次的额度，没有时为 `null`；`relay` 见下 |
+| `quota.get` | 可选 `harness` | `result` 是 `{harness, snapshot, relay, loginEnded}`：在用的账号最近一次的额度，没有时为 `null`；`relay`、`loginEnded` 见下 |
 | `quota.watch` | `watch`、可选 `harness` | 订阅（省掉或为真）、退订（为假）对应引擎额度的推送 `quota.snapshot`，见上 |
 | `quota.usage` | `response`（get_usage 的应答，control_response 的 `response.response`；为空时核心自己问：Claude 单起一个 Claude Code，`agy` 直接查询）、可选 `harness` | 读成额度并存起来，`result` 是 `{harness, snapshot, fresh}`；这次没取到服务器的数而已有窗口时留着已有的，`fresh` 为假 |
 | `quota.event` | `info`（rate_limit_event 的 `rate_limit_info`）、可选 `harness` | 并进存着的额度，`result` 是 `{harness, snapshot, changed}`；核心接着的对话里的事件核心已经存了，不用再交 |
@@ -227,6 +227,8 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 `snapshot` 照 `helper/accounts/quota.go` 的 `Snapshot`：`windows`（每项 `{kind, group, scope, used, resetsAt, severity, active, label}`，`used` 是 0～1 的比例，`severity` 是 `normal`、`warning`、`critical`，`label` 是界面上的名字）、`extra`（额外用量）、`subscription`（订阅类型）、`plan`（套餐的展示名，核心收下额度、读出额度时都取在用登录的 `oauthAccount.planDisplayName`，登录资料里没有时留着快照里已有的，都没有就省略）、`unavailable`（这种登录没有订阅额度；是答话的进程照自己的登录状态说的，凭据文件 `~/.claude/.credentials.json` 在那以后改写过就不再算数，读出来是还没有数）、`blocked`、`blockedUntil`、`updatedAt`。过了重置时刻的窗口怎么显示由客户端按自己的时钟算。
 
 在用中转（切换记录指着非账号目标，`accounts.CurrentRelay`）时没有订阅额度：核心不问也不存（起进程时不顺便问 get_usage，对话里的 rate_limit_event 不存，`conv.quota` 答出错、`code` 为 `errNoSubscription`，即 `sessionproto.CodeNoSubscription`，Go 客户端用 `coreapi.CodeNoSubscription`），`quota.get`、`quota.usage`、`quota.event` 的结果和 `quota.snapshot` 推送里 `snapshot` 为 `null`、`relay` 是那个中转的名字（在用账号时 `relay` 为空串），不推上一个号的旧数。客户端只看 `relay` 决定显不显示订阅额度（账号页、聊天页的用量、侧栏、胶囊、通知），不在各个界面自己猜；换回账号后推来的又是那个号存着的额度。
+
+在用的登录已经结束（Claude Code 把凭据里的续期令牌清成空字符串，`accounts.LoginEnded`，经账号逻辑 `claudeswitch.Switcher.LoginEnded` 判，只读两个小文件）时同样没有订阅额度可问：核心不问也不存，Claude Code 这时答的「这种登录没有订阅额度」也不存（不然 `unavailable` 会被当成 API Key 这类登录），`conv.quota` 同样答 `errNoSubscription`；`quota.get`、`quota.usage`、`quota.event` 的结果和 `quota.snapshot` 推送里 `snapshot` 为 `null`、`relay` 为空串、`loginEnded` 为 `true`（别的时候为 `false`）。客户端看到 `loginEnded` 就在额度那里只说「登录已失效」，没有窗口和「刷新」，和 `snapshot.unavailable`（这种登录没有订阅额度）分开说。重新登录后推来的又是那个号存着的额度。中枢把它交给各端：`hub/accounts` 的 `Quota.LoginEnded`（`Footnote` 这时是「登录已失效」），手机桥的账号页 JSON 里额度视图 `quota.login_ended`、顶层 `quota_login_ended`，每个账号 `expired`（`loginEnded` 或续期凭证已到期）和 `login_ended`；在用的号 `current` 与 `expired` 都为真时界面把「当前」换成「重新登录」（`accounts.login`）。
 
 ## 存储与文件
 

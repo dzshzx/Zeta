@@ -514,7 +514,7 @@ func (c *Conversation) taskOutput(id string) <-chan answer {
 
 var errNoProcess = locales.Err("errNoProcess")
 
-// errNoSubscription 是 conv.quota 时这台主机在用中转，没有订阅额度可问（出错应答的 code 是 sessionproto.CodeNoSubscription）。
+// errNoSubscription 是 conv.quota 时这台主机在用中转或登录已经结束，没有订阅额度可问（出错应答的 code 是 sessionproto.CodeNoSubscription）。
 var errNoSubscription = locales.Err("errNoSubscription")
 
 // usageRequest 是问订阅额度的控制请求：skip_behaviors 让 Claude Code 不去扫本机的会话记录，只取额度。

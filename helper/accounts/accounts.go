@@ -40,13 +40,15 @@ type Account struct {
 	Plan string `json:"plan,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
-	Current          bool  `json:"current"`
-	Parked           bool  `json:"parked"`
+	// LoginEnded 是 Claude Code 已经结束了这个号的登录（凭据里的续期令牌是空字符串，见 claudeswitch.Account），只能重新登录。
+	LoginEnded bool `json:"loginEnded,omitempty"`
+	Current    bool `json:"current"`
+	Parked     bool `json:"parked"`
 }
 
 func accountFrom(a claudeswitch.Account) Account {
 	return Account{Name: a.Name, Email: a.Email, Organization: a.Organization, DisplayName: a.DisplayName,
-		Subscription: a.Subscription, Plan: a.Plan, RefreshExpiresAt: a.RefreshExpiresAt, Current: a.Current, Parked: a.Parked}
+		Subscription: a.Subscription, Plan: a.Plan, RefreshExpiresAt: a.RefreshExpiresAt, LoginEnded: a.LoginEnded, Current: a.Current, Parked: a.Parked}
 }
 
 // Title 是给人看的名字：邮箱，没有时是显示名，再没有是账号名。
@@ -228,6 +230,10 @@ func (h *Host) List(context.Context) (State, error) {
 	return st, nil
 }
 
+// LoginEnded 报告 Claude Code 已经结束了这台主机在用的登录（Account.LoginEnded），未登录时为假：这时没有订阅额度可问，
+// 核心不问、不存。只读 ~/.claude.json 和凭据文件，快。
+func LoginEnded(home string) (bool, error) { return claudeswitch.New(home).LoginEnded() }
+
 // Switch 换成存着的账号或中转（非账号目标） name。没换成时是 *BusyError、ErrMissing 或账号逻辑的出错。
 func (h *Host) Switch(ctx context.Context, name string) error {
 	if name == "" {
@@ -255,7 +261,10 @@ func add(name string) func(*claudeswitch.Switcher) error {
 	}
 }
 
-// Save 给还没记过（认不出是哪个号）的在用登录挑个空闲的名字记下（Add，不改登录）。返回在用的账号名；没登录时为空。
+// Save 给还没记过（认不出是哪个号）的在用登录挑个空闲的名字记下（Add，不改登录）。在用的是记过的号、切换记录却指着别的
+// 账号名时（登录时登回了记过的号，比如重新登录失效的号：PrepareLogin 给新号起的名字还留在切换记录里），把切换记录改回
+// 这个号的名字（Switch 到在用的号，不搬令牌，顺带删掉它登录前存下的旧存档），用量和进程才记在它名下。返回在用的账号名；
+// 没登录时为空。
 func (h *Host) Save(ctx context.Context) (string, error) {
 	ctx, done, err := h.begin(ctx)
 	if err != nil {
@@ -266,8 +275,11 @@ func (h *Host) Save(ctx context.Context) (string, error) {
 	if err != nil || st.Current == nil {
 		return "", err
 	}
-	if st.Current.Name != "" {
-		return st.Current.Name, nil
+	if name := st.Current.Name; name != "" {
+		if st.record == name || slices.Contains(st.targets, st.record) {
+			return name, nil
+		}
+		return name, h.change(ctx, switchTo(name))
 	}
 	name := FreeName(withNames(st.taken, builtin))
 	return name, h.change(ctx, add(name))
