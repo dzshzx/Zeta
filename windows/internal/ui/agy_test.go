@@ -109,27 +109,35 @@ func mockAgyDeviceAnswer(c hubtest.Call, agyUpdated *bool) (json.RawMessage, err
 	return json.RawMessage(`{}`), nil
 }
 
-// 设备页：可设默认对话工具，分段切换 Claude Code / Antigravity 查看对应 CLI 版本与更新、规则与指令及各自账号与额度。
-func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
+func newAgyDeviceFixture(t *testing.T, onCall func(hubtest.Call) (json.RawMessage, error)) (*fixture, chan func(), string) {
+	t.Helper()
 	s, err := settings.Load(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	posts := make(chan func(), 1000)
 	d := hubtest.NewDevices()
-	var agyUpdated bool
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
-		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) { return mockAgyDeviceAnswer(c, &agyUpdated) })
+		l.OnCall(onCall)
 	}
 	run := func(fn func()) { fn() }
 	post := func(fn func()) { posts <- fn }
 	h := hub.New(s, d, run, post)
-	app := New(h, run, post)
+	app := newTestApp(t, h, run, post)
 	app.now = func() time.Time { return now }
 	h.Start()
 	f := &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 1900)}
 	x := f.withHosts(t, "box")[0]
+	return f, posts, x.ID
+}
+
+// 设备页：可设默认对话工具，分段切换 Claude Code / Antigravity 查看对应 CLI 版本与更新、规则与指令及各自账号与额度。
+func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
+	var agyUpdated bool
+	f, posts, hostID := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
+		return mockAgyDeviceAnswer(c, &agyUpdated)
+	})
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
@@ -145,7 +153,7 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 
 	f.press(t, "默认对话工具")
 	f.clickMenuItem(t, "Antigravity")
-	if got := f.hub.DefaultHarness(x.ID); got != "agy" {
+	if got := f.hub.DefaultHarness(hostID); got != "agy" {
 		t.Fatalf("DefaultHarness = %q", got)
 	}
 
@@ -164,60 +172,41 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 	}
 }
 
-// 远程主机未安装 Antigravity CLI 时，设备页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号并切回「更新」。
+// 远程主机未安装 Antigravity CLI 时，设备页显示「未安装」和「安装」按钮；点击后调 system.agy_install，安装完成后显示版本号、刷新模型目录并切回「更新」。
 func TestDevicePageInstallsMissingAntigravityCLI(t *testing.T) {
-	s, err := settings.Load(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	posts := make(chan func(), 1000)
-	d := hubtest.NewDevices()
 	var agyInstalled, agyUpdated bool
-	d.OnChat = func(l *hubtest.ChatLink) {
-		l.Connect()
-		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
-			switch c.Method {
-			case "system.agy":
-				return json.RawMessage(`{"version":null}`), nil
-			case "system.agy_install":
-				agyInstalled = true
-				return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed"}`), nil
-			case "system.agy_update":
-				agyUpdated = true
-				return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found"}`), nil
-			default:
-				return mockAgyDeviceAnswer(c, &agyUpdated)
+	f, posts, _ := newAgyDeviceFixture(t, func(c hubtest.Call) (json.RawMessage, error) {
+		switch c.Method {
+		case "system.agy":
+			return json.RawMessage(`{"version":null}`), nil
+		case "system.agy_install":
+			agyInstalled = true
+			return json.RawMessage(`{"ok":true,"before":null,"version":"1.5.20","output":"installed"}`), nil
+		case "system.agy_update":
+			agyUpdated = true
+			return json.RawMessage(`{"ok":false,"before":null,"version":null,"output":"agy: not found"}`), nil
+		case "config.models.read":
+			if c.Str("harness") == "agy" && !agyInstalled {
+				return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
 			}
-		})
-	}
-	run := func(fn func()) { fn() }
-	post := func(fn func()) { posts <- fn }
-	h := hub.New(s, d, run, post)
-	app := New(h, run, post)
-	app.now = func() time.Time { return now }
-	h.Start()
-	f := &fixture{devices: d, hub: h, app: app, tt: ui.NewTester(app.View, 1280, 1900)}
-	f.withHosts(t, "box")
+			return mockAgyDeviceAnswer(c, &agyUpdated)
+		default:
+			return mockAgyDeviceAnswer(c, &agyUpdated)
+		}
+	})
 
 	f.click(t, "设置")
 	f.clickButton(t, "box", 0)
 	f.click(t, "Antigravity")
-	hasButton := func(name string) bool {
-		for _, a := range f.tt.AccessAll() {
-			if a.Role == ui.RoleButton && a.Name == name {
-				return true
-			}
-		}
-		return false
-	}
+	hasButton := func(name string) bool { _, ok := f.tt.AccessByRole(ui.RoleButton, name); return ok }
 	uitest.Until(t, f.tt, posts, "读到未安装状态", 10*time.Second, func() bool { return f.shows("未安装") && hasButton("安装") })
 	if hasButton("更新") {
 		t.Fatal("未安装时不应显示「更新」按钮")
 	}
 
 	f.clickButton(t, "安装", 0)
-	uitest.Until(t, f.tt, posts, "安装完 Antigravity CLI", 10*time.Second, func() bool {
-		return agyInstalled && f.shows("1.5.20") && f.shows("已安装 1.5.20") && hasButton("更新")
+	uitest.Until(t, f.tt, posts, "安装完 Antigravity CLI 并刷新模型", 10*time.Second, func() bool {
+		return agyInstalled && f.shows("1.5.20") && f.shows("已安装 1.5.20") && f.shows("Gemini 4 Neon") && hasButton("更新")
 	})
 	if agyUpdated {
 		t.Fatal("未安装时点击安装不应调用 system.agy_update")

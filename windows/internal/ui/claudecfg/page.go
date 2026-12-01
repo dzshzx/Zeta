@@ -26,6 +26,7 @@ type Options struct {
 	// OpenZip 让用户选一个 Skill 的 ZIP，返回文件名和内容；取消时 name 为空。nil 时用系统的文件对话框。
 	OpenZip        func() (name string, data []byte, err error)
 	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
+	OnCLIChanged   func()       // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
 }
 
 // Model 是一个可选的模型：Value 写进 settings.json，Label 给人看；Older 是旧版本，收在「更多模型」里。

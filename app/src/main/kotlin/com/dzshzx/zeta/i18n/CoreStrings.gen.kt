@@ -1282,18 +1282,11 @@ object CoreStrings {
     fun errCliInstallTimeout(): String = catalog.say("errCliInstallTimeout")
 
     /**
-     * 「当前主机正在更新 Claude Code」
-     *
-     * 出错应答：已经有一次 claude update 在跑。
-     */
-    fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
-
-    /**
      * 「当前主机正在安装或更新 Claude Code」
      *
      * 出错应答：已经有一次 Claude Code 安装或更新在跑。
      */
-    fun errClaudeInstalling(): String = catalog.say("errClaudeInstalling")
+    fun errClaudeUpdating(): String = catalog.say("errClaudeUpdating")
 
     /**
      * 「Claude Code 安装完成，但未能检测到可执行文件」
@@ -2157,18 +2150,11 @@ object CoreStrings {
     fun errSkillZipTooBig(): String = catalog.say("errSkillZipTooBig")
 
     /**
-     * 「当前主机正在更新 Antigravity」
-     *
-     * 出错应答：已经有一次 agy update 在跑。
-     */
-    fun errAgyUpdating(): String = catalog.say("errAgyUpdating")
-
-    /**
      * 「当前主机正在安装或更新 Antigravity」
      *
      * 出错应答：已经有一次 Antigravity 安装或更新在跑。
      */
-    fun errAgyInstalling(): String = catalog.say("errAgyInstalling")
+    fun errAgyUpdating(): String = catalog.say("errAgyUpdating")
 
     /**
      * 「Antigravity CLI 安装完成，但未能检测到可执行文件」

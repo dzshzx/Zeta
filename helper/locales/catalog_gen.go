@@ -2782,32 +2782,18 @@ func (msgs Messages) ErrCliInstallTimeout() string {
 	return Catalog.Format(msgs.locale, "errCliInstallTimeout", nil)
 }
 
-// ErrClaudeUpdating says "当前主机正在更新 Claude Code"
+// ErrClaudeUpdating says "当前主机正在安装或更新 Claude Code"
 // in the language the app shows.
 //
-// 出错应答：已经有一次 claude update 在跑。
+// 出错应答：已经有一次 Claude Code 安装或更新在跑。
 func ErrClaudeUpdating() string { return In(i18n.Locale()).ErrClaudeUpdating() }
 
-// ErrClaudeUpdating says "当前主机正在更新 Claude Code"
+// ErrClaudeUpdating says "当前主机正在安装或更新 Claude Code"
 // in the language of msgs.
 //
-// 出错应答：已经有一次 claude update 在跑。
+// 出错应答：已经有一次 Claude Code 安装或更新在跑。
 func (msgs Messages) ErrClaudeUpdating() string {
 	return Catalog.Format(msgs.locale, "errClaudeUpdating", nil)
-}
-
-// ErrClaudeInstalling says "当前主机正在安装或更新 Claude Code"
-// in the language the app shows.
-//
-// 出错应答：已经有一次 Claude Code 安装或更新在跑。
-func ErrClaudeInstalling() string { return In(i18n.Locale()).ErrClaudeInstalling() }
-
-// ErrClaudeInstalling says "当前主机正在安装或更新 Claude Code"
-// in the language of msgs.
-//
-// 出错应答：已经有一次 Claude Code 安装或更新在跑。
-func (msgs Messages) ErrClaudeInstalling() string {
-	return Catalog.Format(msgs.locale, "errClaudeInstalling", nil)
 }
 
 // ErrClaudeInstallVerify says "Claude Code 安装完成，但未能检测到可执行文件"
@@ -4550,32 +4536,18 @@ func (msgs Messages) ErrSkillZipTooBig() string {
 	return Catalog.Format(msgs.locale, "errSkillZipTooBig", nil)
 }
 
-// ErrAgyUpdating says "当前主机正在更新 Antigravity"
+// ErrAgyUpdating says "当前主机正在安装或更新 Antigravity"
 // in the language the app shows.
 //
-// 出错应答：已经有一次 agy update 在跑。
+// 出错应答：已经有一次 Antigravity 安装或更新在跑。
 func ErrAgyUpdating() string { return In(i18n.Locale()).ErrAgyUpdating() }
 
-// ErrAgyUpdating says "当前主机正在更新 Antigravity"
+// ErrAgyUpdating says "当前主机正在安装或更新 Antigravity"
 // in the language of msgs.
 //
-// 出错应答：已经有一次 agy update 在跑。
+// 出错应答：已经有一次 Antigravity 安装或更新在跑。
 func (msgs Messages) ErrAgyUpdating() string {
 	return Catalog.Format(msgs.locale, "errAgyUpdating", nil)
-}
-
-// ErrAgyInstalling says "当前主机正在安装或更新 Antigravity"
-// in the language the app shows.
-//
-// 出错应答：已经有一次 Antigravity 安装或更新在跑。
-func ErrAgyInstalling() string { return In(i18n.Locale()).ErrAgyInstalling() }
-
-// ErrAgyInstalling says "当前主机正在安装或更新 Antigravity"
-// in the language of msgs.
-//
-// 出错应答：已经有一次 Antigravity 安装或更新在跑。
-func (msgs Messages) ErrAgyInstalling() string {
-	return Catalog.Format(msgs.locale, "errAgyInstalling", nil)
 }
 
 // ErrAgyInstallVerify says "Antigravity CLI 安装完成，但未能检测到可执行文件"

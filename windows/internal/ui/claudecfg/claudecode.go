@@ -14,13 +14,20 @@ import (
 // claude update / agy update（docs/core.md「主机」的 system.claude*、system.agy*，同手机版的 ClaudeCodeUpdateRow）。
 // 已经在跑的对话不受影响，之后起的用新版本。
 
+type cliAction int
+
+const (
+	cliIdle cliAction = iota
+	cliUpdating
+	cliInstalling
+)
+
 // claudeState 是这台主机上当前 CLI 的版本和安装/更新进展。
 type claudeState struct {
-	loaded     bool
-	version    string // 空是没装
-	updating   bool
-	installing bool
-	note       string // 读版本或上次更新/安装的结果，没有时为空
+	loaded  bool
+	version string // 空是没装
+	action  cliAction
+	note    string // 读版本或上次更新/安装的结果，没有时为空
 }
 
 // loadClaude 读这台主机上当前工具（claude 或 agy）的版本（打开设备页时）。
@@ -42,11 +49,11 @@ func (p *Page) loadClaude() {
 func (p *Page) claudeRow(l *widget.List) {
 	c := l.Context()
 	st := &p.claude
-	busy := st.updating || st.installing
 	summary := st.note
-	if st.installing {
+	switch st.action {
+	case cliInstalling:
 		summary = locales.ClaudecfgClaudeInstalling()
-	} else if st.updating {
+	case cliUpdating:
 		summary = locales.ClaudecfgClaudeUpdating()
 	}
 	value := "…"
@@ -60,49 +67,41 @@ func (p *Page) claudeRow(l *widget.List) {
 	if p.isAgy() {
 		title = "Antigravity CLI"
 	}
-	install := st.loaded && st.version == ""
-	actionLabel := locales.ClaudecfgClaudeUpdate()
-	if install {
-		actionLabel = locales.ClaudecfgClaudeInstall()
+	action, actionLabel := cliUpdating, locales.ClaudecfgClaudeUpdate()
+	if st.loaded && st.version == "" {
+		action, actionLabel = cliInstalling, locales.ClaudecfgClaudeInstall()
 	}
 	l.Row(widget.Row{Title: title, Summary: summary, Value: value, End: func() {
-		widget.SmallButton(c, actionLabel).Disabled(!st.loaded || busy).OnClick(func() { p.runCLI(install) })
+		widget.SmallButton(c, actionLabel).Disabled(!st.loaded || st.action != cliIdle).OnClick(func() { p.runCLI(action) })
 	}})
 }
 
 // runCLI 在这台主机上安装或更新当前 CLI，最多几分钟。
-func (p *Page) runCLI(install bool) {
-	p.claude.note = ""
-	if install {
-		p.claude.installing = true
-	} else {
-		p.claude.updating = true
+func (p *Page) runCLI(action cliAction) {
+	if !p.claude.loaded || p.claude.action != cliIdle {
+		return
+	}
+	p.claude.action, p.claude.note = action, ""
+	exec := p.opts.Core.UpdateCLI
+	failNote := locales.ClaudecfgClaudeUpdateFailed
+	doneNote := updateNote
+	if action == cliInstalling {
+		exec = p.opts.Core.InstallCLI
+		failNote = locales.ClaudecfgClaudeInstallFailed
+		doneNote = installNote
 	}
 	p.asyncTimeout(cliActionTimeout, func(ctx context.Context) func() {
-		var (
-			u   coreapi.ClaudeUpdate
-			err error
-		)
-		if install {
-			u, err = p.opts.Core.InstallCLI(ctx)
-		} else {
-			u, err = p.opts.Core.UpdateCLI(ctx)
-		}
+		u, err := exec(ctx)
 		return func() {
-			p.claude.updating, p.claude.installing = false, false
+			p.claude.action = cliIdle
 			if err != nil {
-				if install {
-					p.claude.note = locales.ClaudecfgClaudeInstallFailed(err.Error())
-				} else {
-					p.claude.note = locales.ClaudecfgClaudeUpdateFailed(err.Error())
-				}
+				p.claude.note = failNote(err.Error())
 				return
 			}
 			p.claude.version = u.Version
-			if install {
-				p.claude.note = installNote(u, p.opts.Harness)
-			} else {
-				p.claude.note = updateNote(u, p.opts.Harness)
+			p.claude.note = doneNote(u, p.opts.Harness)
+			if u.OK && u.Version != "" && p.opts.OnCLIChanged != nil {
+				p.opts.OnCLIChanged()
 			}
 		}
 	})

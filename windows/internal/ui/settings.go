@@ -338,6 +338,10 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			OnDefaultModel: func(model string) {
 				a.chat.SetDefaultModel(x.ID, tool, r, model)
 			},
+			OnCLIChanged: func() {
+				a.chat.ForgetModels(x.ID)
+				a.edit.toolState(tool).models = chatpage.DeviceModels{}
+			},
 		})
 	}
 	a.edit.claude.cfg = makeCfg(sessionproto.HarnessClaude)
