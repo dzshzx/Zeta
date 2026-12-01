@@ -42,7 +42,6 @@ import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
-import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.isDark
@@ -68,27 +67,20 @@ val LocalBackend = staticCompositionLocalOf { Backends.LOCAL }
 val LocalReadImage = staticCompositionLocalOf<(String) -> ImageRef?> { { null } }
 
 /**
- * 回答里写的图片文件 [path] 读不到（被删了、挪走了）时用来代替的图：Claude 用 Read 读这个文件时工具结果里的那张，在 [items] 里找，
- * 读过几次取最后一次；没读过、结果里没图时为 null。图在会话记录里，跟着会话记录走，Zeta 不另存。只在读文件失败时找
- * （[rememberChatImage]），不在条目每次变化时预先建表。
+ * 回答里写的图片文件 [path] 读不到（被删了、挪走了）时用来代替的图：工具读这个文件时结果里的那张（核心给读图片的工具读到的图标上 [ImageRef.readFrom]），在
+ * [items] 里找，读过几次取最后一次；没读过、结果里没图时为 null。图在会话记录里，跟着会话记录走，Zeta
+ * 不另存。只在读文件失败时找（[rememberChatImage]），不在条目每次变化时预先建表。
  */
 fun readImage(items: List<ChatItem>, path: String): ImageRef? {
     for (item in items.asReversed()) {
         val steps = (item as? WorkItem)?.steps ?: continue
         for (step in steps.asReversed()) {
-            val tool = step as? ToolStep ?: continue
-            if (tool.name !in READ_IMAGE_TOOLS || tool.images.isEmpty()) continue
-            val toolPath =
-                tool.input?.str("file_path")
-                    ?: tool.input?.str("Path")
-                    ?: tool.input?.str("AbsolutePath")
-            if (toolPath == path) return tool.images.first()
+            val image = (step as? ToolStep)?.images?.firstOrNull { it.readFrom == path }
+            if (image != null) return image
         }
     }
     return null
 }
-
-private val READ_IMAGE_TOOLS = setOf("Read", "read_file", "view_file")
 
 /** 取一张图：null 表示还在取。回答里写的图片文件读不到时改取 [readImage] 的那张。 */
 @Composable
