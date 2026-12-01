@@ -1114,12 +1114,8 @@ class ConversationHub(val platform: HubPlatform) {
                 LegacyLocalName.migrate(prefs, hubName) {
                     bridge.renameDeviceSync(Backends.LOCAL, it)
                 }
-            when (outcome) {
-                LegacyLocalName.Outcome.Rejected ->
-                    DiagLog.warn(DiagTopic.App, "旧版本机自定义名中枢不接受，已放弃迁移")
-                LegacyLocalName.Outcome.Retry ->
-                    DiagLog.warn(DiagTopic.App, "旧版本机自定义名没能写进中枢，下次启动再试")
-                else -> Unit
+            if (outcome == LegacyLocalName.Outcome.Retry) {
+                DiagLog.warn(DiagTopic.App, "旧版本机自定义名没能写进中枢，下次启动再试")
             }
         }
     }
