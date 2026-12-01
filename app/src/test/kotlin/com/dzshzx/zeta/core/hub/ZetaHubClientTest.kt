@@ -25,7 +25,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,18 +111,19 @@ class ZetaHubClientTest {
         assertTrue(client.stateSeq > 0L)
 
         val state = client.call("state").jsonObject
-        val snap = client.stateSnapshot()
+        val snap = client.call("state.snapshot").jsonObject
         val snapSeq = checkNotNull(snap.long("seq"))
         assertTrue(snapSeq > 0L)
         assertEquals(state["devices"], snap["devices"])
 
         // since 对齐当前快照序号时，state.delta 返回增量（full == false）
-        val incremental = client.stateDelta(snapSeq)
+        val incremental =
+            client.call("state.delta", buildJsonObject { put("since", snapSeq) }).jsonObject
         assertFalse(incremental.flag("full"))
         assertEquals(snapSeq, incremental.long("seq"))
 
         // since == 0 时，state.delta 自动回退全量（full == true 且带 state）
-        val fullDelta = client.stateDelta(0L)
+        val fullDelta = client.call("state.delta", buildJsonObject { put("since", 0L) }).jsonObject
         assertTrue(fullDelta.flag("full"))
         assertNotNull(fullDelta["state"])
 
