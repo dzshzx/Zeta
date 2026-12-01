@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -120,7 +121,7 @@ internal fun ArtifactsPage(
                 ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
             }
         }
-        itemsIndexed(groups.documents, key = { _, doc -> "doc:${doc.name}" }) { _, doc ->
+        items(groups.documents, key = { doc -> "doc:${doc.name}" }) { doc ->
             ArtifactDocumentCard(doc, onOpen = { openDocument = doc })
         }
         if (groups.others.isNotEmpty()) {
@@ -509,7 +510,7 @@ private fun ArtifactDocumentBody(state: DocumentState.Ready, scope: MiuixPageCon
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
     LazyColumn(modifier = Modifier.miuixPageScroll(scope), contentPadding = padding) {
-        itemsIndexed(state.lines) { _, chunk ->
+        items(state.lines) { chunk ->
             Text(
                 text = chunk,
                 style = styles.footnote1.copy(fontFamily = MonoFont),
