@@ -4,6 +4,7 @@ import SwiftUI
 struct ChatView: View {
     @Environment(AppModel.self) private var model
     @State private var mcpShown = false
+    @State private var artifactsShown = false
 
     var body: some View {
         if let chat = model.state.chat {
@@ -12,17 +13,24 @@ struct ChatView: View {
                 .navigationSubtitle(subtitle(chat))
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）
-                    if !chat.isAgy {
+                    let artifacts = chat.artifacts ?? []
+                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）；会话产物有了才列出来
+                    if !chat.isAgy || !artifacts.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
                             Menu("更多", systemImage: "ellipsis.circle") {
-                                Button("MCP 服务器", systemImage: "server.rack") { mcpShown = true }
-                                    .disabled(!chat.connected || chat.blocked)
+                                if !chat.isAgy {
+                                    Button("MCP 服务器", systemImage: "server.rack") { mcpShown = true }
+                                        .disabled(!chat.connected || chat.blocked)
+                                }
+                                if !artifacts.isEmpty {
+                                    Button("产物 (\(artifacts.count))", systemImage: "folder") { artifactsShown = true }
+                                }
                             }
                         }
                     }
                 }
                 .sheet(isPresented: $mcpShown) { McpPanelSheet() }
+                .sheet(isPresented: $artifactsShown) { ArtifactsSheet(artifacts: chat.artifacts ?? []) }
         }
     }
 
