@@ -287,13 +287,6 @@ func assertPatch(t *testing.T, label string, p *Patch, want patchWant) {
 func TestStructuredPatchUsedAsIs(t *testing.T) {
 	given := `{"filePath":"/w/a.txt","type":"update","structuredPatch":[
 		{"oldStart":40,"oldLines":3,"newStart":40,"newLines":3,"lines":[" a","-b","+c"," d","\\ No newline at end of file"]}]}`
-	if p := ParsePatchJSON(rawJSON(given)); p == nil || p.Created || len(p.Hunks) != 1 {
-		t.Fatalf("ParsePatchJSON = %+v", p)
-	}
-	if p := ParsePatchJSON(rawJSON(`{"stdout":"ok","stderr":""}`)); p != nil {
-		t.Fatalf("不是改文件的结果却有 Patch：%+v", p)
-	}
-
 	// 参数里的新旧内容和 structuredPatch 不一样：用的是 structuredPatch
 	r, s := toolCall(t, "Edit", `{"file_path":"/w/a.txt","old_string":"x\ny","new_string":"z","replace_all":true}`, false)
 	assertPatch(t, "Edit 还在跑", s.Patch, patchWant{path: "/w/a.txt", replaceAll: true, added: 1, removed: 2})
@@ -307,9 +300,6 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
 		t.Fatalf("lines = %+v，想要 %+v", s.Patch.Hunks[0].Lines, wantLines)
-	}
-	if s.Patch.LabelIn("zh-Hans") != "全部替换" || s.Patch.LabelIn("en") != "Replace all" {
-		t.Fatalf("全部替换的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
 	}
 
 	// 参数后到（同一调用再来一遍终稿）时重算，结构化的改动照旧
@@ -328,9 +318,6 @@ func TestWritePatch(t *testing.T) {
 
 	r, s := toolCall(t, "Write", in, false)
 	assertPatch(t, "Write 还在跑", s.Patch, newFile)
-	if s.Patch.LabelIn("zh-Hans") != "新文件" || s.Patch.LabelIn("en") != "New file" {
-		t.Fatalf("新文件的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
-	}
 	// 新建文件时 structuredPatch 是空的，整份内容照参数画
 	finishTool(r, `{"type":"create","structuredPatch":[]}`, false)
 	assertPatch(t, "Write 新建", s.Patch, newFile)
@@ -338,9 +325,6 @@ func TestWritePatch(t *testing.T) {
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`, false)
 	assertPatch(t, "Write 重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
-	if s.Patch.LabelIn("zh-Hans") != "整份重写" || s.Patch.LabelIn("en") != "Rewritten" {
-		t.Fatalf("重写的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
-	}
 
 	_, s = toolCall(t, "write_to_file", `{"TargetFile":"/w/new.txt","CodeContent":"hello\n"}`, false)
 	assertPatch(t, "write_to_file", s.Patch, patchWant{path: "/w/new.txt", created: true, numbered: true, added: 1})

@@ -5632,48 +5632,6 @@ func (msgs Messages) ChatTodoWriteCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatTodoWriteCount", map[string]any{"count": count})
 }
 
-// DiffNewFile says "新文件"
-// in the language the app shows.
-//
-// 文件改动卡片的标签：新建的文件。
-func DiffNewFile() string { return In(i18n.Locale()).DiffNewFile() }
-
-// DiffNewFile says "新文件"
-// in the language of msgs.
-//
-// 文件改动卡片的标签：新建的文件。
-func (msgs Messages) DiffNewFile() string {
-	return Catalog.Format(msgs.locale, "diffNewFile", nil)
-}
-
-// DiffRewritten says "整份重写"
-// in the language the app shows.
-//
-// 文件改动卡片的标签：整份覆盖已有文件。
-func DiffRewritten() string { return In(i18n.Locale()).DiffRewritten() }
-
-// DiffRewritten says "整份重写"
-// in the language of msgs.
-//
-// 文件改动卡片的标签：整份覆盖已有文件。
-func (msgs Messages) DiffRewritten() string {
-	return Catalog.Format(msgs.locale, "diffRewritten", nil)
-}
-
-// DiffReplaceAll says "全部替换"
-// in the language the app shows.
-//
-// 文件改动卡片的标签：Edit 启用了 replace_all。
-func DiffReplaceAll() string { return In(i18n.Locale()).DiffReplaceAll() }
-
-// DiffReplaceAll says "全部替换"
-// in the language of msgs.
-//
-// 文件改动卡片的标签：Edit 启用了 replace_all。
-func (msgs Messages) DiffReplaceAll() string {
-	return Catalog.Format(msgs.locale, "diffReplaceAll", nil)
-}
-
 // TasksKindCommand says "后台命令"
 // in the language the app shows.
 //
