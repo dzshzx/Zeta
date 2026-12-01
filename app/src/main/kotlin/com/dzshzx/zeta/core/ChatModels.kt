@@ -200,6 +200,8 @@ data class ToolStep(
     /** [result] 是核心写的话（已中断、命令没输出）时的种类码和参数（docs/i18n.md 的核心种类码清单），按界面语言出字用。 */
     val resultCode: String = "",
     val resultArgs: JsonObject? = null,
+    /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
+    val subagent: Boolean = false,
 ) : WorkStep {
     /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
     fun resultSaid(): String? =

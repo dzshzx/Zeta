@@ -13,10 +13,6 @@ enum Harness {
 
 /// 工具调用的显示名、SF Symbols 图标和参数摘要（覆盖 Claude Code 与 Antigravity CLI 内置工具及 MCP 工具）。
 enum ToolLabels {
-    static func isSubagent(_ name: String) -> Bool {
-        name == "Agent" || name == "Task" || name == "invoke_subagent"
-    }
-
     static func title(_ name: String) -> String {
         if let label = agyTitles[name] { return label }
         if name.hasPrefix("mcp__") {

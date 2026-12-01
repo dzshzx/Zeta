@@ -2,6 +2,7 @@ package conv
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -312,10 +313,8 @@ func (c *Conversation) readSubagent(l *subagentLog) {
 		c.scheduleSubagent(l)
 		return
 	}
-	agent := c.subagents.agentID(l)
-	if agent == "" {
-		agent = "-"
-	}
+	// 输出流里没见过（载入历史后再看）时用那一步结果里带的
+	agent := cmp.Or(c.subagents.agentID(l), c.r.SubagentID(l.toolUseID), "-")
 	args := append([]string{strconv.FormatInt(l.t.offset, 10), strconv.FormatInt(l.t.line, 10), l.toolUseID, agent},
 		sessions...)
 	l.reading = true

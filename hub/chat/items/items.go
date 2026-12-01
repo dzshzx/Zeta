@@ -104,6 +104,8 @@ type Step struct {
 	Patch  *Patch         `json:"patch"`
 	// Clipped：参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。
 	Clipped bool `json:"clipped"`
+	// Subagent：这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的，界面不看工具名。
+	Subagent bool `json:"subagent"`
 	// ResultCode、ResultArgs：结果是核心自己写的（已中断、! 命令没有输出或退出码不为 0）时它的种类码和参数，
 	// 按界面语言出字（ResultSaid）；Result 是源语言
 	ResultCode string         `json:"result_code"`

@@ -74,6 +74,25 @@ class ChatItemJsonTest {
         assertEquals(listOf(CoreImage("c3", "t:0")), tool.images)
     }
 
+    /** 核心标了「起了子代理」的那一步（比如在子代理里跑的技能）读得出、写得回；没标的不是，不看工具名。 */
+    @Test
+    fun toolStepKeepsSubagentMark() {
+        val o =
+            Json.parseToJsonElement(
+                    """{"kind":"work","id":"w","steps":[""" +
+                        """{"kind":"tool","id":"t1","name":"Skill","status":"running","subagent":true},""" +
+                        """{"kind":"tool","id":"t2","name":"Skill","status":"success"},""" +
+                        """{"kind":"tool","id":"t3","name":"Agent","status":"success","subagent":false}]}""",
+                )
+                .jsonObject
+        val item = chatItemOf(o)
+        assertEquals(
+            listOf(true, false, false),
+            (item as WorkItem).steps.map { (it as ToolStep).subagent },
+        )
+        assertEquals(item, chatItemOf(chatItemJson(item)))
+    }
+
     /** 图片文件的缩小图带着 original（它是哪个附件的）：三种用户消息里的图都读得出、写得回。 */
     @Test
     fun imagesKeepTheirOriginal() {

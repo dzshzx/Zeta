@@ -134,7 +134,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 		if _, known := r.tools[id]; known {
 			return
 		}
-		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning}
+		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name)}
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s}
 		r.tools[id] = stepRef{lb.item, s}
 	default:
@@ -309,11 +309,13 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 	ref, known := r.tools[stepID]
 	switch {
 	case !known:
-		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning}
+		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning,
+			Subagent: launchesSubagent(b.Name)}
 		r.tools[stepID] = stepRef{r.appendStep(s), s}
 	case ref.step.Input == nil:
 		if b.Name != "" {
 			ref.step.Name = b.Name
+			ref.step.Subagent = ref.step.Subagent || launchesSubagent(b.Name)
 		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
 		touch(ref.item)
@@ -336,8 +338,12 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 	}
 	// 结构化的改动是整条消息的，只有一个工具结果时才知道它属于谁
 	var patch *Patch
+	var agent string
 	if countResults(blocks) == 1 {
 		patch = parsePatch(opts.Result)
+		if opts.Result != nil {
+			agent = opts.Result.AgentID
+		}
 	}
 	for _, b := range blocks {
 		if b.Type != "tool_result" || b.ToolUseID == "" {
@@ -354,6 +360,9 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 			}
 		}
 		s := ref.step
+		if agent != "" {
+			s.Subagent, s.agent = true, agent
+		}
 		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
@@ -385,6 +394,33 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 		r.AddUser(text, images, files, opts.UUID).Peer = opts.Peer
 	}
 	return false
+}
+
+// launchesSubagent：名为 name 的工具是发起子代理的（Task 是 Agent 的旧名，invoke_subagent 是 Antigravity 的子代理工具）。
+func launchesSubagent(name string) bool {
+	return name == "Agent" || name == "Task" || name == "invoke_subagent"
+}
+
+// MarkSubagent 记下工具调用 toolUseID 起了子代理 agent（输出流里的 task_started 报的），返回那一步有没有变。
+func (r *Reducer) MarkSubagent(toolUseID, agent string) bool {
+	ref, ok := r.tools[toolUseID]
+	if !ok || (ref.step.Subagent && ref.step.agent == agent) {
+		return false
+	}
+	changed := !ref.step.Subagent
+	ref.step.Subagent, ref.step.agent = true, agent
+	if changed {
+		touch(ref.item)
+	}
+	return changed
+}
+
+// SubagentID 是工具调用 toolUseID 起的子代理的 id，不知道时为空。
+func (r *Reducer) SubagentID(toolUseID string) string {
+	if ref, ok := r.tools[toolUseID]; ok {
+		return ref.step.agent
+	}
+	return ""
 }
 
 func countResults(blocks []Block) int {

@@ -648,16 +648,13 @@ fun workIcon(running: WorkStep?): ImageVector =
         else -> ZetaIcons.Lightbulb
     }
 
-/** 发起子代理的工具。Task 是 Agent 的旧名，invoke_subagent 是 Antigravity 的子代理工具。 */
-private val SubagentTools = setOf("Agent", "Task", "invoke_subagent")
-
 @Composable
 fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     // 改文件的一步直接画成红绿对比
     val change = (step as? ToolStep)?.let { rememberFileChange(it) }
     if (change != null) return FileEditStepRow(step, change)
     // 发起子代理的一步：点了看它在做什么，不在这里展开
-    val subagent = if (step is ToolStep && step.name in SubagentTools) onOpenSubagent else null
+    val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
     val summary = stepSummary(step)
     val detail = summary.detail

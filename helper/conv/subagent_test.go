@@ -552,3 +552,62 @@ func TestSubagentShowsTheModelAndEffortItActuallyUsed(t *testing.T) {
 		t.Fatalf("有了回答：%+v", m)
 	}
 }
+
+// 在子代理里跑的技能（Claude Code 报 Skill 的结果是 forked）：输出流里的 task_started 带着那次 Skill 调用的 id，
+// 那一步从这时起标成起了子代理、能点进子代理查看页，读记录时把子代理 id 交给 zeta-helper（它的 meta 里没有调用 id）。
+// 事件的字段照 Claude Code 2.x 实际发的。
+func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
+	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
+		head := foundHead(50, 2, false, 0)
+		head["agent_id"], head["meta"] = "", map[string]any{}
+		return subagentRead(head, promptEvent, toolUseEvent), nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	marked := func() bool {
+		v, _ := c.Call(func() (any, error) {
+			for _, it := range c.r.Items {
+				for _, s := range it.Steps {
+					if s.ID == "toolu_skill" {
+						return s.Subagent, nil
+					}
+				}
+			}
+			return false, nil
+		})
+		return v == true
+	}
+	h.feed(c, l, `{"type":"assistant","message":{"id":"m9","content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"code-review"}}]}}`)
+	if marked() {
+		t.Fatal("技能还没报在子代理里跑，那一步不该标成起了子代理")
+	}
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"aa652907e421fbd19","tool_use_id":"toolu_skill","description":"/code-review","subagent_type":"general-purpose","is_backgrounded":false,"spawn_depth":1,"task_type":"local_agent","skip_transcript":true,"ambient":true}`)
+	if !marked() {
+		t.Fatal("task_started 报了以后，那一步该标成起了子代理")
+	}
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_skill", "watch": true})
+	waitFor(t, "读到记录", func() bool { return fake.count() > 0 })
+	if got := fake.call(0)[3]; got != "aa652907e421fbd19" {
+		t.Fatalf("交给 zeta-helper 的子代理 id：%v", got)
+	}
+}
+
+// 载入历史后没有 task_started：技能那一步照结果里带的子代理 id 标上，读记录时也用它。
+func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
+	out := []byte(`{"type":"zeta_history","skipped":0}
+{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"审一下"}]}}
+{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"code-review"}}]}}
+{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"toolu_skill","content":"done"}]},"tool_use_result":{"agentId":"aa652907e421fbd19"}}
+`)
+	r := readHistory(out, "/s.jsonl", "h", false).reducer
+	var step *transcript.Step
+	for _, it := range r.Items {
+		for _, s := range it.Steps {
+			if s.ID == "toolu_skill" {
+				step = s
+			}
+		}
+	}
+	if step == nil || !step.Subagent || r.SubagentID("toolu_skill") != "aa652907e421fbd19" {
+		t.Fatalf("历史里技能那一步：%+v，子代理 id %q", step, r.SubagentID("toolu_skill"))
+	}
+}

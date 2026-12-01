@@ -277,3 +277,38 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 		t.Errorf("hook %v", out[2])
 	}
 }
+
+// 在子代理里跑的技能：记录里那条结果的 toolUseResult 带着子代理 id（Claude Code 2.x 实际写的字段：status 是 forked），
+// 历史事件把它带上，聊天里那一步才点得进子代理查看页。就在主对话里跑的技能没有 agentId，不带。
+func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
+	e := testEnv(t)
+	file := e.root + "/-p/33333333-3333-3333-3333-333333333333.jsonl"
+	skill := func(message, id string) string {
+		return fmt.Sprintf(`{"type":"assistant","message":{"id":%q,"model":"claude-x","content":[{"type":"tool_use","id":%q,"name":"Skill","input":{"skill":"code-review"}}]},"uuid":%q}`, message, id, message)
+	}
+	result := func(uuid, id, toolUseResult string) string {
+		return fmt.Sprintf(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":%q,"content":"done"}]},"toolUseResult":%s,"uuid":%q}`, id, toolUseResult, uuid)
+	}
+	writeLines(t, file,
+		userLine("u1", "审一下"),
+		skill("m1", "toolu_fork"),
+		result("r1", "toolu_fork", `{"success":true,"commandName":"code-review","status":"forked","agentId":"aa652907e421fbd19","result":"[]"}`),
+		skill("m2", "toolu_inline"),
+		result("r2", "toolu_inline", `{"success":true,"commandName":"simplify"}`),
+	)
+	agents := map[string]any{}
+	for _, ev := range mustHistory(t, e, file)[1:] {
+		if ev["type"] != "user" {
+			continue
+		}
+		for _, b := range asList(ev["message"].(obj)["content"]) {
+			if block, ok := b.(obj); ok && block["type"] == "tool_result" {
+				agents[asString(block["tool_use_id"])] = ev["tool_use_result"]
+			}
+		}
+	}
+	forked, _ := agents["toolu_fork"].(obj)
+	if forked["agentId"] != "aa652907e421fbd19" || agents["toolu_inline"] != nil {
+		t.Fatalf("各条结果带的 tool_use_result：%v", agents)
+	}
+}

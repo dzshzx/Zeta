@@ -109,7 +109,7 @@ func demoItems(t *testing.T) []items.Item {
 	{"kind":"user","id":"u2","text":"把日志级别也加上","files":[],"images":[]},
 	{"kind":"work","id":"w2","steps":[
 		{"kind":"tool","id":"t6","name":"Edit","input":{"file_path":"/work/project/env.go","old_string":"\treturn c\n}","new_string":"\tif v := os.Getenv(\"APP_LOG\"); v != \"\" {\n\t\tc.LogLevel = v\n\t}\n\treturn c\n}"},"status":"success","result":"已修改"},
-		{"kind":"tool","id":"t7","name":"Agent","input":{"description":"检查其他读取配置的地方","prompt":"找出所有直接读 config 文件的地方"},"status":"running"}
+		{"kind":"tool","id":"t7","name":"Agent","subagent":true,"input":{"description":"检查其他读取配置的地方","prompt":"找出所有直接读 config 文件的地方"},"status":"running"}
 	]},
 	{"kind":"notice","id":"n1","text":"已停止","error":false},
 	{"kind":"notice","id":"n2","text":"API Error: 529 服务过载，请稍后再试","error":true}
