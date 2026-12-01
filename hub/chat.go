@@ -73,9 +73,18 @@ type chatConn struct {
 	searchHit  func(session, snippet string, item *hostlink.Session)
 }
 
-// Call 把请求交给连接：Client 建在连接之前，经它转一手。
+// slowCall：一个请求等应答超过这么久就记进运行日志。
+const slowCall = 2 * time.Second
+
+// Call 把请求交给连接：Client 建在连接之前，经它转一手。没成的、等了很久的记一行（方法名、等了多久、出的错），
+// 对话卡在「正在载入」时从运行日志里看得出在等哪个请求。
 func (c *chatConn) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
-	return c.link.Call(ctx, method, params)
+	start := time.Now()
+	result, err := c.link.Call(ctx, method, params)
+	if took := time.Since(start); err != nil || took >= slowCall {
+		log.Printf("chat: conn[%s] call %s took=%v err=%v", c.id, method, took.Round(time.Millisecond), err)
+	}
+	return result, err
 }
 
 // Chat 是聊天窗格里的对话；没有时是 nil。
@@ -206,6 +215,7 @@ func (h *Hub) closeChatWithReason(reason string) {
 	}
 	ch := h.chat
 	h.chat = nil
+	log.Printf("chat: close conv=%s backend=%s session=%s opening=%v reason=%s", ch.convID, ch.Backend, ch.Session.ID, ch.Opening, reason)
 	h.detachChatOpening(ch)
 	h.detachChatForking(ch, reason)
 	h.endConv(ch.Backend, ch.Conv, reason)
