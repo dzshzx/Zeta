@@ -60,15 +60,6 @@ var toolIcons = map[transcript.ToolIcon]*ui.SVG{
 	transcript.IconWrench:    iconWrench,
 }
 
-func firstNonBlank(values ...string) string {
-	for _, v := range values {
-		if strings.TrimSpace(v) != "" {
-			return v
-		}
-	}
-	return ""
-}
-
 // stepDetail 是一步工具调用展开后的文字：参数说明，空一行接结果（太长的截掉）。
 func stepDetail(detail, result string) string {
 	var b strings.Builder

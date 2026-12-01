@@ -28,131 +28,58 @@ func lineKinds(hunks []items.Hunk) string {
 	return b.String()
 }
 
-func TestChangeOfEditStrings(t *testing.T) {
-	s := step(t, `{"kind":"tool","id":"e","name":"Edit","status":"success","input":{"file_path":"/w/a.go",
-		"old_string":"a\nb\nc","new_string":"a\nB\nc","replace_all":true}}`)
+// 改文件的那一步照核心下发的 patch 画：改法、行号算不算数、截断、全部替换都看 patch 上的标记，不看工具名。
+func TestChangeOfPatch(t *testing.T) {
+	s := step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
+		"patch":{"path":"/w/a.go","numbered":true,"hunks":[{"lines":[{"kind":"context","text":"a","old":10,"new":10},{"kind":"removed","text":"x","old":11},{"kind":"added","text":"y","new":11}]}]}}`)
 	f := changeOf(s)
-	if f == nil || f.numbered || f.kind != editChange || !f.replaceAll || f.label() != "全部替换" {
-		t.Fatalf("Edit：%+v", f)
-	}
-	if got := lineKinds(f.hunks); got != " -+ " {
-		t.Errorf("对比 %q", got)
+	if f == nil || f.path != "/w/a.go" || !f.numbered || f.kind != editChange || f.label() != "" || lineKinds(f.hunks) != " -+" {
+		t.Fatalf("带真实行号的改动：%+v", f)
 	}
 	added, removed, total := f.counts()
-	if added != 1 || removed != 1 || total != 4 {
+	if added != 1 || removed != 1 || total != 3 {
 		t.Errorf("增删 %d %d 共 %d", added, removed, total)
 	}
-	// 行号相对这两段文字
-	l := f.hunks[0].Lines
-	if l[1].Old != 2 || l[2].New != 2 || l[3].Old != 3 || l[3].New != 3 {
-		t.Errorf("行号：%+v", l)
-	}
-}
-
-func TestChangeOfPatch(t *testing.T) {
-	s := step(t, `{"kind":"tool","id":"e","name":"Edit","status":"success","input":{"file_path":"/w/a.go","old_string":"x","new_string":"y"},
-		"patch":{"created":false,"hunks":[{"lines":[{"kind":"context","text":"a","old":10,"new":10},{"kind":"removed","text":"x","old":11},{"kind":"added","text":"y","new":11}]}]}}`)
-	f := changeOf(s)
-	if f == nil || !f.numbered || f.kind != editChange || f.label() != "" {
-		t.Fatalf("带 patch 的 Edit：%+v", f)
-	}
-	p := toPatch(f.hunks)
-	h := p.Hunks[0]
+	h := toPatch(f.hunks).Hunks[0]
 	if h.OldStart != 10 || h.OldLines != 2 || h.NewStart != 10 || h.NewLines != 2 || !slices.Equal(h.Lines, []string{" a", "-x", "+y"}) {
 		t.Errorf("补丁：%+v", h)
 	}
 	if startsAtTop(f.hunks[0]) {
 		t.Error("从第 10 行起的一段当成了从头起")
 	}
-	// Write 覆盖已有文件
-	w := step(t, `{"kind":"tool","id":"w","name":"Write","status":"success","input":{"file_path":"/w/a.go","content":"y\n"},
-		"patch":{"created":false,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`)
-	if f := changeOf(w); f == nil || f.kind != overwriteChange || f.label() != "整份重写" {
-		t.Errorf("覆盖：%+v", f)
+
+	edit := changeOf(step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
+		"patch":{"path":"/w/b.go","truncated":true,"replace_all":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`))
+	if edit == nil || edit.numbered || !edit.truncated || !edit.replaceAll || edit.label() != "全部替换" {
+		t.Errorf("按新旧字符串对比的改动：%+v", edit)
+	}
+	over := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"success",
+		"patch":{"path":"/w/a.go","overwrite":true,"numbered":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`))
+	if over == nil || over.kind != overwriteChange || over.label() != "整份重写" {
+		t.Errorf("整份重写：%+v", over)
 	}
 }
 
-func TestChangeOfWrite(t *testing.T) {
-	s := step(t, `{"kind":"tool","id":"w","name":"Write","status":"running","input":{"file_path":"/w/new.txt","content":"一\n二\n"}}`)
-	f := changeOf(s)
-	if f == nil || f.kind != createChange || !f.numbered || lineKinds(f.hunks) != "++" || f.hunks[0].Lines[1].New != 2 {
+func TestChangeOfNewFile(t *testing.T) {
+	f := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"running",
+		"patch":{"path":"/w/new.txt","created":true,"numbered":true,"hunks":[{"lines":[{"kind":"added","text":"一","new":1},{"kind":"added","text":"二","new":2}]}]}}`))
+	if f == nil || f.kind != createChange || !f.numbered || f.label() != "新文件" || lineKinds(f.hunks) != "++" {
 		t.Fatalf("新建：%+v", f)
 	}
 	if !startsAtTop(f.hunks[0]) || sideText(f.hunks[0], items.Removed) != "一\n二\n" || sideText(f.hunks[0], items.Added) != "" {
 		t.Error("新建文件的两边文字不对")
 	}
-	empty := step(t, `{"kind":"tool","id":"w","name":"Write","status":"success","input":{"file_path":"/w/e.txt","content":""},"patch":{"created":true,"hunks":[]}}`)
-	if f := changeOf(empty); f == nil || len(f.hunks) != 0 {
-		t.Errorf("空文件：%+v", f)
+	empty := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"success","patch":{"path":"/w/e.txt","created":true,"hunks":[]}}`))
+	if empty == nil || len(empty.hunks) != 0 {
+		t.Errorf("空文件：%+v", empty)
 	}
 }
 
-func TestChangeOfAgyEditAndWrite(t *testing.T) {
-	ed := step(t, `{"kind":"tool","id":"e1","name":"edit_file","status":"success","input":{"Path":"/w/main.go","Target":"old\nline","Replacement":"new\nline"}}`)
-	if f := changeOf(ed); f == nil || f.path != "/w/main.go" || f.kind != editChange || lineKinds(f.hunks) != "-+ " {
-		t.Fatalf("edit_file：%+v", f)
-	}
-	wr := step(t, `{"kind":"tool","id":"w1","name":"write_file","status":"running","input":{"Path":"/w/add.go","Content":"a\nb\n"}}`)
-	if f := changeOf(wr); f == nil || f.path != "/w/add.go" || f.kind != createChange || lineKinds(f.hunks) != "++" {
-		t.Fatalf("write_file：%+v", f)
-	}
-}
-
-func TestChangeOfMultiEditAndTruncated(t *testing.T) {
-	js := `{"kind":"tool","id":"m","name":"MultiEdit","status":"success","clipped":true,"input":{"file_path":"/w/a.go","edits":[
-		{"old_string":"a","new_string":"b"},{"old_string":"c","new_string":"d\n…"}]}}`
-	f := changeOf(step(t, js))
-	if f == nil || len(f.hunks) != 2 || !f.truncated || lineKinds(f.hunks) != "-+|-+" {
-		t.Fatalf("MultiEdit：%+v %q", f, lineKinds(f.hunks))
-	}
-	if f.hunks[1].Lines[1].Text != "d" {
-		t.Errorf("截断记号没去掉：%q", f.hunks[1].Lines[1].Text)
-	}
-	// 核心没标 clipped 的照原样画：正文自己以 … 结尾不算截断
-	whole := changeOf(step(t, strings.Replace(js, `"clipped":true,`, "", 1)))
-	if whole == nil || whole.truncated || len(whole.hunks[1].Lines) != 3 {
-		t.Fatalf("没截断的：%+v", whole)
-	}
-}
-
+// 核心没给 patch 的（不改文件的、没改成的）不画成对比，参数里写得像改文件也一样。
 func TestChangeOfNotDrawn(t *testing.T) {
-	for name, js := range map[string]string{
-		"失败的":   `{"kind":"tool","id":"e","name":"Edit","status":"failed","input":{"file_path":"/a","old_string":"x","new_string":"y"},"result":"找不到"}`,
-		"参数还没到": `{"kind":"tool","id":"e","name":"Edit","status":"running"}`,
-		"只到一半":  `{"kind":"tool","id":"e","name":"Edit","status":"running","input":{"file_path":"/a","old_string":"x"}}`,
-		"不改文件的": `{"kind":"tool","id":"r","name":"Read","status":"success","input":{"file_path":"/a"}}`,
-		"没有改动的": `{"kind":"tool","id":"m","name":"MultiEdit","status":"success","input":{"file_path":"/a","edits":[]}}`,
-	} {
-		if f := changeOf(step(t, js)); f != nil {
-			t.Errorf("%s 也画成了对比：%+v", name, f)
-		}
-	}
-}
-
-func TestGroupLines(t *testing.T) {
-	// 两处改动相隔 7 行（超过 2×3）：分成两段；相隔 6 行：并成一段
-	build := func(gap int) []items.Line {
-		var lines []items.Line
-		add := func(kind items.LineKind, n int) {
-			for range n {
-				lines = append(lines, items.Line{Kind: kind})
-			}
-		}
-		add(items.Context, 5)
-		add(items.Removed, 1)
-		add(items.Context, gap)
-		add(items.Added, 1)
-		add(items.Context, 5)
-		return lines
-	}
-	if got := lineKinds(groupLines(build(7), 3)); got != "   -   |   +   " {
-		t.Errorf("相隔 7 行：%q", got)
-	}
-	if got := lineKinds(groupLines(build(6), 3)); got != "   -      +   " {
-		t.Errorf("相隔 6 行：%q", got)
-	}
-	if groupLines([]items.Line{{Kind: items.Context}}, 3) != nil {
-		t.Error("没有改动也分出了段")
+	s := step(t, `{"kind":"tool","id":"e","name":"Edit","status":"failed","input":{"file_path":"/a","old_string":"x","new_string":"y"},"result":"找不到"}`)
+	if f := changeOf(s); f != nil {
+		t.Errorf("没有 patch 也画成了对比：%+v", f)
 	}
 }
 

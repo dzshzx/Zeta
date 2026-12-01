@@ -29,7 +29,7 @@ type changeView struct {
 
 // changeView 返回一步改文件的对比，不是改文件的步骤返回 nil。算过一次就留着，条目换掉时丢掉（见 Chat.forget）。
 func (ch *Chat) changeView(s items.Step) *changeView {
-	if !isFileEdit(s.Name) {
+	if s.Patch == nil {
 		return nil
 	}
 	if v, ok := ch.changes[s.ID]; ok {

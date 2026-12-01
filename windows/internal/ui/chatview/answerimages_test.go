@@ -168,16 +168,20 @@ func TestRemoteAnswerImageAutoLoads(t *testing.T) {
 	}
 }
 
-// 回答里写的图片文件读不到（被删了）时，画 Claude 用 Read 读这个文件时结果里的那张图；没读过的照样显示取不到。
-// ~ 开头的按主机的家目录对上 Read 记的绝对路径。
+// 回答里写的图片文件读不到（被删了）时，画工具读这个文件时结果里的那张图（核心标的读图路径）；没读过的照样显示取不到。
+// ~ 开头的按主机的家目录对上工具记的绝对路径。
 // 看大图里保存用的也是那张。
 func TestAnswerImageFallsBackToReadResult(t *testing.T) {
 	shot := testPNG(t, 160, 100)
 	ch := New()
 	ch.Home = "/home/u"
 	ch.LoadMarkdownImage = func(url string) ([]byte, error) { return nil, errors.New("没有这个文件") }
+	// 读图片的一步：核心给读到的图标上读的文件
 	read := func(id, path string, images ...items.Image) items.Step {
-		return items.Step{Kind: items.Tool, ID: id, Name: "Read", Input: map[string]any{"file_path": path}, Status: items.ToolSuccess, Images: images}
+		for i := range images {
+			images[i].Path = path
+		}
+		return items.Step{Kind: items.Tool, ID: id, Name: "tool", Status: items.ToolSuccess, Images: images}
 	}
 	ch.SetItems([]items.Item{
 		{Kind: items.Work, ID: "w", Steps: []items.Step{
