@@ -12,6 +12,8 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.agyVersion
 import com.dzshzx.zeta.core.claudeVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
+import com.dzshzx.zeta.core.installAgy
+import com.dzshzx.zeta.core.installClaude
 import com.dzshzx.zeta.core.updateAgy
 import com.dzshzx.zeta.core.updateClaude
 import com.dzshzx.zeta.i18n.Strings
@@ -24,8 +26,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Update
 
 /**
- * 远程主机页「Claude Code」：右边是那台主机上的版本，点按在那台上跑 claude update（docs/core.md「主机」的 system.claude、
- * system.claude_update）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
+ * 远程主机页「Claude Code」：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑 claude update （docs/core.md「主机」的
+ * system.claude*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
  */
 @Composable
 internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: Boolean) {
@@ -35,11 +37,12 @@ internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: B
         harness = Harnesses.CLAUDE,
         ready = ready,
         loadVersion = { hub.claudeVersion(backend) },
+        runInstall = { hub.installClaude(backend) },
         runUpdate = { hub.updateClaude(backend) },
     )
 }
 
-/** 主机页「Antigravity CLI」：右边是那台主机上的版本，点按一键更新（system.agy、system.agy_update）。 */
+/** 主机页「Antigravity CLI」：右边是那台主机上的版本，未安装时一键安装，已安装时一键更新（system.agy*）。 */
 @Composable
 internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean) {
     CliUpdateRow(
@@ -48,6 +51,7 @@ internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean)
         harness = Harnesses.AGY,
         ready = ready,
         loadVersion = { hub.agyVersion(backend) },
+        runInstall = { hub.installAgy(backend) },
         runUpdate = { hub.updateAgy(backend) },
     )
 }
@@ -59,11 +63,12 @@ private fun CliUpdateRow(
     harness: String,
     ready: Boolean,
     loadVersion: () -> String?,
+    runInstall: () -> ClaudeUpdate,
     runUpdate: () -> ClaudeUpdate,
 ) {
     var version by remember(key) { mutableStateOf<String?>(null) }
     var loaded by remember(key) { mutableStateOf(false) }
-    var updating by remember(key) { mutableStateOf(false) }
+    var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
     var note by remember(key) { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     LaunchedEffect(key, ready) {
@@ -76,12 +81,11 @@ private fun CliUpdateRow(
             }
         }
     }
-    val usable = ready && loaded && !updating
+    val notInstalled = loaded && version == null
+    val usable = ready && loaded && busyAction == null
     BasicComponent(
         title = title,
-        summary =
-            if (updating) Strings.settingsClaudeUpdateUpdating()
-            else note ?: Strings.settingsClaudeUpdateHint(),
+        summary = cliRowSummary(busyAction, note, notInstalled),
         startAction = { SettingsIcon(MiuixIcons.Update, enabled = usable) },
         endActions = {
             PreferenceValue(
@@ -91,18 +95,56 @@ private fun CliUpdateRow(
         },
         enabled = usable,
         onClick = {
-            updating = true
-            scope.runConfig(runUpdate) { result ->
-                updating = false
+            val action = if (notInstalled) CliAction.INSTALL else CliAction.UPDATE
+            busyAction = action
+            val task = if (action == CliAction.INSTALL) runInstall else runUpdate
+            scope.runConfig(task) { result ->
+                busyAction = null
                 result
                     .onSuccess {
                         version = it.version
-                        note = updateNote(it, harness)
+                        note = cliActionNote(action, it, harness)
                     }
-                    .onFailure { note = Strings.settingsClaudeUpdateFailed(it.problem()) }
+                    .onFailure { note = cliActionError(action, it) }
             }
         },
     )
+}
+
+private enum class CliAction {
+    INSTALL,
+    UPDATE,
+}
+
+private fun cliActionNote(action: CliAction, update: ClaudeUpdate, harness: String): String =
+    if (action == CliAction.INSTALL) installNote(update, harness) else updateNote(update, harness)
+
+private fun cliActionError(action: CliAction, error: Throwable): String =
+    if (action == CliAction.INSTALL) Strings.settingsClaudeInstallFailed(error.problem())
+    else Strings.settingsClaudeUpdateFailed(error.problem())
+
+private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boolean): String =
+    when {
+        action == CliAction.INSTALL -> Strings.settingsClaudeInstallInstalling()
+        action == CliAction.UPDATE -> Strings.settingsClaudeUpdateUpdating()
+        note != null -> note
+        notInstalled -> Strings.settingsClaudeInstallHint()
+        else -> Strings.settingsClaudeUpdateHint()
+    }
+
+/** 安装完的一句话：成了说新版本，没成说输出里的最后一行。 */
+internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
+    val after = u.version
+    val fallbackError =
+        if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsAgyInstallError()
+        else Strings.settingsClaudeInstallError()
+    return if (!u.ok || after == null) {
+        Strings.settingsClaudeInstallFailed(
+            u.output.lines().lastOrNull { it.isNotBlank() } ?: fallbackError,
+        )
+    } else {
+        Strings.settingsClaudeInstalled(after)
+    }
 }
 
 /** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */

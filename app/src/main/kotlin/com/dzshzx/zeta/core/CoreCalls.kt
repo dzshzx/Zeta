@@ -18,7 +18,7 @@ class ServeError(message: String, val code: String? = null) : IOException(messag
 /** 常规核心 RPC 请求默认超时（毫秒）。 */
 const val DEFAULT_CORE_TIMEOUT_MS = 30_000L
 
-/** 更新类慢请求（`system.claude_update` / `system.agy_update`）超时（毫秒）。 */
+/** 安装/更新类慢请求（`system.claude_*` / `system.agy_*`）超时（毫秒）。 */
 private const val UPDATE_TIMEOUT_MS = 360_000L
 
 /**
@@ -64,6 +64,12 @@ fun ConversationHub.updateClaude(backend: String): ClaudeUpdate =
         callCore(backend, "system.claude_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
     )
 
+/** 在主机 [backend] 上通过官方安装脚本安装 Claude Code。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.installClaude(backend: String): ClaudeUpdate =
+    parseCliUpdate(
+        callCore(backend, "system.claude_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+    )
+
 /** 主机 [backend] 上 Antigravity CLI 的版本，没装时为 null。阻塞，别在主线程上调用。 */
 fun ConversationHub.agyVersion(backend: String): String? =
     (callCore(backend, "system.agy", JsonObject(emptyMap())) as? JsonObject)
@@ -74,6 +80,12 @@ fun ConversationHub.agyVersion(backend: String): String? =
 fun ConversationHub.updateAgy(backend: String): ClaudeUpdate =
     parseCliUpdate(
         callCore(backend, "system.agy_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+    )
+
+/** 在主机 [backend] 上通过官方安装脚本安装 Antigravity CLI。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.installAgy(backend: String): ClaudeUpdate =
+    parseCliUpdate(
+        callCore(backend, "system.agy_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
     )
 
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */

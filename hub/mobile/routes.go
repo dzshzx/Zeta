@@ -300,7 +300,9 @@ var slowMethods = map[string]time.Duration{
 	"config.plugins.uninstall": 3 * time.Minute,
 	"sessions.export":          2 * time.Minute,
 	"system.claude_update":     6 * time.Minute,
+	"system.claude_install":    6 * time.Minute,
 	"system.agy_update":        6 * time.Minute,
+	"system.agy_install":       6 * time.Minute,
 }
 
 type coreParams struct {

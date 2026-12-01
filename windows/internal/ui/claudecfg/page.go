@@ -155,12 +155,19 @@ func (p *Page) isAgy() bool {
 }
 
 // timeout 是一次操作最多等多久（健康检查、取工具清单要跑 claude 或连服务器，那边自己也有时限）。
-const timeout = 3 * time.Minute
+const (
+	timeout          = 3 * time.Minute
+	cliActionTimeout = 6 * time.Minute
+)
 
 // async 在后台跑 work，它返回的函数交回主线程跑。
 func (p *Page) async(work func(ctx context.Context) func()) {
+	p.asyncTimeout(timeout, work)
+}
+
+func (p *Page) asyncTimeout(d time.Duration, work func(ctx context.Context) func()) {
 	p.opts.Run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		ctx, cancel := context.WithTimeout(context.Background(), d)
 		apply := work(ctx)
 		cancel()
 		p.opts.Post(apply)

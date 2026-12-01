@@ -62,6 +62,10 @@ struct ConfigCalls {
     func updateCLI() async throws -> ClaudeUpdate {
         try await slow(isAgy ? "system.agy_update" : "system.claude_update", as: ClaudeUpdate.self)
     }
+
+    func installCLI() async throws -> ClaudeUpdate {
+        try await slow(isAgy ? "system.agy_install" : "system.claude_install", as: ClaudeUpdate.self)
+    }
 }
 
 /// 弹一句没成功的原因（标题加核心说的原因）。

@@ -8006,12 +8006,72 @@
         }
       }
     },
-    "闲置超时作用于此设备上托管的进程并立即生效；更新会运行 agy update，不影响进行中的对话。": {
+    "闲置超时作用于此设备上托管的进程并立即生效；未安装时可安装，已安装时运行 agy update 更新，不影响进行中的对话。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Idle timeout applies immediately to hosted processes on this device; updating runs agy update without affecting conversations in progress."
+            "value": "Idle timeout applies immediately to hosted processes on this device; install when missing or update with agy update without affecting conversations in progress."
+          }
+        }
+      }
+    },
+    "安装": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Install"
+          }
+        }
+      }
+    },
+    "正在安装…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installing…"
+          }
+        }
+      }
+    },
+    "安装失败：%@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installation failed: %@"
+          }
+        }
+      }
+    },
+    "已安装 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed %@"
+          }
+        }
+      }
+    },
+    "Claude Code 安装失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude Code installation failed"
+          }
+        }
+      }
+    },
+    "Antigravity CLI 安装失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Antigravity CLI installation failed"
           }
         }
       }

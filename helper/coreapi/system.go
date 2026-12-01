@@ -56,6 +56,11 @@ func (cl *Client) UpdateClaude(ctx context.Context) (ClaudeUpdate, error) {
 	return get[ClaudeUpdate](ctx, cl.c, "system.claude_update", nil)
 }
 
+// InstallClaude 在这台主机上通过官方安装脚本安装 Claude Code（最多 5 分钟）；同一工具已有安装或更新在跑时出错（system.claude_install）。
+func (cl *Client) InstallClaude(ctx context.Context) (ClaudeUpdate, error) {
+	return get[ClaudeUpdate](ctx, cl.c, "system.claude_install", nil)
+}
+
 // AgyVersion 是这台主机上 Antigravity CLI 的版本（agy --version 的版本号），没装或跑不起来时为空串（system.agy）。
 func (cl *Client) AgyVersion(ctx context.Context) (string, error) {
 	r, err := get[struct {
@@ -67,6 +72,11 @@ func (cl *Client) AgyVersion(ctx context.Context) (string, error) {
 // UpdateAgy 在这台主机上跑 agy update（最多 5 分钟）；同一个核心里已经在跑时出错（system.agy_update）。
 func (cl *Client) UpdateAgy(ctx context.Context) (ClaudeUpdate, error) {
 	return get[ClaudeUpdate](ctx, cl.c, "system.agy_update", nil)
+}
+
+// InstallAgy 在这台主机上通过官方安装脚本安装 Antigravity CLI（最多 5 分钟）；同一工具已有安装或更新在跑时出错（system.agy_install）。
+func (cl *Client) InstallAgy(ctx context.Context) (ClaudeUpdate, error) {
+	return get[ClaudeUpdate](ctx, cl.c, "system.agy_install", nil)
 }
 
 // CLIVersion 按当前 Client 绑定的 harness 查询对应 CLI 版本（AgyVersion 或 ClaudeVersion）。
@@ -83,4 +93,12 @@ func (cl *Client) UpdateCLI(ctx context.Context) (ClaudeUpdate, error) {
 		return cl.UpdateAgy(ctx)
 	}
 	return cl.UpdateClaude(ctx)
+}
+
+// InstallCLI 按当前 Client 绑定的 harness 安装对应 CLI（InstallAgy 或 InstallClaude）。
+func (cl *Client) InstallCLI(ctx context.Context) (ClaudeUpdate, error) {
+	if hc, ok := cl.c.(harnessCaller); ok && hc.harness == sessionproto.HarnessAgy {
+		return cl.InstallAgy(ctx)
+	}
+	return cl.InstallClaude(ctx)
 }

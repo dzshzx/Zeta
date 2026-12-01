@@ -11565,9 +11565,17 @@
   "@settingsClaudeUpdateUpdating": {
     "description": "远程设备页「Claude Code」一行的摘要：正在跑 claude update。"
   },
+  "settingsClaudeInstallInstalling": "正在安装…",
+  "@settingsClaudeInstallInstalling": {
+    "description": "远程设备页 CLI 一行的摘要：正在安装对应 CLI。"
+  },
   "settingsClaudeUpdateHint": "点按更新到最新版",
   "@settingsClaudeUpdateHint": {
     "description": "远程设备页「Claude Code」一行的摘要：点它更新。"
+  },
+  "settingsClaudeInstallHint": "点按安装",
+  "@settingsClaudeInstallHint": {
+    "description": "远程设备页 CLI 一行的摘要：未安装时点它安装。"
   },
   "settingsClaudeUpdateFailed": "更新失败：{reason}",
   "@settingsClaudeUpdateFailed": {
@@ -11576,9 +11584,20 @@
       "reason": {}
     }
   },
+  "settingsClaudeInstallFailed": "安装失败：{reason}",
+  "@settingsClaudeInstallFailed": {
+    "description": "安装 CLI 失败，reason 是原因或安装脚本输出的最后一行。",
+    "placeholders": {
+      "reason": {}
+    }
+  },
   "settingsClaudeUpdateError": "claude update 执行出错",
   "@settingsClaudeUpdateError": {
     "description": "claude update 失败、又没有输出时的原因。"
+  },
+  "settingsClaudeInstallError": "Claude Code 安装失败",
+  "@settingsClaudeInstallError": {
+    "description": "Claude Code 安装失败、又没有输出时的原因。"
   },
   "settingsClaudeUpdateUpdated": "已从 {before} 更新到 {after}",
   "@settingsClaudeUpdateUpdated": {
@@ -11586,6 +11605,13 @@
     "placeholders": {
       "before": {},
       "after": {}
+    }
+  },
+  "settingsClaudeInstalled": "已安装 {version}",
+  "@settingsClaudeInstalled": {
+    "description": "安装 CLI 成功：安装后的版本。",
+    "placeholders": {
+      "version": {}
     }
   },
   "settingsRowsDeviceName": "自定义设备名",
@@ -13071,6 +13097,10 @@
   "settingsAgyUpdateError": "agy update 执行出错",
   "@settingsAgyUpdateError": {
     "description": "更新 Antigravity CLI 失败且没有输出时的兜底原因。"
+  },
+  "settingsAgyInstallError": "Antigravity CLI 安装失败",
+  "@settingsAgyInstallError": {
+    "description": "安装 Antigravity CLI 失败且没有输出时的兜底原因。"
   },
   "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
   "@sshImportedKeyInvalid": {
