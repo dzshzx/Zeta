@@ -509,10 +509,7 @@ func findUUIDInAny(v any) string {
 // emitFinishedToolResult 发出刚完成的调用的结果，并把结果的文字和成败记在 tr 上：之后配上图时照着再发一遍（emitToolResult）。
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
 	resText := toolResultText(tr, u.RawOutput)
-	tr.texts, tr.failed = nil, u.Status == "failed"
-	if resText != "" {
-		tr.texts = []string{resText}
-	}
+	tr.texts, tr.failed = []string{resText}, u.Status == "failed"
 	b.emitToolResult(callID, tr)
 	if tr.name == "invoke_subagent" && tr.subagentID != "" {
 		if isAsyncSubagentLaunch(resText) {

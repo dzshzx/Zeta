@@ -199,14 +199,20 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("按文件找步骤 = %+v，应只有读图的那一步，位置和读历史时给的相同", steps)
 	}
 	step := steps[0]
-	if !step.Matches("read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`)) || !step.Matches("read_file", "call-x", nil) {
-		t.Fatal("工具名和入参都对得上（或没给入参）的调用应当认这一步")
-	}
-	if step.Matches("read_file", "call-z", json.RawMessage(`{"Path":"/w/a.txt"}`)) {
-		t.Fatal("读文字文件的那次调用不该认到别的调用的图")
-	}
-	if step.Matches("run_command", "call-y", json.RawMessage(`{"CommandLine":"ls"}`)) {
-		t.Fatal("别的工具不该认到图")
+	for _, c := range []struct {
+		tool, call, input string
+		want              CallMatch
+	}{
+		{"read_file", "call-x", `{"Path":"/w/shot.png"}`, NameAndInput},
+		{"read_file", "call-x", ``, NameOnly}, // 没给入参，只比得了工具名
+		{"read_file", "call-z", `{"Path":"/w/a.txt"}`, NoMatch},
+		{"run_command", "call-y", `{"CommandLine":"ls"}`, NoMatch},
+		// 记录里没写调用号时，这次调用的号是按会话、步骤、序号拼出来的
+		{"run_command", "agy-" + imageTestSID + "-1-0", `{"CommandLine":"ls"}`, SameCallID},
+	} {
+		if got := step.Match(c.tool, c.call, json.RawMessage(c.input)); got != c.want {
+			t.Errorf("Match(%s, %s, %s) = %d，应为 %d", c.tool, c.call, c.input, got, c.want)
+		}
 	}
 	if got := FindMediaSteps(agyDir, imageTestSID, []string{"other.png"}); len(got) != 0 {
 		t.Fatalf("没问到的文件不该给出步骤：%+v", got)

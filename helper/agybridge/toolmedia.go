@@ -52,16 +52,22 @@ func (m *toolMedia) baseline(names []string) {
 
 // reset 忘掉全部状态并撤掉排着的复查：会话结束或换了会话时调用。
 func (m *toolMedia) reset() {
+	m.stopWaiting()
+	*m = toolMedia{}
+}
+
+// stopWaiting 不再等图：撤掉排着的复查，忘掉等着图的调用。看过哪些文件照旧记着。
+func (m *toolMedia) stopWaiting() {
 	if m.stopRecheck != nil {
 		m.stopRecheck()
 	}
-	*m = toolMedia{}
+	m.awaiting, m.rechecks, m.stopRecheck = nil, 0, nil
 }
 
 // arrived 记下 names 里新出现的文件，报告现在有没有还没配上调用的。
 func (m *toolMedia) arrived(names []string) bool {
 	if m.seen == nil {
-		m.baseline(nil)
+		m.seen, m.unclaimed = map[string]bool{}, map[string]int{}
 	}
 	for _, n := range names {
 		if !m.seen[n] {
@@ -79,14 +85,21 @@ func (m *toolMedia) await(callID string, tr *trackedTool) {
 	m.awaiting = append(m.awaiting, awaitingTool{callID: callID, tr: tr})
 }
 
-// claim 把 step 配给最早一次对得上的调用并返回它；图不再算没配上的。没有对得上的调用时 ok 为假。
+// claim 把 step 配给等着图的调用里最对得上的一次并返回它；图不再算没配上的。没有对得上的调用时 ok 为假。
+// 把握一样时：入参对得上的取最早的一次（几次读同一个路径，图按先后配）；只有工具名对得上的取最近的一次
+// （图刚落盘，多半是刚完成的那次调用的）。
 func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
-	i := slices.IndexFunc(m.awaiting, func(a awaitingTool) bool { return step.Matches(a.tr.name, a.callID, a.tr.rawInput) })
-	if i < 0 {
+	best, level := -1, agystore.NoMatch
+	for i, a := range m.awaiting {
+		if l := step.Match(a.tr.name, a.callID, a.tr.rawInput); l > level || (l == level && l == agystore.NameOnly) {
+			best, level = i, l
+		}
+	}
+	if best < 0 {
 		return awaitingTool{}, false
 	}
-	a = m.awaiting[i]
-	m.awaiting = slices.Delete(m.awaiting, i, i+1)
+	a = m.awaiting[best]
+	m.awaiting = slices.Delete(m.awaiting, best, best+1)
 	for _, img := range step.Images {
 		delete(m.unclaimed, img.Name)
 	}
@@ -140,14 +153,13 @@ func (b *bridge) claimToolMedia() {
 	}
 }
 
-// scheduleMediaRecheck 排一次定时复查；已经排着、或复查次数用完时不排。没有事件队列时也不排：定时器在别的 goroutine 上到点，
-// 回调只能投到事件队列上跑（下一个工具完成、一轮结束时照样会查）。
+// scheduleMediaRecheck 排一次定时复查；已经排着、或复查次数用完时不排。
 func (b *bridge) scheduleMediaRecheck() {
 	m := &b.media
-	if b.events == nil || m.stopRecheck != nil || m.rechecks <= 0 {
+	if m.stopRecheck != nil || m.rechecks <= 0 {
 		return
 	}
-	m.stopRecheck = b.after(mediaRecheckDelay, func() { b.postToLoop(b.onMediaRecheck) })
+	m.stopRecheck = b.after(timerMediaRecheck, mediaRecheckDelay, func() { b.postToLoop(b.onMediaRecheck) })
 }
 
 func (b *bridge) onMediaRecheck() {
@@ -164,12 +176,19 @@ func (b *bridge) onMediaRecheck() {
 	}
 }
 
+// beginTurnToolMedia 在新的一轮开始、还没把消息交给 agy 时调用：这时没有等着图的调用的话，盘上还没配上调用的图都是上一轮
+// 结束以后才落盘的，不留给这一轮的调用（再读同一个路径时会配错）。
+func (b *bridge) beginTurnToolMedia() {
+	m := &b.media
+	if len(m.awaiting) > 0 {
+		return
+	}
+	m.arrived(agystore.MediaFiles(b.agyDir, b.sessionID))
+	clear(m.unclaimed)
+}
+
 // settleToolMedia 在一轮结束、发 result 之前调用：最后查一次，之后不再等这一轮里的调用。
 func (b *bridge) settleToolMedia() {
-	m := &b.media
 	b.claimToolMedia()
-	if m.stopRecheck != nil {
-		m.stopRecheck()
-	}
-	m.awaiting, m.rechecks, m.stopRecheck = nil, 0, nil
+	b.media.stopWaiting()
 }
