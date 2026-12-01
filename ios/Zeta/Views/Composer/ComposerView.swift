@@ -3,7 +3,8 @@ import SwiftUI
 
 /// 输入栏（规矩见 docs/ios.md「输入栏」）：上面是排队的消息和斜杠命令的提示，再是待发的附件和多行输入框，
 /// 下面一排：左边「+」（图片、文件、常用指令）和权限模式，右边模型、思考强度、上下文用量的圆环、停止和发送。
-/// 输入框里的字归这里管，每改一次交给核心存草稿、算斜杠命令；核心改了字（撤回、没发出去、恢复草稿）时 rev 变，这里换上。
+/// 输入框里的字归这里管，每改一次交给核心存草稿、算斜杠命令；核心改了字（撤回、没发出去、恢复草稿）时 rev 变，这里换上；
+/// 撤回的那条要这里看到 recalled 时请核心取进输入栏（composer.take_recalled）。
 struct ComposerView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var scenePhase
@@ -57,6 +58,9 @@ struct ComposerView: View {
             panel
         }
         .onChange(of: state?.rev ?? -1, initial: true) { _, rev in adopt(rev) }
+        .onChange(of: chat.recalled?.uuid, initial: true) { _, uuid in
+            if uuid != nil { model.perform("composer.take_recalled") }
+        }
         .onChange(of: text) { typed() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { model.flushDrafts() }

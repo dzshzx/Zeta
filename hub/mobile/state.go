@@ -135,7 +135,8 @@ type Chat struct {
 	RawUsage         *usage.Usage      `json:"raw_usage,omitempty"`
 	LastActivity     int64             `json:"last_activity,omitempty"`
 	RawQueued        []coreapi.Message `json:"raw_queued,omitempty"`
-	Recalled         *coreapi.Message  `json:"recalled,omitempty"`
+	// Recalled 是撤回放回输入框、还没取走的那条：Android 经 chat.take_recalled 取进自己的输入框，iOS 经 composer.take_recalled 取进中枢输入栏。
+	Recalled *coreapi.Message `json:"recalled,omitempty"`
 }
 
 func (c *Core) device(x sshlink.Host) Device {

@@ -1,6 +1,7 @@
 package mobile
 
 import (
+	"cmp"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -29,6 +31,8 @@ type composerChat struct {
 	mu      sync.Mutex
 	conv    string
 	calls   []hubtest.Call
+	// recalled 是假核心里撤回放回输入框、还没取走的那条（JSON）：conv.take_recalled 取走一次后清空，并推 recalled 为空。
+	recalled string
 }
 
 func openComposer(t *testing.T, dir string) *composerChat {
@@ -62,6 +66,13 @@ func openComposer(t *testing.T, dir string) *composerChat {
 				}
 			case "config.models.read":
 				return json.RawMessage(`{"relay":"","model":"","models":[]}`), nil
+			case "conv.take_recalled":
+				x.mu.Lock()
+				m := cmp.Or(x.recalled, "null")
+				x.recalled = ""
+				x.mu.Unlock()
+				l.Push(`{"type":"conv.state","conv":"` + call.Conv() + `","recalled":null}`)
+				return json.RawMessage(m), nil
 			}
 			return nil, nil
 		})
@@ -303,6 +314,49 @@ func TestComposerQueueAndUsage(t *testing.T) {
 	}
 	call[map[string]bool](t, x.c, "composer.compact", nil)
 	x.waitCall(t, "conv.compact")
+}
+
+// 点排队的消息撤回到输入框，Android 的输入框自己管字：核心推来 recalled 以后界面照常取状态，再经 chat.take_recalled
+// 取到这一条。取状态不能顺手把它取走放进中枢输入栏，否则 Android 取到的是空的，这条从排队条消失、输入框里也没有。
+func TestRecallTakenByChatTakeRecalled(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	const msg = `{"uuid":"q1","text":"再看看","images":[],"files":["/h/a.txt"]}`
+	x.push(t, `"busy":true,"queued":[`+msg+`]`)
+	call[map[string]bool](t, x.c, "composer.cancel", map[string]any{"uuid": "q1", "recall": true})
+	x.waitCall(t, "conv.cancel")
+	x.mu.Lock()
+	x.recalled = msg
+	x.mu.Unlock()
+	x.push(t, `"queued":[],"recalled":`+msg)
+	if st := call[State](t, x.c, "state", nil); st.Chat == nil || st.Chat.Recalled == nil {
+		t.Fatalf("状态里没有撤回的那条：%+v", st.Chat)
+	}
+	got := call[*coreapi.Message](t, x.c, "chat.take_recalled", nil)
+	if got == nil || got.Text != "再看看" || !slices.Equal(got.Files, []string{"/h/a.txt"}) {
+		t.Fatalf("chat.take_recalled 取到 %+v", got)
+	}
+}
+
+// 输入框的字归中枢管的端（iOS）：看到 recalled 时请求 composer.take_recalled，这条的字和附件放回中枢输入栏，rev 变了。
+func TestComposerTakeRecalledPutsBack(t *testing.T) {
+	x := openComposer(t, t.TempDir())
+	const msg = `{"uuid":"q1","text":"再看看","images":[],"files":["/h/a.txt"]}`
+	x.mu.Lock()
+	x.recalled = msg
+	x.mu.Unlock()
+	x.push(t, `"queued":[],"recalled":`+msg)
+	before := composerOf(t, x.c)
+	if before.Text != "" {
+		t.Fatalf("没请求就放回了输入栏：%q", before.Text)
+	}
+	call[map[string]bool](t, x.c, "composer.take_recalled", nil)
+	for {
+		got := composerOf(t, x.c)
+		if got.Text == "再看看" && got.Rev != before.Rev && len(got.Attachments) == 1 {
+			return
+		}
+		<-x.changed
+	}
 }
 
 // 常用指令：加在最前面、同样内容的收藏不重复、能挪、能删。
