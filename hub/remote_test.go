@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -100,7 +101,8 @@ func TestRemoteDropsDeadConnection(t *testing.T) {
 	}
 }
 
-// 额度：头一次先读主机上存着的（quota.get，核心说在用中转就不再问）；再借开着进程的对话问（conv.quota），没有时就是读到的那份。
+// 额度：头一次先读主机上存着的（quota.get，核心说在用中转就不再问）；再借开着进程的对话问（conv.quota）。没有进程可借、
+// 借的进程没等到应答就结束了（核心答 errNoProcess）时，交给核心的是空的应答，由核心自己问。
 func TestQuotaAsksOpenProcess(t *testing.T) {
 	quota := func(link *hubtest.ChatLink) {
 		link.Took()
@@ -116,8 +118,9 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	quota(f.link())
 	r.Quota.Refresh(true)
 	until("取完额度", func() bool { return !r.Quota.Refreshing() })
-	if got := f.link().Methods(); !slices.Equal(got, []string{"quota.get"}) {
-		t.Fatalf("没有对话时：%v", got)
+	if got := f.link().Took(); len(got) != 2 || got[0].Method != "quota.get" || got[1].Method != "quota.usage" ||
+		got[1].JSON() != `{"response":null}` {
+		t.Fatalf("没有对话时：%+v", got)
 	}
 
 	f, until = queuedFixture(t)
@@ -134,6 +137,27 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	until("取完额度", func() bool { return !r.Quota.Refreshing() })
 	if got := f.link().Methods(); !slices.Equal(got, []string{"quota.get", "conv.quota", "quota.usage"}) {
 		t.Fatalf("有对话时：%v", got)
+	}
+
+	// 借的进程没等到应答就结束了
+	f, until = queuedFixture(t)
+	r = f.hub.Remote(f.id)
+	f.hub.NewChat()
+	until("打开对话", func() bool { return f.hub.Chat().Conv != nil })
+	f.take()
+	f.replay("turn")
+	f.link().Took()
+	f.link().OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+		if c.Method == "conv.quota" {
+			return nil, codedErr(coreapi.CodeNoProcess)
+		}
+		return json.RawMessage(`{"snapshot":null,"fresh":true}`), nil
+	})
+	r.Quota.Refresh(true)
+	until("取完额度", func() bool { return !r.Quota.Refreshing() })
+	if got := f.link().Took(); len(got) != 3 || got[0].Method != "quota.get" || got[1].Method != "conv.quota" ||
+		got[2].Method != "quota.usage" || got[2].JSON() != `{"response":null}` {
+		t.Fatalf("借的进程先结束时：%+v", got)
 	}
 }
 

@@ -285,3 +285,42 @@ func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
 		t.Fatal("紧接着不该再问")
 	}
 }
+
+// quota.usage 没带应答（这台上没有开着的对话进程可借）：核心自己单起一个 Claude Code 问，问到的存进去；没登录时没有可问的，
+// 不起进程，答存着的（没有）。
+func TestQuotaUsageAsksClaudeItself(t *testing.T) {
+	home := t.TempDir()
+	e := newEnvAt(home, "zeta")
+	t.Setenv("PATH", "/usr/bin:/bin")
+	asked := filepath.Join(home, "asked")
+	writeFile(t, filepath.Join(home, ".local/bin/claude"), `#!/bin/bash
+echo "$ZETA_HOST" >> "$HOME/asked"
+while read -r line; do
+  case $line in
+  *'"subtype":"get_usage"'*) echo '{"type":"control_response","response":{"subtype":"success","request_id":"usage","response":`+
+		strings.ReplaceAll(serveUsage, "\n", "")+`}}' ;;
+  esac
+done
+`)
+	if err := os.Chmod(filepath.Join(home, ".local/bin/claude"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	got := mustAccounts(t, e, "quota.usage", `{"response":null}`)
+	if _, err := os.Stat(asked); got["snapshot"] != nil || got["fresh"] != false || !os.IsNotExist(err) {
+		t.Fatalf("没登录时不该问：%v（起过进程：%v）", got, err == nil)
+	}
+
+	fakeLogin(t, home, "uuid-a", "a@example.com")
+	got = mustAccounts(t, e, "quota.usage", `{}`)
+	snap, _ := got["snapshot"].(map[string]any)
+	if snap == nil || got["fresh"] != true || snap["subscription"] != "max" || len(snap["windows"].([]any)) == 0 {
+		t.Fatalf("自己问到的：%v", got)
+	}
+	if mark, _ := os.ReadFile(asked); strings.TrimSpace(string(mark)) != "zeta/quota" {
+		t.Fatalf("单起的进程的记号：%q", mark)
+	}
+	if stored := mustAccounts(t, e, "quota.get", ``)["snapshot"]; stored == nil {
+		t.Fatal("问到的没存下来")
+	}
+}

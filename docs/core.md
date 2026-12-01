@@ -71,7 +71,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `conv.restore_code` | `target`、`drop`、`text`、`images`、`files`、`resend` | 把文件改回这条消息之前（终端 `/rewind` 的 Restore code）。还原成了再接着做：带了新消息（`text`、`images`、`files` 同 `conv.rewrite`）或 `resend` 为真（照 `target` 原样重发，同 `conv.rewrite`）时照 `conv.rewrite` 剪掉这一轮再发，剪不成同样放回 `recalled`；没带新消息、`drop` 为真时删这一轮。没还原成时不剪，带着的新消息放回 `recalled`（还没开始一轮，不推 `conv.turn`）。结果以列表里的提示告知 |
 | `conv.title` | `title` | 改名：往会话记录里追加一行 custom-title（空白压成一个空格、最多 200 字），写成了才换 `title` 并推送；进程开着时也请 Claude Code 改名（`rename_session`）。这是用户起的名字，之后不再自动起标题。还没有会话号（新对话、分支还没发过消息）时答出错 |
 | `conv.fork` | `as`、`last`、`options` | 从条目 `last` 所在那一轮之后分支：新对话由这个客户端以名字 `as` 拿着（同 `conv.open`，推整份；不带 `options` 时沿用这个客户端给原对话的），原对话不动。原对话还没有会话号、或下一轮剪不准时答出错。新对话先显示到那一轮为止的内容，标题是「分支 · 原标题」（重名时编号），发出第一条消息时 Claude Code 才从原会话复制出新会话（`--fork-session`）；从中间分支时先剪掉下一轮 |
-| `conv.quota` | | 借这个对话开着的进程问一次订阅额度（`get_usage`），`result` 是应答里的 `response` 原样（交给 `quota.usage`，见「账号与额度」）；没有进程时出错。核心自己也会存额度（见「账号与额度」），这个方法只在客户端要马上刷新时用 |
+| `conv.quota` | | 借这个对话开着的进程问一次订阅额度（`get_usage`），`result` 是应答里的 `response` 原样（交给 `quota.usage`，见「账号与额度」）；没有进程、进程没等到应答就结束时出错，`code` 为 `errNoProcess`（客户端改把空的应答交给 `quota.usage`）。核心自己也会存额度（见「账号与额度」），这个方法只在客户端要马上刷新时用 |
 | `conv.mcp_status` | | 这个对话的 Claude Code 进程连着的 MCP 服务器（`mcp_status`，含 `--mcp-config` 传进来的），`result` 是 `{servers: [{name, status, action, can_logout, builtin, summary}]}`（`helper/conv/mcp.go` 的 `MCPStatus`），每台怎么显示由核心定，客户端照字段画：`status` 是 Claude Code 原值（`connected`、`failed`、`needs-auth`、`pending`、`disabled`），画状态点、定开关开没开；`action` 是这一行给的操作（`toggle`、`login`、`reconnect`，没有时省掉）；`can_logout` 为真时可以 `conv.mcp_logout`；`builtin` 为真是 Zeta 自己挂的（`transport` 为 `sdk`，如手机工具），放最后一组、不给操作；`summary` 是那一行的小字，已按这条连接的语言写好（出错时是 Claude Code 的原文）。不带服务器配置（请求头里可能有令牌）。还没起进程时照 `conv.prepare` 起一个。下面几个 MCP 方法同样：`agy` 对话答出错，`code` 为 `errMcpClaudeOnly`；Claude Code 答了出错时 `code` 为 `errMcpFailed`，`detail` 是原文；最多等 2 分钟 |
 | `conv.mcp_toggle`、`conv.mcp_reconnect`、`conv.mcp_logout` | `name`，`mcp_toggle` 另有 `enabled` | 开关、重连一台服务器，或清掉它的登录（`mcp_toggle`、`mcp_reconnect`、`mcp_clear_auth`），只对这个进程生效，不改配置文件；成了再取一次状态，`result` 同 `conv.mcp_status` |
 | `conv.mcp_login` | `name` | 登录一台要 OAuth 的服务器（`mcp_authenticate`）。要用户去登录时 `result` 是 `{auth_url, callback_expected}`：客户端打开 `auth_url`，`callback_expected` 为真时登录后让用户把浏览器最后跳到的网址（`localhost` 回调，远程主机上打不开也不要紧）交给 `conv.mcp_login_callback`。不用用户登录时 `auth_url` 为空，核心已重连，`servers` 是状态 |
@@ -211,7 +211,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 
 - 对话输出里的 `rate_limit_event`（模型请求的响应头带着 5 小时和每周窗口，数变了 Claude Code 就发一条）：核心收到就把 `rate_limit_info` 并进存着的额度（`conv.Deps.Quota` → `helper/accounts.go` 的 `quotaSink` → `QuotaStore.Event`），客户端不用转交。
 - 核心起或接上对话进程时顺便问一次 get_usage（排在 initialize 之后），成功的应答存进去（`QuotaStore.Usage`）；这台主机上同一份登录 5 分钟内只问一次（`autoQuotaEvery`），Claude Code 取额度的接口会限流；登录换了（重新登录、换号，`QuotaStore.LoginStamp` 变了）以后起的头一个进程照问；问了但进程的连接先结束、没等到应答的（取模型清单的临时对话拿到清单就结束）不算问过（`Quota.QueryDropped`）。
-- 客户端要马上刷新时（打开额度页、点刷新）：`conv.quota` 借开着的进程问，应答交给 `quota.usage`；没有开着的进程时客户端自己单起一个只答这个问题的 Claude Code，同样交给 `quota.usage`。
+- 客户端要马上刷新时（打开额度页、点刷新）：`conv.quota` 借开着的进程问，应答交给 `quota.usage`；没有开着的进程可借，或借的进程没等到应答就结束了（`conv.quota` 答 `errNoProcess`）时，交给 `quota.usage` 的是空的应答，核心自己单起一个只答这个问题的 Claude Code（`accounts.QueryUsage`：不发消息、不存会话、不起 MCP 服务器，带着 `ZETA_HOST=<包>/quota` 的记号，全程拿着换号的锁；没登录时不起，答存着的），问到的同样存进去。
 
 三条路进来的数（`QuotaStore.Event`、`QuotaStore.Usage`）也都交给 [agent-usage](https://github.com/dzshzx/agent-usage) 的 `reading` 包，在进程内记进那台主机上它的数据目录（`~/.local/share/agent-usage`，按 claude-switch 的切换记录分账号，每周读数有变化才追加一行）：agent-usage 统计各账号的用量和折算金额，靠这些读数估算每周额度，Claude Code 不把额度写进文件，别处拿不到。记不下只写日志，不影响这边的额度。
 
@@ -221,7 +221,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 |---|---|---|
 | `quota.get` | 可选 `harness` | `result` 是 `{harness, snapshot, relay}`：在用的账号最近一次的额度，没有时为 `null`；`relay` 见下 |
 | `quota.watch` | `watch`、可选 `harness` | 订阅（省掉或为真）、退订（为假）对应引擎额度的推送 `quota.snapshot`，见上 |
-| `quota.usage` | `response`（get_usage 的应答，control_response 的 `response.response`；`agy` 为空时核心可直接查询）、可选 `harness` | 读成额度并存起来，`result` 是 `{harness, snapshot, fresh}`；这次没取到服务器的数而已有窗口时留着已有的，`fresh` 为假 |
+| `quota.usage` | `response`（get_usage 的应答，control_response 的 `response.response`；为空时核心自己问：Claude 单起一个 Claude Code，`agy` 直接查询）、可选 `harness` | 读成额度并存起来，`result` 是 `{harness, snapshot, fresh}`；这次没取到服务器的数而已有窗口时留着已有的，`fresh` 为假 |
 | `quota.event` | `info`（rate_limit_event 的 `rate_limit_info`）、可选 `harness` | 并进存着的额度，`result` 是 `{harness, snapshot, changed}`；核心接着的对话里的事件核心已经存了，不用再交 |
 
 `snapshot` 照 `helper/accounts/quota.go` 的 `Snapshot`：`windows`（每项 `{kind, group, scope, used, resetsAt, severity, active, label}`，`used` 是 0～1 的比例，`severity` 是 `normal`、`warning`、`critical`，`label` 是界面上的名字）、`extra`（额外用量）、`subscription`（订阅类型）、`plan`（套餐的展示名，核心收下额度、读出额度时都取在用登录的 `oauthAccount.planDisplayName`，登录资料里没有时留着快照里已有的，都没有就省略）、`unavailable`（这种登录没有订阅额度；是答话的进程照自己的登录状态说的，凭据文件 `~/.claude/.credentials.json` 在那以后改写过就不再算数，读出来是还没有数）、`blocked`、`blockedUntil`、`updatedAt`。过了重置时刻的窗口怎么显示由客户端按自己的时钟算。

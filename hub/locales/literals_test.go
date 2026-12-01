@@ -36,7 +36,6 @@ var literalExceptions = []literalcheck.Exception{
 	{"chat/watch.go", "chat: %s 重新看 %v 没成：%v", literalcheck.WhyLog},
 	{"chat/items/items.go", "解码聊天条目：%w", literalcheck.WhyInner + "（解不开的推送只记日志）"},
 	{"chat/items/items.go", "聊天条目的替换越界：从 %d 起去掉 %d 项，列表只有 %d 项", literalcheck.WhyInner + "（对不上时记日志、整份重取）"},
-	{"accounts/host.go", "没有开着的 Claude Code 进程", literalcheck.WhyInner + "（ErrNoProcess 由 Quota 认出来改读存着的数，不显示）"},
 	{"diagbundle/bundle.go", "环境.txt", whyBundle},
 	{"diagbundle/bundle.go", "/读取失败.txt", whyBundle},
 	{"diagbundle/bundle.go", "本机/", whyBundle},

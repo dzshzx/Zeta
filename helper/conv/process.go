@@ -21,16 +21,25 @@ type process struct {
 	waiting map[string]func(controlResponse)
 	// 已经提示过的插件错误（plugin_errors 每一轮的 init 里都有，同一个进程每条只提示一次）
 	pluginErrors map[pluginError]bool
-	// quotaAsk 是起进程时顺便问了额度、还在等应答的那个去处；没问或已经答了时为 nil。
-	quotaAsk Quota
+	// unanswered 是问了额度、还在等应答的请求：这条连接结束时各调一次里面的函数（之后到的应答不再读）。
+	unanswered map[*func()]struct{}
 }
 
-// dropQuotaAsk：这条连接到此为止，之后到的应答不再读。问了的额度还没答就告诉额度存储这次没问成（Claude Code 的应答要
-// 联网取数，拿到模型清单就结束的临时对话等不到它）。
-func (p *process) dropQuotaAsk() {
-	if q := p.quotaAsk; q != nil {
-		p.quotaAsk = nil
-		q.QueryDropped()
+// requestOr 发一个控制请求；应答到之前这条连接就结束的话改调 dropped（dropUnanswered）。Claude Code 取额度要联网，
+// 拿到模型清单就结束的临时对话等不到 get_usage 的应答。
+func (p *process) requestOr(body any, onResponse func(controlResponse), dropped func()) {
+	p.unanswered[&dropped] = struct{}{}
+	p.request(body, func(r controlResponse) {
+		delete(p.unanswered, &dropped)
+		onResponse(r)
+	})
+}
+
+// dropUnanswered：这条连接到此为止，还在等应答的额度请求各自收尾。
+func (p *process) dropUnanswered() {
+	for dropped := range p.unanswered {
+		delete(p.unanswered, dropped)
+		(*dropped)()
 	}
 }
 
@@ -47,7 +56,8 @@ type controlResponse struct {
 func (r controlResponse) ok() bool { return r.Subtype == "success" }
 
 func newProcess() *process {
-	return &process{prefix: "zeta-" + newUUID()[:8] + "-", waiting: map[string]func(controlResponse){}, pluginErrors: map[pluginError]bool{}}
+	return &process{prefix: "zeta-" + newUUID()[:8] + "-", waiting: map[string]func(controlResponse){}, pluginErrors: map[pluginError]bool{},
+		unanswered: map[*func()]struct{}{}}
 }
 
 // requestLine 给 body（control_request 的 request 一项）编上号，组成整行；onResponse 不为空时记下等应答。
@@ -312,13 +322,11 @@ func (c *Conversation) autoQueryQuota(p *process) {
 	if q == nil || !q.ClaimQuery() {
 		return
 	}
-	p.quotaAsk = q
-	p.request(usageRequest(), func(r controlResponse) {
-		p.quotaAsk = nil
+	p.requestOr(usageRequest(), func(r controlResponse) {
 		if r.ok() {
 			q.Usage(r.Response)
 		}
-	})
+	}, q.QueryDropped)
 }
 
 // initializeResponse 是 initialize 应答里用到的部分。
@@ -394,7 +402,7 @@ func (c *Conversation) closeProcess(end bool) {
 		return
 	}
 	c.proc = nil
-	p.dropQuotaAsk()
+	p.dropUnanswered()
 	c.abortRewind(errClosed.Msg)
 	if end {
 		p.link.Stop()
@@ -435,7 +443,7 @@ func (c *Conversation) onExit(p *process, e Exit) {
 		return
 	}
 	c.proc = nil
-	p.dropQuotaAsk()
+	p.dropUnanswered()
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()

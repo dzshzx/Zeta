@@ -520,7 +520,8 @@ var errNoSubscription = locales.Err("errNoSubscription")
 // usageRequest 是问订阅额度的控制请求：skip_behaviors 让 Claude Code 不去扫本机的会话记录，只取额度。
 func usageRequest() map[string]any { return control("get_usage", "skip_behaviors", true) }
 
-// queryQuota 借这个对话开着的进程问一次所在主机的订阅额度（get_usage），应答里的 response 原样交回客户端。
+// queryQuota 借这个对话开着的进程问一次所在主机的订阅额度（get_usage），应答里的 response 原样交回客户端。进程没等到
+// 应答就结束时答 errNoProcess，同没有进程（客户端改请核心自己问）。
 func (c *Conversation) queryQuota() <-chan answer {
 	out := make(chan answer, 1)
 	if q := c.quotaSink(); q != nil && !q.Subscribed() {
@@ -543,12 +544,12 @@ func (c *Conversation) queryQuota() <-chan answer {
 		out <- answer{err: errNoProcess}
 		return out
 	}
-	p.request(usageRequest(), func(r controlResponse) {
+	p.requestOr(usageRequest(), func(r controlResponse) {
 		if !r.ok() {
 			out <- answer{err: locales.Err("errNoQuotaAnswer", "detail", r.Error)}
 			return
 		}
 		out <- answer{v: r.Response}
-	})
+	}, func() { out <- answer{err: errNoProcess} })
 	return out
 }

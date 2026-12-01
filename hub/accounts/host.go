@@ -7,7 +7,6 @@ package accounts
 import (
 	"context"
 	"encoding/json"
-	"errors"
 )
 
 // Loop 是界面线程的两头：Run 把要等主机的事放到后台，Post 把函数交回界面线程跑。测试里可以都就地执行。
@@ -32,11 +31,9 @@ type Conversations interface {
 	CloseIdle() bool
 }
 
-// UsageSource 向那台主机上的 Claude Code 要一次额度（核心的 conv.quota：借开着的对话进程问，没有时返回 ErrNoProcess），
-// 返回 get_usage 应答的原文（control_response 的 response.response）。由对话核心那边实现；没有时 Quota 只读主机上存着的数。
+// UsageSource 向那台主机上的 Claude Code 要一次额度（核心的 conv.quota：借开着的对话进程问），返回 get_usage 应答的原文
+// （control_response 的 response.response）；没有进程可借时返回空，Quota 把空的交给核心，由核心自己问（quota.usage）。
+// 由对话核心那边实现；没有 UsageSource 时 Quota 只读主机上存着的数。
 type UsageSource interface {
 	Usage(ctx context.Context) (json.RawMessage, error)
 }
-
-// ErrNoProcess 是 UsageSource 在那台上没有开着的 Claude Code 进程可借时返回的：Quota 这时只读主机上存着的数。
-var ErrNoProcess = errors.New("没有开着的 Claude Code 进程")

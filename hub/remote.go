@@ -95,7 +95,8 @@ func (c *remoteCaller) Call(ctx context.Context, method string, params map[strin
 	return raw, err
 }
 
-// usageSource 借这台上本客户端开着进程的对话问额度（conv.quota）；agy 无活跃进程时交由核心的 quota.usage 直接查。
+// usageSource 借这台上本客户端开着进程的对话问额度（conv.quota）；没有可借的进程、借的进程没等到应答就结束了时
+// 返回空，由核心的 quota.usage 自己问。
 type usageSource struct {
 	conn    *chatConn
 	harness string
@@ -106,13 +107,14 @@ func (s usageSource) Usage(ctx context.Context) (json.RawMessage, error) {
 	for _, conv := range s.conn.client.Conversations() {
 		st := conv.State()
 		if st.Process && sessionproto.NormalizeHarness(st.Harness) == target {
-			return conv.Quota(ctx)
+			raw, err := conv.Quota(ctx)
+			if code, _ := hostlink.ReplyCode(err); code == coreapi.CodeNoProcess {
+				return nil, nil
+			}
+			return raw, err
 		}
 	}
-	if target == sessionproto.HarnessAgy {
-		return nil, nil
-	}
-	return nil, accounts.ErrNoProcess
+	return nil, nil
 }
 
 // deviceConvs 是本客户端在这台上对应 harness 的对话（accounts.Conversations）：换号、记下账号前看忙不忙，闲着的进程收掉。
