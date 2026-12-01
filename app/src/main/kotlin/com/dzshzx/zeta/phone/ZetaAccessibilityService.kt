@@ -20,6 +20,12 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import com.dzshzx.zeta.core.AndroidHubPlatform
+import com.dzshzx.zeta.core.Notifier
+import com.dzshzx.zeta.core.SwipedAway
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.ui.components.ProcessHub
 import com.dzshzx.zeta.ui.overlay.EdgeGlowHost
 import com.dzshzx.zeta.ui.overlay.GestureIndicator
 import com.dzshzx.zeta.ui.overlay.OverlayDisplays
@@ -50,6 +56,23 @@ class ZetaAccessibilityService : AccessibilityService() {
         SnapshotNotifier.ensureStarted()
         // 顶部状态胶囊和主屏边缘光都挂在这个服务上；锁屏时收起，先把锁屏状态备好
         ScreenLock.attach(this)
+        // 悬浮层要用 hub。用户刚把 Zeta 从最近任务划掉、系统为了这个服务把进程拉起来时不为它们去建 hub
+        // （建了就会连远程主机、接着发通知），等 hub 因为别的事建出来再挂，见 SwipedAway
+        if (ProcessHub.current == null && SwipedAway.lastExit(this)) {
+            DiagLog.info(DiagTopic.App, "上次是从最近任务划掉的：先不启动中枢，等打开界面或有任务时再启动")
+            Notifier.clearProgress(this)
+            AndroidHubPlatform.whenHubCreated {
+                if (instance === this) {
+                    attachOverlays()
+                    DiagLog.info(DiagTopic.App, "中枢已启动，悬浮层挂上了")
+                }
+            }
+        } else {
+            attachOverlays()
+        }
+    }
+
+    private fun attachOverlays() {
         OverlayHost.attach(this)
         EdgeGlowHost.attach(this)
         ResultCardHost.attach(this)

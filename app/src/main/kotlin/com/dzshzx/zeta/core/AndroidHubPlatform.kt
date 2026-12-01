@@ -8,6 +8,8 @@ import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.mutableStateListOf
@@ -673,8 +675,29 @@ internal constructor(
         fun hub(app: Application): ConversationHub =
             ProcessHub.current
                 ?: synchronized(this) {
-                    ProcessHub.current ?: ConversationHub(app).also { ProcessHub.current = it }
+                    ProcessHub.current
+                        ?: ConversationHub(app).also {
+                            ProcessHub.current = it
+                            val actions = awaitingHub.toList()
+                            awaitingHub.clear()
+                            if (actions.isNotEmpty())
+                                Handler(Looper.getMainLooper()).post { actions.forEach { it() } }
+                        }
                 }
+
+        /** 等着本进程的 hub 建出来再做的事（[whenHubCreated]）。持本对象的锁读写。 */
+        private val awaitingHub = ArrayList<() -> Unit>()
+
+        /** 本进程的 hub 已经有了就马上做 [action]，还没有就等它建出来后在主线程上做；自己不去建它。在主线程上调用。 */
+        fun whenHubCreated(action: () -> Unit) {
+            synchronized(this) {
+                if (ProcessHub.current == null) {
+                    awaitingHub.add(action)
+                    return
+                }
+            }
+            action()
+        }
     }
 }
 
