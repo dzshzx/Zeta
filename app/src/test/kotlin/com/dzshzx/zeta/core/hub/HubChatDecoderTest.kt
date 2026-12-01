@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.AllowAll
+import com.dzshzx.zeta.core.conv.ArtifactGroup
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
@@ -340,9 +341,9 @@ class HubChatDecoderTest {
         val list =
             ZetaHubProtocol.parseObject(
                 """{"items":[""" +
-                    """{"name":"mockup.png","kind":"image","size":368771,""" +
+                    """{"name":"mockup.png","kind":"image","group":"image","size":368771,""" +
                     """"image":{"kind":"session","file":"/home/zeta/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup.png"}},""" +
-                    """{"name":"plan.md","kind":"markdown","summary":"计划","size":120,"preview":"# 计划\n正文"},""" +
+                    """{"name":"plan.md","kind":"markdown","group":"document","summary":"计划","size":120,"preview":"# 计划\n正文"},""" +
                     """{"name":"old.txt","size":3}]}""",
             )
         val items = (list["items"] as JsonArray).map { artifactInfoOf(it as JsonObject) }
@@ -355,8 +356,13 @@ class HubChatDecoderTest {
         assertNull(items[1].image)
         assertEquals("# 计划\n正文", items[1].preview)
         assertEquals("", items[0].preview)
-        // 没带种类的（旧核心）按文字
+        assertEquals(
+            listOf(ArtifactGroup.IMAGE, ArtifactGroup.DOCUMENT),
+            items.take(2).map { it.group },
+        )
+        // 没带种类的（旧核心）按文字，没带分组的归其余
         assertEquals(ArtifactKind.TEXT, items[2].kind)
+        assertEquals(ArtifactGroup.OTHER, items[2].group)
 
         val image =
             artifactContentOf(

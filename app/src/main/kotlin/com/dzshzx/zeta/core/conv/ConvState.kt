@@ -160,8 +160,8 @@ data class ConvMode(val user: String = "", val process: String = "", val shown: 
 
 @Immutable
 /**
- * 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类；图片带 [image]，经 sessions.image 取；文字带
- * [preview]，是正文开头的一小段。
+ * 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类，[group]
+ * 是核心定的分组（[ArtifactGroup]）；图片带 [image]，经 sessions.image 取；文字带 [preview]，是正文开头的一小段。
  */
 data class ArtifactInfo(
     val name: String,
@@ -170,6 +170,7 @@ data class ArtifactInfo(
     val updatedAt: String = "",
     val size: Long = 0,
     val kind: String = ArtifactKind.TEXT,
+    val group: String = ArtifactGroup.OTHER,
     val image: SessionImage? = null,
     val preview: String = "",
 )
@@ -180,6 +181,13 @@ object ArtifactKind {
     const val MARKDOWN = "markdown"
     const val TEXT = "text"
     const val BINARY = "binary"
+}
+
+/** 产物的分组（核心定的字面量），产物页按它分块画；认不出的当 [OTHER]。 */
+object ArtifactGroup {
+    const val IMAGE = "image"
+    const val DOCUMENT = "document"
+    const val OTHER = "other"
 }
 
 @Immutable
@@ -257,6 +265,7 @@ internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
         updatedAt = o.str("updatedAt").orEmpty(),
         size = o.long("size") ?: 0,
         kind = o.str("kind") ?: ArtifactKind.TEXT,
+        group = o.str("group") ?: ArtifactGroup.OTHER,
         preview = o.str("preview").orEmpty(),
         image =
             o.obj("image")?.let { image ->
