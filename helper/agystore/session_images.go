@@ -142,17 +142,32 @@ type MediaStep struct {
 	inputTruncated bool // 记录里这次调用的入参被截断，没法比
 }
 
-// Matches 报告这一步是不是工具 toolName 的那次调用（调用号 callID、入参 rawInput）的结果：调用号对得上，或者工具名和入参都对得上。
-// 没给入参、记录里那次调用的入参被截断没法比时，只比工具名。
-func (s MediaStep) Matches(toolName, callID string, rawInput json.RawMessage) bool {
+// CallMatch 是一步带图的结果和一次调用对得上到什么程度，数值越大越有把握。
+type CallMatch int
+
+const (
+	NoMatch      CallMatch = iota // 不是这次调用的
+	NameOnly                      // 工具名对得上，入参没法比：没给入参，或记录里那次调用的入参被截断
+	NameAndInput                  // 工具名和入参都对得上
+	SameCallID                    // 调用号对得上
+)
+
+// Match 报告这一步和工具 toolName 的那次调用（调用号 callID、入参 rawInput）对得上到什么程度。
+func (s MediaStep) Match(toolName, callID string, rawInput json.RawMessage) CallMatch {
 	if callID != "" && s.call.id == callID {
-		return true
+		return SameCallID
 	}
 	if toolName == "" || !rawToolMatchesName(s.call.tool, toolName) {
-		return false
+		return NoMatch
 	}
 	want := marshalJSONFieldValues(rawInput)
-	return len(want) == 0 || s.inputTruncated || toolInputMatchesMarshaled(want, DecodeToolArgs(s.call.tool.Args))
+	switch {
+	case len(want) == 0 || s.inputTruncated:
+		return NameOnly
+	case toolInputMatchesMarshaled(want, DecodeToolArgs(s.call.tool.Args)):
+		return NameAndInput
+	}
+	return NoMatch
 }
 
 // FindMediaSteps 在会话记录里找 media 字段指到 names（logs/media 下的文件名）里某个文件的各步工具结果，从旧到新。
@@ -178,7 +193,7 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 			out = append(out, MediaStep{
 				Images:         images,
 				call:           call,
-				inputTruncated: plannerStep != nil && slices.Contains(plannerStep.TruncatedFields, "tool_calls"),
+				inputTruncated: toolCallsTruncated(plannerStep),
 			})
 		}
 	})

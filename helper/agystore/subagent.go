@@ -189,7 +189,7 @@ func pickCandidateToolOutput(path string, candidates []pairedToolResult, wantInp
 			if len(c.res.TruncatedFields) > 0 {
 				need[c.res.StepIndex] = true
 			}
-			if c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
+			if toolCallsTruncated(c.plannerStep) {
 				need[c.plannerStep.StepIndex] = true
 			}
 		}
@@ -240,9 +240,14 @@ func candidateHasOutput(res rawStep, hydrate func(rawStep) rawStep) (bool, strin
 	return out != "", out
 }
 
+// toolCallsTruncated：发起调用的那一步 plannerStep（可以是 nil）在记录里的 tool_calls 被截断了，入参不全。
+func toolCallsTruncated(plannerStep *rawStep) bool {
+	return plannerStep != nil && slices.Contains(plannerStep.TruncatedFields, "tool_calls")
+}
+
 func resolvePairedToolArgs(c pairedToolResult, hydrate func(rawStep) rawStep) map[string]any {
 	args := c.call.tool.Args
-	if c.plannerStep != nil && slices.Contains(c.plannerStep.TruncatedFields, "tool_calls") {
+	if toolCallsTruncated(c.plannerStep) {
 		full := hydrate(*c.plannerStep)
 		if c.call.idx < len(full.ToolCalls) {
 			args = full.ToolCalls[c.call.idx].Args

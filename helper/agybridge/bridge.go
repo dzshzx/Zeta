@@ -180,7 +180,7 @@ type bridge struct {
 	swarmReader          *agystore.SwarmReader
 	nowFunc              func() time.Time
 	outOfTurnIdleTimeout time.Duration
-	afterFunc            func(time.Duration, func()) func() bool
+	afterFunc            func(timerKind, time.Duration, func()) func() bool
 	outOfTurnStop        func() bool
 }
 
@@ -193,10 +193,22 @@ func (b *bridge) runOnLoop(fn func()) bool {
 	return b.events.do(fn)
 }
 
+// timerKind 是桥里一个定时器的用途：测试换上自己的定时器时按它认是哪一个。
+type timerKind int
+
+const (
+	timerOutOfTurnIdle timerKind = iota // 轮外流没有新事件满了时限
+	timerMediaRecheck                   // 工具完成后复查落盘的图
+)
+
 // after 过 d 之后在另一个 goroutine 里调 fn，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
-func (b *bridge) after(d time.Duration, fn func()) func() bool {
+// 没有事件队列（单元测试直接调处理函数）时不起定时器：回调要投到事件队列上才能和别的事件排着跑。
+func (b *bridge) after(kind timerKind, d time.Duration, fn func()) func() bool {
 	if b.afterFunc != nil {
-		return b.afterFunc(d, fn)
+		return b.afterFunc(kind, d, fn)
+	}
+	if b.events == nil {
+		return func() bool { return false }
 	}
 	return time.AfterFunc(d, fn).Stop
 }
@@ -1419,6 +1431,7 @@ func (b *bridge) runPromptTurn(t *turnState) {
 		b.prompted = true
 		sid = b.sessionID
 		t.sid = sid
+		b.beginTurnToolMedia()
 		model := b.currentModel
 		notes = b.contextNotes
 		b.contextNotes = nil
