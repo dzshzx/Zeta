@@ -158,6 +158,24 @@ func (msgs Messages) NoticeContextCleared() string {
 	return Catalog.Format(msgs.locale, "noticeContextCleared", nil)
 }
 
+// NoticePromptCancelledByMessage says "这条确认已因新消息取消"
+// in the language the app shows.
+//
+// 对话里的灰色提示：Antigravity
+// 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。
+func NoticePromptCancelledByMessage() string {
+	return In(i18n.Locale()).NoticePromptCancelledByMessage()
+}
+
+// NoticePromptCancelledByMessage says "这条确认已因新消息取消"
+// in the language of msgs.
+//
+// 对话里的灰色提示：Antigravity
+// 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。
+func (msgs Messages) NoticePromptCancelledByMessage() string {
+	return Catalog.Format(msgs.locale, "noticePromptCancelledByMessage", nil)
+}
+
 // NoticeCompacted says "上下文已压缩"
 // in the language the app shows.
 //
