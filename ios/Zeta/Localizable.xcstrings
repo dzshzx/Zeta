@@ -5996,12 +5996,22 @@
         }
       }
     },
-    "登录已过期，请重新添加": {
+    "登录已失效": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign-in expired; add it again"
+            "value": "Login expired"
+          }
+        }
+      }
+    },
+    "重新登录": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Log In Again"
           }
         }
       }
