@@ -28,7 +28,7 @@
 //
 // 还有 Claude Code 进程在跑（会话、claude rc、后台进程、Desktop 远程会话；用别的配置目录的不算）就拒绝（*BusyError）：
 // 按账号统计用量的程序假定一个进程只属于一个账号，开着换号会把用量和额度读数分错账号（见 README「为什么是冷切换」）。
-// 读不了 /proc 时同样拒绝。
+// 读不了 /proc 时同样拒绝。只有一种照做：换到的就是在用的、记过的号，这时不搬令牌，只把切换记录改对（见 relabel）。
 // 名字写进同目录 current（account 包的格式），别的程序据此认一个 Claude Code 进程属于哪个账号。
 //
 // 包里没有可变的全局状态；同一个 home 上并发的调用靠 Claude Code 的两把目录锁排开先后（见 lockDir）。
@@ -496,6 +496,21 @@ func makePlan(p paths, target string, adding bool) (plan, error) {
 	return pl, nil
 }
 
+// relabel 落一份「换到的就是在用的号」的计划里账号逻辑自己的那几样：记过的号、切换记录，删掉这个号登录前存下的旧存档。
+// Claude Code 的文件（~/.claude.json、凭据）一个不碰，所以有它开着也能做；几步各自做完都是说得通的状态，不留 pending.json。
+func (s *Switcher) relabel(p paths, pl plan) error {
+	if err := s.write(p.accounts, pl.accounts, 0o600); err != nil {
+		return err
+	}
+	if err := account.WriteCurrent(p.home, pl.target); err != nil {
+		return err
+	}
+	if err := os.Remove(p.slot(pl.target)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // apply 按计划落盘，最后删掉 pending.json。
 func (s *Switcher) apply(p paths, pl plan) error {
 	if pl.park != nil {
@@ -624,7 +639,7 @@ type Result struct {
 	Login *Account `json:"login"`
 }
 
-// Switch 换到账号或非账号目标 name。有 Claude Code 在跑时是 *BusyError，没有这个名字时 errors.Is(err, ErrNotFound)。
+// Switch 换到账号或非账号目标 name。有 Claude Code 在跑时是 *BusyError（name 就是在用的号时除外，只改切换记录），没有这个名字时 errors.Is(err, ErrNotFound)。
 func (s *Switcher) Switch(name string) (Result, error) {
 	if !account.Valid(name) {
 		return Result{}, notFound("%q 不是能用的账号名或非账号目标名，未改动", name)
@@ -652,7 +667,17 @@ func (s *Switcher) switchTo(p paths, target string, adding bool) (Result, error)
 			return err
 		}
 		if len(running) > 0 {
-			return &BusyError{Processes: running}
+			// 有 Claude Code 开着时只做一种：换到的就是在用的、记过的号（切换记录指着别的名字，比如在 Claude Code 里
+			// 重新登录回了这个号）。令牌不搬，只把记录改对。别的一律拒绝，出错也不细分。
+			before = account.Current(p.home)
+			if adding || exists(p.pending) {
+				return &BusyError{Processes: running}
+			}
+			var planErr error
+			if pl, planErr = makePlan(p, target, false); planErr != nil || pl.live != pl.target {
+				return &BusyError{Processes: running}
+			}
+			return s.relabel(p, pl)
 		}
 		if exists(p.pending) {
 			return fail(1, "%s", interrupted(p))

@@ -4450,16 +4450,6 @@
   "@coreAccountsNoAuthUrl": {
     "description": "登录页：开始登录时核心没给授权网址。 ¦"
   },
-  "coreAccountsSwitchInstallFailed": "无法安装 claude-switch：{error}",
-  "@coreAccountsSwitchInstallFailed": {
-    "description": "账号页：往设备上装 claude-switch 失败。",
-    "placeholders": {
-      "error": {
-        "type": "String",
-        "example": "退出码 1"
-      }
-    }
-  },
   "coreAccountsBadReply": "无法解析主机上 Zeta 服务返回的账号信息",
   "@coreAccountsBadReply": {
     "description": "账号页：核心给的账号清单认不出。 ¦"

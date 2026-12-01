@@ -5482,13 +5482,6 @@ object Strings {
     fun coreAccountsNoAuthUrl(): String = catalog.say("coreAccountsNoAuthUrl")
 
     /**
-     * 「无法安装 claude-switch：{error}」
-     *
-     * 账号页：往设备上装 claude-switch 失败。
-     */
-    fun coreAccountsSwitchInstallFailed(error: String): String = catalog.say("coreAccountsSwitchInstallFailed", mapOf("error" to error))
-
-    /**
      * 「无法解析主机上 Zeta 服务返回的账号信息」
      *
      * 账号页：核心给的账号清单认不出。 ¦

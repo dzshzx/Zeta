@@ -26,8 +26,8 @@ func NewGate() *Gate {
 // ErrClosing 是核心正在退出，没有动登录状态。
 var ErrClosing = locales.Err("errAccountsClosing")
 
-// Enter 开始一个改登录状态的操作，做完调 leave。返回的 ctx 在 Close 开始时取消：还在等进程退出的不再等，已经交给账号逻辑的
-// 照常做完。已经关上时是 ErrClosing。
+// Enter 开始一个改登录状态的操作，做完调 leave。返回的 ctx 在 Close 开始时取消（context.Cause 是 ErrClosing）：还在等进程
+// 退出的不再等，已经交给账号逻辑的照常做完。已经关上时是 ErrClosing。
 func (g *Gate) Enter(ctx context.Context) (_ context.Context, leave func(), _ error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -35,11 +35,11 @@ func (g *Gate) Enter(ctx context.Context) (_ context.Context, leave func(), _ er
 		return nil, nil, ErrClosing
 	}
 	g.busy.Add(1)
-	ctx, cancel := context.WithCancel(ctx)
-	unhook := context.AfterFunc(g.stop, cancel)
+	ctx, cancel := context.WithCancelCause(ctx)
+	unhook := context.AfterFunc(g.stop, func() { cancel(ErrClosing) })
 	return ctx, func() {
 		unhook()
-		cancel()
+		cancel(nil)
 		g.busy.Done()
 	}, nil
 }

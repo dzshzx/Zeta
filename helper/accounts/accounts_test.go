@@ -323,6 +323,8 @@ func TestLoginEndedAndLoginAgain(t *testing.T) {
 		t.Fatalf("存着档的 claude 也报失效：%+v", st.Accounts)
 	}
 	h.login("uuid-a", "a@example.com", "max") // 登回同一个号
+	// 授权期间别处起了一个 Claude Code：改回切换记录不搬令牌，不被它挡住
+	h.spawn("claude")
 	if name, err := host.Save(ctx(t)); err != nil || name != "claude" {
 		t.Fatalf("登回来记在原来的名字下：%q %v", name, err)
 	}

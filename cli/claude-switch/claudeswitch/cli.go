@@ -101,7 +101,7 @@ func printRemoved(w io.Writer, name string) {
 }
 
 func (s *Switcher) printStatus(w io.Writer) error {
-	st, err := s.Status()
+	st, err := accountsStatus(newPaths(s.Home))
 	if err != nil {
 		return err
 	}

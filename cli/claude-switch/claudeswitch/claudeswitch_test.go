@@ -546,6 +546,55 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 	}
 }
 
+// 有 Claude Code 开着时，换到的就是在用的、记过的号照做：只改账号逻辑自己的记录，Claude Code 的文件不重写。
+// 重新登录失效的号就是这样：登录前起的新名字留在切换记录里，登回来的还是原来那个号，它登录前的旧存档也还在。
+func TestRunningClaudeAllowsRelabel(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.ok("second")
+	if err := os.WriteFile(filepath.Join(e.state, "current"), []byte("third\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	e.write(e.slot("second"), secondSlot)
+	e.fakeClaude("", "")
+	untouched := e.inodes(e.config, e.creds)
+
+	e.ok("second")
+	untouched()
+	if got := e.current(); got != "second" {
+		t.Errorf("切换记录 = %q", got)
+	}
+	if e.exists(e.slot("second")) || e.exists(e.pending) {
+		t.Error("登录前的旧存档或 pending.json 还在")
+	}
+	// 要搬令牌的、把没记过的登录记成新名字的照旧拒绝
+	e.assertRefused(1, "还有 Claude Code 进程在跑", "claude")
+	e.login("uuid-x", "x@example.com", "x-refresh")
+	e.assertRefused(1, "还有 Claude Code 进程在跑", "add", "fourth")
+	e.assertRefused(1, "还有 Claude Code 进程在跑", "fourth")
+}
+
+// inodes 记下几个文件现在是哪一份，返回的函数核对它们没被重写过（原子写会换成新文件）。
+func (e *env) inodes(paths ...string) func() {
+	e.t.Helper()
+	before := make([]os.FileInfo, len(paths))
+	for i, path := range paths {
+		info, err := os.Stat(path)
+		if err != nil {
+			e.t.Fatal(err)
+		}
+		before[i] = info
+	}
+	return func() {
+		e.t.Helper()
+		for i, path := range paths {
+			if info, err := os.Stat(path); err != nil || !os.SameFile(before[i], info) {
+				e.t.Errorf("%s 被重写了（%v）", path, err)
+			}
+		}
+	}
+}
+
 func TestUnreadableProcBlocksSwitch(t *testing.T) {
 	t.Parallel()
 	// 读不了 /proc（不是 Linux，或 procfs 没挂上）时确认不了有没有进程，拒绝，不当作没有
@@ -553,6 +602,8 @@ func TestUnreadableProcBlocksSwitch(t *testing.T) {
 	e.proc = filepath.Join(e.home, "no-proc")
 	e.assertRefused(2, "确认不了有没有 Claude Code 在跑", "second")
 	e.assertRefused(2, "确认不了有没有 Claude Code 在跑", "--json")
+	// 文字状态不列进程，照样显示
+	contains(t, e.ok(), "当前账号：claude，登录为 a@example.com")
 }
 
 func TestClaudeOnOtherConfigDirDoesNotBlock(t *testing.T) {
