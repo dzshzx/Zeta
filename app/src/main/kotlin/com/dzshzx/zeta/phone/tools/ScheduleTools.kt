@@ -353,12 +353,17 @@ internal object ScheduleTools : PhoneToolGroup {
     ): ScheduledTask {
         val nextHarness =
             if (given(input, "harness")) harness(input, defaultHarness) else task.harness
-        val nextMode =
-            if (given(input, "permission_mode")) mode(input, nextHarness)
-            else validateMode(task.permissionMode, nextHarness)
+        // 没传 permission_mode 时沿用原来的；和设置页换工具、读盘一样经 Harnesses.normalizePermission 规整：
+        // Claude 的完全放行到 Antigravity 是自动判断加全部放行，到 Claude 清掉全部放行
+        val (nextMode, keptAllowAll) =
+            Harnesses.normalizePermission(
+                nextHarness,
+                if (given(input, "permission_mode")) mode(input, nextHarness)
+                else task.permissionMode,
+                task.allowAll,
+            )
         val nextAllowAll =
-            if (given(input, "allow_all")) allowAll(input, nextHarness)
-            else nextHarness == Harnesses.AGY && task.allowAll
+            if (given(input, "allow_all")) allowAll(input, nextHarness) else keptAllowAll
         val draft =
             TaskDraft(
                 name = input.str("name") ?: task.name,
