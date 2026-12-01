@@ -39,15 +39,17 @@ func addLooks(v any) {
 		if _, has := x["icon"]; has {
 			return
 		}
-		input := inputOf(x["input"])
+		var nameKey string
 		switch x["kind"] {
 		case "tool":
-			name, _ := x["name"].(string)
-			mergeLook(x, transcript.PresentToolMap(name, input, "").Look)
+			nameKey = "name"
 		case string(prompt.KindPermission):
-			name, _ := x["tool_name"].(string)
-			mergeLook(x, transcript.PresentToolMap(name, input, "").Look)
+			nameKey = "tool_name"
+		default:
+			return
 		}
+		name, _ := x[nameKey].(string)
+		mergeLook(x, transcript.PresentToolMap(name, inputOf(x["input"]), "").Look)
 	}
 }
 
