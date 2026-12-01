@@ -73,13 +73,14 @@ func textChunks(text string) []string {
 	return chunks
 }
 
-// artifactGroups 把产物按怎么看分三组：能取到图的图片、能读成文字的、其余（认不出的文件，和没带位置的图片）。组内保持核心给的顺序。
+// artifactGroups 按核心给的分组（ArtifactInfo.Group）把产物分成图片、文档、其余三块，组内保持核心给的顺序；
+// 认不出的分组、没带位置的图片放进其余。
 func artifactGroups(list []coreapi.ArtifactInfo) (images, docs, others []coreapi.ArtifactInfo) {
 	for _, art := range list {
 		switch {
-		case art.Kind == coreapi.ArtifactImage && art.Image != nil:
+		case art.Group == coreapi.ArtifactGroupImage && art.Image != nil:
 			images = append(images, art)
-		case art.Kind == coreapi.ArtifactMarkdown || art.Kind == coreapi.ArtifactText:
+		case art.Group == coreapi.ArtifactGroupDocument:
 			docs = append(docs, art)
 		default:
 			others = append(others, art)
