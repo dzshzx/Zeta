@@ -309,20 +309,6 @@ class HubSessionBridge(
             resyncOnError = true,
         )
 
-    override fun renameDeviceSync(id: String, name: String): Result<Unit> {
-        val params = buildJsonObject {
-            put("id", id)
-            put("name", name)
-        }
-        val unavailable = Result.failure<Unit>(HubException("zeta-hub unavailable"))
-        return runSync(unavailable, trackWrite = true) { client ->
-            runCatching {
-                client.call("device.rename", params)
-                Unit
-            }
-        }
-    }
-
     override fun setDeviceCwdSync(id: String, path: String): Boolean {
         val params = buildJsonObject {
             put("id", id)

@@ -112,8 +112,6 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
 
     override fun renameDevice(id: String, name: String) = Unit
 
-    override fun renameDeviceSync(id: String, name: String): Result<Unit> = Result.success(Unit)
-
     override fun setDeviceCwd(id: String, path: String) = Unit
 
     override fun setDeviceCwdSync(id: String, path: String): Boolean = true
