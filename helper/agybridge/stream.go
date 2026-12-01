@@ -355,7 +355,7 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 		ts.waitingAfterSwarmWait = true
 	}
 	b.emitFinishedToolResult(callID, tr, u)
-	b.applySubagentKill(tr, u.Status == "failed")
+	b.applySubagentKill(tr, u)
 	ts.advanceMsg()
 }
 
@@ -749,7 +749,8 @@ func inferFromInputKeys(in map[string]any, kind string) string {
 		return "exit_plan_mode"
 	case in["TypeName"] != nil && in["Prompt"] != nil:
 		return "invoke_subagent"
-	case isManageSubagentsAction(in["Action"]):
+	case in["TaskId"] == nil && isManageSubagentsAction(in["Action"]):
+		// manage_task（管后台任务的）也有 Action，它带 TaskId
 		return "manage_subagents"
 	case in["CommandLine"] != nil:
 		return "run_command"
