@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -63,8 +65,45 @@ type artifactMeta struct {
 	UserFacing bool   `json:"userFacing"`
 }
 
-// ListArtifacts 列出 <agyDir>/brain/<sessionID> 下的可见产物（排除 .system_generated、.zeta_*、*.metadata.json）。
-func ListArtifacts(agyDir, sessionID string) []ArtifactInfo {
+// ArtifactReader 列会话的产物，并记着每份产物上次读开头认出的种类和预览。对话的状态每次刷新都要列一遍
+// （流式回答时每 100 ms 一次）：文件的大小和修改时刻没变就不再打开它。零值可用，并发安全。
+type ArtifactReader struct {
+	mu    sync.Mutex
+	heads map[string]artifactHead // 产物的真实路径 -> 上次读到的
+}
+
+// artifactHead 是一份产物在大小为 size、修改时刻为 modTime 时认出的种类和预览。
+type artifactHead struct {
+	size    int64
+	modTime time.Time
+	kind    string
+	preview string
+}
+
+// maxArtifactHeads：记到这么多份就整个清掉重记，核心长时间不退出时不让它一直涨。
+const maxArtifactHeads = 1024
+
+// head 是产物 name（真实路径 path）的种类和预览：文件没变时用记着的，变了才读它的开头。
+func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if h, ok := r.heads[path]; ok && h.size == info.Size() && h.modTime.Equal(info.ModTime()) {
+		return h
+	}
+	head := readHead(path)
+	h := artifactHead{size: info.Size(), modTime: info.ModTime(), kind: artifactKind(name, head)}
+	if h.kind == ArtifactMarkdown || h.kind == ArtifactText {
+		h.preview = artifactPreview(head)
+	}
+	if r.heads == nil || len(r.heads) >= maxArtifactHeads {
+		r.heads = map[string]artifactHead{}
+	}
+	r.heads[path] = h
+	return h
+}
+
+// List 列出 <agyDir>/brain/<sessionID> 下的可见产物（排除 .system_generated、.zeta_*、*.metadata.json）。
+func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 	root, ok := resolveBrainDir(agyDir, sessionID)
 	if !ok {
 		return nil
@@ -83,21 +122,19 @@ func ListArtifacts(agyDir, sessionID string) []ArtifactInfo {
 		if err != nil {
 			continue
 		}
-		head := readHead(target)
+		head := r.head(target, name, info)
 		meta := readArtifactMeta(target + ".metadata.json")
 		item := ArtifactInfo{
 			Name:       name,
-			Kind:       artifactKind(name, head),
+			Kind:       head.kind,
 			Summary:    strings.TrimSpace(meta.Summary),
 			UserFacing: meta.UserFacing,
 			UpdatedAt:  strings.TrimSpace(meta.UpdatedAt),
 			Size:       info.Size(),
+			Preview:    head.preview,
 		}
-		switch item.Kind {
-		case ArtifactImage:
+		if item.Kind == ArtifactImage {
 			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name}
-		case ArtifactMarkdown, ArtifactText:
-			item.Preview = artifactPreview(head)
 		}
 		out = append(out, item)
 	}
