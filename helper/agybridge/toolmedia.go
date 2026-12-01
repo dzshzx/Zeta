@@ -20,10 +20,7 @@ type toolMedia struct {
 // baseline 把目录里现有的文件都算作看过：会话建好或接上、还没发出任何一轮时调用，接着用的旧会话里以前的图不算新落盘的。
 // 不能等到第一个工具开始时再记：读文件这类工具从开始到落盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
 func (m *toolMedia) baseline(names []string) {
-	if m.seen != nil {
-		return
-	}
-	m.seen, m.pending = map[string]bool{}, map[string]int{}
+	m.seen, m.pending = make(map[string]bool, len(names)), map[string]int{}
 	for _, n := range names {
 		m.seen[n] = true
 	}
@@ -31,7 +28,9 @@ func (m *toolMedia) baseline(names []string) {
 
 // arrived 记下 names 里新出现的文件，报告现在有没有还没配上调用的。
 func (m *toolMedia) arrived(names []string) bool {
-	m.baseline(nil)
+	if m.seen == nil {
+		m.baseline(nil)
+	}
 	for _, n := range names {
 		if !m.seen[n] {
 			m.seen[n], m.pending[n] = true, 0

@@ -207,16 +207,14 @@ func (s *Store) save() error {
 	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
 		return err
 	}
-	temp := s.path + ".tmp"
-	if err := writeSynced(temp, data, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(temp, s.path)
+	return writeAtomic(s.path, data, 0o644)
 }
 
-// writeSynced 把 data 写成文件 path 并落盘。换名前先落盘：只换名不落盘时，断电后新名字下可能是一份空文件，旧的那份也没了。
-func writeSynced(path string, data []byte, perm fs.FileMode) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
+// writeAtomic 把 data 写成文件 path：先写同目录下的临时文件（path 加 .tmp）并落盘，再换名，path 下要么是旧的一份要么是完整的新一份。
+// 换名前先落盘：只换名不落盘时，断电后新名字下可能是一份空文件，旧的那份也没了。
+func writeAtomic(path string, data []byte, perm fs.FileMode) error {
+	temp := path + ".tmp"
+	f, err := os.OpenFile(temp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
 		return err
 	}
@@ -224,7 +222,10 @@ func writeSynced(path string, data []byte, perm fs.FileMode) error {
 	if err == nil {
 		err = f.Sync()
 	}
-	return errors.Join(err, f.Close())
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	return os.Rename(temp, path)
 }
 
 // marshal 同 json.Marshal，只是不把 <、>、& 写成 \u 转义，末尾不带换行。

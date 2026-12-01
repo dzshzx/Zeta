@@ -19,11 +19,10 @@ import (
 // 页面不分组、不列图标行，直接露出内容：图片是一格格按比例的大图，点开用聊天里看大图的那一页；Markdown 和文字各是一张带正文开头的卡片，
 // 点开是另一页；认不出的文件缩成末尾的一排小标签。
 
-// artifactDoc 是点开的一份文档产物：name 是文件名，正文读到前 loading，读不到时 failed 是原因。
+// artifactDoc 是点开的一份文档产物：name 是文件名，content 是读到的正文，读不到时 failed 是原因，两样都还没有就是在读。
 // chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
 type artifactDoc struct {
 	name    string
-	loading bool
 	content *coreapi.ArtifactContent
 	chunks  []string
 	failed  error
@@ -40,7 +39,7 @@ func (a *Page) openArtifact(p *chatPane, name string) {
 	if p.src == nil || p.src.Conv == nil {
 		return
 	}
-	d := &artifactDoc{name: name, loading: true, md: chatview.NewDocument()}
+	d := &artifactDoc{name: name, md: chatview.NewDocument()}
 	p.pages.stack = append(p.pages.stack, subpage{doc: d})
 	conv := p.src.Conv
 	a.run(func() {
@@ -48,7 +47,6 @@ func (a *Page) openArtifact(p *chatPane, name string) {
 		got, err := conv.ReadArtifact(ctx, name)
 		cancel()
 		a.post(func() {
-			d.loading = false
 			if err != nil {
 				d.failed = err
 				return
@@ -228,8 +226,6 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	widget.Header(c, d.name, func() { a.back(p) })
 	k := widget.Of(c)
 	switch {
-	case d.loading:
-		ui.Box(c).Grow(1).Center().Children(func() { ui.Spinner(c).Size(20, 20) })
 	case d.failed != nil:
 		ui.Box(c).Grow(1).Center().Padding(24).Children(func() {
 			ui.Text(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed))).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
@@ -249,5 +245,7 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 				}
 			})
 		})
+	default:
+		ui.Box(c).Grow(1).Center().Children(func() { ui.Spinner(c).Size(20, 20) })
 	}
 }

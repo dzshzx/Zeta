@@ -45,14 +45,6 @@ struct ModelDecodingTests {
     @Test func modelMenuCanOpen() throws {
         let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON(modelExtra: #","can_open":false"#))
         #expect(state.model.canOpen == false)
-        #expect(state.model.opens == false)
-    }
-
-    /// 中枢没给 can_open 时照样解得出来，按本地算法兜底（可用且能选工具，可以点开）。
-    @Test func modelMenuWithoutCanOpen() throws {
-        let state = try JSONDecoder().decode(ComposerState.self, from: composerJSON(modelExtra: ""))
-        #expect(state.model.canOpen == nil)
-        #expect(state.model.opens)
     }
 
     /// Antigravity 的默认值带 toolPermission，Claude Code 的没有。

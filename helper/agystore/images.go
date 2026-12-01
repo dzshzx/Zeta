@@ -83,13 +83,12 @@ func ReadUserImages(agyDir, id string) []SavedImage {
 // ReadSavedImage 按 "agy:<filename>" 引用从 brain/<id>/.zeta_images/ 读取图片（base64）。
 func ReadSavedImage(agyDir, id, ref string) (mediaType, data string, err error) {
 	name, ok := strings.CutPrefix(ref, "agy:")
-	if !ok || !IsSessionID(id) || name == "" || strings.Contains(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "..") {
+	if !ok {
 		return "", "", errors.New("bad agy image ref")
 	}
-	p := filepath.Join(agyDir, "brain", id, ".zeta_images", name)
-	fi, err := os.Lstat(p)
-	if err != nil || !fi.Mode().IsRegular() {
-		return "", "", errors.New("agy image not found")
+	p, err := sessionFileIn(filepath.Join(agyDir, "brain", id, ".zeta_images"), id, name)
+	if err != nil {
+		return "", "", err
 	}
 	raw, err := os.ReadFile(p)
 	if err != nil {

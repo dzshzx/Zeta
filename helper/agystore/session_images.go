@@ -33,7 +33,7 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 	if name, ok := strings.CutPrefix(ref, ArtifactImagePrefix); ok {
 		file, _, err = artifactFile(agyDir, id, name)
 	} else if name, ok := strings.CutPrefix(ref, MediaImagePrefix); ok {
-		file, err = mediaFile(agyDir, id, name)
+		file, err = sessionFileIn(mediaDir(agyDir, id), id, name)
 	} else {
 		return ReadSavedImage(agyDir, id, ref)
 	}
@@ -59,12 +59,12 @@ func mediaDir(agyDir, id string) string {
 	return filepath.Join(filepath.Dir(TranscriptPath(agyDir, id)), "media")
 }
 
-// mediaFile 是会话 id 的 logs/media 下名为 name 的普通文件（不跟符号链接）。
-func mediaFile(agyDir, id, name string) (string, error) {
+// sessionFileIn 是会话 id 的目录 dir 下名为 name 的普通文件（不跟符号链接）；name 只能是一个文件名，不能带路径。
+func sessionFileIn(dir, id, name string) (string, error) {
 	if !IsSessionID(id) || !safeMediaName(name) {
 		return "", errors.New("bad agy image ref")
 	}
-	p := filepath.Join(mediaDir(agyDir, id), name)
+	p := filepath.Join(dir, name)
 	if fi, err := os.Lstat(p); err != nil || !fi.Mode().IsRegular() {
 		return "", errors.New("agy image not found")
 	}
@@ -131,14 +131,7 @@ func MediaFiles(agyDir, id string) []string {
 // （做法同 FindToolOutput，同样在桥的事件队列上调用、只读文件尾部窗口 toolOutputTailBytes），读出它 media 字段指的各张图。
 // 没配上、那一步没有图时为空。
 func FindToolImages(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) []ToolImage {
-	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
-		return nil
-	}
-	steps, head, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
-	if err != nil || len(steps) == 0 {
-		return nil
-	}
-	matched, candidates := collectPairedToolResults(sessionID, toolName, callID, steps, head)
+	_, matched, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
 	var media []rawMedia
 	if matched != nil && len(matched.Media) > 0 {
 		media = matched.Media
