@@ -23,8 +23,11 @@ import (
 // 接着旧会话时，没载入的更早历史里的清单工具调用在读历史时一并给出（todo_seed），先套用它们。
 // 清单的一项是 sessionproto.Todo，客户端照它解。
 
-// todoTools 是清单工具。
+// todoTools 是清单工具。读历史时挑 todo_seed 也按它（IsTodoTool）。
 var todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
+
+// IsTodoTool 说 name 是不是清单工具。
+func IsTodoTool(name string) bool { return todoTools[name] }
 
 // createdID 认 TaskCreate 的结果里给的编号。
 var createdID = regexp.MustCompile(`^Task #(\S+) created successfully`)

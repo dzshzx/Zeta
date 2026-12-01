@@ -24,10 +24,7 @@ const (
 	maxPatchLines = 2000 // 改文件结果里的对比超过这么多行就不带，界面改用参数里的新旧内容自己比
 )
 
-var (
-	usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
-	todoTools = map[string]bool{"TodoWrite": true, "TaskCreate": true, "TaskUpdate": true, "update_steps": true}
-)
+var usageKeys = []string{"input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"}
 
 // rewindCut 认 Claude Code 剪会话（改写、删除之前的消息，stream-json 的 rewind_conversation 或终端里的 /rewind）时
 // 追加的记号：一行 last-prompt，explicit 且 rewound。被剪掉的内容还留在文件里，只是不在当前这条线上了。
@@ -576,9 +573,7 @@ func lastAnswer(events []obj) (model string, effort any, ok bool) {
 }
 
 // todoSeed 是没载入的那部分历史里的清单工具调用和它们的结果，界面据此接上更早建的任务清单。
-func todoSeed(skipped []obj) []any { return toolSeed(skipped, todoTools) }
-
-func toolSeed(skipped []obj, tools map[string]bool) []any {
+func todoSeed(skipped []obj) []any {
 	seed := []any{}
 	ids := map[string]bool{}
 	for _, e := range skipped {
@@ -589,7 +584,7 @@ func toolSeed(skipped []obj, tools map[string]bool) []any {
 			if !ok {
 				continue
 			}
-			if e["type"] == "assistant" && m["type"] == "tool_use" && tools[asString(m["name"])] {
+			if e["type"] == "assistant" && m["type"] == "tool_use" && conv.IsTodoTool(asString(m["name"])) {
 				ids[valueKey(m["id"])] = true
 				picked = append(picked, m)
 			} else if e["type"] == "user" && m["type"] == "tool_result" && ids[valueKey(m["tool_use_id"])] {
