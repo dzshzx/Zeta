@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,7 +26,8 @@ const (
 	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
 )
 
-// ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名。
+// ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名，再跟「/」和这份文件的版本（artifactVersion）。
+// 界面按位置缓存取到的图，产物被重写后版本变了、位置跟着变，界面才会重新取；取图时只看文件名，版本可以不带。
 const ArtifactImagePrefix = "agy-artifact:"
 
 // ArtifactInfo 是会话 brain/<sessionID> 目录下的一份产物摘要。
@@ -42,7 +44,7 @@ type ArtifactInfo struct {
 	Preview string `json:"preview,omitempty"`
 }
 
-// ArtifactImageRef 指向一张图片产物：File 是会话记录，Ref 是 ArtifactImagePrefix 加文件名，两项原样交给 sessions.image。
+// ArtifactImageRef 指向一张图片产物：File 是会话记录，Ref 是 ArtifactImagePrefix 加文件名和版本，两项原样交给 sessions.image。
 type ArtifactImageRef struct {
 	Kind string `json:"kind"` // 固定为 session
 	File string `json:"file"`
@@ -69,7 +71,7 @@ type artifactMeta struct {
 // （流式回答时每 100 ms 一次）：文件的大小和修改时刻没变就不再打开它。零值可用，并发安全。
 type ArtifactReader struct {
 	mu    sync.Mutex
-	heads map[string]artifactHead // 产物的真实路径 -> 上次读到的
+	heads map[string]artifactHead // 产物的真实路径加文件名（种类要看扩展名，两个名字可以链到同一个文件）-> 上次读到的
 }
 
 // artifactHead 是一份产物在大小为 size、修改时刻为 modTime 时认出的种类和预览。
@@ -87,7 +89,8 @@ const maxArtifactHeads = 1024
 func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if h, ok := r.heads[path]; ok && h.size == info.Size() && h.modTime.Equal(info.ModTime()) {
+	key := path + "\x00" + name
+	if h, ok := r.heads[key]; ok && h.size == info.Size() && h.modTime.Equal(info.ModTime()) {
 		return h
 	}
 	head := readHead(path)
@@ -98,7 +101,7 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 	if r.heads == nil || len(r.heads) >= maxArtifactHeads {
 		r.heads = map[string]artifactHead{}
 	}
-	r.heads[path] = h
+	r.heads[key] = h
 	return h
 }
 
@@ -134,7 +137,7 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 			Preview:    head.preview,
 		}
 		if item.Kind == ArtifactImage {
-			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name}
+			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name + "/" + artifactVersion(info)}
 		}
 		out = append(out, item)
 	}
@@ -148,7 +151,8 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 }
 
 // ReadArtifact 读取单份文字产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，最多读取 512 KiB（截在完整的字上）。
-// 图片和认不出的二进制只给种类和大小，不带正文：图片按 ArtifactInfo.Image 另取。
+// 图片和认不出的二进制只给种类和大小，不带正文：图片按 ArtifactInfo.Image 另取。种类和清单一样只看文件开头 artifactHeadBytes 字节，
+// 清单里是文字的这里一定给正文；开头之后不是合法 UTF-8 的字节换成 U+FFFD。
 func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	target, info, err := artifactFile(agyDir, sessionID, name)
 	if err != nil {
@@ -169,10 +173,16 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	if truncated {
 		buf = trimPartialRune(buf[:maxArtifactBytes])
 	}
-	if out.Kind = artifactKind(name, buf); out.Kind == ArtifactMarkdown || out.Kind == ArtifactText {
-		out.Content, out.Truncated = string(buf), truncated
+	head := trimPartialRune(buf[:min(len(buf), artifactHeadBytes)])
+	if out.Kind = artifactKind(name, head); out.Kind == ArtifactMarkdown || out.Kind == ArtifactText {
+		out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
 	}
 	return out, nil
+}
+
+// artifactVersion 是产物文件现在这一份的版本：修改时刻和大小，文件被重写就变。
+func artifactVersion(info os.FileInfo) string {
+	return strconv.FormatInt(info.ModTime().UnixNano(), 36) + "-" + strconv.FormatInt(info.Size(), 36)
 }
 
 // artifactFile 是产物 name 的真实路径：名字合法、在 brain/<sessionID> 里、是普通文件。
