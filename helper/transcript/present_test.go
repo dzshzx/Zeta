@@ -160,7 +160,6 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 		{"call-mcp-phone-uri", "call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
 		{"call-mcp-phone-shell", "call_mcp_tool", `{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
 		{"mcp-double-underscore", "mcp__github__create_issue", `{"title":"bug"}`, "zh-Hans", IconPuzzle, "github · create_issue", "", `"title"`, ""},
-		{"mcp-single-underscore", "mcp_linear_search", `{}`, "en", IconPuzzle, "linear · search", "", "", ""},
 		{"generic-custom", "CustomTool", `{"k":1}`, "zh-Hans", IconWrench, "CustomTool", "", `"k"`, ""},
 		{"generic-blank", "   ", ``, "en", IconWrench, "Tool", "", "", ""},
 	})

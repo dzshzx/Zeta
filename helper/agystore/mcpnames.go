@@ -3,7 +3,6 @@ package agystore
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -31,7 +30,7 @@ func configuredMCPServers() []string {
 	if err != nil {
 		return nil
 	}
-	path := filepath.Join(home, ".gemini", "config", "mcp_config.json")
+	path := MCPConfigPath(home)
 	c := &mcpServerCache
 	c.Lock()
 	defer c.Unlock()

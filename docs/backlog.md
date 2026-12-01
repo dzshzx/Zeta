@@ -16,7 +16,7 @@
 - [ ] **`new` 回成功但没带对话编号时，空白新对话的「正在开」标记不复位。** `Conversation` 的 `blankOpening` 在这种应答下一直是真（Android 和中枢对设备清单的看法不一致时才会这样），要等第一份设备快照换上新的空白对话才清掉。读代码得出。
 - [ ] **读配置失败后不自动再试。** 聊天页的 `refreshClaudeDefaults` 在本机 Debian 上读失败后，要等可用状态、设备或引擎变了才重读（第一份设备快照只给不靠 Debian 的直连设备补读一次）；设置里几页（如 `HostSettingsScreen`）读失败后要重新进页面才重读。读代码得出，没有在设备上核实。
 - [ ] **进程起来后第一条是 `!` 命令时，hook 附加上下文的提示位置两边不一样。** 对话进行中排在那条命令后面，读历史时（`helper/history.go` 的 `!` 命令那一支不接 hook 提示）排在之后第一条普通消息后面。在那一支里直接接上会把命令和它的输出隔开。
-- [ ] **插件和工作区里配的 MCP 服务器也按服务器清单切分工具名。** Antigravity 直接调的 MCP 工具名是 `mcp_<服务器>_<工具>`，服务器名照原样拼进去。`helper/agystore` 的 `NormalizeMCPToolName` 只按用户级配置 `~/.gemini/config/mcp_config.json` 的服务器名（加上 `phone`）切（`mcpnames.go`）；插件（`~/.gemini/config/plugins/*/mcp_config.json`，按停用名单跳过）和工作区（`.agents/plugins/*/mcp_config.json`）里配的服务器对不上，名字原样留着，展示时服务器名或工具名带下划线就整段作标题（`helper/transcript/present.go` 的 `agyMcpTitle`），服务器名以 `phone_` 开头的这类服务器也会被当成手机工具。清单的读法和停用名单在 `helper/claudecfg/agymcp.go` 的 `scanAgyMcp`；它引用 `agystore`，`agystore` 不能反过来引用它，要把读清单挪到两边都能用的包里。
+- [ ] **插件和工作区里配的 MCP 服务器也按服务器清单切分工具名。** Antigravity 直接调的 MCP 工具名是 `mcp_<服务器>_<工具>`，服务器名照原样拼进去。`helper/agystore` 的 `NormalizeMCPToolName` 只按用户级配置 `~/.gemini/config/mcp_config.json` 的服务器名（加上 `phone`）切（`mcpnames.go`）；插件（`~/.gemini/config/plugins/*/mcp_config.json`，按停用名单跳过）和工作区（`.agents/plugins/*/mcp_config.json`）里配的服务器对不上，服务器名或工具名带下划线时名字原样留着，展示时整段作标题（`helper/transcript/present.go` 的 `presentMcpOrGenericTool`），服务器名以 `phone_` 开头的这类服务器也会被当成手机工具。清单的读法和停用名单在 `helper/claudecfg/agymcp.go` 的 `scanAgyMcp`；它引用 `agystore`，`agystore` 不能反过来引用它，要把读清单挪到两边都能用的包里。
 
 ## 新功能与体验
 

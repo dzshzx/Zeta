@@ -14,11 +14,11 @@ func writeAgyMCPConfig(t *testing.T, body string) {
 	if body == "" {
 		return
 	}
-	dir := filepath.Join(home, ".gemini", "config")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	path := MCPConfigPath(home)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "mcp_config.json"), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -43,8 +43,10 @@ func TestNormalizeMCPToolNameByConfiguredServers(t *testing.T) {
 		"mcp_github_create_issue":                              "mcp__github__create_issue",
 		"mcp_windows-mcp_Click":                                "mcp__windows-mcp__Click",
 		"mcp_phone_tap":                                        "mcp__phone__tap",
-		// 没配的服务器原样留着，展示时不猜（helper/transcript 的 agyMcpTitle）
+		// 没配的服务器：恰好一个下划线时只有一种分法，多了分不出，原样留着
+		"mcp_linear_search":      "mcp__linear__search",
 		"mcp_linear_list_issues": "mcp_linear_list_issues",
+		"mcp_linear_":            "mcp_linear_",
 		"mcp__phone__tap":        "mcp__phone__tap",
 		"phone:tap":              "mcp__phone__tap",
 		"run_command":            "run_command",
@@ -65,7 +67,7 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	if got := NormalizeMCPToolName("mcp_phone_tap"); got != "mcp__phone__tap" {
 		t.Errorf("没有配置时手机工具 = %q", got)
 	}
-	path := filepath.Join(os.Getenv("HOME"), ".gemini", "config", "mcp_config.json")
+	path := MCPConfigPath(os.Getenv("HOME"))
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}

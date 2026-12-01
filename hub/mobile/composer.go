@@ -521,8 +521,11 @@ func (m *composer) signature() string {
 }
 
 // track 看正跟着的对话的草稿：记的地方换了（新对话拿到了会话号）就去掉原来那条、照输入栏手里的重记，样子变了就记下、约一秒后存盘。
-// 字、图片和附件都在输入栏手里，重记不丢东西。
+// 字、图片和附件都在输入栏手里，重记不丢东西。草稿归界面管时（Config.UIDrafts）不记。
 func (b *draftBook) track(m *composer, ch *hub.Chat, s chat.State) {
+	if m.core.uiDrafts {
+		return
+	}
 	key := draftKey(ch, s)
 	if key != b.key {
 		if old := b.key; old != "" {
@@ -663,9 +666,7 @@ func (m *composer) typed(text string, caret int) SlashView {
 		return out
 	}
 	s := ch.Conv.State()
-	if !m.core.uiDrafts {
-		m.book.track(m, ch, s)
-	}
+	m.book.track(m, ch, s)
 	_, cmds, typing := comp.SuggestCommands(text, comp.UTF16ToRunes(text, caret), s, true)
 	shouldPrepare := comp.ShouldPrepareForSlash(m.typing, typing, true, ch.CwdProblem, s)
 	m.typing = typing
