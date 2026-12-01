@@ -1,6 +1,6 @@
 # Zeta 设备测试与模拟器参考
 
-本文记录 Android 模拟器环境搭建、并行开发与设备占用锁、`tools/phone-run`、`tools/vd` 及假 Claude 剧本的详细用法。
+本文记录 Android 模拟器环境搭建、并行开发与设备占用锁、`tools/phone-run`、`tools/vd` 及假 Claude 剧本的详细用法，以及每个工作项的交回标准。
 
 ## 1. 测试设备与 Android 模拟器
 
@@ -94,3 +94,14 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <�
   - 临时改设置用 `vd prefs-set`（Android 独有键）和 `vd hub-prefs-set`（中枢键，首次改动自动备份原状态，`vd stop` 自动恢复）。
   - 通过 Intent 传入文件：`am start --display <屏号> -n <包名>/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t <mime> --eu android.intent.extra.STREAM file:///data/user/0/<包名>/files/<名字>`。
   - 触发通知栏停止：`am startservice -n <包名>/com.dzshzx.zeta.core.AgentService -a <包名>.action.STOP`。
+
+## 6. 交回标准
+
+每一个工作项都按下面几条交回：
+
+- `wt land` 通过。
+- 动了 `hub/`、`client/`、`helper/` 或 `app/` 的中枢桥接（`core/hub/`）：成套验收通过（`tools/acceptance`，见上文「成套验收」）。
+- 动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）：升级测试通过（`tools/acceptance upgrade`）。
+- 动了 `ios/`：本机过 SwiftLint 即可；iOS CI 只手动跑，等维护者要求时再跑（见 `AGENTS.md`），交回时注明 iOS 改动未经编译。
+- 用新的一份替换旧的一份时，旧的在同一次合入里删掉，没删不算完成。
+- 一项在一个会话里做完；做不完就先拆成几项写回它所在的清单。
