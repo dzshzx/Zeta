@@ -20,7 +20,7 @@ private struct SwarmSection: View {
                         }
                     }
                     Spacer()
-                    Text(member.status).font(.caption).foregroundStyle(.secondary)
+                    Text(member.statusLabel).font(.caption).foregroundStyle(.secondary)
                 }
             }
         }
