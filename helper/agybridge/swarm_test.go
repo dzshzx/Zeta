@@ -97,7 +97,11 @@ func newFakeTimerController() *fakeTimerController {
 	return &fakeTimerController{armedCh: make(chan *fakeTimerEntry, 64)}
 }
 
-func (c *fakeTimerController) afterFunc(_ time.Duration, fn func()) func() bool {
+func (c *fakeTimerController) afterFunc(d time.Duration, fn func()) func() bool {
+	// 这里只管轮外流的无活动定时器；工具完成后排的图片复查不算在内，这些测试里也不让它到点
+	if d == mediaRecheckDelay {
+		return func() bool { return true }
+	}
 	e := &fakeTimerEntry{fn: fn}
 	c.mu.Lock()
 	c.timers = append(c.timers, e)

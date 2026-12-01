@@ -1,7 +1,8 @@
 #!/bin/bash
 # Antigravity 会话产物页的模拟器走查（假 agy：答一轮并往会话目录里放四样产物）：
 #   1. 切到 Antigravity 发一条，等答完；这一轮里 read_file 读了一张图（图落在会话的 logs/media 下，工具结果只带位置），
-#      聊天里要经核心的 sessions.image 取回才画得出来；
+#      聊天里要经核心的 sessions.image 取回才画得出来。假 agy 照真实 agy 会有的先后：先发「工具完成」，图和记录行晚一点才落盘，
+#      桥先发不带图的结果、配上图以后再发一遍，那一步里要补出这张图；
 #   2. 聊天页「更多」菜单里出现「产物 (4)」，点进产物页：图片卡片、文档卡片、不能预览的文件都在；
 #      卡片上的正文预览盖着一层挡点击的层，不在控件树里，这里只截图（03-artifacts-page.png），样子由截图测试 ArtifactsShots 管；
 #   3. 点文档卡片，整篇打开（看得到预览里没有的末尾一行），返回；
@@ -51,9 +52,10 @@ fi
 ROOT_ID="__ROOT_ID__"
 BRAIN="${HOME}/.gemini/antigravity-cli/brain/$ROOT_ID"
 
-write_artifacts() {
+# read_file 读到的图：agy 把图写进 logs/media，再写指过去的记录行。这两样和「工具完成」的通知没有固定的先后（1.5.21 实测），
+# 这里放在通知之后。
+land_tool_image() {
   local logs="$BRAIN/.system_generated/logs"
-  # read_file 读到的图：agy 先把图写进 logs/media，再写指过去的记录行（1.5.20 实测的先后）
   mkdir -p "$logs/media"
   printf '%s' "__PNG_B64__" | base64 -d >"$logs/media/step_2_media_0.png"
   cat >"$logs/transcript.jsonl" <<JSONL
@@ -62,6 +64,9 @@ write_artifacts() {
 {"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-29T06:50:33Z","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file://$logs/media/step_2_media_0.png"}]}
 {"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:34Z","model":"gemini-4-neon-high","content":"Artifacts ready."}
 JSONL
+}
+
+write_artifacts() {
   {
     printf '# Walkthrough plan\n\nFirst paragraph of the plan.\n\n'
     for i in $(seq 1 30); do printf -- '- step %s of the plan\n' "$i"; done
@@ -85,6 +90,8 @@ while IFS= read -r line; do
     write_artifacts
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"tool_call","toolCallId":"call-shot","name":"read_file","kind":"read","status":"in_progress","rawInput":{"Path":"/w/shot.png"}}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-shot","name":"read_file","kind":"read","status":"completed","rawInput":{"Path":"/w/shot.png"},"rawOutput":"Showing binary file of type image/png","content":[{"type":"content","content":{"type":"text","text":"Showing binary file of type image/png"}}]}}}\n' "$ROOT_ID"
+    sleep 0.2
+    land_tool_image
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"session_info_update","title":"Artifacts Walk"}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Artifacts ready."}}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"

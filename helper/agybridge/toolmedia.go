@@ -1,29 +1,61 @@
 package agybridge
 
 import (
+	"maps"
+	"slices"
+	"time"
+
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
-// agy 的 ACP 不带工具读到的图片数据：1.5.20 实测 read_file 读一张图片，完成时只推一句
-// 「Showing binary file of type image/png」，图存在会话的 logs/media 目录里，由会话记录那一步的 media 字段指过去。
-// 所以工具完成时到那个目录看有没有新落盘的文件，有才去记录里按调用配对，把图补进这一步的结果。
+// agy 的 ACP 不带工具读到的图片数据：read_file 读一张图片，完成时只推一句「Showing binary file of type image/png」，
+// 图存在会话的 logs/media 目录里，由会话记录那一步的 media 字段指过去。桥看那个目录里新落盘的文件，到记录里找它属于哪一步、
+// 哪次调用，把图的位置补进那次调用的结果。
+//
+// 「工具完成」的通知和图、记录行落盘没有固定的先后（agy 1.5.21 实测前后只差几毫秒，两种顺序都有），所以不止在收到通知时查：
+// 结果里还没有图的调用先记着，过 mediaRecheckDelay 再查（连查 mediaLookupTries 次），之后每个工具完成、这一轮结束时也查；
+// 结果已经发出去的调用配上图时，把带图的结果再发一遍（核心按调用号盖掉先前那份）。
 
-// mediaLookupTries：一个新落盘的文件最多为它查这么多次记录还没配上调用，就不再为它查。
-const mediaLookupTries = 3
+const (
+	// mediaLookupTries：工具完成后定时复查这么多次；一个新落盘的文件复查这么多次还没配上调用，就不再为它读记录。
+	mediaLookupTries = 3
+	// mediaRecheckDelay：两次定时复查之间隔多久。
+	mediaRecheckDelay = 100 * time.Millisecond
+	// mediaAwaitingMax：最多记着这么多次还没有图的调用，再多时不再等最早的。
+	mediaAwaitingMax = 32
+)
 
-// toolMedia 记着会话 logs/media 目录里哪些文件已经看过、哪些还没配上调用。只在事件循环上用。
+// awaitingTool 是一次已经完成（或正在收尾）、结果里还没有图的调用。
+type awaitingTool struct {
+	callID string
+	tr     *trackedTool
+}
+
+// toolMedia 记着会话 logs/media 目录里哪些文件已经看过、哪些还没配上调用，和哪些调用还可能等到图。只在事件循环上用。
 type toolMedia struct {
-	seen    map[string]bool
-	pending map[string]int // 新落盘、还没配上调用的文件 -> 已经为它查过几次
+	seen        map[string]bool
+	unclaimed   map[string]int // 新落盘、还没配上调用的文件 -> 定时复查时已经为它查过几次
+	awaiting    []awaitingTool // 按完成的先后
+	rechecks    int            // 还要定时复查几次
+	stopRecheck func() bool    // 排着的那次复查；没排时是 nil
 }
 
 // baseline 把目录里现有的文件都算作看过：会话建好或接上、还没发出任何一轮时调用，接着用的旧会话里以前的图不算新落盘的。
 // 不能等到第一个工具开始时再记：读文件这类工具从开始到落盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
 func (m *toolMedia) baseline(names []string) {
-	m.seen, m.pending = make(map[string]bool, len(names)), map[string]int{}
+	m.reset()
+	m.seen, m.unclaimed = make(map[string]bool, len(names)), map[string]int{}
 	for _, n := range names {
 		m.seen[n] = true
 	}
+}
+
+// reset 忘掉全部状态并撤掉排着的复查：会话结束或换了会话时调用。
+func (m *toolMedia) reset() {
+	if m.stopRecheck != nil {
+		m.stopRecheck()
+	}
+	*m = toolMedia{}
 }
 
 // arrived 记下 names 里新出现的文件，报告现在有没有还没配上调用的。
@@ -33,35 +65,111 @@ func (m *toolMedia) arrived(names []string) bool {
 	}
 	for _, n := range names {
 		if !m.seen[n] {
-			m.seen[n], m.pending[n] = true, 0
+			m.seen[n], m.unclaimed[n] = true, 0
 		}
 	}
-	return len(m.pending) > 0
+	return len(m.unclaimed) > 0
 }
 
-// looked 记一次查找的结果：claimed 配上了，其余的各记一次，查够 mediaLookupTries 次的不再等。
-func (m *toolMedia) looked(claimed []agystore.ToolImage) {
-	for _, img := range claimed {
-		delete(m.pending, img.Name)
+// await 记下一次结果里还没有图的调用。
+func (m *toolMedia) await(callID string, tr *trackedTool) {
+	if len(m.awaiting) >= mediaAwaitingMax {
+		m.awaiting = slices.Delete(m.awaiting, 0, len(m.awaiting)-mediaAwaitingMax+1)
 	}
-	for n, tries := range m.pending {
+	m.awaiting = append(m.awaiting, awaitingTool{callID: callID, tr: tr})
+}
+
+// claim 把 step 配给最早一次对得上的调用并返回它；图不再算没配上的。没有对得上的调用时 ok 为假。
+func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
+	i := slices.IndexFunc(m.awaiting, func(a awaitingTool) bool { return step.Matches(a.tr.name, a.callID, a.tr.rawInput) })
+	if i < 0 {
+		return awaitingTool{}, false
+	}
+	a = m.awaiting[i]
+	m.awaiting = slices.Delete(m.awaiting, i, i+1)
+	for _, img := range step.Images {
+		delete(m.unclaimed, img.Name)
+	}
+	return a, true
+}
+
+// rechecked 给还没配上调用的文件各记一次定时复查，查够 mediaLookupTries 次的不再等。
+func (m *toolMedia) rechecked() {
+	for n, tries := range m.unclaimed {
 		if tries+1 >= mediaLookupTries {
-			delete(m.pending, n)
+			delete(m.unclaimed, n)
 		} else {
-			m.pending[n] = tries + 1
+			m.unclaimed[n] = tries + 1
 		}
 	}
 }
 
-// fillToolImagesFromDisk 在工具完成、ACP 没带图时，把这次调用落盘的图的位置补进 tr.images。图不在这里读：
-// 结果里只带位置（同会话记录里读出来的工具结果），界面画到时经 sessions.image 取。
+// fillToolImagesFromDisk 在工具完成、结果还没发出时调用：ACP 没带图的，这次调用落盘的图已经在盘上就把位置补进 tr.images，
+// 还不在就记着并排上复查。图不在这里读：结果里只带位置（同会话记录里读出来的工具结果），界面画到时经 sessions.image 取。
 func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
-	if len(tr.images) > 0 || !b.media.arrived(agystore.MediaFiles(b.agyDir, b.sessionID)) {
+	if len(tr.images) > 0 {
 		return
 	}
-	found := agystore.FindToolImages(b.agyDir, b.sessionID, tr.name, callID, tr.rawInput)
-	b.media.looked(found)
-	for _, img := range found {
-		tr.images = append(tr.images, toolImage{ref: img.Ref})
+	b.media.await(callID, tr)
+	b.claimToolMedia()
+	if len(tr.images) == 0 {
+		b.media.rechecks = mediaLookupTries
+		b.scheduleMediaRecheck()
 	}
+}
+
+// claimToolMedia 看 logs/media 里有没有新落盘的文件，有就到记录里找它们各属于哪一步，配给等着图的调用；
+// 配上的调用结果已经发出去时，把带图的结果再发一遍。
+func (b *bridge) claimToolMedia() {
+	m := &b.media
+	if !m.arrived(agystore.MediaFiles(b.agyDir, b.sessionID)) {
+		return
+	}
+	names := slices.Sorted(maps.Keys(m.unclaimed))
+	for _, step := range agystore.FindMediaSteps(b.agyDir, b.sessionID, names) {
+		a, ok := m.claim(step)
+		if !ok {
+			continue
+		}
+		for _, img := range step.Images {
+			a.tr.images = append(a.tr.images, toolImage{ref: img.Ref})
+		}
+		if a.tr.done {
+			b.emitToolResult(a.callID, a.tr)
+		}
+	}
+}
+
+// scheduleMediaRecheck 排一次定时复查；已经排着、或复查次数用完时不排。没有事件队列时也不排：定时器在别的 goroutine 上到点，
+// 回调只能投到事件队列上跑（下一个工具完成、一轮结束时照样会查）。
+func (b *bridge) scheduleMediaRecheck() {
+	m := &b.media
+	if b.events == nil || m.stopRecheck != nil || m.rechecks <= 0 {
+		return
+	}
+	m.stopRecheck = b.after(mediaRecheckDelay, func() { b.postToLoop(b.onMediaRecheck) })
+}
+
+func (b *bridge) onMediaRecheck() {
+	m := &b.media
+	if m.stopRecheck == nil || b.closing.Load() {
+		return
+	}
+	m.stopRecheck = nil
+	m.rechecks--
+	b.claimToolMedia()
+	m.rechecked()
+	if len(m.awaiting) > 0 {
+		b.scheduleMediaRecheck()
+	}
+}
+
+// settleToolMedia 在一轮结束、发 result 之前调用：最后查一次，之后不再等这一轮里的调用。
+func (b *bridge) settleToolMedia() {
+	m := &b.media
+	b.claimToolMedia()
+	if m.stopRecheck != nil {
+		m.stopRecheck()
+	}
+	m.awaiting, m.rechecks, m.stopRecheck = nil, 0, nil
 }

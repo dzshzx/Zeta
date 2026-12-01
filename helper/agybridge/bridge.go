@@ -193,6 +193,14 @@ func (b *bridge) runOnLoop(fn func()) bool {
 	return b.events.do(fn)
 }
 
+// after 过 d 之后在另一个 goroutine 里调 fn，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
+func (b *bridge) after(d time.Duration, fn func()) func() bool {
+	if b.afterFunc != nil {
+		return b.afterFunc(d, fn)
+	}
+	return time.AfterFunc(d, fn).Stop
+}
+
 // postToLoop 把 fn 投递到桥的事件队列；未启动事件队列的单元测试直接执行。
 func (b *bridge) postToLoop(fn func()) bool {
 	if b.events == nil {
@@ -406,7 +414,7 @@ func (b *bridge) cleanupSession(closeRemote bool) {
 		sid = b.sessionID
 		unpromptedNew = sid != "" && !b.resumed && !b.prompted
 		b.sessionID = ""
-		b.media = toolMedia{}
+		b.media.reset()
 	})
 	if sid == "" {
 		return
@@ -1683,6 +1691,7 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 }
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
+	b.settleToolMedia()
 	model := cmp.Or(b.currentModel, "agy")
 	win := b.contextWindow()
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)

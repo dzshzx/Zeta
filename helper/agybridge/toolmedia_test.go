@@ -2,10 +2,13 @@ package agybridge
 
 import (
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
@@ -140,24 +143,125 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 	}
 }
 
-// 新落盘的文件配不上调用时，为它查够 mediaLookupTries 次就不再等：之后的工具完成不再去读记录。
+// 新落盘的文件配不上调用时，定时复查够 mediaLookupTries 次就不再等：之后不再为它去读记录。
 func TestToolMediaStopsWaitingForUnclaimedFiles(t *testing.T) {
 	var m toolMedia
 	m.baseline([]string{"old.png"})
 	if m.arrived([]string{"old.png"}) {
 		t.Fatal("开工前就在的文件不算新落盘")
 	}
-	if !m.arrived([]string{"old.png", "a.png", "b.png"}) {
+	files := []string{"old.png", "a.png", "b.png"}
+	if !m.arrived(files) {
 		t.Fatal("新落盘的文件应当触发查找")
 	}
-	m.looked([]agystore.ToolImage{{Name: "a.png"}})
 	for i := 1; i < mediaLookupTries; i++ {
-		if !m.arrived([]string{"old.png", "a.png", "b.png"}) {
-			t.Fatalf("b.png 才查了 %d 次，应当还在等", i)
+		m.rechecked()
+		if !m.arrived(files) {
+			t.Fatalf("才复查了 %d 次，应当还在等", i)
 		}
-		m.looked(nil)
 	}
-	if m.arrived([]string{"old.png", "a.png", "b.png"}) {
-		t.Fatal("查够次数后不该再为 b.png 查找")
+	m.rechecked()
+	if m.arrived(files) {
+		t.Fatal("复查够次数后不该再为这两个文件查找")
 	}
+}
+
+// 等着图的调用只记最近 mediaAwaitingMax 次，再多时不再等最早的。
+func TestToolMediaAwaitsOnlyRecentCalls(t *testing.T) {
+	var m toolMedia
+	for i := range mediaAwaitingMax + 3 {
+		m.await(fmt.Sprintf("call-%d", i), &trackedTool{name: "read_file"})
+	}
+	if len(m.awaiting) != mediaAwaitingMax || m.awaiting[0].callID != "call-3" {
+		t.Fatalf("记着 %d 次，最早的是 %s；应是最近 %d 次、从 call-3 起", len(m.awaiting), m.awaiting[0].callID, mediaAwaitingMax)
+	}
+}
+
+// agy 发「工具完成」的通知和把图、记录行写到盘上没有固定的先后（1.5.21 实测前后只差几毫秒，两种顺序都有）。
+// 通知先到时结果先不带图发出，图和记录行落盘后桥把带图的结果再发一遍；一轮结束前才落盘的，结束时补上。
+// 补图只认这次新落盘的文件：再读同一个路径的调用，自己的图还没落盘时不会拿到上一次的那张。
+func TestToolImageLandingAfterCompletionIsSentLater(t *testing.T) {
+	h := startInProcBridge(t, testSwarmCoordSID)
+	agyDir := agystore.Dir(h.b.home)
+	transcript := agystore.TranscriptPath(agyDir, testSwarmCoordSID)
+	media := filepath.Join(filepath.Dir(transcript), "media")
+	if err := os.MkdirAll(media, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// 只接图片复查的那个定时器，由测试决定什么时候到点；别的定时器不触发
+	rechecks := make(chan func(), 16)
+	h.b.runOnLoop(func() {
+		h.b.agyDir = agyDir
+		h.b.media.baseline(nil)
+		h.b.afterFunc = func(d time.Duration, fn func()) func() bool {
+			if d == mediaRecheckDelay {
+				rechecks <- fn
+			}
+			return func() bool { return true }
+		}
+	})
+	recheck := func() {
+		t.Helper()
+		select {
+		case fn := <-rechecks:
+			fn()
+		case <-time.After(5 * time.Second):
+			t.Fatal("工具完成后结果里没有图，应当排上一次复查")
+		}
+	}
+	var lines []string
+	land := func(planner, step int, path, file, tail string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(media, file), pngBytes(tail), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines,
+			fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{"Path":"\"%s\""}}]}`, planner, path),
+			fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file://%s"}]}`,
+				step, filepath.ToSlash(filepath.Join(media, file))))
+		if err := os.WriteFile(transcript, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const binary = "Showing binary file of type image/png"
+	read := func(id, path string) []string {
+		t.Helper()
+		for _, status := range []string{"in_progress", "completed"} {
+			u := map[string]any{"sessionUpdate": "tool_call", "toolCallId": id, "name": "read_file", "kind": "read", "status": status, "rawInput": map[string]any{"Path": path}}
+			if status == "completed" {
+				u["sessionUpdate"], u["rawOutput"] = "tool_call_update", binary
+			}
+			h.sendACP(acpUpdateMsg(testSwarmCoordSID, u))
+		}
+		_, refs := toolResultImages(t, h.waitOut("工具 "+id+" 的结果", isToolResultFor(id)), id)
+		return refs
+	}
+	resent := func(id, wantRef string) {
+		t.Helper()
+		text, refs := toolResultImages(t, h.waitOut("工具 "+id+" 补发的结果", isToolResultFor(id)), id)
+		if text != binary || !slices.Equal(refs, []string{wantRef}) {
+			t.Fatalf("%s 补发的结果：文字 %q，图 %q；应是原来的文字加 %q", id, text, refs, wantRef)
+		}
+	}
+
+	h.sendStdin(map[string]any{"type": "user", "uuid": "u-img", "message": map[string]any{"content": "看图"}})
+	prompt := h.waitACP("session/prompt", func(m rpcMsg) bool { return m.Method == "session/prompt" })
+
+	// 通知先到：这时盘上什么都没有，结果先不带图
+	if refs := read("call-a", "/w/shot.png"); len(refs) != 0 {
+		t.Fatalf("图还没落盘，结果不该带图：%q", refs)
+	}
+	land(1, 2, "/w/shot.png", "step_2_media_0.png", "A")
+	recheck()
+	resent("call-a", agystore.MediaImagePrefix+"step_2_media_0.png")
+
+	// 再读同一个路径：自己的图还没落盘，上一次的那张不是新落盘的，不能配给它
+	if refs := read("call-b", "/w/shot.png"); len(refs) != 0 {
+		t.Fatalf("第二次读的图还没落盘，不该拿到上一次的图：%q", refs)
+	}
+	// 一轮结束前才落盘：没有再等到复查，结束时补上，排在这一轮的 result 前面
+	land(3, 4, "/w/shot.png", "step_4_media_0.png", "B")
+	h.sendACP(map[string]any{"jsonrpc": "2.0", "id": prompt.ID, "result": map[string]any{"stopReason": "end_turn"}})
+	resent("call-b", agystore.MediaImagePrefix+"step_4_media_0.png")
+	h.waitOut("这一轮的结果", func(ev map[string]any) bool { return ev["type"] == "result" })
 }

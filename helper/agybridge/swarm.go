@@ -99,12 +99,7 @@ func (b *bridge) touchOutOfTurnLocked() {
 			b.onOutOfTurnIdle(ts, gen)
 		})
 	}
-	if b.afterFunc != nil {
-		b.outOfTurnStop = b.afterFunc(timeout, fire)
-		return
-	}
-	timer := time.AfterFunc(timeout, fire)
-	b.outOfTurnStop = timer.Stop
+	b.outOfTurnStop = b.after(timeout, fire)
 }
 
 func (b *bridge) stopOutOfTurnTimerLocked() {

@@ -102,6 +102,7 @@ type trackedTool struct {
 	rawInput        json.RawMessage
 	patch           map[string]any
 	texts           []string
+	failed          bool // 完成时报的是失败；done 之后才有意义
 	images          []toolImage
 	subagentID      string
 	subagentDesc    string
@@ -505,8 +506,31 @@ func findUUIDInAny(v any) string {
 	return ""
 }
 
+// emitFinishedToolResult 发出刚完成的调用的结果，并把结果的文字和成败记在 tr 上：之后配上图时照着再发一遍（emitToolResult）。
 func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToolUpdate) {
 	resText := toolResultText(tr, u.RawOutput)
+	tr.texts, tr.failed = nil, u.Status == "failed"
+	if resText != "" {
+		tr.texts = []string{resText}
+	}
+	b.emitToolResult(callID, tr)
+	if tr.name == "invoke_subagent" && tr.subagentID != "" {
+		if isAsyncSubagentLaunch(resText) {
+			b.markAsyncSubagent(tr.subagentID)
+		} else {
+			status := "completed"
+			if tr.failed {
+				status = "failed"
+			}
+			b.finishActiveTask(tr.subagentID, status, "")
+		}
+	}
+}
+
+// emitToolResult 发出已完成的调用 callID 的结果：文字、图（落盘的只带位置）和结构化的改动。同一次调用可以发不止一遍，
+// 核心按调用号用后一份盖掉前一份。
+func (b *bridge) emitToolResult(callID string, tr *trackedTool) {
+	resText := strings.Join(tr.texts, "\n")
 	var content any = resText
 	if len(tr.images) > 0 {
 		blocks := make([]any, 0, len(tr.images)+1)
@@ -525,24 +549,13 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 		}
 		content = blocks
 	}
-	ev := toolResultEvent("", callID, u.Status == "failed", content)
+	ev := toolResultEvent("", callID, tr.failed, content)
 	if tr.patch != nil {
 		ev["tool_use_result"] = tr.patch
 	} else if tr.name == "invoke_subagent" && tr.subagentID != "" {
 		ev["tool_use_result"] = map[string]any{"agentId": tr.subagentID}
 	}
 	b.emit(ev)
-	if tr.name == "invoke_subagent" && tr.subagentID != "" {
-		if isAsyncSubagentLaunch(resText) {
-			b.markAsyncSubagent(tr.subagentID)
-		} else {
-			status := "completed"
-			if u.Status == "failed" {
-				status = "failed"
-			}
-			b.finishActiveTask(tr.subagentID, status, "")
-		}
-	}
 }
 
 func isAsyncSubagentLaunch(out string) bool {
