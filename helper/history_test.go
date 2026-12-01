@@ -2,8 +2,11 @@ package main
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/conv"
 )
 
 func userLine(uuid, text string) string {
@@ -275,6 +278,10 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 	}
 	if out[2]["hook_event"] != "SessionStart" || out[2]["text"] != "第一段\n第二段" {
 		t.Errorf("hook %v", out[2])
+	}
+	// 表头报上记录里有过的各段（一段一个指纹），别的 hook 事件的不算
+	if want := []any{conv.HookContextKey("第一段"), conv.HookContextKey("第二段")}; !reflect.DeepEqual(out[0]["hook_seen"], want) {
+		t.Errorf("hook_seen %v，应为 %v", out[0]["hook_seen"], want)
 	}
 }
 

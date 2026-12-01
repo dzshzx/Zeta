@@ -21,6 +21,8 @@ type process struct {
 	waiting map[string]func(controlResponse)
 	// 已经提示过的插件错误（plugin_errors 每一轮的 init 里都有，同一个进程每条只提示一次）
 	pluginErrors map[pluginError]bool
+	// SessionStart hook 给的、还没轮到显示的附加上下文，见 hookcontext.go
+	hookContext []string
 	// unanswered 是问了额度、还在等应答的请求：这条连接结束时各调一次里面的函数（之后到的应答不再读）。
 	unanswered map[*func()]struct{}
 }
