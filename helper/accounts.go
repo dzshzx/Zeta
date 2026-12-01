@@ -91,10 +91,6 @@ func handleAccounts(ctx context.Context, e *env, method, lang string, params jso
 	if !strings.HasPrefix(method, "accounts.") {
 		return nil, errors.New("unknown method: " + method)
 	}
-	if method == "accounts.login_cancel" {
-		h.cancelLogin()
-		return struct{}{}, nil
-	}
 	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
 	defer cancel()
 	return dispatchAccounts(ctx, method, p, h.accounts(e, lang))
@@ -123,6 +119,9 @@ func dispatchAccounts(ctx context.Context, method string, p accountsParams, h ac
 		result, err = h.LoginStart(ctx)
 	case "accounts.login_code":
 		result, err = h.LoginSubmit(ctx, p.Code)
+	case "accounts.login_cancel":
+		h.LoginCancel()
+		result = struct{}{}
 	case "accounts.remove":
 		err = h.Remove(ctx, p.Name)
 		result = struct{}{}

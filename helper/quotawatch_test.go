@@ -55,7 +55,7 @@ func TestQuotaSinkTellsTheWatch(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	told := 0
-	q := newQuotaSink(claudeHarness{}.quota(newEnvAt(home, "zeta")), func() { told++ })
+	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), func() { told++ })
 	q.RateLimit([]byte(`{"status":"allowed","rateLimitType":"five_hour","unifiedWindows":{"five_hour":{"utilization":10,"resetsAt":1795057510,"status":"allowed"}}}`))
 	if told != 1 {
 		t.Fatalf("存了额度事件该通知一次：%d", told)
@@ -107,7 +107,7 @@ func TestQuotaHiddenOnRelay(t *testing.T) {
 	if got := mustAccounts(t, e, "quota.usage", `{"response":`+serveUsage+`}`); got["snapshot"] != nil || got["relay"] != "gw" {
 		t.Fatalf("在用中转时 quota.usage：%v", got)
 	}
-	q := newQuotaSink(claudeHarness{}.quota(e), nil)
+	q := newQuotaSink(harnessFor("claude").quota(e), nil)
 	if q.Subscribed() || q.ClaimQuery() {
 		t.Fatal("在用中转时对话不该顺便问额度")
 	}
@@ -159,7 +159,7 @@ func TestQuotaLoginEnded(t *testing.T) {
 	if cur, _ := list["current"].(map[string]any); cur == nil || cur["loginEnded"] != true {
 		t.Fatalf("accounts.list 在用的该带 loginEnded：%v", list)
 	}
-	q := newQuotaSink(claudeHarness{}.quota(e), nil)
+	q := newQuotaSink(harnessFor("claude").quota(e), nil)
 	if q.Subscribed() || q.ClaimQuery() {
 		t.Fatal("失效时对话不该顺便问额度")
 	}
