@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.hub.HubAccountsPatch
+import com.dzshzx.zeta.i18n.Strings
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -28,6 +29,12 @@ class QuotaService(
     /** 在用账号的登录已失效（中枢说的）：没有额度可显示，只说一句。 */
     var loginEnded by mutableStateOf(false)
         private set
+
+    /** 没有订阅额度可显示时界面只说的那一句：在用中转，或在用账号登录已失效；有额度可显示时为 null。 */
+    val unavailableNote: String?
+        get() =
+            relay?.let { Strings.settingsAccountsQuotaRelay(it) }
+                ?: Strings.settingsAccountsLoginEnded().takeIf { loginEnded }
 
     var snapshot by mutableStateOf<QuotaSnapshot?>(null)
         private set

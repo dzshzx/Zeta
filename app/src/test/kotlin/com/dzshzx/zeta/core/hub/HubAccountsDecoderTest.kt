@@ -9,8 +9,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 中枢给 Android 桥的 `accounts` JSON（`hub/mobile` 的 `Accounts`）里登录已失效的标记：账号上的 `login_ended`、顶层的
- * `quota_login_ended`，为假时省略。
+ * 中枢给 Android 桥的 `accounts` JSON（`hub/mobile` 的 `Accounts`）里登录已失效的标记：账号上的 `expired`、额度视图 `quota` 的
+ * `login_ended`。
  */
 class HubAccountsDecoderTest {
     private fun decode(text: String) =
@@ -23,15 +23,14 @@ class HubAccountsDecoderTest {
                 """
                 {"loaded":true,
                  "accounts":[
-                   {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":true,"login_ended":true},
+                   {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":true},
                    {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":false}],
-                 "quota_login_ended":true}
+                 "quota":{"login_ended":true,"footnote":"登录已失效","windows":[]}}
                 """,
             )
         val state = patch.state!!
-        assertTrue(state.current!!.loginEnded)
-        assertTrue(state.current.expired(now = 0L))
-        assertEquals(listOf(true, false), state.all.map { it.loginEnded })
+        assertTrue(state.current!!.expired)
+        assertEquals(listOf(true, false), state.all.map { it.expired })
         assertTrue(patch.quotaLoginEnded)
         assertNull(patch.quotaSnapshot)
     }
@@ -44,20 +43,14 @@ class HubAccountsDecoderTest {
                 {"loaded":true,
                  "accounts":[
                    {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":false},
-                   {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":true,"login_ended":true}],
+                   {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":true}],
+                 "quota":{"login_ended":false,"footnote":"","windows":[]},
                  "quota_snapshot":{"windows":[],"updatedAt":"2026-11-18T07:00:00Z"}}
                 """,
             )
         val state = patch.state!!
-        assertFalse(state.current!!.expired(now = 0L))
-        assertEquals(listOf(false, true), state.all.map { it.expired(now = 0L) })
-        assertFalse(patch.quotaLoginEnded)
-    }
-
-    @Test
-    fun relayHidesLoginEnded() {
-        val patch =
-            decode("""{"loaded":true,"accounts":[],"relay":"deepseek","quota_login_ended":true}""")
+        assertFalse(state.current!!.expired)
+        assertEquals(listOf(false, true), state.all.map { it.expired })
         assertFalse(patch.quotaLoginEnded)
     }
 }

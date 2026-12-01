@@ -98,19 +98,22 @@ func loginEnded(oauth *object) bool {
 	return ok && strings.TrimSpace(string(raw)) == `""`
 }
 
-// LoginEnded 报告 Claude Code 已经结束了在用的登录（Account.LoginEnded）；未登录时为假。只读 ~/.claude.json 和凭据文件，
-// 不看进程，比 Status 快，额度这类要常问的地方用它。
+// LoginEnded 报告 Claude Code 已经结束了在用的登录（Account.LoginEnded）；未登录时为假。不看进程，比 Status 快，额度这类要常问的
+// 地方用它：先读凭据文件，续期令牌被清空了才读大得多的 ~/.claude.json 确认还登录着。
 func (s *Switcher) LoginEnded() (bool, error) {
 	p := newPaths(s.Home)
-	config, err := readJSON(p.config)
-	if err != nil || accountUUID(config) == "" {
-		return false, err
-	}
 	credentials, err := readJSON(p.credentials)
 	if err != nil {
 		return false, err
 	}
-	return describe("", config, credentials.filter(isAccountCredential)).LoginEnded, nil
+	if oauth, err := credentials.child("claudeAiOauth"); err != nil || !loginEnded(oauth) {
+		return false, nil
+	}
+	config, err := readJSON(p.config)
+	if err != nil {
+		return false, err
+	}
+	return accountUUID(config) != "", nil
 }
 
 // liveInfo 是在用的登录；未登录为 nil。认不出是哪个号时 name 为空串，这里只报告，不拒绝。

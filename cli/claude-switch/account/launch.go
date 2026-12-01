@@ -25,14 +25,22 @@ func Environ() Launch {
 	return Launch{ConfigDir: os.Getenv("CLAUDE_CONFIG_DIR"), BaseURL: os.Getenv("ANTHROPIC_BASE_URL")}
 }
 
-// Settings 是这次起 claude 该带的 --settings 文件：切换记录（Current）指着 home 下的非账号目标（IsTarget）、且用户没自己配地址时
-// 是那份设置文件的路径，否则为空。只读切换记录、settings.json 两个小文件和一次 stat。
-func (l Launch) Settings(home string) string {
+// Target 是这次起 claude 要带上设置的非账号目标名：切换记录（Current）指着 home 下的非账号目标（IsTarget）、且用户没自己配地址时
+// 是它的名字，否则为空。只读切换记录、settings.json 两个小文件和一次 stat。
+func (l Launch) Target(home string) string {
 	name := Current(home)
 	if !IsTarget(home, name) || l.BaseURL != "" || l.ownBaseURL(home) {
 		return ""
 	}
-	return filepath.Join(home, TargetsDir, name+".json")
+	return name
+}
+
+// Settings 是这次起 claude 该带的 --settings 文件：Target 的设置文件的路径；不该带时为空。
+func (l Launch) Settings(home string) string {
+	if name := l.Target(home); name != "" {
+		return filepath.Join(home, TargetsDir, name+".json")
+	}
+	return ""
 }
 
 // ownBaseURL 是配置目录的 settings.json 恰是一个 JSON 对象、env 是对象、env.ANTHROPIC_BASE_URL 是不全是空白的字符串。

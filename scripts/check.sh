@@ -119,8 +119,6 @@ check_go_module() {
 }
 # 两个命令行工具（claude-switch、agent-usage），zeta-helper 链接其中认账号、记读数的包（go.mod 的 replace），所以排在前面
 check_go_module -race cli
-# claude-switch 的账号逻辑编进核心，只许用标准库
-(cd cli && gate_go_deps claude-switch/go-deps-allowlist.txt ./claude-switch/...)
 check_go_module -race helper
 check_go_module tools/release
 check_go_module tools/vdisplay

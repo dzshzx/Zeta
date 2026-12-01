@@ -99,7 +99,7 @@ type Host struct {
 	Lang string
 	// Package 是调用方所属的 Zeta 包（ZETA_NAME）：它自己的对话由它先收掉，不算阻碍。
 	Package string
-	// Gate 是这个核心改登录状态的闸门（见 Gate）：核心退出前关上它，等手上的做完。nil 时不等。
+	// Gate 是这个核心改登录状态的闸门（见 Gate）：核心退出前关上它，等手上的做完。
 	Gate *Gate
 	// Wait 是换号前等开着的 Claude Code 退出最多多久（调用方刚叫停的自己的对话要几秒）；0 是 8 秒。
 	Wait time.Duration

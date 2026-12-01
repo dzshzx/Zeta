@@ -92,10 +92,7 @@ func Settings(home string) string {
 
 // selectedRelay 是起 claude 时要带上设置的中转名；不带时为空。
 func selectedRelay(home string) string {
-	if path := Settings(home); path != "" {
-		return strings.TrimSuffix(filepath.Base(path), ".json")
-	}
-	return ""
+	return account.Launch{}.Target(home)
 }
 
 // effectiveRelay 和新对话启动一样：先看用户设置，再看登录 shell 传给托管脚本的环境。

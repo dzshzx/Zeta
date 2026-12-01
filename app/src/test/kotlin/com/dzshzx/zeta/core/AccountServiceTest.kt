@@ -39,8 +39,8 @@ class AccountServiceTest {
 
     @Test
     fun addSwitchAndRemoveAccountsThroughHubBridge() {
-        val accA = ClaudeAccount("claude", "a@example.com", "", "", "max", null)
-        val accB = ClaudeAccount("claude-b", "b@example.com", "", "", "max", null)
+        val accA = ClaudeAccount("claude", "a@example.com", "", "", "max")
+        val accB = ClaudeAccount("claude-b", "b@example.com", "", "", "max")
         bridge.currentState = AccountsState(current = accA, all = listOf(accA))
 
         service.refresh()

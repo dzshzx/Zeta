@@ -58,7 +58,7 @@ func NewQuota(core *coreapi.Client, source UsageSource, loop Loop, now func() ti
 
 // Snapshot 是收到的额度，界面按自己的时刻看（Snapshot.At）；还没有、不是订阅账号、登录已经结束时 ok 为 false。
 func (q *Quota) Snapshot() (s coreapi.QuotaSnapshot, ok bool) {
-	if q.snapshot == nil || q.relay != "" || q.loginEnded {
+	if q.snapshot == nil || !q.usable() {
 		return coreapi.QuotaSnapshot{}, false
 	}
 	return *q.snapshot, true
@@ -77,6 +77,9 @@ func (q *Quota) Shown() bool { return q.Subscribed() || (!q.known && q.err != ni
 // Relay 是在用的中转名；在用订阅账号、还不知道时为空。
 func (q *Quota) Relay() string { return q.relay }
 
+// usable 报告在用的是订阅账号、登录有效：这时才有额度可问、可显示。
+func (q *Quota) usable() bool { return q.relay == "" && !q.loginEnded }
+
 // LoginEnded 报告核心说过在用的登录已经结束：额度那里只说「登录已失效」（Footnote），没有窗口和「刷新」。
 func (q *Quota) LoginEnded() bool { return q.loginEnded }
 
@@ -89,7 +92,7 @@ func (q *Quota) Refresh(force bool) {
 	}
 	now := q.now()
 	stale := q.snapshot == nil || now.Sub(q.snapshot.UpdatedAt) >= staleAfter
-	ask := q.source != nil && q.relay == "" && !q.loginEnded && (force || stale) && (q.lastAsked.IsZero() || now.Sub(q.lastAsked) >= askGap)
+	ask := q.source != nil && q.usable() && (force || stale) && (q.lastAsked.IsZero() || now.Sub(q.lastAsked) >= askGap)
 	if ask {
 		q.lastAsked = now
 	}
@@ -196,7 +199,7 @@ func (q *Quota) Problem(now time.Time) string {
 	switch {
 	case q.err != nil:
 		return locales.AccountsQuotaFailed(locales.ErrorText(q.err))
-	case q.stale && q.snapshot != nil && q.relay == "" && !q.loginEnded:
+	case q.stale && q.snapshot != nil && q.usable():
 		return locales.AccountsQuotaStale(AgeText(q.snapshot.UpdatedAt, now))
 	}
 	return ""

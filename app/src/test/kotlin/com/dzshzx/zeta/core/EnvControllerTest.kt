@@ -100,7 +100,7 @@ class EnvControllerTest {
     fun claudeAccountReadsHubAndAuthStatusAtTheSameTime() {
         val authRunning = CountDownLatch(1)
         val hubDone = CountDownLatch(1)
-        val account = ClaudeAccount("alpha", "alpha@example.com", "", "", "max", null, "Max 20x")
+        val account = ClaudeAccount("alpha", "alpha@example.com", "", "", "max", "Max 20x")
         val status =
             EnvController.claudeAccountOf(
                 request = {
