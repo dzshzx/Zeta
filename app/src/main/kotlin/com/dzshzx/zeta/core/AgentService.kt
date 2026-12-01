@@ -189,6 +189,19 @@ internal object Notifier {
                 )
         }
 
+    /**
+     * 撤掉还写着“进行中”的对话通知（[progress] 发的，认走秒）：上一个进程留下的，这个进程不接着更新时用，免得它一直走秒。 完成、等你的提醒留着。
+     */
+    fun clearProgress(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        manager.activeNotifications
+            .filter {
+                it.id == ID_ALERT &&
+                    it.notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER)
+            }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
+
     /** 撤掉对话 [key] 的提醒（用户看到了，或等的请求已经处理掉）。 */
     fun clearAlert(context: Context, key: String) = cancel(context, key, ID_ALERT)
 
@@ -279,7 +292,8 @@ class AgentService : Service() {
             return START_NOT_STICKY
         }
         starting = false
-        val state = published ?: StatusNotice(active = true, busy = false, running = emptyList())
+        // 这个进程里还没发过状态：不是 [publish] 叫起来的，是上一个进程被结束后系统把服务重新起了一遍，没有要保的，当作不活跃
+        val state = published ?: StatusNotice(active = false, busy = false, running = emptyList())
         // 叫起服务以后、到这里以前对话又都结束了（比如远程主机连不上，进程一起来就退出）：
         // 系统要求 startForegroundService 叫起的服务先进前台，所以照样进一下前台再停掉，否则整个应用被系统结束
         show(state.takeIf { it.active } ?: state.copy(active = true, busy = false))
