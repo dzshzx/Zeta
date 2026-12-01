@@ -1,7 +1,8 @@
 #!/bin/bash
 # Antigravity 会话产物页的模拟器走查（假 agy：答一轮并往会话目录里放四样产物）：
 #   1. 切到 Antigravity 发一条，等答完；
-#   2. 聊天页「更多」菜单里出现「产物 (4)」，点进产物页：图片卡片、带正文预览的文档卡片、不能预览的文件都在；
+#   2. 聊天页「更多」菜单里出现「产物 (4)」，点进产物页：图片卡片、文档卡片、不能预览的文件都在；
+#      卡片上的正文预览盖着一层挡点击的层，不在控件树里，这里只截图（03-artifacts-page.png），样子由截图测试 ArtifactsShots 管；
 #   3. 点文档卡片，整篇打开（看得到预览里没有的末尾一行），返回；
 #   4. 点图片卡片，全屏看大图，返回；再返回聊天页，输入栏还在。
 # 用法：ZETA_PHONE_OWNER=agy-artifacts tools/phone-run tools/phone-tests/agy-artifacts.sh
@@ -11,8 +12,8 @@ set -euo pipefail
 ROOT_ID=7c1d4a52-3f0e-4b8a-9d61-2e5f8a7b9c10
 AGY_HOME=/home/$ZETA_LINUX_USER
 AGY_DIR=$AGY_HOME/.gemini/antigravity-cli
-# 2×2 的 PNG
-PNG_B64=iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR42mP8z8Dwn4EIwDiqEAAT1wQB7Pz3QQAAAABJRU5ErkJggg==
+# 8×8 的纯色 PNG
+PNG_B64=iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAYAAADED76LAAAAEklEQVR42mOwrf7+Hx9mGBkKABvwq4EqZlpvAAAAAElFTkSuQmCC
 
 cleanup_artifacts() {
   vd debian "
@@ -90,6 +91,8 @@ EOF
 fail() {
   vd shot "$1" >/dev/null
   echo "$2"
+  echo "当时屏上的控件："
+  vd nodes | head -40
   exit 1
 }
 
@@ -124,9 +127,7 @@ vd tap-text '^产物 \(4\)$' >/dev/null
 wait_text '^会话产物$' 10 || fail 03-page-fail.png "没打开产物页"
 wait_text 'mockup\.png' 10 || fail 03-image-card-fail.png "产物页没有图片卡片"
 wait_text 'implementation_plan\.md' 10 || fail 03-doc-card-fail.png "产物页没有文档卡片"
-wait_text 'First paragraph of the plan' 10 || fail 03-preview-fail.png "文档卡片上没有正文预览"
 vd shot 03-artifacts-page.png >/dev/null
-[[ -z $(vd nodes 'ZETA-END') ]] || fail 03-preview-too-long.png "卡片预览不该带整篇文档的末尾"
 if [[ -z $(vd nodes 'trace\.bin') ]]; then
   vd swipe 540 1700 540 700 300 >/dev/null
   sleep 1
