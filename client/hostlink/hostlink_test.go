@@ -89,7 +89,7 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	other := b.file(t, ".cache/"+testName+"/bin/claude-switch-0123456789abcdef", "other program", 0o755)
+	other := b.file(t, ".cache/"+testName+"/bin/other-0123456789abcdef", "other program", 0o755)
 	if r, err := program.Ensure(b.shell.plainExec(30*time.Second), testName); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}

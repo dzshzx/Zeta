@@ -27,7 +27,7 @@ import (
 func TestMain(m *testing.M) {
 	if os.Getenv("CLAUDE_SWITCH_TEST_MAIN") == "1" {
 		home, _ := os.UserHomeDir()
-		os.Exit(New(home).Run(os.Args[1:]))
+		os.Exit(New(home).Run(os.Args[1:], os.Stdout, os.Stderr))
 	}
 	os.Exit(m.Run())
 }
@@ -167,10 +167,23 @@ func (e *env) recordAccounts() {
 	e.write(filepath.Join(e.state, "accounts.json"), obj{"claude": "uuid-a", "second": "uuid-b"})
 }
 
+func (e *env) switcher() *Switcher {
+	return &Switcher{Home: e.home, LockTimeout: e.lockTimeout, WriteJSON: e.writeJSON, Proc: e.proc}
+}
+
+// status 是接口读到的状态。
+func (e *env) status() Status {
+	e.t.Helper()
+	st, err := e.switcher().Status()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return st
+}
+
 func (e *env) run(args ...string) int {
 	var out, errb bytes.Buffer
-	s := &Switcher{Home: e.home, LockTimeout: e.lockTimeout, Stdout: &out, Stderr: &errb, WriteJSON: e.writeJSON, Proc: e.proc}
-	code := s.Run(args)
+	code := e.switcher().Run(args, &out, &errb)
 	e.stdout, e.stderr = out.String(), errb.String()
 	return code
 }
@@ -462,12 +475,14 @@ func TestRunningClaudeBlocksSwitch(t *testing.T) {
 	e.run("second")
 	contains(t, e.stderr, "  "+strconv.Itoa(pid)+" ")
 	e.assertRefused(1, "还有 Claude Code 进程在跑", "second")
-	var got statusReport
-	if err := json.Unmarshal([]byte(e.ok("--json")), &got); err != nil {
-		t.Fatal(err)
+	// 接口给的是带类型的出错，带着挡着的进程
+	_, err := e.switcher().Switch("second")
+	var busy *BusyError
+	if !errors.As(err, &busy) || len(busy.Processes) != 1 || busy.Processes[0].PID != pid {
+		t.Errorf("换号的出错 = %#v", err)
 	}
-	if len(got.Running) != 1 || !strings.HasPrefix(got.Running[0], strconv.Itoa(pid)+" ") {
-		t.Errorf("running = %q", got.Running)
+	if got := e.status().Running; len(got) != 1 || got[0].PID != pid {
+		t.Errorf("running = %+v", got)
 	}
 }
 
@@ -540,11 +555,7 @@ func TestDefaultAccountIsAlwaysATarget(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.write(filepath.Join(e.state, "accounts.json"), obj{"second": "uuid-b"})
-	var got statusReport
-	if err := json.Unmarshal([]byte(e.ok("--json")), &got); err != nil {
-		t.Fatal(err)
-	}
-	if len(got.Accounts) != 1 || got.Accounts[0].Name != "second" {
+	if got := e.status(); len(got.Accounts) != 1 || got.Accounts[0].Name != "second" {
 		t.Errorf("accounts = %+v", got.Accounts)
 	}
 	contains(t, e.ok("claude"), "/login 登录 claude")
@@ -802,6 +813,21 @@ func TestAddAndSwitchCheckTheName(t *testing.T) {
 	for _, args := range [][]string{{"add", "accounts"}, {"add", "pending"}, {"add", "Work"}, {"remove", "add"}, {"x", "y"}, {"version", "x"}} {
 		e.assertRefused(2, "用法", args...)
 	}
+	// 接口：没有的名字、不合写法的名字都认得出是 ErrNotFound；加号时名字不合写法、已被占用不是
+	s := e.switcher()
+	for _, name := range []string{"work", "Work", ""} {
+		if _, err := s.Switch(name); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Switch(%q) = %v", name, err)
+		}
+		if err := s.Remove(name); !errors.Is(err, ErrNotFound) {
+			t.Errorf("Remove(%q) = %v", name, err)
+		}
+	}
+	for _, name := range []string{"second", "Work"} {
+		if _, err := s.Add(name); err == nil || errors.Is(err, ErrNotFound) {
+			t.Errorf("Add(%q) = %v", name, err)
+		}
+	}
 }
 
 func TestRemoveDeletesOnlyAParkedAccount(t *testing.T) {
@@ -828,7 +854,8 @@ func TestRemoveDeletesOnlyAParkedAccount(t *testing.T) {
 	contains(t, e.ok("remove", "claude"), "以后要用就 claude-switch claude 后")
 }
 
-func TestJSONStatusHasIdentitiesButNoTokens(t *testing.T) {
+// 状态里有身份没有令牌：接口读到的和 --json 打出来的都一样（--json 就是 Status 编成 JSON）。
+func TestStatusHasIdentitiesButNoTokens(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	settings := e.target("gateway", gatewaySettings)
@@ -840,12 +867,10 @@ func TestJSONStatusHasIdentitiesButNoTokens(t *testing.T) {
 			t.Errorf("--json 里有令牌或设置的内容 %q", secret)
 		}
 	}
-	var got statusReport
-	if err := json.Unmarshal([]byte(out), &got); err != nil {
-		t.Fatalf("不是 JSON：%v\n%s", err, out)
-	}
-	if got.Current != "work" || got.Live == nil || got.Live.Name != "work" || got.Live.Subscription != "max" || got.Pending || len(got.Running) != 0 ||
-		got.Live.RefreshExpiresAt == nil || *got.Live.RefreshExpiresAt != 1900000000000 {
+	got := e.status()
+	e.same(json.RawMessage(out), got, "--json")
+	if got.Current != "work" || got.Live == nil || got.Live.Name != "work" || got.Live.Subscription != "max" || got.Pending != nil ||
+		len(got.Running) != 0 || got.Live.RefreshExpiresAt != 1900000000000 {
 		t.Errorf("current/live/pending/running 不对：%+v", got)
 	}
 	var names []string
@@ -853,22 +878,19 @@ func TestJSONStatusHasIdentitiesButNoTokens(t *testing.T) {
 		names = append(names, a.Name+"|"+a.Email+"|"+strconv.FormatBool(a.Current)+"|"+strconv.FormatBool(a.Parked))
 	}
 	e.same(names, []string{"claude|a@example.com|false|true", "second|b@example.com|false|true", "work|w@example.com|true|false"}, "账号")
-	e.same(got.Targets, []targetInfo{{Name: "gateway", Settings: settings}}, "targets")
+	e.same(got.Targets, []Target{{Name: "gateway", Settings: settings}}, "targets")
 
 	// 登进了没记过的号：live 的 name 为空，不列进 accounts
 	e.ok("second")
 	e.login("uuid-x", "x@example.com", "x-refresh")
-	if err := json.Unmarshal([]byte(e.ok("--json")), &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Live == nil || got.Live.Name != "" || got.Live.Email != "x@example.com" {
+	if got := e.status(); got.Live == nil || got.Live.Name != "" || got.Live.Email != "x@example.com" {
 		t.Errorf("live = %+v", got.Live)
 	}
 }
 
-// TestJSONStatusReportsPlanName：套餐名 plan 取 ~/.claude.json 里 oauthAccount.planDisplayName（Claude Code 照服务器的账号资料
-// 写的，Max 20x 现在叫 Ultra），和凭据里粗粒度的 subscriptionType（Ultra 的号仍是 max）分开报；没有时省略。
-func TestJSONStatusReportsPlanName(t *testing.T) {
+// 套餐名 Plan 取 ~/.claude.json 里 oauthAccount.planDisplayName（Claude Code 照服务器的账号资料写的，Max 20x 现在叫 Ultra），
+// 和凭据里粗粒度的 subscriptionType（Ultra 的号仍是 max）分开报；没有时为空。
+func TestStatusReportsPlanName(t *testing.T) {
 	t.Parallel()
 	e := setup(t)
 	e.recordAccounts()
@@ -876,12 +898,9 @@ func TestJSONStatusReportsPlanName(t *testing.T) {
 		"credentials": obj{"claudeAiOauth": obj{"accessToken": "b-token", "refreshToken": "b-refresh", "subscriptionType": "max"}},
 		"config":      obj{"oauthAccount": obj{"accountUuid": "uuid-b", "emailAddress": "b@example.com", "planDisplayName": "Ultra"}},
 	})
-	status := func() (live *accountInfo, accounts map[string]accountInfo) {
-		var got statusReport
-		if err := json.Unmarshal([]byte(e.ok("--json")), &got); err != nil {
-			t.Fatal(err)
-		}
-		accounts = map[string]accountInfo{}
+	status := func() (live *Account, accounts map[string]Account) {
+		got := e.status()
+		accounts = map[string]Account{}
 		for _, a := range got.Accounts {
 			accounts[a.Name] = a
 		}
@@ -907,33 +926,6 @@ func TestJSONStatusReportsPlanName(t *testing.T) {
 	if live, _ = status(); live == nil || live.Plan != "Pro" {
 		t.Errorf("在用登录的 plan：live = %+v，期望 Pro", live)
 	}
-}
-
-// TestJSONFieldNames 固定 --json 的字段名：别的程序（如手机客户端的账号页）按名字读。
-func TestJSONFieldNames(t *testing.T) {
-	t.Parallel()
-	e := setup(t)
-	e.recordAccounts()
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal([]byte(e.ok("--json")), &raw); err != nil {
-		t.Fatal(err)
-	}
-	var top []string
-	for k := range raw {
-		top = append(top, k)
-	}
-	sort.Strings(top)
-	e.same(top, []string{"accounts", "current", "live", "pending", "running", "targets"}, "顶层字段")
-	var live map[string]any
-	if err := json.Unmarshal(raw["live"], &live); err != nil {
-		t.Fatal(err)
-	}
-	var fields []string
-	for k := range live {
-		fields = append(fields, k)
-	}
-	sort.Strings(fields)
-	e.same(fields, []string{"current", "email", "name", "parked", "uuid"}, "账号字段")
 }
 
 func TestMarshalKeepsHTMLCharacters(t *testing.T) {

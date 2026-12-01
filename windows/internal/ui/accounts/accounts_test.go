@@ -1,7 +1,7 @@
 package accounts
 
 // 界面测试：账号页和额度明细在无窗口的 ui.Tester 里画，点、看字。主机上的 serve 是假的，照 docs/core.md「账号与额度」
-// 回 JSON（方法本身在 helper 的测试里对着真的 claude-switch 跑）。邮箱都是 example.com 的假数据。
+// 回 JSON（方法本身在 helper 的测试里对着真的登录状态跑）。邮箱都是 example.com 的假数据。
 
 import (
 	"context"
@@ -169,7 +169,7 @@ func newFixture() *fixture {
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
 	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, nil)
-	f.page = &Page{Accounts: acct.NewService(coreapi.New(f.host), nil, f.convs, q, loop), Quota: q}
+	f.page = &Page{Accounts: acct.NewService(coreapi.New(f.host), f.convs, q, loop), Quota: q}
 	return f
 }
 

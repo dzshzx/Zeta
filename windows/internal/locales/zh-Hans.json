@@ -162,7 +162,7 @@
   "@aboutLicensesApp": {
     "description": "开源许可里的一组标题：Windows 程序带着的第三方组件。"
   },
-  "aboutLicensesHost": "主机端 zeta-helper 与 claude-switch 依赖的组件",
+  "aboutLicensesHost": "主机端 zeta-helper 依赖的组件",
   "@aboutLicensesHost": {
     "description": "开源许可里的一组标题：带到远程主机上的程序带着的第三方组件。"
   },

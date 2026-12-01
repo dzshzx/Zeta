@@ -1,5 +1,5 @@
-// claude-switch 在本机多个 claude.ai 账号与非账号目标之间给 Claude Code 冷切换。用法与退出码见 README.md
-// 与 internal/claudeswitch 的包注释。
+// claude-switch 在本机多个 claude.ai 账号与非账号目标之间给 Claude Code 冷切换。用法见 README.md，换号的规矩见
+// claudeswitch 的包注释，退出码见 claudeswitch/cli.go。
 //
 //	claude-switch [--json]              显示当前账号或目标、已存档的账号与非账号目标
 //	claude-switch <名字>                换到这个账号或非账号目标
@@ -12,7 +12,7 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/dzshzx/Zeta/cli/claude-switch/internal/claudeswitch"
+	"github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch"
 )
 
 const modulePath = "github.com/dzshzx/Zeta/cli"
@@ -30,7 +30,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "claude-switch: 取不到 HOME：", err)
 		os.Exit(2)
 	}
-	os.Exit(claudeswitch.New(home).Run(os.Args[1:]))
+	os.Exit(claudeswitch.New(home).Run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
 // buildVersion 是打印的版本：注入的优先；go install …@版本 时是主模块的版本，作为别的模块的依赖编出来时

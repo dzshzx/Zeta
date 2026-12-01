@@ -112,7 +112,7 @@ type devices struct{ *host.Devices }
 func (devices) ConfigHosts() ([]string, error) { return nil, nil }
 func (devices) Keys() []string                 { return nil }
 
-// Start 起核心：读设置、取编进来的 zeta-helper 和 claude-switch，订阅列着的设备的会话列表。
+// Start 起核心：读设置、取编进来的 zeta-helper，订阅列着的设备的会话列表。
 func Start(c Config) (core *Core, err error) {
 	defer func() {
 		if r := recover(); r != nil {

@@ -1,9 +1,9 @@
 package accounts
 
 // 中转：claude-switch 的非账号目标（~/.config/claude-switch/targets/<名字>.json，一份 Claude Code 设置文件）。切到它时
-// claude-switch 把在用的号存档并退出登录，之后 Claude Code 照这份设置里的 env.ANTHROPIC_BASE_URL、apiKeyHelper 和 model
-// 连中转，起 claude 时要带 --settings <这份文件>（Settings）。协议只有 Claude Code 自己会说的 Anthropic Messages，Zeta 不做
-// 协议翻译，只读写这份设置和它指向的密钥文件，另外替界面拉中转的模型列表（models.go）。
+// 账号逻辑（cli/claude-switch 的 claudeswitch 包）把在用的号存档并退出登录，之后 Claude Code 照这份设置里的
+// env.ANTHROPIC_BASE_URL、apiKeyHelper 和 model 连中转，起 claude 时要带 --settings <这份文件>（Settings）。协议只有
+// Claude Code 自己会说的 Anthropic Messages，Zeta 不做协议翻译，只读写这份设置和它指向的密钥文件，另外替界面拉中转的模型列表（models.go）。
 //
 // Zeta 写的目标是 {"env":{"ANTHROPIC_BASE_URL":"<地址>"},"apiKeyHelper":"cat ~/.local/state/claude-switch/<名字>-key"}，
 // 选了默认模型时多一项 "model"；密钥文件 0600。Claude Code 用 apiKeyHelper 的密钥时 x-api-key 和 Authorization: Bearer
@@ -280,7 +280,7 @@ func readRelay(home, name string, current bool) Relay {
 	return r
 }
 
-// relays 是 claude-switch --json 列的目标，按名字排（claude-switch 已排好）；current 是切换记录。
+// relays 是列出的非账号目标（已按名字排）；current 是切换记录。
 func relays(home string, names []string, current string) []Relay {
 	out := make([]Relay, 0, len(names))
 	for _, name := range names {
@@ -330,8 +330,11 @@ func (h *Host) SaveRelay(ctx context.Context, in RelayInput) error {
 	if err := validRelay(in); err != nil {
 		return err
 	}
-	changing.Lock()
-	defer changing.Unlock()
+	ctx, done, err := h.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
 	unlock, err := lockRelayFiles(h.Home)
 	if err != nil {
 		return err
@@ -422,8 +425,11 @@ func (h *Host) writeKey(settings, env map[string]any, name, key string) error {
 
 // RemoveRelay 删掉一个不在用的中转：它的设置文件，和 Zeta 给它写的那份密钥文件（别的中转也用着时留着）。
 func (h *Host) RemoveRelay(ctx context.Context, name string) error {
-	changing.Lock()
-	defer changing.Unlock()
+	ctx, done, err := h.begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer done()
 	unlock, err := lockRelayFiles(h.Home)
 	if err != nil {
 		return err

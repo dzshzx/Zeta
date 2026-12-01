@@ -1,22 +1,14 @@
-// Package claudeswitch：本机多个 claude.ai 账号与非账号目标之间冷切换，同一时间只用一个。
+// Package claudeswitch：本机多个 claude.ai 账号与非账号目标之间冷切换，同一时间只用一个。命令行 claude-switch（Run）
+// 和 Zeta 的核心都调这里的接口：Switcher.Status 读状态，Switch 换号，Add 加号，Remove 删号。
 //
-// 用法：claude-switch            显示当前账号或目标、已存档的账号与非账号目标
-//
-//	claude-switch --json     同上，给程序读的 JSON：账号名、账号身份（编号、邮箱、组织）、套餐、非账号目标、
-//	                         在跑的 Claude Code 进程，没有令牌
-//	claude-switch <名字>     换到这个账号或非账号目标
-//	claude-switch add <账号名>
-//	                         加一个账号：在用的登录还没记过时，把它记成这个名字，不改登录；否则在用的号照常存档并退出，
-//	                         启动 claude 后用 /login 登录新账号，下次运行时记下它的编号
-//	claude-switch remove <账号名>
-//	                         删掉一个不在用的账号的存档与记录（只删本机这一份，不在服务端退出登录）
-//
-// 名字的写法见 account.Valid。account.Default（claude）总能用作目标；别的账号先 add，之后在 accounts.json 里
-// 有记录或在状态目录里有存档就能换到。
+// 名字的写法见 account.Valid。account.Default（claude）总能用作目标；别的账号先 Add，之后在 accounts.json 里
+// 有记录或在状态目录里有存档就能换到。Add 一个名字时：在用的登录还没记过，就把它记成这个名字，不改登录；否则在用的号照常
+// 存档并退出，启动 claude 后用 /login 登录新账号，下次换号或读状态时按切换记录认出它。Remove 只删本机的存档与记录，
+// 不在服务端退出登录。
 //
 // 非账号目标：~/.config/claude-switch/targets/<名字>.json 是一份 Claude Code 设置（JSON 对象），有这份文件就有这个目标。
 // 换到目标时在用的号照常存档并退出登录，切换记录写成目标名；claude 要带 --settings <这份文件> 启动才用上它
-// （shell 的接法见 README）。目标没有存档，也不记 accountUuid。claude-switch 只确认设置文件是 JSON 对象，
+// （shell 的接法见 README）。目标没有存档，也不记 accountUuid。这里只确认设置文件是 JSON 对象，
 // 不读其中的值，也不运行其中的命令（如 apiKeyHelper）。
 //
 // 只有一个配置目录 ~/.claude。换号就是把跟账号走的那部分登录状态整体换掉：
@@ -31,23 +23,21 @@
 // 在用的是哪个号按 ~/.claude.json 的 accountUuid 认：对照同目录 accounts.json 与各存档里记下的编号，
 // 没见过的编号只在还没记过当前号时登记为当前号（当前是非账号目标时一律拒绝），否则拒绝，不把别的账号的令牌存进错的存档；
 // 凭据里有跟账号走的字段、~/.claude.json 却没有 accountUuid 时认不出是哪个号，同样拒绝（存档同理）。
-// 换号先把整份计划写进 pending.json 再落盘，做完删掉。中途出错时它留着当现场，之后每次运行都拒绝、等人核对，
-// 不自动补做：补做会把这期间续期出的新令牌覆盖掉。
+// 换号先把整份计划写进 pending.json 再落盘，做完删掉。中途出错（或调用的进程在这期间被结束）时它留着当现场，之后每次
+// 换号、删号都拒绝、等人核对，不自动补做：补做会把这期间续期出的新令牌覆盖掉。调用方要在退出前等换号做完。
 //
-// 还有 Claude Code 进程在跑（会话、claude rc、后台进程、Desktop 远程会话；用别的配置目录的不算）就拒绝：
+// 还有 Claude Code 进程在跑（会话、claude rc、后台进程、Desktop 远程会话；用别的配置目录的不算）就拒绝（*BusyError）：
 // 按账号统计用量的程序假定一个进程只属于一个账号，开着换号会把用量和额度读数分错账号（见 README「为什么是冷切换」）。
 // 读不了 /proc 时同样拒绝。
 // 名字写进同目录 current（account 包的格式），别的程序据此认一个 Claude Code 进程属于哪个账号。
 //
-// 退出码：0 已换好或无需换；1 有 Claude Code 进程在跑、认不出在用的账号、要删的是在用的账号，或上次换号中途出错未处理；
-// 2 用法错误、没有这个账号或目标、名字已被占用、目标的设置文件不是 JSON 对象、锁被占、读不了 /proc 或读写文件出错。
+// 包里没有可变的全局状态；同一个 home 上并发的调用靠 Claude Code 的两把目录锁排开先后（见 lockDir）。
 package claudeswitch
 
 import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -79,9 +69,6 @@ var accountKeyPattern = regexp.MustCompile(`(?i)cache|oauth|account|subscription
 // DefaultLockTimeout 是等 Claude Code 的目录锁的时限。
 const DefaultLockTimeout = 10 * time.Second
 
-const usage = "用法: claude-switch [--json | <名字> | add <账号名> | remove <账号名>| version]\n" +
-	"名字是账号名或非账号目标名（~/" + TargetsDir + "/<名字>.json）：小写字母、数字和连字符，字母或数字开头，至多 32 个字符"
-
 func isAccountKey(key string) bool {
 	return slices.Contains(accountKeys, key) || accountKeyPattern.MatchString(key)
 }
@@ -92,32 +79,54 @@ func isShared(isAccount func(string) bool) func(string) bool {
 	return func(k string) bool { return !isAccount(k) }
 }
 
-// failure 是要报给用户的拒绝或错误，code 是退出码。
+// ErrNotFound 是要换到、要删的名字既不是已知的账号，也不是非账号目标。出错的说明里有那个名字，用 errors.Is 认。
+var ErrNotFound = errors.New("没有这个账号或非账号目标")
+
+// BusyError 是还有用默认配置目录的 Claude Code 进程在跑，没有换号。
+type BusyError struct {
+	// Processes 是挡着的进程，按进程号排。
+	Processes []Process
+}
+
+func (e *BusyError) Error() string {
+	lines := make([]string, len(e.Processes))
+	for i, p := range e.Processes {
+		lines[i] = p.String()
+	}
+	return "还有 Claude Code 进程在跑，先全部退出再换号：\n  " + strings.Join(lines, "\n  ")
+}
+
+// failure 是其余的拒绝或错误：msg 是给人看的说明，code 是命令行的退出码，kind 不为空时 errors.Is 认得出它（ErrNotFound）。
 type failure struct {
 	msg  string
 	code int
+	kind error
 }
 
 func (f *failure) Error() string { return f.msg }
+func (f *failure) Unwrap() error { return f.kind }
 
 func fail(code int, format string, args ...any) error {
 	return &failure{msg: fmt.Sprintf(format, args...), code: code}
 }
 
-// Switcher 在 Home 下换号。WriteJSON 为空时用 writeJSON；测试用它模拟中途写失败。
-// Proc 是 procfs 的挂载点，为空时是 /proc；测试用它模拟读不了 /proc。
+func notFound(format string, args ...any) error {
+	return &failure{msg: fmt.Sprintf(format, args...), code: 2, kind: ErrNotFound}
+}
+
+// Switcher 在 Home 下换号。方法都在调用的 goroutine 里做完，不打印东西；可以并发调用（同一个 Home 上改登录状态的
+// 靠目录锁排开先后）。WriteJSON 为空时用 writeJSON；测试用它模拟中途写失败。Proc 是 procfs 的挂载点，为空时是 /proc；
+// 测试用它模拟读不了 /proc。
 type Switcher struct {
 	Home        string
 	LockTimeout time.Duration
-	Stdout      io.Writer
-	Stderr      io.Writer
 	WriteJSON   func(path string, data any, mode os.FileMode) error
 	Proc        string
 }
 
-// New 返回操作 home 的 Switcher，输出到标准输出与标准错误。
+// New 返回操作 home 的 Switcher。
 func New(home string) *Switcher {
-	return &Switcher{Home: home, LockTimeout: DefaultLockTimeout, Stdout: os.Stdout, Stderr: os.Stderr}
+	return &Switcher{Home: home, LockTimeout: DefaultLockTimeout}
 }
 
 func (s *Switcher) proc() string {
@@ -127,8 +136,8 @@ func (s *Switcher) proc() string {
 	return s.Proc
 }
 
-// running 是用默认配置目录的 Claude Code 进程；读不了 procfs 时报错（退出码 2），不当作没有进程。
-func (s *Switcher) running(home string) ([]string, error) {
+// running 是用默认配置目录的 Claude Code 进程；读不了 procfs 时报错，不当作没有进程。
+func (s *Switcher) running(home string) ([]Process, error) {
 	found, err := claudeProcesses(s.proc(), home)
 	if err != nil {
 		return nil, fail(2, "读不了 %s，确认不了有没有 Claude Code 在跑，未改动：%v", s.proc(), err)
@@ -244,15 +253,21 @@ func setUUID(known *object, name, uuid string) {
 	known.set(name, raw)
 }
 
-func who(config *object) string {
-	if accountUUID(config) == "" {
+// who 是一个登录给人看的说法；a 为 nil 或没有登录编号时是未登录。
+func who(a *Account) string {
+	switch {
+	case a == nil || a.UUID == "":
 		return "未登录"
-	}
-	email := str(oauthField(config, "emailAddress"))
-	if email == "" {
+	case a.Email == "":
 		return "已登录（没有邮箱记录）"
 	}
-	return "登录为 " + email
+	return "登录为 " + a.Email
+}
+
+// whoIs 同 who，说的是 ~/.claude.json 里的那份登录。
+func whoIs(config *object) string {
+	a := describe("", config, newObject())
+	return who(&a)
 }
 
 // nameFor 是编号为 uuid 的账号名，没有为空串。
@@ -363,7 +378,7 @@ func liveAccount(p paths, config, known *object, target string, adding bool) (st
 	return "", fail(1, "在用的账号（%s）不在已记过的账号里（%s），未改动。"+
 		"如果是用 /login 换了号，先在 claude 里 /logout 再运行 claude-switch %s；"+
 		"如果是有意登录了一个新账号，运行 claude-switch add <账号名> 把它记下",
-		who(config), listed, target)
+		whoIs(config), listed, target)
 }
 
 // plan 是换号计划，整份写进 pending.json。
@@ -429,7 +444,7 @@ func checkTarget(p paths, target string, adding bool, known *object, names []str
 	case adding && slices.Contains(names, target):
 		return fail(2, "已经有叫 %s 的账号，未改动；换到它用 claude-switch %s", target, target)
 	case !adding && !slices.Contains(names, target):
-		return fail(2, "没有叫 %s 的账号或非账号目标，未改动；加新账号用 claude-switch add %s", target, target)
+		return notFound("没有叫 %s 的账号或非账号目标，未改动；加新账号用 claude-switch add %s", target, target)
 	}
 	return nil
 }
@@ -514,58 +529,22 @@ func (s *Switcher) apply(p paths, pl plan) error {
 	return nil
 }
 
-func interrupted(p paths) string {
-	target := "未知"
+// pendingTarget 是没做完的那次换号要换到的名字；读不出时是「未知」。
+func pendingTarget(p paths) string {
 	if pending, err := readJSON(p.pending); err == nil {
 		if raw, ok := pending.get("target"); ok {
-			target = text(raw)
+			return text(raw)
 		}
 	}
-	return fmt.Sprintf("上次换号（换到 %s）中途出错，现场留在 %s；不自动补做，先别再换号，核对处理后删掉这个文件", target, p.pending)
+	return "未知"
 }
 
-func (s *Switcher) status(p paths) error {
-	current := account.Current(p.home)
-	config, err := readJSON(p.config)
-	if err != nil {
-		return err
-	}
-	if p.isTarget(current) {
-		fmt.Fprintf(s.Stdout, "当前目标：%s（非账号目标），claude 要带 --settings %s 启动\n", current, p.settings(current))
-	} else {
-		fmt.Fprintf(s.Stdout, "当前账号：%s，%s\n", current, who(config))
-	}
-	if exists(p.pending) {
-		fmt.Fprintln(s.Stdout, interrupted(p)) // 现场待核对，下面的改正建议与存档列表都可能不准
-		return nil
-	}
-	known, names, err := knownAccounts(p)
-	if err != nil {
-		return err
-	}
-	if live := nameFor(accountUUID(config), known); live != "" && live != current {
-		fmt.Fprintf(s.Stdout, "注意：实际登录的是 %s，运行 claude-switch %s 改正记录\n", live, live)
-	}
-	for _, name := range names {
-		if name == current || !exists(p.slot(name)) {
-			continue
-		}
-		parked, err := parkedPart(p, name)
-		if err != nil {
-			return err
-		}
-		fmt.Fprintf(s.Stdout, "已存档：%s，%s\n", name, who(parked.config))
-	}
-	targets, err := targetNames(p)
-	if err != nil {
-		return err
-	}
-	for _, name := range targets {
-		if name != current {
-			fmt.Fprintf(s.Stdout, "非账号目标：%s（%s）\n", name, p.settings(name))
-		}
-	}
-	return nil
+func interrupted(p paths) string {
+	return (&Interrupted{Target: pendingTarget(p), File: p.pending}).String()
+}
+
+func (i *Interrupted) String() string {
+	return fmt.Sprintf("上次换号（换到 %s）中途出错，现场留在 %s；不自动补做，先别再换号，核对处理后删掉这个文件", i.Target, i.File)
 }
 
 // lockDir 是 Claude Code 写文件前取的一把 mkdir 锁（它内置的 proper-lockfile）和 Claude Code 判它过期的时限：
@@ -623,9 +602,41 @@ func stale(l lockDir) bool {
 	return err == nil && info.ModTime().Before(time.Now().Add(-l.stale))
 }
 
-func (s *Switcher) switchTo(p paths, target string, adding bool) error {
+// Result 是一次换号或加号做了什么。
+type Result struct {
+	// Target 是换到（或加）的名字。
+	Target string `json:"target"`
+	// Settings 是 Target 为非账号目标时它的设置文件，账号时为空。
+	Settings string `json:"settings,omitempty"`
+	// Before 是之前切换记录里的名字。
+	Before string `json:"before"`
+	// Live 是之前在用的账号名；未登录时为空。Live 与 Target 相同时什么都没搬。
+	Live string `json:"live,omitempty"`
+	// Parked 是 Live 存了档、退出了登录。
+	Parked bool `json:"parked"`
+	// Login 是做完以后在用的登录，未登录时为 nil。
+	Login *Account `json:"login"`
+}
+
+// Switch 换到账号或非账号目标 name。有 Claude Code 在跑时是 *BusyError，没有这个名字时 errors.Is(err, ErrNotFound)。
+func (s *Switcher) Switch(name string) (Result, error) {
+	if !account.Valid(name) {
+		return Result{}, notFound("%q 不是能用的账号名或非账号目标名，未改动", name)
+	}
+	return s.switchTo(newPaths(s.Home), name, false)
+}
+
+// Add 加一个账号 name：在用的登录还没记过时把它记成 name，不改登录；否则在用的号存档并退出登录，之后登录的号记成 name。
+func (s *Switcher) Add(name string) (Result, error) {
+	if !account.Valid(name) {
+		return Result{}, fail(2, "%q 不能当账号名，未改动", name)
+	}
+	return s.switchTo(newPaths(s.Home), name, true)
+}
+
+func (s *Switcher) switchTo(p paths, target string, adding bool) (Result, error) {
 	if err := mkdirState(p.state); err != nil {
-		return err
+		return Result{}, err
 	}
 	var pl plan
 	var before string
@@ -635,7 +646,7 @@ func (s *Switcher) switchTo(p paths, target string, adding bool) error {
 			return err
 		}
 		if len(running) > 0 {
-			return fail(1, "还有 Claude Code 进程在跑，先全部退出再换号：\n  %s", strings.Join(running, "\n  "))
+			return &BusyError{Processes: running}
 		}
 		if exists(p.pending) {
 			return fail(1, "%s", interrupted(p))
@@ -650,33 +661,17 @@ func (s *Switcher) switchTo(p paths, target string, adding bool) error {
 		return s.apply(p, pl)
 	})
 	if err != nil {
-		return err
+		return Result{}, err
 	}
-	s.report(p, pl, before, adding)
-	return nil
-}
-
-func (s *Switcher) report(p paths, pl plan, before string, adding bool) {
-	loaded, parked := who(pl.load.config), ""
-	if pl.park != nil {
-		parked = fmt.Sprintf("；%s 已存档", pl.live)
+	r := Result{Target: pl.target, Before: before, Live: pl.live, Parked: pl.park != nil}
+	if p.isTarget(pl.target) {
+		r.Settings = p.settings(pl.target)
 	}
-	switch {
-	case p.isTarget(pl.target):
-		done := "已换到"
-		if before == pl.target && parked == "" {
-			done = "已是"
-		}
-		fmt.Fprintf(s.Stdout, "%s %s%s：非账号目标，claude 要带 --settings %s 启动\n", done, pl.target, parked, p.settings(pl.target))
-	case adding && pl.live == pl.target:
-		fmt.Fprintf(s.Stdout, "已把在用的登录记成 %s，%s\n", pl.target, loaded)
-	case pl.live == pl.target:
-		fmt.Fprintf(s.Stdout, "已是 %s，%s\n", pl.target, loaded)
-	case pl.load.credentials.len() > 0:
-		fmt.Fprintf(s.Stdout, "已换到 %s，%s%s\n", pl.target, loaded, parked)
-	default:
-		fmt.Fprintf(s.Stdout, "%s 没有存好的登录，现在是未登录状态：启动 claude 后用 /login 登录 %s%s\n", pl.target, pl.target, parked)
+	if accountUUID(pl.load.config) != "" && (pl.live == pl.target || pl.load.credentials.len() > 0) {
+		login := describe(pl.target, pl.load.config, pl.load.credentials)
+		r.Login = &login
 	}
+	return r, nil
 }
 
 // mkdirState 建状态目录：上级按默认权限，状态目录本身新建时为 0700。
@@ -688,39 +683,4 @@ func mkdirState(dir string) error {
 		return err
 	}
 	return nil
-}
-
-// Run 执行 claude-switch 的参数（不含程序名），返回退出码。
-func (s *Switcher) Run(args []string) int {
-	p := newPaths(s.Home)
-	var err error
-	switch {
-	case len(args) == 0:
-		err = s.status(p)
-	case len(args) == 1 && args[0] == "--json":
-		err = s.statusJSON(p)
-	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
-		fmt.Fprintln(s.Stdout, usage)
-		return 0
-	case len(args) == 1 && account.Valid(args[0]):
-		err = s.switchTo(p, args[0], false)
-	case len(args) == 2 && args[0] == "add" && account.Valid(args[1]):
-		err = s.switchTo(p, args[1], true)
-	case len(args) == 2 && args[0] == "remove" && account.Valid(args[1]):
-		err = s.remove(p, args[1])
-	default:
-		fmt.Fprintln(s.Stderr, usage)
-		return 2
-	}
-	var f *failure
-	switch {
-	case err == nil:
-		return 0
-	case errors.As(err, &f):
-		fmt.Fprintf(s.Stderr, "claude-switch: %s\n", f.msg)
-		return f.code
-	default:
-		fmt.Fprintf(s.Stderr, "claude-switch: 读写文件出错：%v\n", err)
-		return 2
-	}
 }

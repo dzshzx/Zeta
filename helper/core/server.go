@@ -59,6 +59,12 @@ type Handler interface {
 	Idle() bool
 }
 
+// Drainer 是退出前要等手上的事做完的处理器：Serve 在不再接新连接以后、断开客户端和放开锁之前调 Drain（收到 SIGTERM、
+// 闲满、交班都一样），Drain 返回前新核心起不来。
+type Drainer interface {
+	Drain()
+}
+
 // Releaser 是交班时要做事的处理器：Release 放开它接着的东西（托管进程照跑），新核心起来后接回去。
 type Releaser interface {
 	Release()
@@ -277,9 +283,16 @@ func Listen(p Paths, info Info) (*Server, error) {
 
 // Serve 接客户端、把请求交给 h，跑到 ctx 结束（比如收到 SIGTERM）、没有客户端且 h 也闲着满 idle、或者交班为止，返回 nil。
 // 交班（core.handover）：先不再接新连接，再让 h 放开托管进程（Releaser），之后和别的退出一样。
-// 返回前关掉所有连接（各调一次 Gone）、删掉套接字文件、放开锁。接不了连接时返回那个错误。
+// 返回前不再接新连接、等 h 手上的事做完（Drainer），再关掉所有连接（各调一次 Gone）、删掉套接字文件、放开锁。
+// 接不了连接时返回那个错误。
 func (s *Server) Serve(ctx context.Context, h Handler, idle time.Duration) error {
-	defer s.shutdown()
+	defer func() {
+		s.stopAccepting()
+		if d, ok := h.(Drainer); ok {
+			d.Drain()
+		}
+		s.shutdown()
+	}()
 	acceptErr := make(chan error, 1)
 	s.wg.Add(1)
 	go func() {

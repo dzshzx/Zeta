@@ -3,7 +3,6 @@ package hubtest
 
 import (
 	"cmp"
-	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
@@ -14,7 +13,6 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/host"
 	"golang.org/x/crypto/ssh"
 )
@@ -343,14 +341,6 @@ func (d *Devices) Searched() []string {
 	defer d.mu.Unlock()
 	return slices.Clone(d.searched)
 }
-
-// ClaudeSwitch 见 hub.Devices：假的 claude-switch，路径为空（serve 自己找），装的时候什么都不做。
-func (d *Devices) ClaudeSwitch(sshlink.Host) accounts.Program { return program{} }
-
-type program struct{}
-
-func (program) Path() string                  { return "" }
-func (program) Install(context.Context) error { return nil }
 
 // Refuse 是假核心答出错时的错误：message 是给人看的原因，code 是应答里的 code（和真连接答的一样，hostlink.ReplyCode 认得出）。
 func Refuse(message, code string) error { return refusal{message, code} }

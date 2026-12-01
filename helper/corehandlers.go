@@ -4,11 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log"
+	"runtime/debug"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/core"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // 核心上挂的处理器：按方法前缀分发（core.Mux）。serve 只转发，所有方法的逻辑都在这里，几个客户端共用一份。
@@ -44,8 +48,8 @@ func newCoreHandler(e *env, watch watchOptions) core.Handler {
 	m.HandleAsync("images.", ops)
 	m.HandleAsync("system.", ops) // 输入栏上的负载标识，见 cpu.go
 	m.HandleAsync("diag.", ops)   // 诊断页读的日志，见 diag.go
-	// 要跑 claude-switch、等进程退出，慢：各在自己的 goroutine 里做，不挡同一个客户端后面的请求
-	accounts := accountsHandler{e, quota}
+	// 改登录状态的要先等进程退出，慢：各在自己的 goroutine 里做，不挡同一个客户端后面的请求
+	accounts := accountsHandler{e: e, quota: quota}
 	m.HandleAsync("accounts.", accounts)
 	m.HandleAsync("quota.", accounts)
 	// 标「慢」的几个要跑 claude、连 MCP 服务器，十几秒到一分钟
@@ -109,9 +113,18 @@ func (h *sessionsHandler) push(ids ...string) {
 type accountsHandler struct {
 	e     *env
 	quota *quotaWatch
+	// handle 做 quota.watch 以外的请求，nil 时是 handleAccounts；测试换成别的。
+	handle func(ctx context.Context, e *env, method, lang string, params json.RawMessage) (any, error)
 }
 
-func (h accountsHandler) Request(c *core.Client, r core.Request) (any, error) {
+// Request 兜住处理中的 panic：写进日志、答一句出错，核心照常跑（请求在 HandleAsync 起的 goroutine 里，不兜就整个核心退出）。
+func (h accountsHandler) Request(c *core.Client, r core.Request) (result any, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			log.Printf("%s panic: %v\n%s", r.Method, p, debug.Stack())
+			result, err = nil, locales.Err("errAccountsInternal", "detail", fmt.Sprint(p))
+		}
+	}()
 	var hdr struct {
 		Watch   *bool  `json:"watch"`
 		Harness string `json:"harness"`
@@ -122,7 +135,11 @@ func (h accountsHandler) Request(c *core.Client, r core.Request) (any, error) {
 		h.quota.watchFor(c, hdr.Harness, hdr.Watch == nil || *hdr.Watch)
 		return nil, nil
 	}
-	v, err := handleAccounts(context.Background(), h.e, r.Method, c.Lang(), r.Raw)
+	handle := h.handle
+	if handle == nil {
+		handle = handleAccounts
+	}
+	v, err := handle(context.Background(), h.e, r.Method, c.Lang(), r.Raw)
 	if err == nil && changesQuota[r.Method] {
 		h.quota.changedFor(hdr.Harness)
 	}
@@ -137,6 +154,9 @@ var changesQuota = map[string]bool{
 }
 
 func (h accountsHandler) Gone(c *core.Client) { h.quota.gone(c) }
+
+// Drain：核心退出、换核心前关上改登录状态的闸门，等手上的换号做完（见 accounts.Gate）。
+func (h accountsHandler) Drain() { h.e.accountGate.Close() }
 
 // Idle：有登录在等授权码时不算闲着，核心不因闲置退出、丢下它。
 func (accountsHandler) Idle() bool { return !logins.active() && !agyLogins.Active() }

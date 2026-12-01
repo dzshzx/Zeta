@@ -481,13 +481,13 @@ func (msgs Messages) AboutLicensesApp() string {
 	return Catalog.Format(msgs.locale, "aboutLicensesApp", nil)
 }
 
-// AboutLicensesHost says "主机端 zeta-helper 与 claude-switch 依赖的组件"
+// AboutLicensesHost says "主机端 zeta-helper 依赖的组件"
 // in the language the app shows.
 //
 // 开源许可里的一组标题：带到远程主机上的程序带着的第三方组件。
 func AboutLicensesHost() string { return In(i18n.Locale()).AboutLicensesHost() }
 
-// AboutLicensesHost says "主机端 zeta-helper 与 claude-switch 依赖的组件"
+// AboutLicensesHost says "主机端 zeta-helper 依赖的组件"
 // in the language of msgs.
 //
 // 开源许可里的一组标题：带到远程主机上的程序带着的第三方组件。

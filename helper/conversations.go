@@ -125,7 +125,7 @@ func adoptHosts(e *env, m *conv.Manager) {
 
 // endIdleHosted 结束本包闲着的托管进程（不在回答、不在等确认、没有后台任务，同 conv.Hosted.Active），在忙的不动；
 // 返回时结束的命令都已发出，进程各自退出（见 host.Stop）。闲着的进程平常留给看门狗按闲置超时收（docs/core.md「主机」），
-// 这几处等不了：换账号、登录前（claude-switch 有 Claude Code 开着就不换，留着的进程以后被接回时还用着旧的登录），
+// 这几处等不了：换账号、登录前（有 Claude Code 开着就不换号，留着的进程以后被接回时还用着旧的登录），
 // 换核心看新挂载时（留着的进程看不到新挂上的共享文件夹，以后被接回也看不到）。
 func endIdleHosted(e *env) {
 	var stopping []<-chan struct{}

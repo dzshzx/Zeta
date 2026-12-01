@@ -277,38 +277,6 @@ func (msgs Messages) HostSshUnreachable() string {
 	return Catalog.Format(msgs.locale, "hostSshUnreachable", nil)
 }
 
-// HostProgramMissing says "桌面版未内置该程序"
-// in the language the app shows.
-//
-// 往设备上装 claude-switch
-// 时桌面版里没带它（账号与额度页的报错）。
-func HostProgramMissing() string { return In(i18n.Locale()).HostProgramMissing() }
-
-// HostProgramMissing says "桌面版未内置该程序"
-// in the language of msgs.
-//
-// 往设备上装 claude-switch
-// 时桌面版里没带它（账号与额度页的报错）。
-func (msgs Messages) HostProgramMissing() string {
-	return Catalog.Format(msgs.locale, "hostProgramMissing", nil)
-}
-
-// HostProgramNotInstalled says "无法安装 {program}"
-// in the language the app shows.
-//
-// 往设备上装程序失败、那边没说原因时（账号与额度页的报错）。
-func HostProgramNotInstalled(program string) string {
-	return In(i18n.Locale()).HostProgramNotInstalled(program)
-}
-
-// HostProgramNotInstalled says "无法安装 {program}"
-// in the language of msgs.
-//
-// 往设备上装程序失败、那边没说原因时（账号与额度页的报错）。
-func (msgs Messages) HostProgramNotInstalled(program string) string {
-	return Catalog.Format(msgs.locale, "hostProgramNotInstalled", map[string]any{"program": program})
-}
-
 // AttachNotImage says "无法读取该图片"
 // in the language the app shows.
 //
@@ -909,22 +877,6 @@ func AccountsOwnBusy() string { return In(i18n.Locale()).AccountsOwnBusy() }
 // 账号页的出错：本窗口在这台设备上还有对话在进行，不能动登录状态。
 func (msgs Messages) AccountsOwnBusy() string {
 	return Catalog.Format(msgs.locale, "accountsOwnBusy", nil)
-}
-
-// AccountsInstallFailed says "无法安装 claude-switch：{error}"
-// in the language the app shows.
-//
-// 账号页的出错：往设备上装换号程序没成，后面是原因。
-func AccountsInstallFailed(error string) string {
-	return In(i18n.Locale()).AccountsInstallFailed(error)
-}
-
-// AccountsInstallFailed says "无法安装 claude-switch：{error}"
-// in the language of msgs.
-//
-// 账号页的出错：往设备上装换号程序没成，后面是原因。
-func (msgs Messages) AccountsInstallFailed(error string) string {
-	return Catalog.Format(msgs.locale, "accountsInstallFailed", map[string]any{"error": error})
 }
 
 // AccountsReadFailed says "无法读取账号：{error}"
@@ -2314,7 +2266,7 @@ func (msgs Messages) HostLocalNotConfigured() string {
 // HostBundledProgramMissing says "未内置 {program}：{error}"
 // in the language the app shows.
 //
-// 加载内置程序（zeta-helper、claude-switch）失败时的错误。
+// 加载内置程序（zeta-helper）失败时的错误。
 func HostBundledProgramMissing(program string, error string) string {
 	return In(i18n.Locale()).HostBundledProgramMissing(program, error)
 }
@@ -2322,7 +2274,7 @@ func HostBundledProgramMissing(program string, error string) string {
 // HostBundledProgramMissing says "未内置 {program}：{error}"
 // in the language of msgs.
 //
-// 加载内置程序（zeta-helper、claude-switch）失败时的错误。
+// 加载内置程序（zeta-helper）失败时的错误。
 func (msgs Messages) HostBundledProgramMissing(program string, error string) string {
 	return Catalog.Format(msgs.locale, "hostBundledProgramMissing", map[string]any{"program": program, "error": error})
 }

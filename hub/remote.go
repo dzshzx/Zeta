@@ -69,7 +69,7 @@ func (h *Hub) Remote(id string) *Remote {
 	aq := accounts.NewQuota(agyCore, usageSource{conn: conn, harness: sessionproto.HarnessAgy}, loop, nil)
 	r := &Remote{
 		Core:        core,
-		Accounts:    accounts.NewService(core, h.devices.ClaudeSwitch(x), deviceConvs{conn, h.run, sessionproto.HarnessClaude}, q, loop),
+		Accounts:    accounts.NewService(core, deviceConvs{conn, h.run, sessionproto.HarnessClaude}, q, loop),
 		Quota:       q,
 		AgyCore:     agyCore,
 		AgyAccounts: accounts.NewAgyService(agyCore, deviceConvs{conn, h.run, sessionproto.HarnessAgy}, aq, loop),

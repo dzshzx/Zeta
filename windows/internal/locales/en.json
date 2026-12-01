@@ -31,7 +31,7 @@
   "aboutLicensesFooter": "Zeta is licensed under GPL-3.0, Copyright © 2026 dzshzx. It also includes the third-party components below, each distributed under its own license.",
   "aboutLicensesLoadFailed": "Couldn't read the license list: {error}",
   "aboutLicensesApp": "Linked into the Windows app",
-  "aboutLicensesHost": "Linked into zeta-helper and claude-switch on the host",
+  "aboutLicensesHost": "Linked into zeta-helper on the host",
   "aboutLicenseTextFailed": "Couldn't read the license text: {error}",
   "aboutLicensesBadLine": "Line {line} of licenses/index.tsv is malformed: {text}",
   "aboutCredits": "Acknowledgements",

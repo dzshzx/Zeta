@@ -1,6 +1,6 @@
 #!/bin/bash
 # 把桌面版和 iOS 版要带到主机上的程序和脚本放进 hub/assets/gen（go:embed 读它，不进 Git）：
-# zeta-helper 和 claude-switch 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
+# zeta-helper 的 linux arm64、amd64 两份，编法同 app/build.gradle.kts 的 GoProgramTask，
 # 所以和 APK 里的逐字节一样，主机上按内容哈希装的是同一份；托管脚本照抄 helper/host；排公式的 RaTeX（wasm 和 KaTeX 字体，从 npm 下载，按 sha256 核对，缓存在用户缓存目录）；还有关于页列的开源许可全文（见文件末尾）。
 # 检查在检查 hub/、windows/ 之前跑它；改了 helper/、这几个脚本或 hub/、windows/ 的依赖后，本地跑 hub/、windows/ 的测试前也先跑一次。
 set -euo pipefail
@@ -15,11 +15,6 @@ for arch in arm64 amd64; do
     cd "$root/helper"
     export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
     go build -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X=main.build=${build:-0}" -o "$out/zeta-helper/linux-$arch" .
-  )
-  (
-    cd "$root/cli"
-    export CGO_ENABLED=0 GOOS=linux GOARCH=$arch
-    go build -trimpath -buildvcs=false -ldflags='-s -w -buildid=' -o "$out/claude-switch/linux-$arch" ./claude-switch
   )
 done
 cp "$root/helper/host/zeta_host.sh" "$out/"
@@ -44,7 +39,7 @@ tar -xzf "$tgz" -O package/pkg/ratex_wasm_bg.wasm >"$out/ratex/ratex.wasm"
 tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/fonts/KaTeX_*.ttf'
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
-# 带到主机上的 zeta-helper 和 claude-switch 链接的（按 linux 编的 helper/ 和 cli/claude-switch）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
+# 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cli/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
 # 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（经 replace 引用的 helper、cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 mkdir -p "$lic"
@@ -99,4 +94,3 @@ done
 # iOS 版链接的（按 ios 编的核心桥 hub/mobile 和它的入口用到的包）记作 ios，iOS 的关于页列 ios 和 host 两组
 licenses ios "$root/hub" ios ./mobile ./runlog
 licenses host "$root/helper" linux ./...
-licenses host "$root/cli" linux ./claude-switch

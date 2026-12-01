@@ -1,58 +1,33 @@
 package main
 
-// serve 的 accounts.*、quota.*：直接调入口 handleAccounts，在临时 HOME 里真跑 claude-switch（从仓根 cli/ 现编）。
+// serve 的 accounts.*、quota.*：直接调入口 handleAccounts，在临时 HOME 里真改登录状态。
 // 登录状态是假的：邮箱用 example.com，令牌是随手写的字符串。
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
+	"io"
+	"log"
+	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/core"
 )
 
-// switchProgram 是从仓根 cli/ 编出的 claude-switch 的内容，整个测试只编一次。go build 是子进程、cli/ 又在本模块目录外，
-// go test 的缓存都看不见：经 testdata/cli 这个符号链接把源码走一遍，缓存才跟着它变。
-var switchProgram = sync.OnceValues(func() ([]byte, error) {
-	if err := filepath.WalkDir("testdata/cli"+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp("", "claude-switch-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	out := filepath.Join(dir, "claude-switch")
-	build := exec.Command("go", "build", "-o", out, "./claude-switch")
-	build.Dir = "../cli"
-	if msg, err := build.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("%w：%s", err, msg)
-	}
-	return os.ReadFile(out)
-})
-
-// accountsHome 摆好一个临时 HOME：装上 claude-switch，登录 uuid-a。
+// accountsHome 摆好一个临时 HOME，登录 uuid-a。
 func accountsHome(t *testing.T) *env {
 	t.Helper()
-	bin, err := switchProgram()
-	if err != nil {
-		t.Fatal(err)
-	}
 	home := t.TempDir()
-	path := filepath.Join(home, ".cache/zeta/bin/claude-switch-0123456789abcdef")
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	return newEnvAt(home, "zeta")
 }
@@ -123,10 +98,6 @@ func TestServeAccounts(t *testing.T) {
 	var coded interface{ Code() string }
 	if !errors.As(err, &coded) || coded.Code() != "no_account" {
 		t.Fatalf("换到删掉的号：%v", err)
-	}
-	_, err = callAccounts(t, e, "accounts.list", `{"program":".cache/zeta/bin/claude-switch-ffffffffffffffff"}`)
-	if !errors.As(err, &coded) || coded.Code() != "claude_switch_missing" {
-		t.Fatalf("客户端带的版本没装：%v", err)
 	}
 	if _, err := callAccounts(t, e, "accounts.nope", ``); err == nil || !strings.Contains(err.Error(), "unknown method") {
 		t.Fatalf("不认识的方法：%v", err)
@@ -334,5 +305,108 @@ done
 	}
 	if stored := mustAccounts(t, e, "quota.get", ``)["snapshot"]; stored == nil {
 		t.Fatal("问到的没存下来")
+	}
+}
+
+// syncBuffer 是可以并发写的日志缓冲。
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// 账号请求处理中 panic（请求在 HandleAsync 起的 goroutine 里）：答一句出错、写进日志带上调用栈，核心照常答后面的请求。
+func TestAccountsPanicBecomesErrorReply(t *testing.T) {
+	e := accountsHome(t)
+	var logs syncBuffer
+	log.SetOutput(&logs)
+	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	dir, err := os.MkdirTemp("", "zp") // 套接字路径有长度上限，用短的临时目录
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	t.Setenv(core.DirEnv, dir+"/core")
+	p, err := core.Locate(e.home, e.name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := core.Listen(p, buildInfo())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m core.Mux
+	h := accountsHandler{e: e, quota: newQuotaWatch(e),
+		handle: func(ctx context.Context, e *env, method, lang string, params json.RawMessage) (any, error) {
+			if method == "accounts.list" {
+				panic("故意的")
+			}
+			return handleAccounts(ctx, e, method, lang, params)
+		}}
+	m.HandleAsync("accounts.", h)
+	m.HandleAsync("quota.", h)
+	ctx, stop := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- s.Serve(ctx, &m, time.Hour) }()
+	t.Cleanup(func() {
+		stop()
+		<-done
+	})
+
+	conn, err := net.Dial("unix", p.Socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	lines := bufio.NewScanner(conn)
+	reply := func(req string) obj {
+		t.Helper()
+		if _, err := io.WriteString(conn, req+"\n"); err != nil {
+			t.Fatal(err)
+		}
+		for lines.Scan() {
+			var m obj
+			if json.Unmarshal(lines.Bytes(), &m) == nil && m["type"] == "zeta_reply" {
+				return m
+			}
+		}
+		t.Fatalf("没等到应答：%v", lines.Err())
+		return nil
+	}
+	if r := reply(`{"id":1,"method":"accounts.list"}`); r["ok"] != false || !strings.Contains(fmt.Sprint(r["error"]), "故意的") {
+		t.Fatalf("panic 的请求：%v", r)
+	}
+	if r := reply(`{"id":2,"method":"quota.get"}`); r["ok"] != true {
+		t.Fatalf("panic 以后的请求：%v", r)
+	}
+	if got := logs.String(); !strings.Contains(got, "accounts.list panic: 故意的") || !strings.Contains(got, "goroutine ") {
+		t.Fatalf("日志：%q", got)
+	}
+}
+
+// 核心的处理器在退出前关上改登录状态的闸门：之后到的改登录状态的请求不做，读的照常。
+func TestCoreHandlerDrainClosesAccountGate(t *testing.T) {
+	e := accountsHome(t)
+	d, ok := newCoreHandler(e, fastWatch).(core.Drainer)
+	if !ok {
+		t.Fatal("核心的处理器不是 core.Drainer")
+	}
+	d.Drain()
+	if _, err := callAccounts(t, e, "accounts.prepare_login", ``); !errors.Is(err, accounts.ErrClosing) {
+		t.Fatalf("关上以后准备登录：%v", err)
+	}
+	if _, err := callAccounts(t, e, "accounts.list", ``); err != nil {
+		t.Fatalf("关上以后读账号：%v", err)
 	}
 }

@@ -10,11 +10,8 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 )
 
-// 程序名，也是装好的文件名的前缀（彼此不能是对方的前缀：装新版时按前缀删旧版）。
-const (
-	ZetaHelper   = "zeta-helper"
-	ClaudeSwitch = "claude-switch"
-)
+// ZetaHelper 是程序名，也是装好的文件名的前缀（装新版时按前缀删旧版，所以程序名彼此不能是对方的前缀）。
+const ZetaHelper = "zeta-helper"
 
 // KeptVersions 是装新版时每个程序留几份（连刚装的在内，按装的先后留最近的，见 InstallCommand）。
 const KeptVersions = 2
@@ -25,7 +22,7 @@ const Missing = 97
 // Arches 是带着的两份程序的 CPU 架构（GOARCH 的写法），先后也是算版本时的先后（同 app/.../core/LinuxShell.kt 的 LocalHelper）。
 var Arches = []string{"arm64", "amd64"}
 
-// Program 是带到设备上跑的 Go 程序（zeta-helper、claude-switch），每个带 arm64、amd64 两份。
+// Program 是带到设备上跑的 Go 程序（zeta-helper），带 arm64、amd64 两份。
 // 程序不随每条命令传：第一次用时装到那边的 ~/.cache/<ZETA_NAME>/bin/<程序名>-<版本>，之后直接执行装好的。版本是两份程序内容的哈希，
 // 与手机端本机 Debian 单次命令通道（app/.../core/LinuxShell.kt 的 LocalHelper）算法一致，三端安装到同一路径。
 type Program struct {

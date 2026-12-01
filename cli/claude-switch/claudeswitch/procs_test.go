@@ -3,7 +3,7 @@ package claudeswitch
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"slices"
 	"testing"
 )
 
@@ -37,7 +37,7 @@ func TestExitingProcessIsNotRunning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(found, ";") != "200 claude -p;300 claude -p" {
+	if want := []Process{{200, "claude -p"}, {300, "claude -p"}}; !slices.Equal(found, want) {
 		t.Fatalf("找到 %q：正在退出的 100 不算，HOME 是 home 的 200、没设 HOME 的 300 都算", found)
 	}
 }

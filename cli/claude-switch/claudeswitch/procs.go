@@ -14,9 +14,18 @@ import (
 // claudeExecutableDirs：Claude Code 本体所在目录（原生安装的各版本与 Claude Desktop 远程会话用的 CLI）；其他安装方式按进程名认。
 var claudeExecutableDirs = []string{".local/share/claude/versions", ".claude/remote/ccd-cli"}
 
-// claudeProcesses 列出用 home 下默认配置目录的 Claude Code 进程，按 pid 排序，每项为「pid 命令行」。
+// Process 是一个用默认配置目录的 Claude Code 进程。
+type Process struct {
+	PID int `json:"pid"`
+	// Command 是它的命令行，参数之间用空格隔开。
+	Command string `json:"command"`
+}
+
+func (p Process) String() string { return strconv.Itoa(p.PID) + " " + p.Command }
+
+// claudeProcesses 列出用 home 下默认配置目录的 Claude Code 进程，按 pid 排序。
 // proc 是 procfs 的挂载点；读不了它时报错，调用方据此拒绝换号，不当作没有进程。
-func claudeProcesses(proc, home string) ([]string, error) {
+func claudeProcesses(proc, home string) ([]Process, error) {
 	var prefixes []string
 	for _, d := range claudeExecutableDirs {
 		prefixes = append(prefixes, filepath.Join(home, d)+"/")
@@ -26,7 +35,7 @@ func claudeProcesses(proc, home string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	found := []string{}
+	found := []Process{}
 	for _, pid := range all {
 		dir := filepath.Join(proc, strconv.Itoa(pid))
 		if !isClaude(dir, prefixes) {
@@ -43,7 +52,7 @@ func claudeProcesses(proc, home string) ([]string, error) {
 		}
 		if configDirOf(parseEnviron(environ), home) == defaultDir {
 			args := strings.TrimSpace(strings.ToValidUTF8(string(bytes.ReplaceAll(cmdline, []byte{0}, []byte{' '})), "�"))
-			found = append(found, strconv.Itoa(pid)+" "+args)
+			found = append(found, Process{PID: pid, Command: args})
 		}
 	}
 	return found, nil

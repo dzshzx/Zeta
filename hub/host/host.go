@@ -21,7 +21,7 @@ func linuxName(release bool) string {
 	return "zeta-dev"
 }
 
-// LoadProgram 从编进程序的 assets 里取程序 name（hostlink.ZetaHelper、hostlink.ClaudeSwitch，也是 assets 里的目录名）的两份。
+// LoadProgram 从编进程序的 assets 里取程序 name（如 hostlink.ZetaHelper，也是 assets 里的目录名）的两份。
 func LoadProgram(name string) (*hostlink.Program, error) {
 	binaries := map[string][]byte{}
 	for _, arch := range hostlink.Arches {

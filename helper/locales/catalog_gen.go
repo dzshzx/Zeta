@@ -2040,64 +2040,36 @@ func (msgs Messages) QuotaWeekly() string {
 	return Catalog.Format(msgs.locale, "quotaWeekly", nil)
 }
 
-// ErrSwitchMissing says "尚未安装 claude-switch"
+// ErrAccountsClosing says "核心正在退出，未改动账号；请稍后再试"
 // in the language the app shows.
 //
-// 出错应答（code 是
-// claude_switch_missing）：这台主机上还没装
-// claude-switch，客户端会先装上再试。
-func ErrSwitchMissing() string { return In(i18n.Locale()).ErrSwitchMissing() }
+// 出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。
+func ErrAccountsClosing() string { return In(i18n.Locale()).ErrAccountsClosing() }
 
-// ErrSwitchMissing says "尚未安装 claude-switch"
+// ErrAccountsClosing says "核心正在退出，未改动账号；请稍后再试"
 // in the language of msgs.
 //
-// 出错应答（code 是
-// claude_switch_missing）：这台主机上还没装
-// claude-switch，客户端会先装上再试。
-func (msgs Messages) ErrSwitchMissing() string {
-	return Catalog.Format(msgs.locale, "errSwitchMissing", nil)
+// 出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。
+func (msgs Messages) ErrAccountsClosing() string {
+	return Catalog.Format(msgs.locale, "errAccountsClosing", nil)
 }
 
-// ErrSwitchRun says "无法运行 claude-switch：{detail}"
+// ErrAccountsInternal says "核心处理账号请求时出错：{detail}"
 // in the language the app shows.
 //
-// 出错应答：起不了 claude-switch，detail 是原因原文。
-func ErrSwitchRun(detail string) string { return In(i18n.Locale()).ErrSwitchRun(detail) }
+// 出错应答：核心处理 accounts.* 或 quota.*
+// 时出了程序错误（已记进核心的日志），detail
+// 是错误原文。
+func ErrAccountsInternal(detail string) string { return In(i18n.Locale()).ErrAccountsInternal(detail) }
 
-// ErrSwitchRun says "无法运行 claude-switch：{detail}"
+// ErrAccountsInternal says "核心处理账号请求时出错：{detail}"
 // in the language of msgs.
 //
-// 出错应答：起不了 claude-switch，detail 是原因原文。
-func (msgs Messages) ErrSwitchRun(detail string) string {
-	return Catalog.Format(msgs.locale, "errSwitchRun", map[string]any{"detail": detail})
-}
-
-// ErrSwitchFailed says "执行失败（claude-switch 退出码 {code}）"
-// in the language the app shows.
-//
-// 出错应答：claude-switch 没成功也没说原因。
-func ErrSwitchFailed(code string) string { return In(i18n.Locale()).ErrSwitchFailed(code) }
-
-// ErrSwitchFailed says "执行失败（claude-switch 退出码 {code}）"
-// in the language of msgs.
-//
-// 出错应答：claude-switch 没成功也没说原因。
-func (msgs Messages) ErrSwitchFailed(code string) string {
-	return Catalog.Format(msgs.locale, "errSwitchFailed", map[string]any{"code": code})
-}
-
-// ErrSwitchOutput says "无法解析 claude-switch 的输出"
-// in the language the app shows.
-//
-// 出错应答：claude-switch 的输出认不出。
-func ErrSwitchOutput() string { return In(i18n.Locale()).ErrSwitchOutput() }
-
-// ErrSwitchOutput says "无法解析 claude-switch 的输出"
-// in the language of msgs.
-//
-// 出错应答：claude-switch 的输出认不出。
-func (msgs Messages) ErrSwitchOutput() string {
-	return Catalog.Format(msgs.locale, "errSwitchOutput", nil)
+// 出错应答：核心处理 accounts.* 或 quota.*
+// 时出了程序错误（已记进核心的日志），detail
+// 是错误原文。
+func (msgs Messages) ErrAccountsInternal(detail string) string {
+	return Catalog.Format(msgs.locale, "errAccountsInternal", map[string]any{"detail": detail})
 }
 
 // ErrSwitchOwnBusy says "当前应用的对话进程尚未退出"

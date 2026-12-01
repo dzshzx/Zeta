@@ -63,10 +63,9 @@ func (f *fakeServe) lastParams() map[string]any {
 	return f.params[len(f.params)-1]
 }
 
-// relayFixture 是装好 claude-switch、有两个中转的一套；在用的是账号 claude。
+// relayFixture 是有两个中转的一套；在用的是账号 claude。
 func relayFixture() *fixture {
 	f := newFixture()
-	f.serve.installed = true
 	f.serve.relays = []coreapi.Relay{
 		{Name: "cpa", BaseURL: "https://relay.example.com/cpa2", Model: "gpt-5", HasKey: true, KeyEditable: true},
 		{Name: "mine", BaseURL: "https://mine.example.com", HasKey: true},
@@ -257,7 +256,7 @@ func TestSaveRelay(t *testing.T) {
 		t.Fatalf("%q", f.svc.Working())
 	}
 	f.loop.until(t, "保存", func() bool { return f.svc.Working() == "" })
-	want := map[string]any{"program": "bin/claude-switch-1", "name": "new", "baseUrl": "https://n.example.com/", "key": testKey,
+	want := map[string]any{"name": "new", "baseUrl": "https://n.example.com/", "key": testKey,
 		"model": "claude-sonnet-4-5", "create": true}
 	if got := f.serve.lastParams(); !sameParams(got, want) {
 		t.Fatalf("交的参数：%v", got)
@@ -325,7 +324,7 @@ func TestFetchRelayModels(t *testing.T) {
 	if !fetched || len(models) != 2 || d.ModelsProblem() != "" {
 		t.Fatalf("%v %v %q", fetched, models, d.ModelsProblem())
 	}
-	want := map[string]any{"program": "bin/claude-switch-1", "name": "new", "baseUrl": "https://n.example.com", "key": testKey}
+	want := map[string]any{"name": "new", "baseUrl": "https://n.example.com", "key": testKey}
 	if got := f.serve.lastParams(); !sameParams(got, want) {
 		t.Fatalf("交的参数：%v", got)
 	}

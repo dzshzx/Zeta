@@ -1,6 +1,6 @@
 package accounts
 
-// 客户端这边只调 serve 的方法、整理状态；方法本身在 helper 的测试里对着真的 claude-switch 跑。这里的 serve 是假的：
+// 客户端这边只调 serve 的方法、整理状态；方法本身在 helper 的测试里对着真的登录状态跑。这里的 serve 是假的：
 // 照 docs/core.md「账号与额度」回 JSON，记下收到的请求。邮箱都是 example.com 的假数据。
 
 import (
@@ -19,14 +19,13 @@ import (
 
 // fakeServe 是一台主机上的 serve：账号是 accounts，在用的是 current（为空时是认不出的 unknown），额度是 quota。
 type fakeServe struct {
-	mu        sync.Mutex
-	accounts  []coreapi.Account
-	current   string
-	unknown   *coreapi.Account
-	blocker   string
-	installed bool
-	quota     string // quota.get 回的 snapshot（JSON），空是 null
-	calls     []string
+	mu       sync.Mutex
+	accounts []coreapi.Account
+	current  string
+	unknown  *coreapi.Account
+	blocker  string
+	quota    string // quota.get 回的 snapshot（JSON），空是 null
+	calls    []string
 	// 中转（relays_test.go）：在用的是 relay 时 current 为空；models、modelsErr 是 relay_models 回的；params 记下每个请求的参数。
 	relays    []coreapi.Relay
 	relay     string
@@ -47,12 +46,6 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 	defer f.mu.Unlock()
 	name, _ := p["name"].(string)
 	f.calls = append(f.calls, strings.TrimSpace(method+" "+name))
-	if strings.HasPrefix(method, "accounts.") && !f.installed {
-		return nil, codeErr{"claude_switch_missing", "claude-switch 还没装上"}
-	}
-	if strings.HasPrefix(method, "accounts.") && p["program"] != "bin/claude-switch-1" {
-		return nil, errors.New("没带 claude-switch 的路径")
-	}
 	var out any = struct{}{}
 	switch method {
 	case "accounts.list":
@@ -149,22 +142,6 @@ func newServe() *fakeServe {
 	}}
 }
 
-// program 是假的 claude-switch：Install 只是记下装过（installs 拿着 serve.mu 改，几次重读可以同时装）。
-type program struct {
-	serve    *fakeServe
-	installs int
-}
-
-func (p *program) Path() string { return "bin/claude-switch-1" }
-
-func (p *program) Install(context.Context) error {
-	p.serve.mu.Lock()
-	p.installs++
-	p.serve.installed = true
-	p.serve.mu.Unlock()
-	return nil
-}
-
 type fakeConvs struct {
 	busy, refuse bool
 	closed       int
@@ -229,7 +206,6 @@ func (l *loop) until(t *testing.T, what string, cond func() bool) {
 
 type fixture struct {
 	serve *fakeServe
-	prog  *program
 	convs *fakeConvs
 	src   *source
 	loop  *loop
@@ -239,10 +215,9 @@ type fixture struct {
 
 func newFixture() *fixture {
 	f := &fixture{serve: newServe(), convs: &fakeConvs{}, src: &source{}, loop: newLoop()}
-	f.prog = &program{serve: f.serve}
 	f.src.serve = f.serve
 	f.quota = NewQuota(coreapi.New(f.serve), f.src, f.loop.accounts(), nil)
-	f.svc = NewService(coreapi.New(f.serve), f.prog, f.convs, f.quota, f.loop.accounts())
+	f.svc = NewService(coreapi.New(f.serve), f.convs, f.quota, f.loop.accounts())
 	return f
 }
 
@@ -254,19 +229,8 @@ func current(s *Service) string {
 	return st.Current.Name
 }
 
-func TestInstallsClaudeSwitchWhenMissing(t *testing.T) {
-	f := newFixture()
-	f.svc.Refresh()
-	f.loop.until(t, "读到账号", func() bool { _, ok := f.svc.State(); return ok })
-	st, _ := f.svc.State()
-	if f.prog.installs != 1 || len(st.Accounts) != 2 || current(f.svc) != "claude" || f.svc.Problem() != "" {
-		t.Fatalf("装了 %d 次，%+v，%q", f.prog.installs, st, f.svc.Problem())
-	}
-}
-
 func TestSwitch(t *testing.T) {
 	f := newFixture()
-	f.serve.installed = true
 	f.svc.Switch(coreapi.Account{Name: "claude-b", Email: "b@example.com"})
 	if f.svc.Working() != "正在切换到 b@example.com" {
 		t.Fatalf("%q", f.svc.Working())
@@ -288,7 +252,6 @@ func TestSwitch(t *testing.T) {
 
 func TestSwitchRefused(t *testing.T) {
 	f := newFixture()
-	f.serve.installed = true
 	f.convs.busy = true
 	f.svc.Switch(coreapi.Account{Name: "claude-b"})
 	if f.svc.Problem() != errOwnBusy.Error() || f.svc.Working() != "" {
@@ -313,7 +276,6 @@ func TestSwitchRefused(t *testing.T) {
 
 func TestSaveAndRemove(t *testing.T) {
 	f := newFixture()
-	f.serve.installed = true
 	f.serve.current, f.serve.unknown = "", &coreapi.Account{Email: "x@example.com"}
 	f.svc.Save()
 	f.loop.until(t, "记下", func() bool { return f.svc.Working() == "" && current(f.svc) == "claude-c" })
@@ -336,7 +298,7 @@ func TestSaveAndRemove(t *testing.T) {
 
 func TestUnreachableHost(t *testing.T) {
 	l := newLoop()
-	svc := NewService(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), nil, &fakeConvs{}, nil, l.accounts())
+	svc := NewService(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
 	svc.Refresh()
 	l.until(t, "读完", func() bool { return svc.Problem() != "" })
 	if svc.Problem() != "无法读取账号：连不上" {
@@ -358,7 +320,7 @@ func TestReadingUntilRefreshAnswered(t *testing.T) {
 	}
 
 	l := newLoop()
-	svc := NewService(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), nil, &fakeConvs{}, nil, l.accounts())
+	svc := NewService(coreapi.New(callerFunc(func() error { return errors.New("连不上") })), &fakeConvs{}, nil, l.accounts())
 	svc.Refresh()
 	l.until(t, "读失败", func() bool { return !svc.Reading() })
 	if svc.Problem() == "" {

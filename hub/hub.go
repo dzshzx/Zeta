@@ -21,7 +21,6 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
@@ -67,8 +66,6 @@ type Devices interface {
 	RemoveUploaded(h sshlink.Host, path string)
 	// CheckPath 查设备 h 上的路径是什么。阻塞。
 	CheckPath(h sshlink.Host, path string) (hostlink.PathKind, error)
-	// ClaudeSwitch 是带到设备 h 上的 claude-switch（账号与额度用，见 host.Devices.ClaudeSwitch）。
-	ClaudeSwitch(h sshlink.Host) accounts.Program
 }
 
 // Hub 见包的说明。

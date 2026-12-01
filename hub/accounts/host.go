@@ -14,14 +14,6 @@ type Loop struct {
 	Run, Post func(func())
 }
 
-// Program 是桌面版带到主机上的 claude-switch（按内容哈希装，同 zeta-helper），由 hub/host 实现。
-type Program interface {
-	// Path 是它装好以后相对那边家目录的路径（.cache/zeta/bin/claude-switch-<版本>），随请求带给核心。
-	Path() string
-	// Install 把它装上：核心回 code claude_switch_missing 时装一次再试。
-	Install(ctx context.Context) error
-}
-
 // Conversations 是本客户端在这台主机上的对话。登录状态那台上两个 Zeta 和终端里的 claude 共用一份，换号、记下账号前
 // 本客户端的对话要先放手。由中枢实现，方法在界面线程上调用。
 type Conversations interface {
