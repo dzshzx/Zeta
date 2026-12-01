@@ -8334,6 +8334,9 @@
     },
     "复制登录网址": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Sign-In Link" } } }
+    },
+    "复制会话链接": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Session Link" } } }
     }
   }
 }

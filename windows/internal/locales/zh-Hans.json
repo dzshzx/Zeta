@@ -2759,6 +2759,10 @@
   "@sessionExport": {
     "description": "会话右键菜单：把这个对话导出成 Markdown 文件。"
   },
+  "sessionCopyLink": "复制会话链接",
+  "@sessionCopyLink": {
+    "description": "会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。"
+  },
   "sessionArchive": "归档",
   "@sessionArchive": {
     "description": "会话右键菜单：归档这个对话。"

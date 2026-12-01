@@ -59,6 +59,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -125,6 +126,7 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.Link
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -186,6 +188,7 @@ fun ChatScreen(
     var viewingMcp by remember(conversation) { mutableStateOf(false) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
     val mcpAvailable = usable && conversation.harness == Harnesses.CLAUDE
+    val context = LocalContext.current
     // 新对话启动项弹窗：发第一条消息前可改，换对话时收起
     var editingLaunch by remember(conversation) { mutableStateOf(false) }
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
@@ -222,6 +225,7 @@ fun ChatScreen(
                     onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
                     artifactCount = conversation.artifacts.size,
                     onArtifacts = { onOpenArtifacts(conversation.key) },
+                    onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
                 ) {
                     ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
                 }
@@ -345,6 +349,8 @@ private fun ChatTopBar(
     /** 会话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
     artifactCount: Int,
     onArtifacts: () -> Unit,
+    /** 把会话链接放进剪贴板；还没有会话号（空白新对话）时为 null，菜单里没有这一项。 */
+    onCopyLink: (() -> Unit)?,
     title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
@@ -372,6 +378,7 @@ private fun ChatTopBar(
                         onMcp = onMcp,
                         artifactCount = artifactCount,
                         onArtifacts = onArtifacts,
+                        onCopyLink = onCopyLink,
                     )
                 },
             )
@@ -1225,7 +1232,8 @@ internal fun buildAgentModelEntries(
 }
 
 /**
- * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code 对话里）、会话产物（有产物时）、设置。
+ * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code
+ * 对话里）、会话产物（有产物时）、复制会话链接（有会话号时）、设置。
  */
 @Composable
 private fun OverflowMenu(
@@ -1238,6 +1246,7 @@ private fun OverflowMenu(
     onMcp: (() -> Unit)?,
     artifactCount: Int,
     onArtifacts: () -> Unit,
+    onCopyLink: (() -> Unit)?,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -1261,6 +1270,7 @@ private fun OverflowMenu(
                     onMcp = onMcp,
                     artifactCount = artifactCount,
                     onArtifacts = onArtifacts,
+                    onCopyLink = onCopyLink,
                 ),
             anchor = menuAnchorLayer(),
             onDismiss = { expanded = false },
@@ -1282,6 +1292,7 @@ private fun overflowEntries(
     onMcp: (() -> Unit)?,
     artifactCount: Int,
     onArtifacts: () -> Unit,
+    onCopyLink: (() -> Unit)?,
 ): List<MenuEntry> =
     listOf(
         MenuEntry(
@@ -1316,6 +1327,9 @@ private fun overflowEntries(
                             onArtifacts,
                         )
                         .takeIf { artifactCount > 0 },
+                    onCopyLink?.let {
+                        MenuItem(Strings.chatCopySessionLink(), MiuixIcons.Link, it)
+                    },
                     MenuItem(Strings.chatSettings(), MiuixIcons.Settings, onOpenSettings),
                 ),
         ),

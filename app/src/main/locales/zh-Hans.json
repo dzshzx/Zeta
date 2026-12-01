@@ -12999,6 +12999,10 @@
   "@chatMcpServers": {
     "description": "聊天页「更多」菜单的一项，也是 MCP 服务器面板的标题（只在 Claude Code 对话里）。"
   },
+  "chatCopySessionLink": "复制会话链接",
+  "@chatCopySessionLink": {
+    "description": "聊天页「更多」菜单的一项：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。"
+  },
   "chatMcpRefresh": "刷新",
   "@chatMcpRefresh": {
     "description": "MCP 服务器面板右上的按钮，以及不用粘贴网址的登录视图里登录完成后点的按钮：重新取服务器状态。"

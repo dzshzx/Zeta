@@ -109,6 +109,13 @@ func TestProbeAddListOpen(t *testing.T) {
 	if st.Chat == nil || st.Chat.Session != "s1" || st.Chat.Backend != id || st.Chat.Title != "第一个" {
 		t.Fatalf("对话 %+v", st.Chat)
 	}
+	if want := "Claude Code session s1\ncwd: /home/me/w\nhost: me@box\ntitle: 第一个"; st.Chat.SessionLink != want {
+		t.Fatalf("会话链接 %q，要的是 %q", st.Chat.SessionLink, want)
+	}
+	call[OpenReply](t, c, "new", map[string]string{"backend": id})
+	if st = call[State](t, c, "state", nil); st.Chat == nil || st.Chat.SessionLink != "" {
+		t.Fatalf("空白新对话有会话链接 %+v", st.Chat)
+	}
 	call[map[string]bool](t, c, "close", nil)
 	if st = call[State](t, c, "state", nil); st.Chat != nil {
 		t.Errorf("关掉后还有对话 %+v", st.Chat)

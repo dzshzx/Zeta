@@ -7309,6 +7309,20 @@ func (msgs Messages) SessionExport() string {
 	return Catalog.Format(msgs.locale, "sessionExport", nil)
 }
 
+// SessionCopyLink says "复制会话链接"
+// in the language the app shows.
+//
+// 会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
+func SessionCopyLink() string { return In(i18n.Locale()).SessionCopyLink() }
+
+// SessionCopyLink says "复制会话链接"
+// in the language of msgs.
+//
+// 会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
+func (msgs Messages) SessionCopyLink() string {
+	return Catalog.Format(msgs.locale, "sessionCopyLink", nil)
+}
+
 // SessionArchive says "归档"
 // in the language the app shows.
 //

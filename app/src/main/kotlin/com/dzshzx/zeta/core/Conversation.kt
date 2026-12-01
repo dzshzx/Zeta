@@ -577,6 +577,10 @@ class Conversation(
     val artifacts: List<ArtifactInfo>
         get() = state.artifacts
 
+    /** 「复制会话链接」放进剪贴板的文字（中枢按对话状态给的）；还没有会话号时为空，菜单里不显示这一项。 */
+    val sessionLink: String
+        get() = state.sessionLink
+
     val swarm: SwarmState?
         get() = state.swarm
 

@@ -125,6 +125,8 @@ type Chat struct {
 	Handing        bool                    `json:"handing"`
 	HandoffProblem string                  `json:"handoff_problem"`
 	AutoImages     bool                    `json:"auto_images"`
+	// SessionLink 是「更多」菜单里「复制会话链接」放进剪贴板的文字（hub.ChatLink），还没有会话号时省略，菜单不显示这一项。
+	SessionLink string `json:"session_link,omitempty"`
 	// 以下可选字段供 Android 端直接投射到现有 Conversation 状态（零值省略，保持 iOS 协议与契约样例兼容）。
 	Key              string            `json:"key,omitempty"`
 	LoadingHistory   bool              `json:"loading_history,omitempty"`
@@ -231,6 +233,7 @@ func (c *Core) chatState(locale string) *Chat {
 		LinkProblem: h.ChatLinkProblem(), Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Failed: c.problem}
 	out.Handing, out.HandoffProblem = ch.Handoff.Handing, locales.ErrorText(ch.Handoff.Problem)
 	out.AutoImages = h.Settings().AutoLoadRemoteImages()
+	out.SessionLink = h.ChatLink(ch)
 	c.problem = ""
 	if ch.Conv == nil {
 		c.shown = nil

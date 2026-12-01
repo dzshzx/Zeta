@@ -253,7 +253,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	if row.Clicked() {
 		a.clickRow(s, row.ClickModifiers())
 	}
-	row.PopoverMenu(func(m *ui.Menu) { a.sessionMenu(m, s) })
+	row.PopoverMenu(func(m *ui.Menu) { a.sessionMenu(c, m, s) })
 	row.Children(func() {
 		harnessMark(c, s.Harness, s.Ended, emphasized, rowBg)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
@@ -284,7 +284,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 		}
 		// 菜单开着时照建按钮（见 sessionOps.moreOpen）
 		if open := a.ops.moreOpen == key; hovered || current || chosen || open {
-			more := ui.ButtonBase(c.Key("more")).PopoverMenuButton(func(m *ui.Menu) { a.sessionMenu(m, s) },
+			more := ui.ButtonBase(c.Key("more")).PopoverMenuButton(func(m *ui.Menu) { a.sessionMenu(c, m, s) },
 				ui.PopoverMenuButtonOptions{Open: &open})
 			if open {
 				a.ops.moreOpen, a.ops.moreSeen = key, true
