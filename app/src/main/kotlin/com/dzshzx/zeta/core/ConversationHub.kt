@@ -866,8 +866,9 @@ class ConversationHub(val platform: HubPlatform) {
 
             override fun load(): List<SavedPrompt> = composerBridge?.loadPrompts().orEmpty()
 
-            override fun replace(list: List<SavedPrompt>): List<SavedPrompt> =
-                composerBridge?.replacePrompts(list).orEmpty()
+            override fun replace(list: List<SavedPrompt>): Result<List<SavedPrompt>> =
+                composerBridge?.replacePrompts(list)
+                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
 
             override fun add(
                 name: String,

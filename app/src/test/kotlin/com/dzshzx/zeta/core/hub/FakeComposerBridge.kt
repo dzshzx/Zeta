@@ -151,9 +151,13 @@ internal class FakeComposerBridge(
         return promptsState
     }
 
-    override fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt> {
+    /** 设为 true 时 [replacePrompts] 像中枢调用出错那样返回失败、清单不变。 */
+    var failReplace = false
+
+    override fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>> {
+        if (failReplace) return Result.failure(HubException("prompts.replace failed"))
         promptsState = list
-        return promptsState
+        return Result.success(promptsState)
     }
 
     override fun uploadFile(

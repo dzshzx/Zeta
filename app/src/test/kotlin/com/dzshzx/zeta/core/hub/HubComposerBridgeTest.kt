@@ -467,7 +467,8 @@ class HubComposerBridgeTest {
         bridge.bindClient(client)
 
         assertTrue(bridge.loadPrompts().isEmpty())
-        val seeded = bridge.replacePrompts(listOf(SavedPrompt("prompt-1", "旧指令", "总结本周改动")))
+        val seeded =
+            bridge.replacePrompts(listOf(SavedPrompt("prompt-1", "旧指令", "总结本周改动"))).getOrThrow()
         assertEquals(listOf("旧指令" to "总结本周改动"), seeded.map { it.name to it.text })
 
         // 新增、修改、排序、删除均走 prompts.* RPC

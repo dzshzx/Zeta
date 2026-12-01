@@ -11,6 +11,7 @@ import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SavedPrompt
+import com.dzshzx.zeta.core.SavedPrompts
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.TestDir
@@ -24,11 +25,11 @@ import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.BackupFile
+import com.dzshzx.zeta.ui.settings.BackupWrite
 import com.dzshzx.zeta.ui.settings.SettingsBackup
 import com.dzshzx.zeta.ui.settings.backupSnapshot
 import com.dzshzx.zeta.ui.settings.cwdProblem
-import com.dzshzx.zeta.ui.settings.restoreBackup
-import com.dzshzx.zeta.ui.settings.restoreHubBackup
+import com.dzshzx.zeta.ui.settings.writeBackup
 import java.io.File
 import java.time.LocalTime
 import org.junit.After
@@ -98,7 +99,7 @@ class HubSettingsBackupTest {
         hub.sessionList.setSort(SessionSort.Created)
         val pinUuid = "0a1b2c3d-0000-4000-8000-000000000001"
         assertTrue(hub.sessionList.bridge!!.importPins(listOf(pinUuid)))
-        hub.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展")))
+        hub.prompts.replace(listOf(SavedPrompt("p1", "简报", "总结今日进展"))).getOrThrow()
         hub.settings.keepScreenOn = false
         platform.flushHubSync()
 
@@ -131,7 +132,7 @@ class HubSettingsBackupTest {
         )
         hub.sessionList.setSort(SessionSort.Replied)
         assertTrue(hub.sessionList.bridge!!.importPins(emptyList()))
-        hub.prompts.replace(emptyList())
+        hub.prompts.replace(emptyList()).getOrThrow()
         hub.settings.keepScreenOn = true
         platform.flushHubSync()
         assertNull("清空 dark 后冷启动首帧缓存也应清除", hub.settings.darkThemeCache)
@@ -154,8 +155,7 @@ class HubSettingsBackupTest {
             assertTrue("导入计划应包含 $key，实际：$changedKeys", key in changedKeys)
         }
         val writes = SettingsBackup.writes(parsed, plan)
-        assertTrue(restoreBackup(app, hub.settings, writes))
-        assertTrue(restoreHubBackup(hub, writes))
+        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes))
         hub.applyImportedHubState(writes)
 
         val prefsAfter = hub.configBridge!!.readPrefs()!!
@@ -294,6 +294,69 @@ class HubSettingsBackupTest {
         // 4. 桥接为空时返回 Unknown 提示
         hub.detachComposerBridge()
         assertEquals(Strings.settingsBackupCwdUnknown(), cwdProblem(hub, "/workspace/other"))
+    }
+
+    @Test
+    fun importWithoutHubBridgesFailsBeforeTouchingLocalSettings() {
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridges = false,
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        ScheduleStore.update(app) { listOf(sampleTask("t-keep", Backends.LOCAL)) }
+        val keep = hub.settings.keepScreenOn
+        val writes = mapOf("dark" to true, "keepScreenOn" to !keep, ScheduleStore.key to "[]")
+        assertEquals(BackupWrite.HubNotReady, writeBackup(app, hub, writes))
+        assertEquals(keep, hub.settings.keepScreenOn)
+        assertEquals(listOf("t-keep"), ScheduleStore.load(app).map { it.id })
+    }
+
+    @Test
+    fun importWhenHubCannotStartLeavesLocalSettingsAlone() {
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    hubProgram = { File(tempDir, "missing-hub-bin") },
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        val keep = hub.settings.keepScreenOn
+        val writes = mapOf("autoUpdateCheck" to false, "keepScreenOn" to !keep)
+        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes))
+        assertEquals(keep, hub.settings.keepScreenOn)
+    }
+
+    @Test
+    fun failedPromptReplaceFailsImport() {
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    attachHubBridges = false,
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        val composer = FakeComposerBridge(hub.drafts).apply { failReplace = true }
+        hub.attachComposerBridge(composer)
+        val keep = hub.settings.keepScreenOn
+        val prompts = listOf(SavedPrompt("p1", "简报", "总结今日进展"))
+        val writes =
+            mapOf(SavedPrompts.KEY to SavedPrompts.encode(prompts), "keepScreenOn" to !keep)
+        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes))
+        assertEquals(keep, hub.settings.keepScreenOn)
+        assertTrue(composer.observedPrompts.isEmpty())
+
+        composer.failReplace = false
+        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes))
+        assertEquals(!keep, hub.settings.keepScreenOn)
+        assertEquals(listOf("p1"), composer.observedPrompts.map { it.id })
     }
 
     private fun sampleTask(id: String, backend: String) =

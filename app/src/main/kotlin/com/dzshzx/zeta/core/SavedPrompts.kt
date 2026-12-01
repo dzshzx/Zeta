@@ -130,8 +130,8 @@ interface PromptList {
 
     fun load(): List<SavedPrompt>
 
-    /** 整份替换为 [list] 并存盘。返回替换后的清单。 */
-    fun replace(list: List<SavedPrompt>): List<SavedPrompt>
+    /** 整份替换为 [list] 并存盘。返回替换后的清单；没存成（中枢没接上或调用出错）时是失败。 */
+    fun replace(list: List<SavedPrompt>): Result<List<SavedPrompt>>
 
     /** 新增一条常用指令（[dedupe] 为 true 时已有同样内容的不重复添加）。 */
     fun add(name: String, text: String, dedupe: Boolean = false): Result<List<SavedPrompt>>

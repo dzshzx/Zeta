@@ -12664,11 +12664,25 @@ object Strings {
     fun settingsBackupImported(count: Int): String = catalog.say("settingsBackupImported", mapOf("count" to count))
 
     /**
-     * 「导入失败，现有设置未作改动」
+     * 「Zeta 中枢还没就绪，现有设置未作改动，请稍后再导入」
      *
-     * 导入设置写入失败的提示。
+     * 导入设置时负责写入的 Zeta 中枢还没接上的提示。
      */
-    fun settingsBackupImportFailed(): String = catalog.say("settingsBackupImportFailed")
+    fun settingsBackupHubNotReady(): String = catalog.say("settingsBackupHubNotReady")
+
+    /**
+     * 「没能写入 Zeta 中枢，本机设置未作改动，请再导入一次」
+     *
+     * 导入设置时写入 Zeta 中枢的那一段没写成的提示；本机部分还没写。
+     */
+    fun settingsBackupHubFailed(): String = catalog.say("settingsBackupHubFailed")
+
+    /**
+     * 「Zeta 中枢里的设置已导入，本机设置没写成，请再导入一次」
+     *
+     * 导入设置时中枢部分已写成、手机本机部分没写成的提示。
+     */
+    fun settingsBackupLocalFailed(): String = catalog.say("settingsBackupLocalFailed")
 
     /**
      * 「{count, plural, other {将覆盖 {count} 项：}}」

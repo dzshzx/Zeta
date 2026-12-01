@@ -194,11 +194,11 @@ private fun SettingsBackupDialogs(hub: ConversationHub, state: SettingsBackupSta
             state.review = null
             if (confirmed != null) {
                 scope.launch {
-                    val count = applyBackup(context, hub, confirmed)
+                    val writes = SettingsBackup.writes(confirmed.backup, confirmed.plan)
+                    val result = applyBackup(context, hub, writes)
                     context.showToast(
-                        if (count != null) Strings.settingsBackupImported(count)
-                        else Strings.settingsBackupImportFailed(),
-                        long = count == null,
+                        importMessage(result, writes.size),
+                        long = result != BackupWrite.Done,
                     )
                 }
             }
@@ -338,19 +338,31 @@ internal fun cwdProblem(hub: ConversationHub, cwd: String): String? {
     }
 }
 
-/** 写回 Android 本机设置与共用中枢（各自拆开落盘），刷新内存状态并按需重建空白新对话。返回写了几项；没写成返回 null。在主线程上调用。 */
+/** 导入写入的结果，见 [writeBackup]。 */
+internal enum class BackupWrite {
+    Done,
+
+    /** 要写进中枢的项对应的中枢桥还没挂上：什么都没写。 */
+    HubNotReady,
+
+    /** 中枢那段有一步没写成：本机部分没动，中枢里可能已写了一部分，再导入一次会整段重写。 */
+    HubFailed,
+
+    /** 中枢那段写成了，本机部分（`zeta.xml`、定时任务、通知触发）没写成。 */
+    LocalFailed,
+}
+
+/** 写回中枢与 Android 本机设置，刷新内存状态并按需重建空白新对话。返回写入结果；在主线程上调用。 */
 private suspend fun applyBackup(
     context: Context,
     hub: ConversationHub,
-    ready: ImportReview.Ready,
-): Int? {
-    val writes = SettingsBackup.writes(ready.backup, ready.plan)
-    val ok =
-        withContext(Dispatchers.IO) {
-            restoreBackup(context, hub.settings, writes) && restoreHubBackup(hub, writes)
-        }
-    if (!ok) return null
-    hub.applyImportedHubState(writes)
+    writes: Map<String, Any?>,
+): BackupWrite {
+    val result = withContext(Dispatchers.IO) { writeBackup(context, hub, writes) }
+    if (result == BackupWrite.Done || result == BackupWrite.LocalFailed) {
+        hub.applyImportedHubState(writes)
+    }
+    if (result != BackupWrite.Done) return result
     hub.renewBlank()
     // 共享了内部存储的目录时，Linux 用户要在 media_rw 组里才能读写，和在共享文件夹页添加时一样补上
     val config = hub.settings.env
@@ -361,7 +373,51 @@ private suspend fun applyBackup(
     ) {
         withContext(Dispatchers.IO) { SharedFolders.ensureMediaGroup(config) }
     }
-    return writes.size
+    return result
+}
+
+/** 导入结束时的提示文字。 */
+private fun importMessage(result: BackupWrite, count: Int): String =
+    when (result) {
+        BackupWrite.Done -> Strings.settingsBackupImported(count)
+        BackupWrite.HubNotReady -> Strings.settingsBackupHubNotReady()
+        BackupWrite.HubFailed -> Strings.settingsBackupHubFailed()
+        BackupWrite.LocalFailed -> Strings.settingsBackupLocalFailed()
+    }
+
+/**
+ * 写入导入的值：先经中枢 RPC 写归属共用中枢的部分（[restoreHubBackup]），全部写成后再写 Android 本机部分（[restoreBackup]）。
+ * 中枢那段可以重写，本机部分整份替换定时任务与通知触发、不便撤回，所以放在后面。耗时，别在主线程调用。
+ */
+internal fun writeBackup(
+    context: Context,
+    hub: ConversationHub,
+    writes: Map<String, Any?>,
+): BackupWrite =
+    when {
+        missingHubBridge(hub, writes) -> BackupWrite.HubNotReady
+        !restoreHubBackup(hub, writes) -> BackupWrite.HubFailed
+        !restoreBackup(context, hub.settings, writes) -> BackupWrite.LocalFailed
+        else -> BackupWrite.Done
+    }
+
+private val HUB_CONFIG_KEYS =
+    setOf(
+        "dark",
+        "autoLoadRemoteImages",
+        "autoUpdateCheck",
+        "autoCompact",
+        "autoCompactPercent",
+        "autoTitle",
+    )
+
+/** [writes] 里有要写进中枢的项、而负责它的中枢桥还没挂上。 */
+private fun missingHubBridge(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
+    val keys = writes.keys
+    return (keys.any { it in HUB_CONFIG_KEYS } && hub.configBridge == null) ||
+        (("sessionSort" in keys || "pinnedSessions" in keys) && hub.sessionList.bridge == null) ||
+        (SavedPrompts.KEY in keys && hub.composerBridge == null) ||
+        ("cwd" in keys && hub.deviceBridge == null)
 }
 
 /**
@@ -380,7 +436,7 @@ internal fun restoreBackup(
     return true
 }
 
-/** 把导入要写的值中归属共用中枢的部分经中枢 RPC 同步落盘。耗时，别在主线程调用。 */
+/** 把导入要写的值中归属共用中枢的部分经中枢 RPC 同步落盘；负责的中枢桥没挂上或有一步没写成时返回 false。耗时，别在主线程调用。 */
 internal fun restoreHubBackup(hub: ConversationHub, writes: Map<String, Any?>): Boolean =
     restoreHubPrefs(hub, writes) &&
         restoreHubClaude(hub, writes) &&
@@ -395,7 +451,7 @@ private fun restoreHubPrefs(hub: ConversationHub, writes: Map<String, Any?>): Bo
             autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
         )
     if (patch.isEmpty) return true
-    val bridge = hub.configBridge ?: return true
+    val bridge = hub.configBridge ?: return false
     return bridge.setPrefsSync(patch)
 }
 
@@ -404,7 +460,7 @@ private fun restoreHubClaude(hub: ConversationHub, writes: Map<String, Any?>): B
     val hasPercent = "autoCompactPercent" in writes
     val hasTitle = "autoTitle" in writes
     if (!hasCompact && !hasPercent && !hasTitle) return true
-    val bridge = hub.configBridge ?: return true
+    val bridge = hub.configBridge ?: return false
     val pct = writes["autoCompactPercent"] as? Int
     return bridge.setLocalClaudeSync(
         backend = Backends.LOCAL,
@@ -418,23 +474,18 @@ private fun restoreHubClaude(hub: ConversationHub, writes: Map<String, Any?>): B
 private fun restoreHubSessionAndCwd(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
     val sessionBridge = hub.sessionList.bridge
     (writes["sessionSort"] as? String)?.let { sortKey ->
-        if (sessionBridge != null && !sessionBridge.setSortSync(SessionSort.of(sortKey))) {
-            return false
-        }
+        if (sessionBridge?.setSortSync(SessionSort.of(sortKey)) != true) return false
     }
     if ("pinnedSessions" in writes) {
         val pins = (writes["pinnedSessions"] as? Set<*>).orEmpty().filterIsInstance<String>()
-        if (sessionBridge != null && !sessionBridge.importPins(pins)) return false
+        if (sessionBridge?.importPins(pins) != true) return false
     }
     if (SavedPrompts.KEY in writes) {
         val prompts = SavedPrompts.decode(writes[SavedPrompts.KEY] as? String)
-        hub.prompts.replace(prompts)
+        if (hub.prompts.replace(prompts).isFailure) return false
     }
     (writes["cwd"] as? String)?.let { cwd ->
-        val deviceBridge = hub.deviceBridge
-        if (deviceBridge != null && !deviceBridge.setDeviceCwdSync(Backends.LOCAL, cwd)) {
-            return false
-        }
+        if (hub.deviceBridge?.setDeviceCwdSync(Backends.LOCAL, cwd) != true) return false
     }
     return true
 }
