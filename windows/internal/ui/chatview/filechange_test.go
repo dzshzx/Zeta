@@ -29,57 +29,56 @@ func lineKinds(hunks []items.Hunk) string {
 }
 
 // 改文件的那一步照核心下发的 patch 画：改法、行号算不算数、截断、全部替换都看 patch 上的标记，不看工具名。
-func TestChangeOfPatch(t *testing.T) {
-	s := step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
-		"patch":{"path":"/w/a.go","numbered":true,"hunks":[{"lines":[{"kind":"context","text":"a","old":10,"new":10},{"kind":"removed","text":"x","old":11},{"kind":"added","text":"y","new":11}]}]}}`)
-	f := changeOf(s)
-	if f == nil || f.path != "/w/a.go" || !f.numbered || f.kind != editChange || f.label() != "" || lineKinds(f.hunks) != " -+" {
-		t.Fatalf("带真实行号的改动：%+v", f)
+func TestPatchDrawn(t *testing.T) {
+	p := step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
+		"patch":{"path":"/w/a.go","numbered":true,"hunks":[{"lines":[{"kind":"context","text":"a","old":10,"new":10},{"kind":"removed","text":"x","old":11},{"kind":"added","text":"y","new":11}]}]}}`).Patch
+	if p == nil || patchLabel(p) != "" || lineKinds(p.Hunks) != " -+" {
+		t.Fatalf("带真实行号的改动：%+v", p)
 	}
-	added, removed, total := f.counts()
+	added, removed, total := patchCounts(p)
 	if added != 1 || removed != 1 || total != 3 {
 		t.Errorf("增删 %d %d 共 %d", added, removed, total)
 	}
-	h := toPatch(f.hunks).Hunks[0]
+	h := toPatch(p.Hunks).Hunks[0]
 	if h.OldStart != 10 || h.OldLines != 2 || h.NewStart != 10 || h.NewLines != 2 || !slices.Equal(h.Lines, []string{" a", "-x", "+y"}) {
 		t.Errorf("补丁：%+v", h)
 	}
-	if startsAtTop(f.hunks[0]) {
+	if startsAtTop(p.Hunks[0]) {
 		t.Error("从第 10 行起的一段当成了从头起")
 	}
 
-	edit := changeOf(step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
-		"patch":{"path":"/w/b.go","truncated":true,"replace_all":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`))
-	if edit == nil || edit.numbered || !edit.truncated || !edit.replaceAll || edit.label() != "全部替换" {
+	edit := step(t, `{"kind":"tool","id":"e","name":"tool","status":"success",
+		"patch":{"path":"/w/b.go","truncated":true,"replace_all":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`).Patch
+	if edit == nil || patchLabel(edit) != "全部替换" {
 		t.Errorf("按新旧字符串对比的改动：%+v", edit)
 	}
-	over := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"success",
-		"patch":{"path":"/w/a.go","overwrite":true,"numbered":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`))
-	if over == nil || over.kind != overwriteChange || over.label() != "整份重写" {
+	over := step(t, `{"kind":"tool","id":"w","name":"tool","status":"success",
+		"patch":{"path":"/w/a.go","overwrite":true,"numbered":true,"hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}}`).Patch
+	if over == nil || patchLabel(over) != "整份重写" {
 		t.Errorf("整份重写：%+v", over)
 	}
 }
 
-func TestChangeOfNewFile(t *testing.T) {
-	f := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"running",
-		"patch":{"path":"/w/new.txt","created":true,"numbered":true,"hunks":[{"lines":[{"kind":"added","text":"一","new":1},{"kind":"added","text":"二","new":2}]}]}}`))
-	if f == nil || f.kind != createChange || !f.numbered || f.label() != "新文件" || lineKinds(f.hunks) != "++" {
-		t.Fatalf("新建：%+v", f)
+func TestPatchNewFile(t *testing.T) {
+	p := step(t, `{"kind":"tool","id":"w","name":"tool","status":"running",
+		"patch":{"path":"/w/new.txt","created":true,"numbered":true,"hunks":[{"lines":[{"kind":"added","text":"一","new":1},{"kind":"added","text":"二","new":2}]}]}}`).Patch
+	if p == nil || patchLabel(p) != "新文件" || lineKinds(p.Hunks) != "++" {
+		t.Fatalf("新建：%+v", p)
 	}
-	if !startsAtTop(f.hunks[0]) || sideText(f.hunks[0], items.Removed) != "一\n二\n" || sideText(f.hunks[0], items.Added) != "" {
+	if !startsAtTop(p.Hunks[0]) || sideText(p.Hunks[0], items.Removed) != "一\n二\n" || sideText(p.Hunks[0], items.Added) != "" {
 		t.Error("新建文件的两边文字不对")
 	}
-	empty := changeOf(step(t, `{"kind":"tool","id":"w","name":"tool","status":"success","patch":{"path":"/w/e.txt","created":true,"hunks":[]}}`))
-	if empty == nil || len(empty.hunks) != 0 {
+	empty := step(t, `{"kind":"tool","id":"w","name":"tool","status":"success","patch":{"path":"/w/e.txt","created":true,"hunks":[]}}`).Patch
+	if _, _, total := patchCounts(empty); total != 0 || patchLabel(empty) != "新文件" {
 		t.Errorf("空文件：%+v", empty)
 	}
 }
 
 // 核心没给 patch 的（不改文件的、没改成的）不画成对比，参数里写得像改文件也一样。
-func TestChangeOfNotDrawn(t *testing.T) {
+func TestNoPatchNotDrawn(t *testing.T) {
 	s := step(t, `{"kind":"tool","id":"e","name":"Edit","status":"failed","input":{"file_path":"/a","old_string":"x","new_string":"y"},"result":"找不到"}`)
-	if f := changeOf(s); f != nil {
-		t.Errorf("没有 patch 也画成了对比：%+v", f)
+	if v := New().changeView(s); v != nil {
+		t.Errorf("没有 patch 也画成了对比：%+v", v)
 	}
 }
 
