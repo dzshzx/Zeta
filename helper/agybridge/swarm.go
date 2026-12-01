@@ -94,12 +94,7 @@ func (b *bridge) touchOutOfTurnLocked() {
 	ts.idleGen++
 	gen := ts.idleGen
 	timeout := b.outOfTurnTimeout()
-	fire := func() {
-		b.postToLoop(func() {
-			b.onOutOfTurnIdle(ts, gen)
-		})
-	}
-	b.outOfTurnStop = b.after(timerOutOfTurnIdle, timeout, fire)
+	b.outOfTurnStop = b.afterOnLoop(timerOutOfTurnIdle, timeout, func() { b.onOutOfTurnIdle(ts, gen) })
 }
 
 func (b *bridge) stopOutOfTurnTimerLocked() {

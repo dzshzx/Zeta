@@ -201,16 +201,17 @@ const (
 	timerMediaRecheck                   // 工具完成后复查落盘的图
 )
 
-// after 过 d 之后在另一个 goroutine 里调 fn，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
-// 没有事件队列（单元测试直接调处理函数）时不起定时器：回调要投到事件队列上才能和别的事件排着跑。
-func (b *bridge) after(kind timerKind, d time.Duration, fn func()) func() bool {
+// afterOnLoop 过 d 之后把 fn 投到桥的事件队列上跑，返回撤掉它的函数；测试经 afterFunc 换成自己控制的定时器。
+// 没有事件队列（单元测试直接调处理函数）时没处可投，不起定时器。
+func (b *bridge) afterOnLoop(kind timerKind, d time.Duration, fn func()) func() bool {
+	post := func() { b.postToLoop(fn) }
 	if b.afterFunc != nil {
-		return b.afterFunc(kind, d, fn)
+		return b.afterFunc(kind, d, post)
 	}
 	if b.events == nil {
 		return func() bool { return false }
 	}
-	return time.AfterFunc(d, fn).Stop
+	return time.AfterFunc(d, post).Stop
 }
 
 // postToLoop 把 fn 投递到桥的事件队列；未启动事件队列的单元测试直接执行。

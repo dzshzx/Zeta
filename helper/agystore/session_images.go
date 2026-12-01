@@ -137,9 +137,11 @@ func MediaFiles(agyDir, id string) []string {
 
 // MediaStep 是会话记录里带图的一步工具结果，连同发起它的那次调用。
 type MediaStep struct {
-	Images         []ToolImage // 这一步的 media 字段指的图里，要找的那几张
-	call           queuedCall
-	inputTruncated bool // 记录里这次调用的入参被截断，没法比
+	Images       []ToolImage // 这一步的 media 字段指的图里，要找的那几张
+	callID       string
+	tool         rawTool
+	args         map[string]any // 那次调用的入参；记录里被截断的已照 transcript_full.jsonl 补全
+	argsComplete bool           // 为假：入参被截断，完整的那份里也读不到，没法比
 }
 
 // CallMatch 是一步带图的结果和一次调用对得上到什么程度，数值越大越有把握。
@@ -147,41 +149,45 @@ type CallMatch int
 
 const (
 	NoMatch      CallMatch = iota // 不是这次调用的
-	NameOnly                      // 工具名对得上，入参没法比：没给入参，或记录里那次调用的入参被截断
+	NameOnly                      // 工具名对得上，入参没法比：没给入参，或记录里那次调用的入参不全
 	NameAndInput                  // 工具名和入参都对得上
 	SameCallID                    // 调用号对得上
 )
 
 // Match 报告这一步和工具 toolName 的那次调用（调用号 callID、入参 rawInput）对得上到什么程度。
 func (s MediaStep) Match(toolName, callID string, rawInput json.RawMessage) CallMatch {
-	if callID != "" && s.call.id == callID {
+	if callID != "" && s.callID == callID {
 		return SameCallID
 	}
-	if toolName == "" || !rawToolMatchesName(s.call.tool, toolName) {
+	if toolName == "" || !rawToolMatchesName(s.tool, toolName) {
 		return NoMatch
 	}
 	want := marshalJSONFieldValues(rawInput)
-	switch {
-	case len(want) == 0 || s.inputTruncated:
+	if len(want) == 0 || !s.argsComplete {
 		return NameOnly
-	case toolInputMatchesMarshaled(want, DecodeToolArgs(s.call.tool.Args)):
+	}
+	if toolInputMatchesMarshaled(want, s.args) {
 		return NameAndInput
 	}
 	return NoMatch
 }
 
 // FindMediaSteps 在会话记录里找 media 字段指到 names（logs/media 下的文件名）里某个文件的各步工具结果，从旧到新。
-// 它在桥的事件队列上调用，要找的是刚落盘的图，那几步就在记录末尾：只读文件尾部窗口 toolOutputTailBytes（同 FindToolOutput）。
+// 它在桥的事件队列上调用，要找的是刚落盘的图，那几步就在记录末尾：只读文件尾部窗口 toolOutputTailBytes（同 FindToolOutput）；
+// 找到的步骤里有调用的入参被截断时，再到 transcript_full.jsonl 的尾部窗口里补全。
 // 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。记录行还没写上的文件不在结果里。
 func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 	if agyDir == "" || !IsSessionID(sessionID) || len(names) == 0 {
 		return nil
 	}
-	steps, head, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
+	path := TranscriptPath(agyDir, sessionID)
+	steps, head, err := readStepsTail(path, toolOutputTailBytes)
 	if err != nil {
 		return nil
 	}
+	var found []pairedToolResult
 	var out []MediaStep
+	truncated := map[int]bool{}
 	eachPairedToolResult(sessionID, steps, head, func(call queuedCall, plannerStep, st *rawStep) {
 		var images []ToolImage
 		for _, ref := range mediaImageRefs(st.Media) {
@@ -189,14 +195,27 @@ func FindMediaSteps(agyDir, sessionID string, names []string) []MediaStep {
 				images = append(images, ToolImage{Name: name, Ref: ref})
 			}
 		}
-		if len(images) > 0 {
-			out = append(out, MediaStep{
-				Images:         images,
-				call:           call,
-				inputTruncated: toolCallsTruncated(plannerStep),
-			})
+		if len(images) == 0 {
+			return
 		}
+		if toolCallsTruncated(plannerStep) {
+			truncated[plannerStep.StepIndex] = true
+		}
+		found = append(found, pairedToolResult{call: call, plannerStep: plannerStep})
+		out = append(out, MediaStep{Images: images, callID: call.id, tool: call.tool})
 	})
+	full := readFullStepsFor(path, truncated, toolOutputFullTailBytes)
+	for i, c := range found {
+		out[i].argsComplete = true
+		out[i].args = resolvePairedToolArgs(c, func(st rawStep) rawStep {
+			fullStep, ok := full[st.StepIndex]
+			if !ok || c.call.idx >= len(fullStep.ToolCalls) {
+				out[i].argsComplete = false
+				return st
+			}
+			return mergeFullStep(st, fullStep)
+		})
+	}
 	return out
 }
 
