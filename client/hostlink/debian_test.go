@@ -3,6 +3,7 @@ package hostlink
 import (
 	"bufio"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -699,5 +700,60 @@ func TestDebianConfigHostsSingleSuSemanticsAndSafety(t *testing.T) {
 	f.env.SetSuBinary(brokenSu)
 	if _, err := f.env.ConfigHosts(); err == nil || !strings.Contains(err.Error(), "su: permission denied") {
 		t.Fatalf("broken su err = %v, want permission denied", err)
+	}
+}
+
+// 进程退出、Wait 返回以后，它写出的输出还读得到，和 SSH 会话一样：上传是一边等退出一边读结果那一行的，
+// 读的那边慢一步（设备正忙）时输出不能丢，丢了就是「退出码 0、没有路径」，被当成没传上去。
+func TestDebianOutputReadableAfterWait(t *testing.T) {
+	f := newFakeDebian(t)
+	p, err := NewLocalShell(f.env, testName).StartPlain(`printf 'out-line\n'; printf 'err-line\n' >&2`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = p.Stdin.Close()
+	if code := p.Wait(); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	out, err := io.ReadAll(p.Stdout)
+	if err != nil || string(out) != "out-line\n" {
+		t.Errorf("stdout after Wait = %q, %v; want the whole output", out, err)
+	}
+	errOut, err := io.ReadAll(p.Stderr)
+	if err != nil || string(errOut) != "err-line\n" {
+		t.Errorf("stderr after Wait = %q, %v; want the whole output", errOut, err)
+	}
+}
+
+// 命令留下的后台进程还拿着标准输出时，Close 以后读的那边照样结束，不等那个进程。
+func TestDebianCloseEndsReadsHeldOpenByBackgroundProcess(t *testing.T) {
+	f := newFakeDebian(t)
+	held := filepath.Join(f.dir, "held.pid")
+	// setsid 让它不在要查杀的那棵子树的会话里；写下 pid，测完由这边收掉
+	p, err := NewLocalShell(f.env, testName).StartPlain("setsid sh -c 'echo $$ > " + Quote(held) + "; exec sleep 600' & printf 'ready\\n'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, err := strconv.Atoi(waitFileLines(t, held, 1)[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if proc, err := os.FindProcess(pid); err == nil {
+			_ = proc.Kill()
+		}
+	}()
+	line, err := bufio.NewReader(p.Stdout).ReadString('\n')
+	if err != nil || line != "ready\n" {
+		t.Fatalf("first line = %q, %v", line, err)
+	}
+	if code := p.Wait(); code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	done := make(chan error, 1)
+	go func() { _, err := io.ReadAll(p.Stdout); done <- err }()
+	p.Close()
+	if err := <-done; err == nil {
+		t.Error("read ended without an error although a background process still holds the pipe")
 	}
 }
