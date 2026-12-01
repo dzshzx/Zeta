@@ -310,6 +310,18 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 	if !s.Patch.Numbered || !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
 		t.Fatalf("重算后不该丢掉 structuredPatch：%+v", s.Patch)
 	}
+
+	// 不是改文件的工具、或参数里没有文件时，结果里带了 structuredPatch 也不画
+	r, s = toolCall(t, "Grep", `{"pattern":"x"}`, false)
+	finishTool(r, given, false)
+	if s.Patch != nil {
+		t.Fatalf("Grep 不该有对比：%+v", s.Patch)
+	}
+	r, s = toolCall(t, "Edit", `{"old_string":"x","new_string":"y"}`, false)
+	finishTool(r, given, false)
+	if s.Patch != nil {
+		t.Fatalf("没有文件的 Edit 不该有对比：%+v", s.Patch)
+	}
 }
 
 func TestWritePatch(t *testing.T) {
@@ -325,6 +337,10 @@ func TestWritePatch(t *testing.T) {
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`, false)
 	assertPatch(t, "Write 重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
+	// 原样重写已有的文件：对比是空的，画成没有改动的重写，不当新文件
+	r, s = toolCall(t, "Write", in, false)
+	finishTool(r, `{"type":"update","structuredPatch":[]}`, false)
+	assertPatch(t, "Write 原样重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true})
 
 	_, s = toolCall(t, "write_to_file", `{"TargetFile":"/w/new.txt","CodeContent":"hello\n"}`, false)
 	assertPatch(t, "write_to_file", s.Patch, patchWant{path: "/w/new.txt", created: true, numbered: true, added: 1})
