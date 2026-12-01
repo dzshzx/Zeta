@@ -14,6 +14,9 @@
 
 - [ ] **测试结束后不留下托管的 agy 对话进程。** 2026-12-01 在本机查到两批残留，都是 `zeta-helper agy-bridge` 带着 `agy acp`，父进程已是 init，工作目录已被删：一批 11 组来自 `go test`，工作目录是 `TestModelChoiceNotAwaitedStillPrecedesTheSend`、`TestConversationThroughCore`、`TestEndIdleHostedLeavesBusyOnes`、`TestSessionsDeleteWaitsForTheTurn` 等测试的临时目录（`helper/choices_e2e_test.go`、`conv_e2e_test.go`、`endidle_test.go`、`sessionrules_test.go`），桥用的是 `~/.cache/zeta/bin/zeta-helper-<hash>`，挂了一天多；另一批 2 组是一次在线验收留下的（临时目录 `/tmp/zs-live-*`，桥外面还包着托管脚本的 `bash -c`），挂了 15 小时。收尾只停核心（`helper/serve_test.go` 的 `coreEnv` 杀核心进程，`hub/hubtest.StopCore` 只发 SIGTERM），核心托管的对话进程被留下；`cleanupDirProcesses` 按目录清进程，只管传进去的目录，没覆盖到对话的工作目录。查清托管进程为什么没随核心退出：如果是核心被杀时不收托管进程，就在产品代码里修；如果是测试漏传目录，就在收尾里按进程组或按核心记下的托管进程收掉，并让收尾发现残留时测试失败。
 - [ ] **Antigravity 对话进行中也显示 SessionStart hook 注入的内容。** agy 1.5.21 实测：hook 输出的 `injectSteps` 写成记录里的一步，读历史时显示（`helper/agystore/transcript.go` 的 `parseHookStep`）；ACP 的 `session/update` 里没有这一步，对话进行中不显示，要重新打开对话才看得到。这一步在回答的第一段到达之前已写进记录（量过一次），只有新会话的第一轮有（接着会话时 hook 不再跑）。做法：桥（`helper/agybridge`）在新会话第一轮收到第一段内容时读一次记录，读到就发一条 `system`/`hook_context`，没读到的在这一轮结束时再读一次；核心收到后照 `helper/conv/hookcontext.go` 的 `addHookContext` 加提示。
+- [ ] **超过一万字的 hook 附加上下文在对话进行中和读历史时显示得不一样。** Claude Code 2.1.333 把这样的一段在记录里存成 `<persisted-output>` 预览（约 2 KB 加一个文件路径），对话进行中从 `hook_response` 拿到的是全文：两边显示不同、指纹也不同，重开对话接着会话时会把全文再显示一遍。先定显示什么（比如对话进行中也截短、读历史的一方按存下的文件算指纹）。见 `helper/conv/hookcontext.go`。
+- [ ] **`/clear` 之后记下的会话号和记录文件对不上。** Claude Code 2.1.333 上见到一次：`conversation_reset` 的 `new_conversation_id` 和随后 `init` 的 `session_id` 不一样，记录文件用的是 `init` 的那个；`helper/conv/events.go` 在 `conversation_reset` 时就 `setSession`，中间有一小段记着一个没有记录的会话号。先多跑几次确认，再看要不要等下一次 `init` 才换。
+- [ ] **进程起来后第一条是 `!` 命令时，hook 附加上下文的提示位置两边不一样。** 对话进行中排在那条命令后面，读历史时（`helper/history.go` 的 `!` 命令那一支不接 hook 提示）排在之后第一条普通消息后面。在那一支里直接接上会把命令和它的输出隔开。
 
 ## 新功能与体验
 
