@@ -232,125 +232,223 @@ func TestDiffHunksContextAndMerging(t *testing.T) {
 	}
 }
 
-func TestParsePatchAndStructuredPatchFileChange(t *testing.T) {
-	patch := ParsePatchJSON(rawJSON(`{
-		"filePath":"/w/a.txt",
-		"type":"update",
-		"structuredPatch":[
-			{"oldStart":40,"oldLines":3,"newStart":40,"newLines":3,"lines":[" a","-b","+c"," d","\\ No newline at end of file"]}
-		]
-	}`))
-	if patch == nil || patch.Created || len(patch.Hunks) != 1 {
-		t.Fatalf("ParsePatchJSON = %+v", patch)
+// toolCall 让归约器收到一次工具调用 name(input)，返回归约器和那一步。
+func toolCall(t *testing.T, name, input string, clipped bool) (*Reducer, *Step) {
+	t.Helper()
+	r := New("p")
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+		{Type: "tool_use", ID: "t1", Name: name, Input: rawJSON(input), Clipped: clipped},
+	}}}, false)
+	return r, r.Items[0].Steps[0]
+}
+
+// finishTool 让归约器收到 t1 的结果；result 是事件上的 tool_use_result（JSON，可空），blocks 是结果的内容。
+func finishTool(r *Reducer, result string, isError bool, blocks ...Block) {
+	var res *ToolUseResult
+	if result != "" {
+		res = &ToolUseResult{}
+		_ = json.Unmarshal([]byte(result), res)
 	}
-	fc := FileChangeOf("Edit", rawJSON(`{"file_path":"/w/a.txt","old_string":"b","new_string":"c","replace_all":true}`), patch, false)
-	if fc == nil || fc.Kind != FileChangeEdit || !fc.Numbered || !fc.ReplaceAll || fc.Added != 1 || fc.Removed != 1 || fc.LineCount != 4 {
-		t.Fatalf("patched Edit FileChange = %+v", fc)
+	r.ApplyUser(Message{Content: Content{Blocks: []Block{
+		{Type: "tool_result", ToolUseID: "t1", IsError: isError, Content: Content{Blocks: blocks}},
+	}}}, false, UserOptions{Result: res})
+}
+
+// patchWant 是对一份 Patch 的期望：标记和增、删的行数。
+type patchWant struct {
+	path                                                string
+	created, overwrite, numbered, truncated, replaceAll bool
+	added, removed                                      int
+}
+
+func assertPatch(t *testing.T, label string, p *Patch, want patchWant) {
+	t.Helper()
+	if p == nil {
+		t.Fatalf("%s: 没有 Patch", label)
 	}
+	got := patchWant{path: p.Path, created: p.Created, overwrite: p.Overwrite, numbered: p.Numbered,
+		truncated: p.Truncated, replaceAll: p.ReplaceAll}
+	for _, h := range p.Hunks {
+		for _, l := range h.Lines {
+			switch l.Kind {
+			case DiffAdded:
+				got.added++
+			case DiffRemoved:
+				got.removed++
+			}
+		}
+	}
+	if got != want {
+		t.Fatalf("%s: Patch = %+v，想要 %+v", label, got, want)
+	}
+}
+
+// Claude Code 给了 structuredPatch 时照它画（真实行号），不按参数重算。
+func TestStructuredPatchUsedAsIs(t *testing.T) {
+	given := `{"filePath":"/w/a.txt","type":"update","structuredPatch":[
+		{"oldStart":40,"oldLines":3,"newStart":40,"newLines":3,"lines":[" a","-b","+c"," d","\\ No newline at end of file"]}]}`
+	if p := ParsePatchJSON(rawJSON(given)); p == nil || p.Created || len(p.Hunks) != 1 {
+		t.Fatalf("ParsePatchJSON = %+v", p)
+	}
+	if p := ParsePatchJSON(rawJSON(`{"stdout":"ok","stderr":""}`)); p != nil {
+		t.Fatalf("不是改文件的结果却有 Patch：%+v", p)
+	}
+
+	// 参数里的新旧内容和 structuredPatch 不一样：用的是 structuredPatch
+	r, s := toolCall(t, "Edit", `{"file_path":"/w/a.txt","old_string":"x\ny","new_string":"z","replace_all":true}`, false)
+	assertPatch(t, "Edit 还在跑", s.Patch, patchWant{path: "/w/a.txt", replaceAll: true, added: 1, removed: 2})
+	finishTool(r, given, false)
+	assertPatch(t, "Edit 有结果", s.Patch, patchWant{path: "/w/a.txt", numbered: true, replaceAll: true, added: 1, removed: 1})
 	wantLines := []DiffLine{
 		{Kind: DiffContext, Text: "a", Old: 40, New: 40},
 		{Kind: DiffRemoved, Text: "b", Old: 41},
 		{Kind: DiffAdded, Text: "c", New: 41},
 		{Kind: DiffContext, Text: "d", Old: 42, New: 42},
 	}
-	if !reflect.DeepEqual(fc.Hunks[0].Lines, wantLines) {
-		t.Fatalf("lines = %+v, want %+v", fc.Hunks[0].Lines, wantLines)
+	if !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
+		t.Fatalf("lines = %+v，想要 %+v", s.Patch.Hunks[0].Lines, wantLines)
 	}
-	if fc.LabelIn("zh-Hans") != "全部替换" || fc.LabelIn("en") != "Replace all" {
-		t.Fatalf("replaceAll labels = %q / %q", fc.LabelIn("zh-Hans"), fc.LabelIn("en"))
+	if s.Patch.LabelIn("zh-Hans") != "全部替换" || s.Patch.LabelIn("en") != "Replace all" {
+		t.Fatalf("全部替换的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
 	}
 
-	// 非改文件工具结果不是 patch
-	if p := ParsePatchJSON(rawJSON(`{"stdout":"ok","stderr":""}`)); p != nil {
-		t.Fatalf("non-patch = %+v, want nil", p)
-	}
-}
-
-func assertFileChange(t *testing.T, label string, fc *FileChange, kind FileChangeKind, numbered, truncated, replaceAll bool, added, removed int) {
-	t.Helper()
-	if fc == nil {
-		t.Fatalf("%s: got nil FileChange", label)
-	}
-	if fc.Kind != kind || fc.Numbered != numbered || fc.Truncated != truncated || fc.ReplaceAll != replaceAll {
-		t.Fatalf("%s: flags = (kind=%q numbered=%v trunc=%v replaceAll=%v), want (%q %v %v %v)",
-			label, fc.Kind, fc.Numbered, fc.Truncated, fc.ReplaceAll, kind, numbered, truncated, replaceAll)
-	}
-	if fc.Added != added || fc.Removed != removed {
-		t.Fatalf("%s: counts = (+%d -%d), want (+%d -%d)", label, fc.Added, fc.Removed, added, removed)
+	// 参数后到（同一调用再来一遍终稿）时重算，结构化的改动照旧
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+		{Type: "tool_use", ID: "t1", Name: "Edit", Input: rawJSON(`{"file_path":"/w/a.txt","old_string":"q","new_string":"r"}`)},
+	}}}, false)
+	s.derive()
+	if !s.Patch.Numbered || !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
+		t.Fatalf("重算后不该丢掉 structuredPatch：%+v", s.Patch)
 	}
 }
 
-func TestFileChangeWriteAndClipped(t *testing.T) {
-	writeIn := rawJSON(`{"file_path":"/tmp/x/notes.md","content":"one\r\ntwo\r\nthree\r\n"}`)
-	running := FileChangeOf("Write", writeIn, nil, false)
-	assertFileChange(t, "Write running", running, FileChangeCreate, true, false, false, 3, 0)
-	if running.LabelIn("zh-Hans") != "新文件" || running.LabelIn("en") != "New file" {
-		t.Fatalf("create labels = %q / %q", running.LabelIn("zh-Hans"), running.LabelIn("en"))
+func TestWritePatch(t *testing.T) {
+	const in = `{"file_path":"/tmp/x/notes.md","content":"one\r\ntwo\r\nthree\r\n"}`
+	newFile := patchWant{path: "/tmp/x/notes.md", created: true, numbered: true, added: 3}
+
+	r, s := toolCall(t, "Write", in, false)
+	assertPatch(t, "Write 还在跑", s.Patch, newFile)
+	if s.Patch.LabelIn("zh-Hans") != "新文件" || s.Patch.LabelIn("en") != "New file" {
+		t.Fatalf("新文件的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
+	}
+	// 新建文件时 structuredPatch 是空的，整份内容照参数画
+	finishTool(r, `{"type":"create","structuredPatch":[]}`, false)
+	assertPatch(t, "Write 新建", s.Patch, newFile)
+
+	r, s = toolCall(t, "Write", in, false)
+	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`, false)
+	assertPatch(t, "Write 重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
+	if s.Patch.LabelIn("zh-Hans") != "整份重写" || s.Patch.LabelIn("en") != "Rewritten" {
+		t.Fatalf("重写的说明 = %q / %q", s.Patch.LabelIn("zh-Hans"), s.Patch.LabelIn("en"))
 	}
 
-	created := FileChangeOf("Write", writeIn, &Patch{Created: true}, false)
-	assertFileChange(t, "Write created", created, FileChangeCreate, true, false, false, 3, 0)
-
-	overwritePatch := ParsePatchJSON(rawJSON(`{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`))
-	updated := FileChangeOf("Write", writeIn, overwritePatch, false)
-	assertFileChange(t, "Write overwrite", updated, FileChangeOverwrite, true, false, false, 1, 1)
-	if updated.LabelIn("zh-Hans") != "整份重写" || updated.LabelIn("en") != "Rewritten" {
-		t.Fatalf("overwrite labels = %q / %q", updated.LabelIn("zh-Hans"), updated.LabelIn("en"))
-	}
-
-	clippedIn := rawJSON(`{"file_path":"/a","old_string":"x","new_string":"y\n…"}`)
-	assertFileChange(t, "clipped", FileChangeOf("Edit", clippedIn, nil, true), FileChangeEdit, false, true, false, 1, 1)
-	assertFileChange(t, "unclipped", FileChangeOf("Edit", clippedIn, nil, false), FileChangeEdit, false, false, false, 2, 1)
+	_, s = toolCall(t, "write_to_file", `{"TargetFile":"/w/new.txt","CodeContent":"hello\n"}`, false)
+	assertPatch(t, "write_to_file", s.Patch, patchWant{path: "/w/new.txt", created: true, numbered: true, added: 1})
+	_, s = toolCall(t, "write_file", `{"Path":"/w/n.txt","Content":"a\nb"}`, false)
+	assertPatch(t, "write_file", s.Patch, patchWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
+	// 空文件也是新文件
+	_, s = toolCall(t, "Write", `{"file_path":"/w/empty","content":""}`, false)
+	assertPatch(t, "空的 Write", s.Patch, patchWant{path: "/w/empty", created: true, numbered: true})
 }
 
-func TestFileChangeMultiAgyNotebookAndStep(t *testing.T) {
-	multi := FileChangeOf("MultiEdit", rawJSON(`{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne"}]}`), nil, false)
-	assertFileChange(t, "MultiEdit", multi, FileChangeEdit, false, false, false, 2, 2)
-	if len(multi.Hunks) != 2 {
-		t.Fatalf("MultiEdit hunks = %d, want 2", len(multi.Hunks))
+func TestEditPatches(t *testing.T) {
+	cases := []struct {
+		name, input string
+		clipped     bool
+		want        patchWant
+	}{
+		{"Edit", `{"file_path":"/a","old_string":"x","new_string":"y\n…"}`, true,
+			patchWant{path: "/a", truncated: true, added: 1, removed: 1}},
+		{"Edit", `{"file_path":"/a","old_string":"x","new_string":"y\n…"}`, false,
+			patchWant{path: "/a", added: 2, removed: 1}},
+		{"MultiEdit", `{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne","replace_all":true}]}`, false,
+			patchWant{path: "/a", replaceAll: true, added: 2, removed: 2}},
+		{"edit_file", `{"Path":"/w/Main.kt","Target":"val a = 1","Replacement":"val a = 2","ReplaceAll":true}`, false,
+			patchWant{path: "/w/Main.kt", replaceAll: true, added: 1, removed: 1}},
+		{"replace_file_content", `{"TargetFile":"/w/b.go","TargetContent":"x","ReplacementContent":"y","AllowMultiple":true}`, false,
+			patchWant{path: "/w/b.go", replaceAll: true, added: 1, removed: 1}},
+		{"multi_replace_file_content", `{"TargetFile":"/w/a.go","ReplacementChunks":[{"TargetContent":"x","ReplacementContent":"y","AllowMultiple":true},{"TargetContent":"p","ReplacementContent":"q"}]}`, false,
+			patchWant{path: "/w/a.go", replaceAll: true, added: 2, removed: 2}},
+		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb","new_source":"print(1)\nprint(2)"}`, false,
+			patchWant{path: "/w/demo.ipynb", added: 2}},
+		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb","old_source":"x = 1","new_source":"x = 2"}`, false,
+			patchWant{path: "/w/demo.ipynb", added: 1, removed: 1}},
+	}
+	for _, c := range cases {
+		_, s := toolCall(t, c.name, c.input, c.clipped)
+		assertPatch(t, c.name+c.input, s.Patch, c.want)
 	}
 
-	agyEdit := FileChangeOf("edit_file", rawJSON(`{"Path":"/w/Main.kt","Target":"val a = 1","Replacement":"val a = 2","ReplaceAll":true}`), nil, false)
-	assertFileChange(t, "edit_file", agyEdit, FileChangeEdit, false, false, true, 1, 1)
-
-	agyMulti := FileChangeOf("multi_replace_file_content", rawJSON(`{"TargetFile":"/w/a.go","ReplacementChunks":[{"TargetContent":"x","ReplacementContent":"y","AllowMultiple":true}]}`), nil, false)
-	assertFileChange(t, "multi_replace_file_content", agyMulti, FileChangeEdit, false, false, true, 1, 1)
-
-	agyWrite := FileChangeOf("write_to_file", rawJSON(`{"TargetFile":"/w/new.txt","CodeContent":"hello\n"}`), nil, false)
-	assertFileChange(t, "write_to_file", agyWrite, FileChangeCreate, true, false, false, 1, 0)
-
-	nb := FileChangeOf("NotebookEdit", rawJSON(`{"notebook_path":"/w/demo.ipynb","new_source":"print(1)\nprint(2)"}`), nil, false)
-	assertFileChange(t, "NotebookEdit new_source", nb, FileChangeEdit, false, false, false, 2, 0)
-	nbDiff := FileChangeOf("NotebookEdit", rawJSON(`{"notebook_path":"/w/demo.ipynb","old_source":"x = 1","new_source":"x = 2"}`), nil, false)
-	assertFileChange(t, "NotebookEdit diff", nbDiff, FileChangeEdit, false, false, false, 1, 1)
-
-	failedStep := Step{Kind: StepTool, Name: "Edit", Input: rawJSON(`{"file_path":"/a","old_string":"x","new_string":"y"}`), Status: ToolFailed}
-	if failedStep.FileChange() != nil {
-		t.Fatal("failed step should return nil FileChange")
+	// MultiEdit 的每一处各是一段，行号是那一处新旧文字里的
+	_, s := toolCall(t, "MultiEdit", `{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne"}]}`, false)
+	if len(s.Patch.Hunks) != 2 || s.Patch.Hunks[1].Lines[1] != (DiffLine{Kind: DiffRemoved, Text: "d", Old: 2}) {
+		t.Fatalf("MultiEdit 的对比 = %+v", s.Patch.Hunks)
 	}
-	okStep := failedStep
-	okStep.Status = ToolSuccess
-	fc := okStep.FileChange()
-	assertFileChange(t, "okStep", fc, FileChangeEdit, false, false, false, 1, 1)
 
-	b, err := json.Marshal(fc)
+	// 没改成的不画；还没收到参数、不是改文件的工具、没什么可画的没有 Patch
+	r, s := toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
+	finishTool(r, "", true, Block{Type: "text", Text: "String to replace not found"})
+	if s.Patch != nil {
+		t.Fatalf("没改成的那一步不该有 Patch：%+v", s.Patch)
+	}
+	r, s = toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
+	r.FinishTurn(false)
+	if s.Status != ToolFailed || s.Patch != nil {
+		t.Fatalf("中断了的那一步不该有 Patch：%+v", s)
+	}
+	for _, c := range [][2]string{
+		{"Edit", `{"file_path":"/a"}`},
+		{"Edit", `{"old_string":"x","new_string":"y"}`},
+		{"Edit", `{"file_path":"/a","old_string":"same","new_string":"same"}`},
+		{"Read", `{"file_path":"/a","old_string":"x","new_string":"y"}`},
+	} {
+		if _, s := toolCall(t, c[0], c[1], false); s.Patch != nil {
+			t.Fatalf("%s(%s) 不该有 Patch：%+v", c[0], c[1], s.Patch)
+		}
+	}
+	r = New("p")
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{{Type: "tool_use", ID: "t1", Name: "Edit"}}}}, false)
+	if p := r.Items[0].Steps[0].Patch; p != nil {
+		t.Fatalf("还没收到参数时不该有 Patch：%+v", p)
+	}
+
+	// 推送里省掉为假的标记
+	_, s = toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
+	b, err := json.Marshal(s.Patch)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(b), "truncated") || strings.Contains(string(b), "replace_all") {
-		t.Fatalf("zero omitempty fields should be omitted: %s", b)
+	if want := `{"path":"/a","hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}`; string(b) != want {
+		t.Fatalf("Patch 的 JSON = %s，想要 %s", b, want)
+	}
+}
+
+// 读图片的工具读到的图带上读的那个文件；别的工具结果里的图不带。
+func TestReadImagePath(t *testing.T) {
+	image := Block{Type: "image", Source: struct {
+		Data string `json:"data"`
+	}{Data: "AAAA"}}
+	for _, c := range []struct{ name, input, want string }{
+		{"Read", `{"file_path":"/w/shot.png"}`, "/w/shot.png"},
+		{"read_file", `{"Path":"/w/a.png"}`, "/w/a.png"},
+		{"view_file", `{"AbsolutePath":"/w/b.png"}`, "/w/b.png"},
+		{"mcp__phone__screen", `{"file_path":"/w/c.png"}`, ""},
+	} {
+		r, s := toolCall(t, c.name, c.input, false)
+		finishTool(r, "", false, image, image)
+		if len(s.Images) != 2 || s.Images[0].Path != c.want || s.Images[1].Path != c.want {
+			t.Fatalf("%s 的图 = %+v，路径想要 %q", c.name, s.Images, c.want)
+		}
 	}
 
-	for _, nilCase := range []struct {
-		name  string
-		input json.RawMessage
-	}{
-		{"Read", rawJSON(`{"file_path":"/a"}`)},
-		{"Edit", nil},
-		{"Edit", rawJSON(`{"file_path":"/a"}`)},
-	} {
-		if got := FileChangeOf(nilCase.name, nilCase.input, nil, false); got != nil {
-			t.Fatalf("expected nil for %s(%s), got %+v", nilCase.name, nilCase.input, got)
-		}
+	// 结果先于名字和参数到（名字后到）时，参数到了再补上
+	r := New("p")
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{{Type: "tool_use", ID: "t1", Name: "tool"}}}}, false)
+	finishTool(r, "", false, image)
+	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
+		{Type: "tool_use", ID: "t1", Name: "read_file", Input: rawJSON(`{"Path":"/w/late.png"}`)},
+	}}}, false)
+	if s := r.Items[0].Steps[0]; s.Images[0].Path != "/w/late.png" {
+		t.Fatalf("参数后到时图的路径 = %q", s.Images[0].Path)
 	}
 }

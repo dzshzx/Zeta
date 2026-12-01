@@ -22,7 +22,7 @@ func (r *Reducer) ApplyShell(text string) bool {
 		input, _ := json.Marshal(map[string]string{"command": command, "description": "! " + first})
 		id := r.nextID("sh")
 		s := &Step{Kind: StepTool, ID: id, Name: "Bash", Status: ToolRunning, Input: input}
-		s.look()
+		s.derive()
 		it := &Item{Kind: KindWork, ID: "w:" + id, Steps: []*Step{s}}
 		r.Items = append(r.Items, it)
 		r.shell = &stepRef{it, s}

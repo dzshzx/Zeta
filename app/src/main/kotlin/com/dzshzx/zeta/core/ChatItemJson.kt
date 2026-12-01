@@ -91,9 +91,12 @@ private fun workStepJson(step: WorkStep): JsonObject =
 
 /** 图片：Go 核心只出 inline（带数据）和 session（会话记录里的位置）两种；file、remote 是界面里 Markdown 引用的，写出来只为读得回。 */
 private fun imageRefJson(image: ImageRef): JsonObject {
-    val body = imageRefBody(image)
-    val original = image.original ?: return body
-    return JsonObject(body + ("original" to JsonPrimitive(original)))
+    val extra =
+        listOfNotNull(
+            image.original?.let { "original" to JsonPrimitive(it) },
+            image.readFrom?.let { "path" to JsonPrimitive(it) },
+        )
+    return JsonObject(imageRefBody(image) + extra)
 }
 
 private fun imageRefBody(image: ImageRef): JsonObject =
@@ -129,7 +132,12 @@ private fun imageRefBody(image: ImageRef): JsonObject =
     }
 
 private fun editPatchJson(patch: EditPatch): JsonObject = buildJsonObject {
+    put("path", patch.path)
     put("created", patch.created)
+    put("overwrite", patch.overwrite)
+    put("numbered", patch.numbered)
+    put("truncated", patch.truncated)
+    put("replace_all", patch.replaceAll)
     put("hunks", JsonArray(patch.hunks.map { JsonObject(mapOf("lines" to diffLinesJson(it))) }))
 }
 
@@ -223,14 +231,21 @@ private fun imagesOf(o: JsonObject, conv: String): List<ImageRef> =
 /** [conv] 是条目所在的对话在核心里的标识：只带了键没带数据的实时图（[CoreImage]）要靠它去取。 */
 private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
     val original = o.str("original")?.ifEmpty { null }
+    val readFrom = o.str("path")?.ifEmpty { null }
     return when (o.str("kind")) {
         "inline" -> {
             val data = o.str("data").orEmpty()
             if (data.isEmpty() && conv.isNotEmpty())
-                CoreImage(conv, o.str("key").orEmpty(), original)
-            else InlineImage(o.str("key").orEmpty(), data, original)
+                CoreImage(conv, o.str("key").orEmpty(), original, readFrom)
+            else InlineImage(o.str("key").orEmpty(), data, original, readFrom)
         }
-        "session" -> SessionImage(o.str("file").orEmpty(), o.str("ref").orEmpty(), original)
+        "session" ->
+            SessionImage(
+                o.str("file").orEmpty(),
+                o.str("ref").orEmpty(),
+                original,
+                readFrom = readFrom,
+            )
         "file" -> FileImage(o.str("path").orEmpty())
         "remote" -> RemoteImage(o.str("url").orEmpty())
         else -> null
@@ -240,6 +255,11 @@ private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
 private fun editPatchOf(o: JsonObject): EditPatch =
     EditPatch(
         created = o.bool("created") == true,
+        path = o.str("path").orEmpty(),
+        overwrite = o.bool("overwrite") == true,
+        numbered = o.bool("numbered") == true,
+        truncated = o.bool("truncated") == true,
+        replaceAll = o.bool("replace_all") == true,
         hunks =
             o.arr("hunks").orEmpty().mapNotNull { hunk ->
                 (hunk as? JsonObject)?.let {

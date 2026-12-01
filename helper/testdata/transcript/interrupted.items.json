@@ -13,6 +13,8 @@
         "status": "success",
         "result": "改好了",
         "patch": {
+          "path": "/w/a.kt",
+          "numbered": true,
           "hunks": [
             {
               "lines": [

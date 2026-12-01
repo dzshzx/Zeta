@@ -85,10 +85,24 @@ func (s Step) Present(lang string) ToolPresentation {
 	return PresentTool(s.Name, s.Input, lang)
 }
 
-// look 按工具名和参数重算这一步的样子（源语言），名字或参数变了以后调。
-func (s *Step) look() {
-	if s.Kind == StepTool {
-		s.Look = PresentTool(s.Name, s.Input, "").Look
+// derive 按工具名、参数和结果重算这一步上核心算好的几样：样子（源语言）、改文件的对比、读到的图是哪个文件。
+// 名字、参数、状态或结果变了以后调。
+func (s *Step) derive() {
+	if s.Kind != StepTool {
+		return
+	}
+	in := parseInputObject(s.Input)
+	s.Look = PresentToolMap(s.Name, in, "").Look
+	s.Patch = nil
+	if s.Status != ToolFailed {
+		s.Patch = patchOf(s.Name, in, s.given, s.Clipped)
+	}
+	path := ""
+	if isReadImageTool(s.Name) {
+		path = readPath(in)
+	}
+	for i := range s.Images {
+		s.Images[i].Path = path
 	}
 }
 

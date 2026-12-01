@@ -135,7 +135,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 			return
 		}
 		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name)}
-		s.look()
+		s.derive()
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s}
 		r.tools[id] = stepRef{lb.item, s}
 	default:
@@ -300,7 +300,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 			lb.step.Name = b.Name
 		}
 		lb.step.Input, lb.step.Clipped = input, b.Clipped
-		lb.step.look()
+		lb.step.derive()
 		touch(lb.item)
 		return
 	}
@@ -313,7 +313,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 	case !known:
 		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning,
 			Subagent: launchesSubagent(b.Name)}
-		s.look()
+		s.derive()
 		r.tools[stepID] = stepRef{r.appendStep(s), s}
 	case ref.step.Input == nil:
 		if b.Name != "" {
@@ -321,7 +321,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 			ref.step.Subagent = ref.step.Subagent || launchesSubagent(b.Name)
 		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
-		ref.step.look()
+		ref.step.derive()
 		touch(ref.item)
 	}
 }
@@ -367,11 +367,12 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if agent != "" {
 			s.Subagent, s.agent = true, agent
 		}
-		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
+		s.Status, s.Result, s.Images, s.given = ToolSuccess, b.Content.Flatten(), images, patch
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed
 		}
+		s.derive()
 		touch(ref.item)
 	}
 }
@@ -485,6 +486,7 @@ func finishStep(s *Step, keepRunningTools bool) {
 		if s.Result == "" {
 			s.setResult(locales.M("stepInterrupted"))
 		}
+		s.derive()
 	}
 }
 

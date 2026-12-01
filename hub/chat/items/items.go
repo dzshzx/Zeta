@@ -179,6 +179,8 @@ type Image struct {
 	URL  string    `json:"url"`  // linked：主机上的路径或网址
 	// Original：用户消息里这张图是 Files 里这一项（传上去的图片文件）的缩小图，两者画成一张；单独的图是空的。
 	Original string `json:"original"`
+	// Path：这张图是读图片的工具（Read 一类）读到的，读的是这个文件（核心标的）。回答里写的图片路径读不到时拿它找这张图代替。
+	Path string `json:"path"`
 	// MaxEdge：session 图只要缩略图时最长边最多多少像素（sessions.image 的 max_edge），核心推来的条目里没有；0 是原图。
 	MaxEdge int `json:"max_edge,omitempty"`
 }
@@ -210,10 +212,20 @@ func (im Image) Remote() bool {
 	return im.Kind == Linked && (strings.HasPrefix(im.URL, "https://") || strings.HasPrefix(im.URL, "http://"))
 }
 
-// Patch 是改文件工具的结果里 Claude Code 给出的改动（tool_use_result 的 structuredPatch）。
+// Patch 是一次改文件的工具调用改了什么，核心算好的（helper/transcript 的 Patch）：Claude Code 给了 structuredPatch 时照它，
+// 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。
 type Patch struct {
-	Created bool   `json:"created"`
-	Hunks   []Hunk `json:"hunks"`
+	// Path 是改的那个文件。
+	Path string `json:"path"`
+	// Created：画成新文件，Hunks 是整份内容；Overwrite：整份重写了已有的文件；都不是时是改了其中几处。
+	Created   bool `json:"created"`
+	Overwrite bool `json:"overwrite"`
+	// Numbered：行号是文件里的真实行号；为假时行号只是两段新旧文字里的，不显示。
+	Numbered bool `json:"numbered"`
+	// Truncated：参数被截断过，对比只到截断处。ReplaceAll：文件里所有相同的片段都换了。
+	Truncated  bool   `json:"truncated"`
+	ReplaceAll bool   `json:"replace_all"`
+	Hunks      []Hunk `json:"hunks"`
 }
 
 // Hunk 是一段连续的改动连同上下文。
