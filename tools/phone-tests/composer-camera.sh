@@ -75,9 +75,13 @@ if ((shown != 1)) || [[ $(cached) != "$kept" ]]; then
 fi
 
 # 把照片从输入栏拿掉，不留在草稿里
-for ((i = 0; i < 5; i++)); do
-  [[ -z $(vd nodes '^移除$') ]] && break
-  vd tap-text '^移除$' >/dev/null
-  sleep 0.5
-done
+removed() {
+  [[ -z $(vd nodes '^移除$') ]] && return 0
+  vd tap-text '^移除$' >/dev/null || true
+  return 1
+}
+if ! until_ok 5 removed; then
+  echo "输入栏里的照片没移掉：$(vd nodes | head -20)"
+  exit 1
+fi
 echo "拍的照片进了输入栏、复制进了 Debian（$copied）；取消的那次没留下东西"

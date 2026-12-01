@@ -734,15 +734,16 @@ func TestDebianCloseEndsReadsHeldOpenByBackgroundProcess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pid, err := strconv.Atoi(waitFileLines(t, held, 1)[0])
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() {
-		if proc, err := os.FindProcess(pid); err == nil {
-			_ = proc.Kill()
+	// 测试中途失败时也收掉：进程号从它自己写的文件里取
+	t.Cleanup(func() {
+		data, _ := os.ReadFile(held)
+		if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			if proc, err := os.FindProcess(pid); err == nil {
+				_ = proc.Kill()
+			}
 		}
-	}()
+	})
+	waitFileLines(t, held, 1)
 	line, err := bufio.NewReader(p.Stdout).ReadString('\n')
 	if err != nil || line != "ready\n" {
 		t.Fatalf("first line = %q, %v", line, err)

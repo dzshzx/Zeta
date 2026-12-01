@@ -644,7 +644,7 @@ func hostKeyAlgorithms(expected []byte) []string {
 // 调用方可以一边 Wait 一边读，先后不限；经 NewProcess 接进来的执行层要保证这三条：
 //   - Wait 返回以后，命令退出前写出的输出仍然读得完。
 //   - Wait 和读可以同时进行。
-//   - Close 以后读的那边会结束（读到结尾或出错），还有别的进程拿着输出时也一样。
+//   - Close 以后读的那边会结束（读到结尾或出错），还有别的进程拿着输出时也一样；这时还没读走的输出不保证读得到。
 type Process struct {
 	Stdin  io.WriteCloser
 	Stdout io.Reader

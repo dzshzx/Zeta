@@ -89,6 +89,8 @@ class AndroidChatPlatform : ChatPlatform {
                     )
 
                 override fun takePhoto() {
+                    // 相机一次只开一个：菜单收起前连点两下时，第二下不再开
+                    if (shooting != null) return
                     val target = CameraPhotos.newTarget(context)
                     shooting = target
                     // 系统里没有相机应用能接手时 launch 抛 ActivityNotFoundException
