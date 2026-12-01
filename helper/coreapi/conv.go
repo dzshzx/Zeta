@@ -465,10 +465,18 @@ const (
 	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
 )
 
+// 产物的分组（ArtifactInfo.Group），界面按它把产物分成几块画，组内保持清单的顺序；不认识的分组按 ArtifactGroupOther 处理。
+const (
+	ArtifactGroupImage    = "image"    // 带着取图位置（Image）的图片
+	ArtifactGroupDocument = "document" // 能读成文字的：Markdown 和别的文字
+	ArtifactGroupOther    = "other"    // 其余：认不出的文件
+)
+
 // ArtifactInfo 是 Antigravity 会话的一份产物摘要。
 type ArtifactInfo struct {
 	Name       string `json:"name"`
 	Kind       string `json:"kind"`
+	Group      string `json:"group"` // ArtifactGroup* 之一，核心按种类定
 	Summary    string `json:"summary,omitempty"`
 	UserFacing bool   `json:"userFacing,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
