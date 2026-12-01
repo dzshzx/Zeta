@@ -126,6 +126,7 @@ type bridge struct {
 	sessMu    sync.Mutex
 
 	sessionID                  string
+	media                      toolMedia
 	resumed                    bool
 	prompted                   bool
 	supportsAppendSystemPrompt bool
@@ -401,6 +402,7 @@ func (b *bridge) cleanupSession(closeRemote bool) {
 		sid = b.sessionID
 		unpromptedNew = sid != "" && !b.resumed && !b.prompted
 		b.sessionID = ""
+		b.media = toolMedia{}
 	})
 	if sid == "" {
 		return
@@ -465,6 +467,7 @@ func (b *bridge) ensureSession() error {
 	}
 	cat := buildCatalogFromSession(res)
 	resumed := resume != ""
+	mediaBefore := agystore.MediaFiles(b.agyDir, res.SessionID)
 	settings := b.readAgySettings()
 	relay, settingsModel := settings.relay, settings.model
 	if len(cat.Models) > 0 && !relay {
@@ -479,6 +482,8 @@ func (b *bridge) ensureSession() error {
 		b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
 		b.sessionID = res.SessionID
 		b.resumed = resumed
+		b.media = toolMedia{}
+		b.media.baseline(mediaBefore)
 		b.opts.resume = ""
 		if b.defaultModel == "" {
 			b.defaultModel = b.currentModel
