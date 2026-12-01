@@ -128,3 +128,30 @@ func TestFindSubagentFinishedAfterParentError(t *testing.T) {
 		t.Fatalf("resumed child: ok=%v meta=%v, want running", ok, f.Meta)
 	}
 }
+
+// 交出去的那份记录各处不加锁地读：之后父会话记录里多了报错或终止，交出去的那份不跟着变，再问一次拿到新的一份。
+func TestSubagentEndsHandedOutSnapshotStaysPut(t *testing.T) {
+	agyDir := seedSubagentEnds(t)
+	before := parentSubagentEnds(agyDir, endsParentA)
+	if _, ok := before.errors[endsC5]; ok || before.killed[endsC5] {
+		t.Fatalf("c5 还没停：%+v", before)
+	}
+	f, err := os.OpenFile(TranscriptPath(agyDir, endsParentA), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := `{"step_index":18,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-01T07:30:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-01T07:30:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Package E Implementer (self) with id \"` + endsC5 + `\" encountered an error and has either stopped or failed to start execution: NOT_FOUND (code 404): Requested entity was not found.\n</SYSTEM_MESSAGE>"}` + "\n" +
+		`{"step_index":19,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-01T07:31:00Z","content":"","tool_calls":[{"name":"manage_subagents","args":{"Action":"\"kill\"","ConversationIds":"[\"` + endsC5 + `\"]"}}]}` + "\n" +
+		`{"step_index":20,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-01T07:31:05Z","content":"Created At: 2026-12-01T07:31:05Z\nCompleted At: 2026-12-01T07:31:05Z\nSuccessfully killed 1 subagent(s) and their descendants.\nKilled roles: Package E Implementer"}` + "\n"
+	if _, err := f.WriteString(lines); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	after := parentSubagentEnds(agyDir, endsParentA)
+	if _, ok := after.errors[endsC5]; !ok || !after.killed[endsC5] {
+		t.Fatalf("再问一次应读到 c5 的报错和终止：%+v", after)
+	}
+	if _, ok := before.errors[endsC5]; ok || before.killed[endsC5] {
+		t.Fatalf("交出去的那份被原地改了：%+v", before)
+	}
+}

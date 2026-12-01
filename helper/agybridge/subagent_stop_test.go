@@ -117,3 +117,28 @@ func TestPollFinishesTaskOnParentErrorNotice(t *testing.T) {
 		t.Fatalf("notification = %v, want failed; active = %v", ev, b.activeTasks)
 	}
 }
+
+// 结果文字带来了、里面没有终止成功那一句的（ACP 没把它报成 failed）不动任务；管后台任务的 manage_task 也有 Action，不当成终止子代理。
+func TestManageSubagentsKillNeedsSuccessAndRightTool(t *testing.T) {
+	var out bytes.Buffer
+	b := newStopTestBridge(&out)
+	update := func(callID, name, input, output string) {
+		head := `{"toolCallId":"` + callID + `","kind":"other"`
+		if name != "" {
+			head += `,"name":"` + name + `"`
+		}
+		b.onToolUpdate(json.RawMessage(head + `,"status":"pending","rawInput":` + input + `}`))
+		b.onToolUpdate(json.RawMessage(head + `,"status":"completed","rawInput":` + input + `,"rawOutput":` + output + `}`))
+	}
+	update("call_denied", "", `{"Action":"kill_all"}`, `"permission denied"`)
+	update("call_task_named", "manage_task", `{"Action":"kill_all"}`, `"Successfully killed"`)
+	update("call_task_unnamed", "", `{"Action":"kill","TaskId":"bg-1","ConversationIds":["`+stopTaskA+`"]}`, `null`)
+	if len(b.activeTasks) != 3 {
+		t.Fatalf("没成的终止或别的工具结束了任务：%v", b.activeTasks)
+	}
+	update("call_ok", "", `{"Action":"kill","ConversationIds":["`+stopTaskA+`"]}`,
+		`"Successfully killed 1 subagent(s) and their descendants.\nKilled roles: Package A Implementer"`)
+	if b.activeTasks[stopTaskA] != nil || len(b.activeTasks) != 2 {
+		t.Fatalf("成了的终止应结束那一个任务：%v", b.activeTasks)
+	}
+}

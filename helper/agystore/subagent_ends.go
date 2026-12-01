@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"maps"
 	"os"
 	"regexp"
 	"strings"
@@ -56,7 +57,8 @@ var endsCache struct {
 
 // parentSubagentEnds 读父会话 parentID 的记录里关于子代理停下的记录：报错通知与 manage_subagents 的终止结果。
 // 协调者的记录可以有几十 MB，异步子代理的轮询每隔一两秒就要问一次，所以按文件缓存、每次只读上次之后追加的整行；
-// 文件变短（被改写）时从头重读。返回值各处共用，只读。
+// 文件变短（被改写）时从头重读。返回值各处共用，只读；几个 goroutine 同时问同一个父会话时，后面读到新内容的换上新的一份，
+// 已经交出去的那份不再变。
 func parentSubagentEnds(agyDir, parentID string) subagentEnds {
 	if agyDir == "" || !IsSessionID(parentID) {
 		return subagentEnds{}
@@ -107,7 +109,7 @@ func (sc *endsScan) readFrom(path string) {
 var (
 	markPlanner      = []byte(`"type":"PLANNER_RESPONSE"`)
 	markManage       = []byte(`manage_subagents`)
-	markKilled       = []byte(`Successfully killed`)
+	markKilled       = []byte(killSucceededMark)
 	markErrored      = []byte(`encountered an error`)
 	markAsyncReceipt = []byte(`Created the following subagent:`)
 )
@@ -131,7 +133,7 @@ func (sc *endsScan) apply(line []byte) {
 		}
 	case bytes.Contains(line, markKilled) && len(sc.kills) > 0:
 		var st rawStep
-		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" && strings.Contains(st.genericOutput(), "Successfully killed") {
+		if json.Unmarshal(line, &st) == nil && st.Type == "GENERIC" && KillSucceeded(st.genericOutput()) {
 			sc.applyKill(sc.kills[0])
 			sc.kills = sc.kills[1:]
 		}
@@ -160,16 +162,28 @@ func (sc *endsScan) applyKill(kc killCall) {
 	if len(ids) == 0 {
 		return
 	}
-	if sc.ends.killed == nil {
-		sc.ends.killed = map[string]bool{}
+	// 交出去的那份各处不加锁地读（parentSubagentEnds 的返回值），所以不原地改：复制一份改好再换上
+	killed := maps.Clone(sc.ends.killed)
+	if killed == nil {
+		killed = map[string]bool{}
 	}
 	for _, id := range ids {
-		sc.ends.killed[id] = true
+		killed[id] = true
 	}
+	sc.ends.killed = killed
 }
 
 func (sc *endsScan) applyErrors(st rawStep) {
-	for _, m := range subagentErrorRe.FindAllStringSubmatch(st.Content, -1) {
+	matches := subagentErrorRe.FindAllStringSubmatch(st.Content, -1)
+	if len(matches) == 0 {
+		return
+	}
+	// 同 applyKill：交出去的那份不原地改
+	errs := maps.Clone(sc.ends.errors)
+	if errs == nil {
+		errs = map[string]subagentError{}
+	}
+	for _, m := range matches {
 		at, err := time.Parse(time.RFC3339, m[1])
 		if err != nil {
 			at, _ = time.Parse(time.RFC3339, st.CreatedAt)
@@ -178,13 +192,19 @@ func (sc *endsScan) applyErrors(st rawStep) {
 		if !IsSessionID(id) {
 			continue
 		}
-		if sc.ends.errors == nil {
-			sc.ends.errors = map[string]subagentError{}
-		}
-		if prev, ok := sc.ends.errors[id]; !ok || !at.Before(prev.at) {
-			sc.ends.errors[id] = subagentError{at: at, text: strings.TrimSpace(m[3])}
+		if prev, ok := errs[id]; !ok || !at.Before(prev.at) {
+			errs[id] = subagentError{at: at, text: strings.TrimSpace(m[3])}
 		}
 	}
+	sc.ends.errors = errs
+}
+
+// killSucceededMark 是 manage_subagents 终止成功时结果里的那一句（agy 1.5.20：「Successfully killed N subagent(s) and their descendants.」）。
+const killSucceededMark = "Successfully killed"
+
+// KillSucceeded 报告 manage_subagents 终止调用的结果文字 output 是不是说终止成了。读父会话记录的这边和桥认同一句。
+func KillSucceeded(output string) bool {
+	return strings.Contains(output, killSucceededMark)
 }
 
 // ParseKillCall 认 manage_subagents 的终止调用：Action 为 kill 时返回 ConversationIds，为 kill_all 时 all 为真。

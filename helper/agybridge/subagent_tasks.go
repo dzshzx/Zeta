@@ -395,12 +395,19 @@ func stoppedTaskSummary(prog agystore.SubagentProgress) string {
 
 // applySubagentKill 在本会话的 manage_subagents kill / kill_all 成功后结束被终止的后台任务（kill 连同后代一起终止）。
 // 被终止的子代理不会写下终态回复，不在这里收口的话只能等轮询从父会话记录里读到终止结果。
-func (b *bridge) applySubagentKill(tr *trackedTool, failed bool) {
-	if failed || len(b.activeTasks) == 0 {
+// 成没成和读父会话记录的那边（agystore 的 parentSubagentEnds）认同一句：结果文字带来了就看 agystore.KillSucceeded，
+// 没带来时（ACP 不一定带结果文字）按没报失败算，说没成的留给轮询按记录定。
+func (b *bridge) applySubagentKill(tr *trackedTool, u acpToolUpdate) {
+	if u.Status == "failed" || len(b.activeTasks) == 0 {
 		return
 	}
+	if out := toolResultText(tr, u.RawOutput); out != "" && !agystore.KillSucceeded(out) {
+		return
+	}
+	// 按参数认是不是 manage_subagents（见 inferFromInputKeys）；ACP 给的名字是 manage_task 的不算，它的参数也有 Action
 	var args map[string]any
-	if json.Unmarshal(tr.rawInput, &args) != nil || inferFromInputKeys(args, "") != "manage_subagents" {
+	if json.Unmarshal(tr.rawInput, &args) != nil || tr.name == "manage_task" ||
+		inferFromInputKeys(args, "") != "manage_subagents" {
 		return
 	}
 	ids, all, ok := agystore.ParseKillCall(args)
