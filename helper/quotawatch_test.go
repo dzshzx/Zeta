@@ -123,3 +123,58 @@ func TestQuotaHiddenOnRelay(t *testing.T) {
 		t.Fatal("换回账号后对话该照常问额度")
 	}
 }
+
+// 在用的登录已经结束（Claude Code 把续期令牌清成空字符串）时没有订阅额度可问：推的额度为 null、loginEnded 为真，不推上一份数；
+// quota.get、quota.usage、quota.event 不读不存（这时 Claude Code 答的「这种登录没有订阅额度」也不存）；对话不顺便问、
+// 交来的不存。accounts.list 在用的那个带着 loginEnded。重新登录后旧数照常回来、照常问。
+func TestQuotaLoginEnded(t *testing.T) {
+	home := t.TempDir()
+	fakeLogin(t, home, "uuid-a", "a@example.com")
+	e := newEnvAt(home, "zeta")
+	inProcessCore(t, e, fastWatch)
+	c := startServe(t, e, testIdle)
+	other := startServe(t, e, testIdle)
+	event := `"info":{"status":"allowed","unifiedWindows":{"five_hour":{"utilization":30,"resetsAt":1795057510,"status":"allowed"}}}`
+	c.call("quota.watch", "")
+	other.ok("quota.event", event)
+	c.call("quota.get", "")
+	pushedRelays(c)
+
+	credentials := filepath.Join(home, ".claude/.credentials.json")
+	writeFile(t, credentials, `{"claudeAiOauth":{"accessToken":"","refreshToken":"","subscriptionType":"max"}}`)
+	other.ok("quota.event", event)
+	c.call("quota.get", "")
+	if snaps, relays := pushedRelays(c); len(snaps) != 1 || snaps[0] != nil || relays[0] != "" {
+		t.Fatalf("失效以后推的该是没有额度的一份：%v %v", snaps, relays)
+	}
+	got := mustAccounts(t, e, "quota.get", ``)
+	if got["snapshot"] != nil || got["relay"] != "" || got["loginEnded"] != true {
+		t.Fatalf("失效时 quota.get：%v", got)
+	}
+	got = mustAccounts(t, e, "quota.usage", `{"response":{"subscription_type":null,"rate_limits":null}}`)
+	if got["snapshot"] != nil || got["loginEnded"] != true {
+		t.Fatalf("失效时 quota.usage：%v", got)
+	}
+	list := mustAccounts(t, e, "accounts.list", ``)
+	if cur, _ := list["current"].(map[string]any); cur == nil || cur["loginEnded"] != true {
+		t.Fatalf("accounts.list 在用的该带 loginEnded：%v", list)
+	}
+	q := newQuotaSink(e, nil)
+	if q.Subscribed() || q.ClaimQuery() {
+		t.Fatal("失效时对话不该顺便问额度")
+	}
+	w := newQuotaWatch(e)
+	if push, _ := w.claude.current(); push.Snapshot != nil || !push.LoginEnded || push.Relay != "" {
+		t.Fatalf("失效时推的：%+v", push)
+	}
+
+	// 重新登录：旧数还在（失效时交来的没存），对话照常问
+	fakeLogin(t, home, "uuid-a", "a@example.com")
+	got = mustAccounts(t, e, "quota.get", ``)
+	if got["loginEnded"] != false || !strings.Contains(fmt.Sprint(got["snapshot"]), "used:30") || strings.Contains(fmt.Sprint(got["snapshot"]), "unavailable") {
+		t.Fatalf("重新登录后 quota.get：%v", got)
+	}
+	if !q.Subscribed() || !q.ClaimQuery() {
+		t.Fatal("重新登录后对话该照常问额度")
+	}
+}

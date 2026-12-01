@@ -52,7 +52,7 @@ func NewAgyService(core *coreapi.Client, convs Conversations, quota *Quota, loop
 	return &Service{core: core, convs: convs, quota: quota, loop: loop}
 }
 
-// setState 收下读到的账号（界面线程上），告诉额度在用的是不是中转。
+// setState 收下读到的账号（界面线程上），告诉额度在用的是不是中转、在用的登录结束了没有。
 func (s *Service) setState(st coreapi.AccountList) {
 	s.state = &st
 	if s.quota != nil {
@@ -60,7 +60,7 @@ func (s *Service) setState(st coreapi.AccountList) {
 		if r := st.CurrentRelay(); r != nil {
 			name = r.Name
 		}
-		s.quota.follow(name)
+		s.quota.follow(name, st.Current != nil && st.Current.LoginEnded)
 	}
 }
 

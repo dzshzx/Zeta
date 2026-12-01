@@ -1079,9 +1079,9 @@ object CoreStrings {
     fun errRelayWrite(path: String): String = catalog.say("errRelayWrite", mapOf("path" to path))
 
     /**
-     * 「当前设备正在使用中转，没有订阅额度」
+     * 「当前设备正在使用中转或登录已失效，没有订阅额度可查」
      *
-     * 出错应答（code 是 errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标）。
+     * 出错应答（code 是 errNoSubscription）：问订阅额度时这台设备在用中转（非账号目标），或在用的登录已经失效。
      */
     fun errNoSubscription(): String = catalog.say("errNoSubscription")
 

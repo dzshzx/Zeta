@@ -12,7 +12,7 @@ import (
 )
 
 // quotaWatch 管额度的订阅（quota.watch）：按 harness（claude / agy）分桶维护订阅者与最近一次推送，
-// 订阅时先推一份在用账号的额度（在用中转时不带额度、带中转名），之后存了新数或换了号且内容变化时推给对应引擎的订阅客户端。
+// 订阅时先推一份在用账号的额度（在用中转时不带额度、带中转名，在用的登录已经结束时不带额度、loginEnded 为真），之后存了新数或换了号且内容变化时推给对应引擎的订阅客户端。
 type quotaWatch struct {
 	claude quotaBucket
 	agy    quotaBucket
@@ -20,7 +20,7 @@ type quotaWatch struct {
 
 type quotaBucket struct {
 	harness string
-	read    func() (*accounts.Snapshot, string, error)
+	read    func() (quotaPush, error)
 
 	mu      sync.Mutex
 	clients map[*core.Client]bool
@@ -34,6 +34,8 @@ type quotaPush struct {
 	Snapshot *accounts.Snapshot `json:"snapshot"`
 	// Relay 是在用的中转名；在用中转时没有订阅额度，Snapshot 为 nil，客户端不显示额度。在用账号时为空。
 	Relay string `json:"relay"`
+	// LoginEnded：在用的登录已经结束（Claude Code 把续期令牌清空了），Snapshot 为 nil，客户端只说「登录已失效」。
+	LoginEnded bool `json:"loginEnded"`
 }
 
 func newQuotaWatch(e *env) *quotaWatch {
@@ -47,12 +49,17 @@ func newQuotaBucket(b quotaBackend) quotaBucket {
 	return quotaBucket{
 		harness: b.harness,
 		clients: map[*core.Client]bool{},
-		read: func() (*accounts.Snapshot, string, error) {
-			if r := b.currentRelay(); r != "" {
-				return nil, r, nil
+		read: func() (quotaPush, error) {
+			push := quotaPush{Type: "quota.snapshot", Harness: b.harness}
+			if push.Relay = b.currentRelay(); push.Relay != "" {
+				return push, nil
 			}
-			s, err := b.store.Get()
-			return s, "", err
+			if push.LoginEnded = b.isLoginEnded(); push.LoginEnded {
+				return push, nil
+			}
+			var err error
+			push.Snapshot, err = b.store.Get()
+			return push, err
 		},
 	}
 }
@@ -65,11 +72,10 @@ func (w *quotaWatch) bucket(harness string) *quotaBucket {
 }
 
 func (b *quotaBucket) current() (quotaPush, []byte) {
-	snap, relay, err := b.read()
+	push, err := b.read()
 	if err != nil {
 		log.Print("读额度（"+b.harness+"）：", err)
 	}
-	push := quotaPush{Type: "quota.snapshot", Harness: b.harness, Snapshot: snap, Relay: relay}
 	encoded, _ := json.Marshal(push)
 	return push, encoded
 }

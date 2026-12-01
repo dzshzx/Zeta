@@ -253,15 +253,21 @@ func setUUID(known *object, name, uuid string) {
 	known.set(name, raw)
 }
 
-// who 是一个登录给人看的说法；a 为 nil 或没有登录编号时是未登录。
+// who 是一个登录给人看的说法；a 为 nil 或没有登录编号时是未登录，登录已经失效（Account.Expired）的在末尾标出来。
 func who(a *Account) string {
+	var s string
 	switch {
 	case a == nil || a.UUID == "":
 		return "未登录"
 	case a.Email == "":
-		return "已登录（没有邮箱记录）"
+		s = "已登录（没有邮箱记录）"
+	default:
+		s = "登录为 " + a.Email
 	}
-	return "登录为 " + a.Email
+	if a.Expired(time.Now()) {
+		s += "，登录已失效，要重新 /login"
+	}
+	return s
 }
 
 // whoIs 同 who，说的是 ~/.claude.json 里的那份登录。

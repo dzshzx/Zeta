@@ -73,6 +73,7 @@
   "accountsQuotaFetching": "Getting usage limits…",
   "accountsQuotaNoData": "No usage data yet",
   "accountsQuotaUnavailable": "This sign-in method has no plan usage limits",
+  "accountsLoginExpired": "Login expired",
   "accountsQuotaNotYet": "Usage limits aren't available for this account yet",
   "accountsCreditsUnit": "{amount} credits remaining",
   "accountsQuotaUpdated": "Updated {age}",

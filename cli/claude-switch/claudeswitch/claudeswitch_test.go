@@ -457,6 +457,66 @@ func TestStatusListsCurrentAndParked(t *testing.T) {
 	contains(t, out, "已存档：second，登录为 b@example.com")
 }
 
+// 登录已结束：Claude Code 把续期令牌清成空字符串（LoginEnded）。在用的、存着档的都报；文字状态里标「登录已失效」，
+// 续期凭证过了到期时刻的（Expired）也标。没有续期令牌字段的（走密钥）、是 null 的、续期令牌还在的都不算结束。
+func TestStatusReportsLoginEnded(t *testing.T) {
+	t.Parallel()
+	e := setup(t)
+	e.write(e.creds, merge(mainCreds, obj{"claudeAiOauth": obj{"accessToken": "", "refreshToken": ""}}))
+	e.write(e.slot("second"), obj{
+		"credentials": obj{"claudeAiOauth": obj{"accessToken": "b-token", "refreshToken": "", "refreshTokenExpiresAt": 1900000000000}},
+		"config":      secondConfig,
+	})
+	got := e.status()
+	if got.Live == nil || !got.Live.LoginEnded {
+		t.Errorf("在用的登录续期令牌是空的，live = %+v", got.Live)
+	}
+	for _, a := range got.Accounts {
+		if !a.LoginEnded || !a.Expired(time.Now()) {
+			t.Errorf("%s 应当是登录已结束：%+v", a.Name, a)
+		}
+	}
+	if out, err := e.switcher().LoginEnded(); err != nil || !out {
+		t.Errorf("LoginEnded() = %v, %v", out, err)
+	}
+	out := e.ok()
+	contains(t, out, "当前账号：claude，登录为 a@example.com，登录已失效")
+	contains(t, out, "已存档：second，登录为 b@example.com，登录已失效")
+
+	// 续期凭证过了期：没结束（令牌还在），但已失效，文字里照样标
+	e.write(e.slot("second"), obj{
+		"credentials": obj{"claudeAiOauth": obj{"accessToken": "b-token", "refreshToken": "b-refresh", "refreshTokenExpiresAt": 1000}},
+		"config":      secondConfig,
+	})
+	for _, a := range e.status().Accounts {
+		if a.Name == "second" && (a.LoginEnded || !a.Expired(time.Now())) {
+			t.Errorf("过了期的 second：%+v", a)
+		}
+	}
+	contains(t, e.ok(), "已存档：second，登录为 b@example.com，登录已失效")
+
+	for _, creds := range []obj{
+		mainCreds, // 续期令牌还在
+		merge(mainCreds, obj{"claudeAiOauth": obj{"accessToken": "a-token"}}),                                    // 没有续期令牌字段
+		merge(mainCreds, obj{"claudeAiOauth": obj{"refreshToken": nil}}),                                         // null 不是 Claude Code 的标记
+		merge(mainCreds, obj{"claudeAiOauth": obj{"refreshToken": "a", "refreshTokenExpiresAt": 1900000000000}}), // 还没到期
+	} {
+		e.write(e.creds, creds)
+		if got := e.status(); got.Live == nil || got.Live.LoginEnded || got.Live.Expired(time.Now()) {
+			t.Errorf("凭据 %v 不算结束：live = %+v", creds, got.Live)
+		}
+		if out, err := e.switcher().LoginEnded(); err != nil || out {
+			t.Errorf("凭据 %v：LoginEnded() = %v, %v", creds, out, err)
+		}
+	}
+	// 没登录（~/.claude.json 里没有登录编号）时不算结束
+	e.write(e.config, obj{})
+	e.write(e.creds, obj{"claudeAiOauth": obj{"refreshToken": ""}})
+	if out, err := e.switcher().LoginEnded(); err != nil || out {
+		t.Errorf("没登录：LoginEnded() = %v, %v", out, err)
+	}
+}
+
 func TestSameAccountChangesNothing(t *testing.T) {
 	t.Parallel()
 	e := setup(t)

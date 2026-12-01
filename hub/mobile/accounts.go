@@ -38,6 +38,8 @@ type Accounts struct {
 	QuotaSnapshot   *coreapi.QuotaSnapshot `json:"quota_snapshot,omitempty"`
 	QuotaRefreshing bool                   `json:"quota_refreshing,omitempty"`
 	QuotaError      string                 `json:"quota_error,omitempty"`
+	// QuotaLoginEnded：在用的登录已经结束，QuotaSnapshot 为空，额度那里只说「登录已失效」，没有「刷新」。
+	QuotaLoginEnded bool `json:"quota_login_ended,omitempty"`
 	// Reading：账号还在重读（accounts.open、accounts.refresh 发出的），读完时变回假；要等重读完的界面（Android）看它。
 	Reading bool `json:"reading,omitempty"`
 	// CurrentAccount 在当前登录尚未存档（Unsaved 为真）时携带在用登录的详情。
@@ -48,12 +50,15 @@ type Accounts struct {
 
 // AccountRow 是一个账号。
 type AccountRow struct {
-	Name             string `json:"name"`
-	Title            string `json:"title"`
-	Email            string `json:"email"`
-	Plan             string `json:"plan"`
-	Current          bool   `json:"current"`
+	Name    string `json:"name"`
+	Title   string `json:"title"`
+	Email   string `json:"email"`
+	Plan    string `json:"plan"`
+	Current bool   `json:"current"`
+	// Expired：这个号只能重新登录（Claude Code 结束了它的登录，或续期凭证过了期），说明行末尾标「登录已失效」；在用的号
+	// （Current）是这样时右侧的「当前」换成「重新登录」（accounts.login）。LoginEnded 是其中 Claude Code 结束了登录的那种。
 	Expired          bool   `json:"expired"`
+	LoginEnded       bool   `json:"login_ended,omitempty"`
 	Organization     string `json:"organization,omitempty"`
 	DisplayName      string `json:"display_name,omitempty"`
 	Subscription     string `json:"subscription,omitempty"`
@@ -66,10 +71,12 @@ type LoginState struct {
 	Notice string `json:"notice"`
 }
 
-// QuotaView 是订阅额度：各个窗口、额外用量、一句说明。
+// QuotaView 是订阅额度：各个窗口、额外用量、一句说明。登录已经结束时只有说明（「登录已失效」）。
 type QuotaView struct {
-	Plan        string       `json:"plan"`
-	Unavailable bool         `json:"unavailable"`
+	Plan        string `json:"plan"`
+	Unavailable bool   `json:"unavailable"`
+	// LoginEnded：在用的登录已经结束，没有窗口，Footnote 是「登录已失效」，不给「刷新」；和 Unavailable（这种登录没有订阅额度）是两回事。
+	LoginEnded  bool         `json:"login_ended"`
 	Blocked     bool         `json:"blocked"`
 	BlockedText string       `json:"blocked_until"` // 解除时刻怎么说，不知道时为空
 	Windows     []WindowView `json:"windows"`
@@ -326,6 +333,7 @@ func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 		Plan:             a.PlanLabel(),
 		Current:          current,
 		Expired:          a.Expired(now),
+		LoginEnded:       a.LoginEnded,
 		Organization:     a.Organization,
 		DisplayName:      a.DisplayName,
 		Subscription:     a.Subscription,
@@ -336,7 +344,7 @@ func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts {
 	svc, q := r.AccountsFor(h), r.QuotaFor(h)
 	out := Accounts{Accounts: []AccountRow{}, Relays: []coreapi.Relay{}, Working: svc.Working(),
-		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now), Reading: svc.Reading()}
+		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now), QuotaLoginEnded: q.LoginEnded(), Reading: svc.Reading()}
 	if st, loaded := svc.State(); loaded {
 		out.Loaded, out.Blocker = true, st.Blocker
 		out.Unsaved = st.Current != nil && st.Current.Name == ""
@@ -372,7 +380,7 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 }
 
 func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
-	v := &QuotaView{Windows: []WindowView{}, Footnote: q.Footnote(now), Refreshing: q.Refreshing()}
+	v := &QuotaView{Windows: []WindowView{}, Footnote: q.Footnote(now), Refreshing: q.Refreshing(), LoginEnded: q.LoginEnded()}
 	s, ok := q.Snapshot()
 	if !ok {
 		return v

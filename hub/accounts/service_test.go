@@ -34,6 +34,8 @@ type fakeServe struct {
 	params    []map[string]any
 	// failQuota：quota.get 出错。
 	failQuota bool
+	// loginEnded：在用的登录已经结束（loginended_test.go）。
+	loginEnded bool
 }
 
 type codeErr struct{ code, msg string }
@@ -74,6 +76,9 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		if f.relay != "" { // 在用中转时没有订阅额度
 			return json.RawMessage(`{"snapshot":null,"relay":"` + f.relay + `"}`), nil
 		}
+		if f.loginEnded {
+			return json.RawMessage(`{"snapshot":null,"relay":"","loginEnded":true}`), nil
+		}
 		return json.RawMessage(`{"snapshot":` + or(f.quota, "null") + `}`), nil
 	case "quota.usage":
 		raw, _ := json.Marshal(p["response"])
@@ -109,6 +114,7 @@ func (f *fakeServe) state() coreapi.AccountList {
 	}
 	for _, a := range f.accounts {
 		if a.Name == f.current {
+			a.LoginEnded = f.loginEnded
 			live := a
 			st.Current = &live
 			st.Accounts = append([]coreapi.Account{a}, st.Accounts...)

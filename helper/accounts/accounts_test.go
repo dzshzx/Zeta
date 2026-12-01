@@ -220,7 +220,7 @@ func TestListAndSwitch(t *testing.T) {
 	if st.Current == nil || st.Current.Name != "claude" || st.Current.Title() != "a@example.com" || st.Current.Subscription != "max" {
 		t.Fatalf("在用的：%+v", st.Current)
 	}
-	if st.Current.Organization != "Org uuid-a" || st.Current.RefreshExpiresAt != 1_900_000_000_000 || st.Blocker != "" {
+	if st.Current.Organization != "Org uuid-a" || st.Current.RefreshExpiresAt != 1_900_000_000_000 || st.Current.LoginEnded || st.Blocker != "" {
 		t.Fatalf("%+v", st)
 	}
 
@@ -287,6 +287,55 @@ func TestSaveUnknownLogin(t *testing.T) {
 	st, _ = host.List(ctx(t))
 	if got := names(st.Accounts); !slices.Equal(got, []string{"claude-b", "claude-c"}) {
 		t.Fatalf("换到 claude-b 以后：%q", got)
+	}
+}
+
+// endLogin 让在用的登录结束：Claude Code 续期失败后把凭据里的续期令牌清成空字符串（字段还在）。
+func (h *testHost) endLogin() {
+	h.t.Helper()
+	h.write(".claude/.credentials.json", map[string]any{"claudeAiOauth": map[string]any{
+		"accessToken": "", "refreshToken": "", "subscriptionType": "max",
+	}})
+}
+
+// 登录已结束的号：列出来带着 LoginEnded（在用的和存着档的都带）；重新登录走 PrepareLogin 加登录加 Save，登回同一个号时
+// 仍记在原来的名字下，切换记录也改回它、它登录前那份失效的存档不留。
+func TestLoginEndedAndLoginAgain(t *testing.T) {
+	h := newHost(t)
+	host := h.host()
+	twoAccounts(t, h, host)
+	h.endLogin()
+	if out, err := LoginEnded(h.home); err != nil || !out {
+		t.Fatalf("LoginEnded = %v %v", out, err)
+	}
+	st, err := host.List(ctx(t))
+	if err != nil || st.Current == nil || !st.Current.LoginEnded || st.Accounts[0].Name != "claude" || !st.Accounts[0].LoginEnded ||
+		st.Accounts[1].LoginEnded {
+		t.Fatalf("失效的是在用的 claude：%+v %v", st, err)
+	}
+
+	name, err := host.PrepareLogin(ctx(t))
+	if err != nil || name != "claude-c" {
+		t.Fatalf("准备登录：%q %v", name, err)
+	}
+	st, _ = host.List(ctx(t))
+	if i := slices.IndexFunc(st.Accounts, func(a Account) bool { return a.Name == "claude" }); i < 0 || !st.Accounts[i].LoginEnded {
+		t.Fatalf("存着档的 claude 也报失效：%+v", st.Accounts)
+	}
+	h.login("uuid-a", "a@example.com", "max") // 登回同一个号
+	if name, err := host.Save(ctx(t)); err != nil || name != "claude" {
+		t.Fatalf("登回来记在原来的名字下：%q %v", name, err)
+	}
+	status, err := claudeswitch.New(h.home).Status()
+	if err != nil || status.Current != "claude" || status.Live == nil || status.Live.Name != "claude" || status.Live.LoginEnded {
+		t.Fatalf("切换记录改回 claude：%+v %v", status, err)
+	}
+	st, _ = host.List(ctx(t))
+	if got := names(st.Accounts); !slices.Equal(got, []string{"claude", "claude-b"}) || st.Accounts[0].Parked {
+		t.Fatalf("重新登录以后：%+v", st.Accounts)
+	}
+	if out, err := LoginEnded(h.home); err != nil || out {
+		t.Fatalf("登回来以后 LoginEnded = %v %v", out, err)
 	}
 }
 

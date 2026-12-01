@@ -461,6 +461,10 @@
   "@accountsQuotaUnavailable": {
     "description": "额度说明：用 API key 等方式登录的没有订阅额度。"
   },
+  "accountsLoginExpired": "登录已失效",
+  "@accountsLoginExpired": {
+    "description": "额度说明：在用账号的登录已经结束（Claude Code 把续期令牌清空了），只能重新登录；这时额度那里只有这一句。"
+  },
   "accountsQuotaNotYet": "尚未获取到该账号的额度",
   "@accountsQuotaNotYet": {
     "description": "额度说明：CLI 还没给出额度窗口。"

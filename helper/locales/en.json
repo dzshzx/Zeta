@@ -153,7 +153,7 @@
   "errRelayInUse": "This relay is in use. Switch to another account or relay before removing it",
   "errRelayUnreadable": "Couldn't read this relay's settings file",
   "errRelayWrite": "Couldn't write {path}",
-  "errNoSubscription": "This device is using a relay and has no subscription quota",
+  "errNoSubscription": "This device is using a relay or its sign-in has expired, so there is no subscription quota to check",
   "errRelayModel": "The model name can't contain spaces and must be at most 200 characters",
   "errModelsRedirect": "The relay redirected the request to another address ({host}); not followed so the key isn't sent there",
   "errModelsNoKey": "Enter the key before fetching the model list",

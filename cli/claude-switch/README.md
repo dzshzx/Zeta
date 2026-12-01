@@ -154,7 +154,7 @@ claude() {
 | `targets`  | 非账号目标与它的设置文件，按名字排                                                                                                                                                                                                                                                                    |
 | `pending`  | 上次换号中途出错、现场待核对时是 `{target, file}`（此时一律拒绝换号），没有时为 `null`                                                                                                                                                                                                                                                    |
 | `running`  | 用默认配置目录的 Claude Code 进程，每项 `{pid, command}`；不为空时换号会拒绝                                                                                                                                                                                                                         |
-| 账号字段   | `uuid` 登录编号；`email`、`organization`、`displayName`、`plan` 来自 `~/.claude.json`；`subscription` 订阅类型（`pro`、`max`、`team`、`enterprise`，来自凭据）；`plan` 套餐展示名（Pro、Max、Ultra…，同一类型里的档位只有它分得开）；`refreshExpiresAt` 续期凭证到期时刻（Unix 毫秒）；没有的字段省略 |
+| 账号字段   | `uuid` 登录编号；`email`、`organization`、`displayName`、`plan` 来自 `~/.claude.json`；`subscription` 订阅类型（`pro`、`max`、`team`、`enterprise`，来自凭据）；`plan` 套餐展示名（Pro、Max、Ultra…，同一类型里的档位只有它分得开）；`refreshExpiresAt` 续期凭证到期时刻（Unix 毫秒）；`loginEnded` 为 `true` 是 Claude Code 已经结束了这份登录（凭据里的续期令牌被清成空字符串），要重新 `/login`；文字状态里这种和续期凭证过了期的都标「登录已失效」；没有的字段省略 |
 
 ## 文件
 
@@ -208,7 +208,7 @@ claude-switch cold-switches [Claude Code](https://docs.anthropic.com/en/docs/cla
 
 **Exit codes.** 0 switched, nothing to do, or status shown. 1 refused: Claude Code is running, the live login is unknown, removing the live account, or an unhandled `pending.json`. 2 usage error, no such account or target, name taken, settings file not a JSON object, lock held, `/proc` unreadable, or a file error. Messages go to stderr prefixed with `claude-switch: `.
 
-**`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms; empty fields omitted), `targets` (`name`, `settings`), `pending` (`{target, file}` or `null`), `running` (`{pid, command}` entries).
+**`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms, `loginEnded` true when Claude Code has ended the login (it cleared the refresh token to an empty string) and it needs `/login` again; empty fields omitted), `targets` (`name`, `settings`), `pending` (`{target, file}` or `null`), `running` (`{pid, command}` entries).
 
 **For other programs.** The Go package `github.com/dzshzx/Zeta/cli/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`).
 

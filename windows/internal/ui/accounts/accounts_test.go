@@ -27,7 +27,9 @@ type fakeServe struct {
 	current  string
 	unknown  *coreapi.Account
 	quota    bool // 主机上存着额度
-	calls    []string
+	// ended：在用的登录已经结束（账号带 loginEnded，额度答 loginEnded）；登录成同一个号后清掉。
+	ended bool
+	calls []string
 	// 中转（relay_test.go）：在用的是 relay 时 current 为空；models 是 relay_models 回的；params 记下 relay_* 的参数。
 	relays []coreapi.Relay
 	relay  string
@@ -64,6 +66,11 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 	case "accounts.login_code":
 		switch code, _ := p["code"].(string); code {
 		case "good#code":
+			if h.ended { // 重新登录失效的号：登回同一个号，记在原来的名字下
+				h.ended, h.current = false, "claude"
+				out = map[string]any{"name": "claude"}
+				break
+			}
 			h.accounts = append(h.accounts, coreapi.Account{Name: "claude-c", Email: "c@example.com", Subscription: "pro"})
 			h.current = "claude-c"
 			out = map[string]any{"name": "claude-c"}
@@ -76,6 +83,9 @@ func (h *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 	case "quota.get":
 		if h.relay != "" {
 			return json.RawMessage(`{"snapshot":null,"relay":"` + h.relay + `"}`), nil
+		}
+		if h.ended {
+			return json.RawMessage(`{"snapshot":null,"relay":"","loginEnded":true}`), nil
 		}
 		if !h.quota {
 			return json.RawMessage(`{"snapshot":null}`), nil
@@ -107,6 +117,7 @@ func (h *fakeServe) state() coreapi.AccountList {
 	}
 	for _, a := range h.accounts {
 		if a.Name == h.current {
+			a.LoginEnded = h.ended
 			live := a
 			st.Current = &live
 			st.Accounts = append([]coreapi.Account{a}, st.Accounts...)
@@ -331,5 +342,47 @@ func TestAddAccountCancel(t *testing.T) {
 	f.until(t, tt, "取消做完", func() bool { return f.host.called("accounts.login_cancel") && f.page.Accounts.Working() == "" })
 	if _, ok := f.page.Accounts.Login(); ok || shows(tt, "登录新账号") {
 		t.Fatalf("取消后还在登录：%q", tt.Texts())
+	}
+}
+
+// 在用的登录已经结束：额度一组只有「登录已失效」（没有窗口和「刷新」），在用那一行说明末尾标「登录已失效」、右边是「重新登录」
+// 不是「当前」；点了走登录流程，登回同一个号后回到平常的样子。用量弹出框的额度明细也只有这一句。
+func TestLoginEnded(t *testing.T) {
+	f := newFixture()
+	f.host.ended, f.host.quota = true, true
+	tt := ui.NewTester(f.page.View, 560, 1200)
+	f.until(t, tt, "读完", func() bool {
+		_, ok := f.page.Accounts.State()
+		return ok && f.page.Quota.LoginEnded() && !f.page.Quota.Refreshing()
+	})
+	hasAll(t, tt, "订阅额度", "登录已失效", "claude · Org A · Max · 登录已失效", "重新登录", "claude-b · Pro")
+	for _, s := range []string{"当前", "刷新", "86%", "该登录方式没有订阅额度"} {
+		if shows(tt, s) {
+			t.Errorf("登录结束时不该有「%s」：%q", s, tt.Texts())
+		}
+	}
+	if f.src.asked.Load() != 0 || f.host.called("quota.usage") {
+		t.Errorf("登录结束时问了额度：%d 次", f.src.asked.Load())
+	}
+	details := ui.NewTester(func(c *ui.Context) { QuotaDetails(c, f.page.Quota) }, 360, 400)
+	details.Frame()
+	if !details.HasText("登录已失效") || details.HasText("刷新") {
+		t.Errorf("用量弹出框的额度：%q", details.Texts())
+	}
+
+	click(t, tt, "重新登录")
+	f.until(t, tt, "拿到授权网址", func() bool { _, ok := f.page.Accounts.Login(); return ok && f.page.Accounts.Working() == "" })
+	f.page.code = "good#code"
+	tt.Frame()
+	click(t, tt, "登录")
+	f.until(t, tt, "登回来", func() bool {
+		st, _ := f.page.Accounts.State()
+		_, logging := f.page.Accounts.Login()
+		return !logging && f.page.Accounts.Working() == "" && st.Current != nil && st.Current.Name == "claude" &&
+			!st.Current.LoginEnded && f.loaded()
+	})
+	hasAll(t, tt, "当前", "86%", "刷新")
+	if shows(tt, "登录已失效") || shows(tt, "重新登录") {
+		t.Errorf("登回来以后：%q", tt.Texts())
 	}
 }
