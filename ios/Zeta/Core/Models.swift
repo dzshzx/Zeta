@@ -195,18 +195,19 @@ enum JSONValue: Decodable, Sendable, Hashable {
     var array: [JSONValue]? {
         if case .array(let items) = self { items } else { nil }
     }
+}
 
-    private static let summaryKeys = [
-        "description", "toolSummary", "command", "CommandLine", "file_path", "Path", "path",
-        "Pattern", "pattern", "Query", "query", "SearchPath", "SearchDirectory", "url", "Uri",
-        "Role", "Name", "Description", "Prompt", "prompt", "skill", "Action", "Recipient"
-    ]
-
-    /// 参数里最能说明在做什么的一项，按这个先后找。
-    var summary: String? {
-        for key in Self.summaryKeys {
-            if let text = self[key]?.string, !text.isEmpty { return text }
+/// 原样交回核心用（比如 tool.detail 的 input）。
+extension JSONValue: Encodable {
+    func encode(to encoder: any Encoder) throws {
+        var box = encoder.singleValueContainer()
+        switch self {
+        case .string(let text): try box.encode(text)
+        case .number(let num): try box.encode(num)
+        case .bool(let flag): try box.encode(flag)
+        case .object(let fields): try box.encode(fields)
+        case .array(let items): try box.encode(items)
+        case .null: try box.encodeNil()
         }
-        return nil
     }
 }
