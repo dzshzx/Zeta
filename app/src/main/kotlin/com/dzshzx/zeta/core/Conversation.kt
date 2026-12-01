@@ -346,8 +346,12 @@ class Conversation(
 
     // ---- 打开、放开
 
-    /** 空白新对话还没在中枢里打开过时请求中枢打开，好让中枢推来模型菜单、思考强度档位与权限模式。 */
+    /**
+     * 空白新对话还没在中枢里打开过时请求中枢打开，好让中枢推来模型菜单、思考强度档位与权限模式。只有当前对话才开：中枢把 `new`
+     * 开出来的对话当成聊天窗格里的那个，已经被换走的空白对话再去开，会把换上来的对话顶掉。
+     */
     internal fun ensureOpened() {
+        if (this !== hub.current) return
         if (everOpened || blankOpening || released || sessionId != null || fork != null) return
         val bridge = hubBridge ?: return
         blankOpening = true
