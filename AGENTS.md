@@ -9,7 +9,7 @@
 - 不引入 Web UI，不自建终端或模型客户端；工具配置按 `harness` 直接读写真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
 - 正式版仅发版时递增 patch；递增 minor 须维护者确认；长期保持 `0.x.x`，不发 `1.0`。
 - 改动 `hub/` 或 `windows/` 前先执行 `hub/scripts/assets.sh` 生成内嵌资源。
-- `ios/` 本机只跑 SwiftLint；iOS 版还在试验阶段，编译测试的 `ios-ci.yml` 与打 ipa 的 `ios-build.yml` 都只手动触发，须等维护者要求后再跑，平时只改代码，汇报注明 iOS 改动未经编译。
+- `ios/` 本机只跑 SwiftLint；iOS 版还在试验阶段，编译测试的 `ios-ci.yml` 与打 ipa 的 `ios-build.yml` 都只手动触发，须等维护者要求后再跑，不提醒维护者去跑；平时只改代码，汇报注明 iOS 改动未经编译。
 
 ## 本机配置（`tools/config.sh`）
 
