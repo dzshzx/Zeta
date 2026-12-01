@@ -36,6 +36,8 @@ type BackgroundOpenSpec struct {
 	Unattended *Unattended     `json:"unattended,omitempty"`
 	Phone      *bool           `json:"phone,omitempty"`
 	MCPConfig  json.RawMessage `json:"mcp_config,omitempty"`
+	// Images 是随 Text 一起发出的图（数字助理带的截图）。
+	Images []coreapi.Image `json:"images,omitempty"`
 }
 
 // BackgroundSession 表示由中枢在后台追踪的活跃对话（不影响界面当前正在看的 Hub.Chat()）。
@@ -155,7 +157,7 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 }
 
 func (h *Hub) sendOnConv(conv *chat.Conversation, convID string, spec BackgroundOpenSpec, done func(string, error)) {
-	if spec.Model == "" && spec.Effort == "" && spec.Hint == "" && spec.Text == "" {
+	if spec.Model == "" && spec.Effort == "" && spec.Hint == "" && spec.Text == "" && len(spec.Images) == 0 {
 		done(convID, nil)
 		return
 	}
@@ -193,11 +195,12 @@ func (h *Hub) presetAndSend(ctx context.Context, conv *chat.Conversation, spec B
 			return err
 		}
 	}
-	if spec.Text == "" {
+	if spec.Text == "" && len(spec.Images) == 0 {
 		return nil
 	}
 	return conv.Send(ctx, coreapi.Outgoing{
 		Text:     spec.Text,
+		Images:   spec.Images,
 		Mode:     spec.Mode,
 		AllowAll: spec.AllowAll,
 		Rules:    spec.Rules,
@@ -210,6 +213,11 @@ func (h *Hub) findConvStrict(convID string) (conv *chat.Conversation, backend st
 		return nil, "", false
 	}
 	return h.FindConv(convID)
+}
+
+// RunOnConv 对编号为 convID 的活跃对话做 op（只按编号找，找不到或为空时报未打开，不碰聊天窗格），完成后在主线程上把错误交给 done。主线程上调用。
+func (h *Hub) RunOnConv(convID string, op func(context.Context, *chat.Conversation) error, done func(error)) {
+	h.onConvByID(convID, op, done)
 }
 
 // onConvByID 按非空 convID 查找活跃对话并执行 op；找不到或为空时返回 MobileChatNotOpen，绝不回退到聊天窗格。主线程上调用。

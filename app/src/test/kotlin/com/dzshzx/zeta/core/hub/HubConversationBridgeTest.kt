@@ -1127,4 +1127,62 @@ class HubConversationBridgeTest {
         assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
         assertTrue(conv.items.none { it is UserItem })
     }
+
+    @Test
+    fun conversationOutsideChatKeepsChatWindowOnCurrent() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"聊天页","steps":[{"text":"开始等","chunk":4,"delay":10},{"wait":"never-arrives","ms":60000}]}""",
+                    """{"title":"助手","steps":[{"text":"助手回答","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"助手再答","chunk":4,"delay":10}]}""",
+                ),
+            )
+        val hub = env.hub
+        hub.startNew()
+        val current = hub.current
+        current.send("等着")
+        awaitMain(20_000L) { current.items.any { it is AnswerItem && it.text.contains("开始等") } }
+
+        val other =
+            Conversation(
+                hub = hub,
+                cwd = env.host.defaultCwd,
+                sessionId = null,
+                title = "",
+                historyFile = null,
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+        // 和数字助理面板一样订阅它的实时内容
+        other.watchLive(true)
+        other.startOutsideChat(
+            "问一句",
+            emptyList(),
+            model = null,
+            effort = "high",
+            hint = "assistant",
+        )
+        hub.park(other)
+        awaitMain(20_000L) {
+            other.items.any { it is AnswerItem && it.text.contains("助手回答") } && !other.busy
+        }
+        assertSame(current, hub.current)
+
+        // 接着问（Conversation.send）同样不换走聊天窗
+        other.send("再问")
+        awaitMain(20_000L) {
+            other.items.any { it is AnswerItem && it.text.contains("助手再答") } && !other.busy
+        }
+        assertSame(current, hub.current)
+        // 实时内容是推来的整份条目：两轮的问题都在
+        assertEquals(2, other.items.count { it is UserItem })
+
+        // 聊天页上的对话还拿着聊天窗：停止落在它自己身上
+        current.interrupt()
+        awaitMain(20_000L) {
+            env.alerts.events.any { it.kind == "finished" && it.conversation === current }
+        }
+        assertTrue(env.alerts.events.last { it.conversation === current }.stopped)
+    }
 }

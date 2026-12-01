@@ -145,6 +145,7 @@ class AssistantActivity : ComponentActivity() {
     override fun onDestroy() {
         // 被系统收掉的（没经过 close）也要放开；经过 close 的已经放开了，这时再收会话可能收掉紧接着的新一次唤起
         if (!closing) release()
+        chat.close()
         AssistCaptures.release(chat.capture)
         super.onDestroy()
     }
@@ -299,6 +300,12 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
         }
     }
 
+    /** 浮窗关了：不再看这个对话的实时内容（对话照样在后台跑完）。 */
+    fun close() {
+        conversation?.watchLive(false)
+        conversation = null
+    }
+
     fun toggleScreen() {
         includeScreen = !includeScreen
     }
@@ -333,15 +340,19 @@ internal class AssistantChat(private val hub: ConversationHub, val capture: Assi
                     historyFile = null,
                     harness = harness,
                 )
+            // 面板开着时中枢推这个对话的实时内容：流式出字、思考和工具步骤、接着问的回答
+            started.watchLive(true)
             // 设置 › 能力 › 数字助理 里单独定的模型和思考强度；没定（null）时跟随 Claude Code 的默认
-            started.preset(
+            started.startOutsideChat(
+                ScreenDigest.message(question, block),
+                listOfNotNull(shot),
                 model = hub.settings.assistantModel,
                 effort = hub.settings.assistantEffort,
                 hint = HINT,
             )
-            started.send(ScreenDigest.message(question, block), listOfNotNull(shot))
             pending = null
             if (!started.busy) {
+                started.watchLive(false)
                 problem =
                     started.items.filterIsInstance<NoticeItem>().lastOrNull { it.error }?.said()
                         ?: Strings.assistantNotSent()

@@ -91,6 +91,7 @@ func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 }
 
 // inChat 登记一个对聊天页里的对话做的事：f 由参数算出要做的事，返回 nil 是什么都不做（比如空消息）。
+// 参数带 conv_id 时改对那个编号的活跃对话做（不在聊天页上的对话用它，聊天窗格不换），出错直接交回调用方。
 func inChat[P any](name string, f func(p P) (convDo, error)) {
 	register(name, route{chat: func(raw json.RawMessage) (convDo, error) {
 		p, err := decode[P](raw)
@@ -99,6 +100,17 @@ func inChat[P any](name string, f func(p P) (convDo, error)) {
 		}
 		return f(p)
 	}})
+}
+
+// convIDOf 取 inChat 方法参数里的 conv_id；没有或解不出时为空。
+func convIDOf(raw json.RawMessage) string {
+	var ref struct {
+		ConvID string `json:"conv_id"`
+	}
+	if json.Unmarshal(raw, &ref) != nil {
+		return ""
+	}
+	return ref.ConvID
 }
 
 // blocking 登记一个在调用方线程上跑、可以等的方法。
@@ -152,6 +164,11 @@ func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any
 	if r.chat != nil {
 		do, err := r.chat(raw)
 		if err != nil || do == nil {
+			deliver(ok, err)
+			return
+		}
+		if id := convIDOf(raw); id != "" {
+			_, err := c.await(func(done func(error)) { c.hub.RunOnConv(id, do, done) })
 			deliver(ok, err)
 			return
 		}

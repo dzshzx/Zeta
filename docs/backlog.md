@@ -6,7 +6,6 @@
 
 ## 缺陷
 
-- [ ] **对别的对话做聊天操作不换走中枢的聊天窗。** Android 上对不在聊天页的对话调发送、`chat.prepare`、`chat.preset` 这类只认聊天窗的方法时，`HubConversationBridge.ensureCurrentOpened` 先把中枢的聊天窗换成那个对话，而 Android 仍把聊天页上的对话当前台：它此后收不到内容更新，它的停止和确认应答落到换上来的对话上。已用测试证实（数字助理发话后，聊天页原对话的停止发到了助手的对话上，原对话停不下来），没有在设备上复现；v0.7.30 的流程相同。调用方有三处：助手入口 `AssistantActivity`、顶部胶囊的「补充」（`ConversationFocus.supplement`）、后台任务页的停止（`stopTask`）。不在聊天页上的对话按对话编号操作、不换聊天窗；助手入口改用 `openBackgroundAndSend`，模型、思考强度、提示和截图随请求带上。要等上一条做完：否则助手面板不再流式出字、看不到思考和工具步骤，接着问的回答显示不出来。
 - [ ] **本机这台设备分清用户设的目录和生效的目录。** `hub/hub.go` 的 `PrepareUpdateHost` 收到的是整份设备，本机的默认目录是「设置里的 → Linux 环境给的 → 家目录」推出来的，现在靠「交来的目录和当前生效的一样就当它是推出来的、不存」来猜；用户真把目录设成和默认一样的值时存不进去。调用方有 `hub/hostname.go`、`hub/mobile/devices.go`、Windows 的 `ui/device.go`。本机的设备上把两样分开放，或者本机改名、改目录各走专用入口，整份回写不再带这两项。
 
 - [ ] **测试结束后不留下托管的 agy 对话进程。** 2026-12-01 在本机查到两批残留，都是 `zeta-helper agy-bridge` 带着 `agy acp`，父进程已是 init，工作目录已被删：一批 11 组来自 `go test`，工作目录是 `TestModelChoiceNotAwaitedStillPrecedesTheSend`、`TestConversationThroughCore`、`TestEndIdleHostedLeavesBusyOnes`、`TestSessionsDeleteWaitsForTheTurn` 等测试的临时目录（`helper/choices_e2e_test.go`、`conv_e2e_test.go`、`endidle_test.go`、`sessionrules_test.go`），桥用的是 `~/.cache/zeta/bin/zeta-helper-<hash>`，挂了一天多；另一批 2 组是一次在线验收留下的（临时目录 `/tmp/zs-live-*`，桥外面还包着托管脚本的 `bash -c`），挂了 15 小时。收尾只停核心（`helper/serve_test.go` 的 `coreEnv` 杀核心进程，`hub/hubtest.StopCore` 只发 SIGTERM），核心托管的对话进程被留下；`cleanupDirProcesses` 按目录清进程，只管传进去的目录，没覆盖到对话的工作目录。查清托管进程为什么没随核心退出：如果是核心被杀时不收托管进程，就在产品代码里修；如果是测试漏传目录，就在收尾里按进程组或按核心记下的托管进程收掉，并让收尾发现残留时测试失败。

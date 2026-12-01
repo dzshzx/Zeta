@@ -24,7 +24,13 @@ class AssistantPresetTest {
         val core = FakeCore().install(hub)
         val conversation =
             Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
-        conversation.preset(model = "sonnet", effort = "low")
+        conversation.startOutsideChat(
+            "hi",
+            emptyList(),
+            model = "sonnet",
+            effort = "low",
+            hint = "h",
+        )
         val opened = core.next("conv.open").conv
         val preset = core.next("conv.preset")
         assertEquals(opened, preset.conv)
@@ -45,9 +51,12 @@ class AssistantPresetTest {
         assertNull(hub.settings.assistantEffort)
         val conversation =
             Conversation(hub, "/workspace/claude", sessionId = null, title = "", historyFile = null)
-        conversation.preset(
+        conversation.startOutsideChat(
+            "hi",
+            emptyList(),
             model = hub.settings.assistantModel,
             effort = hub.settings.assistantEffort,
+            hint = "h",
         )
         core.next("conv.open")
         val preset = core.next("conv.preset")

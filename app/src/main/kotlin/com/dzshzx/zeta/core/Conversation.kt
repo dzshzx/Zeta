@@ -20,6 +20,7 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.HubBackgroundInfo
+import com.dzshzx.zeta.core.hub.HubBackgroundSendSpec
 import com.dzshzx.zeta.core.hub.HubChatState
 import com.dzshzx.zeta.core.hub.HubConversationBridge
 import com.dzshzx.zeta.i18n.Strings
@@ -629,9 +630,44 @@ class Conversation(
         hubBridge?.setAllowAll(this, on)
     }
 
-    /** 定时任务、数字助理给这个对话定的模型和思考强度；[hint] 追加进系统提示。 */
-    fun preset(model: String?, effort: String?, hint: String? = null) {
-        hubBridge?.preset(this, model, effort, hint)
+    /**
+     * 不经聊天页开这个新对话并发出第一条（数字助理用），中枢的聊天窗不换：[model]、[effort] 随打开的请求一起带上（null 时跟随工具自己的设置）， [hint]
+     * 追加进系统提示。没发成时在列表末尾说一句。
+     */
+    fun startOutsideChat(
+        text: String,
+        attachments: List<Attachment>,
+        model: String?,
+        effort: String?,
+        hint: String,
+    ) {
+        localNotices = emptyList()
+        sending = true
+        hub.onActivityChanged()
+        val bridge = hubBridge
+        if (bridge == null) {
+            sending = false
+            notice(Strings.coreConvNotSent(Strings.coreConvHostLost()))
+            hub.onActivityChanged()
+            return
+        }
+        val spec =
+            HubBackgroundSendSpec(
+                backend = backend,
+                cwd = cwd,
+                harness = harness,
+                model = model.orEmpty(),
+                effort = effort.orEmpty(),
+                hint = hint,
+                text = text,
+                images =
+                    attachments.map { ConvImage(it.mediaType, it.base64, it.original.orEmpty()) },
+            )
+        bridge.openBackgroundAndSend(this, spec) { _, error ->
+            sending = false
+            if (error != null) notice(Strings.coreConvNotSent(error))
+            hub.onActivityChanged()
+        }
     }
 
     // ---- 回应确认、提问、MCP 表单
