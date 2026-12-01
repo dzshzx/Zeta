@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // Kind 是请求的种类。
@@ -60,6 +61,9 @@ type Prompt struct {
 	ToolUseID string `json:"tool_use_id,omitempty"`
 	// IsPlan：这是计划审批（ExitPlanMode）。
 	IsPlan bool `json:"is_plan,omitempty"`
+	// Look 是要批准的这次工具调用的样子（图标类别、标题、手机工具），同工具步骤的（helper/transcript 的 Look）：
+	// 标题是源语言，另带种类码（TitleIn）。展开后的详情不在这里，客户端要看时另取（docs/core.md）。
+	transcript.Look
 
 	// 下面是 elicitation 的。
 
@@ -171,6 +175,7 @@ func permission(r *requestBody) *Prompt {
 	if isObject(r.Input) {
 		p.Input = r.Input
 	}
+	p.Look = transcript.PresentTool(p.ToolName, p.Input, "").Look
 	if p.AsksInput {
 		p.Questions = parseQuestions(p.Input)
 	}
@@ -253,6 +258,14 @@ func (p *Prompt) SuggestionLinesIn(lang string) []string {
 		lines[i] = m.In(lang)
 	}
 	return lines
+}
+
+// TitleIn 是要批准的工具调用的标题（Look.Title）在语言 lang 里怎么说：标题是原文时就是 Title。
+func (p *Prompt) TitleIn(lang string) string {
+	if p.TitleCode == "" {
+		return p.Title
+	}
+	return locales.Msg{Key: p.TitleCode, Args: p.TitleArgs}.In(lang)
 }
 
 // AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时按种类码出字，否则是原文。

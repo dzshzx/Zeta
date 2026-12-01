@@ -135,6 +135,7 @@ func (r *Reducer) startBlock(e StreamEvent, now int64) {
 			return
 		}
 		s := &Step{Kind: StepTool, ID: id, Name: b.Name, Status: ToolRunning, Subagent: launchesSubagent(b.Name)}
+		s.look()
 		lb = &liveBlock{kind: b.Type, item: r.appendStep(s), step: s}
 		r.tools[id] = stepRef{lb.item, s}
 	default:
@@ -299,6 +300,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 			lb.step.Name = b.Name
 		}
 		lb.step.Input, lb.step.Clipped = input, b.Clipped
+		lb.step.look()
 		touch(lb.item)
 		return
 	}
@@ -311,6 +313,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 	case !known:
 		s := &Step{Kind: StepTool, ID: stepID, Name: b.Name, Input: input, Clipped: b.Clipped, Status: ToolRunning,
 			Subagent: launchesSubagent(b.Name)}
+		s.look()
 		r.tools[stepID] = stepRef{r.appendStep(s), s}
 	case ref.step.Input == nil:
 		if b.Name != "" {
@@ -318,6 +321,7 @@ func (r *Reducer) finalizeToolUse(id string, b Block, lb *liveBlock) {
 			ref.step.Subagent = ref.step.Subagent || launchesSubagent(b.Name)
 		}
 		ref.step.Input, ref.step.Clipped = input, b.Clipped
+		ref.step.look()
 		touch(ref.item)
 	}
 }

@@ -740,6 +740,8 @@
   "@chatToolWorkflow": { "description": "工具步骤的标题：运行编排多个代理的工作流。" },
   "chatToolMcpResource": "MCP 资源",
   "@chatToolMcpResource": { "description": "工具步骤的标题：列出或读取 MCP 资源。" },
+  "chatToolTitleWith": "{title} · {detail}",
+  "@chatToolTitleWith": { "description": "工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title 是嵌着的一句标题，detail 是原文。", "placeholders": { "title": { "type": "String" }, "detail": { "type": "String" } } },
   "chatTodoCreate": "新建任务：{subject}",
   "@chatTodoCreate": { "description": "工具步骤的标题：新建任务清单项，subject 是标题。" },
   "chatTodoStart": "开始任务 #{id}",

@@ -46,6 +46,12 @@
               ]
             }
           ]
+        },
+        "icon": "edit",
+        "title": "编辑 a.kt",
+        "title_code": "chatToolEdit",
+        "title_args": {
+          "name": "a.kt"
         }
       },
       {
@@ -56,14 +62,26 @@
           "file_path": "/w/b.kt"
         },
         "status": "success",
-        "result": "建好了"
+        "result": "建好了",
+        "icon": "edit",
+        "title": "写入 b.kt",
+        "title_code": "chatToolWrite",
+        "title_args": {
+          "name": "b.kt"
+        }
       },
       {
         "kind": "tool",
         "id": "t7",
         "name": "Edit",
         "status": "failed",
-        "result": "失败一\n失败二"
+        "result": "失败一\n失败二",
+        "icon": "edit",
+        "title": "编辑 ",
+        "title_code": "chatToolEdit",
+        "title_args": {
+          "name": ""
+        }
       }
     ]
   },
@@ -81,7 +99,10 @@
         "id": "t8",
         "name": "Bash",
         "status": "success",
-        "result": "晚到的结果"
+        "result": "晚到的结果",
+        "icon": "terminal",
+        "title": "执行命令",
+        "title_code": "chatToolRunCommand"
       }
     ]
   }

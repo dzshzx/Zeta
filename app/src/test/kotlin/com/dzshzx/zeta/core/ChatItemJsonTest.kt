@@ -34,7 +34,7 @@ class ChatItemJsonTest {
         for (case in cases()) {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
             val again = JsonArray(recorded.map { chatItemJson(chatItemOf(it.jsonObject)) })
-            assertEquals(case.name, dropZero(recorded), dropZero(again))
+            assertEquals(case.name, dropZero(JsonArray(withoutLook(recorded))), dropZero(again))
         }
     }
 
@@ -45,7 +45,7 @@ class ChatItemJsonTest {
             val goForm = recorded.map { dropZero(it) as JsonObject }
             val read = goForm.map(::chatItemOf)
             // 比写出来的 JSON：InlineImage 不是 data class，条目本身按引用比
-            assertEquals(case.name, goForm, read.map { dropZero(chatItemJson(it)) })
+            assertEquals(case.name, withoutLook(goForm), read.map { dropZero(chatItemJson(it)) })
         }
     }
 
@@ -201,6 +201,20 @@ class ChatItemJsonTest {
         assertEquals(NoticeItem("b", "新种类", false), items[1])
         assertEquals(listOf(ThinkingStep("t", "想", false, null)), (items[2] as WorkItem).steps)
     }
+
+    /**
+     * 期望结果里去掉工具步骤上核心算好的样子（docs/core.md「工具调用的样子」）：Android 的条目模型不带这几个键，读的时候略过，
+     * 写出来的就没有。读进去的仍是带着它们的原文；模型带上它们以后写出来的会比期望多出这几个键，往返的两个测试失败，那时删掉本函数。
+     */
+    private fun withoutLook(items: List<JsonElement>): List<JsonElement> = items.map { item ->
+        val steps = (item as JsonObject)["steps"] as? JsonArray ?: return@map item
+        JsonObject(
+            item + ("steps" to JsonArray(steps.map { JsonObject((it as JsonObject) - lookKeys) })),
+        )
+    }
+
+    private val lookKeys =
+        setOf("icon", "title", "title_code", "title_args", "phone_tool", "phone_args")
 
     /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数

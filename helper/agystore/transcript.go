@@ -430,10 +430,13 @@ func plannerEventFor(st rawStep, sessionID string) map[string]any {
 	return map[string]any{"type": "assistant", "message": msg}
 }
 
-// NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）。
+// NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
+// 配的服务器名切（mcpnames.go），对不上已知服务器名的原样留着。
 func NormalizeMCPToolName(name string) string {
-	if strings.HasPrefix(name, "mcp_phone_") {
-		return "mcp__phone__" + strings.TrimPrefix(name, "mcp_phone_")
+	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
+		if srv, tool, ok := splitMCPName(rest, configuredMCPServers()); ok {
+			return "mcp__" + srv + "__" + tool
+		}
 	}
 	if rest, ok := strings.CutPrefix(name, "phone:"); ok && rest != "" {
 		return "mcp__phone__" + rest

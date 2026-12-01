@@ -17,7 +17,9 @@
         "result_args": {
           "code": "2",
           "output": "out\nerr"
-        }
+        },
+        "icon": "terminal",
+        "title": "! ls -la"
       }
     ]
   },
@@ -35,7 +37,9 @@
         },
         "status": "success",
         "result": "（无输出）",
-        "result_code": "stepShellNoOutput"
+        "result_code": "stepShellNoOutput",
+        "icon": "terminal",
+        "title": "! "
       }
     ]
   },
@@ -52,7 +56,9 @@
           "description": "! true"
         },
         "status": "success",
-        "result": "ok"
+        "result": "ok",
+        "icon": "terminal",
+        "title": "! true"
       }
     ]
   },

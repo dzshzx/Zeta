@@ -95,6 +95,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `math` | `tex`、`display` | 排一条公式（`hub/mathtex`，同桌面版的 RaTeX）：`{items, width, height, depth}`，坐标以 em 为单位，`items` 每项的 `kind` 是 0 字（`font`、`char`、`scale`）、1 横线、2 矩形、3 路径（`commands`），`defaultInk` 为真时用正文的颜色，否则用 `color`（RGBA）；排不出时出错；阻塞 |
 | `math.fonts` | | 画公式用的 KaTeX 字体：`[{id, data}]`（TTF，base64）；阻塞 |
 | `math.source` | `text` | 哪些算公式照手机版（`mathtex.Source`）：答 `{text}`，配上的单个 $ 换成 `\(` `\)`，不算块公式的 `\[` 换成 `&#91;`；不算变化 |
+| `tool.detail` | `name`、`input` | 工具调用展开后的详情（整份参数、Write 的整个文件内容这类不随 `state` 下发）：交回步骤的 `name`、`input` 或确认请求的 `tool_name`、`input`，答 `{text}`；不算变化 |
 | `devices` | | 设置里的各台（`DeviceInfo`）：名字、地址、家目录、默认工作目录、新对话默认工具 `default_harness`、登录密钥 `key`、连法、指纹、「连接」，和首页那一行右边写的（在用的中转名 `relay`，或最要紧的额度窗口已用百分比 `used`，没有时 -1） |
 | `settings.open` | | 打开设置时让各台还没读过的账号、额度读一遍 |
 | `device.rename` | `id`、`name` | 改名，空是用设备自己的名字；和别的设备重名时出错 |

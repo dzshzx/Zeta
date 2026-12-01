@@ -234,7 +234,7 @@ func (c *Core) chatLoader(build func(backend string) any) (any, error) {
 	return load, nil
 }
 
-// promptsSaid 把请求里核心按种类码写的字（「以后不再问」的说明、子代理的兜底叫法、通知的一句）换成界面语言说的。改的是副本。
+// promptsSaid 把请求里核心按种类码写的字（「以后不再问」的说明、子代理的兜底叫法、通知的一句、工具确认的标题）换成界面语言说的。改的是副本。
 func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 	out := slices.Clone(list)
 	for i := range out {
@@ -242,6 +242,7 @@ func promptsSaid(list []prompt.Prompt, locale string) []prompt.Prompt {
 		p.SuggestionLines = p.SuggestionLinesIn(locale)
 		p.AgentLabel = p.AgentLabelIn(locale)
 		p.Notice = p.NoticeIn(locale)
+		p.Title = p.TitleIn(locale)
 	}
 	return out
 }

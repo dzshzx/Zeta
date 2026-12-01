@@ -396,8 +396,8 @@ func TestRejectWithFeedbackText(t *testing.T) {
 	}
 }
 
-// withoutCodes 去掉 got 里的种类码字段（notice_code、notice_args、suggestion_msgs）：TestParse 照 Kotlin 版按值对照，
-// 种类码由 TestNoticeCodes 和 TestDescribeSuggestions 核对。
+// withoutCodes 去掉 got 里的种类码字段（notice_code、notice_args、suggestion_msgs）和工具调用的样子（icon、title 等）：
+// TestParse 照 Kotlin 版按值对照，种类码由 TestNoticeCodes 和 TestDescribeSuggestions 核对，样子由 TestPermissionLook 核对。
 func withoutCodes(t *testing.T, got []byte) []byte {
 	t.Helper()
 	var m map[string]any
@@ -407,6 +407,9 @@ func withoutCodes(t *testing.T, got []byte) []byte {
 	delete(m, "notice_code")
 	delete(m, "notice_args")
 	delete(m, "suggestion_msgs")
+	for _, k := range []string{"icon", "title", "title_code", "title_args", "phone_tool", "phone_args"} {
+		delete(m, k)
+	}
 	return marshal(t, m)
 }
 

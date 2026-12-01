@@ -44,7 +44,13 @@
             "key": "ht1:2",
             "data": "AAAA"
           }
-        ]
+        ],
+        "icon": "file",
+        "title": "读取 x.png",
+        "title_code": "chatToolRead",
+        "title_args": {
+          "name": "x.png"
+        }
       }
     ]
   },
@@ -77,7 +83,13 @@
         "input": {
           "pattern": "x"
         },
-        "status": "running"
+        "status": "running",
+        "icon": "search",
+        "title": "搜索 x",
+        "title_code": "chatToolGrep",
+        "title_args": {
+          "pattern": "x"
+        }
       }
     ]
   },

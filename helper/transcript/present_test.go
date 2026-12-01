@@ -2,6 +2,7 @@ package transcript
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -137,9 +138,6 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 	if tool, ok := PhoneToolSuffix("mcp__phone__tap"); !ok || tool != "tap" {
 		t.Fatalf("PhoneToolSuffix mcp__phone__tap = (%q, %v)", tool, ok)
 	}
-	if tool, ok := PhoneToolSuffix("mcp_phone_scroll"); !ok || tool != "scroll" {
-		t.Fatalf("PhoneToolSuffix mcp_phone_scroll = (%q, %v)", tool, ok)
-	}
 	if _, ok := PhoneToolSuffix("mcp__phone__"); ok {
 		t.Fatalf("empty phone suffix should not match")
 	}
@@ -149,20 +147,20 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 
 	runPresentCases(t, []presentCase{
 		{"phone-shell-zh", "mcp__phone__shell", `{"command":"pm list packages"}`, "zh-Hans", IconTerminal, "手机 · 命令行", "pm list packages", "", "shell"},
-		{"phone-shell-en", "mcp_phone_shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
+		{"phone-shell-en", "mcp__phone__shell", `{"command":"getprop"}`, "en", IconTerminal, "Phone · Shell", "getprop", "", "shell"},
 		{"phone-tap", "mcp__phone__tap", `{"match":"确定"}`, "zh-Hans", IconTap, "手机 · tap", "", `"match"`, "tap"},
-		{"phone-long-press", "mcp_phone_long_press", `{"node":2}`, "en", IconTap, "Phone · long_press", "", `"node"`, "long_press"},
+		{"phone-long-press", "mcp__phone__long_press", `{"node":2}`, "en", IconTap, "Phone · long_press", "", `"node"`, "long_press"},
 		{"phone-swipe", "mcp__phone__swipe", `{}`, "zh-Hans", IconTap, "手机 · swipe", "", "", "swipe"},
-		{"phone-scroll", "mcp_phone_scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · scroll", "", `"direction"`, "scroll"},
+		{"phone-scroll", "mcp__phone__scroll", `{"direction":"down"}`, "zh-Hans", IconSwipe, "手机 · scroll", "", `"direction"`, "scroll"},
 		{"phone-wait", "mcp__phone__wait", `{"seconds":2}`, "en", IconTimer, "Phone · wait", "", `"seconds"`, "wait"},
 		{"phone-open-app", "mcp__phone__open_app", `{"package":"com.demo"}`, "zh-Hans", IconPhone, "手机 · open_app", "", `"package"`, "open_app"},
 		{"phone-open-uri", "mcp__phone__open_app", `{"uri":"https://example.com"}`, "zh-Hans", IconLink, "手机 · open_app", "", `"uri"`, "open_app"},
-		{"phone-browser", "mcp_phone_browser", `{"action":"open"}`, "en", IconGlobe, "Phone · browser", "", `"action"`, "browser"},
+		{"phone-browser", "mcp__phone__browser", `{"action":"open"}`, "en", IconGlobe, "Phone · browser", "", `"action"`, "browser"},
 		{"phone-screen", "mcp__phone__screen", `{}`, "zh-Hans", IconPhone, "手机 · screen", "", "", "screen"},
 		{"call-mcp-phone-uri", "call_mcp_tool", `{"ServerName":"phone","ToolName":"open_app","Arguments":{"uri":"tel:10086"}}`, "zh-Hans", IconLink, "手机 · open_app", "", `"ServerName"`, "open_app"},
 		{"call-mcp-phone-shell", "call_mcp_tool", `{"ServerName":"phone","ToolName":"shell","Arguments":{"command":"id"}}`, "en", IconTerminal, "Phone · Shell", "id", "", "shell"},
 		{"mcp-double-underscore", "mcp__github__create_issue", `{"title":"bug"}`, "zh-Hans", IconPuzzle, "github · create_issue", "", `"title"`, ""},
-		{"mcp-single-underscore", "mcp_linear_list_issues", `{}`, "en", IconPuzzle, "linear · list_issues", "", "", ""},
+		{"mcp-single-underscore", "mcp_linear_search", `{}`, "en", IconPuzzle, "linear · search", "", "", ""},
 		{"generic-custom", "CustomTool", `{"k":1}`, "zh-Hans", IconWrench, "CustomTool", "", `"k"`, ""},
 		{"generic-blank", "   ", ``, "en", IconWrench, "Tool", "", "", ""},
 	})
@@ -170,7 +168,7 @@ func TestPhoneToolsAndMCPFallback(t *testing.T) {
 
 func TestStepPresentAndJSON(t *testing.T) {
 	thinking := Step{Kind: StepThinking, ID: "t1", Text: "hmm"}
-	if got := thinking.Present("zh-Hans"); got != (ToolPresentation{}) {
+	if got := thinking.Present("zh-Hans"); !reflect.DeepEqual(got, ToolPresentation{}) {
 		t.Fatalf("thinking step presentation = %+v, want zero", got)
 	}
 	toolStep := Step{

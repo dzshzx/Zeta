@@ -318,7 +318,7 @@ func hasUsageData(u usage.Usage) bool {
 		u.Total.Total() > 0 || u.TotalCost != nil
 }
 
-// said 把条目里核心按种类码写的字（提示、工具结果）换成界面语言说的，Swift 一侧只管显示 text、result。改的是副本。
+// said 把条目里核心按种类码写的字（提示、工具结果、工具调用的标题）换成界面语言说的，界面只管显示 text、result、title。改的是副本。
 func said(list []items.Item, locale string) []items.Item {
 	out := slices.Clone(list)
 	for i := range out {
@@ -329,8 +329,12 @@ func said(list []items.Item, locale string) []items.Item {
 		if len(it.Steps) > 0 {
 			it.Steps = slices.Clone(it.Steps)
 			for j := range it.Steps {
-				if it.Steps[j].ResultCode != "" {
-					it.Steps[j].Result = it.Steps[j].ResultSaid(locale)
+				s := &it.Steps[j]
+				if s.ResultCode != "" {
+					s.Result = s.ResultSaid(locale)
+				}
+				if s.TitleCode != "" {
+					s.Title = s.TitleSaid(locale)
 				}
 			}
 		}
