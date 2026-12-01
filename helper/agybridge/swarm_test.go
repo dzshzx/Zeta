@@ -58,7 +58,9 @@ func acpUpdateMsg(sid string, update map[string]any) map[string]any {
 	}
 }
 
+// fakeTimerController 代替桥里用途是 kind 的那种定时器，由测试决定哪一个什么时候到点；别的用途的定时器不起、也不到点。
 type fakeTimerController struct {
+	kind    timerKind
 	mu      sync.Mutex
 	timers  []*fakeTimerEntry
 	armedCh chan *fakeTimerEntry
@@ -93,13 +95,12 @@ func (e *fakeTimerEntry) stop() bool {
 	return true
 }
 
-func newFakeTimerController() *fakeTimerController {
-	return &fakeTimerController{armedCh: make(chan *fakeTimerEntry, 64)}
+func newFakeTimerController(kind timerKind) *fakeTimerController {
+	return &fakeTimerController{kind: kind, armedCh: make(chan *fakeTimerEntry, 64)}
 }
 
 func (c *fakeTimerController) afterFunc(kind timerKind, _ time.Duration, fn func()) func() bool {
-	// 这里只管轮外流的无活动定时器；别的定时器（工具完成后排的图片复查）不算在内，这些测试里也不让它到点
-	if kind != timerOutOfTurnIdle {
+	if kind != c.kind {
 		return func() bool { return true }
 	}
 	e := &fakeTimerEntry{fn: fn}
@@ -116,7 +117,7 @@ func (c *fakeTimerController) waitArmed(t *testing.T) *fakeTimerEntry {
 	case e := <-c.armedCh:
 		return e
 	case <-time.After(5 * time.Second):
-		t.Fatal("等待轮外流定时器武装超时")
+		t.Fatal("等了 5 秒没有排上定时器")
 		return nil
 	}
 }
@@ -401,7 +402,7 @@ func TestNonSwarmKeepsSerialQueue(t *testing.T) {
 // 3. 协调者工具运行期间定时器到期不关闭轮外流，工具完成后无新事件满阈值关闭。
 func TestOutOfTurnStreamLifecycle(t *testing.T) {
 	h := startInProcBridge(t, testSwarmCoordSID)
-	tc := newFakeTimerController()
+	tc := newFakeTimerController(timerOutOfTurnIdle)
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	h.b.runOnLoop(func() {
 		h.b.afterFunc = tc.afterFunc
@@ -478,7 +479,7 @@ func TestOutOfTurnStreamLifecycle(t *testing.T) {
 func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 	t.Run("interrupt", func(t *testing.T) {
 		h := startInProcBridge(t, testSwarmCoordSID)
-		tc := newFakeTimerController()
+		tc := newFakeTimerController(timerOutOfTurnIdle)
 		h.b.runOnLoop(func() { h.b.afterFunc = tc.afterFunc })
 
 		h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{
@@ -502,7 +503,7 @@ func TestOutOfTurnInterruptAndNewUserMessage(t *testing.T) {
 
 	t.Run("new_user_message", func(t *testing.T) {
 		h := startInProcBridge(t, testSwarmCoordSID)
-		tc := newFakeTimerController()
+		tc := newFakeTimerController(timerOutOfTurnIdle)
 		h.b.runOnLoop(func() { h.b.afterFunc = tc.afterFunc })
 
 		h.sendACP(acpUpdateMsg(testSwarmCoordSID, map[string]any{

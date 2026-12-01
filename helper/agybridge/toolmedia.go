@@ -44,10 +44,13 @@ type toolMedia struct {
 // 不能等到第一个工具开始时再记：读文件这类工具从开始到落盘只隔几毫秒，轮到处理「开始」的通知时图可能已经在盘上了。
 func (m *toolMedia) baseline(names []string) {
 	m.reset()
-	m.seen, m.unclaimed = make(map[string]bool, len(names)), map[string]int{}
-	for _, n := range names {
-		m.seen[n] = true
-	}
+	m.markSeen(names)
+}
+
+// markSeen 把 names 都算作看过：其中新出现的也不等着配调用。
+func (m *toolMedia) markSeen(names []string) {
+	m.arrived(names)
+	clear(m.unclaimed)
 }
 
 // reset 忘掉全部状态并撤掉排着的复查：会话结束或换了会话时调用。
@@ -91,8 +94,11 @@ func (m *toolMedia) await(callID string, tr *trackedTool) {
 func (m *toolMedia) claim(step agystore.MediaStep) (a awaitingTool, ok bool) {
 	best, level := -1, agystore.NoMatch
 	for i, a := range m.awaiting {
-		if l := step.Match(a.tr.name, a.callID, a.tr.rawInput); l > level || (l == level && l == agystore.NameOnly) {
+		switch l := step.Match(a.tr.name, a.callID, a.tr.rawInput); {
+		case l > level:
 			best, level = i, l
+		case l == agystore.NameOnly && level == agystore.NameOnly:
+			best = i // 只比得了工具名的，取最近的一次
 		}
 	}
 	if best < 0 {
@@ -159,7 +165,7 @@ func (b *bridge) scheduleMediaRecheck() {
 	if m.stopRecheck != nil || m.rechecks <= 0 {
 		return
 	}
-	m.stopRecheck = b.after(timerMediaRecheck, mediaRecheckDelay, func() { b.postToLoop(b.onMediaRecheck) })
+	m.stopRecheck = b.afterOnLoop(timerMediaRecheck, mediaRecheckDelay, b.onMediaRecheck)
 }
 
 func (b *bridge) onMediaRecheck() {
@@ -177,14 +183,12 @@ func (b *bridge) onMediaRecheck() {
 }
 
 // beginTurnToolMedia 在新的一轮开始、还没把消息交给 agy 时调用：这时没有等着图的调用的话，盘上还没配上调用的图都是上一轮
-// 结束以后才落盘的，不留给这一轮的调用（再读同一个路径时会配错）。
+// 结束以后才落盘的，不留给这一轮的调用（再读同一个路径时会配错）。抢占前一轮的那种开始、轮外流开始时不调：
+// 那时 agy 可能正有工具在跑，它的图也许已经落盘，算作看过会把它丢掉。
 func (b *bridge) beginTurnToolMedia() {
-	m := &b.media
-	if len(m.awaiting) > 0 {
-		return
+	if m := &b.media; len(m.awaiting) == 0 {
+		m.markSeen(agystore.MediaFiles(b.agyDir, b.sessionID))
 	}
-	m.arrived(agystore.MediaFiles(b.agyDir, b.sessionID))
-	clear(m.unclaimed)
 }
 
 // settleToolMedia 在一轮结束、发 result 之前调用：最后查一次，之后不再等这一轮里的调用。

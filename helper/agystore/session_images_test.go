@@ -223,3 +223,49 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 		t.Fatalf("不是图片的文件不该给出位置：%+v", got)
 	}
 }
+
+// 记录里调用的入参被截断时，按完整的那份记录（transcript_full.jsonl）补全了再比；完整的那份里没有这一步、
+// 或这一步的调用条数不够时没法比，只比工具名。
+func TestMediaStepArgsFromFullRecord(t *testing.T) {
+	const shot = `{"Path":"/w/shot.png"}`
+	planner := func(truncated bool, calls string) string {
+		fields := ""
+		if truncated {
+			fields = `"truncated_fields":["tool_calls"],`
+		}
+		return `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE",` + fields + `"tool_calls":[` + calls + `]}`
+	}
+	const fullCall = `{"name":"read_file","args":{"Path":"\"/w/shot.png\""}}`
+	for _, c := range []struct {
+		name, full string
+		want       CallMatch
+		other      CallMatch // 读别的文件的同名调用
+	}{
+		{"完整的那份里有", planner(false, fullCall), NameAndInput, NoMatch},
+		{"没有完整的那份", "", NameOnly, NameOnly},
+		{"完整的那份里这一步没有调用", planner(false, ""), NameOnly, NameOnly},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			agyDir := t.TempDir()
+			transcript := TranscriptPath(agyDir, imageTestSID)
+			media := filepath.Join(filepath.Dir(transcript), "media")
+			mustWrite(t, filepath.Join(media, "step_2_media_0.png"), testPNG("shot"))
+			mustWrite(t, transcript, []byte(planner(true, `{"name":"read_file","args":{"Path":"\"/w/sh"}}`)+"\n"+
+				`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file://`+
+				filepath.ToSlash(filepath.Join(media, "step_2_media_0.png"))+`"}]}`+"\n"))
+			if c.full != "" {
+				mustWrite(t, filepath.Join(filepath.Dir(transcript), "transcript_full.jsonl"), []byte(c.full+"\n"))
+			}
+			steps := FindMediaSteps(agyDir, imageTestSID, []string{"step_2_media_0.png"})
+			if len(steps) != 1 {
+				t.Fatalf("应找到带图的那一步：%+v", steps)
+			}
+			if got := steps[0].Match("read_file", "call-x", json.RawMessage(shot)); got != c.want {
+				t.Errorf("读这个路径的调用 = %d，应为 %d", got, c.want)
+			}
+			if got := steps[0].Match("read_file", "call-y", json.RawMessage(`{"Path":"/w/other.png"}`)); got != c.other {
+				t.Errorf("读别的路径的调用 = %d，应为 %d", got, c.other)
+			}
+		})
+	}
+}
