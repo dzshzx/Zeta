@@ -31,11 +31,11 @@ struct Item: Decodable, Sendable, Identifiable {
         case roundLast = "round_last"
     }
 
-    /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、标题和结果。
+    /// 能拿来查找的字：正文，工作组里是各步的思考、工具名、标题、参数里的文字（命令、路径……）和结果。
     var searchable: String {
         guard let steps else { return text }
         return steps.map {
-            [$0.text, $0.name, $0.title ?? "", $0.result].joined(separator: "\n")
+            ([$0.text, $0.name, $0.title ?? ""] + ($0.input?.texts ?? []) + [$0.result]).joined(separator: "\n")
         }.joined(separator: "\n")
     }
 }

@@ -71,7 +71,15 @@ struct ToolDetailBlock: View {
             }
         }
         .task(id: query) {
-            text = try? await model.request("tool.detail", params: query, as: TextResult.self).text
+            // 参数换了先清掉旧的；取不到（核心没起、出错）时隔一会儿再取，不把失败当成没有详情。任务被换掉后晚到的结果不用
+            text = nil
+            while !Task.isCancelled {
+                if let got = try? await model.request("tool.detail", params: query, as: TextResult.self).text {
+                    if !Task.isCancelled { text = got }
+                    return
+                }
+                try? await Task.sleep(for: .seconds(2))
+            }
         }
     }
 }

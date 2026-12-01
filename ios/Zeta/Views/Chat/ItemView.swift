@@ -231,33 +231,58 @@ private struct StepView: View {
 
 /// 改文件的红绿对比（同桌面版 filechange.go），照核心下发的 patch 画：各段之间隔一行，行号是文件里的时（numbered）
 /// 用新文件的（删掉的行用原文件的），不是时不显示；参数被核心截断过时（truncated）说只画得出一部分。
+/// 一行都没有时说是空文件或没有改动；长的只画前 [FileChangeView.maxLines] 行（不是懒加载的，几千行一次排出来会卡）。
 struct FileChangeView: View {
     let patch: Patch
+    static let maxLines = 200
 
     var body: some View {
+        let (hunks, hidden) = shown
         VStack(alignment: .leading, spacing: 4) {
             if let label = patch.label {
                 Text(label).font(.caption).foregroundStyle(.secondary)
             }
-            ScrollView(.horizontal) {
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(Array(patch.hunks.enumerated()), id: \.offset) { index, hunk in
-                        if index > 0 {
-                            Text("⋯").font(.caption2).foregroundStyle(.secondary).padding(.vertical, 2)
-                        }
-                        ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
-                            row(line)
+            if hunks.isEmpty {
+                Text(patch.created == true ? String(localized: "空文件") : String(localized: "没有改动"))
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(hunks.enumerated()), id: \.offset) { index, hunk in
+                            if index > 0 {
+                                Text("⋯").font(.caption2).foregroundStyle(.secondary).padding(.vertical, 2)
+                            }
+                            ForEach(Array(hunk.lines.enumerated()), id: \.offset) { _, line in
+                                row(line)
+                            }
                         }
                     }
+                    .font(.caption.monospaced())
+                    .textSelection(.enabled)
                 }
-                .font(.caption.monospaced())
-                .textSelection(.enabled)
+                .background(.fill.quaternary, in: .rect(cornerRadius: 10))
             }
-            .background(.fill.quaternary, in: .rect(cornerRadius: 10))
+            if hidden > 0 {
+                Text("还有 \(hidden) 行没显示").font(.caption).foregroundStyle(.secondary)
+            }
             if patch.truncated == true {
                 Text("变更内容过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    /// 要画的各段（合起来最多 [maxLines] 行）和没画的行数。
+    private var shown: (hunks: [Patch.Hunk], hidden: Int) {
+        var left = Self.maxLines
+        var out: [Patch.Hunk] = []
+        var hidden = 0
+        for hunk in patch.hunks {
+            let take = min(left, hunk.lines.count)
+            if take > 0 { out.append(Patch.Hunk(lines: Array(hunk.lines.prefix(take)))) }
+            hidden += hunk.lines.count - take
+            left -= take
+        }
+        return (out, hidden)
     }
 
     private func row(_ line: Patch.Line) -> some View {
