@@ -50,11 +50,11 @@ func (s *CommandStore) load() {
 	}
 }
 
-// commandBucketKey 是工具 harness 在工作目录 cwd 的那一项的键：默认的工具（Claude Code，这个文件分工具之前就有）只用 cwd，
+// commandBucketKey 是工具 harness 在工作目录 cwd 的那一项的键：默认工具（harnessdef.Default，Claude Code）的键只是 cwd，
 // 别的工具前面加上「工具名\x00」。
 func commandBucketKey(harness, cwd string) string {
-	if name := harnessdef.For(harness).Name(); name != harnessdef.For("").Name() {
-		return name + "\x00" + cwd
+	if h := harnessdef.For(harness); h != harnessdef.Default {
+		return h.Name() + "\x00" + cwd
 	}
 	return cwd
 }

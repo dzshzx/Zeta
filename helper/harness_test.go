@@ -5,11 +5,17 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
-// 按名字、会话记录、会话号、命令行认出是哪种工具：认不出别的就是 Claude Code。
+// 按名字、会话记录、会话号、命令行认出是哪种工具：认不出别的就是默认工具 Claude Code。
 func TestHarnessPicking(t *testing.T) {
+	for _, d := range harnessdef.All {
+		if got := harnessOf(d); got.Name() != d.Name() {
+			t.Errorf("%s 没有自己的实现（拿到的是 %s 的）", d.Name(), got.Name())
+		}
+	}
 	for in, want := range map[string]string{"": "claude", "claude": "claude", "agy": "agy", " AGY ": "agy", "other": "claude"} {
 		if got := harnessFor(in).Name(); got != want {
 			t.Errorf("harnessFor(%q) = %s，应为 %s", in, got, want)

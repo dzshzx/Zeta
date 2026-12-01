@@ -71,13 +71,13 @@ const defaultTimeout = time.Minute
 type Store struct {
 	home        string
 	lang        string                       // 结果里 Zeta 自己写的说明（工具权限页的工具说明）用这个语言，见 In
-	spec        *harnessSpec                 // &claudeSpec（默认）或 &agySpec
+	spec        *harnessSpec                 // specs 里的一份
 	loadCatalog func() agystore.ModelCatalog // 延迟加载 Antigravity 模型目录，见 WithAgyCatalog
 }
 
-// New 是家目录 home 下的配置（默认 Claude Code）。
+// New 是家目录 home 下默认工具（harnessdef.Default）的配置。
 func New(home string) *Store {
-	return &Store{home: strings.TrimRight(home, "/"), spec: &claudeSpec}
+	return &Store{home: strings.TrimRight(home, "/"), spec: specs[harnessdef.Default]}
 }
 
 // In 是同一份配置，结果里 Zeta 自己写的说明用语言 lang（发请求的客户端的语言，core.Client.Lang）。出错不用它：

@@ -48,7 +48,7 @@ type harness interface {
 	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
 	ownsProcess(argv [][]byte) bool
 
-	// ownsRecord：会话记录 path 是这种工具的。
+	// ownsRecord：会话记录 path 带着这种工具的记号。没有自己记号的工具（默认工具 Claude Code）总是假，由 recordHarness 兜底认领。
 	ownsRecord(path string) bool
 	// summarize 读会话记录 path 的概要；known 不为 nil 时另定下最新回答时间 replied（见 summarizeAfter）。
 	summarize(path string, known *replyMark) (summary, bool, error)
@@ -57,7 +57,8 @@ type harness interface {
 	// deleteRecord 删会话记录 path 和附带的东西；记录已经不在不算出错。
 	deleteRecord(e *env, path string) (deletedRecord, error)
 
-	// ownsSession：会话号 id 是这种工具的；还没有会话记录（托管进程刚起）时也认得出。
+	// ownsSession：会话号 id 认得出是这种工具的，还没有会话记录（托管进程刚起）时也算。没有自己记号的工具（默认工具
+	// Claude Code）总是假，由 sessionHarness 兜底认领。
 	ownsSession(e *env, id string) bool
 	// mark 把会话 id 的归档或置顶（mark 是 markArchived 或 markPinned）记在这种工具自己的存储里，返回记了没有；
 	// 没记的由调用方记进 Zeta 的标记文件（markSessions）。
@@ -75,14 +76,16 @@ const (
 	markPinned   = "pinned"
 )
 
-// harnesses 是核心认得的全部工具。Claude Code 排最后：它的会话记录和会话号没有别的工具那样的记号，认不出是别的就是它的。
+// harnesses 是核心认得的全部工具，harnessdef 里的每种工具一个实现。
 var harnesses = []harness{agyHarness{harnessdef.Agy}, claudeHarness{harnessdef.Claude}}
 
-// harnessFor 是名字 name 的工具；空串和不认识的按 Claude Code（sessionproto.NormalizeHarness）。
-func harnessFor(name string) harness {
-	name = sessionproto.NormalizeHarness(name)
-	return pickHarness(func(h harness) bool { return h.Name() == name })
+// harnessOf 是工具 d 在核心里的实现。
+func harnessOf(d harnessdef.Harness) harness {
+	return harnesses[slices.IndexFunc(harnesses, func(h harness) bool { return h.Name() == d.Name() })]
 }
+
+// harnessFor 是名字 name 的工具；空串和不认识的是默认工具（harnessdef.For）。
+func harnessFor(name string) harness { return harnessOf(harnessdef.For(name)) }
 
 // recordHarness 是会话记录 path 所属的工具。
 func recordHarness(path string) harness {
@@ -94,14 +97,14 @@ func sessionHarness(e *env, id string) harness {
 	return pickHarness(func(h harness) bool { return h.ownsSession(e, id) })
 }
 
-// pickHarness 是 harnesses 里第一个 owns 认的；都不认时是排最后的 Claude Code。
+// pickHarness 是 harnesses 里 owns 认的那个；都不认时是默认工具（harnessdef.Default）。
 func pickHarness(owns func(harness) bool) harness {
 	for _, h := range harnesses {
 		if owns(h) {
 			return h
 		}
 	}
-	return harnesses[len(harnesses)-1]
+	return harnessOf(harnessdef.Default)
 }
 
 // accountHost 是一种工具在这台主机上的账号：accounts.* 方法照它做（dispatchAccounts）。
@@ -184,7 +187,7 @@ func (claudeHarness) ownsProcess(argv [][]byte) bool {
 	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
 }
 
-func (claudeHarness) ownsRecord(string) bool { return true }
+func (claudeHarness) ownsRecord(string) bool { return false }
 
 func (claudeHarness) summarize(path string, known *replyMark) (summary, bool, error) {
 	return scanClaudeSummary(path, known)
@@ -196,7 +199,7 @@ func (claudeHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
 	return deleteClaudeRecord(e, path)
 }
 
-func (claudeHarness) ownsSession(*env, string) bool { return true }
+func (claudeHarness) ownsSession(*env, string) bool { return false }
 
 func (claudeHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
 
