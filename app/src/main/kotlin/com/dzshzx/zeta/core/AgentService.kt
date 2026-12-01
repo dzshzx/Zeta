@@ -189,9 +189,7 @@ internal object Notifier {
                 )
         }
 
-    /**
-     * 撤掉还写着“进行中”的对话通知（[progress] 发的，认走秒）：上一个进程留下的，这个进程不接着更新时用，免得它一直走秒。 完成、等你的提醒留着。
-     */
+    /** 撤掉还写着“进行中”的对话通知（[progress] 发的，认走秒）：上一个进程留下的，这个进程不接着更新时用，免得它一直走秒。 完成、等你的提醒留着。 */
     fun clearProgress(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.activeNotifications
