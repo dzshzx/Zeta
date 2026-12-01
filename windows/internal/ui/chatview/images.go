@@ -137,7 +137,7 @@ func (ch *Chat) fetcher(im items.Image) func() ([]byte, error) {
 }
 
 // readImage 是回答里写的主机上的图片文件 im 读不到（被删了、挪走了）时用来代替的图：工具读这个文件时结果里的那张（核心给读图片的工具读到的图
-// 标上读的文件，items.Image 的 Path），读过几次取最后一次；不是主机上的文件、没读过、结果里没图时 ok 为 false。同手机版 ChatImage.kt 的 readImage。
+// 标上读的文件，items.Image 的 ReadFrom），读过几次取最后一次；不是主机上的文件、没读过、结果里没图时 ok 为 false。同手机版 ChatImage.kt 的 readImage。
 // 工具记的是绝对路径，~ 开头的先按 Home 展开再比（手机版在拆回答时就展开了）。
 func (ch *Chat) readImage(im items.Image) (items.Image, bool) {
 	if im.Kind != items.Linked || im.Remote() {
