@@ -37,6 +37,9 @@ class TurnAlertsTest {
     fun grantNotifications() =
         shadowOf(app).grantPermissions(Manifest.permission.POST_NOTIFICATIONS)
 
+    /** 响过的请求号记在进程里，各用例又都用 r1：不清掉的话，前一个用例响过，后一个的第一次就不响了。 */
+    @Before fun forgetRings() = Notifier.forgetRings(emptySet())
+
     private fun alerts(): List<String> =
         shadowOf(app.getSystemService(NotificationManager::class.java)).allNotifications.map {
             it.extras.getCharSequence(Notification.EXTRA_TEXT).toString()
