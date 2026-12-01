@@ -128,16 +128,17 @@ func MediaFiles(agyDir, id string) []string {
 }
 
 // FindToolImages 找一次工具调用落盘的结果里的图：在 transcript.jsonl 里按调用 ID 或工具名与入参配对到那一步结果
-// （做法同 FindToolOutput），读出它 media 字段指的各张图。没配上、那一步没有图时为空。
+// （做法同 FindToolOutput，同样在桥的事件队列上调用、只读文件尾部窗口 toolOutputTailBytes），读出它 media 字段指的各张图。
+// 没配上、那一步没有图时为空。
 func FindToolImages(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) []ToolImage {
 	if agyDir == "" || !IsSessionID(sessionID) || (toolName == "" && callID == "") {
 		return nil
 	}
-	steps, err := readSteps(TranscriptPath(agyDir, sessionID))
+	steps, head, err := readStepsTail(TranscriptPath(agyDir, sessionID), toolOutputTailBytes)
 	if err != nil || len(steps) == 0 {
 		return nil
 	}
-	matched, candidates := collectPairedToolResults(sessionID, toolName, callID, steps)
+	matched, candidates := collectPairedToolResults(sessionID, toolName, callID, steps, head)
 	var media []rawMedia
 	if matched != nil && len(matched.Media) > 0 {
 		media = matched.Media
