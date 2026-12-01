@@ -276,7 +276,7 @@ func (agyHarness) config(ctx context.Context, s *claudecfg.Store) *claudecfg.Sto
 	})
 }
 
-// relayModels：不在用中转时模型目录取探测到的（s 上绑的，见 config），默认模型总从新对话默认值里取。
+// relayModels：不在用中转时模型目录取探测到的（s 上绑的，见 config），目录的默认模型取新对话默认值里的。
 func (agyHarness) relayModels(s *claudecfg.Store) relayModelOps {
 	home := s.Home()
 	return relayModelOps{
@@ -296,11 +296,12 @@ func (agyHarness) relayModels(s *claudecfg.Store) relayModelOps {
 					SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
 				}
 			}
-			return accounts.ModelCatalog{Models: models}, nil
+			// 用户级设置读不到时仍可列出模型，只是没有默认模型
+			d, _ := s.Defaults()
+			return accounts.ModelCatalog{Models: models, Model: d.Model}, nil
 		},
-		defaultModel:      func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
-		setDefaultModel:   func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
-		modelFromDefaults: true,
+		defaultModel:    func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
+		setDefaultModel: func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
 	}
 }
 

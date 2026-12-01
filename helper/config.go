@@ -186,8 +186,6 @@ type relayModelOps struct {
 	readCatalog     func(context.Context) (accounts.ModelCatalog, error)
 	defaultModel    func(context.Context) (string, error)
 	setDefaultModel func(context.Context, string) (bool, error)
-	// modelFromDefaults：目录里没给默认模型时总用新对话默认值里的（不在用中转时也是）
-	modelFromDefaults bool
 }
 
 const agyCatalogTTL = 24 * time.Hour
@@ -250,7 +248,7 @@ func relayModelsFor(s *claudecfg.Store) relayModelOps {
 func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {
 	ops := relayModelsFor(s)
 	out, err := ops.readCatalog(ctx)
-	if err == nil && out.Model == "" && (out.Relay != "" || ops.modelFromDefaults) {
+	if err == nil && out.Model == "" && out.Relay != "" {
 		// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
 		d, _ := s.Defaults()
 		out.Model = d.Model
