@@ -982,11 +982,16 @@ func (b *bridge) controlInitialize(reqID string) {
 	})
 }
 
+// controlContextUsage 答 get_context_usage：窗口和压缩点都是 agy 的自动压缩窗口（见 compactWindow），到了它 agy 就压缩。
 func (b *bridge) controlContextUsage(reqID string) {
+	win := b.contextWindow()
 	res := map[string]any{
-		"maxTokens":            b.windowSize,
+		"maxTokens":            win,
 		"model":                b.currentModel,
-		"isAutoCompactEnabled": false,
+		"isAutoCompactEnabled": win > 0,
+	}
+	if win > 0 {
+		res["autoCompactThreshold"] = win
 	}
 	if b.contextTokens > 0 {
 		res["totalTokens"] = b.contextTokens
@@ -1660,7 +1665,7 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 
 func (b *bridge) emitPromptResult(sid string, pr acpPromptResult, durationMs int64) {
 	model := cmp.Or(b.currentModel, "agy")
-	win := b.windowSize
+	win := b.contextWindow()
 	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
 	cumIn, cumOut, cumCache, cumWrite := b.cumInput, b.cumOutput, b.cumCacheRead, b.cumCacheWrite
 	used := b.contextTokens

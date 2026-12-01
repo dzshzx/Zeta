@@ -51,6 +51,7 @@ done
 	}
 	t.Setenv("HOME", tmp)
 	t.Setenv("ZETA_AGY_BIN", fakeBin)
+	t.Setenv(compactOverrideEnv, "400K")
 
 	inR, inW := io.Pipe()
 	outR, outW := io.Pipe()
@@ -105,7 +106,8 @@ done
 		case strings.Contains(line, `"Done!"`):
 			sawAnswer = true
 		case strings.Contains(line, `"type":"result"`):
-			sawResult = strings.Contains(line, `"contextWindow":1048576`)
+			// 窗口是 agy 的自动压缩窗口（环境变量给的 400K），不是 usage_update 报的模型窗口 1048576
+			sawResult = strings.Contains(line, `"contextWindow":400000`)
 			send(map[string]any{"type": "control_request", "request_id": "end-1", "request": map[string]any{"subtype": "end_session"}})
 		}
 	}
