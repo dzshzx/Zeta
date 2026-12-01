@@ -78,7 +78,8 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `chat.mcp_login`、`chat.mcp_login_callback` | `name`（`callback` 另有 `callback_url`） | 开始登录：`{auth_url, callback_expected, servers?}`，`auth_url` 空时已连好、`servers` 是新状态；交回浏览器最后的网址，答整份状态。出错的文字核心已按语言写好，照原样显示；阻塞，同上 |
 | `composer.model`、`composer.effort`、`composer.mode` | `value`（省掉是回到默认） | 这个对话的模型、思考强度（含 `xhigh` 超高档）、权限模式（取 `chat.composer.modes` 里的一项：Claude Code 五种，Antigravity 四种；按钮文案由 `chat.composer.mode_label` 给） |
 | `composer.set_allow_all` | `allow_all` | Antigravity 对话的「本对话全部放行」开或关，只管这个对话、不改设置；`chat.composer.allow_all`（`{on, locked}`，Claude 对话没有）是现在的样子，`locked` 时关不掉，界面不另做判断 |
-| `composer.steer`、`composer.cancel`、`composer.compact` | 无；`uuid`、`recall` | 立即插话；撤回一条排队的（`recall` 时放回输入框）；压缩上下文 |
+| `composer.steer`、`composer.cancel`、`composer.compact` | 无；`uuid`、`recall` | 立即插话；撤回一条排队的（`recall` 时核心把它放进聊天页的 `recalled`）；压缩上下文 |
+| `composer.take_recalled` | | 取走聊天页 `recalled` 里那条放回输入栏（字接在已有的前面，附件补上），`chat.composer.rev` 随之变；界面看到 `recalled` 换了一条（`uuid` 变了）时调，同一条只取一次。`state` 不会顺手取走它 |
 | `composer.quota` | `force` | 让对话所在设备的订阅额度刷新（不够新才问，`force` 时一定问） |
 | `composer.flush` | | 马上把草稿写盘（退到后台时）；阻塞 |
 | `prompts`、`prompts.add`、`prompts.update`、`prompts.remove`、`prompts.move` | `id`、`name`、`text`、`delta`、`dedupe` | 常用指令：答 `{list, full}`；`dedupe` 时已有同样内容的不加、答出错 |

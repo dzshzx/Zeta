@@ -97,6 +97,8 @@ struct ChatState: Decodable, Sendable {
     let handing: Bool?
     let handoffProblem: String?
     let autoImages: Bool?
+    /// 撤回放回输入框、还没取走的那条；换了一条时输入栏调 composer.take_recalled 取进来。
+    let recalled: RecalledMessage?
 
     var harness: String {
         guard let rawHarness, !rawHarness.isEmpty else { return Harness.claude }
@@ -113,8 +115,13 @@ struct ChatState: Decodable, Sendable {
         case linkProblem = "link_problem"
         case canRewind = "can_rewind", earlierLoading = "earlier_loading", handoffProblem = "handoff_problem"
         case autoImages = "auto_images"
-        case rewinding, occupant, handing
+        case rewinding, occupant, handing, recalled
     }
+}
+
+/// 聊天页的 recalled：只用它的 uuid 认是不是换了一条，内容由核心放进输入栏。
+struct RecalledMessage: Decodable, Sendable {
+    let uuid: String
 }
 
 /// 条目的一次变化：full 时 items 是整份，否则从 start（JSON 的 at）起去掉 remove 项、换成 items。

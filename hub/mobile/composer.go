@@ -320,7 +320,9 @@ func (m *composer) entryFile(entry, name string) *upFile {
 	return f
 }
 
-// takeRecalled 同桌面版：核心说有一条撤回放回输入框的，取走放回来（同一条只取一次）。
+// takeRecalled 同桌面版：核心说有一条撤回放回输入框的，取走放进中枢的输入栏（同一条只取一次）。只由 composer.take_recalled
+// 调：输入框的字归中枢管的端（iOS）看到 recalled 时请求；Android 的输入框自己管字，经 chat.take_recalled 取，
+// 所以取状态时不能顺手取走。
 func (m *composer) takeRecalled(s chat.State) {
 	r := s.Recalled
 	if r == nil || m.taking || r.UUID == m.took {
@@ -883,7 +885,6 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 		return
 	}
 	s := ch.Conv.State()
-	m.takeRecalled(s)
 	menu, fallbackModel, latest, older := m.modelMenu(ch.Backend, s)
 	effort := chat.BuildEffortSpec(s, fallbackModel, latest, older)
 	proj := comp.Project(comp.ProjectionInput{
@@ -1091,6 +1092,15 @@ func init() {
 	})
 	inChat("composer.steer", func(none) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Steer(ctx) }, nil
+	})
+	onLoop("composer.take_recalled", func(c *Core, _ none) (any, error) {
+		m := c.comp()
+		ch := m.sync()
+		if ch == nil || ch.Conv == nil {
+			return nil, locales.Err(locales.MobileChatNotOpen)
+		}
+		m.takeRecalled(ch.Conv.State())
+		return ok, nil
 	})
 	inChat("composer.cancel", func(p cancelParams) (convDo, error) {
 		return func(ctx context.Context, conv *chat.Conversation) error { return conv.Cancel(ctx, p.UUID, p.Recall) }, nil
