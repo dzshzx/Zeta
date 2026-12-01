@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
@@ -33,6 +34,9 @@ type env struct {
 	searchTime  time.Duration
 	searchLimit int
 	summaries   *summaryCache
+
+	// accountGate 是这个核心改登录状态的闸门（accounts.Gate）：核心退出、换核心前关上，等手上的换号做完。
+	accountGate *accounts.Gate
 }
 
 func newEnv() *env {
@@ -64,6 +68,7 @@ func newEnvAt(home, name string) *env {
 		searchTime:  searchTime,
 		searchLimit: searchLimit,
 		summaries:   newSummaryCache(),
+		accountGate: &accounts.Gate{},
 	}
 }
 

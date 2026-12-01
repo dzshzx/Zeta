@@ -1,8 +1,7 @@
 package accounts
 
-// 在本机一个临时 HOME 里真跑 claude-switch（从仓根 cli/ 现编）。登录状态是
-// 假的：邮箱用 example.com，令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名
-// 的一份（见 TestMain）。
+// 在本机一个临时 HOME 里直接调账号逻辑（仓根 cli/claude-switch 的 claudeswitch 包）。登录状态是假的：邮箱用 example.com，
+// 令牌是随手写的字符串，不碰任何人真实的 ~/.claude。冒充 Claude Code 进程的是本测试程序改名的一份（见 TestMain）。
 
 import (
 	"bufio"
@@ -10,16 +9,16 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch"
 )
 
 // sleeper 设为 1 时本测试程序在标准输出写一行 ready 后睡两分钟：spawn 拿它冒充 Claude Code 进程（进程名取文件名）。
@@ -34,26 +33,6 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
-// switchProgram 是从仓根 cli/ 编出的 claude-switch 的内容，整个测试只编一次。go build 是子进程、cli/ 又在本模块目录外，
-// go test 的缓存都看不见：经 helper/testdata/cli 这个符号链接把源码走一遍，缓存才跟着它变。
-var switchProgram = sync.OnceValues(func() ([]byte, error) {
-	if err := filepath.WalkDir("../testdata/cli"+string(filepath.Separator), func(_ string, _ fs.DirEntry, err error) error { return err }); err != nil {
-		return nil, err
-	}
-	dir, err := os.MkdirTemp("", "claude-switch-")
-	if err != nil {
-		return nil, err
-	}
-	defer os.RemoveAll(dir)
-	out := filepath.Join(dir, "claude-switch")
-	build := exec.Command("go", "build", "-o", out, "./claude-switch")
-	build.Dir = "../../cli"
-	if msg, err := build.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("%w：%s", err, msg)
-	}
-	return os.ReadFile(out)
-})
-
 // testHost 是临时 HOME 上的一台「主机」。
 type testHost struct {
 	t    *testing.T
@@ -62,27 +41,15 @@ type testHost struct {
 
 func newHost(t *testing.T) *testHost {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		if os.Getenv("CI") != "" {
-			t.Skip("缺 go，CI 里跳过")
-		}
-		t.Fatal("缺 go：要用它编 claude-switch")
-	}
 	home, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &testHost{t: t, home: home}
-	data, err := switchProgram()
-	if err != nil {
-		t.Fatal(err)
-	}
-	h.writeBytes(".cache/zeta/bin/claude-switch-test", data, 0o755)
-	return h
+	return &testHost{t: t, home: home}
 }
 
 func (h *testHost) host() *Host {
-	return &Host{Home: h.home, Package: "zeta", Program: filepath.Join(h.home, ".cache/zeta/bin/claude-switch-test"), Wait: time.Second}
+	return &Host{Home: h.home, Package: "zeta", Gate: &Gate{}, Wait: time.Second}
 }
 
 // login 写一份假的登录：~/.claude.json 里的账号身份，凭据里假的令牌和订阅类型。
@@ -220,13 +187,13 @@ func twoAccounts(t *testing.T, h *testHost, host *Host) {
 		t.Fatalf("准备好以后应是未登录、claude 有存档：%+v %v", st, err)
 	}
 	h.login("uuid-b", "b@example.com", "pro")
-	// 新登录的号在下一次换号时才记进 claude-switch 的记录
+	// 新登录的号在下一次换号时才记进账号记录
 	if err := host.Switch(ctx(t), "claude"); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// 账号的套餐展示名取 claude-switch 报的 plan（Max 20x 现在叫 Ultra，订阅类型仍是 max），没有时为空。
+// 账号的套餐展示名取账号逻辑报的 Plan（Max 20x 现在叫 Ultra，订阅类型仍是 max），没有时为空。
 func TestListReportsPlanName(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -342,15 +309,15 @@ func TestRemove(t *testing.T) {
 	}
 }
 
-// 同一配置目录上有没登记的 Claude Code 在跑（一个改名叫 claude 的进程）：claude-switch 不换，说它的原话。
+// 同一配置目录上有没登记的 Claude Code 在跑（一个改名叫 claude 的进程）：账号逻辑不换，说它看到的进程。
 func TestSwitchRefusedWhileClaudeRuns(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
 	twoAccounts(t, h, host)
-	h.spawn("claude")
+	pid := h.spawn("claude")
 	err := host.Switch(ctx(t), "claude-b")
 	var busy *BusyError
-	if !errors.As(err, &busy) || !strings.Contains(err.Error(), busyMark) {
+	if !errors.As(err, &busy) || !strings.Contains(err.Error(), fmt.Sprintf("\n  %d ", pid)) {
 		t.Fatalf("有进程时换号：%v", err)
 	}
 	if h.liveUUID() != "uuid-a" {
@@ -393,7 +360,7 @@ func TestProcessOwnersAndBlocker(t *testing.T) {
 	if st.Blocker != blocker {
 		t.Fatalf("挡着的：%q", st.Blocker)
 	}
-	// 别人的进程不会自己退，不等它们，直接交给 claude-switch 拒绝
+	// 别人的进程不会自己退，不等它们，直接交给账号逻辑拒绝
 	host.Wait = time.Minute
 	start := time.Now()
 	err = host.Switch(ctx(t), "claude-b")
@@ -486,41 +453,19 @@ func TestFreeName(t *testing.T) {
 
 // 非账号目标的名字不能再给新账号用；刚 add、还没登录的号不列。
 func TestTargetNamesAreTaken(t *testing.T) {
-	st, err := parseStatus([]byte(`{"current":"claude","live":{"name":"claude","current":true,"email":"a@example.com"},
-		"accounts":[{"name":"claude","current":true},{"name":"claude-c","current":false,"parked":false}],
-		"targets":[{"name":"claude-b","settings":"/x/claude-b.json"}],"pending":false,"running":[]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
+	live := claudeswitch.Account{Name: "claude", Current: true, Email: "a@example.com"}
+	st := stateFrom(claudeswitch.Status{Current: "claude", Live: &live,
+		Accounts: []claudeswitch.Account{live, {Name: "claude-c"}},
+		Targets:  []claudeswitch.Target{{Name: "claude-b", Settings: "/x/claude-b.json"}}})
 	if got := FreeName(st.taken); got != "claude-d" {
 		t.Fatalf("新名字 %q", got)
 	}
 	if got := names(st.Accounts); !slices.Equal(got, []string{"claude"}) {
 		t.Fatalf("列出的 %q", got)
 	}
-	if _, err := parseStatus([]byte("not json")); err == nil {
-		t.Fatal("读不懂时要报错")
-	}
 }
 
-func TestFindProgram(t *testing.T) {
-	h := newHost(t)
-	got, err := Find(h.home, "zeta", "")
-	if err != nil || got != filepath.Join(h.home, ".cache/zeta/bin/claude-switch-test") {
-		t.Fatalf("%q %v", got, err)
-	}
-	if _, err := Find(h.home, "zeta-dev", ""); !errors.Is(err, ErrNoProgram) {
-		t.Fatalf("别的包没装：%v", err)
-	}
-	if _, err := Find(h.home, "zeta", ".cache/zeta/bin/claude-switch-other"); !errors.Is(err, ErrNoProgram) {
-		t.Fatalf("指定的版本没装：%v", err)
-	}
-	if err := (&Host{Home: h.home}).Switch(ctx(t), "claude"); !errors.Is(err, ErrNoProgram) {
-		t.Fatalf("没有程序时：%v", err)
-	}
-}
-
-// 换号、准备登录前（claude-switch 改登录的每一处）都先叫 EndIdle：本包闲着的托管进程平常留给看门狗，开着时 claude-switch 不换。
+// 换号、准备登录前（改登录的每一处）都先叫 EndIdle：本包闲着的托管进程平常留给看门狗，开着时换不了号。
 func TestChangesEndIdleHostedFirst(t *testing.T) {
 	h := newHost(t)
 	host := h.host()
@@ -538,7 +483,7 @@ func TestChangesEndIdleHostedFirst(t *testing.T) {
 }
 
 // 本包闲着的进程被 EndIdle 叫停后，Claude Code 先删 ~/.claude/sessions 里的登记，进程还要再活约半秒（2.1.330 实测：
-// end_session 后约 25 毫秒删登记，约 540 毫秒才退出）；claude-switch 按 /proc 认进程，所以要等进程真退出再交给它。
+// end_session 后约 25 毫秒删登记，约 540 毫秒才退出）；账号逻辑按 /proc 认进程，所以要等进程真退出再交给它。
 // 换账号和从中转换回账号都一样。
 func TestSwitchWaitsForOwnProcessAfterRegistrationGone(t *testing.T) {
 	h := newHost(t)

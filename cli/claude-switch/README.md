@@ -39,7 +39,7 @@ go install github.com/dzshzx/Zeta/cli/claude-switch@latest
 # 给另一台机器编：GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go install …，程序在 $(go env GOPATH)/bin/linux_arm64/
 ```
 
-源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cli/claude-switch`，版本就是 Zeta 主分支的提交，`claude-switch version` 打印装的是哪一个。Zeta 的客户端自带这个程序，只用它的账号页时不用另装。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch)。
+源码在 [Zeta](https://github.com/dzshzx/Zeta) 仓的 `cli/claude-switch`，版本就是 Zeta 主分支的提交，`claude-switch version` 打印装的是哪一个。Zeta 的核心在进程里直接调用这里的 `claudeswitch` 包，只用 Zeta 的账号页时不用另装。v0.0.6 及更早的版本在原来的独立仓 [dzshzx/claude-switch](https://github.com/dzshzx/claude-switch)。
 
 只支持 Linux（含 WSL）：它靠 `/proc` 认 Claude Code 进程，并且只管 Claude Code 在 Linux 上存放登录状态的那两个文件。
 
@@ -108,7 +108,7 @@ claude() {
 | 1      | 拒绝：有 Claude Code 进程在跑、认不出在用的账号、要删的是在用的账号、上次换号中途出错还没处理                      |
 | 2      | 用法错误、没有这个账号或目标、名字已被占用、目标的设置文件不是 JSON 对象、锁一直被占、读不了 `/proc`、读写文件出错 |
 
-出错说明写在标准错误，以 `claude-switch: ` 开头。有进程在跑时那一行含「还有 Claude Code 进程在跑」并逐行列出进程；没有这个账号时含「没有叫」。
+出错说明写在标准错误，以 `claude-switch: ` 开头，有进程在跑时逐行列出进程。说明文字不是给程序认的：Go 程序直接调 `github.com/dzshzx/Zeta/cli/claude-switch/claudeswitch` 包（`Switcher` 的 `Status`、`Switch`、`Add`、`Remove`），有进程在跑时出错是 `*claudeswitch.BusyError`（带着进程），没有这个名字时 `errors.Is(err, claudeswitch.ErrNotFound)`。
 
 ## `--json`
 
@@ -141,8 +141,8 @@ claude() {
     { "name": "work", "current": true, "parked": false, "uuid": "00000000-0000-4000-8000-000000000002", "email": "work@example.com", "subscription": "max" }
   ],
   "targets": [{ "name": "gateway", "settings": "/home/me/.config/claude-switch/targets/gateway.json" }],
-  "pending": false,
-  "running": []
+  "pending": null,
+  "running": [{ "pid": 4242, "command": "claude --resume" }]
 }
 ```
 
@@ -152,8 +152,8 @@ claude() {
 | `live`     | 在用的登录；未登录为 `null`。`name` 为空串表示认不出是哪个号（换号会拒绝，先 `add`）                                                                                                                                                                                                                  |
 | `accounts` | 已知账号：在用的、有存档的、记过的；在用的那个 `current` 为 `true`，有存档的 `parked` 为 `true`                                                                                                                                                                                                       |
 | `targets`  | 非账号目标与它的设置文件，按名字排                                                                                                                                                                                                                                                                    |
-| `pending`  | 上次换号中途出错、现场待核对（此时一律拒绝换号）                                                                                                                                                                                                                                                      |
-| `running`  | 用默认配置目录的 Claude Code 进程，每项是「pid 命令行」；不为空时换号会拒绝                                                                                                                                                                                                                           |
+| `pending`  | 上次换号中途出错、现场待核对时是 `{target, file}`（此时一律拒绝换号），没有时为 `null`                                                                                                                                                                                                                                                    |
+| `running`  | 用默认配置目录的 Claude Code 进程，每项 `{pid, command}`；不为空时换号会拒绝                                                                                                                                                                                                                         |
 | 账号字段   | `uuid` 登录编号；`email`、`organization`、`displayName`、`plan` 来自 `~/.claude.json`；`subscription` 订阅类型（`pro`、`max`、`team`、`enterprise`，来自凭据）；`plan` 套餐展示名（Pro、Max、Ultra…，同一类型里的档位只有它分得开）；`refreshExpiresAt` 续期凭证到期时刻（Unix 毫秒）；没有的字段省略 |
 
 ## 文件
@@ -182,7 +182,7 @@ claude() {
 
 这是个人写的非官方工具，与 Anthropic 没有关系，也没有得到 Anthropic 的认可。Claude 与 Claude Code 是 Anthropic 的产品与商标。
 
-claude-switch 不修改 Claude Code，不调用它的接口，只按 Claude Code 在 Linux 上的本地文件挪文件。哪些字段跟账号走，是按这些文件的现有内容定的：凭据里新增的字段默认跟账号走；`~/.claude.json` 里的账号字段按名字规则认（见 `internal/claudeswitch` 的 `accountKeys` 与 `accountKeyPattern`）。Claude Code 改了这些文件的布局时，claude-switch 可能要跟着改。一个人用多个账号是否合乎你所用服务的条款，请自行确认。
+claude-switch 不修改 Claude Code，不调用它的接口，只按 Claude Code 在 Linux 上的本地文件挪文件。哪些字段跟账号走，是按这些文件的现有内容定的：凭据里新增的字段默认跟账号走；`~/.claude.json` 里的账号字段按名字规则认（见 `claudeswitch` 包的 `accountKeys` 与 `accountKeyPattern`）。Claude Code 改了这些文件的布局时，claude-switch 可能要跟着改。一个人用多个账号是否合乎你所用服务的条款，请自行确认。
 
 ## 许可证
 
@@ -208,7 +208,7 @@ claude-switch cold-switches [Claude Code](https://docs.anthropic.com/en/docs/cla
 
 **Exit codes.** 0 switched, nothing to do, or status shown. 1 refused: Claude Code is running, the live login is unknown, removing the live account, or an unhandled `pending.json`. 2 usage error, no such account or target, name taken, settings file not a JSON object, lock held, `/proc` unreadable, or a file error. Messages go to stderr prefixed with `claude-switch: `.
 
-**`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms; empty fields omitted), `targets` (`name`, `settings`), `pending`, `running` (`"pid command line"` entries).
+**`--json` fields.** `current` (recorded name), `live` (live login or `null`; empty `name` means unrecognized), `accounts` (known accounts with `name`, `current`, `parked`, `uuid`, `email`, `organization`, `displayName`, `subscription`, `refreshExpiresAt` in Unix ms; empty fields omitted), `targets` (`name`, `settings`), `pending` (`{target, file}` or `null`), `running` (`{pid, command}` entries).
 
 **For other programs.** The Go package `github.com/dzshzx/Zeta/cli/claude-switch/account` tells which account a Claude Code process belongs to (`account.Name()`) and whether a name is a settings target (`account.IsTarget(home, name)`).
 

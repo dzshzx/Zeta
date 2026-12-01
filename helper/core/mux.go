@@ -74,6 +74,21 @@ func (m *Mux) Idle() bool {
 	return true
 }
 
+// Drain：退出前等各处理器手上的事做完。
+func (m *Mux) Drain() {
+	for _, rt := range m.routes {
+		if d, ok := rt.h.(Drainer); ok {
+			d.Drain()
+		}
+	}
+}
+
+func (a async) Drain() {
+	if d, ok := a.Handler.(Drainer); ok {
+		d.Drain()
+	}
+}
+
 func (a async) Release() {
 	if r, ok := a.Handler.(Releaser); ok {
 		r.Release()

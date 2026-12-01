@@ -45,10 +45,10 @@ func TestAccountsMethods(t *testing.T) {
 			name:  "列账号",
 			reply: `{"current":{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},"accounts":[{"name":"claude","email":"a@example.com","subscription":"max","plan":"Ultra","current":true,"parked":true},{"name":"claude-b","refreshExpiresAt":1700000000000,"parked":true}],"procs":[{"pid":42,"owner":"zeta","status":"idle","kind":"interactive"}],"blocker":"终端里有 Claude Code 开着"}`,
 			run: func(cl *Client) (any, error) {
-				return cl.ListAccounts(context.Background(), ".cache/zeta/bin/claude-switch-1")
+				return cl.ListAccounts(context.Background())
 			},
 			method: "accounts.list",
-			params: map[string]any{"program": ".cache/zeta/bin/claude-switch-1"},
+			params: map[string]any{},
 			wantResult: AccountList{
 				Current: &Account{Name: "claude", Email: "a@example.com", Subscription: "max", Plan: "Ultra", Current: true, Parked: true},
 				Accounts: []Account{
@@ -60,62 +60,52 @@ func TestAccountsMethods(t *testing.T) {
 			},
 		},
 		{
-			name:  "不带 program",
-			reply: `{"current":null,"accounts":[],"procs":[]}`,
-			run: func(cl *Client) (any, error) {
-				return cl.ListAccounts(context.Background(), "")
-			},
-			method:     "accounts.list",
-			params:     map[string]any{},
-			wantResult: AccountList{Accounts: []Account{}, Procs: []ClaudeProcess{}},
-		},
-		{
 			name:  "换号",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.SwitchAccount(context.Background(), "bin/cs", "claude-b")
+				return nil, cl.SwitchAccount(context.Background(), "claude-b")
 			},
 			method: "accounts.switch",
-			params: map[string]any{"program": "bin/cs", "name": "claude-b"},
+			params: map[string]any{"name": "claude-b"},
 		},
 		{
 			name:  "记下",
 			reply: `{"name":"claude-c"}`,
 			run: func(cl *Client) (any, error) {
-				return cl.SaveAccount(context.Background(), "bin/cs")
+				return cl.SaveAccount(context.Background())
 			},
 			method:     "accounts.save",
-			params:     map[string]any{"program": "bin/cs"},
+			params:     map[string]any{},
 			wantResult: "claude-c",
 		},
 		{
 			name:  "登录前",
 			reply: `{"name":"claude-d"}`,
 			run: func(cl *Client) (any, error) {
-				return cl.PrepareLogin(context.Background(), "bin/cs")
+				return cl.PrepareLogin(context.Background())
 			},
 			method:     "accounts.prepare_login",
-			params:     map[string]any{"program": "bin/cs"},
+			params:     map[string]any{},
 			wantResult: "claude-d",
 		},
 		{
 			name:  "开始登录",
 			reply: `{"url":"https://claude.ai/oauth/authorize?x=1","name":"claude-d"}`,
 			run: func(cl *Client) (any, error) {
-				return cl.LoginStart(context.Background(), "bin/cs")
+				return cl.LoginStart(context.Background())
 			},
 			method:     "accounts.login_start",
-			params:     map[string]any{"program": "bin/cs"},
+			params:     map[string]any{},
 			wantResult: LoginStart{URL: "https://claude.ai/oauth/authorize?x=1", Name: "claude-d"},
 		},
 		{
 			name:  "交授权码",
 			reply: `{"name":"claude-d"}`,
 			run: func(cl *Client) (any, error) {
-				return cl.LoginCode(context.Background(), "bin/cs", "a#b")
+				return cl.LoginCode(context.Background(), "a#b")
 			},
 			method:     "accounts.login_code",
-			params:     map[string]any{"program": "bin/cs", "code": "a#b"},
+			params:     map[string]any{"code": "a#b"},
 			wantResult: "claude-d",
 		},
 		{
@@ -131,20 +121,20 @@ func TestAccountsMethods(t *testing.T) {
 			name:  "删号",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.RemoveAccount(context.Background(), "bin/cs", "claude-b")
+				return nil, cl.RemoveAccount(context.Background(), "claude-b")
 			},
 			method: "accounts.remove",
-			params: map[string]any{"program": "bin/cs", "name": "claude-b"},
+			params: map[string]any{"name": "claude-b"},
 		},
 		{
 			name:  "列中转",
 			reply: `{"current":null,"accounts":[],"procs":[],"relays":[{"name":"gw","baseUrl":"https://relay.example.com","model":"claude-opus-5-5","auth":"bearer","hasKey":true,"keyEditable":true,"current":true}]}`,
 			run: func(cl *Client) (any, error) {
-				l, err := cl.ListAccounts(context.Background(), "bin/cs")
+				l, err := cl.ListAccounts(context.Background())
 				return l.CurrentRelay(), err
 			},
 			method: "accounts.list",
-			params: map[string]any{"program": "bin/cs"},
+			params: map[string]any{},
 			wantResult: &Relay{Name: "gw", BaseURL: "https://relay.example.com", Model: "claude-opus-5-5",
 				HasKey: true, KeyEditable: true, Current: true},
 		},
@@ -152,30 +142,30 @@ func TestAccountsMethods(t *testing.T) {
 			name:  "存中转",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.SaveRelay(context.Background(), "bin/cs", RelayInput{Name: "gw", BaseURL: "https://r", Key: "k",
+				return nil, cl.SaveRelay(context.Background(), RelayInput{Name: "gw", BaseURL: "https://r", Key: "k",
 					Model: "m", Create: true})
 			},
 			method: "accounts.relay_save",
-			params: map[string]any{"program": "bin/cs", "name": "gw", "baseUrl": "https://r", "key": "k", "model": "m",
+			params: map[string]any{"name": "gw", "baseUrl": "https://r", "key": "k", "model": "m",
 				"create": true},
 		},
 		{
 			name:  "删中转",
 			reply: `{}`,
 			run: func(cl *Client) (any, error) {
-				return nil, cl.RemoveRelay(context.Background(), "bin/cs", "gw")
+				return nil, cl.RemoveRelay(context.Background(), "gw")
 			},
 			method: "accounts.relay_remove",
-			params: map[string]any{"program": "bin/cs", "name": "gw"},
+			params: map[string]any{"name": "gw"},
 		},
 		{
 			name:  "拉模型列表",
 			reply: `{"models":[{"id":"claude-opus-5-5","displayName":"Claude Opus 5.5"},{"id":"gpt-5"}]}`,
 			run: func(cl *Client) (any, error) {
-				return cl.RelayModels(context.Background(), "bin/cs", "gw", "https://r", "")
+				return cl.RelayModels(context.Background(), "gw", "https://r", "")
 			},
 			method:     "accounts.relay_models",
-			params:     map[string]any{"program": "bin/cs", "name": "gw", "baseUrl": "https://r", "key": ""},
+			params:     map[string]any{"name": "gw", "baseUrl": "https://r", "key": ""},
 			wantResult: []RelayModel{{ID: "claude-opus-5-5", DisplayName: "Claude Opus 5.5"}, {ID: "gpt-5"}},
 		},
 		{

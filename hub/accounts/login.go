@@ -35,8 +35,8 @@ func (s *Service) Login() (l Login, ok bool) {
 // StartLogin 开始登录一个新号：和换号一样先看能不能动登录状态、收掉本客户端闲着的对话进程，再请主机把在用的号存档、
 // 起登录命令。拿到授权网址后 Login 有值。
 func (s *Service) StartLogin() {
-	s.change(locales.AccountsPreparingLogin, func(ctx context.Context, program string) error {
-		start, err := s.cl.core.LoginStart(ctx, program)
+	s.change(locales.AccountsPreparingLogin, func(ctx context.Context) error {
+		start, err := s.core.LoginStart(ctx)
 		if err == nil {
 			s.loop.Post(func() { s.login = &Login{URL: start.URL} })
 		}
@@ -64,10 +64,7 @@ func (s *Service) SubmitCode(code string) {
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
-		err := s.cl.do(ctx, func(ctx context.Context, program string) error {
-			_, err := s.cl.core.LoginCode(ctx, program, code)
-			return err
-		})
+		_, err := s.core.LoginCode(ctx, code)
 		if code, _ := hostlink.ReplyCode(err); code == coreapi.CodeLoginIncomplete {
 			s.loop.Post(func() { s.working, l.Notice = nil, err })
 			return
@@ -94,7 +91,7 @@ func (s *Service) CancelLogin() {
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
-		_ = s.cl.core.LoginCancel(ctx)
+		_ = s.core.LoginCancel(ctx)
 		s.finish(ctx, nil, false, nil)
 	})
 }

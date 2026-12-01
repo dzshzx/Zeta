@@ -214,7 +214,7 @@ type reply struct {
 }
 
 // ReplyError 是 serve 答了 ok 为假时 Call 返回的错误（用 errors.As 取）：Error() 是应答里的 error（给人看的原因，没有时是
-// 默认的一句），Code() 是应答里的 code，认得出的出错才带（比如 conv.earlier 的 history_changed、账号的 claude_switch_missing，
+// 默认的一句），Code() 是应答里的 code，认得出的出错才带（比如 conv.earlier 的 history_changed、账号的 busy，
 // 见 docs/core.md），没带时是空。Args 是应答里的 args：code 是核心文字表的键时，它和 code 一起能按客户端现在的语言重新出字
 // （见 docs/i18n.md「核心」）。
 type ReplyError struct {

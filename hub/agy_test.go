@@ -78,7 +78,7 @@ func TestChatHarnessSwitchAndOpenSession(t *testing.T) {
 	}
 }
 
-// Remote 同时维护 claude 与 agy 两套账号和额度：订阅推送按 harness 分流，agy 登录不要求 # 也不带 claude-switch 程序。
+// Remote 同时维护 claude 与 agy 两套账号和额度：订阅推送按 harness 分流，agy 登录不要求 #。
 func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
@@ -109,7 +109,7 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 	until("agy 开始登录", func() bool { _, ok := r.AgyAccounts.Login(); return ok && r.AgyAccounts.Working() == "" })
 	r.AgyAccounts.SubmitCode("http://localhost:43115/oauth-callback?code=4/0Axyz")
 	until("agy 提交回调链接", func() bool { _, ok := r.AgyAccounts.Login(); return !ok })
-	if gotCode.Str("harness") != "agy" || gotCode.Str("program") != "" || gotCode.Str("code") == "" {
+	if gotCode.Str("harness") != "agy" || gotCode.Str("code") == "" {
 		t.Fatalf("agy login_code: %s", gotCode.JSON())
 	}
 }

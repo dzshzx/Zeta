@@ -97,8 +97,8 @@ func (d *RelayDraft) ModelsProblem() string { return locales.ErrorText(d.modelsE
 
 // SwitchRelay 换到中转 r：和换号同一套（先看别处挡不挡、收掉本客户端闲着的对话进程）。
 func (s *Service) SwitchRelay(r coreapi.Relay) {
-	s.change(func() string { return locales.AccountsSwitching(r.Name) }, func(ctx context.Context, program string) error {
-		return s.cl.core.SwitchAccount(ctx, program, r.Name)
+	s.change(func() string { return locales.AccountsSwitching(r.Name) }, func(ctx context.Context) error {
+		return s.core.SwitchAccount(ctx, r.Name)
 	})
 }
 
@@ -113,18 +113,18 @@ func (s *Service) SaveRelay(d *RelayDraft, saved func()) {
 		}
 	}
 	s.relayOp(func() string { return locales.AccountsRelaySaving(in.Name) }, locales.AccountsRelaySaveFailed, done,
-		func(ctx context.Context, program string) error { return s.cl.core.SaveRelay(ctx, program, in) })
+		func(ctx context.Context) error { return s.core.SaveRelay(ctx, in) })
 }
 
 // RemoveRelay 删掉中转 name（在用的核心会拒绝，说清原因）。删成了，重读账号后在界面线程上调 removed（可以为 nil）。
 func (s *Service) RemoveRelay(name string, removed func()) {
 	s.relayOp(func() string { return locales.AccountsRelayRemoving(name) }, locales.AccountsRelayRemoveFailed, removed,
-		func(ctx context.Context, program string) error { return s.cl.core.RemoveRelay(ctx, program, name) })
+		func(ctx context.Context) error { return s.core.RemoveRelay(ctx, name) })
 }
 
 // relayOp 做一件改中转设置的事：同一时刻只做一件，出错时前面加 how 那句。
 func (s *Service) relayOp(working func() string, how func(string) string, done func(),
-	op func(ctx context.Context, program string) error) {
+	op func(ctx context.Context) error) {
 	if s.working != nil {
 		s.problem = errBusy
 		return
@@ -133,7 +133,7 @@ func (s *Service) relayOp(working func() string, how func(string) string, done f
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
-		err := s.cl.do(ctx, op)
+		err := op(ctx)
 		if err != nil {
 			err = locales.Wrap(err, how)
 		}
@@ -152,11 +152,7 @@ func (s *Service) FetchRelayModels(d *RelayDraft) {
 	s.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), opTimeout)
 		defer cancel()
-		var models []coreapi.RelayModel
-		err := s.cl.do(ctx, func(ctx context.Context, program string) (err error) {
-			models, err = s.cl.core.RelayModels(ctx, program, name, baseURL, key)
-			return err
-		})
+		models, err := s.core.RelayModels(ctx, name, baseURL, key)
 		s.loop.Post(func() {
 			d.loading = false
 			if err != nil {

@@ -98,20 +98,6 @@
   "@hostSshUnreachable": {
     "description": "经手机 Debian 的 OpenSSH 添加设备、检查连接时的结果：没有通往对方的路由或网络不可用。"
   },
-  "hostProgramMissing": "桌面版未内置该程序",
-  "@hostProgramMissing": {
-    "description": "往设备上装 claude-switch 时桌面版里没带它（账号与额度页的报错）。"
-  },
-  "hostProgramNotInstalled": "无法安装 {program}",
-  "@hostProgramNotInstalled": {
-    "description": "往设备上装程序失败、那边没说原因时（账号与额度页的报错）。",
-    "placeholders": {
-      "program": {
-        "type": "String",
-        "example": "claude-switch"
-      }
-    }
-  },
   "attachNotImage": "无法读取该图片",
   "@attachNotImage": {
     "description": "附图片时文件解不开的原因。"
@@ -371,15 +357,6 @@
   "accountsOwnBusy": "当前窗口仍有对话正在进行",
   "@accountsOwnBusy": {
     "description": "账号页的出错：本窗口在这台设备上还有对话在进行，不能动登录状态。"
-  },
-  "accountsInstallFailed": "无法安装 claude-switch：{error}",
-  "@accountsInstallFailed": {
-    "description": "账号页的出错：往设备上装换号程序没成，后面是原因。",
-    "placeholders": {
-      "error": {
-        "type": "String"
-      }
-    }
   },
   "accountsReadFailed": "无法读取账号：{error}",
   "@accountsReadFailed": {
@@ -1019,7 +996,7 @@
   },
   "hostBundledProgramMissing": "未内置 {program}：{error}",
   "@hostBundledProgramMissing": {
-    "description": "加载内置程序（zeta-helper、claude-switch）失败时的错误。",
+    "description": "加载内置程序（zeta-helper）失败时的错误。",
     "placeholders": {
       "program": {
         "type": "String",

@@ -116,14 +116,14 @@ check_go_module() {
 }
 # 两个命令行工具（claude-switch、agent-usage），zeta-helper 链接其中认账号、记读数的包（go.mod 的 replace），所以排在前面
 check_go_module -race cli
-# claude-switch 随安装包带到主机上，只许用标准库
+# claude-switch 的账号逻辑编进核心，只许用标准库
 (cd cli && gate_go_deps claude-switch/go-deps-allowlist.txt ./claude-switch/...)
 check_go_module -race helper
 check_go_module tools/release
 check_go_module tools/vdisplay
 # 客户端共用的 SSH 与主机连接，中枢和桌面版链接它（go.mod 的 replace），所以排在前面
 check_go_module -race client linux windows
-# 先放好中枢要嵌进程序的 zeta-helper、claude-switch 和脚本（见 hub/scripts/assets.sh），桌面版和 iOS 版都带它们
+# 先放好中枢要嵌进程序的 zeta-helper 和脚本（见 hub/scripts/assets.sh），桌面版和 iOS 版都带它们
 hub/scripts/assets.sh
 # 客户端共用的中枢（桌面版和 iOS 版的核心），桌面版链接它
 check_go_module -race hub linux windows

@@ -7,16 +7,14 @@ import (
 	"testing"
 	"time"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/client/sshtest"
-	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
 )
 
-// 整条链路：设置页经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve 和核心，账号一行读一次账号列表
-// （serve 跑按内容哈希装上去的 claude-switch），进设备页读一次 Claude Code 的新对话默认（那边 ~/.claude/settings.json）。
+// 整条链路：设置页经 SSH（sshtest，命令在临时家目录里真跑 bash）起 zeta-helper serve 和核心，账号一行读一次账号列表，
+// 进设备页读一次 Claude Code 的新对话默认（那边 ~/.claude/settings.json）。
 func TestSettingsThroughServe(t *testing.T) {
 	f := newCoreFixture(t, 1800)
 	home := f.server.Home
@@ -37,9 +35,6 @@ func TestSettingsThroughServe(t *testing.T) {
 	f.app.open(pageDevice)
 	f.app.openAccounts()
 	f.until(t, "账号页", func() bool { return f.shows("尚未登录") }) // 临时家目录里没登录过
-	if _, err := os.Stat(filepath.Join(home, uitest.LoadProgram(t, hostlink.ClaudeSwitch).RelativePath(host.LinuxName))); err != nil {
-		t.Fatalf("claude-switch 没装到主机上：%v", err)
-	}
 
 	// 连上时招呼里的主机名记下了：设备叫它
 	x, _ := f.hub.Host(f.host.ID)

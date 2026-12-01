@@ -19,8 +19,7 @@ var agyLogins agyacct.LoginFlow
 
 // 核心的账号与额度：accounts.* 和 quota.* 方法都从 handleAccounts 进（挂在核心上，见 corehandlers.go），方法与参数见 docs/core.md「账号与额度」。
 //
-// 没有共享状态，可以放进 goroutine 并发调用：accounts.* 要跑 claude-switch，改登录状态的还要先等开着的
-// Claude Code 退出（最多约 8 秒），慢；quota.* 只读写家目录下的小文件，快。改登录状态的几个由 accounts 包一个一个来。
+// 可以放进 goroutine 并发调用：accounts.* 里改登录状态的要先等开着的 Claude Code 退出（最多约 8 秒），慢；quota.* 只读写家目录下的小文件，快。改登录状态的几个由 accounts 包一个一个来。
 
 // accountsTimeout 是一个账号请求最多做多久。
 const accountsTimeout = 2 * time.Minute
@@ -31,8 +30,6 @@ type accountsParams struct {
 	Harness string `json:"harness"`
 	// Name 是 accounts.switch、accounts.remove 的账号名，accounts.switch、accounts.relay_save、accounts.relay_remove 的中转名。
 	Name string `json:"name"`
-	// Program 是 claude-switch 相对家目录的路径（客户端带的版本，同 client/hostlink.Program.RelativePath）；不给时在 ~/.cache/<包>/bin 下找。
-	Program string `json:"program"`
 	// Response 是 quota.usage 的 get_usage 应答（control_response 的 response.response），Info 是 quota.event 的 rate_limit_info。
 	Response json.RawMessage `json:"response"`
 	Info     json.RawMessage `json:"info"`
@@ -46,7 +43,7 @@ type accountsParams struct {
 	Model string `json:"model"`
 }
 
-// codedError 是带代号的出错：核心回 ok:false 时把代号放进 reply 的 code，客户端按它认出要做什么（比如先装 claude-switch）。
+// codedError 是带代号的出错：核心回 ok:false 时把代号放进 reply 的 code，客户端按它认出要做什么（比如说清是谁挡着换号）。
 type codedError struct {
 	code string
 	err  error
@@ -117,7 +114,7 @@ func handleAccounts(ctx context.Context, e *env, method, lang string, params jso
 	if !strings.HasPrefix(method, "accounts.") {
 		return nil, errors.New("unknown method: " + method)
 	}
-	if method == "accounts.login_cancel" { // 不用 claude-switch：这台上没装它时也要能取消
+	if method == "accounts.login_cancel" {
 		if harness == sessionproto.HarnessAgy {
 			agyLogins.Cancel()
 		} else {
@@ -127,35 +124,25 @@ func handleAccounts(ctx context.Context, e *env, method, lang string, params jso
 	}
 	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
 	defer cancel()
-	host, loginStart, loginSubmit, err := openAccountHost(e, harness, lang, p.Program)
-	if err != nil {
-		return nil, accountsError(err)
-	}
+	host, loginStart, loginSubmit := openAccountHost(e, harness, lang)
 	return dispatchAccounts(ctx, method, p, host, loginStart, loginSubmit)
 }
 
-func openAccountHost(e *env, harness, lang, prog string) (
+func openAccountHost(e *env, harness, lang string) (
 	host accountHost,
 	loginStart func(context.Context) (any, error),
 	loginSubmit func(context.Context, string) (any, error),
-	err error,
 ) {
 	if harness == sessionproto.HarnessAgy {
 		h := &agyacct.Host{Home: e.home, Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}
 		return h,
 			func(ctx context.Context) (any, error) { return agyLogins.Start(ctx, h) },
-			func(ctx context.Context, code string) (any, error) { return agyLogins.Submit(ctx, h, code) },
-			nil
+			func(ctx context.Context, code string) (any, error) { return agyLogins.Submit(ctx, h, code) }
 	}
-	program, err := accounts.Find(e.home, e.name, prog)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	h := &accounts.Host{Home: e.home, Lang: lang, Package: e.name, Program: program, EndIdle: func() { endIdleHosted(e) }}
+	h := &accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate, EndIdle: func() { endIdleHosted(e) }}
 	return h,
 		func(ctx context.Context) (any, error) { return logins.start(ctx, e, h) },
-		func(ctx context.Context, code string) (any, error) { return logins.submit(ctx, h, code) },
-		nil
+		func(ctx context.Context, code string) (any, error) { return logins.submit(ctx, h, code) }
 }
 
 func dispatchAccounts(
@@ -214,8 +201,6 @@ func dispatchAccounts(
 func accountsError(err error) error {
 	var busy *accounts.BusyError
 	switch {
-	case errors.Is(err, accounts.ErrNoProgram):
-		return codedError{"claude_switch_missing", err}
 	case errors.As(err, &busy):
 		return codedError{"busy", err}
 	case errors.Is(err, accounts.ErrMissing):

@@ -12,7 +12,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 中转的整条链路：账号页经 SSH 起的真 serve 和核心（临时家目录，claude-switch 按内容哈希装上去）添加中转——填名称、地址、
+// 中转的整条链路：账号页经 SSH 起的真 serve 和核心（临时家目录）添加中转——填名称、地址、
 // 密钥（没有协议或鉴权方式可选），「获取模型列表」（核心向本机的假中转要 /v1/models，带着密钥）、点一个模型、保存；再点那一行
 // 换过去：核心报在用中转，账号页和设置侧栏都不再有订阅额度；在用的中转编辑页里删不了。密钥是假的。
 func TestRelayThroughServe(t *testing.T) {
@@ -34,7 +34,7 @@ func TestRelayThroughServe(t *testing.T) {
 	defer relay.Close()
 
 	f := newCoreFixture(t, 1800)
-	// 装过 Claude Code 的主机都有 ~/.claude；没有它时 claude-switch 换不过去（建不了 ~/.claude/.oauth_refresh.lock）
+	// 装过 Claude Code 的主机都有 ~/.claude
 	if err := os.MkdirAll(filepath.Join(f.server.Home, ".claude"), 0o755); err != nil {
 		t.Fatal(err)
 	}

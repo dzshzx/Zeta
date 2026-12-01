@@ -18,7 +18,7 @@ import (
 )
 
 // Core 是整条链路的测试里窗口连的那一台：经 SSH 连（sshtest，命令在临时家目录里真跑 bash），上面按内容哈希装
-// zeta-helper 和 claude-switch。中枢和界面交回主线程的函数排进 Posts，Until 在测试的 goroutine 上一个个跑。
+// zeta-helper。中枢和界面交回主线程的函数排进 Posts，Until 在测试的 goroutine 上一个个跑。
 type Core struct {
 	Server *sshtest.Server
 	Host   sshlink.Host
@@ -44,7 +44,7 @@ func NewCore(t *testing.T) *Core {
 		t.Fatal(err)
 	}
 	devices := noSSHConfig{&host.Devices{Links: sshlink.NewLinks(sshlink.KeyAuth{Signer: key}, time.Minute),
-		Helper: helper, Switch: LoadProgram(t, hostlink.ClaudeSwitch)}}
+		Helper: helper}}
 	posts := make(chan func(), 1000)
 	run := func(f func()) { go f() }
 	post := func(f func()) { posts <- f }

@@ -12,12 +12,7 @@ import (
 )
 
 // 账号与额度：accounts.* 和 quota.*（docs/core.md「账号与额度」，核心里的实现在 helper/accounts.go 与 helper/accounts）。
-// 本文件分三段：账号（列、换、记下、删）、登录、额度。每个 accounts.* 请求都带 program（claude-switch 相对家目录的路径，
-// 客户端带的那个版本；空时不带，核心自己在 ~/.cache/<包>/bin 下找）。核心回 code CodeClaudeSwitchMissing 时由客户端装上再试，
-// 这一层不重试。
-
-// CodeClaudeSwitchMissing 是 accounts.* 出错时的 code：主机上还没装 claude-switch。别的 code 见 docs/core.md。
-const CodeClaudeSwitchMissing = "claude_switch_missing"
+// 本文件分三段：账号（列、换、记下、删）、登录、额度。出错的 code 见 docs/core.md。
 
 // CodeNoSubscription 是 conv.quota（Conversation.Quota）出错时的 code：这台主机在用中转，没有订阅额度可问。
 const CodeNoSubscription = sessionproto.CodeNoSubscription
@@ -25,22 +20,11 @@ const CodeNoSubscription = sessionproto.CodeNoSubscription
 // CodeNoProcess 是 conv.quota 出错时的 code：这个对话没有进程可借，或借的进程没等到应答就结束了。
 const CodeNoProcess = "errNoProcess"
 
-// accountsParams 是一个 accounts.* 请求的参数：p 加上 program。
-func accountsParams(program string, p params) params {
-	if p == nil {
-		p = params{}
-	}
-	if program != "" {
-		p["program"] = program
-	}
-	return p
-}
-
 // ---- 账号 ----
 
-// Account 是 claude-switch 记下的一个账号：身份和套餐，没有令牌（同 helper/accounts 的 Account）。
+// Account 是记下的一个账号：身份和套餐，没有令牌（同 helper/accounts 的 Account）。
 type Account struct {
-	// Name 是 claude-switch 的账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
+	// Name 是账号名（claude、claude-b…）；在用的登录还没记过、认不出是哪个号时为空。
 	Name         string `json:"name"`
 	Email        string `json:"email,omitempty"`
 	Organization string `json:"organization,omitempty"`
@@ -51,7 +35,7 @@ type Account struct {
 	Plan string `json:"plan,omitempty"`
 	// RefreshExpiresAt 是续期凭证的到期时刻（Unix 毫秒），过了只能重新登录；不知道时为 0。
 	RefreshExpiresAt int64 `json:"refreshExpiresAt,omitempty"`
-	// Current、Parked 照 claude-switch --json：在用的、存着档的。
+	// Current、Parked：在用的、存着档的。
 	Current bool `json:"current"`
 	Parked  bool `json:"parked"`
 }
@@ -121,24 +105,24 @@ func (l AccountList) CurrentRelay() *Relay {
 }
 
 // ListAccounts 列这台主机上的账号、开着的 Claude Code 和挡着换号的原因（accounts.list）。
-func (cl *Client) ListAccounts(ctx context.Context, program string) (AccountList, error) {
-	return get[AccountList](ctx, cl.c, "accounts.list", accountsParams(program, nil))
+func (cl *Client) ListAccounts(ctx context.Context) (AccountList, error) {
+	return get[AccountList](ctx, cl.c, "accounts.list", params{})
 }
 
 // SwitchAccount 换成存着的账号或中转 name（accounts.switch）。
-func (cl *Client) SwitchAccount(ctx context.Context, program, name string) error {
-	return call(ctx, cl.c, "accounts.switch", accountsParams(program, params{"name": name}))
+func (cl *Client) SwitchAccount(ctx context.Context, name string) error {
+	return call(ctx, cl.c, "accounts.switch", params{"name": name})
 }
 
 // SaveAccount 给还没记过的在用登录起个空闲的名字记下，返回这个名字（accounts.save）。
-func (cl *Client) SaveAccount(ctx context.Context, program string) (string, error) {
-	r, err := get[accountName](ctx, cl.c, "accounts.save", accountsParams(program, nil))
+func (cl *Client) SaveAccount(ctx context.Context) (string, error) {
+	r, err := get[accountName](ctx, cl.c, "accounts.save", params{})
 	return r.Name, err
 }
 
 // RemoveAccount 删掉不在用的 name 在这台主机上的存档与记录（accounts.remove）；服务端仍是登录状态。
-func (cl *Client) RemoveAccount(ctx context.Context, program, name string) error {
-	return call(ctx, cl.c, "accounts.remove", accountsParams(program, params{"name": name}))
+func (cl *Client) RemoveAccount(ctx context.Context, name string) error {
+	return call(ctx, cl.c, "accounts.remove", params{"name": name})
 }
 
 // ---- 中转 ----
@@ -166,14 +150,14 @@ type RelayInput struct {
 }
 
 // SaveRelay 添加（in.Create）或修改一个中转（accounts.relay_save）。
-func (cl *Client) SaveRelay(ctx context.Context, program string, in RelayInput) error {
-	return call(ctx, cl.c, "accounts.relay_save", accountsParams(program, params{"name": in.Name, "baseUrl": in.BaseURL,
-		"key": in.Key, "model": in.Model, "create": in.Create}))
+func (cl *Client) SaveRelay(ctx context.Context, in RelayInput) error {
+	return call(ctx, cl.c, "accounts.relay_save", params{"name": in.Name, "baseUrl": in.BaseURL,
+		"key": in.Key, "model": in.Model, "create": in.Create})
 }
 
 // RemoveRelay 删掉一个不在用的中转（accounts.relay_remove）。
-func (cl *Client) RemoveRelay(ctx context.Context, program, name string) error {
-	return call(ctx, cl.c, "accounts.relay_remove", accountsParams(program, params{"name": name}))
+func (cl *Client) RemoveRelay(ctx context.Context, name string) error {
+	return call(ctx, cl.c, "accounts.relay_remove", params{"name": name})
 }
 
 // RelayModel 是中转或模型目录报的一个模型。
@@ -185,10 +169,10 @@ type RelayModel struct {
 }
 
 // RelayModels 用地址、密钥拉中转的模型列表（accounts.relay_models）；key 为空时用已保存的中转 name 的密钥。
-func (cl *Client) RelayModels(ctx context.Context, program, name, baseURL, key string) ([]RelayModel, error) {
+func (cl *Client) RelayModels(ctx context.Context, name, baseURL, key string) ([]RelayModel, error) {
 	r, err := get[struct {
 		Models []RelayModel `json:"models"`
-	}](ctx, cl.c, "accounts.relay_models", accountsParams(program, params{"name": name, "baseUrl": baseURL, "key": key}))
+	}](ctx, cl.c, "accounts.relay_models", params{"name": name, "baseUrl": baseURL, "key": key})
 	return r.Models, err
 }
 
@@ -215,14 +199,14 @@ type LoginStart struct {
 }
 
 // LoginStart 把在用的号存档并退出登录，在主机上起 claude auth login，返回授权网址（accounts.login_start）。
-func (cl *Client) LoginStart(ctx context.Context, program string) (LoginStart, error) {
-	return get[LoginStart](ctx, cl.c, "accounts.login_start", accountsParams(program, nil))
+func (cl *Client) LoginStart(ctx context.Context) (LoginStart, error) {
+	return get[LoginStart](ctx, cl.c, "accounts.login_start", params{})
 }
 
 // LoginCode 把授权码交给在等的登录命令，成功时返回记下的新号的名字（accounts.login_code）。
 // 出错的 code 是 CodeLoginIncomplete 时登录还在等；其余情况登录已结束，要重新开始。
-func (cl *Client) LoginCode(ctx context.Context, program, code string) (string, error) {
-	r, err := get[accountName](ctx, cl.c, "accounts.login_code", accountsParams(program, params{"code": code}))
+func (cl *Client) LoginCode(ctx context.Context, code string) (string, error) {
+	r, err := get[accountName](ctx, cl.c, "accounts.login_code", params{"code": code})
 	return r.Name, err
 }
 
@@ -232,8 +216,8 @@ func (cl *Client) LoginCancel(ctx context.Context) error {
 }
 
 // PrepareLogin 为登录另一个号做准备：起好新号的名字、把在用的号存档并退出登录，返回新号的名字（accounts.prepare_login）。
-func (cl *Client) PrepareLogin(ctx context.Context, program string) (string, error) {
-	r, err := get[accountName](ctx, cl.c, "accounts.prepare_login", accountsParams(program, nil))
+func (cl *Client) PrepareLogin(ctx context.Context) (string, error) {
+	r, err := get[accountName](ctx, cl.c, "accounts.prepare_login", params{})
 	return r.Name, err
 }
 

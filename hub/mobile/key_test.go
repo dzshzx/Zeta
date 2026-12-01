@@ -38,8 +38,6 @@ func startCoreWithDir(t *testing.T, dir string) *Core {
 		for _, rel := range []string{
 			"zeta-helper/linux-arm64",
 			"zeta-helper/linux-amd64",
-			"claude-switch/linux-arm64",
-			"claude-switch/linux-amd64",
 			"zeta_host.sh",
 		} {
 			full := filepath.Join(assetDir, filepath.FromSlash(rel))

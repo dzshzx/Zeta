@@ -70,7 +70,7 @@ func (f *loginFlow) active() bool {
 	return f.cur != nil
 }
 
-// start 先把在用的号交给 claude-switch 存档并退出登录（同 accounts.prepare_login，存不下就不登录，免得丢了它的令牌），
+// start 先把在用的号存档并退出登录（同 accounts.prepare_login，存不下就不登录，免得丢了它的令牌），
 // 再起登录命令、等到网址。返回网址和登录成功后新号会记成的名字。
 func (f *loginFlow) start(ctx context.Context, e *env, h *accounts.Host) (map[string]string, error) {
 	f.cancel()
@@ -97,7 +97,7 @@ func (f *loginFlow) start(ctx context.Context, e *env, h *accounts.Host) (map[st
 	}
 }
 
-// submit 把授权码交给在等的登录命令，等它的结果：成功时让 claude-switch 记下新号，返回它的名字。
+// submit 把授权码交给在等的登录命令，等它的结果：成功时记下新号，返回它的名字。
 func (f *loginFlow) submit(ctx context.Context, h *accounts.Host, code string) (map[string]string, error) {
 	f.mu.Lock()
 	run := f.cur

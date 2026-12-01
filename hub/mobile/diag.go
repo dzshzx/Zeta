@@ -53,7 +53,7 @@ type About struct {
 	Problem string `json:"problem"`
 }
 
-// License 是一项开源许可：用在哪（ios：App 链接的；host：带到设备上的 zeta-helper、claude-switch 链接的）、模块
+// License 是一项开源许可：用在哪（ios：App 链接的；host：带到设备上的 zeta-helper 链接的）、模块
 // （"Go" 是 Go 标准库与运行时）、版本，File 交给 license 取全文。
 type License struct {
 	Where   string `json:"where"`

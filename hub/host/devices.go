@@ -20,8 +20,6 @@ type Devices struct {
 	Links  *sshlink.Links
 	Config *sshlink.OpenSSH
 	Helper *hostlink.Program
-	// Switch 是带到设备上的 claude-switch（账号与额度），见 ClaudeSwitch。
-	Switch *hostlink.Program
 	// Device 是这台设备的名字，对话连接连上时报给核心（core.client），空是不报（见 ThisDevice）。
 	Device string
 	// Local 是手机本机 Debian 环境（可选）；为 nil 时仅支持直连 SSH（桌面版和 iOS 版保持为 nil）。
@@ -34,17 +32,13 @@ type Devices struct {
 	probedDebian  map[string]struct{}
 }
 
-// NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper 和 claude-switch，SSH 连接闲一分钟断开。Config、Device 由调用方填。
+// NewDevices 用认证 auth 建 Devices：取编进程序的 zeta-helper，SSH 连接闲一分钟断开。Config、Device 由调用方填。
 func NewDevices(auth sshlink.Resolver) (*Devices, error) {
 	helper, err := LoadProgram(hostlink.ZetaHelper)
 	if err != nil {
 		return nil, err
 	}
-	switcher, err := LoadProgram(hostlink.ClaudeSwitch)
-	if err != nil {
-		return nil, err
-	}
-	return &Devices{Links: sshlink.NewLinks(auth, time.Minute), Helper: helper, Switch: switcher}, nil
+	return &Devices{Links: sshlink.NewLinks(auth, time.Minute), Helper: helper}, nil
 }
 
 // LocalEnv 返回当前配置的本机 Debian 环境；未配置时为 nil。
