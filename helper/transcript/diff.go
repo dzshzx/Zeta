@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
-
-	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // DiffLine.Kind 的取值。
@@ -27,22 +25,6 @@ const (
 	DefaultDiffContext = 3
 )
 
-// LabelIn 返回改动方式在语言 lang 下的说明标签；普通局部编辑返回空串。
-func (p *Patch) LabelIn(lang string) string {
-	if p == nil {
-		return ""
-	}
-	switch {
-	case p.Created:
-		return locales.M("diffNewFile").In(lang)
-	case p.Overwrite:
-		return locales.M("diffRewritten").In(lang)
-	case p.ReplaceAll:
-		return locales.M("diffReplaceAll").In(lang)
-	}
-	return ""
-}
-
 // ParsePatch 解析改文件工具结果里的 structuredPatch：Created 是新建了文件，Hunks 带文件里的真实行号。不是改文件结果时返回 nil。
 func ParsePatch(result *ToolUseResult) *Patch {
 	if result == nil || result.StructuredPatch == nil {
@@ -55,18 +37,6 @@ func ParsePatch(result *ToolUseResult) *Patch {
 		}
 	}
 	return p
-}
-
-// ParsePatchJSON 从原始 JSON 对象解析 tool_use_result 里的 structuredPatch；格式不匹配时返回 nil。
-func ParsePatchJSON(raw json.RawMessage) *Patch {
-	if len(raw) == 0 {
-		return nil
-	}
-	var res ToolUseResult
-	if json.Unmarshal(raw, &res) != nil {
-		return nil
-	}
-	return ParsePatch(&res)
 }
 
 func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {

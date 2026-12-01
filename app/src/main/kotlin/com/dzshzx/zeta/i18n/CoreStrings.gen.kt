@@ -2668,27 +2668,6 @@ object CoreStrings {
     fun chatTodoWriteCount(count: Int): String = catalog.say("chatTodoWriteCount", mapOf("count" to count))
 
     /**
-     * 「新文件」
-     *
-     * 文件改动卡片的标签：新建的文件。
-     */
-    fun diffNewFile(): String = catalog.say("diffNewFile")
-
-    /**
-     * 「整份重写」
-     *
-     * 文件改动卡片的标签：整份覆盖已有文件。
-     */
-    fun diffRewritten(): String = catalog.say("diffRewritten")
-
-    /**
-     * 「全部替换」
-     *
-     * 文件改动卡片的标签：Edit 启用了 replace_all。
-     */
-    fun diffReplaceAll(): String = catalog.say("diffReplaceAll")
-
-    /**
      * 「后台命令」
      *
      * 后台任务的种类：后台执行的 shell 命令。
