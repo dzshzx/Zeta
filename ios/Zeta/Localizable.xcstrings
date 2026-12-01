@@ -5636,6 +5636,26 @@
         }
       }
     },
+    "整份重写": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rewritten"
+          }
+        }
+      }
+    },
+    "全部替换": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Replace all"
+          }
+        }
+      }
+    },
     "已保存": {
       "localizations": {
         "en": {

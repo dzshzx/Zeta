@@ -139,18 +139,18 @@ struct Step: Decodable, Sendable, Identifiable {
         "swipe": "hand.draw",
         "link": "link"
     ]
-
-    /// 优先用核心返回的 patch；历史记录里未带 patch 时按编辑/写入工具参数合成对比。
-    var effectivePatch: Patch? {
-        if let patch, !patch.hunks.isEmpty { return patch }
-        guard !failed else { return nil }
-        return Patch.synthesize(name: name, input: input)
-    }
 }
 
-/// 改文件工具给出的改动（items.Patch）。
+/// 改文件的工具这一步改了什么（items.Patch）：核心按工具名和参数算好的，照着画、不认工具名。
+/// created 是画成新文件，overwrite 是整份重写了已有的文件，都不是时是改了其中几处；numbered 是行号是文件里的真实行号
+/// （为假时不显示行号）；truncated 是参数被截断过、对比只到截断处；replaceAll 是所有相同的片段都换了。
 struct Patch: Decodable, Sendable {
+    let path: String?
     let created: Bool?
+    let overwrite: Bool?
+    let numbered: Bool?
+    let truncated: Bool?
+    let replaceAll: Bool?
     let hunks: [Hunk]
 
     struct Hunk: Decodable, Sendable {
@@ -164,58 +164,20 @@ struct Patch: Decodable, Sendable {
         let new: Int
     }
 
+    enum CodingKeys: String, CodingKey {
+        case path, created, overwrite, numbered, truncated, hunks
+        case replaceAll = "replace_all"
+    }
+
     var added: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == "added" }.count } }
     var removed: Int { hunks.reduce(0) { $0 + $1.lines.filter { $0.kind == "removed" }.count } }
 
-    static func synthesize(name: String, input: JSONValue?) -> Patch? {
-        guard let input else { return nil }
-        switch name {
-        case "edit_file", "replace_file_content", "Edit":
-            let oldText = input["Target"]?.string
-                ?? input["TargetContent"]?.string
-                ?? input["old_string"]?.string
-            let newText = input["Replacement"]?.string
-                ?? input["ReplacementContent"]?.string
-                ?? input["new_string"]?.string
-            guard let oldText, let newText else { return nil }
-            return Patch(created: false, hunks: [makeHunk(oldText: oldText, newText: newText)])
-        case "multi_replace_file_content":
-            return synthesizeMulti(
-                items: input["ReplacementChunks"]?.array,
-                oldKey: "TargetContent",
-                newKey: "ReplacementContent"
-            )
-        case "MultiEdit":
-            return synthesizeMulti(items: input["edits"]?.array, oldKey: "old_string", newKey: "new_string")
-        case "write_file", "write_to_file", "Write":
-            let content = input["Content"]?.string
-                ?? input["CodeContent"]?.string
-                ?? input["content"]?.string
-            guard let content else { return nil }
-            let added = content.split(separator: "\n", omittingEmptySubsequences: false).prefix(200).enumerated()
-                .map { Line(kind: "added", text: String($0.element), old: 0, new: $0.offset + 1) }
-            return Patch(created: true, hunks: [Hunk(lines: added)])
-        default:
-            return nil
-        }
-    }
-
-    private static func synthesizeMulti(items: [JSONValue]?, oldKey: String, newKey: String) -> Patch? {
-        guard let items else { return nil }
-        let hunks = items.compactMap { item -> Hunk? in
-            guard let oldText = item[oldKey]?.string,
-                  let newText = item[newKey]?.string else { return nil }
-            return makeHunk(oldText: oldText, newText: newText)
-        }
-        return hunks.isEmpty ? nil : Patch(created: false, hunks: hunks)
-    }
-
-    private static func makeHunk(oldText: String, newText: String) -> Hunk {
-        let removed = oldText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-            .map { Line(kind: "removed", text: String($0.element), old: $0.offset + 1, new: 0) }
-        let added = newText.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-            .map { Line(kind: "added", text: String($0.element), old: 0, new: $0.offset + 1) }
-        return Hunk(lines: removed + added)
+    /// 改动方式的说明；普通的改动没有。
+    var label: String? {
+        if created == true { return String(localized: "新文件") }
+        if overwrite == true { return String(localized: "整份重写") }
+        if replaceAll == true { return String(localized: "全部替换") }
+        return nil
     }
 }
 
