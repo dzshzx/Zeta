@@ -19,14 +19,6 @@ import (
 
 const maxArtifactBytes = 512 * 1024
 
-// 产物的种类：界面按它决定怎么预览。
-const (
-	ArtifactImage    = "image"    // 图片：用 Image 指的位置经 sessions.image 取，不读成文字
-	ArtifactMarkdown = "markdown" // Markdown 文字
-	ArtifactText     = "text"     // 别的文字
-	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
-)
-
 // ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名，再跟「/」和这份文件的版本（artifactVersion）。
 // 界面按位置缓存取到的图，产物被重写后版本变了、位置跟着变，界面才会重新取；取图时只看文件名，版本可以不带。
 const ArtifactImagePrefix = "agy-artifact:"
@@ -97,7 +89,7 @@ func (r *ArtifactReader) head(path, name string, info os.FileInfo) artifactHead 
 	}
 	head := readHead(path)
 	h := artifactHead{size: info.Size(), modTime: info.ModTime(), kind: artifactKind(name, head)}
-	if h.kind == ArtifactMarkdown || h.kind == ArtifactText {
+	if h.kind == coreapi.ArtifactMarkdown || h.kind == coreapi.ArtifactText {
 		h.preview = artifactPreview(head)
 	}
 	if r.heads == nil || len(r.heads) >= maxArtifactHeads {
@@ -138,7 +130,7 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 			Size:       info.Size(),
 			Preview:    head.preview,
 		}
-		if item.Kind == ArtifactImage {
+		if item.Kind == coreapi.ArtifactImage {
 			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name + "/" + artifactVersion(info)}
 		}
 		item.Group = artifactGroup(item)
@@ -177,7 +169,7 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 		buf = trimPartialRune(buf[:maxArtifactBytes])
 	}
 	head := trimPartialRune(buf[:min(len(buf), artifactHeadBytes)])
-	if out.Kind = artifactKind(name, head); out.Kind == ArtifactMarkdown || out.Kind == ArtifactText {
+	if out.Kind = artifactKind(name, head); out.Kind == coreapi.ArtifactMarkdown || out.Kind == coreapi.ArtifactText {
 		out.Content, out.Truncated = strings.ToValidUTF8(string(buf), "\uFFFD"), truncated
 	}
 	return out, nil
@@ -245,23 +237,23 @@ func readHead(path string) []byte {
 func artifactKind(name string, head []byte) string {
 	switch {
 	case sessionproto.ImageMime(head) != "":
-		return ArtifactImage
+		return coreapi.ArtifactImage
 	case !utf8.Valid(head) || strings.IndexByte(string(head), 0) >= 0:
-		return ArtifactBinary
+		return coreapi.ArtifactBinary
 	}
 	switch strings.ToLower(filepath.Ext(name)) {
 	case ".md", ".markdown":
-		return ArtifactMarkdown
+		return coreapi.ArtifactMarkdown
 	}
-	return ArtifactText
+	return coreapi.ArtifactText
 }
 
 // artifactGroup 是产物在界面上归哪一组（界面按它把产物分成几块画，组内保持清单的顺序）：带着取图位置的图片、能读成文字的、其余。
 func artifactGroup(a ArtifactInfo) string {
 	switch {
-	case a.Kind == ArtifactImage && a.Image != nil:
+	case a.Kind == coreapi.ArtifactImage && a.Image != nil:
 		return coreapi.ArtifactGroupImage
-	case a.Kind == ArtifactMarkdown || a.Kind == ArtifactText:
+	case a.Kind == coreapi.ArtifactMarkdown || a.Kind == coreapi.ArtifactText:
 		return coreapi.ArtifactGroupDocument
 	}
 	return coreapi.ArtifactGroupOther
