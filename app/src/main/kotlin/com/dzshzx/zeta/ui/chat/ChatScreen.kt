@@ -1012,7 +1012,7 @@ private fun sendDraft(
     draft.attachments.clear()
     draft.uploads.clear()
     // 发出去了：存着的那份马上清掉，不等停手存盘
-    hub.drafts.save(draft)
+    hub.drafts.save(draft, cleared = true)
 }
 
 private const val MaxAttachments = 4

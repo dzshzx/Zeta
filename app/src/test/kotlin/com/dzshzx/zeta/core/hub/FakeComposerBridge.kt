@@ -105,20 +105,52 @@ internal class FakeComposerBridge(
         drafts.applyHubDrafts(store.stored(), store.previews())
     }
 
-    override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) {
-        store.save(key, record, images)
-        drafts.applyHubReply(store.stored(), store.previews())
+    /** 设为 true 时草稿写操作先排队，由测试用 [completeNextWrite] / [failNextWrite] 按顺序决定回包（模拟在途的中枢调用）。 */
+    var deferWrites = false
+
+    private class PendingWrite(
+        val keys: List<String>,
+        val change: () -> Unit,
+        val apply: () -> Unit,
+    )
+
+    private val pendingWrites = ArrayDeque<PendingWrite>()
+
+    val pendingWriteCount: Int
+        get() = pendingWrites.size
+
+    private fun write(keys: List<String>, change: () -> Unit) {
+        val op =
+            PendingWrite(keys, change) {
+                change()
+                drafts.applyHubReply(store.stored(), store.previews(), keys)
+            }
+        if (deferWrites) pendingWrites.addLast(op) else op.apply()
     }
 
-    override fun rekeyDraft(from: String, to: String) {
-        store.rekey(from, to)
-        drafts.applyHubReply(store.stored(), store.previews())
+    /** 中枢写成了排在最前的那个写操作并回包。 */
+    fun completeNextWrite() = pendingWrites.removeFirst().apply()
+
+    /** 排在最前的那个写操作这边当作没写成；[applied] 为 true 时中枢其实已经写了（调用超时之类）。 */
+    fun failNextWrite(applied: Boolean = false) {
+        val op = pendingWrites.removeFirst()
+        if (applied) op.change()
+        drafts.applyHubWriteFailed(op.keys)
     }
 
-    override fun forgetDrafts(keys: Collection<String>) {
-        store.forget(keys)
-        drafts.applyHubReply(store.stored(), store.previews())
+    /** 依次写成全部排着的写操作。 */
+    fun completeAllWrites() {
+        while (pendingWrites.isNotEmpty()) completeNextWrite()
     }
+
+    override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) =
+        write(listOf(key)) { store.save(key, record, images) }
+
+    override fun rekeyDraft(from: String, to: String) =
+        write(listOf(from, to)) { store.rekey(from, to) }
+
+    override fun forgetDrafts(keys: Collection<String>) =
+        write(keys.toList()) { store.forget(keys) }
 
     override fun readDraftImage(id: String): ByteArray? = store.images[id]
 

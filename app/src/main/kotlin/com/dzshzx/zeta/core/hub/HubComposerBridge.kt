@@ -155,7 +155,7 @@ class HubComposerBridge(
     }
 
     override fun saveDraft(key: String, record: DraftRecord?, images: Map<String, String>) =
-        mutateDrafts("drafts.save") {
+        mutateDrafts("drafts.save", listOf(key)) {
             HubComposerDecoder.encodeSaveParams(key, record, images, persistedImageIds())
         }
 
@@ -165,7 +165,7 @@ class HubComposerBridge(
             put("from", from)
             put("to", to)
         }
-        mutateDrafts("drafts.rekey") { params }
+        mutateDrafts("drafts.rekey", listOf(from, to)) { params }
     }
 
     override fun forgetDrafts(keys: Collection<String>) {
@@ -174,16 +174,20 @@ class HubComposerBridge(
         val params = buildJsonObject {
             putJsonArray("keys") { clean.forEach { add(JsonPrimitive(it)) } }
         }
-        mutateDrafts("drafts.forget") { params }
+        mutateDrafts("drafts.forget", clean) { params }
     }
 
-    private fun mutateDrafts(method: String, buildParams: () -> JsonObject) {
-        submitDraftTask { client ->
+    /** 草稿写操作：成了用回包刷新草稿簿并清 [keys] 的未同步标记；取不到中枢或调用出错时把 [keys] 记回未同步。 */
+    private fun mutateDrafts(method: String, keys: List<String>, buildParams: () -> JsonObject) {
+        val failed: () -> Unit = {
+            main.post { if (!closed.get()) drafts.applyHubWriteFailed(keys) }
+        }
+        submitDraftTask(onFailed = failed) { client ->
             val raw = client.call(method, buildParams()).jsonObject
             val reply = HubComposerDecoder.decodeDraftsReply(raw)
             updatePersistedImages(reply.records)
             main.post {
-                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews)
+                if (!closed.get()) drafts.applyHubReply(reply.records, reply.previews, keys)
             }
         }
     }
@@ -438,15 +442,21 @@ class HubComposerBridge(
         }
     }
 
-    private fun submitDraftTask(block: (ZetaHubClient) -> Unit) {
+    /** 在草稿 RPC 线程上执行 [block]；取不到客户端或 [block] 抛错时调 [onFailed]（桥已关闭时不调）。 */
+    private fun submitDraftTask(onFailed: () -> Unit = {}, block: (ZetaHubClient) -> Unit) {
         if (closed.get()) return
         runCatching {
             rpcExecutor.execute {
                 if (closed.get()) return@execute
-                val client = binding.obtain() ?: return@execute
+                val client = binding.obtain()
+                if (client == null) {
+                    onFailed()
+                    return@execute
+                }
                 runCatching { block(client) }
                     .onFailure { err ->
                         DiagLog.warn(DiagTopic.App, "zeta-hub 草稿操作失败：${err.message}")
+                        onFailed()
                     }
             }
         }
