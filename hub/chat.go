@@ -76,12 +76,13 @@ type chatConn struct {
 // slowCall：一个请求等应答超过这么久就记进运行日志。
 const slowCall = 2 * time.Second
 
-// Call 把请求交给连接：Client 建在连接之前，经它转一手。没成的、等了很久的记一行（方法名、等了多久、出的错），
-// 对话卡在「正在载入」时从运行日志里看得出在等哪个请求。
+// Call 把请求交给连接：Client 建在连接之前，经它转一手。等了很久的记一行（方法名、等了多久、出的错），
+// 对话卡在「正在载入」时从运行日志里看得出在等哪个请求。很快就出错的不记：有些本来就会出错（主机上没有那个工具时订阅它的额度、
+// 断开时还在途中的请求），出的错调用方自己处理。
 func (c *chatConn) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
 	start := time.Now()
 	result, err := c.link.Call(ctx, method, params)
-	if took := time.Since(start); err != nil || took >= slowCall {
+	if took := time.Since(start); took >= slowCall {
 		log.Printf("chat: conn[%s] call %s took=%v err=%v", c.id, method, took.Round(time.Millisecond), err)
 	}
 	return result, err
