@@ -220,34 +220,39 @@ abstract class GoProgramTask : DefaultTask() {
 
 val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 
+/** 仓根 cli/：claude-switch 与 agent-usage 两个命令行工具的 Go 模块。 */
+val cliModule: Directory = rootProject.layout.projectDirectory.dir("cli")
+
 /** 托管脚本 zeta_host.sh：放在 helper/host，zeta-helper 编进程序里；跑托管脚本的测试直接读它。 */
 val hostScriptFile: RegularFile = helperModule.file("host/zeta_host.sh")
 
 /**
  * APK 里带的 Linux 程序，程序名 → 编它的任务：
  * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。
- * - claude-switch：helper/go.mod 里 tool 一行的模块（github.com/dzshzx/claude-switch），账号页用它管多个 Claude 账号。
- *   版本由 go.mod、go.sum 定，源码按 go.sum 的哈希从模块缓存取，所以只看这两个文件。
+ * - claude-switch：仓根 cli/claude-switch，账号页用它管多个 Claude 账号。
+ *
+ * zeta-helper 链接 cli/ 里认账号、记读数的包，所以两个任务都读 cli/ 的源码。
  */
 val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
     mapOf(
         "zeta-helper" to
             tasks.register<GoProgramTask>("zetaHelper") {
                 pkg.set(".")
-                sources.from(helperModule)
+                module.set(helperModule)
+                sources.from(helperModule, cliModule)
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
             },
         "claude-switch" to
             tasks.register<GoProgramTask>("claudeSwitch") {
-                pkg.set("github.com/dzshzx/claude-switch")
-                sources.from(helperModule.file("go.mod"), helperModule.file("go.sum"))
+                pkg.set("./claude-switch")
+                module.set(cliModule)
+                sources.from(cliModule)
             },
     )
 
 goPrograms.forEach { (name, task) ->
     task.configure {
         targets.set(listOf("arm64", "amd64").associate { "linux/$it" to "$name/linux-$it" })
-        module.set(helperModule)
         outputDir.set(layout.buildDirectory.dir("generated/$name"))
         linkVars.convention(emptyMap())
     }

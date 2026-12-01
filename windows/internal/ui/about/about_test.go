@@ -192,7 +192,7 @@ func TestLicensesCoverLinkedModules(t *testing.T) {
 			t.Errorf("the Windows program links %s, missing from the licenses; run hub/scripts/assets.sh", m)
 		}
 	}
-	for _, m := range linked(t, "../../../../helper", "linux", "./...", "tool") {
+	for _, m := range linked(t, "../../../../helper", "linux", "./...") {
 		if !have["host "+m] {
 			t.Errorf("the host programs link %s, missing from the licenses; run hub/scripts/assets.sh", m)
 		}

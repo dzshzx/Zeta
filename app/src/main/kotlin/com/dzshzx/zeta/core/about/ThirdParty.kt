@@ -202,8 +202,8 @@ internal object ThirdParty {
         )
 
     /**
-     * zeta-helper（仓根 helper/，Go）静态链接的 Go 标准库之外的模块，和 helper/go.mod 的 require 一一对应、版本相同
-     * （ThirdPartyTest 核对）。按 go.mod 的 tool 编进 APK 的程序也是 require 里的模块，一样在这里列一条。
+     * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go.mod 的 require 里本仓以外的模块一一对应、版本相同
+     * （ThirdPartyTest 核对）。随包带的 claude-switch（仓根 cli/claude-switch）只用标准库。
      */
     val GO_MODULES: List<Component>
         get() =
@@ -223,22 +223,6 @@ internal object ThirdParty {
                     url = "https://go.googlesource.com/text",
                     copyright = listOf("Copyright 2009 The Go Authors."),
                     note = Strings.thirdPartyXTextNote(),
-                ),
-                Component(
-                    name = "github.com/dzshzx/claude-switch",
-                    version = "v0.0.6",
-                    license = "MIT",
-                    url = "https://github.com/dzshzx/claude-switch",
-                    copyright = listOf("Copyright (c) 2026 dzshzx"),
-                    note = Strings.thirdPartyClaudeSwitchNote(),
-                ),
-                Component(
-                    name = "github.com/dzshzx/agent-usage",
-                    version = "v0.0.3",
-                    license = "MIT",
-                    url = "https://github.com/dzshzx/agent-usage",
-                    copyright = listOf("Copyright (c) 2026 dzshzx"),
-                    note = Strings.thirdPartyAgentUsageNote(),
                 ),
             )
 

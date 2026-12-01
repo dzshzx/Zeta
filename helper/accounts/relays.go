@@ -30,8 +30,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dzshzx/Zeta/cli/claude-switch/account"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/claude-switch/account"
 )
 
 // Relay 是一个中转（非账号目标），accounts.list 的 relays 一项。没有密钥的值。

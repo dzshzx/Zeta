@@ -1,6 +1,7 @@
 package hostlink
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -56,8 +57,10 @@ func buildHelper(dir string) (map[string][]byte, error) {
 	return binaries, nil
 }
 
-// helperRead 打开一遍 helper 的源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
-var helperRead = sync.OnceValue(func() error { return testinput.Tree(helperSource) })
+// helperRead 打开一遍 helper 和它链接的 cli/ 的源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
+var helperRead = sync.OnceValue(func() error {
+	return errors.Join(testinput.Tree(helperSource), testinput.Tree(filepath.Join("..", "testdata", "cli")))
+})
 
 // testHelper 是编好的 zeta-helper。
 func testHelper() *Program {

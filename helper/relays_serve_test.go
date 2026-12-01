@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/cli/claude-switch/account"
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/claude-switch/account"
 )
 
 // serve 的中转方法（accounts.relay_save、relay_remove、relay_models，换过去用 accounts.switch）：参数和结果的 JSON、密钥不回传，
