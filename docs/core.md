@@ -210,7 +210,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 额度都是 Claude Code 给的。各账号最近一次的数存在 `~/.cache/zeta-quota/`（按 `~/.claude.json` 里的登录编号分开，同一台上各个包共用），换了号读到的就是新号的。这一组只读写小文件，快。数从三条路进来，存进同一份：
 
 - 对话输出里的 `rate_limit_event`（模型请求的响应头带着 5 小时和每周窗口，数变了 Claude Code 就发一条）：核心收到就把 `rate_limit_info` 并进存着的额度（`conv.Deps.Quota` → `helper/accounts.go` 的 `quotaSink` → `QuotaStore.Event`），客户端不用转交。
-- 核心起或接上对话进程时顺便问一次 get_usage（排在 initialize 之后），成功的应答存进去（`QuotaStore.Usage`）；这台主机上同一份登录 5 分钟内只问一次（`autoQuotaEvery`），Claude Code 取额度的接口会限流；登录换了（重新登录、换号，`QuotaStore.LoginStamp` 变了）以后起的头一个进程照问。
+- 核心起或接上对话进程时顺便问一次 get_usage（排在 initialize 之后），成功的应答存进去（`QuotaStore.Usage`）；这台主机上同一份登录 5 分钟内只问一次（`autoQuotaEvery`），Claude Code 取额度的接口会限流；登录换了（重新登录、换号，`QuotaStore.LoginStamp` 变了）以后起的头一个进程照问；问了但进程的连接先结束、没等到应答的（取模型清单的临时对话拿到清单就结束）不算问过（`Quota.QueryDropped`）。
 - 客户端要马上刷新时（打开额度页、点刷新）：`conv.quota` 借开着的进程问，应答交给 `quota.usage`；没有开着的进程时客户端自己单起一个只答这个问题的 Claude Code，同样交给 `quota.usage`。
 
 三条路进来的数（`QuotaStore.Event`、`QuotaStore.Usage`）也都交给 [agent-usage](https://github.com/dzshzx/agent-usage) 的 `reading` 包，在进程内记进那台主机上它的数据目录（`~/.local/share/agent-usage`，按 claude-switch 的切换记录分账号，每周读数有变化才追加一行）：agent-usage 统计各账号的用量和折算金额，靠这些读数估算每周额度，Claude Code 不把额度写进文件，别处拿不到。记不下只写日志，不影响这边的额度。

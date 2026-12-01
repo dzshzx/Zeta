@@ -99,6 +99,8 @@ type Quota interface {
 	// ClaimQuery：刚起或刚接上进程，要不要顺便问一次 get_usage；返回 true 时算作问过了。
 	// 由它定多久问一次（Claude Code 取额度的接口会限流），对话只管问。
 	ClaimQuery() bool
+	// QueryDropped：ClaimQuery 答了 true 的那次没等到应答，进程的连接先结束了；这次不算问过。
+	QueryDropped()
 	// Usage 收下 get_usage 的应答（control_response 的 response.response，原样）。
 	Usage(response json.RawMessage)
 	// Subscribed 是这台主机在用订阅账号；在用中转（claude-switch 的非账号目标）时为假，那时没有订阅额度，conv.quota 不问。

@@ -21,6 +21,17 @@ type process struct {
 	waiting map[string]func(controlResponse)
 	// 已经提示过的插件错误（plugin_errors 每一轮的 init 里都有，同一个进程每条只提示一次）
 	pluginErrors map[pluginError]bool
+	// quotaAsk 是起进程时顺便问了额度、还在等应答的那个去处；没问或已经答了时为 nil。
+	quotaAsk Quota
+}
+
+// dropQuotaAsk：这条连接到此为止，之后到的应答不再读。问了的额度还没答就告诉额度存储这次没问成（Claude Code 的应答要
+// 联网取数，拿到模型清单就结束的临时对话等不到它）。
+func (p *process) dropQuotaAsk() {
+	if q := p.quotaAsk; q != nil {
+		p.quotaAsk = nil
+		q.QueryDropped()
+	}
 }
 
 // controlResponse 是 control_response 里的 response 一项。
@@ -301,7 +312,9 @@ func (c *Conversation) autoQueryQuota(p *process) {
 	if q == nil || !q.ClaimQuery() {
 		return
 	}
+	p.quotaAsk = q
 	p.request(usageRequest(), func(r controlResponse) {
+		p.quotaAsk = nil
 		if r.ok() {
 			q.Usage(r.Response)
 		}
@@ -381,6 +394,7 @@ func (c *Conversation) closeProcess(end bool) {
 		return
 	}
 	c.proc = nil
+	p.dropQuotaAsk()
 	c.abortRewind(errClosed.Msg)
 	if end {
 		p.link.Stop()
@@ -421,6 +435,7 @@ func (c *Conversation) onExit(p *process, e Exit) {
 		return
 	}
 	c.proc = nil
+	p.dropQuotaAsk()
 	c.abortRewind(locales.M("rewindProcessExited"))
 	// 连接意外断开时进程可能还活着：照样留给看门狗按闲置超时收
 	p.link.Leave()

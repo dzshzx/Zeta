@@ -21,6 +21,7 @@ type fakeAgyQuota struct {
 
 func (q *fakeAgyQuota) RateLimit(json.RawMessage) {}
 func (q *fakeAgyQuota) ClaimQuery() bool          { return false }
+func (q *fakeAgyQuota) QueryDropped()             {}
 func (q *fakeAgyQuota) Subscribed() bool          { return q.subscribed }
 func (q *fakeAgyQuota) Usage(raw json.RawMessage) { q.usages = append(q.usages, string(raw)) }
 
