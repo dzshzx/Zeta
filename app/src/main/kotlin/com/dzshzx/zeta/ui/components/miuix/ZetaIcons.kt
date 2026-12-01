@@ -83,6 +83,15 @@ object ZetaIcons {
         }
     }
 
+    /** 相机：拍照。 */
+    val Camera: ImageVector by lazy {
+        icon {
+            line(
+                "M5.85 6.75H7.6L8.75 4.9a1.7 1.7 0 0 1 1.45-.8h3.6a1.7 1.7 0 0 1 1.45.8L16.4 6.75h1.75a3 3 0 0 1 3 3v7.15a3 3 0 0 1-3 3H5.85a3 3 0 0 1-3-3V9.75a3 3 0 0 1 3-3ZM12 9.75a3.35 3.35 0 1 0 0 6.7a3.35 3.35 0 1 0 0-6.7Z",
+            )
+        }
+    }
+
     /** 归档。 */
     val Archive: ImageVector by lazy {
         icon {

@@ -141,7 +141,7 @@
             android:exported="true"
             android:grantUriPermissions="false"
             android:permission="android.permission.MANAGE_ACCESSIBILITY" />
-        <!-- 看大图时分享：把缓存里的那张图按次授权给接收的应用读（authority 和 AppVariant.authority("images") 一致） -->
+        <!-- 看大图时分享、附件菜单的拍照：把缓存里的那张图按次授权给接收的应用读、给相机写（authority 和 AppVariant.authority("images") 一致） -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.images"

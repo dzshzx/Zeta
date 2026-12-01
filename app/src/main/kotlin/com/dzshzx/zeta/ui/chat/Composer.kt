@@ -180,6 +180,7 @@ fun Composer(
     commands: List<SlashCommand>,
     configCommandsEnabled: Boolean = false,
     onPickImages: () -> Unit,
+    onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     /** 引用 Linux 里的文件夹（从手机这边选）；对话在远程主机上时没有这一项（null）。 */
     onPickFolder: (() -> Unit)?,
@@ -257,7 +258,14 @@ fun Composer(
                 TalkHint(talk, cancelling, Modifier.weight(1f).padding(start = 6.dp))
             } else {
                 val attachEntries =
-                    attachMenu(onPickImages, onPickFiles, onPickFolder, onEnterPath, onOpenPrompts)
+                    attachMenu(
+                        onPickImages,
+                        onTakePhoto,
+                        onPickFiles,
+                        onPickFolder,
+                        onEnterPath,
+                        onOpenPrompts,
+                    )
                 BarMenuButton(
                     description = Strings.composerAttach(),
                     entries = attachEntries,
@@ -605,9 +613,10 @@ private fun listeningText(phase: SpeechPhase): String =
     if (phase == SpeechPhase.Finishing) Strings.composerRecognizing()
     else Strings.composerListening()
 
-/** 附件菜单：图片、文件、文件夹（有的话）、输入路径一组，常用指令单独一组。 */
+/** 附件菜单：图片、拍照、文件、文件夹（有的话）、输入路径一组，常用指令单独一组。 */
 private fun attachMenu(
     onPickImages: () -> Unit,
+    onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onPickFolder: (() -> Unit)?,
     onEnterPath: () -> Unit,
@@ -618,6 +627,7 @@ private fun attachMenu(
             items =
                 listOfNotNull(
                     MenuItem(Strings.composerMenuImages(), MiuixIcons.Image, onPickImages),
+                    MenuItem(Strings.composerMenuCamera(), ZetaIcons.Camera, onTakePhoto),
                     MenuItem(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onPickFiles),
                     onPickFolder?.let {
                         MenuItem(Strings.composerMenuFolder(), MiuixIcons.Folder, it)

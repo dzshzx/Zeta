@@ -599,6 +599,7 @@ private fun ConversationBody(
                 prompts = prompts,
                 pathAttach = pathAttach,
                 onPickImages = pickers::pickImages,
+                onTakePhoto = pickers::takePhoto,
                 onPickFiles = pickers::pickFiles,
                 onRemoveFile = sink::remove,
                 onOpenTasks = onOpenTasks,
@@ -860,6 +861,7 @@ private fun ConversationInput(
     prompts: PromptsUi,
     pathAttach: PathAttach,
     onPickImages: () -> Unit,
+    onTakePhoto: () -> Unit,
     onPickFiles: () -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
     onOpenTasks: (String) -> Unit,
@@ -915,6 +917,7 @@ private fun ConversationInput(
             commands = conversation.commands,
             configCommandsEnabled = openConfig != null,
             onPickImages = onPickImages,
+            onTakePhoto = onTakePhoto,
             onPickFiles = onPickFiles,
             // 手机上的文件夹只有手机本机的 Debian 绑得进去
             onPickFolder = pathAttach::openFolder.takeIf { conversation.backend == Backends.LOCAL },

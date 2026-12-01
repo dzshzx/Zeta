@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 看大图时分享的图：只开放缓存里的 shared_images 一个目录（core/ImageExport.kt 的 ShareDir）。 -->
+<!-- 只开放缓存里的两个目录：看大图时分享的图（core/ImageExportAndroid.kt 的 ShareDir）、附件菜单拍的照片（core/CameraPhotos.kt 的 DIR）。 -->
 <paths>
+    <cache-path name="camera" path="camera/" />
     <cache-path name="shared_images" path="shared_images/" />
 </paths>

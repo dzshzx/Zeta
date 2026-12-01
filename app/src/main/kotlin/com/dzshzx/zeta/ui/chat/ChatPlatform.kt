@@ -24,8 +24,8 @@ interface ChatPlatform {
     @Composable fun ReadAloudButton(answer: AnswerItem)
 
     /**
-     * 附件菜单里「图片」「文件」用的系统选择器，选好的（最多 [com.dzshzx.zeta.core.FileLimits.MAX_FILES] 个）都交给
-     * [onPicked]：两者只是选的界面不同， 图片也是复制原文件进主机。
+     * 附件菜单里「图片」「拍照」「文件」用的系统选择器和相机，选好的（最多 [com.dzshzx.zeta.core.FileLimits.MAX_FILES] 个）、 拍好的都交给
+     * [onPicked]：三者只是来的界面不同，图片和照片也是复制原文件进主机。
      */
     @Composable fun rememberFilePickers(onPicked: (List<PickedFile>) -> Unit): FilePickers
 
@@ -70,9 +70,12 @@ interface ChatPlatform {
     }
 }
 
-/** 打开系统的选择器（见 [ChatPlatform.rememberFilePickers]）。 */
+/** 打开系统的选择器、相机（见 [ChatPlatform.rememberFilePickers]）。 */
 interface FilePickers {
     fun pickImages()
+
+    /** 打开系统相机拍一张；没有能拍照的应用时提示一句。 */
+    fun takePhoto()
 
     fun pickFiles()
 }
