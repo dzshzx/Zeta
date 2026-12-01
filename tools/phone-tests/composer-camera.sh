@@ -32,11 +32,11 @@ open_camera() {
 new_chat
 open_camera
 # 快门露出来时相机还可能没准备好，头一两下点按会丢：点到出现确认这一步为止
-for ((i = 0; i < 8; i++)); do
+shutter() {
   vd tap-text '^快门$' >/dev/null || true
-  wait_text '^完成$' 3 && break
-done
-if [[ -z $(vd nodes '^完成$') ]]; then
+  wait_text '^完成$' 3
+}
+if ! until_ok 24 shutter; then
   echo "按了快门没到确认这一步：$(vd nodes | head -20)"
   vd shot no-review.png >/dev/null
   exit 1
@@ -45,21 +45,14 @@ vd tap-text '^完成$' >/dev/null
 
 # 缩小图做好之前输入栏里先是带文件名的小标签（名字是文字），做好了才是缩略图（名字是说明，第四列）
 thumbnail() { [[ -n $(vd nodes '^IMG_[0-9_]+\.jpg$' | awk -F'\t' '$4 != ""') ]]; }
-for ((i = 0; i < 40; i++)); do
-  thumbnail && break
-  sleep 0.5
-done
-if ! thumbnail; then
+if ! until_ok 20 thumbnail; then
   echo "输入栏里没出现照片的缩略图：$(vd nodes | head -20)"
   vd shot no-thumbnail.png >/dev/null
   exit 1
 fi
 vd shot attached.png >/dev/null
-for ((i = 0; i < 30; i++)); do
-  [[ -n $(copies) ]] && break
-  sleep 0.5
-done
-if [[ -z $(copies) ]]; then
+has_copy() { [[ -n $(copies) ]]; }
+if ! until_ok 15 has_copy; then
   echo "照片没复制进 Debian：$(android "ls $FILES | tail -5")"
   exit 1
 fi

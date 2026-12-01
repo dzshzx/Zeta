@@ -361,21 +361,14 @@ func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Proce
 		return nil, err
 	}
 	// 标准输出、标准错误用自己建的管道，不用 cmd.StdoutPipe、cmd.StderrPipe：那两个的读端在 cmd.Wait 看到进程退出时就被关掉，
-	// 调用方还没读走的输出会丢。sshlink.Process 的用法是 Wait 和读可以同时进行（SSH 会话就是这样），本机这条照样做到。
-	stdout, stdoutW, err := outputPipe()
-	if err != nil {
-		_ = stdin.Close()
-		return nil, err
+	// 调用方还没读走的输出会丢，做不到 sshlink.Process 写明的那几条。
+	stdout, stdoutW, outErr := outputPipe()
+	stderr, stderrW, errErr := outputPipe()
+	if err = errors.Join(outErr, errErr); err == nil {
+		cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+		err = cmd.Start()
 	}
-	stderr, stderrW, err := outputPipe()
-	if err != nil {
-		_ = stdin.Close()
-		_, _ = stdout.f.Close(), stdoutW.Close()
-		return nil, err
-	}
-	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
-	err = cmd.Start()
-	// 写端已经交给子进程（没起成就没人写了）：这边关掉，子进程那头都关了读端才读得到结尾
+	// 写端已经交给子进程（没起成就没人写了）：这边关掉，子进程那头都关了读端才读得到结尾。没建成的那条是 nil，关它只返回出错
 	_, _ = stdoutW.Close(), stderrW.Close()
 	if err != nil {
 		_, _, _ = stdin.Close(), stdout.f.Close(), stderr.f.Close()
