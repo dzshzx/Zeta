@@ -1,0 +1,158 @@
+package agystore
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+const imageTestSID = "0a1b2c3d-0000-4000-8000-000000000001"
+
+func testPNG(tail string) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), tail...) }
+
+func mustWrite(t *testing.T, path string, data []byte) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 产物按内容分种类：图片不读成文字（一张 PNG 读成文字是几十万字的乱码，界面画它会卡死），只给出取图的位置；
+// 认不出的二进制不带正文；文字截在完整的字上。
+func TestArtifactKinds(t *testing.T) {
+	agyDir := t.TempDir()
+	brain := filepath.Join(agyDir, "brain", imageTestSID)
+	png := append(testPNG(""), make([]byte, 4096)...)
+	mustWrite(t, filepath.Join(brain, "mockup.png"), png)
+	mustWrite(t, filepath.Join(brain, "plan.md"), []byte("# 计划\n正文"))
+	mustWrite(t, filepath.Join(brain, "notes.txt"), []byte("plain"))
+	mustWrite(t, filepath.Join(brain, "dump.bin"), []byte{0x00, 0xff, 0xfe, 0x01})
+	// 文字正好在一个汉字中间超过上限：前面是 ASCII，上限处是三字节的汉字
+	long := strings.Repeat("a", maxArtifactBytes-1) + strings.Repeat("字", 10)
+	mustWrite(t, filepath.Join(brain, "long.txt"), []byte(long))
+
+	kinds := map[string]ArtifactInfo{}
+	for _, a := range ListArtifacts(agyDir, imageTestSID) {
+		kinds[a.Name] = a
+	}
+	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText} {
+		if kinds[name].Kind != want {
+			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
+		}
+	}
+	img := kinds["mockup.png"].Image
+	if img == nil || img.Kind != "session" || img.File != TranscriptPath(agyDir, imageTestSID) || img.Ref != ArtifactImagePrefix+"mockup.png" {
+		t.Fatalf("图片产物的位置 = %+v", img)
+	}
+	if kinds["plan.md"].Image != nil {
+		t.Error("文字产物不该带图片位置")
+	}
+
+	for _, name := range []string{"mockup.png", "dump.bin"} {
+		got, err := ReadArtifact(agyDir, imageTestSID, name)
+		if err != nil || got.Content != "" || got.Kind != kinds[name].Kind || got.Size == 0 {
+			t.Errorf("%s 不该带正文：%+v err=%v", name, got, err)
+		}
+	}
+	if got, err := ReadArtifact(agyDir, imageTestSID, "plan.md"); err != nil || got.Kind != ArtifactMarkdown || got.Content != "# 计划\n正文" || got.Truncated {
+		t.Errorf("plan.md：%+v err=%v", got, err)
+	}
+	got, err := ReadArtifact(agyDir, imageTestSID, "long.txt")
+	if err != nil || got.Kind != ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
+		t.Errorf("long.txt：种类 %q，截断 %v，长度 %d，合法 UTF-8 %v，err=%v", got.Kind, got.Truncated, len(got.Content), utf8.ValidString(got.Content), err)
+	}
+
+	mt, data, err := ReadSessionImage(agyDir, imageTestSID, img.Ref)
+	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(png) {
+		t.Fatalf("按位置取图片产物：类型 %q，%d 字节，err=%v", mt, len(raw), err)
+	}
+	for _, ref := range []string{ArtifactImagePrefix + "plan.md", ArtifactImagePrefix + "../" + imageTestSID + "/mockup.png", ArtifactImagePrefix + ".system_generated", MediaImagePrefix + "../mockup.png", MediaImagePrefix + "none.png"} {
+		if _, _, err := ReadSessionImage(agyDir, imageTestSID, ref); err == nil {
+			t.Errorf("位置 %q 应当被拒绝", ref)
+		}
+	}
+}
+
+// 会话记录里一步工具结果的 media 字段指向 logs/media 下的图：读历史时结果带上图的位置，按位置取得到；
+// 实时一侧按调用找到同一张图。
+func TestToolResultMediaInTimeline(t *testing.T) {
+	agyDir := t.TempDir()
+	transcript := TranscriptPath(agyDir, imageTestSID)
+	media := filepath.Join(filepath.Dir(transcript), "media")
+	mustWrite(t, filepath.Join(media, "step_2_media_0.png"), testPNG("shot"))
+	mustWrite(t, filepath.Join(media, "step_2_media_1.mp4"), []byte("video"))
+	lines := []string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>看图</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"read_file","args":{"Path":"\"/w/shot.png\""}},{"name":"read_file","args":{"Path":"\"/w/a.txt\""}}]}`,
+		// uri 里是另一台主机上的家目录：只认文件名，会话目录搬过也取得到
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Showing binary file of type image/png","media":[` +
+			`{"mime_type":"image/png","uri":"file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/logs/media/step_2_media_0.png"},` +
+			`{"mime_type":"video/mp4","uri":"file:///home/other/.gemini/antigravity-cli/brain/` + imageTestSID + `/.system_generated/logs/media/step_2_media_1.mp4"},` +
+			`{"mime_type":"image/png","uri":"file:///etc/passwd"}]}`,
+		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","content":"hello"}`,
+	}
+	mustWrite(t, transcript, []byte(strings.Join(lines, "\n")+"\n"))
+
+	tl, err := ReadTimeline(transcript)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var results []any
+	for _, ev := range tl.Events {
+		if ev["type"] != "user" {
+			continue
+		}
+		raw, _ := json.Marshal(ev)
+		var parsed struct {
+			Message struct {
+				Content []struct {
+					Type    string `json:"type"`
+					Content any    `json:"content"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		_ = json.Unmarshal(raw, &parsed)
+		for _, b := range parsed.Message.Content {
+			if b.Type == "tool_result" {
+				results = append(results, b.Content)
+			}
+		}
+	}
+	if len(results) != 2 {
+		t.Fatalf("工具结果 %d 条，应为 2：%v", len(results), results)
+	}
+	blocks, _ := results[0].([]any)
+	if len(blocks) != 2 {
+		t.Fatalf("带图的结果应是一段文字加一张图：%v", results[0])
+	}
+	text, _ := blocks[0].(map[string]any)
+	image, _ := blocks[1].(map[string]any)
+	if text["text"] != "Showing binary file of type image/png" || image["type"] != "image" || image["ref"] != MediaImagePrefix+"step_2_media_0.png" {
+		t.Fatalf("带图的结果 = %v", blocks)
+	}
+	if results[1] != "hello" {
+		t.Fatalf("不带图的结果照旧是一段文字：%v", results[1])
+	}
+	mt, data, err := ReadSessionImage(agyDir, imageTestSID, image["ref"].(string))
+	if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || mt != "image/png" || string(raw) != string(testPNG("shot")) {
+		t.Fatalf("按位置取工具结果里的图：类型 %q，err=%v", mt, err)
+	}
+
+	found := FindToolImages(agyDir, imageTestSID, "read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`))
+	if len(found) != 1 || found[0].Name != "step_2_media_0.png" || found[0].MediaType != "image/png" {
+		t.Fatalf("按调用找图 = %+v", found)
+	}
+	if got := FindToolImages(agyDir, imageTestSID, "read_file", "call-z", json.RawMessage(`{"Path":"/w/a.txt"}`)); len(got) != 0 {
+		t.Fatalf("读文字文件的那次调用不该配到别的调用的图：%+v", got)
+	}
+	if got := FindToolImages(agyDir, imageTestSID, "run_command", "call-y", json.RawMessage(`{"CommandLine":"ls"}`)); len(got) != 0 {
+		t.Fatalf("别的工具不该配到图：%+v", got)
+	}
+}

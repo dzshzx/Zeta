@@ -8,22 +8,47 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"unicode/utf8"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 const maxArtifactBytes = 512 * 1024
 
+// 产物的种类：界面按它决定怎么预览。
+const (
+	ArtifactImage    = "image"    // 图片：用 Image 指的位置经 sessions.image 取，不读成文字
+	ArtifactMarkdown = "markdown" // Markdown 文字
+	ArtifactText     = "text"     // 别的文字
+	ArtifactBinary   = "binary"   // 认不出的二进制，不能预览
+)
+
+// ArtifactImagePrefix 是图片产物在 sessions.image 里的位置前缀，后面跟产物文件名。
+const ArtifactImagePrefix = "agy-artifact:"
+
 // ArtifactInfo 是会话 brain/<sessionID> 目录下的一份产物摘要。
 type ArtifactInfo struct {
 	Name       string `json:"name"`
+	Kind       string `json:"kind"`
 	Summary    string `json:"summary,omitempty"`
 	UserFacing bool   `json:"userFacing,omitempty"`
 	UpdatedAt  string `json:"updatedAt,omitempty"`
 	Size       int64  `json:"size"`
+	// Image 是图片产物的位置（Kind 为 image 时才有），写法同聊天条目里会话记录的图。
+	Image *ArtifactImageRef `json:"image,omitempty"`
 }
 
-// ArtifactContent 是读取单份产物后的正文与元信息。
+// ArtifactImageRef 指向一张图片产物：File 是会话记录，Ref 是 ArtifactImagePrefix 加文件名，两项原样交给 sessions.image。
+type ArtifactImageRef struct {
+	Kind string `json:"kind"` // 固定为 session
+	File string `json:"file"`
+	Ref  string `json:"ref"`
+}
+
+// ArtifactContent 是读取单份产物后的正文与元信息。Content 只在 Kind 是 markdown、text 时有。
 type ArtifactContent struct {
 	Name      string `json:"name"`
+	Kind      string `json:"kind"`
 	Summary   string `json:"summary,omitempty"`
 	Content   string `json:"content"`
 	Truncated bool   `json:"truncated,omitempty"`
@@ -57,13 +82,18 @@ func ListArtifacts(agyDir, sessionID string) []ArtifactInfo {
 			continue
 		}
 		meta := readArtifactMeta(target + ".metadata.json")
-		out = append(out, ArtifactInfo{
+		item := ArtifactInfo{
 			Name:       name,
+			Kind:       artifactKind(name, readHead(target)),
 			Summary:    strings.TrimSpace(meta.Summary),
 			UserFacing: meta.UserFacing,
 			UpdatedAt:  strings.TrimSpace(meta.UpdatedAt),
 			Size:       info.Size(),
-		})
+		}
+		if item.Kind == ArtifactImage {
+			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name}
+		}
+		out = append(out, item)
 	}
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].UserFacing != out[j].UserFacing {
@@ -74,16 +104,10 @@ func ListArtifacts(agyDir, sessionID string) []ArtifactInfo {
 	return out
 }
 
-// ReadArtifact 读取单份产物内容，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，最多读取 512 KiB。
+// ReadArtifact 读取单份文字产物，拒绝路径穿越与指向 brain/<sessionID> 之外的符号链接，最多读取 512 KiB（截在完整的字上）。
+// 图片和认不出的二进制只给种类和大小，不带正文：图片按 ArtifactInfo.Image 另取。
 func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
-	if !isVisibleArtifactName(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
-		return ArtifactContent{}, errors.New("产物文件名不合法")
-	}
-	root, ok := resolveBrainDir(agyDir, sessionID)
-	if !ok {
-		return ArtifactContent{}, errors.New("找不到会话产物目录")
-	}
-	target, info, err := resolveArtifactFile(root, name)
+	target, info, err := artifactFile(agyDir, sessionID, name)
 	if err != nil {
 		return ArtifactContent{}, err
 	}
@@ -96,18 +120,73 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 	if err != nil {
 		return ArtifactContent{}, err
 	}
+	meta := readArtifactMeta(target + ".metadata.json")
+	out := ArtifactContent{Name: name, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
 	truncated := len(buf) > maxArtifactBytes
 	if truncated {
-		buf = buf[:maxArtifactBytes]
+		buf = trimPartialRune(buf[:maxArtifactBytes])
 	}
-	meta := readArtifactMeta(target + ".metadata.json")
-	return ArtifactContent{
-		Name:      name,
-		Summary:   strings.TrimSpace(meta.Summary),
-		Content:   string(buf),
-		Truncated: truncated,
-		Size:      info.Size(),
-	}, nil
+	if out.Kind = artifactKind(name, buf); out.Kind == ArtifactMarkdown || out.Kind == ArtifactText {
+		out.Content, out.Truncated = string(buf), truncated
+	}
+	return out, nil
+}
+
+// artifactFile 是产物 name 的真实路径：名字合法、在 brain/<sessionID> 里、是普通文件。
+func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {
+	if !isVisibleArtifactName(name) || filepath.Base(name) != name || strings.ContainsAny(name, `/\`) {
+		return "", nil, errors.New("产物文件名不合法")
+	}
+	root, ok := resolveBrainDir(agyDir, sessionID)
+	if !ok {
+		return "", nil, errors.New("找不到会话产物目录")
+	}
+	return resolveArtifactFile(root, name)
+}
+
+// artifactHeadBytes：认种类时看文件开头这么多字节。
+const artifactHeadBytes = 4096
+
+// readHead 读文件开头 artifactHeadBytes 字节，读不出时为空。
+func readHead(path string) []byte {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	buf := make([]byte, artifactHeadBytes)
+	n, _ := io.ReadFull(f, buf)
+	return trimPartialRune(buf[:n])
+}
+
+// artifactKind 按内容认产物的种类：先按文件头认图片，再看是不是合法的 UTF-8 文字（带 NUL 的不算），文字里 .md 的算 Markdown。
+// head 是文件开头的一段（已截在完整的字上）。
+func artifactKind(name string, head []byte) string {
+	switch {
+	case sessionproto.ImageMime(head) != "":
+		return ArtifactImage
+	case !utf8.Valid(head) || strings.IndexByte(string(head), 0) >= 0:
+		return ArtifactBinary
+	}
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".md", ".markdown":
+		return ArtifactMarkdown
+	}
+	return ArtifactText
+}
+
+// trimPartialRune 去掉 buf 末尾被截断的半个字（最多 3 字节）；末尾本来就是坏字节的不动，留给 utf8.Valid 判成二进制。
+func trimPartialRune(buf []byte) []byte {
+	for cut := 1; cut <= utf8.UTFMax-1 && cut <= len(buf); cut++ {
+		tail := buf[len(buf)-cut:]
+		if utf8.RuneStart(tail[0]) {
+			if !utf8.FullRune(tail) {
+				return buf[:len(buf)-cut]
+			}
+			return buf
+		}
+	}
+	return buf
 }
 
 func isVisibleArtifactName(name string) bool {

@@ -112,6 +112,8 @@ type rawStep struct {
 	ToolCallID      string    `json:"tool_call_id"`
 	ToolCalls       []rawTool `json:"tool_calls"`
 	TruncatedFields []string  `json:"truncated_fields"`
+	// Media 是这一步结果带的媒体文件（工具读到的图片），文件在会话的 logs/media 目录里。
+	Media []rawMedia `json:"media"`
 }
 
 type rawTool struct {
@@ -313,7 +315,7 @@ func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
 
 func (tb *timelineBuilder) applyGeneric(st rawStep, owner string) {
 	if call, ok := tb.pendingCalls.pop(st); ok {
-		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput()), owner)
+		tb.tl.add(genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media)), owner)
 	}
 }
 
@@ -467,8 +469,17 @@ func stepUsage(st rawStep) map[string]any {
 	}
 }
 
-func genericToolResultEvent(callID, status, output string) map[string]any {
+// genericToolResultEvent 是一步工具结果：文字 output，加上 images 各位置上的图（写法同 history 给 Claude Code 记录里图片的位置）。
+func genericToolResultEvent(callID, status, output string, images []string) map[string]any {
 	isErr := status == "ERROR" || status == "FAILED" || status == "CANCELED"
+	var content any = clipString(output)
+	if len(images) > 0 {
+		blocks := []any{map[string]any{"type": "text", "text": clipString(output)}}
+		for _, ref := range images {
+			blocks = append(blocks, map[string]any{"type": "image", "ref": ref})
+		}
+		content = blocks
+	}
 	return map[string]any{
 		"type": "user",
 		"message": map[string]any{
@@ -477,7 +488,7 @@ func genericToolResultEvent(callID, status, output string) map[string]any {
 					"type":        "tool_result",
 					"tool_use_id": callID,
 					"is_error":    isErr,
-					"content":     clipString(output),
+					"content":     content,
 				},
 			},
 		},

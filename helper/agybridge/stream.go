@@ -339,6 +339,9 @@ func (b *bridge) mergeToolFields(ts *turnStream, callID string, tr *trackedTool,
 	} else if agystore.IsSwarmTool(tr.name) && finished && !tr.done {
 		b.fillSwarmToolFromTranscript(callID, tr, u)
 	}
+	if finished && !tr.done {
+		b.fillToolImagesFromDisk(callID, tr)
+	}
 	if tr.name == "invoke_subagent" && tr.subagentID != "" && !tr.subagentStarted {
 		b.emitSubagentStarted(callID, tr)
 	}

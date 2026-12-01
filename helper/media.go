@@ -22,15 +22,15 @@ type recordImage struct {
 	Data      any `json:"data"`
 }
 
-// sessionImage 按 history 给出的位置（行号.块序号[.内层序号]，或 agy 会话的 "agy:<文件名>"）取回会话记录 path 里的一张图片。
+// sessionImage 按 history 给出的位置（行号.块序号[.内层序号]，或 agy 会话里的位置，见 agystore.IsImageRef）取回会话记录 path 里的一张图片。
 // 核心的 sessions.image 用它。
 func sessionImage(path, position string) (recordImage, error) {
-	if strings.HasPrefix(position, "agy:") {
+	if agystore.IsImageRef(position) {
 		agyDir, sid, ok := agystore.ParseTranscriptPath(path)
 		if !ok {
 			return recordImage{}, errors.New("not an agy transcript")
 		}
-		mt, data, err := agystore.ReadSavedImage(agyDir, sid, position)
+		mt, data, err := agystore.ReadSessionImage(agyDir, sid, position)
 		if err != nil {
 			return recordImage{}, err
 		}

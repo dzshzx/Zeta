@@ -928,7 +928,7 @@ func appendSubagentStep(sessionID string, events []map[string]any, pending callQ
 		return events, pending, hasPrompt
 	case "GENERIC":
 		if call, ok := pending.pop(st); ok {
-			events = append(events, genericToolResultEvent(call.id, st.Status, st.genericOutput()))
+			events = append(events, genericToolResultEvent(call.id, st.Status, st.genericOutput(), mediaImageRefs(st.Media)))
 		}
 		return events, pending, hasPrompt
 	}
