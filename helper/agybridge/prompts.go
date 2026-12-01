@@ -303,7 +303,15 @@ func isToolDenied(toolName string, denied []string) bool {
 	return false
 }
 
+// cancelReasonNewMessage 是撤回确认时 control_cancel_request 带的 reason（同 conv.CancelReasonNewMessage）：用户发了新消息。
+const cancelReasonNewMessage = "new_message"
+
 func (b *bridge) cancelPendingPrompts(all bool) {
+	b.cancelPendingPromptsFor(all, "")
+}
+
+// cancelPendingPromptsFor 撤回挂着的确认：all 为假时只撤协调者自己的（子代理发起的留着）；reason 非空时随撤回通知带上。
+func (b *bridge) cancelPendingPromptsFor(all bool, reason string) {
 	var kept []*pendingPrompt
 	var toCancel []*pendingPrompt
 	for _, pp := range b.prompts {
@@ -321,7 +329,11 @@ func (b *bridge) cancelPendingPrompts(all bool) {
 		} else {
 			_ = b.acp.reply(pp.rpcID, map[string]any{"outcome": map[string]any{"outcome": "cancelled"}})
 		}
-		b.emit(map[string]any{"type": "control_cancel_request", "request_id": pp.reqID})
+		ev := map[string]any{"type": "control_cancel_request", "request_id": pp.reqID}
+		if reason != "" {
+			ev["reason"] = reason
+		}
+		b.emit(ev)
 	}
 }
 

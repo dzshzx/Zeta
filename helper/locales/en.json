@@ -8,6 +8,7 @@
   "stepShellExit": "{output}\nExit code {code}",
   "stepShellNoOutputExit": "(No output)\nExit code {code}",
   "noticeContextCleared": "Context cleared. A new session starts below.",
+  "noticePromptCancelledByMessage": "This confirmation was cancelled by your new message",
   "noticeCompacted": "Context compacted",
   "noticeAutoCompacted": "Context auto-compacted",
   "noticeCompactedFrom": "Context compacted (was {tokens})",

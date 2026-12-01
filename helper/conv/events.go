@@ -49,9 +49,11 @@ type event struct {
 	Errors           []json.RawMessage `json:"errors"`
 
 	// control_request、control_cancel_request、control_response
-	RequestID string           `json:"request_id"`
-	Request   json.RawMessage  `json:"request"`
-	Response  *controlResponse `json:"response"`
+	RequestID string `json:"request_id"`
+	// control_cancel_request：撤回的缘由，只有 Antigravity 的桥报（ReasonNewMessage）；Claude Code 不带
+	Reason   string           `json:"reason"`
+	Request  json.RawMessage  `json:"request"`
+	Response *controlResponse `json:"response"`
 
 	// conversation_reset（/clear）
 	NewConversationID string `json:"new_conversation_id"`
@@ -130,8 +132,11 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 	case "control_request":
 		c.handleControlRequest(e, line)
 	case "control_cancel_request":
-		// Claude Code 自己撤回的（这一轮被打断、子代理被停）
-		c.dropPrompt(e.RequestID)
+		// Claude Code 自己撤回的（这一轮被打断、子代理被停）；Antigravity 的桥因用户发了新消息撤回的，留一句提示，不让卡片悄悄消失
+		if c.dropPrompt(e.RequestID) && e.Reason == CancelReasonNewMessage {
+			c.r.AddNoticeMsg(locales.M("noticePromptCancelledByMessage"), false)
+			return true
+		}
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里

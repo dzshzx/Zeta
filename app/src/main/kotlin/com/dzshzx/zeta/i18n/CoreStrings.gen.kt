@@ -64,6 +64,13 @@ object CoreStrings {
     fun noticeContextCleared(): String = catalog.say("noticeContextCleared")
 
     /**
+     * 「这条确认已因新消息取消」
+     *
+     * 对话里的灰色提示：Antigravity 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。
+     */
+    fun noticePromptCancelledByMessage(): String = catalog.say("noticePromptCancelledByMessage")
+
+    /**
      * 「上下文已压缩」
      *
      * 对话里的灰色提示：手动压缩了上下文。

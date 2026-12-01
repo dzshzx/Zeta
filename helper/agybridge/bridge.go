@@ -1258,6 +1258,8 @@ func parseInboundUserContent(raw json.RawMessage) ([]map[string]any, string) {
 
 func (b *bridge) enqueuePrompt(q queuedPrompt) {
 	if b.curStream != nil && b.curStream.outOfTurn {
+		// 协调者自己醒来输出时用户发了新消息：新消息抢占这段输出，当时挂着的确认随之撤回，告诉界面是因为新消息
+		b.cancelPendingPromptsFor(false, cancelReasonNewMessage)
 		b.finishOutOfTurnLocked("end_turn")
 	}
 	if b.canPreemptActiveTurn() {

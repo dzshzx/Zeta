@@ -55,12 +55,18 @@ func (c *Conversation) subagentLabel(agentID string) (label, code string) {
 	return fallback.String(), fallback.Key
 }
 
-func (c *Conversation) dropPrompt(requestID string) {
+// CancelReasonNewMessage 是 control_cancel_request 的 reason：Antigravity 的协调者自己醒来输出时用户发了新消息，桥撤回当时挂着的确认。
+const CancelReasonNewMessage = "new_message"
+
+// dropPrompt 收起 requestID 那个确认，返回它在不在。
+func (c *Conversation) dropPrompt(requestID string) bool {
 	n := len(c.prompts)
 	c.prompts = slices.DeleteFunc(c.prompts, func(p *prompt.Prompt) bool { return p.RequestID == requestID })
-	if len(c.prompts) != n {
-		c.changed()
+	if len(c.prompts) == n {
+		return false
 	}
+	c.changed()
+	return true
 }
 
 // dropAnsweredPrompts：别的客户端（或别的版本的核心）答了的确认。Claude Code 不通知没答的这边，这边看到那次工具调用有了结果

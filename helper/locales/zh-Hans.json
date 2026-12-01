@@ -16,6 +16,8 @@
   "@stepShellNoOutputExit": { "description": "输入栏里 ! 命令那一步的结果：没有输出，退出码不为 0。" },
   "noticeContextCleared": "上下文已清空，下面是新的会话",
   "@noticeContextCleared": { "description": "对话里的灰色提示：/clear 之后 Claude Code 换了一个新会话。" },
+  "noticePromptCancelledByMessage": "这条确认已因新消息取消",
+  "@noticePromptCancelledByMessage": { "description": "对话里的灰色提示：Antigravity 的协调者自己醒来输出时你发了新消息，当时等你回应的确认随之取消。" },
   "noticeCompacted": "上下文已压缩",
   "@noticeCompacted": { "description": "对话里的灰色提示：手动压缩了上下文。" },
   "noticeAutoCompacted": "上下文已自动压缩",
