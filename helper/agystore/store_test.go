@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -312,5 +313,41 @@ func TestToolResultsPairedByCallIDOutOfOrder(t *testing.T) {
 	_, calls := scanTranscriptNode(agyDir, parentPath, parentID)
 	if len(calls) != 1 || calls[0].callID != "call-sub" || calls[0].childID != childID {
 		t.Fatalf("scanTranscriptNode calls = %+v", calls)
+	}
+}
+
+// SessionStart hook 注入的那一步照它在记录里的位置显示：第一条用户消息之后、回答之前（步骤照 agy 1.5.21 写出的样子）。
+// PreInvocation hook 注入的、后台任务结果里引到同一句话的都不算。
+func TestReadTimelineShowsSessionStartHookInPlace(t *testing.T) {
+	logDir := filepath.Join(t.TempDir(), ".gemini", "antigravity-cli", "brain", "hook-session-1", ".system_generated", "logs")
+	if err := os.MkdirAll(logDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const opening = `The following is a <SYSTEM_MESSAGE> not actually sent by the user. It is provided by the system as important information to pay attention to.\n\n<SYSTEM_MESSAGE>\n`
+	tPath := filepath.Join(logDir, "transcript.jsonl")
+	lines := strings.Join([]string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n你好\n</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"` + opening + `The following system message was injected by a SessionStart hook:\n仓库信息\n第二行\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":2,"source":"SYSTEM_SDK","type":"SYSTEM_MESSAGE","status":"DONE","content":"` + opening + `The following system message was injected by a PreInvocation hook:\n每轮都有的\n</SYSTEM_MESSAGE>"}`,
+		`{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","model":"gemini-4-neon","content":"嗯"}`,
+		`{"step_index":4,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","content":"` + opening + `[Message] content=Task finished with result:\nwas injected by a SessionStart hook:\n命令输出里引到的\n</SYSTEM_MESSAGE>"}`,
+	}, "\n") + "\n"
+	if err := os.WriteFile(tPath, []byte(lines), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tl, err := ReadTimeline(tPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, ev := range tl.Events {
+		kind, _ := ev["type"].(string)
+		if ev["subtype"] == "hook_context" {
+			kind = "hook:" + ev["hook_event"].(string) + ":" + ev["text"].(string)
+		}
+		got = append(got, kind)
+	}
+	if want := []string{"user", "hook:SessionStart:仓库信息\n第二行", "assistant"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("事件 %q，应为 %q", got, want)
 	}
 }

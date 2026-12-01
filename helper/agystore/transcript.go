@@ -250,9 +250,6 @@ func ReadTimeline(path string) (*Timeline, error) {
 	for _, st := range steps {
 		tb.apply(st)
 	}
-	for _, h := range tb.pendingHooks {
-		tb.tl.add(h, "step-0")
-	}
 	return tb.tl, nil
 }
 
@@ -262,7 +259,6 @@ type timelineBuilder struct {
 	imagesByIdx  map[int][]SavedImage
 	userTurn     int
 	pendingCalls callQueue
-	pendingHooks []map[string]any
 }
 
 func (tb *timelineBuilder) apply(st rawStep) {
@@ -270,7 +266,7 @@ func (tb *timelineBuilder) apply(st rawStep) {
 	switch st.Type {
 	case "SYSTEM_MESSAGE":
 		if h := parseHookStep(st); h != nil {
-			tb.pendingHooks = append(tb.pendingHooks, h)
+			tb.tl.add(h, owner)
 		}
 	case "USER_INPUT":
 		tb.applyUserInput(st, owner)
@@ -291,10 +287,6 @@ func (tb *timelineBuilder) applyUserInput(st rawStep, owner string) {
 		return
 	}
 	tb.tl.add(userEvent(text, imgs, owner), owner)
-	for _, h := range tb.pendingHooks {
-		tb.tl.add(h, owner)
-	}
-	tb.pendingHooks = nil
 }
 
 func (tb *timelineBuilder) applyPlanner(st rawStep, owner string) {
@@ -363,8 +355,16 @@ func (t *Timeline) add(ev map[string]any, owner any) {
 	t.Owners = append(t.Owners, owner)
 }
 
+// parseHookStep 认 SessionStart hook 注入的那一步（hook 输出里 injectSteps 的 systemMessage），读成 hook_context。
+// agy 1.5.21 实测：这一步的 source 是 SYSTEM_SDK，内容是固定的开场白加
+// 「The following system message was injected by a SessionStart hook:\n<原文>」，排在新会话第一条用户消息之后、回答之前，
+// 所以照它在记录里的位置显示；接着会话时 hook 不再跑。别的 hook（PreInvocation 每轮都有）注入的不收。
+// source 是 SYSTEM 的系统消息（后台任务的结果等）里引到这句话的不算。
 func parseHookStep(st rawStep) map[string]any {
 	const hookPrefix = "injected by a SessionStart hook:\n"
+	if st.Source != "SYSTEM_SDK" {
+		return nil
+	}
 	idx := strings.Index(st.Content, hookPrefix)
 	if idx < 0 {
 		return nil
