@@ -55,9 +55,10 @@ type Memory struct {
 
 // Memory 读记忆页：cwd 是默认工作目录（空是家目录），project 是要看的项目（空或不在列表里时选第一个）。
 func (s *Store) Memory(cwd, project string) Memory {
-	if s.IsAgy() {
-		return s.agyMemory(cwd, project)
-	}
+	return s.spec.cfg.memory(s, cwd, project)
+}
+
+func (s *Store) claudeMemory(cwd, project string) Memory {
 	home := s.Home()
 	cwd = cmp.Or(cwd, home)
 	ms := memorySettingsOf(s.lenientSettings())
@@ -219,9 +220,10 @@ func sampleCwd(raw string) string {
 }
 
 func (s *Store) checkEditable(path string) error {
-	if s.IsAgy() {
-		return s.checkAgyEditable(path)
-	}
+	return s.spec.cfg.checkEditable(s, path)
+}
+
+func (s *Store) claudeCheckEditable(path string) error {
 	custom := customMemoryDir(memorySettingsOf(s.lenientSettings()).customDir, s.Home())
 	return editableProblem(path, s.Home(), custom)
 }
@@ -262,7 +264,7 @@ func (s *Store) DeleteMemory(path string) error {
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
-	if s.IsAgy() {
+	if !s.spec.Caps().AutoMemory { // 索引 MEMORY.md 是自动记忆的
 		return nil
 	}
 	index := parentDir(path) + "/MEMORY.md"
@@ -293,7 +295,7 @@ func indexWithout(index, fileName string) (string, bool) {
 
 // SetAutoMemory 打开或关掉自动记忆（settings.json 的 autoMemoryEnabled，对所有项目生效）。
 func (s *Store) SetAutoMemory(on bool) error {
-	if s.IsAgy() {
+	if !s.spec.Caps().AutoMemory {
 		return locales.Err("errAgyConfigUnsupported")
 	}
 	_, err := s.updateSettings(func(settings *object) error {

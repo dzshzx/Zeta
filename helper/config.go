@@ -4,13 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/agybridge"
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
@@ -158,22 +156,7 @@ func handleConfigAt(ctx context.Context, s *claudecfg.Store, method string, para
 			s = s.ForHarness(hdr.Harness)
 		}
 	}
-	if s.IsAgy() {
-		home := s.Home()
-		var once sync.Once
-		var cached agystore.ModelCatalog
-		s = s.WithAgyCatalog(func() agystore.ModelCatalog {
-			once.Do(func() {
-				if agyacct.CurrentRelay(home) != "" {
-					return
-				}
-				if cat, err := getAgyModelCatalog(ctx, home); err == nil {
-					cached = cat
-				}
-			})
-			return cached
-		})
-	}
+	s = harnessFor(s.Harness().Name()).config(ctx, s)
 	return f(ctx, s, params)
 }
 
@@ -203,6 +186,8 @@ type relayModelOps struct {
 	readCatalog     func(context.Context) (accounts.ModelCatalog, error)
 	defaultModel    func(context.Context) (string, error)
 	setDefaultModel func(context.Context, string) (bool, error)
+	// modelFromDefaults：目录里没给默认模型时总用新对话默认值里的（不在用中转时也是）
+	modelFromDefaults bool
 }
 
 const agyCatalogTTL = 24 * time.Hour
@@ -257,42 +242,15 @@ func getAgyModelCatalog(ctx context.Context, home string) (agystore.ModelCatalog
 	return cat, err
 }
 
+// relayModelsFor 是配置 s 所属的工具在中转上的模型（harness.relayModels）。
 func relayModelsFor(s *claudecfg.Store) relayModelOps {
-	home := s.Home()
-	if s.IsAgy() {
-		return relayModelOps{
-			readCatalog: func(ctx context.Context) (accounts.ModelCatalog, error) {
-				out, err := agyacct.ReadModelCatalog(ctx, home)
-				if err != nil || out.Relay != "" {
-					return out, err
-				}
-				cat := s.AgyCatalog()
-				models := make([]accounts.RelayModel, len(cat.Models))
-				for i, m := range cat.Models {
-					supports := len(m.SupportedEffortLevels) > 0
-					models[i] = accounts.RelayModel{
-						ID:                    m.ID,
-						DisplayName:           m.DisplayName,
-						SupportsEffort:        &supports,
-						SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
-					}
-				}
-				return accounts.ModelCatalog{Models: models}, nil
-			},
-			defaultModel:    func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
-			setDefaultModel: func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
-		}
-	}
-	return relayModelOps{
-		readCatalog:     func(ctx context.Context) (accounts.ModelCatalog, error) { return accounts.ReadModelCatalog(ctx, home) },
-		defaultModel:    func(ctx context.Context) (string, error) { return accounts.RelayDefaultModel(ctx, home) },
-		setDefaultModel: func(ctx context.Context, v string) (bool, error) { return accounts.SetRelayDefaultModel(ctx, home, v) },
-	}
+	return harnessFor(s.Harness().Name()).relayModels(s)
 }
 
 func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {
-	out, err := relayModelsFor(s).readCatalog(ctx)
-	if err == nil && out.Model == "" && (out.Relay != "" || s.IsAgy()) {
+	ops := relayModelsFor(s)
+	out, err := ops.readCatalog(ctx)
+	if err == nil && out.Model == "" && (out.Relay != "" || ops.modelFromDefaults) {
 		// 用户级设置读不到时仍可列出模型，只是没有可继承的默认模型。
 		d, _ := s.Defaults()
 		out.Model = d.Model

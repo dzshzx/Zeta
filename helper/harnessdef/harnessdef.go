@@ -23,7 +23,7 @@ type Harness interface {
 	LaunchEnv() map[string]string
 }
 
-// Caps 是一种工具能做的事。为假的，对话里对应的入口答「这个工具没有」，推送里不带。
+// Caps 是一种工具能做的事。为假的，核心里对应的入口（对话的方法、配置的方法）答「这个工具没有」，推送里不带。
 type Caps struct {
 	// Rewind：编辑、重新生成、删一轮、还原代码、分支
 	Rewind bool
@@ -39,6 +39,14 @@ type Caps struct {
 	ShellContext bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
 	CarriedUsage bool
+	// ContextWindow：新对话默认值里能设上下文窗口（自动压缩按它算）
+	ContextWindow bool
+	// AutoMemory：有自动记忆（开关、记忆目录里的索引 MEMORY.md）
+	AutoMemory bool
+	// SkillToggle：Skill 能单独启停
+	SkillToggle bool
+	// ToolPermission：新对话默认值里能设默认工具放行
+	ToolPermission bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -124,7 +132,8 @@ func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, MCPControl: true, AutoTitle: true, ShellContext: true, CarriedUsage: true}
+	return Caps{Rewind: true, MCPControl: true, AutoTitle: true, ShellContext: true, CarriedUsage: true,
+		ContextWindow: true, AutoMemory: true, SkillToggle: true}
 }
 
 // LaunchArgs：没指定模型时不带 --model，接着已有会话时 Claude Code 照记录用原来的模型。
@@ -161,7 +170,7 @@ type agy struct{}
 
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
-func (agy) Caps() Caps          { return Caps{Sandbox: true, AllowAll: true} }
+func (agy) Caps() Caps          { return Caps{Sandbox: true, AllowAll: true, ToolPermission: true} }
 
 // LaunchArgs 是传给 zeta-helper agy-bridge 的参数。
 func (agy) LaunchArgs(l Launch) []string {

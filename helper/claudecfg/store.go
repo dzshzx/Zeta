@@ -25,8 +25,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 没成功的操作：Zeta 自己说的是 *locales.Error（核心按发请求的客户端的语言出字），claude、MCP 服务器原样给的话是 *Error。
@@ -67,7 +67,10 @@ const MaxText = 1 << 20
 
 const defaultTimeout = time.Minute
 
+// harnessSpec 是一种工具的配置：名字和能力（harnessdef）、文件在哪、各页用到的表，和读写上不同的那部分（cfg）。
 type harnessSpec struct {
+	harnessdef.Harness
+	cfg             toolConfig
 	settingsPath    func(home string) string
 	settingsDisplay string
 	toolName        string
@@ -77,10 +80,16 @@ type harnessSpec struct {
 	otherTools      []ToolInfo
 	builtinGroup    func() PermissionGroup
 	protectedMemory func(home, path, name string) bool
+	// agentKeys 是 Subagent 定义里认得的键
+	agentKeys []string
+	// reservedSkills 是用户的 Skill 不能用的名字
+	reservedSkills []string
 }
 
 var (
 	claudeSpec = harnessSpec{
+		Harness:         harnessdef.Claude,
+		cfg:             claudeConfig{},
 		settingsPath:    settingsPath,
 		settingsDisplay: "~/.claude/settings.json",
 		toolName:        "Claude",
@@ -92,8 +101,12 @@ var (
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || path == instructions(home)
 		},
+		agentKeys:      agentKnown,
+		reservedSkills: []string{"synced"},
 	}
 	agySpec = harnessSpec{
+		Harness:         harnessdef.Agy,
+		cfg:             agyConfig{},
 		settingsPath:    agySettingsPath,
 		settingsDisplay: "~/.gemini/antigravity-cli/settings.json",
 		toolName:        "Antigravity",
@@ -105,6 +118,7 @@ var (
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
 		},
+		agentKeys: agyAgentKnown,
 	}
 )
 
@@ -129,14 +143,22 @@ func (s *Store) In(lang string) *Store {
 	return &c
 }
 
-// ForHarness 返回读写指定 harness（"claude" 或 "agy"，按 sessionproto.NormalizeHarness 识别）配置的 Store。
+// ForHarness 返回读写指定 harness（"claude" 或 "agy"，按 harnessdef.For 识别）配置的 Store。
 func (s *Store) ForHarness(harness string) *Store {
 	c := *s
-	c.spec = &claudeSpec
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		c.spec = &agySpec
-	}
+	c.spec = specFor(harness)
 	return &c
+}
+
+// specFor 是名字 name 的工具的配置；空串和不认识的按 Claude Code（harnessdef.For）。
+func specFor(name string) *harnessSpec {
+	name = harnessdef.For(name).Name()
+	for _, spec := range []*harnessSpec{&claudeSpec, &agySpec} {
+		if spec.Name() == name {
+			return spec
+		}
+	}
+	return &claudeSpec
 }
 
 // WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
@@ -154,8 +176,8 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 	return s.loadCatalog()
 }
 
-// IsAgy 判断当前 Store 是否面向 Antigravity CLI。
-func (s *Store) IsAgy() bool { return s.spec == &agySpec }
+// Harness 是这份配置所属的工具。
+func (s *Store) Harness() harnessdef.Harness { return s.spec.Harness }
 
 func (s *Store) settingsDisplayPath() string { return s.spec.settingsDisplay }
 

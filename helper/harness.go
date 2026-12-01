@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
@@ -19,10 +20,11 @@ import (
 )
 
 // harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
-// harnessdef.Harness，这里加上在这台主机上要做的事：账号与额度、对话的部件、会话记录与会话。每种工具一个实现。按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；
-// 调用方只调方法，不按名字分支，加一种工具只加一个实现。
+// harnessdef.Harness，这里加上在这台主机上要做的事：账号与额度、配置、对话的部件、会话记录与会话。每种工具一个实现。
+// 按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；调用方只调方法，
+// 不按名字分支，加一种工具只加一个实现。
 //
-// 实现都是没有状态的值：要用这台主机的目录时传 e，要缓存的由调用方拿着（defaultMode 返回的读取函数、quota 的存储）。
+// 实现都是没有状态的值（只在 harnesses 里建）：要用这台主机的目录时传 e，要缓存的由调用方拿着（conversation 建的部件）。
 // 方法可以在几个 goroutine 里同时调。
 type harness interface {
 	harnessdef.Harness
@@ -36,6 +38,10 @@ type harness interface {
 
 	// launch 是起托管进程前对参数和环境的最后一步（在用中转时带上中转的设置）。不改传进来的 env。
 	launch(e *env, args []string, env map[string]string) ([]string, map[string]string)
+	// config 是 config.* 方法要用的配置 s（已经是这种工具的）：要在请求里按需取的东西绑上去（ctx 是这个请求的）。
+	config(ctx context.Context, s *claudecfg.Store) *claudecfg.Store
+	// relayModels 是配置 s 所属的这种工具在中转上的模型目录和默认模型（config.models 等）。
+	relayModels(s *claudecfg.Store) relayModelOps
 	// conversation 是这种工具给对话的部件（conv.Deps.Harnesses），一个核心进程建一份：里面的读取器带缓存，
 	// 额度存了以后调 quotaChanged。
 	conversation(e *env, quotaChanged func()) *conv.Harness
@@ -156,6 +162,17 @@ func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]str
 	return launchArgs(e.home, args), env
 }
 
+func (claudeHarness) config(_ context.Context, s *claudecfg.Store) *claudecfg.Store { return s }
+
+func (claudeHarness) relayModels(s *claudecfg.Store) relayModelOps {
+	home := s.Home()
+	return relayModelOps{
+		readCatalog:     func(ctx context.Context) (accounts.ModelCatalog, error) { return accounts.ReadModelCatalog(ctx, home) },
+		defaultModel:    func(ctx context.Context) (string, error) { return accounts.RelayDefaultModel(ctx, home) },
+		setDefaultModel: func(ctx context.Context, v string) (bool, error) { return accounts.SetRelayDefaultModel(ctx, home, v) },
+	}
+}
+
 func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	return &conv.Harness{
 		DefaultMode: (&defaultModeCache{path: e.claude + "/settings.json"}).get,
@@ -239,6 +256,52 @@ func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string
 		}
 	}
 	return args, env
+}
+
+// config 给 s 绑上按需探测的模型目录（新对话默认模型与思考强度读写共用，一个请求里最多探测一次；在用中转时不探测）。
+func (agyHarness) config(ctx context.Context, s *claudecfg.Store) *claudecfg.Store {
+	home := s.Home()
+	var once sync.Once
+	var cached agystore.ModelCatalog
+	return s.WithAgyCatalog(func() agystore.ModelCatalog {
+		once.Do(func() {
+			if agyacct.CurrentRelay(home) != "" {
+				return
+			}
+			if cat, err := getAgyModelCatalog(ctx, home); err == nil {
+				cached = cat
+			}
+		})
+		return cached
+	})
+}
+
+// relayModels：不在用中转时模型目录取探测到的（s 上绑的，见 config），默认模型总从新对话默认值里取。
+func (agyHarness) relayModels(s *claudecfg.Store) relayModelOps {
+	home := s.Home()
+	return relayModelOps{
+		readCatalog: func(ctx context.Context) (accounts.ModelCatalog, error) {
+			out, err := agyacct.ReadModelCatalog(ctx, home)
+			if err != nil || out.Relay != "" {
+				return out, err
+			}
+			cat := s.AgyCatalog()
+			models := make([]accounts.RelayModel, len(cat.Models))
+			for i, m := range cat.Models {
+				supports := len(m.SupportedEffortLevels) > 0
+				models[i] = accounts.RelayModel{
+					ID:                    m.ID,
+					DisplayName:           m.DisplayName,
+					SupportsEffort:        &supports,
+					SupportedEffortLevels: slices.Clone(m.SupportedEffortLevels),
+				}
+			}
+			return accounts.ModelCatalog{Models: models}, nil
+		},
+		defaultModel:      func(context.Context) (string, error) { return agyacct.RelayDefaultModel(home), nil },
+		setDefaultModel:   func(_ context.Context, v string) (bool, error) { return agyacct.SetRelayDefaultModel(home, v) },
+		modelFromDefaults: true,
+	}
 }
 
 func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
