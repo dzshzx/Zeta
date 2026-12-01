@@ -235,8 +235,12 @@ func (b *bridge) pollAsyncTasks() {
 	if b.agyDir == "" {
 		return
 	}
-	var ids []string
+	var (
+		ids    []string
+		parent string
+	)
 	if !b.runOnLoop(func() {
+		parent = b.sessionID
 		for id, t := range b.activeTasks {
 			if t.async {
 				ids = append(ids, id)
@@ -246,7 +250,7 @@ func (b *bridge) pollAsyncTasks() {
 		return
 	}
 	for _, id := range ids {
-		prog := agystore.InspectSubagentProgress(b.agyDir, id)
+		prog := agystore.InspectSubagentProgress(b.agyDir, parent, id)
 		if !prog.Known {
 			continue
 		}
@@ -259,6 +263,11 @@ func (b *bridge) pollAsyncTasks() {
 func (b *bridge) applyPolledProgress(id string, prog agystore.SubagentProgress) {
 	t := b.activeTasks[id]
 	if t == nil {
+		return
+	}
+	if !prog.Running && prog.Stopped != "" {
+		// 报错停下或被终止有父会话记录（或摘要库的 killed）为凭，不必再等一轮确认
+		b.finishActiveTask(id, stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog))
 		return
 	}
 	if !prog.Running {
@@ -318,8 +327,12 @@ type activeTaskSnap struct {
 // 防止 /boost 等异步子代理完成后后台任务条与会话活跃状态永久卡在运行中；
 // 对刚派发尚未落盘或仍在后台运行的异步子代理保持跟踪，由异步轮询负责收口。
 func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error) {
-	var snaps []activeTaskSnap
+	var (
+		snaps  []activeTaskSnap
+		parent string
+	)
 	if !b.runOnLoop(func() {
+		parent = b.sessionID
 		snaps = make([]activeTaskSnap, 0, len(b.activeTasks))
 		for id, t := range b.activeTasks {
 			snaps = append(snaps, activeTaskSnap{id: id, async: t.async})
@@ -337,28 +350,70 @@ func (b *bridge) reconcileActiveTasksAfterTurn(stopReason string, turnErr error)
 
 	type doneTask struct {
 		id      string
+		status  string
 		summary string
 	}
 	var toFinish []doneTask
 	for _, snap := range snaps {
-		var summary string
+		item := doneTask{id: snap.id, status: status}
 		if status == "completed" && b.agyDir != "" {
-			prog := agystore.InspectSubagentProgress(b.agyDir, snap.id)
+			prog := agystore.InspectSubagentProgress(b.agyDir, parent, snap.id)
 			if prog.Running || (snap.async && !prog.Known) {
 				continue
 			}
-			summary = prog.Summary
+			item.summary = prog.Summary
+			if prog.Stopped != "" {
+				item.status, item.summary = stoppedTaskStatus(prog.Stopped), stoppedTaskSummary(prog)
+			}
 		}
-		toFinish = append(toFinish, doneTask{id: snap.id, summary: summary})
+		toFinish = append(toFinish, item)
 	}
 	if len(toFinish) == 0 {
 		return
 	}
 	b.runOnLoop(func() {
 		for _, item := range toFinish {
-			b.finishActiveTask(item.id, status, item.summary)
+			b.finishActiveTask(item.id, item.status, item.summary)
 		}
 	})
+}
+
+// stoppedTaskStatus 把子代理停下的原因换成 task_notification 的 status。
+func stoppedTaskStatus(stopped string) string {
+	if stopped == agystore.SubagentKilled {
+		return "stopped"
+	}
+	return "failed"
+}
+
+func stoppedTaskSummary(prog agystore.SubagentProgress) string {
+	if prog.Stopped == agystore.SubagentFailed && prog.Error != "" {
+		return prog.Error
+	}
+	return prog.Summary
+}
+
+// applySubagentKill 在本会话的 manage_subagents kill / kill_all 成功后结束被终止的后台任务（kill 连同后代一起终止）。
+// 被终止的子代理不会写下终态回复，不在这里收口的话只能等轮询从父会话记录里读到终止结果。
+func (b *bridge) applySubagentKill(tr *trackedTool, failed bool) {
+	if failed || len(b.activeTasks) == 0 {
+		return
+	}
+	var args map[string]any
+	if json.Unmarshal(tr.rawInput, &args) != nil || inferFromInputKeys(args, "") != "manage_subagents" {
+		return
+	}
+	ids, all, ok := agystore.ParseKillCall(args)
+	if !ok {
+		return
+	}
+	if all {
+		b.stopAllActiveTasks()
+		return
+	}
+	for _, id := range ids {
+		b.finishActiveTask(id, "stopped", "")
+	}
 }
 
 func (b *bridge) stopAllActiveTasks() {

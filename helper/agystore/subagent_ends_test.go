@@ -1,0 +1,130 @@
+package agystore
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+// testdata/subagent_ends 是从 agy 1.5.20 真实会话记录里取的样本，角色名、会话号、路径与正文已替换，
+// 字段、转义以及报错通知与终止结果的原文写法照原样保留：
+//   - parent_kill.jsonl：父会话派发四个后台子代理；c1 首轮就报 404，c4 报 429 后父会话再发消息让它接着跑；
+//     manage_subagents 先成功 kill c2，再 kill c5 没成功（结果里没有 Successfully killed）。
+//   - parent_kill_all.jsonl：派发 c3、c6 后 kill_all，结果只列角色名、不列会话号。
+//   - child_*.jsonl：各子代理自己的记录，都没有终态回复（报错、被终止的子代理不会写）。
+const (
+	endsParentA = "aaaaaaaa-0000-4000-8000-000000000001"
+	endsParentB = "aaaaaaaa-0000-4000-8000-000000000002"
+	endsC1      = "c1c1c1c1-0000-4000-8000-000000000001"
+	endsC2      = "c2c2c2c2-0000-4000-8000-000000000002"
+	endsC3      = "c3c3c3c3-0000-4000-8000-000000000003"
+	endsC4      = "c4c4c4c4-0000-4000-8000-000000000004"
+	endsC5      = "c5c5c5c5-0000-4000-8000-000000000005"
+	endsC6      = "c6c6c6c6-0000-4000-8000-000000000006"
+)
+
+func seedSubagentEnds(t *testing.T) string {
+	t.Helper()
+	agyDir := t.TempDir()
+	files := map[string]string{
+		endsParentA: "parent_kill.jsonl",
+		endsParentB: "parent_kill_all.jsonl",
+		endsC1:      "child_c1.jsonl",
+		endsC2:      "child_c2.jsonl",
+		endsC3:      "child_c3.jsonl",
+		endsC4:      "child_c4.jsonl",
+		endsC5:      "child_c5.jsonl",
+		endsC6:      "child_c6.jsonl",
+	}
+	for id, name := range files {
+		data, err := os.ReadFile(filepath.Join("testdata", "subagent_ends", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := TranscriptPath(agyDir, id)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return agyDir
+}
+
+func TestSubagentStoppedByParentRecords(t *testing.T) {
+	agyDir := seedSubagentEnds(t)
+	cases := []struct {
+		parent, id    string
+		running       bool
+		stopped, errS string
+	}{
+		{endsParentA, endsC1, false, SubagentFailed, "NOT_FOUND (code 404): Requested entity was not found."},
+		{endsParentA, endsC2, false, SubagentKilled, ""},
+		{endsParentA, endsC4, true, "", ""},
+		{endsParentA, endsC5, true, "", ""},
+		{endsParentB, endsC3, false, SubagentKilled, ""},
+		{endsParentB, endsC6, false, SubagentKilled, ""},
+	}
+	for _, c := range cases {
+		got := InspectSubagentProgress(agyDir, c.parent, c.id)
+		if !got.Known || got.Running != c.running || got.Stopped != c.stopped || got.Error != c.errS {
+			t.Errorf("%s: got %+v, want running=%v stopped=%q error=%q", c.id, got, c.running, c.stopped, c.errS)
+		}
+	}
+	// 不知道父会话、也没有摘要库时只能看子代理自己的记录：没有终态回复就还算在跑
+	if got := InspectSubagentProgress(agyDir, "", endsC1); !got.Running {
+		t.Errorf("no parent: got %+v, want running", got)
+	}
+}
+
+func TestSubagentEndsReadsAppendedLines(t *testing.T) {
+	agyDir := seedSubagentEnds(t)
+	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); !got.Running {
+		t.Fatalf("before error: got %+v, want running", got)
+	}
+	f, err := os.OpenFile(TranscriptPath(agyDir, endsParentA), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 先写半行：没写完的行不算，下次从它开头接着读
+	line := `{"step_index":18,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-12-01T07:30:01Z","content":"<SYSTEM_MESSAGE>\n[Message] timestamp=2026-12-01T07:30:00Z sender=system priority=MESSAGE_PRIORITY_HIGH content=The subagent Package E Implementer (self) with id \"` + endsC5 + `\" encountered an error and has either stopped or failed to start execution: NOT_FOUND (code 404): Requested entity was not found.\n</SYSTEM_MESSAGE>"}` + "\n"
+	half := len(line) / 2
+	if _, err := f.WriteString(line[:half]); err != nil {
+		t.Fatal(err)
+	}
+	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); !got.Running {
+		t.Fatalf("half line: got %+v, want running", got)
+	}
+	if _, err := f.WriteString(line[half:]); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if got := InspectSubagentProgress(agyDir, endsParentA, endsC5); got.Running || got.Stopped != SubagentFailed {
+		t.Fatalf("after error: got %+v, want failed", got)
+	}
+}
+
+func TestSubagentKilledInSummaryDB(t *testing.T) {
+	if sqlite3Path() == "" {
+		t.Fatal("需要 sqlite3")
+	}
+	agyDir := seedSubagentEnds(t)
+	seedBoostDB(t, agyDir,
+		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+endsC5+`','','',2,'2026-12-01T06:28:20Z','','CASCADE_RUN_STATUS_IDLE','',0,1,'');`)
+	if got := InspectSubagentProgress(agyDir, "", endsC5); got.Running || got.Stopped != SubagentKilled {
+		t.Fatalf("got %+v, want killed", got)
+	}
+}
+
+func TestFindSubagentFinishedAfterParentError(t *testing.T) {
+	agyDir := seedSubagentEnds(t)
+	f, ok := FindSubagent(agyDir, "", endsC1, []string{endsParentA})
+	if !ok || f.Meta["finished"] != true {
+		t.Fatalf("errored child: ok=%v meta=%v, want finished", ok, f.Meta)
+	}
+	f, ok = FindSubagent(agyDir, "", endsC4, []string{endsParentA})
+	if !ok || f.Meta["finished"] == true {
+		t.Fatalf("resumed child: ok=%v meta=%v, want running", ok, f.Meta)
+	}
+}

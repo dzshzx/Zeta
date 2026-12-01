@@ -111,6 +111,7 @@ type dbSummaryRow struct {
 	Status            string     `json:"status"`
 	ParentID          string     `json:"parent_conversation_id"`
 	NotFullyIdle      sqliteBool `json:"not_fully_idle"`
+	Killed            sqliteBool `json:"killed"`
 	LastUserInputTime string     `json:"last_user_input_time"`
 }
 
@@ -208,7 +209,7 @@ func querySQLiteSummaries(dbPath string) map[string]dbSummaryRow {
 		"COALESCE(step_count,0) AS step_count, COALESCE(last_modified_time,'') AS last_modified_time, " +
 		"COALESCE(workspace_uris,'') AS workspace_uris, COALESCE(status,'') AS status, " +
 		"COALESCE(parent_conversation_id,'') AS parent_conversation_id, " +
-		"COALESCE(not_fully_idle,0) AS not_fully_idle, COALESCE(last_user_input_time,'') AS last_user_input_time " +
+		"COALESCE(not_fully_idle,0) AS not_fully_idle, COALESCE(killed,0) AS killed, COALESCE(last_user_input_time,'') AS last_user_input_time " +
 		"FROM conversation_summaries;"
 	out, err := exec.CommandContext(ctx, sqliteBin, "-readonly", "-json", dbPath, query).Output()
 	if err != nil {

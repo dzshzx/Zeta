@@ -29,6 +29,10 @@ type SubagentProgress struct {
 	Progress string
 	ToolUses int
 	Summary  string
+	// Stopped 是根子代理没在跑的原因：SubagentFailed（报错停了）、SubagentKilled（被终止）；正常收尾或还在跑时为空。
+	Stopped string
+	// Error 是 Stopped 为 SubagentFailed 时父会话收到的报错原因。
+	Error string
 }
 
 // FindSubagent 按发起它的 invoke_subagent 调用 toolUse（或已知的会话号 hint）在父会话 sessions 及其后代子代理树下找子代理记录。
@@ -492,14 +496,15 @@ func labelFromCallArgs(args map[string]any) string {
 }
 
 // InspectSubagentProgress 扫描异步子代理 rootID 及其后代树，返回运行状态、当前阶段/工具进展、累计工具调用数与最终摘要。
-func InspectSubagentProgress(agyDir, rootID string) SubagentProgress {
+// parentID 是派发它的父会话，用来读父会话收到的报错通知与终止记录；摘要库记着父会话时以库为准，都没有时传空。
+func InspectSubagentProgress(agyDir, parentID, rootID string) SubagentProgress {
 	if !IsSessionID(rootID) {
 		return SubagentProgress{}
 	}
-	return inspectSubagentProgressWithRows(agyDir, rootID, readDBRows(agyDir))
+	return inspectSubagentProgressWithRows(agyDir, parentID, rootID, readDBRows(agyDir))
 }
 
-func inspectSubagentProgressWithRows(agyDir, rootID string, rows map[string]dbSummaryRow) SubagentProgress {
+func inspectSubagentProgressWithRows(agyDir, parentID, rootID string, rows map[string]dbSummaryRow) SubagentProgress {
 	rootPath := TranscriptPath(agyDir, rootID)
 	_, hasRow := rows[rootID]
 	rootExists := fileExists(rootPath)
@@ -508,6 +513,9 @@ func inspectSubagentProgressWithRows(agyDir, rootID string, rows map[string]dbSu
 	}
 
 	tree := collectSubagentTree(agyDir, rows, rootID)
+	if tree.parents[rootID] == "" && IsSessionID(parentID) {
+		tree.parents[rootID] = parentID
+	}
 	running := false
 
 	var totalTools int
@@ -521,7 +529,7 @@ func inspectSubagentProgressWithRows(agyDir, rootID string, rows map[string]dbSu
 			rootSummary = snap.lastAnswer
 			rootSnap = snap
 		}
-		nodeRunning := isSubagentNodeRunning(rows, nid, snap)
+		nodeRunning := tree.nodeRunning(rows, nid)
 		if nodeRunning {
 			running = true
 		}
@@ -532,16 +540,20 @@ func inspectSubagentProgressWithRows(agyDir, rootID string, rows map[string]dbSu
 	if activeProgress == "" && running {
 		activeProgress = formatNodeProgress("", rootSnap)
 	}
-	return SubagentProgress{
+	prog := SubagentProgress{
 		Known:    true,
 		Running:  running,
 		Progress: activeProgress,
 		ToolUses: totalTools,
 		Summary:  truncateRunes(strings.TrimSpace(rootSummary), 200),
 	}
+	if !running {
+		prog.Stopped, prog.Error = tree.stopOf(rows, rootID)
+	}
+	return prog
 }
 
-// isSubagentNodeRunning 判断单个子代理节点是否仍在运行：
+// isSubagentNodeRunning 只按子代理自己的记录与摘要库那一行判断它是否仍在运行（父会话记下的报错、终止见 subagentTree.nodeRunning）：
 // agy 1.5.20 会在子代理运行期间把 SQLite 行保持为 CASCADE_RUN_STATUS_IDLE/not_fully_idle=0，
 // 因此 transcript 尚未落盘终态回复或新派发子代理尚未生成 transcript 时也必须视为运行中。
 func isSubagentNodeRunning(rows map[string]dbSummaryRow, nid string, snap transcriptProgressSnap) bool {
@@ -556,11 +568,40 @@ func isSubagentNodeRunning(rows map[string]dbSummaryRow, nid string, snap transc
 }
 
 type subagentTree struct {
+	agyDir     string
 	order      []string
 	labels     map[string]string
 	snaps      map[string]transcriptProgressSnap
 	calls      map[string][]subagentCall
 	dbChildren map[string][]string
+	// parents 是各节点的父会话：树里的节点是派发它的那个，根是摘要库记的
+	parents map[string]string
+	stops   map[string][2]string
+}
+
+// stopOf 是节点 nid 停下的原因与报错原因（见 subagentStop），按节点缓存。
+func (t *subagentTree) stopOf(rows map[string]dbSummaryRow, nid string) (stop, reason string) {
+	if s, ok := t.stops[nid]; ok {
+		return s[0], s[1]
+	}
+	stop, reason = subagentStop(t.agyDir, rows, t.parents[nid], nid, t.snaps[nid])
+	t.stops[nid] = [2]string{stop, reason}
+	return stop, reason
+}
+
+// nodeRunning 判断节点 nid 是否仍在运行：自己或上层被终止（kill 连同后代一起终止）、报错停下的不算，其余看 isSubagentNodeRunning。
+func (t *subagentTree) nodeRunning(rows map[string]dbSummaryRow, nid string) bool {
+	if stop, _ := t.stopOf(rows, nid); stop != "" {
+		return false
+	}
+	seen := map[string]bool{nid: true}
+	for p := t.parents[nid]; p != "" && !seen[p]; p = t.parents[p] {
+		seen[p] = true
+		if stop, _ := t.stopOf(rows, p); stop == SubagentKilled {
+			return false
+		}
+	}
+	return isSubagentNodeRunning(rows, nid, t.snaps[nid])
 }
 
 func collectSubagentTree(agyDir string, rows map[string]dbSummaryRow, roots ...string) *subagentTree {
@@ -569,15 +610,21 @@ func collectSubagentTree(agyDir string, rows map[string]dbSummaryRow, roots ...s
 
 func collectSubagentTreeWith(agyDir string, rows map[string]dbSummaryRow, dbChildren map[string][]string, stopAt string, roots ...string) *subagentTree {
 	tree := &subagentTree{
+		agyDir:     agyDir,
 		labels:     map[string]string{},
 		snaps:      map[string]transcriptProgressSnap{},
 		calls:      map[string][]subagentCall{},
 		dbChildren: dbChildren,
+		parents:    map[string]string{},
+		stops:      map[string][2]string{},
 	}
 	seen := map[string]bool{}
-	add := func(ch, lbl string) {
+	add := func(ch, parent, lbl string) {
 		if !IsSessionID(ch) {
 			return
+		}
+		if parent = cmp.Or(rows[ch].ParentID, parent); parent != "" && parent != ch && tree.parents[ch] == "" {
+			tree.parents[ch] = parent
 		}
 		if lbl != "" && tree.labels[ch] == "" {
 			tree.labels[ch] = lbl
@@ -594,7 +641,7 @@ func collectSubagentTreeWith(agyDir string, rows map[string]dbSummaryRow, dbChil
 		}
 	}
 	for _, r := range roots {
-		add(r, "")
+		add(r, "", "")
 	}
 	for i := 0; i < len(tree.order); i++ {
 		if stopAt != "" && seen[stopAt] {
@@ -605,10 +652,10 @@ func collectSubagentTreeWith(agyDir string, rows map[string]dbSummaryRow, dbChil
 		tree.snaps[cur] = snap
 		tree.calls[cur] = calls
 		for _, c := range calls {
-			add(c.childID, labelFromCallArgs(DecodeToolArgs(c.rawArgs)))
+			add(c.childID, cur, labelFromCallArgs(DecodeToolArgs(c.rawArgs)))
 		}
 		for _, ch := range dbChildren[cur] {
-			add(ch, "")
+			add(ch, cur, "")
 		}
 	}
 	return tree
@@ -619,7 +666,7 @@ func (t *subagentTree) isSubtreeRunning(rootID string, rows map[string]dbSummary
 	queue := []string{rootID}
 	for i := 0; i < len(queue); i++ {
 		cur := queue[i]
-		if isSubagentNodeRunning(rows, cur, t.snaps[cur]) {
+		if t.nodeRunning(rows, cur) {
 			return true
 		}
 		for _, c := range t.calls[cur] {
@@ -644,9 +691,14 @@ type transcriptProgressSnap struct {
 	lastTool   string
 	lastAnswer string
 	finished   bool
+	// lastStepAt 是最后一步的 created_at
+	lastStepAt string
 }
 
 func applyProgressStep(snap *transcriptProgressSnap, st rawStep) (rawTool, bool) {
+	if st.CreatedAt != "" {
+		snap.lastStepAt = st.CreatedAt
+	}
 	switch st.Type {
 	case "USER_INPUT":
 		snap.finished = false
@@ -773,7 +825,7 @@ func subagentFromID(agyDir, id string, callArgs map[string]any, rows map[string]
 	if _, inTree := tree.snaps[id]; inTree {
 		running = tree.isSubtreeRunning(id, rows)
 	} else {
-		prog := inspectSubagentProgressWithRows(agyDir, id, rows)
+		prog := inspectSubagentProgressWithRows(agyDir, "", id, rows)
 		running = !prog.Known || prog.Running
 	}
 	if !running && len(ActiveHolders(agyDir, id)) == 0 {

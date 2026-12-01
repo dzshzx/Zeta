@@ -190,11 +190,12 @@ CREATE TABLE conversation_summaries (
   status text NOT NULL DEFAULT "",
   parent_conversation_id text NOT NULL DEFAULT "",
   not_fully_idle numeric NOT NULL DEFAULT false,
+  killed numeric NOT NULL DEFAULT false,
   last_user_input_time datetime NOT NULL
 );
 CREATE TABLE conversations_fts (conversation_id text, title text);
 CREATE TABLE conversation_parents (conversation_id TEXT PRIMARY KEY, parent_id TEXT NOT NULL);
-INSERT INTO conversation_summaries VALUES
+INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, last_user_input_time) VALUES
   ('` + parentID + `','DB 标题','DB 预览',5,'2026-11-28 10:33:23.448261955+00:00','["file:///workspace/real-proj"]','CASCADE_RUN_STATUS_IDLE','',0,'2026-11-28 10:19:49.865945581+00:00'),
   ('` + childID + `','','',3,'2026-11-28 10:34:00.000000000+00:00','["file:///workspace/real-proj"]','CASCADE_RUN_STATUS_IDLE','` + parentID + `',0,'0001-01-01 00:00:00+00:00'),
   ('` + runningID + `','运行中','正在执行',2,'2026-11-28 10:35:00.000000000+00:00','["file:///workspace/real-proj"]','CASCADE_RUN_STATUS_RUNNING','',1,'2026-11-28 10:34:30.000000000+00:00');
