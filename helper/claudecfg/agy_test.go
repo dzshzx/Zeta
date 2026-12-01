@@ -306,3 +306,23 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 		t.Fatal("Claude Code 设默认工具放行应出错")
 	}
 }
+
+// 家目录是根目录时 New 去掉末尾的 /，s.home 是空串：agy 的配置路径仍要是绝对路径，不能拼成相对路径落到当前工作目录下。
+func TestAgyPathsUnderRootHome(t *testing.T) {
+	s := New("/")
+	for _, c := range []struct{ name, got, want string }{
+		{"agySettingsPath", agySettingsPath(s.home), "/.gemini/antigravity-cli/settings.json"},
+		{"agyConfigDir", agyConfigDir(s.home), "/.gemini/config"},
+		{"agyMcpConfigPath", agyMcpConfigPath(s.home), "/.gemini/config/mcp_config.json"},
+		{"agyUserHooksPath", agyUserHooksPath(s.home), "/.gemini/config/hooks.json"},
+		{"agyGlobalConfigPath", agyGlobalConfigPath(s.home), "/.gemini/config/config.json"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s = %q，want %q", c.name, c.got, c.want)
+		}
+	}
+	// 平常的家目录照旧
+	if got := agyConfigDir("/home/u"); got != "/home/u/.gemini/config" {
+		t.Errorf("agyConfigDir(/home/u) = %q", got)
+	}
+}

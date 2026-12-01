@@ -77,4 +77,21 @@ func TestNormalizeMCPToolNameRereadsConfig(t *testing.T) {
 	if got := NormalizeMCPToolName("mcp_github_create_issue"); got != "mcp__github__create_issue" {
 		t.Errorf("加了配置以后 = %q", got)
 	}
+	// 已经读过的文件改了内容（大小变了）：换成新的服务器名，原来那个不再认
+	if err := os.WriteFile(path, []byte(`{"mcpServers":{"gitlab-ee":{}}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := NormalizeMCPToolName("mcp_gitlab-ee_create_issue"); got != "mcp__gitlab-ee__create_issue" {
+		t.Errorf("改了配置以后 = %q", got)
+	}
+	if got := NormalizeMCPToolName("mcp_github_create_issue"); got != "mcp_github_create_issue" {
+		t.Errorf("改了配置以后原来的服务器 = %q", got)
+	}
+	// 文件删了：读过的那份不再用
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if got := NormalizeMCPToolName("mcp_gitlab-ee_create_issue"); got != "mcp_gitlab-ee_create_issue" {
+		t.Errorf("删了配置以后 = %q", got)
+	}
 }
