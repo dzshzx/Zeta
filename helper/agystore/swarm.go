@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -231,6 +232,37 @@ func (s *SwarmSnapshot) MemberByConversationID(convID string) (SwarmMemberDetail
 		}
 	}
 	return SwarmMemberDetail{}, false
+}
+
+// MemberBrief 是消息板上交给成员 name 的最近一帖交办的正文；没有时为空。
+// 交办帖是 kind 为 brief、以「@成员名 」开头的帖子（正文里顺带 @ 别人的不算交给别人），
+// agy 交给成员的就是它去掉开头 @ 后的原文（成员记录里「Your assignment (recorded on the board as #N for @成员名)」）。
+func (s *SwarmSnapshot) MemberBrief(name string) string {
+	if s == nil || name == "" {
+		return ""
+	}
+	for _, m := range slices.Backward(s.Messages) {
+		if m.Kind != "brief" {
+			continue
+		}
+		if rest, ok := cutMentionPrefix(strings.TrimSpace(m.Text), name); ok {
+			return rest
+		}
+	}
+	return ""
+}
+
+// cutMentionPrefix 去掉 text 开头的「@name」（不分大小写，后面须是空白或结尾），返回剩下的部分。
+func cutMentionPrefix(text, name string) (string, bool) {
+	tag := "@" + name
+	if len(text) < len(tag) || !strings.EqualFold(text[:len(tag)], tag) {
+		return text, false
+	}
+	rest := text[len(tag):]
+	if rest != "" && !unicode.IsSpace(rune(rest[0])) {
+		return text, false
+	}
+	return strings.TrimSpace(rest), true
 }
 
 // ---------------------------------------------------------------------------

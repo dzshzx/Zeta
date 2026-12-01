@@ -9,8 +9,10 @@ import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.SubagentState
 import com.dzshzx.zeta.core.conv.artifactContentOf
 import com.dzshzx.zeta.core.conv.artifactInfoOf
+import com.dzshzx.zeta.core.conv.convSubagentOf
 import com.dzshzx.zeta.shots.Fixtures
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -353,5 +355,28 @@ class HubChatDecoderTest {
             )
         assertEquals(ArtifactKind.IMAGE, image.kind)
         assertEquals("", image.content)
+    }
+
+    /** 协同工作板成员页：等着被唤醒的是 waiting，看板上的说法由中枢出好字；不是成员时没有这句。 */
+    @Test
+    fun swarmMemberSubagentPage() {
+        val member =
+            convSubagentOf(
+                "m1",
+                ZetaHubProtocol.parseObject(
+                    """{"state":"waiting","swarm_status":"waiting","swarmStatusText":"等待","prompt":"写接口"}""",
+                ),
+                emptyList(),
+            )
+        assertEquals(SubagentState.Waiting, member.state)
+        assertEquals("等待", member.swarmStatusText)
+        assertEquals("写接口", member.prompt)
+        val plain =
+            convSubagentOf(
+                "t1",
+                ZetaHubProtocol.parseObject("""{"state":"running"}"""),
+                emptyList(),
+            )
+        assertEquals("", plain.swarmStatusText)
     }
 }

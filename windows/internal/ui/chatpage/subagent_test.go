@@ -183,6 +183,22 @@ func TestSubagentStateText(t *testing.T) {
 	}
 }
 
+// 协同工作板成员的状态照看板的说法，不说「未完成」「运行中」。
+func TestSubagentStateSwarmMember(t *testing.T) {
+	for _, c := range []struct {
+		state, swarm, want string
+		tone               tone
+	}{
+		{"running", "working", "工作中", toneRunning},
+		{"waiting", "waiting", "等待", toneQuiet},
+		{"stopped", "killed", "已终止", toneQuiet},
+	} {
+		if got, tone := subagentState(chat.Subagent{State: c.state, SwarmStatus: c.swarm}); got != c.want || tone != c.tone {
+			t.Errorf("subagentState(%q, %q) = %q %d，应为 %q %d", c.state, c.swarm, got, tone, c.want, c.tone)
+		}
+	}
+}
+
 // 任务的状态：正在停止的照运行中的颜色，不知道结局的说已结束。
 func TestTaskStateText(t *testing.T) {
 	for _, c := range []struct {

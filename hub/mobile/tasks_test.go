@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"testing"
 
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/egoist/mygo/i18n"
 )
 
 // 后台任务跟着 state 交；watch 让核心开始推输出，推来后 taskoutput 取到去掉转义的文字；stoptask 交给核心。
@@ -49,6 +51,13 @@ func TestTasks(t *testing.T) {
 	until(t, c, changed, func() bool { _, ok := c.hub.Chat().Conv.Subagent("tu1"); return ok })
 	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); !p.Watched {
 		t.Fatalf("子代理 %+v", p)
+	}
+	// 协同工作板成员：看板上的状态照看板的说法出好字
+	l.Push(`{"type":"conv.subagent","conv":"` + conv + `","tool_use_id":"tu1","full":true,"items":[],"state":"waiting","swarm_status":"waiting","prompt":"写接口"}`)
+	until(t, c, changed, func() bool { s, _ := c.hub.Chat().Conv.Subagent("tu1"); return s.SwarmStatus == "waiting" })
+	if p := call[SubagentPage](t, c, "subagent", map[string]string{"tool_use_id": "tu1"}); p.State != "waiting" || p.Prompt != "写接口" ||
+		p.SwarmStatusText != chat.SwarmStatusText("waiting", i18n.Locale()) || p.SwarmStatusText == "waiting" {
+		t.Fatalf("成员页 %+v", p)
 	}
 	call[map[string]bool](t, c, "stoptask", map[string]string{"task": "t1"})
 	until(t, c, changed, func() bool { return took(l, "conv.stop_task") })

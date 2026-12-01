@@ -72,8 +72,7 @@ type subagentLog struct {
 
 	// swarmMember：通过本对话 swarm 名册成员会话号打开的子代理查看页
 	swarmMember bool
-	swarmMeta   *subagentMeta
-	swarmStatus string
+	swarm       swarmMemberView
 }
 
 // subagentWatcher 记着推给一个客户端的最后一份，下次只推变了的。
@@ -98,6 +97,8 @@ type subagentStatus struct {
 	Outcome string `json:"outcome,omitempty"`
 	// State 是查看页显示的状态（sessionproto 的 Subagent*），见 subagentState
 	State string `json:"state"`
+	// SwarmStatus 是 swarm 成员在协同工作板上的状态（working、waiting、killed），客户端照看板的说法显示；不是成员时省掉
+	SwarmStatus string `json:"swarm_status,omitempty"`
 }
 
 // subagentMsg 是 conv.subagent 推送：条目同 conv.items（Full 时整份，否则从 At 起去掉 Remove 项、换成 Items）。
@@ -206,15 +207,14 @@ func (c *Conversation) watchSubagent(client int, toolUseID string, watch bool) e
 		}
 		return nil
 	}
-	swarmMember, swarmMeta, swarmStatus, err := c.resolveSwarmSubagent(toolUseID)
+	swarmMember, swarm, err := c.resolveSwarmSubagent(toolUseID)
 	if err != nil {
 		return err
 	}
 	l := c.subagents.log(toolUseID)
 	if swarmMember {
 		l.swarmMember = true
-		l.swarmMeta = swarmMeta
-		l.swarmStatus = swarmStatus
+		l.swarm = swarm
 	}
 	l.watchers[client] = &subagentWatcher{}
 	c.publishSubagent(l)
@@ -224,15 +224,15 @@ func (c *Conversation) watchSubagent(client int, toolUseID string, watch bool) e
 
 // resolveSwarmSubagent 在 toolUseID 不属于普通子代理且为合法会话号时，严格校验它位于本对话当前 swarm 名册中；
 // 不在名册中时拒绝越权读取。
-func (c *Conversation) resolveSwarmSubagent(toolUseID string) (bool, *subagentMeta, string, error) {
+func (c *Conversation) resolveSwarmSubagent(toolUseID string) (bool, swarmMemberView, error) {
 	if c.isNormalSubagent(toolUseID) || !agystore.IsSessionID(toolUseID) {
-		return false, nil, "", nil
+		return false, swarmMemberView{}, nil
 	}
 	snap, member, ok := c.lookupSwarmMember(toolUseID)
 	if !ok {
-		return false, nil, "", errors.New("成员不在当前对话的协同工作板名册中")
+		return false, swarmMemberView{}, errors.New("成员不在当前对话的协同工作板名册中")
 	}
-	return true, swarmMemberMeta(snap, member), member.Status, nil
+	return true, swarmMemberViewOf(snap, member), nil
 }
 
 func (c *Conversation) isNormalSubagent(toolUseID string) bool {
@@ -371,10 +371,10 @@ func (c *Conversation) scheduleSubagent(l *subagentLog) {
 func (c *Conversation) subagentOutcomeAndRunning(l *subagentLog) (string, bool) {
 	outcome := c.subagents.outcome(l)
 	if l.swarmMember {
-		if l.swarmStatus == "killed" && outcome == "" {
+		if l.swarm.status == "killed" && outcome == "" {
 			outcome = sessionproto.SubagentStopped
 		}
-		return outcome, c.proc != nil && l.swarmStatus == "working"
+		return outcome, c.proc != nil && l.swarm.status == "working"
 	}
 	return outcome, outcome == "" && c.proc != nil && (c.busy || c.backgroundTasks > 0)
 }
@@ -393,6 +393,7 @@ func (c *Conversation) publishSubagent(l *subagentLog) {
 	status := subagentStatus{
 		Prompt: l.t.prompt, ToolUses: l.t.toolUses(), Running: l.running, Loaded: l.t.loaded,
 		Missing: l.t.missing && l.t.meta == nil, Failure: l.failure, File: l.t.file, Skipped: l.t.skipped, Outcome: outcome,
+		SwarmStatus: l.swarm.status,
 	}
 	status.State = subagentState(status)
 	c.fillSubagentStatus(l, &status)
@@ -474,7 +475,8 @@ func (r *recent) put(key, value string) {
 }
 
 // subagentState 是查看页显示的状态（sessionproto 的 Subagent*），客户端只把它换成文案：在跑优先；还没读到记录时是正在读取，
-// 读失败了是 read_failed；记录文件没有时是 missing；再看结局；不在跑又不知道结局的，是进程没等它做完就没了。
+// 读失败了是 read_failed；记录文件没有时是 missing；再看结局；swarm 成员在看板上等着被唤醒的是 waiting；
+// 其余不在跑又不知道结局的，是进程没等它做完就没了。
 func subagentState(s subagentStatus) string {
 	switch {
 	case s.Running:
@@ -489,6 +491,9 @@ func subagentState(s subagentStatus) string {
 	switch s.Outcome {
 	case sessionproto.SubagentCompleted, sessionproto.SubagentFailed, sessionproto.SubagentStopped:
 		return s.Outcome
+	}
+	if s.SwarmStatus == "waiting" {
+		return sessionproto.SubagentWaiting
 	}
 	return sessionproto.SubagentUnfinished
 }

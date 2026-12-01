@@ -143,8 +143,11 @@ func (c *Conversation) fillSubagentStatus(l *subagentLog, status *subagentStatus
 	}
 }
 
+// fillSwarmSubagentStatus 同 fillSubagentStatus，给 swarm 成员页：说明、类型以名册为准，指令用消息板上交给它的那一帖
+// （没有交办帖的成员，比如协调者，仍用记录里的第一条输入）。
 func (c *Conversation) fillSwarmSubagentStatus(l *subagentLog, status *subagentStatus) {
-	sm := l.swarmMeta
+	status.Prompt = cmp.Or(l.swarm.prompt, status.Prompt)
+	sm := l.swarm.meta
 	if l.t.meta == nil && sm == nil {
 		return
 	}

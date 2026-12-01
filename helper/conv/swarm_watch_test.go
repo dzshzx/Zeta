@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -536,5 +537,90 @@ func TestConvSubagentRecognizesSwarmMemberAndRejectsNonRoster(t *testing.T) {
 	}
 	if fakeClaude.count() != 0 {
 		t.Fatalf("Claude Code 对话被拒绝的 UUID 不应调用 Deps.Subagent，实际调用 %d 次", fakeClaude.count())
+	}
+}
+
+// swarm 成员页：指令取消息板上交给它的那一帖（成员记录里第一条是唤醒通知），状态照看板：
+// 等着被唤醒时是 waiting，干活时是 running，看板状态另放在 swarm_status 里。
+func TestConvSwarmMemberPageUsesBriefAndBoardStatus(t *testing.T) {
+	const (
+		sid     = "9b777777-7777-7777-7777-777777777777"
+		alphaID = "9b888888-8888-8888-8888-888888888888"
+		wake    = `{"type":"user","prompt":true,"message":{"content":[{"type":"text","text":"[swarm] new board message #1"}]}}`
+	)
+	var mu sync.Mutex
+	alphaStatus := "waiting"
+	read := make(chan struct{}, 16)
+	h := newAgyHarness(t, func(d *Deps) {
+		d.SwarmPoll = time.Hour
+		d.SwarmIdlePoll = time.Hour
+		d.Subagent = (&fakeSubagent{reply: func(_ int, args []string) ([]byte, error) {
+			defer func() {
+				select {
+				case read <- struct{}{}:
+				default:
+				}
+			}()
+			head := map[string]any{"file": "/tmp/" + args[3] + ".jsonl", "agent_id": args[3], "offset": 120, "line": 2,
+				"more": false, "skipped": 0, "reset": false, "idle_ms": 5000, "meta": map[string]any{}}
+			return subagentRead(head, wake, reportEvent), nil
+		}}).run
+		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+			if session != sid {
+				return nil
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			working := 0
+			if alphaStatus == "working" {
+				working = 1
+			}
+			return &agystore.SwarmSnapshot{
+				SessionID:    sid,
+				WorkingCount: working,
+				Members: []agystore.SwarmMemberDetail{
+					{Name: "coordinator", Role: "coordinator", Status: "waiting", ConversationID: sid},
+					{Name: "alpha", Role: "worker", Status: alphaStatus, ConversationID: alphaID},
+				},
+				Messages: []agystore.SwarmMessage{
+					{Seq: 1, Agent: "coordinator", Kind: "brief", Text: "@alpha Build the watch API", Mentions: []string{"alpha"}},
+					{Seq: 2, Agent: "alpha", Text: "@coordinator [done]", Mentions: []string{"coordinator"}},
+				},
+			}
+		}
+	})
+
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "启动"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine(sid), resultOK)
+
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": alphaID, "watch": true})
+	<-read
+	// 读完的结果排回对话的 goroutine 后 reading 才放下：等到它放下，推送就已经发出
+	for done := false; !done; runtime.Gosched() {
+		v, _ := c.Call(func() (any, error) {
+			l := c.subagents.logs[alphaID]
+			return l != nil && !l.reading && l.t.loaded, nil
+		})
+		done = v == true
+	}
+	h.settle(c)
+	_, last := h.subagentView(1, alphaID)
+	if last["prompt"] != "Build the watch API" {
+		t.Fatalf("指令应取交办帖的正文，不是唤醒通知：%q", last["prompt"])
+	}
+	if last["state"] != "waiting" || last["swarm_status"] != "waiting" || last["running"] != false {
+		t.Fatalf("等着被唤醒的成员状态不对：state=%v swarm_status=%v running=%v", last["state"], last["swarm_status"], last["running"])
+	}
+
+	mu.Lock()
+	alphaStatus = "working"
+	mu.Unlock()
+	_, _ = c.Call(func() (any, error) { c.refreshSwarm(); return nil, nil })
+	h.settle(c)
+	_, last = h.subagentView(1, alphaID)
+	if last["state"] != "running" || last["swarm_status"] != "working" || last["prompt"] != "Build the watch API" {
+		t.Fatalf("干活的成员状态不对：state=%v swarm_status=%v prompt=%q", last["state"], last["swarm_status"], last["prompt"])
 	}
 }

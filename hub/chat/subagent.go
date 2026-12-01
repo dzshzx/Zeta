@@ -18,6 +18,9 @@ type Subagent struct {
 	Outcome string `json:"outcome"`
 	// State 是核心给的查看页状态（sessionproto 的 Subagent*），还没推来时为空。
 	State string `json:"state"`
+	// SwarmStatus 是协同工作板成员在看板上的状态（working、waiting、killed），界面照看板的说法显示（SwarmStatusText）；
+	// 不是成员时为空。
+	SwarmStatus string `json:"swarm_status,omitempty"`
 	// Prompt 是交给它的任务。
 	Prompt   string `json:"prompt"`
 	ToolUses int    `json:"tool_uses"`
