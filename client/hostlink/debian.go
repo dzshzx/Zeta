@@ -360,27 +360,53 @@ func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Proce
 	if err != nil {
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
+	// 标准输出、标准错误用自己建的管道，不用 cmd.StdoutPipe、cmd.StderrPipe：那两个的读端在 cmd.Wait 看到进程退出时就被关掉，
+	// 调用方还没读走的输出会丢。sshlink.Process 的用法是 Wait 和读可以同时进行（SSH 会话就是这样），本机这条照样做到。
+	stdout, stdoutW, err := outputPipe()
 	if err != nil {
 		_ = stdin.Close()
 		return nil, err
 	}
-	stderr, err := cmd.StderrPipe()
+	stderr, stderrW, err := outputPipe()
 	if err != nil {
 		_ = stdin.Close()
+		_, _ = stdout.f.Close(), stdoutW.Close()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout, cmd.Stderr = stdoutW, stderrW
+	err = cmd.Start()
+	// 写端已经交给子进程（没起成就没人写了）：这边关掉，子进程那头都关了读端才读得到结尾
+	_, _ = stdoutW.Close(), stderrW.Close()
+	if err != nil {
+		_, _, _ = stdin.Close(), stdout.f.Close(), stderr.f.Close()
 		return nil, err
 	}
-	p := &debianProcess{cmd: cmd, stdin: stdin, suBin: suBin, busybox: snap.cfg.BusyBox}
+	p := &debianProcess{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, suBin: suBin, busybox: snap.cfg.BusyBox}
 	return sshlink.NewProcess(stdin, stdout, stderr, p.wait, p.close), nil
+}
+
+// outputReader 是子进程标准输出或标准错误的读端：读到结尾（写的那头都关了）或出错时把自己关掉。
+type outputReader struct{ f *os.File }
+
+func (r outputReader) Read(b []byte) (int, error) {
+	n, err := r.f.Read(b)
+	if err != nil {
+		_ = r.f.Close()
+	}
+	return n, err
+}
+
+// outputPipe 建一条给子进程写、这边读的管道。
+func outputPipe() (outputReader, *os.File, error) {
+	r, w, err := os.Pipe()
+	return outputReader{f: r}, w, err
 }
 
 // debianProcess 只留结束与查杀要用的字段，进程句柄活多久它就活多久，不连带整份环境快照。
 type debianProcess struct {
 	cmd            *exec.Cmd
 	stdin          io.WriteCloser
+	stdout, stderr outputReader
 	suBin, busybox string
 	exited         atomic.Bool
 	waitOnce       sync.Once
@@ -397,13 +423,14 @@ func (p *debianProcess) wait() int {
 }
 
 func (p *debianProcess) close() {
-	if p.exited.Load() {
-		return
+	if !p.exited.Load() {
+		_ = p.stdin.Close()
+		if err := killSubtree(p.suBin, p.busybox, p.cmd.Process.Pid); err != nil && !p.exited.Load() {
+			_ = p.cmd.Process.Kill()
+		}
 	}
-	_ = p.stdin.Close()
-	if err := killSubtree(p.suBin, p.busybox, p.cmd.Process.Pid); err != nil && !p.exited.Load() {
-		_ = p.cmd.Process.Kill()
-	}
+	// 关掉读端：还有别的进程拿着写端（命令留下的后台进程）时，读的那边也不会一直等下去
+	_, _ = p.stdout.f.Close(), p.stderr.f.Close()
 }
 
 func (e *DebianEnv) runWith(command string, stdin []byte, timeout time.Duration, linuxNameOverride string) (sshlink.Result, error) {
