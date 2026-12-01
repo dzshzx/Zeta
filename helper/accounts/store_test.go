@@ -163,3 +163,43 @@ func TestStoreRecordsWeeklyReadingsForAgentUsage(t *testing.T) {
 		t.Errorf("换到 claude-b 后读数要记在它名下：%v", err)
 	}
 }
+
+// noQuotaAnswer 是没有订阅登录的进程（没登录、令牌已失效被清掉、走密钥）答的 get_usage。
+const noQuotaAnswer = `{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}`
+
+// relogin 重写凭据文件，修改时刻定在 at：重新登录、换号、令牌续期都会这样。
+func (h *testHost) relogin(at time.Time) {
+	h.t.Helper()
+	h.login(h.liveUUID(), "a@example.com", "max")
+	if err := os.Chtimes(filepath.Join(h.home, credentialsFile), at, at); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// 进程答「这种登录没有订阅额度」是照它自己起来时的登录状态说的：凭据在那以后重写过（重新登录），这句判断就不算数，
+// 读出来是还没有数，不再说这个号没有订阅额度；凭据没动过时照旧算数。
+func TestStoreDropsNoQuotaVerdictOnceCredentialsChange(t *testing.T) {
+	h, s := storeHome(t)
+	h.login("uuid-a", "a@example.com", "max")
+	h.relogin(now.Add(-time.Hour))
+	if snap, fresh, err := s.Usage([]byte(noQuotaAnswer), now); err != nil || !fresh || !snap.Unavailable {
+		t.Fatalf("%+v %v %v", snap, fresh, err)
+	}
+	if got, err := s.Get(); err != nil || got == nil || !got.Unavailable {
+		t.Fatalf("凭据没动过，判断该留着：%+v %v", got, err)
+	}
+
+	h.relogin(now.Add(time.Minute))
+	if got, err := s.Get(); err != nil || got != nil {
+		t.Fatalf("重新登录后不该还说没有订阅额度：%+v %v", got, err)
+	}
+	// 对话里来了事件：从头并起，不带着那句过时的判断
+	if ev, changed, err := s.Event(event(0.5, "allowed", "allowed"), now.Add(2*time.Minute)); err != nil || !changed || ev.Unavailable {
+		t.Fatalf("%+v %v %v", ev, changed, err)
+	}
+	// 有窗口的数不看凭据：续期令牌不会让它们作废
+	h.relogin(now.Add(time.Hour))
+	if got, _ := s.Get(); got == nil || len(got.Windows) == 0 {
+		t.Fatalf("有数的不该丢：%+v", got)
+	}
+}
