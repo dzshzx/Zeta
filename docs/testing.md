@@ -106,6 +106,6 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - `wt land` 通过。
 - 成套验收里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「成套验收」），说影响不到任何一项时不用跑。
 - 动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）而没挑出升级测试时：把那个路径补进 `tools/acceptance` 的规则表，再跑。
-- 动了 `ios/`：本机过 SwiftLint 即可；iOS CI 只手动跑，等维护者要求时再跑（见 `AGENTS.md`），交回时注明 iOS 改动未经编译。
+- 动了 `ios/`：过 SwiftLint。
 - 用新的一份替换旧的一份时，旧的在同一次合入里删掉，没删不算完成。
 - 一项在一个会话里做完；做不完就先拆成几项写回它所在的清单。
