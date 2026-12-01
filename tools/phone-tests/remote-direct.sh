@@ -36,7 +36,8 @@ cut_sessions() {
   sessions=$(debian_pids sshd-session)
   [[ -n $sessions ]] || { echo "设备的 sshd 上没有连接：对话没走直连的主机"; return 1; }
   echo "掐断直连的 SSH 连接（sshd-session $sessions）"
-  android "kill $sessions"
+  # shellcheck disable=SC2086  # 进程号以空格分开，各是一个参数
+  end_pids $sessions
 }
 
 # ---- 1. Zeta 自带密钥直连（无 Debian） ----
