@@ -130,7 +130,7 @@ func (l *List) Row(r Row) ui.Element {
 	return row
 }
 
-// texts 是一行左边的标题和下面的小字。
+// texts 是一行左边的标题和下面的小字。整行可点击时不设 Selectable，避免副标题显示输入光标并拦截整行点击。
 func (r Row) texts(c *ui.Context, k *Colors) {
 	title, summary := k.Text, k.Secondary
 	if r.Danger {
@@ -142,7 +142,10 @@ func (r Row) texts(c *ui.Context, k *Colors) {
 	ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
 		ui.Text(c, r.Title).FontSize(SizeBodyM).TextColor(title).SingleLine().Ellipsis("…")
 		if r.Summary != "" {
-			ui.Text(c, r.Summary).FontSize(SizeBodyS).TextColor(summary).MaxLines(3).Selectable()
+			t := ui.Text(c, r.Summary).FontSize(SizeBodyS).TextColor(summary).MaxLines(3)
+			if r.OnClick == nil {
+				t.Selectable()
+			}
 		}
 	})
 }

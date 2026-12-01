@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/egoist/mygo/ui"
 )
 
 // 两个后台任务：一个在跑的后台命令（开始于 now 前 125 秒），一个做完了的子代理。
@@ -85,8 +86,18 @@ func TestBackgroundTasksPage(t *testing.T) {
 		t.Fatalf("离开后：%v", got)
 	}
 
-	// 子代理：直接是子代理页（说明、类型、用时、交给它的指令），没有输出，也不看输出
-	f.click(t, "查找读配置的地方")
+	// 子代理：点副标题那一行也能直接进子代理页（说明、类型、用时、交给它的指令），没有输出，也不看输出
+	summaryRect, ok := f.tt.Find("子代理 · Explore · 已完成 · 用时 6 秒")
+	if !ok {
+		t.Fatalf("没找到子代理行的副标题：%q", f.tt.Texts())
+	}
+	sx, sy := summaryRect.X+summaryRect.W/2, summaryRect.Y+summaryRect.H/2
+	f.tt.Move(sx, sy)
+	if got := f.tt.Cursor(); got != ui.CursorPointer {
+		t.Fatalf("悬停在子代理副标题上光标 = %v，应为 %v", got, ui.CursorPointer)
+	}
+	f.tt.ClickAt(sx, sy)
+	f.tt.Frame()
 	f.see(t, "子代理", "子代理类型 Explore", "用时", "6 秒", "交给它的指令", "找出所有直接读 config 文件的地方")
 	f.notSee(t, "输出", "报告")
 	if got := f.sent("conv.task_output"); got != nil {
