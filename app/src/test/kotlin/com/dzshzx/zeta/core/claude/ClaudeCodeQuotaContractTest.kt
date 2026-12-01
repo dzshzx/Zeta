@@ -35,7 +35,7 @@ import org.junit.Test
 /**
  * 额度显示和账号切换依赖的 Claude Code 行为（2.1.328 实测），在这里固定：升级 Claude Code 后跑一遍，变了就会失败，核心读额度的
  * `helper/accounts/quota.go` 与 `helper/accounts` 跟着改。测试经 [TestHelperServe] 连接真的核心（本机架构的
- * `zeta-helper serve`），把构建出的本机架构 `claude-switch` 放进临时 HOME，直接调用核心的 `accounts.*` / `quota.*` 方法。
+ * `zeta-helper serve`），直接调用核心的 `accounts.*` / `quota.*` 方法。
  *
  * 真的 claude 命令行，跑在临时 HOME 上，用假的 claude.ai 登录（假令牌），连本机一个假的 Messages API：它在响应头里带上
  * anthropic-ratelimit-unified-*，并记下每次请求用的是哪个令牌。代理指到一个不通的端口，claude.ai 那边的接口（取用量、取账号资料）
@@ -173,19 +173,6 @@ class ClaudeCodeQuotaContractTest {
             ?.jsonPrimitive
             ?.content
 
-    private val claudeSwitchRelPath = ".cache/zeta/bin/claude-switch"
-
-    private fun ensureClaudeSwitch() {
-        val target = File(home, claudeSwitchRelPath)
-        if (!target.exists()) {
-            target.parentFile!!.mkdirs()
-            java.nio.file.Files.createSymbolicLink(
-                target.toPath(),
-                TestHelper.claudeSwitchBinary.toPath(),
-            )
-        }
-    }
-
     /** 到临时 HOME 上核心的连接，第一次用时连上。 */
     private var core: TestHelperServe? = null
 
@@ -198,12 +185,10 @@ class ClaudeCodeQuotaContractTest {
                 .also { core = it }
 
     private fun callAccount(method: String, extra: Map<String, String> = emptyMap()): JsonObject {
-        ensureClaudeSwitch()
         return serve()
             .call(
                 method,
                 buildJsonObject {
-                    put("program", claudeSwitchRelPath)
                     extra.forEach { (k, v) -> put(k, v) }
                 },
                 60_000,

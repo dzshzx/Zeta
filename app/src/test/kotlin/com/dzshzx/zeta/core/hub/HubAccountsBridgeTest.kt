@@ -46,7 +46,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 端到端验证 [HubAccountsBridge] 与 [HubConfigBridge] 对接真实 `zeta-hub`（`zetaHubHost`）+ 真实 `zeta-helper` +
- * 真实 `claude-switch` + 真实 SSH 服务：
+ * 真实 SSH 服务：
  * - 账号列表、切换与「本机/本设备有对话在进行时不让换」约束
  * - 中转保存、切换（切到中转后订阅额度隐藏）与切回账号
  * - 订阅额度经 `zeta-hub` 的 `accounts.*` / `quota.*` RPC 读取与推送
@@ -101,7 +101,7 @@ class HubAccountsBridgeTest {
                 assetsDir,
                 dir,
                 "Pixel-Accounts",
-                realHelperAssets(withClaudeSwitch = true),
+                realHelperAssets(),
             )
             .also(clients::add)
 

@@ -4,7 +4,7 @@
 # （scripts/format.sh）；检查七个 Go 模块，cli/ 的 claude-switch 与 agent-usage 两个命令行工具、helper/ 的 zeta-helper、tools/release 的发版工具、
 # tools/vdisplay 的虚拟屏驱动 tools/vd、client/、hub/ 的客户端共用代码和 windows/ 的 Go 桌面版（版本、格式、
 # vet、staticcheck、测试、认知复杂度、第三方模块只许各自清单里的）；
-# 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper 和 claude-switch），跑单元测试；跑完后已跟踪文件须与开始时一致。
+# 再构建 debug 包（Kotlin 编译、资源、dex，含编 zeta-helper），跑单元测试；跑完后已跟踪文件须与开始时一致。
 # 合入时（wt land）单元测试不跑截图测试（shots 包里类名以 Shots 结尾的，依据见 app/build.gradle.kts 的测试任务）。
 # 构建和单元测试在改动全落在它们读不到的路径里时整个跳过（见下面的 gradle_blind）。别的检查每次都跑。
 # ZETA_GATE_FULL=1 是全量：构建照跑，单元测试一个不落，Go 的测试不取缓存。每晚的 CI 和发版前跑的是它。

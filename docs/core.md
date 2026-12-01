@@ -187,9 +187,9 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `config.sidecars.list`、`config.sidecars.setEnabled` | 无 / `id`、`enabled`、可选 `projectId` | 发现用户与插件 `sidecar.json` 并读写 `~/.gemini/config/config.json` 中 `sidecars.<id>` 启停状态 |
 ## 账号与额度
 
-核心答 `accounts.` 和 `quota.` 开头的方法（Claude 逻辑在 `helper/accounts`，Antigravity 逻辑在 `helper/agyacct`，入口是 `helper/accounts.go` 的 `handleAccounts`；订阅 `quota.watch` 在 `helper/corehandlers.go` 的 `accountsHandler`），所有 `accounts.*` 与 `quota.*` 请求均可带可选参数 `harness`（`claude` 或 `agy`，缺省 `claude`）。每个请求在自己的 goroutine 里做、做完再答，不挡同一连接上别的请求。参数和 `id`、`method` 平级，结果在 `zeta_reply` 的 `result`；出错时 `ok` 为假，认得出的另带 `code`：`claude_switch_missing`（仅 `claude`：客户端把带着的 claude-switch 装上再试；`agy` 无需 `claude-switch`）、`busy`（有会话进程开着，没换）、`no_account`（要换、要删的号不在了）。
+核心答 `accounts.` 和 `quota.` 开头的方法（Claude 逻辑在 `helper/accounts`，Antigravity 逻辑在 `helper/agyacct`，入口是 `helper/accounts.go` 的 `handleAccounts`；订阅 `quota.watch` 在 `helper/corehandlers.go` 的 `accountsHandler`），所有 `accounts.*` 与 `quota.*` 请求均可带可选参数 `harness`（`claude` 或 `agy`，缺省 `claude`）。每个请求在自己的 goroutine 里做、做完再答，不挡同一连接上别的请求。参数和 `id`、`method` 平级，结果在 `zeta_reply` 的 `result`；出错时 `ok` 为假，认得出的另带 `code`：`busy`（有会话进程开着，没换）、`no_account`（要换、要删的号不在了）。
 
-账号由 claude-switch 管（存档、换号、加号、删号），这一组只是替客户端跑它：令牌只在主机上由它搬，结果里只有账号名、邮箱、组织和套餐。改登录状态的请求一个一个来，开着的 Claude Code 都是调用方自己的对话时先等它们退出（最多约 8 秒，刚收掉的要几秒；等到进程真退出：Claude Code 收到 end_session 先删 `~/.claude/sessions` 里的登记、约半秒后才退出，claude-switch 按进程认，所以核心叫停前记下本包登记着的进程，连它们一起等），有别人的就不等（那些不会自己退），不管等没等到都交给 claude-switch，它自己会拒绝。客户端要先收掉自己闲着的对话。每个 `accounts.` 请求都可带 `program`：claude-switch 相对家目录的路径（客户端带的那个版本）；不带时在 `~/.cache/<ZETA_NAME>/bin` 下找 `claude-switch-<版本>`。这组请求要跑 claude-switch，慢。
+账号的存档、换号、加号、删号是仓根 `cli/claude-switch/claudeswitch` 包的账号逻辑，核心在进程里直接调它，终端里的 `claude-switch` 命令调的是同一套：令牌只在主机上搬，结果里只有账号名、邮箱、组织和套餐。改登录状态的请求一个一个来，开着的 Claude Code 都是调用方自己的对话时先等它们退出（最多约 8 秒，刚收掉的要几秒；等到进程真退出：Claude Code 收到 end_session 先删 `~/.claude/sessions` 里的登记、约半秒后才退出，账号逻辑按进程认，所以核心叫停前记下本包登记着的进程，连它们一起等），有别人的就不等（那些不会自己退），不管等没等到都交给账号逻辑，它自己会拒绝。客户端要先收掉自己闲着的对话。换号做到一半进程被结束会留下没做完的 `pending.json`、之后每次换号都被拒绝，所以核心退出、换核心之前先等手上改登录状态的操作做完（`helper/accounts` 的 `Gate`，经 `core.Drainer` 接在核心退出的路上），这期间新到的这类请求答「核心正在退出」；账号请求里出了 panic 时答一句内部出错并记下调用栈，核心不退出。
 
 | 方法 | 参数 | 做什么 |
 |---|---|---|

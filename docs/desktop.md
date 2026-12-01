@@ -12,7 +12,7 @@
   - exe 的版本资源：名字 Zeta Dev、identifier `com.dzshzx.zeta.desktop.dev`（同 mygo dev 给开发版的身份）。mygo 在 Windows 上从这里读名字和 identifier，单实例锁（两个能同时开着）、mygo 自己存窗口位置和所选语言的目录 `%APPDATA%\Zeta Dev` 都按它们分开；通知、任务栏分组跟着 exe 的路径，本来就分开。
   - Zeta 自己：设置目录 `%APPDATA%\Zeta Dev`（第一次打开是空的，设备要重新加，或者把正式版的 `zeta.json` 拷过去），更新下载目录 `%LOCALAPPDATA%\Zeta Dev\update`（测试版不查更新），窗口标题、托盘的提示文字是 Zeta Dev、托盘图标橙色。
   - 在主机上是 `zeta-dev` 包，见下一条。
-- 在主机上和手机版用同一个包：正式版是 `zeta`，和手机正式版同包；测试版（不是干净 X.Y.Z 的构建）是 `zeta-dev`，和手机测试版同包（见 `AppVariant.linuxName`、`hub/host` 的 `LinuxName`）。同一个包在一台主机上只有一份 zeta-helper 和一个核心，同一个会话可以电脑和手机同时接着、看到的是同一份状态。托管脚本 `zeta_host.sh`、zeta-helper、claude-switch 都是手机版那几份（构建时编进程序），按内容哈希装到主机上，和手机版装的是同一份。
+- 在主机上和手机版用同一个包：正式版是 `zeta`，和手机正式版同包；测试版（不是干净 X.Y.Z 的构建）是 `zeta-dev`，和手机测试版同包（见 `AppVariant.linuxName`、`hub/host` 的 `LinuxName`）。同一个包在一台主机上只有一份 zeta-helper 和一个核心，同一个会话可以电脑和手机同时接着、看到的是同一份状态。托管脚本 `zeta_host.sh`、zeta-helper 都是手机版那几份（构建时编进程序），按内容哈希装到主机上，和手机版装的是同一份。
 - 和 Claude Code、Antigravity CLI 说话（起进程的参数、stream-json 输入或 `agy-bridge` 的 ACP 桥接、控制请求、确认的应答格式）由 serve 做，桌面版不直接碰底层流协议。
 
 ## 结构
@@ -37,7 +37,7 @@ hub/                  客户端共用的中枢（仓根的模块，桌面版和 
   hubtest/            测试用：不连 SSH 的假设备和假 serve（对话的推送用 recorded/ 里从真 serve 和核心录的消息），中枢和界面的测试用
   locales/            中枢说的话（出错、提示）的文字表，界面的在 windows/internal/locales（见 docs/i18n.md）
   appversion/         程序的版本（构建时经 -ldflags -X 写进来）与正式版、测试版的判断
-  assets/             编进程序、带到主机上的 zeta-helper、claude-switch、托管脚本、RaTeX 和许可全文（scripts/assets.sh 放进 gen/）
+  assets/             编进程序、带到主机上的 zeta-helper、托管脚本、RaTeX 和许可全文（scripts/assets.sh 放进 gen/）
   mobile/、cmd/zeta-ios/  iOS 版的核心桥，见 docs/ios.md
 windows/
   cmd/zeta/           入口

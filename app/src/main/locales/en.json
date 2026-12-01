@@ -2314,7 +2314,7 @@
   "thirdPartyRatexRust": "Rust code in the RaTeX native library",
   "thirdPartyRatexRustNote": "The Rust standard library and crates statically linked into RaTeX's native library lib/arm64-v8a/libratex_ffi.so (RaTeX's own code is under RaTeX Android).",
   "thirdPartyGoStd": "Go standard library and runtime",
-  "thirdPartyGoStdNote": "zeta-helper and claude-switch are Go programs, each built for linux arm64 and amd64 and packed into assets/zeta-helper/ and assets/claude-switch/; so is zeta-hub (shared core), built for android/arm64 into lib/arm64-v8a/libzeta_hub.so. All statically link the Go standard library and runtime.",
+  "thirdPartyGoStdNote": "zeta-helper is a Go program, built for linux arm64 and amd64 and packed into assets/zeta-helper/; so is zeta-hub (shared core), built for android/arm64 into lib/arm64-v8a/libzeta_hub.so. Both statically link the Go standard library and runtime.",
   "coreInstallImage": "Create the disk image",
   "coreImageTrimmed": "Freed {size}",
   "coreImageStatusFailed": "Couldn't read the disk image status",

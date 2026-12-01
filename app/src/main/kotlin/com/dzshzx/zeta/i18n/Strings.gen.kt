@@ -16206,7 +16206,7 @@ object Strings {
     fun thirdPartyGoStd(): String = catalog.say("thirdPartyGoStd")
 
     /**
-     * 「zeta-helper 和 claude-switch 是 Go 程序，各编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/、assets/claude-switch/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。」
+     * 「zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/zeta-helper/；共用中枢 zeta-hub 也是，编成 android/arm64 打进 lib/arm64-v8a/libzeta_hub.so。都静态链接 Go 标准库和运行时。」
      *
      * 开源许可页 Go 标准库与运行时一条的说明。
      */

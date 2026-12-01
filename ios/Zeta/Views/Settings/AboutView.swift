@@ -72,7 +72,7 @@ struct AboutView: View {
             Text("Zeta 采用 GPL-3.0 许可协议。应用中包含以下第三方组件，分别按各自的许可证分发。")
         }
         licenseGroup("ios", title: "iOS 端依赖的组件")
-        licenseGroup("host", title: "设备端 zeta-helper 与 claude-switch 依赖的组件")
+        licenseGroup("host", title: "设备端 zeta-helper 依赖的组件")
     }
 
     private func licenseGroup(_ place: String, title: LocalizedStringKey) -> some View {

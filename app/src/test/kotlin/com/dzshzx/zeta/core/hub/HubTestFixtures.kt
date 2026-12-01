@@ -23,16 +23,11 @@ internal fun fakeHubAssets(tempDir: File, stamp: String): File =
         openAsset = { name -> "#!/bin/sh\necho $name\n".toByteArray().inputStream() },
     )
 
-/** 把 zeta-helper（[withClaudeSwitch] 时再加 claude-switch）两种架构的资产都指向本机构建的那一份。 */
-internal fun realHelperAssets(withClaudeSwitch: Boolean = false): Map<String, String> = buildMap {
+/** 把 zeta-helper 两种架构的资产都指向本机构建的那一份。 */
+internal fun realHelperAssets(): Map<String, String> = buildMap {
     val helper = TestHelper.binary.path
     put("zeta-helper/linux-amd64", helper)
     put("zeta-helper/linux-arm64", helper)
-    if (withClaudeSwitch) {
-        val switch = TestHelper.claudeSwitchBinary.path
-        put("claude-switch/linux-amd64", switch)
-        put("claude-switch/linux-arm64", switch)
-    }
 }
 
 /** 用真实 `zeta-hub` 构造客户端：中文界面、UTC 时区、不跟踪运行中的会话。 */

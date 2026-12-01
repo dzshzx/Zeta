@@ -5966,12 +5966,12 @@
         }
       }
     },
-    "设备端 zeta-helper 与 claude-switch 依赖的组件": {
+    "设备端 zeta-helper 依赖的组件": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Linked into zeta-helper and claude-switch on your devices"
+            "value": "Linked into zeta-helper on your devices"
           }
         }
       }
