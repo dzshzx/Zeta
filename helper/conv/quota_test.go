@@ -52,12 +52,13 @@ func TestQuota(t *testing.T) {
 
 // fakeQuota 是假的额度存储：记下交来的，ClaimQuery 前 allow 次答 true。
 type fakeQuota struct {
-	mu     sync.Mutex
-	allow  int
-	relay  bool // 在用中转：Subscribed 为假
-	claims int
-	infos  []string
-	usages []string
+	mu      sync.Mutex
+	allow   int
+	relay   bool // 在用中转：Subscribed 为假
+	claims  int
+	dropped int
+	infos   []string
+	usages  []string
 }
 
 func (q *fakeQuota) RateLimit(info json.RawMessage) {
@@ -227,5 +228,47 @@ func TestQuotaNotAskedOnRelay(t *testing.T) {
 func TestNoSubscriptionCode(t *testing.T) {
 	if errNoSubscription.Code() != sessionproto.CodeNoSubscription {
 		t.Fatalf("code %q", errNoSubscription.Code())
+	}
+}
+
+func (q *fakeQuota) QueryDropped() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.dropped++
+}
+
+func (q *fakeQuota) droppedCount() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.dropped
+}
+
+// 问了额度、应答还没到进程就结束了（取模型清单的临时对话拿到清单就结束，Claude Code 的应答要联网，总在那之后）：
+// 告诉额度存储这次没问成，下一个起来的进程照问；应答到了以后再结束的不算。
+func TestQuotaAskDroppedWhenProcessEndsUnanswered(t *testing.T) {
+	h := newHarness(t)
+	q := &fakeQuota{allow: 2}
+	h.m.deps.Quota = q
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c := h.conv(1, "a")
+	h.settle(c)
+	if n := len(h.link(0).lines("control_request/get_usage")); n != 1 {
+		t.Fatalf("起进程时问了 %d 次", n)
+	}
+	h.call(1, "conv.end", map[string]any{"conv": "a"})
+	if n := q.droppedCount(); n != 1 {
+		t.Fatalf("没等到应答就结束：报没问成 %d 次，要 1 次", n)
+	}
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	l := h.link(1)
+	h.settle(c)
+	ask := l.lines("control_request/get_usage")[0]
+	h.feed(c, l, `{"type":"control_response","response":{"subtype":"success","request_id":"`+ask["request_id"].(string)+
+		`","response":{"subscription_type":"max","rate_limits_available":true,"rate_limits":null}}}`)
+	h.call(1, "conv.end", map[string]any{"conv": "a"})
+	if n := q.droppedCount(); n != 1 {
+		t.Fatalf("答过以后结束也报了没问成：%d 次", n)
 	}
 }

@@ -268,3 +268,20 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 		t.Fatal("同一份登录紧接着不该再问")
 	}
 }
+
+// 问了以后没等到应答（进程先结束了）：这次不算问过，下一个起来的进程照问，不用等满五分钟。
+func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
+	home := t.TempDir()
+	fakeLogin(t, home, "uuid-a", "a@example.com")
+	q := newQuotaSink(newEnvAt(home, "zeta"), nil)
+	if !q.ClaimQuery() || q.ClaimQuery() {
+		t.Fatal("头一次该问、紧接着不该再问")
+	}
+	q.QueryDropped()
+	if !q.ClaimQuery() {
+		t.Fatal("上一次没问成，这次该问")
+	}
+	if q.ClaimQuery() {
+		t.Fatal("紧接着不该再问")
+	}
+}

@@ -336,6 +336,13 @@ func (q *quotaSink) ClaimQuery() bool {
 	return true
 }
 
+// QueryDropped：问了的那次没等到应答（进程先结束了），不算问过，下一个起来的进程照问。
+func (q *quotaSink) QueryDropped() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.lastAsked = time.Time{}
+}
+
 func (q *quotaSink) Usage(response json.RawMessage) {
 	if !q.Subscribed() {
 		return
