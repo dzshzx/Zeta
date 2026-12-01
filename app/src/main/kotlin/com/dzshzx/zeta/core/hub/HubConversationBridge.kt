@@ -162,6 +162,12 @@ interface ConversationHubBridge {
 
     fun watchSwarm(conversation: Conversation, watching: Boolean, member: String = "") {}
 
+    /**
+     * 不在聊天页上的 [conversation] 要不要中枢推它的实时内容（`bg.watch`）：数字助理面板、顶部胶囊开始看它时 [watching] 为真，不看了为假，
+     * 按次数计，最后一处不看了才停。
+     */
+    fun watchLive(conversation: Conversation, watching: Boolean) {}
+
     fun fetchSwarm(conversation: Conversation, member: String = "") {}
 
     fun loadSwarmEarlier(
@@ -248,6 +254,12 @@ class HubConversationBridge(
     @Volatile private var watchedSwarmMember: String = ""
     private val swarmRefreshPending = AtomicBoolean(false)
 
+    /** 订阅了实时内容的对话和各有几处在看（[watchLive]），在 [mapLock] 里读写。 */
+    private val liveWatchers = IdentityHashMap<Conversation, Int>()
+
+    /** 上次经 `bg.watch` 交给中枢的对话编号；null 是还没交过或中枢换了，下次照这边的整份重交。只在对话 RPC 线程上碰。 */
+    private var sentLiveWatch: List<String>? = null
+
     private val phoneBridge =
         HubPhoneBridge(
             hub = hub,
@@ -263,6 +275,9 @@ class HubConversationBridge(
                 if (!closed.get() && !initialSynced.get()) {
                     runCatching { rpcExecutor.execute { ensureReadyClient() } }
                 }
+                // 新起的中枢不知道这边订阅了哪些后台对话
+                runCatching { rpcExecutor.execute { sentLiveWatch = null } }
+                scheduleLiveWatchSync()
             }
         }
 
@@ -725,6 +740,41 @@ class HubConversationBridge(
         submitRpc { client -> fetchSwarmNow(client, conversation, member) }
     }
 
+    override fun watchLive(conversation: Conversation, watching: Boolean) {
+        synchronized(mapLock) {
+            val count = (liveWatchers[conversation] ?: 0) + if (watching) 1 else -1
+            if (count > 0) liveWatchers[conversation] = count else liveWatchers.remove(conversation)
+        }
+        scheduleLiveWatchSync()
+    }
+
+    private fun isLiveWatched(conversation: Conversation): Boolean =
+        synchronized(mapLock) { liveWatchers.containsKey(conversation) }
+
+    /** 订阅了的对话或它们的编号变了：在对话 RPC 线程上把此刻的整份编号交给中枢（和上次交的一样就不交）。 */
+    private fun scheduleLiveWatchSync() {
+        if (closed.get()) return
+        runCatching {
+            rpcExecutor.execute {
+                val ids =
+                    synchronized(mapLock) {
+                        liveWatchers.keys
+                            .mapNotNull { idByConv[it]?.takeIf(String::isNotEmpty) }
+                            .sorted()
+                    }
+                if (ids == sentLiveWatch || (ids.isEmpty() && sentLiveWatch == null)) return@execute
+                val client = ensureReadyClient() ?: return@execute
+                runCatching {
+                    client.call(
+                        "bg.watch",
+                        buildJsonObject { put("conv_ids", JsonArray(ids.map(::JsonPrimitive))) },
+                    )
+                }
+                    .onSuccess { sentLiveWatch = ids }
+            }
+        }
+    }
+
     override fun loadSwarmEarlier(
         conversation: Conversation,
         beforeSeq: Int,
@@ -867,11 +917,8 @@ class HubConversationBridge(
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
         val patch = decodeOrResync { HubChatDecoder.decodeDelta(delta) } ?: return
-        if (patch.hasChat) {
-            postPatch(delta.seq, patch)
-        } else {
-            refreshWatchedExtras(activeChatTarget ?: hub.current)
-        }
+        if (!patch.hasChat) refreshWatchedExtras(activeChatTarget ?: hub.current)
+        if (patch.hasChat || patch.background.isNotEmpty()) postPatch(delta.seq, patch)
     }
 
     private fun postPatch(seq: Long, patch: HubChatPatch) {
@@ -881,6 +928,7 @@ class HubConversationBridge(
     private fun applyOnMain(seq: Long, patch: HubChatPatch) {
         if (closed.get()) return
         if (patch.full) resyncPending.set(false)
+        patch.background.forEach { applyBackground(seq, it) }
         val chat = patch.chat ?: return
         val convId = chat.convId
         if (convId.isEmpty()) return
@@ -894,6 +942,17 @@ class HubConversationBridge(
             return
         }
         if (target === current) refreshWatchedExtras(target)
+    }
+
+    /** 订阅着的后台对话的一份内容（`background`）：按对话编号套到这边的对话上，和聊天页的走同一条路。 */
+    private fun applyBackground(seq: Long, chat: HubChatState) {
+        val target = synchronized(mapLock) { convById[chat.convId] } ?: return
+        if (!isLiveWatched(target)) return
+        recordProjectionSeq(chat.convId, seq)
+        if (!target.applyHubProjection(chat)) {
+            DiagLog.warn(DiagTopic.App, "后台对话条目的增量和这边的对不上，请 zeta-hub 整份重发")
+            requestResync()
+        }
     }
 
     private fun recordProjectionSeq(convId: String, seq: Long) {
@@ -979,7 +1038,8 @@ class HubConversationBridge(
         conv.applyHubTurnFinished(
             stopped = event.stopped,
             text = text,
-            answer = event.answer,
+            // 中枢推着它条目的（聊天窗格里的、订阅了的）回答已在条目里，不再补
+            answer = if (isLiveWatched(conv)) "" else event.answer,
             preserveNewerState = isStaleEvent(event),
         )
     }
@@ -1125,6 +1185,7 @@ class HubConversationBridge(
             }
             bindConvLocked(convId, conversation)
         }
+        if (isLiveWatched(conversation)) scheduleLiveWatchSync()
     }
 
     private fun closeCurrentTarget() {
@@ -1189,6 +1250,7 @@ class HubConversationBridge(
     private fun registerConvId(convId: String, conversation: Conversation) {
         if (convId.isEmpty()) return
         synchronized(mapLock) { bindConvLocked(convId, conversation) }
+        if (isLiveWatched(conversation)) scheduleLiveWatchSync()
     }
 
     private fun bindConvLocked(convId: String, conversation: Conversation) {
@@ -1205,23 +1267,26 @@ class HubConversationBridge(
 
     private fun unregisterConv(conversation: Conversation): String? =
         synchronized(mapLock) {
-            val id = idByConv.remove(conversation)
-            if (id != null) {
-                convById.remove(id, conversation)
-                lastProjectionSeq.remove(id)
+                val id = idByConv.remove(conversation)
+                if (id != null) {
+                    convById.remove(id, conversation)
+                    lastProjectionSeq.remove(id)
+                }
+                id
             }
-            id
-        }
+            .also { if (it != null && isLiveWatched(conversation)) scheduleLiveWatchSync() }
 
     private fun unregisterConvId(convId: String) {
         if (convId.isEmpty()) return
         synchronized(mapLock) {
-            val conv = convById.remove(convId)
-            if (conv != null && idByConv[conv] == convId) {
-                idByConv.remove(conv)
+                val conv = convById.remove(convId)
+                if (conv != null && idByConv[conv] == convId) {
+                    idByConv.remove(conv)
+                }
+                lastProjectionSeq.remove(convId)
+                conv
             }
-            lastProjectionSeq.remove(convId)
-        }
+            ?.let { if (isLiveWatched(it)) scheduleLiveWatchSync() }
     }
 
     private fun submitChatRpc(

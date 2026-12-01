@@ -48,6 +48,8 @@ internal data class HubChatPatch(
     val full: Boolean,
     val hasChat: Boolean,
     val chat: HubChatState? = null,
+    /** 订阅着的后台对话（`background`，`bg.watch`）：整份快照里是全部，增量里只有这期间变了的。 */
+    val background: List<HubChatState> = emptyList(),
 )
 
 /** 解码自 `hub/mobile.Chat` 的单次对话状态投射。 */
@@ -111,20 +113,23 @@ internal object HubChatDecoder {
             full = true,
             hasChat = true,
             chat = chatObj?.let(::decodeChat),
+            background = decodeBackground(snapshot),
         )
     }
 
     fun decodeDelta(delta: HubDelta): HubChatPatch {
         if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
         val raw = delta.raw
-        if ("chat" !in raw) return HubChatPatch(full = false, hasChat = false)
-        val chatObj = raw.optObject("chat")
         return HubChatPatch(
             full = false,
-            hasChat = true,
-            chat = chatObj?.let(::decodeChat),
+            hasChat = "chat" in raw,
+            chat = raw.optObject("chat")?.let(::decodeChat),
+            background = decodeBackground(raw),
         )
     }
+
+    private fun decodeBackground(obj: JsonObject): List<HubChatState> =
+        obj.optArray("background").orEmpty().filterIsInstance<JsonObject>().map(::decodeChat)
 
     fun decodeChat(obj: JsonObject): HubChatState {
         val coreKey = obj.str("key").orEmpty()

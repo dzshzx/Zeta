@@ -18,6 +18,7 @@ import com.dzshzx.zeta.core.TestHelper
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.TurnEvents
 import com.dzshzx.zeta.core.Unattended
+import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.AllowAll
@@ -1043,5 +1044,87 @@ class HubConversationBridgeTest {
             listOf("new:1", "chat.prepare", "composer.model", "chat.send"),
             callsFile.readLines(),
         )
+    }
+
+    private fun parkedConversation(env: TestEnv): Conversation =
+        Conversation(
+                hub = env.hub,
+                cwd = env.host.defaultCwd,
+                sessionId = null,
+                title = "",
+                historyFile = null,
+                backend = env.host.id,
+                harness = Harnesses.CLAUDE,
+            )
+            .also(env.hub::park)
+
+    private fun startInBackground(env: TestEnv, conv: Conversation, text: String) {
+        var done = false
+        var err: String? = null
+        env.bridge.openBackgroundAndSend(
+            conv,
+            HubBackgroundSendSpec(backend = env.host.id, cwd = env.host.defaultCwd, text = text),
+        ) { _, e ->
+            err = e
+            done = true
+        }
+        awaitMain(20_000L) { done }
+        assertEquals(null, err)
+    }
+
+    private fun sendInBackground(env: TestEnv, conv: Conversation, text: String) {
+        var done = false
+        var err: String? = null
+        env.bridge.sendBackground(conv, text, null, null, null) {
+            err = it
+            done = true
+        }
+        awaitMain(20_000L) { done }
+        assertEquals(null, err)
+    }
+
+    private fun answers(conv: Conversation): List<AnswerItem> =
+        conv.items.filterIsInstance<AnswerItem>()
+
+    @Test
+    fun watchedBackgroundConversationGetsLiveItemsForEveryTurn() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"后台","steps":[{"tool":"Bash","input":{"command":"echo hi"},"result":"hi","ask":false},{"text":"第一轮回答","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"第二轮回答","chunk":4,"delay":10}]}""",
+                ),
+            )
+        val conv = parkedConversation(env)
+        conv.watchLive(true)
+        startInBackground(env, conv, "一")
+        awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
+        // 推来的是整份条目：有问题、工具步骤和推来的回答，不是一轮结束时补的那条
+        assertTrue(conv.items.any { it is UserItem })
+        assertTrue(conv.items.any { it is WorkItem })
+        assertTrue(answers(conv).none { it.id.startsWith("hub-answer-") })
+
+        sendInBackground(env, conv, "二")
+        awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
+        assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
+        conv.watchLive(false)
+    }
+
+    @Test
+    fun unwatchedBackgroundConversationShowsEachTurnsFinalAnswer() {
+        val env =
+            buildTestEnv(
+                listOf(
+                    """{"title":"后台","steps":[{"text":"第一轮回答","chunk":4,"delay":10}]}""",
+                    """{"steps":[{"text":"第二轮回答","chunk":4,"delay":10}]}""",
+                ),
+            )
+        val conv = parkedConversation(env)
+        startInBackground(env, conv, "一")
+        awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
+        sendInBackground(env, conv, "二")
+        awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
+        assertEquals(listOf("第一轮回答", "第二轮回答"), answers(conv).map { it.text })
+        assertTrue(conv.items.none { it is UserItem })
     }
 }

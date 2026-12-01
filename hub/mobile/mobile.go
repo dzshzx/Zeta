@@ -91,6 +91,10 @@ type Core struct {
 	sidebar  sidebar            // 侧栏的提醒和没成的操作（sessions.go）
 	composer *composer          // 输入栏（composer.go），comp 建
 	relay    *relayDraft        // 账号页上正在添加或编辑的中转（accounts.go）
+
+	// 订阅着的后台对话（watchconv.go，也只在核心的 goroutine 上读写）：编号排好序；各自上次交了条目的是哪个对话，换了或还没交过时整份重发。
+	bgWatch []string
+	bgShown map[string]*chat.Conversation
 }
 
 // job 是排给核心 goroutine 的一件事；quiet 的（界面自己来取状态）跑完不算有变化，不然界面每取一次就又被叫来取一次。
@@ -427,7 +431,7 @@ func init() {
 	// 只用 state 的界面（iOS）基准一直是空的，照常只交变化，也不必每次算基准
 	reading("state", func(c *Core, _ none) (any, error) {
 		if c.baseline != nil {
-			c.shown = nil
+			c.forgetShown()
 		}
 		c.baseline = nil
 		return c.state(), nil
@@ -435,7 +439,7 @@ func init() {
 	reading("state.snapshot", func(c *Core, _ none) (any, error) { return c.stateSnapshot(), nil })
 	reading("state.delta", func(c *Core, p deltaParams) (any, error) { return c.stateDelta(p.Since), nil })
 	onLoop("resync", func(c *Core, _ none) (any, error) {
-		c.shown = nil // 下一次 state 整份交条目
+		c.forgetShown() // 下一次 state 整份交条目
 		c.resynced = true
 		return ok, nil
 	})

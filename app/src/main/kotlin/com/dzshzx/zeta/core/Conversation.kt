@@ -702,6 +702,11 @@ class Conversation(
         hubBridge?.watchSwarm(this, watching, member)
     }
 
+    /** 不在聊天页上时也要中枢推这个对话的实时内容（条目、忙闲、确认）：开始看时 [watching] 为真，不看了为假，和开始时成对调用。 */
+    fun watchLive(watching: Boolean) {
+        hubBridge?.watchLive(this, watching)
+    }
+
     /** 按成员筛选刷新看板快照（空串表示全部）。 */
     fun fetchSwarmBoard(member: String = "") {
         hubBridge?.fetchSwarm(this, member)
@@ -859,14 +864,8 @@ class Conversation(
         answer: String,
         preserveNewerState: Boolean = false,
     ) {
-        if (
-            !preserveNewerState &&
-                this !== hub.current &&
-                answer.isNotEmpty() &&
-                view.items.lastOrNull() !is AnswerItem
-        ) {
-            val synthetic = AnswerItem("hub-answer-" + UUID.randomUUID(), answer, streaming = false)
-            view = view.copy(items = view.items + synthetic)
+        if (!preserveNewerState && this !== hub.current && answer.isNotEmpty()) {
+            view = view.copy(items = withFinalAnswer(view.items, answer))
         }
         turnRunning = false
         if (!preserveNewerState) {
@@ -878,6 +877,21 @@ class Conversation(
         phoneSession?.onTurnEnded()
         hub.onTurnFinished(this, stopped = stopped, text = text)
         hub.onActivityChanged()
+    }
+
+    /**
+     * 中枢没推条目的对话一轮答完时把最终回答 [answer] 接到 [items] 末尾：最后一条已经是这段回答时不动（事件重复）；
+     * 最后一条是推来的、还在出字的那段（离开聊天窗格时这一轮还没答完）时换成完整的；别的情况都是新的一轮，接在后面。
+     */
+    private fun withFinalAnswer(items: List<ChatItem>, answer: String): List<ChatItem> {
+        val last = items.lastOrNull() as? AnswerItem
+        return when {
+            last?.text == answer -> items
+            last != null && !last.id.startsWith(SYNTHETIC_ANSWER) && answer.startsWith(last.text) ->
+                items.dropLast(1) + last.copy(text = answer, streaming = false)
+            else ->
+                items + AnswerItem(SYNTHETIC_ANSWER + UUID.randomUUID(), answer, streaming = false)
+        }
     }
 
     /** 收到 `zeta-hub` 实时 `pendingChanged` 事件（主线程）。 */
@@ -893,6 +907,9 @@ class Conversation(
 
         /** conv.earlier 答出错、重试也没用（会话记录在别处改过）时的 code。 */
         private const val HISTORY_CHANGED = "history_changed"
+
+        /** 一轮答完时由 turnFinished 补上的回答（[withFinalAnswer]）的编号前缀。 */
+        private const val SYNTHETIC_ANSWER = "hub-answer-"
     }
 }
 

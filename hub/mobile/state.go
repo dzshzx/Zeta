@@ -36,6 +36,8 @@ type State struct {
 	Chat *Chat `json:"chat"`
 	// Side 是侧栏的其余部分（sessions.go）：排序、搜索、后台对话、提醒。
 	Side Side `json:"side"`
+	// Background 是订阅着的后台对话（bg.watch，watchconv.go），没订阅的时候省略。
+	Background []Chat `json:"background,omitempty"`
 }
 
 // Device 是一台设备。
@@ -217,6 +219,7 @@ func (c *Core) state() State {
 	st.Side = c.side()
 	st.Chat = c.chatState(locale)
 	c.fillComposer(st.Chat, locale)
+	st.Background = c.backgroundState(locale)
 	return st
 }
 
@@ -240,15 +243,23 @@ func (c *Core) chatState(locale string) *Chat {
 		out.Items = []chat.ItemsChange{{Full: true, Items: []items.Item{}}}
 		return out
 	}
-	u := ch.Conv.Take()
-	c.chatExtras(out, u, locale)
+	var u chat.Update
 	if c.shown != ch.Conv {
 		c.shown = ch.Conv
-		u.Items = []chat.ItemsChange{{Full: true, Items: ch.Conv.Items()}}
+		u = ch.Conv.TakeAll()
+	} else {
+		u = ch.Conv.Take()
 	}
+	c.fillConv(out, ch.Conv, u, locale)
+	out.CanSwitchHarness = ch.Session.ID == "" && u.State.CanSwitchHarness() && ch.Conv.CanSwitchHarness()
+	return out
+}
+
+// fillConv 把对话 conv 此刻的状态和取走的变化 u 填进 out（聊天窗格里的对话和订阅着的后台对话共用）。
+func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, locale string) {
+	c.chatExtras(out, u, locale)
 	s := u.State
 	out.Harness = sessionproto.NormalizeHarness(s.Harness)
-	out.CanSwitchHarness = ch.Session.ID == "" && s.CanSwitchHarness() && ch.Conv.CanSwitchHarness()
 	out.Artifacts = s.Artifacts
 	if out.Artifacts == nil {
 		out.Artifacts = []coreapi.ArtifactInfo{}
@@ -266,7 +277,7 @@ func (c *Core) chatState(locale string) *Chat {
 		out.Title = locales.ChatNewTitle()
 	}
 	out.Cwd = cmp.Or(s.Cwd, out.Cwd)
-	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, ch.Conv.Busy(), s.Blocked, s.Earlier
+	out.Connected, out.Busy, out.Blocked, out.Earlier = u.Connected, conv.Busy(), s.Blocked, s.Earlier
 	out.Status = s.StatusIn(locale)
 	out.Model = s.ReportedModel
 	out.CanRewind, out.Rewinding, out.EarlierLoading, out.Occupant = s.CanRewind, s.Rewinding, s.EarlierLoading, s.Occupant
@@ -278,7 +289,6 @@ func (c *Core) chatState(locale string) *Chat {
 		change.Items = said(change.Items, locale)
 		out.Items = append(out.Items, change)
 	}
-	return out
 }
 
 func fillAndroidChatFields(out *Chat, s chat.State) {

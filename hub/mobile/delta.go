@@ -29,6 +29,8 @@ type StateDelta struct {
 	Problem   *string    `json:"problem,omitempty"`
 	Chat      *Chat      `json:"chat,omitempty"`
 	Side      *Side      `json:"side,omitempty"`
+	// Background 只带订阅着的后台对话里这期间有变化的那几个（条目是各自的增量），没带的照旧。
+	Background []Chat `json:"background,omitempty"`
 }
 
 // stateBaseline 记录上次交付给客户端的稳态快照（瞬态一次性事件已归零），用于按顶层块计算最小增量。
@@ -45,6 +47,7 @@ type stateBaseline struct {
 	problem   string
 	side      []byte
 	chat      []byte
+	bg        map[string][]byte // 订阅着的后台对话按编号的稳态指纹
 }
 
 func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
@@ -57,7 +60,7 @@ func (c *Core) currentConv() (hasChat bool, conv *chat.Conversation) {
 
 // stateSnapshot 构建全量 State（先重置 c.shown 确保聊天条目整份下发）并刷新增量基准。
 func (c *Core) stateSnapshot() State {
-	c.shown = nil
+	c.forgetShown()
 	st := c.state()
 	c.resynced = false
 	c.baseline = c.makeBaseline(st)
@@ -109,6 +112,11 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 	if cur.Chat != nil && (!bytes.Equal(next.chat, prev.chat) || hasTransientChat(cur.Chat)) {
 		d.Chat = cur.Chat
 	}
+	for _, bg := range cur.Background {
+		if !bytes.Equal(next.bg[bg.ConvID], prev.bg[bg.ConvID]) || hasTransientChat(&bg) {
+			d.Background = append(d.Background, bg)
+		}
+	}
 	return d
 }
 
@@ -149,6 +157,12 @@ func (c *Core) makeBaseline(st State) *stateBaseline {
 	}
 	if st.Chat != nil {
 		b.chat = mustJSON(stableChat(*st.Chat))
+	}
+	if len(st.Background) > 0 {
+		b.bg = make(map[string][]byte, len(st.Background))
+		for _, bg := range st.Background {
+			b.bg[bg.ConvID] = mustJSON(stableChat(bg))
+		}
 	}
 	return b
 }
@@ -216,7 +230,31 @@ func ApplyDelta(prev State, d StateDelta) State {
 		copied.Finished = []string{}
 		next.Chat = &copied
 	}
+	next.Background = mergeBackground(prev.Background, d.Background)
 	return next
+}
+
+// mergeBackground 把增量里的后台对话按编号套到上一份上：带了的条目照 mergeChatItems 合并，没带的清掉瞬态一次性事件。
+func mergeBackground(prev, delta []Chat) []Chat {
+	if len(prev) == 0 && len(delta) == 0 {
+		return nil
+	}
+	out := make([]Chat, 0, len(prev)+len(delta))
+	for _, p := range prev {
+		p.Failed = ""
+		p.Finished = []string{}
+		out = append(out, p)
+	}
+	for _, bg := range delta {
+		i := slices.IndexFunc(out, func(x Chat) bool { return x.ConvID == bg.ConvID })
+		if i < 0 {
+			out = append(out, bg)
+			continue
+		}
+		bg.Items = mergeChatItems(out[i].Items, bg.Items)
+		out[i] = bg
+	}
+	return out
 }
 
 func mergeChatItems(prevChanges, deltaChanges []chat.ItemsChange) []chat.ItemsChange {
