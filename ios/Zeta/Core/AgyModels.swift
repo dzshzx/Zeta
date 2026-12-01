@@ -174,8 +174,12 @@ struct SwarmMember: Decodable, Sendable, Identifiable {
     let role: String?
     let status: String
     let conversationId: String?
+    /// 状态按界面语言写好的字（中枢给的，同看板上的说法）。
+    let statusText: String?
 
     var id: String { name }
+    /// 显示用的状态：中枢给的字，没有时是状态原值。
+    var statusLabel: String { statusText.flatMap { $0.isEmpty ? nil : $0 } ?? status }
 }
 
 struct SwarmState: Decodable, Sendable {
