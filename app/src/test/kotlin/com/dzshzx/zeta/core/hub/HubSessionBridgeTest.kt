@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.schedule.ScheduledTask
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.waitUntil
 import java.io.File
 import java.time.LocalTime
 import kotlinx.serialization.json.Json
@@ -117,6 +118,64 @@ class HubSessionBridgeTest {
                 )
                 .also(platforms::add)
         return ConversationHub(platform)
+    }
+
+    /** 会话列表的增量格式不对（`sessions` 不是数组）：不当成空列表照上去，请中枢整份重发。 */
+    @Test
+    fun undecodableSessionDeltaRequestsFullSnapshot() {
+        val script =
+            File(tempDir, "bad-sessions-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"push_bad"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}'
+                          echo '{"type":"changed","seq":2}' ;;
+                        *'"call":"state.delta"'*)
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"base_seq":1,"sessions":{}}}' ;;
+                        *'"call":"state.snapshot"'*)
+                          echo x >> "${'$'}0.snap"
+                          echo '{"type":"reply","id":'${'$'}id',"result":{"seq":1,"sessions":[]}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val snapshotAsked = File(tempDir, "bad-sessions-hub.sh.snap")
+        val client =
+            ZetaHubClient(
+                    ownKey = { key },
+                    keyStore = MemorySshKeyStore(),
+                    initConfig = {
+                        HubInitConfig(
+                            dir = hubDir.path,
+                            device = "Pixel-Bad-Delta",
+                            lang = "zh-Hans",
+                            assetsDir = assetsDir.path,
+                            timeZone = "UTC",
+                            trackRunning = false,
+                        )
+                    },
+                    exitApp = {},
+                    program = { script },
+                )
+                .also(clients::add)
+        val hub = newOfflineHub()
+        val bridge = HubSessionBridge(hub, hub.sessionList) { client }.also(bridges::add)
+        bridge.bindClient(client)
+        fun snapshots() = if (snapshotAsked.exists()) snapshotAsked.readLines().size else 0
+        client.start()
+        // 挂上时先拉一次初始整份
+        assertTrue(waitUntil(10) { snapshots() == 1 })
+        client.call("push_bad")
+        assertTrue("解不出来的增量应请中枢整份重发", waitUntil(10) { snapshots() == 2 })
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
+import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
 import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
@@ -428,9 +429,38 @@ class HubSessionBridge(
             ?: throw HubException("invalid device in $method reply")
     }
 
+    /** 请了中枢整份重发（[ZetaHubClient.requestSnapshot]），还没收到能解出来的整份。 */
+    private val snapshotPending = AtomicBoolean(false)
+
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        postPatch(HubSessionDecoder.decodeDelta(delta))
+        val patch = runCatching {
+            HubSessionDecoder.decodeDelta(delta)
+        }
+            .getOrElse { err ->
+                onUndecodable(delta, err)
+                return
+            }
+        if (delta.full) snapshotPending.set(false)
+        postPatch(patch)
+    }
+
+    /**
+     * 会话列表、设备或置顶的增量解不出来：同步序号已经前进，不补的话这次变化要等下一份整份才回来。记一条诊断日志并请中枢整份重发；
+     * 已经请了还没收到、或者解不出来的本来就是整份时不再请，免得来回请。
+     */
+    private fun onUndecodable(delta: HubDelta, err: Throwable) {
+        DiagLog.warn(
+            DiagTopic.App,
+            "zeta-hub 推来的会话列表或设备格式不对，请它整份重发：${err.message ?: err.javaClass.simpleName}",
+        )
+        if (delta.full || !snapshotPending.compareAndSet(false, true)) return
+        val client = binding.running
+        if (client == null) {
+            snapshotPending.set(false)
+            return
+        }
+        runCatching(client::requestSnapshot).onFailure { snapshotPending.set(false) }
     }
 
     private fun postPatch(patch: HubSessionPatch) {
@@ -550,7 +580,7 @@ class HubSessionBridge(
 /** 将 `hub/mobile` 的 `State` / `StateDelta` JSON 解码为 [HubSessionPatch]。 */
 internal object HubSessionDecoder {
     fun decodeSnapshot(state: JsonObject): HubSessionPatch {
-        val decoded = decodeSessionArray(state["sessions"] as? JsonArray)
+        val decoded = decodeSessionArray(state.optArray("sessions"))
         val sideObj = state["side"] as? JsonObject
         val side = decodeSide(sideObj)
         val problem = state.str("problem")?.takeIf { it.isNotEmpty() }
@@ -576,7 +606,7 @@ internal object HubSessionDecoder {
         if (delta.full && delta.state != null) return decodeSnapshot(delta.state)
         val raw = delta.raw
         val hasSessions = "sessions" in raw && raw["sessions"] !is JsonNull
-        val decoded = if (hasSessions) decodeSessionArray(raw["sessions"] as? JsonArray) else null
+        val decoded = if (hasSessions) decodeSessionArray(raw.optArray("sessions")) else null
         val hasProblem = "problem" in raw && raw["problem"] !is JsonNull
         val problem = if (hasProblem) raw.str("problem")?.takeIf { it.isNotEmpty() } else null
         val hasSide = "side" in raw && raw["side"] is JsonObject
