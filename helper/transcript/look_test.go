@@ -128,8 +128,8 @@ func TestReducerFillsStepLook(t *testing.T) {
 	if obj["title"] != "写入 a.txt" || obj["icon"] != "edit" || obj["title_code"] != "chatToolWrite" {
 		t.Errorf("JSON = %s", b)
 	}
-	if _, ok := obj["detail"]; ok || strings.Count(string(b), "整个文件的内容") != 1 {
-		t.Errorf("详情不该随步骤下发，文件内容只在 input 里出现一次：%s", b)
+	if _, ok := obj["detail"]; ok || strings.Count(string(b), "整个文件的内容") != 2 {
+		t.Errorf("详情不该随步骤下发，文件内容只在 input 和改文件的对比（patch）里各出现一次：%s", b)
 	}
 
 	r.ApplyShell("<bash-input>git status</bash-input>")

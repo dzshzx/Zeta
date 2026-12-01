@@ -46,8 +46,9 @@ func TestDecodeFixtures(t *testing.T) {
 	if read.Str("file_path") != "/work/x.png" || read.Status != ToolSuccess || read.Result != "读到图片" {
 		t.Errorf("Read 那一步：%+v", read)
 	}
-	if len(read.Images) != 2 || read.Images[0].Kind != Session || read.Images[1].Kind != Inline || read.Images[1].Data != "AAAA" {
-		t.Errorf("Read 的图：%+v", read.Images)
+	if len(read.Images) != 2 || read.Images[0].Kind != Session || read.Images[1].Kind != Inline || read.Images[1].Data != "AAAA" ||
+		read.Images[0].Path != "/work/x.png" || read.Images[1].Path != "/work/x.png" {
+		t.Errorf("Read 的图（该标着读的文件）：%+v", read.Images)
 	}
 	if read.Patch != nil || read.Running() {
 		t.Errorf("Read 不该有改动、不该在跑：%+v", read)
@@ -65,6 +66,9 @@ func TestDecodeFixtures(t *testing.T) {
 		t.Error("用例里没有带改动的工具调用")
 	}
 	for _, s := range patched {
+		if s.Patch.Path == "" || !s.Patch.Numbered {
+			t.Errorf("%s 的改动缺文件或没标真实行号：%+v", s.Name, s.Patch)
+		}
 		for _, l := range s.Patch.Hunks[0].Lines {
 			if l.Kind == Added && l.New == 0 || l.Kind == Removed && l.Old == 0 {
 				t.Errorf("%s 的改动行缺行号：%+v", s.Name, l)

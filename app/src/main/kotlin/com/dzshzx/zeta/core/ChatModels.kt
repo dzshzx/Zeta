@@ -47,6 +47,10 @@ sealed interface ImageRef {
     /** 用户消息里的图是消息里这个附件（复制进主机的图片文件）的缩小图：气泡里两者画成一张。 */
     val original: String?
         get() = null
+
+    /** 这张图是读图片的工具读到的，读的是这个文件（核心下发的 `path`）；不是时为 null。 */
+    val readFrom: String?
+        get() = null
 }
 
 /** 数据就在手边：刚发出的附件、实时收到的工具结果、data: 地址。 */
@@ -55,6 +59,7 @@ class InlineImage(
     override val key: String,
     val base64: String,
     override val original: String? = null,
+    override val readFrom: String? = null,
 ) : ImageRef
 
 /**
@@ -66,6 +71,7 @@ data class CoreImage(
     val conv: String,
     val image: String,
     override val original: String? = null,
+    override val readFrom: String? = null,
 ) : ImageRef {
     override val key: String
         get() = image
@@ -81,6 +87,7 @@ data class SessionImage(
     val ref: String,
     override val original: String? = null,
     val maxEdge: Int = 0,
+    override val readFrom: String? = null,
 ) : ImageRef {
     override val key: String
         get() = if (maxEdge > 0) "s:$file:$ref@$maxEdge" else "s:$file:$ref"

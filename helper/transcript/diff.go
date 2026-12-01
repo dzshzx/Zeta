@@ -15,15 +15,6 @@ const (
 	DiffRemoved = "removed"
 )
 
-// FileChangeKind 是一次改文件的方式。
-type FileChangeKind string
-
-const (
-	FileChangeCreate    FileChangeKind = "create"
-	FileChangeOverwrite FileChangeKind = "overwrite"
-	FileChangeEdit      FileChangeKind = "edit"
-)
-
 // 行级对比与截断标记的默认参数。
 const (
 	// ClipMarker 是 核心读历史时截断过长参数时附加的尾巴；只在 Clipped 为真时剥离。
@@ -36,62 +27,23 @@ const (
 	DefaultDiffContext = 3
 )
 
-// FileChange 是一次改文件工具调用的结构化改动，供各端直接渲染红绿对比。
-type FileChange struct {
-	Path       string         `json:"path"`
-	Kind       FileChangeKind `json:"kind"`
-	Hunks      []Hunk         `json:"hunks"`
-	Numbered   bool           `json:"numbered"`
-	Truncated  bool           `json:"truncated,omitempty"`
-	ReplaceAll bool           `json:"replace_all,omitempty"`
-	Added      int            `json:"added"`
-	Removed    int            `json:"removed"`
-	LineCount  int            `json:"line_count"`
-}
-
 // LabelIn 返回改动方式在语言 lang 下的说明标签；普通局部编辑返回空串。
-func (f *FileChange) LabelIn(lang string) string {
-	if f == nil {
+func (p *Patch) LabelIn(lang string) string {
+	if p == nil {
 		return ""
 	}
 	switch {
-	case f.Kind == FileChangeCreate:
+	case p.Created:
 		return locales.M("diffNewFile").In(lang)
-	case f.Kind == FileChangeOverwrite:
+	case p.Overwrite:
 		return locales.M("diffRewritten").In(lang)
-	case f.ReplaceAll:
+	case p.ReplaceAll:
 		return locales.M("diffReplaceAll").In(lang)
 	}
 	return ""
 }
 
-func buildFileChange(path string, kind FileChangeKind, hunks []Hunk, numbered, truncated, replaceAll bool) *FileChange {
-	if hunks == nil {
-		hunks = []Hunk{}
-	}
-	fc := &FileChange{
-		Path:       path,
-		Kind:       kind,
-		Hunks:      hunks,
-		Numbered:   numbered,
-		Truncated:  truncated,
-		ReplaceAll: replaceAll,
-	}
-	for _, h := range hunks {
-		for _, l := range h.Lines {
-			switch l.Kind {
-			case DiffAdded:
-				fc.Added++
-			case DiffRemoved:
-				fc.Removed++
-			}
-		}
-		fc.LineCount += len(h.Lines)
-	}
-	return fc
-}
-
-// ParsePatch 解析改文件工具结果里的 structuredPatch；不是改文件结果时返回 nil。
+// ParsePatch 解析改文件工具结果里的 structuredPatch：Created 是新建了文件，Hunks 带文件里的真实行号。不是改文件结果时返回 nil。
 func ParsePatch(result *ToolUseResult) *Patch {
 	if result == nil || result.StructuredPatch == nil {
 		return nil
@@ -149,106 +101,147 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 	return Hunk{Lines: lines}, true
 }
 
-// IsFileEditTool 报告工具名是否属于会改文件、可渲染为改动对比的工具。
-func IsFileEditTool(name string) bool {
+// 改文件的工具按改法分的几类（Claude Code 的和 Antigravity 的）。参数的写法见 patchOf。
+func isWriteFileTool(name string) bool {
 	switch name {
-	case "Edit", "MultiEdit", "NotebookEdit", "Write",
-		"edit_file", "write_file", "replace_file_content", "multi_replace_file_content", "write_to_file":
+	case "Write", "write_file", "write_to_file":
 		return true
 	}
 	return false
 }
 
-func isWriteFileTool(name string) bool {
-	return name == "Write" || name == "write_file" || name == "write_to_file"
-}
-
-// FileChange 从步骤计算文件改动；非工具步骤、非改文件工具或执行失败时返回 nil。
-func (s Step) FileChange() *FileChange {
-	if s.Kind != StepTool || s.Status == ToolFailed {
-		return nil
+func isSingleEditTool(name string) bool {
+	switch name {
+	case "Edit", "edit_file", "replace_file_content":
+		return true
 	}
-	return FileChangeOf(s.Name, s.Input, s.Patch, s.Clipped)
+	return false
 }
 
-// FileChangeOf 根据工具名、参数、可选 structuredPatch 与截断标记算出文件改动。
-// 有 patch 时优先使用带真实行号的 structuredPatch，否则按参数里的新旧字符串计算行级对比。
-func FileChangeOf(name string, input json.RawMessage, patch *Patch, clipped bool) *FileChange {
-	return FileChangeOfMap(name, parseInputObject(input), patch, clipped)
+func isMultiEditTool(name string) bool {
+	return name == "MultiEdit" || name == "multi_replace_file_content"
 }
 
-// FileChangeOfMap 同 FileChangeOf，直接接收已解码的参数对象。
-func FileChangeOfMap(name string, input map[string]any, patch *Patch, clipped bool) *FileChange {
-	if !IsFileEditTool(name) || input == nil {
-		return nil
+// editedPath 是改文件的工具改的那个文件。
+func editedPath(input map[string]any) string {
+	return firstNonEmpty(input, "file_path", "notebook_path", "Path", "TargetFile", "path")
+}
+
+// isReadImageTool：名为 name 的工具读文件，读的是图片时结果里带着那张图。
+func isReadImageTool(name string) bool {
+	switch name {
+	case "Read", "read_file", "view_file":
+		return true
 	}
-	path := firstNonEmpty(input, "file_path", "notebook_path", "Path", "TargetFile", "path")
+	return false
+}
+
+// readPath 是读文件的工具读的那个文件。
+func readPath(input map[string]any) string {
+	return firstNonEmpty(input, "file_path", "Path", "AbsolutePath")
+}
+
+// patchOf 算出一次工具调用改了什么，客户端照着画；不是改文件的工具、参数还没到、没什么可画时为 nil。
+// given 是 Claude Code 给的 structuredPatch：有改动（或说新建了文件）时照它画，带真实行号；否则按参数里的新旧内容对比：
+//
+//   - Write、write_file、write_to_file：content、Content、CodeContent 是整份新内容。还不知道是不是新建的先当作新文件画，
+//     结果说是改写已有的文件时换成 Claude Code 给的对比。
+//   - Edit、edit_file、replace_file_content：old_string 和 new_string、Target 和 Replacement、TargetContent 和
+//     ReplacementContent 三种写法之一。
+//   - MultiEdit、multi_replace_file_content：edits（old_string、new_string）或 ReplacementChunks（TargetContent、
+//     ReplacementContent）里的每一处。
+//   - NotebookEdit：new_source（有 old_source 时和它对比），或同 Edit 的写法。
+//
+// 文件是 file_path、notebook_path、Path、TargetFile、path 里先有的那个；全部替换看 replace_all、ReplaceAll、AllowMultiple。
+func patchOf(name string, input map[string]any, given *Patch, clipped bool) *Patch {
+	path := editedPath(input)
+	if given != nil && (len(given.Hunks) > 0 || given.Created) {
+		return givenPatch(name, path, input, given, clipped)
+	}
 	if path == "" {
 		return nil
 	}
-	if patch != nil && (len(patch.Hunks) > 0 || patch.Created) {
-		return patchedFileChange(name, path, input, patch, clipped)
-	}
-	switch name {
-	case "Write", "write_file", "write_to_file":
-		return writeAsNewFile(path, input, clipped)
-	case "Edit", "edit_file", "replace_file_content":
-		return singleEditChange(path, input, clipped)
-	case "NotebookEdit":
-		return notebookEditChange(path, input, clipped)
-	case "MultiEdit", "multi_replace_file_content":
-		return multiEditChange(path, input, clipped)
-	}
-	return nil
-}
-
-func patchedFileChange(name, path string, input map[string]any, patch *Patch, clipped bool) *FileChange {
+	var p *Patch
 	switch {
-	case isWriteFileTool(name) && patch.Created:
-		if fc := writeAsNewFile(path, input, clipped); fc != nil {
-			return fc
-		}
-		return buildFileChange(path, FileChangeCreate, patch.Hunks, true, false, false)
 	case isWriteFileTool(name):
-		return buildFileChange(path, FileChangeOverwrite, patch.Hunks, true, false, false)
+		p = writeAsNewFile(path, input, clipped)
+	case isSingleEditTool(name):
+		p = singleEditChange(path, input, clipped)
+	case name == "NotebookEdit":
+		p = notebookEditChange(path, input, clipped)
+	case isMultiEditTool(name):
+		p = multiEditChange(path, input, clipped)
+	}
+	if p == nil || (len(p.Hunks) == 0 && !p.Created) {
+		return nil
+	}
+	return p
+}
+
+func givenPatch(name, path string, input map[string]any, given *Patch, clipped bool) *Patch {
+	switch {
+	case isWriteFileTool(name) && given.Created:
+		// Claude Code 新建文件时 structuredPatch 是空的：整份内容在参数里
+		if p := writeAsNewFile(path, input, clipped); p != nil {
+			return p
+		}
+		return &Patch{Path: path, Created: true, Numbered: true, Hunks: given.Hunks}
+	case isWriteFileTool(name):
+		return &Patch{Path: path, Overwrite: true, Numbered: true, Hunks: given.Hunks}
 	default:
-		return buildFileChange(path, FileChangeEdit, patch.Hunks, true, false, replaceAllOf(input))
+		return &Patch{Path: path, Created: given.Created, Numbered: true, ReplaceAll: replaceAllOf(input), Hunks: given.Hunks}
 	}
 }
 
-func writeAsNewFile(path string, input map[string]any, clipped bool) *FileChange {
+// addedLines 是整段新内容：每行都是加上的，行号从 1 起。
+func addedLines(text string) []Hunk {
+	lines := SplitDiffLines(text)
+	if len(lines) == 0 {
+		return []Hunk{}
+	}
+	diffLines := make([]DiffLine, len(lines))
+	for i, line := range lines {
+		diffLines[i] = DiffLine{Kind: DiffAdded, Text: line, New: i + 1}
+	}
+	return []Hunk{{Lines: diffLines}}
+}
+
+func writeAsNewFile(path string, input map[string]any, clipped bool) *Patch {
 	raw, ok := firstStrPresent(input, "content", "Content", "CodeContent")
 	if !ok {
 		return nil
 	}
 	content, truncated := unclipText(raw, clipped)
-	lines := SplitDiffLines(content)
-	var hunks []Hunk
-	if len(lines) > 0 {
-		diffLines := make([]DiffLine, len(lines))
-		for i, text := range lines {
-			diffLines[i] = DiffLine{Kind: DiffAdded, Text: text, New: i + 1}
-		}
-		hunks = []Hunk{{Lines: diffLines}}
-	}
-	return buildFileChange(path, FileChangeCreate, hunks, true, truncated, false)
+	return &Patch{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: addedLines(content)}
 }
 
-func singleEditChange(path string, input map[string]any, clipped bool) *FileChange {
-	oldRaw, okOld := firstStrPresent(input, "old_string", "Target", "TargetContent")
-	newRaw, okNew := firstStrPresent(input, "new_string", "Replacement", "ReplacementContent")
-	if !okOld || !okNew {
+// editPair 是一处改动的新旧内容：old_string 和 new_string、Target 和 Replacement、TargetContent 和 ReplacementContent
+// 里两样都有的第一对。
+func editPair(m map[string]any) (oldText, newText string, ok bool) {
+	for _, pair := range [][2]string{{"old_string", "new_string"}, {"Target", "Replacement"}, {"TargetContent", "ReplacementContent"}} {
+		o, okOld := strPresent(m, pair[0])
+		n, okNew := strPresent(m, pair[1])
+		if okOld && okNew {
+			return o, n, true
+		}
+	}
+	return "", "", false
+}
+
+func singleEditChange(path string, input map[string]any, clipped bool) *Patch {
+	oldRaw, newRaw, ok := editPair(input)
+	if !ok {
 		return nil
 	}
 	oldText, oldTrunc := unclipText(oldRaw, clipped)
 	newText, newTrunc := unclipText(newRaw, clipped)
-	hunks := DiffHunks(oldText, newText, DefaultDiffContext)
-	return buildFileChange(path, FileChangeEdit, hunks, false, oldTrunc || newTrunc, replaceAllOf(input))
+	return &Patch{Path: path, Truncated: oldTrunc || newTrunc, ReplaceAll: replaceAllOf(input),
+		Hunks: DiffHunks(oldText, newText, DefaultDiffContext)}
 }
 
-func notebookEditChange(path string, input map[string]any, clipped bool) *FileChange {
-	if fc := singleEditChange(path, input, clipped); fc != nil {
-		return fc
+func notebookEditChange(path string, input map[string]any, clipped bool) *Patch {
+	if p := singleEditChange(path, input, clipped); p != nil {
+		return p
 	}
 	newRaw, ok := strPresent(input, "new_source")
 	if !ok {
@@ -257,29 +250,17 @@ func notebookEditChange(path string, input map[string]any, clipped bool) *FileCh
 	newText, newTrunc := unclipText(newRaw, clipped)
 	if oldRaw, okOld := strPresent(input, "old_source"); okOld {
 		oldText, oldTrunc := unclipText(oldRaw, clipped)
-		hunks := DiffHunks(oldText, newText, DefaultDiffContext)
-		return buildFileChange(path, FileChangeEdit, hunks, false, oldTrunc || newTrunc, false)
+		return &Patch{Path: path, Truncated: oldTrunc || newTrunc, Hunks: DiffHunks(oldText, newText, DefaultDiffContext)}
 	}
-	lines := SplitDiffLines(newText)
-	var hunks []Hunk
-	if len(lines) > 0 {
-		diffLines := make([]DiffLine, len(lines))
-		for i, text := range lines {
-			diffLines[i] = DiffLine{Kind: DiffAdded, Text: text, New: i + 1}
-		}
-		hunks = []Hunk{{Lines: diffLines}}
-	}
-	return buildFileChange(path, FileChangeEdit, hunks, false, newTrunc, false)
+	return &Patch{Path: path, Truncated: newTrunc, Hunks: addedLines(newText)}
 }
 
-func multiEditChange(path string, input map[string]any, clipped bool) *FileChange {
+func multiEditChange(path string, input map[string]any, clipped bool) *Patch {
 	edits, _ := input["edits"].([]any)
 	if len(edits) == 0 {
 		edits, _ = input["ReplacementChunks"].([]any)
 	}
-	truncated := false
-	replaceAll := replaceAllOf(input)
-	var hunks []Hunk
+	p := &Patch{Path: path, ReplaceAll: replaceAllOf(input)}
 	for _, elem := range edits {
 		m, ok := elem.(map[string]any)
 		if !ok {
@@ -289,14 +270,11 @@ func multiEditChange(path string, input map[string]any, clipped bool) *FileChang
 		newRaw, _ := firstStrPresent(m, "new_string", "ReplacementContent")
 		oldText, oldTrunc := unclipText(oldRaw, clipped)
 		newText, newTrunc := unclipText(newRaw, clipped)
-		truncated = truncated || oldTrunc || newTrunc
-		replaceAll = replaceAll || replaceAllOf(m)
-		hunks = append(hunks, DiffHunks(oldText, newText, DefaultDiffContext)...)
+		p.Truncated = p.Truncated || oldTrunc || newTrunc
+		p.ReplaceAll = p.ReplaceAll || replaceAllOf(m)
+		p.Hunks = append(p.Hunks, DiffHunks(oldText, newText, DefaultDiffContext)...)
 	}
-	if len(hunks) == 0 {
-		return nil
-	}
-	return buildFileChange(path, FileChangeEdit, hunks, false, truncated, replaceAll)
+	return p
 }
 
 func replaceAllOf(m map[string]any) bool {

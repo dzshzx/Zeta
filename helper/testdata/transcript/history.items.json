@@ -37,12 +37,14 @@
           {
             "kind": "session",
             "file": "/home/u/.claude/projects/-w/s.jsonl",
-            "ref": "12.0.1"
+            "ref": "12.0.1",
+            "path": "/work/x.png"
           },
           {
             "kind": "inline",
             "key": "ht1:2",
-            "data": "AAAA"
+            "data": "AAAA",
+            "path": "/work/x.png"
           }
         ],
         "icon": "file",

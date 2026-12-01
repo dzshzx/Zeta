@@ -25,11 +25,19 @@ data class DiffLine(
 @Immutable data class DiffHunk(val lines: List<DiffLine>)
 
 /**
- * Claude Code 给的改文件结果（工具结果里的 `tool_use_result`）： [created] 是 Write 新建了文件；[hunks] 来自
- * `structuredPatch`，带文件里的真实行号。
+ * 改文件的工具这一步改了什么（核心下发的 `patch`，见 docs/core.md「工具调用的样子」）：[created] 是画成新文件；[hunks]
+ * 是各段对比。[path]、[overwrite]、[numbered]、[truncated]、[replaceAll] 是核心另带的，这里先只读进来、写回去。
  */
 @Immutable
-data class EditPatch(val created: Boolean, val hunks: List<DiffHunk>) {
+data class EditPatch(
+    val created: Boolean,
+    val hunks: List<DiffHunk>,
+    val path: String = "",
+    val overwrite: Boolean = false,
+    val numbered: Boolean = false,
+    val truncated: Boolean = false,
+    val replaceAll: Boolean = false,
+) {
     companion object {
         /** 不是改文件工具的结果（或格式不对）时返回 null。 */
         fun parse(result: JsonObject?): EditPatch? {
