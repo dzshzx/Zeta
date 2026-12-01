@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"bytes"
+	"errors"
 	"image"
 	"image/png"
 	"os"
@@ -141,6 +142,31 @@ func (ch *Chat) start(c *ui.Context, im items.Image, key, mime string, act image
 	return s
 }
 
+// startFetched 同 start，只是图 im 还没载入过（画的是它的缩略图）：先取原图、按内容认出类型，再照它起文件名做 act。
+func (ch *Chat) startFetched(c *ui.Context, im items.Image, key string, act imageAction) *task {
+	s := &task{key: key}
+	files, services, fetch := ch.Files, c.Services(), ch.fetcher(im)
+	go func() {
+		data, err := fetch()
+		mime := sessionproto.ImageMime(data)
+		if err == nil && mime == "" {
+			err = errors.New(locales.ChatImageUnavailable())
+		}
+		var out outcome
+		if err == nil {
+			out, err = act.do(files, key, exportName(im, mime), func() ([]byte, error) { return data, nil })
+		}
+		if err != nil {
+			out = outcome{note: act.failure(err.Error())}
+		}
+		s.mu.Lock()
+		s.outcome, s.done = out, true
+		s.mu.Unlock()
+		services.Invalidate()
+	}()
+	return s
+}
+
 // do 做这件事（在后台）：先经 files.Temp 拿到这张图的本地文件（name 是文件名，fetch 取原始数据），打开的交给默认应用，
 // 复制、保存的读它。没给 files 时（只有复制会走到这里）直接取。
 func (act imageAction) do(files ImageFiles, key, name string, fetch func() ([]byte, error)) (outcome, error) {
@@ -184,7 +210,7 @@ func (act imageAction) failure(err string) string {
 	return locales.ChatImageCopyFailed(err)
 }
 
-// hasImageMenu：缓存键为 key 的图右键有菜单（imageMenu 里至少有一项）。聊天里和看大图里据此决定挂不挂右键菜单。在界面线程上调。
+// hasImageMenu：缓存键为 key 的图右键有菜单（imageMenu 里至少有一项）。看大图里据此决定挂不挂右键菜单。在界面线程上调。
 func (ch *Chat) hasImageMenu(key string) bool {
 	return ch.exportable(key) != "" || ch.revealable(key) != ""
 }
@@ -198,10 +224,10 @@ func (ch *Chat) revealable(key string) string {
 }
 
 // imageMenu 是一张图（缓存键 key）的右键菜单：复制图片、另存为…、用默认应用打开，这张图这次存到过本机时再加「在文件夹中显示」。
-// 图要载入了、认得出类型才有前三项；busy 时（看大图里上一件还没做完）它们是灰的。keys 时在项后面写上看大图里的快捷键。选了的交给 act。
-// 挂不挂菜单由调用方按 hasImageMenu 定。
-func (ch *Chat) imageMenu(m *ui.Menu, key string, busy, keys bool, act func(imageAction)) {
-	if ch.exportable(key) != "" {
+// 图要载入了、认得出类型（ready）才有前三项；busy 时（看大图里上一件还没做完）它们是灰的。keys 时在项后面写上看大图里的快捷键。选了的交给 act。
+// 挂不挂菜单由调用方定。
+func (ch *Chat) imageMenu(m *ui.Menu, key string, ready, busy, keys bool, act func(imageAction)) {
+	if ready {
 		copyItem := m.Item(locales.ChatImageCopy()).Disabled(busy)
 		save := m.Item(locales.ChatImageSaveAs()).Disabled(busy || ch.Files == nil)
 		if keys {

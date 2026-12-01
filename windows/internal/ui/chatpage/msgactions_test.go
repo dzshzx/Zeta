@@ -340,7 +340,7 @@ func TestReattach(t *testing.T) {
 		{Kind: items.Inline, Data: base64.StdEncoding.EncodeToString(shot)},
 		{Kind: items.Inline, Key: "t1:0"}, // 只带 key：经 loadInline 取
 	}
-	load := func(file, ref string) ([]byte, error) {
+	load := func(file, ref string, maxEdge int) ([]byte, error) {
 		if ref == "gone" {
 			return nil, errors.New("没有")
 		}

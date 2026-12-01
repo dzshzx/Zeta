@@ -37,7 +37,7 @@ type Chat struct {
 	// LoadImage 取会话记录里的一张图（session 图片），返回图片文件的内容。它在单独的 goroutine 里调，不同的图
 	// 可能同时在取；同一张图只调一次。
 	// 没给时这些图显示为取不到。
-	LoadImage func(file, ref string) ([]byte, error)
+	LoadImage func(file, ref string, maxEdge int) ([]byte, error)
 	// LoadInlineImage 取实时收到、条目里只带了 key 没带原文的图（核心按 options.image_refs 推来的），返回图片文件的内容。
 	// 同 LoadImage 在单独的 goroutine 里调、同一张图只调一次；没给时这些图显示为取不到。
 	LoadInlineImage func(key string) ([]byte, error)

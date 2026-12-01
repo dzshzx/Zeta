@@ -82,6 +82,12 @@ func ActionButton(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.El
 // 右键是这张图的菜单（imageMenu，结果弹 toast）。露在列表可视区里时记下它上一帧在窗口里的位置（看大图从这里放大出来、缩回这里），
 // 看大图正从它放大、缩回时不画它。返回 e。
 func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, index int) ui.Element {
+	return ch.opensShown(c, e, list, index, list[index])
+}
+
+// opensShown 同 opensImage，只是 e 里画的是 shown（list 第 index 张图的缩略图，见 items.Image.Thumbnail）：原图还没载入过、
+// 缩略图载入了时右键菜单照样有，选了的先取原图再做（startFetched）。
+func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image) ui.Element {
 	im := list[index]
 	key := im.CacheKey()
 	if b := e.Bounds(); b.W > 0 && b.H > 0 && overlaps(b, ch.viewport) {
@@ -90,10 +96,16 @@ func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, inde
 	if ch.hiding == key {
 		e.Opacity(0)
 	}
-	if ch.hasImageMenu(key) {
+	mime := ch.exportable(key)
+	fetchFirst := mime == "" && shown.CacheKey() != key && ch.exportable(shown.CacheKey()) != ""
+	if mime != "" || fetchFirst || ch.revealable(key) != "" {
 		e.ContextMenu(func(m *ui.Menu) {
-			ch.imageMenu(m, key, false, false, func(act imageAction) {
-				ch.jobs = append(ch.jobs, ch.start(c, im, key, ch.exportable(key), act))
+			ch.imageMenu(m, key, mime != "" || fetchFirst, false, false, func(act imageAction) {
+				if mime != "" {
+					ch.jobs = append(ch.jobs, ch.start(c, im, key, mime, act))
+				} else {
+					ch.jobs = append(ch.jobs, ch.startFetched(c, im, key, act))
+				}
 			})
 		})
 	}

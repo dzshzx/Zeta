@@ -36,7 +36,7 @@ func TestBigRepliesDoNotHoldUpTheChat(t *testing.T) {
 	load := f.hub.ImageLoader(f.id)
 	loaded := make(chan error, 1)
 	go func() {
-		_, err := load("/home/box/.claude/projects/-w/s1.jsonl", "0.1")
+		_, err := load("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0)
 		loaded <- err
 	}()
 	<-started
@@ -72,7 +72,7 @@ func TestBulkLinkOpensLazilyAndClosesWhenIdle(t *testing.T) {
 	if n := len(f.devices.Bulks()); n != 0 {
 		t.Fatalf("还没取就连了 %d 条", n)
 	}
-	if _, err := load("/f", "0.0"); err != nil {
+	if _, err := load("/f", "0.0", 0); err != nil {
 		t.Fatal(err)
 	}
 	first := f.devices.Bulks()[0]

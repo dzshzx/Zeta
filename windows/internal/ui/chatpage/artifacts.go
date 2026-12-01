@@ -139,7 +139,7 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 	white, scrim := ui.RGB(255, 255, 255), ui.RGB(0, 0, 0).Alpha(0.62)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Wrap().Children(func() {
 		for i, art := range images {
-			ratio := p.list.Aspect(c, list[i])
+			ratio := p.list.Aspect(c, list[i].Thumbnail(chatview.TileEdge))
 			if ratio == 0 {
 				ratio = artifactImagePending
 			}

@@ -194,13 +194,18 @@ func TestToolResultMediaInTimeline(t *testing.T) {
 	}
 
 	found := FindToolImages(agyDir, imageTestSID, "read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`))
-	if len(found) != 1 || found[0].Name != "step_2_media_0.png" || found[0].MediaType != "image/png" {
-		t.Fatalf("按调用找图 = %+v", found)
+	if len(found) != 1 || found[0].Name != "step_2_media_0.png" || found[0].Ref != image["ref"] {
+		t.Fatalf("按调用找图 = %+v，应只给出和读历史时同一个位置", found)
 	}
 	if got := FindToolImages(agyDir, imageTestSID, "read_file", "call-z", json.RawMessage(`{"Path":"/w/a.txt"}`)); len(got) != 0 {
 		t.Fatalf("读文字文件的那次调用不该配到别的调用的图：%+v", got)
 	}
 	if got := FindToolImages(agyDir, imageTestSID, "run_command", "call-y", json.RawMessage(`{"CommandLine":"ls"}`)); len(got) != 0 {
 		t.Fatalf("别的工具不该配到图：%+v", got)
+	}
+	// 文件头认不出是图片的不给位置
+	mustWrite(t, filepath.Join(media, "step_2_media_0.png"), []byte("not an image"))
+	if got := FindToolImages(agyDir, imageTestSID, "read_file", "call-x", json.RawMessage(`{"Path":"/w/shot.png"}`)); len(got) != 0 {
+		t.Fatalf("不是图片的文件不该给出位置：%+v", got)
 	}
 }

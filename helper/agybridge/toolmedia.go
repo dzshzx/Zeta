@@ -53,7 +53,8 @@ func (m *toolMedia) looked(claimed []agystore.ToolImage) {
 	}
 }
 
-// fillToolImagesFromDisk 在工具完成、ACP 没带图时，把这次调用落盘的图补进 tr.images。
+// fillToolImagesFromDisk 在工具完成、ACP 没带图时，把这次调用落盘的图的位置补进 tr.images。图不在这里读：
+// 结果里只带位置（同会话记录里读出来的工具结果），界面画到时经 sessions.image 取。
 func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 	if len(tr.images) > 0 || !b.media.arrived(agystore.MediaFiles(b.agyDir, b.sessionID)) {
 		return
@@ -61,6 +62,6 @@ func (b *bridge) fillToolImagesFromDisk(callID string, tr *trackedTool) {
 	found := agystore.FindToolImages(b.agyDir, b.sessionID, tr.name, callID, tr.rawInput)
 	b.media.looked(found)
 	for _, img := range found {
-		tr.images = append(tr.images, toolImage{mediaType: img.MediaType, data: img.Data})
+		tr.images = append(tr.images, toolImage{ref: img.Ref})
 	}
 }

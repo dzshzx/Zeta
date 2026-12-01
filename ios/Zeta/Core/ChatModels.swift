@@ -49,6 +49,8 @@ struct ChatImage: Decodable, Sendable, Hashable {
     let ref: String?
     let url: String?
     let original: String?
+    /// 会话记录里的图只要缩略图时最长边最多多少像素（同 items.Image.MaxEdge，核心推来的条目里没有）；nil 是原图。
+    var maxEdge: Int?
 
     init(linked url: String) {
         kind = "linked"
@@ -65,7 +67,7 @@ struct ChatImage: Decodable, Sendable, Hashable {
         switch kind {
         case "inline": "inline:" + (key ?? "")
         case "linked": "linked:" + (url ?? "")
-        default: "session:" + (file ?? "") + "#" + (ref ?? "")
+        default: "session:" + (file ?? "") + "#" + (ref ?? "") + (maxEdge.map { "@\($0)" } ?? "")
         }
     }
 
@@ -75,7 +77,18 @@ struct ChatImage: Decodable, Sendable, Hashable {
     }
 
     var params: [String: any Sendable] {
-        ["kind": kind, "key": key ?? "", "file": file ?? "", "ref": ref ?? "", "url": url ?? ""]
+        [
+            "kind": kind, "key": key ?? "", "file": file ?? "", "ref": ref ?? "", "max_edge": maxEdge ?? 0,
+            "url": url ?? ""
+        ]
+    }
+
+    /// 这张会话记录里的图最长边不超过 edge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
+    func thumbnail(maxEdge edge: Int) -> ChatImage {
+        guard kind == "session" else { return self }
+        var small = self
+        small.maxEdge = edge
+        return small
     }
 }
 

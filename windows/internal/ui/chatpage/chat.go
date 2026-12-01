@@ -85,7 +85,7 @@ type chatPane struct {
 }
 
 // newChatPane 是对话 c 的窗格：会话记录里的图经 loadImage 取，回答里写的图（主机上的文件、网址）经 loadLinked 取。
-func newChatPane(c *hub.Chat, loadImage func(file, ref string) ([]byte, error), loadLinked func(url string) ([]byte, error)) *chatPane {
+func newChatPane(c *hub.Chat, loadImage func(file, ref string, maxEdge int) ([]byte, error), loadLinked func(url string) ([]byte, error)) *chatPane {
 	list := chatview.New()
 	list.LoadImage, list.LoadMarkdownImage = loadImage, loadLinked
 	return &chatPane{src: c, list: list}

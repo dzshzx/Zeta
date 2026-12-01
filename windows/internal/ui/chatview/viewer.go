@@ -282,7 +282,7 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 				Label(locales.ChatImage()).Description(zoomText(z))
 			if v.from.hasImageMenu(s.key) {
 				pic.ContextMenu(func(m *ui.Menu) {
-					v.from.imageMenu(m, s.key, v.busy(), true, func(act imageAction) { v.act(c, s, act) })
+					v.from.imageMenu(m, s.key, v.from.exportable(s.key) != "", v.busy(), true, func(act imageAction) { v.act(c, s, act) })
 				})
 			}
 			v.dragOut(c, pic, s)

@@ -69,13 +69,19 @@ extension ArtifactInfo {
     }
 }
 
-/// 一张图片产物：按原比例的大图，文件名和大小压在图底下一条由透明渐到深色的带子上。
+/// 一张图片产物：按原比例的大图，文件名和大小压在图底下一条由透明渐到深色的带子上。卡片里画的是缩略图
+/// （最长边是卡片高的 1.5 倍乘屏幕倍数），看大图时才取原图。
 private struct ArtifactImageCard: View {
+    @Environment(\.displayScale) private var displayScale
     let item: ArtifactInfo
+
+    private static let height: CGFloat = 232
 
     var body: some View {
         if let image = item.image {
-            ChatImageView(image: image, maxHeight: 232)
+            ChatImageView(
+                image: image.thumbnail(maxEdge: Int((Self.height * 1.5 * displayScale).rounded())),
+                maxHeight: Self.height, full: image)
                 .overlay(alignment: .bottomLeading) {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(item.name).font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)

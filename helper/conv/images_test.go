@@ -86,3 +86,31 @@ func images(t *testing.T, h *harness, client int) []map[string]any {
 	}
 	return out
 }
+
+// Antigravity 的桥给工具结果里落盘的图只带位置：实时条目里同会话记录里读出来的一样是 session 图，按这个会话的记录去取。
+func TestAgyLiveToolImageRef(t *testing.T) {
+	const sid = "0a1b2c3d-0000-4000-8000-0000000000aa"
+	const file = "/home/u/.gemini/antigravity-cli/brain/" + sid + "/.system_generated/logs/transcript.jsonl"
+	h := newAgyHarness(t, func(d *Deps) {
+		d.SessionFile = func(s string) string {
+			if s == sid {
+				return file
+			}
+			return ""
+		}
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "看图"})
+	c, l := h.conv(1, "a"), h.link(0)
+	shot, _ := json.Marshal(map[string]any{"type": "user", "message": map[string]any{"content": []any{map[string]any{
+		"type": "tool_result", "tool_use_id": "t1", "content": []any{
+			map[string]any{"type": "text", "text": "Showing binary file of type image/png"},
+			map[string]any{"type": "image", "ref": "agy-media:step_4_media_0.png"}}}}}})
+	h.feed(c, l, initLine(sid), toolCall("m1", "t1", "read_file", `{"Path":"/w/a.png"}`, "", false)[0], string(shot))
+	h.feed(c, l, resultOK)
+
+	got := images(t, h, 1)
+	if len(got) != 1 || got[0]["kind"] != "session" || got[0]["file"] != file || got[0]["ref"] != "agy-media:step_4_media_0.png" || got[0]["data"] != nil {
+		t.Fatalf("实时工具结果里的图：%v", got)
+	}
+}

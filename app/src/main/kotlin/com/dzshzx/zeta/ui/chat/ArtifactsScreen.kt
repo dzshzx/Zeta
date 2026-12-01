@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ImageRef
+import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ArtifactInfo
 import com.dzshzx.zeta.core.conv.ArtifactKind
@@ -199,16 +200,17 @@ private const val ImageMaxRatio = 1.5f
 /** 图还没取到时卡片先按这个比例占位。 */
 private const val ImagePendingRatio = 0.75f
 
-/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。 */
+/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。卡片里画的是缩略图（最长边是卡片最宽时的像素数），点开看大图时才取原图。 */
 @Composable
 private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit) {
+    val thumbEdge = with(LocalDensity.current) { (ImageCardHeight * ImageMaxRatio).roundToPx() }
     LazyRow(
         modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         contentPadding = PaddingValues(horizontal = PageInset),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
-            val loaded = rememberChatImage(image.ref)
+            val loaded = rememberChatImage(thumbnailOf(image.ref, thumbEdge))
             val width =
                 if (images.size == 1) Modifier.fillParentMaxWidth()
                 else Modifier.width(imageCardWidth(loaded?.bitmap))
@@ -221,6 +223,10 @@ private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit)
         }
     }
 }
+
+/** 会话记录里的图 [ref] 最长边不超过 [edge] 像素的缩略图；别的种类原样。 */
+private fun thumbnailOf(ref: ImageRef, edge: Int): ImageRef =
+    if (ref is SessionImage) ref.copy(maxEdge = edge) else ref
 
 private fun imageCardWidth(bitmap: ImageBitmap?): Dp {
     val ratio =

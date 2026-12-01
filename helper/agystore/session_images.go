@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path"
@@ -42,8 +43,7 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 	if err != nil {
 		return "", "", err
 	}
-	fi, err := os.Stat(file)
-	if err != nil || fi.Size() > maxSessionImageBytes {
+	if !withinImageLimit(file) {
 		return "", "", errors.New("agy image not found")
 	}
 	raw, err := os.ReadFile(file)
@@ -54,6 +54,12 @@ func ReadSessionImage(agyDir, id, ref string) (mediaType, data string, err error
 		return "", "", errors.New("not an image")
 	}
 	return mediaType, base64.StdEncoding.EncodeToString(raw), nil
+}
+
+// withinImageLimit：file 在，且不超过按位置取图的上限 maxSessionImageBytes。
+func withinImageLimit(file string) bool {
+	fi, err := os.Stat(file)
+	return err == nil && fi.Size() <= maxSessionImageBytes
 }
 
 // mediaDir 是会话 id 存工具结果图片的目录。
@@ -104,11 +110,11 @@ func mediaImageRefs(media []rawMedia) []string {
 	return refs
 }
 
-// ToolImage 是工具结果里落盘的一张图：Name 是它在 logs/media 下的文件名，Data 是 base64。
+// ToolImage 是工具结果里落盘的一张图：Name 是它在 logs/media 下的文件名，Ref 是取它的位置（MediaImagePrefix 加 Name，
+// 原样交给 sessions.image）。
 type ToolImage struct {
-	Name      string
-	MediaType string
-	Data      string
+	Name string
+	Ref  string
 }
 
 // MediaFiles 是会话 id 的 logs/media 目录下现有的文件名，目录不在时为空。
@@ -130,8 +136,8 @@ func MediaFiles(agyDir, id string) []string {
 }
 
 // FindToolImages 找一次工具调用落盘的结果里的图：在 transcript.jsonl 里按调用 ID 或工具名与入参配对到那一步结果
-// （做法同 FindToolOutput，同样在桥的事件队列上调用、只读文件尾部窗口 toolOutputTailBytes），读出它 media 字段指的各张图。
-// 没配上、那一步没有图时为空。
+// （做法同 FindToolOutput，同样在桥的事件队列上调用、只读文件尾部窗口 toolOutputTailBytes），给出它 media 字段指的各张图的位置。
+// 图不整张读：每张只看文件头认是不是图片，界面画到时再按位置取。没配上、那一步没有图时为空。
 func FindToolImages(agyDir, sessionID, toolName, callID string, rawInput json.RawMessage) []ToolImage {
 	_, matched, candidates := pairToolResultsInTail(agyDir, sessionID, toolName, callID)
 	var media []rawMedia
@@ -142,11 +148,30 @@ func FindToolImages(agyDir, sessionID, toolName, callID string, rawInput json.Ra
 	}
 	var out []ToolImage
 	for _, ref := range mediaImageRefs(media) {
-		if mt, data, err := ReadSessionImage(agyDir, sessionID, ref); err == nil {
-			out = append(out, ToolImage{Name: strings.TrimPrefix(ref, MediaImagePrefix), MediaType: mt, Data: data})
+		if name := strings.TrimPrefix(ref, MediaImagePrefix); mediaIsImage(agyDir, sessionID, name) {
+			out = append(out, ToolImage{Name: name, Ref: ref})
 		}
 	}
 	return out
+}
+
+// imageHeadBytes：认图片类型看文件开头这么多字节（http.DetectContentType 最多看这么多）。
+const imageHeadBytes = 512
+
+// mediaIsImage 报告会话 id 的 logs/media 下的 name 是不是按位置取得到的图：普通文件、不超过上限、文件头认得出是图片。
+func mediaIsImage(agyDir, id, name string) bool {
+	file, err := sessionFileIn(mediaDir(agyDir, id), id, name)
+	if err != nil || !withinImageLimit(file) {
+		return false
+	}
+	f, err := os.Open(file)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	head := make([]byte, imageHeadBytes)
+	n, _ := io.ReadFull(f, head)
+	return sessionproto.ImageMime(head[:n]) != ""
 }
 
 // pickCandidateToolMedia 从同名工具的各次结果里挑带图的那一次：从新到旧找入参对得上的。入参对不上的不取，

@@ -68,7 +68,7 @@ func TestPreviews(t *testing.T) {
 			i18n.SetLocaleFunc(nil) // 按源语言的文字点开，画之前再换语言
 			dark := look.dark
 			ch := New()
-			ch.LoadImage = func(file, ref string) ([]byte, error) { return shot, nil }
+			ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
 			ch.LoadMarkdownImage = func(string) ([]byte, error) { return shot, nil }
 			ch.Cwd = "/w"
 			ch.LoadEarlier = func() {}
