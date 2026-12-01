@@ -22,7 +22,7 @@ data class DiffLine(
 
 /**
  * 改文件的工具这一步改了什么：核心下发的 `patch`（见 docs/core.md「工具调用的样子」），核心按工具名和参数算好，这里照着画、不认工具名。 [created]
- * 是画成新文件，[overwrite] 是整份重写了已有的文件，都不是时是改了其中几处；[numbered] 是行号是文件里的真实行号； [truncated]
+ * 是画成新文件，[overwrite] 是整份重写了已有的文件，都不是时是改了其中几处；[numbered] 是行号是文件里的真实行号，为假时不显示行号；[truncated]
  * 是参数被截断过、对比只到截断处；[replaceAll] 是所有相同的片段都换了。
  */
 @Immutable
@@ -34,47 +34,13 @@ data class EditPatch(
     val numbered: Boolean = false,
     val truncated: Boolean = false,
     val replaceAll: Boolean = false,
-)
-
-/** 一次改文件的工具调用改了什么，界面据此画红绿对比。 */
-@Immutable
-data class FileChange(
-    val path: String,
-    val kind: Kind,
-    val hunks: List<DiffHunk>,
-    /** 行号是文件里的真实行号；只按新旧字符串对比时不知道在文件第几行，不显示行号。 */
-    val numbered: Boolean,
-    /** 参数里过长的内容被截断过，对比只到截断处。 */
-    val truncated: Boolean = false,
-    /** 文件里所有相同的片段都换了。 */
-    val replaceAll: Boolean = false,
 ) {
-    enum class Kind {
-        Create,
-        Overwrite,
-        Edit,
+    /** 增删的行数和对比的总行数，画的时候才数。 */
+    val added: Int by lazy { count(DiffKind.Added) }
+    val removed: Int by lazy { count(DiffKind.Removed) }
+    val lineCount: Int by lazy { hunks.sumOf { it.lines.size } }
+
+    private fun count(kind: DiffKind): Int = hunks.sumOf { hunk ->
+        hunk.lines.count { it.kind == kind }
     }
-
-    val added: Int = hunks.sumOf { hunk -> hunk.lines.count { it.kind == DiffKind.Added } }
-    val removed: Int = hunks.sumOf { hunk -> hunk.lines.count { it.kind == DiffKind.Removed } }
-    val lineCount: Int = hunks.sumOf { it.lines.size }
-}
-
-/** 核心下发的改动 [patch] 画成什么；这一步不是改文件的（没有 patch）时为 null。 */
-fun fileChangeOf(patch: EditPatch?): FileChange? {
-    patch ?: return null
-    val kind =
-        when {
-            patch.created -> FileChange.Kind.Create
-            patch.overwrite -> FileChange.Kind.Overwrite
-            else -> FileChange.Kind.Edit
-        }
-    return FileChange(
-        patch.path,
-        kind,
-        patch.hunks,
-        numbered = patch.numbered,
-        truncated = patch.truncated,
-        replaceAll = patch.replaceAll,
-    )
 }

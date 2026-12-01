@@ -20,7 +20,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -46,10 +45,9 @@ import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
-import com.dzshzx.zeta.core.FileChange
+import com.dzshzx.zeta.core.EditPatch
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkStep
-import com.dzshzx.zeta.core.fileChangeOf
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -76,14 +74,9 @@ private const val MaxLineChars = 400
 /** 工作组折叠时，在摘要下面直接露出的改动最多几处。 */
 private const val CollapsedCards = 3
 
-/** 改文件的那一步画成什么：核心给了改动（[ToolStep.patch]）就有；没改成的核心不给，照普通步骤显示报错。 */
+/** 时间线里改文件的一步（核心给了改动 [ToolStep.patch] 的；没改成的核心不给，照普通步骤显示报错）：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
 @Composable
-fun rememberFileChange(step: ToolStep): FileChange? =
-    remember(step.patch) { fileChangeOf(step.patch) }
-
-/** 时间线里改文件的一步：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
-@Composable
-fun FileEditStepRow(step: ToolStep, change: FileChange) {
+fun FileEditStepRow(step: ToolStep, patch: EditPatch) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
     val colors = MiuixTheme.colorScheme
     val dark = MiuixTheme.colorScheme.isDark
@@ -113,13 +106,13 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Spacer(Modifier.width(8.dp))
-                ChangeCounts(change)
+                ChangeCounts(patch)
             }
             Chevron(open)
         }
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             FileChangeCard(
-                change,
+                patch,
                 header = false,
                 modifier = Modifier.padding(start = 25.dp, bottom = 8.dp),
             )
@@ -130,15 +123,13 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
 /** 工作组折叠时摘要下面露出的改动：最多 [CollapsedCards] 处，多出来的点一下展开整组看。 */
 @Composable
 fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
-    val edits = steps.filter { it is ToolStep && it.patch != null }
-    if (edits.isEmpty()) return
-    val changes = edits.mapNotNull { step -> key(step.id) { rememberFileChange(step as ToolStep) } }
+    val changes = steps.mapNotNull { (it as? ToolStep)?.patch }
     if (changes.isEmpty()) return
     Column(
         modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        changes.take(CollapsedCards).forEach { change -> FileChangeCard(change, header = true) }
+        changes.take(CollapsedCards).forEach { patch -> FileChangeCard(patch, header = true) }
         if (changes.size > CollapsedCards) {
             LinkText(
                 text = Strings.chatMoreChanges(changes.size - CollapsedCards),
@@ -152,7 +143,7 @@ fun CollapsedFileChanges(steps: List<WorkStep>, onShowAll: () -> Unit) {
 
 /** “+3 −1”。 */
 @Composable
-private fun ChangeCounts(change: FileChange) {
+private fun ChangeCounts(patch: EditPatch) {
     val palette = rememberDiffPalette()
     val style =
         MiuixTheme.textStyles.footnote1.copy(
@@ -161,10 +152,10 @@ private fun ChangeCounts(change: FileChange) {
             fontWeight = FontWeight.Medium,
         )
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (change.added > 0 || change.removed == 0)
-            Text("+${change.added}", style = style, color = palette.added)
-        if (change.added > 0 && change.removed > 0) Spacer(Modifier.width(5.dp))
-        if (change.removed > 0) Text("−${change.removed}", style = style, color = palette.removed)
+        if (patch.added > 0 || patch.removed == 0)
+            Text("+${patch.added}", style = style, color = palette.added)
+        if (patch.added > 0 && patch.removed > 0) Spacer(Modifier.width(5.dp))
+        if (patch.removed > 0) Text("−${patch.removed}", style = style, color = palette.removed)
     }
 }
 
@@ -173,12 +164,12 @@ private fun ChangeCounts(change: FileChange) {
  * 点它展开或收起对比，默认收成这一行；不带 [header] 的在时间线里，标题行已经管着收起展开。
  */
 @Composable
-fun FileChangeCard(change: FileChange, header: Boolean, modifier: Modifier = Modifier) {
+fun FileChangeCard(patch: EditPatch, header: Boolean, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     val dark = MiuixTheme.colorScheme.isDark
     val shape = RoundedCornerShape(10.dp)
     var open by
-        rememberSaveable(change.path, change.lineCount, change.added, header) {
+        rememberSaveable(patch.path, patch.lineCount, patch.added, header) {
             mutableStateOf(!header)
         }
     Column(
@@ -194,9 +185,9 @@ fun FileChangeCard(change: FileChange, header: Boolean, modifier: Modifier = Mod
                 ),
     ) {
         if (header) {
-            FileChangeHeader(change, open) { open = !open }
+            FileChangeHeader(patch, open) { open = !open }
         } else {
-            kindLabel(change)?.let { label ->
+            kindLabel(patch)?.let { label ->
                 Text(
                     text = label,
                     style = MiuixTheme.textStyles.footnote2.copy(fontSize = 11.sp),
@@ -208,7 +199,7 @@ fun FileChangeCard(change: FileChange, header: Boolean, modifier: Modifier = Mod
         AnimatedVisibility(visible = open, enter = FoldEnter, exit = FoldExit) {
             Column {
                 if (header) CardDivider()
-                ChangeBody(change)
+                ChangeBody(patch)
             }
         }
     }
@@ -216,24 +207,24 @@ fun FileChangeCard(change: FileChange, header: Boolean, modifier: Modifier = Mod
 
 /** 卡片里的对比本身：长的先只露前 [PreviewLines] 行，底下带展开全部的一行。 */
 @Composable
-private fun ChangeBody(change: FileChange) {
+private fun ChangeBody(patch: EditPatch) {
     val palette = rememberDiffPalette()
     var expanded by
-        rememberSaveable(change.path, change.lineCount, change.added) { mutableStateOf(false) }
-    val long = change.lineCount > PreviewLines
+        rememberSaveable(patch.path, patch.lineCount, patch.added) { mutableStateOf(false) }
+    val long = patch.lineCount > PreviewLines
     val limit =
         when {
-            !long -> change.lineCount
+            !long -> patch.lineCount
             expanded -> MaxShownLines
             else -> PreviewLines
         }
-    val shown = remember(change, limit) { takeLines(change.hunks, limit) }
-    val numberWidth = remember(change) { numberWidth(change) }
-    if (change.hunks.isEmpty()) NoLinesNote(change)
-    HunkList(shown, change.numbered, numberWidth, palette)
-    val hidden = change.lineCount - shown.sumOf { it.lines.size }
-    if (long) ExpandToggle(change.lineCount, hidden, expanded) { expanded = !expanded }
-    if (change.truncated) TruncatedNote()
+    val shown = remember(patch, limit) { takeLines(patch.hunks, limit) }
+    val numberWidth = remember(patch) { numberWidth(patch) }
+    if (patch.hunks.isEmpty()) NoLinesNote(patch)
+    HunkList(shown, patch.numbered, numberWidth, palette)
+    val hidden = patch.lineCount - shown.sumOf { it.lines.size }
+    if (long) ExpandToggle(patch.lineCount, hidden, expanded) { expanded = !expanded }
+    if (patch.truncated) TruncatedNote()
 }
 
 /** 记录里的内容被截断时的说明。 */
@@ -260,11 +251,9 @@ private fun CardDivider() {
 
 /** 没有可对比的行时的说明：新建的是空文件，否则是没有改动。 */
 @Composable
-private fun NoLinesNote(change: FileChange) {
+private fun NoLinesNote(patch: EditPatch) {
     Text(
-        text =
-            if (change.kind == FileChange.Kind.Create) Strings.chatEmptyFile()
-            else Strings.chatNoChanges(),
+        text = if (patch.created) Strings.chatEmptyFile() else Strings.chatNoChanges(),
         style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
         color = MiuixTheme.colorScheme.onBackgroundVariant,
         modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -289,7 +278,7 @@ private fun HunkList(
 
 /** 卡片顶上的一行：新建或修改的图标、文件名、改动方式、增删行数和展开箭头，点它展开或收起对比。 */
 @Composable
-private fun FileChangeHeader(change: FileChange, open: Boolean, onToggle: () -> Unit) {
+private fun FileChangeHeader(patch: EditPatch, open: Boolean, onToggle: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
     Row(
@@ -300,8 +289,7 @@ private fun FileChangeHeader(change: FileChange, open: Boolean, onToggle: () -> 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector =
-                if (change.kind == FileChange.Kind.Create) ZetaIcons.FileAdd else MiuixIcons.Edit,
+            imageVector = if (patch.created) ZetaIcons.FileAdd else MiuixIcons.Edit,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f),
@@ -312,7 +300,7 @@ private fun FileChangeHeader(change: FileChange, open: Boolean, onToggle: () -> 
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = change.path.substringAfterLast('/'),
+                text = patch.path.substringAfterLast('/'),
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 13.sp,
@@ -323,7 +311,7 @@ private fun FileChangeHeader(change: FileChange, open: Boolean, onToggle: () -> 
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f, fill = false),
             )
-            kindLabel(change)?.let { label ->
+            kindLabel(patch)?.let { label ->
                 Spacer(Modifier.width(6.dp))
                 Text(
                     label,
@@ -334,7 +322,7 @@ private fun FileChangeHeader(change: FileChange, open: Boolean, onToggle: () -> 
             }
         }
         Spacer(Modifier.width(8.dp))
-        ChangeCounts(change)
+        ChangeCounts(patch)
         Chevron(open)
     }
 }
@@ -368,11 +356,11 @@ private fun ExpandToggle(lineCount: Int, hidden: Int, expanded: Boolean, onToggl
     }
 }
 
-private fun kindLabel(change: FileChange): String? =
+private fun kindLabel(patch: EditPatch): String? =
     when {
-        change.kind == FileChange.Kind.Create -> Strings.chatNewFile()
-        change.kind == FileChange.Kind.Overwrite -> Strings.chatRewritten()
-        change.replaceAll -> Strings.chatReplaceAll()
+        patch.created -> Strings.chatNewFile()
+        patch.overwrite -> Strings.chatRewritten()
+        patch.replaceAll -> Strings.chatReplaceAll()
         else -> null
     }
 
@@ -503,8 +491,8 @@ private fun takeLines(hunks: List<DiffHunk>, limit: Int): List<DiffHunk> {
 }
 
 /** 行号栏的宽度（字符数）：最大行号有几位；不带行号的是 0。 */
-private fun numberWidth(change: FileChange): Int =
-    if (change.numbered) maxLineNumber(change.hunks).toString().length else 0
+private fun numberWidth(patch: EditPatch): Int =
+    if (patch.numbered) maxLineNumber(patch.hunks).toString().length else 0
 
 private fun maxLineNumber(hunks: List<DiffHunk>): Int =
     hunks.maxOfOrNull { hunk -> hunk.lines.maxOf { maxOf(it.oldLine ?: 0, it.newLine ?: 0) } } ?: 0
