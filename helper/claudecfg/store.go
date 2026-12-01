@@ -67,61 +67,6 @@ const MaxText = 1 << 20
 
 const defaultTimeout = time.Minute
 
-// harnessSpec 是一种工具的配置：名字和能力（harnessdef）、文件在哪、各页用到的表，和读写上不同的那部分（cfg）。
-type harnessSpec struct {
-	harnessdef.Harness
-	cfg             toolConfig
-	settingsPath    func(home string) string
-	settingsDisplay string
-	toolName        string
-	agentsDir       func(home string) string
-	skillsDir       func(home string) string
-	commonTools     []ToolInfo
-	otherTools      []ToolInfo
-	builtinGroup    func() PermissionGroup
-	protectedMemory func(home, path, name string) bool
-	// agentKeys 是 Subagent 定义里认得的键
-	agentKeys []string
-	// reservedSkills 是用户的 Skill 不能用的名字
-	reservedSkills []string
-}
-
-var (
-	claudeSpec = harnessSpec{
-		Harness:         harnessdef.Claude,
-		cfg:             claudeConfig{},
-		settingsPath:    settingsPath,
-		settingsDisplay: "~/.claude/settings.json",
-		toolName:        "Claude",
-		agentsDir:       agentsDir,
-		skillsDir:       func(home string) string { return claudeDir(home) + "/skills" },
-		commonTools:     CommonTools,
-		otherTools:      OtherTools,
-		builtinGroup:    BuiltinGroup,
-		protectedMemory: func(home, path, name string) bool {
-			return name == "MEMORY.md" || path == instructions(home)
-		},
-		agentKeys:      agentKnown,
-		reservedSkills: []string{"synced"},
-	}
-	agySpec = harnessSpec{
-		Harness:         harnessdef.Agy,
-		cfg:             agyConfig{},
-		settingsPath:    agySettingsPath,
-		settingsDisplay: "~/.gemini/antigravity-cli/settings.json",
-		toolName:        "Antigravity",
-		agentsDir:       agyAgentsDir,
-		skillsDir:       agySkillsDir,
-		commonTools:     AgyCommonTools,
-		otherTools:      AgyOtherTools,
-		builtinGroup:    AgyBuiltinGroup,
-		protectedMemory: func(home, path, name string) bool {
-			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
-		},
-		agentKeys: agyAgentKnown,
-	}
-)
-
 // Store 是家目录 home 下的 Claude Code 或 Antigravity（agy）配置。
 type Store struct {
 	home        string
@@ -143,22 +88,11 @@ func (s *Store) In(lang string) *Store {
 	return &c
 }
 
-// ForHarness 返回读写指定 harness（"claude" 或 "agy"，按 harnessdef.For 识别）配置的 Store。
+// ForHarness 返回读写指定 harness（"claude" 或 "agy"，按 harnessdef.For 识别，空串和不认识的按默认工具）配置的 Store。
 func (s *Store) ForHarness(harness string) *Store {
 	c := *s
-	c.spec = specFor(harness)
+	c.spec = specs[harnessdef.For(harness)]
 	return &c
-}
-
-// specFor 是名字 name 的工具的配置；空串和不认识的按 Claude Code（harnessdef.For）。
-func specFor(name string) *harnessSpec {
-	name = harnessdef.For(name).Name()
-	for _, spec := range []*harnessSpec{&claudeSpec, &agySpec} {
-		if spec.Name() == name {
-			return spec
-		}
-	}
-	return &claudeSpec
 }
 
 // WithAgyCatalog 为 Antigravity 配置绑定按需加载模型目录的函数，供新对话默认模型与思考强度读写共用。
@@ -180,8 +114,6 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 func (s *Store) Harness() harnessdef.Harness { return s.spec.Harness }
 
 func (s *Store) settingsDisplayPath() string { return s.spec.settingsDisplay }
-
-func (s *Store) toolDisplayName() string { return s.spec.toolName }
 
 // Home 是家目录。
 func (s *Store) Home() string {

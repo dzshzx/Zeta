@@ -58,7 +58,7 @@ func (st *Store) Defaults() (Defaults, error) {
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.cfg.defaults(st, s), nil
+	return st.spec.defaults(st, s), nil
 }
 
 func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
@@ -66,7 +66,7 @@ func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
 	if err != nil {
 		return Defaults{}, err
 	}
-	return st.spec.cfg.defaults(st, s), nil
+	return st.spec.defaults(st, s), nil
 }
 
 // setOrDelete 把 key 设成 v，v 为 nil 时删掉。
@@ -80,7 +80,7 @@ func setOrDelete(o *object, key string, v any) {
 
 // SetDefaultModel 设默认模型；空是删掉，回到内置默认。
 func (st *Store) SetDefaultModel(model string) (Defaults, error) {
-	return st.spec.cfg.setDefaultModel(st, model)
+	return st.spec.setDefaultModel(st, model)
 }
 
 func (st *Store) claudeSetDefaultModel(model string) (Defaults, error) {
@@ -110,7 +110,7 @@ func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
-	return st.editDefaults(func(s *object) error { return st.spec.cfg.applyDefaultMode(s, mode) })
+	return st.editDefaults(func(s *object) error { return st.spec.applyDefaultMode(s, mode) })
 }
 
 // applyDefaultMode 把 Claude Code 设置 s 的默认权限模式设成 mode。
@@ -141,7 +141,7 @@ func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
 // SetDefaultEffort 设默认思考强度（level 为空是删掉）。model 是完整模型 ID 时改 modelSettings.<model>.effortLevel，和 /effort
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
 func (st *Store) SetDefaultEffort(model, level string) (Defaults, error) {
-	return st.spec.cfg.setDefaultEffort(st, model, level)
+	return st.spec.setDefaultEffort(st, model, level)
 }
 
 func (st *Store) claudeSetDefaultEffort(model, level string) (Defaults, error) {

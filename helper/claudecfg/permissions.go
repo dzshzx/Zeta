@@ -486,7 +486,7 @@ func (s *Store) SetToolPermission(tool string, b Behavior) (Rules, error) {
 	if err := checkBehavior(b, true); err != nil {
 		return nil, err
 	}
-	return s.editPermissions(func(o *object) error { return s.spec.cfg.withTool(o, tool, b) })
+	return s.editPermissions(func(o *object) error { return s.spec.withTool(o, tool, b) })
 }
 
 // AddPermissionRule 加一条规则。
@@ -512,7 +512,7 @@ func (s *Store) ReplacePermissionRule(old, nw Rule) (Rules, error) {
 
 // SetGroupPermission 一键开启或关闭一组工具；按文件里最新的内容算要加、要删的。
 func (s *Store) SetGroupPermission(g PermissionGroup, enable bool) (Rules, error) {
-	return s.editPermissions(func(o *object) error { return s.spec.cfg.withBulk(o, g, enable) })
+	return s.editPermissions(func(o *object) error { return s.spec.withBulk(o, g, enable) })
 }
 
 func checkBehavior(b Behavior, allowEmpty bool) error {
@@ -526,5 +526,5 @@ func (s *Store) checkRule(r Rule) error {
 	if err := checkBehavior(r.Behavior, false); err != nil {
 		return err
 	}
-	return s.spec.cfg.ruleProblem(r.Text)
+	return s.spec.ruleProblem(r.Text)
 }

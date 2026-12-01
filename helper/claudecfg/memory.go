@@ -55,7 +55,7 @@ type Memory struct {
 
 // Memory 读记忆页：cwd 是默认工作目录（空是家目录），project 是要看的项目（空或不在列表里时选第一个）。
 func (s *Store) Memory(cwd, project string) Memory {
-	return s.spec.cfg.memory(s, cwd, project)
+	return s.spec.memory(s, cwd, project)
 }
 
 func (s *Store) claudeMemory(cwd, project string) Memory {
@@ -220,7 +220,7 @@ func sampleCwd(raw string) string {
 }
 
 func (s *Store) checkEditable(path string) error {
-	return s.spec.cfg.checkEditable(s, path)
+	return s.spec.checkEditable(s, path)
 }
 
 func (s *Store) claudeCheckEditable(path string) error {

@@ -136,12 +136,12 @@ func TestSkillZipChecks(t *testing.T) {
 		"不是有效的 ZIP":       []byte("not a zip"),
 	}
 	for want, data := range cases {
-		if _, err := openSkillZip(data, "s.zip"); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := openSkillZip(data, "s.zip", "Claude Code"); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", want, err)
 		}
 	}
 	// 名字依次取 name、文件夹名、ZIP 文件名
-	pkg, err := openSkillZip(makeZip(t, zipItem{name: "SKILL.md", body: "---\ndescription: d\n---\n"}), "My Skill.zip")
+	pkg, err := openSkillZip(makeZip(t, zipItem{name: "SKILL.md", body: "---\ndescription: d\n---\n"}), "My Skill.zip", "Claude Code")
 	if err != nil || pkg.name != "my-skill" {
 		t.Errorf("name from file %+v %v", pkg, err)
 	}
@@ -150,7 +150,7 @@ func TestSkillZipChecks(t *testing.T) {
 	i := bytes.LastIndex(data, []byte("big"))
 	cd := bytes.LastIndex(data[:i], []byte("PK\x01\x02"))
 	data[cd+24] = 10 // 中央目录里的解压后大小改成 10
-	if _, err := openSkillZip(data, "s.zip"); err == nil || !strings.Contains(err.Error(), "损坏") {
+	if _, err := openSkillZip(data, "s.zip", "Claude Code"); err == nil || !strings.Contains(err.Error(), "损坏") {
 		t.Errorf("size mismatch: %v", err)
 	}
 }

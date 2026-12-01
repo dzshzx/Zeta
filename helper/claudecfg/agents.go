@@ -65,8 +65,8 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
 	known := s.agentKeys()
 	out := readAgentDir(dir, "", "user", false, known)
-	if cwd != "" {
-		wsRoot := s.spec.cfg.workspaceRoot(cwd, s.Home())
+	if cwd != "" && s.spec.workspaceRoot != nil {
+		wsRoot := s.spec.workspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
 			seen := map[string]bool{}
 			for _, a := range out {
@@ -152,12 +152,8 @@ func parseAgent(file, text string, known []string) Subagent {
 	return a
 }
 
-// DraftProblem 是草稿的名字和说明的问题；没问题时为 nil。
-func DraftProblem(d SubagentDraft) error {
-	return draftProblemFor(d, "Claude")
-}
-
-func draftProblemFor(d SubagentDraft, tool string) error {
+// draftProblem 是草稿的名字和说明的问题，tool 是说明里提到的工具名；没问题时为 nil。
+func draftProblem(d SubagentDraft, tool string) error {
 	switch {
 	case !ValidAgentName(d.Name):
 		return locales.Err("cfgAgentBadName")
@@ -236,7 +232,7 @@ func renderAgent(d SubagentDraft, original string, known []string) string {
 // SaveAgent 保存一个 Subagent，original 为 nil 是新建；改了名字时旧文件删掉。返回保存后的文件（相对 ~/.claude/agents）。
 func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 	d.Name, d.Effort = strings.TrimSpace(d.Name), strings.TrimSpace(d.Effort)
-	if err := draftProblemFor(d, s.toolDisplayName()); err != nil {
+	if err := draftProblem(d, s.spec.DisplayName()); err != nil {
 		return "", err
 	}
 	if original != nil {
@@ -258,7 +254,7 @@ func (s *Store) SaveAgent(original *Subagent, d SubagentDraft) (string, error) {
 			return "", err
 		}
 		if doc.Exists && original.SHA != "" && doc.SHA != original.SHA {
-			return "", locales.Err("cfgAgentChanged", "tool", s.toolDisplayName())
+			return "", locales.Err("cfgAgentChanged", "tool", s.spec.DisplayName())
 		}
 		originalText = doc.Content
 		if target == original.File {

@@ -44,7 +44,7 @@ func (s *Store) Skills() Skills { return s.SkillsIn("") }
 
 // SkillsIn 读 Skills 页（agy 下同时扫描 cwd 所属工作区的 .agents/skills）。
 func (s *Store) SkillsIn(cwd string) Skills {
-	return s.spec.cfg.skills(s, cwd)
+	return s.spec.skills(s, cwd)
 }
 
 func (s *Store) claudeSkills(cwd string) Skills {
@@ -167,7 +167,7 @@ type SkillImport struct {
 // ImportSkill 从 ZIP 装一个 Skill：查过包、挑出 SKILL.md 那一层，先解到 ~/.claude 下的临时目录，再整个换上去。
 // fileName 是 ZIP 的文件名（认不出名字时用它）；replace 为 true 时替换同名的。
 func (s *Store) ImportSkill(fileName string, zipData []byte, replace bool) (SkillImport, error) {
-	pkg, err := openSkillZipFor(zipData, fileName, s.toolDisplayName())
+	pkg, err := openSkillZip(zipData, fileName, s.spec.DisplayName())
 	if err != nil {
 		return SkillImport{}, err
 	}

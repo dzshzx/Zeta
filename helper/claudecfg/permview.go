@@ -53,7 +53,7 @@ func bulkPair(rs Rules, g PermissionGroup) BulkPair {
 
 // PermissionsView 把规则 rs 摊成页面：cwd 是默认工作目录（列 MCP 服务器用，空是家目录）；server 不空时另算它整体的设置和它的 tools。
 func (s *Store) PermissionsView(rs Rules, cwd, server string, tools []string) PermissionsView {
-	return s.spec.cfg.permissionsView(s, rs, cwd, server, tools)
+	return s.spec.permissionsView(s, rs, cwd, server, tools)
 }
 
 func (s *Store) claudePermissionsView(rs Rules, cwd, server string, tools []string) PermissionsView {
