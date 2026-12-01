@@ -11,11 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
-
-var agyLogins agyacct.LoginFlow
 
 // 核心的账号与额度：accounts.* 和 quota.* 方法都从 handleAccounts 进（挂在核心上，见 corehandlers.go），方法与参数见 docs/core.md「账号与额度」。
 //
@@ -53,29 +49,21 @@ func (e codedError) Error() string { return e.err.Error() }
 func (e codedError) Code() string  { return e.code }
 func (e codedError) Unwrap() error { return e.err }
 
-type accountHost interface {
-	List(context.Context) (accounts.State, error)
-	Switch(context.Context, string) error
-	Save(context.Context) (string, error)
-	PrepareLogin(context.Context) (string, error)
-	Remove(context.Context, string) error
-	SaveRelay(context.Context, accounts.RelayInput) error
-	RemoveRelay(context.Context, string) error
-	RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error)
-}
-
 type quotaStore interface {
 	Get() (*accounts.Snapshot, error)
 	Usage([]byte, time.Time) (accounts.Snapshot, bool, error)
 	Event([]byte, time.Time) (accounts.Snapshot, bool, error)
 }
 
+// quotaBackend 是一种工具的订阅额度（harness.quota）：存在哪、在用的是不是中转、登录还在不在、怎么现问。
 type quotaBackend struct {
 	harness      string
 	store        quotaStore
 	currentRelay func() string
 	// loginEnded 报告在用的登录已经结束（没有订阅额度可问，见 accounts.LoginEnded）；nil 是不分（agy）。
 	loginEnded func() bool
+	// loginStamp 认得出在用的登录换没换（accounts.QuotaStore.LoginStamp），起进程时顺便问额度按它算间隔；nil 是不分。
+	loginStamp func() string
 	fetchUsage func(context.Context) (json.RawMessage, error)
 }
 
@@ -88,29 +76,6 @@ func claudeLoginEnded(home string) bool {
 	return out
 }
 
-func quotaBackendFor(e *env, harness string) quotaBackend {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return quotaBackend{
-			harness:      sessionproto.HarnessAgy,
-			store:        agyacct.QuotaStore{Home: e.home},
-			currentRelay: func() string { return agyacct.CurrentRelay(e.home) },
-			fetchUsage:   func(ctx context.Context) (json.RawMessage, error) { return agyacct.QueryUsageJSON(ctx, e.home) },
-		}
-	}
-	return quotaBackend{
-		harness:      sessionproto.HarnessClaude,
-		store:        accounts.QuotaStore{Home: e.home},
-		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
-		loginEnded:   func() bool { return claudeLoginEnded(e.home) },
-		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
-			if (accounts.QuotaStore{Home: e.home}).LoginStamp() == "" {
-				return nil, nil // 没登录：没有可问的
-			}
-			return accounts.QueryUsage(ctx, e.home, e.name)
-		},
-	}
-}
-
 // handleAccounts 处理一个 accounts.* 或 quota.* 请求（e 是家目录和包，lang 是发请求的客户端的语言），返回放进 reply 的 result。
 func handleAccounts(ctx context.Context, e *env, method, lang string, params json.RawMessage) (any, error) {
 	var p accountsParams
@@ -119,52 +84,23 @@ func handleAccounts(ctx context.Context, e *env, method, lang string, params jso
 			return nil, errors.New("bad params: " + err.Error())
 		}
 	}
-	harness := sessionproto.NormalizeHarness(p.Harness)
+	h := harnessFor(p.Harness)
 	if strings.HasPrefix(method, "quota.") {
-		return handleQuota(ctx, quotaBackendFor(e, harness), method, p)
+		return handleQuota(ctx, h.quota(e), method, p)
 	}
 	if !strings.HasPrefix(method, "accounts.") {
 		return nil, errors.New("unknown method: " + method)
 	}
 	if method == "accounts.login_cancel" {
-		if harness == sessionproto.HarnessAgy {
-			agyLogins.Cancel()
-		} else {
-			logins.cancel()
-		}
+		h.cancelLogin()
 		return struct{}{}, nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, accountsTimeout)
 	defer cancel()
-	host, loginStart, loginSubmit := openAccountHost(e, harness, lang)
-	return dispatchAccounts(ctx, method, p, host, loginStart, loginSubmit)
+	return dispatchAccounts(ctx, method, p, h.accounts(e, lang))
 }
 
-func openAccountHost(e *env, harness, lang string) (
-	host accountHost,
-	loginStart func(context.Context) (any, error),
-	loginSubmit func(context.Context, string) (any, error),
-) {
-	if harness == sessionproto.HarnessAgy {
-		h := &agyacct.Host{Home: e.home, Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}
-		return h,
-			func(ctx context.Context) (any, error) { return agyLogins.Start(ctx, h) },
-			func(ctx context.Context, code string) (any, error) { return agyLogins.Submit(ctx, h, code) }
-	}
-	h := &accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate, EndIdle: func() { endIdleHosted(e) }}
-	return h,
-		func(ctx context.Context) (any, error) { return logins.start(ctx, e, h) },
-		func(ctx context.Context, code string) (any, error) { return logins.submit(ctx, h, code) }
-}
-
-func dispatchAccounts(
-	ctx context.Context,
-	method string,
-	p accountsParams,
-	h accountHost,
-	loginStart func(context.Context) (any, error),
-	loginSubmit func(context.Context, string) (any, error),
-) (any, error) {
+func dispatchAccounts(ctx context.Context, method string, p accountsParams, h accountHost) (any, error) {
 	var (
 		result any
 		err    error
@@ -184,9 +120,9 @@ func dispatchAccounts(
 		name, err = h.PrepareLogin(ctx)
 		result = map[string]string{"name": name}
 	case "accounts.login_start":
-		result, err = loginStart(ctx)
+		result, err = h.LoginStart(ctx)
 	case "accounts.login_code":
-		result, err = loginSubmit(ctx, p.Code)
+		result, err = h.LoginSubmit(ctx, p.Code)
 	case "accounts.remove":
 		err = h.Remove(ctx, p.Name)
 		result = struct{}{}
@@ -283,34 +219,25 @@ func noQuotaReply(harness, method, relay string, loginEnded bool) (any, error) {
 }
 
 // autoQuotaEvery 是起对话进程时顺便问额度的最短间隔，这台主机上的对话共用：Claude Code 取额度的接口会限流。只对同一份
-// 登录算：登录换了（quotaSink.loginStamp 变了）以后起的头一个进程照问。
+// 登录算：登录换了（quotaBackend.loginStamp 变了）以后起的头一个进程照问。
 const autoQuotaEvery = 5 * time.Minute
 
 // quotaSink 是对话交来的额度的去处（conv.Deps.Quota）：输出里的 rate_limit_event、起进程时顺便问的 get_usage，
 // 和客户端经 quota.event、quota.usage 交来的一样存进额度存储，quota.get 读到的就是它们。
 type quotaSink struct {
-	backend quotaBackend
-	// loginStamp 认得出在用的登录换没换（accounts.QuotaStore.LoginStamp）；nil 是不分（agy 的额度由桥自己问，不看这个）。
-	loginStamp func() string
-	logPrefix  string
-	now        func() time.Time
-	changed    func() // 存了以后调（推给订阅的客户端，见 quotaWatch）；可以是 nil
+	backend   quotaBackend
+	logPrefix string
+	now       func() time.Time
+	changed   func() // 存了以后调（推给订阅的客户端，见 quotaWatch）；可以是 nil
 
 	mu        sync.Mutex
 	lastAsked time.Time // 上次起进程时顺便问的时刻
-	askedAs   string    // 那次问的是哪份登录（loginStamp）
+	askedAs   string    // 那次问的是哪份登录（quotaBackend.loginStamp）
 }
 
-func newQuotaSink(e *env, changed func()) *quotaSink {
-	b := quotaBackendFor(e, sessionproto.HarnessClaude)
-	stamp := accounts.QuotaStore{Home: e.home}.LoginStamp
-	return &quotaSink{backend: b, loginStamp: stamp, logPrefix: "存额度", now: time.Now,
-		changed: changed}
-}
-
-func newAgyQuotaSink(e *env, changed func()) *quotaSink {
-	b := quotaBackendFor(e, sessionproto.HarnessAgy)
-	return &quotaSink{backend: b, logPrefix: "存 agy 额度", now: time.Now, changed: changed}
+// newQuotaSink 是额度 b 的去处（一种工具一个，几个对话共用）。
+func newQuotaSink(b quotaBackend, changed func()) *quotaSink {
+	return &quotaSink{backend: b, logPrefix: "存额度（" + b.harness + "）", now: time.Now, changed: changed}
 }
 
 func (q *quotaSink) stored() {
@@ -342,8 +269,8 @@ func (q *quotaSink) ClaimQuery() bool {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	stamp := ""
-	if q.loginStamp != nil {
-		stamp = q.loginStamp()
+	if q.backend.loginStamp != nil {
+		stamp = q.backend.loginStamp()
 	}
 	now := q.now()
 	if !q.lastAsked.IsZero() && now.Sub(q.lastAsked) < autoQuotaEvery && stamp == q.askedAs {

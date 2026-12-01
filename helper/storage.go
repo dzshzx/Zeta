@@ -116,7 +116,7 @@ func newStorageCtx(e *env, keep []string) *storageCtx {
 	// Zeta 托管的对话，两个包的目录都看：登记文件还没写出来时也认得
 	for _, dir := range e.allHostDirs() {
 		pid, known := readPid(joinPath(dir, "pid"))
-		if argv, alive := claudeArgv(pid, known); alive {
+		if argv, alive := sessionArgv(pid, known); alive {
 			ctx.live(pid, hostSession(dir, argv))
 		}
 	}

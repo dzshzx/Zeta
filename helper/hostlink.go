@@ -1,14 +1,9 @@
 package main
 
 import (
-	"maps"
-	"os"
-
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/host"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // 对话（helper/conv）经 helper/host 起和接托管进程：这里把两边接起来。核心就在主机上，环境（HOME、ZETA_NAME）是自己的。
@@ -31,22 +26,7 @@ func startHost(e *env) func(conv.StartOptions, conv.Events) (conv.Link, error) {
 }
 
 func prepareHostLaunch(e *env, o conv.StartOptions) ([]string, map[string]string) {
-	if o.Harness != sessionproto.HarnessAgy {
-		return launchArgs(e.home, o.Args), o.Env
-	}
-	env := maps.Clone(o.Env)
-	if env == nil {
-		env = map[string]string{}
-	}
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		env["ZETA_HELPER_BIN"] = exe
-	}
-	for k, v := range agyacct.ActiveRelayEnv(e.home) {
-		if env[k] == "" {
-			env[k] = v
-		}
-	}
-	return o.Args, env
+	return harnessFor(o.Harness).launch(e, o.Args, o.Env)
 }
 
 // launchArgs 是交给 claude 的参数：切换记录指着中转（claude-switch 的非账号目标）时前面加上 --settings <那份设置>，

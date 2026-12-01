@@ -132,7 +132,7 @@ func liveAttachers(dir string) []int {
 
 // hostRunning：托管目录 dir 的 Claude Code（pid 文件记的 pid，known 为假时没记）还在跑、也没留下退出码。
 func hostRunning(dir string, pid int, known bool) bool {
-	_, alive := claudeArgv(pid, known)
+	_, alive := sessionArgv(pid, known)
 	return alive && !existsFollow(joinPath(dir, "exit"))
 }
 

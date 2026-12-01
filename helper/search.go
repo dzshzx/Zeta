@@ -13,7 +13,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // searchTime、searchLimit 是一次搜索最多找多久、最多几个命中（env 里同名两项的取值）。
@@ -154,7 +153,7 @@ func (c *summaryCache) get(f sessionFileMeta, dbRows map[string]map[string]strin
 			metaStamp: stamp,
 			s:         s,
 			ok:        ok,
-			hasReply:  s.harness == sessionproto.HarnessAgy || s.replied > 0,
+			hasReply:  s.fullReply || s.replied > 0,
 		}
 		c.mu.Unlock()
 	}
@@ -163,7 +162,7 @@ func (c *summaryCache) get(f sessionFileMeta, dbRows map[string]map[string]strin
 
 // ensureReply 在旧会话命中需要下发 item 时补齐准确的最新回答时间 replied（Claude 概要默认只看头尾，长记录会缺）。
 func (c *summaryCache) ensureReply(f sessionFileMeta, sum summary) summary {
-	if sum.harness == sessionproto.HarnessAgy || sum.replied > 0 || !f.statOK {
+	if sum.fullReply || sum.replied > 0 || !f.statOK {
 		return sum
 	}
 	size, mtime := f.size, f.mtimeNano

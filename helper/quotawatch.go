@@ -8,14 +8,12 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/core"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // quotaWatch 管额度的订阅（quota.watch）：按 harness（claude / agy）分桶维护订阅者与最近一次推送，
 // 订阅时先推一份在用账号的额度（在用中转时不带额度、带中转名，在用的登录已经结束时不带额度、loginEnded 为真），之后存了新数或换了号且内容变化时推给对应引擎的订阅客户端。
 type quotaWatch struct {
-	claude quotaBucket
-	agy    quotaBucket
+	buckets map[string]*quotaBucket // 工具名 → 桶，每种工具（harnesses）一个
 }
 
 type quotaBucket struct {
@@ -39,14 +37,15 @@ type quotaPush struct {
 }
 
 func newQuotaWatch(e *env) *quotaWatch {
-	return &quotaWatch{
-		claude: newQuotaBucket(quotaBackendFor(e, sessionproto.HarnessClaude)),
-		agy:    newQuotaBucket(quotaBackendFor(e, sessionproto.HarnessAgy)),
+	w := &quotaWatch{buckets: map[string]*quotaBucket{}}
+	for _, h := range harnesses {
+		w.buckets[h.name()] = newQuotaBucket(h.quota(e))
 	}
+	return w
 }
 
-func newQuotaBucket(b quotaBackend) quotaBucket {
-	return quotaBucket{
+func newQuotaBucket(b quotaBackend) *quotaBucket {
+	return &quotaBucket{
 		harness: b.harness,
 		clients: map[*core.Client]bool{},
 		read: func() (quotaPush, error) {
@@ -65,10 +64,7 @@ func newQuotaBucket(b quotaBackend) quotaBucket {
 }
 
 func (w *quotaWatch) bucket(harness string) *quotaBucket {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return &w.agy
-	}
-	return &w.claude
+	return w.buckets[harnessFor(harness).name()]
 }
 
 func (b *quotaBucket) current() (quotaPush, []byte) {
@@ -102,8 +98,9 @@ func (b *quotaBucket) gone(c *core.Client) {
 }
 
 func (w *quotaWatch) gone(c *core.Client) {
-	w.claude.gone(c)
-	w.agy.gone(c)
+	for _, b := range w.buckets {
+		b.gone(c)
+	}
 }
 
 // changedFor：指定 harness 存额度或换号之后调，和上次推的一样时不推。

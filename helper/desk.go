@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/accounts"
 	"github.com/dzshzx/Zeta/helper/agyacct"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -166,20 +165,13 @@ func cmdDesk(e *env, w io.Writer, id, cwd string) error {
 			fmt.Fprintln(w, "这个会话已经删除或很久没用，窗口关掉。")
 			return nil
 		}
-		_, _, isAgy := agyDirFromTranscript(file)
-		if file == "" {
-			isAgy = e.isAgyDeskSession(id)
-		}
+		h := deskHarness(e, id, file)
 		if title := titles.read(file); title != shown || prompt {
 			if title != shown {
 				renameOwnWindow(deskTitle(title, id))
 			}
 			shown, prompt = title, false
-			cliHint := "claude --resume " + id
-			if isAgy {
-				cliHint = "agy --conversation " + id
-			}
-			fmt.Fprintf(w, "\n%s\n按回车在终端里接管会话（%s）；Ctrl+C 关掉这个窗口。\n", deskHeader(title, id), cliHint)
+			fmt.Fprintf(w, "\n%s\n按回车在终端里接管会话（%s）；Ctrl+C 关掉这个窗口。\n", deskHeader(title, id), h.resumeCommand(id))
 		}
 		entered, eof := waitEnter(deskTick)
 		if eof {
@@ -189,14 +181,18 @@ func cmdDesk(e *env, w io.Writer, id, cwd string) error {
 			continue
 		}
 		signal.Notify(interrupts, syscall.SIGINT)
-		if isAgy { // 和上面提示里给的命令用同一个判断
-			runAgyResume(w, e.home, id, cwd)
-		} else {
-			runResume(w, id, cwd, accounts.Settings(e.home))
-		}
+		h.resume(w, e, id, cwd) // 和上面提示里给的命令是同一种工具的
 		signal.Stop(interrupts)
 		prompt = true
 	}
+}
+
+// deskHarness 是会话 id 所属的工具：有会话记录 file 时按记录认，没有时（托管进程刚起）按会话号认。
+func deskHarness(e *env, id, file string) harness {
+	if file != "" {
+		return recordHarness(file)
+	}
+	return sessionHarness(e, id)
 }
 
 // renameOwnWindow 把这个程序所在的 tmux 窗口改名（TMUX_PANE 是 tmux 给窗口里的程序设的）。
@@ -253,6 +249,7 @@ func resumeArgs(id, settings string) []string {
 	return []string{"-ic", resumeScript, "zeta-desk", id, settings}
 }
 
+// isAgyDeskSession：会话号 id 是 agy 的：有 agy 的会话数据，或两个包的托管目录里有正跑着它的 agy（还没写出会话数据的新对话）。
 func (e *env) isAgyDeskSession(id string) bool {
 	if e.hasAgySessionData(id) {
 		return true

@@ -1,0 +1,288 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"maps"
+	"os"
+	"slices"
+
+	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+// harness 是核心对一种工具（Claude Code、Antigravity）在这台主机上要做的事：账号与额度、对话进程、会话记录与会话。
+// 每种工具一个实现。按协议里的名字取（harnessFor），或按会话记录、会话号认出是哪种（recordHarness、sessionHarness）；
+// 调用方只调方法，不按名字分支，加一种工具只加一个实现。
+//
+// 实现都是没有状态的值：要用这台主机的目录时传 e，要缓存的由调用方拿着（defaultMode 返回的读取函数、quota 的存储）。
+// 方法可以在几个 goroutine 里同时调。
+type harness interface {
+	// name 是协议里的工具名（sessionproto.HarnessClaude、HarnessAgy）。
+	name() string
+
+	// accounts 是这种工具在这台主机上的账号（accounts.* 方法），lang 是发请求的客户端的语言。
+	accounts(e *env, lang string) accountHost
+	// cancelLogin 放弃进行中的登录（accounts.login_cancel），没有时什么也不做。
+	cancelLogin()
+	// quota 是这种工具的订阅额度（quota.* 方法、对话交来的额度、quota.watch）。
+	quota(e *env) quotaBackend
+
+	// defaultMode 返回读新对话默认权限模式的函数：读这种工具的设置文件，文件没变不重读，没设时为空。
+	defaultMode(e *env) func() string
+	// launch 是起托管进程前对参数和环境的最后一步（在用中转时带上中转的设置）。不改传进来的 env。
+	launch(e *env, args []string, env map[string]string) ([]string, map[string]string)
+	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
+	ownsProcess(argv [][]byte) bool
+
+	// ownsRecord：会话记录 path 是这种工具的。
+	ownsRecord(path string) bool
+	// summarize 读会话记录 path 的概要；known 不为 nil 时另定下最新回答时间 replied（见 summarizeAfter）。
+	summarize(path string, known *replyMark) (summary, bool, error)
+	// rename 把清理过的标题 title 写进会话记录 path。
+	rename(path, title string) error
+	// deleteRecord 删会话记录 path 和附带的东西；记录已经不在不算出错。
+	deleteRecord(e *env, path string) (deletedRecord, error)
+
+	// ownsSession：会话号 id 是这种工具的；还没有会话记录（托管进程刚起）时也认得出。
+	ownsSession(e *env, id string) bool
+	// mark 把会话 id 的归档或置顶（mark 是 markArchived 或 markPinned）记在这种工具自己的存储里，返回记了没有；
+	// 没记的由调用方记进 Zeta 的标记文件（markSessions）。
+	mark(e *env, id, mark string, on bool) (bool, error)
+	// registrations 是这种工具在跑的进程占着的会话；withHost 为假时不查托管目录，withStatus 为假时不查忙闲（查起来慢的）。
+	registrations(e *env, withHost, withStatus bool) []registered
+	// resume 在终端窗口里接着会话 id（工作目录 cwd），等它退出；起不了时说给 w。resumeCommand 是提示里给的那条命令。
+	resume(w io.Writer, e *env, id, cwd string)
+	resumeCommand(id string) string
+}
+
+// 会话的两种标记（harness.mark）。
+const (
+	markArchived = "archived"
+	markPinned   = "pinned"
+)
+
+// harnesses 是核心认得的全部工具。Claude Code 排最后：它的会话记录和会话号没有别的工具那样的记号，认不出是别的就是它的。
+var harnesses = []harness{agyHarness{}, claudeHarness{}}
+
+// harnessFor 是名字 name 的工具；空串和不认识的按 Claude Code（sessionproto.NormalizeHarness）。
+func harnessFor(name string) harness {
+	name = sessionproto.NormalizeHarness(name)
+	return pickHarness(func(h harness) bool { return h.name() == name })
+}
+
+// recordHarness 是会话记录 path 所属的工具。
+func recordHarness(path string) harness {
+	return pickHarness(func(h harness) bool { return h.ownsRecord(path) })
+}
+
+// sessionHarness 是会话号 id 所属的工具。
+func sessionHarness(e *env, id string) harness {
+	return pickHarness(func(h harness) bool { return h.ownsSession(e, id) })
+}
+
+// pickHarness 是 harnesses 里第一个 owns 认的；都不认时是排最后的 Claude Code。
+func pickHarness(owns func(harness) bool) harness {
+	for _, h := range harnesses {
+		if owns(h) {
+			return h
+		}
+	}
+	return harnesses[len(harnesses)-1]
+}
+
+// accountHost 是一种工具在这台主机上的账号：accounts.* 方法照它做（dispatchAccounts）。
+type accountHost interface {
+	List(context.Context) (accounts.State, error)
+	Switch(context.Context, string) error
+	Save(context.Context) (string, error)
+	PrepareLogin(context.Context) (string, error)
+	Remove(context.Context, string) error
+	SaveRelay(context.Context, accounts.RelayInput) error
+	RemoveRelay(context.Context, string) error
+	RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error)
+	// LoginStart、LoginSubmit 是 accounts.login_start、accounts.login_code：起登录、交授权码。
+	LoginStart(context.Context) (any, error)
+	LoginSubmit(ctx context.Context, code string) (any, error)
+}
+
+// claudeHarness 是 Claude Code：配置在 ~/.claude，会话记录在 ~/.claude/projects，账号由 claude-switch 管（helper/accounts）。
+type claudeHarness struct{}
+
+func (claudeHarness) name() string { return sessionproto.HarnessClaude }
+
+type claudeAccounts struct {
+	*accounts.Host
+	e *env
+}
+
+func (a claudeAccounts) LoginStart(ctx context.Context) (any, error) {
+	return logins.start(ctx, a.e, a.Host)
+}
+func (a claudeAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
+	return logins.submit(ctx, a.Host, code)
+}
+
+func (claudeHarness) accounts(e *env, lang string) accountHost {
+	return claudeAccounts{&accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate,
+		EndIdle: func() { endIdleHosted(e) }}, e}
+}
+
+func (claudeHarness) cancelLogin() { logins.cancel() }
+
+func (claudeHarness) quota(e *env) quotaBackend {
+	store := accounts.QuotaStore{Home: e.home}
+	return quotaBackend{
+		harness:      sessionproto.HarnessClaude,
+		store:        store,
+		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
+		loginEnded:   func() bool { return claudeLoginEnded(e.home) },
+		loginStamp:   store.LoginStamp,
+		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+			if store.LoginStamp() == "" {
+				return nil, nil // 没登录：没有可问的
+			}
+			return accounts.QueryUsage(ctx, e.home, e.name)
+		},
+	}
+}
+
+func (claudeHarness) defaultMode(e *env) func() string {
+	return (&defaultModeCache{path: e.claude + "/settings.json"}).get
+}
+
+func (claudeHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
+	return launchArgs(e.home, args), env
+}
+
+func (claudeHarness) ownsProcess(argv [][]byte) bool {
+	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
+}
+
+func (claudeHarness) ownsRecord(string) bool { return true }
+
+func (claudeHarness) summarize(path string, known *replyMark) (summary, bool, error) {
+	return scanClaudeSummary(path, known)
+}
+
+func (claudeHarness) rename(path, title string) error { return appendCustomTitle(path, title) }
+
+func (claudeHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
+	return deleteClaudeRecord(e, path)
+}
+
+func (claudeHarness) ownsSession(*env, string) bool { return true }
+
+func (claudeHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
+
+func (claudeHarness) registrations(e *env, withHost, _ bool) []registered {
+	return e.claudeRegistrations(withHost)
+}
+
+func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
+	runResume(w, id, cwd, accounts.Settings(e.home))
+}
+
+func (claudeHarness) resumeCommand(id string) string { return "claude --resume " + id }
+
+// agyHarness 是 Antigravity CLI（agy）：配置和会话都在 ~/.gemini/antigravity-cli（helper/agystore），账号由 helper/agyacct 管，
+// 对话经 zeta-helper agy-bridge 起。
+type agyHarness struct{}
+
+var agyLogins agyacct.LoginFlow
+
+func (agyHarness) name() string { return sessionproto.HarnessAgy }
+
+type agyAccounts struct{ *agyacct.Host }
+
+func (a agyAccounts) LoginStart(ctx context.Context) (any, error) {
+	return agyLogins.Start(ctx, a.Host)
+}
+func (a agyAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
+	return agyLogins.Submit(ctx, a.Host, code)
+}
+
+func (agyHarness) accounts(e *env, lang string) accountHost {
+	return agyAccounts{&agyacct.Host{Home: e.home, Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}}
+}
+
+func (agyHarness) cancelLogin() { agyLogins.Cancel() }
+
+func (agyHarness) quota(e *env) quotaBackend {
+	return quotaBackend{
+		harness:      sessionproto.HarnessAgy,
+		store:        agyacct.QuotaStore{Home: e.home},
+		currentRelay: func() string { return agyacct.CurrentRelay(e.home) },
+		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+			return agyacct.QueryUsageJSON(ctx, e.home)
+		},
+	}
+}
+
+func (agyHarness) defaultMode(e *env) func() string {
+	return (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyDefaultModeFromSettings}).get
+}
+
+func (agyHarness) launch(e *env, args []string, env map[string]string) ([]string, map[string]string) {
+	env = maps.Clone(env)
+	if env == nil {
+		env = map[string]string{}
+	}
+	if exe, err := os.Executable(); err == nil && exe != "" {
+		env["ZETA_HELPER_BIN"] = exe
+	}
+	for k, v := range agyacct.ActiveRelayEnv(e.home) {
+		if env[k] == "" {
+			env[k] = v
+		}
+	}
+	return args, env
+}
+
+func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
+
+func (agyHarness) ownsRecord(path string) bool {
+	_, _, ok := agyDirFromTranscript(path)
+	return ok
+}
+
+func (agyHarness) summarize(path string, _ *replyMark) (summary, bool, error) {
+	agyDir, _, _ := agyDirFromTranscript(path)
+	return summarizeAgy(agyDir, path)
+}
+
+func (agyHarness) rename(path, title string) error {
+	agyDir, id, _ := agyDirFromTranscript(path)
+	return agystore.Rename(agyDir, id, title)
+}
+
+func (agyHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
+	_, id, _ := agyDirFromTranscript(path)
+	had, err := agystore.Delete(e.agy, id)
+	return deletedRecord{File: path, Dir: had}, err
+}
+
+func (agyHarness) ownsSession(e *env, id string) bool { return e.isAgyDeskSession(id) }
+
+func (agyHarness) mark(e *env, id, mark string, on bool) (bool, error) {
+	if !agystore.IsSessionID(id) || !agystore.HasSessionData(e.agy, id) {
+		return false, nil
+	}
+	if mark == markPinned {
+		return true, agystore.SetAnnotationPinned(e.agy, id, on)
+	}
+	return true, agystore.SetAnnotationArchived(e.agy, id, on)
+}
+
+func (agyHarness) registrations(e *env, withHost, withStatus bool) []registered {
+	return e.agyRegistrations(withHost, withStatus)
+}
+
+func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.home, id, cwd) }
+
+func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }

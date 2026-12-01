@@ -38,7 +38,7 @@ func endElsewhere(e *env, id string) int {
 func signalHolders(holders []registered, sig syscall.Signal) map[int]string {
 	signaled := map[int]string{}
 	for _, r := range holders {
-		if _, alive := claudeArgv(r.pid, true); alive && syscall.Kill(r.pid, sig) == nil {
+		if _, alive := sessionArgv(r.pid, true); alive && syscall.Kill(r.pid, sig) == nil {
 			signaled[r.pid] = r.start
 		}
 	}
