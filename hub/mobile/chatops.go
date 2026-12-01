@@ -42,13 +42,14 @@ type (
 		Action    string              `json:"action"`
 		Values    map[string][]string `json:"values"`
 	}
-	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref）、linked（url）。
+	// imageParams 是 items.Image 的取法：kind 是 inline（key）、session（file、ref，要缩略图时另带 max_edge）、linked（url）。
 	imageParams struct {
-		Kind string `json:"kind"`
-		Key  string `json:"key"`
-		File string `json:"file"`
-		Ref  string `json:"ref"`
-		URL  string `json:"url"`
+		Kind    string `json:"kind"`
+		Key     string `json:"key"`
+		File    string `json:"file"`
+		Ref     string `json:"ref"`
+		MaxEdge int    `json:"max_edge"`
+		URL     string `json:"url"`
 	}
 	chatImageParam struct {
 		MediaType string `json:"media_type"`
@@ -203,7 +204,7 @@ func (c *Core) loadImage(p imageParams) (any, error) {
 		if cerr != nil {
 			return nil, cerr
 		}
-		data, err = load.(func(string, string) ([]byte, error))(p.File, p.Ref)
+		data, err = load.(func(string, string, int) ([]byte, error))(p.File, p.Ref, p.MaxEdge)
 	default:
 		load, cerr := c.chatLoader(func(backend string) any { return c.hub.LinkedImageLoader(backend) })
 		if cerr != nil {

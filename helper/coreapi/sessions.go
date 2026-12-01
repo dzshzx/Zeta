@@ -122,9 +122,14 @@ type Image struct {
 	Original string `json:"original,omitempty"`
 }
 
-// SessionImage 取会话记录 file 里 ref 处的图片（sessions.image）。记录已经不在时 code 为 sessionproto.CodeNoSession。
-func (cl *Client) SessionImage(ctx context.Context, file, ref string) (Image, error) {
-	return get[Image](ctx, cl.c, "sessions.image", params{"file": file, "ref": ref})
+// SessionImage 取会话记录 file 里 ref 处的图片（sessions.image）。maxEdge 大于 0 时要缩略图：最长边不超过这么多像素
+// （核心按比例缩小，缩不了的给原图）。记录已经不在时 code 为 sessionproto.CodeNoSession。
+func (cl *Client) SessionImage(ctx context.Context, file, ref string, maxEdge int) (Image, error) {
+	p := params{"file": file, "ref": ref}
+	if maxEdge > 0 {
+		p["max_edge"] = maxEdge
+	}
+	return get[Image](ctx, cl.c, "sessions.image", p)
 }
 
 // ConvImage 取核心里标识为 convKey 的对话（conv.state 的 key）条目里键为 key 的实时图片（conv.image，options.image_refs 时条目里只有 key）。

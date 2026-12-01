@@ -77,9 +77,11 @@ type acpConfigUpdate struct {
 	ConfigOptions []acpConfigOption `json:"configOptions"`
 }
 
+// toolImage 是工具结果里的一张图：ACP 推来的带着数据（mediaType、data），agy 落盘的只有位置 ref（见 fillToolImagesFromDisk）。
 type toolImage struct {
 	mediaType string
 	data      string
+	ref       string
 }
 
 type bgTask struct {
@@ -512,6 +514,10 @@ func (b *bridge) emitFinishedToolResult(callID string, tr *trackedTool, u acpToo
 			blocks = append(blocks, map[string]any{"type": "text", "text": resText})
 		}
 		for _, img := range tr.images {
+			if img.ref != "" {
+				blocks = append(blocks, map[string]any{"type": "image", "ref": img.ref})
+				continue
+			}
 			blocks = append(blocks, map[string]any{
 				"type":   "image",
 				"source": map[string]any{"type": "base64", "media_type": img.mediaType, "data": img.data},

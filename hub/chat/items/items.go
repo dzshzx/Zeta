@@ -5,6 +5,7 @@ package items
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -161,6 +162,16 @@ type Image struct {
 	URL  string    `json:"url"`  // linked：主机上的路径或网址
 	// Original：用户消息里这张图是 Files 里这一项（传上去的图片文件）的缩小图，两者画成一张；单独的图是空的。
 	Original string `json:"original"`
+	// MaxEdge：session 图只要缩略图时最长边最多多少像素（sessions.image 的 max_edge），核心推来的条目里没有；0 是原图。
+	MaxEdge int `json:"max_edge,omitempty"`
+}
+
+// Thumbnail 是这张会话记录里的图最长边不超过 maxEdge 像素的缩略图（别的种类原样）：和原图分开取、分开缓存。
+func (im Image) Thumbnail(maxEdge int) Image {
+	if im.Kind == Session {
+		im.MaxEdge = maxEdge
+	}
+	return im
 }
 
 // CacheKey 是认这张图的键：同一张图在列表里出现几次、条目被整份换掉，都只取一次。
@@ -170,6 +181,9 @@ func (im Image) CacheKey() string {
 		return "inline:" + im.Key
 	case Linked:
 		return "linked:" + im.URL
+	}
+	if im.MaxEdge > 0 {
+		return "session:" + im.File + "#" + im.Ref + "@" + strconv.Itoa(im.MaxEdge)
 	}
 	return "session:" + im.File + "#" + im.Ref
 }

@@ -246,9 +246,26 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 		}
 		return true
 	}
-	c.r.ApplyUser(*e.Message, false, transcript.UserOptions{Result: e.ToolUseResult})
+	opts := transcript.UserOptions{Result: e.ToolUseResult}
+	if c.isAgy() && c.deps.SessionFile != nil && hasImageRef(e.Message) {
+		// Antigravity 的桥给工具结果里落盘的图只带位置（agy-media:），同会话记录里读出来的一样按这份记录去取
+		opts.SessionFile = c.deps.SessionFile(c.session)
+	}
+	c.r.ApplyUser(*e.Message, false, opts)
 	c.observeSwarmUser(e.Message)
 	return true
+}
+
+// hasImageRef：m 的工具结果里有只带位置的图。
+func hasImageRef(m *transcript.Message) bool {
+	for _, b := range m.Content.Blocks {
+		for _, inner := range b.Content.Blocks {
+			if inner.Type == "image" && inner.Ref != "" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // handleLifecycle：排队的消息开始处理（并进当前一轮或另起一轮）或被撤回；返回聊天列表有没有变。

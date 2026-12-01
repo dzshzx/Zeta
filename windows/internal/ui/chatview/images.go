@@ -93,7 +93,7 @@ func (ic *imageCache) keep(key string) {
 
 // ImageBytes 是一张图的原始数据（阻塞，在后台调用）：实时收到的带着 base64 时就地解开，只带了 key 的经 loadInline 取；
 // 会话记录里的经 load 取。
-func ImageBytes(im items.Image, load func(file, ref string) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]byte, error) {
+func ImageBytes(im items.Image, load func(file, ref string, maxEdge int) ([]byte, error), loadInline func(key string) ([]byte, error)) ([]byte, error) {
 	switch im.Kind {
 	case items.Inline:
 		if im.Data != "" {
@@ -107,7 +107,7 @@ func ImageBytes(im items.Image, load func(file, ref string) ([]byte, error), loa
 		if load == nil {
 			return nil, errNoLoader
 		}
-		return load(im.File, im.Ref)
+		return load(im.File, im.Ref, im.MaxEdge)
 	}
 	return nil, fmt.Errorf("不认识的图片种类 %q", im.Kind)
 }
@@ -205,14 +205,19 @@ func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 
 // Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
 // 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（会话产物）。
+// 格子里画的是最长边 TileEdge 的缩略图，看大图时才取原图。
 func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, over func()) ui.Element {
-	return ch.opensImage(c, ui.Box(c), list, index).Radius(thumbRadius).Clip().Children(func() {
-		ch.cover(c, list[index], w, h, 0)
+	shown := list[index].Thumbnail(TileEdge)
+	return ch.opensShown(c, ui.Box(c), list, index, shown).Radius(thumbRadius).Clip().Children(func() {
+		ch.cover(c, shown, w, h, 0)
 		if over != nil {
 			over()
 		}
 	})
 }
+
+// TileEdge 是 Tile 的格子里画的缩略图最长边多少像素：格子最大约 320×200，高分屏上放大两三倍也够。
+const TileEdge = 1024
 
 // Aspect 是图 im 的宽比高；还没取到、取不到时是 0（第一次问时开始取）。
 func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {

@@ -13,8 +13,8 @@ import (
 // pngBytes 是一段按文件头认得出是 PNG 的数据，tail 让各张图互不相同。
 func pngBytes(tail string) []byte { return append([]byte("\x89PNG\r\n\x1a\n"), tail...) }
 
-// toolResultImages 是 ev 里工具 callID 的结果带的各张图（解开 base64 后的原文），和结果的文字。
-func toolResultImages(t *testing.T, ev map[string]any, callID string) (text string, images []string) {
+// toolResultImages 是 ev 里工具 callID 的结果带的各张图的位置，和结果的文字。图只该带位置，带着数据的算错。
+func toolResultImages(t *testing.T, ev map[string]any, callID string) (text string, refs []string) {
 	t.Helper()
 	msg, _ := ev["message"].(map[string]any)
 	blocks, _ := msg["content"].([]any)
@@ -33,17 +33,15 @@ func toolResultImages(t *testing.T, ev map[string]any, callID string) (text stri
 			case "text":
 				text, _ = b["text"].(string)
 			case "image":
-				src, _ := b["source"].(map[string]any)
-				data, _ := src["data"].(string)
-				raw, err := base64.StdEncoding.DecodeString(data)
-				if err != nil {
-					t.Fatalf("图片不是 base64：%v", err)
+				if b["source"] != nil {
+					t.Fatalf("落盘的图不该整张随结果带着：%v", b)
 				}
-				images = append(images, string(raw))
+				ref, _ := b["ref"].(string)
+				refs = append(refs, ref)
 			}
 		}
 	}
-	return text, images
+	return text, refs
 }
 
 func isToolResultFor(callID string) func(map[string]any) bool {
@@ -127,9 +125,14 @@ func TestToolImagesFilledFromDisk(t *testing.T) {
 	}
 	const binary = "Showing binary file of type image/png"
 	for _, c := range []struct{ id, path, want string }{{"call-b", "/w/b.png", "B"}, {"call-a", "/w/a.png", "A"}} {
-		text, images := toolResultImages(t, done(c.id, c.path, binary), c.id)
-		if text != binary || len(images) != 1 || images[0] != string(pngBytes(c.want)) {
-			t.Fatalf("%s：文字 %q，图 %q；应带上自己的那张图", c.id, text, images)
+		text, refs := toolResultImages(t, done(c.id, c.path, binary), c.id)
+		if text != binary || len(refs) != 1 {
+			t.Fatalf("%s：文字 %q，图 %q；应带上自己的那张图的位置", c.id, text, refs)
+		}
+		// 位置和读历史时给的同一种写法，按位置取到的是这次调用落盘的那张
+		_, data, err := agystore.ReadSessionImage(agyDir, testSwarmCoordSID, refs[0])
+		if raw, _ := base64.StdEncoding.DecodeString(data); err != nil || string(raw) != string(pngBytes(c.want)) {
+			t.Fatalf("%s：按位置 %q 取图 err=%v，取到 %q", c.id, refs[0], err, raw)
 		}
 	}
 	if text, images := toolResultImages(t, done("call-c", "/w/notes.txt", "hello"), "call-c"); text != "hello" || len(images) != 0 {

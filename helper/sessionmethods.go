@@ -39,6 +39,8 @@ type sessionParams struct {
 	Sessions []string `json:"sessions"`
 	File     string   `json:"file"`
 	Ref      string   `json:"ref"`
+	// MaxEdge：sessions.image 给缩略图时最长边最多多少像素；没带（0）时给原图
+	MaxEdge int `json:"max_edge"`
 	// UTCOffset 是客户端所在时区比 UTC 快多少分钟（sessions.export 起文件名用）；没带时按主机的本地时间
 	UTCOffset *int `json:"utc_offset"`
 
@@ -408,7 +410,11 @@ func (h sessionOps) image(q sessionParams) (any, error) {
 	if !h.e.insideRoot(q.File) {
 		return nil, errors.New("not a session record")
 	}
-	return sessionImage(q.File, q.Ref)
+	img, err := sessionImage(q.File, q.Ref)
+	if err != nil {
+		return nil, err
+	}
+	return thumbnail(img, q.MaxEdge), nil
 }
 
 func (h sessionOps) occupant(q sessionParams) (any, error) {

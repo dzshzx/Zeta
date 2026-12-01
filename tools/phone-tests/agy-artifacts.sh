@@ -1,6 +1,7 @@
 #!/bin/bash
 # Antigravity 会话产物页的模拟器走查（假 agy：答一轮并往会话目录里放四样产物）：
-#   1. 切到 Antigravity 发一条，等答完；
+#   1. 切到 Antigravity 发一条，等答完；这一轮里 read_file 读了一张图（图落在会话的 logs/media 下，工具结果只带位置），
+#      聊天里要经核心的 sessions.image 取回才画得出来；
 #   2. 聊天页「更多」菜单里出现「产物 (4)」，点进产物页：图片卡片、文档卡片、不能预览的文件都在；
 #      卡片上的正文预览盖着一层挡点击的层，不在控件树里，这里只截图（03-artifacts-page.png），样子由截图测试 ArtifactsShots 管；
 #   3. 点文档卡片，整篇打开（看得到预览里没有的末尾一行），返回；
@@ -51,10 +52,15 @@ ROOT_ID="__ROOT_ID__"
 BRAIN="${HOME}/.gemini/antigravity-cli/brain/$ROOT_ID"
 
 write_artifacts() {
-  mkdir -p "$BRAIN/.system_generated/logs"
-  cat >"$BRAIN/.system_generated/logs/transcript.jsonl" <<JSONL
+  local logs="$BRAIN/.system_generated/logs"
+  # read_file 读到的图：agy 先把图写进 logs/media，再写指过去的记录行（1.5.20 实测的先后）
+  mkdir -p "$logs/media"
+  printf '%s' "__PNG_B64__" | base64 -d >"$logs/media/step_2_media_0.png"
+  cat >"$logs/transcript.jsonl" <<JSONL
 {"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-11-29T06:50:30Z","content":"<USER_REQUEST>\nmake artifacts\n</USER_REQUEST>"}
-{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:34Z","model":"gemini-4-neon-high","content":"Artifacts ready."}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:32Z","tool_calls":[{"name":"read_file","args":{"Path":"\"/w/shot.png\""}}]}
+{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-11-29T06:50:33Z","content":"Showing binary file of type image/png","media":[{"mime_type":"image/png","uri":"file://$logs/media/step_2_media_0.png"}]}
+{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-29T06:50:34Z","model":"gemini-4-neon-high","content":"Artifacts ready."}
 JSONL
   {
     printf '# Walkthrough plan\n\nFirst paragraph of the plan.\n\n'
@@ -77,6 +83,8 @@ while IFS= read -r line; do
     printf '{"jsonrpc":"2.0","id":%s,"result":{"configOptions":[]}}\n' "$id"
   elif [[ "$line" == *'"method":"session/prompt"'* ]]; then
     write_artifacts
+    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"tool_call","toolCallId":"call-shot","name":"read_file","kind":"read","status":"in_progress","rawInput":{"Path":"/w/shot.png"}}}}\n' "$ROOT_ID"
+    printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"tool_call_update","toolCallId":"call-shot","name":"read_file","kind":"read","status":"completed","rawInput":{"Path":"/w/shot.png"},"rawOutput":"Showing binary file of type image/png","content":[{"type":"content","content":{"type":"text","text":"Showing binary file of type image/png"}}]}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"session_info_update","title":"Artifacts Walk"}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"%s","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Artifacts ready."}}}}\n' "$ROOT_ID"
     printf '{"jsonrpc":"2.0","id":%s,"result":{"stopReason":"end_turn"}}\n' "$id"
@@ -113,6 +121,13 @@ vd text "make artifacts" >/dev/null
 sleep 0.5
 vd tap "$SEND_X" "$SEND_Y" >/dev/null
 wait_text 'Artifacts ready' 30 || fail 01-answer-timeout.png "没收到答复"
+# 工具结果里的图收在步骤里：展开工作卡片，再展开读图的那一步
+vd tap-text '已完成 1 个步骤' >/dev/null
+wait_text 'shot\.png' 10 || fail 01-step-fail.png "展开卡片后没看到读图的那一步"
+vd tap-text 'shot\.png' >/dev/null
+wait_text '^图片$' 15 || fail 01-tool-image-fail.png "聊天里没画出 read_file 读到的图"
+[[ -z $(vd nodes '图片无法显示') ]] || fail 01-tool-image-broken.png "read_file 读到的图显示为取不到"
+vd shot 01-tool-image.png >/dev/null
 
 # 2. 「更多」菜单里的产物入口，点进产物页
 tries=0

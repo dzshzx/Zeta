@@ -324,12 +324,12 @@ func TestHelloNamesTheDevice(t *testing.T) {
 func TestImagesComeFromTheCore(t *testing.T) {
 	f := newChatFixture(t)
 	f.devices.ImageData = []byte("png!")
-	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1")
+	data, err := f.hub.ImageLoader(f.id)("/home/box/.claude/projects/-w/s1.jsonl", "0.1", 0)
 	if err != nil || string(data) != "png!" {
 		t.Fatalf("取到 %q、%v", data, err)
 	}
 	f.devices.ImageData = nil
-	if _, err := f.hub.ImageLoader(f.id)("/f", "0.0"); err == nil {
+	if _, err := f.hub.ImageLoader(f.id)("/f", "0.0", 0); err == nil {
 		t.Error("没有的图也取到了")
 	}
 }

@@ -50,10 +50,12 @@ final class ImageStore {
 }
 
 /// 一张聊天里的图：缩略图，点了看大图。网络上的图等用户点一下才下载（设置里开了自动加载时直接下载）。
+/// 给了 full 时 image 是它的缩略图（ChatImage.thumbnail），看大图时才取原图 full。
 struct ChatImageView: View {
     @Environment(AppModel.self) private var model
     let image: ChatImage
     var maxHeight: CGFloat = 240
+    var full: ChatImage?
     @State private var viewing = false
 
     private var store: ImageStore { ImageStore.shared }
@@ -71,7 +73,9 @@ struct ChatImageView: View {
                         .clipShape(.rect(cornerRadius: 12))
                 }
                 .buttonStyle(.plain)
-                .fullScreenCover(isPresented: $viewing) { ImageViewer(image: picture) }
+                .fullScreenCover(isPresented: $viewing) {
+                    if let full { FullImageViewer(image: full) } else { ImageViewer(image: picture) }
+                }
             case .loading:
                 placeholder { ProgressView() }
             case .failed(let why):
@@ -107,6 +111,27 @@ struct ChatImageView: View {
 
 extension ImageStore {
     func forget(_ image: ChatImage) { entries[image.cacheKey] = nil }
+}
+
+/// 看大图前先取原图（聊天里画的是缩略图时）：取到之前转圈，取不到时说原因。
+private struct FullImageViewer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let image: ChatImage
+
+    var body: some View {
+        switch ImageStore.shared.entry(image) {
+        case .loaded(let picture):
+            ImageViewer(image: picture)
+        case .failed(let why):
+            VStack(spacing: 16) {
+                Text(why).foregroundStyle(.secondary)
+                Button("关闭", systemImage: "xmark") { dismiss() }
+            }
+        case .loading, nil:
+            ProgressView().task { ImageStore.shared.load(image, model: model) }
+        }
+    }
 }
 
 /// 看大图：双指缩放、拖动，双击复原；保存到相册、分享。

@@ -202,16 +202,7 @@ object ImageStore {
      */
     fun fetch(hub: ConversationHub, backend: String, ref: ImageRef): JsonObject? =
         when (ref) {
-            is SessionImage ->
-                fromCore(
-                    hub,
-                    backend,
-                    "sessions.image",
-                    buildJsonObject {
-                        put("file", ref.file)
-                        put("ref", ref.ref)
-                    },
-                )
+            is SessionImage -> fromCore(hub, backend, "sessions.image", sessionImageParams(ref))
             is CoreImage ->
                 fromCore(
                     hub,
@@ -228,6 +219,13 @@ object ImageStore {
                     fromCore(hub, backend, "images.file", buildJsonObject { put("path", ref.path) })
             else -> null
         }
+
+    /** 核心 `sessions.image` 取 [ref] 的参数：要缩略图时带 `max_edge`，原图不带（老核心照旧给原图）。 */
+    internal fun sessionImageParams(ref: SessionImage): JsonObject = buildJsonObject {
+        put("file", ref.file)
+        put("ref", ref.ref)
+        if (ref.maxEdge > 0) put("max_edge", ref.maxEdge)
+    }
 
     private fun fromCore(
         hub: ConversationHub,

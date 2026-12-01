@@ -71,15 +71,19 @@ data class CoreImage(
         get() = image
 }
 
-/** 存在会话记录里的图片，[ref] 是助手脚本给出的位置。 */
+/**
+ * 存在会话记录里的图片，[ref] 是助手脚本给出的位置。[maxEdge] 大于 0 时要的是最长边不超过这么多像素的缩略图（核心的 `sessions.image` 的
+ * `max_edge`），和原图分开取、分开缓存。
+ */
 @Immutable
 data class SessionImage(
     val file: String,
     val ref: String,
     override val original: String? = null,
+    val maxEdge: Int = 0,
 ) : ImageRef {
     override val key: String
-        get() = "s:$file:$ref"
+        get() = if (maxEdge > 0) "s:$file:$ref@$maxEdge" else "s:$file:$ref"
 }
 
 /** Linux 环境里的一个图片文件（回答里用 Markdown 引用的）。 */
