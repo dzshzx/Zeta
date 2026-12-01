@@ -15721,60 +15721,18 @@ func (msgs Messages) ChatArtifactsEmpty() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsEmpty", nil)
 }
 
-// ChatArtifactsImages says "图片"
+// ChatArtifactsOther says "不能在这里预览的文件"
 // in the language the app shows.
 //
-// 会话产物页里图片产物一组的标题。
-func ChatArtifactsImages() string { return In(i18n.Locale()).ChatArtifactsImages() }
-
-// ChatArtifactsImages says "图片"
-// in the language of msgs.
-//
-// 会话产物页里图片产物一组的标题。
-func (msgs Messages) ChatArtifactsImages() string {
-	return Catalog.Format(msgs.locale, "chatArtifactsImages", nil)
-}
-
-// ChatArtifactsDocuments says "文档"
-// in the language the app shows.
-//
-// 会话产物页里 Markdown 和文字产物一组的标题。
-func ChatArtifactsDocuments() string { return In(i18n.Locale()).ChatArtifactsDocuments() }
-
-// ChatArtifactsDocuments says "文档"
-// in the language of msgs.
-//
-// 会话产物页里 Markdown 和文字产物一组的标题。
-func (msgs Messages) ChatArtifactsDocuments() string {
-	return Catalog.Format(msgs.locale, "chatArtifactsDocuments", nil)
-}
-
-// ChatArtifactsOther says "其他文件"
-// in the language the app shows.
-//
-// 会话产物页里不能预览的产物一组的标题。
+// 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
 func ChatArtifactsOther() string { return In(i18n.Locale()).ChatArtifactsOther() }
 
-// ChatArtifactsOther says "其他文件"
+// ChatArtifactsOther says "不能在这里预览的文件"
 // in the language of msgs.
 //
-// 会话产物页里不能预览的产物一组的标题。
+// 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
 func (msgs Messages) ChatArtifactsOther() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsOther", nil)
-}
-
-// ChatArtifactNoPreview says "这些文件不是图片也不是文字，不能在这里预览。"
-// in the language the app shows.
-//
-// 会话产物页「其他文件」一组下面的说明。
-func ChatArtifactNoPreview() string { return In(i18n.Locale()).ChatArtifactNoPreview() }
-
-// ChatArtifactNoPreview says "这些文件不是图片也不是文字，不能在这里预览。"
-// in the language of msgs.
-//
-// 会话产物页「其他文件」一组下面的说明。
-func (msgs Messages) ChatArtifactNoPreview() string {
-	return Catalog.Format(msgs.locale, "chatArtifactNoPreview", nil)
 }
 
 // ChatArtifactLoadFailed says "读不到这份产物：{reason}"

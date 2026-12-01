@@ -475,6 +475,8 @@ type ArtifactInfo struct {
 	Size       int64  `json:"size"`
 	// Image 是图片产物的位置，Kind 为 image 时才有。
 	Image *ArtifactImageRef `json:"image,omitempty"`
+	// Preview 是文字产物开头的一小段（Kind 为 markdown、text 时才有）。
+	Preview string `json:"preview,omitempty"`
 }
 
 // ArtifactImageRef 指向一张图片产物，写法同聊天条目里会话记录的图：File、Ref 原样交给 sessions.image。

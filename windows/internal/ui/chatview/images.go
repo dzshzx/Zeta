@@ -199,21 +199,39 @@ func (ch *Chat) exportable(key string) string {
 }
 
 // thumbnail 是固定大小、裁切填满的小图（用户消息带的图）。
-func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) { ch.cover(c, im, size, size) }
+func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) { ch.cover(c, im, size, size, 0.5) }
 
-// Tile 是 list 的第 index 张图裁切填满 w×h 的一格，点了看大图、左右能翻到 list 里别的图（同聊天里的图）。
-// 给盖在聊天窗格上、要显示这个对话的图的页用（会话产物）。
-func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32) ui.Element {
-	return ch.opensImage(c, ui.Box(c), list, index).Children(func() { ch.cover(c, list[index], w, h) })
+// Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
+// 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（会话产物）。
+func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, over func()) ui.Element {
+	return ch.opensImage(c, ui.Box(c), list, index).Radius(thumbRadius).Clip().Children(func() {
+		ch.cover(c, list[index], w, h, 0)
+		if over != nil {
+			over()
+		}
+	})
 }
 
-// cover 是裁切填满 w×h 的一张图：还在取时是浅灰的占位，取不到时是一个图标。
-func (ch *Chat) cover(c *ui.Context, im items.Image, w, h float32) {
+// Aspect 是图 im 的宽比高；还没取到、取不到时是 0（第一次问时开始取）。
+func (ch *Chat) Aspect(c *ui.Context, im items.Image) float32 {
+	bmp, _, _ := ch.image(c, im)
+	if bmp == nil {
+		return 0
+	}
+	w, h := bmp.Size()
+	if w <= 0 || h <= 0 {
+		return 0
+	}
+	return float32(w) / float32(h)
+}
+
+// cover 是裁切填满 w×h 的一张图：还在取时是浅灰的占位，取不到时是一个图标。y 是上下裁掉时露出哪一段（ObjectPosition 的 y：0 是顶上，0.5 是中间）。
+func (ch *Chat) cover(c *ui.Context, im items.Image, w, h, y float32) {
 	bmp, done, err := ch.image(c, im)
 	box := ui.Box(c).Size(w, h).Radius(thumbRadius).Clip().Background(c.Theme().Text.Alpha(0.06))
 	switch {
 	case bmp != nil:
-		box.Children(func() { ui.Image(c, bmp).Size(w, h).Fit(ui.Cover).Label(locales.ChatImage()) })
+		box.Children(func() { ui.Image(c, bmp).Size(w, h).Fit(ui.Cover).ObjectPosition(0.5, y).Label(locales.ChatImage()) })
 	case done:
 		box.Center().Tooltip(imageError(err)).Children(func() {
 			ui.Icon(c, iconImage).FontSize(22).TextColor(c.Theme().TextMuted).Label(locales.ChatImageUnavailable())

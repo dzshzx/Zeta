@@ -17312,32 +17312,11 @@ object Strings {
     fun chatArtifactsEmpty(): String = catalog.say("chatArtifactsEmpty")
 
     /**
-     * 「图片」
+     * 「不能在这里预览的文件」
      *
-     * 会话产物页里图片产物一组的标题。
-     */
-    fun chatArtifactsImages(): String = catalog.say("chatArtifactsImages")
-
-    /**
-     * 「文档」
-     *
-     * 会话产物页里 Markdown 和文字产物一组的标题。
-     */
-    fun chatArtifactsDocuments(): String = catalog.say("chatArtifactsDocuments")
-
-    /**
-     * 「其他文件」
-     *
-     * 会话产物页里不能预览的产物一组的标题。
+     * 会话产物页末尾，不是图片也不是文字的产物那排小标签上面的一行说明。
      */
     fun chatArtifactsOther(): String = catalog.say("chatArtifactsOther")
-
-    /**
-     * 「这些文件不是图片也不是文字，不能在这里预览。」
-     *
-     * 会话产物页「其他文件」一组下面的说明。
-     */
-    fun chatArtifactNoPreview(): String = catalog.say("chatArtifactNoPreview")
 
     /**
      * 「读不到这份产物」

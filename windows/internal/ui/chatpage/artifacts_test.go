@@ -16,14 +16,18 @@ import (
 	"github.com/egoist/mygo/i18n"
 )
 
-// artifactsStateJSON 是带四样产物的对话状态：两张图片、一份 Markdown、一份文字、一个认不出的文件。
+// artifactsStateJSON 是带产物的对话状态：两张图片、两份 Markdown、一份文字（都带正文开头的预览）、一个认不出的文件。
 const artifactsStateJSON = `"process":true,"artifacts":[
 	{"name":"mockup_android.png","kind":"image","size":368771,"updatedAt":"2026-11-29T05:10:45Z",
 		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_android.png"}},
 	{"name":"mockup_windows.png","kind":"image","size":512904,"updatedAt":"2026-11-29T05:12:51Z",
 		"image":{"kind":"session","file":"/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup_windows.png"}},
-	{"name":"implementation_plan.md","kind":"markdown","summary":"产物页改成整页列表","size":6420,"updatedAt":"2026-11-29T05:10:45Z"},
-	{"name":"build.log","kind":"text","size":48300,"updatedAt":"2026-11-29T05:10:45Z"},
+	{"name":"implementation_plan.md","kind":"markdown","summary":"产物页改成整页列表","size":6420,"updatedAt":"2026-11-29T05:10:45Z",
+		"preview":"# 产物页改版\n\n产物入口收进顶栏的对话菜单，点开是一整页。\n\n## 要改的地方\n\n1. 图片排成按比例的大图，点开看大图\n2. 文档卡片露出正文开头\n3. 认不出的文件缩成小标签"},
+	{"name":"task.md","kind":"markdown","size":1180,"updatedAt":"2026-11-29T05:11:02Z",
+		"preview":"# 任务\n\n- [x] 核心按内容认产物的种类\n- [x] 手机版产物页\n- [ ] 桌面版产物页"},
+	{"name":"build.log","kind":"text","size":48300,"updatedAt":"2026-11-29T05:10:45Z",
+		"preview":"09:00:01  compile step 1\n09:00:02  compile step 2\n09:00:03  compile step 3\n09:00:04  compile step 4\n09:00:05  compile step 5\n09:00:06  compile step 6\n09:00:07  compile step 7\n09:00:08  compile step 8\n09:00:09  compile step 9\n09:00:10  compile step 10"},
 	{"name":"trace.perfetto","kind":"binary","size":2310000,"updatedAt":"2026-11-29T05:10:45Z"}]`
 
 const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜单，点开是一整页。\n\n## 要改的地方\n\n" +
@@ -49,16 +53,22 @@ func (f *chatFixture) openArtifactsPage(t *testing.T) {
 	})
 	f.push(artifactsStateJSON)
 	f.click(t, "对话操作")
-	f.clickMenuItem(t, "产物 (5)")
-	waitFor(t, f, func() bool { _, ok := f.tt.Access("图片"); return ok })
+	f.clickMenuItem(t, "产物 (6)")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "mockup_android.png") })
 }
 
-// 产物入口在顶栏的对话菜单里，输入栏不放按钮；页面按图片、文档、其他文件分组；文档点开读正文，图片不当文字读。
+// 产物入口在顶栏的对话菜单里，输入栏不放按钮；页面不分组：图片上压着文件名，文档卡片露出清单带来的正文开头（不另读正文），
+// 认不出的文件是末尾的小标签；文档点开才读正文，图片不当文字读。
 func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
-	f.see(t, "会话产物", "图片", "mockup_android.png", "mockup_windows.png", "文档", "implementation_plan.md", "产物页改成整页列表",
-		"build.log", "其他文件", "trace.perfetto", "这些文件不是图片也不是文字，不能在这里预览。")
+	f.see(t, "会话产物", "mockup_android.png", "mockup_windows.png", "implementation_plan.md", "产物页改版", "task.md", "桌面版产物页",
+		"build.log", "不能在这里预览的文件", "trace.perfetto")
+	for _, gone := range []string{"文档", "其他文件"} {
+		if slices.Contains(f.tt.Texts(), gone) {
+			t.Errorf("页面不该再有分组标题 %q", gone)
+		}
+	}
 	if got := f.sent("conv.artifact_read"); len(got) != 0 {
 		t.Fatalf("打开产物页不该读正文：%v", got)
 	}
@@ -77,7 +87,7 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f.see(t, "内容较长，只显示了前 512 KiB（共 48.3 KB）")
 	f.click(t, "返回")
 	f.click(t, "返回")
-	if _, ok := f.tt.Access("产物 (5)"); ok {
+	if _, ok := f.tt.Access("产物 (6)"); ok {
 		t.Error("输入栏不该再有产物按钮")
 	}
 }

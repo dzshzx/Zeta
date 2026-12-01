@@ -161,7 +161,10 @@ data class ConvMode(val user: String = "", val process: String = "", val shown: 
 @Immutable data class AllowAll(val on: Boolean = false, val locked: Boolean = false)
 
 @Immutable
-/** 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类；图片带 [image]，经 sessions.image 取。 */
+/**
+ * 会话产物清单里的一项（docs/core.md 的 conv.artifacts）。[kind] 是核心按文件内容认的种类；图片带 [image]，经 sessions.image 取；文字带
+ * [preview]，是正文开头的一小段。
+ */
 data class ArtifactInfo(
     val name: String,
     val summary: String = "",
@@ -170,6 +173,7 @@ data class ArtifactInfo(
     val size: Long = 0,
     val kind: String = ArtifactKind.TEXT,
     val image: SessionImage? = null,
+    val preview: String = "",
 )
 
 /** 产物的种类（核心定的字面量）。 */
@@ -255,6 +259,7 @@ internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
         updatedAt = o.str("updatedAt").orEmpty(),
         size = o.long("size") ?: 0,
         kind = o.str("kind") ?: ArtifactKind.TEXT,
+        preview = o.str("preview").orEmpty(),
         image =
             o.obj("image")?.let { image ->
                 val file = image.str("file").orEmpty()

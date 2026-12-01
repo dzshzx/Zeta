@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// 会话产物（Antigravity 对话写进会话目录的文件），从聊天页右上角「更多」菜单打开：图片排成两列缩略图，点了看大图；
-/// Markdown 和文字各占一行，点开是另一页；认不出的文件只列名字。
+/// 会话产物（Antigravity 对话写进会话目录的文件），从聊天页右上角「更多」菜单打开。页面不分组、不列图标行，直接露出内容：
+/// 图片是一排能横着滑的大图，点了看大图；Markdown 和文字各是一张卡片，上面是正文开头的样子，点开是另一页；
+/// 认不出的文件缩成末尾的几个小标签。
 struct ArtifactsSheet: View {
     @Environment(\.dismiss) private var dismiss
     let artifacts: [ArtifactInfo]
@@ -14,35 +15,31 @@ struct ArtifactsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if artifacts.isEmpty {
-                    Text("这个会话还没有产物").foregroundStyle(.secondary)
-                }
-                if !images.isEmpty {
-                    Section("图片") {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible())], spacing: 12) {
-                            ForEach(images) { item in ArtifactImageTile(item: item) }
-                        }
-                        .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 12) {
+                    if artifacts.isEmpty {
+                        Text("这个会话还没有产物").foregroundStyle(.secondary).padding(.horizontal, 16)
                     }
-                }
-                if !documents.isEmpty {
-                    Section("文档") {
-                        ForEach(documents) { item in
-                            NavigationLink(value: item) { ArtifactRow(item: item) }
+                    if !images.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            LazyHStack(spacing: 10) {
+                                ForEach(images) { item in ArtifactImageCard(item: item) }
+                            }
+                            .padding(.horizontal, 16)
                         }
                     }
-                }
-                if !others.isEmpty {
-                    Section {
-                        ForEach(others) { item in ArtifactRow(item: item).foregroundStyle(.secondary) }
-                    } header: {
-                        Text("其他文件")
-                    } footer: {
-                        Text("这些文件不是图片也不是文字，不能在这里预览。")
+                    ForEach(documents) { item in
+                        NavigationLink(value: item) { ArtifactDocumentCard(item: item) }
+                            .buttonStyle(.plain)
+                            .padding(.horizontal, 16)
+                    }
+                    if !others.isEmpty {
+                        ArtifactOtherFiles(files: others).padding(.horizontal, 20).padding(.top, 4)
                     }
                 }
+                .padding(.vertical, 12)
             }
+            .background(Color(.systemGroupedBackground))
             .navigationTitle("会话产物")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(for: ArtifactInfo.self) { item in ArtifactDocumentView(item: item) }
@@ -57,9 +54,11 @@ extension ArtifactInfo {
     /// 能读成文字的：Markdown 和纯文字。没带种类的按文字。
     var isDocument: Bool { kind == nil || kind == "markdown" || kind == "text" }
 
+    /// 带单位的文件大小。
+    var bytes: String { size.formatted(.byteCount(style: .file)) }
+
     /// 「大小 · 改动时间」；时间认不出时只有大小。
     var meta: String {
-        let bytes = size.formatted(.byteCount(style: .file))
         // 小数秒先去掉：ISO8601DateFormatter 默认不认
         guard let updatedAt,
             let date = ISO8601DateFormatter().date(
@@ -69,33 +68,92 @@ extension ArtifactInfo {
     }
 }
 
-/// 一张图片产物：缩略图，下面是文件名和大小、时间。
-private struct ArtifactImageTile: View {
+/// 一张图片产物：按原比例的大图，文件名和大小压在图底下一条由透明渐到深色的带子上。
+private struct ArtifactImageCard: View {
     let item: ArtifactInfo
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if let image = item.image {
-                ChatImageView(image: image, maxHeight: 140)
-                    .frame(maxWidth: .infinity)
-            }
-            Text(item.name).font(.footnote).lineLimit(1).truncationMode(.middle)
-            Text(item.meta).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        if let image = item.image {
+            ChatImageView(image: image, maxHeight: 232)
+                .overlay(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.name).font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                        Text(item.bytes).font(.caption2).opacity(0.78)
+                    }
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 28)
+                    .padding(.bottom, 10)
+                    .background(
+                        LinearGradient(colors: [.clear, .black.opacity(0.62)], startPoint: .top, endPoint: .bottom))
+                    .allowsHitTesting(false)
+                }
+                .clipShape(.rect(cornerRadius: 12))
         }
     }
 }
 
-/// 列表里的一行产物：文件名、摘要开头的一行、大小和时间。
-private struct ArtifactRow: View {
+/// 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样子排，别的文字用等宽字），再长的裁掉、往下渐隐；
+/// 下面一行小字是文件名、大小和改动时间。预览里的链接点不到，点哪里都是打开这份文档。
+private struct ArtifactDocumentCard: View {
     let item: ArtifactInfo
 
+    /// 正文预览最高多少。
+    private static let previewHeight: CGFloat = 136
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(item.name)
-            if let summary = item.summary, !summary.isEmpty {
-                Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        VStack(alignment: .leading, spacing: 0) {
+            if let preview = item.preview, !preview.isEmpty {
+                Group {
+                    if item.kind == "markdown" {
+                        MarkdownView(text: preview)
+                    } else {
+                        Text(preview).font(.caption.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .frame(maxHeight: Self.previewHeight, alignment: .top)
+                .clipped()
+                .mask(
+                    LinearGradient(
+                        stops: [.init(color: .black, location: 0.62), .init(color: .clear, location: 1)],
+                        startPoint: .top, endPoint: .bottom))
+                .allowsHitTesting(false)
             }
-            Text(item.meta).font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                Text(item.name).font(.footnote.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+                Text(item.meta).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+        }
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(.rect(cornerRadius: 20, style: .continuous))
+        .contentShape(.rect)
+    }
+}
+
+/// 不能在这里看的文件（不是图片也不是文字）：一行说明，下面是只写文件名和大小的小标签。
+private struct ArtifactOtherFiles: View {
+    let files: [ArtifactInfo]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("不能在这里预览的文件").font(.footnote).foregroundStyle(.secondary)
+            ForEach(files) { item in
+                HStack(spacing: 8) {
+                    Text(item.name).lineLimit(1).truncationMode(.middle)
+                    Text(item.bytes).foregroundStyle(.tertiary)
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+            }
         }
     }
 }

@@ -16,7 +16,8 @@ import (
 )
 
 // 会话产物（Antigravity 对话写进会话目录的文件）：从顶栏的对话菜单打开，是盖在聊天窗格上的一页（同手机版的会话产物页）。
-// 图片排成一格格缩略图，点开用聊天里看大图的那一页；Markdown 和文字各占一行，点开是另一页；认不出的文件只列名字。
+// 页面不分组、不列图标行，直接露出内容：图片是一格格按比例的大图，点开用聊天里看大图的那一页；Markdown 和文字各是一张带正文开头的卡片，
+// 点开是另一页；认不出的文件缩成末尾的一排小标签。
 
 // artifactDoc 是点开的一份文档产物：name 是文件名，正文读到前 loading，读不到时 failed 是原因。
 // chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
@@ -98,23 +99,18 @@ func artifactMeta(art coreapi.ArtifactInfo) string {
 	return meta
 }
 
-// artifactSummary 是 Antigravity 给产物写的摘要里开头的一行。
-func artifactSummary(art coreapi.ArtifactInfo) string {
-	for line := range strings.Lines(art.Summary) {
-		if s := strings.TrimSpace(line); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
-// 图片产物的一格：缩略图 4:3，一行排得下三格（卡片区 768 宽）。
+// 图片产物的一格：一样高，宽按图的比例定，限在两个比例之间，超出的裁掉（竖长的图露出顶上那一段）；图还没取到时先按 pending 的比例占位。
 const (
-	artifactTileWidth  = 240
-	artifactTileHeight = 180
+	artifactImageHeight   = 200
+	artifactImageMinRatio = 0.62
+	artifactImageMaxRatio = 1.6
+	artifactImagePending  = 0.75
 )
 
-// artifactsPage 是会话产物页。
+// artifactPreviewHeight 是文档卡片里正文预览那一截的高：一行两张卡片对得齐，再长的裁掉、往下渐隐。
+const artifactPreviewHeight = 164
+
+// artifactsPage 是会话产物页：不分组，直接露出内容。图片是一格格按比例的大图，文档是带正文开头的卡片，认不出的文件缩成末尾的一排小标签。
 func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	widget.Header(c, locales.ChatArtifactsTitle(), func() { a.back(p) })
@@ -128,40 +124,99 @@ func (a *Page) artifactsPage(c *ui.Context, p *chatPane) {
 			artifactImages(c, p, images)
 		}
 		if len(docs) > 0 {
-			widget.Group(c, locales.ChatArtifactsDocuments(), "", func(l *widget.List) {
-				for _, art := range docs {
-					l.Row(widget.Row{
-						Icon: widget.IconFile, Title: art.Name, Summary: artifactSummary(art), Value: artifactMeta(art),
-						Arrow: true, Key: art.Name, OnClick: func() { a.openArtifact(p, art.Name) },
-					})
-				}
-			})
+			a.artifactDocs(c, p, docs)
 		}
 		if len(others) > 0 {
-			widget.Group(c, locales.ChatArtifactsOther(), locales.ChatArtifactNoPreview(), func(l *widget.List) {
-				for _, art := range others {
-					l.Row(widget.Row{Icon: widget.IconFile, Title: art.Name, Value: artifactMeta(art), Key: art.Name})
+			artifactOthers(c, others)
+		}
+	})
+}
+
+// artifactImages 是图片产物的一格格大图，排不下时折行；点一格看大图，左右能翻到别的图片产物。文件名和大小压在图底下一条渐深的带子上。
+func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
+	list := make([]items.Image, len(images))
+	for i, art := range images {
+		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
+	}
+	white, scrim := ui.RGB(255, 255, 255), ui.RGB(0, 0, 0).Alpha(0.62)
+	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Wrap().Children(func() {
+		for i, art := range images {
+			ratio := p.list.Aspect(c, list[i])
+			if ratio == 0 {
+				ratio = artifactImagePending
+			}
+			w := artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
+			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, func() {
+				ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).
+					LinearGradient(ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180}).Children(func() {
+					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(white).SingleLine().Ellipsis("…")
+					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(white.Alpha(0.78)).SingleLine()
+				})
+			})
+		}
+	})
+}
+
+// artifactDocs 是文档产物的卡片，一行两张。
+func (a *Page) artifactDocs(c *ui.Context, p *chatPane, docs []coreapi.ArtifactInfo) {
+	if p.artifactPreview == nil {
+		p.artifactPreview = chatview.NewDocument()
+	}
+	ui.Column(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Children(func() {
+		for i := 0; i < len(docs); i += 2 {
+			ui.Row(c.Key(docs[i].Name)).FillWidth().Gap(12).Children(func() {
+				a.artifactDocCard(c, p, docs[i])
+				if i+1 < len(docs) {
+					a.artifactDocCard(c, p, docs[i+1])
+				} else {
+					ui.Box(c).Grow(1).Basis(0)
 				}
 			})
 		}
 	})
 }
 
-// artifactImages 是图片产物的一格格缩略图，排不下时折行；点一格看大图，左右能翻到别的图片产物。
-func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
+// artifactDocCard 是一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样子排，别的文字用等宽字），下面一行小字是文件名、
+// 大小和改动时间。整张卡片是一个按钮，盖在最上面：预览里的链接、代码块都点不到，点哪里都是打开这份文档。
+func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactInfo) {
 	k := widget.Of(c)
-	list := make([]items.Image, len(images))
-	for i, art := range images {
-		list[i] = items.Image{Kind: items.Session, File: art.Image.File, Ref: art.Image.Ref}
-	}
-	ui.Text(c, locales.ChatArtifactsImages()).FontSize(widget.SizeBodyXS).FontWeight(widget.Medium).TextColor(k.Secondary).
-		Padding(8, 32, 8, 32)
-	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(12).Wrap().Children(func() {
-		for i, art := range images {
-			ui.Column(c.Key(art.Name)).Width(artifactTileWidth).Gap(2).Children(func() {
-				p.list.Tile(c, list, i, artifactTileWidth, artifactTileHeight)
-				ui.Text(c, art.Name).FontSize(widget.SizeBodyS).TextColor(k.Text).SingleLine().Ellipsis("…").Padding(6, 2, 0, 2)
-				ui.Text(c, artifactMeta(art)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Padding(0, 2)
+	c = c.Key(art.Name)
+	card := widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(ui.Column(c)).Grow(1).Basis(0).MinWidth(0).Clip()
+	card.Children(func() {
+		black := ui.RGB(0, 0, 0)
+		ui.Column(c).FillWidth().Height(artifactPreviewHeight).Padding(14, 18, 0, 18).Clip().
+			MaskLinearGradient(ui.LinearGradient{Angle: 180, Stops: []ui.GradientStop{{Color: black, At: 0}, {Color: black, At: 0.62}, {Color: ui.Transparent, At: 1}}}).
+			Children(func() {
+				if art.Kind == coreapi.ArtifactMarkdown {
+					p.artifactPreview.View(c, art.Preview).FillWidth().Shrink(0)
+				} else {
+					ui.Text(c, art.Preview).Font(widget.Mono).FontSize(widget.SizeBodyXS).LineHeight(1.5).TextColor(k.Text).Shrink(0)
+				}
+			})
+		ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Padding(10, 18, 12, 18).Children(func() {
+			ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).Shrink(1).MinWidth(0)
+			ui.Text(c, artifactMeta(art)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
+		})
+		open := ui.ButtonBase(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label(art.Name).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		switch {
+		case open.Pressed():
+			open.Background(k.Press)
+		case open.Hovered():
+			open.Background(k.Hover)
+		}
+		open.OnClick(func() { a.openArtifact(p, art.Name) })
+	})
+}
+
+// artifactOthers 是不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签。
+func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
+	k := widget.Of(c)
+	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 20, 8, 20)
+	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
+		for _, art := range others {
+			ui.Row(c.Key(art.Name)).Gap(8).Padding(5, 10).Radius(8).Background(k.Tint).Children(func() {
+				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
 			})
 		}
 	})

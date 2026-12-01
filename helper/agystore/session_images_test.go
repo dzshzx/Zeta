@@ -54,6 +54,20 @@ func TestArtifactKinds(t *testing.T) {
 	if kinds["plan.md"].Image != nil {
 		t.Error("文字产物不该带图片位置")
 	}
+	// 清单里带文字产物开头的一小段：整行截断、不超过上限；图片和二进制不带
+	if got := kinds["plan.md"].Preview; got != "# 计划\n正文" {
+		t.Errorf("plan.md 的开头一段 = %q", got)
+	}
+	if got := kinds["long.txt"].Preview; len(got) == 0 || len(got) > artifactPreviewBytes || !utf8.ValidString(got) {
+		t.Errorf("long.txt 的开头一段长 %d，合法 UTF-8 %v", len(got), utf8.ValidString(got))
+	}
+	if kinds["mockup.png"].Preview != "" || kinds["dump.bin"].Preview != "" {
+		t.Error("图片和二进制不该带开头一段")
+	}
+	many := strings.Repeat("一行\n", 40)
+	if got := artifactPreview([]byte("\n\n" + many)); strings.Count(got, "\n") != artifactPreviewLines-1 || strings.HasPrefix(got, "\n") {
+		t.Errorf("多行只留前 %d 行：%q", artifactPreviewLines, got)
+	}
 
 	for _, name := range []string{"mockup.png", "dump.bin"} {
 		got, err := ReadArtifact(agyDir, imageTestSID, name)

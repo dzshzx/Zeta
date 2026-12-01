@@ -56,6 +56,8 @@ type chatPane struct {
 	todo todoStrip
 	// pages 是盖在聊天窗格上的后台任务页、子代理页（taskpages.go）。
 	pages chatPages
+	// artifactPreview 排会话产物页里各张文档卡片上的正文预览（artifacts.go），第一次打开那一页时才建。
+	artifactPreview *chatview.Document
 	// slash 是斜杠命令提示（slash.go）。
 	slash slashMenu
 	// find 是对话内查找的查找栏（find.go）。

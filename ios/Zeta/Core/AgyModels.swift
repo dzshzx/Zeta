@@ -153,6 +153,8 @@ struct ArtifactInfo: Decodable, Sendable, Identifiable, Hashable {
     let size: Int64
     /// 图片产物从哪里取（会话记录里的图，经核心桥的 image 取）。
     let image: ChatImage?
+    /// 文字产物正文开头的一小段，给清单里的卡片预览。
+    let preview: String?
 
     var id: String { name }
 }
