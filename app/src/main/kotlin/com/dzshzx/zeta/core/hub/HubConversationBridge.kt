@@ -818,10 +818,11 @@ class HubConversationBridge(
         }
     }
 
-    /** 交接只对聊天页上的对话做（`handover` 不收 `conv_id`）。 */
+    /** 交接只对聊天页上的对话做（`handover` 不收 `conv_id`）；别的对话不做，也不为此在后台打开它。 */
     override fun handOver(conversation: Conversation) {
         submitRpc { client ->
-            check(chatTarget(client, conversation) == null) { Strings.coreConvClosed() }
+            check(isForeground(conversation)) { Strings.coreConvClosed() }
+            ensureCurrentOpened(client, conversation)
             client.call("handover")
         }
     }
