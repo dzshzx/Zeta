@@ -59,6 +59,10 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 	if subtype == "task_started" {
 		if s.TaskType == "local_agent" && s.ToolUseID != "" {
 			c.subagents.ids.put(s.ToolUseID, s.TaskID)
+			// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
+			if c.r.MarkSubagent(s.ToolUseID, s.TaskID) {
+				c.changed()
+			}
 		}
 		return
 	}

@@ -119,6 +119,11 @@ type Step struct {
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图
 	Patch      *Patch         `json:"patch,omitempty"`  // tool：改文件的工具给出的改动
+	// Subagent：tool 这一步起了子代理，客户端让它能点进子代理查看页。发起子代理的工具（Agent 一类）一开始就是；
+	// 别的工具要等 Claude Code 报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
+	Subagent bool `json:"subagent,omitempty"`
+	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
+	agent string
 }
 
 // Image 是聊天里的一张图：实时收到的带着数据，会话记录里的只有位置。

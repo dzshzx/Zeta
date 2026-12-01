@@ -361,6 +361,9 @@ func toolResultEvent(o obj, content []any, number int) obj {
 	e := obj{"type": "user", "message": obj{"content": blocks}}
 	if patch := editPatch(o["toolUseResult"]); patch != nil {
 		e["tool_use_result"] = patch
+	} else if result, ok := o["toolUseResult"].(obj); ok && truthy(result["agentId"]) {
+		// 这次调用起了子代理（Agent 一类的工具、在子代理里跑的技能）：带上它的 id，那一步才点得进子代理查看页
+		e["tool_use_result"] = obj{"agentId": result["agentId"]}
 	}
 	return e
 }

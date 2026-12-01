@@ -92,6 +92,8 @@ struct Step: Decodable, Sendable, Identifiable {
     let images: [ChatImage]?
     let patch: Patch?
     let clipped: Bool?
+    /// 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理页。核心定的。
+    let subagent: Bool?
 
     var isThinking: Bool { kind == "thinking" }
     var isRunning: Bool { isThinking ? running : status == "running" }

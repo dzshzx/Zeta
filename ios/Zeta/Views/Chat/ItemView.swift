@@ -144,8 +144,8 @@ private struct WorkView: View {
 private struct StepView: View {
     let step: Step
 
-    /// 发起子代理的那一步（Task 是 Agent 的旧名，invoke_subagent 是 agy 的）：点了进子代理页，不在原地展开（同桌面版）。
-    private var isSubagent: Bool { ToolLabels.isSubagent(step.name) }
+    /// 起了子代理的那一步：点了进子代理页，不在原地展开（同桌面版）。
+    private var isSubagent: Bool { step.subagent == true }
 
     var body: some View {
         if isSubagent {

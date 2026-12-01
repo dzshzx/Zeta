@@ -52,9 +52,6 @@ func TestAgyToolTitlesAndSubagent(t *testing.T) {
 			t.Errorf("%s：标题 %q，应为 %q", js, got, want)
 		}
 	}
-	if !isSubagent("invoke_subagent") || !isSubagent("Agent") || isSubagent("run_command") {
-		t.Error("isSubagent")
-	}
 }
 
 func TestStepDetail(t *testing.T) {

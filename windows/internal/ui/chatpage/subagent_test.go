@@ -13,14 +13,14 @@ import (
 
 // agentItems 是聊天里派了一个子代理的一轮。
 const agentItems = `[{"kind":"user","id":"u1","text":"看看哪些地方直接读配置文件"},
-{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"toolu_a1","name":"Agent","status":"success",
+{"kind":"work","id":"w1","steps":[{"kind":"tool","id":"toolu_a1","name":"Agent","subagent":true,"status":"success",
  "input":{"description":"查找读配置的地方","subagent_type":"Explore","prompt":"找出所有直接读 config 文件的地方，列出文件和行号"},"result":"一共三处"}]},
 {"kind":"answer","id":"a1","text":"一共三处。"}]`
 
 // agentLog 是核心推来的子代理记录：整份，在跑，它又派了一个子代理。
 const agentLog = `{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"at":0,"remove":0,"items":[
  {"kind":"work","id":"s1","steps":[{"kind":"tool","id":"g1","name":"Grep","status":"success","input":{"pattern":"config\\.Load"},"result":"config.go:12\nmain.go:30"},
-  {"kind":"tool","id":"toolu_n1","name":"Agent","status":"running","input":{"description":"细看 server.go","prompt":"读 server.go"}}]},
+  {"kind":"tool","id":"toolu_n1","name":"Agent","subagent":true,"status":"running","input":{"description":"细看 server.go","prompt":"读 server.go"}}]},
  {"kind":"answer","id":"s2","text":"找到 config.go 和 main.go 两处，server.go 交给另一个子代理细看。"}],
  "meta":{"agent_id":"ag1","agent_type":"Explore","description":"查找读配置的地方","model":"claude-haiku-4-5","finished":false,"stopped":false,"background":false},
  "prompt":"找出所有直接读 config 文件的地方，列出文件和行号","tool_uses":2,"running":true,"loaded":true,"missing":false,"file":"/home/box/.claude/a.jsonl","skipped":0,"state":"running"}`

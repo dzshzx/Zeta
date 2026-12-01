@@ -37,6 +37,7 @@ class SubagentShots : ShotTest() {
             },
             ToolStatus.Success,
             "Async agent launched successfully.",
+            subagent = true,
         )
 
     private fun step(id: String, name: String, input: String, result: String?) =
