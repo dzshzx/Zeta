@@ -171,6 +171,7 @@ class ModelMenuShots : ShotTest() {
                 composerModel =
                     ComposerModelMenu(
                         available = true,
+                        canOpen = true,
                         harness = true,
                         chosen = "gemini-pro-orchestrator-neon",
                         chosenName = "Orchestrator (Neon)",

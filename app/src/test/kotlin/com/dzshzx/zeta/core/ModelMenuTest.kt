@@ -62,6 +62,7 @@ internal val ReportedModelChoices: HubModelChoices =
 internal val ReportedComposerModelMenu: ComposerModelMenu =
     ComposerModelMenu(
         available = true,
+        canOpen = true,
         harness = true,
         inUse = "Opus 5.5",
         inUseDefault = true,
@@ -207,21 +208,6 @@ class ModelMenuTest {
         assertTrue(fromSession.none { it.selected })
     }
 
-    @Test
-    fun composerModelMenuCanOpenReflectsAvailabilityAndSource() {
-        assertFalse(ComposerModelMenu().canOpen)
-        assertFalse(ComposerModelMenu(available = true, harness = false).canOpen)
-        assertTrue(ComposerModelMenu(available = true, harness = true).canOpen)
-        assertTrue(
-            ComposerModelMenu(
-                    available = true,
-                    harness = false,
-                    latest = listOf(ComposerModelChoice("r1", "Relay 1")),
-                )
-                .canOpen,
-        )
-    }
-
     /** 聊天页菜单：接旧会话且未在对话内选模型时不勾「默认」；中转不列「默认」；点「默认」回传 null。 */
     @Test
     fun buildAgentModelEntriesHandlesSessionRestoreRelayAndUnavailable() {
@@ -231,6 +217,7 @@ class ModelMenuTest {
                 menu =
                     ComposerModelMenu(
                         available = true,
+                        canOpen = true,
                         harness = true,
                         chosen = "",
                         inUse = "Sonnet 5.5",
@@ -255,6 +242,7 @@ class ModelMenuTest {
                     menu =
                         ComposerModelMenu(
                             available = true,
+                            canOpen = true,
                             harness = true,
                             latest = listOf(ComposerModelChoice("opus", "Opus 5.5")),
                         ),
@@ -274,6 +262,7 @@ class ModelMenuTest {
                     menu =
                         ComposerModelMenu(
                             available = true,
+                            canOpen = true,
                             harness = false,
                             latest = listOf(ComposerModelChoice("r1", "Relay 1")),
                         ),

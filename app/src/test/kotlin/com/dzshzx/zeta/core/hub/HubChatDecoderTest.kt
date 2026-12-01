@@ -110,7 +110,7 @@ class HubChatDecoderTest {
             HubChatDecoder.decodeDelta(
                     delta(
                         """{"conv_id":"r1/w1","composer":{""" +
-                            """"model":{"available":true,"harness":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
+                            """"model":{"available":true,"can_open":true,"harness":true,"chosen":"opus","chosen_name":"Opus 5.5",""" +
                             """"in_use":"Opus 5.5","in_use_default":true,""" +
                             """"orchestrators":[{"value":"orch-a","name":"Neon"}],""" +
                             """"latest":[{"value":"opus","name":"Opus 5.5"}],""" +
@@ -124,6 +124,7 @@ class HubChatDecoderTest {
         assertEquals(
             ComposerModelMenu(
                 available = true,
+                canOpen = true,
                 harness = true,
                 chosen = "opus",
                 chosenName = "Opus 5.5",
@@ -138,6 +139,27 @@ class HubChatDecoderTest {
         assertEquals("opus", state.model)
         assertEquals(listOf("low", "medium", "high"), state.effortLevels)
         assertEquals("Opus 5.5", state.usageModelLabel)
+
+        // 能不能点开只看中枢给的 can_open：有可选项但 can_open 为假时不能点开，缺这个字段时按不能、不报错
+        val closed =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"model":{"available":true,"can_open":false,""" +
+                            """"harness":true,"latest":[{"value":"opus","name":"Opus 5.5"}]}}}""",
+                    ),
+                )
+                .chat!!
+                .state
+        assertFalse(closed.composerModel.canOpen)
+        val missing =
+            HubChatDecoder.decodeDelta(
+                    delta(
+                        """{"conv_id":"r1/w1","composer":{"model":{"available":true,"harness":true}}}""",
+                    ),
+                )
+                .chat!!
+                .state
+        assertFalse(missing.composerModel.canOpen)
 
         // 空数组 effort_levels:[] 代表不可调思考强度（与缺失时的 null 区分）
         val locked =

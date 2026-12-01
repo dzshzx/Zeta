@@ -125,12 +125,13 @@ data class ConvState(
 @Immutable data class ComposerModelChoice(val value: String, val name: String)
 
 /**
- * 输入栏模型菜单与当前展示状态（对应 `hub/mobile.ModelMenu`）：由中枢统一计算可用性、当前模型名与分层选项。 [available]
- * 为假时不能打开模型菜单；[harness] 为真时菜单顶部带「默认」项。
+ * 输入栏模型菜单与当前展示状态（对应 `hub/mobile.ModelMenu`）：由中枢统一计算可用性、能不能点开、当前模型名与分层选项。 [harness] 为真时菜单顶部带「默认」项。
  */
 @Immutable
 data class ComposerModelMenu(
     val available: Boolean = false,
+    /** 能不能点开模型菜单（中枢算好的 `can_open`；中枢没给时按不能）。 */
+    val canOpen: Boolean = false,
     val harness: Boolean = false,
     val chosen: String = "",
     val chosenName: String = "",
@@ -139,13 +140,7 @@ data class ComposerModelMenu(
     val orchestrators: List<ComposerModelChoice> = emptyList(),
     val latest: List<ComposerModelChoice> = emptyList(),
     val older: List<ComposerModelChoice> = emptyList(),
-) {
-    /** 菜单里是否有可选项（中枢不可用，或走中转且无模型时不能展开模型菜单）。 */
-    val canOpen: Boolean
-        get() =
-            available &&
-                (harness || orchestrators.isNotEmpty() || latest.isNotEmpty() || older.isNotEmpty())
-}
+)
 
 /**
  * 权限模式（conv.state 的 mode）：[user] 是用户选的，[process] 是进程此刻实际在用的（计划模式批准后等会变），[shown] 是输入栏显示的

@@ -238,6 +238,7 @@ internal object HubChatDecoder {
         val menu = composer?.optObject("model") ?: return ComposerModelMenu()
         return ComposerModelMenu(
             available = menu.flag("available"),
+            canOpen = menu.flag("can_open"),
             harness = menu.flag("harness"),
             chosen = menu.str("chosen").orEmpty(),
             chosenName = menu.str("chosen_name").orEmpty(),
