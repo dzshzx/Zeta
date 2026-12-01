@@ -7,7 +7,6 @@
 ## 缺陷
 
 - [ ] **对别的对话做聊天操作不换走中枢的聊天窗。** Android 上对不在聊天页的对话调 `chat.preset`、发送这类只认聊天窗的方法时（助手入口 `AssistantActivity` 会这样做），先把中枢的聊天窗换成那个对话：聊天页上原来的对话此后收不到内容更新，它的停止和确认应答还可能落到换上来的对话上。读代码得出，没有在设备上复现；v0.7.30 的流程相同。助手入口改用 `openBackgroundAndSend`，模型、思考强度随请求带上。
-- [ ] **备份导入的中枢那段中途失败时，已经写成的几项同步到界面。** Android `SettingsBackupScreen.kt` 的 `applyBackup` 只在全部写成或只有本机部分失败时刷新内存里的设置；中枢那段写到一半失败（比如自动压缩写成了、会话排序没写成）时，中枢里已是新值，设置页显示的还是旧值，要等下次从中枢刷新。`restoreHubBackup` 记下写成了哪几步，只把这几步的值同步进内存。
 - [ ] **本机这台设备分清用户设的目录和生效的目录。** `hub/hub.go` 的 `PrepareUpdateHost` 收到的是整份设备，本机的默认目录是「设置里的 → Linux 环境给的 → 家目录」推出来的，现在靠「交来的目录和当前生效的一样就当它是推出来的、不存」来猜；用户真把目录设成和默认一样的值时存不进去。调用方有 `hub/hostname.go`、`hub/mobile/devices.go`、Windows 的 `ui/device.go`。本机的设备上把两样分开放，或者本机改名、改目录各走专用入口，整份回写不再带这两项。
 - [ ] **空白新对话没开成时，中枢起来后自己再试。** Android 上中枢还没起来时开的空白新对话会留在「没开成」，现在要重新进聊天页、或设备的可用状态变了才重试；中枢就绪时主动再试一次。
 - [ ] **Antigravity 子代理异常报错或被终止后不再一直显示运行中。** `helper/agystore/subagent.go` 的 `isSubagentNodeRunning` 只要 `transcript.jsonl` 存在且未写出终态回复（`!snap.finished`）就一律判成运行中；子代理因上游 404 等错误在首轮或中途停止，或者被 `manage_subagents` 终止时，不会写入终态回复，`conversation_summaries.db` 虽已回到 `CASCADE_RUN_STATUS_IDLE`（`not_fully_idle = 0`），界面仍会一直计「已运行」。同时 `helper/agybridge/subagent_tasks.go` 既未按父会话收到的 `The subagent … with id "<uuid>" encountered an error` 系统消息结束任务，也未在 `manage_subagents` 执行 `kill` / `kill_all` 后清理 `activeTasks`。在桥接层消费出错通知与终止结果结束对应任务，并在 `agystore` 回放判定中识别父会话的报错/终止记录。

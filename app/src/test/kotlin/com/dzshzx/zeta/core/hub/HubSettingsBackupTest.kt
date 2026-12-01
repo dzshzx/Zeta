@@ -26,12 +26,15 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.settings.BackupFile
 import com.dzshzx.zeta.ui.settings.BackupWrite
+import com.dzshzx.zeta.ui.settings.HUB_STEP_KEYS
 import com.dzshzx.zeta.ui.settings.SettingsBackup
+import com.dzshzx.zeta.ui.settings.applyBackup
 import com.dzshzx.zeta.ui.settings.backupSnapshot
 import com.dzshzx.zeta.ui.settings.cwdProblem
 import com.dzshzx.zeta.ui.settings.writeBackup
 import java.io.File
 import java.time.LocalTime
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -155,7 +158,7 @@ class HubSettingsBackupTest {
             assertTrue("导入计划应包含 $key，实际：$changedKeys", key in changedKeys)
         }
         val writes = SettingsBackup.writes(parsed, plan)
-        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes))
+        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes).status)
         hub.applyImportedHubState(writes)
 
         val prefsAfter = hub.configBridge!!.readPrefs()!!
@@ -310,7 +313,7 @@ class HubSettingsBackupTest {
         ScheduleStore.update(app) { listOf(sampleTask("t-keep", Backends.LOCAL)) }
         val keep = hub.settings.keepScreenOn
         val writes = mapOf("dark" to true, "keepScreenOn" to !keep, ScheduleStore.key to "[]")
-        assertEquals(BackupWrite.HubNotReady, writeBackup(app, hub, writes))
+        assertEquals(BackupWrite.HubNotReady, writeBackup(app, hub, writes).status)
         assertEquals(keep, hub.settings.keepScreenOn)
         assertEquals(listOf("t-keep"), ScheduleStore.load(app).map { it.id })
     }
@@ -328,7 +331,7 @@ class HubSettingsBackupTest {
         val hub = ConversationHub(platform)
         val keep = hub.settings.keepScreenOn
         val writes = mapOf("autoUpdateCheck" to false, "keepScreenOn" to !keep)
-        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes))
+        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes).status)
         assertEquals(keep, hub.settings.keepScreenOn)
     }
 
@@ -349,14 +352,66 @@ class HubSettingsBackupTest {
         val prompts = listOf(SavedPrompt("p1", "简报", "总结今日进展"))
         val writes =
             mapOf(SavedPrompts.KEY to SavedPrompts.encode(prompts), "keepScreenOn" to !keep)
-        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes))
+        assertEquals(BackupWrite.HubFailed, writeBackup(app, hub, writes).status)
         assertEquals(keep, hub.settings.keepScreenOn)
         assertTrue(composer.observedPrompts.isEmpty())
 
         composer.failReplace = false
-        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes))
+        assertEquals(BackupWrite.Done, writeBackup(app, hub, writes).status)
         assertEquals(!keep, hub.settings.keepScreenOn)
         assertEquals(listOf("p1"), composer.observedPrompts.map { it.id })
+    }
+
+    @Test
+    fun hubStepsWrittenBeforeAFailureShowUpInMemory() {
+        val platform =
+            AndroidHubPlatform(
+                    app = app,
+                    keyFactory = { key },
+                    keyStore = MemorySshKeyStore(),
+                    hubProgram = ::hubBinary,
+                )
+                .also(platforms::add)
+        val hub = ConversationHub(platform)
+        hub.settings.env =
+            LinuxEnvConfig(LinuxEnv.OWN_ROOTFS, "zeta", 1000, 1000, "/home/zeta", "/workspace")
+        assertTrue(platform.zetaHub.start() > 0L)
+        hub.setAutoUpdateCheck(true)
+        hub.setLocalClaude(Backends.LOCAL, autoCompact = true)
+        hub.sessionList.setSort(SessionSort.Replied)
+        platform.flushHubSync()
+        // 偏好、本机 Claude 配置、会话排序依次经真 zeta-hub 写成，常用指令那步没写成，工作目录那步没走到
+        hub.attachComposerBridge(FakeComposerBridge(hub.drafts).apply { failReplace = true })
+        val cwd = hub.defaultCwd(Backends.LOCAL)
+        val keep = hub.settings.keepScreenOn
+        val prompts = listOf(SavedPrompt("p1", "简报", "总结今日进展"))
+        val writes =
+            mapOf(
+                "autoUpdateCheck" to false,
+                "autoCompact" to false,
+                "sessionSort" to SessionSort.Created.key,
+                SavedPrompts.KEY to SavedPrompts.encode(prompts),
+                "cwd" to "/workspace/other",
+                "keepScreenOn" to !keep,
+            )
+
+        assertEquals(BackupWrite.HubFailed, runBlocking { applyBackup(app, hub, writes) })
+
+        // 中枢里前几步已是新值，内存跟上；没写成的和没走到的留着原值
+        assertFalse(hub.configBridge!!.readPrefs()!!.autoUpdateCheck)
+        assertFalse(hub.autoUpdateCheck)
+        assertFalse(hub.configBridge!!.readLocalClaude(Backends.LOCAL)!!.autoCompact)
+        assertFalse(hub.claudeLocal(Backends.LOCAL).autoCompact)
+        assertEquals(SessionSort.Created, hub.configBridge!!.readPrefs()!!.sessionSort)
+        assertEquals(SessionSort.Created, hub.sessionList.sort)
+        assertEquals(cwd, hub.defaultCwd(Backends.LOCAL))
+        assertEquals(keep, hub.settings.keepScreenOn)
+    }
+
+    @Test
+    fun everyHubKeyHasAWriteStep() {
+        // 写中枢的各步只认自己管到的项：中枢的项没有对应的一步时，导入会悄悄不写它
+        assertEquals(SettingsBackup.HUB_KEYS + "cwd", HUB_STEP_KEYS)
     }
 
     private fun sampleTask(id: String, backend: String) =
