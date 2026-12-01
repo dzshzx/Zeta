@@ -15,16 +15,9 @@ cd "$(dirname "$0")/.."
 tracked_state() { git status --porcelain --untracked-files=no && git diff HEAD | git hash-object --stdin; }
 before=$(tracked_state)
 
-# 这次要合入的改动涉及的文件，一行一个：相对 origin/master 分叉点的全部改动（已提交、未提交的都算，改名记新旧两个），
-# 加上未跟踪、未忽略的新文件。wt land 先把分支变基到刚拉取的 origin/master 上再跑检查，分叉点就是它；
-# 在 master 自己的提交上（CI、release.yml）分叉点是 HEAD，没有未提交的改动时输出为空。
-# 不在 git 仓里、没有 origin/master、git 出错时失败。
-changed_files() {
-  local base
-  base=$(git merge-base HEAD refs/remotes/origin/master 2>/dev/null) || return 1
-  git -c core.quotePath=false diff --name-only --no-renames "$base" -- &&
-    git -c core.quotePath=false ls-files --others --exclude-standard
-}
+# changed_files：这次要合入的改动涉及的文件，一行一个（设备上的成套验收 tools/acceptance 也按它挑项）
+# shellcheck source=scripts/changed-files.sh
+source scripts/changed-files.sh
 
 # Gradle 构建（含编进 assets 与 jniLibs 的 Go 程序）和单元测试都读不到的路径：只有设备流程、发版、文档和 CI 用。
 # 构建读 app/、helper/、cli/（zeta-helper 链接它）、client/（zeta-hub 链接它）、hub/（zeta-hub 编进 APK）、gradle/、gradlew、根目录的 *.gradle.kts 与 gradle.properties、LICENSE、release/，
@@ -37,7 +30,7 @@ gradle_blind() {
     AGENTS.md | README.md | CONTRIBUTING.md | SECURITY.md | docs/*) ;;
     scripts/gatelib.sh | scripts/format.sh) ;;
     .github/* | .gitignore | .gitleaks-test-values.toml) ;;
-    tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/install.sh | tools/config.sh) ;;
+    tools/phone-tests/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/install.sh | tools/config.sh) ;;
     tools/shots | tools/vd | tools/vdisplay/* | tools/release/*) ;;
     windows/* | ios/*) ;;
     *) return 1 ;;
