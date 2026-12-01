@@ -3,6 +3,7 @@ package hub
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -205,7 +206,15 @@ func (d *teeDevices) OpenChat(h sshlink.Host, push func([]byte), hello func(host
 	return d.Devices.OpenChat(h, func(line []byte) { d.tee(line); push(line) }, hello, problem)
 }
 
+// received 只记对话的推送（带 conv 的）：录下的各段给别的测试重放一段对话用，连接上的其他推送（订阅额度推来的
+// quota.snapshot 这类）重放时会改掉中枢里和对话无关的状态。
 func (e *e2e) received(line []byte) {
+	var head struct {
+		Conv *string `json:"conv"`
+	}
+	if json.Unmarshal(line, &head) != nil || head.Conv == nil {
+		return
+	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.lines = append(e.lines, string(line))
