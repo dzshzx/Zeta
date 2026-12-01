@@ -45,3 +45,43 @@ func TestFindToolOutputReadsOnlyTheTail(t *testing.T) {
 		t.Fatalf("窗口里这一步的输出：%q", got)
 	}
 }
+
+// FindSubagentByCall 在 invoke_subagent 刚完成时调用，同样只看尾部窗口：窗口前派发的子代理找不到，
+// 窗口前发起、窗口里才出结果的调用不配给窗口里的 invoke_subagent。
+func TestFindSubagentByCallReadsOnlyTheTail(t *testing.T) {
+	agyDir := t.TempDir()
+	const (
+		sid      = "12345678-1234-4234-8234-123456789abd"
+		oldChild = "c0c0c0c0-0000-4000-8000-000000000001"
+		newChild = "c0c0c0c0-0000-4000-8000-000000000002"
+	)
+	receipt := func(step int, callID, child string) string {
+		return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"%s","content":"Created the following subagent:\n{\n  \"conversationId\":  \"%s\"\n}"}`, step, callID, child)
+	}
+	lines := []string{
+		`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>分头做</USER_REQUEST>"}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"c-old","name":"invoke_subagent","args":{"Role":"\"Old Worker\"","TypeName":"\"self\"","Prompt":"\"old\""}},{"id":"c-late","name":"run_command","args":{"CommandLine":"\"sleep 1\""}}]}`,
+		receipt(2, "c-old", oldChild),
+	}
+	pad := strings.Repeat("x", 1000)
+	step := 3
+	for size := 0; size <= toolOutputTailBytes; step++ {
+		line := fmt.Sprintf(`{"step_index":%d,"source":"SYSTEM","type":"EPHEMERAL_MESSAGE","status":"DONE","content":"%s"}`, step, pad)
+		lines = append(lines, line)
+		size += len(line) + 1
+	}
+	lines = append(lines,
+		fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"id":"c-new","name":"invoke_subagent","args":{"Role":"\"New Worker\"","TypeName":"\"self\"","Prompt":"\"new\""}}]}`, step),
+		fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"c-late","content":"done"}`, step+1),
+		receipt(step+2, "c-new", newChild),
+	)
+	writeTestTranscript(t, agyDir, sid, lines...)
+
+	if got, out := FindSubagentByCall(agyDir, sid, "New Worker", "self", "new"); got != newChild || !strings.Contains(out, newChild) {
+		t.Fatalf("窗口里的子代理：%q %q", got, out)
+	}
+	// 参数对不上时退回窗口里最近一次派发，窗口前那次不在候选里
+	if got, _ := FindSubagentByCall(agyDir, sid, "Old Worker", "self", "old"); got != newChild {
+		t.Fatalf("窗口前派发的子代理不该读到：%q", got)
+	}
+}
