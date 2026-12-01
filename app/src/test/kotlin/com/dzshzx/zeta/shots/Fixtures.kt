@@ -63,6 +63,7 @@ object Fixtures {
     val composerModelMenu: ComposerModelMenu by lazy {
         ComposerModelMenu(
             available = true,
+            canOpen = true,
             harness = true,
             inUse = "Opus 5.5",
             inUseDefault = true,

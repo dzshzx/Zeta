@@ -40,6 +40,7 @@ class SessionRestoreTest {
                 composerModel =
                     ComposerModelMenu(
                         available = true,
+                        canOpen = true,
                         harness = true,
                         inUse = "Opus 5.5",
                         inUseDefault = true,
