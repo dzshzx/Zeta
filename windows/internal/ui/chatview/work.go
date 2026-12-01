@@ -185,7 +185,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	}
 	rowStyle(p.Trigger).Cursor(ui.CursorPointer).Children(func() { header(p.Progress(), true) })
 	panel := p.Panel(func() {
-		ch.stepDetailView(c, s, stepBody(s, locale))
+		ch.stepDetailView(c, s, ch.stepBody(s, locale))
 	})
 	if panel.Valid() {
 		panel.FillWidth().Gap(8).Padding(0, 0, 8, 25)
@@ -206,6 +206,23 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		return title, s.Text != ""
 	}
 	return lookOf(s).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != ""
+}
+
+// detailText 是按界面语言 locale 算好的展开后的文字。
+type detailText struct{ locale, text string }
+
+// stepBody 是留着结果的 stepBody：工具调用展开后的文字要整理整份参数（Write 是整个文件），展开着时每帧都画，
+// 所以算过一次就留着，条目换掉时丢掉（见 Chat.forget）。
+func (ch *Chat) stepBody(s items.Step, locale string) string {
+	if s.Kind == items.Thinking {
+		return s.Text
+	}
+	if d, ok := ch.details[s.ID]; ok && d.locale == locale {
+		return d.text
+	}
+	text := stepBody(s, locale)
+	ch.details[s.ID] = detailText{locale, text}
+	return text
 }
 
 // stepBody 是一步展开后的文字：思考的正文；工具调用的参数说明接结果，展开时才算。
