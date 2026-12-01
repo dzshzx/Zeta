@@ -140,6 +140,45 @@ func TestHookContextSeenInHistory(t *testing.T) {
 	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
 }
 
+// 历史还没载完就发了消息（定时任务）：一轮开头到了也先不显示，载完才知道哪些是记录里有过的，只显示新的一段。
+func TestHookContextWaitsForHistory(t *testing.T) {
+	h := newHarness(t)
+	seen, _ := json.Marshal([]string{HookContextKey("仓库信息")})
+	h.history = []byte(`{"type":"zeta_history","skipped":0,"hook_seen":` + string(seen) + `}
+{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"旧问题"}]}}
+{"type":"system","subtype":"hook_context","hook_event":"SessionStart","text":"仓库信息"}
+`)
+	h.historyHold = make(chan struct{})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
+	c := h.conv(1, "a")
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "新问题"})
+	l := h.link(0)
+	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("仓库信息")),
+		hookResponse("SessionStart:resume", hookContextOutput("这次新给的")), initLine("s1"))
+	h.expectShown("user:新问题")
+	close(h.historyHold)
+	waitLoaded(t, h, c)
+	h.expectShown("user:旧问题", "hook:仓库信息", "user:新问题", "hook:这次新给的")
+}
+
+// 同一次里几个 hook 给了同样的一段：Claude Code 各写一遍（helper/tests/contract/hookcontext），这里也各显示一遍；
+// 之后再给才不显示。
+func TestHookContextSameTextInOneRun(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("重复")),
+		hookResponse("SessionStart:startup", hookContextOutput("重复")), initLine("s1"), resultOK)
+	h.expectShown("user:一", "hook:重复\n重复")
+	l.events.Exit(Exit{Code: 0})
+	h.settle(c)
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.feed(c, h.link(1), hookResponse("SessionStart:resume", hookContextOutput("重复")), initLine("s1"))
+	h.expectShown("user:一", "hook:重复\n重复", "user:二")
+}
+
 // /clear 换了新会话：原会话里还没轮到显示的不带过去，新会话的记录是空的，/clear 之后 hook 再给的同样内容照常显示。
 func TestHookContextAfterClear(t *testing.T) {
 	h := newHarness(t)

@@ -41,18 +41,24 @@ func (p *process) collectHookContext(e event) {
 }
 
 // showHookContext 在一轮开头（init）把攒着的附加上下文合成一条提示，加了时返回 true：这一轮的用户消息已在列表里，提示排在它后面。
-// 会话里已经有过的一段不再显示。
+// 会话里已经有过的一段不再显示；这一次里几个 hook 给了同样的一段，Claude Code 各写一遍，这里也各显示一遍。
+// 历史还没载完时（定时任务不等历史载完就发消息）还不知道记录里有过哪些，等载完再显示（loadHistory）。
 func (c *Conversation) showHookContext(p *process) bool {
 	if p.hookHeld {
 		return false
 	}
-	var fresh []string
+	p.hookDue = c.loadingHistory
+	if p.hookDue {
+		return false
+	}
+	var fresh, keys []string
 	for _, text := range p.hookContext {
 		if key := HookContextKey(text); !c.hookSeen[key] {
-			c.seenHookContext(key)
+			keys = append(keys, key)
 			fresh = append(fresh, text)
 		}
 	}
+	c.seenHookContext(keys...)
 	p.hookContext = nil
 	text := strings.TrimSpace(strings.Join(fresh, "\n"))
 	if text == "" {
@@ -79,7 +85,7 @@ func (c *Conversation) hookContextCompacted(p *process) {
 
 // hookContextCleared：/clear 换了新会话，它的记录是空的；原会话里 hook 给了、还没轮到显示的 Claude Code 也不带过来。
 func (c *Conversation) hookContextCleared(p *process) {
-	c.hookSeen, p.hookContext, p.hookHeld = nil, nil, false
+	c.hookSeen, p.hookContext, p.hookHeld, p.hookDue = nil, nil, false, false
 }
 
 // addHookContext 加一条 hook 附加上下文的提示。原文只在参数里放一份，不另写进 text。

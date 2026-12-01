@@ -99,6 +99,10 @@ func (c *Conversation) loadHistory(file string) {
 		c.setTodoSeed(read.header.TodoSeed)
 		c.seenHookContext(read.header.HookSeen...)
 		c.loadingHistory = false
+		// 载入期间已经开始的那一轮：hook 的附加上下文等到现在才知道哪些是记录里有过的
+		if c.proc != nil && c.proc.hookDue {
+			c.showHookContext(c.proc)
+		}
 		if err != nil {
 			c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(err)), true)
 		} else {

@@ -4,6 +4,7 @@ package hookcontext
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +18,17 @@ import (
 	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
 
-const settings = `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"printf '{\"hookSpecificOutput\":{\"hookEventName\":\"SessionStart\",\"additionalContext\":\"仓库信息\"}}'"}]}]}}`
+// settingsWith 是配了几个 SessionStart hook 的设置：每个 hook 给一段附加上下文，照 contexts 的先后跑完。
+func settingsWith(contexts ...string) string {
+	var hooks []any
+	for i, text := range contexts {
+		out := harness.MustJSON(map[string]any{"hookSpecificOutput": map[string]any{"hookEventName": "SessionStart", "additionalContext": text}})
+		hooks = append(hooks, map[string]any{"type": "command", "command": fmt.Sprintf("sleep 0.%d; printf '%%s' '%s'", i*2, out)})
+	}
+	return harness.MustJSON(map[string]any{"hooks": map[string]any{"SessionStart": []any{map[string]any{"hooks": hooks}}}})
+}
+
+var settings = settingsWith("仓库信息")
 
 // serve 是假的 Messages API：压缩的请求回一段摘要，别的回 ok。
 func serve(w http.ResponseWriter, r *http.Request) {
@@ -143,4 +154,47 @@ func TestSessionStartHookContext(t *testing.T) {
 	c = start("--resume", session)
 	expect(t, "接着会话那一轮的输出", turn(c, "三"), []string{"hook:SessionStart:resume:仓库信息", "init", "result"})
 	expect(t, "接着会话后的记录", recorded(t, home, "一", "二", "三"), append(afterCompact, "user:三"))
+}
+
+// 剪掉的那几轮里写过的一段照样算有过：剪完接着会话，hook 再给同样的一段不再写（当前这条线上已经没有它了）。
+// 同一次里几个 hook 给了同样的一段，各写一遍。
+func TestHookContextInRewoundTurns(t *testing.T) {
+	harness.RequireClaude(t)
+	home := harness.NewHome(t)
+	server := httptest.NewServer(http.HandlerFunc(serve))
+	t.Cleanup(server.Close)
+	start := func(settings string, args ...string) *harness.Claude {
+		return harness.StartClaude(t, harness.ClaudeOptions{Home: home, BaseURL: server.URL, Settings: settings,
+			Args: append([]string{"--permission-mode", "default"}, args...)})
+	}
+	send := func(c *harness.Claude, prompt string) string {
+		id := harness.RandomUUID()
+		c.User(prompt, id, nil)
+		c.Until(90*time.Second, func(o map[string]any) bool { return harness.Str(o, "type") == "result" })
+		return id
+	}
+
+	c := start(settingsWith("甲", "甲"))
+	send(c, "一")
+	second := send(c, "二")
+	session := harness.Str(harness.SystemEvents(c.Events(), "init")[0], "session_id")
+	c.Close()
+	// 接着会话时 hook 多给了一段，写在「三」前面
+	c = start(settingsWith("甲", "乙"), "--resume", session)
+	send(c, "三")
+	before := []string{"hook:甲|甲", "user:一", "user:二", "hook:乙", "user:三"}
+	expect(t, "剪之前的记录", recorded(t, home, "一", "二", "三"), before)
+	c.Close()
+
+	// 新起的进程里从「二」剪掉（「乙」那个附件一起剪掉了），再发消息；之后再接着会话：都不再写「乙」
+	c = start(settingsWith("甲", "乙"), "--resume", session)
+	cut := c.Control(map[string]any{"subtype": "rewind_conversation", "target_message_uuid": second, "last_seen_user_message_uuid": second})
+	if harness.Str(cut, "subtype") != "success" {
+		t.Fatalf("没剪成：%v", cut)
+	}
+	send(c, "改写的二")
+	c.Close()
+	c = start(settingsWith("甲", "乙"), "--resume", session)
+	send(c, "四")
+	expect(t, "剪之后的记录", recorded(t, home, "一", "二", "三", "改写的二", "四"), append(before, "user:改写的二", "user:四"))
 }
