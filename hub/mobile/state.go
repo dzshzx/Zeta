@@ -113,7 +113,7 @@ type Chat struct {
 	Tasks     []tasks.Task           `json:"tasks"`
 	Todos     []Todo                 `json:"todos"`
 	Artifacts []coreapi.ArtifactInfo `json:"artifacts"`
-	Swarm     *coreapi.SwarmState    `json:"swarm"`
+	Swarm     *ChatSwarm             `json:"swarm"`
 	Process   bool                   `json:"process"`
 	Finished  []string               `json:"finished"`
 	// Composer 是输入栏（composer.go），对话还没打开成时为 null。
@@ -264,13 +264,7 @@ func (c *Core) fillConv(out *Chat, conv *chat.Conversation, u chat.Update, local
 	if out.Artifacts == nil {
 		out.Artifacts = []coreapi.ArtifactInfo{}
 	}
-	if s.Swarm != nil {
-		sw := *s.Swarm
-		if sw.Members == nil {
-			sw.Members = []coreapi.SwarmMember{}
-		}
-		out.Swarm = &sw
-	}
+	out.Swarm = chatSwarm(s.Swarm, locale)
 	out.Session = cmp.Or(s.Session, out.Session)
 	out.Title = cmp.Or(s.Title, out.Title)
 	if out.Title == "" {

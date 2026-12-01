@@ -40,6 +40,30 @@ type SwarmMemberView struct {
 	RoleText   string `json:"roleText,omitempty"`
 }
 
+// ChatSwarm 是对话状态里的协同工作板（Chat.Swarm）：核心的 conv.state.swarm，成员带按界面语言写好的状态文字。
+type ChatSwarm struct {
+	coreapi.SwarmState
+	Members []ChatSwarmMember `json:"members"`
+}
+
+// ChatSwarmMember 是 ChatSwarm 的一个成员，StatusText 是状态按界面语言出好的字（同看板上的说法）。
+type ChatSwarmMember struct {
+	coreapi.SwarmMember
+	StatusText string `json:"statusText"`
+}
+
+// chatSwarm 把核心的协同工作板状态 s 按界面语言 locale 填好状态文字；members 至少是空数组（iOS 按非空数组解码）。
+func chatSwarm(s *coreapi.SwarmState, locale string) *ChatSwarm {
+	if s == nil {
+		return nil
+	}
+	out := &ChatSwarm{SwarmState: *s, Members: make([]ChatSwarmMember, len(s.Members))}
+	for i, m := range s.Members {
+		out.Members[i] = ChatSwarmMember{SwarmMember: m, StatusText: chat.SwarmStatusText(m.Status, locale)}
+	}
+	return out
+}
+
 // SwarmAlertView 是移动端看板中的一条告警，在 coreapi.SwarmAlert 基础上附带已按当前界面语言填好的展示文案。
 type SwarmAlertView struct {
 	coreapi.SwarmAlert
