@@ -52,6 +52,14 @@ type Look struct {
 	PhoneArgs map[string]any `json:"phone_args,omitempty"`
 }
 
+// TitleIn 是标题在语言 lang 里怎么说：有种类码时从核心的文字表取，标题是原文时就是 Title。
+func (l Look) TitleIn(lang string) string {
+	if l.TitleCode == "" {
+		return l.Title
+	}
+	return locales.Msg{Key: l.TitleCode, Args: l.TitleArgs}.In(lang)
+}
+
 // ToolPresentation 是一次工具调用在聊天列表里展示所需的全部：样子（Look）和展开后的详情。
 // 详情可能是整份参数或整个文件（Write），不随推送下发，客户端要看时另取（docs/core.md）。
 type ToolPresentation struct {
@@ -499,27 +507,14 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 		parts := strings.SplitN(rest, "__", 2)
 		return lookText(IconPuzzle, strings.Join(parts, " · "), pretty())
 	}
+	// Antigravity 的写法 mcp_<服务器>_<工具>：分得出服务器的已由 helper/agystore 规范成 mcp__ 写法，到这里的分不出，整段作标题
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
-		return lookText(IconPuzzle, agyMcpTitle(rest), pretty())
+		return lookText(IconPuzzle, rest, pretty())
 	}
 	if strings.TrimSpace(name) == "" {
 		return lookMsg(IconWrench, locales.M("chatToolGeneric"), pretty(), lang)
 	}
 	return lookText(IconWrench, name, pretty())
-}
-
-// agyMcpTitle 是 Antigravity 的 MCP 工具名 mcp_<服务器>_<工具> 去掉前缀后的标题。配在用户级配置里的服务器已由
-// helper/agystore 规范成 mcp__<服务器>__<工具>，到这里的是它不认得的服务器（插件、工作区里配的）。Antigravity 照原样拼
-// 服务器名和工具名，两边都可能带下划线，所以只有剩下的部分恰好一个下划线时才分得出两段，写成「服务器 · 工具」；
-// 分不出时整段照原样，不猜。
-func agyMcpTitle(rest string) string {
-	if strings.Count(rest, "_") == 1 {
-		srv, tool, _ := strings.Cut(rest, "_")
-		if srv != "" && tool != "" {
-			return srv + " · " + tool
-		}
-	}
-	return rest
 }
 
 // presentPhoneTool 是手机工具 tool 的展示。in 是这次调用的整份参数：Antigravity 经 call_mcp_tool 调的（名字是 call_mcp_tool，

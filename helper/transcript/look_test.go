@@ -11,14 +11,13 @@ import (
 
 // Antigravity 给 MCP 工具起名是 mcp_<服务器>_<工具>（它的程序里是 "mcp_%s_%s"，工具说明是「This is a tool from the %s MCP
 // server.」），服务器名照原样拼进去。它从 Claude Code 迁来的服务器叫 migrated-claude_<名字>，名字里本来就有下划线。
+// 分得出服务器的名字由 helper/agystore 规范成 mcp__ 写法，还是这种写法到这里的都分不出。
 func TestAgyMcpNameWithUnderscoreServer(t *testing.T) {
 	runPresentCases(t, []presentCase{
 		// 只凭名字分不出服务器名在哪结束：整段照原样，不拆成「migrated-claude · codebase-memory-mcp_search_graph」
 		{"migrated-server", "mcp_migrated-claude_codebase-memory-mcp_search_graph", `{}`, "en", IconPuzzle,
 			"migrated-claude_codebase-memory-mcp_search_graph", "", "", ""},
 		{"tool-with-underscore", "mcp_github_create_issue", `{}`, "en", IconPuzzle, "github_create_issue", "", "", ""},
-		// 恰好一个下划线时只有一种分法
-		{"one-underscore", "mcp_windows-mcp_Click", `{}`, "en", IconPuzzle, "windows-mcp · Click", "", "", ""},
 	})
 }
 

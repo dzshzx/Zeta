@@ -26,6 +26,16 @@ func Dir(home string) string {
 	return filepath.Join(home, ".gemini", "antigravity-cli")
 }
 
+// ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
+func ConfigDir(home string) string {
+	return filepath.Join(home, ".gemini", "config")
+}
+
+// MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。
+func MCPConfigPath(home string) string {
+	return filepath.Join(ConfigDir(home), "mcp_config.json")
+}
+
 // SettingsPath 是 agy 用户设置文件 settings.json 的路径。
 func SettingsPath(agyDir string) string {
 	return filepath.Join(agyDir, "settings.json")
@@ -431,10 +441,14 @@ func plannerEventFor(st rawStep, sessionID string) map[string]any {
 }
 
 // NormalizeMCPToolName 把 agy 的 MCP 工具名规范化为 Zeta 统一格式（mcp__<server>__<tool>）：mcp_<服务器>_<工具> 按这台主机上
-// 配的服务器名切（mcpnames.go），对不上已知服务器名的原样留着。
+// 配的服务器名切（mcpnames.go）；对不上已知服务器名的，恰好分得出两段才切，否则原样留着。
 func NormalizeMCPToolName(name string) string {
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
 		if srv, tool, ok := splitMCPName(rest, configuredMCPServers()); ok {
+			return "mcp__" + srv + "__" + tool
+		}
+		// 没配的服务器（插件、工作区里配的）：剩下的部分恰好一个下划线时只有一种分法
+		if srv, tool, ok := strings.Cut(rest, "_"); ok && srv != "" && tool != "" && !strings.Contains(tool, "_") {
 			return "mcp__" + srv + "__" + tool
 		}
 	}

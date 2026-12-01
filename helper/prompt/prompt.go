@@ -260,14 +260,6 @@ func (p *Prompt) SuggestionLinesIn(lang string) []string {
 	return lines
 }
 
-// TitleIn 是要批准的工具调用的标题（Look.Title）在语言 lang 里怎么说：标题是原文时就是 Title。
-func (p *Prompt) TitleIn(lang string) string {
-	if p.TitleCode == "" {
-		return p.Title
-	}
-	return locales.Msg{Key: p.TitleCode, Args: p.TitleArgs}.In(lang)
-}
-
 // AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时按种类码出字，否则是原文。
 func (p *Prompt) AgentLabelIn(lang string) string {
 	if p.AgentLabelCode == "" {

@@ -22,7 +22,7 @@ func agySettingsPath(home string) string {
 }
 
 func agyConfigDir(home string) string {
-	return resolve(home, ".gemini/config")
+	return agystore.ConfigDir(home)
 }
 
 func agyRulesDir(home string) string {
@@ -38,7 +38,7 @@ func agyAgentsDir(home string) string {
 }
 
 func agyMcpConfigPath(home string) string {
-	return agyConfigDir(home) + "/mcp_config.json"
+	return agystore.MCPConfigPath(home)
 }
 
 // AgyCommonTools 与 AgyOtherTools 是 Antigravity CLI 的权限资源动作列表（供工具权限页展示）。
