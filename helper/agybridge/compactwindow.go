@@ -1,6 +1,7 @@
 package agybridge
 
 import (
+	"math"
 	"os"
 	"strconv"
 	"strings"
@@ -30,23 +31,35 @@ func compactWindow(size int64, override string) int64 {
 	return min(defaultCompactWindow, size)
 }
 
-// parseCompactOverride 把 AGY_CLI_AUTO_COMPACT_OVERRIDE 的值换成 token 数；认不出时是 0。
+// parseCompactOverride 把 AGY_CLI_AUTO_COMPACT_OVERRIDE 的值换成 token 数，超过模型窗口 size 时是 size；认不出时是 0。
+// 数字后面最多一个后缀（%、K/k、M/m），数字须是有限的正数。
 func parseCompactOverride(text string, size int64) int64 {
-	s := strings.ToUpper(strings.TrimSpace(text))
+	s := strings.TrimSpace(text)
 	scale := 1.0
-	switch {
-	case strings.HasSuffix(s, "%"):
-		scale = float64(size) / 100
-	case strings.HasSuffix(s, "K"):
-		scale = 1e3
-	case strings.HasSuffix(s, "M"):
-		scale = 1e6
+	if s != "" {
+		suffix := true
+		switch s[len(s)-1] {
+		case '%':
+			scale = float64(size) / 100
+		case 'K', 'k':
+			scale = 1e3
+		case 'M', 'm':
+			scale = 1e6
+		default:
+			suffix = false
+		}
+		if suffix {
+			s = s[:len(s)-1]
+		}
 	}
-	v, err := strconv.ParseFloat(strings.TrimRight(s, "%KM "), 64)
-	if err != nil || v <= 0 {
+	v, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || v <= 0 {
 		return 0
 	}
-	return int64(v * scale)
+	if n := v * scale; n < float64(size) {
+		return int64(n)
+	}
+	return size
 }
 
 // contextWindow 是这个会话实际能用到多大的上下文：agy 的自动压缩窗口（见 compactWindow）。变量从桥自己的环境里读，
