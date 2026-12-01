@@ -356,22 +356,24 @@ func (e *DebianEnv) startWith(command, linuxNameOverride string) (*sshlink.Proce
 	snap := e.snapshot(linuxNameOverride)
 	suBin := resolveSuBinary(snap.suBin)
 	cmd := exec.Command(suBin, "-c", snap.enterScript(command))
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
 	// 标准输出、标准错误用自己建的管道，不用 cmd.StdoutPipe、cmd.StderrPipe：那两个的读端在 cmd.Wait 看到进程退出时就被关掉，
 	// 调用方还没读走的输出会丢，做不到 sshlink.Process 写明的那几条。
 	stdout, stdoutW, outErr := outputPipe()
 	stderr, stderrW, errErr := outputPipe()
-	if err = errors.Join(outErr, errErr); err == nil {
+	err := errors.Join(outErr, errErr)
+	// 标准输入的管道由 cmd 管：它给子进程的那头只在 cmd.Start 里关（起没起成都关），所以前面都成了、马上要 Start 时才建
+	var stdin io.WriteCloser
+	if err == nil {
+		stdin, err = cmd.StdinPipe()
+	}
+	if err == nil {
 		cmd.Stdout, cmd.Stderr = stdoutW, stderrW
 		err = cmd.Start()
 	}
 	// 写端已经交给子进程（没起成就没人写了）：这边关掉，子进程那头都关了读端才读得到结尾。没建成的那条是 nil，关它只返回出错
 	_, _ = stdoutW.Close(), stderrW.Close()
 	if err != nil {
-		_, _, _ = stdin.Close(), stdout.f.Close(), stderr.f.Close()
+		_, _ = stdout.f.Close(), stderr.f.Close()
 		return nil, err
 	}
 	p := &debianProcess{cmd: cmd, stdin: stdin, stdout: stdout, stderr: stderr, suBin: suBin, busybox: snap.cfg.BusyBox}
