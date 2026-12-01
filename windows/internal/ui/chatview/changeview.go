@@ -18,7 +18,7 @@ const (
 
 // changeView 是一步文件改动的对比：算好的改动，展开全部没有，以及给 mygo 对比视图的状态（换了显示的行数时重建）。
 type changeView struct {
-	change   *fileChange
+	patch    *items.Patch
 	added    int
 	removed  int
 	total    int
@@ -35,11 +35,8 @@ func (ch *Chat) changeView(s items.Step) *changeView {
 	if v, ok := ch.changes[s.ID]; ok {
 		return v
 	}
-	var v *changeView
-	if f := changeOf(s); f != nil {
-		v = &changeView{change: f}
-		v.added, v.removed, v.total = f.counts()
-	}
+	v := &changeView{patch: s.Patch}
+	v.added, v.removed, v.total = patchCounts(s.Patch)
 	ch.changes[s.ID] = v
 	return v
 }
@@ -63,8 +60,8 @@ func (v *changeView) state() *editor.DiffState {
 	if v.diff != nil && v.shown == v.limit() {
 		return v.diff
 	}
-	shown := takeLines(v.change.hunks, v.limit())
-	numbered := v.change.numbered
+	shown := takeLines(v.patch.Hunks, v.limit())
+	numbered := v.patch.Numbered
 	d := &editor.DiffState{
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
@@ -207,7 +204,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	border := t.Text.Alpha(0.08)
 	ui.Column(c).FillWidth().Radius(10).Border(1, border).Background(t.Text.Alpha(0.02)).Clip().Children(func() {
 		if !header {
-			if label := v.change.label(); label != "" {
+			if label := patchLabel(v.patch); label != "" {
 				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).Padding(6, 10, 2, 10)
 			}
 			changeBody(c, v)
@@ -231,10 +228,10 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 // changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
 func changeBody(c *ui.Context, v *changeView) {
 	t := c.Theme()
-	f := v.change
+	p := v.patch
 	if v.total == 0 {
 		note := locales.ChatNoChanges()
-		if f.kind == createChange {
+		if p.Created {
 			note = locales.ChatEmptyFile()
 		}
 		ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).Padding(8, 10)
@@ -244,7 +241,7 @@ func changeBody(c *ui.Context, v *changeView) {
 	if v.long() {
 		expandToggle(c, v)
 	}
-	if f.truncated {
+	if p.Truncated {
 		ui.Text(c, locales.ChatDiffClipped()).FontSize(11).TextColor(t.TextMuted).Padding(0, 10, 7, 10)
 	}
 }
@@ -252,17 +249,17 @@ func changeBody(c *ui.Context, v *changeView) {
 // changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：新建或修改的图标、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	t := c.Theme()
-	f := v.change
+	p := v.patch
 	ic := iconEdit
-	if f.kind == createChange {
+	if p.Created {
 		ic = iconFileAdd
 	}
-	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(f.path).Children(func() {
+	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(p.Path).Children(func() {
 		ui.Icon(c, ic).FontSize(14).TextColor(inkOf(t).icon)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(f.path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
+			ui.Text(c, baseName(p.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
 				Ellipsis("…").Shrink(1)
-			if label := f.label(); label != "" {
+			if label := patchLabel(p); label != "" {
 				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			}
 		})

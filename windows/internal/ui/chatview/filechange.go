@@ -10,31 +10,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// changeKind 是一次改文件的方式。
-type changeKind int
-
-const (
-	editChange      changeKind = iota // 改了其中几处
-	createChange                      // 新建（或还不知道是不是新建的 Write）
-	overwriteChange                   // 整份重写已有的文件
-)
-
-// fileChange 是一次改文件的工具调用改了什么。
-type fileChange struct {
-	path  string
-	kind  changeKind
-	hunks []items.Hunk
-	// numbered：行号是文件里的真实行号；核心只按新旧字符串对比出来的不知道在第几行，不显示行号。
-	numbered bool
-	// truncated：核心截断过过长的参数，对比只到截断处。
-	truncated bool
-	// replaceAll：文件里所有相同的片段都换了。
-	replaceAll bool
-}
-
-// counts 是增、删的行数和对比的总行数。
-func (f *fileChange) counts() (added, removed, total int) {
-	for _, h := range f.hunks {
+// patchCounts 是改动 p 增、删的行数和对比的总行数。
+func patchCounts(p *items.Patch) (added, removed, total int) {
+	for _, h := range p.Hunks {
 		for _, l := range h.Lines {
 			switch l.Kind {
 			case items.Added:
@@ -48,34 +26,17 @@ func (f *fileChange) counts() (added, removed, total int) {
 	return added, removed, total
 }
 
-// label 是改动方式的说明；普通的改动没有。
-func (f *fileChange) label() string {
+// patchLabel 是改动 p 的改动方式的说明；普通的改动没有。
+func patchLabel(p *items.Patch) string {
 	switch {
-	case f.kind == createChange:
+	case p.Created:
 		return locales.ChatNewFile()
-	case f.kind == overwriteChange:
+	case p.Overwrite:
 		return locales.ChatRewritten()
-	case f.replaceAll:
+	case p.ReplaceAll:
 		return locales.ChatReplaceAll()
 	}
 	return ""
-}
-
-// changeOf 是一步改文件的工具调用画成什么：照核心下发的改动（items.Step 的 Patch）画，核心按工具名和参数算好，
-// 这里不认工具名。不是改文件的一步、没改成的（核心不给 Patch，照普通步骤显示报错）返回 nil。
-func changeOf(s items.Step) *fileChange {
-	p := s.Patch
-	if p == nil {
-		return nil
-	}
-	kind := editChange
-	switch {
-	case p.Created:
-		kind = createChange
-	case p.Overwrite:
-		kind = overwriteChange
-	}
-	return &fileChange{path: p.Path, kind: kind, hunks: p.Hunks, numbered: p.Numbered, truncated: p.Truncated, replaceAll: p.ReplaceAll}
 }
 
 // joinLines 把各行连起来，每行都带换行：对比视图按行比较时最后一行不会因为有没有换行而算作改了。
