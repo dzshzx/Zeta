@@ -16,59 +16,16 @@ set -euo pipefail
 
 [[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "只在模拟器上跑（不设 ZETA_DEVICE=phone）"; exit 2; }
 
-DIAG=/data/user/0/$PKG/files/diag
-SVC=$PKG/com.dzshzx.zeta.phone.ZetaAccessibilityService
-# 子进程正常运行过的门槛，对应 ZetaHubClient.STABLE_UPTIME_MS
-STABLE_SEC=30
 # 连续启动失败到这么多次时不再跟着退出，对应 ZetaHubClient.MAX_START_FAILURES
 MAX_FAILURES=3
-
-app_pid() { android "pidof $PKG || true" | tr -d '\r' | cut -d' ' -f1; }
-
-# hub_of <应用进程号>：父进程是它、可执行文件是 libzeta_hub*.so 的那个进程的进程号；没有时为空
-hub_of() {
-  android "for d in /proc/[0-9]*; do [ \"\$(cut -d' ' -f4 \$d/stat 2>/dev/null)\" = $1 ] || continue; \
-case \$(readlink \$d/exe 2>/dev/null) in *libzeta_hub*) echo \${d#/proc/} ;; esac; done; true" | tr -d '\r' | head -n 1
-}
-
-# hub_pid：测试版主进程的 zeta-hub 子进程的进程号；没有时为空
-hub_pid() {
-  local app
-  app=$(app_pid)
-  [[ -n $app ]] || return 0
-  hub_of "$app"
-}
-
-alive() { [[ $(android "[ -d /proc/$1 ] && echo yes || echo no" | tr -d '\r') == yes ]]; }
 
 # age <进程号>：进程起来了多少秒（/proc/uptime 减去 stat 第 22 项的启动时刻）
 age() {
   android "hz=\$(getconf CLK_TCK 2>/dev/null || echo 100); awk -v t=\$(cut -d' ' -f22 /proc/$1/stat) -v hz=\$hz '{ printf \"%d\", \$1 - t / hz }' /proc/uptime" | tr -d '\r'
 }
 
-# a11y_on：测试版的无障碍服务在启用列表里，且无障碍总开关开着
-a11y_on() {
-  [[ $(android "settings get secure enabled_accessibility_services" | tr -d '\r') == *"$SVC"* &&
-    $(android "settings get secure accessibility_enabled" | tr -d '\r') == 1 ]]
-}
-
-exits_json() { android "cat $DIAG/hub-exits.json 2>/dev/null || echo '{}'" | tr -d '\r'; }
-
-# until_ok <最多等几秒> <命令…>：每半秒试一次命令，成了返回 0；到点还不成返回 1
-until_ok() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 0.5
-  done
-}
-
-hub_up() { [[ -n $(hub_pid) ]]; }
 hub_older() { (($(age "$1") > STABLE_SEC)); }
-gone() { ! alive "$1"; }
 relaunched() { local p; p=$(app_pid); [[ -n $p && $p != "$1" ]]; }
-failures_at() { (($(exits_json | jq '.failures // 0') == $1)); }
 exits_at() { (($(exits_json | jq '.exits // 0') == $1)); }
 
 # 一、准备：只往启用列表里追加测试版的无障碍服务，别的服务原样留着
@@ -87,7 +44,7 @@ alive "$app" || { echo "应用进程 $app 在杀子进程之前就没了"; exit 
 echo "应用进程 $app，zeta-hub $hub 已运行 $(age "$hub") 秒"
 android "kill -9 $hub"
 t0=$SECONDS
-until_ok 15 gone "$app" || { echo "kill -9 zeta-hub 后 15 秒应用进程 $app 还在"; exit 1; }
+until_ok 15 pid_gone "$app" || { echo "kill -9 zeta-hub 后 15 秒应用进程 $app 还在"; exit 1; }
 echo "应用进程跟着退出（$((SECONDS - t0)) 秒）"
 until_ok 60 relaunched "$app" || { echo "60 秒内系统没把应用拉起来"; exit 1; }
 app2=$(app_pid)
@@ -132,7 +89,7 @@ for n in $(seq 1 $((MAX_FAILURES - 1))); do
   android "kill -9 $young_hub"
   quick_pids+=("$young_hub")
   total=$((total + 1))
-  until_ok 15 gone "$app" || { echo "第 $n 次很快被杀后应用进程 $app 应跟着退出"; exit 1; }
+  until_ok 15 pid_gone "$app" || { echo "第 $n 次很快被杀后应用进程 $app 应跟着退出"; exit 1; }
   until_ok 60 relaunched "$app" || { echo "第 $n 次很快被杀后 60 秒内系统没把应用拉起来"; exit 1; }
   until_ok 10 failures_at "$n" || { echo "连续启动失败应是 $n：$(exits_json | jq -c '{exits, failures}')"; exit 1; }
   until_ok 20 a11y_on || { echo "第 $n 次拉起后无障碍服务不在启用状态"; exit 1; }
@@ -175,7 +132,7 @@ echo "诊断页看得到这几次退出"
 
 # 六、收尾：结束应用进程（root kill -9，不 force-stop）再直接打开应用，新的子进程稳定运行满门槛，连续启动失败归零
 android "kill -9 $app"
-until_ok 15 gone "$app" || { echo "应用进程 $app 没结束"; exit 1; }
+until_ok 15 pid_gone "$app" || { echo "应用进程 $app 没结束"; exit 1; }
 android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity >/dev/null"
 until_ok 30 hub_up || { echo "收尾时没等到新的 zeta-hub 子进程"; exit 1; }
 until_ok $((STABLE_SEC + 30)) failures_at 0 || { echo "收尾时连续启动失败没归零：$(exits_json | jq -c '{failures}')"; exit 1; }

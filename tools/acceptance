@@ -27,22 +27,26 @@ items=(
 names=()
 for it in "${items[@]}"; do names+=("${it%%|*}"); done
 
+# 算这次改动涉及的文件，以及哪些路径进不了测试版（和合入前检查共用）
+# shellcheck source=scripts/changed-files.sh
+source scripts/changed-files.sh
+
 # 规则表：改了哪些路径会影响哪几项。一行「路径模式|项目名…」，模式里的 * 也匹配 /；从上到下取第一条对得上的。
-# 项目名为空是影响不到任何一项，all 是全部。成套验收里的设备脚本自己被改时只影响它那一项，假 Claude 的剧本只影响用到它的
-# 那几项（都在规则表之前判断，见 rule_for）。
+# 项目名为空是影响不到任何一项，all 是全部。三种文件在规则表之前判断（见 rule_for）：进不了测试版的路径（outside_app，
+# 文档、别的端、发版工具）影响不到任何一项；成套验收里的设备脚本自己被改时只影响它那一项；假 Claude 的剧本只影响用到它的那几项。
 # 七项都用假 Claude 走一轮对话，区别在各自多验的那一面：远程连接、交接、进程退出、设备上存着的数据。
 # 所以对话主干的改动跑本机对话，再加一条经远程主机的和一条交接的；只动某一面的改动加跑那一面的几项。
 # 没写进来的路径落到最后一条，全部都跑；每条规则都要对得上仓里至少一个文件，对不上时报错（目录改名、删掉以后规则要跟着改）。
+main='local-chat remote-host handoff-external'
+remote='local-chat remote-host remote-direct remote-network-change handoff-external'
+handoff='local-chat handoff-external'
+process='local-chat hub-exit'
+stored='local-chat upgrade'
 rules=(
-  # 影响不到测试版和设备脚本的：文档、别的端、检查与发版工具、测试代码
+  # 进了仓但影响不到测试版和设备脚本的：其余的说明文件、检查脚本、测试代码
   '*.md|'
-  'docs/*|'
   '.git*|'
-  'windows/*|'
-  'ios/*|'
   'scripts/*|'
-  'tools/release/*|'
-  'tools/shots|'
   '*_test.go|'
   '*/testdata/*|'
   'app/src/test/*|'
@@ -61,66 +65,66 @@ rules=(
   'helper/agystore/*|local-chat'
   'helper/agyacct/*|local-chat'
   # 远程连接（设备清单存在设备上，升级测试也看它）
-  'app/src/main/kotlin/com/dzshzx/zeta/core/RemoteHosts.kt|local-chat remote-host remote-direct remote-network-change handoff-external upgrade'
-  'client/sshlink/*|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'client/hostlink/*|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'hub/host/*|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'hub/connect.go|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'hub/remote.go|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'hub/hostname.go|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'helper/host/*|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'helper/hosts.go|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'helper/hostlink.go|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/ssh/*|local-chat remote-host remote-direct remote-network-change handoff-external'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SshService.kt|local-chat remote-host remote-direct remote-network-change handoff-external'
+  "app/src/main/kotlin/com/dzshzx/zeta/core/RemoteHosts.kt|$remote upgrade"
+  "client/sshlink/*|$remote"
+  "client/hostlink/*|$remote"
+  "hub/host/*|$remote"
+  "hub/connect.go|$remote"
+  "hub/remote.go|$remote"
+  "hub/hostname.go|$remote"
+  "helper/host/*|$remote"
+  "helper/hosts.go|$remote"
+  "helper/hostlink.go|$remote"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/ssh/*|$remote"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SshService.kt|$remote"
   # 交接与占用
-  'helper/handoff.go|local-chat handoff-external'
-  'helper/takeover.go|local-chat handoff-external'
-  'helper/end.go|local-chat handoff-external'
-  'helper/endelsewhere.go|local-chat handoff-external'
-  'helper/occupantwhere.go|local-chat handoff-external'
-  'helper/idle.go|local-chat handoff-external'
-  'hub/handoff.go|local-chat handoff-external'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SessionHandoff.kt|local-chat handoff-external'
+  "helper/handoff.go|$handoff"
+  "helper/takeover.go|$handoff"
+  "helper/end.go|$handoff"
+  "helper/endelsewhere.go|$handoff"
+  "helper/occupantwhere.go|$handoff"
+  "helper/idle.go|$handoff"
+  "hub/handoff.go|$handoff"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SessionHandoff.kt|$handoff"
   # 进程与启动
-  'helper/main.go|local-chat hub-exit'
-  'helper/serve.go|local-chat hub-exit'
-  'helper/proc.go|local-chat hub-exit'
-  'hub/cmd/*|local-chat hub-exit'
-  'hub/androidbridge/*|local-chat hub-exit'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt|local-chat hub-exit'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubProtocol.kt|local-chat hub-exit'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubAssets.kt|local-chat hub-exit'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/AgentService.kt|local-chat hub-exit'
-  'app/src/main/kotlin/com/dzshzx/zeta/ZetaApp.kt|local-chat hub-exit'
-  'app/src/main/assets/*|local-chat hub-exit'
+  "helper/main.go|$process"
+  "helper/serve.go|$process"
+  "helper/proc.go|$process"
+  "hub/cmd/*|$process"
+  "hub/androidbridge/*|$process"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubClient.kt|$process"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/ZetaHubProtocol.kt|$process"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/hub/HubAssets.kt|$process"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/AgentService.kt|$process"
+  "app/src/main/kotlin/com/dzshzx/zeta/ZetaApp.kt|$process"
+  "app/src/main/assets/*|$process"
   # 存在设备上的数据：设置、置顶、排序、草稿、常用指令
-  'hub/settings/*|local-chat upgrade'
-  'hub/pins.go|local-chat upgrade'
-  'hub/order.go|local-chat upgrade'
-  'client/drafts/*|local-chat upgrade'
+  "hub/settings/*|$stored"
+  "hub/pins.go|$stored"
+  "hub/order.go|$stored"
+  "client/drafts/*|$stored"
   # 草稿的写入方：Android 经 drafts.* 交来、iOS 由输入栏记（输入栏也在对话主干上）
-  'hub/mobile/drafts_bridge.go|local-chat upgrade'
-  'hub/mobile/composer.go|local-chat remote-host handoff-external upgrade'
-  'helper/storage.go|local-chat upgrade'
-  'helper/storage_plans.go|local-chat upgrade'
-  'helper/config.go|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/Settings.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SettingsOf.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/PrefStore.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/PrefsListStore.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SharedPrefStore.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/ComposerDrafts.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SavedPrompts.kt|local-chat upgrade'
-  'app/src/main/kotlin/com/dzshzx/zeta/core/SessionSort.kt|local-chat upgrade'
+  "hub/mobile/drafts_bridge.go|$stored"
+  "hub/mobile/composer.go|$main upgrade"
+  "helper/storage.go|$stored"
+  "helper/storage_plans.go|$stored"
+  "helper/config.go|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/Settings.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SettingsOf.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/PrefStore.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/PrefsListStore.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SharedPrefStore.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/ComposerDrafts.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SavedPrompts.kt|$stored"
+  "app/src/main/kotlin/com/dzshzx/zeta/core/SessionSort.kt|$stored"
   # 界面
   'app/src/main/kotlin/com/dzshzx/zeta/ui/*|local-chat'
   # 账号逻辑：起 claude 时带不带中转设置由它定，本机和远程主机上各起一次
   'cli/*|local-chat remote-host'
   # 对话主干：核心、中枢、Android 一侧其余的代码
-  'helper/*|local-chat remote-host handoff-external'
-  'hub/*|local-chat remote-host handoff-external'
-  'app/src/main/*|local-chat remote-host handoff-external'
+  "helper/*|$main"
+  "hub/*|$main"
+  "app/src/main/*|$main"
   # 其余（构建配置、依赖、没归类的新目录）
   '*|all'
 )
@@ -130,10 +134,12 @@ usage() {
   exit 2
 }
 
-# rule_for <文件>：第一条对得上的规则的序号。两种文件不查规则表，输出「item:<项目名…>」（可以一项都没有）：
-# 成套验收里的设备脚本是它自己那一项；假 Claude 的剧本是脚本里写着它的那几项，各脚本共用的 lib.sh 里写着它时是全部。
+# rule_for <文件>：第一条对得上的规则的序号。三种文件不查规则表，输出「item:<项目名…>」（可以一项都没有）：
+# 进不了测试版的路径一项都没有；成套验收里的设备脚本是它自己那一项；假 Claude 的剧本是脚本里写着它的那几项，
+# 各脚本共用的 lib.sh 里写着它时是全部。
 rule_for() {
   local f=$1 i it hit=
+  outside_app "$f" && { echo "item:"; return; }
   for it in "${items[@]}"; do
     [[ ${it##*|} == "$f" ]] && { echo "item:${it%%|*}"; return; }
   done
@@ -174,8 +180,6 @@ check_rules() {
 declare -A picked=()
 select_by_change() {
   local files f r hit n
-  # shellcheck source=scripts/changed-files.sh
-  source scripts/changed-files.sh
   files=$(changed_files) || return 1
   [[ -n $files ]] || return 1
   while IFS= read -r f; do

@@ -10,39 +10,12 @@
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
 
-DIAG=/data/user/0/$PKG/files/diag
-# 子进程正常运行过的门槛，对应 ZetaHubClient.STABLE_UPTIME_MS
-STABLE_SEC=30
-
-app_pid() { android "pidof $PKG || true" | tr -d '\r' | cut -d' ' -f1; }
-hub_pid() {
-  local app
-  app=$(app_pid)
-  [[ -n $app ]] || return 0
-  android "for d in /proc/[0-9]*; do [ \"\$(cut -d' ' -f4 \$d/stat 2>/dev/null)\" = $app ] || continue; \
-case \$(readlink \$d/exe 2>/dev/null) in *libzeta_hub*) echo \${d#/proc/} ;; esac; done; true" | tr -d '\r' | head -n 1
-}
-hub_up() { [[ -n $(hub_pid) ]]; }
-alive() { [[ $(android "[ -d /proc/$1 ] && echo yes || echo no" | tr -d '\r') == yes ]]; }
-gone() { ! alive "$1"; }
-exits_json() { android "cat $DIAG/hub-exits.json 2>/dev/null || echo '{}'" | tr -d '\r'; }
 failures() { exits_json | jq '.failures // 0'; }
 failures_above() { (($(failures) > $1)); }
-failures_at() { (($(failures) == $1)); }
-until_ok() {
-  local deadline=$((SECONDS + $1))
-  shift
-  until "$@"; do
-    ((SECONDS < deadline)) || return 1
-    sleep 0.5
-  done
-}
 # 顶栏的模型胶囊（没开成时是「Claude · 默认」）；点开的模型菜单里有 Sonnet 说明中枢下发了这个对话的模型清单
 PILL='^Claude · '
 open_menu() { vd tap-text "$PILL" >/dev/null; sleep 1; }
-back() { android "input -d $DISPLAY_ID keyevent KEYCODE_BACK" || true; sleep 1; }
-SVC=$PKG/com.dzshzx.zeta.phone.ZetaAccessibilityService
-a11y_on() { [[ $(android "settings get secure enabled_accessibility_services" | tr -d "\r") == *"$SVC"* ]]; }
+back() { vd key KEYCODE_BACK >/dev/null || true; sleep 1; }
 nodes_ready() { vd nodes "." 2>/dev/null | grep -q .; }
 
 until_ok 60 hub_up || { echo "60 秒内没等到测试版的 zeta-hub 子进程"; exit 1; }
@@ -57,7 +30,7 @@ trap restore EXIT
 android "chmod 600 $BIN"
 app=$(app_pid)
 android "kill -9 $app"
-until_ok 15 gone "$app" || { echo "应用进程 $app 没结束"; exit 1; }
+until_ok 15 pid_gone "$app" || { echo "应用进程 $app 没结束"; exit 1; }
 before=$(failures)
 android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity >/dev/null"
 until_ok 20 failures_above "$before" || { echo "20 秒内中枢没有启动失败：$(exits_json | jq -c '{failures}')"; exit 1; }
