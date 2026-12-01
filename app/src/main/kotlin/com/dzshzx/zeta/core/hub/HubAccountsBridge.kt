@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.objectList
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optObject
-import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.relayModel
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
@@ -45,7 +44,7 @@ internal data class HubAccountsPatch(
     val quotaSnapshot: QuotaSnapshot?,
     val quotaRefreshing: Boolean,
     val quotaError: String?,
-    /** 在用的登录已失效（中枢的 `quota_login_ended`）：这时没有额度快照，额度那里只说一句。 */
+    /** 在用的登录已失效（中枢额度视图 `quota` 的 `login_ended`）：这时没有额度快照，额度那里只说一句。 */
     val quotaLoginEnded: Boolean = false,
 )
 
@@ -652,7 +651,7 @@ internal object HubAccountsDecoder {
             quotaSnapshot = quotaSnapshot,
             quotaRefreshing = obj.flag("quota_refreshing"),
             quotaError = obj.str("quota_error")?.ifBlank { null },
-            quotaLoginEnded = relay == null && obj.flag("quota_login_ended"),
+            quotaLoginEnded = obj.optObject("quota")?.flag("login_ended") == true,
         )
     }
 
@@ -683,9 +682,8 @@ internal object HubAccountsDecoder {
             organization = obj.str("organization").orEmpty(),
             displayName = displayName,
             subscription = obj.str("subscription").orEmpty(),
-            refreshExpiresAt = obj.long("refresh_expires_at")?.takeIf { it > 0L },
             planName = obj.str("plan").orEmpty(),
-            loginEnded = obj.flag("login_ended"),
+            expired = obj.flag("expired"),
         )
     }
 

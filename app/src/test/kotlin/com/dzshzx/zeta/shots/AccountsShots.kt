@@ -78,7 +78,7 @@ class AccountsShots : ShotTest() {
 
     /** claude-switch 给的样子：id 是账号名。 */
     private fun account(id: String, email: String, org: String = "", subscription: String = "max") =
-        ClaudeAccount(id, email, org, "", subscription, null)
+        ClaudeAccount(id, email, org, "", subscription)
 
     /** 在用的是 claude，另外存着 claude-b（团队号）。 */
     private fun accountsState(): AccountsState {
@@ -140,7 +140,7 @@ class AccountsShots : ShotTest() {
     /** 在用的 claude 登录已失效：额度一组只说一句，这一行右侧是“重新登录”，说明末尾标着。 */
     @Test
     fun accountsCurrentLoginEnded() {
-        val current = account("claude", "shots@example.invalid").copy(loginEnded = true)
+        val current = account("claude", "shots@example.invalid").copy(expired = true)
         val state =
             accountsState().let {
                 it.copy(current = current, all = listOf(current) + it.all.drop(1))
@@ -153,7 +153,7 @@ class AccountsShots : ShotTest() {
     fun accountsSavedLoginEnded() {
         val state =
             accountsState().let {
-                it.copy(all = listOf(it.all[0], it.all[1].copy(loginEnded = true)))
+                it.copy(all = listOf(it.all[0], it.all[1].copy(expired = true)))
             }
         shootAccounts("accounts-saved-login-ended", state)
     }

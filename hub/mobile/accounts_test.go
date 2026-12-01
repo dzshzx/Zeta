@@ -200,11 +200,11 @@ func TestAccountsLoginEnded(t *testing.T) {
 		return !r.Accounts.Reading() && !r.Quota.Refreshing() && r.Quota.LoginEnded()
 	})
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
-	if a := v.Accounts[0]; !a.Current || !a.Expired || !a.LoginEnded || v.Accounts[1].Expired || v.Accounts[1].LoginEnded {
+	if a := v.Accounts[0]; !a.Current || !a.Expired || v.Accounts[1].Expired {
 		t.Fatalf("账号 %+v", v.Accounts)
 	}
 	if q := v.Quota; q == nil || !q.LoginEnded || q.Footnote != "登录已失效" || len(q.Windows) != 0 || q.Unavailable ||
-		!v.QuotaLoginEnded || v.QuotaSnapshot != nil {
+		v.QuotaSnapshot != nil {
 		t.Fatalf("额度 %+v，快照 %+v", v.Quota, v.QuotaSnapshot)
 	}
 }

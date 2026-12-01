@@ -49,7 +49,7 @@ func newHost(t *testing.T) *testHost {
 }
 
 func (h *testHost) host() *Host {
-	return &Host{Home: h.home, Package: "zeta", Gate: &Gate{}, Wait: time.Second}
+	return &Host{Home: h.home, Package: "zeta", Gate: NewGate(), Wait: time.Second}
 }
 
 // login 写一份假的登录：~/.claude.json 里的账号身份，凭据里假的令牌和订阅类型。

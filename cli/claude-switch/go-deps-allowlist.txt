@@ -1,2 +1,0 @@
-# claude-switch（cli/claude-switch/...）链接的第三方 Go 模块：没有，只用标准库。zeta-helper 链接它的 account、claudeswitch 包，
-# 所以单独核对：这里多出一行，zeta-helper 的第三方清单就要跟着改。

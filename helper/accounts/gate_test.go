@@ -103,14 +103,3 @@ func TestGateCloseStopsWaitingForProcesses(t *testing.T) {
 		t.Fatal("没换成的不该动登录")
 	}
 }
-
-// nil 的 Gate 不拦也不等。
-func TestNilGate(t *testing.T) {
-	var g *Gate
-	ctx, leave, err := g.Enter(context.Background())
-	if err != nil || ctx == nil {
-		t.Fatal(err)
-	}
-	leave()
-	g.Close()
-}

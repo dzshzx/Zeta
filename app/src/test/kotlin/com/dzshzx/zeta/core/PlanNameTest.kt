@@ -18,11 +18,11 @@ class PlanNameTest {
     fun accountShowsThePlanNameTheCoreGives() {
         val accounts =
             listOf(
-                ClaudeAccount("claude", "a@example.com", "", "", "max", null, planName = "Ultra"),
-                ClaudeAccount("claude-b", "b@example.com", "", "", "max", null, planName = "Max"),
-                ClaudeAccount("claude-c", "c@example.com", "", "", "pro", null),
-                ClaudeAccount("claude-d", "d@example.com", "", "", "enterprise", null),
-                ClaudeAccount("claude-e", "e@example.com", "", "", "", null),
+                ClaudeAccount("claude", "a@example.com", "", "", "max", planName = "Ultra"),
+                ClaudeAccount("claude-b", "b@example.com", "", "", "max", planName = "Max"),
+                ClaudeAccount("claude-c", "c@example.com", "", "", "pro"),
+                ClaudeAccount("claude-d", "d@example.com", "", "", "enterprise"),
+                ClaudeAccount("claude-e", "e@example.com", "", "", ""),
             )
         assertEquals("Ultra", accounts.first().plan)
         // 订阅类型照旧：给仍按它判断的地方用
@@ -48,12 +48,11 @@ class PlanNameTest {
     @Test
     fun loginStatusUsesThePlanNameOfTheListedAccount() {
         val status = obj("""{"loggedIn":true,"email":"a@example.com","subscriptionType":"max"}""")
-        val ultra =
-            ClaudeAccount("claude", "a@example.com", "", "", "max", null, planName = "Ultra")
+        val ultra = ClaudeAccount("claude", "a@example.com", "", "", "max", planName = "Ultra")
         assertEquals("Ultra", AccountStatus.fromAuthStatus(status, ultra).plan)
         // 核心没列出账号（或它没有展示名）：把 auth status 的订阅类型写成显示名，不再露出小写的 max
         assertEquals("Max", AccountStatus.fromAuthStatus(status, null).plan)
-        val bare = ClaudeAccount("claude", "a@example.com", "", "", "max", null)
+        val bare = ClaudeAccount("claude", "a@example.com", "", "", "max")
         assertEquals("Max", AccountStatus.fromAuthStatus(status, bare).plan)
         // 没有订阅类型（API key 登录）：没有套餐
         val apiKey = obj("""{"loggedIn":true,"email":null}""")

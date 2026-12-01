@@ -68,7 +68,7 @@ func newEnvAt(home, name string) *env {
 		searchTime:  searchTime,
 		searchLimit: searchLimit,
 		summaries:   newSummaryCache(),
-		accountGate: &accounts.Gate{},
+		accountGate: accounts.NewGate(),
 	}
 }
 

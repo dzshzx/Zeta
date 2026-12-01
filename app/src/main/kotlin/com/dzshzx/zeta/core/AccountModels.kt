@@ -10,20 +10,15 @@ data class ClaudeAccount(
     val organization: String,
     val displayName: String,
     val subscription: String,
-    val refreshExpiresAt: Long?,
     val planName: String = "",
-    /** 核心判定这个账号的登录已失效（续期令牌没了或被判无效）。 */
-    val loginEnded: Boolean = false,
+    /** 登录已失效，只能重新登录（中枢判的 `expired`：Claude Code 结束了这份登录，或续期凭证到期）。 */
+    val expired: Boolean = false,
 ) {
     val title: String
         get() = email.ifBlank { displayName.ifBlank { id } }
 
     val plan: String
         get() = planLabel(planName, subscription)
-
-    /** 登录已失效：核心说的 [loginEnded]，或续期令牌已到期。 */
-    fun expired(now: Long): Boolean =
-        loginEnded || (refreshExpiresAt != null && refreshExpiresAt <= now)
 }
 
 /** 套餐的显示名：核心给的展示名 [plan] 不为空就用它，否则把订阅类型 [subscription] 首字母大写。 */

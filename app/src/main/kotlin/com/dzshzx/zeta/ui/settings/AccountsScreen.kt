@@ -196,7 +196,6 @@ internal fun AccountsScreen(
             item(key = "accounts") {
                 AccountsGroup(
                     service = service,
-                    now = now,
                     onSwitch = { confirming = it },
                     onRemove = { removing = it },
                     onAdd = { service.prepareLogin { adding = true } },
@@ -273,9 +272,7 @@ private fun AccountDialogs(
  */
 @Composable
 private fun QuotaGroup(quota: QuotaService, now: Long) {
-    val note =
-        quota.relay?.let { Strings.settingsAccountsQuotaRelay(it) }
-            ?: Strings.settingsAccountsLoginEnded().takeIf { quota.loginEnded }
+    val note = quota.unavailableNote
     if (note != null) {
         PreferenceGroup(title = Strings.settingsAccountsQuota()) {
             item(key = "note") { BasicComponent(title = note) }
@@ -317,7 +314,6 @@ private fun QuotaGroup(quota: QuotaService, now: Long) {
 @Composable
 private fun AccountsGroup(
     service: AccountService,
-    now: Long,
     onSwitch: (ClaudeAccount) -> Unit,
     onRemove: (ClaudeAccount) -> Unit,
     onAdd: () -> Unit,
@@ -337,7 +333,7 @@ private fun AccountsGroup(
         }
         state?.all?.forEach { account ->
             val isCurrent = account.id == state.current?.id
-            val summary = accountSummary(account, now)
+            val summary = accountSummary(account)
             item(key = account.id) {
                 AccountRow(
                     account,
@@ -346,7 +342,7 @@ private fun AccountsGroup(
                     enabled = working == null,
                     onSwitch,
                     onRemove,
-                    onRelogin = onAdd.takeIf { isCurrent && account.expired(now) },
+                    onRelogin = onAdd.takeIf { isCurrent && account.expired },
                 )
             }
         }
@@ -362,12 +358,12 @@ private fun AccountsGroup(
 }
 
 /** 账号一行的说明。名字和终端里 claude-switch 列的一样（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。 */
-private fun accountSummary(account: ClaudeAccount, now: Long): String? =
+private fun accountSummary(account: ClaudeAccount): String? =
     listOfNotNull(
             account.id.ifBlank { null },
             account.organization.ifBlank { null },
             account.plan.ifBlank { null },
-            if (account.expired(now)) Strings.settingsAccountsLoginEnded() else null,
+            if (account.expired) Strings.settingsAccountsLoginEnded() else null,
             if (account.id.isBlank()) Strings.settingsAccountsUnnamed() else null,
         )
         .joinToString(" · ")
