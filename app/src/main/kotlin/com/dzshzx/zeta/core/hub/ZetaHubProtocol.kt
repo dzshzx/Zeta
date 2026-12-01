@@ -92,7 +92,10 @@ data class HubEvent(
 )
 
 /** `zeta-hub` 调用失败、握手失败或子进程不可用时抛出的异常。 */
-class HubException(message: String, cause: Throwable? = null) : IOException(message, cause)
+open class HubException(message: String, cause: Throwable? = null) : IOException(message, cause)
+
+/** `zeta-hub` 收到了调用、明确答了错误（比如参数校验不过）；和取不到中枢、调用超时这类没得到答复的失败区分开。 */
+class HubCallRejected(message: String) : HubException(message)
 
 /**
  * `zeta-hub` 的应答或推送里有字段格式不对（有这个字段，但类型和约定的不一样）：两边对不上了。 和新旧版本间可选字段缺失（没有这个字段，按缺省处理）不同，
