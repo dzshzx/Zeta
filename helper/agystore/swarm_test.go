@@ -1,6 +1,7 @@
 package agystore
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -662,5 +663,73 @@ func TestSwarmUnreadableMemberTranscriptFollowsFileMtime(t *testing.T) {
 	s1 := r.Read(agyDir, coordID)
 	if len(s1.Alerts) != 1 || s1.Alerts[0].Member != "big-worker" || s1.Alerts[0].Kind != "stuck" || s1.Alerts[0].Since != baseTime.UnixMilli() {
 		t.Fatalf("记录十分钟没动的 working 成员应报卡住：%+v", s1.Alerts)
+	}
+}
+
+// agy 1.5.20 的真实样本（testdata/swarm_sample，脱敏）：成员记录里第一条是唤醒通知「[swarm] new board message #1」，
+// 第二条才是交办「Your assignment (recorded on the board as #1 for @alpha):」加原文。
+// MemberBrief 从消息板取的正文要和 agy 交给成员的那份一字不差。
+func TestSwarmMemberBriefMatchesAssignment(t *testing.T) {
+	const (
+		coordID = "59484fb8-e546-44ff-bcc3-b24e1c5cbf57"
+		alphaID = "b7bf66b7-9073-48c4-9f85-40ebeb98eb3f"
+		betaID  = "053cc6a0-0011-482d-8186-067e768c00e8"
+	)
+	agyDir := filepath.Join("testdata", "swarm_sample")
+	snap := NewSwarmReader(nil).Read(agyDir, coordID)
+	for name, id := range map[string]string{"alpha": alphaID, "beta": betaID} {
+		data, err := os.ReadFile(filepath.Join(agyDir, "brain", id, ".system_generated", "logs", "transcript.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.SplitN(string(data), "\n", 3)
+		var bodies []string
+		for _, line := range lines[:2] {
+			var step struct {
+				Content string `json:"content"`
+			}
+			if err := json.Unmarshal([]byte(line), &step); err != nil {
+				t.Fatal(err)
+			}
+			body, _ := ExtractSystemMessageBody(step.Content)
+			bodies = append(bodies, body)
+		}
+		if !strings.HasPrefix(bodies[0], "[swarm] new board message #") {
+			t.Fatalf("%s 记录的第一条应是唤醒通知：%q", name, bodies[0])
+		}
+		_, assignment, ok := strings.Cut(bodies[1], "for @"+name+"):\n\n")
+		if !ok {
+			t.Fatalf("%s 记录的第二条应是交办：%q", name, bodies[1])
+		}
+		if got := snap.MemberBrief(name); got != assignment {
+			t.Fatalf("%s 的交办帖正文不对：\n got %q\nwant %q", name, got, assignment)
+		}
+	}
+	if got := snap.MemberBrief("coordinator"); got != "" {
+		t.Fatalf("没有交办帖的成员应为空：%q", got)
+	}
+}
+
+// 交办帖只认开头 @ 的那个成员，同一成员有几帖交办时取最近的。
+func TestSwarmMemberBriefOnlyCountsLeadingMention(t *testing.T) {
+	snap := &SwarmSnapshot{Messages: []SwarmMessage{
+		{Seq: 1, Agent: "coordinator", Kind: "brief", Text: "@alpha first task", Mentions: []string{"alpha"}},
+		{Seq: 2, Agent: "coordinator", Text: "@alpha not a brief", Mentions: []string{"alpha"}},
+		{Seq: 3, Agent: "coordinator", Kind: "brief", Text: "@beta report to @alpha", Mentions: []string{"alpha", "beta"}},
+		{Seq: 4, Agent: "coordinator", Kind: "brief", Text: "@Gamma\nsecond line", Mentions: []string{"gamma"}},
+		{Seq: 5, Agent: "coordinator", Kind: "brief", Text: "@deltas go", Mentions: []string{"delta"}},
+		{Seq: 6, Agent: "coordinator", Kind: "brief", Text: "@beta newer task", Mentions: []string{"beta"}},
+	}}
+	cases := map[string]string{
+		"alpha": "first task",
+		"beta":  "newer task",
+		"gamma": "second line",
+		"delta": "",
+		"omega": "",
+	}
+	for name, want := range cases {
+		if got := snap.MemberBrief(name); got != want {
+			t.Fatalf("MemberBrief(%q) = %q, want %q", name, got, want)
+		}
 	}
 }

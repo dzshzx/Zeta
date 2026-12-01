@@ -43,7 +43,8 @@ const (
 
 // 子代理查看页的状态（conv.subagent 的 state），核心按下面的先后定，客户端只把它换成文案：
 // 在跑优先；还没读到记录时是正在读取，读失败的是 read_failed；记录文件没有时是 missing；
-// 再看结局；不在跑又不知道结局的，是进程没等它做完就没了（unfinished）。
+// 再看结局；Antigravity 协同工作板的成员在看板上等着被唤醒的是 waiting；
+// 其余不在跑又不知道结局的，是进程没等它做完就没了（unfinished）。
 const (
 	SubagentRunning    = "running"
 	SubagentLoading    = "loading"
@@ -52,5 +53,6 @@ const (
 	SubagentCompleted  = "completed"
 	SubagentFailed     = "failed"
 	SubagentStopped    = "stopped"
+	SubagentWaiting    = "waiting"
 	SubagentUnfinished = "unfinished"
 )

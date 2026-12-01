@@ -506,6 +506,8 @@ enum class SubagentState(val wire: String) {
     Completed("completed"),
     Failed("failed"),
     Stopped("stopped"),
+    /** 协同工作板的成员在看板上等着被唤醒。 */
+    Waiting("waiting"),
     Unfinished("unfinished"),
 }
 
@@ -527,6 +529,8 @@ data class ConvSubagent(
     /** 只留最近一段，前面略去了几条。 */
     val skipped: Int = 0,
     val items: List<ChatItem> = emptyList(),
+    /** 协同工作板成员在看板上的状态，中枢已按界面语言出好字（工作中、等待、已终止）；不是成员时为空。 */
+    val swarmStatusText: String = "",
 )
 
 /**
@@ -546,6 +550,7 @@ internal fun convSubagentOf(toolUseId: String, o: JsonObject, items: List<ChatIt
         file = o.str("file").orEmpty(),
         skipped = o.int("skipped") ?: 0,
         items = items,
+        swarmStatusText = o.str("swarmStatusText").orEmpty(),
     )
 
 private fun subagentMetaOf(o: JsonObject): SubagentMeta =

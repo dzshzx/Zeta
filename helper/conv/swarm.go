@@ -495,7 +495,24 @@ func swarmMemberMeta(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail)
 	}
 }
 
-// syncSwarmSubagents 在落盘快照更新时同步正在查看的 swarm 成员元信息与运行态。
+// swarmMemberView 是成员页从协同工作板取的部分：名册里的说明、看板上的状态（working、waiting、killed）
+// 和消息板上交给它的那一帖交办的正文。成员记录里第一条是唤醒通知（「[swarm] new board message #N」），
+// 不是交给它的任务，所以指令以交办帖为准。
+type swarmMemberView struct {
+	meta   *subagentMeta
+	status string
+	prompt string
+}
+
+func swarmMemberViewOf(snap *agystore.SwarmSnapshot, m agystore.SwarmMemberDetail) swarmMemberView {
+	return swarmMemberView{meta: swarmMemberMeta(snap, m), status: m.Status, prompt: snap.MemberBrief(m.Name)}
+}
+
+func (v swarmMemberView) equal(o swarmMemberView) bool {
+	return v.status == o.status && v.prompt == o.prompt && subagentMetaEqual(v.meta, o.meta)
+}
+
+// syncSwarmSubagents 在落盘快照更新时同步正在查看的 swarm 成员元信息、看板状态与交办。
 func (c *Conversation) syncSwarmSubagents(snap *agystore.SwarmSnapshot) {
 	if snap == nil || len(c.subagents.logs) == 0 {
 		return
@@ -508,11 +525,9 @@ func (c *Conversation) syncSwarmSubagents(snap *agystore.SwarmSnapshot) {
 		if !ok {
 			continue
 		}
-		nextMeta := swarmMemberMeta(snap, m)
-		prevStatus := l.swarmStatus
-		changed := prevStatus != m.Status || !subagentMetaEqual(l.swarmMeta, nextMeta)
-		l.swarmMeta = nextMeta
-		l.swarmStatus = m.Status
+		next := swarmMemberViewOf(snap, m)
+		changed := !next.equal(l.swarm)
+		l.swarm = next
 		if changed && len(l.watchers) > 0 {
 			c.publishSubagent(l)
 			c.followSubagent(l)

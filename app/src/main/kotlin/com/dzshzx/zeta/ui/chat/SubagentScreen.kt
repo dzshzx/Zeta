@@ -234,7 +234,7 @@ private fun SubagentSummary(
             )
         }
         item(key = "state") {
-            val (text, color) = stateLabel(log.state)
+            val (text, color) = stateLabel(log)
             ValueRow(Strings.chatStatus(), text, color = color)
         }
         entry?.let { item(key = "elapsed") { ElapsedRow(it) } }
@@ -274,11 +274,17 @@ private fun SubagentSummary(
 
 /**
  * 状态的说法和颜色：核心给的结论（conv.subagent 的 state）换成文案。在跑和结局照后台任务的说法和颜色（[TaskLabels.state]、
- * [taskStateColor]），别的不另上色；和 Windows 版一样。
+ * [taskStateColor]），别的不另上色；协同工作板的成员照看板的说法（工作中、等待、已终止），在干活时用运行中的颜色。 和 Windows 版一样。
  */
 @Composable
-private fun stateLabel(state: SubagentState): Pair<String, Color> =
-    when (state) {
+private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
+    if (log.swarmStatusText.isNotBlank()) {
+        val color =
+            if (log.state == SubagentState.Running) taskStateColor(TaskState.Running)
+            else Color.Unspecified
+        return log.swarmStatusText to color
+    }
+    return when (log.state) {
         SubagentState.Running -> taskLabel(TaskState.Running)
         SubagentState.Completed -> taskLabel(TaskState.Completed)
         SubagentState.Failed -> taskLabel(TaskState.Failed)
@@ -286,8 +292,10 @@ private fun stateLabel(state: SubagentState): Pair<String, Color> =
         SubagentState.Loading -> Strings.chatReading() to Color.Unspecified
         SubagentState.ReadFailed -> Strings.chatReadFailed() to Color.Unspecified
         SubagentState.Missing -> Strings.chatNoRecord() to Color.Unspecified
+        SubagentState.Waiting,
         SubagentState.Unfinished -> Strings.chatUnfinished() to Color.Unspecified
     }
+}
 
 @Composable
 private fun taskLabel(state: TaskState) = TaskLabels.state(state) to taskStateColor(state)

@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -65,8 +66,15 @@ func (v *subagentView) follow(s chat.Subagent) {
 }
 
 // subagentState 是概要卡片上的状态：核心给的结论（conv.subagent 的 state）换成文案，在跑和结局照任务的说法（taskState）。
-// 还没推来时是正在读取。
+// 还没推来时是正在读取。协同工作板的成员照看板的说法（工作中、等待、已终止）。
 func subagentState(s chat.Subagent) (string, tone) {
+	if s.SwarmStatus != "" {
+		t := toneQuiet
+		if s.State == sessionproto.SubagentRunning {
+			t = toneRunning
+		}
+		return chat.SwarmStatusText(s.SwarmStatus, i18n.Locale()), t
+	}
 	switch s.State {
 	case sessionproto.SubagentRunning:
 		return taskState(tasks.StateRunning, false)

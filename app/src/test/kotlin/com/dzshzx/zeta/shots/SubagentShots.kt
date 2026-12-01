@@ -173,6 +173,20 @@ class SubagentShots : ShotTest() {
         shoot("subagent-unfinished") { SubagentPage(log, onBack = {}) }
     }
 
+    /** 协同工作板的成员等着被唤醒：状态照看板说「等待」，指令是消息板上交给它的那一帖。 */
+    @Test
+    fun swarmMemberWaiting() {
+        val log =
+            log(SubagentState.Waiting)
+                .copy(
+                    meta =
+                        SubagentMeta(agentId = "m1", agentType = "worker", description = "alpha"),
+                    prompt = "给看板加一个按成员筛选帖子的入口，做完在消息板上 @coordinator 报告。",
+                    swarmStatusText = "等待",
+                )
+        shoot("subagent-swarm-waiting") { SubagentPage(log, onBack = {}) }
+    }
+
     @Test
     fun loading() {
         val log = unread(SubagentState.Loading)
