@@ -176,7 +176,7 @@ fun QuotaDialogSection(
     // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note =
         quota.relay?.let { Strings.settingsAccountsQuotaRelay(it) }
-            ?: Strings.settingsAccountsLoginEnded().takeIf { quota.snapshot?.loginEnded == true }
+            ?: Strings.settingsAccountsLoginEnded().takeIf { quota.loginEnded }
     if (note != null) {
         QuotaNote(note, Modifier.padding(bottom = 8.dp))
         return

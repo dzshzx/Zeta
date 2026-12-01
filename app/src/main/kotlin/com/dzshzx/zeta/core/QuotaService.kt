@@ -25,6 +25,10 @@ class QuotaService(
     val subscribed: Boolean
         get() = relay == null
 
+    /** 在用账号的登录已失效（中枢说的）：没有额度可显示，只说一句。 */
+    var loginEnded by mutableStateOf(false)
+        private set
+
     var snapshot by mutableStateOf<QuotaSnapshot?>(null)
         private set
 
@@ -67,6 +71,7 @@ class QuotaService(
     internal fun applyHubPatch(patch: HubAccountsPatch) {
         noteRelay(patch.relay)
         if (this.relay == null) {
+            loginEnded = patch.quotaLoginEnded
             snapshot = patch.quotaSnapshot
             refreshing = patch.quotaRefreshing
             error = patch.quotaError
@@ -88,6 +93,7 @@ class QuotaService(
 
     /** 换了账号：上一个账号的数不再算数。 */
     fun forget() {
+        loginEnded = false
         snapshot = null
         error = null
     }
@@ -98,6 +104,7 @@ class QuotaService(
         if (next == relay) return
         relay = next
         if (next != null) {
+            loginEnded = false
             snapshot = null
             error = null
             refreshing = false

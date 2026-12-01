@@ -114,6 +114,39 @@ class RelayQuotaTest {
         assertEquals("refreshing", quota.error)
     }
 
+    /** 中枢说在用的登录已失效：额度服务记下；登录恢复、换号、换到中转时不再算数。 */
+    @Test
+    fun loginEndedFollowsHubAndClears() {
+        val quota = hub().quota(Backends.LOCAL)
+        fun patch(ended: Boolean, relay: String? = null) =
+            HubAccountsPatch(
+                loaded = true,
+                state = null,
+                working = null,
+                problem = null,
+                loginUrl = null,
+                loginNotice = null,
+                relay = relay,
+                quotaSnapshot = null,
+                quotaRefreshing = false,
+                quotaError = null,
+                quotaLoginEnded = ended,
+            )
+
+        quota.applyHubPatch(patch(ended = true))
+        assertTrue(quota.loginEnded)
+        quota.applyHubPatch(patch(ended = false))
+        assertFalse(quota.loginEnded)
+
+        quota.applyHubPatch(patch(ended = true))
+        quota.forget()
+        assertFalse(quota.loginEnded)
+
+        quota.applyHubPatch(patch(ended = true))
+        quota.applyHubPatch(patch(ended = false, relay = "deepseek"))
+        assertFalse(quota.loginEnded)
+    }
+
     /** 刷新：订阅账号时会经中枢桥接去问额度；在用中转时一步也不做。 */
     @Test
     fun refreshAsksNothingWhileOnARelay() {

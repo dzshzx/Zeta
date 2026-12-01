@@ -45,6 +45,8 @@ internal data class HubAccountsPatch(
     val quotaSnapshot: QuotaSnapshot?,
     val quotaRefreshing: Boolean,
     val quotaError: String?,
+    /** 在用的登录已失效（中枢的 `quota_login_ended`）：这时没有额度快照，额度那里只说一句。 */
+    val quotaLoginEnded: Boolean = false,
 )
 
 /** 账号、中转、登录与额度和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
@@ -650,6 +652,7 @@ internal object HubAccountsDecoder {
             quotaSnapshot = quotaSnapshot,
             quotaRefreshing = obj.flag("quota_refreshing"),
             quotaError = obj.str("quota_error")?.ifBlank { null },
+            quotaLoginEnded = relay == null && obj.flag("quota_login_ended"),
         )
     }
 
@@ -682,7 +685,7 @@ internal object HubAccountsDecoder {
             subscription = obj.str("subscription").orEmpty(),
             refreshExpiresAt = obj.long("refresh_expires_at")?.takeIf { it > 0L },
             planName = obj.str("plan").orEmpty(),
-            loginEnded = obj.flag("loginEnded"),
+            loginEnded = obj.flag("login_ended"),
         )
     }
 

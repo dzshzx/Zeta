@@ -191,7 +191,7 @@ internal fun AccountsScreen(
             },
         ) {
             item(key = "quota") {
-                QuotaGroup(quota, now, loginEnded = service.state?.current?.expired(now) == true)
+                QuotaGroup(quota, now)
             }
             item(key = "accounts") {
                 AccountsGroup(
@@ -268,16 +268,14 @@ private fun AccountDialogs(
 }
 
 /**
- * 订阅额度：各个时间窗的用量（有的话）和刷新。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；当前账号登录已失效 （账号列表里的 [loginEnded]
- * 或额度快照带的标记）时也只说一句。
+ * 订阅额度：各个时间窗的用量（有的话）和刷新。在用中转（核心说的 [QuotaService.relay]）时没有订阅额度，只说这一句；在用账号登录已失效
+ * （[QuotaService.loginEnded]）时也只说一句。
  */
 @Composable
-private fun QuotaGroup(quota: QuotaService, now: Long, loginEnded: Boolean) {
+private fun QuotaGroup(quota: QuotaService, now: Long) {
     val note =
         quota.relay?.let { Strings.settingsAccountsQuotaRelay(it) }
-            ?: Strings.settingsAccountsLoginEnded().takeIf {
-                loginEnded || quota.snapshot?.loginEnded == true
-            }
+            ?: Strings.settingsAccountsLoginEnded().takeIf { quota.loginEnded }
     if (note != null) {
         PreferenceGroup(title = Strings.settingsAccountsQuota()) {
             item(key = "note") { BasicComponent(title = note) }

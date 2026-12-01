@@ -65,7 +65,6 @@ class QuotaTest {
         assertEquals(ExtraUsage(true, 1234.0, 5000.0, "USD", 0.25), s.extra)
         assertEquals("max", s.subscription)
         assertTrue(s.available)
-        assertFalse(s.loginEnded)
         assertTrue(s.blocked)
         assertEquals(millis("2026-11-18T20:05:10+08:00"), s.blockedUntil)
         assertEquals(millis("2026-11-18T07:00:00.123456789+08:00"), s.updatedAt)
@@ -81,15 +80,6 @@ class QuotaTest {
         assertTrue(none.windows.isEmpty())
         assertNull(none.subscription)
         assertNull(none.extra)
-        assertFalse(none.loginEnded)
-        // 当前账号登录已失效：核心带 loginEnded
-        val ended =
-            Quota.fromCore(
-                obj(
-                    """{"windows":null,"unavailable":true,"loginEnded":true,"updatedAt":"2026-11-18T07:00:00Z"}""",
-                ),
-            )!!
-        assertTrue(ended.loginEnded)
         // 核心说还没有数
         assertNull(Quota.fromCore(null))
         // 不是核心给的样子：没有收到的时刻，或者时刻不是 RFC 3339 文本
