@@ -253,15 +253,19 @@ class ScheduleToolsTest {
             )
         assertTrue(failed(badClaudeCreate))
 
-        // claude + bypassPermissions 切到 agy 时不换 permission_mode 必须报错
+        // claude + bypassPermissions 只传 harness 切到 agy：和读盘、设置页换工具一样规整成 auto + allow_all
         val claudeBypass =
             daily.copy(harness = Harnesses.CLAUDE, permissionMode = "bypassPermissions")
-        assertEquals(
-            "permission_mode 只能是 default、acceptEdits、plan、auto",
-            runCatching { update(claudeBypass, """{"id":"t1","harness":"agy"}""") }
-                .exceptionOrNull()
-                ?.message,
-        )
+        val switched = update(claudeBypass, """{"id":"t1","harness":"agy"}""")
+        assertEquals(Harnesses.AGY, switched.harness)
+        assertEquals("auto", switched.permissionMode)
+        assertTrue(switched.allowAll)
+
+        // 切到 agy 时明确传了模式就照传的，全部放行不从完全放行推出来
+        val planned =
+            update(claudeBypass, """{"id":"t1","harness":"agy","permission_mode":"plan"}""")
+        assertEquals("plan", planned.permissionMode)
+        assertFalse(planned.allowAll)
 
         // claude + bypassPermissions 切到 agy 同时改成 auto + allow_all 成功
         val migrated =
