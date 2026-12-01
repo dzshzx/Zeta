@@ -82,7 +82,7 @@ class Conversation(
     private var opening by
         mutableStateOf((sessionId != null || fork != null) && hub.conversationBridge != null)
 
-    /** 空白新对话已向中枢发过一次 `new`，避免重复打开。 */
+    /** 空白新对话已向中枢发出 `new`，避免重复打开；没开成时复位，下一次 [ensureOpened] 重试。 */
     private var blankOpening = false
 
     /** 上次通知 hub 时的会话号，换了要告诉它（[ConversationHub.sessionChanged]）。 */
@@ -350,7 +350,7 @@ class Conversation(
         if (everOpened || blankOpening || released || sessionId != null || fork != null) return
         val bridge = hubBridge ?: return
         blankOpening = true
-        bridge.startNew(this, backend, cwd, harness)
+        bridge.startNew(this, backend, cwd, harness) { blankOpening = false }
     }
 
     /** 提前起好进程、不发消息（`chat.prepare`）。 */

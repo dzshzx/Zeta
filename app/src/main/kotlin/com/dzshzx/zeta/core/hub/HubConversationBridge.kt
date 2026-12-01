@@ -50,7 +50,14 @@ interface ConversationHubBridge {
         harness: String,
     )
 
-    fun startNew(conversation: Conversation, backend: String, cwd: String, harness: String)
+    /** 让中枢开一个空白新对话；没开成（取不到中枢或 `new` 出错）时在主线程调用 [onFailed]。 */
+    fun startNew(
+        conversation: Conversation,
+        backend: String,
+        cwd: String,
+        harness: String,
+        onFailed: () -> Unit = {},
+    )
 
     fun fork(child: Conversation, last: String)
 
@@ -299,11 +306,17 @@ class HubConversationBridge(
         backend: String,
         cwd: String,
         harness: String,
+        onFailed: () -> Unit,
     ) {
         val token = prepareOpen(conversation)
         val params = HubConvParams.newParams(backend, cwd, harness)
-        submitRpc(flushSettings = true) { client ->
-            openChat(client, conversation, "new", params, token)
+        val fail = { main.post(onFailed) }
+        submitRpc(flushSettings = true, onUnavailable = fail) { client ->
+            runCatching { openChat(client, conversation, "new", params, token) }
+                .onFailure { err ->
+                    fail()
+                    throw err
+                }
         }
     }
 
@@ -335,7 +348,8 @@ class HubConversationBridge(
         onDone: () -> Unit,
     ) {
         val params = HubConvParams.sendParams(text, images, files)
-        submitRpc { client ->
+        val unavailable = { main.post { onFailed(Strings.coreConvHostLost()) } }
+        submitRpc(onUnavailable = unavailable) { client ->
             runCatching {
                 ensureCurrentOpened(client, conversation)
                 client.call("chat.send", params)
@@ -353,7 +367,8 @@ class HubConversationBridge(
         spec: HubBackgroundSendSpec,
         onDone: (convId: String?, error: String?) -> Unit,
     ) {
-        submitRpc(flushSettings = true) { client ->
+        val unavailable = { main.post { onDone(null, Strings.coreConvHostLost()) } }
+        submitRpc(flushSettings = true, onUnavailable = unavailable) { client ->
             runCatching { openBackgroundFor(client, conversation, spec) }
                 .onSuccess { info ->
                     val err = if (info == null) Strings.coreConvCantOpen() else null
@@ -375,7 +390,7 @@ class HubConversationBridge(
         allowAll: Boolean,
         onDone: (String?) -> Unit,
     ) {
-        submitRpc { client ->
+        submitRpc(onUnavailable = { main.post { onDone(Strings.coreConvHostLost()) } }) { client ->
             val err =
                 deliverBackgroundSend(client, conversation, text, mode, rules, unattended, allowAll)
             main.post { onDone(err) }
@@ -573,7 +588,7 @@ class HubConversationBridge(
         target: String,
         onResult: (CodeRewind.Changes?) -> Unit,
     ) {
-        submitRpc { client ->
+        submitRpc(onUnavailable = { main.post { onResult(null) } }) { client ->
             val res = runCatching {
                 client.call(
                     "codechanges",
@@ -718,17 +733,16 @@ class HubConversationBridge(
         member: String,
         onResult: (SwarmEarlierReply?, Throwable?) -> Unit,
     ) {
-        if (closed.get()) {
-            main.post { onResult(null, IllegalStateException(Strings.coreConvHostLost())) }
-            return
-        }
         val params = buildJsonObject {
             if (beforeSeq > 0) put("before_seq", beforeSeq)
             if (limit > 0) put("limit", limit)
             if (locateSeq > 0) put("locate_seq", locateSeq)
             if (member.isNotEmpty()) put("member", member)
         }
-        submitRpc { client ->
+        val unavailable = {
+            main.post { onResult(null, IllegalStateException(Strings.coreConvHostLost())) }
+        }
+        submitRpc(onUnavailable = unavailable) { client ->
             val outcome = runCatching {
                 val res =
                     client.call("swarm.earlier", params, LONG_CALL_TIMEOUT_MS) as? JsonObject
@@ -752,7 +766,10 @@ class HubConversationBridge(
         onDone: (Throwable?) -> Unit,
     ) {
         val timeout = if (rest) REST_EARLIER_TIMEOUT_MS else LONG_CALL_TIMEOUT_MS
-        submitRpc { client ->
+        val unavailable = {
+            main.post { onDone(IllegalStateException(Strings.coreConvHostLost())) }
+        }
+        submitRpc(onUnavailable = unavailable) { client ->
             val err = runCatching {
                 client.call("earlier", buildJsonObject { put("rest", rest) }, timeout)
             }
@@ -1218,12 +1235,26 @@ class HubConversationBridge(
         }
     }
 
-    private fun submitRpc(flushSettings: Boolean = false, block: (ZetaHubClient) -> Unit) {
-        if (closed.get()) return
-        runCatching {
+    /**
+     * 在对话 RPC 线程上用就绪的客户端执行 [block]。桥已关闭、排不进队或取不到就绪的客户端（中枢没起来、初始快照没拉成）时不执行 [block]，改调
+     * [onUnavailable]：带回调的调用经它回一次失败，调用方不会一直等。
+     */
+    private fun submitRpc(
+        flushSettings: Boolean = false,
+        onUnavailable: (() -> Unit)? = null,
+        block: (ZetaHubClient) -> Unit,
+    ) {
+        if (closed.get()) {
+            onUnavailable?.invoke()
+            return
+        }
+        val queued = runCatching {
             rpcExecutor.execute {
-                if (closed.get()) return@execute
-                val client = ensureReadyClient() ?: return@execute
+                val client = if (closed.get()) null else ensureReadyClient()
+                if (client == null) {
+                    onUnavailable?.invoke()
+                    return@execute
+                }
                 if (flushSettings) flushSettingsSync()
                 runCatching { block(client) }
                     .onFailure { err ->
@@ -1234,6 +1265,7 @@ class HubConversationBridge(
                     }
             }
         }
+        if (queued.isFailure) onUnavailable?.invoke()
     }
 
     private fun ensureReadyClient(): ZetaHubClient? = binding.obtainSynced(initialSynced, "chat")

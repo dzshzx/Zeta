@@ -295,6 +295,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         backend: String,
         cwd: String,
         harness: String,
+        onFailed: () -> Unit,
     ) {
         val id = idOf(conversation)
         openInternal(conversation, id, null, null, cwd, "", harness)
