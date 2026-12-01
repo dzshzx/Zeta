@@ -355,11 +355,9 @@ func (t *Timeline) add(ev map[string]any, owner any) {
 	t.Owners = append(t.Owners, owner)
 }
 
-// parseHookStep 认 SessionStart hook 注入的那一步（hook 输出里 injectSteps 的 systemMessage），读成 hook_context。
-// agy 1.5.21 实测：这一步的 source 是 SYSTEM_SDK，内容是固定的开场白加
-// 「The following system message was injected by a SessionStart hook:\n<原文>」，排在新会话第一条用户消息之后、回答之前，
-// 所以照它在记录里的位置显示；接着会话时 hook 不再跑。别的 hook（PreInvocation 每轮都有）注入的不收。
-// source 是 SYSTEM 的系统消息（后台任务的结果等）里引到这句话的不算。
+// parseHookStep 认 SessionStart hook 注入的那一步（injectSteps 的 systemMessage），读成 hook_context，照它在记录里的位置显示。
+// agy 1.5.21 实测：source 是 SYSTEM_SDK，内容是固定的开场白加「The following system message was injected by a SessionStart hook:\n<原文>」。
+// 别的 hook 注入的、source 为 SYSTEM 的系统消息（后台任务的结果等）里引到这句话的都不收。
 func parseHookStep(st rawStep) map[string]any {
 	const hookPrefix = "injected by a SessionStart hook:\n"
 	if st.Source != "SYSTEM_SDK" {

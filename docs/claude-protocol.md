@@ -40,7 +40,8 @@
 - **子代理**：默认后台运行，前台需 `run_in_background: false`。记录位于 `<项目>/<会话 id>/subagents/agent-<id>.jsonl`，配套 `agent-<id>.meta.json` 含 `toolUseId`、`finished`、`stoppedByUser`。前台子代理在主输出流中不送文本，子代理查看页统一由核心按偏移增量读取记录文件（`helper/subagent.go`）。`finished` 与 `task_notification` 到达顺序不固定，结局以 `task_notification` 为准，结束后需等记录不再增长再停止读取。
 
 ### SessionStart hook 的附加上下文（2.1.333）
-- **输出里**：进程刚起来（`SessionStart:startup`、`resume`、`fork`）和 `/clear` 的 `conversation_reset` 之后（`SessionStart:clear`）各跑一次 SessionStart hook，每个 hook 一行 `system`/`hook_started` 和一行 `hook_response`（`hook_event`、`hook_name`、`stdout`、`stderr`、`exit_code`、`outcome`），都排在下一轮的 `init` 之前；`stdout` 是 hook 输出的原文。别的 hook 事件默认不出现在输出里。
-- **记录里**：hook 输出的 JSON 里的 `hookSpecificOutput.additionalContext` 等下一条用户消息才写成 `hook_additional_context` 附件（排在那条消息前面），几个 hook 的合成一条、按跑完的先后排，空的不收；纯文本输出只进 `hook_success`，`systemMessage` 另成 `hook_system_message`，都不在这个附件里。
-- **不重复**：会话的记录里有过的一段不再写，按段比对、不只比最近一次；`--fork-session` 复制出的会话带着原会话的各段。`/clear` 之前还没写下的不带到新会话。
-- Zeta 两处都照这个显示成一条提示：读历史时读附件（`helper/history.go` 的 `hookContext`），进程在跑时从 `hook_response` 得出（`helper/conv/hookcontext.go`）。
+由 `helper/tests/contract/hookcontext` 固定（多个 hook、纯文本输出、`/clear`、分支几条是另在隔离 HOME 里实测的）。
+- **输出里**：进程刚起来（`SessionStart:startup`、`resume`、`fork`）、`/clear` 的 `conversation_reset` 之后（`SessionStart:clear`）和压缩时（`SessionStart:compact`）各跑一次 SessionStart hook，每个 hook 一行 `system`/`hook_started` 和一行 `hook_response`（`hook_event`、`hook_name`、`stdout`、`stderr`、`exit_code`、`outcome`），都排在下一轮的 `init` 之前；压缩时的还排在 `compact_boundary` 之前。`stdout` 是 hook 输出的原文。别的 hook 事件默认不出现在输出里。
+- **记录里**：hook 输出的 JSON 里的 `hookSpecificOutput.additionalContext` 写成 `hook_additional_context` 附件，几个 hook 的合成一条、按跑完的先后排，空的不收；纯文本输出只进 `hook_success`，`systemMessage` 另成 `hook_system_message`，都不在这个附件里。进程刚起来的那次等下一条用户消息才写（排在那条消息前面），压缩时的在压缩那一轮里写（排在压缩标记之后）。
+- **不重复**：最后一次压缩之后记录里有过的一段不再写，按段比对、不只比最近一次；`--fork-session` 复制出的会话带着原会话的各段。压缩之前有过的会重新写。`/clear` 之前还没写下的不带到新会话。
+- Zeta 两处都照这个显示成一条提示，排在之后的下一条用户消息后面：读历史时读附件（`helper/history.go` 的 `hookContext`），进程在跑时从 `hook_response` 得出（`helper/conv/hookcontext.go`）。

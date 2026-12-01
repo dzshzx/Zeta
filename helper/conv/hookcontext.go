@@ -10,17 +10,10 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
-// SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）
-//
-// 终端里 Claude Code 把它显示在下一条用户消息之后；会话记录里它是写在那条消息前面的 hook_additional_context 附件，
-// 读历史时照它显示（helper/history.go 的 hookContext）。进程在跑时记录还没写，要从输出里的 hook_response 得出同样的结果。
-// 下面几条是 Claude Code 2.1.333 实测的行为，这里照着做：
-//   - 进程刚起来（新会话、接着会话、分支）和 /clear 之后各跑一次 SessionStart hook，每个 hook 一行 hook_response，
-//     都排在下一轮的 init 之前；
-//   - 附件等下一条用户消息才写，几个 hook 的合成一条，按 hook 跑完的先后排；
-//   - 纯文本输出和 systemMessage 不进这个附件；
-//   - 会话的记录里已经有过的一段不再写（接着会话、分支时 hook 多半还是给同样的内容）；
-//   - /clear 换了新会话，原会话里还没写下的不带过去。
+// SessionStart hook 的附加上下文（hook 输出的 JSON 里的 hookSpecificOutput.additionalContext）：读历史时照会话记录里的
+// hook_additional_context 附件显示（helper/history.go 的 hookContext）；进程在跑时记录还没写，这里从输出里的 hook_response
+// 得出同样的结果。Claude Code 什么时候跑 hook、什么时候写附件、哪些不再写，见 docs/claude-protocol.md
+// 「SessionStart hook 的附加上下文」。
 
 // HookContextKey 是一段附加上下文的指纹：读历史的一方（history 的 hook_seen）和对话靠它认同一段，不把原文传来传去。
 func HookContextKey(text string) string {
@@ -29,6 +22,8 @@ func HookContextKey(text string) string {
 }
 
 // collectHookContext 记下一行 hook_response 里的附加上下文，等下一轮开头再显示（showHookContext）。
+// 压缩时跑的那次排在压缩那一轮的 init 和压缩标记之前，记录里它却写在压缩标记之后、读历史时接在压缩后的下一条用户消息后面，
+// 所以先扣着，压缩标记到了再放行（hookContextCompacted），到下一轮开头显示。
 func (p *process) collectHookContext(e event) {
 	if e.HookEvent != "SessionStart" {
 		return
@@ -42,14 +37,19 @@ func (p *process) collectHookContext(e event) {
 		return
 	}
 	p.hookContext = append(p.hookContext, out.HookSpecificOutput.AdditionalContext)
+	p.hookHeld = p.hookHeld || e.HookName == "SessionStart:compact"
 }
 
 // showHookContext 在一轮开头（init）把攒着的附加上下文合成一条提示，加了时返回 true：这一轮的用户消息已在列表里，提示排在它后面。
+// 会话里已经有过的一段不再显示。
 func (c *Conversation) showHookContext(p *process) bool {
+	if p.hookHeld {
+		return false
+	}
 	var fresh []string
 	for _, text := range p.hookContext {
 		if key := HookContextKey(text); !c.hookSeen[key] {
-			c.seenHookContext([]string{key})
+			c.seenHookContext(key)
 			fresh = append(fresh, text)
 		}
 	}
@@ -62,14 +62,24 @@ func (c *Conversation) showHookContext(p *process) bool {
 	return true
 }
 
-// seenHookContext 记下会话的记录里已有的几段附加上下文（HookContextKey）。
-func (c *Conversation) seenHookContext(keys []string) {
-	if c.hookSeen == nil && len(keys) > 0 {
+// seenHookContext 记下会话里已有的几段附加上下文（HookContextKey）。
+func (c *Conversation) seenHookContext(keys ...string) {
+	if c.hookSeen == nil {
 		c.hookSeen = map[string]bool{}
 	}
 	for _, key := range keys {
 		c.hookSeen[key] = true
 	}
+}
+
+// hookContextCompacted：压缩之前的内容 Claude Code 已经看不到，hook 再给同样的一段它会重新写。
+func (c *Conversation) hookContextCompacted(p *process) {
+	c.hookSeen, p.hookHeld = nil, false
+}
+
+// hookContextCleared：/clear 换了新会话，它的记录是空的；原会话里 hook 给了、还没轮到显示的 Claude Code 也不带过来。
+func (c *Conversation) hookContextCleared(p *process) {
+	c.hookSeen, p.hookContext, p.hookHeld = nil, nil, false
 }
 
 // addHookContext 加一条 hook 附加上下文的提示。原文只在参数里放一份，不另写进 text。

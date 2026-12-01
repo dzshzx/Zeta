@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
-	"time"
 )
 
 // hookResponse 是 Claude Code 2.1.333 输出里的一行 hook_response（字段照真实输出，stdout 是 hook 输出的原文）。
@@ -132,14 +131,7 @@ func TestHookContextSeenInHistory(t *testing.T) {
 `)
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
 	c := h.conv(1, "a")
-	deadline := time.Now().Add(5 * time.Second)
-	for h.state(1, "loading_history") != false {
-		if time.Now().After(deadline) {
-			t.Fatal("历史没载完")
-		}
-		h.settle(c)
-		time.Sleep(10 * time.Millisecond)
-	}
+	waitLoaded(t, h, c)
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "新问题"})
 	l := h.link(0)
 	h.feed(c, l, hookResponse("SessionStart:resume", hookContextOutput("更早一页里的")),
@@ -164,6 +156,41 @@ func TestHookContextAfterClear(t *testing.T) {
 		`{"type":"conversation_reset","new_conversation_id":"s2"}`,
 		hookResponse("SessionStart:clear", hookContextOutput("仓库信息")), initLine("s2"), resultOK)
 	h.expectShown("user:一", "hook:仓库信息", "user:/clear", "notice:上下文已清空，下面是新的会话", "hook:仓库信息")
+}
+
+// 压缩之后 hook 再给同样的一段，Claude Code 会重新写，这里也重新显示：同读历史时一样排在压缩后的下一条用户消息后面
+// （各行的先后照 Claude Code 2.1.333 的输出：压缩时的 hook_response 排在那一轮的 init 和压缩标记之前）。
+func TestHookContextShownAgainAfterCompact(t *testing.T) {
+	h := newHarness(t)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, hookResponse("SessionStart:startup", hookContextOutput("仓库信息")), initLine("s1"), resultOK)
+	hooks := func() (n int, last string) {
+		shown := h.shown()
+		for _, s := range shown {
+			if s == "hook:仓库信息" {
+				n++
+			}
+		}
+		return n, shown[len(shown)-1]
+	}
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "/compact"})
+	h.feed(c, l, `{"type":"system","subtype":"status","status":"compacting"}`,
+		hookResponse("SessionStart:compact", hookContextOutput("仓库信息")),
+		`{"type":"system","subtype":"status","status":null}`, initLine("s1"),
+		`{"type":"system","subtype":"compact_boundary","compact_metadata":{"trigger":"manual","pre_tokens":100,"post_tokens":10}}`,
+		resultOK)
+	if n, _ := hooks(); n != 1 {
+		t.Fatalf("压缩那一轮里就显示了：%v", h.shown())
+	}
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	h.feed(c, l, initLine("s1"))
+	if n, last := hooks(); n != 2 || last != "hook:仓库信息" {
+		t.Fatalf("压缩后的下一轮没有重新显示在用户消息后面：%v", h.shown())
+	}
 }
 
 // 分支出的会话带着原会话的记录：原会话里有过的一段，分支起进程时不再显示。

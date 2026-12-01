@@ -59,8 +59,9 @@ type event struct {
 	// rate_limit_event：订阅额度，原样交给 Deps.Quota
 	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
 
-	// system hook_response：hook 事件名和它写到标准输出的原文
+	// system hook_response：hook 事件名、带触发缘由的名字（SessionStart:compact）和它写到标准输出的原文
 	HookEvent string `json:"hook_event"`
+	HookName  string `json:"hook_name"`
 	Stdout    string `json:"stdout"`
 }
 
@@ -135,8 +136,7 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		c.setSession(e.NewConversationID)
-		// 新会话的记录是空的；原会话里 hook 给了、还没轮到显示的附加上下文 Claude Code 也不带过来
-		c.hookSeen, p.hookContext = nil, nil
+		c.hookContextCleared(p)
 		c.title = ""
 		c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 		return true
@@ -179,6 +179,7 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 		c.changed()
 	case "compact_boundary":
 		c.r.AddNoticeMsg(usage.CompactNotice(line), false)
+		c.hookContextCompacted(p)
 		// 压缩后的 post_tokens 不含系统提示和工具，问 Claude Code 要含这些的估算
 		c.queryUsage(p)
 		return true

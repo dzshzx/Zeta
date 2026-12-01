@@ -73,8 +73,6 @@ type timeline struct {
 	owners []any
 	// 终端里 /model 换模型的各次，按先后；at 是换的时候前面已有几项，被剪掉的部分里的不留
 	switches []modelSwitch
-	// 整份记录里有过的各段 hook 附加上下文的指纹（conv.HookContextKey），被剪掉的部分里的也算
-	hookSeen []string
 	// agy 会话从 .zeta_meta.json 恢复的模型与思考强度兜底值
 	metaModel  string
 	metaEffort string
@@ -218,10 +216,11 @@ func (r *historyReader) hookContext(attachment obj, row any) {
 		return
 	}
 	var parts []string
+	var seen []any
 	for _, p := range asList(attachment["content"]) {
 		if s, ok := p.(string); ok {
 			parts = append(parts, s)
-			r.hookSeen = append(r.hookSeen, conv.HookContextKey(s))
+			seen = append(seen, conv.HookContextKey(s))
 		}
 	}
 	text := strings.TrimSpace(strings.Join(parts, "\n"))
@@ -229,7 +228,23 @@ func (r *historyReader) hookContext(attachment obj, row any) {
 		return
 	}
 	r.hooks = append(r.hooks, pendingHook{row, obj{"type": "system", "subtype": "hook_context",
-		"hook_event": "SessionStart", "text": clipText(text)}})
+		"hook_event": "SessionStart", "text": clipText(text), "seen": seen}})
+}
+
+// hookSeen 是当前这条线上最后一次压缩之后有过的各段 hook 附加上下文的指纹（hookContext 记在事件的 seen 里）：
+// 对话接着这个会话起进程时，hook 再给其中的一段 Claude Code 不会再写，对话据此也不再显示。
+// 压缩之前的 Claude Code 已经看不到，会重新写。
+func hookSeen(events []obj) []any {
+	var seen []any
+	for _, e := range events {
+		switch e["subtype"] {
+		case "compact_boundary":
+			seen = nil
+		case "hook_context":
+			seen = append(seen, asList(e["seen"])...)
+		}
+	}
+	return seen
 }
 
 // flushHooks 把攒着的 hook 信息接到刚加的用户消息后面。
@@ -472,9 +487,8 @@ func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
 	if name := t.switchedModel(); name != "" {
 		header["switched_model"] = name
 	}
-	// 对话接着这个会话起进程时，hook 再给同样的内容 Claude Code 不会再写一遍，对话据此也不再显示
-	if len(t.hookSeen) > 0 {
-		header["hook_seen"] = t.hookSeen
+	if seen := hookSeen(t.events); len(seen) > 0 {
+		header["hook_seen"] = seen
 	}
 	o.out(header)
 	subagents := newSubagentUsages(e, path)
