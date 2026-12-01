@@ -335,7 +335,12 @@ func previewText(text string) string {
 func listedFiles(e *env, pinned map[string]bool) []string {
 	files := e.sessionFiles()
 	sortNewestFirst(files)
-	files = files[:min(len(files), listLimit)]
+	return listedFrom(e, files, pinned)
+}
+
+// listedFrom 同 listedFiles，newest 是已按 sortNewestFirst 排好的全部记录（不改动它）。搜索判断命中的会话在不在列表里也用它。
+func listedFrom(e *env, newest []string, pinned map[string]bool) []string {
+	files := slices.Clip(newest[:min(len(newest), listLimit)])
 	listed := make(map[string]bool, len(files))
 	for _, path := range files {
 		listed[sessionIDOfPath(path)] = true

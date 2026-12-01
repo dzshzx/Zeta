@@ -351,3 +351,88 @@ func TestSearchSummaryCacheHasReplyShortCircuit(t *testing.T) {
 		t.Fatalf("long cache entry after hit = %+v, want hasReply=true replied=%d", longEntryAfter, wantLongReplied)
 	}
 }
+
+// searchSession 写一份 Claude Code 的会话记录：一句用户的话 text，修改时刻 mt。
+func searchSession(t *testing.T, e *env, dir, id, text string, mt time.Time, extra ...string) string {
+	t.Helper()
+	p := e.root + "/" + dir + "/" + id + ".jsonl"
+	writeLines(t, p, append([]string{fmt.Sprintf(`{"type":"user","message":{"content":%q}}`, text)}, extra...)...)
+	if err := os.Chtimes(p, mt, mt); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+// 侧栏里的最近会话先找：旧会话里标题命中的个数够到上限时，最近会话正文里的命中照样在。
+func TestSearchRecentSessionsComeFirst(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	recentID := "77777777-0000-0000-0000-000000000001"
+	searchSession(t, e, "-p", recentID, "the body says commonword here", now.Add(-time.Minute))
+	for i := 1; i < listLimit; i++ {
+		searchSession(t, e, "-p", fmt.Sprintf("77777777-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+1)*time.Minute))
+	}
+	for i := range searchLimit + 5 {
+		searchSession(t, e, "-p", fmt.Sprintf("77777777-0000-0000-0002-%012d", i), "old prompt", now.Add(-time.Duration(200+i)*time.Hour),
+			fmt.Sprintf(`{"type":"custom-title","customTitle":"Commonword title %d"}`, i))
+	}
+	matches, done, err := searched(t, e, "commonword")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(matches) == 0 || matches[0]["id"] != recentID || matches[0]["item"] != nil {
+		var ids []any
+		for _, m := range matches[:min(len(matches), 3)] {
+			ids = append(ids, m["id"])
+		}
+		t.Fatalf("最近会话的正文命中应排在最前、不带 item，前几个命中：%v", ids)
+	}
+	if done.Matched != searchLimit || len(matches) != searchLimit || done.Complete {
+		t.Fatalf("命中个数到上限就停：%d 个，done %+v", len(matches), done)
+	}
+}
+
+// 「在不在侧栏里」和会话列表（listedFiles）用同一套：同一会话号有几份记录时列表少列了的会话，命中时带 item；
+// 置顶了却不在最新 listLimit 个里的会话在列表里，正文照样找、命中不带 item。
+func TestSearchUsesTheListedSessions(t *testing.T) {
+	e := testEnv(t)
+	now := time.Now()
+	dupID := "88888888-0000-0000-0000-000000000001"
+	searchSession(t, e, "-a", dupID, "dup copy a", now.Add(-time.Minute))
+	searchSession(t, e, "-b", dupID, "dup copy b", now.Add(-2*time.Minute))
+	for i := 1; i < listLimit-1; i++ {
+		searchSession(t, e, "-p", fmt.Sprintf("88888888-0000-0000-0001-%012d", i), "filler", now.Add(-time.Duration(i+2)*time.Minute))
+	}
+	// 按会话算是第 listLimit 个，按记录份数算是第 listLimit+1 份：列表里没有它
+	edgeID := "88888888-0000-0000-0002-000000000001"
+	searchSession(t, e, "-p", edgeID, "edgeword in the first prompt", now.Add(-time.Duration(listLimit+5)*time.Minute))
+	pinnedID := "88888888-0000-0000-0003-000000000001"
+	searchSession(t, e, "-p", pinnedID, "pinned first prompt", now.Add(-300*time.Hour),
+		`{"type":"assistant","message":{"content":[{"type":"text","text":"pinnedbodyword deep in the reply"}]}}`)
+	if err := pinSessions(e, []string{pinnedID}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	listed := map[string]bool{}
+	for _, p := range listedFiles(e, e.pinnedSessions()) {
+		listed[sessionIDOfPath(p)] = true
+	}
+	if listed[edgeID] || !listed[pinnedID] {
+		t.Fatalf("前提不对：列表里 edge %v pinned %v", listed[edgeID], listed[pinnedID])
+	}
+
+	edge, _, err := searched(t, e, "edgeword")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(edge) != 1 || edge[0]["id"] != edgeID || asObj(edge[0]["item"])["id"] != edgeID {
+		t.Fatalf("不在列表里的会话命中应带 item：%v", edge)
+	}
+	pinned, _, err := searched(t, e, "pinnedbodyword")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pinned) != 1 || pinned[0]["id"] != pinnedID || pinned[0]["item"] != nil {
+		t.Fatalf("置顶在列表里的会话应找正文、不带 item：%v", pinned)
+	}
+}

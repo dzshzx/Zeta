@@ -85,7 +85,7 @@ type searcher struct {
 	lang    string          // 片段里核心自己加的字（来自会话、附件）用这个语言写，是发起搜索的客户端的语言
 }
 
-// searchMatch 是一个会话里的第一处命中。超过最新 listLimit 个的旧会话命中时带上列表项 item，供客户端补进侧栏。
+// searchMatch 是一个会话里的第一处命中。不在侧栏列表里（listedFiles）的旧会话命中时带上列表项 item，供客户端补进侧栏。
 type searchMatch struct {
 	ID      string `json:"id"`
 	Role    string `json:"role"`
@@ -216,7 +216,8 @@ func (c *summaryCache) pruneMissing(files []sessionFileMeta) {
 	c.mu.Unlock()
 }
 
-func deduplicateSessionFiles(paths []string) []sessionFileMeta {
+// sortedSessionFiles 是 paths 各自的大小、修改时刻，按修改时刻从新到旧排（同 sortNewestFirst 的排法）。
+func sortedSessionFiles(paths []string) []sessionFileMeta {
 	items := make([]sessionFileMeta, len(paths))
 	for i, p := range paths {
 		item := sessionFileMeta{path: p}
@@ -229,6 +230,11 @@ func deduplicateSessionFiles(paths []string) []sessionFileMeta {
 		items[i] = item
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].mtimeSec > items[j].mtimeSec })
+	return items
+}
+
+// deduplicateSessionFiles 是排好的 items 里每个会话号最新的那一份，顺序不变。
+func deduplicateSessionFiles(items []sessionFileMeta) []sessionFileMeta {
 	seen := make(map[string]bool, len(items))
 	out := make([]sessionFileMeta, 0, len(items))
 	for _, item := range items {
@@ -258,18 +264,12 @@ func matchSummary(sum summary, needle string) (role, snip string, ok bool) {
 }
 
 func searchOlderSessions(ctx context.Context, e *env, older, allFiles []sessionFileMeta, needle string, scanned *int, matched *int, found func(searchMatch)) bool {
-	budget := e.searchTime / 2
-	if budget == 0 {
-		budget = e.searchTime
-	}
-	olderCtx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
 	dbStamps := map[string]string{}
 	var marks sessionMarks
 	hasMarks := false
 	complete := true
 	for _, f := range older {
-		if olderCtx.Err() != nil || *matched >= e.searchLimit {
+		if ctx.Err() != nil || *matched >= e.searchLimit {
 			complete = false
 			break
 		}
@@ -299,9 +299,12 @@ func searchOlderSessions(ctx context.Context, e *env, older, allFiles []sessionF
 	return complete
 }
 
-// searchSessions 先按最新排序并对同会话去重：最新 listLimit 个会话找正文里用户和助手说的话（每个会话取第一处命中；不读概要，避免阻塞管道），
-// 之外的旧会话扫标题与首句预览（先用有限时间窗跑旧会话，以免前 listLimit 个里的超大记录饿死旧标题命中，并带上列表项 item）。
-// 限时限量（e.searchTime、e.searchLimit），ctx 取消时也停。核心的 sessions.search 用它。
+// searchSessions 先按最新排序并对同会话去重，分两段找，命中合计不超过 e.searchLimit 个：
+//   - 侧栏列表里的会话（和 listedFiles 同一套：最新的 listLimit 份记录，加上不在里面的置顶会话）先找，找正文里用户和助手说的话
+//     （每个会话取第一处命中；不读概要，避免阻塞管道）。还有旧会话时这一段最多用 e.searchTime 的一半，免得其中的超大记录把旧会话的时间占完。
+//   - 不在列表里的旧会话扫标题与首句预览，命中时带上列表项 item，供客户端补进侧栏。
+//
+// 限时（e.searchTime），ctx 取消时也停。核心的 sessions.search 用它。
 func searchSessions(ctx context.Context, e *env, query, lang string, found func(searchMatch)) (searchDone, error) {
 	needle := strings.ToLower(strings.TrimSpace(query))
 	if needle == "" {
@@ -309,19 +312,35 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	}
 	ctx, cancel := context.WithTimeout(ctx, e.searchTime)
 	defer cancel()
-	quoted := appendQuoted(nil, needle)
-	s := searcher{ctx: ctx, needle: needle, escaped: string(quoted[1 : len(quoted)-1]), lang: lang}
-	files := deduplicateSessionFiles(e.sessionFiles())
-	topCount := min(len(files), listLimit)
-	top, older := files[:topCount], files[topCount:]
-	done := searchDone{Total: len(files), Complete: true}
-	if len(older) > 0 {
-		if !searchOlderSessions(ctx, e, older, files, needle, &done.Scanned, &done.Matched, found) {
-			done.Complete = false
+	sorted := sortedSessionFiles(e.sessionFiles())
+	paths := make([]string, len(sorted))
+	for i, f := range sorted {
+		paths[i] = f.path
+	}
+	listed := map[string]bool{}
+	for _, p := range listedFrom(e, paths, e.pinnedSessions()) {
+		listed[sessionIDOfPath(p)] = true
+	}
+	files := deduplicateSessionFiles(sorted)
+	var top, older []sessionFileMeta
+	for _, f := range files {
+		if listed[sessionIDOfPath(f.path)] {
+			top = append(top, f)
+		} else {
+			older = append(older, f)
 		}
 	}
+	done := searchDone{Total: len(files), Complete: true}
+	topCtx := ctx
+	if len(older) > 0 && e.searchTime/2 > 0 {
+		var cancelTop context.CancelFunc
+		topCtx, cancelTop = context.WithTimeout(ctx, e.searchTime/2)
+		defer cancelTop()
+	}
+	quoted := appendQuoted(nil, needle)
+	s := searcher{ctx: topCtx, needle: needle, escaped: string(quoted[1 : len(quoted)-1]), lang: lang}
 	for _, f := range top {
-		if ctx.Err() != nil || done.Matched >= e.searchLimit {
+		if topCtx.Err() != nil || done.Matched >= e.searchLimit {
 			done.Complete = false
 			break
 		}
@@ -331,8 +350,11 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 			found(searchMatch{ID: sessionIDOfPath(f.path), Role: role, Snippet: snip})
 		}
 	}
-	if ctx.Err() != nil {
+	if topCtx.Err() != nil {
 		// 最后一份读到一半停下的
+		done.Complete = false
+	}
+	if len(older) > 0 && !searchOlderSessions(ctx, e, older, files, needle, &done.Scanned, &done.Matched, found) {
 		done.Complete = false
 	}
 	return done, nil
