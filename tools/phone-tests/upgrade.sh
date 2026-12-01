@@ -8,9 +8,10 @@
 # 没有就失败并说明怎么准备）。ZETA_UPGRADE_FROM=vX.Y.Z 指定别的 tag。
 #
 # 放数据：测试版私有目录按共用中枢存法写入——files/hub/zeta.json（设备清单 remoteHosts、归中枢的设置、常用指令 savedPrompts、
-# 本机自定义名与默认目录）、files/hub/zeta_drafts.json（草稿）、files/hub/drafts/<图片号>（草稿图片）；置顶直接写进核心的
-# ~/.config/zeta-dev/pinned（一行一个会话 ID）；shared_prefs/zeta.xml 仅保留原有的 Linux 环境等设置与 Android 独有项
-# （keepScreenOn=false），不含已收进中枢的键。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
+# 本机默认目录）、files/hub/zeta_drafts.json（草稿）、files/hub/drafts/<图片号>（草稿图片）；置顶直接写进核心的
+# ~/.config/zeta-dev/pinned（一行一个会话 ID）；shared_prefs/zeta.xml 仅保留原有的 Linux 环境等设置、Android 独有项
+# （keepScreenOn=false）和本机自定义名 localName，不含已收进中枢的键。本机自定义名照 v0.7.30 的存法只放在 zeta.xml：
+# 那一版的中枢不认它，新版本启动后要把它搬进 files/hub/zeta.json 并从 zeta.xml 删掉。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
 # 再覆盖安装当前构建，核对五类数据与界面上的新对话草稿、常用指令列表都在。
 #
 # 不破坏环境：测试前把测试版的 shared_prefs、files/hub、files/drafts 挪到 /data/local/tmp 下（同一个分区里改名，所有者和
@@ -68,7 +69,6 @@ hub_json=$(jq -nc \
   --arg hosts "$hosts_json" \
   --arg prompts "$prompts_json" \
   --arg host "$HOST_ID" \
-  --arg localName "$LOCAL_NAME" \
   --arg localCwd "$LOCAL_CWD" \
   --argjson now "$NOW_MS" \
   '{
@@ -88,15 +88,15 @@ hub_json=$(jq -nc \
       ($host + "/autoTitle=false")
     ]},
     savedPrompts: {t: "s", v: $prompts},
-    localName: {t: "s", v: $localName},
     localCwd: {t: "s", v: $localCwd}
   }')
 hub_drafts_json=$(jq -nc --arg drafts "$drafts_payload" '{drafts: {t: "s", v: $drafts}}')
 
-# Android 独有测试键（zeta.xml 里只放这一项，其余保留原环境配置）
+# 放进 zeta.xml 的测试键：Android 独有的一项，和 v0.7.30 只存在这里的本机自定义名；其余保留原环境配置
 seed_xml_lines() {
-  cat <<'EOF'
+  cat <<EOF
     <boolean name="keepScreenOn" value="false" />
+    <string name="localName">$LOCAL_NAME</string>
 EOF
 }
 
@@ -199,7 +199,7 @@ for x in $BK/shared_prefs/*.xml; do case \${x##*/} in zeta.xml | zeta_drafts.xml
 run-as $PKG sh -c 'cat > files/hub/zeta.json' < $WORK/zeta.json && \
 run-as $PKG sh -c 'cat > files/hub/zeta_drafts.json' < $WORK/zeta_drafts.json && \
 run-as $PKG sh -c 'cat > files/hub/drafts/$IMAGE_ID' < $WORK/image; rc=\$?; am force-stop $PKG; exit \$rc"
-for k in rootfs keepScreenOn; do
+for k in rootfs keepScreenOn localName; do
   [[ -n $(vd prefs "$k") ]] || { echo "放进 zeta.xml 的数据不全：没有 $k"; exit 1; }
 done
 
@@ -210,7 +210,8 @@ snapshot() {
 echo -n 'drafts '; cat $D/files/hub/zeta_drafts.json 2>/dev/null | tr -d '\n'; echo; \
 echo \"image \$(md5sum $D/files/hub/drafts/$IMAGE_ID 2>/dev/null | cut -d' ' -f1)\"; \
 grep -qE '^$ID( |\$)' $PINNED_FILE 2>/dev/null && echo core-pinned; \
-grep -q 'name=\"keepScreenOn\" value=\"false\"' $D/shared_prefs/zeta.xml && echo android-kept; true" | tr -d '\r')
+grep -q 'name=\"keepScreenOn\" value=\"false\"' $D/shared_prefs/zeta.xml && echo android-kept; \
+grep -q 'name=\"localName\"' $D/shared_prefs/zeta.xml && echo xml-localname; true" | tr -d '\r')
 }
 snap_field() { sed -n "s/^$1 //p" <<<"$SNAP"; }
 
@@ -230,7 +231,7 @@ settings_ok() {
   local json bad
   need_json || return 1
   # 逐项核对，对不上的列出键名（不打印值：zeta.json 里还有别的设置）
-  bad=$(jq -r --arg host "$HOST_ID" --arg name "$HOST_NAME" --arg localName "$LOCAL_NAME" --arg localCwd "$LOCAL_CWD" --argjson now "$NOW_MS" '[
+  bad=$(jq -r --arg host "$HOST_ID" --arg name "$HOST_NAME" --arg localCwd "$LOCAL_CWD" --argjson now "$NOW_MS" '[
     {k: "remoteHosts", ok: ((.remoteHosts.v // "[]" | fromjson | map(select(.id == $host and .name == $name and .off == true)) | length) == 1)},
     {k: "backend", ok: (.backend.v == "local")},
     {k: "paneAll", ok: (.paneAll.v == true)},
@@ -240,7 +241,6 @@ settings_ok() {
     {k: "autoUpdateCheck", ok: (.autoUpdateCheck.v == false)},
     {k: "updateCheckedAt", ok: (.updateCheckedAt.v == $now)},
     {k: "updateNotified", ok: (.updateNotified.v == 990)},
-    {k: "localName", ok: (.localName.v == $localName)},
     {k: "localCwd", ok: (.localCwd.v == $localCwd)},
     {k: "remoteClaude", ok: ((.remoteClaude.v // []) as $r | ($r | index("local/autoTitle=false")) != null
       and ($r | index("local/autoCompactPercent=42")) != null
@@ -279,6 +279,14 @@ android_ok() {
   grep -qx android-kept <<<"$SNAP"
 }
 
+# 本机自定义名搬进中枢：新版本启动后 zeta.json 里有它，zeta.xml 里那一项删掉了（只在升级后核对）
+localname_ok() {
+  WHY="zeta.json 里没有从 zeta.xml 搬来的本机自定义名"
+  json_check '.localName.v == $name' --arg name "$LOCAL_NAME" || return 1
+  WHY="本机自定义名搬进 zeta.json 后，zeta.xml 里的 localName 还在"
+  ! grep -qx xml-localname <<<"$SNAP"
+}
+
 CATS=(settings pins drafts prompts android)
 
 echo "冷启动 $FROM，打开常用指令确认它读得出 files/hub/zeta.json"
@@ -298,6 +306,8 @@ for c in "${CATS[@]}"; do
     exit 1
   fi
 done
+grep -qx xml-localname <<<"$SNAP" || { echo "$FROM 跑过以后 zeta.xml 里的本机自定义名不在了，这次升级测试不算数"; exit 1; }
+CATS+=(localname)
 
 # ---- 覆盖安装当前构建，核对五类数据与界面 ----
 echo "覆盖安装当前构建（$NEW_VERSION）"
@@ -345,4 +355,4 @@ done
 if [[ -n $ui_draft ]]; then row 界面草稿 通过 "输入框里是新对话的草稿"; else row 界面草稿 失败 "输入框里没出现新对话的草稿"; fail=1; fi
 if [[ -n $ui_prompt ]]; then row 界面指令 通过 "常用指令列表里有这一条"; else row 界面指令 失败 "常用指令列表里没出现这一条"; fail=1; fi
 ((fail == 0)) || { echo "从 $FROM 升级到 $NEW_VERSION 有数据没过来"; exit 1; }
-echo "从 $FROM 升级到 $NEW_VERSION：设备清单、设置、置顶、草稿、常用指令都在"
+echo "从 $FROM 升级到 $NEW_VERSION：设备清单、设置、置顶、草稿、常用指令、本机自定义名都在"

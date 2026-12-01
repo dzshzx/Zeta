@@ -170,12 +170,16 @@ func (c *Core) saveDraftBlocking(p draftSaveParams) (DraftsReply, error) {
 	}
 	return c.draftOp(func(m *composer) func() {
 		b := m.drafts()
+		current := p.Key == b.key
 		if record.Empty() {
 			b.forget(p.Key)
 		} else {
 			b.records[p.Key] = record
 		}
-		if p.Key == b.key {
+		if current {
+			// 界面交来的就是正跟着的对话的草稿现在的样子（清空了也是）：中枢手里的字跟上，记的地方和样子都当作没变，
+			// 之后算状态时 track 不照中枢手里的旧字再写一条
+			b.key = p.Key
 			m.text = record.Text
 			b.sig = m.signature()
 		}

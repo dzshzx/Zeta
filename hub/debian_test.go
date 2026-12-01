@@ -1,6 +1,8 @@
 package hub
 
 import (
+	"os"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"testing"
@@ -251,5 +253,47 @@ func TestHubClosesUnopenedViaDebianMastersOnDisconnectRemoveUpdateAndDropAll(t *
 	h.DropAll()
 	if dropped := d.Dropped(); len(dropped) != 1 || !reflect.DeepEqual(dropped[0], []string{"box-a", "box-b2"}) {
 		t.Fatalf("DropAll = %v, want [[box-a box-b2]]", dropped)
+	}
+}
+
+// 设备清单没存上时（这里是设置文件打开时读不出来），内存里照样改，订阅和重连这些后续也照做：这次运行里界面看到的和实际连着的一致。
+func TestHostChangesStillApplyWhenSaveFails(t *testing.T) {
+	dir := t.TempDir()
+	// 设置文件的位置上是个目录：读不出来，这次运行里写它都报错
+	if err := os.Mkdir(filepath.Join(dir, "zeta.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, err := settings.Load(dir)
+	if err == nil {
+		t.Fatal("设置文件读不出来却没报错")
+	}
+	d := hubtest.NewDevices()
+	syncRun := func(fn func()) { fn() }
+	h := New(s, d, syncRun, syncRun)
+	h.Start()
+
+	x, err := h.AddHost("me@box", "", d.Found("box"))
+	if err == nil {
+		t.Fatal("没存上却没报错")
+	}
+	if len(h.Hosts()) != 1 || !slices.Contains(d.Watching(), x.ID) {
+		t.Fatalf("加的设备没订阅上：Hosts=%+v Watching=%v", h.Hosts(), d.Watching())
+	}
+
+	// 换连法：没存上也按新的重连（订阅重开一次）
+	opened := d.Opened(x.ID)
+	x.Key = "imported:k1"
+	if err := h.UpdateHost(x); err == nil {
+		t.Fatal("没存上却没报错")
+	}
+	if d.Opened(x.ID) != opened+1 {
+		t.Fatalf("换了私钥没按新的重连：订阅开了 %d 次，原来 %d 次", d.Opened(x.ID), opened)
+	}
+
+	if err := h.RemoveHost(x.ID); err == nil {
+		t.Fatal("没存上却没报错")
+	}
+	if len(h.Hosts()) != 0 || slices.Contains(d.Watching(), x.ID) {
+		t.Fatalf("删掉的设备还订阅着：Hosts=%+v Watching=%v", h.Hosts(), d.Watching())
 	}
 }

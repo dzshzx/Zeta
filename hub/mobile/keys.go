@@ -302,7 +302,11 @@ func (c *Core) keyLoad(p keyLoadParams) (Key, error) {
 	if c.auth == nil {
 		return Key{}, errNoKeyMgmt
 	}
-	if err := c.auth.load(p.Keys); err != nil {
+	err := c.auth.load(p.Keys)
+	// 界面在核心起来以后才交来密钥（iOS 从钥匙串读）：这之前就去连、因为找不到指定的密钥没连上的设备，这时重连一次。
+	// 会话列表一次都没连上过的不会自己再试。
+	c.Do(c.hub.Refresh)
+	if err != nil {
 		return Key{}, err
 	}
 	return c.key()

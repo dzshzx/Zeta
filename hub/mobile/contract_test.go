@@ -71,7 +71,7 @@ func TestJSONContractFixtures(t *testing.T) {
 			Composer: &Composer{
 				Rev: 1, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
 				Model: ModelMenu{
-					Available: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
+					Available: true, CanOpen: true, Harness: true, Chosen: "opus", ChosenName: "Opus 4.6", InUse: "Opus 4.6",
 					Latest: []Choice{{Value: "opus", Name: "Opus 4.6"}}, Older: []Choice{},
 				},
 				Effort: "high", AppliedEffort: "high", EffortLevels: []string{"low", "medium", "high"},
