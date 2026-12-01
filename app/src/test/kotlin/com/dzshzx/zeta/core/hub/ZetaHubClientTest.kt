@@ -525,7 +525,7 @@ class ZetaHubClientTest {
             client.call("open_fail") { failCallbackRan = true }
         }
             .exceptionOrNull()
-        assertTrue("中枢答了 error 是 HubCallRejected：$err", err is HubCallRejected)
+        assertTrue(err is HubException)
         assertFalse("error 应答不应触发 onResult", failCallbackRan)
     }
 

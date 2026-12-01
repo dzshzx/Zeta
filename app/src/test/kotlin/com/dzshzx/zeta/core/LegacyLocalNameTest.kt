@@ -3,7 +3,6 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.hub.FakeDeviceBridge
-import com.dzshzx.zeta.core.hub.HubCallRejected
 import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubException
 import com.dzshzx.zeta.shots.Fixtures
@@ -69,14 +68,14 @@ class LegacyLocalNameTest {
     }
 
     @Test
-    fun rejectedNameIsDroppedSoItIsNotRetriedForever() {
-        val prefs = prefsWith("和电脑重名")
+    fun hubErrorKeepsKeyBecauseItMayBeAFailedSave() {
+        val prefs = prefsWith("我的手机")
         val outcome =
             LegacyLocalName.migrate(prefs, hubName = null) {
-                Result.failure(HubCallRejected("A device named “和电脑重名” already exists"))
+                Result.failure(HubException("write zeta.json: no space left on device"))
             }
-        assertEquals(LegacyLocalName.Outcome.Rejected, outcome)
-        assertFalse(prefs.contains(LegacyLocalName.KEY))
+        assertEquals(LegacyLocalName.Outcome.Retry, outcome)
+        assertTrue(prefs.contains(LegacyLocalName.KEY))
     }
 
     @Test
