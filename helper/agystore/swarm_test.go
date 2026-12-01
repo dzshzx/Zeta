@@ -616,3 +616,57 @@ func TestSwarmUntrustedInputsAndStaleFallback(t *testing.T) {
 		t.Fatalf("oversized swarm.json should mark ReadError: %+v", badAnchor)
 	}
 }
+
+// 成员的记录在、但读不出（超过整读上限，尾窗也推断不出）：按 wake_mode 定状态，在干活的照文件修改时刻走卡住判定。
+func TestSwarmUnreadableMemberTranscriptFollowsFileMtime(t *testing.T) {
+	agyDir := t.TempDir()
+	const (
+		coordID = "20000000-0000-0000-0000-000000000001"
+		bigID   = "20000000-0000-0000-0000-000000000002"
+		waitID  = "20000000-0000-0000-0000-000000000003"
+	)
+	baseTime := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	clock := &fakeClock{now: baseTime}
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, coordID), "members.json"), `{
+		"title": "Unreadable",
+		"members": {
+			"coordinator": {"conversation_id":"`+coordID+`","role":"coordinator","wake_mode":"mentions"},
+			"big-worker": {"conversation_id":"`+bigID+`","role":"worker","wake_mode":"working"},
+			"big-waiter": {"conversation_id":"`+waitID+`","role":"worker","wake_mode":"mentions"}
+		}
+	}`)
+	// 没有 step_index 的行：尾窗推断不出步数；整份又超过 swarmTranscriptMaxFullBytes
+	line := `{"type":"PLANNER_RESPONSE","status":"DONE","content":"` + strings.Repeat("x", 1<<20) + `"}` + "\n"
+	big := strings.Repeat(line, swarmTranscriptMaxFullBytes/len(line)+2)
+	for _, id := range []string{bigID, waitID} {
+		p := TranscriptPath(agyDir, id)
+		writeTestFile(t, p, big)
+		if err := os.Chtimes(p, baseTime, baseTime); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewSwarmReader(clock.Now)
+	status := func(snap *SwarmSnapshot) map[string]SwarmMemberDetail {
+		out := map[string]SwarmMemberDetail{}
+		for _, m := range snap.Members {
+			out[m.Name] = m
+		}
+		return out
+	}
+	s0 := r.Read(agyDir, coordID)
+	m0 := status(s0)
+	if m0["big-worker"].Status != "working" || m0["big-waiter"].Status != "waiting" || s0.WorkingCount != 1 {
+		t.Fatalf("状态：worker %q waiter %q working %d", m0["big-worker"].Status, m0["big-waiter"].Status, s0.WorkingCount)
+	}
+	if m0["big-worker"].TranscriptMtime != baseTime.UnixMilli() {
+		t.Fatalf("读不出的记录也该带文件的修改时刻：%d", m0["big-worker"].TranscriptMtime)
+	}
+	if len(s0.Alerts) != 0 {
+		t.Fatalf("刚开始不该有告警：%+v", s0.Alerts)
+	}
+	clock.Advance(10*time.Minute + time.Second)
+	s1 := r.Read(agyDir, coordID)
+	if len(s1.Alerts) != 1 || s1.Alerts[0].Member != "big-worker" || s1.Alerts[0].Kind != "stuck" || s1.Alerts[0].Since != baseTime.UnixMilli() {
+		t.Fatalf("记录十分钟没动的 working 成员应报卡住：%+v", s1.Alerts)
+	}
+}

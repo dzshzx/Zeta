@@ -425,6 +425,8 @@ type transcriptSummary struct {
 	Last         transcriptLastStep
 	Idle         bool
 	MtimeNs      int64
+	// Unreadable：记录在，但读不出内容（超过 swarmTranscriptMaxFullBytes 且尾窗推断不出，或读文件出错），只有 MtimeNs 是准的
+	Unreadable bool
 }
 
 type transcriptCacheEntry struct {
@@ -880,8 +882,8 @@ func (r *SwarmReader) readTranscriptSummary(agyDir, convID string) *transcriptSu
 	}
 	full, _, _ := readFullBounded(path, swarmTranscriptMaxFullBytes)
 	if full == nil {
-		delete(r.transcripts, path)
-		return nil
+		// 记录在、读不出：留下文件的修改时刻，在干活的成员照它走卡住判定。readOffset 为 0，文件变了时整份重试，不走增量
+		return store(&transcriptCacheEntry{stat: st, summary: &transcriptSummary{MtimeNs: st.mtimeNs, Unreadable: true}})
 	}
 	completeLines := nonEmptyTextLines(full.completeBuf)
 	remText := string(full.remBuf)

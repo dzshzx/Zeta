@@ -1184,11 +1184,12 @@ func sortedEdgeList(edges map[string]SwarmEdge) []SwarmEdge {
 	return out
 }
 
+// memberStatusOf 是成员的状态：记录读得出时看最后一轮结束没有；还没有记录或读不出时按 wakeMode，等提及、等任意消息的算 waiting。
 func memberStatusOf(killed bool, wakeMode string, tr *transcriptSummary) string {
 	if killed {
 		return "killed"
 	}
-	if tr != nil {
+	if tr != nil && !tr.Unreadable {
 		if tr.Idle {
 			return "waiting"
 		}
