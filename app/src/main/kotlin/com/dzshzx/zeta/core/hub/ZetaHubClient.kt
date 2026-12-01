@@ -207,21 +207,6 @@ class ZetaHubClient(
             }
     }
 
-    /** 拉取全量状态快照，并更新内部跟踪的 [stateSeq]。 */
-    fun stateSnapshot(timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS): JsonObject {
-        val obj = call("state.snapshot", timeoutMs = timeoutMs).jsonObject
-        obj.long("seq")?.let(::advanceSyncedSeq)
-        return obj
-    }
-
-    /** 拉取自 [since] 以来的状态增量（落后或切换会话时服务端自动返回 `full: true` + `state`）。 */
-    fun stateDelta(since: Long, timeoutMs: Long = DEFAULT_CALL_TIMEOUT_MS): JsonObject {
-        val params = buildJsonObject { put("since", since) }
-        val obj = call("state.delta", params, timeoutMs).jsonObject
-        obj.long("seq")?.let(::advanceSyncedSeq)
-        return obj
-    }
-
     /** 断开所有远程连接（例如网络切换时调用）；子进程未运行时跳过。 */
     override fun dropAll() = dropAll(DEFAULT_CONTROL_TIMEOUT_MS)
 
