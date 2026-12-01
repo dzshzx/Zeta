@@ -429,38 +429,10 @@ class HubSessionBridge(
             ?: throw HubException("invalid device in $method reply")
     }
 
-    /** 请了中枢整份重发（[ZetaHubClient.requestSnapshot]），还没收到能解出来的整份。 */
-    private val snapshotPending = AtomicBoolean(false)
-
+    /** 会话列表、设备或置顶解不出来时照直抛出去：[ZetaHubClient] 派发时接住，记日志并请中枢整份重发。 */
     private fun onDelta(delta: HubDelta) {
         if (closed.get()) return
-        val patch = runCatching {
-            HubSessionDecoder.decodeDelta(delta)
-        }
-            .getOrElse { err ->
-                onUndecodable(delta, err)
-                return
-            }
-        if (delta.full) snapshotPending.set(false)
-        postPatch(patch)
-    }
-
-    /**
-     * 会话列表、设备或置顶的增量解不出来：同步序号已经前进，不补的话这次变化要等下一份整份才回来。记一条诊断日志并请中枢整份重发；
-     * 已经请了还没收到、或者解不出来的本来就是整份时不再请，免得来回请。
-     */
-    private fun onUndecodable(delta: HubDelta, err: Throwable) {
-        DiagLog.warn(
-            DiagTopic.App,
-            "zeta-hub 推来的会话列表或设备格式不对，请它整份重发：${err.message ?: err.javaClass.simpleName}",
-        )
-        if (delta.full || !snapshotPending.compareAndSet(false, true)) return
-        val client = binding.running
-        if (client == null) {
-            snapshotPending.set(false)
-            return
-        }
-        runCatching(client::requestSnapshot).onFailure { snapshotPending.set(false) }
+        postPatch(HubSessionDecoder.decodeDelta(delta))
     }
 
     private fun postPatch(patch: HubSessionPatch) {

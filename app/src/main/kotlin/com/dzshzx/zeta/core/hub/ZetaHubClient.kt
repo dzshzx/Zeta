@@ -739,9 +739,19 @@ class ZetaHubClient(
         return delta.copy(seq = seq, state = snapshot)
     }
 
+    /**
+     * 把一份状态变化交给各监听者。监听者抛错（多半是格式不对、解不出来）时同步序号已经前进，这次变化不会再推：记一条诊断日志并请中枢整份重发。 没处理成的本来就是整份时不再请，免得来回请。
+     */
     private fun dispatchDelta(delta: HubDelta) {
-        runCatching { onStateDelta?.invoke(delta) }
-        deltaListeners.forEach { runCatching { it(delta) } }
+        val failure =
+            (listOfNotNull(onStateDelta) + deltaListeners)
+                .mapNotNull { runCatching { it(delta) }.exceptionOrNull() }
+                .firstOrNull() ?: return
+        DiagLog.warn(
+            DiagTopic.App,
+            "zeta-hub 推来的状态没处理成${if (delta.full) "" else "，请它整份重发"}：${failure.message ?: failure.javaClass.simpleName}",
+        )
+        if (!delta.full) requestSnapshot()
     }
 
     private fun deliverEvent(event: HubEvent) {

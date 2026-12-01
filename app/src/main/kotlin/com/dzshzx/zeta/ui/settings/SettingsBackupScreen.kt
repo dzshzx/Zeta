@@ -401,20 +401,11 @@ internal fun writeBackup(
         else -> BackupWrite.Done
     }
 
-private val HUB_CONFIG_KEYS =
-    setOf(
-        "dark",
-        "autoLoadRemoteImages",
-        "autoUpdateCheck",
-        "autoCompact",
-        "autoCompactPercent",
-        "autoTitle",
-    )
-
 /** [writes] 里有要写进中枢的项、而负责它的中枢桥还没挂上。 */
 private fun missingHubBridge(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
     val keys = writes.keys
-    return (keys.any { it in HUB_CONFIG_KEYS } && hub.configBridge == null) ||
+    val config = !hubPrefsPatch(writes).isEmpty || keys.any { it in HUB_CLAUDE_KEYS }
+    return (config && hub.configBridge == null) ||
         (("sessionSort" in keys || "pinnedSessions" in keys) && hub.sessionList.bridge == null) ||
         (SavedPrompts.KEY in keys && hub.composerBridge == null) ||
         ("cwd" in keys && hub.deviceBridge == null)
@@ -442,31 +433,34 @@ internal fun restoreHubBackup(hub: ConversationHub, writes: Map<String, Any?>): 
         restoreHubClaude(hub, writes) &&
         restoreHubSessionAndCwd(hub, writes)
 
+/** [writes] 里归中枢偏好的几项。 */
+private fun hubPrefsPatch(writes: Map<String, Any?>) =
+    HubPrefsPatch(
+        darkSet = "dark" in writes,
+        dark = writes["dark"] as? Boolean,
+        autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
+        autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
+    )
+
+/** 经中枢写进本机 Claude Code 配置的几项。 */
+private val HUB_CLAUDE_KEYS = setOf("autoCompact", "autoCompactPercent", "autoTitle")
+
 private fun restoreHubPrefs(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
-    val patch =
-        HubPrefsPatch(
-            darkSet = "dark" in writes,
-            dark = writes["dark"] as? Boolean,
-            autoLoadRemoteImages = writes["autoLoadRemoteImages"] as? Boolean,
-            autoUpdateCheck = writes["autoUpdateCheck"] as? Boolean,
-        )
+    val patch = hubPrefsPatch(writes)
     if (patch.isEmpty) return true
     val bridge = hub.configBridge ?: return false
     return bridge.setPrefsSync(patch)
 }
 
 private fun restoreHubClaude(hub: ConversationHub, writes: Map<String, Any?>): Boolean {
-    val hasCompact = "autoCompact" in writes
-    val hasPercent = "autoCompactPercent" in writes
-    val hasTitle = "autoTitle" in writes
-    if (!hasCompact && !hasPercent && !hasTitle) return true
+    if (writes.keys.none { it in HUB_CLAUDE_KEYS }) return true
     val bridge = hub.configBridge ?: return false
     val pct = writes["autoCompactPercent"] as? Int
     return bridge.setLocalClaudeSync(
         backend = Backends.LOCAL,
         autoCompact = writes["autoCompact"] as? Boolean,
         compactPercent = pct,
-        clearCompactPercent = hasPercent && pct == null,
+        clearCompactPercent = "autoCompactPercent" in writes && pct == null,
         autoTitle = writes["autoTitle"] as? Boolean,
     ) != null
 }
