@@ -307,7 +307,7 @@ class HubChatDecoderTest {
                 """{"items":[""" +
                     """{"name":"mockup.png","kind":"image","size":368771,""" +
                     """"image":{"kind":"session","file":"/home/zeta/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup.png"}},""" +
-                    """{"name":"plan.md","kind":"markdown","summary":"计划","size":120},""" +
+                    """{"name":"plan.md","kind":"markdown","summary":"计划","size":120,"preview":"# 计划\n正文"},""" +
                     """{"name":"old.txt","size":3}]}""",
             )
         val items = (list["items"] as JsonArray).map { artifactInfoOf(it as JsonObject) }
@@ -318,6 +318,8 @@ class HubChatDecoderTest {
         )
         assertEquals(ArtifactKind.MARKDOWN, items[1].kind)
         assertNull(items[1].image)
+        assertEquals("# 计划\n正文", items[1].preview)
+        assertEquals("", items[0].preview)
         // 没带种类的（旧核心）按文字
         assertEquals(ArtifactKind.TEXT, items[2].kind)
 

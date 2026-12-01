@@ -8214,14 +8214,8 @@
     "这个会话还没有产物": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No artifacts in this session yet" } } }
     },
-    "文档": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Documents" } } }
-    },
-    "其他文件": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Other Files" } } }
-    },
-    "这些文件不是图片也不是文字，不能在这里预览。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "These files are neither images nor text, so they can't be previewed here." } } }
+    "不能在这里预览的文件": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Files that can't be previewed here" } } }
     },
     "协同工作板": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Swarm" } } }

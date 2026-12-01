@@ -36,6 +36,8 @@ type ArtifactInfo struct {
 	Size       int64  `json:"size"`
 	// Image 是图片产物的位置（Kind 为 image 时才有），写法同聊天条目里会话记录的图。
 	Image *ArtifactImageRef `json:"image,omitempty"`
+	// Preview 是文字产物开头的一小段（Kind 为 markdown、text 时才有），界面在清单里直接露出来，不用先把整份读一遍。
+	Preview string `json:"preview,omitempty"`
 }
 
 // ArtifactImageRef 指向一张图片产物：File 是会话记录，Ref 是 ArtifactImagePrefix 加文件名，两项原样交给 sessions.image。
@@ -81,17 +83,21 @@ func ListArtifacts(agyDir, sessionID string) []ArtifactInfo {
 		if err != nil {
 			continue
 		}
+		head := readHead(target)
 		meta := readArtifactMeta(target + ".metadata.json")
 		item := ArtifactInfo{
 			Name:       name,
-			Kind:       artifactKind(name, readHead(target)),
+			Kind:       artifactKind(name, head),
 			Summary:    strings.TrimSpace(meta.Summary),
 			UserFacing: meta.UserFacing,
 			UpdatedAt:  strings.TrimSpace(meta.UpdatedAt),
 			Size:       info.Size(),
 		}
-		if item.Kind == ArtifactImage {
+		switch item.Kind {
+		case ArtifactImage:
 			item.Image = &ArtifactImageRef{Kind: "session", File: TranscriptPath(agyDir, sessionID), Ref: ArtifactImagePrefix + name}
+		case ArtifactMarkdown, ArtifactText:
+			item.Preview = artifactPreview(head)
 		}
 		out = append(out, item)
 	}
@@ -146,6 +152,31 @@ func artifactFile(agyDir, sessionID, name string) (string, os.FileInfo, error) {
 
 // artifactHeadBytes：认种类时看文件开头这么多字节。
 const artifactHeadBytes = 4096
+
+// 清单里带的开头一段最多这么多行、这么多字节。
+const (
+	artifactPreviewLines = 14
+	artifactPreviewBytes = 700
+)
+
+// artifactPreview 从文字产物的开头 head 里取一小段给清单：去掉开头的空行，最多 artifactPreviewLines 行、
+// artifactPreviewBytes 字节，截在整行上；第一行就超长时截在完整的字上。
+func artifactPreview(head []byte) string {
+	text := strings.TrimLeft(strings.ReplaceAll(string(head), "\r\n", "\n"), "\n")
+	var b strings.Builder
+	lines := 0
+	for line := range strings.Lines(text) {
+		if lines == artifactPreviewLines || b.Len()+len(line) > artifactPreviewBytes {
+			if lines == 0 {
+				b.Write(trimPartialRune([]byte(line)[:artifactPreviewBytes]))
+			}
+			break
+		}
+		b.WriteString(line)
+		lines++
+	}
+	return strings.TrimRight(b.String(), "\n ")
+}
 
 // readHead 读文件开头 artifactHeadBytes 字节，读不出时为空。
 func readHead(path string) []byte {

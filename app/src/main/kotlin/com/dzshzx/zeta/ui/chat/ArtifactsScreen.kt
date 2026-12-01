@@ -6,17 +6,22 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,9 +33,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -43,38 +58,31 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.miuix.GroupFrame
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
-import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
+import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
+import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 会话产物页（Antigravity 对话写进会话目录的文件），从聊天页「更多」菜单打开。图片排成两列的缩略图，点开用聊天里看图的那一页； 文档和文字各占一行，点开是另一页，按 Markdown
- * 或等宽文字显示；认不出的文件只列名字。
+ * 会话产物页（Antigravity 对话写进会话目录的文件），从聊天页「更多」菜单打开。页面不分组、不列图标行，直接露出内容：图片是一排能横着滑的大图，
+ * 点开用聊天里看图的那一页；文档和文字各是一张卡片，上面是正文开头的样子，点开是另一页；认不出的文件缩成末尾的一排小标签。
  */
 @Composable
 fun ArtifactsScreen(hub: ConversationHub, conversationKey: String, onBack: () -> Unit) {
@@ -105,53 +113,18 @@ internal fun ArtifactsPage(
 
     MiuixPage(title = Strings.chatArtifactsTitle(), onBack = onBack) {
         if (artifacts.isEmpty()) {
-            item(key = "empty") {
-                PreferenceGroup {
-                    item { BasicComponent(title = Strings.chatArtifactsEmpty(), enabled = false) }
-                }
-            }
+            item(key = "empty") { ArtifactsEmpty() }
         }
         if (groups.images.isNotEmpty()) {
             item(key = "images") {
-                GroupFrame(title = Strings.chatArtifactsImages(), footer = null) {
-                    ArtifactImageGrid(groups.images, onOpen = { viewingImage = it })
-                }
+                ArtifactImageRow(groups.images, onOpen = { viewingImage = it })
             }
         }
-        if (groups.documents.isNotEmpty()) {
-            item(key = "documents") {
-                PreferenceGroup(title = Strings.chatArtifactsDocuments()) {
-                    groups.documents.forEach { doc ->
-                        item(key = doc.name) {
-                            ArrowPreference(
-                                title = doc.name,
-                                summary = documentSummary(doc),
-                                startAction = { SettingsIcon(MiuixIcons.Notes) },
-                                endActions = { PreferenceValue(formatBytes(doc.size)) },
-                                onClick = { openDocument = doc },
-                            )
-                        }
-                    }
-                }
-            }
+        itemsIndexed(groups.documents, key = { _, doc -> "doc:${doc.name}" }) { _, doc ->
+            ArtifactDocumentCard(doc, onOpen = { openDocument = doc })
         }
         if (groups.others.isNotEmpty()) {
-            item(key = "others") {
-                PreferenceGroup(
-                    title = Strings.chatArtifactsOther(),
-                    footer = Strings.chatArtifactNoPreview(),
-                ) {
-                    groups.others.forEach { file ->
-                        item(key = file.name) {
-                            BasicComponent(
-                                title = file.name,
-                                summary = artifactMeta(file),
-                                startAction = { SettingsIcon(MiuixIcons.File, enabled = false) },
-                            )
-                        }
-                    }
-                }
-            }
+            item(key = "others") { ArtifactOtherFiles(groups.others) }
         }
     }
 
@@ -203,84 +176,258 @@ private fun artifactMeta(item: ArtifactInfo): String {
     return listOfNotNull(formatBytes(item.size), time).joinToString(" · ")
 }
 
-/** 文档一行的说明：Antigravity 写的摘要（只留开头一段）在上，改动时间在下。 */
-private fun documentSummary(item: ArtifactInfo): String {
-    val summary = item.summary.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() }
-    val time = artifactMeta(item).substringAfter(" · ", "")
-    return listOfNotNull(summary?.let(::clipSummary), time.ifEmpty { null }).joinToString("\n")
+/** 页面两侧的留白，和设置页的卡片对齐。 */
+private val PageInset = 12.dp
+
+@Composable
+private fun ArtifactsEmpty() {
+    Text(
+        text = Strings.chatArtifactsEmpty(),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = PageInset + 16.dp, vertical = 24.dp),
+    )
 }
 
-private const val SUMMARY_MAX = 80
+/** 图片卡片的高；宽按图的比例定，限在 [ImageMinRatio]、[ImageMaxRatio] 之间，超出的裁掉（竖长的图露出顶上那一段）。 */
+private val ImageCardHeight = 232.dp
+private const val ImageMinRatio = 0.62f
+private const val ImageMaxRatio = 1.5f
 
-private fun clipSummary(text: String): String =
-    if (text.length <= SUMMARY_MAX) text else text.take(SUMMARY_MAX).trimEnd() + "…"
+/** 图还没取到时卡片先按这个比例占位。 */
+private const val ImagePendingRatio = 0.75f
 
-/** 图片产物的缩略图，两列。 */
+/** 图片产物：一排能横着滑的大图卡片；只有一张时铺满整行。 */
 @Composable
-private fun ArtifactImageGrid(images: List<ArtifactImage>, onOpen: (Int) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        images.indices.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                row.forEach { index ->
-                    ArtifactImageTile(
-                        image = images[index],
-                        onOpen = { onOpen(index) },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
-            }
+private fun ArtifactImageRow(images: List<ArtifactImage>, onOpen: (Int) -> Unit) {
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        contentPadding = PaddingValues(horizontal = PageInset),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        itemsIndexed(images, key = { _, image -> image.info.name }) { index, image ->
+            val loaded = rememberChatImage(image.ref)
+            val width =
+                if (images.size == 1) Modifier.fillParentMaxWidth()
+                else Modifier.width(imageCardWidth(loaded?.bitmap))
+            ArtifactImageCard(
+                image = image,
+                loaded = loaded,
+                onOpen = { onOpen(index) },
+                modifier = width.height(ImageCardHeight),
+            )
         }
     }
 }
 
-/** 一张图片产物：上面是裁成 4:3 的缩略图（竖长的图露出顶上那一段），下面是文件名和大小、时间。 */
+private fun imageCardWidth(bitmap: ImageBitmap?): Dp {
+    val ratio =
+        if (bitmap == null || bitmap.height == 0) ImagePendingRatio
+        else bitmap.width.toFloat() / bitmap.height
+    return ImageCardHeight * ratio.coerceIn(ImageMinRatio, ImageMaxRatio)
+}
+
+/** 一张图片产物：整张卡片就是图，文件名和大小压在底下一条由透明渐到深色的带子上。 */
 @Composable
-private fun ArtifactImageTile(image: ArtifactImage, onOpen: () -> Unit, modifier: Modifier) {
+private fun ArtifactImageCard(
+    image: ArtifactImage,
+    loaded: Loaded?,
+    onOpen: () -> Unit,
+    modifier: Modifier,
+) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    val loaded = rememberChatImage(image.ref)
-    Card(modifier = modifier.clickable(onClick = onOpen)) {
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .aspectRatio(4f / 3f)
-                    .background(colors.onBackground.copy(alpha = 0.06f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            val bitmap = loaded?.bitmap
-            when {
-                bitmap != null ->
-                    Image(
-                        bitmap = bitmap,
-                        contentDescription = Strings.chatImage(),
-                        contentScale = ContentScale.Crop,
-                        alignment = Alignment.TopCenter,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                loaded != null ->
-                    Icon(
-                        ZetaIcons.ImageOff,
-                        contentDescription = Strings.chatImageUnavailable(),
-                        modifier = Modifier.size(22.dp),
-                        tint = colors.onBackgroundVariant,
-                    )
-            }
+    Box(
+        modifier =
+            modifier
+                .clip(SquircleShape(ZetaCorner.XL))
+                .background(colors.onBackground.copy(alpha = 0.06f))
+                .clickable(onClick = onOpen),
+        contentAlignment = Alignment.Center,
+    ) {
+        val bitmap = loaded?.bitmap
+        when {
+            bitmap != null ->
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = Strings.chatImage(),
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            loaded != null ->
+                Icon(
+                    ZetaIcons.ImageOff,
+                    contentDescription = Strings.chatImageUnavailable(),
+                    modifier = Modifier.size(22.dp),
+                    tint = colors.onBackgroundVariant,
+                )
         }
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(
+            modifier =
+                Modifier.align(Alignment.BottomStart)
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, ImageScrim)))
+                    .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
+        ) {
             Text(
                 text = image.info.name,
                 style = styles.body2,
-                color = colors.onSurface,
+                fontWeight = FontWeight.Medium,
+                color = Color.White,
                 maxLines = 1,
                 overflow = TextOverflow.MiddleEllipsis,
             )
             Text(
-                text = artifactMeta(image.info),
+                text = formatBytes(image.info.size),
+                style = styles.footnote1,
+                color = Color.White.copy(alpha = 0.78f),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** 图片卡片底下那条带子最深处的颜色：深浅两套主题下都压得住白字。 */
+private val ImageScrim = Color.Black.copy(alpha = 0.62f)
+
+/** 文档卡片里正文预览最高多少；再长的裁掉，底下渐隐到卡片的底色。 */
+private val PreviewMaxHeight = 136.dp
+
+/** 预览里的字按这个比例缩小：像一页纸的缩略图，同样的高度里多露出几行。 */
+private const val PREVIEW_SCALE = 0.86f
+
+/** 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样式排，别的文字用等宽字），下面一行小字是文件名、大小和改动时间。 */
+@Composable
+private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .padding(horizontal = PageInset)
+                .padding(bottom = 12.dp)
+                .clip(SquircleShape(ZetaCorner.XL))
+                .background(colors.surfaceContainer)
+                .clickable(onClick = onOpen),
+    ) {
+        if (item.preview.isNotBlank()) ArtifactPreview(item, fade = colors.surfaceContainer)
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = item.name,
+                style = styles.footnote1,
+                fontWeight = FontWeight.Medium,
+                color = colors.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = artifactMeta(item),
                 style = styles.footnote1,
                 color = colors.onSurfaceVariantSummary,
                 maxLines = 1,
             )
+        }
+    }
+}
+
+/**
+ * 文档卡片上半截的正文预览：按 [PREVIEW_SCALE] 缩小了排，超过 [PreviewMaxHeight] 的裁掉并渐隐到
+ * [fade]；里面的链接、代码块都点不到，点哪里都是打开这份文档。
+ */
+@Composable
+private fun ArtifactPreview(item: ArtifactInfo, fade: Color) {
+    val density = LocalDensity.current
+    val limit = with(density) { PreviewMaxHeight.roundToPx() }
+    var overflows by remember(item.preview) { mutableStateOf(false) }
+    Box(Modifier.fillMaxWidth().heightIn(max = PreviewMaxHeight).clipToBounds()) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density * PREVIEW_SCALE, density.fontScale),
+        ) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
+                    .onSizeChanged { overflows = it.height > limit }
+                    .padding(start = 18.dp, end = 18.dp, top = 16.dp),
+            ) {
+                if (item.kind == ArtifactKind.MARKDOWN) {
+                    StaticMarkdown(content = item.preview, tone = MarkdownTone.Answer)
+                } else {
+                    Text(
+                        text = item.preview,
+                        style = MiuixTheme.textStyles.footnote1.copy(fontFamily = MonoFont),
+                        color = MiuixTheme.colorScheme.onSurface,
+                    )
+                }
+            }
+        }
+        // 盖住预览的一层：挡掉里面的点击，正文超出时在底下渐隐
+        Box(
+            Modifier.matchParentSize()
+                .clickable(enabled = false, onClick = {})
+                .then(
+                    if (overflows) {
+                        Modifier.background(
+                            Brush.verticalGradient(0.6f to Color.Transparent, 1f to fade),
+                        )
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+    }
+}
+
+/** 不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签。 */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    Column(
+        modifier =
+            Modifier.fillMaxWidth().padding(horizontal = PageInset + 4.dp).padding(top = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = Strings.chatArtifactsOther(),
+            style = styles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+        )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            files.forEach { file ->
+                Row(
+                    modifier =
+                        Modifier.clip(SquircleShape(ZetaCorner.M))
+                            .background(colors.onBackground.copy(alpha = 0.06f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = file.name,
+                        style = styles.footnote1,
+                        color = colors.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.MiddleEllipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    Text(
+                        text = formatBytes(file.size),
+                        style = styles.footnote1,
+                        color = colors.onSurfaceVariantSummary,
+                        maxLines = 1,
+                    )
+                }
+            }
         }
     }
 }

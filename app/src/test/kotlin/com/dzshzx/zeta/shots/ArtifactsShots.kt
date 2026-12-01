@@ -1,7 +1,10 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToKey
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.InlineImage
@@ -16,7 +19,7 @@ import com.dzshzx.zeta.ui.chat.ArtifactsPage
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import org.junit.Test
 
-/** 会话产物：聊天页「更多」菜单里的入口、产物页（图片、文档、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
+/** 会话产物：聊天页「更多」菜单里的入口、产物页（一排大图、带正文预览的文档卡片、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
 class ArtifactsShots : ShotTest() {
     private fun image(name: String, size: Long) =
         ArtifactInfo(name, updatedAt = STAMP, size = size, kind = ArtifactKind.IMAGE)
@@ -32,6 +35,7 @@ class ArtifactsShots : ShotTest() {
                 updatedAt = STAMP,
                 size = 6_420,
                 kind = ArtifactKind.MARKDOWN,
+                preview = PLAN.lineSequence().take(14).joinToString("\n"),
             ),
             ArtifactInfo(
                 "task.md",
@@ -39,8 +43,15 @@ class ArtifactsShots : ShotTest() {
                 updatedAt = STAMP,
                 size = 1_180,
                 kind = ArtifactKind.MARKDOWN,
+                preview = TASKS,
             ),
-            ArtifactInfo("build.log", updatedAt = STAMP, size = 48_300, kind = ArtifactKind.TEXT),
+            ArtifactInfo(
+                "build.log",
+                updatedAt = STAMP,
+                size = 48_300,
+                kind = ArtifactKind.TEXT,
+                preview = LOG.lineSequence().take(14).joinToString("\n"),
+            ),
             ArtifactInfo(
                 "trace.perfetto",
                 updatedAt = STAMP,
@@ -84,6 +95,19 @@ class ArtifactsShots : ShotTest() {
     @Test
     fun list() {
         shoot("artifacts-list", prepare = { awaitImages() }, content = page())
+    }
+
+    /** 页面末尾：文字产物的卡片和不能预览的文件那排小标签。两个列表（整页、那排图）都能按键滚，整页的在前。 */
+    @Test
+    fun listEnd() {
+        shoot(
+            "artifacts-list-end",
+            prepare = {
+                awaitImages()
+                onAllNodes(hasScrollToKeyAction()).onFirst().performScrollToKey("others")
+            },
+            content = page(),
+        )
     }
 
     @Test
@@ -134,7 +158,7 @@ class ArtifactsShots : ShotTest() {
 
             ## 要改的地方
 
-            1. 图片排成两列缩略图，点开全屏看
+            1. 图片排成一排大图，点开全屏看
             2. 文档点开按 **Markdown** 显示
             3. 认不出的文件只列名字
 
@@ -148,6 +172,16 @@ class ArtifactsShots : ShotTest() {
             ```kotlin
             fun kindOf(name: String): String = "markdown"
             ```
+            """
+                .trimIndent()
+
+        val TASKS =
+            """
+            # 任务
+
+            - [x] 核心按内容认产物的种类
+            - [x] 手机版产物页
+            - [ ] 桌面版产物页
             """
                 .trimIndent()
 
