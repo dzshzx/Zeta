@@ -68,7 +68,8 @@ interface ComposerHubBridge {
 
     fun movePrompt(id: String, delta: Int): List<SavedPrompt>
 
-    fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt>
+    /** 整份替换常用指令（`prompts.replace`）；取不到中枢或调用出错时是失败。 */
+    fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>>
 
     fun uploadFile(
         backend: String,
@@ -279,8 +280,8 @@ class HubComposerBridge(
             .getOrElse { promptsState }
     }
 
-    override fun replacePrompts(list: List<SavedPrompt>): List<SavedPrompt> {
-        val client = binding.obtain() ?: return promptsState
+    override fun replacePrompts(list: List<SavedPrompt>): Result<List<SavedPrompt>> {
+        val client = binding.obtain() ?: return Result.failure(HubException("zeta-hub unavailable"))
         val params = HubComposerDecoder.encodeReplacePromptsParams(list)
         return runCatching {
             val updated =
@@ -288,7 +289,6 @@ class HubComposerBridge(
             updateObservedPrompts(updated)
             updated
         }
-            .getOrElse { promptsState }
     }
 
     override fun uploadFile(
