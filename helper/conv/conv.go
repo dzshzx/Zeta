@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -330,24 +331,15 @@ func (c *Conversation) tool() *Harness {
 	return &Harness{}
 }
 
-func (c *Conversation) isAgy() bool {
-	return c.harness == sessionproto.HarnessAgy
-}
+// def 是这个对话的工具不依赖主机的那部分：能做什么、进程怎么起。
+func (c *Conversation) def() harnessdef.Harness { return harnessdef.For(c.harness) }
 
-func (c *Conversation) quotaSink() Quota {
-	if c.deps.QuotaFor != nil {
-		return c.deps.QuotaFor(c.harness)
-	}
-	return c.deps.Quota
-}
+func (c *Conversation) quotaSink() Quota { return c.tool().Quota }
 
 func (c *Conversation) defaultModeFunc() func() string {
 	return func() string {
-		if c.deps.DefaultModeFor != nil {
-			return c.deps.DefaultModeFor(c.harness)
-		}
-		if c.deps.DefaultMode != nil {
-			return c.deps.DefaultMode()
+		if f := c.tool().DefaultMode; f != nil {
+			return f()
 		}
 		return ""
 	}

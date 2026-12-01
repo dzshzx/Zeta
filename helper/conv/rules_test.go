@@ -414,18 +414,18 @@ func TestCommandsAreRememberedPerCwd(t *testing.T) {
 	}
 	// 同一目录的优先于别处最近拿到的
 	store := NewCommandStore(path)
-	store.Remember("/other", json.RawMessage(`[{"name":"other"}]`))
-	if got := string(store.Recall("/w")); !strings.Contains(got, "review") {
+	store.RememberFor(sessionproto.HarnessClaude, "/other", json.RawMessage(`[{"name":"other"}]`))
+	if got := string(store.RecallFor(sessionproto.HarnessClaude, "/w")); !strings.Contains(got, "review") {
 		t.Fatalf("/w 的命令：%s", got)
 	}
-	if got := string(store.Recall("/new")); !strings.Contains(got, "other") {
+	if got := string(store.RecallFor(sessionproto.HarnessClaude, "/new")); !strings.Contains(got, "other") {
 		t.Fatalf("没记过的目录用最近的：%s", got)
 	}
 	// 文件坏了只是没有
 	if err := os.WriteFile(path, []byte("{坏"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if got := NewCommandStore(path).Recall("/w"); got != nil {
+	if got := NewCommandStore(path).RecallFor(sessionproto.HarnessClaude, "/w"); got != nil {
 		t.Fatalf("坏文件读出了：%s", got)
 	}
 }

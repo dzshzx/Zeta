@@ -95,7 +95,7 @@ func (c *Conversation) authorize(runMode string, runAllowAll bool, rules json.Ra
 	if mode == "" {
 		mode = c.modes.forUser()
 	}
-	if c.isAgy() && (runMode != "" || runAllowAll || len(rules) > 0) {
+	if c.def().Caps().AllowAll && (runMode != "" || runAllowAll || len(rules) > 0) {
 		allow = runAllowAll
 	}
 	p := c.proc
@@ -395,7 +395,7 @@ func (c *Conversation) restoreChoices(ch Choices) {
 	if v := ch.Sandbox; v != nil {
 		_ = c.chooseSandbox(*v)
 	}
-	if v := ch.AllowAll; v != nil && c.isAgy() && *v != c.allow.user {
+	if v := ch.AllowAll; v != nil && c.def().Caps().AllowAll && *v != c.allow.user {
 		_ = c.chooseAllowAll(*v)
 	}
 }
@@ -530,10 +530,10 @@ func (c *Conversation) queryQuota() <-chan answer {
 	}
 	p := c.proc
 	if p == nil {
-		if c.isAgy() && c.deps.QueryAgyQuota != nil {
+		if ask := c.tool().QueryQuota; ask != nil {
 			q := c.quotaSink()
 			go func() {
-				raw, err := c.deps.QueryAgyQuota()
+				raw, err := ask()
 				if err == nil && q != nil {
 					q.Usage(raw)
 				}

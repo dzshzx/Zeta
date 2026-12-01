@@ -5,7 +5,7 @@ package conv
 //   - rewind_conversation：给一条用户消息的 uuid，Claude Code 把会话剪到这条消息之前，连同它一起丢掉之后的全部内容。
 //     会话号不变，记录文件只追加一行剪切记号，和终端里的 /rewind 一样；剪到第一条之前也行。剪不成时照样答 success，
 //     看 rewound 和 reason。编辑、重新生成是剪完再发新消息，删除一轮是只剪不发。
-//   - rewind_files：把文件改回某条用户消息之前的样子（终端 /rewind 的 Restore code）。快照要起进程时打开（codeRewindEnv）；
+//   - rewind_files：把文件改回某条用户消息之前的样子（终端 /rewind 的 Restore code）。快照要起进程时打开（harnessdef 里 Claude Code 的 LaunchEnv）；
 //     dry_run 只报会动哪些文件、加减几行。
 //
 // 剪的期间（rewind 不为空）不收新消息：这时发出的消息可能被 Claude Code 算在剪之前。进程退出、对话关闭时还在等的按失败收掉。
@@ -35,7 +35,7 @@ type pendingRewind struct {
 
 // canRewind：现在能编辑、重新生成、删除一轮、还原代码或分支。这一轮已经结束，也没有别的事在等。
 func (c *Conversation) canRewind() bool {
-	if c.isAgy() {
+	if !c.def().Caps().Rewind {
 		return false
 	}
 	return !c.busy && len(c.prompts) == 0 && c.rewind == nil && !c.loadingHistory && !c.blocked && len(c.queued) == 0
@@ -43,7 +43,7 @@ func (c *Conversation) canRewind() bool {
 
 // rewindTarget 是条目 id 为 target 的那条用户消息在列表里的位置和 uuid；现在不能改、找不到或它没有 uuid 时报错。
 func (c *Conversation) rewindTarget(target string) (int, string, error) {
-	if c.isAgy() {
+	if !c.def().Caps().Rewind {
 		return 0, "", locales.Err("errAgyNoRewind")
 	}
 	if !c.canRewind() {

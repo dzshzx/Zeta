@@ -12,7 +12,7 @@ var errAllowAllAgyOnly = locales.Err("errAllowAllAgyOnly")
 //     接回的托管进程不知道它现在的开关（托管目录只记用户的，后台运行可能把它切成了别的），processUnknown 为真，
 //     下一次 switchAllowAll 一定发 set_allow_all。之后进程的开关只经核心发的请求改变，核心记的就是进程实际的。
 //
-// 设置里的 toolPermission 已是 always-proceed 时开关开着、关不掉（锁定）：进程报的为准，没进程或还没报时看 Deps.AllowAllLocked。
+// 设置里的 toolPermission 已是 always-proceed 时开关开着、关不掉（锁定）：进程报的为准，没进程或还没报时看工具给的 Harness.AllowAllLocked。
 type allowAll struct {
 	user           bool
 	process        bool
@@ -36,12 +36,13 @@ func (c *Conversation) allowAllLocked() bool {
 	if c.proc != nil && c.allow.reportedLocked != nil {
 		return *c.allow.reportedLocked
 	}
-	return c.deps.AllowAllLocked != nil && c.deps.AllowAllLocked()
+	locked := c.tool().AllowAllLocked
+	return locked != nil && locked()
 }
 
-// allowAllView 是推出去的开关；Claude Code 的对话没有（null）。
+// allowAllView 是推出去的开关；工具没有全部放行时没有（null）。
 func (c *Conversation) allowAllView() *allowAllView {
-	if !c.isAgy() {
+	if !c.def().Caps().AllowAll {
 		return nil
 	}
 	locked := c.allowAllLocked()
@@ -51,7 +52,7 @@ func (c *Conversation) allowAllView() *allowAllView {
 // chooseAllowAll：用户开关本对话全部放行（conv.set_allow_all），只管这个对话，之后按它跑（后台运行这一轮剩下的部分也是）。
 // 锁定时关了也照样开着（桥那边当开着）。
 func (c *Conversation) chooseAllowAll(on bool) error {
-	if !c.isAgy() {
+	if !c.def().Caps().AllowAll {
 		return errAllowAllAgyOnly
 	}
 	c.allow.user = on
@@ -62,9 +63,9 @@ func (c *Conversation) chooseAllowAll(on bool) error {
 	return nil
 }
 
-// switchAllowAll 把进程的全部放行切到 on，已经是了不发（进程的开关未知时照发）。只有 Antigravity 的对话有。
+// switchAllowAll 把进程的全部放行切到 on，已经是了不发（进程的开关未知时照发）。只有工具有全部放行的对话有。
 func (c *Conversation) switchAllowAll(p *process, on bool) {
-	if !c.isAgy() || (on == c.allow.process && !c.allow.processUnknown) {
+	if !c.def().Caps().AllowAll || (on == c.allow.process && !c.allow.processUnknown) {
 		return
 	}
 	c.allow.process, c.allow.processUnknown = on, false
@@ -73,7 +74,7 @@ func (c *Conversation) switchAllowAll(p *process, on bool) {
 
 // observeAllowAllLocked 记下进程报的锁定（init、status 行和 initialize 应答里的）。
 func (c *Conversation) observeAllowAllLocked(locked *bool) {
-	if locked == nil || !c.isAgy() {
+	if locked == nil || !c.def().Caps().AllowAll {
 		return
 	}
 	v := *locked
@@ -82,7 +83,7 @@ func (c *Conversation) observeAllowAllLocked(locked *bool) {
 
 // keepAllowAll 把用户的开关记到接着的托管进程上，变了才写；同 keepUserMode。新进程关着时不写（没有这个文件就是关着）。
 func (c *Conversation) keepAllowAll() {
-	if c.proc == nil || !c.isAgy() || c.deps.KeepAllowAll == nil {
+	if c.proc == nil || !c.def().Caps().AllowAll || c.deps.KeepAllowAll == nil {
 		return
 	}
 	key := c.proc.link.Key()

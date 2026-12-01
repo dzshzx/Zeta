@@ -222,7 +222,7 @@ func noQuotaReply(harness, method, relay string, loginEnded bool) (any, error) {
 // 登录算：登录换了（quotaBackend.loginStamp 变了）以后起的头一个进程照问。
 const autoQuotaEvery = 5 * time.Minute
 
-// quotaSink 是对话交来的额度的去处（conv.Deps.Quota）：输出里的 rate_limit_event、起进程时顺便问的 get_usage，
+// quotaSink 是对话交来的额度的去处（conv.Harness.Quota，一种工具一个）：输出里的 rate_limit_event、起进程时顺便问的 get_usage，
 // 和客户端经 quota.event、quota.usage 交来的一样存进额度存储，quota.get 读到的就是它们。
 type quotaSink struct {
 	backend   quotaBackend

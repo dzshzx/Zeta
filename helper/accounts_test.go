@@ -189,7 +189,7 @@ func TestServeAccountsOverServe(t *testing.T) {
 	c.exited()
 }
 
-// 对话交来的额度（conv.Deps.Quota）存进 quota.get 读的那份；起进程时顺便问的，五分钟里这台主机上只问一次。
+// 对话交来的额度（conv.Harness.Quota）存进 quota.get 读的那份；起进程时顺便问的，五分钟里这台主机上只问一次。
 func TestQuotaSink(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")

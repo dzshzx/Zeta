@@ -58,7 +58,7 @@ type event struct {
 	// conversation_reset（/clear）
 	NewConversationID string `json:"new_conversation_id"`
 
-	// rate_limit_event：订阅额度，原样交给 Deps.Quota
+	// rate_limit_event：订阅额度，原样交给工具给的 Harness.Quota
 	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
 
 	// system hook_response：hook 事件名、带触发缘由的名字（SessionStart:compact）和它写到标准输出的原文
@@ -241,14 +241,14 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 		if e.Message.Content.Blocks != nil || !c.r.ApplyShell(e.Message.Content.Text) {
 			return false
 		}
-		if !c.isAgy() {
+		if c.def().Caps().ShellContext {
 			c.shellIntoContext(e.Message.Content.Text)
 		}
 		return true
 	}
 	opts := transcript.UserOptions{Result: e.ToolUseResult}
-	if c.isAgy() && c.deps.SessionFile != nil && hasImageRef(e.Message) {
-		// Antigravity 的桥给工具结果里落盘的图只带位置（agy-media:），同会话记录里读出来的一样按这份记录去取
+	if c.deps.SessionFile != nil && hasImageRef(e.Message) {
+		// 工具结果里落盘的图只带位置时（Antigravity 的桥给的 agy-media:），同会话记录里读出来的一样按这份记录去取
 		opts.SessionFile = c.deps.SessionFile(c.session)
 	}
 	c.r.ApplyUser(*e.Message, false, opts)

@@ -49,23 +49,11 @@ func (c *Conversation) chooseExtraDirs(dirs []string) error {
 }
 
 func (c *Conversation) chooseSandbox(on bool) error {
-	if !c.isAgy() {
+	if !c.def().Caps().Sandbox {
 		return errSandboxAgyOnly
 	}
 	if on == c.sandbox {
 		return nil
 	}
 	return c.editLaunch(func() { c.sandbox = on })
-}
-
-// launchChoiceArgs 是 --agent、--add-dir 两个启动项的参数。
-func (c *Conversation) launchChoiceArgs() []string {
-	var args []string
-	if c.agent != "" {
-		args = append(args, "--agent", c.agent)
-	}
-	for _, d := range c.extraDirs {
-		args = append(args, "--add-dir", d)
-	}
-	return args
 }

@@ -31,6 +31,7 @@ func roundLast(rest []*transcript.Item) string {
 // markRounds 给各条用户消息算好这一轮能做什么，变了的随下次推送出去。分支还要有会话号（forkPlan 的核对）。
 func (c *Conversation) markRounds() {
 	items := c.r.Items
+	rewind := c.def().Caps().Rewind
 	start := -1
 	for i := 0; i <= len(items); i++ {
 		if i < len(items) && !isUser(items[i]) {
@@ -38,8 +39,8 @@ func (c *Conversation) markRounds() {
 		}
 		if start >= 0 {
 			items[start].SetRound(transcript.Round{
-				Rewindable: !c.isAgy() && rewindable(items[start]),
-				Forkable:   !c.isAgy() && c.session != "" && cuttableAt(items, i),
+				Rewindable: rewind && rewindable(items[start]),
+				Forkable:   rewind && c.session != "" && cuttableAt(items, i),
 				Last:       roundLast(items[start+1 : i]),
 			})
 		}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -13,7 +12,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/host"
@@ -35,37 +33,24 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	if err != nil {
 		log.Print(err)
 	}
-	defaultModes := map[string]func() string{}
-	quotas := map[string]conv.Quota{}
 	tools := map[string]*conv.Harness{}
 	for _, t := range harnesses {
-		name := t.name()
-		tools[name] = t.conversation(e)
-		defaultModes[name] = t.defaultMode(e)
-		quotas[name] = newQuotaSink(t.quota(e), func() { quota.changedFor(name) })
+		name := t.Name()
+		tools[name] = t.conversation(e, func() { quota.changedFor(name) })
 	}
-	agyToolPermission := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyToolPermissionFromSettings}).get
 	h.m = conv.NewManager(conv.Deps{
 		Start:          startHost(e),
 		Attach:         attachHost(e),
 		SessionFile:    func(session string) string { return sessionFile(e, session) },
-		SessionHarness: func(session string) string { return sessionHarness(e, session).name() },
+		SessionHarness: func(session, file string) string { return deskHarness(e, session, file).Name() },
 		HostOutput:     func(key string) string { return joinPath(joinPath(e.hosts, key), "out.jsonl") },
 		Subagent:       func(args ...string) ([]byte, error) { return subagentOutput(e, args) },
 		History:        func(args ...string) ([]byte, error) { return historyOutput(e, args) },
-		DefaultModeFor: func(name string) string {
-			return defaultModes[harnessFor(name).name()]()
-		},
-		AllowAllLocked: func() bool { return agyToolPermission() == claudecfg.AgyToolAlwaysProceed },
 		Windows:        windows,
 		SessionTitles:  func(cwd string) []string { return sessionTitles(e, cwd) },
 		Occupant:       e.occupancy,
 		Handoff:        e.handOff,
 		EndHosted:      func(session string) bool { return stopOwnHosts(e, session) > 0 },
-		QuotaFor:       func(name string) conv.Quota { return quotas[harnessFor(name).name()] },
-		QueryAgyQuota: func() (json.RawMessage, error) {
-			return agyHarness{}.quota(e).fetchUsage(context.Background())
-		},
 		Desk: func(session, cwd string) {
 			if _, err := deskOpen(e, session, cwd); err != nil {
 				log.Print("开 tmux 窗口：", err)

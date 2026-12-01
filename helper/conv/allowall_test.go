@@ -112,12 +112,12 @@ func TestAgyAllowAllFollowsConversationAcrossRestart(t *testing.T) {
 	}
 }
 
-// 设置里已是全部放行：没进程时照 Deps.AllowAllLocked，有进程后照桥报的；锁定时关了也显示开着。
+// 设置里已是全部放行：没进程时照 Harness.AllowAllLocked，有进程后照桥报的；锁定时关了也显示开着。
 func TestAgyAllowAllLocked(t *testing.T) {
 	locked := true
 	var mu sync.Mutex
 	h := newAgyHarness(t, func(d *Deps) {
-		d.AllowAllLocked = func() bool { mu.Lock(); defer mu.Unlock(); return locked }
+		agyTool(d).AllowAllLocked = func() bool { mu.Lock(); defer mu.Unlock(); return locked }
 	})
 	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy"})
 	wantAllowAllState(t, h, true, true)

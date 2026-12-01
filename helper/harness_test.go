@@ -11,7 +11,7 @@ import (
 // 按名字、会话记录、会话号、命令行认出是哪种工具：认不出别的就是 Claude Code。
 func TestHarnessPicking(t *testing.T) {
 	for in, want := range map[string]string{"": "claude", "claude": "claude", "agy": "agy", " AGY ": "agy", "other": "claude"} {
-		if got := harnessFor(in).name(); got != want {
+		if got := harnessFor(in).Name(); got != want {
 			t.Errorf("harnessFor(%q) = %s，应为 %s", in, got, want)
 		}
 	}
@@ -21,14 +21,14 @@ func TestHarnessPicking(t *testing.T) {
 	agyID := "44444444-4444-4444-4444-444444444444"
 	agyRecord := filepath.Join(e.agy, "brain", agyID, ".system_generated", "logs", "transcript.jsonl")
 	claudeRecord := filepath.Join(e.root, "-w", "55555555-5555-5555-5555-555555555555.jsonl")
-	if got := recordHarness(agyRecord).name(); got != sessionproto.HarnessAgy {
+	if got := recordHarness(agyRecord).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("agy 的记录认成了 %s", got)
 	}
-	if got := recordHarness(claudeRecord).name(); got != sessionproto.HarnessClaude {
+	if got := recordHarness(claudeRecord).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("Claude Code 的记录认成了 %s", got)
 	}
 
-	if got := sessionHarness(e, agyID).name(); got != sessionproto.HarnessClaude {
+	if got := sessionHarness(e, agyID).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("还没有 agy 数据的会话号认成了 %s", got)
 	}
 	convFile := filepath.Join(e.agy, "conversations", agyID+".pb")
@@ -38,11 +38,14 @@ func TestHarnessPicking(t *testing.T) {
 	if err := os.WriteFile(convFile, []byte("pb"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if got := sessionHarness(e, agyID).name(); got != sessionproto.HarnessAgy {
+	if got := sessionHarness(e, agyID).Name(); got != sessionproto.HarnessAgy {
 		t.Errorf("有 agy 数据的会话号认成了 %s", got)
 	}
-	if got := deskHarness(e, agyID, claudeRecord).name(); got != sessionproto.HarnessClaude {
+	if got := deskHarness(e, agyID, claudeRecord).Name(); got != sessionproto.HarnessClaude {
 		t.Errorf("有记录时应按记录认，认成了 %s", got)
+	}
+	if got := deskHarness(e, "", agyRecord).Name(); got != sessionproto.HarnessAgy {
+		t.Errorf("只给 agy 的记录时认成了 %s", got)
 	}
 
 	argv := func(args ...string) [][]byte {
@@ -63,7 +66,7 @@ func TestHarnessPicking(t *testing.T) {
 		got := ""
 		for _, h := range harnesses {
 			if h.ownsProcess(argv(c.argv...)) {
-				got = h.name()
+				got = h.Name()
 				break
 			}
 		}

@@ -1,0 +1,193 @@
+// Package harnessdef 是核心对每种工具（Claude Code、Antigravity CLI）不依赖主机的了解：叫什么、能做什么、对话进程怎么起。
+// 核心里用到这些的地方（helper 的 package main、helper/conv、helper/claudecfg）按工具名取（For），只调方法、不按名字分支；
+// 加一种工具只加一个实现。要读写主机的那部分（账号、额度、会话记录）在 helper/harness.go，它的实现嵌着这里的。
+package harnessdef
+
+import (
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+// Harness 是一种工具。实现是没有状态的值，可以在几个 goroutine 里同时用。
+type Harness interface {
+	// Name 是协议里的工具名（sessionproto.HarnessClaude、HarnessAgy）。
+	Name() string
+	// DisplayName 是给人看的名字（提示、出错里说「哪个工具」）。
+	DisplayName() string
+	// Caps 是这种工具能做的事。
+	Caps() Caps
+	// LaunchArgs 是起这种工具的对话进程（托管脚本起的 claude，或 zeta-helper agy-bridge）的参数。
+	LaunchArgs(Launch) []string
+	// LaunchEnv 是起对话进程时另加的环境变量，没有时为 nil。调用方不改它。
+	LaunchEnv() map[string]string
+}
+
+// Caps 是一种工具能做的事。为假的，对话里对应的入口答「这个工具没有」，推送里不带。
+type Caps struct {
+	// Rewind：编辑、重新生成、删一轮、还原代码、分支
+	Rewind bool
+	// MCPControl：对话里经控制请求看和改 MCP 服务器（conv.mcp_*）
+	MCPControl bool
+	// Sandbox：起进程时可选沙箱（conv.set_sandbox）
+	Sandbox bool
+	// AllowAll：本对话全部放行（conv.set_allow_all）
+	AllowAll bool
+	// AutoTitle：新对话一轮结束后请工具起标题
+	AutoTitle bool
+	// ShellContext：! 命令的输出交回给进程，进上下文
+	ShellContext bool
+	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
+	CarriedUsage bool
+}
+
+// Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
+type Launch struct {
+	Cwd   string
+	Title string
+	// Session 是要接着的会话号；ForkSource 是分支的原会话号（Session 为空时从它分出新会话）
+	Session    string
+	ForkSource string
+	Model      string
+	Mode       string // 权限模式
+	Effort     string
+	// SystemPrompt 是追加的系统提示（客户端给的加上对话自己的），发图的规矩由各工具自己加在前面
+	SystemPrompt string
+	Agent        string
+	ExtraDirs    []string
+	Sandbox      bool
+	AllowAll     bool
+	// Phone：拿着对话的客户端里有声明了手机工具的；MCPConfig 是给 Claude Code 的手机工具 MCP 配置
+	Phone     bool
+	MCPConfig string
+}
+
+// Claude、Agy 是两种工具。
+var (
+	Claude Harness = claude{}
+	Agy    Harness = agy{}
+)
+
+// All 是全部工具。
+var All = []Harness{Claude, Agy}
+
+// For 是名字 name 的工具；空串和不认识的按 Claude Code（sessionproto.NormalizeHarness）。
+func For(name string) Harness {
+	name = sessionproto.NormalizeHarness(name)
+	for _, h := range All {
+		if h.Name() == name {
+			return h
+		}
+	}
+	return Claude
+}
+
+// common 是两种工具都认的参数：模型、权限模式、思考强度、追加的系统提示（hint 是发图的规矩，排在最前）。
+func common(args []string, l Launch, hint string) []string {
+	if l.Model != "" {
+		args = append(args, "--model", l.Model)
+	}
+	if l.Mode != "" {
+		args = append(args, "--permission-mode", l.Mode)
+	}
+	if l.Effort != "" {
+		args = append(args, "--effort", l.Effort)
+	}
+	if prompt := strings.TrimSpace(hint + " " + l.SystemPrompt); prompt != "" {
+		args = append(args, "--append-system-prompt", prompt)
+	}
+	return args
+}
+
+// choices 是对话里选的子代理和额外的目录。
+func choices(args []string, l Launch) []string {
+	if l.Agent != "" {
+		args = append(args, "--agent", l.Agent)
+	}
+	for _, d := range l.ExtraDirs {
+		args = append(args, "--add-dir", d)
+	}
+	return args
+}
+
+// imagesNote 是告诉模型发图规矩的一句的开头，readTool 是这种工具读文件的工具名：用户选的图片，原文件传到主机上、
+// 写进消息开头的附件行，客户端另把缩小的一份随消息内联、排在别的图后面、和附件行同序。内联的那份长边只有约 1568，看不清时去读原文件。
+func imagesNote(readTool string) string {
+	return "When the user attaches image files ([Attached file: ...] lines), the message also carries a downscaled copy of each one as an inline image, " +
+		"after any other inline images and in the same order as those lines. If the inline copy is not enough for the task (small text, fine detail, exact pixels, metadata), " +
+		"read the original file with " + readTool + " or other tools instead of guessing."
+}
+
+type claude struct{}
+
+func (claude) Name() string        { return sessionproto.HarnessClaude }
+func (claude) DisplayName() string { return "Claude Code" }
+
+func (claude) Caps() Caps {
+	return Caps{Rewind: true, MCPControl: true, AutoTitle: true, ShellContext: true, CarriedUsage: true}
+}
+
+// LaunchArgs：没指定模型时不带 --model，接着已有会话时 Claude Code 照记录用原来的模型。
+func (claude) LaunchArgs(l Launch) []string {
+	args := []string{"-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+		"--include-partial-messages", "--permission-prompt-tool", "stdio"}
+	// 接着原会话；分支则从原会话复制出新会话（发出第一条消息时才写出记录）
+	switch {
+	case l.Session != "":
+		args = append(args, "--resume", l.Session)
+	case l.ForkSource != "":
+		args = append(args, "--resume", l.ForkSource, "--fork-session")
+		if strings.TrimSpace(l.Title) != "" {
+			args = append(args, "--name", l.Title)
+		}
+	}
+	// 只是允许之后切到完全放行（没有它 set_permission_mode 切不过去），不放行任何东西
+	args = append(args, "--allow-dangerously-skip-permissions")
+	args = common(args, l, imagesNote("the Read tool"))
+	args = choices(args, l)
+	// 手机工具：一个不开端口的 MCP 服务器，消息走控制通道，由声明了 phone 的客户端应答
+	if l.MCPConfig != "" && l.Phone {
+		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	return args
+}
+
+// claudeEnv 打开 Claude Code 的文件快照，「还原代码」要用。
+var claudeEnv = map[string]string{"CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING": "1"}
+
+func (claude) LaunchEnv() map[string]string { return claudeEnv }
+
+type agy struct{}
+
+func (agy) Name() string        { return sessionproto.HarnessAgy }
+func (agy) DisplayName() string { return "Antigravity" }
+func (agy) Caps() Caps          { return Caps{Sandbox: true, AllowAll: true} }
+
+// LaunchArgs 是传给 zeta-helper agy-bridge 的参数。
+func (agy) LaunchArgs(l Launch) []string {
+	var args []string
+	if l.Cwd != "" {
+		args = append(args, "--cwd", l.Cwd)
+	}
+	if l.Session != "" {
+		args = append(args, "--resume", l.Session)
+	}
+	args = common(args, l, imagesNote("read_file"))
+	if strings.TrimSpace(l.Title) != "" {
+		args = append(args, "--title", l.Title)
+	}
+	args = choices(args, l)
+	if l.Sandbox {
+		args = append(args, "--sandbox")
+	}
+	// 本对话全部放行跟着对话走：桥闲置收掉后再起（--resume）照样开着
+	if l.AllowAll {
+		args = append(args, "--allow-all")
+	}
+	if l.Phone {
+		args = append(args, "--phone-mcp")
+	}
+	return args
+}
+
+func (agy) LaunchEnv() map[string]string { return nil }
