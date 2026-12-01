@@ -221,7 +221,7 @@ func (c *Conversation) ensureProcessFor(mode string, allow bool) *process {
 		return c.proc
 	}
 	c.modes.process = mode
-	c.allow.process = allow
+	c.allow.process, c.allow.processUnknown = allow, false
 	c.allow.reportedLocked = nil
 	o := c.launchOptions()
 	env := map[string]string{}

@@ -95,7 +95,8 @@ func (c *Conversation) adopt(h *Hosted) {
 	c.modes.process = h.Mode
 	c.modes.user = h.UserMode
 	c.modes.kept.key, c.modes.kept.mode = h.Key, h.UserMode
-	c.allow.user, c.allow.process = h.AllowAll, h.AllowAll
+	// 托管目录记的是用户的开关；进程的可能被后台运行切成了别的，记成未知，用户或后台运行的下一条照它自己的开关发 set_allow_all
+	c.allow.user, c.allow.process, c.allow.processUnknown = h.AllowAll, h.AllowAll, true
 	c.allow.kept.key, c.allow.kept.on = h.Key, h.AllowAll
 	if h.File != "" {
 		c.attachAfterHistory = h
