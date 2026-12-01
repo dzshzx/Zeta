@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log"
 	"slices"
 	"sync/atomic"
 
@@ -368,6 +369,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 		op.chat = c
 	}
 	h.opening = append(h.opening, op)
+	log.Printf("chat: open start conv=%s backend=%s session=%s key=%s foreground=%v", convID, req.backend, sess.ID, req.key, req.foreground)
 
 	opts := h.options(req.backend, sess.Harness)
 	if req.phone != nil {
@@ -414,6 +416,7 @@ func (h *Hub) startOpen(req openRequest, notify func(*chat.Conversation, string,
 func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem string, err error) {
 	h.removeOpening(op)
 	wasUnnamed := op.session.ID == ""
+	log.Printf("chat: open done conv=%s backend=%s session=%s outcome=%s err=%v", op.convID, op.backend, op.session.ID, h.openOutcome(op, err), err)
 
 	if op.abandoned {
 		h.finishAbandonedOpening(op, conv, err)
@@ -480,6 +483,23 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 	}
 	if wasUnnamed {
 		h.retryPendingActivity(op.backend)
+	}
+}
+
+// openOutcome 是一次打开落到了哪：abandoned 是途中被放弃（聊天窗格换成了别的对话、关掉了），failed 是没打开，
+// foreground、background 是成了聊天窗格里的、后台的对话，dropped 是打开了但已经没人要它、收掉了。只给运行日志用。
+func (h *Hub) openOutcome(op *openingConv, err error) string {
+	switch {
+	case op.abandoned:
+		return "abandoned"
+	case err != nil:
+		return "failed"
+	case op.chat != nil && h.chat == op.chat:
+		return "foreground"
+	case op.bg:
+		return "background"
+	default:
+		return "dropped"
 	}
 }
 
