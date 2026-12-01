@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.RootExec
 import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.core.get
+import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.of
 import com.dzshzx.zeta.core.phoneCallRunning
 import com.dzshzx.zeta.i18n.Strings
@@ -72,6 +73,17 @@ internal sealed interface UpdateStep {
 
     data class Failed(val reason: String) : UpdateStep
 }
+
+/** 自动检查更新要看的几项偏好（存在共用中枢）：开没开、上次查的时间、上次通知过的版本号。 */
+internal data class AutoCheckPrefs(val enabled: Boolean, val checkedAt: Long, val notified: Int)
+
+/**
+ * 自动检查用哪份偏好：中枢刚读到的 [fresh]，没读到时用这次运行里同步过的 [synced]。两样都没有时返回 null：
+ * 不知道用户开没开自动检查（界面上的默认值不代表用户的选择），这一次不查。
+ */
+internal fun autoCheckPrefs(fresh: HubPrefs?, synced: AutoCheckPrefs?): AutoCheckPrefs? =
+    fresh?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
+        ?: synced
 
 /**
  * 应用内更新：只有官方签的包才查（[UpdateTrust]）。设置「关于」里手动查；应用回到前台时（[onForeground]）每天最多自动查一次，
@@ -154,15 +166,19 @@ internal class AppUpdates private constructor(private val app: Context) {
             hub != null &&
                 hub.prefsSynced &&
                 (!hub.autoUpdateCheck || checkedToday(hub.updateCheckedAt))
-        val prefs =
+        val fresh =
             if (skipRpc) null
             else withContext(Dispatchers.IO) { hub?.configBridge?.readAndSyncPrefs() }
-        val autoCheck = prefs?.autoUpdateCheck ?: (hub?.autoUpdateCheck ?: true)
-        val checkedAt = prefs?.updateCheckedAt ?: (hub?.updateCheckedAt ?: 0L)
-        if (!autoCheck || state == UpdateState.Checking || state is UpdateState.Available) return
-        if (checkedToday(checkedAt)) return
+        val synced =
+            hub?.takeIf { it.prefsSynced }
+                ?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
+        val prefs = autoCheckPrefs(fresh, synced) ?: return
+        if (!prefs.enabled || state == UpdateState.Checking || state is UpdateState.Available) {
+            return
+        }
+        if (checkedToday(prefs.checkedAt)) return
         hub?.setUpdateCheckedAt(System.currentTimeMillis())
-        checkNow(notify = true, notified = prefs?.updateNotified ?: hub?.updateNotified ?: 0)
+        checkNow(notify = true, notified = prefs.notified)
     }
 
     private suspend fun checkNow(notify: Boolean, notified: Int = 0) {
