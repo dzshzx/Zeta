@@ -468,15 +468,9 @@ func pinSessions(e *env, sessions []string, on bool) error {
 func markEach(e *env, mark, path string, sessions []string, on bool) error {
 	var local []string
 	for _, id := range sessions {
-		done := false
-		for _, h := range harnesses {
-			var err error
-			if done, err = h.mark(e, id, mark, on); err != nil {
-				return err
-			}
-			if done {
-				break
-			}
+		done, err := markOwn(e, id, mark, on)
+		if err != nil {
+			return err
 		}
 		if !done {
 			local = append(local, id)
@@ -486,6 +480,17 @@ func markEach(e *env, mark, path string, sessions []string, on bool) error {
 		return nil
 	}
 	return markSessions(e, path, local, on)
+}
+
+// markOwn 让记得下会话 id 标记的那种工具记上（harness.mark），返回有没有工具记下。不按 sessionHarness 认：认会话号要
+// 翻遍托管目录，归档、置顶一批会话时每个都要翻一遍；各工具的 mark 自己只看这个会话在它那里的数据，开销小。
+func markOwn(e *env, id, mark string, on bool) (bool, error) {
+	for _, h := range harnesses {
+		if done, err := h.mark(e, id, mark, on); done || err != nil {
+			return done, err
+		}
+	}
+	return false, nil
 }
 
 // markSessions 在标记文件 path（归档、置顶）里记上（on）或去掉这些会话（editMarks）。
