@@ -62,6 +62,8 @@ func startHarness(t *testing.T) *harness {
 
 func startHarnessWithDevices(t *testing.T, dev *hubtest.Devices, wrap func(*hubtest.Devices) hub.Devices) *harness {
 	t.Helper()
+	// 先要一次临时目录：删它的收尾登记在最前、最后才跑，那时中枢桥已经退出，不会再往设置目录里写日志
+	t.TempDir()
 	t.Cleanup(assets.ResetExternal)
 	origLogOut, origLogFlags := log.Writer(), log.Flags()
 	t.Cleanup(func() {
@@ -1025,39 +1027,36 @@ func (h *harness) sendChatAsync(text string) <-chan error {
 	return done
 }
 
+// assertReplyBeforePush 核对打开类调用的应答早于它引出的推送：带这个 conv_id 的 event 不早于应答，应答之后还有 changed。
+// 应答之前的 changed 不算错：应答在核心跑那件事时写出，changed 等那一批跑完才写，上一批的 changed 可能晚于测试
+// 上一步取状态的应答才到。
 func assertReplyBeforePush(t *testing.T, wire []json.RawMessage, convID string) {
 	t.Helper()
-	replyIdx, firstPushIdx := -1, -1
+	replyIdx, changedAfter := -1, false
 	for i, raw := range wire {
 		var hdr struct {
 			Type   string `json:"type"`
 			Result struct {
 				ConvID string `json:"conv_id"`
 			} `json:"result"`
+			Event struct {
+				ConvID string `json:"conv_id"`
+			} `json:"event"`
 		}
 		if json.Unmarshal(raw, &hdr) != nil {
 			continue
 		}
-		if hdr.Type == "reply" && hdr.Result.ConvID == convID && replyIdx < 0 {
+		switch {
+		case hdr.Type == "reply" && hdr.Result.ConvID == convID && replyIdx < 0:
 			replyIdx = i
-			continue
-		}
-		if hdr.Type != "changed" && hdr.Type != "event" {
-			continue
-		}
-		if replyIdx < 0 {
-			// 允许旧对话 conv_closed 先于 reply；但 changed 绝不可早于 reply
-			if hdr.Type == "changed" {
-				t.Fatalf("changed arrived before reply: wire=%s", string(raw))
-			}
-			continue
-		}
-		if firstPushIdx < 0 {
-			firstPushIdx = i
+		case hdr.Type == "event" && hdr.Event.ConvID == convID && replyIdx < 0:
+			t.Fatalf("event for %s arrived before reply: wire=%s", convID, raw)
+		case hdr.Type == "changed" && replyIdx >= 0:
+			changedAfter = true
 		}
 	}
-	if replyIdx < 0 || firstPushIdx <= replyIdx {
-		t.Fatalf("expected reply before changed/event, replyIdx=%d firstPushIdx=%d", replyIdx, firstPushIdx)
+	if replyIdx < 0 || !changedAfter {
+		t.Fatalf("expected reply then changed, replyIdx=%d changedAfter=%v", replyIdx, changedAfter)
 	}
 }
 

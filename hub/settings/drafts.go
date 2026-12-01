@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -42,7 +43,11 @@ func (d *Drafts) Load() []drafts.Draft {
 }
 
 // Save 裁到上限以内存下 list。图片文件只补写还没有的，内容向 image 要（按 ID；给 nil 的不写）；不再用到的图片文件删掉。
+// 草稿文件打开时没读出来的（Store.unreadable），什么都不动：它记着的图片还在用。
 func (d *Drafts) Save(list []drafts.Draft, image func(id string) []byte) error {
+	if err := d.store.unreadable; err != nil {
+		return fmt.Errorf("草稿文件打开时没读出来，这次运行不存草稿：%w", err)
+	}
 	kept := drafts.Fit(list)
 	var err error
 	if len(kept) == 0 {
@@ -72,7 +77,8 @@ func (d *Drafts) Image(id string) ([]byte, error) {
 // imageName 是能当文件名的图片 ID，别的不存（同 Kotlin）。
 var imageName = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 
-// syncImages 补写 wanted 里还没有的、删掉不在 wanted 里的图片文件。
+// syncImages 补写 wanted 里还没有的、删掉不在 wanted 里的图片文件。图片先写成同目录的临时文件、落盘后再换名：
+// 文件在就当它是完整的，写到一半进程被收掉时留下的只是临时文件（名字不是图片 ID，下一次当成不用的删掉）。
 func (d *Drafts) syncImages(image func(id string) []byte, wanted map[string]bool) error {
 	var errs []error
 	if len(wanted) > 0 {
@@ -84,7 +90,12 @@ func (d *Drafts) syncImages(image func(id string) []byte, wanted map[string]bool
 			continue
 		}
 		if data := image(id); data != nil {
-			errs = append(errs, os.WriteFile(file, data, 0o600))
+			temp := file + ".tmp"
+			if err := writeSynced(temp, data, 0o600); err != nil {
+				errs = append(errs, err)
+				continue
+			}
+			errs = append(errs, os.Rename(temp, file))
 		}
 	}
 	entries, err := os.ReadDir(d.dir)

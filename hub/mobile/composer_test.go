@@ -536,3 +536,42 @@ func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
 		t.Fatalf("multi check_paths = %v, want %v", multi.Kinds, want)
 	}
 }
+
+// 两次存盘谁先写盘不一定。先交的那次带着界面给的图片内容，后交的那次先写下时，这张图也要写成文件。
+func TestDraftImageSurvivesOutOfOrderWrites(t *testing.T) {
+	store, err := settings.OpenDrafts(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := &draftBook{store: store}
+	list := []drafts.Draft{{Key: "s1", Text: "字", Images: []drafts.Image{{ID: "img-1", Type: "image/jpeg", Bytes: 3}}}}
+	first := b.queue(map[string][]byte{"img-1": []byte("abc")})
+	second := b.queue(nil)
+	b.write(second, list, nil)
+	b.write(first, list, nil)
+	if data, err := store.Image("img-1"); err != nil || string(data) != "abc" {
+		t.Fatalf("图片：%q %v", data, err)
+	}
+	if len(b.pending) != 0 {
+		t.Errorf("图片写成文件后还留在 pending 里：%d 张", len(b.pending))
+	}
+}
+
+// 写盘没成时，界面交来的图片留着，下一次写盘接着写。
+func TestDraftImageKeptWhenWriteFails(t *testing.T) {
+	dir := t.TempDir()
+	// 草稿文件的位置上是个目录：打开时读不出来，这次运行里存草稿都报错
+	if err := os.Mkdir(filepath.Join(dir, "zeta_drafts.json"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	store, err := settings.OpenDrafts(dir)
+	if err == nil {
+		t.Fatal("草稿文件读不出来却没报错")
+	}
+	b := &draftBook{store: store}
+	list := []drafts.Draft{{Key: "s1", Images: []drafts.Image{{ID: "img-1", Bytes: 3}}}}
+	b.write(b.queue(map[string][]byte{"img-1": []byte("abc")}), list, nil)
+	if string(b.pending["img-1"].data) != "abc" {
+		t.Fatalf("写盘没成，图片却从 pending 里清掉了：%v", b.pending)
+	}
+}

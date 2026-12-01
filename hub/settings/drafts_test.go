@@ -130,3 +130,57 @@ func TestDraftsSaveOmittingExistingImageDataPrunesRemovedAndPreservesRekey(t *te
 		t.Fatalf("留下的 img-b 应完好：%q %v", got, err)
 	}
 }
+
+// 图片写到一半进程被收掉，留下的是 <id>.tmp：下一次存盘把图片写完整，不再用的临时文件删掉。
+func TestDraftsSaveRecoversFromLeftoverTempImages(t *testing.T) {
+	dir := t.TempDir()
+	d, err := OpenDrafts(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	images := filepath.Join(dir, "drafts")
+	if err := os.MkdirAll(images, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"img-1.tmp", "gone.tmp"} {
+		if err := os.WriteFile(filepath.Join(images, name), []byte("a"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	list := []drafts.Draft{{Key: "s1", Images: []drafts.Image{{ID: "img-1", Type: "image/jpeg", Bytes: 3}}}}
+	if err := d.Save(list, func(string) []byte { return []byte("abc") }); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := d.Image("img-1"); err != nil || string(data) != "abc" {
+		t.Fatalf("图片：%q %v", data, err)
+	}
+	entries, _ := os.ReadDir(images)
+	if len(entries) != 1 {
+		t.Errorf("图片目录里该只剩 img-1：%v", entries)
+	}
+}
+
+// 草稿文件打开时没读出来：存草稿报错，草稿文件和已有的图片都不动。
+func TestDraftsSaveLeavesUnreadableFileAlone(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, draftsFile), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	image := filepath.Join(dir, draftsDir, "img-1")
+	if err := os.MkdirAll(filepath.Dir(image), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(image, []byte("abc"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	d, err := OpenDrafts(dir)
+	if err == nil {
+		t.Fatal("草稿文件读不出来却没报错")
+	}
+	if err := d.Save(nil, func(string) []byte { return nil }); err == nil {
+		t.Fatal("草稿文件没读出来，存草稿却没报错")
+	}
+	if data, err := os.ReadFile(image); err != nil || string(data) != "abc" {
+		t.Fatalf("已有的图片被动了：%q %v", data, err)
+	}
+}

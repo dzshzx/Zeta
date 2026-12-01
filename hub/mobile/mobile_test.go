@@ -33,6 +33,8 @@ func newWatchedCore(t *testing.T) (*Core, *hubtest.Devices, chan struct{}) {
 		}
 	})
 	c.Do(c.hub.Start)
+	// 测试结束先关核心（等后台的草稿写盘写完），再轮到 t.TempDir 删设置目录
+	t.Cleanup(c.Close)
 	return c, d, changed
 }
 
