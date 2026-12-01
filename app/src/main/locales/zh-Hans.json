@@ -331,119 +331,6 @@
   "@chatFailed": {
     "description": "步骤失败的标记（读屏说明）。"
   },
-  "chatToolRunCommand": "执行命令",
-  "@chatToolRunCommand": {
-    "description": "Bash 工具那一步没有说明和命令时的标题。"
-  },
-  "chatToolRead": "读取 {name}",
-  "@chatToolRead": {
-    "description": "Read 工具那一步的标题。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "main.go"
-      }
-    }
-  },
-  "chatToolWrite": "写入 {name}",
-  "@chatToolWrite": {
-    "description": "Write 工具那一步的标题。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "main.go"
-      }
-    }
-  },
-  "chatToolEdit": "编辑 {name}",
-  "@chatToolEdit": {
-    "description": "Edit 类工具那一步的标题。",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "main.go"
-      }
-    }
-  },
-  "chatToolGrep": "搜索 {pattern}",
-  "@chatToolGrep": {
-    "description": "Grep 工具那一步的标题。",
-    "placeholders": {
-      "pattern": {
-        "type": "String",
-        "example": "TODO"
-      }
-    }
-  },
-  "chatToolGlob": "查找文件 {pattern}",
-  "@chatToolGlob": {
-    "description": "Glob 工具那一步的标题。",
-    "placeholders": {
-      "pattern": {
-        "type": "String",
-        "example": "**/*.kt"
-      }
-    }
-  },
-  "chatToolWebSearch": "搜索网页：{query}",
-  "@chatToolWebSearch": {
-    "description": "WebSearch 工具那一步的标题。",
-    "placeholders": {
-      "query": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolWebFetch": "读取网页 {host}",
-  "@chatToolWebFetch": {
-    "description": "WebFetch 工具那一步的标题。",
-    "placeholders": {
-      "host": {
-        "type": "String",
-        "example": "example.com"
-      }
-    }
-  },
-  "chatToolAgent": "子代理：{task}",
-  "@chatToolAgent": {
-    "description": "派子代理那一步的标题，task 是给它的任务说明。",
-    "placeholders": {
-      "task": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolAsk": "向你提问",
-  "@chatToolAsk": {
-    "description": "AskUserQuestion 工具那一步的标题。"
-  },
-  "chatToolPlan": "提交计划",
-  "@chatToolPlan": {
-    "description": "ExitPlanMode 工具那一步的标题。"
-  },
-  "chatToolSkill": "技能 {name}",
-  "@chatToolSkill": {
-    "description": "Skill 工具那一步的标题。",
-    "placeholders": {
-      "name": {
-        "type": "String"
-      }
-    }
-  },
-  "chatToolGeneric": "工具",
-  "@chatToolGeneric": {
-    "description": "没有名字的工具那一步的标题。"
-  },
-  "chatToolPhone": "手机 · {tool}",
-  "@chatToolPhone": {
-    "description": "手机工具目录里没有的手机工具那一步的标题。",
-    "placeholders": {
-      "tool": {
-        "type": "String",
-        "example": "tap"
-      }
-    }
-  },
   "chatMoreChanges": "还有 {count} 处改动，展开查看",
   "@chatMoreChanges": {
     "description": "改文件卡片收起时下面的链接：还有几处改动没显示。",
@@ -12601,32 +12488,6 @@
   "@chatSwitchHarness": {
     "description": "新对话中切换 Claude Code 与 Antigravity 的无障碍说明。"
   },
-  "chatToolUpdateSteps": "更新步骤清单",
-  "@chatToolUpdateSteps": {
-    "description": "Antigravity 的 update_steps 工具不带条目数时的一行标题。"
-  },
-  "chatToolUpdateStepsCount": "更新步骤清单（{count} 项）",
-  "@chatToolUpdateStepsCount": {
-    "description": "Antigravity 的 update_steps 工具带条目数时的一行标题。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "chatToolManageTask": "管理后台任务",
-  "@chatToolManageTask": {
-    "description": "Antigravity 的 manage_task 工具没有具体动作时的一行标题。"
-  },
-  "chatToolManageTaskAction": "后台任务：{action}",
-  "@chatToolManageTaskAction": {
-    "description": "Antigravity 的 manage_task 工具带动作和任务编号时的一行标题。",
-    "placeholders": {
-      "action": {
-        "type": "String"
-      }
-    }
-  },
   "settingsHostDefaultHarness": "新对话默认工具",
   "@settingsHostDefaultHarness": {
     "description": "设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。"
@@ -12720,26 +12581,6 @@
         "example": "250"
       }
     }
-  },
-  "chatToolSwarm": "协同代理",
-  "@chatToolSwarm": {
-    "description": "Antigravity swarm 工具的标题。"
-  },
-  "chatToolSchedule": "定时提醒",
-  "@chatToolSchedule": {
-    "description": "Antigravity schedule 工具的标题。"
-  },
-  "chatToolSendMessage": "发送代理消息",
-  "@chatToolSendMessage": {
-    "description": "Antigravity send_message 工具的标题。"
-  },
-  "chatToolWorkflow": "运行工作流",
-  "@chatToolWorkflow": {
-    "description": "Antigravity run_workflow 工具的标题。"
-  },
-  "chatToolMcpResource": "MCP 资源",
-  "@chatToolMcpResource": {
-    "description": "Antigravity list_resources / read_resource 工具的标题。"
   },
   "setupAgentsToolSubagent": "调用子代理",
   "@setupAgentsToolSubagent": {

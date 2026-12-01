@@ -32,8 +32,10 @@ class AlertNoticeTest {
                     put("description", "清掉构建目录")
                 },
                 emptyList(),
+                look = ToolLook(icon = "terminal", title = "清掉构建目录"),
             )
-        val notice = AlertNotice.waiting(request)
+        // 详情（命令）是经中枢的 tool.detail 取来的
+        val notice = AlertNotice.waiting(request, toolDetail = "rm -rf build")
         assertEquals("需要你确认：清掉构建目录", notice.text)
         assertEquals("超级岛右边只放等的是什么", "清掉构建目录", notice.subject)
         assertEquals("清掉构建目录\nrm -rf build", notice.detail)
@@ -49,9 +51,15 @@ class AlertNoticeTest {
                 buildJsonObject { put("plan", "很长的计划") },
                 emptyList(),
                 isPlan = true,
+                look = ToolLook(icon = "checklist", title = "提交计划"),
             )
+        assertEquals(null, AlertNotice.detailed(plan))
         assertEquals(emptyList<AlertReply>(), AlertNotice.replies(plan))
-        assertEquals("很长的计划不进提醒", false, AlertNotice.waiting(plan).detail.contains("很长的计划"))
+        assertEquals(
+            "很长的计划不进提醒",
+            false,
+            AlertNotice.waiting(plan, "很长的计划").detail.contains("很长的计划"),
+        )
     }
 
     @Test

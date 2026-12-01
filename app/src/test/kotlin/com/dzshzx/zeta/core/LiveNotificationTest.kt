@@ -9,7 +9,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.ui.chat.toolTitle
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
@@ -208,9 +207,10 @@ class LiveNotificationTest {
                 buildJsonObject { put("command", "ls -la") },
                 ToolStatus.Running,
                 null,
+                look = ToolLook(icon = "terminal", title = "ls -la"),
             )
         hub.showChat("t", listOf(WorkItem("w", listOf(bash))))
-        assertEquals(Step(toolTitle("Bash", bash.input), StepKind.TOOL), focus.stepInfo)
+        assertEquals(Step("ls -la", StepKind.TOOL), focus.stepInfo)
 
         val tap =
             ToolStep(
@@ -219,6 +219,7 @@ class LiveNotificationTest {
                 buildJsonObject { put("id", 3) },
                 ToolStatus.Running,
                 null,
+                look = ToolLook(icon = "tap", title = "手机 · tap", phoneTool = "tap"),
             )
         hub.showChat("t", listOf(WorkItem("w", listOf(tap))))
         assertEquals(StepKind.PHONE, focus.stepInfo.kind)

@@ -136,6 +136,9 @@ interface ConversationHubBridge {
 
     fun restoreCode(conversation: Conversation, target: String, drop: Boolean)
 
+    /** 工具调用展开后的详情（中枢的 `tool.detail`），[onResult] 在主线程上拿到；取不到是 null。 */
+    fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit)
+
     fun regenerate(conversation: Conversation, target: String, withCode: Boolean)
 
     fun setHarness(conversation: Conversation, value: String)
@@ -607,6 +610,20 @@ class HubConversationBridge(
                 .getOrNull()
             val changes = res?.let(::codeChangesOf)
             main.post { onResult(changes) }
+        }
+    }
+
+    override fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) {
+        submitRpc(onUnavailable = { main.post { onResult(null) } }) { client ->
+            val text = runCatching {
+                val params = buildJsonObject {
+                    put("name", name)
+                    put("input", input ?: JsonObject(emptyMap()))
+                }
+                (client.call("tool.detail", params) as? JsonObject)?.str("text")
+            }
+                .getOrNull()
+            main.post { onResult(text) }
         }
     }
 

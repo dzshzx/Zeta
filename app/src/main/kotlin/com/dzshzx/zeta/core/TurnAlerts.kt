@@ -205,7 +205,16 @@ class TurnAlerts internal constructor(private val hub: ConversationHub) : TurnEv
         val waiting = Shown.Waiting(request.requestId)
         if (shown[key] == waiting) return
         shown[key] = waiting
-        val notice = AlertNotice.waiting(request)
+        // 工具确认的详情经中枢取，取到再发；那之前请求没了或换了就不发
+        val tool = AlertNotice.detailed(request) ?: return postWaiting(conversation, request, "")
+        hub.toolDetail(tool.toolName, tool.input) { detail ->
+            if (shown[key] == waiting) postWaiting(conversation, request, detail.orEmpty())
+        }
+    }
+
+    private fun postWaiting(conversation: Conversation, request: UserPrompt, toolDetail: String) {
+        val key = conversation.openKey
+        val notice = AlertNotice.waiting(request, toolDetail)
         Notifier.alert(
             app,
             key,

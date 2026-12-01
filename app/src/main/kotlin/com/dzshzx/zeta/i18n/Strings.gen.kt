@@ -435,104 +435,6 @@ object Strings {
     fun chatFailed(): String = catalog.say("chatFailed")
 
     /**
-     * 「执行命令」
-     *
-     * Bash 工具那一步没有说明和命令时的标题。
-     */
-    fun chatToolRunCommand(): String = catalog.say("chatToolRunCommand")
-
-    /**
-     * 「读取 {name}」
-     *
-     * Read 工具那一步的标题。
-     */
-    fun chatToolRead(name: String): String = catalog.say("chatToolRead", mapOf("name" to name))
-
-    /**
-     * 「写入 {name}」
-     *
-     * Write 工具那一步的标题。
-     */
-    fun chatToolWrite(name: String): String = catalog.say("chatToolWrite", mapOf("name" to name))
-
-    /**
-     * 「编辑 {name}」
-     *
-     * Edit 类工具那一步的标题。
-     */
-    fun chatToolEdit(name: String): String = catalog.say("chatToolEdit", mapOf("name" to name))
-
-    /**
-     * 「搜索 {pattern}」
-     *
-     * Grep 工具那一步的标题。
-     */
-    fun chatToolGrep(pattern: String): String = catalog.say("chatToolGrep", mapOf("pattern" to pattern))
-
-    /**
-     * 「查找文件 {pattern}」
-     *
-     * Glob 工具那一步的标题。
-     */
-    fun chatToolGlob(pattern: String): String = catalog.say("chatToolGlob", mapOf("pattern" to pattern))
-
-    /**
-     * 「搜索网页：{query}」
-     *
-     * WebSearch 工具那一步的标题。
-     */
-    fun chatToolWebSearch(query: String): String = catalog.say("chatToolWebSearch", mapOf("query" to query))
-
-    /**
-     * 「读取网页 {host}」
-     *
-     * WebFetch 工具那一步的标题。
-     */
-    fun chatToolWebFetch(host: String): String = catalog.say("chatToolWebFetch", mapOf("host" to host))
-
-    /**
-     * 「子代理：{task}」
-     *
-     * 派子代理那一步的标题，task 是给它的任务说明。
-     */
-    fun chatToolAgent(task: String): String = catalog.say("chatToolAgent", mapOf("task" to task))
-
-    /**
-     * 「向你提问」
-     *
-     * AskUserQuestion 工具那一步的标题。
-     */
-    fun chatToolAsk(): String = catalog.say("chatToolAsk")
-
-    /**
-     * 「提交计划」
-     *
-     * ExitPlanMode 工具那一步的标题。
-     */
-    fun chatToolPlan(): String = catalog.say("chatToolPlan")
-
-    /**
-     * 「技能 {name}」
-     *
-     * Skill 工具那一步的标题。
-     */
-    fun chatToolSkill(name: String): String = catalog.say("chatToolSkill", mapOf("name" to name))
-
-    /**
-     * 「工具」
-     *
-     * 没有名字的工具那一步的标题。
-     */
-    fun chatToolGeneric(): String = catalog.say("chatToolGeneric")
-
-    /**
-     * 「手机 · {tool}」
-     *
-     * 手机工具目录里没有的手机工具那一步的标题。
-     */
-    fun chatToolPhone(tool: String): String = catalog.say("chatToolPhone", mapOf("tool" to tool))
-
-    /**
      * 「还有 {count} 处改动，展开查看」
      *
      * 改文件卡片收起时下面的链接：还有几处改动没显示。
@@ -16759,34 +16661,6 @@ object Strings {
     fun chatSwitchHarness(): String = catalog.say("chatSwitchHarness")
 
     /**
-     * 「更新步骤清单」
-     *
-     * Antigravity 的 update_steps 工具不带条目数时的一行标题。
-     */
-    fun chatToolUpdateSteps(): String = catalog.say("chatToolUpdateSteps")
-
-    /**
-     * 「更新步骤清单（{count} 项）」
-     *
-     * Antigravity 的 update_steps 工具带条目数时的一行标题。
-     */
-    fun chatToolUpdateStepsCount(count: Int): String = catalog.say("chatToolUpdateStepsCount", mapOf("count" to count))
-
-    /**
-     * 「管理后台任务」
-     *
-     * Antigravity 的 manage_task 工具没有具体动作时的一行标题。
-     */
-    fun chatToolManageTask(): String = catalog.say("chatToolManageTask")
-
-    /**
-     * 「后台任务：{action}」
-     *
-     * Antigravity 的 manage_task 工具带动作和任务编号时的一行标题。
-     */
-    fun chatToolManageTaskAction(action: String): String = catalog.say("chatToolManageTaskAction", mapOf("action" to action))
-
-    /**
      * 「新对话默认工具」
      *
      * 设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。
@@ -16939,41 +16813,6 @@ object Strings {
      * Antigravity AI Credits 积分显示格式。
      */
     fun coreCreditsUnit(amount: String): String = catalog.say("coreCreditsUnit", mapOf("amount" to amount))
-
-    /**
-     * 「协同代理」
-     *
-     * Antigravity swarm 工具的标题。
-     */
-    fun chatToolSwarm(): String = catalog.say("chatToolSwarm")
-
-    /**
-     * 「定时提醒」
-     *
-     * Antigravity schedule 工具的标题。
-     */
-    fun chatToolSchedule(): String = catalog.say("chatToolSchedule")
-
-    /**
-     * 「发送代理消息」
-     *
-     * Antigravity send_message 工具的标题。
-     */
-    fun chatToolSendMessage(): String = catalog.say("chatToolSendMessage")
-
-    /**
-     * 「运行工作流」
-     *
-     * Antigravity run_workflow 工具的标题。
-     */
-    fun chatToolWorkflow(): String = catalog.say("chatToolWorkflow")
-
-    /**
-     * 「MCP 资源」
-     *
-     * Antigravity list_resources / read_resource 工具的标题。
-     */
-    fun chatToolMcpResource(): String = catalog.say("chatToolMcpResource")
 
     /**
      * 「调用子代理」

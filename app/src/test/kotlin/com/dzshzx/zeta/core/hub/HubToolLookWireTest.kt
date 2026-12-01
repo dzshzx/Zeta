@@ -1,18 +1,20 @@
 package com.dzshzx.zeta.core.hub
 
 import com.dzshzx.zeta.core.PermissionRequest
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 中枢发来的工具步骤和工具确认带着核心算好的样子（icon、title、title_code、title_args、phone_tool、phone_args）。手机版现在的解码
- * 不读这些字段：带不带它们解出来的步骤、确认都一样。
+ * 中枢发来的工具步骤和工具确认带着核心算好的样子（icon、title、title_code、title_args、phone_tool、phone_args），手机版照着画：
+ * 步骤、确认（聊天窗格的和后台对话的）都读出这几项，没带时是空的样子。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
@@ -42,19 +44,31 @@ class HubToolLookWireTest {
         return HubChatDecoder.decodeDelta(ZetaHubProtocol.decodeDelta(raw)).chat!!
     }
 
+    private fun stepOf(state: HubChatState) =
+        (state.itemChanges.single().items.single() as WorkItem).steps.single() as ToolStep
+
     @Test
-    fun pushedToolLookIsIgnored() {
-        val bare = chat(step, request)
+    fun pushedToolLookIsRead() {
         val pushed = chat("$step,$look", "$request,$requestLook")
-
-        val bareStep = (bare.itemChanges.single().items.single() as WorkItem).steps.single()
-        val pushedStep = (pushed.itemChanges.single().items.single() as WorkItem).steps.single()
-        assertTrue(bareStep is ToolStep)
-        assertEquals(bareStep, pushedStep)
-
-        val barePrompt = bare.state.prompts.single()
-        assertTrue(barePrompt is PermissionRequest)
-        assertEquals(barePrompt, pushed.state.prompts.single())
+        assertEquals(
+            ToolLook(
+                icon = "link",
+                title = "Phone · open_app",
+                titleCode = "chatToolPhone",
+                titleArgs = buildJsonObject { put("tool", "open_app") },
+                phoneTool = "open_app",
+                phoneArgs = buildJsonObject { put("uri", "tel:10086") },
+            ),
+            stepOf(pushed).look,
+        )
+        val writeLook =
+            ToolLook(
+                icon = "edit",
+                title = "Write a.txt",
+                titleCode = "chatToolWrite",
+                titleArgs = buildJsonObject { put("name", "a.txt") },
+            )
+        assertEquals(writeLook, (pushed.state.prompts.single() as PermissionRequest).look)
 
         // 后台对话（bg.*、事件里的 prompts）走同一个解法
         val background =
@@ -63,6 +77,11 @@ class HubToolLookWireTest {
                     """{"conv_id":"r1/w2","prompts":[{$request,$requestLook}]}""",
                 ),
             )!!
-        assertEquals(barePrompt, background.prompts.single())
+        assertEquals(writeLook, (background.prompts.single() as PermissionRequest).look)
+
+        // 没带样子时是空的样子
+        val bare = chat(step, request)
+        assertEquals(ToolLook(), stepOf(bare).look)
+        assertEquals(ToolLook(), (bare.state.prompts.single() as PermissionRequest).look)
     }
 }

@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.presentTool
+import com.dzshzx.zeta.ui.chat.titleSaid
 
 /*
  * 一个对话的提醒通知（渠道“完成与确认提醒”）上写什么、带哪些按钮。每个对话一条：停下来等用户时说在等什么，
@@ -60,7 +60,12 @@ internal object AlertNotice {
         if (prompt.asksInput) Step(Strings.coreStepNeedsAnswer(), StepKind.ASKING)
         else Step(Strings.coreStepNeedsApproval(), StepKind.CONFIRMING)
 
-    fun waiting(prompt: UserPrompt): WaitingNotice {
+    /** 工具确认要不要带上这次调用的详情（命令、参数，经中枢的 `tool.detail` 取）：提问和计划不带，要带时是那个请求。 */
+    fun detailed(prompt: UserPrompt): PermissionRequest? =
+        (prompt as? PermissionRequest)?.takeIf { it.questions.isEmpty() && !it.isPlan }
+
+    /** [toolDetail] 是工具确认的详情（[detailed] 的那种才有），取不到时为空。 */
+    fun waiting(prompt: UserPrompt, toolDetail: String = ""): WaitingNotice {
         val step = waitingStep(prompt).text
         // MCP 服务器要填表或去网页：通知上只说是哪台服务器、要什么，点开对话处理
         val request =
@@ -80,14 +85,14 @@ internal object AlertNotice {
                 replies = replies(request),
             )
         }
-        val presentation = presentTool(request.toolName, request.input)
+        val title = request.titleSaid()
         // 退出计划模式时细节是整份计划，提醒上只说要你看计划
-        val detail = if (request.isPlan) "" else presentation.detail
+        val detail = if (detailed(request) != null) toolDetail else ""
         return WaitingNotice(
-            text = Strings.coreStepWithDetail(step, presentation.title),
-            subject = presentation.title,
+            text = Strings.coreStepWithDetail(step, title),
+            subject = title,
             detail =
-                listOf(presentation.title, detail)
+                listOf(title, detail)
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
                     .clipChars(DETAIL_CHARS, "…"),

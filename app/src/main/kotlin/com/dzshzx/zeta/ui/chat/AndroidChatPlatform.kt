@@ -49,7 +49,7 @@ class AndroidChatPlatform : ChatPlatform {
 
     @Composable
     override fun ToolStepAction(step: ToolStep) {
-        if (phoneToolSuffix(step.name) == BrowserTools.NAME) BrowserStepButton()
+        if (step.look.phoneTool == BrowserTools.NAME) BrowserStepButton()
     }
 
     @Composable override fun ReadAloudButton(answer: AnswerItem) = PhoneReadAloudButton(answer)

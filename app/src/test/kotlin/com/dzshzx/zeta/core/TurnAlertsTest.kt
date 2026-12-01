@@ -68,6 +68,7 @@ class TurnAlertsTest {
                     put("description", "列出文件")
                 },
             notice = "Claude 想用 Bash",
+            look = ToolLook(icon = "terminal", title = "列出文件"),
         )
 
     /** Claude Code 问一道单选题。 */
@@ -226,14 +227,24 @@ class TurnAlertsTest {
         assertEquals("已完成", text(other.openKey))
     }
 
-    /** 提醒上的按钮：一般工具“允许”“拒绝”，只有允许要先解锁；按下就回答那个请求，提醒撤掉；过时的按钮不回答新的请求。 */
+    /**
+     * 提醒上的按钮：一般工具“允许”“拒绝”，只有允许要先解锁；按下就回答那个请求，提醒撤掉；过时的按钮不回答新的请求。 展开后是标题和这次调用的详情（中枢的 tool.detail 给的）。
+     */
     @Test
     fun replyFromTheAlert() {
         val hub = Fixtures.readyHub(app)
         val core = FakeCore().install(hub)
+        core.detail = { name, input -> input?.str("command")?.takeIf { name == "Bash" } }
         hub.foreground = false
         val conversation = hub.current
         conversation.ask(bash("r1"))
+        assertEquals(
+            "列出文件\nls",
+            notification(conversation.openKey)!!
+                .extras
+                .getCharSequence(Notification.EXTRA_BIG_TEXT)
+                .toString(),
+        )
         val actions = notification(conversation.openKey)!!.actions.toList()
         assertEquals(listOf("允许", "拒绝"), actions.map { it.title.toString() })
         assertEquals(listOf(true, false), actions.map { it.isAuthenticationRequired })

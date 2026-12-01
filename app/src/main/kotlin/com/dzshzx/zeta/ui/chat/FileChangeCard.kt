@@ -94,7 +94,6 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
     val dark = MiuixTheme.colorScheme.isDark
     val mutedInk = colors.onBackground.copy(alpha = if (dark) 0.56f else 0.52f)
     val iconInk = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f)
-    val presentation = step.presentation()
     Column(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier =
@@ -105,7 +104,7 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = presentation.icon,
+                imageVector = step.look.iconVector(),
                 contentDescription = null,
                 modifier = Modifier.size(15.dp),
                 tint = if (step.running) colors.primary else iconInk,
@@ -113,7 +112,7 @@ fun FileEditStepRow(step: ToolStep, change: FileChange) {
             Spacer(Modifier.width(10.dp))
             Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 PulsingText(
-                    text = presentation.title,
+                    text = step.titleSaid(),
                     active = step.running,
                     color = mutedInk,
                     modifier = Modifier.weight(1f, fill = false),

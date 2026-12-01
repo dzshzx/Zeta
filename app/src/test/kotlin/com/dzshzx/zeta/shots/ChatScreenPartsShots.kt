@@ -24,6 +24,7 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.ElicitField
 import com.dzshzx.zeta.core.ElicitationRequest
+import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
@@ -35,6 +36,7 @@ import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -42,6 +44,7 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.phone
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.shots.Fixtures.force
@@ -265,7 +268,7 @@ class ChatScreenPartsShots : ShotTest() {
     /** 批准一次工具调用：Claude Code 给了“以后不再问”的建议，还说明了为什么要问。 */
     @Test
     fun permission() {
-        val hub = chatHub()
+        val hub = chatHub().withToolDetail()
         hub.current.showPrompts(
             listOf(
                 PermissionRequest(
@@ -276,6 +279,7 @@ class ChatScreenPartsShots : ShotTest() {
                         put("description", "构建 debug 包")
                     },
                     suggestionLines = listOf("允许 Bash(tools/gradle:*)"),
+                    look = ToolLook("terminal", "构建 debug 包"),
                 ),
             ),
         )
@@ -285,7 +289,7 @@ class ChatScreenPartsShots : ShotTest() {
     /** 说明很长（几十行）时说明跟着内容一起滚动，按钮栏仍在屏幕里、点得到。 */
     @Test
     fun permissionLongReason() {
-        val hub = chatHub()
+        val hub = chatHub().withToolDetail()
         hub.current.showPrompts(
             listOf(
                 PermissionRequest(
@@ -296,6 +300,7 @@ class ChatScreenPartsShots : ShotTest() {
                         put("description", "看系统信息")
                     },
                     reason = (1..60).joinToString("\n") { "echo \"=== 第 $it 段 ===\"" },
+                    look = ToolLook("terminal", "看系统信息"),
                 ),
             ),
         )
@@ -310,7 +315,7 @@ class ChatScreenPartsShots : ShotTest() {
     /** 计划审批：计划正文，批准后用哪种模式，不批准时写要改什么。 */
     @Test
     fun plan() {
-        val hub = chatHub()
+        val hub = chatHub().withToolDetail()
         hub.current.showPrompts(
             listOf(
                 PermissionRequest(
@@ -320,6 +325,7 @@ class ChatScreenPartsShots : ShotTest() {
                         put("plan", "# 改构建命令\n\n1. 改 README\n2. 改 CLAUDE.md\n3. 跑一遍检查")
                     },
                     isPlan = true,
+                    look = ToolLook("checklist", "提交计划"),
                 ),
             ),
         )
@@ -418,7 +424,14 @@ class ChatScreenPartsShots : ShotTest() {
     fun promptWaitsForThePaneToClose() {
         val hub = chatHub()
         hub.current.showPrompts(
-            listOf(PermissionRequest("r3", "Bash", buildJsonObject { put("command", "ls") })),
+            listOf(
+                PermissionRequest(
+                    "r3",
+                    "Bash",
+                    buildJsonObject { put("command", "ls") },
+                    look = ToolLook("terminal", "ls"),
+                ),
+            ),
         )
         val paneOpen = androidx.compose.runtime.mutableStateOf(true)
         compose.setContent {
@@ -519,6 +532,11 @@ class ChatScreenPartsShots : ShotTest() {
 
     private fun chatHub(): ConversationHub =
         Fixtures.readyHub(app).also { it.showChat(TITLE, chat) }
+
+    /** 接上假的中枢，照核心的写法答 tool.detail：命令行的详情是命令，计划的是计划正文。 */
+    private fun ConversationHub.withToolDetail(): ConversationHub = also {
+        FakeCore().install(it).detail = { _, input -> input?.str("command") ?: input?.str("plan") }
+    }
 
     /** 不经 root 的后台屏幕：只有画面接收端，没有真的虚拟屏，缩略图是黑的。 */
     private fun fakeScreen(): VirtualScreen {

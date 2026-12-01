@@ -85,6 +85,7 @@ private fun workStepJson(step: WorkStep): JsonObject =
                 if (step.subagent) put("subagent", true)
                 if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
                 step.resultArgs?.let { put("result_args", it) }
+                putLook(step.look)
             }
     }
 
@@ -203,6 +204,7 @@ private fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 resultCode = o.str("result_code").orEmpty(),
                 resultArgs = o["result_args"] as? JsonObject,
                 subagent = o.bool("subagent") == true,
+                look = ToolLook.of(o),
             )
         else -> null
     }

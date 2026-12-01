@@ -521,6 +521,12 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
         onResult: (CodeRewind.Changes?) -> Unit,
     ) = onResult(null)
 
+    /** 中枢的 `tool.detail` 照它答；默认答 null（取不到）。 */
+    @Volatile var detail: (String, JsonObject?) -> String? = { _, _ -> null }
+
+    override fun toolDetail(name: String, input: JsonObject?, onResult: (String?) -> Unit) =
+        onResult(detail(name, input))
+
     override fun restoreCode(conversation: Conversation, target: String, drop: Boolean) {
         op(conversation, "conv.restore_code") {
             put("target", target)

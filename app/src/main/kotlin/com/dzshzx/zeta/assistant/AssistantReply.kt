@@ -49,8 +49,8 @@ import com.dzshzx.zeta.ui.chat.NoticeRow
 import com.dzshzx.zeta.ui.chat.PulsingText
 import com.dzshzx.zeta.ui.chat.ThoughtBlock
 import com.dzshzx.zeta.ui.chat.WorkStepRow
-import com.dzshzx.zeta.ui.chat.presentation
 import com.dzshzx.zeta.ui.chat.rememberWorkInk
+import com.dzshzx.zeta.ui.chat.titleSaid
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
@@ -137,7 +137,7 @@ internal object WorkSummary {
         val running = item.steps.lastOrNull { it.running }
         val tools = item.steps.filterIsInstance<ToolStep>()
         if (running is ToolStep) {
-            return Strings.assistantWorkingStep(tools.size, running.presentation().title)
+            return Strings.assistantWorkingStep(tools.size, running.titleSaid())
         }
         if (running != null) return ANALYZING
         val parts = buildList {
