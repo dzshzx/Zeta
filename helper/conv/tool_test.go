@@ -1,0 +1,46 @@
+package conv
+
+import (
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/agystore"
+)
+
+// 工件按对话的工具取：工具给了 Artifacts、ReadArtifact 才有，Claude Code 的对话是空的、读不了，也不去问。
+func TestArtifactsFollowTheTool(t *testing.T) {
+	const (
+		sid       = "61111111-1111-1111-1111-111111111111"
+		claudeSID = "62222222-2222-2222-2222-222222222222"
+	)
+	var asked []string
+	h := newAgyHarness(t, func(d *Deps) {
+		agy := agyTool(d)
+		agy.Artifacts = func(session string) []agystore.ArtifactInfo {
+			asked = append(asked, session)
+			return []agystore.ArtifactInfo{{Name: "plan.md", Kind: "text"}}
+		}
+		agy.ReadArtifact = func(session, name string) (agystore.ArtifactContent, error) {
+			return agystore.ArtifactContent{Name: name}, nil
+		}
+	})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w", "harness": "agy", "session": sid})
+	h.call(1, "conv.open", map[string]any{"conv": "c", "cwd": "/w", "harness": "claude", "session": claudeSID})
+
+	list, _ := h.call(1, "conv.artifacts", map[string]any{"conv": "a"}).([]agystore.ArtifactInfo)
+	if len(list) != 1 || list[0].Name != "plan.md" {
+		t.Errorf("agy 对话的工件：%v", list)
+	}
+	if got, err := h.m.Request(1, "conv.artifact_read", []byte(`{"conv":"a","name":"plan.md"}`)); err != nil ||
+		got.(agystore.ArtifactContent).Name != "plan.md" {
+		t.Errorf("agy 对话读工件：%v %v", got, err)
+	}
+
+	before := len(asked)
+	list, _ = h.call(1, "conv.artifacts", map[string]any{"conv": "c"}).([]agystore.ArtifactInfo)
+	if list == nil || len(list) != 0 || len(asked) != before {
+		t.Errorf("Claude Code 的对话不该有工件、也不该去问：%v，问了 %d 次", list, len(asked)-before)
+	}
+	if _, err := h.m.Request(1, "conv.artifact_read", []byte(`{"conv":"c","name":"plan.md"}`)); err == nil {
+		t.Error("Claude Code 的对话读工件应出错")
+	}
+}

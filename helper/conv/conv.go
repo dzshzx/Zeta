@@ -322,6 +322,14 @@ func raw(v any) json.RawMessage {
 	return b
 }
 
+// tool 是这个对话的工具给的部件（Deps.Harnesses），没有时是全空的。
+func (c *Conversation) tool() *Harness {
+	if h := c.deps.Harnesses[c.harness]; h != nil {
+		return h
+	}
+	return &Harness{}
+}
+
 func (c *Conversation) isAgy() bool {
 	return c.harness == sessionproto.HarnessAgy
 }

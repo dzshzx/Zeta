@@ -49,7 +49,7 @@ func TestAgySwarmDiskStateAndToolRefresh(t *testing.T) {
 	)
 	reader := agystore.NewSwarmReader(nil)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			return reader.Read(agyDir, session)
 		}
 	})
@@ -119,7 +119,7 @@ func TestAgySwarmActivePreventsReleaseAndCountsActivity(t *testing.T) {
 
 	h := newAgyHarness(t, func(d *Deps) {
 		d.SwarmPoll = 10 * time.Millisecond
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -215,7 +215,7 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	h := newAgyHarness(t, func(d *Deps) {
 		d.SwarmPoll = slowPoll
 		d.SwarmIdlePoll = idlePoll
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -300,7 +300,7 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 func TestAgySwarmHistoricalSessionDoesNotBlockRelease(t *testing.T) {
 	const sid = "71111111-1111-1111-1111-111111111111"
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			if session != sid {
 				return nil
 			}
@@ -347,7 +347,7 @@ func TestAgySwarmRemoteUnsupportedAndReadErrorState(t *testing.T) {
 
 	reader := agystore.NewSwarmReader(nil)
 	h := newAgyHarness(t, func(d *Deps) {
-		d.Swarm = func(session string) *agystore.SwarmSnapshot {
+		agyTool(d).Swarm = func(session string) *agystore.SwarmSnapshot {
 			return reader.Read(agyDir, session)
 		}
 	})

@@ -25,6 +25,17 @@ func (q *fakeAgyQuota) QueryDropped()             {}
 func (q *fakeAgyQuota) Subscribed() bool          { return q.subscribed }
 func (q *fakeAgyQuota) Usage(raw json.RawMessage) { q.usages = append(q.usages, string(raw)) }
 
+// agyTool 是 d 里 Antigravity 给对话的部件，没有时先建上，测试往里填假的。
+func agyTool(d *Deps) *Harness {
+	if d.Harnesses == nil {
+		d.Harnesses = map[string]*Harness{}
+	}
+	if d.Harnesses[sessionproto.HarnessAgy] == nil {
+		d.Harnesses[sessionproto.HarnessAgy] = &Harness{}
+	}
+	return d.Harnesses[sessionproto.HarnessAgy]
+}
+
 func newAgyHarness(t *testing.T, extra func(*Deps)) *harness {
 	t.Helper()
 	h := &harness{t: t, clients: map[int]*fakeClient{}, desks: make(chan string, 16)}

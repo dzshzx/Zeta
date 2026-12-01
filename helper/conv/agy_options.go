@@ -8,11 +8,13 @@ import (
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
+// listArtifacts 是这个会话的工件；工具没有工件或还没有会话号时是空的。
 func (c *Conversation) listArtifacts() []agystore.ArtifactInfo {
-	if !c.isAgy() || c.session == "" || c.deps.Artifacts == nil {
+	artifacts := c.tool().Artifacts
+	if c.session == "" || artifacts == nil {
 		return []agystore.ArtifactInfo{}
 	}
-	list := c.deps.Artifacts(c.session)
+	list := artifacts(c.session)
 	if list == nil {
 		return []agystore.ArtifactInfo{}
 	}
@@ -20,16 +22,15 @@ func (c *Conversation) listArtifacts() []agystore.ArtifactInfo {
 }
 
 func (c *Conversation) readArtifact(name string) (agystore.ArtifactContent, error) {
-	if !c.isAgy() || c.session == "" || c.deps.ReadArtifact == nil {
+	read := c.tool().ReadArtifact
+	if c.session == "" || read == nil {
 		return agystore.ArtifactContent{}, errors.New("当前对话没有可读取的产物")
 	}
-	return c.deps.ReadArtifact(c.session, name)
+	return read(c.session, name)
 }
 
+// swarmView 是推出去的工作板；只有工具读得到工作板（Harness.Swarm）时才会有。
 func (c *Conversation) swarmView() *agystore.SwarmState {
-	if !c.isAgy() {
-		return nil
-	}
 	return agystore.CloneSwarm(c.swarm)
 }
 
@@ -43,10 +44,11 @@ func (c *Conversation) swarmWorkingCount() int {
 }
 
 func (c *Conversation) readSwarmSnapshot() *agystore.SwarmSnapshot {
-	if !c.isAgy() || c.session == "" || c.deps.Swarm == nil {
+	read := c.tool().Swarm
+	if c.session == "" || read == nil {
 		return nil
 	}
-	return c.deps.Swarm(c.session)
+	return read(c.session)
 }
 
 // refreshSwarmOnly 从落盘同步慢变 swarm 状态与活跃看板订阅，返回慢变状态是否有变化（不触发 changed 和轮询启停）。
@@ -78,7 +80,7 @@ func swarmStateEqual(a, b *agystore.SwarmState) bool {
 
 // observeSwarmAssistant 记录新发起的 swarm 相关工具调用并在有落盘时顺手刷新。
 func (c *Conversation) observeSwarmAssistant(m *transcript.Message) {
-	if !c.isAgy() || m == nil {
+	if c.tool().Swarm == nil || m == nil {
 		return
 	}
 	hit := false
@@ -97,7 +99,7 @@ func (c *Conversation) observeSwarmAssistant(m *transcript.Message) {
 
 // observeSwarmUser 在 swarm 相关工具调用返回结果后立即刷新落盘状态（第一次 swarm 调用完成后落盘目录已存在）。
 func (c *Conversation) observeSwarmUser(m *transcript.Message) {
-	if !c.isAgy() || m == nil || len(c.swarmToolIDs) == 0 {
+	if c.tool().Swarm == nil || m == nil || len(c.swarmToolIDs) == 0 {
 		return
 	}
 	hit := false

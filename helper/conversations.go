@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
@@ -38,14 +37,14 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 	}
 	defaultModes := map[string]func() string{}
 	quotas := map[string]conv.Quota{}
+	tools := map[string]*conv.Harness{}
 	for _, t := range harnesses {
 		name := t.name()
+		tools[name] = t.conversation(e)
 		defaultModes[name] = t.defaultMode(e)
 		quotas[name] = newQuotaSink(t.quota(e), func() { quota.changedFor(name) })
 	}
 	agyToolPermission := (&defaultModeCache{path: e.agy + "/settings.json", parse: claudecfg.AgyToolPermissionFromSettings}).get
-	swarmReader := agystore.NewSwarmReader(nil)
-	artifacts := new(agystore.ArtifactReader)
 	h.m = conv.NewManager(conv.Deps{
 		Start:          startHost(e),
 		Attach:         attachHost(e),
@@ -92,13 +91,7 @@ func newConversations(e *env, quota *quotaWatch) *conversations {
 		Rename:       renameSession,
 		SessionImage: func(file, ref string) (conv.Image, error) { return convImage(e, file, ref) },
 		Commands:     conv.NewCommandStore(commandsFile(e)),
-		Artifacts:    func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
-		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
-			return agystore.ReadArtifact(e.agy, session, name)
-		},
-		Swarm: func(session string) *agystore.SwarmSnapshot {
-			return swarmReader.Read(e.agy, session)
-		},
+		Harnesses:    tools,
 	}, h.send)
 	go adoptHosts(e, h.m)
 	return h
