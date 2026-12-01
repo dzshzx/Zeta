@@ -64,7 +64,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `canmove`、`move` | `backend`、`id`、`target`（`{backend, id}`）、`below` | 手动排序时能不能、把会话拖到 target 的上半或下半；答 `{ok}` |
 | `alerts` | | 开始收别的会话的提醒（`side.alerts`：`finished`、`waiting`、`settled`），起核心后调一次 |
 | `stoptask` | `task` | 停聊天页对话的一个后台任务（后台做） |
-| `watch` | `kind`（`output`、`subagent`）、`id`、`on` | 开始或停止看着后台命令的输出、子代理的记录（后台做） |
+| `watch` | `kind`（`output`、`subagent`、`swarm`）、`id`、`on` | 开始或停止看着后台命令的输出、子代理的记录、协同工作板（后台做） |
 | `taskoutput`、`subagent` | `task`；`tool_use_id` | 看着的输出（`{got, text, total_bytes, truncated, error}`，已去掉终端转义）、子代理（`chat.Subagent` 的字段，`items` 整份、`rev`） |
 | `composer.draft` | `text`、`caret` | 输入框里的字和光标（UTF-16）交给核心存草稿；答 `{commands}`：光标前在打斜杠命令时要提示的（开始打 / 而对话没起进程时先让核心起好）；不算变化 |
 | `composer.complete` | `text`、`caret`、`name` | 选了斜杠命令：答 `{text, caret}`，只换掉光标处那个词 |

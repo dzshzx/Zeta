@@ -98,11 +98,12 @@ enum KeyStore {
     }
 
     /// 保存或更新一把已去掉口令的导入私钥及其元数据。
+    /// 先读索引：读不出（钥匙串暂不可读或内容解码失败）时直接抛错，不写私钥也不重写索引，免得覆盖其它密钥的元数据。
     static func save(_ item: ImportedKey, pem: String) throws {
         lock.lock()
         defer { lock.unlock() }
+        var index = try readIndexLocked()
         try write(importedAccount(item.id), Data(pem.utf8))
-        var index = (try? readIndexLocked()) ?? []
         if let idx = index.firstIndex(where: { $0.id == item.id || $0.fingerprint == item.fingerprint }) {
             let previousID = index[idx].id
             index[idx] = item
@@ -115,12 +116,12 @@ enum KeyStore {
         try writeIndexLocked(index)
     }
 
-    /// 删除指定编号的导入私钥及其元数据。
+    /// 删除指定编号的导入私钥及其元数据。索引读不出时抛错，私钥和索引都不动。
     static func delete(id: String) throws {
         lock.lock()
         defer { lock.unlock() }
+        var index = try readIndexLocked()
         remove(importedAccount(id))
-        var index = (try? readIndexLocked()) ?? []
         let before = index.count
         index.removeAll { $0.id == id }
         if index.count != before {
