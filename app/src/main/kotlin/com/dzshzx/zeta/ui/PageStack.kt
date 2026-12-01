@@ -54,6 +54,9 @@ sealed interface AppPage {
 
     /** 协同工作板看板页：查看对话（key）的 Antigravity `/swarm` 只读看板。 */
     @Serializable data class SwarmBoard(val conversation: String) : AppPage
+
+    /** 会话产物页：对话（key）里 Antigravity 写下的文件。 */
+    @Serializable data class Artifacts(val conversation: String) : AppPage
 }
 
 /** 盖在聊天页上的页面，从下到上排：后开的在上面，画在上面，返回键先关它。 几页可以同时开着（比如设置上面再开 Linux 环境）。 */

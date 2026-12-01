@@ -4,10 +4,16 @@ import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.SessionImage
 import com.dzshzx.zeta.core.conv.AllowAll
+import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
+import com.dzshzx.zeta.core.conv.artifactContentOf
+import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.shots.Fixtures
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -292,5 +298,36 @@ class HubChatDecoderTest {
         assertEquals(0, earlier.locateIndex)
         assertEquals(1, earlier.messages.single().seq)
         assertEquals("Sample Swarm", earlier.board.title)
+    }
+
+    @Test
+    fun artifactsCarryKindAndImagePosition() {
+        val list =
+            ZetaHubProtocol.parseObject(
+                """{"items":[""" +
+                    """{"name":"mockup.png","kind":"image","size":368771,""" +
+                    """"image":{"kind":"session","file":"/home/zeta/brain/s1/transcript.jsonl","ref":"agy-artifact:mockup.png"}},""" +
+                    """{"name":"plan.md","kind":"markdown","summary":"计划","size":120},""" +
+                    """{"name":"old.txt","size":3}]}""",
+            )
+        val items = (list["items"] as JsonArray).map { artifactInfoOf(it as JsonObject) }
+        assertEquals(ArtifactKind.IMAGE, items[0].kind)
+        assertEquals(
+            SessionImage("/home/zeta/brain/s1/transcript.jsonl", "agy-artifact:mockup.png"),
+            items[0].image,
+        )
+        assertEquals(ArtifactKind.MARKDOWN, items[1].kind)
+        assertNull(items[1].image)
+        // 没带种类的（旧核心）按文字
+        assertEquals(ArtifactKind.TEXT, items[2].kind)
+
+        val image =
+            artifactContentOf(
+                ZetaHubProtocol.parseObject(
+                    """{"name":"mockup.png","kind":"image","content":"","size":368771}""",
+                ),
+            )
+        assertEquals(ArtifactKind.IMAGE, image.kind)
+        assertEquals("", image.content)
     }
 }

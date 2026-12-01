@@ -124,6 +124,7 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Edit
+import top.yukonga.miuix.kmp.icon.extended.Folder
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -165,6 +166,8 @@ fun ChatScreen(
     onOpenTasks: (String) -> Unit = {},
     /** 只有协同工作板时从任务条一步直达看板页，参数是对话的 key。 */
     onOpenSwarm: (String) -> Unit = onOpenTasks,
+    /** 打开会话产物页，参数是对话的 key。 */
+    onOpenArtifacts: (String) -> Unit = {},
     /** 打开子代理查看页：对话的 key、发起子代理的那一步（tool_use id）。 */
     onOpenSubagent: (String, String) -> Unit = { _, _ -> },
     /** 侧栏开着：聊天页被推到一边，等用户回应的请求先不弹，收起侧栏后再弹。 */
@@ -217,6 +220,8 @@ fun ChatScreen(
                         { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
                     launchActive = conversation.hasLaunchOptions(),
                     onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
+                    artifactCount = conversation.artifacts.size,
+                    onArtifacts = { onOpenArtifacts(conversation.key) },
                 ) {
                     ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
                 }
@@ -337,6 +342,9 @@ private fun ChatTopBar(
     launchActive: Boolean,
     /** 打开 MCP 服务器面板；不是 Claude Code 对话时为 null，菜单里没有这一项。 */
     onMcp: (() -> Unit)?,
+    /** 会话产物的个数；有产物时菜单里才有打开产物页 [onArtifacts] 的那一项。 */
+    artifactCount: Int,
+    onArtifacts: () -> Unit,
     title: @Composable () -> Unit,
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
@@ -362,6 +370,8 @@ private fun ChatTopBar(
                         onLaunch = onLaunch,
                         launchActive = launchActive,
                         onMcp = onMcp,
+                        artifactCount = artifactCount,
+                        onArtifacts = onArtifacts,
                     )
                 },
             )
@@ -938,7 +948,6 @@ private fun ConversationInput(
                     allowed = conversation.effortLevels,
                     onChange = conversation::chooseEffort,
                 )
-                ArtifactsChip(conversation)
                 UsageButton(conversation.usage, onClick = { viewingUsage = true })
             },
             status = {
@@ -1215,7 +1224,9 @@ internal fun buildAgentModelEntries(
     return harnessMenu + modelMenu
 }
 
-/** 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code 对话里）、设置。 */
+/**
+ * 顶栏右边的“更多”：新对话、结束对话（终端里的 /exit）、在对话中查找、启动项（新对话发第一条消息前）、MCP 服务器（只在 Claude Code 对话里）、会话产物（有产物时）、设置。
+ */
 @Composable
 private fun OverflowMenu(
     onNewChat: () -> Unit,
@@ -1225,6 +1236,8 @@ private fun OverflowMenu(
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
     onMcp: (() -> Unit)?,
+    artifactCount: Int,
+    onArtifacts: () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
     Box {
@@ -1246,6 +1259,8 @@ private fun OverflowMenu(
                     onLaunch = onLaunch,
                     launchActive = launchActive,
                     onMcp = onMcp,
+                    artifactCount = artifactCount,
+                    onArtifacts = onArtifacts,
                 ),
             anchor = menuAnchorLayer(),
             onDismiss = { expanded = false },
@@ -1265,6 +1280,8 @@ private fun overflowEntries(
     onLaunch: (() -> Unit)?,
     launchActive: Boolean,
     onMcp: (() -> Unit)?,
+    artifactCount: Int,
+    onArtifacts: () -> Unit,
 ): List<MenuEntry> =
     listOf(
         MenuEntry(
@@ -1293,6 +1310,12 @@ private fun overflowEntries(
                         )
                     },
                     onMcp?.let { MenuItem(Strings.chatMcpServers(), ZetaIcons.Puzzle, it) },
+                    MenuItem(
+                            Strings.chatArtifactsCount(artifactCount),
+                            MiuixIcons.Folder,
+                            onArtifacts,
+                        )
+                        .takeIf { artifactCount > 0 },
                     MenuItem(Strings.chatSettings(), MiuixIcons.Settings, onOpenSettings),
                 ),
         ),
