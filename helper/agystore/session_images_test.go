@@ -53,7 +53,7 @@ func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds
 // 清单里带文字产物开头的一小段。
 func TestArtifactKinds(t *testing.T) {
 	agyDir, _, _, kinds := artifactKindsFixture(t)
-	for name, want := range map[string]string{"mockup.png": ArtifactImage, "plan.md": ArtifactMarkdown, "notes.txt": ArtifactText, "dump.bin": ArtifactBinary, "long.txt": ArtifactText, "mixed.log": ArtifactText} {
+	for name, want := range map[string]string{"mockup.png": coreapi.ArtifactImage, "plan.md": coreapi.ArtifactMarkdown, "notes.txt": coreapi.ArtifactText, "dump.bin": coreapi.ArtifactBinary, "long.txt": coreapi.ArtifactText, "mixed.log": coreapi.ArtifactText} {
 		if kinds[name].Kind != want {
 			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
 		}
@@ -91,7 +91,7 @@ func TestArtifactGroups(t *testing.T) {
 			t.Errorf("%s 的分组 = %q，应为 %q", name, kinds[name].Group, want)
 		}
 	}
-	if got := artifactGroup(ArtifactInfo{Kind: ArtifactImage}); got != coreapi.ArtifactGroupOther {
+	if got := artifactGroup(ArtifactInfo{Kind: coreapi.ArtifactImage}); got != coreapi.ArtifactGroupOther {
 		t.Errorf("没带位置的图片分组 = %q，应为 %q", got, coreapi.ArtifactGroupOther)
 	}
 	// 每个字段都有值的几份（长文字的开头一段太长，出错时不好看，不放进来）
@@ -119,14 +119,14 @@ func TestReadArtifactByKind(t *testing.T) {
 			t.Errorf("%s 不该带正文：%+v err=%v", name, got, err)
 		}
 	}
-	if got, err := ReadArtifact(agyDir, imageTestSID, "plan.md"); err != nil || got.Kind != ArtifactMarkdown || got.Content != "# 计划\n正文" || got.Truncated {
+	if got, err := ReadArtifact(agyDir, imageTestSID, "plan.md"); err != nil || got.Kind != coreapi.ArtifactMarkdown || got.Content != "# 计划\n正文" || got.Truncated {
 		t.Errorf("plan.md：%+v err=%v", got, err)
 	}
 	got, err := ReadArtifact(agyDir, imageTestSID, "long.txt")
-	if err != nil || got.Kind != ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
+	if err != nil || got.Kind != coreapi.ArtifactText || !got.Truncated || !utf8.ValidString(got.Content) || len(got.Content) != maxArtifactBytes-1 {
 		t.Errorf("long.txt：种类 %q，截断 %v，长度 %d，合法 UTF-8 %v，err=%v", got.Kind, got.Truncated, len(got.Content), utf8.ValidString(got.Content), err)
 	}
-	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
+	if got, err := ReadArtifact(agyDir, imageTestSID, "mixed.log"); err != nil || got.Kind != coreapi.ArtifactText || !utf8.ValidString(got.Content) || !strings.HasSuffix(got.Content, "a\uFFFDb") {
 		t.Errorf("mixed.log：种类 %q，正文长 %d，合法 UTF-8 %v，err=%v", got.Kind, len(got.Content), utf8.ValidString(got.Content), err)
 	}
 }
