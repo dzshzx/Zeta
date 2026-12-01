@@ -14,7 +14,7 @@
   - 反向交接：终端侧在 `SessionStart` 的 `resume` 钩子中配置 `zeta-helper session-start`，Zeta 空闲托管进程自动释放（`reason=released`），未发送消息退回输入框。
 - **tmux 窗口（`DeskWindows`）**：远程主机上的会话在 tmux 会话 `zeta` 中维护轻量提示窗口（生命周期见 `docs/core.md`）；外部调用统一经无版本号软链 `~/.cache/<ZETA_NAME>/bin/zeta-helper`。
 
-## 2. `stream-json` 实测行为（2.1.327–2.1.332）
+## 2. `stream-json` 实测行为（2.1.327–2.1.333）
 
 ### 消息、回退与分支
 - 标准输入的用户消息可携带 `uuid`，即该消息在会话记录中的 `uuid`；标准输出包含 `command_lifecycle`（`queued` / `started` / `completed` / `cancelled`）。
@@ -38,3 +38,9 @@
 - **交互确认**（`ClaudeInteractionContractTest`）：发给 Zeta 的仅含 `can_use_tool`（工具确认、`ExitPlanMode`、`AskUserQuestion`）与 `elicitation`（MCP 表单/网址）。主对话与后台子代理确认可并行挂起（子代理带 `agent_id`）；重新 `initialize` 的 `pending_permission_requests` 返回全部未答确认（不含 `elicitation`）。多端同时答同一确认时以先到为准，另一端看到同 `tool_use_id` 的工具结果即自动收起确认框。「以后不再问」将 `permission_suggestions` 原样回传 `updatedPermissions`；拒绝带 `interrupt` 等同 Esc（`aborted_tools`），不带则把 `message` 交给模型。
 - **内置命令与文件快照**：`{"type":"bash_command","uuid","command"}` 对应终端 `!`，直接执行并回放 `<bash-input>`/`<bash-stdout>`，无 `result` 且不请求模型、不写会话记录。带 `"shouldQuery": false` 的用户消息只写入上下文与记录，不请求模型。文件快照需启动时设 `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING=1`，`rewind_files`（`user_message_id`、`dry_run`）跨进程 `--resume` 仍有效。
 - **子代理**：默认后台运行，前台需 `run_in_background: false`。记录位于 `<项目>/<会话 id>/subagents/agent-<id>.jsonl`，配套 `agent-<id>.meta.json` 含 `toolUseId`、`finished`、`stoppedByUser`。前台子代理在主输出流中不送文本，子代理查看页统一由核心按偏移增量读取记录文件（`helper/subagent.go`）。`finished` 与 `task_notification` 到达顺序不固定，结局以 `task_notification` 为准，结束后需等记录不再增长再停止读取。
+
+### SessionStart hook 的附加上下文（2.1.333）
+- **输出里**：进程刚起来（`SessionStart:startup`、`resume`、`fork`）和 `/clear` 的 `conversation_reset` 之后（`SessionStart:clear`）各跑一次 SessionStart hook，每个 hook 一行 `system`/`hook_started` 和一行 `hook_response`（`hook_event`、`hook_name`、`stdout`、`stderr`、`exit_code`、`outcome`），都排在下一轮的 `init` 之前；`stdout` 是 hook 输出的原文。别的 hook 事件默认不出现在输出里。
+- **记录里**：hook 输出的 JSON 里的 `hookSpecificOutput.additionalContext` 等下一条用户消息才写成 `hook_additional_context` 附件（排在那条消息前面），几个 hook 的合成一条、按跑完的先后排，空的不收；纯文本输出只进 `hook_success`，`systemMessage` 另成 `hook_system_message`，都不在这个附件里。
+- **不重复**：会话的记录里有过的一段不再写，按段比对、不只比最近一次；`--fork-session` 复制出的会话带着原会话的各段。`/clear` 之前还没写下的不带到新会话。
+- Zeta 两处都照这个显示成一条提示：读历史时读附件（`helper/history.go` 的 `hookContext`），进程在跑时从 `hook_response` 得出（`helper/conv/hookcontext.go`）。

@@ -58,6 +58,10 @@ type event struct {
 
 	// rate_limit_event：订阅额度，原样交给 Deps.Quota
 	RateLimitInfo json.RawMessage `json:"rate_limit_info"`
+
+	// system hook_response：hook 事件名和它写到标准输出的原文
+	HookEvent string `json:"hook_event"`
+	Stdout    string `json:"stdout"`
 }
 
 // receive 处理托管进程输出的一行。
@@ -131,6 +135,8 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
 		c.setSession(e.NewConversationID)
+		// 新会话的记录是空的；原会话里 hook 给了、还没轮到显示的附加上下文 Claude Code 也不带过来
+		c.hookSeen, p.hookContext = nil, nil
 		c.title = ""
 		c.r.AddNoticeMsg(locales.M("noticeContextCleared"), false)
 		return true
@@ -151,7 +157,10 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 	switch e.Subtype {
 	case "init":
 		c.handleInit(e)
-		return c.noticePluginErrors(p, e.PluginErrors)
+		hooks := c.showHookContext(p)
+		return c.noticePluginErrors(p, e.PluginErrors) || hooks
+	case "hook_response":
+		p.collectHookContext(e)
 	case "background_tasks_changed":
 		// 每次都是完整的清单（不含前台运行的命令），数一下就是还在跑的
 		if n := len(e.Tasks); n != c.backgroundTasks {

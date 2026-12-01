@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"strconv"
@@ -87,6 +88,7 @@ type forkPlan struct {
 	earlierAnchor string
 	earlierFile   string
 	todoSeed      []*transcript.Step
+	hookSeen      []string // 原会话的记录里已有的 hook 附加上下文：复制出的会话带着它们
 
 	shownModel string
 	effort     string
@@ -121,6 +123,7 @@ func (c *Conversation) forkPlan(client int, last string) (*forkPlan, error) {
 		source: c.session, cut: cut, lastSeen: lastSeenUser(c.r.Items), items: copyItems(c.r.Items[:end]),
 		cwd: c.cwd, title: c.title,
 		earlier: c.earlier, earlierAnchor: c.earlierAnchor, earlierFile: cmp.Or(c.earlierFile, c.file), todoSeed: c.todoSeed,
+		hookSeen:   slices.Collect(maps.Keys(c.hookSeen)),
 		shownModel: shown, effort: c.effort, mode: c.modes.user, options: c.options[client],
 	}, nil
 }
@@ -137,6 +140,7 @@ func (c *Conversation) startFork(plan *forkPlan) {
 	c.openedSession = plan.source
 	c.earlier, c.earlierAnchor, c.earlierFile = plan.earlier, plan.earlierAnchor, plan.earlierFile
 	c.todoSeed = plan.todoSeed
+	c.seenHookContext(plan.hookSeen)
 	c.reportedModel, c.effort, c.modes.user = plan.shownModel, plan.effort, plan.mode
 	c.changed()
 }
