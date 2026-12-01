@@ -1,9 +1,9 @@
 #!/bin/bash
 # 键盘开着时，输入栏 + 号的附件菜单整块在 + 号上方，不往下展开、被键盘盖住（原理见 Menus.kt 的 MenuPopup）。
 # 输入法只服务全局焦点所在的屏，键盘弹不到不抢焦点的测试屏（VdHold 的 OWN_FOCUS、STEAL_TOP_FOCUS_DISABLED），
-# 所以下一行让 phone-run 把测试版开在设备的主屏上，只在模拟器上跑（手机的主屏是用户在用的）。
+# 所以下一行让 phone-run 把测试版开在设备的主屏上。手机的主屏是用户在用的：上手机要经维护者同意，再加 ZETA_ALLOW_PHONE_MAIN=1。
 # phone-run: --main
-#   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/ime-menu.sh
+#   ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone ZETA_ALLOW_PHONE_MAIN=1] tools/phone-run tools/phone-tests/ime-menu.sh
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
 

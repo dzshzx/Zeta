@@ -1,7 +1,8 @@
 #!/bin/bash
 # 在测试设备上跑一段测试脚本，子代理碰设备只用它。用法、脚本里能用什么见 AGENTS.md「设备脚本」。
-# 用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <脚本>
+# 用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools/phone-run [--no-build] <脚本>
 # 设备默认是本机的模拟器（没开就由 tools/emu 开机），ZETA_DEVICE=phone 时是手机。
+# ZETA_ALLOW_PHONE_MAIN=1：放行手机主屏，经维护者同意占用手机主屏时才设（见下面「# phone-run: --main」）。
 # 退出码：脚本自己的；124 超时（ZETA_PHONE_RUN_TIMEOUT，默认也是最多 300 秒）；75 排队超过 ZETA_PHONE_RUN_WAIT（默认 2700 秒）。
 # 每台设备上的测试版只有一份，大家先来先到排队（tools/phone-lock），所以一次占用不许超过 300 秒：验得多就拆成几个脚本。
 # 每次占用的设备和秒数追加到 $XDG_RUNTIME_DIR/zeta-phone-run.log，用来量设备还是不是瓶颈。
@@ -11,7 +12,7 @@ export ZETA_ROOT=$PWD
 build=1
 if [[ ${1:-} == --no-build ]]; then build=; shift; fi
 if [[ $# != 1 || ! -f $1 ]]; then
-  echo "用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone] tools/phone-run [--no-build] <脚本>" >&2
+  echo "用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools/phone-run [--no-build] <脚本>" >&2
   exit 2
 fi
 if [[ $(uname -r) == *android* ]]; then
@@ -27,10 +28,10 @@ case $ZETA_DEVICE in
   *) echo "ZETA_DEVICE 只能是 emu 或 phone（现在是 $ZETA_DEVICE）" >&2; exit 2 ;;
 esac
 # 脚本里有一行「# phone-run: --main」时，测试版开在设备的主屏上（输入法只服务全局焦点所在的屏，键盘弹不到不抢焦点的测试屏）。
-# 只在模拟器上：手机的主屏是用户在用的
+# 手机的主屏是用户在用的：手机上要 ZETA_ALLOW_PHONE_MAIN=1，由 vd main-check 核对；脚本里的 vd 从环境里继承这个开关
 main=
 if grep -qx "# phone-run: --main" "$script"; then
-  [[ $ZETA_DEVICE == emu ]] || { echo "$script 要用设备的主屏，只在模拟器上跑" >&2; exit 2; }
+  "$ZETA_ROOT/tools/vd" main-check || { echo "$script 要用设备的主屏" >&2; exit 2; }
   main=--main
 fi
 max=300

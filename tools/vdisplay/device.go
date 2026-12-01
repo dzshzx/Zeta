@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,16 +76,11 @@ func onPhone() bool {
 // connect 选设备、拿租约、开模拟器。在 tools/phone-run 里（有 ZETA_PHONE_TICKET）时它已经开好模拟器、排队拿到了租约，这里不再重做。
 // 碰正式版先问 phone-lock 让不让：phone-run 里和手机 Debian 里不拿租约，这一问照样要过。
 func (v *vd) connect() {
-	want := os.Getenv("ZETA_DEVICE")
-	if want == "" {
-		want = "emu"
+	device, err := pickDevice(v.dev, v.onPhone, os.Getenv("ZETA_DEVICE"))
+	if err != nil {
+		die("%s", err)
 	}
-	if want != "emu" && want != "phone" {
-		die("ZETA_DEVICE 只能是 emu 或 phone（现在是 %s）", want)
-	}
-	if v.dev && !v.onPhone {
-		v.device = want // 测试版默认在模拟器上；正式版只在手机上，手机 Debian 里跑时就是这台手机
-	}
+	v.device = device
 	if !v.dev {
 		v.tool("phone-lock", "--check", "main")
 	}
@@ -95,6 +91,20 @@ func (v *vd) connect() {
 	if v.device == "emu" {
 		v.tool("emu", "start") // 拿到租约之后才开：被拒绝时不白开一次模拟器
 	}
+}
+
+// pickDevice 按 ZETA_DEVICE（want，默认 emu）选设备：测试版默认在模拟器上；正式版只在手机上，手机 Debian 里跑时就是这台手机。
+func pickDevice(dev, onPhone bool, want string) (string, error) {
+	if want == "" {
+		want = "emu"
+	}
+	if want != "emu" && want != "phone" {
+		return "", fmt.Errorf("ZETA_DEVICE 只能是 emu 或 phone（现在是 %s）", want)
+	}
+	if dev && !onPhone {
+		return want, nil
+	}
+	return "phone", nil
 }
 
 // lease 按设备和包拿租约（见 tools/phone-lock：模拟器上的测试版 emu，手机上的测试版 dev、正式版 main），拿不到就退出。
