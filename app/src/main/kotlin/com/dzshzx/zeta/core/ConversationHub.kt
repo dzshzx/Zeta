@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.core.diag.DiagLog
+import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.hub.AccountsHubBridge
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
@@ -1088,10 +1090,37 @@ class ConversationHub(val platform: HubPlatform) {
         if (patch.localNameUpdated) hubLocalCustomName = patch.localName
         applyHubSelection(patch)
         if (remoteHosts != null || patch.full) devicesSynced = true
+        if (firstSync && devicesSynced) migrateLegacyLocalName()
         if (remoteHosts != null) {
             reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
         } else if (patch.backendUpdated && current.backend != backend) {
             renewBlank()
+        }
+    }
+
+    /** 本进程已经查过一次 [LegacyLocalName] 迁移。 */
+    private var legacyNameChecked = false
+
+    /** 中枢设备快照到了以后迁一次旧版存在 `zeta.xml` 的本机自定义名（见 [LegacyLocalName]，什么时候可以删也写在那里）。 */
+    private fun migrateLegacyLocalName() {
+        if (legacyNameChecked) return
+        legacyNameChecked = true
+        val bridge = deviceBridge ?: return
+        val prefs = platform.prefs(Settings.FILE)
+        if (!prefs.contains(LegacyLocalName.KEY)) return
+        val hubName = hubLocalCustomName
+        thread(name = "zeta-legacy-local-name", isDaemon = true) {
+            val outcome =
+                LegacyLocalName.migrate(prefs, hubName) {
+                    bridge.renameDeviceSync(Backends.LOCAL, it)
+                }
+            when (outcome) {
+                LegacyLocalName.Outcome.Rejected ->
+                    DiagLog.warn(DiagTopic.App, "旧版本机自定义名中枢不接受，已放弃迁移")
+                LegacyLocalName.Outcome.Retry ->
+                    DiagLog.warn(DiagTopic.App, "旧版本机自定义名没能写进中枢，下次启动再试")
+                else -> Unit
+            }
         }
     }
 

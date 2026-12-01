@@ -771,7 +771,7 @@ class ZetaHubClient(
 
     private fun extractCallResult(reply: JsonObject): JsonElement {
         val err = reply.str("error")
-        if (!err.isNullOrEmpty()) throw HubException(err)
+        if (!err.isNullOrEmpty()) throw HubCallRejected(err)
         return reply["result"] ?: JsonNull
     }
 
