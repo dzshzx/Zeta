@@ -16,7 +16,6 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
@@ -31,8 +30,6 @@ type harness interface {
 
 	// accounts 是这种工具在这台主机上的账号（accounts.* 方法），lang 是发请求的客户端的语言。
 	accounts(e *env, lang string) accountHost
-	// cancelLogin 放弃进行中的登录（accounts.login_cancel），没有时什么也不做。
-	cancelLogin()
 	// quota 是这种工具的订阅额度（quota.* 方法、对话交来的额度、quota.watch）。
 	quota(e *env) quotaBackend
 
@@ -117,9 +114,11 @@ type accountHost interface {
 	SaveRelay(context.Context, accounts.RelayInput) error
 	RemoveRelay(context.Context, string) error
 	RelayModels(context.Context, accounts.ModelsQuery) ([]accounts.RelayModel, error)
-	// LoginStart、LoginSubmit 是 accounts.login_start、accounts.login_code：起登录、交授权码。
+	// LoginStart、LoginSubmit、LoginCancel 是 accounts.login_start、accounts.login_code、accounts.login_cancel：起登录、
+	// 交授权码、放弃进行中的登录（没有时什么也不做）。
 	LoginStart(context.Context) (any, error)
 	LoginSubmit(ctx context.Context, code string) (any, error)
+	LoginCancel()
 }
 
 // claudeHarness 是 Claude Code：配置在 ~/.claude，会话记录在 ~/.claude/projects，账号由 claude-switch 管（helper/accounts）。
@@ -136,18 +135,17 @@ func (a claudeAccounts) LoginStart(ctx context.Context) (any, error) {
 func (a claudeAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
 	return logins.submit(ctx, a.Host, code)
 }
+func (claudeAccounts) LoginCancel() { logins.cancel() }
 
 func (claudeHarness) accounts(e *env, lang string) accountHost {
 	return claudeAccounts{&accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate,
 		EndIdle: func() { endIdleHosted(e) }}, e}
 }
 
-func (claudeHarness) cancelLogin() { logins.cancel() }
-
-func (claudeHarness) quota(e *env) quotaBackend {
+func (h claudeHarness) quota(e *env) quotaBackend {
 	store := accounts.QuotaStore{Home: e.home}
 	return quotaBackend{
-		harness:      sessionproto.HarnessClaude,
+		harness:      h.Name(),
 		store:        store,
 		currentRelay: func() string { return accounts.CurrentRelay(e.home) },
 		loginEnded:   func() bool { return claudeLoginEnded(e.home) },
@@ -227,16 +225,15 @@ func (a agyAccounts) LoginStart(ctx context.Context) (any, error) {
 func (a agyAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
 	return agyLogins.Submit(ctx, a.Host, code)
 }
+func (agyAccounts) LoginCancel() { agyLogins.Cancel() }
 
 func (agyHarness) accounts(e *env, lang string) accountHost {
 	return agyAccounts{&agyacct.Host{Home: e.home, Lang: lang, Package: e.name, EndIdle: func() { endIdleHosted(e) }}}
 }
 
-func (agyHarness) cancelLogin() { agyLogins.Cancel() }
-
-func (agyHarness) quota(e *env) quotaBackend {
+func (h agyHarness) quota(e *env) quotaBackend {
 	return quotaBackend{
-		harness:      sessionproto.HarnessAgy,
+		harness:      h.Name(),
 		store:        agyacct.QuotaStore{Home: e.home},
 		currentRelay: func() string { return agyacct.CurrentRelay(e.home) },
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {

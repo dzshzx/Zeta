@@ -195,7 +195,7 @@ func TestQuotaSink(t *testing.T) {
 	fakeLogin(t, home, "uuid-a", "a@example.com")
 	e := newEnvAt(home, "zeta")
 	now := time.Date(2026, 11, 22, 8, 0, 0, 0, time.UTC)
-	q := newQuotaSink(claudeHarness{}.quota(e), nil)
+	q := newQuotaSink(harnessFor("claude").quota(e), nil)
 	q.now = func() time.Time { return now }
 
 	if !q.ClaimQuery() || q.ClaimQuery() {
@@ -234,7 +234,7 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 	if err := os.Chtimes(credentials, loggedIn, loggedIn); err != nil {
 		t.Fatal(err)
 	}
-	q := newQuotaSink(claudeHarness{}.quota(newEnvAt(home, "zeta")), nil)
+	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), nil)
 	q.now = func() time.Time { return loggedIn.Add(time.Hour) }
 
 	if !q.ClaimQuery() || q.ClaimQuery() {
@@ -256,7 +256,7 @@ func TestQuotaSinkAsksAgainAfterRelogin(t *testing.T) {
 func TestQuotaSinkAsksAgainWhenAnswerNeverCame(t *testing.T) {
 	home := t.TempDir()
 	fakeLogin(t, home, "uuid-a", "a@example.com")
-	q := newQuotaSink(claudeHarness{}.quota(newEnvAt(home, "zeta")), nil)
+	q := newQuotaSink(harnessFor("claude").quota(newEnvAt(home, "zeta")), nil)
 	if !q.ClaimQuery() || q.ClaimQuery() {
 		t.Fatal("头一次该问、紧接着不该再问")
 	}
