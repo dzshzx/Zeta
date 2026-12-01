@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/ssh"
@@ -43,7 +44,7 @@ const ConnectionFailed = 255
 const (
 	dialTimeout       = 15 * time.Second
 	keepalivePause    = 15 * time.Second // 有通道开着时隔这么久发一次保活包
-	keepaliveWait     = 30 * time.Second // 保活包这么久没回音就当连接断了（加上间隔约 45 秒发现，同 Kotlin 版）
+	keepaliveWait     = 30 * time.Second // 发了保活包以后对方这么久没有任何动静就当连接断了（加上间隔约 45 秒发现，同 Kotlin 版）
 	maxSignersPerDial = 4                // 单次 SSH 握手最多试几把私钥：低于 OpenSSH 默认的 MaxAuthTries=6，超上限时分批重拨
 	// ProbeTimeout 是一次性探测（Probe 类）没给时限时用的时限。
 	ProbeTimeout = 45 * time.Second
@@ -56,14 +57,16 @@ func (e *HostKeyChangedError) Error() string {
 	return format(CodeHostKeyChanged, "", "")
 }
 
-// Links 是 Zeta 直连各台设备的 SSH：每台一条连接，每个命令开一个通道，省得每次握手。连接断了（保活包约 45 秒没回音、
+// Links 是 Zeta 直连各台设备的 SSH：每台一条连接，每个命令开一个通道，省得每次握手。连接断了（发了保活包以后约 45 秒对方没有任何动静、
 // 对方关了），上面的命令都以 ConnectionFailed 结束，下一个命令重新连。最后一个通道关掉 Idle 之后断开，闲着时不发保活包。
 // 主机指纹在加设备时记下（Probe），以后连接只认这一个，变了就拒绝。哪个 goroutine 上用都行。
 type Links struct {
-	auth         Resolver
-	idle         time.Duration
-	dial         DialFunc
-	onKeyMatched func(hostID, keyID string)
+	auth           Resolver
+	idle           time.Duration
+	keepalivePause time.Duration // 保活的间隔，测试里缩短
+	keepaliveWait  time.Duration // 等对方动静的时间，测试里缩短
+	dial           DialFunc
+	onKeyMatched   func(hostID, keyID string)
 
 	mu    sync.Mutex
 	links map[string]*link // 设备编号 → 它的连接
@@ -74,7 +77,8 @@ type DialFunc func(ctx context.Context, addr string) (net.Conn, error)
 
 // NewLinks 用 auth 决定连到哪、用哪些私钥；最后一个通道关掉 idle 后断开连接。TCP 照系统的解析和路由连（SetDial 可以换）。
 func NewLinks(auth Resolver, idle time.Duration) *Links {
-	return &Links{auth: auth, idle: idle, dial: systemDial, links: map[string]*link{}}
+	return &Links{auth: auth, idle: idle, dial: systemDial, links: map[string]*link{},
+		keepalivePause: keepalivePause, keepaliveWait: keepaliveWait}
 }
 
 // SetDial 换掉连 TCP 的办法，在第一次用 l 之前调用。Android 上 Go 自己解析不了域名（没有 /etc/resolv.conf，又不用 cgo），
@@ -298,7 +302,16 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 		return c, true, nil
 	}
 	var matched string
-	c, _, matched, err = dial(ctx, lk.owner.auth, lk.owner.dial, lk.target, key, lk.hostKey)
+	var line *heardConn
+	tcp := func(ctx context.Context, addr string) (net.Conn, error) {
+		conn, err := lk.owner.dial(ctx, addr)
+		if err != nil {
+			return nil, err
+		}
+		line = &heardConn{Conn: conn}
+		return line, nil
+	}
+	c, _, matched, err = dial(ctx, lk.owner.auth, tcp, lk.target, key, lk.hostKey)
 	if err != nil {
 		return nil, false, err
 	}
@@ -315,7 +328,7 @@ func (lk *link) client(ctx context.Context) (c *ssh.Client, reused bool, err err
 		defer lk.forget(c)
 		_ = c.Wait() // 连接断了、被关掉
 	})
-	Go("sshlink.link.keepalive", func() { lk.keepalive(c, stop) })
+	Go("sshlink.link.keepalive", func() { lk.keepalive(c, line, stop) })
 	lk.idleIfUnused(c)
 	return c, false, nil
 }
@@ -370,9 +383,28 @@ func (lk *link) idleIfUnused(c *ssh.Client) {
 	})
 }
 
-// keepalive：有通道开着时隔一会儿发一次保活包，等不到回音就断开（上面的命令随即以 ConnectionFailed 结束）。
-func (lk *link) keepalive(c *ssh.Client, stop <-chan struct{}) {
-	tick := time.NewTicker(keepalivePause)
+// heardConn 记下最近一次从对方收到数据的时刻，保活靠它分清「断了」和「忙着」。
+type heardConn struct {
+	net.Conn
+	at atomic.Int64 // UnixNano
+}
+
+func (h *heardConn) Read(p []byte) (int, error) {
+	n, err := h.Conn.Read(p)
+	if n > 0 {
+		h.at.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
+func (h *heardConn) heard() time.Time { return time.Unix(0, h.at.Load()) }
+
+// keepalive：有通道开着时隔一会儿发一次保活包，对方 keepaliveWait 这么久什么都没发来（回音也没有）就断开（上面的命令随即以
+// ConnectionFailed 结束）。只看回音不行：回音和别的内容走同一条连接、按先后排队，往慢的网络上传大块内容（装 zeta-helper、传附件）
+// 或对方正发来大块内容时，回音排在几 MB 后面，晚到几十秒是常事；这期间对方的窗口更新、输出一直在到，连接是好的。
+func (lk *link) keepalive(c *ssh.Client, line *heardConn, stop <-chan struct{}) {
+	wait := lk.owner.keepaliveWait
+	tick := time.NewTicker(lk.owner.keepalivePause)
 	defer tick.Stop()
 	for {
 		select {
@@ -386,23 +418,34 @@ func (lk *link) keepalive(c *ssh.Client, stop <-chan struct{}) {
 		if !busy {
 			continue
 		}
+		sent := time.Now()
 		reply := make(chan error, 1)
 		Go("sshlink.keepalive.send", func() {
 			var err error
 			defer func() { reply <- err }()
 			_, _, err = c.SendRequest("keepalive@openssh.com", true, nil)
 		})
-		select {
-		case <-stop:
-			return
-		case err := <-reply:
-			if err != nil {
+		for answered := false; !answered; {
+			// 从发保活包、或最近一次收到对方数据算起（取晚的），再等 wait
+			quiet := time.Since(sent)
+			if since := time.Since(line.heard()); since < quiet {
+				quiet = since
+			}
+			if quiet >= wait {
 				lk.drop(c)
 				return
 			}
-		case <-time.After(keepaliveWait):
-			lk.drop(c)
-			return
+			select {
+			case <-stop:
+				return
+			case err := <-reply:
+				if err != nil {
+					lk.drop(c)
+					return
+				}
+				answered = true
+			case <-time.After(wait - quiet):
+			}
 		}
 	}
 }
