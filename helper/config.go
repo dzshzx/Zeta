@@ -156,7 +156,7 @@ func handleConfigAt(ctx context.Context, s *claudecfg.Store, method string, para
 			s = s.ForHarness(hdr.Harness)
 		}
 	}
-	s = harnessFor(s.Harness().Name()).config(ctx, s)
+	s = harnessOf(s.Harness()).config(ctx, s)
 	return f(ctx, s, params)
 }
 
@@ -244,7 +244,7 @@ func getAgyModelCatalog(ctx context.Context, home string) (agystore.ModelCatalog
 
 // relayModelsFor 是配置 s 所属的工具在中转上的模型（harness.relayModels）。
 func relayModelsFor(s *claudecfg.Store) relayModelOps {
-	return harnessFor(s.Harness().Name()).relayModels(s)
+	return harnessOf(s.Harness()).relayModels(s)
 }
 
 func readModelCatalog(ctx context.Context, s *claudecfg.Store) (any, error) {

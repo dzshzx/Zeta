@@ -79,7 +79,10 @@ var (
 // All 是全部工具。
 var All = []Harness{Claude, Agy}
 
-// For 是名字 name 的工具；空串和不认识的按 Claude Code（sessionproto.NormalizeHarness）。
+// Default 是默认的工具：没说是哪种、名字认不出、会话记录或会话号上没有别的工具的记号时都按它。
+var Default = Claude
+
+// For 是名字 name 的工具；空串和不认识的是 Default（sessionproto.NormalizeHarness）。
 func For(name string) Harness {
 	name = sessionproto.NormalizeHarness(name)
 	for _, h := range All {
@@ -87,7 +90,7 @@ func For(name string) Harness {
 			return h
 		}
 	}
-	return Claude
+	return Default
 }
 
 // common 是两种工具都认的参数：模型、权限模式、思考强度、追加的系统提示（hint 是发图的规矩，排在最前）。
