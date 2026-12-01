@@ -91,7 +91,7 @@ private fun ToolSheet(
     agent: String?,
     harness: String = Harnesses.CLAUDE,
 ) {
-    val presentation = presentTool(request.toolName, request.input)
+    val detail = rememberToolDetail(request.toolName, request.input).orEmpty()
     val always = request.suggestionLinesSaid()
     var remember by remember(request.requestId) { mutableStateOf(false) }
     var feedback by remember(request.requestId) { mutableStateOf("") }
@@ -101,7 +101,7 @@ private fun ToolSheet(
         title = Strings.composerAllowTitle(),
         summary =
             listOfNotNull(
-                    presentation.title,
+                    request.titleSaid(),
                     agent?.let { Strings.composerFromSubagent(it) },
                     request.reason,
                 )
@@ -112,10 +112,8 @@ private fun ToolSheet(
                     .heightIn(max = 460.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (presentation.detail.isNotBlank()) {
-                    Box(Modifier.padding(horizontal = DialogContentPadding)) {
-                        DetailBlock(presentation.detail)
-                    }
+                if (detail.isNotBlank()) {
+                    Box(Modifier.padding(horizontal = DialogContentPadding)) { DetailBlock(detail) }
                 }
                 if (always.isNotEmpty()) {
                     CheckboxPreference(
@@ -166,7 +164,8 @@ private fun PlanSheet(
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
 ) {
-    val presentation = presentTool(request.toolName, request.input)
+    // 计划审批的详情是整份计划
+    val plan = rememberToolDetail(request.toolName, request.input).orEmpty()
     var mode by remember(request.requestId) { mutableStateOf("acceptEdits") }
     var feedback by remember(request.requestId) { mutableStateOf("") }
     PageDialog(
@@ -179,9 +178,9 @@ private fun PlanSheet(
                     .heightIn(max = 520.dp)
                     .verticalScroll(rememberScrollState()),
             ) {
-                if (presentation.detail.isNotBlank()) {
+                if (plan.isNotBlank()) {
                     StaticMarkdown(
-                        content = presentation.detail,
+                        content = plan,
                         tone = MarkdownTone.Thinking,
                         modifier =
                             Modifier.fillMaxWidth()

@@ -5,6 +5,7 @@ import androidx.compose.ui.test.performClick
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.TaskKind
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
@@ -38,15 +39,17 @@ class SubagentShots : ShotTest() {
             ToolStatus.Success,
             "Async agent launched successfully.",
             subagent = true,
+            look = ToolLook("agent", "子代理：审查面板排版"),
         )
 
-    private fun step(id: String, name: String, input: String, result: String?) =
+    private fun step(id: String, name: String, look: ToolLook, input: String, result: String?) =
         ToolStep(
             id,
             name,
             Json.parseToJsonElement(input).jsonObject,
             if (result == null) ToolStatus.Running else ToolStatus.Success,
             result,
+            look = look,
         )
 
     /** 照核心推来的 conv.subagent 摆一份：先说一句，读文件、搜索、跑命令；不在跑时命令跑完了，完成时交回报告。 */
@@ -57,18 +60,21 @@ class SubagentShots : ShotTest() {
                 step(
                     "s1",
                     "Read",
+                    ToolLook("file", "读取 BackgroundTasksScreen.kt"),
                     """{"file_path":"/workspace/claude/zeta/app/src/main/kotlin/com/dzshzx/zeta/ui/tasks/BackgroundTasksScreen.kt"}""",
                     "（文件内容）",
                 ),
                 step(
                     "s2",
                     "Grep",
+                    ToolLook("search", "搜索 maxLines"),
                     """{"pattern":"maxLines","path":"app/src/main/kotlin/com/dzshzx/zeta/ui/tasks"}""",
                     "BackgroundTasksScreen.kt:330: maxLines = 1",
                 ),
                 step(
                     "s3",
                     "Bash",
+                    ToolLook("terminal", "重画后台任务面板的截图"),
                     """{"command":"tools/shots BackgroundTask","description":"重画后台任务面板的截图"}""",
                     if (done) "BUILD SUCCESSFUL in 41s" else null,
                 ),
@@ -230,6 +236,7 @@ class SubagentShots : ShotTest() {
                             },
                             ToolStatus.Success,
                             "## task/x",
+                            look = ToolLook("terminal", "看看工作区"),
                         ),
                         call,
                     ),

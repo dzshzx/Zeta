@@ -206,6 +206,8 @@ data class ToolStep(
     val resultArgs: JsonObject? = null,
     /** 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的。 */
     val subagent: Boolean = false,
+    /** 核心算好的样子：图标、标题、手机工具名。 */
+    val look: ToolLook = ToolLook(),
 ) : WorkStep {
     /** 结果用界面语言说出来：核心写的按种类码出字，Claude Code 给的原样。 */
     fun resultSaid(): String? =

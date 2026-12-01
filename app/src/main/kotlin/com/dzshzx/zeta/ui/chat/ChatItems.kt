@@ -604,10 +604,10 @@ fun WorkGroup(
     val ink = rememberWorkInk()
     val running = item.steps.lastOrNull { it.running }
     val toolCount = item.steps.count { it is ToolStep }
-    val runningTool = (running as? ToolStep)?.presentation()
+    val runningTool = running as? ToolStep
     val headerText =
         when {
-            runningTool != null -> Strings.chatWorkRunningStep(toolCount, runningTool.title)
+            runningTool != null -> Strings.chatWorkRunningStep(toolCount, runningTool.titleSaid())
             running is ThinkingStep -> Strings.chatThinking()
             else ->
                 if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
@@ -643,7 +643,7 @@ fun WorkGroup(
 /** 工作过程表头的图标：[running] 是在跑的那一步，工具用它自己的图标，思考是灯泡；都做完了（null）是对勾。数字助理浮窗也用。 */
 fun workIcon(running: WorkStep?): ImageVector =
     when (running) {
-        is ToolStep -> running.presentation().icon
+        is ToolStep -> running.look.iconVector()
         null -> MiuixIcons.SelectAll
         else -> ZetaIcons.Lightbulb
     }
@@ -657,7 +657,15 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
     val summary = stepSummary(step)
-    val detail = summary.detail
+    val detail =
+        when (step) {
+            is ThinkingStep -> step.text
+            // 展开时才去取，取到以前不画
+            is ToolStep ->
+                rememberToolDetail(step.name, step.input, load = expanded)
+                    ?.let { toolDetail(it, step.resultSaid()) }
+                    .orEmpty()
+        }
     val images = (step as? ToolStep)?.images.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
         WorkStepHeader(step, summary, images.isNotEmpty(), expanded, subagent) {
@@ -677,26 +685,25 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     }
 }
 
-/** 一步在时间线里的样子：图标、标题、展开后的详情，工具调用还有结果状态（思考没有）。 */
+/** 一步在时间线里的样子：图标、标题、能不能展开，工具调用还有结果状态（思考没有）。工具调用的详情展开时才取，有参数或结果就能展开。 */
 private class StepSummary(
     val icon: ImageVector,
     val title: String,
-    val detail: String,
+    val expandable: Boolean,
     val status: ToolStatus?,
 )
 
 private fun stepSummary(step: WorkStep): StepSummary =
     when (step) {
-        is ThinkingStep -> StepSummary(ZetaIcons.Lightbulb, thinkingTitle(step), step.text, null)
-        is ToolStep -> {
-            val presentation = step.presentation()
+        is ThinkingStep ->
+            StepSummary(ZetaIcons.Lightbulb, thinkingTitle(step), step.text.isNotBlank(), null)
+        is ToolStep ->
             StepSummary(
-                presentation.icon,
-                presentation.title,
-                toolDetail(presentation.detail, step.resultSaid()),
+                step.look.iconVector(),
+                step.titleSaid(),
+                !step.input.isNullOrEmpty() || !step.resultSaid().isNullOrBlank(),
                 step.status,
             )
-        }
     }
 
 private fun thinkingTitle(step: ThinkingStep): String =
@@ -733,7 +740,7 @@ private fun WorkStepHeader(
 ) {
     val colors = MiuixTheme.colorScheme
     val ink = rememberWorkInk()
-    val expandable = summary.detail.isNotBlank() || hasImages
+    val expandable = summary.expandable || hasImages
     Row(
         modifier =
             Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).clickable(

@@ -21,6 +21,7 @@ import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TokenCounts
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.TurnUsage
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.core.arr
@@ -387,6 +388,7 @@ internal fun userPromptOf(o: JsonObject): UserPrompt? {
                 agentLabelCode = o.str("agent_label_code").orEmpty(),
                 toolUseId = o.textOrNull("tool_use_id"),
                 isPlan = o.bool("is_plan") == true,
+                look = ToolLook.of(o),
                 notice = o.str("notice").orEmpty(),
                 noticeCode = o.str("notice_code").orEmpty(),
                 noticeArgs = o.obj("notice_args"),

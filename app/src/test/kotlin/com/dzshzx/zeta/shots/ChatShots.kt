@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.EditPatch
 import com.dzshzx.zeta.core.ThoughtItem
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
@@ -204,6 +205,7 @@ class ChatShots : ShotTest() {
                         },
                         ToolStatus.Success,
                         "README.md:12:./gradlew :app:assembleDebug",
+                        look = ToolLook("terminal", "找出直接调用 gradlew 的地方"),
                     ),
                     ToolStep(
                         "s2",
@@ -211,6 +213,7 @@ class ChatShots : ShotTest() {
                         buildJsonObject { put("file_path", readme) },
                         ToolStatus.Success,
                         "（README.md 的内容）",
+                        look = ToolLook("file", "读取 README.md"),
                     ),
                     ToolStep(
                         "s3",
@@ -222,6 +225,7 @@ class ChatShots : ShotTest() {
                         },
                         ToolStatus.Success,
                         "The file has been updated.",
+                        look = ToolLook("edit", "编辑 README.md"),
                         patch =
                             EditPatch(
                                 created = false,

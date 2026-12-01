@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.TokenCounts
+import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
 import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.TurnUsage
@@ -387,6 +388,7 @@ class ChatPartsShots : ShotTest() {
                 },
                 ToolStatus.Success,
                 "File created successfully",
+                look = ToolLook("edit", "写入 hello.sh"),
             ),
             ToolStep(
                 "e2",
@@ -398,6 +400,7 @@ class ChatPartsShots : ShotTest() {
                 },
                 ToolStatus.Success,
                 "The file has been updated.",
+                look = ToolLook("edit", "编辑 build.gradle.kts"),
                 patch =
                     EditPatch(
                         created = false,
@@ -444,6 +447,7 @@ class ChatPartsShots : ShotTest() {
                 },
                 ToolStatus.Success,
                 "The file has been updated.",
+                look = ToolLook("edit", "编辑 README.md"),
             ),
             ToolStep(
                 "e4",
@@ -455,6 +459,7 @@ class ChatPartsShots : ShotTest() {
                 },
                 ToolStatus.Success,
                 "The file has been updated.",
+                look = ToolLook("edit", "编辑 CLAUDE.md"),
             ),
         )
 }

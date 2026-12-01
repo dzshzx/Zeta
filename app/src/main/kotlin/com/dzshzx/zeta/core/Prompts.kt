@@ -64,6 +64,8 @@ data class PermissionRequest(
     val toolUseId: String? = null,
     /** 这是计划审批（ExitPlanMode）。 */
     val isPlan: Boolean = false,
+    /** 核心算好的这次工具调用的样子：图标、标题、手机工具名。 */
+    val look: ToolLook = ToolLook(),
     override val notice: String = "",
     override val noticeCode: String = "",
     override val noticeArgs: JsonObject? = null,

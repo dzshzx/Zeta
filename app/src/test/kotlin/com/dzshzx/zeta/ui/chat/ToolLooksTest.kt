@@ -1,0 +1,77 @@
+package com.dzshzx.zeta.ui.chat
+
+import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
+import com.dzshzx.zeta.i18n.CoreStrings
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** 工具调用照核心给的样子画：标题照下发的，手机工具的标题从手机工具目录取，图标类别认不出的是扳手。 */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [37])
+class ToolLooksTest {
+    private fun step(name: String, look: ToolLook, input: JsonObject?) =
+        ToolStep("t", name, input, ToolStatus.Running, null, look = look)
+
+    @Test
+    fun titlesFollowThePushedLook() {
+        val bash =
+            step(
+                "Bash",
+                ToolLook(icon = "terminal", title = "跑单元测试"),
+                buildJsonObject { put("command", "go test ./...") },
+            )
+        assertEquals("跑单元测试", bash.titleSaid())
+        assertEquals(ZetaIcons.Terminal, bash.look.iconVector())
+
+        // 有种类码时按界面语言出字
+        val read =
+            ToolLook(
+                icon = "file",
+                title = "Read Main.kt",
+                titleCode = "chatToolRead",
+                titleArgs = buildJsonObject { put("name", "Main.kt") },
+            )
+        assertEquals(CoreStrings.chatToolRead("Main.kt"), read.titleFor(null))
+
+        // 新的图标类别、没给标题：扳手、「工具」
+        assertEquals(ZetaIcons.Wrench, ToolLook(icon = "later").iconVector())
+        assertEquals(CoreStrings.chatToolGeneric(), ToolLook().titleSaid())
+    }
+
+    @Test
+    fun phoneToolsTakeTheCatalogTitle() {
+        val direct =
+            step(
+                "mcp__phone__tap",
+                ToolLook(icon = "tap", title = "手机 · tap", phoneTool = "tap"),
+                buildJsonObject { put("match", "确定") },
+            )
+        assertEquals("点按「确定」", direct.titleSaid())
+
+        // Antigravity 经 call_mcp_tool 调的：参数在 phone_args 里
+        val nested =
+            step(
+                "call_mcp_tool",
+                ToolLook(
+                    icon = "tap",
+                    title = "手机 · tap",
+                    phoneTool = "tap",
+                    phoneArgs = buildJsonObject { put("match", "确定") },
+                ),
+                buildJsonObject {
+                    put("ServerName", "phone")
+                    put("ToolName", "tap")
+                },
+            )
+        assertEquals("点按「确定」", nested.titleSaid())
+    }
+}
