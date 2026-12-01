@@ -340,6 +340,8 @@ func (m *composer) takeRecalled(s chat.State) {
 			if err != nil {
 				c.problem = locales.ErrorText(err)
 			}
+			// 取的这会儿又撤回了一条：界面那次请求碰上正在取、没取成，它不会为同一条再请求，这里接着取
+			m.takeRecalled(conv.State())
 		}
 	})
 }
@@ -443,6 +445,8 @@ func (m *composer) leave() {
 		m.save()
 	}
 	m.conv, m.files, m.images, m.problems, m.tooLarge, m.typing = nil, nil, nil, nil, false, false
+	// 取到一半就离开的对话，取的结果中枢不再交回来（RunChatThen）：标记不清的话换到哪个对话都当成还在取
+	m.taking, m.took = false, ""
 	m.setText("")
 }
 
