@@ -70,7 +70,6 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 				a.harnessMenu(c, p)
 				a.launchButton(c, p)
 			}
-			a.artifactsButton(c, p)
 			spec := a.modelMenu(c, p)
 			a.effortMenu(c, p, spec)
 			a.hostLoadChip(c, p)
