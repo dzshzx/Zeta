@@ -109,18 +109,9 @@ class AccountsShots : ShotTest() {
                 ),
         )
 
-    /** 当前账号登录已失效时核心推来的额度：没有窗口，带着 loginEnded。 */
+    /** 当前账号登录已失效时中枢推来的额度状态：没有快照，只有这个标记。 */
     private fun ConversationHub.loginEndedQuota(backend: String = Backends.LOCAL) {
-        quota(backend)
-            .force(
-                "snapshot",
-                QuotaSnapshot(
-                    windows = emptyList(),
-                    available = false,
-                    loginEnded = true,
-                    updatedAt = now - 60_000,
-                ),
-            )
+        quota(backend).force("loginEnded", true)
     }
 
     /** 账号页：打开页面时会去 Linux 环境里读账号，JVM 上读不到，换成摆好的 [state]；[setQuota] 摆额度，[then] 是摆好以后要做的操作。 */

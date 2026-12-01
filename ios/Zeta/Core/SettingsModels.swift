@@ -140,7 +140,8 @@ struct QuotaView: Decodable, Sendable {
     let loginEnded: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case plan, unavailable, blocked, windows, extra, footnote, refreshing, loginEnded
+        case plan, unavailable, blocked, windows, extra, footnote, refreshing
+        case loginEnded = "login_ended"
         case blockedUntil = "blocked_until"
     }
 }
