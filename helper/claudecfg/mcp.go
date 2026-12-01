@@ -93,9 +93,10 @@ func (s *Store) mcpEntries(cwd string) []mcpEntry {
 }
 
 func (s *Store) scanMcp(cwd string) ([]mcpEntry, error) {
-	if s.IsAgy() {
-		return s.scanAgyMcp(cwd)
-	}
+	return s.spec.cfg.scanMcp(s, cwd)
+}
+
+func (s *Store) claudeScanMcp(cwd string) ([]mcpEntry, error) {
 	cwd = cmp.Or(cwd, s.Home())
 	claudeJSON, size, _ := readHead(s.Home()+"/.claude.json", 16<<20)
 	if int64(len(claudeJSON)) < size {
@@ -389,9 +390,10 @@ func mcpTarget(e mcpEntry) string {
 
 // McpStatus 逐个连接做健康检查（claude mcp list），可能要十几秒；它会把配置里的 stdio 服务器都起一遍（和每次开对话时一样）。
 func (s *Store) McpStatus(ctx context.Context, cwd string) (McpStatus, error) {
-	if s.IsAgy() {
-		return s.agyMcpStatus(ctx, cwd)
-	}
+	return s.spec.cfg.mcpStatus(s, ctx, cwd)
+}
+
+func (s *Store) claudeMcpStatus(ctx context.Context, cwd string) (McpStatus, error) {
 	cwd = cmp.Or(cwd, s.Home())
 	entries, err := s.scanMcp(cwd)
 	if err != nil {
@@ -462,9 +464,10 @@ func secretsOf(cfg *object) []string {
 }
 
 func (s *Store) addJSON(ctx context.Context, cwd, scope, name string, cfg *object) error {
-	if s.IsAgy() {
-		return s.addAgyJSON(scope, name, cfg)
-	}
+	return s.spec.cfg.addMcpJSON(s, ctx, cwd, scope, name, cfg)
+}
+
+func (s *Store) claudeAddJSON(ctx context.Context, cwd, scope, name string, cfg *object) error {
 	_, err := s.claude(ctx, defaultTimeout, cwd, []string{"mcp", "add-json", "-s", scope, name, "-"}, []byte(compactJSON(cfg)), secretsOf(cfg))
 	return err
 }
@@ -529,9 +532,10 @@ func (s *Store) RemoveMcp(ctx context.Context, scope, name, cwd string) error {
 	if !slices.Contains(mcpScopes, scope) {
 		return locales.Err("cfgMcpBadScope")
 	}
-	if s.IsAgy() {
-		return s.removeAgyMcp(scope, name)
-	}
+	return s.spec.cfg.removeMcp(s, ctx, scope, name, cwd)
+}
+
+func (s *Store) claudeRemoveMcp(ctx context.Context, scope, name, cwd string) error {
 	_, err := s.claude(ctx, defaultTimeout, cmp.Or(cwd, s.Home()), []string{"mcp", "remove", "-s", scope, name}, nil, nil)
 	return err
 }
@@ -555,9 +559,10 @@ func (s *Store) SetMcpToken(ctx context.Context, scope, name, cwd, token string)
 	if scope != "user" && scope != "local" {
 		return locales.Err("cfgMcpNotEditable")
 	}
-	if s.IsAgy() {
-		return s.setAgyMcpToken(scope, name, cwd, token)
-	}
+	return s.spec.cfg.setMcpToken(s, ctx, scope, name, cwd, token)
+}
+
+func (s *Store) claudeSetMcpToken(ctx context.Context, scope, name, cwd, token string) error {
 	cwd = cmp.Or(cwd, s.Home())
 	original, err := s.entry(scope, name, cwd)
 	if err != nil {

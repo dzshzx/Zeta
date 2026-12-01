@@ -50,12 +50,7 @@ var (
 )
 
 // agentKeys 是这个工具的 Subagent 前言里 Zeta 改写的键。
-func (s *Store) agentKeys() []string {
-	if s.IsAgy() {
-		return agyAgentKnown
-	}
-	return agentKnown
-}
+func (s *Store) agentKeys() []string { return s.spec.agentKeys }
 
 // ValidAgentName：小写字母、数字和连字符，以字母或数字开头，最长 64。
 func ValidAgentName(name string) bool { return agentNamePattern.MatchString(name) }
@@ -70,8 +65,8 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 	dir := s.agentsRoot()
 	known := s.agentKeys()
 	out := readAgentDir(dir, "", "user", false, known)
-	if s.IsAgy() && cwd != "" {
-		wsRoot := agyWorkspaceRoot(cwd, s.Home())
+	if cwd != "" {
+		wsRoot := s.spec.cfg.workspaceRoot(cwd, s.Home())
 		if wsRoot != "" && wsRoot != s.Home() {
 			seen := map[string]bool{}
 			for _, a := range out {

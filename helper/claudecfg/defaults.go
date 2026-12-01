@@ -58,10 +58,7 @@ func (st *Store) Defaults() (Defaults, error) {
 	if err != nil {
 		return Defaults{}, err
 	}
-	if st.IsAgy() {
-		return st.agyDefaults(s), nil
-	}
-	return defaultsOf(s), nil
+	return st.spec.cfg.defaults(st, s), nil
 }
 
 func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
@@ -69,10 +66,7 @@ func (st *Store) editDefaults(edit func(*object) error) (Defaults, error) {
 	if err != nil {
 		return Defaults{}, err
 	}
-	if st.IsAgy() {
-		return st.agyDefaults(s), nil
-	}
-	return defaultsOf(s), nil
+	return st.spec.cfg.defaults(st, s), nil
 }
 
 // setOrDelete 把 key 设成 v，v 为 nil 时删掉。
@@ -86,9 +80,10 @@ func setOrDelete(o *object, key string, v any) {
 
 // SetDefaultModel 设默认模型；空是删掉，回到内置默认。
 func (st *Store) SetDefaultModel(model string) (Defaults, error) {
-	if st.IsAgy() {
-		return st.setAgyDefaultModel(model)
-	}
+	return st.spec.cfg.setDefaultModel(st, model)
+}
+
+func (st *Store) claudeSetDefaultModel(model string) (Defaults, error) {
 	return st.editDefaults(func(s *object) error {
 		setOrDelete(s, "model", optional(model))
 		return nil
@@ -97,7 +92,7 @@ func (st *Store) SetDefaultModel(model string) (Defaults, error) {
 
 // SetCompactWindow 设上下文窗口（token 数）；0 是删掉，按模型本身的窗口。
 func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
-	if st.IsAgy() {
+	if !st.spec.Caps().ContextWindow {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
 	if tokens != 0 && tokens < MinCompactWindow {
@@ -115,23 +110,23 @@ func (st *Store) SetCompactWindow(tokens int64) (Defaults, error) {
 
 // SetDefaultPermissionMode 设默认权限模式（permissions.defaultMode；agy 只写 agentMode，取值见 applyAgyDefaultMode），其余键原样留着。
 func (st *Store) SetDefaultPermissionMode(mode string) (Defaults, error) {
-	if st.IsAgy() {
-		return st.editDefaults(func(s *object) error { return applyAgyDefaultMode(s, mode) })
-	}
-	return st.editDefaults(func(s *object) error {
-		p, err := childObject(s, "permissions", errInvalidPermissions)
-		if err != nil {
-			return err
-		}
-		p.set("defaultMode", mode)
-		return nil
-	})
+	return st.editDefaults(func(s *object) error { return st.spec.cfg.applyDefaultMode(s, mode) })
 }
 
-// SetDefaultToolPermission 设 agy 的默认工具放行（settings.json 的 toolPermission，AgyToolPermissions 之一），其余键原样留着。
-// Claude Code 没有这一项。
+// applyDefaultMode 把 Claude Code 设置 s 的默认权限模式设成 mode。
+func applyDefaultMode(s *object, mode string) error {
+	p, err := childObject(s, "permissions", errInvalidPermissions)
+	if err != nil {
+		return err
+	}
+	p.set("defaultMode", mode)
+	return nil
+}
+
+// SetDefaultToolPermission 设默认工具放行（agy 的 settings.json 的 toolPermission，AgyToolPermissions 之一），其余键原样留着。
+// 工具没有这一项（harnessdef.Caps.ToolPermission）时出错。
 func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
-	if !st.IsAgy() {
+	if !st.spec.Caps().ToolPermission {
 		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
 	}
 	if !slices.Contains(AgyToolPermissions, value) {
@@ -146,9 +141,10 @@ func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
 // SetDefaultEffort 设默认思考强度（level 为空是删掉）。model 是完整模型 ID 时改 modelSettings.<model>.effortLevel，和 /effort
 // 存为默认一样，这个模型下别的键原样留着，删空了连这个模型一起删，modelSettings 空了也删；model 为空时改顶层的 effortLevel。
 func (st *Store) SetDefaultEffort(model, level string) (Defaults, error) {
-	if st.IsAgy() {
-		return st.setAgyDefaultEffort(level)
-	}
+	return st.spec.cfg.setDefaultEffort(st, model, level)
+}
+
+func (st *Store) claudeSetDefaultEffort(model, level string) (Defaults, error) {
 	return st.editDefaults(func(s *object) error {
 		if model == "" {
 			setOrDelete(s, "effortLevel", optional(level))

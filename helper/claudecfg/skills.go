@@ -44,9 +44,10 @@ func (s *Store) Skills() Skills { return s.SkillsIn("") }
 
 // SkillsIn 读 Skills 页（agy 下同时扫描 cwd 所属工作区的 .agents/skills）。
 func (s *Store) SkillsIn(cwd string) Skills {
-	if s.IsAgy() {
-		return s.agySkills(cwd)
-	}
+	return s.spec.cfg.skills(s, cwd)
+}
+
+func (s *Store) claudeSkills(cwd string) Skills {
 	settings := s.lenientSettings()
 	root := s.skillsRoot()
 	out := Skills{
@@ -84,7 +85,7 @@ func (s *Store) SkillsIn(cwd string) Skills {
 }
 
 func (st *Store) checkSkillName(name string) error {
-	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || (!st.IsAgy() && name == "synced") || hasControl(name) {
+	if name == "" || strings.Contains(name, "/") || strings.HasPrefix(name, ".") || slices.Contains(st.spec.reservedSkills, name) || hasControl(name) {
 		return locales.Err("cfgSkillBadName")
 	}
 	return nil
@@ -93,7 +94,7 @@ func (st *Store) checkSkillName(name string) error {
 // SetSkillEnabled 停用写 skillOverrides 的 "off"，和 Claude Code 里 /skills 关掉一样；启用把这个名字（和 SKILL.md 里的 name）
 // 下的 "off" 去掉，别的取值（name-only 之类）不动。
 func (st *Store) SetSkillEnabled(s Skill, enabled bool) error {
-	if st.IsAgy() {
+	if !st.spec.Caps().SkillToggle {
 		return locales.Err("errAgyConfigUnsupported")
 	}
 	if err := st.checkSkillName(s.Name); err != nil {
@@ -142,7 +143,7 @@ func (s *Store) DeleteSkill(name string) error {
 	if err != nil {
 		return locales.Err("cfgDeleteFailed", "reason", pathReason(err))
 	}
-	if s.IsAgy() {
+	if !s.spec.Caps().SkillToggle { // skillOverrides 是单独启停的
 		return nil
 	}
 	_, err = s.updateSettings(func(settings *object) error {
