@@ -19,7 +19,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
- * 单元测试里直接跑的随包程序：Gradle 的 GoProgramTask（zetaHelper、claudeSwitch、fakeClaudeHost 任务）编出的那几份 （目录由测试任务经
+ * 单元测试里直接跑的随包程序：Gradle 的 GoProgramTask（zetaHelper、fakeClaudeHost 任务）编出的那几份 （目录由测试任务经
  * zeta.programs.<程序名> 传进来，见 app/build.gradle.kts）。 测试在临时 HOME 上跑它们，不碰任何人真实的 ~/.claude，也不依赖开发机上装了什么。
  */
 object TestHelper {
@@ -32,13 +32,6 @@ object TestHelper {
     /** zeta-helper 本机架构的那一份。 */
     val binary: File by lazy {
         File(dir("zeta-helper"), "linux-$hostArch").also {
-            check(it.canExecute()) { "没有可执行的 $it" }
-        }
-    }
-
-    /** claude-switch 本机架构的那一份。 */
-    val claudeSwitchBinary: File by lazy {
-        File(dir("claude-switch"), "linux-$hostArch").also {
             check(it.canExecute()) { "没有可执行的 $it" }
         }
     }

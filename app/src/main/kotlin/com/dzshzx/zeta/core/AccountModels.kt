@@ -2,7 +2,7 @@ package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.Immutable
 
-/** 一个 Claude 账号（claude-switch 记下的身份加上套餐信息）。令牌不在这里：它们只在主机上由 claude-switch 搬。 */
+/** 一个 Claude 账号（账号逻辑记下的身份加上套餐信息）。令牌不在这里：它们只在主机上由核心搬。 */
 @Immutable
 data class ClaudeAccount(
     val id: String,

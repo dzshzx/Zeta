@@ -203,7 +203,7 @@ internal object ThirdParty {
 
     /**
      * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go.mod 的 require 里本仓以外的模块一一对应、版本相同
-     * （ThirdPartyTest 核对）。随包带的 claude-switch（仓根 cli/claude-switch）只用标准库。
+     * （ThirdPartyTest 核对）。它链接的仓根 cli/ 里管账号、记读数的包只用标准库。
      */
     val GO_MODULES: List<Component>
         get() =

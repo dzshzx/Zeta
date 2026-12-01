@@ -939,32 +939,18 @@ object CoreStrings {
     fun quotaWeekly(): String = catalog.say("quotaWeekly")
 
     /**
-     * 「尚未安装 claude-switch」
+     * 「核心正在退出，未改动账号；请稍后再试」
      *
-     * 出错应答（code 是 claude_switch_missing）：这台主机上还没装 claude-switch，客户端会先装上再试。
+     * 出错应答：核心正在退出（退出或换核心前等手上的换号做完），这时到的改登录状态的请求不做。
      */
-    fun errSwitchMissing(): String = catalog.say("errSwitchMissing")
+    fun errAccountsClosing(): String = catalog.say("errAccountsClosing")
 
     /**
-     * 「无法运行 claude-switch：{detail}」
+     * 「核心处理账号请求时出错：{detail}」
      *
-     * 出错应答：起不了 claude-switch，detail 是原因原文。
+     * 出错应答：核心处理 accounts.* 或 quota.* 时出了程序错误（已记进核心的日志），detail 是错误原文。
      */
-    fun errSwitchRun(detail: String): String = catalog.say("errSwitchRun", mapOf("detail" to detail))
-
-    /**
-     * 「执行失败（claude-switch 退出码 {code}）」
-     *
-     * 出错应答：claude-switch 没成功也没说原因。
-     */
-    fun errSwitchFailed(code: String): String = catalog.say("errSwitchFailed", mapOf("code" to code))
-
-    /**
-     * 「无法解析 claude-switch 的输出」
-     *
-     * 出错应答：claude-switch 的输出认不出。
-     */
-    fun errSwitchOutput(): String = catalog.say("errSwitchOutput")
+    fun errAccountsInternal(detail: String): String = catalog.say("errAccountsInternal", mapOf("detail" to detail))
 
     /**
      * 「当前应用的对话进程尚未退出」

@@ -5,7 +5,7 @@
 ## 架构与产品红线（变动前先征得确认）
 
 - 跨端逻辑进 Go 核心与中枢（`helper/`、`client/`、`hub/`），各端（`app/`、`windows/`、`ios/`）只写原生界面与平台能力。
-- `cli/` 是 claude-switch 与 agent-usage 两个命令行工具的 Go 模块（MIT，见各自目录的 `LICENSE`），与仓里其他代码守同一套规则。核心链接其中认账号、记读数的包；安装包只带 claude-switch。
+- `cli/` 是 claude-switch 与 agent-usage 两个命令行工具的 Go 模块（MIT，见各自目录的 `LICENSE`），与仓里其他代码守同一套规则。核心直接调用其中的账号逻辑、链接记读数的包，安装包不带这两个程序。
 - 不引入 Web UI，不自建终端或模型客户端；工具配置按 `harness` 直接读写真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
 - 正式版仅发版时递增 patch；递增 minor 须维护者确认；长期保持 `0.x.x`，不发 `1.0`。
 - 改动 `hub/` 或 `windows/` 前先执行 `hub/scripts/assets.sh` 生成内嵌资源。

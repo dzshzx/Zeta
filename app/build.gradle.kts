@@ -149,8 +149,8 @@ android {
 
 /**
  * 编一个 Go 程序：按 [targets] 各编一份，不用 cgo、去掉调试信息和构建号，同样的源码每次编出一样的字节。在 go.mod 所在的 [module] 里编 [pkg]。 在
- * Linux 一侧跑的（zeta-helper、claude-switch）编 linux 的 arm64、amd64 两份，输出 <outputDir>/<程序名>/linux-<架构>， 作为
- * assets 打进包里，单元测试直接跑本机架构的那一份；应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的。要有 PATH 上的 go。
+ * Linux 一侧跑的（zeta-helper）编 linux 的 arm64、amd64 两份，输出 <outputDir>/<程序名>/linux-<架构>， 作为 assets
+ * 打进包里，单元测试直接跑本机架构的那一份；应用自己起的 zeta-hub 编 android/arm64，当原生库打进包里，单元测试另编一份本机的。要有 PATH 上的 go。
  */
 @CacheableTask
 abstract class GoProgramTask : DefaultTask() {
@@ -220,7 +220,7 @@ abstract class GoProgramTask : DefaultTask() {
 
 val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 
-/** 仓根 cli/：claude-switch 与 agent-usage 两个命令行工具的 Go 模块。 */
+/** 仓根 cli/：claude-switch 与 agent-usage 两个命令行工具的 Go 模块，zeta-helper 链接其中管账号、记读数的包。 */
 val cliModule: Directory = rootProject.layout.projectDirectory.dir("cli")
 
 /** 托管脚本 zeta_host.sh：放在 helper/host，zeta-helper 编进程序里；跑托管脚本的测试直接读它。 */
@@ -228,10 +228,7 @@ val hostScriptFile: RegularFile = helperModule.file("host/zeta_host.sh")
 
 /**
  * APK 里带的 Linux 程序，程序名 → 编它的任务：
- * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。
- * - claude-switch：仓根 cli/claude-switch，账号页用它管多个 Claude 账号。
- *
- * zeta-helper 链接 cli/ 里认账号、记读数的包，所以两个任务都读 cli/ 的源码。
+ * - zeta-helper：仓根 helper/ 本身，Zeta 在 Linux 一侧读写会话记录用。它链接 cli/ 里的包，所以也读 cli/ 的源码。
  */
 val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
     mapOf(
@@ -241,12 +238,6 @@ val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
                 module.set(helperModule)
                 sources.from(helperModule, cliModule)
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
-            },
-        "claude-switch" to
-            tasks.register<GoProgramTask>("claudeSwitch") {
-                pkg.set("./claude-switch")
-                module.set(cliModule)
-                sources.from(cliModule)
             },
     )
 
@@ -378,7 +369,7 @@ tasks.withType<Test>().configureEach {
         )
         .withPropertyName("goTestdata")
         .withPathSensitivity(PathSensitivity.RELATIVE)
-    // zeta-helper、claude-switch 也一样：测试在临时 HOME 上直接跑本机架构的那一份（[com.dzshzx.zeta.core.TestHelper]），
+    // zeta-helper 也一样：测试在临时 HOME 上直接跑本机架构的那一份（[com.dzshzx.zeta.core.TestHelper]），
     // 目录经 zeta.programs.<程序名> 传进去
     goPrograms.forEach { (name, task) ->
         val dir = task.flatMap { it.outputDir }
