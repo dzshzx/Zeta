@@ -18,7 +18,9 @@
         },
         "status": "failed",
         "result": "已中断",
-        "result_code": "stepInterrupted"
+        "result_code": "stepInterrupted",
+        "icon": "wrench",
+        "title": "NoId"
       },
       {
         "kind": "tool",
@@ -28,7 +30,9 @@
           "x": true
         },
         "status": "failed",
-        "result": "12"
+        "result": "12",
+        "icon": "wrench",
+        "title": "A"
       },
       {
         "kind": "tool",
@@ -36,7 +40,9 @@
         "name": "B",
         "status": "failed",
         "result": "已中断",
-        "result_code": "stepInterrupted"
+        "result_code": "stepInterrupted",
+        "icon": "wrench",
+        "title": "B"
       }
     ]
   },

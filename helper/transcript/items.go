@@ -122,6 +122,9 @@ type Step struct {
 	// Subagent：tool 这一步起了子代理，客户端让它能点进子代理查看页。发起子代理的工具（Agent 一类）一开始就是；
 	// 别的工具要等 Claude Code 报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
 	Subagent bool `json:"subagent,omitempty"`
+	// Look：tool 这一步在列表里的样子（图标类别、标题、手机工具），核心按工具名和参数算好（present.go），名字或参数变了跟着重算。
+	// 标题是源语言，另带种类码；展开后的详情不在这里，客户端要看时另取（docs/core.md 的 conv.items）
+	Look
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
 }

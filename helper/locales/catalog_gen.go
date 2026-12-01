@@ -5484,6 +5484,24 @@ func (msgs Messages) ChatToolMcpResource() string {
 	return Catalog.Format(msgs.locale, "chatToolMcpResource", nil)
 }
 
+// ChatToolTitleWith says "{title} · {detail}"
+// in the language the app shows.
+//
+// 工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title
+// 是嵌着的一句标题，detail 是原文。
+func ChatToolTitleWith(title string, detail string) string {
+	return In(i18n.Locale()).ChatToolTitleWith(title, detail)
+}
+
+// ChatToolTitleWith says "{title} · {detail}"
+// in the language of msgs.
+//
+// 工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title
+// 是嵌着的一句标题，detail 是原文。
+func (msgs Messages) ChatToolTitleWith(title string, detail string) string {
+	return Catalog.Format(msgs.locale, "chatToolTitleWith", map[string]any{"title": title, "detail": detail})
+}
+
 // ChatTodoCreate says "新建任务：{subject}"
 // in the language the app shows.
 //

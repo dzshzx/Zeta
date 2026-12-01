@@ -2598,6 +2598,13 @@ object CoreStrings {
     fun chatToolMcpResource(): String = catalog.say("chatToolMcpResource")
 
     /**
+     * 「{title} · {detail}」
+     *
+     * 工具步骤的标题后面接一段参数里的原文（服务器名、频道、说明），title 是嵌着的一句标题，detail 是原文。
+     */
+    fun chatToolTitleWith(title: String, detail: String): String = catalog.say("chatToolTitleWith", mapOf("title" to title, "detail" to detail))
+
+    /**
      * 「新建任务：{subject}」
      *
      * 工具步骤的标题：新建任务清单项，subject 是标题。

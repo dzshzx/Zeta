@@ -22,7 +22,9 @@
           "timeout": 1.5e3
         },
         "status": "success",
-        "result": "a\nb"
+        "result": "a\nb",
+        "icon": "terminal",
+        "title": "ls"
       }
     ]
   },

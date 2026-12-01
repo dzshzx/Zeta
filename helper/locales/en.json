@@ -370,6 +370,7 @@
   "chatToolSendMessage": "Send agent message",
   "chatToolWorkflow": "Run workflow",
   "chatToolMcpResource": "MCP resource",
+  "chatToolTitleWith": "{title} · {detail}",
   "chatTodoCreate": "New task: {subject}",
   "chatTodoStart": "Start task #{id}",
   "chatTodoComplete": "Complete task #{id}",

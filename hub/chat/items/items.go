@@ -111,6 +111,15 @@ type Step struct {
 	// 按界面语言出字（ResultSaid）；Result 是源语言
 	ResultCode string         `json:"result_code"`
 	ResultArgs map[string]any `json:"result_args"`
+	// Icon、Title、TitleCode、TitleArgs、PhoneTool、PhoneArgs：工具调用在列表里的样子，核心算的（helper/transcript 的 Look），
+	// 界面照着画、不认工具名。Icon 是图标类别；Title 是源语言的一行标题，有种类码时按界面语言出字（TitleSaid）；
+	// PhoneTool 是手机工具去掉前缀后的名字，PhoneArgs 是它的参数不在 Input 顶层时的那份。
+	Icon      string         `json:"icon"`
+	Title     string         `json:"title"`
+	TitleCode string         `json:"title_code"`
+	TitleArgs map[string]any `json:"title_args"`
+	PhoneTool string         `json:"phone_tool"`
+	PhoneArgs map[string]any `json:"phone_args"`
 }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Result（工具的原文）。
@@ -119,6 +128,14 @@ func (s Step) ResultSaid(locale string) string {
 		return s.Result
 	}
 	return locales.Msg{Key: s.ResultCode, Args: s.ResultArgs}.In(locale)
+}
+
+// TitleSaid 是工具调用的标题用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Title（命令说明、MCP 工具名这类原文）。
+func (s Step) TitleSaid(locale string) string {
+	if s.TitleCode == "" {
+		return s.Title
+	}
+	return locales.Msg{Key: s.TitleCode, Args: s.TitleArgs}.In(locale)
 }
 
 // Running 报告这一步还在进行：思考还在想，或工具还在跑。

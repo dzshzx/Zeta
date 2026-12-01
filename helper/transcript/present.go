@@ -10,7 +10,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
-// BrowserTool 是手机浏览器工具去掉前缀后的名字（mcp__phone__browser / mcp_phone_browser）。
+// BrowserTool 是手机浏览器工具去掉前缀后的名字（mcp__phone__browser）。
 const BrowserTool = "browser"
 
 // ToolIcon 是工具卡片的图标类别标识，各端按它映射到本平台图标。
@@ -35,22 +35,35 @@ const (
 	IconWrench    ToolIcon = "wrench"
 )
 
-// ToolPresentation 是一次工具调用在聊天列表里展示所需的元信息：图标类别、一行标题、展开细节。
-// 手机工具会额外填 PhoneTool（去掉前缀后的工具名）；Android 端可优先按它从 PhoneToolCatalog 覆盖标题，
-// 查不到或非 Android 端直接使用核心生成的 Title 兜底。
-type ToolPresentation struct {
-	Icon      ToolIcon `json:"icon"`
-	Title     string   `json:"title"`
-	Detail    string   `json:"detail,omitempty"`
-	PhoneTool string   `json:"phone_tool,omitempty"`
+// Look 是一次工具调用在聊天列表里的样子，不含展开后的详情：随 conv.items 的工具步骤（Step）和确认请求（prompt.Prompt）下发，
+// 客户端照着画，不认工具名。
+type Look struct {
+	// Icon 是图标类别，各端换成自己的图标。
+	Icon ToolIcon `json:"icon,omitempty"`
+	// Title 是一行标题。TitleCode、TitleArgs 是它在核心文字表里的种类码和参数（docs/i18n.md），按别的语言出字用
+	// （locales.Msg{Key: TitleCode, Args: TitleArgs}.In）；标题是原文（命令说明、命令行首行、MCP 工具名）时没有种类码。
+	Title     string         `json:"title,omitempty"`
+	TitleCode string         `json:"title_code,omitempty"`
+	TitleArgs map[string]any `json:"title_args,omitempty"`
+	// PhoneTool 是手机工具去掉前缀后的名字，不是手机工具时为空；Android 按它从 PhoneToolCatalog 取更具体的标题。
+	PhoneTool string `json:"phone_tool,omitempty"`
+	// PhoneArgs 是手机工具的参数不在参数顶层时的那份：Antigravity 经 call_mcp_tool 调手机工具，参数包在 Arguments 里。
+	// 直接调的手机工具参数就是整份参数，这里为空。
+	PhoneArgs map[string]any `json:"phone_args,omitempty"`
 }
 
-// PhoneToolSuffix 识别 mcp__phone__* 与 mcp_phone_* 两种手机工具名前缀，返回去掉前缀后的工具名。
+// ToolPresentation 是一次工具调用在聊天列表里展示所需的全部：样子（Look）和展开后的详情。
+// 详情可能是整份参数或整个文件（Write），不随推送下发，客户端要看时另取（docs/core.md）。
+type ToolPresentation struct {
+	Look
+	Detail string `json:"detail,omitempty"`
+}
+
+// PhoneToolSuffix 识别手机工具名 mcp__phone__<工具>，返回去掉前缀后的工具名。
+// Antigravity 的 MCP 工具名是 mcp_<服务器>_<工具>，只凭名字分不出服务器名在哪结束（服务器 phone_x 的工具 y 和手机工具 x_y
+// 同名），所以不认这种写法；Antigravity 的工具名由 helper/agystore 按配的服务器名规范成 mcp__<服务器>__<工具> 后才到这里。
 func PhoneToolSuffix(name string) (string, bool) {
 	if rest, ok := strings.CutPrefix(name, "mcp__phone__"); ok && rest != "" {
-		return rest, true
-	}
-	if rest, ok := strings.CutPrefix(name, "mcp_phone_"); ok && rest != "" {
 		return rest, true
 	}
 	return "", false
@@ -62,6 +75,13 @@ func (s Step) Present(lang string) ToolPresentation {
 		return ToolPresentation{}
 	}
 	return PresentTool(s.Name, s.Input, lang)
+}
+
+// look 按工具名和参数重算这一步的样子（源语言），名字或参数变了以后调。
+func (s *Step) look() {
+	if s.Kind == StepTool {
+		s.Look = PresentTool(s.Name, s.Input, "").Look
+	}
 }
 
 // PresentTool 按语言 lang 计算一次工具调用的图标类别、标题与展开细节。
@@ -99,6 +119,24 @@ func ToolTitle(name string, input json.RawMessage, lang string) string {
 	return PresentTool(name, input, lang).Title
 }
 
+// lookMsg 是标题为核心文字表里一句话 m 的展示：Title 按 lang 出字，另带种类码和参数。
+func lookMsg(icon ToolIcon, m locales.Msg, detail, lang string) ToolPresentation {
+	return ToolPresentation{Look: Look{Icon: icon, Title: m.In(lang), TitleCode: m.Key, TitleArgs: m.Args}, Detail: detail}
+}
+
+// lookText 是标题为原文的展示，各种语言一样。
+func lookText(icon ToolIcon, title, detail string) ToolPresentation {
+	return ToolPresentation{Look: Look{Icon: icon, Title: title}, Detail: detail}
+}
+
+// withDetail 是标题 m 后面接「 · detail」（detail 是原文）；detail 为空时就是 m。
+func withDetail(m locales.Msg, detail string) locales.Msg {
+	if detail == "" {
+		return m
+	}
+	return locales.M("chatToolTitleWith", "title", m, "detail", detail)
+}
+
 func presentClaudeTool(name string, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
 	switch name {
 	case "Bash":
@@ -114,51 +152,31 @@ func presentClaudeTool(name string, in map[string]any, pretty func() string, lan
 			oldText, hasOld, strOf(in, "new_string"), lang,
 		), true
 	case "Grep":
-		return ToolPresentation{
-			Icon:   IconSearch,
-			Title:  locales.M("chatToolGrep", "pattern", firstLine(strOf(in, "pattern"), 40)).In(lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(strOf(in, "pattern"), 40)), pretty(), lang), true
 	case "Glob":
-		return ToolPresentation{
-			Icon:   IconSearch,
-			Title:  locales.M("chatToolGlob", "pattern", firstLine(strOf(in, "pattern"), 40)).In(lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(strOf(in, "pattern"), 40)), pretty(), lang), true
 	case "WebSearch":
 		return presentWebSearchTool(strOf(in, "query"), "", lang), true
 	case "WebFetch":
 		url := strOf(in, "url")
-		return ToolPresentation{
-			Icon:   IconGlobe,
-			Title:  locales.M("chatToolWebFetch", "host", hostOf(url)).In(lang),
-			Detail: url + "\n\n" + strOf(in, "prompt"),
-		}, true
+		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(url)), url+"\n\n"+strOf(in, "prompt"), lang), true
 	case "Task", "Agent":
 		return presentSubagentTool(
 			firstNonEmpty(in, "description", "prompt"),
 			strOf(in, "prompt"), pretty, lang,
 		), true
 	case "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
-		return ToolPresentation{
-			Icon:   IconChecklist,
-			Title:  todoToolTitle(name, in, lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconChecklist, todoToolTitle(name, in), pretty(), lang), true
 	case "AskUserQuestion":
-		return ToolPresentation{Icon: IconQuestion, Title: locales.M("chatToolAsk").In(lang), Detail: pretty()}, true
+		return lookMsg(IconQuestion, locales.M("chatToolAsk"), pretty(), lang), true
 	case "ExitPlanMode":
 		detail, ok := strPresent(in, "plan")
 		if !ok {
 			detail = pretty()
 		}
-		return ToolPresentation{Icon: IconChecklist, Title: locales.M("chatToolPlan").In(lang), Detail: detail}, true
+		return lookMsg(IconChecklist, locales.M("chatToolPlan"), detail, lang), true
 	case "Skill":
-		return ToolPresentation{
-			Icon:   IconSparkle,
-			Title:  locales.M("chatToolSkill", "name", firstNonEmpty(in, "skill", "command")).In(lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconSparkle, locales.M("chatToolSkill", "name", firstNonEmpty(in, "skill", "command")), pretty(), lang), true
 	}
 	return ToolPresentation{}, false
 }
@@ -191,30 +209,18 @@ func presentAgyTool(name string, in map[string]any, pretty func() string, lang s
 		), true
 	case "grep_search":
 		q := firstNonEmpty(in, "Query", "query", "pattern")
-		return ToolPresentation{
-			Icon:   IconSearch,
-			Title:  locales.M("chatToolGrep", "pattern", firstLine(q, 40)).In(lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(q, 40)), pretty(), lang), true
 	case "find_by_name":
 		p := firstNonEmpty(in, "Pattern", "pattern")
 		if p == "" {
 			p = baseName(strOf(in, "SearchDirectory"))
 		}
-		return ToolPresentation{
-			Icon:   IconSearch,
-			Title:  locales.M("chatToolGlob", "pattern", firstLine(p, 40)).In(lang),
-			Detail: pretty(),
-		}, true
+		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(p, 40)), pretty(), lang), true
 	case "search_web":
 		return presentWebSearchTool(firstNonEmpty(in, "query", "Query"), strOf(in, "domain"), lang), true
 	case "read_url_content":
 		url := firstNonEmpty(in, "Url", "url")
-		return ToolPresentation{
-			Icon:   IconGlobe,
-			Title:  locales.M("chatToolWebFetch", "host", hostOf(url)).In(lang),
-			Detail: url,
-		}, true
+		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(url)), url, lang), true
 	case "invoke_subagent":
 		return presentSubagentTool(
 			firstNonEmpty(in, "Role", "description", "TypeName", "Prompt", "prompt"),
@@ -228,13 +234,13 @@ func presentAgyTool(name string, in map[string]any, pretty func() string, lang s
 func presentAgyAuxTool(name string, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
 	switch name {
 	case "ask_question":
-		return ToolPresentation{Icon: IconQuestion, Title: locales.M("chatToolAsk").In(lang), Detail: pretty()}, true
+		return lookMsg(IconQuestion, locales.M("chatToolAsk"), pretty(), lang), true
 	case "exit_plan_mode":
 		detail, ok := strPresent(in, "plan")
 		if !ok {
 			detail = pretty()
 		}
-		return ToolPresentation{Icon: IconChecklist, Title: locales.M("chatToolPlan").In(lang), Detail: detail}, true
+		return lookMsg(IconChecklist, locales.M("chatToolPlan"), detail, lang), true
 	case "update_steps":
 		return presentUpdateStepsTool(in, pretty, lang), true
 	case "manage_task", "command_status":
@@ -254,26 +260,22 @@ func presentAgyAuxTool(name string, in map[string]any, pretty func() string, lan
 	case "swarm_wait":
 		return presentSwarmWaitTool(in, pretty, lang), true
 	case "schedule":
-		return ToolPresentation{Icon: IconTimer, Title: locales.M("chatToolSchedule").In(lang), Detail: pretty()}, true
+		return lookMsg(IconTimer, locales.M("chatToolSchedule"), pretty(), lang), true
 	case "send_message":
 		detail := firstNonEmpty(in, "Message", "message")
 		if detail == "" {
 			detail = pretty()
 		}
-		return ToolPresentation{Icon: IconAgent, Title: locales.M("chatToolSendMessage").In(lang), Detail: detail}, true
+		return lookMsg(IconAgent, locales.M("chatToolSendMessage"), detail, lang), true
 	case "run_workflow":
 		detail, ok := strPresent(in, "Description")
 		if !ok {
 			detail = pretty()
 		}
-		return ToolPresentation{Icon: IconSparkle, Title: locales.M("chatToolWorkflow").In(lang), Detail: detail}, true
+		return lookMsg(IconSparkle, locales.M("chatToolWorkflow"), detail, lang), true
 	case "list_resources", "read_resource":
-		detail := firstNonEmpty(in, "ServerName", "Uri")
-		title := locales.M("chatToolMcpResource").In(lang)
-		if detail != "" {
-			title += " · " + detail
-		}
-		return ToolPresentation{Icon: IconPuzzle, Title: title, Detail: pretty()}, true
+		title := withDetail(locales.M("chatToolMcpResource"), firstNonEmpty(in, "ServerName", "Uri"))
+		return lookMsg(IconPuzzle, title, pretty(), lang), true
 	case "call_mcp_tool":
 		return presentCallMcpTool(in, pretty, lang), true
 	}
@@ -284,22 +286,17 @@ func presentCallMcpTool(in map[string]any, pretty func() string, lang string) To
 	srv := strOf(in, "ServerName")
 	tool := strOf(in, "ToolName")
 	if srv == "phone" && tool != "" {
-		inner := in
-		if args, ok := in["Arguments"].(map[string]any); ok {
-			inner = args
-		}
-		return presentPhoneTool(tool, inner, pretty, lang)
+		return presentPhoneTool(tool, in, pretty, lang)
 	}
-	title := locales.M("chatToolGeneric").In(lang)
 	switch {
 	case srv != "" && tool != "":
-		title = srv + " · " + tool
+		return lookText(IconPuzzle, srv+" · "+tool, pretty())
 	case tool != "":
-		title = tool
+		return lookText(IconPuzzle, tool, pretty())
 	case srv != "":
-		title = srv
+		return lookText(IconPuzzle, srv, pretty())
 	}
-	return ToolPresentation{Icon: IconPuzzle, Title: title, Detail: pretty()}
+	return lookMsg(IconPuzzle, locales.M("chatToolGeneric"), pretty(), lang)
 }
 
 func presentCommandTool(summary, command, lang string) ToolPresentation {
@@ -308,25 +305,17 @@ func presentCommandTool(summary, command, lang string) ToolPresentation {
 		title = firstLine(command, 80)
 	}
 	if title == "" {
-		title = locales.M("chatToolRunCommand").In(lang)
+		return lookMsg(IconTerminal, locales.M("chatToolRunCommand"), command, lang)
 	}
-	return ToolPresentation{Icon: IconTerminal, Title: title, Detail: command}
+	return lookText(IconTerminal, title, command)
 }
 
 func presentReadTool(path, lang string) ToolPresentation {
-	return ToolPresentation{
-		Icon:   IconFile,
-		Title:  locales.M("chatToolRead", "name", baseName(path)).In(lang),
-		Detail: path,
-	}
+	return lookMsg(IconFile, locales.M("chatToolRead", "name", baseName(path)), path, lang)
 }
 
 func presentWriteTool(path, content, lang string) ToolPresentation {
-	return ToolPresentation{
-		Icon:   IconEdit,
-		Title:  locales.M("chatToolWrite", "name", baseName(path)).In(lang),
-		Detail: path + "\n\n" + content,
-	}
+	return lookMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path+"\n\n"+content, lang)
 }
 
 func presentEditTool(path, oldText string, hasOld bool, newText, lang string) ToolPresentation {
@@ -334,11 +323,7 @@ func presentEditTool(path, oldText string, hasOld bool, newText, lang string) To
 	if hasOld {
 		detail += "\n\n- " + oldText + "\n+ " + newText
 	}
-	return ToolPresentation{
-		Icon:   IconEdit,
-		Title:  locales.M("chatToolEdit", "name", baseName(path)).In(lang),
-		Detail: detail,
-	}
+	return lookMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), detail, lang)
 }
 
 func presentWebSearchTool(query, domain, lang string) ToolPresentation {
@@ -349,11 +334,7 @@ func presentWebSearchTool(query, domain, lang string) ToolPresentation {
 	if strings.TrimSpace(domain) != "" {
 		parts = append(parts, domain)
 	}
-	return ToolPresentation{
-		Icon:   IconGlobe,
-		Title:  locales.M("chatToolWebSearch", "query", firstLine(query, 50)).In(lang),
-		Detail: strings.Join(parts, "\n"),
-	}
+	return lookMsg(IconGlobe, locales.M("chatToolWebSearch", "query", firstLine(query, 50)), strings.Join(parts, "\n"), lang)
 }
 
 func presentSubagentTool(label, prompt string, pretty func() string, lang string) ToolPresentation {
@@ -361,11 +342,7 @@ func presentSubagentTool(label, prompt string, pretty func() string, lang string
 	if detail == "" {
 		detail = pretty()
 	}
-	return ToolPresentation{
-		Icon:   IconAgent,
-		Title:  locales.M("chatToolAgent", "task", firstLine(label, 50)).In(lang),
-		Detail: detail,
-	}
+	return lookMsg(IconAgent, locales.M("chatToolAgent", "task", firstLine(label, 50)), detail, lang)
 }
 
 func presentUpdateStepsTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
@@ -377,11 +354,7 @@ func presentUpdateStepsTool(in map[string]any, pretty func() string, lang string
 		}
 	}
 	if len(steps) == 0 {
-		return ToolPresentation{
-			Icon:   IconChecklist,
-			Title:  locales.M("chatToolUpdateSteps").In(lang),
-			Detail: pretty(),
-		}
+		return lookMsg(IconChecklist, locales.M("chatToolUpdateSteps"), pretty(), lang)
 	}
 	lines := make([]string, len(steps))
 	for i, step := range steps {
@@ -394,11 +367,7 @@ func presentUpdateStepsTool(in map[string]any, pretty func() string, lang string
 		}
 		lines[i] = mark + " " + strOf(step, "title")
 	}
-	return ToolPresentation{
-		Icon:   IconChecklist,
-		Title:  locales.M("chatToolUpdateStepsCount", "count", len(steps)).In(lang),
-		Detail: strings.Join(lines, "\n"),
-	}
+	return lookMsg(IconChecklist, locales.M("chatToolUpdateStepsCount", "count", len(steps)), strings.Join(lines, "\n"), lang)
 }
 
 func presentManageTaskTool(action, taskID string, pretty func() string, lang string) ToolPresentation {
@@ -409,12 +378,11 @@ func presentManageTaskTool(action, taskID string, pretty func() string, lang str
 	if strings.TrimSpace(taskID) != "" {
 		parts = append(parts, taskID)
 	}
-	summary := strings.Join(parts, " ")
-	title := locales.M("chatToolManageTask").In(lang)
-	if summary != "" {
-		title = locales.M("chatToolManageTaskAction", "action", summary).In(lang)
+	title := locales.M("chatToolManageTask")
+	if summary := strings.Join(parts, " "); summary != "" {
+		title = locales.M("chatToolManageTaskAction", "action", summary)
 	}
-	return ToolPresentation{Icon: IconTimer, Title: title, Detail: pretty()}
+	return lookMsg(IconTimer, title, pretty(), lang)
 }
 
 func presentSwarmTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
@@ -428,21 +396,15 @@ func presentSwarmTool(in map[string]any, pretty func() string, lang string) Tool
 			summary = firstLine(cmp.Or(name, action), 40)
 		}
 	}
-	title := locales.M("chatToolSwarm").In(lang)
-	if summary != "" {
-		title += " · " + summary
-	}
-	return ToolPresentation{Icon: IconAgent, Title: title, Detail: pretty()}
+	return lookMsg(IconAgent, withDetail(locales.M("chatToolSwarm"), summary), pretty(), lang)
 }
 
 func presentPostMessageTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
 	channel := strings.TrimSpace(strOf(in, "channel"))
 	text := firstNonEmpty(in, "text", "message", "Message")
-	title := locales.M("chatToolPostMessage").In(lang)
+	suffix := firstLine(text, 40)
 	if channel != "" {
-		title += " · #" + firstLine(channel, 30)
-	} else if summary := firstLine(text, 40); summary != "" {
-		title += " · " + summary
+		suffix = "#" + firstLine(channel, 30)
 	}
 	detail := text
 	if detail != "" && channel != "" {
@@ -451,26 +413,23 @@ func presentPostMessageTool(in map[string]any, pretty func() string, lang string
 	if detail == "" {
 		detail = pretty()
 	}
-	return ToolPresentation{Icon: IconAgent, Title: title, Detail: detail}
+	return lookMsg(IconAgent, withDetail(locales.M("chatToolPostMessage"), suffix), detail, lang)
 }
 
 func presentReadBoardTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
-	title := locales.M("chatToolReadBoard").In(lang)
+	title := locales.M("chatToolReadBoard")
 	if seq, ok := positiveIntArg(in, "since"); ok {
-		title = locales.M("chatToolReadBoardSince", "seq", strconv.FormatInt(seq, 10)).In(lang)
+		title = locales.M("chatToolReadBoardSince", "seq", strconv.FormatInt(seq, 10))
 	}
 	if channel := strings.TrimSpace(strOf(in, "channel")); channel != "" {
-		title += " · #" + firstLine(channel, 30)
+		title = withDetail(title, "#"+firstLine(channel, 30))
 	}
-	return ToolPresentation{Icon: IconAgent, Title: title, Detail: pretty()}
+	return lookMsg(IconAgent, title, pretty(), lang)
 }
 
 func presentSwarmWaitTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
-	title := locales.M("chatToolSwarmWait").In(lang)
-	if detail := firstLine(firstNonEmpty(in, "reason", "channel"), 40); detail != "" {
-		title += " · " + detail
-	}
-	return ToolPresentation{Icon: IconTimer, Title: title, Detail: pretty()}
+	detail := firstLine(firstNonEmpty(in, "reason", "channel"), 40)
+	return lookMsg(IconTimer, withDetail(locales.M("chatToolSwarmWait"), detail), pretty(), lang)
 }
 
 func positiveIntArg(m map[string]any, key string) (int64, bool) {
@@ -505,31 +464,31 @@ func positiveIntArg(m map[string]any, key string) (int64, bool) {
 	return n, n > 0
 }
 
-func todoToolTitle(name string, in map[string]any, lang string) string {
+func todoToolTitle(name string, in map[string]any) locales.Msg {
 	id := firstNonBlank(in, "taskId", "task_id")
 	switch name {
 	case "TaskCreate":
-		return locales.M("chatTodoCreate", "subject", firstNonBlank(in, "subject", "title")).In(lang)
+		return locales.M("chatTodoCreate", "subject", firstNonBlank(in, "subject", "title"))
 	case "TaskUpdate":
 		switch firstNonBlank(in, "status") {
 		case "in_progress":
-			return locales.M("chatTodoStart", "id", id).In(lang)
+			return locales.M("chatTodoStart", "id", id)
 		case "completed":
-			return locales.M("chatTodoComplete", "id", id).In(lang)
+			return locales.M("chatTodoComplete", "id", id)
 		case "deleted":
-			return locales.M("chatTodoDelete", "id", id).In(lang)
+			return locales.M("chatTodoDelete", "id", id)
 		default:
-			return locales.M("chatTodoUpdate", "id", id).In(lang)
+			return locales.M("chatTodoUpdate", "id", id)
 		}
 	case "TaskList":
-		return locales.M("chatTodoListTool").In(lang)
+		return locales.M("chatTodoListTool")
 	case "TaskGet":
-		return locales.M("chatTodoGet", "id", id).In(lang)
+		return locales.M("chatTodoGet", "id", id)
 	}
 	if todos, ok := in["todos"].([]any); ok {
-		return locales.M("chatTodoWriteCount", "count", len(todos)).In(lang)
+		return locales.M("chatTodoWriteCount", "count", len(todos))
 	}
-	return locales.M("chatTodoWrite").In(lang)
+	return locales.M("chatTodoWrite")
 }
 
 func presentMcpOrGenericTool(name string, in map[string]any, pretty func() string, lang string) ToolPresentation {
@@ -538,33 +497,48 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 	}
 	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
 		parts := strings.SplitN(rest, "__", 2)
-		return ToolPresentation{Icon: IconPuzzle, Title: strings.Join(parts, " · "), Detail: pretty()}
+		return lookText(IconPuzzle, strings.Join(parts, " · "), pretty())
 	}
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {
-		parts := strings.SplitN(rest, "_", 2)
-		return ToolPresentation{Icon: IconPuzzle, Title: strings.Join(parts, " · "), Detail: pretty()}
+		return lookText(IconPuzzle, agyMcpTitle(rest), pretty())
 	}
-	title := name
-	if strings.TrimSpace(title) == "" {
-		title = locales.M("chatToolGeneric").In(lang)
+	if strings.TrimSpace(name) == "" {
+		return lookMsg(IconWrench, locales.M("chatToolGeneric"), pretty(), lang)
 	}
-	return ToolPresentation{Icon: IconWrench, Title: title, Detail: pretty()}
+	return lookText(IconWrench, name, pretty())
 }
 
+// agyMcpTitle 是 Antigravity 的 MCP 工具名 mcp_<服务器>_<工具> 去掉前缀后的标题。配在用户级配置里的服务器已由
+// helper/agystore 规范成 mcp__<服务器>__<工具>，到这里的是它不认得的服务器（插件、工作区里配的）。Antigravity 照原样拼
+// 服务器名和工具名，两边都可能带下划线，所以只有剩下的部分恰好一个下划线时才分得出两段，写成「服务器 · 工具」；
+// 分不出时整段照原样，不猜。
+func agyMcpTitle(rest string) string {
+	if strings.Count(rest, "_") == 1 {
+		srv, tool, _ := strings.Cut(rest, "_")
+		if srv != "" && tool != "" {
+			return srv + " · " + tool
+		}
+	}
+	return rest
+}
+
+// presentPhoneTool 是手机工具 tool 的展示。in 是这次调用的整份参数：Antigravity 经 call_mcp_tool 调的（名字是 call_mcp_tool，
+// 或已规范成 mcp__phone__<工具>）手机工具自己的参数在 Arguments 里，记进 PhoneArgs。
 func presentPhoneTool(tool string, in map[string]any, pretty func() string, lang string) ToolPresentation {
-	icon := phoneToolIcon(tool, in)
-	title := locales.M("chatToolPhone", "tool", tool).In(lang)
+	args := in
+	var nested map[string]any
+	if a, ok := in["Arguments"].(map[string]any); ok && strOf(in, "ToolName") != "" {
+		args, nested = a, a
+	}
+	title := locales.M("chatToolPhone", "tool", tool)
 	detail := pretty()
 	if tool == "shell" {
-		title = locales.M("chatToolPhoneShell").In(lang)
-		detail = strOf(in, "command")
+		title = locales.M("chatToolPhoneShell")
+		detail = strOf(args, "command")
 	}
-	return ToolPresentation{
-		Icon:      icon,
-		Title:     title,
-		Detail:    detail,
-		PhoneTool: tool,
-	}
+	p := lookMsg(phoneToolIcon(tool, args), title, detail, lang)
+	p.PhoneTool, p.PhoneArgs = tool, nested
+	return p
 }
 
 func phoneToolIcon(tool string, in map[string]any) ToolIcon {
