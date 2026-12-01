@@ -254,6 +254,12 @@ reap_marked() {
 # alive <进程号>：设备上这个进程还在（Android 一侧看 /proc，Debian 里的进程也看得到）
 alive() { android "[ -d /proc/$1 ]"; }
 
+# end_pids <进程号…>：结束设备上的这些进程，等它们都不在了才返回；5 秒后还有在的就失败，并列出是哪几个。
+# 一起结束的进程常常互相带着退（比如同一条 SSH 连接的几个进程，前一个结束后一个跟着退出），轮到时已经不在的不算失败。
+end_pids() {
+  android "kill $* 2>/dev/null; n=0; while [ \$n -lt 50 ]; do left=; for p in $*; do [ -d /proc/\$p ] && left=\"\$left \$p\"; done; [ -z \"\$left\" ] && exit 0; sleep 0.1; n=\$((n + 1)); done; echo \"进程还在：\$left\" >&2; exit 1"
+}
+
 # 设备 Debian 里进程名（/proc/<pid>/comm）是 $1 的进程号，空格分开（OpenSSH 改了进程标题，pidof 认不出）
 debian_pids() {
   android "for d in /proc/[0-9]*; do [ \"\$(cat \$d/comm 2>/dev/null)\" = $1 ] && [ \"\$(readlink \$d/root)\" = $ROOTFS ] && echo \${d#/proc/}; done; true" | tr -d '\r' | xargs
@@ -303,7 +309,8 @@ restart_loopback_sshd() {
   local listeners
   loopback_emu_only
   listeners=$(debian_pids sshd)
-  [[ -z $listeners ]] || android "kill $listeners"
+  # shellcheck disable=SC2086  # 进程号以空格分开，各是一个参数
+  [[ -z $listeners ]] || end_pids $listeners
   # 等旧的真的不听了再起新的，否则 ensure_loopback_sshd 以为它还在
   for _ in $(seq 20); do loopback_sshd_listening || break; sleep 0.5; done
   ensure_loopback_sshd

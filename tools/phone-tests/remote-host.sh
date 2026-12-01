@@ -25,7 +25,8 @@ cut_ssh() {
   ssh_pids=$(app_ssh_pids | xargs)
   [[ -n $ssh_pids ]] || { echo "测试版底下没有 ssh 进程：对话没走远程主机"; return 1; }
   echo "掐断 Zeta 的 ssh：$ssh_pids"
-  android "kill $ssh_pids"
+  # shellcheck disable=SC2086  # 进程号以空格分开，各是一个参数
+  end_pids $ssh_pids
 }
 two_turns_across_drop cut_ssh
 echo "远程主机上的对话断线后接回原来的进程，第二轮照常答完"
