@@ -94,7 +94,7 @@ private fun imageRefJson(image: ImageRef): JsonObject {
     val extra =
         listOfNotNull(
             image.original?.let { "original" to JsonPrimitive(it) },
-            image.readFrom?.let { "path" to JsonPrimitive(it) },
+            image.readFrom?.let { "read_from" to JsonPrimitive(it) },
         )
     return JsonObject(imageRefBody(image) + extra)
 }
@@ -231,7 +231,7 @@ private fun imagesOf(o: JsonObject, conv: String): List<ImageRef> =
 /** [conv] 是条目所在的对话在核心里的标识：只带了键没带数据的实时图（[CoreImage]）要靠它去取。 */
 private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
     val original = o.str("original")?.ifEmpty { null }
-    val readFrom = o.str("path")?.ifEmpty { null }
+    val readFrom = o.str("read_from")?.ifEmpty { null }
     return when (o.str("kind")) {
         "inline" -> {
             val data = o.str("data").orEmpty()

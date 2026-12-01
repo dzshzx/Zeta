@@ -436,7 +436,7 @@ func TestReadImagePath(t *testing.T) {
 	} {
 		r, s := toolCall(t, c.name, c.input, false)
 		finishTool(r, "", false, image, image)
-		if len(s.Images) != 2 || s.Images[0].Path != c.want || s.Images[1].Path != c.want {
+		if len(s.Images) != 2 || s.Images[0].ReadFrom != c.want || s.Images[1].ReadFrom != c.want {
 			t.Fatalf("%s 的图 = %+v，路径想要 %q", c.name, s.Images, c.want)
 		}
 	}
@@ -448,7 +448,7 @@ func TestReadImagePath(t *testing.T) {
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{
 		{Type: "tool_use", ID: "t1", Name: "read_file", Input: rawJSON(`{"Path":"/w/late.png"}`)},
 	}}}, false)
-	if s := r.Items[0].Steps[0]; s.Images[0].Path != "/w/late.png" {
-		t.Fatalf("参数后到时图的路径 = %q", s.Images[0].Path)
+	if s := r.Items[0].Steps[0]; s.Images[0].ReadFrom != "/w/late.png" {
+		t.Fatalf("参数后到时图的路径 = %q", s.Images[0].ReadFrom)
 	}
 }

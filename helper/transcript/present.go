@@ -102,7 +102,7 @@ func (s *Step) derive() {
 		path = readPath(in)
 	}
 	for i := range s.Images {
-		s.Images[i].Path = path
+		s.Images[i].ReadFrom = path
 	}
 }
 

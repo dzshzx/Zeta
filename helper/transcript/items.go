@@ -142,8 +142,8 @@ type Image struct {
 	Ref  string `json:"ref,omitempty"`  // session：在记录里的位置（核心读历史时给的）
 	// Original 是这张图对应的原文件（消息里的一个附件说明）：它是那个图片文件的缩小图，客户端把两者画成一张。
 	Original string `json:"original,omitempty"`
-	// Path 是读图片的工具（Read 一类）读的那个文件：回答里写的图片路径读不到时，客户端拿它找这张图代替
-	Path string `json:"path,omitempty"`
+	// ReadFrom 是读图片的工具（Read 一类）读的那个文件：回答里写的图片路径读不到时，客户端拿它找这张图代替
+	ReadFrom string `json:"read_from,omitempty"`
 }
 
 // Patch 是一次改文件的工具调用改了什么。Claude Code 在结果里给了 structuredPatch 时照它（带文件里的真实行号），
