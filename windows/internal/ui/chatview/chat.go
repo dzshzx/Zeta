@@ -92,6 +92,8 @@ type Chat struct {
 	open map[string]*bool
 	// changes 是各步文件改动的对比（按步骤的 id），条目换掉时丢掉对应的。
 	changes map[string]*changeView
+	// details 是展开过的各步工具调用展开后的文字（按步骤的 id），条目换掉时丢掉对应的，界面语言变了时重算。
+	details map[string]detailText
 	images  imageCache
 	// allowed 是用户点过「加载图片」的网络图（按缓存键）。
 	allowed map[string]bool
@@ -121,7 +123,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		parts: map[string]*answerParts{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, parts: map[string]*answerParts{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.FollowAnimation = &ui.Smooth
@@ -160,6 +162,7 @@ func (ch *Chat) SetItems(list []items.Item) {
 	ch.indexRounds()
 	ch.find.dirty = true
 	clear(ch.changes)
+	clear(ch.details)
 	clear(ch.parts)
 }
 
@@ -182,11 +185,12 @@ func (ch *Chat) Splice(at, remove int, add []items.Item) error {
 	return nil
 }
 
-// forget 丢掉一个条目算好的东西（各步的对比、回答拆出的图），下次显示时照新内容重算。
+// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，回答拆出的图），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.parts, it.ID)
 	for _, s := range it.Steps {
 		delete(ch.changes, s.ID)
+		delete(ch.details, s.ID)
 	}
 }
 
