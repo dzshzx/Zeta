@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.PermissionReply
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.PhoneSession
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.TestHelper
@@ -246,7 +245,7 @@ class HubConversationBridgeTest {
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(runDir),
             mapOf(
-                "remoteHosts" to HubJsonEntry.string(RemoteHosts.encode(allHosts)),
+                "remoteHosts" to HubJsonEntry.string(HubJsonStore.encodeRemoteHosts(allHosts)),
                 "backend" to HubJsonEntry.string(host.id),
                 "paneAll" to HubJsonEntry.bool(false),
             ),
@@ -327,7 +326,7 @@ class HubConversationBridgeTest {
                 null
             }
         val bridge =
-            HubConversationBridge(hub, { client }) { sessionBridge?.flush(10_000L) }
+            HubConversationBridge(hub, { client }) { sessionBridge?.flushPendingWrites(10_000L) }
                 .also(bridges::add)
         hub.attachConversationBridge(bridge)
         hub.selectBackend(host.id)

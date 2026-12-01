@@ -40,6 +40,8 @@ type Devices interface {
 	ConfigHosts() ([]string, error)
 	// Keys 是这台电脑 ~/.ssh 里能选的私钥。阻塞。
 	Keys() []string
+	// PrepareRetain 同步只留下 ids 这几台的直连连接并收集待关闭的经 Debian 目标，返回可在主循环外执行的关闭主连接函数。
+	PrepareRetain(ids []string, dropDebianTargets ...string) func()
 	// Retain 只留下 ids 这几台的连接，并一并关闭 dropDebianTargets 中不再保留的经 Debian OpenSSH 主连接。
 	Retain(ids []string, dropDebianTargets ...string)
 	// DropAll 统一断开所有直连 SSH 与经 Debian 建立的 OpenSSH ControlMaster 连接。
@@ -617,8 +619,9 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	return x, nil
 }
 
-// UpdateHost 存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
-func (h *Hub) UpdateHost(x sshlink.Host) error {
+// PrepareUpdateHost 在主线程上存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）并在连法变化时重连，
+// 返回可在主循环外执行的清理函数以关闭不再保留的经 Debian OpenSSH 主连接。
+func (h *Hub) PrepareUpdateHost(x sshlink.Host) (func(), error) {
 	if x.ID == settings.Local {
 		name := strings.TrimSpace(x.CustomName)
 		cwd := strings.TrimSpace(x.DefaultCwd)
@@ -629,25 +632,26 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 			}
 		}
 		if err := h.settings.SetLocalName(name); err != nil {
-			return err
+			return func() {}, err
 		}
 		if cwd != "" {
 			if err := h.settings.SetLocalCwd(cwd); err != nil {
-				return err
+				return func() {}, err
 			}
 		}
-		return nil
+		return func() {}, nil
 	}
 	i := slices.IndexFunc(h.hosts, func(o sshlink.Host) bool { return o.ID == x.ID })
 	if i < 0 {
-		return nil
+		return func() {}, nil
 	}
 	old := h.hosts[i]
 	hosts := slices.Clone(h.hosts)
 	hosts[i] = x
 	if err := h.setHosts(hosts); err != nil {
-		return err
+		return func() {}, err
 	}
+	closeMasters := func() {}
 	if hostConnChanged(old, x) {
 		h.unwatch(x.ID)
 		h.closeConn(x.ID)
@@ -659,13 +663,24 @@ func (h *Hub) UpdateHost(x sshlink.Host) error {
 			if old.Via == sshlink.ViaDebian && old.Target != "" && (x.Via != sshlink.ViaDebian || old.Target != x.Target) {
 				dropDebian = append(dropDebian, old.Target)
 			}
-			h.devices.Retain(other, h.unretainedDebianTargets(other, dropDebian)...)
+			if fn := h.devices.PrepareRetain(other, h.unretainedDebianTargets(other, dropDebian)...); fn != nil {
+				closeMasters = fn
+			}
 		}
 		h.Refresh()
 		// 对话也照新的连法重连：开着的在新连接上重新打开，编号保持不变
 		h.reopenBackend(x.ID)
 	}
-	return nil
+	return closeMasters, nil
+}
+
+// UpdateHost 存改过的设备 x（改名、默认工作目录、私钥、认新的指纹或换连法）。连法相关的变了时会话列表按新的重连。
+func (h *Hub) UpdateHost(x sshlink.Host) error {
+	closeMasters, err := h.PrepareUpdateHost(x)
+	if closeMasters != nil {
+		closeMasters()
+	}
+	return err
 }
 
 // SetHostMatchedKey 在直连设备原先未指定私钥（自动模式）且刚通过认证试出 keyID 时记下该私钥并落盘，
@@ -687,16 +702,17 @@ func (h *Hub) SetHostMatchedKey(id, keyID string) error {
 	return h.setHosts(hosts)
 }
 
-// RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。
-func (h *Hub) RemoveHost(id string) error {
+// PrepareRemoveHost 在主线程上删掉设备 id 并同步清理状态，
+// 返回可在主循环外执行的清理函数以关闭不再保留的经 Debian OpenSSH 主连接。
+func (h *Hub) PrepareRemoveHost(id string) (func(), error) {
 	idx := slices.IndexFunc(h.hosts, func(x sshlink.Host) bool { return x.ID == id })
 	if idx < 0 {
-		return nil
+		return func() {}, nil
 	}
 	removed := h.hosts[idx]
 	hosts := slices.Delete(slices.Clone(h.hosts), idx, idx+1)
 	if err := h.setHosts(hosts); err != nil {
-		return err
+		return func() {}, err
 	}
 	h.unwatch(id)
 	h.Refresh()
@@ -708,8 +724,20 @@ func (h *Hub) RemoveHost(id string) error {
 	if removed.Via == sshlink.ViaDebian && removed.Target != "" {
 		dropDebian = append(dropDebian, removed.Target)
 	}
-	h.dropLinks(id, dropDebian...)
-	return nil
+	closeMasters := h.dropLinksAsync(id, dropDebian...)
+	if closeMasters == nil {
+		closeMasters = func() {}
+	}
+	return closeMasters, nil
+}
+
+// RemoveHost 删掉设备 id：只是 Zeta 不再连它，那边的会话记录不动。正看着它时侧栏换到剩下的第一台。
+func (h *Hub) RemoveHost(id string) error {
+	closeMasters, err := h.PrepareRemoveHost(id)
+	if closeMasters != nil {
+		closeMasters()
+	}
+	return err
 }
 
 // setHosts 换掉设备清单并存盘；存不上时内存里照样换（这次运行里能用），把原因交回去。

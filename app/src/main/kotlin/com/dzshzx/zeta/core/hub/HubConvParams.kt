@@ -81,16 +81,10 @@ internal object HubConvParams {
         text: String,
         images: List<ConvImage>,
         files: List<String>,
-        mode: String?,
-        rules: JsonObject?,
-        allowAll: Boolean = false,
     ): JsonObject = buildJsonObject {
         put("text", text)
         putImages(images)
         if (files.isNotEmpty()) put("files", JsonArray(files.map(::JsonPrimitive)))
-        if (!mode.isNullOrEmpty()) put("mode", mode)
-        if (allowAll) put("allow_all", true)
-        if (rules != null) put("rules", rules)
     }
 
     private fun kotlinx.serialization.json.JsonObjectBuilder.putImages(images: List<ConvImage>) {

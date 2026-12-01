@@ -53,13 +53,13 @@ type openingConv struct {
 	chatWaiters []func(conv *chat.Conversation, err error)
 }
 
-func notifyChatWaiters(op *openingConv, conv *chat.Conversation, err error) {
-	if len(op.chatWaiters) == 0 {
+func notifyChatWaiters(waiters *[]func(conv *chat.Conversation, err error), conv *chat.Conversation, err error) {
+	if len(*waiters) == 0 {
 		return
 	}
-	waiters := op.chatWaiters
-	op.chatWaiters = nil
-	for _, w := range waiters {
+	list := *waiters
+	*waiters = nil
+	for _, w := range list {
 		w(conv, err)
 	}
 }
@@ -450,7 +450,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		op.chat.Conv = conv
 		op.chat.CwdProblem = cwdProblem
 		op.chat.key = cmp.Or(conv.Key(), op.chat.key)
-		notifyChatWaiters(op, conv, nil)
+		notifyChatWaiters(&op.chatWaiters, conv, nil)
 	case op.bg:
 		h.bg[op.convID] = &BackgroundSession{
 			ConvID:     op.convID,
@@ -459,7 +459,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 			Conv:       conv,
 			Unattended: cloneUnattended(op.unattended),
 		}
-		notifyChatWaiters(op, nil, locales.Err(locales.MobileChatNotOpen))
+		notifyChatWaiters(&op.chatWaiters, nil, locales.Err(locales.MobileChatNotOpen))
 	default:
 		// 打开途中前台已经换走且没有后台调用方在等：静默收掉
 		h.unbindConv(conv)
@@ -468,7 +468,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		for _, w := range op.waiters {
 			w(nil, "", werr)
 		}
-		notifyChatWaiters(op, nil, werr)
+		notifyChatWaiters(&op.chatWaiters, nil, werr)
 		if wasUnnamed {
 			h.retryPendingActivity(op.backend)
 		}
@@ -500,7 +500,7 @@ func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, e
 	for _, w := range op.waiters {
 		w(nil, "", werr)
 	}
-	notifyChatWaiters(op, nil, werr)
+	notifyChatWaiters(&op.chatWaiters, nil, werr)
 }
 
 func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error) {
@@ -509,7 +509,7 @@ func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error)
 	for _, w := range op.waiters {
 		w(nil, "", wrapped)
 	}
-	notifyChatWaiters(op, nil, wrapped)
+	notifyChatWaiters(&op.chatWaiters, nil, wrapped)
 	if op.chat == nil || h.chat != op.chat {
 		return
 	}
@@ -614,7 +614,7 @@ func (h *Hub) detachChatOpening(ch *Chat) {
 			return false
 		}
 		op.chat = nil
-		notifyChatWaiters(op, nil, locales.Err(locales.MobileChatNotOpen))
+		notifyChatWaiters(&op.chatWaiters, nil, locales.Err(locales.MobileChatNotOpen))
 		if op.bg {
 			return false
 		}

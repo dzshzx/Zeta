@@ -6,99 +6,19 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 远程主机的清单、连接检查的结果与地址换算。 */
+/** 远程主机的连接检查结果与地址换算。 */
 class RemoteHostsTest {
 
-    @Test
-    fun hostsRoundTripAndBadEntriesAreSkipped() {
-        val hosts =
-            listOf(
-                RemoteHost(
-                    "r-00000001",
-                    "工作站",
-                    "dev-box",
-                    "/home/user",
-                    "/home/user/workspace",
-                    hostname = "DEVBOX",
-                ),
-                RemoteHost("r-00000002", null, "me@example.com", "/root", "/root"),
-                RemoteHost("r-00000003", null, "laptop", "/home/me", "/home/me", connected = false),
-            )
-        assertEquals(hosts, RemoteHosts.decode(RemoteHosts.encode(hosts)))
-        // 「连接」开着是默认，不写出：只有关着的那台带 off
-        assertEquals(1, Regex("\"off\"").findAll(RemoteHosts.encode(hosts)).count())
-        val mixed =
-            """[
-            {"id":"r-1","name":"","target":"a","home":"/h"},
-            {"id":"local","name":"x","target":"b","home":"/h"},
-            {"id":"r-2","name":"y","target":"-oProxyCommand=x","home":"/h"},
-            {"id":"r-3","name":"z","target":"c","home":"relative"},
-            {"id":"r-1","name":"dup","target":"d","home":"/h"},
-            "junk"
-        ]"""
-        // 没名字的不算起了名字，没有默认目录的用家目录；编号不对、地址像选项、家目录不是绝对路径、编号重复的都丢掉
-        assertEquals(listOf(RemoteHost("r-1", null, "a", "/h", "/h")), RemoteHosts.decode(mixed))
-        assertEquals(emptyList<RemoteHost>(), RemoteHosts.decode("not json"))
-        // 直连的：地址要是 用户@主机[:端口]，要有记下的主机指纹
-        val key = RemoteHosts.encodeKey(com.dzshzx.zeta.core.ssh.SshKey.generate().blob)
-        val direct =
-            RemoteHost(
-                "r-3",
-                "vps",
-                "me@example.com:2222",
-                "/root",
-                "/root",
-                RemoteHost.Via.Direct,
-                key,
-            )
-        assertEquals(listOf(direct), RemoteHosts.decode(RemoteHosts.encode(listOf(direct))))
-        // 直连的地址不能是别名（Zeta 直连不读 ~/.ssh/config）
-        val alias = direct.copy(id = "r-7", target = "dev-box")
-        assertEquals(emptyList<RemoteHost>(), RemoteHosts.decode(RemoteHosts.encode(listOf(alias))))
-        // 直连的 key 字段往返保留（经 Debian 的忽略 key）
-        val withKey =
-            """[{"id":"r-3","name":"vps","target":"me@example.com:2222","home":"/root","via":"direct","hostKey":"$key","key":"k-12345678"}]"""
-        assertEquals(listOf(direct.copy(key = "k-12345678")), RemoteHosts.decode(withKey))
-        assertTrue("\"key\":\"k-12345678\"" in RemoteHosts.encode(RemoteHosts.decode(withKey)))
-        assertNull(
-            RemoteHosts.decode(
-                    """[{"id":"r-8","target":"dev-box","home":"/h","key":"k-12345678"}]""",
-                )
-                .single()
-                .key,
-        )
-        val broken =
-            """[
-            {"id":"r-4","target":"me@example.com","home":"/h","via":"direct"},
-            {"id":"r-5","target":"dev box","home":"/h","via":"direct","hostKey":"$key"},
-            {"id":"r-6","target":"me@example.com","home":"/h","via":"direct","hostKey":"not-a-key"}
-        ]"""
-        assertEquals(emptyList<RemoteHost>(), RemoteHosts.decode(broken))
-        // 经 Debian 的不带主机指纹（那边的 known_hosts 管）
-        assertEquals(
-            null,
-            RemoteHosts.decode("""[{"id":"r-7","target":"dev-box","home":"/h","hostKey":"$key"}]""")
-                .single()
-                .hostKey,
-        )
-        assertEquals(emptyList<RemoteHost>(), RemoteHosts.decode(null))
-    }
-
-    /** 置顶按主机分开记：手机上的就是会话号（和以前存的一样），远程主机的带编号；在一台上查不到不会动别的主机的置顶。 */
+    /** 置顶按主机分开记：手机上的就是会话号（和以前存的一样），远程主机的带编号。 */
     @Test
     fun pinKeysKeepHostsApart() {
         val local = SessionSummary("s1", "/f", "/w", "", "", 0L, backend = Backends.LOCAL)
         val remote = SessionSummary("s1", "/f", "/w", "", "", 0L, backend = "r-1")
         assertEquals("s1", local.pinKey)
         assertEquals("r-1/s1", remote.pinKey)
-        assertEquals("s1", SessionSummary.pinnedId("s1", Backends.LOCAL))
-        assertNull(SessionSummary.pinnedId("r-1/s1", Backends.LOCAL))
-        assertEquals("s1", SessionSummary.pinnedId("r-1/s1", "r-1"))
-        assertNull(SessionSummary.pinnedId("s1", "r-1"))
-        assertNull(SessionSummary.pinnedId("r-2/s1", "r-1"))
     }
 
-    /** 设备的名字：起了名字用它，没起时用设备自己报的主机名，还没记下时是地址。早先没起名字时存的是地址，读出来不算起了名字。 起的名字不能和别的设备现在的名字重复，留空是不起。 */
+    /** 设备的名字：起了名字用它，没起时用设备自己报的主机名，还没记下时是地址。起的名字不能和别的设备现在的名字重复，留空是不起。 */
     @Test
     fun namesFallBackToTheDevicesOwn() {
         assertEquals(
@@ -110,10 +30,6 @@ class RemoteHostsTest {
             RemoteHost("r-1", null, "dev-box", "/h", "/h", hostname = "DEVBOX").name,
         )
         assertEquals("dev-box", RemoteHost("r-1", null, "dev-box", "/h", "/h").name)
-        val shown = RemoteHosts.displayTarget("ssh://me@example.com:2222")
-        val old =
-            """[{"id":"r-1","name":"dev-box","target":"dev-box","home":"/h"},{"id":"r-2","name":"$shown","target":"ssh://me@example.com:2222","home":"/h"}]"""
-        assertEquals(listOf(null, null), RemoteHosts.decode(old).map { it.customName })
         val others = listOf("工作站", "Xiaomi 17")
         assertNull(RemoteHosts.nameProblem("vps", others))
         assertNull(RemoteHosts.nameProblem("  ", others))

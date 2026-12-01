@@ -230,12 +230,7 @@ internal fun migratePermissionForHarness(
     targetHarness: String,
     mode: String,
     allowAll: Boolean,
-): Pair<String, Boolean> =
-    if (Harnesses.normalize(targetHarness) == Harnesses.AGY) {
-        if (mode == "bypassPermissions") "auto" to true else mode to allowAll
-    } else {
-        mode to false
-    }
+): Pair<String, Boolean> = Harnesses.normalizePermission(targetHarness, mode, allowAll)
 
 /**
  * 后台运行（定时任务、通知触发）的权限设置：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。 Claude Code 仍是五项权限模式下拉；Antigravity

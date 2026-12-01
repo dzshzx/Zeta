@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -119,71 +120,80 @@ func newSummaryCache() *summaryCache {
 	return &summaryCache{entries: map[string]cachedSummary{}}
 }
 
-func (c *summaryCache) get(path string, dbStamps map[string]string) (summary, bool) {
-	fi, err := os.Stat(path)
-	if err != nil {
+type sessionFileMeta struct {
+	path      string
+	size      int64
+	mtimeNano int64
+	mtimeSec  float64
+	statOK    bool
+}
+
+func (c *summaryCache) get(f sessionFileMeta, dbStamps map[string]string) (summary, bool) {
+	if !f.statOK {
 		return summary{}, false
 	}
-	size, mtime := fi.Size(), fi.ModTime().UnixNano()
-	stamp := agyMetaStamp(path, dbStamps)
+	size, mtime := f.size, f.mtimeNano
+	stamp := agyMetaStamp(f.path, dbStamps)
 	if c != nil {
 		c.mu.RLock()
-		e, ok := c.entries[path]
+		e, ok := c.entries[f.path]
 		c.mu.RUnlock()
 		if ok && e.size == size && e.mtime == mtime && e.metaStamp == stamp {
 			return e.s, e.ok
 		}
 	}
-	s, ok, err := summarize(path)
+	s, ok, err := summarize(f.path)
 	if err != nil {
 		return summary{}, false
 	}
 	if c != nil {
 		c.mu.Lock()
-		c.entries[path] = cachedSummary{size: size, mtime: mtime, metaStamp: stamp, s: s, ok: ok}
+		c.entries[f.path] = cachedSummary{
+			size:      size,
+			mtime:     mtime,
+			metaStamp: stamp,
+			s:         s,
+			ok:        ok,
+			hasReply:  s.harness == sessionproto.HarnessAgy || s.replied > 0,
+		}
 		c.mu.Unlock()
 	}
 	return s, ok
 }
 
 // ensureReply 在旧会话命中需要下发 item 时补齐准确的最新回答时间 replied（Claude 概要默认只看头尾，长记录会缺）。
-func (c *summaryCache) ensureReply(path string, sum summary, dbStamps map[string]string) summary {
-	if sum.harness == sessionproto.HarnessAgy {
+func (c *summaryCache) ensureReply(f sessionFileMeta, sum summary) summary {
+	if sum.harness == sessionproto.HarnessAgy || sum.replied > 0 || !f.statOK {
 		return sum
 	}
-	fi, err := os.Stat(path)
-	if err != nil {
-		return sum
-	}
-	size, mtime := fi.Size(), fi.ModTime().UnixNano()
+	size, mtime := f.size, f.mtimeNano
 	if c != nil {
 		c.mu.RLock()
-		e, ok := c.entries[path]
+		e, ok := c.entries[f.path]
 		c.mu.RUnlock()
 		if ok && e.size == size && e.mtime == mtime && e.hasReply {
 			return e.s
 		}
 	}
-	full, ok, err := summarizeAfter(path, replyMark{})
+	full, ok, err := summarizeAfter(f.path, replyMark{})
 	if err != nil || !ok {
 		return sum
 	}
 	if c != nil {
 		c.mu.Lock()
-		c.entries[path] = cachedSummary{
-			size:      size,
-			mtime:     mtime,
-			metaStamp: agyMetaStamp(path, dbStamps),
-			s:         full,
-			ok:        true,
-			hasReply:  true,
+		c.entries[f.path] = cachedSummary{
+			size:     size,
+			mtime:    mtime,
+			s:        full,
+			ok:       true,
+			hasReply: true,
 		}
 		c.mu.Unlock()
 	}
 	return full
 }
 
-func (c *summaryCache) pruneMissing(files []string) {
+func (c *summaryCache) pruneMissing(files []sessionFileMeta) {
 	if c == nil {
 		return
 	}
@@ -195,7 +205,7 @@ func (c *summaryCache) pruneMissing(files []string) {
 	}
 	keep := make(map[string]bool, len(files))
 	for _, f := range files {
-		keep[f] = true
+		keep[f.path] = true
 	}
 	c.mu.Lock()
 	for p := range c.entries {
@@ -206,19 +216,30 @@ func (c *summaryCache) pruneMissing(files []string) {
 	c.mu.Unlock()
 }
 
-func deduplicateSessionFiles(paths []string) []string {
-	sortNewestFirst(paths)
-	seen := make(map[string]bool, len(paths))
-	out := make([]string, 0, len(paths))
-	for _, p := range paths {
-		id := sessionIDOfPath(p)
+func deduplicateSessionFiles(paths []string) []sessionFileMeta {
+	items := make([]sessionFileMeta, len(paths))
+	for i, p := range paths {
+		item := sessionFileMeta{path: p}
+		if fi, err := os.Stat(p); err == nil {
+			item.size = fi.Size()
+			item.mtimeNano = fi.ModTime().UnixNano()
+			item.mtimeSec = mtimeOf(fi)
+			item.statOK = true
+		}
+		items[i] = item
+	}
+	sort.SliceStable(items, func(i, j int) bool { return items[i].mtimeSec > items[j].mtimeSec })
+	seen := make(map[string]bool, len(items))
+	out := make([]sessionFileMeta, 0, len(items))
+	for _, item := range items {
+		id := sessionIDOfPath(item.path)
 		if id != "" {
 			if seen[id] {
 				continue
 			}
 			seen[id] = true
 		}
-		out = append(out, p)
+		out = append(out, item)
 	}
 	return out
 }
@@ -236,7 +257,7 @@ func matchSummary(sum summary, needle string) (role, snip string, ok bool) {
 	return "", "", false
 }
 
-func searchOlderSessions(ctx context.Context, e *env, older, allFiles []string, needle string, scanned *int, matched *int, found func(searchMatch)) bool {
+func searchOlderSessions(ctx context.Context, e *env, older, allFiles []sessionFileMeta, needle string, scanned *int, matched *int, found func(searchMatch)) bool {
 	budget := e.searchTime / 2
 	if budget == 0 {
 		budget = e.searchTime
@@ -247,13 +268,13 @@ func searchOlderSessions(ctx context.Context, e *env, older, allFiles []string, 
 	var marks sessionMarks
 	hasMarks := false
 	complete := true
-	for _, path := range older {
+	for _, f := range older {
 		if olderCtx.Err() != nil || *matched >= e.searchLimit {
 			complete = false
 			break
 		}
 		*scanned++
-		sum, ok := e.summaries.get(path, dbStamps)
+		sum, ok := e.summaries.get(f, dbStamps)
 		if !ok {
 			continue
 		}
@@ -261,14 +282,14 @@ func searchOlderSessions(ctx context.Context, e *env, older, allFiles []string, 
 		if !matchedSummary {
 			continue
 		}
-		sum = e.summaries.ensureReply(path, sum, dbStamps)
+		sum = e.summaries.ensureReply(f, sum)
 		if !hasMarks {
 			marks = e.sessionMarks()
 			hasMarks = true
 		}
 		*matched++
 		found(searchMatch{
-			ID:      cmp.Or(sum.id, sessionIDOfPath(path)),
+			ID:      cmp.Or(sum.id, sessionIDOfPath(f.path)),
 			Role:    role,
 			Snippet: snip,
 			Item:    sum.item(marks),
@@ -299,15 +320,15 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 			done.Complete = false
 		}
 	}
-	for _, path := range top {
+	for _, f := range top {
 		if ctx.Err() != nil || done.Matched >= e.searchLimit {
 			done.Complete = false
 			break
 		}
 		done.Scanned++
-		if role, snip, ok := s.file(path); ok {
+		if role, snip, ok := s.file(f.path); ok {
 			done.Matched++
-			found(searchMatch{ID: sessionIDOfPath(path), Role: role, Snippet: snip})
+			found(searchMatch{ID: sessionIDOfPath(f.path), Role: role, Snippet: snip})
 		}
 	}
 	if ctx.Err() != nil {

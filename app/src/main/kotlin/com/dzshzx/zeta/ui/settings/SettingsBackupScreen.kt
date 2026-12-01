@@ -284,7 +284,7 @@ internal fun backupSnapshot(hub: ConversationHub): Map<String, Any?> {
 
     val rawPins = hub.sessionList.bridge?.listPins() ?: hub.sessionList.pinnedKeys
     out["pinnedSessions"] = rawPins.filterTo(LinkedHashSet(), SessionIdPattern::matches)
-    out[SavedPrompts.KEY] = SavedPrompts.encode(hub.platform.prompts.load())
+    out[SavedPrompts.KEY] = SavedPrompts.encode(hub.prompts.load())
     return out
 }
 
@@ -428,7 +428,7 @@ private fun restoreHubSessionAndCwd(hub: ConversationHub, writes: Map<String, An
     }
     if (SavedPrompts.KEY in writes) {
         val prompts = SavedPrompts.decode(writes[SavedPrompts.KEY] as? String)
-        hub.platform.prompts.update { prompts }
+        hub.prompts.replace(prompts)
     }
     (writes["cwd"] as? String)?.let { cwd ->
         val deviceBridge = hub.deviceBridge

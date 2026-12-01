@@ -16,7 +16,6 @@ import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
 import com.dzshzx.zeta.core.diag.HubExit
 import com.dzshzx.zeta.core.diag.HubExitLog
-import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.hub.HubAccountsBridge
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubComposerBridge
@@ -75,42 +74,6 @@ internal constructor(
     @Volatile private var accountsBridge: HubAccountsBridge? = null
     @Volatile private var configBridge: HubConfigBridge? = null
     @Volatile private var composerBridge: HubComposerBridge? = null
-
-    private val activeComposerBridge: ComposerHubBridge?
-        get() = if (::hub.isInitialized) hub.composerBridge else composerBridge
-
-    override val prompts: PromptList =
-        object : PromptList {
-            override val observed: List<SavedPrompt>
-                get() = activeComposerBridge?.observedPrompts.orEmpty()
-
-            override fun load(): List<SavedPrompt> = activeComposerBridge?.loadPrompts().orEmpty()
-
-            override fun update(
-                change: (List<SavedPrompt>) -> List<SavedPrompt>,
-            ): List<SavedPrompt> {
-                val bridge = activeComposerBridge ?: return emptyList()
-                return bridge.replacePrompts(change(bridge.loadPrompts()))
-            }
-
-            override fun add(
-                name: String,
-                text: String,
-                dedupe: Boolean,
-            ): Result<List<SavedPrompt>> =
-                activeComposerBridge?.addPrompt(name, text, dedupe)
-                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
-
-            override fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> =
-                activeComposerBridge?.updatePrompt(id, name, text)
-                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
-
-            override fun remove(id: String): List<SavedPrompt> =
-                activeComposerBridge?.removePrompt(id).orEmpty()
-
-            override fun move(id: String, delta: Int): List<SavedPrompt> =
-                activeComposerBridge?.movePrompt(id, delta).orEmpty()
-        }
 
     override fun attach(hub: ConversationHub) {
         this.hub = hub
@@ -268,8 +231,8 @@ internal constructor(
         composerBridge = compBridge
         val convBridge =
             HubConversationBridge(hub, { zetaHub }) {
-                configBridge?.flush(10_000L)
-                sessionBridge?.flush(10_000L)
+                configBridge?.flushPendingWrites(10_000L)
+                sessionBridge?.flushPendingWrites(10_000L)
             }
         conversationBridge = convBridge
         if (zetaHubLazy.isInitialized()) {

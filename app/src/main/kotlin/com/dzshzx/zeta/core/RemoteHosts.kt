@@ -5,19 +5,12 @@ import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.SshTarget
 import com.dzshzx.zeta.i18n.Strings
 import java.util.Base64
-import java.util.UUID
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.addJsonObject
-import kotlinx.serialization.json.buildJsonArray
-import kotlinx.serialization.json.put
 
 /**
  * 一台远程主机：上面装着 Claude Code。怎么连见 [via]：经手机 Debian 里的 OpenSSH（[DebianSshShell]）， [target] 是 ssh
  * 认的目的地（~/.ssh/config 里的别名、host、user@host 或 ssh://user@host:port）；或 Zeta 直连（[DirectSshShell]），
  * [target] 是 `用户@主机[:端口]`（[SshTarget]），[hostKey] 是加主机时记下的主机公钥（SSH 线上格式的 base64），以后只认它。 加主机时默认 Zeta
- * 直连（[ConversationHub.defaultVia]），已有主机保持原连法不动，加好以后能改（[ConversationHub.changeVia]）。 [home]
+ * 直连（[ConversationHub.defaultVia]），已有主机保持原连法不动，加好以后能改（[ConversationHub.changeViaRemote]）。 [home]
  * 是连上时查到的家目录，[defaultCwd] 是在这台主机上开新对话的默认工作目录。界面上叫它 [name]：用户起的 [customName]，没起时是它自己报的主机名
  * [hostname]（`uname -n`，连上时记下），还没记下时是地址。[connected] 是主机页上的「连接」开关：关着时 Zeta 不连它
  * （[ConversationHub.setConnected]），它上面的对话在那边照样跑。
@@ -62,79 +55,17 @@ data class RemoteHost(
  */
 object Backends {
     const val LOCAL = "local"
-
-    /** 新远程主机的编号：r- 开头，和 [LOCAL] 不会撞上。 */
-    fun newId(): String = "r-" + UUID.randomUUID().toString().take(8)
 }
 
 object RemoteHosts {
-    private val json = Json { ignoreUnknownKeys = true }
-
-    fun encode(hosts: List<RemoteHost>): String = buildJsonArray {
-        hosts.forEach {
-            addJsonObject {
-                put("id", it.id)
-                it.customName?.let { name -> put("name", name) }
-                it.hostname?.let { name -> put("hostname", name) }
-                put("target", it.target)
-                put("home", it.home)
-                put("cwd", it.defaultCwd)
-                put("via", it.via.key)
-                it.hostKey?.let { key -> put("hostKey", key) }
-                if (!it.connected) put("off", true)
-                it.key
-                    ?.takeIf { k -> it.via == RemoteHost.Via.Direct && k.isNotEmpty() }
-                    ?.let { key -> put("key", key) }
-            }
-        }
-    }
-        .toString()
-
-    /** 坏掉的条目（缺字段、目的地不合规矩、直连的没有主机指纹、编号重复）跳过，整体坏了就是空清单。 */
-    fun decode(text: String?): List<RemoteHost> {
-        if (text.isNullOrBlank()) return emptyList()
-        val array =
-            runCatching { json.parseToJsonElement(text) as? JsonArray }.getOrNull()
-                ?: return emptyList()
-        val hosts = ArrayList<RemoteHost>()
-        for (element in array) {
-            val item = element as? JsonObject ?: continue
-            val id = item.str("id")?.takeIf { it.startsWith("r-") } ?: continue
-            val via =
-                if (item.str("via") == RemoteHost.Via.Direct.key) RemoteHost.Via.Direct
-                else RemoteHost.Via.Debian
-            val target = item.str("target")?.takeIf { validTarget(it, via) } ?: continue
-            val hostKey = item.str("hostKey")?.takeIf { decodeKey(it) != null }
-            if (via == RemoteHost.Via.Direct && hostKey == null) continue
-            val home = item.str("home")?.takeIf { it.startsWith("/") } ?: continue
-            if (hosts.any { it.id == id }) continue
-            hosts +=
-                RemoteHost(
-                    id = id,
-                    // 早先没起名字时存的是地址：那不算用户起的
-                    customName =
-                        item
-                            .str("name")
-                            ?.trim()
-                            ?.ifEmpty { null }
-                            ?.takeIf { it != target && it != displayTarget(target) },
-                    target = target,
-                    home = home,
-                    defaultCwd = item.str("cwd")?.takeIf { it.startsWith("/") } ?: home,
-                    via = via,
-                    hostKey = hostKey.takeIf { via == RemoteHost.Via.Direct },
-                    hostname = item.str("hostname")?.trim()?.ifEmpty { null },
-                    connected = item.bool("off") != true,
-                    key =
-                        item
-                            .str("key")
-                            ?.trim()
-                            ?.ifEmpty { null }
-                            ?.takeIf { via == RemoteHost.Via.Direct },
-                )
-        }
-        return hosts
-    }
+    /** 将已探测到的命令行工具版本与系统信息拼成一行摘要。 */
+    fun probeSummary(claude: String, agy: String, system: String): String =
+        listOfNotNull(
+                claude.takeIf { it.isNotBlank() }?.let { "Claude Code $it" },
+                agy.takeIf { it.isNotBlank() }?.let { "Antigravity $it" },
+                system.takeIf { it.isNotBlank() },
+            )
+            .joinToString(" · ")
 
     /** 给设备起的名字有没有问题：太长、和别的设备（[others] 是它们现在的名字，不含它自己）重名。空的是不起名字，没问题；没问题返回 null。 */
     fun nameProblem(name: String, others: List<String>): String? {
@@ -253,11 +184,6 @@ object RemoteHosts {
             target.none {
                 it.isWhitespace() || it == '\'' || it == '"' || it == '\\' || it < ' '
             }
-
-    /** 存着的地址 [target] 合连法 [via] 的规矩：直连的是 `用户@主机[:端口]`，经 Debian 的交给 OpenSSH 认得的。 */
-    private fun validTarget(target: String, via: RemoteHost.Via): Boolean =
-        if (via == RemoteHost.Via.Direct) SshTarget.parse(target) != null
-        else validDebianTarget(target)
 
     /** 直连地址的写法。 */
     val DIRECT_TARGET_HINT: String

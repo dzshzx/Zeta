@@ -846,4 +846,63 @@ class ZetaHubClientTest {
         assertEquals(1, reread.exits)
         assertEquals(exit, reread.recent.single())
     }
+
+    @Test
+    fun ensureInitialSnapshotDeduplicatesAndRetriesAfterFailure() {
+        val countFile = File(tempDir, "initial-snap-count.log")
+        val script =
+            File(tempDir, "initial-snap-hub.sh").apply {
+                writeText(
+                    """
+                    #!/bin/sh
+                    echo '{"type":"hello","protocol":1,"pid":'$$'}'
+                    snaps=0
+                    while IFS= read -r line; do
+                      id=$(printf '%s' "${'$'}line" | sed -n 's/^{"method":"[a-z_]*","id":\([0-9]*\).*/\1/p')
+                      case "${'$'}line" in
+                        *'"method":"init"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true,"seq":1}}' ;;
+                        *'"call":"state.snapshot"'*)
+                          snaps=$((snaps + 1))
+                          echo "${'$'}snaps" >> "${countFile.path}"
+                          if [ "${'$'}snaps" -eq 1 ]; then
+                            echo '{"type":"reply","id":'${'$'}id',"error":"initial-snap-temp-err"}'
+                          else
+                            echo '{"type":"reply","id":'${'$'}id',"result":{"seq":2,"chat":null}}'
+                          fi ;;
+                        *'"call":"ping"'*) echo '{"type":"reply","id":'${'$'}id',"result":{"ok":true}}' ;;
+                      esac
+                    done
+                    """
+                        .trimIndent() + "\n",
+                )
+                setExecutable(true)
+            }
+        val client = newClient { script }
+        val delivered = LinkedBlockingQueue<HubDelta>()
+        client.addDeltaListener { delivered.add(it) }
+        client.start()
+
+        // 首次失败后回滚标记，允许后续重试
+        val beforeFails = DiagLog.entries().count { it.message.contains("initial-snap-temp-err") }
+        client.ensureInitialSnapshot()
+        assertTrue(
+            "首次快照失败应记录诊断日志并回滚标记",
+            waitUntil(10) {
+                DiagLog.entries().count { it.message.contains("initial-snap-temp-err") } >
+                    beforeFails
+            },
+        )
+
+        // 重试时连续调用多次，只应真正拉取一次整份快照
+        client.ensureInitialSnapshot()
+        client.ensureInitialSnapshot()
+        val snap = checkNotNull(delivered.poll(10, TimeUnit.SECONDS)) { "重试后应收到首份快照" }
+        assertTrue(snap.full)
+        assertEquals(2L, snap.seq)
+
+        client.ensureInitialSnapshot()
+        client.call("ping")
+        assertEquals("全生命周期只应拉取 2 次（1 次失败 + 1 次成功）", listOf("1", "2"), countFile.readLines())
+        assertNull("不应重复派发第二份初始快照", delivered.poll(200, TimeUnit.MILLISECONDS))
+    }
 }

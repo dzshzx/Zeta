@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -510,4 +511,109 @@ func TestLocalConfigHosts(t *testing.T) {
 	if errMsg := failed(t, c, "local.config_hosts", nil); errMsg != "su: permission denied" {
 		t.Fatalf("raw err = %q, want su: permission denied", errMsg)
 	}
+}
+
+type blockingRetainDevices struct {
+	*hubtest.Devices
+	mu      sync.Mutex
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (d *blockingRetainDevices) arm() (entered, release chan struct{}) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.entered = make(chan struct{})
+	d.release = make(chan struct{})
+	return d.entered, d.release
+}
+
+func (d *blockingRetainDevices) PrepareRetain(ids []string, dropDebianTargets ...string) func() {
+	inner := d.Devices.PrepareRetain(ids, dropDebianTargets...)
+	if len(dropDebianTargets) == 0 {
+		return inner
+	}
+	d.mu.Lock()
+	entered, release := d.entered, d.release
+	d.entered, d.release = nil, nil
+	d.mu.Unlock()
+	return func() {
+		if entered != nil {
+			close(entered)
+			<-release
+		}
+		inner()
+	}
+}
+
+func TestRemoveConnectAndSetViaDoNotBlockCoreLoop(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := hubtest.NewDevices()
+	bd := &blockingRetainDevices{Devices: base}
+	c := New(s, bd, nil)
+	t.Cleanup(c.Close)
+	c.Do(c.hub.Start)
+
+	addDebian := func(target string) string {
+		t.Helper()
+		added := call[AddReply](t, c, "device.add", map[string]any{
+			"target": target,
+			"via":    sshlink.ViaDebian,
+			"home":   "/home/zeta",
+		})
+		return added.ID
+	}
+
+	assertNonBlocking := func(name, method string, params any) {
+		t.Helper()
+		entered, release := bd.arm()
+		defer func() {
+			select {
+			case <-release:
+			default:
+				close(release)
+			}
+		}()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			call[OKReply](t, c, method, params)
+		}()
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not enter deferred CloseMasters", name)
+		}
+		// 清理闭包阻塞期间，依赖核心主循环的 state.snapshot 必须立即返回
+		snapDone := make(chan State, 1)
+		go func() {
+			snapDone <- call[State](t, c, "state.snapshot", nil)
+		}()
+		select {
+		case <-snapDone:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s blocked mobile.Core loop while CloseMasters was running", name)
+		}
+		close(release)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s did not return after CloseMasters finished", name)
+		}
+	}
+
+	id1 := addDebian("box-connect")
+	assertNonBlocking("connect(off)", "connect", map[string]any{"id": id1, "on": false})
+
+	id2 := addDebian("box-setvia")
+	assertNonBlocking("device.setvia", "device.setvia", map[string]any{
+		"id":     id2,
+		"via":    sshlink.ViaDebian,
+		"target": "box-setvia-new",
+	})
+
+	assertNonBlocking("remove", "remove", map[string]any{"id": id2})
 }

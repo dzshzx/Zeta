@@ -10,8 +10,9 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /**
  * 一个对话的输入栏里还没发出的东西：文字（连同光标）、图片附件、附带的 Linux 路径（复制好的、还在复制的、引用的）。 输入栏直接拿它当状态，由 [ComposerDrafts]
@@ -305,35 +306,37 @@ class ComposerDrafts {
         if (record.images.isEmpty() && copied.isEmpty()) return
         val bridge = hubBridge ?: return
         scope.launch {
-            val images =
-                withContext(disk) {
-                    record.images.mapNotNull { image ->
-                        val clean = imageName(image.id) ?: return@mapNotNull null
-                        val bytes = bridge.readDraftImage(clean)
-                        bytes?.let { Attachments.restore(image.id, image.mediaType, it) }
-                    }
+            val (images, missing) =
+                coroutineScope {
+                    val imagesDeferred =
+                        async(disk) {
+                            record.images.mapNotNull { image ->
+                                val clean = imageName(image.id) ?: return@mapNotNull null
+                                val bytes = bridge.readDraftImage(clean)
+                                bytes?.let { Attachments.restore(image.id, image.mediaType, it) }
+                            }
+                        }
+                    val missingDeferred =
+                        async(Dispatchers.IO) { findMissingUploadedFiles(bridge, backend, copied) }
+                    imagesDeferred.await() to missingDeferred.await()
                 }
             draft.attachments.addAll(
                 0,
                 images.filter { image -> draft.attachments.none { it.id == image.id } },
             )
-            val missing = findMissingUploadedFiles(bridge, backend, copied)
             if (missing.isNotEmpty()) draft.uploads.removeAll { it.path in missing }
             // 读不出来的图片、已经不在的文件，存着的那份也去掉；读取完成前存过一次的，把图片补回去
             save(draft)
         }
     }
 
-    private suspend fun findMissingUploadedFiles(
+    private fun findMissingUploadedFiles(
         bridge: ComposerHubBridge,
         backend: String,
         copied: List<String>,
     ): Set<String> {
         if (copied.isEmpty()) return emptySet()
-        val kinds =
-            withContext(Dispatchers.IO) {
-                bridge.checkPaths(backend, copied.map(AttachedPaths::path))
-            }
+        val kinds = bridge.checkPaths(backend, copied.map(AttachedPaths::path))
         // 查不成（进不了环境、连不上）时当作都还在
         return copied.zip(kinds).filter { it.second == PathKind.Missing }.map { it.first }.toSet()
     }

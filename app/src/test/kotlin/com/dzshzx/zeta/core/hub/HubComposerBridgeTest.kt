@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.PathKind
 import com.dzshzx.zeta.core.RemoteHost
-import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SavedPrompt
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
@@ -113,7 +112,7 @@ class HubComposerBridgeTest {
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(hubDir),
             mapOf(
-                "remoteHosts" to HubJsonEntry.string(RemoteHosts.encode(listOf(host))),
+                "remoteHosts" to HubJsonEntry.string(HubJsonStore.encodeRemoteHosts(listOf(host))),
                 "backend" to HubJsonEntry.string(host.id),
                 "paneAll" to HubJsonEntry.bool(true),
             ),

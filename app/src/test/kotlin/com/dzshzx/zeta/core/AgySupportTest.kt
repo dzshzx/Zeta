@@ -15,7 +15,6 @@ import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.ui.settings.choiceEntries
-import com.dzshzx.zeta.ui.setup.applyProbedHost
 import com.dzshzx.zeta.ui.setup.probeSummary
 import java.io.File
 import java.time.LocalTime
@@ -489,6 +488,17 @@ class AgySupportTest {
         assertEquals("medium", parsed.plannerEffort)
         assertEquals("gemini-4-neon", parsed.executorModel)
         assertEquals("low", parsed.executorEffort)
+    }
+
+    private fun applyProbedHost(
+        hub: ConversationHub,
+        target: String,
+        via: RemoteHost.Via,
+        probe: RemoteHosts.Probe.Ok,
+    ): RemoteHost {
+        val host = hub.addRemoteHost(target, via, probe).getOrThrow()
+        hub.onRemoteHostAdded(host, probe)
+        return host
     }
 
     private fun runAsset(name: String, vararg args: String): String =

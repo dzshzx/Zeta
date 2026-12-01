@@ -3,14 +3,18 @@ package mobile
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/drafts"
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 )
@@ -409,4 +413,72 @@ func TestDraftSaveOmitsExistingImageDataAndRekeyPreservesImages(t *testing.T) {
 		t.Fatalf("删掉 img-1 后磁盘文件应已清理：%v", err)
 	}
 	assertDraftImageBytes(t, x.c, "img-2", "second-jpg")
+}
+
+type parallelCheckPathDevices struct {
+	*hubtest.Devices
+	mu       sync.Mutex
+	inFlight int
+	bothIn   chan struct{}
+	once     sync.Once
+	errPath  string
+}
+
+func (d *parallelCheckPathDevices) CheckPath(h sshlink.Host, path string) (hostlink.PathKind, error) {
+	if path == "/a" || path == "/b" {
+		d.mu.Lock()
+		d.inFlight++
+		if d.inFlight >= 2 {
+			d.once.Do(func() { close(d.bothIn) })
+		}
+		d.mu.Unlock()
+		select {
+		case <-d.bothIn:
+		case <-time.After(2 * time.Second):
+			return hostlink.PathUnknown, errors.New("paths were not checked concurrently")
+		}
+	}
+	if path == d.errPath {
+		return hostlink.PathUnknown, errors.New("boom")
+	}
+	return d.Devices.CheckPath(h, path)
+}
+
+func TestComposerCheckPathsParallelPreservesOrder(t *testing.T) {
+	s, err := settings.Load(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := hubtest.NewDevices()
+	base.Paths = map[string]hostlink.PathKind{
+		"/a": hostlink.PathFile,
+		"/b": hostlink.PathFolder,
+		"/c": hostlink.PathDenied,
+	}
+	pd := &parallelCheckPathDevices{
+		Devices: base,
+		bothIn:  make(chan struct{}),
+		errPath: "/err",
+	}
+	c := New(s, pd, nil)
+	t.Cleanup(c.Close)
+	c.Do(c.hub.Start)
+
+	id := addBareDevice(t, c)
+	single := call[ComposerCheckPathsReply](t, c, "composer.check_paths", map[string]any{
+		"backend": id,
+		"paths":   []string{"/c"},
+	})
+	if !slices.Equal(single.Kinds, []string{"denied"}) {
+		t.Fatalf("single check_paths = %v, want [denied]", single.Kinds)
+	}
+
+	multi := call[ComposerCheckPathsReply](t, c, "composer.check_paths", map[string]any{
+		"backend": id,
+		"paths":   []string{"/a", "/b", "/missing", "/err", "/c"},
+	})
+	want := []string{"file", "folder", "missing", "unknown", "denied"}
+	if !slices.Equal(multi.Kinds, want) {
+		t.Fatalf("multi check_paths = %v, want %v", multi.Kinds, want)
+	}
 }

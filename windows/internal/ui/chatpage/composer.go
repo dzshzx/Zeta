@@ -74,7 +74,7 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 			spec := a.modelMenu(c, p)
 			a.effortMenu(c, p, spec)
 			a.hostLoadChip(c, p)
-			a.usageButton(c, p)
+			a.usageButton(c, p, spec)
 		}
 		if p.state.Busy {
 			widget.StopButton(c, locales.CommonStop()).OnClick(func() {
@@ -261,15 +261,17 @@ func (a *Page) send(text string) bool {
 // modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单与按钮文案按工具由中枢给（Claude Code 五种，Antigravity 四种）；
 // Antigravity 对话分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
-	proj := comp.Project(comp.ProjectionInput{HasConv: p.src.Conv != nil, Harness: p.tool(), State: p.state})
-	current := proj.EffectiveMode
-	icon, tint := modeIcon(widget.Of(c), current, proj.AllowAll)
+	harness := cmp.Or(p.state.Harness, p.tool())
+	current := comp.EffectiveMode(p.state.Mode)
+	label := comp.ModeLabelFor(harness, current)
+	allowAll := p.state.AllowAll
+	icon, tint := modeIcon(widget.Of(c), current, allowAll)
 	agy := sessionproto.NormalizeHarness(p.tool()) == sessionproto.HarnessAgy
-	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, proj.ModeLabel, tint) }, func(m *widget.Menu) {
+	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, tint) }, func(m *widget.Menu) {
 		if agy {
 			m.Heading(locales.ComposerAgyModeGroup())
 		}
-		for _, mode := range proj.Modes {
+		for _, mode := range comp.ModeChoicesFor(harness) {
 			if m.Choice(mode.Name, mode.Value == current) {
 				value := mode.Value
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
@@ -278,8 +280,8 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 		if agy {
 			m.Separator()
 			m.Heading(locales.ComposerAgyToolGroup())
-			if m.Check(allowAllEntry(proj.AllowAll)) {
-				on := proj.AllowAll == nil || !proj.AllowAll.On
+			if m.Check(allowAllEntry(allowAll)) {
+				on := allowAll == nil || !allowAll.On
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, on) })
 			}
 		}
@@ -355,21 +357,61 @@ func (a *Page) setChatHarness(p *chatPane, h string) {
 	a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetHarness(ctx, h) })
 }
 
-// modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态。
+type modelMenuCacheKey struct {
+	source         *modelSource
+	sourceGen      uint64
+	ready          bool
+	accountWorking bool
+	tool           string
+	chosen         string
+	chosenSet      bool
+	reportedModel  string
+	process        bool
+}
+
+type modelMenuCache struct {
+	valid bool
+	key   modelMenuCacheKey
+	spec  chat.ModelMenuSpec
+}
+
+// modelMenu 按对话所在设备与工具用中枢 chat.BuildModelMenu 算出模型菜单与按钮状态（输入未变时复用窗格缓存）。
 func (a *Page) modelMenu(c *ui.Context, p *chatPane) chat.ModelMenuSpec {
 	id := p.src.Backend
-	s := a.modelSourceFor(id, p.tool(), a.hub.Remote(id), p.harness == nil)
+	tool := p.tool()
+	s := a.modelSourceFor(id, tool, a.hub.Remote(id), p.harness == nil)
 	s.useConversation(p)
-	in := chat.ModelMenuInput{State: p.state, Tool: p.tool()}
 	key := "model/" + id
+	cacheKey := modelMenuCacheKey{
+		source:        s,
+		tool:          tool,
+		reportedModel: p.state.ReportedModel,
+		process:       p.state.Process,
+	}
+	if p.state.Model != nil {
+		cacheKey.chosen = *p.state.Model
+		cacheKey.chosenSet = true
+	}
 	if s != nil {
 		key = s.key
-		in.Catalog = s.catalog
-		in.HarnessModels = s.harness.list
-		in.Ready = s.ready
-		in.AccountWorking = s.remote.AccountsFor(s.tool).Working() != ""
+		cacheKey.sourceGen = s.gen
+		cacheKey.ready = s.ready
+		cacheKey.accountWorking = s.remote.AccountsFor(s.tool).Working() != ""
 	}
-	spec := chat.BuildModelMenu(in)
+	var spec chat.ModelMenuSpec
+	if p.modelMenu.valid && p.modelMenu.key == cacheKey {
+		spec = p.modelMenu.spec
+	} else {
+		in := chat.ModelMenuInput{State: p.state, Tool: tool}
+		if s != nil {
+			in.Catalog = s.catalog
+			in.HarnessModels = s.harness.list
+			in.Ready = cacheKey.ready
+			in.AccountWorking = cacheKey.accountWorking
+		}
+		spec = chat.BuildModelMenu(in)
+		p.modelMenu = modelMenuCache{valid: true, key: cacheKey, spec: spec}
+	}
 	label := modelButtonLabel(spec)
 	widget.MenuButton(c.Key(key), func(t ui.Element) {
 		widget.ToolPill(c, t, nil, label, ui.Color{})
@@ -482,7 +524,7 @@ func (a *Page) effortMenu(c *ui.Context, p *chatPane, m chat.ModelMenuSpec) {
 
 // usageButton 是用量：按钮上是上下文用了多少，点开是这台的订阅额度（同手机版的用量弹框，打开时数不够新就问一次）、
 // 上下文、本对话累计、各轮明细（usageTurns）和压缩上下文；弹出框限高，内容多了在里面滚动，右边给滚动条留出位置。
-func (a *Page) usageButton(c *ui.Context, p *chatPane) {
+func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) {
 	u := p.state.Usage
 	label := locales.ComposerContext()
 	var fraction float32
@@ -500,7 +542,7 @@ func (a *Page) usageButton(c *ui.Context, p *chatPane) {
 		_, winH := c.Size()
 		ui.Column(c).Width(320).Padding(4).Gap(10).Children(func() {
 			ui.Scroll(c.Key("usage-body")).FillWidth().MaxHeight(usagePanelHeight(winH)).Padding(0, widget.ScrollbarTrack, 0, 0).Label(locales.ComposerUsage()).Children(func() {
-				ui.Column(c).FillWidth().Gap(10).Children(func() { a.usageDetails(c, p) })
+				ui.Column(c).FillWidth().Gap(10).Children(func() { a.usageDetails(c, p, spec) })
 			})
 			widget.SmallButton(c, locales.ComposerCompact()).Disabled(!p.connected || p.state.Busy).OnClick(func() {
 				p.usage = false
@@ -528,7 +570,7 @@ func contextColor(k *widget.Colors, l usage.Level) ui.Color {
 }
 
 // usageDetails 是用量弹出框的内容。
-func (a *Page) usageDetails(c *ui.Context, p *chatPane) {
+func (a *Page) usageDetails(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) {
 	if r := a.hub.Remote(p.src.Backend); r != nil {
 		if q := r.QuotaFor(p.tool()); q.Shown() { // 在用中转、还不知道时没有这一节
 			uiacct.QuotaDetails(c, q)
@@ -542,11 +584,7 @@ func (a *Page) usageDetails(c *ui.Context, p *chatPane) {
 	if u.Fraction != nil {
 		uiacct.UsageBar(c, min(max(*u.Fraction, 0), 1), contextColor(widget.Of(c), u.Level)).Label(locales.ComposerContextUsage())
 	}
-	var latest, older []chat.ModelOption
-	if s := a.modelLists[modelListKey(p.src.Backend, p.tool())]; s != nil {
-		latest, older = s.choices()
-	}
-	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, latest, older), "\n")).FontSize(12).TextColor(t.TextMuted)
+	ui.Text(c, strings.Join(contextNotes(u, p.state.Models, spec.LatestOptions, spec.OlderOptions), "\n")).FontSize(12).TextColor(t.TextMuted)
 	ui.Divider(c)
 	ui.Text(c, locales.ComposerTotals(len(u.Turns))).FontSize(13).Bold()
 	statRow(c, locales.ComposerInput(), usage.FormatTokens(u.Total.Input))

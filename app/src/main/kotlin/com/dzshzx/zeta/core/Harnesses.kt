@@ -17,4 +17,18 @@ object Harnesses {
 
     fun cliName(harness: String): String =
         if (normalize(harness) == AGY) "Antigravity CLI" else "Claude Code"
+
+    /**
+     * 按工具规整权限模式与全部放行：Antigravity 将旧的 `bypassPermissions` 转为 `auto` 并开启全部放行；非 Antigravity 一律关闭全部放行。
+     */
+    fun normalizePermission(
+        harness: String,
+        mode: String,
+        allowAll: Boolean,
+    ): Pair<String, Boolean> =
+        if (normalize(harness) == AGY) {
+            if (mode == "bypassPermissions") "auto" to true else mode to allowAll
+        } else {
+            mode to false
+        }
 }

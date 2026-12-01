@@ -195,7 +195,7 @@ class Conversation(
     val openKey: String
         get() = sessionId ?: key
 
-    /** 这个对话指定的模型（"default" 是 Claude Code 的默认模型）；null 是不指定。界面显示的是 [shownModel]。 */
+    /** 这个对话指定的模型（"default" 是 Claude Code 的默认模型）；null 是不指定。界面显示的是 [shownModelName]。 */
     val model: String?
         get() = state.model
 
@@ -206,10 +206,6 @@ class Conversation(
     /** Claude Code 报的、这个对话实际在用的模型；还不知道时是 null。 */
     val reportedModel: String?
         get() = state.reportedModel
-
-    /** 顶栏显示的模型：指定了的就是它，没指定时是 Claude Code 报的；都不知道时是 null，即所在主机的默认模型。 */
-    val shownModel: String?
-        get() = model ?: reportedModel
 
     /** 中枢算好的模型菜单、可用性与当前模型展示（`composer.model`）。 */
     val composerModel: ComposerModelMenu
@@ -240,9 +236,16 @@ class Conversation(
     val shownPermissionMode: String?
         get() = state.mode.shown.ifEmpty { null } ?: hub.defaultPermissionMode(backend, harness)
 
-    /** 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢还没推来时为空。 */
+    /**
+     * 权限模式按钮上显示的字（中枢按工具和界面语言出好：未选时 Claude 为「默认权限」、Antigravity 为「默认模式」）；中枢未推来模式但本端已有主机默认模式时，从
+     * [permissionModes] 查找其标签（找不到为空，由界面按本地标签兜底）。
+     */
     val permissionModeLabel: String
-        get() = state.modeLabel
+        get() {
+            if (state.mode.shown.isNotEmpty()) return state.modeLabel
+            val fallback = hub.defaultPermissionMode(backend, harness) ?: return state.modeLabel
+            return state.modes.firstOrNull { it.first == fallback }?.second.orEmpty()
+        }
 
     /** 这个对话的工具能选的模式（中枢给的，名字已按界面语言出好）；中枢还没推来时是空的。 */
     val permissionModes: List<Pair<String, String>>
@@ -429,8 +432,6 @@ class Conversation(
             text = text,
             images = images,
             files = files,
-            mode = null,
-            rules = null,
             onFailed = { reason ->
                 sending = false
                 putBack(QueuedMessage(UUID.randomUUID().toString(), text, attachments, files))

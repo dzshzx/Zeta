@@ -58,6 +58,26 @@ internal class HubClientBinding(
         return next
     }
 
+    /** 经 [obtain] 取得客户端并按需拉起子进程、触发一次初始全量快照；失败时回滚 [initialSynced] 并返回 null。 */
+    fun obtainSynced(initialSynced: AtomicBoolean, failureLabel: String): ZetaHubClient? {
+        val client = obtain() ?: return null
+        if (initialSynced.compareAndSet(false, true)) {
+            runCatching {
+                client.start()
+                client.ensureInitialSnapshot()
+            }
+                .onFailure { err ->
+                    initialSynced.set(false)
+                    DiagLog.warn(
+                        DiagTopic.App,
+                        "拉取 zeta-hub 初始快照失败（$failureLabel）：${err.message ?: err.javaClass.simpleName}",
+                    )
+                    return null
+                }
+        }
+        return client
+    }
+
     private fun detach(old: ZetaHubClient) {
         deltaListener?.let(old::removeDeltaListener)
         eventListener?.let(old::removeEventListener)

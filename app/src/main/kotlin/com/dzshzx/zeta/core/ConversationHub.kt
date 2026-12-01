@@ -66,6 +66,11 @@ class ConversationHub(val platform: HubPlatform) {
     var devicesSynced: Boolean = false
         private set
 
+    /** 中枢用户偏好（`prefs`）是否已同步过至少一次。 */
+    @Volatile
+    var prefsSynced: Boolean = false
+        private set
+
     private var hubRemoteHosts by mutableStateOf<List<RemoteHost>>(emptyList())
     private var hubLocalCustomName by mutableStateOf<String?>(null)
     private var hubLocalDefaultCwd by mutableStateOf<String?>(null)
@@ -161,6 +166,7 @@ class ConversationHub(val platform: HubPlatform) {
         hubAutoUpdateCheck = prefs.autoUpdateCheck
         hubUpdateCheckedAt = prefs.updateCheckedAt
         hubUpdateNotified = prefs.updateNotified
+        prefsSynced = true
     }
 
     /** 设备 [backend] 上 Zeta 启动 Claude 对话的本地选项（自动压缩、压缩时机、自动标题）。 */
@@ -318,7 +324,7 @@ class ConversationHub(val platform: HubPlatform) {
     val defaultVia: RemoteHost.Via
         get() = RemoteHost.Via.Direct
 
-    /** 远程主机 [id] 上有对话在进行：在回答、等你确认，或还有后台任务在跑。这时不改它的连法（[changeVia]）。 */
+    /** 远程主机 [id] 上有对话在进行：在回答、等你确认，或还有后台任务在跑。这时不改它的连法（[applyViaChanged]）。 */
     fun hostWorking(id: String): Boolean = liveConversations.any { it.backend == id && it.active }
 
     /**
@@ -410,27 +416,6 @@ class ConversationHub(val platform: HubPlatform) {
             )
         hubRemoteHosts = hubRemoteHosts.map { if (it.id == id) updated else it }
         Harnesses.ALL.forEach { h -> resetModels(id, h) }
-        return true
-    }
-
-    /**
-     * 把远程主机 [id] 改成连法 [via]：地址 [target] 已经按这种连法写好（[RemoteHosts.targetFor]）、检查过能连上， 直连的 [hostKey]
-     * 是检查时记下的主机公钥。对话进程是按原来的连法接着的，所以那台上有对话在进行（[hostWorking]）时不改、 返回 false；闲着的放开（进程留给那台的闲置超时，下次发消息时
-     * 经新的连法接上）。在主线程上调用。
-     */
-    fun changeVia(
-        id: String,
-        via: RemoteHost.Via,
-        target: String,
-        hostKey: String?,
-        key: String? = null,
-    ): Boolean {
-        if (!applyViaChanged(id, via, target, hostKey, key)) return false
-        deviceBridge?.let { bridge ->
-            thread(name = "zeta-setvia", isDaemon = true) {
-                bridge.setDeviceVia(id, via, target, hostKey, key)
-            }
-        }
         return true
     }
 
@@ -873,10 +858,41 @@ class ConversationHub(val platform: HubPlatform) {
         previous.close()
     }
 
+    /** 常用指令（聊天页输入框左边的“+”里），经 [composerBridge] 持久化到共用中枢。 */
+    val prompts: PromptList =
+        object : PromptList {
+            override val observed: List<SavedPrompt>
+                get() = composerBridge?.observedPrompts.orEmpty()
+
+            override fun load(): List<SavedPrompt> = composerBridge?.loadPrompts().orEmpty()
+
+            override fun replace(list: List<SavedPrompt>): List<SavedPrompt> =
+                composerBridge?.replacePrompts(list).orEmpty()
+
+            override fun add(
+                name: String,
+                text: String,
+                dedupe: Boolean,
+            ): Result<List<SavedPrompt>> =
+                composerBridge?.addPrompt(name, text, dedupe)
+                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
+
+            override fun edit(id: String, name: String, text: String): Result<List<SavedPrompt>> =
+                composerBridge?.updatePrompt(id, name, text)
+                    ?: Result.failure(IllegalStateException("composer bridge not attached"))
+
+            override fun remove(id: String): List<SavedPrompt> =
+                composerBridge?.removePrompt(id).orEmpty()
+
+            override fun move(id: String, delta: Int): List<SavedPrompt> =
+                composerBridge?.movePrompt(id, delta).orEmpty()
+        }
+
     /** 挂载配置与默认值桥接（替换旧桥接时会关闭旧实例）。 */
     fun attachConfigBridge(bridge: ConfigHubBridge) {
         val previous = configBridge
         configBridge = bridge
+        prefsSynced = false
         if (previous != null && previous !== bridge) previous.close()
     }
 
@@ -884,6 +900,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun detachConfigBridge() {
         val previous = configBridge ?: return
         configBridge = null
+        prefsSynced = false
         previous.close()
     }
 
@@ -1058,8 +1075,9 @@ class ConversationHub(val platform: HubPlatform) {
         val firstSync = !devicesSynced
         val before = hubRemoteHosts.associateBy { it.id }
         val prevLocalCwd = hubLocalDefaultCwd
-        if (patch.devicesUpdated) {
-            hubRemoteHosts = patch.remoteHosts.orEmpty()
+        val remoteHosts = patch.remoteHosts
+        if (remoteHosts != null) {
+            hubRemoteHosts = remoteHosts
             patch.localDefaultCwd?.let { hubLocalDefaultCwd = it }
             if (patch.localCustomName != null || patch.hasLocalDevice) {
                 hubLocalCustomName = patch.localCustomName
@@ -1068,8 +1086,8 @@ class ConversationHub(val platform: HubPlatform) {
         }
         if (patch.localNameUpdated) hubLocalCustomName = patch.localName
         applyHubSelection(patch)
-        if (patch.devicesUpdated || patch.full) devicesSynced = true
-        if (patch.devicesUpdated) {
+        if (remoteHosts != null || patch.full) devicesSynced = true
+        if (remoteHosts != null) {
             reconcileHubHostChanges(before, hubRemoteHosts, firstSync, prevLocalCwd)
         } else if (patch.backendUpdated && current.backend != backend) {
             renewBlank()
@@ -1080,11 +1098,11 @@ class ConversationHub(val platform: HubPlatform) {
         if (patch.backendUpdated && !patch.backend.isNullOrEmpty()) {
             rawBackend = patch.backend
         }
-        if (!patch.listedUpdated) return
+        val listed = patch.listed ?: return
         val hasDevices =
-            if (patch.devicesUpdated) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
+            if (patch.remoteHosts != null) patch.hasLocalDevice || hubRemoteHosts.isNotEmpty()
             else hubRemoteHosts.isNotEmpty() || platform.local != null
-        if (hasDevices) rawPaneAll = patch.listed.isNullOrEmpty()
+        if (hasDevices) rawPaneAll = listed.isEmpty()
     }
 
     private fun syncDefaultHarnessesFromHub(harnesses: Map<String, String>) {

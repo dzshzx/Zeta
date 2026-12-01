@@ -282,3 +282,25 @@ func TestForgetDraftsConcurrentSafe(t *testing.T) {
 		}
 	}
 }
+
+// 附件开始上传时 entry 为空，传完后在原 *draftFile 上原地写入 entry；trackDraft 必须感知该变化并落盘。
+func TestDraftTracksInPlaceFileUploadEntry(t *testing.T) {
+	f := newChatFixture(t)
+	f.click(t, "修登录页")
+	pending := &draftFile{id: f.app.pane.att.id(), name: "report.pdf", size: 1024}
+	f.app.pane.att.files = append(f.app.pane.att.files, pending)
+	f.tt.Frame()
+	f.tt.Advance(draftSaveDelay)
+	if saved := drafts.Decode(draftsOnDisk(t, f)); len(saved) != 0 {
+		t.Fatalf("上传中附件不应提前落盘：%+v", saved)
+	}
+
+	// 模拟上传完成：不替换切片也不换指针，仅原地填充 entry。
+	pending.entry = "/home/box/.cache/zeta/files/u1/report.pdf"
+	f.tt.Frame()
+	f.tt.Advance(draftSaveDelay)
+	saved := drafts.Decode(draftsOnDisk(t, f))
+	if len(saved) != 1 || len(saved[0].Files) != 1 || saved[0].Files[0].Entry != pending.entry {
+		t.Fatalf("上传完成后草稿未更新：%+v", saved)
+	}
+}
