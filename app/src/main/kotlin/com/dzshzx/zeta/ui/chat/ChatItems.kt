@@ -659,11 +659,13 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     val detail =
         when (step) {
             is ThinkingStep -> step.text
-            // 展开时才去取，取到以前不画
-            is ToolStep ->
-                rememberToolDetail(step.name, step.input, load = expanded)
-                    ?.let { toolDetail(it, step.resultSaid()) }
-                    .orEmpty()
+            // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
+            is ToolStep -> {
+                val presented = rememberToolDetail(step.name, step.input, load = expanded)
+                if (expanded || presented != null)
+                    toolDetail(presented.orEmpty(), step.resultSaid())
+                else ""
+            }
         }
     val images = (step as? ToolStep)?.images.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
