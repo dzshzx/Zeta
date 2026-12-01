@@ -1081,6 +1081,8 @@ private fun SyncChatEntry(
     conversation: Conversation,
     usable: Boolean,
 ) {
+    // 空白新对话没开成时由这里再开：进聊天页、设备可用状态变了、换了对话时。中枢晚起来时不另等它，
+    // 它的第一份设备快照会换上新的空白对话（ConversationHub.renewBlank），这里跟着换了对话再开一次
     LaunchedEffect(hub, conversation, usable) { if (usable) conversation.ensureOpened() }
     LaunchedEffect(hub, conversation.backend, conversation.harness, usable) {
         if (usable) hub.refreshClaudeDefaults(conversation.backend, conversation.harness)
