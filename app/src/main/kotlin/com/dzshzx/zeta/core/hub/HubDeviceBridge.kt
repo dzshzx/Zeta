@@ -47,9 +47,6 @@ interface DeviceHubBridge {
     /** 修改设备 [id]（含 `local`）的自定义设备名；空串表示清除。 */
     fun renameDevice(id: String, name: String)
 
-    /** 同步修改设备 [id] 的自定义设备名。阻塞，在后台线程调用。 */
-    fun renameDeviceSync(id: String, name: String): Result<Unit>
-
     /** 修改设备 [id]（含 `local`）的默认工作目录（绝对路径）。 */
     fun setDeviceCwd(id: String, path: String)
 

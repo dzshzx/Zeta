@@ -10,8 +10,7 @@
 # 放数据：测试版私有目录按共用中枢存法写入——files/hub/zeta.json（设备清单 remoteHosts、归中枢的设置、常用指令 savedPrompts、
 # 本机默认目录）、files/hub/zeta_drafts.json（草稿）、files/hub/drafts/<图片号>（草稿图片）；置顶直接写进核心的
 # ~/.config/zeta-dev/pinned（一行一个会话 ID）；shared_prefs/zeta.xml 仅保留原有的 Linux 环境等设置、Android 独有项
-# （keepScreenOn=false）和本机自定义名 localName，不含已收进中枢的键。本机自定义名照 v0.7.30 的存法只放在 zeta.xml：
-# 那一版的中枢不认它，v0.7.31 起的版本启动后把它搬进 files/hub/zeta.json 并从 zeta.xml 删掉（旧版本就是这样的版本时由它自己搬）。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
+# （keepScreenOn=false），不含已收进中枢的键。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
 # 再覆盖安装当前构建，核对五类数据与界面上的新对话草稿、常用指令列表都在。
 #
 # 不破坏环境：测试前把测试版的 shared_prefs、files/hub、files/drafts 挪到 /data/local/tmp 下（同一个分区里改名，所有者和
@@ -40,7 +39,6 @@ ID=$(cat /proc/sys/kernel/random/uuid)
 SESSION_DIR=/tmp/zeta-upgrade-test
 HOST_ID=r-upgrade # 远程主机的编号要以 r- 开头，否则中枢读盘时当坏条目跳过
 HOST_NAME=升级测试主机
-LOCAL_NAME=升级测试本机
 LOCAL_CWD=/tmp
 PROMPT_ID=upgrade-prompt-1
 PROMPT_TEXT="upgrade test prompt $ID"
@@ -55,7 +53,7 @@ NOW_MS=$(($(date +%s) * 1000))
 PINNED_FILE=$ROOTFS/home/$ZETA_LINUX_USER/.config/zeta-dev/pinned
 # 写测试 zeta.xml 前去掉这些键，确保 zeta.xml 只留 Linux 环境和 Android 独有设置，不带任何旧中枢键
 STRIP_XML_KEYS="remoteHosts backend paneAll sessionSort dark autoLoadRemoteImages autoUpdateCheck updateCheckedAt updateNotified \
-remoteClaude autoCompact autoCompactPercent autoTitle harness localName keepScreenOn pinnedSessions savedPrompts \
+remoteClaude autoCompact autoCompactPercent autoTitle harness keepScreenOn pinnedSessions savedPrompts \
 hubMigratedSettings hubMigratedPins hubMigratedDrafts"
 
 hosts_json=$(jq -nc --arg id "$HOST_ID" --arg name "$HOST_NAME" \
@@ -92,11 +90,10 @@ hub_json=$(jq -nc \
   }')
 hub_drafts_json=$(jq -nc --arg drafts "$drafts_payload" '{drafts: {t: "s", v: $drafts}}')
 
-# 放进 zeta.xml 的测试键：Android 独有的一项，和 v0.7.30 只存在这里的本机自定义名；其余保留原环境配置
+# 放进 zeta.xml 的测试键：Android 独有的一项；其余保留原环境配置
 seed_xml_lines() {
   cat <<EOF
     <boolean name="keepScreenOn" value="false" />
-    <string name="localName">$LOCAL_NAME</string>
 EOF
 }
 
@@ -199,7 +196,7 @@ for x in $BK/shared_prefs/*.xml; do case \${x##*/} in zeta.xml | zeta_drafts.xml
 run-as $PKG sh -c 'cat > files/hub/zeta.json' < $WORK/zeta.json && \
 run-as $PKG sh -c 'cat > files/hub/zeta_drafts.json' < $WORK/zeta_drafts.json && \
 run-as $PKG sh -c 'cat > files/hub/drafts/$IMAGE_ID' < $WORK/image; rc=\$?; am force-stop $PKG; exit \$rc"
-for k in rootfs keepScreenOn localName; do
+for k in rootfs keepScreenOn; do
   [[ -n $(vd prefs "$k") ]] || { echo "放进 zeta.xml 的数据不全：没有 $k"; exit 1; }
 done
 
@@ -210,8 +207,7 @@ snapshot() {
 echo -n 'drafts '; cat $D/files/hub/zeta_drafts.json 2>/dev/null | tr -d '\n'; echo; \
 echo \"image \$(md5sum $D/files/hub/drafts/$IMAGE_ID 2>/dev/null | cut -d' ' -f1)\"; \
 grep -qE '^$ID( |\$)' $PINNED_FILE 2>/dev/null && echo core-pinned; \
-grep -q 'name=\"keepScreenOn\" value=\"false\"' $D/shared_prefs/zeta.xml && echo android-kept; \
-grep -q 'name=\"localName\"' $D/shared_prefs/zeta.xml && echo xml-localname; true" | tr -d '\r')
+grep -q 'name=\"keepScreenOn\" value=\"false\"' $D/shared_prefs/zeta.xml && echo android-kept; true" | tr -d '\r')
 }
 snap_field() { sed -n "s/^$1 //p" <<<"$SNAP"; }
 
@@ -279,14 +275,6 @@ android_ok() {
   grep -qx android-kept <<<"$SNAP"
 }
 
-# 本机自定义名搬进中枢：新版本启动后 zeta.json 里有它，zeta.xml 里那一项删掉了（只在升级后核对）
-localname_ok() {
-  WHY="zeta.json 里没有从 zeta.xml 搬来的本机自定义名"
-  json_check '.localName.v == $name' --arg name "$LOCAL_NAME" || return 1
-  WHY="本机自定义名搬进 zeta.json 后，zeta.xml 里的 localName 还在"
-  ! grep -qx xml-localname <<<"$SNAP"
-}
-
 CATS=(settings pins drafts prompts android)
 
 echo "冷启动 $FROM，打开常用指令确认它读得出 files/hub/zeta.json"
@@ -306,13 +294,6 @@ for c in "${CATS[@]}"; do
     exit 1
   fi
 done
-# 旧版本跑过以后，本机自定义名要么还在 zeta.xml（v0.7.30：它不搬），要么已经在 zeta.json（v0.7.31 起旧版本自己搬）；
-# 两处都没有就是数据没放成
-if ! grep -qx xml-localname <<<"$SNAP" && ! json_check '.localName.v == $name' --arg name "$LOCAL_NAME"; then
-  echo "$FROM 跑过以后本机自定义名既不在 zeta.xml 也不在 zeta.json，这次升级测试不算数"
-  exit 1
-fi
-CATS+=(localname)
 
 # ---- 覆盖安装当前构建，核对五类数据与界面 ----
 echo "覆盖安装当前构建（$NEW_VERSION）"
@@ -360,4 +341,4 @@ done
 if [[ -n $ui_draft ]]; then row 界面草稿 通过 "输入框里是新对话的草稿"; else row 界面草稿 失败 "输入框里没出现新对话的草稿"; fail=1; fi
 if [[ -n $ui_prompt ]]; then row 界面指令 通过 "常用指令列表里有这一条"; else row 界面指令 失败 "常用指令列表里没出现这一条"; fail=1; fi
 ((fail == 0)) || { echo "从 $FROM 升级到 $NEW_VERSION 有数据没过来"; exit 1; }
-echo "从 $FROM 升级到 $NEW_VERSION：设备清单、设置、置顶、草稿、常用指令、本机自定义名都在"
+echo "从 $FROM 升级到 $NEW_VERSION：设备清单、设置、置顶、草稿、常用指令都在"
