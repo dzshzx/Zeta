@@ -22,12 +22,15 @@ func apkAsset(version string) string { return "Zeta-v" + version + ".apk" }
 // msiAsset 是 Windows 桌面版的安装包（未做代码签名）。
 func msiAsset(version string) string { return "Zeta-v" + version + ".msi" }
 
-// assetNames 是一次 Release 的资产，按名字排好：手机的 APK、它的 .sha256 和 update.json；desktop 时再加桌面版的
-// MSI 和它的 .sha256（发布时是全套；tools/install.sh 只下手机的那几个）。
-func assetNames(version string, desktop bool) []string {
+// assetNames 是一次 Release 的资产，按名字排好：手机的 APK、它的 .sha256 和 update.json；full 时再加桌面版的
+// MSI、它的 .sha256 和主机自己下载的两份 zeta-helper（发布时是全套；tools/install.sh 只下手机的那几个）。
+func assetNames(version string, full bool) []string {
 	names := []string{apkAsset(version), apkAsset(version) + ".sha256", updateFile}
-	if desktop {
+	if full {
 		names = append(names, msiAsset(version), msiAsset(version)+".sha256")
+		for _, arch := range helperArches {
+			names = append(names, helperAsset(arch))
+		}
 	}
 	slices.Sort(names)
 	return names
@@ -92,7 +95,7 @@ func commitTitles(previous, commit string) ([]string, error) {
 }
 
 // writeAssets 把签好的包拷成 Zeta-vX.Y.Z.apk，桌面版的 msi 拷成 Zeta-vX.Y.Z.msi，各写一个 .sha256（sha256sum 的格式），
-// 再写 update.json。u 里与这两个文件有关的字段（apk、url、size、sha256 和 msi 开头的四项）由这里填。
+// 再写 update.json；APK 里带的两份 zeta-helper 各写成一个资产（见 writeHelpers）。u 里与这两个文件有关的字段（apk、url、size、sha256 和 msi 开头的四项）由这里填。
 func writeAssets(dir, apk, msi, repo string, u update) (update, error) {
 	download := "https://github.com/" + repo + "/releases/download/" + u.Tag + "/"
 	var err error
@@ -104,6 +107,9 @@ func writeAssets(dir, apk, msi, repo string, u update) (update, error) {
 	u.APK = apkAsset(u.VersionName)
 	u.URL = download + u.APK
 	if u.Size, u.SHA256, err = copyWithChecksum(apk, filepath.Join(dir, u.APK)); err != nil {
+		return u, err
+	}
+	if err := writeHelpers(dir, apk); err != nil {
 		return u, err
 	}
 	data, err := json.MarshalIndent(u, "", "  ")
@@ -129,10 +135,10 @@ func copyWithChecksum(src, dst string) (int64, string, error) {
 	return info.Size(), sum, os.WriteFile(dst+".sha256", []byte(sum+"  "+filepath.Base(dst)+"\n"), 0o644)
 }
 
-// checkAssets 核对一套资产：正好是 assetNames 那几个文件（desktop 时含桌面版的 MSI），各个 .sha256 对得上，
-// update.json 写的版本和 APK 的文件名、地址、大小、sha256 与文件相符；desktop 时 msi 开头的四项也要与 MSI 相符
-// （check-download 只下手机的那几个，不管它们）。返回读到的 update.json。
-func checkAssets(dir, version string, desktop bool) (update, error) {
+// checkAssets 核对一套资产：正好是 assetNames 那几个文件（full 时含桌面版的 MSI 和两份 zeta-helper），各个 .sha256 对得上，
+// update.json 写的版本和 APK 的文件名、地址、大小、sha256 与文件相符；full 时 msi 开头的四项也要与 MSI 相符，
+// 两份 zeta-helper 解开后要和 APK 里带的相同（check-download 只下手机的那几个，不管它们）。返回读到的 update.json。
+func checkAssets(dir, version string, full bool) (update, error) {
 	var u update
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -143,7 +149,7 @@ func checkAssets(dir, version string, desktop bool) (update, error) {
 		names = append(names, e.Name())
 	}
 	slices.Sort(names)
-	if want := assetNames(version, desktop); !slices.Equal(names, want) {
+	if want := assetNames(version, full); !slices.Equal(names, want) {
 		return u, fmt.Errorf("%s 里是 %v，应该正好是 %v", dir, names, want)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, updateFile))
@@ -161,7 +167,7 @@ func checkAssets(dir, version string, desktop bool) (update, error) {
 		problems = append(problems, fmt.Errorf("%s 缺 versionCode、certificateSha256 或 sourceCommit", updateFile))
 	}
 	files := []listed{{"apk", "url", "size", "sha256", u.APK, u.URL, u.Size, u.SHA256, apkAsset(version)}}
-	if desktop {
+	if full {
 		files = append(files, listed{"msi", "msiUrl", "msiSize", "msiSha256", u.MSI, u.MSIURL, u.MSISize, u.MSISHA256, msiAsset(version)})
 	}
 	for _, f := range files {
@@ -170,6 +176,11 @@ func checkAssets(dir, version string, desktop bool) (update, error) {
 			return u, err
 		}
 		problems = append(problems, found...)
+	}
+	if full {
+		if err := checkHelpers(dir, filepath.Join(dir, apkAsset(version))); err != nil {
+			problems = append(problems, err)
+		}
 	}
 	return u, errors.Join(problems...)
 }

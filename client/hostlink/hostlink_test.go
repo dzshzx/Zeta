@@ -1,11 +1,16 @@
 package hostlink
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -90,7 +95,7 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 		}
 	}
 	other := b.file(t, ".cache/"+testName+"/bin/other-0123456789abcdef", "other program", 0o755)
-	if r, err := program.Ensure(b.shell.plainExec(30*time.Second), testName); err != nil || r.Code != 0 {
+	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure: %v %+v", err, r)
 	}
 	// 装上的是能跑的那一份
@@ -118,11 +123,132 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	// 装好了就不再传程序
 	before := info.ModTime()
 	time.Sleep(20 * time.Millisecond)
-	if r, err := program.Ensure(b.shell.plainExec(30*time.Second), testName); err != nil || r.Code != 0 {
+	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure again: %v %+v", err, r)
 	}
 	if after, _ := os.Stat(installed); !after.ModTime().Equal(before) {
 		t.Error("installed again")
+	}
+}
+
+// counting 包着设备的 Transport，数经标准输入传过去多少字节（这一头传程序的量）。
+type counting struct {
+	Transport
+	sent atomic.Int64
+}
+
+func (c *counting) Run(command string, stdin []byte, timeout time.Duration, plain bool) (sshlink.Result, error) {
+	c.sent.Add(int64(len(stdin)))
+	return c.Transport.Run(command, stdin, timeout, plain)
+}
+
+// downloads 起一个下载站：/<架构> 上是 content(架构)（nil 是 404），返回地址和被请求的次数。
+func downloads(t *testing.T, content func(arch string) []byte) (func(arch string) string, *atomic.Int32) {
+	t.Helper()
+	var hits atomic.Int32
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		data := content(strings.TrimPrefix(r.URL.Path, "/"))
+		if data == nil {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write(data)
+	}))
+	t.Cleanup(site.Close)
+	return func(arch string) string { return site.URL + "/" + arch }, &hits
+}
+
+// installedOnly 核对设备上装好了 program、能跑，bin 目录里只有它和链接（临时文件不留）。
+func (b *box) installedOnly(t *testing.T, program *Program) {
+	t.Helper()
+	if r, err := b.shell.Run(program.Command(testName, "ls", b.server.Home), nil, 30*time.Second, true); err != nil || r.Code != 0 ||
+		!strings.Contains(r.Stdout, `"zeta_ls"`) {
+		t.Fatalf("装上的跑不起来：%v %+v", err, r)
+	}
+	entries, err := os.ReadDir(filepath.Join(b.server.Home, ".cache", testName, "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	if want := []string{ZetaHelper, ZetaHelper + "-" + program.Version}; !slices.Equal(names, want) {
+		t.Errorf("bin 目录里是 %q，要 %q", names, want)
+	}
+}
+
+// 有下载地址时主机自己下载装上，这一头一个字节的程序都不传（手机在蜂窝网络上传十几 MB 要几分钟）。
+func TestEnsureDownloadsOnTheHost(t *testing.T) {
+	b := newBox(t)
+	link := &counting{Transport: b.shell.Transport}
+	shell := NewShellWithTransport(link, testName)
+	program := testHelper()
+	var hits *atomic.Int32
+	program.Download, hits = downloads(t, func(arch string) []byte { return packed(t, helperBinaries[arch]) })
+	if r, err := program.Ensure(shell); err != nil || r.Code != 0 {
+		t.Fatalf("ensure: %v %+v", err, r)
+	}
+	b.installedOnly(t, program)
+	if hits.Load() != 1 || link.sent.Load() != 0 {
+		t.Errorf("下载了 %d 次、这一头传了 %d 字节，要下载 1 次、不传", hits.Load(), link.sent.Load())
+	}
+}
+
+// 主机下不成（下载站没有这个文件、给的不是这一份、连不上）时改由这一头传，装上的是这一头带着的那一份。
+func TestEnsureUploadsWhenDownloadFails(t *testing.T) {
+	unreachable := func(string) string { return "http://127.0.0.1:1/zeta-helper.gz" }
+	cases := map[string]func(t *testing.T) func(arch string) string{
+		"没有这个文件": func(t *testing.T) func(string) string {
+			url, _ := downloads(t, func(string) []byte { return nil })
+			return url
+		},
+		"不是这一份": func(t *testing.T) func(string) string {
+			url, _ := downloads(t, func(string) []byte { return packed(t, []byte("别的程序")) })
+			return url
+		},
+		"不是压缩过的": func(t *testing.T) func(string) string {
+			url, _ := downloads(t, func(arch string) []byte { return helperBinaries[arch] })
+			return url
+		},
+		"连不上": func(*testing.T) func(string) string { return unreachable },
+	}
+	for name, download := range cases {
+		t.Run(name, func(t *testing.T) {
+			b := newBox(t)
+			link := &counting{Transport: b.shell.Transport}
+			program := testHelper()
+			program.Download = download(t)
+			if r, err := program.Ensure(NewShellWithTransport(link, testName)); err != nil || r.Code != 0 {
+				t.Fatalf("ensure: %v %+v", err, r)
+			}
+			b.installedOnly(t, program)
+			if link.sent.Load() == 0 {
+				t.Error("这一头没传")
+			}
+		})
+	}
+}
+
+// 同一台上几处同时要装（会话列表、对话各一条连接同时连上）只装一次，后到的等它装完直接用：各装各的会把同一份程序在同一条上行上传几遍。
+func TestConcurrentEnsureInstallsOnce(t *testing.T) {
+	b := newBox(t)
+	link := &counting{Transport: b.shell.Transport}
+	shell := NewShellWithTransport(link, testName)
+	program := testHelper()
+	var wg sync.WaitGroup
+	for range 6 {
+		wg.Go(func() {
+			if r, err := program.Ensure(shell); err != nil || r.Code != 0 {
+				t.Errorf("ensure: %v %+v", err, r)
+			}
+		})
+	}
+	wg.Wait()
+	b.installedOnly(t, program)
+	if once := int64(len(packed(t, helperBinaries[runtime.GOARCH]))); link.sent.Load() != once {
+		t.Errorf("传了 %d 字节，要只传一次的 %d 字节", link.sent.Load(), once)
 	}
 }
 

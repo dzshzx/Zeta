@@ -21,7 +21,8 @@ func linuxName(release bool) string {
 	return "zeta-dev"
 }
 
-// LoadProgram 从编进程序的 assets 里取程序 name（如 hostlink.ZetaHelper，也是 assets 里的目录名）的两份。
+// LoadProgram 从编进程序的 assets 里取程序 name（如 hostlink.ZetaHelper，也是 assets 里的目录名）的两份。正式版的还带下载地址：
+// 主机装它时自己从这个版本的 Release 下载，下不动才由这一头传（见 hostlink.Program.Ensure）。
 func LoadProgram(name string) (*hostlink.Program, error) {
 	binaries := map[string][]byte{}
 	for _, arch := range hostlink.Arches {
@@ -31,5 +32,17 @@ func LoadProgram(name string) (*hostlink.Program, error) {
 		}
 		binaries[arch] = data
 	}
-	return hostlink.NewProgram(name, binaries), nil
+	program := hostlink.NewProgram(name, binaries)
+	program.Download = programDownload(name, appversion.Current())
+	return program, nil
+}
+
+// programDownload 给出版本 v 的程序 name 各架构的下载地址：正式版是那个版本的 Release 里的资产 <name>-linux-<架构>.gz
+// （tools/release 的 helperAsset 从 APK 里带的那一份压出来的）；别的构建没有 Release，返回 nil。
+func programDownload(name string, v appversion.Version) func(arch string) string {
+	if !v.Release() {
+		return nil
+	}
+	base := appversion.Repo + "/releases/download/" + appversion.SourceRef(v.Name) + "/" + name + "-linux-"
+	return func(arch string) string { return base + arch + ".gz" }
 }

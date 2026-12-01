@@ -440,7 +440,9 @@ func commandExitCode(err error) int {
 // 每次启动时的环境名由快照按同一优先级决定，transport 只存调用方给的名字。
 func NewLocalShell(env *DebianEnv, linuxName string) Shell {
 	name := resolveLinuxName(env.Config().LinuxName, linuxName)
-	return NewShellWithTransport(debianNamedTransport{env: env, linuxName: linuxName}, name)
+	shell := NewShellWithTransport(debianNamedTransport{env: env, linuxName: linuxName}, name)
+	shell.SameDevice = true
+	return shell
 }
 
 type debianNamedTransport struct {

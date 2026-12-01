@@ -105,6 +105,8 @@ func remoteLinkProblem(hostName string, r sshlink.Result) string {
 type Shell struct {
 	Name      string // Zeta 在那边的目录名（ZETA_NAME）：同一个包的几个客户端用同一个，见 RemoteCommand
 	Transport Transport
+	// SameDevice：那边就在这台设备上（本机 Debian），传过去不走网络。装程序时直接传，不让它去下载（见 Program.Ensure）。
+	SameDevice bool
 }
 
 // NewShell 是设备 h 上的直连 Shell，目录名是 name（ZETA_NAME），时区照这台电脑的。

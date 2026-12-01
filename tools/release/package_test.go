@@ -1,7 +1,9 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,13 +15,41 @@ func sampleUpdate() update {
 		Notes: formatNotes([]string{"feat(a): 一", "fix(b): 二"}), Certificate: newCert, SourceCommit: "c0ffee"}
 }
 
-// writeSample 在临时目录里写一套资产，APK 的内容是 "apk"，MSI 的是 "msi"。
-func writeSample(t *testing.T) (string, update) {
+// sampleAPK 在临时目录里写一个带两份 zeta-helper 的 APK（只有这两个文件的 zip），返回路径和字节数。
+func sampleAPK(t *testing.T) (string, int64) {
 	t.Helper()
-	apk := filepath.Join(t.TempDir(), "signed.apk")
-	if err := os.WriteFile(apk, []byte("apk"), 0o644); err != nil {
+	path := filepath.Join(t.TempDir(), "signed.apk")
+	f, err := os.Create(path)
+	if err != nil {
 		t.Fatal(err)
 	}
+	z := zip.NewWriter(f)
+	for _, arch := range helperArches {
+		w, err := z.Create("assets/zeta-helper/linux-" + arch)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := w.Write([]byte("helper for " + arch)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := z.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path, info.Size()
+}
+
+// writeSample 在临时目录里写一套资产，APK 是 sampleAPK，MSI 的内容是 "msi"。
+func writeSample(t *testing.T) (string, update) {
+	t.Helper()
+	apk, _ := sampleAPK(t)
 	msi := filepath.Join(t.TempDir(), "Zeta.msi")
 	if err := os.WriteFile(msi, []byte("msi"), 0o644); err != nil {
 		t.Fatal(err)
@@ -55,7 +85,7 @@ func TestWriteAssets(t *testing.T) {
 		"versionCode": 1234.0, "versionName": "0.7.1", "tag": "v0.7.1", "publishedAt": "2026-11-21T08:00:00Z",
 		"notes": "- feat(a): 一\n- fix(b): 二", "apk": "Zeta-v0.7.1.apk",
 		"url":  "https://github.com/o/r/releases/download/v0.7.1/Zeta-v0.7.1.apk",
-		"size": 3.0, "sha256": sum, "certificateSha256": newCert, "sourceCommit": "c0ffee",
+		"size": float64(u.Size), "sha256": sum, "certificateSha256": newCert, "sourceCommit": "c0ffee",
 		"msi": "Zeta-v0.7.1.msi", "msiUrl": "https://github.com/o/r/releases/download/v0.7.1/Zeta-v0.7.1.msi",
 		"msiSize": 3.0, "msiSha256": msiSum,
 	}
@@ -86,6 +116,17 @@ func TestCheckAssetsCatchesTampering(t *testing.T) {
 			return os.WriteFile(filepath.Join(dir, "Zeta-v0.7.1.msi"), []byte("msi!"), 0o644)
 		}, "与 .sha256 里的"},
 		{"no MSI", func(dir string) error { return os.Remove(filepath.Join(dir, "Zeta-v0.7.1.msi")) }, "应该正好是"},
+		{"no zeta-helper", func(dir string) error { return os.Remove(filepath.Join(dir, "zeta-helper-linux-arm64.gz")) }, "应该正好是"},
+		{"a zeta-helper that is not the APK's", func(dir string) error {
+			data, err := os.ReadFile(filepath.Join(dir, "zeta-helper-linux-arm64.gz"))
+			if err != nil {
+				return err
+			}
+			return os.WriteFile(filepath.Join(dir, "zeta-helper-linux-amd64.gz"), data, 0o644)
+		}, "不一样"},
+		{"a zeta-helper that is not gzip", func(dir string) error {
+			return os.WriteFile(filepath.Join(dir, "zeta-helper-linux-amd64.gz"), []byte("helper for amd64"), 0o644)
+		}, "不是 gzip"},
 		{"update.json for another version", func(dir string) error {
 			return rewriteUpdate(dir, func(u *update) { u.VersionName = "0.7.2" })
 		}, "versionName"},
@@ -117,7 +158,7 @@ func TestCheckAssetsCatchesTampering(t *testing.T) {
 		t.Error("assets of another version fail")
 	}
 	// tools/install.sh 只下手机的那几个：不带 MSI 也核对得过；发布的整套少了 MSI 不行
-	for _, name := range []string{"Zeta-v0.7.1.msi", "Zeta-v0.7.1.msi.sha256"} {
+	for _, name := range []string{"Zeta-v0.7.1.msi", "Zeta-v0.7.1.msi.sha256", "zeta-helper-linux-amd64.gz", "zeta-helper-linux-arm64.gz"} {
 		if err := os.Remove(filepath.Join(dir, name)); err != nil {
 			t.Fatal(err)
 		}
@@ -183,10 +224,7 @@ func TestCommitTitles(t *testing.T) {
 
 func TestRunPackage(t *testing.T) {
 	fakeRepo(t, oldCert+"\n"+newCert+"\n")
-	apk := filepath.Join(t.TempDir(), "signed.apk")
-	if err := os.WriteFile(apk, []byte("apk"), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	apk, apkSize := sampleAPK(t)
 	msi := filepath.Join(t.TempDir(), "Zeta.msi")
 	if err := os.WriteFile(msi, []byte("msi"), 0o644); err != nil {
 		t.Fatal(err)
@@ -208,7 +246,7 @@ func TestRunPackage(t *testing.T) {
 		t.Errorf("assets %+v, %v", u, err)
 	}
 	summary, _ := os.ReadFile(summaryFile)
-	if string(summary) != printed || !strings.Contains(printed, "| Zeta-v0.7.1.apk | 3 | `") || !strings.Contains(printed, "| Zeta-v0.7.1.msi | 3 | `") {
+	if string(summary) != printed || !strings.Contains(printed, fmt.Sprintf("| Zeta-v0.7.1.apk | %d | `", apkSize)) || !strings.Contains(printed, "| zeta-helper-linux-amd64.gz | ") || !strings.Contains(printed, "| Zeta-v0.7.1.msi | 3 | `") {
 		t.Errorf("summary:\n%s", summary)
 	}
 

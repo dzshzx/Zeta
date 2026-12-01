@@ -1,10 +1,14 @@
 package hostlink
 
 import (
+	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"log"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -25,10 +29,16 @@ var Arches = []string{"arm64", "amd64"}
 // Program 是带到设备上跑的 Go 程序（zeta-helper），带 arm64、amd64 两份。
 // 程序不随每条命令传：第一次用时装到那边的 ~/.cache/<ZETA_NAME>/bin/<程序名>-<版本>，之后直接执行装好的。版本是两份程序内容的哈希，
 // 与手机端本机 Debian 单次命令通道（app/.../core/LinuxShell.kt 的 LocalHelper）算法一致，三端安装到同一路径。
+// 装的时候那边先自己下载（Download 给了地址时），下不动再由这一头传过去，见 Ensure。
 type Program struct {
-	Name     string
-	Version  string
+	Name    string
+	Version string
+	// Download 是程序某个架构（Arches 里的写法）的下载地址：内容是那一份 gzip 压过的。没有地方下的（不是正式发版的构建）是 nil。
+	// 下来的按这一头带着的那一份的哈希核对，对不上的不装。
+	Download func(arch string) string
+
 	binaries map[string][]byte
+	queues   sync.Map // Ensure 的排队：主机 → *sync.Mutex
 }
 
 // NewProgram 是由 binaries（键是 Arches 里的架构，arm64、amd64 各一份）组成的程序 name。
@@ -65,13 +75,27 @@ func (p *Program) Command(linuxName, sub string, args ...string) string {
 	return b.String()
 }
 
-// InstallCommand 把经标准输入传来的程序 binary 装上：写进同一目录下的临时文件，核对哈希（传到一半断了的不装），改名成正式的名字，
-// 再删掉这个程序更早的版本，只留最近装的 KeptVersions 份；zeta-helper 还让不带版本的链接指向它（电脑那边 tmux 窗口、
-// Claude Code 的 hook 用这个固定的名字）。
-// 留两份：同一台主机上两个版本的客户端（手机升级了、桌面版还没升）各用各的，不会互相删掉对方的版本、每次调用都重传一遍。
-// 链接先建在临时名字上再改名换过去（rename 是原子的）：几处同时装时 ln -sfn 先删后建，会撞上别人刚建的链接而失败。
+// InstallCommand 把经标准输入传来的程序 binary（gzip 压过的）装上，做法见 installScript。
 // 拼出的命令格式由 testdata/install-command.txt 固定，修改命令时同步更新该测试夹具。
 func (p *Program) InstallCommand(linuxName string, binary []byte) string {
+	return p.installScript(linuxName, binary, "")
+}
+
+// DownloadCommand 让那边自己从 url 下载程序 binary（gzip 压过的）装上，做法见 installScript。有 curl 用 curl：连不上十秒放弃，
+// 连着十秒不到 64 KB/s 也放弃（那样多半不如这一头传）；没有就用 wget。要在登录 shell 里跑：那边的代理设置在登录配置里。
+func (p *Program) DownloadCommand(linuxName string, binary []byte, url string) string {
+	u := Quote(url)
+	return p.installScript(linuxName, binary, "if command -v curl >/dev/null 2>&1; then "+
+		"curl -fsSL --connect-timeout 10 --speed-time 10 --speed-limit 65536 "+u+"; else wget -qO- -T 10 "+u+"; fi | ")
+}
+
+// installScript 是装程序 binary 的那一行：source（一条把内容写到管道的命令，空是读标准输入）给的是 gzip 压过的程序，解开写进同一目录下的
+// 临时文件，核对哈希（没传完、下错了的不装），改名成正式的名字，再删掉这个程序更早的版本，只留最近装的 KeptVersions 份；
+// zeta-helper 还让不带版本的链接指向它（电脑那边 tmux 窗口、Claude Code 的 hook 用这个固定的名字）。
+// 留两份：同一台主机上两个版本的客户端（手机升级了、桌面版还没升）各用各的，不会互相删掉对方的版本、每次调用都重新装一遍。
+// 链接先建在临时名字上再改名换过去（rename 是原子的）：几处同时装时 ln -sfn 先删后建，会撞上别人刚建的链接而失败。
+// 临时文件在退出时删：没装成、到时限被结束（sshlink.Limited 的 timeout 发 TERM）都不留下。
+func (p *Program) installScript(linuxName string, binary []byte, source string) string {
 	sum := sha256.Sum256(binary)
 	file := p.file(linuxName)
 	link := ""
@@ -79,39 +103,97 @@ func (p *Program) InstallCommand(linuxName string, binary []byte) string {
 		link = `l="$d/.` + p.Name + `.link.$$"; ln -sfn "` + p.Name + "-" + p.Version + `" "$l" && mv -f "$l" "$d/` + p.Name + `"; `
 	}
 	return "d=" + p.dir(linuxName) + `; mkdir -p "$d" && t=$(mktemp "$d/.` + p.Name + `.XXXXXX") || exit 1; ` +
-		`if cat > "$t" && [ "$(sha256sum < "$t")" = "` + hex.EncodeToString(sum[:]) + `  -" ] && chmod 755 "$t" && mv -f "$t" ` + file + "; then " +
+		`trap 'rm -f "$t"' EXIT; trap 'exit 1' HUP INT TERM; ` +
+		"if " + source + `gzip -dc > "$t" && [ "$(sha256sum < "$t")" = "` + hex.EncodeToString(sum[:]) + `  -" ] && chmod 755 "$t" && mv -f "$t" ` + file + "; then " +
 		`ls -t "$d"/` + p.Name + "-* | tail -n +" + fmt.Sprint(KeptVersions+1) + ` | while read -r o; do [ "$o" = ` + file + ` ] || rm -f "$o"; done; ` +
 		link +
-		`else rm -f "$t"; echo '` + p.Name + ` 没有完整传过去' >&2; exit 1; fi`
+		`else echo '` + p.Name + ` 没有完整传过去' >&2; exit 1; fi`
 }
 
-// Exec 在那边跑一行（plain，可带标准输入），返回结果；连不上时是错误。
-type Exec func(command string, stdin []byte) (sshlink.Result, error)
+const (
+	// checkLimit 是看一眼装没装最多等多久。
+	checkLimit = time.Minute
+	// downloadLimit 是那边自己下载最多等多久，到点改由这一头传。
+	downloadLimit = 90 * time.Second
+	// slowestUplink 是算传程序的时限时当作最慢的上行速度（字节每秒）：蜂窝信号差时只有几十 KB/s，时限跟着要传的大小走。
+	// 连接真断了由保活发现（见 sshlink 的 keepalive），不靠这个时限。
+	slowestUplink = 16 << 10
+)
 
-// Ensure 只确认装好了（没装就装上）：要自己起进程（serve）之前用。装好了是退出码 0 的结果。linuxName 同 RelativePath。
-func (p *Program) Ensure(exec Exec, linuxName string) (sshlink.Result, error) {
-	return p.installing(exec, linuxName, func() (sshlink.Result, error) { return exec(p.check(linuxName), nil) })
-}
-
-func (p *Program) installing(exec Exec, linuxName string, attempt func() (sshlink.Result, error)) (sshlink.Result, error) {
-	first, err := attempt()
+// Ensure 确认 s 那台上装好了 p（没装就装上）：要自己起进程（serve）之前用。装好了是退出码 0 的结果。
+// 装的时候那边先自己从 Download 的地址下载：主机的网络通常比这一头（手机的蜂窝网络）快得多。下不动（没有地址、那边连不上下载站、
+// 太慢）再由这一头把带着的那一份压缩后传过去；那边就在这台设备上（Shell.SameDevice）时不下载，直接传。同一台上同时要装的排队，后到的等前一个装完直接用：不然会话列表、对话的几条连接各传一遍，
+// 挤在同一条上行上。
+func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
+	check := func() (sshlink.Result, error) { return s.Run(p.check(s.Name), nil, checkLimit, true) }
+	first, err := check()
 	if err != nil {
 		return first, err
 	}
-	machine, missing := p.missingOn(first)
-	if !missing {
+	if _, missing := p.missingOn(first); !missing {
 		return first, nil
 	}
-	binary := p.binaries[archOf(machine)]
+	queue, _ := p.queues.LoadOrStore(s.DisplayName()+"\x00"+s.Name, &sync.Mutex{})
+	queue.(*sync.Mutex).Lock()
+	defer queue.(*sync.Mutex).Unlock()
+	again, err := check()
+	if err != nil {
+		return again, err
+	}
+	machine, missing := p.missingOn(again)
+	if !missing {
+		return again, nil
+	}
+	arch := archOf(machine)
+	binary := p.binaries[arch]
 	if binary == nil {
 		return sshlink.Result{Code: Missing, Stderr: p.Name + " 没有这台机器（" + machine + "）能用的版本"}, nil
 	}
-	installed, err := exec(p.InstallCommand(linuxName, binary), binary)
-	if err != nil || installed.Code != 0 {
-		installed.Stderr = "装 " + p.Name + " 没成功：" + strings.TrimSpace(installed.Stderr)
+	if installed, err := p.install(s, arch, binary); err != nil || installed.Code != 0 {
 		return installed, err
 	}
-	return attempt()
+	return check()
+}
+
+// install 在 s 那台上装 binary（架构 arch 的那一份）：先让那边自己下载，不成再传。没装成时结果的 Stderr 是给人看的原因
+// （连接断了的原样返回，由调用方说连不上）。
+func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, error) {
+	if p.Download != nil && !s.SameDevice {
+		if url := p.Download(arch); url != "" {
+			r, err := s.Run(p.DownloadCommand(s.Name, binary, url), nil, downloadLimit, false)
+			if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
+				return r, err
+			}
+			log.Printf("host: %s 在「%s」上没下载成，改由这一头传：%s", p.Name, s.DisplayName(), orDefault(lastLine(r.Stderr), "超时"))
+		}
+	}
+	packed, err := gzipped(binary)
+	if err != nil {
+		return sshlink.Result{}, err
+	}
+	limit := time.Minute + time.Duration(len(packed))*time.Second/slowestUplink
+	r, err := s.Run(p.InstallCommand(s.Name, binary), packed, limit, true)
+	if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
+		return r, err
+	}
+	why := strings.TrimSpace(r.Stderr)
+	if r.TimedOut {
+		why = fmt.Sprintf("传了 %d 分钟还没传完，网络太慢", int(limit.Minutes()))
+	}
+	r.Stderr = "装 " + p.Name + " 没成功：" + why
+	return r, nil
+}
+
+func gzipped(data []byte) ([]byte, error) {
+	var b bytes.Buffer
+	w := gzip.NewWriter(&b)
+	if _, err := w.Write(data); err != nil {
+		return nil, err
+	}
+	if err := w.Close(); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
 }
 
 // missingOn：r 是“没装”的话，那台的 uname -m。
@@ -142,15 +224,4 @@ func archOf(machine string) string {
 func HelperRuns(system string) bool {
 	i := strings.LastIndex(system, " ")
 	return strings.HasPrefix(system, "Linux ") && archOf(system[i+1:]) != ""
-}
-
-// plainExec 是 Program 用的 Exec：不起登录 shell，限时 timeout（装程序时至少给一分钟）。
-func (s Shell) plainExec(timeout time.Duration) Exec {
-	return func(command string, stdin []byte) (sshlink.Result, error) {
-		limit := timeout
-		if stdin != nil && limit < time.Minute {
-			limit = time.Minute
-		}
-		return s.Run(command, stdin, limit, true)
-	}
 }
