@@ -216,3 +216,15 @@ extension String? {
     /// 空串当没有：中枢省掉的字段和给了空串的一样处理。
     var nonEmpty: String? { self?.isEmpty == false ? self : nil }
 }
+
+extension JSONValue {
+    /// 里面的各段文字（字符串值，按出现的先后），查找用：不看键名，不认是哪个工具的参数。
+    var texts: [String] {
+        switch self {
+        case .string(let value): [value]
+        case .object(let fields): fields.keys.sorted().flatMap { fields[$0]?.texts ?? [] }
+        case .array(let values): values.flatMap(\.texts)
+        case .number, .bool, .null: []
+        }
+    }
+}

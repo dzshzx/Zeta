@@ -5656,6 +5656,36 @@
         }
       }
     },
+    "空文件": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empty file"
+          }
+        }
+      }
+    },
+    "没有改动": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No changes"
+          }
+        }
+      }
+    },
+    "还有 %lld 行没显示": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld more lines not shown"
+          }
+        }
+      }
+    },
     "已保存": {
       "localizations": {
         "en": {
