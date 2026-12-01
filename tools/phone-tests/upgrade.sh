@@ -11,7 +11,7 @@
 # 本机默认目录）、files/hub/zeta_drafts.json（草稿）、files/hub/drafts/<图片号>（草稿图片）；置顶直接写进核心的
 # ~/.config/zeta-dev/pinned（一行一个会话 ID）；shared_prefs/zeta.xml 仅保留原有的 Linux 环境等设置、Android 独有项
 # （keepScreenOn=false）和本机自定义名 localName，不含已收进中枢的键。本机自定义名照 v0.7.30 的存法只放在 zeta.xml：
-# 那一版的中枢不认它，新版本启动后要把它搬进 files/hub/zeta.json 并从 zeta.xml 删掉。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
+# 那一版的中枢不认它，v0.7.31 起的版本启动后把它搬进 files/hub/zeta.json 并从 zeta.xml 删掉（旧版本就是这样的版本时由它自己搬）。再冷启动旧版本，打开常用指令确认它读得出 files/hub/zeta.json 并核对五类数据完好，
 # 再覆盖安装当前构建，核对五类数据与界面上的新对话草稿、常用指令列表都在。
 #
 # 不破坏环境：测试前把测试版的 shared_prefs、files/hub、files/drafts 挪到 /data/local/tmp 下（同一个分区里改名，所有者和
@@ -306,7 +306,12 @@ for c in "${CATS[@]}"; do
     exit 1
   fi
 done
-grep -qx xml-localname <<<"$SNAP" || { echo "$FROM 跑过以后 zeta.xml 里的本机自定义名不在了，这次升级测试不算数"; exit 1; }
+# 旧版本跑过以后，本机自定义名要么还在 zeta.xml（v0.7.30：它不搬），要么已经在 zeta.json（v0.7.31 起旧版本自己搬）；
+# 两处都没有就是数据没放成
+if ! grep -qx xml-localname <<<"$SNAP" && ! json_check '.localName.v == $name' --arg name "$LOCAL_NAME"; then
+  echo "$FROM 跑过以后本机自定义名既不在 zeta.xml 也不在 zeta.json，这次升级测试不算数"
+  exit 1
+fi
 CATS+=(localname)
 
 # ---- 覆盖安装当前构建，核对五类数据与界面 ----
