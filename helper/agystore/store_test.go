@@ -150,7 +150,7 @@ func TestFindSubagentReadsContentField(t *testing.T) {
 	if !found || sub.AgentID != childID || sub.Meta["description"] != "File Reader" {
 		t.Fatalf("FindSubagent from content = %+v, found=%v", sub, found)
 	}
-	if got, _ := FindSubagentByCall(agyDir, parentID, "File Reader", "research", ""); got != childID {
+	if got, _ := FindSubagentByCall(agyDir, parentID, "File Reader", "research", "", nil); got != childID {
 		t.Fatalf("FindSubagentByCall = %q, want %q", got, childID)
 	}
 }

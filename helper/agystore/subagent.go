@@ -66,7 +66,8 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 	}
 	// transcript.jsonl 没记下这次调用的 id 时，退回父会话里最近一次派发的子代理。
 	for _, parent := range sessions {
-		if c, ok := lastSubagentCall(tree.calls[parent], "", "", ""); ok {
+		if calls := tree.calls[parent]; len(calls) > 0 {
+			c := calls[len(calls)-1]
 			if f, ok := subagentFromID(agyDir, c.childID, DecodeToolArgs(c.rawArgs), rows, tree); ok {
 				return f, true
 			}
@@ -75,12 +76,12 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 	return SubagentFound{}, false
 }
 
-// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配的子代理会话号，
-// 连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
+// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配、
+// 且不在 claimed 里（已认给别的调用）的子代理会话号，连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
 // 供 ACP 实时流未返回子代理 UUID 时使用：agy 1.5.20 的 ACP 在 invoke_subagent 完成时既不带 UUID 也不带结果文字。
-// 它在桥的事件队列上、invoke_subagent 刚完成时调用，这次调用和结果就在记录末尾，只读尾部窗口（toolOutputTailBytes），
-// 不整份读协调者几十 MB 的记录。
-func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) (childID, output string) {
+// ACP 报完成时 agy 不一定已把这次的结果写进记录，配不上时返回空，由调用方稍后再找，不拿别的派发顶替。
+// 只读尾部窗口（toolOutputTailBytes），不整份读协调者几十 MB 的记录。
+func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string, claimed map[string]bool) (childID, output string) {
 	if !IsSessionID(parentSession) {
 		return "", ""
 	}
@@ -88,8 +89,12 @@ func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string) (c
 	if err != nil {
 		return "", ""
 	}
-	c, _ := lastSubagentCall(collectSubagentCalls(agyDir, parentSession, steps, head), role, typeName, prompt)
-	return c.childID, c.output
+	for _, c := range slices.Backward(collectSubagentCalls(agyDir, parentSession, steps, head)) {
+		if !claimed[c.childID] && callArgsMatch(DecodeToolArgs(c.rawArgs), role, typeName, prompt) {
+			return c.childID, c.output
+		}
+	}
+	return "", ""
 }
 
 type pairedToolResult struct {
@@ -313,19 +318,6 @@ func toolInputMatchesMarshaled(want map[string]string, got map[string]any) bool 
 	return true
 }
 
-// lastSubagentCall 是 calls 里最近一次参数匹配 role/typeName/prompt 的调用；都没给或都不匹配时是最近一次调用。
-func lastSubagentCall(calls []subagentCall, role, typeName, prompt string) (subagentCall, bool) {
-	if len(calls) == 0 {
-		return subagentCall{}, false
-	}
-	for _, c := range slices.Backward(calls) {
-		if callArgsMatch(DecodeToolArgs(c.rawArgs), role, typeName, prompt) {
-			return c, true
-		}
-	}
-	return calls[len(calls)-1], true
-}
-
 func callArgsMatch(args map[string]any, role, typeName, prompt string) bool {
 	if role != "" && args["Role"] != role {
 		return false
@@ -333,10 +325,25 @@ func callArgsMatch(args map[string]any, role, typeName, prompt string) bool {
 	if typeName != "" && args["TypeName"] != typeName {
 		return false
 	}
-	if prompt != "" && args["Prompt"] != prompt {
+	if prompt != "" && !promptMatches(args["Prompt"], prompt) {
 		return false
 	}
 	return role != "" || typeName != "" || prompt != ""
+}
+
+// promptMatches：记录里的 Prompt 与调用时的 prompt 相同，或是它被 agy 截断后的样子。
+// agy 把超过 2048 字节的参数截成「前 2048 字节 + \n<truncated N bytes>」，截断处切坏的字符解码后成了 U+FFFD，比前缀时去掉。
+func promptMatches(recorded any, prompt string) bool {
+	s, _ := recorded.(string)
+	if s == prompt {
+		return true
+	}
+	i := strings.LastIndex(s, "\n<truncated ")
+	if i < 0 || !strings.HasSuffix(s, " bytes>") {
+		return false
+	}
+	head := strings.TrimRight(s[:i], "�")
+	return head != "" && strings.HasPrefix(prompt, head)
 }
 
 type subagentCall struct {

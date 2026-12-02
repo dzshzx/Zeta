@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -13,7 +14,16 @@ import (
 const (
 	defaultAsyncPollInterval = 1500 * time.Millisecond
 	asyncIdleConfirmPolls    = 2
+	// maxUnresolvedPolls：完成时没认出子代理的 invoke_subagent 最多再找这么多轮（约 30 秒），仍没有就不再找。
+	maxUnresolvedPolls = 20
 )
+
+// unresolvedSubagent 是一次完成时还没认出子代理的 invoke_subagent。
+type unresolvedSubagent struct {
+	callID string
+	tr     *trackedTool
+	polls  int
+}
 
 // splitSubagentToolCallID 解析 agy acp 透传的子代理工具调用标识（格式为 "<subagentUUID>:<callID>"）。
 func splitSubagentToolCallID(toolCallID string) (subagentID, rawCallID string) {
@@ -181,10 +191,82 @@ func (b *bridge) markAsyncSubagent(id string) {
 		return
 	}
 	t.async = true
+	b.ensureAsyncWatch()
+}
+
+func (b *bridge) ensureAsyncWatch() {
 	if !b.asyncWatchRunning {
 		b.asyncWatchRunning = true
 		go b.watchAsyncSubagents()
 	}
+}
+
+// deferSubagentCall 把完成时没认出子代理的 invoke_subagent 交给异步轮询接着找：
+// ACP 报完成时 agy 不一定已把这次的结果写进父会话记录，并行派发几个时尤其如此。
+func (b *bridge) deferSubagentCall(callID string, tr *trackedTool) {
+	b.unresolvedSubagents = append(b.unresolvedSubagents, &unresolvedSubagent{callID: callID, tr: tr})
+	b.ensureAsyncWatch()
+}
+
+// resolveUnresolvedSubagents 到父会话记录里接着找完成时没认出的子代理：找到了补发这次调用的结果、登记后台任务，
+// 找满 maxUnresolvedPolls 轮仍没有就放弃。读记录不占事件队列。
+func (b *bridge) resolveUnresolvedSubagents() {
+	if b.agyDir == "" {
+		return
+	}
+	type query struct {
+		u                 *unresolvedSubagent
+		role, typ, prompt string
+		childID, output   string
+	}
+	var (
+		qs      []*query
+		parent  string
+		claimed map[string]bool
+	)
+	if !b.runOnLoop(func() {
+		parent = b.sessionID
+		claimed = maps.Clone(b.claimedSubagents)
+		for _, u := range b.unresolvedSubagents {
+			qs = append(qs, &query{u: u, role: u.tr.subagentRole, typ: u.tr.subagentType, prompt: u.tr.subagentPrompt})
+		}
+	}) || len(qs) == 0 {
+		return
+	}
+	if claimed == nil {
+		claimed = map[string]bool{}
+	}
+	found := map[*unresolvedSubagent]*query{}
+	for _, q := range qs {
+		if q.childID, q.output = agystore.FindSubagentByCall(b.agyDir, parent, q.role, q.typ, q.prompt, claimed); q.childID != "" {
+			claimed[q.childID] = true
+			found[q.u] = q
+		}
+	}
+	b.runOnLoop(func() {
+		kept := b.unresolvedSubagents[:0]
+		for _, u := range b.unresolvedSubagents {
+			if q := found[u]; q != nil && !b.claimedSubagents[q.childID] {
+				b.startResolvedSubagent(u, q.childID, q.output)
+				continue
+			}
+			if u.polls++; u.polls < maxUnresolvedPolls {
+				kept = append(kept, u)
+			}
+		}
+		b.unresolvedSubagents = kept
+	})
+}
+
+// startResolvedSubagent 认出了 u 的子代理 childID：登记任务、带上回执重发这次调用的结果，再按结果定任务。
+func (b *bridge) startResolvedSubagent(u *unresolvedSubagent, childID, output string) {
+	u.tr.subagentID = childID
+	if output != "" && strings.Join(u.tr.texts, "") == "" {
+		u.tr.texts = []string{output}
+	}
+	b.emitSubagentStarted(u.callID, u.tr)
+	b.emitToolResult(u.callID, u.tr)
+	b.settleSubagentCall(u.tr, strings.Join(u.tr.texts, "\n"))
 }
 
 func (b *bridge) watchAsyncSubagents() {
@@ -204,6 +286,7 @@ func (b *bridge) watchAsyncSubagents() {
 				b.runOnLoop(func() { b.asyncWatchRunning = false })
 				return
 			}
+			b.resolveUnresolvedSubagents()
 			b.pollAsyncTasks()
 			if b.finishWatcherIfIdle() {
 				return
@@ -216,6 +299,10 @@ func (b *bridge) finishWatcherIfIdle() bool {
 	idle := true
 	if !b.runOnLoop(func() {
 		if !b.closing.Load() {
+			if len(b.unresolvedSubagents) > 0 {
+				idle = false
+				return
+			}
 			for _, t := range b.activeTasks {
 				if t.async {
 					idle = false
