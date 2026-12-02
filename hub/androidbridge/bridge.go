@@ -19,7 +19,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -315,26 +314,10 @@ func (s *server) handleInit(r request) {
 		assets.SetFile(name, filePath)
 	}
 
-	var coreRef atomic.Pointer[mobile.Core]
-	var initLoc *time.Location
-	if tz := strings.TrimSpace(p.TimeZone); tz != "" {
-		if loc, err := time.LoadLocation(tz); err == nil {
-			initLoc = loc
-		}
-	}
-	nowInLoc := func() time.Time {
-		if cur := coreRef.Load(); cur != nil {
-			return cur.Now()
-		}
-		if initLoc != nil {
-			return time.Now().In(initLoc)
-		}
-		return time.Now()
-	}
-
+	loc := mobile.LoadTimeZone(p.TimeZone)
 	var rl *runlog.Log
 	if p.Dir != "" {
-		rl = runlog.Open(filepath.Join(p.Dir, "diag"), nowInLoc)
+		rl = runlog.OpenIn(filepath.Join(p.Dir, "diag"), nil, loc)
 		log.SetFlags(0)
 		log.SetOutput(rl)
 	}
@@ -343,9 +326,6 @@ func (s *server) handleInit(r request) {
 	if err != nil {
 		s.sendReply(r.ID, nil, err)
 		return
-	}
-	if p.TimeZone != "" {
-		dev.SetTimeZone(p.TimeZone)
 	}
 	if len(p.SharedFolders) > 0 {
 		dev.SetLocalSharedFolders(p.SharedFolders)
@@ -356,11 +336,13 @@ func (s *server) handleInit(r request) {
 		trackRunning = *p.TrackRunning
 	}
 
+	var coreRef atomic.Pointer[mobile.Core]
 	c, err := mobile.Start(mobile.Config{
 		Dir:          p.Dir,
 		Device:       p.Device,
 		Log:          rl,
 		TimeZone:     p.TimeZone,
+		Location:     loc,
 		Devices:      dev,
 		HasKey:       s.hasImportedKey,
 		DropKey:      s.dropKey,

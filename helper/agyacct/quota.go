@@ -380,29 +380,26 @@ func markDefaultActive(rows []outUsageRow) {
 	if len(rows) == 0 {
 		return
 	}
+	bestWeekly, bestAll := -1, 0
 	for i := range rows {
-		if rows[i].Group == "weekly" && rowScope(rows[i]) == "Gemini" {
-			rows[i].Active = true
-			return
+		if rows[i].Group == "weekly" {
+			if rowScope(rows[i]) == "Gemini" {
+				rows[i].Active = true
+				return
+			}
+			if bestWeekly < 0 || rows[i].Percent > rows[bestWeekly].Percent {
+				bestWeekly = i
+			}
+		}
+		if rows[i].Percent > rows[bestAll].Percent {
+			bestAll = i
 		}
 	}
-	best := -1
-	for i := range rows {
-		if rows[i].Group == "weekly" && (best < 0 || rows[i].Percent > rows[best].Percent) {
-			best = i
-		}
-	}
-	if best >= 0 {
-		rows[best].Active = true
+	if bestWeekly >= 0 {
+		rows[bestWeekly].Active = true
 		return
 	}
-	best = 0
-	for i := 1; i < len(rows); i++ {
-		if rows[i].Percent > rows[best].Percent {
-			best = i
-		}
-	}
-	rows[best].Active = true
+	rows[bestAll].Active = true
 }
 
 func rowScope(r outUsageRow) string {

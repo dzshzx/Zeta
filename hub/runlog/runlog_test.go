@@ -162,3 +162,45 @@ func TestMatches(t *testing.T) {
 		}
 	}
 }
+
+func TestFormatAndOpenRespectLocation(t *testing.T) {
+	dir := t.TempDir()
+	zone := time.FixedZone("UTC+5", 5*3600)
+	utc := time.Date(2026, 12, 2, 10, 30, 0, 0, time.UTC)
+	l := OpenIn(dir, func() time.Time { return utc }, zone)
+	l.Add(Info, App, "按指定时区记录")
+	data, err := os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(string(data), "2026-12-02 15:30:00.000 ") {
+		t.Fatalf("日志应按指定时区写墙钟时间：%q", data)
+	}
+	reopened := OpenIn(dir, nil, zone).Entries()
+	if len(reopened) != 1 || !reopened[0].At.Equal(utc) {
+		t.Fatalf("按同一时区重读后时刻应一致：%+v，期望 %v", reopened, utc)
+	}
+	// SetLocation 切换后后续写入跟随新时区
+	zone2 := time.FixedZone("UTC-3", -3*3600)
+	l.SetLocation(zone2)
+	l.Add(Warn, Device, "切换时区后")
+	data, err = os.ReadFile(filepath.Join(dir, FileName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "2026-12-02 07:30:00.000 警告 [设备] 切换时区后") {
+		t.Fatalf("SetLocation 后未按新时区写入：%q", data)
+	}
+	// loc == nil 时 Open/Format 与 Parse 统一按 time.Local 往返，传入 UTC 时刻不产生时区漂移
+	defaultDir := t.TempDir()
+	defLog := Open(defaultDir, func() time.Time { return utc })
+	defLog.Add(Info, App, "默认时区写 UTC 时刻")
+	defBack := Open(defaultDir, nil).Entries()
+	if len(defBack) != 1 || !defBack[0].At.Equal(utc) {
+		t.Fatalf("默认时区重读 UTC 写入后时刻漂移：%+v，期望 %v", defBack, utc)
+	}
+	parsed := Parse([]byte(Format(Entry{At: utc, Level: Info, Topic: App, Message: "直调 Format"})))
+	if len(parsed) != 1 || !parsed[0].At.Equal(utc) {
+		t.Fatalf("Format/Parse 往返 UTC 时刻漂移：%+v，期望 %v", parsed, utc)
+	}
+}

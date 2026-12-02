@@ -28,11 +28,11 @@ var (
 	core *mobile.Core
 )
 
-// ZetaStart 起核心：dir 是设置目录，seed 是 32 字节的密钥种子，lang 是界面语言，device 是这台手机的名字，changed 在状态有变化时调（在 Go 的线程上）。
+// ZetaStart 起核心：dir 是设置目录，seed 是 32 字节的密钥种子，lang 是界面语言，device 是这台手机的名字，tz 是设备当前的 IANA 时区，changed 在状态有变化时调（在 Go 的线程上）。
 // 成功时返回 NULL，否则是原因（调用方用 ZetaFree 释放）。只起一次，再调返回 NULL。
 //
 //export ZetaStart
-func ZetaStart(dir *C.char, seed unsafe.Pointer, seedLen C.int, lang, device *C.char, changed C.zeta_changed_fn) *C.char {
+func ZetaStart(dir *C.char, seed unsafe.Pointer, seedLen C.int, lang, device, tz *C.char, changed C.zeta_changed_fn) *C.char {
 	mu.Lock()
 	defer mu.Unlock()
 	if core != nil {
@@ -40,12 +40,17 @@ func ZetaStart(dir *C.char, seed unsafe.Pointer, seedLen C.int, lang, device *C.
 	}
 	d := C.GoString(dir)
 	language := cmp.Or(C.GoString(lang), "zh-Hans")
+	timeZone := C.GoString(tz)
+	loc := mobile.LoadTimeZone(timeZone)
 	i18n.SetLocaleFunc(func() string { return language })
 	log.SetFlags(0)
-	runLog := runlog.Open(filepath.Join(d, "diag"), nil)
+	runLog := runlog.OpenIn(filepath.Join(d, "diag"), nil, loc)
 	log.SetOutput(runLog)
-	c, err := mobile.Start(mobile.Config{Dir: d, Seed: C.GoBytes(seed, seedLen), Device: C.GoString(device), Log: runLog,
-		Changed: func() { C.zeta_changed(changed) }})
+	c, err := mobile.Start(mobile.Config{
+		Dir: d, Seed: C.GoBytes(seed, seedLen), Device: C.GoString(device), Log: runLog,
+		TimeZone: timeZone, Location: loc,
+		Changed: func() { C.zeta_changed(changed) },
+	})
 	if err != nil {
 		return C.CString(err.Error())
 	}
