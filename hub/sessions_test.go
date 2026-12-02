@@ -359,6 +359,18 @@ func TestHandOver(t *testing.T) {
 	if got := f.devices.SessionCalls(); !reflect.DeepEqual(got, want) || ho.Problem != nil {
 		t.Errorf("发出 %q，%+v", got, ho)
 	}
+	// 核心没答成：说接管失败和原因，不再显示正在接管；再接时清掉原因
+	down := errors.New("连不上")
+	f.devices.SessionsErr = map[string]error{"sessions.handoff": down}
+	f.hub.HandOver()
+	if ho.Handing || !errors.Is(ho.Problem, down) || ho.Problem.Error() != locales.HandoffFailed("连不上") {
+		t.Errorf("没答成：%+v", ho)
+	}
+	f.devices.SessionsErr = nil
+	f.hub.HandOver()
+	if ho.Problem != nil || ho.Handing {
+		t.Errorf("再接成了：%+v", ho)
+	}
 }
 
 // status 是占着的进程报的状态；没有时是空。
