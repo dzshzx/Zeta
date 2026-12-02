@@ -42,7 +42,7 @@ func (c *Chat) Fresh() bool { return c.Session.ID == "" }
 // Harness 是这个对话当前用的 CLI 工具（"claude" 或 "agy"）。
 func (c *Chat) Harness() string {
 	if c == nil {
-		return sessionproto.HarnessClaude
+		return sessionproto.NormalizeHarness("")
 	}
 	if c.Conv != nil {
 		if h := c.Conv.State().Harness; h != "" {

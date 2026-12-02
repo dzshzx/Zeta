@@ -39,7 +39,7 @@ func TestRemoteModels(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
 		return `{"type":"conv.state","conv":"` + conv + `","models":[{"value":"opus","resolvedModel":"claude-opus-5-5"}]}`
 	})
-	models, err := f.hub.Remote(f.id).Models(context.Background(), "/home/box/web")
+	models, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box/web", "")
 	if err != nil || len(models) != 1 || models[0].ResolvedModel != "claude-opus-5-5" {
 		t.Fatalf("清单：%+v %v", models, err)
 	}
@@ -63,7 +63,7 @@ func TestFakeLinkAnswersModelsWithStartFailure(t *testing.T) {
 	f := newChatFixture(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	_, err := f.hub.Remote(f.id).Models(ctx, "/home/box")
+	_, err := f.hub.Remote(f.id).ModelsFor(ctx, "/home/box", "")
 	if err == nil || !strings.HasPrefix(err.Error(), "启动失败：") {
 		t.Fatalf("假连接没让 Models 立刻拿到启动失败的原因：%v", err)
 	}
@@ -74,7 +74,7 @@ func TestRemoteModelsStartFailure(t *testing.T) {
 	f, methods := modelsFixture(t, func(conv string) string {
 		return `{"type":"conv.items","conv":"` + conv + `","full":true,"items":[{"kind":"notice","id":"n1","text":"启动失败：没有 claude","code":"noticeStartFailed","args":{"reason":"没有 claude"}}]}`
 	})
-	_, err := f.hub.Remote(f.id).Models(context.Background(), "/home/box")
+	_, err := f.hub.Remote(f.id).ModelsFor(context.Background(), "/home/box", "")
 	if err == nil || err.Error() != "启动失败：没有 claude" {
 		t.Fatalf("原因：%v", err)
 	}
@@ -86,7 +86,7 @@ func TestRemoteModelsStartFailure(t *testing.T) {
 	f2, _ := modelsFixture(t, func(conv string) string { return `{"type":"conv.state","conv":"` + conv + `","busy":false}` })
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := f2.hub.Remote(f2.id).Models(ctx, "/home/box"); !errors.Is(err, context.Canceled) {
+	if _, err := f2.hub.Remote(f2.id).ModelsFor(ctx, "/home/box", ""); !errors.Is(err, context.Canceled) {
 		t.Fatalf("到期：%v", err)
 	}
 }
