@@ -3,7 +3,6 @@ package mobile
 import (
 	"context"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -89,11 +88,10 @@ type WindowView struct {
 	Reset    string  `json:"reset"`
 }
 
-// ExtraView 是开着的额外用量：Amount 是「已用 / 上限」（没有金额时为空），Used 是已用比例（不知道时为 null），IsCredits 标记 AI Credits 积分。
+// ExtraView 是开着的额外用量：Amount 是「已用 / 上限」（没有金额时为空），Used 是已用比例（不知道时为 null）。
 type ExtraView struct {
-	Amount    string   `json:"amount"`
-	Used      *float64 `json:"used"`
-	IsCredits bool     `json:"is_credits,omitempty"`
+	Amount string   `json:"amount"`
+	Used   *float64 `json:"used"`
 }
 
 // DraftView 是添加或编辑中的中转。密钥不交回去：界面自己留着用户填的那份。
@@ -396,9 +394,8 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 	}
 	if e := s.Extra; e != nil && e.Enabled {
 		v.Extra = &ExtraView{
-			Amount:    accounts.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency),
-			Used:      e.Used,
-			IsCredits: strings.EqualFold(e.Currency, "credits"),
+			Amount: accounts.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency),
+			Used:   e.Used,
 		}
 	}
 	return v

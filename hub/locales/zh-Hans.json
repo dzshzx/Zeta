@@ -461,16 +461,6 @@
   "@accountsQuotaNotYet": {
     "description": "额度说明：CLI 还没给出额度窗口。"
   },
-  "accountsCreditsUnit": "剩余 {amount} 积分",
-  "@accountsCreditsUnit": {
-    "description": "AI Credits 积分数值显示，amount 是数字。",
-    "placeholders": {
-      "amount": {
-        "type": "String",
-        "example": "500"
-      }
-    }
-  },
   "accountsQuotaUpdated": "{age}更新",
   "@accountsQuotaUpdated": {
     "description": "额度说明：多久以前的数。",

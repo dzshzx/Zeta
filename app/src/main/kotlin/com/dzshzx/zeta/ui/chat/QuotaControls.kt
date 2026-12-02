@@ -63,7 +63,7 @@ fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
         }
         quota.extra?.let { extra ->
             QuotaLine(
-                if (extra.isCredits) "AI Credits" else Strings.composerExtraUsage(),
+                Strings.composerExtraUsage(),
                 extra.amount.ifEmpty { Strings.composerExtraOn() },
                 extra.used,
                 QuotaSeverity.Normal,

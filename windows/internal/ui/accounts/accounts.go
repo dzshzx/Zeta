@@ -206,11 +206,7 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 			if value == "" {
 				value = locales.AccountsExtraOn()
 			}
-			label := locales.AccountsExtraUsage()
-			if strings.EqualFold(e.Currency, "credits") {
-				label = "AI Credits"
-			}
-			line(c, label, value, e.Used, coreapi.SeverityNormal, "")
+			line(c, locales.AccountsExtraUsage(), value, e.Used, coreapi.SeverityNormal, "")
 		}
 	})
 }
