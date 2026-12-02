@@ -24,6 +24,20 @@ import org.junit.Test
 
 /** 定时任务与通知触发里的 Antigravity 权限配置：四项模式加全部放行开关、切换工具规整、以及通知触发开启全部放行时的高风险提示。 */
 class AgyScheduleNotifyTest : ShotTest() {
+    /**
+     * 等列表上方「尚未授予通知使用权」那一行出来再点规则：它跟着后台线程读的权限快照（rememberPermissionSnapshot）晚到，插进来会把
+     * 列表往下挤，点击正好落在它上面时编辑页不开。测试里通知使用权总是没给，所以它一定会出来。
+     */
+    private fun waitForListenerRow() {
+        compose.waitUntil(5_000) {
+            compose.mainClock.advanceTimeByFrame()
+            compose
+                .onAllNodesWithText(Strings.notifyListenerMissing(), substring = true)
+                .fetchSemanticsNodes()
+                .isNotEmpty()
+        }
+    }
+
     @Test
     fun migratePermissionForHarnessSplitsBypassAndClearsAllowAll() {
         assertEquals(
@@ -81,6 +95,7 @@ class AgyScheduleNotifyTest : ShotTest() {
                 )
             }
         }
+        waitForListenerRow()
         compose.onNodeWithText("agy 默认模式开全部放行").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -122,6 +137,7 @@ class AgyScheduleNotifyTest : ShotTest() {
                 )
             }
         }
+        waitForListenerRow()
         compose.onNodeWithText("agy 计划模式关全部放行").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
