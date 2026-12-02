@@ -36,8 +36,13 @@
 - [ ] **Skills 页认得带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 这种目录只加载一个版本：有 `stable` 用 `stable`，没有取 SemVer 最高的。`helper/claudecfg/agy.go` 的 `readSkillDir` 只看一层：这样的包在用户级目录里显示成没有 `SKILL.md` 的技能，在工作区、插件等其余目录里只有包名、没有说明。读代码得出，手头没有这种结构的技能。照 agy 的规则挑出那一个版本，读它的 `SKILL.md`。
 - [ ] **删掉 iOS 密钥存放的一次性迁移。** `ios/Zeta/Core/KeyStore.swift` 的 `legacyImported`、`clearLegacyImported` 和 `AppModel.swift` 启动时调它们的那一段，把旧版只存一把的导入私钥搬进新的存法。iOS CI 通过、安装包在设备上启动过一次之后删掉。
 - [ ] **开着按忙闲自动接回时，放开一个还在跑的后台对话，接不接回取决于推送先后。** `hub/background.go` 的 `BackgroundLeave` 删掉后台记录并关掉对话；还在跑的会话之后靠 `openRunningFromActivity` 接回，可只有核心再推一次忙闲才会接：那次「在回答」的忙闲晚于放开到达时，中枢立刻换个编号接回后台，早于放开到达时后台空着，等下一次推送。聊天窗格切走一个还在跑的对话时（`hub/open.go` 的 `parkChat`）是原样留在后台、编号不变，两条路径不一致。Android 测试 `HubConversationBridgeTest.backgroundAnswerAndInterruptWithoutConvIdOpenLazily` 开着时 150 遍失败 7 遍，现在那条用例关掉了 `trackRunning`。做法：开着 `trackRunning` 时，`BackgroundLeave` 对还活跃的对话照 `parkChat` 留着对象和编号，不关；改完让那条用例恢复开着 `trackRunning`，断言后台留着原来的编号。
+- [ ] **会话从终端接管回来后，聊天页不补显终端里那几轮。** 手机真机对 nerv-wsl 实测（2348344f）：Zeta 里答完一轮，终端 `claude --resume` 接走（Zeta 显示「会话已转到电脑终端继续」），终端里再答一轮，Zeta 点「接管会话」后接着发消息，Claude 知道终端那一轮，可聊天页里看不到它，退出重开对话才显示。原因：`helper/conv/occupant.go` 的 `unblock()` 只解开输入栏，不重读这段时间写进会话记录的内容；之后 `--resume` 起的新进程只跟读新输出。那边自己退出（`occupantSeen` 查到没人占着）走同一条路。做法：解开时若会话记录在锁住期间变长了，重读历史替换当前条目（条目、用量、任务清单、更早历史的锚点一起换），三端照常按推送重画；补核心测试：锁住期间往记录里追加一轮，解开后 `conv.items` 里有它。
+- [ ] **聊天里按路径引用的图被覆写后，还显示旧图。** 手机真机实测（2348344f）：Antigravity 先生成红色 `square.png`、回答里用 Markdown 按绝对路径引用，再让它把同一文件覆写成蓝色，新一轮回答里引用的图仍是红的，冷启动后才变蓝。原因：`FileImage` 的缓存键只有路径（`app/.../core/ChatModels.kt` 的 `f:<路径>`，`ImageStore` 的内存缓存按它存）。产物页不受影响：图片产物的位置 `agy-artifact:<文件名>/<版本>` 带着修改时刻和大小（`docs/core.md` 的 `sessions.image`）。做法：核心下发回答里引用的本地图时带上文件版本（修改时刻与大小），三端缓存键带版本；桌面版、iOS 的图片缓存一并核对。
 
 ## 新功能与体验
+
+- [ ] **产物文档里嵌的图画出来。** 产物页打开的 Markdown 文档（`ArtifactsScreen.kt` 用 `StaticMarkdown`）里，按主机绝对路径嵌的图（`![说明](/home/…/brain/<会话>/square.png)`）只显示替代文字。Antigravity 的执行记录（walkthrough.md）常这样嵌截图。做法：文档里指向本会话产物目录的图片按图片产物取（`agy-artifact:` 位置，带版本），别处的本地路径照聊天里的本地图取。
+- [ ] **模型 ID 不原样显示。** 手机真机实测（2348344f）：重开 Antigravity 对话时副标题先显示 `gemini-4-neon-high`，过一会儿才换成「Gemini 4 Neon」；swarm 看板成员名册每行的模型一直是 `gemini-4-neon-high`（`SwarmBoardHelpers.kt` 直接拼 `member.model`）。做法：核心下发成员和对话的模型时带上显示名（同模型菜单的名字），三端照它显示，查不到时才用 ID。
 
 - [ ] **回答里的 `conversation://` 会话链接，点了打开那个会话。** agy 1.5.21 的终端版把这种链接（Markdown 链接和 `<conversation://…>` 自动链接）显示成纯文字加 8 位短会话号，`agy acp` 发来的仍是原样的链接；核心和三端都没有处理这个协议头的代码。先在真实的 ACP 回答里取一份，看链接的写法和现在三端点了是什么表现。做法：核心把它认成会话引用交给客户端，客户端点了打开对应的会话；这台主机上找不到的会话照终端版显示成短会话号的纯文字。
 
@@ -47,6 +52,9 @@
 
 
 ## 工具
+
+- [ ] **`vd text` 在手机后台屏上丢开头的字。** 手机上一次 `vd text /tmp/zeta-rd-cwd` 输入框里只得到 `mp/zeta-rd-cwd`，再输一段又丢前三个字符；逐个字符输入（每个间隔 0.25 秒）不丢。模拟器上没遇到。原因没查（推断与 `input -d <屏> text` 注入时焦点或输入法连接有关）。先在手机上量丢几个、跟不跟屏号或输入框类型有关，再决定在 `tools/vdisplay` 里分段输入还是等焦点就绪。
+- [ ] **会故意弄崩 zeta-hub 的测试收尾时清掉自己留下的退出记录。** `hub-exit.sh`、`blank-chat-hub-late.sh` 在手机测试版上跑过后，诊断页留着「已退出」「启动中退出 · Permission denied」二十几条（2026-12-02 手机测试版有 29 条，全是这两个测试造成的），真机试用时要逐条对时间才分得清是不是真的意外退出。做法：测试开跑前记下 `files/diag/hub-exits.json`，收尾时还原（只动测试版）；或者给测试造成的记录打上记号，诊断页分开显示。
 
 - [ ] **升级测试在界面上核对设备清单和设置。** `tools/phone-tests/upgrade.sh` 对设备清单、设置、置顶只核对文件，界面上只看了草稿和常用指令。补上设置页与设备页各看一眼。
 - [ ] **升级测试核对本机自定义名。** 本机自定义名存在中枢的 `zeta.json`（`localName`），`tools/phone-tests/upgrade.sh` 放的测试数据里没有它，升级后也不核对。放进测试数据，在设置一项里核对它还在。
