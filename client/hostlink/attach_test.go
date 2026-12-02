@@ -7,9 +7,9 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestNormalizePath(t *testing.T) {
@@ -201,21 +201,54 @@ func assertNoUploads(t *testing.T, b *box) {
 	}
 }
 
+// fakeTimer 记下定好的 f，由测试到点（fire）；停掉的到点也不调。
+type fakeTimer struct {
+	f       func()
+	stopped bool
+}
+
+func (ft *fakeTimer) Stop() bool { was := !ft.stopped; ft.stopped = true; return was }
+
+func (ft *fakeTimer) fire() {
+	if !ft.stopped {
+		ft.f()
+	}
+}
+
 // 不传了：先来软的，过了时限还没结束才来硬的；已经结束了就不来硬的。
 func TestAbortAfter(t *testing.T) {
-	calls := make(chan string, 4)
-	abort, _ := abortAfter(func() { calls <- "gentle" }, func() { calls <- "hard" }, 20*time.Millisecond)
+	var timers []*fakeTimer
+	after := func(f func()) timer { ft := &fakeTimer{f: f}; timers = append(timers, ft); return ft }
+	var calls []string
+	gentle, hard := func() { calls = append(calls, "gentle") }, func() { calls = append(calls, "hard") }
+
+	abort, _ := abortAfter(gentle, hard, after)
 	abort()
 	abort()
-	if a, b := <-calls, <-calls; a != "gentle" || b != "hard" {
-		t.Errorf("先后是 %s、%s，应是 gentle、hard", a, b)
+	if len(timers) != 1 {
+		t.Fatalf("定了 %d 个时限", len(timers))
 	}
-	abort, settled := abortAfter(func() { calls <- "gentle" }, func() { calls <- "hard" }, 20*time.Millisecond)
+	timers[0].fire()
+	if !slices.Equal(calls, []string{"gentle", "hard"}) {
+		t.Errorf("先后是 %v，应是 gentle、hard", calls)
+	}
+
+	calls, timers = nil, nil
+	abort, settled := abortAfter(gentle, hard, after)
 	abort()
 	settled()
 	settled()
-	time.Sleep(60 * time.Millisecond)
-	if got := <-calls; got != "gentle" || len(calls) != 0 {
-		t.Errorf("已经结束了还来硬的：%s，余 %d", got, len(calls))
+	timers[0].fire()
+	if !timers[0].stopped || !slices.Equal(calls, []string{"gentle"}) {
+		t.Errorf("已经结束了还来硬的：%v", calls)
+	}
+
+	// 先结束、后不传：不再定时限
+	calls, timers = nil, nil
+	abort, settled = abortAfter(gentle, hard, after)
+	settled()
+	abort()
+	if len(timers) != 0 || !slices.Equal(calls, []string{"gentle"}) {
+		t.Errorf("结束以后又定了 %d 个时限：%v", len(timers), calls)
 	}
 }

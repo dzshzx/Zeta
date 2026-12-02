@@ -120,9 +120,11 @@ func TestEnsureInstallsOnceByContentHash(t *testing.T) {
 	if link, _ := os.Readlink(filepath.Join(b.server.Home, ".cache/"+testName+"/bin/zeta-helper")); link != "zeta-helper-"+program.Version {
 		t.Errorf("link %q", link)
 	}
-	// 装好了就不再传程序
-	before := info.ModTime()
-	time.Sleep(20 * time.Millisecond)
+	// 装好了就不再传程序：把装好的那份的修改时间拨回一小时前，重装的话会变成现在
+	before := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.Chtimes(installed, before, before); err != nil {
+		t.Fatal(err)
+	}
 	if r, err := program.Ensure(b.shell); err != nil || r.Code != 0 {
 		t.Fatalf("ensure again: %v %+v", err, r)
 	}
@@ -338,9 +340,13 @@ func TestServeReconnectsAfterTheLinkDrops(t *testing.T) {
 		t.Errorf("updates %+v, problems %q", ev.updates, ev.problems)
 	}
 	_ = s.Close()
+	ev.mu.Lock()
 	count := len(ev.problems)
+	ev.mu.Unlock()
 	b.server.DropAll()
-	time.Sleep(100 * time.Millisecond)
+	<-s.loopDone // 回调都在这个 goroutine 上，它退出以后不会再有
+	ev.mu.Lock()
+	defer ev.mu.Unlock()
 	if len(ev.problems) != count {
 		t.Errorf("called back after Close: %q", ev.problems)
 	}
@@ -352,14 +358,14 @@ func TestServeStopsWhenItNeverConnected(t *testing.T) {
 	b.server.Close()
 	ev := newEvents()
 	opens := 0
-	StartServe(ServeOptions{
+	s := StartServe(ServeOptions{
 		Open:    func() (*sshlink.Process, error) { opens++; return OpenServe(b.shell, program) },
 		Message: func(string, []byte) {},
 		Problem: ev.problem,
 		Backoff: func(int) time.Duration { return time.Millisecond },
 	})
 	ev.waitFor(t, "the problem", func() bool { return len(ev.problems) == 1 })
-	time.Sleep(50 * time.Millisecond)
+	<-s.loopDone // 停了：不会再连
 	if opens != 1 || !strings.HasPrefix(ev.problems[0], "连不上「") {
 		t.Errorf("opens %d, problems %q", opens, ev.problems)
 	}

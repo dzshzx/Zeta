@@ -75,6 +75,8 @@ type Serve struct {
 	writing sync.Mutex           // 写请求时拿着（不和 mu 合用：写卡住时 Close 不跟着卡）
 	stop    chan struct{}
 	kick    chan struct{} // 网络切换或恢复时唤醒退避等待并重置 attempt
+	// loopDone 在连、读、重连的 goroutine 退出时关掉：回调都在它上面调，关掉以后不会再有回调
+	loopDone chan struct{}
 }
 
 // StartServe 开始连。
@@ -86,11 +88,12 @@ func StartServe(opts ServeOptions) *Serve {
 		opts.Ping = PingEvery
 	}
 	s := &Serve{
-		opts:    opts,
-		stop:    make(chan struct{}),
-		kick:    make(chan struct{}, 1),
-		changed: make(chan struct{}),
-		pending: map[int64]chan reply{},
+		opts:     opts,
+		stop:     make(chan struct{}),
+		loopDone: make(chan struct{}),
+		kick:     make(chan struct{}, 1),
+		changed:  make(chan struct{}),
+		pending:  map[int64]chan reply{},
 	}
 	live.Lock()
 	live.serves[s] = true
@@ -324,6 +327,7 @@ func (s *Serve) nextAttempt(attempt int, connected bool) int {
 }
 
 func (s *Serve) loop() {
+	defer close(s.loopDone)
 	defer func() {
 		if r := recover(); r != nil {
 			sshlink.LogPanic("hostlink.Serve.loop", r)
