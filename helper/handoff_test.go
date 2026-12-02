@@ -154,8 +154,12 @@ func TestReleaseLeavesABusyHostedProcessAlone(t *testing.T) {
 func TestReleaseWaitsForTheTurnToEnd(t *testing.T) {
 	e := testEnv(t)
 	dir, _, done := hosted(t, e, "zeta", handoffID, turnOn...)
+	// 这一轮过一会儿才答完；答完之前，结束托管进程时留下的 released 记号还不该有
+	endedEarly := make(chan bool, 1)
 	go func() {
-		time.Sleep(1200 * time.Millisecond)
+		time.Sleep(300 * time.Millisecond)
+		_, err := os.Stat(filepath.Join(dir, releasedMark))
+		endedEarly <- err == nil
 		f, err := os.OpenFile(filepath.Join(dir, "out.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
 		if err == nil {
 			_, _ = f.WriteString(`{"type":"result","subtype":"success"}` + "\n")
@@ -165,6 +169,9 @@ func TestReleaseWaitsForTheTurnToEnd(t *testing.T) {
 	// 上限只防卡死：这一轮一结束它就返回
 	if released, _ := e.releaseSession(handoffID, 30*time.Second); released != 1 || !exited(done) {
 		t.Fatalf("released %d", released)
+	}
+	if <-endedEarly {
+		t.Fatal("这一轮还没答完就结束了托管进程")
 	}
 }
 
