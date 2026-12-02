@@ -145,7 +145,11 @@ internal object AgentBrowser {
     private val op = ReentrantLock(true)
 
     /** 接管的闸门：工具线程在 [awaitGate] 里等，主线程开关。 */
-    private val gate = BrowserGate()
+    private val gate =
+        BrowserGate(
+            TimeUnit.MINUTES.toMillis(GATE_TIMEOUT_MINUTES),
+            "用户接管了浏览器，$GATE_TIMEOUT_MINUTES 分钟内没有交还，这次操作没有执行。先别再用浏览器，在回复里告诉用户做到哪一步了",
+        )
 
     private val idleRelease = Runnable { releaseIfIdle() }
 
@@ -1021,6 +1025,7 @@ internal object AgentBrowser {
     private const val LOAD_TIMEOUT_MS = 25_000L
     private const val SCRIPT_TIMEOUT_MS = 8_000L
     private const val MAIN_TIMEOUT_MS = 10_000L
+    private const val GATE_TIMEOUT_MINUTES = 30L
     private const val SHOT_QUALITY = 75
 
     /** 这么久没用、浏览器页也没开，就收掉 WebView。 */
