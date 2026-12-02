@@ -1,6 +1,7 @@
 package claudecfg
 
 import (
+	"cmp"
 	"context"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -60,7 +61,7 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 					}
 					item(l, sc.DisplayName, summary, func() {
 						on := sc.Enabled
-						if widget.Switch(c.Key("sc-"+sc.ID), &on).Disabled(s.working).Changed() {
+						if widget.Switch(c.Key("sc-"+sc.ID), &on).Label(locales.ClaudecfgEnableItem(cmp.Or(sc.DisplayName, sc.ID))).Disabled(s.working).Changed() {
 							p.toggleSidecar(sc.ID, on)
 						}
 					})

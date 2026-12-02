@@ -199,7 +199,7 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 		widget.SmallDangerButton(c, locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(sk.Name)).OnClick(func() { p.skills.deleting = &sk })
 		if p.harness().Caps.SkillToggle {
 			on := sk.Enabled
-			if widget.Switch(c, &on).Label(locales.ClaudecfgSkillEnableOf(sk.Name)).Changed() {
+			if widget.Switch(c, &on).Label(locales.ClaudecfgEnableItem(sk.Name)).Changed() {
 				p.async(func(ctx context.Context) func() {
 					err := p.opts.Core.SetSkillEnabled(ctx, sk, on)
 					return func() {

@@ -79,7 +79,7 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 	}
 	item(l, pl.Name, summary, func() {
 		on := pl.Enabled
-		if widget.Switch(c.Key("pl-"+pl.Name), &on).Disabled(s.working).Changed() {
+		if widget.Switch(c.Key("pl-"+pl.Name), &on).Label(locales.ClaudecfgEnableItem(pl.Name)).Disabled(s.working).Changed() {
 			p.togglePlugin(pl.Name, on)
 		}
 		widget.SmallButton(c.Key("rm-"+pl.Name), locales.CommonDelete()).Disabled(s.working).OnClick(func() {

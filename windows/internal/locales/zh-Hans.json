@@ -1882,9 +1882,9 @@
       }
     }
   },
-  "claudecfgSkillEnableOf": "启用：{name}",
-  "@claudecfgSkillEnableOf": {
-    "description": "Skill 一行开关的读屏名字。",
+  "claudecfgEnableItem": "启用：{name}",
+  "@claudecfgEnableItem": {
+    "description": "一行右边开关的读屏名字（Skill、插件、Sidecar），name 是这一行的名字。",
     "placeholders": {
       "name": {
         "type": "String",
@@ -6152,6 +6152,20 @@
   "claudecfgAgyHookReadOnly": "只读",
   "@claudecfgAgyHookReadOnly": {
     "description": "插件钩子的只读标记。"
+  },
+  "claudecfgAgyHookEnableOf": "启用：{name}（{scope}）",
+  "@claudecfgAgyHookEnableOf": {
+    "description": "钩子一行开关的读屏名字：钩子名和它的范围（user、project 原样）。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "lint"
+      },
+      "scope": {
+        "type": "String",
+        "example": "user"
+      }
+    }
   },
   "claudecfgAgySidecarsLoadFailed": "读取 Sidecars 失败",
   "@claudecfgAgySidecarsLoadFailed": {

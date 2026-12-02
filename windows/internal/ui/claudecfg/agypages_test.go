@@ -90,26 +90,29 @@ func newAgyFixture(t *testing.T, a *fakeAgy) *fixture {
 	return f
 }
 
-// switches 是页上的各个开关（行里的开关没有自己的名字，按从上到下的次序认）。
-func (f *fixture) switches() []ui.AccessInfo {
+// switchNames 是页上各个开关的读屏名字。
+func (f *fixture) switchNames() []string {
 	f.tt.Frame()
-	var out []ui.AccessInfo
+	var out []string
 	for _, a := range f.tt.AccessAll() {
 		if a.Role == ui.RoleSwitch {
-			out = append(out, a)
+			out = append(out, a.Name)
 		}
 	}
 	return out
 }
 
-func (f *fixture) toggle(n int) {
+// switchOn 是读屏名字是 name 的开关开着没有。
+func (f *fixture) switchOn(name string) bool {
 	f.t.Helper()
-	sw := f.switches()
-	if n >= len(sw) {
-		f.t.Fatalf("只有 %d 个开关", len(sw))
-	}
-	f.tt.ClickAt(sw[n].Bounds.X+sw[n].Bounds.W/2, sw[n].Bounds.Y+sw[n].Bounds.H/2)
 	f.tt.Frame()
+	for _, a := range f.tt.AccessAll() {
+		if a.Role == ui.RoleSwitch && a.Name == name {
+			return a.Checked
+		}
+	}
+	f.t.Fatalf("没有叫 %q 的开关；开关有 %q", name, f.switchNames())
+	return false
 }
 
 // typeIntoPlaceholder 把 text 打进占位字是 placeholder 的输入框（钩子对话框里的输入框只有占位字）。
@@ -136,15 +139,16 @@ func TestAgyHooksPage(t *testing.T) {
 	f := newAgyFixture(t, a)
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
 	f.see("lint", "user · npm run lint", "fmt", "plugin (acme) · Stop", locales.ClaudecfgAgyHookReadOnly())
-	if n := len(f.switches()); n != 1 {
-		t.Fatalf("只读的钩子不该有开关：%d 个开关", n)
+	lint := locales.ClaudecfgAgyHookEnableOf("lint", "user")
+	if got := f.switchNames(); !slices.Equal(got, []string{lint}) {
+		t.Fatalf("开关只该有 lint 的一个，只读的钩子没有：%q", got)
 	}
 
-	f.toggle(0)
+	f.press(lint)
 	if m, p := a.last(t); m != "config.hooks.setEnabled" || p != `{"cwd":"","enabled":false,"harness":"agy","name":"lint","scope":"user"}` {
 		t.Errorf("关掉 lint：%s %s", m, p)
 	}
-	if f.switches()[0].Checked {
+	if f.switchOn(lint) {
 		t.Error("关掉后开关还开着")
 	}
 
@@ -177,7 +181,7 @@ func TestAgyPluginsPage(t *testing.T) {
 	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyPlugins()))
 	f.see("acme", "1.2.0 · 格式化")
 
-	f.toggle(0)
+	f.press(locales.ClaudecfgEnableItem("acme"))
 	if m, p := a.last(t); m != "config.plugins.setEnabled" || p != `{"enabled":false,"harness":"agy","name":"acme"}` {
 		t.Errorf("停用：%s %s", m, p)
 	}
@@ -210,12 +214,15 @@ func TestAgySidecarsPage(t *testing.T) {
 	f := newAgyFixture(t, a)
 	f.press(locales.ClaudecfgOpenEntry("Sidecars"))
 	f.see("Web 预览", "本地预览服务", "索引", "acme.indexer")
-	f.toggle(0)
+	f.press(locales.ClaudecfgEnableItem("Web 预览"))
 	if m, p := a.last(t); m != "config.sidecars.setEnabled" || p != `{"enabled":true,"harness":"agy","id":"web"}` {
 		t.Errorf("启用 web：%s %s", m, p)
 	}
-	if !f.switches()[0].Checked {
+	if !f.switchOn(locales.ClaudecfgEnableItem("Web 预览")) {
 		t.Error("启用后开关还关着")
+	}
+	if !f.switchOn(locales.ClaudecfgEnableItem("索引")) {
+		t.Error("没动的索引被关掉了")
 	}
 }
 

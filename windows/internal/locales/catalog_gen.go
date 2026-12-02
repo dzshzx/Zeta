@@ -4705,20 +4705,20 @@ func (msgs Messages) ClaudecfgSkillDetailsOf(name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillDetailsOf", map[string]any{"name": name})
 }
 
-// ClaudecfgSkillEnableOf says "启用：{name}"
+// ClaudecfgEnableItem says "启用：{name}"
 // in the language the app shows.
 //
-// Skill 一行开关的读屏名字。
-func ClaudecfgSkillEnableOf(name string) string {
-	return In(i18n.Locale()).ClaudecfgSkillEnableOf(name)
-}
+// 一行右边开关的读屏名字（Skill、插件、Sidecar），name
+// 是这一行的名字。
+func ClaudecfgEnableItem(name string) string { return In(i18n.Locale()).ClaudecfgEnableItem(name) }
 
-// ClaudecfgSkillEnableOf says "启用：{name}"
+// ClaudecfgEnableItem says "启用：{name}"
 // in the language of msgs.
 //
-// Skill 一行开关的读屏名字。
-func (msgs Messages) ClaudecfgSkillEnableOf(name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillEnableOf", map[string]any{"name": name})
+// 一行右边开关的读屏名字（Skill、插件、Sidecar），name
+// 是这一行的名字。
+func (msgs Messages) ClaudecfgEnableItem(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgEnableItem", map[string]any{"name": name})
 }
 
 // ClaudecfgSkillDisableFailed says "停用失败"
@@ -15491,6 +15491,24 @@ func ClaudecfgAgyHookReadOnly() string { return In(i18n.Locale()).ClaudecfgAgyHo
 // 插件钩子的只读标记。
 func (msgs Messages) ClaudecfgAgyHookReadOnly() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyHookReadOnly", nil)
+}
+
+// ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
+// in the language the app shows.
+//
+// 钩子一行开关的读屏名字：钩子名和它的范围（user、project
+// 原样）。
+func ClaudecfgAgyHookEnableOf(name string, scope string) string {
+	return In(i18n.Locale()).ClaudecfgAgyHookEnableOf(name, scope)
+}
+
+// ClaudecfgAgyHookEnableOf says "启用：{name}（{scope}）"
+// in the language of msgs.
+//
+// 钩子一行开关的读屏名字：钩子名和它的范围（user、project
+// 原样）。
+func (msgs Messages) ClaudecfgAgyHookEnableOf(name string, scope string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHookEnableOf", map[string]any{"name": name, "scope": scope})
 }
 
 // ClaudecfgAgySidecarsLoadFailed says "读取 Sidecars 失败"
