@@ -32,7 +32,7 @@ import (
 // 进程活多久由客户端定：标准输入结束（客户端关掉、SSH 断开）就退出；网络断了而输入没结束时，
 // 客户端不再发 ping，idle 这么久没收到任何一行也退出，不在主机上留下没人用的进程。
 
-// serveProtocol 是协议的版本：改了已有消息的含义时加一，只加新方法、新字段不加（见 docs/core.md「目标」）。
+// serveProtocol 是协议的版本：改了已有消息的含义时加一，只加新方法、新字段不加（见 docs/core.md「协议」）。
 const serveProtocol = 1
 
 // serveIdle：这么久没收到客户端的任何一行就退出。

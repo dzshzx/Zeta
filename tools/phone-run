@@ -1,5 +1,5 @@
 #!/bin/bash
-# 在测试设备上跑一段测试脚本，子代理碰设备只用它。用法、脚本里能用什么见 AGENTS.md「设备脚本」。
+# 在测试设备上跑一段测试脚本，子代理碰设备只用它。用法、脚本里能用什么见 docs/testing.md「设备脚本」。
 # 用法：ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools/phone-run [--no-build] <脚本>
 # 设备默认是本机的模拟器（没开就由 tools/emu 开机），ZETA_DEVICE=phone 时是手机。
 # ZETA_ALLOW_PHONE_MAIN=1：放行手机主屏，经维护者同意占用手机主屏时才设（见下面「# phone-run: --main」）。
