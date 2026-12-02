@@ -39,7 +39,6 @@
 - 待办的工作项在 `docs/backlog.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；完工标准见 `docs/testing.md`「完工标准」。
 - 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过对应 `tools/phone-tests/`。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（默认不跑全量检查，需要时加 `--gate`，见 `docs/release.md`）。仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release`。
-- `hub`、`worktree`、`tools/acceptance` 这类项目内部词留在代码和文档里，向用户汇报进展时直接说大白话。
 
 ## 操作规范
 
