@@ -6,9 +6,9 @@ import kotlin.concurrent.withLock
 
 /**
  * 浏览器的接管闸门（[AgentBrowser] 持有，全应用一份）：用户在浏览器页上接管时，Claude 的浏览器操作在 [await] 前等着， 直到交还、被作废（停止这一轮），或等满
- * [timeoutMs]。工具线程在 [await] 里等，主线程经 [hold] 开关；[cancel] 任何线程都能调。
+ * [timeoutMs] 交回 [timedOut]。工具线程在 [await] 里等，主线程经 [hold] 开关；[cancel] 任何线程都能调。
  */
-internal class BrowserGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMillis(30)) {
+internal class BrowserGate(private val timeoutMs: Long, private val timedOut: String) {
     private val lock = ReentrantLock()
     private val changed = lock.newCondition()
     private var held = false
@@ -21,10 +21,7 @@ internal class BrowserGate(private val timeoutMs: Long = TimeUnit.MINUTES.toMill
         val mine = generation
         var left = TimeUnit.MILLISECONDS.toNanos(timeoutMs)
         while (held && generation == mine) {
-            if (left <= 0) {
-                val minutes = TimeUnit.MILLISECONDS.toMinutes(timeoutMs)
-                return "用户接管了浏览器，$minutes 分钟内没有交还，这次操作没有执行。先别再用浏览器，在回复里告诉用户做到哪一步了"
-            }
+            if (left <= 0) return timedOut
             left = changed.awaitNanos(left)
         }
         if (generation != mine) cancelReason else null

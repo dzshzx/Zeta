@@ -10,6 +10,8 @@ import org.junit.Test
 
 /** 浏览器的接管闸门：用户接管时 Claude 的浏览器操作等着，交还后继续；停止这一轮时等着的作废并交回原因；等太久交回超时的说明。 */
 class BrowserGateTest {
+    private fun gate(timeoutMs: Long = 60_000) = BrowserGate(timeoutMs, TIMED_OUT)
+
     /** 在另一个线程里过闸门的一次浏览器操作。 */
     private class Call(gate: BrowserGate) {
         @Volatile private var result: String? = null
@@ -38,12 +40,12 @@ class BrowserGateTest {
 
     @Test
     fun openGateLetsCallsThrough() {
-        assertNull(BrowserGate().await())
+        assertNull(gate().await())
     }
 
     @Test
     fun heldCallWaitsUntilHandedBack() {
-        val gate = BrowserGate()
+        val gate = gate()
         gate.hold(true)
         val call = Call(gate)
         call.awaitBlocked()
@@ -55,7 +57,7 @@ class BrowserGateTest {
     /** 停止这一轮：等着的作废、交回原因；仍接管着，之后来的照样等，交还后通过。 */
     @Test
     fun cancelHandsTheReasonToWaitingCallsOnly() {
-        val gate = BrowserGate()
+        val gate = gate()
         gate.hold(true)
         val first = Call(gate)
         first.awaitBlocked()
@@ -70,16 +72,19 @@ class BrowserGateTest {
 
     @Test
     fun cancelWithoutTakeoverDoesNotStopLaterCalls() {
-        val gate = BrowserGate()
+        val gate = gate()
         gate.cancel("停了")
         assertNull(gate.await())
     }
 
     @Test
     fun waitingTooLongGivesUp() {
-        val gate = BrowserGate(timeoutMs = 50)
+        val gate = gate(timeoutMs = 50)
         gate.hold(true)
-        val reason = Call(gate).result()
-        assertTrue(reason, reason!!.startsWith("用户接管了浏览器") && "没有执行" in reason)
+        assertEquals(TIMED_OUT, Call(gate).result())
+    }
+
+    private companion object {
+        const val TIMED_OUT = "等太久了"
     }
 }
