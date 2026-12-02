@@ -15,7 +15,7 @@ import org.robolectric.annotation.Config
 
 /**
  * 顶栏的模型名直接取中枢推送的 `composer.model`（优先 `chosenName`，其次 `inUse`，都没有时写「默认」）。
- * 接着已有会话时恢复哪个模型、思考强度由核心定（helper/conv，行为由 ClaudeResumeContractTest 固定）； 这里只看这边怎么显示、分支怎么交给核心。新对话的默认值见
+ * 接着已有会话时恢复哪个模型、思考强度由核心定（helper/conv，行为由 helper/tests/contract/resume 固定）； 这里只看这边怎么显示、分支怎么交给核心。新对话的默认值见
  * [ClaudeDefaultsTest]。
  */
 @RunWith(RobolectricTestRunner::class)

@@ -83,7 +83,7 @@ host_lang() {
 # 后台子代理内部的行（assistant、user，带 parent_tool_use_id）在这一轮的 result 之后还会陆续写来。
 # result 行的键顺序不固定，type 不一定在行首；内容里的引号都转义过，不会误中。
 # Conversation.handle 和 zeta-helper 的 scan_host 是同一口径（Conversation 另外认它自己发出、还在排队的消息），
-# HostTurnTest 拿同一组输出日志逐行核对这三处。
+# helper/hosttest 的 turn_test.go 拿同一组输出日志逐行核对这三处。
 turn_running() {
   grep -E '"type":"result"|^[{]"type":"system","subtype":"init"|^[{]"type":"command_lifecycle".*"state":"started"' "$1" \
     | tail -n 1 | grep -qv '"type":"result"'
@@ -285,7 +285,7 @@ running() {
 }
 
 # 结束 Claude Code（托管目录 $1、pid 文件记的进程 $2），等价于终端里的 /exit（-p 模式不认 /exit）：往输入管道写控制请求 end_session，
-# 由它自己停下进行中的这一轮、跑 SessionEnd hook、退出，会话记录留着（ClaudeCodeContractTest 固定）。
+# 由它自己停下进行中的这一轮、跑 SessionEnd hook、退出，会话记录留着（helper/tests/contract/code 固定）。
 # 等它退出最多 ZETA_STOP_GRACE 秒（默认 10），不退（卡住了）再 SIGTERM，还不退就 SIGKILL：信号发给 $2 和 hosted_claude 找到的进程
 # （$2 可能只是外面那层，见开头 pid 一项）。经 SIGTERM 结束时，返回时它们都已不在跑。stop 和看门狗都用它。
 end_claude() {

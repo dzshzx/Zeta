@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// 后台任务清单的归约。事件照 Claude Code 2.1.328 的真实输出删减，用例和 Kotlin 的 TaskBoardTest、HostTasksTest 一一对应。
+// 后台任务清单的归约。事件照 Claude Code 2.1.328 的真实输出删减。
 const (
 	bashCall = `{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_0","name":"Bash",
         "input":{"command":"echo hello-bg; sleep 300","description":"ticker in background","run_in_background":true}}]},"parent_tool_use_id":null}`
@@ -218,7 +218,7 @@ func TestTerminalTextAndElapsed(t *testing.T) {
 }
 
 // 接回后台进程时，核心扫托管进程时从输出日志里摘出还在跑的后台任务的事件（task_events），重放后和实时收到时一样：
-// 命令、开始时间、子代理的进展都在。下面是 Kotlin 的 HostTasksTest 那份输出日志经 hosts 摘出的事件
+// 命令、开始时间、子代理的进展都在。下面是一份输出日志经 hosts 摘出的事件
 // （各任务的 task_started 带上 zeta_tool、zeta_at，再是最后的清单，最后是各任务最近的进展）。
 func TestRunningTasksAreReplayedWithTheirCallAndStartTime(t *testing.T) {
 	events := []string{

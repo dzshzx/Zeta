@@ -99,7 +99,7 @@ func (t *timeline) cut(cut, leaf any) {
 }
 
 // switchedModel 是最后一次真实回答之后终端里 /model 换成的模型（显示名）；之后已经有回答（模型以回答的为准）或没换过时是空串。
-// Claude Code 接着会话时不认这次切换（ClaudeResumeContractTest），界面据此在起进程时指定模型。
+// Claude Code 接着会话时不认这次切换（helper/tests/contract/resume），界面据此在起进程时指定模型。
 func (t *timeline) switchedModel() string {
 	if len(t.switches) == 0 {
 		return ""

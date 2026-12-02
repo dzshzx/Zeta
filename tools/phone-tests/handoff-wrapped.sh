@@ -11,7 +11,7 @@
 #
 # Claude 是假的（fake/remote.jsonl，两轮）。假 Claude 自己不在 ~/.claude/sessions 登记，这里在它外面套两层：fake-claude.sh 换成不 exec 的
 # 包装，里面的 inner.sh 像 Claude Code 那样用自己的进程号登记 --resume 的会话、再 exec 成假 Claude。shell 函数那种包装在
-# HostStopTest、HostHandoffTest 里用真的 zeta_host.sh 测（假 Claude 按路径起，套不上叫 claude 的函数）。
+# helper/hosttest 的 stop_test.go、handoff_test.go 里用真的 zeta_host.sh 测（假 Claude 按路径起，套不上叫 claude 的函数）。
 # 测试会话放在 Debian 的 $DIR 和 ~/.claude/projects 下对应的目录里，脚本退出时删掉，连同它留下的登记；vd stop（phone-run 收尾）撤掉假 Claude、改回设置。
 set -euo pipefail
 . "$ZETA_ROOT/tools/phone-tests/lib.sh"
