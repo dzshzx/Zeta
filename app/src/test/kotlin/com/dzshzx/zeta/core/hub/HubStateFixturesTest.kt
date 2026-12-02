@@ -1,11 +1,18 @@
 package com.dzshzx.zeta.core.hub
 
+import com.dzshzx.zeta.core.ChatUsage
+import com.dzshzx.zeta.core.ContextLevel
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
+import com.dzshzx.zeta.core.SlashCommand
+import com.dzshzx.zeta.core.TokenCounts
+import com.dzshzx.zeta.core.TurnUsage
+import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
+import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
 import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.conv.SessionActivity
@@ -21,6 +28,7 @@ import org.junit.Test
 /**
  * 中枢的 `state` / `state.delta` 契约样例（hub/mobile/testdata，Go 的 TestJSONContractFixtures 按 Go 结构体逐字核对）
  * 经这边的 [HubSessionDecoder]、[HubDevicesDecoder]、[HubChatDecoder] 解出来是样例里写的那些值：两边字段名或含义对不上时在这里失败。
+ * `state_android.json`、`state_delta_android.json` 给这边读的可选字段（零值时 Go 省略，别的样例里不出现）都取了非零值，逐个断言。
  */
 class HubStateFixturesTest {
     private val dir = File("../hub/mobile/testdata")
@@ -178,8 +186,134 @@ class HubStateFixturesTest {
         assertNull(chat.chat)
     }
 
+    @Test
+    fun androidSessionFields() {
+        val patch = HubSessionDecoder.decodeSnapshot(fixture("state_android.json"))
+        val session = patch.sessions!!.single()
+        assertEquals("file", "/home/me/.gemini/antigravity/conversations/s2.pb", session.file)
+        assertEquals("cwd 优先于 place", "/home/me/notes", session.cwd)
+        assertEquals("preview", "[图片]", session.preview)
+        assertEquals("preview_code", "previewImage", session.previewCode)
+        assertTrue("today", session.today)
+        assertEquals("session_link", NOTES_LINK, session.sessionLink)
+        assertEquals(
+            "side.background",
+            mapOf("dev-2" to mapOf("s3" to SessionActivity(SessionStatus.Activity.Background, 2))),
+            patch.backgroundActivities,
+        )
+    }
+
+    @Test
+    fun androidDeviceFields() {
+        val patch = HubDevicesDecoder.decodeSnapshot(fixture("state_android.json"))
+        assertEquals("local_name 优先于本机的 custom_name", "我的手机", patch.localName)
+        assertTrue(patch.hasLocalDevice)
+        assertEquals("手机 Debian", patch.localCustomName)
+        assertEquals("/workspace", patch.localDefaultCwd)
+        assertEquals("via", RemoteHost.Via.Debian, patch.remoteHosts!!.single().via)
+    }
+
+    @Test
+    fun androidChatFields() {
+        val patch = HubChatDecoder.decodeSnapshot(fixture("state_android.json"))
+        val chat = assertNotNullChat(patch)
+        assertEquals("conv_id", "c-7", chat.convId)
+        val state = chat.state
+        assertEquals("key", "k-7", state.key)
+        assertTrue("loading_history", state.loadingHistory)
+        assertEquals("chosen_model 优先于输入栏菜单", "gemini-3-pro", state.model)
+        assertEquals(
+            "conv_mode",
+            ConvMode(user = "plan", process = "default", shown = "plan"),
+            state.mode,
+        )
+        assertEquals("commands", listOf(SlashCommand("review", "审查改动", "[文件]")), state.commands)
+        assertEquals("raw_usage", rawUsage, state.usage)
+        assertEquals("last_activity", 1_700_000_003_000L, state.lastActivity)
+        assertEquals(
+            "raw_queued 优先于输入栏的 queued",
+            listOf(
+                ConvMessage(
+                    uuid = "q2",
+                    text = "再跑一遍",
+                    images = listOf(ConvImage("image/png", "cG5n", "/home/me/a.png")),
+                    files = listOf("/home/me/a.png"),
+                ),
+            ),
+            state.queued,
+        )
+        assertEquals("recalled", ConvMessage(uuid = "r1", text = "撤回的那条"), state.recalled)
+        assertEquals("session_link", NOTES_LINK, state.sessionLink)
+        assertEquals("composer.agent", "reviewer", state.agent)
+        assertEquals("composer.extra_dirs", listOf("/home/me/lib"), state.extraDirs)
+        assertTrue("composer.sandbox", state.sandbox)
+        assertEquals("composer.allow_all", AllowAll(on = true, locked = true), state.allowAll)
+        assertEquals(
+            "composer.model.orchestrators",
+            listOf(ComposerModelChoice("gemini-3-pro", "Gemini 3 Pro")),
+            state.composerModel.orchestrators,
+        )
+        val background = patch.background.single()
+        assertEquals("background[].conv_id", "c-8", background.convId)
+        assertTrue("model_from_session", background.state.modelFromSession)
+        assertFalse(state.modelFromSession)
+    }
+
+    @Test
+    fun androidDeltaFields() {
+        val delta = delta("state_delta_android.json")
+        assertEquals(8L, delta.seq)
+        val devices = HubDevicesDecoder.decodeDelta(delta)!!
+        assertTrue("增量里的 local_name", devices.localNameUpdated)
+        assertEquals("新手机名", devices.localName)
+        assertNull("没带 devices 时设备清单不变", devices.remoteHosts)
+        val chat = HubChatDecoder.decodeDelta(delta)
+        assertFalse("没带 chat 时聊天页不变", chat.hasChat)
+        val background = chat.background.single()
+        assertEquals("增量里的 background[].conv_id", "c-8", background.convId)
+        assertFalse(background.state.busy)
+    }
+
     private fun assertNotNullChat(patch: HubChatPatch): HubChatState {
         assertTrue(patch.hasChat)
-        return patch.chat ?: throw AssertionError("state_full.json 的 chat 没解出来")
+        return patch.chat ?: throw AssertionError("样例的 chat 没解出来")
+    }
+
+    private companion object {
+        /** state_android.json 里会话行和聊天页共用的会话链接（Go 的 chat.Link.String() 出的）。 */
+        const val NOTES_LINK =
+            "Antigravity conversation s2\ncwd: /home/me/notes\nhost: pc-host\ntitle: 整理笔记"
+
+        private val tokens =
+            TokenCounts(input = 10, output = 20, cacheRead = 30, cacheWrite = 40, total = 100)
+
+        /** state_android.json 的 chat.raw_usage 解出来的样子：每一项都不是默认值。 */
+        val rawUsage =
+            ChatUsage(
+                contextTokens = 50_000,
+                contextEstimated = true,
+                contextWindow = 200_000,
+                model = "gemini-3-pro",
+                turns =
+                    listOf(
+                        TurnUsage(
+                            tokens = tokens,
+                            costUsd = 0.5,
+                            durationMs = 1_200,
+                            costEstimated = true,
+                        ),
+                    ),
+                compactions = 1,
+                appliedEffort = "medium",
+                autoCompact = true,
+                compactAt = 160_000,
+                total = tokens,
+                totalCost = 0.5,
+                costPartial = true,
+                costEstimated = true,
+                fraction = 0.25f,
+                compactFraction = 0.8f,
+                level = ContextLevel.Warning,
+            )
     }
 }

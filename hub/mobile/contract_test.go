@@ -14,6 +14,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/prompt"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
+	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
 
@@ -122,6 +123,8 @@ func TestJSONContractFixtures(t *testing.T) {
 		{file: "state_delta_empty.json", value: StateDelta{Seq: 3, BaseSeq: 3}, make: func() any { return new(StateDelta) }},
 		{file: "state_delta_patch.json", value: StateDelta{Seq: 4, BaseSeq: 3, Sessions: &patchSessions}, make: func() any { return new(StateDelta) }},
 		{file: "state_delta_full.json", value: StateDelta{Seq: 5, BaseSeq: 0, Full: true, State: &emptyFullState}, make: func() any { return new(StateDelta) }},
+		{file: "state_android.json", value: androidState(), make: func() any { return new(State) }},
+		{file: "state_delta_android.json", value: androidDelta(), make: func() any { return new(StateDelta) }},
 		{file: "error_reply.json", value: ErrorReply{Error: "unknown method: nope"}, make: func() any { return new(ErrorReply) }},
 		{file: "ok_reply.json", value: OKReply{OK: true}, make: func() any { return new(OKReply) }},
 		{file: "text_reply.json", value: TextReply{Text: "MIT License"}, make: func() any { return new(TextReply) }},
@@ -157,6 +160,92 @@ func TestJSONContractFixtures(t *testing.T) {
 			}
 		})
 	}
+}
+
+// androidBackgroundChat 是 state_android.json 里订阅着的后台对话：会话号来自会话记录（model_from_session）。
+func androidBackgroundChat() Chat {
+	return Chat{
+		ConvID: "c-8", Backend: "dev-2", Session: "s3", Harness: "agy", Title: "后台跑测试", Device: "pc", Cwd: "/home/me/notes",
+		Connected: true, Busy: true, Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{}, Todos: []Todo{},
+		Artifacts: []coreapi.ArtifactInfo{}, Finished: []string{}, ModelFromSession: true,
+	}
+}
+
+// androidState 是 state_android.json：Android 解码器读的可选字段（零值省略，state_full.json 里不出现）都取非零值，
+// HubStateFixturesTest 逐个断言，任一边改了字段名都会失败。
+func androidState() State {
+	contextTokens, contextWindow, compactAt, durationMs := int64(50000), int64(200000), int64(160000), int64(1200)
+	cost, autoCompact := 0.5, true
+	fraction, compactFraction := float32(0.25), float32(0.8)
+	tokens := usage.Tokens{Input: 10, Output: 20, CacheRead: 30, CacheWrite: 40}
+	notes := chat.Link{Harness: "agy", Session: "s2", Cwd: "/home/me/notes", Title: "整理笔记", Host: "pc-host"}.String()
+	return State{
+		Seq: 7,
+		Devices: []Device{
+			{ID: "local", Name: "本机", CustomName: "手机 Debian", Home: "/home/zeta", DefaultCwd: "/workspace", DefaultHarness: "claude"},
+			{ID: "dev-2", Name: "pc", Hostname: "pc-host", Target: "me@pc", Home: "/home/me", Fingerprint: "SHA256:def", Via: "debian", DefaultHarness: "agy"},
+		},
+		LocalName: "我的手机",
+		Listed:    "",
+		Backend:   "dev-2",
+		Sessions: []Session{{
+			Backend: "dev-2", ID: "s2", Harness: "agy", Title: "整理笔记", Place: "notes", Updated: 1700000002000,
+			File: "/home/me/.gemini/antigravity/conversations/s2.pb", Cwd: "/home/me/notes",
+			Preview: "[图片]", PreviewCode: "previewImage", Today: true, SessionLink: notes,
+		}},
+		Chat: &Chat{
+			ConvID: "c-7", Backend: "dev-2", Session: "s2", Harness: "agy", Title: "整理笔记", Device: "pc", Cwd: "/home/me/notes",
+			Connected: true, Model: "gemini-3-pro", Prompts: []prompt.Prompt{}, Items: []chat.ItemsChange{}, Tasks: []tasks.Task{},
+			Todos: []Todo{}, Artifacts: []coreapi.ArtifactInfo{}, Process: true, Finished: []string{},
+			Composer: &Composer{
+				Rev: 2, Ready: true, Attachments: []Attachment{}, Problems: []string{}, Process: true,
+				Model: ModelMenu{
+					Available: true, CanOpen: true, Harness: true, InUse: "Gemini 3 Pro", InUseDefault: true,
+					Orchestrators: []Choice{{Value: "gemini-3-pro", Name: "Gemini 3 Pro"}},
+					Latest:        []Choice{{Value: "gemini-3-flash", Name: "Gemini 3 Flash"}}, Older: []Choice{},
+				},
+				EffortLevels: []string{}, Mode: "plan", ModeLabel: "计划",
+				Modes: []Choice{{Value: "plan", Name: "计划"}, {Value: "default", Name: "默认"}},
+				Agent: "reviewer", ExtraDirs: []string{"/home/me/lib"}, Sandbox: true, CanEditLaunch: true,
+				Queued:   []Queued{{UUID: "q2", Preview: "再跑一遍", Images: 1}},
+				Usage:    UsageView{Input: "0", CacheRead: "0", CacheWrite: "0", Output: "0", Cost: "—", Turns: []TurnView{}},
+				AllowAll: &chat.AllowAll{On: true, Locked: true},
+			},
+			SessionLink:    notes,
+			Key:            "k-7",
+			LoadingHistory: true,
+			ChosenModel:    "gemini-3-pro",
+			ConvMode:       &chat.Mode{User: "plan", Process: "default"},
+			Commands:       []chat.Command{{Name: "review", Description: "审查改动", ArgumentHint: "[文件]"}},
+			RawUsage: &usage.Usage{
+				ContextTokens: &contextTokens, ContextEstimated: true, ContextWindow: &contextWindow, Model: "gemini-3-pro",
+				Turns:       []usage.Turn{{Tokens: tokens, CostUSD: &cost, DurationMs: &durationMs, CostEstimated: true}},
+				Compactions: 1, AppliedEffort: "medium", AutoCompact: &autoCompact, CompactAt: &compactAt,
+				Total: tokens, TotalCost: &cost, CostPartial: true, CostEstimated: true,
+				Fraction: &fraction, CompactFraction: &compactFraction, Level: usage.LevelWarning,
+			},
+			LastActivity: 1700000003000,
+			RawQueued: []coreapi.Message{{
+				UUID: "q2", Text: "再跑一遍", Files: []string{"/home/me/a.png"},
+				Images: []coreapi.Image{{MediaType: "image/png", Data: []byte("png"), Original: "/home/me/a.png"}},
+			}},
+			Recalled: &coreapi.Message{UUID: "r1", Text: "撤回的那条", Images: []coreapi.Image{}, Files: []string{}},
+		},
+		Side: Side{
+			Sort:       "created",
+			Background: []BackgroundChat{{Backend: "dev-2", ID: "s3", Title: "后台跑测试", Activity: "background", Tasks: 2, Harness: "agy"}},
+			Alerts:     []Alert{},
+		},
+		Background: []Chat{androidBackgroundChat()},
+	}
+}
+
+// androidDelta 是 state_delta_android.json：增量里单独带的本机名和后台对话的变化。
+func androidDelta() StateDelta {
+	localName := "新手机名"
+	bg := androidBackgroundChat()
+	bg.Busy = false
+	return StateDelta{Seq: 8, BaseSeq: 7, LocalName: &localName, Background: []Chat{bg}}
 }
 
 func TestPanicRecoveryKeepsCoreAlive(t *testing.T) {
