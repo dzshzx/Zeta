@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -121,6 +122,25 @@ func TestDiagnosticsExport(t *testing.T) {
 			t.Errorf("环境里没有 %q：%s", s, env)
 		}
 	}
+}
+
+// 存不下诊断包时那一行写导出失败和原因；再点一次能重试，存好后换成存到哪。
+func TestDiagnosticsExportFailure(t *testing.T) {
+	f := newSettingsFixture(t)
+	failing := true
+	testSystem(f.app).Save = func(_, name string, _ []mygo.FileFilter, _ []byte) (string, error) {
+		if failing {
+			return "", errors.New("磁盘已满")
+		}
+		return `C:\Users\someone\Downloads\` + name, nil
+	}
+	openDiag(t, f)
+	f.click(t, "导出诊断包")
+	f.until(t, "说明没存成", func() bool { return f.shows("导出失败：磁盘已满") })
+	failing = false
+	f.click(t, "导出诊断包")
+	f.until(t, "存好", func() bool { return f.showsPrefix(`已保存到 C:\Users\someone\Downloads\zeta-diag-`) })
+	f.notSee(t, "导出失败：磁盘已满")
 }
 
 func utf16le(s string) []byte {
