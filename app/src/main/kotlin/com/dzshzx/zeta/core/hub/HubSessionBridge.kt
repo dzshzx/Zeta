@@ -163,23 +163,47 @@ class HubSessionBridge(
                 .isSuccess
         }
 
-    override fun move(session: SessionRef, target: SessionRef, below: Boolean) =
-        submitRpc(
-            "move",
-            buildJsonObject {
-                put("backend", session.backend)
-                put("id", session.id)
-                put(
-                    "target",
-                    buildJsonObject {
-                        put("backend", target.backend)
-                        put("id", target.id)
-                    },
-                )
-                put("below", below)
-            },
-            notifyOnError = true,
-        )
+    override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
+        if (closed.get()) return
+        val params = buildJsonObject {
+            put("backend", session.backend)
+            put("id", session.id)
+            put(
+                "target",
+                buildJsonObject {
+                    put("backend", target.backend)
+                    put("id", target.id)
+                },
+            )
+            put("below", below)
+        }
+        pendingWrites.incrementAndGet()
+        val submitted = runCatching {
+            rpcExecutor.execute {
+                try {
+                    if (closed.get()) return@execute
+                    val client = ensureReadyClient() ?: return@execute
+                    runCatching { client.call("move", params) }
+                        .onSuccess { reply ->
+                            val ok = (reply as? JsonObject)?.flag("ok") == true
+                            if (!ok) client.requestSnapshot()
+                        }
+                        .onFailure { err ->
+                            handleRpcFailure(
+                                client,
+                                "move",
+                                err,
+                                notifyOnError = true,
+                                resyncOnError = true,
+                            )
+                        }
+                } finally {
+                    pendingWrites.decrementAndGet()
+                }
+            }
+        }
+        if (submitted.isFailure) pendingWrites.decrementAndGet()
+    }
 
     override fun togglePin(backend: String, id: String) =
         submitRpc(
@@ -661,7 +685,7 @@ internal object HubSessionDecoder {
             live = !obj.flag("ended"),
             harness = Harnesses.normalize(obj.str("harness")),
             pinned = obj.flag("pinned"),
-            rank = obj.double("rank")?.takeIf { it != 0.0 } ?: created.toDouble(),
+            rank = obj.double("rank")?.takeIf { it.isFinite() } ?: created.toDouble(),
             sessionLink = obj.str("session_link").orEmpty(),
         )
     }

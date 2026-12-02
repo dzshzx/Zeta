@@ -291,7 +291,7 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         // 核心没给这一项时（比它旧）当作还在运行，不把整个列表都灰掉
         live = o.bool("live") != false,
         harness = Harnesses.normalize(o.str("harness")),
-        rank = o.double("rank")?.takeIf { it != 0.0 } ?: created.toDouble(),
+        rank = o.double("rank")?.takeIf { it.isFinite() } ?: created.toDouble(),
     )
 }
 

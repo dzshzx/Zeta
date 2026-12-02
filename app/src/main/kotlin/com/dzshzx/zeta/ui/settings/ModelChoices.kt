@@ -29,7 +29,7 @@ fun <V : String?> choiceEntries(
                 MenuItem(
                     text = title,
                     summary = list.firstOrNull { it.first == selected }?.second,
-                    children = list.map(::item),
+                    children = listOf(MenuEntry(items = list.map(::item))),
                 )
             }
     val items =

@@ -81,7 +81,7 @@ data class MenuItem(
     val alert: Boolean = false,
     val selected: Boolean = false,
     val summary: String? = null,
-    val children: List<MenuItem>? = null,
+    val children: List<MenuEntry>? = null,
 )
 
 /** 菜单里的一组，组与组之间有分隔线；[enabled] 为 false 时整组不能点。 */
@@ -251,7 +251,7 @@ private fun MenuPopup(
     }
 }
 
-/** 二级玻璃菜单的内容：返回头、分隔线和子项；首个警示项前自动补一条分隔线。 */
+/** 二级玻璃菜单的内容：返回头、分隔线和按 [MenuEntry] 分组的子项（组间自动加分隔线）。 */
 @Composable
 private fun SecondaryMenuItems(
     parent: MenuItem,
@@ -266,15 +266,15 @@ private fun SecondaryMenuItems(
         showArrow = true,
         arrowRotation = { headerArrow },
     )
-    MenuDivider()
-    val children = parent.children.orEmpty()
-    children.forEachIndexed { index, item ->
-        if (item.alert && index > 0 && !children[index - 1].alert) {
-            MenuDivider()
-        }
-        MenuRow(item, true) { onPick(item) }
+    val groups = parent.children.orEmpty().filter { it.items.isNotEmpty() }
+    if (groups.isNotEmpty()) MenuDivider()
+    groups.forEachIndexed { index, entry ->
+        if (index > 0) MenuDivider()
+        entry.items.forEach { item -> MenuRow(item, entry.enabled) { onPick(item) } }
     }
 }
+
+private fun MenuItem.hasChildItems(): Boolean = children.orEmpty().any { it.items.isNotEmpty() }
 
 /**
  * 一级菜单的各组，组与组之间一条分隔线；带二级菜单的项点了交给 [onOpenChild]（带上这一行此刻的窗口坐标），其余的交给 [onPick]。全部包成一列：Miuix
@@ -301,7 +301,7 @@ private fun MenuGroupRow(
     onPick: (MenuItem) -> Unit,
     onOpenChild: (MenuItem, Rect) -> Unit,
 ) {
-    val hasChildren = !item.children.isNullOrEmpty()
+    val hasChildren = item.hasChildItems()
     val anchor = remember { MenuAnchor() }
     MenuRow(
         item,
@@ -327,7 +327,7 @@ private fun MenuRow(
         summary = item.summary,
         enabled = groupEnabled && item.enabled,
         selected = item.selected,
-        showArrow = !item.children.isNullOrEmpty(),
+        showArrow = item.hasChildItems(),
         contentColor =
             if (item.alert) MiuixTheme.colorScheme.error
             else MiuixTheme.colorScheme.onSurfaceContainer,

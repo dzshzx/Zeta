@@ -45,10 +45,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -67,7 +65,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -189,11 +186,11 @@ fun SessionPane(
     val pins = hub.sessionList.pinnedKeys
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
-    // 按哪个时间排是这一端的设置；换了马上重排
+    // 按哪个时间排是这一端的设置；换了马上重排（调整顺序时排除仅本地定位的 farRevealed，避免对不在中枢列表里的会话发 move）
     val sort = hub.sessionList.sort
     val all =
-        remember(sessions, farRevealed, sort) {
-            withFarSessions(sessions, farRevealed, sort)
+        remember(sessions, farRevealed, sort, reordering) {
+            withFarSessions(sessions, if (reordering) emptyList() else farRevealed, sort)
         }
 
     // 搜索统一交由 zeta-hub 的 search / search.clear 检索
@@ -246,6 +243,9 @@ fun SessionPane(
         selecting = selecting,
         reordering = reordering,
         canKeepReorder = groups.canReorder && !searching && !selecting,
+        pinned = groups.pinned,
+        chats = groups.earlier,
+        reorderState = reorderState,
         onExitSelection = exitSelection,
         onExitReorder = exitReorder,
     )
@@ -257,7 +257,7 @@ fun SessionPane(
         }
 
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
-    KeepAtTop(listState, if (searching) results else groups)
+    KeepAtTop(listState, if (searching) results else groups, enabled = !reordering)
     var flash by remember { mutableStateOf<String?>(null) }
     val allNow by rememberUpdatedState(all)
     val groupsNow by rememberUpdatedState(groups.listed)
@@ -336,6 +336,7 @@ fun SessionPane(
                     onSort = { hub.sessionList.setSort(it) },
                     onStartReorder = {
                         focusManager.clearFocus()
+                        farRevealed = emptyList()
                         reordering = true
                     },
                 )
@@ -412,12 +413,12 @@ private class SeenContent {
  * （分组或搜索结果），换了对象才算变；在新内容排版之前（同一帧）requestScrollToItem，看的是上次排版的位置。
  */
 @Composable
-private fun KeepAtTop(listState: LazyListState, content: Any) {
+private fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean = true) {
     val seen = remember(listState) { SeenContent() }
     SideEffect {
         val before = seen.content
         seen.content = content
-        if (before == null || before === content) return@SideEffect
+        if (!enabled || before == null || before === content) return@SideEffect
         if (listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0)
             listState.requestScrollToItem(0)
     }
@@ -557,6 +558,10 @@ private class RowContext(
     val actions: RowActions,
 )
 
+/** 非当前对话的草稿预览（正看着的对话草稿就在输入框里，不标）。 */
+private fun rowDraft(rows: RowContext, session: SessionSummary): String? =
+    if (session.id != rows.currentSessionId) rows.hub.drafts.preview(session.id) else null
+
 @Composable
 private fun SessionItem(session: SessionSummary, rows: RowContext, snippet: String? = null) {
     val current = session.id == rows.currentSessionId
@@ -564,8 +569,7 @@ private fun SessionItem(session: SessionSummary, rows: RowContext, snippet: Stri
         session = session,
         selected = current || session.id == rows.flash,
         status = rowStatus(rows.statusOf(session.id), current),
-        // 正看着的对话，草稿就在输入框里
-        draft = if (!current) rows.hub.drafts.preview(session.id) else null,
+        draft = rowDraft(rows, session),
         pinned = session.pinKey in rows.pins,
         snippet = snippet,
         highlight = rows.highlight,
@@ -591,24 +595,30 @@ private fun LazyListScope.sessionGroup(
     if (rows.reordering) {
         val displayed = rows.reorderState.displayList(key, list)
         val canDrag = list.size >= 2
-        items(displayed, key = { it.id }) { session ->
-            val dragging = rows.reorderState.isDragging(session.id)
-            ReorderSessionRow(
-                session = session,
-                draft =
-                    if (session.id != rows.currentSessionId) rows.hub.drafts.preview(session.id)
-                    else null,
-                canDrag = canDrag,
-                dragging = dragging,
-                dragOffsetY = if (dragging) rows.reorderState.dragOffsetY else 0f,
+        items(displayed, key = { it.pinKey }) { session ->
+            val dragging = rows.reorderState.isDragging(session.pinKey)
+            ReorderableRowFrame(
+                state = rows.reorderState,
                 groupKey = key,
                 group = list,
-                reorderState = rows.reorderState,
+                sessionKey = session.pinKey,
+                canDrag = canDrag,
+                horizontalMargin = PaneHorizontalPadding,
+                startPadding = RowHorizontalPadding,
                 modifier = if (dragging) Modifier else Modifier.animateItem(),
-            )
+            ) { isDragging, ringColor ->
+                SessionRowBody(
+                    session = session,
+                    selected = isDragging,
+                    draft = rowDraft(rows, session),
+                    snippet = null,
+                    highlight = "",
+                    ringColor = ringColor,
+                )
+            }
         }
     } else {
-        items(list, key = { it.id }) { SessionItem(it, rows) }
+        items(list, key = { it.pinKey }) { SessionItem(it, rows) }
     }
 }
 
@@ -629,7 +639,7 @@ private fun LazyListScope.searchItems(
         return
     }
     item(key = "h-search") { SectionHeader(Strings.sidebarSearchResults(), first = true) }
-    items(results, key = { it.id }) { SessionItem(it, rows, snippet = hits[it.id]) }
+    items(results, key = { it.pinKey }) { SessionItem(it, rows, snippet = hits[it.id]) }
     searchFooterText(progress)?.let { text -> item(key = "search-more") { SearchFooter(text) } }
 }
 
@@ -652,7 +662,14 @@ private fun LazyListScope.groupItems(
     val sortButton: (@Composable () -> Unit)? =
         if (rows.reordering) null
         else {
-            { SessionSortButton(groups.sort, onSort, groups.canReorder, onStartReorder) }
+            {
+                SessionSortButton(
+                    groups.sort,
+                    onSort,
+                    groups.canReorder && !rows.selecting,
+                    onStartReorder,
+                )
+            }
         }
     if (problem != null) {
         item(key = "problem") { PaneMessage(problem) }
@@ -694,13 +711,16 @@ private fun LazyListScope.groupItems(
     )
 }
 
-/** 多选与调整顺序模式的退出边界：侧栏收起、按返回键或不再满足条件时自动退出。 */
+/** 多选与调整顺序模式的退出边界：侧栏收起、按返回键、不再满足条件，或后台推送改变拖动组成员时自动收口。 */
 @Composable
 private fun PaneModeEffects(
     revealed: Boolean,
     selecting: Boolean,
     reordering: Boolean,
     canKeepReorder: Boolean,
+    pinned: List<SessionSummary>,
+    chats: List<SessionSummary>,
+    reorderState: SessionReorderState,
     onExitSelection: () -> Unit,
     onExitReorder: () -> Unit,
 ) {
@@ -712,6 +732,11 @@ private fun PaneModeEffects(
     }
     LaunchedEffect(canKeepReorder, reordering) {
         if (reordering && !canKeepReorder) onExitReorder()
+    }
+    LaunchedEffect(pinned, chats, reordering) {
+        if (!reordering) return@LaunchedEffect
+        reorderState.syncGroupMembers("pinned", pinned)
+        reorderState.syncGroupMembers("chats", chats)
     }
     BackHandler(enabled = selecting && revealed, onBack = onExitSelection)
     BackHandler(enabled = reordering && revealed, onBack = onExitReorder)
@@ -1247,13 +1272,13 @@ private fun SessionRow(
                         .padding(horizontal = RowHorizontalPadding, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                SessionHarnessMark(
-                    harness = session.harness,
-                    live = session.live,
+                SessionRowBody(
+                    session = session,
                     selected = selected,
+                    draft = draft,
+                    snippet = snippet,
+                    highlight = highlight,
                 )
-                Spacer(Modifier.width(10.dp))
-                SessionRowText(session, selected, draft, snippet, highlight)
                 SessionRowMark(status, pinned && !selecting)
                 if (selecting) {
                     Spacer(Modifier.width(10.dp))
@@ -1265,93 +1290,30 @@ private fun SessionRow(
     }
 }
 
+/** 会话行的共用主体：工具图标（含活态点）+ 标题与副标题。 */
+@Composable
+private fun RowScope.SessionRowBody(
+    session: SessionSummary,
+    selected: Boolean,
+    draft: String?,
+    snippet: String?,
+    highlight: String,
+    ringColor: Color =
+        if (selected) MiuixTheme.colorScheme.surfaceContainer else conversationPaneContainerColor(),
+) {
+    SessionHarnessMark(
+        harness = session.harness,
+        live = session.live,
+        selected = selected,
+        ringColor = ringColor,
+    )
+    Spacer(Modifier.width(10.dp))
+    SessionRowText(session, selected, draft, snippet, highlight)
+}
+
 /** 点一行：多选时勾选，否则打开。 */
 private fun rowClick(session: SessionSummary, selecting: Boolean, actions: RowActions) {
     if (selecting) actions.toggle(session) else actions.open(session)
-}
-
-private class ReorderRowLook(
-    val elevation: Dp,
-    val zIndex: Float,
-    val background: Color,
-    val ringColor: Color,
-)
-
-@Composable
-private fun reorderRowLook(dragging: Boolean): ReorderRowLook {
-    val surface = MiuixTheme.colorScheme.surface
-    return if (dragging) ReorderRowLook(6.dp, 1f, surface, surface)
-    else ReorderRowLook(0.dp, 0f, Color.Transparent, conversationPaneContainerColor())
-}
-
-/** 调整顺序模式下的一行会话：不响点击和长按菜单，行尾放拖动手柄；被拖起时浮到最前并带卡片底色和投影。 */
-@Composable
-private fun ReorderSessionRow(
-    session: SessionSummary,
-    draft: String?,
-    canDrag: Boolean,
-    dragging: Boolean,
-    dragOffsetY: Float,
-    groupKey: String,
-    group: List<SessionSummary>,
-    reorderState: SessionReorderState,
-    modifier: Modifier = Modifier,
-) {
-    val look = reorderRowLook(dragging)
-    val shape = remember { SquircleShape(16.dp) }
-    val haptic = LocalHapticFeedback.current
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .zIndex(look.zIndex)
-                .graphicsLayer { translationY = dragOffsetY }
-                .padding(horizontal = PaneHorizontalPadding, vertical = 1.5.dp),
-    ) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .shadow(look.elevation, shape)
-                    .clip(shape)
-                    .background(look.background)
-                    .padding(
-                        start = RowHorizontalPadding,
-                        end = if (canDrag) 4.dp else RowHorizontalPadding,
-                        top = 10.dp,
-                        bottom = 10.dp,
-                    ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SessionHarnessMark(
-                harness = session.harness,
-                live = session.live,
-                selected = dragging,
-                ringColor = look.ringColor,
-            )
-            Spacer(Modifier.width(10.dp))
-            SessionRowText(
-                session,
-                selected = dragging,
-                draft = draft,
-                snippet = null,
-                highlight = "",
-            )
-            if (canDrag) {
-                ReorderHandle(
-                    active = dragging,
-                    dragKey = session.id,
-                    onStart = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        reorderState.start(groupKey, group, session.id)
-                    },
-                    onDrag = reorderState::dragBy,
-                    onEnd = reorderState::finish,
-                    onCancel = reorderState::cancel,
-                )
-            }
-        }
-    }
 }
 
 /** 一行会话的长按菜单：第一组置顶、重命名、归档、结束（运行中）；分隔线下为「更多」二级菜单（选择、复制链接、导出、分享，以及分隔线下的删除）。 */
@@ -1360,34 +1322,44 @@ private fun sessionMenu(
     pinned: Boolean,
     actions: () -> RowActions,
 ): List<MenuEntry> {
-    val moreItems =
-        listOfNotNull(
-            MenuItem(
-                Strings.sidebarSelect(),
-                MiuixIcons.SelectAll,
-                { actions().select(session) },
+    val moreEntries =
+        listOf(
+            MenuEntry(
+                items =
+                    listOfNotNull(
+                        MenuItem(
+                            Strings.sidebarSelect(),
+                            MiuixIcons.SelectAll,
+                            { actions().select(session) },
+                        ),
+                        MenuItem(
+                                Strings.sidebarCopyLink(),
+                                MiuixIcons.Link,
+                                { actions().copyLink(session) },
+                            )
+                            .takeIf { session.sessionLink.isNotEmpty() },
+                        MenuItem(
+                            Strings.sidebarExport(),
+                            MiuixIcons.Download,
+                            { actions().export(session) },
+                        ),
+                        MenuItem(
+                            Strings.sidebarShare(),
+                            MiuixIcons.Share,
+                            { actions().share(session) },
+                        ),
+                    ),
             ),
-            MenuItem(
-                    Strings.sidebarCopyLink(),
-                    MiuixIcons.Link,
-                    { actions().copyLink(session) },
-                )
-                .takeIf { session.sessionLink.isNotEmpty() },
-            MenuItem(
-                Strings.sidebarExport(),
-                MiuixIcons.Download,
-                { actions().export(session) },
-            ),
-            MenuItem(
-                Strings.sidebarShare(),
-                MiuixIcons.Share,
-                { actions().share(session) },
-            ),
-            MenuItem(
-                Strings.sidebarDelete(),
-                MiuixIcons.Delete,
-                { actions().delete(session) },
-                alert = true,
+            MenuEntry(
+                items =
+                    listOf(
+                        MenuItem(
+                            Strings.sidebarDelete(),
+                            MiuixIcons.Delete,
+                            { actions().delete(session) },
+                            alert = true,
+                        ),
+                    ),
             ),
         )
     return listOf(
@@ -1420,7 +1392,7 @@ private fun sessionMenu(
                     MenuItem(
                         text = Strings.componentsMore(),
                         icon = MiuixIcons.More,
-                        children = moreItems,
+                        children = moreEntries,
                     ),
                 ),
         ),

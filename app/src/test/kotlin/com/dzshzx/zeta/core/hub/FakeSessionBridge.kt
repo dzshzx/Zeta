@@ -8,7 +8,7 @@ import com.dzshzx.zeta.core.SessionSummary
 import java.util.UUID
 
 /** 轻量内存 [SessionHubBridge]，同步回推搜索结果，供不拉起真实 `zeta-hub` 的单测与截图测试使用。 */
-internal class FakeSessionBridge(
+internal open class FakeSessionBridge(
     private val sessionList: SessionList,
     private val source: () -> List<SessionSummary> = { sessionList.sessions },
 ) : SessionHubBridge {

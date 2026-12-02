@@ -97,7 +97,7 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 		backend := cur.Backend
 		d.Backend = &backend
 	}
-	if !slices.Equal(next.sessions, prev.sessions) {
+	if !slices.EqualFunc(next.sessions, prev.sessions, sessionsEqual) {
 		sessions := cur.Sessions
 		d.Sessions = &sessions
 	}
@@ -118,6 +118,17 @@ func (c *Core) stateDelta(since uint64) StateDelta {
 		}
 	}
 	return d
+}
+
+func sessionsEqual(a, b Session) bool {
+	if (a.Rank == nil) != (b.Rank == nil) {
+		return false
+	}
+	if a.Rank != nil && *a.Rank != *b.Rank {
+		return false
+	}
+	a.Rank, b.Rank = nil, nil
+	return a == b
 }
 
 func (c *Core) needsFullDelta(since uint64, hasChat bool, conv *chat.Conversation) bool {
