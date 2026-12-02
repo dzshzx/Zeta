@@ -151,7 +151,7 @@ zeta-helper 是 Go 程序，编成 linux 的 arm64、amd64 两份打进 assets/z
 
 | 版本 | 许可证 | 上游 |
 |---|---|---|
-| v0.10.0 | MIT | https://github.com/egoist/mygo |
+| v0.11.1 | MIT | https://github.com/egoist/mygo |
 
 zeta-helper 只链接其中的多语言包（i18n）和它的文字数据，按客户端的界面语言出字，静态链接进 assets/zeta-helper/linux-arm64、linux-amd64。
 

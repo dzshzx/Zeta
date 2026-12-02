@@ -210,7 +210,7 @@ internal object ThirdParty {
             listOf(
                 Component(
                     name = "github.com/egoist/mygo",
-                    version = "v0.10.0",
+                    version = "v0.11.1",
                     license = "MIT",
                     url = "https://github.com/egoist/mygo",
                     copyright = listOf("Copyright (c) 2026 MyGo contributors"),
