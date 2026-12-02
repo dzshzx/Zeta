@@ -92,8 +92,10 @@ object StreamingGfmProjection {
         val lines = source.toLineSlices()
         if (lines.isEmpty()) return null
 
+        // 最后一行是正在输入的那一行：它空着只说明刚换了行，不算分开段落的空行
         val blockStart =
             lines
+                .subList(0, lines.size - 1)
                 .indexOfLast { it.text.isBlank() }
                 .let { blankIndex -> if (blankIndex == -1) 0 else blankIndex + 1 }
         val blockLines = lines.subList(blockStart, lines.size)
