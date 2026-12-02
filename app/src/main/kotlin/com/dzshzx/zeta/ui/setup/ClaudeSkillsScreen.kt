@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.SkillImport
@@ -189,7 +190,7 @@ internal fun ClaudeSkillsScreen(
             UserSkillsGroup(
                 loaded = l != null,
                 skills = skills,
-                isAgy = Harnesses.normalize(harness) == Harnesses.AGY,
+                desc = Harnesses.desc(harness),
                 operating = operating,
                 busy = busy,
                 onToggle = ::toggle,
@@ -202,7 +203,6 @@ internal fun ClaudeSkillsScreen(
             item(key = "synced") {
                 SyncedSkillsGroup(
                     synced,
-                    isAgy = Harnesses.normalize(harness) == Harnesses.AGY,
                     onDescribe = {
                         describing =
                             it.name to it.description.ifBlank { Strings.setupSkillsNoDescription() }
@@ -269,7 +269,7 @@ private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit
 private fun UserSkillsGroup(
     loaded: Boolean,
     skills: List<SkillInfo>,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     operating: Boolean,
     busy: String?,
     onToggle: (SkillInfo, Boolean) -> Unit,
@@ -278,7 +278,9 @@ private fun UserSkillsGroup(
 ) {
     PreferenceGroup(
         title = Strings.setupSkillsUser(skills.size),
-        footer = if (isAgy) Strings.setupSkillsAgyUserFooter() else Strings.setupSkillsUserFooter(),
+        footer =
+            if (desc.caps.skillToggle) Strings.setupSkillsUserFooter(desc.skillsDir, desc.short)
+            else Strings.setupSkillsAgyUserFooter(desc.skillsDir, desc.short),
     ) {
         when {
             !loaded -> item { ConfigLoadingRow() }
@@ -286,8 +288,7 @@ private fun UserSkillsGroup(
                 item {
                     ConfigEmptyRow(
                         Strings.setupSkillsNone(),
-                        if (isAgy) Strings.setupSkillsAgyNoneSummary()
-                        else Strings.setupSkillsNoneSummary(),
+                        Strings.setupSkillsNoneSummary(desc.short),
                     )
                 }
             else ->
@@ -295,7 +296,7 @@ private fun UserSkillsGroup(
                     item(key = skill.name) {
                         SkillRow(
                             skill = skill,
-                            isAgy = isAgy,
+                            toggle = desc.caps.skillToggle,
                             enabled = !operating,
                             working = busy == skill.name,
                             onToggle = { onToggle(skill, it) },
@@ -308,17 +309,15 @@ private fun UserSkillsGroup(
     }
 }
 
-/** 「账号同步」一组：claude.ai 同步下来的 Skill，只能看。 */
+/** 「同步的 Skill」一组：插件、扩展或在线账号提供的 Skill，只能看。 */
 @Composable
 private fun SyncedSkillsGroup(
     synced: List<SyncedSkill>,
-    isAgy: Boolean,
     onDescribe: (SyncedSkill) -> Unit,
 ) {
     PreferenceGroup(
         title = Strings.setupSkillsSynced(synced.size),
-        footer =
-            if (isAgy) Strings.setupSkillsAgySyncedFooter() else Strings.setupClaudeManagedOnline(),
+        footer = Strings.setupSkillsSyncedFooter(),
     ) {
         synced.forEach { skill ->
             item(key = skill.name) {
@@ -339,7 +338,7 @@ private fun SyncedSkillsGroup(
 @Composable
 private fun SkillRow(
     skill: SkillInfo,
-    isAgy: Boolean,
+    toggle: Boolean,
     enabled: Boolean,
     working: Boolean,
     onToggle: (Boolean) -> Unit,
@@ -386,7 +385,7 @@ private fun SkillRow(
                 ),
         )
     }
-    if (isAgy) {
+    if (!toggle) {
         BasicComponent(
             title = title,
             summary = description,

@@ -20,6 +20,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
@@ -52,68 +53,17 @@ import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * frontmatter 里 model 可写的别名；不写时 Claude Code 让 Subagent 跟随主对话的模型（除非设了 CLAUDE_CODE_SUBAGENT_MODEL）。
+ * 模型菜单（工具描述里的 Subagent 模型）：值为空是不写 model，Claude Code 让 Subagent 跟随主对话的模型（除非设了
+ * CLAUDE_CODE_SUBAGENT_MODEL）； `inherit` 是跟随主对话。
  */
-private val ModelOptions: List<Pair<String, String>>
-    get() =
-        listOf(
-            "" to Strings.setupAgentsModelDefault(),
-            "inherit" to Strings.setupAgentsModelInherit(),
-            "sonnet" to "Sonnet",
-            "opus" to "Opus",
-            "haiku" to "Haiku",
-            "fable" to "Fable",
-        )
+private fun modelOptions(desc: HarnessDesc): List<Pair<String, String>> =
+    desc.subagentModels.map { it.value to it.label }
 
-private val AgyModelOptions: List<Pair<String, String>>
-    get() =
-        listOf(
-            "" to Strings.setupAgentsModelDefault(),
-            "inherit" to Strings.setupAgentsModelInherit(),
-            "flash_lite" to "Flash Lite",
-            "flash" to "Flash",
-            "pro" to "Pro",
-        )
+private fun modelLabel(model: String, desc: HarnessDesc): String = desc.subagentModelLabel(model)
 
-private fun modelOptions(isAgy: Boolean): List<Pair<String, String>> =
-    if (isAgy) AgyModelOptions else ModelOptions
-
-private fun modelLabel(model: String, isAgy: Boolean = false): String =
-    modelOptions(isAgy).firstOrNull { it.first.equals(model, ignoreCase = true) }?.second ?: model
-
-/** 常用的内置工具；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
-private val CommonTools: List<Pair<String, String>>
-    get() =
-        listOf(
-            "Read" to Strings.setupAgentsToolRead(),
-            "Edit" to Strings.setupAgentsToolEdit(),
-            "Write" to Strings.setupAgentsToolWrite(),
-            "Glob" to Strings.setupAgentsToolGlob(),
-            "Grep" to Strings.setupAgentsToolGrep(),
-            "Bash" to Strings.setupAgentsToolBash(),
-            "WebFetch" to Strings.setupAgentsToolWebFetch(),
-            "WebSearch" to Strings.setupAgentsToolWebSearch(),
-            "NotebookEdit" to Strings.setupAgentsToolNotebookEdit(),
-            "Skill" to Strings.setupAgentsToolSkill(),
-        )
-
-private val AgyCommonTools: List<Pair<String, String>>
-    get() =
-        listOf(
-            "read_file" to Strings.setupAgentsToolRead(),
-            "edit_file" to Strings.setupAgentsToolEdit(),
-            "write_file" to Strings.setupAgentsToolWrite(),
-            "find_by_name" to Strings.setupAgentsToolGlob(),
-            "grep_search" to Strings.setupAgentsToolGrep(),
-            "run_command" to Strings.setupAgentsToolBash(),
-            "search_web" to Strings.setupAgentsToolWebSearch(),
-            "invoke_subagent" to Strings.setupAgentsToolSubagent(),
-            "ask_question" to Strings.setupAgentsToolAsk(),
-            "update_steps" to Strings.setupAgentsToolSteps(),
-        )
-
-private fun commonTools(isAgy: Boolean): List<Pair<String, String>> =
-    if (isAgy) AgyCommonTools else CommonTools
+/** 编辑页上逐个勾选的常用工具（工具描述里标了 common 的）；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
+private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
+    desc.commonTools.map { it.name to it.label }
 
 /**
  * “Subagent”：~/.claude/agents 下的每个 .md 是一个自定义 Subagent（前言写 name、description、model、tools，正文是系统提示词）。
@@ -145,7 +95,7 @@ internal fun ClaudeAgentsScreen(
         }
     }
     val reload: () -> Unit = { reloads++ }
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
+    val desc = Harnesses.desc(harness)
 
     val shownAgent = rememberRetained(inspected)
     val shownDeleting = rememberRetained(deleting)
@@ -171,7 +121,7 @@ internal fun ClaudeAgentsScreen(
                 shownAgent?.let { agent ->
                     AgentDetail(
                         agent = agent,
-                        isAgy = isAgy,
+                        desc = desc,
                         onEdit = {
                             inspected = null
                             editor = EditorTarget(agent)
@@ -209,9 +159,7 @@ internal fun ClaudeAgentsScreen(
         item(key = "agents") {
             PreferenceGroup(
                 title = Strings.setupAgentsCustom(list?.size ?: 0),
-                footer =
-                    if (isAgy) Strings.setupAgentsAgyCustomFooter()
-                    else Strings.setupAgentsCustomFooter(),
+                footer = Strings.setupAgentsCustomFooter(desc.agentsDir, desc.short),
             ) {
                 when {
                     list == null -> item { ConfigLoadingRow() }
@@ -219,8 +167,7 @@ internal fun ClaudeAgentsScreen(
                         item {
                             ConfigEmptyRow(
                                 Strings.setupAgentsNone(),
-                                if (isAgy) Strings.setupAgentsAgyNoneSummary()
-                                else Strings.setupAgentsNoneSummary(),
+                                Strings.setupAgentsNoneSummary(desc.short),
                             )
                         }
                     else ->
@@ -231,7 +178,7 @@ internal fun ClaudeAgentsScreen(
                                     title = agent.name.ifBlank { agent.file },
                                     summary = agent.description.clipLine(90).ifBlank { null },
                                     endActions = {
-                                        modelLabel(agent.model, isAgy)
+                                        modelLabel(agent.model, desc)
                                             .takeIf { it.isNotBlank() }
                                             ?.let { PreferenceValue(it) }
                                     },
@@ -265,7 +212,7 @@ private class EditorTarget(val agent: Subagent?)
 @Composable
 private fun AgentDetail(
     agent: Subagent,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -290,7 +237,7 @@ private fun AgentDetail(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = Strings.setupAgentsModelTools(modelLabel(agent.model, isAgy)),
+                text = Strings.setupAgentsModelTools(modelLabel(agent.model, desc)),
                 style = styles.footnote1,
                 color = colors.onBackgroundVariant,
             )
@@ -364,8 +311,8 @@ private fun AgentEditor(
 ) {
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
-    val commonNames = commonTools(isAgy).map { it.first }.toSet()
+    val desc = Harnesses.desc(harness)
+    val commonNames = commonTools(desc).map { it.first }.toSet()
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var description by remember { mutableStateOf(original?.description.orEmpty()) }
     var model by remember { mutableStateOf(original?.model.orEmpty()) }
@@ -383,7 +330,7 @@ private fun AgentEditor(
     val valid = AgentName.matches(name.trim()) && description.isNotBlank()
 
     fun save() {
-        val tools = if (allTools) null else chosenTools(checked, others, isAgy)
+        val tools = if (allTools) null else chosenTools(checked, others, desc)
         val draft =
             SubagentDraft(name.trim(), description.trim(), model, tools, prompt, effort.trim())
         saving = true
@@ -440,7 +387,7 @@ private fun AgentEditor(
             AgentModelGroup(
                 model = model,
                 effort = effort,
-                isAgy = isAgy,
+                desc = desc,
                 enabled = !saving,
                 onModelChange = { model = it },
                 onEffortChange = { effort = it },
@@ -448,7 +395,7 @@ private fun AgentEditor(
         }
         item(key = "tools") {
             AgentToolsGroup(
-                isAgy = isAgy,
+                desc = desc,
                 allTools = allTools,
                 onAllToolsChange = { allTools = it },
                 checked = checked,
@@ -485,8 +432,8 @@ private fun AgentEditor(
 }
 
 /** 勾选的常用工具（按当前 harness 常用工具顺序）加上「其他工具」里用逗号分开的那些。 */
-private fun chosenTools(checked: Set<String>, others: String, isAgy: Boolean): List<String> =
-    commonTools(isAgy).map { it.first }.filter { it in checked } +
+private fun chosenTools(checked: Set<String>, others: String, desc: HarnessDesc): List<String> =
+    commonTools(desc).map { it.first }.filter { it in checked } +
         others.split(',', '，').map { it.trim() }.filter { it.isNotEmpty() }
 
 private fun Set<String>.toggled(tool: String, on: Boolean): Set<String> =
@@ -496,7 +443,7 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随会话”是不写，沿用会话的思考强度。Antigravity 那边不显示这一行。 */
+/** 前言 effort 的选项：“跟随会话”是不写，沿用会话的思考强度。工具描述里没有 Subagent 思考强度的不显示这一行。 */
 private val EffortOptions: List<Pair<String, String>>
     get() = listOf("" to Strings.setupAgentsEffortFollow()) + EffortLevels
 
@@ -505,7 +452,7 @@ private val EffortOptions: List<Pair<String, String>>
 private fun AgentModelGroup(
     model: String,
     effort: String,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     enabled: Boolean,
     onModelChange: (String) -> Unit,
     onEffortChange: (String) -> Unit,
@@ -515,13 +462,13 @@ private fun AgentModelGroup(
         item {
             OptionDropdown(
                 title = Strings.setupAgentsModel(),
-                baseOptions = modelOptions(isAgy),
+                baseOptions = modelOptions(desc),
                 value = model,
                 enabled = enabled,
                 onChange = onModelChange,
             )
         }
-        if (!isAgy) {
+        if (desc.caps.subagentEffort) {
             item(key = "effort") {
                 OptionDropdown(
                     title = Strings.setupAgentsEffort(),
@@ -561,7 +508,7 @@ private fun OptionDropdown(
 /** 「工具」一组：全部工具，或者勾选常用工具再补写其他工具。 */
 @Composable
 private fun AgentToolsGroup(
-    isAgy: Boolean,
+    desc: HarnessDesc,
     allTools: Boolean,
     onAllToolsChange: (Boolean) -> Unit,
     checked: Set<String>,
@@ -587,7 +534,7 @@ private fun AgentToolsGroup(
                 )
             }
             if (!allTools) {
-                commonTools(isAgy).forEach { (tool, label) ->
+                commonTools(desc).forEach { (tool, label) ->
                     item(key = tool) {
                         CheckboxPreference(
                             title = tool,

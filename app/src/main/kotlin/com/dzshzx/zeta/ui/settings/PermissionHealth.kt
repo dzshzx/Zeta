@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.BackgroundStart
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Notifier
@@ -258,7 +259,7 @@ internal object PermissionHealth {
                         false,
                     )
                 SetupState.Ready -> {
-                    val account = hub.environment.account
+                    val account = hub.environment.account(hub.defaultHarness(Backends.LOCAL))
                     val user = hub.settings.env?.user
                     if (account != null && !account.loggedIn) {
                         PermissionItem(

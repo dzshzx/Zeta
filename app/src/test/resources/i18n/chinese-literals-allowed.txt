@@ -83,6 +83,7 @@ app/src/main/kotlin/com/dzshzx/zeta/core/PlatformService.kt | 没有登记 | 写
 app/src/main/kotlin/com/dzshzx/zeta/ui/components/LocalHub.kt | 本进程还没有登记 hub | 写错代码时的断言
 app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 包里没有文字表 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/i18n/Catalog.kt | 的值不是字符串 | 构建出错时的断言
+app/src/main/kotlin/com/dzshzx/zeta/core/Harnesses.kt | 包里没有工具描述 | 构建出错时的断言
 app/src/main/kotlin/com/dzshzx/zeta/core/about/Licenses.kt | * | 许可证表达式写错时的断言（ThirdPartyTest 核对）
 app/src/main/kotlin/com/dzshzx/zeta/core/ssh/SshKey.kt | 不是 Ed25519 公钥 | 密钥不对时的断言
 

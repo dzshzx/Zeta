@@ -242,7 +242,9 @@ private fun AgyDropdown(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    val labels = values.map { it.ifEmpty { Strings.commonFollowAntigravity() } }
+    val labels = values.map {
+        it.ifEmpty { Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)) }
+    }
     val idx = values.indexOf(selected).coerceAtLeast(0)
     DropdownPreference(
         items = labels,

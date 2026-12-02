@@ -19,6 +19,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.ClaudeRelay
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
@@ -160,9 +161,9 @@ internal fun RelayScreen(
         dialogs = { RelayDialogs(editor, onBack) },
     ) {
         item(key = "name") { NameField(draft, editor.create, editor::update) }
-        val isAgy = Harnesses.normalize(service.harness) == Harnesses.AGY
-        item(key = "url") { UrlField(draft, isAgy, editor::update) }
-        item(key = "key") { KeyField(draft, original, isAgy, editor::update) }
+        val desc = Harnesses.desc(service.harness)
+        item(key = "url") { UrlField(draft, desc, editor::update) }
+        item(key = "key") { KeyField(draft, original, desc, editor::update) }
         item(key = "model") {
             ModelGroup(
                 service,
@@ -210,17 +211,19 @@ private fun RelayDialogs(editor: RelayEditor, onBack: () -> Unit) {
     )
 }
 
-/** 地址：Claude 要说 Anthropic Messages，Antigravity 为 Gemini API 兼容地址（可留空用官方地址）。 */
+/** 地址：要讲工具描述里的中转协议（Anthropic Messages、Gemini API）；描述说地址可以不填的，留空用官方地址。 */
 @Composable
-private fun UrlField(draft: RelayDraft, isAgy: Boolean, update: (RelayDraft) -> Unit) {
+private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) -> Unit) {
     FieldGroup(
         title = Strings.relayBaseUrl(),
-        footer = if (isAgy) Strings.relayBaseUrlAgyFooter() else Strings.relayBaseUrlFooter(),
+        footer =
+            if (desc.relayUrlOptional) Strings.relayBaseUrlAgyFooter(desc.relayProtocol)
+            else Strings.relayBaseUrlFooter(desc.cli, desc.relayProtocol),
     ) {
         TextField(
             value = draft.baseUrl,
             onValueChange = { update(draft.copy(baseUrl = it.trim())) },
-            label = if (isAgy) Strings.relayBaseUrlOptionalHint() else "https://",
+            label = if (desc.relayUrlOptional) Strings.relayBaseUrlOptionalHint() else "https://",
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
         )
@@ -262,7 +265,7 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
 private fun KeyField(
     draft: RelayDraft,
     original: ClaudeRelay?,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     update: (RelayDraft) -> Unit,
 ) {
     var visible by remember { mutableStateOf(false) }
@@ -277,8 +280,7 @@ private fun KeyField(
             label =
                 when {
                     original?.hasKey == true -> Strings.relayKeyKeep()
-                    isAgy -> "AIza…"
-                    else -> "sk-…"
+                    else -> desc.relayKeyHint
                 },
             enabled = editable,
             singleLine = true,
@@ -310,10 +312,9 @@ private fun ModelGroup(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
             )
         }
-        val isAgy = Harnesses.normalize(service.harness) == Harnesses.AGY
         val urlReady =
-            if (isAgy) draft.baseUrl.isBlank() || RelayDraft.validBaseUrl(draft.baseUrl)
-            else RelayDraft.validBaseUrl(draft.baseUrl)
+            (Harnesses.desc(service.harness).relayUrlOptional && draft.baseUrl.isBlank()) ||
+                RelayDraft.validBaseUrl(draft.baseUrl)
         val canFetch = !fetch.fetching && urlReady && (draft.key.isNotBlank() || savedKey)
         PreferenceGroup(footer = fetch.error ?: Strings.relayModelFooter()) {
             item {

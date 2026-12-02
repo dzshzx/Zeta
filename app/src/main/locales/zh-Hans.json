@@ -216,13 +216,13 @@
   "@chatEmptyGreeting": {
     "description": "新对话空白页的大标题。"
   },
-  "chatNotSignedIn": "当前环境中的 Claude Code 尚未登录账号",
+  "chatNotSignedIn": "当前环境中的 {tool} 尚未登录账号",
   "@chatNotSignedIn": {
-    "description": "新对话空白页：Claude Code 还没登录时的说明。"
+    "description": "新对话空白页：命令行工具还没登录时的说明。{tool} 为命令行工具全名（Claude Code、Antigravity CLI）。"
   },
-  "chatSignIn": "登录 Claude 账号",
+  "chatSignIn": "登录 {tool} 账号",
   "@chatSignIn": {
-    "description": "新对话空白页：去登录的按钮。"
+    "description": "新对话空白页：去登录的按钮。{tool} 为命令行工具简称。"
   },
   "chatCwdTitle": "工作目录",
   "@chatCwdTitle": {
@@ -1042,13 +1042,13 @@
   "@composerImageAttachment": {
     "description": "待发图片缩略图的无障碍说明。"
   },
-  "composerHintBusy": "Claude 正在工作，可继续发送消息",
+  "composerHintBusy": "{tool} 正在工作，可继续发送消息",
   "@composerHintBusy": {
-    "description": "输入框空着、这一轮还在进行时的占位提示。"
+    "description": "输入框空着、这一轮还在进行时的占位提示。{tool} 为命令行工具简称。"
   },
-  "composerHintIdle": "告诉 Claude 要做什么",
+  "composerHintIdle": "告诉 {tool} 要做什么",
   "@composerHintIdle": {
-    "description": "输入框空着时的占位提示。"
+    "description": "输入框空着时的占位提示。{tool} 为命令行工具简称。"
   },
   "composerRecognizing": "正在识别…",
   "@composerRecognizing": {
@@ -1242,17 +1242,17 @@
   "@composerDontAskAgain": {
     "description": "权限对话框的勾选项：把下面列的规则加进允许清单。"
   },
-  "composerDenyHint": "拒绝并告知 Claude 调整方案（可选）",
+  "composerDenyHint": "拒绝时告诉 {tool} 换个做法（可不填）",
   "@composerDenyHint": {
-    "description": "权限对话框的输入框占位：拒绝时附给 Claude 的话。"
+    "description": "权限对话框的输入框占位：拒绝时附给工具的话。{tool} 为命令行工具简称。"
   },
   "composerDeny": "拒绝",
   "@composerDeny": {
     "description": "权限对话框的拒绝按钮。"
   },
-  "composerDenyAndTell": "拒绝并告诉 Claude",
+  "composerDenyAndTell": "拒绝并告诉 {tool}",
   "@composerDenyAndTell": {
-    "description": "权限对话框填了话时的拒绝按钮。"
+    "description": "权限对话框填了话时的拒绝按钮。{tool} 为命令行工具简称。"
   },
   "composerAllow": "允许",
   "@composerAllow": {
@@ -1286,9 +1286,9 @@
   "@composerQuestionTitle": {
     "description": "Claude 一次问多个问题时对话框的标题。"
   },
-  "composerQuestionClarify": "暂不回答，先和 Claude 讨论这些问题",
+  "composerQuestionClarify": "暂不回答，先和 {tool} 讨论这些问题",
   "@composerQuestionClarify": {
-    "description": "提问对话框底部的链接：先不选，回到对话里聊。"
+    "description": "提问对话框底部的链接：先不选，回到对话里聊。{tool} 为命令行工具简称。"
   },
   "composerSkip": "跳过",
   "@composerSkip": {
@@ -5424,10 +5424,6 @@
   "@setupSwitchToEnv": {
     "description": "安装完成后的按钮：改用 Zeta 自带的环境。"
   },
-  "setupSignInClaude": "登录 Claude 账号",
-  "@setupSignInClaude": {
-    "description": "安装完成后的按钮和登录页的标题。"
-  },
   "setupFinish": "完成",
   "@setupFinish": {
     "description": "页面底部的按钮：完成并返回（安装向导、登录页）。"
@@ -5990,9 +5986,9 @@
   "@setupMemoryInstructions": {
     "description": "记忆页「用户指令」一组的标题，也是编辑 ~/.claude/CLAUDE.md 页的标题。"
   },
-  "setupMemoryInstructionsFooter": "~/.claude/CLAUDE.md 存放写给 Claude 的长期指令，对所有项目生效。改动将应用于之后新建的对话。",
+  "setupMemoryInstructionsFooter": "{path} 存放写给 {tool} 的长期指令，对所有项目生效。改动将应用于之后新建的对话。",
   "@setupMemoryInstructionsFooter": {
-    "description": "记忆页「用户指令」一组下面的说明。"
+    "description": "记忆页「用户指令」一组下面的说明。{path} 为用户指令文件的路径，{tool} 为命令行工具简称。"
   },
   "setupMemoryInstructionsMissing": "尚未创建，点击即可编写",
   "@setupMemoryInstructionsMissing": {
@@ -6006,9 +6002,9 @@
   "@setupMemoryAuto": {
     "description": "记忆页「自动记忆」一组的标题。"
   },
-  "setupMemoryAutoFooter": "Claude 会在对话中自动记录你的偏好、纠正和项目背景。该开关对所有项目生效；关闭后不再读写，已有记忆会保留。",
+  "setupMemoryAutoFooter": "{tool} 会在对话中自动记录你的偏好、纠正和项目背景。该开关对所有项目生效；关闭后不再读写，已有记忆会保留。",
   "@setupMemoryAutoFooter": {
-    "description": "「自动记忆」一组下面的说明。"
+    "description": "记忆页「自动记忆」一组下面的说明。{tool} 为命令行工具简称。"
   },
   "setupMemoryAutoEnable": "启用自动记忆",
   "@setupMemoryAutoEnable": {
@@ -6212,17 +6208,17 @@
       }
     }
   },
-  "setupSkillsUserFooter": "安装在 ~/.claude/skills 中。关闭后文件会保留，但 Claude 不再调用；改动将应用于之后新建的对话。",
+  "setupSkillsUserFooter": "安装在 {dir} 中。关闭后文件会保留，但 {tool} 不再调用；改动将应用于之后新建的对话。",
   "@setupSkillsUserFooter": {
-    "description": "「用户安装」一组下面的说明。"
+    "description": "Skills 页「用户 Skill」一组下面的说明，用于 Skill 能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。"
   },
   "setupSkillsNone": "暂无 Skill",
   "@setupSkillsNone": {
     "description": "「用户安装」一组是空的时的一行。"
   },
-  "setupSkillsNoneSummary": "从 ZIP 导入，或让 Claude 创建一个",
+  "setupSkillsNoneSummary": "从 ZIP 导入，或让 {tool} 创建一个",
   "@setupSkillsNoneSummary": {
-    "description": "「用户安装」一组是空的时那一行的说明。"
+    "description": "Skills 页没有用户 Skill 时的说明。{tool} 为命令行工具简称。"
   },
   "setupSkillsSynced": "账号同步 · {count}",
   "@setupSkillsSynced": {
@@ -6270,54 +6266,6 @@
   "@setupSkillsShowDescription": {
     "description": "Skill 一行「更多」菜单里看说明的项。"
   },
-  "setupAgentsModelDefault": "默认",
-  "@setupAgentsModelDefault": {
-    "description": "Subagent 模型选项：不写 model。"
-  },
-  "setupAgentsModelInherit": "跟随主对话",
-  "@setupAgentsModelInherit": {
-    "description": "Subagent 模型选项：inherit。"
-  },
-  "setupAgentsToolRead": "读取文件",
-  "@setupAgentsToolRead": {
-    "description": "Subagent 可用的内置工具 Read 的说明。"
-  },
-  "setupAgentsToolEdit": "修改文件",
-  "@setupAgentsToolEdit": {
-    "description": "内置工具 Edit 的说明。"
-  },
-  "setupAgentsToolWrite": "新建或覆盖文件",
-  "@setupAgentsToolWrite": {
-    "description": "内置工具 Write 的说明。"
-  },
-  "setupAgentsToolGlob": "按文件名查找",
-  "@setupAgentsToolGlob": {
-    "description": "内置工具 Glob 的说明。"
-  },
-  "setupAgentsToolGrep": "搜索文件内容",
-  "@setupAgentsToolGrep": {
-    "description": "内置工具 Grep 的说明。"
-  },
-  "setupAgentsToolBash": "执行命令",
-  "@setupAgentsToolBash": {
-    "description": "内置工具 Bash 的说明。"
-  },
-  "setupAgentsToolWebFetch": "抓取网页",
-  "@setupAgentsToolWebFetch": {
-    "description": "内置工具 WebFetch 的说明。"
-  },
-  "setupAgentsToolWebSearch": "网络搜索",
-  "@setupAgentsToolWebSearch": {
-    "description": "内置工具 WebSearch 的说明。"
-  },
-  "setupAgentsToolNotebookEdit": "编辑 Jupyter 笔记本",
-  "@setupAgentsToolNotebookEdit": {
-    "description": "内置工具 NotebookEdit 的说明。"
-  },
-  "setupAgentsToolSkill": "使用 Skill",
-  "@setupAgentsToolSkill": {
-    "description": "内置工具 Skill 的说明。"
-  },
   "setupAgentsLoadFailed": "读取 Subagent 失败",
   "@setupAgentsLoadFailed": {
     "description": "Subagent 页读取出错时告知框的标题。"
@@ -6352,17 +6300,17 @@
       }
     }
   },
-  "setupAgentsCustomFooter": "保存在 ~/.claude/agents 中，所有项目通用。Claude 会根据「适用场景」自动选用，你也可以在对话中指定调用。",
+  "setupAgentsCustomFooter": "保存在 {dir} 中，所有项目通用。{tool} 会根据「适用场景」自动选用，你也可以在对话中指定调用。",
   "@setupAgentsCustomFooter": {
-    "description": "Subagent 列表一组下面的说明。"
+    "description": "Subagent 页列表下面的说明。{dir} 为 Subagent 目录，{tool} 为命令行工具简称。"
   },
   "setupAgentsNone": "暂无自定义 Subagent",
   "@setupAgentsNone": {
     "description": "Subagent 列表是空的时的一行。"
   },
-  "setupAgentsNoneSummary": "让 Claude 创建一个，或点击右上角 + 新建",
+  "setupAgentsNoneSummary": "让 {tool} 创建一个，或点击右上角 + 新建",
   "@setupAgentsNoneSummary": {
-    "description": "Subagent 列表是空的时那一行的说明。"
+    "description": "Subagent 页没有自定义 Subagent 时的说明。{tool} 为命令行工具简称。"
   },
   "setupAgentsNoWhen": "未填写适用场景",
   "@setupAgentsNoWhen": {
@@ -6922,9 +6870,9 @@
   "@setupToolPermRule": {
     "description": "规则编辑框的输入框标题。"
   },
-  "setupToolPermRuleHelp": "格式为「工具名」或「工具名(参数)」，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/**)、WebFetch(domain:github.com)、mcp__github（整个服务器）。",
+  "setupToolPermRuleHelp": "格式为「工具名」或「工具名(参数)」，例如 {example}。",
   "@setupToolPermRuleHelp": {
-    "description": "规则编辑框输入框下面的写法说明。"
+    "description": "工具权限页规则编辑框下面的说明。{example} 为这种工具的规则写法举例。"
   },
   "setupToolPermServerFooter": "服务器级设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。",
   "@setupToolPermServerFooter": {
@@ -9262,9 +9210,9 @@
   "@settingsStorageArchived": {
     "description": "存储页一个会话的说明：已归档。"
   },
-  "settingsHostConfigFooter": "此处修改的是该设备上 Claude Code 的配置（~/.claude），终端中的 claude 同样生效。",
+  "settingsHostConfigFooter": "此处修改的是该设备上 {tool} 的配置（{dir}），终端中的 {command} 同样生效。",
   "@settingsHostConfigFooter": {
-    "description": "设备页「Claude Code 配置」一组下面的说明。"
+    "description": "设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。"
   },
   "settingsHostLinuxFooter": "手机端的 Claude Code 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及 Claude Code 的版本和登录状态。",
   "@settingsHostLinuxFooter": {
@@ -9274,9 +9222,9 @@
   "@settingsHostDefaults": {
     "description": "设备页一组的标题：新对话的默认模型、思考强度、权限模式。"
   },
-  "settingsHostClaudeConfig": "Claude Code 配置",
+  "settingsHostClaudeConfig": "{tool} 配置",
   "@settingsHostClaudeConfig": {
-    "description": "设备页一组的标题：Claude Code 自己的配置（记忆、Skills 等）。"
+    "description": "设备页一组的标题：命令行工具自己的配置（记忆或规则、Skills、MCP、Subagent、工具权限）。{tool} 为工具显示名。"
   },
   "settingsHostMemory": "记忆",
   "@settingsHostMemory": {
@@ -11141,9 +11089,9 @@
   "@settingsAccountsGroup": {
     "description": "账号与额度页上 claude-switch 管着的各账号那一组的标题。"
   },
-  "settingsAccountsFooter": "此设备上两个 Zeta 与终端中的 claude 共用同一份登录状态，有对话进行中或其他地方正在运行 Claude Code 时无法切换。添加账号会先退出当前账号，若中途取消，可在此处切回原账号。",
+  "settingsAccountsFooter": "此设备上的 Zeta 与终端中的 {command} 共用同一份登录状态（保存在 {dir}），有对话进行中时无法切换。",
   "@settingsAccountsFooter": {
-    "description": "账号一组下面的说明。"
+    "description": "账号页「账号」一组下面的说明。{command} 为终端里的命令名，{dir} 为配置目录。"
   },
   "settingsAccountsLoading": "正在读取…",
   "@settingsAccountsLoading": {
@@ -11191,9 +11139,9 @@
   "@settingsRelaysGroup": {
     "description": "账号与额度页上中转那一组的标题。"
   },
-  "settingsRelaysFooter": "中转指采用 Anthropic Messages 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。",
+  "settingsRelaysFooter": "中转指采用 {protocol} 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。",
   "@settingsRelaysFooter": {
-    "description": "中转一组下面的说明。"
+    "description": "账号页「中转」一组下面的说明。{protocol} 为中转协议名。"
   },
   "settingsRelaysAdd": "添加中转",
   "@settingsRelaysAdd": {
@@ -11230,9 +11178,9 @@
   "@relayBaseUrl": {
     "description": "中转编辑页：地址输入框的标题。"
   },
-  "relayBaseUrlFooter": "Zeta 仅支持 Claude Code 所用的 Anthropic Messages 协议，不做协议转换；OpenAI 协议的上游需经支持协议转换的中转接入。",
+  "relayBaseUrlFooter": "Zeta 仅支持 {tool} 所用的 {protocol} 协议，不做协议转换；OpenAI 协议的上游需经支持协议转换的中转接入。",
   "@relayBaseUrlFooter": {
-    "description": "中转编辑页：地址输入框下面的说明。"
+    "description": "中转编辑页地址一栏下面的说明（地址必填的工具）。{tool} 为命令行工具全名，{protocol} 为中转协议名。"
   },
   "relayKey": "密钥",
   "@relayKey": {
@@ -11315,9 +11263,9 @@
   "@settingsDefaultsFooter": {
     "description": "设备页「新对话默认」一组下面的说明。"
   },
-  "settingsDefaultsNotRead": "尚未读取到 Claude Code 的设置",
+  "settingsDefaultsNotRead": "尚未读取到 {tool} 的设置",
   "@settingsDefaultsNotRead": {
-    "description": "新对话默认的几行灰着时的说明：环境没就绪或读失败。"
+    "description": "新对话默认的几行灰着时的说明：环境没就绪或读失败。{tool} 为工具显示名。"
   },
   "settingsDefaultsChangeFailed": "修改失败：{reason}",
   "@settingsDefaultsChangeFailed": {
@@ -11330,9 +11278,9 @@
   "@settingsDefaultsModel": {
     "description": "设备页「新对话默认」的一行；设置首页一台设备右边没设模型时也写它。"
   },
-  "settingsDefaultsModelBuiltin": "Claude Code 内置默认",
+  "settingsDefaultsModelBuiltin": "{tool} 内置默认",
   "@settingsDefaultsModelBuiltin": {
-    "description": "默认模型下拉里的第一项：不设，用 Claude Code 内置的默认模型。"
+    "description": "默认模型下拉里的第一项：不设，用工具内置的默认模型。{tool} 为工具显示名。"
   },
   "settingsDefaultsContextWindow": "上下文窗口",
   "@settingsDefaultsContextWindow": {
@@ -11480,13 +11428,13 @@
       "reason": {}
     }
   },
-  "settingsClaudeUpdateError": "claude update 执行出错",
+  "settingsClaudeUpdateError": "{command} update 执行出错",
   "@settingsClaudeUpdateError": {
-    "description": "claude update 失败、又没有输出时的原因。"
+    "description": "命令行工具更新失败、又没有输出时的原因。{command} 为终端里的命令名。"
   },
-  "settingsClaudeInstallError": "Claude Code 安装失败",
+  "settingsClaudeInstallError": "{tool} 安装失败",
   "@settingsClaudeInstallError": {
-    "description": "Claude Code 安装失败、又没有输出时的原因。"
+    "description": "命令行工具安装失败、又没有输出时的原因。{tool} 为命令行工具全名。"
   },
   "settingsClaudeUpdateUpdated": "已从 {before} 更新到 {after}",
   "@settingsClaudeUpdateUpdated": {
@@ -12472,10 +12420,6 @@
   "@setupInstallNowSummary": {
     "description": "Linux 环境页里安装 CLI 一行下面的说明。"
   },
-  "setupSignInAgy": "登录 Antigravity 账号",
-  "@setupSignInAgy": {
-    "description": "Antigravity Google OAuth 登录页标题与安装完成后的登录按钮。"
-  },
   "setupLoginStep1AgyFooter": "在浏览器里登录 Google 账号并同意授权，把跳转后的完整网址或授权码粘贴到下面。",
   "@setupLoginStep1AgyFooter": {
     "description": "Antigravity 登录页第一步下面的说明。"
@@ -12496,73 +12440,25 @@
   "@settingsHostDefaultHarnessSummary": {
     "description": "设备设置页“新对话默认工具”下面的说明。"
   },
-  "settingsHostAgyConfig": "Antigravity 配置",
-  "@settingsHostAgyConfig": {
-    "description": "设备设置页管理 Antigravity 规则、Skills、MCP、Subagent 与工具权限的分组标题。"
-  },
-  "settingsHostAgyConfigFooter": "此处修改的是该设备上 Antigravity CLI 的配置（~/.gemini），终端中的 agy 同样生效。",
-  "@settingsHostAgyConfigFooter": {
-    "description": "设备设置页 Antigravity 配置分组下面的说明。"
-  },
   "settingsHostRules": "规则与指令",
   "@settingsHostRules": {
     "description": "Antigravity 配置分组下对应规则文件与全局指令的入口标题。"
   },
-  "settingsAccountsAgyFooter": "账号、中转和额度保存在这台设备的 Antigravity 配置目录里，切换前会先结束空闲的对话进程。",
-  "@settingsAccountsAgyFooter": {
-    "description": "Antigravity 账号与额度页账号分组下面的说明。"
-  },
-  "relayBaseUrlAgyFooter": "填写 Gemini API 兼容中转地址；留空则直连 Google 官方地址。",
+  "relayBaseUrlAgyFooter": "填写 {protocol} 兼容中转地址；留空则直连官方地址。",
   "@relayBaseUrlAgyFooter": {
-    "description": "Antigravity 中转编辑页地址输入框下面的说明。"
+    "description": "中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。"
   },
   "relayBaseUrlOptionalHint": "留空使用官方默认地址",
   "@relayBaseUrlOptionalHint": {
     "description": "Antigravity 中转编辑页地址输入框的占位提示。"
   },
-  "composerHintIdleAgy": "交给 Antigravity 去完成",
-  "@composerHintIdleAgy": {
-    "description": "Antigravity 对话里输入框空闲时的占位提示。"
-  },
-  "composerDenyHintAgy": "拒绝时告诉 Antigravity 换个做法（可不填）",
-  "@composerDenyHintAgy": {
-    "description": "Antigravity 工具确认弹窗拒绝理由输入框的占位提示。"
-  },
-  "commonFollowAntigravity": "跟随 Antigravity",
-  "@commonFollowAntigravity": {
-    "description": "Antigravity 下拉选项：不覆盖，按 Antigravity 的默认。"
-  },
-  "settingsDefaultsAgyFooter": "用于在此设备新建 Antigravity 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。",
+  "settingsDefaultsAgyFooter": "用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。",
   "@settingsDefaultsAgyFooter": {
-    "description": "设备页 Antigravity 标签下「新对话默认」一组下面的说明。"
+    "description": "设备页「新对话默认」一组下面的说明，用于思考强度按模型分档的工具（默认思考强度写在模型名里）。{tool} 为工具显示名。"
   },
-  "settingsDefaultsAgyNotRead": "尚未读取到 Antigravity 的设置",
-  "@settingsDefaultsAgyNotRead": {
-    "description": "Antigravity 新对话默认的几行灰着时的说明：环境没就绪或读失败。"
-  },
-  "settingsDefaultsAgyModelBuiltin": "Antigravity 内置默认",
-  "@settingsDefaultsAgyModelBuiltin": {
-    "description": "Antigravity 默认模型下拉里的第一项：不设，用 Antigravity 内置的默认模型。"
-  },
-  "settingsRelaysAgyFooter": "中转指采用 Gemini API 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。",
-  "@settingsRelaysAgyFooter": {
-    "description": "Antigravity 账号与额度页中转分组下面的说明。"
-  },
-  "setupSkillsAgyUserFooter": "安装在 ~/.gemini/config/skills 中，由 Antigravity 自动按需加载；改动对之后的新对话生效。",
+  "setupSkillsAgyUserFooter": "安装在 {dir} 中，由 {tool} 自动按需加载；改动对之后的新对话生效。",
   "@setupSkillsAgyUserFooter": {
-    "description": "Antigravity Skills 页「用户安装」一组下面的说明。"
-  },
-  "setupSkillsAgyNoneSummary": "从 ZIP 导入，或让 Antigravity 写一个",
-  "@setupSkillsAgyNoneSummary": {
-    "description": "Antigravity Skills 页为空时的提示副标题。"
-  },
-  "setupAgentsAgyCustomFooter": "保存在 ~/.gemini/config/agents，对所有项目生效。Antigravity 会根据「什么时候用」自动决定调用哪个，你也可以在对话中直接指定。",
-  "@setupAgentsAgyCustomFooter": {
-    "description": "Antigravity Subagent 页「自定义 Subagent」一组下面的说明。"
-  },
-  "setupAgentsAgyNoneSummary": "让 Antigravity 编写一个，或点击右上角 + 新建",
-  "@setupAgentsAgyNoneSummary": {
-    "description": "Antigravity Subagent 页为空时的提示副标题。"
+    "description": "Skills 页「用户 Skill」一组下面的说明，用于 Skill 不能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。"
   },
   "commonFollowDeviceDefault": "跟随设备默认",
   "@commonFollowDeviceDefault": {
@@ -12581,26 +12477,6 @@
         "example": "250"
       }
     }
-  },
-  "setupAgentsToolSubagent": "调用子代理",
-  "@setupAgentsToolSubagent": {
-    "description": "Antigravity Subagent 工具勾选列表里 invoke_subagent 的说明。"
-  },
-  "setupAgentsToolAsk": "向用户提问",
-  "@setupAgentsToolAsk": {
-    "description": "Antigravity Subagent 工具勾选列表里 ask_question 的说明。"
-  },
-  "setupAgentsToolSteps": "更新步骤清单",
-  "@setupAgentsToolSteps": {
-    "description": "Antigravity Subagent 工具勾选列表里 update_steps 的说明。"
-  },
-  "setupToolPermAgyRuleHelp": "按规则格式填写，例如 command(git status)、write_file(src/) 或 mcp(github/*)。",
-  "@setupToolPermAgyRuleHelp": {
-    "description": "Antigravity 工具权限页新增/编辑规则对话框底部的格式说明。"
-  },
-  "setupSkillsAgySyncedFooter": "由已安装的 Antigravity 插件或扩展提供，只能查看。",
-  "@setupSkillsAgySyncedFooter": {
-    "description": "Antigravity Skills 页「已同步/插件」一组下面的说明。"
   },
   "coreStorageAgyLogsTitle": "Antigravity 日志",
   "@coreStorageAgyLogsTitle": {
@@ -12782,10 +12658,6 @@
   "@composerLaunch": {
     "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。"
   },
-  "composerAgyLaunchTitle": "Antigravity 启动选项",
-  "@composerAgyLaunchTitle": {
-    "description": "Antigravity 启动选项弹窗标题。"
-  },
   "composerLaunchAgentPlaceholder": "可选子代理名称",
   "@composerLaunchAgentPlaceholder": {
     "description": "启动选项弹窗里 --agent 输入框的占位。"
@@ -12828,9 +12700,9 @@
   "@tasksSwarmTitle": {
     "description": "后台任务页 Antigravity Swarm 分组标题。"
   },
-  "composerClaudeLaunchTitle": "Claude Code 启动选项",
+  "composerClaudeLaunchTitle": "{tool} 启动选项",
   "@composerClaudeLaunchTitle": {
-    "description": "Claude Code 新对话启动选项弹窗标题。"
+    "description": "新对话启动选项弹窗的标题。{tool} 为工具显示名。"
   },
   "composerLaunchAgent": "子代理（--agent）",
   "@composerLaunchAgent": {
@@ -12840,9 +12712,9 @@
   "@composerLaunchDirs": {
     "description": "启动选项弹窗里 --add-dir 输入框上的标题。"
   },
-  "composerLaunchSandboxNote": "Antigravity 对话这里另有「终端沙箱」开关。",
+  "composerLaunchSandboxNote": "{tools} 对话这里另有「终端沙箱」开关。",
   "@composerLaunchSandboxNote": {
-    "description": "Claude Code 对话的启动选项弹窗底部说明：没有终端沙箱开关。"
+    "description": "启动选项弹窗里，没有终端沙箱的工具的说明。{tools} 为有终端沙箱的工具名（几个时用顿号隔开）。"
   },
   "chatMcpServers": "MCP 服务器",
   "@chatMcpServers": {
@@ -12920,34 +12792,6 @@
   "chatMcpLoginSubmit": "提交",
   "@chatMcpLoginSubmit": {
     "description": "MCP 登录视图的主按钮：交回粘贴的网址。"
-  },
-  "chatNotSignedInAgy": "当前环境中的 Antigravity CLI 尚未登录账号",
-  "@chatNotSignedInAgy": {
-    "description": "新对话空白页：Antigravity CLI 还没登录时的说明。"
-  },
-  "chatSignInAgy": "登录 Antigravity 账号",
-  "@chatSignInAgy": {
-    "description": "新对话空白页：去登录 Antigravity 账号的按钮。"
-  },
-  "composerHintBusyAgy": "Antigravity 正在工作，可继续发送消息",
-  "@composerHintBusyAgy": {
-    "description": "输入框占位：Antigravity 正在回答时。"
-  },
-  "composerDenyAndTellAgy": "拒绝并告诉 Antigravity",
-  "@composerDenyAndTellAgy": {
-    "description": "权限对话框的按钮：拒绝并把输入的意见发给 Antigravity。"
-  },
-  "composerQuestionClarifyAgy": "暂不回答，先和 Antigravity 讨论这些问题",
-  "@composerQuestionClarifyAgy": {
-    "description": "提问对话框的链接：跳过作答先和 Antigravity 讨论。"
-  },
-  "settingsAgyUpdateError": "agy update 执行出错",
-  "@settingsAgyUpdateError": {
-    "description": "更新 Antigravity CLI 失败且没有输出时的兜底原因。"
-  },
-  "settingsAgyInstallError": "Antigravity CLI 安装失败",
-  "@settingsAgyInstallError": {
-    "description": "安装 Antigravity CLI 失败且没有输出时的兜底原因。"
   },
   "sshImportedKeyInvalid": "导入的密钥已失效，请重新导入",
   "@sshImportedKeyInvalid": {
@@ -13394,5 +13238,13 @@
   "swarmRemoteFallback": "该协同工作板成员分布在多台机器上，暂不支持查看看板",
   "@swarmRemoteFallback": {
     "description": "多机协同工作板未携带中枢说明时的后备提示。"
+  },
+  "commonFollowTool": "跟随 {tool}",
+  "@commonFollowTool": {
+    "description": "选项：不另设，用命令行工具自己的默认值。{tool} 为工具显示名。"
+  },
+  "setupSkillsSyncedFooter": "由插件、扩展或在线账号提供，此处仅支持查看。",
+  "@setupSkillsSyncedFooter": {
+    "description": "Skills 页「同步的 Skill」一组下面的说明。"
   }
 }

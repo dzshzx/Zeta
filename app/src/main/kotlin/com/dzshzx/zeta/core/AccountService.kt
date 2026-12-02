@@ -74,19 +74,15 @@ class AccountService(
     private fun syncLocalAccountView(listed: AccountsState) {
         if (backend != Backends.LOCAL) return
         val local = hub.platform.local ?: return
-        if (Harnesses.normalize(harness) != Harnesses.CLAUDE) {
-            local.refreshAccount()
-            return
-        }
         listed.relay?.let {
-            local.showRelay(it.name, it.baseUrl)
+            local.showRelay(harness, it.name, it.baseUrl)
             return
         }
         val current =
             listed.current?.takeIf {
                 listed.loggedIn && it.email.isNotBlank() && it.subscription.isNotBlank()
             }
-        if (current != null) local.showAccount(current.email, current.plan)
+        if (current != null) local.showAccount(harness, current.email, current.plan)
         else local.refreshAccount()
     }
 
@@ -265,8 +261,9 @@ class LoginFlow internal constructor(private val service: AccountService) {
     fun submit(code: String) {
         val waiting = state as? LoginState.WaitingCode ?: return
         val trimmed = code.trim()
-        val isClaude = Harnesses.normalize(service.harness) == Harnesses.CLAUDE
-        if (trimmed.isEmpty() || (isClaude && '#' !in trimmed)) {
+        // 授权码带着 state 的工具（Claude Code）：没有 # 的是没复制全
+        val needsState = Harnesses.desc(service.harness).loginCodeHasState
+        if (trimmed.isEmpty() || (needsState && '#' !in trimmed)) {
             state = waiting.copy(notice = Strings.coreAccountsCodeIncomplete())
             return
         }

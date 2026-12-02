@@ -288,18 +288,18 @@ object Strings {
     fun chatEmptyGreeting(): String = catalog.say("chatEmptyGreeting")
 
     /**
-     * 「当前环境中的 Claude Code 尚未登录账号」
+     * 「当前环境中的 {tool} 尚未登录账号」
      *
-     * 新对话空白页：Claude Code 还没登录时的说明。
+     * 新对话空白页：命令行工具还没登录时的说明。{tool} 为命令行工具全名（Claude Code、Antigravity CLI）。
      */
-    fun chatNotSignedIn(): String = catalog.say("chatNotSignedIn")
+    fun chatNotSignedIn(tool: String): String = catalog.say("chatNotSignedIn", mapOf("tool" to tool))
 
     /**
-     * 「登录 Claude 账号」
+     * 「登录 {tool} 账号」
      *
-     * 新对话空白页：去登录的按钮。
+     * 新对话空白页：去登录的按钮。{tool} 为命令行工具简称。
      */
-    fun chatSignIn(): String = catalog.say("chatSignIn")
+    fun chatSignIn(tool: String): String = catalog.say("chatSignIn", mapOf("tool" to tool))
 
     /**
      * 「工作目录」
@@ -1324,18 +1324,18 @@ object Strings {
     fun composerImageAttachment(): String = catalog.say("composerImageAttachment")
 
     /**
-     * 「Claude 正在工作，可继续发送消息」
+     * 「{tool} 正在工作，可继续发送消息」
      *
-     * 输入框空着、这一轮还在进行时的占位提示。
+     * 输入框空着、这一轮还在进行时的占位提示。{tool} 为命令行工具简称。
      */
-    fun composerHintBusy(): String = catalog.say("composerHintBusy")
+    fun composerHintBusy(tool: String): String = catalog.say("composerHintBusy", mapOf("tool" to tool))
 
     /**
-     * 「告诉 Claude 要做什么」
+     * 「告诉 {tool} 要做什么」
      *
-     * 输入框空着时的占位提示。
+     * 输入框空着时的占位提示。{tool} 为命令行工具简称。
      */
-    fun composerHintIdle(): String = catalog.say("composerHintIdle")
+    fun composerHintIdle(tool: String): String = catalog.say("composerHintIdle", mapOf("tool" to tool))
 
     /**
      * 「正在识别…」
@@ -1618,11 +1618,11 @@ object Strings {
     fun composerDontAskAgain(): String = catalog.say("composerDontAskAgain")
 
     /**
-     * 「拒绝并告知 Claude 调整方案（可选）」
+     * 「拒绝时告诉 {tool} 换个做法（可不填）」
      *
-     * 权限对话框的输入框占位：拒绝时附给 Claude 的话。
+     * 权限对话框的输入框占位：拒绝时附给工具的话。{tool} 为命令行工具简称。
      */
-    fun composerDenyHint(): String = catalog.say("composerDenyHint")
+    fun composerDenyHint(tool: String): String = catalog.say("composerDenyHint", mapOf("tool" to tool))
 
     /**
      * 「拒绝」
@@ -1632,11 +1632,11 @@ object Strings {
     fun composerDeny(): String = catalog.say("composerDeny")
 
     /**
-     * 「拒绝并告诉 Claude」
+     * 「拒绝并告诉 {tool}」
      *
-     * 权限对话框填了话时的拒绝按钮。
+     * 权限对话框填了话时的拒绝按钮。{tool} 为命令行工具简称。
      */
-    fun composerDenyAndTell(): String = catalog.say("composerDenyAndTell")
+    fun composerDenyAndTell(tool: String): String = catalog.say("composerDenyAndTell", mapOf("tool" to tool))
 
     /**
      * 「允许」
@@ -1695,11 +1695,11 @@ object Strings {
     fun composerQuestionTitle(): String = catalog.say("composerQuestionTitle")
 
     /**
-     * 「暂不回答，先和 Claude 讨论这些问题」
+     * 「暂不回答，先和 {tool} 讨论这些问题」
      *
-     * 提问对话框底部的链接：先不选，回到对话里聊。
+     * 提问对话框底部的链接：先不选，回到对话里聊。{tool} 为命令行工具简称。
      */
-    fun composerQuestionClarify(): String = catalog.say("composerQuestionClarify")
+    fun composerQuestionClarify(tool: String): String = catalog.say("composerQuestionClarify", mapOf("tool" to tool))
 
     /**
      * 「跳过」
@@ -6707,13 +6707,6 @@ object Strings {
     fun setupSwitchToEnv(): String = catalog.say("setupSwitchToEnv")
 
     /**
-     * 「登录 Claude 账号」
-     *
-     * 安装完成后的按钮和登录页的标题。
-     */
-    fun setupSignInClaude(): String = catalog.say("setupSignInClaude")
-
-    /**
      * 「完成」
      *
      * 页面底部的按钮：完成并返回（安装向导、登录页）。
@@ -7526,11 +7519,11 @@ object Strings {
     fun setupMemoryInstructions(): String = catalog.say("setupMemoryInstructions")
 
     /**
-     * 「~/.claude/CLAUDE.md 存放写给 Claude 的长期指令，对所有项目生效。改动将应用于之后新建的对话。」
+     * 「{path} 存放写给 {tool} 的长期指令，对所有项目生效。改动将应用于之后新建的对话。」
      *
-     * 记忆页「用户指令」一组下面的说明。
+     * 记忆页「用户指令」一组下面的说明。{path} 为用户指令文件的路径，{tool} 为命令行工具简称。
      */
-    fun setupMemoryInstructionsFooter(): String = catalog.say("setupMemoryInstructionsFooter")
+    fun setupMemoryInstructionsFooter(path: String, tool: String): String = catalog.say("setupMemoryInstructionsFooter", mapOf("path" to path, "tool" to tool))
 
     /**
      * 「尚未创建，点击即可编写」
@@ -7554,11 +7547,11 @@ object Strings {
     fun setupMemoryAuto(): String = catalog.say("setupMemoryAuto")
 
     /**
-     * 「Claude 会在对话中自动记录你的偏好、纠正和项目背景。该开关对所有项目生效；关闭后不再读写，已有记忆会保留。」
+     * 「{tool} 会在对话中自动记录你的偏好、纠正和项目背景。该开关对所有项目生效；关闭后不再读写，已有记忆会保留。」
      *
-     * 「自动记忆」一组下面的说明。
+     * 记忆页「自动记忆」一组下面的说明。{tool} 为命令行工具简称。
      */
-    fun setupMemoryAutoFooter(): String = catalog.say("setupMemoryAutoFooter")
+    fun setupMemoryAutoFooter(tool: String): String = catalog.say("setupMemoryAutoFooter", mapOf("tool" to tool))
 
     /**
      * 「启用自动记忆」
@@ -7813,11 +7806,11 @@ object Strings {
     fun setupSkillsUser(count: Int): String = catalog.say("setupSkillsUser", mapOf("count" to count))
 
     /**
-     * 「安装在 ~/.claude/skills 中。关闭后文件会保留，但 Claude 不再调用；改动将应用于之后新建的对话。」
+     * 「安装在 {dir} 中。关闭后文件会保留，但 {tool} 不再调用；改动将应用于之后新建的对话。」
      *
-     * 「用户安装」一组下面的说明。
+     * Skills 页「用户 Skill」一组下面的说明，用于 Skill 能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。
      */
-    fun setupSkillsUserFooter(): String = catalog.say("setupSkillsUserFooter")
+    fun setupSkillsUserFooter(dir: String, tool: String): String = catalog.say("setupSkillsUserFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
      * 「暂无 Skill」
@@ -7827,11 +7820,11 @@ object Strings {
     fun setupSkillsNone(): String = catalog.say("setupSkillsNone")
 
     /**
-     * 「从 ZIP 导入，或让 Claude 创建一个」
+     * 「从 ZIP 导入，或让 {tool} 创建一个」
      *
-     * 「用户安装」一组是空的时那一行的说明。
+     * Skills 页没有用户 Skill 时的说明。{tool} 为命令行工具简称。
      */
-    fun setupSkillsNoneSummary(): String = catalog.say("setupSkillsNoneSummary")
+    fun setupSkillsNoneSummary(tool: String): String = catalog.say("setupSkillsNoneSummary", mapOf("tool" to tool))
 
     /**
      * 「账号同步 · {count}」
@@ -7883,90 +7876,6 @@ object Strings {
     fun setupSkillsShowDescription(): String = catalog.say("setupSkillsShowDescription")
 
     /**
-     * 「默认」
-     *
-     * Subagent 模型选项：不写 model。
-     */
-    fun setupAgentsModelDefault(): String = catalog.say("setupAgentsModelDefault")
-
-    /**
-     * 「跟随主对话」
-     *
-     * Subagent 模型选项：inherit。
-     */
-    fun setupAgentsModelInherit(): String = catalog.say("setupAgentsModelInherit")
-
-    /**
-     * 「读取文件」
-     *
-     * Subagent 可用的内置工具 Read 的说明。
-     */
-    fun setupAgentsToolRead(): String = catalog.say("setupAgentsToolRead")
-
-    /**
-     * 「修改文件」
-     *
-     * 内置工具 Edit 的说明。
-     */
-    fun setupAgentsToolEdit(): String = catalog.say("setupAgentsToolEdit")
-
-    /**
-     * 「新建或覆盖文件」
-     *
-     * 内置工具 Write 的说明。
-     */
-    fun setupAgentsToolWrite(): String = catalog.say("setupAgentsToolWrite")
-
-    /**
-     * 「按文件名查找」
-     *
-     * 内置工具 Glob 的说明。
-     */
-    fun setupAgentsToolGlob(): String = catalog.say("setupAgentsToolGlob")
-
-    /**
-     * 「搜索文件内容」
-     *
-     * 内置工具 Grep 的说明。
-     */
-    fun setupAgentsToolGrep(): String = catalog.say("setupAgentsToolGrep")
-
-    /**
-     * 「执行命令」
-     *
-     * 内置工具 Bash 的说明。
-     */
-    fun setupAgentsToolBash(): String = catalog.say("setupAgentsToolBash")
-
-    /**
-     * 「抓取网页」
-     *
-     * 内置工具 WebFetch 的说明。
-     */
-    fun setupAgentsToolWebFetch(): String = catalog.say("setupAgentsToolWebFetch")
-
-    /**
-     * 「网络搜索」
-     *
-     * 内置工具 WebSearch 的说明。
-     */
-    fun setupAgentsToolWebSearch(): String = catalog.say("setupAgentsToolWebSearch")
-
-    /**
-     * 「编辑 Jupyter 笔记本」
-     *
-     * 内置工具 NotebookEdit 的说明。
-     */
-    fun setupAgentsToolNotebookEdit(): String = catalog.say("setupAgentsToolNotebookEdit")
-
-    /**
-     * 「使用 Skill」
-     *
-     * 内置工具 Skill 的说明。
-     */
-    fun setupAgentsToolSkill(): String = catalog.say("setupAgentsToolSkill")
-
-    /**
      * 「读取 Subagent 失败」
      *
      * Subagent 页读取出错时告知框的标题。
@@ -8009,11 +7918,11 @@ object Strings {
     fun setupAgentsCustom(count: Int): String = catalog.say("setupAgentsCustom", mapOf("count" to count))
 
     /**
-     * 「保存在 ~/.claude/agents 中，所有项目通用。Claude 会根据「适用场景」自动选用，你也可以在对话中指定调用。」
+     * 「保存在 {dir} 中，所有项目通用。{tool} 会根据「适用场景」自动选用，你也可以在对话中指定调用。」
      *
-     * Subagent 列表一组下面的说明。
+     * Subagent 页列表下面的说明。{dir} 为 Subagent 目录，{tool} 为命令行工具简称。
      */
-    fun setupAgentsCustomFooter(): String = catalog.say("setupAgentsCustomFooter")
+    fun setupAgentsCustomFooter(dir: String, tool: String): String = catalog.say("setupAgentsCustomFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
      * 「暂无自定义 Subagent」
@@ -8023,11 +7932,11 @@ object Strings {
     fun setupAgentsNone(): String = catalog.say("setupAgentsNone")
 
     /**
-     * 「让 Claude 创建一个，或点击右上角 + 新建」
+     * 「让 {tool} 创建一个，或点击右上角 + 新建」
      *
-     * Subagent 列表是空的时那一行的说明。
+     * Subagent 页没有自定义 Subagent 时的说明。{tool} 为命令行工具简称。
      */
-    fun setupAgentsNoneSummary(): String = catalog.say("setupAgentsNoneSummary")
+    fun setupAgentsNoneSummary(tool: String): String = catalog.say("setupAgentsNoneSummary", mapOf("tool" to tool))
 
     /**
      * 「未填写适用场景」
@@ -8856,11 +8765,11 @@ object Strings {
     fun setupToolPermRule(): String = catalog.say("setupToolPermRule")
 
     /**
-     * 「格式为「工具名」或「工具名(参数)」，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/ **)、WebFetch(domain:github.com)、mcp__github（整个服务器）。」
+     * 「格式为「工具名」或「工具名(参数)」，例如 {example}。」
      *
-     * 规则编辑框输入框下面的写法说明。
+     * 工具权限页规则编辑框下面的说明。{example} 为这种工具的规则写法举例。
      */
-    fun setupToolPermRuleHelp(): String = catalog.say("setupToolPermRuleHelp")
+    fun setupToolPermRuleHelp(example: String): String = catalog.say("setupToolPermRuleHelp", mapOf("example" to example))
 
     /**
      * 「服务器级设置适用于其下所有工具；若单个工具另有设置，则取更严格的一项。」
@@ -12034,11 +11943,11 @@ object Strings {
     fun settingsStorageArchived(): String = catalog.say("settingsStorageArchived")
 
     /**
-     * 「此处修改的是该设备上 Claude Code 的配置（~/.claude），终端中的 claude 同样生效。」
+     * 「此处修改的是该设备上 {tool} 的配置（{dir}），终端中的 {command} 同样生效。」
      *
-     * 设备页「Claude Code 配置」一组下面的说明。
+     * 设备页工具配置一组下面的说明。{tool} 为命令行工具全名，{dir} 为配置目录，{command} 为终端里的命令名。
      */
-    fun settingsHostConfigFooter(): String = catalog.say("settingsHostConfigFooter")
+    fun settingsHostConfigFooter(tool: String, dir: String, command: String): String = catalog.say("settingsHostConfigFooter", mapOf("tool" to tool, "dir" to dir, "command" to command))
 
     /**
      * 「手机端的 Claude Code 运行在本地 Debian 环境中，可在此管理安装、体检、可选工具、文件、SSH 服务，以及 Claude Code 的版本和登录状态。」
@@ -12055,11 +11964,11 @@ object Strings {
     fun settingsHostDefaults(): String = catalog.say("settingsHostDefaults")
 
     /**
-     * 「Claude Code 配置」
+     * 「{tool} 配置」
      *
-     * 设备页一组的标题：Claude Code 自己的配置（记忆、Skills 等）。
+     * 设备页一组的标题：命令行工具自己的配置（记忆或规则、Skills、MCP、Subagent、工具权限）。{tool} 为工具显示名。
      */
-    fun settingsHostClaudeConfig(): String = catalog.say("settingsHostClaudeConfig")
+    fun settingsHostClaudeConfig(tool: String): String = catalog.say("settingsHostClaudeConfig", mapOf("tool" to tool))
 
     /**
      * 「记忆」
@@ -14547,11 +14456,11 @@ object Strings {
     fun settingsAccountsGroup(): String = catalog.say("settingsAccountsGroup")
 
     /**
-     * 「此设备上两个 Zeta 与终端中的 claude 共用同一份登录状态，有对话进行中或其他地方正在运行 Claude Code 时无法切换。添加账号会先退出当前账号，若中途取消，可在此处切回原账号。」
+     * 「此设备上的 Zeta 与终端中的 {command} 共用同一份登录状态（保存在 {dir}），有对话进行中时无法切换。」
      *
-     * 账号一组下面的说明。
+     * 账号页「账号」一组下面的说明。{command} 为终端里的命令名，{dir} 为配置目录。
      */
-    fun settingsAccountsFooter(): String = catalog.say("settingsAccountsFooter")
+    fun settingsAccountsFooter(command: String, dir: String): String = catalog.say("settingsAccountsFooter", mapOf("command" to command, "dir" to dir))
 
     /**
      * 「正在读取…」
@@ -14624,11 +14533,11 @@ object Strings {
     fun settingsRelaysGroup(): String = catalog.say("settingsRelaysGroup")
 
     /**
-     * 「中转指采用 Anthropic Messages 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。」
+     * 「中转指采用 {protocol} 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。」
      *
-     * 中转一组下面的说明。
+     * 账号页「中转」一组下面的说明。{protocol} 为中转协议名。
      */
-    fun settingsRelaysFooter(): String = catalog.say("settingsRelaysFooter")
+    fun settingsRelaysFooter(protocol: String): String = catalog.say("settingsRelaysFooter", mapOf("protocol" to protocol))
 
     /**
      * 「添加中转」
@@ -14687,11 +14596,11 @@ object Strings {
     fun relayBaseUrl(): String = catalog.say("relayBaseUrl")
 
     /**
-     * 「Zeta 仅支持 Claude Code 所用的 Anthropic Messages 协议，不做协议转换；OpenAI 协议的上游需经支持协议转换的中转接入。」
+     * 「Zeta 仅支持 {tool} 所用的 {protocol} 协议，不做协议转换；OpenAI 协议的上游需经支持协议转换的中转接入。」
      *
-     * 中转编辑页：地址输入框下面的说明。
+     * 中转编辑页地址一栏下面的说明（地址必填的工具）。{tool} 为命令行工具全名，{protocol} 为中转协议名。
      */
-    fun relayBaseUrlFooter(): String = catalog.say("relayBaseUrlFooter")
+    fun relayBaseUrlFooter(tool: String, protocol: String): String = catalog.say("relayBaseUrlFooter", mapOf("tool" to tool, "protocol" to protocol))
 
     /**
      * 「密钥」
@@ -14820,11 +14729,11 @@ object Strings {
     fun settingsDefaultsFooter(): String = catalog.say("settingsDefaultsFooter")
 
     /**
-     * 「尚未读取到 Claude Code 的设置」
+     * 「尚未读取到 {tool} 的设置」
      *
-     * 新对话默认的几行灰着时的说明：环境没就绪或读失败。
+     * 新对话默认的几行灰着时的说明：环境没就绪或读失败。{tool} 为工具显示名。
      */
-    fun settingsDefaultsNotRead(): String = catalog.say("settingsDefaultsNotRead")
+    fun settingsDefaultsNotRead(tool: String): String = catalog.say("settingsDefaultsNotRead", mapOf("tool" to tool))
 
     /**
      * 「修改失败：{reason}」
@@ -14841,11 +14750,11 @@ object Strings {
     fun settingsDefaultsModel(): String = catalog.say("settingsDefaultsModel")
 
     /**
-     * 「Claude Code 内置默认」
+     * 「{tool} 内置默认」
      *
-     * 默认模型下拉里的第一项：不设，用 Claude Code 内置的默认模型。
+     * 默认模型下拉里的第一项：不设，用工具内置的默认模型。{tool} 为工具显示名。
      */
-    fun settingsDefaultsModelBuiltin(): String = catalog.say("settingsDefaultsModelBuiltin")
+    fun settingsDefaultsModelBuiltin(tool: String): String = catalog.say("settingsDefaultsModelBuiltin", mapOf("tool" to tool))
 
     /**
      * 「上下文窗口」
@@ -15072,18 +14981,18 @@ object Strings {
     fun settingsClaudeInstallFailed(reason: String): String = catalog.say("settingsClaudeInstallFailed", mapOf("reason" to reason))
 
     /**
-     * 「claude update 执行出错」
+     * 「{command} update 执行出错」
      *
-     * claude update 失败、又没有输出时的原因。
+     * 命令行工具更新失败、又没有输出时的原因。{command} 为终端里的命令名。
      */
-    fun settingsClaudeUpdateError(): String = catalog.say("settingsClaudeUpdateError")
+    fun settingsClaudeUpdateError(command: String): String = catalog.say("settingsClaudeUpdateError", mapOf("command" to command))
 
     /**
-     * 「Claude Code 安装失败」
+     * 「{tool} 安装失败」
      *
-     * Claude Code 安装失败、又没有输出时的原因。
+     * 命令行工具安装失败、又没有输出时的原因。{tool} 为命令行工具全名。
      */
-    fun settingsClaudeInstallError(): String = catalog.say("settingsClaudeInstallError")
+    fun settingsClaudeInstallError(tool: String): String = catalog.say("settingsClaudeInstallError", mapOf("tool" to tool))
 
     /**
      * 「已从 {before} 更新到 {after}」
@@ -16633,13 +16542,6 @@ object Strings {
     fun setupInstallNowSummary(): String = catalog.say("setupInstallNowSummary")
 
     /**
-     * 「登录 Antigravity 账号」
-     *
-     * Antigravity Google OAuth 登录页标题与安装完成后的登录按钮。
-     */
-    fun setupSignInAgy(): String = catalog.say("setupSignInAgy")
-
-    /**
      * 「在浏览器里登录 Google 账号并同意授权，把跳转后的完整网址或授权码粘贴到下面。」
      *
      * Antigravity 登录页第一步下面的说明。
@@ -16675,20 +16577,6 @@ object Strings {
     fun settingsHostDefaultHarnessSummary(): String = catalog.say("settingsHostDefaultHarnessSummary")
 
     /**
-     * 「Antigravity 配置」
-     *
-     * 设备设置页管理 Antigravity 规则、Skills、MCP、Subagent 与工具权限的分组标题。
-     */
-    fun settingsHostAgyConfig(): String = catalog.say("settingsHostAgyConfig")
-
-    /**
-     * 「此处修改的是该设备上 Antigravity CLI 的配置（~/.gemini），终端中的 agy 同样生效。」
-     *
-     * 设备设置页 Antigravity 配置分组下面的说明。
-     */
-    fun settingsHostAgyConfigFooter(): String = catalog.say("settingsHostAgyConfigFooter")
-
-    /**
      * 「规则与指令」
      *
      * Antigravity 配置分组下对应规则文件与全局指令的入口标题。
@@ -16696,18 +16584,11 @@ object Strings {
     fun settingsHostRules(): String = catalog.say("settingsHostRules")
 
     /**
-     * 「账号、中转和额度保存在这台设备的 Antigravity 配置目录里，切换前会先结束空闲的对话进程。」
+     * 「填写 {protocol} 兼容中转地址；留空则直连官方地址。」
      *
-     * Antigravity 账号与额度页账号分组下面的说明。
+     * 中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。
      */
-    fun settingsAccountsAgyFooter(): String = catalog.say("settingsAccountsAgyFooter")
-
-    /**
-     * 「填写 Gemini API 兼容中转地址；留空则直连 Google 官方地址。」
-     *
-     * Antigravity 中转编辑页地址输入框下面的说明。
-     */
-    fun relayBaseUrlAgyFooter(): String = catalog.say("relayBaseUrlAgyFooter")
+    fun relayBaseUrlAgyFooter(protocol: String): String = catalog.say("relayBaseUrlAgyFooter", mapOf("protocol" to protocol))
 
     /**
      * 「留空使用官方默认地址」
@@ -16717,81 +16598,18 @@ object Strings {
     fun relayBaseUrlOptionalHint(): String = catalog.say("relayBaseUrlOptionalHint")
 
     /**
-     * 「交给 Antigravity 去完成」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。」
      *
-     * Antigravity 对话里输入框空闲时的占位提示。
+     * 设备页「新对话默认」一组下面的说明，用于思考强度按模型分档的工具（默认思考强度写在模型名里）。{tool} 为工具显示名。
      */
-    fun composerHintIdleAgy(): String = catalog.say("composerHintIdleAgy")
+    fun settingsDefaultsAgyFooter(tool: String): String = catalog.say("settingsDefaultsAgyFooter", mapOf("tool" to tool))
 
     /**
-     * 「拒绝时告诉 Antigravity 换个做法（可不填）」
+     * 「安装在 {dir} 中，由 {tool} 自动按需加载；改动对之后的新对话生效。」
      *
-     * Antigravity 工具确认弹窗拒绝理由输入框的占位提示。
+     * Skills 页「用户 Skill」一组下面的说明，用于 Skill 不能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。
      */
-    fun composerDenyHintAgy(): String = catalog.say("composerDenyHintAgy")
-
-    /**
-     * 「跟随 Antigravity」
-     *
-     * Antigravity 下拉选项：不覆盖，按 Antigravity 的默认。
-     */
-    fun commonFollowAntigravity(): String = catalog.say("commonFollowAntigravity")
-
-    /**
-     * 「用于在此设备新建 Antigravity 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。」
-     *
-     * 设备页 Antigravity 标签下「新对话默认」一组下面的说明。
-     */
-    fun settingsDefaultsAgyFooter(): String = catalog.say("settingsDefaultsAgyFooter")
-
-    /**
-     * 「尚未读取到 Antigravity 的设置」
-     *
-     * Antigravity 新对话默认的几行灰着时的说明：环境没就绪或读失败。
-     */
-    fun settingsDefaultsAgyNotRead(): String = catalog.say("settingsDefaultsAgyNotRead")
-
-    /**
-     * 「Antigravity 内置默认」
-     *
-     * Antigravity 默认模型下拉里的第一项：不设，用 Antigravity 内置的默认模型。
-     */
-    fun settingsDefaultsAgyModelBuiltin(): String = catalog.say("settingsDefaultsAgyModelBuiltin")
-
-    /**
-     * 「中转指采用 Gemini API 协议、以密钥鉴权的接口（官方 API 或兼容中转站）。点击对应项即可切换，条件与切换账号相同；使用中转时无订阅额度。」
-     *
-     * Antigravity 账号与额度页中转分组下面的说明。
-     */
-    fun settingsRelaysAgyFooter(): String = catalog.say("settingsRelaysAgyFooter")
-
-    /**
-     * 「安装在 ~/.gemini/config/skills 中，由 Antigravity 自动按需加载；改动对之后的新对话生效。」
-     *
-     * Antigravity Skills 页「用户安装」一组下面的说明。
-     */
-    fun setupSkillsAgyUserFooter(): String = catalog.say("setupSkillsAgyUserFooter")
-
-    /**
-     * 「从 ZIP 导入，或让 Antigravity 写一个」
-     *
-     * Antigravity Skills 页为空时的提示副标题。
-     */
-    fun setupSkillsAgyNoneSummary(): String = catalog.say("setupSkillsAgyNoneSummary")
-
-    /**
-     * 「保存在 ~/.gemini/config/agents，对所有项目生效。Antigravity 会根据「什么时候用」自动决定调用哪个，你也可以在对话中直接指定。」
-     *
-     * Antigravity Subagent 页「自定义 Subagent」一组下面的说明。
-     */
-    fun setupAgentsAgyCustomFooter(): String = catalog.say("setupAgentsAgyCustomFooter")
-
-    /**
-     * 「让 Antigravity 编写一个，或点击右上角 + 新建」
-     *
-     * Antigravity Subagent 页为空时的提示副标题。
-     */
-    fun setupAgentsAgyNoneSummary(): String = catalog.say("setupAgentsAgyNoneSummary")
+    fun setupSkillsAgyUserFooter(dir: String, tool: String): String = catalog.say("setupSkillsAgyUserFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
      * 「跟随设备默认」
@@ -16813,41 +16631,6 @@ object Strings {
      * Antigravity AI Credits 积分显示格式。
      */
     fun coreCreditsUnit(amount: String): String = catalog.say("coreCreditsUnit", mapOf("amount" to amount))
-
-    /**
-     * 「调用子代理」
-     *
-     * Antigravity Subagent 工具勾选列表里 invoke_subagent 的说明。
-     */
-    fun setupAgentsToolSubagent(): String = catalog.say("setupAgentsToolSubagent")
-
-    /**
-     * 「向用户提问」
-     *
-     * Antigravity Subagent 工具勾选列表里 ask_question 的说明。
-     */
-    fun setupAgentsToolAsk(): String = catalog.say("setupAgentsToolAsk")
-
-    /**
-     * 「更新步骤清单」
-     *
-     * Antigravity Subagent 工具勾选列表里 update_steps 的说明。
-     */
-    fun setupAgentsToolSteps(): String = catalog.say("setupAgentsToolSteps")
-
-    /**
-     * 「按规则格式填写，例如 command(git status)、write_file(src/) 或 mcp(github/ *)。」
-     *
-     * Antigravity 工具权限页新增/编辑规则对话框底部的格式说明。
-     */
-    fun setupToolPermAgyRuleHelp(): String = catalog.say("setupToolPermAgyRuleHelp")
-
-    /**
-     * 「由已安装的 Antigravity 插件或扩展提供，只能查看。」
-     *
-     * Antigravity Skills 页「已同步/插件」一组下面的说明。
-     */
-    fun setupSkillsAgySyncedFooter(): String = catalog.say("setupSkillsAgySyncedFooter")
 
     /**
      * 「Antigravity 日志」
@@ -17165,13 +16948,6 @@ object Strings {
     fun composerLaunch(): String = catalog.say("composerLaunch")
 
     /**
-     * 「Antigravity 启动选项」
-     *
-     * Antigravity 启动选项弹窗标题。
-     */
-    fun composerAgyLaunchTitle(): String = catalog.say("composerAgyLaunchTitle")
-
-    /**
      * 「可选子代理名称」
      *
      * 启动选项弹窗里 --agent 输入框的占位。
@@ -17228,11 +17004,11 @@ object Strings {
     fun tasksSwarmTitle(): String = catalog.say("tasksSwarmTitle")
 
     /**
-     * 「Claude Code 启动选项」
+     * 「{tool} 启动选项」
      *
-     * Claude Code 新对话启动选项弹窗标题。
+     * 新对话启动选项弹窗的标题。{tool} 为工具显示名。
      */
-    fun composerClaudeLaunchTitle(): String = catalog.say("composerClaudeLaunchTitle")
+    fun composerClaudeLaunchTitle(tool: String): String = catalog.say("composerClaudeLaunchTitle", mapOf("tool" to tool))
 
     /**
      * 「子代理（--agent）」
@@ -17249,11 +17025,11 @@ object Strings {
     fun composerLaunchDirs(): String = catalog.say("composerLaunchDirs")
 
     /**
-     * 「Antigravity 对话这里另有「终端沙箱」开关。」
+     * 「{tools} 对话这里另有「终端沙箱」开关。」
      *
-     * Claude Code 对话的启动选项弹窗底部说明：没有终端沙箱开关。
+     * 启动选项弹窗里，没有终端沙箱的工具的说明。{tools} 为有终端沙箱的工具名（几个时用顿号隔开）。
      */
-    fun composerLaunchSandboxNote(): String = catalog.say("composerLaunchSandboxNote")
+    fun composerLaunchSandboxNote(tools: String): String = catalog.say("composerLaunchSandboxNote", mapOf("tools" to tools))
 
     /**
      * 「MCP 服务器」
@@ -17380,55 +17156,6 @@ object Strings {
      * MCP 登录视图的主按钮：交回粘贴的网址。
      */
     fun chatMcpLoginSubmit(): String = catalog.say("chatMcpLoginSubmit")
-
-    /**
-     * 「当前环境中的 Antigravity CLI 尚未登录账号」
-     *
-     * 新对话空白页：Antigravity CLI 还没登录时的说明。
-     */
-    fun chatNotSignedInAgy(): String = catalog.say("chatNotSignedInAgy")
-
-    /**
-     * 「登录 Antigravity 账号」
-     *
-     * 新对话空白页：去登录 Antigravity 账号的按钮。
-     */
-    fun chatSignInAgy(): String = catalog.say("chatSignInAgy")
-
-    /**
-     * 「Antigravity 正在工作，可继续发送消息」
-     *
-     * 输入框占位：Antigravity 正在回答时。
-     */
-    fun composerHintBusyAgy(): String = catalog.say("composerHintBusyAgy")
-
-    /**
-     * 「拒绝并告诉 Antigravity」
-     *
-     * 权限对话框的按钮：拒绝并把输入的意见发给 Antigravity。
-     */
-    fun composerDenyAndTellAgy(): String = catalog.say("composerDenyAndTellAgy")
-
-    /**
-     * 「暂不回答，先和 Antigravity 讨论这些问题」
-     *
-     * 提问对话框的链接：跳过作答先和 Antigravity 讨论。
-     */
-    fun composerQuestionClarifyAgy(): String = catalog.say("composerQuestionClarifyAgy")
-
-    /**
-     * 「agy update 执行出错」
-     *
-     * 更新 Antigravity CLI 失败且没有输出时的兜底原因。
-     */
-    fun settingsAgyUpdateError(): String = catalog.say("settingsAgyUpdateError")
-
-    /**
-     * 「Antigravity CLI 安装失败」
-     *
-     * 安装 Antigravity CLI 失败且没有输出时的兜底原因。
-     */
-    fun settingsAgyInstallError(): String = catalog.say("settingsAgyInstallError")
 
     /**
      * 「导入的密钥已失效，请重新导入」
@@ -17954,4 +17681,18 @@ object Strings {
      * 多机协同工作板未携带中枢说明时的后备提示。
      */
     fun swarmRemoteFallback(): String = catalog.say("swarmRemoteFallback")
+
+    /**
+     * 「跟随 {tool}」
+     *
+     * 选项：不另设，用命令行工具自己的默认值。{tool} 为工具显示名。
+     */
+    fun commonFollowTool(tool: String): String = catalog.say("commonFollowTool", mapOf("tool" to tool))
+
+    /**
+     * 「由插件、扩展或在线账号提供，此处仅支持查看。」
+     *
+     * Skills 页「同步的 Skill」一组下面的说明。
+     */
+    fun setupSkillsSyncedFooter(): String = catalog.say("setupSkillsSyncedFooter")
 }

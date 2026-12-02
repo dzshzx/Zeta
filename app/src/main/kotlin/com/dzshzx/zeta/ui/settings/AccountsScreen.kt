@@ -52,7 +52,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 入口上写的账号状态：登没登录、是哪个号、在用的中转（[relay]，这时没有账号登录）；还没查到是 null。 */
 private class EntryAccount(val loggedIn: Boolean, val email: String?, val relay: String? = null)
 
-/** 主机 [backend] 上登录着的账号：手机本机的是环境检查时查到的，远程主机的看那台的账号清单（没读过就读一次）。 */
+/** 主机 [backend] 上登录着的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun entryAccount(
     hub: ConversationHub,
@@ -61,9 +61,8 @@ private fun entryAccount(
     ready: Boolean,
 ): EntryAccount? {
     if (backend == Backends.LOCAL) {
-        val local = hub.environment.account(harness)
-        if (local != null || Harnesses.normalize(harness) != Harnesses.AGY) {
-            return local?.let { EntryAccount(it.loggedIn, it.email, it.relay) }
+        hub.environment.account(harness)?.let {
+            return EntryAccount(it.loggedIn, it.email, it.relay)
         }
     }
     val service = hub.accounts(backend, harness)
@@ -320,11 +319,10 @@ private fun AccountsGroup(
 ) {
     val state = service.state
     val working = service.working
-    val isAgy = Harnesses.normalize(service.harness) == Harnesses.AGY
+    val desc = Harnesses.desc(service.harness)
     PreferenceGroup(
         title = Strings.settingsAccountsGroup(),
-        footer =
-            if (isAgy) Strings.settingsAccountsAgyFooter() else Strings.settingsAccountsFooter(),
+        footer = Strings.settingsAccountsFooter(desc.command, desc.configDir),
     ) {
         when {
             state == null -> item { BasicComponent(title = Strings.settingsAccountsLoading()) }
@@ -428,10 +426,9 @@ private fun RelaysGroup(
 ) {
     val state = service.state ?: return
     val enabled = service.working == null
-    val isAgy = Harnesses.normalize(service.harness) == Harnesses.AGY
     PreferenceGroup(
         title = Strings.settingsRelaysGroup(),
-        footer = if (isAgy) Strings.settingsRelaysAgyFooter() else Strings.settingsRelaysFooter(),
+        footer = Strings.settingsRelaysFooter(Harnesses.desc(service.harness).relayProtocol),
     ) {
         state.relays.forEach { relay ->
             item(key = "relay:" + relay.name) {

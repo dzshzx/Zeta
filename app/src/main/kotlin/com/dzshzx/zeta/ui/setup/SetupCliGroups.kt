@@ -17,11 +17,7 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 
 private fun installCliLabel(cli: InstallCli): String =
-    when (cli) {
-        InstallCli.Claude -> Harnesses.cliName(Harnesses.CLAUDE)
-        InstallCli.Agy -> Harnesses.cliName(Harnesses.AGY)
-        InstallCli.Both -> Strings.setupInstallCliBoth()
-    }
+    cli.harness?.let(Harnesses::cliName) ?: Strings.setupInstallCliBoth()
 
 /** 安装向导里选择安装 Claude Code、Antigravity CLI 或两者都装。 */
 @Composable
@@ -122,7 +118,7 @@ internal fun AgyGroup(
         title = "Antigravity CLI",
         version = health?.agy,
         missing = health != null && health.agy.isBlank(),
-        account = hub.environment.agyAccount,
+        account = hub.environment.account(Harnesses.AGY),
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning && health != null,
         onInstall = hub.environment::installAgy,

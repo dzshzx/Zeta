@@ -491,7 +491,7 @@ private fun ClaudeGroup(
         title = "Claude Code",
         version = health?.claude,
         missing = health != null && health.claude.isBlank(),
-        account = hub.environment.account,
+        account = hub.environment.account(Harnesses.CLAUDE),
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning,
         onInstall = hub.environment::installClaude,
@@ -686,10 +686,9 @@ private fun InstallActions(
     onBack: () -> Unit,
 ) {
     val installer = hub.environment.installer
-    val targetHarness = if (cli == InstallCli.Agy) Harnesses.AGY else Harnesses.CLAUDE
+    val targetHarness = cli.harness ?: Harnesses.DEFAULT
     val signedIn = hub.environment.account(targetHarness)?.loggedIn == true
-    val signInLabel =
-        if (cli == InstallCli.Agy) Strings.setupSignInAgy() else Strings.setupSignInClaude()
+    val signInLabel = Strings.chatSignIn(Harnesses.shortTitle(targetHarness))
     Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -739,7 +738,7 @@ internal fun LoginScreen(
     harness: String = Harnesses.CLAUDE,
 ) {
     val context = LocalContext.current
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
+    val desc = Harnesses.desc(harness)
     val flow = hub.accounts(backend, harness).login
     val state = flow.state
     val account = loginAccount(hub, backend, harness)
@@ -753,7 +752,7 @@ internal fun LoginScreen(
         if (backend == Backends.LOCAL) Strings.setupLoginStatus()
         else Strings.setupLoginStatusOn(hub.backendName(backend))
     MiuixPage(
-        title = if (isAgy) Strings.setupSignInAgy() else Strings.setupSignInClaude(),
+        title = Strings.chatSignIn(desc.short),
         onBack = leave,
     ) {
         item(key = "status") { LoginStatusGroup(account, statusTitle) }
@@ -782,7 +781,7 @@ internal fun LoginScreen(
                 loginCodeItems(
                     state = state,
                     code = code,
-                    isAgy = isAgy,
+                    takesUrl = desc.loginTakesUrl,
                     onCodeChange = {
                         code = it
                         flow.clearNotice()
@@ -801,7 +800,7 @@ internal fun LoginScreen(
     }
 }
 
-/** 登录页顶部「当前状态」读的账号：手机本机的是环境检查时查到的，远程主机的看那台的账号清单（没读过就读一次）。 */
+/** 登录页顶部「当前状态」读的账号：手机本机的先用环境检查时查到的，查不到的和远程主机的看那台的账号清单（没读过就读一次）。 */
 @Composable
 private fun loginAccount(
     hub: ConversationHub,
@@ -809,8 +808,9 @@ private fun loginAccount(
     harness: String,
 ): AccountStatus? {
     if (backend == Backends.LOCAL) {
-        val local = hub.environment.account(harness)
-        if (local != null || Harnesses.normalize(harness) != Harnesses.AGY) return local
+        hub.environment.account(harness)?.let {
+            return it
+        }
     }
     val service = hub.accounts(backend, harness)
     LaunchedEffect(backend, harness) { if (service.state == null) service.refresh() }
@@ -856,7 +856,7 @@ private fun LoginStatusGroup(account: AccountStatus?, title: String) {
 private fun LazyListScope.loginCodeItems(
     state: LoginState,
     code: String,
-    isAgy: Boolean,
+    takesUrl: Boolean,
     onCodeChange: (String) -> Unit,
     onOpen: (String) -> Unit,
     onCopy: (String) -> Unit,
@@ -867,7 +867,8 @@ private fun LazyListScope.loginCodeItems(
         PreferenceGroup(
             title = Strings.setupLoginStep1(),
             footer =
-                if (isAgy) Strings.setupLoginStep1AgyFooter() else Strings.setupLoginStep1Footer(),
+                if (takesUrl) Strings.setupLoginStep1AgyFooter()
+                else Strings.setupLoginStep1Footer(),
         ) {
             item {
                 ArrowPreference(
@@ -892,7 +893,7 @@ private fun LazyListScope.loginCodeItems(
                 value = code,
                 onValueChange = onCodeChange,
                 label =
-                    if (isAgy) Strings.setupLoginCodeAgyHint() else Strings.setupLoginCodeHint(),
+                    if (takesUrl) Strings.setupLoginCodeAgyHint() else Strings.setupLoginCodeHint(),
                 enabled = state is LoginState.WaitingCode,
                 showClearButton = true,
                 singleLine = true,

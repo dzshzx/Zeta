@@ -17,6 +17,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessCaps
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
@@ -157,7 +158,7 @@ private fun DefaultHarnessPreference(
     )
 }
 
-/** 主机页上面几组：默认工具选择、工具切换栏、新对话默认、账号与运行、工具自身配置。 */
+/** 主机页上面几组：默认工具选择、工具切换栏、新对话默认、账号与运行、工具自身配置。各组按工具描述里的能力列项。 */
 private fun LazyListScope.hostCliItems(
     hub: ConversationHub,
     backend: String,
@@ -166,7 +167,6 @@ private fun LazyListScope.hostCliItems(
     onSelectHarness: (String) -> Unit,
     onOpen: (HostPage) -> Unit,
 ) {
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
     item(key = "default-harness") {
         PreferenceGroup {
             item { DefaultHarnessPreference(hub, backend, onSelectHarness) }
@@ -180,9 +180,9 @@ private fun LazyListScope.hostCliItems(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
         )
     }
-    item(key = "defaults-$harness") { hostDefaultsGroup(hub, backend, harness, isAgy, onOpen) }
-    item(key = "runtime-$harness") { hostRuntimeGroup(hub, backend, harness, isAgy, ready, onOpen) }
-    item(key = "config-$harness") { hostConfigGroup(isAgy, ready, onOpen) }
+    item(key = "defaults-$harness") { hostDefaultsGroup(hub, backend, harness, onOpen) }
+    item(key = "runtime-$harness") { hostRuntimeGroup(hub, backend, harness, ready, onOpen) }
+    item(key = "config-$harness") { hostConfigGroup(harness, ready, onOpen) }
 }
 
 @Composable
@@ -190,33 +190,27 @@ private fun hostDefaultsGroup(
     hub: ConversationHub,
     backend: String,
     harness: String,
-    isAgy: Boolean,
     onOpen: (HostPage) -> Unit,
 ) {
-    val agyEfforts = if (isAgy) agyDefaultEffortChoices(hub, backend) else emptyList()
+    val desc = Harnesses.desc(harness)
+    val perModel = desc.caps.effortPerModel
+    val perModelEfforts =
+        if (perModel) perModelEffortChoices(hub, backend, harness) else emptyList()
     PreferenceGroup(
         title = Strings.settingsHostDefaults(),
-        footer = if (isAgy) Strings.settingsDefaultsAgyFooter() else ClaudeDefaultsFooter,
+        footer =
+            if (perModel) Strings.settingsDefaultsAgyFooter(desc.title) else ClaudeDefaultsFooter,
     ) {
         item { DefaultModelPreference(hub, backend, harness) }
-        if (isAgy) {
-            if (agyEfforts.isNotEmpty()) {
-                item { AgyDefaultEffortPreference(hub, backend, agyEfforts) }
-            }
-        } else {
-            item {
-                DefaultEffortEntry(
-                    hub,
-                    backend,
-                    onOpen = { onOpen(HostPage.DefaultEffort) },
-                )
-            }
+        if (perModelEfforts.isNotEmpty()) {
+            item { PerModelEffortPreference(hub, backend, harness, perModelEfforts) }
         }
-        if (isAgy) {
-            item { AgyDefaultModePreference(hub, backend) }
-            item { AgyDefaultToolPermissionPreference(hub, backend) }
-        } else {
-            item { DefaultPermissionModePreference(hub, backend, harness) }
+        if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
+            item { DefaultEffortEntry(hub, backend, onOpen = { onOpen(HostPage.DefaultEffort) }) }
+        }
+        item { DefaultPermissionModePreference(hub, backend, harness) }
+        if (desc.caps.toolPermission) {
+            item { DefaultToolPermissionPreference(hub, backend, harness) }
         }
         item { CompactWindowPreference(hub, backend, harness) }
     }
@@ -227,51 +221,55 @@ private fun hostRuntimeGroup(
     hub: ConversationHub,
     backend: String,
     harness: String,
-    isAgy: Boolean,
     ready: Boolean,
     onOpen: (HostPage) -> Unit,
 ) {
+    val caps = Harnesses.desc(harness).caps
     PreferenceGroup(title = Harnesses.shortTitle(harness)) {
         item { AccountsEntry(hub, backend, harness) { onOpen(HostPage.Accounts) } }
-        if (isAgy) {
-            if (backend != Backends.LOCAL) item { AgyUpdateRow(hub, backend, ready) }
-        } else {
+        if (caps.autoCompact) {
             item { AutoCompactSwitch(hub, backend) }
             item { CompactTimingPreference(hub, backend) }
-            if (backend != Backends.LOCAL) item { ClaudeCodeUpdateRow(hub, backend, ready) }
         }
-        if (!isAgy) item { AutoTitleSwitch(hub, backend) }
+        if (backend != Backends.LOCAL) item { CliUpdateRow(hub, backend, harness, ready) }
+        if (caps.autoTitle) item { AutoTitleSwitch(hub, backend) }
         item { IdleEndPreference(hub, backend, ready) }
         item { ScheduleEntry(backend) { onOpen(HostPage.Schedules) } }
         item { NotifyTriggerEntry(backend) { onOpen(HostPage.NotifyTriggers) } }
     }
 }
 
+/** 工具描述里的额外配置页对应到的页面和标题；认不出的页忽略。 */
+private fun extraConfigPages(pages: List<String>): List<Pair<String, HostPage>> =
+    pages.mapNotNull { page ->
+        when (page) {
+            HarnessCaps.PAGE_AGY_SETTINGS -> Strings.setupAgySettingsTitle() to HostPage.AgySettings
+            HarnessCaps.PAGE_AGY_PLUGINS -> Strings.setupAgyPluginsTitle() to HostPage.AgyPlugins
+            HarnessCaps.PAGE_AGY_HOOKS -> Strings.setupAgyHooksTitle() to HostPage.AgyHooks
+            HarnessCaps.PAGE_AGY_SIDECARS -> "Sidecars" to HostPage.AgySidecars
+            else -> null
+        }
+    }
+
 @Composable
-private fun hostConfigGroup(isAgy: Boolean, ready: Boolean, onOpen: (HostPage) -> Unit) {
+private fun hostConfigGroup(harness: String, ready: Boolean, onOpen: (HostPage) -> Unit) {
+    val desc = Harnesses.desc(harness)
     PreferenceGroup(
-        title = if (isAgy) Strings.settingsHostAgyConfig() else Strings.settingsHostClaudeConfig(),
-        footer =
-            if (isAgy) Strings.settingsHostAgyConfigFooter()
-            else Strings.settingsHostConfigFooter(),
+        title = Strings.settingsHostClaudeConfig(desc.title),
+        footer = Strings.settingsHostConfigFooter(desc.cli, desc.configDir, desc.command),
     ) {
         fun entry(title: String, page: HostPage) = item {
             ArrowPreference(title = title, enabled = ready, onClick = { onOpen(page) })
         }
         entry(
-            if (isAgy) Strings.settingsHostRules() else Strings.settingsHostMemory(),
+            if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.settingsHostMemory(),
             HostPage.Memory,
         )
         entry("Skills", HostPage.Skills)
         entry(Strings.settingsHostMcpServers(), HostPage.Mcp)
         entry(Strings.settingsHostSubagents(), HostPage.Agents)
         entry(Strings.settingsHostToolPermissions(), HostPage.ToolPermissions)
-        if (isAgy) {
-            entry(Strings.setupAgySettingsTitle(), HostPage.AgySettings)
-            entry(Strings.setupAgyPluginsTitle(), HostPage.AgyPlugins)
-            entry(Strings.setupAgyHooksTitle(), HostPage.AgyHooks)
-            entry("Sidecars", HostPage.AgySidecars)
-        }
+        extraConfigPages(desc.caps.pages).forEach { (title, page) -> entry(title, page) }
     }
 }
 

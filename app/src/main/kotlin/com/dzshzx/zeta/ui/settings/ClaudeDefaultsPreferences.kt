@@ -20,10 +20,9 @@ import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.AgyModes
-import com.dzshzx.zeta.ui.chat.AgyToolPermissions
-import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.chat.permissionModesOf
+import com.dzshzx.zeta.ui.chat.toolPermissionsOf
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -43,15 +42,13 @@ internal val ClaudeDefaultsFooter: String
 
 /** 还没读到对应工具的设置（环境没就绪、读失败）时三行灰着，写这一句。 */
 private val notRead: String
-    get() = Strings.settingsDefaultsNotRead()
+    get() = notReadFor(Harnesses.CLAUDE)
 
 private fun notReadFor(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsDefaultsAgyNotRead()
-    else notRead
+    Strings.settingsDefaultsNotRead(Harnesses.title(harness))
 
 private fun builtinModelLabel(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsDefaultsAgyModelBuiltin()
-    else Strings.settingsDefaultsModelBuiltin()
+    Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
 
 private fun effortFooter(waiting: Boolean): String =
     if (waiting) Strings.settingsDefaultsEffortFooterPending()
@@ -110,13 +107,16 @@ internal fun DefaultModelPreference(
     }
 }
 
-/** Antigravity 当前默认模型支持的默认思考强度档位；不可调、走中转、未设或切换中时返回空列表（对应行隐藏）。 */
-internal fun agyDefaultEffortChoices(
+/**
+ * 思考强度按模型分档的工具（[com.dzshzx.zeta.core.HarnessCaps.effortPerModel]）：当前默认模型支持的默认思考强度档位；不可调、走中转、未设或切换中时返回空列表（对应行隐藏）。
+ */
+internal fun perModelEffortChoices(
     hub: ConversationHub,
     backend: String,
+    harness: String,
 ): List<Pair<String, String>> {
-    val defaults = hub.claudeDefaults(backend, Harnesses.AGY) ?: return emptyList()
-    val choices = hub.modelChoices(backend, Harnesses.AGY)
+    val defaults = hub.claudeDefaults(backend, harness) ?: return emptyList()
+    val choices = hub.modelChoices(backend, harness)
     if (!choices.isHarness) return emptyList()
     val modelId =
         defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL } ?: return emptyList()
@@ -129,15 +129,16 @@ internal fun agyDefaultEffortChoices(
     return EffortLevels.filter { it.first in allowed }
 }
 
-/** Antigravity 的「默认思考强度」内联下拉：只列当前默认模型实际支持的档位，直接写回 settings.json 的 model 展示名。 */
+/** 思考强度按模型分档的工具的「默认思考强度」内联下拉：只列当前默认模型实际支持的档位（[perModelEffortChoices]）。 */
 @Composable
-internal fun AgyDefaultEffortPreference(
+internal fun PerModelEffortPreference(
     hub: ConversationHub,
     backend: String,
+    harness: String,
     choices: List<Pair<String, String>>,
 ) {
-    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
-    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
+    val write = rememberDefaultsWriter(hub, backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsEffort(),
         choices = choices,
@@ -172,13 +173,16 @@ internal fun CompactWindowPreference(
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsContextWindowModel(),
         summary = notReadFor(harness).takeIf { defaults == null },
-        enabled = defaults != null && Harnesses.normalize(harness) != Harnesses.AGY,
+        enabled = defaults != null && Harnesses.desc(harness).caps.contextWindow,
     ) { value ->
         write { setCompactWindow(value?.toLong()) }
     }
 }
 
-/** 「默认权限模式」：settings.json 的 permissions.defaultMode。 */
+/**
+ * 「默认权限模式」（另有全部放行的工具叫「默认模式」）：列工具描述里的模式，写那种工具自己的设置（Claude Code 的 permissions.defaultMode、Antigravity
+ * 的 agentMode）。
+ */
 @Composable
 internal fun DefaultPermissionModePreference(
     hub: ConversationHub,
@@ -188,8 +192,10 @@ internal fun DefaultPermissionModePreference(
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
     FollowDropdownPreference(
-        title = Strings.settingsDefaultsMode(),
-        choices = PermissionModes,
+        title =
+            if (Harnesses.desc(harness).caps.allowAll) Strings.settingsDefaultsAgyMode()
+            else Strings.settingsDefaultsMode(),
+        choices = permissionModesOf(harness),
         value = hub.defaultPermissionMode(backend, harness),
         unknown = ::permissionModeLabel,
         followLabel = null,
@@ -200,38 +206,24 @@ internal fun DefaultPermissionModePreference(
     }
 }
 
-/** Antigravity 的「默认模式」：settings.json 的 agentMode，四项（没有完全放行），toolPermission 不动；没写时核心答自动判断。 */
-@Composable
-internal fun AgyDefaultModePreference(hub: ConversationHub, backend: String) {
-    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
-    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
-    FollowDropdownPreference(
-        title = Strings.settingsDefaultsAgyMode(),
-        choices = AgyModes,
-        value = hub.defaultPermissionMode(backend, Harnesses.AGY),
-        unknown = ::permissionModeLabel,
-        followLabel = null,
-        summary = notReadFor(Harnesses.AGY).takeIf { defaults == null },
-        enabled = defaults != null,
-    ) { value ->
-        value?.let { mode -> write { setDefaultPermissionMode(mode) } }
-    }
-}
-
 /**
- * Antigravity 的「默认工具放行」：settings.json 的 toolPermission（没写时核心答逐项审核），agentMode 不动。选全部放行以后，之后开始的对话的
- * 「本对话全部放行」开着且关不掉（核心定）。
+ * 「默认工具放行」（[com.dzshzx.zeta.core.HarnessCaps.toolPermission]，Antigravity 的 settings.json 的
+ * toolPermission，没写时核心答逐项审核），模式不动。选全部放行以后，之后开始的对话的 「本对话全部放行」开着且关不掉（核心定）。
  */
 @Composable
-internal fun AgyDefaultToolPermissionPreference(hub: ConversationHub, backend: String) {
-    val write = rememberDefaultsWriter(hub, backend, Harnesses.AGY)
-    val defaults = hub.claudeDefaults(backend, Harnesses.AGY)
+internal fun DefaultToolPermissionPreference(
+    hub: ConversationHub,
+    backend: String,
+    harness: String,
+) {
+    val write = rememberDefaultsWriter(hub, backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness)
     FollowDropdownPreference(
         title = Strings.settingsDefaultsAgyToolPerm(),
-        choices = AgyToolPermissions,
+        choices = toolPermissionsOf(harness),
         value = defaults?.toolPermission,
         followLabel = null,
-        summary = notReadFor(Harnesses.AGY).takeIf { defaults == null },
+        summary = notReadFor(harness).takeIf { defaults == null },
         enabled = defaults != null,
     ) { value ->
         value?.let { write { setDefaultToolPermission(it) } }

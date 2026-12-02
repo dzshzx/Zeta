@@ -7,10 +7,10 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.shots.Fixtures
-import com.dzshzx.zeta.ui.settings.agyDefaultEffortChoices
 import com.dzshzx.zeta.ui.settings.effortRows
 import com.dzshzx.zeta.ui.settings.effortSummary
 import com.dzshzx.zeta.ui.settings.hostDefaultsSummary
+import com.dzshzx.zeta.ui.settings.perModelEffortChoices
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
@@ -329,20 +329,20 @@ class ClaudeDefaultsTest {
         )
         assertEquals(
             listOf("low", "medium", "high", "xhigh"),
-            agyDefaultEffortChoices(hub, Backends.LOCAL).map { it.first },
+            perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).map { it.first },
         )
         hub.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults("gemini-pro-orchestrator-neon", "auto", emptyMap(), null),
             Harnesses.AGY,
         )
-        assertTrue(agyDefaultEffortChoices(hub, Backends.LOCAL).isEmpty())
+        assertTrue(perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).isEmpty())
         hub.updateClaudeDefaults(
             Backends.LOCAL,
             ClaudeDefaults(null, "auto", emptyMap(), null),
             Harnesses.AGY,
         )
-        assertTrue(agyDefaultEffortChoices(hub, Backends.LOCAL).isEmpty())
+        assertTrue(perModelEffortChoices(hub, Backends.LOCAL, Harnesses.AGY).isEmpty())
     }
 
     /** 导入备份后各项按导入的值刷新内存状态与本机设置：空着的新对话换到导入的默认工作目录。 */

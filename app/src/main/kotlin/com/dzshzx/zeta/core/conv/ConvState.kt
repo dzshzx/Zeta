@@ -110,7 +110,7 @@ data class ConvState(
     val modelFromSession: Boolean = false,
     /** 接着的托管进程的标识（托管目录 hosts/<它>），没接着进程时为 null。 */
     val hostKey: String? = null,
-    /** 这个对话用的命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.CLAUDE,
     val agent: String? = null,
     val extraDirs: List<String> = emptyList(),

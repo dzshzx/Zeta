@@ -72,16 +72,13 @@ fun PromptSheet(
 
 /** TUI 的工具确认：允许、允许并以后不再问（Claude Code 给了建议时）、拒绝（可以写理由让工具换个做法）。 */
 private fun denyHintFor(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerDenyHintAgy()
-    else Strings.composerDenyHint()
+    Strings.composerDenyHint(Harnesses.shortTitle(harness))
 
 private fun denyAndTellFor(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerDenyAndTellAgy()
-    else Strings.composerDenyAndTell()
+    Strings.composerDenyAndTell(Harnesses.shortTitle(harness))
 
 private fun questionClarifyFor(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.composerQuestionClarifyAgy()
-    else Strings.composerQuestionClarify()
+    Strings.composerQuestionClarify(Harnesses.shortTitle(harness))
 
 @Composable
 private fun ToolSheet(

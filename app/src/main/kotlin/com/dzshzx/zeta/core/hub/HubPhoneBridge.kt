@@ -81,7 +81,7 @@ internal class HubPhoneBridge(
         val message = payload["message"] as? JsonObject ?: return
         val conv = resolveConversation(event)
         val phone = conv?.phoneSession ?: resolvePhoneFallback(event) ?: return
-        val harness = conv?.harness ?: Harnesses.CLAUDE
+        val harness = conv?.harness ?: Harnesses.DEFAULT
         thread(name = "zeta-hub-phone", isDaemon = true) {
             val reply: JsonElement = runCatching {
                 phone.handle(message, harness)

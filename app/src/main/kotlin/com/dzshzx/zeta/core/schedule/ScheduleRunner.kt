@@ -280,7 +280,7 @@ object ScheduleRunner {
                 hint = spec.hint,
                 text = prompt,
                 mode = spec.permissionMode,
-                allowAll = conversation.harness == Harnesses.AGY && spec.allowAll,
+                allowAll = Harnesses.allowAll(conversation.harness, spec.allowAll),
                 rules = ScheduleTools.unattendedRules,
                 unattended =
                     HubUnattendedSpec(

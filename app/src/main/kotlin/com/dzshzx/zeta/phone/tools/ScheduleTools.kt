@@ -76,8 +76,20 @@ internal object ScheduleTools : PhoneToolGroup {
             null
         }
 
-    private val AGY_MODES = listOf("default", "acceptEdits", "plan", "auto")
-    private val CLAUDE_MODES = AGY_MODES + "bypassPermissions"
+    /** 各工具能用的权限模式合在一起（工具描述里的），参数说明里列的就是它。 */
+    private val allModes: List<String>
+        get() = Harnesses.ALL.flatMap { Harnesses.desc(it).permissionModes }.distinct()
+
+    /** 有全部放行的工具。 */
+    private val allowAllHarnesses: List<String>
+        get() = Harnesses.ALL.filter { Harnesses.desc(it).caps.allowAll }
+
+    /** 参数说明里每种工具能用的模式：「claude: default, plan; agy: default, auto」。 */
+    private fun modesByHarness(): String =
+        Harnesses.ALL.joinToString("; ") { h ->
+            h + ": " + Harnesses.desc(h).permissionModes.joinToString(", ")
+        }
+
     private val REPEATS = RuleKind.entries.map { it.key }
 
     /** 改时间时看的参数：传了其中任一个才重算规则。 */
@@ -207,14 +219,14 @@ internal object ScheduleTools : PhoneToolGroup {
         )
         enumProp(
             "permission_mode",
-            CLAUDE_MODES,
+            allModes,
             "Permission mode for the runs; default ${Schedules.DEFAULT_MODE}. " +
-                "For agy, only default, acceptEdits, plan, auto are valid (use allow_all to auto-approve tool calls).",
+                "Valid modes per CLI tool: ${modesByHarness()} (use allow_all to auto-approve tool calls where supported).",
         )
         prop(
             "allow_all",
             "boolean",
-            "For agy tasks only: auto-approve all tool calls during runs without changing device settings (default false).",
+            "Only for tasks run with ${allowAllHarnesses.joinToString(" or ")}: auto-approve all tool calls during runs without changing device settings (default false).",
         )
         prop(
             "new_session",
@@ -397,7 +409,7 @@ internal object ScheduleTools : PhoneToolGroup {
         input[key].let { it != null && it !is JsonNull }
 
     private fun allowedModes(targetHarness: String): List<String> =
-        if (Harnesses.normalize(targetHarness) == Harnesses.AGY) AGY_MODES else CLAUDE_MODES
+        Harnesses.desc(targetHarness).permissionModes
 
     private fun validateMode(mode: String, targetHarness: String): String {
         val allowed = allowedModes(targetHarness)
@@ -415,8 +427,12 @@ internal object ScheduleTools : PhoneToolGroup {
 
     private fun allowAll(input: JsonObject, targetHarness: String): Boolean {
         val value = input.bool("allow_all") ?: false
-        if (value && Harnesses.normalize(targetHarness) != Harnesses.AGY) {
-            throw BadInput("allow_all 仅用于 agy 任务，claude 任务请用 permission_mode")
+        if (value && !Harnesses.desc(targetHarness).caps.allowAll) {
+            throw BadInput(
+                "allow_all 仅用于 " +
+                    allowAllHarnesses.joinToString("、") +
+                    " 任务，其他任务请用 permission_mode",
+            )
         }
         return value
     }
@@ -526,11 +542,11 @@ internal object ScheduleTools : PhoneToolGroup {
     /** 任务的选项：工作目录、模型、权限模式、接不接着同一个对话、是否只在有变化时提醒。 */
     private fun options(task: ScheduledTask): List<String> =
         listOfNotNull(
-            if (task.harness == Harnesses.AGY) "工具 Antigravity" else null,
+            if (task.harness != Harnesses.DEFAULT) "工具 " + Harnesses.title(task.harness) else null,
             task.cwd?.let { "工作目录 $it" },
             task.model?.let { "模型 $it" },
             "权限模式 " + task.permissionMode,
-            if (task.harness == Harnesses.AGY && task.allowAll) "全部放行" else null,
+            if (Harnesses.allowAll(task.harness, task.allowAll)) "全部放行" else null,
             if (task.newSession) null else "接着同一个对话",
             if (task.onlyOnChange) "只在有变化时提醒" else null,
         )

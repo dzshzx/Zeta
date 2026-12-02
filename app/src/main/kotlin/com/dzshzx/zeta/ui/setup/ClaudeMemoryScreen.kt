@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ConfigFile
 import com.dzshzx.zeta.core.claude.MemoryEntry
@@ -64,7 +65,7 @@ internal fun ClaudeMemoryScreen(
     onBack: () -> Unit,
     harness: String = Harnesses.CLAUDE,
 ) {
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
+    val desc = Harnesses.desc(harness)
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val cwd = hub.defaultCwd(backend)
@@ -87,17 +88,18 @@ internal fun ClaudeMemoryScreen(
 
     val o = overview
     MiuixPage(
-        title = if (isAgy) Strings.settingsHostRules() else Strings.setupMemoryTitle(),
+        title =
+            if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryTitle(),
         onBack = onBack,
         dialogs = { ConfigNoticeDialog(notice) { notice = null } },
     ) {
-        item(key = "instructions") { InstructionsGroup(o, isAgy, onOpen = { editing = it }) }
+        item(key = "instructions") { InstructionsGroup(o, home, desc, onOpen = { editing = it }) }
 
         item(key = "auto") {
             AutoMemoryGroup(
                 o = o,
                 home = home,
-                isAgy = isAgy,
+                desc = desc,
                 working = working,
                 onToggle = { on ->
                     working = true
@@ -114,7 +116,7 @@ internal fun ClaudeMemoryScreen(
             )
         }
 
-        if (o != null && (o.index != null || (isAgy && o.files.isNotEmpty()))) {
+        if (o != null && (o.index != null || (desc.caps.ruleFiles && o.files.isNotEmpty()))) {
             item(key = "files") { MemoryFilesGroup(o.files, onOpen = { editing = it }) }
         }
     }
@@ -153,19 +155,26 @@ internal fun ClaudeMemoryScreen(
     }
 }
 
-/** 「用户指令」一组：~/.claude/CLAUDE.md。 */
+/** 「用户指令」一组：工具的用户指令文件（~/.claude/CLAUDE.md 这类）。 */
 @Composable
 private fun InstructionsGroup(
     o: MemoryOverview?,
-    isAgy: Boolean,
+    home: String?,
+    desc: HarnessDesc,
     onOpen: (MemoryTarget) -> Unit,
 ) {
     val fileLabel =
         o?.instructions?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: if (isAgy) "AGENTS.md" else "CLAUDE.md"
+            ?: desc.instructionsFile
     PreferenceGroup(
         title = Strings.setupMemoryInstructions(),
-        footer = if (isAgy) null else Strings.setupMemoryInstructionsFooter(),
+        footer =
+            o?.instructions
+                ?.path
+                ?.takeIf { it.isNotBlank() }
+                ?.let {
+                    Strings.setupMemoryInstructionsFooter(shortPath(it, home), desc.short)
+                },
     ) {
         item {
             ArrowPreference(
@@ -199,22 +208,22 @@ private fun InstructionsGroup(
 private fun AutoMemoryGroup(
     o: MemoryOverview?,
     home: String?,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     working: Boolean,
     onToggle: (Boolean) -> Unit,
     onSelectProject: (String) -> Unit,
     onOpen: (MemoryTarget) -> Unit,
 ) {
     PreferenceGroup(
-        title = if (isAgy) Strings.settingsHostRules() else Strings.setupMemoryAuto(),
-        footer = if (isAgy) null else Strings.setupMemoryAutoFooter(),
+        title = if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryAuto(),
+        footer = if (desc.caps.autoMemory) Strings.setupMemoryAutoFooter(desc.short) else null,
     ) {
         if (o == null) {
             item { ConfigLoadingRow() }
         } else {
-            if (!isAgy) autoMemoryToggleRow(o, working, onToggle)
+            if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle)
             memoryLocationRows(o, home, onSelectProject)
-            memoryIndexRow(o.index, isAgy, onOpen)
+            memoryIndexRow(o.index, desc, onOpen)
         }
     }
 }
@@ -290,13 +299,13 @@ private fun PreferenceGroupScope.memoryLocationRows(
 
 private fun PreferenceGroupScope.memoryIndexRow(
     index: ConfigFile?,
-    isAgy: Boolean,
+    desc: HarnessDesc,
     onOpen: (MemoryTarget) -> Unit,
 ) {
     if (index == null) return
     val fileLabel =
         index.path.substringAfterLast('/').takeIf { it.isNotBlank() }
-            ?: if (isAgy) "AGENTS.md" else "MEMORY.md"
+            ?: desc.memoryIndexFile.ifEmpty { desc.instructionsFile }
     item {
         ArrowPreference(
             title = fileLabel,

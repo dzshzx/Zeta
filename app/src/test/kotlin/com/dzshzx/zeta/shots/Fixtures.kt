@@ -6,6 +6,7 @@ import com.dzshzx.zeta.core.AccountStatus
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.EffortLevels
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.Settings
@@ -99,8 +100,10 @@ object Fixtures {
         val hub = ConversationHub(app, { sshKey }, MemorySshKeyStore(), attachHubBridges = false)
         ProcessHub.current = hub
         hub.environment.setup = SetupState.Ready
-        hub.environment.account =
-            AccountStatus(loggedIn = true, email = "shots@example.invalid", plan = null)
+        hub.environment.setAccount(
+            Harnesses.CLAUDE,
+            AccountStatus(loggedIn = true, email = "shots@example.invalid", plan = null),
+        )
         return hub
     }
 

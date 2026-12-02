@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.core
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.diag.DiagEvents
@@ -25,22 +26,14 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     override val ready: Boolean
         get() = setup == SetupState.Ready
 
-    override val loggedOut: Boolean
-        get() = account?.loggedIn == false
+    override fun loggedOut(harness: String): Boolean = account(harness)?.loggedIn == false
 
-    override val agyLoggedOut: Boolean
-        get() = agyAccount?.loggedIn == false
-
-    override fun showAccount(email: String, plan: String) {
-        account = AccountStatus(loggedIn = true, email = email, plan = plan)
+    override fun showAccount(harness: String, email: String, plan: String) {
+        setAccount(harness, AccountStatus(loggedIn = true, email = email, plan = plan))
     }
 
-    override fun showRelay(name: String, baseUrl: String) {
-        account = AccountStatus.relay(name, baseUrl)
-    }
-
-    override fun showLoggedOut() {
-        account = AccountStatus(loggedIn = false, email = null, plan = null)
+    override fun showRelay(harness: String, name: String, baseUrl: String) {
+        setAccount(harness, AccountStatus.relay(name, baseUrl))
     }
 
     private val settings
@@ -76,14 +69,16 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
     var ownStatus by mutableStateOf<EnvStatus?>(null)
         private set
 
-    /** 当前环境里 Claude Code 的登录状态；null 表示还没查过。 */
-    var account by mutableStateOf<AccountStatus?>(null)
+    /** 当前环境里各命令行工具的登录状态，按工具名；没有的是还没查过。 */
+    private val accounts = mutableStateMapOf<String, AccountStatus>()
 
-    /** 当前环境里 Antigravity CLI 的登录状态；null 表示还没查过。 */
-    var agyAccount by mutableStateOf<AccountStatus?>(null)
+    /** 当前环境里命令行工具 [harness] 的登录状态；null 表示还没查过。 */
+    fun account(harness: String): AccountStatus? = accounts[Harnesses.normalize(harness)]
 
-    fun account(harness: String): AccountStatus? =
-        if (Harnesses.normalize(harness) == Harnesses.AGY) agyAccount else account
+    fun setAccount(harness: String, status: AccountStatus?) {
+        val key = Harnesses.normalize(harness)
+        if (status == null) accounts.remove(key) else accounts[key] = status
+    }
 
     var health by mutableStateOf<EnvHealth?>(null)
 
@@ -171,8 +166,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         if (settings.env != null) keptCwd = hub.defaultCwd(Backends.LOCAL)
         resetLocalCwd = null
         settings.env = null
-        account = null
-        agyAccount = null
+        accounts.clear()
         health = null
         ssh = null
         hub.dropConversations()
@@ -197,8 +191,10 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     override fun refreshAccount() {
         val config = settings.env ?: return
-        loadAccount("zeta-account", config, { readClaudeAccount(config) }) { account = it }
-        loadAccount("zeta-agy-account", config, ::readAgyAccount) { agyAccount = it }
+        loadAccount("zeta-account", config, { readClaudeAccount(config) }) {
+            setAccount(Harnesses.CLAUDE, it)
+        }
+        loadAccount("zeta-agy-account", config, ::readAgyAccount) { setAccount(Harnesses.AGY, it) }
     }
 
     /** 另起线程 [read]，读到了、且环境还是 [config] 那一个时在主线程上 [apply]。 */

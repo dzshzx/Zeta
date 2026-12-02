@@ -74,6 +74,7 @@ import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Attachment
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.FileUpload
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.InlineImage
 import com.dzshzx.zeta.core.PickedFile
@@ -128,22 +129,25 @@ val PermissionModes: List<Pair<String, String>>
         )
 
 /**
- * Antigravity 的模式（agentMode）：Claude Code 那五项去掉「完全放行」，同工具描述的 permission_modes（中枢的
- * chat.PermissionModesFor）；工具放不放行另由 toolPermission
- * 管。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），只有配置页的「默认模式」和中枢还没推来时用它。
+ * 工具 [harness]
+ * 能用的权限模式和名字，按工具描述里的先后。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），
+ * 配置页、定时任务、通知触发和中枢还没推来时用它。
  */
-val AgyModes: List<Pair<String, String>>
-    get() = PermissionModes.filter { it.first != "bypassPermissions" }
+fun permissionModesOf(harness: String): List<Pair<String, String>> =
+    Harnesses.desc(harness).permissionModes.map { it to permissionModeLabel(it) }
 
-/** Antigravity 的工具放行（toolPermission）四项，顺序同工具描述的 tool_permissions（核心的 harnessdef）。 */
-val AgyToolPermissions: List<Pair<String, String>>
-    get() =
-        listOf(
-            "request-review" to Strings.settingsAgyToolPermRequestReview(),
-            "proceed-in-sandbox" to Strings.settingsAgyToolPermSandbox(),
-            "always-proceed" to Strings.settingsAgyToolPermAlways(),
-            "strict" to Strings.settingsAgyToolPermStrict(),
-        )
+/** 工具 [harness] 默认工具放行的几档和名字，按工具描述里的先后；认不出的档位显示原值。 */
+fun toolPermissionsOf(harness: String): List<Pair<String, String>> =
+    Harnesses.desc(harness).toolPermissions.map { it to toolPermissionLabel(it) }
+
+private fun toolPermissionLabel(value: String): String =
+    when (value) {
+        "request-review" -> Strings.settingsAgyToolPermRequestReview()
+        "proceed-in-sandbox" -> Strings.settingsAgyToolPermSandbox()
+        "always-proceed" -> Strings.settingsAgyToolPermAlways()
+        "strict" -> Strings.settingsAgyToolPermStrict()
+        else -> value
+    }
 
 fun permissionModeLabel(mode: String): String =
     PermissionModes.firstOrNull { it.first == mode }?.second ?: mode
@@ -560,15 +564,8 @@ private fun ComposerField(
     harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
 ) {
     val colors = MiuixTheme.colorScheme
-    val isAgy =
-        com.dzshzx.zeta.core.Harnesses.normalize(harness) == com.dzshzx.zeta.core.Harnesses.AGY
-    val hint =
-        when {
-            busy && isAgy -> Strings.composerHintBusyAgy()
-            busy -> Strings.composerHintBusy()
-            isAgy -> Strings.composerHintIdleAgy()
-            else -> Strings.composerHintIdle()
-        }
+    val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)
+    val hint = if (busy) Strings.composerHintBusy(tool) else Strings.composerHintIdle(tool)
     // 配色取回答的 Markdown 样式（它按会变的配色值记忆，切深浅色时跟着换）
     val answer = rememberMarkdownStyle(MarkdownTone.Answer)
     val markdown = remember(answer) { ComposerMarkdownStyle(answer) }
@@ -850,55 +847,49 @@ private fun permissionIcon(mode: String?): Pair<ImageVector, Color?> {
 }
 
 /**
- * Antigravity 对话的权限按钮：上面一组是 [modes]（中枢给的四种模式，没推来时用 [AgyModes]），分隔线下是「本对话全部放行」（只管这个对话，不改设置）。
- * 开没开、锁没锁都照核心给的 [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的红色感叹号，否则按模式。
+ * 对话的权限按钮：上面一组是 [modes]（中枢给的模式清单，没推来时按工具描述），工具有「本对话全部放行」时分隔线下多一项（只管这个对话，不改设置）。 全部放行开没开、锁没锁都照核心给的
+ * [allowAll]（没推来时当关着）：锁定（设置里的工具放行已是全部放行）时这一项打勾、不能点。开着时按钮用完全放行的红色感叹号，否则按模式。
  */
 @Composable
-fun AgyPermissionChip(
+fun PermissionModeChip(
+    harness: String,
     mode: String?,
-    modes: List<Pair<String, String>>,
-    allowAll: AllowAll?,
     onChange: (String) -> Unit,
-    onAllowAll: (Boolean) -> Unit,
+    modes: List<Pair<String, String>> = emptyList(),
+    allowAll: AllowAll? = null,
+    onAllowAll: (Boolean) -> Unit = {},
     modeLabel: String = "",
 ) {
-    val on = allowAll?.on == true
+    val hasAllowAll = Harnesses.desc(harness).caps.allowAll
+    val on = hasAllowAll && allowAll?.on == true
     val locked = allowAll?.locked == true
     val (icon, tone) = permissionIcon(if (on) "bypassPermissions" else mode)
     val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
+    val modeItems =
+        modes
+            .ifEmpty { permissionModesOf(harness) }
+            .map { (value, label) ->
+                MenuItem(text = label, selected = value == mode, onClick = { onChange(value) })
+            }
+    val allowAllItem =
+        MenuItem(
+            text = Strings.composerAgyAllowAll(),
+            summary =
+                if (locked) Strings.composerAgyAllowAllFromSettings()
+                else Strings.composerAgyAllowAllSummary(),
+            selected = on,
+            enabled = !locked,
+            onClick = { onAllowAll(!on) },
+        )
     val entries =
-        listOf(
-            MenuEntry(
-                items =
-                    modes
-                        .ifEmpty { AgyModes }
-                        .map { (value, label) ->
-                            MenuItem(
-                                text = label,
-                                selected = value == mode,
-                                onClick = { onChange(value) },
-                            )
-                        },
-            ),
-            MenuEntry(
-                items =
-                    listOf(
-                        MenuItem(
-                            text = Strings.composerAgyAllowAll(),
-                            summary =
-                                if (locked) Strings.composerAgyAllowAllFromSettings()
-                                else Strings.composerAgyAllowAllSummary(),
-                            selected = on,
-                            enabled = !locked,
-                            onClick = { onAllowAll(!on) },
-                        ),
-                    ),
-            ),
+        listOfNotNull(
+            MenuEntry(items = modeItems),
+            if (hasAllowAll) MenuEntry(items = listOf(allowAllItem)) else null,
         )
     BarMenuButton(
         description =
             if (label.isNotEmpty()) Strings.composerPermissionMode(label)
-            else Strings.settingsFollowAgyMode(),
+            else permissionModeTitle(harness),
         entries = entries,
         colors = barChipColors(tone),
     ) {
@@ -906,31 +897,7 @@ fun AgyPermissionChip(
     }
 }
 
-/** Claude Code 对话的权限按钮：五种模式单选。 */
-@Composable
-fun PermissionModeChip(mode: String?, onChange: (String) -> Unit, modeLabel: String = "") {
-    val (icon, tone) = permissionIcon(mode)
-    val label = modeLabel.ifEmpty { mode?.let(::permissionModeLabel).orEmpty() }
-    val entries =
-        listOf(
-            MenuEntry(
-                items =
-                    PermissionModes.map { (value, label) ->
-                        MenuItem(
-                            text = label,
-                            selected = value == mode,
-                            onClick = { onChange(value) },
-                        )
-                    },
-            ),
-        )
-    BarMenuButton(
-        description =
-            if (label.isNotEmpty()) Strings.composerPermissionMode(label)
-            else Strings.settingsFollowMode(),
-        entries = entries,
-        colors = barChipColors(tone),
-    ) {
-        Icon(imageVector = icon, contentDescription = null)
-    }
-}
+/** 权限模式那一项的叫法：另有「全部放行」的工具，模式只管怎么做（「模式」），否则是「权限模式」。 */
+fun permissionModeTitle(harness: String): String =
+    if (Harnesses.desc(harness).caps.allowAll) Strings.settingsFollowAgyMode()
+    else Strings.settingsFollowMode()

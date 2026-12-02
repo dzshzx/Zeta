@@ -606,12 +606,18 @@ abstract class CatalogResourcesTask : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val files: ConfigurableFileCollection
 
+    /** 核心编进来的工具描述（helper/harnessdef/harnesses.json），放在包的根上，`Harnesses` 启动时同步读。 */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val harnesses: RegularFileProperty
+
     @get:OutputDirectory abstract val outputDir: DirectoryProperty
 
     @TaskAction
     fun copy() {
         val out = outputDir.get().asFile
         out.deleteRecursively()
+        harnesses.get().asFile.copyTo(File(out, "harnesses.json"))
         for ((name, dir) in catalogs.get()) {
             val json = dir.asFile.listFiles { f -> f.name.endsWith(".json") }.orEmpty()
             check(json.isNotEmpty()) { "文字表目录 $dir 里没有 .json" }
@@ -626,6 +632,7 @@ val catalogResources =
         catalogs.put("core", helperModule.dir("locales"))
         catalogs.put("app", layout.projectDirectory.dir("src/main/locales"))
         files.from(catalogs.map { dirs -> dirs.values.map { fileTree(it) { include("*.json") } } })
+        harnesses.set(helperModule.file("harnessdef/harnesses.json"))
         outputDir.set(layout.buildDirectory.dir("generated/catalogs"))
     }
 

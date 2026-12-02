@@ -187,7 +187,7 @@ fun ChatScreen(
     // MCP 服务器面板：只在 Claude Code 对话里有，换对话时连状态一起换
     var viewingMcp by remember(conversation) { mutableStateOf(false) }
     val mcp = remember(conversation) { McpPanelState(conversationMcp(conversation)) }
-    val mcpAvailable = usable && conversation.harness == Harnesses.CLAUDE
+    val mcpAvailable = usable && Harnesses.desc(conversation.harness).caps.mcpPanel
     val context = LocalContext.current
     // 新对话启动项弹窗：发第一条消息前可改，换对话时收起
     var editingLaunch by remember(conversation) { mutableStateOf(false) }
@@ -665,11 +665,7 @@ private fun ChatContent(
                 // 登录状态查的是手机上的 CLI；远程主机上的登没登录，发了才知道
                 needsLogin =
                     conversation.backend == Backends.LOCAL &&
-                        if (conversation.harness == Harnesses.AGY) {
-                            hub.platform.local?.agyLoggedOut == true
-                        } else {
-                            hub.platform.local?.loggedOut == true
-                        },
+                        hub.platform.local?.loggedOut(conversation.harness) == true,
                 onLogin = onOpenLogin,
                 onChangeCwd = { hub.startNew(it) },
                 modifier = Modifier.padding(padding),
@@ -934,22 +930,15 @@ private fun ConversationInput(
             tools = {
                 val shownMode = conversation.shownPermissionMode
                 val shownModeLabel = conversation.permissionModeLabel
-                if (conversation.harness == Harnesses.AGY) {
-                    AgyPermissionChip(
-                        mode = shownMode,
-                        modes = conversation.permissionModes,
-                        allowAll = conversation.allowAll,
-                        onChange = conversation::choosePermissionMode,
-                        onAllowAll = conversation::setAllowAll,
-                        modeLabel = shownModeLabel,
-                    )
-                } else {
-                    PermissionModeChip(
-                        mode = shownMode,
-                        onChange = conversation::choosePermissionMode,
-                        modeLabel = shownModeLabel,
-                    )
-                }
+                PermissionModeChip(
+                    harness = conversation.harness,
+                    mode = shownMode,
+                    modes = conversation.permissionModes,
+                    allowAll = conversation.allowAll,
+                    onChange = conversation::choosePermissionMode,
+                    onAllowAll = conversation::setAllowAll,
+                    modeLabel = shownModeLabel,
+                )
                 // 载入历史期间不能改：载完要照会话记录恢复思考强度
                 EffortChip(
                     effort = conversation.effort,
@@ -1424,16 +1413,15 @@ private fun EmptyState(
             }
             // 还没登录时发什么都只会报错，先把人领去登录
             if (needsLogin) {
-                val isAgy = conversation.harness == Harnesses.AGY
                 Spacer(Modifier.height(18.dp))
                 Text(
-                    text = if (isAgy) Strings.chatNotSignedInAgy() else Strings.chatNotSignedIn(),
+                    text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
                     style = MiuixTheme.textStyles.body2,
                     color = colors.onBackgroundVariant,
                 )
                 Spacer(Modifier.height(14.dp))
                 TextButton(
-                    text = if (isAgy) Strings.chatSignInAgy() else Strings.chatSignIn(),
+                    text = Strings.chatSignIn(Harnesses.shortTitle(conversation.harness)),
                     onClick = { onLogin(conversation.harness) },
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                 )

@@ -204,7 +204,7 @@ internal fun ToolPermissionsScreen(
             }
             RuleEditorDialog(
                 draft = editor,
-                isAgy = Harnesses.normalize(harness) == Harnesses.AGY,
+                ruleExample = Harnesses.desc(harness).ruleExample,
                 onDismiss = { editor = null },
                 onSave = { draft, done ->
                     working = true
@@ -577,7 +577,7 @@ private data class RuleDraft(
 @Composable
 private fun RuleEditorDialog(
     draft: RuleDraft?,
-    isAgy: Boolean,
+    ruleExample: String,
     onDismiss: () -> Unit,
     onSave: (RuleDraft, (String?) -> Unit) -> Unit,
 ) {
@@ -618,7 +618,7 @@ private fun RuleEditorDialog(
             onBehaviorChange = { behavior = it },
             text = text,
             onTextChange = { text = it },
-            isAgy = isAgy,
+            ruleExample = ruleExample,
             saving = saving,
             error = error,
         )
@@ -631,7 +631,7 @@ private fun RuleEditorBody(
     onBehaviorChange: (PermissionBehavior) -> Unit,
     text: String,
     onTextChange: (String) -> Unit,
-    isAgy: Boolean,
+    ruleExample: String,
     saving: Boolean,
     error: String?,
 ) {
@@ -651,12 +651,11 @@ private fun RuleEditorBody(
             value = text,
             onValueChange = onTextChange,
             title = Strings.setupToolPermRule(),
-            hint = if (isAgy) "command(git status)" else "Bash(git push:*)",
+            hint = ruleExample,
             enabled = !saving,
         )
         Text(
-            text =
-                if (isAgy) Strings.setupToolPermAgyRuleHelp() else Strings.setupToolPermRuleHelp(),
+            text = Strings.setupToolPermRuleHelp(ruleExample),
             style = MiuixTheme.textStyles.footnote1,
             color = MiuixTheme.colorScheme.onBackgroundVariant,
         )
