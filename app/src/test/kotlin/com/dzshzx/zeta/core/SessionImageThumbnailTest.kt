@@ -17,6 +17,9 @@ class SessionImageThumbnailTest {
         assertEquals(1044, ImageStore.sessionImageParams(thumb)["max_edge"]!!.jsonPrimitive.int)
         assertFalse(ImageStore.sessionImageParams(full).containsKey("max_edge"))
         assertNotEquals(full.key, thumb.key)
-        assertEquals("s:/brain/s/transcript.jsonl:agy-artifact:a.png/1", full.key)
+        // 缓存键跟着取法走：同一张图同一种取法是同一个键，换一张图就不是
+        assertEquals(full.key, full.copy().key)
+        assertNotEquals(full.key, full.copy(ref = "agy-artifact:b.png/1").key)
+        assertNotEquals(full.key, full.copy(file = "/brain/t/transcript.jsonl").key)
     }
 }

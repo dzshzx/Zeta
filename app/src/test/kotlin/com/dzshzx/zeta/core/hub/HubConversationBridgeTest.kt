@@ -1091,10 +1091,10 @@ class HubConversationBridgeTest {
         conv.watchLive(true)
         startInBackground(env, conv, "一")
         awaitMain(20_000L) { answers(conv).any { it.text == "第一轮回答" } && !conv.busy }
-        // 推来的是整份条目：有问题、工具步骤和推来的回答，不是一轮结束时补的那条
+        // 推来的是整份条目：有问题、工具步骤和推来的回答；一轮结束时不再另补一条回答
         assertTrue(conv.items.any { it is UserItem })
         assertTrue(conv.items.any { it is WorkItem })
-        assertTrue(answers(conv).none { it.id.startsWith("hub-answer-") })
+        assertEquals(listOf("第一轮回答"), answers(conv).map { it.text })
 
         sendInBackground(env, conv, "二")
         awaitMain(20_000L) { answers(conv).any { it.text == "第二轮回答" } && !conv.busy }
