@@ -516,9 +516,13 @@ func TestLookDiffAndImageReadTheSameKeys(t *testing.T) {
 		t.Fatalf("write_to_file：详情 %q，对比 %+v", d, s.Diff)
 	}
 
-	// 新旧内容不成对时两处都不当改动画
+	// 只给旧内容时两处都当作删掉它，改多处的每一处也一样
 	_, s = toolCall(t, "edit_file", `{"Path":"/w/b.go","Target":"x"}`, false)
-	if d := s.Present("").Detail; d != "/w/b.go" || s.Diff != nil {
+	if d := s.Present("").Detail; d != "/w/b.go\n\n- x\n+ " || s.Diff == nil || s.Diff.Hunks[0].Lines[0].Kind != DiffRemoved {
 		t.Fatalf("只有旧内容的 edit_file：详情 %q，对比 %+v", d, s.Diff)
+	}
+	_, s = toolCall(t, "multi_replace_file_content", `{"Path":"/w/c.go","ReplacementChunks":[{"TargetContent":"y"}]}`, false)
+	if s.Diff == nil || len(s.Diff.Hunks) != 1 || s.Diff.Hunks[0].Lines[0].Kind != DiffRemoved {
+		t.Fatalf("没给新内容的那一处：%+v", s.Diff)
 	}
 }
