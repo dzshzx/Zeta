@@ -1,6 +1,6 @@
 # Zeta 开发约束
 
-默认分支为 `master`。架构、模块分工与产品背景见 `docs/architecture.md`；Go 核心协议与方法表见 `docs/core.md`。维护者本机环境信息不入库，记录在主工作区未跟踪的 `CLAUDE.local.md`（工作树中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
+默认分支为 `master`。架构、模块分工与产品背景见 `docs/architecture.md`；Go 核心协议与方法表见 `docs/core.md`。维护者本机环境信息不入库，记录在主工作区未跟踪的 `CLAUDE.local.md`（worktree 中取 `git rev-parse --path-format=absolute --git-common-dir` 的上级目录）。
 
 ## 架构与产品红线（变动前先征得确认）
 
@@ -9,7 +9,7 @@
 - 不引入 Web UI，不自建终端或模型客户端；工具配置按 `harness` 直接读写真实配置文件（`~/.claude`、`~/.gemini`、`AGENTS.md`）。
 - 正式版仅发版时递增 patch；递增 minor 须维护者确认；长期保持 `0.x.x`，不发 `1.0`。
 - 改动 `hub/` 或 `windows/` 前先执行 `hub/scripts/assets.sh` 生成内嵌资源。
-- iOS 版还在试验阶段：`ios/` 跟着另两端一起改，交回时过合入前检查里的 SwiftLint。编译测试的 `ios-ci.yml`、打 ipa 的 `ios-build.yml`、装机和走查，都等维护者开口再做。
+- iOS 版还在试验阶段：`ios/` 跟着另两端一起改，提交时过合入前检查里的 SwiftLint。编译测试的 `ios-ci.yml`、打 ipa 的 `ios-build.yml`、装机和人工试用，都等维护者开口再做。
 
 ## 本机配置（`tools/config.sh`）
 
@@ -26,7 +26,7 @@
 ## 构建、检查与测试
 
 - **构建**：统一使用 `tools/gradle <任务>`，不直接运行 `./gradlew`。手机 Debian（arm64）同一时间只跑一个 Gradle 进程。
-- **合入前检查**：`bash scripts/check.sh`（在 `agy` 宿主中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、七个 Go 模块、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
+- **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、七个 Go 模块、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程或跨模块读取本仓文件时，必须在测试进程内主动读一次（跨模块文件经本模块 `testdata` 符号链接读取，参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
 - **设备测试与占用锁**：默认在本机模拟器安装测试版（`com.dzshzx.zeta.dev`）；仅验证 HyperOS 专属功能、真机性能或正式版时加 `ZETA_DEVICE=phone`。设备脚本必须通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取占用锁，子代理不得绕过。细则见 `docs/testing.md`。
@@ -36,9 +36,10 @@
 ## 合入与发版
 
 - 0.8.0 的三条完成标准和为它们要做的工作项在 `docs/0.8.0-checklist.md`，领和删的规则同下一条；不属于三条标准的工作项写进 `docs/backlog.md`。
-- 待办的工作项在 `docs/backlog.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；交回标准见 `docs/testing.md`「交回标准」。
+- 待办的工作项在 `docs/backlog.md`，文件里只留没做的：开工前领一项，做完在同一次合入里删掉那一条；完工标准见 `docs/testing.md`「完工标准」。
 - 合入主分支用 `wt land`（不改版本号、不发版）；涉及设备行为的改动须先通过对应 `tools/phone-tests/`。
 - 发版由维护者发起：`~/workspace/fleet-state/tools/rollout/rollout release Zeta`（默认不跑全量检查，需要时加 `--gate`，见 `docs/release.md`）。仅维护者明确要求时才由主会话执行 `ZETA_PHONE_OWNER=main tools/install.sh --release`。
+- `hub`、`worktree`、`tools/acceptance` 这类项目内部词留在代码和文档里，向用户汇报进展时直接说大白话。
 
 ## 操作规范
 
