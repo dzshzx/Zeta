@@ -591,6 +591,58 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 	}
 }
 
+// 用户直接输入、在子代理里跑的斜杠命令（/code-review）：Claude Code 2.1.333 不发 Skill 调用，task_started 不带 tool_use_id，
+// 子代理的消息挂在「forked-command-<命令名>」下，结果是一段 local_command 输出。核心补出技能那一步，标成起了子代理、点得进查看页，
+// 结局到了收尾。事件的字段照 2.1.333 在手机真机上对 nerv-wsl 取到的。
+func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
+	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
+		head := foundHead(50, 2, false, 0)
+		head["agent_id"], head["meta"] = "", map[string]any{}
+		return subagentRead(head, promptEvent, toolUseEvent), nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	id := transcript.ForkedCommandID("ae97b81ce0b0e991b")
+	step := func() transcript.Step {
+		v, _ := c.Call(func() (any, error) {
+			for _, it := range c.r.Items {
+				for _, s := range it.Steps {
+					if s.ID == id {
+						return *s, nil
+					}
+				}
+			}
+			return transcript.Step{}, nil
+		})
+		return v.(transcript.Step)
+	}
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_started","task_id":"ae97b81ce0b0e991b","description":"/code-review","task_type":"local_agent"}`,
+		`{"type":"assistant","parent_tool_use_id":"forked-command-code-review","message":{"id":"s1","content":[{"type":"text","text":"reading"}]}}`)
+	if s := step(); !s.Subagent || s.Status != transcript.ToolRunning || s.Name != "Skill" {
+		t.Fatalf("task_started 报了以后该有在跑、起了子代理的技能那一步：%+v", s)
+	}
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": id, "watch": true})
+	waitFor(t, "读到记录", func() bool { return fake.count() > 0 })
+	if got := fake.call(0)[3]; got != "ae97b81ce0b0e991b" {
+		t.Fatalf("交给 zeta-helper 的子代理 id：%v", got)
+	}
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"ae97b81ce0b0e991b","status":"completed"}`)
+	if s := step(); s.Status != transcript.ToolSuccess || !s.Subagent {
+		t.Fatalf("结局到了那一步该做完：%+v", s)
+	}
+}
+
+// 不是斜杠命令的子代理（没有调用、说明也不以 / 开头）不补步骤。
+func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {
+	h, c, l := subagentHarness(t, &fakeSubagent{})
+	count := func() any { v, _ := c.Call(func() (any, error) { return len(c.r.Items), nil }); return v }
+	before := count()
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","description":"compact","task_type":"local_agent"}`)
+	if after := count(); after != before {
+		t.Fatalf("不该补出条目：之前 %v 条，之后 %v 条", before, after)
+	}
+}
+
 // 载入历史后没有 task_started：技能那一步照结果里带的子代理 id 标上，读记录时也用它。
 func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
 	out := []byte(`{"type":"zeta_history","skipped":0}

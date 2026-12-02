@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 // 历史
@@ -113,6 +114,11 @@ type historyReader struct {
 	timeline
 	compacted bool          // 刚读到压缩提示，后面紧跟的 /compact 命令不再显示
 	hooks     []pendingHook // 还没接上的 hook 附加上下文，见 hookContext
+
+	path    string            // 会话记录，找在子代理里跑的命令的记录用
+	prompt  string            // 最近一条主线上用户消息的 promptId
+	command string            // 最近一条用户消息是斜杠命令时的命令名
+	forked  map[string]string // 在子代理里跑的命令：promptId → 子代理 id，用到时才读（forkedAgents）
 }
 
 // readClaudeEvents 把 Claude Code 的会话记录 path 读成要显示的事件。
@@ -122,7 +128,7 @@ func readClaudeEvents(path string) (*timeline, error) {
 		return nil, err
 	}
 	defer f.Close()
-	r := &historyReader{}
+	r := &historyReader{path: path}
 	lr := newLineReader(f)
 	for number := 0; ; number++ {
 		line, ok := lr.next()
@@ -179,6 +185,9 @@ func (r *historyReader) record(o obj, number int) {
 	message := asObj(o["message"])
 	content = message["content"]
 	if kind == "user" {
+		if prompt := asString(o["promptId"]); prompt != "" {
+			r.prompt = prompt
+		}
 		r.user(o, content, number, row)
 		return
 	}
@@ -244,11 +253,65 @@ func (r *historyReader) system(o obj, row any) {
 		r.compacted = true
 		r.hookSeen = nil
 	case "local_command":
+		r.forkedCommand(row)
 		// 斜杠命令的输出（/context、/usage 等），当作一段回答显示
 		if text := commandOutput(asString(o["content"])); text != "" {
 			r.add(obj{"type": "assistant", "message": obj{"id": o["uuid"], "content": []any{obj{"type": "text", "text": clipText(text)}}}}, row)
 		}
 	}
+}
+
+// forkedCommand：刚读到的命令输出是用户直接输入、在子代理里跑的命令（/code-review 这类）的结果时，在它前面补出技能那一步
+// 和带子代理 id 的结果（见 transcript.ForkedCommandCall），载入历史后那一步同样点得进子代理查看页。
+// 记录里这种命令没有调用，命令和子代理只靠同一个 promptId 连着：子代理记录第一条的 promptId 就是输入命令的那条用户消息的。
+func (r *historyReader) forkedCommand(row any) {
+	if r.command == "" || r.prompt == "" {
+		return
+	}
+	agent := r.forkedAgents()[r.prompt]
+	if agent == "" {
+		return
+	}
+	delete(r.forked, r.prompt)
+	id := transcript.ForkedCommandID(agent)
+	r.add(obj{"type": "assistant", "message": obj{"id": id, "content": []any{
+		obj{"type": "tool_use", "id": id, "name": "Skill", "input": transcript.ForkedCommandInput(r.command)}}}}, row)
+	r.add(obj{"type": "user", "message": obj{"content": []any{obj{"type": "tool_result", "tool_use_id": id, "content": ""}}},
+		"tool_use_result": obj{"agentId": agent}}, row)
+}
+
+// forkedAgents 是这个会话里不是 Agent 一类工具发起的子代理（meta 里没有 toolUseId）：第一条记录的 promptId → 子代理 id。
+// 第一次用到时读一遍 subagents 目录，之后用记下的。
+func (r *historyReader) forkedAgents() map[string]string {
+	if r.forked != nil {
+		return r.forked
+	}
+	r.forked = map[string]string{}
+	dir := strings.TrimSuffix(r.path, ".jsonl") + "/subagents"
+	_ = eachSubagent(dir, func(agent, path string, meta obj) bool {
+		if meta["toolUseId"] == nil {
+			if prompt := firstPromptID(path); prompt != "" {
+				r.forked[prompt] = agent
+			}
+		}
+		return true
+	})
+	return r.forked
+}
+
+// firstPromptID 是记录 path 第一行的 promptId，读不到时为空。
+func firstPromptID(path string) string {
+	f, err := openFile(path)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	line, ok := newLineReader(f).next()
+	if !ok {
+		return ""
+	}
+	o, _ := parseObject(line)
+	return asString(o["promptId"])
 }
 
 func commandOutput(content string) string {
@@ -283,6 +346,7 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 	}
 	if text != "" {
 		r.compacted = false
+		r.command, _ = transcript.ForkedCommandName(text)
 	}
 	blocks := imageRefs(content, number)
 	if text != "" {
