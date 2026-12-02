@@ -55,11 +55,13 @@ type harness interface {
 	rename(path, title string) error
 	// deleteRecord 删会话记录 path 和附带的东西；记录已经不在不算出错。
 	deleteRecord(e *env, path string) (deletedRecord, error)
+	// deleteUnrecorded 删会话 id 只存在这种工具自己存储里的数据（找不到会话记录文件时）；没有这样的数据时 ok 为假。
+	deleteUnrecorded(e *env, id string) (d deletedRecord, ok bool, err error)
 	// holdsRecord：真实路径 real 是 e 这台主机上这种工具存会话记录的地方里的一份记录（insideRoot）。
 	holdsRecord(e *env, real string) bool
 	// sessionID 是会话记录 path 的会话号。
 	sessionID(path string) string
-	// readTimeline 把会话记录 path 读成要显示的事件（readEvents）。
+	// readTimeline 把会话记录 path 读成要显示的事件（history）。
 	readTimeline(path string) (*timeline, error)
 	// exportBlocks 是会话记录 path 导出要的块和各工具调用的结果（按调用的 id）。
 	exportBlocks(path string) ([]exportBlock, map[string]obj, error)
@@ -223,6 +225,10 @@ func (claudeHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
 	return deleteClaudeRecord(e, path)
 }
 
+func (claudeHarness) deleteUnrecorded(*env, string) (deletedRecord, bool, error) {
+	return deletedRecord{}, false, nil
+}
+
 func (claudeHarness) holdsRecord(e *env, real string) bool {
 	return strings.HasPrefix(real, realPath(e.root)+"/") && strings.HasSuffix(real, ".jsonl")
 }
@@ -252,7 +258,7 @@ func (claudeHarness) subagentUsages(e *env, path string) subagentUsages {
 }
 
 func (claudeHarness) subagentEvents(_ string, data []byte, line int64) ([]obj, int64) {
-	return subagentEvents(data, line)
+	return claudeSubagentEvents(data, line)
 }
 
 func (claudeHarness) ownsSession(*env, string) bool { return false }
@@ -386,41 +392,44 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	}
 }
 
-// agyDirFromTranscript 拆开 agy 的会话记录路径 p：所在的 agy 目录和会话号；不是 agy 的记录时 ok 为假。
-func agyDirFromTranscript(p string) (agyDir, id string, ok bool) {
-	return agystore.ParseTranscriptPath(p)
-}
-
 func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
 
 func (agyHarness) ownsRecord(path string) bool {
-	_, _, ok := agyDirFromTranscript(path)
+	_, _, ok := agystore.ParseTranscriptPath(path)
 	return ok
 }
 
 func (agyHarness) summarize(path string, _ *replyMark) (summary, bool, error) {
-	agyDir, _, _ := agyDirFromTranscript(path)
+	agyDir, _, _ := agystore.ParseTranscriptPath(path)
 	return summarizeAgy(agyDir, path)
 }
 
 func (agyHarness) rename(path, title string) error {
-	agyDir, id, _ := agyDirFromTranscript(path)
+	agyDir, id, _ := agystore.ParseTranscriptPath(path)
 	return agystore.Rename(agyDir, id, title)
 }
 
 func (agyHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
-	_, id, _ := agyDirFromTranscript(path)
+	_, id, _ := agystore.ParseTranscriptPath(path)
 	had, err := agystore.Delete(e.agy, id)
 	return deletedRecord{File: path, Dir: had}, err
 }
 
+func (h agyHarness) deleteUnrecorded(e *env, id string) (deletedRecord, bool, error) {
+	if !agystore.HasSessionData(e.agy, id) {
+		return deletedRecord{}, false, nil
+	}
+	d, err := h.deleteRecord(e, agystore.TranscriptPath(e.agy, id))
+	return d, true, err
+}
+
 func (agyHarness) holdsRecord(e *env, real string) bool {
-	agyDir, _, ok := agyDirFromTranscript(real)
-	return ok && agyDir == realPath(e.agy)
+	_, ok := agystore.SessionIDFromTranscript(realPath(e.agy), real)
+	return ok
 }
 
 func (agyHarness) sessionID(path string) string {
-	_, id, _ := agyDirFromTranscript(path)
+	_, id, _ := agystore.ParseTranscriptPath(path)
 	return id
 }
 
@@ -439,13 +448,13 @@ func (agyHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, erro
 func (agyHarness) search(s searcher, path string) (string, string, bool) { return s.agyFile(path) }
 
 func (agyHarness) title(_ *titleFollower, path string) string {
-	agyDir, id, _ := agyDirFromTranscript(path)
+	agyDir, id, _ := agystore.ParseTranscriptPath(path)
 	return agystore.ReadTitle(agyDir, id)
 }
 
 // image：位置是 agy 会话里的（agystore.IsImageRef）。
 func (agyHarness) image(path, position string) (recordImage, error) {
-	agyDir, id, _ := agyDirFromTranscript(path)
+	agyDir, id, _ := agystore.ParseTranscriptPath(path)
 	mt, data, err := agystore.ReadSessionImage(agyDir, id, position)
 	if err != nil {
 		return recordImage{}, err
@@ -454,13 +463,13 @@ func (agyHarness) image(path, position string) (recordImage, error) {
 }
 
 func (agyHarness) metaStamp(path string, dbRows map[string]map[string]string) string {
-	agyDir, id, _ := agyDirFromTranscript(path)
+	agyDir, id, _ := agystore.ParseTranscriptPath(path)
 	return agyMetaStamp(agyDir, id, dbRows)
 }
 
 func (agyHarness) subagentUsages(_ *env, path string) subagentUsages {
-	agyDir, _, _ := agyDirFromTranscript(path)
-	return subagentUsages{agy: agystore.ChildTokenModels(agyDir, path)}
+	agyDir, _, _ := agystore.ParseTranscriptPath(path)
+	return subagentUsages{agySubagents(agystore.ChildTokenModels(agyDir, path))}
 }
 
 func (agyHarness) subagentEvents(path string, data []byte, line int64) ([]obj, int64) {

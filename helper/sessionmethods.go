@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -270,18 +269,14 @@ func (h sessionOps) deleteSession(q sessionParams) (any, error) {
 		}
 		deleted = append(deleted, d)
 	}
-	if len(deleted) == 0 && h.e.hasAgySessionData(q.Session) {
-		had, err := agystore.Delete(h.e.agy, q.Session)
-		if err != nil {
+	if len(deleted) == 0 {
+		if d, ok, err := sessionHarness(h.e, q.Session).deleteUnrecorded(h.e, q.Session); err != nil {
 			return nil, err
+		} else if ok {
+			deleted = append(deleted, d)
 		}
-		deleted = append(deleted, deletedRecord{File: agystore.TranscriptPath(h.e.agy, q.Session), Dir: had})
 	}
 	return obj{"deleted": deleted, "closed": deskClose([]string{q.Session})}, nil
-}
-
-func (e *env) hasAgySessionData(id string) bool {
-	return agystore.HasSessionData(e.agy, id)
 }
 
 // end 结束本包占着会话 session 的 Claude Code 进程（等于终端里 /exit），等它退出再答，好让马上推的列表项里 live 已经是假。

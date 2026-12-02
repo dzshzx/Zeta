@@ -344,8 +344,7 @@ func (e *env) sessionDir(p string) (string, bool) {
 	return real, true
 }
 
-// insideRoot：p 的真实路径是这台主机上某种工具存会话记录的地方里的一份记录（harness.holdsRecord）：
-// ~/.claude/projects 里以 .jsonl 结尾的，或 e.agy 下的有效会话 transcript.jsonl。
+// insideRoot：p 的真实路径是这台主机上某种工具存会话记录的地方里的一份记录（harness.holdsRecord）。
 func (e *env) insideRoot(p string) bool {
 	real := realPath(p)
 	return slices.ContainsFunc(harnesses, func(h harness) bool { return h.holdsRecord(e, real) })

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agyacct"
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -252,7 +253,7 @@ func resumeArgs(id, settings string) []string {
 
 // isAgyDeskSession：会话号 id 是 agy 的：有 agy 的会话数据，或两个包的托管目录里有正跑着它的 agy（还没写出会话数据的新对话）。
 func (e *env) isAgyDeskSession(id string) bool {
-	if e.hasAgySessionData(id) {
+	if agystore.HasSessionData(e.agy, id) {
 		return true
 	}
 	for _, key := range globNames(e.hosts, true, nil) {

@@ -237,8 +237,8 @@ func cmdSubagent(e *env, o *emitter, req subagentRequest, chunk int) error {
 	return nil
 }
 
-// subagentEvents 把读到的整行转成事件，返回事件和读完后的行号。
-func subagentEvents(data []byte, line int64) ([]obj, int64) {
+// claudeSubagentEvents 把 Claude Code 子代理记录里读到的整行转成事件，返回事件和读完后的行号。
+func claudeSubagentEvents(data []byte, line int64) ([]obj, int64) {
 	var events []obj
 	for len(data) > 0 {
 		i := bytes.IndexByte(data, '\n')
