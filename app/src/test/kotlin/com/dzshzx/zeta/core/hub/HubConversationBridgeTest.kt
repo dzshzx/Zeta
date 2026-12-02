@@ -25,6 +25,7 @@ import com.dzshzx.zeta.core.conv.AllowAll
 import com.dzshzx.zeta.core.ssh.MemorySshKeyStore
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.core.ssh.TestSshServer
+import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
 import java.io.File
@@ -58,8 +59,8 @@ import org.robolectric.annotation.Config
  * Claude（`tools/fake-claude`）：
  * - 经 `zeta-hub` 开对话发一轮并收到回答、`turnEnding` 早于 `turnFinished` 且都在
  * - 等确认请求的回答（`pendingChanged` + `reply`）与打断（`interrupt`）
- * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`）及卡片标题优先走
- *   `PhoneToolCatalog.title`
+ * - 手机工具一次调用往返（`conv.mcp` -> `PhoneSession.handle` -> `conv.mcp_reply`），工具步骤带着手机工具名和参数 （界面据此取
+ *   `PhoneToolCatalog` 的标题）
  * - 后台 `bg.open_and_send` 不切走界面当前对话
  * - 换本机 Debian 环境保留直连对话
  */
@@ -413,7 +414,7 @@ class HubConversationBridgeTest {
             )
         val hub = env.hub
 
-        // 1. 手机工具一次调用往返，卡片标题优先走 PhoneToolCatalog.title
+        // 1. 手机工具一次调用往返，工具步骤带着手机工具名和参数
         hub.startNew()
         val conv = hub.current
         conv.send("帮我打开设置")
@@ -432,9 +433,9 @@ class HubConversationBridgeTest {
                 .filterIsInstance<ToolStep>()
                 .firstOrNull { it.name.endsWith("open_app") }
         assertNotNull("条目中应包含 open_app 工具步骤", toolStep)
-        val catalogTitle =
-            PhoneToolCatalog.title("open_app", toolStep!!.input ?: JsonObject(emptyMap()))
-        assertNotNull("PhoneToolCatalog.title 应能解析手机工具标题", catalogTitle)
+        val look = toolStep!!.look
+        assertEquals("核心应把它认成手机工具", "open_app", look.phoneTool)
+        assertEquals("设置", look.phoneInput(toolStep.input).str("app"))
 
         // 2. 后台 bg.open_and_send 不切走当前对话
         val currentBeforeBg = hub.current

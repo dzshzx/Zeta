@@ -2,6 +2,7 @@ package com.dzshzx.zeta.core.ssh
 
 import com.dzshzx.zeta.core.BashShell
 import com.dzshzx.zeta.core.LinuxShell
+import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.hub.HubAssets
 import com.dzshzx.zeta.core.hub.HubInitConfig
@@ -84,6 +85,7 @@ class DebianDirectMigrationTest {
 
     @Test
     fun migrationChecksProxyTrustHashedKnownHostsAndSavesKeyOnlyOnSuccess() {
+        TestDeps.requireSshKeygen()
         val sshDir = File(debianHome, ".ssh").apply { mkdirs() }
         val boxKey = File(sshDir, "id_box")
         assertEquals(

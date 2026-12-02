@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.SessionSearchProgress
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.TestDeps
 import com.dzshzx.zeta.core.TestDir
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
@@ -364,6 +365,7 @@ class HubSessionBridgeTest {
 
     @Test
     fun realZetaHubDrivesDeviceSingleOpMutationsAndLocalPersistence() {
+        TestDeps.requireSshKeygen()
         ScheduleStore.reload(app)
         NotifyRuleStore.reload(app)
         val remoteHome = File(tempDir, "dev-home").apply { mkdirs() }
