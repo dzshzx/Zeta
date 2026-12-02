@@ -81,13 +81,18 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 			}
 		}
 	}
-	info := s.spec.Info().In(s.lang)
+	var info *sessionproto.HarnessInfo // 有 Subagent 写了工具时才按语言说一遍描述
 	for i, a := range out {
-		if len(a.Tools) > 0 {
-			out[i].ToolLabels = make([]string, len(a.Tools))
-			for j, t := range a.Tools {
-				out[i].ToolLabels[j] = info.ToolLabel(t)
-			}
+		if len(a.Tools) == 0 {
+			continue
+		}
+		if info == nil {
+			said := s.spec.Info().In(s.lang)
+			info = &said
+		}
+		out[i].ToolLabels = make([]string, len(a.Tools))
+		for j, t := range a.Tools {
+			out[i].ToolLabels[j] = info.ToolLabel(t)
 		}
 	}
 	return out

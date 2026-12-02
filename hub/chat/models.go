@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
@@ -109,17 +110,19 @@ func findModelOption(model string, lists ...[]ModelOption) (ModelOption, bool) {
 }
 
 // FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
-func FallbackModels(harness string) []ModelOption {
-	list := harnessInfo(harness).FallbackModels
-	if len(list) == 0 {
-		return nil
-	}
-	out := make([]ModelOption, len(list))
-	for i, o := range list {
-		out[i] = ModelOption{Value: o.Value, DisplayName: o.Label}
+// 结果只读。
+func FallbackModels(harness string) []ModelOption { return fallbackModels()[harnessdef.For(harness).Name()] }
+
+// fallbackModels 是各工具的 FallbackModels（输入栏每次重画都要取，只算一次）。
+var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
+	out := map[string][]ModelOption{}
+	for _, h := range harnessdef.All {
+		for _, o := range h.Info().FallbackModels {
+			out[h.Name()] = append(out[h.Name()], ModelOption{Value: o.Value, DisplayName: o.Label})
+		}
 	}
 	return out
-}
+})
 
 // CatalogModels 是工具 harness 的模型目录 catalog 当作它自己的模型清单时的那份（描述的 Caps.CatalogModels，对话还没报清单时
 // 先用它）；不是这样的工具、在用中转时是 nil。

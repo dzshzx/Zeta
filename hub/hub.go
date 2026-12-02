@@ -20,6 +20,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -608,8 +609,9 @@ func (h *Hub) AddHostVia(target, via, key string, f host.Found) (sshlink.Host, e
 	if first {
 		logSave(h.settings.SetBackend(x.ID))
 	}
-	if f.DefaultHarness() == sessionproto.HarnessAgy {
-		logSave(h.SetDefaultHarness(x.ID, sessionproto.HarnessAgy))
+	// 只装了别的工具时（探测说的不是默认工具），新对话默认用它
+	if d := f.DefaultHarness(); d != harnessdef.Default.Name() {
+		logSave(h.SetDefaultHarness(x.ID, d))
 	}
 	h.Refresh()
 	return x, saveErr
