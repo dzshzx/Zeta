@@ -111,6 +111,27 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubBridge?.setSort(next)
     }
 
+    /** 手动排序时在同组 [group] 内把第 [fromIndex] 项移到第 [toIndex] 项：乐观更新本地 rank 并经中枢 `move` RPC 持久化。 */
+    fun move(group: List<SessionSummary>, fromIndex: Int, toIndex: Int) {
+        if (hubSort != SessionSort.Manual || fromIndex == toIndex) return
+        if (fromIndex !in group.indices || toIndex !in group.indices) return
+        val moved = group[fromIndex]
+        val target = group[toIndex]
+        val below = toIndex > fromIndex
+        val nextRanks = optimisticMovedRanks(group, fromIndex, toIndex)
+        if (nextRanks.isNotEmpty()) {
+            sessions = sessions.map { s ->
+                val rank = nextRanks[s.backend to s.id]
+                if (rank != null) s.copy(rank = rank) else s
+            }
+        }
+        hubBridge?.move(
+            SessionRef(moved.backend, moved.id),
+            SessionRef(target.backend, target.id),
+            below,
+        )
+    }
+
     /** 仅更新本端投影排序（用于中枢偏好读取或备份同步回显，不再发 `sort` 请求）。 */
     internal fun applyHubSort(next: SessionSort) {
         hubSort = next

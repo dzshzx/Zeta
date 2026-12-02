@@ -12,6 +12,7 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
+import com.dzshzx.zeta.core.double
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
@@ -48,6 +49,8 @@ interface SessionHubBridge {
     fun setSort(sort: SessionSort)
 
     fun setSortSync(sort: SessionSort): Boolean
+
+    fun move(session: SessionRef, target: SessionRef, below: Boolean)
 
     fun togglePin(backend: String, id: String)
 
@@ -159,6 +162,24 @@ class HubSessionBridge(
                 }
                 .isSuccess
         }
+
+    override fun move(session: SessionRef, target: SessionRef, below: Boolean) =
+        submitRpc(
+            "move",
+            buildJsonObject {
+                put("backend", session.backend)
+                put("id", session.id)
+                put(
+                    "target",
+                    buildJsonObject {
+                        put("backend", target.backend)
+                        put("id", target.id)
+                    },
+                )
+                put("below", below)
+            },
+            notifyOnError = true,
+        )
 
     override fun togglePin(backend: String, id: String) =
         submitRpc(
@@ -622,6 +643,7 @@ internal object HubSessionDecoder {
         val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: return null
         val backend = obj.str("backend")?.takeIf { it.isNotEmpty() } ?: return null
         val updated = obj.long("updated") ?: 0L
+        val created = obj.long("created")?.takeIf { it > 0L } ?: updated
         val cwd = obj.str("cwd")?.takeIf { it.isNotEmpty() } ?: obj.str("place").orEmpty()
         return SessionSummary(
             id = id,
@@ -631,7 +653,7 @@ internal object HubSessionDecoder {
             preview = obj.str("preview").orEmpty(),
             previewCode = obj.str("preview_code").orEmpty(),
             updated = updated,
-            created = obj.long("created")?.takeIf { it > 0L } ?: updated,
+            created = created,
             replied = obj.long("replied")?.takeIf { it > 0L } ?: updated,
             external = obj.flag("external"),
             archived = obj.flag("archived"),
@@ -639,6 +661,8 @@ internal object HubSessionDecoder {
             live = !obj.flag("ended"),
             harness = Harnesses.normalize(obj.str("harness")),
             pinned = obj.flag("pinned"),
+            rank = obj.double("rank")?.takeIf { it != 0.0 } ?: created.toDouble(),
+            sessionLink = obj.str("session_link").orEmpty(),
         )
     }
 

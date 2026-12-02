@@ -45,11 +45,14 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.core.AppPackage
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
@@ -73,6 +77,7 @@ import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionStatus
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
@@ -102,6 +107,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.extended.Link
+import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Pin
 import top.yukonga.miuix.kmp.icon.extended.Rename
 import top.yukonga.miuix.kmp.icon.extended.SelectAll
@@ -121,6 +128,7 @@ private class RowActions(
     val toggle: (SessionSummary) -> Unit,
     val togglePin: (SessionSummary) -> Unit,
     val rename: (SessionSummary) -> Unit,
+    val copyLink: (SessionSummary) -> Unit,
     val export: (SessionSummary) -> Unit,
     val share: (SessionSummary) -> Unit,
     val archive: (SessionSummary) -> Unit,
@@ -152,23 +160,29 @@ fun SessionPane(
 ) {
     // 置顶、内容搜索、导出、“等你确认”都要用到应用级的单例，直接取，不再从外面一样样传进来
     val hub = LocalHub.current
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     var deleting by remember { mutableStateOf<DeletePrompt?>(null) }
     var confirming by remember { mutableStateOf<ConfirmPrompt?>(null) }
     var renaming by remember { mutableStateOf<SessionSummary?>(null) }
     var renameDraft by remember { mutableStateOf("") }
 
-    // 多选：长按菜单里的“选择”进入；返回键、顶部的叉、侧栏收起或做完一次批量操作时退出
+    // 多选与调整顺序模式互斥；返回键、侧栏收起或切离支持条件时自动退出
     var selecting by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var reordering by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    val reorderState = rememberSessionReorderState(listState, hub.sessionList::move)
     val exitSelection: () -> Unit = {
         selecting = false
         selected = emptySet()
     }
+    val exitReorder: () -> Unit = {
+        reorderState.cancel()
+        reordering = false
+    }
     var batchDeleting by remember { mutableStateOf<List<SessionSummary>?>(null) }
     var batchSkipped by remember { mutableStateOf(0) }
-    LaunchedEffect(revealed) { if (!revealed) exitSelection() }
-    BackHandler(enabled = selecting && revealed, onBack = exitSelection)
 
     val exporter = rememberSessionExporter(hub, onSavedMany = exitSelection)
 
@@ -207,6 +221,9 @@ fun SessionPane(
                 renameDraft = session.title.ifBlank { session.shownPreview.take(40) }
                 renaming = session
             },
+            copyLink = { session ->
+                copySessionLinkAction(context, session.sessionLink)?.invoke()
+            },
             export = exporter.save,
             share = exporter.share,
             archive = { session ->
@@ -224,6 +241,14 @@ fun SessionPane(
             SessionGroups(all, pins, showArchived, todayStart, sort)
         }
     if (groups.archived.isEmpty()) showArchived = false
+    PaneModeEffects(
+        revealed = revealed,
+        selecting = selecting,
+        reordering = reordering,
+        canKeepReorder = groups.canReorder && !searching && !selecting,
+        onExitSelection = exitSelection,
+        onExitReorder = exitReorder,
+    )
     // 多选：全选管的是眼前这份列表（搜索结果、归档或主列表）；选中的按列表里的顺序取，已经不在的不算
     val selectable = if (searching) results else groups.visible
     val chosen =
@@ -232,7 +257,6 @@ fun SessionPane(
         }
 
     // 存储页请侧栏定位一个会话（见 SessionReveal）：侧栏露出来以后切到它所在的列表，滚过去，高亮一会儿
-    val listState = rememberLazyListState()
     KeepAtTop(listState, if (searching) results else groups)
     var flash by remember { mutableStateOf<String?>(null) }
     val allNow by rememberUpdatedState(all)
@@ -243,6 +267,7 @@ fun SessionPane(
                 ?: return@RevealRequests
         query = ""
         exitSelection()
+        exitReorder()
         showArchived = target.archived
         flash = id
         // 等列表按新的分组排好再滚
@@ -263,6 +288,8 @@ fun SessionPane(
             highlight = needle,
             selecting = selecting,
             selected = selected,
+            reordering = reordering,
+            reorderState = reorderState,
             actions = actions,
         )
 
@@ -278,73 +305,62 @@ fun SessionPane(
                     ),
                 ),
     ) {
-        if (selecting) {
-            SelectionHeader(
-                count = chosen.size,
-                allSelected = allSelected(selected, selectable),
-                canSelectAll = selectable.isNotEmpty(),
-                onToggleAll = { selected = toggleAll(selected, selectable) },
-                onExit = exitSelection,
-            )
-        } else {
-            PaneTop(hub, searching, onNewChat, onOpenBackgroundTasks)
-        }
+        PaneHeader(
+            selecting = selecting,
+            reordering = reordering,
+            chosenCount = chosen.size,
+            allSelected = allSelected(selected, selectable),
+            canSelectAll = selectable.isNotEmpty(),
+            hub = hub,
+            searching = searching,
+            onToggleAll = { selected = toggleAll(selected, selectable) },
+            onExitSelection = exitSelection,
+            onExitReorder = exitReorder,
+            onNewChat = onNewChat,
+            onOpenBackgroundTasks = onOpenBackgroundTasks,
+        )
         CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(bottom = 12.dp),
+                contentPadding = PaddingValues(bottom = if (reordering) 16.dp else 12.dp),
             ) {
                 paneItems(
-                    searching,
-                    results,
-                    paneSearch.hits,
-                    paneSearch.progress,
-                    groups,
-                    hub.sessionList.problem,
-                    rows,
-                ) {
-                    hub.sessionList.setSort(it)
-                }
+                    searching = searching,
+                    results = results,
+                    hits = paneSearch.hits,
+                    searchProgress = paneSearch.progress,
+                    groups = groups,
+                    problem = hub.sessionList.problem,
+                    rows = rows,
+                    onSort = { hub.sessionList.setSort(it) },
+                    onStartReorder = {
+                        focusManager.clearFocus()
+                        reordering = true
+                    },
+                )
             }
         }
-
-        if (selecting) {
-            val archive = archiveAction(chosen)
-            SelectionActions(
-                count = chosen.size,
-                archive = archive,
-                onArchive = {
-                    val changing = chosen.filter { it.archived != archive }
-                    askArchive(hub, changing, archive)?.let { confirming = it }
-                        ?: run {
-                            hub.sessionList.archive(changing, archive)
-                            exitSelection()
-                        }
-                },
-                onExport = { exporter.saveAll(chosen) },
-                onEnd =
-                    endable(chosen)
-                        .takeIf { it.isNotEmpty() }
-                        ?.let { live -> { confirming = askEnd(hub, live) } },
-                onDelete = {
-                    askBatchDelete(chosen, hub) { removable ->
-                        batchSkipped = chosen.size - removable.size
-                        batchDeleting = removable
-                    }
-                },
-                modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
-            )
-        } else
-            PaneBottomBar(
-                query = query,
-                onQueryChange = { query = it },
-                searching = searching,
-                showArchived = showArchived,
-                archivedCount = groups.archived.size,
-                onShowArchived = { showArchived = it },
-                onOpenSettings = onOpenSettings,
-            )
+        PaneFooter(
+            selecting = selecting,
+            reordering = reordering,
+            chosen = chosen,
+            hub = hub,
+            exporter = exporter,
+            query = query,
+            searching = searching,
+            showArchived = showArchived,
+            archivedCount = groups.archived.size,
+            onQueryChange = { query = it },
+            onShowArchived = { showArchived = it },
+            onOpenSettings = onOpenSettings,
+            onConfirm = { confirming = it },
+            onBatchDelete = { skipped, removable ->
+                batchSkipped = skipped
+                batchDeleting = removable
+            },
+            onExitSelection = exitSelection,
+        )
     }
 
     ConfirmPromptDialog(
@@ -461,15 +477,13 @@ private fun LazyListScope.paneItems(
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
+    onStartReorder: () -> Unit,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, problem, rows, onSort)
+    else groupItems(groups, problem, rows, onSort, onStartReorder)
 }
 
-/**
- * 侧栏眼前这份列表的分组：主列表分“置顶 / 今天 / 更早”，看归档时只有一组（照常按时间排，只带个图钉）；分组和组内先后都按 [sort] 选的时间。 [archived]
- * 是全部归档的会话，底部的入口看它。
- */
+/** 侧栏眼前这份列表的分组：按时间排序时分「置顶 / 今天 / 更早」，手动排序时分「置顶 / 对话」，看归档时只有「已归档」一组。 [archived] 是全部归档的会话，底部的入口看它。 */
 private class SessionGroups(
     all: List<SessionSummary>,
     pins: Set<String>,
@@ -479,11 +493,19 @@ private class SessionGroups(
 ) {
     val archived = all.filter { it.archived }
     val visible = all.filter { it.archived == showArchived }
+    val manual = !showArchived && sort == SessionSort.Manual
     // 置顶只在主列表里单独成组
     val pinned = if (showArchived) emptyList() else visible.filter { it.pinKey in pins }
     private val unpinned = if (pinned.isEmpty()) visible else visible - pinned.toSet()
-    val today = if (showArchived) emptyList() else unpinned.filter { sort.timeOf(it) >= todayStart }
-    val earlier = if (showArchived) unpinned else unpinned.filter { sort.timeOf(it) < todayStart }
+    val today =
+        if (showArchived || manual) emptyList()
+        else unpinned.filter { sort.timeOf(it) >= todayStart }
+    val earlier =
+        if (showArchived || manual) unpinned else unpinned.filter { sort.timeOf(it) < todayStart }
+
+    /** 手动排序且至少有一组包含两条及以上会话时，可以进入调整顺序模式。 */
+    val canReorder: Boolean
+        get() = manual && (pinned.size >= 2 || earlier.size >= 2)
 
     /** 列表里自上而下的几组，定位会话时按它算位置。 */
     val listed: List<List<SessionSummary>>
@@ -520,7 +542,7 @@ private suspend fun findRevealTarget(
     return target
 }
 
-/** 画一行会话要的：正看着哪个、哪个在闪、谁在跑、置顶、搜索词、多选状态和各项操作。 */
+/** 画一行会话要的：正看着哪个、哪个在闪、谁在跑、置顶、搜索词、多选/调整顺序状态和各项操作。 */
 private class RowContext(
     val currentSessionId: String?,
     val flash: String?,
@@ -530,6 +552,8 @@ private class RowContext(
     val highlight: String,
     val selecting: Boolean,
     val selected: Set<String>,
+    val reordering: Boolean,
+    val reorderState: SessionReorderState,
     val actions: RowActions,
 )
 
@@ -558,13 +582,34 @@ private fun LazyListScope.sessionGroup(
     first: Boolean,
     list: List<SessionSummary>,
     rows: RowContext,
-    sortButton: @Composable () -> Unit,
+    sortButton: (@Composable () -> Unit)?,
 ) {
     if (list.isEmpty()) return
     item(key = "h-$key") {
         SectionHeader(label, first = first, trailing = sortButton.takeIf { first })
     }
-    items(list, key = { it.id }) { SessionItem(it, rows) }
+    if (rows.reordering) {
+        val displayed = rows.reorderState.displayList(key, list)
+        val canDrag = list.size >= 2
+        items(displayed, key = { it.id }) { session ->
+            val dragging = rows.reorderState.isDragging(session.id)
+            ReorderSessionRow(
+                session = session,
+                draft =
+                    if (session.id != rows.currentSessionId) rows.hub.drafts.preview(session.id)
+                    else null,
+                canDrag = canDrag,
+                dragging = dragging,
+                dragOffsetY = if (dragging) rows.reorderState.dragOffsetY else 0f,
+                groupKey = key,
+                group = list,
+                reorderState = rows.reorderState,
+                modifier = if (dragging) Modifier else Modifier.animateItem(),
+            )
+        }
+    } else {
+        items(list, key = { it.id }) { SessionItem(it, rows) }
+    }
 }
 
 /** 搜索时的列表：结果（带内容里找到的片段），内容还在搜或没搜全时末尾说明。 */
@@ -596,14 +641,19 @@ private fun searchFooterText(progress: SessionSearchProgress): String? =
         else -> null
     }
 
-/** 平时的列表：列不出来时的说明，或“置顶 / 今天 / 更早”（看归档时是“已归档”）几组；第一组的标题右边是排序按钮，选了交给 [onSort]。 */
+/** 平时的列表：列不出来时的说明，或「置顶 / 今天 / 更早」（手动排序时「置顶 / 对话」，看归档时「已归档」）几组；第一组的标题右边是排序控件。 */
 private fun LazyListScope.groupItems(
     groups: SessionGroups,
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
+    onStartReorder: () -> Unit,
 ) {
-    val sortButton: @Composable () -> Unit = { SessionSortButton(groups.sort, onSort) }
+    val sortButton: (@Composable () -> Unit)? =
+        if (rows.reordering) null
+        else {
+            { SessionSortButton(groups.sort, onSort, groups.canReorder, onStartReorder) }
+        }
     if (problem != null) {
         item(key = "problem") { PaneMessage(problem) }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
@@ -627,15 +677,131 @@ private fun LazyListScope.groupItems(
         rows = rows,
         sortButton = sortButton,
     )
+    val restKey = if (groups.manual) "chats" else "earlier"
+    val restLabel =
+        when {
+            groups.showArchived -> Strings.sidebarArchivedCount(groups.archived.size)
+            groups.manual -> Strings.sidebarChats()
+            else -> Strings.sidebarEarlier()
+        }
     sessionGroup(
-        "earlier",
-        if (groups.showArchived) Strings.sidebarArchivedCount(groups.archived.size)
-        else Strings.sidebarEarlier(),
+        restKey,
+        restLabel,
         first = pinned.isEmpty() && today.isEmpty(),
         list = groups.earlier,
         rows = rows,
         sortButton = sortButton,
     )
+}
+
+/** 多选与调整顺序模式的退出边界：侧栏收起、按返回键或不再满足条件时自动退出。 */
+@Composable
+private fun PaneModeEffects(
+    revealed: Boolean,
+    selecting: Boolean,
+    reordering: Boolean,
+    canKeepReorder: Boolean,
+    onExitSelection: () -> Unit,
+    onExitReorder: () -> Unit,
+) {
+    LaunchedEffect(revealed) {
+        if (!revealed) {
+            onExitSelection()
+            onExitReorder()
+        }
+    }
+    LaunchedEffect(canKeepReorder, reordering) {
+        if (reordering && !canKeepReorder) onExitReorder()
+    }
+    BackHandler(enabled = selecting && revealed, onBack = onExitSelection)
+    BackHandler(enabled = reordering && revealed, onBack = onExitReorder)
+}
+
+/** 侧栏顶部区域：多选头、调整顺序头或常态品牌头。 */
+@Composable
+private fun PaneHeader(
+    selecting: Boolean,
+    reordering: Boolean,
+    chosenCount: Int,
+    allSelected: Boolean,
+    canSelectAll: Boolean,
+    hub: ConversationHub,
+    searching: Boolean,
+    onToggleAll: () -> Unit,
+    onExitSelection: () -> Unit,
+    onExitReorder: () -> Unit,
+    onNewChat: () -> Unit,
+    onOpenBackgroundTasks: () -> Unit,
+) {
+    when {
+        selecting ->
+            SelectionHeader(
+                count = chosenCount,
+                allSelected = allSelected,
+                canSelectAll = canSelectAll,
+                onToggleAll = onToggleAll,
+                onExit = onExitSelection,
+            )
+        reordering -> ReorderHeader(onDone = onExitReorder)
+        else -> PaneTop(hub, searching, onNewChat, onOpenBackgroundTasks)
+    }
+}
+
+/** 侧栏底部区域：多选操作栏、调整顺序时收起、其余时候是搜索/归档/设置底栏。 */
+@Composable
+private fun PaneFooter(
+    selecting: Boolean,
+    reordering: Boolean,
+    chosen: List<SessionSummary>,
+    hub: ConversationHub,
+    exporter: SessionExporter,
+    query: String,
+    searching: Boolean,
+    showArchived: Boolean,
+    archivedCount: Int,
+    onQueryChange: (String) -> Unit,
+    onShowArchived: (Boolean) -> Unit,
+    onOpenSettings: () -> Unit,
+    onConfirm: (ConfirmPrompt) -> Unit,
+    onBatchDelete: (skipped: Int, removable: List<SessionSummary>) -> Unit,
+    onExitSelection: () -> Unit,
+) {
+    if (selecting) {
+        val archive = archiveAction(chosen)
+        SelectionActions(
+            count = chosen.size,
+            archive = archive,
+            onArchive = {
+                val changing = chosen.filter { it.archived != archive }
+                askArchive(hub, changing, archive)?.let(onConfirm)
+                    ?: run {
+                        hub.sessionList.archive(changing, archive)
+                        onExitSelection()
+                    }
+            },
+            onExport = { exporter.saveAll(chosen) },
+            onEnd =
+                endable(chosen)
+                    .takeIf { it.isNotEmpty() }
+                    ?.let { live -> { onConfirm(askEnd(hub, live)) } },
+            onDelete = {
+                askBatchDelete(chosen, hub) { removable ->
+                    onBatchDelete(chosen.size - removable.size, removable)
+                }
+            },
+            modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
+        )
+    } else if (!reordering) {
+        PaneBottomBar(
+            query = query,
+            onQueryChange = onQueryChange,
+            searching = searching,
+            showArchived = showArchived,
+            archivedCount = archivedCount,
+            onShowArchived = onShowArchived,
+            onOpenSettings = onOpenSettings,
+        )
+    }
 }
 
 /** 侧栏顶上：品牌标、应用名和新对话键。 */
@@ -1104,21 +1270,130 @@ private fun rowClick(session: SessionSummary, selecting: Boolean, actions: RowAc
     if (selecting) actions.toggle(session) else actions.open(session)
 }
 
-/** 一行会话的长按菜单：选择、置顶、重命名、导出、分享、归档、结束（还在运行的）一组，删除单独一组、标成红色。点击时才取 [actions]（最新的那组）。 */
+private class ReorderRowLook(
+    val elevation: Dp,
+    val zIndex: Float,
+    val background: Color,
+    val ringColor: Color,
+)
+
+@Composable
+private fun reorderRowLook(dragging: Boolean): ReorderRowLook {
+    val surface = MiuixTheme.colorScheme.surface
+    return if (dragging) ReorderRowLook(6.dp, 1f, surface, surface)
+    else ReorderRowLook(0.dp, 0f, Color.Transparent, conversationPaneContainerColor())
+}
+
+/** 调整顺序模式下的一行会话：不响点击和长按菜单，行尾放拖动手柄；被拖起时浮到最前并带卡片底色和投影。 */
+@Composable
+private fun ReorderSessionRow(
+    session: SessionSummary,
+    draft: String?,
+    canDrag: Boolean,
+    dragging: Boolean,
+    dragOffsetY: Float,
+    groupKey: String,
+    group: List<SessionSummary>,
+    reorderState: SessionReorderState,
+    modifier: Modifier = Modifier,
+) {
+    val look = reorderRowLook(dragging)
+    val shape = remember { SquircleShape(16.dp) }
+    val haptic = LocalHapticFeedback.current
+    Box(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .zIndex(look.zIndex)
+                .graphicsLayer { translationY = dragOffsetY }
+                .padding(horizontal = PaneHorizontalPadding, vertical = 1.5.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .heightIn(min = 44.dp)
+                    .shadow(look.elevation, shape)
+                    .clip(shape)
+                    .background(look.background)
+                    .padding(
+                        start = RowHorizontalPadding,
+                        end = if (canDrag) 4.dp else RowHorizontalPadding,
+                        top = 10.dp,
+                        bottom = 10.dp,
+                    ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SessionHarnessMark(
+                harness = session.harness,
+                live = session.live,
+                selected = dragging,
+                ringColor = look.ringColor,
+            )
+            Spacer(Modifier.width(10.dp))
+            SessionRowText(
+                session,
+                selected = dragging,
+                draft = draft,
+                snippet = null,
+                highlight = "",
+            )
+            if (canDrag) {
+                ReorderHandle(
+                    active = dragging,
+                    dragKey = session.id,
+                    onStart = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        reorderState.start(groupKey, group, session.id)
+                    },
+                    onDrag = reorderState::dragBy,
+                    onEnd = reorderState::finish,
+                    onCancel = reorderState::cancel,
+                )
+            }
+        }
+    }
+}
+
+/** 一行会话的长按菜单：第一组置顶、重命名、归档、结束（运行中）；分隔线下为「更多」二级菜单（选择、复制链接、导出、分享，以及分隔线下的删除）。 */
 private fun sessionMenu(
     session: SessionSummary,
     pinned: Boolean,
     actions: () -> RowActions,
-): List<MenuEntry> =
-    listOf(
+): List<MenuEntry> {
+    val moreItems =
+        listOfNotNull(
+            MenuItem(
+                Strings.sidebarSelect(),
+                MiuixIcons.SelectAll,
+                { actions().select(session) },
+            ),
+            MenuItem(
+                    Strings.sidebarCopyLink(),
+                    MiuixIcons.Link,
+                    { actions().copyLink(session) },
+                )
+                .takeIf { session.sessionLink.isNotEmpty() },
+            MenuItem(
+                Strings.sidebarExport(),
+                MiuixIcons.Download,
+                { actions().export(session) },
+            ),
+            MenuItem(
+                Strings.sidebarShare(),
+                MiuixIcons.Share,
+                { actions().share(session) },
+            ),
+            MenuItem(
+                Strings.sidebarDelete(),
+                MiuixIcons.Delete,
+                { actions().delete(session) },
+                alert = true,
+            ),
+        )
+    return listOf(
         MenuEntry(
             items =
                 listOfNotNull(
-                    MenuItem(
-                        Strings.sidebarSelect(),
-                        MiuixIcons.SelectAll,
-                        { actions().select(session) },
-                    ),
                     MenuItem(
                         if (pinned) Strings.sidebarUnpin() else Strings.sidebarPin(),
                         if (pinned) MiuixIcons.Unpin else MiuixIcons.Pin,
@@ -1130,22 +1405,12 @@ private fun sessionMenu(
                         { actions().rename(session) },
                     ),
                     MenuItem(
-                        Strings.sidebarExport(),
-                        MiuixIcons.Download,
-                        { actions().export(session) },
-                    ),
-                    MenuItem(
-                        Strings.sidebarShare(),
-                        MiuixIcons.Share,
-                        { actions().share(session) },
-                    ),
-                    MenuItem(
                         if (session.archived) Strings.sidebarUnarchive()
                         else Strings.sidebarArchive(),
                         if (session.archived) ZetaIcons.Unarchive else ZetaIcons.Archive,
                         { actions().archive(session) },
                     ),
-                    MenuItem(Strings.chatEndChat(), ZetaIcons.Exit, { actions().end(session) })
+                    MenuItem(Strings.sidebarEnd(), ZetaIcons.Exit, { actions().end(session) })
                         .takeIf { session.live },
                 ),
         ),
@@ -1153,14 +1418,14 @@ private fun sessionMenu(
             items =
                 listOf(
                     MenuItem(
-                        Strings.sidebarDelete(),
-                        MiuixIcons.Delete,
-                        { actions().delete(session) },
-                        alert = true,
+                        text = Strings.componentsMore(),
+                        icon = MiuixIcons.More,
+                        children = moreItems,
                     ),
                 ),
         ),
     )
+}
 
 /** 一行的文字：标题（搜索词标出来），下面一行说明。 */
 @Composable
@@ -1199,7 +1464,13 @@ private fun RowScope.SessionRowText(
 
 /** 行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，活跃会话右下角带绿色活态点。 */
 @Composable
-private fun SessionHarnessMark(harness: String, live: Boolean, selected: Boolean) {
+private fun SessionHarnessMark(
+    harness: String,
+    live: Boolean,
+    selected: Boolean,
+    ringColor: Color =
+        if (selected) MiuixTheme.colorScheme.surfaceContainer else conversationPaneContainerColor(),
+) {
     val colors = MiuixTheme.colorScheme
     val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
     val iconTint =
@@ -1208,7 +1479,6 @@ private fun SessionHarnessMark(harness: String, live: Boolean, selected: Boolean
             selected -> colors.onBackground
             else -> colors.onBackground.copy(alpha = 0.8f)
         }
-    val ringColor = if (selected) colors.surfaceContainer else conversationPaneContainerColor()
     Box(modifier = Modifier.size(22.dp), contentAlignment = Alignment.Center) {
         Icon(
             imageVector = if (isAgy) ZetaIcons.HarnessAgy else ZetaIcons.HarnessClaude,

@@ -251,6 +251,10 @@ data class SessionSummary(
     val harness: String = Harnesses.DEFAULT,
     /** 会话是否已置顶（由 Go 共用中枢投影时直接携带，未启用中枢桥时默认为 false）。 */
     val pinned: Boolean = false,
+    /** 手动排序的位置，大的在上面：拖过的是主机核心记下的，没拖过的同 [created]。 */
+    val rank: Double = created.toDouble(),
+    /** 侧栏「复制链接」的文本（由 Go 共用中枢按会话状态生成）；没有会话号时为空。 */
+    val sessionLink: String = "",
 ) {
     /** 预览用界面语言说出来：核心写的按种类码出字，用户原话照原样。 */
     val shownPreview: String
@@ -270,6 +274,7 @@ data class SessionSummary(
 /** 会话概要的一项（serve 推来的 zeta_sessions、核心的 sessions.lookup 里的一项）；缺 id 或文件的是 null。 */
 fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
     val updated = o.long("updated") ?: 0L
+    val created = o.long("created") ?: 0L
     return SessionSummary(
         id = o.str("id") ?: return null,
         file = o.str("file") ?: return null,
@@ -278,7 +283,7 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         preview = o.str("preview").orEmpty(),
         previewCode = o.str("preview_code").orEmpty(),
         updated = updated,
-        created = o.long("created") ?: 0L,
+        created = created,
         replied = o.long("replied") ?: 0L,
         external = o.bool("external") == true,
         archived = o.bool("archived") == true,
@@ -286,6 +291,7 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         // 核心没给这一项时（比它旧）当作还在运行，不把整个列表都灰掉
         live = o.bool("live") != false,
         harness = Harnesses.normalize(o.str("harness")),
+        rank = o.double("rank")?.takeIf { it != 0.0 } ?: created.toDouble(),
     )
 }
 

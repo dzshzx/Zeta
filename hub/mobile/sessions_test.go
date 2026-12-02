@@ -34,14 +34,21 @@ func TestSessionOps(t *testing.T) {
 	one := map[string]string{"backend": id, "id": "s1"}
 	both := map[string]any{"sessions": []map[string]string{one, {"backend": id, "id": "s2"}}}
 	call[map[string]bool](t, c, "sort", map[string]string{"sort": "manual"})
-	if st := call[State](t, c, "state", nil); st.Side.Sort != "manual" {
+	st := call[State](t, c, "state", nil)
+	if st.Side.Sort != "manual" {
 		t.Fatalf("排序 %q", st.Side.Sort)
+	}
+	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].Rank != 2 || st.Sessions[0].SessionLink == "" {
+		t.Fatalf("sessions 缺少 rank 或 session_link：%+v", st.Sessions)
 	}
 	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
 	if !call[map[string]bool](t, c, "canmove", move)["ok"] {
 		t.Fatal("s2 拖到 s1 上面应当能挪")
 	}
 	call[map[string]bool](t, c, "move", move)
+	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" || after.Sessions[0].Rank <= after.Sessions[1].Rank {
+		t.Fatalf("move 后顺序与 rank 不对：%+v", after.Sessions)
+	}
 	call[map[string]bool](t, c, "pin", one)
 	call[map[string]bool](t, c, "rename", map[string]string{"backend": id, "id": "s1", "title": "新名字"})
 	call[map[string]bool](t, c, "archive", map[string]any{"sessions": both["sessions"], "archived": true})

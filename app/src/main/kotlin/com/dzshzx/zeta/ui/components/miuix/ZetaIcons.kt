@@ -247,6 +247,9 @@ object ZetaIcons {
     /** 加号：添加。Miuix 的加号线细，放在输入栏底栏上和别的图标粗细不一，底栏用这个。 */
     val Plus: ImageVector by lazy { icon { line("M12 4.5v15M4.5 12h15") } }
 
+    /** 三条横线的拖动手柄：侧栏手动排序的调整顺序模式。 */
+    val DragHandle: ImageVector by lazy { icon { line("M4 7h16M4 12h16M4 17h16") } }
+
     /** 带加号的文件：新建文件。 */
     val FileAdd: ImageVector by lazy {
         icon {

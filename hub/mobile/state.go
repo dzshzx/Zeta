@@ -79,12 +79,14 @@ type Session struct {
 	// Draft 是这个会话存着的没发出的草稿的一行预览（输入栏正跟着的那个不算），没有时为空。
 	Draft string `json:"draft"`
 	// 以下可选字段供 Android 会话列表按原口径展示与分组（零值省略，保持 iOS 协议完全兼容）。
-	File        string `json:"file,omitempty"`
-	Cwd         string `json:"cwd,omitempty"`
-	Preview     string `json:"preview,omitempty"`
-	PreviewCode string `json:"preview_code,omitempty"`
-	Created     int64  `json:"created,omitempty"`
-	Replied     int64  `json:"replied,omitempty"`
+	File        string  `json:"file,omitempty"`
+	Cwd         string  `json:"cwd,omitempty"`
+	Preview     string  `json:"preview,omitempty"`
+	PreviewCode string  `json:"preview_code,omitempty"`
+	Created     int64   `json:"created,omitempty"`
+	Replied     int64   `json:"replied,omitempty"`
+	Rank        float64 `json:"rank,omitempty"`
+	SessionLink string  `json:"session_link,omitempty"`
 }
 
 // Chat 是聊天页的样子。Items 是上次 state 以后条目的变化：Full 时第一项是整份，界面依次套上（同桌面版的 Take）。
@@ -218,6 +220,8 @@ func (c *Core) state() State {
 			PreviewCode: r.Session.PreviewCode,
 			Created:     r.Session.Created,
 			Replied:     r.Session.Replied,
+			Rank:        r.Session.Rank,
+			SessionLink: h.RowLink(r.Session),
 		})
 	}
 	st.Side = c.side()

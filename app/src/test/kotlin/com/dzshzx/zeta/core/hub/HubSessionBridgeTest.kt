@@ -545,6 +545,11 @@ class HubSessionBridgeTest {
 
                 override fun setSortSync(sort: SessionSort): Boolean = true
 
+                override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
+                    recorded +=
+                        "move:${session.backend}/${session.id}->${target.backend}/${target.id}:$below"
+                }
+
                 override fun togglePin(backend: String, id: String) {
                     recorded += "pin:$backend/$id"
                 }

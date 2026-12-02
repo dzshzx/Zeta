@@ -239,18 +239,40 @@ private fun MenuPopup(
                 onDismissFinished = { if (!childOpen) child = null },
             ) {
                 child?.let { parent ->
-                    GlassPopupItem(
-                        text = parent.text,
-                        onClick = { childOpen = false },
-                        summary = parent.summary,
-                        showArrow = true,
-                        arrowRotation = { headerArrow },
+                    SecondaryMenuItems(
+                        parent = parent,
+                        headerArrow = headerArrow,
+                        onBack = { childOpen = false },
+                        onPick = pick,
                     )
-                    MenuDivider()
-                    parent.children.orEmpty().forEach { item -> MenuRow(item, true) { pick(item) } }
                 }
             }
         }
+    }
+}
+
+/** 二级玻璃菜单的内容：返回头、分隔线和子项；首个警示项前自动补一条分隔线。 */
+@Composable
+private fun SecondaryMenuItems(
+    parent: MenuItem,
+    headerArrow: Float,
+    onBack: () -> Unit,
+    onPick: (MenuItem) -> Unit,
+) {
+    GlassPopupItem(
+        text = parent.text,
+        onClick = onBack,
+        summary = parent.summary,
+        showArrow = true,
+        arrowRotation = { headerArrow },
+    )
+    MenuDivider()
+    val children = parent.children.orEmpty()
+    children.forEachIndexed { index, item ->
+        if (item.alert && index > 0 && !children[index - 1].alert) {
+            MenuDivider()
+        }
+        MenuRow(item, true) { onPick(item) }
     }
 }
 

@@ -22,6 +22,8 @@ internal class FakeSessionBridge(
 
     override fun setSortSync(sort: SessionSort): Boolean = true
 
+    override fun move(session: SessionRef, target: SessionRef, below: Boolean) = Unit
+
     override fun togglePin(backend: String, id: String) = Unit
 
     override fun listPins(): Set<String> = sessionList.pinnedKeys

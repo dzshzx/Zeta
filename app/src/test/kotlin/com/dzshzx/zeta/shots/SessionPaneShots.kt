@@ -48,6 +48,7 @@ class SessionPaneShots : ShotTest() {
         external: Boolean = false,
         archived: Boolean = false,
         live: Boolean = true,
+        sessionLink: String = "Claude Code conversation $id\ncwd: $cwd",
     ) =
         SessionSummary(
             id,
@@ -59,6 +60,7 @@ class SessionPaneShots : ShotTest() {
             external = external,
             archived = archived,
             live = live,
+            sessionLink = sessionLink,
         )
 
     private val sessions =
@@ -143,6 +145,7 @@ class SessionPaneShots : ShotTest() {
 
     private fun AndroidComposeTestRule<*, *>.longPress(text: String) {
         onNodeWithText(text).performTouchInput { longClick() }
+        mainClock.advanceTimeBy(600)
     }
 
     @Test
@@ -157,7 +160,22 @@ class SessionPaneShots : ShotTest() {
         shoot("pane-menu", prepare = { longPress("整理下载目录") }) { Pane() }
     }
 
-    /** 第一组标题右边的排序按钮点开：两种排法，当前的「最新回答」打勾。 */
+    /** 长按菜单展开「更多」二级菜单：选择、复制链接、导出、分享与分隔线下的删除。 */
+    @Test
+    fun menuMore() {
+        val hub = hub()
+        shoot(
+            "pane-menu-more",
+            prepare = {
+                longPress("整理下载目录")
+                tap(Strings.componentsMore())
+            },
+        ) {
+            Pane()
+        }
+    }
+
+    /** 第一组标题右边的排序按钮点开：三种排法，当前的「最新回答」打勾。 */
     @Test
     fun sort() {
         val hub = hub()
@@ -169,6 +187,14 @@ class SessionPaneShots : ShotTest() {
         }
     }
 
+    /** 手动排序下的「调整顺序」模式：顶栏换成标题和「完成」，每行右侧显示拖动手柄。 */
+    @Test
+    fun reorder() {
+        val hub = hub()
+        hub.sessionList.setSort(com.dzshzx.zeta.core.SessionSort.Manual)
+        shoot("pane-reorder", prepare = { tap(Strings.sidebarReorderShort()) }) { Pane() }
+    }
+
     @Test
     fun select() {
         val hub = hub()
@@ -176,9 +202,8 @@ class SessionPaneShots : ShotTest() {
             "pane-select",
             prepare = {
                 longPress("整理下载目录")
-                onNodeWithText(Strings.sidebarSelect()).performClick()
-                // 时钟不自己走：等菜单收起的动画放完再点下一行，不然这一下点在菜单的遮罩上
-                mainClock.advanceTimeBy(1_000)
+                tap(Strings.componentsMore())
+                tap(Strings.sidebarSelect())
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
             },
         ) {
@@ -186,7 +211,7 @@ class SessionPaneShots : ShotTest() {
         }
     }
 
-    /** 长按一个还在运行的对话点「结束对话」：先弹确认框（闲着的也问）。 */
+    /** 长按一个还在运行的对话点「结束」：先弹确认框（闲着的也问）。 */
     @Test
     fun end() {
         val hub = hub()
@@ -194,7 +219,7 @@ class SessionPaneShots : ShotTest() {
             "pane-end",
             prepare = {
                 longPress("修复登录页的布局")
-                onNodeWithText(Strings.chatEndChat()).performClick()
+                tap(Strings.sidebarEnd())
             },
         ) {
             Pane()
@@ -209,8 +234,8 @@ class SessionPaneShots : ShotTest() {
             "pane-end-many",
             prepare = {
                 longPress("侧栏迁到 Miuix")
-                onNodeWithText(Strings.sidebarSelect()).performClick()
-                mainClock.advanceTimeBy(1_000)
+                tap(Strings.componentsMore())
+                tap(Strings.sidebarSelect())
                 onNodeWithText("排查 web-01 磁盘告警").performClick()
                 onNodeWithText(Strings.sidebarEnd()).performClick()
             },
@@ -226,7 +251,8 @@ class SessionPaneShots : ShotTest() {
             "pane-delete",
             prepare = {
                 longPress("很久以前的对话")
-                onNodeWithText(Strings.sidebarDelete()).performClick()
+                tap(Strings.componentsMore())
+                tap(Strings.sidebarDelete())
             },
         ) {
             Pane()

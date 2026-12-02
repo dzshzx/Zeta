@@ -1,9 +1,15 @@
 package com.dzshzx.zeta.shots
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
@@ -14,7 +20,7 @@ import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 侧栏按设置里选的时间分组、排先后（「最新回答」「发起时间」），记录文件的修改时刻不参与；第一组标题右边的排序按钮点开菜单换排法。 不出图，合入前检查照跑。 */
+/** 侧栏的三种排法（「最新回答」「发起时间」「手动排序」）、调整顺序模式以及精简后的长按菜单。不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
     private val todayStart =
         Calendar.getInstance()
@@ -29,7 +35,14 @@ class SessionPaneSortTest : ShotTest() {
     private val day = 86_400_000L
     private val minute = 60_000L
 
-    private fun session(title: String, created: Long, replied: Long, updated: Long) =
+    private fun session(
+        title: String,
+        created: Long,
+        replied: Long,
+        updated: Long,
+        rank: Double = created.toDouble(),
+        sessionLink: String = "",
+    ) =
         SessionSummary(
             title,
             "/home/u/.claude/projects/-w/$title.jsonl",
@@ -39,9 +52,11 @@ class SessionPaneSortTest : ShotTest() {
             updated,
             created = created,
             replied = replied,
+            rank = rank,
+            sessionLink = sessionLink,
         )
 
-    /** 昨天发起、今天才回答；今天发起、回答得比它早；三天前发起和回答、但工具结果今天刚写过（updated 最新）。 */
+    /** 昨天发起、今天才回答；今天发起、回答得比它早；三天前发起和回答、但工具结果今天刚写过（updated 最新）且手动 rank 最高。 */
     private val sessions =
         listOf(
             session(
@@ -49,18 +64,22 @@ class SessionPaneSortTest : ShotTest() {
                 created = todayStart - day,
                 replied = todayStart + 30 * minute,
                 updated = todayStart + 31 * minute,
+                rank = 200.0,
+                sessionLink = "Claude Code conversation 昨天发起的\ncwd: /w",
             ),
             session(
                 "今天发起的",
                 created = todayStart + 5 * minute,
                 replied = todayStart + 10 * minute,
                 updated = todayStart + 10 * minute,
+                rank = 100.0,
             ),
             session(
                 "三天前的",
                 created = todayStart - 3 * day,
                 replied = todayStart - 3 * day,
                 updated = todayStart + 40 * minute,
+                rank = 300.0,
             ),
         )
 
@@ -97,12 +116,65 @@ class SessionPaneSortTest : ShotTest() {
     }
 
     @Test
-    fun sortButtonSwitchesTheOrder() {
+    fun manualSortGroupsIntoChatsAndOrdersByRank() {
+        show(SessionSort.Manual)
+        assertOrder(Strings.sidebarChats(), "三天前的", "昨天发起的", "今天发起的")
+        compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
+    }
+
+    @Test
+    fun sortButtonSwitchesTheOrderAndEntersReorderMode() {
         val hub = show(SessionSort.Replied)
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
-        compose.tap(Strings.sidebarSortCreated())
+        compose.tap(Strings.sidebarSortManual())
         settle()
-        assertEquals(SessionSort.Created, hub.sessionList.sort)
-        assertOrder("今天", "今天发起的", "更早", "昨天发起的", "三天前的")
+        assertEquals(SessionSort.Manual, hub.sessionList.sort)
+        assertOrder(Strings.sidebarChats(), "三天前的", "昨天发起的", "今天发起的")
+
+        compose.tap(Strings.sidebarReorderShort())
+        settle()
+        compose.onNodeWithText(Strings.sidebarReorder()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.commonDone()).assertIsDisplayed()
+        assertEquals(
+            3,
+            compose
+                .onAllNodesWithContentDescription(Strings.sidebarReorderHandle())
+                .fetchSemanticsNodes()
+                .size,
+        )
+
+        compose.tap(Strings.commonDone())
+        settle()
+        compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
+    }
+
+    @Test
+    fun streamlinedContextMenuAndCopyLinkInMoreSubmenu() {
+        show(SessionSort.Replied)
+        compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
+        settle()
+        // 主菜单：置顶、重命名、归档、结束 | 更多
+        compose.onNodeWithText(Strings.sidebarPin()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarRename()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarArchive()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarEnd()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.componentsMore()).assertIsDisplayed()
+
+        // 展开二级菜单「更多」：选择、复制链接、导出、分享 | 删除
+        compose.onNodeWithText(Strings.componentsMore()).performClick()
+        settle()
+        compose.onNodeWithText(Strings.sidebarSelect()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarCopyLink()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarExport()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarShare()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarDelete()).assertIsDisplayed()
+
+        compose.onNodeWithText(Strings.sidebarCopyLink()).performClick()
+        settle()
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        assertEquals(
+            "Claude Code conversation 昨天发起的\ncwd: /w",
+            cm.primaryClip?.getItemAt(0)?.text?.toString(),
+        )
     }
 }
