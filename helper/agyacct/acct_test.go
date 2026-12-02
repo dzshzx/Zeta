@@ -233,11 +233,15 @@ func verifyParsedAgyWindows(t *testing.T, snap accounts.Snapshot) {
 	}
 }
 
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'"
+}
+
 func writeFakeAgyScript(t *testing.T, dir, body string) (binPath, logPath string) {
 	t.Helper()
 	binPath = filepath.Join(dir, "fake-agy")
 	logPath = filepath.Join(dir, "argv.log")
-	script := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + logPath + "\n" + body + "\n"
+	script := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + shellQuote(logPath) + "\n" + body + "\n"
 	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +298,7 @@ EOF`)
 		home, _ := setupIsolatedAgyEnv(t)
 		writeFakeToken(t, home, "expired-token")
 		binDir := t.TempDir()
-		bin, _ := writeFakeAgyScript(t, binDir, `printf 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n' >&2; exit 1`)
+		bin, _ := writeFakeAgyScript(t, binDir, `printf '\n'; printf 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n' >&2; exit 1`)
 		t.Setenv("ZETA_AGY_BIN", bin)
 
 		_, err := QueryUsageJSON(context.Background(), home)
