@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,7 +77,7 @@ type lsItem struct {
 
 // cmdLs 列目录（listPath）：第一行概要，之后一行一项；读不了时只有第一行，带 error。
 func cmdLs(o *emitter, path string) {
-	l, err := listPath(path)
+	l, err := listPath(path, false)
 	if err != nil {
 		o.out(obj{"type": "zeta_ls", "path": normPath(path), "error": problemCode(err)})
 		return
@@ -88,12 +89,16 @@ func cmdLs(o *emitter, path string) {
 }
 
 // listPath 列目录。先只取名字和类型排好序（目录在前，再按名字不分大小写），再给前 maxList 项取大小和时间：
-// 几万个文件的目录也不会输出太多。读不了时是 fileProblem。
-func listPath(path string) (listing, error) {
+// 几万个文件的目录也不会输出太多。dirsOnly 为真时先只保留 dir 为真的文件夹（含指向目录的符号链接），再排序、截断，
+// Total 是过滤后的数量。读不了时是 fileProblem。
+func listPath(path string, dirsOnly bool) (listing, error) {
 	path = normPath(path)
 	entries, err := listDir(path)
 	if err != nil {
 		return listing{}, fileProblem(err)
+	}
+	if dirsOnly {
+		entries = slices.DeleteFunc(entries, func(e lsEntry) bool { return !e.dir })
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		a, b := entries[i], entries[j]

@@ -15,6 +15,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -80,6 +81,10 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 			defer l.wire.Unlock()
 		}
 		return l.devices.answerSessions(l, Call{Method: method, Params: params})
+	}
+	if method == "files.ls" && l.devices.hasListDirMock() {
+		l.mu.Unlock()
+		return l.devices.answerListDir(l.Host, Call{Method: method, Params: params})
 	}
 	c := Call{Method: method, Params: params}
 	if method == "quota.watch" {
@@ -228,12 +233,74 @@ func (d *Devices) Chats() int {
 	return len(d.chats)
 }
 
-// CheckDir 见 hub.Devices：照 DirProblems 答（没列的进得去）。
+// CheckDir 见 hub.Devices：先看 DirCheckErr（按路径或 "" 兜底），再照 DirProblems 答（没列的进得去）。
 func (d *Devices) CheckDir(_ sshlink.Host, path string) (string, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.checked = append(d.checked, path)
+	if err := d.DirCheckErr[path]; err != nil {
+		return "", err
+	}
+	if err := d.DirCheckErr[""]; err != nil {
+		return "", err
+	}
 	return d.DirProblems[path], nil
+}
+
+func (d *Devices) hasListDirMock() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.OnListDir != nil || d.DirsErr != nil || d.DirListings != nil
+}
+
+func (d *Devices) answerListDir(host string, c Call) (json.RawMessage, error) {
+	path := c.Str("path")
+	dirsOnly, _ := c.Params["dirs_only"].(bool)
+	d.mu.Lock()
+	onList := d.OnListDir
+	err := d.DirsErr[path]
+	if err == nil {
+		err = d.DirsErr[""]
+	}
+	listing, found := d.DirListings[path]
+	hasListings := d.DirListings != nil
+	d.mu.Unlock()
+
+	if onList != nil {
+		got, err := onList(host, path, dirsOnly)
+		if err != nil {
+			return nil, err
+		}
+		return marshalListing(path, got, dirsOnly)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if found {
+		return marshalListing(path, listing, dirsOnly)
+	}
+	if hasListings {
+		return nil, Refuse("no such directory", coreapi.FileMissing)
+	}
+	return marshalListing(path, coreapi.Listing{Path: path}, dirsOnly)
+}
+
+func marshalListing(path string, l coreapi.Listing, dirsOnly bool) (json.RawMessage, error) {
+	if l.Path == "" {
+		l.Path = path
+	}
+	entries := make([]coreapi.DirEntry, 0, len(l.Entries))
+	for _, e := range l.Entries {
+		if dirsOnly && !e.Dir {
+			continue
+		}
+		entries = append(entries, e)
+	}
+	l.Entries = entries
+	if l.Total == 0 {
+		l.Total = len(entries)
+	}
+	return json.Marshal(l)
 }
 
 // Checked 是查过的目录。
