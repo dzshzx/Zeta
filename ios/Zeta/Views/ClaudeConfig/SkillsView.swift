@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Skills（同桌面版 skills.go）：~/.claude/skills 下每个含 SKILL.md 的文件夹是一个。开关写 Claude Code 自己的 skillOverrides，
-/// 文件不动；从 ZIP 导入，已经有同名的先问替换不替换。账号同步的只列出来。
+/// Skills（同桌面版 skills.go）：工具的 Skill 目录（描述的 files.skills）下每个含 SKILL.md 的文件夹是一个。能单独启停的
+/// （caps.skillToggle）开关写工具自己的配置，文件不动；从 ZIP 导入，已经有同名的先问替换不替换。账号同步的、别的目录里的只列出来。
 struct SkillsView: View {
     let calls: ConfigCalls
     @State private var data: SkillsPage?
@@ -49,14 +49,12 @@ struct SkillsView: View {
                         }
                     }
                 } header: {
-                    // 能单独启停 Skill 的工具（Claude Code），这一段是账号同步来的（带启停状态）；其余是别的目录里只读的
-                    Text(calls.info.caps.skillToggle
-                        ? "账号同步 · \(String(synced.count))"
-                        : "其他目录 · \(String(synced.count))")
+                    // 有账号网站的工具，这一段是账号同步来的；没有的是别的目录里只读的
+                    Text(calls.info.names.site.isEmpty
+                        ? "其他目录 · \(String(synced.count))"
+                        : "账号同步 · \(String(synced.count))")
                 } footer: {
-                    Text(calls.info.caps.skillToggle
-                        ? "在 claude.ai 中管理，此处仅支持查看。"
-                        : "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能，此处仅支持查看。")
+                    syncedFooter
                 }
             }
         }
@@ -101,9 +99,21 @@ struct SkillsView: View {
             Text("用户安装 · \(String(data?.user.count ?? 0))")
         } footer: {
             let info = calls.info
-            Text(info.caps.skillToggle
-                ? String(localized: "安装在 \(info.files.skills)。关闭后文件仍会保留，但 \(info.names.short) 不再调用；修改对之后新建的对话生效。")
-                : String(localized: "安装在 \(info.files.skills)。\(info.names.title) 不支持单个技能开关，增删通过导入或删除完成。"))
+            VStack(alignment: .leading, spacing: 8) {
+                Text("安装在 \(info.files.skills)，修改对之后新建的对话生效。")
+                if info.caps.skillToggle { Text("关闭后文件仍会保留，但 \(info.names.short) 不再调用。") }
+            }
+        }
+    }
+
+    /// 只读那一组的说明：在账号网站上管的说网站，别的目录里的列出目录。
+    @ViewBuilder private var syncedFooter: some View {
+        let info = calls.info
+        if !info.names.site.isEmpty {
+            Text("在 \(info.names.site) 中管理，此处仅支持查看。")
+        } else if !info.files.readonlySkills.isEmpty {
+            let dirs = info.files.readonlySkills.joined(separator: String(localized: "、"))
+            Text("来自 \(dirs) 等目录的只读技能，此处仅支持查看。")
         }
     }
 

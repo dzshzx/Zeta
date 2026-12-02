@@ -82,12 +82,12 @@
         }
       }
     },
-    "%@/%@ 用于存放写给 %@ 的长期指令，所有项目通用。修改对之后新建的对话生效。": {
+    "%@ 用于存放写给 %@ 的长期指令，所有项目通用。修改对之后新建的对话生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@/%@ holds your standing instructions for %@, shared by all projects. Changes apply to conversations started afterwards."
+            "value": "%@ holds your standing instructions for %@, shared by all projects. Changes apply to conversations started afterwards."
           }
         }
       }
@@ -192,22 +192,22 @@
         }
       }
     },
-    "安装在 %@。%@ 不支持单个技能开关，增删通过导入或删除完成。": {
+    "安装在 %@，修改对之后新建的对话生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed in %@. %@ doesn’t support per-skill toggles; add or remove skills via import or delete."
+            "value": "Installed in %@. Changes apply to conversations started afterwards."
           }
         }
       }
     },
-    "安装在 %@。关闭后文件仍会保留，但 %@ 不再调用；修改对之后新建的对话生效。": {
+    "关闭后文件仍会保留，但 %@ 不再调用。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installed in %@. Turning one off keeps its files, but %@ stops using it. Changes apply to conversations started afterwards."
+            "value": "Turning one off keeps its files, but %@ stops using it."
           }
         }
       }
@@ -2384,22 +2384,22 @@
         }
       }
     },
-    "Claude 账号的连接器": {
+    "%@ 账号的连接器": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude account connectors"
+            "value": "%@ account connectors"
           }
         }
       }
     },
-    "在 claude.ai 中管理，此处仅支持查看。": {
+    "在 %@ 中管理，此处仅支持查看。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Managed on claude.ai; view only here."
+            "value": "Managed on %@; view only here."
           }
         }
       }
@@ -6046,12 +6046,22 @@
         }
       }
     },
-    "打开页面后，使用要添加的账号登录并授权，随后获取页面显示的授权码。": {
+    "打开页面后，%@，随后获取页面显示的授权码。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Sign in with the account to add and authorize; the page then shows an authorization code."
+            "value": "Open the link, %@; the page then shows an authorization code."
+          }
+        }
+      }
+    },
+    "使用要添加的账号登录并授权": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sign in with the account to add and authorize"
           }
         }
       }
@@ -7044,18 +7054,22 @@
         }
       }
     },
-    "打开页面后，使用 Google 账号登录并授权；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。": {
+    "打开页面后，%@；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Open the link to sign in with Google and authorize; then copy the authorization code or the full callback URL after redirect."
+            "value": "Open the link, %@; then copy the authorization code shown, or the full callback URL after the redirect."
           }
-        },
-        "zh-Hans": {
+        }
+      }
+    },
+    "使用 %@ 账号登录并授权": {
+      "localizations": {
+        "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "打开页面后，使用 Google 账号登录并授权；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。"
+            "value": "sign in with your %@ account and authorize"
           }
         }
       }
@@ -7156,22 +7170,6 @@
         }
       }
     },
-    "~/.gemini/config/rules/AGENTS.md 存放所有工作区通用的全局规则。修改对之后新建的对话生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/.gemini/config/rules/AGENTS.md holds global rules shared across all workspaces. Changes apply to conversations started afterwards."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/.gemini/config/rules/AGENTS.md 存放所有工作区通用的全局规则。修改对之后新建的对话生效。"
-          }
-        }
-      }
-    },
     "工作区与规则目录": {
       "localizations": {
         "en": {
@@ -7188,18 +7186,22 @@
         }
       }
     },
-    "工作区根目录的 AGENTS.md（或 GEMINI.md）和 .agents/rules 下的 .md 规则文件。": {
+    "工作区根目录的 %@ 和 %@ 下的 .md 规则文件。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AGENTS.md (or GEMINI.md) at the workspace root and .md rule files under .agents/rules."
+            "value": "%@ at the workspace root and .md rule files under %@."
           }
-        },
-        "zh-Hans": {
+        }
+      }
+    },
+    "%@（或 %@）": {
+      "localizations": {
+        "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "工作区根目录的 AGENTS.md（或 GEMINI.md）和 .agents/rules 下的 .md 规则文件。"
+            "value": "%@ (or %@)"
           }
         }
       }
@@ -7364,38 +7366,6 @@
         }
       }
     },
-    "来自 ~/.agents/skills 或 skills.json 声明的目录，此处仅支持查看。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Loaded from ~/.agents/skills or directories declared in skills.json; read-only here."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "来自 ~/.agents/skills 或 skills.json 声明的目录，此处仅支持查看。"
-          }
-        }
-      }
-    },
-    "安装在 ~/.gemini/config/skills。关闭后文件仍会保留，但 Antigravity 不再调用；修改对之后新建的对话生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installed in ~/.gemini/config/skills. Turning one off keeps its files, and Antigravity stops using it; changes apply to conversations started afterwards."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "安装在 ~/.gemini/config/skills。关闭后文件仍会保留，但 Antigravity 不再调用；修改对之后新建的对话生效。"
-          }
-        }
-      }
-    },
     "此文件夹缺少 SKILL.md，%@ 不会将其识别为 Skill。": {
       "localizations": {
         "en": {
@@ -7542,12 +7512,12 @@
         }
       }
     },
-    "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能，此处仅支持查看。": {
+    "来自 %@ 等目录的只读技能，此处仅支持查看。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Read-only skills from workspace .agents/skills, ~/.agents/skills, and enabled plugins."
+            "value": "Read-only skills from %@ and other directories; view only here."
           }
         }
       }
@@ -7642,8 +7612,15 @@
     "暂未配置钩子": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No hooks configured" } } }
     },
-    "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Shows user (~/.gemini/config/hooks.json), project (.agents/hooks.json), and read-only plugin hooks." } } }
+    "聚合展示用户级（%@）、项目级（%@）与只读插件钩子。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shows user (%@), project (%@), and read-only plugin hooks."
+          }
+        }
+      }
     },
     "只读": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Read-only" } } }
@@ -7672,8 +7649,15 @@
     "未发现 Sidecar 服务": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No sidecars discovered" } } }
     },
-    "在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Toggle discovered user and plugin sidecars in ~/.gemini/config/config.json." } } }
+    "在 %@ 中启停已发现的用户与插件 Sidecar 服务。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toggle discovered user and plugin sidecars in %@."
+          }
+        }
+      }
     },
     "读取 Sidecars 失败": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Failed to load sidecars" } } }

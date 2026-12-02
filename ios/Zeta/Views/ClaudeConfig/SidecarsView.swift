@@ -34,7 +34,8 @@ struct SidecarsView: View {
                     LoadingRow()
                 }
             } footer: {
-                Text("在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。")
+                let file = calls.info.files.sidecars
+                if !file.isEmpty { Text("在 \(file) 中启停已发现的用户与插件 Sidecar 服务。") }
             }
         }
         .navigationTitle("Sidecars")

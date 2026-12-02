@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 记忆与规则（同桌面版 memory.go）：有自动记忆的工具读写用户指令（如 ~/.claude/CLAUDE.md）与各项目自动记忆；
-/// 列规则文件的（描述的 caps.ruleFiles，Antigravity）读写全局规则 ~/.gemini/config/rules 与工作区的 AGENTS.md、.agents/rules。
+/// 记忆与规则（同桌面版 memory.go）：所有项目通用的指令文件（描述的 files.globalRules），加上各项目的自动记忆
+/// （caps.autoMemory），或工作区根上的项目指令文件与规则目录里的规则文件（caps.ruleFiles）。说明里的文件名、路径都取描述的 files。
 struct MemoryView: View {
     let calls: ConfigCalls
     let cwd: String
@@ -33,24 +33,24 @@ struct MemoryView: View {
             } header: {
                 Text(rules ? "全局规则" : "用户指令")
             } footer: {
-                Text(rules
-                    ? String(localized: "~/.gemini/config/rules/AGENTS.md 存放所有工作区通用的全局规则。修改对之后新建的对话生效。")
-                    : String(localized: """
-                        \(info.files.configDir)/\(info.files.instructions) 用于存放写给 \(info.names.short) 的长期指令，\
-                        所有项目通用。修改对之后新建的对话生效。
-                        """))
+                if !info.files.globalRules.isEmpty {
+                    Text("\(info.files.globalRules) 用于存放写给 \(info.names.short) 的长期指令，所有项目通用。修改对之后新建的对话生效。")
+                }
             }
             Section {
                 if let data { autoMemoryRows(data) } else { LoadingRow() }
             } header: {
                 Text(rules ? "工作区与规则目录" : "自动记忆")
             } footer: {
-                Text(rules
-                    ? String(localized: "工作区根目录的 AGENTS.md（或 GEMINI.md）和 .agents/rules 下的 .md 规则文件。")
-                    : String(localized: """
-                        \(info.names.short) 会在对话中自动记录你的偏好、纠正内容与项目背景。\
-                        此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。
-                        """))
+                VStack(alignment: .leading, spacing: 8) {
+                    if !workspaceRulesNote.isEmpty { Text(workspaceRulesNote) }
+                    if info.caps.autoMemory {
+                        Text("""
+                            \(info.names.short) 会在对话中自动记录你的偏好、纠正内容与项目背景。\
+                            此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。
+                            """)
+                    }
+                }
             }
             if let data, data.index != nil || rules {
                 filesSection(data)
@@ -63,6 +63,15 @@ struct MemoryView: View {
     }
 
     private func reload() { Task { await load() } }
+
+    /// 工作区里读的规则文件：根上的项目指令文件和规则目录下的 .md；没有规则目录时为空。
+    private var workspaceRulesNote: String {
+        let files = info.files
+        guard !files.rulesDir.isEmpty else { return "" }
+        let root = files.instructionsAlt.isEmpty
+            ? files.instructions : String(localized: "\(files.instructions)（或 \(files.instructionsAlt)）")
+        return String(localized: "工作区根目录的 \(root) 和 \(files.rulesDir) 下的 .md 规则文件。")
+    }
 
     private func load() async {
         do {

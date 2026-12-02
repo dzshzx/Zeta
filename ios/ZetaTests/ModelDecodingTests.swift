@@ -156,13 +156,17 @@ struct ModelDecodingTests {
         let json = #"""
             {"harnesses":[
              {"name":"claude","names":{"title":"Claude Code","short":"Claude","cli":"Claude Code","command":"claude",
-              "emoji":"x"},"caps":{"mcp_panel":true,"effort":"fixed","effort_levels":["low","high"],"teleport":true},
+              "site":"claude.ai","emoji":"x"},"files":{"global_rules":"~/.claude/CLAUDE.md"},
+              "caps":{"mcp_panel":true,"effort":"fixed","effort_levels":["low","high"],"teleport":true},
               "tools":[{"name":"Read","label":"读取文件","label_code":"toolRead","common":true},
                        {"name":"Task","label":"子任务"}],
               "subagent_models":[{"value":"","label":"默认"},{"value":"opus","label":"Opus"}],"future":{"a":1}},
              {"name":"codex","names":{"title":"Codex"}},
-             {"name":"agy","names":{"title":"Antigravity"},"login":"code_or_url","relay":{"url_optional":true},
-              "caps":{"sandbox":true,"pages":["agy_settings","agy_later"]},"tools":null}
+             {"name":"agy","names":{"title":"Antigravity","provider":"Google"},"login":"code_or_url",
+              "files":{"instructions":"AGENTS.md","instructions_alt":"GEMINI.md","rules_dir":".agents/rules",
+               "readonly_skills":[".agents/skills","~/.agents/skills"],"hooks":"~/.gemini/config/hooks.json",
+               "project_hooks":".agents/hooks.json","sidecars":"~/.gemini/config/config.json"},
+              "relay":{"url_optional":true},"caps":{"sandbox":true,"pages":["agy_settings","agy_later"]},"tools":null}
             ]}
             """#
         let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(json.utf8)).harnesses
@@ -175,15 +179,26 @@ struct ModelDecodingTests {
         #expect(claude.caps.effortLevels == ["low", "high"])
         #expect(claude.commonTools == ["Read"])
         #expect(claude.toolLabel("Task") == "子任务")
-        #expect(claude.toolLabel("mcp__github__create_issue") == "github · create_issue")
         #expect(claude.toolLabel("Other") == "Other")
         #expect(claude.modelLabel("OPUS") == "Opus")
         #expect(claude.modelLabel("") == "默认")
+        #expect(claude.names.site == "claude.ai")
+        #expect(claude.names.provider.isEmpty)
+        #expect(claude.files.globalRules == "~/.claude/CLAUDE.md")
         #expect(claude.files.instructions.isEmpty)
+        #expect(claude.files.readonlySkills.isEmpty)
         #expect(HarnessInfo.find(list, "")?.name == "claude")
 
         let agy = try #require(HarnessInfo.find(list, "agy"))
         #expect(agy.login == HarnessInfo.loginCodeOrURL)
+        #expect(agy.names.provider == "Google")
+        #expect(agy.names.site.isEmpty)
+        #expect(agy.files.instructionsAlt == "GEMINI.md")
+        #expect(agy.files.rulesDir == ".agents/rules")
+        #expect(agy.files.readonlySkills == [".agents/skills", "~/.agents/skills"])
+        #expect(agy.files.hooks == "~/.gemini/config/hooks.json")
+        #expect(agy.files.projectHooks == ".agents/hooks.json")
+        #expect(agy.files.sidecars == "~/.gemini/config/config.json")
         #expect(agy.relay.urlOptional)
         #expect(agy.tools.isEmpty)
         #expect(agy.caps.pages.compactMap(HarnessPage.init(rawValue:)) == [.agySettings])

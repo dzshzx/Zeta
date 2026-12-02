@@ -360,8 +360,10 @@ struct McpState: Decodable, Sendable, Hashable {
     let issue: String
 }
 
+/// 账号的连接器：name 是原名，登录等操作用它；label 是核心给的显示名。
 struct McpConnector: Decodable, Sendable, Hashable {
     let name: String
+    let label: String
     let state: McpState
 }
 

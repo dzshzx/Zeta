@@ -51,17 +51,33 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
         @Zeroed var cli = ""
         /// 终端里的命令（claude、agy）
         @Zeroed var command = ""
+        /// 账号的网站（claude.ai）：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时为空
+        @Zeroed var site = ""
+        /// 登录用的账号是哪家的（Google）；为空时登录页只说「要添加的账号」
+        @Zeroed var provider = ""
     }
 
-    /// 给人看的文件名和路径（家目录写成 ~）。
+    /// 给人看的文件名和路径（家目录写成 ~，工作区里的写相对路径）。
     struct Files: Decodable, Sendable, Hashable {
         /// 项目指令文件名（CLAUDE.md、AGENTS.md）
         @Zeroed var instructions = ""
+        /// 也认的另一个项目指令文件名（GEMINI.md），没有时为空
+        @Zeroed var instructionsAlt = ""
+        /// 所有项目通用的用户级指令或规则文件
+        @Zeroed var globalRules = ""
+        /// 工作区里放规则文件（.md）的目录，没有时为空
+        @Zeroed var rulesDir = ""
         /// 自动记忆的索引文件名，没有自动记忆时为空
         @Zeroed var memoryIndex = ""
         @Zeroed var configDir = ""
         @Zeroed var agents = ""
         @Zeroed var skills = ""
+        /// skills 之外这种工具也加载、Zeta 只读的 Skill 目录
+        @Zeroed var readonlySkills: [String] = []
+        /// 钩子页的用户级、项目级钩子文件，Sidecars 页启停服务写的配置文件；没有这些页时为空
+        @Zeroed var hooks = ""
+        @Zeroed var projectHooks = ""
+        @Zeroed var sidecars = ""
     }
 
     struct Relay: Decodable, Sendable, Hashable {
@@ -112,14 +128,9 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     /// 编辑页上逐个勾选的常用工具，按描述里的先后。
     var commonTools: [String] { tools.filter(\.common).map(\.name) }
 
-    /// 工具调用名的叫法：表里有就用表里的；MCP 工具（mcp__服务器__工具）写成「服务器 · 工具」；都不是照名字。
+    /// 工具调用名的叫法：表里有就用表里的，没有照名字。
     func toolLabel(_ tool: String) -> String {
-        if let found = tools.first(where: { $0.name == tool }) { return found.label }
-        if tool.hasPrefix("mcp__") {
-            let parts = tool.dropFirst(5).split(separator: "__", maxSplits: 1)
-            if parts.count == 2 { return "\(parts[0]) · \(parts[1])" }
-        }
-        return tool
+        tools.first { $0.name == tool }?.label ?? tool
     }
 
     /// Subagent 模型的叫法：表里有就用表里的（不分大小写），没有照原值。
@@ -166,9 +177,14 @@ extension HarnessInfo {
 
 extension HarnessInfo.Files: ZeroValue {
     enum CodingKeys: String, CodingKey {
-        case instructions, agents, skills
+        case instructions, agents, skills, hooks, sidecars
+        case instructionsAlt = "instructions_alt"
+        case globalRules = "global_rules"
+        case rulesDir = "rules_dir"
         case memoryIndex = "memory_index"
         case configDir = "config_dir"
+        case readonlySkills = "readonly_skills"
+        case projectHooks = "project_hooks"
     }
 
     static var zero: Self { Self() }
