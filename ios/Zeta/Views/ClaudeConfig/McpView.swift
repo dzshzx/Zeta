@@ -45,7 +45,7 @@ struct McpView: View {
             if let connectors = status?.connectors, !connectors.isEmpty {
                 Section {
                     ForEach(connectors, id: \.name) { connector in
-                        LabeledContent(connector.label, value: McpLabels.state(connector.state))
+                        LabeledContent(connector.shownName, value: McpLabels.state(connector.state))
                     }
                 } header: {
                     Text("\(calls.info.names.short) 账号的连接器")
