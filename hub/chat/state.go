@@ -135,7 +135,7 @@ func applyState(s State, line []byte, full bool) (State, error) {
 	return s, err
 }
 
-// StatusIn 是等待指示旁的那句用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，旧核心没给时是 Status。
+// StatusIn 是等待指示旁的那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
 func (s State) StatusIn(locale string) string {
 	return locales.Msg{Key: s.StatusCode, Args: s.StatusArgs}.InOr(locale, s.Status)
 }

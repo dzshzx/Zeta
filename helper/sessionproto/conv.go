@@ -18,7 +18,7 @@ type Todo struct {
 	ContentCode string `json:"content_code,omitempty"`
 }
 
-// ContentIn 是 Content 在语言 lang 里怎么说：兜底标题按种类码出字，Claude 给的标题照原文。
+// ContentIn 是 Content 在语言 lang 里怎么说：兜底标题有种类码，Claude 给的标题没有，取字规则见 `locales.Msg.InOr`。
 func (t Todo) ContentIn(lang string) string {
 	return locales.Msg{Key: t.ContentCode, Args: map[string]any{"id": t.Key}}.InOr(lang, t.Content)
 }

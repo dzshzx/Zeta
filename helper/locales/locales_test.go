@@ -149,3 +149,21 @@ func TestMsgInOr(t *testing.T) {
 		t.Errorf("没有种类码：%q", got)
 	}
 }
+
+// 嵌在参数里的话（核心自己的 Msg，或客户端从 JSON 解回来的 {code, args}）有不认识的种类码时，整句用附带的原文；
+// 都认识时照常按语言出字。
+func TestMsgInOrNested(t *testing.T) {
+	const text = "未发送：新核心的原因"
+	newer := M("noticeNotSent", "reason", M("reasonFromNewerCore"))
+	decoded := M("noticeNotSent", "reason", map[string]any{"code": "reasonFromNewerCore"})
+	if got := newer.InOr("en", text); got != text {
+		t.Errorf("嵌着不认识的种类码：%q", got)
+	}
+	if got := decoded.InOr("en", text); got != text {
+		t.Errorf("解回来的嵌着不认识的种类码：%q", got)
+	}
+	known := M("noticeNotSent", "reason", M("noticeStopped"))
+	if got := known.InOr("en", text); got != known.In("en") || got == text {
+		t.Errorf("嵌着认识的种类码：%q", got)
+	}
+}

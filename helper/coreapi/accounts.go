@@ -269,7 +269,7 @@ type QuotaWindow struct {
 	LabelCode string `json:"labelCode,omitempty"`
 }
 
-// LabelIn 是窗口的名字用界面语言 locale 说出来的文字；核心没给种类码时（服务器给的原文、旧核心）是 Label。
+// LabelIn 是窗口的名字用界面语言 locale 说出来的文字：服务器给的原文没有种类码，取字规则见 `locales.Msg.InOr`。
 func (w QuotaWindow) LabelIn(locale string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(locale, w.Label)
 }

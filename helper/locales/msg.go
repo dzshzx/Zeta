@@ -34,16 +34,49 @@ func M(key string, args ...any) Msg {
 // In 是这句话在语言 lang 里怎么说（"" 是源语言简体中文；没有译文时也是源语言）。文字表里没有这个键时是键名本身。
 func (m Msg) In(lang string) string { return Catalog.Format(lang, m.Key, m.argsIn(lang)) }
 
-// InOr 是核心推来的一句话在语言 lang 里怎么说，text 是核心附带的源语言原文。没有种类码，或文字表里没有这个键（出字的
-// 中枢、客户端比核心旧，核心带来了新加的种类码）时是 text，不显示种类码。
+// InOr 是核心推来的一句话在语言 lang 里怎么说，text 是核心附带的源语言原文。没有种类码，或这句话、嵌在参数里的话有
+// 文字表里没有的种类码（出字的中枢、客户端比核心旧，核心带来了新加的码）时整句是 text，不显示种类码。
 func (m Msg) InOr(lang, text string) string {
-	if m.Key == "" {
-		return text
-	}
-	if _, _, ok := Catalog.Message("", m.Key); !ok {
+	if m.Key == "" || !m.known() {
 		return text
 	}
 	return m.In(lang)
+}
+
+// known：这句话和嵌在参数里的话，种类码都在文字表里。
+func (m Msg) known() bool {
+	if _, _, ok := Catalog.Message("", m.Key); !ok {
+		return false
+	}
+	for _, v := range m.Args {
+		switch v := v.(type) {
+		case Msg:
+			if !v.known() {
+				return false
+			}
+		case []Msg:
+			for _, n := range v {
+				if !n.known() {
+					return false
+				}
+			}
+		case map[string]any:
+			if n, ok := decoded(v); ok && !n.known() {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// decoded 是客户端从 JSON 解回来的一句话（带 code 的 map）；不是时 ok 为假。
+func decoded(v map[string]any) (Msg, bool) {
+	code, ok := v["code"].(string)
+	if !ok {
+		return Msg{}, false
+	}
+	args, _ := v["args"].(map[string]any)
+	return Msg{Key: code, Args: args}, true
 }
 
 // argsIn 是出字用的参数：嵌着的话按 lang 说出来。没有嵌着的话时就是 Args。
@@ -56,13 +89,12 @@ func (m Msg) argsIn(lang string) map[string]any {
 			said = v.In(lang)
 		case []Msg:
 			said = joinIn(lang, v)
-		case map[string]any: // 客户端从 JSON 解回来的一句话
-			code, ok := v["code"].(string)
+		case map[string]any:
+			n, ok := decoded(v)
 			if !ok {
 				continue
 			}
-			args, _ := v["args"].(map[string]any)
-			said = Msg{Key: code, Args: args}.In(lang)
+			said = n.In(lang)
 		default:
 			continue
 		}

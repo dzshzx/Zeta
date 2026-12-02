@@ -12,14 +12,14 @@ import (
 // 显示时再出字：换了语言跟着变。这里是存下来的出错怎么说。
 
 // ErrorText 是 err 按界面现在的语言怎么说：核心答的出错（*hostlink.ReplyError，code 是核心文字表的键）按 code 和 args
-// 重新出字；别的（包了一层的、主机或 Claude Code 给的原文）是 err.Error()。err 为 nil 时是空。
+// 重新出字（取字规则见 `corelocales.Msg.InOr`）；别的（包了一层的、主机或 Claude Code 给的原文）是 err.Error()。err 为 nil 时是空。
 func ErrorText(err error) string {
 	if err == nil {
 		return ""
 	}
 	var refusal *hostlink.ReplyError
 	if errors.As(err, &refusal) && err.Error() == refusal.Message {
-		return corelocales.Msg{Key: refusal.Code(), Args: refusal.Args}.InOr(i18n.Locale(), err.Error())
+		return corelocales.Msg{Key: refusal.Code(), Args: refusal.Args}.InOr(i18n.Locale(), refusal.Message)
 	}
 	return err.Error()
 }

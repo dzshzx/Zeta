@@ -88,7 +88,7 @@ type Turn struct {
 	Code string `json:"code"`
 }
 
-// Said 是结局那句用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，旧核心没给时是 Text。
+// Said 是结局那句用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
 func (t Turn) Said(locale string) string {
 	return locales.Msg{Key: t.Code}.InOr(locale, t.Text)
 }
