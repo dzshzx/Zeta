@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -156,5 +157,61 @@ func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
 	ah.do(func() {})
 	if link == nil || !link.Closed() {
 		t.Fatal("取消在途后台打开并收尾后，空闲对话连接还留着")
+	}
+}
+
+// 不在眼前时若有在途核心 RPC（如 system.agy_update），对话连接留着；调用结束后空闲下来再关。
+func TestAwayKeepsChatConnWhileCoreCallInFlight(t *testing.T) {
+	d := hubtest.NewDevices()
+	callEntered := make(chan struct{})
+	release := make(chan struct{})
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "system.agy_update" {
+				close(callEntered)
+				<-release
+				return json.RawMessage(`{"ok":true,"before":"1.5.21","version":"1.5.22"}`), nil
+			}
+			return nil, nil
+		})
+	}
+	ah := newAsyncHub(t, d)
+	var (
+		id string
+		r  *Remote
+	)
+	ah.do(func() {
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = x.ID
+		ah.hub.Start()
+		r = ah.hub.Remote(id)
+	})
+	callDone := make(chan error, 1)
+	go func() {
+		_, err := r.Core.Caller().Call(context.Background(), "system.agy_update", map[string]any{})
+		callDone <- err
+	}()
+	<-callEntered
+
+	var link *hubtest.ChatLink
+	ah.do(func() {
+		link = d.Chat(id)
+		ah.hub.SetAway(true)
+	})
+	if link == nil || link.Closed() {
+		t.Fatal("核心 RPC 还在途，切后台不该关对话连接")
+	}
+
+	close(release)
+	if err := <-callDone; err != nil {
+		t.Fatalf("核心 RPC 失败：%v", err)
+	}
+	ah.do(func() {})
+	if !link.Closed() {
+		t.Fatal("核心 RPC 结束后且仍在后台，空闲对话连接还留着")
 	}
 }

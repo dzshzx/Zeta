@@ -99,7 +99,7 @@ type Hub struct {
 	onConvEvent     func(ConvEvent)               // 全部活跃对话的结构化事件回调（events.go）
 	hasEventHandler atomic.Bool                   // 是否注册了 onConvEvent（避免影响未监听时的同步清 busy）
 	trackRunning    bool                          // 是否按 conv.activity 自动在后台接回进行中会话（Android 启用）
-	away            bool                          // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
+	away            atomic.Bool                   // 界面不在眼前：不订阅会话列表，闲着的对话连接关掉（away.go）
 	bg              map[string]*BackgroundSession // 后台活跃对话（定时任务、通知触发、openRunning），按 ConvID
 	opening         []*openingConv                // 正在进行 conv.open 的在途请求（open.go）
 	forking         []*forkingConv                // 正在进行 conv.fork 的在途请求（fork.go）
@@ -347,7 +347,7 @@ func (h *Hub) Refresh() {
 	}
 	h.changed()
 	for _, id := range listed {
-		if h.away || h.Off(id) {
+		if h.away.Load() || h.Off(id) {
 			h.unwatch(id) // 会话留着上次的
 			delete(h.problems, id)
 			continue

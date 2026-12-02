@@ -96,5 +96,19 @@ private fun parseCliUpdate(result: JsonElement?): ClaudeUpdate {
     )
 }
 
+/** 一次核心 CLI 更新的结果摘要：成了说新旧版本或已是最新，没成说输出里的最后非空行（不含外层「更新失败：」前缀）。 */
+internal fun cliUpdateDetail(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
+    val after = u.version
+    return when {
+        !u.ok -> u.output.lines().lastOrNull { it.isNotBlank() } ?: cliUpdateFallbackError(harness)
+        after != null && after != u.before ->
+            Strings.settingsClaudeUpdateUpdated(u.before ?: Strings.commonNotInstalled(), after)
+        else -> Strings.updateUpToDate()
+    }
+}
+
+internal fun cliUpdateFallbackError(harness: String): String =
+    Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
+
 /** 一串字符串写成 JSON 数组（核心方法的参数用）。 */
 fun jsonStrings(values: Iterable<String>): JsonArray = JsonArray(values.map { JsonPrimitive(it) })

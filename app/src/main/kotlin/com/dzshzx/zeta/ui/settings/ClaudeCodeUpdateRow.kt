@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.cliUpdateDetail
 import com.dzshzx.zeta.core.cliVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.installCli
@@ -138,15 +139,6 @@ internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): 
 
 /** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */
 internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
-    val after = u.version
-    val fallbackError = Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
-    return when {
-        !u.ok ->
-            Strings.settingsClaudeUpdateFailed(
-                u.output.lines().lastOrNull { it.isNotBlank() } ?: fallbackError,
-            )
-        after != null && after != u.before ->
-            Strings.settingsClaudeUpdateUpdated(u.before ?: Strings.commonNotInstalled(), after)
-        else -> Strings.updateUpToDate()
-    }
+    val detail = cliUpdateDetail(u, harness)
+    return if (u.ok) detail else Strings.settingsClaudeUpdateFailed(detail)
 }

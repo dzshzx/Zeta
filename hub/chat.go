@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"log"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -74,6 +75,9 @@ type chatConn struct {
 	searchMu   sync.Mutex
 	searchName int64
 	searchHit  func(session, snippet string, item *hostlink.Session)
+	// 在途的 Remote.Core RPC 数量（含 system.*_update 等长时核心调用）：> 0 时 SetAway 不关连接，归零且仍 away 时再收。
+	// 只由 remoteCaller.Call 计入，避免连接初始化探针（system.harnesses）把空闲连接拖着不关。
+	remoteInFlight atomic.Int32
 }
 
 // slowCall：一个请求等应答超过这么久就记进运行日志。
