@@ -136,3 +136,16 @@ func TestAgyAgentsLeaveEffortAlone(t *testing.T) {
 		t.Errorf("saved:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// 读出来的 Subagent 带着各工具给人看的叫法：描述里有的用它的叫法（按请求的语言），MCP 工具写成「服务器 · 工具」，别的照名字。
+func TestAgentsCarryToolLabels(t *testing.T) {
+	home, c := newHost(t)
+	write(t, filepath.Join(home, ".claude", "agents", "a.md"),
+		"---\nname: a\ndescription: d\ntools: Read, mcp__github__create_issue, mcp__phone, Custom\n---\n\np\n")
+	if got := c.Agents()[0].ToolLabels; !slices.Equal(got, []string{"读取文件", "github · create_issue", "phone", "Custom"}) {
+		t.Fatalf("叫法 %q", got)
+	}
+	if got := c.In("en").Agents()[0].ToolLabels; got[0] != "Read files" {
+		t.Fatalf("英文的叫法 %q", got)
+	}
+}

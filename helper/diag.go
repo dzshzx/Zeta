@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/redact"
 )
 
@@ -30,9 +31,11 @@ const (
 	diagDebug    = "debug"
 )
 
-// diagFile 是一个能看的日志文件。Modified 是毫秒；Title 是对话标题，只有在跑的有。
+// diagFile 是一个能看的日志文件。Modified 是毫秒；Title 是对话标题，只有在跑的有；Harness 是调试日志属于哪种工具（工具名），
+// 只有 debug 一类有。
 type diagFile struct {
 	Kind     string `json:"kind"`
+	Harness  string `json:"harness,omitempty"`
 	Path     string `json:"path"`
 	Size     int64  `json:"size"`
 	Modified int64  `json:"modified"`
@@ -56,8 +59,14 @@ func (e *env) diagCache() string { return filepath.Dir(e.hosts) }
 func diagFilesMethod(e *env, _ oneShotParams) (any, error) {
 	files := diagRunningFiles(e)
 	files = append(files, newestFiles(diagFinished, e.diagCache()+"/stderr", ".log", diagFinishedLimit)...)
-	debug := newestFiles(diagDebug, e.claude+"/debug", "", diagDebugLimit)
-	debug = append(debug, newestFiles(diagDebug, e.agy+"/log", ".log", diagDebugLimit)...)
+	var debug []diagFile
+	for _, d := range harnessdef.All {
+		dir, suffix := harnessOf(d).debugLogs(e)
+		for _, f := range newestFiles(diagDebug, dir, suffix, diagDebugLimit) {
+			f.Harness = d.Name()
+			debug = append(debug, f)
+		}
+	}
 	sortNewest(debug)
 	files = append(files, debug...)
 	return diagFilesReply{Files: files}, nil
@@ -152,7 +161,8 @@ func diagTailMethod(e *env, p oneShotParams) (any, error) {
 	return diagTailReply{Text: text, Size: size, Truncated: truncated}, nil
 }
 
-// diagReadable：只许读 diag.files 列的那几处：~/.claude/debug/ 下的，这个包的 stderr/ 下的，和托管目录的 err.log。
+// diagReadable：只许读 diag.files 列的那几处：各工具的调试日志目录下的（harness.debugLogs），这个包的 stderr/ 下的，
+// 和托管目录的 err.log。
 // 路径要是绝对的、规整的（没有 .、..、连着的斜杠）。
 func diagReadable(e *env, path string) bool {
 	if !strings.HasPrefix(path, "/") || filepath.Clean(path) != path {
@@ -162,8 +172,13 @@ func diagReadable(e *env, path string) bool {
 		rest, ok := strings.CutPrefix(path, dir+"/")
 		return ok && rest != "" && !strings.Contains(rest, "/")
 	}
-	if child(e.claude+"/debug") || child(e.diagCache()+"/stderr") || (child(e.agy+"/log") && strings.HasSuffix(path, ".log")) {
+	if child(e.diagCache() + "/stderr") {
 		return true
+	}
+	for _, d := range harnessdef.All {
+		if dir, suffix := harnessOf(d).debugLogs(e); child(dir) && strings.HasSuffix(path, suffix) {
+			return true
+		}
 	}
 	rest, ok := strings.CutPrefix(path, e.hosts+"/")
 	key, file, two := strings.Cut(rest, "/")

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // BrowserTool 是手机浏览器工具去掉前缀后的名字（mcp__phone__browser）。
@@ -427,9 +428,8 @@ func presentMcpOrGenericTool(name string, in map[string]any, pretty func() strin
 	if tool, ok := PhoneToolSuffix(name); ok {
 		return presentPhoneTool(tool, in, pretty, lang)
 	}
-	if rest, ok := strings.CutPrefix(name, "mcp__"); ok {
-		parts := strings.SplitN(rest, "__", 2)
-		return lookText(IconPuzzle, strings.Join(parts, " · "), pretty())
+	if label, ok := sessionproto.McpToolLabel(name); ok {
+		return lookText(IconPuzzle, label, pretty())
 	}
 	// Antigravity 的写法 mcp_<服务器>_<工具>：分得出服务器的已由 helper/agystore 规范成 mcp__ 写法，到这里的分不出，整段作标题
 	if rest, ok := strings.CutPrefix(name, "mcp_"); ok {

@@ -160,7 +160,7 @@ func TestMcpConfigStatusAndTools(t *testing.T) {
 		st.Servers["user/local-tools"].Issue != "see …" {
 		t.Errorf("status %+v", st.Servers)
 	}
-	if len(st.Connectors) != 1 || st.Connectors[0].Name != "claude.ai Gmail" || st.Connectors[0].State.State != "auth" {
+	if len(st.Connectors) != 1 || st.Connectors[0].Name != "claude.ai Gmail" || st.Connectors[0].Label != "Gmail" || st.Connectors[0].State.State != "auth" {
 		t.Errorf("connectors %+v", st.Connectors)
 	}
 

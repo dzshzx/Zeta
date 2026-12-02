@@ -179,7 +179,7 @@ func TestConfigMethods(t *testing.T) {
 		{"McpStatus", func(cl *Client) (any, error) { return cl.McpStatus(ctx, "/w") },
 			"config.mcp.status", `{"cwd":"/w"}`,
 			`{"servers":{"local/gh":{"state":"connected","issue":""}},"connectors":[{"name":"Gmail","state":{"state":"needs-auth","issue":"x"}}]}`,
-			McpStatus{Servers: map[string]McpState{"local/gh": {"connected", ""}}, Connectors: []McpConnector{{"Gmail", McpState{"needs-auth", "x"}}}}},
+			McpStatus{Servers: map[string]McpState{"local/gh": {"connected", ""}}, Connectors: []McpConnector{{Name: "Gmail", State: McpState{"needs-auth", "x"}}}}},
 		{"McpTools", func(cl *Client) (any, error) { return cl.McpTools(ctx, "/w", gh) },
 			"config.mcp.tools", `{"cwd":"/w","name":"gh","scope":"local"}`, `[{"name":"issue","description":"d"}]`, []McpTool{{"issue", "d"}}},
 		{"AddHTTPMcp", func(cl *Client) (any, error) {

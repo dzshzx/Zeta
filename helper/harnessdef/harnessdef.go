@@ -168,7 +168,7 @@ func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
 	return Caps{HarnessCaps: sessionproto.HarnessCaps{
-		Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true,
+		Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true, CatalogModels: true,
 		Effort: sessionproto.EffortPerModel,
 		Pages:  []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
 	}}

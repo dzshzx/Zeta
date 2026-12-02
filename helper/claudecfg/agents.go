@@ -28,9 +28,11 @@ type Subagent struct {
 	Model       string   `json:"model"`
 	Effort      string   `json:"effort"` // 前言里 effort 的原值，没写为空；不在 sessionproto.EffortLevels 里的也照原样带出来；Antigravity 下总为空
 	Tools       []string `json:"tools"`  // null 是没写 tools，可以用全部工具
-	Prompt      string   `json:"prompt"`
-	ExtraKeys   []string `json:"extraKeys"` // 界面不管、原样留着的键
-	SHA         string   `json:"sha"`       // 读到时内容的 sha256，保存前判断文件在编辑期间有没有被改过
+	// ToolLabels 是 Tools 各自给人看的叫法（同下标，按发请求的客户端的语言，见 sessionproto.HarnessInfo.ToolLabel）
+	ToolLabels []string `json:"toolLabels,omitempty"`
+	Prompt     string   `json:"prompt"`
+	ExtraKeys  []string `json:"extraKeys"` // 界面不管、原样留着的键
+	SHA        string   `json:"sha"`       // 读到时内容的 sha256，保存前判断文件在编辑期间有没有被改过
 }
 
 // SubagentDraft 是编辑页上的内容。
@@ -76,6 +78,15 @@ func (s *Store) AgentsIn(cwd string) []Subagent {
 				if !seen[a.Name] {
 					out = append(out, a)
 				}
+			}
+		}
+	}
+	info := s.spec.Info().In(s.lang)
+	for i, a := range out {
+		if len(a.Tools) > 0 {
+			out[i].ToolLabels = make([]string, len(a.Tools))
+			for j, t := range a.Tools {
+				out[i].ToolLabels[j] = info.ToolLabel(t)
 			}
 		}
 	}

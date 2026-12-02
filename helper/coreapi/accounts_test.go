@@ -127,6 +127,15 @@ func TestAccountsMethods(t *testing.T) {
 			params: map[string]any{"name": "claude-b"},
 		},
 		{
+			name:  "退出登录",
+			reply: `{}`,
+			run: func(cl *Client) (any, error) {
+				return nil, cl.Logout(context.Background())
+			},
+			method: "accounts.logout",
+			params: map[string]any{},
+		},
+		{
 			name:  "列中转",
 			reply: `{"current":null,"accounts":[],"procs":[],"relays":[{"name":"gw","baseUrl":"https://relay.example.com","model":"claude-opus-5-5","auth":"bearer","hasKey":true,"keyEditable":true,"current":true}]}`,
 			run: func(cl *Client) (any, error) {

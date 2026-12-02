@@ -1219,6 +1219,13 @@ object CoreStrings {
     fun errLoginStart(detail: String): String = catalog.say("errLoginStart", mapOf("detail" to detail))
 
     /**
+     * 「退出登录没成：{detail}」
+     *
+     * 出错应答：退出登录的命令失败了（accounts.logout），detail 是它说的话或原因原文。
+     */
+    fun errLogout(detail: String): String = catalog.say("errLogout", mapOf("detail" to detail))
+
+    /**
      * 「授权码不完整：请连同中间的 # 及后面的部分一起复制」
      *
      * 出错应答：授权码不完整（要连 # 和后面的一起复制）。
@@ -2869,6 +2876,20 @@ object CoreStrings {
      * Subagent 编辑页模型菜单：跟随主对话的模型。
      */
     fun harnessModelInherit(): String = catalog.say("harnessModelInherit")
+
+    /**
+     * 「默认权限」
+     *
+     * 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如 Claude Code）。
+     */
+    fun harnessModeUnsetPermissions(): String = catalog.say("harnessModeUnsetPermissions")
+
+    /**
+     * 「默认模式」
+     *
+     * 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如 Antigravity）。
+     */
+    fun harnessModeUnsetMode(): String = catalog.say("harnessModeUnsetMode")
 
     /**
      * 「读取文件」

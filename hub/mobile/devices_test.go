@@ -188,7 +188,10 @@ func TestDeviceHint(t *testing.T) {
 	relay = ""
 	mu.Unlock()
 	c.Do(func() { c.hub.Remote(id).QuotaFor("").Refresh(true) })
-	until(t, c, changed, func() bool { r := c.hub.Remote(id); return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "" })
+	until(t, c, changed, func() bool {
+		r := c.hub.Remote(id)
+		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == ""
+	})
 	if h := device(t, c, id); h.Relay != "" || h.Used != 42 {
 		t.Fatalf("在用订阅 %+v", h)
 	}

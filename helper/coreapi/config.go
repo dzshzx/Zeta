@@ -244,9 +244,11 @@ type Subagent struct {
 	Model       string   `json:"model"`
 	Effort      string   `json:"effort"` // 前言里 effort 的原值，没写为空
 	Tools       []string `json:"tools"`  // nil 是全部工具
-	Prompt      string   `json:"prompt"`
-	ExtraKeys   []string `json:"extraKeys"`
-	SHA         string   `json:"sha"`
+	// ToolLabels 是 Tools 各自给人看的叫法（同下标），核心按这条连接的语言给
+	ToolLabels []string `json:"toolLabels,omitempty"`
+	Prompt     string   `json:"prompt"`
+	ExtraKeys  []string `json:"extraKeys"`
+	SHA        string   `json:"sha"`
 }
 
 // SubagentDraft 是编辑页上的内容。
@@ -438,9 +440,10 @@ type McpState struct {
 	Issue string `json:"issue"`
 }
 
-// McpConnector 是 Claude 账号的连接器。
+// McpConnector 是 Claude 账号的连接器：Name 是原名（claude.ai Gmail），Label 是给人看的（Gmail）。
 type McpConnector struct {
 	Name  string   `json:"name"`
+	Label string   `json:"label"`
 	State McpState `json:"state"`
 }
 

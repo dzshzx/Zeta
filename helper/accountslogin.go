@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -270,4 +271,17 @@ func explainLogin(line string) error {
 		return locales.Err("errLoginRejected")
 	}
 	return errors.New(line)
+}
+
+// logoutClaude 在登录 shell 里跑 claude auth logout（环境同 startLogin），退出这台主机上在用的 Claude 账号登录
+// （accounts.logout）。
+func logoutClaude(ctx context.Context, e *env) error {
+	home := cmp.Or(e.home, "/")
+	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth logout`)
+	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return locales.Err("errLogout", "detail", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
+	}
+	return nil
 }

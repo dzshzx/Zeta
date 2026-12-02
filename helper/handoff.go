@@ -80,8 +80,9 @@ func (e *env) occupancy(id string) sessionproto.Occupancy {
 	}
 	status := statusOf(top)
 	where := e.deviceOf(top)
-	result := sessionproto.Occupancy{Status: &status, HandsOver: harnessFor(top.harness).handsOver(status),
-		App: appOf(top), Device: where.Name, Local: where.Local}
+	h := harnessFor(top.harness)
+	result := sessionproto.Occupancy{Status: &status, HandsOver: h.handsOver(status),
+		App: appOf(top), Harness: h.Name(), Device: where.Name, Local: where.Local}
 	if status == sessionproto.StatusWaiting && top.waiting != "" {
 		waiting := top.waiting
 		result.WaitingFor = &waiting

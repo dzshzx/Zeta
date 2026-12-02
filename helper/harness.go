@@ -47,6 +47,8 @@ type harness interface {
 	conversation(e *env, quotaChanged func()) *conv.Harness
 	// ownsProcess：命令行 argv 是这种工具在跑的会话进程。
 	ownsProcess(argv [][]byte) bool
+	// debugLogs 是这种工具自己的调试或运行日志在 e 这台主机上的目录，和要算进来的文件名后缀（空是都算），诊断页列它们（diag.files）。
+	debugLogs(e *env) (dir, suffix string)
 
 	// ownsRecord：会话记录 path 带着这种工具的记号。没有自己记号的工具（默认工具 Claude Code）总是假，由 recordHarness 兜底认领。
 	ownsRecord(path string) bool
@@ -155,6 +157,8 @@ type accountHost interface {
 	LoginStart(context.Context) (any, error)
 	LoginSubmit(ctx context.Context, code string) (any, error)
 	LoginCancel()
+	// Logout 退出在用的登录（accounts.logout）。
+	Logout(context.Context) error
 }
 
 // claudeHarness 是 Claude Code：配置在 ~/.claude，会话记录在 ~/.claude/projects，账号由 claude-switch 管（helper/accounts）。
@@ -171,7 +175,8 @@ func (a claudeAccounts) LoginStart(ctx context.Context) (any, error) {
 func (a claudeAccounts) LoginSubmit(ctx context.Context, code string) (any, error) {
 	return logins.submit(ctx, a.Host, code)
 }
-func (claudeAccounts) LoginCancel() { logins.cancel() }
+func (claudeAccounts) LoginCancel()                       { logins.cancel() }
+func (a claudeAccounts) Logout(ctx context.Context) error { return logoutClaude(ctx, a.e) }
 
 func (claudeHarness) accounts(e *env, lang string) accountHost {
 	return claudeAccounts{&accounts.Host{Home: e.home, Lang: lang, Package: e.name, Gate: e.accountGate,
@@ -220,6 +225,8 @@ func (h claudeHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 func (claudeHarness) ownsProcess(argv [][]byte) bool {
 	return slices.ContainsFunc(argv, func(a []byte) bool { return bytes.Contains(a, []byte("claude")) })
 }
+
+func (claudeHarness) debugLogs(e *env) (string, string) { return e.claude + "/debug", "" }
 
 func (claudeHarness) ownsRecord(string) bool { return false }
 
@@ -433,6 +440,9 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 }
 
 func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
+
+// debugLogs：agy 的运行日志（跳过 cli.log 这类符号链接由 newestFiles 管）。
+func (agyHarness) debugLogs(e *env) (string, string) { return e.agy + "/log", ".log" }
 
 func (agyHarness) ownsRecord(path string) bool {
 	_, _, ok := agystore.ParseTranscriptPath(path)

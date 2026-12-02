@@ -117,3 +117,33 @@ func TestAccountsLoginRejected(t *testing.T) {
 		t.Fatalf("取消后交码：%v", err)
 	}
 }
+
+// accounts.logout 在登录 shell 里跑 claude auth logout；它失败时出错带着它说的话。
+func TestAccountsLogout(t *testing.T) {
+	e := accountsHome(t)
+	t.Setenv("PATH", "/usr/bin:/bin")
+	bin := filepath.Join(e.home, ".local/bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	fake := func(script string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "claude"), []byte("#!/bin/bash\n"+script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	creds := filepath.Join(e.home, ".claude", ".credentials.json")
+	fake(`[ "$1 $2" = "auth logout" ] || { echo "参数不对：$*" >&2; exit 2; }
+rm -f "$HOME/.claude/.credentials.json"
+echo "Successfully logged out from your Anthropic account."
+`)
+	mustAccounts(t, e, "accounts.logout", ``)
+	if _, err := os.Stat(creds); !os.IsNotExist(err) {
+		t.Fatalf("退出登录后凭据还在：%v", err)
+	}
+	fake(`echo "Failed to log out: disk full" >&2; exit 1
+`)
+	if _, err := callAccounts(t, e, "accounts.logout", ``); err == nil || !strings.Contains(err.Error(), "disk full") {
+		t.Fatalf("没退成时的出错：%v", err)
+	}
+}

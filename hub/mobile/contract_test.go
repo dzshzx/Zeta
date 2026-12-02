@@ -56,7 +56,7 @@ func TestJSONContractFixtures(t *testing.T) {
 				Harnesses: &[]sessionproto.HarnessInfo{{
 					Name:  "claude",
 					Names: sessionproto.HarnessNames{Title: "Claude Code", Short: "Claude", CLI: "Claude Code", Command: "claude"},
-					Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", MemoryIndex: "MEMORY.md", ConfigDir: "~/.claude",
+					Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", GlobalRules: "~/.claude/CLAUDE.md", MemoryIndex: "MEMORY.md", ConfigDir: "~/.claude",
 						Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills"},
 					Login:           sessionproto.LoginCodeWithState,
 					Relay:           sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
@@ -64,6 +64,7 @@ func TestJSONContractFixtures(t *testing.T) {
 					Caps:            sessionproto.HarnessCaps{MCPPanel: true, Effort: sessionproto.EffortFixed, EffortLevels: []string{"low", "high"}},
 					PermissionModes: []string{"default", "plan"},
 					DefaultMode:     "default",
+					ModeUnset:       sessionproto.HarnessOption{Value: "", Label: "默认权限", LabelCode: "harnessModeUnsetPermissions"},
 					SubagentModels:  []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
 					Tools:           []sessionproto.HarnessTool{{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
 				}},
