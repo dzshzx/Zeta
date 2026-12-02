@@ -3962,16 +3962,6 @@
   "@deviceRemoveConfirm": {
     "description": "删除设备确认框里确认的按钮（红色）。"
   },
-  "deviceCwdSummary": "在该设备上新建对话时的默认工作目录，~ 表示 {home}",
-  "@deviceCwdSummary": {
-    "description": "改默认工作目录对话框的说明。",
-    "placeholders": {
-      "home": {
-        "type": "String",
-        "example": "/home/me"
-      }
-    }
-  },
   "deviceCwdVerifying": "正在检查「{device}」上的 {path} 是否可访问…",
   "@deviceCwdVerifying": {
     "description": "改默认工作目录对话框的说明：存之前正在设备上核对这个目录。",
@@ -3983,16 +3973,6 @@
       "path": {
         "type": "String",
         "example": "/srv/app"
-      }
-    }
-  },
-  "deviceCwdProblem": "{problem}。请更换目录，或先在设备上创建该目录。",
-  "@deviceCwdProblem": {
-    "description": "改默认工作目录对话框的说明：那个目录进不去，前面是设备上查到的原因。",
-    "placeholders": {
-      "problem": {
-        "type": "String",
-        "example": "没有这个目录"
       }
     }
   },
@@ -6695,5 +6675,67 @@
         "example": ".agents/skills、~/.agents/skills"
       }
     }
+  },
+  "dirPickerDefaultCwdSummary": "「{device}」上新对话默认使用的目录",
+  "@dirPickerDefaultCwdSummary": {
+    "description": "设备页默认工作目录选择器的副标题。",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "box"
+      }
+    }
+  },
+  "dirPickerParent": "上级目录",
+  "@dirPickerParent": {
+    "description": "目录选择器路径栏左侧向上箭头按钮的读屏名字和悬停提示。"
+  },
+  "dirPickerPathLabel": "目录路径",
+  "@dirPickerPathLabel": {
+    "description": "目录选择器顶部可编辑路径输入框的读屏名字和占位提示。"
+  },
+  "dirPickerGo": "前往",
+  "@dirPickerGo": {
+    "description": "目录选择器路径栏有未提交修改时右侧的跳转按钮。"
+  },
+  "dirPickerShortcutDefault": "默认目录",
+  "@dirPickerShortcutDefault": {
+    "description": "目录选择器快捷入口的固定第一项：设备的默认工作目录。"
+  },
+  "dirPickerShortcutHome": "家目录",
+  "@dirPickerShortcutHome": {
+    "description": "目录选择器快捷入口的固定第二项：设备的家目录。"
+  },
+  "dirPickerShortcutRoot": "根目录",
+  "@dirPickerShortcutRoot": {
+    "description": "目录选择器快捷入口的固定第三项：根目录 /。"
+  },
+  "dirPickerShowHidden": "显示隐藏文件夹",
+  "@dirPickerShowHidden": {
+    "description": "目录选择器左下角的开关标签，控制是否显示以点开头的隐藏文件夹。"
+  },
+  "dirPickerUseDir": "使用此目录",
+  "@dirPickerUseDir": {
+    "description": "目录选择器右下角的确认按钮。"
+  },
+  "dirPickerLoading": "正在读取目录…",
+  "@dirPickerLoading": {
+    "description": "目录选择器正在从远程设备列文件夹时的提示文字。"
+  },
+  "dirPickerEmpty": "此目录没有子文件夹",
+  "@dirPickerEmpty": {
+    "description": "目录选择器当前目录下没有任何子文件夹时的空态提示。"
+  },
+  "dirPickerEmptyHidden": "此目录没有可见的子文件夹",
+  "@dirPickerEmptyHidden": {
+    "description": "目录选择器当前目录下仅有隐藏文件夹且「显示隐藏文件夹」开关关着时的提示。"
+  },
+  "dirPickerTruncated": "仅显示前 2000 个文件夹，可直接输入路径",
+  "@dirPickerTruncated": {
+    "description": "目录选择器当前目录子文件夹超过 2000 个时列表末尾的提示行。"
+  },
+  "dirPickerOfflineHint": "无法浏览时仍可直接输入路径",
+  "@dirPickerOfflineHint": {
+    "description": "目录选择器连不上设备时列表区重试按钮下方的辅助提示。"
   }
 }

@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -8,14 +9,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-// 改默认工作目录：先到设备上看进不进得去。进不去时输入框留着、写明原因，不存；换个进得去的才存。
+func (f *fixture) typePath(t *testing.T, p string) {
+	t.Helper()
+	uitest.ClickRole(t, f.tt, ui.RoleTextField, "目录路径")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type(p)
+	f.tt.Frame()
+}
+
+// 改默认工作目录：先到设备上看进不进得去。进不去时选择器留着、列表位置红字写原因，不存；换个进得去的才存。
 func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	f := newFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box": {Path: "/home/box"},
+		"/srv/gone": {Path: "/srv/gone"},
+		"/srv/ok":   {Path: "/srv/ok"},
+	}
 	f.devices.DirProblems = map[string]string{"/srv/gone": "「box」上没有 /srv/gone 这个目录"}
 	x := f.withHosts(t, "box")[0]
 	f.app.device = x.ID
@@ -23,23 +40,31 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 	f.tt.Frame()
 
 	f.click(t, "默认工作目录")
-	f.app.edit.cwd = "/srv/gone"
-	f.tt.Frame()
-	f.click(t, "确定")
-	f.see(t, "「box」上没有 /srv/gone 这个目录。请更换目录，或先在设备上创建该目录。")
-	if !f.app.edit.moving {
-		t.Fatal("进不去时输入框要留着")
+	f.typePath(t, "/srv/gone")
+	// 路径栏有未提交修改：「前往」出现，「使用此目录」置灰
+	f.see(t, "前往")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Fatal("路径栏有未提交修改时「使用此目录」应置灰")
+	}
+	f.click(t, "前往")
+	f.click(t, "使用此目录")
+	f.see(t, "「box」上没有 /srv/gone 这个目录")
+	if !f.app.edit.cwdPicker.IsOpen() {
+		t.Fatal("进不去时选择器要留着")
+	}
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Fatal("进不去时「使用此目录」应置灰")
 	}
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
 		t.Fatalf("进不去也存了：%q", got.DefaultCwd)
 	}
-	// 改了字，原因不再挂着
-	f.app.edit.cwd = "/srv/ok"
-	f.tt.Frame()
-	f.notSee(t, "「box」上没有 /srv/gone 这个目录。请更换目录，或先在设备上创建该目录。")
-	f.click(t, "确定")
-	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/srv/ok" || f.app.edit.moving {
-		t.Fatalf("进得去要存上并关掉输入框：%q %v", got.DefaultCwd, f.app.edit.moving)
+	// 改去进得去的目录，保存并关闭选择器
+	f.typePath(t, "/srv/ok")
+	f.click(t, "前往")
+	f.notSee(t, "「box」上没有 /srv/gone 这个目录")
+	f.click(t, "使用此目录")
+	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/srv/ok" || f.app.edit.cwdPicker.IsOpen() {
+		t.Fatalf("进得去要存上并关掉选择器：%q %v", got.DefaultCwd, f.app.edit.cwdPicker.IsOpen())
 	}
 	if !slices.Equal(f.devices.Checked(), []string{"/srv/gone", "/srv/ok"}) {
 		t.Fatalf("到设备上查的：%q", f.devices.Checked())
@@ -47,13 +72,13 @@ func TestDefaultCwdIsCheckedOnTheDevice(t *testing.T) {
 
 	// 没改就确定：不查，直接关上
 	f.click(t, "默认工作目录")
-	f.click(t, "确定")
-	if len(f.devices.Checked()) != 2 || f.app.edit.moving {
+	f.click(t, "使用此目录")
+	if len(f.devices.Checked()) != 2 || f.app.edit.cwdPicker.IsOpen() {
 		t.Fatalf("没改也去查了：%q", f.devices.Checked())
 	}
 }
 
-// 设备没连上时核对不了：说明原因，用户选仍然保存或取消。
+// 设备没连上时列表区说明原因、提供重试和提示，「使用此目录」仍可用；点了后弹窗问仍然保存或取消。
 func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	f := newFixture(t)
 	x := f.withHosts(t, "box")[0]
@@ -65,9 +90,12 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	f.tt.Frame()
 
 	f.click(t, "默认工作目录")
-	f.app.edit.cwd = "/srv/a"
-	f.tt.Frame()
-	f.click(t, "确定")
+	f.see(t, "「box」已断开", "重试", "无法浏览时仍可直接输入路径")
+	f.typePath(t, "/srv/a")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); a.Disabled {
+		t.Fatal("连不上且输入了有效路径时「使用此目录」应可用")
+	}
+	f.click(t, "使用此目录")
 	f.see(t, "无法核对这个目录", "无法连接「box」，暂时无法确认 /srv/a 是否可访问：「box」已断开。若仍然保存，新建对话时如无法访问会再提示。")
 	f.click(t, "取消")
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
@@ -75,9 +103,8 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	}
 
 	f.click(t, "默认工作目录")
-	f.app.edit.cwd = "/srv/b"
-	f.tt.Frame()
-	f.click(t, "确定")
+	f.typePath(t, "/srv/b")
+	f.click(t, "使用此目录")
 	f.clickButton(t, "仍然保存", 0)
 	f.tt.Frame()
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/srv/b" {
@@ -88,25 +115,33 @@ func TestDefaultCwdWhenTheDeviceIsOff(t *testing.T) {
 	}
 }
 
-// 核对期间关掉输入框：之后回来的结果不用，不存。
+// 核对期间关掉选择器：之后回来的结果不用，不存。
 func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	f := newFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box": {Path: "/home/box"},
+		"/srv/late": {Path: "/srv/late"},
+	}
 	x := f.withHosts(t, "box")[0]
-	var finish func()
-	f.app.run = func(fn func()) { finish = fn } // 后台的活先攒着，取消以后再跑
 	f.app.device = x.ID
 	f.app.open(pageDevice)
 	f.tt.Frame()
 	f.click(t, "默认工作目录")
-	f.app.edit.cwd = "/srv/late"
-	f.tt.Frame()
-	f.click(t, "确定")
+	f.typePath(t, "/srv/late")
+	f.click(t, "前往")
+
+	var finish func()
+	f.app.run = func(fn func()) { finish = fn } // 后台核对先攒着，取消以后再跑
+	f.click(t, "使用此目录")
 	f.see(t, "正在检查「box」上的 /srv/late 是否可访问…")
-	if a, _ := f.tt.AccessByRole(ui.RoleButton, "确定"); !a.Disabled {
-		t.Error("核对时还能再点确定")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Error("核对时还能再点「使用此目录」")
 	}
 	f.tt.Key(0, ui.KeyEscape)
 	f.tt.Frame()
+	if finish == nil {
+		t.Fatal("未发出核对任务")
+	}
 	finish()
 	f.tt.Frame()
 	if got, _ := f.hub.Host(x.ID); got.DefaultCwd != "/home/box" {
@@ -114,42 +149,118 @@ func TestDefaultCwdCheckAfterCancelIsDropped(t *testing.T) {
 	}
 }
 
-// TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把改默认工作目录的两种情况画成 PNG：进不去时的输入框、连不上时的确认框。
+// setupDirPickerPreview 把假设备和示例目录、最近会话摆成和设计图一致的场景。
+func setupDirPickerPreview(t *testing.T, f *fixture) {
+	t.Helper()
+	x := f.withHosts(t, "box")[0]
+	x.DefaultCwd = "/home/box/workspace"
+	if err := f.hub.UpdateHost(x); err != nil {
+		t.Fatal(err)
+	}
+	f.devices.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "A", Cwd: "/home/box/workspace/Zeta", Updated: at(14)},
+		{ID: "s2", Title: "B", Cwd: "/home/box/workspace/fleet-state", Updated: at(13)},
+		{ID: "s3", Title: "C", Cwd: "/home/box/workspace/dotfiles", Updated: at(12)},
+	}})
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box/workspace": {
+			Path: "/home/box/workspace",
+			Entries: []coreapi.DirEntry{
+				{Name: ".git", Dir: true},
+				{Name: "Zeta", Dir: true},
+				{Name: "dingtalk-automation", Dir: true},
+				{Name: "dotfiles", Dir: true},
+				{Name: "fleet-state", Dir: true},
+				{Name: "home-repo", Dir: true},
+				{Name: "notes", Dir: true, Target: "/mnt/data/notes"},
+				{Name: "toolbox", Dir: true},
+				{Name: "xiaomi-retail", Dir: true},
+			},
+			Total: 9,
+		},
+	}
+	f.app.device = x.ID
+	f.app.open(pageDevice)
+	f.tt.Frame()
+}
+
+// TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把目录选择器的几种典型状态画成 PNG（浅色、深色、英文）。
 func TestDeviceCwdPreviews(t *testing.T) {
 	dir := os.Getenv("ZETA_PREVIEW_DIR")
 	if dir == "" {
 		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
 	}
-	for name, off := range map[string]bool{"device-cwd-problem": false, "device-cwd-unchecked": true} {
-		for _, look := range uitest.Looks {
-			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
-			dark := look.Dark
-			f := newFixture(t)
-			f.devices.DirProblems = map[string]string{"/srv/gone": "「box」上没有 /srv/gone 这个目录"}
-			x := f.withHosts(t, "box")[0]
-			if off {
-				_ = f.hub.SetConnected(x.ID, false)
+	scenes := map[string]func(t *testing.T, f *fixture){
+		"dirpicker-normal": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			f.click(t, "默认工作目录")
+			if btns := uitest.Buttons(f.tt, "dotfiles"); len(btns) >= 2 {
+				b := btns[1].Bounds
+				f.tt.Move(b.X+b.W/2, b.Y+b.H/2)
 			}
-			f.tt.SetTitleBar(uitest.WindowTitleBar)
-			f.tt.SetDark(dark)
+		},
+		"dirpicker-offline": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+			f.click(t, "默认工作目录")
+			f.tt.Move(1275, 5)
+		},
+		"dirpicker-problem": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			f.devices.DirsErr = map[string]error{"/srv/projects/stocktake": hubtest.Refuse("permission denied", coreapi.FileDenied)}
+			f.click(t, "默认工作目录")
+			f.typePath(t, "/srv/projects/stocktake")
+			f.click(t, "前往")
+			f.tt.Move(1275, 5)
+		},
+		"dirpicker-editing": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			f.click(t, "默认工作目录")
+			f.typePath(t, "/srv/projects/sto")
+			f.tt.Move(1275, 5)
+		},
+		"dirpicker-truncated": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			l := f.devices.DirListings["/home/box/workspace"]
+			l.Entries = l.Entries[:7]
+			l.Total = 2500
+			l.Truncated = true
+			f.devices.DirListings["/home/box/workspace"] = l
+			f.click(t, "默认工作目录")
+			f.tt.Move(1275, 5)
+		},
+		"device-cwd-unchecked": func(t *testing.T, f *fixture) {
+			x := f.withHosts(t, "box")[0]
+			_ = f.hub.SetConnected(x.ID, false)
 			f.app.device = x.ID
 			f.app.open(pageDevice)
 			f.tt.Frame()
 			f.click(t, "默认工作目录")
-			f.app.edit.cwd = "/srv/gone"
-			f.tt.Frame()
-			f.click(t, "确定")
+			f.typePath(t, "/srv/gone")
+			f.click(t, "使用此目录")
 			f.tt.Move(1275, 5)
+		},
+	}
+	for name, setup := range scenes {
+		for _, look := range uitest.Looks {
+			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
+			f := newFixture(t)
+			f.tt.SetTitleBar(uitest.WindowTitleBar)
+			f.tt.SetDark(look.Dark)
+			setup(t, f)
 			f.tt.Advance(time.Second)
 			f.tt.Frame()
 			look.Speak(t, f.tt)
 			f.tt.Frame()
+			if look.Lang != "zh-Hans" && name == "dirpicker-offline" {
+				f.click(t, "Retry")
+			}
 			f.tt.Frame()
 			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := png.Encode(out, f.tt.Image()); err != nil {
+			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
 				t.Fatal(err)
 			}
 			_ = out.Close()

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -198,10 +199,14 @@ func TestEditingADevice(t *testing.T) {
 	}
 
 	// 默认工作目录：~ 开头的换成家目录下
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box":     {Path: "/home/box"},
+		"/home/box/src": {Path: "/home/box/src"},
+	}
 	f.click(t, "默认工作目录")
-	f.app.edit.cwd = "~/src/"
-	f.tt.Frame()
-	f.click(t, "确定")
+	f.typePath(t, "~/src/")
+	f.click(t, "前往")
+	f.click(t, "使用此目录")
 	x, _ := f.hub.Host(hosts[0].ID)
 	if x.DefaultCwd != "/home/box/src" {
 		t.Errorf("cwd %q", x.DefaultCwd)
@@ -264,7 +269,7 @@ func TestRemovingADevice(t *testing.T) {
 
 func TestNormalizeCwd(t *testing.T) {
 	for in, want := range map[string]string{"~": "/h", "~/a/": "/h/a", " /x//y ": "/x/y", "rel": "", "": ""} {
-		got, ok := normalizeCwd(in, "/h")
+		got, ok := hub.NormalizeCwd(in, "/h")
 		if got != want || ok != (want != "") {
 			t.Errorf("%q: %q %v", in, got, ok)
 		}
@@ -301,6 +306,10 @@ func TestPreviews(t *testing.T) {
 		},
 		"settings": func(_ *testing.T, f *fixture) { f.app.open(pageSettings) },
 		"diag":     func(t *testing.T, f *fixture) { f.withHosts(t, "box"); f.app.open(pageDiag) },
+		"dirpicker": func(t *testing.T, f *fixture) {
+			setupDirPickerPreview(t, f)
+			f.click(t, "默认工作目录")
+		},
 	}
 	all := map[string]func(t *testing.T) *fixture{}
 	for name, setup := range scenes {

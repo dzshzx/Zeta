@@ -1,0 +1,194 @@
+package dirpicker
+
+import (
+	"context"
+	"testing"
+
+	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub"
+	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/ui"
+)
+
+type pickerFixture struct {
+	devices  *hubtest.Devices
+	hub      *hub.Hub
+	hostID   string
+	dlg      Dialog
+	tt       *ui.Tester
+	accepted []string
+	askSaved [][2]string
+}
+
+func newPickerFixture(t *testing.T) *pickerFixture {
+	t.Helper()
+	d, h := uitest.Hub(t)
+	h.Start()
+	x := uitest.AddHosts(t, h, d, "box")[0]
+	x.DefaultCwd = "/home/box/work"
+	if err := h.UpdateHost(x); err != nil {
+		t.Fatal(err)
+	}
+	f := &pickerFixture{devices: d, hub: h, hostID: x.ID}
+	f.tt = ui.NewTester(func(c *ui.Context) {
+		ui.Box(c).Fill()
+		f.dlg.View(c)
+	}, 900, 720)
+	return f
+}
+
+func (f *pickerFixture) open(mode hubpicker.Mode, current string) {
+	f.dlg.Open(Options{
+		Hub:      f.hub,
+		HostID:   f.hostID,
+		Title:    func() string { return "工作目录" },
+		Summary:  func() string { return "「box」上的目录" },
+		Mode:     mode,
+		Current:  current,
+		Async:    func(work func() func()) { work()() },
+		OnAccept: func(p string) { f.accepted = append(f.accepted, p) },
+		OnAskSave: func(p, why string) {
+			f.askSaved = append(f.askSaved, [2]string{p, why})
+		},
+	})
+	f.tt.Frame()
+}
+
+func (f *pickerFixture) typePath(t *testing.T, p string) {
+	t.Helper()
+	uitest.ClickRole(t, f.tt, ui.RoleTextField, "目录路径")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type(p)
+	f.tt.Frame()
+}
+
+// 正常浏览：单击文件夹进入、符号链接副标题、上级目录（根目录不显示）、快捷入口（含重名两段与去重）、隐藏开关默认关不保存。
+func TestBrowseShortcutsAndHiddenToggle(t *testing.T) {
+	f := newPickerFixture(t)
+	f.devices.Push(f.hostID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "1", Cwd: "/home/box/work", Updated: 900}, // 与默认目录重复，不列
+		{ID: "s2", Title: "2", Cwd: "/srv/a/app", Updated: 800},     // 重名：a/app
+		{ID: "s3", Title: "3", Cwd: "/srv/b/app", Updated: 700},     // 重名：b/app
+		{ID: "s4", Title: "4", Cwd: "/opt/zeta", Updated: 600},
+	}})
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box/work": {
+			Path: "/home/box/work",
+			Entries: []coreapi.DirEntry{
+				{Name: ".git", Dir: true},
+				{Name: "Zeta", Dir: true},
+				{Name: "notes", Dir: true, Target: "/mnt/data/notes"},
+			},
+		},
+		"/home/box/work/Zeta": {
+			Path:    "/home/box/work/Zeta",
+			Entries: []coreapi.DirEntry{{Name: "windows", Dir: true}},
+		},
+		"/": {
+			Path:    "/",
+			Entries: []coreapi.DirEntry{{Name: "home", Dir: true}, {Name: "srv", Dir: true}},
+		},
+	}
+
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+	uitest.See(t, f.tt, "默认目录", "家目录", "根目录", "a/app", "b/app", "zeta", "Zeta", "notes", "→ /mnt/data/notes")
+	uitest.NotSee(t, f.tt, ".git")
+
+	// 打开「显示隐藏文件夹」：不重新发请求，立即露出 .git
+	uitest.Press(t, f.tt, "显示隐藏文件夹")
+	uitest.See(t, f.tt, ".git")
+
+	// 单击文件夹直接进入
+	uitest.Click(t, f.tt, "Zeta")
+	uitest.See(t, f.tt, "windows")
+	if f.dlg.State().Path != "/home/box/work/Zeta" {
+		t.Fatalf("path = %q", f.dlg.State().Path)
+	}
+
+	// 点左上角「上级目录」回到 /home/box/work
+	uitest.Press(t, f.tt, "上级目录")
+	if f.dlg.State().Path != "/home/box/work" {
+		t.Fatalf("after up: %q", f.dlg.State().Path)
+	}
+
+	// 点「根目录」快捷入口：到 / 后不显示「上级目录」按钮
+	uitest.Click(t, f.tt, "根目录")
+	if f.dlg.State().Path != "/" {
+		t.Fatalf("after root: %q", f.dlg.State().Path)
+	}
+	if _, ok := f.tt.AccessByRole(ui.RoleButton, "上级目录"); ok {
+		t.Fatal("根目录 / 不应显示上级目录按钮")
+	}
+
+	// 关闭后重新打开：「显示隐藏文件夹」恢复默认关
+	f.dlg.Close()
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+	uitest.NotSee(t, f.tt, ".git")
+}
+
+// 覆盖全部五种状态：输入中、进不去、连不上+重试、超过 2000 项截断、以及正常确认。
+func TestFiveStatesAndConfirm(t *testing.T) {
+	f := newPickerFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box/work": {
+			Path:      "/home/box/work",
+			Entries:   []coreapi.DirEntry{{Name: "alpha", Dir: true}},
+			Total:     2500,
+			Truncated: true,
+		},
+		"/home/box": {
+			Path:    "/home/box",
+			Entries: []coreapi.DirEntry{{Name: "work", Dir: true}},
+		},
+	}
+
+	// 1. 超过 2000 项截断态：末尾提示行 + 按钮可用
+	f.open(hubpicker.ModeDefaultCwd, "/home/box/work")
+	uitest.See(t, f.tt, "alpha", "仅显示前 2000 个文件夹，可直接输入路径")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); a.Disabled {
+		t.Fatal("截断态「使用此目录」应可用")
+	}
+
+	// 2. 输入未提交态：「前往」出现、按钮置灰、DimList 为真
+	f.typePath(t, "/srv/typing")
+	uitest.See(t, f.tt, "前往")
+	if !f.dlg.State().DimList() {
+		t.Fatal("输入中列表应变淡")
+	}
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Fatal("输入中「使用此目录」应置灰")
+	}
+
+	// 3. 进不去态（不存在/无权限）：列表位置红字写原因、按钮置灰、上级目录可点
+	f.devices.DirsErr = map[string]error{"/home/box/secret": hubtest.Refuse("denied", coreapi.FileDenied)}
+	f.typePath(t, "/home/box/secret")
+	uitest.Click(t, f.tt, "前往")
+	uitest.See(t, f.tt, "无权限访问「box」上的 /home/box/secret")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Fatal("进不去时「使用此目录」应置灰")
+	}
+	uitest.Press(t, f.tt, "上级目录")
+	if f.dlg.State().Path != "/home/box" {
+		t.Fatalf("进不去时点上级应退回 /home/box，实得 %q", f.dlg.State().Path)
+	}
+
+	// 4. 连不上态：原因 + 重试 + 提示，按钮仍可用；点重试恢复正常
+	f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+	uitest.Click(t, f.tt, "默认目录")
+	uitest.See(t, f.tt, "「box」无响应（超时）", "重试", "无法浏览时仍可直接输入路径")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); a.Disabled {
+		t.Fatal("连不上时「使用此目录」应可用")
+	}
+	f.devices.DirsErr = nil
+	uitest.Click(t, f.tt, "重试")
+	uitest.See(t, f.tt, "alpha")
+
+	// 5. 正常选定确认
+	uitest.Click(t, f.tt, "使用此目录")
+	if f.dlg.IsOpen() || len(f.accepted) != 1 || f.accepted[0] != "/home/box/work" {
+		t.Fatalf("确认后：open=%v accepted=%v", f.dlg.IsOpen(), f.accepted)
+	}
+}
