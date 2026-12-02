@@ -21,7 +21,7 @@ class QuotaTest {
            {"label":"5 小时","percent":31,"used":0.31,"severity":"normal","reset":"2 小时 5 分钟后重置"},
            {"label":"每周 · 全部模型","percent":86,"used":0.86,"severity":"warning","reset":"周六 01:00 重置"},
            {"label":"每周 · Fable","percent":78,"used":0.78,"severity":"critical","reset":""}],
-         "extra":{"amount":"$12.34 / $50.00","used":0.25,"is_credits":false},
+         "extra":{"amount":"$12.34 / $50.00","used":0.25},
          "footnote":"3 分钟前更新","refreshing":true,
          "headline":{"label":"每周 · 全部模型","percent":86,"used":0.86,"severity":"warning","reset":"周六 01:00 重置"}}
         """,
@@ -40,7 +40,7 @@ class QuotaTest {
             v.windows.map { it.severity },
         )
         assertEquals(listOf("2 小时 5 分钟后重置", "周六 01:00 重置", ""), v.windows.map { it.reset })
-        assertEquals(ExtraUsage("$12.34 / $50.00", 0.25, false), v.extra)
+        assertEquals(ExtraUsage("$12.34 / $50.00", 0.25), v.extra)
         assertEquals("3 分钟前更新", v.footnote)
         assertTrue(v.refreshing)
         assertEquals(v.windows[1], v.headline)

@@ -50,7 +50,7 @@ func AgeText(at, now time.Time) string {
 	return locales.AccountsAgeDays(minutes / (24 * 60))
 }
 
-// Money 把最小单位的金额写成「$12.34」「12.34 EUR」或积分单位；不知道金额时为空。
+// Money 把最小单位的金额写成「$12.34」「12.34 EUR」；不知道金额时为空。
 func Money(minor *float64, currency string) string {
 	if minor == nil || math.IsNaN(*minor) || math.IsInf(*minor, 0) {
 		return ""
@@ -60,10 +60,6 @@ func Money(minor *float64, currency string) string {
 		val = 0
 	}
 	amount := fmt.Sprintf("%.2f", val)
-	if strings.EqualFold(currency, "credits") {
-		amount = strings.TrimSuffix(amount, ".00")
-		return locales.AccountsCreditsUnit(amount)
-	}
 	if c := strings.ToUpper(currency); c != "" && c != "USD" {
 		return amount + " " + c
 	}

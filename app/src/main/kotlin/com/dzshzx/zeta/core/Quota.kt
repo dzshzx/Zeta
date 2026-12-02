@@ -26,7 +26,6 @@ data class QuotaWindow(
 data class ExtraUsage(
     val amount: String,
     val used: Double?,
-    val isCredits: Boolean = false,
 )
 
 /**
@@ -70,7 +69,6 @@ object Quota {
                     ExtraUsage(
                         amount = it.str("amount").orEmpty(),
                         used = it.double("used"),
-                        isCredits = it.bool("is_credits") == true,
                     )
                 },
             footnote = o.str("footnote").orEmpty(),

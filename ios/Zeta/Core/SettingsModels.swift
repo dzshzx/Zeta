@@ -155,12 +155,6 @@ struct QuotaWindow: Decodable, Sendable, Identifiable {
 struct QuotaExtra: Decodable, Sendable {
     let amount: String
     let used: Double?
-    let isCredits: Bool?
-
-    enum CodingKeys: String, CodingKey {
-        case amount, used
-        case isCredits = "is_credits"
-    }
 }
 
 struct RelayModel: Decodable, Sendable, Identifiable, Hashable {
