@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"os"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -46,8 +47,11 @@ func (c *Conversation) blockReopened(occupant sessionproto.Occupancy) error {
 }
 
 // block：会话到了别处（打开时、要起进程时它正被别处占着，或终端里接回去了）。known 是已经查到的那边的样子（没查过时为 nil）。
-// 锁住输入栏，开始盯着那边。
+// 锁住输入栏，记下会话记录这时的样子，开始盯着那边。
 func (c *Conversation) block(known *sessionproto.Occupancy) {
+	if !c.blocked {
+		c.blockedRecord = stampOf(c.recordFile())
+	}
 	c.blocked = true
 	c.occupant = known
 	c.changed()
@@ -62,11 +66,65 @@ func (c *Conversation) block(known *sessionproto.Occupancy) {
 	}()
 }
 
-// unblock：会话接过来了（或那边自己退出了），解开输入栏。还在盯着的那份下次查到时自己停下。
-func (c *Conversation) unblock() {
+// unblock：会话接过来了（或那边自己退出了），解开输入栏。fresh 是锁着期间别处写过会话记录时读出的最新一段历史
+// （recordAfterBlock），照它换掉列表：之后 --resume 起的进程只送新输出，那边答的几轮不重读就看不到。
+// 还在盯着的那份下次查到时自己停下。
+func (c *Conversation) unblock(fresh *freshRecord) {
+	if fresh != nil && c.blocked && c.proc == nil && !c.loadingHistory {
+		c.reloadHistory(fresh)
+	}
 	c.blocked = false
 	c.occupant = nil
 	c.changed()
+}
+
+// recordStamp 是会话记录文件的大小和修改时刻（纳秒）；读不到时是零值。
+type recordStamp struct{ size, mod int64 }
+
+func stampOf(file string) recordStamp {
+	fi, err := os.Stat(file)
+	if err != nil {
+		return recordStamp{}
+	}
+	return recordStamp{fi.Size(), fi.ModTime().UnixNano()}
+}
+
+// recordFile 是这个对话现在的会话记录：按会话号找（新对话打开时还没有），找不到时用打开时给的。
+func (c *Conversation) recordFile() string {
+	if c.session != "" && c.deps.SessionFile != nil {
+		if file := c.deps.SessionFile(c.session); file != "" {
+			return file
+		}
+	}
+	return c.file
+}
+
+// freshRecord 是解开前读出的一段历史（Deps.History 的输出）。
+type freshRecord struct {
+	file string
+	out  []byte
+	err  error
+}
+
+// recordAfterBlock 在别的 goroutine 里调，要解开前用：锁着期间会话记录变了（终端里又答了几轮）时读出最新的一段历史，
+// 没变或不用重读（有自己的进程、历史还在载入）时为 nil。读的时候还锁着，发不了消息，列表里不会多出记录以外的东西。
+func (c *Conversation) recordAfterBlock() *freshRecord {
+	v, err := c.Call(func() (any, error) {
+		if !c.blocked || c.proc != nil || c.loadingHistory || c.deps.History == nil {
+			return "", nil
+		}
+		file := c.recordFile()
+		if file == "" || stampOf(file) == c.blockedRecord {
+			return "", nil
+		}
+		return file, nil
+	})
+	file, _ := v.(string)
+	if err != nil || file == "" {
+		return nil
+	}
+	out, err := c.deps.History(file)
+	return &freshRecord{file, out, err}
 }
 
 // followOccupant 在自己的 goroutine 里隔 occupantPoll 查一次占着会话 session 的进程（wait 为假时先马上查一次），
@@ -82,8 +140,12 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 		}
 		wait = true
 		seen := c.deps.Occupant(session)
+		var fresh *freshRecord
+		if seen.Status == nil {
+			fresh = c.recordAfterBlock()
+		}
 		next := make(chan string, 1)
-		c.do(func() { next <- c.occupantSeen(seen) })
+		c.do(func() { next <- c.occupantSeen(seen, fresh) })
 		select {
 		case s, ok := <-next:
 			if !ok || s == "" {
@@ -96,12 +158,12 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 	}
 }
 
-// occupantSeen：查到了那边的样子 seen。没人占着了就解开；返回接着要查的会话号，不用再查时为空。
-func (c *Conversation) occupantSeen(seen sessionproto.Occupancy) string {
+// occupantSeen：查到了那边的样子 seen。没人占着了就解开（fresh 同 unblock 的）；返回接着要查的会话号，不用再查时为空。
+func (c *Conversation) occupantSeen(seen sessionproto.Occupancy, fresh *freshRecord) string {
 	switch {
 	case !c.blocked:
 	case seen.Status == nil:
-		c.unblock()
+		c.unblock(fresh)
 	default:
 		c.occupant = &seen
 		c.changed()

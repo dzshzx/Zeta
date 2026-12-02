@@ -102,17 +102,7 @@ func (c *Conversation) loadHistory(file string) {
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		read.reducer.KeepToolsOf(c.r)
 		c.r = read.reducer
-		c.usage.PrependHistory(read.usage())
-		if b := read.header.UsageBaseline; b != nil && c.session == c.openedSession {
-			children := make(map[string]usage.Tokens, len(b.Children))
-			for m, v := range b.Children {
-				children[m] = usage.Tokens(v)
-			}
-			c.usage.SetExternalBaseline(usage.Tokens(b.Main), children)
-		}
-		c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
-		c.setTodoSeed(read.header.TodoSeed)
-		c.seenHookContext(read.header.HookSeen...)
+		c.takeHistory(read, file, c.session == c.openedSession)
 		c.loadingHistory = false
 		// 载入期间已经开始的那一轮：hook 的附加上下文等到现在才知道哪些是记录里有过的
 		if c.proc != nil && c.proc.hookDue {
@@ -136,6 +126,40 @@ func (c *Conversation) loadHistory(file string) {
 		c.syncLiveUsagePoll()
 		c.changed()
 	})
+}
+
+// takeHistory 记下读出的历史 read（在会话记录 file 里）的用量、更早历史的位置、任务清单和已有的 hook 附加上下文；
+// withBaseline：读的就是这个对话现在的会话，记下它带的落盘用量基线。
+func (c *Conversation) takeHistory(read historyRead, file string, withBaseline bool) {
+	c.usage.PrependHistory(read.usage())
+	if b := read.header.UsageBaseline; b != nil && withBaseline {
+		children := make(map[string]usage.Tokens, len(b.Children))
+		for m, v := range b.Children {
+			children[m] = usage.Tokens(v)
+		}
+		c.usage.SetExternalBaseline(usage.Tokens(b.Main), children)
+	}
+	c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
+	c.setTodoSeed(read.header.TodoSeed)
+	c.seenHookContext(read.header.HookSeen...)
+}
+
+// reloadHistory：锁着期间别处（终端里）在会话记录里又写了几轮，解开时照重读的最新一段 fresh 换掉整个列表，
+// 连同用量、任务清单、更早历史的位置、模型和思考强度，同重新打开对话。锁着时没有自己的进程，列表里只有记录里也有的
+// （和几句灰色提示），整个换掉不丢东西；客户端收到的是一次整段替换的 conv.items。读不出来时留着现在的列表、说一句。
+func (c *Conversation) reloadHistory(fresh *freshRecord) {
+	if fresh.err != nil {
+		c.r.AddNoticeMsg(locales.M("noticeHistoryFailed", "reason", locales.ErrArg(fresh.err)), true)
+		return
+	}
+	read := readHistory(fresh.out, fresh.file, "h", false)
+	c.r = read.reducer
+	c.usage = usage.New()
+	c.takeHistory(read, fresh.file, true)
+	c.restoreModel(read.header.Model, read.header.SwitchedModel)
+	c.restoreEffort(read.header.Effort)
+	c.refreshSwarm()
+	c.syncLiveUsagePoll()
 }
 
 // restoreModel：载入历史后照会话记录定模型。answered 是最后一次真实回答用的，Claude Code 接着会话时自己恢复它，这里只是先显示；
