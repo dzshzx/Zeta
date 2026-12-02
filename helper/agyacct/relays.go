@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -109,6 +110,9 @@ func SetRelayDefaultModel(home, model string) (bool, error) {
 			return nil
 		}
 		active = true
+		if err := checkAgySettings(home); err != nil {
+			return err
+		}
 		rec.Model = model
 		if err := writeRelayRecord(home, rec); err != nil {
 			return err
@@ -164,6 +168,11 @@ func (h *Host) SaveRelay(_ context.Context, in accounts.RelayInput) error {
 			return locales.Err("errRelayKeyRequired")
 		case !in.Create && !existing:
 			return accounts.ErrRelayMissing
+		}
+		if snap.ds.CurrentRelay == in.Name {
+			if err := checkAgySettings(h.Home); err != nil {
+				return err
+			}
 		}
 		if in.Key != "" {
 			kp := relayKeyPath(h.Home, in.Name)
@@ -446,7 +455,7 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 	if !clearProvider && !clearModel {
 		return nil
 	}
-	return updateAgySettings(home, func(obj map[string]json.RawMessage, existed bool) bool {
+	err := updateAgySettings(home, func(obj map[string]json.RawMessage, existed bool) bool {
 		if clearProvider {
 			var cur string
 			if rawProv, ok := obj["modelProvider"]; ok && json.Unmarshal(rawProv, &cur) == nil && cur == "gemini" {
@@ -462,12 +471,32 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 		}
 		return len(obj) > 0 || existed
 	})
+	// 文件不是 JSON 时 agy 也读不出中转写进去的设置，没有要撤的，不动它
+	if errors.Is(err, errAgySettingsInvalid) {
+		return nil
+	}
+	return err
 }
 
+// errAgySettingsInvalid：agy 的 settings.json 不是 JSON 对象，中转的设置写不进去。
+var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
+
+// checkAgySettings 在动别的文件之前确认 settings.json 写得进去。
+func checkAgySettings(home string) error {
+	if _, _, ok := loadAgySettingsMap(agySettingsPath(home)); !ok {
+		return errAgySettingsInvalid
+	}
+	return nil
+}
+
+// updateAgySettings 用 mutate 改 settings.json（mutate 返回 false 时不写）；文件不是 JSON 对象时不碰它，返回 errAgySettingsInvalid。
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
 	path := agySettingsPath(home)
 	obj, existed, ok := loadAgySettingsMap(path)
-	if !ok || !mutate(obj, existed) {
+	if !ok {
+		return errAgySettingsInvalid
+	}
+	if !mutate(obj, existed) {
 		return nil
 	}
 	encoded, err := json.MarshalIndent(obj, "", "  ")

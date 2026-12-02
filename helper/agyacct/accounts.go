@@ -456,6 +456,9 @@ func (h *Host) activateAccountLocked(name string, ds *diskState) error {
 }
 
 func (h *Host) activateRelayLocked(r accounts.Relay, ds *diskState) error {
+	if err := checkAgySettings(h.Home); err != nil {
+		return err
+	}
 	if !accounts.Removed(oauthTokenPath(h.Home)) {
 		return locales.Err("errRelayWrite", "path", oauthTokenPath(h.Home))
 	}
