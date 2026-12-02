@@ -353,6 +353,9 @@ private constructor(
         /** 唤醒最多等这么久（实测几十毫秒出第一帧）。 */
         private const val WAKE_TIMEOUT_MS = 1500L
 
+        /** 等辅助进程报屏号最多这么久，等不到就当建屏失败。 */
+        private const val READY_TIMEOUT_SEC = 10L
+
         private const val SNAPSHOT_EDGE = 640f
 
         /**
@@ -372,7 +375,9 @@ private constructor(
                         HELPER,
                         listOf(VdSurfaceProvider.AUTHORITY, token, "$width", "$height", "$dpi"),
                     )
+                val t0 = SystemClock.elapsedRealtime()
                 val started = RootExec.start(script)
+                val suMs = SystemClock.elapsedRealtime() - t0
                 process = started
                 val ready = CountDownLatch(1)
                 var displayId: Int? = null
@@ -397,7 +402,7 @@ private constructor(
                     // 读到头说明辅助进程退出了
                     screen.get()?.onHelperExit()
                 }
-                ready.await(10, TimeUnit.SECONDS)
+                ready.await(READY_TIMEOUT_SEC, TimeUnit.SECONDS)
                 val id = displayId
                 if (id == null || id <= 0 || !started.isAlive) {
                     val detail =
@@ -408,7 +413,12 @@ private constructor(
                             ?: synchronized(output) { output.toString() }
                                 .trim()
                                 .takeLast(300)
-                                .ifBlank { "辅助进程没有回应" }
+                                .ifBlank { "辅助进程 $READY_TIMEOUT_SEC 秒内没有回应（起 su 用了 $suMs 毫秒）" }
+                    // 偶发等不到屏号时，起 su 的耗时和辅助进程是否还活着用来分辨是起得慢还是卡住
+                    Log.w(
+                        TAG,
+                        "helper not ready: su ${suMs}ms, alive ${started.isAlive}, display $id",
+                    )
                     throw IllegalStateException(detail)
                 }
                 val created = VirtualScreen(id, width, height, reader, worker, handler, started)

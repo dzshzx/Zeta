@@ -4,7 +4,8 @@
 #      这时谁来调中枢都起不来（连续启动失败往上加），新对话没开成，模型菜单里没有中枢下发的模型；
 #   2. 把执行权限改回去，打开再关上侧栏（侧栏刷新会话列表时把中枢拉起来；聊天页一直在，设备可用状态也不变）：中枢起来以后，
 #      不重新进聊天页，模型菜单里就有中枢下发的 Sonnet（新对话在中枢里开成了）；
-#   3. 收尾：执行权限恢复原样，新的子进程稳定运行满 30 秒、连续启动失败归零，不给后面的测试留状态。
+#   3. 收尾：执行权限恢复原样，放回开跑前的退出记录（不给诊断页留下测试造成的记录），新的子进程稳定运行满 30 秒、
+#      连续启动失败归零，不给后面的测试留状态。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/blank-chat-hub-late.sh
 # 不发消息，不建会话。
 set -euo pipefail
@@ -19,6 +20,7 @@ back() { vd key KEYCODE_BACK >/dev/null || true; sleep 1; }
 nodes_ready() { vd nodes "." 2>/dev/null | grep -q .; }
 
 until_ok 60 hub_up || { echo "60 秒内没等到测试版的 zeta-hub 子进程"; exit 1; }
+exits0=$(save_hub_exits)
 BIN=$(android "readlink /proc/$(hub_pid)/exe" | tr -d '\r')
 MODE=$(android "stat -c %a $BIN" | tr -d '\r')
 [[ -n $BIN && -n $MODE ]] || { echo "取不到 zeta-hub 可执行文件"; exit 1; }
@@ -68,6 +70,6 @@ vd shot opened.png >/dev/null
 back
 echo "中枢起来后新对话自己开成了"
 
-# 三、收尾：子进程稳定运行满门槛，连续启动失败归零
-until_ok $((STABLE_SEC + 30)) failures_at 0 || { echo "收尾时连续启动失败没归零：$(exits_json | jq -c '{failures}')"; exit 1; }
-echo "收尾：连续启动失败已归零"
+# 三、收尾：结束应用进程再打开，放回开跑前的退出记录；子进程稳定运行满门槛，连续启动失败归零
+restart_restoring_exits "$exits0"
+echo "收尾：退出记录已放回，连续启动失败已归零"
