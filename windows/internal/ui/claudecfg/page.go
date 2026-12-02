@@ -82,6 +82,7 @@ type Page struct {
 	defaults      *coreapi.Defaults
 	defaultsErr   string
 	defaultsRound uint64
+	rounds        uint64          // 发起后台活的流水号，只增不减（见 nextRound）
 	models        []Model         // 默认模型下拉的选项（SetModelChoices）
 	modelSource   ModelSourceKind // 模型从哪来
 	modelsPending bool            // 还在读设备的模型清单
@@ -176,6 +177,12 @@ func (p *Page) asyncTimeout(d time.Duration, work func(ctx context.Context) func
 		cancel()
 		p.opts.Post(apply)
 	})
+}
+
+// nextRound 是新一次后台活的流水号：发起时记进状态，结果回来时状态里记的已经不是它（页面换了、又发起了一次），就丢掉这个结果。
+func (p *Page) nextRound() uint64 {
+	p.rounds++
+	return p.rounds
 }
 
 func (p *Page) say(title, message string) {
