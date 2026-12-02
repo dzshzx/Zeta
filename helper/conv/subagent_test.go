@@ -3,6 +3,7 @@ package conv
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -609,10 +611,18 @@ func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	if items, _ := h.subagentView(1, id); !reflect.DeepEqual(kinds(items), []string{"work Read/success"}) {
 		t.Fatalf("输出流补上的：%v", kinds(items))
 	}
+	if _, last := h.subagentView(1, id); last["state"] != sessionproto.SubagentRunning {
+		t.Fatalf("还在跑时查看页的状态：%v", last["state"])
+	}
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"ae97b81ce0b0e991b","status":"completed"}`)
 	if s := stepOf(c, id); s.Status != transcript.ToolSuccess || !s.Subagent {
 		t.Fatalf("结局到了那一步该做完：%+v", s)
 	}
+	// 和载入历史后看到的一样（TestSubagentOutcomeFromHistoryStep）
+	waitFor(t, "查看页显示已完成", func() bool {
+		_, last := h.subagentView(1, id)
+		return last["state"] == sessionproto.SubagentCompleted
+	})
 }
 
 // stepOf 是主列表里 id 那一步（没有时是零值）。
@@ -671,5 +681,46 @@ func TestForkedSkillStepFromHistoryOpensItsSubagent(t *testing.T) {
 	}
 	if step == nil || !step.Subagent || r.SubagentID("toolu_skill") != "aa652907e421fbd19" {
 		t.Fatalf("历史里技能那一步：%+v，子代理 id %q", step, r.SubagentID("toolu_skill"))
+	}
+}
+
+// 载入历史后没有输出流的结局，在子代理里跑的技能的 meta.json 里也没有 finished（Claude Code 只给 Agent 一类工具起的子代理写）：
+// 技能那一步有了结果，子代理就是答完了（结果出错时是失败了）。Agent 一类的那一步有结果不算：放后台的一派出去就有结果。
+func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
+	result := func(id string, isError bool) string {
+		return fmt.Sprintf(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":%q,"content":"","is_error":%t}]},"tool_use_result":{"agentId":"a1"}}`, id, isError)
+	}
+	for _, tc := range []struct {
+		name, tool, result, want string
+	}{
+		{"技能答完", "Skill", result("toolu_x", false), sessionproto.SubagentCompleted},
+		{"技能出错", "Skill", result("toolu_x", true), sessionproto.SubagentFailed},
+		{"技能没等到结果就中断了", "Skill", "", sessionproto.SubagentUnfinished},
+		{"Agent 派到后台", "Agent", result("toolu_x", false), sessionproto.SubagentUnfinished},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t)
+			h.m.deps.Subagent = (&fakeSubagent{reply: func(int, []string) ([]byte, error) {
+				head := foundHead(50, 2, false, subagentSettleMs)
+				head["meta"] = map[string]any{"agentType": "general-purpose"}
+				return subagentRead(head, promptEvent, reportEvent), nil
+			}}).run
+			h.history = []byte(`{"type":"zeta_history","skipped":0}
+{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"审一下"}]}}
+{"type":"assistant","message":{"id":"m1","content":[{"type":"tool_use","id":"toolu_x","name":"` + tc.tool + `","input":{}}]}}
+` + tc.result + "\n")
+			h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
+			c := h.conv(1, "a")
+			fastPace(c)
+			waitLoaded(t, h, c)
+			h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_x", "watch": true})
+			waitFor(t, "读到记录", func() bool {
+				_, last := h.subagentView(1, "toolu_x")
+				return last["loaded"] == true
+			})
+			if _, last := h.subagentView(1, "toolu_x"); last["state"] != tc.want || last["running"] != false {
+				t.Fatalf("状态 %v（在跑 %v），应为 %s", last["state"], last["running"], tc.want)
+			}
+		})
 	}
 }

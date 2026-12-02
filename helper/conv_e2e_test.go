@@ -310,3 +310,32 @@ func TestConvRulesThroughCore(t *testing.T) {
 	c.send(`{"id":3,"method":"conv.end","conv":"a"}`)
 	view.until(t, c, func(obj) bool { return view.state["process"] == false })
 }
+
+// 用户直接输入、在子代理里跑的 /code-review 答完以后，另一个客户端从会话记录载入这个对话，点进补出来的技能那一步：
+// 查看页的状态是已完成，和对话进行中看到的一样。测试数据是 Claude Code 2.1.334 真实写下的会话记录和子代理记录删减而来
+// （testdata/forked-command）：这种子代理的 meta.json 里没有 toolUseId，也不写 finished，答完的凭据只有主记录里那段 local_command。
+func TestForkedCommandSubagentFromHistoryIsCompleted(t *testing.T) {
+	e0, _ := coreEnv(t)
+	e := newEnvAt(e0.home, "zeta-dev")
+	t.Setenv("ZETA_NAME", e.name)
+	if err := os.CopyFS(filepath.Join(e.root, "-w"), os.DirFS("testdata/forked-command")); err != nil {
+		t.Fatal(err)
+	}
+	const session, agent = "19fddab5-8268-49ac-ab41-a764e6cc1a15", "aaac81864f13eb7ff"
+	id := "zeta-fork-" + agent
+
+	c := startServe(t, e, testIdle)
+	view := &convView{}
+	c.send(`{"id":1,"method":"conv.open","conv":"a","session":"` + session + `","cwd":` + quote(e.home) + `}`)
+	view.until(t, c, func(obj) bool {
+		return view.state["loading_history"] == false && slices.Contains(view.texts(), "answer:terminal-turn-ok")
+	})
+	c.send(`{"id":2,"method":"conv.subagent","conv":"a","tool_use_id":"` + id + `","watch":true}`)
+	got := view.until(t, c, func(m obj) bool {
+		return m["type"] == "conv.subagent" && m["tool_use_id"] == id && m["loaded"] == true
+	})
+	if got["state"] != "completed" || got["outcome"] != "completed" || got["running"] != false || got["tool_uses"] != json.Number("6") {
+		t.Fatalf("载入历史后点进补出来的那一步：state %v outcome %v running %v tool_uses %v",
+			got["state"], got["outcome"], got["running"], got["tool_uses"])
+	}
+}
