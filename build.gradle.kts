@@ -28,7 +28,7 @@ fun run(vararg args: String): String? {
 
 fun git(vararg args: String): String? = run("git", *args)
 
-// 版本号不手写，从 git 推出来（见 AGENTS.md「发版与上线」）：算法和写法只在 tools/version.sh，它打印「版本号 版本名 是否正式版」。
+// 版本号不手写，从 git 推出来（见 docs/release.md「版本号」）：算法和写法只在 tools/version.sh，它打印「版本号 版本名 是否正式版」。
 // commitCount 是手机版的 versionCode，versionLabel 是 versionName。
 val versionFields =
     run("bash", rootDir.resolve("tools/version.sh").path)?.split(" ")
@@ -37,5 +37,5 @@ val commitCount by extra(versionFields[0].toInt())
 val versionLabel by extra(versionFields[1])
 
 // zeta-helper 的构建序号：helper/ 最后一次提交的时刻（Unix 秒），编进程序（main.build）。主机上同一个包只留一个核心，
-// 构建序号大的 serve 让旧核心交班（见 docs/core.md「目标」）；手机版和桌面版从同一个提交编出来的相同。
+// 构建序号大的 serve 让旧核心交班（见 docs/core.md「架构」）；手机版和桌面版从同一个提交编出来的相同。
 val helperBuild by extra(git("log", "-1", "--format=%ct", "--", "helper") ?: "0")

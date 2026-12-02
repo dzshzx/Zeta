@@ -32,7 +32,7 @@ type Paths struct {
 }
 
 // Locate 算出一个包的核心文件：目录是 $ZETA_CORE_DIR，没设时是 home/.cache/name/core。每个用户、每个包只有一个核心，
-// 不按 helper 版本分（新版本的 serve 让旧核心交班，见 docs/core.md「目标」）。套接字路径超过 unix 套接字的长度上限时报错。
+// 不按 helper 版本分（新版本的 serve 让旧核心交班，见 docs/core.md「架构」）。套接字路径超过 unix 套接字的长度上限时报错。
 func Locate(home, name string) (Paths, error) {
 	dir := os.Getenv(DirEnv)
 	if dir == "" {
