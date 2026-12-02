@@ -164,6 +164,7 @@ data class ConvMode(val user: String = "", val process: String = "", val shown: 
  */
 data class ArtifactInfo(
     val name: String,
+    val path: String = "",
     val summary: String = "",
     val userFacing: Boolean = false,
     val updatedAt: String = "",
@@ -192,6 +193,7 @@ object ArtifactGroup {
 @Immutable
 data class ArtifactContent(
     val name: String,
+    val path: String = "",
     val summary: String = "",
     val content: String = "",
     val truncated: Boolean = false,
@@ -256,6 +258,7 @@ internal fun allowAllOf(o: JsonObject?): AllowAll? = o?.let {
 internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
     ArtifactInfo(
         name = o.str("name").orEmpty(),
+        path = o.str("path").orEmpty(),
         summary = o.str("summary").orEmpty(),
         userFacing = o.bool("userFacing") == true,
         updatedAt = o.str("updatedAt").orEmpty(),
@@ -274,6 +277,7 @@ internal fun artifactInfoOf(o: JsonObject): ArtifactInfo =
 internal fun artifactContentOf(o: JsonObject): ArtifactContent =
     ArtifactContent(
         name = o.str("name").orEmpty(),
+        path = o.str("path").orEmpty(),
         summary = o.str("summary").orEmpty(),
         content = o.str("content").orEmpty(),
         truncated = o.bool("truncated") == true,

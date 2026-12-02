@@ -52,7 +52,8 @@
         "title_code": "chatToolRead",
         "title_args": {
           "name": "x.png"
-        }
+        },
+        "path": "/work/x.png"
       }
     ]
   },

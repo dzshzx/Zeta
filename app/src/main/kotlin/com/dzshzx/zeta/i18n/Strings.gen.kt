@@ -358,6 +358,20 @@ object Strings {
     fun chatCopy(): String = catalog.say("chatCopy")
 
     /**
+     * 「复制路径」
+     *
+     * 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或长按菜单项。
+     */
+    fun chatCopyFilePath(): String = catalog.say("chatCopyFilePath")
+
+    /**
+     * 「已复制路径」
+     *
+     * 复制文件路径或点击文件链接复制路径后的提示。
+     */
+    fun chatFilePathCopied(): String = catalog.say("chatFilePathCopied")
+
+    /**
      * 「收藏为常用指令」
      *
      * 提问气泡长按菜单：存进常用指令。

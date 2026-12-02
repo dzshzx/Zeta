@@ -117,6 +117,19 @@ type Step struct {
 	TitleArgs map[string]any `json:"title_args"`
 	PhoneTool string         `json:"phone_tool"`
 	PhoneArgs map[string]any `json:"phone_args"`
+	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。
+	Path string `json:"path"`
+}
+
+// FilePath 返回这一步关联的文件路径：优先核心 Look 下发的 Path，旧核心没带时回退到 Diff.Path。
+func (s Step) FilePath() string {
+	if s.Path != "" {
+		return s.Path
+	}
+	if s.Diff != nil {
+		return s.Diff.Path
+	}
+	return ""
 }
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。

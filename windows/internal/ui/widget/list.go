@@ -14,12 +14,21 @@ const PageWidth = 768 + 32
 
 // Header 是页面顶上一行，同时是标题栏（TitleRow）：有 back 时左边是浮起的圆形返回键，然后是标题（18 Medium）。
 func Header(c *ui.Context, title string, back func()) {
+	HeaderWith(c, title, back, nil)
+}
+
+// HeaderWith 同 Header，右侧可放置操作按钮（在系统窗口按钮左侧）。
+func HeaderWith(c *ui.Context, title string, back, right func()) {
 	k := Of(c)
 	TitleRow(c).Children(func() {
 		if back != nil {
 			IconButton(c, IconBack, locales.WidgetBack()).OnClick(back)
 		}
 		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
+		if right != nil {
+			ui.Spacer(c)
+			right()
+		}
 	})
 }
 

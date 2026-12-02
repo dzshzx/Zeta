@@ -1,6 +1,7 @@
 package chatview
 
 import (
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -59,8 +60,15 @@ func NewDocument() *Document {
 	return d
 }
 
-// View 排 text，配色每帧跟着深浅色换。
+// View 排 text，配色每帧跟着深浅色换；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(c *ui.Context, text string) ui.Element {
 	styleMarkdown(c, &d.theme, &d.unused)
+	d.opts.OnLink = func(raw string) {
+		if path, ok := hostlink.FileURLPath(raw); ok {
+			CopyFilePath(c, path)
+			return
+		}
+		c.OpenURL(raw)
+	}
 	return markdown.View(c, mathtex.Source(text), &d.opts)
 }

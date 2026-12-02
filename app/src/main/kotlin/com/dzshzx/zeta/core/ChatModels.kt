@@ -220,6 +220,10 @@ data class ToolStep(
     fun resultSaid(): String? =
         if (resultCode.isEmpty()) result else coreSaid(resultCode, resultArgs, result.orEmpty())
 
+    /** 这一步关联的文件路径：优先核心 Look 下发的路径，旧核心没带时回退到改动里的路径。 */
+    val filePath: String
+        get() = look.path.ifEmpty { diff?.path.orEmpty() }
+
     override val running: Boolean
         get() = status == ToolStatus.Running
 }

@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 会话产物（Antigravity 对话写进会话目录的文件），从聊天页右上角「更多」菜单打开。页面不分组、不列图标行，直接露出内容：
 /// 图片是一排能横着滑的大图，点了看大图；Markdown 和文字各是一张卡片，上面是正文开头的样子，点开是另一页；
@@ -103,6 +104,13 @@ private struct ArtifactImageCard: View {
                     .allowsHitTesting(false)
                 }
                 .clipShape(.rect(cornerRadius: 12))
+                .contextMenu {
+                    if let path = item.path.nonEmpty {
+                        Button("复制路径", systemImage: "doc.on.doc") {
+                            UIPasteboard.general.string = path
+                        }
+                    }
+                }
         }
     }
 }
@@ -146,10 +154,17 @@ private struct ArtifactDocumentCard: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(.rect(cornerRadius: 20, style: .continuous))
         .contentShape(.rect)
+        .contextMenu {
+            if let path = item.path.nonEmpty {
+                Button("复制路径", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = path
+                }
+            }
+        }
     }
 }
 
-/// 不能在这里看的文件（不是图片也不是文字）：一行说明，下面是只写文件名和大小的小标签。
+/// 不能在这里看的文件（不是图片也不是文字）：一行说明，下面是只写文件名和大小的小标签；有路径时点击或长按复制完整路径。
 private struct ArtifactOtherFiles: View {
     let files: [ArtifactInfo]
 
@@ -157,17 +172,56 @@ private struct ArtifactOtherFiles: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("不能在这里预览的文件").font(.footnote).foregroundStyle(.secondary)
             ForEach(files) { item in
-                HStack(spacing: 8) {
-                    Text(item.name).lineLimit(1).truncationMode(.middle)
-                    Text(item.bytes).foregroundStyle(.tertiary)
-                }
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+                ArtifactOtherChip(item: item)
             }
         }
+    }
+}
+
+private struct ArtifactOtherChip: View {
+    let item: ArtifactInfo
+    @State private var copied = false
+
+    var body: some View {
+        if let path = item.path.nonEmpty {
+            Button {
+                UIPasteboard.general.string = path
+                copied = true
+            } label: {
+                chipBody(hasPath: true)
+            }
+            .buttonStyle(.plain)
+            .contextMenu {
+                Button("复制路径", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = path
+                    copied = true
+                }
+            }
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .milliseconds(1500))
+                copied = false
+            }
+        } else {
+            chipBody(hasPath: false)
+        }
+    }
+
+    private func chipBody(hasPath: Bool) -> some View {
+        HStack(spacing: 8) {
+            Text(item.name).lineLimit(1).truncationMode(.middle)
+            Text(item.bytes).foregroundStyle(.tertiary)
+            if hasPath {
+                Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .font(.caption2)
+                    .foregroundStyle(copied ? Color.accentColor : Color.secondary)
+            }
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -178,6 +232,9 @@ private struct ArtifactDocumentView: View {
     @State private var content: ArtifactContent?
     @State private var chunks: [String] = []
     @State private var problem = ""
+    @State private var copied = false
+
+    private var filePath: String? { item.path.nonEmpty ?? content?.path.nonEmpty }
 
     /// 纯文字每块多少行：一块是惰性列表里的一项。
     private static let chunkLines = 40
@@ -208,6 +265,24 @@ private struct ArtifactDocumentView: View {
         }
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if let path = filePath {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(
+                        copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
+                        systemImage: copied ? "checkmark" : "doc.on.doc"
+                    ) {
+                        UIPasteboard.general.string = path
+                        copied = true
+                    }
+                    .task(id: copied) {
+                        guard copied else { return }
+                        try? await Task.sleep(for: .milliseconds(1500))
+                        copied = false
+                    }
+                }
+            }
+        }
         .task(id: item.name) { await load() }
     }
 

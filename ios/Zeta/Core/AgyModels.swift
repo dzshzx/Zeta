@@ -145,6 +145,8 @@ struct AgySidecar: Decodable, Sendable, Identifiable {
 
 struct ArtifactInfo: Decodable, Sendable, Identifiable, Hashable {
     let name: String
+    /// 产物在主机上的真实文件路径。
+    let path: String?
     /// 核心按文件内容认的种类：image、markdown、text、binary。
     let kind: String?
     /// 核心定的分组：image、document、other，产物页照它分块画。
@@ -163,6 +165,8 @@ struct ArtifactInfo: Decodable, Sendable, Identifiable, Hashable {
 
 struct ArtifactContent: Decodable, Sendable {
     let name: String
+    /// 产物在主机上的真实文件路径。
+    let path: String?
     let kind: String?
     let summary: String?
     let content: String

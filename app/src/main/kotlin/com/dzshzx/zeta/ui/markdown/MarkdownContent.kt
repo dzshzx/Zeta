@@ -46,7 +46,10 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -60,10 +63,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.accentOrange
 import com.dzshzx.zeta.ui.components.accentPurple
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
@@ -92,13 +97,36 @@ fun MarkdownContent(
     reveal: SmoothTextRevealCoordinator? = null,
 ) {
     val scope = remember(style, reveal) { MarkdownRenderScope(style, reveal) }
-    MarkdownBlockColumn(
-        blocks = document.blocks,
-        scope = scope,
-        compact = false,
-        modifier = modifier,
-        layered = reveal != null,
-    )
+    ProvideFileLinkHandler {
+        MarkdownBlockColumn(
+            blocks = document.blocks,
+            scope = scope,
+            compact = false,
+            modifier = modifier,
+            layered = reveal != null,
+        )
+    }
+}
+
+/** 拦截 Markdown 里的 `file://` 链接并复制其路径到剪贴板，其余链接交给系统原有的 [LocalUriHandler]。 */
+@Composable
+private fun ProvideFileLinkHandler(content: @Composable () -> Unit) {
+    val context = LocalContext.current
+    val delegate = LocalUriHandler.current
+    val handler =
+        remember(context, delegate) {
+            object : UriHandler {
+                override fun openUri(uri: String) {
+                    val path = fileUrlPath(uri)
+                    if (path != null) {
+                        copyText(context, "path", path)
+                    } else {
+                        runCatching { delegate.openUri(uri) }
+                    }
+                }
+            }
+        }
+    CompositionLocalProvider(LocalUriHandler provides handler, content = content)
 }
 
 /**
@@ -116,21 +144,23 @@ fun LazyMarkdownContent(
     val scope = remember(style) { MarkdownRenderScope(style, reveal = null) }
     val density = LocalDensity.current
     val answer = style.tone == MarkdownTone.Answer
-    LazyColumn(
-        modifier = modifier,
-        contentPadding = contentPadding,
-        // 回弹由调用方的 Miuix overScrollVertical 做，列表自己不再叠一层
-        overscrollEffect = null,
-    ) {
-        document.blocks.forEachIndexed { blockIndex, block ->
-            val previous = document.blocks.getOrNull(blockIndex - 1)
-            val blockGapSp = markdownBlockGap(previous, block, style.tone)
-            if (block is MarkdownList && block.items.isNotEmpty()) {
-                lazyListItems(block, blockGapSp, density, answer, scope)
-            } else {
-                item(key = block.offset) {
-                    BlockGapSpacer(blockGapSp, density)
-                    MarkdownBlockView(block, scope)
+    ProvideFileLinkHandler {
+        LazyColumn(
+            modifier = modifier,
+            contentPadding = contentPadding,
+            // 回弹由调用方的 Miuix overScrollVertical 做，列表自己不再叠一层
+            overscrollEffect = null,
+        ) {
+            document.blocks.forEachIndexed { blockIndex, block ->
+                val previous = document.blocks.getOrNull(blockIndex - 1)
+                val blockGapSp = markdownBlockGap(previous, block, style.tone)
+                if (block is MarkdownList && block.items.isNotEmpty()) {
+                    lazyListItems(block, blockGapSp, density, answer, scope)
+                } else {
+                    item(key = block.offset) {
+                        BlockGapSpacer(blockGapSp, density)
+                        MarkdownBlockView(block, scope)
+                    }
                 }
             }
         }

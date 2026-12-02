@@ -475,6 +475,7 @@ const (
 // ArtifactInfo 是 Antigravity 会话的一份产物摘要。
 type ArtifactInfo struct {
 	Name       string `json:"name"`
+	Path       string `json:"path,omitempty"`
 	Kind       string `json:"kind"`
 	Group      string `json:"group"` // ArtifactGroup* 之一，核心按种类定
 	Summary    string `json:"summary,omitempty"`
@@ -497,6 +498,7 @@ type ArtifactImageRef struct {
 // ArtifactContent 是单份产物的正文内容。Content 只在 Kind 是 markdown、text 时有。
 type ArtifactContent struct {
 	Name      string `json:"name"`
+	Path      string `json:"path,omitempty"`
 	Kind      string `json:"kind"`
 	Summary   string `json:"summary,omitempty"`
 	Content   string `json:"content"`

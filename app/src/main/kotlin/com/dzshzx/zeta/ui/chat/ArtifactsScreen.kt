@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -41,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +63,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -77,10 +82,14 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Copy
+import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -235,7 +244,7 @@ private fun imageCardWidth(bitmap: ImageBitmap?): Dp {
     return ImageCardHeight * ratio.coerceIn(ImageMinRatio, ImageMaxRatio)
 }
 
-/** 一张图片产物：整张卡片就是图，文件名和大小压在底下一条由透明渐到深色的带子上。 */
+/** 一张图片产物：整张卡片就是图，文件名和大小压在底下一条由透明渐到深色的带子上；长按可复制路径。 */
 @Composable
 private fun ArtifactImageCard(
     image: ArtifactImage,
@@ -243,55 +252,58 @@ private fun ArtifactImageCard(
     onOpen: () -> Unit,
     modifier: Modifier,
 ) {
+    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    Box(
-        modifier =
-            modifier
-                .clip(SquircleShape(ZetaCorner.XL))
-                .background(colors.onBackground.copy(alpha = 0.06f))
-                .clickable(onClick = onOpen),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bitmap = loaded?.bitmap
-        when {
-            bitmap != null ->
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = Strings.chatImage(),
-                    contentScale = ContentScale.Crop,
-                    alignment = Alignment.TopCenter,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            loaded != null ->
-                Icon(
-                    ZetaIcons.ImageOff,
-                    contentDescription = Strings.chatImageUnavailable(),
-                    modifier = Modifier.size(22.dp),
-                    tint = colors.onBackgroundVariant,
-                )
-        }
-        Column(
+    LongPressMenu(entries = copyPathMenu(context, image.info.path), modifier = modifier) {
+        Box(
             modifier =
-                Modifier.align(Alignment.BottomStart)
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, ImageScrim)))
-                    .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
+                Modifier.fillMaxSize()
+                    .clip(SquircleShape(ZetaCorner.XL))
+                    .background(colors.onBackground.copy(alpha = 0.06f))
+                    .clickable(onClick = onOpen),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = image.info.name,
-                style = styles.body2,
-                fontWeight = FontWeight.Medium,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-            )
-            Text(
-                text = formatBytes(image.info.size),
-                style = styles.footnote1,
-                color = Color.White.copy(alpha = 0.78f),
-                maxLines = 1,
-            )
+            val bitmap = loaded?.bitmap
+            when {
+                bitmap != null ->
+                    Image(
+                        bitmap = bitmap,
+                        contentDescription = Strings.chatImage(),
+                        contentScale = ContentScale.Crop,
+                        alignment = Alignment.TopCenter,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                loaded != null ->
+                    Icon(
+                        ZetaIcons.ImageOff,
+                        contentDescription = Strings.chatImageUnavailable(),
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.onBackgroundVariant,
+                    )
+            }
+            Column(
+                modifier =
+                    Modifier.align(Alignment.BottomStart)
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(listOf(Color.Transparent, ImageScrim)))
+                        .padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 10.dp),
+            ) {
+                Text(
+                    text = image.info.name,
+                    style = styles.body2,
+                    fontWeight = FontWeight.Medium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                )
+                Text(
+                    text = formatBytes(image.info.size),
+                    style = styles.footnote1,
+                    color = Color.White.copy(alpha = 0.78f),
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -305,41 +317,45 @@ private val PreviewMaxHeight = 136.dp
 /** 预览里的字按这个比例缩小：像一页纸的缩略图，同样的高度里多露出几行。 */
 private const val PREVIEW_SCALE = 0.86f
 
-/** 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样式排，别的文字用等宽字），下面一行小字是文件名、大小和改动时间。 */
+/** 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样式排，别的文字用等宽字），下面一行小字是文件名、大小和改动时间；长按可复制路径。 */
 @Composable
 private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
+    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = PageInset)
-                .padding(bottom = 12.dp)
-                .clip(SquircleShape(ZetaCorner.XL))
-                .background(colors.surfaceContainer)
-                .clickable(onClick = onOpen),
+    LongPressMenu(
+        entries = copyPathMenu(context, item.path),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = PageInset).padding(bottom = 12.dp),
     ) {
-        if (item.preview.isNotBlank()) ArtifactPreview(item, fade = colors.surfaceContainer)
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(SquircleShape(ZetaCorner.XL))
+                    .background(colors.surfaceContainer)
+                    .clickable(onClick = onOpen),
         ) {
-            Text(
-                text = item.name,
-                style = styles.footnote1,
-                fontWeight = FontWeight.Medium,
-                color = colors.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.MiddleEllipsis,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = artifactMeta(item),
-                style = styles.footnote1,
-                color = colors.onSurfaceVariantSummary,
-                maxLines = 1,
-            )
+            if (item.preview.isNotBlank()) ArtifactPreview(item, fade = colors.surfaceContainer)
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = item.name,
+                    style = styles.footnote1,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.MiddleEllipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = artifactMeta(item),
+                    style = styles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -411,32 +427,85 @@ private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            files.forEach { file ->
-                Row(
-                    modifier =
-                        Modifier.clip(SquircleShape(ZetaCorner.M))
-                            .background(colors.onBackground.copy(alpha = 0.06f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = file.name,
-                        style = styles.footnote1,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.MiddleEllipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Text(
-                        text = formatBytes(file.size),
-                        style = styles.footnote1,
-                        color = colors.onSurfaceVariantSummary,
-                        maxLines = 1,
-                    )
-                }
-            }
+            files.forEach { file -> ArtifactOtherChip(file) }
         }
     }
+}
+
+/** 不可预览产物的小标签：有路径时点按或长按复制完整路径，末尾小图标短暂变为对勾反馈。 */
+@Composable
+private fun ArtifactOtherChip(file: ArtifactInfo) {
+    val context = LocalContext.current
+    val hasPath = file.path.isNotBlank()
+    var copied by remember(file.path) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500L)
+            copied = false
+        }
+    }
+    LongPressMenu(entries = copyPathMenu(context, file.path)) {
+        ArtifactOtherChipRow(
+            file = file,
+            hasPath = hasPath,
+            copied = copied,
+            onCopy = {
+                copyText(context, "path", file.path)
+                copied = true
+            },
+        )
+    }
+}
+
+@Composable
+private fun ArtifactOtherChipRow(
+    file: ArtifactInfo,
+    hasPath: Boolean,
+    copied: Boolean,
+    onCopy: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val styles = MiuixTheme.textStyles
+    val clickModifier =
+        if (hasPath) Modifier.clickable(onClickLabel = Strings.chatCopyFilePath(), onClick = onCopy)
+        else Modifier
+    Row(
+        modifier =
+            Modifier.clip(SquircleShape(ZetaCorner.M))
+                .background(colors.onBackground.copy(alpha = 0.06f))
+                .then(clickModifier)
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = file.name,
+            style = styles.footnote1,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        Text(
+            text = formatBytes(file.size),
+            style = styles.footnote1,
+            color = colors.onSurfaceVariantSummary,
+            maxLines = 1,
+        )
+        if (hasPath) CopyStatusIcon(copied)
+    }
+}
+
+@Composable
+private fun CopyStatusIcon(copied: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    Icon(
+        imageVector = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
+        contentDescription =
+            if (copied) Strings.chatFilePathCopied() else Strings.chatCopyFilePath(),
+        modifier = Modifier.size(13.dp),
+        tint = if (copied) colors.primary else colors.onSurfaceVariantSummary,
+    )
 }
 
 private sealed interface DocumentState {
@@ -470,10 +539,12 @@ private fun ArtifactDocumentPage(
         produceState<DocumentState>(DocumentState.Loading, item.name, item.updatedAt) {
             value = withContext(Dispatchers.IO) { loadDocument(read, item.name) }
         }
+    val docPath = item.path.ifEmpty { (state as? DocumentState.Ready)?.content?.path.orEmpty() }
     MiuixPageScaffold(
         title = item.name,
         onBack = onBack,
         topBarStyle = MiuixTopBarStyle.Small,
+        actions = { if (docPath.isNotBlank()) TopBarCopyPathButton(docPath) },
     ) { scope ->
         when (val current = state) {
             DocumentState.Loading ->
@@ -533,6 +604,28 @@ private fun ArtifactDocumentBody(state: DocumentState.Ready, scope: MiuixPageCon
                 )
             }
         }
+    }
+}
+
+/** 文档产物详情页顶栏的复制路径按钮：点后把完整路径写进剪贴板，图标短暂变为对勾。 */
+@Composable
+private fun TopBarCopyPathButton(path: String) {
+    val context = LocalContext.current
+    var copied by remember(path) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1_500L)
+            copied = false
+        }
+    }
+    IconActionButton(
+        icon = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
+        contentDescription =
+            if (copied) Strings.chatFilePathCopied() else Strings.chatCopyFilePath(),
+        tint = if (copied) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+    ) {
+        copyText(context, "path", path)
+        copied = true
     }
 }
 

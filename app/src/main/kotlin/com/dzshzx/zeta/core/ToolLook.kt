@@ -26,6 +26,8 @@ data class ToolLook(
     val phoneTool: String = "",
     /** 手机工具的参数不在参数顶层时的那份（Antigravity 经 call_mcp_tool 调的）；直接调的为 null，参数就是整份参数。 */
     val phoneArgs: JsonObject? = null,
+    /** 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。 */
+    val path: String = "",
 ) {
     /** 标题用界面语言说出来；核心没给标题时是「工具」。 */
     fun titleSaid(): String =
@@ -44,6 +46,7 @@ data class ToolLook(
                 titleArgs = o.obj("title_args"),
                 phoneTool = o.str("phone_tool").orEmpty(),
                 phoneArgs = o.obj("phone_args"),
+                path = o.str("path").orEmpty(),
             )
     }
 }
@@ -56,6 +59,7 @@ internal fun JsonObjectBuilder.putLook(look: ToolLook) {
     look.titleArgs?.let { put("title_args", it) }
     if (look.phoneTool.isNotEmpty()) put("phone_tool", look.phoneTool)
     look.phoneArgs?.let { put("phone_args", it) }
+    if (look.path.isNotEmpty()) put("path", look.path)
 }
 
 /**

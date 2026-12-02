@@ -905,6 +905,8 @@
   "chatLoadImage": "Load image · {host}",
   "chatCode": "Code",
   "chatCopyCode": "Copy code",
+  "chatCopyFilePath": "Copy path",
+  "chatFilePathCopied": "Path copied",
   "chatFromSession": "From session {peer}",
   "chatToggleFullText": "Expand or collapse the full text",
   "chatToolRunCommand": "Run command",

@@ -52,10 +52,17 @@ func artifactKindsFixture(t *testing.T) (agyDir, brain string, png []byte, kinds
 // 产物按内容分种类：图片不读成文字（一张 PNG 读成文字是几十万字的乱码，界面画它会卡死），只给出取图的位置；
 // 清单里带文字产物开头的一小段。
 func TestArtifactKinds(t *testing.T) {
-	agyDir, _, _, kinds := artifactKindsFixture(t)
+	agyDir, brain, _, kinds := artifactKindsFixture(t)
+	realBrain, err := filepath.EvalSymlinks(brain)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, want := range map[string]string{"mockup.png": coreapi.ArtifactImage, "plan.md": coreapi.ArtifactMarkdown, "notes.txt": coreapi.ArtifactText, "dump.bin": coreapi.ArtifactBinary, "long.txt": coreapi.ArtifactText, "mixed.log": coreapi.ArtifactText} {
 		if kinds[name].Kind != want {
 			t.Errorf("%s 的种类 = %q，应为 %q", name, kinds[name].Kind, want)
+		}
+		if wantPath := filepath.Join(realBrain, name); kinds[name].Path != wantPath {
+			t.Errorf("%s 的路径 = %q，应为 %q", name, kinds[name].Path, wantPath)
 		}
 	}
 	img := kinds["mockup.png"].Image
@@ -115,7 +122,7 @@ func TestReadArtifactByKind(t *testing.T) {
 	agyDir, _, _, kinds := artifactKindsFixture(t)
 	for _, name := range []string{"mockup.png", "dump.bin"} {
 		got, err := ReadArtifact(agyDir, imageTestSID, name)
-		if err != nil || got.Content != "" || got.Kind != kinds[name].Kind || got.Size == 0 {
+		if err != nil || got.Content != "" || got.Kind != kinds[name].Kind || got.Size == 0 || got.Path != kinds[name].Path {
 			t.Errorf("%s 不该带正文：%+v err=%v", name, got, err)
 		}
 	}

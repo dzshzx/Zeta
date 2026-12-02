@@ -21,6 +21,13 @@ struct MarkdownView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(\.openURL, OpenURLAction { url in
+            if let path = fileURLPath(url) {
+                UIPasteboard.general.string = path
+                return .handled
+            }
+            return .systemAction
+        })
     }
 }
 
