@@ -34,7 +34,7 @@ func TestSectionsFollowDescriptorNotName(t *testing.T) {
 		t.Fatal(err)
 	}
 	f := newFixture(t, Options{Harness: "claude", Describe: func(string) sessionproto.HarnessInfo { return info }})
-	f.see(locales.ClaudecfgConfigTitle("Foo Code"), "Foo CLI", locales.ClaudecfgAgyRules(), locales.ClaudecfgAgyHooks(), locales.ClaudecfgDefaultEffort())
+	f.see(locales.ClaudecfgConfigTitle("Foo Code"), "Foo CLI", locales.ClaudecfgRules(), locales.ClaudecfgAgyHooks(), locales.ClaudecfgDefaultEffort())
 	for _, absent := range []string{locales.ClaudecfgAutoCompact(), locales.ClaudecfgAutoTitle(), locales.ClaudecfgMemory(), "Sidecars", "foo_dashboard"} {
 		if f.tt.HasText(absent) {
 			t.Errorf("描述里没有的不该显示 %q；%q", absent, f.tt.Texts())

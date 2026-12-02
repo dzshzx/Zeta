@@ -29,7 +29,7 @@ func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest
 	return l
 }
 
-// 没连上过时是中枢编进去的那份；连上后是那台核心下发的，原样存着（不认识的工具也留着，各端自己忽略）；
+// 没连上过时是中枢编进去的那份；连上后是那台核心下发的（不认识的字段丢掉，中枢不认识的工具去掉）；
 // 没答成时留着上次的。额度每次连上都照编进去的那份订阅，不看核心下发的。
 func TestHarnessesFromCore(t *testing.T) {
 	f := newChatFixture(t)
@@ -44,11 +44,11 @@ func TestHarnessesFromCore(t *testing.T) {
 	start := len(f.link().QuotaWatches())
 	l := f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
 	got := f.hub.Harnesses(f.id)
-	if len(got) != 2 || got[0].Name != "claude" || !got[0].Caps.AutoTitle || got[1].Name != "nova" {
+	if len(got) != 1 || got[0].Name != "claude" || !got[0].Caps.AutoTitle || got[0].Caps.AutoCompact {
 		t.Fatalf("核心下发的：%+v", got)
 	}
-	if nova := f.hub.Harness(f.id, "nova"); nova.Names.Title != "Nova" {
-		t.Errorf("按名字找新工具：%+v", nova)
+	if nova := f.hub.Harness(f.id, "nova"); nova.Name != "" {
+		t.Errorf("中枢不认识的工具应去掉：%+v", nova)
 	}
 	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
 		t.Errorf("核心没下发的工具应是零值：%+v", agy)
@@ -60,7 +60,7 @@ func TestHarnessesFromCore(t *testing.T) {
 
 	before := len(l.QuotaWatches())
 	f.reconnect(func() (json.RawMessage, error) { return nil, errors.New("没有这个方法") })
-	if got := f.hub.Harnesses(f.id); len(got) != 2 || got[1].Name != "nova" {
+	if got := f.hub.Harnesses(f.id); len(got) != 1 || got[0].Caps.AutoCompact {
 		t.Fatalf("没答成时留着上次的：%+v", got)
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {

@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -29,6 +31,12 @@ func newFixture(t *testing.T, opts Options) *fixture {
 	opts.Device = cfg.DeviceSettings(prefs, "dev1")
 	opts.Run = func(f func()) { f() }
 	opts.Post = func(f func()) { f() }
+	if opts.Describe == nil { // 没给时照中枢编进去的那份，同没连上过的设备
+		opts.Describe = func(name string) sessionproto.HarnessInfo {
+			info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), name)
+			return info
+		}
+	}
 	page := New(opts)
 	page.Load()
 	view := func(c *ui.Context) {

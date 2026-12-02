@@ -14653,68 +14653,68 @@ func (msgs Messages) DeviceToolSwitch() string {
 	return Catalog.Format(msgs.locale, "deviceToolSwitch", nil)
 }
 
-// ClaudecfgAgyRules says "规则与指令"
+// ClaudecfgRules says "规则与指令"
 // in the language the app shows.
 //
-// Antigravity 配置里的规则与全局指令入口和子页标题。
-func ClaudecfgAgyRules() string { return In(i18n.Locale()).ClaudecfgAgyRules() }
+// 记忆页列规则文件（工具描述的
+// rule_files）时，配置入口里那一行和子页的标题。
+func ClaudecfgRules() string { return In(i18n.Locale()).ClaudecfgRules() }
 
-// ClaudecfgAgyRules says "规则与指令"
+// ClaudecfgRules says "规则与指令"
 // in the language of msgs.
 //
-// Antigravity 配置里的规则与全局指令入口和子页标题。
-func (msgs Messages) ClaudecfgAgyRules() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyRules", nil)
+// 记忆页列规则文件（工具描述的
+// rule_files）时，配置入口里那一行和子页的标题。
+func (msgs Messages) ClaudecfgRules() string {
+	return Catalog.Format(msgs.locale, "claudecfgRules", nil)
 }
 
-// ClaudecfgAgyWorkspaceRules says "工作区与规则文件"
+// ClaudecfgWorkspaceRules says "工作区与规则文件"
 // in the language the app shows.
 //
-// Antigravity
-// 规则页里选择工作区或全局规则目录一组的标题。
-func ClaudecfgAgyWorkspaceRules() string { return In(i18n.Locale()).ClaudecfgAgyWorkspaceRules() }
+// 记忆页列规则文件时，选择工作区或全局规则目录一组的标题。
+func ClaudecfgWorkspaceRules() string { return In(i18n.Locale()).ClaudecfgWorkspaceRules() }
 
-// ClaudecfgAgyWorkspaceRules says "工作区与规则文件"
+// ClaudecfgWorkspaceRules says "工作区与规则文件"
 // in the language of msgs.
 //
-// Antigravity
-// 规则页里选择工作区或全局规则目录一组的标题。
-func (msgs Messages) ClaudecfgAgyWorkspaceRules() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyWorkspaceRules", nil)
+// 记忆页列规则文件时，选择工作区或全局规则目录一组的标题。
+func (msgs Messages) ClaudecfgWorkspaceRules() string {
+	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRules", nil)
 }
 
-// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
+// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
 // in the language the app shows.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时第二组的说明；file 是指令文件名。
-func ClaudecfgAgyWorkspaceRulesFooter(file string) string {
-	return In(i18n.Locale()).ClaudecfgAgyWorkspaceRulesFooter(file)
+func ClaudecfgWorkspaceRulesFooter(file string) string {
+	return In(i18n.Locale()).ClaudecfgWorkspaceRulesFooter(file)
 }
 
-// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
+// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
 // in the language of msgs.
 //
 // 记忆页列规则文件（工具描述的
 // rule_files）时第二组的说明；file 是指令文件名。
-func (msgs Messages) ClaudecfgAgyWorkspaceRulesFooter(file string) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyWorkspaceRulesFooter", map[string]any{"file": file})
+func (msgs Messages) ClaudecfgWorkspaceRulesFooter(file string) string {
+	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRulesFooter", map[string]any{"file": file})
 }
 
-// ClaudecfgAgyRulesFiles says "规则文件 · {count}"
+// ClaudecfgRulesFiles says "规则文件 · {count}"
 // in the language the app shows.
 //
-// Antigravity 规则页里规则文件列表一组的标题，count
+// 记忆页列规则文件时，规则文件列表一组的标题，count
 // 是文件数。
-func ClaudecfgAgyRulesFiles(count int) string { return In(i18n.Locale()).ClaudecfgAgyRulesFiles(count) }
+func ClaudecfgRulesFiles(count int) string { return In(i18n.Locale()).ClaudecfgRulesFiles(count) }
 
-// ClaudecfgAgyRulesFiles says "规则文件 · {count}"
+// ClaudecfgRulesFiles says "规则文件 · {count}"
 // in the language of msgs.
 //
-// Antigravity 规则页里规则文件列表一组的标题，count
+// 记忆页列规则文件时，规则文件列表一组的标题，count
 // 是文件数。
-func (msgs Messages) ClaudecfgAgyRulesFiles(count int) string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyRulesFiles", map[string]any{"count": count})
+func (msgs Messages) ClaudecfgRulesFiles(count int) string {
+	return Catalog.Format(msgs.locale, "claudecfgRulesFiles", map[string]any{"count": count})
 }
 
 // ChatToolManageTask says "管理后台任务"
@@ -14847,18 +14847,20 @@ func (msgs Messages) ClaudecfgAgyPolicyGroup() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyPolicyGroup", nil)
 }
 
-// ClaudecfgAgySandbox says "终端沙箱"
+// ClaudecfgSandbox says "终端沙箱"
 // in the language the app shows.
 //
-// Antigravity enableTerminalSandbox 与 --sandbox 开关。
-func ClaudecfgAgySandbox() string { return In(i18n.Locale()).ClaudecfgAgySandbox() }
+// 终端沙箱开关：启动选项弹框（工具描述的 sandbox）和
+// Antigravity 高级设置里的 enableTerminalSandbox。
+func ClaudecfgSandbox() string { return In(i18n.Locale()).ClaudecfgSandbox() }
 
-// ClaudecfgAgySandbox says "终端沙箱"
+// ClaudecfgSandbox says "终端沙箱"
 // in the language of msgs.
 //
-// Antigravity enableTerminalSandbox 与 --sandbox 开关。
-func (msgs Messages) ClaudecfgAgySandbox() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySandbox", nil)
+// 终端沙箱开关：启动选项弹框（工具描述的 sandbox）和
+// Antigravity 高级设置里的 enableTerminalSandbox。
+func (msgs Messages) ClaudecfgSandbox() string {
+	return Catalog.Format(msgs.locale, "claudecfgSandbox", nil)
 }
 
 // ClaudecfgAgyNonWorkspace says "允许访问工作区外文件"
@@ -15731,172 +15733,170 @@ func (msgs Messages) McpLoginNoCallback() string {
 	return Catalog.Format(msgs.locale, "mcpLoginNoCallback", nil)
 }
 
-// ClaudecfgAgyDefaultMode says "默认模式"
+// ClaudecfgDefaultModeShort says "默认模式"
 // in the language the app shows.
 //
-// Antigravity 设备页「新对话默认」组里选模式（settings.json
-// 的
-// agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。
-func ClaudecfgAgyDefaultMode() string { return In(i18n.Locale()).ClaudecfgAgyDefaultMode() }
+// 设备页「新对话默认」组里选权限模式的那一行，工具另有「默认工具放行」（工具描述的
+// tool_permission）时用这个短名。
+func ClaudecfgDefaultModeShort() string { return In(i18n.Locale()).ClaudecfgDefaultModeShort() }
 
-// ClaudecfgAgyDefaultMode says "默认模式"
+// ClaudecfgDefaultModeShort says "默认模式"
 // in the language of msgs.
 //
-// Antigravity 设备页「新对话默认」组里选模式（settings.json
-// 的
-// agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。
-func (msgs Messages) ClaudecfgAgyDefaultMode() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultMode", nil)
+// 设备页「新对话默认」组里选权限模式的那一行，工具另有「默认工具放行」（工具描述的
+// tool_permission）时用这个短名。
+func (msgs Messages) ClaudecfgDefaultModeShort() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultModeShort", nil)
 }
 
-// ClaudecfgAgyDefaultToolPerm says "默认工具放行"
+// ClaudecfgDefaultToolPerm says "默认工具放行"
 // in the language the app shows.
 //
-// Antigravity
-// 设备页「新对话默认」组里选工具放行（settings.json 的
-// toolPermission）的那一行。
-func ClaudecfgAgyDefaultToolPerm() string { return In(i18n.Locale()).ClaudecfgAgyDefaultToolPerm() }
+// 设备页「新对话默认」组里选默认工具放行的那一行（工具描述的
+// tool_permission）。
+func ClaudecfgDefaultToolPerm() string { return In(i18n.Locale()).ClaudecfgDefaultToolPerm() }
 
-// ClaudecfgAgyDefaultToolPerm says "默认工具放行"
+// ClaudecfgDefaultToolPerm says "默认工具放行"
 // in the language of msgs.
 //
-// Antigravity
-// 设备页「新对话默认」组里选工具放行（settings.json 的
-// toolPermission）的那一行。
-func (msgs Messages) ClaudecfgAgyDefaultToolPerm() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultToolPerm", nil)
+// 设备页「新对话默认」组里选默认工具放行的那一行（工具描述的
+// tool_permission）。
+func (msgs Messages) ClaudecfgDefaultToolPerm() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultToolPerm", nil)
 }
 
-// ClaudecfgAgyToolPermReview says "逐项审核"
+// ClaudecfgToolPermReview says "逐项审核"
 // in the language the app shows.
 //
 // 默认工具放行选
 // request-review：每次用工具都要用户确认。
-func ClaudecfgAgyToolPermReview() string { return In(i18n.Locale()).ClaudecfgAgyToolPermReview() }
+func ClaudecfgToolPermReview() string { return In(i18n.Locale()).ClaudecfgToolPermReview() }
 
-// ClaudecfgAgyToolPermReview says "逐项审核"
+// ClaudecfgToolPermReview says "逐项审核"
 // in the language of msgs.
 //
 // 默认工具放行选
 // request-review：每次用工具都要用户确认。
-func (msgs Messages) ClaudecfgAgyToolPermReview() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermReview", nil)
+func (msgs Messages) ClaudecfgToolPermReview() string {
+	return Catalog.Format(msgs.locale, "claudecfgToolPermReview", nil)
 }
 
-// ClaudecfgAgyToolPermSandbox says "沙箱内放行"
+// ClaudecfgToolPermSandbox says "沙箱内放行"
 // in the language the app shows.
 //
 // 默认工具放行选
 // proceed-in-sandbox：在终端沙箱里跑的直接放行。
-func ClaudecfgAgyToolPermSandbox() string { return In(i18n.Locale()).ClaudecfgAgyToolPermSandbox() }
+func ClaudecfgToolPermSandbox() string { return In(i18n.Locale()).ClaudecfgToolPermSandbox() }
 
-// ClaudecfgAgyToolPermSandbox says "沙箱内放行"
+// ClaudecfgToolPermSandbox says "沙箱内放行"
 // in the language of msgs.
 //
 // 默认工具放行选
 // proceed-in-sandbox：在终端沙箱里跑的直接放行。
-func (msgs Messages) ClaudecfgAgyToolPermSandbox() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermSandbox", nil)
+func (msgs Messages) ClaudecfgToolPermSandbox() string {
+	return Catalog.Format(msgs.locale, "claudecfgToolPermSandbox", nil)
 }
 
-// ClaudecfgAgyToolPermAlways says "全部放行"
+// ClaudecfgToolPermAlways says "全部放行"
 // in the language the app shows.
 //
 // 默认工具放行选 always-proceed：工具一律直接放行。
-func ClaudecfgAgyToolPermAlways() string { return In(i18n.Locale()).ClaudecfgAgyToolPermAlways() }
+func ClaudecfgToolPermAlways() string { return In(i18n.Locale()).ClaudecfgToolPermAlways() }
 
-// ClaudecfgAgyToolPermAlways says "全部放行"
+// ClaudecfgToolPermAlways says "全部放行"
 // in the language of msgs.
 //
 // 默认工具放行选 always-proceed：工具一律直接放行。
-func (msgs Messages) ClaudecfgAgyToolPermAlways() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermAlways", nil)
+func (msgs Messages) ClaudecfgToolPermAlways() string {
+	return Catalog.Format(msgs.locale, "claudecfgToolPermAlways", nil)
 }
 
-// ClaudecfgAgyToolPermStrict says "严格"
+// ClaudecfgToolPermStrict says "严格"
 // in the language the app shows.
 //
 // 默认工具放行选 strict。
-func ClaudecfgAgyToolPermStrict() string { return In(i18n.Locale()).ClaudecfgAgyToolPermStrict() }
+func ClaudecfgToolPermStrict() string { return In(i18n.Locale()).ClaudecfgToolPermStrict() }
 
-// ClaudecfgAgyToolPermStrict says "严格"
+// ClaudecfgToolPermStrict says "严格"
 // in the language of msgs.
 //
 // 默认工具放行选 strict。
-func (msgs Messages) ClaudecfgAgyToolPermStrict() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyToolPermStrict", nil)
+func (msgs Messages) ClaudecfgToolPermStrict() string {
+	return Catalog.Format(msgs.locale, "claudecfgToolPermStrict", nil)
 }
 
-// ComposerAgyModeGroup says "模式"
+// ComposerModeGroup says "模式"
 // in the language the app shows.
 //
-// Antigravity 对话输入栏权限菜单第一组的小标题。
-func ComposerAgyModeGroup() string { return In(i18n.Locale()).ComposerAgyModeGroup() }
+// 对话权限菜单分两组时（工具描述的
+// allow_all）第一组的小标题。
+func ComposerModeGroup() string { return In(i18n.Locale()).ComposerModeGroup() }
 
-// ComposerAgyModeGroup says "模式"
+// ComposerModeGroup says "模式"
 // in the language of msgs.
 //
-// Antigravity 对话输入栏权限菜单第一组的小标题。
-func (msgs Messages) ComposerAgyModeGroup() string {
-	return Catalog.Format(msgs.locale, "composerAgyModeGroup", nil)
+// 对话权限菜单分两组时（工具描述的
+// allow_all）第一组的小标题。
+func (msgs Messages) ComposerModeGroup() string {
+	return Catalog.Format(msgs.locale, "composerModeGroup", nil)
 }
 
-// ComposerAgyToolGroup says "工具放行"
+// ComposerToolGroup says "工具放行"
 // in the language the app shows.
 //
-// Antigravity 对话输入栏权限菜单第二组的小标题。
-func ComposerAgyToolGroup() string { return In(i18n.Locale()).ComposerAgyToolGroup() }
+// 对话权限菜单分两组时第二组的小标题。
+func ComposerToolGroup() string { return In(i18n.Locale()).ComposerToolGroup() }
 
-// ComposerAgyToolGroup says "工具放行"
+// ComposerToolGroup says "工具放行"
 // in the language of msgs.
 //
-// Antigravity 对话输入栏权限菜单第二组的小标题。
-func (msgs Messages) ComposerAgyToolGroup() string {
-	return Catalog.Format(msgs.locale, "composerAgyToolGroup", nil)
+// 对话权限菜单分两组时第二组的小标题。
+func (msgs Messages) ComposerToolGroup() string {
+	return Catalog.Format(msgs.locale, "composerToolGroup", nil)
 }
 
-// ComposerAgyAllowAll says "本对话全部放行"
+// ComposerAllowAll says "本对话全部放行"
 // in the language the app shows.
 //
-// Antigravity
-// 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。
-func ComposerAgyAllowAll() string { return In(i18n.Locale()).ComposerAgyAllowAll() }
+// 对话权限菜单里可勾选的一项（工具描述的
+// allow_all）：只对当前对话放行全部工具。
+func ComposerAllowAll() string { return In(i18n.Locale()).ComposerAllowAll() }
 
-// ComposerAgyAllowAll says "本对话全部放行"
+// ComposerAllowAll says "本对话全部放行"
 // in the language of msgs.
 //
-// Antigravity
-// 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。
-func (msgs Messages) ComposerAgyAllowAll() string {
-	return Catalog.Format(msgs.locale, "composerAgyAllowAll", nil)
+// 对话权限菜单里可勾选的一项（工具描述的
+// allow_all）：只对当前对话放行全部工具。
+func (msgs Messages) ComposerAllowAll() string {
+	return Catalog.Format(msgs.locale, "composerAllowAll", nil)
 }
 
-// ComposerAgyAllowAllHint says "只管这一个对话，不改设置"
+// ComposerAllowAllHint says "只管这一个对话，不改设置"
 // in the language the app shows.
 //
 // 「本对话全部放行」下面的副文字。
-func ComposerAgyAllowAllHint() string { return In(i18n.Locale()).ComposerAgyAllowAllHint() }
+func ComposerAllowAllHint() string { return In(i18n.Locale()).ComposerAllowAllHint() }
 
-// ComposerAgyAllowAllHint says "只管这一个对话，不改设置"
+// ComposerAllowAllHint says "只管这一个对话，不改设置"
 // in the language of msgs.
 //
 // 「本对话全部放行」下面的副文字。
-func (msgs Messages) ComposerAgyAllowAllHint() string {
-	return Catalog.Format(msgs.locale, "composerAgyAllowAllHint", nil)
+func (msgs Messages) ComposerAllowAllHint() string {
+	return Catalog.Format(msgs.locale, "composerAllowAllHint", nil)
 }
 
-// ComposerAgyAllowAllLocked says "设置里已是全部放行"
+// ComposerAllowAllLocked says "设置里已是全部放行"
 // in the language the app shows.
 //
 // 设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。
-func ComposerAgyAllowAllLocked() string { return In(i18n.Locale()).ComposerAgyAllowAllLocked() }
+func ComposerAllowAllLocked() string { return In(i18n.Locale()).ComposerAllowAllLocked() }
 
-// ComposerAgyAllowAllLocked says "设置里已是全部放行"
+// ComposerAllowAllLocked says "设置里已是全部放行"
 // in the language of msgs.
 //
 // 设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。
-func (msgs Messages) ComposerAgyAllowAllLocked() string {
-	return Catalog.Format(msgs.locale, "composerAgyAllowAllLocked", nil)
+func (msgs Messages) ComposerAllowAllLocked() string {
+	return Catalog.Format(msgs.locale, "composerAllowAllLocked", nil)
 }
 
 // SwarmOpen says "查看协同工作板"

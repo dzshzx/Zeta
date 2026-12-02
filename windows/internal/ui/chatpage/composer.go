@@ -268,7 +268,7 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 	allowAllGroup := a.harness(p).Caps.AllowAll
 	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, tint) }, func(m *widget.Menu) {
 		if allowAllGroup {
-			m.Heading(locales.ComposerAgyModeGroup())
+			m.Heading(locales.ComposerModeGroup())
 		}
 		for _, mode := range comp.ModeChoicesFor(harness) {
 			if m.Choice(mode.Name, mode.Value == current) {
@@ -278,7 +278,7 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 		}
 		if allowAllGroup {
 			m.Separator()
-			m.Heading(locales.ComposerAgyToolGroup())
+			m.Heading(locales.ComposerToolGroup())
 			if m.Check(allowAllEntry(allowAll)) {
 				on := allowAll == nil || !allowAll.On
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetAllowAll(ctx, on) })
@@ -290,13 +290,13 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 // allowAllEntry 是「本对话全部放行」那一项：开着打勾；设置里已是全部放行时打勾、灰着，副文字说明为什么关不掉。
 // 状态还没到（nil）时按关着画。
 func allowAllEntry(s *chat.AllowAll) widget.CheckEntry {
-	e := widget.CheckEntry{Label: locales.ComposerAgyAllowAll(), Hint: locales.ComposerAgyAllowAllHint()}
+	e := widget.CheckEntry{Label: locales.ComposerAllowAll(), Hint: locales.ComposerAllowAllHint()}
 	if s == nil {
 		return e
 	}
 	e.On = s.On
 	if s.Locked {
-		e.Disabled, e.Hint = true, locales.ComposerAgyAllowAllLocked()
+		e.Disabled, e.Hint = true, locales.ComposerAllowAllLocked()
 	}
 	return e
 }
@@ -335,7 +335,7 @@ func (a *Page) harnessMenu(c *ui.Context, p *chatPane) {
 		widget.ToolPill(c, t, HarnessIcon(cur), a.harness(p).Names.Title, ui.Color{})
 		t.Label(locales.ComposerHarness())
 	}, func(m *widget.Menu) {
-		for _, h := range Harnesses(a.hub, p.src.Backend) {
+		for _, h := range a.hub.Harnesses(p.src.Backend) {
 			if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
 				a.setChatHarness(p, h.Name)
 			}
