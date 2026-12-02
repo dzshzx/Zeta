@@ -100,7 +100,7 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 			return
 		}
 		on := h.Enabled
-		if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Disabled(s.working).Changed() {
+		if widget.Switch(c.Key("hk-"+h.Scope+"-"+h.Name), &on).Label(locales.ClaudecfgAgyHookEnableOf(h.Name, h.Scope)).Disabled(s.working).Changed() {
 			p.setHookEnabled(h.Scope, h.Name, on)
 		}
 		widget.SmallButton(c.Key("hke-"+h.Scope+"-"+h.Name), locales.CommonEdit()).Disabled(s.working).OnClick(func() {
