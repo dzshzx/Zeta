@@ -542,7 +542,7 @@ internal object ScheduleTools : PhoneToolGroup {
     /** 任务的选项：工作目录、模型、权限模式、接不接着同一个对话、是否只在有变化时提醒。 */
     private fun options(task: ScheduledTask): List<String> =
         listOfNotNull(
-            if (task.harness != Harnesses.DEFAULT) "工具 " + Harnesses.title(task.harness) else null,
+            "工具 " + Harnesses.title(task.harness),
             task.cwd?.let { "工作目录 $it" },
             task.model?.let { "模型 $it" },
             "权限模式 " + task.permissionMode,

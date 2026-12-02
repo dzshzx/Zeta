@@ -169,12 +169,11 @@ private fun InstructionsGroup(
     PreferenceGroup(
         title = Strings.setupMemoryInstructions(),
         footer =
-            o?.instructions
-                ?.path
-                ?.takeIf { it.isNotBlank() }
-                ?.let {
-                    Strings.setupMemoryInstructionsFooter(shortPath(it, home), desc.short)
-                },
+            Strings.setupMemoryInstructionsFooter(
+                o?.instructions?.path?.takeIf { it.isNotBlank() }?.let { shortPath(it, home) }
+                    ?: desc.instructionsFile,
+                desc.short,
+            ),
     ) {
         item {
             ArrowPreference(
