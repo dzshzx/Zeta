@@ -240,17 +240,17 @@ func TestPinsGoThroughTheCore(t *testing.T) {
 // 取消置顶也删本机记的。别的设备的不动。
 func TestLocalPinsMoveToTheCore(t *testing.T) {
 	d := hubtest.NewDevices()
-	h, s := newHub(t, d)
+	h, s, dir := newHubIn(t, d)
 	x, err := h.AddHost("box", "", d.Found("box"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	other := "r-lab/keep" // 别的设备的
 	keys := []string{x.ID + "/ok", x.ID + "/gone", x.ID + "/later", x.ID + "/mine", other}
-	if err := s.SetPins(keys); err != nil {
+	// 本机设置里记着这些置顶（像从备份恢复的），设备还没连上
+	if err := h.SyncPins(keys); err != nil {
 		t.Fatal(err)
 	}
-	h.pins = loadPins(s) // 像带着这些设置启动
 	d.Push(x.ID, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{{ID: "ok", Updated: 3}, {ID: "later", Updated: 2}, {ID: "mine", Updated: 1}}})
 	if got := ids(h.Groups(time.Now(), hostlink.Session{}).Pinned); !reflect.DeepEqual(got, []string{"ok", "later", "mine"}) {
 		t.Errorf("迁之前的置顶 %v", got)
@@ -291,15 +291,20 @@ func TestLocalPinsMoveToTheCore(t *testing.T) {
 	if got := d.SessionCalls(); len(got) != 0 {
 		t.Errorf("没迁成的又试了：%q", got)
 	}
-	// 下次启动再迁剩下的；迁完了不再发
-	h.pins = loadPins(s)
+	// 下次启动（从同一个设置目录重新读设置、新建中枢）再迁剩下的；迁完了不再发
+	s2, err := settings.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sync := func(f func()) { f() }
+	New(s2, d, sync, sync).Start()
 	d.Greet(x.ID, "")
 	d.Greet(x.ID, "")
 	if got := d.SessionCalls(); !reflect.DeepEqual(got, []string{x.ID + ` sessions.pin {"pinned":true,"session":"later"}`}) {
 		t.Errorf("再启动发出 %q", got)
 	}
-	if !reflect.DeepEqual(s.Pins(), []string{other}) {
-		t.Errorf("迁完本机记的 %v", s.Pins())
+	if !reflect.DeepEqual(s2.Pins(), []string{other}) {
+		t.Errorf("迁完本机记的 %v", s2.Pins())
 	}
 }
 

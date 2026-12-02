@@ -69,10 +69,9 @@ func newSessionsE2E(t *testing.T) *sessionsE2E {
 	s.transcript(t, e2eOther, `{"type":"user","cwd":"/w/proj","sessionId":"`+e2eOther+`","message":{"role":"user","content":"别的事"}}`)
 	s.transcript(t, e2eHeld, `{"type":"user","cwd":"`+e.server.Home+`","sessionId":"`+e2eHeld+`","message":{"role":"user","content":"终端里开着的"}}`)
 	// 从前置顶记在本机设置里：连上时迁到核心，迁完本机不再记
-	if err := s.h.settings.SetPins([]string{settings.PinKey(s.id, e2eOther), settings.PinKey(s.id, e2eGone)}); err != nil {
+	if err := s.h.SyncPins([]string{settings.PinKey(s.id, e2eOther), settings.PinKey(s.id, e2eGone)}); err != nil {
 		t.Fatal(err)
 	}
-	s.h.pins = loadPins(s.h.settings)
 	s.h.Start()
 	s.until(t, "列出两个会话", func() bool { return s.byID(e2eLogin).ID != "" && s.byID(e2eOther).ID != "" })
 	return s
