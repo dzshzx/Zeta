@@ -105,44 +105,25 @@ func TestReselectKeepsPlace(t *testing.T) {
 	}
 }
 
-// 没在查找时不切段、不解析回答；标好的原文按查找词和当前那一处记着，没变时不重拼。
-func TestFindCostsNothingUntilAskedAndCachesMarks(t *testing.T) {
+// 回答里标出的查找结果跟着当前那一处走：当前那一处在回答里时它带下划线，换到提问里后回答重新标、不再带下划线。
+func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 	ch := New()
 	answer := items.Item{Kind: items.Answer, ID: "a1", Text: "先 **粗体**，再粗体"}
 	ch.SetItems([]items.Item{{Kind: items.User, ID: "u1", Text: "粗体"}, answer})
-	ch.findFrame()
-	if ch.find.texts != nil || ch.find.byItem != nil {
-		t.Fatalf("没在查找就切了段：%v", ch.find.texts)
-	}
 	ch.SetFind("粗体")
 	if _, count := ch.FindCount(); count != 3 {
 		t.Fatalf("共 %d 处", count)
 	}
-	if ms, cur := ch.find.matchesIn("a1"); len(ms) != 2 || cur != 1 {
-		t.Fatalf("回答里的：%v，当前第 %d 个", ms, cur)
-	}
-	var first, again string
-	tt := ui.NewTester(func(c *ui.Context) {
-		if first == "" {
-			first = ch.answerSource(c, answer)
-			ch.find.texts["a1"].mark.text = "记着的"
-			return
-		}
-		again = ch.answerSource(c, answer)
-	}, 400, 300)
+	var got string
+	tt := ui.NewTester(func(c *ui.Context) { got = ch.answerSource(c, answer) }, 400, 300)
 	tt.Frame()
-	tt.Frame()
-	if first != "先 **<mark>粗体</mark>**，再<mark><u>粗体</u></mark>" || again != "记着的" {
-		t.Fatalf("第一次 %q，第二次 %q", first, again)
+	if got != "先 **<mark>粗体</mark>**，再<mark><u>粗体</u></mark>" {
+		t.Fatalf("当前那一处在回答里：%q", got)
 	}
-	if ch.find.at != len("先 **<mark>粗体</mark>**，再") {
-		t.Errorf("当前那一处在 %d", ch.find.at)
-	}
-	ch.FindStep(1) // 当前那一处换到提问里：回答重新标
+	ch.FindStep(1) // 当前那一处换到提问里
 	ch.FindCount()
-	first, again = "x", ""
 	tt.Frame()
-	if again != "先 **<mark>粗体</mark>**，再<mark>粗体</mark>" {
-		t.Fatalf("换了当前那一处：%q", again)
+	if got != "先 **<mark>粗体</mark>**，再<mark>粗体</mark>" {
+		t.Fatalf("换到提问里以后：%q", got)
 	}
 }

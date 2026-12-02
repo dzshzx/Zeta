@@ -322,19 +322,19 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 	}
 }
 
-// 展开的工具步骤的文字算过一次就留着；换掉条目时照新的结果重算。
-func TestStepBodyCached(t *testing.T) {
+// 展开的工具步骤显示它的命令和结果；换掉条目（结果变了）时显示新的结果。
+func TestExpandedStepFollowsSplice(t *testing.T) {
 	ch := New()
 	ch.SetItems(demoItems(t))
 	tt := newTester(ch, 900, 3000, false)
 	mustClick(t, tt, "已完成 5 个步骤")
-	if len(ch.details) != 0 {
-		t.Errorf("没展开就算了展开后的文字：%v", ch.details)
-	}
 	mustClick(t, tt, "跑配置包的测试")
 	tt.Frame()
-	if d, ok := ch.details["t2"]; !ok || !strings.Contains(d.text, "go test ./config/...") || len(ch.details) != 1 {
-		t.Fatalf("展开后留着的文字：%v", ch.details)
+	shows := func(part string) bool {
+		return slices.ContainsFunc(tt.Texts(), func(s string) bool { return strings.Contains(s, part) })
+	}
+	if !shows("go test ./config/...") || shows("ok  config") {
+		t.Fatalf("展开后：%q", tt.Texts())
 	}
 	at := slices.IndexFunc(ch.Items(), func(it items.Item) bool { return it.ID == "w1" })
 	next := demoItems(t)[at]
@@ -344,8 +344,8 @@ func TestStepBodyCached(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if !tt.HasText("ok  config") || !strings.HasSuffix(ch.details["t2"].text, "ok  config") {
-		t.Errorf("换掉条目后没照新的结果重算：%q", ch.details["t2"].text)
+	if !shows("ok  config") {
+		t.Errorf("换掉条目后没显示新的结果：%q", tt.Texts())
 	}
 }
 

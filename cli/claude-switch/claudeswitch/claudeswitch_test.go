@@ -291,12 +291,16 @@ func (e *env) fakeClaude(where, name string, extra ...string) (int, string) {
 	_ = stdin
 	e.procs = append(e.procs, cmd)
 	link := "/proc/" + strconv.Itoa(cmd.Process.Pid) + "/exe"
-	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
-		if got, _ := os.Readlink(link); got == exe {
-			break
+	// 等子进程换成假 claude 的可执行文件（/proc/<pid>/exe 指向它）；到点还没换成就失败，不带着没起好的进程往下测
+	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		got, err := os.Readlink(link)
+		if got == exe {
+			return cmd.Process.Pid, exe
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("5 秒内 %s 没指向 %s：现在是 %q（%v）", link, exe, got, err)
 		}
 	}
-	return cmd.Process.Pid, exe
 }
 
 func (e *env) stopFakes() {
