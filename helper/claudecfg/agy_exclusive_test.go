@@ -107,44 +107,69 @@ func TestAgySettingsRoundTripAndProxyPasswordRedaction(t *testing.T) {
 	}
 }
 
-func TestAgyPluginsRunnerMock(t *testing.T) {
-	orig := runAgyPluginCmd
-	t.Cleanup(func() { runAgyPluginCmd = orig })
+// TestAgyPluginCommands 用假的 agy 脚本核对插件的增删启停各传给 agy 什么命令行、在哪个 HOME 下跑，
+// 做完再取一次清单；agy 报错时把它的 stderr 原样带回，不再取清单；名字为空时不调 agy。
+func TestAgyPluginCommands(t *testing.T) {
+	dir := t.TempDir()
+	log := filepath.Join(dir, "calls")
+	agy := filepath.Join(dir, "agy")
+	script := `#!/bin/sh
+printf '%s|%s\n' "$HOME" "$*" >> '` + log + `'
+case "$2" in
+list) echo '{"plugins":[{"name":"demo","version":"1.0.0","enabled":false,"source":"market"}]}' ;;
+esac
+if [ "$3" = bad ]; then echo '找不到插件 bad' >&2; exit 3; fi
+`
+	if err := os.WriteFile(agy, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ZETA_AGY_BIN", agy)
+	calls := func() []string {
+		b, err := os.ReadFile(log)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		_ = os.Remove(log)
+		if len(b) == 0 {
+			return nil
+		}
+		return strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
+	}
 
-	var calls [][]string
-	plugins := []AgyPlugin{{Name: "demo", Version: "1.0.0", Enabled: true}}
-	runAgyPluginCmd = func(_ context.Context, _ string, args ...string) ([]byte, error) {
-		calls = append(calls, slices.Clone(args))
-		switch args[0] {
-		case "disable":
-			plugins[0].Enabled = false
-			return nil, nil
-		case "install":
-			plugins = append(plugins, AgyPlugin{Name: args[1], Enabled: true})
-			return nil, nil
-		case "uninstall":
-			plugins = plugins[:1]
-			return nil, nil
-		default:
-			return json.Marshal(plugins)
+	home := t.TempDir()
+	s := New(home).ForHarness("agy")
+	ctx := context.Background()
+	want := []AgyPlugin{{Name: "demo", Version: "1.0.0", Enabled: false, Source: "market"}}
+	for _, tc := range []struct {
+		name string
+		op   func() ([]AgyPlugin, error)
+		cmd  string
+	}{
+		{"停用", func() ([]AgyPlugin, error) { return s.SetPluginEnabled(ctx, " demo ", false) }, "plugin disable demo"},
+		{"启用", func() ([]AgyPlugin, error) { return s.SetPluginEnabled(ctx, "demo", true) }, "plugin enable demo"},
+		{"安装", func() ([]AgyPlugin, error) { return s.InstallPlugin(ctx, "extra@market") }, "plugin install extra@market"},
+		{"卸载", func() ([]AgyPlugin, error) { return s.UninstallPlugin(ctx, "extra") }, "plugin uninstall extra"},
+	} {
+		got, err := tc.op()
+		if err != nil || !slices.Equal(got, want) {
+			t.Fatalf("%s：返回 %+v，err=%v", tc.name, got, err)
+		}
+		if c := calls(); !slices.Equal(c, []string{home + "|" + tc.cmd, home + "|plugin list --json"}) {
+			t.Fatalf("%s：传给 agy 的是 %v", tc.name, c)
 		}
 	}
 
-	s := New(t.TempDir()).ForHarness("agy")
-	got, err := s.SetPluginEnabled(context.Background(), "demo", false)
-	if err != nil || len(got) != 1 || got[0].Enabled {
-		t.Fatalf("SetPluginEnabled: %+v err=%v", got, err)
+	if _, err := s.UninstallPlugin(ctx, "bad"); err == nil || err.Error() != "找不到插件 bad" {
+		t.Fatalf("agy 报错时应带回它的 stderr：%v", err)
 	}
-	got, err = s.InstallPlugin(context.Background(), "extra")
-	if err != nil || len(got) != 2 {
-		t.Fatalf("InstallPlugin: %+v err=%v", got, err)
+	if c := calls(); !slices.Equal(c, []string{home + "|plugin uninstall bad"}) {
+		t.Fatalf("agy 报错后不该再取清单：%v", c)
 	}
-	got, err = s.UninstallPlugin(context.Background(), "extra")
-	if err != nil || len(got) != 1 {
-		t.Fatalf("UninstallPlugin: %+v err=%v", got, err)
+	if _, err := s.InstallPlugin(ctx, "  "); err == nil {
+		t.Fatal("名字为空时应报错")
 	}
-	if len(calls) < 6 {
-		t.Fatalf("expected plugin CLI calls, got %v", calls)
+	if c := calls(); len(c) != 0 {
+		t.Fatalf("名字为空时不该调 agy：%v", c)
 	}
 }
 
