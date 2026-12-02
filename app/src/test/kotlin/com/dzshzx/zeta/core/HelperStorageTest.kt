@@ -139,15 +139,14 @@ class HelperStorageTest {
                 .start()
         processes += process
         val pid = process.pid()
-        repeat(100) {
-            if (
+        assertTrue(
+            "进程 $pid 的命令行里一直没出现 $name",
+            waitUntil(10) {
                 runCatching { File("/proc/$pid/cmdline").readText() }
                     .getOrDefault("")
                     .contains(name)
-            )
-                return pid
-            Thread.sleep(20)
-        }
+            },
+        )
         return pid
     }
 

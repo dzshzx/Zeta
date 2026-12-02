@@ -31,6 +31,8 @@ object TestDeps {
 
     fun requireJq() = require("jq", onPath("jq"))
 
+    fun requireSshKeygen() = require("ssh-keygen", onPath("ssh-keygen"))
+
     /** 托管脚本和各种 shell 测试要 Linux 的 /proc 和 bash。 */
     fun requireLinux() = require("Linux 的 /proc 和 bash", File("/proc/self/cmdline").exists())
 }
