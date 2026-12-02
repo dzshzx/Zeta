@@ -13,7 +13,9 @@ import (
 // 实时的在 helper/conv 的 observeTask，读历史的在 helper 的 historyReader；两边补的事件都出自 ForkedCommandEvents。
 
 // forkedCommandPrefix 是补出来的调用的 id 的开头，后面接子代理 id：同一个会话里同一个命令跑几次也不重。
-const forkedCommandPrefix = "forked-command:"
+// 这个 id 会作为参数交给 zeta-helper 读子代理记录，只能用字母、数字、_、-（helper 的 subagentArgPattern）；
+// 也不和 Claude Code 自己挂子代理消息用的 forked-command-<命令名> 同一个开头。
+const forkedCommandPrefix = "zeta-fork-"
 
 // ForkedCommandID 是子代理 agent 补出来的调用的 id。
 func ForkedCommandID(agent string) string { return forkedCommandPrefix + agent }
