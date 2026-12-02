@@ -45,14 +45,13 @@ struct McpView: View {
             if let connectors = status?.connectors, !connectors.isEmpty {
                 Section {
                     ForEach(connectors, id: \.name) { connector in
-                        LabeledContent(
-                            connector.name.replacingOccurrences(of: "claude.ai ", with: ""),
-                            value: McpLabels.state(connector.state))
+                        LabeledContent(connector.label, value: McpLabels.state(connector.state))
                     }
                 } header: {
-                    Text("Claude 账号的连接器")
+                    Text("\(calls.info.names.short) 账号的连接器")
                 } footer: {
-                    Text("在 claude.ai 中管理，此处仅支持查看。")
+                    let site = calls.info.names.site
+                    if !site.isEmpty { Text("在 \(site) 中管理，此处仅支持查看。") }
                 }
             }
         }

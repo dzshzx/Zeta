@@ -11,8 +11,19 @@ struct LoginSheet: View {
     let working: String
     @State private var code = ""
 
+    private var info: HarnessInfo { model.harness(harness, on: id) }
     /// 粘贴的是回调网址或授权码（不是带 # 的授权码）
-    private var codeOrURL: Bool { model.harness(harness, on: id).login == HarnessInfo.loginCodeOrURL }
+    private var codeOrURL: Bool { info.login == HarnessInfo.loginCodeOrURL }
+
+    /// 授权网址下面的说明：用哪家的账号登录照描述的 names.provider，之后粘贴什么照登录格式。
+    private var openNote: String {
+        let provider = info.names.provider
+        let signIn = provider.isEmpty
+            ? String(localized: "使用要添加的账号登录并授权") : String(localized: "使用 \(provider) 账号登录并授权")
+        return codeOrURL
+            ? String(localized: "打开页面后，\(signIn)；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。")
+            : String(localized: "打开页面后，\(signIn)，随后获取页面显示的授权码。")
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,9 +38,7 @@ struct LoginSheet: View {
                     } header: {
                         Text("授权网址")
                     } footer: {
-                        Text(codeOrURL
-                            ? "打开页面后，使用 Google 账号登录并授权；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。"
-                            : "打开页面后，使用要添加的账号登录并授权，随后获取页面显示的授权码。")
+                        Text(openNote)
                     }
                     Section {
                         TextField(codeOrURL ? String(localized: "授权码或回调网址") : String(localized: "授权码"),

@@ -22,7 +22,10 @@ struct HooksView: View {
                     LoadingRow()
                 }
             } footer: {
-                Text("聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。")
+                let files = calls.info.files
+                if !files.hooks.isEmpty, !files.projectHooks.isEmpty {
+                    Text("聚合展示用户级（\(files.hooks)）、项目级（\(files.projectHooks)）与只读插件钩子。")
+                }
             }
         }
         .navigationTitle("钩子")
