@@ -73,23 +73,67 @@ scripts/harness-count.sh --check
 # go test 用测试缓存，没变的包取上次的结果：缓存认测试进程读过的模块内文件和环境变量，测试经子进程用到的本仓文件
 # 由测试自己先读一遍（见 client/testinput）。机器状态（/proc、本机工具）缓存认不到，
 # 全量（ZETA_GATE_FULL=1）不用缓存，全部重跑。
-gate_go_version .
-gate_go_version cli
 go_test_count=()
 [[ ${ZETA_GATE_FULL:-} == 1 ]] && go_test_count=(-count=1)
-# check_go_internal_deps <go命令> <目录> <系统> <允许链接的本仓目录...>：
-# 仓根六个目录共用主模块，gate_go_deps 只列非主模块，这里核对各目录（含测试）链接到的本仓主模块目录逐项匹配期望。
-check_go_internal_deps() {
-  local go_bin=$1 dir=$2 goos=$3 want got
-  shift 3
+
+# 1. cli/ 独立模块（claude-switch、agent-usage）：zeta-helper 经仓根 go.mod 的 replace 链接其中认账号、记读数的包，排在前面
+gate_go_version cli
+cli_go_root=$(cd cli && go env GOROOT)
+unformatted=$(cd cli && "$cli_go_root/bin/gofmt" -l .)
+if [[ -n $unformatted ]]; then
+  printf 'gate: cli/ 里这些文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
+  exit 1
+fi
+(
+  cd cli
+  "$cli_go_root/bin/go" vet ./...
+  gate_go_run "$STATICCHECK" ./...
+  gate_test_tmpdir "$cli_go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./...
+  gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" .
+  gate_go_deps -goos linux go-deps-allowlist.txt ./...
+)
+gate_no_marker 'gocognit:ignore' 'cli/*.go'
+
+# 2. 仓根主模块（helper、tools/release、tools/vdisplay、client、hub、windows）：
+# 先放好中枢要嵌进程序的 zeta-helper 和脚本（见 hub/scripts/assets.sh），再批量跑静态检查、测试与分目录依赖核对。
+hub/scripts/assets.sh
+gate_go_version .
+go_root=$(go env GOROOT)
+main_mod=$(go list -m)
+main_dirs=(helper tools/release tools/vdisplay client hub windows)
+main_pkgs=(./helper/... ./tools/release/... ./tools/vdisplay/... ./client/... ./hub/... ./windows/...)
+unformatted=$("$go_root/bin/gofmt" -l "${main_dirs[@]}")
+if [[ -n $unformatted ]]; then
+  printf 'gate: 这些 Go 文件没按 gofmt 排版：\n%s\n' "$unformatted" >&2
+  exit 1
+fi
+"$go_root/bin/go" vet "${main_pkgs[@]}"
+gate_go_run "$STATICCHECK" "${main_pkgs[@]}"
+# linux 以外的平台按目标系统再跑一遍 vet 与 staticcheck
+gate_go_goos windows ./client/... ./hub/... ./windows/...
+# -race：开竞态检测（要 cgo 和本机的 C 编译器）。给 helper、client、hub 开：核心、连接和中枢的并发代码都在这三个目录里。
+# -timeout=3m：测试卡住时尽快失败并打出各 goroutine 的栈，不白等默认的 10 分钟。
+gate_test_tmpdir "$go_root/bin/go" test -race "${go_test_count[@]}" -timeout=3m -vet=off ./helper/... ./client/... ./hub/...
+gate_test_tmpdir "$go_root/bin/go" test "${go_test_count[@]}" -timeout=3m -vet=off ./tools/release/... ./tools/vdisplay/... ./windows/...
+gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "${main_dirs[@]}"
+gate_no_marker 'gocognit:ignore' "${main_dirs[@]/%//*.go}"
+
+# check_main_deps <目录> <系统> <允许链接的本仓目录...>：
+# 核对每个目录链接的第三方模块与各自白名单一致，同时核对主模块内各目录（含测试）链接到的本仓目录逐项匹配期望。
+check_main_deps() {
+  local dir=$1 goos=$2 want got
+  shift 2
+  gate_go_deps -goos "$goos" "$dir/go-deps-allowlist.txt" "./$dir/..."
   want=$(printf '%s\n' "$@" | LC_ALL=C sort -u)
-  got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_bin" list -deps -test \
+  got=$(GOOS=$goos GOARCH=amd64 CGO_ENABLED=0 "$go_root/bin/go" list -deps -test \
     -f '{{with .Module}}{{if .Main}}{{$.ImportPath}}{{end}}{{end}}' "./$dir/..." |
     sed -e 's/ \[.*\]$//' -e 's/\.test$//' -e 's/_test$//' |
-    awk -F/ '
-      /^github\.com\/dzshzx\/Zeta\// {
-        if ($4 == "tools" && NF >= 5) print $4 "/" $5
-        else if (NF >= 4) print $4
+    awk -v prefix="$main_mod/" '
+      index($0, prefix) == 1 {
+        rest = substr($0, length(prefix) + 1)
+        n = split(rest, p, "/")
+        if (p[1] == "tools" && n >= 2) print p[1] "/" p[2]
+        else if (n >= 1) print p[1]
       }
     ' | LC_ALL=C sort -u)
   if [[ $got != "$want" ]]; then
@@ -97,72 +141,14 @@ check_go_internal_deps() {
     exit 1
   fi
 }
-# check_go_module [-race] <目录> [系统...] [-- <允许链接的本仓目录...>]：
-# 系统是这个模块的程序发给哪些系统，默认 linux。cli 仍在自己的模块目录里跑，主模块的六个目录在仓根按 ./<目录>/... 跑
-# （gofmt 与 gocognit 只扫该目录）。vet、staticcheck、测试按本机跑；每个系统各核对一遍依赖清单（以及主模块目录的本仓依赖方向），
-# linux 以外的再按它跑一遍 vet 和 staticcheck（gate_go_goos）。
-# -race：测试开竞态检测（要 cgo 和本机的 C 编译器，缺了 go test 自己报错）。给 cli、helper、client、hub 开：核心、连接和中枢的
-# 并发代码都在这几个目录里，数据竞争只有它查得出。
-check_go_module() {
-  local race=()
-  if [[ $1 == -race ]]; then
-    race=(-race)
-    shift
-  fi
-  local dir=$1
-  shift
-  local gooses=() allowed=()
-  while [[ $# -gt 0 ]]; do
-    if [[ $1 == -- ]]; then
-      shift
-      allowed=("$@")
-      break
-    fi
-    gooses+=("$1")
-    shift
-  done
-  [[ ${#gooses[@]} -gt 0 ]] || gooses=(linux)
-  local mod_dir=. pkg=./$dir/... allowlist=$dir/go-deps-allowlist.txt fmt_target=$dir
-  if [[ $dir == cli ]]; then
-    mod_dir=cli pkg=./... allowlist=go-deps-allowlist.txt fmt_target=.
-  fi
-  local go_root unformatted goos
-  go_root=$(cd "$mod_dir" && go env GOROOT)
-  unformatted=$(cd "$mod_dir" && "$go_root/bin/gofmt" -l "$fmt_target")
-  if [[ -n $unformatted ]]; then
-    printf 'gate: %s/ 里这些文件没按 gofmt 排版：\n%s\n' "$dir" "$unformatted" >&2
-    exit 1
-  fi
-  (
-    cd "$mod_dir"
-    "$go_root/bin/go" vet "$pkg"
-    gate_go_run "$STATICCHECK" "$pkg"
-    # go vet 已整体跑过。-timeout：一个包的测试 3 分钟没跑完就当挂住，失败并打出各 goroutine 的栈（正常最慢的包约 25 秒；
-    # 默认的 10 分钟太长，一个不会来的事件等一分钟超时、攒上五六个，检查就悄悄多出五分钟还照样算通过）
-    gate_test_tmpdir "$go_root/bin/go" test "${race[@]}" "${go_test_count[@]}" -timeout=3m -vet=off "$pkg"
-    gate_go_run "$GOCOGNIT" -over "$MAX_COGNITIVE" "$fmt_target"
-    for goos in "${gooses[@]}"; do
-      [[ $goos == linux ]] || gate_go_goos "$goos" "$pkg"
-      gate_go_deps -goos "$goos" "$allowlist" "$pkg"
-      if [[ ${#allowed[@]} -gt 0 ]]; then
-        check_go_internal_deps "$go_root/bin/go" "$dir" "$goos" "${allowed[@]}"
-      fi
-    done
-  )
-  gate_no_marker 'gocognit:ignore' "$dir/*.go"
-}
-# 两个命令行工具（claude-switch、agent-usage），独立模块，zeta-helper 经仓根 go.mod 的 replace 链接其中认账号、记读数的包，排在前面
-check_go_module -race cli
-check_go_module -race helper linux -- helper
-check_go_module tools/release linux -- tools/release
-check_go_module tools/vdisplay linux -- tools/vdisplay
-# 客户端共用的 SSH 与主机连接，中枢和桌面版链接它，排在前面
-check_go_module -race client linux windows -- client
-# 先放好中枢要嵌进程序的 zeta-helper 和脚本（见 hub/scripts/assets.sh），桌面版和 iOS 版都带它们
-hub/scripts/assets.sh
-# 客户端共用的中枢（桌面版和 iOS 版的核心），桌面版链接它
-check_go_module -race hub linux windows -- hub client helper
-check_go_module windows windows -- windows hub client helper
+check_main_deps helper linux helper
+check_main_deps tools/release linux tools/release
+check_main_deps tools/vdisplay linux tools/vdisplay
+check_main_deps client linux client
+check_main_deps client windows client
+check_main_deps hub linux hub client helper
+check_main_deps hub windows hub client helper
+check_main_deps windows windows windows hub client helper
 
 # 文字表（docs/i18n.md）：mygo 的核对只把解析不了、占位对不上算错，英文缺了某句只警告、界面显示中文，这里警告也算失败；
 # 再重新生成取字代码，和文字表对不上时最后的「已跟踪文件不变」会报出来。

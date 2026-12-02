@@ -50,11 +50,24 @@ var catalogs = []catalog{
 	},
 }
 
+// defaultRoot 从当前目录向上找仓根（含 go.mod 与 helper/locales 目录），找不到时回落到 "."。
 func defaultRoot() string {
-	if _, err := os.Stat("helper/locales"); err == nil {
+	dir, err := os.Getwd()
+	if err != nil {
 		return "."
 	}
-	return ".."
+	for {
+		_, errMod := os.Stat(filepath.Join(dir, "go.mod"))
+		stLoc, errLoc := os.Stat(filepath.Join(dir, "helper", "locales"))
+		if errMod == nil && errLoc == nil && stLoc.IsDir() {
+			return dir
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return "."
+		}
+		dir = parent
+	}
 }
 
 func main() {

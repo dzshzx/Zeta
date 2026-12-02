@@ -118,24 +118,17 @@ class ThirdPartyTest {
         )
     }
 
+    private val goMod: GoMod by lazy { GoMod.parse(File(repo, "go.mod").readText()) }
+
     /** 仓根 go.mod 与 helper/go-deps-allowlist.txt：Go 版本和 Go 标准库一致；GO_MODULES 成员和版本与白名单、go.mod 对齐。 */
     @Test
     fun goModulesMatchGoMod() {
-        val mod = GoMod.parse(File(repo, "go.mod").readText())
         val stdlib = ThirdParty.BUNDLED.single { it.name == "Go 标准库与运行时" }
-        assertEquals("Go 标准库那条的版本照仓根 go.mod 的 go 行", mod.go, stdlib.version)
-        val helperExternal = allowlistExternal("helper/go-deps-allowlist.txt")
-        val expected = helperExternal.associateWith { name ->
-            mod.require[name] ?: error("仓根 go.mod 里没有 $name")
-        }
-        assertEquals(
-            "ThirdParty.GO_MODULES 和 helper/go-deps-allowlist.txt、仓根 go.mod 的版本一致",
-            expected,
-            ThirdParty.GO_MODULES.associate { it.name to it.version },
-        )
-        for (c in ThirdParty.GO_MODULES) assertTrue(
-            "${c.name} 也要在 ThirdParty.BUNDLED 里",
-            c in ThirdParty.BUNDLED,
+        assertEquals("Go 标准库那条的版本照仓根 go.mod 的 go 行", goMod.go, stdlib.version)
+        assertGoModules(
+            names = allowlistExternal("helper/go-deps-allowlist.txt"),
+            actual = ThirdParty.GO_MODULES,
+            label = "ThirdParty.GO_MODULES 和 helper/go-deps-allowlist.txt、仓根 go.mod 的版本一致",
         )
     }
 
@@ -145,7 +138,6 @@ class ThirdPartyTest {
      */
     @Test
     fun zetaHubModulesMatchGoMod() {
-        val mod = GoMod.parse(File(repo, "go.mod").readText())
         val hubExternal = allowlistExternal("hub/go-deps-allowlist.txt")
         val androidExcluded = setOf("github.com/tetratelabs/wazero", "golang.org/x/sys")
         for (excluded in androidExcluded) assertTrue(
@@ -153,19 +145,20 @@ class ThirdPartyTest {
             excluded in hubExternal,
         )
         val helperNames = ThirdParty.GO_MODULES.map(Component::name).toSet()
-        val extra =
-            (hubExternal - androidExcluded - helperNames).associateWith { name ->
-                mod.require[name] ?: error("仓根 go.mod 里没有 $name")
-            }
-        assertEquals(
-            "ThirdParty.ZETA_HUB_MODULES 和 hub/go-deps-allowlist.txt（减 GO_MODULES 与安卓排除项）一致",
-            extra,
-            ThirdParty.ZETA_HUB_MODULES.associate { it.name to it.version },
+        assertGoModules(
+            names = hubExternal - androidExcluded - helperNames,
+            actual = ThirdParty.ZETA_HUB_MODULES,
+            label =
+                "ThirdParty.ZETA_HUB_MODULES 和 hub/go-deps-allowlist.txt（减 GO_MODULES 与安卓排除项）一致",
         )
-        for (c in ThirdParty.ZETA_HUB_MODULES) assertTrue(
-            "${c.name} 也要在 ThirdParty.BUNDLED 里",
-            c in ThirdParty.BUNDLED,
-        )
+    }
+
+    private fun assertGoModules(names: Set<String>, actual: List<Component>, label: String) {
+        val expected = names.associateWith { name ->
+            goMod.require[name] ?: error("仓根 go.mod 里没有 $name")
+        }
+        assertEquals(label, expected, actual.associate { it.name to it.version })
+        for (c in actual) assertTrue("${c.name} 也要在 ThirdParty.BUNDLED 里", c in ThirdParty.BUNDLED)
     }
 
     private fun allowlistExternal(path: String): Set<String> =
