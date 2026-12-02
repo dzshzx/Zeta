@@ -75,6 +75,8 @@ type timeline struct {
 	metaEffort string
 	// 最后一次压缩之后记录里有过的各段 hook 附加上下文的指纹（conv.HookContextKey），见 historyReader.hookContext
 	hookSeen []any
+	// 可选的子代理用量读取器（如 agy 复用 ReadTimeline 已读解的父记录步骤）
+	usages func(*env, string) subagentUsages
 }
 
 // modelSwitch 是终端里的一次 /model：换成了 name（Claude Code 打出来的显示名，比如 Fable 5.2）。
@@ -537,16 +539,16 @@ func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
 	if len(t.hookSeen) > 0 {
 		header["hook_seen"] = t.hookSeen
 	}
-	subagents := newSubagentUsages(e, path)
+	subagents := historySubagents(e, t, path, t.events[start:end], end == len(t.events))
 	if end == len(t.events) {
 		if base := subagents.baseline(); base != nil {
 			header["usage_baseline"] = base
 		}
 	}
 	o.out(header)
-	for _, e := range t.events[start:end] {
-		o.out(e)
-		for _, call := range subagents.subagentCalls(e) {
+	for _, ev := range t.events[start:end] {
+		o.out(ev)
+		for _, call := range subagents.subagentCalls(ev) {
 			if u := subagents.event(call); u != nil {
 				o.out(u)
 			}
@@ -558,6 +560,30 @@ func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
 		}
 	}
 	return nil
+}
+
+func historySubagents(e *env, t *timeline, path string, page []obj, atEnd bool) subagentUsages {
+	if !atEnd && !pageHasToolUse(page) {
+		return subagentUsages{claudeSubagents(nil)}
+	}
+	if t.usages != nil {
+		return t.usages(e, path)
+	}
+	return newSubagentUsages(e, path)
+}
+
+func pageHasToolUse(page []obj) bool {
+	for _, ev := range page {
+		if ev["type"] != "assistant" {
+			continue
+		}
+		for _, b := range asList(asObj(ev["message"])["content"]) {
+			if asString(asObj(b)["type"]) == "tool_use" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // pageBounds 记着每个位置能不能当一页的开头：turn 是一轮的开头（用户亲手发的消息或压缩提示）且不拆开工具调用；

@@ -5,8 +5,6 @@ import Foundation
 enum Harness {
     static let claude = "claude"
     static let agy = "agy"
-    /// 这一版界面认识的工具：描述里别的名字（比自己新的核心下发的）整项忽略。
-    static let known: Set<String> = [claude, agy]
 
     /// 状态里的工具名：没写（旧数据）是默认工具。
     static func named(_ raw: String?) -> String {
@@ -136,11 +134,6 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
     /// Subagent 模型的叫法：表里有就用表里的（不分大小写），没有照原值。
     func modelLabel(_ model: String) -> String {
         subagentModels.first { $0.value.caseInsensitiveCompare(model) == .orderedSame }?.label ?? model
-    }
-
-    /// list 里认识的那几项（不认识的工具整项忽略），按原来的先后。
-    static func known(_ list: [HarnessInfo]) -> [HarnessInfo] {
-        list.filter { Harness.known.contains($0.name) }
     }
 
     /// list 里名字为 name 的那一项：大小写和首尾空白不算，空是默认工具（同 sessionproto.FindHarness）。

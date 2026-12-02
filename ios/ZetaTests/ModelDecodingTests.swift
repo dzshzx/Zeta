@@ -171,7 +171,6 @@ struct ModelDecodingTests {
             """#
         let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(json.utf8)).harnesses
         #expect(list.count == 3)
-        #expect(HarnessInfo.known(list).map(\.name) == ["claude", "agy"])
 
         let claude = try #require(HarnessInfo.find(list, " Claude "))
         #expect(claude.caps.mcpPanel)

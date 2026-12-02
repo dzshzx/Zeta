@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strconv"
 
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/usage"
 )
@@ -124,13 +123,13 @@ func applyDefaultMode(s *object, mode string) error {
 	return nil
 }
 
-// SetDefaultToolPermission 设默认工具放行（agy 的 settings.json 的 toolPermission，harnessdef.Agy.Info().ToolPermissions 之一），其余键原样留着。
+// SetDefaultToolPermission 设默认工具放行（settings.json 的 toolPermission，st.spec.Info().ToolPermissions 之一），其余键原样留着。
 // 工具没有这一项（harnessdef.Caps.ToolPermission）时出错。
 func (st *Store) SetDefaultToolPermission(value string) (Defaults, error) {
 	if !st.spec.Caps().ToolPermission {
 		return Defaults{}, locales.Err("cfgToolPermissionAgyOnly")
 	}
-	if !slices.Contains(harnessdef.Agy.Info().ToolPermissions, value) {
+	if !slices.Contains(st.spec.Info().ToolPermissions, value) {
 		return Defaults{}, locales.Err("errAgyConfigUnsupported")
 	}
 	return st.editDefaults(func(s *object) error {

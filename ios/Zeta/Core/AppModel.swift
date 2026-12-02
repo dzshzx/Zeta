@@ -246,10 +246,10 @@ final class AppModel {
             ?? HarnessInfo(name: name)
     }
 
-    /// 设备 backend 上能选的工具（不认识的不列），按描述里的先后。
+    /// 设备 backend 上能选的工具（已由中枢过滤掉本版不认识的），按描述里的先后。
     func harnesses(on backend: String) -> [HarnessInfo] {
-        let listed = HarnessInfo.known(deviceHarnesses(backend))
-        return listed.isEmpty ? HarnessInfo.known(builtinHarnesses) : listed
+        let listed = deviceHarnesses(backend)
+        return listed.isEmpty ? builtinHarnesses : listed
     }
 
     private func deviceHarnesses(_ backend: String) -> [HarnessInfo] {

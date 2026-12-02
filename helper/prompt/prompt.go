@@ -175,7 +175,7 @@ func permission(r *requestBody) *Prompt {
 	if isObject(r.Input) {
 		p.Input = r.Input
 	}
-	p.Look = transcript.PresentTool(p.ToolName, p.Input, "").Look
+	p.Look = transcript.PresentLook(p.ToolName, p.Input, "")
 	if p.AsksInput {
 		p.Questions = parseQuestions(p.Input)
 	}

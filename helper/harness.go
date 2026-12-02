@@ -556,7 +556,16 @@ func (agyHarness) readTimeline(path string) (*timeline, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &timeline{events: tl.Events, owners: tl.Owners, metaModel: tl.Model, metaEffort: tl.Effort}, nil
+	agyDir, _, _ := agystore.ParseTranscriptPath(path)
+	return &timeline{
+		events:     tl.Events,
+		owners:     tl.Owners,
+		metaModel:  tl.Model,
+		metaEffort: tl.Effort,
+		usages: func(_ *env, p string) subagentUsages {
+			return subagentUsages{agySubagents{tl.HistoryUsage(agyDir, p)}}
+		},
+	}, nil
 }
 
 func (agyHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
