@@ -150,7 +150,8 @@ func (h accountsHandler) Request(c *core.Client, r core.Request) (result any, er
 var changesQuota = map[string]bool{
 	"quota.usage": true, "quota.event": true,
 	"accounts.switch": true, "accounts.prepare_login": true, "accounts.save": true, "accounts.remove": true,
-	"accounts.login_start": true, "accounts.login_code": true, "accounts.relay_save": true,
+	"accounts.login_start": true, "accounts.login_code": true, "accounts.login_cancel": true,
+	"accounts.logout": true, "accounts.relay_save": true,
 }
 
 func (h accountsHandler) Gone(c *core.Client) { h.quota.gone(c) }

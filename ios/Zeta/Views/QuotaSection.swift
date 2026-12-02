@@ -38,7 +38,7 @@ struct QuotaSection: View {
                 ForEach(quota.windows) { window in
                     VStack(alignment: .leading, spacing: 4) {
                         LabeledContent(window.label, value: "\(window.percent)%")
-                        ProgressView(value: min(max(window.used, 0), 1)).tint(Self.color(window.severity))
+                        ProgressView(value: Self.clampedFraction(window.used)).tint(Self.color(window.severity))
                         if !window.reset.isEmpty {
                             Text(window.reset).font(.caption).foregroundStyle(.secondary)
                         }
@@ -49,7 +49,7 @@ struct QuotaSection: View {
                 VStack(alignment: .leading) {
                     let title = extra.isCredits == true ? "AI Credits" : String(localized: "额外用量")
                     LabeledContent(title, value: extra.amount.isEmpty ? String(localized: "已开启") : extra.amount)
-                    if let used = extra.used { ProgressView(value: min(max(used, 0), 1)) }
+                    if let used = extra.used { ProgressView(value: Self.clampedFraction(used)) }
                 }
             }
             Button(quota.refreshing ? String(localized: "正在刷新") : String(localized: "刷新"),
@@ -60,6 +60,12 @@ struct QuotaSection: View {
         } footer: {
             Text(quota.footnote)
         }
+    }
+
+    /// 进度条比例收敛到 [0, 1]，非有限数回落 0，避免 ProgressView 越界告警。
+    static func clampedFraction(_ value: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return min(max(value, 0), 1)
     }
 
     /// 程度的颜色：快满了红、该注意了橙。

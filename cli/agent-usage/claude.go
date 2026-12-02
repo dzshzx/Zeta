@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -130,7 +131,7 @@ func (s *claudeSource) ParsePrices(text string) []PriceRow {
 	var fast []fastPrice
 	var long []PriceRow
 	for _, table := range markdownTables(text) {
-		fastTable := equalStrings(table.header, fastModeHeaders) && anyContains(table.context, "fast mode")
+		fastTable := slices.Equal(table.header, fastModeHeaders) && anyContains(table.context, "fast mode")
 		for _, cells := range table.rows {
 			col := zipColumns(table.header, cells)
 			var names []string
@@ -151,18 +152,6 @@ func (s *claudeSource) ParsePrices(text string) []PriceRow {
 		out = append(out, rows[k])
 	}
 	return out
-}
-
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 
 func anyContains(lines []string, sub string) bool {
@@ -254,7 +243,7 @@ func fastPrices(col map[string]string, names []string) []fastPrice {
 func fastRows(rows map[[2]string]PriceRow, order *[][2]string, fast []fastPrice) {
 	for _, f := range fast {
 		std, ok := rows[[2]string{f.name, "standard"}]
-		if !ok {
+		if !ok || std.Input <= 0 {
 			continue
 		}
 		scale := f.input / std.Input

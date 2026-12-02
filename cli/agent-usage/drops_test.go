@@ -74,3 +74,18 @@ func TestCycleReportSplitsAtDrop(t *testing.T) {
 		t.Errorf("文本里没有 %q：\n%s", want, text)
 	}
 }
+
+func TestSplitSegmentsIgnoresRisingMultiMachineDrop(t *testing.T) {
+	// 机器 A 在回落后已记 10%（dropped_from=20），机器 B 随后记 12%（dropped_from=15）：
+	// 按时间合并后 10% → 12% 实际在上升，不应二次切段丢掉这一段增量。
+	points := []readingPoint{
+		{used: 20, cost: 10},
+		{used: 10, cost: 20, drop: true},
+		{used: 12, cost: 22, drop: true},
+		{used: 20, cost: 30},
+	}
+	est := estimateQuota(points)
+	if est == nil || !approx(est.Ratio, 66.67) {
+		t.Fatalf("多机同步回落重复切段：est = %+v，期望 ratio 66.67", est)
+	}
+}

@@ -153,8 +153,8 @@ func sessionBreakdown(db *DB, key []any, total float64, quota *float64) ([]Sessi
 			s.agent = r.StrP("agent") // 会话自己的角色：主会话 main
 		}
 		s.requests += r.Int("n")
-		s.first = minFloat(s.first, r.Float("first"))
-		s.last = maxFloat(s.last, r.Float("last"))
+		s.first = min(s.first, r.Float("first"))
+		s.last = max(s.last, r.Float("last"))
 		s.i += r.Int("i")
 		s.c += r.Int("c")
 		s.o += r.Int("o")
@@ -174,18 +174,4 @@ func sessionBreakdown(db *DB, key []any, total float64, quota *float64) ([]Sessi
 		out = append(out, row)
 	}
 	return out, nil
-}
-
-func minFloat(a, b float64) float64 {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func maxFloat(a, b float64) float64 {
-	if a > b {
-		return a
-	}
-	return b
 }

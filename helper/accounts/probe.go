@@ -63,12 +63,16 @@ func QueryUsage(ctx context.Context, home, pkg string) (json.RawMessage, error) 
 	}
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
+		_ = stdin.Close()
 		return nil, err
 	}
 	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
 		return nil, errNoUsageAnswer(err.Error())
 	}
 	if _, err := io.WriteString(stdin, usageProbeInput); err != nil {
+		_ = stdin.Close()
 		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 		_ = cmd.Wait()
 		return nil, errNoUsageAnswer(err.Error())
@@ -91,19 +95,27 @@ func QueryUsage(ctx context.Context, home, pkg string) (json.RawMessage, error) 
 		r.err = ctx.Err()
 	}
 	_ = stdin.Close()
+	var gone chan struct{}
 	if read {
 		// 输出读到头就是它退出了
-		gone := make(chan struct{})
+		gone = make(chan struct{})
 		go func() {
 			_, _ = io.Copy(io.Discard, stdout)
 			close(gone)
 		}()
 		select {
 		case <-gone:
+			gone = nil
 		case <-time.After(usageProbeExit):
 		}
 	}
 	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	if !read {
+		<-done
+	}
+	if gone != nil {
+		<-gone
+	}
 	_ = cmd.Wait()
 	if errors.Is(r.err, io.EOF) {
 		return nil, errNoUsageAnswer(lastLine(stderr.String()))

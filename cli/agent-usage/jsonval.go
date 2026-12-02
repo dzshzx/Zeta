@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 )
 
@@ -175,7 +176,7 @@ func requireNum(m map[string]any, key string) (float64, error) {
 	}
 	if s, isStr := v.(string); isStr {
 		f, err := strconv.ParseFloat(s, 64)
-		if err != nil {
+		if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 			return 0, lineErr("字段 %s 的值 %q 不是数字", key, s)
 		}
 		return f, nil

@@ -3,9 +3,12 @@ package coreapi
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -61,7 +64,7 @@ func (a Account) Expired(now time.Time) bool {
 	return a.LoginEnded || (a.RefreshExpiresAt > 0 && a.RefreshExpiresAt <= now.UnixMilli())
 }
 
-// planLabel 是套餐的显示名：展示名 plan 不为空就用它，否则把订阅类型（pro、max…）首字母大写。
+// planLabel 是套餐的显示名：展示名 plan 不为空就用它，否则把订阅类型（pro、max…）首字符大写。
 func planLabel(plan, subscription string) string {
 	if plan = strings.TrimSpace(plan); plan != "" {
 		return plan
@@ -69,7 +72,8 @@ func planLabel(plan, subscription string) string {
 	if subscription == "" {
 		return ""
 	}
-	return strings.ToUpper(subscription[:1]) + subscription[1:]
+	r, size := utf8.DecodeRuneInString(subscription)
+	return string(unicode.ToUpper(r)) + subscription[size:]
 }
 
 // ClaudeProcess 是 ~/.claude/sessions 登记的一个还开着的 Claude Code 进程。Owner 是托管它的 Zeta 包（zeta、zeta-dev…），别处起的为空。
@@ -237,12 +241,17 @@ const (
 
 var severityNames = []string{"normal", "warning", "critical"}
 
+// String 返回 normal、warning 或 critical；越界值回落到 normal。
+func (s Severity) String() string {
+	if s < 0 || int(s) >= len(severityNames) {
+		return severityNames[0]
+	}
+	return severityNames[s]
+}
+
 // MarshalText 写出 normal、warning、critical，与 UnmarshalText 对称。
 func (s Severity) MarshalText() ([]byte, error) {
-	if s < 0 || int(s) >= len(severityNames) {
-		return []byte(severityNames[0]), nil
-	}
-	return []byte(severityNames[s]), nil
+	return []byte(s.String()), nil
 }
 
 // UnmarshalText 认 normal、warning、critical；不认识的当 normal。
@@ -274,8 +283,17 @@ func (w QuotaWindow) LabelIn(locale string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(locale, w.Label)
 }
 
-// Percent 是已用的百分数，取整。
-func (w QuotaWindow) Percent() int { return max(int(w.Used*100), 0) }
+// Percent 是已用的百分数，四舍五入取整（避免 0.29*100 浮点截断成 28）。
+func (w QuotaWindow) Percent() int {
+	pct := math.Round(w.Used * 100)
+	if math.IsNaN(pct) || pct <= 0 {
+		return 0
+	}
+	if pct >= float64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(pct)
+}
 
 // QuotaExtra 是额外用量（超出套餐后按量付费），金额是 Currency 的最小单位。
 type QuotaExtra struct {
@@ -307,15 +325,24 @@ type QuotaSnapshot struct {
 
 // At 是按 now 看的额度：过了重置时刻的窗口从零算起，过了解除时刻的拒绝不再算数。核心给的是收到时的数，客户端按自己的时钟看。
 func (s QuotaSnapshot) At(now time.Time) QuotaSnapshot {
-	out := s
-	out.Windows = make([]QuotaWindow, len(s.Windows))
-	for i, w := range s.Windows {
-		if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
-			w.Used, w.ResetsAt, w.Severity = 0, time.Time{}, SeverityNormal
-		}
-		out.Windows[i] = w
+	expired := slices.ContainsFunc(s.Windows, func(w QuotaWindow) bool {
+		return !w.ResetsAt.IsZero() && !w.ResetsAt.After(now)
+	})
+	unblocked := s.Blocked && !s.BlockedUntil.IsZero() && !s.BlockedUntil.After(now)
+	if !expired && !unblocked {
+		return s
 	}
-	if s.Blocked && !s.BlockedUntil.IsZero() && !s.BlockedUntil.After(now) {
+	out := s
+	if expired {
+		out.Windows = make([]QuotaWindow, len(s.Windows))
+		for i, w := range s.Windows {
+			if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
+				w.Used, w.ResetsAt, w.Severity = 0, time.Time{}, SeverityNormal
+			}
+			out.Windows[i] = w
+		}
+	}
+	if unblocked {
 		out.Blocked, out.BlockedUntil = false, time.Time{}
 	}
 	return out

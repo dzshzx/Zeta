@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -24,6 +25,9 @@ const (
 	quotaRelDir       = ".cache/zeta-quota"
 	usageQueryTimeout = 25 * time.Second
 )
+
+// agyQuotaMu 串行化同进程对 agy 额度缓存的读-改-写与槽位迁移。
+var agyQuotaMu sync.Mutex
 
 // QuotaStore 读写一台主机上 Antigravity 账号最近一次的额度（~/.cache/zeta-quota/agy.json）。
 type QuotaStore struct {
@@ -40,7 +44,16 @@ func (s QuotaStore) activePath() string {
 }
 
 func (s QuotaStore) slotPath(fp string) string {
-	return filepath.Join(s.Home, quotaRelDir, "agy-"+fp[:16]+".json")
+	return filepath.Join(s.Home, quotaRelDir, "agy-"+planKey(fp)+".json")
+}
+
+// LoginStamp 返回当前在用 OAuth 登录的稳定标识；在中转或未登录时为空。
+func (s QuotaStore) LoginStamp() string {
+	fp, _, ok := s.activeOAuth()
+	if !ok {
+		return ""
+	}
+	return planKey(fp)
 }
 
 // activeOAuth 一次读取 state.json 与 OAuth 令牌指纹；在中转或未登录时 ok 为假。
@@ -104,6 +117,8 @@ func (s QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 	if err != nil {
 		return accounts.Snapshot{}, false, err
 	}
+	agyQuotaMu.Lock()
+	defer agyQuotaMu.Unlock()
 	fp, plan, ok := s.activeOAuth()
 	parsed = normalizeSnapshot(parsed, plan)
 	if !ok {
@@ -125,6 +140,8 @@ func (s QuotaStore) Usage(raw []byte, now time.Time) (accounts.Snapshot, bool, e
 
 // Event 将一条 rate_limit_event 并入当前 agy 账号额度。
 func (s QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, error) {
+	agyQuotaMu.Lock()
+	defer agyQuotaMu.Unlock()
 	fp, plan, ok := s.activeOAuth()
 	if !ok {
 		return accounts.Snapshot{}, false, nil
@@ -145,7 +162,7 @@ func (s QuotaStore) Event(info []byte, now time.Time) (accounts.Snapshot, bool, 
 }
 
 func (s QuotaStore) save(fp string, snap accounts.Snapshot) error {
-	data, err := json.Marshal(cachedQuota{Account: fp[:16], Snapshot: snap})
+	data, err := json.Marshal(cachedQuota{Account: planKey(fp), Snapshot: snap})
 	if err != nil {
 		return err
 	}
@@ -155,23 +172,43 @@ func (s QuotaStore) save(fp string, snap accounts.Snapshot) error {
 	return accounts.WriteFileAtomic(s.activePath(), data, 0o600)
 }
 
-func syncQuotaCache(home string) {
+// migrateQuotaSlot 在 OAuth 令牌刷新后把旧指纹的额度槽位迁移到新指纹，保留既有额度缓存。
+func migrateQuotaSlot(home, oldFP, newFP string) {
+	oldKey, newKey := planKey(oldFP), planKey(newFP)
+	if oldKey == "" || newKey == "" || oldKey == newKey {
+		return
+	}
+	agyQuotaMu.Lock()
+	defer agyQuotaMu.Unlock()
 	s := QuotaStore{Home: home}
-	if CurrentRelay(home) != "" {
-		_ = accounts.Removed(s.activePath())
-		return
-	}
-	fp, ok := fileFingerprint(oauthTokenPath(home))
-	if !ok {
-		_ = accounts.Removed(s.activePath())
-		return
-	}
-	data, err := os.ReadFile(s.slotPath(fp))
+	oldPath := s.slotPath(oldFP)
+	data, err := os.ReadFile(oldPath)
 	if err != nil {
-		_ = accounts.Removed(s.activePath())
 		return
 	}
-	_ = accounts.WriteFileAtomic(s.activePath(), data, 0o600)
+	var c cachedQuota
+	if json.Unmarshal(data, &c) != nil || c.UpdatedAt.IsZero() {
+		return
+	}
+	c.Account = newKey
+	if updated, err := json.Marshal(c); err == nil {
+		if accounts.WriteFileAtomic(s.slotPath(newFP), updated, 0o600) == nil {
+			_ = accounts.Removed(oldPath)
+		}
+	}
+}
+
+func syncQuotaCache(home string) {
+	agyQuotaMu.Lock()
+	defer agyQuotaMu.Unlock()
+	s := QuotaStore{Home: home}
+	if fp, _, ok := s.activeOAuth(); ok {
+		if data, err := os.ReadFile(s.slotPath(fp)); err == nil {
+			_ = accounts.WriteFileAtomic(s.activePath(), data, 0o600)
+			return
+		}
+	}
+	_ = accounts.Removed(s.activePath())
 }
 
 // ---------- agy /usage 与 /credits 真实额度查询 ----------
@@ -186,6 +223,9 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
 		`export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" -p "$1" --output-format json`, "--", prompt)
 	cmd.Dir = os.TempDir()
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = time.Second
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "HOME=") {
@@ -436,10 +476,16 @@ func parseAgyCreditsExtra(raw []byte) *outExtraUsage {
 		return nil
 	}
 	rem := *env.Command.Data.RemainingCredits
-	if rem < 0 {
+	if math.IsNaN(rem) || math.IsInf(rem, 0) || rem < 0 {
 		return nil
 	}
 	minor := math.Round(rem * 100)
+	if math.IsInf(minor, 0) {
+		return nil
+	}
+	if minor == 0 {
+		minor = 0 // 归一化 -0.0
+	}
 	return &outExtraUsage{
 		Enabled:      true,
 		MonthlyLimit: &minor,

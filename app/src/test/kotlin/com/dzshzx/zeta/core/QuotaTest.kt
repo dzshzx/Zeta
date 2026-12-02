@@ -120,5 +120,22 @@ class QuotaTest {
         assertEquals("刚刚", Quota.ageText(now - 30_000, now))
         assertEquals("5 分钟前", Quota.ageText(now - 5 * 60_000, now))
         assertEquals("$12.34", Quota.money(1234.0, "USD"))
+        assertEquals("$1.00", Quota.money(100.0, ""))
+        assertEquals("$0.00", Quota.money(-0.001, "USD"))
+        // 远期哨兵时间戳不溢出为负分钟
+        val farFuture = millis("9999-12-31T23:59:59Z")
+        val farText = Quota.resetText(farFuture, now, zone)!!
+        assertFalse("远期重置不应出现负分钟：$farText", farText.contains("-"))
+    }
+
+    @Test
+    fun percentRoundsFloatingPointArtifacts() {
+        fun win(used: Double) =
+            QuotaWindow("session", "session", null, used, null, QuotaSeverity.Normal, false, "5 小时")
+        assertEquals(29, win(0.29).percent)
+        assertEquals(57, win(0.57).percent)
+        assertEquals(58, win(0.58).percent)
+        assertEquals(0, win(Double.NaN).percent)
+        assertEquals(0, win(-0.1).percent)
     }
 }

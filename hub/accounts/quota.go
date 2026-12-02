@@ -42,6 +42,8 @@ type Quota struct {
 
 	snapshot   *coreapi.QuotaSnapshot
 	refreshing bool
+	// gen 是请求世代：换号、切到中转、登出或收到空快照推送时递增，防止早先在途请求返回后覆写新状态。
+	gen uint64
 	// err 是上一次没取到最新的数的原因；stale：取到了，但 Claude Code 这次没拿到服务器的数，显示的还是旧的。
 	err       error
 	stale     bool
@@ -93,28 +95,28 @@ func (q *Quota) Refresh(force bool) {
 	now := q.now()
 	stale := q.snapshot == nil || now.Sub(q.snapshot.UpdatedAt) >= staleAfter
 	ask := q.source != nil && q.usable() && (force || stale) && (q.lastAsked.IsZero() || now.Sub(q.lastAsked) >= askGap)
-	if ask {
-		q.lastAsked = now
-	}
 	known := q.known
+	q.gen++
+	reqGen := q.gen
 	q.refreshing = true
 	q.loop.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), askTimeout)
 		defer cancel()
-		r := q.fetch(ctx, ask, known)
-		q.loop.Post(func() { q.received(r) })
+		r := q.fetch(ctx, ask, known, force)
+		q.loop.Post(func() { q.received(reqGen, now, r) })
 	})
 }
 
-// fetched 是取一次的结果：Relay 不空时在用中转、LoginEnded 为真时登录已经结束（都没有额度）；Fresh 为假是 Claude Code 这次没取到服务器的数、核心留着已有的。
+// fetched 是取一次的结果：Relay 不空时在用中转、LoginEnded 为真时登录已经结束（都没有额度）；Fresh 为假是 Claude Code 这次没取到服务器的数、核心留着已有的；asked 表示本次实际调用了 source.Usage。
 type fetched struct {
 	coreapi.QuotaUsage
-	err error
+	asked bool
+	err   error
 }
 
-// fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转、登录已经结束就到此为止；ask 为真时再向
+// fetch 取一次额度：known 为假（还不知道是不是订阅）时先读核心存着的（quota.get），在用中转、登录已经结束或非强刷且缓存够新就到此为止；ask 为真时再向
 // Claude Code 要、交给核心读（quota.usage；没有进程可借时交的是空的，核心自己单起一个问），否则就是读到的这份。
-func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
+func (q *Quota) fetch(ctx context.Context, ask, known, force bool) fetched {
 	var got *coreapi.QuotaState
 	get := func() fetched {
 		if got == nil {
@@ -127,7 +129,11 @@ func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 		return fetched{QuotaUsage: coreapi.QuotaUsage{Snapshot: got.Snapshot, Fresh: true, Relay: got.Relay, LoginEnded: got.LoginEnded}}
 	}
 	if !known || !ask {
-		if r := get(); r.err != nil || !ask || r.Relay != "" || r.LoginEnded {
+		r := get()
+		if r.err != nil || !ask || r.Relay != "" || r.LoginEnded {
+			return r
+		}
+		if !force && r.Snapshot != nil && q.now().Sub(r.Snapshot.UpdatedAt) < staleAfter {
 			return r
 		}
 	}
@@ -137,17 +143,23 @@ func (q *Quota) fetch(ctx context.Context, ask, known bool) fetched {
 		got = nil
 		return get()
 	case errors.Is(err, context.DeadlineExceeded):
-		return fetched{err: errTimedOut}
+		return fetched{asked: true, err: errTimedOut}
 	case err != nil:
-		return fetched{err: err}
+		return fetched{asked: true, err: err}
 	}
 	r, err := q.core.SubmitQuotaUsage(ctx, raw)
-	return fetched{QuotaUsage: r, err: err}
+	return fetched{QuotaUsage: r, asked: true, err: err}
 }
 
 // received 收下一次取的结果（界面线程上）。
-func (q *Quota) received(r fetched) {
+func (q *Quota) received(reqGen uint64, reqAt time.Time, r fetched) {
+	if reqGen != q.gen {
+		return
+	}
 	q.refreshing = false
+	if r.asked {
+		q.lastAsked = reqAt
+	}
 	if r.err != nil {
 		q.err = r.err
 		return
@@ -158,7 +170,11 @@ func (q *Quota) received(r fetched) {
 		return
 	}
 	if r.Snapshot != nil {
-		q.snapshot = r.Snapshot
+		if q.snapshot == nil || !r.Snapshot.UpdatedAt.Before(q.snapshot.UpdatedAt) {
+			q.snapshot = r.Snapshot
+		}
+	} else if r.Fresh {
+		q.snapshot = nil
 	}
 	q.err, q.stale = nil, !r.Fresh && r.Snapshot != nil
 }
@@ -173,8 +189,10 @@ func (q *Quota) follow(relay string, loginEnded bool) {
 	q.relay, q.loginEnded = relay, loginEnded
 }
 
-// switched：换了号，上一个号的数不再显示，向 Claude Code 重要一次。
+// switched：换了号，上一个号的数不再显示，向 Claude Code 重要一次；若先前有在途请求，推进世代后立即为新号发起。
 func (q *Quota) switched() {
+	q.gen++
+	q.refreshing = false
 	q.snapshot, q.err, q.stale, q.lastAsked = nil, nil, false, time.Time{}
 	q.Refresh(true)
 }
@@ -183,10 +201,14 @@ func (q *Quota) switched() {
 func (q *Quota) ApplyState(st coreapi.QuotaState) {
 	q.follow(st.Relay, st.LoginEnded)
 	if st.Relay != "" || st.LoginEnded {
+		q.gen++
+		q.refreshing = false
 		return
 	}
-	if st.Snapshot != nil {
-		q.snapshot = st.Snapshot
+	q.snapshot = st.Snapshot
+	if st.Snapshot == nil {
+		q.gen++
+		q.refreshing = false
 	}
 	q.err, q.stale = nil, false
 }
@@ -227,11 +249,8 @@ func (q *Quota) Footnote(now time.Time) string {
 	default:
 		text = locales.AccountsQuotaUpdated(AgeText(s.UpdatedAt, now))
 	}
-	switch {
-	case q.err != nil:
-		text = locales.AccountsQuotaNoteProblem(text, locales.AccountsQuotaFailed(locales.ErrorText(q.err)))
-	case q.stale && ok:
-		text = locales.AccountsQuotaNoteProblem(text, locales.AccountsQuotaStale(AgeText(s.UpdatedAt, now)))
+	if problem := q.Problem(now); problem != "" {
+		text = locales.AccountsQuotaNoteProblem(text, problem)
 	}
 	return text
 }

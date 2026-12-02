@@ -25,8 +25,10 @@ func TestTexts(t *testing.T) {
 		{AgeText(now.Add(-3*time.Hour), now), "3 小时前"},
 		{AgeText(now.Add(-50*time.Hour), now), "2 天前"},
 		{Money(new(1234.0), "USD"), "$12.34"},
+		{Money(new(-0.001), "USD"), "$0.00"},
 		{Money(new(500.0), "eur"), "5.00 EUR"},
 		{Money(nil, "USD"), ""},
+		{ResetText(at.Add(500*time.Microsecond), at), "1 分钟后重置"},
 	}
 	for i, c := range cases {
 		if c.got != c.want {

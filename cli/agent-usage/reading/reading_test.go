@@ -79,6 +79,7 @@ func TestNextReadingKeepsOnlyChanges(t *testing.T) {
 		{"中途清零", Reading{Used: 2, ResetsAt: resets}, last, true, 2, resets, &drop},
 		{"新窗口", Reading{Used: 1, ResetsAt: resets + 7*86400}, last, true, 1, resets + 7*86400, nil},
 		{"旧窗口迟到", Reading{Used: 99, ResetsAt: resets - 7*86400}, last, false, 0, 0, nil},
+		{"浮点边界恰好回落3个点", Reading{Used: 7.2, ResetsAt: resets}, Line{Used: 10.2, ResetsAt: resets}, true, 7.2, resets, new(10.2)},
 	} {
 		got, ok := Next(c.r, 100, c.last)
 		if ok != c.ok {

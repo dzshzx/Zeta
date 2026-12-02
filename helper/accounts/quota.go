@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -110,8 +111,17 @@ func (w *Window) setLabel() {
 	}
 }
 
-// Percent 是已用的百分数，取整。
-func (w Window) Percent() int { return max(int(w.Used*100), 0) }
+// Percent 是已用的百分数，四舍五入取整（避免 0.29*100 浮点截断成 28）。
+func (w Window) Percent() int {
+	pct := math.Round(w.Used * 100)
+	if math.IsNaN(pct) || pct <= 0 {
+		return 0
+	}
+	if pct >= float64(math.MaxInt) {
+		return math.MaxInt
+	}
+	return int(pct)
+}
 
 // Extra 是额外用量（超出套餐后按量付费）。金额是 Currency 的最小单位（美元是分），不知道时为 nil。
 type Extra struct {
@@ -150,15 +160,24 @@ func (s Snapshot) withPlan(plan string) Snapshot {
 
 // At 是按 now 看的额度：过了重置时刻的窗口从零算起，过了解除时刻的拒绝不再算数。
 func (s Snapshot) At(now time.Time) Snapshot {
-	out := s
-	out.Windows = make([]Window, len(s.Windows))
-	for i, w := range s.Windows {
-		if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
-			w.Used, w.ResetsAt, w.Severity = 0, time.Time{}, Normal
-		}
-		out.Windows[i] = w
+	expired := slices.ContainsFunc(s.Windows, func(w Window) bool {
+		return !w.ResetsAt.IsZero() && !w.ResetsAt.After(now)
+	})
+	unblocked := s.Blocked && !s.BlockedUntil.IsZero() && !s.BlockedUntil.After(now)
+	if !expired && !unblocked {
+		return s
 	}
-	if s.Blocked && !s.BlockedUntil.IsZero() && !s.BlockedUntil.After(now) {
+	out := s
+	if expired {
+		out.Windows = make([]Window, len(s.Windows))
+		for i, w := range s.Windows {
+			if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
+				w.Used, w.ResetsAt, w.Severity = 0, time.Time{}, Normal
+			}
+			out.Windows[i] = w
+		}
+	}
+	if unblocked {
 		out.Blocked, out.BlockedUntil = false, time.Time{}
 	}
 	return out
@@ -299,7 +318,7 @@ func parseTime(s string) time.Time {
 	if err != nil {
 		return time.Time{}
 	}
-	return t
+	return t.UTC()
 }
 
 // ---------- rate_limit_event ----------
@@ -334,20 +353,27 @@ func ApplyEvent(prev *Snapshot, info []byte, now time.Time) (next Snapshot, chan
 		base = *prev
 	}
 	windows := base.Windows
+	cloned := false
+	hasWindow := false
 	if u := ev.UnifiedWindows; u != nil {
 		for _, it := range []struct {
 			w           *eventWindow
 			kind, group string
 		}{{u.FiveHour, "session", "session"}, {u.SevenDay, "weekly_all", "weekly"}} {
 			if w, ok := eventToWindow(it.w, it.kind, it.group); ok {
-				windows = mergeWindow(windows, w)
+				hasWindow = true
+				windows, cloned = mergeWindow(windows, w, cloned)
 			}
 		}
 	}
-	if slices.Equal(windows, base.Windows) && ev.Status == "" {
+	clearedUnavailable := hasWindow && base.Unavailable
+	if !cloned && !clearedUnavailable && ev.Status == "" {
 		return base, false, nil
 	}
 	base.Windows = windows
+	if clearedUnavailable {
+		base.Unavailable = false
+	}
 	base.Blocked = ev.Status == "rejected" && !ev.UsingOverage
 	base.BlockedUntil = time.Time{}
 	if base.Blocked {
@@ -375,24 +401,39 @@ func eventToWindow(w *eventWindow, kind, group string) (Window, bool) {
 }
 
 // mergeWindow 用 w 换掉 windows 里同一种（不分模型的）窗口，保留它的 Active；还没有就加上，5 小时的放在最前。
-func mergeWindow(windows []Window, w Window) []Window {
-	out := slices.Clone(windows)
-	if i := slices.IndexFunc(out, func(o Window) bool { return o.Kind == w.Kind && o.Scope == "" }); i >= 0 {
-		w.Active = out[i].Active
-		out[i] = w
-		return out
+// cloned 表示 windows 已是独立拷贝，无需再克隆；窗口与已有值语义相同时不克隆。
+func mergeWindow(windows []Window, w Window, cloned bool) ([]Window, bool) {
+	if i := slices.IndexFunc(windows, func(o Window) bool { return o.Kind == w.Kind && o.Scope == "" }); i >= 0 {
+		w.Active = windows[i].Active
+		if windowEqual(windows[i], w) {
+			return windows, cloned
+		}
+		if !cloned {
+			windows = slices.Clone(windows)
+		}
+		windows[i] = w
+		return windows, true
+	}
+	if !cloned {
+		windows = slices.Clone(windows)
 	}
 	if w.Kind == "session" {
-		return append([]Window{w}, out...)
+		return append([]Window{w}, windows...), true
 	}
-	return append(out, w)
+	return append(windows, w), true
+}
+
+func windowEqual(a, b Window) bool {
+	return a.Kind == b.Kind && a.Group == b.Group && a.Scope == b.Scope &&
+		a.Used == b.Used && a.ResetsAt.Equal(b.ResetsAt) && a.Severity == b.Severity &&
+		a.Active == b.Active && a.Label == b.Label && a.LabelCode == b.LabelCode
 }
 
 func seconds(v *float64) time.Time {
-	if v == nil {
+	if v == nil || *v <= 0 || math.IsNaN(*v) || math.IsInf(*v, 0) {
 		return time.Time{}
 	}
-	return time.UnixMilli(int64(*v * 1000))
+	return time.UnixMilli(int64(*v * 1000)).UTC()
 }
 
 // label 给每个窗口填上名字。

@@ -349,11 +349,16 @@ func (agyHarness) accounts(e *env, lang string) accountHost {
 }
 
 func (h agyHarness) quota(e *env) quotaBackend {
+	store := agyacct.QuotaStore{Home: e.home}
 	return quotaBackend{
 		harness:      h.Name(),
-		store:        agyacct.QuotaStore{Home: e.home},
+		store:        store,
 		currentRelay: func() string { return agyacct.CurrentRelay(e.home) },
+		loginStamp:   store.LoginStamp,
 		fetchUsage: func(ctx context.Context) (json.RawMessage, error) {
+			if store.LoginStamp() == "" {
+				return nil, nil // 未登录：没有可问的，与 Claude 一致
+			}
 			return agyacct.QueryUsageJSON(ctx, e.home)
 		},
 	}

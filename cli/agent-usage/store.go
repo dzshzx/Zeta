@@ -51,7 +51,7 @@ func (c *CycleIndex) Canonical(source, limitID string, window int64, resets int6
 		}
 	}
 	for _, e := range c.known[k] {
-		if e.maxUsed == 0 && abs64(e.resets-resets) < window*60 {
+		if e.maxUsed == 0 && abs64(e.resets-resets) < window*60-resetsJitterSeconds {
 			if used > 0 || resets > e.resets {
 				for _, q := range []string{
 					"UPDATE readings SET resets_at=? WHERE source=? AND limit_id=? AND resets_at=?",

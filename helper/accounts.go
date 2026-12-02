@@ -180,10 +180,19 @@ func handleQuota(ctx context.Context, b quotaBackend, method string, p accountsP
 		raw := p.Response
 		trimmed := bytes.TrimSpace(raw)
 		if (len(trimmed) == 0 || string(trimmed) == "null") && b.fetchUsage != nil {
+			beforeStamp := ""
+			if b.loginStamp != nil {
+				beforeStamp = b.loginStamp()
+			}
 			var err error
 			raw, err = b.fetchUsage(ctx)
 			if err != nil {
 				return nil, err
+			}
+			// 查询耗时期间若发生切号或登出，不把旧账号结果写入新账号缓存
+			if b.loginStamp != nil && beforeStamp != "" && b.loginStamp() != beforeStamp {
+				snap, err := b.store.Get()
+				return map[string]any{"harness": b.harness, "snapshot": snap, "fresh": false}, err
 			}
 			if len(bytes.TrimSpace(raw)) == 0 { // 没有可问的：答存着的
 				snap, err := b.store.Get()

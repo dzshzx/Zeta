@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
@@ -23,6 +24,11 @@ func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
 		t.Fatalf("Save() = %q, %v", name, err)
 	}
 	SaveCurrentPlan(home, "Google AI Ultra")
+	qs := QuotaStore{Home: home}
+	usagePayload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session_scoped","group":"session","percent":29,"resets_at":"2026-12-03T00:00:00Z","is_active":true,"scope":{"model":{"display_name":"Gemini"}}}]}}`)
+	if _, fresh, err := qs.Usage(usagePayload, time.Now()); err != nil || !fresh {
+		t.Fatalf("Usage() = %v, %v", fresh, err)
+	}
 
 	// 模拟 agy 自动刷新 OAuth 令牌，内容变化但仍属同一账号
 	if err := os.WriteFile(tokenPath, []byte("opaque-token-v2-refreshed"), 0o600); err != nil {
@@ -40,6 +46,10 @@ func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
 	}
 	if len(st.Accounts) != 1 {
 		t.Fatalf("expected 1 account, got %d", len(st.Accounts))
+	}
+	snap, err := qs.Get()
+	if err != nil || snap == nil || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 29 {
+		t.Fatalf("refreshed token lost quota cache: snap=%+v err=%v", snap, err)
 	}
 }
 

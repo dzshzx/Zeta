@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/dzshzx/Zeta/cli/agent-usage/reading"
@@ -125,21 +126,7 @@ func (s QuotaStore) save(account string, snap Snapshot) error {
 	if err != nil {
 		return err
 	}
-	path := s.path(account)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".quota-*")
-	if err != nil {
-		return err
-	}
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if err := errors.Join(werr, cerr); err != nil {
-		_ = os.Remove(tmp.Name())
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	return WriteFileAtomic(s.path(account), data, 0o600)
 }
 
 // MergeUsage 将新解析的额度快照 parsed 与旧快照 prev 合并（未取到窗口时保留旧值，沿用被拒状态并按 now 归零过期窗口）。
@@ -153,6 +140,9 @@ func MergeUsage(prev *Snapshot, parsed Snapshot, now time.Time) (Snapshot, bool)
 	return parsed.At(now), true
 }
 
+// quotaMu 串行化同进程对额度缓存的读-改-写，避免并发 Usage 与 Event 互相覆盖对方更新的字段。
+var quotaMu sync.Mutex
+
 // Usage 收下一次 get_usage 的应答（control_response 的 response.response）。Claude Code 这次没取到服务器的数（rate_limits
 // 为 null）而已有窗口时，已有的留着，fresh 为 false；被拒的状态只有事件里有，取到新数时沿用已有的。返回现在的额度。
 func (s QuotaStore) Usage(raw []byte, now time.Time) (snap Snapshot, fresh bool, err error) {
@@ -161,6 +151,8 @@ func (s QuotaStore) Usage(raw []byte, now time.Time) (snap Snapshot, fresh bool,
 		return Snapshot{}, false, err
 	}
 	recordReading(s.Home, raw, now)
+	quotaMu.Lock()
+	defer quotaMu.Unlock()
 	in, err := s.login()
 	parsed = parsed.withPlan(in.Plan)
 	if err != nil || in.UUID == "" {
@@ -179,26 +171,31 @@ func (s QuotaStore) Usage(raw []byte, now time.Time) (snap Snapshot, fresh bool,
 
 // Event 收下对话里一条 rate_limit_event 的 rate_limit_info，并进已有的额度。没有变化时 changed 为 false。
 func (s QuotaStore) Event(info []byte, now time.Time) (snap Snapshot, changed bool, err error) {
+	quotaMu.Lock()
 	in, err := s.login()
 	if err != nil {
+		quotaMu.Unlock()
 		return Snapshot{}, false, err
 	}
 	var prev *Snapshot
 	if in.UUID != "" {
 		if prev, err = s.load(in.UUID); err != nil {
+			quotaMu.Unlock()
 			return Snapshot{}, false, err
 		}
 	}
 	snap, changed, err = ApplyEvent(prev, info, now)
 	if err != nil {
+		quotaMu.Unlock()
 		return snap, changed, err
 	}
-	recordReading(s.Home, info, now)
 	snap = snap.withPlan(in.Plan)
-	if !changed || in.UUID == "" {
-		return snap, changed, nil
+	if changed && in.UUID != "" {
+		err = s.save(in.UUID, snap)
 	}
-	return snap, true, s.save(in.UUID, snap)
+	quotaMu.Unlock()
+	recordReading(s.Home, info, now)
+	return snap, changed, err
 }
 
 // recordReading 把这份额度也交给 agent-usage（仓根 cli/agent-usage，统计各账号的用量、折算金额并估算每周额度），

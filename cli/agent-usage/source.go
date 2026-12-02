@@ -1,6 +1,11 @@
 // 来源接口、公共属性与来源注册表；请求与价格行的数据结构。
 package main
 
+import (
+	"maps"
+	"slices"
+)
+
 // Event 是一次模型请求（events 表的一行）。指针字段为 NULL 时是 nil。
 type Event struct {
 	Source             string
@@ -131,14 +136,7 @@ func priceOwner(src Source) Source {
 var sources = map[string]Source{}
 
 // sourceNames 按名排序的全部来源名。
-func sourceNames() []string {
-	names := make([]string, 0, len(sources))
-	for n := range sources {
-		names = append(names, n)
-	}
-	sortStrings(names)
-	return names
-}
+func sourceNames() []string { return slices.Sorted(maps.Keys(sources)) }
 
 func init() { resetSources() }
 
