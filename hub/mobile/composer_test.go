@@ -63,6 +63,8 @@ func openComposerWith(t *testing.T, dir string, uiDrafts bool) *composerChat {
 		}
 	})
 	x.c.uiDrafts = uiDrafts
+	// 收尾时停掉核心：定好的草稿存盘不再在测试结束、临时目录删掉以后才写
+	t.Cleanup(x.c.Close)
 	x.c.Do(x.c.hub.Start)
 	d.OnChat = func(l *hubtest.ChatLink) {
 		l.Connect()
