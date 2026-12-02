@@ -1,19 +1,22 @@
 package claudecfg
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
-// 记忆：Claude Code 有两种长期记忆。一是用户写给它的指令 ~/.claude/CLAUDE.md，每次对话都载入；二是它自己记的自动记忆，
-// 每个项目一个目录，每条一个文件，MEMORY.md 是索引。
+// 记忆：一是用户写给工具的指令（工具描述的 files.instructions，如 CLAUDE.md），每次对话都载入；二是工具描述里有自动记忆的
+// （caps.auto_memory）它自己记的，每个项目一个目录，每条一个文件，files.memory_index 是索引；记忆页列规则文件的（caps.rule_files）
+// 第二组换成工作区与规则文件。
 
 type memoryState struct {
 	data    *coreapi.Memory
@@ -63,18 +66,20 @@ func fileLabel(path, def string) string {
 	return def
 }
 
-func (p *Page) memoryHeaders() (title, instFooter, secondTitle, secondFooter string) {
-	if p.isAgy() {
-		return locales.ClaudecfgAgyRules(), locales.ClaudecfgAgyInstructionsFooter(),
-			locales.ClaudecfgAgyWorkspaceRules(), locales.ClaudecfgAgyWorkspaceRulesFooter()
+// memoryHeaders 是记忆页的标题和两组的标题、说明：工具描述里记忆页列规则文件（caps.rule_files）的叫「规则与指令」，
+// 第二组是工作区与规则文件；否则第二组是自动记忆。
+func (p *Page) memoryHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, secondFooter string) {
+	instFooter = locales.ClaudecfgMemoryInstructionsFooter(h.Files.Instructions, h.Names.Short)
+	if h.Caps.RuleFiles {
+		return locales.ClaudecfgAgyRules(), instFooter, locales.ClaudecfgAgyWorkspaceRules(), locales.ClaudecfgAgyWorkspaceRulesFooter(h.Files.Instructions)
 	}
-	return locales.ClaudecfgMemory(), locales.ClaudecfgMemoryInstructionsFooter(),
-		locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter()
+	return locales.ClaudecfgMemory(), instFooter, locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter(h.Names.Short)
 }
 
 func (p *Page) memoryPage(c *ui.Context) {
 	m := p.memory.data
-	title, instFooter, secondTitle, secondFooter := p.memoryHeaders()
+	h := p.harness()
+	title, instFooter, secondTitle, secondFooter := p.memoryHeaders(h)
 	pageTitle(c, title, p.back, nil)
 	body(c, "memory", func() {
 		widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {
@@ -86,10 +91,7 @@ func (p *Page) memoryPage(c *ui.Context) {
 			if m.Instructions.Exists {
 				summary = sizeText(m.Instructions.Size)
 			}
-			docFile := "CLAUDE.md"
-			if p.isAgy() {
-				docFile = fileLabel(m.Instructions.Path, "AGENTS.md")
-			}
+			docFile := fileLabel(m.Instructions.Path, h.Files.Instructions)
 			entry(l, docFile, docFile, summary, "", true, func() {
 				p.openDocument(document{path: m.Instructions.Path, title: locales.ClaudecfgMemoryInstructions(), file: docFile,
 					placeholder: locales.ClaudecfgMemoryInstructionsPlaceholder()})
@@ -100,25 +102,22 @@ func (p *Page) memoryPage(c *ui.Context) {
 				loadingRow(l, locales.CommonLoading())
 				return
 			}
-			p.autoMemoryRows(l, *m)
+			p.autoMemoryRows(l, *m, h)
 		})
-		if m != nil && (m.Index != nil || p.isAgy()) {
-			p.memoryFiles(c, *m)
+		if m != nil && (m.Index != nil || h.Caps.RuleFiles) {
+			p.memoryFiles(c, *m, h)
 		}
 	})
 }
 
-func (p *Page) autoMemoryRows(l *widget.List, m coreapi.Memory) {
+func (p *Page) autoMemoryRows(l *widget.List, m coreapi.Memory, h sessionproto.HarnessInfo) {
 	c := l.Context()
-	if !p.isAgy() {
+	if h.Caps.AutoMemory {
 		p.autoMemoryToggle(c, l, m)
 	}
 	p.memoryProjectRow(c, l, m)
 	if idx := m.Index; idx != nil {
-		idxName := "MEMORY.md"
-		if p.isAgy() {
-			idxName = fileLabel(idx.Path, "AGENTS.md")
-		}
+		idxName := fileLabel(idx.Path, cmp.Or(h.Files.MemoryIndex, h.Files.Instructions))
 		summary, value := locales.ClaudecfgMemoryIndexMissing(), ""
 		if idx.Exists {
 			summary, value = locales.ClaudecfgMemoryIndex(), sizeText(idx.Size)
@@ -179,9 +178,9 @@ func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory)
 	}
 }
 
-func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory) {
+func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory, h sessionproto.HarnessInfo) {
 	groupTitle := locales.ClaudecfgMemoryFiles(len(m.Files))
-	if p.isAgy() {
+	if h.Caps.RuleFiles {
 		groupTitle = locales.ClaudecfgAgyRulesFiles(len(m.Files))
 	}
 	widget.Group(c, groupTitle, "", func(l *widget.List) {

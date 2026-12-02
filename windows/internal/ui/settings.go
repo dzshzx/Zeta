@@ -268,7 +268,7 @@ func (a *App) subPage(c *ui.Context, title, key string, back, fn func()) {
 func (a *App) openAccounts() {
 	if r := a.hub.Remote(a.device); r != nil {
 		tool := a.editTool(a.device)
-		a.acct = &uiacct.Page{Accounts: r.AccountsFor(tool), Quota: r.QuotaFor(tool), Harness: tool}
+		a.acct = &uiacct.Page{Accounts: r.AccountsFor(tool), Quota: r.QuotaFor(tool), Harness: chatpage.Harness(a.hub, a.device, tool)}
 	}
 }
 
@@ -316,10 +316,10 @@ func (a *App) openChatDeviceSettings(id, tool string, permissions bool, cwd stri
 	return true
 }
 
-// startDeviceConfig 打开设备页时建那台的 Claude Code 与 Antigravity 配置部分，数据等显示对应页面时再读。
+// startDeviceConfig 打开设备页时给那台的工具描述里本版认得的每种工具建配置部分，数据等显示对应页面时再读。
 func (a *App) startDeviceConfig(x sshlink.Host) {
 	a.edit.loaded = false
-	a.edit.claude, a.edit.agy = toolEditState{}, toolEditState{}
+	a.edit.tools = nil
 	r := a.hub.Remote(x.ID)
 	a.edit.remote = r
 	if r == nil {
@@ -329,12 +329,13 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 	}
 	makeCfg := func(tool string) *claudecfg.Page {
 		return claudecfg.New(claudecfg.Options{
-			Core:    r.CoreFor(tool),
-			Harness: tool,
-			Cwd:     x.DefaultCwd,
-			Device:  cfg.DeviceSettings(a.hub.Settings().Store(), x.ID),
-			Run:     a.run,
-			Post:    a.post,
+			Core:     r.CoreFor(tool),
+			Harness:  tool,
+			Describe: func(name string) sessionproto.HarnessInfo { return chatpage.Harness(a.hub, x.ID, name) },
+			Cwd:      x.DefaultCwd,
+			Device:   cfg.DeviceSettings(a.hub.Settings().Store(), x.ID),
+			Run:      a.run,
+			Post:     a.post,
 			OnDefaultModel: func(model string) {
 				a.chat.SetDefaultModel(x.ID, tool, r, model)
 			},
@@ -344,8 +345,9 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			},
 		})
 	}
-	a.edit.claude.cfg = makeCfg(sessionproto.HarnessClaude)
-	a.edit.agy.cfg = makeCfg(sessionproto.HarnessAgy)
+	for _, h := range chatpage.Harnesses(a.hub, x.ID) {
+		a.edit.toolState(h.Name).cfg = makeCfg(h.Name)
+	}
 	a.cfg = a.edit.toolState(a.editTool(x.ID)).cfg
 }
 

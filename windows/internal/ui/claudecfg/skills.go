@@ -105,9 +105,10 @@ func (p *Page) skillsPage(c *ui.Context) {
 
 func (p *Page) userSkills(c *ui.Context) {
 	s := &p.skills
-	footer := locales.ClaudecfgSkillsUserFooter()
-	if p.isAgy() {
-		footer = locales.ClaudecfgAgySkillsFooter()
+	h := p.harness()
+	footer := locales.ClaudecfgSkillsUserFooter(h.Files.Skills, h.Names.Short)
+	if !h.Caps.SkillToggle {
+		footer = locales.ClaudecfgSkillsNoToggleFooter(h.Files.Skills, h.Names.Title)
 	}
 	widget.Group(c, locales.ClaudecfgSkillsUser(p.userSkillCount()), footer, func(l *widget.List) {
 		switch {
@@ -123,17 +124,13 @@ func (p *Page) userSkills(c *ui.Context) {
 	})
 }
 
-// syncedSkills 是账号同步的，只列出来。
+// syncedSkills 是别处管的技能（账号同步、工作区或插件带的），只列出来。
 func (p *Page) syncedSkills(c *ui.Context) {
 	s := &p.skills
 	if s.data == nil || len(s.data.Synced) == 0 {
 		return
 	}
-	footer := locales.ClaudecfgManagedOnClaudeAi()
-	if p.isAgy() {
-		footer = locales.ClaudecfgAgySkillsSyncedFooter()
-	}
-	widget.Group(c, locales.ClaudecfgSkillsSynced(len(s.data.Synced)), footer, func(l *widget.List) {
+	widget.Group(c, locales.ClaudecfgSkillsSynced(len(s.data.Synced)), locales.ClaudecfgSkillsSyncedFooter(), func(l *widget.List) {
 		for _, sk := range s.data.Synced {
 			item(l, sk.Name, clipLine(orNone(sk.Description), 90), func() {
 				if !sk.Enabled {
@@ -175,7 +172,7 @@ func (p *Page) skillRow(l *widget.List, sk coreapi.Skill) {
 		}
 		widget.SmallButton(c, locales.ClaudecfgSkillDetails()).Label(locales.ClaudecfgSkillDetailsOf(sk.Name)).OnClick(func() { p.skills.showing = &notice{title: sk.Name, message: description, open: true} })
 		widget.SmallDangerButton(c, locales.CommonDelete()).Label(locales.ClaudecfgDeleteItem(sk.Name)).OnClick(func() { p.skills.deleting = &sk })
-		if !p.isAgy() {
+		if p.harness().Caps.SkillToggle {
 			on := sk.Enabled
 			if widget.Switch(c, &on).Label(locales.ClaudecfgSkillEnableOf(sk.Name)).Changed() {
 				p.async(func(ctx context.Context) func() {

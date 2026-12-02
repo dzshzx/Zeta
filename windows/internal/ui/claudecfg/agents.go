@@ -9,11 +9,12 @@ import (
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-// Subagent：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、思考强度、工具，正文是系统提示词。
-// 思考强度（effort）只有 Claude Code 的有，Antigravity 那边不显示这一行。
+// Subagent：工具的 Subagent 目录（工具描述的 files.agents）下每个 .md 是一个，前言写名称、什么时候用、模型、思考强度、工具，
+// 正文是系统提示词。模型和常用工具两张表照工具描述；思考强度只在描述里有 subagent_effort 时显示。
 
 type agentsState struct {
 	list    []coreapi.Subagent
@@ -35,49 +36,27 @@ type agentDraft struct {
 	others                                   string
 }
 
-// agentModels 是模型下拉里的选项；不写时 Subagent 跟随主对话的模型（除非设了 CLAUDE_CODE_SUBAGENT_MODEL）。
-var agentModels = []option{
-	{"", locales.ClaudecfgAgentModelDefault}, {"inherit", locales.ClaudecfgAgentModelInherit}, {"sonnet", fixed("Sonnet")},
-	{"opus", fixed("Opus")}, {"haiku", fixed("Haiku")}, {"fable", fixed("Fable")},
-}
-
-var agyAgentModels = []option{
-	{"", locales.ClaudecfgAgentModelDefault}, {"inherit", locales.ClaudecfgAgentModelInherit},
-	{"flash_lite", fixed("Flash Lite")}, {"flash", fixed("Flash")}, {"pro", fixed("Pro")},
-}
-
-// fixed 是不分语言的说法（模型名）。
-func fixed(s string) func() string { return func() string { return s } }
-
-// commonTools 是常用的内置工具；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。
-var commonTools = []option{
-	{"Read", locales.ClaudecfgToolRead}, {"Edit", locales.ClaudecfgToolEdit}, {"Write", locales.ClaudecfgToolWrite},
-	{"Glob", locales.ClaudecfgToolGlob}, {"Grep", locales.ClaudecfgToolGrep}, {"Bash", locales.ClaudecfgToolBash},
-	{"WebFetch", locales.ClaudecfgToolWebFetch}, {"WebSearch", locales.ClaudecfgToolWebSearch},
-	{"NotebookEdit", locales.ClaudecfgToolNotebookEdit}, {"Skill", locales.ClaudecfgToolSkill},
-}
-
-var agyCommonTools = []option{
-	{"read_file", locales.ClaudecfgToolRead}, {"edit_file", locales.ClaudecfgToolEdit}, {"write_file", locales.ClaudecfgToolWrite},
-	{"find_by_name", locales.ClaudecfgToolGlob}, {"grep_search", locales.ClaudecfgToolGrep}, {"run_command", locales.ClaudecfgToolBash},
-	{"search_web", locales.ClaudecfgToolWebSearch},
-	{"invoke_subagent", locales.ClaudecfgToolSubagent}, {"ask_question", locales.ClaudecfgToolAsk}, {"update_steps", locales.ClaudecfgToolSteps},
-}
-
 var agentName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
-func (p *Page) agentToolList() []option {
-	if p.isAgy() {
-		return agyCommonTools
+// agentModelList 是模型下拉里的选项：工具描述的 subagent_models（值为空是不写，Subagent 跟随主对话的模型），叫法按界面语言。
+func (p *Page) agentModelList() []option {
+	var out []option
+	for _, m := range p.harness().SubagentModels {
+		out = append(out, option{m.Value, func() string { return m.In(i18n.Locale()).Label }})
 	}
-	return commonTools
+	return out
 }
 
-func (p *Page) agentModelList() []option {
-	if p.isAgy() {
-		return agyAgentModels
+// agentToolList 是编辑页上逐个勾选的常用工具：工具描述的 tools 里 common 的那些，按表里的先后；别的（比如 MCP 工具
+// mcp__服务器__工具）写进“其他工具”。
+func (p *Page) agentToolList() []option {
+	var out []option
+	for _, t := range p.harness().Tools {
+		if t.Common {
+			out = append(out, option{t.Name, func() string { return t.In(i18n.Locale()).Label }})
+		}
 	}
-	return agentModels
+	return out
 }
 
 func (p *Page) agentModelLabel(model string) string {
@@ -166,10 +145,8 @@ func (p *Page) agentsPage(c *ui.Context) {
 		widget.SmallPrimaryButton(c, locales.CommonNew()).Label(locales.ClaudecfgAgentNew()).OnClick(func() { p.openAgent(nil) })
 	})
 	body(c, "agents", func() {
-		footer := locales.ClaudecfgAgentsFooter()
-		if p.isAgy() {
-			footer = locales.ClaudecfgAgyAgentsFooter()
-		}
+		h := p.harness()
+		footer := locales.ClaudecfgAgentsFooter(h.Files.Agents, h.Names.Short)
 		widget.Group(c, locales.ClaudecfgAgentsCount(len(a.list)), footer, func(l *widget.List) {
 			switch {
 			case !a.loaded:
@@ -276,10 +253,16 @@ func agentDraftEqual(a, b agentDraft) bool {
 		slices.Equal(a.tools(), b.tools())
 }
 
-// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort，Subagent 用主对话的模型时沿用会话的思考强度。
-var agentEfforts = append([]option{{"", locales.ClaudecfgAgentEffortFollow}}, effortLevels...)
+// agentEfforts 是思考强度下拉里的选项：“跟随会话”是不写 effort（Subagent 用主对话的模型时沿用会话的思考强度），再是工具描述里的几档。
+func agentEfforts(levels []string) []option {
+	out := []option{{"", locales.ClaudecfgAgentEffortFollow}}
+	for _, v := range levels {
+		out = append(out, option{v, func() string { return effortLabel(v) }})
+	}
+	return out
+}
 
-// agentModelSection 选模型和思考强度（Antigravity 只有模型）；文件里写的不在选项里时加在最后，原样保留。
+// agentModelSection 选模型和思考强度（工具描述里没有 subagent_effort 时只有模型）；文件里写的不在选项里时加在最后，原样保留。
 func (p *Page) agentModelSection(c *ui.Context) {
 	d := &p.agents.draft
 	saving := p.agents.saving
@@ -288,9 +271,9 @@ func (p *Page) agentModelSection(c *ui.Context) {
 			// 模型别名不分大小写
 			agentChoice(c, "model", locales.ClaudecfgAgentModel(), p.agentModelList(), &d.model, strings.EqualFold, saving)
 		})
-		if !p.isAgy() {
+		if h := p.harness(); h.Caps.SubagentEffort {
 			item(l, locales.ClaudecfgAgentEffort(), "", func() {
-				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts, &d.effort, func(a, b string) bool { return a == b }, saving)
+				agentChoice(c, "effort", locales.ClaudecfgAgentEffort(), agentEfforts(h.Caps.EffortLevels), &d.effort, func(a, b string) bool { return a == b }, saving)
 			})
 		}
 	})

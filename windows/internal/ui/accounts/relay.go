@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -22,11 +23,11 @@ const (
 	shownModels = 40
 )
 
-// relaySummary 是中转一行的小字：地址，设了默认模型时附上。
-func relaySummary(r coreapi.Relay, isAgy bool) string {
+// relaySummary 是中转一行的小字：地址（工具描述里地址可以不填、又没填的，说是官方接口），设了默认模型时附上。
+func relaySummary(r coreapi.Relay, relay sessionproto.HarnessRelay) string {
 	url := strings.TrimSpace(r.BaseURL)
-	if url == "" && isAgy {
-		url = locales.AccountsAgyOfficialEndpoint()
+	if url == "" && relay.URLOptional {
+		url = locales.AccountsRelayOfficialEndpoint(relay.Protocol)
 	}
 	if r.Model == "" {
 		return url
@@ -70,15 +71,12 @@ func (p *Page) relays(c *ui.Context) {
 		return
 	}
 	idle := svc.Working() == ""
-	footer := locales.AccountsRelaysFooter()
-	if p.isAgy() {
-		footer = locales.AccountsAgyRelaysFooter()
-	}
+	footer := locales.AccountsRelaysFooter(p.Harness.Names.CLI, p.Harness.Relay.Protocol)
 	widget.Group(c, locales.AccountsRelaysTitle(), footer, func(l *widget.List) {
 		for _, r := range st.Relays {
-			row := widget.Row{Key: "relay:" + r.Name, Title: r.Name, Summary: relaySummary(r, p.isAgy()), End: func() {
+			row := widget.Row{Key: "relay:" + r.Name, Title: r.Name, Summary: relaySummary(r, p.Harness.Relay), End: func() {
 				widget.SmallButton(c.Key("edit:"+r.Name), locales.CommonEdit()).Disabled(!idle).
-					OnClick(func() { p.openEditor(acct.EditRelayDraftFor(p.Harness, r)) })
+					OnClick(func() { p.openEditor(acct.EditRelayDraftFor(p.Harness.Name, r)) })
 			}}
 			switch {
 			case r.Current:
@@ -90,7 +88,7 @@ func (p *Page) relays(c *ui.Context) {
 		}
 		add := widget.Row{Key: "relay-add", Icon: widget.IconAdd, Title: locales.AccountsRelayAdd()}
 		if idle {
-			add.OnClick = func() { p.openEditor(acct.NewRelayDraftFor(p.Harness)) }
+			add.OnClick = func() { p.openEditor(acct.NewRelayDraftFor(p.Harness.Name)) }
 		}
 		l.Row(add)
 	})
@@ -98,7 +96,7 @@ func (p *Page) relays(c *ui.Context) {
 
 // relayAlerts 是中转的两个确认：换过去、删除。
 func (p *Page) relayAlerts(c *ui.Context) {
-	if widget.Alert(c, &p.askSwitchRelay, locales.AccountsRelaySwitchTitle(p.switchingRelay.Name), locales.AccountsRelaySwitchMessage(),
+	if widget.Alert(c, &p.askSwitchRelay, locales.AccountsRelaySwitchTitle(p.switchingRelay.Name), locales.AccountsRelaySwitchMessage(p.Harness.Names.Command),
 		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend}) == 1 {
 		p.Accounts.SwitchRelay(p.switchingRelay)
 	}
@@ -125,9 +123,9 @@ func (p *Page) editor(c *ui.Context, d *acct.RelayDraft) {
 		} else {
 			l.Row(widget.Row{Title: locales.AccountsRelayName(), Summary: locales.AccountsRelayNameFixed(), Value: d.Name})
 		}
-		urlNote := locales.AccountsRelayUrlNote()
-		if p.isAgy() {
-			urlNote = locales.AccountsAgyRelayUrlNote()
+		urlNote := locales.AccountsRelayUrlNote(p.Harness.Relay.Protocol)
+		if d.OptionalURL {
+			urlNote = locales.AccountsRelayUrlOptionalNote(p.Harness.Relay.Protocol)
 		}
 		field(l, locales.AccountsRelayUrl(), urlNote, func() {
 			widget.LineInput(c.Key("relay-url"), &d.BaseURL, 1).Placeholder("https://").Label(locales.AccountsRelayUrl())

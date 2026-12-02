@@ -14,20 +14,22 @@ import (
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
 )
 
-// modelSource 对应一台设备的一个工具（claude 或 agy）的模型来源：那台的连接和账号设置的一个版本（current）。同一来源到期重查时原地换上新清单，
+// modelSource 对应一台设备的一个工具的模型来源：那台的连接和账号设置的一个版本（current）。同一来源到期重查时原地换上新清单，
 // 换了连接或账号设置就换新对象，旧请求只能写回旧对象。只在主线程上读写，后台读到的经 a.async 交回主线程再写。
 type modelSource struct {
-	remote   *hub.Remote
-	tool     string
-	revision uint64
-	key      string // 输入栏模型菜单的键
-	ready    bool
-	pending  bool
-	catalog  coreapi.ModelCatalog
-	harness  *harnessModels
-	probe    bool
-	readAt   time.Time
-	gen      uint64 // 可选的模型每变一次加一，设备页据此判断要不要重新交给配置页
+	remote *hub.Remote
+	tool   string
+	// effortPerModel：工具描述里思考强度按模型分档（模型目录就是工具自己的清单）
+	effortPerModel bool
+	revision       uint64
+	key            string // 输入栏模型菜单的键
+	ready          bool
+	pending        bool
+	catalog        coreapi.ModelCatalog
+	harness        *harnessModels
+	probe          bool
+	readAt         time.Time
+	gen            uint64 // 可选的模型每变一次加一，设备页据此判断要不要重新交给配置页
 }
 
 // harnessModels 是工具报的模型清单。同一来源定期重查时保留；
@@ -59,7 +61,7 @@ func (s *modelSource) reuse(now time.Time, reopen bool) bool {
 }
 
 func (a *Page) modelSource(id string, r *hub.Remote, reopen bool) *modelSource {
-	return a.modelSourceFor(id, sessionproto.HarnessClaude, r, reopen)
+	return a.modelSourceFor(id, "", r, reopen)
 }
 
 func (a *Page) modelSourceFor(id, tool string, r *hub.Remote, reopen bool) *modelSource {
@@ -72,7 +74,8 @@ func (a *Page) modelSourceFor(id, tool string, r *hub.Remote, reopen bool) *mode
 	s := a.modelLists[listKey]
 	switch {
 	case !s.current(r):
-		s = &modelSource{remote: r, tool: h, revision: r.AccountsFor(h).ModelRevision(), harness: &harnessModels{}}
+		s = &modelSource{remote: r, tool: h, revision: r.AccountsFor(h).ModelRevision(), harness: &harnessModels{},
+			effortPerModel: Harness(a.hub, id, h).Caps.Effort == sessionproto.EffortPerModel}
 		s.key = fmt.Sprintf("model/%s/%p", listKey, s)
 		if a.modelLists == nil {
 			a.modelLists = map[string]*modelSource{}
@@ -103,7 +106,8 @@ func (a *Page) readCatalog(s *modelSource) {
 func (s *modelSource) setCatalog(catalog coreapi.ModelCatalog, err error, at time.Time) {
 	s.catalog = catalog
 	s.ready, s.pending, s.readAt = hub.ModelCatalogReady(catalog, err), false, at
-	if catalog.Relay == "" && sessionproto.NormalizeHarness(s.tool) == sessionproto.HarnessAgy && len(s.harness.list) == 0 {
+	// 思考强度按模型分档（per_model）的工具，模型目录里每个模型带着它的几档，就是工具自己报的清单：还没有对话报过时先用它
+	if catalog.Relay == "" && s.effortPerModel && len(s.harness.list) == 0 {
 		if opts := chat.CatalogModelOptions(catalog.Models); len(opts) > 0 {
 			s.setHarness(opts)
 		}
@@ -233,10 +237,11 @@ func (a *Page) askHarnessModels(x sshlink.Host, s *modelSource, ts *DeviceModels
 	})
 }
 
-// ForgetModels 丢掉设备 id 的模型来源（设备页打开时那台没有连接）。
+// ForgetModels 丢掉设备 id 的模型来源（设备页打开时那台没有连接）：本版认得的每种工具的都丢（模型来源只按认得的工具名存）。
 func (a *Page) ForgetModels(id string) {
-	delete(a.modelLists, modelListKey(id, sessionproto.HarnessClaude))
-	delete(a.modelLists, modelListKey(id, sessionproto.HarnessAgy))
+	for _, h := range hub.BuiltinHarnesses() {
+		delete(a.modelLists, modelListKey(id, h.Name))
+	}
 }
 
 // SetDefaultModel 是设备页的配置页改了设备 id 上工具 tool 的默认模型：那份模型来源还对应连接 r 时记下 model。

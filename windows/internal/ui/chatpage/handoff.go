@@ -6,6 +6,7 @@ import (
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -50,7 +51,9 @@ func OccupantPlace(app, device string, local bool) string {
 	case sessionproto.AppZetaDev:
 		what = locales.HandoffAppZetaDev()
 	case sessionproto.AppAgy:
-		what = HarnessCLIName(sessionproto.HarnessAgy)
+		// 占着会话的是和工具同名的应用（Antigravity），说那种工具的命令行名
+		info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), app)
+		what = info.Names.CLI
 	case "claude-vscode":
 		what = "VS Code"
 	case "claude-desktop":

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -16,17 +17,14 @@ import (
 
 // Sections 是设备页上的三组：新对话默认、CLI 运行与版本更新、配置的入口。
 func (p *Page) Sections(c *ui.Context) {
+	h := p.harness()
 	p.defaultsSection(c)
-	if p.isAgy() {
-		p.agySection(c)
-	} else {
-		p.claudeSection(c)
+	p.runSection(c)
+	memLabel := locales.ClaudecfgMemory()
+	if h.Caps.RuleFiles {
+		memLabel = locales.ClaudecfgAgyRules()
 	}
-	title, footer, memLabel := locales.ClaudecfgConfigTitle(), locales.ClaudecfgConfigFooter(), locales.ClaudecfgMemory()
-	if p.isAgy() {
-		title, footer, memLabel = locales.ClaudecfgAgyConfigTitle(), locales.ClaudecfgAgyConfigFooter(), locales.ClaudecfgAgyRules()
-	}
-	widget.Group(c, title, footer, func(l *widget.List) {
+	widget.Group(c, locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
 		for _, e := range []struct {
 			key, label string
 			v          view
@@ -43,25 +41,36 @@ func (p *Page) Sections(c *ui.Context) {
 			})
 		}
 		entry(l, "permissions", locales.ClaudecfgPermissions(), "", "", true, func() { p.OpenPermissions(p.opts.Cwd) })
-		if p.isAgy() {
-			for _, e := range []struct {
-				key, label string
-				v          view
-				open       func()
-			}{
-				{"agy-settings", locales.ClaudecfgAgySettings(), viewAgySettings, p.openAgySettings},
-				{"plugins", locales.ClaudecfgAgyPlugins(), viewPlugins, p.openPlugins},
-				{"hooks", locales.ClaudecfgAgyHooks(), viewHooks, p.openHooks},
-				{"sidecars", "Sidecars", viewSidecars, p.openSidecars},
-			} {
-				entry(l, e.key, e.label, "", "", true, func() {
-					p.push(e.v)
-					e.open()
-				})
+		for _, name := range h.Caps.Pages {
+			e, ok := p.extraPages()[name]
+			if !ok { // 比本版新的核心多下发的配置页，这一版画不了
+				continue
 			}
+			entry(l, e.key, e.label(), "", "", true, func() {
+				p.push(e.v)
+				e.open()
+			})
 		}
 	})
 	p.noticeDialog(c)
+}
+
+// extraPage 是工具描述的 caps.pages 里的一页：配置入口里的一行和点进去的子页。
+type extraPage struct {
+	key   string
+	label func() string
+	v     view
+	open  func()
+}
+
+// extraPages 是这一版画得了的另有的配置页，按工具描述里的名字（sessionproto.Page*）查。
+func (p *Page) extraPages() map[string]extraPage {
+	return map[string]extraPage{
+		sessionproto.PageAgySettings: {"agy-settings", locales.ClaudecfgAgySettings, viewAgySettings, p.openAgySettings},
+		sessionproto.PageAgyPlugins:  {"plugins", locales.ClaudecfgAgyPlugins, viewPlugins, p.openPlugins},
+		sessionproto.PageAgyHooks:    {"hooks", locales.ClaudecfgAgyHooks, viewHooks, p.openHooks},
+		sessionproto.PageAgySidecars: {"sidecars", fixed("Sidecars"), viewSidecars, p.openSidecars},
+	}
 }
 
 // setDefaults 在后台改一项默认值，写成了换上新的，没写成说一声。
@@ -92,10 +101,8 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 
 func (p *Page) defaultsSection(c *ui.Context) {
 	d := p.defaults
-	footer := locales.ClaudecfgDefaultsFooter()
-	if p.isAgy() {
-		footer = locales.ClaudecfgAgyDefaultsFooter()
-	}
+	h := p.harness()
+	footer := p.defaultsFooter(h)
 	if p.defaultsErr != "" {
 		footer = locales.ClaudecfgLoadFailed(p.defaultsErr) + "\n\n" + footer
 	}
@@ -104,30 +111,42 @@ func (p *Page) defaultsSection(c *ui.Context) {
 	}
 	widget.Group(c, locales.ClaudecfgDefaultsTitle(), footer, func(l *widget.List) {
 		if d == nil {
-			notRead := locales.ClaudecfgNotRead()
-			if p.isAgy() {
-				notRead = locales.ClaudecfgAgyNotRead()
-			}
-			emptyRow(l, notRead, "")
+			emptyRow(l, locales.ClaudecfgNotRead(h.Names.Title), "")
 			return
 		}
 		disabled := p.working
 		item(l, locales.ClaudecfgDefaultModel(), "", func() { p.modelChoice(c, *d, disabled || p.modelSource == ModelSourceUnknown) })
-		if p.isAgy() {
-			p.agyEffortRow(l, *d, disabled)
-		} else {
-			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d), "", true, func() { p.push(viewEffort) })
+		switch h.Caps.Effort {
+		case sessionproto.EffortPerModel:
+			p.modelEffortRow(l, *d, disabled)
+		case sessionproto.EffortFixed:
+			entry(l, "default-effort", locales.ClaudecfgDefaultEffort(), effortSummary(*d, h.Names.Title), "", true, func() { p.push(viewEffort) })
 		}
 		p.permissionModeRow(l, *d, disabled)
-		if p.isAgy() {
+		if h.Caps.ToolPermission {
 			p.toolPermissionRow(l, *d, disabled)
 		}
-		p.compactWindowRow(l, *d, disabled || p.isAgy())
+		p.compactWindowRow(l, *d, disabled || !h.Caps.ContextWindow)
 	})
 }
 
-// agyEffortRow 在 Antigravity 默认模型支持调节思考强度时显示内联下拉（只列该模型实际支持的档位）。
-func (p *Page) agyEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
+// defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系。
+func (p *Page) defaultsFooter(h sessionproto.HarnessInfo) string {
+	effort, context := "", ""
+	switch h.Caps.Effort {
+	case sessionproto.EffortFixed:
+		effort = locales.ClaudecfgDefaultsEffortFixed()
+	case sessionproto.EffortPerModel:
+		effort = locales.ClaudecfgDefaultsEffortPerModel()
+	}
+	if h.Caps.ContextWindow {
+		context = locales.ClaudecfgDefaultsContextWindow()
+	}
+	return strings.TrimSpace(locales.ClaudecfgDefaultsFooter(h.Names.Title, effort, context))
+}
+
+// modelEffortRow 是思考强度按模型分档（工具描述的 per_model）时的默认思考强度：默认模型支持调节时显示内联下拉（只列该模型实际支持的档位）。
+func (p *Page) modelEffortRow(l *widget.List, d coreapi.Defaults, disabled bool) {
 	if p.modelSource != ModelSourceHarness || d.Model == "" || d.Model == "default" {
 		return
 	}
@@ -186,10 +205,7 @@ func (p *Page) modelChoice(c *ui.Context, d coreapi.Defaults, disabled bool) {
 		unknown := Model{Value: current, Label: chat.ReadableModel(current)}
 		top, all = append(top, unknown), append(all, unknown)
 	}
-	defaultLabel := locales.ClaudecfgModelBuiltin()
-	if p.isAgy() {
-		defaultLabel = locales.ClaudecfgAgyModelBuiltin()
-	}
+	defaultLabel := locales.ClaudecfgModelBuiltin(p.harness().Names.Title)
 	if p.modelSource != ModelSourceHarness {
 		defaultLabel = locales.ComposerDefault()
 	}
@@ -248,12 +264,14 @@ func renderDeviceTopModels(m *widget.Menu, top []Model, current string, choices 
 	choices(m, flat)
 }
 
-// permissionModeRow 是默认权限模式：Claude Code 五种（没写时是逐项确认），Antigravity 叫「默认模式」、四种（没写时是自动判断）。
+// permissionModeRow 是默认权限模式，几种照中枢给的（按工具描述），没写时是描述里的 default_mode；另有「默认工具放行」的工具
+// （caps.tool_permission）这一行只叫「默认模式」。
 func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bool) {
-	modes := chat.PermissionModesFor(p.opts.Harness)
-	title, unset := locales.ClaudecfgDefaultMode(), "default"
-	if p.isAgy() {
-		title, unset = locales.ClaudecfgAgyDefaultMode(), "auto"
+	h := p.harness()
+	modes := chat.PermissionModesFor(h.Name)
+	title, unset := locales.ClaudecfgDefaultMode(), h.DefaultMode
+	if h.Caps.ToolPermission {
+		title = locales.ClaudecfgAgyDefaultMode()
 	}
 	values := make([]string, len(modes))
 	labels := make([]string, len(modes))
@@ -335,15 +353,15 @@ func (p *Page) compactWindowRow(l *widget.List, d coreapi.Defaults, disabled boo
 	})
 }
 
-// effortSummary：「Opus 5.5 超高，其他模型 高」；都没设时说由 Claude Code 定。
-func effortSummary(d coreapi.Defaults) string {
+// effortSummary：「Opus 5.5 超高，其他模型 高」；都没设时说由工具 name 定。
+func effortSummary(d coreapi.Defaults, name string) string {
 	var parts []string
 	for _, e := range d.Efforts {
 		parts = append(parts, locales.ClaudecfgEffortModelLevel(chat.ReadableModel(e.Model), effortLabel(e.Level)))
 	}
 	switch {
 	case len(parts) == 0 && d.Effort == "":
-		return locales.ClaudecfgEffortUnset()
+		return locales.ClaudecfgEffortUnset(name)
 	case len(parts) == 0:
 		return effortLabel(d.Effort)
 	case d.Effort != "":
@@ -352,45 +370,49 @@ func effortSummary(d coreapi.Defaults) string {
 	return strings.Join(parts, locales.ClaudecfgCommaSeparator())
 }
 
-// claudeSection 是自动压缩、压缩时机、自动标题（存在这台电脑上，每台设备各设各的）和闲置超时（存在那台主机上）。
-func (p *Page) claudeSection(c *ui.Context) {
+// runSection 是运行与版本：工具描述里有自动压缩的给自动压缩、压缩时机，有自动标题的给自动标题（这几项存在这台电脑上，每台设备各设各的），
+// 再是闲置超时（存在那台主机上）和 CLI 的版本。
+func (p *Page) runSection(c *ui.Context) {
 	dev := p.opts.Device
-	widget.Group(c, "Claude", locales.ClaudecfgClaudeFooter(), func(l *widget.List) {
-		on := dev.AutoCompact()
-		item(l, locales.ClaudecfgAutoCompact(), "", func() {
-			if widget.Switch(c.Key("auto-compact"), &on).Label(locales.ClaudecfgAutoCompact()).Changed() {
-				p.saveDevice(dev.SetAutoCompact(on))
-			}
-		})
-		percent := dev.CompactPercent()
-		points := append([]int{0}, cfg.CompactPercents...)
-		if !slices.Contains(points, percent) {
-			points = append(points, percent)
+	h := p.harness()
+	widget.Group(c, h.Names.Short, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
+		if h.Caps.AutoCompact {
+			p.compactRows(c, l, dev)
 		}
-		var labels []string
-		for _, pt := range points {
-			labels = append(labels, compactPercentLabel(pt))
-		}
-		item(l, locales.ClaudecfgCompactAt(), "", func() {
-			choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on, func(i int) {
-				p.saveDevice(dev.SetCompactPercent(points[i]))
+		if h.Caps.AutoTitle {
+			title := dev.AutoTitle()
+			item(l, locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(h.Names.Title), func() {
+				if widget.Switch(c.Key("auto-title"), &title).Label(locales.ClaudecfgAutoTitle()).Changed() {
+					p.saveDevice(dev.SetAutoTitle(title))
+				}
 			})
-		})
-		title := dev.AutoTitle()
-		item(l, locales.ClaudecfgAutoTitle(), locales.ClaudecfgAutoTitleSummary(), func() {
-			if widget.Switch(c.Key("auto-title"), &title).Label(locales.ClaudecfgAutoTitle()).Changed() {
-				p.saveDevice(dev.SetAutoTitle(title))
-			}
-		})
+		}
 		p.idleRow(l)
 		p.claudeRow(l)
 	})
 }
 
-func (p *Page) agySection(c *ui.Context) {
-	widget.Group(c, "Antigravity", locales.ClaudecfgAgyFooter(), func(l *widget.List) {
-		p.idleRow(l)
-		p.claudeRow(l)
+// compactRows 是自动压缩的开关和压缩时机。
+func (p *Page) compactRows(c *ui.Context, l *widget.List, dev cfg.Device) {
+	on := dev.AutoCompact()
+	item(l, locales.ClaudecfgAutoCompact(), "", func() {
+		if widget.Switch(c.Key("auto-compact"), &on).Label(locales.ClaudecfgAutoCompact()).Changed() {
+			p.saveDevice(dev.SetAutoCompact(on))
+		}
+	})
+	percent := dev.CompactPercent()
+	points := append([]int{0}, cfg.CompactPercents...)
+	if !slices.Contains(points, percent) {
+		points = append(points, percent)
+	}
+	var labels []string
+	for _, pt := range points {
+		labels = append(labels, compactPercentLabel(pt))
+	}
+	item(l, locales.ClaudecfgCompactAt(), "", func() {
+		choice(c, "compact-at", locales.ClaudecfgCompactAt(), labels, slices.Index(points, percent), !on, func(i int) {
+			p.saveDevice(dev.SetCompactPercent(points[i]))
+		})
 	})
 }
 
@@ -463,31 +485,28 @@ func (p *Page) effortRows(d coreapi.Defaults) []effortRow {
 	return append(rows, effortRow{"", locales.ClaudecfgEffortOtherModels(), d.Effort})
 }
 
-// effortPage 是默认思考强度：每个模型一行，写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel。
+// effortPage 是默认思考强度（工具描述的 effort 为 fixed 时）：每个模型一行，可选的是描述里的几档（effort_levels），
+// 写进 modelSettings.<模型>.effortLevel，「其他模型」是顶层的 effortLevel。
 func (p *Page) effortPage(c *ui.Context) {
 	pageTitle(c, locales.ClaudecfgDefaultEffort(), p.back, nil)
 	body(c, "effort", func() {
 		widget.Group(c, "", locales.ClaudecfgEffortFooter(), func(l *widget.List) {
 			if p.defaults == nil {
-				emptyRow(l, locales.ClaudecfgNotRead(), p.defaultsErr)
+				emptyRow(l, locales.ClaudecfgNotRead(p.harness().Names.Title), p.defaultsErr)
 				return
 			}
-			labels := []string{locales.ClaudecfgEffortFollow()}
-			for _, l := range effortLevels {
-				labels = append(labels, l.label())
+			levels := p.harness().Caps.EffortLevels
+			labels := []string{locales.ClaudecfgEffortFollow(p.harness().Names.Title)}
+			for _, v := range levels {
+				labels = append(labels, effortLabel(v))
 			}
 			for _, row := range p.effortRows(*p.defaults) {
-				selected := 0
-				for i, l := range effortLevels {
-					if l.value == row.value {
-						selected = i + 1
-					}
-				}
+				selected := slices.Index(levels, row.value) + 1 // 没设、或不在几档里的是「跟随」
 				item(l, row.title, "", func() {
 					choice(c, "effort-"+row.model, row.title, labels, selected, p.working, func(i int) {
 						level := ""
 						if i > 0 {
-							level = effortLevels[i-1].value
+							level = levels[i-1]
 						}
 						p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 							return p.opts.Core.SetDefaultEffort(ctx, row.model, level)

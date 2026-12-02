@@ -63,10 +63,7 @@ func (p *Page) claudeRow(l *widget.List) {
 			value = locales.ClaudecfgClaudeNotInstalled()
 		}
 	}
-	title := "Claude Code"
-	if p.isAgy() {
-		title = "Antigravity CLI"
-	}
+	title := p.harness().Names.CLI
 	action, actionLabel := cliUpdating, locales.ClaudecfgClaudeUpdate()
 	if st.loaded && st.version == "" {
 		action, actionLabel = cliInstalling, locales.ClaudecfgClaudeInstall()
@@ -99,7 +96,7 @@ func (p *Page) runCLI(action cliAction) {
 				return
 			}
 			p.claude.version = u.Version
-			p.claude.note = doneNote(u, p.opts.Harness)
+			p.claude.note = doneNote(u, p.harness().Names)
 			if u.OK && u.Version != "" && p.opts.OnCLIChanged != nil {
 				p.opts.OnCLIChanged()
 			}
@@ -118,25 +115,19 @@ func lastNonEmptyLine(output, fallback string) string {
 }
 
 // installNote 是安装完的一句话：成了说新版本，没成说输出的最后一行。
-func installNote(u coreapi.ClaudeUpdate, harness string) string {
+func installNote(u coreapi.ClaudeUpdate, names sessionproto.HarnessNames) string {
 	if !u.OK || u.Version == "" {
-		fallback := locales.ClaudecfgClaudeInstallError()
-		if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-			fallback = locales.ClaudecfgAgyInstallError()
-		}
+		fallback := locales.ClaudecfgClaudeInstallError(names.CLI)
 		return locales.ClaudecfgClaudeInstallFailed(lastNonEmptyLine(u.Output, fallback))
 	}
 	return locales.ClaudecfgClaudeInstalled(u.Version)
 }
 
-// updateNote 是更新完的一句话：成了说新旧版本，没成说 claude/agy update 输出的最后一行（同手机版的 updateNote）。
-func updateNote(u coreapi.ClaudeUpdate, harness string) string {
+// updateNote 是更新完的一句话：成了说新旧版本，没成说「<命令> update」输出的最后一行（同手机版的 updateNote）。
+func updateNote(u coreapi.ClaudeUpdate, names sessionproto.HarnessNames) string {
 	switch {
 	case !u.OK:
-		fallback := locales.ClaudecfgClaudeUpdateError()
-		if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-			fallback = locales.ClaudecfgAgyUpdateError()
-		}
+		fallback := locales.ClaudecfgClaudeUpdateError(names.Command)
 		return locales.ClaudecfgClaudeUpdateFailed(lastNonEmptyLine(u.Output, fallback))
 	case u.Version != "" && u.Version != u.Before:
 		before := u.Before

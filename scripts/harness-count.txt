@@ -1,4 +1,4 @@
 android 281
 ios 114
-windows 68
+windows 5
 hub 29

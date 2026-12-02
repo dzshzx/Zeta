@@ -328,7 +328,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 		a.chatMenu(c, p)
 		ui.Text(c, a.chatTitle(p)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).SingleLine().Ellipsis("…").
 			MaxWidthPercent(100)
-		sub := a.hub.Name(p.src.Backend) + " · " + HarnessDisplayName(p.tool()) + " · " + cwd
+		sub := a.hub.Name(p.src.Backend) + " · " + a.harness(p).Names.Title + " · " + cwd
 		if !newChat(p) {
 			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
 				Ellipsis("…").MaxWidthPercent(100)
@@ -368,7 +368,7 @@ func newChat(p *chatPane) bool {
 	return p.src.Session.ID == "" && p.state.Session == "" && !p.src.Opening
 }
 
-// tool 返回这个窗格当前使用的 CLI 工具（"claude" 或 "agy"）。
+// tool 返回这个窗格当前使用的 CLI 工具名；还不知道时是默认工具。
 func (p *chatPane) tool() string {
 	if p != nil && p.state.Harness != "" {
 		return sessionproto.NormalizeHarness(p.state.Harness)
@@ -376,7 +376,16 @@ func (p *chatPane) tool() string {
 	if p != nil && p.src != nil {
 		return p.src.Harness()
 	}
-	return sessionproto.HarnessClaude
+	return sessionproto.NormalizeHarness("")
+}
+
+// harness 是窗格 p 所用工具在它那台设备上的描述。
+func (a *Page) harness(p *chatPane) sessionproto.HarnessInfo {
+	backend := ""
+	if p != nil && p.src != nil {
+		backend = p.src.Backend
+	}
+	return Harness(a.hub, backend, p.tool())
 }
 
 // canSwitchHarness 报告当前是否处于尚未开始的新对话，可在输入栏切换 CLI 工具。
@@ -399,7 +408,7 @@ func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
 // chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。
 func (a *Page) chatNotices(c *ui.Context, p *chatPane) {
 	if why := p.src.CwdProblem; why != "" {
-		widget.Notice(c, locales.ChatCwdProblem(HarnessDisplayName(p.tool()), why), widget.Failure)
+		widget.Notice(c, locales.ChatCwdProblem(a.harness(p).Names.Title, why), widget.Failure)
 	}
 	if why := a.hub.ChatLinkProblem(); why != "" && p.src.Conv != nil {
 		widget.Notice(c, locales.ChatReconnecting(why), widget.Caution)
@@ -583,7 +592,7 @@ func (a *Page) chatMenu(c *ui.Context, p *chatPane) {
 			if m.Add(widget.Entry{Icon: widget.IconSearch, Label: locales.ShortcutFind()}) {
 				p.find.open, p.find.focus = true, true
 			}
-			if p.tool() == sessionproto.HarnessClaude && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
+			if a.harness(p).Caps.MCPPanel && m.Add(widget.Entry{Icon: widget.IconServer, Label: locales.McpTitle()}) {
 				a.openMCP(p)
 			}
 			if n := len(p.state.Artifacts); n > 0 && m.Add(widget.Entry{Icon: widget.IconFolder, Label: locales.ChatArtifactsCount(n)}) {

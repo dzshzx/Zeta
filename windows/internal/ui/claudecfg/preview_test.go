@@ -110,7 +110,7 @@ func TestPreviews(t *testing.T) {
 		f.press(locales.ClaudecfgAgentNew())
 		f.typeInto(locales.ClaudecfgName(), "code-reviewer")
 		f.press(locales.ClaudecfgAllTools())
-		f.press(locales.ClaudecfgToolRead())
+		f.press(f.page.agentToolList()[0].label()) // 常用工具的第一个（读取文件）
 		shot("agent")
 		f.press(locales.WidgetBack())
 		f.click(locales.ClaudecfgDiscard())

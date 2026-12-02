@@ -17,12 +17,13 @@ import (
 
 // Page 是一台主机的「账号与额度」页：那台上当前账号的订阅额度，记着的几个账号，切换、记下、移除；
 // 中转（relay.go）的切换、添加、编辑、删除。
-// 切换改的是那台上 Linux 用户的 Claude Code 登录状态，两个 Zeta 和终端里的 claude 用的都是这一份；各台设备各管各的。
+// 切换改的是那台上 Linux 用户的这种工具的登录状态，两个 Zeta 和终端里的命令行工具用的都是这一份；各台设备各管各的。
+// 叫法、登录时粘贴什么、中转讲的接口和地址能否留空都照工具描述（Harness）。
 // 添加账号：主机上跑登录命令，这里打开授权网页、收授权码（login.go）；在终端里登录的号也能在这里「记下」。
 type Page struct {
 	Accounts *acct.Service
 	Quota    *acct.Quota
-	Harness  string
+	Harness  sessionproto.HarnessInfo // 这一页是哪种工具的（那台设备的工具描述）；零值是默认工具、什么能力都没有
 
 	code string // 登录时输入框里的授权码
 
@@ -61,7 +62,7 @@ func (p *Page) View(c *ui.Context) {
 			ui.Column(c).Padding(0, 16, 16, 16).Children(func() { widget.Notice(c, problem, widget.Failure) })
 		}
 	})
-	if widget.Alert(c, &p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(),
+	if widget.Alert(c, &p.askSwitch, locales.AccountsSwitchTitle(p.switching.Title()), locales.AccountsSwitchMessage(p.Harness.Names.Command),
 		widget.Action{Label: locales.CommonCancel()}, widget.Action{Label: locales.AccountsSwitch(), Style: widget.Recommend}) == 1 {
 		p.Accounts.Switch(p.switching)
 	}
@@ -98,18 +99,10 @@ func (p *Page) quota(c *ui.Context) {
 	})
 }
 
-func (p *Page) isAgy() bool {
-	return sessionproto.NormalizeHarness(p.Harness) == sessionproto.HarnessAgy
-}
-
 func (p *Page) accounts(c *ui.Context) {
 	svc := p.Accounts
 	st, loaded := svc.State()
-	footer := locales.AccountsFooter()
-	if p.isAgy() {
-		footer = locales.AccountsAgyFooter()
-	}
-	widget.Group(c, locales.AccountsTitle(), footer, func(l *widget.List) {
+	widget.Group(c, locales.AccountsTitle(), locales.AccountsFooter(p.Harness.Names.Command), func(l *widget.List) {
 		switch {
 		case !loaded:
 			l.Message(locales.CommonLoading())

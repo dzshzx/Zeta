@@ -182,7 +182,7 @@ func TestDeviceModelChoicesRelayID(t *testing.T) {
 	}
 }
 
-// 丢掉一台设备的模型来源时两种工具的都丢，别的设备的不动。
+// 丢掉一台设备的模型来源时每种工具的都丢，别的设备的不动。
 func TestForgetModelsDropsBothHarnesses(t *testing.T) {
 	a := &Page{modelLists: map[string]*modelSource{
 		modelListKey("d", sessionproto.HarnessClaude): {},
