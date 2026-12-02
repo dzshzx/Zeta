@@ -85,6 +85,13 @@ data class HubModelChoice(
     val orchestrator: Boolean = false,
     val preset: String = "",
 ) {
+    /**
+     * 按模型说是哪个模型时给人看的名字（按模型存的思考强度、主机那一行的默认模型）：中转（[relay]）用叫法 [label]；否则用中枢给的 [idName]，认不出完整 ID（和 ID
+     * 一样或没有）时用 [label]。
+     */
+    fun shownName(relay: Boolean): String =
+        if (!relay && idName.isNotEmpty() && idName != id) idName else label
+
     /** Orchestrator 二级菜单短名（如 `"Neon"`）；缺省回退 [label]。 */
     val presetLabel: String
         get() = preset.ifEmpty { label }
@@ -105,14 +112,8 @@ data class HubModelChoices(
     val isUnknown: Boolean
         get() = source == SOURCE_UNKNOWN
 
-    /**
-     * 完整模型 ID [id] 给人看的名字（按模型存的思考强度说是哪个模型用）：清单里有这个 ID 时，中转用那一项的叫法，否则用中枢给的
-     * [HubModelChoice.idName]；清单里没有时照原样。
-     */
-    fun idName(id: String): String {
-        val choice = models.firstOrNull { it.id == id } ?: return id
-        return if (isRelay) choice.label else choice.idName.ifEmpty { id }
-    }
+    /** 完整模型 ID [id] 给人看的名字：清单里有这个 ID 时照那一项的 [HubModelChoice.shownName]，没有时照原样。 */
+    fun idName(id: String): String = models.firstOrNull { it.id == id }?.shownName(isRelay) ?: id
 
     companion object {
         const val SOURCE_HARNESS = "harness"

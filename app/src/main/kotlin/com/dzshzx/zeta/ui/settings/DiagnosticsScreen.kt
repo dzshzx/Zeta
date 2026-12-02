@@ -195,7 +195,7 @@ internal fun DiagnosticsScreen(
                 page = DiagPage.File(selectedBackend, it)
             }
         }
-        // CLI 调试日志：~/.claude/debug 与 ~/.gemini/antigravity-cli/log（与核心 diag.files 口径一致）
+        // 各工具的调试日志（核心 diag.files 给的，在哪由核心定）
         item(key = "debug") {
             LogFilesGroup(
                 title = Strings.diagDebugTitle(),

@@ -264,22 +264,35 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
         after: () -> Unit = {},
     ) {
         val config = settings.env ?: return
-        if (maintenance?.running == true) return
+        runMaintenanceTask(
+            title,
+            work = { progress ->
+                val (ok, output) = installer.maintain(config, asRoot, command, progress)
+                ok to output.lines().takeLast(4).joinToString("\n")
+            },
+            after = after,
+        )
+    }
+
+    /**
+     * 在后台线程做一件维护的事 [work]，进度和结果显示在维护卡片上：[work] 边做边把一行进度交给它拿到的回调，做完答「成没成、卡片上
+     * 留什么字」。没有环境或已有一件在做时不做。做完在主线程上调 [after]。
+     */
+    private fun runMaintenanceTask(
+        title: String,
+        work: (progress: (String) -> Unit) -> Pair<Boolean, String>,
+        after: () -> Unit = {},
+    ) {
+        if (settings.env == null || maintenance?.running == true) return
         maintenance = Maintenance(title, running = true, detail = "")
         hub.onActivityChanged()
         thread(name = "zeta-maintain", isDaemon = true) {
-            val (ok, output) =
-                installer.maintain(config, asRoot, command) { line ->
+            val (ok, detail) =
+                work { line ->
                     main.post { maintenance = Maintenance(title, running = true, detail = line) }
                 }
             main.post {
-                maintenance =
-                    Maintenance(
-                        title,
-                        running = false,
-                        detail = output.lines().takeLast(4).joinToString("\n"),
-                        ok = ok,
-                    )
+                maintenance = Maintenance(title, running = false, detail = detail, ok = ok)
                 hub.onActivityChanged()
                 after()
             }
@@ -429,32 +442,20 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             checkHealth()
         }
 
-    /**
-     * 退出本机工具 [harness] 在用的登录：怎么退由核心定（`accounts.logout`，经中枢转发），进度和结果照别的维护显示在维护卡片上， 没退成时卡片上是核心给的原因。
-     */
-    fun logout(harness: String) {
-        if (settings.env == null || maintenance?.running == true) return
-        val title = Strings.coreMaintainLogout()
-        maintenance = Maintenance(title, running = true, detail = "")
-        hub.onActivityChanged()
-        thread(name = "zeta-logout", isDaemon = true) {
-            val problem = runCatching {
-                hub.logoutAccount(Backends.LOCAL, harness)
-            }
-                .exceptionOrNull()
-            main.post {
-                maintenance =
-                    Maintenance(
-                        title,
-                        running = false,
-                        detail = problem?.let { it.message ?: Strings.coreFailed() }.orEmpty(),
-                        ok = problem == null,
-                    )
-                hub.onActivityChanged()
-                refreshAccount()
-            }
+    /** 退出本机工具 [harness] 在用的登录：怎么退由核心定（中枢的 `accounts.logout`），进度和结果照别的维护显示在维护卡片上，没退成时卡片上 是核心给的原因。 */
+    fun logout(harness: String) =
+        runMaintenanceTask(
+            Strings.coreMaintainLogout(),
+            work = {
+                val problem = runCatching {
+                    hub.logoutAccount(Backends.LOCAL, harness)
+                }
+                    .exceptionOrNull()
+                (problem == null) to problem?.let { it.message ?: Strings.coreFailed() }.orEmpty()
+            },
+        ) {
+            refreshAccount()
         }
-    }
 
     fun dismissMaintenance() {
         if (maintenance?.running == false) maintenance = null
