@@ -269,7 +269,7 @@ private fun RulesGroup(
 }
 
 /** 规则的摘要一行：哪个应用，再加今天触发几次、上次的结果。关键词和时段在编辑页里看，关没关着看开关。 */
-private fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
+internal fun ruleSummary(rule: NotifyRule, now: Long, zone: ZoneId): String {
     val last = rule.lastRun
     val fired = NotifyRules.firedToday(rule, now, zone)
     val state =
