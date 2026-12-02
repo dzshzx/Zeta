@@ -316,6 +316,40 @@ func TestSubagentOutcomeAndSettle(t *testing.T) {
 	})
 }
 
+// 做完的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started（带的是那次 SendMessage 调用，
+// 2.1.334 实测）。上次报的结局不再算数，查看页重新算在跑、接着读记录。
+func TestResumedSubagentRunsAgain(t *testing.T) {
+	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
+		head := foundHead(50, 2, false, subagentSettleMs)
+		head["agent_id"], head["meta"] = "", map[string]any{}
+		return subagentRead(head, promptEvent, toolUseEvent), nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_1","task_type":"local_agent"}`)
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_1", "watch": true})
+	waitFor(t, "在跑", func() bool {
+		_, last := h.subagentView(1, "toolu_1")
+		return last["running"] == true && last["loaded"] == true
+	})
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
+	if _, last := h.subagentView(1, "toolu_1"); last["running"] != false || last["outcome"] != "completed" {
+		t.Fatalf("报了结局还在跑：%v", last)
+	}
+
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"toolu_send","task_type":"local_agent"}`)
+	if _, last := h.subagentView(1, "toolu_1"); last["running"] != true || last["outcome"] != nil {
+		t.Fatalf("续派以后该重新算在跑、没有结局：%v", last)
+	}
+	n := fake.count()
+	waitFor(t, "续派以后接着读记录", func() bool { return fake.count() > n+2 })
+
+	// 续派的这一次做完，照样报结局
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"failed"}`)
+	if _, last := h.subagentView(1, "toolu_1"); last["running"] != false || last["outcome"] != "failed" {
+		t.Fatalf("续派的这一次报了结局：%v", last)
+	}
+}
+
 func TestSubagentMetaEndsRunningAndProcessEnd(t *testing.T) {
 	fake := &fakeSubagent{reply: func(n int, _ []string) ([]byte, error) {
 		return subagentRead(foundHead(50, 2, false, 0), promptEvent, toolUseEvent), nil
