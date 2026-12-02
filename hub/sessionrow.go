@@ -138,6 +138,8 @@ type SessionRow struct {
 	Tasks    int
 	Snippet  string
 	Draft    string
+	// Today：按时间排序时它归「今天」那组（置顶了也照算）；只有 SessionRows 填，手动排序时为假。
+	Today bool
 }
 
 // SessionRow 计算单行会话的展示状态，供 Windows 与 iOS/Android 核心桥共用。
@@ -167,7 +169,7 @@ func (h *Hub) SessionRow(s, current hostlink.Session, local Local, locale, draft
 	}
 }
 
-// SessionRows 按当前搜索或排序状态一次性生成所有可见会话行的展示状态。
+// SessionRows 按当前搜索或排序状态一次性生成所有可见会话行的展示状态。列表已照所选的排序排好，各端照这个先后画。
 func (h *Hub) SessionRows(now time.Time, current hostlink.Session, local Local, locale string, draftOf func(sessionID string) string) []SessionRow {
 	var list []hostlink.Session
 	if h.Searching() {
@@ -175,13 +177,16 @@ func (h *Hub) SessionRows(now time.Time, current hostlink.Session, local Local, 
 	} else {
 		list = h.Ordered(now, current)
 	}
+	mode, today := h.Sort(), startOfDay(now)
 	rows := make([]SessionRow, 0, len(list))
 	for _, s := range list {
 		draft := ""
 		if draftOf != nil {
 			draft = draftOf(s.ID)
 		}
-		rows = append(rows, h.SessionRow(s, current, local, locale, draft))
+		row := h.SessionRow(s, current, local, locale, draft)
+		row.Today = inToday(mode, s, today)
+		rows = append(rows, row)
 	}
 	return rows
 }

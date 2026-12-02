@@ -12,7 +12,6 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.conv.SessionActivity
 import com.dzshzx.zeta.core.diag.DiagLog
 import com.dzshzx.zeta.core.diag.DiagTopic
-import com.dzshzx.zeta.core.double
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.stringList
@@ -666,8 +665,6 @@ internal object HubSessionDecoder {
     private fun decodeSession(obj: JsonObject): SessionSummary? {
         val id = obj.str("id")?.takeIf { it.isNotEmpty() } ?: return null
         val backend = obj.str("backend")?.takeIf { it.isNotEmpty() } ?: return null
-        val updated = obj.long("updated") ?: 0L
-        val created = obj.long("created")?.takeIf { it > 0L } ?: updated
         val cwd = obj.str("cwd")?.takeIf { it.isNotEmpty() } ?: obj.str("place").orEmpty()
         return SessionSummary(
             id = id,
@@ -676,16 +673,14 @@ internal object HubSessionDecoder {
             title = obj.str("title").orEmpty(),
             preview = obj.str("preview").orEmpty(),
             previewCode = obj.str("preview_code").orEmpty(),
-            updated = updated,
-            created = created,
-            replied = obj.long("replied")?.takeIf { it > 0L } ?: updated,
+            updated = obj.long("updated") ?: 0L,
             external = obj.flag("external"),
             archived = obj.flag("archived"),
             backend = backend,
             live = !obj.flag("ended"),
             harness = Harnesses.normalize(obj.str("harness")),
             pinned = obj.flag("pinned"),
-            rank = obj.double("rank")?.takeIf { it.isFinite() } ?: created.toDouble(),
+            today = obj.flag("today"),
             sessionLink = obj.str("session_link").orEmpty(),
         )
     }

@@ -516,8 +516,7 @@ func (h *Hub) Ordered(now time.Time, current hostlink.Session) []hostlink.Sessio
 
 // sorted 是算好的分组和归档，没算过或过时了先算。
 func (h *Hub) sorted(now time.Time, current hostlink.Session) *view {
-	y, m, d := now.Date()
-	today := time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
+	today := startOfDay(now)
 	v := &h.view
 	if v.fresh && v.today == today && v.current == current {
 		return v
@@ -534,7 +533,7 @@ func (h *Hub) sorted(now time.Time, current hostlink.Session) *view {
 			v.groups.Pinned = append(v.groups.Pinned, s)
 		case mode == settings.SortManual:
 			v.groups.Chats = append(v.groups.Chats, s)
-		case sortTime(mode, s) >= today:
+		case inToday(mode, s, today):
 			v.groups.Today = append(v.groups.Today, s)
 		default:
 			v.groups.Earlier = append(v.groups.Earlier, s)

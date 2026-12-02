@@ -111,20 +111,17 @@ class SessionList constructor(private val hub: ConversationHub) {
         hubBridge?.setSort(next)
     }
 
-    /** 手动排序时在同组 [group] 内把第 [fromIndex] 项移到第 [toIndex] 项：乐观更新本地 rank 并经中枢 `move` RPC 持久化。 */
+    /**
+     * 手动排序时在同组 [group] 内把第 [fromIndex] 项移到第 [toIndex] 项：列表里先把它挪到落点那一行的上面或下面，再经中枢 `move`
+     * 改位置；新位置由中枢算、 记下，排好的列表随后推来。
+     */
     fun move(group: List<SessionSummary>, fromIndex: Int, toIndex: Int) {
         if (hubSort != SessionSort.Manual || fromIndex == toIndex) return
         if (fromIndex !in group.indices || toIndex !in group.indices) return
         val moved = group[fromIndex]
         val target = group[toIndex]
         val below = toIndex > fromIndex
-        val nextRanks = optimisticMovedRanks(group, fromIndex, toIndex)
-        if (nextRanks.isNotEmpty()) {
-            sessions = sessions.map { s ->
-                val rank = nextRanks[s.backend to s.id]
-                if (rank != null) s.copy(rank = rank) else s
-            }
-        }
+        sessions = sessions.movedNextTo(moved.pinKey, target.pinKey, below)
         hubBridge?.move(
             SessionRef(moved.backend, moved.id),
             SessionRef(target.backend, target.id),
@@ -430,4 +427,18 @@ class SessionList constructor(private val hub: ConversationHub) {
         searchResults = emptyList()
         searchSnippets = emptyMap()
     }
+}
+
+/** 把键为 [key] 的会话挪到键为 [target] 的那一行的上面（[below] 为真时是下面）；两个有一个不在列表里时原样返回。 */
+internal fun List<SessionSummary>.movedNextTo(
+    key: String,
+    target: String,
+    below: Boolean,
+): List<SessionSummary> {
+    val moving = firstOrNull { it.pinKey == key } ?: return this
+    val rest = filterNot { it.pinKey == key }.toMutableList()
+    val at = rest.indexOfFirst { it.pinKey == target }
+    if (at < 0) return this
+    rest.add(if (below) at + 1 else at, moving)
+    return rest
 }

@@ -15,71 +15,33 @@ import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
-import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 侧栏的三种排法（「最新回答」「发起时间」「手动排序」）、调整顺序模式以及精简后的长按菜单。不出图，合入前检查照跑。 */
+/** 侧栏的分组（「今天 / 更早」照中枢标的 today，手动排序是「对话」一组，先后照推来的）、调整顺序模式以及精简后的长按菜单。不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
-    private val todayStart =
-        Calendar.getInstance()
-            .apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            .timeInMillis
-
-    private val day = 86_400_000L
-    private val minute = 60_000L
-
-    private fun session(
-        title: String,
-        created: Long,
-        replied: Long,
-        updated: Long,
-        rank: Double = created.toDouble(),
-        sessionLink: String = "",
-    ) =
+    private fun session(title: String, today: Boolean, sessionLink: String = "") =
         SessionSummary(
             title,
             "/home/u/.claude/projects/-w/$title.jsonl",
             "/w",
             title,
             "",
-            updated,
-            created = created,
-            replied = replied,
-            rank = rank,
+            1,
+            today = today,
             sessionLink = sessionLink,
         )
 
-    /** 昨天发起、今天才回答；今天发起、回答得比它早；三天前发起和回答、但工具结果今天刚写过（updated 最新）且手动 rank 最高。 */
+    /** 中枢推来的、已经排好的列表：前两个归「今天」。 */
     private val sessions =
         listOf(
             session(
                 "昨天发起的",
-                created = todayStart - day,
-                replied = todayStart + 30 * minute,
-                updated = todayStart + 31 * minute,
-                rank = 200.0,
+                today = true,
                 sessionLink = "Claude Code conversation 昨天发起的\ncwd: /w",
             ),
-            session(
-                "今天发起的",
-                created = todayStart + 5 * minute,
-                replied = todayStart + 10 * minute,
-                updated = todayStart + 10 * minute,
-                rank = 100.0,
-            ),
-            session(
-                "三天前的",
-                created = todayStart - 3 * day,
-                replied = todayStart - 3 * day,
-                updated = todayStart + 40 * minute,
-                rank = 300.0,
-            ),
+            session("今天发起的", today = true),
+            session("三天前的", today = false),
         )
 
     private fun show(sort: SessionSort): ConversationHub {
@@ -103,21 +65,15 @@ class SessionPaneSortTest : ShotTest() {
     }
 
     @Test
-    fun latestReplyGroupsByReplyTime() {
+    fun timeSortGroupsByTheHubTodayFlag() {
         show(SessionSort.Replied)
         assertOrder("今天", "昨天发起的", "今天发起的", "更早", "三天前的")
     }
 
     @Test
-    fun dateCreatedGroupsByCreationTime() {
-        show(SessionSort.Created)
-        assertOrder("今天", "今天发起的", "更早", "昨天发起的", "三天前的")
-    }
-
-    @Test
-    fun manualSortGroupsIntoChatsAndOrdersByRank() {
+    fun manualSortShowsOneChatsGroupInPushedOrder() {
         show(SessionSort.Manual)
-        assertOrder(Strings.sidebarChats(), "三天前的", "昨天发起的", "今天发起的")
+        assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
         compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
     }
 
@@ -128,7 +84,7 @@ class SessionPaneSortTest : ShotTest() {
         compose.tap(Strings.sidebarSortManual())
         settle()
         assertEquals(SessionSort.Manual, hub.sessionList.sort)
-        assertOrder(Strings.sidebarChats(), "三天前的", "昨天发起的", "今天发起的")
+        assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
 
         compose.tap(Strings.sidebarReorderShort())
         settle()

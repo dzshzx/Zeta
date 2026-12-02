@@ -29,7 +29,13 @@ class SessionPaneTopTest : ShotTest() {
             }
             .timeInMillis
 
-    private fun session(id: String, title: String, updated: Long, backend: String) =
+    private fun session(
+        id: String,
+        title: String,
+        updated: Long,
+        backend: String,
+        today: Boolean = false,
+    ) =
         SessionSummary(
             id,
             "/home/u/.claude/projects/-w/$id.jsonl",
@@ -38,6 +44,7 @@ class SessionPaneTopTest : ShotTest() {
             "",
             updated,
             backend = backend,
+            today = today,
         )
 
     /** 手机本机先到：只有几天前的会话，多到占满一屏多。 */
@@ -46,7 +53,9 @@ class SessionPaneTopTest : ShotTest() {
 
     /** 远程设备后到：今天的会话。 */
     private val today =
-        (1..3).map { session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1") }
+        (1..3).map {
+            session("t$it", "今天的对话 $it", todayStart + (10 - it) * 60_000L, "r1", today = true)
+        }
 
     private fun show(): (List<SessionSummary>) -> Unit {
         var sessions by mutableStateOf(earlier)

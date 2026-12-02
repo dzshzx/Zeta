@@ -5,6 +5,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
@@ -30,7 +31,7 @@ func (h *Hub) SetSort(mode settings.SessionSort) {
 	h.changed()
 }
 
-// compareIn 是排序 mode 下 a、b 的先后：所选的那个值大的在前，相同时按主机、会话号（手机版 SessionSort.ordered 同样）。
+// compareIn 是排序 mode 下 a、b 的先后：所选的那个值大的在前，相同时按主机、会话号。
 func compareIn(mode settings.SessionSort, a, b hostlink.Session) int {
 	var by int
 	if mode == settings.SortManual {
@@ -39,6 +40,18 @@ func compareIn(mode settings.SessionSort, a, b hostlink.Session) int {
 		by = cmp.Compare(sortTime(mode, b), sortTime(mode, a))
 	}
 	return cmp.Or(by, strings.Compare(a.Backend, b.Backend), strings.Compare(a.ID, b.ID))
+}
+
+// startOfDay 是 now 所在时区当天零点的时刻（毫秒），「今天」那组从它算起。
+func startOfDay(now time.Time) int64 {
+	y, m, d := now.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, now.Location()).UnixMilli()
+}
+
+// inToday：按时间排序时会话 s 所选的那个时间不早于 today（startOfDay），归「今天」那组（置顶的另成一组，这里不看）；
+// 手动排序没有这一组，为假。
+func inToday(mode settings.SessionSort, s hostlink.Session, today int64) bool {
+	return mode != settings.SortManual && sortTime(mode, s) >= today
 }
 
 // sortTime 是排序 mode 下分「今天 / 更早」、排先后用的时间（毫秒）：发起时间或最新回答。
