@@ -75,6 +75,10 @@ scripts/harness-count.sh --check
 # 全量（ZETA_GATE_FULL=1）不用缓存，全部重跑。
 go_test_count=()
 [[ ${ZETA_GATE_FULL:-} == 1 ]] && go_test_count=(-count=1)
+# 契约测试（helper/tests/contract）起本机的真 claude，它在模块目录外、缓存认不到；把它的版本放进环境变量，
+# 由 harness.RequireClaude 读一次，Claude Code 升级后契约测试重跑。找 claude 的路径同 harness.SearchPath（~/.local/bin 在前）。
+ZETA_CLAUDE_VERSION=$(PATH="$HOME/.local/bin:$PATH" timeout 30 claude --version 2>/dev/null || true)
+export ZETA_CLAUDE_VERSION
 
 # 1. cli/ 独立模块（claude-switch、agent-usage）：zeta-helper 经仓根 go.mod 的 replace 链接其中认账号、记读数的包，排在前面
 gate_go_version cli

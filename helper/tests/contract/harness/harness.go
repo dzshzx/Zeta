@@ -63,9 +63,14 @@ func Require(t *testing.T, what string, present bool) {
 	t.Fatalf("缺 %s：本机测试要它，装上再跑（只在 CI 里跳过）", what)
 }
 
-// RequireClaude 要求本机有可执行 claude 命令。
+// ClaudeVersionEnv 是 scripts/check.sh 跑 Go 测试前导出的环境变量，值是本机 claude --version 的输出（没装时为空）。
+const ClaudeVersionEnv = "ZETA_CLAUDE_VERSION"
+
+// RequireClaude 要求本机有可执行 claude 命令。顺带读一次 ClaudeVersionEnv：go test 的缓存认测试进程读过的环境变量，
+// claude 本身在模块目录之外、缓存认不到，Claude Code 升级后这个值变了，契约测试才会重跑而不是取上次的结果。
 func RequireClaude(t *testing.T) {
 	t.Helper()
+	_ = os.Getenv(ClaudeVersionEnv)
 	Require(t, "claude 命令", OnPath("claude"))
 }
 
