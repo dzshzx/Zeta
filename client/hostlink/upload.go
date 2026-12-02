@@ -151,7 +151,7 @@ func (s Shell) upload(ctx context.Context, name string, folder bool, src io.Read
 	}
 	// 传不下去（取消、超限、读不出来）时只关标准输入：那边的 cat、tar 读到结尾自己退出，等它退出了再删传了一半的，
 	// 删在它之后才不会又被它建出来。过了 abortGrace 那边还没退（连接僵住、磁盘卡住）才关通道。
-	abort, settled := abortAfter(func() { _ = p.Stdin.Close() }, p.Close, abortGrace)
+	abort, settled := abortAfter(func() { _ = p.Stdin.Close() }, p.Close, afterGrace)
 	stop := context.AfterFunc(ctx, abort)
 	var stdout, stderr bytes.Buffer
 	var wg sync.WaitGroup
@@ -188,21 +188,35 @@ func (s Shell) upload(ctx context.Context, name string, folder bool, src io.Read
 // abortGrace 是不传了以后等那边的命令自己退出多久，过了就关通道。
 const abortGrace = 3 * time.Second
 
-// abortAfter 给出两个函数：abort 先调 gentle，过了 grace 再调 hard；settled 表示已经结束了，之后不再调 hard。
+// timer 是 time.AfterFunc 给的那种定时器：Stop 让还没到点的不再调。
+type timer interface{ Stop() bool }
+
+// afterGrace 过 abortGrace 以后调 f。
+func afterGrace(f func()) timer { return time.AfterFunc(abortGrace, f) }
+
+// abortAfter 给出两个函数：abort 先调 gentle，再经 after 定好到点调 hard；settled 表示已经结束了，之后不再调 hard。
 // abort 可以调多次、可以并发调，只有第一次算数。
-func abortAfter(gentle, hard func(), grace time.Duration) (abort, settled func()) {
-	done := make(chan struct{})
+func abortAfter(gentle, hard func(), after func(func()) timer) (abort, settled func()) {
+	var mu sync.Mutex
+	var t timer
+	done := false
 	abort = sync.OnceFunc(func() {
 		gentle()
-		go func() {
-			select {
-			case <-done:
-			case <-time.After(grace):
-				hard()
-			}
-		}()
+		mu.Lock()
+		defer mu.Unlock()
+		if !done {
+			t = after(hard)
+		}
 	})
-	return abort, sync.OnceFunc(func() { close(done) })
+	settled = sync.OnceFunc(func() {
+		mu.Lock()
+		defer mu.Unlock()
+		done = true
+		if t != nil {
+			t.Stop()
+		}
+	})
+	return abort, settled
 }
 
 // uploadProblem 是没传成的原因：连接断了时说连不上，否则是那边的报错。
