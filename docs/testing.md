@@ -37,7 +37,7 @@
 
 ## 2. 并行开发与设备占用锁
 
-- 多个工作树并行构建时，`tools/gradle` 最多同时运行 2 个构建（`ZETA_GRADLE_SLOTS`），其余自动排队。
+- 多个 `worktree` 并行构建时，`tools/gradle` 最多同时运行 2 个构建（`ZETA_GRADLE_SLOTS`），其余自动排队。
 - 在 agent 会话中，Gradle 守护进程与 `tools/emu` 启动的模拟器各自运行在独立的 systemd 内存分组中（`tools/own-scope.sh`），避免单个会话触发内存上限波及其他构建或共享模拟器；排查用量用 `systemctl --user status 'zeta-gradle-*' 'zeta-emu-*'`。
 - 每台设备的每个包名（模拟器测试版、手机测试版、手机正式版）各有一把独占的设备占用锁（`tools/phone-lock`）：
   - `tools/phone-run` 按先来先到排队获取占用锁，脚本内调用的 `vd` 继承该锁。
