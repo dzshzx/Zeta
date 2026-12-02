@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -31,6 +30,7 @@ const (
 var (
 	selfStart       = procStartTime(os.Getpid())
 	builtHelperPath string
+	helperDirs      []string
 	helperSourceHit sync.Once
 	hostScriptHit   sync.Once
 	fakeScriptHit   sync.Once
@@ -45,6 +45,7 @@ func TestMain(m *testing.M) {
 			err = fmt.Errorf("%w\n%s", buildErr, text)
 		} else {
 			builtHelperPath = out
+			helperDirs, err = repoPackageDirs()
 		}
 	}
 	if err != nil {
@@ -135,21 +136,37 @@ func fakeClaudeScriptBytes(t *testing.T) []byte {
 	return data
 }
 
-// helperBinaryPath 返回 TestMain 编好的 zeta-helper 路径，并在测试进程内扫一遍 helper 源码让 go test 缓存跟踪。
+// repoPackageDirs 是编进 zeta-helper 的本仓包目录（go list -deps，含经 replace 链接的 cli/ 下的包），模块缓存里的第三方包不算。
+func repoPackageDirs() ([]string, error) {
+	root, err := filepath.Abs(filepath.Join("..", ".."))
+	if err != nil {
+		return nil, err
+	}
+	out, err := exec.Command("go", "list", "-tags", "hosttest", "-deps", "-f", "{{if not .Standard}}{{.Dir}}{{end}}", "..").Output()
+	if err != nil {
+		return nil, fmt.Errorf("go list：%w", err)
+	}
+	var dirs []string
+	for _, dir := range strings.Fields(string(out)) {
+		if strings.HasPrefix(dir, root+string(filepath.Separator)) {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) == 0 {
+		return nil, fmt.Errorf("go list 没列出本仓的包：%s", out)
+	}
+	return dirs, nil
+}
+
+// helperBinaryPath 返回 TestMain 编好的 zeta-helper 路径，并在测试进程内打开一遍编进去的每个本仓包目录：
+// go test 缓存记下其中每个文件的大小和修改时间，源码改了用到它的测试就重跑。
 func helperBinaryPath(t *testing.T) string {
 	t.Helper()
 	helperSourceHit.Do(func() {
-		err := filepath.WalkDir("..", func(p string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil {
-				return walkErr
+		for _, dir := range helperDirs {
+			if _, err := os.ReadDir(dir); err != nil {
+				t.Fatalf("读 %s 失败：%v", dir, err)
 			}
-			if d.IsDir() && (p == filepath.Join("..", "hosttest") || p == filepath.Join("..", "contracttest")) {
-				return filepath.SkipDir
-			}
-			return nil
-		})
-		if err != nil {
-			t.Fatalf("扫描 helper 源码失败：%v", err)
 		}
 	})
 	return builtHelperPath
