@@ -22,7 +22,6 @@ type fakeDebianHost struct {
 	home   string
 	binDir string
 	sshLog string
-	suLog  string
 }
 
 func newFakeDebianHost(t *testing.T) *fakeDebianHost {
@@ -49,11 +48,9 @@ func newFakeDebianHost(t *testing.T) *fakeDebianHost {
 	suPath := filepath.Join(dir, "fake-su")
 	bbPath := filepath.Join(dir, "fake-busybox")
 	sshLog := filepath.Join(dir, "ssh.log")
-	suLog := filepath.Join(dir, "su.log")
 	fakePath := binDir + ":" + os.Getenv("PATH")
 
 	suScript := "#!/bin/sh\n" +
-		"printf 'su\\n' >> " + hostlink.Quote(suLog) + "\n" +
 		"export FAKE_ROOTFS=" + hostlink.Quote(rootfs) + "\n" +
 		"export FAKE_PATH=" + hostlink.Quote(fakePath) + "\n" +
 		"if [ \"$1\" = \"-c\" ]; then shift; fi\n" +
@@ -155,7 +152,7 @@ exec /bin/sh -c "$last"
 		DisplayName: "本机",
 	})
 	env.SetSuBinary(suPath)
-	return &fakeDebianHost{env: env, dir: dir, home: home, binDir: binDir, sshLog: sshLog, suLog: suLog}
+	return &fakeDebianHost{env: env, dir: dir, home: home, binDir: binDir, sshLog: sshLog}
 }
 
 func TestDevicesLocalBackendWatchCheckDirAndUpload(t *testing.T) {
@@ -366,23 +363,16 @@ func TestDevicesLocalErrorsFollowLanguage(t *testing.T) {
 	}
 }
 
-func TestDevicesDebianConfigHostsSingleSuAndColdMasterCleanup(t *testing.T) {
+func TestDevicesDebianConfigHostsAndColdMasterCleanup(t *testing.T) {
 	f := newFakeDebianHost(t)
 	if err := os.WriteFile(filepath.Join(f.binDir, "claude"), []byte("#!/bin/sh\necho '2.1.400 (Claude Code)'\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	sshDir := filepath.Join(f.home, ".ssh")
-	confD := filepath.Join(sshDir, "conf.d")
-	if err := os.MkdirAll(confD, 0o700); err != nil {
+	if err := os.MkdirAll(sshDir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Include conf.d/*.conf\nHost alpha\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(confD, "01.conf"), []byte("Host beta\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(sshDir, "config.local"), []byte("Host gamma\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte("Host alpha beta\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -390,18 +380,11 @@ func TestDevicesDebianConfigHostsSingleSuAndColdMasterCleanup(t *testing.T) {
 	devices.SetLocal(f.env)
 	devices.SetTimeZone("Asia/Shanghai")
 
-	// 1. ConfigHosts 走 DebianEnv.ConfigHosts 单次进环境，不按 Include 文件数多次 su
-	_ = os.Remove(f.suLog)
+	// 1. 设了本机 Debian 时 ConfigHosts 读的是 Debian 里的 ~/.ssh/config（解析、Include、只进一次 su 由 hostlink 的
+	// TestDebianConfigHostsSingleSuSemanticsAndSafety 测）
 	aliases, err := devices.ConfigHosts()
-	if err != nil || !reflect.DeepEqual(aliases, []string{"alpha", "beta", "gamma"}) {
+	if err != nil || !reflect.DeepEqual(aliases, []string{"alpha", "beta"}) {
 		t.Fatalf("ConfigHosts = %v, %v", aliases, err)
-	}
-	suData, err := os.ReadFile(f.suLog)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if calls := len(strings.Split(strings.TrimSpace(string(suData)), "\n")); calls != 1 {
-		t.Fatalf("ConfigHosts su calls = %d, want 1", calls)
 	}
 
 	// 2. 本进程从未打开过连接的 ViaDebian 目标，Retain 传入 dropDebianTargets 时仍必须关闭其 ControlMaster
