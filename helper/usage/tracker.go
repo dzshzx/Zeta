@@ -229,9 +229,9 @@ func (t *Tracker) observeResult(e *event) bool {
 	if w := t.windowOf(e.ModelUsage); w != nil {
 		t.modelWindow = w
 	}
-	// 基线未知的一轮：token 用的是 result.usage（只含主对话这一轮），照它估
+	// 基线未知、或引擎不上报费用且本轮不含额外子代理增量时，照 result.usage 估。
 	estimated := false
-	if turnCost == nil && !baseKnown {
+	if turnCost == nil && (!baseKnown || (e.TotalCostUSD == nil && tokens == own)) {
 		if usd, ok := estimateCost(t.model, e.Usage); ok {
 			turnCost, estimated = ptr(usd), true
 		}

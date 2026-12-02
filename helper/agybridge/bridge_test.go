@@ -124,8 +124,54 @@ done
 		t.Fatalf("missing events: init=%v perm=%v patch=%v answer=%v result=%v", sawInitResp, sawPerm, sawPatch, sawAnswer, sawResult)
 	}
 	// 上下文占用只认 agy 报的 used；一轮结束带的是整轮多次请求的累计用量，不能当占用。
-	if got := tracker.Snapshot(nil).ContextTokens; got == nil || *got != 12000 {
-		t.Fatalf("上下文占用应为 usage_update 的 12000，实际 %+v", tracker.Snapshot(nil))
+	snap := tracker.Snapshot(nil)
+	if snap.ContextTokens == nil || *snap.ContextTokens != 12000 {
+		t.Fatalf("上下文占用应为 usage_update 的 12000，实际 %+v", snap)
+	}
+	wantTotal := usage.Tokens{Input: 10000, Output: 100, CacheRead: 2000, CacheWrite: 0}
+	if snap.Total != wantTotal {
+		t.Fatalf("本轮累计用量 = %+v，应为 %+v", snap.Total, wantTotal)
+	}
+}
+
+func TestAccumulateUsageMatchesAgySemantics(t *testing.T) {
+	b := &bridge{}
+	// agy ACP 里 inputTokens 已扣掉缓存命中、outputTokens 已包含 thoughtTokens。
+	pr := acpPromptResult{}
+	pr.Usage = &struct {
+		InputTokens       int64 `json:"inputTokens"`
+		OutputTokens      int64 `json:"outputTokens"`
+		CachedReadTokens  int64 `json:"cachedReadTokens"`
+		CachedWriteTokens int64 `json:"cachedWriteTokens"`
+		ThoughtTokens     int64 `json:"thoughtTokens"`
+	}{
+		InputTokens:       9323,
+		CachedReadTokens:  25247,
+		CachedWriteTokens: 0,
+		OutputTokens:      413,
+		ThoughtTokens:     95,
+	}
+	inTok, outTok, cacheRead, cacheWrite := b.accumulateUsageLocked(pr)
+	if inTok != 9323 || outTok != 413 || cacheRead != 25247 || cacheWrite != 0 {
+		t.Fatalf("got (%d,%d,%d,%d), want (9323,413,25247,0)", inTok, outTok, cacheRead, cacheWrite)
+	}
+
+	// OutputTokens 为 0 时回退用 ThoughtTokens。
+	pr2 := acpPromptResult{}
+	pr2.Usage = &struct {
+		InputTokens       int64 `json:"inputTokens"`
+		OutputTokens      int64 `json:"outputTokens"`
+		CachedReadTokens  int64 `json:"cachedReadTokens"`
+		CachedWriteTokens int64 `json:"cachedWriteTokens"`
+		ThoughtTokens     int64 `json:"thoughtTokens"`
+	}{
+		InputTokens:   500,
+		OutputTokens:  0,
+		ThoughtTokens: 120,
+	}
+	in2, out2, _, _ := b.accumulateUsageLocked(pr2)
+	if in2 != 500 || out2 != 120 {
+		t.Fatalf("fallback got (%d,%d), want (500,120)", in2, out2)
 	}
 }
 

@@ -1698,10 +1698,14 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 	if pr.Usage == nil {
 		return 0, 0, 0, 0
 	}
-	cacheRead = pr.Usage.CachedReadTokens
-	cacheWrite = pr.Usage.CachedWriteTokens
-	inTok = max(0, pr.Usage.InputTokens-cacheRead)
-	outTok = pr.Usage.OutputTokens + pr.Usage.ThoughtTokens
+	// agy ACP 返回的 inputTokens 已扣掉缓存读取，outputTokens 已包含 thoughtTokens。
+	cacheRead = max(0, pr.Usage.CachedReadTokens)
+	cacheWrite = max(0, pr.Usage.CachedWriteTokens)
+	inTok = max(0, pr.Usage.InputTokens)
+	outTok = max(0, pr.Usage.OutputTokens)
+	if outTok == 0 {
+		outTok = max(0, pr.Usage.ThoughtTokens)
+	}
 	b.cumInput += inTok
 	b.cumOutput += outTok
 	b.cumCacheRead += cacheRead
