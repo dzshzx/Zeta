@@ -25,7 +25,9 @@ func TestTokenRefreshKeepsAccountIdentityAndPlan(t *testing.T) {
 	}
 	SaveCurrentPlan(home, "Google AI Ultra")
 	qs := QuotaStore{Home: home}
-	usagePayload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session_scoped","group":"session","percent":29,"resets_at":"2026-12-03T00:00:00Z","is_active":true,"scope":{"model":{"display_name":"Gemini"}}}]}}`)
+	// 重置时刻取当前时间之后：过了重置时刻的窗口读出来会清零
+	resetsAt := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	usagePayload := []byte(`{"rate_limits_available":true,"subscription_type":"antigravity","rate_limits":{"limits":[{"kind":"session_scoped","group":"session","percent":29,"resets_at":"` + resetsAt + `","is_active":true,"scope":{"model":{"display_name":"Gemini"}}}]}}`)
 	if _, fresh, err := qs.Usage(usagePayload, time.Now()); err != nil || !fresh {
 		t.Fatalf("Usage() = %v, %v", fresh, err)
 	}
