@@ -334,7 +334,7 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	h.run(func() {
 		hctx, hcancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
 		defer hcancel()
-		h.fetchHarnesses(hctx, c, api)
+		h.fetchHarnesses(hctx, c, api, gen)
 	})
 	if !c.reopenStale(h, ctx, gen) {
 		return
