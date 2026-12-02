@@ -7748,6 +7748,48 @@
     },
     "已复制路径": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Path Copied" } } }
+    },
+    "工作目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Working Directory" } } }
+    },
+    "使用": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Use" } } }
+    },
+    "前往": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Go" } } }
+    },
+    "清除路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Clear path" } } }
+    },
+    "默认目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Default" } } }
+    },
+    "根目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Root" } } }
+    },
+    "目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Folder" } } }
+    },
+    "「%@」上的文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Folders on “%@”" } } }
+    },
+    "上级目录": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Parent Folder" } } }
+    },
+    "此目录下没有子文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No subfolders in this folder" } } }
+    },
+    "仅显示前 2000 个文件夹，可直接输入路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Showing first 2,000 folders; enter a path directly" } } }
+    },
+    "显示隐藏文件夹": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Show Hidden Folders" } } }
+    },
+    "无法浏览": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Unable to Browse" } } }
+    },
+    "无法浏览时仍可直接输入路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "You can still enter a path directly" } } }
     }
   }
 }

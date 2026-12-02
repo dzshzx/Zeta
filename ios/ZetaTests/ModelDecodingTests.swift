@@ -203,4 +203,39 @@ struct ModelDecodingTests {
         #expect(agy.caps.pages.compactMap(HarnessPage.init(rawValue:)) == [.agySettings])
         #expect(HarnessInfo.find(list, "nope") == nil)
     }
+
+    /// 远程目录选择器的列目录与快捷入口 JSON 解码及路径规整。
+    @Test func dirPickerModelsAndPaths() throws {
+        let listJSON = #"""
+            {"path":"/home/u/work","parent":"/home/u",
+             "entries":[{"name":".git"},{"name":"Zeta"},{"name":"notes","target":"/mnt/data/notes"}],
+             "total":3,"truncated":true,"problem_kind":"","problem":"","unreachable":"","off":false,
+             "shortcuts":[{"kind":"default","path":"/home/u/work"},{"kind":"home","path":"/home/u"},
+              {"kind":"root","path":"/"},{"kind":"recent","path":"/home/u/work/Zeta","label":"Zeta"}]}
+            """#
+        let reply = try JSONDecoder().decode(DirListReply.self, from: Data(listJSON.utf8))
+        #expect(reply.path == "/home/u/work")
+        #expect(reply.parent == "/home/u")
+        #expect(reply.truncated)
+        #expect(reply.entries.count == 3)
+        #expect(reply.entries[0].isHidden)
+        #expect(reply.entries[2].linkTarget == "/mnt/data/notes")
+        #expect(reply.shortcuts.count == 4)
+        #expect(reply.shortcuts[3].isRecent)
+        #expect(reply.shortcuts[3].title == "Zeta")
+
+        let shortcutsJSON = #"{"default_cwd":"/home/u/work","home":"/home/u","shortcuts":[{"kind":"root","path":"/"}]}"#
+        let shortcuts = try JSONDecoder().decode(DirShortcutsReply.self, from: Data(shortcutsJSON.utf8))
+        #expect(shortcuts.defaultCwd == "/home/u/work")
+        #expect(shortcuts.home == "/home/u")
+
+        #expect(DirPath.normalize("~", home: "/home/u") == "/home/u")
+        #expect(DirPath.normalize("~/work/../Zeta/", home: "/home/u") == "/home/u/Zeta")
+        #expect(DirPath.normalize("relative", home: "/home/u") == nil)
+        #expect(DirPath.parent(of: "/") == "")
+        #expect(DirPath.parent(of: "/home/u") == "/home")
+        #expect(DirPath.child(of: "/", name: "etc") == "/etc")
+        #expect(DirPath.lastSegment("/home/u/Zeta") == "Zeta")
+        #expect(DirPath.lastSegment("/") == "/")
+    }
 }
