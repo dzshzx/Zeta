@@ -328,6 +328,10 @@ func (c *chatConn) handleConnected(h *Hub) {
 }
 
 func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
+	// 先取工具描述，自己一份超时：重开对话时起进程要看它（自动压缩），重开一直不成时也照样取到
+	hctx, hcancel := context.WithTimeout(ctx, chat.OpenTimeout)
+	h.fetchHarnesses(hctx, c, coreapi.New(c))
+	hcancel()
 	if !c.reopenStale(h, ctx, gen) {
 		return
 	}
@@ -341,7 +345,6 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	for _, info := range builtinHarnesses {
 		_ = api.WithHarness(info.Name).WatchQuota(qctx, true)
 	}
-	h.fetchHarnesses(qctx, c, api)
 }
 
 // reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。

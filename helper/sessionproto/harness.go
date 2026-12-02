@@ -1,6 +1,10 @@
 package sessionproto
 
-import "github.com/dzshzx/Zeta/helper/locales"
+import (
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/locales"
+)
 
 // HarnessInfo 是一种工具（Claude Code、Antigravity CLI）的描述：叫什么、文件在哪、能做什么、各页用的表。
 // 核心经 system.harnesses 下发（内容由 helper/harnessdef 给出），中枢按设备缓存，没连上时用自己编进去的那份，
@@ -176,10 +180,10 @@ func (h HarnessInfo) Tool(name string) (HarnessTool, bool) {
 	return HarnessTool{}, false
 }
 
-// FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。name 照原样比（比自己新的核心下发的工具也找得到），
-// 只有空串（旧数据里没写工具）当默认工具。
+// FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字不归成默认工具（比自己新的核心下发的工具也找得到），
+// 只是大小写和首尾空白不算（同 NormalizeHarness）；空串（旧数据里没写工具）是默认工具。
 func FindHarness(list []HarnessInfo, name string) (HarnessInfo, bool) {
-	if name == "" {
+	if name = strings.ToLower(strings.TrimSpace(name)); name == "" {
 		name = HarnessClaude
 	}
 	for _, h := range list {
