@@ -11,7 +11,6 @@ import (
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -125,7 +124,11 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 
 	x, _ := h.Host(spec.Backend)
 	listed := h.listed(spec.Backend, spec.SessionID)
-	harness := sessionproto.NormalizeHarness(cmp.Or(spec.Harness, listed.Harness, h.DefaultHarness(spec.Backend)))
+	// 已有的会话（会话号或 key）说不出是哪种工具时留空，由核心按会话记录认；新开的用设备默认的工具
+	harness := cmp.Or(spec.Harness, listed.Harness)
+	if harness == "" && spec.SessionID == "" && spec.Key == "" {
+		harness = h.DefaultHarness(spec.Backend)
+	}
 	cwd := cmp.Or(spec.Cwd, listed.Cwd, x.DefaultCwd, x.Home)
 	file := cmp.Or(spec.File, listed.File)
 	title := cmp.Or(spec.Title, listed.Title)
@@ -331,7 +334,6 @@ func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Ac
 			continue
 		}
 		listed := h.listed(id, sid)
-		harness := sessionproto.NormalizeHarness(cmp.Or(listed.Harness, h.DefaultHarness(id)))
 		h.openConv(openRequest{
 			foreground: false,
 			backend:    id,
@@ -341,7 +343,8 @@ func (h *Hub) openRunningFromActivity(id string, sessions map[string]hostlink.Ac
 				File:    listed.File,
 				Cwd:     cmp.Or(listed.Cwd, x.DefaultCwd, x.Home),
 				Title:   listed.Title,
-				Harness: harness,
+				// 列表里没有时留空，由核心按会话记录认
+				Harness: listed.Harness,
 			},
 			fromActivity: true,
 		})
