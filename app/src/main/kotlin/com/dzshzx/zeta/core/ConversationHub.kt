@@ -18,6 +18,9 @@ import com.dzshzx.zeta.core.hub.HubDevicesPatch
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.hub.HubPrefs
 import com.dzshzx.zeta.core.hub.HubPrefsPatch
+import com.dzshzx.zeta.core.hub.RemoteCwdCheck
+import com.dzshzx.zeta.core.hub.RemoteDirListing
+import com.dzshzx.zeta.core.hub.RemoteDirShortcuts
 import com.dzshzx.zeta.core.ssh.SshBridge
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -459,6 +462,26 @@ class ConversationHub(val platform: HubPlatform) {
     fun checkRemoteHost(id: String): DeviceCheckResult =
         deviceBridge?.checkDevice(id) ?: DeviceCheckResult.Failed(unavailableReason(id))
 
+    /** 列出远程主机 [id] 上 [path] 下的文件夹（`device.listdir`）。阻塞，别在主线程上调用。 */
+    fun listRemoteDirs(id: String, path: String): Result<RemoteDirListing> =
+        deviceBridge?.listDirs(id, path)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
+    /** 读取远程主机 [id] 的目录快捷入口（`device.dirshortcuts`，不连设备）。在后台线程调用。 */
+    fun remoteDirShortcuts(id: String): Result<RemoteDirShortcuts> =
+        deviceBridge?.dirShortcuts(id)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
+    /** 只读核对远程主机 [id] 上的 [path] 能否进入（`device.checkdir`，不修改默认工作目录）。阻塞，别在主线程上调用。 */
+    fun checkRemoteDir(id: String, path: String): Result<RemoteCwdCheck> =
+        deviceBridge?.checkDir(id, path)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
+    /** 核对并保存远程主机 [id] 的默认工作目录（`device.checkcwd`）。阻塞，别在主线程上调用。 */
+    fun checkRemoteCwd(id: String, path: String): Result<RemoteCwdCheck> =
+        deviceBridge?.checkDeviceCwd(id, path)
+            ?: Result.failure(IllegalStateException(unavailableReason(id)))
+
     /**
      * 连一次远程主机 [target] 看看（连法 [via]）：家目录、claude、CPU 架构。直连的只认 [expectedHostKey]，加主机时是 null（记下对方的）。
      * 阻塞，别在主线程上调用。
@@ -512,6 +535,12 @@ class ConversationHub(val platform: HubPlatform) {
 
     /** 修改设备 [backend]（含手机本机与远程主机）的默认工作目录，并刷新尚未开始的空白新对话。在主线程上调用。 */
     fun setDefaultCwd(backend: String, path: String) {
+        applyDefaultCwdLocally(backend, path)
+        deviceBridge?.setDeviceCwd(backend, path)
+    }
+
+    /** 同步本地缓存的默认工作目录并刷新空白新对话（`device.checkcwd` 已在中枢保存时调用，不再重复发 `device.setcwd`）。 */
+    fun applyDefaultCwdLocally(backend: String, path: String) {
         if (backend == Backends.LOCAL) {
             hubLocalDefaultCwd = path
         } else {
@@ -520,7 +549,6 @@ class ConversationHub(val platform: HubPlatform) {
             }
         }
         renewBlank()
-        deviceBridge?.setDeviceCwd(backend, path)
     }
 
     /**
