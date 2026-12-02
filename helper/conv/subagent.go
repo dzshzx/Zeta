@@ -48,6 +48,7 @@ type subagentTracker struct {
 	logs         map[string]*subagentLog // 发起它的 Agent 调用 → 子代理
 	used         int                     // 看过的次序，留哪几个按它
 	ids          recent                  // Agent 调用 → 子代理 id（task_started 的 task_id、Agent 结果里的 agentId）
+	active       recent                  // 实时输出流里收到 task_started 且尚未收到新结局的子代理 id（压过磁盘旧 meta）
 	ended        recent                  // 子代理 id → task_notification 报的结局
 	parents      recent                  // 直接输入的命令的子代理消息挂的 parent_tool_use_id → 补出来的调用（见 observeTask）
 	pastSessions []string
@@ -157,6 +158,9 @@ func (s *subagentTracker) outcome(l *subagentLog) string {
 	if id := s.agentID(l); id != "" {
 		if o := s.ended.get(id); o != "" {
 			return o
+		}
+		if s.active.get(id) != "" {
+			return ""
 		}
 	}
 	switch m := l.t.meta; {

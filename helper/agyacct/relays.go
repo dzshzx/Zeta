@@ -481,20 +481,18 @@ func clearRelaySettings(home string, clearProvider, clearModel bool, prevModel s
 // errAgySettingsInvalid：agy 的 settings.json 不是 JSON 对象，中转的设置写不进去。
 var errAgySettingsInvalid = locales.Err("cfgSettingsInvalid", "path", harnessdef.Agy.Info().Files.Settings)
 
-// checkAgySettings 在动别的文件之前确认 settings.json 写得进去。
+// checkAgySettings 在动别的文件之前确认 settings.json 读得到且写得进去。
 func checkAgySettings(home string) error {
-	if _, _, ok := loadAgySettingsMap(agySettingsPath(home)); !ok {
-		return errAgySettingsInvalid
-	}
-	return nil
+	_, _, err := loadAgySettingsMap(agySettingsPath(home))
+	return err
 }
 
 // updateAgySettings 用 mutate 改 settings.json（mutate 返回 false 时不写）；文件不是 JSON 对象时不碰它，返回 errAgySettingsInvalid。
 func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, existed bool) bool) error {
 	path := agySettingsPath(home)
-	obj, existed, ok := loadAgySettingsMap(path)
-	if !ok {
-		return errAgySettingsInvalid
+	obj, existed, err := loadAgySettingsMap(path)
+	if err != nil {
+		return err
 	}
 	if !mutate(obj, existed) {
 		return nil
@@ -506,18 +504,21 @@ func updateAgySettings(home string, mutate func(obj map[string]json.RawMessage, 
 	return accounts.WriteFileAtomic(path, append(encoded, '\n'), 0o644)
 }
 
-func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, bool) {
+func loadAgySettingsMap(path string) (map[string]json.RawMessage, bool, error) {
 	data, err := os.ReadFile(path)
 	obj := map[string]json.RawMessage{}
 	if err != nil {
-		return obj, false, true
+		if errors.Is(err, os.ErrNotExist) {
+			return obj, false, nil
+		}
+		return nil, true, err
 	}
 	if len(bytes.TrimSpace(data)) == 0 {
-		return obj, true, true
+		return obj, true, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	if dec.Decode(&obj) != nil || obj == nil {
-		return nil, true, false
+		return nil, true, errAgySettingsInvalid
 	}
-	return obj, true, true
+	return obj, true, nil
 }

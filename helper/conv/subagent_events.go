@@ -77,10 +77,11 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
 		c.subagents.ids.put(toolUse, s.TaskID)
-		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：上次报的结局不再算数
-		if c.subagents.ended.drop(s.TaskID) {
-			c.refreshSubagent(s.TaskID)
-		}
+		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：
+		// 清掉上次结局并记入实时运行集（压过磁盘上还没刷新的旧 meta.Finished/Stopped），唤醒查看页接着拉记录
+		c.subagents.ended.drop(s.TaskID)
+		c.subagents.active.put(s.TaskID, "1")
+		c.refreshSubagent(s.TaskID)
 		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
 		if c.r.MarkSubagent(toolUse, s.TaskID) {
 			c.changed()
@@ -90,6 +91,7 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 	if s.Status != "completed" && s.Status != "failed" && s.Status != "stopped" {
 		return
 	}
+	c.subagents.active.drop(s.TaskID)
 	c.subagents.ended.put(s.TaskID, s.Status)
 	if s.Status != "stopped" && transcript.IsForkedCommand(c.subagents.ids.keyOf(s.TaskID)) {
 		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
@@ -113,6 +115,7 @@ func (c *Conversation) refreshSubagent(id string) {
 
 // subagentsProcessEnded：进程没了，有人看着的子代理都不再算在跑。
 func (c *Conversation) subagentsProcessEnded() {
+	c.subagents.active = recent{}
 	for _, l := range c.subagents.logs {
 		if len(l.watchers) > 0 {
 			c.publishSubagent(l)

@@ -120,7 +120,7 @@ object StreamingGfmProjection {
         current: LineSlice,
     ): Int? {
         if (previous != null && containsUnescapedPipe(previous.text)) {
-            if (current.text.isEmpty()) {
+            if (current.text.isBlank()) {
                 return if (source.endsWith("\n\n")) null else previous.start
             }
             if (isTableDelimiterCandidate(current.text)) {

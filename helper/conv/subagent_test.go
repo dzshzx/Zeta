@@ -758,3 +758,35 @@ func TestSubagentOutcomeFromHistoryStep(t *testing.T) {
 		})
 	}
 }
+
+// 已读到旧 meta.finished=true 并停下轮询的子代理被 SendMessage 续派（收到新的 task_started）：
+// 即使磁盘旧 meta 仍带着 finished=true 且之前没在 ended 里，也要切回运行态并重启增量读取，直到新的 task_notification 到达。
+func TestResumedSubagentWithFinishedMetaRestartsPolling(t *testing.T) {
+	fake := &fakeSubagent{reply: func(n int, _ []string) ([]byte, error) {
+		head := foundHead(100+n*20, 2+n, false, subagentSettleMs)
+		head["meta"] = map[string]any{"agentType": "Explore", "description": "查代码", "finished": true}
+		if n == 0 {
+			return subagentRead(head, promptEvent, reportEvent), nil
+		}
+		return subagentRead(head, `{"type":"assistant","message":{"id":"m3","content":[{"type":"text","text":"续派后继续做"}]}}`), nil
+	}}
+	h, c, l := subagentHarness(t, fake)
+	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": "toolu_a", "watch": true})
+	waitFor(t, "首次读完旧 meta.finished 后停止轮询", func() bool {
+		_, last := h.subagentView(1, "toolu_a")
+		return last["loaded"] == true && last["running"] == false && last["state"] == sessionproto.SubagentCompleted
+	})
+	readsBefore := fake.count()
+
+	h.feed(c, l, `{"type":"system","subtype":"task_started","tool_use_id":"toolu_a","task_id":"a1","task_type":"local_agent"}`)
+	waitFor(t, "续派后切回在跑并读到新日志", func() bool {
+		_, last := h.subagentView(1, "toolu_a")
+		return last["running"] == true && last["state"] == sessionproto.SubagentRunning && fake.count() > readsBefore
+	})
+
+	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed"}`)
+	waitFor(t, "新结局到达后回到已完成", func() bool {
+		_, last := h.subagentView(1, "toolu_a")
+		return last["running"] == false && last["state"] == sessionproto.SubagentCompleted
+	})
+}

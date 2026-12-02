@@ -134,3 +134,20 @@ func TestRelayRefusedWhenAgySettingsInvalid(t *testing.T) {
 		t.Fatalf("换回账号时 settings.json 被改写：%s", data)
 	}
 }
+
+// agy 的 settings.json 读取出错（例如路径本身是目录）时，切换中转前必须拦下，不能误当成文件不存在并删掉 OAuth 令牌。
+func TestRelayRefusedWhenAgySettingsUnreadable(t *testing.T) {
+	home, h := loggedInAsAgy(t)
+	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+	p := agySettingsPath(home)
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Switch(context.Background(), "r1"); err == nil {
+		t.Fatal("settings.json 是目录时换到中转应报错")
+	}
+	wantToken(t, home, "opaque-oauth-token-alpha")
+	if st, err := h.List(context.Background()); err != nil || st.Current == nil || st.Current.Name != "agy" || CurrentRelay(home) != "" {
+		t.Fatalf("没换成时应保持原账号：%+v relay %q (%v)", st.Current, CurrentRelay(home), err)
+	}
+}

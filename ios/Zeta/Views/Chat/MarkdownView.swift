@@ -21,9 +21,12 @@ struct MarkdownView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .environment(\.openURL, OpenURLAction { url in
-            if let path = fileURLPath(url) {
-                UIPasteboard.general.string = path
-                return .handled
+            if url.scheme?.lowercased() == "file" {
+                if let path = fileURLPath(url) {
+                    UIPasteboard.general.string = path
+                    return .handled
+                }
+                return .discarded
             }
             return .systemAction
         })

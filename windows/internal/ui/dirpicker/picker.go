@@ -121,13 +121,15 @@ func (d *Dialog) pathBar(c *ui.Context) {
 			in := ui.TextInputBase(c.Key("path-input"), &input).Grow(1).MinWidth(0).
 				Font(widget.Mono).FontSize(widget.SizeBodyM).TextColor(k.Text).
 				Placeholder(locales.DirPickerPathLabel()).PlaceholderColor(k.Tertiary).
-				Label(locales.DirPickerPathLabel()).FocusRing(false).Disabled(d.state.Checking).
-				OnSubmit(func() { submitted = true })
+				Label(locales.DirPickerPathLabel()).FocusRing(false).Disabled(d.state.Checking)
 			if in.Focused() {
 				box.Border(1, k.Primary)
 			}
 			if input != d.state.Input {
 				d.state.SetInput(input)
+			}
+			if in.Submitted() {
+				submitted = true
 			}
 			if d.state.HasUncommittedInput() {
 				d.goButton(c)
