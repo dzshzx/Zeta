@@ -1,12 +1,10 @@
 package com.dzshzx.zeta.core.hub
 
-import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.CodeRewind
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.PermissionReply
-import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.conv.ArtifactContent
 import com.dzshzx.zeta.core.conv.ConvImage
 import com.dzshzx.zeta.core.conv.ConvMessage
@@ -215,7 +213,11 @@ interface ConversationHubBridge {
 
     fun clearLocalEnv()
 
-    fun dropDebianConversations()
+    /**
+     * 换环境：先撤掉桥里 [needsDebian] 认定要靠 Debian 的主机上的对话登记，再请中枢收掉它那边的对话（`local.drop_conversations`）。
+     * 哪些主机要靠 Debian 由 [ConversationHub] 判断，这里不另判。
+     */
+    fun dropDebianConversations(needsDebian: (backend: String) -> Boolean)
 
     fun detachBackend(backend: String)
 
@@ -883,11 +885,8 @@ class HubConversationBridge(
         detachWhere { it.backend == backend }
     }
 
-    override fun dropDebianConversations() {
-        detachWhere { conv ->
-            conv.backend == Backends.LOCAL ||
-                hub.remoteHost(conv.backend)?.via == RemoteHost.Via.Debian
-        }
+    override fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) {
+        detachWhere { needsDebian(it.backend) }
         val client = binding.running ?: return
         submitRpc { runCatching { client.call("local.drop_conversations") } }
     }

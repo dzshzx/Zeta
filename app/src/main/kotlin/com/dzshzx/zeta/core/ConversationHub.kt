@@ -1249,7 +1249,7 @@ class ConversationHub(val platform: HubPlatform) {
         parked.removeAll(dropped)
         if (current in dropped) current = blank()
         platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
-        conversationBridge?.dropDebianConversations()
+        conversationBridge?.dropDebianConversations(::needsDebian)
         if (needsDebian(backend)) sessionList.clear()
         // 账号清单是旧环境里的：留着的话，本机读不到账号时账号入口、登录页会显示旧环境的号
         accountServices.keys.removeAll { needsDebian(it.backend) }

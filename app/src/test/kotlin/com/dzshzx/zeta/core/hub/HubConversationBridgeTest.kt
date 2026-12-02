@@ -224,7 +224,6 @@ class HubConversationBridgeTest {
 
     private fun buildTestEnv(
         scenarioLines: List<String>,
-        extraHosts: List<RemoteHost> = emptyList(),
         wireDeviceBridge: Boolean = false,
         trackRunning: Boolean = true,
     ): TestEnv {
@@ -243,7 +242,7 @@ class HubConversationBridgeTest {
                 hostKey = probeHostKey(target),
                 connected = true,
             )
-        val allHosts = listOf(host) + extraHosts
+        val allHosts = listOf(host)
         val runDir = File(hubDir, "run-${System.nanoTime()}").apply { mkdirs() }
         HubJsonStore.writeAtomic(
             HubJsonStore.fileIn(runDir),
@@ -516,22 +515,15 @@ class HubConversationBridgeTest {
         assertNotEquals(env.bridge.convIdOf(first), env.bridge.convIdOf(second))
     }
 
+    /**
+     * 换 Debian 环境时，桥只撤掉 [ConversationHub] 认定要靠 Debian 的主机上的对话登记。哪些主机算要靠 Debian 由
+     * `BackendSwitchTest` 测，中枢那边收哪些对话由中枢的 `TestRedetectingDebianKeepsDirectConversations` 测。
+     */
     @Test
-    fun droppingDebianEnvKeepsDirectConversationAliveInHub() {
-        val debianHost =
-            RemoteHost(
-                id = "r-deb00001",
-                customName = "经Debian主机",
-                target = "ssh://user@127.0.0.1:2",
-                home = "/home/u",
-                defaultCwd = "/home/u",
-                via = RemoteHost.Via.Debian,
-                connected = true,
-            )
+    fun droppingDebianEnvDetachesOnlyHostsTheHubPicks() {
         val env =
             buildTestEnv(
                 listOf("""{"title":"直连对话","steps":[{"text":"直连回复","chunk":4,"delay":10}]}"""),
-                extraHosts = listOf(debianHost),
             )
         val hub = env.hub
         hub.startNew()
@@ -541,23 +533,20 @@ class HubConversationBridgeTest {
             directConv.items.any { it is AnswerItem && it.text.contains("直连回复") } &&
                 !directConv.busy
         }
-        assertEquals(env.host.id, hub.current.backend)
+        val convId = env.bridge.convIdOf(directConv)
+        assertNotNull(convId)
 
-        // 换本机 Debian 环境：直连主机上的对话保持原样，不被收掉
+        // 直连主机不要靠 Debian：换环境后它的对话登记和当前对话都留着
         hub.dropConversations()
         env.bridge.flush()
-        assertSame("换 Debian 环境应保留直连主机对话", directConv, hub.current)
+        assertSame(directConv, hub.current)
+        assertEquals(convId, env.bridge.convIdOf(directConv))
         assertTrue(directConv.view.connected)
-        assertEquals(env.host.id, hub.backend)
 
-        // 切到依赖 Debian 的远程主机再 dropConversations：该对话被收掉
-        hub.selectBackend(debianHost.id)
-        val viaDebian = hub.current
-        assertEquals(debianHost.id, viaDebian.backend)
-        hub.dropConversations()
+        // 桥照调用方给的判断撤登记：把这台算作要靠 Debian，它的对话登记就撤掉
+        env.bridge.dropDebianConversations { it == env.host.id }
         env.bridge.flush()
-        assertEquals(null, env.bridge.convIdOf(viaDebian))
-        assertTrue("依赖 Debian 的对话应被收掉替换", hub.current !== viaDebian)
+        assertEquals(null, env.bridge.convIdOf(directConv))
     }
 
     @Test
