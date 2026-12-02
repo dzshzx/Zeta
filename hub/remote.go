@@ -7,6 +7,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/hub/chat"
@@ -17,39 +18,32 @@ import (
 // Remote 是设置里一台设备上经它的 serve 做的几样：核心的请求（Claude Code / Antigravity 配置 config.*、闲置超时 system.* 等）、
 // 账号与额度（accounts.*、quota.*）。请求走这台给对话用的那条 serve 连接（chatConn），不另开。
 type Remote struct {
-	Core        *coreapi.Client
-	Accounts    *accounts.Service
-	Quota       *accounts.Quota
-	AgyCore     *coreapi.Client
-	AgyAccounts *accounts.Service
-	AgyQuota    *accounts.Quota
+	// Core 是这台的核心，发不针对哪种工具的请求（system.*、diag.*、转发的 core 方法）。
+	Core *coreapi.Client
+	// tools 是每种工具的那几样，键是工具名（harnessdef.Harness 的 Name）。
+	tools map[string]remoteTool
 
 	conn *chatConn
 }
 
-// CoreFor 返回这台设备上对应 harness（"claude" 或 "agy"）的 coreapi.Client。
-func (r *Remote) CoreFor(harness string) *coreapi.Client {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return r.AgyCore
-	}
-	return r.Core
+// remoteTool 是一台设备上一种工具的：对它发请求的核心（coreapi.Client.WithHarness）、账号、额度。
+type remoteTool struct {
+	core     *coreapi.Client
+	accounts *accounts.Service
+	quota    *accounts.Quota
 }
 
-// AccountsFor 返回这台设备上对应 harness 的账号服务。
-func (r *Remote) AccountsFor(harness string) *accounts.Service {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return r.AgyAccounts
-	}
-	return r.Accounts
-}
+// tool 是工具 harness 的那几样；空串和不认识的名字是默认工具（harnessdef.For）。
+func (r *Remote) tool(harness string) remoteTool { return r.tools[harnessdef.For(harness).Name()] }
 
-// QuotaFor 返回这台设备上对应 harness 的额度状态。
-func (r *Remote) QuotaFor(harness string) *accounts.Quota {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return r.AgyQuota
-	}
-	return r.Quota
-}
+// CoreFor 是这台设备上对工具 harness 发请求的核心。
+func (r *Remote) CoreFor(harness string) *coreapi.Client { return r.tool(harness).core }
+
+// AccountsFor 是这台设备上工具 harness 的账号。
+func (r *Remote) AccountsFor(harness string) *accounts.Service { return r.tool(harness).accounts }
+
+// QuotaFor 是这台设备上工具 harness 的额度。
+func (r *Remote) QuotaFor(harness string) *accounts.Quota { return r.tool(harness).quota }
 
 // Remote 是设备 id 的那几样；没有这台、它的「连接」关着、或依赖的本机 Debian 未就绪时是 nil。连接换过（改了连法、第一次就没连上被丢掉）时按新的连接重建。主线程上调用。
 func (h *Hub) Remote(id string) *Remote {
@@ -63,18 +57,13 @@ func (h *Hub) Remote(id string) *Remote {
 	conn := h.chatConn(id)
 	caller := &remoteCaller{conn: conn, dead: func() { h.post(func() { h.dropDeadConn(id, conn) }) }}
 	core := coreapi.New(caller)
-	agyCore := core.WithHarness(sessionproto.HarnessAgy)
 	loop := accounts.Loop{Run: h.run, Post: h.post}
-	q := accounts.NewQuota(core, usageSource{conn: conn, harness: sessionproto.HarnessClaude}, loop, nil)
-	aq := accounts.NewQuota(agyCore, usageSource{conn: conn, harness: sessionproto.HarnessAgy}, loop, nil)
-	r := &Remote{
-		Core:        core,
-		Accounts:    accounts.NewService(core, deviceConvs{conn, h.run, sessionproto.HarnessClaude}, q, loop),
-		Quota:       q,
-		AgyCore:     agyCore,
-		AgyAccounts: accounts.NewServiceFor(sessionproto.HarnessAgy, agyCore, deviceConvs{conn, h.run, sessionproto.HarnessAgy}, aq, loop),
-		AgyQuota:    aq,
-		conn:        conn,
+	r := &Remote{Core: core, tools: map[string]remoteTool{}, conn: conn}
+	for _, d := range harnessdef.All {
+		name := d.Name()
+		c := core.WithHarness(name)
+		q := accounts.NewQuota(c, usageSource{conn: conn, harness: name}, loop, nil)
+		r.tools[name] = remoteTool{core: c, accounts: accounts.NewServiceFor(name, c, deviceConvs{conn, h.run, name}, q, loop), quota: q}
 	}
 	h.remotes[id] = r
 	return r

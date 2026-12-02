@@ -87,8 +87,8 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 		t.Fatalf("quota.watch: %+v", watches)
 	}
 	f.link().Push(`{"type":"quota.snapshot","harness":"agy","snapshot":{"windows":[{"kind":"model_pool","label":"Gemini Pro","used":0.25,"severity":"normal"}],"updatedAt":"2099-01-01T00:00:00Z"},"relay":""}`)
-	until("agy 额度推送", func() bool { _, ok := r.AgyQuota.Snapshot(); return ok })
-	if _, ok := r.Quota.Snapshot(); ok {
+	until("agy 额度推送", func() bool { _, ok := r.QuotaFor(sessionproto.HarnessAgy).Snapshot(); return ok })
+	if _, ok := r.QuotaFor("").Snapshot(); ok {
 		t.Fatal("agy 额度推送污染了 claude 额度")
 	}
 
@@ -105,10 +105,13 @@ func TestRemoteDualAccountsAndQuotaPush(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	r.AgyAccounts.StartLogin()
-	until("agy 开始登录", func() bool { _, ok := r.AgyAccounts.Login(); return ok && r.AgyAccounts.Working() == "" })
-	r.AgyAccounts.SubmitCode("http://localhost:43115/oauth-callback?code=4/0Axyz")
-	until("agy 提交回调链接", func() bool { _, ok := r.AgyAccounts.Login(); return !ok })
+	r.AccountsFor(sessionproto.HarnessAgy).StartLogin()
+	until("agy 开始登录", func() bool {
+		_, ok := r.AccountsFor(sessionproto.HarnessAgy).Login()
+		return ok && r.AccountsFor(sessionproto.HarnessAgy).Working() == ""
+	})
+	r.AccountsFor(sessionproto.HarnessAgy).SubmitCode("http://localhost:43115/oauth-callback?code=4/0Axyz")
+	until("agy 提交回调链接", func() bool { _, ok := r.AccountsFor(sessionproto.HarnessAgy).Login(); return !ok })
 	if gotCode.Str("harness") != "agy" || gotCode.Str("code") == "" {
 		t.Fatalf("agy login_code: %s", gotCode.JSON())
 	}
@@ -128,13 +131,13 @@ func TestAgyQuotaQueriesCoreDirectlyWhenIdle(t *testing.T) {
 		}
 		return json.RawMessage(`{}`), nil
 	})
-	r.AgyQuota.Refresh(true)
-	until("取完 agy 额度", func() bool { return !r.AgyQuota.Refreshing() })
+	r.QuotaFor(sessionproto.HarnessAgy).Refresh(true)
+	until("取完 agy 额度", func() bool { return !r.QuotaFor(sessionproto.HarnessAgy).Refreshing() })
 	want := []string{"quota.get", "quota.usage"}
 	if got := f.link().Methods(); !slices.Equal(got, want) {
 		t.Fatalf("methods = %v, want %v", got, want)
 	}
-	if snap, ok := r.AgyQuota.Snapshot(); !ok || len(snap.Windows) != 1 {
+	if snap, ok := r.QuotaFor(sessionproto.HarnessAgy).Snapshot(); !ok || len(snap.Windows) != 1 {
 		t.Fatalf("snapshot: %+v %v", snap, ok)
 	}
 }

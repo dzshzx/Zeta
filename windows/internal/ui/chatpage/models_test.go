@@ -47,9 +47,9 @@ func TestLateCatalogCannotReplaceCurrentSource(t *testing.T) {
 	})
 	old := f.app.modelSource(x.ID, r, false)
 	other := f.app.modelSource(y.ID, otherRemote, false)
-	r.Accounts.SwitchRelay(coreapi.Relay{Name: "after"})
+	r.AccountsFor("").SwitchRelay(coreapi.Relay{Name: "after"})
 	switched := f.app.modelSource(x.ID, r, false)
-	r.Accounts.SaveRelay(accounts.EditRelayDraft(coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
+	r.AccountsFor("").SaveRelay(accounts.EditRelayDraft(coreapi.Relay{Name: "after", BaseURL: "https://example.com"}), nil)
 	current := f.app.modelSource(x.ID, r, false)
 	if len(apply) != 4 {
 		t.Fatalf("切换和编辑应该各启动一次新请求，两台设备共四个回包，拿到 %d 个", len(apply))
@@ -296,7 +296,7 @@ func TestComposerModelMenuDisabledWhileSwitchingAccount(t *testing.T) {
 		t.Fatalf("切换账号前模型按钮应可点：%+v", btn)
 	}
 	deferPost = true
-	f.hub.Remote(f.id).Accounts.Switch(coreapi.Account{Name: "other"})
+	f.hub.Remote(f.id).AccountsFor("").Switch(coreapi.Account{Name: "other"})
 	f.tt.Frame()
 	if btn := f.control(t, "默认"); !btn.Disabled {
 		t.Fatalf("切换账号中模型按钮应禁用：%+v", btn)

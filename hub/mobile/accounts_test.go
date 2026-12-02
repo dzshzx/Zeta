@@ -78,8 +78,8 @@ func accountsCore(t *testing.T) (*Core, string, chan struct{}, *fakeAccounts) {
 	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		_, loaded := r.Accounts.State()
-		return loaded && !r.Quota.Refreshing() && r.Quota.Shown()
+		_, loaded := r.AccountsFor("").State()
+		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
 	})
 	return c, id, changed, f
 }
@@ -97,16 +97,23 @@ func TestAccountsSwitch(t *testing.T) {
 	}
 
 	call[map[string]bool](t, c, "accounts.switch", map[string]string{"id": id, "name": "b"})
-	until(t, c, changed, func() bool { return c.hub.Remote(id).Accounts.Working() == "" && len(f.called("accounts.switch")) == 1 })
-	until(t, c, changed, func() bool { return !c.hub.Remote(id).Quota.Refreshing() })
+	until(t, c, changed, func() bool {
+		return c.hub.Remote(id).AccountsFor("").Working() == "" && len(f.called("accounts.switch")) == 1
+	})
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).QuotaFor("").Refreshing() })
 	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); !v.Accounts[1].Current || v.Problem != "" {
 		t.Fatalf("换到 b 后 %+v", v)
 	}
 	failed(t, c, "accounts.switch", map[string]string{"id": id, "name": "nobody"})
 
 	call[map[string]bool](t, c, "relay.switch", map[string]string{"id": id, "name": "r1"})
-	until(t, c, changed, func() bool { return c.hub.Remote(id).Accounts.Working() == "" && len(f.called("accounts.switch")) == 2 })
-	until(t, c, changed, func() bool { r := c.hub.Remote(id); return !r.Quota.Refreshing() && r.Quota.Relay() == "r1" })
+	until(t, c, changed, func() bool {
+		return c.hub.Remote(id).AccountsFor("").Working() == "" && len(f.called("accounts.switch")) == 2
+	})
+	until(t, c, changed, func() bool {
+		r := c.hub.Remote(id)
+		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "r1"
+	})
 	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Relay != "r1" || v.Quota != nil {
 		t.Fatalf("在用中转时 relay %q，额度 %+v", v.Relay, v.Quota)
 	}
@@ -117,7 +124,7 @@ func TestAccountsLogin(t *testing.T) {
 	c, id, changed, f := accountsCore(t)
 	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id})
 	until(t, c, changed, func() bool { // 起登录这件事做完（working 清掉）才收授权码
-		a := c.hub.Remote(id).Accounts
+		a := c.hub.Remote(id).AccountsFor("")
 		_, ok := a.Login()
 		return ok && a.Working() == ""
 	})
@@ -130,7 +137,7 @@ func TestAccountsLogin(t *testing.T) {
 		t.Fatalf("不完整的码 %+v", v.Login)
 	}
 	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "code": "abc#def"})
-	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).Accounts.Login(); return !ok })
+	until(t, c, changed, func() bool { _, ok := c.hub.Remote(id).AccountsFor("").Login(); return !ok })
 	if got := f.called("accounts.login_code"); len(got) != 1 || got[0].Str("code") != "abc#def" {
 		t.Fatalf("交给设备的 %+v", got)
 	}
@@ -181,7 +188,7 @@ func TestAccountsReadingUntilListAnswered(t *testing.T) {
 		t.Fatalf("重读还没答回来时 %+v", v)
 	}
 	close(release)
-	until(t, c, changed, func() bool { return !c.hub.Remote(id).Accounts.Reading() })
+	until(t, c, changed, func() bool { return !c.hub.Remote(id).AccountsFor("").Reading() })
 	if v := call[Accounts](t, c, "accounts", map[string]string{"id": id}); v.Reading || !v.Loaded || len(v.Accounts) != 2 {
 		t.Fatalf("重读答回来后 %+v", v)
 	}
@@ -197,7 +204,7 @@ func TestAccountsLoginEnded(t *testing.T) {
 	call[map[string]bool](t, c, "accounts.refresh", map[string]any{"id": id, "force": true})
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		return !r.Accounts.Reading() && !r.Quota.Refreshing() && r.Quota.LoginEnded()
+		return !r.AccountsFor("").Reading() && !r.QuotaFor("").Refreshing() && r.QuotaFor("").LoginEnded()
 	})
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
 	if a := v.Accounts[0]; !a.Current || !a.Expired || v.Accounts[1].Expired {
