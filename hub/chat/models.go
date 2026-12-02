@@ -111,7 +111,9 @@ func findModelOption(model string, lists ...[]ModelOption) (ModelOption, bool) {
 
 // FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
 // 结果只读。
-func FallbackModels(harness string) []ModelOption { return fallbackModels()[harnessdef.For(harness).Name()] }
+func FallbackModels(harness string) []ModelOption {
+	return fallbackModels()[harnessdef.For(harness).Name()]
+}
 
 // fallbackModels 是各工具的 FallbackModels（输入栏每次重画都要取，只算一次）。
 var fallbackModels = sync.OnceValue(func() map[string][]ModelOption {
@@ -357,9 +359,12 @@ func ResolveModelOptions(catalog coreapi.ModelCatalog, harness []ModelOption, to
 
 // ModelChoice 是设置页默认模型下拉的一项，供各端共用。
 type ModelChoice struct {
-	Value        string   `json:"value"`
-	Label        string   `json:"label"`
-	ID           string   `json:"id"`
+	Value string `json:"value"`
+	Label string `json:"label"`
+	ID    string `json:"id"`
+	// IDName 是完整 ID 给人看的名字（ReadableModel：claude-opus-5-5 是 Opus 5.5），认不出时同 ID；没有完整 ID 时省掉。
+	// 按模型存的设置（思考强度）照它说是哪个模型
+	IDName       string   `json:"idName,omitempty"`
 	Older        bool     `json:"older"`
 	EffortLevels []string `json:"effortLevels,omitempty"`
 	Orchestrator bool     `json:"orchestrator,omitempty"`
@@ -374,6 +379,7 @@ func BuildModelChoices(latest, older []ModelOption) []ModelChoice {
 			Value:        m.Value,
 			Label:        m.Name(),
 			ID:           m.FullID(),
+			IDName:       ReadableModel(m.FullID()),
 			Older:        old,
 			EffortLevels: m.DeclaredEffortLevels(),
 		}
