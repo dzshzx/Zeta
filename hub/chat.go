@@ -61,6 +61,8 @@ type chatConn struct {
 	// problem 是连接现在的问题（断了、连不上），空是连着；ever：连上过。只在主线程上读写。
 	problem string
 	ever    bool
+	// harnesses 是这台的核心下发的工具描述，还没问到时是 nil（harnesses.go）。只在主线程上读写。
+	harnesses []sessionproto.HarnessInfo
 	// 重连恢复的代次与取消控制：断连、关闭或新一轮连上时取消上一轮未完成的 Reconnected，并按代次串行执行。
 	reconnMu     sync.Mutex
 	reconnGen    uint64
@@ -335,8 +337,11 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
 	api := coreapi.New(c)
-	_ = api.WatchQuota(qctx, true)
-	_ = api.WithHarness(sessionproto.HarnessAgy).WatchQuota(qctx, true)
+	for _, info := range h.fetchHarnesses(qctx, c, api) {
+		if sessionproto.KnownHarness(info.Name) {
+			_ = api.WithHarness(info.Name).WatchQuota(qctx, true)
+		}
+	}
 }
 
 // reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。

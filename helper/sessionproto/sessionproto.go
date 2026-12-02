@@ -105,6 +105,10 @@ func NormalizeHarness(h string) string {
 	return HarnessClaude
 }
 
+// KnownHarness：name 正好是这一版认得的工具名（HarnessClaude、HarnessAgy）。比自己新的核心下发的工具描述里，
+// 名字不认得的那项整项忽略（NormalizeHarness 会把它当成默认工具）。
+func KnownHarness(name string) bool { return name == HarnessClaude || name == HarnessAgy }
+
 // SessionLinkHead 是会话链接第一行里会话号前面的说法：说清是哪种工具的会话，后面直接接会话号。
 // 链接给另一个会话里的模型读，用固定的英文写法。
 func SessionLinkHead(harness string) string {

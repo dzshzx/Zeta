@@ -12,7 +12,6 @@ import (
 type harnessSpec struct {
 	harnessdef.Harness
 	settingsPath    func(home string) string
-	settingsDisplay string
 	agentsDir       func(home string) string
 	skillsDir       func(home string) string
 	commonTools     []ToolInfo
@@ -49,14 +48,13 @@ type harnessSpec struct {
 
 var (
 	claudeSpec = harnessSpec{
-		Harness:         harnessdef.Claude,
-		settingsPath:    settingsPath,
-		settingsDisplay: "~/.claude/settings.json",
-		agentsDir:       agentsDir,
-		skillsDir:       func(home string) string { return claudeDir(home) + "/skills" },
-		commonTools:     CommonTools,
-		otherTools:      OtherTools,
-		builtinGroup:    BuiltinGroup,
+		Harness:      harnessdef.Claude,
+		settingsPath: settingsPath,
+		agentsDir:    agentsDir,
+		skillsDir:    func(home string) string { return claudeDir(home) + "/skills" },
+		commonTools:  CommonTools,
+		otherTools:   OtherTools,
+		builtinGroup: BuiltinGroup,
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || path == instructions(home)
 		},
@@ -84,14 +82,13 @@ var (
 		ruleProblem:     RuleProblem,
 	}
 	agySpec = harnessSpec{
-		Harness:         harnessdef.Agy,
-		settingsPath:    agySettingsPath,
-		settingsDisplay: "~/.gemini/antigravity-cli/settings.json",
-		agentsDir:       agyAgentsDir,
-		skillsDir:       agySkillsDir,
-		commonTools:     AgyCommonTools,
-		otherTools:      AgyOtherTools,
-		builtinGroup:    AgyBuiltinGroup,
+		Harness:      harnessdef.Agy,
+		settingsPath: agySettingsPath,
+		agentsDir:    agyAgentsDir,
+		skillsDir:    agySkillsDir,
+		commonTools:  AgyCommonTools,
+		otherTools:   AgyOtherTools,
+		builtinGroup: AgyBuiltinGroup,
 		protectedMemory: func(home, path, name string) bool {
 			return name == "MEMORY.md" || name == "AGENTS.md" || name == "GEMINI.md" || path == instructions(home)
 		},

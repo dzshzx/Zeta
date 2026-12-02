@@ -500,3 +500,13 @@ func (agyHarness) handsOver(status string) bool {
 func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.home, id, cwd) }
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
+
+// systemHarnessesMethod 做 system.harnesses：核心认得的每种工具的描述（docs/core.md「工具描述」），默认工具排在最前。
+// 叫法按源语言写、带种类码，不按这条连接的语言说：中枢缓存着它，换了界面语言时自己重说。
+func systemHarnessesMethod(*env, oneShotParams) (any, error) {
+	out := sessionproto.HarnessesReply{Harnesses: []sessionproto.HarnessInfo{}}
+	for _, h := range harnessdef.All {
+		out.Harnesses = append(out.Harnesses, harnessOf(h).Info())
+	}
+	return out, nil
+}

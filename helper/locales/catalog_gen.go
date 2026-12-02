@@ -6015,3 +6015,425 @@ func TasksEntryFinished(count int) string { return In(i18n.Locale()).TasksEntryF
 func (msgs Messages) TasksEntryFinished(count int) string {
 	return Catalog.Format(msgs.locale, "tasksEntryFinished", map[string]any{"count": count})
 }
+
+// HarnessModelDefault says "默认"
+// in the language the app shows.
+//
+// Subagent 编辑页模型菜单：不写模型。
+func HarnessModelDefault() string { return In(i18n.Locale()).HarnessModelDefault() }
+
+// HarnessModelDefault says "默认"
+// in the language of msgs.
+//
+// Subagent 编辑页模型菜单：不写模型。
+func (msgs Messages) HarnessModelDefault() string {
+	return Catalog.Format(msgs.locale, "harnessModelDefault", nil)
+}
+
+// HarnessModelInherit says "跟随主对话"
+// in the language the app shows.
+//
+// Subagent 编辑页模型菜单：跟随主对话的模型。
+func HarnessModelInherit() string { return In(i18n.Locale()).HarnessModelInherit() }
+
+// HarnessModelInherit says "跟随主对话"
+// in the language of msgs.
+//
+// Subagent 编辑页模型菜单：跟随主对话的模型。
+func (msgs Messages) HarnessModelInherit() string {
+	return Catalog.Format(msgs.locale, "harnessModelInherit", nil)
+}
+
+// HarnessToolRead says "读取文件"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：读文件的工具。
+func HarnessToolRead() string { return In(i18n.Locale()).HarnessToolRead() }
+
+// HarnessToolRead says "读取文件"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：读文件的工具。
+func (msgs Messages) HarnessToolRead() string {
+	return Catalog.Format(msgs.locale, "harnessToolRead", nil)
+}
+
+// HarnessToolEdit says "修改文件"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：改文件的工具。
+func HarnessToolEdit() string { return In(i18n.Locale()).HarnessToolEdit() }
+
+// HarnessToolEdit says "修改文件"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：改文件的工具。
+func (msgs Messages) HarnessToolEdit() string {
+	return Catalog.Format(msgs.locale, "harnessToolEdit", nil)
+}
+
+// HarnessToolWrite says "新建或覆盖文件"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：写文件的工具。
+func HarnessToolWrite() string { return In(i18n.Locale()).HarnessToolWrite() }
+
+// HarnessToolWrite says "新建或覆盖文件"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：写文件的工具。
+func (msgs Messages) HarnessToolWrite() string {
+	return Catalog.Format(msgs.locale, "harnessToolWrite", nil)
+}
+
+// HarnessToolGlob says "按文件名查找"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：按文件名找文件的工具。
+func HarnessToolGlob() string { return In(i18n.Locale()).HarnessToolGlob() }
+
+// HarnessToolGlob says "按文件名查找"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：按文件名找文件的工具。
+func (msgs Messages) HarnessToolGlob() string {
+	return Catalog.Format(msgs.locale, "harnessToolGlob", nil)
+}
+
+// HarnessToolGrep says "在文件中搜索"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：搜索文件内容的工具。
+func HarnessToolGrep() string { return In(i18n.Locale()).HarnessToolGrep() }
+
+// HarnessToolGrep says "在文件中搜索"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：搜索文件内容的工具。
+func (msgs Messages) HarnessToolGrep() string {
+	return Catalog.Format(msgs.locale, "harnessToolGrep", nil)
+}
+
+// HarnessToolBash says "执行命令"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：执行终端命令的工具。
+func HarnessToolBash() string { return In(i18n.Locale()).HarnessToolBash() }
+
+// HarnessToolBash says "执行命令"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：执行终端命令的工具。
+func (msgs Messages) HarnessToolBash() string {
+	return Catalog.Format(msgs.locale, "harnessToolBash", nil)
+}
+
+// HarnessToolWebFetch says "抓取网页"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：读网页的工具。
+func HarnessToolWebFetch() string { return In(i18n.Locale()).HarnessToolWebFetch() }
+
+// HarnessToolWebFetch says "抓取网页"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：读网页的工具。
+func (msgs Messages) HarnessToolWebFetch() string {
+	return Catalog.Format(msgs.locale, "harnessToolWebFetch", nil)
+}
+
+// HarnessToolWebSearch says "网络搜索"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：网页搜索的工具。
+func HarnessToolWebSearch() string { return In(i18n.Locale()).HarnessToolWebSearch() }
+
+// HarnessToolWebSearch says "网络搜索"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：网页搜索的工具。
+func (msgs Messages) HarnessToolWebSearch() string {
+	return Catalog.Format(msgs.locale, "harnessToolWebSearch", nil)
+}
+
+// HarnessToolNotebookEdit says "编辑 Jupyter 笔记本"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
+func HarnessToolNotebookEdit() string { return In(i18n.Locale()).HarnessToolNotebookEdit() }
+
+// HarnessToolNotebookEdit says "编辑 Jupyter 笔记本"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
+func (msgs Messages) HarnessToolNotebookEdit() string {
+	return Catalog.Format(msgs.locale, "harnessToolNotebookEdit", nil)
+}
+
+// HarnessToolSkill says "使用 Skill"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：调用 Skill 的工具。
+func HarnessToolSkill() string { return In(i18n.Locale()).HarnessToolSkill() }
+
+// HarnessToolSkill says "使用 Skill"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：调用 Skill 的工具。
+func (msgs Messages) HarnessToolSkill() string {
+	return Catalog.Format(msgs.locale, "harnessToolSkill", nil)
+}
+
+// HarnessToolSubagent says "调用子代理"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：调用子代理的工具。
+func HarnessToolSubagent() string { return In(i18n.Locale()).HarnessToolSubagent() }
+
+// HarnessToolSubagent says "调用子代理"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：调用子代理的工具。
+func (msgs Messages) HarnessToolSubagent() string {
+	return Catalog.Format(msgs.locale, "harnessToolSubagent", nil)
+}
+
+// HarnessToolAsk says "向用户提问"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：向用户提问的工具。
+func HarnessToolAsk() string { return In(i18n.Locale()).HarnessToolAsk() }
+
+// HarnessToolAsk says "向用户提问"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：向用户提问的工具。
+func (msgs Messages) HarnessToolAsk() string {
+	return Catalog.Format(msgs.locale, "harnessToolAsk", nil)
+}
+
+// HarnessToolSteps says "更新任务步骤"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：更新步骤清单的工具。
+func HarnessToolSteps() string { return In(i18n.Locale()).HarnessToolSteps() }
+
+// HarnessToolSteps says "更新任务步骤"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：更新步骤清单的工具。
+func (msgs Messages) HarnessToolSteps() string {
+	return Catalog.Format(msgs.locale, "harnessToolSteps", nil)
+}
+
+// HarnessToolOutline says "查看大纲"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：看文件大纲的工具。
+func HarnessToolOutline() string { return In(i18n.Locale()).HarnessToolOutline() }
+
+// HarnessToolOutline says "查看大纲"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：看文件大纲的工具。
+func (msgs Messages) HarnessToolOutline() string {
+	return Catalog.Format(msgs.locale, "harnessToolOutline", nil)
+}
+
+// HarnessToolSymbol says "查看符号"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：看代码符号的工具。
+func HarnessToolSymbol() string { return In(i18n.Locale()).HarnessToolSymbol() }
+
+// HarnessToolSymbol says "查看符号"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：看代码符号的工具。
+func (msgs Messages) HarnessToolSymbol() string {
+	return Catalog.Format(msgs.locale, "harnessToolSymbol", nil)
+}
+
+// HarnessToolListDir says "列出目录"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：列目录的工具。
+func HarnessToolListDir() string { return In(i18n.Locale()).HarnessToolListDir() }
+
+// HarnessToolListDir says "列出目录"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：列目录的工具。
+func (msgs Messages) HarnessToolListDir() string {
+	return Catalog.Format(msgs.locale, "harnessToolListDir", nil)
+}
+
+// HarnessToolDefineSubagent says "定义子代理"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：定义子代理的工具。
+func HarnessToolDefineSubagent() string { return In(i18n.Locale()).HarnessToolDefineSubagent() }
+
+// HarnessToolDefineSubagent says "定义子代理"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：定义子代理的工具。
+func (msgs Messages) HarnessToolDefineSubagent() string {
+	return Catalog.Format(msgs.locale, "harnessToolDefineSubagent", nil)
+}
+
+// HarnessToolManageSubagents says "管理子代理"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：管理子代理的工具。
+func HarnessToolManageSubagents() string { return In(i18n.Locale()).HarnessToolManageSubagents() }
+
+// HarnessToolManageSubagents says "管理子代理"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：管理子代理的工具。
+func (msgs Messages) HarnessToolManageSubagents() string {
+	return Catalog.Format(msgs.locale, "harnessToolManageSubagents", nil)
+}
+
+// HarnessToolSendMessage says "发送消息"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：给别的代理发消息的工具。
+func HarnessToolSendMessage() string { return In(i18n.Locale()).HarnessToolSendMessage() }
+
+// HarnessToolSendMessage says "发送消息"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：给别的代理发消息的工具。
+func (msgs Messages) HarnessToolSendMessage() string {
+	return Catalog.Format(msgs.locale, "harnessToolSendMessage", nil)
+}
+
+// HarnessToolSubmitPlan says "提交计划"
+// in the language the app shows.
+//
+// Subagent
+// 可用工具的叫法：提交计划并退出计划模式的工具。
+func HarnessToolSubmitPlan() string { return In(i18n.Locale()).HarnessToolSubmitPlan() }
+
+// HarnessToolSubmitPlan says "提交计划"
+// in the language of msgs.
+//
+// Subagent
+// 可用工具的叫法：提交计划并退出计划模式的工具。
+func (msgs Messages) HarnessToolSubmitPlan() string {
+	return Catalog.Format(msgs.locale, "harnessToolSubmitPlan", nil)
+}
+
+// HarnessToolSwarm says "多代理协作"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：协同工作板的工具。
+func HarnessToolSwarm() string { return In(i18n.Locale()).HarnessToolSwarm() }
+
+// HarnessToolSwarm says "多代理协作"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：协同工作板的工具。
+func (msgs Messages) HarnessToolSwarm() string {
+	return Catalog.Format(msgs.locale, "harnessToolSwarm", nil)
+}
+
+// HarnessToolManageTask says "管理任务"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：管理后台任务的工具。
+func HarnessToolManageTask() string { return In(i18n.Locale()).HarnessToolManageTask() }
+
+// HarnessToolManageTask says "管理任务"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：管理后台任务的工具。
+func (msgs Messages) HarnessToolManageTask() string {
+	return Catalog.Format(msgs.locale, "harnessToolManageTask", nil)
+}
+
+// HarnessToolCommandStatus says "命令状态"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：查后台命令状态的工具。
+func HarnessToolCommandStatus() string { return In(i18n.Locale()).HarnessToolCommandStatus() }
+
+// HarnessToolCommandStatus says "命令状态"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：查后台命令状态的工具。
+func (msgs Messages) HarnessToolCommandStatus() string {
+	return Catalog.Format(msgs.locale, "harnessToolCommandStatus", nil)
+}
+
+// HarnessToolSchedule says "定时计划"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：定时任务的工具。
+func HarnessToolSchedule() string { return In(i18n.Locale()).HarnessToolSchedule() }
+
+// HarnessToolSchedule says "定时计划"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：定时任务的工具。
+func (msgs Messages) HarnessToolSchedule() string {
+	return Catalog.Format(msgs.locale, "harnessToolSchedule", nil)
+}
+
+// HarnessToolWorkflow says "运行工作流"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：运行工作流的工具。
+func HarnessToolWorkflow() string { return In(i18n.Locale()).HarnessToolWorkflow() }
+
+// HarnessToolWorkflow says "运行工作流"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：运行工作流的工具。
+func (msgs Messages) HarnessToolWorkflow() string {
+	return Catalog.Format(msgs.locale, "harnessToolWorkflow", nil)
+}
+
+// HarnessToolMcp says "MCP 工具"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：调用 MCP 工具的工具。
+func HarnessToolMcp() string { return In(i18n.Locale()).HarnessToolMcp() }
+
+// HarnessToolMcp says "MCP 工具"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：调用 MCP 工具的工具。
+func (msgs Messages) HarnessToolMcp() string {
+	return Catalog.Format(msgs.locale, "harnessToolMcp", nil)
+}
+
+// HarnessToolListResources says "列出资源"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：列出 MCP 资源的工具。
+func HarnessToolListResources() string { return In(i18n.Locale()).HarnessToolListResources() }
+
+// HarnessToolListResources says "列出资源"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：列出 MCP 资源的工具。
+func (msgs Messages) HarnessToolListResources() string {
+	return Catalog.Format(msgs.locale, "harnessToolListResources", nil)
+}
+
+// HarnessToolReadResource says "读取资源"
+// in the language the app shows.
+//
+// Subagent 可用工具的叫法：读取 MCP 资源的工具。
+func HarnessToolReadResource() string { return In(i18n.Locale()).HarnessToolReadResource() }
+
+// HarnessToolReadResource says "读取资源"
+// in the language of msgs.
+//
+// Subagent 可用工具的叫法：读取 MCP 资源的工具。
+func (msgs Messages) HarnessToolReadResource() string {
+	return Catalog.Format(msgs.locale, "harnessToolReadResource", nil)
+}

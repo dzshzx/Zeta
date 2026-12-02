@@ -42,6 +42,7 @@ var oneShots = map[string]func(e *env, p oneShotParams) (any, error){
 	"system.agy":            systemAgyMethod,
 	"system.agy_update":     systemAgyUpdateMethod,
 	"system.agy_install":    systemAgyInstallMethod,
+	"system.harnesses":      systemHarnessesMethod,
 	"diag.files":            diagFilesMethod,
 	"diag.tail":             diagTailMethod,
 }

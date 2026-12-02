@@ -1,0 +1,58 @@
+package hub
+
+import (
+	"context"
+	"log"
+
+	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
+
+// 工具描述（docs/core.md「工具描述」）：每台设备连上时问它的核心要一份（system.harnesses），存在那台的连接上；
+// 没连上过、或核心没答成时用中枢编进去的那份（BuiltinHarnesses）。核心不比中枢旧（客户端起的是自己带的 serve），
+// 所以连上以后的那份只会多、不会少。各端和中枢里要看「这种工具能不能、叫什么」的地方都查这里，不按工具名分支。
+
+// builtinHarnesses 是中枢编进去的描述，和同一份源码构建的核心下发的一样。
+var builtinHarnesses = func() []sessionproto.HarnessInfo {
+	out := make([]sessionproto.HarnessInfo, len(harnessdef.All))
+	for i, h := range harnessdef.All {
+		out[i] = h.Info()
+	}
+	return out
+}()
+
+// BuiltinHarnesses 是中枢编进去的描述（源语言），还没有设备、或不看具体哪台时用。结果只读。
+func BuiltinHarnesses() []sessionproto.HarnessInfo { return builtinHarnesses }
+
+// Harnesses 是设备 id 上的工具描述（源语言，按界面语言说用 HarnessInfo.In），默认工具在最前：连上过、问到了的是那台核心下发的，
+// 否则是 BuiltinHarnesses。结果只读。主线程上调用。
+func (h *Hub) Harnesses(id string) []sessionproto.HarnessInfo {
+	if c := h.conns[id]; c != nil && c.harnesses != nil {
+		return c.harnesses
+	}
+	return builtinHarnesses
+}
+
+// Harness 是设备 id 上名字为 name 的工具的描述（空串是默认工具，见 sessionproto.FindHarness）；那台的核心没下发这种工具时是零值：
+// 什么能力都没有、表都是空的。主线程上调用。
+func (h *Hub) Harness(id, name string) sessionproto.HarnessInfo {
+	info, _ := sessionproto.FindHarness(h.Harnesses(id), name)
+	return info
+}
+
+// fetchHarnesses 问连接 c 的核心要工具描述，交回主线程存在 c 上，返回问到的（没问成时是中枢编进去的那份）。
+// 连上后在后台调（runConnected）。
+func (h *Hub) fetchHarnesses(ctx context.Context, c *chatConn, api *coreapi.Client) []sessionproto.HarnessInfo {
+	list, err := api.Harnesses(ctx)
+	if err != nil || len(list) == 0 {
+		log.Printf("hub: conn[%s] system.harnesses failed, using the built-in descriptors: %v", c.id, err)
+		return builtinHarnesses
+	}
+	h.post(func() {
+		if h.conns[c.id] == c {
+			c.harnesses = list
+		}
+	})
+	return list
+}

@@ -128,7 +128,7 @@ val PermissionModes: List<Pair<String, String>>
         )
 
 /**
- * Antigravity 的模式（agentMode）：Claude Code 那五项去掉「完全放行」，同中枢的 chat.AgyPermissionModes；工具放不放行另由
+ * Antigravity 的模式（agentMode）：Claude Code 那五项去掉「完全放行」，同工具描述的 permission_modes（中枢的 chat.PermissionModesFor）；工具放不放行另由
  * toolPermission
  * 管。聊天页用中枢给的模式清单（[com.dzshzx.zeta.core.Conversation.permissionModes]），只有配置页的「默认模式」和中枢还没推来时用它。
  */

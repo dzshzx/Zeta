@@ -1581,38 +1581,22 @@ func (msgs Messages) MobilePromptExists() string {
 	return Catalog.Format(msgs.locale, "mobilePromptExists", nil)
 }
 
-// ChatSlashConfig says "Claude Code 配置"
+// ChatSlashConfig says "{name} 配置"
 // in the language the app shows.
 //
 // 斜杠命令 /config 的说明（桌面版、iOS
-// 版），单独发出是打开这台设备的 Claude Code 配置页。
-func ChatSlashConfig() string { return In(i18n.Locale()).ChatSlashConfig() }
+// 版），单独发出是打开这台设备上对话所用工具的配置页；name
+// 是工具名（Claude Code、Antigravity）。
+func ChatSlashConfig(name string) string { return In(i18n.Locale()).ChatSlashConfig(name) }
 
-// ChatSlashConfig says "Claude Code 配置"
+// ChatSlashConfig says "{name} 配置"
 // in the language of msgs.
 //
 // 斜杠命令 /config 的说明（桌面版、iOS
-// 版），单独发出是打开这台设备的 Claude Code 配置页。
-func (msgs Messages) ChatSlashConfig() string {
-	return Catalog.Format(msgs.locale, "chatSlashConfig", nil)
-}
-
-// ChatSlashConfigAgy says "Antigravity 配置"
-// in the language the app shows.
-//
-// 斜杠命令 /config 在 Antigravity
-// 对话里的说明，单独发出是打开这台设备的 Antigravity
-// 配置页。
-func ChatSlashConfigAgy() string { return In(i18n.Locale()).ChatSlashConfigAgy() }
-
-// ChatSlashConfigAgy says "Antigravity 配置"
-// in the language of msgs.
-//
-// 斜杠命令 /config 在 Antigravity
-// 对话里的说明，单独发出是打开这台设备的 Antigravity
-// 配置页。
-func (msgs Messages) ChatSlashConfigAgy() string {
-	return Catalog.Format(msgs.locale, "chatSlashConfigAgy", nil)
+// 版），单独发出是打开这台设备上对话所用工具的配置页；name
+// 是工具名（Claude Code、Antigravity）。
+func (msgs Messages) ChatSlashConfig(name string) string {
+	return Catalog.Format(msgs.locale, "chatSlashConfig", map[string]any{"name": name})
 }
 
 // ChatSlashPermissions says "工具权限"

@@ -2,13 +2,16 @@ package main
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/core"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -251,5 +254,35 @@ func TestDeleteSessionWithoutRecord(t *testing.T) {
 	}
 	if _, ok, err := harnessFor(sessionproto.HarnessClaude).deleteUnrecorded(e, claudeID); ok || err != nil {
 		t.Errorf("Claude Code 不该有只在自己存储里的会话数据：%v %v", ok, err)
+	}
+}
+
+// system.harnesses 经核心的处理器答每种工具的描述，默认工具在最前；描述里的能力和核心给对话的部件对得上。
+func TestSystemHarnesses(t *testing.T) {
+	e := testEnv(t)
+	got, err := oneShotHandler{e}.Request(nil, core.Request{Method: "system.harnesses", Raw: []byte(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r sessionproto.HarnessesReply
+	if err := json.Unmarshal(b, &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Harnesses) != len(harnessdef.All) || r.Harnesses[0].Name != harnessdef.Default.Name() {
+		t.Fatalf("下发的工具：%s", b)
+	}
+	for _, info := range r.Harnesses {
+		h := harnessFor(info.Name)
+		if !reflect.DeepEqual(info, h.Info()) {
+			t.Errorf("%s 下发的和描述不一样", info.Name)
+		}
+		parts := h.conversation(e, func() {})
+		if (parts.QueryQuota != nil) != info.Caps.InProcessQuota {
+			t.Errorf("%s 的进程内查额度：描述 %v，部件 %v", info.Name, info.Caps.InProcessQuota, parts.QueryQuota != nil)
+		}
 	}
 }

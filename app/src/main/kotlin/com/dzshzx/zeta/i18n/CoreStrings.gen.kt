@@ -2855,4 +2855,214 @@ object CoreStrings {
      * 侧栏后台任务入口汇总：已结束的后台任务数。
      */
     fun tasksEntryFinished(count: Int): String = catalog.say("tasksEntryFinished", mapOf("count" to count))
+
+    /**
+     * 「默认」
+     *
+     * Subagent 编辑页模型菜单：不写模型。
+     */
+    fun harnessModelDefault(): String = catalog.say("harnessModelDefault")
+
+    /**
+     * 「跟随主对话」
+     *
+     * Subagent 编辑页模型菜单：跟随主对话的模型。
+     */
+    fun harnessModelInherit(): String = catalog.say("harnessModelInherit")
+
+    /**
+     * 「读取文件」
+     *
+     * Subagent 可用工具的叫法：读文件的工具。
+     */
+    fun harnessToolRead(): String = catalog.say("harnessToolRead")
+
+    /**
+     * 「修改文件」
+     *
+     * Subagent 可用工具的叫法：改文件的工具。
+     */
+    fun harnessToolEdit(): String = catalog.say("harnessToolEdit")
+
+    /**
+     * 「新建或覆盖文件」
+     *
+     * Subagent 可用工具的叫法：写文件的工具。
+     */
+    fun harnessToolWrite(): String = catalog.say("harnessToolWrite")
+
+    /**
+     * 「按文件名查找」
+     *
+     * Subagent 可用工具的叫法：按文件名找文件的工具。
+     */
+    fun harnessToolGlob(): String = catalog.say("harnessToolGlob")
+
+    /**
+     * 「在文件中搜索」
+     *
+     * Subagent 可用工具的叫法：搜索文件内容的工具。
+     */
+    fun harnessToolGrep(): String = catalog.say("harnessToolGrep")
+
+    /**
+     * 「执行命令」
+     *
+     * Subagent 可用工具的叫法：执行终端命令的工具。
+     */
+    fun harnessToolBash(): String = catalog.say("harnessToolBash")
+
+    /**
+     * 「抓取网页」
+     *
+     * Subagent 可用工具的叫法：读网页的工具。
+     */
+    fun harnessToolWebFetch(): String = catalog.say("harnessToolWebFetch")
+
+    /**
+     * 「网络搜索」
+     *
+     * Subagent 可用工具的叫法：网页搜索的工具。
+     */
+    fun harnessToolWebSearch(): String = catalog.say("harnessToolWebSearch")
+
+    /**
+     * 「编辑 Jupyter 笔记本」
+     *
+     * Subagent 可用工具的叫法：改 Jupyter 笔记本的工具。
+     */
+    fun harnessToolNotebookEdit(): String = catalog.say("harnessToolNotebookEdit")
+
+    /**
+     * 「使用 Skill」
+     *
+     * Subagent 可用工具的叫法：调用 Skill 的工具。
+     */
+    fun harnessToolSkill(): String = catalog.say("harnessToolSkill")
+
+    /**
+     * 「调用子代理」
+     *
+     * Subagent 可用工具的叫法：调用子代理的工具。
+     */
+    fun harnessToolSubagent(): String = catalog.say("harnessToolSubagent")
+
+    /**
+     * 「向用户提问」
+     *
+     * Subagent 可用工具的叫法：向用户提问的工具。
+     */
+    fun harnessToolAsk(): String = catalog.say("harnessToolAsk")
+
+    /**
+     * 「更新任务步骤」
+     *
+     * Subagent 可用工具的叫法：更新步骤清单的工具。
+     */
+    fun harnessToolSteps(): String = catalog.say("harnessToolSteps")
+
+    /**
+     * 「查看大纲」
+     *
+     * Subagent 可用工具的叫法：看文件大纲的工具。
+     */
+    fun harnessToolOutline(): String = catalog.say("harnessToolOutline")
+
+    /**
+     * 「查看符号」
+     *
+     * Subagent 可用工具的叫法：看代码符号的工具。
+     */
+    fun harnessToolSymbol(): String = catalog.say("harnessToolSymbol")
+
+    /**
+     * 「列出目录」
+     *
+     * Subagent 可用工具的叫法：列目录的工具。
+     */
+    fun harnessToolListDir(): String = catalog.say("harnessToolListDir")
+
+    /**
+     * 「定义子代理」
+     *
+     * Subagent 可用工具的叫法：定义子代理的工具。
+     */
+    fun harnessToolDefineSubagent(): String = catalog.say("harnessToolDefineSubagent")
+
+    /**
+     * 「管理子代理」
+     *
+     * Subagent 可用工具的叫法：管理子代理的工具。
+     */
+    fun harnessToolManageSubagents(): String = catalog.say("harnessToolManageSubagents")
+
+    /**
+     * 「发送消息」
+     *
+     * Subagent 可用工具的叫法：给别的代理发消息的工具。
+     */
+    fun harnessToolSendMessage(): String = catalog.say("harnessToolSendMessage")
+
+    /**
+     * 「提交计划」
+     *
+     * Subagent 可用工具的叫法：提交计划并退出计划模式的工具。
+     */
+    fun harnessToolSubmitPlan(): String = catalog.say("harnessToolSubmitPlan")
+
+    /**
+     * 「多代理协作」
+     *
+     * Subagent 可用工具的叫法：协同工作板的工具。
+     */
+    fun harnessToolSwarm(): String = catalog.say("harnessToolSwarm")
+
+    /**
+     * 「管理任务」
+     *
+     * Subagent 可用工具的叫法：管理后台任务的工具。
+     */
+    fun harnessToolManageTask(): String = catalog.say("harnessToolManageTask")
+
+    /**
+     * 「命令状态」
+     *
+     * Subagent 可用工具的叫法：查后台命令状态的工具。
+     */
+    fun harnessToolCommandStatus(): String = catalog.say("harnessToolCommandStatus")
+
+    /**
+     * 「定时计划」
+     *
+     * Subagent 可用工具的叫法：定时任务的工具。
+     */
+    fun harnessToolSchedule(): String = catalog.say("harnessToolSchedule")
+
+    /**
+     * 「运行工作流」
+     *
+     * Subagent 可用工具的叫法：运行工作流的工具。
+     */
+    fun harnessToolWorkflow(): String = catalog.say("harnessToolWorkflow")
+
+    /**
+     * 「MCP 工具」
+     *
+     * Subagent 可用工具的叫法：调用 MCP 工具的工具。
+     */
+    fun harnessToolMcp(): String = catalog.say("harnessToolMcp")
+
+    /**
+     * 「列出资源」
+     *
+     * Subagent 可用工具的叫法：列出 MCP 资源的工具。
+     */
+    fun harnessToolListResources(): String = catalog.say("harnessToolListResources")
+
+    /**
+     * 「读取资源」
+     *
+     * Subagent 可用工具的叫法：读取 MCP 资源的工具。
+     */
+    fun harnessToolReadResource(): String = catalog.say("harnessToolReadResource")
 }

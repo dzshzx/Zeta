@@ -1,7 +1,9 @@
 package chat
 
 import (
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"slices"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -20,13 +22,9 @@ var PermissionModes = []PermissionMode{
 	{"bypassPermissions", locales.ComposerModeBypass},
 }
 
-// AgyPermissionModes 是 Antigravity 的四种模式（settings.json 的 agentMode）。全部放行不是模式，是单独的开关（State.AllowAll）。
-var AgyPermissionModes = PermissionModes[:4:4]
-
-// PermissionModesFor 是工具 harness 的模式选项。
+// PermissionModesFor 是工具 harness 的模式选项：工具描述里列的（PermissionModes），这里有叫法的那些，按这里的先后。
+// Antigravity 没有完全放行：全部放行不是模式，是单独的开关（State.AllowAll）。
 func PermissionModesFor(harness string) []PermissionMode {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		return AgyPermissionModes
-	}
-	return PermissionModes
+	modes := harnessdef.For(harness).Info().PermissionModes
+	return slices.DeleteFunc(slices.Clone(PermissionModes), func(m PermissionMode) bool { return !slices.Contains(modes, m.Value) })
 }

@@ -19,6 +19,9 @@ type Harness interface {
 	Caps() Caps
 	// LaunchArgs 是起这种工具的对话进程（托管脚本起的 claude，或 zeta-helper agy-bridge）的参数。
 	LaunchArgs(Launch) []string
+	// Info 是这种工具的描述（system.harnesses 下发的一项）。
+	// 结果只读：几个调用方拿到的是同一份。
+	Info() sessionproto.HarnessInfo
 	// LaunchEnv 是起对话进程时另加的环境变量，没有时为 nil。调用方不改它。
 	LaunchEnv() map[string]string
 }
@@ -47,6 +50,14 @@ type Caps struct {
 	SkillToggle bool
 	// ToolPermission：新对话默认值里能设默认工具放行
 	ToolPermission bool
+	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用（起进程时带上对应的环境变量）
+	AutoCompact bool
+	// RuleFiles：记忆页列规则目录里的规则文件，不是自动记忆
+	RuleFiles bool
+	// InProcessQuota：额度在对话进程里问（conv.Harness.QueryQuota）
+	InProcessQuota bool
+	// SubagentEffort：Subagent 定义里认 effort
+	SubagentEffort bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -136,7 +147,7 @@ func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
 	return Caps{Rewind: true, MCPControl: true, AutoTitle: true, ShellContext: true, CarriedUsage: true,
-		ContextWindow: true, AutoMemory: true, SkillToggle: true}
+		ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true, SubagentEffort: true}
 }
 
 // LaunchArgs：没指定模型时不带 --model，接着已有会话时 Claude Code 照记录用原来的模型。
@@ -173,7 +184,9 @@ type agy struct{}
 
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
-func (agy) Caps() Caps          { return Caps{Sandbox: true, AllowAll: true, ToolPermission: true} }
+func (agy) Caps() Caps {
+	return Caps{Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true}
+}
 
 // LaunchArgs 是传给 zeta-helper agy-bridge 的参数。
 func (agy) LaunchArgs(l Launch) []string {

@@ -15,6 +15,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/egoist/mygo/i18n"
 )
 
 // 设置首页的设备一组、设备页（改名、默认工作目录）和「常规」（见 docs/ios.md「设置」）。连接开关和删除是 mobile.go 的
@@ -372,7 +373,7 @@ func (c *Core) addDevice(p deviceAddParams) (AddReply, error) {
 	c.Do(func() {
 		x, addErr = c.hub.AddHostVia(target, via, key, f)
 		if addErr == nil {
-			dev = c.device(x)
+			dev = c.device(x, i18n.Locale())
 		}
 	})
 	if addErr != nil {
@@ -573,7 +574,7 @@ func (c *Core) applyCheckRefresh(id string, f host.Found) (Device, string, error
 			}
 		}
 	}
-	return c.device(cur), matched, saveErr
+	return c.device(cur, i18n.Locale()), matched, saveErr
 }
 
 func refreshHostMetadata(cur sshlink.Host, f host.Found) (sshlink.Host, bool) {

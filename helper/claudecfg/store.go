@@ -113,7 +113,7 @@ func (s *Store) AgyCatalog() agystore.ModelCatalog {
 // Harness 是这份配置所属的工具。
 func (s *Store) Harness() harnessdef.Harness { return s.spec.Harness }
 
-func (s *Store) settingsDisplayPath() string { return s.spec.settingsDisplay }
+func (s *Store) settingsDisplayPath() string { return s.spec.Info().Files.Settings }
 
 // Home 是家目录。
 func (s *Store) Home() string {

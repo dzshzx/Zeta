@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -41,15 +43,17 @@ type Service struct {
 	reads int
 }
 
-// NewService 返回一台主机的 Claude Code 账号状态。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
+// NewService 返回一台主机上默认工具（Claude Code）的账号状态。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
 // 读到的在用中转也告诉它）；loop 是界面线程的两头（见 Loop）。
 func NewService(core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
-	return &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: true}
+	return NewServiceFor("", core, convs, quota, loop)
 }
 
-// NewAgyService 返回一台主机的 Antigravity CLI 账号状态（登录授权码也允许回调网址）。
-func NewAgyService(core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
-	return &Service{core: core, convs: convs, quota: quota, loop: loop}
+// NewServiceFor 返回一台主机上工具 harness 的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
+// 登录时粘贴的码要不要带 # 照工具描述。其余同 NewService。
+func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
+	requireHash := harnessdef.For(harness).Info().Login == sessionproto.LoginCodeWithState
+	return &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: requireHash}
 }
 
 // setState 收下读到的账号（界面线程上），告诉额度在用的是不是中转、在用的登录结束了没有。
