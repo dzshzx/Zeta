@@ -40,9 +40,12 @@ func (h *Hub) Harness(id, name string) sessionproto.HarnessInfo {
 // 连上后在后台调（runConnected），gen 是那一次连上的代次：答复晚到、连接已经又重连过时不存。
 func (h *Hub) fetchHarnesses(ctx context.Context, c *chatConn, api *coreapi.Client, gen uint64) {
 	list, err := api.Harnesses(ctx)
-	list = known(list)
-	if err != nil || len(list) == 0 {
+	if err != nil {
 		log.Printf("hub: conn[%s] system.harnesses failed, keeping the descriptors it had: %v", c.id, err)
+		return
+	}
+	if list = known(list); len(list) == 0 {
+		log.Printf("hub: conn[%s] system.harnesses named no harness this build knows, keeping the descriptors it had", c.id)
 		return
 	}
 	h.post(func() {

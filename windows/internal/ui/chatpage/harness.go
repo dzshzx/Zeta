@@ -10,9 +10,17 @@ import (
 // 工具描述（docs/core.md「工具描述」）：叫什么、能做什么、配置页用哪几张表，都照设备的核心下发的（hub.Hub 的 Harness、Harnesses；
 // 中枢存的时候已去掉本版不认识的工具），桌面版不按工具名分支。
 
-// Harness 是设备 id 上工具 name 的描述（源语言）；name 为空或不认识时是默认工具的。主线程上调用。
+// Harness 是设备 id 上工具 name 的描述（源语言）；name 为空或不认识时是默认工具的。那台的核心没下发这种工具时能力和表都是空的，
+// 叫法用中枢编进去的那份，界面上不出现空名字。主线程上调用。
 func Harness(h *hub.Hub, id, name string) sessionproto.HarnessInfo {
-	return h.Harness(id, sessionproto.NormalizeHarness(name))
+	name = sessionproto.NormalizeHarness(name)
+	info := h.Harness(id, name)
+	if info.Names.Title == "" {
+		if builtin, ok := sessionproto.FindHarness(hub.BuiltinHarnesses(), name); ok {
+			info.Name, info.Names = builtin.Name, builtin.Names
+		}
+	}
+	return info
 }
 
 // harnessIcons 是给工具配的图标；没列的用 Claude Code 的。
