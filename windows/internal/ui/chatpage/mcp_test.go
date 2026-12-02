@@ -297,7 +297,7 @@ func init() {
 		f.newChat(t)
 		m := f.fakeMCP()
 		f.openMCPPanel(t)
-		m.fail["conv.mcp_reconnect"] = hubtest.Refuse("Claude Code 没能重连 local-db：connect ECONNREFUSED 127.0.0.1:5432", "errMcpFailed")
+		m.fail["conv.mcp_reconnect"] = mcpRefusal("connect ECONNREFUSED 127.0.0.1:5432")
 		f.click(t, "重连")
 	}
 	chatScenes["mcp-login"] = func(t *testing.T, f *chatFixture) {
@@ -308,7 +308,7 @@ func init() {
 		f.click(t, "登录")
 		f.click(t, "粘贴浏览器地址栏里的网址")
 		f.tt.Type("http://localhost:59741/callback?code=Rk2f8a0c3e1b4d7f9a2c6e8b0d3f5a7c9e1b&state=Jxw")
-		m.fail["conv.mcp_login_callback"] = hubtest.Refuse("这个网址不是这次登录的（state 对不上），请重新粘贴", "errMcpFailed")
+		m.fail["conv.mcp_login_callback"] = mcpRefusal("OAuth state mismatch")
 		f.click(t, "提交")
 	}
 	chatScenes["launch-claude"] = func(t *testing.T, f *chatFixture) {
@@ -316,4 +316,9 @@ func init() {
 		f.push(`"agent":"code-reviewer","extra_dirs":["~/workspace/shared-lib","/srv/data"]`)
 		f.click(t, "启动项 ●")
 	}
+}
+
+// mcpRefusal 是核心转述 Claude Code 出错的应答（errMcpFailed，detail 是 Claude Code 的原文），照 previewCoreLang 出字。
+func mcpRefusal(detail string) error {
+	return hubtest.Refuse(corelocales.M("errMcpFailed", "detail", detail).In(previewCoreLang), "errMcpFailed")
 }

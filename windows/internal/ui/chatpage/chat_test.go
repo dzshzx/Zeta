@@ -533,7 +533,7 @@ var chatScenes = map[string]func(t *testing.T, f *chatFixture){
 	"chat-subagent-permission": func(t *testing.T, f *chatFixture) {
 		f.showTurn(t, false)
 		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"go test ./...","description":"跑测试"},` +
-			`"agent_id":"a1","agent_label":"检查测试覆盖","suggestion_lines":["允许 Bash(go test:*)"],"notice":""}]`)
+			`"agent_id":"a1","agent_label":"检查测试覆盖","suggestion_lines":["允许 Bash(go test:*)"],"suggestion_msgs":[{"code":"suggestRule","args":{"behavior":"allow","target":"Bash(go test:*)","where":"localSettings"}}],"notice":""}]`)
 	},
 }
 
@@ -557,13 +557,13 @@ func (f *chatFixture) showTurn(t *testing.T, confirm bool) {
 		"```bash\\ncd ~/project\\ntools/gradle :app:assembleDebug\\n```" + `\n\n第一次构建要下载依赖，之后几分钟就好。","streaming":false}`
 	if confirm {
 		items += `,{"kind":"user","id":"u2","forkable":true,"round_last":"w2","text":"构建一下"},{"kind":"work","id":"w2","steps":[{"kind":"tool","id":"s9","name":"Bash",` +
-			`"input":{"command":"tools/gradle :app:assembleDebug","description":"构建 debug 包"},"status":"running"}]}`
+			`"icon":"terminal","title":"构建 debug 包","input":{"command":"tools/gradle :app:assembleDebug","description":"构建 debug 包"},"status":"running"}]}`
 	}
 	f.link().Push(`{"type":"conv.items","conv":"w1","at":0,"remove":0,"items":[` + items + `]}`)
 	f.push(`"session":"s0","cwd":"/home/box/project","title":"改 README 的构建命令","reported_model":"claude-opus-5-5"`)
 	if confirm {
 		f.push(`"busy":true,"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"tools/gradle :app:assembleDebug","description":"构建 debug 包"},` +
-			`"suggestion_lines":["允许 Bash(tools/gradle:*)"],"notice":""}]`)
+			`"suggestion_lines":["允许 Bash(tools/gradle:*)"],"suggestion_msgs":[{"code":"suggestRule","args":{"behavior":"allow","target":"Bash(tools/gradle:*)","where":"localSettings"}}],"notice":""}]`)
 	}
 }
 

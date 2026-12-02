@@ -51,8 +51,8 @@ func (a *Page) pathDialog(c *ui.Context, p *chatPane) {
 				ui.Text(c, locales.PathDialogTitle(name)).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
 				ui.Text(c, locales.PathDialogHint()).FontSize(widget.SizeBodyS).LineHeight(1.45).
 					TextColor(k.Secondary)
-				// 查到的结果跟在输入框末尾，边框连着它画
-				field := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 10, 0, 0).Radius(8).Border(1, k.Divider)
+				// 查到的结果跟在输入框末尾，边框和底色连着它画
+				field := ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(8).Padding(0, 10, 0, 0).Radius(8).Border(1, k.Divider).Background(k.Card)
 				field.Children(func() {
 					in := widget.LineInput(c.Key("path"), &d.input, 1).Placeholder(strings.TrimRight(a.chatCwd(p), "/")+"/…").Label(locales.PathDialogPath()).
 						AutoFocus().BorderWidth(0, 0, 0, 0).Grow(1).OnSubmit(func() { a.attachPath(p) })

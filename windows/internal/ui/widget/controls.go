@@ -281,15 +281,17 @@ func Dropdown(c *ui.Context, trigger ui.Element, value string) {
 	})
 }
 
+// TextArea 是多行的输入框：样子同 Input，最少 minLines 行、最多 maxLines 行，多了在里面滚动。
+func TextArea(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
+	return field(c, ui.TextAreaBase(c, value).Lines(minLines, maxLines))
+}
+
 // LineInput 是对话框、表单里的输入框：样子同 Input，占满一行。lines 大于 1 时是多行，最多 lines 行。
 func LineInput(c *ui.Context, value *string, lines int) ui.Element {
-	var in ui.Element
 	if lines > 1 {
-		in = ui.TextAreaBase(c, value).Lines(1, lines)
-	} else {
-		in = ui.TextInputBase(c, value)
+		return TextArea(c, value, 1, lines).FillWidth()
 	}
-	return field(c, in).FillWidth()
+	return field(c, ui.TextInputBase(c, value)).FillWidth()
 }
 
 // SearchField 是侧栏顶上的搜索框：32 高、8 的圆角、淡淡一层底，左边放大镜，有字时右边是清除键。

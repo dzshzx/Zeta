@@ -113,7 +113,7 @@ func demoItems(t *testing.T) []items.Item {
 		 "diff":{"path":"/work/project/env.go","hunks":[{"lines":[{"kind":"added","text":"\tif v := os.Getenv(\"APP_LOG\"); v != \"\" {","new":1},{"kind":"added","text":"\t\tc.LogLevel = v","new":2},{"kind":"added","text":"\t}","new":3},{"kind":"context","text":"\treturn c","old":1,"new":4},{"kind":"context","text":"}","old":2,"new":5}]}]}},
 		{"kind":"tool","id":"t7","name":"Agent","subagent":true,"input":{"description":"检查其他读取配置的地方","prompt":"找出所有直接读 config 文件的地方"},"status":"running"}
 	]},
-	{"kind":"notice","id":"n1","text":"已停止","error":false},
+	{"kind":"notice","id":"n1","text":"已停止","code":"noticeStopped","error":false},
 	{"kind":"notice","id":"n2","text":"API Error: 529 服务过载，请稍后再试","error":true}
 	]`)
 }

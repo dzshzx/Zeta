@@ -346,7 +346,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 					ui.Text(c, chatpage.RowTitle(s)).FontSize(widget.SizeBodyM).FontWeight(600).TextColor(k.Text).
 						SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 					if s.Updated > 0 {
-						ui.Text(c, ago(time.UnixMilli(s.Updated), time.Now())).FontSize(widget.SizeBodyXS).
+						ui.Text(c, ago(time.UnixMilli(s.Updated), a.now())).FontSize(widget.SizeBodyXS).
 							TextColor(k.Tertiary).SingleLine().Shrink(0)
 					}
 				})

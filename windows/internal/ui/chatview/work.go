@@ -60,7 +60,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			b := widget.IconButton(c.Key("collapse-work"), widget.IconChevronUp, locales.ChatCollapse())
 			b.AlignSelf(ui.End).Margin(5, 6, 5, 0).Sticky().Top(ch.Top)
 			if !b.Hovered() && !b.Pressed() {
-				b.Background(widget.Of(c).Window)
+				b.Background(ch.surface(c)) // 卡片本身透明，按钮底色同卡片底下那一层，浮在步骤上时盖住底下的字
 			}
 			b.OnClick(func() {
 				*open = false

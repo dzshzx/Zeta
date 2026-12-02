@@ -119,7 +119,7 @@ func (p *Page) show(d Device, f coreapi.DiagFile) {
 	p.reload()
 }
 
-// reload 重读点开的那个文件。
+// reload 重读点开的那个文件：同手机版，看到的也先打了码（复制出去的就是打过码的）。
 func (p *Page) reload() {
 	v := p.open
 	if v == nil || v.loading {
@@ -129,7 +129,7 @@ func (p *Page) reload() {
 	p.o.Run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		tail, err := v.dev.Core.ReadDiag(ctx, v.f.Path, false)
+		tail, err := v.dev.Core.ReadDiag(ctx, v.f.Path, true)
 		p.o.Post(func() {
 			v.loading, v.err = false, err
 			if err == nil {

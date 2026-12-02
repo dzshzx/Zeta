@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dzshzx/Zeta/helper/redact"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/claudecfg/cfgtest"
@@ -94,8 +95,8 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 		}
 		reset := at.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 		return json.RawMessage(`{"fresh":true,"snapshot":{"windows":[` +
-			`{"kind":"weekly_all","label":"每周 · 全部模型","used":0.86,"resetsAt":"` + reset + `","severity":"warning","active":true},` +
-			`{"kind":"five_hour","label":"5 小时","used":0.3,"resetsAt":"` + reset + `","severity":"normal"}],` +
+			`{"kind":"weekly_all","label":"每周 · 全部模型","labelCode":"quotaWeeklyAll","used":0.86,"resetsAt":"` + reset + `","severity":"warning","active":true},` +
+			`{"kind":"five_hour","label":"5 小时","labelCode":"quotaSession","used":0.3,"resetsAt":"` + reset + `","severity":"normal"}],` +
 			`"subscription":"max","updatedAt":"` + updated.UTC().Format(time.RFC3339) + `"}}`), nil
 	}
 	return nil, errors.New("不认识的方法 " + c.Method)
@@ -238,7 +239,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 		t.Fatalf("page %q, device %q", f.app.page, f.app.device)
 	}
 	f.until(t, "读到新对话默认", func() bool { return f.shows("Sonnet") })
-	f.see(t, "连接", "检查连接", "新对话默认", "默认模型", "Claude", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限", "删除设备")
+	f.see(t, "连接", "检查连接", "新对话默认", "默认模型", "Claude Code", "自动压缩上下文", "压缩时机", "Claude Code 配置", "记忆", "工具权限", "删除设备")
 
 	// 关掉自动压缩：存在这台的设置里，离开设备页时交给开着的对话（这里没有对话，只看存上了）
 	f.press(t, "自动压缩上下文")
@@ -307,7 +308,7 @@ func TestSettingsPreviews(t *testing.T) {
 		{"settings-diag-file", 700, func(t *testing.T, f *settingsFixture) {
 			showDiag(t, f)
 			f.click(t, "修登录")
-			f.until(t, "读到内容", func() bool { return f.shows("MCP 连不上：Authorization: Bearer fake-token-1\nboom\n") })
+			f.until(t, "读到内容", func() bool { return f.shows("MCP 连不上：Authorization: Bearer " + redact.Mask + "\nboom\n") })
 		}},
 		{"settings-zoom-125", 1000, func(t *testing.T, f *settingsFixture) {
 			f.app.setZoom(125) // 界面缩放 125%（zoom.go）：整窗按 1.25 倍画

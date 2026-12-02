@@ -68,7 +68,7 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 			ui.Text(c, "--agent").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
 			widget.Input(c.Key("launch-agent"), &s.agent).Placeholder(locales.ComposerLaunchAgentPlaceholder()).Label(locales.ComposerLaunchAgentPlaceholder()).FillWidth()
 			ui.Text(c, "--add-dir").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
-			ui.TextAreaBase(c.Key("launch-dirs"), &s.dirsRaw).Lines(3, 6).Padding(8, 12).FontSize(widget.SizeBodyM).FillWidth()
+			widget.TextArea(c.Key("launch-dirs"), &s.dirsRaw, 3, 6).FillWidth()
 		})
 		widget.ButtonBar(c, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })

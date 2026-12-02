@@ -1688,9 +1688,9 @@
   "@claudecfgPermEditRuleTitle": {
     "description": "编辑规则对话框的标题。"
   },
-  "claudecfgPermList": "表",
+  "claudecfgPermList": "处理方式",
   "@claudecfgPermList": {
-    "description": "添加、编辑规则对话框的下拉：允许、询问、拒绝哪张表。"
+    "description": "添加、编辑规则对话框的下拉：这条规则是允许、询问还是拒绝。"
   },
   "claudecfgPermRule": "规则",
   "@claudecfgPermRule": {
@@ -5052,9 +5052,9 @@
       }
     }
   },
-  "diagEnvHost": "地址 {target} · 连接方式 {via} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
+  "diagEnvHost": "地址 {target} · 连接方式 {via, select, direct {直连} debian {经手机 Debian} other {{via}}} · 私钥 {key} · 连接 {connection} · 主机名 {hostname} · 指纹 {fingerprint} · 默认工作目录 {cwd}",
   "@diagEnvHost": {
-    "description": "诊断页「环境」一组里一台设备怎么连。",
+    "description": "诊断页「环境」一组里一台设备怎么连；via 是设置里的连法（direct 直连、debian 经手机 Debian），认不出的照原值。",
     "placeholders": {
       "target": {
         "type": "String",
