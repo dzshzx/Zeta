@@ -349,27 +349,8 @@ class HubAccountsBridgeTest {
         assertTrue(agyUpdated.sandboxProxy.hasPassword)
         assertEquals(listOf("/w/a"), agyUpdated.trustedWorkspaces)
         assertEquals("p1", agyUpdated.gcp.project)
-        // 未传 trustedWorkspaces 与 password 时保留原值；显式传 emptyList() 清空工作区，clearPassword=true 清除密码
-        val agyKeep =
-            hub.updateAgySettings(
-                host.id,
-                AgySettingsPatch(
-                    useG1Credits = true,
-                    sandboxProxy = AgySandboxProxyPatch(http = "http://127.0.0.1:8080"),
-                ),
-            )
-        assertTrue(agyKeep.useG1Credits)
-        assertTrue(agyKeep.sandboxProxy.hasPassword)
-        assertEquals(listOf("/w/a"), agyKeep.trustedWorkspaces)
-        val agyCleared =
-            hub.updateAgySettings(
-                host.id,
-                AgySettingsPatch(
-                    sandboxProxy = AgySandboxProxyPatch(clearPassword = true),
-                    trustedWorkspaces = emptyList(),
-                ),
-            )
-        assertFalse(agyCleared.sandboxProxy.hasPassword)
-        assertEquals(emptyList<String>(), agyCleared.trustedWorkspaces)
+        // 没传的项保留、空列表清空、clearPassword 清密码：核心合并（helper/claudecfg）与中枢转发（hub/mobile）的 Go 测试锁定，
+        // 补丁怎么写成 JSON 见 AgySettingsPatchTest
+        assertEquals(agyUpdated, hub.readAgySettings(host.id))
     }
 }
