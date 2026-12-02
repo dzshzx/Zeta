@@ -1,14 +1,11 @@
 package com.dzshzx.zeta.shots
 
-import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onNodeWithText
+import android.app.Application
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.ReportedComposerModelMenu
 import com.dzshzx.zeta.core.ReportedModelChoices
-import com.dzshzx.zeta.core.awaitCore
 import com.dzshzx.zeta.core.claude.AgyOrchestrator
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.conv.ComposerModelChoice
@@ -16,25 +13,16 @@ import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.app.ZetaTheme
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.setup.AgyOrchestratorGroup
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 模型菜单只直接列各系列最新的，旧版本在「更多模型」二级菜单里；清单由中枢按最新/旧版分好层下发。 */
 class ModelMenuShots : ShotTest() {
-    private fun hub(): ConversationHub {
-        val hub = Fixtures.readyHub(app)
-        val backend = Backends.LOCAL
-        hub.updateModelChoices(backend, ReportedModelChoices)
-        hub.current.core { it.copy(composerModel = ReportedComposerModelMenu) }
-        return hub
-    }
+    private fun hub(): ConversationHub = modelMenuHub(app)
 
     /** 顶栏的模型菜单：默认和四个系列最新的，最后是「更多模型」。 */
     @Test
@@ -80,36 +68,6 @@ class ModelMenuShots : ShotTest() {
                 onOpenLogin = {},
             )
         }
-    }
-
-    /** 在「更多模型」里点一个旧版本：这个对话换成它，菜单收起。 */
-    @Test
-    fun choosingAnOlderModel() {
-        val hub = hub()
-        val core = FakeCore().install(hub)
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) {
-                ChatScreen(
-                    hub = hub,
-                    onOpenPane = {},
-                    onOpenSettings = {},
-                    onOpenInstall = {},
-                    onOpenLogin = {},
-                )
-            }
-        }
-        compose.tap("Claude · Opus 5.5")
-        compose.tap(Strings.settingsModelMore())
-        compose.tap("Opus 4.7")
-        assertEquals("claude-opus-4-7", core.next("conv.model").str("value"))
-        awaitCore { hub.current.model == "claude-opus-4-7" }
-        compose.waitForIdle()
-        assertTrue(
-            "顶栏换成 Opus 4.7",
-            runCatching { compose.onNodeWithText("Claude · Opus 4.7").fetchSemanticsNode() }
-                .isSuccess,
-        )
-        assertTrue("菜单收起了", compose.onAllNodesWithText("Opus 4.6").fetchSemanticsNodes().isEmpty())
     }
 
     /** 设置 › 手机里的默认模型：同样两层。 */
@@ -261,4 +219,12 @@ class ModelMenuShots : ShotTest() {
             }
         }
     }
+}
+
+/** 环境就绪的 hub：本机的模型清单和当前对话的模型菜单照中枢下发的样子摆好。 */
+internal fun modelMenuHub(app: Application): ConversationHub {
+    val hub = Fixtures.readyHub(app)
+    hub.updateModelChoices(Backends.LOCAL, ReportedModelChoices)
+    hub.current.core { it.copy(composerModel = ReportedComposerModelMenu) }
+    return hub
 }

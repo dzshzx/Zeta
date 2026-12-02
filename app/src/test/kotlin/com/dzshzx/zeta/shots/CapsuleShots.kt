@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -22,19 +21,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
-import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
-import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.ui.app.ZetaTheme
-import com.dzshzx.zeta.ui.overlay.CapsuleControls
 import com.dzshzx.zeta.ui.overlay.CapsuleState
 import com.dzshzx.zeta.ui.overlay.StatusCapsule
 import java.io.InputStream
 import java.io.OutputStream
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import org.junit.Test
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -49,12 +42,16 @@ class CapsuleShots : ShotTest() {
         val collapsed =
             CapsuleState().apply {
                 focus =
-                    FakeFocus(OverlayPhase.RUNNING, step = "在后台操作相册", thought = "先找到截图文件夹，再按月份归档")
+                    FakeOverlayFocus(
+                        OverlayPhase.RUNNING,
+                        step = "在后台操作相册",
+                        thought = "先找到截图文件夹，再按月份归档",
+                    )
                 shown = true
             }
         val expanded =
             CapsuleState().apply {
-                focus = FakeFocus(OverlayPhase.PAUSED, step = "已暂停", thought = "")
+                focus = FakeOverlayFocus(OverlayPhase.PAUSED, step = "已暂停", thought = "")
                 shown = true
                 this.expanded = true
             }
@@ -83,7 +80,7 @@ class CapsuleShots : ShotTest() {
         val collapsed =
             CapsuleState().apply {
                 focus =
-                    FakeFocus(
+                    FakeOverlayFocus(
                         OverlayPhase.RUNNING,
                         step = "在后台操作相册",
                         thought = "先找到截图文件夹",
@@ -94,7 +91,7 @@ class CapsuleShots : ShotTest() {
         val expanded =
             CapsuleState().apply {
                 focus =
-                    FakeFocus(
+                    FakeOverlayFocus(
                         OverlayPhase.CONTROLLING,
                         step = "你在接管",
                         thought = "",
@@ -115,7 +112,7 @@ class CapsuleShots : ShotTest() {
         Fixtures.readyHub(app)
         val screen = fakeScreen()
         fun bridge() =
-            FakeFocus(
+            FakeOverlayFocus(
                 OverlayPhase.RUNNING,
                 step = "点按「截图」",
                 thought = "电脑在操作 · 相册",
@@ -141,30 +138,14 @@ class CapsuleShots : ShotTest() {
         compose.onNodeWithContentDescription(Strings.overlayStop()).assertExists()
     }
 
-    /** Zeta 里的对话展开后有“补充”和可点开的对话标题（和 [bridgeClient] 对照）。 */
-    @Test
-    fun conversationHasSupplementAndTitle() {
-        Fixtures.readyHub(app)
-        val expanded =
-            CapsuleState().apply {
-                focus = FakeFocus(OverlayPhase.RUNNING, step = "在后台操作相册", thought = "")
-                shown = true
-                this.expanded = true
-            }
-        compose.setContent {
-            ZetaTheme(windowBackdrop = false) { StatusCapsule(expanded, NoControls) }
-        }
-        compose.onNodeWithContentDescription(Strings.overlaySupplement()).assertExists()
-        compose.onNodeWithText("整理相册里的截图").assertExists()
-    }
-
     /** 展开后点了“补充”：输入框和取消 / 发送。 */
     @Test
     fun supplementInput() {
         Fixtures.readyHub(app)
         val input =
             CapsuleState().apply {
-                focus = FakeFocus(OverlayPhase.RUNNING, step = "在后台操作相册", thought = "先找到截图文件夹")
+                focus =
+                    FakeOverlayFocus(OverlayPhase.RUNNING, step = "在后台操作相册", thought = "先找到截图文件夹")
                 shown = true
                 expanded = true
                 inputMode = true
@@ -182,7 +163,7 @@ class CapsuleShots : ShotTest() {
                         .padding(vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
-                for (state in states) StatusCapsule(state, NoControls)
+                for (state in states) StatusCapsule(state, NoCapsuleControls)
             }
         }
     }
@@ -263,67 +244,5 @@ class CapsuleShots : ShotTest() {
         override fun exitValue(): Int = 0
 
         override fun destroy() = Unit
-    }
-
-    private class FakeFocus(
-        override val phase: OverlayPhase,
-        override val step: String,
-        override val thought: String,
-        override val screen: VirtualScreen? = null,
-        override val title: String = "整理相册里的截图",
-        override val inZeta: Boolean = true,
-    ) : OverlayFocus {
-        override val appName = "相册"
-        override val actingOnMain = false
-        override val userControlling = phase == OverlayPhase.CONTROLLING
-        override val touches: SharedFlow<TouchMark> = MutableSharedFlow()
-
-        override fun takeOver() = Unit
-
-        override fun resumeAuto() = Unit
-
-        override fun pause() = Unit
-
-        override fun resume() = Unit
-
-        override fun stop() = Unit
-
-        override fun supplement(text: String) = Unit
-
-        override fun userTap(x: Float, y: Float, longPress: Boolean) = Unit
-
-        override fun userSwipe(
-            startX: Float,
-            startY: Float,
-            endX: Float,
-            endY: Float,
-            durationMs: Int,
-        ) = Unit
-
-        override fun handoffToMain() = Unit
-
-        override fun openInZeta() = Unit
-    }
-
-    private object NoControls : CapsuleControls {
-        override fun toggle() = Unit
-
-        override fun collapse() = Unit
-
-        override fun onCollapsedSettled() = Unit
-
-        override fun onExitSettled() = Unit
-
-        override fun setInputMode(enabled: Boolean) = Unit
-
-        override fun reportContentHeight(px: Int) = Unit
-
-        override fun onScreenChanged() = Unit
-
-        override fun takeOver() = Unit
-
-        override fun fullscreen(stage: Rect, frame: VirtualScreen.Frame?) = Unit
-
-        override fun openInZeta() = Unit
     }
 }
