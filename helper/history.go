@@ -273,11 +273,9 @@ func (r *historyReader) forkedCommand(row any) {
 		return
 	}
 	delete(r.forked, r.prompt)
-	id := transcript.ForkedCommandID(agent)
-	r.add(obj{"type": "assistant", "message": obj{"id": id, "content": []any{
-		obj{"type": "tool_use", "id": id, "name": "Skill", "input": transcript.ForkedCommandInput(r.command)}}}}, row)
-	r.add(obj{"type": "user", "message": obj{"content": []any{obj{"type": "tool_result", "tool_use_id": id, "content": ""}}},
-		"tool_use_result": obj{"agentId": agent}}, row)
+	call, result := transcript.ForkedCommandEvents(agent, r.command, false)
+	r.add(call, row)
+	r.add(result, row)
 }
 
 // forkedAgents 是这个会话里不是 Agent 一类工具发起的子代理（meta 里没有 toolUseId）：第一条记录的 promptId → 子代理 id。
@@ -287,7 +285,12 @@ func (r *historyReader) forkedAgents() map[string]string {
 		return r.forked
 	}
 	r.forked = map[string]string{}
-	dir := strings.TrimSuffix(r.path, ".jsonl") + "/subagents"
+	// 同 claudeSubagentUsages：只认真实路径在会话目录里的 subagents
+	session := realPath(strings.TrimSuffix(r.path, ".jsonl"))
+	dir := joinPath(session, "subagents")
+	if !isDirFollow(dir) || !strings.HasPrefix(realPath(dir), session+"/") {
+		return r.forked
+	}
 	_ = eachSubagent(dir, func(agent, path string, meta obj) bool {
 		if meta["toolUseId"] == nil {
 			if prompt := firstPromptID(path); prompt != "" {
