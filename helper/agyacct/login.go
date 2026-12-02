@@ -23,7 +23,8 @@ const (
 	CodeNoLogin         = "no_login"
 )
 
-const (
+// 登录各步的时限；单测调短。
+var (
 	loginURLWait    = 30 * time.Second
 	loginCodeWait   = time.Minute
 	loginLife       = 15 * time.Minute
