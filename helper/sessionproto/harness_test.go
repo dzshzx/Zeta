@@ -58,10 +58,10 @@ func TestHarnessInfoIn(t *testing.T) {
 	}
 }
 
-// 按名字找：空串是默认工具，别的照原样比，新核心下发的新工具也找得到。
+// 按名字找：空串是默认工具，不分大小写和首尾空白，新核心下发的新工具也找得到。
 func TestFindHarness(t *testing.T) {
 	list := []HarnessInfo{{Name: HarnessClaude}, {Name: "nova"}}
-	for name, want := range map[string]string{"": HarnessClaude, "claude": HarnessClaude, "nova": "nova"} {
+	for name, want := range map[string]string{"": HarnessClaude, " ": HarnessClaude, "claude": HarnessClaude, " Claude ": HarnessClaude, "nova": "nova"} {
 		if got, ok := FindHarness(list, name); !ok || got.Name != want {
 			t.Errorf("FindHarness(%q) = %q %v", name, got.Name, ok)
 		}
