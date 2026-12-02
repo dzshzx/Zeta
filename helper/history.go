@@ -116,8 +116,8 @@ type historyReader struct {
 	hooks     []pendingHook // 还没接上的 hook 附加上下文，见 hookContext
 
 	path    string            // 会话记录，找在子代理里跑的命令的记录用
-	prompt  string            // 最近一条主线上用户消息的 promptId
-	command string            // 最近一条用户消息是斜杠命令时的命令名
+	prompt  string            // 最近一条主线上用户消息的 promptId（没有时为空）
+	command string            // 同一条消息是斜杠命令时的命令名
 	forked  map[string]string // 在子代理里跑的命令：promptId → 子代理 id，用到时才读（forkedAgents）
 }
 
@@ -185,9 +185,6 @@ func (r *historyReader) record(o obj, number int) {
 	message := asObj(o["message"])
 	content = message["content"]
 	if kind == "user" {
-		if prompt := asString(o["promptId"]); prompt != "" {
-			r.prompt = prompt
-		}
 		r.user(o, content, number, row)
 		return
 	}
@@ -349,7 +346,10 @@ func (r *historyReader) user(o obj, content any, number int, row any) {
 	}
 	if text != "" {
 		r.compacted = false
-		r.command, _ = transcript.ForkedCommandName(text)
+		if o["type"] == "user" { // 排队插进来的附件行不算：命令和 promptId 要出自同一条
+			r.prompt = asString(o["promptId"])
+			r.command, _ = transcript.ForkedCommandName(text)
+		}
 	}
 	blocks := imageRefs(content, number)
 	if text != "" {

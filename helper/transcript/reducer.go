@@ -423,6 +423,16 @@ func (r *Reducer) MarkSubagent(toolUseID, agent string) bool {
 	return changed
 }
 
+// KeepToolsOf 接过 old 的工具调用索引（old 的条目接在这份后面时用）：载入历史期间实时来的、还没有结果的调用，
+// 结果来了照样回填到它那一步。这份里已有的调用不动。
+func (r *Reducer) KeepToolsOf(old *Reducer) {
+	for id, ref := range old.tools {
+		if _, ok := r.tools[id]; !ok {
+			r.tools[id] = ref
+		}
+	}
+}
+
 // SubagentID 是工具调用 toolUseID 起的子代理的 id，不知道时为空。
 func (r *Reducer) SubagentID(toolUseID string) string {
 	if ref, ok := r.tools[toolUseID]; ok {

@@ -330,16 +330,23 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 			"<local-command-stdout>"+text+"</local-command-stdout>", uuid)
 	}
 	writeLines(t, file,
+		// 被打断、没写输出的那一次：它的子代理不该被后面别的命令认领
+		user("u0", "p0", "/code-review"),
 		user("c1", "p1", "<local-command-caveat>Caveat: the command below was run directly in Claude Code.</local-command-caveat>"),
 		user("u1", "p1", "/code-review low"),
+		// 跑着的时候排队插进来的命令不改命令名
+		`{"type":"attachment","attachment":{"type":"queued_command","prompt":"/context"},"uuid":"q1"}`,
 		output("o1", "calc.py:2 — important"),
-		user("u2", "p2", "/context"),
+		`{"type":"user","message":{"role":"user","content":"/context"},"uuid":"u2"}`,
 		output("o2", "context usage"),
 	)
 	dir := e.root + "/-p/" + session + "/subagents/"
 	writeLines(t, dir+"agent-ae97b81ce0b0e991b.jsonl",
 		`{"type":"user","isSidechain":true,"agentId":"ae97b81ce0b0e991b","promptId":"p1","message":{"role":"user","content":"review"}}`)
 	writeFile(t, dir+"agent-ae97b81ce0b0e991b.meta.json", `{"agentType":"general-purpose","requestShape":"foreground"}`)
+	writeLines(t, dir+"agent-a000000000000000c.jsonl",
+		`{"type":"user","isSidechain":true,"agentId":"a000000000000000c","promptId":"p0","message":{"role":"user","content":"review"}}`)
+	writeFile(t, dir+"agent-a000000000000000c.meta.json", `{"agentType":"general-purpose"}`)
 	// Agent 发起的子代理第一条也可能是同一个 promptId，meta 里有 toolUseId，不算
 	writeLines(t, dir+"agent-b000000000000000a.jsonl",
 		`{"type":"user","isSidechain":true,"agentId":"b000000000000000a","promptId":"p2","message":{"role":"user","content":"x"}}`)
@@ -361,7 +368,9 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 		}
 	}
 	want := []string{
+		"user /code-review",
 		"user /code-review low",
+		"user /context",
 		"调用 forked-command:ae97b81ce0b0e991b Skill map[skill:code-review]",
 		"结果 forked-command:ae97b81ce0b0e991b ae97b81ce0b0e991b",
 		"assistant calc.py:2 — important",
