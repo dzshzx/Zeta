@@ -62,6 +62,10 @@ func TestBuildModelMenuAndEffortSpec(t *testing.T) {
 	if len(choices) != 3 || choices[2].Older != true || choices[2].Value != "claude-opus-4-5" {
 		t.Fatalf("unexpected BuildModelChoices: %+v", choices)
 	}
+	// 完整 ID 的可读名由中枢给（按模型存的思考强度照它说是哪个模型）
+	if choices[2].IDName != "Opus 4.5" || choices[1].IDName != "Haiku 4.5" {
+		t.Fatalf("完整 ID 的名字：%q %q", choices[2].IDName, choices[1].IDName)
+	}
 	if !slices.Equal(choices[1].EffortLevels, []string{}) {
 		t.Fatalf("expected empty non-nil effortLevels for haiku: %#v", choices[1].EffortLevels)
 	}
