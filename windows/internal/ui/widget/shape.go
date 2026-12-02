@@ -28,7 +28,6 @@ var (
 	ShapeComposer = Rounded(28, 2.5) // 输入栏、排队条
 	ShapeRow      = Rounded(10, 2.5) // 侧栏的会话行、聊天里的步骤卡
 	ShapeBlock    = Rounded(16, 2.5) // 代码块、命令块
-	ShapeField    = Rounded(8, 2.5)  // 输入框
 	ShapeBubble   = Rounded(18, 2.5) // 用户消息的气泡，四角一样（同 ChatGPT，没有小尾巴）
 )
 

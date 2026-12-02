@@ -140,8 +140,8 @@ func snapshot() map[string]any {
 	reset := time.Now().Add(2*time.Hour - 30*time.Second).UTC()
 	return map[string]any{
 		"windows": []map[string]any{
-			{"kind": "weekly_all", "label": "每周 · 全部模型", "used": 0.86, "resetsAt": reset, "severity": "warning", "active": true},
-			{"kind": "weekly_scoped", "label": "每周 · Fable", "used": 0.40, "resetsAt": reset, "severity": "normal"},
+			{"kind": "weekly_all", "label": "每周 · 全部模型", "labelCode": "quotaWeeklyAll", "used": 0.86, "resetsAt": reset, "severity": "warning", "active": true},
+			{"kind": "weekly_scoped", "label": "每周 · Fable", "labelCode": "quotaWeeklyScoped", "scope": "Fable", "used": 0.40, "resetsAt": reset, "severity": "normal"},
 		},
 		"subscription": "max", "updatedAt": time.Now().UTC(),
 	}

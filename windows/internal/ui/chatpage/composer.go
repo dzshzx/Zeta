@@ -537,9 +537,13 @@ func (a *Page) usageButton(c *ui.Context, p *chatPane, spec chat.ModelMenuSpec) 
 			ui.Scroll(c.Key("usage-body")).FillWidth().MaxHeight(usagePanelHeight(winH)).Padding(0, widget.ScrollbarTrack, 0, 0).Label(locales.ComposerUsage()).Children(func() {
 				ui.Column(c).FillWidth().Gap(10).Children(func() { a.usageDetails(c, p, spec) })
 			})
-			widget.SmallButton(c, locales.ComposerCompact()).Disabled(!p.connected || p.state.Busy).OnClick(func() {
-				p.usage = false
-				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Compact(ctx) })
+			// 和上面滚动的内容之间一条分隔线、右边同样让出滚动条的位置：内容滚到按钮上沿是被截住，不是被盖住
+			ui.Column(c).FillWidth().Padding(0, widget.ScrollbarTrack, 0, 0).Gap(10).Children(func() {
+				ui.Divider(c)
+				widget.SmallButton(c, locales.ComposerCompact()).Disabled(!p.connected || p.state.Busy).OnClick(func() {
+					p.usage = false
+					a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.Compact(ctx) })
+				})
 			})
 		})
 	})

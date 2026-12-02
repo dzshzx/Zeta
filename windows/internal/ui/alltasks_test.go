@@ -1,15 +1,17 @@
 package ui
 
 import (
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
 
-// oneTask 是一个在跑的后台命令（chatpage 的测试里同名的两个任务的第一个）。
-const oneTask = `"process":true,"tasks":[
+// oneTask 是一个在跑的后台命令（chatpage 的测试里同名的两个任务的第一个），按测试的时钟已经跑了 2 分 05 秒。
+var oneTask = `"process":true,"tasks":[
 {"id":"b1","type":"local_bash","kind":"command","description":"监听构建日志","command":"tail -f build.log","tool_use_id":"toolu_b1",
- "state":"running","running":true,"readable":true}]`
+ "started_at":` + strconv.FormatInt(now.Add(-125*time.Second).UnixMilli(), 10) + `,"state":"running","running":true,"readable":true}]`
 
 // 面板里开着任务页时离开（进设置再回来）：回到的是聊天，不是那一页，也不再看着输出。
 func TestLeavingAllTasksClosesItsPages(t *testing.T) {

@@ -372,7 +372,7 @@ func effortSummary(d coreapi.Defaults, name string) string {
 func (p *Page) runSection(c *ui.Context) {
 	dev := p.opts.Device
 	h := p.harness()
-	widget.Group(c, h.Names.Short, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
+	widget.Group(c, h.Names.Title, locales.ClaudecfgClaudeFooter(h.Names.Command), func(l *widget.List) {
 		if h.Caps.AutoCompact {
 			p.compactRows(c, l, dev)
 		}

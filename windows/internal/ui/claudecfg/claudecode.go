@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 )
@@ -27,7 +28,7 @@ type claudeState struct {
 	loaded  bool
 	version string // 空是没装
 	action  cliAction
-	note    string // 读版本或上次更新/安装的结果，没有时为空
+	note    func() string // 读版本没成或上次更新/安装的结果，显示时按界面现在的语言出字；没有时为 nil
 }
 
 // loadClaude 读这台主机上当前工具（claude 或 agy）的版本（打开设备页时）。
@@ -37,24 +38,29 @@ func (p *Page) loadClaude() {
 		return func() {
 			p.claude.loaded = err == nil
 			p.claude.version = v
-			p.claude.note = ""
+			p.claude.note = nil
 			if err != nil {
-				p.claude.note = locales.ClaudecfgClaudeVersionFailed(err.Error())
+				p.claude.note = func() string { return locales.ClaudecfgClaudeVersionFailed(clientlocales.ErrorText(err)) }
 			}
 		}
 	})
 }
 
-// claudeRow 是 CLI 版本与安装/更新一行：右边版本和「安装」/「更新」，说明是上次的结果。
+// claudeRow 是 CLI 版本与安装/更新一行：右边版本和「安装」/「更新」，说明是上次的结果。版本没读到时只有说明，不给按钮。
 func (p *Page) claudeRow(l *widget.List) {
 	c := l.Context()
 	st := &p.claude
-	summary := st.note
+	title := p.harness().Names.CLI
+	summary := clientlocales.Now(st.note)
 	switch st.action {
 	case cliInstalling:
 		summary = locales.ClaudecfgClaudeInstalling()
 	case cliUpdating:
 		summary = locales.ClaudecfgClaudeUpdating()
+	}
+	if !st.loaded && st.note != nil {
+		l.Row(widget.Row{Title: title, Summary: summary})
+		return
 	}
 	value := "…"
 	if st.loaded {
@@ -63,7 +69,6 @@ func (p *Page) claudeRow(l *widget.List) {
 			value = locales.ClaudecfgClaudeNotInstalled()
 		}
 	}
-	title := p.harness().Names.CLI
 	action, actionLabel := cliUpdating, locales.ClaudecfgClaudeUpdate()
 	if st.loaded && st.version == "" {
 		action, actionLabel = cliInstalling, locales.ClaudecfgClaudeInstall()
@@ -78,7 +83,7 @@ func (p *Page) runCLI(action cliAction) {
 	if !p.claude.loaded || p.claude.action != cliIdle {
 		return
 	}
-	p.claude.action, p.claude.note = action, ""
+	p.claude.action, p.claude.note = action, nil
 	exec := p.opts.Core.UpdateCLI
 	failNote := locales.ClaudecfgClaudeUpdateFailed
 	doneNote := updateNote
@@ -92,11 +97,12 @@ func (p *Page) runCLI(action cliAction) {
 		return func() {
 			p.claude.action = cliIdle
 			if err != nil {
-				p.claude.note = failNote(err.Error())
+				p.claude.note = func() string { return failNote(clientlocales.ErrorText(err)) }
 				return
 			}
 			p.claude.version = u.Version
-			p.claude.note = doneNote(u, p.harness().Names)
+			names := p.harness().Names
+			p.claude.note = func() string { return doneNote(u, names) }
 			if u.OK && u.Version != "" && p.opts.OnCLIChanged != nil {
 				p.opts.OnCLIChanged()
 			}

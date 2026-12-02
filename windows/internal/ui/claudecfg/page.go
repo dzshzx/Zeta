@@ -333,16 +333,9 @@ func field(l *widget.List, key string, value *string, label, placeholder string,
 	return in
 }
 
-// area 是多行的输入框（widget.Input 的样子：淡灰底、平滑圆角，有焦点时主题色细边），最少 min 行、最多 max 行。
+// area 是多行的输入框（widget.TextArea），行距放宽些，最少 min 行、最多 max 行。
 func area(c *ui.Context, value *string, minLines, maxLines int) ui.Element {
-	k := widget.Of(c)
-	in := ui.TextAreaBase(c, value).Lines(minLines, maxLines).Padding(8, 12).FontSize(widget.SizeBodyM).LineHeight(1.5).
-		PlaceholderColor(k.Tertiary).FocusRing(false)
-	surface := widget.Surface{Shape: widget.ShapeField, Fill: k.Edge}
-	if in.Focused() {
-		surface.Edge = k.Primary
-	}
-	return surface.Paint(in)
+	return widget.TextArea(c, value, minLines, maxLines).LineHeight(1.5)
 }
 
 // dialog 是填表的对话框（widget.Dialog）：标题、fn 排的内容（离两边 24），底下 buttons 画的一排按钮

@@ -48,10 +48,10 @@ func TestDiagnosticsPage(t *testing.T) {
 	f.see(t, "对话进程的错误输出", "CLI 调试日志", "old.log", "d1.txt", "导出诊断包")
 	f.notSee(t, "box · 对话进程的错误输出") // 只有一台时组名不带设备名
 
-	// 点开在跑的那个：看到的是原文（看日志不打码），Esc 先回到清单
+	// 点开在跑的那个：看到的先打了码（同手机版），Esc 先回到清单
 	f.click(t, "修登录")
-	raw := "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n"
-	f.until(t, "读到内容", func() bool { return f.shows(raw) })
+	f.until(t, "读到内容", func() bool { return f.shows("MCP 连不上：Authorization: Bearer " + redact.Mask + "\nboom\n") })
+	f.notSee(t, "MCP 连不上：Authorization: Bearer fake-token-1\nboom\n")
 	f.see(t, "复制", "刷新")
 	f.notSee(t, "Esc") // 这时 Esc 回到清单，「返回应用」旁边不标
 	f.tt.Key(0, ui.KeyEscape)

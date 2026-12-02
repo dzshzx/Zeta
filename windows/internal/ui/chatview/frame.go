@@ -49,6 +49,14 @@ func (ch *Chat) header(c *ui.Context) {
 	}
 }
 
+// surface 是条目底下的颜色：Framed 时是卡片的底色，否则是窗口的底色。
+func (ch *Chat) surface(c *ui.Context) ui.Color {
+	if ch.Framed {
+		return widget.Of(c).Card
+	}
+	return widget.Of(c).Window
+}
+
 // cardSegment 是卡片里一行的那一段：白底，只有第一段画上面的圆角、最后一段画下面的圆角，几段连成一张卡片。
 // 卡片两边让出 16，里边上 12、下 16、两边 24。
 func cardSegment(c *ui.Context, first, last bool) ui.Element {
