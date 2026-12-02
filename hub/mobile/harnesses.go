@@ -16,38 +16,41 @@ type harnessesParams struct {
 
 func init() {
 	reading("harnesses", func(c *Core, p harnessesParams) (any, error) {
-		return sessionproto.HarnessesReply{Harnesses: *c.harnessesIn(p.Backend, i18n.Locale())}, nil
+		return sessionproto.HarnessesReply{Harnesses: *c.harnesses(p.Backend)}, nil
 	})
 }
 
 // saidHarnesses 是一份描述按一种语言说好的结果，按设备缓存（Core.said，只在核心的 goroutine 上读写）。
 type saidHarnesses struct {
-	src  *sessionproto.HarnessInfo // 说的是哪一份（hub.Harnesses 给的切片的头一项；同一份描述给的总是同一个切片）
+	src  *sessionproto.HarnessInfo // 说的是哪一份：那份切片的头一项（中枢给的同一份描述总是同一个切片，换了一份才换）
 	lang string
 	out  *[]sessionproto.HarnessInfo
 }
 
-// harnessesIn 是设备 backend（空是中枢编进去的那份）的工具描述按语言 lang 说好的。描述和语言都没变时给上次的同一个指针，
+// harnesses 是设备 backend（空是中枢编进去的那份）的工具描述，按现在的界面语言说好。描述和语言都没变时给上次的同一个指针，
 // 所以带着它的 Device 仍能用 == 比较（state.delta 靠它判断设备变了没有），也不用每次出状态都重说一遍。
-func (c *Core) harnessesIn(backend, lang string) *[]sessionproto.HarnessInfo {
-	src := hub.BuiltinHarnesses()
+func (c *Core) harnesses(backend string) *[]sessionproto.HarnessInfo {
+	src, lang := hub.BuiltinHarnesses(), i18n.Locale()
 	if backend != "" {
 		src = c.hub.Harnesses(backend)
 	}
-	if c.said == nil {
-		c.said = map[string]saidHarnesses{}
-	}
-	if s, ok := c.said[backend]; ok && s.lang == lang && len(src) > 0 && s.src == &src[0] {
+	head := &src[0] // 中枢给的描述不会是空的（编进去的那份不空，核心答空的不存）
+	if s, ok := c.said[backend]; ok && s.src == head && s.lang == lang {
 		return s.out
 	}
 	out := make([]sessionproto.HarnessInfo, len(src))
 	for i, h := range src {
 		out[i] = h.In(lang)
 	}
-	s := saidHarnesses{lang: lang, out: &out}
-	if len(src) > 0 {
-		s.src = &src[0]
+	c.said[backend] = saidHarnesses{src: head, lang: lang, out: &out}
+	return &out
+}
+
+// forgetRemovedHarnesses 丢掉已经删掉的设备的缓存（state 里调）。
+func (c *Core) forgetRemovedHarnesses() {
+	for id := range c.said {
+		if _, ok := c.hub.Host(id); id != "" && !ok {
+			delete(c.said, id)
+		}
 	}
-	c.said[backend] = s
-	return s.out
 }

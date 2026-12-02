@@ -30,13 +30,6 @@ func otherTool(name string, said locales.Msg) sessionproto.HarnessTool {
 	return sessionproto.HarnessTool{Name: name, Label: said.In(""), LabelCode: said.Key}
 }
 
-// capsInfo 是 Caps 在描述里的样子；effort、pages 由各工具补。
-func capsInfo(c Caps) sessionproto.HarnessCaps {
-	return sessionproto.HarnessCaps{MCPPanel: c.MCPControl, Sandbox: c.Sandbox, AllowAll: c.AllowAll, AutoCompact: c.AutoCompact,
-		ContextWindow: c.ContextWindow, AutoMemory: c.AutoMemory, SkillToggle: c.SkillToggle, ToolPermission: c.ToolPermission,
-		AutoTitle: c.AutoTitle, InProcessQuota: c.InProcessQuota, RuleFiles: c.RuleFiles, SubagentEffort: c.SubagentEffort}
-}
-
 // subagentModelsHead 是两种工具模型菜单都有的前两项：不写、跟随主对话。
 func subagentModelsHead() []sessionproto.HarnessOption {
 	return []sessionproto.HarnessOption{option("", locales.M("harnessModelDefault")), option("inherit", locales.M("harnessModelInherit"))}
@@ -47,8 +40,6 @@ func (claude) Info() sessionproto.HarnessInfo { return claudeInfo() }
 
 var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	c := claude{}
-	caps := capsInfo(c.Caps())
-	caps.Effort, caps.EffortLevels = sessionproto.EffortFixed, sessionproto.EffortLevels
 	return sessionproto.HarnessInfo{
 		Name:  c.Name(),
 		Names: sessionproto.HarnessNames{Title: c.DisplayName(), Short: "Claude", CLI: "Claude Code", Command: "claude"},
@@ -57,7 +48,7 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Login:           sessionproto.LoginCodeWithState,
 		Relay:           sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
 		RuleExample:     "Bash(npm run test:*)",
-		Caps:            caps,
+		Caps:            c.Caps().HarnessCaps,
 		PermissionModes: []string{"default", "acceptEdits", "plan", "auto", "bypassPermissions"},
 		DefaultMode:     "default",
 		SubagentModels: append(subagentModelsHead(), fixed("sonnet", "Sonnet"), fixed("opus", "Opus"),
@@ -76,10 +67,6 @@ func (agy) Info() sessionproto.HarnessInfo { return agyInfo() }
 
 var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 	a := agy{}
-	caps := capsInfo(a.Caps())
-	caps.Effort = sessionproto.EffortPerModel
-	caps.Pages = []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks,
-		sessionproto.PageAgySidecars}
 	return sessionproto.HarnessInfo{
 		Name:  a.Name(),
 		Names: sessionproto.HarnessNames{Title: a.DisplayName(), Short: "Antigravity", CLI: "Antigravity CLI", Command: "agy"},
@@ -88,10 +75,10 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		Login:           sessionproto.LoginCodeOrURL,
 		Relay:           sessionproto.HarnessRelay{Protocol: "Gemini API", KeyHint: "AIza…", URLOptional: true},
 		RuleExample:     "command(git status)",
-		Caps:            caps,
+		Caps:            a.Caps().HarnessCaps,
 		PermissionModes: []string{"default", "acceptEdits", "plan", "auto"},
 		DefaultMode:     "auto",
-		ToolPermissions: []string{"request-review", "proceed-in-sandbox", "always-proceed", "strict"},
+		ToolPermissions: []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict},
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
 		Tools: []sessionproto.HarnessTool{
@@ -113,3 +100,20 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		},
 	}
 })
+
+// Antigravity 的默认工具放行（settings.json 的 toolPermission）取值，描述里的 ToolPermissions 按配置页的顺序列它们。
+const (
+	AgyToolRequestReview    = "request-review"
+	AgyToolProceedInSandbox = "proceed-in-sandbox"
+	AgyToolAlwaysProceed    = "always-proceed"
+	AgyToolStrict           = "strict"
+)
+
+// Infos 是全部工具的描述，顺序同 All（默认工具在最前）：system.harnesses 的结果，也是中枢编进去的那份。
+func Infos() []sessionproto.HarnessInfo {
+	out := make([]sessionproto.HarnessInfo, len(All))
+	for i, h := range All {
+		out[i] = h.Info()
+	}
+	return out
+}

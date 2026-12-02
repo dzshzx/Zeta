@@ -69,7 +69,4 @@ func TestFindHarness(t *testing.T) {
 	if _, ok := FindHarness(list, HarnessAgy); ok {
 		t.Error("没下发的工具不该查到")
 	}
-	if !KnownHarness(HarnessAgy) || KnownHarness("nova") || KnownHarness("") {
-		t.Error("KnownHarness")
-	}
 }

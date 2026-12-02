@@ -145,7 +145,7 @@ type Chat struct {
 	Recalled *coreapi.Message `json:"recalled,omitempty"`
 }
 
-func (c *Core) device(x sshlink.Host, lang string) Device {
+func (c *Core) device(x sshlink.Host) Device {
 	h := c.hub
 	return Device{
 		ID:             x.ID,
@@ -162,7 +162,7 @@ func (c *Core) device(x sshlink.Host, lang string) Device {
 		Key:            x.Key,
 		DefaultHarness: h.DefaultHarness(x.ID),
 		Unavailable:    h.Unavailable(x.ID),
-		Harnesses:      c.harnessesIn(x.ID, lang),
+		Harnesses:      c.harnesses(x.ID),
 	}
 }
 
@@ -181,8 +181,9 @@ func (c *Core) state() State {
 		st.Listed = h.Backend()
 	}
 	for _, x := range h.Hosts() {
-		st.Devices = append(st.Devices, c.device(x, locale))
+		st.Devices = append(st.Devices, c.device(x))
 	}
+	c.forgetRemovedHarnesses()
 	var current hostlink.Session
 	var local hub.Local
 	if ch := h.Chat(); ch != nil {

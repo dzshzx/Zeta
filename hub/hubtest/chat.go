@@ -364,9 +364,5 @@ func (l *ChatLink) HarnessAsks() int {
 
 // builtinHarnesses 是同一份源码构建的核心给的 system.harnesses 结果。
 func builtinHarnesses() (json.RawMessage, error) {
-	out := sessionproto.HarnessesReply{}
-	for _, h := range harnessdef.All {
-		out.Harnesses = append(out.Harnesses, h.Info())
-	}
-	return json.Marshal(out)
+	return json.Marshal(sessionproto.HarnessesReply{Harnesses: harnessdef.Infos()})
 }

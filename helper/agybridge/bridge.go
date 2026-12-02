@@ -19,6 +19,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/claudecfg"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -504,7 +505,7 @@ func (b *bridge) ensureSession() error {
 			b.catalog = cat
 		}
 		b.applyConfigOptions(res.ConfigOptions)
-		b.allowAllLocked = settings.toolPermission == claudecfg.AgyToolAlwaysProceed
+		b.allowAllLocked = settings.toolPermission == harnessdef.AgyToolAlwaysProceed
 		b.sessionID = res.SessionID
 		b.resumed = resumed
 		b.media.baseline(mediaBefore)

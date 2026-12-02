@@ -383,7 +383,7 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 		DefaultMode:    (&defaultModeCache{path: settings, parse: claudecfg.AgyDefaultModeFromSettings}).get,
 		Quota:          newQuotaSink(quota, quotaChanged),
 		QueryQuota:     func() (json.RawMessage, error) { return quota.fetchUsage(context.Background()) },
-		AllowAllLocked: func() bool { return toolPermission() == claudecfg.AgyToolAlwaysProceed },
+		AllowAllLocked: func() bool { return toolPermission() == harnessdef.AgyToolAlwaysProceed },
 		Artifacts:      func(session string) []agystore.ArtifactInfo { return artifacts.List(e.agy, session) },
 		ReadArtifact: func(session, name string) (agystore.ArtifactContent, error) {
 			return agystore.ReadArtifact(e.agy, session, name)
@@ -501,12 +501,8 @@ func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, 
 
 func (agyHarness) resumeCommand(id string) string { return "agy --conversation " + id }
 
-// systemHarnessesMethod 做 system.harnesses：核心认得的每种工具的描述（docs/core.md「工具描述」），默认工具排在最前。
+// systemHarnessesMethod 做 system.harnesses：核心认得的每种工具的描述（harnessdef.Infos，docs/core.md「工具描述」）。
 // 叫法按源语言写、带种类码，不按这条连接的语言说：中枢缓存着它，换了界面语言时自己重说。
 func systemHarnessesMethod(*env, oneShotParams) (any, error) {
-	out := sessionproto.HarnessesReply{Harnesses: []sessionproto.HarnessInfo{}}
-	for _, h := range harnessdef.All {
-		out.Harnesses = append(out.Harnesses, harnessOf(h).Info())
-	}
-	return out, nil
+	return sessionproto.HarnessesReply{Harnesses: harnessdef.Infos()}, nil
 }

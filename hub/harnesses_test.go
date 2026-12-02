@@ -29,8 +29,8 @@ func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest
 	return l
 }
 
-// 没连上过时是中枢编进去的那份；连上后是那台核心下发的，原样存着（不认识的工具也留着，各端自己忽略），
-// 额度只订阅认得的工具。
+// 没连上过时是中枢编进去的那份；连上后是那台核心下发的，原样存着（不认识的工具也留着，各端自己忽略）；
+// 没答成时留着上次的。额度每次连上都照编进去的那份订阅，不看核心下发的。
 func TestHarnessesFromCore(t *testing.T) {
 	f := newChatFixture(t)
 	if got := f.hub.Harnesses("没有这台"); !reflect.DeepEqual(got, BuiltinHarnesses()) {
@@ -53,19 +53,18 @@ func TestHarnessesFromCore(t *testing.T) {
 	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
 		t.Errorf("核心没下发的工具应是零值：%+v", agy)
 	}
-	// 只订阅认得的 claude 一种：nova 不认识（交给 WithHarness 会被当成默认工具再订阅一次），agy 核心没下发
-	if watches := l.QuotaWatches()[start:]; len(watches) != 1 || watches[0].Str("harness") != "" {
+	// 照编进去的订阅：claude 和 agy 各一次；nova 不认识，不订阅（交给 WithHarness 会被当成默认工具再订阅一次）
+	if watches := l.QuotaWatches()[start:]; len(watches) != 2 || watches[0].Str("harness") != "" || watches[1].Str("harness") != "agy" {
 		t.Fatalf("额度订阅：%+v", watches)
 	}
 
-	// 再连上时核心没答成：用中枢自带的，额度照它订阅
 	before := len(l.QuotaWatches())
 	f.reconnect(func() (json.RawMessage, error) { return nil, errors.New("没有这个方法") })
 	if got := f.hub.Harnesses(f.id); len(got) != 2 || got[1].Name != "nova" {
 		t.Fatalf("没答成时留着上次的：%+v", got)
 	}
 	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {
-		t.Errorf("没答成时照自带的订阅了 %d 种工具的额度", n)
+		t.Errorf("没答成时订阅了 %d 种工具的额度", n)
 	}
 }
 
