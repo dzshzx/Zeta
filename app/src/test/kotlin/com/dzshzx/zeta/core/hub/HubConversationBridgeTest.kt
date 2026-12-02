@@ -751,8 +751,8 @@ class HubConversationBridgeTest {
     }
 
     /**
-     * Antigravity 对话的本对话全部放行：开关只发 composer.set_allow_all，开着、锁定和模式清单都照中枢的输入栏状态（核心定）；设备设置里的默认
-     * 工具放行已是全部放行时开着且关不掉。Claude Code 对话没有这个开关，模式是五种。
+     * Antigravity 对话的本对话全部放行：开关经中枢发出去，开着与否、模式清单照中枢推来的输入栏状态。 模式清单和文案、设置里已是全部放行时锁定，由 hub/mobile 与
+     * helper/agybridge 的 Go 测试锁定；锁定字段的解码见 HubChatDecoderTest。
      */
     @Test
     fun agyAllowAllFollowsHubComposerState() {
@@ -762,27 +762,14 @@ class HubConversationBridgeTest {
         val conv = hub.current
         awaitMain(20_000L) { conv.view.state.key.isNotEmpty() && conv.permissionModes.size == 5 }
         assertEquals(null, conv.allowAll)
-        assertEquals("默认权限", conv.permissionModeLabel)
 
         conv.setHarness(Harnesses.AGY)
-        val agyModes = listOf("default", "acceptEdits", "plan", "auto")
         awaitMain(20_000L) {
-            conv.harness == Harnesses.AGY && conv.permissionModes.map { it.first } == agyModes
+            conv.harness == Harnesses.AGY && conv.permissionModes.size == 4 && conv.allowAll != null
         }
         assertEquals(AllowAll(on = false, locked = false), conv.allowAll)
-        assertEquals("默认模式", conv.permissionModeLabel)
         conv.setAllowAll(true)
         awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = false) }
-        conv.setAllowAll(false)
-        awaitMain(20_000L) { conv.allowAll == AllowAll(on = false, locked = false) }
-
-        // 设置里已是全部放行：开着、锁定，关了也照样开着
-        File(env.home, ".gemini/antigravity-cli")
-            .apply { mkdirs() }
-            .resolve("settings.json")
-            .writeText("""{"toolPermission":"always-proceed"}""")
-        conv.setAllowAll(false)
-        awaitMain(20_000L) { conv.allowAll == AllowAll(on = true, locked = true) }
     }
 
     @Test

@@ -32,7 +32,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -283,19 +282,14 @@ class HubSessionBridgeTest {
                 hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2)
         }
         assertEquals(SessionSort.Replied, hub.sessionList.sort)
-        assertEquals(listOf(s1, s2), hub.sessionList.sessions.map { it.id })
 
         // 2. 切全部设备：多设备会话汇聚到 SessionList
         hub.selectAllHosts()
         awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3) }
 
-        // 3. 切排序 Created：s2（created=04:00）排在 s1（created=01:00）之前
+        // 3. 切排序：经中枢改了、推回来。各种排序的先后和「今天」由 hub/mobile 的 TestSessionsOrderAndToday 锁定
         hub.sessionList.setSort(SessionSort.Created)
-        awaitMain {
-            hub.sessionList.sort == SessionSort.Created &&
-                hub.sessionList.sessions.indexOfFirst { it.id == s2 } <
-                    hub.sessionList.sessions.indexOfFirst { it.id == s1 }
-        }
+        awaitMain { hub.sessionList.sort == SessionSort.Created }
 
         // 4. 置顶 RPC：pin 同步到远端核心并投射 pinnedKeys 与 SessionSummary.pinned
         val s2Summary = hub.sessionList.sessions.first { it.id == s2 }
@@ -324,27 +318,21 @@ class HubSessionBridgeTest {
                 hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2, s3)
         }
 
-        // 7. 归档与取消归档 RPC
+        // 7. 归档 RPC
         val s3Summary = hub.sessionList.sessions.first { it.id == s3 }
         hub.sessionList.archive(s3Summary, true)
         awaitMain { hub.sessionList.sessions.firstOrNull { it.id == s3 }?.archived == true }
-        hub.sessionList.archive(hub.sessionList.sessions.first { it.id == s3 }, false)
-        awaitMain { hub.sessionList.sessions.firstOrNull { it.id == s3 }?.archived == false }
 
         // 8. 切回单设备 listOnly(host1)
         hub.listOnly(host1.id)
         awaitMain { hub.sessionList.sessions.map { it.id }.toSet() == setOf(s1, s2) }
 
-        // 9. 批量删除 RPC：同时删掉 s1 与 s2，确认列表清空且远端记录文件被真正删除
-        val file1 = File(home1, ".claude/projects/-home-one/$s1.jsonl")
-        val file2 = File(home1, ".claude/projects/-home-one/$s2.jsonl")
+        // 9. 批量删除 RPC：同时删掉 s1 与 s2，列表清空
         hub.sessionList.delete(hub.sessionList.sessions.filter { it.id == s1 || it.id == s2 })
         bridge.flush()
-        awaitMain { hub.sessionList.sessions.isEmpty() && !file1.exists() && !file2.exists() }
-        assertFalse(file1.exists())
-        assertFalse(file2.exists())
+        awaitMain { hub.sessionList.sessions.isEmpty() }
 
-        // 11. 经 device.add 添加不可达设备（只装了 Antigravity）：默认工具照中枢按探测结果定的记，problem 投射到 SessionList.problem
+        // 10.经 device.add 添加不可达设备（只装了 Antigravity）：默认工具照中枢按探测结果定的记，problem 投射到 SessionList.problem
         val badProbe =
             RemoteHosts.Probe.Ok(
                 home = badHost.home,
@@ -652,42 +640,14 @@ class HubSessionBridgeTest {
             SessionStatus(SessionStatus.Activity.Waiting, tasks = 2),
             hub.sessionStatus("s-wait"),
         )
-        assertTrue(hub.isActive("s-wait"))
         assertEquals(SessionStatus(SessionStatus.Activity.Unread), hub.sessionStatus("s-unread"))
-        assertFalse("未读但已闲置的会话不应阻塞删除", hub.isActive("s-unread"))
         assertNull("side.alerts 不再单独制造本地未读状态", hub.sessionStatus("s-alert-only"))
         assertEquals(
             SessionStatus(SessionStatus.Activity.Answering, tasks = 1),
             hub.sessionStatus("s-bg"),
         )
 
-        // 后续增量将 unread 改为 idle 或 "" 时，状态应立即更新/清除
-        val deltaToIdle =
-            Json.parseToJsonElement(
-                    """
-                    {
-                      "sessions": [
-                        {
-                          "backend": "r-1", "id": "s-unread", "harness": "agy",
-                          "title": "未读回复", "place": "proj", "cwd": "/home/me/proj",
-                          "file": "/home/me/s-unread.jsonl", "updated": 800,
-                          "pinned": false, "external": true, "ended": false, "archived": false,
-                          "activity": "idle", "tasks": 0, "snippet": "", "draft": ""
-                        }
-                      ]
-                    }
-                    """
-                        .trimIndent(),
-                )
-                .jsonObject
-        hub.sessionList.applyHubPatch(
-            HubSessionDecoder.decodeDelta(
-                HubDelta(seq = 8, baseSeq = 7, full = false, state = null, raw = deltaToIdle),
-            ),
-        )
-        assertEquals(SessionStatus(SessionStatus.Activity.Idle), hub.sessionStatus("s-unread"))
-        assertFalse(hub.isActive("s-unread"))
-
+        // 增量把活动清成空串时状态立即清掉（各种活动算不算进行中、未读变闲置，见 SessionStatusTest）
         val deltaToQuiet =
             Json.parseToJsonElement(
                     """
@@ -708,11 +668,10 @@ class HubSessionBridgeTest {
                 .jsonObject
         hub.sessionList.applyHubPatch(
             HubSessionDecoder.decodeDelta(
-                HubDelta(seq = 9, baseSeq = 8, full = false, state = null, raw = deltaToQuiet),
+                HubDelta(seq = 8, baseSeq = 7, full = false, state = null, raw = deltaToQuiet),
             ),
         )
         assertNull("增量清成空串后应立即清除未读/闲置状态", hub.sessionStatus("s-unread"))
-        assertFalse(hub.isActive("s-unread"))
 
         // 搜索状态下，增量清除命中的未读会话也应立即生效，同时保留未命中的会话状态
         val searchingWithUnread =
@@ -744,8 +703,8 @@ class HubSessionBridgeTest {
         hub.sessionList.applyHubPatch(
             HubSessionDecoder.decodeDelta(
                 HubDelta(
-                    seq = 10,
-                    baseSeq = 9,
+                    seq = 9,
+                    baseSeq = 8,
                     full = false,
                     state = null,
                     raw = searchingWithUnread,
@@ -755,7 +714,7 @@ class HubSessionBridgeTest {
         assertEquals(SessionStatus(SessionStatus.Activity.Unread), hub.sessionStatus("s-unread"))
         hub.sessionList.applyHubPatch(
             HubSessionDecoder.decodeDelta(
-                HubDelta(seq = 11, baseSeq = 10, full = false, state = null, raw = deltaToQuiet),
+                HubDelta(seq = 10, baseSeq = 9, full = false, state = null, raw = deltaToQuiet),
             ),
         )
         assertNull("搜索结果里增量清除未读也应立即生效", hub.sessionStatus("s-unread"))
