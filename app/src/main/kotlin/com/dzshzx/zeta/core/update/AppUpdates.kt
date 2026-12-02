@@ -85,6 +85,10 @@ internal fun autoCheckPrefs(fresh: HubPrefs?, synced: AutoCheckPrefs?): AutoChec
     fresh?.let { AutoCheckPrefs(it.autoUpdateCheck, it.updateCheckedAt, it.updateNotified) }
         ?: synced
 
+/** 上次检查的时刻 [checkedAt]（毫秒，没查过是 0）和 [now] 在 [zone] 里是同一天：今天查过了，不再自动查。 */
+internal fun checkedToday(checkedAt: Long, now: Instant, zone: ZoneId): Boolean =
+    LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), zone) == LocalDate.ofInstant(now, zone)
+
 /**
  * 应用内更新：只有官方签的包才查（[UpdateTrust]）。设置「关于」里手动查；应用回到前台时（[onForeground]）每天最多自动查一次，
  * 有新版本发一条通知，点开到「版本更新」页。不常驻、不定时唤醒。
@@ -157,8 +161,7 @@ internal class AppUpdates private constructor(private val app: Context) {
     }
 
     private fun checkedToday(checkedAt: Long): Boolean =
-        LocalDate.ofInstant(Instant.ofEpochMilli(checkedAt), ZoneId.systemDefault()) ==
-            LocalDate.now()
+        checkedToday(checkedAt, Instant.now(), ZoneId.systemDefault())
 
     private suspend fun autoCheckIfDue() {
         val hub = hub()
