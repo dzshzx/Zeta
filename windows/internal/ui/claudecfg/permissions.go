@@ -379,10 +379,8 @@ func (p *Page) ruleDialog(c *ui.Context, e *ruleEdit) {
 		labeled(c, locales.ClaudecfgPermList(), func() {
 			choice(c, "list", locales.ClaudecfgPermList(), labels, selected, e.saving, func(i int) { e.behavior = behaviors[i] })
 		})
-		placeholder, help := "Bash(git push:*)", locales.ClaudecfgPermRuleHelp()
-		if p.isAgy() {
-			placeholder, help = "command(git status)", locales.ClaudecfgAgyPermRuleHelp()
-		}
+		placeholder := p.harness().RuleExample
+		help := locales.ClaudecfgPermRuleHelp(placeholder)
 		widget.LineInput(c.Key("rule"), &e.text, 1).Placeholder(placeholder).Label(locales.ClaudecfgPermRule()).Disabled(e.saving).AutoFocus()
 		ui.Text(c, help).
 			FontSize(widget.SizeBodyXS).LineHeight(1.4).TextColor(widget.Of(c).Secondary)

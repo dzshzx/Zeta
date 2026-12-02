@@ -1333,32 +1333,38 @@ func (msgs Messages) ClaudecfgIdleMinutes(count int) string {
 	return Catalog.Format(msgs.locale, "claudecfgIdleMinutes", map[string]any{"count": count})
 }
 
-// ClaudecfgConfigTitle says "Claude Code 配置"
+// ClaudecfgConfigTitle says "{name} 配置"
 // in the language the app shows.
 //
-// 设备页上 Claude Code 配置入口那一组的标题。
-func ClaudecfgConfigTitle() string { return In(i18n.Locale()).ClaudecfgConfigTitle() }
+// 设备页配置入口一组的标题；name 是工具名。
+func ClaudecfgConfigTitle(name string) string { return In(i18n.Locale()).ClaudecfgConfigTitle(name) }
 
-// ClaudecfgConfigTitle says "Claude Code 配置"
+// ClaudecfgConfigTitle says "{name} 配置"
 // in the language of msgs.
 //
-// 设备页上 Claude Code 配置入口那一组的标题。
-func (msgs Messages) ClaudecfgConfigTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgConfigTitle", nil)
+// 设备页配置入口一组的标题；name 是工具名。
+func (msgs Messages) ClaudecfgConfigTitle(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgConfigTitle", map[string]any{"name": name})
 }
 
-// ClaudecfgConfigFooter says "此处修改的是该设备上 Claude Code 自身的配置（~/.claude），终端中的 claude 也会同步生效。"
+// ClaudecfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
 // in the language the app shows.
 //
-// Claude Code 配置一组下面的说明。
-func ClaudecfgConfigFooter() string { return In(i18n.Locale()).ClaudecfgConfigFooter() }
+// 设备页配置入口一组的说明；name 是工具名，dir
+// 是配置目录（工具描述的 files.config_dir），command
+// 是终端里的命令。
+func ClaudecfgConfigFooter(name string, dir string, command string) string {
+	return In(i18n.Locale()).ClaudecfgConfigFooter(name, dir, command)
+}
 
-// ClaudecfgConfigFooter says "此处修改的是该设备上 Claude Code 自身的配置（~/.claude），终端中的 claude 也会同步生效。"
+// ClaudecfgConfigFooter says "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。"
 // in the language of msgs.
 //
-// Claude Code 配置一组下面的说明。
-func (msgs Messages) ClaudecfgConfigFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgConfigFooter", nil)
+// 设备页配置入口一组的说明；name 是工具名，dir
+// 是配置目录（工具描述的 files.config_dir），command
+// 是终端里的命令。
+func (msgs Messages) ClaudecfgConfigFooter(name string, dir string, command string) string {
+	return Catalog.Format(msgs.locale, "claudecfgConfigFooter", map[string]any{"name": name, "dir": dir, "command": command})
 }
 
 // ClaudecfgMemory says "记忆"
@@ -1433,92 +1439,52 @@ func (msgs Messages) ClaudecfgDefaultsTitle() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsTitle", nil)
 }
 
-// ClaudecfgDefaultsFooter says "…"
+// ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
 // in the language the app shows.
 //
-// 新对话默认一组下面的说明。
-func ClaudecfgDefaultsFooter() string { return In(i18n.Locale()).ClaudecfgDefaultsFooter() }
-
-// ClaudecfgDefaultsFooter says "…"
-// in the language of msgs.
-//
-// 新对话默认一组下面的说明。
-func (msgs Messages) ClaudecfgDefaultsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", nil)
+// 「新对话默认」的说明；name 是工具名，effort
+// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空）。
+func ClaudecfgDefaultsFooter(name string, effort string, context string) string {
+	return In(i18n.Locale()).ClaudecfgDefaultsFooter(name, effort, context)
 }
 
-// ClaudecfgAgyDefaultsFooter says "用于该设备上新建的 Antigravity …"
-// in the language the app shows.
-//
-// Antigravity 新对话默认一组下面的说明。
-func ClaudecfgAgyDefaultsFooter() string { return In(i18n.Locale()).ClaudecfgAgyDefaultsFooter() }
-
-// ClaudecfgAgyDefaultsFooter says "用于该设备上新建的 Antigravity …"
+// ClaudecfgDefaultsFooter says "用于该设备上新建的 {name} …"
 // in the language of msgs.
 //
-// Antigravity 新对话默认一组下面的说明。
-func (msgs Messages) ClaudecfgAgyDefaultsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyDefaultsFooter", nil)
+// 「新对话默认」的说明；name 是工具名，effort
+// 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context
+// 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空）。
+func (msgs Messages) ClaudecfgDefaultsFooter(name string, effort string, context string) string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsFooter", map[string]any{"name": name, "effort": effort, "context": context})
 }
 
-// ClaudecfgNotRead says "尚未读取到 Claude Code 的设置"
+// ClaudecfgNotRead says "尚未读取到 {name} 的设置"
 // in the language the app shows.
 //
-// 新对话默认、默认思考强度还没读到时的一行。
-func ClaudecfgNotRead() string { return In(i18n.Locale()).ClaudecfgNotRead() }
+// 「新对话默认」还没读到时的一行；name 是工具名。
+func ClaudecfgNotRead(name string) string { return In(i18n.Locale()).ClaudecfgNotRead(name) }
 
-// ClaudecfgNotRead says "尚未读取到 Claude Code 的设置"
+// ClaudecfgNotRead says "尚未读取到 {name} 的设置"
 // in the language of msgs.
 //
-// 新对话默认、默认思考强度还没读到时的一行。
-func (msgs Messages) ClaudecfgNotRead() string {
-	return Catalog.Format(msgs.locale, "claudecfgNotRead", nil)
+// 「新对话默认」还没读到时的一行；name 是工具名。
+func (msgs Messages) ClaudecfgNotRead(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgNotRead", map[string]any{"name": name})
 }
 
-// ClaudecfgAgyNotRead says "尚未读取到 Antigravity 的设置"
+// ClaudecfgModelBuiltin says "{name} 内置默认"
 // in the language the app shows.
 //
-// Antigravity 新对话默认还没读到时的一行。
-func ClaudecfgAgyNotRead() string { return In(i18n.Locale()).ClaudecfgAgyNotRead() }
+// 默认模型下拉里「不指定」那一项；name 是工具名。
+func ClaudecfgModelBuiltin(name string) string { return In(i18n.Locale()).ClaudecfgModelBuiltin(name) }
 
-// ClaudecfgAgyNotRead says "尚未读取到 Antigravity 的设置"
+// ClaudecfgModelBuiltin says "{name} 内置默认"
 // in the language of msgs.
 //
-// Antigravity 新对话默认还没读到时的一行。
-func (msgs Messages) ClaudecfgAgyNotRead() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyNotRead", nil)
-}
-
-// ClaudecfgModelBuiltin says "Claude Code 内置默认"
-// in the language the app shows.
-//
-// 默认模型下拉的第一项：不设，用 Claude Code
-// 内置的默认。
-func ClaudecfgModelBuiltin() string { return In(i18n.Locale()).ClaudecfgModelBuiltin() }
-
-// ClaudecfgModelBuiltin says "Claude Code 内置默认"
-// in the language of msgs.
-//
-// 默认模型下拉的第一项：不设，用 Claude Code
-// 内置的默认。
-func (msgs Messages) ClaudecfgModelBuiltin() string {
-	return Catalog.Format(msgs.locale, "claudecfgModelBuiltin", nil)
-}
-
-// ClaudecfgAgyModelBuiltin says "Antigravity 内置默认"
-// in the language the app shows.
-//
-// Antigravity 默认模型下拉的第一项：不设，用 Antigravity
-// 内置的默认。
-func ClaudecfgAgyModelBuiltin() string { return In(i18n.Locale()).ClaudecfgAgyModelBuiltin() }
-
-// ClaudecfgAgyModelBuiltin says "Antigravity 内置默认"
-// in the language of msgs.
-//
-// Antigravity 默认模型下拉的第一项：不设，用 Antigravity
-// 内置的默认。
-func (msgs Messages) ClaudecfgAgyModelBuiltin() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyModelBuiltin", nil)
+// 默认模型下拉里「不指定」那一项；name 是工具名。
+func (msgs Messages) ClaudecfgModelBuiltin(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgModelBuiltin", map[string]any{"name": name})
 }
 
 // ClaudecfgDefaultModel says "默认模型"
@@ -1591,18 +1557,20 @@ func (msgs Messages) ClaudecfgContextWindowModel() string {
 	return Catalog.Format(msgs.locale, "claudecfgContextWindowModel", nil)
 }
 
-// ClaudecfgEffortUnset says "未设置，沿用 Claude Code 默认值"
+// ClaudecfgEffortUnset says "未设置，沿用 {name} 默认值"
 // in the language the app shows.
 //
-// 默认思考强度一行的说明：一档都没设。
-func ClaudecfgEffortUnset() string { return In(i18n.Locale()).ClaudecfgEffortUnset() }
+// 默认思考强度一行的说明：一档都没设；name
+// 是工具名。
+func ClaudecfgEffortUnset(name string) string { return In(i18n.Locale()).ClaudecfgEffortUnset(name) }
 
-// ClaudecfgEffortUnset says "未设置，沿用 Claude Code 默认值"
+// ClaudecfgEffortUnset says "未设置，沿用 {name} 默认值"
 // in the language of msgs.
 //
-// 默认思考强度一行的说明：一档都没设。
-func (msgs Messages) ClaudecfgEffortUnset() string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortUnset", nil)
+// 默认思考强度一行的说明：一档都没设；name
+// 是工具名。
+func (msgs Messages) ClaudecfgEffortUnset(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgEffortUnset", map[string]any{"name": name})
 }
 
 // ClaudecfgEffortOtherModels says "其他模型"
@@ -1649,32 +1617,38 @@ func (msgs Messages) ClaudecfgEffortFooter() string {
 	return Catalog.Format(msgs.locale, "claudecfgEffortFooter", nil)
 }
 
-// ClaudecfgEffortFollow says "跟随 Claude Code"
+// ClaudecfgEffortFollow says "跟随 {name}"
 // in the language the app shows.
 //
-// 默认思考强度下拉的第一项：不设，由 Claude Code 定。
-func ClaudecfgEffortFollow() string { return In(i18n.Locale()).ClaudecfgEffortFollow() }
+// 默认思考强度下拉的第一项：不设，由工具定；name
+// 是工具名。
+func ClaudecfgEffortFollow(name string) string { return In(i18n.Locale()).ClaudecfgEffortFollow(name) }
 
-// ClaudecfgEffortFollow says "跟随 Claude Code"
+// ClaudecfgEffortFollow says "跟随 {name}"
 // in the language of msgs.
 //
-// 默认思考强度下拉的第一项：不设，由 Claude Code 定。
-func (msgs Messages) ClaudecfgEffortFollow() string {
-	return Catalog.Format(msgs.locale, "claudecfgEffortFollow", nil)
+// 默认思考强度下拉的第一项：不设，由工具定；name
+// 是工具名。
+func (msgs Messages) ClaudecfgEffortFollow(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgEffortFollow", map[string]any{"name": name})
 }
 
 // ClaudecfgClaudeFooter says "仅作用于 Zeta …"
 // in the language the app shows.
 //
-// 设备页 Claude 一组下面的说明。
-func ClaudecfgClaudeFooter() string { return In(i18n.Locale()).ClaudecfgClaudeFooter() }
+// 设备页运行与版本一组的说明；command
+// 是终端里的命令。
+func ClaudecfgClaudeFooter(command string) string {
+	return In(i18n.Locale()).ClaudecfgClaudeFooter(command)
+}
 
 // ClaudecfgClaudeFooter says "仅作用于 Zeta …"
 // in the language of msgs.
 //
-// 设备页 Claude 一组下面的说明。
-func (msgs Messages) ClaudecfgClaudeFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeFooter", nil)
+// 设备页运行与版本一组的说明；command
+// 是终端里的命令。
+func (msgs Messages) ClaudecfgClaudeFooter(command string) string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeFooter", map[string]any{"command": command})
 }
 
 // ClaudecfgAutoCompact says "自动压缩上下文"
@@ -1749,18 +1723,20 @@ func (msgs Messages) ClaudecfgAutoTitle() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoTitle", nil)
 }
 
-// ClaudecfgAutoTitleSummary says "首轮回答后由 Claude Code 生成简短标题，已手动重命名的保持不变"
+// ClaudecfgAutoTitleSummary says "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变"
 // in the language the app shows.
 //
-// 自动生成对话标题开关下面的说明。
-func ClaudecfgAutoTitleSummary() string { return In(i18n.Locale()).ClaudecfgAutoTitleSummary() }
+// 「自动标题」一行的小字；name 是工具名。
+func ClaudecfgAutoTitleSummary(name string) string {
+	return In(i18n.Locale()).ClaudecfgAutoTitleSummary(name)
+}
 
-// ClaudecfgAutoTitleSummary says "首轮回答后由 Claude Code 生成简短标题，已手动重命名的保持不变"
+// ClaudecfgAutoTitleSummary says "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变"
 // in the language of msgs.
 //
-// 自动生成对话标题开关下面的说明。
-func (msgs Messages) ClaudecfgAutoTitleSummary() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoTitleSummary", nil)
+// 「自动标题」一行的小字；name 是工具名。
+func (msgs Messages) ClaudecfgAutoTitleSummary(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoTitleSummary", map[string]any{"name": name})
 }
 
 // ClaudecfgIdleTimeout says "闲置超时"
@@ -1883,18 +1859,22 @@ func (msgs Messages) ClaudecfgClaudeInstallFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallFailed", map[string]any{"reason": reason})
 }
 
-// ClaudecfgClaudeInstallError says "Claude Code 安装失败"
+// ClaudecfgClaudeInstallError says "{name} 安装失败"
 // in the language the app shows.
 //
-// Claude Code 安装失败又没有输出时的原因。
-func ClaudecfgClaudeInstallError() string { return In(i18n.Locale()).ClaudecfgClaudeInstallError() }
+// 安装命令行工具没成、又没有输出时的原因；name
+// 是命令行工具的名字。
+func ClaudecfgClaudeInstallError(name string) string {
+	return In(i18n.Locale()).ClaudecfgClaudeInstallError(name)
+}
 
-// ClaudecfgClaudeInstallError says "Claude Code 安装失败"
+// ClaudecfgClaudeInstallError says "{name} 安装失败"
 // in the language of msgs.
 //
-// Claude Code 安装失败又没有输出时的原因。
-func (msgs Messages) ClaudecfgClaudeInstallError() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallError", nil)
+// 安装命令行工具没成、又没有输出时的原因；name
+// 是命令行工具的名字。
+func (msgs Messages) ClaudecfgClaudeInstallError(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeInstallError", map[string]any{"name": name})
 }
 
 // ClaudecfgClaudeInstalled says "已安装 {version}"
@@ -1931,18 +1911,22 @@ func (msgs Messages) ClaudecfgClaudeUpdateFailed(reason string) string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateFailed", map[string]any{"reason": reason})
 }
 
-// ClaudecfgClaudeUpdateError says "claude update 执行失败"
+// ClaudecfgClaudeUpdateError says "{command} update 执行失败"
 // in the language the app shows.
 //
-// claude update 失败又没有输出时的原因。
-func ClaudecfgClaudeUpdateError() string { return In(i18n.Locale()).ClaudecfgClaudeUpdateError() }
+// 更新命令行工具没成、又没有输出时的原因；command
+// 是终端里的命令。
+func ClaudecfgClaudeUpdateError(command string) string {
+	return In(i18n.Locale()).ClaudecfgClaudeUpdateError(command)
+}
 
-// ClaudecfgClaudeUpdateError says "claude update 执行失败"
+// ClaudecfgClaudeUpdateError says "{command} update 执行失败"
 // in the language of msgs.
 //
-// claude update 失败又没有输出时的原因。
-func (msgs Messages) ClaudecfgClaudeUpdateError() string {
-	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateError", nil)
+// 更新命令行工具没成、又没有输出时的原因；command
+// 是终端里的命令。
+func (msgs Messages) ClaudecfgClaudeUpdateError(command string) string {
+	return Catalog.Format(msgs.locale, "claudecfgClaudeUpdateError", map[string]any{"command": command})
 }
 
 // ClaudecfgClaudeUpdated says "已从 {before} 更新到 {after}"
@@ -1973,174 +1957,6 @@ func ClaudecfgClaudeUpToDate() string { return In(i18n.Locale()).ClaudecfgClaude
 // 设备页 Claude Code 一行的说明：claude update 说已是最新。
 func (msgs Messages) ClaudecfgClaudeUpToDate() string {
 	return Catalog.Format(msgs.locale, "claudecfgClaudeUpToDate", nil)
-}
-
-// ClaudecfgAgentModelDefault says "默认"
-// in the language the app shows.
-//
-// Subagent 模型下拉的选项：不写，跟随主对话的模型。
-func ClaudecfgAgentModelDefault() string { return In(i18n.Locale()).ClaudecfgAgentModelDefault() }
-
-// ClaudecfgAgentModelDefault says "默认"
-// in the language of msgs.
-//
-// Subagent 模型下拉的选项：不写，跟随主对话的模型。
-func (msgs Messages) ClaudecfgAgentModelDefault() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentModelDefault", nil)
-}
-
-// ClaudecfgAgentModelInherit says "跟随主对话"
-// in the language the app shows.
-//
-// Subagent 模型下拉的选项：inherit。
-func ClaudecfgAgentModelInherit() string { return In(i18n.Locale()).ClaudecfgAgentModelInherit() }
-
-// ClaudecfgAgentModelInherit says "跟随主对话"
-// in the language of msgs.
-//
-// Subagent 模型下拉的选项：inherit。
-func (msgs Messages) ClaudecfgAgentModelInherit() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentModelInherit", nil)
-}
-
-// ClaudecfgToolRead says "读取文件"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Read 的说明。
-func ClaudecfgToolRead() string { return In(i18n.Locale()).ClaudecfgToolRead() }
-
-// ClaudecfgToolRead says "读取文件"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Read 的说明。
-func (msgs Messages) ClaudecfgToolRead() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolRead", nil)
-}
-
-// ClaudecfgToolEdit says "修改文件"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Edit 的说明。
-func ClaudecfgToolEdit() string { return In(i18n.Locale()).ClaudecfgToolEdit() }
-
-// ClaudecfgToolEdit says "修改文件"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Edit 的说明。
-func (msgs Messages) ClaudecfgToolEdit() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolEdit", nil)
-}
-
-// ClaudecfgToolWrite says "新建或覆盖文件"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Write 的说明。
-func ClaudecfgToolWrite() string { return In(i18n.Locale()).ClaudecfgToolWrite() }
-
-// ClaudecfgToolWrite says "新建或覆盖文件"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Write 的说明。
-func (msgs Messages) ClaudecfgToolWrite() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolWrite", nil)
-}
-
-// ClaudecfgToolGlob says "按文件名查找"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Glob 的说明。
-func ClaudecfgToolGlob() string { return In(i18n.Locale()).ClaudecfgToolGlob() }
-
-// ClaudecfgToolGlob says "按文件名查找"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Glob 的说明。
-func (msgs Messages) ClaudecfgToolGlob() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolGlob", nil)
-}
-
-// ClaudecfgToolGrep says "在文件中搜索"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Grep 的说明。
-func ClaudecfgToolGrep() string { return In(i18n.Locale()).ClaudecfgToolGrep() }
-
-// ClaudecfgToolGrep says "在文件中搜索"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Grep 的说明。
-func (msgs Messages) ClaudecfgToolGrep() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolGrep", nil)
-}
-
-// ClaudecfgToolBash says "执行命令"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Bash 的说明。
-func ClaudecfgToolBash() string { return In(i18n.Locale()).ClaudecfgToolBash() }
-
-// ClaudecfgToolBash says "执行命令"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Bash 的说明。
-func (msgs Messages) ClaudecfgToolBash() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolBash", nil)
-}
-
-// ClaudecfgToolWebFetch says "抓取网页"
-// in the language the app shows.
-//
-// Subagent 工具清单里 WebFetch 的说明。
-func ClaudecfgToolWebFetch() string { return In(i18n.Locale()).ClaudecfgToolWebFetch() }
-
-// ClaudecfgToolWebFetch says "抓取网页"
-// in the language of msgs.
-//
-// Subagent 工具清单里 WebFetch 的说明。
-func (msgs Messages) ClaudecfgToolWebFetch() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolWebFetch", nil)
-}
-
-// ClaudecfgToolWebSearch says "网络搜索"
-// in the language the app shows.
-//
-// Subagent 工具清单里 WebSearch 的说明。
-func ClaudecfgToolWebSearch() string { return In(i18n.Locale()).ClaudecfgToolWebSearch() }
-
-// ClaudecfgToolWebSearch says "网络搜索"
-// in the language of msgs.
-//
-// Subagent 工具清单里 WebSearch 的说明。
-func (msgs Messages) ClaudecfgToolWebSearch() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolWebSearch", nil)
-}
-
-// ClaudecfgToolNotebookEdit says "编辑 Jupyter 笔记本"
-// in the language the app shows.
-//
-// Subagent 工具清单里 NotebookEdit 的说明。
-func ClaudecfgToolNotebookEdit() string { return In(i18n.Locale()).ClaudecfgToolNotebookEdit() }
-
-// ClaudecfgToolNotebookEdit says "编辑 Jupyter 笔记本"
-// in the language of msgs.
-//
-// Subagent 工具清单里 NotebookEdit 的说明。
-func (msgs Messages) ClaudecfgToolNotebookEdit() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolNotebookEdit", nil)
-}
-
-// ClaudecfgToolSkill says "使用 Skill"
-// in the language the app shows.
-//
-// Subagent 工具清单里 Skill 的说明。
-func ClaudecfgToolSkill() string { return In(i18n.Locale()).ClaudecfgToolSkill() }
-
-// ClaudecfgToolSkill says "使用 Skill"
-// in the language of msgs.
-//
-// Subagent 工具清单里 Skill 的说明。
-func (msgs Messages) ClaudecfgToolSkill() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolSkill", nil)
 }
 
 // ClaudecfgAgentNameInvalid says "名称仅支持小写字母、数字和连字符，且须以字母或数字开头"
@@ -2213,18 +2029,22 @@ func (msgs Messages) ClaudecfgAgentEdit() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgentEdit", nil)
 }
 
-// ClaudecfgAgentsFooter says "保存在 ~/.claude/agents，所有项目均可使用。Claude …"
+// ClaudecfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
 // in the language the app shows.
 //
-// Subagent 页一组下面的说明。
-func ClaudecfgAgentsFooter() string { return In(i18n.Locale()).ClaudecfgAgentsFooter() }
+// Subagent 页的说明；dir 是工具的 Subagent
+// 目录（工具描述的 files.agents），name 是工具的短名。
+func ClaudecfgAgentsFooter(dir string, name string) string {
+	return In(i18n.Locale()).ClaudecfgAgentsFooter(dir, name)
+}
 
-// ClaudecfgAgentsFooter says "保存在 ~/.claude/agents，所有项目均可使用。Claude …"
+// ClaudecfgAgentsFooter says "保存在 {dir}，所有项目均可使用。{name} …"
 // in the language of msgs.
 //
-// Subagent 页一组下面的说明。
-func (msgs Messages) ClaudecfgAgentsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgentsFooter", nil)
+// Subagent 页的说明；dir 是工具的 Subagent
+// 目录（工具描述的 files.agents），name 是工具的短名。
+func (msgs Messages) ClaudecfgAgentsFooter(dir string, name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAgentsFooter", map[string]any{"dir": dir, "name": name})
 }
 
 // ClaudecfgAgentsCount says "自定义 Subagent · {count}"
@@ -2659,20 +2479,24 @@ func (msgs Messages) ClaudecfgMemoryInstructions() string {
 	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructions", nil)
 }
 
-// ClaudecfgMemoryInstructionsFooter says "~/.claude/CLAUDE.md 用于存放给 Claude …"
+// ClaudecfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
 // in the language the app shows.
 //
-// 记忆页用户指令一组下面的说明。
-func ClaudecfgMemoryInstructionsFooter() string {
-	return In(i18n.Locale()).ClaudecfgMemoryInstructionsFooter()
+// 记忆页「用户指令」一组的说明；file
+// 是指令文件名（工具描述的 files.instructions），name
+// 是工具的短名。
+func ClaudecfgMemoryInstructionsFooter(file string, name string) string {
+	return In(i18n.Locale()).ClaudecfgMemoryInstructionsFooter(file, name)
 }
 
-// ClaudecfgMemoryInstructionsFooter says "~/.claude/CLAUDE.md 用于存放给 Claude …"
+// ClaudecfgMemoryInstructionsFooter says "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。"
 // in the language of msgs.
 //
-// 记忆页用户指令一组下面的说明。
-func (msgs Messages) ClaudecfgMemoryInstructionsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsFooter", nil)
+// 记忆页「用户指令」一组的说明；file
+// 是指令文件名（工具描述的 files.instructions），name
+// 是工具的短名。
+func (msgs Messages) ClaudecfgMemoryInstructionsFooter(file string, name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsFooter", map[string]any{"file": file, "name": name})
 }
 
 // ClaudecfgMemoryInstructionsMissing says "尚未创建，打开即可编辑"
@@ -2721,18 +2545,20 @@ func (msgs Messages) ClaudecfgAutoMemory() string {
 	return Catalog.Format(msgs.locale, "claudecfgAutoMemory", nil)
 }
 
-// ClaudecfgAutoMemoryFooter says "Claude …"
+// ClaudecfgAutoMemoryFooter says "{name} …"
 // in the language the app shows.
 //
-// 记忆页自动记忆一组下面的说明。
-func ClaudecfgAutoMemoryFooter() string { return In(i18n.Locale()).ClaudecfgAutoMemoryFooter() }
+// 记忆页「自动记忆」一组的说明；name 是工具的短名。
+func ClaudecfgAutoMemoryFooter(name string) string {
+	return In(i18n.Locale()).ClaudecfgAutoMemoryFooter(name)
+}
 
-// ClaudecfgAutoMemoryFooter says "Claude …"
+// ClaudecfgAutoMemoryFooter says "{name} …"
 // in the language of msgs.
 //
-// 记忆页自动记忆一组下面的说明。
-func (msgs Messages) ClaudecfgAutoMemoryFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAutoMemoryFooter", nil)
+// 记忆页「自动记忆」一组的说明；name 是工具的短名。
+func (msgs Messages) ClaudecfgAutoMemoryFooter(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAutoMemoryFooter", map[string]any{"name": name})
 }
 
 // ClaudecfgAutoMemoryForcedOff says "已被环境变量禁用，无法在此修改"
@@ -3795,18 +3621,22 @@ func (msgs Messages) ClaudecfgMcpAuthHeader() string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpAuthHeader", nil)
 }
 
-// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 claude 的 /mcp 登录"
+// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
 // in the language the app shows.
 //
-// 身份认证一行的说明：用 OAuth 认证。
-func ClaudecfgMcpAuthOAuth() string { return In(i18n.Locale()).ClaudecfgMcpAuthOAuth() }
+// 身份认证一行的说明：用 OAuth 认证；command
+// 是工具在终端里的命令。
+func ClaudecfgMcpAuthOAuth(command string) string {
+	return In(i18n.Locale()).ClaudecfgMcpAuthOAuth(command)
+}
 
-// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 claude 的 /mcp 登录"
+// ClaudecfgMcpAuthOAuth says "OAuth：请在终端中通过 {command} 的 /mcp 登录"
 // in the language of msgs.
 //
-// 身份认证一行的说明：用 OAuth 认证。
-func (msgs Messages) ClaudecfgMcpAuthOAuth() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpAuthOAuth", nil)
+// 身份认证一行的说明：用 OAuth 认证；command
+// 是工具在终端里的命令。
+func (msgs Messages) ClaudecfgMcpAuthOAuth(command string) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpAuthOAuth", map[string]any{"command": command})
 }
 
 // ClaudecfgToolsListFailed says "无法获取工具清单"
@@ -4439,18 +4269,22 @@ func (msgs Messages) ClaudecfgPermRule() string {
 	return Catalog.Format(msgs.locale, "claudecfgPermRule", nil)
 }
 
-// ClaudecfgPermRuleHelp says "格式为 工具名 或 工具名(参数)，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/**)、WebFetch(doma…"
+// ClaudecfgPermRuleHelp says "格式为 工具名 或 工具名(参数)，例如 {example}。"
 // in the language the app shows.
 //
-// 添加、编辑规则对话框的说明。
-func ClaudecfgPermRuleHelp() string { return In(i18n.Locale()).ClaudecfgPermRuleHelp() }
+// 添加工具权限规则时输入框下的说明；example
+// 是工具描述里的规则写法举例（rule_example）。
+func ClaudecfgPermRuleHelp(example string) string {
+	return In(i18n.Locale()).ClaudecfgPermRuleHelp(example)
+}
 
-// ClaudecfgPermRuleHelp says "格式为 工具名 或 工具名(参数)，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/**)、WebFetch(doma…"
+// ClaudecfgPermRuleHelp says "格式为 工具名 或 工具名(参数)，例如 {example}。"
 // in the language of msgs.
 //
-// 添加、编辑规则对话框的说明。
-func (msgs Messages) ClaudecfgPermRuleHelp() string {
-	return Catalog.Format(msgs.locale, "claudecfgPermRuleHelp", nil)
+// 添加工具权限规则时输入框下的说明；example
+// 是工具描述里的规则写法举例（rule_example）。
+func (msgs Messages) ClaudecfgPermRuleHelp(example string) string {
+	return Catalog.Format(msgs.locale, "claudecfgPermRuleHelp", map[string]any{"example": example})
 }
 
 // ClaudecfgPermSaving says "正在保存…"
@@ -4657,18 +4491,24 @@ func (msgs Messages) ClaudecfgSkillsUser(count int) string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillsUser", map[string]any{"count": count})
 }
 
-// ClaudecfgSkillsUserFooter says "安装在 ~/.claude/skills 中。停用后文件会保留，Claude …"
+// ClaudecfgSkillsUserFooter says "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。"
 // in the language the app shows.
 //
-// Skills 页用户安装一组下面的说明。
-func ClaudecfgSkillsUserFooter() string { return In(i18n.Locale()).ClaudecfgSkillsUserFooter() }
+// Skills 页自定义技能一组的说明（工具能单独启停 Skill
+// 时）；dir 是 Skill 目录（工具描述的 files.skills），name
+// 是工具的短名。
+func ClaudecfgSkillsUserFooter(dir string, name string) string {
+	return In(i18n.Locale()).ClaudecfgSkillsUserFooter(dir, name)
+}
 
-// ClaudecfgSkillsUserFooter says "安装在 ~/.claude/skills 中。停用后文件会保留，Claude …"
+// ClaudecfgSkillsUserFooter says "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。"
 // in the language of msgs.
 //
-// Skills 页用户安装一组下面的说明。
-func (msgs Messages) ClaudecfgSkillsUserFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsUserFooter", nil)
+// Skills 页自定义技能一组的说明（工具能单独启停 Skill
+// 时）；dir 是 Skill 目录（工具描述的 files.skills），name
+// 是工具的短名。
+func (msgs Messages) ClaudecfgSkillsUserFooter(dir string, name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsUserFooter", map[string]any{"dir": dir, "name": name})
 }
 
 // ClaudecfgSkillsEmpty says "暂无 Skill"
@@ -5231,34 +5071,34 @@ func (msgs Messages) CommonOk() string {
 	return Catalog.Format(msgs.locale, "commonOk", nil)
 }
 
-// ComposerHint says "交给 Claude 去完成"
+// ComposerHint says "交给 {name} 去完成"
 // in the language the app shows.
 //
-// 输入框空着时的占位提示。
-func ComposerHint() string { return In(i18n.Locale()).ComposerHint() }
+// 输入框空着时的占位提示；name
+// 是工具的短名（工具描述的 names.short）。
+func ComposerHint(name string) string { return In(i18n.Locale()).ComposerHint(name) }
 
-// ComposerHint says "交给 Claude 去完成"
+// ComposerHint says "交给 {name} 去完成"
 // in the language of msgs.
 //
-// 输入框空着时的占位提示。
-func (msgs Messages) ComposerHint() string {
-	return Catalog.Format(msgs.locale, "composerHint", nil)
+// 输入框空着时的占位提示；name
+// 是工具的短名（工具描述的 names.short）。
+func (msgs Messages) ComposerHint(name string) string {
+	return Catalog.Format(msgs.locale, "composerHint", map[string]any{"name": name})
 }
 
-// ComposerHintBusy says "Claude 正在回复，可继续发送消息"
+// ComposerHintBusy says "{name} 正在回复，可继续发送消息"
 // in the language the app shows.
 //
-// Claude
-// 正在回答时输入框的占位提示：这时发的进排队条。
-func ComposerHintBusy() string { return In(i18n.Locale()).ComposerHintBusy() }
+// 对话忙着时输入框的占位提示；name 是工具的短名。
+func ComposerHintBusy(name string) string { return In(i18n.Locale()).ComposerHintBusy(name) }
 
-// ComposerHintBusy says "Claude 正在回复，可继续发送消息"
+// ComposerHintBusy says "{name} 正在回复，可继续发送消息"
 // in the language of msgs.
 //
-// Claude
-// 正在回答时输入框的占位提示：这时发的进排队条。
-func (msgs Messages) ComposerHintBusy() string {
-	return Catalog.Format(msgs.locale, "composerHintBusy", nil)
+// 对话忙着时输入框的占位提示；name 是工具的短名。
+func (msgs Messages) ComposerHintBusy(name string) string {
+	return Catalog.Format(msgs.locale, "composerHintBusy", map[string]any{"name": name})
 }
 
 // ComposerMessage says "消息"
@@ -6697,13 +6537,13 @@ func (msgs Messages) ComposerProblem(reason string) string {
 	return Catalog.Format(msgs.locale, "composerProblem", map[string]any{"reason": reason})
 }
 
-// ComposerTooLargeAdvice says "过大的文件上传后会额外占用同等存储空间，且 Claude 也无法完整读取。如需让 Claude …"
+// ComposerTooLargeAdvice says "…"
 // in the language the app shows.
 //
 // 附件没加进来弹框里，有文件因为太大没收时跟在后面的建议。
 func ComposerTooLargeAdvice() string { return In(i18n.Locale()).ComposerTooLargeAdvice() }
 
-// ComposerTooLargeAdvice says "过大的文件上传后会额外占用同等存储空间，且 Claude 也无法完整读取。如需让 Claude …"
+// ComposerTooLargeAdvice says "…"
 // in the language of msgs.
 //
 // 附件没加进来弹框里，有文件因为太大没收时跟在后面的建议。
@@ -10065,13 +9905,13 @@ func (msgs Messages) DeviceRemoveTitle(device string) string {
 	return Catalog.Format(msgs.locale, "deviceRemoveTitle", map[string]any{"device": device})
 }
 
-// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与 Claude Code 配置。"
+// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。"
 // in the language the app shows.
 //
 // 删除设备确认框的正文。
 func DeviceRemoveMessage() string { return In(i18n.Locale()).DeviceRemoveMessage() }
 
-// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与 Claude Code 配置。"
+// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。"
 // in the language of msgs.
 //
 // 删除设备确认框的正文。
@@ -11541,13 +11381,13 @@ func (msgs Messages) HandoffIdle(effect string) string {
 	return Catalog.Format(msgs.locale, "handoffIdle", map[string]any{"effect": effect})
 }
 
-// HandoffWaiting says "正在等待确认。接管后当前确认将失效，需让 Claude 重新执行该步骤。"
+// HandoffWaiting says "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边在等确认。
 func HandoffWaiting() string { return In(i18n.Locale()).HandoffWaiting() }
 
-// HandoffWaiting says "正在等待确认。接管后当前确认将失效，需让 Claude 重新执行该步骤。"
+// HandoffWaiting says "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language of msgs.
 //
 // 别处运行卡片的说明：那边在等确认。
@@ -11555,14 +11395,14 @@ func (msgs Messages) HandoffWaiting() string {
 	return Catalog.Format(msgs.locale, "handoffWaiting", nil)
 }
 
-// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，需让 Claude 重新执行该步骤。"
+// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language the app shows.
 //
 // 别处运行卡片的说明：那边在等确认，what
 // 是等确认的工具。
 func HandoffWaitingFor(what string) string { return In(i18n.Locale()).HandoffWaitingFor(what) }
 
-// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，需让 Claude 重新执行该步骤。"
+// HandoffWaitingFor says "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。"
 // in the language of msgs.
 //
 // 别处运行卡片的说明：那边在等确认，what
@@ -11711,13 +11551,13 @@ func (msgs Messages) SubagentWatchFailed(error string) string {
 	return Catalog.Format(msgs.locale, "subagentWatchFailed", map[string]any{"error": error})
 }
 
-// SubagentMissing says "未找到该子代理的记录：Claude Code 可能尚未写入，或会话已被删除"
+// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或会话已被删除"
 // in the language the app shows.
 //
 // 子代理页没有步骤时的说明。
 func SubagentMissing() string { return In(i18n.Locale()).SubagentMissing() }
 
-// SubagentMissing says "未找到该子代理的记录：Claude Code 可能尚未写入，或会话已被删除"
+// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或会话已被删除"
 // in the language of msgs.
 //
 // 子代理页没有步骤时的说明。
@@ -13894,15 +13734,19 @@ func (msgs Messages) AccountsSwitchTitle(name string) string {
 // AccountsSwitchMessage says "…"
 // in the language the app shows.
 //
-// 账号页：切换账号确认框的说明。
-func AccountsSwitchMessage() string { return In(i18n.Locale()).AccountsSwitchMessage() }
+// 账号页：切换账号确认框的说明；command
+// 是工具在终端里的命令。
+func AccountsSwitchMessage(command string) string {
+	return In(i18n.Locale()).AccountsSwitchMessage(command)
+}
 
 // AccountsSwitchMessage says "…"
 // in the language of msgs.
 //
-// 账号页：切换账号确认框的说明。
-func (msgs Messages) AccountsSwitchMessage() string {
-	return Catalog.Format(msgs.locale, "accountsSwitchMessage", nil)
+// 账号页：切换账号确认框的说明；command
+// 是工具在终端里的命令。
+func (msgs Messages) AccountsSwitchMessage(command string) string {
+	return Catalog.Format(msgs.locale, "accountsSwitchMessage", map[string]any{"command": command})
 }
 
 // AccountsSwitch says "切换"
@@ -13989,18 +13833,20 @@ func (msgs Messages) AccountsTitle() string {
 	return Catalog.Format(msgs.locale, "accountsTitle", nil)
 }
 
-// AccountsFooter says "该设备上各端 Zeta 与终端中的 claude …"
+// AccountsFooter says "该设备上各端 Zeta 与终端中的 {command} …"
 // in the language the app shows.
 //
-// 账号页「账号」一组底下的说明。
-func AccountsFooter() string { return In(i18n.Locale()).AccountsFooter() }
+// 账号页「账号」一组的说明；command
+// 是工具在终端里的命令（claude、agy）。
+func AccountsFooter(command string) string { return In(i18n.Locale()).AccountsFooter(command) }
 
-// AccountsFooter says "该设备上各端 Zeta 与终端中的 claude …"
+// AccountsFooter says "该设备上各端 Zeta 与终端中的 {command} …"
 // in the language of msgs.
 //
-// 账号页「账号」一组底下的说明。
-func (msgs Messages) AccountsFooter() string {
-	return Catalog.Format(msgs.locale, "accountsFooter", nil)
+// 账号页「账号」一组的说明；command
+// 是工具在终端里的命令（claude、agy）。
+func (msgs Messages) AccountsFooter(command string) string {
+	return Catalog.Format(msgs.locale, "accountsFooter", map[string]any{"command": command})
 }
 
 // AccountsNotSignedIn says "尚未登录"
@@ -14171,16 +14017,16 @@ func (msgs Messages) AccountsLoginTitle() string {
 	return Catalog.Format(msgs.locale, "accountsLoginTitle", nil)
 }
 
-// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的 Claude 账号，再将页面返回的授权码粘贴到此处。"
+// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。"
 // in the language the app shows.
 //
-// 账号页：添加账号进行中的一组底下的说明。
+// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。
 func AccountsLoginFooter() string { return In(i18n.Locale()).AccountsLoginFooter() }
 
-// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的 Claude 账号，再将页面返回的授权码粘贴到此处。"
+// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。"
 // in the language of msgs.
 //
-// 账号页：添加账号进行中的一组底下的说明。
+// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。
 func (msgs Messages) AccountsLoginFooter() string {
 	return Catalog.Format(msgs.locale, "accountsLoginFooter", nil)
 }
@@ -14275,18 +14121,24 @@ func (msgs Messages) AccountsRelaysTitle() string {
 	return Catalog.Format(msgs.locale, "accountsRelaysTitle", nil)
 }
 
-// AccountsRelaysFooter says "Claude Code 通过中转使用 API 密钥访问模型，仅支持 Anthropic Messages …"
+// AccountsRelaysFooter says "{name} 通过中转使用 API 密钥访问模型，仅支持 {protocol} …"
 // in the language the app shows.
 //
-// 账号页「中转」一组底下的说明。
-func AccountsRelaysFooter() string { return In(i18n.Locale()).AccountsRelaysFooter() }
+// 账号页「中转」一组的说明；name
+// 是命令行工具的名字，protocol
+// 是中转要讲的接口（工具描述的 relay.protocol）。
+func AccountsRelaysFooter(name string, protocol string) string {
+	return In(i18n.Locale()).AccountsRelaysFooter(name, protocol)
+}
 
-// AccountsRelaysFooter says "Claude Code 通过中转使用 API 密钥访问模型，仅支持 Anthropic Messages …"
+// AccountsRelaysFooter says "{name} 通过中转使用 API 密钥访问模型，仅支持 {protocol} …"
 // in the language of msgs.
 //
-// 账号页「中转」一组底下的说明。
-func (msgs Messages) AccountsRelaysFooter() string {
-	return Catalog.Format(msgs.locale, "accountsRelaysFooter", nil)
+// 账号页「中转」一组的说明；name
+// 是命令行工具的名字，protocol
+// 是中转要讲的接口（工具描述的 relay.protocol）。
+func (msgs Messages) AccountsRelaysFooter(name string, protocol string) string {
+	return Catalog.Format(msgs.locale, "accountsRelaysFooter", map[string]any{"name": name, "protocol": protocol})
 }
 
 // AccountsRelayAdd says "添加中转"
@@ -14338,15 +14190,19 @@ func (msgs Messages) AccountsRelaySwitchTitle(name string) string {
 // AccountsRelaySwitchMessage says "…"
 // in the language the app shows.
 //
-// 切换到中转的确认对话框的说明。
-func AccountsRelaySwitchMessage() string { return In(i18n.Locale()).AccountsRelaySwitchMessage() }
+// 切换到中转的确认对话框的说明；command
+// 是工具在终端里的命令。
+func AccountsRelaySwitchMessage(command string) string {
+	return In(i18n.Locale()).AccountsRelaySwitchMessage(command)
+}
 
 // AccountsRelaySwitchMessage says "…"
 // in the language of msgs.
 //
-// 切换到中转的确认对话框的说明。
-func (msgs Messages) AccountsRelaySwitchMessage() string {
-	return Catalog.Format(msgs.locale, "accountsRelaySwitchMessage", nil)
+// 切换到中转的确认对话框的说明；command
+// 是工具在终端里的命令。
+func (msgs Messages) AccountsRelaySwitchMessage(command string) string {
+	return Catalog.Format(msgs.locale, "accountsRelaySwitchMessage", map[string]any{"command": command})
 }
 
 // SettingsAccountsRelay says "中转 {name}"
@@ -14719,18 +14575,22 @@ func (msgs Messages) AccountsRelayRemoveMessage() string {
 	return Catalog.Format(msgs.locale, "accountsRelayRemoveMessage", nil)
 }
 
-// AccountsRelayUrlNote says "需为 Anthropic Messages 协议接入点；OpenAI 协议上游请通过协议转换中转接入。"
+// AccountsRelayUrlNote says "需为 {protocol} 协议接入点；OpenAI 协议上游请通过协议转换中转接入。"
 // in the language the app shows.
 //
-// 中转编辑页：地址输入框下面的说明。
-func AccountsRelayUrlNote() string { return In(i18n.Locale()).AccountsRelayUrlNote() }
+// 中转编辑页地址一栏的说明（地址必填时）；protocol
+// 是中转要讲的接口。
+func AccountsRelayUrlNote(protocol string) string {
+	return In(i18n.Locale()).AccountsRelayUrlNote(protocol)
+}
 
-// AccountsRelayUrlNote says "需为 Anthropic Messages 协议接入点；OpenAI 协议上游请通过协议转换中转接入。"
+// AccountsRelayUrlNote says "需为 {protocol} 协议接入点；OpenAI 协议上游请通过协议转换中转接入。"
 // in the language of msgs.
 //
-// 中转编辑页：地址输入框下面的说明。
-func (msgs Messages) AccountsRelayUrlNote() string {
-	return Catalog.Format(msgs.locale, "accountsRelayUrlNote", nil)
+// 中转编辑页地址一栏的说明（地址必填时）；protocol
+// 是中转要讲的接口。
+func (msgs Messages) AccountsRelayUrlNote(protocol string) string {
+	return Catalog.Format(msgs.locale, "accountsRelayUrlNote", map[string]any{"protocol": protocol})
 }
 
 // ComposerHarness says "对话工具"
@@ -14793,48 +14653,6 @@ func (msgs Messages) DeviceToolSwitch() string {
 	return Catalog.Format(msgs.locale, "deviceToolSwitch", nil)
 }
 
-// ClaudecfgAgyConfigTitle says "Antigravity 配置"
-// in the language the app shows.
-//
-// 设备设置页 Antigravity 配置入口一组的标题。
-func ClaudecfgAgyConfigTitle() string { return In(i18n.Locale()).ClaudecfgAgyConfigTitle() }
-
-// ClaudecfgAgyConfigTitle says "Antigravity 配置"
-// in the language of msgs.
-//
-// 设备设置页 Antigravity 配置入口一组的标题。
-func (msgs Messages) ClaudecfgAgyConfigTitle() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyConfigTitle", nil)
-}
-
-// ClaudecfgAgyConfigFooter says "读取和修改该设备上的 ~/.gemini/config 与 ~/.gemini/antigravity-cli 配置。"
-// in the language the app shows.
-//
-// 设备设置页 Antigravity 配置入口一组底下的说明。
-func ClaudecfgAgyConfigFooter() string { return In(i18n.Locale()).ClaudecfgAgyConfigFooter() }
-
-// ClaudecfgAgyConfigFooter says "读取和修改该设备上的 ~/.gemini/config 与 ~/.gemini/antigravity-cli 配置。"
-// in the language of msgs.
-//
-// 设备设置页 Antigravity 配置入口一组底下的说明。
-func (msgs Messages) ClaudecfgAgyConfigFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyConfigFooter", nil)
-}
-
-// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update …"
-// in the language the app shows.
-//
-// 设备设置页 Antigravity 运行与版本更新一组底下的说明。
-func ClaudecfgAgyFooter() string { return In(i18n.Locale()).ClaudecfgAgyFooter() }
-
-// ClaudecfgAgyFooter says "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update …"
-// in the language of msgs.
-//
-// 设备设置页 Antigravity 运行与版本更新一组底下的说明。
-func (msgs Messages) ClaudecfgAgyFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyFooter", nil)
-}
-
 // ClaudecfgAgyRules says "规则与指令"
 // in the language the app shows.
 //
@@ -14847,22 +14665,6 @@ func ClaudecfgAgyRules() string { return In(i18n.Locale()).ClaudecfgAgyRules() }
 // Antigravity 配置里的规则与全局指令入口和子页标题。
 func (msgs Messages) ClaudecfgAgyRules() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyRules", nil)
-}
-
-// ClaudecfgAgyInstructionsFooter says "~/.gemini/config/rules/AGENTS.md，每次 Antigravity 对话都会载入的全局指令。"
-// in the language the app shows.
-//
-// Antigravity 规则页里全局指令一组底下的说明。
-func ClaudecfgAgyInstructionsFooter() string {
-	return In(i18n.Locale()).ClaudecfgAgyInstructionsFooter()
-}
-
-// ClaudecfgAgyInstructionsFooter says "~/.gemini/config/rules/AGENTS.md，每次 Antigravity 对话都会载入的全局指令。"
-// in the language of msgs.
-//
-// Antigravity 规则页里全局指令一组底下的说明。
-func (msgs Messages) ClaudecfgAgyInstructionsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyInstructionsFooter", nil)
 }
 
 // ClaudecfgAgyWorkspaceRules says "工作区与规则文件"
@@ -14881,20 +14683,22 @@ func (msgs Messages) ClaudecfgAgyWorkspaceRules() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyWorkspaceRules", nil)
 }
 
-// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 AGENTS.md（或 GEMINI.md）及规则目录下的 .md 规则文件。"
+// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
 // in the language the app shows.
 //
-// Antigravity 规则页里工作区与规则文件一组底下的说明。
-func ClaudecfgAgyWorkspaceRulesFooter() string {
-	return In(i18n.Locale()).ClaudecfgAgyWorkspaceRulesFooter()
+// 记忆页列规则文件（工具描述的
+// rule_files）时第二组的说明；file 是指令文件名。
+func ClaudecfgAgyWorkspaceRulesFooter(file string) string {
+	return In(i18n.Locale()).ClaudecfgAgyWorkspaceRulesFooter(file)
 }
 
-// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 AGENTS.md（或 GEMINI.md）及规则目录下的 .md 规则文件。"
+// ClaudecfgAgyWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
 // in the language of msgs.
 //
-// Antigravity 规则页里工作区与规则文件一组底下的说明。
-func (msgs Messages) ClaudecfgAgyWorkspaceRulesFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyWorkspaceRulesFooter", nil)
+// 记忆页列规则文件（工具描述的
+// rule_files）时第二组的说明；file 是指令文件名。
+func (msgs Messages) ClaudecfgAgyWorkspaceRulesFooter(file string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyWorkspaceRulesFooter", map[string]any{"file": file})
 }
 
 // ClaudecfgAgyRulesFiles says "规则文件 · {count}"
@@ -14911,162 +14715,6 @@ func ClaudecfgAgyRulesFiles(count int) string { return In(i18n.Locale()).Claudec
 // 是文件数。
 func (msgs Messages) ClaudecfgAgyRulesFiles(count int) string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyRulesFiles", map[string]any{"count": count})
-}
-
-// ClaudecfgAgySkillsFooter says "~/.gemini/config/skills 下的自定义技能；Antigravity …"
-// in the language the app shows.
-//
-// Antigravity Skills 页底下的说明。
-func ClaudecfgAgySkillsFooter() string { return In(i18n.Locale()).ClaudecfgAgySkillsFooter() }
-
-// ClaudecfgAgySkillsFooter says "~/.gemini/config/skills 下的自定义技能；Antigravity …"
-// in the language of msgs.
-//
-// Antigravity Skills 页底下的说明。
-func (msgs Messages) ClaudecfgAgySkillsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySkillsFooter", nil)
-}
-
-// ClaudecfgAgySkillsSyncedFooter says "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能。"
-// in the language the app shows.
-//
-// Antigravity Skills 页只读技能一组底下的说明。
-func ClaudecfgAgySkillsSyncedFooter() string {
-	return In(i18n.Locale()).ClaudecfgAgySkillsSyncedFooter()
-}
-
-// ClaudecfgAgySkillsSyncedFooter says "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能。"
-// in the language of msgs.
-//
-// Antigravity Skills 页只读技能一组底下的说明。
-func (msgs Messages) ClaudecfgAgySkillsSyncedFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySkillsSyncedFooter", nil)
-}
-
-// ClaudecfgAgyMcpFooter says "读取和修改 ~/.gemini/config/mcp_config.json 中的 MCP 服务器。"
-// in the language the app shows.
-//
-// Antigravity MCP 服务器页底下的说明。
-func ClaudecfgAgyMcpFooter() string { return In(i18n.Locale()).ClaudecfgAgyMcpFooter() }
-
-// ClaudecfgAgyMcpFooter says "读取和修改 ~/.gemini/config/mcp_config.json 中的 MCP 服务器。"
-// in the language of msgs.
-//
-// Antigravity MCP 服务器页底下的说明。
-func (msgs Messages) ClaudecfgAgyMcpFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyMcpFooter", nil)
-}
-
-// ClaudecfgAgyAgentsFooter says "~/.gemini/config/agents 下的自定义子代理定义（.md）。"
-// in the language the app shows.
-//
-// Antigravity Subagent 页底下的说明。
-func ClaudecfgAgyAgentsFooter() string { return In(i18n.Locale()).ClaudecfgAgyAgentsFooter() }
-
-// ClaudecfgAgyAgentsFooter says "~/.gemini/config/agents 下的自定义子代理定义（.md）。"
-// in the language of msgs.
-//
-// Antigravity Subagent 页底下的说明。
-func (msgs Messages) ClaudecfgAgyAgentsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyAgentsFooter", nil)
-}
-
-// ClaudecfgAgyPermRuleHelp says "按 Antigravity 规则格式填写，例如 command(git status)、read_file(.env)、write_file(src/)、mcp(github/*)。"
-// in the language the app shows.
-//
-// Antigravity 工具权限添加规则对话框里的格式说明。
-func ClaudecfgAgyPermRuleHelp() string { return In(i18n.Locale()).ClaudecfgAgyPermRuleHelp() }
-
-// ClaudecfgAgyPermRuleHelp says "按 Antigravity 规则格式填写，例如 command(git status)、read_file(.env)、write_file(src/)、mcp(github/*)。"
-// in the language of msgs.
-//
-// Antigravity 工具权限添加规则对话框里的格式说明。
-func (msgs Messages) ClaudecfgAgyPermRuleHelp() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyPermRuleHelp", nil)
-}
-
-// AccountsAgyFooter says "切换或添加该设备上 Antigravity CLI 的 Google 登录账号；切换前会先结束闲置的 Antigravity …"
-// in the language the app shows.
-//
-// Antigravity 账号与额度页里账号一组底下的说明。
-func AccountsAgyFooter() string { return In(i18n.Locale()).AccountsAgyFooter() }
-
-// AccountsAgyFooter says "切换或添加该设备上 Antigravity CLI 的 Google 登录账号；切换前会先结束闲置的 Antigravity …"
-// in the language of msgs.
-//
-// Antigravity 账号与额度页里账号一组底下的说明。
-func (msgs Messages) AccountsAgyFooter() string {
-	return Catalog.Format(msgs.locale, "accountsAgyFooter", nil)
-}
-
-// AccountsAgyLoginFooter says "在浏览器中打开授权页面登录 Google …"
-// in the language the app shows.
-//
-// Antigravity 添加账号时登录卡片底下的说明。
-func AccountsAgyLoginFooter() string { return In(i18n.Locale()).AccountsAgyLoginFooter() }
-
-// AccountsAgyLoginFooter says "在浏览器中打开授权页面登录 Google …"
-// in the language of msgs.
-//
-// Antigravity 添加账号时登录卡片底下的说明。
-func (msgs Messages) AccountsAgyLoginFooter() string {
-	return Catalog.Format(msgs.locale, "accountsAgyLoginFooter", nil)
-}
-
-// AccountsAgyCode says "授权码或回调网址"
-// in the language the app shows.
-//
-// Antigravity 登录输入框的占位字和读屏名字。
-func AccountsAgyCode() string { return In(i18n.Locale()).AccountsAgyCode() }
-
-// AccountsAgyCode says "授权码或回调网址"
-// in the language of msgs.
-//
-// Antigravity 登录输入框的占位字和读屏名字。
-func (msgs Messages) AccountsAgyCode() string {
-	return Catalog.Format(msgs.locale, "accountsAgyCode", nil)
-}
-
-// AccountsAgyRelaysFooter says "使用 Gemini API Key 与自定义接入地址运行 Antigravity CLI…"
-// in the language the app shows.
-//
-// Antigravity 账号页中转一组底下的说明。
-func AccountsAgyRelaysFooter() string { return In(i18n.Locale()).AccountsAgyRelaysFooter() }
-
-// AccountsAgyRelaysFooter says "使用 Gemini API Key 与自定义接入地址运行 Antigravity CLI…"
-// in the language of msgs.
-//
-// Antigravity 账号页中转一组底下的说明。
-func (msgs Messages) AccountsAgyRelaysFooter() string {
-	return Catalog.Format(msgs.locale, "accountsAgyRelaysFooter", nil)
-}
-
-// AccountsAgyRelayUrlNote says "留空则直连 Google 官方 Gemini 接口；使用第三方中转时再填写兼容地址。"
-// in the language the app shows.
-//
-// Antigravity 中转编辑页地址输入框底下的说明。
-func AccountsAgyRelayUrlNote() string { return In(i18n.Locale()).AccountsAgyRelayUrlNote() }
-
-// AccountsAgyRelayUrlNote says "留空则直连 Google 官方 Gemini 接口；使用第三方中转时再填写兼容地址。"
-// in the language of msgs.
-//
-// Antigravity 中转编辑页地址输入框底下的说明。
-func (msgs Messages) AccountsAgyRelayUrlNote() string {
-	return Catalog.Format(msgs.locale, "accountsAgyRelayUrlNote", nil)
-}
-
-// AccountsAgyOfficialEndpoint says "Google 官方 Gemini 接口"
-// in the language the app shows.
-//
-// Antigravity 中转未填自定义地址时的显示名称。
-func AccountsAgyOfficialEndpoint() string { return In(i18n.Locale()).AccountsAgyOfficialEndpoint() }
-
-// AccountsAgyOfficialEndpoint says "Google 官方 Gemini 接口"
-// in the language of msgs.
-//
-// Antigravity 中转未填自定义地址时的显示名称。
-func (msgs Messages) AccountsAgyOfficialEndpoint() string {
-	return Catalog.Format(msgs.locale, "accountsAgyOfficialEndpoint", nil)
 }
 
 // ChatToolManageTask says "管理后台任务"
@@ -15153,48 +14801,6 @@ func ChatToolMcpResource(name string) string { return In(i18n.Locale()).ChatTool
 // 工具标题。
 func (msgs Messages) ChatToolMcpResource(name string) string {
 	return Catalog.Format(msgs.locale, "chatToolMcpResource", map[string]any{"name": name})
-}
-
-// ClaudecfgToolSubagent says "调用子代理"
-// in the language the app shows.
-//
-// Antigravity Subagent 工具勾选：invoke_subagent。
-func ClaudecfgToolSubagent() string { return In(i18n.Locale()).ClaudecfgToolSubagent() }
-
-// ClaudecfgToolSubagent says "调用子代理"
-// in the language of msgs.
-//
-// Antigravity Subagent 工具勾选：invoke_subagent。
-func (msgs Messages) ClaudecfgToolSubagent() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolSubagent", nil)
-}
-
-// ClaudecfgToolAsk says "向用户提问"
-// in the language the app shows.
-//
-// Antigravity Subagent 工具勾选：ask_question。
-func ClaudecfgToolAsk() string { return In(i18n.Locale()).ClaudecfgToolAsk() }
-
-// ClaudecfgToolAsk says "向用户提问"
-// in the language of msgs.
-//
-// Antigravity Subagent 工具勾选：ask_question。
-func (msgs Messages) ClaudecfgToolAsk() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolAsk", nil)
-}
-
-// ClaudecfgToolSteps says "更新任务步骤"
-// in the language the app shows.
-//
-// Antigravity Subagent 工具勾选：update_steps。
-func ClaudecfgToolSteps() string { return In(i18n.Locale()).ClaudecfgToolSteps() }
-
-// ClaudecfgToolSteps says "更新任务步骤"
-// in the language of msgs.
-//
-// Antigravity Subagent 工具勾选：update_steps。
-func (msgs Messages) ClaudecfgToolSteps() string {
-	return Catalog.Format(msgs.locale, "claudecfgToolSteps", nil)
 }
 
 // ClaudecfgAgySettings says "Antigravity 高级设置"
@@ -15753,20 +15359,6 @@ func (msgs Messages) ComposerLaunch() string {
 	return Catalog.Format(msgs.locale, "composerLaunch", nil)
 }
 
-// ComposerAgyLaunchTitle says "Antigravity 启动选项"
-// in the language the app shows.
-//
-// Antigravity 启动项弹窗标题。
-func ComposerAgyLaunchTitle() string { return In(i18n.Locale()).ComposerAgyLaunchTitle() }
-
-// ComposerAgyLaunchTitle says "Antigravity 启动选项"
-// in the language of msgs.
-//
-// Antigravity 启动项弹窗标题。
-func (msgs Messages) ComposerAgyLaunchTitle() string {
-	return Catalog.Format(msgs.locale, "composerAgyLaunchTitle", nil)
-}
-
 // ComposerLaunchAgentPlaceholder says "可选子代理名称"
 // in the language the app shows.
 //
@@ -15885,20 +15477,6 @@ func TasksSwarmTitle() string { return In(i18n.Locale()).TasksSwarmTitle() }
 // 后台任务页中 Antigravity Swarm 协同工作板分组标题。
 func (msgs Messages) TasksSwarmTitle() string {
 	return Catalog.Format(msgs.locale, "tasksSwarmTitle", nil)
-}
-
-// ComposerClaudeLaunchTitle says "Claude Code 启动选项"
-// in the language the app shows.
-//
-// Claude Code 新对话启动项弹窗标题。
-func ComposerClaudeLaunchTitle() string { return In(i18n.Locale()).ComposerClaudeLaunchTitle() }
-
-// ComposerClaudeLaunchTitle says "Claude Code 启动选项"
-// in the language of msgs.
-//
-// Claude Code 新对话启动项弹窗标题。
-func (msgs Messages) ComposerClaudeLaunchTitle() string {
-	return Catalog.Format(msgs.locale, "composerClaudeLaunchTitle", nil)
 }
 
 // ChatActions says "对话操作"
@@ -16151,66 +15729,6 @@ func McpLoginNoCallback() string { return In(i18n.Locale()).McpLoginNoCallback()
 // 连接器）只说这一句。
 func (msgs Messages) McpLoginNoCallback() string {
 	return Catalog.Format(msgs.locale, "mcpLoginNoCallback", nil)
-}
-
-// ClaudecfgAgyUpdateError says "agy update 执行失败"
-// in the language the app shows.
-//
-// 设备页 Antigravity CLI 一行的说明：更新没成且 agy update
-// 没有输出。
-func ClaudecfgAgyUpdateError() string { return In(i18n.Locale()).ClaudecfgAgyUpdateError() }
-
-// ClaudecfgAgyUpdateError says "agy update 执行失败"
-// in the language of msgs.
-//
-// 设备页 Antigravity CLI 一行的说明：更新没成且 agy update
-// 没有输出。
-func (msgs Messages) ClaudecfgAgyUpdateError() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyUpdateError", nil)
-}
-
-// ClaudecfgAgyInstallError says "Antigravity CLI 安装失败"
-// in the language the app shows.
-//
-// 设备页 Antigravity CLI
-// 一行的说明：安装没成且没有输出。
-func ClaudecfgAgyInstallError() string { return In(i18n.Locale()).ClaudecfgAgyInstallError() }
-
-// ClaudecfgAgyInstallError says "Antigravity CLI 安装失败"
-// in the language of msgs.
-//
-// 设备页 Antigravity CLI
-// 一行的说明：安装没成且没有输出。
-func (msgs Messages) ClaudecfgAgyInstallError() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyInstallError", nil)
-}
-
-// ComposerAgyHint says "交给 Antigravity 去完成"
-// in the language the app shows.
-//
-// Antigravity 对话输入栏空着时的占位提示。
-func ComposerAgyHint() string { return In(i18n.Locale()).ComposerAgyHint() }
-
-// ComposerAgyHint says "交给 Antigravity 去完成"
-// in the language of msgs.
-//
-// Antigravity 对话输入栏空着时的占位提示。
-func (msgs Messages) ComposerAgyHint() string {
-	return Catalog.Format(msgs.locale, "composerAgyHint", nil)
-}
-
-// ComposerAgyHintBusy says "Antigravity 正在回复，可继续发送消息"
-// in the language the app shows.
-//
-// Antigravity 正在回复时输入栏的占位提示。
-func ComposerAgyHintBusy() string { return In(i18n.Locale()).ComposerAgyHintBusy() }
-
-// ComposerAgyHintBusy says "Antigravity 正在回复，可继续发送消息"
-// in the language of msgs.
-//
-// Antigravity 正在回复时输入栏的占位提示。
-func (msgs Messages) ComposerAgyHintBusy() string {
-	return Catalog.Format(msgs.locale, "composerAgyHintBusy", nil)
 }
 
 // ClaudecfgAgyDefaultMode says "默认模式"
@@ -16919,4 +16437,164 @@ func SwarmMessagesListLabel() string { return In(i18n.Locale()).SwarmMessagesLis
 // 消息板滚动列表的读屏名字。
 func (msgs Messages) SwarmMessagesListLabel() string {
 	return Catalog.Format(msgs.locale, "swarmMessagesListLabel", nil)
+}
+
+// ComposerLaunchTitle says "{name} 启动选项"
+// in the language the app shows.
+//
+// 输入栏「启动选项」弹框的标题；name 是工具名。
+func ComposerLaunchTitle(name string) string { return In(i18n.Locale()).ComposerLaunchTitle(name) }
+
+// ComposerLaunchTitle says "{name} 启动选项"
+// in the language of msgs.
+//
+// 输入栏「启动选项」弹框的标题；name 是工具名。
+func (msgs Messages) ComposerLaunchTitle(name string) string {
+	return Catalog.Format(msgs.locale, "composerLaunchTitle", map[string]any{"name": name})
+}
+
+// AccountsLoginUrlFooter says "…"
+// in the language the app shows.
+//
+// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。
+func AccountsLoginUrlFooter() string { return In(i18n.Locale()).AccountsLoginUrlFooter() }
+
+// AccountsLoginUrlFooter says "…"
+// in the language of msgs.
+//
+// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。
+func (msgs Messages) AccountsLoginUrlFooter() string {
+	return Catalog.Format(msgs.locale, "accountsLoginUrlFooter", nil)
+}
+
+// AccountsCodeOrUrl says "授权码或回调网址"
+// in the language the app shows.
+//
+// 添加账号时输入框的名字：工具描述的登录格式是回调网址或授权码（code_or_url）。
+func AccountsCodeOrUrl() string { return In(i18n.Locale()).AccountsCodeOrUrl() }
+
+// AccountsCodeOrUrl says "授权码或回调网址"
+// in the language of msgs.
+//
+// 添加账号时输入框的名字：工具描述的登录格式是回调网址或授权码（code_or_url）。
+func (msgs Messages) AccountsCodeOrUrl() string {
+	return Catalog.Format(msgs.locale, "accountsCodeOrUrl", nil)
+}
+
+// AccountsRelayUrlOptionalNote says "留空则直连官方 {protocol} 接口；使用第三方中转时再填写兼容地址。"
+// in the language the app shows.
+//
+// 中转编辑页地址一栏的说明（工具描述里地址可以不填时）；protocol
+// 是中转要讲的接口。
+func AccountsRelayUrlOptionalNote(protocol string) string {
+	return In(i18n.Locale()).AccountsRelayUrlOptionalNote(protocol)
+}
+
+// AccountsRelayUrlOptionalNote says "留空则直连官方 {protocol} 接口；使用第三方中转时再填写兼容地址。"
+// in the language of msgs.
+//
+// 中转编辑页地址一栏的说明（工具描述里地址可以不填时）；protocol
+// 是中转要讲的接口。
+func (msgs Messages) AccountsRelayUrlOptionalNote(protocol string) string {
+	return Catalog.Format(msgs.locale, "accountsRelayUrlOptionalNote", map[string]any{"protocol": protocol})
+}
+
+// AccountsRelayOfficialEndpoint says "官方 {protocol} 接口"
+// in the language the app shows.
+//
+// 中转一行的小字：地址可以不填、又没填时说直连的是官方接口；protocol
+// 是中转要讲的接口。
+func AccountsRelayOfficialEndpoint(protocol string) string {
+	return In(i18n.Locale()).AccountsRelayOfficialEndpoint(protocol)
+}
+
+// AccountsRelayOfficialEndpoint says "官方 {protocol} 接口"
+// in the language of msgs.
+//
+// 中转一行的小字：地址可以不填、又没填时说直连的是官方接口；protocol
+// 是中转要讲的接口。
+func (msgs Messages) AccountsRelayOfficialEndpoint(protocol string) string {
+	return Catalog.Format(msgs.locale, "accountsRelayOfficialEndpoint", map[string]any{"protocol": protocol})
+}
+
+// ClaudecfgDefaultsEffortFixed says "思考强度按模型分别保存。"
+// in the language the app shows.
+//
+// 「新对话默认」说明里的一句：工具的思考强度是固定几档（工具描述的
+// effort 为 fixed）。
+func ClaudecfgDefaultsEffortFixed() string { return In(i18n.Locale()).ClaudecfgDefaultsEffortFixed() }
+
+// ClaudecfgDefaultsEffortFixed says "思考强度按模型分别保存。"
+// in the language of msgs.
+//
+// 「新对话默认」说明里的一句：工具的思考强度是固定几档（工具描述的
+// effort 为 fixed）。
+func (msgs Messages) ClaudecfgDefaultsEffortFixed() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortFixed", nil)
+}
+
+// ClaudecfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
+// in the language the app shows.
+//
+// 「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的
+// effort 为 per_model）。
+func ClaudecfgDefaultsEffortPerModel() string {
+	return In(i18n.Locale()).ClaudecfgDefaultsEffortPerModel()
+}
+
+// ClaudecfgDefaultsEffortPerModel says "默认模型和默认思考强度与终端共用同一项设置。"
+// in the language of msgs.
+//
+// 「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的
+// effort 为 per_model）。
+func (msgs Messages) ClaudecfgDefaultsEffortPerModel() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortPerModel", nil)
+}
+
+// ClaudecfgDefaultsContextWindow says "上下文窗口表示会话的 token …"
+// in the language the app shows.
+//
+// 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
+func ClaudecfgDefaultsContextWindow() string {
+	return In(i18n.Locale()).ClaudecfgDefaultsContextWindow()
+}
+
+// ClaudecfgDefaultsContextWindow says "上下文窗口表示会话的 token …"
+// in the language of msgs.
+//
+// 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
+func (msgs Messages) ClaudecfgDefaultsContextWindow() string {
+	return Catalog.Format(msgs.locale, "claudecfgDefaultsContextWindow", nil)
+}
+
+// ClaudecfgSkillsNoToggleFooter says "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。"
+// in the language the app shows.
+//
+// Skills 页自定义技能一组的说明（工具不能单独启停 Skill
+// 时）；dir 是 Skill 目录，name 是工具名。
+func ClaudecfgSkillsNoToggleFooter(dir string, name string) string {
+	return In(i18n.Locale()).ClaudecfgSkillsNoToggleFooter(dir, name)
+}
+
+// ClaudecfgSkillsNoToggleFooter says "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。"
+// in the language of msgs.
+//
+// Skills 页自定义技能一组的说明（工具不能单独启停 Skill
+// 时）；dir 是 Skill 目录，name 是工具名。
+func (msgs Messages) ClaudecfgSkillsNoToggleFooter(dir string, name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsNoToggleFooter", map[string]any{"dir": dir, "name": name})
+}
+
+// ClaudecfgSkillsSyncedFooter says "由别处管理（账号同步、工作区或插件），此处仅可查看。"
+// in the language the app shows.
+//
+// Skills 页只读的那一组的说明。
+func ClaudecfgSkillsSyncedFooter() string { return In(i18n.Locale()).ClaudecfgSkillsSyncedFooter() }
+
+// ClaudecfgSkillsSyncedFooter says "由别处管理（账号同步、工作区或插件），此处仅可查看。"
+// in the language of msgs.
+//
+// Skills 页只读的那一组的说明。
+func (msgs Messages) ClaudecfgSkillsSyncedFooter() string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsSyncedFooter", nil)
 }

@@ -173,7 +173,7 @@ func TestSlashSettingsSuggestions(t *testing.T) {
 	}
 	f.push(`"commands":[{"name":"config","description":"native config"},{"name":"permissions","description":"native permissions"}]`)
 	_, got = f.app.suggestions(p, "/", 1)
-	if len(got) != 2 || got[0].Name != "config" || got[0].Description != locales.ClaudecfgConfigTitle() ||
+	if len(got) != 2 || got[0].Name != "config" || got[0].Description != locales.ClaudecfgConfigTitle(Harness(f.hub, "", "").Names.Title) ||
 		got[1].Name != "permissions" || got[1].Description != locales.ClaudecfgPermissions() {
 		t.Fatalf("同名时应只列本地补全：%+v", got)
 	}

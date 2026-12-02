@@ -3,6 +3,7 @@ package ui
 import (
 	"errors"
 	"path"
+	"slices"
 	"strings"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -18,7 +19,7 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// toolEditState 是设备页上单个工具（Claude Code 或 Antigravity）的配置页和模型来源状态。
+// toolEditState 是设备页上单个工具的配置页和模型来源状态。
 type toolEditState struct {
 	cfg    *claudecfg.Page
 	loaded bool
@@ -27,22 +28,21 @@ type toolEditState struct {
 
 // editing 是一台设备的页面上的状态。
 type editing struct {
-	loaded     bool          // 已加载设备首页；直达子页时不读首页数据
-	tool       string        // 当前正在查看/编辑的工具（"claude" 或 "agy"）
-	claude     toolEditState // Claude Code 配置页状态
-	agy        toolEditState // Antigravity 配置页状态
-	remote     *hub.Remote   // 配置页绑定的设备连接
-	name       string        // 名称输入框
-	cwd        string        // 默认工作目录输入框
-	checking   bool          // 正在检查连接
-	check      func() string // 上次检查的结果（显示时出字），没有时为 nil
-	changing   bool          // 正在试着改用另一把私钥
-	changedKey string        // 检查时发现对方现在的主机公钥（和记下的不一样），等用户决定认不认
-	trusting   bool          // 正问着认不认新的指纹
-	removing   bool          // 正问着删不删
-	cutting    bool          // 正问着断不断开（那台上有对话在进行）
-	naming     bool          // 正在改名（对话框开着）
-	moving     bool          // 正在改默认工作目录（对话框开着）
+	loaded     bool                      // 已加载设备首页；直达子页时不读首页数据
+	tool       string                    // 当前正在查看、编辑的工具名
+	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
+	remote     *hub.Remote               // 配置页绑定的设备连接
+	name       string                    // 名称输入框
+	cwd        string                    // 默认工作目录输入框
+	checking   bool                      // 正在检查连接
+	check      func() string             // 上次检查的结果（显示时出字），没有时为 nil
+	changing   bool                      // 正在试着改用另一把私钥
+	changedKey string                    // 检查时发现对方现在的主机公钥（和记下的不一样），等用户决定认不认
+	trusting   bool                      // 正问着认不认新的指纹
+	removing   bool                      // 正问着删不删
+	cutting    bool                      // 正问着断不断开（那台上有对话在进行）
+	naming     bool                      // 正在改名（对话框开着）
+	moving     bool                      // 正在改默认工作目录（对话框开着）
 	// 改默认工作目录时先到设备上核对（moveCwd）：verifying 是正在核对，cwdProblem 是 cwdChecked 那个目录进不去的原因；
 	// 核对不了（连不上）时 unchecked 问用户仍然保存 pendingCwd 吗，uncheckedWhy 是连不上的原因。cwdRound 每开一次对话框、
 	// 每核对一次加一，对不上的结果是过时的，不用。
@@ -55,11 +55,16 @@ type editing struct {
 	cwdRound     int
 }
 
+// toolState 是工具 tool 的配置页状态；还没有时建一份空的（没有配置页）。
 func (e *editing) toolState(tool string) *toolEditState {
-	if sessionproto.NormalizeHarness(tool) == sessionproto.HarnessAgy {
-		return &e.agy
+	name := sessionproto.NormalizeHarness(tool)
+	if e.tools[name] == nil {
+		if e.tools == nil {
+			e.tools = map[string]*toolEditState{}
+		}
+		e.tools[name] = &toolEditState{}
 	}
-	return &e.claude
+	return e.tools[name]
 }
 
 func (a *App) editTool(id string) string {
@@ -166,17 +171,16 @@ func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	if a.edit.remote == nil {
 		return
 	}
-	idx := 0
-	if a.editTool(x.ID) == sessionproto.HarnessAgy {
-		idx = 1
+	tools := chatpage.Harnesses(a.hub, x.ID)
+	cur := a.editTool(x.ID)
+	idx := slices.IndexFunc(tools, func(h sessionproto.HarnessInfo) bool { return h.Name == cur })
+	labels := make([]string, len(tools))
+	for i, h := range tools {
+		labels[i] = h.Names.Title
 	}
 	ui.Row(c).FillWidth().Justify(ui.Start).Padding(4, 16, 0, 16).Children(func() {
-		if widget.Segmented(c, "device-tool", locales.DeviceToolSwitch(), &idx, "Claude Code", "Antigravity") {
-			next := sessionproto.HarnessClaude
-			if idx == 1 {
-				next = sessionproto.HarnessAgy
-			}
-			a.selectDeviceTool(x, next)
+		if widget.Segmented(c, "device-tool", locales.DeviceToolSwitch(), &idx, labels...) {
+			a.selectDeviceTool(x, tools[idx].Name)
 		}
 	})
 }
@@ -222,12 +226,12 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 	cur := a.hub.DefaultHarness(x.ID)
 	l.Row(widget.Row{Title: locales.DeviceDefaultHarness(), Summary: locales.DeviceDefaultHarnessSummary(), End: func() {
 		widget.MenuButton(c.Key("default-harness"), func(t ui.Element) {
-			widget.Dropdown(c, t, chatpage.HarnessDisplayName(cur))
+			widget.Dropdown(c, t, chatpage.Harness(a.hub, x.ID, cur).Names.Title)
 			t.Label(locales.DeviceDefaultHarness())
 		}, func(m *widget.Menu) {
-			for _, h := range []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy} {
-				if m.Choice(chatpage.HarnessDisplayName(h), h == cur) && h != cur {
-					if err := a.hub.SetDefaultHarness(x.ID, h); err != nil {
+			for _, h := range chatpage.Harnesses(a.hub, x.ID) {
+				if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
+					if err := a.hub.SetDefaultHarness(x.ID, h.Name); err != nil {
 						a.say(locales.CommonSaveFailed(), err.Error())
 					}
 				}

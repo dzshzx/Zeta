@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/hub"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/ui"
@@ -180,7 +181,7 @@ func newFixture() *fixture {
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
 	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, nil)
-	f.page = &Page{Accounts: acct.NewService(coreapi.New(f.host), f.convs, q, loop), Quota: q}
+	f.page = &Page{Accounts: acct.NewService(coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: hub.BuiltinHarnesses()[0]}
 	return f
 }
 

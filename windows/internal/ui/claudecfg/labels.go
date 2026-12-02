@@ -22,6 +22,9 @@ type option struct {
 	label func() string
 }
 
+// fixed 是不分语言的说法（服务器类型这类）。
+func fixed(s string) func() string { return func() string { return s } }
+
 // effortLevels 是思考强度的几档。
 var effortLevels = []option{
 	{"low", locales.ClaudecfgEffortLow}, {"medium", locales.ClaudecfgEffortMedium}, {"high", locales.ClaudecfgEffortHigh},

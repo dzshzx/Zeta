@@ -1,6 +1,7 @@
 package accounts
 
 import (
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	acct "github.com/dzshzx/Zeta/hub/accounts"
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -12,11 +13,10 @@ import (
 func (p *Page) login(c *ui.Context, l acct.Login) {
 	svc := p.Accounts
 	idle := svc.Working() == ""
-	footer := locales.AccountsLoginFooter()
-	codeLabel := locales.AccountsCode()
-	if p.isAgy() {
-		footer = locales.AccountsAgyLoginFooter()
-		codeLabel = locales.AccountsAgyCode()
+	// 登录时粘贴的东西照工具描述：授权码，或回调网址与授权码都行
+	footer, codeLabel := locales.AccountsLoginFooter(), locales.AccountsCode()
+	if p.Harness.Login == sessionproto.LoginCodeOrURL {
+		footer, codeLabel = locales.AccountsLoginUrlFooter(), locales.AccountsCodeOrUrl()
 	}
 	widget.Group(c, locales.AccountsLoginTitle(), footer, func(list *widget.List) {
 		list.Custom(func() {

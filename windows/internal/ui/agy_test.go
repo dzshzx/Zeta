@@ -163,7 +163,7 @@ func TestDevicePageSwitchesBetweenClaudeAndAntigravity(t *testing.T) {
 	cfgAgy := f.app.cfg
 	f.click(t, "账号与额度")
 	uitest.Until(t, f.tt, posts, "读到 Antigravity 账号", 10*time.Second, func() bool { return f.shows("agy@example.com") })
-	if f.app.acct == nil || f.app.acct.Harness != "agy" {
+	if f.app.acct == nil || f.app.acct.Harness.Name != "agy" {
 		t.Fatalf("acct harness: %+v", f.app.acct)
 	}
 	f.click(t, "返回")

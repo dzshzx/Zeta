@@ -558,13 +558,33 @@
       }
     }
   },
-  "claudecfgConfigTitle": "Claude Code 配置",
+  "claudecfgConfigTitle": "{name} 配置",
   "@claudecfgConfigTitle": {
-    "description": "设备页上 Claude Code 配置入口那一组的标题。"
+    "description": "设备页配置入口一组的标题；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
-  "claudecfgConfigFooter": "此处修改的是该设备上 Claude Code 自身的配置（~/.claude），终端中的 claude 也会同步生效。",
+  "claudecfgConfigFooter": "此处修改的是该设备上 {name} 自身的配置（{dir}），终端中的 {command} 也会同步生效。",
   "@claudecfgConfigFooter": {
-    "description": "Claude Code 配置一组下面的说明。"
+    "description": "设备页配置入口一组的说明；name 是工具名，dir 是配置目录（工具描述的 files.config_dir），command 是终端里的命令。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      },
+      "dir": {
+        "type": "String",
+        "example": "~/.claude/agents"
+      },
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "claudecfgMemory": "记忆",
   "@claudecfgMemory": {
@@ -586,29 +606,43 @@
   "@claudecfgDefaultsTitle": {
     "description": "设备页上一组的标题。"
   },
-  "claudecfgDefaultsFooter": "用于该设备上新建的对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。思考强度按模型分别保存。上下文窗口表示会话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
+  "claudecfgDefaultsFooter": "用于该设备上新建的 {name} 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。{effort}{context}",
   "@claudecfgDefaultsFooter": {
-    "description": "新对话默认一组下面的说明。"
+    "description": "「新对话默认」的说明；name 是工具名，effort 是思考强度怎么存的那句（claudecfgDefaultsEffort*，没有时为空），context 是上下文窗口那句（claudecfgDefaultsContextWindow，没有时为空）。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      },
+      "effort": {
+        "type": "String",
+        "example": "思考强度按模型分别保存。"
+      },
+      "context": {
+        "type": "String",
+        "example": ""
+      }
+    }
   },
-  "claudecfgAgyDefaultsFooter": "用于该设备上新建的 Antigravity 对话。使用中转时，默认模型保存在中转设置中；单个对话内的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。",
-  "@claudecfgAgyDefaultsFooter": {
-    "description": "Antigravity 新对话默认一组下面的说明。"
-  },
-  "claudecfgNotRead": "尚未读取到 Claude Code 的设置",
+  "claudecfgNotRead": "尚未读取到 {name} 的设置",
   "@claudecfgNotRead": {
-    "description": "新对话默认、默认思考强度还没读到时的一行。"
+    "description": "「新对话默认」还没读到时的一行；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
-  "claudecfgAgyNotRead": "尚未读取到 Antigravity 的设置",
-  "@claudecfgAgyNotRead": {
-    "description": "Antigravity 新对话默认还没读到时的一行。"
-  },
-  "claudecfgModelBuiltin": "Claude Code 内置默认",
+  "claudecfgModelBuiltin": "{name} 内置默认",
   "@claudecfgModelBuiltin": {
-    "description": "默认模型下拉的第一项：不设，用 Claude Code 内置的默认。"
-  },
-  "claudecfgAgyModelBuiltin": "Antigravity 内置默认",
-  "@claudecfgAgyModelBuiltin": {
-    "description": "Antigravity 默认模型下拉的第一项：不设，用 Antigravity 内置的默认。"
+    "description": "默认模型下拉里「不指定」那一项；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgDefaultModel": "默认模型",
   "@claudecfgDefaultModel": {
@@ -630,9 +664,15 @@
   "@claudecfgContextWindowModel": {
     "description": "上下文窗口下拉的第一项：按模型本身的窗口。"
   },
-  "claudecfgEffortUnset": "未设置，沿用 Claude Code 默认值",
+  "claudecfgEffortUnset": "未设置，沿用 {name} 默认值",
   "@claudecfgEffortUnset": {
-    "description": "默认思考强度一行的说明：一档都没设。"
+    "description": "默认思考强度一行的说明：一档都没设；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgEffortOtherModels": "其他模型",
   "@claudecfgEffortOtherModels": {
@@ -656,13 +696,25 @@
   "@claudecfgEffortFooter": {
     "description": "默认思考强度页的说明。"
   },
-  "claudecfgEffortFollow": "跟随 Claude Code",
+  "claudecfgEffortFollow": "跟随 {name}",
   "@claudecfgEffortFollow": {
-    "description": "默认思考强度下拉的第一项：不设，由 Claude Code 定。"
+    "description": "默认思考强度下拉的第一项：不设，由工具定；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
-  "claudecfgClaudeFooter": "仅作用于 Zeta 在该设备上启动的对话。闲置超时立即生效，其余设置将在下次启动进程时生效。",
+  "claudecfgClaudeFooter": "仅作用于 Zeta 在该设备上启动的对话。闲置超时立即生效，其余设置将在下次启动进程时生效。未安装时可安装，已安装时运行 {command} update 更新，进行中的对话不受影响。",
   "@claudecfgClaudeFooter": {
-    "description": "设备页 Claude 一组下面的说明。"
+    "description": "设备页运行与版本一组的说明；command 是终端里的命令。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "claudecfgAutoCompact": "自动压缩上下文",
   "@claudecfgAutoCompact": {
@@ -690,9 +742,15 @@
   "@claudecfgAutoTitle": {
     "description": "设备页 Claude 一组的开关。"
   },
-  "claudecfgAutoTitleSummary": "首轮回答后由 Claude Code 生成简短标题，已手动重命名的保持不变",
+  "claudecfgAutoTitleSummary": "首轮回答后由 {name} 生成简短标题，已手动重命名的保持不变",
   "@claudecfgAutoTitleSummary": {
-    "description": "自动生成对话标题开关下面的说明。"
+    "description": "「自动标题」一行的小字；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgIdleTimeout": "闲置超时",
   "@claudecfgIdleTimeout": {
@@ -737,9 +795,15 @@
       }
     }
   },
-  "claudecfgClaudeInstallError": "Claude Code 安装失败",
+  "claudecfgClaudeInstallError": "{name} 安装失败",
   "@claudecfgClaudeInstallError": {
-    "description": "Claude Code 安装失败又没有输出时的原因。"
+    "description": "安装命令行工具没成、又没有输出时的原因；name 是命令行工具的名字。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgClaudeInstalled": "已安装 {version}",
   "@claudecfgClaudeInstalled": {
@@ -760,9 +824,15 @@
       }
     }
   },
-  "claudecfgClaudeUpdateError": "claude update 执行失败",
+  "claudecfgClaudeUpdateError": "{command} update 执行失败",
   "@claudecfgClaudeUpdateError": {
-    "description": "claude update 失败又没有输出时的原因。"
+    "description": "更新命令行工具没成、又没有输出时的原因；command 是终端里的命令。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "claudecfgClaudeUpdated": "已从 {before} 更新到 {after}",
   "@claudecfgClaudeUpdated": {
@@ -781,54 +851,6 @@
   "claudecfgClaudeUpToDate": "已是最新",
   "@claudecfgClaudeUpToDate": {
     "description": "设备页 Claude Code 一行的说明：claude update 说已是最新。"
-  },
-  "claudecfgAgentModelDefault": "默认",
-  "@claudecfgAgentModelDefault": {
-    "description": "Subagent 模型下拉的选项：不写，跟随主对话的模型。"
-  },
-  "claudecfgAgentModelInherit": "跟随主对话",
-  "@claudecfgAgentModelInherit": {
-    "description": "Subagent 模型下拉的选项：inherit。"
-  },
-  "claudecfgToolRead": "读取文件",
-  "@claudecfgToolRead": {
-    "description": "Subagent 工具清单里 Read 的说明。"
-  },
-  "claudecfgToolEdit": "修改文件",
-  "@claudecfgToolEdit": {
-    "description": "Subagent 工具清单里 Edit 的说明。"
-  },
-  "claudecfgToolWrite": "新建或覆盖文件",
-  "@claudecfgToolWrite": {
-    "description": "Subagent 工具清单里 Write 的说明。"
-  },
-  "claudecfgToolGlob": "按文件名查找",
-  "@claudecfgToolGlob": {
-    "description": "Subagent 工具清单里 Glob 的说明。"
-  },
-  "claudecfgToolGrep": "在文件中搜索",
-  "@claudecfgToolGrep": {
-    "description": "Subagent 工具清单里 Grep 的说明。"
-  },
-  "claudecfgToolBash": "执行命令",
-  "@claudecfgToolBash": {
-    "description": "Subagent 工具清单里 Bash 的说明。"
-  },
-  "claudecfgToolWebFetch": "抓取网页",
-  "@claudecfgToolWebFetch": {
-    "description": "Subagent 工具清单里 WebFetch 的说明。"
-  },
-  "claudecfgToolWebSearch": "网络搜索",
-  "@claudecfgToolWebSearch": {
-    "description": "Subagent 工具清单里 WebSearch 的说明。"
-  },
-  "claudecfgToolNotebookEdit": "编辑 Jupyter 笔记本",
-  "@claudecfgToolNotebookEdit": {
-    "description": "Subagent 工具清单里 NotebookEdit 的说明。"
-  },
-  "claudecfgToolSkill": "使用 Skill",
-  "@claudecfgToolSkill": {
-    "description": "Subagent 工具清单里 Skill 的说明。"
   },
   "claudecfgAgentNameInvalid": "名称仅支持小写字母、数字和连字符，且须以字母或数字开头",
   "@claudecfgAgentNameInvalid": {
@@ -850,9 +872,19 @@
   "@claudecfgAgentEdit": {
     "description": "编辑页的标题。"
   },
-  "claudecfgAgentsFooter": "保存在 ~/.claude/agents，所有项目均可使用。Claude 会根据「适用场景」自动决定调用时机，你也可以在对话中直接指定。",
+  "claudecfgAgentsFooter": "保存在 {dir}，所有项目均可使用。{name} 会根据「适用场景」自动决定调用时机，你也可以在对话中直接指定。",
   "@claudecfgAgentsFooter": {
-    "description": "Subagent 页一组下面的说明。"
+    "description": "Subagent 页的说明；dir 是工具的 Subagent 目录（工具描述的 files.agents），name 是工具的短名。",
+    "placeholders": {
+      "dir": {
+        "type": "String",
+        "example": "~/.claude/agents"
+      },
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgAgentsCount": "自定义 Subagent · {count}",
   "@claudecfgAgentsCount": {
@@ -998,9 +1030,19 @@
   "@claudecfgMemoryInstructions": {
     "description": "记忆页的一组标题，也是编辑 CLAUDE.md 那一页的标题。"
   },
-  "claudecfgMemoryInstructionsFooter": "~/.claude/CLAUDE.md 用于存放给 Claude 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
+  "claudecfgMemoryInstructionsFooter": "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
   "@claudecfgMemoryInstructionsFooter": {
-    "description": "记忆页用户指令一组下面的说明。"
+    "description": "记忆页「用户指令」一组的说明；file 是指令文件名（工具描述的 files.instructions），name 是工具的短名。",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "CLAUDE.md"
+      },
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgMemoryInstructionsMissing": "尚未创建，打开即可编辑",
   "@claudecfgMemoryInstructionsMissing": {
@@ -1014,9 +1056,15 @@
   "@claudecfgAutoMemory": {
     "description": "记忆页的一组标题。"
   },
-  "claudecfgAutoMemoryFooter": "Claude 会在对话中自动记录你的偏好、纠正意见与项目背景。开关对所有项目生效；关闭后停止读写，已有记忆仍会保留。",
+  "claudecfgAutoMemoryFooter": "{name} 会在对话中自动记录你的偏好、纠正意见与项目背景。开关对所有项目生效；关闭后停止读写，已有记忆仍会保留。",
   "@claudecfgAutoMemoryFooter": {
-    "description": "记忆页自动记忆一组下面的说明。"
+    "description": "记忆页「自动记忆」一组的说明；name 是工具的短名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgAutoMemoryForcedOff": "已被环境变量禁用，无法在此修改",
   "@claudecfgAutoMemoryForcedOff": {
@@ -1356,9 +1404,15 @@
   "@claudecfgMcpAuthHeader": {
     "description": "身份认证一行的说明：用 Authorization 请求头认证。"
   },
-  "claudecfgMcpAuthOAuth": "OAuth：请在终端中通过 claude 的 /mcp 登录",
+  "claudecfgMcpAuthOAuth": "OAuth：请在终端中通过 {command} 的 /mcp 登录",
   "@claudecfgMcpAuthOAuth": {
-    "description": "身份认证一行的说明：用 OAuth 认证。"
+    "description": "身份认证一行的说明：用 OAuth 认证；command 是工具在终端里的命令。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "claudecfgToolsListFailed": "无法获取工具清单",
   "@claudecfgToolsListFailed": {
@@ -1630,9 +1684,15 @@
   "@claudecfgPermRule": {
     "description": "添加、编辑规则对话框输入框的读屏名字。"
   },
-  "claudecfgPermRuleHelp": "格式为 工具名 或 工具名(参数)，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/**)、WebFetch(domain:github.com)、mcp__github（整个服务器）。",
+  "claudecfgPermRuleHelp": "格式为 工具名 或 工具名(参数)，例如 {example}。",
   "@claudecfgPermRuleHelp": {
-    "description": "添加、编辑规则对话框的说明。"
+    "description": "添加工具权限规则时输入框下的说明；example 是工具描述里的规则写法举例（rule_example）。",
+    "placeholders": {
+      "example": {
+        "type": "String",
+        "example": "Bash(npm run test:*)"
+      }
+    }
   },
   "claudecfgPermSaving": "正在保存…",
   "@claudecfgPermSaving": {
@@ -1714,9 +1774,19 @@
       }
     }
   },
-  "claudecfgSkillsUserFooter": "安装在 ~/.claude/skills 中。停用后文件会保留，Claude 不再调用；修改对后续新建的对话生效。",
+  "claudecfgSkillsUserFooter": "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。",
   "@claudecfgSkillsUserFooter": {
-    "description": "Skills 页用户安装一组下面的说明。"
+    "description": "Skills 页自定义技能一组的说明（工具能单独启停 Skill 时）；dir 是 Skill 目录（工具描述的 files.skills），name 是工具的短名。",
+    "placeholders": {
+      "dir": {
+        "type": "String",
+        "example": "~/.claude/agents"
+      },
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "claudecfgSkillsEmpty": "暂无 Skill",
   "@claudecfgSkillsEmpty": {
@@ -1914,13 +1984,25 @@
   "@commonOk": {
     "description": "对话框里确认的按钮。"
   },
-  "composerHint": "交给 Claude 去完成",
+  "composerHint": "交给 {name} 去完成",
   "@composerHint": {
-    "description": "输入框空着时的占位提示。"
+    "description": "输入框空着时的占位提示；name 是工具的短名（工具描述的 names.short）。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
-  "composerHintBusy": "Claude 正在回复，可继续发送消息",
+  "composerHintBusy": "{name} 正在回复，可继续发送消息",
   "@composerHintBusy": {
-    "description": "Claude 正在回答时输入框的占位提示：这时发的进排队条。"
+    "description": "对话忙着时输入框的占位提示；name 是工具的短名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
   },
   "composerMessage": "消息",
   "@composerMessage": {
@@ -2519,7 +2601,7 @@
       }
     }
   },
-  "composerTooLargeAdvice": "过大的文件上传后会额外占用同等存储空间，且 Claude 也无法完整读取。如需让 Claude 处理，建议先将文件放到设备上，再通过附件菜单的「输入路径」引用。",
+  "composerTooLargeAdvice": "过大的文件上传后会额外占用同等存储空间，且模型也无法完整读取。如需让模型处理，建议先将文件放到设备上，再通过附件菜单的「输入路径」引用。",
   "@composerTooLargeAdvice": {
     "description": "附件没加进来弹框里，有文件因为太大没收时跟在后面的建议。"
   },
@@ -3836,7 +3918,7 @@
       }
     }
   },
-  "deviceRemoveMessage": "仅从 Zeta 移除连接，不会影响该设备上的会话记录与 Claude Code 配置。",
+  "deviceRemoveMessage": "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。",
   "@deviceRemoveMessage": {
     "description": "删除设备确认框的正文。"
   },
@@ -4434,11 +4516,11 @@
       }
     }
   },
-  "handoffWaiting": "正在等待确认。接管后当前确认将失效，需让 Claude 重新执行该步骤。",
+  "handoffWaiting": "正在等待确认。接管后当前确认将失效，该步骤需要重新执行。",
   "@handoffWaiting": {
     "description": "别处运行卡片的说明：那边在等确认。"
   },
-  "handoffWaitingFor": "正在等待确认：{what}。接管后当前确认将失效，需让 Claude 重新执行该步骤。",
+  "handoffWaitingFor": "正在等待确认：{what}。接管后当前确认将失效，该步骤需要重新执行。",
   "@handoffWaitingFor": {
     "description": "别处运行卡片的说明：那边在等确认，what 是等确认的工具。",
     "placeholders": {
@@ -4494,7 +4576,7 @@
       }
     }
   },
-  "subagentMissing": "未找到该子代理的记录：Claude Code 可能尚未写入，或会话已被删除",
+  "subagentMissing": "未找到该子代理的记录：可能尚未写入，或会话已被删除",
   "@subagentMissing": {
     "description": "子代理页没有步骤时的说明。"
   },
@@ -5446,9 +5528,15 @@
       }
     }
   },
-  "accountsSwitchMessage": "将先结束该设备上闲置的对话进程，对话记录不会丢失。之后该设备的新对话、额度及终端中的 claude 均会使用此账号。",
+  "accountsSwitchMessage": "将先结束该设备上闲置的对话进程，对话记录不会丢失。之后该设备的新对话、额度及终端中的 {command} 均会使用此账号。",
   "@accountsSwitchMessage": {
-    "description": "账号页：切换账号确认框的说明。"
+    "description": "账号页：切换账号确认框的说明；command 是工具在终端里的命令。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "accountsSwitch": "切换",
   "@accountsSwitch": {
@@ -5479,9 +5567,15 @@
   "@accountsTitle": {
     "description": "账号页第二组的标题。"
   },
-  "accountsFooter": "该设备上各端 Zeta 与终端中的 claude 共用同一份登录；存在进行中的对话或其他位置运行着 Claude Code 时无法切换。添加新账号时会先保存当前账号，以便日后切回。",
+  "accountsFooter": "该设备上各端 Zeta 与终端中的 {command} 共用同一份登录，切换前会先结束闲置的对话进程。添加新账号时会先保存当前账号，以便日后切回。",
   "@accountsFooter": {
-    "description": "账号页「账号」一组底下的说明。"
+    "description": "账号页「账号」一组的说明；command 是工具在终端里的命令（claude、agy）。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "accountsNotSignedIn": "尚未登录",
   "@accountsNotSignedIn": {
@@ -5536,9 +5630,9 @@
   "@accountsLoginTitle": {
     "description": "账号页：添加账号进行中的一组标题。"
   },
-  "accountsLoginFooter": "在浏览器中打开授权页面，登录要添加的 Claude 账号，再将页面返回的授权码粘贴到此处。",
+  "accountsLoginFooter": "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。",
   "@accountsLoginFooter": {
-    "description": "账号页：添加账号进行中的一组底下的说明。"
+    "description": "添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。"
   },
   "accountsOpenAuthPage": "打开授权网页",
   "@accountsOpenAuthPage": {
@@ -5569,9 +5663,19 @@
   "@accountsRelaysTitle": {
     "description": "账号页「中转」一组的标题：经中转用 API 密钥访问模型。"
   },
-  "accountsRelaysFooter": "Claude Code 通过中转使用 API 密钥访问模型，仅支持 Anthropic Messages 协议。点击条目即可切换，切换前会先结束闲置的对话进程；使用中转时不显示订阅额度。",
+  "accountsRelaysFooter": "{name} 通过中转使用 API 密钥访问模型，仅支持 {protocol} 协议。点击条目即可切换，切换前会先结束闲置的对话进程；使用中转时不显示订阅额度。",
   "@accountsRelaysFooter": {
-    "description": "账号页「中转」一组底下的说明。"
+    "description": "账号页「中转」一组的说明；name 是命令行工具的名字，protocol 是中转要讲的接口（工具描述的 relay.protocol）。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      },
+      "protocol": {
+        "type": "String",
+        "example": "Anthropic Messages"
+      }
+    }
   },
   "accountsRelayAdd": "添加中转",
   "@accountsRelayAdd": {
@@ -5598,9 +5702,15 @@
       }
     }
   },
-  "accountsRelaySwitchMessage": "将先结束该设备上闲置的对话进程，对话记录不会丢失。之后该设备的新对话与终端中的 claude 均经此中转，不显示订阅额度。",
+  "accountsRelaySwitchMessage": "将先结束该设备上闲置的对话进程，对话记录不会丢失。之后该设备的新对话与终端中的 {command} 均经此中转，不显示订阅额度。",
   "@accountsRelaySwitchMessage": {
-    "description": "切换到中转的确认对话框的说明。"
+    "description": "切换到中转的确认对话框的说明；command 是工具在终端里的命令。",
+    "placeholders": {
+      "command": {
+        "type": "String",
+        "example": "claude"
+      }
+    }
   },
   "settingsAccountsRelay": "中转 {name}",
   "@settingsAccountsRelay": {
@@ -5727,9 +5837,15 @@
   "@accountsRelayRemoveMessage": {
     "description": "删除中转的确认对话框的说明。"
   },
-  "accountsRelayUrlNote": "需为 Anthropic Messages 协议接入点；OpenAI 协议上游请通过协议转换中转接入。",
+  "accountsRelayUrlNote": "需为 {protocol} 协议接入点；OpenAI 协议上游请通过协议转换中转接入。",
   "@accountsRelayUrlNote": {
-    "description": "中转编辑页：地址输入框下面的说明。"
+    "description": "中转编辑页地址一栏的说明（地址必填时）；protocol 是中转要讲的接口。",
+    "placeholders": {
+      "protocol": {
+        "type": "String",
+        "example": "Anthropic Messages"
+      }
+    }
   },
   "composerHarness": "对话工具",
   "@composerHarness": {
@@ -5747,33 +5863,23 @@
   "@deviceToolSwitch": {
     "description": "设备设置页切换 Claude Code 与 Antigravity 配置区的分段控件读屏名字。"
   },
-  "claudecfgAgyConfigTitle": "Antigravity 配置",
-  "@claudecfgAgyConfigTitle": {
-    "description": "设备设置页 Antigravity 配置入口一组的标题。"
-  },
-  "claudecfgAgyConfigFooter": "读取和修改该设备上的 ~/.gemini/config 与 ~/.gemini/antigravity-cli 配置。",
-  "@claudecfgAgyConfigFooter": {
-    "description": "设备设置页 Antigravity 配置入口一组底下的说明。"
-  },
-  "claudecfgAgyFooter": "闲置超时作用于该设备上托管的进程；未安装时可安装，已安装时运行 agy update 更新，进行中的对话不受影响。",
-  "@claudecfgAgyFooter": {
-    "description": "设备设置页 Antigravity 运行与版本更新一组底下的说明。"
-  },
   "claudecfgAgyRules": "规则与指令",
   "@claudecfgAgyRules": {
     "description": "Antigravity 配置里的规则与全局指令入口和子页标题。"
-  },
-  "claudecfgAgyInstructionsFooter": "~/.gemini/config/rules/AGENTS.md，每次 Antigravity 对话都会载入的全局指令。",
-  "@claudecfgAgyInstructionsFooter": {
-    "description": "Antigravity 规则页里全局指令一组底下的说明。"
   },
   "claudecfgAgyWorkspaceRules": "工作区与规则文件",
   "@claudecfgAgyWorkspaceRules": {
     "description": "Antigravity 规则页里选择工作区或全局规则目录一组的标题。"
   },
-  "claudecfgAgyWorkspaceRulesFooter": "所选工作区的 AGENTS.md（或 GEMINI.md）及规则目录下的 .md 规则文件。",
+  "claudecfgAgyWorkspaceRulesFooter": "所选工作区的 {file} 及规则目录下的 .md 规则文件。",
   "@claudecfgAgyWorkspaceRulesFooter": {
-    "description": "Antigravity 规则页里工作区与规则文件一组底下的说明。"
+    "description": "记忆页列规则文件（工具描述的 rule_files）时第二组的说明；file 是指令文件名。",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "CLAUDE.md"
+      }
+    }
   },
   "claudecfgAgyRulesFiles": "规则文件 · {count}",
   "@claudecfgAgyRulesFiles": {
@@ -5784,50 +5890,6 @@
         "example": "3"
       }
     }
-  },
-  "claudecfgAgySkillsFooter": "~/.gemini/config/skills 下的自定义技能；Antigravity 不支持单个技能的启用开关，增删通过导入或删除完成。",
-  "@claudecfgAgySkillsFooter": {
-    "description": "Antigravity Skills 页底下的说明。"
-  },
-  "claudecfgAgySkillsSyncedFooter": "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能。",
-  "@claudecfgAgySkillsSyncedFooter": {
-    "description": "Antigravity Skills 页只读技能一组底下的说明。"
-  },
-  "claudecfgAgyMcpFooter": "读取和修改 ~/.gemini/config/mcp_config.json 中的 MCP 服务器。",
-  "@claudecfgAgyMcpFooter": {
-    "description": "Antigravity MCP 服务器页底下的说明。"
-  },
-  "claudecfgAgyAgentsFooter": "~/.gemini/config/agents 下的自定义子代理定义（.md）。",
-  "@claudecfgAgyAgentsFooter": {
-    "description": "Antigravity Subagent 页底下的说明。"
-  },
-  "claudecfgAgyPermRuleHelp": "按 Antigravity 规则格式填写，例如 command(git status)、read_file(.env)、write_file(src/)、mcp(github/*)。",
-  "@claudecfgAgyPermRuleHelp": {
-    "description": "Antigravity 工具权限添加规则对话框里的格式说明。"
-  },
-  "accountsAgyFooter": "切换或添加该设备上 Antigravity CLI 的 Google 登录账号；切换前会先结束闲置的 Antigravity 对话进程。",
-  "@accountsAgyFooter": {
-    "description": "Antigravity 账号与额度页里账号一组底下的说明。"
-  },
-  "accountsAgyLoginFooter": "在浏览器中打开授权页面登录 Google 账号，完成后粘贴页面给出的授权码或完整回调网址（http://localhost:…/oauth-callback?code=…）。",
-  "@accountsAgyLoginFooter": {
-    "description": "Antigravity 添加账号时登录卡片底下的说明。"
-  },
-  "accountsAgyCode": "授权码或回调网址",
-  "@accountsAgyCode": {
-    "description": "Antigravity 登录输入框的占位字和读屏名字。"
-  },
-  "accountsAgyRelaysFooter": "使用 Gemini API Key 与自定义接入地址运行 Antigravity CLI；点击一行切换，使用中转时不显示订阅额度。",
-  "@accountsAgyRelaysFooter": {
-    "description": "Antigravity 账号页中转一组底下的说明。"
-  },
-  "accountsAgyRelayUrlNote": "留空则直连 Google 官方 Gemini 接口；使用第三方中转时再填写兼容地址。",
-  "@accountsAgyRelayUrlNote": {
-    "description": "Antigravity 中转编辑页地址输入框底下的说明。"
-  },
-  "accountsAgyOfficialEndpoint": "Google 官方 Gemini 接口",
-  "@accountsAgyOfficialEndpoint": {
-    "description": "Antigravity 中转未填自定义地址时的显示名称。"
   },
   "chatToolManageTask": "管理后台任务",
   "@chatToolManageTask": {
@@ -5862,18 +5924,6 @@
         "type": "String"
       }
     }
-  },
-  "claudecfgToolSubagent": "调用子代理",
-  "@claudecfgToolSubagent": {
-    "description": "Antigravity Subagent 工具勾选：invoke_subagent。"
-  },
-  "claudecfgToolAsk": "向用户提问",
-  "@claudecfgToolAsk": {
-    "description": "Antigravity Subagent 工具勾选：ask_question。"
-  },
-  "claudecfgToolSteps": "更新任务步骤",
-  "@claudecfgToolSteps": {
-    "description": "Antigravity Subagent 工具勾选：update_steps。"
   },
   "claudecfgAgySettings": "Antigravity 高级设置",
   "@claudecfgAgySettings": {
@@ -6031,10 +6081,6 @@
   "@composerLaunch": {
     "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity）。"
   },
-  "composerAgyLaunchTitle": "Antigravity 启动选项",
-  "@composerAgyLaunchTitle": {
-    "description": "Antigravity 启动项弹窗标题。"
-  },
   "composerLaunchAgentPlaceholder": "可选子代理名称",
   "@composerLaunchAgentPlaceholder": {
     "description": "--agent 输入框占位。"
@@ -6081,10 +6127,6 @@
   "tasksSwarmTitle": "协同工作板",
   "@tasksSwarmTitle": {
     "description": "后台任务页中 Antigravity Swarm 协同工作板分组标题。"
-  },
-  "composerClaudeLaunchTitle": "Claude Code 启动选项",
-  "@composerClaudeLaunchTitle": {
-    "description": "Claude Code 新对话启动项弹窗标题。"
   },
   "chatActions": "对话操作",
   "@chatActions": {
@@ -6163,22 +6205,6 @@
   "mcpLoginNoCallback": "在浏览器里登录完成后，回来点刷新",
   "@mcpLoginNoCallback": {
     "description": "MCP 登录视图：不用粘贴网址的服务器（claude.ai 连接器）只说这一句。"
-  },
-  "claudecfgAgyUpdateError": "agy update 执行失败",
-  "@claudecfgAgyUpdateError": {
-    "description": "设备页 Antigravity CLI 一行的说明：更新没成且 agy update 没有输出。"
-  },
-  "claudecfgAgyInstallError": "Antigravity CLI 安装失败",
-  "@claudecfgAgyInstallError": {
-    "description": "设备页 Antigravity CLI 一行的说明：安装没成且没有输出。"
-  },
-  "composerAgyHint": "交给 Antigravity 去完成",
-  "@composerAgyHint": {
-    "description": "Antigravity 对话输入栏空着时的占位提示。"
-  },
-  "composerAgyHintBusy": "Antigravity 正在回复，可继续发送消息",
-  "@composerAgyHintBusy": {
-    "description": "Antigravity 正在回复时输入栏的占位提示。"
   },
   "claudecfgAgyDefaultMode": "默认模式",
   "@claudecfgAgyDefaultMode": {
@@ -6505,5 +6531,73 @@
   "swarmMessagesListLabel": "共享消息板",
   "@swarmMessagesListLabel": {
     "description": "消息板滚动列表的读屏名字。"
+  },
+  "composerLaunchTitle": "{name} 启动选项",
+  "@composerLaunchTitle": {
+    "description": "输入栏「启动选项」弹框的标题；name 是工具名。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
+  },
+  "accountsLoginUrlFooter": "在浏览器中打开授权页面，登录要添加的账号，完成后粘贴页面给出的授权码或完整回调网址（http://localhost:…/oauth-callback?code=…）。",
+  "@accountsLoginUrlFooter": {
+    "description": "添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。"
+  },
+  "accountsCodeOrUrl": "授权码或回调网址",
+  "@accountsCodeOrUrl": {
+    "description": "添加账号时输入框的名字：工具描述的登录格式是回调网址或授权码（code_or_url）。"
+  },
+  "accountsRelayUrlOptionalNote": "留空则直连官方 {protocol} 接口；使用第三方中转时再填写兼容地址。",
+  "@accountsRelayUrlOptionalNote": {
+    "description": "中转编辑页地址一栏的说明（工具描述里地址可以不填时）；protocol 是中转要讲的接口。",
+    "placeholders": {
+      "protocol": {
+        "type": "String",
+        "example": "Anthropic Messages"
+      }
+    }
+  },
+  "accountsRelayOfficialEndpoint": "官方 {protocol} 接口",
+  "@accountsRelayOfficialEndpoint": {
+    "description": "中转一行的小字：地址可以不填、又没填时说直连的是官方接口；protocol 是中转要讲的接口。",
+    "placeholders": {
+      "protocol": {
+        "type": "String",
+        "example": "Anthropic Messages"
+      }
+    }
+  },
+  "claudecfgDefaultsEffortFixed": "思考强度按模型分别保存。",
+  "@claudecfgDefaultsEffortFixed": {
+    "description": "「新对话默认」说明里的一句：工具的思考强度是固定几档（工具描述的 effort 为 fixed）。"
+  },
+  "claudecfgDefaultsEffortPerModel": "默认模型和默认思考强度与终端共用同一项设置。",
+  "@claudecfgDefaultsEffortPerModel": {
+    "description": "「新对话默认」说明里的一句：工具的思考强度按模型分档（工具描述的 effort 为 per_model）。"
+  },
+  "claudecfgDefaultsContextWindow": "上下文窗口表示会话的 token 上限，自动压缩以此为基准；若超出模型自身上限，则以模型上限为准。",
+  "@claudecfgDefaultsContextWindow": {
+    "description": "「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。"
+  },
+  "claudecfgSkillsNoToggleFooter": "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。",
+  "@claudecfgSkillsNoToggleFooter": {
+    "description": "Skills 页自定义技能一组的说明（工具不能单独启停 Skill 时）；dir 是 Skill 目录，name 是工具名。",
+    "placeholders": {
+      "dir": {
+        "type": "String",
+        "example": "~/.claude/agents"
+      },
+      "name": {
+        "type": "String",
+        "example": "Claude Code"
+      }
+    }
+  },
+  "claudecfgSkillsSyncedFooter": "由别处管理（账号同步、工作区或插件），此处仅可查看。",
+  "@claudecfgSkillsSyncedFooter": {
+    "description": "Skills 页只读的那一组的说明。"
   }
 }

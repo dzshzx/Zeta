@@ -255,7 +255,7 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	}
 	row.PopoverMenu(func(m *ui.Menu) { a.sessionMenu(c, m, s) })
 	row.Children(func() {
-		harnessMark(c, s.Harness, s.Ended, emphasized, rowBg)
+		harnessMark(c, s.Harness, chatpage.Harness(a.hub, s.Backend, s.Harness).Names.Title, s.Ended, emphasized, rowBg)
 		ui.Column(c).Grow(1).MinWidth(0).Gap(2).Children(func() {
 			highlighted(c, chatpage.RowTitle(s), needle, widget.SizeBodyM, titleWeight, titleInk).SingleLine().Ellipsis("…")
 			if snippet != "" {
@@ -295,9 +295,9 @@ func (a *App) sessionRow(c *ui.Context, s hostlink.Session, snippet string, mova
 	})
 }
 
-// harnessMark 是会话行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，
-// 活跃会话右下角叠一枚绿色活态点，已结束会话弱化且无绿点。
-func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Color) {
+// harnessMark 是会话行首固定宽度的工具图标（读屏读工具名 title）：各种工具对等标出，
+// 在跑的会话右下角叠一枚绿点，已结束的弱化、没有绿点。
+func harnessMark(c *ui.Context, harness, title string, ended, emphasized bool, bg ui.Color) {
 	k := widget.Of(c)
 	ink := k.Text.Alpha(0.78)
 	switch {
@@ -307,7 +307,7 @@ func harnessMark(c *ui.Context, harness string, ended, emphasized bool, bg ui.Co
 		ink = k.Text
 	}
 	box := ui.Box(c).Size(18, 18).Shrink(0).AlignItems(ui.Center).Justify(ui.Center).
-		Label(chatpage.HarnessDisplayName(harness))
+		Label(title)
 	box.Children(func() {
 		ui.Icon(c, chatpage.HarnessIcon(harness)).Size(14, 14).TextColor(ink)
 		if !ended {
@@ -352,7 +352,7 @@ func (a *App) rowCard(c *ui.Context, row ui.Element, s hostlink.Session, draft s
 				})
 				line(widget.IconFolder, s.Place(), k.Secondary)
 				line(widget.IconServer, a.hub.Name(s.Backend), k.Secondary)
-				line(chatpage.HarnessIcon(s.Harness), chatpage.HarnessCLIName(s.Harness), k.Secondary)
+				line(chatpage.HarnessIcon(s.Harness), chatpage.Harness(a.hub, s.Backend, s.Harness).Names.CLI, k.Secondary)
 				switch {
 				case s.External:
 					line(widget.IconTerminal, locales.SidebarRunningElsewhere(), k.Secondary)

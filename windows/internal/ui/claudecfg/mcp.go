@@ -155,9 +155,6 @@ func (p *Page) mcpPage(c *ui.Context) {
 	})
 	body(c, "mcp", func() {
 		footer := locales.ClaudecfgMcpFooter()
-		if p.isAgy() {
-			footer = locales.ClaudecfgAgyMcpFooter()
-		}
 		if m.statusErr != "" {
 			footer += "\n\n" + locales.ClaudecfgMcpStatusFailed(m.statusErr)
 		}
@@ -394,7 +391,7 @@ func (p *Page) mcpServerPage(c *ui.Context) {
 					Value: locales.ClaudecfgMcpValuesHidden()})
 			}
 			editable := s.Scope == "user" || s.Scope == "local"
-			summary := authSummary(s)
+			summary := authSummary(s, p.harness().Names.Command)
 			if !editable {
 				summary = locales.ClaudecfgMcpEditInProject(summary)
 			}
@@ -421,14 +418,15 @@ func issueOf(st *coreapi.McpState) string {
 	return st.Issue
 }
 
-func authSummary(s coreapi.McpServer) string {
+// authSummary 是身份认证一行的说明；command 是工具在终端里的命令（OAuth 要在那里登录）。
+func authSummary(s coreapi.McpServer, command string) string {
 	switch {
 	case s.Bearer:
 		return "Bearer Token"
 	case s.AuthHeader:
 		return locales.ClaudecfgMcpAuthHeader()
 	case s.OAuth:
-		return locales.ClaudecfgMcpAuthOAuth()
+		return locales.ClaudecfgMcpAuthOAuth(command)
 	}
 	return locales.ClaudecfgNotConfigured()
 }

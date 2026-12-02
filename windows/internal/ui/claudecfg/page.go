@@ -1,5 +1,5 @@
-// Package claudecfg 是设置里一台设备上和 Claude Code 有关的界面，做成能嵌进设置窗口的组件：设备页上的三组（新对话默认、
-// Claude 的自动压缩与标题、Claude Code 配置的入口），和点进去的各页（默认思考强度、记忆、Skills、MCP 服务器、Subagent、
+// Package claudecfg 是设置里一台设备上一种工具（Claude Code、Antigravity）的界面，做成能嵌进设置窗口的组件：设备页上的三组（新对话默认、
+// 运行与版本、配置的入口），和点进去的各页（默认思考强度、记忆、Skills、MCP 服务器、Subagent、
 // 工具权限）。只画、把操作经 helper/coreapi 交给那台的核心（config.*、system.idle），要等设备的事放到后台，结果交回主线程再改状态。
 package claudecfg
 
@@ -9,6 +9,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -18,7 +19,7 @@ import (
 // Options 是嵌进来时要给的。
 type Options struct {
 	Core    *coreapi.Client // 这台设备的核心：配置（config.*）、闲置超时（system.idle）
-	Harness string          // "claude"（默认）或 "agy"
+	Harness string          // 配的是哪种工具（协议里的工具名），空是默认工具
 	Cwd     string          // 这台设备的默认工作目录（记忆的默认项目、MCP 的本地配置按它找），空是那边的家目录
 	Device  cfg.Device      // 这台设备的自动压缩、自动标题（客户端本地存的）
 	Run     func(func())    // 在后台跑
@@ -27,6 +28,9 @@ type Options struct {
 	OpenZip        func() (name string, data []byte, err error)
 	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
 	OnCLIChanged   func()       // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
+	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变；
+	// nil 时用中枢编进去的那份
+	Describe func(name string) sessionproto.HarnessInfo
 }
 
 // Model 是一个可选的模型：Value 写进 settings.json，Label 给人看；Older 是旧版本，收在「更多模型」里。
@@ -151,8 +155,14 @@ func (p *Page) RefreshDefaults() {
 // Open 是有子页在显示：设备页这时改画 SubPage。
 func (p *Page) Open() bool { return len(p.stack) > 0 }
 
-func (p *Page) isAgy() bool {
-	return sessionproto.NormalizeHarness(p.opts.Harness) == sessionproto.HarnessAgy
+// harness 是这一页所配工具的描述（docs/core.md「工具描述」）：叫什么、文件在哪、有哪些能力和表，各页照它画，不按工具名分支。
+func (p *Page) harness() sessionproto.HarnessInfo {
+	name := sessionproto.NormalizeHarness(p.opts.Harness)
+	if p.opts.Describe != nil {
+		return p.opts.Describe(name)
+	}
+	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), name)
+	return info
 }
 
 // timeout 是一次操作最多等多久（健康检查、取工具清单要跑 claude 或连服务器，那边自己也有时限）。

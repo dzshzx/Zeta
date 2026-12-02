@@ -26,7 +26,7 @@ import (
 func (a *Page) composer(c *ui.Context, p *chatPane) {
 	k := widget.Of(c)
 	ready := p.src.Conv != nil && p.src.CwdProblem == ""
-	hint := composerHint(p.tool(), p.state.Busy)
+	hint := composerHint(a.harness(p).Names.Short, p.state.Busy)
 	// 固定的 Key：上面的状态条、排队条随对话忙闲来去，输入栏不跟着它们的个数换身份，不然正在组字的输入法会被打断
 	widget.Surface{Shape: widget.ShapeComposer, Fill: k.Field, Edge: k.Edge}.Paint(ui.Column(c.Key("composer"))).FillWidth().Padding(8, 10).Gap(2).
 		Shadow(0, 2, 16, 0, composerShadow(k)).Children(func() {
@@ -257,17 +257,17 @@ func (a *Page) send(text string) bool {
 	return true
 }
 
-// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单与按钮文案按工具由中枢给（Claude Code 五种，Antigravity 四种）；
-// Antigravity 对话分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
+// modeMenu 是权限模式：用户在这个对话里选的，没选过时是进程此刻用的。模式清单与按钮文案按工具由中枢给；
+// 工具描述里有「本对话全部放行」（caps.allow_all）的分两组，「模式」下面隔一条线是「工具放行」的「本对话全部放行」。
 func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 	harness := cmp.Or(p.state.Harness, p.tool())
 	current := comp.EffectiveMode(p.state.Mode)
 	label := comp.ModeLabelFor(harness, current)
 	allowAll := p.state.AllowAll
 	icon, tint := modeIcon(widget.Of(c), current, allowAll)
-	agy := sessionproto.NormalizeHarness(p.tool()) == sessionproto.HarnessAgy
+	allowAllGroup := a.harness(p).Caps.AllowAll
 	widget.MenuButton(c.Key("mode"), func(t ui.Element) { widget.ToolPill(c, t, icon, label, tint) }, func(m *widget.Menu) {
-		if agy {
+		if allowAllGroup {
 			m.Heading(locales.ComposerAgyModeGroup())
 		}
 		for _, mode := range comp.ModeChoicesFor(harness) {
@@ -276,7 +276,7 @@ func (a *Page) modeMenu(c *ui.Context, p *chatPane) {
 				a.act(func(ctx context.Context, conv *chat.Conversation) error { return conv.SetMode(ctx, &value) })
 			}
 		}
-		if agy {
+		if allowAllGroup {
 			m.Separator()
 			m.Heading(locales.ComposerAgyToolGroup())
 			if m.Check(allowAllEntry(allowAll)) {
@@ -321,29 +321,23 @@ func modeIcon(k *widget.Colors, mode string, allowAll *chat.AllowAll) (*ui.SVG, 
 	return widget.IconShieldDefault, ui.Color{}
 }
 
-func composerHint(tool string, busy bool) string {
-	if sessionproto.NormalizeHarness(tool) == sessionproto.HarnessAgy {
-		if busy {
-			return locales.ComposerAgyHintBusy()
-		}
-		return locales.ComposerAgyHint()
-	}
+func composerHint(name string, busy bool) string {
 	if busy {
-		return locales.ComposerHintBusy()
+		return locales.ComposerHintBusy(name)
 	}
-	return locales.ComposerHint()
+	return locales.ComposerHint(name)
 }
 
-// harnessMenu 在尚未开始的新对话输入栏中提供 Claude Code / Antigravity 工具切换。
+// harnessMenu 在尚未开始的新对话输入栏中切换工具，列的是这台设备的工具描述里本版认得的几种。
 func (a *Page) harnessMenu(c *ui.Context, p *chatPane) {
 	cur := p.tool()
 	widget.MenuButton(c.Key("harness"), func(t ui.Element) {
-		widget.ToolPill(c, t, HarnessIcon(cur), HarnessDisplayName(cur), ui.Color{})
+		widget.ToolPill(c, t, HarnessIcon(cur), a.harness(p).Names.Title, ui.Color{})
 		t.Label(locales.ComposerHarness())
 	}, func(m *widget.Menu) {
-		for _, h := range []string{sessionproto.HarnessClaude, sessionproto.HarnessAgy} {
-			if m.Choice(HarnessDisplayName(h), h == cur) && h != cur {
-				a.setChatHarness(p, h)
+		for _, h := range Harnesses(a.hub, p.src.Backend) {
+			if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
+				a.setChatHarness(p, h.Name)
 			}
 		}
 	})

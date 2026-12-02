@@ -23,10 +23,9 @@ type launchState struct {
 	sandbox bool
 }
 
-// launchSet：对话已经设了启动项（胶囊上标 ●）；Claude 对话只看子代理和附加目录。
-func launchSet(p *chatPane) bool {
-	agy := p.tool() == sessionproto.HarnessAgy
-	return (agy && p.state.Sandbox) || (p.state.Agent != nil && *p.state.Agent != "") || len(p.state.ExtraDirs) > 0
+// launchSet：对话已经设了启动项（胶囊上标 ●）；工具没有启动沙箱时只看子代理和附加目录。
+func launchSet(p *chatPane, h sessionproto.HarnessInfo) bool {
+	return (h.Caps.Sandbox && p.state.Sandbox) || (p.state.Agent != nil && *p.state.Agent != "") || len(p.state.ExtraDirs) > 0
 }
 
 func (a *Page) launchButton(c *ui.Context, p *chatPane) {
@@ -34,7 +33,7 @@ func (a *Page) launchButton(c *ui.Context, p *chatPane) {
 		return
 	}
 	label := locales.ComposerLaunch()
-	if launchSet(p) {
+	if launchSet(p, a.harness(p)) {
 		label += " ●"
 	}
 	b := ui.ButtonBase(c.Key("launch")).Cursor(ui.CursorPointer).Label(locales.ComposerLaunch())
@@ -54,16 +53,13 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 	if !s.open {
 		return
 	}
-	agy := p.tool() == sessionproto.HarnessAgy
-	title := locales.ComposerClaudeLaunchTitle()
-	if agy {
-		title = locales.ComposerAgyLaunchTitle()
-	}
+	h := a.harness(p)
+	title := locales.ComposerLaunchTitle(h.Names.Title)
 	widget.Dialog(c, &s.open, func() {
 		k := widget.Of(c)
 		ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 8, widget.DialogPadding).Gap(12).Children(func() {
 			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
-			if agy {
+			if h.Caps.Sandbox {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
 					ui.Text(c, locales.ClaudecfgAgySandbox()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
 					widget.Switch(c.Key("launch-sandbox"), &s.sandbox).Label(locales.ClaudecfgAgySandbox())
@@ -76,13 +72,13 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 		})
 		widget.ButtonBar(c, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })
-			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p, agy) })
+			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p, h.Caps.Sandbox) })
 		})
 	})
 }
 
-// applyLaunch 把弹框里的值交给核心：子代理、附加目录，Antigravity 对话再加终端沙箱。没成时原因显示在输入栏上方（act）。
-func (a *Page) applyLaunch(p *chatPane, agy bool) {
+// applyLaunch 把弹框里的值交给核心：子代理、附加目录，工具有启动沙箱（hasSandbox）时再加终端沙箱。没成时原因显示在输入栏上方（act）。
+func (a *Page) applyLaunch(p *chatPane, hasSandbox bool) {
 	s := &p.launch
 	agent := strings.TrimSpace(s.agent)
 	sandbox := s.sandbox
@@ -100,7 +96,7 @@ func (a *Page) applyLaunch(p *chatPane, agy bool) {
 		if err := conv.SetExtraDirs(ctx, dirs); err != nil {
 			return err
 		}
-		if !agy {
+		if !hasSandbox {
 			return nil
 		}
 		return conv.SetSandbox(ctx, sandbox)

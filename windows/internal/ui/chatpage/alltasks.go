@@ -85,7 +85,7 @@ func (a *Page) backgroundChats(c *ui.Context) {
 		}
 		for _, b := range chats {
 			s := b.Session
-			summary := HarnessDisplayName(s.Harness) + " · " + conversationState(b.Activity.State == "waiting", b.Activity.State == "answering", b.Activity.Tasks)
+			summary := Harness(a.hub, s.Backend, s.Harness).Names.Title + " · " + conversationState(b.Activity.State == "waiting", b.Activity.State == "answering", b.Activity.Tasks)
 			if a.hub.AllHosts() {
 				summary = locales.TasksDeviceAndState(a.hub.Name(s.Backend), summary)
 			}
