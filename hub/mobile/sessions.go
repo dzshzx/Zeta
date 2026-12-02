@@ -169,7 +169,7 @@ func init() {
 			if list, err = c.findAll(p.Sessions); err != nil {
 				return
 			}
-			c.hub.Export(list, time.Now(), func(e hub.Exported) { done <- result{e: Exported{Name: e.Name, Content: e.Content}} },
+			c.hub.Export(list, c.Now(), func(e hub.Exported) { done <- result{e: Exported{Name: e.Name, Content: e.Content}} },
 				func(err error) { done <- result{err: err} })
 		})
 		if err != nil {

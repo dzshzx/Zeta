@@ -199,7 +199,7 @@ func init() {
 	// devices 是设置里的各台（只读）；settings.open 在打开设置时让各台还没读过的账号、额度读一遍（首页那一行右边要写）。
 	reading("devices", func(c *Core, _ none) (any, error) {
 		out := []DeviceInfo{}
-		now := time.Now()
+		now := c.Now()
 		for _, x := range c.hub.Hosts() {
 			out = append(out, c.deviceInfo(x, now))
 		}

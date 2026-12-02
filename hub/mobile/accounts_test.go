@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
@@ -242,4 +244,57 @@ func TestAccountsLogout(t *testing.T) {
 	f.logoutErr = errors.New("disk full")
 	f.mu.Unlock()
 	failed(t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})
+}
+
+// 重置时间按设备设置的 IANA 时区格式化，避免 Android 上 Go 默认 time.Local=UTC 导致偏差 8 小时。
+func TestAccountsResetTimeUsesDeviceTimeZone(t *testing.T) {
+	c, d, changed := newWatchedCore(t)
+	resetUTC := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Hour)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "quota.get" || req.Method == "quota.usage" {
+				return json.Marshal(map[string]any{
+					"relay": "",
+					"snapshot": map[string]any{
+						"windows": []map[string]any{{
+							"kind":      "weekly_all",
+							"group":     "weekly",
+							"used":      0.12,
+							"resetsAt":  resetUTC.Format(time.RFC3339),
+							"severity":  "normal",
+							"label":     "每周 · 全部模型",
+							"labelCode": "quotaWeeklyAll",
+						}},
+						"updatedAt": time.Now().UTC().Format(time.RFC3339),
+					},
+				})
+			}
+			return json.RawMessage(`{}`), nil
+		})
+	}
+	id := addBareDevice(t, c)
+	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id})
+	until(t, c, changed, func() bool {
+		r := c.hub.Remote(id)
+		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Shown()
+	})
+
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load Asia/Shanghai: %v", err)
+	}
+	call[map[string]bool](t, c, "local.set_timezone", map[string]string{"timezone": "Asia/Shanghai"})
+	v := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	wantCST := resetUTC.In(shanghai).Format("15:04")
+	if v.Quota == nil || len(v.Quota.Windows) != 1 || !strings.Contains(v.Quota.Windows[0].Reset, wantCST) {
+		t.Fatalf("Asia/Shanghai 重置时间应含 %s，实际 %+v", wantCST, v.Quota)
+	}
+
+	call[map[string]bool](t, c, "local.set_timezone", map[string]string{"timezone": "UTC"})
+	vUTC := call[Accounts](t, c, "accounts", map[string]string{"id": id})
+	wantUTC := resetUTC.UTC().Format("15:04")
+	if vUTC.Quota == nil || len(vUTC.Quota.Windows) != 1 || !strings.Contains(vUTC.Quota.Windows[0].Reset, wantUTC) {
+		t.Fatalf("UTC 重置时间应含 %s，实际 %+v", wantUTC, vUTC.Quota)
+	}
 }

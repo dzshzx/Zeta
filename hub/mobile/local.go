@@ -82,7 +82,7 @@ func init() {
 		return ok, nil
 	})
 	onLoop("local.set_timezone", func(c *Core, p timezoneParams) (any, error) {
-		c.hub.SetTimeZone(p.TimeZone)
+		c.SetTimeZone(p.TimeZone)
 		return ok, nil
 	})
 	reading("local.status", func(c *Core, _ none) (any, error) {

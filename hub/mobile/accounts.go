@@ -186,7 +186,7 @@ func init() {
 			return nil, err
 		}
 		h := sessionproto.NormalizeHarness(p.Harness)
-		return c.accountsView(p.ID, h, r, time.Now()), nil
+		return c.accountsView(p.ID, h, r, c.Now()), nil
 	})
 	// accounts.open：打开账号页时读一遍账号和额度（额度够新就只读主机上存着的）。
 	onRemote("accounts.open", func(_ *Core, svc *accounts.Service, q *accounts.Quota, _ string, _ deviceParams) error {

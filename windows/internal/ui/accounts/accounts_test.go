@@ -387,3 +387,25 @@ func TestLoginEnded(t *testing.T) {
 		t.Errorf("登回来以后：%q", tt.Texts())
 	}
 }
+
+func TestUsageBarZeroHasNoFill(t *testing.T) {
+	fill := ui.RGB(0x25, 0x63, 0xeb)
+	tt := ui.NewTester(func(c *ui.Context) {
+		ui.Column(c).FillWidth().Padding(16, 16, 16, 16).Children(func() {
+			UsageBar(c, 0, fill).Label("零进度")
+		})
+	}, 240, 60)
+	tt.Frame()
+	r, ok := tt.Find("零进度")
+	if !ok {
+		t.Fatalf("没有找到进度条")
+	}
+	img := tt.Image()
+	y := int(r.Y + r.H/2)
+	for x := int(r.X); x < int(r.X+r.W); x++ {
+		got := img.RGBAAt(x, y)
+		if got.R == fill.R && got.G == fill.G && got.B == fill.B {
+			t.Fatalf("0%% 进度条在 x=%d 处不应出现填充色 %v", x, fill)
+		}
+	}
+}
