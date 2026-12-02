@@ -6,6 +6,7 @@
 
 ## 缺陷
 
+- [ ] **`!` 命令被取消、后面没有模型回答的那一轮时，中枢可能一直当对话在忙。** `helper/conv` 的 `finishShell` 只清 busy、不推 `conv.turn` 的 finished；正常完成时后面紧跟的那一轮会补上 finished，取消时没有。中枢按 started/finished 判断忙闲（`hub/chat`），会话被别处接走那条路已在 `endTurnState` 统一补推。推断得出，没核实取消时 Claude Code 实际发什么。做法：先实测取消一条 `!` 命令时的输出，再让 `finishShell` 也走 `endTurnState` 的补推。
 - [ ] **会话记录的方法从 `harness` 上拆成一份打开的记录。** `helper/harness.go` 的 `harness` 上平铺着十几个接会话记录路径的方法（`summarize`、`rename`、`deleteRecord`、`sessionID`、`readTimeline`、`exportBlocks`、`search`、`title`、`metaStamp`、`image`、`subagentUsages`、`subagentEvents`），调用方都写成 `recordHarness(path).方法(path)`，agy 的实现每个方法开头再拆一遍路径（`agystore.ParseTranscriptPath`）。做法：`recordHarness` 换成按路径打开一份记录（比如 `openRecord(path) record`），认领时把路径拆一次（agy 记下目录和会话号），之后的方法不再带路径，`harness` 上只留认领。要改约 15 处调用方和两个实现，和别的改 `helper/harness.go` 的工作项错开做。
 - [ ] **存储页的会话与可清理项也由各工具的实现给出。** 存储页自己按两种工具各写一份：`helper/storage.go` 列会话占用时遍历 `~/.claude/projects` 的各项目和 agy 的 `brain`、`conversations`（约 394–430、516–560 行），`helper/storage_plans.go` 的清理计划里也写死了 agy 的 `log`、`brain` 与残留文件的目录（97、254、278–311 行）。加一种工具要另改这两处。做法：`harness` 加列存储页会话和清理计划的方法（或复用 `records`），存储页遍历 `harnessdef.All`。
 - [ ] **思考强度页的说明不写死 `/effort`。** 默认思考强度页（手机版 `ClaudeDefaultsPreferences.kt` 的 `settingsDefaultsEffortFooter`、`settingsDefaultsEffortFooterPending`，桌面版 `claudecfg/device.go` 的 `claudecfgEffortFooter`，iOS `EffortView.swift`）说「与终端中 /effort 保存的默认值为同一份配置」，`/effort` 是 Claude Code 的斜杠命令。这页现在只对思考强度固定分档的工具（`caps.effort` 为 `fixed`）显示，所以不会说错；再有一种这样的工具时会。做法：工具描述加保存默认思考强度的命令（可为空），说明照它拼，没有时去掉那半句。
