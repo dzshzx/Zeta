@@ -82,11 +82,11 @@ func (p *Program) InstallCommand(linuxName string, binary []byte) string {
 }
 
 // DownloadCommand 让那边自己从 url 下载程序 binary（gzip 压过的）装上，做法见 installScript。有 curl 用 curl：连不上十秒放弃，
-// 连着十秒不到 64 KB/s 也放弃（那样多半不如这一头传）；没有就用 wget。要在登录 shell 里跑：那边的代理设置在登录配置里。
+// 连着十秒不到 slowestDownload 也放弃（那样多半不如这一头传）；没有就用 wget。要在登录 shell 里跑：那边的代理设置在登录配置里。
 func (p *Program) DownloadCommand(linuxName string, binary []byte, url string) string {
 	u := Quote(url)
 	return p.installScript(linuxName, binary, "if command -v curl >/dev/null 2>&1; then "+
-		"curl -fsSL --connect-timeout 10 --speed-time 10 --speed-limit 65536 "+u+"; else wget -qO- -T 10 "+u+"; fi | ")
+		"curl -fsSL --connect-timeout 10 --speed-time 10 --speed-limit "+fmt.Sprint(slowestDownload)+" "+u+"; else wget -qO- -T 10 "+u+"; fi | ")
 }
 
 // installScript 是装程序 binary 的那一行：source（一条把内容写到管道的命令，空是读标准输入）给的是 gzip 压过的程序，解开写进同一目录下的
@@ -113,8 +113,10 @@ func (p *Program) installScript(linuxName string, binary []byte, source string) 
 const (
 	// checkLimit 是看一眼装没装最多等多久。
 	checkLimit = time.Minute
-	// downloadLimit 是那边自己下载最多等多久，到点改由这一头传。
-	downloadLimit = 90 * time.Second
+	// slowestDownload 是那边自己下载时最低的速度（字节每秒），curl 连着十秒低于它就放弃，改由这一头传。
+	slowestDownload = 64 << 10
+	// downloadSetup 是那边自己下载时除了收内容以外的工夫：起登录 shell、连下载站（curl 最多等十秒）、解开核对。
+	downloadSetup = 30 * time.Second
 	// slowestUplink 是算传程序的时限时当作最慢的上行速度（字节每秒）：蜂窝信号差时只有几十 KB/s，时限跟着要传的大小走。
 	// 连接真断了由保活发现（见 sshlink 的 keepalive），不靠这个时限。
 	slowestUplink = 16 << 10
@@ -158,18 +160,20 @@ func (p *Program) Ensure(s Shell) (sshlink.Result, error) {
 // install 在 s 那台上装 binary（架构 arch 的那一份）：先让那边自己下载，不成再传。没装成时结果的 Stderr 是给人看的原因
 // （连接断了的原样返回，由调用方说连不上）。
 func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, error) {
-	if p.Download != nil && !s.SameDevice {
-		if url := p.Download(arch); url != "" {
-			r, err := s.Run(p.DownloadCommand(s.Name, binary, url), nil, downloadLimit, false)
-			if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
-				return r, err
-			}
-			log.Printf("host: %s 在「%s」上没下载成，改由这一头传：%s", p.Name, s.DisplayName(), orDefault(lastLine(r.Stderr), "超时"))
-		}
-	}
 	packed, err := gzipped(binary)
 	if err != nil {
 		return sshlink.Result{}, err
+	}
+	if p.Download != nil && !s.SameDevice {
+		if url := p.Download(arch); url != "" {
+			// 时限跟着要下的大小走：按 curl 不放弃的最低速度也下得完，不在快下完时被结束、白等一场再改由这一头传
+			limit := downloadSetup + time.Duration(len(packed))*time.Second/slowestDownload
+			r, err := s.Run(p.DownloadCommand(s.Name, binary, url), nil, limit, false)
+			if err != nil || r.Code == 0 || s.LinkProblem(r) != "" {
+				return r, err
+			}
+			log.Printf("host: %s 在「%s」上没下载成，改由这一头传：%s", p.Name, s.DisplayName(), downloadFailure(r))
+		}
 	}
 	limit := time.Minute + time.Duration(len(packed))*time.Second/slowestUplink
 	r, err := s.Run(p.InstallCommand(s.Name, binary), packed, limit, true)
@@ -182,6 +186,21 @@ func (p *Program) install(s Shell, arch string, binary []byte) (sshlink.Result, 
 	}
 	r.Stderr = "装 " + p.Name + " 没成功：" + why
 	return r, nil
+}
+
+// downloadFailure 是那边没下载成的原因，记进日志：标准错误连成一行（最后一行总是 installScript 说的「没有完整传过去」，
+// curl、wget 说的真正原因在前面），超时时是「超时」。
+func downloadFailure(r sshlink.Result) string {
+	if r.TimedOut {
+		return "超时"
+	}
+	var lines []string
+	for _, line := range strings.Split(r.Stderr, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return orDefault(strings.Join(lines, "；"), fmt.Sprintf("退出码 %d", r.Code))
 }
 
 func gzipped(data []byte) ([]byte, error) {

@@ -12,7 +12,7 @@ import (
 
 // zeta-helper 也是 Release 的资产：主机装它时自己从 Release 下载，下不动才由客户端传（见 client/hostlink 的 Program.Ensure）。
 // 资产取自签好的 APK 里带的那两份（assets/zeta-helper/linux-<架构>），gzip 压过。客户端按自己带的那一份的哈希核对下载到的内容，
-// 所以资产解开后要和包里的逐字节相同。资产的名字同 hub/host 的 helperDownload。
+// 所以资产解开后要和包里的逐字节相同。资产的名字同 hub/host 的 programDownload。
 
 // helperArches 是 zeta-helper 的两个架构（GOARCH 的写法）。
 var helperArches = []string{"amd64", "arm64"}
