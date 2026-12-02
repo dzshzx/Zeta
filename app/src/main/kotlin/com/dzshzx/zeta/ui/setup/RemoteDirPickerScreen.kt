@@ -29,6 +29,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -41,10 +42,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
@@ -81,7 +80,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
@@ -107,11 +105,13 @@ internal fun RemoteDirPickerScreen(
     initialPath: String,
     onSelected: (String) -> Unit,
     onBack: () -> Unit,
+    openKey: Int = 0,
+    active: Boolean = true,
 ) {
     val scope = rememberCoroutineScope()
     val focusManager = LocalFocusManager.current
     val deviceName = hub.backendName(backend)
-    val state = rememberPickerState(hub, backend, mode, initialPath)
+    val state = rememberPickerState(hub, backend, mode, initialPath, openKey)
     val listState = rememberLazyListState()
     var askSave by remember(state) { mutableStateOf<RemoteDirConfirmOutcome.AskSaveAnyway?>(null) }
 
@@ -129,7 +129,6 @@ internal fun RemoteDirPickerScreen(
                 scope = scope,
                 hub = hub,
                 backend = backend,
-                mode = mode,
                 state = state,
                 request = request,
                 onSelected = onSelected,
@@ -137,6 +136,18 @@ internal fun RemoteDirPickerScreen(
             )
         }
     }
+    val close: () -> Unit = {
+        state.cancel()
+        onBack()
+    }
+
+    LaunchedEffect(active) {
+        if (!active) {
+            state.cancel()
+            askSave = null
+        }
+    }
+    DisposableEffect(state) { onDispose { state.cancel() } }
 
     LaunchedEffect(state) {
         launch {
@@ -149,11 +160,12 @@ internal fun RemoteDirPickerScreen(
     val scrolled by remember(listState) { derivedStateOf { listState.canScrollBackward } }
     MiuixPageScaffold(
         title = pickerTitle(mode),
-        onBack = onBack,
+        onBack = close,
         isContentScrolled = scrolled,
         actions = {
             PickerMenu(
                 showHidden = state.showHidden,
+                checking = state.checking,
                 onToggleHidden = state::toggleShowHidden,
                 onRefresh = { load(state.reload()) },
             )
@@ -190,10 +202,11 @@ private fun rememberPickerState(
     backend: String,
     mode: RemoteDirPickerMode,
     initialPath: String,
+    openKey: Int,
 ): RemoteDirPickerState {
     val defaultCwd = hub.defaultCwd(backend)
     val home = hub.home(backend) ?: "/"
-    return remember(backend, mode, initialPath) {
+    return remember(backend, mode, openKey) {
         RemoteDirPickerState(
             mode = mode,
             initialCurrent = initialPath,
@@ -222,7 +235,6 @@ private fun launchDirConfirm(
     scope: CoroutineScope,
     hub: ConversationHub,
     backend: String,
-    mode: RemoteDirPickerMode,
     state: RemoteDirPickerState,
     request: RemoteDirRequest,
     onSelected: (String) -> Unit,
@@ -231,7 +243,7 @@ private fun launchDirConfirm(
     scope.launch {
         val result =
             withContext(Dispatchers.IO) {
-                if (mode == RemoteDirPickerMode.DefaultCwd) {
+                if (state.mode == RemoteDirPickerMode.DefaultCwd) {
                     hub.checkRemoteCwd(backend, request.path)
                 } else {
                     hub.checkRemoteDir(backend, request.path)
@@ -239,7 +251,7 @@ private fun launchDirConfirm(
             }
         when (val outcome = state.applyCheck(request.seq, request.path, result)) {
             is RemoteDirConfirmOutcome.Accepted -> {
-                if (mode == RemoteDirPickerMode.DefaultCwd) {
+                if (state.mode == RemoteDirPickerMode.DefaultCwd) {
                     hub.applyDefaultCwdLocally(backend, outcome.path)
                 }
                 onSelected(outcome.path)
@@ -293,6 +305,7 @@ private fun PickerScaffoldBody(
                     PathInputBar(
                         value = state.input,
                         dirty = state.dirty,
+                        enabled = !state.checking,
                         onValueChange = state::updateInput,
                         onSubmit = { onLoad(state.submitInput()) },
                     )
@@ -301,6 +314,7 @@ private fun PickerScaffoldBody(
                     item(key = "shortcuts") {
                         ShortcutChipsRow(
                             shortcuts = state.shortcuts,
+                            enabled = !state.checking,
                             onSelect = { onLoad(state.beginLoad(it)) },
                         )
                     }
@@ -367,7 +381,12 @@ private fun uncheckedDialogSummary(
     else Strings.dirPickerUncheckedMessage(deviceName, pending.path, pending.reason)
 
 @Composable
-private fun PickerMenu(showHidden: Boolean, onToggleHidden: () -> Unit, onRefresh: () -> Unit) {
+private fun PickerMenu(
+    showHidden: Boolean,
+    checking: Boolean,
+    onToggleHidden: () -> Unit,
+    onRefresh: () -> Unit,
+) {
     TopBarMoreMenu(
         listOf(
             MenuEntry(
@@ -376,12 +395,12 @@ private fun PickerMenu(showHidden: Boolean, onToggleHidden: () -> Unit, onRefres
                         MenuItem(
                             text = Strings.dirPickerShowHidden(),
                             selected = showHidden,
-                            onClick = onToggleHidden,
+                            onClick = { if (!checking) onToggleHidden() },
                         ),
                         MenuItem(
                             text = Strings.setupLinuxFilesRefresh(),
                             icon = MiuixIcons.Refresh,
-                            onClick = onRefresh,
+                            onClick = { if (!checking) onRefresh() },
                         ),
                     ),
             ),
@@ -403,6 +422,7 @@ private fun PickerSubtitle(text: String) {
 private fun PathInputBar(
     value: String,
     dirty: Boolean,
+    enabled: Boolean,
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
@@ -435,12 +455,13 @@ private fun PathInputBar(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
+                enabled = enabled,
                 singleLine = true,
                 textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(colors.primary),
                 keyboardOptions =
                     KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { onSubmit() }),
+                keyboardActions = KeyboardActions(onGo = { if (enabled) onSubmit() }),
                 modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
             )
         }
@@ -453,7 +474,7 @@ private fun PathInputBar(
                 maxLines = 1,
                 modifier =
                     Modifier.clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onSubmit)
+                        .clickable(enabled = enabled, onClick = onSubmit)
                         .padding(horizontal = 6.dp, vertical = 2.dp),
             )
         }
@@ -461,7 +482,11 @@ private fun PathInputBar(
 }
 
 @Composable
-private fun ShortcutChipsRow(shortcuts: List<RemoteDirShortcut>, onSelect: (String) -> Unit) {
+private fun ShortcutChipsRow(
+    shortcuts: List<RemoteDirShortcut>,
+    enabled: Boolean,
+    onSelect: (String) -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -477,7 +502,7 @@ private fun ShortcutChipsRow(shortcuts: List<RemoteDirShortcut>, onSelect: (Stri
                 modifier =
                     Modifier.clip(CircleShape)
                         .background(colors.fill4, CircleShape)
-                        .clickable { onSelect(item.path) }
+                        .clickable(enabled = enabled) { onSelect(item.path) }
                         .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 if (item.kind == RemoteDirShortcutKind.Recent) {
@@ -515,7 +540,7 @@ private fun LazyListScope.pickerBodyItems(
     onRetry: () -> Unit,
 ) {
     when {
-        state.loading -> item(key = "loading") { PickerLoading() }
+        state.loading -> item(key = "loading") { Loading(verticalPadding = 36.dp) }
         state.status == RemoteDirStatus.Unreachable ->
             item(key = "unreachable") { UnreachableBody(state.unreachable, onRetry) }
         state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp)
@@ -586,7 +611,7 @@ private fun ParentDirRow(parent: String, onClick: () -> Unit) {
     ArrowPreference(
         title = Strings.setupLinuxFilesParent(),
         summary = parent,
-        startAction = { PickerRowIcon(ZetaIcons.FolderUp, MiuixTheme.colorScheme.primary) },
+        startAction = { RowIcon(ZetaIcons.FolderUp, MiuixTheme.colorScheme.primary) },
         onClick = onClick,
     )
 }
@@ -596,18 +621,8 @@ private fun FolderDirRow(entry: RemoteDirEntry, onClick: () -> Unit) {
     ArrowPreference(
         title = entry.name,
         summary = entry.target.takeIf { it.isNotEmpty() }?.let { "→ $it" },
-        startAction = { PickerRowIcon(MiuixIcons.Folder, MiuixTheme.colorScheme.primary) },
+        startAction = { RowIcon(MiuixIcons.Folder, MiuixTheme.colorScheme.primary) },
         onClick = onClick,
-    )
-}
-
-@Composable
-private fun PickerRowIcon(icon: ImageVector, tint: Color) {
-    Icon(
-        imageVector = icon,
-        contentDescription = null,
-        modifier = Modifier.size(24.dp),
-        tint = tint,
     )
 }
 
@@ -641,16 +656,6 @@ private fun UnreachableBody(reason: String, onRetry: () -> Unit) {
             color = colors.onSurfaceVariantSummary,
             textAlign = TextAlign.Center,
         )
-    }
-}
-
-@Composable
-private fun PickerLoading() {
-    Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 36.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        InfiniteProgressIndicator(size = 24.dp)
     }
 }
 

@@ -196,6 +196,7 @@ fun ChatScreen(
     var editingLaunch by remember(conversation) { mutableStateOf(false) }
     // 远程主机新对话工作目录选择器：换对话时收起
     var pickingRemoteCwd by remember(conversation) { mutableStateOf(false) }
+    var remoteCwdOpenKey by remember { mutableStateOf(0) }
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
     Box(Modifier.fillMaxSize()) {
@@ -266,7 +267,10 @@ fun ChatScreen(
                                         onOpenSwarm,
                                         onOpenSubagent,
                                         onOpenClaudeConfig,
-                                        onPickRemoteCwd = { pickingRemoteCwd = true },
+                                        onPickRemoteCwd = {
+                                            remoteCwdOpenKey++
+                                            pickingRemoteCwd = true
+                                        },
                                     )
                                 }
                             }
@@ -318,6 +322,7 @@ fun ChatScreen(
             hub = hub,
             conversation = conversation,
             visible = pickingRemoteCwd,
+            openKey = remoteCwdOpenKey,
             onDismiss = { pickingRemoteCwd = false },
         )
     }
@@ -328,6 +333,7 @@ private fun ChatRemoteDirPickerOverlay(
     hub: ConversationHub,
     conversation: Conversation,
     visible: Boolean,
+    openKey: Int,
     onDismiss: () -> Unit,
 ) {
     SlideInPage(visible, onBack = onDismiss) {
@@ -336,9 +342,11 @@ private fun ChatRemoteDirPickerOverlay(
             backend = conversation.backend,
             mode = RemoteDirPickerMode.NewChat,
             initialPath = conversation.cwd,
+            openKey = openKey,
+            active = visible,
             onSelected = { picked ->
                 onDismiss()
-                if (picked != conversation.cwd) hub.startNew(picked)
+                hub.startNew(picked)
             },
             onBack = onDismiss,
         )

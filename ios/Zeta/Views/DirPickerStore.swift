@@ -25,19 +25,27 @@ final class DirPickerStore {
     let initialPath: String
 
     var currentPath = ""
-    var parentPath = ""
     var inputText = "" {
         didSet {
             dirty = inputText.trimmingCharacters(in: .whitespacesAndNewlines) != submittedInput
         }
     }
-    var showHidden = false
+    var showHidden = false {
+        didSet {
+            if showHidden != oldValue {
+                refreshVisibleEntries()
+            }
+        }
+    }
     var unchecked: CwdCheck?
 
     private(set) var dirty = false
     private(set) var home = ""
     private(set) var shortcuts: [DirShortcut] = []
-    private(set) var entries: [DirEntry] = []
+    private(set) var entries: [DirEntry] = [] {
+        didSet { refreshVisibleEntries() }
+    }
+    private(set) var visibleEntries: [DirEntry] = []
     private(set) var truncated = false
     private(set) var problem = ""
     private(set) var unreachable = ""
@@ -47,6 +55,7 @@ final class DirPickerStore {
     private var submittedInput = ""
     private var listSeq = 0
     private var checkSeq = 0
+    private var dismissed = false
 
     init(mode: DirPickerMode, deviceID: String, deviceName: String, initialPath: String) {
         self.mode = mode
@@ -55,12 +64,12 @@ final class DirPickerStore {
         self.initialPath = initialPath
     }
 
+    var parentPath: String { DirPath.parent(of: currentPath) }
     var isUnreachable: Bool { !unreachable.isEmpty }
     var hasProblem: Bool { !problem.isEmpty }
     var dimList: Bool { !isUnreachable && dirty && problem.isEmpty }
     var canGoUp: Bool { !parentPath.isEmpty }
     var canSubmitInput: Bool { !inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-    var visibleEntries: [DirEntry] { showHidden ? entries : entries.filter { !$0.isHidden } }
 
     var confirmPath: String? {
         if isUnreachable {
@@ -106,7 +115,16 @@ final class DirPickerStore {
         await load(currentPath.isEmpty ? "/" : currentPath, model: model)
     }
 
+    func cancel() {
+        dismissed = true
+        loading = false
+        checking = false
+        listSeq &+= 1
+        checkSeq &+= 1
+    }
+
     func load(_ rawPath: String, model: AppModel) async {
+        guard !dismissed, !checking else { return }
         listSeq &+= 1
         checkSeq &+= 1
         let seq = listSeq
@@ -119,10 +137,11 @@ final class DirPickerStore {
         do {
             let reply = try await model.request(
                 "device.listdir", ["id": deviceID, "path": rawPath], as: DirListReply.self)
-            guard seq == listSeq else { return }
+            guard !dismissed, seq == listSeq else { return }
             applyList(reply)
         } catch {
-            guard seq == listSeq else { return }
+            if error is CancellationError || Task.isCancelled { return }
+            guard !dismissed, seq == listSeq else { return }
             loading = false
             entries = []
             truncated = false
@@ -133,21 +152,22 @@ final class DirPickerStore {
 
     /// 选定当前目录并经 DirChecker 核对；返回非 nil 表示可以采用该路径并关闭选择器。
     func confirm(model: AppModel) async -> String? {
-        guard let target = confirmPath, !loading, !checking else { return nil }
+        guard !dismissed, let target = confirmPath, !loading, !checking else { return nil }
         checkSeq &+= 1
         let seq = checkSeq
         checking = true
         let method = mode == .defaultCwd ? "device.checkcwd" : "device.checkdir"
         do {
             let reply = try await model.request(method, ["id": deviceID, "path": target], as: CwdCheck.self)
-            guard seq == checkSeq else { return nil }
+            guard !dismissed, seq == checkSeq else { return nil }
             checking = false
             return handleCheck(reply, fallbackPath: target)
         } catch {
-            guard seq == checkSeq else { return nil }
+            if error is CancellationError || Task.isCancelled { return nil }
+            guard !dismissed, seq == checkSeq else { return nil }
             checking = false
-            showBlockedProblem(error.localizedDescription, path: target)
-            return nil
+            let fallback = CwdCheck(path: target, problem: "", unchecked: error.localizedDescription, off: false)
+            return handleCheck(fallback, fallbackPath: target)
         }
     }
 
@@ -165,7 +185,6 @@ final class DirPickerStore {
                 truncated = false
             }
             currentPath = norm
-            parentPath = DirPath.parent(of: norm)
             submittedInput = norm
             inputText = norm
         } else {
@@ -183,7 +202,6 @@ final class DirPickerStore {
         }
         if !reply.path.isEmpty {
             currentPath = reply.path
-            parentPath = reply.parent
             if !dirty {
                 submittedInput = reply.path
                 inputText = reply.path
@@ -214,7 +232,8 @@ final class DirPickerStore {
             return nil
         }
         if reply.off || !reply.unchecked.isEmpty, mode == .defaultCwd {
-            unchecked = reply
+            unchecked = CwdCheck(
+                path: resolved, problem: reply.problem, unchecked: reply.unchecked, off: reply.off)
             return nil
         }
         return resolved
@@ -223,7 +242,6 @@ final class DirPickerStore {
     private func showBlockedProblem(_ message: String, path: String) {
         if !path.isEmpty {
             currentPath = path
-            parentPath = DirPath.parent(of: path)
             submittedInput = path
             inputText = path
         }
@@ -232,5 +250,9 @@ final class DirPickerStore {
         truncated = false
         unreachable = ""
         problem = message
+    }
+
+    private func refreshVisibleEntries() {
+        visibleEntries = showHidden ? entries : entries.filter { !$0.isHidden }
     }
 }

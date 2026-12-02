@@ -269,4 +269,42 @@ class RemoteDirPickerStateTest {
         assertEquals("timeout", check.unchecked)
         assertTrue(check.off)
     }
+
+    @Test
+    fun cancelDropsInFlightListAndCheckCallbacks() {
+        val state =
+            RemoteDirPickerState(
+                mode = RemoteDirPickerMode.NewChat,
+                initialCurrent = "/home/u/work",
+                defaultCwd = "/home/u/work",
+                initialHome = "/home/u",
+            )
+        val loadReq = state.beginLoad("/home/u/work")!!
+        state.cancel()
+        assertFalse(state.loading)
+        assertFalse(
+            state.applyList(
+                loadReq.seq,
+                Result.success(RemoteDirListing(path = "/home/u/work")),
+            ),
+        )
+
+        val loadReq2 = state.beginLoad("/home/u/work")!!
+        assertTrue(
+            state.applyList(
+                loadReq2.seq,
+                Result.success(RemoteDirListing(path = "/home/u/work")),
+            ),
+        )
+        val checkReq = state.beginCheck()!!
+        state.cancel()
+        assertFalse(state.checking)
+        assertNull(
+            state.applyCheck(
+                checkReq.seq,
+                checkReq.path,
+                Result.success(RemoteCwdCheck(path = "/home/u/work")),
+            ),
+        )
+    }
 }

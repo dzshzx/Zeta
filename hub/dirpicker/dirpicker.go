@@ -138,6 +138,11 @@ type State struct {
 	dirty    bool
 	listSeq  uint64
 	checkSeq uint64
+
+	visValid bool
+	visShow  bool
+	visSrc   []Entry
+	visible  []Entry
 }
 
 // New 创建一份目录选择器状态。初始路径按「当前值 → 默认目录 → 家目录 → /」确定，显示隐藏文件夹默认关闭。
@@ -310,15 +315,8 @@ func (s *State) CanConfirm() bool {
 	if s.Loading || s.Checking {
 		return false
 	}
-	switch s.Status() {
-	case StatusReady:
-		return s.Path != ""
-	case StatusUnreachable:
-		_, ok := NormalizePath(s.Input, s.Home)
-		return ok
-	default:
-		return false
-	}
+	_, ok := s.ConfirmPath()
+	return ok
 }
 
 // ConfirmPath 返回当前点击「使用此目录」要选定的规整绝对路径。
@@ -336,8 +334,18 @@ func (s *State) ConfirmPath() (string, bool) {
 	}
 }
 
-// VisibleEntries 返回按 ShowHidden 过滤后的当前文件夹列表。
-func (s *State) VisibleEntries() []Entry { return VisibleEntries(s.Entries, s.ShowHidden) }
+// VisibleEntries 返回按 ShowHidden 过滤后的当前文件夹列表（结果按源切片与开关缓存，供每帧渲染直接读取）。
+func (s *State) VisibleEntries() []Entry {
+	sameSrc := len(s.visSrc) == len(s.Entries) && (len(s.Entries) == 0 || &s.visSrc[0] == &s.Entries[0])
+	if s.visValid && s.visShow == s.ShowHidden && sameSrc {
+		return s.visible
+	}
+	s.visible = VisibleEntries(s.Entries, s.ShowHidden)
+	s.visSrc = s.Entries
+	s.visShow = s.ShowHidden
+	s.visValid = true
+	return s.visible
+}
 
 // SetShowHidden 切换「显示隐藏文件夹」开关（仅当次生效，不持久保存）。
 func (s *State) SetShowHidden(show bool) { s.ShowHidden = show }
@@ -446,7 +454,7 @@ func (s *State) ApplyList(seq uint64, res ListResult) bool {
 
 // BeginCheck 开始选定目录前的 DirChecker 核对，返回待核对路径和请求序号。
 func (s *State) BeginCheck() (string, uint64, bool) {
-	if !s.CanConfirm() {
+	if s.Loading || s.Checking {
 		return "", 0, false
 	}
 	p, ok := s.ConfirmPath()
