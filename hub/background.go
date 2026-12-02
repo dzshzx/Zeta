@@ -124,9 +124,10 @@ func (h *Hub) OpenBackground(spec BackgroundOpenSpec, done func(convID string, e
 
 	x, _ := h.Host(spec.Backend)
 	listed := h.listed(spec.Backend, spec.SessionID)
-	// 已有的会话（会话号或 key）说不出是哪种工具时留空，由核心按会话记录认；新开的用设备默认的工具
+	// 按会话号打开、又说不出是哪种工具时留空，由核心按会话记录认；没有会话号的（新开的，或按 key 接回、核心不看工具名的）
+	// 用设备默认的工具
 	harness := cmp.Or(spec.Harness, listed.Harness)
-	if harness == "" && spec.SessionID == "" && spec.Key == "" {
+	if harness == "" && spec.SessionID == "" {
 		harness = h.DefaultHarness(spec.Backend)
 	}
 	cwd := cmp.Or(spec.Cwd, listed.Cwd, x.DefaultCwd, x.Home)
