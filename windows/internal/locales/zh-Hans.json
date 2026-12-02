@@ -5230,6 +5230,14 @@
   "@chatCopyCode": {
     "description": "代码块顶栏右边的复制按钮（读屏名字和悬停提示）。"
   },
+  "chatCopyFilePath": "复制路径",
+  "@chatCopyFilePath": {
+    "description": "文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。"
+  },
+  "chatFilePathCopied": "已复制路径",
+  "@chatFilePathCopied": {
+    "description": "复制文件路径或点击文件链接复制路径后的 toast 提示。"
+  },
   "chatFromSession": "来自会话 {peer}",
   "@chatFromSession": {
     "description": "别的会话发来的消息卡片顶上一行。",

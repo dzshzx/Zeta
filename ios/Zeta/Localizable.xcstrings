@@ -7742,6 +7742,12 @@
     },
     "复制会话链接": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Session Link" } } }
+    },
+    "复制路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Copy Path" } } }
+    },
+    "已复制路径": {
+      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Path Copied" } } }
     }
   }
 }

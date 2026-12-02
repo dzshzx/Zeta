@@ -13105,6 +13105,34 @@ func (msgs Messages) ChatCopyCode() string {
 	return Catalog.Format(msgs.locale, "chatCopyCode", nil)
 }
 
+// ChatCopyFilePath says "复制路径"
+// in the language the app shows.
+//
+// 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。
+func ChatCopyFilePath() string { return In(i18n.Locale()).ChatCopyFilePath() }
+
+// ChatCopyFilePath says "复制路径"
+// in the language of msgs.
+//
+// 文件改动卡片、读写文件步骤和会话产物里复制文件路径的按钮或右键菜单项。
+func (msgs Messages) ChatCopyFilePath() string {
+	return Catalog.Format(msgs.locale, "chatCopyFilePath", nil)
+}
+
+// ChatFilePathCopied says "已复制路径"
+// in the language the app shows.
+//
+// 复制文件路径或点击文件链接复制路径后的 toast 提示。
+func ChatFilePathCopied() string { return In(i18n.Locale()).ChatFilePathCopied() }
+
+// ChatFilePathCopied says "已复制路径"
+// in the language of msgs.
+//
+// 复制文件路径或点击文件链接复制路径后的 toast 提示。
+func (msgs Messages) ChatFilePathCopied() string {
+	return Catalog.Format(msgs.locale, "chatFilePathCopied", nil)
+}
+
 // ChatFromSession says "来自会话 {peer}"
 // in the language the app shows.
 //

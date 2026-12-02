@@ -6,6 +6,7 @@ package chatview
 import (
 	"math"
 
+	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -208,6 +209,21 @@ func (ch *Chat) AtEnd() bool {
 	return ch.list.AtEnd()
 }
 
+// openLink 处理回答与思考里的链接：file:// 链接直接复制路径，其余交给 OpenLink 或系统浏览器。
+func (ch *Chat) openLink(c *ui.Context) func(string) {
+	return func(raw string) {
+		if path, ok := hostlink.FileURLPath(raw); ok {
+			CopyFilePath(c, path)
+			return
+		}
+		if ch.OpenLink != nil {
+			ch.OpenLink(raw)
+			return
+		}
+		c.OpenURL(raw)
+	}
+}
+
 // listTop 是列表内容上面留的空（Top 之外）。
 const listTop = 12
 
@@ -225,8 +241,8 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	}
 	ch.findFrame()
 	ch.anchorFrame(c)
-	ch.answer.OnLink = ch.OpenLink
-	ch.thinking.OnLink = ch.OpenLink
+	ch.answer.OnLink = ch.openLink(c)
+	ch.thinking.OnLink = ch.openLink(c)
 	styleMarkdown(c, &ch.answerTheme, &ch.thinkingTheme)
 	top := float32(math.Inf(1)) // 第一条上一帧的顶端（窗口坐标），没建它时是无穷大
 	list := ui.List(c, &ch.list, rows, func(row int) {

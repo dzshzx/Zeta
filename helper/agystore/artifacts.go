@@ -26,6 +26,7 @@ const ArtifactImagePrefix = "agy-artifact:"
 // ArtifactInfo 是会话 brain/<sessionID> 目录下的一份产物摘要。
 type ArtifactInfo struct {
 	Name       string `json:"name"`
+	Path       string `json:"path,omitempty"`
 	Kind       string `json:"kind"`
 	Group      string `json:"group"` // coreapi.ArtifactGroup* 之一，由种类定（artifactGroup）
 	Summary    string `json:"summary,omitempty"`
@@ -48,6 +49,7 @@ type ArtifactImageRef struct {
 // ArtifactContent 是读取单份产物后的正文与元信息。Content 只在 Kind 是 markdown、text 时有。
 type ArtifactContent struct {
 	Name      string `json:"name"`
+	Path      string `json:"path,omitempty"`
 	Kind      string `json:"kind"`
 	Summary   string `json:"summary,omitempty"`
 	Content   string `json:"content"`
@@ -123,6 +125,7 @@ func (r *ArtifactReader) List(agyDir, sessionID string) []ArtifactInfo {
 		meta := readArtifactMeta(target + ".metadata.json")
 		item := ArtifactInfo{
 			Name:       name,
+			Path:       target,
 			Kind:       head.kind,
 			Summary:    strings.TrimSpace(meta.Summary),
 			UserFacing: meta.UserFacing,
@@ -163,7 +166,7 @@ func ReadArtifact(agyDir, sessionID, name string) (ArtifactContent, error) {
 		return ArtifactContent{}, err
 	}
 	meta := readArtifactMeta(target + ".metadata.json")
-	out := ArtifactContent{Name: name, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
+	out := ArtifactContent{Name: name, Path: target, Summary: strings.TrimSpace(meta.Summary), Size: info.Size()}
 	truncated := len(buf) > maxArtifactBytes
 	if truncated {
 		buf = trimPartialRune(buf[:maxArtifactBytes])

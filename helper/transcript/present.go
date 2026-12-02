@@ -52,6 +52,8 @@ type Look struct {
 	// PhoneArgs 是手机工具的参数不在参数顶层时的那份：Antigravity 经 call_mcp_tool 调手机工具，参数包在 Arguments 里。
 	// 直接调的手机工具参数就是整份参数，这里为空。
 	PhoneArgs map[string]any `json:"phone_args,omitempty"`
+	// Path 是读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填；客户端据此提供复制路径。
+	Path string `json:"path,omitempty"`
 }
 
 // TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
@@ -179,6 +181,13 @@ func lookMsg(icon ToolIcon, m locales.Msg, detail, lang string) ToolPresentation
 	return ToolPresentation{Look: Look{Icon: icon, Title: m.In(lang), TitleCode: m.Key, TitleArgs: m.Args}, Detail: detail}
 }
 
+// lookFileMsg 同 lookMsg，另带读写文件工具操作的文件路径 path。
+func lookFileMsg(icon ToolIcon, m locales.Msg, path, detail, lang string) ToolPresentation {
+	p := lookMsg(icon, m, detail, lang)
+	p.Path = path
+	return p
+}
+
 // lookText 是标题为原文的展示，各种语言一样。
 func lookText(icon ToolIcon, title, detail string) ToolPresentation {
 	return ToolPresentation{Look: Look{Icon: icon, Title: title}, Detail: detail}
@@ -197,11 +206,11 @@ func presentKnown(t harnessdef.Tool, in map[string]any, pretty func() string, la
 	path, text := firstNonEmpty(in, t.Path...), firstNonEmpty(in, t.Text...)
 	switch t.Kind {
 	case harnessdef.ToolRead:
-		return lookMsg(IconFile, locales.M("chatToolRead", "name", baseName(path)), path, lang)
+		return lookFileMsg(IconFile, locales.M("chatToolRead", "name", baseName(path)), path, path, lang)
 	case harnessdef.ToolWrite:
-		return lookMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), writeDetail(path, in, t.Content, needDetail), lang)
+		return lookFileMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path, writeDetail(path, in, t.Content, needDetail), lang)
 	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
-		return lookMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), editDetail(path, in, t.Edits, needDetail), lang)
+		return lookFileMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), path, editDetail(path, in, t.Edits, needDetail), lang)
 	case harnessdef.ToolCommand:
 		return presentCommandTool(firstNonEmpty(in, t.Label...), text, lang)
 	case harnessdef.ToolGrep:

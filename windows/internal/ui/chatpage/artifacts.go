@@ -23,6 +23,7 @@ import (
 // chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
 type artifactDoc struct {
 	name    string
+	path    string
 	content *coreapi.ArtifactContent
 	chunks  []string
 	failed  error
@@ -35,16 +36,16 @@ func (p *chatPane) openArtifacts() {
 }
 
 // openArtifact 打开一份文档产物，在后台读它的正文。
-func (a *Page) openArtifact(p *chatPane, name string) {
+func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 	if p.src == nil || p.src.Conv == nil {
 		return
 	}
-	d := &artifactDoc{name: name, md: chatview.NewDocument()}
+	d := &artifactDoc{name: art.Name, path: art.Path, md: chatview.NewDocument()}
 	p.pages.stack = append(p.pages.stack, subpage{doc: d})
 	conv := p.src.Conv
 	a.run(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		got, err := conv.ReadArtifact(ctx, name)
+		got, err := conv.ReadArtifact(ctx, art.Name)
 		cancel()
 		a.post(func() {
 			if err != nil {
@@ -52,6 +53,9 @@ func (a *Page) openArtifact(p *chatPane, name string) {
 				return
 			}
 			d.content = &got
+			if d.path == "" {
+				d.path = got.Path
+			}
 			if got.Kind != coreapi.ArtifactMarkdown {
 				d.chunks = textChunks(got.Content)
 			}
@@ -145,7 +149,7 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 				ratio = artifactImagePending
 			}
 			w := artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
-			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, func() {
+			p.list.TileWithPath(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
 				ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).
 					LinearGradient(ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180}).Children(func() {
 					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(white).SingleLine().Ellipsis("…")
@@ -197,26 +201,47 @@ func (a *Page) artifactDocCard(c *ui.Context, p *chatPane, art coreapi.ArtifactI
 			ui.Text(c, artifactMeta(art)).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().Shrink(0)
 		})
 		open := ui.ButtonBase(c).Absolute().Top(0).Left(0).Right(0).Bottom(0).Label(art.Name).Cursor(ui.CursorPointer).FocusRingOffset(-2)
+		if art.Path != "" {
+			open.Tooltip(art.Path).ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
+		}
 		switch {
 		case open.Pressed():
 			open.Background(k.Press)
 		case open.Hovered():
 			open.Background(k.Hover)
 		}
-		open.OnClick(func() { a.openArtifact(p, art.Name) })
+		open.OnClick(func() { a.openArtifact(p, art) })
 	})
 }
 
-// artifactOthers 是不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签。
+// artifactOthers 是不能在这里看的文件（不是图片也不是文字）：一行说明，下面一排只写文件名和大小的小标签；有路径时点击或右键复制路径。
 func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	k := widget.Of(c)
 	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 20, 8, 20)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
 		for _, art := range others {
-			ui.Row(c.Key(art.Name)).Gap(8).Padding(5, 10).Radius(8).Background(k.Tint).Children(func() {
+			if art.Path == "" {
+				ui.Row(c.Key(art.Name)).Gap(8).Padding(5, 10).Radius(8).Background(k.Tint).Children(func() {
+					ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
+					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
+				})
+				continue
+			}
+			btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(8).
+				Background(k.Tint).Cursor(ui.CursorPointer).Tooltip(art.Path).
+				ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
+			switch {
+			case btn.Pressed():
+				btn.Background(k.Press)
+			case btn.Hovered():
+				btn.Background(k.Hover)
+			}
+			btn.Children(func() {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
+				ui.Icon(c, widget.IconCopy).Size(12, 12).TextColor(k.Tertiary)
 			})
+			btn.OnClick(func() { chatview.CopyFilePath(c, art.Path) })
 		}
 	})
 }
@@ -224,7 +249,14 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 // artifactDocPage 是一份文档产物：Markdown 照回答的样子排，别的文字用等宽字。
 func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
-	widget.Header(c, d.name, func() { a.back(p) })
+	var right func()
+	if d.path != "" {
+		right = func() {
+			widget.IconButton(c, widget.IconCopy, locales.ChatCopyFilePath()).Tooltip(d.path).
+				OnClick(func() { chatview.CopyFilePath(c, d.path) })
+		}
+	}
+	widget.HeaderWith(c, d.name, func() { a.back(p) }, right)
 	k := widget.Of(c)
 	switch {
 	case d.failed != nil:

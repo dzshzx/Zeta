@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// 聊天列表的一项（种类见 hub/chat/items），样子照桌面版的 chatview：用户消息是靠右的气泡（另一个会话发来的注明来自谁），
 /// 回答是 Markdown，带文字的思考是灰色的 Markdown，提示是一行小字，思考与工具折成一张卡。
@@ -167,6 +168,13 @@ private struct StepView: View {
                 detail
             } label: {
                 stepLabel(showDiff: true)
+                    .contextMenu {
+                        if let path = step.filePath {
+                            Button("复制路径", systemImage: "doc.on.doc") {
+                                UIPasteboard.general.string = path
+                            }
+                        }
+                    }
             }
         }
     }
@@ -193,6 +201,9 @@ private struct StepView: View {
             if let diff = step.diff {
                 FileChangeView(diff: diff)
             } else {
+                if let path = step.filePath {
+                    FilePathBar(path: path)
+                }
                 ToolDetailBlock(name: step.name, input: step.input)
                 if step.clipped == true {
                     Text("参数过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
@@ -229,6 +240,42 @@ private struct StepView: View {
     }
 }
 
+/// 文件路径条：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）。
+private struct FilePathBar: View {
+    let path: String
+    var label: String?
+    @State private var copied = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let label, !label.isEmpty {
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+            Text(path)
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 4)
+            Button(
+                copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
+                systemImage: copied ? "checkmark" : "doc.on.doc"
+            ) {
+                UIPasteboard.general.string = path
+                copied = true
+            }
+            .labelStyle(.iconOnly)
+            .font(.caption)
+            .foregroundStyle(copied ? Color.accentColor : Color.secondary)
+            .task(id: copied) {
+                guard copied else { return }
+                try? await Task.sleep(for: .milliseconds(1500))
+                copied = false
+            }
+        }
+    }
+}
+
 /// 改文件的红绿对比（同桌面版 filechange.go），照核心下发的 diff 画：各段之间隔一行，行号是文件里的时（numbered）
 /// 用新文件的（删掉的行用原文件的），不是时不显示；参数被核心截断过时（truncated）说只画得出一部分。
 /// 一行都没有时说是空文件或没有改动；长的只画前 [FileChangeView.maxLines] 行（不是懒加载的，几千行一次排出来会卡）。
@@ -239,7 +286,9 @@ struct FileChangeView: View {
     var body: some View {
         let (hunks, hidden) = shown
         VStack(alignment: .leading, spacing: 4) {
-            if let label = diff.label {
+            if let path = diff.path.nonEmpty {
+                FilePathBar(path: path, label: diff.label)
+            } else if let label = diff.label {
                 Text(label).font(.caption).foregroundStyle(.secondary)
             }
             if hunks.isEmpty {

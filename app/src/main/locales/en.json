@@ -50,6 +50,8 @@
   "chatExpand": "Expand",
   "chatFromSession": "From session {peer}",
   "chatCopy": "Copy",
+  "chatCopyFilePath": "Copy path",
+  "chatFilePathCopied": "Path copied",
   "chatSaveAsPrompt": "Add to saved prompts",
   "chatEdit": "Edit",
   "chatDelete": "Delete",

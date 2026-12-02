@@ -161,8 +161,13 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 			chevron(c, progress)
 		}
 	}
+	path := s.FilePath()
 	rowStyle := func(e ui.Element) ui.Element {
-		return e.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8)
+		e = e.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8)
+		if path != "" {
+			e.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
+		}
+		return e
 	}
 	if s.Subagent && ch.OpenSubagent != nil {
 		open := ch.OpenSubagent
@@ -240,6 +245,9 @@ func (ch *Chat) stepDetailView(c *ui.Context, s items.Step, detail string) {
 	if s.Kind == items.Thinking {
 		markdown.View(c, mathtex.Source(detail), &ch.thinking).FillWidth()
 		return
+	}
+	if path := s.FilePath(); path != "" {
+		filePathBar(c, path, "")
 	}
 	if detail == "" {
 		return

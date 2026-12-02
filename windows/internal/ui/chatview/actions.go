@@ -88,6 +88,11 @@ func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, inde
 // opensShown 同 opensImage，只是 e 里画的是 shown（list 第 index 张图的缩略图，见 items.Image.Thumbnail）：原图还没载入过、
 // 缩略图载入了时右键菜单照样有，选了的先取原图再做（startFetched）。
 func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image) ui.Element {
+	return ch.opensShownWithPath(c, e, list, index, shown, "")
+}
+
+// opensShownWithPath 同 opensShown，copyPath 不为空时同时加悬停路径提示，并在右键菜单末尾附带「复制路径」。
+func (ch *Chat) opensShownWithPath(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image, copyPath string) ui.Element {
 	im := list[index]
 	key := im.CacheKey()
 	if b := e.Bounds(); b.W > 0 && b.H > 0 && overlaps(b, ch.viewport) {
@@ -96,17 +101,29 @@ func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, inde
 	if ch.hiding == key {
 		e.Opacity(0)
 	}
+	if copyPath != "" {
+		e.Tooltip(copyPath)
+	}
 	mime := ch.exportable(key)
 	fetchFirst := mime == "" && shown.CacheKey() != key && ch.exportable(shown.CacheKey()) != ""
-	if mime != "" || fetchFirst || ch.revealable(key) != "" {
+	hasImageMenu := mime != "" || fetchFirst || ch.revealable(key) != ""
+	if hasImageMenu || copyPath != "" {
 		e.ContextMenu(func(m *ui.Menu) {
-			ch.imageMenu(m, key, mime != "" || fetchFirst, false, false, func(act imageAction) {
-				if mime != "" {
-					ch.jobs = append(ch.jobs, ch.start(c, im, key, mime, act))
-				} else {
-					ch.jobs = append(ch.jobs, ch.startFetched(c, im, key, act))
+			if hasImageMenu {
+				ch.imageMenu(m, key, mime != "" || fetchFirst, false, false, func(act imageAction) {
+					if mime != "" {
+						ch.jobs = append(ch.jobs, ch.start(c, im, key, mime, act))
+					} else {
+						ch.jobs = append(ch.jobs, ch.startFetched(c, im, key, act))
+					}
+				})
+			}
+			if copyPath != "" {
+				if hasImageMenu {
+					m.Separator()
 				}
-			})
+				CopyFilePathItem(c, m, copyPath)
+			}
 		})
 	}
 	open := ch.OpenImages

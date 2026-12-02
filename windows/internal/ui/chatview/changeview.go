@@ -125,7 +125,12 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 	if p.Trigger.Changed() {
 		ch.list.HoldPlace()
 	}
-	p.Trigger.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8).Cursor(ui.CursorPointer).Children(func() {
+	path := s.FilePath()
+	trigger := p.Trigger.FillWidth().MinHeight(34).Gap(10).AlignItems(ui.Center).Radius(8).Cursor(ui.CursorPointer)
+	if path != "" {
+		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
+	}
+	trigger.Children(func() {
 		tint := k.icon
 		if s.Running() {
 			tint = t.Accent
@@ -204,9 +209,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	border := t.Text.Alpha(0.08)
 	ui.Column(c).FillWidth().Radius(10).Border(1, border).Background(t.Text.Alpha(0.02)).Clip().Children(func() {
 		if !header {
-			if label := diffLabel(v.change); label != "" {
-				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).Padding(6, 10, 2, 10)
-			}
+			filePathBar(c, v.change.Path, diffLabel(v.change))
 			changeBody(c, v)
 			return
 		}
@@ -217,6 +220,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 		changeHeader(c, p.Trigger, v, p.Progress())
 		panel := p.Panel(func() {
 			ui.Box(c).FillWidth().Height(1).Background(border)
+			filePathBar(c, v.change.Path, "")
 			changeBody(c, v)
 		})
 		if panel.Valid() {
@@ -254,7 +258,11 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 	if d.Created {
 		ic = iconFileAdd
 	}
-	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path).Children(func() {
+	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path)
+	if d.Path != "" {
+		row.ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, d.Path) })
+	}
+	row.Children(func() {
 		ui.Icon(c, ic).FontSize(14).TextColor(inkOf(t).icon)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().

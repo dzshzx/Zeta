@@ -112,10 +112,15 @@ struct Step: Decodable, Sendable, Identifiable {
     /// 图标类别和一行标题。展开后的详情另经 tool.detail 取（ToolDetailBlock）。
     let icon: String?
     let title: String?
+    /// 读写文件工具操作的文件路径（Read、Write、Edit、MultiEdit 等），别的不填。
+    let path: String?
 
     var isThinking: Bool { kind == "thinking" }
     var isRunning: Bool { isThinking ? running : status == "running" }
     var failed: Bool { status == "failed" }
+
+    /// 这一步关联的文件路径：优先核心 Look 下发的路径，旧核心没带时回退到改动里的路径。
+    var filePath: String? { path.nonEmpty ?? diff?.path.nonEmpty }
 
     /// 工具调用的一行标题；核心没给时是工具名。
     var label: String { title.nonEmpty ?? name }
@@ -299,4 +304,26 @@ extension AppModel {
             return error.localizedDescription
         }
     }
+}
+
+/// 把 Markdown 里的 `file://` 链接还原成主机上的文件路径，去掉 `#L10-L20` 锚点与查询参数并解码百分号编码。
+/// 不是 `file://` 链接或路径为空时返回 nil。
+func fileURLPath(_ url: URL) -> String? {
+    guard url.scheme?.lowercased() == "file" else { return nil }
+    let host = url.host(percentEncoded: false) ?? ""
+    var path = url.path(percentEncoded: false)
+    if !host.isEmpty && host.lowercased() != "localhost" {
+        guard !path.isEmpty else { return nil }
+        path = "//\(host)\(path)"
+    } else if isWindowsDriveFilePath(path) {
+        path = String(path.dropFirst())
+    }
+    return path.isEmpty ? nil : path
+}
+
+private func isWindowsDriveFilePath(_ path: String) -> Bool {
+    let chars = Array(path)
+    guard chars.count >= 3, chars[0] == "/", chars[2] == ":" else { return false }
+    guard chars[1].isASCII && chars[1].isLetter else { return false }
+    return chars.count == 3 || chars[3] == "/"
 }

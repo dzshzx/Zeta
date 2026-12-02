@@ -72,6 +72,23 @@ func TestPresentClaudeTools(t *testing.T) {
 	if got := ToolTitle("Bash", rawJSON(`{}`), "zh-Hans"); got != "执行命令" {
 		t.Fatalf("ToolTitle fallback = %q", got)
 	}
+	for _, tc := range []struct {
+		name, input, want string
+	}{
+		{"Read", `{"file_path":"/workspace/app/Main.kt"}`, "/workspace/app/Main.kt"},
+		{"Write", `{"file_path":"/a/b.go","content":"package a"}`, "/a/b.go"},
+		{"Edit", `{"file_path":"/a/b.go","old_string":"old","new_string":"new"}`, "/a/b.go"},
+		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb"}`, "/w/demo.ipynb"},
+		{"read_file", `{"Path":"/workspace/app/Main.kt"}`, "/workspace/app/Main.kt"},
+		{"write_file", `{"Path":"/workspace/New.kt","Content":"package app\n"}`, "/workspace/New.kt"},
+		{"edit_file", `{"Path":"/workspace/Main.kt","Target":"a","Replacement":"b"}`, "/workspace/Main.kt"},
+		{"Bash", `{"command":"ls"}`, ""},
+		{"Grep", `{"pattern":"foo","path":"/workspace"}`, ""},
+	} {
+		if got := PresentLook(tc.name, rawJSON(tc.input), "zh-Hans").Path; got != tc.want {
+			t.Errorf("PresentLook(%s).Path = %q, want %q", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestPresentTodoTools(t *testing.T) {

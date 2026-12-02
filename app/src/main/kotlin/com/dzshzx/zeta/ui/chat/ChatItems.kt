@@ -42,6 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -656,24 +657,19 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
     val summary = stepSummary(step)
-    val detail =
-        when (step) {
-            is ThinkingStep -> step.text
-            // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
-            is ToolStep -> {
-                val presented = rememberToolDetail(step.name, step.input, load = expanded)
-                if (expanded || presented != null)
-                    toolDetail(presented.orEmpty(), step.resultSaid())
-                else ""
-            }
-        }
+    val detail = rememberWorkStepDetail(step, expanded)
     val images = (step as? ToolStep)?.images.orEmpty()
+    val filePath = (step as? ToolStep)?.filePath.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
         WorkStepHeader(step, summary, images.isNotEmpty(), expanded, subagent) {
             expanded = !expanded
         }
-        AnimatedVisibility(expanded && detail.isNotBlank(), enter = FoldEnter, exit = FoldExit) {
-            SelectionContainer { WorkStepDetail(step, detail) }
+        AnimatedVisibility(
+            expanded && (detail.isNotBlank() || filePath.isNotBlank()),
+            enter = FoldEnter,
+            exit = FoldExit,
+        ) {
+            WorkStepExpandedBody(step, filePath, detail)
         }
         AnimatedVisibility(expanded && images.isNotEmpty(), enter = FoldEnter, exit = FoldExit) {
             Column(
@@ -682,6 +678,30 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
             ) {
                 images.forEach { image -> ChatImage(image) }
             }
+        }
+    }
+}
+
+@Composable
+private fun rememberWorkStepDetail(step: WorkStep, expanded: Boolean): String =
+    when (step) {
+        is ThinkingStep -> step.text
+        // 调用的说明展开时才去取，取到以前先只画结果；没展开过的不拼
+        is ToolStep -> {
+            val presented = rememberToolDetail(step.name, step.input, load = expanded)
+            if (expanded || presented != null) toolDetail(presented.orEmpty(), step.resultSaid())
+            else ""
+        }
+    }
+
+@Composable
+private fun WorkStepExpandedBody(step: WorkStep, filePath: String, detail: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (filePath.isNotBlank()) {
+            FilePathBar(path = filePath, modifier = Modifier.padding(start = 15.dp))
+        }
+        if (detail.isNotBlank()) {
+            SelectionContainer { WorkStepDetail(step, detail) }
         }
     }
 }
@@ -739,9 +759,31 @@ private fun WorkStepHeader(
     subagent: ((String) -> Unit)?,
     onToggle: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val filePath = (step as? ToolStep)?.filePath.orEmpty()
+    LongPressMenu(entries = copyPathMenu(context, filePath)) {
+        WorkStepHeaderRow(
+            step = step,
+            summary = summary,
+            expandable = summary.expandable || hasImages,
+            expanded = expanded,
+            subagent = subagent,
+            onToggle = onToggle,
+        )
+    }
+}
+
+@Composable
+private fun WorkStepHeaderRow(
+    step: WorkStep,
+    summary: StepSummary,
+    expandable: Boolean,
+    expanded: Boolean,
+    subagent: ((String) -> Unit)?,
+    onToggle: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val ink = rememberWorkInk()
-    val expandable = summary.expandable || hasImages
     Row(
         modifier =
             Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).clickable(
@@ -765,13 +807,18 @@ private fun WorkStepHeader(
             color = ink.muted,
             modifier = Modifier.weight(1f),
         )
-        when (summary.status) {
-            ToolStatus.Success -> StatusDot(MiuixTheme.colorScheme.success, Strings.chatDone())
-            ToolStatus.Failed -> StatusDot(colors.error, Strings.chatFailed())
-            else -> Unit
-        }
+        ToolStatusDot(summary.status)
         if (step is ToolStep) ChatPlatform.current.ToolStepAction(step)
         WorkStepOpener(step, subagent, expandable, expanded)
+    }
+}
+
+@Composable
+private fun ToolStatusDot(status: ToolStatus?) {
+    when (status) {
+        ToolStatus.Success -> StatusDot(MiuixTheme.colorScheme.success, Strings.chatDone())
+        ToolStatus.Failed -> StatusDot(MiuixTheme.colorScheme.error, Strings.chatFailed())
+        else -> Unit
     }
 }
 
