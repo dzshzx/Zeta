@@ -53,7 +53,7 @@ class Conversation(
     val backend: String = Backends.LOCAL,
     /** 从别的对话分支出来的新对话：核心那边由 conv.fork 打开。 */
     private val fork: Fork? = null,
-    /** 新建对话初始选的工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 新建对话初始选的工具（[Harnesses.ALL] 之一）。 */
     harness: String = Harnesses.CLAUDE,
 ) {
     /** 分支的来处：从 [source] 的条目 [last] 所在那一轮之后分支。 */
@@ -184,7 +184,7 @@ class Conversation(
     val notStarted: Boolean
         get() = sessionId == null && items.isEmpty() && !active
 
-    /** 这个对话用的命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 这个对话用的命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String
         get() = if (everOpened) state.harness else initialHarness
 
@@ -560,7 +560,7 @@ class Conversation(
         initialHarness = other.harness
     }
 
-    /** 切换尚未开始的新对话所用的工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]），经中枢 `composer.harness` 推送新状态。 */
+    /** 切换尚未开始的新对话所用的工具（[Harnesses.ALL] 之一），经中枢 `composer.harness` 推送新状态。 */
     fun setHarness(value: String) {
         val normalized = Harnesses.normalize(value)
         if (!canSwitchHarness || normalized == harness) return

@@ -349,11 +349,11 @@ class AgySupportTest {
                 else -> core.defaultReply(call)
             }
         }
-        assertEquals("1.5.18", hub.agyVersion(Backends.LOCAL))
-        val updated = hub.updateAgy(Backends.LOCAL)
+        assertEquals("1.5.18", hub.cliVersion(Backends.LOCAL, Harnesses.AGY))
+        val updated = hub.updateCli(Backends.LOCAL, Harnesses.AGY)
         assertTrue(updated.ok)
         assertEquals("1.5.18", updated.version)
-        val installed = hub.installAgy(Backends.LOCAL)
+        val installed = hub.installCli(Backends.LOCAL, Harnesses.AGY)
         assertTrue(installed.ok)
         assertEquals("1.5.20", installed.version)
     }
@@ -417,7 +417,7 @@ class AgySupportTest {
         )
         assertTrue(
             Strings.settingsAssistantConversationsFooter(
-                    Strings.commonFollowAntigravity(),
+                    Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
                     Harnesses.title(Harnesses.AGY),
                 )
                 .contains("跟随 Antigravity"),

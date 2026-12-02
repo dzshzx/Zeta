@@ -256,7 +256,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `system.idle` | 无 | `{minutes}`：这台主机设的闲置超时（多久结束进程，分钟，0 是不自动结束），没设时是 10 |
 | `system.set_idle` | `minutes`（0～1440 的整数） | 写下这台主机的闲置时长，结果同 `system.idle`；不合要求时出错、不写 |
 | `system.claude` | 无 | `{version}`：这台主机上 Claude Code 的版本（`claude --version` 的版本号），没装或跑不起来时为 `null`。和对话起的是同一个 claude：登录 shell 的环境，PATH 末尾补 `~/.local/bin`（`helper/claudeupdate.go`） |
-| `system.claude_update` | 无 | 在这台主机上跑 `claude update`（最多 5 分钟），`{ok, before, version, output}`：`ok` 是它退出码为 0，`before`、`version` 是更新前后的版本（没装为 `null`），`output` 是输出的最后 8 行。同一个核心里同时只跑一次，后到的答出错。已在跑的 Claude Code 进程不受影响，之后起的用新版本。设置页每台远程主机一行「Claude Code」（`ClaudeCodeUpdateRow`）；手机本机的在 Linux 环境页，走 Debian 里的同一条命令 |
+| `system.claude_update` | 无 | 在这台主机上跑 `claude update`（最多 5 分钟），`{ok, before, version, output}`：`ok` 是它退出码为 0，`before`、`version` 是更新前后的版本（没装为 `null`），`output` 是输出的最后 8 行。同一个核心里同时只跑一次，后到的答出错。已在跑的 Claude Code 进程不受影响，之后起的用新版本。设置页每台远程主机一行「Claude Code」（`CliUpdateRow`）；手机本机的在 Linux 环境页，走 Debian 里的同一条命令 |
 | `system.claude_install` | 无 | 在这台主机上下载并执行 Claude Code 官方安装脚本（`https://claude.ai/install.sh`，最多 5 分钟），返回格式同 `system.claude_update`；与 `system.claude_update` 共用互斥锁，装完读不到可执行版本时 `ok` 为假 |
 | `system.agy` | 无 | `{version}`：这台主机上 Antigravity CLI 的版本（`agy --version` 提取的版本号），没装或跑不起来时为 `null` |
 | `system.agy_update` | 无 | 在这台主机上跑 `agy update`（最多 5 分钟），`{ok, before, version, output}`，独立互斥锁防止并发更新；已在跑的 `agy` 进程不受影响 |
@@ -280,7 +280,7 @@ Claude Code 和 Antigravity CLI 各叫什么、文件在哪、能做什么、配
 
 前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；`harnesses` 里名字不认识的工具整项忽略（中枢存描述时就去掉它不认识的工具，各端拿到的只有画得了的；额度只给编进去的那几种订阅），按名字查描述用 `sessionproto.FindHarness`（空串是默认工具，不分大小写和首尾空白，不认识的名字不归成默认工具）。
 
-中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致），留给不起 `zeta-hub` 时也要同步读到描述的手机版打进包里用。
+中枢（`hub/harnesses.go`）每次连上一台设备另起一路问它的核心要描述（不挡重开对话和订阅额度），存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），取到之前用编进去的那份；额度照编进去的那份订阅；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致）。手机版构建时把它打进包里（`app/build.gradle.kts` 的 `catalogResources`），`Harnesses` 启动时同步读，叫法按 `label_code` 用核心文字表出字，不起 `zeta-hub` 时也读得到；它不调中枢的 `harnesses`。
 
 ## 诊断
 

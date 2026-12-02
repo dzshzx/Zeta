@@ -159,7 +159,7 @@ data class ScheduledTask(
     val lastSkip: Long? = null,
     /** 在哪台主机上跑（[Backends]）：闹钟都由手机排，到点在这台上起对话。建的时候定，之后不改。 */
     val backend: String = Backends.LOCAL,
-    /** 使用哪个命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.CLAUDE,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
@@ -241,7 +241,7 @@ object Schedules {
             task.enabled,
             task.onlyOnChange,
             task.harness,
-            task.harness == Harnesses.AGY && task.allowAll,
+            Harnesses.allowAll(task.harness, task.allowAll),
         )
 
     /** 编辑保存：规则以外的运行记录照旧；换了“开新对话”的方式或切换工具就不再接着原来那个会话。 */
@@ -255,7 +255,7 @@ object Schedules {
             cwd = draft.cwd?.trim()?.takeIf { it.isNotEmpty() },
             model = draft.model,
             permissionMode = draft.permissionMode,
-            allowAll = nextHarness == Harnesses.AGY && draft.allowAll,
+            allowAll = Harnesses.allowAll(nextHarness, draft.allowAll),
             newSession = draft.newSession,
             enabled = draft.enabled,
             onlyOnChange = draft.onlyOnChange,
@@ -539,9 +539,9 @@ object Schedules {
         task.cwd?.let { put("cwd", it) }
         task.model?.let { put("model", it) }
         if (task.backend != Backends.LOCAL) put("backend", task.backend)
-        if (task.harness != Harnesses.CLAUDE) put("harness", task.harness)
+        if (task.harness != Harnesses.DEFAULT) put("harness", task.harness)
         put("permissionMode", task.permissionMode)
-        if (task.harness == Harnesses.AGY && task.allowAll) put("allowAll", true)
+        if (Harnesses.allowAll(task.harness, task.allowAll)) put("allowAll", true)
         put("newSession", task.newSession)
         task.sessionId?.let { put("sessionId", it) }
         if (task.onlyOnChange) put("onlyOnChange", true)

@@ -23,10 +23,11 @@ data class EnvStatus(
         get() = base && tools && user != null && (claude || agy)
 }
 
-enum class InstallCli {
-    Claude,
-    Agy,
-    Both;
+/** 本机 Debian 要装的命令行工具；[harness] 是装的那一种的工具名，两种都装时为 null。 */
+enum class InstallCli(val harness: String?) {
+    Claude(Harnesses.CLAUDE),
+    Agy(Harnesses.AGY),
+    Both(null);
 
     fun steps(): List<InstallStep> = buildList {
         add(InstallStep.Check)

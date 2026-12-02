@@ -41,7 +41,7 @@ class AgyChatTest : ShotTest() {
         assertEquals(Harnesses.AGY, switched.str("value"))
         awaitCore { hub.current.harness == Harnesses.AGY }
         compose.onNodeWithText("Antigravity · 默认").assertExists()
-        compose.onNodeWithText("交给 Antigravity 去完成").assertExists()
+        compose.onNodeWithText("告诉 Antigravity 要做什么").assertExists()
     }
 
     @Test

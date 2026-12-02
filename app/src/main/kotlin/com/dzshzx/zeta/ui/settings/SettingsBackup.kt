@@ -17,8 +17,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.MAX_INTERFACE_SCALE
 import com.dzshzx.zeta.ui.app.MIN_INTERFACE_SCALE
 import com.dzshzx.zeta.ui.app.normalizeInterfaceScale
-import com.dzshzx.zeta.ui.chat.AgyModes
-import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.pane.sessionSortLabel
 import java.time.Instant
 import java.time.ZoneId
@@ -635,11 +633,10 @@ internal object SettingsBackup {
 
     /** 运行用的模型和权限模式：模型是 Claude Code 认的名字（没有表示默认），模式按工具核对界面上能选的那几种。 */
     private fun runProblem(harness: String, model: String?, mode: String): String? {
-        val allowed =
-            if (Harnesses.normalize(harness) == Harnesses.AGY) AgyModes else PermissionModes
+        val allowed = Harnesses.desc(harness).permissionModes
         return when {
             model != null && !ModelPattern.matches(model) -> Strings.settingsBackupBadModel()
-            allowed.none { it.first == mode } -> Strings.settingsBackupUnknownMode(mode.take(40))
+            mode !in allowed -> Strings.settingsBackupUnknownMode(mode.take(40))
             else -> null
         }
     }

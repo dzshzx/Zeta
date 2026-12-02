@@ -746,7 +746,7 @@ private fun RuleRunGroup(
 @Composable
 private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
     // 自动接受编辑只放行改文件；完全放行与 Antigravity 的全部放行放行所有操作；自动判断由工具自己决定放行哪些。只给信得过的应用这样设
-    val agyAllowAll = Harnesses.normalize(harness) == Harnesses.AGY && allowAll
+    val agyAllowAll = Harnesses.allowAll(harness, allowAll)
     val riskLabel =
         if (agyAllowAll) Strings.settingsFollowAgyAllowAll() else permissionModeLabel(mode)
     val riskSummary =

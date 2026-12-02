@@ -213,8 +213,8 @@ class ConversationHub(val platform: HubPlatform) {
         hubClaudeLocals[backend] = local
     }
 
-    /** 设备 [backend] 上新对话默认使用的命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
-    fun defaultHarness(backend: String): String = hubDefaultHarnesses[backend] ?: Harnesses.CLAUDE
+    /** 设备 [backend] 上新对话默认使用的命令行工具（[Harnesses.ALL] 之一）。 */
+    fun defaultHarness(backend: String): String = hubDefaultHarnesses[backend] ?: Harnesses.DEFAULT
 
     /** 修改设备 [backend] 的新对话默认工具：立即更新本端投影并写入中枢 `device.setharness`。 */
     fun setDefaultHarness(backend: String, harness: String) {

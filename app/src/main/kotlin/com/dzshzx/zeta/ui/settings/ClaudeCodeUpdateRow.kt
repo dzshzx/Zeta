@@ -9,13 +9,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.agyVersion
-import com.dzshzx.zeta.core.claudeVersion
+import com.dzshzx.zeta.core.cliVersion
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
-import com.dzshzx.zeta.core.installAgy
-import com.dzshzx.zeta.core.installClaude
-import com.dzshzx.zeta.core.updateAgy
-import com.dzshzx.zeta.core.updateClaude
+import com.dzshzx.zeta.core.installCli
+import com.dzshzx.zeta.core.updateCli
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -27,49 +24,17 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Update
 
 /**
- * 远程主机页「Claude Code」：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑 claude update （docs/core.md「主机」的
- * system.claude*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
+ * 远程主机页上命令行工具 [harness] 的一行（标题是工具描述里的全名）：右边是那台主机上的版本，未安装时点按通过官方脚本安装，已安装时点按跑更新 （docs/core.md「主机」的
+ * system.claude*、system.agy*）。已经在跑的对话不受影响，之后起的用新版本。手机本机的在设置 › 手机 › Linux 环境里。
  */
 @Composable
-internal fun ClaudeCodeUpdateRow(hub: ConversationHub, backend: String, ready: Boolean) {
-    CliUpdateRow(
-        title = "Claude Code",
-        key = "$backend:claude",
-        harness = Harnesses.CLAUDE,
-        ready = ready,
-        loadVersion = { hub.claudeVersion(backend) },
-        runInstall = { hub.installClaude(backend) },
-        runUpdate = { hub.updateClaude(backend) },
-        onChanged = { hub.refreshModelChoices(backend, Harnesses.CLAUDE) },
-    )
-}
-
-/** 主机页「Antigravity CLI」：右边是那台主机上的版本，未安装时一键安装，已安装时一键更新（system.agy*）。 */
-@Composable
-internal fun AgyUpdateRow(hub: ConversationHub, backend: String, ready: Boolean) {
-    CliUpdateRow(
-        title = "Antigravity CLI",
-        key = "$backend:agy",
-        harness = Harnesses.AGY,
-        ready = ready,
-        loadVersion = { hub.agyVersion(backend) },
-        runInstall = { hub.installAgy(backend) },
-        runUpdate = { hub.updateAgy(backend) },
-        onChanged = { hub.refreshModelChoices(backend, Harnesses.AGY) },
-    )
-}
-
-@Composable
-private fun CliUpdateRow(
-    title: String,
-    key: String,
-    harness: String,
-    ready: Boolean,
-    loadVersion: () -> String?,
-    runInstall: () -> ClaudeUpdate,
-    runUpdate: () -> ClaudeUpdate,
-    onChanged: () -> Unit,
-) {
+internal fun CliUpdateRow(hub: ConversationHub, backend: String, harness: String, ready: Boolean) {
+    val title = Harnesses.cliName(harness)
+    val key = "$backend:$harness"
+    val loadVersion = { hub.cliVersion(backend, harness) }
+    val runInstall = { hub.installCli(backend, harness) }
+    val runUpdate = { hub.updateCli(backend, harness) }
+    val onChanged = { hub.refreshModelChoices(backend, harness) }
     var version by remember(key) { mutableStateOf<String?>(null) }
     var loaded by remember(key) { mutableStateOf(false) }
     var busyAction by remember(key) { mutableStateOf<CliAction?>(null) }
@@ -161,9 +126,7 @@ private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boole
 /** 安装完的一句话：成了说新版本，没成说输出里的最后一行。 */
 internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
     val after = u.version
-    val fallbackError =
-        if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsAgyInstallError()
-        else Strings.settingsClaudeInstallError()
+    val fallbackError = Strings.settingsClaudeInstallError(Harnesses.cliName(harness))
     return if (!u.ok || after == null) {
         Strings.settingsClaudeInstallFailed(
             u.output.lines().lastOrNull { it.isNotBlank() } ?: fallbackError,
@@ -176,9 +139,7 @@ internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): S
 /** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */
 internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
     val after = u.version
-    val fallbackError =
-        if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsAgyUpdateError()
-        else Strings.settingsClaudeUpdateError()
+    val fallbackError = Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
     return when {
         !u.ok ->
             Strings.settingsClaudeUpdateFailed(

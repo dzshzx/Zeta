@@ -67,10 +67,10 @@ data class RelayDraft(
         harness: String = Harnesses.CLAUDE,
     ): String? {
         val name = name.trim()
-        val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
-        val reserved = if (isAgy) name == Harnesses.AGY else name == BUILTIN
-        val badUrl =
-            if (isAgy) baseUrl.isNotBlank() && !validBaseUrl(baseUrl) else !validBaseUrl(baseUrl)
+        // 默认配置目录那个号用工具名（claude-switch 的 claude，Antigravity 的 agy），中转不能叫它
+        val reserved = name == Harnesses.normalize(harness)
+        val optional = Harnesses.desc(harness).relayUrlOptional && baseUrl.isBlank()
+        val badUrl = !optional && !validBaseUrl(baseUrl)
         return when {
             create && (!NAME.matches(name) || reserved) -> CoreStrings.errRelayName()
             create && name in taken -> CoreStrings.errRelayNameTaken()
@@ -86,9 +86,6 @@ data class RelayDraft(
     companion object {
         /** claude-switch 的名字写法：小写字母、数字和连字符，字母或数字开头，至多 32 个字符（account.Valid）。 */
         private val NAME = Regex("^[a-z0-9][a-z0-9-]{0,31}$")
-
-        /** claude-switch 固定给默认配置目录那个号的名字，中转不能叫它。 */
-        private const val BUILTIN = "claude"
 
         private const val MAX_MODEL = 200
 

@@ -86,7 +86,7 @@ data class NotifyRule(
     val firedCount: Int = 0,
     /** 在哪台主机上跑（[Backends]）：通知都在手机上收，命中后在这台上起对话。建的时候定，之后不改。 */
     val backend: String = Backends.LOCAL,
-    /** 使用哪个命令行工具（[Harnesses.CLAUDE] 或 [Harnesses.AGY]）。 */
+    /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.CLAUDE,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
@@ -154,9 +154,9 @@ object NotifyRules {
     /** 不会自动放行危险操作的权限模式；别的模式下通知里的诱导文字可能让 Claude 不经确认改文件、执行命令。 */
     val SAFE_MODES = setOf("default", "plan")
 
-    /** 权限配置是不是有自动放行风险：[mode] 不在安全模式里，或 Antigravity 开着全部放行。 */
+    /** 权限配置是不是有自动放行风险：[mode] 不在安全模式里，或工具开着全部放行。 */
     fun hasRisk(harness: String, mode: String, allowAll: Boolean): Boolean =
-        mode !in SAFE_MODES || (Harnesses.normalize(harness) == Harnesses.AGY && allowAll)
+        mode !in SAFE_MODES || Harnesses.allowAll(harness, allowAll)
 
     /** 填进指令的通知内容各自最多多少字：标题、正文、应用名。 */
     const val MAX_TITLE = 300
@@ -306,7 +306,7 @@ object NotifyRules {
             rule.enabled,
             rule.onlyOnChange,
             rule.harness,
-            rule.harness == Harnesses.AGY && rule.allowAll,
+            Harnesses.allowAll(rule.harness, rule.allowAll),
         )
 
     /** 编辑保存：运行记录、冷却和今天的次数照旧。 */
@@ -322,7 +322,7 @@ object NotifyRules {
             cwd = draft.cwd?.trim()?.takeIf { it.isNotEmpty() },
             model = draft.model,
             permissionMode = draft.permissionMode,
-            allowAll = nextHarness == Harnesses.AGY && draft.allowAll,
+            allowAll = Harnesses.allowAll(nextHarness, draft.allowAll),
             cooldownMinutes = draft.cooldownMinutes,
             dailyLimit = draft.dailyLimit,
             enabled = draft.enabled,
@@ -419,11 +419,11 @@ object NotifyRules {
         put("prompt", rule.prompt)
         put("enabled", rule.enabled)
         if (rule.backend != Backends.LOCAL) put("backend", rule.backend)
-        if (rule.harness != Harnesses.CLAUDE) put("harness", rule.harness)
+        if (rule.harness != Harnesses.DEFAULT) put("harness", rule.harness)
         rule.cwd?.let { put("cwd", it) }
         rule.model?.let { put("model", it) }
         put("permissionMode", rule.permissionMode)
-        if (rule.harness == Harnesses.AGY && rule.allowAll) put("allowAll", true)
+        if (Harnesses.allowAll(rule.harness, rule.allowAll)) put("allowAll", true)
         put("cooldown", rule.cooldownMinutes)
         put("dailyLimit", rule.dailyLimit)
         if (rule.onlyOnChange) put("onlyOnChange", true)

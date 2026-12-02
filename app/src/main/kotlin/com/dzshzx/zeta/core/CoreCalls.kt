@@ -52,40 +52,22 @@ fun ConversationHub.setIdleMinutes(backend: String, minutes: Int): Int {
     return reply?.int("minutes") ?: throw ServeError(Strings.coreConvNoIdleReply())
 }
 
-/** 主机 [backend] 上 Claude Code 的版本，没装时为 null。阻塞，别在主线程上调用。 */
-fun ConversationHub.claudeVersion(backend: String): String? =
-    (callCore(backend, "system.claude", JsonObject(emptyMap())) as? JsonObject)
+/** 主机 [backend] 上命令行工具 [harness] 的版本（`system.<工具名>`），没装时为 null。阻塞，别在主线程上调用。 */
+fun ConversationHub.cliVersion(backend: String, harness: String): String? =
+    (callCore(backend, "system.$harness", JsonObject(emptyMap())) as? JsonObject)
         ?.str("version")
         ?.ifEmpty { null }
 
-/** 在主机 [backend] 上执行 `claude update`。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.updateClaude(backend: String): ClaudeUpdate =
+/** 在主机 [backend] 上更新命令行工具 [harness]（`system.<工具名>_update`）。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.updateCli(backend: String, harness: String): ClaudeUpdate =
     parseCliUpdate(
-        callCore(backend, "system.claude_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+        callCore(backend, "system.${harness}_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
     )
 
-/** 在主机 [backend] 上通过官方安装脚本安装 Claude Code。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.installClaude(backend: String): ClaudeUpdate =
+/** 在主机 [backend] 上通过官方安装脚本安装命令行工具 [harness]（`system.<工具名>_install`）。阻塞几分钟，别在主线程上调用。 */
+fun ConversationHub.installCli(backend: String, harness: String): ClaudeUpdate =
     parseCliUpdate(
-        callCore(backend, "system.claude_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
-    )
-
-/** 主机 [backend] 上 Antigravity CLI 的版本，没装时为 null。阻塞，别在主线程上调用。 */
-fun ConversationHub.agyVersion(backend: String): String? =
-    (callCore(backend, "system.agy", JsonObject(emptyMap())) as? JsonObject)
-        ?.str("version")
-        ?.ifEmpty { null }
-
-/** 在主机 [backend] 上更新 Antigravity CLI。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.updateAgy(backend: String): ClaudeUpdate =
-    parseCliUpdate(
-        callCore(backend, "system.agy_update", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
-    )
-
-/** 在主机 [backend] 上通过官方安装脚本安装 Antigravity CLI。阻塞几分钟，别在主线程上调用。 */
-fun ConversationHub.installAgy(backend: String): ClaudeUpdate =
-    parseCliUpdate(
-        callCore(backend, "system.agy_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
+        callCore(backend, "system.${harness}_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
     )
 
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */

@@ -32,6 +32,7 @@ import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
 import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileImage
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaSnapshot
@@ -246,7 +247,7 @@ class ChatPartsShots : ShotTest() {
             Host {
                 Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (listOf(null) + PermissionModes.map { it.first }).forEach {
-                        PermissionModeChip(mode = it, onChange = {})
+                        PermissionModeChip(harness = Harnesses.CLAUDE, mode = it, onChange = {})
                     }
                 }
                 Row(
@@ -287,7 +288,7 @@ class ChatPartsShots : ShotTest() {
                     BarButton("添加附件", onClick = {}) {
                         Icon(ZetaIcons.Plus, contentDescription = null)
                     }
-                    PermissionModeChip(mode = "auto", onChange = {})
+                    PermissionModeChip(harness = Harnesses.CLAUDE, mode = "auto", onChange = {})
                     EffortChip(effort = "high", applied = "high", onChange = {})
                     HostCpuButton({ HostCpu(23, 8) }, onClick = {})
                     UsageButton(usage.copy(contextTokens = 60_000), onClick = {})

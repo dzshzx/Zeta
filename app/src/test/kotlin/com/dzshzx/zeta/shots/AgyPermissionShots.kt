@@ -14,9 +14,9 @@ import com.dzshzx.zeta.core.conv.ConvMode
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
-import com.dzshzx.zeta.ui.chat.AgyModes
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.setup.AgySettingsScreen
 import org.junit.Test
@@ -39,7 +39,7 @@ class AgyPermissionShots : ShotTest() {
             it.copy(
                 harness = Harnesses.AGY,
                 mode = ConvMode(shown = mode),
-                modes = AgyModes,
+                modes = permissionModesOf(Harnesses.AGY),
                 allowAll = allowAll,
             )
         }

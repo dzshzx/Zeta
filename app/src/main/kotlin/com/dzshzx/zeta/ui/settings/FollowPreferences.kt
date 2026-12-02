@@ -12,9 +12,9 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
 import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.chat.AgyModes
-import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
+import com.dzshzx.zeta.ui.chat.permissionModeTitle
+import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -148,12 +148,11 @@ internal fun ModelDropdownPreference(
 }
 
 internal fun harnessFollowLabel(harness: String): String =
-    if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.commonFollowAntigravity()
-    else Strings.commonFollowClaudeCode()
+    Strings.commonFollowTool(Harnesses.title(harness))
 
-/** 列表副标题里的工具名：默认工具（Claude Code）不写，其他工具写短名。 */
+/** 列表副标题里的工具名：默认工具（[Harnesses.DEFAULT]）不写，其他工具写短名。 */
 internal fun harnessBadge(harness: String): String? =
-    if (Harnesses.normalize(harness) == Harnesses.CLAUDE) null else Harnesses.shortTitle(harness)
+    if (Harnesses.normalize(harness) == Harnesses.DEFAULT) null else Harnesses.shortTitle(harness)
 
 /**
  * 「模型」：跟随对应工具的默认，或中枢清单里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
@@ -225,17 +224,14 @@ internal fun HarnessPreference(
         onChange = onChange,
     )
 
-/** 切换工具时规整权限模式与全部放行：Claude 的完全放行切到 Antigravity 拆成自动判断加全部放行；切回 Claude 清掉全部放行。 */
+/** 切换工具时规整权限模式与全部放行：完全放行切到没有这一模式、另有全部放行的工具时拆成自动判断加全部放行；切到没有全部放行的工具时清掉。 */
 internal fun migratePermissionForHarness(
     targetHarness: String,
     mode: String,
     allowAll: Boolean,
 ): Pair<String, Boolean> = Harnesses.normalizePermission(targetHarness, mode, allowAll)
 
-/**
- * 后台运行（定时任务、通知触发）的权限设置：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。 Claude Code 仍是五项权限模式下拉；Antigravity
- * 为四项模式（[AgyModes]）下拉加独立的「全部放行」开关。
- */
+/** 后台运行（定时任务、通知触发）的权限设置：没有“跟随”，在任务上明确选一个，没人看着的运行能做什么不随别处的默认值变。模式下拉列工具描述里的模式； 工具有全部放行时另加一个开关。 */
 @Composable
 internal fun PermissionModePreference(
     harness: String,
@@ -244,17 +240,16 @@ internal fun PermissionModePreference(
     onMode: (String) -> Unit,
     onAllowAll: (Boolean) -> Unit,
 ) {
-    val isAgy = Harnesses.normalize(harness) == Harnesses.AGY
     FollowDropdownPreference(
-        title = if (isAgy) Strings.settingsFollowAgyMode() else Strings.settingsFollowMode(),
-        choices = if (isAgy) AgyModes else PermissionModes,
+        title = permissionModeTitle(harness),
+        choices = permissionModesOf(harness),
         value = mode,
         unknown = ::permissionModeLabel,
         followLabel = null,
     ) {
         it?.let(onMode)
     }
-    if (isAgy) {
+    if (Harnesses.desc(harness).caps.allowAll) {
         SwitchPreference(
             title = Strings.settingsFollowAgyAllowAll(),
             summary = Strings.settingsFollowAgyAllowAllSummary(),

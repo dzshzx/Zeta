@@ -20,13 +20,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只有 Antigravity 有。 */
+/** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
 fun launchOptionsSet(
     harness: String,
     agent: String,
     dirs: List<String>,
     sandbox: Boolean,
-): Boolean = agent.isNotBlank() || dirs.isNotEmpty() || (harness == Harnesses.AGY && sandbox)
+): Boolean =
+    agent.isNotBlank() || dirs.isNotEmpty() || (sandbox && Harnesses.desc(harness).caps.sandbox)
 
 /** 当前对话是否已设置任何启动项。 */
 internal fun Conversation.hasLaunchOptions(): Boolean =
@@ -40,32 +41,33 @@ internal fun ConversationLaunchDialog(
     available: Boolean,
     onDismiss: () -> Unit,
 ) {
-    val agy = conversation.harness == Harnesses.AGY
+    val sandboxable = Harnesses.desc(conversation.harness).caps.sandbox
     LaunchDialog(
         open = open && available && conversation.canSwitchHarness,
-        agy = agy,
+        harness = conversation.harness,
         initialAgent = conversation.launchAgent,
         initialDirs = conversation.launchExtraDirs,
         initialSandbox = conversation.agySandbox,
         onDismiss = onDismiss,
         onSave = { agent, dirs, sandbox ->
             onDismiss()
-            conversation.setLaunchOptions(agent, dirs, sandbox.takeIf { agy })
+            conversation.setLaunchOptions(agent, dirs, sandbox.takeIf { sandboxable })
         },
     )
 }
 
-/** 启动项弹窗：标题按工具；终端沙箱开关只给 Antigravity（[agy]），Claude Code 对话只说一句那边另有。 */
+/** 启动项弹窗：标题按工具 [harness]；终端沙箱开关只给有沙箱的工具，别的只说一句另有工具支持。 */
 @Composable
 internal fun LaunchDialog(
     open: Boolean,
-    agy: Boolean,
+    harness: String,
     initialAgent: String,
     initialDirs: List<String>,
     initialSandbox: Boolean,
     onDismiss: () -> Unit,
     onSave: (String, List<String>, Boolean) -> Unit,
 ) {
+    val sandboxable = Harnesses.desc(harness).caps.sandbox
     var agent by remember { mutableStateOf("") }
     var dirsRaw by remember { mutableStateOf("") }
     var sandbox by remember { mutableStateOf(false) }
@@ -78,7 +80,7 @@ internal fun LaunchDialog(
     }
     ConfirmDialog(
         show = open,
-        title = if (agy) Strings.composerAgyLaunchTitle() else Strings.composerClaudeLaunchTitle(),
+        title = Strings.composerClaudeLaunchTitle(Harnesses.title(harness)),
         summary = null,
         confirmText = Strings.commonSave(),
         onConfirm = {
@@ -91,7 +93,7 @@ internal fun LaunchDialog(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (agy)
+            if (sandboxable)
                 SwitchPreference(
                     title = Strings.setupAgySandbox(),
                     checked = sandbox,
@@ -112,9 +114,16 @@ internal fun LaunchDialog(
                 minLines = 2,
                 maxLines = 6,
             )
-            if (!agy)
+            if (!sandboxable)
                 Text(
-                    text = Strings.composerLaunchSandboxNote(),
+                    text =
+                        Strings.composerLaunchSandboxNote(
+                            Harnesses.ALL.filter { Harnesses.desc(it).caps.sandbox }
+                                .joinToString(
+                                    Strings.setupListSeparator(),
+                                    transform = Harnesses::title,
+                                ),
+                        ),
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

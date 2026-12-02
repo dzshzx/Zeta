@@ -11,9 +11,7 @@ enum class ClaudeConfigCommand(val commandName: String) {
 
     private fun description(harness: String): String =
         when (this) {
-            Config ->
-                if (Harnesses.normalize(harness) == Harnesses.AGY) Strings.settingsHostAgyConfig()
-                else Strings.settingsHostClaudeConfig()
+            Config -> Strings.settingsHostClaudeConfig(Harnesses.title(harness))
             Permissions -> Strings.settingsHostToolPermissions()
         }
 

@@ -70,7 +70,10 @@ class ClaudeConfigCore(
         call(
             method,
             buildJsonObject {
-                if (Harnesses.normalize(harness) == Harnesses.AGY) put("harness", Harnesses.AGY)
+                // 缺省是默认工具，核心照旧认
+                Harnesses.normalize(harness)
+                    .takeIf { it != Harnesses.DEFAULT }
+                    ?.let { put("harness", it) }
                 params()
             },
             timeoutMs,

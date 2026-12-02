@@ -56,7 +56,7 @@ class EnvControllerTest {
         environment.redetect("/data/local/other/rootfs")
         assertEquals("/data/local/other/rootfs", environment.rootfsHint)
         assertNull(hub.settings.env)
-        assertNull(environment.account)
+        assertNull(environment.account(Harnesses.CLAUDE))
         assertNull(environment.ssh)
         assertEquals(emptyList<SessionSummary>(), hub.sessionList.sessions)
         assertNotSame(before, hub.current)

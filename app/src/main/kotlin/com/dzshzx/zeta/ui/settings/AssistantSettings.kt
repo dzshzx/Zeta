@@ -160,14 +160,15 @@ private fun assistantAllowedEfforts(
     effectiveHarness: String,
     model: String?,
 ): List<String>? {
-    if (Harnesses.normalize(effectiveHarness) != Harnesses.AGY) return null
+    // 思考强度固定几档的工具不限；按模型分档的看所选模型
+    if (!Harnesses.desc(effectiveHarness).caps.effortPerModel) return null
     val active =
         model
-            ?: hub.claudeDefaults(Backends.LOCAL, Harnesses.AGY)?.model?.takeUnless {
+            ?: hub.claudeDefaults(Backends.LOCAL, effectiveHarness)?.model?.takeUnless {
                 it == Conversation.DEFAULT_MODEL
             }
             ?: return null
-    val choices = hub.modelChoices(Backends.LOCAL, Harnesses.AGY)
+    val choices = hub.modelChoices(Backends.LOCAL, effectiveHarness)
     val choice = choices.models.firstOrNull { it.value == active || it.id == active } ?: return null
     if (choice.orchestrator) return emptyList()
     return if (choices.isHarness) choice.effortLevels.orEmpty() else choice.effortLevels
