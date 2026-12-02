@@ -106,7 +106,11 @@ func isAgyArgv(argv [][]byte) bool {
 // 这中间读 /proc/<pid>/cmdline 是空的（平时约 0.1 毫秒，负载高或程序文件读得慢时更长）；僵尸（Z、X）和内核线程的命令行也是空的，它们不算。
 // 退出途中内存已经放掉、还没成僵尸的那一下也算还在：下一次再看就认得它结束了。
 func procExecing(pid int) bool {
-	fields := procStatFields(pid)
+	return statExecing(procStatFields(pid))
+}
+
+// statExecing 是 procExecing 对 procStatFields 读出的字段的判断：在跑、不是僵尸也不是内核线程。
+func statExecing(fields []string) bool {
 	if len(fields) < 7 {
 		return false
 	}
