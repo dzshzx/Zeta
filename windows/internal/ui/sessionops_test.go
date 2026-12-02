@@ -2,8 +2,7 @@ package ui
 
 import (
 	"encoding/json"
-	"image/png"
-	"os"
+	"image"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -306,10 +305,7 @@ func TestExportSavesWhereTheUserChose(t *testing.T) {
 
 // TestSessionOpsPreviews 在设了 ZETA_PREVIEW_DIR 时把侧栏的右键菜单、多选、删除确认和接管卡片画成 PNG（浅色、深色）。
 func TestSessionOpsPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	scenes := map[string]func(t *testing.T, f *chatFixture){
 		"session-menu": func(t *testing.T, f *chatFixture) {
 			if err := f.tt.RightClick("看看日志"); err != nil {
@@ -336,7 +332,7 @@ func TestSessionOpsPreviews(t *testing.T) {
 		},
 	}
 	for name, setup := range scenes {
-		for _, look := range uitest.Looks {
+		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
 			dark := look.Dark
 			f := newOpsFixture(t)
@@ -348,14 +344,7 @@ func TestSessionOpsPreviews(t *testing.T) {
 			look.Speak(t, f.tt)
 			f.tt.Frame()
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), dark)); err != nil {
-				t.Fatal(err)
-			}
-			_ = out.Close()
+			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), dark) })
 		}
 	}
 }

@@ -1,23 +1,19 @@
 package claudecfg
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
 // TestAgyPermPreviews 把 Antigravity 设备页的默认值一组、两个下拉展开和高级设置页画成 PNG（简体中文浅色）写到
-// $ZETA_PREVIEW_DIR，给维护者看模式和工具放行拆开后的样子；没设时不画。设置是写进临时 HOME 的真文件，经真核心读出来。
+// $ZETA_PREVIEW_DIR，给维护者看模式和工具放行拆开后的样子；没设时只走一遍、不画。设置是写进临时 HOME 的真文件，经真核心读出来。
 func TestAgyPermPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设：不画预览")
-	}
+	dir := uitest.PreviewDir()
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
 	f := newFixture(t, Options{Harness: "agy"})
@@ -42,14 +38,7 @@ func TestAgyPermPreviews(t *testing.T) {
 	shot := func(name string) {
 		t.Helper()
 		f.tt.Frame()
-		out, err := os.Create(filepath.Join(dir, "agy-"+name+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(out, f.tt.Image()); err != nil {
-			t.Fatal(err)
-		}
-		out.Close()
+		uitest.SavePreview(t, dir, "agy-"+name+".png", func() image.Image { return f.tt.Image() })
 	}
 	shot("device")
 	for _, menu := range agyPermPreviewMenus {

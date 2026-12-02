@@ -1,12 +1,11 @@
 package chatview
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
@@ -48,25 +47,15 @@ func mustClick(t *testing.T, tt *ui.Tester, text string) {
 	}
 }
 
-// TestPreviews 把各场景按浅色、深色画成 PNG，写到 $ZETA_PREVIEW_DIR，人工看样子（不做像素比对）。
-// 没设这个变量时不画。
+// TestPreviews 把各场景画成 PNG（简体中文浅色、深色，英文浅色）写到 $ZETA_PREVIEW_DIR，人工看样子（不做像素比对）。
+// 没设这个变量时每个场景只按浅色中文摆一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设：不画预览图")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := uitest.PreviewDir()
 	shot := testPNG(t, 640, 400)
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	for _, scene := range previewScenes(t) {
-		for _, look := range []struct {
-			lang string
-			dark bool
-		}{{"zh-Hans", false}, {"zh-Hans", true}, {"en", false}} {
+		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 按源语言的文字点开，画之前再换语言
-			dark := look.dark
 			ch := New()
 			ch.LoadImage = func(file, ref string, maxEdge int) ([]byte, error) { return shot, nil }
 			ch.LoadMarkdownImage = func(string) ([]byte, error) { return shot, nil }
@@ -74,37 +63,19 @@ func TestPreviews(t *testing.T) {
 			ch.LoadEarlier = func() {}
 			ch.Earlier = scene.earlier
 			ch.SetItems(scene.items(t))
-			tt := newTester(ch, 960, 1500, dark)
+			tt := newTester(ch, 960, 1500, look.Dark)
 			settleImages(ch, tt)
 			if scene.prepare != nil {
 				scene.prepare(t, tt)
 				settleImages(ch, tt)
 			}
-			suffix := "light"
-			if dark {
-				suffix = "dark"
-			}
-			if look.lang != "zh-Hans" {
-				lang := look.lang
-				i18n.SetLocaleFunc(func() string { return lang })
-				tt.SetLocale(lang)
+			if look.Lang != "zh-Hans" {
+				i18n.SetLocaleFunc(func() string { return look.Lang })
+				tt.SetLocale(look.Lang)
 				tt.Frame()
-				suffix += "-" + lang
 			}
-			writePNG(t, filepath.Join(dir, scene.name+"-"+suffix+".png"), tt)
+			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return tt.Image() })
 		}
-	}
-}
-
-func writePNG(t *testing.T, path string, tt *ui.Tester) {
-	t.Helper()
-	f, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer f.Close()
-	if err := png.Encode(f, tt.Image()); err != nil {
-		t.Fatal(err)
 	}
 }
 

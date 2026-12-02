@@ -2,10 +2,8 @@ package chatpage
 
 import (
 	"encoding/json"
+	"image"
 	"image/color"
-	"image/png"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -143,10 +141,7 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 
 // TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把会话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
 func TestArtifactsPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	for _, scene := range []struct {
 		name string
 		open string
@@ -157,7 +152,7 @@ func TestArtifactsPreviews(t *testing.T) {
 		{"artifacts-markdown-wrap", "implementation_plan.md", true},
 		{"artifacts-menu", "menu", false},
 	} {
-		for _, look := range uitest.Looks[:2] {
+		for _, look := range uitest.PreviewLooks(dir, uitest.Looks[:2]...) {
 			i18n.SetLocaleFunc(nil)
 			f := newChatFixture(t)
 			switch scene.open {
@@ -181,14 +176,7 @@ func TestArtifactsPreviews(t *testing.T) {
 			f.tt.SetDark(look.Dark)
 			f.tt.Advance(2 * time.Second)
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, scene.name+"-"+look.Suffix()+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
-				t.Fatal(err)
-			}
-			_ = out.Close()
+			uitest.SavePreview(t, dir, scene.name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}
 	}
 }

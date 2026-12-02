@@ -2,9 +2,7 @@ package ui
 
 import (
 	"context"
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"slices"
 	"testing"
 	"time"
@@ -186,10 +184,7 @@ func setupDirPickerPreview(t *testing.T, f *fixture) {
 
 // TestDeviceCwdPreviews 在设了 ZETA_PREVIEW_DIR 时把目录选择器的几种典型状态画成 PNG（浅色、深色、英文）。
 func TestDeviceCwdPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	scenes := map[string]func(t *testing.T, f *fixture){
 		"dirpicker-normal": func(t *testing.T, f *fixture) {
 			setupDirPickerPreview(t, f)
@@ -242,7 +237,7 @@ func TestDeviceCwdPreviews(t *testing.T) {
 		},
 	}
 	for name, setup := range scenes {
-		for _, look := range uitest.Looks {
+		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
 			f := newFixture(t)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
@@ -256,14 +251,9 @@ func TestDeviceCwdPreviews(t *testing.T) {
 				f.click(t, "Retry")
 			}
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
-				t.Fatal(err)
-			}
-			_ = out.Close()
+			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image {
+				return uitest.WithCaptionButtons(f.tt.Image(), look.Dark)
+			})
 		}
 	}
 }
