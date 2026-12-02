@@ -6,13 +6,19 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/tests/contract/harness"
 )
+
+// requireSQLite 要本机有 sqlite3：读会话摘要库的用例没有它就测不到库里的状态。
+func requireSQLite(t *testing.T) {
+	t.Helper()
+	harness.Require(t, "sqlite3", sqlite3Path() != "")
+}
 
 func seedBoostDB(t *testing.T, agyDir string, rowsSQL string) {
 	t.Helper()
-	if sqlite3Path() == "" {
-		return
-	}
+	requireSQLite(t)
 	dbPath := filepath.Join(agyDir, "conversation_summaries.db")
 	schema := `CREATE TABLE IF NOT EXISTS conversation_summaries (
 		conversation_id TEXT PRIMARY KEY,
@@ -94,7 +100,7 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 	if !found || coordSub.AgentID != coordID || coordSub.Meta["description"] != "Zeta Boost Adapter" || coordSub.Meta["agentType"] != "DeepCoder" {
 		t.Fatalf("FindSubagent L1 = %+v, found=%v", coordSub, found)
 	}
-	if sqlite3Path() != "" && coordSub.Meta["finished"] == true {
+	if coordSub.Meta["finished"] == true {
 		t.Fatalf("Coordinator 不应在 L0 运行中被标为 finished: %+v", coordSub.Meta)
 	}
 

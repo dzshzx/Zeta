@@ -106,9 +106,7 @@ func TestSubagentEndsReadsAppendedLines(t *testing.T) {
 }
 
 func TestSubagentKilledInSummaryDB(t *testing.T) {
-	if sqlite3Path() == "" {
-		t.Fatal("需要 sqlite3")
-	}
+	requireSQLite(t)
 	agyDir := seedSubagentEnds(t)
 	seedBoostDB(t, agyDir,
 		`INSERT INTO conversation_summaries (conversation_id, title, preview, step_count, last_modified_time, workspace_uris, status, parent_conversation_id, not_fully_idle, killed, last_user_input_time) VALUES ('`+endsC5+`','','',2,'2026-12-01T06:28:20Z','','CASCADE_RUN_STATUS_IDLE','',0,1,'');`)
