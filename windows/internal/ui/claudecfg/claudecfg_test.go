@@ -222,6 +222,7 @@ func skillZip(t *testing.T, skill string) []byte {
 	return buf.Bytes()
 }
 
+// 新建的 Subagent 存好后出现在列表里；点开是从设备上重新读到的那份，填的各项都在。文件怎么写在 helper/claudecfg 的测试里。
 func TestNewSubagent(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.press("打开Subagent")
@@ -233,15 +234,22 @@ func TestNewSubagent(t *testing.T) {
 	f.pick("思考强度", "高")
 	f.typeInto("系统提示词", "你是审查员")
 	f.click("保存")
-	got := f.serve.Read(".claude/agents/code-reviewer.md")
-	for _, want := range []string{"name: code-reviewer", "description: 改完代码后审查", "effort: high", "tools: Read", "你是审查员"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("没有 %q：%s", want, got)
+	f.see("code-reviewer")
+	f.press("打开code-reviewer")
+	for name, want := range map[string]string{"名称": "code-reviewer", "适用场景": "改完代码后审查", "系统提示词": "你是审查员"} {
+		if got := f.fieldValue(name); got != want {
+			t.Errorf("%s：%q，要 %q", name, got, want)
 		}
 	}
-	f.see("code-reviewer")
+	if got := f.dropdownValue("思考强度"); got != "高" {
+		t.Errorf("思考强度：%q", got)
+	}
+	if f.checked("全部工具") || !f.checked("读取文件") {
+		t.Errorf("工具：全部工具 %v，读取文件 %v", f.checked("全部工具"), f.checked("读取文件"))
+	}
 }
 
+// 工具权限页的改动（整个工具的下拉、加规则、删规则）返回再进来时照样在：页面重新从设备上读。文件怎么写在 helper/claudecfg 的测试里。
 func TestToolPermissions(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/settings.json", `{"permissions":{"allow":["Bash(npm test)"]}}`)
@@ -249,21 +257,20 @@ func TestToolPermissions(t *testing.T) {
 	f.see("另有 1 条带参数的规则", "Bash(npm test)")
 
 	f.pick("Bash", "拒绝")
-	if got := f.serve.Read(".claude/settings.json"); !strings.Contains(got, `"deny": [`) || !strings.Contains(got, `"Bash"`) {
-		t.Errorf("settings.json：%s", got)
-	}
-
 	f.click("添加规则")
 	f.typeInto("规则", "Read(./.env)")
 	f.click("保存")
-	if got := f.serve.Read(".claude/settings.json"); !strings.Contains(got, `"Read(./.env)"`) {
-		t.Errorf("settings.json：%s", got)
-	}
-
 	f.press("删除：Bash(npm test)")
 	f.click("删除")
-	if got := f.serve.Read(".claude/settings.json"); strings.Contains(got, "npm test") {
-		t.Errorf("没删掉：%s", got)
+
+	f.press("返回")
+	f.press("打开工具权限")
+	if got := f.dropdownValue("Bash"); got != "拒绝" {
+		t.Errorf("Bash：%q", got)
+	}
+	f.see("Read(./.env)")
+	if f.tt.HasText("Bash(npm test)") {
+		t.Errorf("没删掉：%q", f.tt.Texts())
 	}
 }
 
@@ -379,8 +386,8 @@ func TestStripFrontmatter(t *testing.T) {
 	}
 }
 
-// 默认模型的下拉：上层是不设和各系列最新的，旧版本收在「更多模型」的二级菜单里；选了旧版本写进 settings.json，
-// 之后下拉上写它、「更多模型」右边也写它。
+// 默认模型的下拉：上层是不设和各系列最新的，旧版本收在「更多模型」的二级菜单里；选了旧版本存到设备上，
+// 之后下拉上写它（重新读一遍也是）、「更多模型」右边也写它；选回不设，重新读后下拉上是内置默认。
 func TestDefaultModelMoreModels(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.page.SetModelChoices([]Model{
@@ -395,19 +402,20 @@ func TestDefaultModelMoreModels(t *testing.T) {
 	}
 	f.click("更多模型")
 	f.click("Opus 4.6")
-	if got := f.serve.Read(".claude/settings.json"); !strings.Contains(got, `"model": "claude-opus-4-6"`) {
-		t.Fatalf("settings.json：%s", got)
-	}
+	f.see("Opus 4.6")
+	f.page.Load() // 从设备上重新读
 	f.see("Opus 4.6")
 	f.press("默认模型")
 	f.see("更多模型", "Opus 4.6") // 选中的旧版本写在「更多模型」右边
 	f.tt.Key(0, ui.KeyEscape)
 
-	// 选回不设：settings.json 里去掉 model
+	// 选回不设
 	f.press("默认模型")
 	f.click(locales.ClaudecfgModelBuiltin("Claude Code"))
-	if got := f.serve.Read(".claude/settings.json"); strings.Contains(got, `"model"`) {
-		t.Fatalf("settings.json：%s", got)
+	f.page.Load()
+	f.see(locales.ClaudecfgModelBuiltin("Claude Code"))
+	if f.tt.HasText("Opus 4.6") {
+		t.Errorf("选回不设后还写着旧版本：%q", f.tt.Texts())
 	}
 }
 
@@ -587,4 +595,44 @@ func TestSubagentEffort(t *testing.T) {
 	if agy.tt.HasText("思考强度") {
 		t.Error("Antigravity 的编辑页有思考强度")
 	}
+}
+
+// fieldValue 是无障碍名字是 name 的输入框里的字。
+func (f *fixture) fieldValue(name string) string {
+	f.t.Helper()
+	f.tt.Frame()
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == name && a.Role == ui.RoleTextField {
+			return a.Value
+		}
+	}
+	f.t.Fatalf("没有输入框 %q；%q", name, f.tt.Texts())
+	return ""
+}
+
+// dropdownValue 是无障碍名字是 name 的下拉选着的那一项：点开它，看打着勾的那项，再按 Esc 收起。
+func (f *fixture) dropdownValue(name string) string {
+	f.t.Helper()
+	f.press(name)
+	defer func() { f.tt.Key(0, ui.KeyEscape); f.tt.Frame() }()
+	for _, a := range f.tt.AccessAll() {
+		if a.Role == ui.RoleMenuItemRadio && a.Checked {
+			return a.Name
+		}
+	}
+	f.t.Fatalf("下拉 %q 里没有选着的一项；%q", name, f.tt.Texts())
+	return ""
+}
+
+// checked 是无障碍名字是 name 的勾选框、开关是否选中。
+func (f *fixture) checked(name string) bool {
+	f.t.Helper()
+	f.tt.Frame()
+	for _, a := range f.tt.AccessAll() {
+		if a.Name == name && a.Role != ui.RoleText {
+			return a.Checked
+		}
+	}
+	f.t.Fatalf("没有 %q；%q", name, f.tt.Texts())
+	return false
 }
