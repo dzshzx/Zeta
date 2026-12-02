@@ -159,9 +159,7 @@ class AccountServiceTest {
             loginUrl = loginUrl,
             loginNotice = loginNotice,
             relay = state?.relay?.name,
-            quotaSnapshot = null,
-            quotaRefreshing = false,
-            quotaError = null,
+            quota = null,
         )
 }
 
@@ -255,6 +253,12 @@ internal class FakeAccountsBridge : AccountsHubBridge {
 
     override fun refreshQuota(backend: String, harness: String, force: Boolean) {
         refreshQuotaCalls++
+    }
+
+    var rereadQuotaCalls = 0
+
+    override fun rereadQuota() {
+        rereadQuotaCalls++
     }
 
     override fun pauseQuota(backend: String, harness: String) = Unit

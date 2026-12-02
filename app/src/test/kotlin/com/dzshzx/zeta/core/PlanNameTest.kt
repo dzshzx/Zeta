@@ -34,18 +34,6 @@ class PlanNameTest {
     }
 
     @Test
-    fun quotaShowsThePlanNameTheCoreGives() {
-        fun snapshot(extra: String) =
-            Quota.fromCore(obj("""{"windows":[],$extra"updatedAt":"2026-11-18T07:00:00Z"}"""))!!
-        assertEquals("Ultra", snapshot(""""subscription":"max","plan":"Ultra",""").planLabel)
-        // 旧快照没有展示名：由订阅类型写成
-        assertEquals("Max", snapshot(""""subscription":"max",""").planLabel)
-        assertEquals("Pro", snapshot(""""subscription":"pro","plan":"",""").planLabel)
-        // 都没有（API key 登录）：不显示套餐
-        assertNull(snapshot("").planLabel)
-    }
-
-    @Test
     fun loginStatusUsesThePlanNameOfTheListedAccount() {
         val status = obj("""{"loggedIn":true,"email":"a@example.com","subscriptionType":"max"}""")
         val ultra = ClaudeAccount("claude", "a@example.com", "", "", "max", planName = "Ultra")

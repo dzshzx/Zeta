@@ -35,10 +35,6 @@ type Accounts struct {
 	// Relay 是在用的中转名；Quota 是订阅额度，不显示时（在用中转、还不知道）为 null（只看 accounts.Quota.Shown）。
 	Relay string     `json:"relay"`
 	Quota *QuotaView `json:"quota"`
-	// QuotaSnapshot、QuotaRefreshing、QuotaError 供 Android 按快照模型展示额度（零值省略，保持 iOS 协议兼容）。
-	QuotaSnapshot   *coreapi.QuotaSnapshot `json:"quota_snapshot,omitempty"`
-	QuotaRefreshing bool                   `json:"quota_refreshing,omitempty"`
-	QuotaError      string                 `json:"quota_error,omitempty"`
 	// Reading：账号还在重读（accounts.open、accounts.refresh 发出的），读完时变回假；要等重读完的界面（Android）看它。
 	Reading bool `json:"reading,omitempty"`
 	// CurrentAccount 在当前登录尚未存档（Unsaved 为真）时携带在用登录的详情。
@@ -80,6 +76,8 @@ type QuotaView struct {
 	Extra       *ExtraView   `json:"extra"`
 	Footnote    string       `json:"footnote"`
 	Refreshing  bool         `json:"refreshing"`
+	// Headline 是只能显示一个窗口时显示的那个（coreapi.QuotaSnapshot.Headline），没有窗口时为 null。
+	Headline *WindowView `json:"headline,omitempty"`
 }
 
 // WindowView 是一个额度窗口：名字、已用比例、程度（normal、warning、critical）、什么时候重置。
@@ -340,7 +338,7 @@ func accountRow(a coreapi.Account, current bool, now time.Time) AccountRow {
 func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts {
 	svc, q := r.AccountsFor(h), r.QuotaFor(h)
 	out := Accounts{Accounts: []AccountRow{}, Relays: []coreapi.Relay{}, Working: svc.Working(),
-		Problem: svc.Problem(), Relay: q.Relay(), QuotaRefreshing: q.Refreshing(), QuotaError: q.Problem(now), Reading: svc.Reading()}
+		Problem: svc.Problem(), Relay: q.Relay(), Reading: svc.Reading()}
 	if st, loaded := svc.State(); loaded {
 		out.Loaded, out.Blocker = true, st.Blocker
 		out.Unsaved = st.Current != nil && st.Current.Name == ""
@@ -361,13 +359,8 @@ func (c *Core) accountsView(id, h string, r *hub.Remote, now time.Time) Accounts
 	if l, ok := svc.Login(); ok {
 		out.Login = &LoginState{URL: l.URL, Notice: locales.ErrorText(l.Notice)}
 	}
-	if out.Relay == "" {
-		if q.Shown() {
-			out.Quota = quotaView(q, now)
-		}
-		if snap, ok := q.Snapshot(); ok {
-			out.QuotaSnapshot = &snap
-		}
+	if out.Relay == "" && q.Shown() {
+		out.Quota = quotaView(q, now)
 	}
 	if d := c.relay; d != nil && d.device == id && d.harness == h {
 		out.Draft = draftView(d)
@@ -390,9 +383,16 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 	if s.Unavailable {
 		return v
 	}
+	window := func(w coreapi.QuotaWindow) WindowView {
+		return WindowView{Label: w.LabelIn(locale), Percent: w.Percent(), Used: w.Used, Severity: w.Severity.String(),
+			Reset: accounts.ResetText(w.ResetsAt, now)}
+	}
 	for _, w := range s.Windows {
-		v.Windows = append(v.Windows, WindowView{Label: w.LabelIn(locale), Percent: w.Percent(), Used: w.Used,
-			Severity: w.Severity.String(), Reset: accounts.ResetText(w.ResetsAt, now)})
+		v.Windows = append(v.Windows, window(w))
+	}
+	if h, ok := s.Headline(); ok {
+		hv := window(h)
+		v.Headline = &hv
 	}
 	if e := s.Extra; e != nil && e.Enabled {
 		v.Extra = &ExtraView{

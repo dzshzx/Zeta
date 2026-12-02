@@ -16,13 +16,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.Quota
+import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.QuotaSeverity
-import com.dzshzx.zeta.core.QuotaSnapshot
-import com.dzshzx.zeta.core.QuotaWindow
+import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusWarning
-import com.dzshzx.zeta.ui.components.rememberNow
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -35,50 +34,43 @@ fun severityColor(severity: QuotaSeverity, normal: Color): Color =
         QuotaSeverity.Normal -> normal
     }
 
-/** 各个额度窗口：名字、已用比例、进度条、什么时候重置。用量弹窗和设置里的账号页共用。 */
+/** 额度里「几分钟后重置」「几分钟前更新」是中枢按读的那一刻写的：显示着额度时每分钟向中枢重读一次，跟上时间。 */
 @Composable
-fun QuotaWindows(snapshot: QuotaSnapshot, now: Long, modifier: Modifier = Modifier) {
-    val current = snapshot.current(now)
-    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (current.blocked) {
-            QuotaNote(
-                Quota.resetText(current.blockedUntil, now)?.let {
-                    Strings.composerQuotaBlockedUntil(it)
-                } ?: Strings.composerQuotaBlocked(),
-                color = MiuixTheme.colorScheme.error,
-            )
+fun KeepQuotaCurrent(quota: QuotaService) {
+    LaunchedEffect(quota) {
+        while (true) {
+            delay(QUOTA_REREAD_MS)
+            quota.reread()
         }
-        current.windows.forEach { QuotaRow(it, now) }
-        current.extra
-            ?.takeIf { it.enabled }
-            ?.let { extra ->
-                val used = Quota.money(extra.usedMinor, extra.currency)
-                val limit = Quota.money(extra.limitMinor, extra.currency)
-                val label =
-                    if (extra.currency.equals("credits", ignoreCase = true)) "AI Credits"
-                    else Strings.composerExtraUsage()
-                QuotaLine(
-                    label,
-                    listOfNotNull(used, limit).joinToString(" / ").ifBlank {
-                        Strings.composerExtraOn()
-                    },
-                    extra.used,
-                    QuotaSeverity.Normal,
-                    null,
-                )
-            }
     }
 }
 
+private const val QUOTA_REREAD_MS = 60_000L
+
+/** 各个额度窗口：名字、已用比例、进度条、什么时候重置；字都是中枢写好的。用量弹窗和设置里的账号页共用。 */
 @Composable
-private fun QuotaRow(window: QuotaWindow, now: Long) {
-    QuotaLine(
-        window.labelSaid(),
-        "${window.percent}%",
-        window.used,
-        window.severity,
-        Quota.resetText(window.resetsAt, now),
-    )
+fun QuotaWindows(quota: QuotaView, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (quota.blocked) {
+            QuotaNote(
+                quota.blockedUntil.ifEmpty { null }?.let { Strings.composerQuotaBlockedUntil(it) }
+                    ?: Strings.composerQuotaBlocked(),
+                color = MiuixTheme.colorScheme.error,
+            )
+        }
+        quota.windows.forEach {
+            QuotaLine(it.label, "${it.percent}%", it.used, it.severity, it.reset.ifEmpty { null })
+        }
+        quota.extra?.let { extra ->
+            QuotaLine(
+                if (extra.isCredits) "AI Credits" else Strings.composerExtraUsage(),
+                extra.amount.ifEmpty { Strings.composerExtraOn() },
+                extra.used,
+                QuotaSeverity.Normal,
+                null,
+            )
+        }
+    }
 }
 
 @Composable
@@ -137,32 +129,7 @@ fun QuotaNote(
     )
 }
 
-/** 额度的一句说明：从哪来、多久以前的数、有没有在刷新。 */
-fun quotaFootnote(
-    snapshot: QuotaSnapshot?,
-    refreshing: Boolean,
-    error: String?,
-    now: Long,
-): String = buildList {
-    when {
-        snapshot == null && refreshing -> add(Strings.composerQuotaFetching())
-        snapshot == null -> add(Strings.composerQuotaNoData())
-        !snapshot.available -> add(Strings.composerQuotaUnavailable())
-        snapshot.windows.isEmpty() && snapshot.extra?.enabled != true ->
-            add(Strings.composerQuotaNotYet())
-        else ->
-            add(
-                Quota.ageText(snapshot.updatedAt, now).let {
-                    if (refreshing) Strings.composerQuotaUpdatedRefreshing(it)
-                    else Strings.composerQuotaUpdated(it)
-                },
-            )
-    }
-    error?.let { add(it) }
-}
-    .joinToString(Strings.composerSentenceGap())
-
-/** 用量弹窗顶上的“订阅额度”：打开时数不够新就去问一次。 */
+/** 用量弹窗顶上的“订阅额度”：打开时数不够新就去问一次。中枢说不显示额度（还不知道是不是订阅账号）时整节不画。 */
 @Composable
 fun QuotaDialogSection(
     hub: com.dzshzx.zeta.core.ConversationHub,
@@ -171,14 +138,15 @@ fun QuotaDialogSection(
     harness: String = Harnesses.DEFAULT,
 ) {
     val quota = hub.quota(backend, harness)
-    val now = rememberNow()
     LaunchedEffect(visible, harness) { if (visible) quota.refresh() }
+    if (visible) KeepQuotaCurrent(quota)
     // 在用中转时没有订阅额度，当前账号登录已失效时也没有：只说一句，不显示窗口、套餐和更新时间
     val note = quota.unavailableNote
     if (note != null) {
         QuotaNote(note, Modifier.padding(bottom = 8.dp))
         return
     }
+    val view = quota.view ?: return
     Row(
         modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -190,9 +158,9 @@ fun QuotaDialogSection(
             color = MiuixTheme.colorScheme.onBackground,
             modifier = Modifier.weight(1f),
         )
-        quota.snapshot?.planLabel?.let { plan ->
+        if (view.plan.isNotEmpty()) {
             Text(
-                text = plan,
+                text = view.plan,
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
@@ -202,9 +170,6 @@ fun QuotaDialogSection(
             )
         }
     }
-    quota.snapshot?.takeIf { it.available }?.let { QuotaWindows(it, now) }
-    QuotaNote(
-        quotaFootnote(quota.snapshot, quota.refreshing, quota.error, now),
-        Modifier.padding(top = 8.dp),
-    )
+    if (!view.unavailable) QuotaWindows(view)
+    QuotaNote(view.footnote, Modifier.padding(top = 8.dp))
 }

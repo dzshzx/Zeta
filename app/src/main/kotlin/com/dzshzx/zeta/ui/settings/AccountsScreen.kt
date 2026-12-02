@@ -26,8 +26,8 @@ import com.dzshzx.zeta.core.QuotaService
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
-import com.dzshzx.zeta.ui.chat.quotaFootnote
 import com.dzshzx.zeta.ui.chat.severityColor
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -40,7 +40,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
-import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -102,11 +101,11 @@ internal fun AccountsEntry(
         if (backend == Backends.LOCAL)
             hub.environment.setup == SetupState.Ready && hub.settings.env != null
         else hub.usable(backend)
-    val now = rememberNow()
     val account = entryAccount(hub, backend, harness, ready)
     val quota = hub.quota(backend, harness)
     LaunchedEffect(backend, harness, ready) { if (ready) quota.watch() }
-    val headline = quota.snapshot?.current(now)?.headline
+    if (ready) KeepQuotaCurrent(quota)
+    val headline = quota.view?.headline
     // 摘要只放账号，最要紧的额度窗口用了多少放右侧（按紧张程度上色）；是哪个窗口点进去看，摘要才不折行
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
@@ -145,7 +144,6 @@ internal fun AccountsScreen(
 ) {
     val service = hub.accounts(backend, harness)
     val quota = hub.quota(backend, harness)
-    val now = rememberNow()
     var adding by remember { mutableStateOf(false) }
     var confirming by remember { mutableStateOf<ClaudeAccount?>(null) }
     var removing by remember { mutableStateOf<ClaudeAccount?>(null) }
@@ -190,7 +188,7 @@ internal fun AccountsScreen(
             },
         ) {
             item(key = "quota") {
-                QuotaGroup(quota, now)
+                QuotaGroup(quota)
             }
             item(key = "accounts") {
                 AccountsGroup(
@@ -270,7 +268,8 @@ private fun AccountDialogs(
  * （[QuotaService.loginEnded]）时也只说一句。
  */
 @Composable
-private fun QuotaGroup(quota: QuotaService, now: Long) {
+private fun QuotaGroup(quota: QuotaService) {
+    KeepQuotaCurrent(quota)
     val note = quota.unavailableNote
     if (note != null) {
         PreferenceGroup(title = Strings.settingsAccountsQuota()) {
@@ -278,22 +277,16 @@ private fun QuotaGroup(quota: QuotaService, now: Long) {
         }
         return
     }
-    val snapshot = quota.snapshot
-    PreferenceGroup(
-        title = Strings.settingsAccountsQuota(),
-        footer = quotaFootnote(snapshot, quota.refreshing, quota.error, now),
-    ) {
-        if (
-            snapshot != null &&
-                snapshot.available &&
-                (snapshot.windows.isNotEmpty() || snapshot.extra?.enabled == true)
-        ) {
+    // 中枢说不显示额度（还不知道是不是订阅账号）时这一组不画
+    val view = quota.view ?: return
+    PreferenceGroup(title = Strings.settingsAccountsQuota(), footer = view.footnote) {
+        if (!view.unavailable && (view.windows.isNotEmpty() || view.extra != null)) {
             item(key = "windows") {
                 Column(
                     modifier =
                         Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
-                    QuotaWindows(snapshot, now)
+                    QuotaWindows(view)
                 }
             }
         }

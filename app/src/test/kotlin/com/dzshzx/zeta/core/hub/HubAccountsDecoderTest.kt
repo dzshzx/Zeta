@@ -4,7 +4,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,8 +30,9 @@ class HubAccountsDecoderTest {
         val state = patch.state!!
         assertTrue(state.current!!.expired)
         assertEquals(listOf(true, false), state.all.map { it.expired })
-        assertTrue(patch.quotaLoginEnded)
-        assertNull(patch.quotaSnapshot)
+        assertTrue(patch.quota!!.loginEnded)
+        assertEquals("登录已失效", patch.quota!!.footnote)
+        assertTrue(patch.quota!!.windows.isEmpty())
     }
 
     @Test
@@ -44,13 +44,12 @@ class HubAccountsDecoderTest {
                  "accounts":[
                    {"name":"claude","email":"a@example.invalid","subscription":"max","current":true,"expired":false},
                    {"name":"claude-b","email":"b@example.invalid","subscription":"pro","expired":true}],
-                 "quota":{"login_ended":false,"footnote":"","windows":[]},
-                 "quota_snapshot":{"windows":[],"updatedAt":"2026-11-18T07:00:00Z"}}
+                 "quota":{"login_ended":false,"footnote":"","windows":[]}}
                 """,
             )
         val state = patch.state!!
         assertFalse(state.current!!.expired)
         assertEquals(listOf(false, true), state.all.map { it.expired })
-        assertFalse(patch.quotaLoginEnded)
+        assertFalse(patch.quota!!.loginEnded)
     }
 }

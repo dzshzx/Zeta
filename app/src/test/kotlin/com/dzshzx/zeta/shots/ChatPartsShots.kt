@@ -35,7 +35,7 @@ import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.QuotaSeverity
-import com.dzshzx.zeta.core.QuotaSnapshot
+import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.core.SharedFolders
@@ -49,7 +49,6 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.HostCpu
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.ui.chat.AnswerBlock
 import com.dzshzx.zeta.ui.chat.AttachPathDialogs
 import com.dzshzx.zeta.ui.chat.BarButton
@@ -81,8 +80,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * Scaffold 里才显示，这里外面包一层。
  */
 class ChatPartsShots : ShotTest() {
-    private val now = System.currentTimeMillis()
-
     @Composable
     private fun Host(content: @Composable ColumnScope.() -> Unit) {
         Scaffold(containerColor = MiuixTheme.colorScheme.surface) { padding ->
@@ -95,35 +92,23 @@ class ChatPartsShots : ShotTest() {
 
     private fun ConversationHub.fakeQuota(backend: String = Backends.LOCAL) {
         quota(backend)
-            .force(
-                "snapshot",
-                QuotaSnapshot(
+            .received(
+                QuotaView(
+                    plan = "Max",
                     windows =
                         listOf(
+                            QuotaWindow("5 小时", 12, 0.12, QuotaSeverity.Normal, "3 小时 20 分钟后重置"),
                             QuotaWindow(
-                                "session",
-                                "session",
-                                null,
-                                0.12,
-                                now + 3 * 3_600_000 + 20 * 60_000,
-                                QuotaSeverity.Normal,
-                                label = "5 小时",
-                                labelCode = "quotaSession",
-                            ),
-                            QuotaWindow(
-                                "weekly_all",
-                                "weekly",
-                                null,
+                                "每周 · 全部模型",
+                                86,
                                 0.86,
-                                now + 2 * 86_400_000 + 9 * 3_600_000,
                                 QuotaSeverity.Warning,
-                                active = true,
-                                label = "每周 · 全部模型",
-                                labelCode = "quotaWeeklyAll",
+                                "周六 01:00 重置",
                             ),
                         ),
-                    subscription = "max",
-                    updatedAt = now - 60_000,
+                    footnote = "1 分钟前更新",
+                    headline =
+                        QuotaWindow("每周 · 全部模型", 86, 0.86, QuotaSeverity.Warning, "周六 01:00 重置"),
                 ),
             )
     }
