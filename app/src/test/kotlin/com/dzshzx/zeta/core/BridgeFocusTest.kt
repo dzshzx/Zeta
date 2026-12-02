@@ -130,13 +130,17 @@ class BridgeFocusTest {
         val b = hub.client("b")
         hub.client("a")
         assertEquals("同一个标识重连不另建", 2, hub.bridgeFoci.size)
+        a.clock = { 1_000L }
+        b.clock = { 2_000L }
         hub.onBridgeCall("a", true)
         assertSame(a, hub.alerts.overlayFocus)
-        Thread.sleep(2)
         hub.onBridgeCall("b", true)
         assertSame("最近调用的那个", b, hub.alerts.overlayFocus)
+        a.clock = { 3_000L }
+        hub.onBridgeCall("a", true)
+        assertSame("按调用的时刻挑，不按连上的先后", a, hub.alerts.overlayFocus)
         hub.onBridgeCall("unknown", true)
-        assertSame("没连过的标识不算", b, hub.alerts.overlayFocus)
+        assertSame("没连过的标识不算", a, hub.alerts.overlayFocus)
     }
 
     /** 挑法：接管着的优先，其余取最近用手机的。 */

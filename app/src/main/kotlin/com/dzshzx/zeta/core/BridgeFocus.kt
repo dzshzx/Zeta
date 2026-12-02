@@ -33,6 +33,9 @@ internal class BridgeFocus(
     /** 最后一个调用结束后还在停留。 */
     private var lingering by mutableStateOf(false)
 
+    /** 记 [usedAt] 用的墙上时钟（和对话的手机工具记的时刻同一个钟）。 */
+    internal var clock: () -> Long = System::currentTimeMillis
+
     /** 最近一个调用开始的时间（墙上时钟），和对话一起在用手机时据此挑最近的那个。 */
     var usedAt by mutableLongStateOf(0L)
         private set
@@ -46,7 +49,7 @@ internal class BridgeFocus(
     /** 一个工具调用开始了。在主线程上调用。 */
     fun callStarted() {
         calls++
-        usedAt = System.currentTimeMillis()
+        usedAt = clock()
     }
 
     /** 一个工具调用结束了：最后一个结束时开始停留，停留期间又有调用就接着显示，重新计时。在主线程上调用。 */
