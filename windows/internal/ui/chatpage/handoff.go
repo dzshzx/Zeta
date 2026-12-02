@@ -1,7 +1,6 @@
 package chatpage
 
 import (
-	"slices"
 	"unicode"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -53,12 +52,12 @@ func OccupantPlace(o sessionproto.Occupancy) string {
 	case sessionproto.AppZetaDev:
 		what = locales.HandoffAppZetaDev()
 	case sessionproto.AppAgy:
-		list := hub.BuiltinHarnesses()
-		i := slices.IndexFunc(list, func(h sessionproto.HarnessInfo) bool { return h.Name == o.Harness })
-		if i < 0 {
+		// 空的工具名 FindHarness 会当成默认工具，这里说不出是哪种工具就只说「别处」
+		info, ok := sessionproto.FindHarness(hub.BuiltinHarnesses(), o.Harness)
+		if o.Harness == "" || !ok {
 			return ""
 		}
-		what = list[i].Names.CLI
+		what = info.Names.CLI
 	case "claude-vscode":
 		what = "VS Code"
 	case "claude-desktop":

@@ -52,27 +52,14 @@ data class Occupant(
          */
         fun of(o: JsonObject): Occupant? {
             if (o["status"] is JsonNull) return null
-            val app = o.str("app")?.ifEmpty { null }
-            val device = o.str("device")?.ifEmpty { null }
-            val local = o.bool("local") == true
-            val harness = o.str("harness")?.ifEmpty { null }
-            val status =
-                o.str("status")
-                    ?: return Occupant(
-                        UNKNOWN,
-                        app = app,
-                        device = device,
-                        local = local,
-                        harness = harness,
-                    )
             return Occupant(
-                status,
+                o.str("status") ?: UNKNOWN,
                 o.str("waiting_for"),
                 handsOver = o.bool("hands_over") != false,
-                app = app,
-                device = device,
-                local = local,
-                harness = harness,
+                app = o.str("app")?.ifEmpty { null },
+                device = o.str("device")?.ifEmpty { null },
+                local = o.bool("local") == true,
+                harness = o.str("harness")?.ifEmpty { null },
             )
         }
     }

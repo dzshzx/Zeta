@@ -342,7 +342,7 @@ internal fun effortRows(
         else
             EffortRow(
                 model = choice.id,
-                title = choices.idName(choice.id),
+                title = choice.shownName(choices.isRelay),
                 choices = levels,
                 value = value,
                 older = choice.older && value == null,
@@ -398,9 +398,7 @@ internal fun hostDefaultsSummary(defaults: ClaudeDefaults, choices: HubModelChoi
         when {
             model == null -> Strings.settingsDefaultsModel()
             choice == null -> model
-            choice.id.isNotEmpty() && !choices.isRelay ->
-                choice.idName.takeIf { it.isNotEmpty() && it != choice.id } ?: choice.label
-            else -> choice.label
+            else -> choice.shownName(choices.isRelay)
         }
     val effort = effortLabel(id?.let(defaults.efforts::get) ?: defaults.effort)
     return listOfNotNull(name, effort).joinToString(" · ")
