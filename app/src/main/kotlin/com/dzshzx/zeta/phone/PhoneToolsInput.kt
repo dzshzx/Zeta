@@ -93,25 +93,35 @@ private fun PhoneTools.setText(
 }
 
 /** 输入框不接受直接填入时的退路：系统的 input text，只认 ASCII。返回问题。 */
-private fun PhoneTools.inputText(value: String): String? {
-    if (value.isEmpty()) return "这个输入框不接受直接填入，没能清空；可以长按选中后用 press_key delete"
-    if (value.any { it.code > 126 || it.code < 32 }) return "这个输入框不接受直接填入，而备用的方式只能输入英文和数字"
-    return rootError("input -d $display text " + RootExec.quote(value.replace(" ", "%s")))
-}
+private fun PhoneTools.inputText(value: String): String? =
+    inputTextProblem(value) ?: rootError(inputTextCommand(display, value))
+
+/** 退回系统的 input text 输入 [value] 时的问题：它只认可见的 ASCII，空串清不掉原有内容。能输入时为 null。 */
+internal fun inputTextProblem(value: String): String? =
+    when {
+        value.isEmpty() -> "这个输入框不接受直接填入，没能清空；可以长按选中后用 press_key delete"
+        value.any { it.code > 126 || it.code < 32 } -> "这个输入框不接受直接填入，而备用的方式只能输入英文和数字"
+        else -> null
+    }
+
+/** 在第 [display] 块屏上用 input text 输入 [value] 的命令：整段引好，空格写成 input 认的 %s。 */
+internal fun inputTextCommand(display: Int, value: String): String =
+    "input -d $display text " + RootExec.quote(value.replace(" ", "%s"))
 
 internal fun PhoneTools.pressKey(key: String, notes: MutableList<String>): String? {
     val service = ZetaAccessibilityService.instance
     val name = key.lowercase()
-    if (onAgentDisplay && (name == "home" || name == "recents")) {
-        return "后台屏幕没有桌面和最近任务。换应用用 open_app，回上一页用 back"
-    }
+    if (onAgentDisplay)
+        agentDisplayKeyProblem(name)?.let {
+            return it
+        }
     if (name == "paste") return paste(service, notes)
     // 全局动作只作用在主屏上；别的屏幕、或者没有无障碍服务时走按键事件
     if (service != null && !onAgentDisplay && display == 0) {
         val action = globalAction(name)
         if (action != null && service.performGlobalAction(action)) return null
     }
-    val command = keyCommand(name) ?: return "不认识的按键：$key"
+    val command = keyCommand(display, name) ?: return "不认识的按键：$key"
     return rootError(command)
 }
 
@@ -157,8 +167,12 @@ private fun PhoneTools.globalAction(name: String): Int? =
         else -> null
     }
 
-/** press_key 的按键名对应的 root 命令，不认识的为 null。 */
-private fun PhoneTools.keyCommand(name: String): String? =
+/** 后台屏幕上按不了的键（它没有桌面和最近任务），能按时为 null。 */
+internal fun agentDisplayKeyProblem(name: String): String? =
+    if (name == "home" || name == "recents") "后台屏幕没有桌面和最近任务。换应用用 open_app，回上一页用 back" else null
+
+/** press_key 的按键名在第 [display] 块屏上对应的 root 命令，不认识的为 null。 */
+internal fun keyCommand(display: Int, name: String): String? =
     when (name) {
         "back" -> "input -d $display keyevent 4"
         "home" -> "input -d $display keyevent 3"
