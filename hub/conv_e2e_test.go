@@ -56,7 +56,7 @@ func TestConversationThroughCore(t *testing.T) {
 
 	// 一轮：流式回答，答完起标题
 	e.send(t, "你好，介绍一下自己")
-	e.until(t, "第一轮答完", func() bool { return e.finished(chat.OutcomeDone) })
+	e.until(t, "第一轮答完", func() bool { return e.finished(t, chat.OutcomeDone) })
 	e.until(t, "起好标题", func() bool { return e.state.Title == "假 Claude 起的标题" })
 	if got := e.texts(); !slices.Equal(got, []string{"user:你好，介绍一下自己", "thought:想一想", "answer:你好，我是按剧本回话的假 Claude"}) {
 		t.Fatalf("条目：%v", got)
@@ -77,7 +77,7 @@ func TestConversationThroughCore(t *testing.T) {
 	e.do(t, func(conv *chat.Conversation) error {
 		return conv.Answer(e.ctx(), p.RequestID, prompt.Reply{Kind: prompt.ReplyAllow})
 	})
-	e.until(t, "确认以后答完", func() bool { return e.finished(chat.OutcomeDone) })
+	e.until(t, "确认以后答完", func() bool { return e.finished(t, chat.OutcomeDone) })
 	if got := e.texts(); got[len(got)-1] != "answer:有一个 a.txt" {
 		t.Fatalf("确认以后的条目：%v", got)
 	}
@@ -104,7 +104,7 @@ func TestConversationThroughCore(t *testing.T) {
 	e.until(t, "开始", func() bool { return e.state.Busy })
 	e.turns = nil
 	e.do(t, func(conv *chat.Conversation) error { return conv.Interrupt(e.ctx()) })
-	e.until(t, "停下", func() bool { return e.finished(chat.OutcomeStopped) })
+	e.until(t, "停下", func() bool { return e.finished(t, chat.OutcomeStopped) })
 	e.record("stopped")
 
 	// 断线：重连以后接着这个会话重新打开，条目整份再来一份
@@ -262,13 +262,14 @@ func (e *e2e) take(t *testing.T) {
 	e.turns = append(e.turns, u.Turns...)
 }
 
-// finished：收到过以 outcome 结束的一轮（取走它，下一轮重新等）。
-func (e *e2e) finished(outcome string) bool {
+// finished：收到过以 outcome 结束的一轮（取走它，下一轮重新等）；那一轮以别的结果结束时测试失败。
+func (e *e2e) finished(t *testing.T, outcome string) bool {
+	t.Helper()
 	for i, turn := range e.turns {
 		if turn.Phase == chat.TurnFinished {
 			e.turns = slices.Delete(e.turns, 0, i+1)
 			if turn.Outcome != outcome {
-				panic("一轮以 " + turn.Outcome + " 结束：" + turn.Text)
+				t.Fatalf("一轮以 %s 结束（要 %s）：%s", turn.Outcome, outcome, turn.Text)
 			}
 			return true
 		}

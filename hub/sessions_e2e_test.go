@@ -205,7 +205,7 @@ func (s *sessionsE2E) deletes(t *testing.T) {
 	h.NewChat()
 	s.until(t, "打开新对话", func() bool { c := h.Chat(); return c != nil && !c.Opening })
 	s.send(t, "你好")
-	s.until(t, "答完", func() bool { return s.finished(chat.OutcomeDone) && s.state.Process && s.state.Session != "" })
+	s.until(t, "答完", func() bool { return s.finished(t, chat.OutcomeDone) && s.state.Process && s.state.Session != "" })
 	live := s.state.Session
 	pid := hostedPID(t, s.server.Home)
 	// 假 Claude 不写会话记录：照真的样子补一份
