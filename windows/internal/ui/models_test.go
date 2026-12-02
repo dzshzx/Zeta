@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
+	"github.com/egoist/mygo/ui"
 )
 
 // withPrepare 让假核心答 conv.prepare：推来模型清单；别的照设置页的假核心答。返回发来过的方法（按先后）。
@@ -66,14 +67,14 @@ func TestDefaultModelUsesTheDevicesModels(t *testing.T) {
 	f.see(t, "Claude Code 内置默认", "Opus 5.5", "更多模型")
 	f.notSee(t, "Default (recommended)", "Opus 4.6")
 	f.click(t, "更多模型")
-	f.see(t, "Opus 4.6", "Sonnet 4.6")
-	f.click(t, "Opus 4.6")
-	f.until(t, "存上", func() bool { return f.shows("Opus 4.6") })
+	f.see(t, "Opus 4.6", "Sonnet 4.6") // 选旧版本、存进去在 claudecfg 的 TestDefaultModelMoreModels
+	f.tt.Key(0, ui.KeyEscape)
+	f.tt.Frame()
 
 	// 换到常规再回来：记着清单，不再去要
 	f.click(t, "常规")
 	f.clickButton(t, "box", 0)
-	f.until(t, "读到默认", func() bool { return f.shows("Opus 4.6") })
+	f.until(t, "读到默认", func() bool { return f.shows("Sonnet 5.5") })
 	if n := len(convCalls()); n != 4 {
 		t.Fatalf("又去要了：%q", convCalls())
 	}
