@@ -172,7 +172,7 @@ class HubAccountsBridgeTest {
     }
 
     @Test
-    fun realZetaHubDrivesAccountsRelaysQuotaModelsDefaultsConfigAndKill9Recovery() {
+    fun realZetaHubDrivesAccountsRelaysQuotaModelsDefaultsAndConfig() {
         val home = File(tempDir, "remote-home").apply { mkdirs() }
         seedAccountAndQuota(home, "uuid-alpha", "alpha@example.com")
 

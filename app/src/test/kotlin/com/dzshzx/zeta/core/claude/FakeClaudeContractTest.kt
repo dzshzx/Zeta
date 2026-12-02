@@ -30,9 +30,8 @@ import org.junit.Test
 
 /**
  * 设备测试用的假 Claude（tools/fake-claude/fake-claude.sh）要和真 Claude Code（2.1.328 实测）对得上，Zeta 走的才是真路径。
- * 同一段对话两边各跑一遍：真的 claude 跑在临时 HOME 上，连本机一个假的 Messages API（假 key，不出网、不花钱）， 做法同
- * ClaudeTaskContractTest；假 Claude 照等价的剧本回话。两边都像 Zeta 那样驱动：同样的参数和控制请求， 答 phone 服务器的 MCP 消息和
- * can_use_tool。比的是：
+ * 同一段对话两边各跑一遍：真的 claude 跑在临时 HOME 上，连本机一个假的 Messages API（假 key，不出网、不花钱）， 做法同 helper/tests/contract
+ * 下的契约测试；假 Claude 照等价的剧本回话。两边都像 Zeta 那样驱动：同样的参数和控制请求， 答 phone 服务器的 MCP 消息和 can_use_tool。比的是：
  * - 从第一条用户消息起的事件序列（类型、子类型、流事件的种类；相邻相同的增量算一条）逐条相同；
  * - 启动时的事件（各控制请求的应答、和 phone 服务器握手）一样，不比先后：真的那边本来就是并发的；
  * - 假 Claude 每种事件里的每个字段（路径），真的同种事件里都出现过，不凭空编字段。 故意不同的只有：init 和 initialize 应答里的 fake_claude
