@@ -351,7 +351,9 @@ func (c *Conversation) closeProcess(end bool) {
 }
 
 // endTurnState：进程没了，这一轮也就结束了。排队的消息放回输入框，后台任务跟着没了，等着的请求作废。
+// 在回答时推 conv.turn finished（interrupted）：中枢照 started、finished 记着在不在回答，少了 finished 它一直当这个对话在忙。
 func (c *Conversation) endTurnState() {
+	wasBusy := c.busy
 	for _, m := range c.queued {
 		c.recalled = merge(c.recalled, m)
 	}
@@ -374,6 +376,9 @@ func (c *Conversation) endTurnState() {
 	c.refreshSwarm()
 	c.refreshLiveUsage()
 	c.changed()
+	if wasBusy {
+		c.turnFinished(outcomeInterrupted)
+	}
 }
 
 // onExit：托管进程的连接到此为止。
@@ -392,9 +397,6 @@ func (c *Conversation) onExit(p *process, e Exit) {
 	}
 	wasBusy := c.busy
 	c.endTurnState()
-	if wasBusy {
-		c.turnFinished(outcomeInterrupted)
-	}
 	if wasBusy || e.Code != 0 {
 		c.r.AddNoticeMsg(exitNotice(e, c.session == "", c.cwd, c.def().DisplayName()), true)
 	}
