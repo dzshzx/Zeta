@@ -356,7 +356,9 @@ func (s QuotaSnapshot) Headline() (w QuotaWindow, ok bool) {
 		return QuotaWindow{}, false
 	}
 	if s.Blocked {
-		return maxUsedWindow(s.Windows), true
+		return slices.MaxFunc(s.Windows, func(a, b QuotaWindow) int {
+			return cmp.Compare(a.Used, b.Used)
+		}), true
 	}
 	if i := slices.IndexFunc(s.Windows, func(w QuotaWindow) bool { return w.Kind == "weekly_all" }); i >= 0 {
 		return s.Windows[i], true
@@ -377,25 +379,22 @@ func isWeeklyWindow(w QuotaWindow) bool {
 }
 
 func pickWindow(windows []QuotaWindow, match func(QuotaWindow) bool) (QuotaWindow, bool) {
-	var matched []QuotaWindow
-	for _, w := range windows {
-		if match == nil || match(w) {
-			matched = append(matched, w)
+	best := -1
+	for i, w := range windows {
+		if match != nil && !match(w) {
+			continue
+		}
+		if w.Active {
+			return w, true
+		}
+		if best < 0 || cmp.Compare(w.Used, windows[best].Used) > 0 {
+			best = i
 		}
 	}
-	if len(matched) == 0 {
+	if best < 0 {
 		return QuotaWindow{}, false
 	}
-	if i := slices.IndexFunc(matched, func(w QuotaWindow) bool { return w.Active }); i >= 0 {
-		return matched[i], true
-	}
-	return maxUsedWindow(matched), true
-}
-
-func maxUsedWindow(windows []QuotaWindow) QuotaWindow {
-	return slices.MaxFunc(windows, func(a, b QuotaWindow) int {
-		return cmp.Compare(a.Used, b.Used)
-	})
+	return windows[best], true
 }
 
 // QuotaState 是 quota.get 的结果，也是推送 quota.snapshot 的样子：在用账号存着的额度（还没有时 Snapshot 为 nil）。Relay 不空时

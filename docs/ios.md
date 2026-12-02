@@ -30,7 +30,7 @@ ios/ZetaTests/            模拟器上的冒烟测试：静态库链进来了、
 
 Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
-- `ZetaStart(dir, seed, seedLen, lang, device, changed)`：起核心，成功返回 NULL，否则是原因。`changed` 在状态有变化时调（在 Go 的线程上），Swift 攒 50 毫秒取一次 `state`。界面语言在这里设一次（进程里全局的）。
+- `ZetaStart(dir, seed, seedLen, lang, device, tz, changed)`：起核心，成功返回 NULL，否则是原因。`changed` 在状态有变化时调（在 Go 的线程上），Swift 攒 50 毫秒取一次 `state`。界面语言和设备 IANA 时区在这里设一次（进程里全局的）。
 - `ZetaCall(method, params, n)`：参数和结果都是 JSON；出错时结果是 `{"error": "原因"}`。
 - `ZetaFree(p)`：释放上面两个返回的字符串。
 

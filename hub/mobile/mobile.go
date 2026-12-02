@@ -18,6 +18,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	_ "time/tzdata" // Android x86_64 模拟器（GOOS=linux）与 iOS 无系统 zoneinfo，内嵌一份保证 LoadLocation 可用
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -61,6 +62,8 @@ type Config struct {
 	Log *runlog.Log
 	// TimeZone 是设备当前的 IANA 时区（如 "Asia/Shanghai"）；Android 上 Go 的 time.Local 固定为 UTC，靠此字段按设备时区格式化本地时间。
 	TimeZone string
+	// Location 是已解析的设备时区（可选）；调用方已在启动前解析时直接传入，避免重复读取 tzdata。
+	Location *time.Location
 }
 
 // Core 见包的说明。
@@ -179,7 +182,10 @@ func Start(c Config) (core *Core, err error) {
 		})
 	}
 	core.dir, core.log = c.Dir, c.Log
-	if c.TimeZone != "" {
+	switch {
+	case c.Location != nil:
+		core.setLocation(c.Location)
+	case c.TimeZone != "":
 		core.storeTimeZone(c.TimeZone)
 	}
 	if c.Event != nil {
@@ -218,6 +224,20 @@ func (c *Core) Seq() uint64 { return c.seq.Load() }
 // Hub 返回底层中枢实例（供同仓子进程桥接在核心 goroutine 内调用）。
 func (c *Core) Hub() *hub.Hub { return c.hub }
 
+// LoadTimeZone 解析 IANA 时区名；为空或加载失败时返回 nil（由调用方回退系统默认时区）。
+func LoadTimeZone(tz string) *time.Location {
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		return nil
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		log.Printf("zeta: load timezone %q: %v", tz, err)
+		return nil
+	}
+	return loc
+}
+
 // SetTimeZone 更新核心格式化本地时间与设备连接使用的 IANA 时区（如 "Asia/Shanghai"）；空串或无法加载时回退系统默认时区。
 func (c *Core) SetTimeZone(tz string) {
 	c.hub.SetTimeZone(tz)
@@ -225,18 +245,14 @@ func (c *Core) SetTimeZone(tz string) {
 }
 
 func (c *Core) storeTimeZone(tz string) {
-	tz = strings.TrimSpace(tz)
-	if tz == "" {
-		c.loc.Store(nil)
-		return
-	}
-	loc, err := time.LoadLocation(tz)
-	if err != nil {
-		log.Printf("zeta: load timezone %q: %v", tz, err)
-		c.loc.Store(nil)
-		return
-	}
+	c.setLocation(LoadTimeZone(tz))
+}
+
+func (c *Core) setLocation(loc *time.Location) {
 	c.loc.Store(loc)
+	if c.log != nil {
+		c.log.SetLocation(loc)
+	}
 }
 
 // Now 返回按设备时区转换后的当前时刻（未设时区时使用 time.Local）；可在任意 goroutine 调用。

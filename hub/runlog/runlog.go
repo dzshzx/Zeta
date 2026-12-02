@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/redact"
@@ -101,6 +102,7 @@ const stamp = "2006-01-02 15:04:05.000"
 type Log struct {
 	dir string
 	now func() time.Time
+	loc atomic.Pointer[time.Location]
 
 	mu      sync.Mutex
 	entries []Entry
@@ -111,22 +113,35 @@ type Log struct {
 
 // Open 打开目录 dir 下的运行日志：重新读取上次留下的记录。目录不在时第一次记的时候建。now 为 nil 时用 time.Now。
 func Open(dir string, now func() time.Time) *Log {
+	return OpenIn(dir, now, nil)
+}
+
+// OpenIn 同 Open，但指定读写日志使用的时区 loc（nil 时用系统默认时区）。
+func OpenIn(dir string, now func() time.Time, loc *time.Location) *Log {
 	if now == nil {
 		now = time.Now
 	}
 	l := &Log{dir: dir, now: now}
+	if loc != nil {
+		l.loc.Store(loc)
+	}
 	for _, name := range []string{FileName + ".1", FileName} {
 		data, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			continue
 		}
-		l.entries = append(l.entries, Parse(data)...)
+		l.entries = append(l.entries, ParseIn(data, loc)...)
 		if name == FileName {
 			l.size = int64(len(data))
 		}
 	}
 	l.entries = keepLast(l.entries)
 	return l
+}
+
+// SetLocation 更新写入日志时使用的时区；传 nil 回退系统默认时区。
+func (l *Log) SetLocation(loc *time.Location) {
+	l.loc.Store(loc)
 }
 
 // OnChange 设每记一条、清空以后调的函数（不能回头记日志）。
@@ -138,10 +153,14 @@ func (l *Log) OnChange(fn func()) {
 
 // Add 记一条。消息去掉首尾空白、打码，太长的截掉。
 func (l *Log) Add(level Level, topic Topic, message string) {
-	e := Entry{At: l.now(), Level: level, Topic: topic, Message: clean(message)}
+	loc := l.loc.Load()
+	if loc == nil {
+		loc = time.Local
+	}
+	e := Entry{At: l.now().In(loc), Level: level, Topic: topic, Message: clean(message)}
 	l.mu.Lock()
 	l.entries = keepLast(append(l.entries, e))
-	l.append(Format(e))
+	l.append(FormatIn(e, loc))
 	changed := l.changed
 	l.mu.Unlock()
 	if changed != nil {
@@ -228,14 +247,26 @@ func clean(message string) string {
 	return s
 }
 
-// Format 是文件里的一行（带换行）：时间、轻重、[类别]、消息；消息里的换行后面缩进四个空格。
-func Format(e Entry) string {
-	return e.At.Local().Format(stamp) + " " + e.Level.Label() + " [" + string(e.Topic) + "] " +
+// Format 按系统默认时区把一条记录写成文件里的一行（带换行，与 Parse 互逆）：时间、轻重、[类别]、消息；消息里的换行后面缩进四个空格。
+func Format(e Entry) string { return FormatIn(e, time.Local) }
+
+// FormatIn 按指定时区 loc 把一条记录写成文件里的一行（loc 为 nil 时回退系统默认时区，与 ParseIn 互逆）。
+func FormatIn(e Entry, loc *time.Location) string {
+	if loc == nil {
+		loc = time.Local
+	}
+	return e.At.In(loc).Format(stamp) + " " + e.Level.Label() + " [" + string(e.Topic) + "] " +
 		strings.ReplaceAll(e.Message, "\n", "\n    ") + "\n"
 }
 
-// Parse 解析 Format 写的各行：缩进四个空格的行接在上一条后面；认不出的行（写到一半断电的、别的版本的）跳过。
-func Parse(data []byte) []Entry {
+// Parse 按系统默认时区解析 Format 写的各行。
+func Parse(data []byte) []Entry { return ParseIn(data, time.Local) }
+
+// ParseIn 按指定时区解析 Format 写的各行：缩进四个空格的行接在上一条后面；认不出的行跳过。
+func ParseIn(data []byte, loc *time.Location) []Entry {
+	if loc == nil {
+		loc = time.Local
+	}
 	var out []Entry
 	sc := bufio.NewScanner(bytes.NewReader(data))
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -248,7 +279,7 @@ func Parse(data []byte) []Entry {
 			}
 			continue
 		}
-		e, ok := parseLine(line)
+		e, ok := parseLine(line, loc)
 		if !ok {
 			last = -1
 			continue
@@ -260,11 +291,11 @@ func Parse(data []byte) []Entry {
 }
 
 // parseLine 读一条的第一行。
-func parseLine(line string) (Entry, bool) {
+func parseLine(line string, loc *time.Location) (Entry, bool) {
 	if len(line) < len(stamp)+1 {
 		return Entry{}, false
 	}
-	at, err := time.ParseInLocation(stamp, line[:len(stamp)], time.Local)
+	at, err := time.ParseInLocation(stamp, line[:len(stamp)], loc)
 	if err != nil {
 		return Entry{}, false
 	}

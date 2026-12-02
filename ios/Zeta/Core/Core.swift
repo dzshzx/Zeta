@@ -14,17 +14,21 @@ struct Core: Sendable {
     static func start(
         dir: URL, seed: Data, lang: String, device: String, changed: @escaping @convention(c) () -> Void
     ) throws -> Core {
+        let timeZone = TimeZone.current.identifier
         let failed: UnsafeMutablePointer<CChar>? = dir.path.withCString { path in
             lang.withCString { language in
                 device.withCString { name in
-                    seed.withUnsafeBytes { bytes in
-                        ZetaStart(
-                            UnsafeMutablePointer(mutating: path),
-                            UnsafeMutableRawPointer(mutating: bytes.baseAddress),
-                            Int32(bytes.count),
-                            UnsafeMutablePointer(mutating: language),
-                            UnsafeMutablePointer(mutating: name),
-                            changed)
+                    timeZone.withCString { zone in
+                        seed.withUnsafeBytes { bytes in
+                            ZetaStart(
+                                UnsafeMutablePointer(mutating: path),
+                                UnsafeMutableRawPointer(mutating: bytes.baseAddress),
+                                Int32(bytes.count),
+                                UnsafeMutablePointer(mutating: language),
+                                UnsafeMutablePointer(mutating: name),
+                                UnsafeMutablePointer(mutating: zone),
+                                changed)
+                        }
                     }
                 }
             }
