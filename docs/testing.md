@@ -1,6 +1,6 @@
 # Zeta 设备测试与模拟器参考
 
-本文记录 Android 模拟器环境搭建、并行开发与设备占用锁、`tools/phone-run`、`tools/vd` 及假 Claude 剧本的详细用法，以及每个工作项的交回标准。
+本文记录 Android 模拟器环境搭建、并行开发与设备占用锁、`tools/phone-run`、`tools/vd` 及假 Claude 剧本的详细用法，以及每个工作项的完工标准。
 
 ## 1. 测试设备与 Android 模拟器
 
@@ -67,18 +67,18 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
 - **zeta-hub 子进程意外退出**：`tools/phone-tests/hub-exit.sh`（只在模拟器上跑测试版，经 root 按进程号 `kill -9` 子进程：运行满 30 秒后被杀，核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用、退出记录在 `files/diag/hub-exits.json` 和诊断页；新起的子进程不到 30 秒就被杀，前两次应用照样跟着退出并被拉起，连续第 3 次应用不退出、不再起子进程、诊断页记着连续启动失败 3 次；收尾时结束应用进程让新的子进程稳定运行满 30 秒，连续启动失败归零）。
 
-### 成套验收
+### 验收测试
 - 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。一共七项：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-exit`（子进程被杀后应用退出并由系统拉起）、`upgrade`（升级测试）。
-- 不带参数时只跑这次改动影响得到的项：改动的文件（相对 `origin/master` 的分叉点，和合入前检查用同一份算法，`scripts/changed-files.sh`）对着 `tools/acceptance` 里的规则表挑。文档、别的端、测试代码影响不到任何一项，这时不构建、不碰设备；Antigravity 和界面的改动只跑 `local-chat`；对话主干（核心、中枢、Android 一侧其余代码）跑 `local-chat`、`remote-host`、`handoff-external`；远程连接、交接与占用、进程与启动、存在设备上的数据各加跑自己那几项；设备工具、构建配置和规则表里没写的路径全部都跑。改动为空（在 master 自己的提交上）时也全部都跑。`--list` 只打印会跑哪几项、各因为哪个文件。
+- 不带参数时只跑这次改动影响得到的项：改动的文件（相对 `origin/master` 的分叉点，和合入前检查用同一份算法，`scripts/changed-files.sh`）对着 `tools/acceptance` 里的规则表挑。文档、别的端、测试代码影响不到任何一项，这时不构建、不碰设备；Antigravity 和界面的改动只跑 `local-chat`；对话主干（核心、中枢、Android 其余代码）跑 `local-chat`、`remote-host`、`handoff-external`；远程连接、交接与占用、进程与启动、存在设备上的数据各加跑自己那几项；设备工具、构建配置和规则表里没写的路径全部都跑。改动为空（在 master 自己的提交上）时也全部都跑。`--list` 只打印会跑哪几项、各因为哪个文件。
 - `--all` 不看改动跑全部七项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
-- 每晚核对：`tools/nightly-acceptance` 在专用的工作树（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
+- 每晚核对：`tools/nightly-acceptance` 在专用的 worktree（`${XDG_DATA_HOME:-~/.local/share}/zeta-nightly-acceptance`，头一回自动建）里检出 `origin/master`，跑 `tools/acceptance --all`。维护者的机器上由定时任务每晚跑一次，有一项失败就发告警邮件；也可以手动跑。CI 的 runner 账户用不了模拟器，所以它不在每晚的 CI 里。
 - 测试版只构建一次，各项经 `tools/phone-run --no-build` 排队；不在第一个失败处停，脚本不存在的项记为失败。结束时打印每项的结果、用时和产物目录（也存在 `build/acceptance/<时间>/summary.txt`，各项完整输出在同目录的 `<项目名>.log`），有失败时退出码为 1。
-- 成套验收的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-tests/local-chat.sh`（真机出口核对用它）。
+- 验收测试的各项都用假 Claude，结果不随账号、额度和网络变。要真 Claude 在本机 Debian 上答一轮时单跑 `tools/phone-tests/local-chat.sh`（真机出口核对用它）。
 - 各项之间不串：`phone-run` 在脚本开跑前在设备上放一个记号（`ZETA_RUN_MARK`），`lib.sh` 的 `find_log` 默认只认比它新的托管日志。托管目录不随 `vd stop` 删掉，前面各项留下的、已经答过的日志不会被后面的脚本当成自己的。
 
 ### 升级测试
 - 用法：`tools/tag-apk && ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/upgrade.sh`，只在模拟器上跑。动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）时跑它。
-- 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时工作树里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让脚本从别的 tag 升级。
+- 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时 worktree 里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让脚本从别的 tag 升级。
 - 脚本把测试版的 `shared_prefs`、`files/hub`、`files/drafts` 挪到一边，以测试版自己的身份按共用中枢的存法放进测试数据（`files/hub/zeta.json`、`zeta_drafts.json`、`drafts/`、核心的 `~/.config/zeta-dev/pinned`，以及 `zeta.xml` 里的 Linux 环境与 Android 独有设置），冷启动旧版本确认它认得，再覆盖安装当前构建，逐类核对五类数据与界面上的草稿、常用指令列表。收尾挪回原来的数据，删掉测试会话和核心里它的置顶，换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
@@ -99,12 +99,12 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
   - 通过 Intent 传入文件：`am start --display <屏号> -n <包名>/com.dzshzx.zeta.ui.MainActivity -a android.intent.action.SEND -t <mime> --eu android.intent.extra.STREAM file:///data/user/0/<包名>/files/<名字>`。
   - 触发通知栏停止：`am startservice -n <包名>/com.dzshzx.zeta.core.AgentService -a <包名>.action.STOP`。
 
-## 6. 交回标准
+## 6. 完工标准
 
-每一个工作项都按下面几条交回：
+每一个工作项都按下面几条验收提交：
 
 - `wt land` 通过。
-- 成套验收里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「成套验收」），说影响不到任何一项时不用跑。
+- 验收测试里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「验收测试」），说影响不到任何一项时不用跑。
 - 动了用户已经存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）而没挑出升级测试时：把那个路径补进 `tools/acceptance` 的规则表，再跑。
 - 动了 `ios/`：过 SwiftLint。
 - 用新的一份替换旧的一份时，旧的在同一次合入里删掉，没删不算完成。
