@@ -90,8 +90,13 @@ object ScheduleRunner {
         ScheduleAlarms.sync(context, tasks)
     }
 
-    /** 闹钟到点。先排好下一次，再跑这一次。 */
-    fun fire(app: Application, id: String, plannedAt: Long) {
+    /** 闹钟到点（排的是 [plannedAt]，[now] 是送达的时刻）。先排好下一次，再跑这一次。 */
+    fun fire(
+        app: Application,
+        id: String,
+        plannedAt: Long,
+        now: Long = System.currentTimeMillis(),
+    ) {
         ConversationHub.get(app)
         val task = ScheduleStore.find(app, id)
         if (task == null || !task.enabled) {
@@ -100,11 +105,12 @@ object ScheduleRunner {
             return
         }
         DiagLog.info(DiagTopic.Schedule, "定时任务到点：${task.name}")
+        ScheduleAlarms.fired(id, plannedAt)
         if (task.rule is ScheduleRule.Once) {
             ScheduleStore.updateTask(app, id) { it.copy(enabled = false) }
         } else {
             // 从排定的时刻往后算，送达晚了几秒也不会把同一次再排一遍
-            val after = Instant.ofEpochMilli(maxOf(System.currentTimeMillis(), plannedAt))
+            val after = Instant.ofEpochMilli(maxOf(now, plannedAt))
             Schedules.nextTrigger(task.rule, after, ZoneId.systemDefault())?.let {
                 ScheduleAlarms.arm(app, id, it.toEpochMilli())
             }

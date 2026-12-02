@@ -10,6 +10,7 @@ import com.dzshzx.zeta.core.Settings
 import com.dzshzx.zeta.ui.MainActivity
 import java.time.Instant
 import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 把定时任务排进 AlarmManager。每个任务一个闹钟，按任务 id 区分（Intent 的 data），重排时原地替换。
@@ -28,6 +29,14 @@ internal object ScheduleAlarms {
 
     /** 存在 SharedPreferences `zeta` 里的闹钟登记：排过闹钟的任务 id，下次重排时据此取消已经删掉的任务的闹钟。 */
     const val ARMED = "scheduleArmed"
+
+    /** 各任务最近一次到点时排的是哪个时刻（毫秒）。重排时从它往后算：闹钟早送达了几秒、跑起来改清单触发的重排 按当时的时刻算，还没过排定的时刻，不能把同一次再排一遍。 */
+    private val firedAt = ConcurrentHashMap<String, Long>()
+
+    /** 任务 [id] 排在 [plannedAt] 的那次到点了。 */
+    fun fired(id: String, plannedAt: Long) {
+        firedAt[id] = plannedAt
+    }
 
     private fun manager(context: Context) = context.getSystemService(AlarmManager::class.java)
 
@@ -88,7 +97,8 @@ internal object ScheduleAlarms {
         val zone = ZoneId.systemDefault()
         val armed = HashSet<String>()
         for (task in tasks) {
-            val next = if (task.enabled) Schedules.nextTrigger(task.rule, now, zone) else null
+            val after = maxOf(now, Instant.ofEpochMilli(firedAt[task.id] ?: 0L))
+            val next = if (task.enabled) Schedules.nextTrigger(task.rule, after, zone) else null
             if (next == null) {
                 cancel(app, task.id)
             } else {
