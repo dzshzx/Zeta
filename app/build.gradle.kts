@@ -362,12 +362,13 @@ tasks.withType<Test>().configureEach {
         .file(hostScriptFile)
         .withPropertyName("hostScript")
         .withPathSensitivity(PathSensitivity.NONE)
-    // 单元测试和 Go 那边对照用的共用用例（client、helper 下的 testdata，如安装命令、输入框的 Markdown 用例、会话记录）：
+    // 单元测试和 Go 那边对照用的共用用例（client、helper、hub 下的 testdata，如安装命令、输入框的 Markdown 用例、会话记录、中枢状态的契约样例）：
     // 只改了用例时也要重跑，新加的用例不用再来这里登记
     inputs
         .files(
             fileTree("../client") { include("**/testdata/**") },
             fileTree("../helper") { include("**/testdata/**") },
+            fileTree("../hub") { include("**/testdata/**") },
         )
         .withPropertyName("goTestdata")
         .withPathSensitivity(PathSensitivity.RELATIVE)
