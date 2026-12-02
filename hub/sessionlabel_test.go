@@ -18,3 +18,11 @@ func TestSessionLabelSaysTheUILanguage(t *testing.T) {
 		t.Fatalf("%q %q", SessionLabel(titled, "en"), SessionLabel(said, "en"))
 	}
 }
+
+// 中枢比核心旧、不认识预览的种类码时照核心给的原文。
+func TestSessionLabelKeepsPreviewForUnknownCode(t *testing.T) {
+	s := hostlink.Session{Preview: "[新占位]", PreviewCode: "previewFromNewerCore"}
+	if got := SessionLabel(s, "en"); got != "[新占位]" {
+		t.Fatalf("%q", got)
+	}
+}

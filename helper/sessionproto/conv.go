@@ -20,10 +20,7 @@ type Todo struct {
 
 // ContentIn 是 Content 在语言 lang 里怎么说：兜底标题按种类码出字，Claude 给的标题照原文。
 func (t Todo) ContentIn(lang string) string {
-	if t.ContentCode == "" {
-		return t.Content
-	}
-	return locales.Msg{Key: t.ContentCode, Args: map[string]any{"id": t.Key}}.In(lang)
+	return locales.Msg{Key: t.ContentCode, Args: map[string]any{"id": t.Key}}.InOr(lang, t.Content)
 }
 
 // ActiveFormIn 是 ActiveForm 在语言 lang 里怎么说：它就是兜底标题时跟着 ContentIn。

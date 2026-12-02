@@ -18,10 +18,8 @@ func ErrorText(err error) string {
 		return ""
 	}
 	var refusal *hostlink.ReplyError
-	if errors.As(err, &refusal) && err.Error() == refusal.Message && refusal.Code() != "" {
-		if _, _, ok := corelocales.Catalog.Message("", refusal.Code()); ok {
-			return corelocales.Msg{Key: refusal.Code(), Args: refusal.Args}.In(i18n.Locale())
-		}
+	if errors.As(err, &refusal) && err.Error() == refusal.Message {
+		return corelocales.Msg{Key: refusal.Code(), Args: refusal.Args}.InOr(i18n.Locale(), err.Error())
 	}
 	return err.Error()
 }

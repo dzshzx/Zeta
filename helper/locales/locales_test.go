@@ -132,3 +132,20 @@ func TestMsgIn(t *testing.T) {
 		t.Errorf("%q %q", e.Error(), e.Code())
 	}
 }
+
+// 核心推来的话：认识的种类码按语言出字；文字表里没有的（核心比出字的这一方新）和没有种类码的用附带的原文，In 照旧给键名。
+func TestMsgInOr(t *testing.T) {
+	if got := M("noticeStopped").InOr("en", "已停止"); got != "Stopped" {
+		t.Errorf("认识的种类码：%q", got)
+	}
+	unknown := M("noticeFromNewerCore", "n", 1)
+	if got := unknown.InOr("en", "新核心的话"); got != "新核心的话" {
+		t.Errorf("不认识的种类码：%q", got)
+	}
+	if got := unknown.In("en"); got != "noticeFromNewerCore" {
+		t.Errorf("In 对不认识的种类码给键名：%q", got)
+	}
+	if got := (Msg{}).InOr("en", "Claude Code 的原文"); got != "Claude Code 的原文" {
+		t.Errorf("没有种类码：%q", got)
+	}
+}

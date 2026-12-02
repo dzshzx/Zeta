@@ -54,10 +54,7 @@ type Look struct {
 
 // TitleIn 是标题在语言 lang 里怎么说：有种类码时从核心的文字表取，标题是原文时就是 Title。
 func (l Look) TitleIn(lang string) string {
-	if l.TitleCode == "" {
-		return l.Title
-	}
-	return locales.Msg{Key: l.TitleCode, Args: l.TitleArgs}.In(lang)
+	return locales.Msg{Key: l.TitleCode, Args: l.TitleArgs}.InOr(lang, l.Title)
 }
 
 // ToolPresentation 是一次工具调用在聊天列表里展示所需的全部：样子（Look）和展开后的详情。
