@@ -1,6 +1,7 @@
 package conv
 
 import (
+	"cmp"
 	"strconv"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -40,10 +41,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	c.earlierLoading = true
 	c.changed()
 	file, skipped, anchor := c.earlierFile, c.earlier, c.earlierAnchor
-	if anchor == "" {
-		anchor = "-"
-	}
-	args := []string{file, strconv.Itoa(skipped), anchor}
+	args := []string{file, strconv.Itoa(skipped), cmp.Or(anchor, "-")}
 	if rest {
 		args = append(args, "all")
 	}
@@ -51,7 +49,7 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 	go func() {
 		out, err := c.deps.History(args...)
 		c.do(func() {
-			apply := func() { done <- c.applyEarlier(out, err, file, skipped) }
+			apply := func() { done <- c.applyEarlier(out, err, file, skipped, anchor) }
 			if c.rewind != nil {
 				c.deferredEarlier = apply
 				return
@@ -63,9 +61,14 @@ func (c *Conversation) loadEarlier(rest bool) (<-chan error, error) {
 }
 
 // applyEarlier 把读出来的一页接到列表最前面。各页的条目编号按页的位置错开（每页的位置都不同）。
-func (c *Conversation) applyEarlier(out []byte, err error, file string, skipped int) error {
+// file、skipped、anchor 是要页时没载入的那段；读的期间列表整个换过（解开时重读了历史，见 reloadHistory）、对不上了就不接，
+// 客户端照新推的 earlier 再要。
+func (c *Conversation) applyEarlier(out []byte, err error, file string, skipped int, anchor string) error {
 	c.earlierLoading = false
 	defer c.changed()
+	if file != c.earlierFile || skipped != c.earlier || anchor != c.earlierAnchor {
+		return nil
+	}
 	if err != nil {
 		return locales.Err("errEarlierReadFailed", "detail", err.Error())
 	}

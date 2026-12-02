@@ -30,8 +30,9 @@ func (m *Manager) handOffWith(session string, c *Conversation) (sessionproto.Han
 		result = m.deps.Handoff(session)
 	}
 	if result.Handed && c != nil {
+		fresh := c.recordAfterBlock()
 		_, err := c.Call(func() (any, error) {
-			c.unblock()
+			c.unblock(fresh)
 			return nil, nil
 		})
 		if err != nil {

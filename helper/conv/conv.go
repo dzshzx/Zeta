@@ -56,6 +56,7 @@ type Conversation struct {
 	blocked            bool                    // 会话正被 Zeta 之外的 Claude Code 占着
 	occupant           *sessionproto.Occupancy // blocked 时占着会话的那个进程的样子，还没查到时为 nil（occupant.go）
 	watchingOccupant   bool                    // 在盯着占着会话的进程
+	blockedRecord      recordStamp             // 锁上时会话记录的样子，解开时对照它看锁着期间别处写没写过（occupant.go）
 	loadingHistory     bool
 	earlier            int                  // 会话记录里还没载入的更早事件数
 	earlierAnchor      string               // 已载入那段之前的一行（uuid），要更早一页时交回去
