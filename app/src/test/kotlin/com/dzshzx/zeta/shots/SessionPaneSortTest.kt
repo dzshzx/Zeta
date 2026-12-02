@@ -8,7 +8,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -146,6 +145,20 @@ class SessionPaneSortTest : ShotTest() {
         compose.tap(Strings.commonDone())
         settle()
         compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
+
+        // 进入多选模式后应隐藏「调整」入口，避免无效闪烁
+        compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
+        settle()
+        compose.tap(Strings.componentsMore())
+        compose.tap(Strings.sidebarSelect())
+        assertEquals(
+            0,
+            compose
+                .onAllNodesWithContentDescription(Strings.sidebarReorderHandle())
+                .fetchSemanticsNodes()
+                .size,
+        )
+        compose.onNodeWithText(Strings.sidebarReorderShort()).assertDoesNotExist()
     }
 
     @Test
@@ -161,16 +174,14 @@ class SessionPaneSortTest : ShotTest() {
         compose.onNodeWithText(Strings.componentsMore()).assertIsDisplayed()
 
         // 展开二级菜单「更多」：选择、复制链接、导出、分享 | 删除
-        compose.onNodeWithText(Strings.componentsMore()).performClick()
-        settle()
+        compose.tap(Strings.componentsMore())
         compose.onNodeWithText(Strings.sidebarSelect()).assertIsDisplayed()
         compose.onNodeWithText(Strings.sidebarCopyLink()).assertIsDisplayed()
         compose.onNodeWithText(Strings.sidebarExport()).assertIsDisplayed()
         compose.onNodeWithText(Strings.sidebarShare()).assertIsDisplayed()
         compose.onNodeWithText(Strings.sidebarDelete()).assertIsDisplayed()
 
-        compose.onNodeWithText(Strings.sidebarCopyLink()).performClick()
-        settle()
+        compose.tap(Strings.sidebarCopyLink())
         val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(
             "Claude Code conversation 昨天发起的\ncwd: /w",

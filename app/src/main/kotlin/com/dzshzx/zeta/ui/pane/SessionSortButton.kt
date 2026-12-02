@@ -49,8 +49,8 @@ fun sessionSortLabel(sort: SessionSort): String =
 internal fun SessionSortButton(
     sort: SessionSort,
     onSort: (SessionSort) -> Unit,
-    canReorder: Boolean = false,
-    onStartReorder: () -> Unit = {},
+    canReorder: Boolean,
+    onStartReorder: () -> Unit,
 ) {
     val showReorder = sort == SessionSort.Manual && canReorder
     val sortGroup =
@@ -64,10 +64,9 @@ internal fun SessionSortButton(
             },
         )
     val entries =
-        if (showReorder) {
-            listOf(
-                sortGroup,
-                MenuEntry(
+        listOfNotNull(
+            sortGroup,
+            MenuEntry(
                     listOf(
                         MenuItem(
                             text = Strings.sidebarReorder(),
@@ -75,11 +74,9 @@ internal fun SessionSortButton(
                             onClick = onStartReorder,
                         ),
                     ),
-                ),
-            )
-        } else {
-            listOf(sortGroup)
-        }
+                )
+                .takeIf { showReorder },
+        )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),

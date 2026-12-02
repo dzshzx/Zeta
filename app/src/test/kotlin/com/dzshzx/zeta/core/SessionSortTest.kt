@@ -52,6 +52,10 @@ class SessionSortTest {
         assertEquals(100L, s.created)
         assertEquals(200L, s.replied)
         assertEquals(500.5, s.rank, 0.001)
+
+        // 显式 rank=0.0 是合法排序值，不可回退为 created
+        val zeroRank = parsed(""""updated":300,"created":100,"replied":200,"rank":0""")
+        assertEquals(0.0, zeroRank.rank, 0.001)
     }
 
     @Test
@@ -104,7 +108,7 @@ class SessionSortTest {
         val hub = Fixtures.readyHub(app)
         val movedCalls = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
         val bridge =
-            object : SessionHubBridgeStub(hub.sessionList) {
+            object : FakeSessionBridge(hub.sessionList) {
                 override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
                     movedCalls += Triple(session, target, below)
                 }
@@ -142,6 +146,3 @@ class SessionSortTest {
         assertEquals(null, hub.settings.snapshot()["sessionSort"])
     }
 }
-
-private open class SessionHubBridgeStub(list: SessionList) :
-    com.dzshzx.zeta.core.hub.SessionHubBridge by FakeSessionBridge(list)

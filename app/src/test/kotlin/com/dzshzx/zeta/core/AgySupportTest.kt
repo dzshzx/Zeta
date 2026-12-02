@@ -456,7 +456,10 @@ class AgySupportTest {
         assertEquals("默认", items[0].text)
         assertEquals("Orchestrator", items[1].text)
         assertEquals("Neon", items[1].summary)
-        assertEquals(listOf("Neon", "Carbon", "Argon"), items[1].children?.map { it.text })
+        assertEquals(
+            listOf("Neon", "Carbon", "Argon"),
+            items[1].children?.flatMap { it.items }?.map { it.text },
+        )
         assertEquals("Gemini 4 Neon", items[2].text)
 
         // 单个 Orchestrator 预设由中枢排进 latest 首位，不建二级菜单

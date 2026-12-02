@@ -26,22 +26,14 @@ enum class SessionSort(
         }
 
     /** 按当前排法排先后；值相同时按主机、会话号排，每次推来的列表顺序不同也排得一样（与 `hub.compareIn` 相同）。 */
-    fun ordered(list: List<SessionSummary>): List<SessionSummary> =
-        when (this) {
-            Manual ->
-                list.sortedWith(
-                    compareByDescending(SessionSummary::rank)
-                        .thenBy(SessionSummary::backend)
-                        .thenBy(SessionSummary::id),
-                )
-            Replied,
-            Created ->
-                list.sortedWith(
-                    compareByDescending(::timeOf)
-                        .thenBy(SessionSummary::backend)
-                        .thenBy(SessionSummary::id),
-                )
-        }
+    fun ordered(list: List<SessionSummary>): List<SessionSummary> {
+        val primary =
+            if (this == Manual) compareByDescending(SessionSummary::rank)
+            else compareByDescending(::timeOf)
+        return list.sortedWith(
+            primary.thenBy(SessionSummary::backend).thenBy(SessionSummary::id),
+        )
+    }
 
     companion object {
         val Default = Replied

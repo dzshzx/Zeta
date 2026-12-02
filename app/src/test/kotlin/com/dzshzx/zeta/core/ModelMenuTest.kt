@@ -196,9 +196,12 @@ class ModelMenuTest {
         )
         assertFalse(items[0].selected)
         assertNull(items[1].summary)
-        assertEquals(listOf("Neon", "Carbon"), items[1].children?.map { it.text })
+        assertEquals(
+            listOf("Neon", "Carbon"),
+            items[1].children?.flatMap { it.items }?.map { it.text },
+        )
         assertEquals("Opus 4.6", items[4].summary)
-        assertTrue(items[4].children!!.single().selected)
+        assertTrue(items[4].children!!.flatMap { it.items }.single().selected)
 
         // 接旧会话且未在对话内选模型（selected == null）：「默认」也不勾
         val fromSession =

@@ -38,7 +38,7 @@ func TestSessionOps(t *testing.T) {
 	if st.Side.Sort != "manual" {
 		t.Fatalf("排序 %q", st.Side.Sort)
 	}
-	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].Rank != 2 || st.Sessions[0].SessionLink == "" {
+	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].Rank == nil || *st.Sessions[0].Rank != 2 || st.Sessions[0].SessionLink == "" {
 		t.Fatalf("sessions 缺少 rank 或 session_link：%+v", st.Sessions)
 	}
 	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
@@ -46,8 +46,23 @@ func TestSessionOps(t *testing.T) {
 		t.Fatal("s2 拖到 s1 上面应当能挪")
 	}
 	call[map[string]bool](t, c, "move", move)
-	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" || after.Sessions[0].Rank <= after.Sessions[1].Rank {
+	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" ||
+		after.Sessions[0].Rank == nil || after.Sessions[1].Rank == nil || *after.Sessions[0].Rank <= *after.Sessions[1].Rank {
 		t.Fatalf("move 后顺序与 rank 不对：%+v", after.Sessions)
+	}
+	// 经 move 把 s2 移到 rank=1000 的 s1 下方，算出精确 rank=0.0：必须显式下发，且连续 state.delta 无变化时不重推 Sessions
+	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
+		{ID: "s1", Title: "一", Updated: 2, Created: 2000, Rank: 1000},
+		{ID: "s2", Title: "二", Updated: 1, Created: 3000, Rank: 2000},
+	}})
+	c.Do(func() {})
+	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target": one, "below": true})
+	snap := call[State](t, c, "state.snapshot", nil)
+	if len(snap.Sessions) != 2 || snap.Sessions[1].ID != "s2" || snap.Sessions[1].Rank == nil || *snap.Sessions[1].Rank != 0 {
+		t.Fatalf("Rank == 0 丢失或排序错误：%+v", snap.Sessions)
+	}
+	if delta := call[StateDelta](t, c, "state.delta", map[string]any{"since": snap.Seq}); delta.Sessions != nil {
+		t.Fatalf("Sessions 无变化不应在 state.delta 中重推：%+v", delta.Sessions)
 	}
 	call[map[string]bool](t, c, "pin", one)
 	call[map[string]bool](t, c, "rename", map[string]string{"backend": id, "id": "s1", "title": "新名字"})
