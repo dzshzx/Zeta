@@ -2,10 +2,15 @@ package com.dzshzx.zeta.core.claude
 
 import com.dzshzx.zeta.core.ServeError
 import com.dzshzx.zeta.core.TestDir
+import com.dzshzx.zeta.core.obj
+import com.dzshzx.zeta.core.str
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +49,8 @@ class ClaudeConfigCoreTest {
         core.close()
     }
 
+    private fun json(file: File): JsonObject = Json.parseToJsonElement(file.readText()).jsonObject
+
     private fun write(path: String, text: String) =
         File(home, path).apply {
             parentFile.mkdirs()
@@ -72,7 +79,7 @@ class ClaudeConfigCoreTest {
         )
         assertEquals(all, client.defaults())
         // 别的键原样留着
-        assertTrue(settings.readText().startsWith("{\n  \"env\": {\n    \"A\": \"1\"\n  },"))
+        assertEquals("1", json(settings).obj("env")?.str("A"))
 
         // 删掉：null 交给核心是空串、0
         client.setDefaultModel(null)
@@ -104,9 +111,9 @@ class ClaudeConfigCoreTest {
         assertEquals("plan", plan.permissionMode)
         assertEquals("always-proceed", plan.toolPermission)
         assertEquals(plan, agy.defaults())
-        val written = agySettings.readText()
-        assertTrue(written, written.contains("\"toolPermission\": \"always-proceed\""))
-        assertTrue(written, written.contains("\"agentMode\": \"plan\""))
+        val written = json(agySettings)
+        assertEquals("always-proceed", written.str("toolPermission"))
+        assertEquals("plan", written.str("agentMode"))
 
         assertThrows(ServeError::class.java) { agy.setDefaultToolPermission("whatever") }
         assertThrows(ServeError::class.java) { agy.setDefaultPermissionMode("bypassPermissions") }
