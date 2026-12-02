@@ -208,7 +208,7 @@ internal fun ScheduleScreen(
 internal fun outcomeWord(outcome: RunOutcome) = outcome.label
 
 /** 列表里每个任务的摘要一行：工具标记（仅 agy）、重复规则和最近一次状态。 */
-private fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): String {
+internal fun taskSummary(task: ScheduledTask, now: Instant, zone: ZoneId): String {
     val last = task.lastRun
     val state =
         when {
@@ -479,7 +479,7 @@ private fun deleteTask(app: Application, task: ScheduledTask) {
 }
 
 /** 时间一组下面的说明：哪里还不对（[problem]，名称或指令填过了才给），否则是下次运行的时间。 */
-private fun timeFooter(problem: String?, next: Instant?, now: Instant, zone: ZoneId): String? =
+internal fun timeFooter(problem: String?, next: Instant?, now: Instant, zone: ZoneId): String? =
     when {
         problem != null -> problem
         next != null -> Strings.settingsScheduleNextRun(Schedules.formatWhen(next, now, zone))
@@ -702,7 +702,7 @@ private fun TaskRecordGroup(
     }
 }
 
-private fun runNowSummary(running: Boolean, onlyOnChange: Boolean, runMessage: String?): String =
+internal fun runNowSummary(running: Boolean, onlyOnChange: Boolean, runMessage: String?): String =
     when {
         running && onlyOnChange -> Strings.settingsScheduleRunningOnChange()
         running -> Strings.settingsScheduleRunningNotify()
