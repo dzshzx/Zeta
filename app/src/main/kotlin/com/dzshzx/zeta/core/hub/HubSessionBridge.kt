@@ -148,9 +148,7 @@ class HubSessionBridge(
 
     override fun refresh() = submitRpc("refresh", trackWrite = false)
 
-    /**
-     * 退到后台只告诉在跑的中枢，不为这个拉起它（没起的中枢起来时 `init` 带着当时在不在眼前）；回到前台照 [refresh] 那样，没起时拉起来。
-     */
+    /** 退到后台只告诉在跑的中枢，不为这个拉起它（没起的中枢起来时 `init` 带着当时在不在眼前）；回到前台照 [refresh] 那样，没起时拉起来。 */
     override fun setAway(away: Boolean) {
         if (away && binding.running == null) return
         submitRpc("away", buildJsonObject { put("away", away) }, trackWrite = false)
