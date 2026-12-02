@@ -32,6 +32,11 @@ internal class DebianDirectFlow(
     private val onReady: (DebianDirectMigration.Outcome.Ready) -> Unit,
     private val onFallbackDebian: ((String) -> Unit)? = null,
     private val onNotice: (title: String, message: String) -> Unit,
+    /** 探测一次（在 IO 线程上调用）：目标、已确认的主机公钥、各候选私钥的口令。 */
+    private val probe: (String, String?, Map<String, String>) -> DebianDirectMigration.Outcome =
+        { target, accept, secrets ->
+            DebianDirectMigration.probe(hub, target, accept, secrets)
+        },
 ) {
     var activeTarget by mutableStateOf<String?>(null)
         private set
@@ -107,10 +112,7 @@ internal class DebianDirectFlow(
         val secrets = passphrases.toMap()
         activeTarget = target
         scope.launch {
-            val outcome =
-                withContext(Dispatchers.IO) {
-                    DebianDirectMigration.probe(hub, target, accept, secrets)
-                }
+            val outcome = withContext(Dispatchers.IO) { probe(target, accept, secrets) }
             activeTarget = null
             handleOutcome(target, outcome)
         }
