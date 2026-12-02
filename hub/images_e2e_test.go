@@ -26,7 +26,7 @@ func TestInlineImagesByKeyThroughCore(t *testing.T) {
 	e.do(t, func(conv *chat.Conversation) error {
 		return conv.Send(e.ctx(), coreapi.Outgoing{Text: "看这张图", Images: []coreapi.Image{{MediaType: "image/png", Data: shot}}})
 	})
-	e.until(t, "这一轮答完", func() bool { return e.finished(chat.OutcomeDone) })
+	e.until(t, "这一轮答完", func() bool { return e.finished(t, chat.OutcomeDone) })
 	var im items.Image
 	for _, it := range e.shown {
 		if it.Kind == items.User && len(it.Images) == 1 {
