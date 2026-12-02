@@ -2,6 +2,106 @@
   "sourceLanguage": "zh-Hans",
   "version": "1.0",
   "strings": {
+    "%@ update 执行失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ update failed"
+          }
+        }
+      }
+    },
+    "%@ 会在对话中自动记录你的偏好、纠正内容与项目背景。此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ notes your preferences, corrections and project background during conversations. The switch applies to all projects; when it's off, memories are kept but no longer read or written."
+          }
+        }
+      }
+    },
+    "%@ 内置默认值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ default"
+          }
+        }
+      }
+    },
+    "%@ 启动选项": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Launch Options"
+          }
+        }
+      }
+    },
+    "%@ 安装失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ installation failed"
+          }
+        }
+      }
+    },
+    "%@ 账号与额度": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Accounts & Usage"
+          }
+        }
+      }
+    },
+    "%@ 配置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Settings"
+          }
+        }
+      }
+    },
+    "%@ 高级设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ Advanced Settings"
+          }
+        }
+      }
+    },
+    "%@/%@ 用于存放写给 %@ 的长期指令，所有项目通用。修改对之后新建的对话生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@/%@ holds your standing instructions for %@, shared by all projects. Changes apply to conversations started afterwards."
+          }
+        }
+      }
+    },
+    "API 密钥（%@）": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API key (%@)"
+          }
+        }
+      }
+    },
     "「%@」已断开": {
       "localizations": {
         "en": {
@@ -22,22 +122,182 @@
         }
       }
     },
+    "仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → %@ 配置 → MCP 服务器」。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → %@ Settings → MCP servers."
+          }
+        }
+      }
+    },
+    "保存在 %@，所有项目通用。%@ 会根据“适用场景”自动委派，你也可以在对话中直接指定。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stored in %@ and available in every project. %@ picks one by its “When to use”, or you can name one in a conversation."
+          }
+        }
+      }
+    },
+    "修改此设备上 %@ 的原生配置（%@），对终端中的 %@ 同样生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "These change this device's own %@ configuration (%@), which also applies to %@ in a terminal there."
+          }
+        }
+      }
+    },
+    "切换至中转后，此设备上的 %@ 将使用此处填写的密钥（及可选地址）访问模型，不计入订阅额度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When using a relay, %@ on this device accesses models with the key (and optional URL) set here, without subscription usage."
+          }
+        }
+      }
+    },
+    "切换至中转后，此设备上的 %@ 将通过该地址和密钥访问模型，不计入订阅额度。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "With a relay, %@ on this device reaches models through its URL and key, without subscription usage."
+          }
+        }
+      }
+    },
+    "删除 %@ 并从 %@ 中移除对应条目？删除后无法恢复。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Delete %@ and remove its line from %@. This can’t be undone."
+          }
+        }
+      }
+    },
+    "安装在 %@。%@ 不支持单个技能开关，增删通过导入或删除完成。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed in %@. %@ doesn’t support per-skill toggles; add or remove skills via import or delete."
+          }
+        }
+      }
+    },
+    "安装在 %@。关闭后文件仍会保留，但 %@ 不再调用；修改对之后新建的对话生效。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Installed in %@. Turning one off keeps its files, but %@ stops using it. Changes apply to conversations started afterwards."
+          }
+        }
+      }
+    },
+    "官方接口": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Official API"
+          }
+        }
+      }
+    },
+    "暂未读取到 %@ 设置": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ settings not loaded yet"
+          }
+        }
+      }
+    },
+    "未设置，沿用 %@ 默认值": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not set; %@ decides"
+          }
+        }
+      }
+    },
+    "格式为 工具名(参数)，例如 %@。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write Tool(arguments), such as %@."
+          }
+        }
+      }
+    },
+    "此设备上的 %@ 将改用该中转的地址、密钥和默认模型；空闲的对话进程会先结束。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ on this device will use this relay’s URL, key and default model; idle conversation processes end first."
+          }
+        }
+      }
+    },
+    "留空时直连官方接口；使用自定义接入点时再填写地址。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leave the URL blank to connect directly to the official API; enter a URL only for a custom endpoint."
+          }
+        }
+      }
+    },
+    "让 %@ 记住的内容会显示在此处": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "What %@ remembers shows up here"
+          }
+        }
+      }
+    },
+    "读取 %@ 设置失败": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Failed to load %@ settings"
+          }
+        }
+      }
+    },
+    "跟随 %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ default"
+          }
+        }
+      }
+    },
     "重新连接": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Reconnect"
-          }
-        }
-      }
-    },
-    "Google 官方 Gemini 接口": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Official Google Gemini API"
           }
         }
       }
@@ -258,6 +518,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "Something Went Wrong"
+          }
+        }
+      }
+    },
+    "闲置超时作用于此设备上托管的进程并立即生效；未安装时可安装，已安装时运行 %@ update 更新，不影响进行中的对话。": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Idle timeout applies immediately to hosted processes on this device; install when missing or update with %@ update without affecting conversations in progress."
+          }
+        }
+      }
+    },
+    "首轮回复后由 %@ 自动生成简短标题，已手动重命名的对话不受影响": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ writes a short title after the first reply; renamed conversations are left alone"
           }
         }
       }
@@ -1144,16 +1424,6 @@
         }
       }
     },
-    "保存在 ~/.claude/agents，所有项目通用。Claude 会根据“适用场景”自动委派，你也可以在对话中直接指定。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stored in ~/.claude/agents and available in every project. Claude picks one by its “When to use”, or you can name one in a conversation."
-          }
-        }
-      }
-    },
     "新建 Subagent": {
       "localizations": {
         "en": {
@@ -1204,16 +1474,6 @@
         }
       }
     },
-    "跟随主对话": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Same as main conversation"
-          }
-        }
-      }
-    },
     "跟随会话": {
       "localizations": {
         "en": {
@@ -1224,92 +1484,12 @@
         }
       }
     },
-    "修改文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit files"
-          }
-        }
-      }
-    },
-    "新建或覆盖文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Create or overwrite files"
-          }
-        }
-      }
-    },
-    "按文件名查找": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Find files by name"
-          }
-        }
-      }
-    },
-    "搜索文件内容": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search in files"
-          }
-        }
-      }
-    },
     "执行命令": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Run commands"
-          }
-        }
-      }
-    },
-    "抓取网页": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Fetch web pages"
-          }
-        }
-      }
-    },
-    "网络搜索": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search the web"
-          }
-        }
-      }
-    },
-    "编辑 Jupyter 笔记本": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit Jupyter notebooks"
-          }
-        }
-      }
-    },
-    "使用 Skill": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Use Skills"
           }
         }
       }
@@ -1604,16 +1784,6 @@
         }
       }
     },
-    "claude update 执行失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "claude update failed"
-          }
-        }
-      }
-    },
     "未安装": {
       "localizations": {
         "en": {
@@ -1644,16 +1814,6 @@
         }
       }
     },
-    "Claude Code 配置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code Settings"
-          }
-        }
-      }
-    },
     "记忆": {
       "localizations": {
         "en": {
@@ -1680,16 +1840,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tool permissions"
-          }
-        }
-      }
-    },
-    "修改此设备上 Claude Code 的原生配置（~/.claude），对终端中的 claude 同样生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "These change this device's own Claude Code configuration (~/.claude), which also applies to claude in a terminal there."
           }
         }
       }
@@ -1734,16 +1884,6 @@
         }
       }
     },
-    "暂未读取到 Claude Code 设置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code settings not loaded yet"
-          }
-        }
-      }
-    },
     "新对话默认设置": {
       "localizations": {
         "en": {
@@ -1774,32 +1914,12 @@
         }
       }
     },
-    "未设置，沿用 Claude Code 默认值": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Not set; Claude Code decides"
-          }
-        }
-      }
-    },
     "其他模型": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Other models"
-          }
-        }
-      }
-    },
-    "Claude Code 内置默认值": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code default"
           }
         }
       }
@@ -1854,16 +1974,6 @@
         }
       }
     },
-    "首轮回复后由 Claude Code 自动生成简短标题，已手动重命名的对话不受影响": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code writes a short title after the first reply; renamed conversations are left alone"
-          }
-        }
-      }
-    },
     "仅对 Zeta 在此设备发起的对话生效。闲置超时立即生效，其余设置将在下次启动进程时生效。": {
       "localizations": {
         "en": {
@@ -1900,16 +2010,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Update"
-          }
-        }
-      }
-    },
-    "跟随 Claude Code": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code default"
           }
         }
       }
@@ -2730,32 +2830,12 @@
         }
       }
     },
-    "~/.claude/CLAUDE.md 用于存放写给 Claude 的长期指令，所有项目通用。修改对之后新建的对话生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "~/.claude/CLAUDE.md holds your standing instructions for Claude, shared by all projects. Changes apply to conversations started afterwards."
-          }
-        }
-      }
-    },
     "自动记忆": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Auto memory"
-          }
-        }
-      }
-    },
-    "Claude 会在对话中自动记录你的偏好、纠正内容与项目背景。此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude notes your preferences, corrections and project background during conversations. The switch applies to all projects; when it's off, memories are kept but no longer read or written."
           }
         }
       }
@@ -2890,16 +2970,6 @@
         }
       }
     },
-    "让 Claude 记住的内容会显示在此处": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "What Claude remembers shows up here"
-          }
-        }
-      }
-    },
     "用户": {
       "localizations": {
         "en": {
@@ -2996,16 +3066,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Delete this memory"
-          }
-        }
-      }
-    },
-    "删除 %@ 并从 MEMORY.md 中移除对应条目？删除后无法恢复。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Delete %@ and remove its line from MEMORY.md. This can’t be undone."
           }
         }
       }
@@ -3356,16 +3416,6 @@
         }
       }
     },
-    "格式为 工具名 或 工具名(参数)，例如 Bash(npm run test:*)、Read(./.env)、Edit(src/**)、WebFetch(domain:github.com)、mcp__github（整个服务器）。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write Tool or Tool(arguments), such as Bash(npm run test:*), Read(./.env), Edit(src/**), WebFetch(domain:github.com) or mcp__github (the whole server)."
-          }
-        }
-      }
-    },
     "编辑规则": {
       "localizations": {
         "en": {
@@ -3532,16 +3582,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Installed by you · %@"
-          }
-        }
-      }
-    },
-    "安装在 ~/.claude/skills。关闭后文件仍会保留，但 Claude 不再调用；修改对之后新建的对话生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installed in ~/.claude/skills. Turning one off keeps its files, but Claude stops using it. Changes apply to conversations started afterwards."
           }
         }
       }
@@ -6356,16 +6396,6 @@
         }
       }
     },
-    "切换至中转后，此设备上的 Claude Code 将通过该地址和密钥访问模型，不计入订阅额度。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "With a relay, Claude Code on this device reaches models through its URL and key, without subscription usage."
-          }
-        }
-      }
-    },
     "切换": {
       "localizations": {
         "en": {
@@ -6622,26 +6652,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Accounts & Usage"
-          }
-        }
-      }
-    },
-    "该中转的密钥不由 Zeta 保存，请在设备的 claude-switch 配置中修改。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zeta doesn’t store this relay’s key; change it in the claude-switch settings on the device."
-          }
-        }
-      }
-    },
-    "此设备上的 Claude Code 将改用该中转的地址、密钥和默认模型；空闲的对话进程会先结束。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code on this device will use this relay’s URL, key and default model; idle conversation processes end first."
           }
         }
       }
@@ -6928,358 +6938,6 @@
         }
       }
     },
-    "运行命令": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Run Command"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "运行命令"
-          }
-        }
-      }
-    },
-    "读取文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read File"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读取文件"
-          }
-        }
-      }
-    },
-    "编辑文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edit File"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "编辑文件"
-          }
-        }
-      }
-    },
-    "写入文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write File"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "写入文件"
-          }
-        }
-      }
-    },
-    "搜索内容": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Search Content"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "搜索内容"
-          }
-        }
-      }
-    },
-    "查找文件": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Find Files"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "查找文件"
-          }
-        }
-      }
-    },
-    "列出目录": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List Directory"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出目录"
-          }
-        }
-      }
-    },
-    "网页搜索": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Web Search"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网页搜索"
-          }
-        }
-      }
-    },
-    "读取网页": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read Web Page"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读取网页"
-          }
-        }
-      }
-    },
-    "调用子代理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Subagent"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "调用子代理"
-          }
-        }
-      }
-    },
-    "定义子代理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Define Subagent"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "定义子代理"
-          }
-        }
-      }
-    },
-    "管理子代理": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage Subagents"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理子代理"
-          }
-        }
-      }
-    },
-    "发送消息": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Send Message"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "发送消息"
-          }
-        }
-      }
-    },
-    "提问": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ask Question"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "提问"
-          }
-        }
-      }
-    },
-    "更新步骤": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Update Steps"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "更新步骤"
-          }
-        }
-      }
-    },
-    "管理任务": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Manage Task"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "管理任务"
-          }
-        }
-      }
-    },
-    "命令状态": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Command Status"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "命令状态"
-          }
-        }
-      }
-    },
-    "定时计划": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Schedule"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "定时计划"
-          }
-        }
-      }
-    },
-    "运行工作流": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Run Workflow"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "运行工作流"
-          }
-        }
-      }
-    },
-    "MCP 工具": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MCP Tool"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "MCP 工具"
-          }
-        }
-      }
-    },
-    "列出资源": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "List Resources"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "列出资源"
-          }
-        }
-      }
-    },
-    "读取资源": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Read Resource"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "读取资源"
-          }
-        }
-      }
-    },
     "对话工具": {
       "localizations": {
         "en": {
@@ -7308,22 +6966,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "添加已安装 Claude Code 或 Antigravity 的 Linux 设备，通过 SSH 发起对话。"
-          }
-        }
-      }
-    },
-    "Antigravity": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity"
           }
         }
       }
@@ -7360,22 +7002,6 @@
         }
       }
     },
-    "Antigravity 配置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity Configuration"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity 配置"
-          }
-        }
-      }
-    },
     "工具与账号": {
       "localizations": {
         "en": {
@@ -7404,54 +7030,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "开启「连接」后才能查看账号与配置。"
-          }
-        }
-      }
-    },
-    "Antigravity 账号与额度": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity Accounts & Quota"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity 账号与额度"
-          }
-        }
-      }
-    },
-    "此设备上的 Antigravity 将改用该中转的 Gemini API 密钥和地址；空闲的对话进程会先结束。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity on this device will use this relay’s Gemini API key and URL; idle conversation processes will end first."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "此设备上的 Antigravity 将改用该中转的 Gemini API 密钥和地址；空闲的对话进程会先结束。"
-          }
-        }
-      }
-    },
-    "切换至中转后，此设备上的 Antigravity 将使用此处填写的 Gemini API 密钥（及可选地址）访问模型，不计入订阅额度。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "When using a relay, Antigravity on this device accesses models with the Gemini API key (and optional URL) set here, without subscription quota."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "切换至中转后，此设备上的 Antigravity 将使用此处填写的 Gemini API 密钥（及可选地址）访问模型，不计入订阅额度。"
           }
         }
       }
@@ -7520,22 +7098,6 @@
         }
       }
     },
-    "留空时直连 Google 官方 Gemini 接口；使用自定义接入点时再填写地址。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Leave the URL blank to connect directly to Google’s official Gemini API; enter a URL only for a custom endpoint."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "留空时直连 Google 官方 Gemini 接口；使用自定义接入点时再填写地址。"
-          }
-        }
-      }
-    },
     "该中转的密钥不由 Zeta 保存，请在设备上的配置中修改。": {
       "localizations": {
         "en": {
@@ -7548,86 +7110,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "该中转的密钥不由 Zeta 保存，请在设备上的配置中修改。"
-          }
-        }
-      }
-    },
-    "Gemini API 密钥": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini API Key"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gemini API 密钥"
-          }
-        }
-      }
-    },
-    "agy update 执行失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "agy update failed"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "agy update 执行失败"
-          }
-        }
-      }
-    },
-    "修改此设备上 Antigravity 的原生配置（~/.gemini），对终端中的 agy 同样生效。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Edits Antigravity’s own configuration (~/.gemini) on this device; agy in a terminal there uses the same settings."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "修改此设备上 Antigravity 的原生配置（~/.gemini），对终端中的 agy 同样生效。"
-          }
-        }
-      }
-    },
-    "暂未读取到 Antigravity 设置": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Couldn’t load Antigravity settings"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "暂未读取到 Antigravity 设置"
-          }
-        }
-      }
-    },
-    "Antigravity 内置默认值": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity built-in default"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity 内置默认值"
           }
         }
       }
@@ -7920,22 +7402,6 @@
         }
       }
     },
-    "保存在 ~/.gemini/config/agents，所有项目通用。Antigravity 会根据“适用场景”自动委派，你也可以在对话中直接指定。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Stored in ~/.gemini/config/agents and available in all projects. Antigravity picks one from “When to use”, or you can name it in chat."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存在 ~/.gemini/config/agents，所有项目通用。Antigravity 会根据“适用场景”自动委派，你也可以在对话中直接指定。"
-          }
-        }
-      }
-    },
     "%@ · 括号不匹配，%@ 无法识别此规则": {
       "localizations": {
         "en": {
@@ -8016,62 +7482,12 @@
         }
       }
     },
-    "查看大纲": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View outline"
-          }
-        }
-      }
-    },
-    "查看符号": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "View symbol"
-          }
-        }
-      }
-    },
-    "提交计划": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Submit plan"
-          }
-        }
-      }
-    },
-    "多代理协作": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Swarm"
-          }
-        }
-      }
-    },
     "用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "Used for new conversations on this device. When using a relay, the default model is stored in the relay settings; options changed inside a conversation apply only to that conversation."
-          }
-        }
-      }
-    },
-    "闲置超时作用于此设备上托管的进程并立即生效；未安装时可安装，已安装时运行 agy update 更新，不影响进行中的对话。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Idle timeout applies immediately to hosted processes on this device; install when missing or update with agy update without affecting conversations in progress."
           }
         }
       }
@@ -8116,26 +7532,6 @@
         }
       }
     },
-    "Claude Code 安装失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Claude Code installation failed"
-          }
-        }
-      }
-    },
-    "Antigravity CLI 安装失败": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Antigravity CLI installation failed"
-          }
-        }
-      }
-    },
     "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能，此处仅支持查看。": {
       "localizations": {
         "en": {
@@ -8145,29 +7541,6 @@
           }
         }
       }
-    },
-    "安装在 ~/.gemini/config/skills。Antigravity 不支持单个技能开关，增删通过导入或删除完成。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Installed in ~/.gemini/config/skills. Antigravity doesn’t support per-skill toggles; add or remove skills via import or delete."
-          }
-        }
-      }
-    },
-    "按 Antigravity 规则格式填写，例如 command(git status)、read_file(.env)、write_file(src/)、mcp(github/*)。": {
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enter an Antigravity rule such as command(git status), read_file(.env), write_file(src/), or mcp(github/*)."
-          }
-        }
-      }
-    },
-    "Antigravity 高级设置": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Antigravity Settings" } } }
     },
     "权限与沙箱": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Permissions & Sandbox" } } }
@@ -8231,9 +7604,6 @@
     },
     "每行填写一个绝对目录路径。": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enter one absolute directory path per line." } } }
-    },
-    "读取 Antigravity 设置失败": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Failed to load Antigravity settings" } } }
     },
     "插件": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Plugins" } } }
@@ -8307,9 +7677,6 @@
     "启动项 ●": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Launch ●" } } }
     },
-    "Antigravity 启动选项": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Antigravity Launch Options" } } }
-    },
     "终端沙箱 (--sandbox)": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Terminal sandbox (--sandbox)" } } }
     },
@@ -8340,9 +7707,6 @@
     "协同工作板": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Swarm" } } }
     },
-    "Claude Code 启动选项": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Claude Code Launch Options" } } }
-    },
     "启用": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Enabled" } } }
     },
@@ -8354,9 +7718,6 @@
     },
     "退出登录": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Sign Out" } } }
-    },
-    "仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → Claude Code 配置 → MCP 服务器」。": {
-      "localizations": { "en": { "stringUnit": { "state": "translated", "value": "Applies to this conversation only. To add or remove servers for good, go to Settings → Devices → Claude Code Settings → MCP servers." } } }
     },
     "当前对话未连接 MCP 服务器": {
       "localizations": { "en": { "stringUnit": { "state": "translated", "value": "No MCP servers are connected to this conversation" } } }

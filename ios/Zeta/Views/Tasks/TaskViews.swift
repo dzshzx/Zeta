@@ -68,7 +68,7 @@ struct BackgroundTasksView: View {
                 ForEach(chats, id: \.key) { chat in
                     Button { open(.session(backend: chat.backend, id: chat.id)) } label: {
                         HStack(spacing: 10) {
-                            HarnessMark(harness: chat.harness, live: true)
+                            HarnessMark(harness: chat.harness, backend: chat.backend, live: true)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(chat.title.isEmpty ? chat.id : chat.title).lineLimit(1)
                                 Text(describe(chat)).font(.caption).foregroundStyle(.secondary)

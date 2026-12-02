@@ -9,7 +9,7 @@ struct HandoffCard: View {
     var body: some View {
         let occupant = chat.occupant
         VStack(alignment: .leading, spacing: 6) {
-            Text(Self.title(occupant)).font(.headline)
+            Text(Self.title(occupant, harnesses: model.harnesses(on: chat.backend))).font(.headline)
             Text(summary(occupant))
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -53,18 +53,21 @@ struct HandoffCard: View {
         }
     }
 
-    /// 标题说会话在哪里运行（同桌面版 occupantPlace）。
-    static func title(_ occupant: Occupancy?) -> String {
+    /// 标题说会话在哪里运行（同桌面版 occupantPlace）；占着的是某个命令行工具时，名字取那台的工具描述 harnesses。
+    static func title(_ occupant: Occupancy?, harnesses: [HarnessInfo]) -> String {
         guard let occupant, let app = occupant.app else { return String(localized: "会话正在别处运行") }
         let what: String
         switch app {
         case "terminal": what = String(localized: "终端")
         case "zeta": what = "Zeta"
         case "zeta-dev": what = String(localized: "Zeta 测试版")
-        case "agy": what = "Antigravity CLI"
         case "claude-vscode": what = "VS Code"
         case "claude-desktop": what = String(localized: "Claude 桌面版")
-        default: return String(localized: "会话正在别处运行")
+        default:
+            guard let tool = harnesses.first(where: { $0.name == app }) else {
+                return String(localized: "会话正在别处运行")
+            }
+            what = tool.names.cli
         }
         if occupant.local == true {
             return String(localized: "会话正在设备本机的\(what)中运行")

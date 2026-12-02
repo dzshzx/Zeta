@@ -44,10 +44,10 @@ struct ComposerView: View {
             if chat.canSwitchHarness == true {
                 HStack(spacing: 8) {
                     if chat.canSwitchHarness == true {
-                        HarnessMenu(harness: chat.harness)
+                        HarnessMenu(harness: chat.harness, backend: chat.backend)
                     }
                     if let state, state.canEditLaunch == true {
-                        LaunchButton(composer: state, harness: chat.harness)
+                        LaunchButton(composer: state, info: model.harness(chat.harness, on: chat.backend))
                     }
                     Spacer()
                 }

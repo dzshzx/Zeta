@@ -5,7 +5,7 @@ import SwiftUI
 struct ClaudeConfigView: View {
     @Environment(AppModel.self) private var model
     let backend: String
-    var harness = Harness.claude
+    let harness: String
     @State private var store: ClaudeConfigStore?
 
     var body: some View {
@@ -16,7 +16,7 @@ struct ClaudeConfigView: View {
                 ProgressView()
             }
         }
-        .navigationTitle(harness == Harness.agy ? "Antigravity 配置" : "Claude Code 配置")
+        .navigationTitle("\(model.harness(harness, on: backend).names.title) 配置")
         .task(id: harness) {
             let created = ClaudeConfigStore(model: model, backend: backend, harness: harness)
             store = created
@@ -29,31 +29,37 @@ private struct ClaudeConfigForm: View {
     @Bindable var store: ClaudeConfigStore
 
     var body: some View {
+        let info = store.info
         Form {
             DefaultsSection(store: store)
             ClaudeSection(store: store)
             Section {
-                NavigationLink(store.isAgy ? "规则" : "记忆") { MemoryView(calls: store.calls, cwd: store.cwd) }
+                NavigationLink(info.caps.ruleFiles ? "规则" : "记忆") { MemoryView(calls: store.calls, cwd: store.cwd) }
                 NavigationLink("Skills") { SkillsView(calls: store.calls) }
                 NavigationLink("MCP 服务器") { McpView(calls: store.calls, cwd: store.cwd) }
                 NavigationLink("Subagent") { AgentsView(calls: store.calls) }
                 NavigationLink("工具权限") { PermissionsView(calls: store.calls, cwd: store.cwd) }
-                if store.isAgy {
-                    NavigationLink("Antigravity 高级设置") { AgySettingsView(store: store) }
-                    NavigationLink("插件") { PluginsView(calls: store.calls) }
-                    NavigationLink("钩子") { HooksView(calls: store.calls, cwd: store.cwd) }
-                    NavigationLink("Sidecars") { SidecarsView(calls: store.calls) }
-                }
+                ForEach(info.caps.pages.compactMap(HarnessPage.init(rawValue:)), id: \.self) { page($0, info) }
             } header: {
-                Text(store.isAgy ? "Antigravity 配置" : "Claude Code 配置")
+                Text("\(info.names.title) 配置")
             } footer: {
-                Text(store.isAgy
-                    ? "修改此设备上 Antigravity 的原生配置（~/.gemini），对终端中的 agy 同样生效。"
-                    : "修改此设备上 Claude Code 的原生配置（~/.claude），对终端中的 claude 同样生效。")
+                let names = info.names, dir = info.files.configDir
+                Text("修改此设备上 \(names.title) 的原生配置（\(dir)），对终端中的 \(names.command) 同样生效。")
             }
         }
         .refreshable { await store.load() }
         .configFailure($store.failure)
+    }
+
+    /// 这种工具另有的配置页（描述的 caps.pages）的入口。
+    @ViewBuilder
+    private func page(_ page: HarnessPage, _ info: HarnessInfo) -> some View {
+        switch page {
+        case .agySettings: NavigationLink("\(info.names.title) 高级设置") { AgySettingsView(store: store) }
+        case .agyPlugins: NavigationLink("插件") { PluginsView(calls: store.calls) }
+        case .agyHooks: NavigationLink("钩子") { HooksView(calls: store.calls, cwd: store.cwd) }
+        case .agySidecars: NavigationLink("Sidecars") { SidecarsView(calls: store.calls) }
+        }
     }
 }
 
@@ -61,29 +67,19 @@ private struct ClaudeConfigForm: View {
 private struct DefaultsSection: View {
     let store: ClaudeConfigStore
 
+    private var info: HarnessInfo { store.info }
+
     var body: some View {
         Section {
             if let defaults = store.defaults {
                 DefaultModelMenu(store: store, defaults: defaults)
-                if store.isAgy {
-                    if let levels = agyEffortLevels(defaults) {
-                        Picker("默认思考强度", selection: agyEffortBinding(defaults, levels: levels)) {
-                            ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
-                        }
-                        .disabled(store.working)
-                    }
-                } else {
-                    NavigationLink {
-                        EffortView(store: store)
-                    } label: {
-                        LabeledContent("默认思考强度", value: Self.effortSummary(defaults, store))
-                    }
-                }
-                Picker(store.isAgy ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
+                effortRow(defaults)
+                // 另有默认工具放行一行的工具，这一行只管模式
+                Picker(info.caps.toolPermission ? "默认模式" : "默认权限模式", selection: modeBinding(defaults)) {
                     ForEach(modes(defaults), id: \.self) { Text(ConfigLabels.permissionMode($0)).tag($0) }
                 }
                 .disabled(store.working)
-                if store.isAgy {
+                if info.caps.toolPermission {
                     Picker("默认工具放行", selection: toolPermissionBinding(defaults)) {
                         ForEach(toolPermissions(defaults), id: \.self) {
                             Text(ConfigLabels.toolPermission($0)).tag($0)
@@ -95,14 +91,12 @@ private struct DefaultsSection: View {
                     Text("沿用模型默认窗口").tag(Int64(0))
                     ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
                 }
-                .disabled(store.working || store.isAgy)
+                .disabled(store.working || !info.caps.contextWindow)
             } else if store.defaultsProblem.isEmpty {
                 LoadingRow()
             } else {
                 TitledRow(
-                    title: store.isAgy
-                        ? String(localized: "暂未读取到 Antigravity 设置")
-                        : String(localized: "暂未读取到 Claude Code 设置"),
+                    title: String(localized: "暂未读取到 \(info.names.title) 设置"),
                     summary: store.defaultsProblem)
             }
         } header: {
@@ -110,17 +104,39 @@ private struct DefaultsSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 if store.modelsPending { Text("正在加载此设备的模型列表。") }
-                Text(store.isAgy
-                    ? "用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。"
-                    : """
+                Text(info.caps.contextWindow
+                    ? """
                     用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。\
                     思考强度按模型分别保存。上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。
-                    """)
+                    """
+                    : "用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。")
             }
         }
     }
 
-    private func agyEffortLevels(_ defaults: ConfigDefaults) -> [String]? {
+    /// 默认思考强度：固定几档的进一页按模型分别设，每个模型各有几档的照默认模型能选的列，不能设的不显示。
+    @ViewBuilder
+    private func effortRow(_ defaults: ConfigDefaults) -> some View {
+        switch info.caps.effort {
+        case HarnessInfo.effortFixed:
+            NavigationLink {
+                EffortView(store: store)
+            } label: {
+                LabeledContent("默认思考强度", value: Self.effortSummary(defaults, store))
+            }
+        case HarnessInfo.effortPerModel:
+            if let levels = modelEffortLevels(defaults) {
+                Picker("默认思考强度", selection: modelEffortBinding(defaults, levels: levels)) {
+                    ForEach(levels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
+                }
+                .disabled(store.working)
+            }
+        default:
+            EmptyView()
+        }
+    }
+
+    private func modelEffortLevels(_ defaults: ConfigDefaults) -> [String]? {
         guard store.models.source == "harness",
               !defaults.model.isEmpty, defaults.model != "default",
               let choice = store.models.models.first(where: { $0.value == defaults.model }),
@@ -130,7 +146,7 @@ private struct DefaultsSection: View {
         return filtered.isEmpty ? nil : filtered
     }
 
-    private func agyEffortBinding(_ defaults: ConfigDefaults, levels: [String]) -> Binding<String> {
+    private func modelEffortBinding(_ defaults: ConfigDefaults, levels: [String]) -> Binding<String> {
         Binding {
             levels.contains(defaults.effort) ? defaults.effort : (levels.first ?? "")
         } set: { level in
@@ -140,14 +156,12 @@ private struct DefaultsSection: View {
         }
     }
 
-    /// 这台这个工具能选的默认模式：Claude Code 五种，Antigravity 四种（没有完全放行，工具放行另有一行）。
-    private var modeOptions: [String] {
-        store.isAgy ? ConfigLabels.agyModes : ConfigLabels.permissionModes
-    }
+    /// 这台这个工具能选的默认模式。
+    private var modeOptions: [String] { info.permissionModes }
 
-    /// 设着的默认模式；没写时 Claude Code 是逐项确认，Antigravity 是自动判断。
+    /// 设着的默认模式；没写时是工具自己的默认。
     private func currentMode(_ defaults: ConfigDefaults) -> String {
-        defaults.permissionMode.isEmpty ? (store.isAgy ? "auto" : "default") : defaults.permissionMode
+        defaults.permissionMode.isEmpty ? info.defaultMode : defaults.permissionMode
     }
 
     private func modes(_ defaults: ConfigDefaults) -> [String] {
@@ -164,14 +178,14 @@ private struct DefaultsSection: View {
         }
     }
 
-    /// Antigravity 设着的默认工具放行；没写时是逐项审核。
+    /// 设着的默认工具放行；没写时是逐项审核（settings.json 的 toolPermission 不写时的那档）。
     private func currentToolPermission(_ defaults: ConfigDefaults) -> String {
         let value = defaults.toolPermission ?? ""
         return value.isEmpty ? "request-review" : value
     }
 
     private func toolPermissions(_ defaults: ConfigDefaults) -> [String] {
-        let all = ConfigLabels.toolPermissions, current = currentToolPermission(defaults)
+        let all = info.toolPermissions, current = currentToolPermission(defaults)
         return all.contains(current) ? all : all + [current]
     }
 
@@ -179,7 +193,7 @@ private struct DefaultsSection: View {
         Binding {
             currentToolPermission(defaults)
         } set: { value in
-            if ConfigLabels.toolPermissions.contains(value) {
+            if info.toolPermissions.contains(value) {
                 store.setDefault("config.defaults.setToolPermission", ["value": value])
             }
         }
@@ -197,12 +211,12 @@ private struct DefaultsSection: View {
         }
     }
 
-    /// 「Opus 5.5 超高，其他模型 高」；都没设时说由 Claude Code 定。
+    /// 「Opus 5.5 超高，其他模型 高」；都没设时说由工具自己定。
     static func effortSummary(_ defaults: ConfigDefaults, _ store: ClaudeConfigStore) -> String {
         var parts = defaults.efforts.map { "\(store.modelName($0.model)) \(ConfigLabels.effort($0.level))" }
         if parts.isEmpty {
             guard !defaults.effort.isEmpty else {
-                return String(localized: "未设置，沿用 Claude Code 默认值")
+                return String(localized: "未设置，沿用 \(store.info.names.title) 默认值")
             }
             return ConfigLabels.effort(defaults.effort)
         }
@@ -232,7 +246,7 @@ private struct DefaultModelMenu: View {
         let orchestrators = top.filter(\.isOrchestrator)
         let regular = top.filter { !$0.isOrchestrator }
         let defaultLabel = store.models.source == "harness"
-            ? (store.isAgy ? String(localized: "Antigravity 内置默认值") : String(localized: "Claude Code 内置默认值"))
+            ? String(localized: "\(store.info.names.title) 内置默认值")
             : String(localized: "默认")
         let shown = (top + older).first { $0.value == current }?.label ?? defaultLabel
         let disabled = store.working || store.models.source == "unknown"
@@ -285,20 +299,13 @@ private struct ClaudeSection: View {
     let store: ClaudeConfigStore
 
     var body: some View {
+        let info = store.info
+        // 自动压缩、自动标题存在这台手机上，只对有这两样的工具起作用
+        let hasLocal = info.caps.autoCompact || info.caps.autoTitle
         Section {
-            if !store.isAgy {
+            if hasLocal {
                 if let local = store.local {
-                    Toggle("自动压缩上下文", isOn: Binding { local.autoCompact } set: { store.setLocal("autoCompact", $0) })
-                    let point = Binding { local.compactPercent } set: { store.setLocal("compactPercent", $0) }
-                    Picker("压缩时机", selection: point) {
-                        ForEach(points(local), id: \.self) { Text(ConfigLabels.compactPercent($0)).tag($0) }
-                    }
-                    .disabled(!local.autoCompact)
-                    Toggle(isOn: Binding { local.autoTitle } set: { store.setLocal("autoTitle", $0) }) {
-                        TitledRow(
-                            title: String(localized: "自动生成对话标题"),
-                            summary: String(localized: "首轮回复后由 Claude Code 自动生成简短标题，已手动重命名的对话不受影响"))
-                    }
+                    localRows(local, info)
                 } else {
                     LoadingRow()
                 }
@@ -306,11 +313,33 @@ private struct ClaudeSection: View {
             idleRow
             claudeRow
         } header: {
-            Text(store.isAgy ? "Antigravity" : "Claude")
+            Text(info.names.short)
         } footer: {
-            Text(store.isAgy
-                ? "闲置超时作用于此设备上托管的进程并立即生效；未安装时可安装，已安装时运行 agy update 更新，不影响进行中的对话。"
-                : "仅对 Zeta 在此设备发起的对话生效。闲置超时立即生效，其余设置将在下次启动进程时生效。")
+            Text(hasLocal
+                ? String(localized: "仅对 Zeta 在此设备发起的对话生效。闲置超时立即生效，其余设置将在下次启动进程时生效。")
+                : String(localized: """
+                    闲置超时作用于此设备上托管的进程并立即生效；\
+                    未安装时可安装，已安装时运行 \(info.names.command) update 更新，不影响进行中的对话。
+                    """))
+        }
+    }
+
+    @ViewBuilder
+    private func localRows(_ local: ClaudeLocal, _ info: HarnessInfo) -> some View {
+        if info.caps.autoCompact {
+            Toggle("自动压缩上下文", isOn: Binding { local.autoCompact } set: { store.setLocal("autoCompact", $0) })
+            let point = Binding { local.compactPercent } set: { store.setLocal("compactPercent", $0) }
+            Picker("压缩时机", selection: point) {
+                ForEach(points(local), id: \.self) { Text(ConfigLabels.compactPercent($0)).tag($0) }
+            }
+            .disabled(!local.autoCompact)
+        }
+        if info.caps.autoTitle {
+            Toggle(isOn: Binding { local.autoTitle } set: { store.setLocal("autoTitle", $0) }) {
+                TitledRow(
+                    title: String(localized: "自动生成对话标题"),
+                    summary: String(localized: "首轮回复后由 \(info.names.title) 自动生成简短标题，已手动重命名的对话不受影响"))
+            }
         }
     }
 
@@ -334,7 +363,7 @@ private struct ClaudeSection: View {
     private var claudeRow: some View {
         HStack {
             TitledRow(
-                title: store.isAgy ? "Antigravity CLI" : "Claude Code",
+                title: store.info.names.cli,
                 summary: store.cliSummary)
             Spacer()
             Text(store.cliVersionLabel).foregroundStyle(.secondary)
@@ -346,53 +375,5 @@ private struct ClaudeSection: View {
                     .disabled(!store.claudeLoaded)
             }
         }
-    }
-}
-
-/// 默认思考强度：每个模型一行（设过的、清单里的），最后是「其他模型」（同桌面版 effortPage）。
-private struct EffortView: View {
-    let store: ClaudeConfigStore
-
-    private struct Row: Identifiable {
-        let model: String
-        let title: String
-        let value: String
-        var id: String { model }
-    }
-
-    var body: some View {
-        Form {
-            Section {
-                if let defaults = store.defaults {
-                    ForEach(rows(defaults)) { row in
-                        Picker(row.title, selection: Binding { row.value } set: { level in
-                            store.setDefault("config.defaults.setEffort", ["model": row.model, "value": level])
-                        }) {
-                            Text("跟随 Claude Code").tag("")
-                            ForEach(ConfigLabels.effortLevels, id: \.self) { Text(ConfigLabels.effort($0)).tag($0) }
-                        }
-                        .disabled(store.working)
-                    }
-                } else {
-                    LoadingRow()
-                }
-            } footer: {
-                Text("此设备上的新对话按所用模型读取此处设置，与终端内 /effort 保存的默认配置同步；未单独设置的模型使用「其他模型」配置。")
-            }
-        }
-        .navigationTitle("默认思考强度")
-    }
-
-    private func rows(_ defaults: ConfigDefaults) -> [Row] {
-        var out: [Row] = []
-        var listed = Set<String>()
-        for effort in defaults.efforts where listed.insert(effort.model).inserted {
-            out.append(Row(model: effort.model, title: store.modelName(effort.model), value: effort.level))
-        }
-        for choice in store.models.models where !choice.id.isEmpty && listed.insert(choice.id).inserted {
-            out.append(Row(model: choice.id, title: store.modelName(choice.id), value: ""))
-        }
-        out.append(Row(model: "", title: String(localized: "其他模型"), value: defaults.effort))
-        return out
     }
 }

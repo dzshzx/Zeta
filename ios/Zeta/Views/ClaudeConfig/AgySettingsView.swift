@@ -30,7 +30,7 @@ struct AgySettingsView: View {
                 LoadingRow()
             }
         }
-        .navigationTitle("Antigravity 高级设置")
+        .navigationTitle("\(store.info.names.title) 高级设置")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") { saveFields() }
@@ -204,7 +204,7 @@ struct AgySettingsView: View {
         do {
             apply(try await store.calls.agySettings())
         } catch {
-            failure = ConfigFailure(String(localized: "读取 Antigravity 设置失败"), error)
+            failure = ConfigFailure(String(localized: "读取 \(store.info.names.title) 设置失败"), error)
         }
     }
 

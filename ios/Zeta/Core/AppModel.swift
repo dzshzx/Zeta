@@ -21,6 +21,8 @@ final class AppModel {
     /// 设置页设备清单缓存（含每台设备选用的登录密钥）。
     private(set) var devices: [DeviceInfo] = []
     private(set) var version = ""
+    /// 中枢编进去的那份工具描述（方法 harnesses 不带 backend）：设备还不在 state 里、或中枢旧得不带描述时用。
+    private(set) var builtinHarnesses: [HarnessInfo] = []
     /// 核心起不来的原因（界面整页显示它）。
     private(set) var startProblem: String?
     /// 最近一次操作没成的原因，界面弹出后清掉。
@@ -46,6 +48,7 @@ final class AppModel {
                 applyKey(launched.key, stored: launched.stored)
                 alert = launched.problem
                 _ = try? launched.core.call("alerts", [:])
+                builtinHarnesses = (try? launched.core.call("harnesses", as: HarnessesReply.self))?.harnesses ?? []
                 if let route = pendingRoute {
                     pendingRoute = nil
                     open(route)
@@ -234,6 +237,23 @@ final class AppModel {
         if let list = try? await request("devices", as: [DeviceInfo].self) {
             devices = list
         }
+    }
+
+    /// 设备 backend 上工具 name 的描述：那台在 state 里带着的，没有时中枢编进去的；都没有（核心还没起好）时只有名字。
+    func harness(_ name: String, on backend: String) -> HarnessInfo {
+        HarnessInfo.find(deviceHarnesses(backend), name)
+            ?? HarnessInfo.find(builtinHarnesses, name)
+            ?? HarnessInfo(name: name)
+    }
+
+    /// 设备 backend 上能选的工具（不认识的不列），按描述里的先后。
+    func harnesses(on backend: String) -> [HarnessInfo] {
+        let listed = HarnessInfo.known(deviceHarnesses(backend))
+        return listed.isEmpty ? HarnessInfo.known(builtinHarnesses) : listed
+    }
+
+    private func deviceHarnesses(_ backend: String) -> [HarnessInfo] {
+        state.devices.first { $0.id == backend }?.harnesses ?? []
     }
 
     func deviceName(_ id: String) -> String {

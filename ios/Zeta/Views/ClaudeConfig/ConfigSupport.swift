@@ -6,9 +6,10 @@ import SwiftUI
 struct ConfigCalls {
     let model: AppModel
     let backend: String
-    var harness = Harness.claude
+    let harness: String
 
-    var isAgy: Bool { harness == Harness.agy }
+    /// 这台这个工具的描述：各页按它说名字、决定显示哪些入口。
+    var info: HarnessInfo { model.harness(harness, on: backend) }
 
     func get<T: Decodable & Sendable>(
         _ method: String, _ params: [String: any Sendable] = [:], as type: T.Type
@@ -56,15 +57,15 @@ struct ConfigCalls {
     }
 
     func cliVersion() async throws -> String {
-        try await get(isAgy ? "system.agy" : "system.claude", as: ClaudeVersion.self).version ?? ""
+        try await get("system.\(harness)", as: ClaudeVersion.self).version ?? ""
     }
 
     func updateCLI() async throws -> ClaudeUpdate {
-        try await slow(isAgy ? "system.agy_update" : "system.claude_update", as: ClaudeUpdate.self)
+        try await slow("system.\(harness)_update", as: ClaudeUpdate.self)
     }
 
     func installCLI() async throws -> ClaudeUpdate {
-        try await slow(isAgy ? "system.agy_install" : "system.claude_install", as: ClaudeUpdate.self)
+        try await slow("system.\(harness)_install", as: ClaudeUpdate.self)
     }
 }
 
@@ -99,6 +100,7 @@ extension View {
 
 /// 界面上的说法：思考强度、权限模式、规则所在的表、闲置超时、token 数、文件大小（同桌面版 labels.go）。
 enum ConfigLabels {
+    /// 认得的思考强度档位，从低到高：每个模型各有几档时按它排序、只列认得的。固定分档的几档在工具描述里（caps.effortLevels）。
     static let effortLevels = ["low", "medium", "high", "xhigh", "max"]
 
     static func effort(_ value: String) -> String {
@@ -112,8 +114,6 @@ enum ConfigLabels {
         }
     }
 
-    static let permissionModes = ["default", "acceptEdits", "plan", "auto", "bypassPermissions"]
-
     static func permissionMode(_ value: String) -> String {
         switch value {
         case "", "default": String(localized: "逐项确认")
@@ -124,12 +124,6 @@ enum ConfigLabels {
         default: value
         }
     }
-
-    /// Antigravity 的默认模式（settings.json 的 agentMode）只有这四种，没写时是 auto。
-    static let agyModes = ["default", "acceptEdits", "plan", "auto"]
-
-    /// Antigravity 的默认工具放行（settings.json 的 toolPermission），没写时是 request-review。
-    static let toolPermissions = ["request-review", "proceed-in-sandbox", "always-proceed", "strict"]
 
     static func toolPermission(_ value: String) -> String {
         switch value {

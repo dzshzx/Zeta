@@ -34,7 +34,8 @@ struct McpPanelSheet: View {
     private var list: some View {
         List {
             Section {
-                Text("仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → Claude Code 配置 → MCP 服务器」。")
+                let tool = model.state.chat.map { model.harness($0.harness, on: $0.backend).names.title } ?? ""
+                Text("仅对当前对话生效；如需长期增删服务器，请前往「设置 → 设备 → \(tool) 配置 → MCP 服务器」。")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 if !problem.isEmpty {

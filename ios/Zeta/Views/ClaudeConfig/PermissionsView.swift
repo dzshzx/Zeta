@@ -126,7 +126,7 @@ struct PermissionsView: View {
                     TitledRow(
                         title: rule.rule,
                         summary: rule.malformed
-                            ? String(localized: "\(table) · 括号不匹配，\(Harness.name(store.calls.harness)) 无法识别此规则")
+                            ? String(localized: "\(table) · 括号不匹配，\(store.calls.info.names.title) 无法识别此规则")
                             : table)
                 }
                 .foregroundStyle(.primary)
@@ -169,24 +169,14 @@ private struct RuleEditView: View {
                 Picker("列表", selection: $behavior) {
                     ForEach(ConfigLabels.behaviors, id: \.self) { Text(ConfigLabels.behavior($0)).tag($0) }
                 }
+                let example = store.calls.info.ruleExample
                 Section {
-                    let example = store.calls.isAgy ? "command(git status)" : "Bash(git push:*)"
                     TextField(text: $text, prompt: Text(verbatim: example)) { Text("规则") }
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .font(.body.monospaced())
                 } footer: {
-                    Text(store.calls.isAgy
-                        ? """
-                            按 Antigravity 规则格式填写，\
-                            例如 command(git status)、read_file(.env)、\
-                            write_file(src/)、mcp(github/*)。
-                            """
-                        : """
-                            格式为 工具名 或 工具名(参数)，\
-                            例如 Bash(npm run test:*)、Read(./.env)、\
-                            Edit(src/**)、WebFetch(domain:github.com)、mcp__github（整个服务器）。
-                            """)
+                    Text("格式为 工具名(参数)，例如 \(example)。")
                 }
                 if !problem.isEmpty {
                     Section { Text(problem).foregroundStyle(.red) }

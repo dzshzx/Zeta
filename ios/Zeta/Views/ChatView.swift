@@ -15,12 +15,12 @@ struct ChatView: View {
                 .toolbar {
                     let artifacts = chat.artifacts ?? []
                     let link = chat.sessionLink ?? ""
-                    // MCP 服务器面板只有 Claude Code 对话有（Antigravity 的核心答 errMcpClaudeOnly）；会话产物有了才列出来；
-                    // 复制会话链接要有会话号，空白新对话没有
-                    if !chat.isAgy || !artifacts.isEmpty || !link.isEmpty {
+                    // MCP 服务器面板只有描述里有 mcp_panel 的工具有；会话产物有了才列出来；复制会话链接要有会话号，空白新对话没有
+                    let mcpPanel = model.harness(chat.harness, on: chat.backend).caps.mcpPanel
+                    if mcpPanel || !artifacts.isEmpty || !link.isEmpty {
                         ToolbarItem(placement: .primaryAction) {
                             Menu("更多", systemImage: "ellipsis.circle") {
-                                if !chat.isAgy {
+                                if mcpPanel {
                                     Button("MCP 服务器", systemImage: "server.rack") { mcpShown = true }
                                         .disabled(!chat.connected || chat.blocked)
                                 }
@@ -40,7 +40,8 @@ struct ChatView: View {
     }
 
     private func subtitle(_ chat: ChatState) -> String {
-        [chat.device, Harness.name(chat.harness), chat.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
+        let tool = model.harness(chat.harness, on: chat.backend).names.title
+        return [chat.device, tool, chat.cwd].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     private func isOff(_ chat: ChatState) -> Bool {
