@@ -41,7 +41,7 @@
 
 ## 性能
 
-- [ ] **工具步骤的推送瘦身。** 改文件的一步在推送里带两份内容：参数 `input` 里一份，核心合成的对比 `diff` 里一份（Write 的整份文件逐行编码，约原文的 1.8 倍）；连续的工具步骤同在一个工作组条目里，组里任一步变了整组重推（`helper/transcript/reducer.go` 的 `appendStep`、`helper/conv/state.go` 按条目修订号比），组越长越接近平方增长。做法：推送用的 `input` 只留短的部分并标出有没有详情，`tool.detail` 改成按对话与步骤号（或请求号）取，不再把整份参数传回去；Android（`ui/chat/ToolLooks.kt`）与 iOS（`PromptCard.swift`）的详情按步骤号缓存在会话这一层；推送粒度细到单步。另外 `Step.derive` 只用 `Look` 却让 `PresentToolMap` 连 `Detail` 一起算（`helper/transcript/present.go`），工具结果到达时参数没变也整份重算一遍。
+- [ ] **工具步骤的推送瘦身。** 改文件的一步在推送里带两份内容：参数 `input` 里一份，核心合成的对比 `diff` 里一份（Write 的整份文件逐行编码，约原文的 1.8 倍）；有 structuredPatch 的步骤另带留给旧客户端的 `patch`，和 `diff` 的 hunks 重复一份（只在核心到中枢这一段，中枢不转给手机）；连续的工具步骤同在一个工作组条目里，组里任一步变了整组重推（`helper/transcript/reducer.go` 的 `appendStep`、`helper/conv/state.go` 按条目修订号比），组越长越接近平方增长。做法：推送用的 `input` 只留短的部分并标出有没有详情，`tool.detail` 改成按对话与步骤号（或请求号）取，不再把整份参数传回去；Android（`ui/chat/ToolLooks.kt`）与 iOS（`PromptCard.swift`）的详情按步骤号缓存在会话这一层；推送粒度细到单步。另外 `Step.derive` 只用 `Look` 却让 `PresentToolMap` 连 `Detail` 一起算（`helper/transcript/present.go`），工具结果到达时参数没变也整份重算一遍。
 
 
 ## 工具

@@ -38,6 +38,15 @@ class ChatItemJsonTest {
         }
     }
 
+    /** 对照用例里还有核心下发的 `patch`：核心不再下发它时这里失败，连同 [withoutPatch] 和它的调用处一起删。 */
+    @Test
+    fun recordedItemsStillCarryPatch() {
+        assertTrue(
+            "对照用例里已经没有 patch：核心不再下发它了，删掉 withoutPatch",
+            cases().any { it.readText().contains("\"patch\"") },
+        )
+    }
+
     @Test
     fun readsTheGoFormWithZeroValuesLeftOut() {
         for (case in cases()) {
