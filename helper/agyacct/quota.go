@@ -236,12 +236,13 @@ func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 	err := cmd.Run()
-	if err != nil && stdout.Len() == 0 {
-		msg := strings.TrimSpace(stderr.String())
-		if msg != "" {
-			return nil, errors.New(msg)
+	if err != nil {
+		if msg := strings.TrimSpace(stderr.String()); msg != "" {
+			err = errors.New(msg)
 		}
-		return nil, err
+		if len(bytes.TrimSpace(stdout.Bytes())) == 0 {
+			return nil, err
+		}
 	}
 	return stdout.Bytes(), err
 }
