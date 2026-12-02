@@ -1,9 +1,11 @@
 package transcript
 
 import (
-	"github.com/dzshzx/Zeta/helper/locales"
 	"strconv"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // Reducer 把 stream-json 事件归并成 Items。
@@ -401,9 +403,10 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 	return false
 }
 
-// launchesSubagent：名为 name 的工具是发起子代理的（Task 是 Agent 的旧名，invoke_subagent 是 Antigravity 的子代理工具）。
+// launchesSubagent：名为 name 的工具是起子代理的（两种工具的表里类别是 harnessdef.ToolSubagent）。
 func launchesSubagent(name string) bool {
-	return name == "Agent" || name == "Task" || name == "invoke_subagent"
+	t, _ := harnessdef.ToolNamed(name)
+	return t.Kind == harnessdef.ToolSubagent
 }
 
 // MarkSubagent 记下工具调用 toolUseID 起了子代理 agent（输出流里的 task_started 报的），返回那一步有没有变。
