@@ -53,10 +53,18 @@ class EnvControllerTest {
             )
         hub.sessionList.sessions =
             listOf(SessionSummary("s1", "/f", "/workspace/claude", "旧会话", "", 0))
+        Harnesses.ALL.forEach {
+            environment.setAccount(it, AccountStatus(true, "old@example.invalid", null))
+        }
+        val oldAccounts = Harnesses.ALL.map { hub.accounts(Backends.LOCAL, it) }
         environment.redetect("/data/local/other/rootfs")
         assertEquals("/data/local/other/rootfs", environment.rootfsHint)
         assertNull(hub.settings.env)
-        assertNull(environment.account(Harnesses.CLAUDE))
+        // 各工具查过的登录状态和旧环境的账号清单都不要了
+        Harnesses.ALL.forEach { assertNull(environment.account(it)) }
+        Harnesses.ALL.zip(oldAccounts).forEach { (h, old) ->
+            assertNotSame(old, hub.accounts(Backends.LOCAL, h))
+        }
         assertNull(environment.ssh)
         assertEquals(emptyList<SessionSummary>(), hub.sessionList.sessions)
         assertNotSame(before, hub.current)

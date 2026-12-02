@@ -1223,6 +1223,8 @@ class ConversationHub(val platform: HubPlatform) {
         platform.dropPhones(liveConversations.mapNotNullTo(HashSet()) { it.phoneSession })
         conversationBridge?.dropDebianConversations()
         if (needsDebian(backend)) sessionList.clear()
+        // 账号清单是旧环境里的：留着的话，本机读不到账号时账号入口、登录页会显示旧环境的号
+        accountServices.keys.removeAll { needsDebian(it.backend) }
     }
 
     /** 要靠 Debian 的主机上有对话在进行：在回答、等你确认，或还有后台任务在跑（换环境会把它们一起收掉）。 */
