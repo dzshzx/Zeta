@@ -19,8 +19,8 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 
 /**
- * 列表被程序滚动（swarm 看板打开消息板时滚到最新、点 #序号定位）后，[MiuixPage] 的大标题要折叠，不能留在原处压住列表。
- * 借截图测试的 Robolectric 环境，不出图；手动滑动时的折叠由 Miuix 的顶栏自己管，这里不验。
+ * 列表被程序滚动（swarm 看板打开消息板时滚到最新、点 #序号定位）后，[MiuixPage] 的大标题要折叠，不能留在原处压住列表。 借截图测试的 Robolectric
+ * 环境，不出图；手动滑动时的折叠由 Miuix 的顶栏自己管，这里不验。
  */
 class MiuixPageCollapseTest : ShotTest() {
     @Test
