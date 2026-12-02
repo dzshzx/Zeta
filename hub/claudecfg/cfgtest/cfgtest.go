@@ -22,13 +22,29 @@ import (
 
 var (
 	buildOnce sync.Once
+	buildDir  string // 编出来的程序放的临时目录，Main 收尾时删
 	helperBin string
 	binDir    string // 里面的 claude 是 helper/claudecfg/testdata/fakeclaude
 	buildErr  error
+	inMain    bool
 )
+
+// Main 跑完 m 的测试后删掉编出来的 zeta-helper，返回 m.Run 的退出码。用本包的测试包都在 TestMain 里调它
+// （os.Exit(cfgtest.Main(m))）：程序是整个测试进程共用的一份，约 20 MB，只有测试进程结束时才知道没人用了。
+func Main(m *testing.M) int {
+	inMain = true
+	code := m.Run()
+	if buildDir != "" {
+		_ = os.RemoveAll(buildDir)
+	}
+	return code
+}
 
 // helper 编一次 zeta-helper，放在临时目录里（测试进程结束前一直用这一份）。
 func helper() (string, error) {
+	if !inMain {
+		return "", errors.New("用 cfgtest 的测试包要有 TestMain，在里面调 os.Exit(cfgtest.Main(m))：不然编出来的 zeta-helper 没人删")
+	}
 	buildOnce.Do(func() {
 		src, err := helperSource()
 		if err != nil {
@@ -45,6 +61,7 @@ func helper() (string, error) {
 			buildErr = err
 			return
 		}
+		buildDir = dir
 		helperBin, binDir = filepath.Join(dir, "zeta-helper"), filepath.Join(dir, "bin")
 		out, err := exec.Command("go", "build", "-C", src, "-o", helperBin, ".").CombinedOutput()
 		if err != nil {

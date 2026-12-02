@@ -33,7 +33,7 @@ concurrency:
 jobs:
   check:
     # 本机 runner 的 .env 给 ANDROID_HOME（已接受许可）和持久的 GRADLE_USER_HOME；托管镜像自带 ANDROID_HOME。
-    # 缺的 SDK 平台和 build-tools 由 AGP 构建时下载。JDK 和 Go 两边都由下面的 setup action 装。
+    # 缺的 SDK 平台和 build-tools 由 AGP 构建时下载。JDK 和 Go 两边都由下面的 setup action 装，Claude Code 由官方安装脚本装。
     runs-on: ${{ inputs.gate_runner == 'github-hosted' && 'ubuntu-latest' || fromJSON('["self-hosted","nerv"]') }}
     timeout-minutes: 45
     steps:
@@ -61,6 +61,23 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
+
+      # 契约测试（helper/tests/contract 和 app 的各 ContractTest）起真的 Claude Code 对着本机的假接口跑，不用登录；
+      # 找不到 claude 时它们在 CI 里只是跳过。装当时的最新版：Claude Code 升级后行为有变，最迟第二天在这里失败。
+      # 官方安装脚本核对下载包的 SHA-256，装进这个 job 的新 HOME。安装目录要进 PATH：测试按 PATH 起 claude，
+      # JVM 的 user.home 取自 passwd、不看 HOME，Kotlin 那边也靠 PATH 找到它。
+      - name: 安装 Claude Code
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
+          # 安装脚本下载约 200 MB 的程序时自己不重试，连接中途断开就整个失败：最多试三次
+          for attempt in 1 2 3; do
+            bash "$RUNNER_TEMP/claude-install.sh" latest && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/claude" --version
 
       - name: 全量检查
         env:
