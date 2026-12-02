@@ -152,7 +152,8 @@ func TestLoginFlowAcceptsPlainCodeAndCallbackURL(t *testing.T) {
 		want string
 	}{
 		{"plain_code", "4/0AeanS0examplePlainCode", "agy"},
-		{"callback_url", "https://antigravity.google/oauth-callback?code=4/0CallbackCode&scope=email", "agy-b"},
+		// 回调 URL 原样交给 agy（由它取出 code），只去掉首尾空白
+		{"callback_url", "  https://antigravity.google/oauth-callback?code=4/0CallbackCode&scope=email\n", "agy-b"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tokenPath := oauthTokenPath(home)
@@ -174,6 +175,14 @@ func TestLoginFlowAcceptsPlainCodeAndCallbackURL(t *testing.T) {
 			}
 			if res["name"] != tc.want {
 				t.Fatalf("Submit = %+v; want %s", res, tc.want)
+			}
+			// 假 agy 把读到的那一行写成令牌：核对交给它的就是去掉首尾空白的输入，存档的也是这份令牌
+			want := "tok-" + strings.TrimSpace(tc.code)
+			if got, err := os.ReadFile(tokenPath); err != nil || string(got) != want {
+				t.Fatalf("交给 agy 的授权码：令牌 %q (%v)，want %q", got, err, want)
+			}
+			if got, err := os.ReadFile(tokenSlotPath(home, tc.want)); err != nil || string(got) != want {
+				t.Fatalf("存档的令牌 %q (%v)，want %q", got, err, want)
 			}
 		})
 	}
@@ -311,8 +320,12 @@ EOF`)
 
 func verifyRelayBlocksUsageQuery(t *testing.T, home string, h *Host, store QuotaStore) {
 	t.Helper()
-	_ = h.SaveRelay(context.Background(), accounts.RelayInput{Name: "r1", Key: "k1", Create: true})
-	_ = h.Switch(context.Background(), "r1")
+	if err := h.SaveRelay(context.Background(), accounts.RelayInput{Name: "r1", Key: "k1", Create: true}); err != nil {
+		t.Fatalf("SaveRelay: %v", err)
+	}
+	if err := h.Switch(context.Background(), "r1"); err != nil {
+		t.Fatalf("Switch 到中转: %v", err)
+	}
 	_, err := QueryUsageJSON(context.Background(), home)
 	var coded interface{ Code() string }
 	if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
