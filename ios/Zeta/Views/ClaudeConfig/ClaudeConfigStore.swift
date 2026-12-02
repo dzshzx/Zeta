@@ -192,10 +192,9 @@ final class ClaudeConfigStore {
         return String(localized: "已是最新")
     }
 
-    /// 给人看的模型名：中转的清单里有就用清单的，没有按 ID 写。
+    /// 给人看的模型名：模型清单里有就用清单的标签，没有按 ID 写。
     func modelName(_ id: String) -> String {
-        if models.source == "relay",
-            let found = models.models.first(where: { $0.id == id || $0.value == id }) {
+        if let found = models.models.first(where: { $0.id == id || $0.value == id }) {
             return found.label
         }
         return ConfigLabels.readableModel(id)

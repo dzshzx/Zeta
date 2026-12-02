@@ -487,6 +487,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		return
 	}
 
+	h.refreshOpenedOptions(op, conv, sess.Harness)
 	for _, w := range op.waiters {
 		w(conv, op.convID, nil)
 	}
@@ -495,12 +496,27 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 	}
 }
 
+func (h *Hub) refreshOpenedOptions(op *openingConv, conv *chat.Conversation, harness string) {
+	if op.session.Harness != "" || harness == "" || harness == h.Harness(op.backend, "").Name {
+		return
+	}
+	o := h.options(op.backend, harness)
+	h.runTimed(chat.OpenTimeout, func(ctx context.Context) error { return conv.SetOptions(ctx, o) }, func(err error) {
+		if err != nil {
+			log.Printf("hub: failed to refresh opened options for conv %s: %v", op.convID, err)
+		}
+	})
+}
+
 func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, err error) {
 	if conv != nil {
 		h.unbindConv(conv)
 		h.closeConv(conv, nil)
-	} else if created := op.conv.Load(); created != nil {
-		h.unbindConv(created)
+	} else {
+		if created := op.conv.Load(); created != nil {
+			h.unbindConv(created)
+		}
+		h.closeIdleConnsIfAway()
 	}
 	if len(op.waiters) == 0 && len(op.chatWaiters) == 0 {
 		return
@@ -523,6 +539,7 @@ func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error)
 	}
 	notifyChatWaiters(&op.chatWaiters, nil, wrapped)
 	if op.chat == nil || h.chat != op.chat {
+		h.closeIdleConnsIfAway()
 		return
 	}
 	if op.keyOnly && isConversationGone(err) {
@@ -540,6 +557,7 @@ func (h *Hub) finishFailedOpening(op *openingConv, cwdProblem string, err error)
 	op.chat.Opening = false
 	op.chat.Problem = wrapped
 	op.chat.CwdProblem = cwdProblem
+	h.closeIdleConnsIfAway()
 }
 
 func isConversationGone(err error) bool {
@@ -651,6 +669,7 @@ func (h *Hub) cancelBackgroundOpening(convID string) {
 		op.abandoned = true
 		return true
 	})
+	h.closeIdleConnsIfAway()
 }
 
 // cancelBackgroundOpeningsForBackend 清理设备 id 上全部在途后台打开。
@@ -666,6 +685,7 @@ func (h *Hub) cancelBackgroundOpeningsForBackend(id string) {
 		op.abandoned = true
 		return true
 	})
+	h.closeIdleConnsIfAway()
 }
 
 // reopen 在新的连接上重新打开聊天窗格的对话 c（改连法、重开「连接」开关）：

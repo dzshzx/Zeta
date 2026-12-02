@@ -1,10 +1,13 @@
 package hub
 
 import (
+	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
 // 界面不在眼前时不留连接：会话列表订阅断开、列表留着上次的，聊天窗格的对话关掉后对话连接也关；
@@ -69,5 +72,89 @@ func TestAwayKeepsChatConnWhileBackgroundConvOpen(t *testing.T) {
 	h.BackgroundLeave(bgID, nil)
 	if !link.Closed() {
 		t.Fatal("后台对话关掉以后对话连接还留着")
+	}
+}
+
+// 不在眼前时后台打开失败，空闲下来的对话连接也关掉。
+func TestAwayClosesChatConnAfterFailedBackgroundOpen(t *testing.T) {
+	f := newChatFixture(t)
+	h, d, id := f.hub, f.devices, f.id
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				return nil, errors.New("session gone")
+			}
+			return nil, nil
+		})
+	}
+	h.Start()
+	h.SetAway(true)
+
+	var openErr error
+	h.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: "sid-gone"}, func(_ string, err error) {
+		openErr = err
+	})
+	if openErr == nil {
+		t.Fatal("预期后台打开失败")
+	}
+	link := f.link()
+	if link == nil || !link.Closed() {
+		t.Fatalf("后台打开失败后空闲对话连接还留着：%v", link)
+	}
+}
+
+// 不在眼前时后台打开进行中被取消，打开收尾后空闲下来的对话连接也关掉。
+func TestAwayClosesChatConnAfterCancelledBackgroundOpen(t *testing.T) {
+	d := hubtest.NewDevices()
+	openEntered := make(chan struct{})
+	release := make(chan struct{})
+	openDone := make(chan error, 1)
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				select {
+				case <-openEntered:
+				default:
+					close(openEntered)
+				}
+				<-release
+				return nil, errors.New("cancelled")
+			}
+			return nil, nil
+		})
+	}
+	ah := newAsyncHub(t, d)
+	var id string
+	ah.do(func() {
+		x, err := ah.hub.AddHost("box", "", d.Found("box"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		id = x.ID
+		ah.hub.Start()
+		ah.hub.SetAway(true)
+		ah.hub.OpenBackground(BackgroundOpenSpec{Backend: id, SessionID: "sid-cancel"}, func(_ string, err error) {
+			openDone <- err
+		})
+	})
+	<-openEntered
+
+	var link *hubtest.ChatLink
+	ah.do(func() {
+		if len(ah.hub.opening) != 1 {
+			t.Fatalf("预期有一条在途打开，实际 %d", len(ah.hub.opening))
+		}
+		convID := ah.hub.opening[0].convID
+		link = d.Chat(id)
+		ah.hub.BackgroundLeave(convID, nil)
+	})
+	close(release)
+	<-openDone
+	// 再同步一次主线程，确保 finishAbandonedOpening 已完全结束
+	ah.do(func() {})
+	if link == nil || !link.Closed() {
+		t.Fatal("取消在途后台打开并收尾后，空闲对话连接还留着")
 	}
 }

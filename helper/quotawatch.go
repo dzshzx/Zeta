@@ -20,7 +20,8 @@ type quotaBucket struct {
 	harness string
 	read    func() (quotaPush, error)
 
-	// syncMu 串行化读取磁盘与更新 last，防止并发 changedFor/watchFor 乱序覆写 last 或漏推；锁序恒为 syncMu -> mu。
+	// syncMu 串行化读取磁盘、更新 last 与写给订阅客户端，防止并发 changedFor/watchFor 乱序覆写 last 或旧快照晚到覆盖新快照；
+	// 锁序恒为 syncMu -> mu，发送时已释放 mu，不阻塞退订（gone）。
 	syncMu  sync.Mutex
 	mu      sync.Mutex
 	clients map[*core.Client]bool
@@ -90,6 +91,7 @@ func (w *quotaWatch) watchFor(c *core.Client, harness string, on bool) {
 		return
 	}
 	b.syncMu.Lock()
+	defer b.syncMu.Unlock()
 	b.mu.Lock()
 	b.clients[c] = true
 	b.mu.Unlock()
@@ -98,9 +100,6 @@ func (w *quotaWatch) watchFor(c *core.Client, harness string, on bool) {
 		b.mu.Lock()
 		b.last = encoded
 		b.mu.Unlock()
-	}
-	b.syncMu.Unlock()
-	if len(encoded) > 0 {
 		_ = c.Send(json.RawMessage(encoded))
 	}
 }
@@ -121,22 +120,20 @@ func (w *quotaWatch) gone(c *core.Client) {
 func (w *quotaWatch) changedFor(harness string) {
 	b := w.bucket(harness)
 	b.syncMu.Lock()
+	defer b.syncMu.Unlock()
 	b.mu.Lock()
 	if len(b.clients) == 0 {
 		b.mu.Unlock()
-		b.syncMu.Unlock()
 		return
 	}
 	b.mu.Unlock()
 	_, encoded := b.current()
 	if len(encoded) == 0 {
-		b.syncMu.Unlock()
 		return
 	}
 	b.mu.Lock()
 	if bytes.Equal(encoded, b.last) {
 		b.mu.Unlock()
-		b.syncMu.Unlock()
 		return
 	}
 	b.last = encoded
@@ -145,6 +142,5 @@ func (w *quotaWatch) changedFor(harness string) {
 		clients = append(clients, c)
 	}
 	b.mu.Unlock()
-	b.syncMu.Unlock()
 	_ = core.SendAll(clients, json.RawMessage(encoded))
 }

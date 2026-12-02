@@ -64,7 +64,8 @@ struct HandoffCard: View {
         case "claude-vscode": what = "VS Code"
         case "claude-desktop": what = String(localized: "Claude 桌面版")
         default:
-            guard !app.isEmpty, let tool = HarnessInfo.find(harnesses, app) else {
+            guard let harness = occupant.harness, !harness.isEmpty, app == harness,
+                  let tool = HarnessInfo.find(harnesses, harness) else {
                 return String(localized: "会话正在别处运行")
             }
             what = tool.names.cli

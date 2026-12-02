@@ -566,7 +566,9 @@ class ConversationHub(val platform: HubPlatform) {
      * 核心还没推来对话的状态（新对话还没打开）、或核心读不到默认值时，输入栏显示它（[Conversation.shownPermissionMode]）。
      */
     fun defaultPermissionMode(backend: String, harness: String = Harnesses.DEFAULT): String? =
-        claudeDefaults(backend, harness)?.let { it.permissionMode ?: "default" }
+        claudeDefaults(backend, harness)?.let {
+            it.permissionMode ?: Harnesses.desc(harness).defaultMode.ifEmpty { "default" }
+        }
 
     /** 读到或改了主机 [backend] 上 Claude Code 的默认值；正在读的那次作废。在主线程上调用。 */
     fun updateClaudeDefaults(
