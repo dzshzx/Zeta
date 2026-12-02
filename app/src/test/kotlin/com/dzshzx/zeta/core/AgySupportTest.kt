@@ -103,47 +103,53 @@ class AgySupportTest {
         assertTrue(outOnlyClaude, outOnlyClaude.contains("agy=0\n"))
     }
 
+    /**
+     * 真跑 zeta_setup_debian.sh 的 agy 一步（已装好 agy，不下载）：合并 SessionStart hook 时别的键和别的 hook 原样留着， 旧的 Zeta
+     * hook 换成新的，连跑两遍只有一条。
+     */
     @Test
     fun debianAgySettingsHookMergePreservesExistingKeys() {
-        TestDeps.require("jq", runCatching { ProcessBuilder("jq", "--version").start() }.isSuccess)
-        val settingsFile = File(temp, "settings.json")
+        TestDeps.requireJq()
+        val home = File(temp, "home")
+        val bin = File(home, ".local/bin").apply { mkdirs() }
+        File(bin, "agy").apply {
+            writeText("#!/bin/sh\necho 1.5.18\n")
+            setExecutable(true)
+        }
+        val settingsFile =
+            File(home, ".gemini/antigravity-cli/settings.json").apply { parentFile.mkdirs() }
         settingsFile.writeText(
-            """{"model":"gemini-2.5-pro","hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"custom-guard"}]}]}}""",
+            """{"model":"gemini-2.5-pro","hooks":{"PreToolUse":[{"hooks":[{"type":"command","command":"custom-guard"}]}],""" +
+                """"SessionStart":[{"hooks":[{"type":"command","command":"other-start"}]},""" +
+                """{"hooks":[{"type":"command","command":"~/.cache/zeta/bin/zeta-helper session-start"}]}]}}""",
         )
-        val debianScript = File("src/main/assets/zeta_setup_debian.sh").readText()
-        assertTrue(debianScript.contains("https://antigravity.google/cli/install.sh"))
-        assertTrue(debianScript.contains(".gemini/antigravity-cli/settings.json"))
-        // 提取并运行 zeta_setup_debian.sh 里写 settings.json 的同一段 jq 合并逻辑（连跑两遍验证幂等）
-        val hookCmd = "/home/zeta/.local/bin/zeta-helper session-start"
-        val mergeScript =
-            """
-            set -eu
-            settings=${LinuxEnv.quote(settingsFile.path)}
-            hook_cmd=${LinuxEnv.quote(hookCmd)}
-            current=$(cat "${'$'}settings")
-            printf '%s\n' "${'$'}current" | jq --arg cmd "${'$'}hook_cmd" '
-              .hooks = (.hooks // {}) |
-              .hooks.SessionStart = (
-                ((.hooks.SessionStart // []) | map(
-                  if type == "object" and (.hooks | type) == "array" then
-                    .hooks |= map(select((.command // "" | tostring | test("zeta(-dev)?-helper session-start")) | not))
-                  else . end
-                ) | map(select((type == "object" and (.hooks | type) == "array" and (.hooks | length) == 0) | not)))
-                + [{"hooks": [{"type": "command", "command": ${'$'}cmd}]}]
-              )
-            ' > "${'$'}settings.tmp" && mv "${'$'}settings.tmp" "${'$'}settings"
-            """
-                .trimIndent()
-        repeat(2) { runChecked(listOf("bash", "-c", mergeScript)) }
+        val script = File("src/main/assets/zeta_setup_debian.sh").absolutePath
+        repeat(2) {
+            runChecked(
+                listOf(
+                    "env",
+                    "-i",
+                    "HOME=${home.path}",
+                    "PATH=${bin.path}:${TestDeps.searchPath}",
+                    "bash",
+                    script,
+                    "agy",
+                ),
+            )
+        }
         val merged = Json.parseToJsonElement(settingsFile.readText()).jsonObject
         assertEquals("gemini-2.5-pro", merged.str("model"))
         val hooks = merged.obj("hooks")!!
         assertEquals(1, hooks.arr("PreToolUse")!!.size)
-        val sessionStart = hooks.arr("SessionStart")!!
-        assertEquals(1, sessionStart.size)
-        assertEquals(
-            hookCmd,
-            sessionStart[0].jsonObject.arr("hooks")!![0].jsonObject.str("command"),
+        val commands =
+            hooks.arr("SessionStart")!!.map {
+                it.jsonObject.arr("hooks")!!.single().jsonObject.str("command").orEmpty()
+            }
+        assertEquals(2, commands.size)
+        assertEquals("other-start", commands[0])
+        assertTrue(
+            commands[1],
+            commands[1].contains("zeta-helper") && commands[1].contains("session-start"),
         )
     }
 
