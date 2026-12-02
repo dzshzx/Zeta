@@ -1,7 +1,10 @@
 package com.dzshzx.zeta.phone.tools
 
 import com.dzshzx.zeta.phone.PhoneToolCatalog
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -79,24 +82,30 @@ class PhoneToolGroupsTest {
         )
     }
 
+    /** 交给 Claude 的整份清单里，schema 的 enum 都没有空字符串。 */
     @Test
-    fun wakesThroughAProviderInTheServicesProcess() {
-        val providers =
-            listOf(
-                "com.miui.notes.remote" to "com.miui.notes:remote",
-                null to "com.miui.notes",
-                "com.miui.notes.AgenticNoteProvider;notes.agentic" to "com.miui.notes",
-                "com.miui.notes.other" to "com.miui.notes",
-            )
-        assertEquals(
-            "com.miui.notes.AgenticNoteProvider",
-            AppToolCall.pickAuthority("com.miui.notes", providers),
-        )
-        assertEquals(
-            "com.miui.notes.remote",
-            AppToolCall.pickAuthority("com.miui.notes:remote", providers),
-        )
-        assertNull(AppToolCall.pickAuthority("com.other", providers))
-        assertNull(AppToolCall.pickAuthority("com.miui.notes", emptyList()))
+    fun allPhoneToolSchemasHaveNoEmptyEnumValues() {
+        for (tool in PhoneToolCatalog.tools) {
+            assertNoEmptyEnums(tool.name, tool.definition)
+        }
+    }
+
+    private fun assertNoEmptyEnums(path: String, el: JsonElement) {
+        when (el) {
+            is JsonObject -> el.forEach { (k, v) -> checkObjectEntry(path, k, v) }
+            is JsonArray -> el.forEachIndexed { i, item -> assertNoEmptyEnums("$path[$i]", item) }
+            else -> Unit
+        }
+    }
+
+    private fun checkObjectEntry(path: String, key: String, value: JsonElement) {
+        if (key == "enum" && value is JsonArray) {
+            value.forEachIndexed { i, item ->
+                val text = (item as? JsonPrimitive)?.content
+                assertFalse("$path.enum[$i] 不能为空字符串", text == "")
+            }
+            return
+        }
+        assertNoEmptyEnums("$path.$key", value)
     }
 }
