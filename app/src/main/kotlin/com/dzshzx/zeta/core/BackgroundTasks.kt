@@ -88,15 +88,21 @@ fun formatElapsed(ms: Long): String {
 
 /** 一个对话的后台任务（可观察）：清单是核心推来的（[source]），看着的任务的输出（核心推来的）按任务记在这里。「清除已结束」只是这边不再列出它们。 状态只在主线程上改。 */
 class BackgroundTasks(private val source: () -> List<BackgroundTask>) {
-    /** 用户清掉的已结束任务。 */
-    private var cleared by mutableStateOf<Set<String>>(emptySet())
+    /**
+     * 用户清掉的已结束任务：任务 id → 清掉时它的结束时间。同一个任务会再跑起来（做完的子代理被续派，任务 id 不变），
+     * 所以只藏结束时间还是那一次的；又在跑了、或者这一次也做完了，都照常列出来。
+     */
+    private var cleared by mutableStateOf<Map<String, Long?>>(emptyMap())
 
     /** 在跑的排前面（核心排好的）。 */
     val list: List<BackgroundTask>
         get() =
             source().let { all ->
-                if (cleared.isEmpty()) all else all.filterNot { it.id in cleared }
+                if (cleared.isEmpty()) all else all.filterNot { isCleared(it) }
             }
+
+    private fun isCleared(task: BackgroundTask): Boolean =
+        !task.running && task.id in cleared && cleared[task.id] == task.endedAt
 
     /** 读到的输出，按任务 id。 */
     var outputs by mutableStateOf<Map<String, TaskOutput>>(emptyMap())
@@ -111,9 +117,9 @@ class BackgroundTasks(private val source: () -> List<BackgroundTask>) {
     }
 
     fun clearFinished() {
-        val finished = list.filterNot { it.running }.map { it.id }
+        val finished = list.filterNot { it.running }
         if (finished.isEmpty()) return
-        cleared = cleared + finished
-        outputs = outputs - finished.toSet()
+        cleared = cleared + finished.associate { it.id to it.endedAt }
+        outputs = outputs - finished.map { it.id }.toSet()
     }
 }
