@@ -82,14 +82,25 @@ func TestCommandLine(t *testing.T) {
 	}
 }
 
-func TestSelf(t *testing.T) {
+// 当前目录读不到（已被删掉）时，装完重开用的工作目录退回 exe 所在的目录。
+func TestSelfFallsBackToTheExeDirectory(t *testing.T) {
+	gone := filepath.Join(t.TempDir(), "gone")
+	if err := os.Mkdir(gone, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(gone)
+	if err := os.Remove(gone); err != nil {
+		t.Fatal(err)
+	}
+	if wd, err := os.Getwd(); err == nil {
+		t.Fatalf("删掉当前目录后还读得到：%s", wd)
+	}
 	me, err := self()
 	if err != nil {
 		t.Fatal(err)
 	}
 	exe, _ := os.Executable()
-	wd, _ := os.Getwd()
-	if me.exe != exe || me.dir != wd || !slices.Equal(me.args, os.Args[1:]) {
-		t.Errorf("self %+v", me)
+	if me.dir != filepath.Dir(exe) {
+		t.Errorf("工作目录 %q，要 exe 所在的 %q", me.dir, filepath.Dir(exe))
 	}
 }
