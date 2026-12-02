@@ -343,8 +343,17 @@ func (s *State) VisibleEntries() []Entry { return VisibleEntries(s.Entries, s.Sh
 func (s *State) SetShowHidden(show bool) { s.ShowHidden = show }
 
 // SetInput 更新路径栏的当前文本，并同步未提交修改标记。
+// 处于 ProblemInvalid（上一次提交非法路径，Path 仍留在旧路径）时，只要文本改动就标为未提交，
+// 避免改回旧路径时仍停在 ProblemInvalid 且无法再次点「前往」。
 func (s *State) SetInput(text string) {
+	changed := text != s.Input
 	s.Input = text
+	if s.ProblemKind == ProblemInvalid {
+		if changed {
+			s.dirty = true
+		}
+		return
+	}
 	s.dirty = strings.TrimSpace(text) != s.Path
 }
 

@@ -256,6 +256,24 @@ func TestStateStaleResponsesAndInvalidInput(t *testing.T) {
 	if st.Status() != StatusProblem || st.ProblemKind != ProblemInvalid || st.Problem == "" || st.CanConfirm() {
 		t.Fatalf("非法路径状态不对：status=%v kind=%v problem=%q", st.Status(), st.ProblemKind, st.Problem)
 	}
+	// 同文本重设不离开 ProblemInvalid
+	st.SetInput("relative/dir")
+	if st.Status() != StatusProblem || st.HasUncommittedInput() {
+		t.Fatalf("未改输入时应保持 ProblemInvalid：status=%v dirty=%v", st.Status(), st.HasUncommittedInput())
+	}
+	// 改回旧路径 s.Path（/home/u/a/b）时应标记为未提交，允许重新按「前往」加载
+	st.SetInput("/home/u/a/b")
+	if st.Status() != StatusEditing || !st.HasUncommittedInput() || st.CanConfirm() {
+		t.Fatalf("ProblemInvalid 后改回旧路径应可重新提交：status=%v dirty=%v confirm=%v", st.Status(), st.HasUncommittedInput(), st.CanConfirm())
+	}
+	if gotPath, seqBack, ok := st.SubmitInput(); !ok || gotPath != "/home/u/a/b" {
+		t.Fatalf("改回旧路径重新提交失败：path=%q ok=%v", gotPath, ok)
+	} else {
+		st.ApplyList(seqBack, ListResult{Path: "/home/u/a/b", Entries: []Entry{{Name: "ok"}}})
+		if st.Status() != StatusReady || !st.CanConfirm() {
+			t.Fatalf("重新加载旧路径后应恢复正常：status=%v confirm=%v", st.Status(), st.CanConfirm())
+		}
+	}
 
 	// 过时的核对结果被忽略
 	_, seq3, _ := st.BeginLoad("/home/u")
