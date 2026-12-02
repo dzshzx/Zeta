@@ -628,3 +628,39 @@ func TestOpsWorkOnBeyondLimitSearchHits(t *testing.T) {
 		t.Fatalf("failures = %v", failures)
 	}
 }
+
+// 后台按会话号打开列表外的会话（说不出是哪种工具）时也不补成默认工具：conv.open 不带 harness，由核心按会话记录认；
+// 后台新开的对话照设备默认的工具。
+func TestOpenBackgroundUnknownHarnessDoesNotForceDefault(t *testing.T) {
+	var opened []map[string]any
+	d := hubtest.NewDevices()
+	d.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(c hubtest.Call) (json.RawMessage, error) {
+			if c.Method == "conv.open" {
+				opened = append(opened, c.Params)
+				pushAll(l, hubtest.Recorded("open", c.Conv()))
+			}
+			return nil, nil
+		})
+	}
+	h, _ := newHub(t, d)
+	x, err := h.AddHost("box", "", d.Found("box"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SetDefaultHarness(x.ID, sessionproto.HarnessAgy); err != nil {
+		t.Fatal(err)
+	}
+	h.OpenBackground(BackgroundOpenSpec{Backend: x.ID, SessionID: "unlisted-unknown"}, nil)
+	h.OpenBackground(BackgroundOpenSpec{Backend: x.ID}, nil)
+	if len(opened) != 2 {
+		t.Fatalf("打开了 %d 次：%v", len(opened), opened)
+	}
+	if _, has := opened[0]["harness"]; has {
+		t.Fatalf("列表外的会话补了工具：%v", opened[0])
+	}
+	if opened[1]["harness"] != sessionproto.HarnessAgy {
+		t.Fatalf("后台新开的对话没照设备默认的工具：%v", opened[1])
+	}
+}
