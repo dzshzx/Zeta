@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -211,17 +210,17 @@ func syncQuotaCache(home string) {
 	_ = accounts.Removed(s.activePath())
 }
 
-// ---------- agy /usage 与 /credits 真实额度查询 ----------
+// ---------- agy usage 真实额度查询 ----------
 
-// UsageCommandFunc 执行 `agy -p <prompt> --output-format json` 并返回标准输出；单测可替换。
+// UsageCommandFunc 执行 `agy usage --json` 并返回标准输出；单测可替换。
 var UsageCommandFunc = defaultUsageCommand
 
-func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, error) {
+func defaultUsageCommand(ctx context.Context, home string) ([]byte, error) {
 	if home == "" {
 		home = "/"
 	}
 	cmd := exec.CommandContext(ctx, "bash", "-lc",
-		`export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" -p "$1" --output-format json`, "--", prompt)
+		`export PATH="$PATH:$HOME/.local/bin"; exec "${ZETA_AGY_BIN:-agy}" usage --json`)
 	cmd.Dir = os.TempDir()
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
@@ -232,7 +231,7 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 			env = append(env, kv)
 		}
 	}
-	cmd.Env = append(env, "HOME="+home, agystore.ProbeEnvVar+"=1")
+	cmd.Env = append(env, "HOME="+home)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -247,8 +246,8 @@ func defaultUsageCommand(ctx context.Context, home, prompt string) ([]byte, erro
 	return stdout.Bytes(), err
 }
 
-// QueryUsageJSON 通过 `agy -p "/usage"` 与 `agy -p "/credits"` 查询订阅额度与 AI Credits，
-// 立即清理命令产生的临时空会话，并返回符合 accounts.ParseUsage 输入格式的 JSON。
+// QueryUsageJSON 通过 `agy usage --json` 无会话查询订阅额度，
+// 返回符合 accounts.ParseUsage 输入格式的 JSON。
 func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	if CurrentRelay(home) != "" {
 		return nil, locales.Err("errNoSubscription")
@@ -259,52 +258,12 @@ func QueryUsageJSON(ctx context.Context, home string) (json.RawMessage, error) {
 	ctx, cancel := context.WithTimeout(ctx, usageQueryTimeout)
 	defer cancel()
 
-	var (
-		usageOut, creditsOut []byte
-		usageErr             error
-		wg                   sync.WaitGroup
-	)
-	wg.Add(2)
-	go func() {
-		defer wg.Done()
-		usageOut, usageErr = runAndCleanPrompt(ctx, home, "/usage")
-	}()
-	go func() {
-		defer wg.Done()
-		creditsOut, _ = runAndCleanPrompt(ctx, home, "/credits")
-	}()
-	wg.Wait()
-
+	usageOut, usageErr := UsageCommandFunc(ctx, home)
 	rows, err := parseAgyUsageRows(usageOut, usageErr)
 	if err != nil {
 		return nil, err
 	}
-	extra := parseAgyCreditsExtra(creditsOut)
-	return marshalUsagePayload(rows, extra)
-}
-
-func runAndCleanPrompt(ctx context.Context, home, prompt string) ([]byte, error) {
-	out, err := UsageCommandFunc(ctx, home, prompt)
-	if convID := extractConversationID(out); agystore.IsSessionID(convID) {
-		_, _ = agystore.Delete(AgyDir(home), convID)
-	}
-	return out, err
-}
-
-func extractConversationID(raw []byte) string {
-	var top struct {
-		ConversationID string `json:"conversation_id"`
-	}
-	for line := range bytes.Lines(raw) {
-		trimmed := bytes.TrimSpace(line)
-		if len(trimmed) > 0 && trimmed[0] == '{' && json.Unmarshal(trimmed, &top) == nil && top.ConversationID != "" {
-			return top.ConversationID
-		}
-	}
-	if json.Unmarshal(bytes.TrimSpace(raw), &top) == nil {
-		return top.ConversationID
-	}
-	return ""
+	return marshalUsagePayload(rows)
 }
 
 type agyUsageEnvelope struct {
@@ -348,14 +307,20 @@ type outScopeName struct {
 	DisplayName string `json:"display_name"`
 }
 
-type outExtraUsage struct {
-	Enabled      bool     `json:"is_enabled"`
-	MonthlyLimit *float64 `json:"monthly_limit,omitempty"`
-	Currency     string   `json:"currency,omitempty"`
+func isAgyAuthRequired(raw []byte, runErr error) bool {
+	for _, marker := range []string{"Please sign in", "Authentication required", "accounts.google.com/o/oauth2"} {
+		if bytes.Contains(raw, []byte(marker)) {
+			return true
+		}
+		if runErr != nil && strings.Contains(runErr.Error(), marker) {
+			return true
+		}
+	}
+	return false
 }
 
 func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
-	if bytes.Contains(raw, []byte("Authentication required")) || bytes.Contains(raw, []byte("accounts.google.com/o/oauth2")) {
+	if isAgyAuthRequired(raw, runErr) {
 		return nil, locales.Err("errNoSubscription")
 	}
 	var env agyUsageEnvelope
@@ -363,7 +328,7 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
 		if runErr != nil {
 			return nil, runErr
 		}
-		return nil, errors.New("unrecognized /usage output")
+		return nil, errors.New("unrecognized agy usage output")
 	}
 	if env.Command == nil || env.Command.Data == nil {
 		if env.Error != "" {
@@ -372,7 +337,7 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
 		if runErr != nil {
 			return nil, runErr
 		}
-		return nil, errors.New("missing command.data in /usage output")
+		return nil, errors.New("missing command.data in agy usage output")
 	}
 	rows := buildOutRows(env.Command.Data.Groups)
 	markDefaultActive(rows)
@@ -488,35 +453,6 @@ func cleanAgyResetTime(raw string) string {
 	return s
 }
 
-func parseAgyCreditsExtra(raw []byte) *outExtraUsage {
-	var env struct {
-		Command *struct {
-			Data *struct {
-				RemainingCredits *float64 `json:"remaining_credits"`
-			} `json:"data"`
-		} `json:"command"`
-	}
-	if decodeJSONEnvelope(raw, &env) != nil || env.Command == nil || env.Command.Data == nil || env.Command.Data.RemainingCredits == nil {
-		return nil
-	}
-	rem := *env.Command.Data.RemainingCredits
-	if math.IsNaN(rem) || math.IsInf(rem, 0) || rem < 0 {
-		return nil
-	}
-	minor := math.Round(rem * 100)
-	if math.IsInf(minor, 0) {
-		return nil
-	}
-	if minor == 0 {
-		minor = 0 // 归一化 -0.0
-	}
-	return &outExtraUsage{
-		Enabled:      true,
-		MonthlyLimit: &minor,
-		Currency:     "credits",
-	}
-}
-
 func decodeJSONEnvelope(raw []byte, dst any) error {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 {
@@ -534,15 +470,11 @@ func decodeJSONEnvelope(raw []byte, dst any) error {
 	return errors.New("invalid json")
 }
 
-func marshalUsagePayload(rows []outUsageRow, extra *outExtraUsage) (json.RawMessage, error) {
-	limits := map[string]any{"limits": rows}
-	if extra != nil {
-		limits["extra_usage"] = extra
-	}
+func marshalUsagePayload(rows []outUsageRow) (json.RawMessage, error) {
 	payload := map[string]any{
 		"rate_limits_available": true,
 		"subscription_type":     "antigravity",
-		"rate_limits":           limits,
+		"rate_limits":           map[string]any{"limits": rows},
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

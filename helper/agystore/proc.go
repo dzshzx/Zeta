@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// ProbeEnvVar 标记 Zeta 内部拉起的一次性 agy 查询进程（如 /usage、/credits），扫描活跃会话时忽略它。
+// ProbeEnvVar 标记外部拉起的一次性 agy 查询进程，扫描活跃会话时忽略它。
 const ProbeEnvVar = "ZETA_AGY_PROBE"
 
 // Holder 是一个正打开着 ~/.gemini/antigravity-cli/presence/<id>.lock 的 agy 进程。
@@ -177,7 +177,7 @@ func IsAgySessionCmdline(argv []string) bool {
 	}
 	if len(argv) >= 2 {
 		switch argv[1] {
-		case "mcp", "models", "update", "--version", "-v", "--help", "-h":
+		case "mcp", "models", "usage", "update", "--version", "-v", "--help", "-h":
 			return false
 		case "acp":
 			return !slices.Contains(argv[2:], "--login")
