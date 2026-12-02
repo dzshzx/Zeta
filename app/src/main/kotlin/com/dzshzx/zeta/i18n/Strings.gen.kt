@@ -3251,23 +3251,16 @@ object Strings {
     /**
      * 「调整顺序」
      *
-     * 侧栏手动排序菜单里的调整顺序入口，以及调整顺序模式的顶栏标题。
+     * 侧栏手动排序时，第一组标题右侧进入调整顺序态的图标按钮无障碍说明，以及排序菜单里的入口。
      */
     fun sidebarReorder(): String = catalog.say("sidebarReorder")
 
     /**
-     * 「调整」
+     * 「长按拖动调整顺序」
      *
-     * 侧栏处于手动排序时，第一组标题右侧进入调整顺序模式的快捷按钮文字。
+     * 侧栏调整顺序态下可拖动会话行的无障碍状态说明。
      */
-    fun sidebarReorderShort(): String = catalog.say("sidebarReorderShort")
-
-    /**
-     * 「拖动调整顺序」
-     *
-     * 侧栏调整顺序模式下每行右侧拖动手柄的无障碍说明。
-     */
-    fun sidebarReorderHandle(): String = catalog.say("sidebarReorderHandle")
+    fun sidebarReorderRow(): String = catalog.say("sidebarReorderRow")
 
     /**
      * 「复制链接」

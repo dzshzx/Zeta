@@ -1,16 +1,15 @@
 package com.dzshzx.zeta.ui.pane
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
 import androidx.compose.foundation.lazy.LazyListState
@@ -30,10 +29,17 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.AwaitPointerEventScope
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerId
+import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -41,36 +47,20 @@ import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
-import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
-import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 侧栏手动排序的「调整顺序」模式：顶栏换成标题和「完成」，每行行尾换成拖动手柄。
-// 按住手柄即可在同组（「置顶」或「对话」）内拖动调整位置，靠近列表顶/底边缘时在组内自动滚屏，松手提交一次 move。
+// 侧栏手动排序的原地调序态：页面顶部、底部与分组标题保持不变，行尾也不显示拖动手柄。
+// 进入调序态后，短长按任意可拖动会话行即可浮起并在同组（「置顶」或「对话」）内拖动换位，
+// 轻滑依然正常滚动列表；拖动靠近列表顶/底边缘时在组内自动滚屏，松手提交一次 move。
 
 private val EdgeScrollZone = 56.dp
 private const val EdgeScrollMaxPxPerFrame = 18f
+private const val DragRowScale = 1.02f
 
-/** 调整顺序模式的顶部栏：标题和右侧「完成」。 */
-@Composable
-internal fun ReorderHeader(onDone: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().height(56.dp).padding(start = 20.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = Strings.sidebarReorder(),
-            style = MiuixTheme.textStyles.title4.copy(fontWeight = FontWeight.SemiBold),
-            color = MiuixTheme.colorScheme.onBackground,
-            maxLines = 1,
-            modifier = Modifier.weight(1f),
-        )
-        TopBarTextButton(text = Strings.commonDone(), onClick = onDone)
-    }
-}
+/** 调序态下按住整行触发浮起拖动的时长（短于系统默认长按，手感干脆且不干扰正常滚列表）。 */
+internal const val ReorderHoldMillis = 250L
 
 /**
  * 侧栏组内拖动排序状态：使用跨主机唯一键（[SessionSummary.pinKey]）标识会话，拖动期间在本地维护该组的预览顺序并紧贴手指偏移，松手后通过 [onCommit]
@@ -175,7 +165,7 @@ internal class SessionReorderState(
         }
     }
 
-    /** 仅当 [sessionKey] 正被拖着时清理状态（手柄离开组合被取消协程时兜底，防止状态锁死）。 */
+    /** 仅当 [sessionKey] 正被拖着时清理状态（行离开组合被取消协程时兜底，防止状态锁死）。 */
     fun cancelIfDragging(sessionKey: String) {
         if (draggingKey == sessionKey) cancel()
     }
@@ -268,13 +258,16 @@ private class ReorderRowLook(
 )
 
 @Composable
-private fun reorderRowLook(dragging: Boolean): ReorderRowLook {
-    val surface = MiuixTheme.colorScheme.surface
-    return if (dragging) ReorderRowLook(6.dp, 1f, surface, surface)
-    else ReorderRowLook(0.dp, 0f, Color.Transparent, conversationPaneContainerColor())
+private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook {
+    val colors = MiuixTheme.colorScheme
+    return when {
+        dragging -> ReorderRowLook(6.dp, 1f, colors.surface, colors.surface)
+        selected -> ReorderRowLook(0.dp, 0f, colors.surfaceContainer, colors.surfaceContainer)
+        else -> ReorderRowLook(0.dp, 0f, Color.Transparent, conversationPaneContainerColor())
+    }
 }
 
-/** 调整顺序模式下的行容器：封装浮起视觉、延迟读取的 `translationY`（拖动每帧不触发重组）、触感反馈与行尾拖动手柄；调用方经 [content] 渲染行主体内容。 */
+/** 调序态下的行容器：外观与常态会话行一致，可拖动分组内的整行支持短长按浮起拖动，拖动每帧只改 graphicsLayer 偏移和缩放，不触发重组。 */
 @Composable
 internal fun ReorderableRowFrame(
     state: SessionReorderState,
@@ -282,21 +275,36 @@ internal fun ReorderableRowFrame(
     group: List<SessionSummary>,
     sessionKey: String,
     canDrag: Boolean,
+    selected: Boolean,
     horizontalMargin: Dp,
-    startPadding: Dp,
+    horizontalPadding: Dp,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.(dragging: Boolean, ringColor: Color) -> Unit,
 ) {
     val dragging = state.isDragging(sessionKey)
-    val look = reorderRowLook(dragging)
+    val look = reorderRowLook(dragging, selected)
     val shape = remember { SquircleShape(16.dp) }
     val haptic = LocalHapticFeedback.current
+    val startNow by rememberUpdatedState {
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        state.start(groupKey, group, sessionKey)
+    }
+    val dragNow by rememberUpdatedState(state::dragBy)
+    val endNow by rememberUpdatedState(state::finish)
+    val cancelNow by rememberUpdatedState(state::cancel)
+    val disposedNow by rememberUpdatedState { state.cancelIfDragging(sessionKey) }
+    val rowHint = Strings.sidebarReorderRow()
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .zIndex(look.zIndex)
-                .graphicsLayer { translationY = if (dragging) state.dragOffsetY else 0f }
+                .graphicsLayer {
+                    translationY = if (dragging) state.dragOffsetY else 0f
+                    val scale = if (dragging) DragRowScale else 1f
+                    scaleX = scale
+                    scaleY = scale
+                }
                 .padding(horizontal = horizontalMargin, vertical = 1.5.dp),
     ) {
         Row(
@@ -306,74 +314,94 @@ internal fun ReorderableRowFrame(
                     .shadow(look.elevation, shape)
                     .clip(shape)
                     .background(look.background)
-                    .padding(
-                        start = startPadding,
-                        end = if (canDrag) 4.dp else startPadding,
-                        top = 10.dp,
-                        bottom = 10.dp,
-                    ),
+                    .semantics { if (canDrag) stateDescription = rowHint }
+                    .reorderRowDrag(
+                        enabled = canDrag,
+                        dragKey = sessionKey,
+                        onStart = { startNow() },
+                        onDrag = { dragNow(it) },
+                        onEnd = { endNow() },
+                        onCancel = { cancelNow() },
+                        onDisposed = { disposedNow() },
+                    )
+                    .padding(horizontal = horizontalPadding, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             content(dragging, look.ringColor)
-            if (canDrag) {
-                ReorderHandle(
-                    active = dragging,
-                    dragKey = sessionKey,
-                    onStart = {
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        state.start(groupKey, group, sessionKey)
-                    },
-                    onDrag = state::dragBy,
-                    onEnd = state::finish,
-                    onCancel = state::cancel,
-                    onDisposed = { state.cancelIfDragging(sessionKey) },
-                )
-            }
         }
     }
 }
 
-/** 行尾的拖动手柄：按住后无论手指略微横偏还是纯竖滑都由手柄接管纵向拖动，避免被外层侧栏横滑抢走；离开组合时通过 finally 兜底清理拖动状态。 */
-@Composable
-private fun ReorderHandle(
-    active: Boolean,
+/** 整行短长按拖动修饰符：静止按住满 [ReorderHoldMillis] 后接管手势并消费移动事件，之前滑动则放手给列表滚动或侧栏收起。 */
+private fun Modifier.reorderRowDrag(
+    enabled: Boolean,
     dragKey: Any,
     onStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onEnd: () -> Unit,
     onCancel: () -> Unit,
     onDisposed: () -> Unit,
+): Modifier {
+    if (!enabled) return this
+    return pointerInput(dragKey) {
+        try {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (!awaitReorderHold(down)) return@awaitEachGesture
+                onStart()
+                trackReorderDrag(down.id, onDrag, onEnd, onCancel)
+            }
+        } finally {
+            onDisposed()
+        }
+    }
+}
+
+/** 等待按住满 [ReorderHoldMillis]；期间松手、多指触控、已被消费或位移超过触摸阈值即放弃本次拖动。 */
+private suspend fun AwaitPointerEventScope.awaitReorderHold(down: PointerInputChange): Boolean {
+    val slop = viewConfiguration.touchSlop
+    val aborted =
+        withTimeoutOrNull(ReorderHoldMillis) {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Main)
+                val change = event.changes.firstOrNull { it.id == down.id }
+                val moved = change != null && (change.position - down.position).getDistance() > slop
+                val invalid =
+                    change == null ||
+                        !change.pressed ||
+                        change.isConsumed ||
+                        event.changes.count { it.pressed } > 1 ||
+                        moved
+                if (invalid) return@withTimeoutOrNull true
+            }
+        }
+    return aborted == null
+}
+
+/** 浮起后的持续拖动追踪：消费全部位移避免外层列表滚动或侧栏横滑抢走手势，松手提交、取消回位。 */
+private suspend fun AwaitPointerEventScope.trackReorderDrag(
+    pointerId: PointerId,
+    onDrag: (Float) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val startNow by rememberUpdatedState(onStart)
-    val dragNow by rememberUpdatedState(onDrag)
-    val endNow by rememberUpdatedState(onEnd)
-    val cancelNow by rememberUpdatedState(onCancel)
-    val disposedNow by rememberUpdatedState(onDisposed)
-    Box(
-        modifier =
-            Modifier.size(width = 40.dp, height = 44.dp).pointerInput(dragKey) {
-                try {
-                    detectDragGestures(
-                        onDragStart = { startNow() },
-                        onDragEnd = { endNow() },
-                        onDragCancel = { cancelNow() },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            dragNow(dragAmount.y)
-                        },
-                    )
-                } finally {
-                    disposedNow()
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = ZetaIcons.DragHandle,
-            contentDescription = Strings.sidebarReorderHandle(),
-            modifier = Modifier.size(18.dp),
-            tint = if (active) colors.primary else colors.onSurfaceVariantSummary,
-        )
+    try {
+        while (true) {
+            val event = awaitPointerEvent(PointerEventPass.Main)
+            val change = event.changes.firstOrNull { it.id == pointerId }
+            if (change == null || !change.pressed) {
+                change?.consume()
+                onEnd()
+                return
+            }
+            if (change.positionChanged()) {
+                val deltaY = change.positionChange().y
+                change.consume()
+                if (deltaY != 0f) onDrag(deltaY)
+            }
+        }
+    } catch (e: CancellationException) {
+        onCancel()
+        throw e
     }
 }

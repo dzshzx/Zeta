@@ -187,12 +187,17 @@ class SessionPaneShots : ShotTest() {
         }
     }
 
-    /** 手动排序下的「调整顺序」模式：顶栏换成标题和「完成」，每行右侧显示拖动手柄。 */
+    /** 手动排序下的原地调序态：顶栏、底栏与行尾状态保持原样，分组标题右侧调序图标原地变为对勾。 */
     @Test
     fun reorder() {
         val hub = hub()
         hub.sessionList.setSort(com.dzshzx.zeta.core.SessionSort.Manual)
-        shoot("pane-reorder", prepare = { tap(Strings.sidebarReorderShort()) }) { Pane() }
+        shoot(
+            "pane-reorder",
+            prepare = { tapNode(onNodeWithContentDescription(Strings.sidebarReorder())) },
+        ) {
+            Pane()
+        }
     }
 
     @Test
