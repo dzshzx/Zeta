@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"context"
 	"encoding/json"
 	"image/color"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -302,11 +304,16 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	if dir, ok := f.tt.Find("切换工作目录"); !ok || dir.W > 400 {
 		t.Errorf("工作目录那一行横跨整个顶栏、字居中了，没和标题一样靠左：%v", dir)
 	}
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box": {Path: "/home/box"},
+		"/srv/work": {Path: "/srv/work"},
+	}
 	f.click(t, "切换工作目录")
-	f.clickField(t, "/home/…")
+	f.clickField(t, "目录路径")
 	f.tt.Key(ui.Cmd, ui.KeyA)
 	f.tt.Type("/srv/work")
-	f.click(t, "确定")
+	f.click(t, "前往")
+	f.click(t, "使用此目录")
 	f.tt.Frame()
 	f.notSee(t, "Claude Code 无法启动：「box」上没有 /home/box 这个目录。请点击上方工作目录切换，或在「设备」页修改默认工作目录。")
 	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/work" || c.CwdProblem != "" {
@@ -314,6 +321,40 @@ func TestNewChatInAMissingDirectory(t *testing.T) {
 	}
 	if open := f.sent("conv.open"); len(open) == 0 || !strings.Contains(open[len(open)-1], `"cwd":"/srv/work"`) {
 		t.Fatalf("新目录里打开：%v", open)
+	}
+}
+
+func TestNewChatCwdPickerBlocksBadDirAndAllowsOffline(t *testing.T) {
+	f := newChatFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box":   {Path: "/home/box"},
+		"/srv/denied": {Path: "/srv/denied"},
+	}
+	f.devices.DirProblems = map[string]string{"/srv/denied": "无权限访问「box」上的 /srv/denied"}
+	f.click(t, "新对话")
+	f.click(t, "切换工作目录")
+	f.clickField(t, "目录路径")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type("/srv/denied")
+	f.click(t, "前往")
+	f.click(t, "使用此目录")
+	// 进不去：原因显示在列表位置、对话框不关、按钮置灰
+	f.see(t, "无权限访问「box」上的 /srv/denied")
+	if a, _ := f.tt.AccessByRole(ui.RoleButton, "使用此目录"); !a.Disabled {
+		t.Fatal("进不去时「使用此目录」应置灰")
+	}
+	// 查不成（连不上）时照常用该目录开新对话
+	f.devices.DirsErr = map[string]error{"": context.DeadlineExceeded}
+	f.devices.DirCheckErr = map[string]error{"/srv/offline": context.DeadlineExceeded}
+	f.clickField(t, "目录路径")
+	f.tt.Key(ui.Cmd, ui.KeyA)
+	f.tt.Type("/srv/offline")
+	f.click(t, "前往")
+	f.see(t, "无法浏览时仍可直接输入路径")
+	f.click(t, "使用此目录")
+	f.tt.Frame()
+	if c := f.hub.Chat(); c == nil || c.Session.Cwd != "/srv/offline" {
+		t.Fatalf("连不上时新对话应照常在目标目录打开：%+v", c)
 	}
 }
 

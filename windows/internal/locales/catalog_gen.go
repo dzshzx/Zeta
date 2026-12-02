@@ -9995,20 +9995,6 @@ func (msgs Messages) DeviceRemoveConfirm() string {
 	return Catalog.Format(msgs.locale, "deviceRemoveConfirm", nil)
 }
 
-// DeviceCwdSummary says "在该设备上新建对话时的默认工作目录，~ 表示 {home}"
-// in the language the app shows.
-//
-// 改默认工作目录对话框的说明。
-func DeviceCwdSummary(home string) string { return In(i18n.Locale()).DeviceCwdSummary(home) }
-
-// DeviceCwdSummary says "在该设备上新建对话时的默认工作目录，~ 表示 {home}"
-// in the language of msgs.
-//
-// 改默认工作目录对话框的说明。
-func (msgs Messages) DeviceCwdSummary(home string) string {
-	return Catalog.Format(msgs.locale, "deviceCwdSummary", map[string]any{"home": home})
-}
-
 // DeviceCwdVerifying says "正在检查「{device}」上的 {path} 是否可访问…"
 // in the language the app shows.
 //
@@ -10023,20 +10009,6 @@ func DeviceCwdVerifying(device string, path string) string {
 // 改默认工作目录对话框的说明：存之前正在设备上核对这个目录。
 func (msgs Messages) DeviceCwdVerifying(device string, path string) string {
 	return Catalog.Format(msgs.locale, "deviceCwdVerifying", map[string]any{"device": device, "path": path})
-}
-
-// DeviceCwdProblem says "{problem}。请更换目录，或先在设备上创建该目录。"
-// in the language the app shows.
-//
-// 改默认工作目录对话框的说明：那个目录进不去，前面是设备上查到的原因。
-func DeviceCwdProblem(problem string) string { return In(i18n.Locale()).DeviceCwdProblem(problem) }
-
-// DeviceCwdProblem says "{problem}。请更换目录，或先在设备上创建该目录。"
-// in the language of msgs.
-//
-// 改默认工作目录对话框的说明：那个目录进不去，前面是设备上查到的原因。
-func (msgs Messages) DeviceCwdProblem(problem string) string {
-	return Catalog.Format(msgs.locale, "deviceCwdProblem", map[string]any{"problem": problem})
 }
 
 // DeviceCwdUncheckedTitle says "无法核对这个目录"
@@ -16757,4 +16729,204 @@ func ClaudecfgSkillsReadonlyFooter(dirs string) string {
 // 连起来，没有时不显示这句。
 func (msgs Messages) ClaudecfgSkillsReadonlyFooter(dirs string) string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillsReadonlyFooter", map[string]any{"dirs": dirs})
+}
+
+// DirPickerDefaultCwdSummary says "「{device}」上新对话默认使用的目录"
+// in the language the app shows.
+//
+// 设备页默认工作目录选择器的副标题。
+func DirPickerDefaultCwdSummary(device string) string {
+	return In(i18n.Locale()).DirPickerDefaultCwdSummary(device)
+}
+
+// DirPickerDefaultCwdSummary says "「{device}」上新对话默认使用的目录"
+// in the language of msgs.
+//
+// 设备页默认工作目录选择器的副标题。
+func (msgs Messages) DirPickerDefaultCwdSummary(device string) string {
+	return Catalog.Format(msgs.locale, "dirPickerDefaultCwdSummary", map[string]any{"device": device})
+}
+
+// DirPickerParent says "上级目录"
+// in the language the app shows.
+//
+// 目录选择器路径栏左侧向上箭头按钮的读屏名字和悬停提示。
+func DirPickerParent() string { return In(i18n.Locale()).DirPickerParent() }
+
+// DirPickerParent says "上级目录"
+// in the language of msgs.
+//
+// 目录选择器路径栏左侧向上箭头按钮的读屏名字和悬停提示。
+func (msgs Messages) DirPickerParent() string {
+	return Catalog.Format(msgs.locale, "dirPickerParent", nil)
+}
+
+// DirPickerPathLabel says "目录路径"
+// in the language the app shows.
+//
+// 目录选择器顶部可编辑路径输入框的读屏名字和占位提示。
+func DirPickerPathLabel() string { return In(i18n.Locale()).DirPickerPathLabel() }
+
+// DirPickerPathLabel says "目录路径"
+// in the language of msgs.
+//
+// 目录选择器顶部可编辑路径输入框的读屏名字和占位提示。
+func (msgs Messages) DirPickerPathLabel() string {
+	return Catalog.Format(msgs.locale, "dirPickerPathLabel", nil)
+}
+
+// DirPickerGo says "前往"
+// in the language the app shows.
+//
+// 目录选择器路径栏有未提交修改时右侧的跳转按钮。
+func DirPickerGo() string { return In(i18n.Locale()).DirPickerGo() }
+
+// DirPickerGo says "前往"
+// in the language of msgs.
+//
+// 目录选择器路径栏有未提交修改时右侧的跳转按钮。
+func (msgs Messages) DirPickerGo() string {
+	return Catalog.Format(msgs.locale, "dirPickerGo", nil)
+}
+
+// DirPickerShortcutDefault says "默认目录"
+// in the language the app shows.
+//
+// 目录选择器快捷入口的固定第一项：设备的默认工作目录。
+func DirPickerShortcutDefault() string { return In(i18n.Locale()).DirPickerShortcutDefault() }
+
+// DirPickerShortcutDefault says "默认目录"
+// in the language of msgs.
+//
+// 目录选择器快捷入口的固定第一项：设备的默认工作目录。
+func (msgs Messages) DirPickerShortcutDefault() string {
+	return Catalog.Format(msgs.locale, "dirPickerShortcutDefault", nil)
+}
+
+// DirPickerShortcutHome says "家目录"
+// in the language the app shows.
+//
+// 目录选择器快捷入口的固定第二项：设备的家目录。
+func DirPickerShortcutHome() string { return In(i18n.Locale()).DirPickerShortcutHome() }
+
+// DirPickerShortcutHome says "家目录"
+// in the language of msgs.
+//
+// 目录选择器快捷入口的固定第二项：设备的家目录。
+func (msgs Messages) DirPickerShortcutHome() string {
+	return Catalog.Format(msgs.locale, "dirPickerShortcutHome", nil)
+}
+
+// DirPickerShortcutRoot says "根目录"
+// in the language the app shows.
+//
+// 目录选择器快捷入口的固定第三项：根目录 /。
+func DirPickerShortcutRoot() string { return In(i18n.Locale()).DirPickerShortcutRoot() }
+
+// DirPickerShortcutRoot says "根目录"
+// in the language of msgs.
+//
+// 目录选择器快捷入口的固定第三项：根目录 /。
+func (msgs Messages) DirPickerShortcutRoot() string {
+	return Catalog.Format(msgs.locale, "dirPickerShortcutRoot", nil)
+}
+
+// DirPickerShowHidden says "显示隐藏文件夹"
+// in the language the app shows.
+//
+// 目录选择器左下角的开关标签，控制是否显示以点开头的隐藏文件夹。
+func DirPickerShowHidden() string { return In(i18n.Locale()).DirPickerShowHidden() }
+
+// DirPickerShowHidden says "显示隐藏文件夹"
+// in the language of msgs.
+//
+// 目录选择器左下角的开关标签，控制是否显示以点开头的隐藏文件夹。
+func (msgs Messages) DirPickerShowHidden() string {
+	return Catalog.Format(msgs.locale, "dirPickerShowHidden", nil)
+}
+
+// DirPickerUseDir says "使用此目录"
+// in the language the app shows.
+//
+// 目录选择器右下角的确认按钮。
+func DirPickerUseDir() string { return In(i18n.Locale()).DirPickerUseDir() }
+
+// DirPickerUseDir says "使用此目录"
+// in the language of msgs.
+//
+// 目录选择器右下角的确认按钮。
+func (msgs Messages) DirPickerUseDir() string {
+	return Catalog.Format(msgs.locale, "dirPickerUseDir", nil)
+}
+
+// DirPickerLoading says "正在读取目录…"
+// in the language the app shows.
+//
+// 目录选择器正在从远程设备列文件夹时的提示文字。
+func DirPickerLoading() string { return In(i18n.Locale()).DirPickerLoading() }
+
+// DirPickerLoading says "正在读取目录…"
+// in the language of msgs.
+//
+// 目录选择器正在从远程设备列文件夹时的提示文字。
+func (msgs Messages) DirPickerLoading() string {
+	return Catalog.Format(msgs.locale, "dirPickerLoading", nil)
+}
+
+// DirPickerEmpty says "此目录没有子文件夹"
+// in the language the app shows.
+//
+// 目录选择器当前目录下没有任何子文件夹时的空态提示。
+func DirPickerEmpty() string { return In(i18n.Locale()).DirPickerEmpty() }
+
+// DirPickerEmpty says "此目录没有子文件夹"
+// in the language of msgs.
+//
+// 目录选择器当前目录下没有任何子文件夹时的空态提示。
+func (msgs Messages) DirPickerEmpty() string {
+	return Catalog.Format(msgs.locale, "dirPickerEmpty", nil)
+}
+
+// DirPickerEmptyHidden says "此目录没有可见的子文件夹"
+// in the language the app shows.
+//
+// 目录选择器当前目录下仅有隐藏文件夹且「显示隐藏文件夹」开关关着时的提示。
+func DirPickerEmptyHidden() string { return In(i18n.Locale()).DirPickerEmptyHidden() }
+
+// DirPickerEmptyHidden says "此目录没有可见的子文件夹"
+// in the language of msgs.
+//
+// 目录选择器当前目录下仅有隐藏文件夹且「显示隐藏文件夹」开关关着时的提示。
+func (msgs Messages) DirPickerEmptyHidden() string {
+	return Catalog.Format(msgs.locale, "dirPickerEmptyHidden", nil)
+}
+
+// DirPickerTruncated says "仅显示前 2000 个文件夹，可直接输入路径"
+// in the language the app shows.
+//
+// 目录选择器当前目录子文件夹超过 2000
+// 个时列表末尾的提示行。
+func DirPickerTruncated() string { return In(i18n.Locale()).DirPickerTruncated() }
+
+// DirPickerTruncated says "仅显示前 2000 个文件夹，可直接输入路径"
+// in the language of msgs.
+//
+// 目录选择器当前目录子文件夹超过 2000
+// 个时列表末尾的提示行。
+func (msgs Messages) DirPickerTruncated() string {
+	return Catalog.Format(msgs.locale, "dirPickerTruncated", nil)
+}
+
+// DirPickerOfflineHint says "无法浏览时仍可直接输入路径"
+// in the language the app shows.
+//
+// 目录选择器连不上设备时列表区重试按钮下方的辅助提示。
+func DirPickerOfflineHint() string { return In(i18n.Locale()).DirPickerOfflineHint() }
+
+// DirPickerOfflineHint says "无法浏览时仍可直接输入路径"
+// in the language of msgs.
+//
+// 目录选择器连不上设备时列表区重试按钮下方的辅助提示。
+func (msgs Messages) DirPickerOfflineHint() string {
+	return Catalog.Format(msgs.locale, "dirPickerOfflineHint", nil)
 }

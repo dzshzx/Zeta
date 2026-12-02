@@ -15,8 +15,10 @@ import (
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	comp "github.com/dzshzx/Zeta/hub/composer"
+	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatview"
+	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
@@ -68,11 +70,8 @@ type chatPane struct {
 	wait waitMark
 	// alerted 是提醒过的最后一个等回应的请求；alertNote 是正为它显示着的通知的编号，没有时为空（notify.go）。
 	alerted, alertNote string
-	// cwd 是新对话顶栏上换工作目录的对话框。
-	cwd struct {
-		open  bool
-		value string
-	}
+	// cwd 是新对话顶栏上换工作目录的远程目录选择器。
+	cwd dirpicker.Dialog
 	// earlier 是载入更早记录的情况：这边发出了请求、上次没读成的原因、那个原因能不能重试。
 	earlier struct {
 		asked  bool
@@ -344,7 +343,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 			ui.Text(c, sub).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine().
 				Ellipsis("…").Shrink(1)
 		})
-		b.OnClick(func() { p.cwd.open, p.cwd.value = true, cwd })
+		b.OnClick(func() { a.openCwdPicker(p, cwd) })
 	})
 }
 
@@ -393,16 +392,25 @@ func (p *chatPane) canSwitchHarness() bool {
 	return p != nil && p.src != nil && p.src.Conv != nil && emptyChat(p) && p.state.CanSwitchHarness() && p.src.Conv.CanSwitchHarness()
 }
 
-// cwdDialog 是新对话换工作目录的对话框：确定后在那个目录重开新对话（进不去时输入栏上方说原因）。
+// openCwdPicker 打开新对话切换工作目录的远程目录选择器：选定前经 DirChecker 核对，进不去时原因显示在列表位置不关弹窗，
+// 连不上时照常用该目录开新对话。
+func (a *Page) openCwdPicker(p *chatPane, cwd string) {
+	id := p.src.Backend
+	p.cwd.Open(dirpicker.Options{
+		Hub:      a.hub,
+		HostID:   id,
+		Title:    locales.ChatCwdTitle,
+		Summary:  func() string { return locales.ChatCwdSummary(a.hub.Name(id)) },
+		Mode:     hubpicker.ModeNewChat,
+		Current:  cwd,
+		Async:    a.async,
+		OnAccept: func(path string) { a.hub.NewChatIn(path) },
+	})
+}
+
+// cwdDialog 是新对话换工作目录的远程目录选择器。
 func (a *Page) cwdDialog(c *ui.Context, p *chatPane) {
-	if !p.cwd.open {
-		return
-	}
-	path := strings.TrimSpace(p.cwd.value)
-	summary := locales.ChatCwdSummary(a.hub.Name(p.src.Backend))
-	if widget.InputDialog(c, &p.cwd.open, locales.ChatCwdTitle(), summary, &p.cwd.value, "/home/…", locales.CommonOk(), strings.HasPrefix(path, "/")) {
-		a.hub.NewChatIn(path)
-	}
+	p.cwd.View(c)
 }
 
 // chatNotices 是输入栏上方的几句说明：工作目录进不去、连接断了、上次操作没成。会话在别处运行时输入栏换成卡片（handoffCard）。

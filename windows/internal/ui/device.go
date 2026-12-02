@@ -2,7 +2,6 @@ package ui
 
 import (
 	"errors"
-	"path"
 	"slices"
 	"strings"
 
@@ -11,10 +10,12 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/chatpage"
 	"github.com/dzshzx/Zeta/windows/internal/ui/claudecfg"
+	"github.com/dzshzx/Zeta/windows/internal/ui/dirpicker"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
@@ -33,7 +34,6 @@ type editing struct {
 	tools      map[string]*toolEditState // 各工具的配置页状态，按工具名；那台的工具描述里本版认得的每种一份
 	remote     *hub.Remote               // 配置页绑定的设备连接
 	name       string                    // 名称输入框
-	cwd        string                    // 默认工作目录输入框
 	checking   bool                      // 正在检查连接
 	check      func() string             // 上次检查的结果（显示时出字），没有时为 nil
 	changing   bool                      // 正在试着改用另一把私钥
@@ -42,17 +42,11 @@ type editing struct {
 	removing   bool                      // 正问着删不删
 	cutting    bool                      // 正问着断不断开（那台上有对话在进行）
 	naming     bool                      // 正在改名（对话框开着）
-	moving     bool                      // 正在改默认工作目录（对话框开着）
-	// 改默认工作目录时先到设备上核对（moveCwd）：verifying 是正在核对，cwdProblem 是 cwdChecked 那个目录进不去的原因；
-	// 核对不了（连不上）时 unchecked 问用户仍然保存 pendingCwd 吗，uncheckedWhy 是连不上的原因。cwdRound 每开一次对话框、
-	// 每核对一次加一，对不上的结果是过时的，不用。
-	verifying    bool
-	cwdChecked   string
-	cwdProblem   string
+	// cwdPicker 是改默认工作目录的远程目录选择器；核对不了（连不上、「连接」关着）时 unchecked 问用户仍然保存 pendingCwd 吗。
+	cwdPicker    dirpicker.Dialog
 	unchecked    bool
 	pendingCwd   string
 	uncheckedWhy string
-	cwdRound     int
 }
 
 // toolState 是工具 tool 的配置页状态；还没有时建一份空的（没有配置页）。
@@ -77,7 +71,7 @@ func (a *App) editTool(id string) string {
 // startEditing 打开一台设备的页面：输入框里放上现在的值。
 func (a *App) startEditing() {
 	x, _ := a.hub.Host(a.device)
-	a.edit = editing{name: x.CustomName, cwd: x.DefaultCwd, tool: a.hub.DefaultHarness(x.ID)}
+	a.edit = editing{name: x.CustomName, tool: a.hub.DefaultHarness(x.ID)}
 	a.acct = nil
 	a.startDeviceConfig(x)
 }
@@ -214,9 +208,7 @@ func (a *App) connectionSection(c *ui.Context, x sshlink.Host) {
 		}
 		l.Row(widget.Row{Title: locales.DeviceHome(), Value: x.Home})
 		l.Row(widget.Row{Title: locales.DeviceDefaultCwd(), Summary: x.DefaultCwd, Arrow: true, OnClick: func() {
-			a.edit.cwd, a.edit.moving = x.DefaultCwd, true
-			a.edit.verifying, a.edit.cwdProblem = false, ""
-			a.edit.cwdRound++
+			a.openCwdPicker(x)
 		}})
 		a.defaultHarnessRow(c, l, x)
 	})
@@ -276,20 +268,6 @@ func (a *App) setConnected(id string, on bool) {
 func original(x sshlink.Host) string {
 	x.CustomName = ""
 	return x.Name()
-}
-
-// normalizeCwd 把输入的目录换成绝对路径：~ 换成家目录 home；不是绝对路径的不行。
-func normalizeCwd(text, home string) (string, bool) {
-	p := strings.TrimSpace(text)
-	switch {
-	case p == "~":
-		p = home
-	case strings.HasPrefix(p, "~/"):
-		p = home + p[1:]
-	case !strings.HasPrefix(p, "/"):
-		return "", false
-	}
-	return path.Clean(p), true
 }
 
 // save 存改过的设备，存不上时说一声。
@@ -396,57 +374,35 @@ func (a *App) deviceDialogs(c *ui.Context, x sshlink.Host) {
 	}
 }
 
-// cwdDialogs 是改默认工作目录的输入框（核对时说正在核对，进不去时说原因、留着让改），和核对不了时问仍然保存吗。
+// openCwdPicker 打开改默认工作目录的远程目录选择器：选定前经 DirChecker 核对，进不去时留在选择器里红字写原因，
+// 连不上或「连接」关着时弹窗问仍然保存还是取消，未改动时直接关上。
+func (a *App) openCwdPicker(x sshlink.Host) {
+	id, name := x.ID, x.Name()
+	a.edit.cwdPicker.Open(dirpicker.Options{
+		Hub:           a.hub,
+		HostID:        id,
+		Title:         locales.DeviceDefaultCwd,
+		Summary:       func() string { return locales.DirPickerDefaultCwdSummary(name) },
+		Mode:          hubpicker.ModeDefaultCwd,
+		Current:       x.DefaultCwd,
+		SkipCheckPath: x.DefaultCwd,
+		Async:         a.async,
+		OnAccept:      func(cwd string) { a.setCwd(id, cwd) },
+		OnAskSave: func(cwd, reason string) {
+			a.edit.pendingCwd, a.edit.uncheckedWhy, a.edit.unchecked = cwd, reason, true
+		},
+	})
+}
+
+// cwdDialogs 是改默认工作目录的远程目录选择器，和核对不了时问仍然保存吗。
 func (a *App) cwdDialogs(c *ui.Context, x sshlink.Host) {
 	e := &a.edit
-	cwd, cwdOK := normalizeCwd(e.cwd, x.Home)
-	summary := locales.DeviceCwdSummary(x.Home)
-	switch {
-	case e.verifying:
-		summary = locales.DeviceCwdVerifying(x.Name(), e.cwdChecked)
-	case e.cwdProblem != "" && cwd == e.cwdChecked:
-		summary = locales.DeviceCwdProblem(e.cwdProblem)
-	}
-	if widget.InputDialog(c, &e.moving, locales.DeviceDefaultCwd(), summary, &e.cwd, x.Home, locales.CommonOk(), cwdOK && !e.verifying) {
-		a.moveCwd(x, cwd)
-	}
+	e.cwdPicker.View(c)
 	message := locales.DeviceCwdUncheckedMessage(x.Name(), e.pendingCwd, e.uncheckedWhy)
 	if widget.Alert(c, &e.unchecked, locales.DeviceCwdUncheckedTitle(), message, widget.Action{Label: locales.CommonCancel()},
 		widget.Action{Label: locales.CommonSaveAnyway(), Style: widget.Recommend}) == 1 {
 		a.setCwd(x.ID, e.pendingCwd)
 	}
-}
-
-// moveCwd 把默认工作目录改成 cwd（同手机版）：先到那台设备上看进不进得去，进得去才存；进不去时输入框留着，写明原因让改；
-// 连不上、「连接」关着时问用户仍然保存还是取消。没改时直接关上。
-func (a *App) moveCwd(x sshlink.Host, cwd string) {
-	e := &a.edit
-	if cwd == x.DefaultCwd {
-		return
-	}
-	e.moving, e.verifying, e.cwdChecked, e.cwdProblem = true, true, cwd, ""
-	e.cwdRound++
-	round := e.cwdRound
-	check := a.hub.DirChecker(x.ID)
-	a.async(func() func() {
-		problem, err := check(cwd)
-		return func() {
-			if round != e.cwdRound || !e.moving {
-				return // 对话框关了或又开了一次：这次的结果不用
-			}
-			e.verifying = false
-			switch {
-			case err != nil:
-				e.moving = false
-				e.pendingCwd, e.uncheckedWhy, e.unchecked = cwd, sshlink.Describe(err), true
-			case problem != "":
-				e.cwdProblem = problem
-			default:
-				e.moving = false
-				a.setCwd(x.ID, cwd)
-			}
-		}
-	})
 }
 
 // setCwd 存设备 id 的默认工作目录（按此刻的设置改这一项）。
