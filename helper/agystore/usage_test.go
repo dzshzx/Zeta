@@ -34,18 +34,12 @@ func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
 	)
 
 	// 写入 swarm/members.json（含协调者自己，以及在跑的 alpha 与已 kill 的 beta）
-	swarmDir := filepath.Join(agyDir, "brain", rootID, ".system_generated", "swarm")
-	if err := os.MkdirAll(swarmDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
 	membersJSON := `{"title":"Demo","members":{` +
 		`"coordinator":{"name":"coordinator","conversation_id":"` + rootID + `"},` +
 		`"alpha":{"name":"alpha","conversation_id":"` + alphaID + `"},` +
 		`"beta":{"name":"beta","conversation_id":"` + betaID + `","killed":true}` +
 		`}}`
-	if err := os.WriteFile(filepath.Join(swarmDir, "members.json"), []byte(membersJSON), 0o644); err != nil {
-		t.Fatal(err)
-	}
+	writeTestFile(t, filepath.Join(swarmDirPath(agyDir, rootID), "members.json"), membersJSON)
 
 	reader := NewUsageReader()
 	live := reader.ReadSession(agyDir, rootID)
@@ -102,5 +96,35 @@ func TestUsageReaderAndHistoryUsageCoverSubagentsAndSwarm(t *testing.T) {
 	live2 := reader.ReadSession(agyDir, rootID)
 	if got := live2.ChildModels["gemini-4-neon-medium"]; got != [3]int64{1000, 100, 4700} {
 		t.Fatalf("after append alpha = %v, want [1000 100 4700]", got)
+	}
+}
+
+func TestUsageReaderResolvesWorkerModelAndSkipsZeroTokens(t *testing.T) {
+	agyDir := t.TempDir()
+	rootID := "66666666-6666-6666-6666-666666666666"
+	childID := "77777777-7777-7777-7777-777777777777"
+
+	writeTestTranscript(t, agyDir, rootID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:01Z","model":"gemini-pro-orchestrator-neon","input_tokens":1000,"cache_read_tokens":2000,"output_tokens":100}`,
+		`{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:02Z","model":"gemini-flash-worker-agy","input_tokens":300,"cache_read_tokens":500,"output_tokens":30,"tool_calls":[{"id":"call-c","name":"invoke_subagent","args":{"TypeName":"\"research\""}}]}`,
+		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","created_at":"2026-12-02T01:00:03Z","content":"conversationId: `+childID+`"}`,
+	)
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-02T01:00:02Z","model":"gemini-4-hydrogen-high","input_tokens":0,"cache_read_tokens":0,"output_tokens":0}`,
+	)
+
+	reader := NewUsageReader()
+	live := reader.ReadSession(agyDir, rootID)
+	if live == nil {
+		t.Fatal("ReadSession 返回 nil")
+	}
+	if live.MainLatestModel != "gemini-pro-orchestrator-neon" {
+		t.Fatalf("MainLatestModel = %q, want gemini-pro-orchestrator-neon", live.MainLatestModel)
+	}
+	if live.MainTotal != [3]int64{1300, 130, 2500} {
+		t.Fatalf("MainTotal = %v, want [1300 130 2500]", live.MainTotal)
+	}
+	if len(live.ChildModels) != 0 {
+		t.Fatalf("零 token 子代理不应写入 ChildModels: %+v", live.ChildModels)
 	}
 }

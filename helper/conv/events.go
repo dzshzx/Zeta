@@ -500,8 +500,8 @@ func (c *Conversation) setSession(id string) {
 	if c.deps.SessionChanged != nil {
 		c.deps.SessionChanged(c, before, id)
 	}
-	c.refreshSwarm()
 	c.stopLiveUsagePoll()
+	c.refreshSwarm()
 	c.refreshLiveUsage()
 	c.changed()
 }

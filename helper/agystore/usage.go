@@ -1,8 +1,6 @@
 package agystore
 
 import (
-	"encoding/json"
-	"maps"
 	"path/filepath"
 	"sync"
 )
@@ -25,11 +23,17 @@ type SessionHistoryUsage struct {
 	ChildModels map[string][3]int64
 }
 
+type invokedChildCall struct {
+	callID  string
+	childID string
+}
+
 type transcriptUsageEntry struct {
 	stat            fileStat
 	total           [3]int64
 	byModel         map[string][3]int64
 	latestModel     string
+	invokedCalls    []invokedChildCall
 	invokedChildren []string
 }
 
@@ -58,40 +62,24 @@ func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	if agyDir == "" || !IsSessionID(sessionID) {
 		return nil
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 
-	mainEntry := r.readTranscriptLocked(agyDir, sessionID)
-	dbChildren := childrenMapFromRows(readDBRows(agyDir))
+	mainEntry := r.readTranscript(agyDir, sessionID)
+	dbChildren := readDBChildren(agyDir)
 
-	seen := map[string]bool{sessionID: true}
-	var queue []string
-	enqueue := func(ids []string) {
-		for _, id := range ids {
-			if IsSessionID(id) && !seen[id] {
-				seen[id] = true
-				queue = append(queue, id)
-			}
-		}
-	}
+	var seeds []string
 	if mainEntry != nil {
-		enqueue(mainEntry.invokedChildren)
+		seeds = append(seeds, mainEntry.invokedChildren...)
 	}
-	enqueue(r.readSwarmMembersLocked(agyDir, sessionID))
-	enqueue(dbChildren[sessionID])
+	seeds = append(seeds, r.readSwarmMembers(agyDir, sessionID)...)
+	seeds = append(seeds, dbChildren[sessionID]...)
 
-	childModels := map[string][3]int64{}
-	for len(queue) > 0 {
-		cid := queue[0]
-		queue = queue[1:]
-		entry := r.readTranscriptLocked(agyDir, cid)
-		if entry != nil {
-			mergeModelTokens(childModels, entry.byModel)
-			enqueue(entry.invokedChildren)
-		}
-		enqueue(r.readSwarmMembersLocked(agyDir, cid))
-		enqueue(dbChildren[cid])
-	}
+	childModels := walkDescendantUsage(
+		seeds,
+		dbChildren,
+		map[string]bool{sessionID: true},
+		func(cid string) *transcriptUsageEntry { return r.readTranscript(agyDir, cid) },
+		func(cid string) []string { return r.readSwarmMembers(agyDir, cid) },
+	)
 
 	out := &SessionUsage{ChildModels: childModels}
 	if mainEntry != nil {
@@ -101,25 +89,35 @@ func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	return out
 }
 
-func (r *UsageReader) readTranscriptLocked(agyDir, sessionID string) *transcriptUsageEntry {
+func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageEntry {
 	path := TranscriptPath(agyDir, sessionID)
 	st := statFile(path)
+	r.mu.Lock()
 	if !st.exists || !st.regular {
 		delete(r.files, path)
+		r.mu.Unlock()
 		return nil
 	}
 	if hit, ok := r.files[path]; ok && hit.stat == st {
+		r.mu.Unlock()
 		return hit
 	}
-	steps, err := readSteps(path)
+	r.mu.Unlock()
+
+	realStat, steps, err := readStepsWithStat(path)
 	if err != nil {
 		return nil
 	}
-	entry := summarizeTranscriptUsage(agyDir, sessionID, st, steps)
-	if len(r.files) >= usageCacheMaxEntries {
-		clear(r.files)
+	entry := summarizeTranscriptUsage(agyDir, sessionID, realStat, steps)
+
+	r.mu.Lock()
+	if statFile(path) == realStat {
+		if len(r.files) >= usageCacheMaxEntries {
+			clear(r.files)
+		}
+		r.files[path] = entry
 	}
-	r.files[path] = entry
+	r.mu.Unlock()
 	return entry
 }
 
@@ -128,59 +126,85 @@ func summarizeTranscriptUsage(agyDir, sessionID string, st fileStat, steps []raw
 		stat:    st,
 		byModel: map[string][3]int64{},
 	}
-	var pending callQueue
+	var realModel string
+	if m := ReadZetaMeta(agyDir, sessionID).Model; !isInternalWorkerModel(m) && realModelName(m) {
+		realModel = m
+		entry.latestModel = m
+	}
 	for _, step := range steps {
-		switch step.Type {
-		case "USER_INPUT":
-			pending = nil
-		case "PLANNER_RESPONSE":
-			inTok, outTok, cacheRead, _ := NormalizeUsage(step.InputTokens, step.OutputTokens, step.CacheReadTokens, 0, step.ThoughtTokens)
-			tok := [3]int64{inTok, outTok, cacheRead}
-			entry.total[0] += tok[0]
-			entry.total[1] += tok[1]
-			entry.total[2] += tok[2]
-			if realModelName(step.Model) {
-				addModelTokens(entry.byModel, step.Model, tok)
-				entry.latestModel = step.Model
-			}
-			pending.push(sessionID, step)
-		case "GENERIC":
-			if call, ok := pending.pop(step); ok {
-				if cid := invokedChildID(agyDir, call, step); IsSessionID(cid) {
-					entry.invokedChildren = append(entry.invokedChildren, cid)
-				}
-			}
+		if step.Type != "PLANNER_RESPONSE" {
+			continue
+		}
+		inTok, outTok, cacheRead, _ := NormalizeUsage(step.InputTokens, step.OutputTokens, step.CacheReadTokens, 0, step.ThoughtTokens)
+		tok := [3]int64{inTok, outTok, cacheRead}
+		entry.total[0] += tok[0]
+		entry.total[1] += tok[1]
+		entry.total[2] += tok[2]
+		worker := isInternalWorkerModel(step.Model)
+		model := step.Model
+		if worker && realModel != "" {
+			model = realModel
+		}
+		if !worker && realModelName(step.Model) {
+			realModel = step.Model
+			entry.latestModel = step.Model
+		}
+		if tok != [3]int64{} && realModelName(model) {
+			addModelTokens(entry.byModel, model, tok)
+		}
+	}
+	for _, c := range collectSubagentCalls(agyDir, sessionID, steps, false) {
+		if IsSessionID(c.childID) {
+			entry.invokedCalls = append(entry.invokedCalls, invokedChildCall{callID: c.callID, childID: c.childID})
+			entry.invokedChildren = append(entry.invokedChildren, c.childID)
 		}
 	}
 	return entry
 }
 
-func (r *UsageReader) readSwarmMembersLocked(agyDir, sessionID string) []string {
-	path := filepath.Join(agyDir, "brain", sessionID, ".system_generated", "swarm", "members.json")
+func swarmMembersPath(agyDir, sessionID string) string {
+	return filepath.Join(swarmDirPath(agyDir, sessionID), "members.json")
+}
+
+func (r *UsageReader) readSwarmMembers(agyDir, sessionID string) []string {
+	path := swarmMembersPath(agyDir, sessionID)
 	st := statFile(path)
+	r.mu.Lock()
 	if !st.exists || !st.regular {
 		delete(r.rosters, path)
+		r.mu.Unlock()
 		return nil
 	}
 	if hit, ok := r.rosters[path]; ok && hit.stat == st {
+		r.mu.Unlock()
 		return hit.ids
 	}
-	_, data, tooLarge, readErr := readRegularFileBounded(path, maxSwarmMembersBytes)
-	if tooLarge || readErr != "" {
+	r.mu.Unlock()
+
+	realStat, ids, ok := readSwarmMemberIDsFile(path, sessionID)
+	if !ok {
 		return nil
 	}
-	ids := parseSwarmMemberIDs(data, sessionID)
-	if len(r.rosters) >= usageCacheMaxEntries {
-		clear(r.rosters)
+
+	r.mu.Lock()
+	if statFile(path) == realStat {
+		if len(r.rosters) >= usageCacheMaxEntries {
+			clear(r.rosters)
+		}
+		r.rosters[path] = &rosterIDsEntry{stat: realStat, ids: ids}
 	}
-	r.rosters[path] = &rosterIDsEntry{stat: st, ids: ids}
+	r.mu.Unlock()
 	return ids
 }
 
-func parseSwarmMemberIDs(data []byte, selfID string) []string {
-	var roster rawSwarmRoster
-	if json.Unmarshal(data, &roster) != nil {
-		return nil
+func readSwarmMemberIDsFile(path, selfID string) (fileStat, []string, bool) {
+	st, data, _, readErr := readRegularFileBounded(path, maxSwarmMembersBytes)
+	if readErr != "" {
+		return fileStat{}, nil, false
+	}
+	roster, err := parseSwarmRoster(data)
+	if err != nil {
+		return st, nil, true
 	}
 	var ids []string
 	for _, m := range roster.Members {
@@ -188,16 +212,12 @@ func parseSwarmMemberIDs(data []byte, selfID string) []string {
 			ids = append(ids, m.ConversationID)
 		}
 	}
-	return ids
+	return st, ids, true
 }
 
 func readSwarmMemberIDsDirect(agyDir, sessionID string) []string {
-	path := filepath.Join(agyDir, "brain", sessionID, ".system_generated", "swarm", "members.json")
-	_, data, tooLarge, readErr := readRegularFileBounded(path, maxSwarmMembersBytes)
-	if tooLarge || readErr != "" {
-		return nil
-	}
-	return parseSwarmMemberIDs(data, sessionID)
+	_, ids, _ := readSwarmMemberIDsFile(swarmMembersPath(agyDir, sessionID), sessionID)
+	return ids
 }
 
 func mergeModelTokens(dst, src map[string][3]int64) {
@@ -218,34 +238,19 @@ func HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
 		return out
 	}
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
-	dbChildren := childrenMapFromRows(readDBRows(agyDir))
+	dbChildren := readDBChildren(agyDir)
 	claimed := map[string]bool{sid: true}
 
-	var pending callQueue
-	for _, st := range steps {
-		switch st.Type {
-		case "USER_INPUT":
-			pending = nil
-		case "PLANNER_RESPONSE":
-			inTok, outTok, cacheRead, _ := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
-			out.MainTotal[0] += inTok
-			out.MainTotal[1] += outTok
-			out.MainTotal[2] += cacheRead
-			pending.push(sid, st)
-		case "GENERIC":
-			call, ok := pending.pop(st)
-			if !ok {
-				continue
-			}
-			childID := invokedChildID(agyDir, call, st)
-			if !IsSessionID(childID) || claimed[childID] {
-				continue
-			}
-			totals := sumDescendantTree(agyDir, childID, dbChildren, claimed)
-			if len(totals) > 0 {
-				out.ByCall[call.id] = totals
-				mergeModelTokens(out.ChildModels, totals)
-			}
+	parent := summarizeTranscriptUsage(agyDir, sid, fileStat{}, steps)
+	out.MainTotal = parent.total
+	for _, call := range parent.invokedCalls {
+		if claimed[call.childID] {
+			continue
+		}
+		totals := sumDescendantTree(agyDir, call.childID, dbChildren, claimed)
+		if len(totals) > 0 {
+			out.ByCall[call.callID] = totals
+			mergeModelTokens(out.ChildModels, totals)
 		}
 	}
 
@@ -267,27 +272,48 @@ func HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
 }
 
 func sumDescendantTree(agyDir, rootID string, dbChildren map[string][]string, claimed map[string]bool) map[string][3]int64 {
+	return walkDescendantUsage(
+		[]string{rootID},
+		dbChildren,
+		claimed,
+		func(cid string) *transcriptUsageEntry {
+			steps, err := readSteps(TranscriptPath(agyDir, cid))
+			if err != nil {
+				return nil
+			}
+			return summarizeTranscriptUsage(agyDir, cid, fileStat{}, steps)
+		},
+		func(cid string) []string { return readSwarmMemberIDsDirect(agyDir, cid) },
+	)
+}
+
+func walkDescendantUsage(
+	seeds []string,
+	dbChildren map[string][]string,
+	seen map[string]bool,
+	readTranscript func(string) *transcriptUsageEntry,
+	readSwarm func(string) []string,
+) map[string][3]int64 {
 	totals := map[string][3]int64{}
-	queue := []string{rootID}
-	claimed[rootID] = true
+	var queue []string
 	enqueue := func(ids []string) {
 		for _, id := range ids {
-			if IsSessionID(id) && !claimed[id] {
-				claimed[id] = true
+			if IsSessionID(id) && !seen[id] {
+				seen[id] = true
 				queue = append(queue, id)
 			}
 		}
 	}
+	enqueue(seeds)
 	for len(queue) > 0 {
 		cid := queue[0]
 		queue = queue[1:]
-		if steps, err := readSteps(TranscriptPath(agyDir, cid)); err == nil {
-			entry := summarizeTranscriptUsage(agyDir, cid, fileStat{}, steps)
+		if entry := readTranscript(cid); entry != nil {
 			mergeModelTokens(totals, entry.byModel)
 			enqueue(entry.invokedChildren)
 		}
-		enqueue(readSwarmMemberIDsDirect(agyDir, cid))
+		enqueue(readSwarm(cid))
 		enqueue(dbChildren[cid])
 	}
-	return maps.Clone(totals)
+	return totals
 }

@@ -622,3 +622,20 @@ func TestHistorySubagentUsageCountsInItsTurn(t *testing.T) {
 	near(t, "turn 0 cost", turn.CostUSD, 1202e-6+1120e-6, 1e-12)
 	eq(t, "estimated", turn.CostEstimated, true)
 }
+
+func TestLiveSubagentSurvivesZeroResultAndUnknownBaseResult(t *testing.T) {
+	// 1. 零用量 result（如 /context）不应清掉运行中的后台子代理用量
+	meter := New()
+	observe(meter,
+		`{"type":"assistant","parent_tool_use_id":"toolu_bg","message":{"id":"sub_1","model":"claude-sonnet-5-5","usage":{"input_tokens":100,"output_tokens":20,"cache_read_input_tokens":500,"cache_creation_input_tokens":0}}}`,
+		`{"type":"result","subtype":"success","usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}`,
+	)
+	eq(t, "after zero result", meter.Snapshot(nil).Total, Tokens{Input: 100, Output: 20, CacheRead: 500})
+
+	// 2. 基线未知（!baseKnown，如 /clear 后首轮）仅按 own 结算主对话时，应清主对话 liveMsgs 而保留子代理 liveMsgs
+	observe(meter,
+		`{"type":"assistant","parent_tool_use_id":null,"message":{"id":"main_1","model":"claude-opus-5-5","usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}`,
+		`{"type":"result","subtype":"success","total_cost_usd":0.01,"usage":{"input_tokens":10,"output_tokens":5,"cache_read_input_tokens":0,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":900,"outputTokens":50,"cacheReadInputTokens":0,"cacheCreationInputTokens":0}}}`,
+	)
+	eq(t, "after unknown-base result", meter.Snapshot(nil).Total, Tokens{Input: 110, Output: 25, CacheRead: 500})
+}

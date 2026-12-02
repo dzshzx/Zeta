@@ -121,6 +121,8 @@ type dbCacheEntry struct {
 	rows              map[string]dbSummaryRow
 	// stamps 是 rows 各行的变化标记（SummaryRowStamps），和 rows 一起在查库时算好
 	stamps map[string]string
+	// children 是只读的父会话 → 直接子会话映射，和 rows 一起缓存，避免轮询重复全库重建
+	children map[string][]string
 }
 
 var dbCache struct {
@@ -144,6 +146,10 @@ func sqlite3Path() string {
 
 func readDBRows(agyDir string) map[string]dbSummaryRow {
 	return readDB(agyDir).rows
+}
+
+func readDBChildren(agyDir string) map[string][]string {
+	return readDB(agyDir).children
 }
 
 // readDB 是共用摘要库现在的内容，按库与 -wal 的大小、修改时刻缓存；库不在时为零值。
@@ -170,7 +176,10 @@ func readDB(agyDir string) dbCacheEntry {
 		b, _ := json.Marshal(r)
 		stamps[id] = string(b)
 	}
-	e := dbCacheEntry{dbSize: dbSize, dbMtime: dbMtime, walSize: walSize, walMtime: walMtime, rows: rows, stamps: stamps}
+	e := dbCacheEntry{
+		dbSize: dbSize, dbMtime: dbMtime, walSize: walSize, walMtime: walMtime,
+		rows: rows, stamps: stamps, children: childrenMapFromRows(rows),
+	}
 	dbCache.mu.Lock()
 	dbCache.entries[dbPath] = e
 	dbCache.mu.Unlock()

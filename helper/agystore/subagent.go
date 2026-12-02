@@ -1048,7 +1048,8 @@ func ChildTokenModels(agyDir, parentTranscript string) map[string]map[string][3]
 }
 
 func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]int64 {
-	return sumDescendantTree(agyDir, id, childrenMapFromRows(readDBRows(agyDir)), seen)
+	delete(seen, id)
+	return sumDescendantTree(agyDir, id, readDBChildren(agyDir), seen)
 }
 
 func addModelTokens(totals map[string][3]int64, model string, add [3]int64) {

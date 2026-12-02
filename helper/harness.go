@@ -442,14 +442,10 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 			if u == nil {
 				return nil
 			}
-			children := make(map[string]ctxusage.Tokens, len(u.ChildModels))
-			for m, v := range u.ChildModels {
-				children[m] = ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
-			}
 			return &ctxusage.ExternalUsage{
-				MainTotal:       ctxusage.Tokens{Input: u.MainTotal[0], Output: u.MainTotal[1], CacheRead: u.MainTotal[2]},
+				MainTotal:       agyTokens(u.MainTotal),
 				MainLatestModel: u.MainLatestModel,
-				Children:        children,
+				Children:        agyModelTokens(u.ChildModels),
 			}
 		},
 	}

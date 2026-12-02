@@ -9,15 +9,21 @@ const defaultLiveUsagePoll = 2 * time.Second
 type liveUsageState struct {
 	timer   *time.Timer
 	reading bool
+	pending bool
 	readGen int
+}
+
+func (s *liveUsageState) stopTimer() {
+	if s.timer != nil {
+		s.timer.Stop()
+		s.timer = nil
+	}
 }
 
 func (c *Conversation) stopLiveUsagePoll() {
 	c.liveUsage.readGen++
-	if c.liveUsage.timer != nil {
-		c.liveUsage.timer.Stop()
-		c.liveUsage.timer = nil
-	}
+	c.liveUsage.pending = false
+	c.liveUsage.stopTimer()
 }
 
 func (c *Conversation) liveUsagePollInterval() (time.Duration, bool) {
@@ -33,10 +39,7 @@ func (c *Conversation) liveUsagePollInterval() (time.Duration, bool) {
 func (c *Conversation) syncLiveUsagePoll() {
 	interval, ok := c.liveUsagePollInterval()
 	if !ok {
-		if c.liveUsage.timer != nil {
-			c.liveUsage.timer.Stop()
-			c.liveUsage.timer = nil
-		}
+		c.liveUsage.stopTimer()
 		return
 	}
 	if c.liveUsage.reading || c.liveUsage.timer != nil {
@@ -56,12 +59,18 @@ func (c *Conversation) syncLiveUsagePoll() {
 }
 
 // refreshLiveUsage 异步读一次落盘主会话与子会话用量，写进 usage.Tracker 并同步轮询状态。
+// 若前一次读取尚未返回，登记 pending 并在其完成后立即补读，避免回合或任务结束时的终态刷新被丢弃。
 func (c *Conversation) refreshLiveUsage() {
 	read := c.tool().LiveUsage
-	if c.session == "" || read == nil || c.liveUsage.reading {
+	if c.session == "" || read == nil {
 		c.syncLiveUsagePoll()
 		return
 	}
+	if c.liveUsage.reading {
+		c.liveUsage.pending = true
+		return
+	}
+	c.liveUsage.pending = false
 	session := c.session
 	gen := c.liveUsage.readGen
 	c.liveUsage.reading = true
@@ -75,6 +84,11 @@ func (c *Conversation) refreshLiveUsage() {
 				if c.usage.SetExternalUsage(*u) {
 					c.changed()
 				}
+			}
+			if c.liveUsage.pending {
+				c.liveUsage.pending = false
+				c.refreshLiveUsage()
+				return
 			}
 			c.syncLiveUsagePoll()
 		})
