@@ -563,19 +563,7 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 		return subagentRead(head, promptEvent, toolUseEvent), nil
 	}}
 	h, c, l := subagentHarness(t, fake)
-	marked := func() bool {
-		v, _ := c.Call(func() (any, error) {
-			for _, it := range c.r.Items {
-				for _, s := range it.Steps {
-					if s.ID == "toolu_skill" {
-						return s.Subagent, nil
-					}
-				}
-			}
-			return false, nil
-		})
-		return v == true
-	}
+	marked := func() bool { return stepOf(c, "toolu_skill").Subagent }
 	h.feed(c, l, `{"type":"assistant","message":{"id":"m9","content":[{"type":"tool_use","id":"toolu_skill","name":"Skill","input":{"skill":"code-review"}}]}}`)
 	if marked() {
 		t.Fatal("技能还没报在子代理里跑，那一步不该标成起了子代理")
@@ -596,40 +584,50 @@ func TestForkedSkillStepOpensItsSubagent(t *testing.T) {
 // 结局到了收尾。事件的字段照 2.1.333 在手机真机上对 nerv-wsl 取到的。
 func TestForkedCommandGetsAStepThatOpensItsSubagent(t *testing.T) {
 	fake := &fakeSubagent{reply: func(int, []string) ([]byte, error) {
-		head := foundHead(50, 2, false, 0)
+		head := foundHead(50, 1, false, 0)
 		head["agent_id"], head["meta"] = "", map[string]any{}
-		return subagentRead(head, promptEvent, toolUseEvent), nil
+		return subagentRead(head, promptEvent), nil
 	}}
 	h, c, l := subagentHarness(t, fake)
 	id := transcript.ForkedCommandID("ae97b81ce0b0e991b")
-	step := func() transcript.Step {
-		v, _ := c.Call(func() (any, error) {
-			for _, it := range c.r.Items {
-				for _, s := range it.Steps {
-					if s.ID == id {
-						return *s, nil
-					}
-				}
-			}
-			return transcript.Step{}, nil
-		})
-		return v.(transcript.Step)
-	}
-	h.feed(c, l,
-		`{"type":"system","subtype":"task_started","task_id":"ae97b81ce0b0e991b","description":"/code-review","task_type":"local_agent"}`,
-		`{"type":"assistant","parent_tool_use_id":"forked-command-code-review","message":{"id":"s1","content":[{"type":"text","text":"reading"}]}}`)
-	if s := step(); !s.Subagent || s.Status != transcript.ToolRunning || s.Name != "Skill" {
+	h.feed(c, l, `{"type":"system","subtype":"task_started","task_id":"ae97b81ce0b0e991b","description":"/code-review","task_type":"local_agent"}`)
+	if s := stepOf(c, id); !s.Subagent || s.Status != transcript.ToolRunning || s.Name != "Skill" {
 		t.Fatalf("task_started 报了以后该有在跑、起了子代理的技能那一步：%+v", s)
 	}
 	h.call(1, "conv.subagent", map[string]any{"conv": "a", "tool_use_id": id, "watch": true})
-	waitFor(t, "读到记录", func() bool { return fake.count() > 0 })
+	waitFor(t, "读到记录", func() bool {
+		_, last := h.subagentView(1, id)
+		return last["loaded"] == true
+	})
 	if got := fake.call(0)[3]; got != "ae97b81ce0b0e991b" {
 		t.Fatalf("交给 zeta-helper 的子代理 id：%v", got)
 	}
+	// 子代理的消息挂在 forked-command-<命令名> 下：也推给看着补出来那一步的客户端
+	h.feed(c, l,
+		`{"type":"assistant","parent_tool_use_id":"forked-command-code-review","message":{"id":"s1","content":[{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}`,
+		`{"type":"user","parent_tool_use_id":"forked-command-code-review","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"内容"}]}}`)
+	if items, _ := h.subagentView(1, id); !reflect.DeepEqual(kinds(items), []string{"work Read/success"}) {
+		t.Fatalf("输出流补上的：%v", kinds(items))
+	}
 	h.feed(c, l, `{"type":"system","subtype":"task_notification","task_id":"ae97b81ce0b0e991b","status":"completed"}`)
-	if s := step(); s.Status != transcript.ToolSuccess || !s.Subagent {
+	if s := stepOf(c, id); s.Status != transcript.ToolSuccess || !s.Subagent {
 		t.Fatalf("结局到了那一步该做完：%+v", s)
 	}
+}
+
+// stepOf 是主列表里 id 那一步（没有时是零值）。
+func stepOf(c *Conversation, id string) transcript.Step {
+	v, _ := c.Call(func() (any, error) {
+		for _, it := range c.r.Items {
+			for _, s := range it.Steps {
+				if s.ID == id {
+					return *s, nil
+				}
+			}
+		}
+		return transcript.Step{}, nil
+	})
+	return v.(transcript.Step)
 }
 
 // 不是斜杠命令的子代理（没有调用、说明也不以 / 开头）不补步骤。

@@ -49,6 +49,7 @@ type subagentTracker struct {
 	used         int                     // 看过的次序，留哪几个按它
 	ids          recent                  // Agent 调用 → 子代理 id（task_started 的 task_id、Agent 结果里的 agentId）
 	ended        recent                  // 子代理 id → task_notification 报的结局
+	parents      recent                  // 直接输入的命令的子代理消息挂的 parent_tool_use_id → 补出来的调用（见 observeTask）
 	pastSessions []string
 	pace         subagentPace // 零值时用 defaultSubagentPace；测试里调快
 }

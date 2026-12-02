@@ -35,7 +35,8 @@ func (c *Conversation) observeSubagents(e event, line []byte) {
 			c.observeTask(e.Subtype, s)
 		}
 	case (e.Type == "assistant" || e.Type == "user") && e.Message != nil && e.ParentToolUseID != "":
-		l := c.subagents.logs[e.ParentToolUseID]
+		// 直接输入的命令的子代理挂在 forked-command-<命令名> 下，查看页认的是补出来的调用
+		l := c.subagents.logs[cmp.Or(c.subagents.parents.get(e.ParentToolUseID), e.ParentToolUseID)]
 		if l != nil && len(l.watchers) > 0 &&
 			l.t.observeLive(subagentEvent{Type: e.Type, Message: *e.Message, ToolUseResult: e.ToolUseResult}) {
 			c.publishSubagent(l)
@@ -63,14 +64,14 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		}
 		toolUse := s.ToolUseID
 		if toolUse == "" {
-			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandCall）
+			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandEvents）
 			name, ok := transcript.ForkedCommandName(s.Description)
 			if !ok {
 				return
 			}
 			toolUse = transcript.ForkedCommandID(s.TaskID)
-			c.r.ApplyAssistant(transcript.ForkedCommandCall(toolUse, name), false)
-			c.changed()
+			c.r.ApplyAssistant(transcript.ForkedCommandCall(s.TaskID, name), false)
+			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
 		c.subagents.ids.put(toolUse, s.TaskID)
 		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
@@ -83,10 +84,10 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		return
 	}
 	c.subagents.ended.put(s.TaskID, s.Status)
-	if id := c.subagents.ids.keyOf(s.TaskID); transcript.IsForkedCommand(id) {
+	if transcript.IsForkedCommand(c.subagents.ids.keyOf(s.TaskID)) {
 		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id
-		c.r.ApplyUser(transcript.ForkedCommandResult(id, s.Status != "completed"), false,
-			transcript.UserOptions{Result: &transcript.ToolUseResult{AgentID: s.TaskID}})
+		m, opts := transcript.ForkedCommandResult(s.TaskID, s.Status != "completed")
+		c.r.ApplyUser(m, false, opts)
 		c.changed()
 	}
 	for _, l := range c.subagents.logs {
