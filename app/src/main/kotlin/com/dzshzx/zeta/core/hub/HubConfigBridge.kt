@@ -195,7 +195,6 @@ interface ConfigHubBridge {
                 "sessions.export",
                 "sessions.lookup",
                 "conv.image",
-                "accounts.logout",
             )
 
         /** 是否属于 `hub/mobile` `core` 路由允许透传给远端设备核心的方法。 */

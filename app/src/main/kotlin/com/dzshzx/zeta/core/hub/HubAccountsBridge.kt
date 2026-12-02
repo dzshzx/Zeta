@@ -103,6 +103,12 @@ interface AccountsHubBridge {
 
     fun closeQuota(backend: String, harness: String)
 
+    /**
+     * 退出主机 [backend] 上工具 [harness] 在用的登录（中枢 `accounts.logout`：怎么退由核心按工具定，做完中枢重读账号与额度）。
+     * 阻塞到退完，别在主线程上调用；没退成时抛出，message 是原因。
+     */
+    fun logout(backend: String, harness: String)
+
     fun close()
 }
 
@@ -343,6 +349,11 @@ class HubAccountsBridge(
         rpcExecutor.shutdownNow()
         relayExecutor.shutdownNow()
         readExecutor.shutdownNow()
+    }
+
+    override fun logout(backend: String, harness: String) {
+        clientProvider()
+            .call("accounts.logout", targetParams(track(backend, harness)), LOGOUT_TIMEOUT_MS)
     }
 
     private fun track(backend: String, harness: String): AccountTarget =
@@ -624,6 +635,9 @@ class HubAccountsBridge(
 
     companion object {
         private const val RELAY_OP_TIMEOUT_MS = 60_000L
+
+        /** 退出登录最多等多久：中枢等核心最多约 2 分钟（hub/mobile 的 logoutTimeout），这里多留一点。 */
+        private const val LOGOUT_TIMEOUT_MS = 150_000L
 
         /** 等账号重读完最多多久：中枢读一次账号最多等 2 分钟（hub/accounts 的 opTimeout），界面不等那么久，到点用读到的。 */
         private const val READ_TIMEOUT_MS = 60_000L

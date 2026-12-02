@@ -202,7 +202,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `accounts.login_start` | | 在这台主机上登录一个新号：先同 `accounts.prepare_login` 把在用的号存档并退出登录，再起 `claude auth login`（登录 shell 的环境），`result` 是 `{url, name}`：授权网址和登录后新号的名字（没登录过时 `name` 为空）。客户端打开网址、让用户把授权码贴回来。账号页上在用的号登录已失效时的「重新登录」走的也是它：失效的号照常存档，同一个号登回来时 `accounts.login_code` 记下新号用的是 `accounts.save` 的做法，仍记在原来的名字下。核心里同时只有一个登录，再开始时结束上一个；15 分钟没交成授权码就结束它 |
 | `accounts.login_code` | `code` | 把授权码交给在等的登录命令，最多等 1 分钟。成功时记下新号（同 `accounts.save`），`result` 是 `{name}`。出错时 `code` 为 `login_incomplete`：授权码不完整（少了 `#` 和后半段），登录还在等，改了再交；`no_login`：没有在等的登录（没开始、取消了、超时），要重新开始；不带 `code` 的（码没被接受、登录命令出错）登录已经结束，也要重新开始 |
 | `accounts.login_cancel` | | 结束正在进行的登录，没有时什么也不做。在用的号已经存档，换号能换回去 |
-| `accounts.logout` | | 退出这台主机上在用的登录：Claude Code 在登录 shell 里跑 `claude auth logout`；Antigravity 删掉在用的令牌、撤下在用的中转并恢复中转前的设置（等它的对话进程都闲下来）。手机版的「退出登录」用它 |
+| `accounts.logout` | | 退出这台主机上在用的登录：Claude Code 在登录 shell 里跑 `claude auth logout`；Antigravity 删掉在用的令牌、撤下在用的中转并恢复中转前的设置（等它的对话进程都闲下来）。手机版本机环境页的「退出登录」经中枢的同名方法用它（做完中枢重读账号与额度） |
 | `accounts.relay_save` | `name`、`baseUrl`、`key`、`model`、`create` | 添加（`create` 为真；名字不能和已有的账号、中转重名，要填 `key`）或修改一个中转：`baseUrl` 要是 http(s)，`key` 修改时为空表示不改，`model` 为空是不设默认模型 |
 | `accounts.relay_remove` | `name` | 删掉一个不在用的中转（在用的拒绝）：设置文件和 Zeta 给它写的密钥文件（别的中转也读它时留着） |
 | `accounts.relay_models` | `name`、`baseUrl`、`key` | 用这组地址和密钥拉中转的模型列表（`GET <baseUrl>/v1/models`，`x-api-key` 和 `Authorization: Bearer` 两个头都带，同 Claude Code），`result` 是 `{models}`，每项 `{id, displayName}`；`key` 为空时用已保存的中转 `name` 的密钥文件。Anthropic（`data[].id`、`display_name`）和 OpenAI（`data[].id`）两种返回都认，响应最多 4 MB、20 秒超时、跨源的重定向不跟；出错说原因（鉴权失败、没有这个接口、别的状态码、超时、连不上、不是模型列表），不带密钥。结果不存 |

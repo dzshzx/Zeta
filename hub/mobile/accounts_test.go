@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"sync"
 	"testing"
@@ -17,6 +18,8 @@ type fakeAccounts struct {
 	calls   []hubtest.Call
 	// ended：在用的登录已经结束（账号带 loginEnded，额度答 loginEnded）。
 	ended bool
+	// logoutErr 不为空时 accounts.logout 答这个出错
+	logoutErr error
 }
 
 func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
@@ -26,6 +29,11 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 	switch call.Method {
 	case "accounts.switch":
 		f.current = call.Str("name")
+	case "accounts.logout":
+		if f.logoutErr != nil {
+			return nil, f.logoutErr
+		}
+		f.current = ""
 	case "accounts.login_start":
 		return json.RawMessage(`{"url":"https://claude.ai/oauth/authorize?x=1"}`), nil
 	case "accounts.relay_models":
@@ -46,7 +54,7 @@ func (f *fakeAccounts) answer(call hubtest.Call) (json.RawMessage, error) {
 		list := map[string]any{"accounts": []any{acct("a"), acct("b")},
 			"relays": []any{map[string]any{"name": "r1", "baseUrl": "https://r1", "hasKey": true, "keyEditable": false,
 				"current": f.current == "r1"}}}
-		if f.current != "r1" {
+		if f.current != "r1" && f.current != "" {
 			list["current"] = acct(f.current)
 		}
 		return json.Marshal(list)
@@ -214,4 +222,22 @@ func TestAccountsLoginEnded(t *testing.T) {
 		v.QuotaSnapshot != nil {
 		t.Fatalf("额度 %+v，快照 %+v", v.Quota, v.QuotaSnapshot)
 	}
+}
+
+// 退出登录：交给设备的核心（accounts.logout），做完重读账号；没退成时出错是核心给的原因。
+func TestAccountsLogout(t *testing.T) {
+	c, id, changed, f := accountsCore(t)
+	call[map[string]bool](t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})
+	if got := f.called("accounts.logout"); len(got) != 1 {
+		t.Fatalf("交给核心的退出登录：%v", got)
+	}
+	until(t, c, changed, func() bool {
+		st, loaded := c.hub.Remote(id).AccountsFor("").State()
+		return loaded && st.Current == nil
+	})
+
+	f.mu.Lock()
+	f.logoutErr = errors.New("disk full")
+	f.mu.Unlock()
+	failed(t, c, "accounts.logout", map[string]string{"id": id, "harness": "claude"})
 }

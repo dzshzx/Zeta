@@ -263,5 +263,7 @@ internal class FakeAccountsBridge : AccountsHubBridge {
 
     override fun closeQuota(backend: String, harness: String) = Unit
 
+    override fun logout(backend: String, harness: String) = Unit
+
     override fun close() = Unit
 }
