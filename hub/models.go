@@ -45,11 +45,6 @@ func ModelCatalogFresh(ready bool, catalog coreapi.ModelCatalog, readAt, now tim
 	return now.Sub(readAt) < ModelCatalogTTL(ready, catalog)
 }
 
-// Models 问这台设备上的 Claude Code 有哪些模型（设置里默认模型的下拉用）。阻塞，在后台 goroutine 上调用。
-func (r *Remote) Models(ctx context.Context, cwd string) ([]chat.ModelOption, error) {
-	return r.ModelsFor(ctx, cwd, sessionproto.HarnessClaude)
-}
-
 // ModelsFor 问这台设备上指定 harness（"claude" 或 "agy"）有哪些模型：开一个不发消息的临时对话调 conv.prepare 等清单推来。
 func (r *Remote) ModelsFor(ctx context.Context, cwd, harness string) ([]chat.ModelOption, error) {
 	conv, err := r.conn.client.Open(ctx, chat.Spec{Cwd: cwd, Harness: sessionproto.NormalizeHarness(harness)})

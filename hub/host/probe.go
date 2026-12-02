@@ -5,6 +5,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -28,22 +29,30 @@ type Found struct {
 	MatchedKey string
 }
 
-// DefaultHarness 返回根据探测结果推荐的默认 CLI 工具：仅安装了 agy 时为 "agy"，其余默认为 "claude"。
-func (f Found) DefaultHarness() string {
-	if f.Claude == "" && f.Agy != "" {
-		return sessionproto.HarnessAgy
-	}
-	return sessionproto.HarnessClaude
+// versions 是各工具探测到的版本，键是工具名。
+func (f Found) versions() map[string]string {
+	return map[string]string{sessionproto.HarnessClaude: f.Claude, sessionproto.HarnessAgy: f.Agy}
 }
 
-// Summary 是给人看的一行：已检测到的 CLI 版本和系统。
+// DefaultHarness 是根据探测结果推荐的默认 CLI 工具：按 harnessdef.All 的先后（默认工具在最前）第一个装了的，都没装时是默认工具。
+func (f Found) DefaultHarness() string {
+	v := f.versions()
+	for _, h := range harnessdef.All {
+		if v[h.Name()] != "" {
+			return h.Name()
+		}
+	}
+	return harnessdef.Default.Name()
+}
+
+// Summary 是给人看的一行：已检测到的 CLI 版本（工具描述里的名字加版本号）和系统。
 func (f Found) Summary() string {
 	var parts []string
-	if f.Claude != "" {
-		parts = append(parts, "Claude Code "+f.Claude)
-	}
-	if f.Agy != "" {
-		parts = append(parts, "Antigravity "+f.Agy)
+	v := f.versions()
+	for _, h := range harnessdef.All {
+		if version := v[h.Name()]; version != "" {
+			parts = append(parts, h.Info().Names.Title+" "+version)
+		}
 	}
 	if f.System != "" {
 		parts = append(parts, f.System)
