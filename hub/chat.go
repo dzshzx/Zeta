@@ -337,11 +337,11 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
 	api := coreapi.New(c)
-	for _, info := range h.fetchHarnesses(qctx, c, api) {
-		if sessionproto.KnownHarness(info.Name) {
-			_ = api.WithHarness(info.Name).WatchQuota(qctx, true)
-		}
+	// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
+	for _, info := range builtinHarnesses {
+		_ = api.WithHarness(info.Name).WatchQuota(qctx, true)
 	}
+	h.fetchHarnesses(qctx, c, api)
 }
 
 // reopenStale 在当前连接仍存活（ctx 未取消且代次未过期）时，按退避持续重试重新打开所有 stale 对话。

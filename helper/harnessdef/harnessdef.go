@@ -27,37 +27,15 @@ type Harness interface {
 }
 
 // Caps 是一种工具能做的事。为假的，核心里对应的入口（对话的方法、配置的方法）答「这个工具没有」，推送里不带。
+// 各端也要知道的那些就是工具描述里的能力（sessionproto.HarnessCaps，原样下发），这里另加只有核心用的几项。
 type Caps struct {
+	sessionproto.HarnessCaps
 	// Rewind：编辑、重新生成、删一轮、还原代码、分支
 	Rewind bool
-	// MCPControl：对话里经控制请求看和改 MCP 服务器（conv.mcp_*）
-	MCPControl bool
-	// Sandbox：起进程时可选沙箱（conv.set_sandbox）
-	Sandbox bool
-	// AllowAll：本对话全部放行（conv.set_allow_all）
-	AllowAll bool
-	// AutoTitle：新对话一轮结束后请工具起标题
-	AutoTitle bool
 	// ShellContext：! 命令的输出交回给进程，进上下文
 	ShellContext bool
 	// CarriedUsage：会话记录里记着累计用量（cost-state），续上会话时接着累计
 	CarriedUsage bool
-	// ContextWindow：新对话默认值里能设上下文窗口（自动压缩按它算）
-	ContextWindow bool
-	// AutoMemory：有自动记忆（开关、记忆目录里的索引 MEMORY.md）
-	AutoMemory bool
-	// SkillToggle：Skill 能单独启停
-	SkillToggle bool
-	// ToolPermission：新对话默认值里能设默认工具放行
-	ToolPermission bool
-	// AutoCompact：有自动压缩，设备设置里的自动压缩和压缩时机对它起作用（起进程时带上对应的环境变量）
-	AutoCompact bool
-	// RuleFiles：记忆页列规则目录里的规则文件，不是自动记忆
-	RuleFiles bool
-	// InProcessQuota：额度在对话进程里问（conv.Harness.QueryQuota）
-	InProcessQuota bool
-	// SubagentEffort：Subagent 定义里认 effort
-	SubagentEffort bool
 }
 
 // Launch 是起对话进程要的：对话自己的状态和起进程用的客户端设置。哪种工具用不到的项不看。
@@ -146,8 +124,10 @@ func (claude) Name() string        { return sessionproto.HarnessClaude }
 func (claude) DisplayName() string { return "Claude Code" }
 
 func (claude) Caps() Caps {
-	return Caps{Rewind: true, MCPControl: true, AutoTitle: true, ShellContext: true, CarriedUsage: true,
-		ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true, SubagentEffort: true}
+	return Caps{Rewind: true, ShellContext: true, CarriedUsage: true, HarnessCaps: sessionproto.HarnessCaps{
+		MCPPanel: true, AutoTitle: true, ContextWindow: true, AutoMemory: true, SkillToggle: true, AutoCompact: true,
+		SubagentEffort: true, Effort: sessionproto.EffortFixed, EffortLevels: sessionproto.EffortLevels,
+	}}
 }
 
 // LaunchArgs：没指定模型时不带 --model，接着已有会话时 Claude Code 照记录用原来的模型。
@@ -185,7 +165,11 @@ type agy struct{}
 func (agy) Name() string        { return sessionproto.HarnessAgy }
 func (agy) DisplayName() string { return "Antigravity" }
 func (agy) Caps() Caps {
-	return Caps{Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true}
+	return Caps{HarnessCaps: sessionproto.HarnessCaps{
+		Sandbox: true, AllowAll: true, ToolPermission: true, RuleFiles: true, InProcessQuota: true,
+		Effort: sessionproto.EffortPerModel,
+		Pages:  []string{sessionproto.PageAgySettings, sessionproto.PageAgyPlugins, sessionproto.PageAgyHooks, sessionproto.PageAgySidecars},
+	}}
 }
 
 // LaunchArgs 是传给 zeta-helper agy-bridge 的参数。

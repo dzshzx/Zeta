@@ -3,11 +3,12 @@ package claudecfg
 import (
 	"cmp"
 	"encoding/json"
-	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -78,7 +79,7 @@ func agyDefaultsOf(s *object) Defaults {
 	return Defaults{
 		Model:          nonBlank(s, "model"),
 		PermissionMode: agyModeToZeta(strings.TrimSpace(agentMode), hasAgentMode),
-		ToolPermission: cmp.Or(nonBlank(s, "toolPermission"), AgyToolRequestReview),
+		ToolPermission: cmp.Or(nonBlank(s, "toolPermission"), harnessdef.AgyToolRequestReview),
 		Efforts:        []ModelEffort{},
 	}
 }
@@ -167,17 +168,6 @@ func AgyDefaultModeFromSettings(data []byte) string {
 	return agyModeToZeta(agentMode, hasAgentMode)
 }
 
-// Antigravity 的工具放行（settings.json 的 toolPermission）取值。
-const (
-	AgyToolRequestReview    = "request-review"
-	AgyToolProceedInSandbox = "proceed-in-sandbox"
-	AgyToolAlwaysProceed    = "always-proceed"
-	AgyToolStrict           = "strict"
-)
-
-// AgyToolPermissions 是 toolPermission 能写的四个取值，按配置页的顺序：照工具描述（harnessdef）里的。
-var AgyToolPermissions = harnessdef.Agy.Info().ToolPermissions
-
 // AgyToolPermissionFromSettings 从 settings.json 的 JSON 解析默认工具放行；没写时是 agy 的默认 request-review，
 // 文件不是 JSON 时为空。
 func AgyToolPermissionFromSettings(data []byte) string {
@@ -187,7 +177,7 @@ func AgyToolPermissionFromSettings(data []byte) string {
 	if json.Unmarshal(data, &raw) != nil {
 		return ""
 	}
-	return cmp.Or(strings.TrimSpace(raw.ToolPermission), AgyToolRequestReview)
+	return cmp.Or(strings.TrimSpace(raw.ToolPermission), harnessdef.AgyToolRequestReview)
 }
 
 func agyModeToZeta(agentMode string, hasAgentMode bool) string {

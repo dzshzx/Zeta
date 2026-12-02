@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 func TestAgyDefaultsAndNoClaudeKeys(t *testing.T) {
@@ -284,7 +285,7 @@ func TestAgyDefaultModeAndToolPermissionIndependent(t *testing.T) {
 		t.Fatal("agy 的默认模式不该收 bypassPermissions")
 	}
 
-	for _, perm := range AgyToolPermissions {
+	for _, perm := range harnessdef.Agy.Info().ToolPermissions {
 		if d, err = s.SetDefaultToolPermission(perm); err != nil || d.ToolPermission != perm || d.PermissionMode != "auto" {
 			t.Fatalf("改默认工具放行为 %s：%+v %v", perm, d, err)
 		}

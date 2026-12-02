@@ -82,7 +82,7 @@ func TestInfo(t *testing.T) {
 // checkCaps：能力照 Caps，思考强度的分档自洽，有记忆索引的才有自动记忆。
 func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
 	t.Helper()
-	if !reflect.DeepEqual(info.Caps, capsInfoWith(h.Caps(), info.Caps)) {
+	if !reflect.DeepEqual(info.Caps, h.Caps().HarnessCaps) {
 		t.Errorf("%s 的能力没照 Caps：%+v", info.Name, info.Caps)
 	}
 	fixed := info.Caps.Effort == sessionproto.EffortFixed
@@ -138,13 +138,6 @@ func checkSubagentModels(t *testing.T, info sessionproto.HarnessInfo) {
 			t.Errorf("%s 的模型 %q 没有叫法", info.Name, m.Value)
 		}
 	}
-}
-
-// capsInfoWith 是 c 在描述里的样子，分档和配置页照 got（那两项不从 Caps 来）。
-func capsInfoWith(c Caps, got sessionproto.HarnessCaps) sessionproto.HarnessCaps {
-	want := capsInfo(c)
-	want.Effort, want.EffortLevels, want.Pages = got.Effort, got.EffortLevels, got.Pages
-	return want
 }
 
 func checkLabel(t *testing.T, what, label, code string) {

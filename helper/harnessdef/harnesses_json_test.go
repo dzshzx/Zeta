@@ -13,11 +13,7 @@ import (
 // 不起 zeta-hub 时也能同步读到。它要和 Info() 一字不差；改了描述后重新生成：
 // UPDATE_GOLDEN=1 go test -run TestHarnessesJSON ./harnessdef（在 helper/ 下），提交前看 git diff。
 func TestHarnessesJSON(t *testing.T) {
-	out := sessionproto.HarnessesReply{}
-	for _, h := range All {
-		out.Harnesses = append(out.Harnesses, h.Info())
-	}
-	want, err := json.MarshalIndent(out, "", "  ")
+	want, err := json.MarshalIndent(sessionproto.HarnessesReply{Harnesses: Infos()}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}

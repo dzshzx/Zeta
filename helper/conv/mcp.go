@@ -113,9 +113,9 @@ func scopeArg(scope string) any {
 	return scope
 }
 
-// mcpProcess 是发 MCP 控制请求的进程：工具不支持时（Caps.MCPControl）出错；还没起进程时照 conv.prepare 起一个。
+// mcpProcess 是发 MCP 控制请求的进程：工具不支持时（Caps.MCPPanel）出错；还没起进程时照 conv.prepare 起一个。
 func (c *Conversation) mcpProcess(client int) (*process, error) {
-	if !c.def().Caps().MCPControl {
+	if !c.def().Caps().MCPPanel {
 		return nil, errMCPClaudeOnly
 	}
 	if c.proc == nil {

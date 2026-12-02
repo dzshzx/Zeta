@@ -1,7 +1,6 @@
 package claudecfg
 
 import (
-	"slices"
 	"strings"
 	"testing"
 
@@ -60,9 +59,5 @@ func TestDescribedPathsMatchSpec(t *testing.T) {
 		if !strings.HasPrefix(spec.settingsPath(home), at(files.ConfigDir)+"/") {
 			t.Errorf("%s 的设置文件不在配置目录 %s 下", h.Name(), files.ConfigDir)
 		}
-	}
-	if got := harnessdef.Agy.Info().ToolPermissions; !slices.Contains(got, AgyToolRequestReview) || !slices.Contains(got, AgyToolAlwaysProceed) ||
-		!slices.Contains(got, AgyToolProceedInSandbox) || !slices.Contains(got, AgyToolStrict) {
-		t.Errorf("Antigravity 的工具放行档位：%q", got)
 	}
 }
