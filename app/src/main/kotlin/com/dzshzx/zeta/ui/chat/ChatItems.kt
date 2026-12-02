@@ -651,7 +651,7 @@ fun workIcon(running: WorkStep?): ImageVector =
 @Composable
 fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     // 改文件的一步直接画成红绿对比
-    if (step is ToolStep && step.patch != null) return FileEditStepRow(step, step.patch)
+    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
     // 发起子代理的一步：点了看它在做什么，不在这里展开
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }

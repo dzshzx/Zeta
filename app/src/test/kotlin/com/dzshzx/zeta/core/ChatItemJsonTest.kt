@@ -34,7 +34,7 @@ class ChatItemJsonTest {
         for (case in cases()) {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
             val again = JsonArray(recorded.map { chatItemJson(chatItemOf(it.jsonObject)) })
-            assertEquals(case.name, dropZero(recorded), dropZero(again))
+            assertEquals(case.name, dropZero(withoutPatch(recorded)), dropZero(again))
         }
     }
 
@@ -42,7 +42,7 @@ class ChatItemJsonTest {
     fun readsTheGoFormWithZeroValuesLeftOut() {
         for (case in cases()) {
             val recorded = Json.parseToJsonElement(case.readText()).jsonArray
-            val goForm = recorded.map { dropZero(it) as JsonObject }
+            val goForm = recorded.map { dropZero(withoutPatch(it)) as JsonObject }
             val read = goForm.map(::chatItemOf)
             // 比写出来的 JSON：InlineImage 不是 data class，条目本身按引用比
             assertEquals(case.name, goForm, read.map { dropZero(chatItemJson(it)) })
@@ -201,6 +201,49 @@ class ChatItemJsonTest {
         assertEquals(NoticeItem("b", "新种类", false), items[1])
         assertEquals(listOf(ThinkingStep("t", "想", false, null)), (items[2] as WorkItem).steps)
     }
+
+    /** 改文件的一步只读核心算好的 `diff`；留给旧版的 `patch`（Claude Code 给的原样）不读，只有它时不画对比。 */
+    @Test
+    fun toolStepsReadOnlyTheDiff() {
+        val lines =
+            """"hunks":[{"lines":[{"kind":"removed","text":"x","old":3},{"kind":"added","text":"y","new":3}]}]"""
+        fun read(step: String) =
+            (chatItemOf(
+                    Json.parseToJsonElement("""{"kind":"work","id":"w","steps":[$step]}""")
+                        .jsonObject,
+                )
+                    as WorkItem)
+                .steps
+                .single() as ToolStep
+        val both =
+            read(
+                """{"kind":"tool","id":"t","name":"Edit","status":"success","patch":{$lines},""" +
+                    """"diff":{"path":"/w/a.kt","numbered":true,$lines}}""",
+            )
+        assertEquals("/w/a.kt", both.diff?.path)
+        assertTrue(both.diff?.numbered == true)
+        assertEquals(
+            null,
+            read("""{"kind":"tool","id":"t","name":"Edit","status":"success","patch":{$lines}}""")
+                .diff,
+        )
+    }
+
+    /** 核心推来的步骤去掉 `patch`：客户端不读它，写回去的 JSON 里也没有。 */
+    private fun withoutPatch(element: JsonElement): JsonElement =
+        when (element) {
+            is JsonObject ->
+                JsonObject(
+                    element
+                        .filterKeys {
+                            !(it == "patch" &&
+                                (element["kind"] as? JsonPrimitive)?.content == "tool")
+                        }
+                        .mapValues { (k, v) -> if (k == "input") v else withoutPatch(v) },
+                )
+            is JsonArray -> JsonArray(element.map(::withoutPatch))
+            else -> element
+        }
 
     /**
      * Go 核心写出的样子：对象里值为 null、false、""、[] 的键省掉（同 helper/transcript/parity_test.go 的 dropZero）。 工具的参数

@@ -151,7 +151,7 @@ private struct StepView: View {
             NavigationLink {
                 SubagentView(toolUseID: step.id)
             } label: {
-                stepLabel(showPatch: false)
+                stepLabel(showDiff: false)
             }
             .accessibilityHint(Text("查看子代理的步骤"))
         } else if step.isThinking {
@@ -166,12 +166,12 @@ private struct StepView: View {
             DisclosureGroup {
                 detail
             } label: {
-                stepLabel(showPatch: true)
+                stepLabel(showDiff: true)
             }
         }
     }
 
-    private func stepLabel(showPatch: Bool) -> some View {
+    private func stepLabel(showDiff: Bool) -> some View {
         HStack(spacing: 6) {
             status
             Image(systemName: step.symbol)
@@ -180,9 +180,9 @@ private struct StepView: View {
             Text(step.label)
                 .font(.footnote)
                 .lineLimit(1)
-            if showPatch, let patch = step.patch {
-                Text("+\(patch.added)").font(.caption.monospaced()).foregroundStyle(.green)
-                Text("-\(patch.removed)").font(.caption.monospaced()).foregroundStyle(.red)
+            if showDiff, let diff = step.diff {
+                Text("+\(diff.added)").font(.caption.monospaced()).foregroundStyle(.green)
+                Text("-\(diff.removed)").font(.caption.monospaced()).foregroundStyle(.red)
             }
         }
     }
@@ -190,8 +190,8 @@ private struct StepView: View {
     /// 展开后：改文件的是红绿对比，别的是核心给的详情（命令、参数），后面接结果。
     private var detail: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let patch = step.patch {
-                FileChangeView(patch: patch)
+            if let diff = step.diff {
+                FileChangeView(diff: diff)
             } else {
                 ToolDetailBlock(name: step.name, input: step.input)
                 if step.clipped == true {
@@ -199,7 +199,7 @@ private struct StepView: View {
                 }
             }
             ForEach(step.images ?? [], id: \.cacheKey) { ChatImageView(image: $0) }
-            if step.patch == nil {
+            if step.diff == nil {
                 ScrollView(.horizontal) {
                     Text(step.result.isEmpty ? String(localized: "（没有输出）") : String(step.result.prefix(4000)))
                         .font(.caption.monospaced())
@@ -229,21 +229,21 @@ private struct StepView: View {
     }
 }
 
-/// 改文件的红绿对比（同桌面版 filechange.go），照核心下发的 patch 画：各段之间隔一行，行号是文件里的时（numbered）
+/// 改文件的红绿对比（同桌面版 filechange.go），照核心下发的 diff 画：各段之间隔一行，行号是文件里的时（numbered）
 /// 用新文件的（删掉的行用原文件的），不是时不显示；参数被核心截断过时（truncated）说只画得出一部分。
 /// 一行都没有时说是空文件或没有改动；长的只画前 [FileChangeView.maxLines] 行（不是懒加载的，几千行一次排出来会卡）。
 struct FileChangeView: View {
-    let patch: Patch
+    let diff: FileDiff
     static let maxLines = 200
 
     var body: some View {
         let (hunks, hidden) = shown
         VStack(alignment: .leading, spacing: 4) {
-            if let label = patch.label {
+            if let label = diff.label {
                 Text(label).font(.caption).foregroundStyle(.secondary)
             }
             if hunks.isEmpty {
-                Text(patch.created == true ? String(localized: "空文件") : String(localized: "没有改动"))
+                Text(diff.created == true ? String(localized: "空文件") : String(localized: "没有改动"))
                     .font(.caption).foregroundStyle(.secondary)
             } else {
                 ScrollView(.horizontal) {
@@ -265,28 +265,28 @@ struct FileChangeView: View {
             if hidden > 0 {
                 Text("还有 \(hidden) 行没显示").font(.caption).foregroundStyle(.secondary)
             }
-            if patch.truncated == true {
+            if diff.truncated == true {
                 Text("变更内容过长，仅显示部分内容").font(.caption).foregroundStyle(.secondary)
             }
         }
     }
 
     /// 要画的各段（合起来最多 [maxLines] 行）和没画的行数。
-    private var shown: (hunks: [Patch.Hunk], hidden: Int) {
+    private var shown: (hunks: [FileDiff.Hunk], hidden: Int) {
         var left = Self.maxLines
-        var out: [Patch.Hunk] = []
+        var out: [FileDiff.Hunk] = []
         var hidden = 0
-        for hunk in patch.hunks {
+        for hunk in diff.hunks {
             let take = min(left, hunk.lines.count)
-            if take > 0 { out.append(Patch.Hunk(lines: Array(hunk.lines.prefix(take)))) }
+            if take > 0 { out.append(FileDiff.Hunk(lines: Array(hunk.lines.prefix(take)))) }
             hidden += hunk.lines.count - take
             left -= take
         }
         return (out, hidden)
     }
 
-    private func row(_ line: Patch.Line) -> some View {
-        let number = patch.numbered == true ? (line.kind == "removed" ? line.old : line.new) : 0
+    private func row(_ line: FileDiff.Line) -> some View {
+        let number = diff.numbered == true ? (line.kind == "removed" ? line.old : line.new) : 0
         let sign = line.kind == "added" ? "+" : line.kind == "removed" ? "-" : " "
         let tint: Color =
             line.kind == "added" ? .green.opacity(0.15) : line.kind == "removed" ? .red.opacity(0.15) : .clear

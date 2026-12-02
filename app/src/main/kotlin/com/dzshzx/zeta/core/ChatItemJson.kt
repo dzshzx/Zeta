@@ -80,7 +80,7 @@ private fun workStepJson(step: WorkStep): JsonObject =
                 put("status", step.status.name.lowercase())
                 put("result", step.result)
                 put("images", JsonArray(step.images.map(::imageRefJson)))
-                put("patch", step.patch?.let(::editPatchJson) ?: JsonNull)
+                put("diff", step.diff?.let(::fileDiffJson) ?: JsonNull)
                 if (step.clipped) put("clipped", true)
                 if (step.subagent) put("subagent", true)
                 if (step.resultCode.isNotEmpty()) put("result_code", step.resultCode)
@@ -131,14 +131,14 @@ private fun imageRefBody(image: ImageRef): JsonObject =
             }
     }
 
-private fun editPatchJson(patch: EditPatch): JsonObject = buildJsonObject {
-    put("path", patch.path)
-    put("created", patch.created)
-    put("overwrite", patch.overwrite)
-    put("numbered", patch.numbered)
-    put("truncated", patch.truncated)
-    put("replace_all", patch.replaceAll)
-    put("hunks", JsonArray(patch.hunks.map { JsonObject(mapOf("lines" to diffLinesJson(it))) }))
+private fun fileDiffJson(diff: FileDiff): JsonObject = buildJsonObject {
+    put("path", diff.path)
+    put("created", diff.created)
+    put("overwrite", diff.overwrite)
+    put("numbered", diff.numbered)
+    put("truncated", diff.truncated)
+    put("replace_all", diff.replaceAll)
+    put("hunks", JsonArray(diff.hunks.map { JsonObject(mapOf("lines" to diffLinesJson(it))) }))
 }
 
 private fun diffLinesJson(hunk: DiffHunk): JsonArray =
@@ -207,7 +207,7 @@ private fun workStepOf(o: JsonObject, conv: String): WorkStep? {
                 status = toolStatusOf(o.str("status")),
                 result = o.str("result"),
                 images = imagesOf(o, conv),
-                patch = o.obj("patch")?.let(::editPatchOf),
+                diff = o.obj("diff")?.let(::fileDiffOf),
                 clipped = o.bool("clipped") == true,
                 resultCode = o.str("result_code").orEmpty(),
                 resultArgs = o["result_args"] as? JsonObject,
@@ -252,8 +252,8 @@ private fun imageRefOf(o: JsonObject, conv: String): ImageRef? {
     }
 }
 
-private fun editPatchOf(o: JsonObject): EditPatch =
-    EditPatch(
+private fun fileDiffOf(o: JsonObject): FileDiff =
+    FileDiff(
         created = o.bool("created") == true,
         path = o.str("path").orEmpty(),
         overwrite = o.bool("overwrite") == true,

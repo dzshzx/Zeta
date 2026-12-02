@@ -204,8 +204,8 @@ data class ToolStep(
     val result: String?,
     /** 工具结果里带的图片（读图片文件、截图类工具）。 */
     val images: List<ImageRef> = emptyList(),
-    /** 改文件工具的结果里 Claude Code 给出的改动（带真实行号）。 */
-    val patch: EditPatch? = null,
+    /** 改文件的工具改了什么、怎么画：核心下发的 `diff`。核心另发的 `patch`（Claude Code 给的原样，留给旧版）不读。 */
+    val diff: FileDiff? = null,
     /** 参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。 */
     val clipped: Boolean = false,
     /** [result] 是核心写的话（已中断、命令没输出）时的种类码和参数（docs/i18n.md 的核心种类码清单），按界面语言出字用。 */

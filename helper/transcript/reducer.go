@@ -367,7 +367,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if agent != "" {
 			s.Subagent, s.agent = true, agent
 		}
-		s.Status, s.Result, s.Images, s.given = ToolSuccess, b.Content.Flatten(), images, patch
+		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed

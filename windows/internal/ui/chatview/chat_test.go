@@ -223,7 +223,7 @@ func TestLongChangeExpands(t *testing.T) {
 	}
 	list := decodeItems(t, `[{"kind":"work","id":"w","steps":[{"kind":"tool","id":"t","name":"Write","status":"success",
 		"input":{"file_path":"/work/big.txt","content":`+jsonString(content.String())+`},
-		"patch":{"path":"/work/big.txt","created":true,"numbered":true,"hunks":[{"lines":[`+strings.Join(lines, ",")+`]}]}}]}]`)
+		"diff":{"path":"/work/big.txt","created":true,"numbered":true,"hunks":[{"lines":[`+strings.Join(lines, ",")+`]}]}}]}]`)
 	ch := New()
 	ch.SetItems(list)
 	tt := newTester(ch, 900, 3000, false)
@@ -309,7 +309,7 @@ func TestSpliceRecomputesChanges(t *testing.T) {
 		t.Fatal("没算对比")
 	}
 	next := manyEdits(t, 2)[1]
-	next.Steps[1].Patch.Hunks[0].Lines = append(next.Steps[1].Patch.Hunks[0].Lines, items.Line{Kind: items.Added, Text: "b := 3", New: 2})
+	next.Steps[1].Diff.Hunks[0].Lines = append(next.Steps[1].Diff.Hunks[0].Lines, items.Line{Kind: items.Added, Text: "b := 3", New: 2})
 	if err := ch.Splice(1, 1, []items.Item{next}); err != nil {
 		t.Fatal(err)
 	}

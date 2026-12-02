@@ -7,7 +7,7 @@ import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
-import com.dzshzx.zeta.core.EditPatch
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
@@ -226,8 +226,8 @@ class ChatShots : ShotTest() {
                         ToolStatus.Success,
                         "The file has been updated.",
                         look = ToolLook("edit", "编辑 README.md"),
-                        patch =
-                            EditPatch(
+                        diff =
+                            FileDiff(
                                 created = false,
                                 path = readme,
                                 numbered = true,

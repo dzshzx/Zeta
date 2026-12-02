@@ -18,7 +18,7 @@ const (
 
 // changeView 是一步文件改动的对比：算好的改动，展开全部没有，以及给 mygo 对比视图的状态（换了显示的行数时重建）。
 type changeView struct {
-	patch    *items.Patch
+	change   *items.Diff
 	added    int
 	removed  int
 	total    int
@@ -29,14 +29,14 @@ type changeView struct {
 
 // changeView 返回一步改文件的对比，不是改文件的步骤返回 nil。算过一次就留着，条目换掉时丢掉（见 Chat.forget）。
 func (ch *Chat) changeView(s items.Step) *changeView {
-	if s.Patch == nil {
+	if s.Diff == nil {
 		return nil
 	}
 	if v, ok := ch.changes[s.ID]; ok {
 		return v
 	}
-	v := &changeView{patch: s.Patch}
-	v.added, v.removed, v.total = patchCounts(s.Patch)
+	v := &changeView{change: s.Diff}
+	v.added, v.removed, v.total = diffCounts(s.Diff)
 	ch.changes[s.ID] = v
 	return v
 }
@@ -60,8 +60,8 @@ func (v *changeView) state() *editor.DiffState {
 	if v.diff != nil && v.shown == v.limit() {
 		return v.diff
 	}
-	shown := takeLines(v.patch.Hunks, v.limit())
-	numbered := v.patch.Numbered
+	shown := takeLines(v.change.Hunks, v.limit())
+	numbered := v.change.Numbered
 	d := &editor.DiffState{
 		Layout:        editor.DiffUnified,
 		Indicators:    editor.DiffClassic,
@@ -204,7 +204,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 	border := t.Text.Alpha(0.08)
 	ui.Column(c).FillWidth().Radius(10).Border(1, border).Background(t.Text.Alpha(0.02)).Clip().Children(func() {
 		if !header {
-			if label := patchLabel(v.patch); label != "" {
+			if label := diffLabel(v.change); label != "" {
 				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).Padding(6, 10, 2, 10)
 			}
 			changeBody(c, v)
@@ -228,7 +228,7 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 // changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
 func changeBody(c *ui.Context, v *changeView) {
 	t := c.Theme()
-	p := v.patch
+	p := v.change
 	if v.total == 0 {
 		note := locales.ChatNoChanges()
 		if p.Created {
@@ -249,7 +249,7 @@ func changeBody(c *ui.Context, v *changeView) {
 // changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：新建或修改的图标、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	t := c.Theme()
-	p := v.patch
+	p := v.change
 	ic := iconEdit
 	if p.Created {
 		ic = iconFileAdd
@@ -259,7 +259,7 @@ func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
 			ui.Text(c, baseName(p.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
 				Ellipsis("…").Shrink(1)
-			if label := patchLabel(p); label != "" {
+			if label := diffLabel(p); label != "" {
 				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			}
 		})

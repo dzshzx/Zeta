@@ -93,13 +93,13 @@ type Step struct {
 	Thinking bool   `json:"running"`
 	Seconds  *int   `json:"seconds"`
 	// 工具调用：Name 是工具名，Input 是参数（还没收到时为 nil），Result 是结果的文字，Images 是结果里的图，
-	// Patch 是改文件工具给出的改动。
+	// Diff 是改文件的工具改了什么、该怎么画（核心算好的）。
 	Name   string         `json:"name"`
 	Input  map[string]any `json:"input"`
 	Status ToolStatus     `json:"status"`
 	Result string         `json:"result"`
 	Images []Image        `json:"images"`
-	Patch  *Patch         `json:"patch"`
+	Diff   *Diff          `json:"diff"`
 	// Clipped：参数里有长字符串被核心截断了（会话记录里读来的，截断处是 "\n…"），改文件的对比只画得出一部分。
 	Clipped bool `json:"clipped"`
 	// Subagent：这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理查看页。核心定的，界面不看工具名。
@@ -203,9 +203,9 @@ func (im Image) Remote() bool {
 	return im.Kind == Linked && (strings.HasPrefix(im.URL, "https://") || strings.HasPrefix(im.URL, "http://"))
 }
 
-// Patch 是一次改文件的工具调用改了什么，核心算好的（helper/transcript 的 Patch）：Claude Code 给了 structuredPatch 时照它，
-// 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。
-type Patch struct {
+// Diff 是一次改文件的工具调用改了什么、该怎么画，核心算好的（helper/transcript 的 Diff）：Claude Code 给了 structuredPatch 时照它，
+// 没给时核心按工具名和参数对比出来。界面照着画，不认工具名。核心推来的步骤另有 patch（Claude Code 给的原样，留给旧客户端），这里不读。
+type Diff struct {
 	// Path 是改的那个文件。
 	Path string `json:"path"`
 	// Created：画成新文件，Hunks 是整份内容；Overwrite：整份重写了已有的文件；都不是时是改了其中几处。

@@ -10,8 +10,8 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// patchCounts 是改动 p 增、删的行数和对比的总行数。
-func patchCounts(p *items.Patch) (added, removed, total int) {
+// diffCounts 是改动 p 增、删的行数和对比的总行数。
+func diffCounts(p *items.Diff) (added, removed, total int) {
 	for _, h := range p.Hunks {
 		for _, l := range h.Lines {
 			switch l.Kind {
@@ -26,8 +26,8 @@ func patchCounts(p *items.Patch) (added, removed, total int) {
 	return added, removed, total
 }
 
-// patchLabel 是改动 p 的改动方式的说明；普通的改动没有。
-func patchLabel(p *items.Patch) string {
+// diffLabel 是改动 p 的改动方式的说明；普通的改动没有。
+func diffLabel(p *items.Diff) string {
 	switch {
 	case p.Created:
 		return locales.ChatNewFile()

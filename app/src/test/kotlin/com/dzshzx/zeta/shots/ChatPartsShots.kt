@@ -30,7 +30,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
 import com.dzshzx.zeta.core.DiffLine
-import com.dzshzx.zeta.core.EditPatch
+import com.dzshzx.zeta.core.FileDiff
 import com.dzshzx.zeta.core.FileImage
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.QuotaSeverity
@@ -389,8 +389,8 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "File created successfully",
                 look = ToolLook("edit", "写入 hello.sh"),
-                patch =
-                    EditPatch(
+                diff =
+                    FileDiff(
                         created = true,
                         hunks =
                             listOf(
@@ -417,8 +417,8 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "The file has been updated.",
                 look = ToolLook("edit", "编辑 build.gradle.kts"),
-                patch =
-                    EditPatch(
+                diff =
+                    FileDiff(
                         created = false,
                         path = "/workspace/claude/zeta/app/build.gradle.kts",
                         numbered = true,
@@ -466,7 +466,7 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "The file has been updated.",
                 look = ToolLook("edit", "编辑 README.md"),
-                patch =
+                diff =
                     replacement(
                         "/workspace/claude/zeta/README.md",
                         "./gradlew :app:assembleDebug",
@@ -485,13 +485,13 @@ class ChatPartsShots : ShotTest() {
                 ToolStatus.Success,
                 "The file has been updated.",
                 look = ToolLook("edit", "编辑 CLAUDE.md"),
-                patch = replacement("/workspace/claude/zeta/CLAUDE.md", "a", "b"),
+                diff = replacement("/workspace/claude/zeta/CLAUDE.md", "a", "b"),
             ),
         )
 
     /** 核心按新旧字符串对比出来的一处改动：行号只是两段文字里的，不显示。 */
     private fun replacement(path: String, old: String, new: String, replaceAll: Boolean = false) =
-        EditPatch(
+        FileDiff(
             created = false,
             hunks =
                 listOf(
