@@ -13,7 +13,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,10 +59,11 @@ class PhoneBridgeTest {
         assertEquals(setOf(1, 2), replies.map { it["id"]!!.jsonPrimitive.int }.toSet())
     }
 
-    /** 慢的调用不挡后面的：两个调用同时在处理，先完成的先写回。 */
+    /** 慢的调用不挡后面的：两个调用同时在处理，先完成的先写回。处理函数里抛的错会被 serve 接住、变成出错回复， 所以在处理函数里只记下等没等到对方，回到测试线程再断言。 */
     @Test
     fun callsRunConcurrently() {
         val both = CountDownLatch(2)
+        val metEachOther = java.util.Collections.synchronizedList(mutableListOf<Boolean>())
         val replies =
             serve(
                 """
@@ -73,10 +73,11 @@ class PhoneBridgeTest {
                     .trimIndent(),
             ) {
                 both.countDown()
-                assertTrue("两个调用要同时在处理", both.await(5, TimeUnit.SECONDS))
+                metEachOther += both.await(5, TimeUnit.SECONDS)
                 reply(it)
             }
-        assertEquals(2, replies.size)
+        assertEquals("两个调用要同时在处理", listOf(true, true), metEachOther.toList())
+        assertEquals(setOf("a", "b"), replies.map { it["result"]?.jsonPrimitive?.content }.toSet())
     }
 
     @Test
