@@ -336,13 +336,14 @@ func statStamp(path string) string {
 	return fmt.Sprintf("%d:%d", fi.Size(), fi.ModTime().UnixNano())
 }
 
-// agyMetaStamp 是 agy 记录 path 的元数据（批注、Zeta 元数据、共用摘要库里它那一行）的变化标记；
+// recordMetaStamp 是会话记录 path 之外、改了会让概要变的东西的变化标记，照记录所属的工具算（harness.metaStamp）。
+func recordMetaStamp(path string, dbRows map[string]map[string]string) string {
+	return recordHarness(path).metaStamp(path, dbRows)
+}
+
+// agyMetaStamp 是 agy 目录 agyDir 里会话 id 的元数据（批注、Zeta 元数据、共用摘要库里它那一行）的变化标记；
 // 共用摘要库各行的标记按 agy 目录记在 dbRows 里，一次 snapshot 只取一遍。
-func agyMetaStamp(path string, dbRows map[string]map[string]string) string {
-	agyDir, id, ok := agyDirFromTranscript(path)
-	if !ok {
-		return ""
-	}
+func agyMetaStamp(agyDir, id string, dbRows map[string]map[string]string) string {
 	rows, ok := dbRows[agyDir]
 	if !ok {
 		rows = agystore.SummaryRowStamps(agyDir)
@@ -362,7 +363,7 @@ func (w *sessionWatch) summaryOf(path string, dbRows map[string]map[string]strin
 		return cached{}, false
 	}
 	size, mtime := fi.Size(), fi.ModTime().UnixNano()
-	stamp := agyMetaStamp(path, dbRows)
+	stamp := recordMetaStamp(path, dbRows)
 	if c, ok := w.cache[path]; ok && c.size == size && c.mtime == mtime && c.metaStamp == stamp {
 		return c, true
 	}

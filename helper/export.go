@@ -75,10 +75,12 @@ func (r *exportReader) add(b exportBlock) {
 	r.owners = append(r.owners, r.row)
 }
 
+// exportBlocks 是会话记录 path 导出要的块和各工具调用的结果，照记录所属的工具读（harness.exportBlocks）。
 func exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	if _, _, ok := agyDirFromTranscript(path); ok {
-		return exportAgyBlocks(path)
-	}
+	return recordHarness(path).exportBlocks(path)
+}
+
+func exportClaudeBlocks(path string) ([]exportBlock, map[string]obj, error) {
 	f, err := openFile(path)
 	if err != nil {
 		return nil, nil, err

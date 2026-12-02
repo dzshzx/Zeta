@@ -71,7 +71,7 @@ func orText(s, fallback string) string {
 }
 
 // occupancy：Zeta 之外占着会话 id 的进程的样子（sessionproto.Occupancy）：没有时 status 是 null；有时是 idle、waiting、busy、shell，
-// 旧版不报状态时是 unknown。hands_over：现在能交给 Zeta（sessionproto.HandsOver）。核心的 conv.occupant 也用它。
+// 旧版不报状态时是 unknown。hands_over：现在能交给 Zeta（占着的那种工具的 harness.handsOver）。核心的 conv.occupant 也用它。
 // app、device 是那个进程是什么应用、用户在哪台设备上用它（appOf、e.deviceOf）。
 func (e *env) occupancy(id string) sessionproto.Occupancy {
 	holders, top := e.occupied(id)
@@ -80,7 +80,7 @@ func (e *env) occupancy(id string) sessionproto.Occupancy {
 	}
 	status := statusOf(top)
 	where := e.deviceOf(top)
-	result := sessionproto.Occupancy{Status: &status, HandsOver: sessionproto.HandsOverFor(top.harness, status),
+	result := sessionproto.Occupancy{Status: &status, HandsOver: harnessFor(top.harness).handsOver(status),
 		App: appOf(top), Device: where.Name, Local: where.Local}
 	if status == sessionproto.StatusWaiting && top.waiting != "" {
 		waiting := top.waiting
@@ -93,7 +93,7 @@ func (e *env) occupancy(id string) sessionproto.Occupancy {
 // 发了 SIGINT 过了 handoffGrace 还不退的 status 是 stuck（不再升级成 SIGKILL：要强行停掉走 end）。核心的 conv.handoff 也用它。
 func (e *env) handOff(id string) sessionproto.Handoff {
 	holders, top := e.occupied(id)
-	if status := statusOf(top); len(holders) > 0 && !sessionproto.HandsOverFor(top.harness, status) {
+	if status := statusOf(top); len(holders) > 0 && !harnessFor(top.harness).handsOver(status) {
 		return sessionproto.Handoff{Status: &status}
 	}
 	// 终端里的发 SIGINT；另一个包托管的进程照 Zeta 自己的规矩结束（end_session），两边一起等

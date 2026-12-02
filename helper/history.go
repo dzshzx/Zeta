@@ -5,7 +5,6 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
 )
 
@@ -116,14 +115,10 @@ type historyReader struct {
 	hooks     []pendingHook // 还没接上的 hook 附加上下文，见 hookContext
 }
 
-func readEvents(path string) (*timeline, error) {
-	if _, _, ok := agyDirFromTranscript(path); ok {
-		tl, err := agystore.ReadTimeline(path)
-		if err != nil {
-			return nil, err
-		}
-		return &timeline{events: tl.Events, owners: tl.Owners, metaModel: tl.Model, metaEffort: tl.Effort}, nil
-	}
+// readEvents 把会话记录 path 读成要显示的事件，照记录所属的工具读（harness.readTimeline）。
+func readEvents(path string) (*timeline, error) { return recordHarness(path).readTimeline(path) }
+
+func readClaudeEvents(path string) (*timeline, error) {
 	f, err := openFile(path)
 	if err != nil {
 		return nil, err

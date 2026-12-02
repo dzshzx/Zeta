@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -27,12 +26,14 @@ type subagentUsages struct {
 	agy    map[string]map[string][3]int64
 }
 
-// newSubagentUsages 读会话记录 path 的会话目录（sessionDir）里 subagents 下各子代理的 meta（只认真实路径在会话目录里的）；
-// 对 agy 会话则汇总其子会话 transcript 的 token 数。
+// newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）：agy 汇总子会话 transcript 的
+// token 数。
 func newSubagentUsages(e *env, path string) subagentUsages {
-	if agyDir, _, ok := agyDirFromTranscript(path); ok {
-		return subagentUsages{agy: agystore.ChildTokenModels(agyDir, path)}
-	}
+	return recordHarness(path).subagentUsages(e, path)
+}
+
+// claudeSubagentUsages 读 Claude Code 记录 path 的会话目录（sessionDir）里 subagents 下各子代理的 meta（只认真实路径在会话目录里的）。
+func claudeSubagentUsages(e *env, path string) subagentUsages {
 	session, ok := e.sessionDir(path)
 	if !ok {
 		return subagentUsages{}

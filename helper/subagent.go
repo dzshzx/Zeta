@@ -226,13 +226,7 @@ func cmdSubagent(e *env, o *emitter, req subagentRequest, chunk int) error {
 	if err != nil {
 		return err
 	}
-	var events []obj
-	var next int64
-	if _, _, isAgy := agyDirFromTranscript(path); isAgy {
-		events, next = agystore.SubagentChunkEventsWithSeed(path, read.data, read.line)
-	} else {
-		events, next = subagentEvents(read.data, read.line)
-	}
+	events, next := recordHarness(path).subagentEvents(path, read.data, read.line)
 	skipped := max(0, len(events)-maxEvents)
 	o.out(obj{"type": "zeta_subagent", "file": path, "agent_id": agent, "meta": pickKeys(meta, subagentMetaKeys),
 		"offset": read.offset + int64(len(read.data)), "line": next, "more": read.full, "skipped": skipped, "reset": reset,
