@@ -13,7 +13,32 @@
       "host_key": "AAAAC3NzaC1lZDI1NTE5AAAA",
       "fingerprint": "SHA256:abc",
       "key": "zeta",
-      "default_harness": "claude"
+      "default_harness": "claude",
+      "harnesses": [
+        {
+          "name": "claude",
+          "names": { "title": "Claude Code", "short": "Claude", "cli": "Claude Code", "command": "claude" },
+          "files": {
+            "instructions": "CLAUDE.md",
+            "memory_index": "MEMORY.md",
+            "config_dir": "~/.claude",
+            "settings": "~/.claude/settings.json",
+            "agents": "~/.claude/agents",
+            "skills": "~/.claude/skills"
+          },
+          "login": "code_with_state",
+          "relay": { "protocol": "Anthropic Messages", "key_hint": "sk-…" },
+          "rule_example": "Bash(npm run test:*)",
+          "caps": { "mcp_panel": true, "effort": "fixed", "effort_levels": ["low", "high"] },
+          "permission_modes": ["default", "plan"],
+          "default_mode": "default",
+          "subagent_models": [
+            { "value": "", "label": "默认", "label_code": "harnessModelDefault" },
+            { "value": "opus", "label": "Opus" }
+          ],
+          "tools": [{ "name": "Read", "label": "读取文件", "label_code": "harnessToolRead", "common": true }]
+        }
+      ]
     }
   ],
   "listed": "dev-1",

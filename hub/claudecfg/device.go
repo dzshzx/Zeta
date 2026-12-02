@@ -138,9 +138,9 @@ func (d Device) SetDefaultHarness(h string) error {
 	return d.store(prefDefaultHarness, sessionproto.NormalizeHarness(h))
 }
 
-// CompactEnv 返回起进程时要下发的自动压缩环境变量和百分比；仅对 Claude Code 生效，agy 返回 nil, 0。
-func (d Device) CompactEnv(harness string) (map[string]string, int) {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
+// CompactEnv 返回起进程时要下发的自动压缩环境变量和百分比；工具没有自动压缩（supported 为假，见工具描述的 auto_compact）时是 nil, 0。
+func (d Device) CompactEnv(supported bool) (map[string]string, int) {
+	if !supported {
 		return nil, 0
 	}
 	switch p := d.CompactPercent(); {

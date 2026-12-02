@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -105,14 +105,10 @@ func SettingsCommands() []Command {
 	return SettingsCommandsFor("")
 }
 
-// SettingsCommandsFor 按当前对话引擎返回 /config 和 /permissions 的说明。
+// SettingsCommandsFor 是对话所用工具 harness 的 /config 和 /permissions 的说明（工具名照工具描述）。
 func SettingsCommandsFor(harness string) []Command {
-	cfgDesc := locales.ChatSlashConfig()
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-		cfgDesc = locales.ChatSlashConfigAgy()
-	}
 	return []Command{
-		{Name: ConfigCommand, Description: cfgDesc},
+		{Name: ConfigCommand, Description: locales.ChatSlashConfig(harnessdef.For(harness).Info().Names.Title)},
 		{Name: PermissionsCommand, Description: locales.ChatSlashPermissions()},
 	}
 }

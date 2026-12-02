@@ -5,7 +5,7 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
 
@@ -32,26 +32,25 @@ type RelayDraft struct {
 	modelsErr error
 }
 
-// NewRelayDraft 是添加中转的空草稿。
-func NewRelayDraft() *RelayDraft {
-	return NewRelayDraftFor(sessionproto.HarnessClaude)
-}
+// NewRelayDraft 是添加默认工具的中转的空草稿。
+func NewRelayDraft() *RelayDraft { return NewRelayDraftFor("") }
 
-// NewRelayDraftFor 是添加指定 harness 中转的空草稿。
+// NewRelayDraftFor 是添加工具 harness 的中转的空草稿；地址能不能留空照工具描述。
 func NewRelayDraftFor(harness string) *RelayDraft {
-	return &RelayDraft{Create: true, KeyEditable: true, OptionalURL: sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy}
+	return &RelayDraft{Create: true, KeyEditable: true, OptionalURL: urlOptional(harness)}
 }
 
-// EditRelayDraft 是编辑 r 的草稿：密钥空着（不改）。
-func EditRelayDraft(r coreapi.Relay) *RelayDraft {
-	return EditRelayDraftFor(sessionproto.HarnessClaude, r)
-}
+// EditRelayDraft 是编辑默认工具的中转 r 的草稿：密钥空着（不改）。
+func EditRelayDraft(r coreapi.Relay) *RelayDraft { return EditRelayDraftFor("", r) }
 
 // EditRelayDraftFor 是编辑指定 harness 的中转 r 的草稿。
 func EditRelayDraftFor(harness string, r coreapi.Relay) *RelayDraft {
 	return &RelayDraft{Name: r.Name, BaseURL: r.BaseURL, Model: r.Model, HasKey: r.HasKey,
-		KeyEditable: r.KeyEditable, Current: r.Current, OptionalURL: sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy}
+		KeyEditable: r.KeyEditable, Current: r.Current, OptionalURL: urlOptional(harness)}
 }
+
+// urlOptional：工具 harness 的中转地址可以不填（Antigravity 的 Gemini API Key 不填地址时直连官方接口）。
+func urlOptional(harness string) bool { return harnessdef.For(harness).Info().Relay.URLOptional }
 
 // Ready 报告能不能保存：名字（添加时）已填、地址已填（或 OptionalURL 允许留空），添加时密钥也填了。填得对不对由核心说。
 func (d *RelayDraft) Ready() bool {

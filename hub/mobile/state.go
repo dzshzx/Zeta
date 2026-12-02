@@ -56,6 +56,8 @@ type Device struct {
 	Key            string `json:"key,omitempty"`
 	DefaultHarness string `json:"default_harness,omitempty"`
 	Unavailable    string `json:"unavailable,omitempty"`
+	// Harnesses 是这台的工具描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好（harnesses.go）
+	Harnesses *[]sessionproto.HarnessInfo `json:"harnesses"`
 }
 
 // Session 是会话列表的一行。
@@ -143,7 +145,7 @@ type Chat struct {
 	Recalled *coreapi.Message `json:"recalled,omitempty"`
 }
 
-func (c *Core) device(x sshlink.Host) Device {
+func (c *Core) device(x sshlink.Host, lang string) Device {
 	h := c.hub
 	return Device{
 		ID:             x.ID,
@@ -160,6 +162,7 @@ func (c *Core) device(x sshlink.Host) Device {
 		Key:            x.Key,
 		DefaultHarness: h.DefaultHarness(x.ID),
 		Unavailable:    h.Unavailable(x.ID),
+		Harnesses:      c.harnessesIn(x.ID, lang),
 	}
 }
 
@@ -178,7 +181,7 @@ func (c *Core) state() State {
 		st.Listed = h.Backend()
 	}
 	for _, x := range h.Hosts() {
-		st.Devices = append(st.Devices, c.device(x))
+		st.Devices = append(st.Devices, c.device(x, locale))
 	}
 	var current hostlink.Session
 	var local hub.Local

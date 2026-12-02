@@ -2,8 +2,12 @@ package harnessdef
 
 import (
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dzshzx/Zeta/helper/locales"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 func TestFor(t *testing.T) {
@@ -55,5 +59,83 @@ func TestLaunchArgs(t *testing.T) {
 	}
 	if p := prompt(got); !strings.Contains(p, "read_file") {
 		t.Errorf("Antigravity 追加的提示：%q", p)
+	}
+}
+
+// 描述自洽：能力照 Caps，叫法的种类码都在核心文字表里，各张表彼此对得上。
+func TestInfo(t *testing.T) {
+	for _, h := range All {
+		info := h.Info()
+		if info.Name != h.Name() || info.Names.Title != h.DisplayName() {
+			t.Errorf("%s 的名字：%+v", h.Name(), info.Names)
+		}
+		if !reflect.DeepEqual(info.Caps, capsInfoWith(h.Caps(), info.Caps)) {
+			t.Errorf("%s 的能力没照 Caps：%+v", h.Name(), info.Caps)
+		}
+		if !slices.Contains(info.PermissionModes, info.DefaultMode) {
+			t.Errorf("%s 的默认模式 %q 不在模式表里", h.Name(), info.DefaultMode)
+		}
+		if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
+			t.Errorf("%s 的工具放行档位和能力对不上", h.Name())
+		}
+		switch info.Caps.Effort {
+		case sessionproto.EffortFixed:
+			if len(info.Caps.EffortLevels) == 0 {
+				t.Errorf("%s 固定分档却没有档位", h.Name())
+			}
+		case sessionproto.EffortPerModel:
+			if len(info.Caps.EffortLevels) != 0 {
+				t.Errorf("%s 按模型分档却给了固定档位", h.Name())
+			}
+		default:
+			t.Errorf("%s 的思考强度分档：%q", h.Name(), info.Caps.Effort)
+		}
+		if info.Login != sessionproto.LoginCodeWithState && info.Login != sessionproto.LoginCodeOrURL {
+			t.Errorf("%s 的登录码格式：%q", h.Name(), info.Login)
+		}
+		if (info.Files.MemoryIndex != "") != info.Caps.AutoMemory {
+			t.Errorf("%s 的记忆索引和自动记忆对不上", h.Name())
+		}
+		commons, names := 0, map[string]bool{}
+		for _, tool := range info.Tools {
+			if names[tool.Name] {
+				t.Errorf("%s 的工具表里 %s 重复", h.Name(), tool.Name)
+			}
+			names[tool.Name] = true
+			if tool.Common {
+				commons++
+			}
+			checkLabel(t, h.Name()+" 的工具 "+tool.Name, tool.Label, tool.LabelCode)
+		}
+		if commons == 0 {
+			t.Errorf("%s 没有常用工具", h.Name())
+		}
+		if len(info.SubagentModels) < 2 || info.SubagentModels[0].Value != "" || info.SubagentModels[1].Value != "inherit" {
+			t.Errorf("%s 的 Subagent 模型表：%+v", h.Name(), info.SubagentModels)
+		}
+		for _, m := range info.SubagentModels {
+			if m.LabelCode != "" {
+				checkLabel(t, h.Name()+" 的模型 "+m.Value, m.Label, m.LabelCode)
+			} else if m.Label == "" {
+				t.Errorf("%s 的模型 %q 没有叫法", h.Name(), m.Value)
+			}
+		}
+	}
+}
+
+// capsInfoWith 是 c 在描述里的样子，分档和配置页照 got（那两项不从 Caps 来）。
+func capsInfoWith(c Caps, got sessionproto.HarnessCaps) sessionproto.HarnessCaps {
+	want := capsInfo(c)
+	want.Effort, want.EffortLevels, want.Pages = got.Effort, got.EffortLevels, got.Pages
+	return want
+}
+
+func checkLabel(t *testing.T, what, label, code string) {
+	t.Helper()
+	if _, _, ok := locales.Catalog.Message("", code); !ok {
+		t.Errorf("%s 的种类码 %q 不在核心文字表里", what, code)
+	}
+	if label != (locales.Msg{Key: code}).In("") {
+		t.Errorf("%s 的叫法 %q 不是源语言的那句", what, label)
 	}
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/prompt"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/tasks"
 	"github.com/dzshzx/Zeta/hub/chat"
 )
@@ -52,6 +53,20 @@ func TestJSONContractFixtures(t *testing.T) {
 				Target: "me@box", Home: "/home/me", DefaultCwd: "/home/me/work",
 				Off: false, HostKey: "AAAAC3NzaC1lZDI1NTE5AAAA", Fingerprint: "SHA256:abc",
 				Key: "zeta", DefaultHarness: "claude",
+				Harnesses: &[]sessionproto.HarnessInfo{{
+					Name:  "claude",
+					Names: sessionproto.HarnessNames{Title: "Claude Code", Short: "Claude", CLI: "Claude Code", Command: "claude"},
+					Files: sessionproto.HarnessFiles{Instructions: "CLAUDE.md", MemoryIndex: "MEMORY.md", ConfigDir: "~/.claude",
+						Settings: "~/.claude/settings.json", Agents: "~/.claude/agents", Skills: "~/.claude/skills"},
+					Login:           sessionproto.LoginCodeWithState,
+					Relay:           sessionproto.HarnessRelay{Protocol: "Anthropic Messages", KeyHint: "sk-…"},
+					RuleExample:     "Bash(npm run test:*)",
+					Caps:            sessionproto.HarnessCaps{MCPPanel: true, Effort: sessionproto.EffortFixed, EffortLevels: []string{"low", "high"}},
+					PermissionModes: []string{"default", "plan"},
+					DefaultMode:     "default",
+					SubagentModels:  []sessionproto.HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
+					Tools:           []sessionproto.HarnessTool{{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead", Common: true}},
+				}},
 			},
 		},
 		Listed:  "dev-1",

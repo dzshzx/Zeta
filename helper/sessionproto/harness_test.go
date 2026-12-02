@@ -1,0 +1,75 @@
+package sessionproto
+
+import (
+	"encoding/json"
+	"testing"
+)
+
+// 客户端连着比自己新的核心：不认识的字段忽略，认识的照常解；不认识的工具名查不到。
+func TestHarnessInfoFromNewerCore(t *testing.T) {
+	raw := `{"harnesses":[
+		{"name":"claude","names":{"title":"Claude Code","shiny":"x"},"caps":{"mcp_panel":true,"teleport":true},
+		 "files":{"instructions":"CLAUDE.md"},"later":{"a":1},
+		 "tools":[{"name":"Read","label":"读取文件","label_code":"harnessToolRead","common":true,"icon":"doc"}]},
+		{"name":"nova","names":{"title":"Nova"}}]}`
+	var r HarnessesReply
+	if err := json.Unmarshal([]byte(raw), &r); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.Harnesses) != 2 {
+		t.Fatalf("工具数：%d", len(r.Harnesses))
+	}
+	c, ok := FindHarness(r.Harnesses, "")
+	if !ok || c.Names.Title != "Claude Code" || !c.Caps.MCPPanel || c.Files.Instructions != "CLAUDE.md" {
+		t.Errorf("默认工具：%+v", c)
+	}
+	if tool, ok := c.Tool("Read"); !ok || !tool.Common {
+		t.Errorf("Read：%+v", tool)
+	}
+	if _, ok := FindHarness(r.Harnesses, "agy"); ok {
+		t.Error("没下发的工具不该查到")
+	}
+}
+
+// 叫法按语言说：认识的种类码换成那句话，不认识的（比自己新的核心加的）和没有码的照原文。
+func TestHarnessInfoIn(t *testing.T) {
+	h := HarnessInfo{
+		SubagentModels: []HarnessOption{{Value: "", Label: "默认", LabelCode: "harnessModelDefault"}, {Value: "opus", Label: "Opus"}},
+		Tools: []HarnessTool{
+			{Name: "Read", Label: "读取文件", LabelCode: "harnessToolRead"},
+			{Name: "warp", Label: "跃迁", LabelCode: "harnessToolWarpFromTheFuture"},
+		},
+	}
+	en := h.In("en")
+	if got := en.SubagentModels[0].Label; got != "Default" {
+		t.Errorf("默认：%q", got)
+	}
+	if got := en.SubagentModels[1].Label; got != "Opus" {
+		t.Errorf("模型名：%q", got)
+	}
+	if got := en.Tools[0].Label; got != "Read files" {
+		t.Errorf("Read：%q", got)
+	}
+	if got := en.Tools[1].Label; got != "跃迁" {
+		t.Errorf("不认识的种类码：%q", got)
+	}
+	if h.Tools[0].Label != "读取文件" {
+		t.Error("In 改了原来的那份")
+	}
+}
+
+// 按名字找：空串是默认工具，别的照原样比，新核心下发的新工具也找得到。
+func TestFindHarness(t *testing.T) {
+	list := []HarnessInfo{{Name: HarnessClaude}, {Name: "nova"}}
+	for name, want := range map[string]string{"": HarnessClaude, "claude": HarnessClaude, "nova": "nova"} {
+		if got, ok := FindHarness(list, name); !ok || got.Name != want {
+			t.Errorf("FindHarness(%q) = %q %v", name, got.Name, ok)
+		}
+	}
+	if _, ok := FindHarness(list, HarnessAgy); ok {
+		t.Error("没下发的工具不该查到")
+	}
+	if !KnownHarness(HarnessAgy) || KnownHarness("nova") || KnownHarness("") {
+		t.Error("KnownHarness")
+	}
+}

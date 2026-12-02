@@ -42,7 +42,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `key.load` | `keys`（`[{id, name, pem, created_at}]`） | 启动时批量加载钥匙串里保存的导入私钥，保留编号、名称与创建时间；答同 `key` |
 | `key.import` | `name`、`key`、`passphrase` | 解析导入私钥，按指纹新增或更新（沿用原编号与创建时间），答 `{id, name, public, fingerprint, algorithm, created_at, pem}` 供存进钥匙串；认不出、没填密码时出错 |
 | `key.delete` | `id` | 移除指定导入密钥、断开正在使用它的直连连接，并将使用该密钥的设备改回自动；答同 `key` |
-| `state` | | 界面要画的全部（`mobile.State`）：设备、会话列表（每项带 `harness`: `"claude"` \| `"agy"`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`、「更多」菜单里「复制会话链接」放进剪贴板的 `session_link`（还没有会话号时省略，菜单不显示这一项）；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`，`can_edit_launch` 两种工具的新对话都有，同 `can_switch_harness`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
+| `state` | | 界面要画的全部（`mobile.State`）：设备（每台带工具描述 `harnesses`）、会话列表（每项带 `harness`: `"claude"` \| `"agy"`）、聊天页（带 `harness`、新对话未开始时的 `can_switch_harness`、Antigravity 产物列表 `artifacts` 与协同工作板 `swarm`、「更多」菜单里「复制会话链接」放进剪贴板的 `session_link`（还没有会话号时省略，菜单不显示这一项）；输入栏含 `agent`/`extra_dirs`/`sandbox`/`can_edit_launch`，`can_edit_launch` 两种工具的新对话都有，同 `can_switch_harness`）；聊天页的 `items` 是上次 `state` 以后条目的变化（同桌面版的 `Take`），换了对话时第一项是整份 |
 | `resync` | | 下一次 `state` 整份交聊天页的条目（界面套变化对不上时） |
 | `probe` | `target`、可选 `key` | 连一次查到的：`{token, summary, hostname, fingerprint, matched_key?}`；阻塞，最多约 45 秒 |
 | `add` | `token` | 添加探测过的设备 |
@@ -96,6 +96,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `math.fonts` | | 画公式用的 KaTeX 字体：`[{id, data}]`（TTF，base64）；阻塞 |
 | `math.source` | `text` | 哪些算公式照手机版（`mathtex.Source`）：答 `{text}`，配上的单个 $ 换成 `\(` `\)`，不算块公式的 `\[` 换成 `&#91;`；不算变化 |
 | `tool.detail` | `name`、`input` | 工具调用展开后的详情（整份参数、Write 的整个文件内容这类不随 `state` 下发）：交回步骤的 `name`、`input` 或确认请求的 `tool_name`、`input`，答 `{text}`；不算变化 |
+| `harnesses` | 可选 `backend` | 工具描述（`{harnesses}`，见 `docs/core.md`「工具描述」），叫法已按界面语言说好：给 `backend` 时是那台的（同 `state` 里那台设备的 `harnesses`），省掉时是中枢编进去的那份 |
 | `devices` | | 设置里的各台（`DeviceInfo`）：名字、地址、家目录、默认工作目录、新对话默认工具 `default_harness`、登录密钥 `key`、连法、指纹、「连接」，和首页那一行右边写的（在用的中转名 `relay`，或最要紧的额度窗口已用百分比 `used`，没有时 -1） |
 | `settings.open` | | 打开设置时让各台还没读过的账号、额度读一遍 |
 | `device.rename` | `id`、`name` | 改名，空是用设备自己的名字；和别的设备重名时出错 |

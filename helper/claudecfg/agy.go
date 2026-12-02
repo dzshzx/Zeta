@@ -3,6 +3,7 @@ package claudecfg
 import (
 	"cmp"
 	"encoding/json"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,8 +175,8 @@ const (
 	AgyToolStrict           = "strict"
 )
 
-// AgyToolPermissions 是 toolPermission 能写的四个取值，按配置页的顺序。
-var AgyToolPermissions = []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict}
+// AgyToolPermissions 是 toolPermission 能写的四个取值，按配置页的顺序：照工具描述（harnessdef）里的。
+var AgyToolPermissions = harnessdef.Agy.Info().ToolPermissions
 
 // AgyToolPermissionFromSettings 从 settings.json 的 JSON 解析默认工具放行；没写时是 agy 的默认 request-review，
 // 文件不是 JSON 时为空。

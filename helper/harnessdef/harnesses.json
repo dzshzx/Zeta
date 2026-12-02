@@ -1,0 +1,378 @@
+{
+  "harnesses": [
+    {
+      "name": "claude",
+      "names": {
+        "title": "Claude Code",
+        "short": "Claude",
+        "cli": "Claude Code",
+        "command": "claude"
+      },
+      "files": {
+        "instructions": "CLAUDE.md",
+        "memory_index": "MEMORY.md",
+        "config_dir": "~/.claude",
+        "settings": "~/.claude/settings.json",
+        "agents": "~/.claude/agents",
+        "skills": "~/.claude/skills"
+      },
+      "login": "code_with_state",
+      "relay": {
+        "protocol": "Anthropic Messages",
+        "key_hint": "sk-…"
+      },
+      "rule_example": "Bash(npm run test:*)",
+      "caps": {
+        "mcp_panel": true,
+        "auto_compact": true,
+        "context_window": true,
+        "auto_memory": true,
+        "skill_toggle": true,
+        "subagent_effort": true,
+        "auto_title": true,
+        "effort": "fixed",
+        "effort_levels": [
+          "low",
+          "medium",
+          "high",
+          "xhigh",
+          "max"
+        ]
+      },
+      "permission_modes": [
+        "default",
+        "acceptEdits",
+        "plan",
+        "auto",
+        "bypassPermissions"
+      ],
+      "default_mode": "default",
+      "subagent_models": [
+        {
+          "value": "",
+          "label": "默认",
+          "label_code": "harnessModelDefault"
+        },
+        {
+          "value": "inherit",
+          "label": "跟随主对话",
+          "label_code": "harnessModelInherit"
+        },
+        {
+          "value": "sonnet",
+          "label": "Sonnet"
+        },
+        {
+          "value": "opus",
+          "label": "Opus"
+        },
+        {
+          "value": "haiku",
+          "label": "Haiku"
+        },
+        {
+          "value": "fable",
+          "label": "Fable"
+        }
+      ],
+      "tools": [
+        {
+          "name": "Read",
+          "label": "读取文件",
+          "label_code": "harnessToolRead",
+          "common": true
+        },
+        {
+          "name": "Edit",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit",
+          "common": true
+        },
+        {
+          "name": "Write",
+          "label": "新建或覆盖文件",
+          "label_code": "harnessToolWrite",
+          "common": true
+        },
+        {
+          "name": "Glob",
+          "label": "按文件名查找",
+          "label_code": "harnessToolGlob",
+          "common": true
+        },
+        {
+          "name": "Grep",
+          "label": "在文件中搜索",
+          "label_code": "harnessToolGrep",
+          "common": true
+        },
+        {
+          "name": "Bash",
+          "label": "执行命令",
+          "label_code": "harnessToolBash",
+          "common": true
+        },
+        {
+          "name": "WebFetch",
+          "label": "抓取网页",
+          "label_code": "harnessToolWebFetch",
+          "common": true
+        },
+        {
+          "name": "WebSearch",
+          "label": "网络搜索",
+          "label_code": "harnessToolWebSearch",
+          "common": true
+        },
+        {
+          "name": "NotebookEdit",
+          "label": "编辑 Jupyter 笔记本",
+          "label_code": "harnessToolNotebookEdit",
+          "common": true
+        },
+        {
+          "name": "Skill",
+          "label": "使用 Skill",
+          "label_code": "harnessToolSkill",
+          "common": true
+        }
+      ]
+    },
+    {
+      "name": "agy",
+      "names": {
+        "title": "Antigravity",
+        "short": "Antigravity",
+        "cli": "Antigravity CLI",
+        "command": "agy"
+      },
+      "files": {
+        "instructions": "AGENTS.md",
+        "config_dir": "~/.gemini",
+        "settings": "~/.gemini/antigravity-cli/settings.json",
+        "agents": "~/.gemini/config/agents",
+        "skills": "~/.gemini/config/skills"
+      },
+      "login": "code_or_url",
+      "relay": {
+        "protocol": "Gemini API",
+        "key_hint": "AIza…",
+        "url_optional": true
+      },
+      "rule_example": "command(git status)",
+      "caps": {
+        "sandbox": true,
+        "allow_all": true,
+        "rule_files": true,
+        "tool_permission": true,
+        "in_process_quota": true,
+        "effort": "per_model",
+        "pages": [
+          "agy_settings",
+          "agy_plugins",
+          "agy_hooks",
+          "agy_sidecars"
+        ]
+      },
+      "permission_modes": [
+        "default",
+        "acceptEdits",
+        "plan",
+        "auto"
+      ],
+      "default_mode": "auto",
+      "tool_permissions": [
+        "request-review",
+        "proceed-in-sandbox",
+        "always-proceed",
+        "strict"
+      ],
+      "subagent_models": [
+        {
+          "value": "",
+          "label": "默认",
+          "label_code": "harnessModelDefault"
+        },
+        {
+          "value": "inherit",
+          "label": "跟随主对话",
+          "label_code": "harnessModelInherit"
+        },
+        {
+          "value": "flash_lite",
+          "label": "Flash Lite"
+        },
+        {
+          "value": "flash",
+          "label": "Flash"
+        },
+        {
+          "value": "pro",
+          "label": "Pro"
+        }
+      ],
+      "tools": [
+        {
+          "name": "read_file",
+          "label": "读取文件",
+          "label_code": "harnessToolRead",
+          "common": true
+        },
+        {
+          "name": "edit_file",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit",
+          "common": true
+        },
+        {
+          "name": "write_file",
+          "label": "新建或覆盖文件",
+          "label_code": "harnessToolWrite",
+          "common": true
+        },
+        {
+          "name": "find_by_name",
+          "label": "按文件名查找",
+          "label_code": "harnessToolGlob",
+          "common": true
+        },
+        {
+          "name": "grep_search",
+          "label": "在文件中搜索",
+          "label_code": "harnessToolGrep",
+          "common": true
+        },
+        {
+          "name": "run_command",
+          "label": "执行命令",
+          "label_code": "harnessToolBash",
+          "common": true
+        },
+        {
+          "name": "search_web",
+          "label": "网络搜索",
+          "label_code": "harnessToolWebSearch",
+          "common": true
+        },
+        {
+          "name": "invoke_subagent",
+          "label": "调用子代理",
+          "label_code": "harnessToolSubagent",
+          "common": true
+        },
+        {
+          "name": "ask_question",
+          "label": "向用户提问",
+          "label_code": "harnessToolAsk",
+          "common": true
+        },
+        {
+          "name": "update_steps",
+          "label": "更新任务步骤",
+          "label_code": "harnessToolSteps",
+          "common": true
+        },
+        {
+          "name": "view_file",
+          "label": "读取文件",
+          "label_code": "harnessToolRead"
+        },
+        {
+          "name": "view_file_outline",
+          "label": "查看大纲",
+          "label_code": "harnessToolOutline"
+        },
+        {
+          "name": "view_code_item",
+          "label": "查看符号",
+          "label_code": "harnessToolSymbol"
+        },
+        {
+          "name": "replace_file_content",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit"
+        },
+        {
+          "name": "multi_replace_file_content",
+          "label": "修改文件",
+          "label_code": "harnessToolEdit"
+        },
+        {
+          "name": "write_to_file",
+          "label": "新建或覆盖文件",
+          "label_code": "harnessToolWrite"
+        },
+        {
+          "name": "list_dir",
+          "label": "列出目录",
+          "label_code": "harnessToolListDir"
+        },
+        {
+          "name": "read_url_content",
+          "label": "抓取网页",
+          "label_code": "harnessToolWebFetch"
+        },
+        {
+          "name": "define_subagent",
+          "label": "定义子代理",
+          "label_code": "harnessToolDefineSubagent"
+        },
+        {
+          "name": "manage_subagents",
+          "label": "管理子代理",
+          "label_code": "harnessToolManageSubagents"
+        },
+        {
+          "name": "send_message",
+          "label": "发送消息",
+          "label_code": "harnessToolSendMessage"
+        },
+        {
+          "name": "exit_plan_mode",
+          "label": "提交计划",
+          "label_code": "harnessToolSubmitPlan"
+        },
+        {
+          "name": "swarm",
+          "label": "多代理协作",
+          "label_code": "harnessToolSwarm"
+        },
+        {
+          "name": "manage_task",
+          "label": "管理任务",
+          "label_code": "harnessToolManageTask"
+        },
+        {
+          "name": "command_status",
+          "label": "命令状态",
+          "label_code": "harnessToolCommandStatus"
+        },
+        {
+          "name": "schedule",
+          "label": "定时计划",
+          "label_code": "harnessToolSchedule"
+        },
+        {
+          "name": "run_workflow",
+          "label": "运行工作流",
+          "label_code": "harnessToolWorkflow"
+        },
+        {
+          "name": "call_mcp_tool",
+          "label": "MCP 工具",
+          "label_code": "harnessToolMcp"
+        },
+        {
+          "name": "list_resources",
+          "label": "列出资源",
+          "label_code": "harnessToolListResources"
+        },
+        {
+          "name": "read_resource",
+          "label": "读取资源",
+          "label_code": "harnessToolReadResource"
+        }
+      ]
+    }
+  ]
+}

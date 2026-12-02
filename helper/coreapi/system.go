@@ -102,3 +102,10 @@ func (cl *Client) InstallCLI(ctx context.Context) (ClaudeUpdate, error) {
 	}
 	return cl.InstallClaude(ctx)
 }
+
+// Harnesses 是这台主机的核心认得的每种工具的描述，默认工具在最前（system.harnesses）。叫法是源语言，
+// 按界面语言说用 sessionproto.HarnessInfo.In。
+func (cl *Client) Harnesses(ctx context.Context) ([]sessionproto.HarnessInfo, error) {
+	r, err := get[sessionproto.HarnessesReply](ctx, cl.c, "system.harnesses", nil)
+	return r.Harnesses, err
+}

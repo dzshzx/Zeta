@@ -261,10 +261,26 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 | `system.agy` | 无 | `{version}`：这台主机上 Antigravity CLI 的版本（`agy --version` 提取的版本号），没装或跑不起来时为 `null` |
 | `system.agy_update` | 无 | 在这台主机上跑 `agy update`（最多 5 分钟），`{ok, before, version, output}`，独立互斥锁防止并发更新；已在跑的 `agy` 进程不受影响 |
 | `system.agy_install` | 无 | 在这台主机上下载并执行 Antigravity CLI 官方安装脚本（`https://antigravity.google/cli/install.sh`，最多 5 分钟），返回格式同 `system.agy_update`；与 `system.agy_update` 共用互斥锁，成功时清掉模型目录缓存，装完读不到可执行版本时 `ok` 为假 |
+| `system.harnesses` | 无 | `{harnesses: [...]}`：核心认得的每种工具的描述，默认工具在最前，见下面「工具描述」 |
 
 闲置时长存在主机上的 `~/.config/<ZETA_NAME>/idle-minutes`（`helper/idle.go`），托管脚本的看门狗每轮（一分钟）重读（`zeta_host.sh` 的 `idle_limit`）：没有客户端接着、又闲着的 Claude Code 进程数满这么多分钟就结束，改了对已经在跑的进程马上生效；几个客户端连同一台主机看到的是同一个值。设置页每台主机一项「闲置超时」。客户端只在有人看着时拿着对话：切走的、Zeta 切到后台时的当前对话，闲着就在几秒后放开（`ConversationHub.retireWhenIdle`）；手机上的前台服务只在有对话在忙时保着 Zeta，闲着的进程不靠它（托管的进程不随应用退出），所以进程什么时候结束只看这一个时长。例外是等不了的几处：换账号、登录前（`accounts.*` 里改登录的，claude-switch 有 Claude Code 开着就不换，留着的进程以后被接回时还用着旧登录）和 `core-takeover` 换核心看新挂载时，核心先结束本包闲着的托管进程（`endIdleHosted`），在忙的不动。
 
 算法和 Claude Code 状态栏常用的 cpu% 一样（`helper/cpu.go`）：两次读 `/proc/stat` 汇总行，忙碌占比是 1 减去空闲增量除以总增量，空闲含 iowait。上一次的读数在核心的内存里，几个客户端共用；离上一次不到 0.5 秒直接答上一次的数，没有上一次或上一次超过 5 分钟时就地采样 0.1 秒。聊天页输入栏上的负载标识（`ui/chat/HostLoad.kt`）在聊天页看得见时每 5 秒借那台主机对话用的连接问一次（对话里有了消息以后才显示、才问；还没发过消息的新对话不显示，也不为它连主机），显示的是对话所在那台主机（手机本机的 Debian 或远程主机）的负载；问不到时显示一道横线。
+
+## 工具描述
+
+Claude Code 和 Antigravity CLI 各叫什么、文件在哪、能做什么、配置页用哪几张表，由核心说（`system.harnesses`），各端和中枢照着画，不按工具名分支。类型是 `helper/sessionproto` 的 `HarnessInfo`，内容由 `helper/harnessdef` 的各工具（`Info`，能力从 `Caps` 来）给出，核心按 `helper/harness.go` 的 `harnesses` 逐个答。每一项：
+
+- `name`：协议里的工具名（`claude`、`agy`）。
+- 名称与文案：`names`（`title` 界面上的名字、`short` 位置紧时的短名、`cli` 说命令行工具本身时的名字、`command` 终端里的命令）；`files`（项目指令文件 `instructions`：`CLAUDE.md` 或 `AGENTS.md`；自动记忆的索引 `memory_index`；`config_dir`、`settings`、`agents`、`skills` 是给人看的路径，家目录写成 `~`）；`login` 是登录时粘贴的东西（`code_with_state`：带 # 的授权码；`code_or_url`：回调网址或授权码）；`relay`（中转讲的接口 `protocol`、密钥框的占位 `key_hint`、地址可以不填 `url_optional`）；`rule_example` 是工具权限规则的写法举例。
+- 能力 `caps`（为假的省略）：`mcp_panel` 对话里的 MCP 面板、`sandbox` 启动沙箱、`allow_all` 本对话全部放行、`auto_compact` 自动压缩（设备设置的自动压缩和压缩时机只对它起作用）、`context_window` 新对话默认值里的上下文窗口、`auto_memory` 自动记忆和它的开关、`rule_files` 记忆页列的是规则文件、`skill_toggle` Skill 单独启停、`tool_permission` 默认工具放行、`subagent_effort` Subagent 定义里的思考强度、`auto_title` 自动标题、`in_process_quota` 额度经对话进程问（`conv.quota`）；`effort` 是思考强度怎么分档（`fixed`：固定的几档 `effort_levels`；`per_model`：每个模型各有几档，见模型清单）；`pages` 是这种工具另有的配置页（`agy_settings`、`agy_plugins`、`agy_hooks`、`agy_sidecars`）。协同工作板的入口不在这里：各端看对话状态里有没有 `swarm`。
+- 数据表：`permission_modes` 是对话能用的权限模式（按菜单先后），`default_mode` 是没设时工具用的那个；`tool_permissions` 是默认工具放行的几档；`subagent_models` 是 Subagent 的模型选项（`value` 为空是不写，`inherit` 是跟随主对话）；`tools` 是给 Subagent 的工具起叫法的表，`common` 为真的是编辑页上逐个勾选的常用工具，不在表里的工具照工具名显示。
+
+叫法（`subagent_models`、`tools` 的 `label`）按源语言写、带种类码 `label_code`（核心文字表的键）：中枢缓存着描述，换了界面语言时自己重说（`HarnessInfo.In`），种类码不认识时照 `label`；不带种类码的（模型名）不分语言。
+
+前后兼容：客户端会一直连着比自己新的核心。字段只加不改；客户端忽略不认识的字段，认识的字段缺了按零值（能力为假、表为空）；`harnesses` 里名字不认识的工具整项忽略（中枢只给认得的工具订阅额度，`sessionproto.KnownHarness`），按名字查描述用 `sessionproto.FindHarness`（空串是默认工具，其余照原样比）。
+
+中枢（`hub/harnesses.go`）每次连上一台设备先问它的核心要描述，存在那台的对话连接上（`Hub.Harnesses`、`Hub.Harness`），再按描述订阅各工具的额度；没连上过、或核心没答成时用中枢编进去的那份（`hub.BuiltinHarnesses`，和同一份源码构建的核心答的一样；核心不比中枢旧，所以连上后的那份只会多）。中枢里有设备的地方查那台的（起进程时带不带自动压缩的环境变量）；`hub/chat`、`hub/accounts` 这些不分设备的地方按名字查编进去的那份（权限模式菜单、`/config` 的说明、中转地址能否留空、登录码要不要带 #）。编进去的那份另存一份 `helper/harnessdef/harnesses.json`（同 `system.harnesses` 的结果，测试核对它和 `Info` 一致），给不起 `zeta-hub` 时也要同步读到描述的手机版打进包里。
 
 ## 诊断
 
@@ -291,3 +307,4 @@ Android 端通过独立 Go 子进程 `zeta-hub`（`hub/cmd/zeta-hub`，协议桥
 - 订阅后台对话的实时内容：`state` / `state.delta` 的 `chat` 只是聊天窗格里的那个对话。界面要看不在聊天窗格里的对话的实时内容时调 `bg.watch {conv_ids: [...]}`（整份替换上一次的订阅，空数组是都不订阅），之后 `state`、`state.snapshot` 带 `background`：每个订阅着、开着、又不在聊天窗格里的对话一份 `Chat`（字段同 `chat`，没有 `composer`）；`state.delta` 的 `background` 只带这期间变了的那几个，条目是各自的增量，没带的不变。一个对话的条目同一时刻只从一处交：换进聊天窗格后归 `chat`（整份开始），换出来回到后台时 `background` 从整份重新开始；订阅时、全量回退时、`resync` 后也都从整份开始（`chat.Conversation.TakeAll` 在同一把锁里取整份与清掉未取的变化，整份和之后的增量之间不漏不重）。没订阅时没有这一块（iOS、桌面版不订阅）。Android 上 `Conversation.watchLive` 按次数计订阅（数字助理面板、顶部胶囊开始看时订阅，不看了退订），`HubConversationBridge` 在订阅的对话或它们的编号变了、`zeta-hub` 新起时把此刻的整份编号经 `bg.watch` 交过去，收到的 `background` 按 `conv_id` 用 `applyHubProjection` 套到对应的对话上。没被订阅的后台对话一轮答完时由 `turnFinished` 事件带的最终回答补一条（`Conversation.withFinalAnswer`：最后一条已是这段回答时不补，最后一条是推来的、还在出字的那段时换成完整的，其余接在后面）；被订阅的靠增量，不补。
 - 工具调用的样子：中枢发给界面的条目（`state` 的 `chat.items`、订阅的后台对话 `background` 的 `items`、子代理查看页）和请求（`chat.prompts`、`background` 的 `prompts`、后台对话、事件里的 `prompts`）里，带 `title_code` 的标题已按界面语言重填进 `title`（`hub/mobile` 的 `said`、`promptsSaid`），另带种类码和参数（`title_code`、`title_args`），其余几项照核心给的。展开后的详情用 `tool.detail` 取：参数 `name`、`input`（步骤的 `name`、`input`，或请求的 `tool_name`、`input`，原样交回），答 `{text}`，按界面语言算；只算、不碰中枢，在调用方线程上跑。
 - 协同工作板成员的状态：对话状态（`state` 的 `chat.swarm`、订阅的后台对话 `background` 的 `swarm`）照核心的 `conv.state.swarm`，`members` 至少是空数组，每个成员另带 `statusText`：状态（`working`、`waiting`、`killed`、`stopped`）按界面语言写好的字，同看板上的说法（`hub/chat` 的 `SwarmStatusText`；认不出的状态原样）。界面照它显示；另带 `status`（状态原值）。
+- 工具描述（见「工具描述」）：`state` 的 `devices` 每一项带 `harnesses`，是那台的描述（连上过它的核心时是它下发的，否则是中枢编进去的），叫法已按界面语言说好，连上核心、换了界面语言时随增量推来（同一份描述、同一种语言给的是同一个指针，`Device` 仍能直接比较，`hub/mobile/harnesses.go`）。方法 `harnesses`（参数 `backend` 可省）按需取一份 `{harnesses}`，省掉 `backend` 时是中枢编进去的那份（还没有设备、本机 Debian 还没装好时用）。

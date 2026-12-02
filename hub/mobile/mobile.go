@@ -27,6 +27,7 @@ import (
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/runlog"
 	"github.com/dzshzx/Zeta/hub/settings"
+	"github.com/egoist/mygo/i18n"
 	"golang.org/x/crypto/ssh"
 )
 
@@ -89,13 +90,14 @@ type Core struct {
 	seq atomic.Uint64 // 单调递增的状态序号，核心 goroutine 每跑完一件不是 quiet 的事递增；任意 goroutine 可读
 
 	// 下面只在核心的 goroutine 上读写。
-	resynced bool               // 调用 resync 后下次 state.delta 强制回退全量
-	baseline *stateBaseline     // 上次交付给客户端的基准快照（用于计算增量 state.delta）
-	shown    *chat.Conversation // 上次 state 交给界面的对话：换了对话时条目整份重发
-	problem  string             // 最近一次操作没成的原因，界面显示一次就清掉（state 的 failed）
-	sidebar  sidebar            // 侧栏的提醒和没成的操作（sessions.go）
-	composer *composer          // 输入栏（composer.go），comp 建
-	relay    *relayDraft        // 账号页上正在添加或编辑的中转（accounts.go）
+	resynced bool                     // 调用 resync 后下次 state.delta 强制回退全量
+	baseline *stateBaseline           // 上次交付给客户端的基准快照（用于计算增量 state.delta）
+	shown    *chat.Conversation       // 上次 state 交给界面的对话：换了对话时条目整份重发
+	problem  string                   // 最近一次操作没成的原因，界面显示一次就清掉（state 的 failed）
+	sidebar  sidebar                  // 侧栏的提醒和没成的操作（sessions.go）
+	composer *composer                // 输入栏（composer.go），comp 建
+	relay    *relayDraft              // 账号页上正在添加或编辑的中转（accounts.go）
+	said     map[string]saidHarnesses // 各台设备的工具描述按界面语言说好的（harnesses.go）
 
 	// 订阅着的后台对话（watchconv.go，也只在核心的 goroutine 上读写）：编号排好序；各自上次交了条目的是哪个对话，换了或还没交过时整份重发。
 	bgWatch []string
@@ -614,5 +616,5 @@ func (c *Core) add(token string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return AddReply{OK: true, ID: x.ID, Device: c.device(x)}, nil
+	return AddReply{OK: true, ID: x.ID, Device: c.device(x, i18n.Locale())}, nil
 }

@@ -1,0 +1,89 @@
+package hub
+
+import (
+	"encoding/json"
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/hub/claudecfg"
+	"github.com/dzshzx/Zeta/hub/hubtest"
+)
+
+// newerCore 是比中枢新的核心下发的描述：默认工具没有自动压缩，多了一个中枢不认识的工具和不认识的字段，没有 agy。
+const newerCore = `{"harnesses":[
+	{"name":"claude","names":{"title":"Claude Code","glow":"x"},"caps":{"auto_title":true,"teleport":true},"later":[1]},
+	{"name":"nova","names":{"title":"Nova"},"caps":{"auto_compact":true}}]}`
+
+// reconnect 让设备的对话连接断开再连上：连上时问核心要描述、订阅额度。返回那条假连接。
+func (f *chatFixture) reconnect(answer func() (json.RawMessage, error)) *hubtest.ChatLink {
+	f.t.Helper()
+	if f.hub.Remote(f.id) == nil {
+		f.t.Fatal("设备没连上")
+	}
+	l := f.link()
+	l.SetHarnesses(answer)
+	l.Drop("断了")
+	l.Connect()
+	return l
+}
+
+// 没连上过时是中枢编进去的那份；连上后是那台核心下发的，原样存着（不认识的工具也留着，各端自己忽略），
+// 额度只订阅认得的工具。
+func TestHarnessesFromCore(t *testing.T) {
+	f := newChatFixture(t)
+	if got := f.hub.Harnesses("没有这台"); !reflect.DeepEqual(got, BuiltinHarnesses()) {
+		t.Fatalf("没连上的设备：%+v", got)
+	}
+	if len(BuiltinHarnesses()) != len(harnessdef.All) || BuiltinHarnesses()[0].Name != harnessdef.Default.Name() {
+		t.Fatalf("中枢自带的：%+v", BuiltinHarnesses())
+	}
+
+	f.hub.Remote(f.id) // 连上
+	start := len(f.link().QuotaWatches())
+	l := f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
+	got := f.hub.Harnesses(f.id)
+	if len(got) != 2 || got[0].Name != "claude" || !got[0].Caps.AutoTitle || got[1].Name != "nova" {
+		t.Fatalf("核心下发的：%+v", got)
+	}
+	if nova := f.hub.Harness(f.id, "nova"); nova.Names.Title != "Nova" {
+		t.Errorf("按名字找新工具：%+v", nova)
+	}
+	if agy := f.hub.Harness(f.id, "agy"); agy.Name != "" || agy.Caps.Sandbox {
+		t.Errorf("核心没下发的工具应是零值：%+v", agy)
+	}
+	// 只订阅认得的 claude 一种：nova 不认识（交给 WithHarness 会被当成默认工具再订阅一次），agy 核心没下发
+	if watches := l.QuotaWatches()[start:]; len(watches) != 1 || watches[0].Str("harness") != "" {
+		t.Fatalf("额度订阅：%+v", watches)
+	}
+
+	// 再连上时核心没答成：用中枢自带的，额度照它订阅
+	before := len(l.QuotaWatches())
+	f.reconnect(func() (json.RawMessage, error) { return nil, errors.New("没有这个方法") })
+	if got := f.hub.Harnesses(f.id); len(got) != 2 || got[1].Name != "nova" {
+		t.Fatalf("没答成时留着上次的：%+v", got)
+	}
+	if n := len(l.QuotaWatches()) - before; n != len(harnessdef.All) {
+		t.Errorf("没答成时照自带的订阅了 %d 种工具的额度", n)
+	}
+}
+
+// 起进程时自动压缩的环境变量照那台核心下发的描述：没有自动压缩的工具不带。
+func TestOptionsFollowHarnessCaps(t *testing.T) {
+	f := newChatFixture(t)
+	dev := claudecfg.DeviceSettings(f.hub.Settings().Store(), f.id)
+	if err := dev.SetCompactPercent(70); err != nil {
+		t.Fatal(err)
+	}
+	if o := f.hub.options(f.id, ""); o.CompactPercent != 70 || o.Env["CLAUDE_AUTOCOMPACT_PCT_OVERRIDE"] != "70" {
+		t.Fatalf("自带的描述里 Claude Code 有自动压缩：%+v", o)
+	}
+	if o := f.hub.options(f.id, "agy"); o.CompactPercent != 0 || o.Env != nil {
+		t.Fatalf("Antigravity 没有自动压缩：%+v", o)
+	}
+	f.reconnect(func() (json.RawMessage, error) { return json.RawMessage(newerCore), nil })
+	if o := f.hub.options(f.id, ""); o.CompactPercent != 0 || o.Env != nil {
+		t.Fatalf("核心说默认工具没有自动压缩：%+v", o)
+	}
+}
