@@ -70,7 +70,12 @@ jobs:
         shell: bash
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/claude-install.sh" https://claude.ai/install.sh
-          bash "$RUNNER_TEMP/claude-install.sh" latest
+          # 安装脚本下载约 200 MB 的程序时自己不重试，连接中途断开就整个失败：最多试三次
+          for attempt in 1 2 3; do
+            bash "$RUNNER_TEMP/claude-install.sh" latest && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 10
+          done
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           "$HOME/.local/bin/claude" --version
 
