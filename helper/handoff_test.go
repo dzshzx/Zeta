@@ -62,13 +62,17 @@ func TestHandoffInterruptsAnIdleTerminal(t *testing.T) {
 func TestHandoffLeavesABusyTerminalAlone(t *testing.T) {
 	e := testEnv(t)
 	for _, status := range []string{"busy", "shell"} {
-		pid, done := tui(t, false)
+		// 同 tui：收到 SIGINT 就退出；另外收到 SIGUSR1 时留个记号
+		mark := filepath.Join(t.TempDir(), "usr1")
+		pid, done := trapped(t, `trap 'exit 0' INT; trap ': > "$MARK"' USR1`, "MARK="+mark)
 		registerStatus(t, e, pid, handoffID, status, "")
 		got := jsonObj(t, e.handOff(handoffID))
 		if got["handed"] != false || got["status"] != status {
 			t.Fatalf("%s: got %v", status, got)
 		}
-		time.Sleep(100 * time.Millisecond)
+		// handOff 返回以后再发 SIGUSR1：它要是发过 SIGINT，那个排在前面（bash 按信号编号先跑 INT 的 trap），进程退出、留不下记号
+		_ = syscall.Kill(pid, syscall.SIGUSR1)
+		waitFor(t, func() bool { _, err := os.Stat(mark); return err == nil || !stillUp(done) })
 		if !stillUp(done) {
 			t.Fatalf("%s terminal was interrupted", status)
 		}
