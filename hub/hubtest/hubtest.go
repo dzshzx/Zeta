@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/host"
 	"golang.org/x/crypto/ssh"
@@ -23,9 +24,16 @@ type Devices struct {
 	ConfigErr error
 	KeyList   []string
 	Probes    map[string]Probe
-	// DirProblems 是各目录进不去的原因（CheckDir 答它，没列的进得去），ImageData 是 sessions.image 答的图，
+	// DirProblems 是各目录进不去的原因（CheckDir 答它，没列的进得去），DirCheckErr 是 CheckDir 查不成时答的错
+	// （路径 → 错误，或 "" 表示全部路径）；ImageData 是 sessions.image 答的图，
 	// FileImages 是 images.file 答的各路径上的图（没列的答取不到）。
 	DirProblems map[string]string
+	DirCheckErr map[string]error
+	// DirListings 是假核心对 files.ls 答的目录列表（路径 → 结果）；DirsErr 是对 files.ls 答的错（路径 → 错误，或 "" 表示全部路径）。
+	// OnListDir 给了时优先由它答 files.ls（host 是设备编号，path 是请求路径，dirsOnly 是 dirs_only 参数）。
+	DirListings map[string]coreapi.Listing
+	DirsErr     map[string]error
+	OnListDir   func(host, path string, dirsOnly bool) (coreapi.Listing, error)
 	ImageData   []byte
 	FileImages  map[string][]byte
 	// Paths 是 CheckPath 答的各路径的种类（没列的是没有）；UploadErr、UploadGate 管 Upload 怎么答（见 Upload）。

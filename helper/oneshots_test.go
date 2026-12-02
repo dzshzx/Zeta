@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -125,6 +127,81 @@ func TestFileMethodsOverServe(t *testing.T) {
 		t.Fatalf("images.file %v", got)
 	}
 	refused(c, "images.file", `"path":`+quoted(dir+"/b.txt"))
+}
+
+// TestFilesLsDirsOnly 覆盖 dirs_only 的先过滤再排序截断，以及指向目录的符号链接、指向文件的符号链接、失效符号链接与子命令 ls 不变。
+func TestFilesLsDirsOnly(t *testing.T) {
+	_, c := startOneShots(t)
+	dir := t.TempDir()
+	targetDir := t.TempDir()
+	writeFile(t, dir+"/plain.txt", "x")
+	if err := os.Mkdir(dir+"/zebra", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dir+"/.hidden", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(targetDir, dir+"/link-dir"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir+"/plain.txt", dir+"/link-file"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(dir+"/gone", dir+"/broken"); err != nil {
+		t.Fatal(err)
+	}
+	// 放超过 maxList 个普通文件，确保 dirs_only 是先过滤再截断、文件夹一个不丢
+	for i := range maxList + 50 {
+		writeFile(t, filepath.Join(dir, fmt.Sprintf("f-%04d.txt", i)), "")
+	}
+
+	l := result(c, "files.ls", `"path":`+quoted(dir)+`,"dirs_only":true`)
+	entries := asList(l["entries"])
+	var names []string
+	for _, it := range entries {
+		names = append(names, asString(asObj(it)["name"]))
+	}
+	if num(t, l["total"]) != 3 || l["truncated"] != false || !slices.Equal(names, []string{".hidden", "link-dir", "zebra"}) {
+		t.Fatalf("dirs_only 结果不对：total=%v truncated=%v names=%v", l["total"], l["truncated"], names)
+	}
+	link := asObj(entries[1])
+	if link["kind"] != "link" || link["dir"] != true || link["target"] != targetDir || link["broken"] == true {
+		t.Fatalf("指向目录的符号链接不对：%v", link)
+	}
+
+	// 不带 dirs_only 仍返回全部项并截断到 maxList
+	full := result(c, "files.ls", `"path":`+quoted(dir))
+	if num(t, full["total"]) != maxList+56 || full["truncated"] != true || len(asList(full["entries"])) != maxList {
+		t.Fatalf("默认 files.ls 不对：total=%v truncated=%v len=%d", full["total"], full["truncated"], len(asList(full["entries"])))
+	}
+
+	// 子命令 ls 不受 dirs_only 影响，仍包含普通文件
+	var buf bytes.Buffer
+	o := newEmitter(&buf)
+	cmdLs(o, dir)
+	_ = o.w.Flush()
+	if !strings.Contains(buf.String(), `"name":"f-0000.txt"`) {
+		t.Fatalf("cmdLs 应保留普通文件")
+	}
+}
+
+func TestFilesLsDirsOnlyTruncatesOverMaxList(t *testing.T) {
+	dir := t.TempDir()
+	for i := range maxList + 5 {
+		if err := os.Mkdir(filepath.Join(dir, fmt.Sprintf("d-%04d", i)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l, err := listPath(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if l.Total != maxList+5 || !l.Truncated || len(l.Entries) != maxList {
+		t.Fatalf("dirs_only 超过上限时结果不对：total=%d truncated=%v len=%d", l.Total, l.Truncated, len(l.Entries))
+	}
+	if l.Entries[0].Name != "d-0000" || l.Entries[maxList-1].Name != fmt.Sprintf("d-%04d", maxList-1) {
+		t.Fatalf("dirs_only 排序不对：first=%s last=%s", l.Entries[0].Name, l.Entries[maxList-1].Name)
+	}
 }
 
 // sessions.end_elsewhere 不管那边闲不闲都结束；别的会话的不动。

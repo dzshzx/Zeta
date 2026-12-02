@@ -15,14 +15,15 @@ import (
 
 // oneShotParams 是这一组方法的参数，和 id、method 平级；各方法用其中几项。
 type oneShotParams struct {
-	Keep    []string `json:"keep"` // 客户端认为正在进行、要保护的会话号
-	Project string   `json:"project"`
-	Kind    string   `json:"kind"`
-	Path    string   `json:"path"`
-	Bytes   int64    `json:"bytes"`
-	Minutes *int     `json:"minutes"` // system.set_idle：闲置多少分钟结束进程，0 是不自动结束
-	Redact  bool     `json:"redact"`  // diag.tail：给内容打码（见 helper/redact）
-	lang    string   // 当前客户端连接的界面语言，由 oneShotHandler 注入
+	Keep     []string `json:"keep"` // 客户端认为正在进行、要保护的会话号
+	Project  string   `json:"project"`
+	Kind     string   `json:"kind"`
+	Path     string   `json:"path"`
+	DirsOnly bool     `json:"dirs_only"`
+	Bytes    int64    `json:"bytes"`
+	Minutes  *int     `json:"minutes"` // system.set_idle：闲置多少分钟结束进程，0 是不自动结束
+	Redact   bool     `json:"redact"`  // diag.tail：给内容打码（见 helper/redact）
+	lang     string   // 当前客户端连接的界面语言，由 oneShotHandler 注入
 }
 
 // oneShots 是这一组的方法。参数不合要求时整个请求出错，什么也不做。
@@ -98,7 +99,7 @@ func lsMethod(_ *env, p oneShotParams) (any, error) {
 	if !strings.HasPrefix(p.Path, "/") {
 		return nil, errBadRequest
 	}
-	return listPath(p.Path)
+	return listPath(p.Path, p.DirsOnly)
 }
 
 // previewBytes 是 files.read 不给 bytes 时读多少（同手机文件浏览的预览）。

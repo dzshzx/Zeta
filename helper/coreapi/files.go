@@ -114,8 +114,13 @@ type DirEntry struct {
 }
 
 // ListDir 列主机上的目录 path（绝对路径，files.ls）：目录在前、再按名字排。
-func (cl *Client) ListDir(ctx context.Context, path string) (Listing, error) {
-	return get[Listing](ctx, cl.c, "files.ls", params{"path": path})
+// dirsOnly 为真时只列文件夹（含指向目录的符号链接），先过滤再排序截断。
+func (cl *Client) ListDir(ctx context.Context, path string, dirsOnly bool) (Listing, error) {
+	p := params{"path": path}
+	if dirsOnly {
+		p["dirs_only"] = true
+	}
+	return get[Listing](ctx, cl.c, "files.ls", p)
 }
 
 // FilePreview 是 files.read 的结果：Size 是文件大小；看着像二进制时 Binary 为真、没有 Text；Truncated 是只读了开头。

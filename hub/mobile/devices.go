@@ -12,6 +12,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -253,7 +254,7 @@ func init() {
 			}
 			x = sshlink.Host{ID: settings.Local, CustomName: c.hub.Settings().LocalName()}
 		}
-		cwd, valid := normalizeCwd(p.Path, x.Home)
+		cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
 		if !valid {
 			return nil, locales.Err(locales.MobileCwdNotAbsolute)
 		}
@@ -673,7 +674,7 @@ func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
 	if !found {
 		return CwdCheck{}, locales.Err(locales.MobileDeviceGone)
 	}
-	cwd, valid := normalizeCwd(p.Path, x.Home)
+	cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
 	if !valid {
 		return CwdCheck{}, locales.Err(locales.MobileCwdNotAbsolute)
 	}
@@ -702,18 +703,4 @@ func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
 		return out, saveErr
 	}
 	return out, nil
-}
-
-// normalizeCwd 把输入的目录换成绝对路径：~ 换成家目录 home；不是绝对路径的不行（同桌面版）。
-func normalizeCwd(text, home string) (string, bool) {
-	p := strings.TrimSpace(text)
-	switch {
-	case p == "~":
-		p = home
-	case strings.HasPrefix(p, "~/"):
-		p = home + p[1:]
-	case !strings.HasPrefix(p, "/"):
-		return "", false
-	}
-	return path.Clean(p), true
 }
