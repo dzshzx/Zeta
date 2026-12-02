@@ -468,9 +468,15 @@
       }
     }
   },
-  "claudecfgManagedOnClaudeAi": "由 claude.ai 管理，此处仅可查看。",
-  "@claudecfgManagedOnClaudeAi": {
-    "description": "账号同步的 Skills、Claude 账号的连接器一组下面的说明。"
+  "claudecfgManagedOnSite": "由 {site} 管理，此处仅可查看。",
+  "@claudecfgManagedOnSite": {
+    "description": "账号同步的 Skills、账号的连接器一组下面的说明；site 是账号的网站（工具描述的 names.site），没有时不显示这句。",
+    "placeholders": {
+      "site": {
+        "type": "String",
+        "example": "claude.ai"
+      }
+    }
   },
   "claudecfgNotConfigured": "未配置",
   "@claudecfgNotConfigured": {
@@ -1032,15 +1038,15 @@
   },
   "claudecfgMemoryInstructionsFooter": "{file} 用于存放给 {name} 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
   "@claudecfgMemoryInstructionsFooter": {
-    "description": "记忆页「用户指令」一组的说明；file 是指令文件名（工具描述的 files.instructions），name 是工具的短名。",
+    "description": "记忆页「用户指令」一组的说明；file 是所有项目通用的用户级指令文件（工具描述的 files.global_rules），name 是工具的短名。",
     "placeholders": {
       "file": {
         "type": "String",
-        "example": "CLAUDE.md"
+        "example": "~/.claude/CLAUDE.md"
       },
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Claude"
       }
     }
   },
@@ -1274,9 +1280,15 @@
   "@claudecfgMcpEmptyHint": {
     "description": "没有 MCP 服务器那一行的说明。"
   },
-  "claudecfgMcpConnectors": "Claude 账号的连接器",
+  "claudecfgMcpConnectors": "{name} 账号的连接器",
   "@claudecfgMcpConnectors": {
-    "description": "MCP 服务器页的一组：claude.ai 账号上的连接器。"
+    "description": "MCP 服务器页的一组：账号上的连接器；name 是工具的短名（工具描述的 names.short）。",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Claude"
+      }
+    }
   },
   "claudecfgMcpNameInvalid": "名称仅支持字母、数字、下划线和连字符",
   "@claudecfgMcpNameInvalid": {
@@ -1774,17 +1786,27 @@
       }
     }
   },
-  "claudecfgSkillsUserFooter": "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。",
+  "claudecfgSkillsUserFooter": "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}",
   "@claudecfgSkillsUserFooter": {
-    "description": "Skills 页自定义技能一组的说明（工具能单独启停 Skill 时）；dir 是 Skill 目录（工具描述的 files.skills），name 是工具的短名。",
+    "description": "Skills 页用户安装一组的说明；dir 是 Skill 目录（工具描述的 files.skills），toggle 是说启停开关的那句（claudecfgSkillsToggleNote，工具不能单独启停 Skill 时为空）。",
     "placeholders": {
       "dir": {
         "type": "String",
-        "example": "~/.claude/agents"
+        "example": "~/.claude/skills"
       },
+      "toggle": {
+        "type": "String",
+        "example": "停用后文件会保留，Claude 不再调用。"
+      }
+    }
+  },
+  "claudecfgSkillsToggleNote": "停用后文件会保留，{name} 不再调用。",
+  "@claudecfgSkillsToggleNote": {
+    "description": "Skills 页用户安装一组说明里的一句：工具能单独启停 Skill（工具描述的 skill_toggle）时才有；name 是工具的短名。",
+    "placeholders": {
       "name": {
         "type": "String",
-        "example": "Claude Code"
+        "example": "Claude"
       }
     }
   },
@@ -1798,7 +1820,17 @@
   },
   "claudecfgSkillsSynced": "账号同步 · {count}",
   "@claudecfgSkillsSynced": {
-    "description": "Skills 页一组的标题和个数：claude.ai 账号同步来的。",
+    "description": "Skills 页只读的那一组的标题和个数：工具描述有账号的网站（names.site）时，那一组是账号同步来的。",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "claudecfgSkillsOther": "其他目录 · {count}",
+  "@claudecfgSkillsOther": {
+    "description": "Skills 页只读的那一组的标题和个数：工具描述没有账号的网站（names.site）时，那一组是别的目录里的。",
     "placeholders": {
       "count": {
         "type": "int",
@@ -5630,9 +5662,29 @@
   "@accountsLoginTitle": {
     "description": "账号页：添加账号进行中的一组标题。"
   },
-  "accountsLoginFooter": "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。",
+  "accountsLoginFooter": "在浏览器中打开授权页面，登录{account}，再将页面返回的授权码粘贴到此处。",
   "@accountsLoginFooter": {
-    "description": "添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。"
+    "description": "添加账号时的说明：工具描述的登录格式是授权码（code_with_state）；account 是 accountsLoginAccount 或 accountsLoginProviderAccount。",
+    "placeholders": {
+      "account": {
+        "type": "String",
+        "example": "要添加的账号"
+      }
+    }
+  },
+  "accountsLoginAccount": "要添加的账号",
+  "@accountsLoginAccount": {
+    "description": "添加账号说明里的「登录…」：工具描述没说登录账号是哪家的（names.provider 为空）时。"
+  },
+  "accountsLoginProviderAccount": "要添加的 {provider} 账号",
+  "@accountsLoginProviderAccount": {
+    "description": "添加账号说明里的「登录…」；provider 是登录账号是哪家的（工具描述的 names.provider）。",
+    "placeholders": {
+      "provider": {
+        "type": "String",
+        "example": "Google"
+      }
+    }
   },
   "accountsOpenAuthPage": "打开授权网页",
   "@accountsOpenAuthPage": {
@@ -5871,13 +5923,31 @@
   "@claudecfgWorkspaceRules": {
     "description": "记忆页列规则文件时，选择工作区或全局规则目录一组的标题。"
   },
-  "claudecfgWorkspaceRulesFooter": "所选工作区的 {file} 及规则目录下的 .md 规则文件。",
+  "claudecfgWorkspaceRulesFooter": "所选工作区的 {dir} 下的 .md 规则文件和 {files}。",
   "@claudecfgWorkspaceRulesFooter": {
-    "description": "记忆页列规则文件（工具描述的 rule_files）时第二组的说明；file 是指令文件名。",
+    "description": "记忆页列规则文件（工具描述的 rule_files）时第二组的说明；files 是项目指令文件名（files.instructions，有 files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。",
+    "placeholders": {
+      "files": {
+        "type": "String",
+        "example": "AGENTS.md（或 GEMINI.md）"
+      },
+      "dir": {
+        "type": "String",
+        "example": ".agents/rules"
+      }
+    }
+  },
+  "claudecfgFileOrAlt": "{file}（或 {alt}）",
+  "@claudecfgFileOrAlt": {
+    "description": "一个文件名和也认的另一个名字（工具描述的 files.instructions、files.instructions_alt）。",
     "placeholders": {
       "file": {
         "type": "String",
-        "example": "CLAUDE.md"
+        "example": "AGENTS.md"
+      },
+      "alt": {
+        "type": "String",
+        "example": "GEMINI.md"
       }
     }
   },
@@ -6049,9 +6119,19 @@
   "@claudecfgAgyHooksLoadFailed": {
     "description": "读取钩子失败标题。"
   },
-  "claudecfgAgyHooksFooter": "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。",
+  "claudecfgAgyHooksFooter": "聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。",
   "@claudecfgAgyHooksFooter": {
-    "description": "钩子页底部说明。"
+    "description": "钩子页底部说明；user、project 是用户级、项目级的钩子文件（工具描述的 files.hooks、files.project_hooks），缺一个时不显示这句。",
+    "placeholders": {
+      "user": {
+        "type": "String",
+        "example": "~/.gemini/config/hooks.json"
+      },
+      "project": {
+        "type": "String",
+        "example": ".agents/hooks.json"
+      }
+    }
   },
   "claudecfgAgyHooksEmpty": "暂未配置钩子",
   "@claudecfgAgyHooksEmpty": {
@@ -6069,9 +6149,15 @@
   "@claudecfgAgySidecarsLoadFailed": {
     "description": "读取 Sidecars 失败标题。"
   },
-  "claudecfgAgySidecarsFooter": "在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。",
+  "claudecfgAgySidecarsFooter": "在 {file} 中启停已发现的用户与插件 Sidecar 服务。",
   "@claudecfgAgySidecarsFooter": {
-    "description": "Sidecars 页底部说明。"
+    "description": "Sidecars 页底部说明；file 是启停写的配置文件（工具描述的 files.sidecars），没有时不显示这句。",
+    "placeholders": {
+      "file": {
+        "type": "String",
+        "example": "~/.gemini/config/config.json"
+      }
+    }
   },
   "claudecfgAgySidecarsEmpty": "未发现 Sidecar 服务",
   "@claudecfgAgySidecarsEmpty": {
@@ -6542,9 +6628,15 @@
       }
     }
   },
-  "accountsLoginUrlFooter": "在浏览器中打开授权页面，登录要添加的账号，完成后粘贴页面给出的授权码或完整回调网址（http://localhost:…/oauth-callback?code=…）。",
+  "accountsLoginUrlFooter": "在浏览器中打开授权页面，登录{account}，完成后粘贴页面给出的授权码或完整回调网址（http://localhost:…/oauth-callback?code=…）。",
   "@accountsLoginUrlFooter": {
-    "description": "添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。"
+    "description": "添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）；account 同 accountsLoginFooter。",
+    "placeholders": {
+      "account": {
+        "type": "String",
+        "example": "要添加的 Google 账号"
+      }
+    }
   },
   "accountsCodeOrUrl": "授权码或回调网址",
   "@accountsCodeOrUrl": {
@@ -6582,22 +6674,14 @@
   "@claudecfgDefaultsContextWindow": {
     "description": "「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。"
   },
-  "claudecfgSkillsNoToggleFooter": "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。",
-  "@claudecfgSkillsNoToggleFooter": {
-    "description": "Skills 页自定义技能一组的说明（工具不能单独启停 Skill 时）；dir 是 Skill 目录，name 是工具名。",
+  "claudecfgSkillsReadonlyFooter": "来自 {dirs} 等处，此处仅可查看。",
+  "@claudecfgSkillsReadonlyFooter": {
+    "description": "Skills 页只读的那一组（其他目录）的说明；dirs 是工具描述的 files.readonly_skills，用 claudecfgListSeparator 连起来，没有时不显示这句。",
     "placeholders": {
-      "dir": {
+      "dirs": {
         "type": "String",
-        "example": "~/.claude/agents"
-      },
-      "name": {
-        "type": "String",
-        "example": "Claude Code"
+        "example": ".agents/skills、~/.agents/skills"
       }
     }
-  },
-  "claudecfgSkillsSyncedFooter": "由别处管理（账号同步、工作区或插件），此处仅可查看。",
-  "@claudecfgSkillsSyncedFooter": {
-    "description": "Skills 页只读的那一组的说明。"
   }
 }

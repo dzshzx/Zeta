@@ -7,10 +7,19 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
+
+// hooksFooter 是钩子页的说明：用户级、项目级钩子文件照工具描述（files.hooks、files.project_hooks），缺一个时不说。
+func hooksFooter(f sessionproto.HarnessFiles) string {
+	if f.Hooks == "" || f.ProjectHooks == "" {
+		return ""
+	}
+	return locales.ClaudecfgAgyHooksFooter(f.Hooks, f.ProjectHooks)
+}
 
 var agyHookEvents = []string{"SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop"}
 
@@ -52,7 +61,7 @@ func (p *Page) hooksPage(c *ui.Context) {
 		})
 	})
 	body(c, "agy-hooks", func() {
-		widget.Group(c, locales.ClaudecfgAgyHooks(), locales.ClaudecfgAgyHooksFooter(), func(l *widget.List) {
+		widget.Group(c, locales.ClaudecfgAgyHooks(), hooksFooter(p.harness().Files), func(l *widget.List) {
 			switch {
 			case s.view == nil:
 				loadingRow(l, locales.CommonLoading())

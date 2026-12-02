@@ -12,6 +12,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/accounts"
+	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 	"github.com/dzshzx/Zeta/hub/settings"
 	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
@@ -179,6 +180,33 @@ func TestDeviceModelChoicesRelayID(t *testing.T) {
 	}
 	if want := []string{"gpt-x/gpt-x/GPT X", "claude-opus-5-5/claude-opus-5-5/Opus"}; !slices.Equal(got, want) {
 		t.Fatalf("得到 %v，要 %v", got, want)
+	}
+}
+
+// 工具描述说模型目录就是工具自己的清单（caps.catalog_models）的，还没有对话报过清单时先拿目录当清单；
+// 走中转的、描述没这么说的、对话已经报过清单的都不拿。
+func TestCatalogStandsInForHarnessModels(t *testing.T) {
+	reported := []chat.ModelOption{{Value: "gemini-4-flash", DisplayName: "Gemini 4 Flash"}}
+	for _, c := range []struct {
+		tool, relay string
+		had         []chat.ModelOption
+		want        []string
+	}{
+		{sessionproto.HarnessAgy, "", nil, []string{"gemini-4-neon"}},
+		{sessionproto.HarnessAgy, "r", nil, nil},
+		{sessionproto.HarnessAgy, "", reported, []string{"gemini-4-flash"}},
+		{sessionproto.HarnessClaude, "", nil, nil},
+	} {
+		s := &modelSource{tool: c.tool, harness: &harnessModels{list: c.had}}
+		s.setCatalog(coreapi.ModelCatalog{Relay: c.relay, Models: []coreapi.RelayModel{{ID: "gemini-4-neon", DisplayName: "Gemini 4 Neon"}}},
+			nil, time.Now())
+		var got []string
+		for _, m := range s.harness.list {
+			got = append(got, m.Value)
+		}
+		if !slices.Equal(got, c.want) {
+			t.Errorf("%s 中转 %q 原有 %v：清单 %v，要 %v", c.tool, c.relay, c.had, got, c.want)
+		}
 	}
 }
 

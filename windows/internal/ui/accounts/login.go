@@ -9,15 +9,24 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// loginText 是添加账号那一组的说明和输入框的名字，照工具描述 h：登录哪家的账号看 names.provider（没有时只说要添加的账号）；
+// 粘贴的是授权码，还是回调网址与授权码都行，看登录格式（login）。
+func loginText(h sessionproto.HarnessInfo) (footer, codeLabel string) {
+	account := locales.AccountsLoginAccount()
+	if h.Names.Provider != "" {
+		account = locales.AccountsLoginProviderAccount(h.Names.Provider)
+	}
+	if h.Login == sessionproto.LoginCodeOrURL {
+		return locales.AccountsLoginUrlFooter(account), locales.AccountsCodeOrUrl()
+	}
+	return locales.AccountsLoginFooter(account), locales.AccountsCode()
+}
+
 // login 是添加账号进行中的一组：打开授权网页（或复制网址到别处打开），把网页给的授权码贴回来。
 func (p *Page) login(c *ui.Context, l acct.Login) {
 	svc := p.Accounts
 	idle := svc.Working() == ""
-	// 登录时粘贴的东西照工具描述：授权码，或回调网址与授权码都行
-	footer, codeLabel := locales.AccountsLoginFooter(), locales.AccountsCode()
-	if p.Harness.Login == sessionproto.LoginCodeOrURL {
-		footer, codeLabel = locales.AccountsLoginUrlFooter(), locales.AccountsCodeOrUrl()
-	}
+	footer, codeLabel := loginText(p.Harness)
 	widget.Group(c, locales.AccountsLoginTitle(), footer, func(list *widget.List) {
 		list.Custom(func() {
 			ui.Column(c).Grow(1).Gap(10).Padding(4, 0).Children(func() {

@@ -1,6 +1,7 @@
 package chatpage
 
 import (
+	"slices"
 	"unicode"
 
 	clientlocales "github.com/dzshzx/Zeta/hub/locales"
@@ -21,7 +22,7 @@ func handoffText(o *sessionproto.Occupancy, handing bool, problem string) (title
 	case o == nil:
 		summary = locales.HandoffQuerying()
 	default:
-		if place := OccupantPlace(o.App, o.Device, o.Local); place != "" {
+		if place := OccupantPlace(*o); place != "" {
 			title = spaceWide(locales.HandoffTitleAt(place))
 		}
 		summary = occupantSummary(o.App, deref(o.Status), deref(o.WaitingFor))
@@ -39,11 +40,12 @@ func handoffText(o *sessionproto.Occupancy, handing bool, problem string) (title
 }
 
 // OccupantPlace 是占着会话的进程在哪，接在「会话正在」「它正在」后面（同手机版的 occupantPlace，用例相同）：
-// app、device、local 是 conv.state 里 occupant 的 app、device、local。本机的是「本机终端里」「本机的 Zeta 测试版里」，
-// 有名字的是「work-pc 的终端里」，在哪不知道时只说应用（「终端里」）；VS Code、Claude 桌面版同样。说不出是什么应用时为空，调用方说「别处」。
-func OccupantPlace(app, device string, local bool) string {
+// o 是 conv.state 里的 occupant。本机的是「本机终端里」「本机的 Zeta 测试版里」，有名字的是「work-pc 的终端里」，
+// 在哪不知道时只说应用（「终端里」）；VS Code、Claude 桌面版同样。占着的是那种工具自己的应用（AppAgy）时，
+// 说 occupant 的 harness 那种工具描述里的命令行名。说不出是什么应用时为空，调用方说「别处」。
+func OccupantPlace(o sessionproto.Occupancy) string {
 	var what string
-	switch app {
+	switch o.App {
 	case sessionproto.AppTerminal:
 		what = locales.HandoffAppTerminal()
 	case sessionproto.AppZeta:
@@ -51,9 +53,12 @@ func OccupantPlace(app, device string, local bool) string {
 	case sessionproto.AppZetaDev:
 		what = locales.HandoffAppZetaDev()
 	case sessionproto.AppAgy:
-		// 占着会话的是和工具同名的应用（Antigravity），说那种工具的命令行名
-		info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), app)
-		what = info.Names.CLI
+		list := hub.BuiltinHarnesses()
+		i := slices.IndexFunc(list, func(h sessionproto.HarnessInfo) bool { return h.Name == o.Harness })
+		if i < 0 {
+			return ""
+		}
+		what = list[i].Names.CLI
 	case "claude-vscode":
 		what = "VS Code"
 	case "claude-desktop":
@@ -62,12 +67,12 @@ func OccupantPlace(app, device string, local bool) string {
 		return ""
 	}
 	switch {
-	case local && app == sessionproto.AppTerminal:
+	case o.Local && o.App == sessionproto.AppTerminal:
 		return locales.HandoffPlaceLocalTerminal()
-	case local:
+	case o.Local:
 		return spaceWide(locales.HandoffPlaceLocal(what))
-	case device != "":
-		return spaceWide(locales.HandoffPlaceDevice(device, what))
+	case o.Device != "":
+		return spaceWide(locales.HandoffPlaceDevice(o.Device, what))
 	}
 	return spaceWide(locales.HandoffPlaceApp(what))
 }

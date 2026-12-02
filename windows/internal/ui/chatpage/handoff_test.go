@@ -38,30 +38,36 @@ func TestHandoffText(t *testing.T) {
 	}
 }
 
-// 用例同手机版 SessionHandoffTest 的 occupantPlaceCases。
+// 用例同手机版 SessionHandoffTest 的 occupantPlaceCases。那种工具自己的应用（agy）说 harness 那种工具的命令行名，
+// 不认识的工具说不出是什么。
 func TestOccupantPlace(t *testing.T) {
 	for _, c := range []struct {
-		app, device string
-		local       bool
-		want        string
+		app, harness, device string
+		local                bool
+		want                 string
 	}{
-		{"terminal", "", true, "本机终端中"},
-		{"terminal", "work-pc", false, "work-pc 的终端中"},
-		{"terminal", "100.64.0.9", false, "100.64.0.9 的终端中"},
-		{"terminal", "", false, "终端中"},
-		{"zeta", "", true, "本机的 Zeta 中"},
-		{"zeta", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},
-		{"zeta-dev", "work-pc", false, "work-pc 的 Zeta 测试版中"},
-		{"zeta-dev", "", true, "本机的 Zeta 测试版中"},
-		{"zeta-dev", "", false, "Zeta 测试版中"},
-		{"claude-vscode", "", false, "VS Code 中"},
-		{"claude-vscode", "小米 17", false, "小米 17 的 VS Code 中"},
-		{"claude-desktop", "", true, "本机的 Claude 桌面版中"},
-		{"sdk-ts", "work-pc", false, ""},
-		{"", "", true, ""},
+		{"terminal", "claude", "", true, "本机终端中"},
+		{"terminal", "claude", "work-pc", false, "work-pc 的终端中"},
+		{"terminal", "claude", "100.64.0.9", false, "100.64.0.9 的终端中"},
+		{"terminal", "agy", "", false, "终端中"},
+		{"zeta", "claude", "", true, "本机的 Zeta 中"},
+		{"zeta", "claude", "DESKTOP-7", false, "DESKTOP-7 的 Zeta 中"},
+		{"zeta-dev", "claude", "work-pc", false, "work-pc 的 Zeta 测试版中"},
+		{"zeta-dev", "claude", "", true, "本机的 Zeta 测试版中"},
+		{"zeta-dev", "agy", "", false, "Zeta 测试版中"},
+		{"claude-vscode", "claude", "", false, "VS Code 中"},
+		{"claude-vscode", "claude", "小米 17", false, "小米 17 的 VS Code 中"},
+		{"claude-desktop", "claude", "", true, "本机的 Claude 桌面版中"},
+		{"agy", "agy", "", false, "Antigravity CLI 中"},
+		{"agy", "agy", "work-pc", false, "work-pc 的 Antigravity CLI 中"},
+		{"agy", "", "work-pc", false, ""},
+		{"agy", "foo", "", false, ""},
+		{"sdk-ts", "claude", "work-pc", false, ""},
+		{"", "", "", true, ""},
 	} {
-		if got := OccupantPlace(c.app, c.device, c.local); got != c.want {
-			t.Errorf("%q %q %v：%q，要 %q", c.app, c.device, c.local, got, c.want)
+		o := sessionproto.Occupancy{App: c.app, Harness: c.harness, Device: c.device, Local: c.local}
+		if got := OccupantPlace(o); got != c.want {
+			t.Errorf("%q %q %q %v：%q，要 %q", c.app, c.harness, c.device, c.local, got, c.want)
 		}
 	}
 }

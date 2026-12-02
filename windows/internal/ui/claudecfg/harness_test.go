@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 )
 
@@ -59,4 +60,63 @@ func labels(list []option) []string {
 		out[i] = o.label()
 	}
 	return out
+}
+
+// 配置页的说明照工具描述里的文件、网站拼，两种工具同一套话；描述里没有的文件或网站，依赖它的那句不显示。
+func TestConfigTextsFollowDescriptor(t *testing.T) {
+	claude := builtin(t, sessionproto.HarnessClaude)
+	agy := builtin(t, sessionproto.HarnessAgy)
+	var future sessionproto.HarnessInfo
+	if err := json.Unmarshal([]byte(futureDescriptor), &future); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, c := range []struct {
+		h                                    sessionproto.HarnessInfo
+		title, instFooter, second, secondFtr string
+	}{
+		{claude, "记忆", "~/.claude/CLAUDE.md 用于存放给 Claude 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
+			"自动记忆", locales.ClaudecfgAutoMemoryFooter("Claude")},
+		{agy, "规则与指令", "~/.gemini/config/rules/AGENTS.md 用于存放给 Antigravity 的长期指令，所有项目通用。修改后对后续新建的对话生效。",
+			"工作区与规则文件", "所选工作区的 .agents/rules 下的 .md 规则文件和 AGENTS.md（或 GEMINI.md）。"},
+		{future, "规则与指令", "", "工作区与规则文件", ""},
+	} {
+		title, inst, second, secondFtr := memoryHeaders(c.h)
+		if title != c.title || inst != c.instFooter || second != c.second || secondFtr != c.secondFtr {
+			t.Errorf("%s 记忆页：%q %q %q %q", c.h.Names.Title, title, inst, second, secondFtr)
+		}
+	}
+
+	for _, c := range []struct {
+		h                    sessionproto.HarnessInfo
+		user, synced, footer string
+	}{
+		{claude, "安装在 ~/.claude/skills 中，修改对后续新建的对话生效。停用后文件会保留，Claude 不再调用。",
+			"账号同步 · 2", "由 claude.ai 管理，此处仅可查看。"},
+		{agy, "安装在 ~/.gemini/config/skills 中，修改对后续新建的对话生效。",
+			"其他目录 · 2", "来自 .agents/skills、~/.agents/skills 等处，此处仅可查看。"},
+		{future, "安装在 ~/.foo/skills 中，修改对后续新建的对话生效。", "其他目录 · 2", ""},
+	} {
+		user := userSkillsFooter(c.h)
+		synced, footer := readonlySkillsHeader(c.h, 2)
+		if user != c.user || synced != c.synced || footer != c.footer {
+			t.Errorf("%s Skills 页：%q %q %q", c.h.Names.Title, user, synced, footer)
+		}
+	}
+
+	if got := hooksFooter(agy.Files); got != "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。" {
+		t.Errorf("Antigravity 钩子页：%q", got)
+	}
+	if got := hooksFooter(future.Files); got != "" {
+		t.Errorf("描述里没有钩子文件时不该说：%q", got)
+	}
+}
+
+func builtin(t *testing.T, name string) sessionproto.HarnessInfo {
+	t.Helper()
+	info, ok := sessionproto.FindHarness(hub.BuiltinHarnesses(), name)
+	if !ok {
+		t.Fatalf("没有 %s 的描述", name)
+	}
+	return info
 }

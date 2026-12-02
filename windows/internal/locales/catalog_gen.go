@@ -1079,20 +1079,24 @@ func (msgs Messages) ClaudecfgConfirmQuestion(action string) string {
 	return Catalog.Format(msgs.locale, "claudecfgConfirmQuestion", map[string]any{"action": action})
 }
 
-// ClaudecfgManagedOnClaudeAi says "由 claude.ai 管理，此处仅可查看。"
+// ClaudecfgManagedOnSite says "由 {site} 管理，此处仅可查看。"
 // in the language the app shows.
 //
-// 账号同步的 Skills、Claude
-// 账号的连接器一组下面的说明。
-func ClaudecfgManagedOnClaudeAi() string { return In(i18n.Locale()).ClaudecfgManagedOnClaudeAi() }
+// 账号同步的 Skills、账号的连接器一组下面的说明；site
+// 是账号的网站（工具描述的
+// names.site），没有时不显示这句。
+func ClaudecfgManagedOnSite(site string) string {
+	return In(i18n.Locale()).ClaudecfgManagedOnSite(site)
+}
 
-// ClaudecfgManagedOnClaudeAi says "由 claude.ai 管理，此处仅可查看。"
+// ClaudecfgManagedOnSite says "由 {site} 管理，此处仅可查看。"
 // in the language of msgs.
 //
-// 账号同步的 Skills、Claude
-// 账号的连接器一组下面的说明。
-func (msgs Messages) ClaudecfgManagedOnClaudeAi() string {
-	return Catalog.Format(msgs.locale, "claudecfgManagedOnClaudeAi", nil)
+// 账号同步的 Skills、账号的连接器一组下面的说明；site
+// 是账号的网站（工具描述的
+// names.site），没有时不显示这句。
+func (msgs Messages) ClaudecfgManagedOnSite(site string) string {
+	return Catalog.Format(msgs.locale, "claudecfgManagedOnSite", map[string]any{"site": site})
 }
 
 // ClaudecfgNotConfigured says "未配置"
@@ -2483,8 +2487,8 @@ func (msgs Messages) ClaudecfgMemoryInstructions() string {
 // in the language the app shows.
 //
 // 记忆页「用户指令」一组的说明；file
-// 是指令文件名（工具描述的 files.instructions），name
-// 是工具的短名。
+// 是所有项目通用的用户级指令文件（工具描述的
+// files.global_rules），name 是工具的短名。
 func ClaudecfgMemoryInstructionsFooter(file string, name string) string {
 	return In(i18n.Locale()).ClaudecfgMemoryInstructionsFooter(file, name)
 }
@@ -2493,8 +2497,8 @@ func ClaudecfgMemoryInstructionsFooter(file string, name string) string {
 // in the language of msgs.
 //
 // 记忆页「用户指令」一组的说明；file
-// 是指令文件名（工具描述的 files.instructions），name
-// 是工具的短名。
+// 是所有项目通用的用户级指令文件（工具描述的
+// files.global_rules），name 是工具的短名。
 func (msgs Messages) ClaudecfgMemoryInstructionsFooter(file string, name string) string {
 	return Catalog.Format(msgs.locale, "claudecfgMemoryInstructionsFooter", map[string]any{"file": file, "name": name})
 }
@@ -3179,18 +3183,22 @@ func (msgs Messages) ClaudecfgMcpEmptyHint() string {
 	return Catalog.Format(msgs.locale, "claudecfgMcpEmptyHint", nil)
 }
 
-// ClaudecfgMcpConnectors says "Claude 账号的连接器"
+// ClaudecfgMcpConnectors says "{name} 账号的连接器"
 // in the language the app shows.
 //
-// MCP 服务器页的一组：claude.ai 账号上的连接器。
-func ClaudecfgMcpConnectors() string { return In(i18n.Locale()).ClaudecfgMcpConnectors() }
+// MCP 服务器页的一组：账号上的连接器；name
+// 是工具的短名（工具描述的 names.short）。
+func ClaudecfgMcpConnectors(name string) string {
+	return In(i18n.Locale()).ClaudecfgMcpConnectors(name)
+}
 
-// ClaudecfgMcpConnectors says "Claude 账号的连接器"
+// ClaudecfgMcpConnectors says "{name} 账号的连接器"
 // in the language of msgs.
 //
-// MCP 服务器页的一组：claude.ai 账号上的连接器。
-func (msgs Messages) ClaudecfgMcpConnectors() string {
-	return Catalog.Format(msgs.locale, "claudecfgMcpConnectors", nil)
+// MCP 服务器页的一组：账号上的连接器；name
+// 是工具的短名（工具描述的 names.short）。
+func (msgs Messages) ClaudecfgMcpConnectors(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgMcpConnectors", map[string]any{"name": name})
 }
 
 // ClaudecfgMcpNameInvalid says "名称仅支持字母、数字、下划线和连字符"
@@ -4491,24 +4499,46 @@ func (msgs Messages) ClaudecfgSkillsUser(count int) string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillsUser", map[string]any{"count": count})
 }
 
-// ClaudecfgSkillsUserFooter says "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。"
+// ClaudecfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
 // in the language the app shows.
 //
-// Skills 页自定义技能一组的说明（工具能单独启停 Skill
-// 时）；dir 是 Skill 目录（工具描述的 files.skills），name
-// 是工具的短名。
-func ClaudecfgSkillsUserFooter(dir string, name string) string {
-	return In(i18n.Locale()).ClaudecfgSkillsUserFooter(dir, name)
+// Skills 页用户安装一组的说明；dir 是 Skill
+// 目录（工具描述的 files.skills），toggle
+// 是说启停开关的那句（claudecfgSkillsToggleNote，工具不能单独启停
+// Skill 时为空）。
+func ClaudecfgSkillsUserFooter(dir string, toggle string) string {
+	return In(i18n.Locale()).ClaudecfgSkillsUserFooter(dir, toggle)
 }
 
-// ClaudecfgSkillsUserFooter says "安装在 {dir} 中。停用后文件会保留，{name} 不再调用；修改对后续新建的对话生效。"
+// ClaudecfgSkillsUserFooter says "安装在 {dir} 中，修改对后续新建的对话生效。{toggle}"
 // in the language of msgs.
 //
-// Skills 页自定义技能一组的说明（工具能单独启停 Skill
-// 时）；dir 是 Skill 目录（工具描述的 files.skills），name
+// Skills 页用户安装一组的说明；dir 是 Skill
+// 目录（工具描述的 files.skills），toggle
+// 是说启停开关的那句（claudecfgSkillsToggleNote，工具不能单独启停
+// Skill 时为空）。
+func (msgs Messages) ClaudecfgSkillsUserFooter(dir string, toggle string) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsUserFooter", map[string]any{"dir": dir, "toggle": toggle})
+}
+
+// ClaudecfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
+// in the language the app shows.
+//
+// Skills 页用户安装一组说明里的一句：工具能单独启停
+// Skill（工具描述的 skill_toggle）时才有；name
 // 是工具的短名。
-func (msgs Messages) ClaudecfgSkillsUserFooter(dir string, name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsUserFooter", map[string]any{"dir": dir, "name": name})
+func ClaudecfgSkillsToggleNote(name string) string {
+	return In(i18n.Locale()).ClaudecfgSkillsToggleNote(name)
+}
+
+// ClaudecfgSkillsToggleNote says "停用后文件会保留，{name} 不再调用。"
+// in the language of msgs.
+//
+// Skills 页用户安装一组说明里的一句：工具能单独启停
+// Skill（工具描述的 skill_toggle）时才有；name
+// 是工具的短名。
+func (msgs Messages) ClaudecfgSkillsToggleNote(name string) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsToggleNote", map[string]any{"name": name})
 }
 
 // ClaudecfgSkillsEmpty says "暂无 Skill"
@@ -4542,15 +4572,33 @@ func (msgs Messages) ClaudecfgSkillsEmptyHint() string {
 // ClaudecfgSkillsSynced says "账号同步 · {count}"
 // in the language the app shows.
 //
-// Skills 页一组的标题和个数：claude.ai 账号同步来的。
+// Skills
+// 页只读的那一组的标题和个数：工具描述有账号的网站（names.site）时，那一组是账号同步来的。
 func ClaudecfgSkillsSynced(count int) string { return In(i18n.Locale()).ClaudecfgSkillsSynced(count) }
 
 // ClaudecfgSkillsSynced says "账号同步 · {count}"
 // in the language of msgs.
 //
-// Skills 页一组的标题和个数：claude.ai 账号同步来的。
+// Skills
+// 页只读的那一组的标题和个数：工具描述有账号的网站（names.site）时，那一组是账号同步来的。
 func (msgs Messages) ClaudecfgSkillsSynced(count int) string {
 	return Catalog.Format(msgs.locale, "claudecfgSkillsSynced", map[string]any{"count": count})
+}
+
+// ClaudecfgSkillsOther says "其他目录 · {count}"
+// in the language the app shows.
+//
+// Skills
+// 页只读的那一组的标题和个数：工具描述没有账号的网站（names.site）时，那一组是别的目录里的。
+func ClaudecfgSkillsOther(count int) string { return In(i18n.Locale()).ClaudecfgSkillsOther(count) }
+
+// ClaudecfgSkillsOther says "其他目录 · {count}"
+// in the language of msgs.
+//
+// Skills
+// 页只读的那一组的标题和个数：工具描述没有账号的网站（names.site）时，那一组是别的目录里的。
+func (msgs Messages) ClaudecfgSkillsOther(count int) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsOther", map[string]any{"count": count})
 }
 
 // ClaudecfgSkillDisabled says "已停用"
@@ -14017,18 +14065,56 @@ func (msgs Messages) AccountsLoginTitle() string {
 	return Catalog.Format(msgs.locale, "accountsLoginTitle", nil)
 }
 
-// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。"
+// AccountsLoginFooter says "在浏览器中打开授权页面，登录{account}，再将页面返回的授权码粘贴到此处。"
 // in the language the app shows.
 //
-// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。
-func AccountsLoginFooter() string { return In(i18n.Locale()).AccountsLoginFooter() }
+// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）；account
+// 是 accountsLoginAccount 或 accountsLoginProviderAccount。
+func AccountsLoginFooter(account string) string {
+	return In(i18n.Locale()).AccountsLoginFooter(account)
+}
 
-// AccountsLoginFooter says "在浏览器中打开授权页面，登录要添加的账号，再将页面返回的授权码粘贴到此处。"
+// AccountsLoginFooter says "在浏览器中打开授权页面，登录{account}，再将页面返回的授权码粘贴到此处。"
 // in the language of msgs.
 //
-// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）。
-func (msgs Messages) AccountsLoginFooter() string {
-	return Catalog.Format(msgs.locale, "accountsLoginFooter", nil)
+// 添加账号时的说明：工具描述的登录格式是授权码（code_with_state）；account
+// 是 accountsLoginAccount 或 accountsLoginProviderAccount。
+func (msgs Messages) AccountsLoginFooter(account string) string {
+	return Catalog.Format(msgs.locale, "accountsLoginFooter", map[string]any{"account": account})
+}
+
+// AccountsLoginAccount says "要添加的账号"
+// in the language the app shows.
+//
+// 添加账号说明里的「登录…」：工具描述没说登录账号是哪家的（names.provider
+// 为空）时。
+func AccountsLoginAccount() string { return In(i18n.Locale()).AccountsLoginAccount() }
+
+// AccountsLoginAccount says "要添加的账号"
+// in the language of msgs.
+//
+// 添加账号说明里的「登录…」：工具描述没说登录账号是哪家的（names.provider
+// 为空）时。
+func (msgs Messages) AccountsLoginAccount() string {
+	return Catalog.Format(msgs.locale, "accountsLoginAccount", nil)
+}
+
+// AccountsLoginProviderAccount says "要添加的 {provider} 账号"
+// in the language the app shows.
+//
+// 添加账号说明里的「登录…」；provider
+// 是登录账号是哪家的（工具描述的 names.provider）。
+func AccountsLoginProviderAccount(provider string) string {
+	return In(i18n.Locale()).AccountsLoginProviderAccount(provider)
+}
+
+// AccountsLoginProviderAccount says "要添加的 {provider} 账号"
+// in the language of msgs.
+//
+// 添加账号说明里的「登录…」；provider
+// 是登录账号是哪家的（工具描述的 names.provider）。
+func (msgs Messages) AccountsLoginProviderAccount(provider string) string {
+	return Catalog.Format(msgs.locale, "accountsLoginProviderAccount", map[string]any{"provider": provider})
 }
 
 // AccountsOpenAuthPage says "打开授权网页"
@@ -14683,22 +14769,46 @@ func (msgs Messages) ClaudecfgWorkspaceRules() string {
 	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRules", nil)
 }
 
-// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
+// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {dir} 下的 .md 规则文件和 {files}。"
 // in the language the app shows.
 //
 // 记忆页列规则文件（工具描述的
-// rule_files）时第二组的说明；file 是指令文件名。
-func ClaudecfgWorkspaceRulesFooter(file string) string {
-	return In(i18n.Locale()).ClaudecfgWorkspaceRulesFooter(file)
+// rule_files）时第二组的说明；files
+// 是项目指令文件名（files.instructions，有
+// files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir
+// 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。
+func ClaudecfgWorkspaceRulesFooter(files string, dir string) string {
+	return In(i18n.Locale()).ClaudecfgWorkspaceRulesFooter(files, dir)
 }
 
-// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {file} 及规则目录下的 .md 规则文件。"
+// ClaudecfgWorkspaceRulesFooter says "所选工作区的 {dir} 下的 .md 规则文件和 {files}。"
 // in the language of msgs.
 //
 // 记忆页列规则文件（工具描述的
-// rule_files）时第二组的说明；file 是指令文件名。
-func (msgs Messages) ClaudecfgWorkspaceRulesFooter(file string) string {
-	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRulesFooter", map[string]any{"file": file})
+// rule_files）时第二组的说明；files
+// 是项目指令文件名（files.instructions，有
+// files.instructions_alt 时用 claudecfgFileOrAlt 连上），dir
+// 是工作区里放规则文件的目录（files.rules_dir，没有时不显示这句）。
+func (msgs Messages) ClaudecfgWorkspaceRulesFooter(files string, dir string) string {
+	return Catalog.Format(msgs.locale, "claudecfgWorkspaceRulesFooter", map[string]any{"files": files, "dir": dir})
+}
+
+// ClaudecfgFileOrAlt says "{file}（或 {alt}）"
+// in the language the app shows.
+//
+// 一个文件名和也认的另一个名字（工具描述的
+// files.instructions、files.instructions_alt）。
+func ClaudecfgFileOrAlt(file string, alt string) string {
+	return In(i18n.Locale()).ClaudecfgFileOrAlt(file, alt)
+}
+
+// ClaudecfgFileOrAlt says "{file}（或 {alt}）"
+// in the language of msgs.
+//
+// 一个文件名和也认的另一个名字（工具描述的
+// files.instructions、files.instructions_alt）。
+func (msgs Messages) ClaudecfgFileOrAlt(file string, alt string) string {
+	return Catalog.Format(msgs.locale, "claudecfgFileOrAlt", map[string]any{"file": file, "alt": alt})
 }
 
 // ClaudecfgRulesFiles says "规则文件 · {count}"
@@ -15247,18 +15357,24 @@ func (msgs Messages) ClaudecfgAgyHooksLoadFailed() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgyHooksLoadFailed", nil)
 }
 
-// ClaudecfgAgyHooksFooter says "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。"
+// ClaudecfgAgyHooksFooter says "聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。"
 // in the language the app shows.
 //
-// 钩子页底部说明。
-func ClaudecfgAgyHooksFooter() string { return In(i18n.Locale()).ClaudecfgAgyHooksFooter() }
+// 钩子页底部说明；user、project
+// 是用户级、项目级的钩子文件（工具描述的
+// files.hooks、files.project_hooks），缺一个时不显示这句。
+func ClaudecfgAgyHooksFooter(user string, project string) string {
+	return In(i18n.Locale()).ClaudecfgAgyHooksFooter(user, project)
+}
 
-// ClaudecfgAgyHooksFooter says "聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。"
+// ClaudecfgAgyHooksFooter says "聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。"
 // in the language of msgs.
 //
-// 钩子页底部说明。
-func (msgs Messages) ClaudecfgAgyHooksFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgyHooksFooter", nil)
+// 钩子页底部说明；user、project
+// 是用户级、项目级的钩子文件（工具描述的
+// files.hooks、files.project_hooks），缺一个时不显示这句。
+func (msgs Messages) ClaudecfgAgyHooksFooter(user string, project string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAgyHooksFooter", map[string]any{"user": user, "project": project})
 }
 
 // ClaudecfgAgyHooksEmpty says "暂未配置钩子"
@@ -15319,18 +15435,24 @@ func (msgs Messages) ClaudecfgAgySidecarsLoadFailed() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsLoadFailed", nil)
 }
 
-// ClaudecfgAgySidecarsFooter says "在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。"
+// ClaudecfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
 // in the language the app shows.
 //
-// Sidecars 页底部说明。
-func ClaudecfgAgySidecarsFooter() string { return In(i18n.Locale()).ClaudecfgAgySidecarsFooter() }
+// Sidecars 页底部说明；file
+// 是启停写的配置文件（工具描述的
+// files.sidecars），没有时不显示这句。
+func ClaudecfgAgySidecarsFooter(file string) string {
+	return In(i18n.Locale()).ClaudecfgAgySidecarsFooter(file)
+}
 
-// ClaudecfgAgySidecarsFooter says "在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。"
+// ClaudecfgAgySidecarsFooter says "在 {file} 中启停已发现的用户与插件 Sidecar 服务。"
 // in the language of msgs.
 //
-// Sidecars 页底部说明。
-func (msgs Messages) ClaudecfgAgySidecarsFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsFooter", nil)
+// Sidecars 页底部说明；file
+// 是启停写的配置文件（工具描述的
+// files.sidecars），没有时不显示这句。
+func (msgs Messages) ClaudecfgAgySidecarsFooter(file string) string {
+	return Catalog.Format(msgs.locale, "claudecfgAgySidecarsFooter", map[string]any{"file": file})
 }
 
 // ClaudecfgAgySidecarsEmpty says "未发现 Sidecar 服务"
@@ -16453,18 +16575,22 @@ func (msgs Messages) ComposerLaunchTitle(name string) string {
 	return Catalog.Format(msgs.locale, "composerLaunchTitle", map[string]any{"name": name})
 }
 
-// AccountsLoginUrlFooter says "…"
+// AccountsLoginUrlFooter says "在浏览器中打开授权页面，登录{account}…"
 // in the language the app shows.
 //
-// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。
-func AccountsLoginUrlFooter() string { return In(i18n.Locale()).AccountsLoginUrlFooter() }
+// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）；account
+// 同 accountsLoginFooter。
+func AccountsLoginUrlFooter(account string) string {
+	return In(i18n.Locale()).AccountsLoginUrlFooter(account)
+}
 
-// AccountsLoginUrlFooter says "…"
+// AccountsLoginUrlFooter says "在浏览器中打开授权页面，登录{account}…"
 // in the language of msgs.
 //
-// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）。
-func (msgs Messages) AccountsLoginUrlFooter() string {
-	return Catalog.Format(msgs.locale, "accountsLoginUrlFooter", nil)
+// 添加账号时的说明：工具描述的登录格式是回调网址或授权码（code_or_url）；account
+// 同 accountsLoginFooter。
+func (msgs Messages) AccountsLoginUrlFooter(account string) string {
+	return Catalog.Format(msgs.locale, "accountsLoginUrlFooter", map[string]any{"account": account})
 }
 
 // AccountsCodeOrUrl says "授权码或回调网址"
@@ -16567,34 +16693,22 @@ func (msgs Messages) ClaudecfgDefaultsContextWindow() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsContextWindow", nil)
 }
 
-// ClaudecfgSkillsNoToggleFooter says "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。"
+// ClaudecfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
 // in the language the app shows.
 //
-// Skills 页自定义技能一组的说明（工具不能单独启停 Skill
-// 时）；dir 是 Skill 目录，name 是工具名。
-func ClaudecfgSkillsNoToggleFooter(dir string, name string) string {
-	return In(i18n.Locale()).ClaudecfgSkillsNoToggleFooter(dir, name)
+// Skills 页只读的那一组（其他目录）的说明；dirs
+// 是工具描述的 files.readonly_skills，用 claudecfgListSeparator
+// 连起来，没有时不显示这句。
+func ClaudecfgSkillsReadonlyFooter(dirs string) string {
+	return In(i18n.Locale()).ClaudecfgSkillsReadonlyFooter(dirs)
 }
 
-// ClaudecfgSkillsNoToggleFooter says "{dir} 下的自定义技能；{name} 不支持单个技能的启用开关，增删通过导入或删除完成。"
+// ClaudecfgSkillsReadonlyFooter says "来自 {dirs} 等处，此处仅可查看。"
 // in the language of msgs.
 //
-// Skills 页自定义技能一组的说明（工具不能单独启停 Skill
-// 时）；dir 是 Skill 目录，name 是工具名。
-func (msgs Messages) ClaudecfgSkillsNoToggleFooter(dir string, name string) string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsNoToggleFooter", map[string]any{"dir": dir, "name": name})
-}
-
-// ClaudecfgSkillsSyncedFooter says "由别处管理（账号同步、工作区或插件），此处仅可查看。"
-// in the language the app shows.
-//
-// Skills 页只读的那一组的说明。
-func ClaudecfgSkillsSyncedFooter() string { return In(i18n.Locale()).ClaudecfgSkillsSyncedFooter() }
-
-// ClaudecfgSkillsSyncedFooter says "由别处管理（账号同步、工作区或插件），此处仅可查看。"
-// in the language of msgs.
-//
-// Skills 页只读的那一组的说明。
-func (msgs Messages) ClaudecfgSkillsSyncedFooter() string {
-	return Catalog.Format(msgs.locale, "claudecfgSkillsSyncedFooter", nil)
+// Skills 页只读的那一组（其他目录）的说明；dirs
+// 是工具描述的 files.readonly_skills，用 claudecfgListSeparator
+// 连起来，没有时不显示这句。
+func (msgs Messages) ClaudecfgSkillsReadonlyFooter(dirs string) string {
+	return Catalog.Format(msgs.locale, "claudecfgSkillsReadonlyFooter", map[string]any{"dirs": dirs})
 }

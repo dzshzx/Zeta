@@ -14,9 +14,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-// 记忆：一是用户写给工具的指令（工具描述的 files.instructions，如 CLAUDE.md），每次对话都载入；二是工具描述里有自动记忆的
-// （caps.auto_memory）它自己记的，每个项目一个目录，每条一个文件，files.memory_index 是索引；记忆页列规则文件的（caps.rule_files）
-// 第二组换成工作区与规则文件。
+// 记忆：一是用户写给工具、所有项目通用的指令（工具描述的 files.global_rules，如 ~/.claude/CLAUDE.md），每次对话都载入；
+// 二是工具描述里有自动记忆的（caps.auto_memory）它自己记的，每个项目一个目录，每条一个文件，files.memory_index 是索引；
+// 记忆页列规则文件的（caps.rule_files）第二组换成工作区与规则文件（files.instructions、files.instructions_alt、files.rules_dir）。
 
 type memoryState struct {
 	data    *coreapi.Memory
@@ -66,20 +66,44 @@ func fileLabel(path, def string) string {
 	return def
 }
 
-// memoryHeaders 是记忆页的标题和两组的标题、说明：工具描述里记忆页列规则文件（caps.rule_files）的叫「规则与指令」，
-// 第二组是工作区与规则文件；否则第二组是自动记忆。
-func (p *Page) memoryHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, secondFooter string) {
-	instFooter = locales.ClaudecfgMemoryInstructionsFooter(h.Files.Instructions, h.Names.Short)
+// memoryTitle 是记忆页的标题，也是设备页上进这一页的那一行：工具描述里记忆页列规则文件（caps.rule_files）的叫「规则与指令」，
+// 否则叫「记忆」。
+func memoryTitle(h sessionproto.HarnessInfo) string {
 	if h.Caps.RuleFiles {
-		return locales.ClaudecfgRules(), instFooter, locales.ClaudecfgWorkspaceRules(), locales.ClaudecfgWorkspaceRulesFooter(h.Files.Instructions)
+		return locales.ClaudecfgRules()
 	}
-	return locales.ClaudecfgMemory(), instFooter, locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter(h.Names.Short)
+	return locales.ClaudecfgMemory()
+}
+
+// memoryHeaders 是记忆页的标题和两组的说明、第二组的标题：用户指令那一组说所有项目通用的指令文件（files.global_rules）；
+// 列规则文件（caps.rule_files）的第二组是工作区与规则文件，否则是自动记忆。说明里要用的文件描述里没有时不显示那句。
+func memoryHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, secondFooter string) {
+	if h.Files.GlobalRules != "" {
+		instFooter = locales.ClaudecfgMemoryInstructionsFooter(h.Files.GlobalRules, h.Names.Short)
+	}
+	if h.Caps.RuleFiles {
+		return memoryTitle(h), instFooter, locales.ClaudecfgWorkspaceRules(), workspaceRulesFooter(h.Files)
+	}
+	return memoryTitle(h), instFooter, locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter(h.Names.Short)
+}
+
+// workspaceRulesFooter 是工作区与规则文件那一组的说明：工作区里的指令文件（也认的另一个名字跟在后面）和放规则文件的目录；
+// 描述里没有规则目录时为空。
+func workspaceRulesFooter(f sessionproto.HarnessFiles) string {
+	if f.RulesDir == "" {
+		return ""
+	}
+	files := f.Instructions
+	if f.InstructionsAlt != "" {
+		files = locales.ClaudecfgFileOrAlt(f.Instructions, f.InstructionsAlt)
+	}
+	return locales.ClaudecfgWorkspaceRulesFooter(files, f.RulesDir)
 }
 
 func (p *Page) memoryPage(c *ui.Context) {
 	m := p.memory.data
 	h := p.harness()
-	title, instFooter, secondTitle, secondFooter := p.memoryHeaders(h)
+	title, instFooter, secondTitle, secondFooter := memoryHeaders(h)
 	pageTitle(c, title, p.back, nil)
 	body(c, "memory", func() {
 		widget.Group(c, locales.ClaudecfgMemoryInstructions(), instFooter, func(l *widget.List) {

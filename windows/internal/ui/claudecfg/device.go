@@ -20,17 +20,13 @@ func (p *Page) Sections(c *ui.Context) {
 	h := p.harness()
 	p.defaultsSection(c)
 	p.runSection(c)
-	memLabel := locales.ClaudecfgMemory()
-	if h.Caps.RuleFiles {
-		memLabel = locales.ClaudecfgRules()
-	}
 	widget.Group(c, locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
 		for _, e := range []struct {
 			key, label string
 			v          view
 			open       func()
 		}{
-			{"memory", memLabel, viewMemory, p.openMemory},
+			{"memory", memoryTitle(h), viewMemory, p.openMemory},
 			{"skills", "Skills", viewSkills, p.openSkills},
 			{"mcp", locales.ClaudecfgMcpServers(), viewMcp, p.openMcp},
 			{"agents", locales.ClaudecfgSubagents(), viewAgents, p.openAgents},
