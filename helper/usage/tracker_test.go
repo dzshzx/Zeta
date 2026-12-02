@@ -301,6 +301,9 @@ func TestCompactPointAndFractions(t *testing.T) {
 	u.fill()
 	eq(t, "level near compact", u.Level, LevelWarning)
 
+	// 40 万窗口（报的压缩点 367000）、70%：Claude Code 实际在 266000 压缩
+	// （契约测试 helper/tests/contract/autocompact 的 TestPercentOverrideThresholdForA400kWindowAt70）
+	eqPtr(t, "40 万的 70%", compactThreshold(ptr[int64](367_000), 70), 266_000)
 	// 10 万的 29%：双精度算出 28999
 	eqPtr(t, "29%", compactThreshold(ptr[int64](100_000-summaryBuffer), 29), 28_999)
 	eqPtr(t, "百分比不在 1..100", compactThreshold(ptr[int64](5000), 0), 5000)

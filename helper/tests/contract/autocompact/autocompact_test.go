@@ -274,7 +274,10 @@ func (f *fixture) loggedThreshold(window int64, percent int) (int64, bool) {
 	return found, ok
 }
 
-func TestPercentThresholdMatchesZetaFormula(t *testing.T) {
+// 带百分比时 Claude Code 实际用的压缩点（调试日志里的 threshold）：40 万窗口、70% 是 266000。
+// get_context_usage 报的压缩点不含百分比，Zeta 自己算（helper/usage 的 compactThreshold）；
+// usage 的 TestCompactPointAndFractions 用同一组数核对它，Claude Code 改了算法时两边一起改。
+func TestPercentOverrideThresholdForA400kWindowAt70(t *testing.T) {
 	f := newFixture(t)
 	got, ok := f.loggedThreshold(400_000, 70)
 	if !ok || got != 266_000 {
