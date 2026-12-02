@@ -63,8 +63,9 @@ func (e *HostKeyChangedError) Error() string {
 type Links struct {
 	auth           Resolver
 	idle           time.Duration
-	keepalivePause time.Duration // 保活的间隔，测试里缩短
-	keepaliveWait  time.Duration // 等对方动静的时间，测试里缩短
+	keepalivePause time.Duration                         // 保活的间隔，测试里缩短
+	keepaliveWait  time.Duration                         // 等对方动静的时间，测试里缩短
+	afterIdle      func(time.Duration, func()) idleTimer // 定闲置断开的时限，测试里换成手动到点的
 	dial           DialFunc
 	onKeyMatched   func(hostID, keyID string)
 
@@ -72,13 +73,19 @@ type Links struct {
 	links map[string]*link // 设备编号 → 它的连接
 }
 
+// idleTimer 是 time.AfterFunc 给的那种定时器。
+type idleTimer interface{ Stop() bool }
+
+// afterIdle 过 d 以后调 f。
+func afterIdle(d time.Duration, f func()) idleTimer { return time.AfterFunc(d, f) }
+
 // DialFunc 连上 addr（主机:端口）的 TCP。
 type DialFunc func(ctx context.Context, addr string) (net.Conn, error)
 
 // NewLinks 用 auth 决定连到哪、用哪些私钥；最后一个通道关掉 idle 后断开连接。TCP 照系统的解析和路由连（SetDial 可以换）。
 func NewLinks(auth Resolver, idle time.Duration) *Links {
 	return &Links{auth: auth, idle: idle, dial: systemDial, links: map[string]*link{},
-		keepalivePause: keepalivePause, keepaliveWait: keepaliveWait}
+		keepalivePause: keepalivePause, keepaliveWait: keepaliveWait, afterIdle: afterIdle}
 }
 
 // SetDial 换掉连 TCP 的办法，在第一次用 l 之前调用。Android 上 Go 自己解析不了域名（没有 /etc/resolv.conf，又不用 cgo），
@@ -287,7 +294,7 @@ type link struct {
 	promotedFromAuto bool          // 最初以自动模式建起、匹配到密钥后沿用给写回 Host.Key 的调用
 	gone             chan struct{} // conn 断了以后关掉
 	active           int           // 开着的通道
-	idle             *time.Timer   // 最后一个通道关掉后断开的定时器
+	idle             idleTimer     // 最后一个通道关掉后断开的定时器
 }
 
 // client 是连着的连接，没有就连上。reused 是不是早就连着的（那样它可能刚好断了还没发现）。
@@ -371,7 +378,7 @@ func (lk *link) idleIfUnused(c *ssh.Client) {
 	if lk.idle != nil {
 		lk.idle.Stop()
 	}
-	lk.idle = time.AfterFunc(lk.owner.idle, func() {
+	lk.idle = lk.owner.afterIdle(lk.owner.idle, func() {
 		RunSafe("sshlink.link.idle", func() {
 			lk.mu.Lock()
 			unused := lk.active == 0 && lk.conn == c
