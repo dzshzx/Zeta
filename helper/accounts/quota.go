@@ -172,7 +172,7 @@ func (s Snapshot) At(now time.Time) Snapshot {
 		out.Windows = make([]Window, len(s.Windows))
 		for i, w := range s.Windows {
 			if !w.ResetsAt.IsZero() && !w.ResetsAt.After(now) {
-				w.Used, w.ResetsAt, w.Severity = 0, time.Time{}, Normal
+				w.Used, w.ResetsAt, w.Severity, w.Active = 0, time.Time{}, Normal, false
 			}
 			out.Windows[i] = w
 		}

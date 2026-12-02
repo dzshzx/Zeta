@@ -206,4 +206,9 @@ func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
 	if err != nil || !changed || recovered.Unavailable {
 		t.Fatalf("收到有效窗口应清除 Unavailable：changed=%v err=%v snap=%+v", changed, err, recovered)
 	}
+	// 窗口过期后 At 同步清掉 Active，避免归零窗口继续被当作头条
+	exp := Snapshot{Windows: []Window{{Kind: "session", Group: "session", Used: 0.9, ResetsAt: now.Add(time.Minute), Active: true}}}
+	if cleared := exp.At(now.Add(2 * time.Minute)); cleared.Windows[0].Used != 0 || cleared.Windows[0].Active {
+		t.Fatalf("过期窗口应清零并取消 Active：%+v", cleared.Windows[0])
+	}
 }

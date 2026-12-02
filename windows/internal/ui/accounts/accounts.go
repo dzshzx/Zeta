@@ -239,17 +239,23 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 	})
 }
 
-// UsageBar 是用量的细条（同手机版 UsageBar）：6 高、3 的圆角，淡灰的槽上一段 color。额度和用量弹出框的上下文共用。
+// UsageBar 是用量的细条（同手机版 UsageBar）：6 高、3 的圆角，淡灰的槽上一段 color，为 0 时只画空槽。额度和用量弹出框的上下文共用。
 func UsageBar(c *ui.Context, fraction float32, color ui.Color) ui.Element {
 	k := widget.Of(c)
 	track := k.Text.Alpha(0.07)
 	if k.Dark {
 		track = k.Text.Alpha(0.12)
 	}
+	clamped := float32(0)
+	if !math.IsNaN(float64(fraction)) && !math.IsInf(float64(fraction), 0) {
+		clamped = min(max(fraction, 0), 1)
+	}
 	bar := ui.Box(c).FillWidth().Height(6).Radius(3).Background(track).Clip().Role(ui.RoleProgress)
-	bar.Children(func() {
-		ui.Box(c).WidthPercent(max(fraction, 0.01) * 100).Height(6).Radius(3).Background(color)
-	})
+	if clamped > 0 {
+		bar.Children(func() {
+			ui.Box(c).WidthPercent(clamped * 100).Height(6).Radius(3).Background(color)
+		})
+	}
 	return bar
 }
 

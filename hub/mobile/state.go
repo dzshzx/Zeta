@@ -3,7 +3,6 @@ package mobile
 import (
 	"cmp"
 	"slices"
-	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -193,7 +192,7 @@ func (c *Core) state() State {
 			local = hub.LocalFromState(ch.Conv.State())
 		}
 	}
-	rows := h.SessionRows(time.Now(), current, local, locale, func(id string) string {
+	rows := h.SessionRows(c.Now(), current, local, locale, func(id string) string {
 		draft, _ := c.comp().rowDraft(id)
 		return draft
 	})

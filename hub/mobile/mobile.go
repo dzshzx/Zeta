@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -58,6 +59,8 @@ type Config struct {
 	UIDrafts bool
 	// Log 是 Zeta 自己的运行日志（入口打开，标准库 log 也接到它），设置里的诊断页看它；nil 时诊断页没有这一组。
 	Log *runlog.Log
+	// TimeZone 是设备当前的 IANA 时区（如 "Asia/Shanghai"）；Android 上 Go 的 time.Local 固定为 UTC，靠此字段按设备时区格式化本地时间。
+	TimeZone string
 }
 
 // Core 见包的说明。
@@ -70,8 +73,9 @@ type Core struct {
 	dropKey func(string)
 	// uiDrafts 见 Config.UIDrafts。
 	uiDrafts bool
-	dir      string      // 设置目录，诊断包带上它下面 diag/ 里的文件
-	log      *runlog.Log // Zeta 自己的运行日志，见 Config.Log
+	dir      string                        // 设置目录，诊断包带上它下面 diag/ 里的文件
+	log      *runlog.Log                   // Zeta 自己的运行日志，见 Config.Log
+	loc      atomic.Pointer[time.Location] // 设备时区，供格式化重置时间、会话列表日期等；nil 时回退 time.Local
 
 	eventMu sync.RWMutex
 	onEvent func(Event)
@@ -175,10 +179,16 @@ func Start(c Config) (core *Core, err error) {
 		})
 	}
 	core.dir, core.log = c.Dir, c.Log
+	if c.TimeZone != "" {
+		core.storeTimeZone(c.TimeZone)
+	}
 	if c.Event != nil {
 		core.SetEventHandler(c.Event)
 	}
 	core.Do(func() {
+		if c.TimeZone != "" {
+			core.hub.SetTimeZone(c.TimeZone)
+		}
 		if c.TrackRunning {
 			core.hub.SetTrackRunning(true)
 		}
@@ -207,6 +217,35 @@ func (c *Core) Seq() uint64 { return c.seq.Load() }
 
 // Hub 返回底层中枢实例（供同仓子进程桥接在核心 goroutine 内调用）。
 func (c *Core) Hub() *hub.Hub { return c.hub }
+
+// SetTimeZone 更新核心格式化本地时间与设备连接使用的 IANA 时区（如 "Asia/Shanghai"）；空串或无法加载时回退系统默认时区。
+func (c *Core) SetTimeZone(tz string) {
+	c.hub.SetTimeZone(tz)
+	c.storeTimeZone(tz)
+}
+
+func (c *Core) storeTimeZone(tz string) {
+	tz = strings.TrimSpace(tz)
+	if tz == "" {
+		c.loc.Store(nil)
+		return
+	}
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		log.Printf("zeta: load timezone %q: %v", tz, err)
+		c.loc.Store(nil)
+		return
+	}
+	c.loc.Store(loc)
+}
+
+// Now 返回按设备时区转换后的当前时刻（未设时区时使用 time.Local）；可在任意 goroutine 调用。
+func (c *Core) Now() time.Time {
+	if loc := c.loc.Load(); loc != nil {
+		return time.Now().In(loc)
+	}
+	return time.Now()
+}
 
 // DropAll 在核心 goroutine 上只采集需要断开的经 Debian 主机目标快照，实际的断开与关主连接在调用方 goroutine 上执行，不阻塞核心主循环。
 func (c *Core) DropAll() {

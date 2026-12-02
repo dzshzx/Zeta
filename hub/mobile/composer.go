@@ -980,7 +980,7 @@ func (c *Core) fillComposer(out *Chat, locale string) {
 	// 在用中转、还不知道时没有额度一节（accounts.Quota.Shown）
 	if r := c.hub.Remote(ch.Backend); r != nil {
 		if q := r.QuotaFor(s.Harness); q.Shown() {
-			v.Quota = quotaView(q, time.Now())
+			v.Quota = quotaView(q, c.Now())
 		}
 	}
 	out.Composer = v

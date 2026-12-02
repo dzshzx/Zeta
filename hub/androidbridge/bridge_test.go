@@ -1259,3 +1259,52 @@ func TestBridgeDraftsOwnedByUI(t *testing.T) {
 		t.Fatalf("拿到会话号后的草稿：%+v", got.Drafts)
 	}
 }
+
+func TestBridgeInitTimeZoneFormatsQuotaReset(t *testing.T) {
+	h := startHarness(t)
+	resetUTC := time.Now().UTC().Add(72 * time.Hour).Truncate(time.Hour)
+	h.dev.OnChat = func(l *hubtest.ChatLink) {
+		l.Connect()
+		l.OnCall(func(req hubtest.Call) (json.RawMessage, error) {
+			if req.Method == "quota.get" || req.Method == "quota.usage" {
+				return json.Marshal(map[string]any{
+					"relay": "",
+					"snapshot": map[string]any{
+						"windows": []map[string]any{{
+							"kind":      "weekly_all",
+							"group":     "weekly",
+							"used":      0.12,
+							"resetsAt":  resetUTC.Format(time.RFC3339),
+							"severity":  "normal",
+							"label":     "每周 · 全部模型",
+							"labelCode": "quotaWeeklyAll",
+						}},
+						"updatedAt": time.Now().UTC().Format(time.RFC3339),
+					},
+				})
+			}
+			return json.RawMessage(`{}`), nil
+		})
+	}
+	h.initDefault(map[string]any{"timezone": "Asia/Shanghai"})
+	p := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@box", "via": sshlink.ViaDirect}))
+	h.call("add", map[string]any{"token": p.Token})
+	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
+
+	h.call("accounts.open", map[string]any{"id": hostID})
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatalf("load Asia/Shanghai: %v", err)
+	}
+	wantCST := resetUTC.In(shanghai).Format("15:04")
+	for {
+		acct := decodeAs[mobile.Accounts](t, h.call("accounts", map[string]any{"id": hostID}))
+		if acct.Quota != nil && len(acct.Quota.Windows) == 1 && !acct.Quota.Refreshing {
+			if !strings.Contains(acct.Quota.Windows[0].Reset, wantCST) {
+				t.Fatalf("init 时区 Asia/Shanghai 下重置时间应含 %s，实际 %q", wantCST, acct.Quota.Windows[0].Reset)
+			}
+			break
+		}
+		h.waitChangedAfter(0)
+	}
+}

@@ -375,7 +375,7 @@ func parseAgyUsageRows(raw []byte, runErr error) ([]outUsageRow, error) {
 		return nil, errors.New("missing command.data in /usage output")
 	}
 	rows := buildOutRows(env.Command.Data.Groups)
-	markHighestActive(rows)
+	markDefaultActive(rows)
 	return rows, nil
 }
 
@@ -410,17 +410,41 @@ func bucketToOutRow(scope string, b agyUsageBucket) outUsageRow {
 	return row
 }
 
-func markHighestActive(rows []outUsageRow) {
+// markDefaultActive 标出 Antigravity 默认展示的额度窗口：优先 Gemini 周限，其次任意周限中用量最高的，最后退回全部窗口中最高的。
+func markDefaultActive(rows []outUsageRow) {
 	if len(rows) == 0 {
 		return
 	}
-	best := 0
+	for i := range rows {
+		if rows[i].Group == "weekly" && rowScope(rows[i]) == "Gemini" {
+			rows[i].Active = true
+			return
+		}
+	}
+	best := -1
+	for i := range rows {
+		if rows[i].Group == "weekly" && (best < 0 || rows[i].Percent > rows[best].Percent) {
+			best = i
+		}
+	}
+	if best >= 0 {
+		rows[best].Active = true
+		return
+	}
+	best = 0
 	for i := 1; i < len(rows); i++ {
 		if rows[i].Percent > rows[best].Percent {
 			best = i
 		}
 	}
 	rows[best].Active = true
+}
+
+func rowScope(r outUsageRow) string {
+	if r.Scope == nil || r.Scope.Model == nil {
+		return ""
+	}
+	return r.Scope.Model.DisplayName
 }
 
 func mapAgyGroupScope(raw string) string {

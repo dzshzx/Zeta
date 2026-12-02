@@ -245,11 +245,11 @@ func verifyParsedAgyWindowsAndCredits(t *testing.T, snap accounts.Snapshot) {
 	if snap.Windows[0].Scope != "Gemini" || snap.Windows[0].Percent() != 25 || snap.Windows[0].ResetsAt.IsZero() {
 		t.Fatalf("unexpected window[0]: %+v", snap.Windows[0])
 	}
-	if !snap.Windows[1].ResetsAt.IsZero() || snap.Windows[1].Percent() != 0 {
-		t.Fatalf("expected 1970 reset_time cleared on window[1]: %+v", snap.Windows[1])
+	if !snap.Windows[1].ResetsAt.IsZero() || snap.Windows[1].Percent() != 0 || !snap.Windows[1].Active {
+		t.Fatalf("expected window[1] Gemini weekly active with cleared 1970 reset_time: %+v", snap.Windows[1])
 	}
-	if snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 || !snap.Windows[2].Active {
-		t.Fatalf("expected window[2] active at 60%%: %+v", snap.Windows[2])
+	if snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 || snap.Windows[2].Active {
+		t.Fatalf("expected window[2] inactive at 60%%: %+v", snap.Windows[2])
 	}
 	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" || snap.Extra.LimitMin == nil || *snap.Extra.LimitMin != 12550 {
 		t.Fatalf("unexpected Extra credits: %+v", snap.Extra)
@@ -267,6 +267,36 @@ func verifyRelayBlocksUsageQuery(t *testing.T, home string, h *Host, store Quota
 	}
 	if got, _ := store.Get(); got != nil {
 		t.Fatalf("expected nil quota snapshot on relay, got %+v", got)
+	}
+}
+
+func TestMarkDefaultActivePrioritizesGeminiWeekly(t *testing.T) {
+	rows := []outUsageRow{
+		{Kind: "weekly_scoped", Group: "weekly", Percent: 19, Scope: &outScope{Model: &outScopeName{DisplayName: "Gemini"}}},
+		{Kind: "session_scoped", Group: "session", Percent: 80, Scope: &outScope{Model: &outScopeName{DisplayName: "Gemini"}}},
+		{Kind: "weekly_scoped", Group: "weekly", Percent: 50, Scope: &outScope{Model: &outScopeName{DisplayName: "Claude / GPT"}}},
+	}
+	markDefaultActive(rows)
+	if !rows[0].Active || rows[1].Active || rows[2].Active {
+		t.Fatalf("应优先标 Gemini 周限：%+v", rows)
+	}
+
+	noGeminiWeekly := []outUsageRow{
+		{Kind: "session_scoped", Group: "session", Percent: 90, Scope: &outScope{Model: &outScopeName{DisplayName: "Gemini"}}},
+		{Kind: "weekly_scoped", Group: "weekly", Percent: 30, Scope: &outScope{Model: &outScopeName{DisplayName: "Claude / GPT"}}},
+	}
+	markDefaultActive(noGeminiWeekly)
+	if noGeminiWeekly[0].Active || !noGeminiWeekly[1].Active {
+		t.Fatalf("无 Gemini 周限时应退回其他周限：%+v", noGeminiWeekly)
+	}
+
+	sessionOnly := []outUsageRow{
+		{Kind: "session_scoped", Group: "session", Percent: 20, Scope: &outScope{Model: &outScopeName{DisplayName: "Gemini"}}},
+		{Kind: "session_scoped", Group: "session", Percent: 60, Scope: &outScope{Model: &outScopeName{DisplayName: "Claude / GPT"}}},
+	}
+	markDefaultActive(sessionOnly)
+	if sessionOnly[0].Active || !sessionOnly[1].Active {
+		t.Fatalf("无周限时应退回最满窗口：%+v", sessionOnly)
 	}
 }
 

@@ -287,7 +287,45 @@ func TestAccountsSnapshotAt(t *testing.T) {
 		t.Fatalf("%+v", later)
 	}
 	if h, _ := later.Headline(); h.Kind != "weekly_all" {
-		t.Fatalf("服务器挑的：%+v", h)
+		t.Fatalf("解除后回落到周限：%+v", h)
+	}
+}
+
+func TestQuotaHeadlinePrefersWeeklyAndClearsExpiredActive(t *testing.T) {
+	t.Parallel()
+	// Claude：即便 5 小时窗口更高且带 Active，头条仍固定取全部模型周限
+	claude := QuotaSnapshot{Windows: []QuotaWindow{
+		{Kind: "session", Group: "session", Used: 0.85, Active: true},
+		{Kind: "weekly_all", Group: "weekly", Used: 0.12},
+		{Kind: "weekly_scoped", Group: "weekly", Scope: "Fable", Used: 0.10},
+	}}
+	if h, ok := claude.Headline(); !ok || h.Kind != "weekly_all" || h.Percent() != 12 {
+		t.Fatalf("Claude 头条应取全部模型周限：%+v %v", h, ok)
+	}
+
+	// Antigravity：即便 Claude / GPT 周限更高且带旧缓存的 Active，头条仍固定取 Gemini 周限
+	agy := QuotaSnapshot{Windows: []QuotaWindow{
+		{Kind: "weekly_scoped", Group: "weekly", Scope: "Gemini", Used: 0.19},
+		{Kind: "session_scoped", Group: "session", Scope: "Gemini", Used: 0.07},
+		{Kind: "weekly_scoped", Group: "weekly", Scope: "Claude / GPT", Used: 0.50, Active: true},
+		{Kind: "session_scoped", Group: "session", Scope: "Claude / GPT", Used: 0},
+	}}
+	if h, ok := agy.Headline(); !ok || h.Scope != "Gemini" || h.Group != "weekly" || h.Percent() != 19 {
+		t.Fatalf("Antigravity 头条应取 Gemini 周限：%+v %v", h, ok)
+	}
+
+	// 仅非周限窗口时，过期窗口的 Active 须随 At 清除，避免已归零的窗口抢占头条
+	now := time.Now()
+	sessions := QuotaSnapshot{Windows: []QuotaWindow{
+		{Kind: "session_scoped", Group: "session", Scope: "A", Used: 0.9, ResetsAt: now.Add(time.Minute), Active: true},
+		{Kind: "session_scoped", Group: "session", Scope: "B", Used: 0.4, ResetsAt: now.Add(time.Hour)},
+	}}
+	after := sessions.At(now.Add(2 * time.Minute))
+	if after.Windows[0].Active {
+		t.Fatalf("过期窗口的 Active 应被清除：%+v", after.Windows[0])
+	}
+	if h, ok := after.Headline(); !ok || h.Scope != "B" || h.Percent() != 40 {
+		t.Fatalf("过期后头条应落到剩余非零窗口：%+v %v", h, ok)
 	}
 }
 

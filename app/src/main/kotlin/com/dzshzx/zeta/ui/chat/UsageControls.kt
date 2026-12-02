@@ -320,24 +320,26 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
     Note(detail.joinToString("\n"))
 }
 
-/** 6dp 高的用量条：底槽上按 [fraction] 填一段 [color]。上下文和订阅额度共用。 */
+/** 6dp 高的用量条：底槽上按 [fraction] 填一段 [color]，为 0 时只画空槽。上下文和订阅额度共用。 */
 @Composable
 fun UsageBar(fraction: Float, color: Color) {
     val ink = MiuixTheme.colorScheme.onBackground
     val dark = MiuixTheme.colorScheme.isDark
-    val clamped = if (fraction.isFinite()) fraction.coerceIn(0.01f, 1f) else 0.01f
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0f, 1f) else 0f
     Box(
         Modifier.fillMaxWidth()
             .height(6.dp)
             .clip(RoundedCornerShape(3.dp))
             .background(ink.copy(alpha = if (dark) 0.12f else 0.07f)),
     ) {
-        Box(
-            Modifier.fillMaxWidth(clamped)
-                .height(6.dp)
-                .clip(RoundedCornerShape(3.dp))
-                .background(color),
-        )
+        if (clamped > 0f) {
+            Box(
+                Modifier.fillMaxWidth(clamped)
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(color),
+            )
+        }
     }
 }
 

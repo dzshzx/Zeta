@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/hub/assets"
@@ -126,7 +125,7 @@ func (c *Core) export(p exportParams) (any, error) {
 			devices = append(devices, d)
 		}
 	})
-	now := time.Now()
+	now := c.Now()
 	dir := ""
 	if c.dir != "" {
 		dir = filepath.Join(c.dir, "diag")
