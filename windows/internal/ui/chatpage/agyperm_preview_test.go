@@ -1,9 +1,7 @@
 package chatpage
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 	"time"
 
@@ -12,12 +10,9 @@ import (
 )
 
 // TestAgyPermPreviews 在设了 ZETA_PREVIEW_DIR 时把 Antigravity 对话的权限菜单（全部放行关着、开着、设置锁定）和
-// 收起菜单时开着全部放行的输入栏画成 PNG（简体中文浅色）；不设时不画。状态是推给中枢的 conv.state。
+// 收起菜单时开着全部放行的输入栏画成 PNG（简体中文浅色）；不设时只搭场景、不画。状态是推给中枢的 conv.state。
 func TestAgyPermPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	look := uitest.Looks[0]
 	for _, scene := range []struct {
 		name, allowAll string
@@ -38,13 +33,6 @@ func TestAgyPermPreviews(t *testing.T) {
 		f.tt.SetDark(look.Dark)
 		f.tt.Advance(2 * time.Second)
 		f.tt.Frame()
-		out, err := os.Create(filepath.Join(dir, "agy-chat-"+scene.name+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
-			t.Fatal(err)
-		}
-		_ = out.Close()
+		uitest.SavePreview(t, dir, "agy-chat-"+scene.name+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 	}
 }

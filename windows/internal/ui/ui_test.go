@@ -2,9 +2,7 @@ package ui
 
 import (
 	"errors"
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 	"time"
 
@@ -276,13 +274,10 @@ func TestNormalizeCwd(t *testing.T) {
 	}
 }
 
-// TestPreviews 在设了 ZETA_PREVIEW_DIR 时把几个场景画成 PNG（简体中文浅色、深色，英文浅色，文件名带 -en 看译文挤不挤），给人看样子；不设时不画。
+// TestPreviews 在设了 ZETA_PREVIEW_DIR 时把几个场景画成 PNG（简体中文浅色、深色，英文浅色，文件名带 -en 看译文挤不挤），给人看样子；不设时每个场景只按浅色中文搭一遍、不画（见 uitest.PreviewDir）。
 // Context.TitleBar 照真窗口给，右上角画出系统按钮的示意（uitest.WithCaptionButtons），看得出整窗的样子。
 func TestPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	scenes := map[string]func(t *testing.T, f *fixture){
 		"empty":   func(*testing.T, *fixture) {},
 		"devices": func(_ *testing.T, f *fixture) { f.devices.Config = []string{"box", "lab"}; f.app.open(pageDevices) },
@@ -321,7 +316,7 @@ func TestPreviews(t *testing.T) {
 		}
 	}
 	for name, setup := range all {
-		for _, look := range uitest.Looks {
+		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
 			f := setup(t)
 			look.Speak(t, f.tt)
@@ -329,14 +324,7 @@ func TestPreviews(t *testing.T) {
 			f.tt.SetDark(look.Dark)
 			f.tt.Advance(2 * time.Second) // 列表跟到底部的动画走完
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, name+"-"+look.Suffix()+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
-				t.Fatal(err)
-			}
-			_ = out.Close()
+			uitest.SavePreview(t, dir, name+"-"+look.Suffix()+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 		}
 	}
 }

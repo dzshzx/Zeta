@@ -4,6 +4,9 @@ import (
 	"image"
 	"image/color"
 	"image/draw"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -40,6 +43,40 @@ func (l Look) Speak(t *testing.T, tt *ui.Tester) {
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
 	i18n.SetLocaleFunc(func() string { return l.Lang })
 	tt.SetLocale(l.Lang)
+}
+
+// PreviewDir 是预览图写到的目录（环境变量 ZETA_PREVIEW_DIR），没设时为空。没设时各包的预览测试照样把每个场景搭一遍、
+// 只是不画：合入前检查靠这一遍拦住搭不起来的场景（按钮改了名、流程变了）。
+func PreviewDir() string { return os.Getenv("ZETA_PREVIEW_DIR") }
+
+// PreviewLooks 是场景要搭的几种样子：dir 不空时是 looks 的全部（没给时是 Looks），空时只搭第一种。
+func PreviewLooks(dir string, looks ...Look) []Look {
+	if len(looks) == 0 {
+		looks = Looks
+	}
+	if dir == "" {
+		return looks[:1]
+	}
+	return looks
+}
+
+// SavePreview 在 dir 不空时把 img 画出的图编成 PNG 写到 dir 下的 name；dir 为空时不调 img。
+func SavePreview(t testing.TB, dir, name string, img func() image.Image) {
+	t.Helper()
+	if dir == "" {
+		return
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.Create(filepath.Join(dir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer out.Close()
+	if err := png.Encode(out, img()); err != nil {
+		t.Fatalf("preview %s: %v", name, err)
+	}
 }
 
 // PreviewWidth 是测试窗口的宽。

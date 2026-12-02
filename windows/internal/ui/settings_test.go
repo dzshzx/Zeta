@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"strings"
 	"testing"
 	"time"
@@ -260,10 +258,7 @@ func TestDevicePageShowsClaudeConfig(t *testing.T) {
 
 // TestSettingsPreviews 在设了 ZETA_PREVIEW_DIR 时把设置页、设备页（含默认模型的下拉和「更多模型」）、账号与额度、诊断（清单、点开的日志、运行日志）、关于（有新版本）、界面缩放 125% 的设置页画成 PNG（浅色、深色）。
 func TestSettingsPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
+	dir := uitest.PreviewDir()
 	scenes := []struct {
 		name   string
 		height int
@@ -329,7 +324,7 @@ func TestSettingsPreviews(t *testing.T) {
 		}},
 	}
 	for _, s := range scenes {
-		for _, look := range uitest.Looks {
+		for _, look := range uitest.PreviewLooks(dir) {
 			i18n.SetLocaleFunc(nil) // 场景按源语言的文字点控件，画之前再换语言
 			dark := look.Dark
 			f := newSettingsFixture(t)
@@ -345,14 +340,7 @@ func TestSettingsPreviews(t *testing.T) {
 			look.Speak(t, f.tt)
 			f.tt.Frame()
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, s.name+"-"+look.Suffix()+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, f.tt.Image()); err != nil {
-				t.Fatal(err)
-			}
-			_ = out.Close()
+			uitest.SavePreview(t, dir, s.name+"-"+look.Suffix()+".png", func() image.Image { return f.tt.Image() })
 		}
 	}
 }

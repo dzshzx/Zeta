@@ -1,38 +1,23 @@
 package claudecfg
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-// TestPreviews 把设备页上的三组和点进去的各页画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看；没设时不画。
-// 简体中文画浅色、深色两套，英文（文件名带 -en）画浅色一套，看译文有没有挤爆。
+// TestPreviews 把设备页上的三组和点进去的各页画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看：简体中文画浅色、深色两套，
+// 英文（文件名带 -en）画浅色一套，看译文有没有挤爆。没设时只按浅色中文把各页走一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设：不画预览")
-	}
+	dir := uitest.PreviewDir()
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
-	for _, run := range []struct {
-		lang string
-		dark bool
-	}{{"zh-Hans", false}, {"zh-Hans", true}, {"en", false}} {
-		dark, look := run.dark, "light"
-		if dark {
-			look = "dark"
-		}
-		if run.lang != "zh-Hans" {
-			look += "-" + run.lang
-		}
-		lang := run.lang
-		i18n.SetLocaleFunc(func() string { return lang })
+	for _, look := range uitest.PreviewLooks(dir) {
+		i18n.SetLocaleFunc(func() string { return look.Lang })
 		f := newFixture(t, Options{})
 		f.serve.Write(t, ".claude/settings.json", `{"model":"sonnet","permissions":{"allow":["Bash(npm test)"]}}`)
 		f.serve.Write(t, ".claude/skills/tidy/SKILL.md", "---\nname: tidy\ndescription: 整理代码，统一格式和命名\n---\n正文\n")
@@ -49,19 +34,12 @@ func TestPreviews(t *testing.T) {
 				}
 				widget.Body(c, "device", func() { page.Sections(c) })
 			})
-		}, 900, 1000, ui.TesterOptions{Dark: dark})
-		f.tt.SetLocale(lang)
+		}, 900, 1000, ui.TesterOptions{Dark: look.Dark})
+		f.tt.SetLocale(look.Lang)
 		shot := func(name string) {
 			t.Helper()
 			f.tt.Frame()
-			out, err := os.Create(filepath.Join(dir, "claudecfg-"+name+"-"+look+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(out, f.tt.Image()); err != nil {
-				t.Fatal(err)
-			}
-			out.Close()
+			uitest.SavePreview(t, dir, "claudecfg-"+name+"-"+look.Suffix()+".png", func() image.Image { return f.tt.Image() })
 		}
 		shot("device")
 		f.press(locales.ClaudecfgDefaultMode())

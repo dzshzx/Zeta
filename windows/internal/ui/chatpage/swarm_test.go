@@ -1,9 +1,7 @@
 package chatpage
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"strconv"
 	"strings"
 	"testing"
@@ -398,13 +396,7 @@ func TestTokenizeSwarmText(t *testing.T) {
 
 // TestSwarmBoardPreviews 在设了 ZETA_PREVIEW_DIR 时渲染新看板（总览与成员、消息板）的真实浅色 PNG 预览图。
 func TestSwarmBoardPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设，不画预览")
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	dir := uitest.PreviewDir()
 	look := uitest.Looks[0] // zh-Hans 浅色
 	pushPreview := `{"type":"conv.swarm","conv":"w1","full":true,"id":"sw-1","title":"Sample Swarm","backend":"local",
 		"head":16,"boardEpoch":1,"workingCount":1,"alertCount":1,"omitted":12,"total":16,"lastPostTime":"21:53",
@@ -448,13 +440,6 @@ func TestSwarmBoardPreviews(t *testing.T) {
 		f.tt.SetDark(look.Dark)
 		f.tt.Advance(2 * time.Second)
 		f.tt.Frame()
-		out, err := os.Create(filepath.Join(dir, scene.name+".png"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := png.Encode(out, uitest.WithCaptionButtons(f.tt.Image(), look.Dark)); err != nil {
-			t.Fatal(err)
-		}
-		_ = out.Close()
+		uitest.SavePreview(t, dir, scene.name+".png", func() image.Image { return uitest.WithCaptionButtons(f.tt.Image(), look.Dark) })
 	}
 }

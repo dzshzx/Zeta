@@ -1,60 +1,38 @@
 package accounts
 
 import (
-	"image/png"
-	"os"
-	"path/filepath"
+	"image"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/windows/internal/ui/uitest"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/ui"
 )
 
-// TestPreviews 把账号页和额度明细的几个样子画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看；没设时不画。
+// TestPreviews 把账号页和额度明细的几个样子画成 PNG 写到 $ZETA_PREVIEW_DIR，改界面时人工看；没设时只按浅色中文把
+// 各场景摆一遍、不画。
 func TestPreviews(t *testing.T) {
-	dir := os.Getenv("ZETA_PREVIEW_DIR")
-	if dir == "" {
-		t.Skip("ZETA_PREVIEW_DIR 没设：不画预览")
-	}
+	dir := uitest.PreviewDir()
 	t.Cleanup(func() { i18n.SetLocaleFunc(nil) })
-	for _, run := range []struct {
-		lang string
-		dark bool
-	}{{"zh-Hans", false}, {"zh-Hans", true}, {"en", false}} {
-		dark := run.dark
-		look := "light"
-		if dark {
-			look = "dark"
-		}
-		if run.lang != "zh-Hans" {
-			look += "-" + run.lang
-		}
+	for _, look := range uitest.PreviewLooks(dir) {
 		// shot 换成这一轮的语言画（场景按源语言的文字点控件），画完换回源语言
 		shot := func(name string, tt *ui.Tester) {
 			t.Helper()
-			i18n.SetLocaleFunc(func() string { return run.lang })
-			tt.SetLocale(run.lang)
+			i18n.SetLocaleFunc(func() string { return look.Lang })
+			tt.SetLocale(look.Lang)
 			defer func() { i18n.SetLocaleFunc(nil); tt.SetLocale("zh-Hans"); tt.Frame() }()
 			tt.Frame()
-			f, err := os.Create(filepath.Join(dir, "accounts-"+name+"-"+look+".png"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := png.Encode(f, tt.Image()); err != nil {
-				t.Fatal(err)
-			}
-			f.Close()
+			uitest.SavePreview(t, dir, "accounts-"+name+"-"+look.Suffix()+".png", func() image.Image { return tt.Image() })
 		}
 		page := func(f *fixture) *ui.Tester {
 			return ui.NewTesterWith(func(c *ui.Context) {
 				// 和设置页里一样：COUI 的主题，卡片后面是浅灰的页面底
 				c.SetTheme(widget.Theme(c.Theme().Dark))
 				ui.Scroll(c).Fill().Padding(16, 0).Background(widget.Of(c).Page).Children(func() { f.page.View(c) })
-			}, 640, 720, ui.TesterOptions{Dark: dark})
+			}, 640, 720, ui.TesterOptions{Dark: look.Dark})
 		}
-
 		f := newFixture()
 		tt := page(f)
 		f.until(t, tt, "读完", f.loaded)
