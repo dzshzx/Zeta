@@ -78,6 +78,7 @@ import com.dzshzx.zeta.core.FileUpload
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.NoticeItem
 import com.dzshzx.zeta.core.Occupant
+import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
@@ -86,6 +87,7 @@ import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.userTurns
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
@@ -108,6 +110,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
+import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
 import kotlinx.coroutines.Dispatchers
@@ -191,121 +194,154 @@ fun ChatScreen(
     val context = LocalContext.current
     // 新对话启动项弹窗：发第一条消息前可改，换对话时收起
     var editingLaunch by remember(conversation) { mutableStateOf(false) }
+    // 远程主机新对话工作目录选择器：换对话时收起
+    var pickingRemoteCwd by remember(conversation) { mutableStateOf(false) }
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = colors.background,
-        contentWindowInsets =
-            WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-        topBar = {
-            // 顶栏在页面录制范围之外：它的菜单可以模糊页面
-            PageBlurHost(pageBackdrop) {
-                ChatTopBar(
-                    backdrop = pageBackdrop,
-                    listState = listState.takeIf { usable },
-                    onOpenPane = onOpenPane,
-                    onNewChat = hub::startNew,
-                    onEnd = {
-                            endSummary =
-                                endConfirmSummary(
-                                    conversation.blockedByExternal,
-                                    conversation.occupant,
-                                    conversation.active,
-                                )
-                        }
-                            .takeIf {
-                                canEnd(hub, conversation)
-                            },
-                    onOpenSettings = onOpenSettings,
-                    onFind = find::open.takeIf { usable && conversation.hasItems },
-                    onLaunch =
-                        { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
-                    launchActive = conversation.hasLaunchOptions(),
-                    onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
-                    artifactCount = conversation.artifacts.size,
-                    onArtifacts = { onOpenArtifacts(conversation.key) },
-                    onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
-                ) {
-                    ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
-                }
-            }
-        },
-    ) { padding ->
-        Box(
-            Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(colors.background),
-        ) {
-            PageBlurHost(pageBackdrop) {
-                when {
-                    // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
-                    usable ->
-                        key(conversation) {
-                            CompositionLocalProvider(
-                                LocalTextFinder provides find,
-                                LocalBackend provides conversation.backend,
-                                LocalReadImage provides
-                                    remember {
-                                        { path: String -> readImage(conversation.items, path) }
-                                    },
-                                LocalHub provides hub,
-                            ) {
-                                ConversationBody(
-                                    hub,
-                                    conversation,
-                                    padding,
-                                    listState,
-                                    onOpenLogin,
-                                    find,
-                                    onOpenTasks,
-                                    onOpenSwarm,
-                                    onOpenSubagent,
-                                    onOpenClaudeConfig,
-                                )
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = colors.background,
+            contentWindowInsets =
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+            topBar = {
+                // 顶栏在页面录制范围之外：它的菜单可以模糊页面
+                PageBlurHost(pageBackdrop) {
+                    ChatTopBar(
+                        backdrop = pageBackdrop,
+                        listState = listState.takeIf { usable },
+                        onOpenPane = onOpenPane,
+                        onNewChat = hub::startNew,
+                        onEnd = {
+                                endSummary =
+                                    endConfirmSummary(
+                                        conversation.blockedByExternal,
+                                        conversation.occupant,
+                                        conversation.active,
+                                    )
                             }
-                        }
-                    hub.remoteHost(conversation.backend)?.connected == false ->
-                        DisconnectedMessage(hub, conversation.backend, padding)
-                    else ->
-                        ChatPlatform.current.Unavailable(
-                            hub,
-                            padding,
-                            onOpenInstall,
-                            onOpenRemoteHosts,
-                            onOpenSettings,
-                        )
+                                .takeIf {
+                                    canEnd(hub, conversation)
+                                },
+                        onOpenSettings = onOpenSettings,
+                        onFind = find::open.takeIf { usable && conversation.hasItems },
+                        onLaunch =
+                            { editingLaunch = true }.takeIf { canEditLaunch(usable, conversation) },
+                        launchActive = conversation.hasLaunchOptions(),
+                        onMcp = { viewingMcp = true }.takeIf { mcpAvailable },
+                        artifactCount = conversation.artifacts.size,
+                        onArtifacts = { onOpenArtifacts(conversation.key) },
+                        onCopyLink = copySessionLinkAction(context, conversation.sessionLink),
+                    ) {
+                        ChatTopBarTitle(hub = hub, conversation = conversation, usable = usable)
+                    }
                 }
-                // 对话框的毛玻璃底取的是聊天页的画面：聊天页被侧栏推开时，侧栏那一块没有底，会透出侧栏的字
-                PromptSheet(
-                    prompt = conversation.pending.takeUnless { paneOpen },
-                    onReply = conversation::reply,
-                    onElicit = conversation::answerElicitation,
-                    harness = conversation.harness,
-                )
-                ConfirmDialog(
-                    show = endSummary != null,
-                    title = Strings.chatEndTitle(),
-                    summary = rememberRetained(endSummary),
-                    confirmText = Strings.chatEnd(),
-                    destructive = true,
-                    onConfirm = {
-                        endSummary = null
-                        if (hub.current === conversation) hub.endCurrent()
-                    },
-                    onDismissRequest = { endSummary = null },
-                )
-                McpSheet(
-                    show = viewingMcp && mcpAvailable,
-                    state = mcp,
-                    onDismissRequest = { viewingMcp = false },
-                )
-                ConversationLaunchDialog(
-                    conversation = conversation,
-                    open = editingLaunch,
-                    available = usable,
-                    onDismiss = { editingLaunch = false },
-                )
+            },
+        ) { padding ->
+            Box(
+                Modifier.fillMaxSize().pageBlurSource(pageBackdrop).background(colors.background),
+            ) {
+                PageBlurHost(pageBackdrop) {
+                    when {
+                        // 换对话时这一块整个重建：ConversationBody 里记住的东西（草稿、消息操作、列表项和输入栏各控件的状态）都从头来
+                        usable ->
+                            key(conversation) {
+                                CompositionLocalProvider(
+                                    LocalTextFinder provides find,
+                                    LocalBackend provides conversation.backend,
+                                    LocalReadImage provides
+                                        remember {
+                                            { path: String -> readImage(conversation.items, path) }
+                                        },
+                                    LocalHub provides hub,
+                                ) {
+                                    ConversationBody(
+                                        hub,
+                                        conversation,
+                                        padding,
+                                        listState,
+                                        onOpenLogin,
+                                        find,
+                                        onOpenTasks,
+                                        onOpenSwarm,
+                                        onOpenSubagent,
+                                        onOpenClaudeConfig,
+                                        onPickRemoteCwd = { pickingRemoteCwd = true },
+                                    )
+                                }
+                            }
+                        hub.remoteHost(conversation.backend)?.connected == false ->
+                            DisconnectedMessage(hub, conversation.backend, padding)
+                        else ->
+                            ChatPlatform.current.Unavailable(
+                                hub,
+                                padding,
+                                onOpenInstall,
+                                onOpenRemoteHosts,
+                                onOpenSettings,
+                            )
+                    }
+                    // 对话框的毛玻璃底取的是聊天页的画面：聊天页被侧栏推开时，侧栏那一块没有底，会透出侧栏的字
+                    PromptSheet(
+                        prompt = conversation.pending.takeUnless { paneOpen },
+                        onReply = conversation::reply,
+                        onElicit = conversation::answerElicitation,
+                        harness = conversation.harness,
+                    )
+                    ConfirmDialog(
+                        show = endSummary != null,
+                        title = Strings.chatEndTitle(),
+                        summary = rememberRetained(endSummary),
+                        confirmText = Strings.chatEnd(),
+                        destructive = true,
+                        onConfirm = {
+                            endSummary = null
+                            if (hub.current === conversation) hub.endCurrent()
+                        },
+                        onDismissRequest = { endSummary = null },
+                    )
+                    McpSheet(
+                        show = viewingMcp && mcpAvailable,
+                        state = mcp,
+                        onDismissRequest = { viewingMcp = false },
+                    )
+                    ConversationLaunchDialog(
+                        conversation = conversation,
+                        open = editingLaunch,
+                        available = usable,
+                        onDismiss = { editingLaunch = false },
+                    )
+                }
             }
         }
+        ChatRemoteDirPickerOverlay(
+            hub = hub,
+            conversation = conversation,
+            visible = pickingRemoteCwd,
+            onDismiss = { pickingRemoteCwd = false },
+        )
+    }
+}
+
+@Composable
+private fun ChatRemoteDirPickerOverlay(
+    hub: ConversationHub,
+    conversation: Conversation,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
+    SlideInPage(visible, onBack = onDismiss) {
+        RemoteDirPickerScreen(
+            hub = hub,
+            backend = conversation.backend,
+            mode = RemoteDirPickerMode.NewChat,
+            initialPath = conversation.cwd,
+            onSelected = { picked ->
+                onDismiss()
+                if (picked != conversation.cwd) hub.startNew(picked)
+            },
+            onBack = onDismiss,
+        )
     }
 }
 
@@ -472,6 +508,7 @@ private fun ConversationBody(
     onOpenSwarm: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onPickRemoteCwd: () -> Unit,
 ) {
     // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
     val items = whileStarted { conversation.items }
@@ -569,6 +606,7 @@ private fun ConversationBody(
                 follow = follow,
                 rows = rows,
                 onOpenLogin = onOpenLogin,
+                onPickRemoteCwd = onPickRemoteCwd,
             )
             BackToBottomButton(
                 visible = !follow.following && listState.canScrollForward && items.isNotEmpty(),
@@ -648,6 +686,7 @@ private fun ChatContent(
     follow: FollowBottom,
     rows: ChatRows,
     onOpenLogin: (String) -> Unit,
+    onPickRemoteCwd: () -> Unit,
 ) {
     when {
         conversation.loadingHistory ->
@@ -668,6 +707,7 @@ private fun ChatContent(
                         hub.platform.local?.loggedOut(conversation.harness) == true,
                 onLogin = onOpenLogin,
                 onChangeCwd = { hub.startNew(it) },
+                onPickRemoteCwd = onPickRemoteCwd,
                 modifier = Modifier.padding(padding),
             )
         else ->
@@ -1351,6 +1391,7 @@ private fun EmptyState(
     needsLogin: Boolean,
     onLogin: (String) -> Unit,
     onChangeCwd: (String) -> Unit,
+    onPickRemoteCwd: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -1383,8 +1424,12 @@ private fun EmptyState(
                 modifier =
                     Modifier.clip(CircleShape)
                         .clickable {
-                            cwdDraft = cwd
-                            editingCwd = true
+                            if (conversation.backend == Backends.LOCAL) {
+                                cwdDraft = cwd
+                                editingCwd = true
+                            } else {
+                                onPickRemoteCwd()
+                            }
                         }
                         .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
@@ -1456,9 +1501,7 @@ private fun CwdEditDialog(
     TextInputDialog(
         show = show,
         title = Strings.chatCwdTitle(),
-        summary =
-            if (hub.backend == Backends.LOCAL) Strings.chatCwdLocal()
-            else Strings.chatCwdRemote(hub.backendName(hub.backend)),
+        summary = Strings.chatCwdLocal(),
         value = draft,
         onValueChange = onDraftChange,
         label = "/workspace",

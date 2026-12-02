@@ -1,11 +1,13 @@
 package com.dzshzx.zeta.core.hub
 
+import androidx.compose.runtime.Immutable
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.flag
 import com.dzshzx.zeta.core.hub.ZetaHubProtocol.optArray
+import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.str
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
@@ -25,6 +27,61 @@ sealed interface DeviceCheckResult {
  * `default_harness`）。
  */
 data class AddedHost(val host: RemoteHost, val defaultHarness: String = Harnesses.DEFAULT)
+
+/** 远程目录选择器里的一个子文件夹（含指向目录的符号链接，[target] 非空时副标题显示 `→ target`）。 */
+@Immutable data class RemoteDirEntry(val name: String, val target: String = "")
+
+/** 快捷入口种类：固定三项（默认/家/根）由前端按本地词表出字，最近会话项使用中枢算好的 [RemoteDirShortcut.label]。 */
+enum class RemoteDirShortcutKind(val key: String) {
+    Default("default"),
+    Home("home"),
+    Root("root"),
+    Recent("recent");
+
+    companion object {
+        fun fromKey(raw: String?): RemoteDirShortcutKind? = entries.firstOrNull { it.key == raw }
+    }
+}
+
+/** 路径栏下方的一枚快捷入口芯片。 */
+@Immutable
+data class RemoteDirShortcut(
+    val kind: RemoteDirShortcutKind,
+    val path: String,
+    val label: String = "",
+)
+
+/** `device.listdir` 的结果：规整路径、上级路径、文件夹列表（含隐藏文件夹）、是否截断、进不去/连不上原因与快捷入口。 */
+@Immutable
+data class RemoteDirListing(
+    val path: String,
+    val parent: String = "",
+    val entries: List<RemoteDirEntry> = emptyList(),
+    val total: Int = entries.size,
+    val truncated: Boolean = false,
+    val problemKind: String = "",
+    val problem: String = "",
+    val unreachable: String = "",
+    val off: Boolean = false,
+    val shortcuts: List<RemoteDirShortcut> = emptyList(),
+)
+
+/** `device.dirshortcuts` 的结果：默认工作目录、家目录与快捷入口（不连设备，立即返回）。 */
+@Immutable
+data class RemoteDirShortcuts(
+    val defaultCwd: String,
+    val home: String,
+    val shortcuts: List<RemoteDirShortcut>,
+)
+
+/** `device.checkdir` / `device.checkcwd` 的结果：[problem] 进不去；[unchecked] 或 [off] 核对不了；均为空时通过。 */
+@Immutable
+data class RemoteCwdCheck(
+    val path: String,
+    val problem: String = "",
+    val unchecked: String = "",
+    val off: Boolean = false,
+)
 
 /** 设备清单与本机自定义名/默认工作目录的 Go 中枢（`zeta-hub`）命令通道，与 [SessionHubBridge] 共用同一状态流。 */
 interface DeviceHubBridge {
@@ -82,6 +139,18 @@ interface DeviceHubBridge {
 
     /** 检查远程设备 [id] 的连接并在中枢刷新其元信息；阻塞，在后台线程调用。 */
     fun checkDevice(id: String): DeviceCheckResult
+
+    /** 列出远程设备 [id] 上 [path] 下的子文件夹（`device.listdir`）；阻塞，在后台线程调用。 */
+    fun listDirs(id: String, path: String): Result<RemoteDirListing>
+
+    /** 读取远程设备 [id] 的目录快捷入口（`device.dirshortcuts`，不连设备）；在后台线程调用。 */
+    fun dirShortcuts(id: String): Result<RemoteDirShortcuts>
+
+    /** 只读核对远程设备 [id] 上的 [path] 能否进入（`device.checkdir`，不改默认工作目录）；阻塞，在后台线程调用。 */
+    fun checkDir(id: String, path: String): Result<RemoteCwdCheck>
+
+    /** 核对并保存远程设备 [id] 的默认工作目录（`device.checkcwd`，进得去直接保存）；阻塞，在后台线程调用。 */
+    fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck>
 
     /** 经中枢读取本机 Debian `~/.ssh/config`（含 Include 与 config.local）里能选的主机别名；阻塞，在后台线程调用。 */
     fun configHosts(): Result<List<String>>
@@ -196,6 +265,50 @@ internal object HubDevicesDecoder {
             }
         return DeviceCheckResult.Ok(summary = summary)
     }
+
+    fun decodeDirList(obj: JsonObject): RemoteDirListing {
+        val entries =
+            obj.optArray("entries").orEmpty().mapNotNull { element ->
+                val item = element as? JsonObject ?: return@mapNotNull null
+                val name = item.str("name")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                RemoteDirEntry(name = name, target = item.str("target").orEmpty())
+            }
+        return RemoteDirListing(
+            path = obj.str("path").orEmpty(),
+            parent = obj.str("parent").orEmpty(),
+            entries = entries,
+            total = obj.int("total") ?: entries.size,
+            truncated = obj.flag("truncated"),
+            problemKind = obj.str("problem_kind").orEmpty(),
+            problem = obj.str("problem").orEmpty(),
+            unreachable = obj.str("unreachable").orEmpty(),
+            off = obj.flag("off"),
+            shortcuts = decodeShortcuts(obj.optArray("shortcuts")),
+        )
+    }
+
+    fun decodeDirShortcuts(obj: JsonObject): RemoteDirShortcuts =
+        RemoteDirShortcuts(
+            defaultCwd = obj.str("default_cwd").orEmpty(),
+            home = obj.str("home").orEmpty(),
+            shortcuts = decodeShortcuts(obj.optArray("shortcuts")),
+        )
+
+    fun decodeCwdCheck(obj: JsonObject): RemoteCwdCheck =
+        RemoteCwdCheck(
+            path = obj.str("path").orEmpty(),
+            problem = obj.str("problem").orEmpty(),
+            unchecked = obj.str("unchecked").orEmpty(),
+            off = obj.flag("off"),
+        )
+
+    private fun decodeShortcuts(array: JsonArray?): List<RemoteDirShortcut> =
+        array.orEmpty().mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val kind = RemoteDirShortcutKind.fromKey(item.str("kind")) ?: return@mapNotNull null
+            val path = item.str("path")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            RemoteDirShortcut(kind = kind, path = path, label = item.str("label").orEmpty())
+        }
 
     private class DecodedDevices(
         val remotes: List<RemoteHost>,

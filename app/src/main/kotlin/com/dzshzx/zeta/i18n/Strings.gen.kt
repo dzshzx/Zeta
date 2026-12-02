@@ -8940,13 +8940,6 @@ object Strings {
     fun setupRemoteTrusted(): String = catalog.say("setupRemoteTrusted")
 
     /**
-     * 「在此设备上新建对话时的默认工作目录，~ 表示 {home}」
-     *
-     * 远程设备页改默认工作目录的对话框说明；home 是那台的家目录。
-     */
-    fun setupRemoteCwdSummary(home: String): String = catalog.say("setupRemoteCwdSummary", mapOf("home" to home))
-
-    /**
      * 「主机指纹已变更」
      *
      * 检查连接时发现主机指纹变了的确认框标题。
@@ -17541,4 +17534,109 @@ object Strings {
      * 中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。
      */
     fun relayBaseUrlOptionalFooter(protocol: String): String = catalog.say("relayBaseUrlOptionalFooter", mapOf("protocol" to protocol))
+
+    /**
+     * 「「{device}」上新对话默认使用的目录」
+     *
+     * 远程主机默认工作目录选择器的副标题。{device} 为设备显示名。
+     */
+    fun dirPickerDefaultCwdSubtitle(device: String): String = catalog.say("dirPickerDefaultCwdSubtitle", mapOf("device" to device))
+
+    /**
+     * 「前往」
+     *
+     * 远程目录选择器路径栏右侧的跳转按钮。
+     */
+    fun dirPickerGo(): String = catalog.say("dirPickerGo")
+
+    /**
+     * 「默认目录」
+     *
+     * 远程目录选择器快捷入口：设备默认工作目录。
+     */
+    fun dirPickerShortcutDefault(): String = catalog.say("dirPickerShortcutDefault")
+
+    /**
+     * 「家目录」
+     *
+     * 远程目录选择器快捷入口：设备用户的家目录。
+     */
+    fun dirPickerShortcutHome(): String = catalog.say("dirPickerShortcutHome")
+
+    /**
+     * 「根目录」
+     *
+     * 远程目录选择器快捷入口：系统根目录 /。
+     */
+    fun dirPickerShortcutRoot(): String = catalog.say("dirPickerShortcutRoot")
+
+    /**
+     * 「显示隐藏文件夹」
+     *
+     * 远程目录选择器右上角菜单项：切换是否显示以点开头的隐藏文件夹。
+     */
+    fun dirPickerShowHidden(): String = catalog.say("dirPickerShowHidden")
+
+    /**
+     * 「使用此目录」
+     *
+     * 远程目录选择器底部的确认按钮。
+     */
+    fun dirPickerUseThisDir(): String = catalog.say("dirPickerUseThisDir")
+
+    /**
+     * 「此目录下没有子文件夹」
+     *
+     * 远程目录选择器当前目录下没有可见子文件夹时的提示。
+     */
+    fun dirPickerEmpty(): String = catalog.say("dirPickerEmpty")
+
+    /**
+     * 「仅显示前 2000 个文件夹，可直接输入路径」
+     *
+     * 远程目录选择器当前目录超过 2000 个文件夹时列表末尾的提示。
+     */
+    fun dirPickerTruncated(): String = catalog.say("dirPickerTruncated")
+
+    /**
+     * 「无法浏览时仍可直接输入路径」
+     *
+     * 远程目录选择器连不上设备时的辅助提示。
+     */
+    fun dirPickerUnreachableHint(): String = catalog.say("dirPickerUnreachableHint")
+
+    /**
+     * 「输入目录路径」
+     *
+     * 远程目录选择器路径输入框为空时的占位提示。
+     */
+    fun dirPickerPathHint(): String = catalog.say("dirPickerPathHint")
+
+    /**
+     * 「请输入以 / 开头的绝对路径」
+     *
+     * 远程目录选择器路径栏输入的不是绝对路径时的报错。
+     */
+    fun dirPickerNotAbsolute(): String = catalog.say("dirPickerNotAbsolute")
+
+    /**
+     * 「无法核对这个目录」
+     *
+     * 修改默认工作目录时连不上或未连接设备，询问是否仍然保存的确认框标题。
+     */
+    fun dirPickerUncheckedTitle(): String = catalog.say("dirPickerUncheckedTitle")
+
+    /**
+     * 「无法连接「{device}」，暂时无法确认 {path} 是否可访问：{reason}。」
+     *
+     * 修改默认工作目录时连不上设备的确认框正文。
+     */
+    fun dirPickerUncheckedMessage(device: String, path: String, reason: String): String = catalog.say("dirPickerUncheckedMessage", mapOf("device" to device, "path" to path, "reason" to reason))
+
+    /**
+     * 「「{device}」的「连接」已关闭，暂时无法确认 {path} 是否可访问。」
+     *
+     * 修改默认工作目录时设备「连接」开关关闭时的确认框正文。
+     */
+    fun dirPickerOffMessage(device: String, path: String): String = catalog.say("dirPickerOffMessage", mapOf("device" to device, "path" to path))
 }

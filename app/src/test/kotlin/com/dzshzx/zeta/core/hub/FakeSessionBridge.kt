@@ -140,6 +140,18 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
 
     override fun checkDevice(id: String): DeviceCheckResult = DeviceCheckResult.Ok(summary = "")
 
+    override fun listDirs(id: String, path: String): Result<RemoteDirListing> =
+        Result.success(RemoteDirListing(path = path.ifEmpty { "/" }))
+
+    override fun dirShortcuts(id: String): Result<RemoteDirShortcuts> =
+        Result.success(RemoteDirShortcuts(defaultCwd = "/", home = "/", shortcuts = emptyList()))
+
+    override fun checkDir(id: String, path: String): Result<RemoteCwdCheck> =
+        Result.success(RemoteCwdCheck(path = path))
+
+    override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> =
+        Result.success(RemoteCwdCheck(path = path))
+
     override fun configHosts(): Result<List<String>> = Result.success(emptyList())
 
     override fun ensureSynced(): Boolean = true

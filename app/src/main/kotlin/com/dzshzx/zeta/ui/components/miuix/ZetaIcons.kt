@@ -190,6 +190,16 @@ object ZetaIcons {
         }
     }
 
+    /** 带向上箭头的文件夹：远程目录选择器的上级目录。 */
+    val FolderUp: ImageVector by lazy {
+        icon {
+            line(
+                "M2.85 7.1a3 3 0 0 1 3-3h3.1a1.8 1.8 0 0 1 1.35.6l1.4 1.6h6.45a3 3 0 0 1 3 3v7.6a3 3 0 0 1-3 3H5.85a3 3 0 0 1-3-3Z",
+            )
+            line("M12 16.6V10.6M9.4 13.2 12 10.6l2.6 2.6")
+        }
+    }
+
     /** 地球：网页。 */
     val Globe: ImageVector by lazy {
         icon {

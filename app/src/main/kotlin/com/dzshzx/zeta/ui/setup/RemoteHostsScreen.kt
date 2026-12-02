@@ -17,10 +17,9 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
-import com.dzshzx.zeta.core.CwdProblem
+import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHost
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
@@ -36,7 +35,6 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
-import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.DeviceNameDialog
@@ -459,7 +457,6 @@ fun RemoteHostScreen(
     val shown = rememberRetained(host) ?: return
     var renaming by remember { mutableStateOf(false) }
     var cwdEditing by remember { mutableStateOf(false) }
-    var draft by remember { mutableStateOf("") }
     var removing by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -536,20 +533,15 @@ fun RemoteHostScreen(
         }
     }
 
-    val cwd = AttachedPaths.normalize(draft, shown.home)
     MiuixPage(
         title = shown.name,
         onBack = onBack,
         dialogs = {
             RemoteHostDialogs(
                 hub = hub,
-                scope = scope,
                 id = id,
                 shown = shown,
                 renaming = renaming,
-                cwdEditing = cwdEditing,
-                draft = draft,
-                cwd = cwd,
                 changedKey = changedKey,
                 lastChangedKey = lastChangedKey,
                 disconnecting = disconnecting,
@@ -558,12 +550,6 @@ fun RemoteHostScreen(
                 lastNotice = lastNotice,
                 directFlow = directFlow,
                 onDismissRename = { renaming = false },
-                onDraftChange = { draft = it },
-                onDismissCwd = { cwdEditing = false },
-                onSaveCwd = { path ->
-                    cwdEditing = false
-                    hub.setDefaultCwd(id, path)
-                },
                 onTrustChangedKey = ::trustChangedKey,
                 onDismissChangedKey = { changedKey = null },
                 onDismissDisconnect = { disconnecting = false },
@@ -587,10 +573,7 @@ fun RemoteHostScreen(
                 onConnect = { on -> connectOrAsk(hub, id, on) { disconnecting = true } },
                 onRename = { renaming = true },
                 onSwitch = ::switchTo,
-                onEditCwd = {
-                    draft = shown.defaultCwd
-                    cwdEditing = true
-                },
+                onEditCwd = { cwdEditing = true },
             )
         }
         item(key = "check") {
@@ -607,6 +590,16 @@ fun RemoteHostScreen(
             }
         }
     }
+    SlideInPage(cwdEditing, onBack = { cwdEditing = false }) {
+        RemoteDirPickerScreen(
+            hub = hub,
+            backend = id,
+            mode = RemoteDirPickerMode.DefaultCwd,
+            initialPath = shown.defaultCwd,
+            onSelected = { cwdEditing = false },
+            onBack = { cwdEditing = false },
+        )
+    }
 }
 
 /** 「连接」开关拨了：打开、或那台上没有对话在进行时直接照做；有对话在进行时先 [ask] 确认再断开。 */
@@ -617,13 +610,9 @@ private fun connectOrAsk(hub: ConversationHub, id: String, on: Boolean, ask: () 
 @Composable
 private fun RemoteHostDialogs(
     hub: ConversationHub,
-    scope: CoroutineScope,
     id: String,
     shown: RemoteHost,
     renaming: Boolean,
-    cwdEditing: Boolean,
-    draft: String,
-    cwd: String?,
     changedKey: String?,
     lastChangedKey: String?,
     disconnecting: Boolean,
@@ -632,9 +621,6 @@ private fun RemoteHostDialogs(
     lastNotice: ProbeNotice?,
     directFlow: DebianDirectFlow,
     onDismissRename: () -> Unit,
-    onDraftChange: (String) -> Unit,
-    onDismissCwd: () -> Unit,
-    onSaveCwd: (String) -> Unit,
     onTrustChangedKey: () -> Unit,
     onDismissChangedKey: () -> Unit,
     onDismissDisconnect: () -> Unit,
@@ -643,26 +629,6 @@ private fun RemoteHostDialogs(
     onDismissNotice: () -> Unit,
 ) {
     DeviceNameDialog(hub, id, show = renaming, onDismiss = onDismissRename)
-    TextInputDialog(
-        show = cwdEditing,
-        title = Strings.setupDefaultCwd(),
-        summary = Strings.setupRemoteCwdSummary(shown.home),
-        value = draft,
-        onValueChange = onDraftChange,
-        label = shown.home,
-        confirmText = Strings.setupOk(),
-        confirmEnabled = cwd != null,
-        onConfirm = {
-            cwd?.let { path ->
-                scope.launch {
-                    val problem = withContext(Dispatchers.IO) { CwdProblem.check(hub, id, path) }
-                    if (problem == null) onSaveCwd(path)
-                    else hub.platform.toast(problem, long = true)
-                }
-            }
-        },
-        onDismissRequest = onDismissCwd,
-    )
     ConfirmDialog(
         show = changedKey != null,
         title = Strings.setupRemoteFingerprintChanged(),

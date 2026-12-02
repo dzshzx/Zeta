@@ -447,6 +447,49 @@ class HubSessionBridge(
         return HubDevicesDecoder.decodeDeviceCheck(reply)
     }
 
+    override fun listDirs(id: String, path: String): Result<RemoteDirListing> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply =
+            client
+                .call(
+                    "device.listdir",
+                    buildJsonObject {
+                        put("id", id)
+                        put("path", path)
+                    },
+                )
+                .jsonObject
+        HubDevicesDecoder.decodeDirList(reply)
+    }
+
+    override fun dirShortcuts(id: String): Result<RemoteDirShortcuts> = runCatching {
+        val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+        val reply = client.call("device.dirshortcuts", buildJsonObject { put("id", id) }).jsonObject
+        HubDevicesDecoder.decodeDirShortcuts(reply)
+    }
+
+    override fun checkDir(id: String, path: String): Result<RemoteCwdCheck> =
+        callCwdCheck("device.checkdir", id, path)
+
+    override fun checkDeviceCwd(id: String, path: String): Result<RemoteCwdCheck> =
+        callCwdCheck("device.checkcwd", id, path)
+
+    private fun callCwdCheck(method: String, id: String, path: String): Result<RemoteCwdCheck> =
+        runCatching {
+            val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
+            val reply =
+                client
+                    .call(
+                        method,
+                        buildJsonObject {
+                            put("id", id)
+                            put("path", path)
+                        },
+                    )
+                    .jsonObject
+            HubDevicesDecoder.decodeCwdCheck(reply)
+        }
+
     override fun configHosts(): Result<List<String>> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
         client.call("local.config_hosts").jsonObject.stringList("hosts")
