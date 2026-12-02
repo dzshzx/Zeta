@@ -109,6 +109,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `accounts.open`、`accounts.refresh` | `id`、可选 `harness`（`refresh` 另有 `force`） | 读一遍账号和额度；`force` 时向对应工具要最新的额度 |
 | `accounts.switch`、`accounts.remove`、`accounts.save` | `id`、`name`、可选 `harness` | 切换、删除账号，记下在用的登录 |
 | `accounts.login`、`accounts.code`、`accounts.cancel` | `id`、可选 `harness`（`code` 另有 `code`） | 添加账号：核心在设备上起登录命令，`accounts` 的 `login.url` 是授权网址；交回授权码（`"agy"` 的 Google OAuth 也支持贴整条回调网址）；取消 |
+| `accounts.logout` | `id`、可选 `harness` | 退出设备上这种工具在用的登录（核心的 `accounts.logout`），做完重读账号与额度；阻塞到退完（最多约 2 分钟），没退成时出错是核心给的原因。手机版本机环境页的「退出登录」用它 |
 | `accounts.dismiss` | `id`、可选 `harness` | 清掉上一件事的出错 |
 | `relay.switch`、`relay.remove` | `id`、`name`、可选 `harness` | 切到中转、删除中转 |
 | `relay.edit`、`relay.draft`、`relay.fetch`、`relay.save`、`relay.close` | `id`、`name`、可选 `harness`（`draft` 另有 `base_url`、`key`、`model`；`close` 无参数） | 中转的草稿留在核心里（`"agy"` 用于配置 Gemini API Key 与可选地址）：开始添加（`name` 空）或编辑、改字段（名称只在添加时改）、拉模型列表、保存（成了草稿的 `saved` 为真）、关掉 |
@@ -173,7 +174,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 
 各页说工具叫什么、显示哪些入口、列哪些选项，都查工具描述（`docs/core.md`「工具描述」）：`AppModel.harness(_:on:)` 取那台设备在 `state` 里带的那份，没有时用启动时经方法 `harnesses` 取的中枢编进去的那份；类型在 `ios/Zeta/Core/Harnesses.swift`，不认识的字段不解，不认识的工具不列。界面不按工具名分支，只有图标按名字对应（`HarnessIcon`）。
 
-设备页上点「Claude Code 配置」或「Antigravity 配置」进去（`ClaudeConfigView(backend:harness:)`，`ios/Zeta/Views/ClaudeConfig/`），行为同桌面版 `windows/internal/ui/claudecfg/`：新对话默认（默认模型、默认思考强度、默认权限模式（Antigravity 是默认模式和默认工具放行两行）、上下文窗口）、运行时与 CLI 一组（Claude Code 的自动压缩、压缩时机、自动标题；共用的闲置超时；对应工具的 CLI 版本与「安装」/「更新」，分别调 `system.claude` / `system.claude_install` / `system.claude_update` 与 `system.agy` / `system.agy_install` / `system.agy_update`）、记忆/规则（Claude Code 为 `~/.claude/CLAUDE.md` 与自动记忆，Antigravity 为全局规则 `~/.gemini/config/rules/AGENTS.md`、工作区 `AGENTS.md` 与 `.agents/rules`）、Skills、MCP 服务器、Subagent、工具权限。那台主机上的配置经 `core` 转给核心的 `config.*`（带 `harness` 参数）、`system.*`，Antigravity 高级设置走中枢的类型化接口（`claudecfg.agy.read`、`claudecfg.agy.update`），解析、校验和改写都在核心，Swift 只按 `helper/coreapi/config.go` 的结果画；工具权限每行的状态、一键开关会加删的规则也由核心算好。只有自动压缩、压缩时机、自动标题存在这台手机上（`claudecfg.local`）。记忆与规则文件有内容时打开先预览，能切到编辑；预览照聊天里回答的样子排（`MarkdownView`，去掉开头的 --- 前言块）。Skill 从「文件」里选 ZIP 导入，最大 45 MB。
+设备页上点「Claude Code 配置」或「Antigravity 配置」进去（`ClaudeConfigView(backend:harness:)`，`ios/Zeta/Views/ClaudeConfig/`），行为同桌面版 `windows/internal/ui/claudecfg/`：新对话默认（默认模型、默认思考强度、默认权限模式（Antigravity 是默认模式和默认工具放行两行）、上下文窗口）、运行时与 CLI 一组（Claude Code 的自动压缩、压缩时机、自动标题；共用的闲置超时；对应工具的 CLI 版本与「安装」/「更新」，分别调 `system.claude` / `system.claude_install` / `system.claude_update` 与 `system.agy` / `system.agy_install` / `system.agy_update`）、记忆/规则（全局指令或规则文件、工作区的指令文件与规则目录照工具描述的 `files.global_rules`、`files.instructions`、`files.rules_dir` 等说，有自动记忆的工具另列自动记忆）、Skills、MCP 服务器、Subagent、工具权限。那台主机上的配置经 `core` 转给核心的 `config.*`（带 `harness` 参数）、`system.*`，Antigravity 高级设置走中枢的类型化接口（`claudecfg.agy.read`、`claudecfg.agy.update`），解析、校验和改写都在核心，Swift 只按 `helper/coreapi/config.go` 的结果画；工具权限每行的状态、一键开关会加删的规则也由核心算好。只有自动压缩、压缩时机、自动标题存在这台手机上（`claudecfg.local`）。记忆与规则文件有内容时打开先预览，能切到编辑；预览照聊天里回答的样子排（`MarkdownView`，去掉开头的 --- 前言块）。Skill 从「文件」里选 ZIP 导入，最大 45 MB。
 
 ## 构建与测试
 
