@@ -486,7 +486,7 @@ private fun ClaudeGroup(
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning,
         onInstall = hub.environment::installClaude,
-        onUpdate = hub.environment::updateClaude,
+        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateClaude()) },
         onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )

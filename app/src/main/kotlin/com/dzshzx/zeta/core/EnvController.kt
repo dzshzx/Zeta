@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.diag.DiagEvents
 import com.dzshzx.zeta.i18n.Strings
 import kotlin.concurrent.thread
@@ -309,15 +310,6 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             checkHealth()
         }
 
-    fun updateClaude() =
-        runMaintenance(
-            Strings.coreMaintainUpdateClaude(),
-            asRoot = false,
-            command = "exec claude update",
-        ) {
-            checkHealth()
-        }
-
     fun installClaude() =
         runMaintenance(
             Strings.coreMaintainInstallClaude(),
@@ -340,14 +332,35 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             refreshAccount()
         }
 
-    fun updateAgy() =
-        runMaintenance(
-            Strings.coreMaintainUpdateAgy(),
-            asRoot = false,
-            command = installer.optionalCommand("install-agy"),
+    /** 经本机核心跑 `system.<harness>_update`，与远程主机共用更新命令和缓存失效；成功后刷新模型清单并复查体检。 */
+    fun updateCli(harness: String, title: String) {
+        var outcome: ClaudeUpdate? = null
+        runMaintenanceTask(
+            title,
+            work = {
+                runCatching { hub.updateCli(Backends.LOCAL, harness) }
+                    .fold(
+                        onSuccess = {
+                            outcome = it
+                            it.ok to cliUpdateDetail(it, harness)
+                        },
+                        onFailure = { error ->
+                            false to
+                                (error.message?.takeIf { it.isNotBlank() }
+                                    ?: Strings.settingsClaudeUpdateError(
+                                        Harnesses.desc(harness).command,
+                                    ))
+                        },
+                    )
+            },
         ) {
+            val updated = outcome
+            if (updated != null && updated.ok && updated.version != null) {
+                hub.refreshModelChoices(Backends.LOCAL, harness)
+            }
             checkHealth()
         }
+    }
 
     private fun refreshOwnStatus() {
         thread(isDaemon = true) {
@@ -490,6 +503,22 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             val status = AccountStatus.fromAuthStatus(o, listed?.current)
             val relay = if (!status.loggedIn) listed?.relay else null
             return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
+        }
+
+        /** 一次核心 CLI 更新的结果文字：成了说新旧版本或已是最新，没成说输出里的最后一行。 */
+        fun cliUpdateDetail(u: ClaudeUpdate, harness: String): String {
+            val after = u.version
+            return when {
+                !u.ok ->
+                    u.output.lines().lastOrNull { it.isNotBlank() }
+                        ?: Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
+                after != null && after != u.before ->
+                    Strings.settingsClaudeUpdateUpdated(
+                        u.before ?: Strings.commonNotInstalled(),
+                        after,
+                    )
+                else -> Strings.updateUpToDate()
+            }
         }
     }
 }
