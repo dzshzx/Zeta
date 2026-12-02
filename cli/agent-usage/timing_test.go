@@ -3,6 +3,7 @@ package main
 
 import (
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -197,7 +198,7 @@ func TestTimeCommandLine(t *testing.T) {
 	for _, p := range parts {
 		keys = append(keys, p.(map[string]any)["key"].(string))
 	}
-	if want := []string{"model", "tools", "waiting_background", "waiting_user", "compaction", "other"}; !equalStrings(keys, want) {
+	if want := []string{"model", "tools", "waiting_background", "waiting_user", "compaction", "other"}; !slices.Equal(keys, want) {
 		t.Errorf("各类的顺序 = %v，期望 %v", keys, want)
 	}
 	if share := parts[3].(map[string]any)["share"]; share != roundTo(100.0/165, 4) {
@@ -233,7 +234,7 @@ func TestRenderTime(t *testing.T) {
 		"  Bash  检查与测试 0.0 小时（100%）",
 		"  子代理 0 个  模型 0.0 小时  命令 0.0 小时  advisor 0 次 0.0 小时（占模型 -）",
 	}
-	if len(got) != len(want)+1 || !equalStrings(got[1:], want) {
+	if len(got) != len(want)+1 || !slices.Equal(got[1:], want) {
 		t.Errorf("文本输出 =\n%s\n期望（首行为段标题）=\n%s", joinLines(got), joinLines(want))
 	}
 }

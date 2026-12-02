@@ -81,6 +81,9 @@ func (f *fakeServe) Call(_ context.Context, method string, p map[string]any) (js
 		}
 		return json.RawMessage(`{"snapshot":` + or(f.quota, "null") + `}`), nil
 	case "quota.usage":
+		if f.loginEnded {
+			return json.RawMessage(`{"snapshot":null,"relay":"","loginEnded":true,"fresh":false}`), nil
+		}
 		raw, _ := json.Marshal(p["response"])
 		if string(raw) == "null" { // 没带应答：核心自己单起一个 Claude Code 问
 			f.calls = append(f.calls, "quota.usage(自己问)")
@@ -172,11 +175,11 @@ type source struct {
 func (s *source) Usage(context.Context) (json.RawMessage, error) {
 	if s.serve != nil {
 		s.serve.mu.Lock()
-		relay := s.serve.relay
+		relay, loginEnded := s.serve.relay, s.serve.loginEnded
 		s.serve.calls = append(s.serve.calls, "conv.quota")
 		s.serve.mu.Unlock()
-		if relay != "" {
-			return nil, codeErr{coreapi.CodeNoSubscription, "这台设备正在用中转，没有订阅额度"}
+		if relay != "" || loginEnded {
+			return nil, codeErr{coreapi.CodeNoSubscription, "这台设备正在用中转或登录已失效，没有订阅额度"}
 		}
 	}
 	s.asked.Add(1)
@@ -410,3 +413,57 @@ func TestQuotaAsksCoreWhenNoProcessToBorrow(t *testing.T) {
 		t.Fatalf("%q", f.quota.Footnote(clock))
 	}
 }
+
+func TestQuotaNilStateClearsOldSnapshotAndFreshCacheSkipsProbe(t *testing.T) {
+	clock := time.Now()
+	f := newFixture()
+	f.quota.now = func() time.Time { return clock }
+	// 主机上已有 10 秒前的新鲜缓存，首次 known=false 的 Refresh(false) 不应触发 source.Usage
+	f.serve.quota = snapshotJSON(42)
+	f.quota.Refresh(false)
+	f.loop.until(t, "首读新鲜缓存", func() bool { return !f.quota.Refreshing() })
+	if f.src.asked.Load() != 0 {
+		t.Fatalf("新鲜缓存不应问 source.Usage，实际问了 %d 次", f.src.asked.Load())
+	}
+	if _, ok := f.quota.Snapshot(); !ok {
+		t.Fatal("期望拿到主机缓存快照")
+	}
+	// 退出登录或切到无缓存账号时，ApplyState(Snapshot=nil) 应清空旧快照
+	f.quota.ApplyState(coreapi.QuotaState{})
+	if _, ok := f.quota.Snapshot(); ok {
+		t.Fatal("ApplyState(Snapshot=nil) 应清空旧账号额度")
+	}
+}
+
+func TestQuotaSwitchedDuringInFlightRefreshDropsStaleResult(t *testing.T) {
+	f := newFixture()
+	release := make(chan struct{})
+	started := make(chan struct{})
+	staleReturned := make(chan struct{})
+	var calls atomic.Int32
+	q := NewQuota(coreapi.New(f.serve), usageSourceFunc(func(ctx context.Context) (json.RawMessage, error) {
+		if calls.Add(1) == 1 {
+			defer close(staleReturned)
+			close(started)
+			<-release
+			return nil, errors.New("stale error from previous account")
+		}
+		return json.RawMessage(`{"rate_limits_available":true}`), nil
+	}), f.loop.accounts(), nil)
+	q.Refresh(true)
+	<-started
+	// 旧请求仍在途时换号：switched() 必须立刻为新号发起新世代请求，不被 q.refreshing 吞掉
+	q.switched()
+	f.loop.until(t, "新号刷新完成", func() bool { return !q.Refreshing() })
+	close(release)
+	<-staleReturned
+	// 排空旧请求向界面线程投递的回调，验证旧请求的错误不会污染新号状态
+	f.loop.until(t, "排空旧回调", func() bool { return len(f.loop.ch) == 0 })
+	if _, ok := q.Snapshot(); !ok || q.err != nil {
+		t.Fatalf("旧请求结果污染了新号状态：ok=%v err=%v", ok, q.err)
+	}
+}
+
+type usageSourceFunc func(context.Context) (json.RawMessage, error)
+
+func (fn usageSourceFunc) Usage(ctx context.Context) (json.RawMessage, error) { return fn(ctx) }

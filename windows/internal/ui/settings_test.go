@@ -88,11 +88,15 @@ func (f *settingsFixture) answer(c hubtest.Call) (json.RawMessage, error) {
 		return json.RawMessage(`{"rate_limits_available":true}`), nil
 	case c.Method == "quota.get", c.Method == "quota.usage":
 		at := time.Now() // 额度按 Tester 的时钟（起时的真实时刻）看
+		updated := at
+		if c.Method == "quota.get" {
+			updated = at.Add(-5 * time.Minute) // 主机存着的数已陈旧，触发向进程问一次最新额度
+		}
 		reset := at.Add(2 * time.Hour).UTC().Format(time.RFC3339)
 		return json.RawMessage(`{"fresh":true,"snapshot":{"windows":[` +
 			`{"kind":"weekly_all","label":"每周 · 全部模型","used":0.86,"resetsAt":"` + reset + `","severity":"warning","active":true},` +
 			`{"kind":"five_hour","label":"5 小时","used":0.3,"resetsAt":"` + reset + `","severity":"normal"}],` +
-			`"subscription":"max","updatedAt":"` + at.UTC().Format(time.RFC3339) + `"}}`), nil
+			`"subscription":"max","updatedAt":"` + updated.UTC().Format(time.RFC3339) + `"}}`), nil
 	}
 	return nil, errors.New("不认识的方法 " + c.Method)
 }

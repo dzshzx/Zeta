@@ -33,13 +33,14 @@ type quotaSegment struct {
 	ticks      []readingPoint
 }
 
-// splitSegments 在回落读数处把按时间排序的读数切段。首条就是回落时第一段为空，不贡献任何增量。
+// splitSegments 在回落读数处把按时间排序的读数切段。首条就是回落时第一段为空，不贡献任何增量；
+// 多机同步合入的回落读数若相对紧邻前一条并未下降，则不重复切段。
 func splitSegments(points []readingPoint) []quotaSegment {
 	segs := []quotaSegment{{}}
 	top := points[0].used
-	for _, p := range points {
+	for i, p := range points {
 		switch {
-		case p.drop:
+		case p.drop && (i == 0 || p.used <= points[i-1].used):
 			segs = append(segs, quotaSegment{base: p})
 			top = p.used
 		case p.used > top:
@@ -485,5 +486,3 @@ func dailyReport(db *DB, src Source, days int) ([]*DayReport, error) {
 	}
 	return out, nil
 }
-
-func sortStrings(s []string) { sort.Strings(s) }

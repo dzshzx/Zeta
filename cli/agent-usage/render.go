@@ -2,6 +2,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"math"
@@ -189,10 +190,6 @@ func renderSessions(sessions []SessionRow, sym string) []string {
 		if s.QuotaPercent != nil {
 			quota = fmt.Sprintf("  ≈%g%% 额度", *s.QuotaPercent)
 		}
-		shareText := "-"
-		if s.Share != nil {
-			shareText = fmt.Sprintf("%.0f%%", *s.Share*100)
-		}
 		tail := s.Session
 		if i := strings.LastIndex(tail, "/"); i >= 0 {
 			tail = tail[i+1:]
@@ -204,7 +201,7 @@ func renderSessions(sessions []SessionRow, sym string) []string {
 		lines = append(lines, fmt.Sprintf("    %-24.24s%s %s → %s%4d 子代理%6d 次  入 %7s  缓存 %7s  出 %7s  %s%10.2f (%s)%s",
 			tail, role, sliceRunes(s.FirstRequestAt, 5, 16), sliceRunes(s.LastRequestAt, 11, 16),
 			s.Subagents, s.Requests, fmtTokens(s.InputTokens), fmtTokens(s.CachedInputTokens), fmtTokens(s.OutputTokens),
-			sym, s.Cost, shareText, quota))
+			sym, s.Cost, formatPct(s.Share), quota))
 	}
 	return lines
 }
@@ -236,7 +233,7 @@ func renderAgents(agents []AgentRow, total float64, sym string) []string {
 		shares.add(orQuestion(a.Agent), a.Cost)
 	}
 	keys := append([]string(nil), shares.keys...)
-	sortByValueDesc(keys, shares.vals)
+	slices.SortStableFunc(keys, func(a, b string) int { return cmp.Compare(shares.vals[b], shares.vals[a]) })
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
 		v := shares.vals[k]
@@ -274,12 +271,11 @@ func (c *orderedSums) add(k string, v float64) {
 	c.vals[k] += v
 }
 
-func sortByValueDesc(keys []string, vals map[string]float64) {
-	for i := 1; i < len(keys); i++ { // 稳定插入排序：相等的金额保持原顺序
-		for j := i; j > 0 && vals[keys[j]] > vals[keys[j-1]]; j-- {
-			keys[j], keys[j-1] = keys[j-1], keys[j]
-		}
+func formatPct(p *float64) string {
+	if p == nil {
+		return "-"
 	}
+	return strconv.FormatFloat(*p*100, 'f', 0, 64) + "%"
 }
 
 func renderDaily(days []*DayReport, sym string) []string {
@@ -288,7 +284,7 @@ func renderDaily(days []*DayReport, sym string) []string {
 	}
 	peak := 0.0
 	for _, d := range days {
-		peak = maxFloat(peak, d.Cost)
+		peak = max(peak, d.Cost)
 	}
 	if peak == 0 {
 		peak = 1
@@ -318,12 +314,6 @@ func sliceRunes(s string, a, b int) string {
 // renderSegments：segments 的逐段汇总，第二段起另起一行与前一段对比。
 func renderSegments(segs []*SegmentReport, sym string) []string {
 	var lines []string
-	pct := func(p *float64) string {
-		if p == nil {
-			return "-"
-		}
-		return strconv.FormatFloat(*p*100, 'f', 0, 64) + "%"
-	}
 	for i, s := range segs {
 		lines = append(lines, fmt.Sprintf("  段 %d  %s → %s", i+1, clock(s.Start), clock(s.End)))
 		head := fmt.Sprintf("    %s%.2f  %d 次", sym, s.Cost, s.Requests)
@@ -339,21 +329,21 @@ func renderSegments(segs []*SegmentReport, sym string) []string {
 			continue
 		}
 		lines = append(lines, fmt.Sprintf("    平均上下文 %s  缓存命中 %s  会话 %d 个",
-			fmtTokens(int64(*s.AvgContextTokens)), pct(s.CacheHitRatio), s.Sessions))
+			fmtTokens(int64(*s.AvgContextTokens)), formatPct(s.CacheHitRatio), s.Sessions))
 		p := s.CostParts
 		lines = append(lines, fmt.Sprintf("    构成  读缓存 %s  写缓存 %s  输出 %s  新输入 %s",
-			pct(share(p.CacheRead, s.Cost)), pct(share(p.CacheWrite, s.Cost)), pct(share(p.Output, s.Cost)),
-			pct(share(p.FreshInput, s.Cost))))
+			formatPct(share(p.CacheRead, s.Cost)), formatPct(share(p.CacheWrite, s.Cost)), formatPct(share(p.Output, s.Cost)),
+			formatPct(share(p.FreshInput, s.Cost))))
 		var bs []string
 		for _, b := range s.ContextBuckets {
 			label := fmt.Sprintf("%dK+", b.MinTokens/1000)
 			if b.MaxTokens != nil {
 				label = fmt.Sprintf("%d–%dK", b.MinTokens/1000, *b.MaxTokens/1000)
 			}
-			bs = append(bs, fmt.Sprintf("%s %s/%s", label, pct(b.RequestShare), pct(b.CostShare)))
+			bs = append(bs, fmt.Sprintf("%s %s/%s", label, formatPct(b.RequestShare), formatPct(b.CostShare)))
 		}
 		lines = append(lines, "    上下文（请求/金额）  "+strings.Join(bs, "  "))
-		sub := fmt.Sprintf("    子代理 %d 个  %s%.2f (%s)", s.Subagents, sym, s.SubagentCost, pct(s.SubagentShare))
+		sub := fmt.Sprintf("    子代理 %d 个  %s%.2f (%s)", s.Subagents, sym, s.SubagentCost, formatPct(s.SubagentShare))
 		if s.CostPerSubagent != nil {
 			sub += fmt.Sprintf("  每个 %s%.2f", sym, *s.CostPerSubagent)
 		}
@@ -361,7 +351,7 @@ func renderSegments(segs []*SegmentReport, sym string) []string {
 		lines = append(lines, "    按角色  "+renderGroups(s.Agents, sym, false))
 		lines = append(lines, "    按 effort  "+renderGroups(s.Efforts, sym, true))
 		if i > 0 {
-			lines = append(lines, renderSegmentDelta(segs[i-1], s, i, pct))
+			lines = append(lines, renderSegmentDelta(segs[i-1], s, i))
 		}
 	}
 	return lines
@@ -374,11 +364,7 @@ func renderGroups(groups []SegmentGroup, sym string, output bool) string {
 		if g.Key != nil {
 			key = *g.Key
 		}
-		share := "-"
-		if g.Share != nil {
-			share = strconv.FormatFloat(*g.Share*100, 'f', 0, 64) + "%"
-		}
-		item := fmt.Sprintf("%s %s%.2f (%s)", key, sym, g.Cost, share)
+		item := fmt.Sprintf("%s %s%.2f (%s)", key, sym, g.Cost, formatPct(g.Share))
 		if output && g.OutputPerRequest != nil {
 			item += fmt.Sprintf(" 出 %.0f/次", *g.OutputPerRequest)
 		}
@@ -388,7 +374,7 @@ func renderGroups(groups []SegmentGroup, sym string, output bool) string {
 }
 
 // renderSegmentDelta：本段相对上一段的变化，两段都有值时才列。
-func renderSegmentDelta(prev, cur *SegmentReport, i int, pct func(*float64) string) string {
+func renderSegmentDelta(prev, cur *SegmentReport, i int) string {
 	change := func(a, b *float64) string {
 		if a == nil || b == nil || *a == 0 {
 			return "-"
@@ -397,5 +383,5 @@ func renderSegmentDelta(prev, cur *SegmentReport, i int, pct func(*float64) stri
 	}
 	return fmt.Sprintf("    对段 %d  每次 %s  每活跃小时 %s  平均上下文 %s  子代理占比 %s → %s",
 		i, change(prev.CostPerRequest, cur.CostPerRequest), change(prev.CostPerActiveHour, cur.CostPerActiveHour),
-		change(prev.AvgContextTokens, cur.AvgContextTokens), pct(prev.SubagentShare), pct(cur.SubagentShare))
+		change(prev.AvgContextTokens, cur.AvgContextTokens), formatPct(prev.SubagentShare), formatPct(cur.SubagentShare))
 }

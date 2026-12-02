@@ -3,6 +3,7 @@
 package accounts
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -201,13 +202,7 @@ func Windows(c *ui.Context, s coreapi.QuotaSnapshot, now time.Time) {
 			line(c, w.LabelIn(c.Locale()), percent(w.Percent()), &w.Used, w.Severity, acct.ResetText(w.ResetsAt, now))
 		}
 		if e := s.Extra; e != nil && e.Enabled {
-			var amounts []string
-			for _, m := range []string{acct.Money(e.UsedMin, e.Currency), acct.Money(e.LimitMin, e.Currency)} {
-				if m != "" {
-					amounts = append(amounts, m)
-				}
-			}
-			value := strings.Join(amounts, " / ")
+			value := acct.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency)
 			if value == "" {
 				value = locales.AccountsExtraOn()
 			}
@@ -230,7 +225,13 @@ func line(c *ui.Context, label, value string, used *float64, sev coreapi.Severit
 			ui.Text(c, value).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).FontFeatures("tnum").TextColor(Color(t, sev, ink))
 		})
 		if used != nil {
-			UsageBar(c, float32(min(max(*used, 0), 1)), Color(t, sev, k.Primary)).Label(label).Margin(5, 0, 0, 0)
+			v := *used
+			if math.IsNaN(v) || v < 0 {
+				v = 0
+			} else if v > 1 {
+				v = 1
+			}
+			UsageBar(c, float32(v), Color(t, sev, k.Primary)).Label(label).Margin(5, 0, 0, 0)
 		}
 		if detail != "" {
 			note(c, detail).Margin(3, 0, 0, 0)

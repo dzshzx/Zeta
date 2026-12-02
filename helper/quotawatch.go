@@ -20,6 +20,8 @@ type quotaBucket struct {
 	harness string
 	read    func() (quotaPush, error)
 
+	// syncMu 串行化读取磁盘与更新 last，防止并发 changedFor/watchFor 乱序覆写 last 或漏推；锁序恒为 syncMu -> mu。
+	syncMu  sync.Mutex
 	mu      sync.Mutex
 	clients map[*core.Client]bool
 	last    []byte
@@ -72,7 +74,11 @@ func (b *quotaBucket) current() (quotaPush, []byte) {
 	if err != nil {
 		log.Print("读额度（"+b.harness+"）：", err)
 	}
-	encoded, _ := json.Marshal(push)
+	encoded, err := json.Marshal(push)
+	if err != nil {
+		log.Print("编码额度（"+b.harness+"）：", err)
+		return push, nil
+	}
 	return push, encoded
 }
 
@@ -83,12 +89,20 @@ func (w *quotaWatch) watchFor(c *core.Client, harness string, on bool) {
 		b.gone(c)
 		return
 	}
-	push, encoded := b.current()
+	b.syncMu.Lock()
 	b.mu.Lock()
 	b.clients[c] = true
-	b.last = encoded
 	b.mu.Unlock()
-	_ = c.Send(push)
+	_, encoded := b.current()
+	if len(encoded) > 0 {
+		b.mu.Lock()
+		b.last = encoded
+		b.mu.Unlock()
+	}
+	b.syncMu.Unlock()
+	if len(encoded) > 0 {
+		_ = c.Send(json.RawMessage(encoded))
+	}
 }
 
 func (b *quotaBucket) gone(c *core.Client) {
@@ -106,16 +120,23 @@ func (w *quotaWatch) gone(c *core.Client) {
 // changedFor：指定 harness 存额度或换号之后调，和上次推的一样时不推。
 func (w *quotaWatch) changedFor(harness string) {
 	b := w.bucket(harness)
+	b.syncMu.Lock()
 	b.mu.Lock()
 	if len(b.clients) == 0 {
 		b.mu.Unlock()
+		b.syncMu.Unlock()
 		return
 	}
 	b.mu.Unlock()
-	push, encoded := b.current()
+	_, encoded := b.current()
+	if len(encoded) == 0 {
+		b.syncMu.Unlock()
+		return
+	}
 	b.mu.Lock()
 	if bytes.Equal(encoded, b.last) {
 		b.mu.Unlock()
+		b.syncMu.Unlock()
 		return
 	}
 	b.last = encoded
@@ -124,7 +145,6 @@ func (w *quotaWatch) changedFor(harness string) {
 		clients = append(clients, c)
 	}
 	b.mu.Unlock()
-	for _, c := range clients {
-		_ = c.Send(push)
-	}
+	b.syncMu.Unlock()
+	_ = core.SendAll(clients, json.RawMessage(encoded))
 }

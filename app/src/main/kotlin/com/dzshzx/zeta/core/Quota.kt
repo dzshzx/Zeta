@@ -9,6 +9,9 @@ import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 
@@ -39,11 +42,18 @@ data class QuotaWindow(
     val labelCode: String = "",
 ) {
     /** 窗口名用界面语言说出来。 */
-    fun labelSaid(): String =
-        coreSaid(labelCode, JsonObject(mapOf("scope" to JsonPrimitive(scope.orEmpty()))), label)
+    fun labelSaid(): String {
+        if (labelCode.isEmpty()) return label
+        val args =
+            if (scope.isNullOrEmpty()) EMPTY_SCOPE_ARGS
+            else JsonObject(mapOf("scope" to JsonPrimitive(scope)))
+        return coreSaid(labelCode, args, label)
+    }
 
     val percent: Int
-        get() = (used * 100).toInt().coerceAtLeast(0)
+        get() =
+            if (!used.isFinite() || used <= 0.0) 0
+            else (used * 100.0).coerceAtMost(Int.MAX_VALUE.toDouble()).roundToInt().coerceAtLeast(0)
 }
 
 /** 额外用量（超出套餐后按量付费）。金额是 [currency] 的最小单位（美元是分）。 */
@@ -103,8 +113,12 @@ data class QuotaSnapshot(
             }
 }
 
+private val EMPTY_SCOPE_ARGS = JsonObject(mapOf("scope" to JsonPrimitive("")))
+
 /** 核心给的额度（`helper/accounts/quota.go` 的 `Snapshot`）换成界面用的样子，和显示用的几句话。纯函数，不依赖 Android。 */
 object Quota {
+    private val resetFormatters = ConcurrentHashMap<Pair<String, String>, DateTimeFormatter>()
+
     /**
      * `quota.snapshot`、`quota.usage` 等结果里的 `snapshot`。核心说还没有数（`null`）或不是这个样子时返回 null。 时刻是 RFC 3339
      * 的文字，换成毫秒。
@@ -159,46 +173,54 @@ object Quota {
         resetsAt ?: return null
         val left = resetsAt - now
         if (left <= 0) return Strings.coreQuotaHasReset()
-        val minutes = ((left + 59_999) / 60_000).toInt()
-        return when {
-            minutes < 60 -> Strings.coreQuotaResetInMinutes(minutes)
-            minutes < 24 * 60 ->
-                if (minutes % 60 == 0) Strings.coreQuotaResetInHours(minutes / 60)
-                else Strings.coreQuotaResetInHoursMinutes(minutes / 60, minutes % 60)
-            else -> {
-                val at = Instant.ofEpochMilli(resetsAt).atZone(zone)
-                val days = (left / 86_400_000).toInt()
-                val time =
-                    DateTimeFormatter.ofPattern(
-                            Strings.coreQuotaResetTimePattern(),
-                            Locale.forLanguageTag(UiLanguage.current),
-                        )
-                        .format(at)
-                if (days >= 7) Strings.coreQuotaResetAtFar(time, days)
-                else Strings.coreQuotaResetAt(time)
+        if (left < 86_400_000L) {
+            val minutes = ((left + 59_999L) / 60_000L).toInt()
+            when {
+                minutes < 60 -> return Strings.coreQuotaResetInMinutes(minutes)
+                minutes < 24 * 60 ->
+                    return if (minutes % 60 == 0) Strings.coreQuotaResetInHours(minutes / 60)
+                    else Strings.coreQuotaResetInHoursMinutes(minutes / 60, minutes % 60)
             }
         }
+        val at = Instant.ofEpochMilli(resetsAt).atZone(zone)
+        val days = (left / 86_400_000L).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        val pattern = Strings.coreQuotaResetTimePattern()
+        val lang = UiLanguage.current
+        val formatter =
+            resetFormatters.computeIfAbsent(pattern to lang) { (p, tag) ->
+                DateTimeFormatter.ofPattern(p, Locale.forLanguageTag(tag))
+            }
+        val time = formatter.format(at)
+        return if (days >= 7) Strings.coreQuotaResetAtFar(time, days)
+        else Strings.coreQuotaResetAt(time)
     }
 
     /** “刚刚”“3 分钟前”。 */
     fun ageText(updatedAt: Long, now: Long): String {
-        val minutes = ((now - updatedAt) / 60_000).toInt()
+        val minutes = (now - updatedAt) / 60_000L
         return when {
-            minutes < 1 -> Strings.coreAgeJustNow()
-            minutes < 60 -> Strings.coreAgeMinutes(minutes)
-            minutes < 24 * 60 -> Strings.coreAgeHours(minutes / 60)
-            else -> Strings.coreAgeDays(minutes / (24 * 60))
+            minutes < 1L -> Strings.coreAgeJustNow()
+            minutes < 60L -> Strings.coreAgeMinutes(minutes.toInt())
+            minutes < 24L * 60L -> Strings.coreAgeHours((minutes / 60L).toInt())
+            else ->
+                Strings.coreAgeDays(
+                    (minutes / (24L * 60L)).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                )
         }
     }
 
     fun money(minor: Double?, currency: String?): String? {
         minor ?: return null
-        val amount = String.format(Locale.US, "%.2f", minor / 100)
+        if (!minor.isFinite()) return null
+        val raw = minor / 100.0
+        val value = if (abs(raw) < 0.005) 0.0 else raw
+        val amount = String.format(Locale.US, "%.2f", value)
         if (currency.equals("credits", ignoreCase = true)) {
             return Strings.coreCreditsUnit(amount.removeSuffix(".00"))
         }
         return when (currency?.uppercase()) {
             null,
+            "",
             "USD" -> "$$amount"
             else -> "$amount ${currency.uppercase()}"
         }

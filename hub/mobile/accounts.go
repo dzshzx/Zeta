@@ -392,28 +392,16 @@ func quotaView(q *accounts.Quota, now time.Time) *QuotaView {
 	}
 	for _, w := range s.Windows {
 		v.Windows = append(v.Windows, WindowView{Label: w.LabelIn(locale), Percent: w.Percent(), Used: w.Used,
-			Severity: severityName(w.Severity), Reset: accounts.ResetText(w.ResetsAt, now)})
+			Severity: w.Severity.String(), Reset: accounts.ResetText(w.ResetsAt, now)})
 	}
 	if e := s.Extra; e != nil && e.Enabled {
-		var amounts []string
-		for _, m := range []string{accounts.Money(e.UsedMin, e.Currency), accounts.Money(e.LimitMin, e.Currency)} {
-			if m != "" {
-				amounts = append(amounts, m)
-			}
+		v.Extra = &ExtraView{
+			Amount:    accounts.ExtraAmount(e.UsedMin, e.LimitMin, e.Currency),
+			Used:      e.Used,
+			IsCredits: strings.EqualFold(e.Currency, "credits"),
 		}
-		v.Extra = &ExtraView{Amount: strings.Join(amounts, " / "), Used: e.Used, IsCredits: strings.EqualFold(e.Currency, "credits")}
 	}
 	return v
-}
-
-func severityName(s coreapi.Severity) string {
-	switch s {
-	case coreapi.SeverityWarning:
-		return "warning"
-	case coreapi.SeverityCritical:
-		return "critical"
-	}
-	return "normal"
 }
 
 func draftView(r *relayDraft) *DraftView {

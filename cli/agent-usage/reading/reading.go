@@ -106,7 +106,11 @@ func Parse(data []byte) (r Reading, ok bool, err error) {
 		if w == nil || w.Utilization == nil || w.ResetsAt == nil {
 			return r, false, nil
 		}
-		return Reading{Used: roundPercent(*w.Utilization * 100), ResetsAt: int64(*w.ResetsAt)}, true, nil
+		used := roundPercent(*w.Utilization * 100)
+		if !isFinite(used) || !isFinite(*w.ResetsAt) {
+			return r, false, nil
+		}
+		return Reading{Used: used, ResetsAt: int64(*w.ResetsAt)}, true, nil
 	case p.Available != nil:
 		if !*p.Available || p.Limits == nil || p.Limits.SevenDay == nil || p.Limits.SevenDay.Utilization == nil {
 			return r, false, nil
@@ -115,10 +119,16 @@ func Parse(data []byte) (r Reading, ok bool, err error) {
 		if err != nil {
 			return r, false, nil
 		}
-		return Reading{Used: roundPercent(*p.Limits.SevenDay.Utilization), ResetsAt: at.Unix()}, true, nil
+		used := roundPercent(*p.Limits.SevenDay.Utilization)
+		if !isFinite(used) {
+			return r, false, nil
+		}
+		return Reading{Used: used, ResetsAt: at.Unix()}, true, nil
 	}
 	return r, false, ErrNotReading
 }
+
+func isFinite(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) }
 
 // roundPercent 去掉比例换算带来的浮点尾巴（0.9×100 = 90.00000000000001）。
 func roundPercent(p float64) float64 { return math.Round(p*100) / 100 }
@@ -138,7 +148,7 @@ func Next(r Reading, now int64, last Line) (line Line, ok bool) {
 	if r.Used > last.Used {
 		return line, true
 	}
-	if r.Used <= last.Used-DropMin {
+	if roundPercent(last.Used-r.Used) >= DropMin {
 		from := last.Used
 		line.DroppedFrom = &from
 		return line, true

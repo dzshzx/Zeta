@@ -46,32 +46,25 @@ class QuotaService(
     var error by mutableStateOf<String?>(null)
         private set
 
-    private var paused = false
-
     /** 订阅那台的额度：界面用到额度时调用，在主线程上。 */
     fun watch() {
-        paused = false
         hub.accountsBridge?.watchQuota(backend, normalizedHarness)
     }
 
     /** 界面退到后台：暂停订阅。在主线程上调用。 */
     fun pause() {
-        paused = true
         refreshing = false
         hub.accountsBridge?.pauseQuota(backend, normalizedHarness)
     }
 
     /** 回到前台：恢复订阅。在主线程上调用。 */
     fun resume() {
-        if (!paused) return
-        paused = false
         hub.accountsBridge?.resumeQuota(backend, normalizedHarness)
     }
 
     /** 这台主机删了：断开订阅。在主线程上调用。 */
     fun close() {
         hub.accountsBridge?.closeQuota(backend, normalizedHarness)
-        paused = false
     }
 
     /** 将 `zeta-hub` 推来的额度状态补丁投射到主线程状态。 */
@@ -94,7 +87,6 @@ class QuotaService(
     /** 设置页、用量弹窗打开时（[force] 为 false：数够新就不问），或者点了刷新。在主线程上调用。 */
     fun refresh(force: Boolean = false) {
         if (relay != null) return
-        paused = false
         hub.accountsBridge?.refreshQuota(backend, normalizedHarness, force)
     }
 

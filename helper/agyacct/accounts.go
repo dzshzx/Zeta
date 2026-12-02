@@ -233,6 +233,7 @@ func (h *Host) syncRefreshedTokenLocked(ds *diskState, slots map[string]string) 
 		delete(ds.Plans, oldKey)
 		_ = saveDiskState(h.Home, *ds)
 	}
+	migrateQuotaSlot(h.Home, oldFP, fp)
 	syncQuotaCache(h.Home)
 }
 

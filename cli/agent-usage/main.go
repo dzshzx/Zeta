@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -171,7 +172,7 @@ func warnUnpriced(ctx *Context, name string, reports []*CycleReport) {
 		}
 	}
 	if len(unpriced) > 0 {
-		sortStrings(unpriced)
+		slices.Sort(unpriced)
 		ctx.warn(fmt.Sprintf("%s: 以下模型在价格表中找不到，其请求未计入金额: %s", name, strings.Join(unpriced, ", ")))
 	}
 }

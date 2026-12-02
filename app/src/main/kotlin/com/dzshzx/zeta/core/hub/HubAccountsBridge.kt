@@ -130,6 +130,7 @@ class HubAccountsBridge(
     private val deltaEpoch = AtomicLong(0L)
     private val closed = AtomicBoolean(false)
     private val syncScheduled = AtomicBoolean(false)
+    private val syncDirty = AtomicBoolean(false)
     private val watched = ConcurrentHashMap.newKeySet<AccountTarget>()
     private val paused = ConcurrentHashMap.newKeySet<AccountTarget>()
 
@@ -562,6 +563,7 @@ class HubAccountsBridge(
 
     private fun scheduleSyncWatched() {
         if (closed.get() || watched.isEmpty()) return
+        syncDirty.set(true)
         if (!syncScheduled.compareAndSet(false, true)) return
         runCatching { rpcExecutor.execute(::drainSyncWatched) }
             .onFailure { syncScheduled.set(false) }
@@ -569,13 +571,18 @@ class HubAccountsBridge(
 
     private fun drainSyncWatched() {
         try {
-            val client = binding.client ?: return
-            for (target in activeTargets()) {
-                val patch = fetchPatch(client, target) ?: continue
-                main.post { applyPatch(target, patch) }
+            while (!closed.get() && syncDirty.compareAndSet(true, false)) {
+                val client = binding.client ?: return
+                for (target in activeTargets()) {
+                    val patch = fetchPatch(client, target) ?: continue
+                    main.post { applyPatch(target, patch) }
+                }
             }
         } finally {
             syncScheduled.set(false)
+            if (syncDirty.get() && !closed.get() && watched.isNotEmpty()) {
+                scheduleSyncWatched()
+            }
         }
     }
 

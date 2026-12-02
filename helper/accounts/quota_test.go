@@ -2,6 +2,7 @@ package accounts
 
 import (
 	"encoding/json"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -156,5 +157,53 @@ func TestSnapshotRoundTrips(t *testing.T) {
 	again, _ := json.Marshal(back)
 	if string(again) != string(data) {
 		t.Fatalf("存了再读变了：\n%s\n%s", data, again)
+	}
+}
+
+func TestWindowPercentRoundingAndGuards(t *testing.T) {
+	for _, tc := range []struct {
+		used float64
+		want int
+	}{
+		{0.29, 29},
+		{0.57, 57},
+		{0.58, 58},
+		{-0.1, 0},
+		{math.NaN(), 0},
+	} {
+		if got := (Window{Used: tc.used}).Percent(); got != tc.want {
+			t.Errorf("Percent(%v) = %d, want %d", tc.used, got, tc.want)
+		}
+	}
+}
+
+func TestApplyEventTimezoneZeroResetAndClearsUnavailable(t *testing.T) {
+	// ParseUsage 产出 UTC 时间，随后同值 rate_limit_event 不因时区 Location 不同误判 changed=true
+	prev := Snapshot{
+		Windows: []Window{{
+			Kind: "session", Group: "session", Used: 0.29,
+			ResetsAt: time.Unix(1_795_057_510, 0).In(time.FixedZone("CST", 8*3600)),
+			Severity: Normal, Label: "5 小时", LabelCode: "quotaSession",
+		}},
+		UpdatedAt: now,
+	}
+	same := []byte(`{"unifiedWindows":{"five_hour":{"utilization":0.29,"resetsAt":1795057510}}}`)
+	if _, changed, err := ApplyEvent(&prev, same, now.Add(time.Second)); err != nil || changed {
+		t.Fatalf("同值不同时区事件不应算变化：changed=%v err=%v", changed, err)
+	}
+	// resetsAt <= 0 视作未知（零值时间），不被 At(now) 立即清零
+	zeroReset := []byte(`{"unifiedWindows":{"five_hour":{"utilization":0.4,"resetsAt":0}}}`)
+	got, changed, err := ApplyEvent(nil, zeroReset, now)
+	if err != nil || !changed || !got.Windows[0].ResetsAt.IsZero() {
+		t.Fatalf("resetsAt=0 应为零值时间：changed=%v err=%v win=%+v", changed, err, got.Windows)
+	}
+	if at := got.At(now); at.Windows[0].Used != 0.4 {
+		t.Fatalf("零值重置时刻不应被 At 归零：%+v", at.Windows)
+	}
+	// 收到有效窗口时应清除旧的 Unavailable 标记
+	unavail := Snapshot{Unavailable: true, UpdatedAt: now}
+	recovered, changed, err := ApplyEvent(&unavail, same, now.Add(time.Second))
+	if err != nil || !changed || recovered.Unavailable {
+		t.Fatalf("收到有效窗口应清除 Unavailable：changed=%v err=%v snap=%+v", changed, err, recovered)
 	}
 }

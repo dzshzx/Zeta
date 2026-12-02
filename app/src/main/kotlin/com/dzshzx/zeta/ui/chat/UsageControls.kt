@@ -325,6 +325,7 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
 fun UsageBar(fraction: Float, color: Color) {
     val ink = MiuixTheme.colorScheme.onBackground
     val dark = MiuixTheme.colorScheme.isDark
+    val clamped = if (fraction.isFinite()) fraction.coerceIn(0.01f, 1f) else 0.01f
     Box(
         Modifier.fillMaxWidth()
             .height(6.dp)
@@ -332,7 +333,7 @@ fun UsageBar(fraction: Float, color: Color) {
             .background(ink.copy(alpha = if (dark) 0.12f else 0.07f)),
     ) {
         Box(
-            Modifier.fillMaxWidth(fraction.coerceIn(0.01f, 1f))
+            Modifier.fillMaxWidth(clamped)
                 .height(6.dp)
                 .clip(RoundedCornerShape(3.dp))
                 .background(color),
