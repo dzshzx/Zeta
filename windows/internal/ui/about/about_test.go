@@ -159,12 +159,12 @@ func TestAvailable(t *testing.T) {
 
 func TestLicenses(t *testing.T) {
 	_, _, _, tt := newPage(release, update.Status{})
-	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v0.10.0", "主机端 zeta-helper 依赖的组件"} {
+	for _, s := range []string{"开源许可", "Zeta", "Windows 客户端依赖的组件", "github.com/egoist/mygo v0.11.1", "主机端 zeta-helper 依赖的组件"} {
 		if !tt.HasText(s) {
 			t.Errorf("no %q in %q", s, tt.Texts())
 		}
 	}
-	if err := tt.Click("github.com/egoist/mygo v0.10.0"); err != nil {
+	if err := tt.Click("github.com/egoist/mygo v0.11.1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Advance(time.Second)

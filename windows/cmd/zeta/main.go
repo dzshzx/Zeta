@@ -81,6 +81,9 @@ func main() {
 	app.DiagDir = diagDir
 	app.RunLog = runLog
 	mygo.App.WhenReady(func() {
+		// mygo 的 App.Run 开头会把崩溃输出改到它自己的日志目录；就绪后再接回设置目录的 diag/crash.log
+		// （App.Run 开头到就绪之间的崩溃会写进 mygo 自己的日志目录）。
+		keepCrashes(diagDir)
 		// 界面画出来之前先铺 COUI 的页面底色，打开时不闪一下白。没有系统标题栏：侧栏和各页的顶栏就是标题栏，
 		// 系统自己的最小化、最大化、关闭按钮浮在右上角，和顶栏一样高（见 widget/titlebar.go）。窗口的位置、大小、
 		// 最大化记在 StateKey 下，下次打开时照旧；1280×860 只是第一次打开的大小。标题（任务栏、Alt+Tab 里的名字）测试版是 Zeta Dev

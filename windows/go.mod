@@ -6,7 +6,7 @@ require (
 	github.com/dzshzx/Zeta/client v0.0.0
 	github.com/dzshzx/Zeta/helper v0.0.0
 	github.com/dzshzx/Zeta/hub v0.0.0
-	github.com/egoist/mygo v0.10.0
+	github.com/egoist/mygo v0.11.1
 )
 
 require (
