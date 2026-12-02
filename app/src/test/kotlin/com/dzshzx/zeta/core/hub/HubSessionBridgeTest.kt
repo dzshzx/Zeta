@@ -5,6 +5,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.AndroidHubPlatform
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxEnvConfig
 import com.dzshzx.zeta.core.RemoteHost
@@ -342,18 +343,21 @@ class HubSessionBridgeTest {
         assertFalse(file1.exists())
         assertFalse(file2.exists())
 
-        // 11. 经 device.add 添加不可达设备，problem 投射到 SessionList.problem
+        // 11. 经 device.add 添加不可达设备（只装了 Antigravity）：默认工具照中枢按探测结果定的记，problem 投射到 SessionList.problem
         val badProbe =
             RemoteHosts.Probe.Ok(
                 home = badHost.home,
-                claude = "2.0.0",
+                claude = "",
                 system = "Linux x86_64",
                 hostKey = badHost.hostKey,
+                agy = "1.5.18",
             )
         val addedBad =
             hub.addRemoteHost(badHost.target, RemoteHost.Via.Direct, badProbe).getOrThrow()
-        hub.onRemoteHostAdded(addedBad, badProbe)
-        hub.sessionList.listOnly(addedBad.id)
+        assertEquals(Harnesses.AGY, addedBad.defaultHarness)
+        hub.onRemoteHostAdded(addedBad)
+        assertEquals(Harnesses.AGY, hub.defaultHarness(addedBad.host.id))
+        hub.sessionList.listOnly(addedBad.host.id)
         awaitMain { !hub.sessionList.problem.isNullOrBlank() }
         assertNotNull(hub.sessionList.problem)
     }
@@ -387,8 +391,11 @@ class HubSessionBridgeTest {
         // 1. 经 probe.via → add(token) 添加远程直连设备（不写 zeta.xml 的 remoteHosts）
         val probed = hub.probeRemote(target, RemoteHost.Via.Direct) as RemoteHosts.Probe.Ok
         assertNotNull("probe.via 应返回 token", probed.token)
-        val added = hub.addRemoteHost(target, RemoteHost.Via.Direct, probed).getOrThrow()
-        hub.onRemoteHostAdded(added, probed)
+        val added =
+            hub.addRemoteHost(target, RemoteHost.Via.Direct, probed)
+                .getOrThrow()
+                .also(hub::onRemoteHostAdded)
+                .host
         awaitMain { hub.remoteHost(added.id)?.target == target }
         assertNull("设备变动不应写回 zeta.xml 的 remoteHosts", hub.settings.snapshot()["remoteHosts"])
 

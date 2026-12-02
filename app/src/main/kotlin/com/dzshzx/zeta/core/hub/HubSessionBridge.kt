@@ -238,7 +238,7 @@ class HubSessionBridge(
 
     override fun clearSearch() = submitRpc("search.clear", trackWrite = false)
 
-    override fun addProbed(token: String): Result<RemoteHost> =
+    override fun addProbed(token: String): Result<AddedHost> =
         callAddHost("add", buildJsonObject { put("token", token) })
 
     override fun addDirect(
@@ -251,7 +251,7 @@ class HubSessionBridge(
         claude: String,
         agy: String,
         system: String,
-    ): Result<RemoteHost> =
+    ): Result<AddedHost> =
         callAddHost(
             "device.add",
             buildJsonObject {
@@ -407,11 +407,11 @@ class HubSessionBridge(
         rpcExecutor.shutdownNow()
     }
 
-    private fun callAddHost(method: String, params: JsonObject): Result<RemoteHost> = runCatching {
+    private fun callAddHost(method: String, params: JsonObject): Result<AddedHost> = runCatching {
         val client = ensureReadyClient() ?: throw HubException(Strings.sshNoResponse())
         val reply = client.call(method, params).jsonObject
         val devObj = reply["device"] as? JsonObject ?: throw HubException("missing device in reply")
-        HubDevicesDecoder.decodeRemoteHost(devObj)
+        HubDevicesDecoder.decodeAddedHost(devObj)
             ?: throw HubException("invalid device in $method reply")
     }
 

@@ -20,10 +20,16 @@ sealed interface DeviceCheckResult {
     data class Failed(val reason: String) : DeviceCheckResult
 }
 
+/**
+ * 中枢加好的远程设备 [host]（`add`、`device.add` 答的 `device`）；[defaultHarness] 是中枢按探测结果给它定的新对话默认工具（设备的
+ * `default_harness`）。
+ */
+data class AddedHost(val host: RemoteHost, val defaultHarness: String = Harnesses.DEFAULT)
+
 /** 设备清单与本机自定义名/默认工作目录的 Go 中枢（`zeta-hub`）命令通道，与 [SessionHubBridge] 共用同一状态流。 */
 interface DeviceHubBridge {
     /** 经 `probe.via` 凭据 [token] 添加远程设备；阻塞，在后台线程调用。 */
-    fun addProbed(token: String): Result<RemoteHost>
+    fun addProbed(token: String): Result<AddedHost>
 
     /** 直接传入已探测的远程主机参数添加设备（供 Debian SSH 配置转直连流程）；阻塞，在后台线程调用。 */
     fun addDirect(
@@ -36,7 +42,7 @@ interface DeviceHubBridge {
         claude: String = "",
         agy: String = "",
         system: String = "",
-    ): Result<RemoteHost>
+    ): Result<AddedHost>
 
     /** 删除远程设备 [id]。 */
     fun removeDevice(id: String)
@@ -146,6 +152,12 @@ internal object HubDevicesDecoder {
             listed = raw.str("listed").orEmpty().takeIf { hasListed },
         )
     }
+
+    /** `add`、`device.add` 答的 `device`：远程设备和中枢给它定的默认工具。 */
+    fun decodeAddedHost(obj: JsonObject): AddedHost? =
+        decodeRemoteHost(obj)?.let {
+            AddedHost(it, Harnesses.normalize(obj.str("default_harness")))
+        }
 
     fun decodeRemoteHost(obj: JsonObject): RemoteHost? {
         val id = obj.str("id")?.takeIf { it.isNotEmpty() && it != Backends.LOCAL } ?: return null

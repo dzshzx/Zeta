@@ -126,7 +126,10 @@ data class HubModelChoices(
 
 /** 配置页、用户偏好、模型清单与新对话默认值和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
 interface ConfigHubBridge {
-    /** 将 `config.*` / `system.*` / `diag.*` 请求经 `zeta-hub` 的 `core` RPC 转发到设备 [backend]。 */
+    /**
+     * 将核心方法 [method] 经 `zeta-hub` 的 `core` RPC 转发到设备 [backend]（能转哪些见 hub/mobile/routes.go 的
+     * `forwarded`）。
+     */
     fun callCore(
         backend: String,
         method: String,
@@ -186,27 +189,11 @@ interface ConfigHubBridge {
     fun updateAgySettings(backend: String, patch: AgySettingsPatch): AgySettings
 
     fun close()
-
-    companion object {
-        private val FORWARDED_PREFIXES =
-            listOf("config.", "system.", "diag.", "storage.", "images.")
-        private val FORWARDED_EXACT =
-            setOf(
-                "sessions.image",
-                "sessions.export",
-                "sessions.lookup",
-                "conv.image",
-            )
-
-        /** 是否属于 `hub/mobile` `core` 路由允许透传给远端设备核心的方法。 */
-        fun isForwardable(method: String): Boolean =
-            method in FORWARDED_EXACT || FORWARDED_PREFIXES.any { method.startsWith(it) }
-    }
 }
 
 /**
  * 将 Android 配置页与中枢偏好（深浅色、网络图、更新检查、模型清单、本地 Claude 选项与默认工具）桥接到 Go 共用中枢 `zeta-hub`：
- * - `config.*` / `system.*` / `diag.*`、`storage.*`、`images.*` 等核心方法经 `core` RPC 转发；
+ * - 核心方法经 `core` RPC 转发（能转哪些见 hub/mobile/routes.go 的 `forwarded`）；
  * - 用户偏好走 `prefs` / `prefs.set`，自动压缩/自动标题走 `claudecfg.local` / `claudecfg.setlocal`，默认工具走
  *   `device.setharness`，模型清单走 `claudecfg.models`，Antigravity 高级设置走 `claudecfg.agy.read` /
  *   `claudecfg.agy.update`。

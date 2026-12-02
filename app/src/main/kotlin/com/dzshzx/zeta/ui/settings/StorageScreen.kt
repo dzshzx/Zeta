@@ -281,12 +281,14 @@ internal fun StoragePage(
         item(key = "space") { SpaceGroup(view) }
         // 附件和后台对话的输出在 Linux 环境的 ~/.cache/<AppVariant.linuxName> 下，只管这一个包自己的目录
         item(key = "zeta") {
-            PreferenceGroup(title = "Zeta") { kindItems(StorageGroup.Zeta, view, onAsk) }
+            PreferenceGroup(title = StorageGroup.Zeta.title) {
+                kindItems(StorageGroup.Zeta, view, onAsk)
+            }
         }
         item(key = "projects") { ProjectsGroup(view, onOpenProject) }
         item(key = "claude") {
             PreferenceGroup(
-                title = "Claude Code",
+                title = StorageGroup.Claude.title,
                 // 自动清理期限是 ~/.claude/settings.json 的 cleanupPeriodDays
                 footer = Strings.settingsStorageClaudeFooter(),
             ) {
@@ -306,10 +308,14 @@ internal fun StoragePage(
             }
         }
         item(key = "agy") {
-            PreferenceGroup(title = "Antigravity") { kindItems(StorageGroup.Agy, view, onAsk) }
+            PreferenceGroup(title = StorageGroup.Agy.title) {
+                kindItems(StorageGroup.Agy, view, onAsk)
+            }
         }
         item(key = "debian") {
-            PreferenceGroup(title = "Debian") { kindItems(StorageGroup.Debian, view, onAsk) }
+            PreferenceGroup(title = StorageGroup.Debian.title) {
+                kindItems(StorageGroup.Debian, view, onAsk)
+            }
         }
     }
 }

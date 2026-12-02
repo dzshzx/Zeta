@@ -21,6 +21,10 @@ data class EnvStatus(
 ) {
     val complete: Boolean
         get() = base && tools && user != null && (claude || agy)
+
+    /** 装好了的工具（工具名）。 */
+    val harnesses: List<String>
+        get() = listOfNotNull(Harnesses.CLAUDE.takeIf { claude }, Harnesses.AGY.takeIf { agy })
 }
 
 /** 本机 Debian 要装的命令行工具；[harness] 是装的那一种的工具名，两种都装时为 null。 */
@@ -215,8 +219,8 @@ class EnvInstaller(private val hub: ConversationHub, private val assets: (String
                     finished = true
                     step = null
                     detail = ""
-                    if (cli == InstallCli.Agy) {
-                        hub.setDefaultHarnessIfUnset(Backends.LOCAL, Harnesses.AGY)
+                    Harnesses.defaultFor(listOfNotNull(cli.harness))?.let {
+                        hub.setDefaultHarnessIfUnset(Backends.LOCAL, it)
                     }
                 } else if (!cancelled) {
                     error = failure

@@ -100,9 +100,9 @@ fun RemoteHostsScreen(
         val shownTarget = RemoteHosts.displayTarget(target)
         val added = withContext(Dispatchers.IO) { hub.addRemoteHost(target, via, probe) }
         return added.fold(
-            onSuccess = { host ->
-                hub.onRemoteHostAdded(host, probe)
-                addedNotice(host, via, probe)
+            onSuccess = {
+                hub.onRemoteHostAdded(it)
+                addedNotice(it.host, via, probe)
             },
             onFailure = { err ->
                 ProbeNotice(

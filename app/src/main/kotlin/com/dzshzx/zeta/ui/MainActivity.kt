@@ -316,7 +316,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                     hub = hub,
                     onBack = { pages.close(page) },
                     onOpenInstall = { pages.open(AppPage.Install) },
-                    onOpenLogin = { pages.open(AppPage.Login()) },
+                    onOpenLogin = { pages.open(AppPage.Login(it)) },
                     onOpenSsh = { pages.open(AppPage.Ssh) },
                     onOpenImage = { pages.open(AppPage.DiskImage) },
                 )
@@ -326,7 +326,7 @@ private fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
                 EnvInstallScreen(
                     hub = hub,
                     onBack = { pages.close(page) },
-                    onOpenLogin = { pages.open(AppPage.Login()) },
+                    onOpenLogin = { pages.open(AppPage.Login(it)) },
                 )
             is AppPage.Login ->
                 LoginScreen(
