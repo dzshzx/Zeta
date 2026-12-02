@@ -2,6 +2,7 @@ package hostlink
 
 import (
 	"bytes"
+	"crypto/rand"
 	"fmt"
 	"os"
 	"os/exec"
@@ -248,12 +249,52 @@ func TestDownloadComesFirstUnlessSameDevice(t *testing.T) {
 		switch {
 		case same && len(downloads) != 0:
 			t.Errorf("那边就在这台设备上，还是让它下载了 %d 次", len(downloads))
-		case !same && (len(downloads) != 1 || downloads[0].plain || downloads[0].sent != 0 || downloads[0].limit != downloadLimit):
-			t.Errorf("要在登录 shell 里下载一次、限时 %v：%+v", downloadLimit, downloads)
+		case !same && (len(downloads) != 1 || downloads[0].plain || downloads[0].sent != 0):
+			t.Errorf("要在登录 shell 里下载一次：%+v", downloads)
 		}
 		if len(host.uploads()) != 1 {
 			t.Errorf("同一台设备=%v：传了 %d 次，要 1 次", same, len(host.uploads()))
 		}
+	}
+}
+
+// 那边自己下载的时限跟着大小走：按 curl 不放弃的最低速度（slowestDownload）连上十秒再下完压过的那一份也来得及，
+// 不在快下完时被结束（程序越编越大，固定的时限迟早不够）。
+func TestDownloadLimitFollowsSize(t *testing.T) {
+	binary := make([]byte, 6<<20)
+	if _, err := rand.Read(binary); err != nil { // 压不动：压过的和原来一样大
+		t.Fatal(err)
+	}
+	p := NewProgram(ZetaHelper, map[string][]byte{"amd64": binary})
+	p.Download = func(string) string { return "https://example.com/zeta-helper.gz" }
+	var downloads []scriptedRun
+	host := &scripted{answer: func(run scriptedRun) sshlink.Result {
+		if strings.Contains(run.command, "example.com") {
+			downloads = append(downloads, run)
+			return sshlink.Result{TimedOut: true, Code: sshlink.ConnectionFailed}
+		}
+		return missingAMD64
+	}}
+	if _, err := p.Ensure(NewShellWithTransport(host, testName)); err != nil {
+		t.Fatal(err)
+	}
+	if len(downloads) != 1 {
+		t.Fatalf("下载了 %d 次，要 1 次", len(downloads))
+	}
+	need := 10*time.Second + time.Duration(len(packed(t, binary)))*time.Second/slowestDownload
+	if downloads[0].limit < need {
+		t.Errorf("时限 %v，按最低速度下完要 %v", downloads[0].limit, need)
+	}
+}
+
+// 没下载成时日志里有 curl、wget 说的原因，不只是安装命令最后那句「没有完整传过去」。
+func TestDownloadFailureKeepsTheReason(t *testing.T) {
+	r := sshlink.Result{Code: 1, Stderr: "curl: (28) Operation too slow.\ngzip: stdin: unexpected end of file\nzeta-helper 没有完整传过去\n"}
+	if got := downloadFailure(r); !strings.Contains(got, "curl: (28) Operation too slow.") {
+		t.Errorf("原因：%q", got)
+	}
+	if got := downloadFailure(sshlink.Result{Code: sshlink.ConnectionFailed, TimedOut: true}); got != "超时" {
+		t.Errorf("超时的原因：%q", got)
 	}
 }
 
