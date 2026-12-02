@@ -19,6 +19,8 @@ type diffOp struct {
 }
 
 // buildToolPatch 从 ACP diff 块（oldText -> newText）构造 Zeta 识别的 tool_use_result（含 structuredPatch 与 create/update 类型）。
+// agy 1.5.21 的 edit_file、write_file 在 diff 块里给的是整份文件（新建时 oldText 为 null），算出的行号就是文件里的行号
+// （真实样本见 testdata/agy-1.5.21-file-edits.jsonl）；新旧合计超过 2000 行时不算，退回核心按参数对比。
 func buildToolPatch(oldText, newText string) map[string]any {
 	if oldText == newText {
 		return nil
