@@ -25,6 +25,7 @@ var agyHookEvents = []string{"SessionStart", "PreInvocation", "PreToolUse", "Pos
 
 type hooksState struct {
 	view      *coreapi.AgyHooksView
+	round     uint64 // 最近一次读或改整份清单的流水号
 	working   bool
 	editOpen  bool
 	draft     coreapi.AgyHookDraft
@@ -39,9 +40,13 @@ func (p *Page) openHooks() {
 }
 
 func (p *Page) reloadHooks() {
+	current := p.latest(&p.hooks.round)
 	p.async(func(ctx context.Context) func() {
 		v, err := p.opts.Core.Hooks(ctx, p.opts.Cwd)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgAgyHooksLoadFailed(), err)
 				return
@@ -119,12 +124,16 @@ func (p *Page) hookRow(c *ui.Context, l *widget.List, h coreapi.AgyHookEntry) {
 	})
 }
 
-// hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态。
+// hookCall 在后台执行一次 hook 改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) hookCall(do func(ctx context.Context) (coreapi.AgyHooksView, error)) {
 	p.hooks.working = true
+	current := p.latest(&p.hooks.round)
 	p.async(func(ctx context.Context) func() {
 		v, err := do(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			p.hooks.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)

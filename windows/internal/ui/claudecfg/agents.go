@@ -19,6 +19,7 @@ import (
 type agentsState struct {
 	list    []coreapi.Subagent
 	loaded  bool
+	round   uint64            // 最近一次读列表的流水号
 	editing *coreapi.Subagent // nil 是新建
 	draft   agentDraft
 	saving  bool
@@ -127,9 +128,13 @@ func (p *Page) openAgents() {
 }
 
 func (p *Page) reloadAgents() {
+	current := p.latest(&p.agents.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Agents(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgAgentsLoadFailed(), err)
 				return

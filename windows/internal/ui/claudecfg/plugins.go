@@ -13,6 +13,7 @@ import (
 type pluginsState struct {
 	list      []coreapi.AgyPlugin
 	loaded    bool
+	round     uint64 // 最近一次读或改整份清单的流水号
 	working   bool
 	addOpen   bool
 	addTarget string
@@ -26,9 +27,13 @@ func (p *Page) openPlugins() {
 }
 
 func (p *Page) reloadPlugins() {
+	current := p.latest(&p.plugins.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Plugins(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgAgyPluginsLoadFailed(), err)
 				return
@@ -84,12 +89,16 @@ func (p *Page) pluginRow(c *ui.Context, l *widget.List, pl coreapi.AgyPlugin) {
 	})
 }
 
-// pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态。
+// pluginCall 在后台执行一次插件改动，完成后用核心返回的最新列表替换页面状态；清单以最后发起的读或改为准。
 func (p *Page) pluginCall(do func(ctx context.Context) ([]coreapi.AgyPlugin, error)) {
 	p.plugins.working = true
+	current := p.latest(&p.plugins.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := do(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			p.plugins.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)

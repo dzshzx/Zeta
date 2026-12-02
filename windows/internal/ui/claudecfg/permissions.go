@@ -17,6 +17,7 @@ type permState struct {
 	cwd      string // MCP 查询用的目录，不改变持久权限规则的用户级作用域
 	data     *coreapi.Permissions
 	loadErr  string
+	round    uint64 // 最近一次读或改整页的流水号
 	working  bool
 	showMore bool
 	bulk     *bulkRequest
@@ -86,13 +87,18 @@ func (p *Page) reloadPermissions() {
 }
 
 // applyPermissions 在后台改规则（或只读），拿回新的页面。done 不为 nil 时成败都交给它（失败时页面不变），为 nil 时出错弹出来。
+// 整页以最后发起的那次为准：之后又发起了一次或页面重新打开过，这次的结果就不写。
 func (p *Page) applyPermissions(op func(context.Context, coreapi.PermissionView) (coreapi.Permissions, error), done func(error)) {
 	s := &p.perm
 	pv := p.permView()
 	s.working = true
+	current := p.latest(&s.round)
 	p.async(func(ctx context.Context) func() {
 		v, err := op(ctx, pv)
 		return func() {
+			if !current() {
+				return
+			}
 			s.working = false
 			if err == nil {
 				s.data, s.loadErr = &v, ""
@@ -442,12 +448,11 @@ func (p *Page) loadServerTools() {
 	server := coreapi.McpServer{Name: s.server.Name, Scope: s.server.Scope}
 	cwd := s.cwd
 	s.toolsBusy, s.toolsErr = true, ""
-	round := p.nextRound()
-	s.toolsRound = round
+	current := p.latest(&s.toolsRound)
 	p.async(func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, cwd, server)
 		return func() {
-			if s.toolsRound != round {
+			if !current() {
 				return
 			}
 			s.toolsBusy = false

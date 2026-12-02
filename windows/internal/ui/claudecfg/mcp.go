@@ -17,6 +17,7 @@ import (
 type mcpState struct {
 	servers    []coreapi.McpServer
 	loaded     bool
+	listRound  uint64 // 最近一次读服务器列表的流水号
 	status     *coreapi.McpStatus
 	checking   bool
 	statusErr  string
@@ -118,9 +119,13 @@ func (p *Page) openMcp() {
 
 // reloadMcp 重读配置；check 时接着做一遍健康检查（慢）。
 func (p *Page) reloadMcp(check bool) {
+	current := p.latest(&p.mcp.listRound)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.McpServers(ctx, p.opts.Cwd)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgMcpLoadFailed(), err)
 				return
@@ -136,12 +141,11 @@ func (p *Page) reloadMcp(check bool) {
 func (p *Page) checkMcp() {
 	m := &p.mcp
 	m.checking, m.status, m.statusErr = true, nil, ""
-	round := p.nextRound()
-	m.checkRound = round
+	current := p.latest(&m.checkRound)
 	p.async(func(ctx context.Context) func() {
 		st, err := p.opts.Core.McpStatus(ctx, p.opts.Cwd)
 		return func() {
-			if m.checkRound != round {
+			if !current() {
 				return
 			}
 			m.checking = false
@@ -357,12 +361,11 @@ func (p *Page) loadTools() {
 	m := &p.mcp
 	s := m.detail
 	m.toolsBusy, m.toolsErr = true, ""
-	round := p.nextRound()
-	m.toolsRound = round
+	current := p.latest(&m.toolsRound)
 	p.async(func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, p.opts.Cwd, s)
 		return func() {
-			if m.toolsRound != round {
+			if !current() {
 				return
 			}
 			m.toolsBusy = false

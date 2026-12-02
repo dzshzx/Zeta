@@ -3,10 +3,12 @@ package claudecfg
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/egoist/mygo/ui"
 )
 
 // scripted 是夹在页面和真 serve 之间的核心连接：answer 认得的方法（handled 为真）按它回，给了 err 时当核心报错，别的照常交给 serve。
@@ -144,4 +146,157 @@ func TestLateToolsOfAnotherPermissionServerAreDropped(t *testing.T) {
 	if got := f.page.perm.tools; len(got) != 1 || got[0].Name != "beta-tool" {
 		t.Errorf("beta 的页上的工具：%+v", got)
 	}
+}
+
+// shown：界面上有这段字，或有个输入框里是它。
+func shown(f *fixture, text string) bool {
+	f.tt.Frame()
+	if f.tt.HasText(text) {
+		return true
+	}
+	return slices.ContainsFunc(f.tt.AccessAll(), func(a ui.AccessInfo) bool { return a.Value == text })
+}
+
+// 各配置页整页重读：打开、还没读回来时返回再打开，后一次先回来，前一次晚到的结果不盖掉它。
+func TestLateReloadOfAPageIsDropped(t *testing.T) {
+	for _, c := range []struct {
+		name, harness, method string
+		open                  func(f *fixture)
+		answer                func(item string) any // 只有一项、名叫 item 的整页内容
+	}{
+		{name: "MCP 服务器", method: "config.mcp.list",
+			open: func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers())) },
+			answer: func(item string) any {
+				return []coreapi.McpServer{{Name: item, Scope: "user", Type: "http", URL: "https://x.invalid/mcp"}}
+			}},
+		{name: "记忆", method: "config.memory.read",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory())) },
+			answer: func(item string) any { return coreapi.Memory{Instructions: coreapi.ConfigFile{Path: "/h/" + item}} }},
+		{name: "Skills", method: "config.skills.list",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry("Skills")) },
+			answer: func(item string) any { return coreapi.Skills{User: []coreapi.Skill{{Name: item, Valid: true}}} }},
+		{name: "Subagent", method: "config.agents.list",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgSubagents())) },
+			answer: func(item string) any { return []coreapi.Subagent{{File: item + ".md", Name: item}} }},
+		{name: "工具权限", method: "config.permissions.read",
+			open: func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgPermissions())) },
+			answer: func(item string) any {
+				return coreapi.Permissions{Rules: []coreapi.RuleView{{Rule: coreapi.Rule{Behavior: coreapi.Allow, Text: item}}}}
+			}},
+		{name: "Antigravity 设置", harness: "agy", method: "config.agy.settings.read",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgySettings())) },
+			answer: func(item string) any { return coreapi.AgySettings{GCP: coreapi.AgyGCP{Project: item}} }},
+		{name: "钩子", harness: "agy", method: "config.hooks.read",
+			open: func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks())) },
+			answer: func(item string) any {
+				return coreapi.AgyHooksView{Hooks: []coreapi.AgyHookEntry{{Name: item, Scope: "user"}}}
+			}},
+		{name: "插件", harness: "agy", method: "config.plugins.list",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyPlugins())) },
+			answer: func(item string) any { return []coreapi.AgyPlugin{{Name: item}} }},
+		{name: "Sidecar", harness: "agy", method: "config.sidecars.list",
+			open:   func(f *fixture) { f.press(locales.ClaudecfgOpenEntry("Sidecars")) },
+			answer: func(item string) any { return []coreapi.AgySidecar{{ID: item, DisplayName: item}} }},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			f := newFixture(t, Options{Harness: c.harness})
+			item := "fresh" // 读回什么：测试在执行前一次读取前换成 stale，当作它在早先的时刻读到的
+			f.script(func(method string, _ map[string]any) (any, bool, error) {
+				switch method {
+				case c.method:
+					return c.answer(item), true, nil
+				case "config.mcp.status":
+					return coreapi.McpStatus{}, true, nil
+				}
+				return nil, false, nil
+			})
+			q := f.queued()
+			c.open(f)
+			first := take(t, q)
+			f.press(locales.WidgetBack())
+			c.open(f)
+			f.drain(q)
+			if !shown(f, "fresh") {
+				t.Fatalf("后一次读到的没显示：%q", f.tt.Texts())
+			}
+			item = "stale"
+			first()
+			f.drain(q)
+			if !shown(f, "fresh") || shown(f, "stale") {
+				t.Errorf("前一次晚到的结果盖掉了后一次的：%q", f.tt.Texts())
+			}
+		})
+	}
+}
+
+// 打开一份记忆文件、还没读回来时返回再打开：前一次晚到的内容不盖掉后一次的。
+func TestLateDocumentReadIsDropped(t *testing.T) {
+	f := newFixture(t, Options{})
+	content := "后一次读到的"
+	f.script(func(method string, _ map[string]any) (any, bool, error) {
+		if method == "config.memory.readFile" {
+			return coreapi.Document{Content: content, Exists: true, SHA: content}, true, nil
+		}
+		return nil, false, nil
+	})
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory()))
+	q := f.queued()
+	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
+	first := take(t, q)
+	f.press(locales.WidgetBack())
+	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
+	f.drain(q)
+	f.see("后一次读到的")
+	content = "前一次读到的"
+	first()
+	f.drain(q)
+	f.see("后一次读到的")
+	if f.tt.HasText("前一次读到的") {
+		t.Errorf("前一次晚到的内容盖掉了后一次的：%q", f.tt.Texts())
+	}
+}
+
+// 保存还没回来时放弃更改离开、再打开同一份文件：晚到的保存结果不写进新打开的页面（不会凭空出现未保存的更改）。
+func TestSaveAfterLeavingDocumentIsNotApplied(t *testing.T) {
+	f := newFixture(t, Options{})
+	f.serve.Write(t, ".claude/CLAUDE.md", "原文")
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMemory()))
+	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
+	f.press("编辑")
+	f.typeInto("CLAUDE.md", "，再加一句")
+	q := f.queued()
+	f.click(locales.CommonSave())
+	save := take(t, q)
+	f.press(locales.WidgetBack())
+	f.click(locales.ClaudecfgDiscard())
+	f.press(locales.ClaudecfgOpenEntry("CLAUDE.md"))
+	f.drain(q)
+	f.see("原文")
+	save()
+	f.drain(q)
+	if got := f.serve.Read(".claude/CLAUDE.md"); got != "原文，再加一句" {
+		t.Fatalf("CLAUDE.md %q", got)
+	}
+	if f.tt.HasText(locales.ClaudecfgDocumentUnsaved()) {
+		t.Errorf("前一次打开时的保存结果写进了这一次的页面：%q", f.tt.Texts())
+	}
+}
+
+// 钩子页还在读清单时新建了一个钩子：新建先回来，较早发起的读取晚到，不把新建的盖掉。
+func TestLateHooksReadAfterAddIsDropped(t *testing.T) {
+	a := &fakeAgy{}
+	f := newAgyFixture(t, a)
+	q := f.queued()
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgAgyHooks()))
+	read := take(t, q)
+	f.click(locales.ClaudecfgAgyHookAdd())
+	f.typeIntoPlaceholder("hook-name", "notify")
+	f.typeIntoPlaceholder("command", "notify-send done")
+	f.click(locales.CommonSave())
+	f.drain(q)
+	f.see("notify")
+	a.hooks = nil // 读取发起在新建之前，读到的是新建前的空清单
+	read()
+	f.drain(q)
+	f.see("notify")
 }
