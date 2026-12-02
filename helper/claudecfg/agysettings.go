@@ -153,6 +153,9 @@ func mutateJSONMap(path string, fn func(map[string]any) error) error {
 				if err := json.Unmarshal([]byte(doc.Content), &m); err != nil {
 					return err
 				}
+				if m == nil { // 内容是 null：同 readJSONMap，当空对象
+					m = map[string]any{}
+				}
 			}
 		}
 		if err := fn(m); err != nil {
