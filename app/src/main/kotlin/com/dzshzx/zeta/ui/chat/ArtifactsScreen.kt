@@ -1,8 +1,11 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,6 +27,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
@@ -31,6 +36,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +50,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -63,12 +70,14 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
@@ -82,6 +91,7 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
@@ -319,6 +329,7 @@ private const val PREVIEW_SCALE = 0.86f
 private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
+    val interaction = remember { MutableInteractionSource() }
     CopyPathMenu(
         path = item.path,
         modifier = Modifier.fillMaxWidth().padding(horizontal = PageInset).padding(bottom = 12.dp),
@@ -328,9 +339,20 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
                 Modifier.fillMaxWidth()
                     .clip(SquircleShape(ZetaCorner.XL))
                     .background(colors.surfaceContainer)
-                    .clickable(onClick = onOpen),
+                    .clickable(
+                        interactionSource = interaction,
+                        indication = LocalIndication.current,
+                        onClick = onOpen,
+                    ),
         ) {
-            if (item.preview.isNotBlank()) ArtifactPreview(item, fade = colors.surfaceContainer)
+            if (item.preview.isNotBlank()) {
+                ArtifactPreview(
+                    item,
+                    fade = colors.surfaceContainer,
+                    interactionSource = interaction,
+                    onOpen = onOpen,
+                )
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -361,7 +383,12 @@ private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
  * [fade]；里面的链接、代码块都点不到，点哪里都是打开这份文档。
  */
 @Composable
-private fun ArtifactPreview(item: ArtifactInfo, fade: Color) {
+private fun ArtifactPreview(
+    item: ArtifactInfo,
+    fade: Color,
+    interactionSource: MutableInteractionSource,
+    onOpen: () -> Unit,
+) {
     val density = LocalDensity.current
     val limit = with(density) { PreviewMaxHeight.roundToPx() }
     var overflows by remember(item.preview) { mutableStateOf(false) }
@@ -386,10 +413,15 @@ private fun ArtifactPreview(item: ArtifactInfo, fade: Color) {
                 }
             }
         }
-        // 盖住预览的一层：挡掉里面的点击，正文超出时在底下渐隐
+        // 盖住预览的一层：挡掉里面链接与代码块的点击，点预览区照样打开整份文档，正文超出时在底下渐隐
         Box(
             Modifier.matchParentSize()
-                .clickable(enabled = false, onClick = {})
+                .clearAndSetSemantics {}
+                .clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onOpen,
+                )
                 .then(
                     if (overflows) {
                         Modifier.background(
@@ -520,7 +552,7 @@ private fun loadDocument(read: (String) -> ArtifactContent?, name: String): Docu
 
 /** 一份文档产物：Markdown 按回答的样式渲染，别的文字用等宽字；都按视口惰性排版，长文不卡页面。 */
 @Composable
-private fun ArtifactDocumentPage(
+internal fun ArtifactDocumentPage(
     item: ArtifactInfo,
     read: (String) -> ArtifactContent?,
     onBack: () -> Unit,
@@ -529,12 +561,24 @@ private fun ArtifactDocumentPage(
         produceState<DocumentState>(DocumentState.Loading, item.name, item.updatedAt) {
             value = withContext(Dispatchers.IO) { loadDocument(read, item.name) }
         }
-    val docPath = item.path.ifEmpty { (state as? DocumentState.Ready)?.content?.path.orEmpty() }
+    val ready = state as? DocumentState.Ready
+    val docPath = item.path.ifEmpty { ready?.content?.path.orEmpty() }
+    var wrapLines by
+        rememberSaveable(item.name, item.kind) {
+            mutableStateOf(item.kind != ArtifactKind.MARKDOWN)
+        }
     MiuixPageScaffold(
         title = item.name,
         onBack = onBack,
         topBarStyle = MiuixTopBarStyle.Small,
-        actions = { if (docPath.isNotBlank()) TopBarCopyPathButton(docPath) },
+        actions = {
+            ArtifactDocumentTopBarMenu(
+                content = ready?.content?.content,
+                docPath = docPath,
+                wrapLines = wrapLines,
+                onToggleWrap = { wrapLines = !wrapLines },
+            )
+        },
     ) { scope ->
         when (val current = state) {
             DocumentState.Loading ->
@@ -549,13 +593,17 @@ private fun ArtifactDocumentPage(
                         color = MiuixTheme.colorScheme.onBackgroundVariant,
                     )
                 }
-            is DocumentState.Ready -> ArtifactDocumentBody(current, scope)
+            is DocumentState.Ready -> ArtifactDocumentBody(current, scope, wrapLines)
         }
     }
 }
 
 @Composable
-private fun ArtifactDocumentBody(state: DocumentState.Ready, scope: MiuixPageContentScope) {
+private fun ArtifactDocumentBody(
+    state: DocumentState.Ready,
+    scope: MiuixPageContentScope,
+    wrapLines: Boolean,
+) {
     val padding = documentPadding(scope.contentPadding)
     val truncated =
         if (state.content.truncated) Strings.chatArtifactTruncated(formatBytes(state.content.size))
@@ -571,46 +619,124 @@ private fun ArtifactDocumentBody(state: DocumentState.Ready, scope: MiuixPageCon
             tone = MarkdownTone.Answer,
             modifier = Modifier.miuixPageScroll(scope),
             contentPadding = padding,
+            wrapCode = wrapLines,
         )
         return
     }
+    ArtifactPlainTextBody(state.lines, truncated, scope, padding, wrapLines)
+}
+
+@Composable
+private fun ArtifactPlainTextBody(
+    lines: List<String>,
+    truncated: String?,
+    scope: MiuixPageContentScope,
+    padding: PaddingValues,
+    wrapLines: Boolean,
+) {
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    LazyColumn(modifier = Modifier.miuixPageScroll(scope), contentPadding = padding) {
-        items(state.lines) { chunk ->
-            Text(
-                text = chunk,
-                style = styles.footnote1.copy(fontFamily = MonoFont),
-                color = colors.onBackground,
-            )
+    val mono = styles.footnote1.copy(fontFamily = MonoFont)
+    if (wrapLines) {
+        LazyColumn(modifier = Modifier.miuixPageScroll(scope), contentPadding = padding) {
+            items(lines) { chunk -> Text(text = chunk, style = mono, color = colors.onBackground) }
+            if (truncated != null) {
+                item(key = "truncated") {
+                    Text(
+                        text = truncated,
+                        style = styles.footnote1,
+                        color = colors.onBackgroundVariant,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
+            }
         }
-        if (truncated != null) {
-            item(key = "truncated") {
-                Text(
-                    text = truncated,
-                    style = styles.footnote1,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.padding(top = 12.dp),
-                )
+        return
+    }
+    NoWrapDocumentFrame(scope) {
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .horizontalScroll(rememberScrollState()),
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)) {
+                lines.forEach { chunk ->
+                    Text(text = chunk, style = mono, color = colors.onBackground, softWrap = false)
+                }
+                if (truncated != null) {
+                    Text(
+                        text = truncated,
+                        style = styles.footnote1,
+                        color = colors.onBackgroundVariant,
+                        softWrap = false,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                }
             }
         }
     }
 }
 
-/** 文档产物详情页顶栏的复制路径按钮：点后把完整路径写进剪贴板，图标短暂变为对勾。 */
+/** 取消折行时的文档视口：保留页面边距与圆角卡片边界，内容在卡片内部横竖滚动，不超出屏幕边缘。 */
 @Composable
-private fun TopBarCopyPathButton(path: String) {
-    val context = LocalContext.current
-    val (copied, markCopied) = rememberCopiedFeedback(path)
-    IconActionButton(
-        icon = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
-        contentDescription =
-            if (copied) Strings.chatFilePathCopied() else Strings.chatCopyFilePath(),
-        tint = if (copied) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
+private fun NoWrapDocumentFrame(scope: MiuixPageContentScope, content: @Composable () -> Unit) {
+    val direction = LocalLayoutDirection.current
+    val page = scope.contentPadding
+    Box(
+        modifier =
+            Modifier.fillMaxSize()
+                .padding(
+                    start = page.calculateStartPadding(direction) + PageInset,
+                    top = page.calculateTopPadding(),
+                    end = page.calculateEndPadding(direction) + PageInset,
+                    bottom = page.calculateBottomPadding() + 12.dp,
+                ),
     ) {
-        copyText(context, "path", path)
-        markCopied()
+        Card(modifier = Modifier.fillMaxSize()) { content() }
     }
+}
+
+/** 文档产物详情页顶栏的「更多」菜单：按可用状态提供复制全文、复制路径与自动折行。 */
+@Composable
+private fun ArtifactDocumentTopBarMenu(
+    content: String?,
+    docPath: String,
+    wrapLines: Boolean,
+    onToggleWrap: () -> Unit,
+) {
+    val context = LocalContext.current
+    val items = buildList {
+        if (content != null) {
+            add(
+                MenuItem(
+                    text = Strings.markdownCopyAll(),
+                    icon = MiuixIcons.Copy,
+                    onClick = { copyText(context, "document", content) },
+                ),
+            )
+        }
+        if (docPath.isNotBlank()) {
+            add(
+                MenuItem(
+                    text = Strings.chatCopyFilePath(),
+                    icon = MiuixIcons.Copy,
+                    onClick = { copyText(context, "path", docPath) },
+                ),
+            )
+        }
+        if (content != null) {
+            add(
+                MenuItem(
+                    text = Strings.markdownWrapLines(),
+                    icon = ZetaIcons.WrapText,
+                    selected = wrapLines,
+                    onClick = onToggleWrap,
+                ),
+            )
+        }
+    }
+    if (items.isNotEmpty()) TopBarMoreMenu(listOf(MenuEntry(items = items)))
 }
 
 /** 文档正文四周的留白：页面给的（让出顶栏和导航栏）之外，左右再各留 16dp、上下各留 14dp。 */

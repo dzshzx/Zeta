@@ -211,53 +211,93 @@ private struct ArtifactOtherChip: View {
     }
 }
 
-/// 一份文档产物：Markdown 照回答的样子排，别的文字用等宽字、按块惰性排版。
+/// 一份文档产物：Markdown 照回答的样子排，别的文字用等宽字、按块惰性排版；顶栏支持复制全文、复制路径与切换折行。
 private struct ArtifactDocumentView: View {
     @Environment(AppModel.self) private var model
     let item: ArtifactInfo
     @State private var content: ArtifactContent?
     @State private var chunks: [String] = []
     @State private var problem = ""
+    @State private var wrapLines = false
 
     private var filePath: String? { item.path.nonEmpty ?? content?.path.nonEmpty }
 
     /// 纯文字每块多少行：一块是惰性列表里的一项。
     private static let chunkLines = 40
 
+    private var isMarkdown: Bool { content?.kind == "markdown" }
+
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if let content {
-                    if content.kind == "markdown" {
-                        MarkdownView(text: content.content)
-                    } else {
-                        ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
-                            Text(chunk).font(.footnote.monospaced()).textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                    }
-                    if content.truncated == true {
-                        Text("内容较长，只显示了前 512 KiB（共 \(content.size.formatted(.byteCount(style: .file)))）")
-                            .font(.caption).foregroundStyle(.secondary).padding(.top, 12)
-                    }
-                } else if !problem.isEmpty {
-                    Text("读不到这份产物：\(problem)").foregroundStyle(.secondary)
-                } else {
-                    ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
-                }
+        Group {
+            if content == nil || isMarkdown || wrapLines {
+                ScrollView { documentContent.padding() }
+            } else {
+                ScrollView([.horizontal, .vertical]) { documentContent.padding() }
+                    .background(
+                        Color(.secondarySystemGroupedBackground),
+                        in: .rect(cornerRadius: 16, style: .continuous))
+                    .clipShape(.rect(cornerRadius: 16, style: .continuous))
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 8)
             }
-            .padding()
         }
         .navigationTitle(item.name)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let path = filePath {
+            if content != nil || filePath != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    CopyPathButton(path: path)
+                    Menu("更多", systemImage: "ellipsis.circle") {
+                        if let content {
+                            Button("复制全文", systemImage: "doc.on.doc") {
+                                UIPasteboard.general.string = content.content
+                            }
+                        }
+                        if let path = filePath {
+                            Button("复制路径", systemImage: "doc.on.doc") {
+                                UIPasteboard.general.string = path
+                            }
+                        }
+                        if content != nil {
+                            Button {
+                                wrapLines.toggle()
+                            } label: {
+                                Label(
+                                    "自动折行",
+                                    systemImage: wrapLines ? "checkmark" : "arrow.turn.down.left")
+                            }
+                        }
+                    }
                 }
             }
         }
         .task(id: item.name) { await load() }
+    }
+
+    @ViewBuilder private var documentContent: some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            if let content {
+                if content.kind == "markdown" {
+                    MarkdownView(text: content.content)
+                        .environment(\.markdownWrapCode, wrapLines)
+                } else {
+                    ForEach(Array(chunks.enumerated()), id: \.offset) { _, chunk in
+                        Text(chunk)
+                            .font(.footnote.monospaced())
+                            .fixedSize(horizontal: !wrapLines, vertical: false)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: wrapLines ? .infinity : nil, alignment: .leading)
+                    }
+                }
+                if content.truncated == true {
+                    Text("内容较长，只显示了前 512 KiB（共 \(content.size.formatted(.byteCount(style: .file)))）")
+                        .font(.caption).foregroundStyle(.secondary).padding(.top, 12)
+                }
+            } else if !problem.isEmpty {
+                Text("读不到这份产物：\(problem)").foregroundStyle(.secondary)
+            } else {
+                ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+            }
+        }
     }
 
     private func load() async {
@@ -270,6 +310,7 @@ private struct ArtifactDocumentView: View {
                     lines[start..<min(start + Self.chunkLines, lines.count)].joined(separator: "\n")
                 }
             }
+            wrapLines = got.kind != "markdown"
             content = got
         } catch {
             guard !Task.isCancelled else { return }

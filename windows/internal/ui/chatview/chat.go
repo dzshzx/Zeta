@@ -132,8 +132,8 @@ func New() *Chat {
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
 	ch.thinking.Theme = &ch.thinkingTheme
 	ch.answer.Theme = &ch.answerTheme
-	ch.answer.CodeBlock = codeBlock
-	ch.thinking.CodeBlock = codeBlock
+	ch.answer.CodeBlock = codeBlockFor(&ch.answer)
+	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking)
 	onLink := func(raw string) {
 		if ch.linkCtx != nil {
 			OpenMarkdownLink(ch.linkCtx, raw, ch.OpenLink)

@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// 块级 Markdown：自己把块拆出来（标题、列表与任务列表、引用、表格、代码块、公式、分隔线、段落、图片），
 /// 行内的样式交给 AttributedString(markdown:)。每块是一个 Equatable 的视图，流式输出时只有内容变了的那块（一般是最后一块）重排。
@@ -271,6 +270,18 @@ enum MarkdownBlock: Equatable {
     }
 }
 
+private struct MarkdownWrapCodeKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// Markdown 中代码块的默认折行状态；正文始终自动折行。
+    var markdownWrapCode: Bool {
+        get { self[MarkdownWrapCodeKey.self] }
+        set { self[MarkdownWrapCodeKey.self] = newValue }
+    }
+}
+
 /// 一块的样子。内容没变时不重画（Equatable）。
 private struct BlockView: View, Equatable {
     let block: MarkdownBlock
@@ -320,70 +331,5 @@ private struct BlockView: View, Equatable {
         case .image(let alt, _):
             Text(alt)
         }
-    }
-}
-
-/// 代码块：等宽、能横向滚动、右上角复制。
-struct CodeBlock: View {
-    let language: String
-    let text: String
-    @State private var copied = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text(language).font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button(
-                    copied ? String(localized: "已复制") : String(localized: "复制"),
-                    systemImage: copied ? "checkmark" : "doc.on.doc"
-                ) {
-                    UIPasteboard.general.string = text
-                    copied = true
-                }
-                .labelStyle(.iconOnly)
-                .font(.caption)
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-            ScrollView(.horizontal) {
-                Text(text)
-                    .font(.callout.monospaced())
-                    .textSelection(.enabled)
-                    .padding([.horizontal, .bottom], 10)
-                    .padding(.top, 4)
-            }
-        }
-        .background(.fill.tertiary, in: .rect(cornerRadius: 12))
-    }
-}
-
-/// 表格：横向能滚。
-private struct TableBlock: View {
-    let header: [String]
-    let rows: [[String]]
-
-    var body: some View {
-        ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
-                GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        Text(MarkdownBlock.inline(cell)).bold()
-                    }
-                }
-                Divider()
-                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                    GridRow {
-                        ForEach(0..<header.count, id: \.self) { column in
-                            Text(MarkdownBlock.inline(column < row.count ? row[column] : ""))
-                        }
-                    }
-                }
-            }
-            .font(.callout)
-            .textSelection(.enabled)
-            .padding(10)
-        }
-        .background(.fill.quaternary, in: .rect(cornerRadius: 12))
     }
 }

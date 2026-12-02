@@ -11981,6 +11981,20 @@ func (msgs Messages) CommonCopy() string {
 	return Catalog.Format(msgs.locale, "commonCopy", nil)
 }
 
+// CommonCopied says "已复制"
+// in the language the app shows.
+//
+// 复制成功后的短暂提示（读屏名字和悬停提示）。
+func CommonCopied() string { return In(i18n.Locale()).CommonCopied() }
+
+// CommonCopied says "已复制"
+// in the language of msgs.
+//
+// 复制成功后的短暂提示（读屏名字和悬停提示）。
+func (msgs Messages) CommonCopied() string {
+	return Catalog.Format(msgs.locale, "commonCopied", nil)
+}
+
 // DiagNoDevices says "暂无设备。添加设备后，可在此查看该设备上的 CLI 日志。"
 // in the language the app shows.
 //
@@ -13103,6 +13117,48 @@ func ChatFilePathCopied() string { return In(i18n.Locale()).ChatFilePathCopied()
 // 复制文件路径或点击文件链接复制路径后的 toast 提示。
 func (msgs Messages) ChatFilePathCopied() string {
 	return Catalog.Format(msgs.locale, "chatFilePathCopied", nil)
+}
+
+// ChatWrapLines says "自动折行"
+// in the language the app shows.
+//
+// 文档页或代码块开启自动折行按钮（读屏名字和悬停提示）。
+func ChatWrapLines() string { return In(i18n.Locale()).ChatWrapLines() }
+
+// ChatWrapLines says "自动折行"
+// in the language of msgs.
+//
+// 文档页或代码块开启自动折行按钮（读屏名字和悬停提示）。
+func (msgs Messages) ChatWrapLines() string {
+	return Catalog.Format(msgs.locale, "chatWrapLines", nil)
+}
+
+// ChatUnwrapLines says "取消折行"
+// in the language the app shows.
+//
+// 文档页或代码块取消自动折行按钮（读屏名字和悬停提示）。
+func ChatUnwrapLines() string { return In(i18n.Locale()).ChatUnwrapLines() }
+
+// ChatUnwrapLines says "取消折行"
+// in the language of msgs.
+//
+// 文档页或代码块取消自动折行按钮（读屏名字和悬停提示）。
+func (msgs Messages) ChatUnwrapLines() string {
+	return Catalog.Format(msgs.locale, "chatUnwrapLines", nil)
+}
+
+// ChatCopyAll says "复制全文"
+// in the language the app shows.
+//
+// 文档页顶栏复制整篇正文按钮（读屏名字和悬停提示）。
+func ChatCopyAll() string { return In(i18n.Locale()).ChatCopyAll() }
+
+// ChatCopyAll says "复制全文"
+// in the language of msgs.
+//
+// 文档页顶栏复制整篇正文按钮（读屏名字和悬停提示）。
+func (msgs Messages) ChatCopyAll() string {
+	return Catalog.Format(msgs.locale, "chatCopyAll", nil)
 }
 
 // ChatFromSession says "来自会话 {peer}"

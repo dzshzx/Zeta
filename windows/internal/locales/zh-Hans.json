@@ -4740,6 +4740,10 @@
   "@commonCopy": {
     "description": "复制到剪贴板的按钮或菜单项。"
   },
+  "commonCopied": "已复制",
+  "@commonCopied": {
+    "description": "复制成功后的短暂提示（读屏名字和悬停提示）。"
+  },
   "diagNoDevices": "暂无设备。添加设备后，可在此查看该设备上的 CLI 日志。",
   "@diagNoDevices": {
     "description": "诊断页上一台设备也没有时的提示。"
@@ -5217,6 +5221,18 @@
   "chatFilePathCopied": "已复制路径",
   "@chatFilePathCopied": {
     "description": "复制文件路径或点击文件链接复制路径后的 toast 提示。"
+  },
+  "chatWrapLines": "自动折行",
+  "@chatWrapLines": {
+    "description": "文档页或代码块开启自动折行按钮（读屏名字和悬停提示）。"
+  },
+  "chatUnwrapLines": "取消折行",
+  "@chatUnwrapLines": {
+    "description": "文档页或代码块取消自动折行按钮（读屏名字和悬停提示）。"
+  },
+  "chatCopyAll": "复制全文",
+  "@chatCopyAll": {
+    "description": "文档页顶栏复制整篇正文按钮（读屏名字和悬停提示）。"
   },
   "chatFromSession": "来自会话 {peer}",
   "@chatFromSession": {

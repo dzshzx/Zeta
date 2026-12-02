@@ -15695,6 +15695,27 @@ object Strings {
     fun markdownCopyCode(): String = catalog.say("markdownCopyCode")
 
     /**
+     * 「自动折行」
+     *
+     * 文档页或代码块开启自动折行按钮的无障碍朗读。
+     */
+    fun markdownWrapLines(): String = catalog.say("markdownWrapLines")
+
+    /**
+     * 「取消折行」
+     *
+     * 文档页或代码块取消自动折行按钮的无障碍朗读。
+     */
+    fun markdownUnwrapLines(): String = catalog.say("markdownUnwrapLines")
+
+    /**
+     * 「复制全文」
+     *
+     * 文档页顶栏复制整篇正文按钮的无障碍朗读。
+     */
+    fun markdownCopyAll(): String = catalog.say("markdownCopyAll")
+
+    /**
      * 「注意」
      *
      * 回答里 GitHub 提示块（> [!NOTE]）的标题。

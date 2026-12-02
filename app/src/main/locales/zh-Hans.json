@@ -11733,6 +11733,18 @@
   "@markdownCopyCode": {
     "description": "代码块右上角复制按钮的无障碍朗读。"
   },
+  "markdownWrapLines": "自动折行",
+  "@markdownWrapLines": {
+    "description": "文档页或代码块开启自动折行按钮的无障碍朗读。"
+  },
+  "markdownUnwrapLines": "取消折行",
+  "@markdownUnwrapLines": {
+    "description": "文档页或代码块取消自动折行按钮的无障碍朗读。"
+  },
+  "markdownCopyAll": "复制全文",
+  "@markdownCopyAll": {
+    "description": "文档页顶栏复制整篇正文按钮的无障碍朗读。"
+  },
   "markdownAlertNote": "注意",
   "@markdownAlertNote": {
     "description": "回答里 GitHub 提示块（> [!NOTE]）的标题。"

@@ -655,6 +655,48 @@ func TestThoughtShowsInline(t *testing.T) {
 	}
 }
 
+// 代码块顶栏提供折行开关和复制按钮：点折行后长代码折成多行（代码块高度变高），再点恢复单行横向滚动；点复制把代码写入剪贴板。
+func TestCodeBlockWrapToggle(t *testing.T) {
+	longLine := "const message = \"" + strings.Repeat("alpha-beta-gamma-", 12) + "end\""
+	answer := "看这段代码：\n\n```go\n" + longLine + "\n```\n"
+	ch := New()
+	ch.SetItems([]items.Item{{Kind: items.Answer, ID: "a1", Text: answer}})
+	tt := newTester(ch, 500, 800, false)
+	tt.Frame()
+	tt.Frame()
+
+	codeBox, ok := tt.Access("代码")
+	if !ok {
+		t.Fatal("找不到代码块")
+	}
+	unwrappedH := codeBox.Bounds.H
+
+	mustClick(t, tt, "自动折行")
+	tt.Frame()
+	wrappedBox, ok := tt.Access("代码")
+	if !ok {
+		t.Fatal("折行后找不到代码块")
+	}
+	if wrappedBox.Bounds.H <= unwrappedH {
+		t.Errorf("开启代码折行后高度应变大：折行前 %v，折行后 %v", unwrappedH, wrappedBox.Bounds.H)
+	}
+
+	mustClick(t, tt, "取消折行")
+	tt.Frame()
+	restoredBox, ok := tt.Access("代码")
+	if !ok {
+		t.Fatal("取消折行后找不到代码块")
+	}
+	if restoredBox.Bounds.H != unwrappedH {
+		t.Errorf("取消折行后高度应恢复：期望 %v，实际 %v", unwrappedH, restoredBox.Bounds.H)
+	}
+
+	mustClick(t, tt, "复制代码")
+	if strings.TrimSpace(tt.Clipboard()) != longLine {
+		t.Errorf("复制的代码 = %q，期望 %q", tt.Clipboard(), longLine)
+	}
+}
+
 // firstLine 是第一行不空的文字，超过 limit 个字时截断加省略号。
 func firstLine(text string, limit int) string {
 	for line := range strings.Lines(text) {

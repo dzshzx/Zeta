@@ -1,6 +1,8 @@
 package widget
 
 import (
+	"time"
+
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
 )
@@ -96,16 +98,82 @@ func TextColor(b ui.Element, color ui.Color) ui.Element { return b.TextColor(col
 // IconButton 是工具栏上的图标按钮（新对话、返回、侧栏开关这类）：32 的方块、8 的圆角，平时没有底色，悬停、按下时
 // 淡淡一层；图标 18、正文色。label 是读屏名字和悬停提示（有快捷键时写在提示里）。
 func IconButton(c *ui.Context, icon *ui.SVG, label string) ui.Element {
-	k := Of(c)
-	b := ui.ButtonBase(c).Size(32, 32).Radius(8).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
+	return iconButtonTinted(c, icon, label, false, ui.Color{})
+}
+
+// ToggleIconButton 是工具栏上的开关图标按钮（例如自动折行）：active 时图标用主题色并带浅主题色底。
+func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui.Element {
+	return iconButtonTinted(c, icon, label, active, Of(c).Primary)
+}
+
+// CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
+func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
+	return copyButton(c, copiedAt, label, text, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+		return tintedIconButton(c, b, icon, shown, 32, 8, 18, Of(c).Text, copied, Of(c).Primary)
+	})
+}
+
+// FlatCopyButton 是平的圆形复制按钮（代码块顶栏）：点完在 1.5 秒内换成主题色对勾。
+func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label, text string, size, iconSize float32, enabled bool) ui.Element {
+	return copyButton(c, copiedAt, label, text, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+		k := Of(c)
+		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary)
+	})
+}
+
+const copiedFeedback = 1500 * time.Millisecond
+
+func copyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
+	var rem time.Duration
+	if !copiedAt.IsZero() {
+		rem = copiedFeedback - c.Now().Sub(*copiedAt)
 	}
-	b.Children(func() { ui.Icon(c, icon).Size(18, 18).TextColor(k.Text) })
+	copied := rem > 0
+	icon, shown := IconCopy, label
+	if copied {
+		icon, shown = IconOK, locales.CommonCopied()
+	}
+	b := build(ui.ButtonBase(c).Disabled(!enabled), icon, shown, copied)
+	if b.Clicked() {
+		c.Services().WriteClipboard(text)
+		*copiedAt = c.Now()
+		rem = copiedFeedback
+	}
+	if rem > 0 {
+		c.After(rem)
+	}
+	return b
+}
+
+func iconButtonTinted(c *ui.Context, icon *ui.SVG, label string, active bool, tint ui.Color) ui.Element {
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, 32, 8, 18, Of(c).Text, active, tint)
+}
+
+func tintedIconButton(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, radius, iconSize float32, baseInk ui.Color, active bool, tint ui.Color) ui.Element {
+	k := Of(c)
+	ink := baseInk
+	var fill ui.Color
+	if active && tint != (ui.Color{}) {
+		ink, fill = tint, tint.Alpha(chipTint(k))
+	}
+	b.Size(size, size).Radius(radius).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).Shrink(0)
+	if !b.IsDisabled() {
+		b.Cursor(ui.CursorPointer)
+		switch {
+		case b.Pressed():
+			fill = k.Press
+		case b.Hovered():
+			if active && tint != (ui.Color{}) {
+				fill = fill.Mix(k.Text, 0.06)
+			} else {
+				fill = k.Hover
+			}
+		}
+	}
+	if fill.A > 0 {
+		b.Background(fill)
+	}
+	b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(ink) })
 	return b
 }
 
@@ -148,19 +216,15 @@ func FlatButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float3
 	return FlatButtonOf(c, ui.ButtonBase(c), icon, label, size, iconSize)
 }
 
+// FlatToggleButton 是平的圆形开关按钮（代码块顶栏折行开关）：active 时图标用主题色并带浅主题色圆底。
+func FlatToggleButton(c *ui.Context, icon *ui.SVG, label string, size, iconSize float32, active bool) ui.Element {
+	k := Of(c)
+	return tintedIconButton(c, ui.ButtonBase(c), icon, label, size, size/2, iconSize, k.Secondary, active, k.Primary)
+}
+
 // FlatButtonOf 给按钮 b（ButtonBase，或菜单的触发器）FlatButton 的样子和图标。
 func FlatButtonOf(c *ui.Context, b ui.Element, icon *ui.SVG, label string, size, iconSize float32) ui.Element {
-	k := Of(c)
-	b.Size(size, size).Radius(size / 2).Justify(ui.Center).AlignItems(ui.Center).Label(label).Tooltip(label).
-		Cursor(ui.CursorPointer).Shrink(0)
-	switch {
-	case b.Pressed():
-		b.Background(k.Press)
-	case b.Hovered():
-		b.Background(k.Hover)
-	}
-	b.Children(func() { ui.Icon(c, icon).Size(iconSize, iconSize).TextColor(k.Secondary) })
-	return b
+	return tintedIconButton(c, b, icon, label, size, size/2, iconSize, Of(c).Secondary, false, ui.Color{})
 }
 
 // SendButton 是输入栏右下的发送键（照 ChatGPT）：36 的圆，能发时黑底白箭头（深色里白底黑箭头），不能发时浅灰底。

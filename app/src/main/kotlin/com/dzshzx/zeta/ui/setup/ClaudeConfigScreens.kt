@@ -6,8 +6,10 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -21,23 +23,27 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -47,15 +53,19 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.TextDocument
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.MenuEntry
+import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -70,6 +80,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Copy
 import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -247,21 +258,26 @@ internal fun ConfigDocumentEditor(
     }
 
     // 有没保存的改动时先拦下返回键（比外层页面的处理器晚注册，先收到）
+    val context = LocalContext.current
     BackHandler(enabled = dirty) { confirmLeave = true }
     val leave = { if (dirty) confirmLeave = true else onBack() }
+    val wrap = rememberDocumentWrapState(path)
 
     MiuixPageScaffold(
         title = title,
         onBack = leave,
         topBarStyle = MiuixTopBarStyle.Small,
         actions = {
-            if (onDelete != null)
-                IconActionButton(
-                    MiuixIcons.Delete,
-                    deleteTitle,
-                    enabled = !loading && !saving,
-                    onClick = { confirmDelete = true },
-                )
+            DocumentEditorMenu(
+                loading = loading,
+                saving = saving,
+                canCopy = draft.isNotEmpty(),
+                wrapLines = wrap.isWrapped(mode),
+                onCopy = { copyText(context, "document", draft) },
+                onToggleWrap = { wrap.toggle(mode) },
+                deleteTitle = deleteTitle,
+                onDelete = onDelete?.let { { confirmDelete = true } },
+            )
         },
     ) { scope ->
         val layoutDirection = LocalLayoutDirection.current
@@ -286,6 +302,8 @@ internal fun ConfigDocumentEditor(
                 content = draft,
                 placeholder = placeholder,
                 editable = !saving,
+                wrapPreviewCode = wrap.previewCode,
+                wrapEditor = wrap.editor,
                 onContentChange = { draft = it },
                 modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
             )
@@ -334,6 +352,87 @@ private fun TextDocument.baseSha(): String = if (exists) sha else ""
 /** 空文件直接进编辑，有内容先预览。 */
 private fun initialMode(content: String): DocumentMode =
     if (content.isBlank()) DocumentMode.Edit else DocumentMode.Preview
+
+/** 文档编辑页预览与编辑两种模式的折行状态：预览默认代码不折行，编辑默认折行。 */
+@Stable
+private class DocumentWrapState(
+    private val previewState: MutableState<Boolean>,
+    private val editorState: MutableState<Boolean>,
+) {
+    val previewCode: Boolean
+        get() = previewState.value
+
+    val editor: Boolean
+        get() = editorState.value
+
+    fun isWrapped(mode: DocumentMode): Boolean =
+        if (mode == DocumentMode.Preview) previewCode else editor
+
+    fun toggle(mode: DocumentMode) {
+        if (mode == DocumentMode.Preview) previewState.value = !previewState.value
+        else editorState.value = !editorState.value
+    }
+}
+
+@Composable
+private fun rememberDocumentWrapState(path: String): DocumentWrapState {
+    val previewCode = rememberSaveable(path, "preview") { mutableStateOf(false) }
+    val editor = rememberSaveable(path, "editor") { mutableStateOf(true) }
+    return remember(previewCode, editor) { DocumentWrapState(previewCode, editor) }
+}
+
+/** 文档编辑页右上角「更多」菜单：复制全文、自动折行开关，以及（可删除时）警示分组里的删除。 */
+@Composable
+private fun DocumentEditorMenu(
+    loading: Boolean,
+    saving: Boolean,
+    canCopy: Boolean,
+    wrapLines: Boolean,
+    onCopy: () -> Unit,
+    onToggleWrap: () -> Unit,
+    deleteTitle: String,
+    onDelete: (() -> Unit)?,
+) {
+    val entries = buildList {
+        add(
+            MenuEntry(
+                items =
+                    listOf(
+                        MenuItem(
+                            text = Strings.markdownCopyAll(),
+                            icon = MiuixIcons.Copy,
+                            enabled = !loading && canCopy,
+                            onClick = onCopy,
+                        ),
+                        MenuItem(
+                            text = Strings.markdownWrapLines(),
+                            icon = ZetaIcons.WrapText,
+                            enabled = !loading,
+                            selected = wrapLines,
+                            onClick = onToggleWrap,
+                        ),
+                    ),
+            ),
+        )
+        if (onDelete != null) {
+            add(
+                MenuEntry(
+                    items =
+                        listOf(
+                            MenuItem(
+                                text = deleteTitle,
+                                icon = MiuixIcons.Delete,
+                                enabled = !loading && !saving,
+                                alert = true,
+                                onClick = onDelete,
+                            ),
+                        ),
+                ),
+            )
+        }
+    }
+    TopBarMoreMenu(entries)
+}
 
 /** 编辑器的三个确认框：保存时文件已被改过、放弃未保存的更改、删除（[onDelete] 为 null 时没有）。 */
 @Composable
@@ -392,6 +491,8 @@ private fun DocumentCard(
     content: String,
     placeholder: String,
     editable: Boolean,
+    wrapPreviewCode: Boolean,
+    wrapEditor: Boolean,
     onContentChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -415,6 +516,8 @@ private fun DocumentCard(
                             content = content,
                             placeholder = placeholder,
                             editable = editable,
+                            wrapPreviewCode = wrapPreviewCode,
+                            wrapEditor = wrapEditor,
                             onStartEditing = { onModeChange(DocumentMode.Edit) },
                             onContentChange = onContentChange,
                         )
@@ -476,6 +579,8 @@ private fun DocumentBody(
     content: String,
     placeholder: String,
     editable: Boolean,
+    wrapPreviewCode: Boolean,
+    wrapEditor: Boolean,
     onStartEditing: () -> Unit,
     onContentChange: (String) -> Unit,
 ) {
@@ -484,6 +589,7 @@ private fun DocumentBody(
             DocumentPreview(
                 content = content,
                 placeholder = placeholder,
+                wrapCode = wrapPreviewCode,
                 onStartEditing = onStartEditing,
             )
         DocumentMode.Edit ->
@@ -491,13 +597,19 @@ private fun DocumentBody(
                 value = content,
                 placeholder = placeholder,
                 enabled = editable,
+                wrapLines = wrapEditor,
                 onValueChange = onContentChange,
             )
     }
 }
 
 @Composable
-private fun DocumentPreview(content: String, placeholder: String, onStartEditing: () -> Unit) {
+private fun DocumentPreview(
+    content: String,
+    placeholder: String,
+    wrapCode: Boolean,
+    onStartEditing: () -> Unit,
+) {
     val body = remember(content) { stripFrontmatter(content) }
     if (body.isBlank()) {
         Column(
@@ -525,6 +637,7 @@ private fun DocumentPreview(content: String, placeholder: String, onStartEditing
         tone = MarkdownTone.Answer,
         modifier = Modifier.fillMaxSize().overScrollVertical(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+        wrapCode = wrapCode,
     )
 }
 
@@ -533,31 +646,43 @@ private fun DocumentEditor(
     value: String,
     placeholder: String,
     enabled: Boolean,
+    wrapLines: Boolean,
     onValueChange: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val focusRequester = remember { FocusRequester() }
     val textStyle = MiuixTheme.textStyles.body2.copy(lineHeight = 22.sp)
-    Box(
-        modifier =
-            Modifier.fillMaxSize()
-                .clickable(interactionSource = null, indication = null) {
-                    focusRequester.requestFocus()
-                }
-                .overScrollVertical()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-    ) {
-        if (value.isEmpty())
-            Text(text = placeholder, style = textStyle, color = colors.onBackgroundVariant)
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            enabled = enabled,
-            textStyle = textStyle.copy(color = colors.onBackground),
-            cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier.fillMaxWidth().focusRequester(focusRequester),
-        )
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val innerMinWidth = (maxWidth - 32.dp).coerceAtLeast(0.dp)
+        val fieldModifier =
+            if (wrapLines) Modifier.fillMaxWidth() else Modifier.widthIn(min = innerMinWidth)
+        Box(
+            modifier =
+                Modifier.fillMaxSize()
+                    .clickable(interactionSource = null, indication = null) {
+                        focusRequester.requestFocus()
+                    }
+                    .overScrollVertical()
+                    .verticalScroll(rememberScrollState())
+                    .let { if (wrapLines) it else it.horizontalScroll(rememberScrollState()) }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+        ) {
+            if (value.isEmpty())
+                Text(
+                    text = placeholder,
+                    style = textStyle,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.widthIn(max = innerMinWidth),
+                )
+            BasicTextField(
+                value = value,
+                onValueChange = onValueChange,
+                enabled = enabled,
+                textStyle = textStyle.copy(color = colors.onBackground),
+                cursorBrush = SolidColor(colors.primary),
+                modifier = fieldModifier.focusRequester(focusRequester),
+            )
+        }
     }
 }
 
