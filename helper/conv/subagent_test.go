@@ -630,6 +630,18 @@ func stepOf(c *Conversation, id string) transcript.Step {
 	return v.(transcript.Step)
 }
 
+// 用户停下的命令不补结果：那一步留着，这一轮结束时和别的调用一样标成已中断，不显示成失败。
+func TestStoppedForkedCommandIsNotMarkedFailed(t *testing.T) {
+	h, c, l := subagentHarness(t, &fakeSubagent{})
+	id := transcript.ForkedCommandID("a2")
+	h.feed(c, l,
+		`{"type":"system","subtype":"task_started","task_id":"a2","description":"/code-review","task_type":"local_agent"}`,
+		`{"type":"system","subtype":"task_notification","task_id":"a2","status":"stopped"}`)
+	if s := stepOf(c, id); s.Status != transcript.ToolRunning {
+		t.Fatalf("停下以后还没到一轮结束，那一步该留着：%+v", s)
+	}
+}
+
 // 不是斜杠命令的子代理（没有调用、说明也不以 / 开头）不补步骤。
 func TestTaskStartedWithoutCallOrCommandAddsNoStep(t *testing.T) {
 	h, c, l := subagentHarness(t, &fakeSubagent{})

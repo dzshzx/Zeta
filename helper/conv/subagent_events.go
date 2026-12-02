@@ -71,6 +71,7 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 			}
 			toolUse = transcript.ForkedCommandID(s.TaskID)
 			c.r.ApplyAssistant(transcript.ForkedCommandCall(s.TaskID, name), false)
+			// 键只有命令名：这种命令在前台跑、占着这一轮，同名的下一次要等它结束，不会同时有两个
 			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
 		c.subagents.ids.put(toolUse, s.TaskID)
@@ -84,9 +85,10 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		return
 	}
 	c.subagents.ended.put(s.TaskID, s.Status)
-	if transcript.IsForkedCommand(c.subagents.ids.keyOf(s.TaskID)) {
-		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id
-		m, opts := transcript.ForkedCommandResult(s.TaskID, s.Status != "completed")
+	if s.Status != "stopped" && transcript.IsForkedCommand(c.subagents.ids.keyOf(s.TaskID)) {
+		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id。
+		// 用户停下的不补，这一轮结束时和别的调用一样标成已中断
+		m, opts := transcript.ForkedCommandResult(s.TaskID, s.Status == "failed")
 		c.r.ApplyUser(m, false, opts)
 		c.changed()
 	}

@@ -100,6 +100,7 @@ func (c *Conversation) loadHistory(file string) {
 		read := readHistory(out, file, "h", c.busy && (c.proc != nil || attach != nil))
 		// 载入期间用户已经发了新消息的话，新内容接在历史后面
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
+		read.reducer.KeepToolsOf(c.r)
 		c.r = read.reducer
 		c.usage.PrependHistory(read.usage())
 		if b := read.header.UsageBaseline; b != nil && c.session == c.openedSession {
