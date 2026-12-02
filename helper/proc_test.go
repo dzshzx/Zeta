@@ -7,7 +7,7 @@ import (
 )
 
 // sessionArgv 认活着的 Claude Code：命令行里有 claude 的算，别的程序、僵尸不算（内核线程见 TestStatExecing）。
-// 命令行读出来是空的那一下（进程正在 exec）也算活着；HostTasksTest 起的假 Claude 就可能被 hosts 碰在这一下。
+// 命令行读出来是空的那一下（进程正在 exec）也算活着；测试里起的假 Claude 就可能被 hosts 碰在这一下。
 func TestClaudeArgvAlive(t *testing.T) {
 	start := func(t *testing.T, args ...string) *exec.Cmd {
 		cmd := exec.Command(args[0], args[1:]...)
