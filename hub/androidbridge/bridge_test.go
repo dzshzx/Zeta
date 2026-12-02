@@ -480,20 +480,6 @@ func TestBridgePhoneEventsAndMCPReply(t *testing.T) {
 	}
 }
 
-func (h *harness) openForegroundOn(hostID string) string {
-	h.t.Helper()
-	h.call("new", map[string]any{"backend": hostID})
-	for range 50 {
-		st := decodeAs[mobile.State](h.t, h.call("state.snapshot", nil))
-		if st.Chat != nil && !st.Chat.Opening && st.Chat.ConvID != "" && st.Chat.Backend == hostID {
-			return st.Chat.ConvID
-		}
-		h.waitChangedAfter(st.Seq)
-	}
-	h.t.Fatal("foreground chat never opened")
-	return ""
-}
-
 func (h *harness) collectEventsUntilFinished(convID string) []mobile.Event {
 	h.t.Helper()
 	var out []mobile.Event
@@ -514,37 +500,9 @@ func (h *harness) collectEventsUntilFinished(convID string) []mobile.Event {
 	}
 }
 
-func assertBridgeBgTurnEvents(t *testing.T, seqEvents []mobile.Event) {
-	t.Helper()
-	var sawRekey, sawPending bool
-	endingIdx, finishedIdx := -1, -1
-	for i, ev := range seqEvents {
-		switch ev.Type {
-		case hub.EventConvRekey:
-			sawRekey = sawRekey || (ev.FromKey == "tmp-bg" && ev.ToKey == "sid-bg-1")
-		case hub.EventPendingChanged:
-			sawPending = sawPending || (len(ev.Prompts) == 1 && ev.Prompts[0].RequestID == "pr-1")
-		case hub.EventTurnEnding:
-			endingIdx = i
-			if !ev.Busy || ev.Answer != "全部服务健康" || ev.Unattended == nil || ev.Unattended.RunID != "sched-7" {
-				t.Fatalf("turnEnding unexpected: %+v", ev)
-			}
-		case hub.EventTurnFinished:
-			finishedIdx = i
-			if ev.Busy || ev.Stopped || ev.SessionID != "sid-bg-1" || ev.Title != "巡检任务" || ev.Unattended == nil || ev.Unattended.Name != "每小时检查" {
-				t.Fatalf("turnFinished unexpected: %+v", ev)
-			}
-		}
-	}
-	if !sawRekey || !sawPending {
-		t.Fatalf("missing rekey=%v pending=%v in %+v", sawRekey, sawPending, seqEvents)
-	}
-	if endingIdx < 0 || finishedIdx != endingIdx+1 {
-		t.Fatalf("turnEnding (%d) must immediately precede turnFinished (%d)", endingIdx, finishedIdx)
-	}
-}
-
-func TestBridgeBackgroundUnattendedAndTurnOrder(t *testing.T) {
+// 后台无人值守对话的事件经线上 JSON 交给 Android：bg.open_and_send 带的 unattended 原样进事件，turnFinished 带会话号与标题，
+// 放开时 conv_closed、phone_cleanup 带会话号。事件的先后与载荷由中枢的 TestBackgroundUnattendedEventsAndOrder 测，这里只看编码。
+func TestBridgeBackgroundUnattendedEventsOnTheWire(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
 
@@ -552,48 +510,35 @@ func TestBridgeBackgroundUnattendedAndTurnOrder(t *testing.T) {
 	h.call("add", map[string]any{"token": p.Token})
 	hostID := decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices[0].ID
 
-	fgConvID := h.openForegroundOn(hostID)
-
 	bg := decodeAs[mobile.BackgroundInfo](t, h.call("bg.open_and_send", map[string]any{
 		"backend": hostID,
-		"cwd":     "/home/me/proj",
 		"text":    "定时巡检",
-		"mode":    "bypassPermissions",
-		"rules":   map[string]any{"deny": []string{"mcp__phone__schedule_create"}},
 		"unattended": map[string]any{
 			"run_id": "sched-7",
 			"name":   "每小时检查",
 			"source": "schedule",
 		},
 	}))
-	if bg.ConvID == "" || bg.ConvID == fgConvID {
-		t.Fatalf("unexpected bg info: %+v (fg=%q)", bg, fgConvID)
-	}
-
-	snap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-	if snap.Chat == nil || snap.Chat.ConvID != fgConvID {
-		t.Fatalf("foreground chat changed to %+v", snap.Chat)
-	}
-	bgList := decodeAs[[]mobile.BackgroundInfo](t, h.call("bg.list", nil))
-	if len(bgList) != 1 || bgList[0].ConvID != bg.ConvID {
-		t.Fatalf("bg.list = %+v", bgList)
+	if bg.ConvID == "" {
+		t.Fatalf("unexpected bg info: %+v", bg)
 	}
 
 	link := h.dev.Chat(hostID)
 	var bgName string
 	for _, c := range link.Took() {
 		if c.Method == "conv.open" {
-			bgName = c.Conv() // 最后打开的是后台那个
+			bgName = c.Conv()
 		}
 	}
-	link.Push(`{"type":"conv.state","conv":"` + bgName + `","full":true,"key":"tmp-bg","title":"巡检任务","busy":true,"prompts":[]}`)
+	link.Push(`{"type":"conv.state","conv":"` + bgName + `","full":true,"key":"tmp-bg","session":"sid-bg-1","title":"巡检任务","busy":true,"prompts":[]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + bgName + `","phase":"started"}`)
-	link.Push(`{"type":"conv.state","conv":"` + bgName + `","session":"sid-bg-1","prompts":[{"request_id":"pr-1","kind":"permission","tool_name":"Bash"}]}`)
-	link.Push(`{"type":"conv.state","conv":"` + bgName + `","busy":false,"prompts":[]}`)
-	link.Push(`{"type":"conv.items","conv":"` + bgName + `","full":true,"items":[{"kind":"answer","id":"ans-1","text":"全部服务健康"}]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + bgName + `","phase":"finished","outcome":"done","text":"已完成"}`)
 
-	assertBridgeBgTurnEvents(t, h.collectEventsUntilFinished(bg.ConvID))
+	ev := h.waitEvent(func(e mobile.Event) bool { return e.ConvID == bg.ConvID && e.Type == hub.EventTurnFinished })
+	u := ev.Unattended
+	if ev.SessionID != "sid-bg-1" || ev.Title != "巡检任务" || u == nil || u.RunID != "sched-7" || u.Name != "每小时检查" || u.Source != "schedule" {
+		t.Fatalf("turnFinished on the wire: %+v (unattended %+v)", ev, u)
+	}
 
 	h.call("bg.leave", map[string]any{"conv_id": bg.ConvID})
 	evClosed := h.waitEvent(func(e mobile.Event) bool { return e.ConvID == bg.ConvID && e.Type == hub.EventConvClosed })
@@ -603,38 +548,39 @@ func TestBridgeBackgroundUnattendedAndTurnOrder(t *testing.T) {
 	}
 }
 
-func TestBridgeLocalEnvSwitchKeepsDirect(t *testing.T) {
+// 本机 Debian 的几个方法经桥接收发：没装好时 local 与经 Debian 的设备不可用（说原因）、直连可用；local.set_env 的参数照样带进去、
+// 装好后 ready；local.clear_env 以后不可用。换环境时哪些对话留着由中枢的 TestRedetectingDebianKeepsDirectConversations 测。
+func TestBridgeLocalEnvStatus(t *testing.T) {
 	h := startHarness(t)
 	h.initDefault(nil)
 
-	// 添加直连和经 Debian 两台远程主机
 	dp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "me@direct", "via": sshlink.ViaDirect}))
 	h.call("add", map[string]any{"token": dp.Token})
 	bp := decodeAs[mobile.Probed](t, h.call("probe.via", map[string]any{"target": "deb-host", "via": sshlink.ViaDebian}))
 	h.call("add", map[string]any{"token": bp.Token})
-
-	snap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
 	var directID, debID string
-	for _, d := range snap.Devices {
-		if d.Target == "me@direct" {
+	for _, d := range decodeAs[mobile.State](t, h.call("state.snapshot", nil)).Devices {
+		switch d.Target {
+		case "me@direct":
 			directID = d.ID
-		} else if d.Target == "deb-host" {
+		case "deb-host":
 			debID = d.ID
 		}
 	}
 
-	// 未就绪时：local 与 ViaDebian 不可用，ViaDirect 可用
-	if u := decodeAs[mobile.DeviceUsable](t, h.call("device.usable", map[string]any{"id": settings.Local})); u.Usable || u.Unavailable == "" {
+	usable := func(id string) mobile.DeviceUsable {
+		return decodeAs[mobile.DeviceUsable](t, h.call("device.usable", map[string]any{"id": id}))
+	}
+	if u := usable(settings.Local); u.Usable || u.Unavailable == "" {
 		t.Fatalf("local usable before env: %+v", u)
 	}
-	if u := decodeAs[mobile.DeviceUsable](t, h.call("device.usable", map[string]any{"id": debID})); u.Usable || u.Unavailable == "" {
+	if u := usable(debID); u.Usable || u.Unavailable == "" {
 		t.Fatalf("ViaDebian usable before env: %+v", u)
 	}
-	if u := decodeAs[mobile.DeviceUsable](t, h.call("device.usable", map[string]any{"id": directID})); !u.Usable || u.Unavailable != "" {
+	if u := usable(directID); !u.Usable || u.Unavailable != "" {
 		t.Fatalf("ViaDirect should be usable: %+v", u)
 	}
 
-	// 启用本机 Debian
 	st := decodeAs[mobile.LocalStatus](t, h.call("local.set_env", map[string]any{
 		"rootfs": hostlink.DebianOwnRootfs,
 		"user":   "zeta",
@@ -645,48 +591,16 @@ func TestBridgeLocalEnvSwitchKeepsDirect(t *testing.T) {
 	if !st.Ready {
 		t.Fatalf("local not ready after set_env: %+v", st)
 	}
-
-	// 在直连开当前对话，在直连/local/ViaDebian 各开后台对话
-	h.call("new", map[string]any{"backend": directID})
-	var fgDirectID string
-	for range 50 {
-		s := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-		if s.Chat != nil && !s.Chat.Opening && s.Chat.ConvID != "" && s.Chat.Backend == directID {
-			fgDirectID = s.Chat.ConvID
-			break
-		}
-		h.waitChangedAfter(s.Seq)
-	}
-	bgDirect := decodeAs[mobile.BackgroundInfo](t, h.call("bg.open_and_send", map[string]any{"backend": directID, "text": "keep"}))
-	bgLocal := decodeAs[mobile.BackgroundInfo](t, h.call("bg.open_and_send", map[string]any{"backend": settings.Local, "text": "drop1"}))
-	bgDeb := decodeAs[mobile.BackgroundInfo](t, h.call("bg.open_and_send", map[string]any{"backend": debID, "text": "drop2"}))
-
-	// 更换 Debian rootfs：只收 local 与 ViaDebian，直连当前与后台全保留
-	h.call("local.set_env", map[string]any{
-		"rootfs": "/data/local/zeta/debian-new/rootfs",
-		"user":   "zeta",
-		"uid":    1000,
-		"gid":    1000,
-		"home":   "/home/zeta",
-	})
-
-	afterSnap := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-	if afterSnap.Chat == nil || afterSnap.Chat.ConvID != fgDirectID {
-		t.Fatalf("direct foreground chat lost on Debian switch: %+v", afterSnap.Chat)
-	}
-	bgList := decodeAs[[]mobile.BackgroundInfo](t, h.call("bg.list", nil))
-	if len(bgList) != 1 || bgList[0].ConvID != bgDirect.ConvID {
-		t.Fatalf("expected only direct bg (%s) to remain, got %+v (dropped %s, %s)", bgDirect.ConvID, bgList, bgLocal.ConvID, bgDeb.ConvID)
+	if u := usable(debID); !u.Usable {
+		t.Fatalf("ViaDebian unusable after set_env: %+v", u)
 	}
 
-	// 清空 Debian 环境：直连照常保留，local 变不可用
 	cleared := decodeAs[mobile.LocalStatus](t, h.call("local.clear_env", nil))
 	if cleared.Ready || cleared.Unavailable == "" {
 		t.Fatalf("expected local unusable after clear_env: %+v", cleared)
 	}
-	afterClear := decodeAs[mobile.State](t, h.call("state.snapshot", nil))
-	if afterClear.Chat == nil || afterClear.Chat.ConvID != fgDirectID {
-		t.Fatalf("direct foreground chat lost after clear_env: %+v", afterClear.Chat)
+	if u := usable(settings.Local); u.Usable {
+		t.Fatalf("local usable after clear_env: %+v", u)
 	}
 }
 

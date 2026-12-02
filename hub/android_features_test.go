@@ -237,18 +237,18 @@ func assertTurnFinishedPayload(t *testing.T, item observedEvent) {
 	}
 }
 
-func assertClosedAndCleanup(t *testing.T, got []observedEvent, convID string) {
+func assertClosedAndCleanup(t *testing.T, got []observedEvent, convID, session string) {
 	t.Helper()
 	var sawClosed, sawCleanup bool
 	for _, item := range got {
 		if item.ev.ConvID != convID {
 			continue
 		}
-		sawClosed = sawClosed || item.ev.Type == EventConvClosed
-		sawCleanup = sawCleanup || item.ev.Type == EventPhoneCleanup
+		sawClosed = sawClosed || item.ev.Type == EventConvClosed && item.ev.SessionID == session
+		sawCleanup = sawCleanup || item.ev.Type == EventPhoneCleanup && item.ev.SessionID == session
 	}
 	if !sawClosed || !sawCleanup {
-		t.Fatalf("expected conv_closed and phone_cleanup: closed=%v cleanup=%v", sawClosed, sawCleanup)
+		t.Fatalf("expected conv_closed and phone_cleanup for session %s: closed=%v cleanup=%v", session, sawClosed, sawCleanup)
 	}
 }
 
@@ -327,7 +327,7 @@ func TestBackgroundUnattendedEventsAndOrder(t *testing.T) {
 			t.Errorf("BackgroundLeave: %v", err)
 		}
 	})
-	assertClosedAndCleanup(t, got, bgConvID)
+	assertClosedAndCleanup(t, got, bgConvID, "sid-real-1")
 }
 
 // 开启 TrackRunning 后，核心报 conv.activity 里有进行中会话时自动在后台打开，不切换当前对话。
