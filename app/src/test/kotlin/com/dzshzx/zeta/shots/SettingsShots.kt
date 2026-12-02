@@ -8,6 +8,7 @@ import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -189,7 +190,12 @@ class SettingsShots : ShotTest() {
             ),
         )
         shoot("settings-default-effort") {
-            DefaultEffortScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            DefaultEffortScreen(
+                hub = hub,
+                backend = Backends.LOCAL,
+                harness = Harnesses.CLAUDE,
+                onBack = {},
+            )
         }
     }
 

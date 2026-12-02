@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
@@ -38,7 +39,7 @@ fun externalNoticeText(
     val title =
         spaceMixed(
             Strings.chatSessionRunningAt(
-                occupant?.let { occupantPlace(it.app, it.device, it.local) }
+                occupant?.let { occupantPlace(it.app, it.device, it.local, it.harness) }
                     ?: Strings.chatPlaceElsewhere(),
             ),
         )
@@ -66,17 +67,19 @@ fun externalNoticeText(
 }
 
 /**
- * 占着会话的进程在哪，接在「会话正在」「它正在」后面（同桌面版的 occupantPlace，用例相同）：[app]、[device]、[local] 是核心推来的 occupant 的
- * app、device、 local。本机的是「本机终端里」「本机的 Zeta 测试版里」，有名字的是「work-pc 的终端里」，在哪不知道时只说应用（「终端里」）；VS Code、Claude
- * 桌面版同样。 说不出是什么应用时为 null，调用方说「别处」（[Strings.chatPlaceElsewhere]）。按界面语言出字。
+ * 占着会话的进程在哪，接在「会话正在」「它正在」后面（同桌面版的 occupantPlace，用例相同）：[app]、[device]、[local]、[harness] 是核心推来的
+ * occupant 的 app、device、local、harness。工具自己的应用（[Occupant.AGY]）照 [harness]
+ * 那种工具描述的命令行名说，认不出是哪种工具时同说不出应用。本机的是「本机终端里」「本机的 Zeta 测试版里」，有名字的是「work-pc 的终端里」，在哪不知道时只说应用（「终端里」）；VS
+ * Code、Claude 桌面版同样。 说不出是什么应用时为 null，调用方说「别处」（[Strings.chatPlaceElsewhere]）。按界面语言出字。
  */
-fun occupantPlace(app: String?, device: String?, local: Boolean): String? {
+fun occupantPlace(app: String?, device: String?, local: Boolean, harness: String?): String? {
     val what =
         when (app) {
             Occupant.TERMINAL -> Strings.chatAppTerminal()
             Occupant.ZETA -> "Zeta"
             Occupant.ZETA_DEV -> Strings.chatAppZetaDev()
-            Occupant.AGY -> "Antigravity CLI"
+            Occupant.AGY ->
+                harness?.takeIf { it in Harnesses.ALL }?.let(Harnesses::cliName) ?: return null
             "claude-vscode" -> "VS Code"
             "claude-desktop" -> Strings.chatAppClaudeDesktop()
             else -> return null

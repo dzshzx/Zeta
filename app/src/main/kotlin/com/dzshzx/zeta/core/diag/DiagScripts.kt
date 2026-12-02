@@ -11,7 +11,7 @@ enum class LogKind(val code: String) {
     /** 已经结束的对话进程留下的那份（zeta_host.sh 存到 `~/.cache/<名字>/stderr/`）。 */
     Finished("finished"),
 
-    /** CLI 调试日志（`~/.claude/debug/` 与 `~/.gemini/antigravity-cli/log/`）。 */
+    /** 各工具的调试日志（核心 `diag.files` 给的，日志在哪由核心里各工具的实现定）。 */
     Debug("debug");
 
     /** 界面上的名字，按界面语言取。 */
@@ -24,13 +24,16 @@ enum class LogKind(val code: String) {
             }
 }
 
-/** 某台设备上的一个日志文件。[modified] 是毫秒；[title] 是对话标题（只有运行中的有）。 */
+/**
+ * 某台设备上的一个日志文件。[modified] 是毫秒；[title] 是对话标题（只有运行中的有）；[harness] 是调试日志属于哪种工具（核心给的工具名， 别的类别和不知道时为空）。
+ */
 data class LogFile(
     val kind: LogKind,
     val path: String,
     val size: Long,
     val modified: Long,
     val title: String = "",
+    val harness: String = "",
 ) {
     val name: String
         get() = path.substringAfterLast('/')
@@ -126,8 +129,9 @@ object DiagBundle {
         when (file.kind) {
             LogKind.Running -> "claude-stderr/running"
             LogKind.Finished -> "claude-stderr"
+            // 各工具的调试日志按核心给的工具名分开放：<工具名>-debug
             LogKind.Debug ->
-                if ("/.gemini/antigravity-cli/log/" in file.path) "agy-log" else "claude-debug"
+                listOf(file.harness, "debug").filter { it.isNotEmpty() }.joinToString("-")
         }
 
     private fun uniqueEntryName(out: Map<String, String>, dir: String, safe: String): String {

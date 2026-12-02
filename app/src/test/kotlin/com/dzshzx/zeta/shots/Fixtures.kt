@@ -45,17 +45,41 @@ object Fixtures {
     val workstation =
         RemoteHost("r-00000001", "工作站", "dev-box", "/home/user", "/home/user/workspace")
 
-    /** 中枢 `claudecfg.models` 返回的模型清单样例：别名与完整 ID，每个都能选全部几档思考强度。 */
+    /** 中枢 `claudecfg.models` 返回的模型清单样例：别名、完整 ID 与它的可读名，每个都能选全部几档思考强度。 */
     val modelChoices: HubModelChoices by lazy {
         val all = EffortLevels.map { it.first }
         HubModelChoices(
             source = HubModelChoices.SOURCE_HARNESS,
             models =
                 listOf(
-                    HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = all),
-                    HubModelChoice("fable", "Fable", "claude-fable-5-2", effortLevels = all),
-                    HubModelChoice("sonnet", "Sonnet", "claude-sonnet-5-5", effortLevels = all),
-                    HubModelChoice("haiku", "Haiku", "claude-haiku-5-5", effortLevels = all),
+                    HubModelChoice(
+                        "opus",
+                        "Opus",
+                        "claude-opus-5-5",
+                        "Opus 5.5",
+                        effortLevels = all,
+                    ),
+                    HubModelChoice(
+                        "fable",
+                        "Fable",
+                        "claude-fable-5-2",
+                        "Fable 5.2",
+                        effortLevels = all,
+                    ),
+                    HubModelChoice(
+                        "sonnet",
+                        "Sonnet",
+                        "claude-sonnet-5-5",
+                        "Sonnet 5.5",
+                        effortLevels = all,
+                    ),
+                    HubModelChoice(
+                        "haiku",
+                        "Haiku",
+                        "claude-haiku-5-5",
+                        "Haiku 5.5",
+                        effortLevels = all,
+                    ),
                 ),
         )
     }

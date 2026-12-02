@@ -46,6 +46,11 @@ private fun typeLabel(type: String): String =
         else -> type
     }
 
+/** 删一条记忆或规则前的说明：有记忆索引的工具顺带说会从索引里移除对应条目。 */
+private fun deleteMessage(file: String, desc: HarnessDesc): String =
+    if (desc.memoryIndexFile.isEmpty()) Strings.setupMemoryDeleteFile(file)
+    else Strings.setupMemoryDeleteMessage(file, desc.memoryIndexFile)
+
 /** 把家目录写成 ~，路径短一些。 */
 private fun shortPath(path: String, home: String?): String =
     if (home != null && home.length > 1 && (path == home || path.startsWith("$home/")))
@@ -53,10 +58,9 @@ private fun shortPath(path: String, home: String?): String =
     else path
 
 /**
- * “记忆”：Claude Code 有两种长期记忆。一是用户写给它的指令 ~/.claude/CLAUDE.md，每次对话都载入；
- * 二是它自己记的自动记忆，每个项目一个目录（~/.claude/projects/<项目>/memory），每条一个文件，MEMORY.md 是索引： 索引每次对话开始时载入，具体内容
- * Claude 按需再读。 Eta 只有一份 MEMORY.md，这里按 Claude Code 的样子分成两块。项目自己的 CLAUDE.md 放在项目目录里，这页不管。 自动记忆的开关写在
- * ~/.claude/settings.json（autoMemoryEnabled），对所有项目生效。
+ * “记忆”或“规则”：上面是所有项目通用的用户级指令或规则文件（工具描述的 files.global_rules），每次对话都载入；下面按项目或工作区列：
+ * 有自动记忆的工具（caps.auto_memory）是它自己记的记忆和索引（files.memory_index），列规则文件的工具（caps.rule_files）是工作区根目录的
+ * 指令文件和规则目录（files.instructions、instructions_alt、rules_dir）里的规则。读写、路径都在核心（config.memory.*），说明照工具描述拼。
  */
 @Composable
 internal fun ClaudeMemoryScreen(
@@ -117,7 +121,7 @@ internal fun ClaudeMemoryScreen(
         }
 
         if (o != null && (o.index != null || (desc.caps.ruleFiles && o.files.isNotEmpty()))) {
-            item(key = "files") { MemoryFilesGroup(o.files, onOpen = { editing = it }) }
+            item(key = "files") { MemoryFilesGroup(o.files, desc, onOpen = { editing = it }) }
         }
     }
 
@@ -131,7 +135,7 @@ internal fun ClaudeMemoryScreen(
             onBack = { editing = null },
             onSaved = reload,
             deleteTitle = Strings.setupMemoryDeleteTitle(),
-            deleteMessage = Strings.setupMemoryDeleteMessage(t.fileLabel),
+            deleteMessage = deleteMessage(t.fileLabel, desc),
             onDelete =
                 if (t.entry != null) {
                     {
@@ -155,7 +159,7 @@ internal fun ClaudeMemoryScreen(
     }
 }
 
-/** 「用户指令」一组：工具的用户指令文件（~/.claude/CLAUDE.md 这类）。 */
+/** 「用户指令」一组：所有项目通用的用户级指令或规则文件（工具描述的 files.global_rules）。 */
 @Composable
 private fun InstructionsGroup(
     o: MemoryOverview?,
@@ -163,15 +167,13 @@ private fun InstructionsGroup(
     desc: HarnessDesc,
     onOpen: (MemoryTarget) -> Unit,
 ) {
-    val fileLabel =
-        o?.instructions?.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-            ?: desc.instructionsFile
+    val path = o?.instructions?.path?.takeIf { it.isNotBlank() }
+    val fileLabel = (path ?: desc.globalRulesFile).substringAfterLast('/')
     PreferenceGroup(
         title = Strings.setupMemoryInstructions(),
         footer =
             Strings.setupMemoryInstructionsFooter(
-                o?.instructions?.path?.takeIf { it.isNotBlank() }?.let { shortPath(it, home) }
-                    ?: desc.instructionsFile,
+                path?.let { shortPath(it, home) } ?: desc.globalRulesFile,
                 desc.short,
             ),
     ) {
@@ -202,7 +204,17 @@ private fun InstructionsGroup(
     }
 }
 
-/** 「自动记忆」一组：开关、记忆目录或项目、MEMORY.md 索引。 */
+/** 下面那组的说明，照工具描述拼：有自动记忆的说开关管什么，有规则目录的说工作区里哪些文件是规则（根目录的指令文件和也认的另一个名字、规则目录）。 都没有时为 null。 */
+private fun projectFooter(desc: HarnessDesc): String? {
+    val auto = Strings.setupMemoryAutoFooter(desc.short).takeIf { desc.caps.autoMemory }
+    val file =
+        if (desc.instructionsAltFile.isEmpty()) desc.instructionsFile
+        else Strings.setupMemoryFileOr(desc.instructionsFile, desc.instructionsAltFile)
+    val rules = desc.rulesDir.ifEmpty { null }?.let { Strings.setupMemoryRulesFooter(file, it) }
+    return listOfNotNull(auto, rules).joinToString("\n\n").ifEmpty { null }
+}
+
+/** 「自动记忆」或「规则」一组：自动记忆的开关、记忆目录或项目（工作区）、索引或工作区根目录的指令文件。 */
 @Composable
 private fun AutoMemoryGroup(
     o: MemoryOverview?,
@@ -215,7 +227,7 @@ private fun AutoMemoryGroup(
 ) {
     PreferenceGroup(
         title = if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryAuto(),
-        footer = if (desc.caps.autoMemory) Strings.setupMemoryAutoFooter(desc.short) else null,
+        footer = projectFooter(desc),
     ) {
         if (o == null) {
             item { ConfigLoadingRow() }
@@ -296,6 +308,15 @@ private fun PreferenceGroupScope.memoryLocationRows(
     }
 }
 
+/** 索引那一行说的是什么：有记忆索引的工具（[HarnessDesc.memoryIndexFile]）是记忆的索引，没有的是工作区根目录的指令文件。 */
+private fun indexSummary(index: ConfigFile, desc: HarnessDesc): String =
+    when {
+        desc.memoryIndexFile.isEmpty() && index.exists -> Strings.setupMemoryWorkspaceInstructions()
+        desc.memoryIndexFile.isEmpty() -> Strings.setupMemoryWorkspaceInstructionsMissing()
+        index.exists -> Strings.setupMemoryIndex()
+        else -> Strings.setupMemoryIndexMissing()
+    }
+
 private fun PreferenceGroupScope.memoryIndexRow(
     index: ConfigFile?,
     desc: HarnessDesc,
@@ -305,32 +326,34 @@ private fun PreferenceGroupScope.memoryIndexRow(
     val fileLabel =
         index.path.substringAfterLast('/').takeIf { it.isNotBlank() }
             ?: desc.memoryIndexFile.ifEmpty { desc.instructionsFile }
+    val hint =
+        if (desc.memoryIndexFile.isEmpty()) Strings.setupMemoryInstructionsHint()
+        else Strings.setupMemoryIndexHint()
     item {
         ArrowPreference(
             title = fileLabel,
-            summary =
-                if (index.exists) Strings.setupMemoryIndex() else Strings.setupMemoryIndexMissing(),
+            summary = indexSummary(index, desc),
             endActions = { if (index.exists) PreferenceValue(sizeText(index.size)) },
-            onClick = {
-                onOpen(
-                    MemoryTarget(
-                        index.path,
-                        fileLabel,
-                        fileLabel,
-                        Strings.setupMemoryIndexHint(),
-                    ),
-                )
-            },
+            onClick = { onOpen(MemoryTarget(index.path, fileLabel, fileLabel, hint)) },
         )
     }
 }
 
-/** 「记忆」一组：这个项目的每条记忆。 */
+/** 「记忆」一组：这个项目的每条记忆（列规则文件的工具是规则目录里的每个文件）。 */
 @Composable
-private fun MemoryFilesGroup(files: List<MemoryEntry>, onOpen: (MemoryTarget) -> Unit) {
+private fun MemoryFilesGroup(
+    files: List<MemoryEntry>,
+    desc: HarnessDesc,
+    onOpen: (MemoryTarget) -> Unit,
+) {
     PreferenceGroup(title = Strings.setupMemoryFiles(files.size)) {
         if (files.isEmpty()) {
-            item { ConfigEmptyRow(Strings.setupMemoryNone(), Strings.setupMemoryNoneSummary()) }
+            item {
+                ConfigEmptyRow(
+                    Strings.setupMemoryNone(),
+                    Strings.setupMemoryNoneSummary(desc.short),
+                )
+            }
         }
         files.forEach { entry ->
             item(key = entry.file) {

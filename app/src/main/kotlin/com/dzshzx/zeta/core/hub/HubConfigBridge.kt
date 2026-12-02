@@ -76,6 +76,10 @@ data class HubModelChoice(
     val value: String,
     val label: String,
     val id: String = "",
+    /**
+     * 完整 ID [id] 给人看的名字（中枢的 `chat.ReadableModel`：claude-opus-5-5 是 Opus 5.5，认不出时同 ID）；没有完整 ID 时为空。
+     */
+    val idName: String = "",
     val older: Boolean = false,
     val effortLevels: List<String>? = null,
     val orchestrator: Boolean = false,
@@ -100,6 +104,15 @@ data class HubModelChoices(
 
     val isUnknown: Boolean
         get() = source == SOURCE_UNKNOWN
+
+    /**
+     * 完整模型 ID [id] 给人看的名字（按模型存的思考强度说是哪个模型用）：清单里有这个 ID 时，中转用那一项的叫法，否则用中枢给的
+     * [HubModelChoice.idName]；清单里没有时照原样。
+     */
+    fun idName(id: String): String {
+        val choice = models.firstOrNull { it.id == id } ?: return id
+        return if (isRelay) choice.label else choice.idName.ifEmpty { id }
+    }
 
     companion object {
         const val SOURCE_HARNESS = "harness"
@@ -177,7 +190,13 @@ interface ConfigHubBridge {
         private val FORWARDED_PREFIXES =
             listOf("config.", "system.", "diag.", "storage.", "images.")
         private val FORWARDED_EXACT =
-            setOf("sessions.image", "sessions.export", "sessions.lookup", "conv.image")
+            setOf(
+                "sessions.image",
+                "sessions.export",
+                "sessions.lookup",
+                "conv.image",
+                "accounts.logout",
+            )
 
         /** 是否属于 `hub/mobile` `core` 路由允许透传给远端设备核心的方法。 */
         fun isForwardable(method: String): Boolean =
@@ -643,6 +662,7 @@ internal object HubConfigDecoder {
                     value = value.ifEmpty { id },
                     label = label,
                     id = id,
+                    idName = row.str("idName").orEmpty(),
                     older = row.flag("older"),
                     effortLevels = effortLevels,
                     orchestrator = row.flag("orchestrator"),

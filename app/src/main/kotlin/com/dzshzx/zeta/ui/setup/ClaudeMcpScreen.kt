@@ -17,6 +17,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessDesc
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.McpConnector
@@ -209,7 +210,7 @@ internal fun ClaudeMcpScreen(
         }
         val connectors = status?.connectors.orEmpty()
         if (connectors.isNotEmpty()) {
-            item(key = "connectors") { ConnectorsGroup(connectors) }
+            item(key = "connectors") { ConnectorsGroup(connectors, Harnesses.desc(harness)) }
         }
     }
 
@@ -272,17 +273,17 @@ private fun serverSummary(server: McpServer): String =
     (if (server.scope != "user") scopeLabel(server.scope) + " · " else "") +
         server.target().clipLine(36)
 
-/** 「Claude 账号的连接器」一组，只能看。 */
+/** 「<工具> 账号的连接器」一组，只能看：显示名由核心给，在哪管照工具描述的账号网站说（没有时不说）。 */
 @Composable
-private fun ConnectorsGroup(connectors: List<McpConnector>) {
+private fun ConnectorsGroup(connectors: List<McpConnector>, desc: HarnessDesc) {
     PreferenceGroup(
-        title = Strings.setupMcpConnectors(),
-        footer = Strings.setupClaudeManagedOnline(),
+        title = Strings.setupMcpConnectors(desc.short),
+        footer = desc.site.ifEmpty { null }?.let(Strings::setupManagedOnSite),
     ) {
         connectors.forEach {
             item(key = it.name) {
                 ValueRow(
-                    it.name.removePrefix("claude.ai "),
+                    it.label,
                     stateLabel(it.state),
                     color = stateColor(it.state),
                 )

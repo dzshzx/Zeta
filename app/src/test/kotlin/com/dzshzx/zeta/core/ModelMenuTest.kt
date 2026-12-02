@@ -22,36 +22,38 @@ internal val ReportedModelChoices: HubModelChoices =
         source = HubModelChoices.SOURCE_HARNESS,
         models =
             listOf(
-                    "opus" to "claude-opus-5-5",
-                    "fable" to "claude-fable-5-2",
-                    "sonnet" to "claude-sonnet-5-5",
-                    "haiku" to "claude-haiku-5-5",
+                    Triple("opus", "claude-opus-5-5", "Opus 5.5"),
+                    Triple("fable", "claude-fable-5-2", "Fable 5.2"),
+                    Triple("sonnet", "claude-sonnet-5-5", "Sonnet 5.5"),
+                    Triple("haiku", "claude-haiku-5-5", "Haiku 5.5"),
                 )
-                .map { (alias, resolved) ->
+                .map { (alias, resolved, name) ->
                     HubModelChoice(
                         value = alias,
-                        label = readableModelId(resolved),
+                        label = name,
                         id = resolved,
+                        idName = name,
                         older = false,
                         effortLevels = EffortLevels.map { it.first },
                     )
                 } +
                 listOf(
-                        "claude-opus-5",
-                        "claude-opus-4-8",
-                        "claude-opus-4-7",
-                        "claude-opus-4-6",
-                        "claude-fable-5-1",
-                        "claude-fable-5",
-                        "claude-sonnet-5",
-                        "claude-sonnet-4-6",
-                        "claude-haiku-4-5-20251001",
+                        "claude-opus-5" to "Opus 5",
+                        "claude-opus-4-8" to "Opus 4.8",
+                        "claude-opus-4-7" to "Opus 4.7",
+                        "claude-opus-4-6" to "Opus 4.6",
+                        "claude-fable-5-1" to "Fable 5.1",
+                        "claude-fable-5" to "Fable 5",
+                        "claude-sonnet-5" to "Sonnet 5",
+                        "claude-sonnet-4-6" to "Sonnet 4.6",
+                        "claude-haiku-4-5-20251001" to "Haiku 4.5",
                     )
-                    .map { id ->
+                    .map { (id, name) ->
                         HubModelChoice(
                             value = id,
-                            label = readableModelId(id),
+                            label = name,
                             id = id,
+                            idName = name,
                             older = true,
                             effortLevels = EffortLevels.map { it.first },
                         )
@@ -106,7 +108,7 @@ class ModelMenuTest {
         )
     }
 
-    /** `claudecfg.models` 解码保留全部字段（来源、旧版标记、思考强度档位、Orchestrator 预设名）。 */
+    /** `claudecfg.models` 解码保留全部字段（来源、旧版标记、完整 ID 的可读名、思考强度档位、Orchestrator 预设名）。 */
     @Test
     fun configDecoderPreservesFullHubModelChoices() {
         val raw =
@@ -135,6 +137,7 @@ class ModelMenuTest {
                       "value": "claude-opus-4-6",
                       "label": "Opus 4.6",
                       "id": "claude-opus-4-6",
+                      "idName": "Opus 4.6",
                       "older": true
                     }
                   ]
@@ -166,6 +169,8 @@ class ModelMenuTest {
         val older = decoded.models[2]
         assertTrue(older.older)
         assertNull(older.effortLevels)
+        assertEquals("Opus 4.6", older.idName)
+        assertEquals("", neon.idName)
 
         val unknown = HubConfigDecoder.decodeModels(ZetaHubProtocol.parseObject("""{}"""))
         assertTrue(unknown.isUnknown)

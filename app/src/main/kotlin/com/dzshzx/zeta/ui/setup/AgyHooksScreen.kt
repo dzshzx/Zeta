@@ -12,6 +12,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.HarnessDesc
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgyHookDraft
 import com.dzshzx.zeta.core.claude.AgyHookEntry
@@ -36,11 +38,22 @@ import top.yukonga.miuix.kmp.icon.extended.Add
 private val HookEvents =
     listOf("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
 
+/** 钩子页下面的说明：用户级、项目级钩子文件照工具描述说，描述里没给时不说。 */
+private fun hooksFooter(desc: HarnessDesc): String? =
+    if (desc.hooksFile.isEmpty() || desc.projectHooksFile.isEmpty()) null
+    else Strings.setupAgyHooksFooter(desc.hooksFile, desc.projectHooksFile)
+
 @Composable
-internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
+internal fun AgyHooksScreen(
+    hub: ConversationHub,
+    backend: String,
+    harness: String,
+    onBack: () -> Unit,
+) {
     val client = remember(hub, backend) { AgyConfigCore.of(hub, backend) }
     val cwd = hub.defaultCwd(backend)
     val state = rememberConfigState<AgyHooksView>()
+    val footer = hooksFooter(Harnesses.desc(harness))
     val view = state.value
     val working = state.working
     var editing by remember { mutableStateOf<AgyHookDraft?>(null) }
@@ -89,7 +102,7 @@ internal fun AgyHooksScreen(hub: ConversationHub, backend: String, onBack: () ->
         item(key = "hooks") {
             PreferenceGroup(
                 title = Strings.setupAgyHooksTitle(),
-                footer = Strings.setupAgyHooksFooter(),
+                footer = footer,
             ) {
                 when {
                     current == null -> item { ConfigLoadingRow() }

@@ -57,6 +57,11 @@ class SessionHandoffTest {
                 """{"status":"idle","hands_over":true,"app":"terminal","device":"","local":true}""",
             ),
         )
+        // 占着的是哪种工具
+        assertEquals(
+            Occupant("busy", handsOver = false, app = "agy", harness = "agy"),
+            occupant("""{"status":"busy","hands_over":false,"app":"agy","harness":"agy"}"""),
+        )
     }
 
     /** 用例同桌面版 handoff_test.go 的 TestOccupantPlace。 */
@@ -67,6 +72,7 @@ class SessionHandoffTest {
             val device: String?,
             val local: Boolean,
             val want: String?,
+            val harness: String? = null,
         )
         listOf(
                 Case("terminal", null, true, "本机终端里"),
@@ -83,9 +89,17 @@ class SessionHandoffTest {
                 Case("claude-desktop", null, true, "本机的 Claude 桌面版里"),
                 Case("sdk-ts", "work-pc", false, null),
                 Case(null, null, true, null),
+                // 工具自己的应用照工具描述的命令行名说，认不出是哪种工具时说不出
+                Case("agy", "work-pc", false, "work-pc 的 Antigravity CLI 里", harness = "agy"),
+                Case("agy", null, true, null, harness = "codex"),
+                Case("agy", null, true, null),
             )
             .forEach {
-                assertEquals(it.toString(), it.want, occupantPlace(it.app, it.device, it.local))
+                assertEquals(
+                    it.toString(),
+                    it.want,
+                    occupantPlace(it.app, it.device, it.local, it.harness),
+                )
             }
     }
 

@@ -17,7 +17,6 @@ import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.effortLabel
 import com.dzshzx.zeta.core.formatTokens
 import com.dzshzx.zeta.core.hub.HubModelChoices
-import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
@@ -36,18 +35,15 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 和那边终端里 /model、/effort 存为默认是同一份，所以每台主机各是各的。对话里选的只管那个对话，不改这里。
  */
 
-/** 还没读到对应工具的设置（环境没就绪、读失败）时三行灰着，写这一句。 */
-private val notRead: String
-    get() = notReadFor(Harnesses.CLAUDE)
-
+/** 还没读到工具 [harness] 的设置（环境没就绪、读失败）时几行灰着，写这一句。 */
 private fun notReadFor(harness: String): String =
     Strings.settingsDefaultsNotRead(Harnesses.title(harness))
 
 private fun builtinModelLabel(harness: String): String =
     Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
 
-private fun effortFooter(waiting: Boolean): String =
-    if (waiting) Strings.settingsDefaultsEffortFooterPending()
+private fun effortFooter(waiting: Boolean, harness: String): String =
+    if (waiting) Strings.settingsDefaultsEffortFooterPending(Harnesses.title(harness))
     else Strings.settingsDefaultsEffortFooter()
 
 /** 改主机 [backend] 上的一项默认值：在后台写那台的 settings.json，写成了更新 hub，没写成弹一句原因。 */
@@ -226,52 +222,56 @@ internal fun DefaultToolPermissionPreference(
     }
 }
 
-/** 「默认思考强度」：摘要列出各模型的设置，点开逐个模型改（[DefaultEffortScreen]）。 */
+/** 「默认思考强度」（思考强度分固定几档的工具 [harness]）：摘要列出各模型的设置，点开逐个模型改（[DefaultEffortScreen]）。 */
 @Composable
 internal fun DefaultEffortEntry(
     hub: ConversationHub,
     backend: String,
+    harness: String,
     onOpen: () -> Unit,
 ) {
-    val defaults = hub.claudeDefaults(backend)
+    val defaults = hub.claudeDefaults(backend, harness)
+    val choices = hub.modelChoices(backend, harness)
     ArrowPreference(
         title = Strings.settingsDefaultsEffort(),
-        summary = defaults?.let(::effortSummary) ?: notRead,
+        summary = defaults?.let { effortSummary(it, choices, harness) } ?: notReadFor(harness),
         enabled = defaults != null,
         onClick = onOpen,
     )
 }
 
 /**
- * 设置 › 一台主机 › 默认思考强度：每个模型一行，选的档写进 modelSettings.<完整模型 ID>.effortLevel（和 /effort 存为默认一样）， 「跟随 Claude
- * Code」是删掉这个模型的设置。还没拿到 Claude Code 的模型清单（这次打开 Zeta 后还没起过进程）时， 先列 settings.json
- * 里已有的模型；当前对话也在这台主机上时，同时让它把进程起好来要清单（和输入斜杠命令时一样，不产生请求）。 没设过的旧版本模型收在「更多模型」一行后面，点了才列出来。
+ * 设置 › 一台主机 › 默认思考强度（工具 [harness] 的）：每个模型一行，选的档写进那种工具按模型存的设置（终端里存为默认的同一份），
+ * 「跟随」是删掉这个模型的设置。还没拿到工具的模型清单（这次打开 Zeta 后还没起过进程）时，先列设置里已有的模型；当前对话也在这台主机上时，
+ * 同时让它把进程起好来要清单（和输入斜杠命令时一样，不产生请求）。没设过的旧版本模型收在「更多模型」一行后面，点了才列出来。
  */
 @Composable
 internal fun DefaultEffortScreen(
     hub: ConversationHub,
     backend: String,
+    harness: String,
     onBack: () -> Unit,
 ) {
-    val write = rememberDefaultsWriter(hub, backend)
-    val defaults = hub.claudeDefaults(backend)
-    val choices = hub.modelChoices(backend)
+    val write = rememberDefaultsWriter(hub, backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness)
+    val choices = hub.modelChoices(backend, harness)
     val waiting = choices.isUnknown
     var showOlder by remember { mutableStateOf(false) }
     val usable = hub.usable(backend)
-    LaunchedEffect(hub, backend, usable) {
-        if (usable) hub.ensureModelChoices(backend, Harnesses.CLAUDE)
+    LaunchedEffect(hub, backend, harness, usable) {
+        if (usable) hub.ensureModelChoices(backend, harness)
     }
     MiuixPage(title = Strings.settingsDefaultsEffort(), onBack = onBack) {
         item(key = "efforts") {
-            PreferenceGroup(footer = effortFooter(waiting)) {
+            PreferenceGroup(footer = effortFooter(waiting, harness)) {
                 if (defaults == null) {
-                    item { ArrowPreference(title = notRead, enabled = false) }
+                    item { ArrowPreference(title = notReadFor(harness), enabled = false) }
                 } else {
                     effortItems(
                         effortRows(choices, defaults),
                         showOlder,
                         { showOlder = true },
+                        harnessFollowLabel(harness),
                         write,
                     )
                 }
@@ -280,11 +280,12 @@ internal fun DefaultEffortScreen(
     }
 }
 
-/** 各模型一行，选的档交给 [write] 写进去；收起时（不 [showOlder]）收着的那些整组换成最后一行「更多模型」。 */
+/** 各模型一行（「跟随」叫 [followLabel]），选的档交给 [write] 写进去；收起时（不 [showOlder]）收着的那些整组换成最后一行「更多模型」。 */
 private fun PreferenceGroupScope.effortItems(
     rows: List<EffortRow>,
     showOlder: Boolean,
     onShowOlder: () -> Unit,
+    followLabel: String,
     write: (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit,
 ) {
     val (shown, folded) = rows.partition { showOlder || !it.older }
@@ -294,7 +295,7 @@ private fun PreferenceGroupScope.effortItems(
                 title = row.title,
                 choices = row.choices,
                 value = row.value,
-                followLabel = Strings.commonFollowClaudeCode(),
+                followLabel = followLabel,
             ) { level ->
                 write { setDefaultEffort(row.model, level) }
             }
@@ -341,7 +342,7 @@ internal fun effortRows(
         else
             EffortRow(
                 model = choice.id,
-                title = if (choices.isRelay) choice.label else readableModelId(choice.id),
+                title = choices.idName(choice.id),
                 choices = levels,
                 value = value,
                 older = choice.older && value == null,
@@ -350,7 +351,7 @@ internal fun effortRows(
     val others =
         defaults.efforts
             .filterKeys { id -> listed.none { it.id == id } }
-            .map { (id, level) -> EffortRow(id, readableModelId(id), EffortLevels, level) }
+            .map { (id, level) -> EffortRow(id, id, EffortLevels, level) }
     val rest =
         defaults.effort?.let {
             EffortRow(null, Strings.settingsDefaultsOtherModels(), EffortLevels, it)
@@ -358,15 +359,22 @@ internal fun effortRows(
     return rows + others + listOfNotNull(rest)
 }
 
-/** 「Opus 5.5 超高，Fable 5.2 高」；只有顶层的就是那一档，都没设时说由 Claude Code 定。 */
-internal fun effortSummary(defaults: ClaudeDefaults): String {
+/**
+ * 「Opus 5.5 超高，Fable 5.2 高」（模型名照中枢清单 [choices] 说，见 [HubModelChoices.idName]）；只有顶层的就是那一档，都没设时说由工具
+ * [harness] 定。
+ */
+internal fun effortSummary(
+    defaults: ClaudeDefaults,
+    choices: HubModelChoices,
+    harness: String,
+): String {
     val perModel =
         defaults.efforts.map { (model, level) ->
-            Strings.settingsDefaultsModelEffort(readableModelId(model), effortLabel(level) ?: level)
+            Strings.settingsDefaultsModelEffort(choices.idName(model), effortLabel(level) ?: level)
         }
     val rest = defaults.effort?.let { effortLabel(it) ?: it }
     return when {
-        perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset()
+        perModel.isEmpty() -> rest ?: Strings.settingsDefaultsEffortUnset(Harnesses.title(harness))
         rest == null -> perModel.joinToString(Strings.settingsDefaultsCommaSeparator())
         else ->
             (perModel +
@@ -389,11 +397,9 @@ internal fun hostDefaultsSummary(defaults: ClaudeDefaults, choices: HubModelChoi
     val name =
         when {
             model == null -> Strings.settingsDefaultsModel()
-            choice == null -> readableModelId(model)
-            choice.id.isNotEmpty() && !choices.isRelay -> {
-                val readable = readableModelId(choice.id)
-                if (readable != choice.id) readable else choice.label
-            }
+            choice == null -> model
+            choice.id.isNotEmpty() && !choices.isRelay ->
+                choice.idName.takeIf { it.isNotEmpty() && it != choice.id } ?: choice.label
             else -> choice.label
         }
     val effort = effortLabel(id?.let(defaults.efforts::get) ?: defaults.effort)

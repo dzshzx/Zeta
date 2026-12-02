@@ -51,8 +51,8 @@ class DiagScriptsTest {
                     {"kind": "finished", "path": "$home/.cache/zeta-dev/stderr/20261119-095820-k0.log", "size": 100, "modified": 1795053500500},
                     {"kind": "finished", "path": "$home/.cache/zeta-dev/stderr/20261119-095950-k2.log", "size": 300, "modified": 1795053590250},
                     {"kind": "running", "path": "$home/.cache/zeta-dev/hosts/k1/err.log", "size": 2048, "modified": 1795053600000, "title": "修一下 bug"},
-                    {"kind": "debug", "path": "$home/.claude/debug/abc.txt", "size": 70000, "modified": 1795053000000},
-                    {"kind": "debug", "path": "$home/.gemini/antigravity-cli/log/run.log", "size": 512, "modified": 1795053100000},
+                    {"kind": "debug", "path": "$home/.claude/debug/abc.txt", "size": 70000, "modified": 1795053000000, "harness": "claude"},
+                    {"kind": "debug", "path": "$home/.gemini/antigravity-cli/log/run.log", "size": 512, "modified": 1795053100000, "harness": "agy"},
                     {"kind": "weird", "path": "/x", "size": 1, "modified": 1},
                     {"kind": "debug", "path": "relative/bad.log", "size": 1, "modified": 1}
                   ]
@@ -81,6 +81,12 @@ class DiagScriptsTest {
             listOf("run.log", "abc.txt"),
             files.filter { it.kind == LogKind.Debug }.map { it.name },
         )
+        // 属于哪种工具照核心给的
+        assertEquals(
+            listOf("agy", "claude"),
+            files.filter { it.kind == LogKind.Debug }.map { it.harness },
+        )
+        assertEquals("", files.first().harness)
     }
 
     @Test
@@ -99,8 +105,17 @@ class DiagScriptsTest {
             LogFile(LogKind.Running, "$home/.cache/zeta-dev/hosts/k1/err.log", 10, 0, "标题")
         val finished =
             LogFile(LogKind.Finished, "$home/.cache/zeta-dev/stderr/20261119-k0.log", 100_000, 0)
-        val debug = LogFile(LogKind.Debug, "$home/.claude/debug/a b.txt", 10, 0)
-        val agy = LogFile(LogKind.Debug, "$home/.gemini/antigravity-cli/log/session.log", 10, 0)
+        val debug = LogFile(LogKind.Debug, "$home/.claude/debug/a b.txt", 10, 0, harness = "claude")
+        val agy =
+            LogFile(
+                LogKind.Debug,
+                "$home/.gemini/antigravity-cli/log/session.log",
+                10,
+                0,
+                harness = "agy",
+            )
+        // 核心没给工具名的调试日志放在 debug/ 下
+        val unknown = LogFile(LogKind.Debug, "$home/elsewhere/x.log", 10, 0)
         val files =
             DiagBundle.files(
                 info = "Zeta 0.6.21",
@@ -112,6 +127,7 @@ class DiagScriptsTest {
                         finished to "x",
                         debug to "{\"accessToken\":\"fake-token-3\"}",
                         agy to "agy ok",
+                        unknown to "?",
                     ),
             )
         assertEquals(
@@ -122,7 +138,8 @@ class DiagScriptsTest {
                 "claude-stderr/running/k1.log",
                 "claude-stderr/20261119-k0.log",
                 "claude-debug/a_b.txt",
-                "agy-log/session.log",
+                "agy-debug/session.log",
+                "debug/x.log",
             ),
             files.keys.toList(),
         )
@@ -137,8 +154,8 @@ class DiagScriptsTest {
 
     @Test
     fun duplicateNamesGetANumber() {
-        val a = LogFile(LogKind.Debug, "$home/.claude/debug/a:b.txt", 1, 0)
-        val b = LogFile(LogKind.Debug, "$home/.claude/debug/a;b.txt", 1, 0)
+        val a = LogFile(LogKind.Debug, "$home/.claude/debug/a:b.txt", 1, 0, harness = "claude")
+        val b = LogFile(LogKind.Debug, "$home/.claude/debug/a;b.txt", 1, 0, harness = "claude")
         assertEquals(
             listOf("claude-debug/a_b.txt", "claude-debug/a_b-2.txt"),
             DiagBundle.files("", "", "", mapOf(a to "1", b to "2")).keys.drop(3),

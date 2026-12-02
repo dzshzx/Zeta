@@ -87,7 +87,9 @@ internal fun LinuxScreen(
     var editing by remember { mutableStateOf<LinuxEdit?>(null) }
     var lastEditing by remember { mutableStateOf(LinuxEdit.Rootfs) }
     var draft by remember { mutableStateOf("") }
-    var confirmLogout by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf<String?>(null) }
+    var lastLogout by remember { mutableStateOf(Harnesses.DEFAULT) }
+    confirmLogout?.let { lastLogout = it }
     var removing by remember { mutableStateOf<String?>(null) }
     var lastRemoving by remember { mutableStateOf("go") }
     removing?.let { lastRemoving = it }
@@ -137,15 +139,15 @@ internal fun LinuxScreen(
                 onDismissRequest = { removing = null },
             )
             ConfirmDialog(
-                show = confirmLogout,
+                show = confirmLogout != null,
                 title = Strings.setupLogout(),
-                summary = Strings.setupLogoutSummary(),
+                summary = Strings.setupLogoutSummary(Harnesses.cliName(lastLogout)),
                 confirmText = Strings.setupLogoutConfirm(),
                 onConfirm = {
-                    confirmLogout = false
-                    hub.environment.logout()
+                    confirmLogout?.let(hub.environment::logout)
+                    confirmLogout = null
                 },
-                onDismissRequest = { confirmLogout = false },
+                onDismissRequest = { confirmLogout = null },
             )
         },
     ) {
@@ -169,7 +171,7 @@ internal fun LinuxScreen(
                 onOpenImage = onOpenImage,
                 onOpenLogin = onOpenLogin,
                 onOpenAgyLogin = { agyLogin = true },
-                onLogout = { confirmLogout = true },
+                onLogout = { confirmLogout = it },
             )
         }
 
@@ -333,7 +335,7 @@ private fun LazyListScope.readyItems(
     onOpenImage: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenAgyLogin: () -> Unit,
-    onLogout: () -> Unit,
+    onLogout: (String) -> Unit,
 ) {
     val health = hub.environment.health
     item(key = "health") { HealthGroup(hub, health, maintenanceRunning) }
@@ -382,7 +384,7 @@ private fun LazyListScope.readyItems(
         ClaudeGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
     item(key = "agy") {
-        AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenAgyLogin)
+        AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenAgyLogin, onLogout = onLogout)
     }
 }
 
@@ -478,26 +480,27 @@ private fun sshSummary(ssh: SshStatus?): String =
         else -> Strings.setupSshNotRunning()
     }
 
-/** 「Claude Code」一组：版本、更新、账号、退出登录。 */
+/** 「Claude Code」一组：版本、更新、账号、退出登录（[onLogout] 带上工具名）。 */
 @Composable
 private fun ClaudeGroup(
     hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
     onOpenLogin: () -> Unit,
-    onLogout: () -> Unit,
+    onLogout: (String) -> Unit,
 ) {
+    val harness = Harnesses.CLAUDE
     CliEnvGroup(
-        title = "Claude Code",
+        title = Harnesses.cliName(harness),
         version = health?.claude,
         missing = health != null && health.claude.isBlank(),
-        account = hub.environment.account(Harnesses.CLAUDE),
+        account = hub.environment.account(harness),
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning,
         onInstall = hub.environment::installClaude,
         onUpdate = hub.environment::updateClaude,
         onOpenLogin = onOpenLogin,
-        onLogout = onLogout,
+        onLogout = { onLogout(harness) },
     )
 }
 
@@ -782,6 +785,7 @@ internal fun LoginScreen(
                     state = state,
                     code = code,
                     takesUrl = desc.loginTakesUrl,
+                    provider = desc.provider,
                     onCodeChange = {
                         code = it
                         flow.clearNotice()
@@ -852,11 +856,14 @@ private fun LoginStatusGroup(account: AccountStatus?, title: String) {
     }
 }
 
-/** 等授权码和验证中的两步：打开或复制登录页，贴回授权码后完成登录。 */
+/**
+ * 等授权码和验证中的两步：打开或复制登录页，贴回授权码（[takesUrl] 时也可以是跳转后的网址）后完成登录。用哪家的账号登录照工具描述的 [provider] 说，没有时说「要添加的账号」。
+ */
 private fun LazyListScope.loginCodeItems(
     state: LoginState,
     code: String,
     takesUrl: Boolean,
+    provider: String,
     onCodeChange: (String) -> Unit,
     onOpen: (String) -> Unit,
     onCopy: (String) -> Unit,
@@ -867,8 +874,11 @@ private fun LazyListScope.loginCodeItems(
         PreferenceGroup(
             title = Strings.setupLoginStep1(),
             footer =
-                if (takesUrl) Strings.setupLoginStep1UrlFooter()
-                else Strings.setupLoginStep1Footer(),
+                Strings.setupLoginStep1Footer(
+                    provider.ifEmpty { null }?.let(Strings::setupLoginAccountOf)
+                        ?: Strings.setupLoginAccountToAdd(),
+                    if (takesUrl) "url" else "code",
+                ),
         ) {
             item {
                 ArrowPreference(

@@ -239,6 +239,8 @@ class ClaudeConfigCoreTest {
         val original = client.agents().single()
         assertEquals("team/reviewer.md", original.file)
         assertEquals(listOf("Read", "Grep"), original.tools)
+        // 叫法由核心按工具描述给（同下标）
+        assertEquals(listOf("读取文件", "在文件中搜索"), original.toolLabels)
         assertEquals(listOf("color"), original.extraKeys)
         assertEquals("low", original.effort)
         assertTrue(original.sha.isNotEmpty())
@@ -399,6 +401,7 @@ class ClaudeConfigCoreTest {
         val status = client.mcpStatus(home.path)
         assertEquals("connected", status.of("user", "remote")?.state)
         assertEquals("claude.ai Gmail", status.connectors.single().name)
+        assertEquals("Gmail", status.connectors.single().label)
         assertEquals("auth", status.connectors.single().state.state)
 
         // stdio 的经登录 shell 起，名字前缀来自配置里的环境变量
@@ -422,7 +425,7 @@ class ClaudeConfigCoreTest {
     @Test
     fun mcpNamesFollowClaudeCode() {
         assertEquals("mcp__phone", McpNames.server("phone"))
+        assertEquals("mcp__phone__schedule_list", McpNames.tool("phone", "schedule_list"))
         assertEquals("mcp__my_server__ping", McpNames.tool("my.server", "ping"))
-        assertEquals("mcp__claude_ai_Gmail", McpNames.server("claude.ai Gmail"))
     }
 }

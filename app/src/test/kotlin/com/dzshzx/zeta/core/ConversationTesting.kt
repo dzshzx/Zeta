@@ -225,7 +225,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
                         else
                             (menu.orchestrators + menu.latest + menu.older)
                                 .firstOrNull { it.value == chosen }
-                                ?.name ?: readableModelId(chosen)
+                                ?.name ?: chosen
                     prev.copy(
                         model = value?.ifEmpty { null },
                         composerModel = menu.copy(chosen = chosen, chosenName = chosenName),

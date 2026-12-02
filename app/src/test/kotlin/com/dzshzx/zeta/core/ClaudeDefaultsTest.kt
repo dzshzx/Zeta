@@ -205,8 +205,9 @@ class ClaudeDefaultsTest {
             "默认模型",
             hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), HubModelChoices.UNKNOWN),
         )
+        // 清单里找不到的模型照原样写 ID
         assertEquals(
-            "Opus 5.5 · 超高",
+            "claude-opus-5-5 · 超高",
             hostDefaultsSummary(
                 ClaudeDefaults("claude-opus-5-5", null, efforts, null),
                 HubModelChoices.UNKNOWN,
@@ -216,11 +217,19 @@ class ClaudeDefaultsTest {
 
     @Test
     fun effortSummaryReadsPerModel() {
+        val choices = Fixtures.modelChoices
         assertEquals(
             "未设置，使用 Claude Code 默认值",
-            effortSummary(ClaudeDefaults(null, null, emptyMap(), null)),
+            effortSummary(ClaudeDefaults(null, null, emptyMap(), null), choices, Harnesses.CLAUDE),
         )
-        assertEquals("高", effortSummary(ClaudeDefaults(null, null, emptyMap(), "high")))
+        assertEquals(
+            "高",
+            effortSummary(
+                ClaudeDefaults(null, null, emptyMap(), "high"),
+                choices,
+                Harnesses.CLAUDE,
+            ),
+        )
         assertEquals(
             "Opus 5.5 超高，Fable 5.2 高",
             effortSummary(
@@ -230,12 +239,16 @@ class ClaudeDefaultsTest {
                     mapOf("claude-opus-5-5" to "xhigh", "claude-fable-5-2" to "high"),
                     null,
                 ),
+                choices,
+                Harnesses.CLAUDE,
             ),
         )
         assertEquals(
             "Opus 5.5 超高，其他模型 中",
             effortSummary(
                 ClaudeDefaults(null, null, mapOf("claude-opus-5-5" to "xhigh"), "medium"),
+                choices,
+                Harnesses.CLAUDE,
             ),
         )
     }
@@ -251,11 +264,18 @@ class ClaudeDefaultsTest {
                 source = HubModelChoices.SOURCE_HARNESS,
                 models =
                     listOf(
-                        HubModelChoice("opus", "Opus", "claude-opus-5-5", effortLevels = all),
+                        HubModelChoice(
+                            "opus",
+                            "Opus",
+                            "claude-opus-5-5",
+                            "Opus 5.5",
+                            effortLevels = all,
+                        ),
                         HubModelChoice(
                             "fable",
                             "Fable",
                             "claude-fable-5-2",
+                            "Fable 5.2",
                             effortLevels = listOf("low", "high"),
                         ),
                         HubModelChoice("lite", "Lite", "claude-lite-1", effortLevels = emptyList()),
@@ -274,7 +294,11 @@ class ClaudeDefaultsTest {
             listOf("claude-opus-5-5", "claude-fable-5-2", "claude-fable-5-1", null),
             rows.map { it.model },
         )
-        assertEquals(listOf("Opus 5.5", "Fable 5.2", "Fable 5.1", "其他模型"), rows.map { it.title })
+        // 清单里没有的（claude-fable-5-1）照原样写 ID
+        assertEquals(
+            listOf("Opus 5.5", "Fable 5.2", "claude-fable-5-1", "其他模型"),
+            rows.map { it.title },
+        )
         assertEquals(listOf("xhigh", null, "high", "medium"), rows.map { it.value })
         assertEquals(listOf("low" to "低", "high" to "高"), rows[1].choices)
         // 还没拿到清单：只列设过的

@@ -224,21 +224,6 @@ data class ToolStep(
         get() = status == ToolStatus.Running
 }
 
-private val ModelId = Regex("claude-([a-z]+)-(\\d+(?:-\\d{1,2})*)(?:-\\d{8})?(\\[1m])?")
-
-/**
- * Claude Code 报的完整模型
- * ID（claude-opus-5-5、claude-haiku-4-5-20251001、claude-opus-5-5[1m]）写成人看的名字；认不出的原样。
- */
-fun readableModelId(id: String): String {
-    val match = ModelId.matchEntire(id) ?: return id
-    val (family, version, wide) = match.destructured
-    return family.replaceFirstChar { it.uppercase() } +
-        " " +
-        version.replace('-', '.') +
-        if (wide.isNotEmpty()) " (1M)" else ""
-}
-
 /** 历史会话的概要（来自 ~/.claude/projects 下的记录文件）。 */
 @Immutable
 data class SessionSummary(

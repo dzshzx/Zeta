@@ -429,23 +429,32 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             checkHealth()
         }
 
-    fun logout() =
-        runMaintenance(
-            Strings.coreMaintainLogout(),
-            asRoot = false,
-            command = "exec claude auth logout",
-        ) {
-            refreshAccount()
+    /**
+     * 退出本机工具 [harness] 在用的登录：怎么退由核心定（`accounts.logout`，经中枢转发），进度和结果照别的维护显示在维护卡片上， 没退成时卡片上是核心给的原因。
+     */
+    fun logout(harness: String) {
+        if (settings.env == null || maintenance?.running == true) return
+        val title = Strings.coreMaintainLogout()
+        maintenance = Maintenance(title, running = true, detail = "")
+        hub.onActivityChanged()
+        thread(name = "zeta-logout", isDaemon = true) {
+            val problem = runCatching {
+                hub.logoutAccount(Backends.LOCAL, harness)
+            }
+                .exceptionOrNull()
+            main.post {
+                maintenance =
+                    Maintenance(
+                        title,
+                        running = false,
+                        detail = problem?.let { it.message ?: Strings.coreFailed() }.orEmpty(),
+                        ok = problem == null,
+                    )
+                hub.onActivityChanged()
+                refreshAccount()
+            }
         }
-
-    fun logoutAgy() =
-        runMaintenance(
-            Strings.coreMaintainLogout(),
-            asRoot = false,
-            command = "rm -f \"\$HOME/.gemini/antigravity-cli/antigravity-oauth-token\"",
-        ) {
-            refreshAccount()
-        }
+    }
 
     fun dismissMaintenance() {
         if (maintenance?.running == false) maintenance = null

@@ -22,6 +22,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.BackgroundStart
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
@@ -229,7 +230,7 @@ internal object PermissionHealth {
                         false,
                     )
             },
-            // Claude Code 运行在 Debian 环境里；安装和登录都在 Linux 环境页
+            // 命令行工具运行在 Debian 环境里；安装和登录都在 Linux 环境页。登录看的是手机上新对话默认用的那种工具
             when (setup) {
                 SetupState.Checking ->
                     PermissionItem(
@@ -259,13 +260,14 @@ internal object PermissionHealth {
                         false,
                     )
                 SetupState.Ready -> {
-                    val account = hub.environment.account(Harnesses.CLAUDE)
+                    val harness = hub.defaultHarness(Backends.LOCAL)
+                    val account = hub.environment.account(harness)
                     val user = hub.settings.env?.user
                     if (account != null && !account.loggedIn) {
                         PermissionItem(
                             PermissionId.Linux,
                             Strings.settingsTitleLinux(),
-                            Strings.settingsPermLinuxSignIn(),
+                            Strings.settingsPermLinuxSignIn(Harnesses.shortTitle(harness)),
                             Strings.settingsAccountsSignedOut(),
                             PermissionStatus.Attention,
                             false,
