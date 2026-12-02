@@ -84,31 +84,30 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 //
 // 全部替换看 ReplaceAll（改多处时每一处也看）。
 func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff {
-	t, ok := harnessdef.ToolNamed(name)
-	if !ok || (t.Kind != harnessdef.ToolWrite && t.Kind != harnessdef.ToolEdit && t.Kind != harnessdef.ToolMultiEdit) {
+	t, _ := harnessdef.ToolNamed(name)
+	var change func(harnessdef.Tool, string, map[string]any, bool) *Diff
+	switch t.Kind {
+	case harnessdef.ToolWrite:
+		change = writeAsNewFile
+	case harnessdef.ToolEdit:
+		change = singleEditChange
+	case harnessdef.ToolMultiEdit:
+		change = multiEditChange
+	default:
 		return nil
 	}
 	path := firstNonEmpty(input, t.Path...)
 	if path == "" {
 		return nil
 	}
-	write := t.Kind == harnessdef.ToolWrite
 	if patch != nil && (len(patch.Hunks) > 0 || patch.Created) {
 		return patchDiff(t, path, input, patch, clipped)
 	}
-	if patch != nil && write {
+	if patch != nil && t.Kind == harnessdef.ToolWrite {
 		// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
 		return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
 	}
-	var p *Diff
-	switch t.Kind {
-	case harnessdef.ToolWrite:
-		p = writeAsNewFile(t, path, input, clipped)
-	case harnessdef.ToolEdit:
-		p = singleEditChange(t, path, input, clipped)
-	case harnessdef.ToolMultiEdit:
-		p = multiEditChange(t, path, input, clipped)
-	}
+	p := change(t, path, input, clipped)
 	if p == nil || (len(p.Hunks) == 0 && !p.Created) {
 		return nil
 	}

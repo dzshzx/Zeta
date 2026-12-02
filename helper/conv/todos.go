@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
@@ -94,14 +95,15 @@ func (b *todoBoard) apply(s *transcript.Step) {
 	if s.Status == transcript.ToolFailed || json.Unmarshal(s.Input, &input) != nil || input == nil {
 		return
 	}
-	switch s.Name {
-	case "TaskCreate":
+	t, _ := harnessdef.ToolNamed(s.Name)
+	switch t.Kind {
+	case harnessdef.ToolTaskCreate:
 		b.create(s, input)
-	case "TaskUpdate":
+	case harnessdef.ToolTaskUpdate:
 		b.update(input)
-	case "TodoWrite":
+	case harnessdef.ToolTodos:
 		b.written = todoWrite(input)
-	case "update_steps":
+	case harnessdef.ToolSteps:
 		b.written = updateSteps(input)
 	}
 }

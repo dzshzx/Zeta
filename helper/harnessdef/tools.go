@@ -1,6 +1,7 @@
 package harnessdef
 
 import (
+	"slices"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/locales"
@@ -36,7 +37,8 @@ const (
 	ToolManageSubagent ToolKind = "manage_subagent"
 	// ToolSendMessage 给别的代理发消息：Label 是收件方，Text 是消息。
 	ToolSendMessage ToolKind = "send_message"
-	// ToolTodos 整份写待办清单（参数 todos），ToolTaskCreate、ToolTaskUpdate、ToolTaskList、ToolTaskGet 是逐条管的待办。
+	// ToolTodos 整份写待办清单，ToolTaskCreate、ToolTaskUpdate、ToolTaskList、ToolTaskGet 是逐条管的待办；只有一种工具有，
+	// 参数在认它们的地方读（helper/transcript 的标题、helper/conv 的待办清单）。
 	ToolTodos      ToolKind = "todos"
 	ToolTaskCreate ToolKind = "task_create"
 	ToolTaskUpdate ToolKind = "task_update"
@@ -91,8 +93,8 @@ type Tool struct {
 	// Image：读的是图片时结果里带着那张图（ToolRead）。
 	Image bool
 
-	// said 是 Subagent 编辑页上的叫法（工具描述的 Tools），为空的不列进描述；common 的是那页上逐个勾选的常用工具。
-	said   locales.Msg
+	// shown 是 Subagent 编辑页上的叫法（工具描述的 Tools），为空的不列进描述；common 的是那页上逐个勾选的常用工具。
+	shown  locales.Msg
 	common bool
 }
 
@@ -101,13 +103,9 @@ type Tool struct {
 func (t Tool) SummaryKeys() []string {
 	switch t.Kind {
 	case ToolSubagent, ToolManageSubagent, ToolSendMessage, ToolManageTask:
-		return concat(t.Label, t.Text)
+		return slices.Concat(t.Label, t.Text)
 	}
-	return concat(t.Text, t.Path)
-}
-
-func concat(a, b []string) []string {
-	return append(append([]string(nil), a...), b...)
+	return slices.Concat(t.Text, t.Path)
 }
 
 // ToolNamed 是工具调用名 name 在哪种工具的表里、怎么认（各工具的 Tools 合起来查）；都不认识时 ok 为假（MCP 工具、
@@ -131,28 +129,23 @@ var toolIndex = sync.OnceValue(func() map[string]Tool {
 func infoTools(tools []Tool) []sessionproto.HarnessTool {
 	var out []sessionproto.HarnessTool
 	for _, t := range tools {
-		if t.said.Key == "" {
+		if t.shown.Key == "" {
 			continue
 		}
-		out = append(out, sessionproto.HarnessTool{Name: t.Name, Label: t.said.In(""), LabelCode: t.said.Key, Common: t.common})
+		out = append(out, sessionproto.HarnessTool{Name: t.Name, Label: t.shown.In(""), LabelCode: t.shown.Key, Common: t.common})
 	}
 	return out
 }
 
-// tool 是表里的一行；named、common 补上叫法。
+// tool 是表里的一行，called 补上叫法。
 func tool(name string, kind ToolKind, keys Tool) Tool {
 	keys.Name, keys.Kind = name, kind
 	return keys
 }
 
-func (t Tool) named(said locales.Msg) Tool {
-	t.said = said
-	return t
-}
-
-func (t Tool) asCommon(said locales.Msg) Tool {
-	t = t.named(said)
-	t.common = true
+// called 是叫法为 shown 的这一行；common 的是 Subagent 编辑页上逐个勾选的。
+func (t Tool) called(shown locales.Msg, common bool) Tool {
+	t.shown, t.common = shown, common
 	return t
 }
 
@@ -160,18 +153,18 @@ func (t Tool) asCommon(said locales.Msg) Tool {
 func (claude) Tools() []Tool { return claudeTools }
 
 var claudeTools = []Tool{
-	tool("Read", ToolRead, Tool{Path: []string{"file_path"}, Image: true}).asCommon(locales.M("harnessToolRead")),
+	tool("Read", ToolRead, Tool{Path: []string{"file_path"}, Image: true}).called(locales.M("harnessToolRead"), true),
 	tool("Edit", ToolEdit, Tool{Path: []string{"file_path"}, Edits: [][2]string{{"old_string", "new_string"}},
-		ReplaceAll: []string{"replace_all"}}).asCommon(locales.M("harnessToolEdit")),
-	tool("Write", ToolWrite, Tool{Path: []string{"file_path"}, Content: []string{"content"}}).asCommon(locales.M("harnessToolWrite")),
-	tool("Glob", ToolGlob, Tool{Text: []string{"pattern"}}).asCommon(locales.M("harnessToolGlob")),
-	tool("Grep", ToolGrep, Tool{Text: []string{"pattern"}}).asCommon(locales.M("harnessToolGrep")),
-	tool("Bash", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}).asCommon(locales.M("harnessToolBash")),
-	tool("WebFetch", ToolWebFetch, Tool{Text: []string{"url"}, Extra: []string{"prompt"}}).asCommon(locales.M("harnessToolWebFetch")),
-	tool("WebSearch", ToolWebSearch, Tool{Text: []string{"query"}}).asCommon(locales.M("harnessToolWebSearch")),
+		ReplaceAll: []string{"replace_all"}}).called(locales.M("harnessToolEdit"), true),
+	tool("Write", ToolWrite, Tool{Path: []string{"file_path"}, Content: []string{"content"}}).called(locales.M("harnessToolWrite"), true),
+	tool("Glob", ToolGlob, Tool{Text: []string{"pattern"}}).called(locales.M("harnessToolGlob"), true),
+	tool("Grep", ToolGrep, Tool{Text: []string{"pattern"}}).called(locales.M("harnessToolGrep"), true),
+	tool("Bash", ToolCommand, Tool{Label: []string{"description"}, Text: []string{"command"}}).called(locales.M("harnessToolBash"), true),
+	tool("WebFetch", ToolWebFetch, Tool{Text: []string{"url"}, Extra: []string{"prompt"}}).called(locales.M("harnessToolWebFetch"), true),
+	tool("WebSearch", ToolWebSearch, Tool{Text: []string{"query"}}).called(locales.M("harnessToolWebSearch"), true),
 	tool("NotebookEdit", ToolEdit, Tool{Path: []string{"notebook_path"}, Content: []string{"new_source"},
-		Edits: [][2]string{{"old_source", "new_source"}, {"old_string", "new_string"}}}).asCommon(locales.M("harnessToolNotebookEdit")),
-	tool("Skill", ToolSkill, Tool{Text: []string{"skill", "command"}}).asCommon(locales.M("harnessToolSkill")),
+		Edits: [][2]string{{"old_source", "new_source"}, {"old_string", "new_string"}}}).called(locales.M("harnessToolNotebookEdit"), true),
+	tool("Skill", ToolSkill, Tool{Text: []string{"skill", "command"}}).called(locales.M("harnessToolSkill"), true),
 	tool("MultiEdit", ToolMultiEdit, Tool{Path: []string{"file_path"}, Chunks: []string{"edits"},
 		Edits: [][2]string{{"old_string", "new_string"}}, ReplaceAll: []string{"replace_all"}}),
 	tool("Task", ToolSubagent, claudeSubagent),
@@ -202,39 +195,39 @@ var (
 )
 
 var agyTools = []Tool{
-	tool("read_file", ToolRead, agyImage).asCommon(locales.M("harnessToolRead")),
-	tool("edit_file", ToolEdit, agyEdit).asCommon(locales.M("harnessToolEdit")),
-	tool("write_file", ToolWrite, agyWrite).asCommon(locales.M("harnessToolWrite")),
-	tool("find_by_name", ToolGlob, Tool{Text: []string{"Pattern", "pattern"}, Path: []string{"SearchDirectory"}}).asCommon(locales.M("harnessToolGlob")),
-	tool("grep_search", ToolGrep, Tool{Text: []string{"Query", "query", "pattern"}, Path: []string{"SearchPath"}}).asCommon(locales.M("harnessToolGrep")),
+	tool("read_file", ToolRead, agyImage).called(locales.M("harnessToolRead"), true),
+	tool("edit_file", ToolEdit, agyEdit).called(locales.M("harnessToolEdit"), true),
+	tool("write_file", ToolWrite, agyWrite).called(locales.M("harnessToolWrite"), true),
+	tool("find_by_name", ToolGlob, Tool{Text: []string{"Pattern", "pattern"}, Path: []string{"SearchDirectory"}}).called(locales.M("harnessToolGlob"), true),
+	tool("grep_search", ToolGrep, Tool{Text: []string{"Query", "query", "pattern"}, Path: []string{"SearchPath"}}).called(locales.M("harnessToolGrep"), true),
 	tool("run_command", ToolCommand, Tool{Label: []string{"toolSummary", "description"},
-		Text: []string{"CommandLine", "command"}}).asCommon(locales.M("harnessToolBash")),
-	tool("search_web", ToolWebSearch, Tool{Text: []string{"query", "Query"}, Extra: []string{"domain"}}).asCommon(locales.M("harnessToolWebSearch")),
+		Text: []string{"CommandLine", "command"}}).called(locales.M("harnessToolBash"), true),
+	tool("search_web", ToolWebSearch, Tool{Text: []string{"query", "Query"}, Extra: []string{"domain"}}).called(locales.M("harnessToolWebSearch"), true),
 	tool("invoke_subagent", ToolSubagent, Tool{Label: []string{"Role", "description", "TypeName", "Prompt", "prompt"},
-		Text: []string{"Prompt", "prompt"}}).asCommon(locales.M("harnessToolSubagent")),
-	tool("ask_question", ToolAsk, Tool{}).asCommon(locales.M("harnessToolAsk")),
-	tool("update_steps", ToolSteps, Tool{}).asCommon(locales.M("harnessToolSteps")),
-	tool("view_file", ToolRead, agyImage).named(locales.M("harnessToolRead")),
-	tool("view_file_outline", ToolRead, agyRead).named(locales.M("harnessToolOutline")),
-	tool("view_code_item", ToolRead, agyRead).named(locales.M("harnessToolSymbol")),
-	tool("replace_file_content", ToolEdit, agyEdit).named(locales.M("harnessToolEdit")),
+		Text: []string{"Prompt", "prompt"}}).called(locales.M("harnessToolSubagent"), true),
+	tool("ask_question", ToolAsk, Tool{}).called(locales.M("harnessToolAsk"), true),
+	tool("update_steps", ToolSteps, Tool{}).called(locales.M("harnessToolSteps"), true),
+	tool("view_file", ToolRead, agyImage).called(locales.M("harnessToolRead"), false),
+	tool("view_file_outline", ToolRead, agyRead).called(locales.M("harnessToolOutline"), false),
+	tool("view_code_item", ToolRead, agyRead).called(locales.M("harnessToolSymbol"), false),
+	tool("replace_file_content", ToolEdit, agyEdit).called(locales.M("harnessToolEdit"), false),
 	tool("multi_replace_file_content", ToolMultiEdit, Tool{Path: agyPath, Chunks: []string{"ReplacementChunks", "edits"},
-		Edits: agyEdits, ReplaceAll: agyAll}).named(locales.M("harnessToolEdit")),
-	tool("write_to_file", ToolWrite, agyWrite).named(locales.M("harnessToolWrite")),
-	tool("list_dir", ToolRead, agyRead).named(locales.M("harnessToolListDir")),
-	tool("read_url_content", ToolWebFetch, Tool{Text: []string{"Url", "url"}}).named(locales.M("harnessToolWebFetch")),
-	tool("define_subagent", ToolManageSubagent, agyManageSubagent).named(locales.M("harnessToolDefineSubagent")),
-	tool("manage_subagents", ToolManageSubagent, agyManageSubagent).named(locales.M("harnessToolManageSubagents")),
-	tool("send_message", ToolSendMessage, Tool{Label: []string{"Recipient"}, Text: []string{"Message", "message"}}).named(locales.M("harnessToolSendMessage")),
-	tool("exit_plan_mode", ToolPlan, Tool{Text: []string{"plan"}}).named(locales.M("harnessToolSubmitPlan")),
-	tool("swarm", ToolSwarm, Tool{}).named(locales.M("harnessToolSwarm")),
-	tool("manage_task", ToolManageTask, agyManageTask).named(locales.M("harnessToolManageTask")),
-	tool("command_status", ToolManageTask, agyManageTask).named(locales.M("harnessToolCommandStatus")),
-	tool("schedule", ToolSchedule, Tool{Text: []string{"Prompt"}}).named(locales.M("harnessToolSchedule")),
-	tool("run_workflow", ToolWorkflow, Tool{Text: []string{"Description"}, Path: []string{"ScriptPath"}}).named(locales.M("harnessToolWorkflow")),
-	tool("call_mcp_tool", ToolCallMcp, Tool{}).named(locales.M("harnessToolMcp")),
-	tool("list_resources", ToolMcpResource, agyMcpResource).named(locales.M("harnessToolListResources")),
-	tool("read_resource", ToolMcpResource, agyMcpResource).named(locales.M("harnessToolReadResource")),
+		Edits: agyEdits, ReplaceAll: agyAll}).called(locales.M("harnessToolEdit"), false),
+	tool("write_to_file", ToolWrite, agyWrite).called(locales.M("harnessToolWrite"), false),
+	tool("list_dir", ToolRead, agyRead).called(locales.M("harnessToolListDir"), false),
+	tool("read_url_content", ToolWebFetch, Tool{Text: []string{"Url", "url"}}).called(locales.M("harnessToolWebFetch"), false),
+	tool("define_subagent", ToolManageSubagent, agyManageSubagent).called(locales.M("harnessToolDefineSubagent"), false),
+	tool("manage_subagents", ToolManageSubagent, agyManageSubagent).called(locales.M("harnessToolManageSubagents"), false),
+	tool("send_message", ToolSendMessage, Tool{Label: []string{"Recipient"}, Text: []string{"Message", "message"}}).called(locales.M("harnessToolSendMessage"), false),
+	tool("exit_plan_mode", ToolPlan, Tool{Text: []string{"plan"}}).called(locales.M("harnessToolSubmitPlan"), false),
+	tool("swarm", ToolSwarm, Tool{}).called(locales.M("harnessToolSwarm"), false),
+	tool("manage_task", ToolManageTask, agyManageTask).called(locales.M("harnessToolManageTask"), false),
+	tool("command_status", ToolManageTask, agyManageTask).called(locales.M("harnessToolCommandStatus"), false),
+	tool("schedule", ToolSchedule, Tool{Text: []string{"Prompt"}}).called(locales.M("harnessToolSchedule"), false),
+	tool("run_workflow", ToolWorkflow, Tool{Text: []string{"Description"}, Path: []string{"ScriptPath"}}).called(locales.M("harnessToolWorkflow"), false),
+	tool("call_mcp_tool", ToolCallMcp, Tool{}).called(locales.M("harnessToolMcp"), false),
+	tool("list_resources", ToolMcpResource, agyMcpResource).called(locales.M("harnessToolListResources"), false),
+	tool("read_resource", ToolMcpResource, agyMcpResource).called(locales.M("harnessToolReadResource"), false),
 	tool("post_message", ToolPostMessage, Tool{}),
 	tool("read_board", ToolReadBoard, Tool{}),
 	tool("swarm_wait", ToolSwarmWait, Tool{}),
