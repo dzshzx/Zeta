@@ -7,20 +7,27 @@ import (
 	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // EffortLevels 是对话与配置页共用的思考强度档位（含 Antigravity CLI 与最新模型支持的 xhigh），清单本身在 sessionproto。
 var EffortLevels = sessionproto.EffortLevels
 
-// SupportsEffort 报告模型是否支持指定思考强度档位，排除 Orchestrator 预设模型。
-func SupportsEffort(model, level string) bool {
+// harnessInfo 是工具 name 编进去的描述（hub/chat 不分设备，同 PermissionModesFor）。
+func harnessInfo(name string) sessionproto.HarnessInfo { return harnessdef.For(name).Info() }
+
+// supportsEffort 报告工具描述 info 下的模型 model 支不支持思考强度档位 level：Orchestrator 预设不支持；描述按模型 ID 限定了档位
+// （ModelEfforts）的只认那几档。
+func supportsEffort(info sessionproto.HarnessInfo, model, level string) bool {
 	if !slices.Contains(EffortLevels, level) || IsOrchestratorModel(model) {
 		return false
 	}
 	m := strings.ToLower(strings.TrimSpace(model))
-	if strings.Contains(m, "haiku") && (level == "xhigh" || level == "max") {
-		return false
+	for _, e := range info.ModelEfforts {
+		if strings.Contains(m, strings.ToLower(e.Match)) {
+			return slices.Contains(e.Levels, level)
+		}
 	}
 	return true
 }
@@ -60,14 +67,15 @@ func (s State) EffortLevels(fallbackModel string, fallbackLists ...[]ModelOption
 	if active == "" {
 		active = fallbackModel
 	}
+	info := harnessInfo(s.Harness)
 	if len(s.Models) > 0 {
-		return effortLevelsIn(active, s.Models)
+		return effortLevelsIn(info, active, s.Models)
 	}
-	return effortLevelsIn(active, fallbackLists...)
+	return effortLevelsIn(info, active, fallbackLists...)
 }
 
-// effortLevelsIn 返回模型 model 在 lists 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
-func effortLevelsIn(model string, lists ...[]ModelOption) []string {
+// effortLevelsIn 返回工具描述 info 下的模型 model 在 lists 下支持的思考强度档位；模型明确不支持思考强度时返回空切片。
+func effortLevelsIn(info sessionproto.HarnessInfo, model string, lists ...[]ModelOption) []string {
 	if IsOrchestratorModel(model) {
 		return []string{}
 	}
@@ -78,7 +86,7 @@ func effortLevelsIn(model string, lists ...[]ModelOption) []string {
 	}
 	out := make([]string, 0, len(EffortLevels))
 	for _, lv := range EffortLevels {
-		if SupportsEffort(model, lv) {
+		if supportsEffort(info, model, lv) {
 			out = append(out, lv)
 		}
 	}
@@ -100,23 +108,29 @@ func findModelOption(model string, lists ...[]ModelOption) (ModelOption, bool) {
 	return ModelOption{}, false
 }
 
-// FallbackModels 是 Claude Code 还没报清单时，输入栏和设备设置共用的模型别名。
-var FallbackModels = []ModelOption{
-	{Value: "fable", DisplayName: "Fable"},
-	{Value: "opus", DisplayName: "Opus"},
-	{Value: "sonnet", DisplayName: "Sonnet"},
-	{Value: "haiku", DisplayName: "Haiku"},
-}
-
-// FallbackModelsFor 返回指定 harness 还没报模型清单时的后备模型列表；Antigravity 不使用写死后备清单。
-func FallbackModelsFor(harness string) []ModelOption {
-	if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
+// FallbackModels 是工具 harness 还没报模型清单时，输入栏和设备设置共用的模型（描述的 FallbackModels），没有时是 nil。
+func FallbackModels(harness string) []ModelOption {
+	list := harnessInfo(harness).FallbackModels
+	if len(list) == 0 {
 		return nil
 	}
-	return FallbackModels
+	out := make([]ModelOption, len(list))
+	for i, o := range list {
+		out[i] = ModelOption{Value: o.Value, DisplayName: o.Label}
+	}
+	return out
 }
 
-// SplitModels 是模型菜单怎么分两层（同手机版 ChatModels.kt 的 modelMenu，用例同 ModelMenuTest）：和 Claude 应用一样只直接列
+// CatalogModels 是工具 harness 的模型目录 catalog 当作它自己的模型清单时的那份（描述的 Caps.CatalogModels，对话还没报清单时
+// 先用它）；不是这样的工具、在用中转时是 nil。
+func CatalogModels(harness string, catalog coreapi.ModelCatalog) []ModelOption {
+	if catalog.Relay != "" || !harnessInfo(harness).Caps.CatalogModels {
+		return nil
+	}
+	return CatalogModelOptions(catalog.Models)
+}
+
+// SplitModels 是模型菜单怎么分两层：和 Claude 应用一样只直接列
 // 各系列最新的。「默认」和 Claude Code 报的别名（opus、fable、sonnet、haiku 等，总是指向那个系列最新的）照它给的顺序放上层
 // latest；固定版本的完整 ID（claude-opus-4-6）是旧版本，收进 older（菜单里的「更多模型」），按系列（上层的顺序）、版本从新到旧排。
 // 没有别名的系列，最新的那个完整 ID 也放上层；和别名指向同一个模型的完整 ID 不重复列。
@@ -324,16 +338,16 @@ func SplitOrchestrators[T any](items []T, id func(T) string) (submenu, flat []T)
 }
 
 // ResolveModelOptions 按中转目录、工具上报清单与 harness 统一算出两层可选模型（latest、older）。
-// 中转只列它报的具体 ID；非中转时有工具清单则分层，Antigravity 未收到对话清单时退回目录里的模型，其余用后备清单。
+// 中转只列它报的具体 ID；非中转时有工具清单则分层，还没报清单时模型目录就是清单的工具（CatalogModels）用目录里的，其余用后备清单。
 func ResolveModelOptions(catalog coreapi.ModelCatalog, harness []ModelOption, tool string) (latest, older []ModelOption) {
-	h := sessionproto.NormalizeHarness(tool)
-	switch {
-	case catalog.Relay != "":
+	if catalog.Relay != "" {
 		return CatalogModelOptions(catalog.Models), nil
-	case len(harness) == 0 && h == sessionproto.HarnessAgy && len(catalog.Models) > 0:
-		return SplitModels(CatalogModelOptions(catalog.Models))
-	case len(harness) == 0:
-		return FallbackModelsFor(h), nil
+	}
+	if len(harness) == 0 {
+		harness = CatalogModels(tool, catalog)
+	}
+	if len(harness) == 0 {
+		return FallbackModels(tool), nil
 	}
 	return SplitModels(harness)
 }

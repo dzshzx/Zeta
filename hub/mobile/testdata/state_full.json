@@ -20,6 +20,7 @@
           "names": { "title": "Claude Code", "short": "Claude", "cli": "Claude Code", "command": "claude" },
           "files": {
             "instructions": "CLAUDE.md",
+            "global_rules": "~/.claude/CLAUDE.md",
             "memory_index": "MEMORY.md",
             "config_dir": "~/.claude",
             "settings": "~/.claude/settings.json",
@@ -32,6 +33,7 @@
           "caps": { "mcp_panel": true, "effort": "fixed", "effort_levels": ["low", "high"] },
           "permission_modes": ["default", "plan"],
           "default_mode": "default",
+          "mode_unset": { "value": "", "label": "默认权限", "label_code": "harnessModeUnsetPermissions" },
           "subagent_models": [
             { "value": "", "label": "默认", "label_code": "harnessModelDefault" },
             { "value": "opus", "label": "Opus" }

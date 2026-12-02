@@ -120,7 +120,7 @@ func TestATerminalAgyIsStillKnownByItsPresenceLock(t *testing.T) {
 	if m := e.sessionMarks(); !m.live[handoffID] || !m.external[handoffID] {
 		t.Fatalf("terminal agy: live %v external %v", m.live[handoffID], m.external[handoffID])
 	}
-	if got := e.occupancy(handoffID); got.Status == nil || got.App != sessionproto.AppTerminal {
+	if got := e.occupancy(handoffID); got.Status == nil || got.App != sessionproto.AppTerminal || got.Harness != sessionproto.HarnessAgy {
 		t.Fatalf("terminal agy occupancy: %+v", got)
 	}
 }

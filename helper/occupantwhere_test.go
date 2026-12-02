@@ -126,7 +126,7 @@ func TestOccupantPassesOtherEntrypointsThrough(t *testing.T) {
 	e := testEnv(t)
 	pid, _ := tui(t, false)
 	register(t, e, pid, handoffID, "", `,"status":"idle","entrypoint":"claude-vscode"`)
-	if got := e.occupancy(handoffID); got.App != "claude-vscode" || got.Device != "" {
+	if got := e.occupancy(handoffID); got.App != "claude-vscode" || got.Harness != "claude" || got.Device != "" {
 		t.Fatalf("got %+v", got)
 	}
 	unregister(t, e, pid)

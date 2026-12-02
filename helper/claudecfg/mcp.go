@@ -39,9 +39,11 @@ type McpState struct {
 	Issue string `json:"issue"` // 原因，网址换成了“…”
 }
 
-// McpConnector 是 Claude 账号的连接器（claude.ai 上配的）。
+// McpConnector 是 Claude 账号的连接器（claude.ai 上配的）。Name 是 claude mcp list 报的名字（「claude.ai Gmail」），
+// Label 是给人看的（去掉 claude.ai 前缀的「Gmail」）。
 type McpConnector struct {
 	Name  string   `json:"name"`
+	Label string   `json:"label"`
 	State McpState `json:"state"`
 }
 
@@ -50,6 +52,9 @@ type McpStatus struct {
 	Servers    map[string]McpState `json:"servers"`
 	Connectors []McpConnector      `json:"connectors"`
 }
+
+// connectorPrefix 是 claude mcp list 给 Claude 账号的连接器名字加的前缀。
+const connectorPrefix = "claude.ai "
 
 // McpStatusKey 是一个服务器在 McpStatus.Servers 里的键。
 func McpStatusKey(scope, name string) string { return scope + "/" + name }
@@ -332,7 +337,7 @@ func parseMcpStatus(output string, entries []mcpEntry) McpStatus {
 				break
 			}
 		}
-		connector := label == "" && strings.HasPrefix(line, "claude.ai ") && strings.Contains(line, ": ")
+		connector := label == "" && strings.HasPrefix(line, connectorPrefix) && strings.Contains(line, ": ")
 		if label == "" && !connector {
 			continue
 		}
@@ -350,7 +355,7 @@ func parseMcpStatus(output string, entries []mcpEntry) McpStatus {
 			state.Issue = clip(urlPattern.ReplaceAllString(strings.TrimSpace(issue), "…"), 300)
 		}
 		if connector {
-			st.Connectors = append(st.Connectors, McpConnector{label, state})
+			st.Connectors = append(st.Connectors, McpConnector{Name: label, Label: strings.TrimPrefix(label, connectorPrefix), State: state})
 			continue
 		}
 		if owner := statusOwner(entries, label, target); owner != nil {

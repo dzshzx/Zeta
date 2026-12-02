@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
@@ -112,8 +113,19 @@ func TestModelFullID(t *testing.T) {
 }
 
 func TestSplitModelsAndEffortForAgy(t *testing.T) {
-	if got := FallbackModelsFor(sessionproto.HarnessAgy); len(got) != 0 {
-		t.Fatalf("FallbackModelsFor(agy) 应为空，实际 %+v", got)
+	if got := FallbackModels(sessionproto.HarnessAgy); len(got) != 0 {
+		t.Fatalf("FallbackModels(agy) 应为空，实际 %+v", got)
+	}
+	// 后备清单和「模型目录就是清单」都照工具描述
+	if got := values(FallbackModels("")); !slices.Equal(got, []string{"fable", "opus", "sonnet", "haiku"}) {
+		t.Fatalf("默认工具的后备清单 %q", got)
+	}
+	catalog := coreapi.ModelCatalog{Models: []coreapi.RelayModel{{ID: "gemini-4-neon"}}}
+	if got := values(CatalogModels(sessionproto.HarnessAgy, catalog)); !slices.Equal(got, []string{"gemini-4-neon"}) {
+		t.Fatalf("agy 的目录当清单 %q", got)
+	}
+	if got := CatalogModels("", catalog); got != nil {
+		t.Fatalf("默认工具的目录不是清单：%+v", got)
 	}
 	f, tr := false, true
 	agyModels := []ModelOption{
@@ -130,19 +142,19 @@ func TestSplitModelsAndEffortForAgy(t *testing.T) {
 	if ModelName("gemini-4-neon", latest) != "Gemini 4 Neon" {
 		t.Errorf("display name: %q", ModelName("gemini-4-neon", latest))
 	}
-	if got := effortLevelsIn("gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
+	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-4-neon", agyModels); !slices.Equal(got, []string{"low", "medium", "high", "xhigh"}) {
 		t.Errorf("neon effort levels = %v", got)
 	}
-	if got := effortLevelsIn("claude-opus-5-5", agyModels); !slices.Equal(got, []string{"low", "medium", "high"}) {
+	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "claude-opus-5-5", agyModels); !slices.Equal(got, []string{"low", "medium", "high"}) {
 		t.Errorf("claude effort levels = %v", got)
 	}
-	if got := effortLevelsIn("gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
+	if got := effortLevelsIn(harnessInfo(sessionproto.HarnessAgy), "gemini-pro-orchestrator-neon", agyModels); got == nil || len(got) != 0 {
 		t.Errorf("unadjustable model should return non-nil empty slice, got %#v", got)
 	}
-	if !SupportsEffort("gemini-4-neon-high", "xhigh") || !SupportsEffort("claude-opus-4-6-thinking", "xhigh") {
+	if !supportsEffort(harnessInfo(""), "gemini-4-neon-high", "xhigh") || !supportsEffort(harnessInfo(""), "claude-opus-4-6-thinking", "xhigh") {
 		t.Error("xhigh should be supported on non-haiku models")
 	}
-	if SupportsEffort("claude-haiku-4-5", "xhigh") || SupportsEffort("haiku", "max") || SupportsEffort("opus", "unknown") {
+	if supportsEffort(harnessInfo(""), "claude-haiku-4-5", "xhigh") || supportsEffort(harnessInfo(""), "haiku", "max") || supportsEffort(harnessInfo(""), "opus", "unknown") {
 		t.Error("unexpected effort support")
 	}
 }

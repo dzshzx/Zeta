@@ -6,10 +6,12 @@
         "title": "Claude Code",
         "short": "Claude",
         "cli": "Claude Code",
-        "command": "claude"
+        "command": "claude",
+        "site": "claude.ai"
       },
       "files": {
         "instructions": "CLAUDE.md",
+        "global_rules": "~/.claude/CLAUDE.md",
         "memory_index": "MEMORY.md",
         "config_dir": "~/.claude",
         "settings": "~/.claude/settings.json",
@@ -47,6 +49,39 @@
         "bypassPermissions"
       ],
       "default_mode": "default",
+      "mode_unset": {
+        "value": "",
+        "label": "默认权限",
+        "label_code": "harnessModeUnsetPermissions"
+      },
+      "fallback_models": [
+        {
+          "value": "fable",
+          "label": "Fable"
+        },
+        {
+          "value": "opus",
+          "label": "Opus"
+        },
+        {
+          "value": "sonnet",
+          "label": "Sonnet"
+        },
+        {
+          "value": "haiku",
+          "label": "Haiku"
+        }
+      ],
+      "model_efforts": [
+        {
+          "match": "haiku",
+          "levels": [
+            "low",
+            "medium",
+            "high"
+          ]
+        }
+      ],
       "subagent_models": [
         {
           "value": "",
@@ -144,14 +179,25 @@
         "title": "Antigravity",
         "short": "Antigravity",
         "cli": "Antigravity CLI",
-        "command": "agy"
+        "command": "agy",
+        "provider": "Google"
       },
       "files": {
         "instructions": "AGENTS.md",
+        "instructions_alt": "GEMINI.md",
+        "global_rules": "~/.gemini/config/rules/AGENTS.md",
+        "rules_dir": ".agents/rules",
         "config_dir": "~/.gemini",
         "settings": "~/.gemini/antigravity-cli/settings.json",
         "agents": "~/.gemini/config/agents",
-        "skills": "~/.gemini/config/skills"
+        "skills": "~/.gemini/config/skills",
+        "readonly_skills": [
+          ".agents/skills",
+          "~/.agents/skills"
+        ],
+        "hooks": "~/.gemini/config/hooks.json",
+        "project_hooks": ".agents/hooks.json",
+        "sidecars": "~/.gemini/config/config.json"
       },
       "login": "code_or_url",
       "relay": {
@@ -166,6 +212,7 @@
         "rule_files": true,
         "tool_permission": true,
         "in_process_quota": true,
+        "catalog_models": true,
         "effort": "per_model",
         "pages": [
           "agy_settings",
@@ -181,6 +228,11 @@
         "auto"
       ],
       "default_mode": "auto",
+      "mode_unset": {
+        "value": "",
+        "label": "默认模式",
+        "label_code": "harnessModeUnsetMode"
+      },
       "tool_permissions": [
         "request-review",
         "proceed-in-sandbox",

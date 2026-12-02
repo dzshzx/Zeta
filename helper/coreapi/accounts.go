@@ -397,3 +397,9 @@ type QuotaEvent struct {
 func (cl *Client) SubmitQuotaEvent(ctx context.Context, info json.RawMessage) (QuotaEvent, error) {
 	return get[QuotaEvent](ctx, cl.c, "quota.event", params{"info": info})
 }
+
+// Logout 退出这台主机上在用的登录（accounts.logout）：Claude Code 是 claude auth logout，Antigravity 删掉在用的令牌、
+// 撤下在用的中转。
+func (cl *Client) Logout(ctx context.Context) error {
+	return call(ctx, cl.c, "accounts.logout", nil)
+}

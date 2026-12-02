@@ -186,3 +186,29 @@ func TestDiagTailRefusesOtherPathsAndLinks(t *testing.T) {
 		t.Error("没有的文件应出错")
 	}
 }
+
+// 调试日志带着它属于哪种工具：诊断包按它分组，客户端不按路径猜。
+func TestDiagDebugLogsCarryTheirHarness(t *testing.T) {
+	e := diagHome(t)
+	if err := os.MkdirAll(e.agy+"/log", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(e.agy+"/log/run.log", []byte("agy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	v, err := diagFilesMethod(e, oneShotParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, f := range v.(diagFilesReply).Files {
+		if f.Kind == diagDebug {
+			got[f.Path] = f.Harness
+		} else if f.Harness != "" {
+			t.Errorf("不是调试日志却带了工具：%+v", f)
+		}
+	}
+	if got[e.claude+"/debug/one.txt"] != "claude" || got[e.agy+"/log/run.log"] != "agy" {
+		t.Fatalf("调试日志的工具：%v", got)
+	}
+}

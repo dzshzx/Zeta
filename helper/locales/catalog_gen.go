@@ -2652,6 +2652,22 @@ func (msgs Messages) ErrLoginStart(detail string) string {
 	return Catalog.Format(msgs.locale, "errLoginStart", map[string]any{"detail": detail})
 }
 
+// ErrLogout says "退出登录没成：{detail}"
+// in the language the app shows.
+//
+// 出错应答：退出登录的命令失败了（accounts.logout），detail
+// 是它说的话或原因原文。
+func ErrLogout(detail string) string { return In(i18n.Locale()).ErrLogout(detail) }
+
+// ErrLogout says "退出登录没成：{detail}"
+// in the language of msgs.
+//
+// 出错应答：退出登录的命令失败了（accounts.logout），detail
+// 是它说的话或原因原文。
+func (msgs Messages) ErrLogout(detail string) string {
+	return Catalog.Format(msgs.locale, "errLogout", map[string]any{"detail": detail})
+}
+
 // ErrLoginIncomplete says "授权码不完整：请连同中间的 # 及后面的部分一起复制"
 // in the language the app shows.
 //
@@ -6042,6 +6058,38 @@ func HarnessModelInherit() string { return In(i18n.Locale()).HarnessModelInherit
 // Subagent 编辑页模型菜单：跟随主对话的模型。
 func (msgs Messages) HarnessModelInherit() string {
 	return Catalog.Format(msgs.locale, "harnessModelInherit", nil)
+}
+
+// HarnessModeUnsetPermissions says "默认权限"
+// in the language the app shows.
+//
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如
+// Claude Code）。
+func HarnessModeUnsetPermissions() string { return In(i18n.Locale()).HarnessModeUnsetPermissions() }
+
+// HarnessModeUnsetPermissions says "默认权限"
+// in the language of msgs.
+//
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（权限模式管的是放行哪些操作的工具，如
+// Claude Code）。
+func (msgs Messages) HarnessModeUnsetPermissions() string {
+	return Catalog.Format(msgs.locale, "harnessModeUnsetPermissions", nil)
+}
+
+// HarnessModeUnsetMode says "默认模式"
+// in the language the app shows.
+//
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如
+// Antigravity）。
+func HarnessModeUnsetMode() string { return In(i18n.Locale()).HarnessModeUnsetMode() }
+
+// HarnessModeUnsetMode says "默认模式"
+// in the language of msgs.
+//
+// 对话输入栏权限模式按钮上的字：还没选过模式、进程也还没报时（模式不只管放行的工具，如
+// Antigravity）。
+func (msgs Messages) HarnessModeUnsetMode() string {
+	return Catalog.Format(msgs.locale, "harnessModeUnsetMode", nil)
 }
 
 // HarnessToolRead says "读取文件"

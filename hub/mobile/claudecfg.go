@@ -119,8 +119,8 @@ func (c *Core) modelChoices(backend, harness string) (modelChoices, error) {
 	if catalog.Relay != "" {
 		return relayChoices(catalog, h), nil
 	}
-	if h == sessionproto.HarnessAgy && len(reported) == 0 && len(catalog.Models) > 0 {
-		reported = chat.CatalogModelOptions(catalog.Models)
+	if len(reported) == 0 {
+		reported = chat.CatalogModels(h, catalog)
 	}
 	if len(reported) == 0 {
 		if list, err := r.ModelsFor(ctx, cwd, h); err == nil {

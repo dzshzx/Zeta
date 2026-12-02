@@ -122,6 +122,9 @@ func dispatchAccounts(ctx context.Context, method string, p accountsParams, h ac
 	case "accounts.login_cancel":
 		h.LoginCancel()
 		result = struct{}{}
+	case "accounts.logout":
+		err = h.Logout(ctx)
+		result = struct{}{}
 	case "accounts.remove":
 		err = h.Remove(ctx, p.Name)
 		result = struct{}{}

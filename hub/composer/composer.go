@@ -15,11 +15,11 @@ import (
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/helper/coreapi"
-	"github.com/dzshzx/Zeta/helper/sessionproto"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/usage"
 	"github.com/dzshzx/Zeta/hub/attach"
 	"github.com/dzshzx/Zeta/hub/chat"
-	"github.com/dzshzx/Zeta/hub/locales"
+	"github.com/egoist/mygo/i18n"
 )
 
 // DraftSaveDelay 是输入停顿多久后把草稿写盘。
@@ -110,7 +110,7 @@ func ModeChoicesFor(harness string) []Choice {
 }
 
 // ModeLabelFor 返回工具 harness 下权限模式 mode 按当前语言显示的标签；
-// 空串返回按工具定好的未选文案（Claude Code 为「默认权限」，Antigravity 为「默认模式」），不认识时原样返回。
+// 空串返回工具描述里未选时的叫法（ModeUnset），不认识时原样返回。
 func ModeLabelFor(harness, mode string) string {
 	for _, m := range chat.PermissionModesFor(harness) {
 		if m.Value == mode {
@@ -118,10 +118,7 @@ func ModeLabelFor(harness, mode string) string {
 		}
 	}
 	if mode == "" {
-		if sessionproto.NormalizeHarness(harness) == sessionproto.HarnessAgy {
-			return locales.ComposerAgyModeUnset()
-		}
-		return locales.ComposerModeUnset()
+		return harnessdef.For(harness).Info().ModeUnset.In(i18n.Locale()).Label
 	}
 	return mode
 }

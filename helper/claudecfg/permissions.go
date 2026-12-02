@@ -250,7 +250,7 @@ var (
 // McpServerName 是 Claude Code 给 MCP 服务器起的工具名前缀：mcp__服务器，服务器名里字母、数字、_、- 以外的字符换成 _。
 func McpServerName(name string) string {
 	n := nonServerChars.ReplaceAllString(name, "_")
-	if strings.HasPrefix(name, "claude.ai ") {
+	if strings.HasPrefix(name, connectorPrefix) {
 		n = strings.Trim(underscores.ReplaceAllString(n, "_"), "_")
 	}
 	return "mcp__" + n

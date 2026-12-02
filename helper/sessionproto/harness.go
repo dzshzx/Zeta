@@ -27,8 +27,16 @@ type HarnessInfo struct {
 	PermissionModes []string `json:"permission_modes"`
 	// DefaultMode 是没设权限模式时工具用的那个
 	DefaultMode string `json:"default_mode"`
+	// ModeUnset 是还没选权限模式、进程也还没报时输入栏模式按钮上的叫法（Value 为空）
+	ModeUnset HarnessOption `json:"mode_unset"`
 	// ToolPermissions 是新对话默认值里「默认工具放行」的几档（Caps.ToolPermission 为真时才有），按菜单里的先后
 	ToolPermissions []string `json:"tool_permissions,omitempty"`
+	// FallbackModels 是工具还没报模型清单、模型目录也不是清单（Caps.CatalogModels 为假）时，输入栏和设备设置的模型菜单列的
+	// 模型（别名），按菜单里的先后；没有时省略，菜单要等工具报了清单
+	FallbackModels []HarnessOption `json:"fallback_models,omitempty"`
+	// ModelEfforts 是模型清单没说某个模型有哪几档思考强度时，按模型 ID 认的限定：ID（不分大小写）含 Match 的模型只有 Levels
+	// 这几档；都对不上的照 Caps.EffortLevels
+	ModelEfforts []HarnessModelEffort `json:"model_efforts,omitempty"`
 	// SubagentModels 是 Subagent 定义里模型（model）的选项，按菜单里的先后；值为空是不写（默认），inherit 是跟随主对话
 	SubagentModels []HarnessOption `json:"subagent_models"`
 	// Tools 是给 Subagent 定义里的工具（tools）起叫法用的表：Common 为真的是编辑页上逐个勾选的常用工具（按这里的先后），
@@ -46,12 +54,21 @@ type HarnessNames struct {
 	CLI string `json:"cli"`
 	// Command 是终端里的命令（claude、agy）
 	Command string `json:"command"`
+	// Site 是账号的网站（claude.ai）：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时省略
+	Site string `json:"site,omitempty"`
+	// Provider 是登录用的账号是哪家的（Google）：登录页说「使用 Google 账号登录」；为空时只说「要添加的账号」
+	Provider string `json:"provider,omitempty"`
 }
 
-// HarnessFiles 是一种工具的文件和目录，给人看的写法（家目录写成 ~）。
+// HarnessFiles 是一种工具的文件和目录，给人看的写法（家目录写成 ~，工作区里的写相对路径）。
 type HarnessFiles struct {
-	// Instructions 是项目指令文件名（CLAUDE.md、AGENTS.md）
-	Instructions string `json:"instructions"`
+	// Instructions 是项目指令文件名（CLAUDE.md、AGENTS.md）；InstructionsAlt 是也认的另一个名字（GEMINI.md），没有时省略
+	Instructions    string `json:"instructions"`
+	InstructionsAlt string `json:"instructions_alt,omitempty"`
+	// GlobalRules 是所有项目通用的用户级指令或规则文件（~/.claude/CLAUDE.md、~/.gemini/config/rules/AGENTS.md）
+	GlobalRules string `json:"global_rules"`
+	// RulesDir 是工作区里放规则文件（.md）的目录（.agents/rules），没有时省略
+	RulesDir string `json:"rules_dir,omitempty"`
 	// MemoryIndex 是自动记忆的索引文件名（MEMORY.md），没有自动记忆时为空
 	MemoryIndex string `json:"memory_index,omitempty"`
 	// ConfigDir、Settings、Agents、Skills：配置目录、用户设置文件、Subagent 目录、Skill 目录
@@ -59,6 +76,13 @@ type HarnessFiles struct {
 	Settings  string `json:"settings"`
 	Agents    string `json:"agents"`
 	Skills    string `json:"skills"`
+	// ReadonlySkills 是 Skills 之外这种工具也加载、Zeta 只读的 Skill 目录（.agents/skills、~/.agents/skills），没有时省略
+	ReadonlySkills []string `json:"readonly_skills,omitempty"`
+	// Hooks、ProjectHooks 是钩子页（Caps.Pages 的 agy_hooks）的用户级、项目级钩子文件；Sidecars 是 Sidecars 页
+	// （agy_sidecars）启停服务写的配置文件。没有这些页时省略
+	Hooks        string `json:"hooks,omitempty"`
+	ProjectHooks string `json:"project_hooks,omitempty"`
+	Sidecars     string `json:"sidecars,omitempty"`
 }
 
 // HarnessRelay 是这种工具接中转时的样子。
@@ -97,6 +121,8 @@ type HarnessCaps struct {
 	AutoTitle bool `json:"auto_title,omitempty"`
 	// InProcessQuota：额度由核心在对话进程里问（conv.quota），客户端不自己读账号状态
 	InProcessQuota bool `json:"in_process_quota,omitempty"`
+	// CatalogModels：模型目录（config.models.read）就是工具自己的模型清单：对话还没报清单时先拿它当清单
+	CatalogModels bool `json:"catalog_models,omitempty"`
 	// Effort 是思考强度怎么分档：EffortFixed 是固定的几档（EffortLevels），EffortPerModel 是每个模型各有几档（模型清单里给），
 	// 为空是不能设
 	Effort string `json:"effort,omitempty"`
@@ -112,6 +138,12 @@ type HarnessOption struct {
 	Value     string `json:"value"`
 	Label     string `json:"label"`
 	LabelCode string `json:"label_code,omitempty"`
+}
+
+// HarnessModelEffort 是一类模型的思考强度档位（HarnessInfo.ModelEfforts）。
+type HarnessModelEffort struct {
+	Match  string   `json:"match"`
+	Levels []string `json:"levels"`
 }
 
 // HarnessTool 是一个工具调用名（Read、run_command）的叫法；叫法的规矩同 HarnessOption。
@@ -166,6 +198,8 @@ func (t HarnessTool) In(lang string) HarnessTool {
 // In 是描述里的叫法都按语言 lang 说好的一份（不改 h）。
 func (h HarnessInfo) In(lang string) HarnessInfo {
 	h.SubagentModels = mapped(h.SubagentModels, func(o HarnessOption) HarnessOption { return o.In(lang) })
+	h.ModeUnset = h.ModeUnset.In(lang)
+	h.FallbackModels = mapped(h.FallbackModels, func(o HarnessOption) HarnessOption { return o.In(lang) })
 	h.Tools = mapped(h.Tools, func(t HarnessTool) HarnessTool { return t.In(lang) })
 	return h
 }
@@ -196,4 +230,27 @@ func mapped[T any](in []T, f func(T) T) []T {
 		out[i] = f(v)
 	}
 	return out
+}
+
+// McpToolLabel 是规范化的 MCP 工具名（mcp__服务器__工具，或整个服务器 mcp__服务器）给人看的叫法：「服务器 · 工具」或「服务器」。
+// 不是这种写法时 ok 为假。核心把两种工具的 MCP 工具名都规范成这种写法（Antigravity 的见 helper/agystore 的 NormalizeMCPToolName）。
+func McpToolLabel(name string) (label string, ok bool) {
+	rest, ok := strings.CutPrefix(name, "mcp__")
+	if !ok || rest == "" {
+		return "", false
+	}
+	return strings.Join(strings.SplitN(rest, "__", 2), " · "), true
+}
+
+// ToolLabel 是工具调用名 tool 在这种工具里给人看的叫法：Tools 里有的用它的叫法，MCP 工具照 McpToolLabel，都不是照名字。
+func (h HarnessInfo) ToolLabel(tool string) string {
+	for _, t := range h.Tools {
+		if t.Name == tool {
+			return t.Label
+		}
+	}
+	if label, ok := McpToolLabel(tool); ok {
+		return label
+	}
+	return tool
 }
