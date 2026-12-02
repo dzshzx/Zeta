@@ -135,7 +135,7 @@ val PermissionModes: List<Pair<String, String>>
 val AgyModes: List<Pair<String, String>>
     get() = PermissionModes.filter { it.first != "bypassPermissions" }
 
-/** Antigravity 的工具放行（toolPermission）四项，顺序同核心的 claudecfg.AgyToolPermissions。 */
+/** Antigravity 的工具放行（toolPermission）四项，顺序同工具描述的 tool_permissions（核心的 harnessdef）。 */
 val AgyToolPermissions: List<Pair<String, String>>
     get() =
         listOf(

@@ -23,7 +23,7 @@ func TestHarnessInfoFromNewerCore(t *testing.T) {
 	if !ok || c.Names.Title != "Claude Code" || !c.Caps.MCPPanel || c.Files.Instructions != "CLAUDE.md" {
 		t.Errorf("默认工具：%+v", c)
 	}
-	if tool, ok := c.Tool("Read"); !ok || !tool.Common {
+	if tool := c.Tools[0]; tool.Name != "Read" || !tool.Common {
 		t.Errorf("Read：%+v", tool)
 	}
 	if _, ok := FindHarness(r.Harnesses, "agy"); ok {

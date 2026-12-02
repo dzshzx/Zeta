@@ -7,13 +7,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
 // ~/.claude/settings.json：只动要改的那一个键，别的键和顺序原样保留；写回的格式和 Claude Code 自己写的一样
 // （两格缩进、末尾换行）。文件不是有效的 JSON 时不碰它。
 
-var errInvalidSettings = locales.Err("cfgSettingsInvalid", "path", "~/.claude/settings.json")
+var errInvalidSettings = locales.Err("cfgSettingsInvalid", "path", harnessdef.Claude.Info().Files.Settings)
 
 func invalidSettingsErr(displayPath string) error {
 	if displayPath == "" {

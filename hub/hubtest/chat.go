@@ -31,14 +31,13 @@ type ChatLink struct {
 	mu           sync.Mutex
 	calls        []Call
 	quotaWatches []Call
-	// harnesses 是 system.harnesses 怎么答（SetHarnesses）；nil 是答中枢编进去的那份。harnessAsks 是问过几次
-	harnesses   func() (json.RawMessage, error)
-	harnessAsks int
-	onCall      func(Call) (json.RawMessage, error)
-	push        func([]byte)
-	hello       func(hostlink.Hello)
-	problem     func(string)
-	closed      bool
+	// harnesses 是 system.harnesses 怎么答（SetHarnesses）；nil 是答中枢编进去的那份
+	harnesses func() (json.RawMessage, error)
+	onCall    func(Call) (json.RawMessage, error)
+	push      func([]byte)
+	hello     func(hostlink.Hello)
+	problem   func(string)
+	closed    bool
 	// pushed 是推过几行，看 conv.prepare 的应答里推没推东西（原子计数，避免同步测试中 Push 回调再 Call 抢 wire 锁）。
 	pushed atomic.Int64
 }
@@ -89,7 +88,6 @@ func (l *ChatLink) Call(_ context.Context, method string, params map[string]any)
 		return json.RawMessage(`{}`), nil
 	}
 	if method == "system.harnesses" { // 每次连上都问一次，不记进 Took，免得各测试核对的请求清单里混进它
-		l.harnessAsks++
 		answer := l.harnesses
 		l.mu.Unlock()
 		if answer == nil {
@@ -353,13 +351,6 @@ func (l *ChatLink) SetHarnesses(fn func() (json.RawMessage, error)) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.harnesses = fn
-}
-
-// HarnessAsks 是到现在问过几次 system.harnesses。
-func (l *ChatLink) HarnessAsks() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.harnessAsks
 }
 
 // builtinHarnesses 是同一份源码构建的核心给的 system.harnesses 结果。
