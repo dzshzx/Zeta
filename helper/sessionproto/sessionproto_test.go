@@ -48,28 +48,6 @@ func TestCleanTitle(t *testing.T) {
 	}
 }
 
-func TestHandsOver(t *testing.T) {
-	for status, want := range map[string]bool{
-		StatusIdle: true, StatusWaiting: true, StatusUnknown: true,
-		StatusBusy: false, StatusShell: false, StatusStuck: false, "": false,
-	} {
-		if HandsOver(status) != want {
-			t.Errorf("%q：要 %v", status, want)
-		}
-		if HandsOverFor(HarnessClaude, status) != want {
-			t.Errorf("claude %q：要 %v", status, want)
-		}
-	}
-	for status, want := range map[string]bool{
-		StatusIdle: true, StatusWaiting: true,
-		StatusUnknown: false, StatusBusy: false, StatusShell: false, StatusStuck: false, "": false,
-	} {
-		if HandsOverFor(HarnessAgy, status) != want {
-			t.Errorf("agy %q：要 %v", status, want)
-		}
-	}
-}
-
 func TestCombineExports(t *testing.T) {
 	if title, md := CombineExports([]ExportPart{{Title: "一", Markdown: "# 一\n\n正文\n\n"}}, ""); title != "一" || md != "# 一\n\n正文\n\n" {
 		t.Fatalf("一个：%q %q", title, md)

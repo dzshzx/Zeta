@@ -1,10 +1,14 @@
 package main
 
 import (
+	"encoding/base64"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -124,5 +128,109 @@ func TestMarkEachSplitsByHarness(t *testing.T) {
 	}
 	if _, ok := local[agyID]; ok {
 		t.Errorf("agy 的会话不该记进标记文件：%v", local)
+	}
+}
+
+// 会话记录上的事按记录所属的工具做（harness 的会话记录方法）：同一个入口，agy 的记录走 agy 的存储，Claude Code 的读 jsonl。
+func TestRecordMethodsFollowTheRecord(t *testing.T) {
+	e := testEnv(t)
+	agyRecord := seedAgySession(t, e)
+	claudeRecord := filepath.Join(e.root, "-demo", claudeID+".jsonl")
+	writeLines(t, claudeRecord,
+		`{"type":"user","cwd":"/workspace/demo","message":{"content":"Claude 问题"}}`,
+		`{"type":"custom-title","customTitle":"Claude 标题"}`,
+	)
+
+	for _, c := range []struct {
+		path string
+		want bool
+	}{
+		{agyRecord, true},
+		{claudeRecord, true},
+		// 样子是 agy 的记录，但不在这台主机的 agy 目录里
+		{agystore.TranscriptPath(filepath.Join(t.TempDir(), "antigravity-cli"), agyParentID), false},
+		{filepath.Join(t.TempDir(), claudeID+".jsonl"), false},
+	} {
+		if got := e.insideRoot(c.path); got != c.want {
+			t.Errorf("insideRoot(%s) = %v，应为 %v", c.path, got, c.want)
+		}
+	}
+
+	if got := sessionIDOfPath(agyRecord); got != agyParentID {
+		t.Errorf("agy 记录的会话号是 %q", got)
+	}
+	if got := sessionIDOfPath(claudeRecord); got != claudeID {
+		t.Errorf("Claude Code 记录的会话号是 %q", got)
+	}
+
+	if got := sessionTitle(agyRecord); got != "登录修复" {
+		t.Errorf("agy 记录的标题是 %q", got)
+	}
+	if got := sessionTitle(claudeRecord); got != "Claude 标题" {
+		t.Errorf("Claude Code 记录的标题是 %q", got)
+	}
+
+	// 元数据标记：Claude Code 的记录没有记录之外的东西；agy 改了批注（改名）标记就变
+	if got := recordMetaStamp(claudeRecord, map[string]map[string]string{}); got != "" {
+		t.Errorf("Claude Code 记录的元数据标记应为空：%q", got)
+	}
+	before := recordMetaStamp(agyRecord, map[string]map[string]string{})
+	if _, err := renameSession(agyRecord, "新标题"); err != nil {
+		t.Fatal(err)
+	}
+	if after := recordMetaStamp(agyRecord, map[string]map[string]string{}); after == "" || after == before {
+		t.Errorf("agy 改名后元数据标记应变：%q → %q", before, after)
+	}
+
+	// 子代理用量：agy 按子会话的 token 数算
+	ev := newSubagentUsages(e, agyRecord).event("call-sub-1")
+	if ev == nil || !strings.Contains(fmt.Sprint(ev["models"]), "gemini-4-flash") {
+		t.Errorf("agy 子代理用量不对：%v", ev)
+	}
+	if ev := newSubagentUsages(e, claudeRecord).event("call-sub-1"); ev != nil {
+		t.Errorf("Claude Code 记录没有子代理，不该有用量：%v", ev)
+	}
+
+	// 取图：agy 的位置从 agy 的存储里取
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("\x00", 16)
+	agystore.SaveUserImages(e.agy, agyParentID, 0, []agystore.ImageInput{{MediaType: "image/png",
+		Data: base64.StdEncoding.EncodeToString([]byte(png))}})
+	saved := agystore.ReadUserImages(e.agy, agyParentID)
+	if len(saved) != 1 {
+		t.Fatalf("存图没存上：%v", saved)
+	}
+	img, err := sessionImage(agyRecord, "agy:"+saved[0].File)
+	if err != nil || img.MediaType != "image/png" || img.Data != base64.StdEncoding.EncodeToString([]byte(png)) {
+		t.Errorf("agy 取图不对：%v %v", img.MediaType, err)
+	}
+	if _, err := sessionImage(claudeRecord, "agy:"+saved[0].File); err == nil {
+		t.Error("Claude Code 的记录不该认 agy 的图片位置")
+	}
+}
+
+// 别处的进程什么状态下能交给 Zeta：两种工具都是闲着、在等确认时交；看不出忙闲时 Claude Code（旧版）交，agy（读不到运行态）不交。
+func TestHandsOverByHarness(t *testing.T) {
+	for _, c := range []struct {
+		status      string
+		claude, agy bool
+	}{
+		{sessionproto.StatusIdle, true, true},
+		{sessionproto.StatusWaiting, true, true},
+		{sessionproto.StatusUnknown, true, false},
+		{sessionproto.StatusBusy, false, false},
+		{sessionproto.StatusShell, false, false},
+		{sessionproto.StatusStuck, false, false},
+		{"", false, false},
+	} {
+		if got := harnessFor(sessionproto.HarnessClaude).handsOver(c.status); got != c.claude {
+			t.Errorf("Claude Code %q：%v，应为 %v", c.status, got, c.claude)
+		}
+		if got := harnessFor(sessionproto.HarnessAgy).handsOver(c.status); got != c.agy {
+			t.Errorf("agy %q：%v，应为 %v", c.status, got, c.agy)
+		}
+	}
+	// 登记里没写工具的是 Claude Code
+	if !harnessFor("").handsOver(sessionproto.StatusUnknown) {
+		t.Error("没写工具的登记应按 Claude Code 判断")
 	}
 }

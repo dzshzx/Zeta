@@ -63,20 +63,6 @@ const (
 	StatusStuck   = "stuck"   // 接管时发了中断，到时候还没退出
 )
 
-// HandsOver：别处的进程在状态 status 时能交给 Zeta：闲着、在等确认，或看不出忙闲（旧版）。
-func HandsOver(status string) bool {
-	return status == StatusIdle || status == StatusWaiting || status == StatusUnknown
-}
-
-// HandsOverFor：按 harness 判断别处的进程在状态 status 时能否交给 Zeta。
-// agy 在 StatusUnknown 时不视为可交接（未装 sqlite3 时读不到运行态，不能冒险中断忙中的进程）。
-func HandsOverFor(harness, status string) bool {
-	if harness == HarnessAgy {
-		return status == StatusIdle || status == StatusWaiting
-	}
-	return HandsOver(status)
-}
-
 // Occupancy 是 Zeta 之外占着一个会话的 Claude Code 进程的样子（终端里开着的，或另一个包托管的），「别处运行」卡片照它说话。
 // conv.occupant、sessions.occupant 的 result。
 type Occupancy struct {
@@ -85,7 +71,7 @@ type Occupancy struct {
 	Status *string `json:"status"`
 	// WaitingFor：在等确认时等的是什么（Claude Code 报了才有）
 	WaitingFor *string `json:"waiting_for"`
-	// HandsOver：现在能交给 Zeta（见 HandsOver）
+	// HandsOver：现在能交给 Zeta：闲着、在等确认；Claude Code 看不出忙闲（旧版）时也算，agy 看不出时不算
 	HandsOver bool `json:"hands_over"`
 	// App：占着会话的是什么应用（几个占着时取 Status 那个）：AppTerminal、AppZeta、AppZetaDev（Zeta 托管的给托管它的包名），
 	// 别的给 Claude Code 登记的 entrypoint 原样（比如 claude-vscode、claude-desktop、sdk-ts）；登记里没有时省掉

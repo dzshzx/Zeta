@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
@@ -16,6 +17,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/claudecfg"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
 
 // harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
@@ -53,6 +55,27 @@ type harness interface {
 	rename(path, title string) error
 	// deleteRecord 删会话记录 path 和附带的东西；记录已经不在不算出错。
 	deleteRecord(e *env, path string) (deletedRecord, error)
+	// holdsRecord：真实路径 real 是 e 这台主机上这种工具存会话记录的地方里的一份记录（insideRoot）。
+	holdsRecord(e *env, real string) bool
+	// sessionID 是会话记录 path 的会话号。
+	sessionID(path string) string
+	// readTimeline 把会话记录 path 读成要显示的事件（readEvents）。
+	readTimeline(path string) (*timeline, error)
+	// exportBlocks 是会话记录 path 导出要的块和各工具调用的结果（按调用的 id）。
+	exportBlocks(path string) ([]exportBlock, map[string]obj, error)
+	// search 照 s 在会话记录 path 里找第一处命中（searcher.file）。
+	search(s searcher, path string) (role, snip string, found bool)
+	// title 读会话记录 path 现在的标题；跟读的状态记在 f 里（titleFollower.read）。
+	title(f *titleFollower, path string) string
+	// metaStamp 是会话记录 path 之外、改了会让概要变的东西的变化标记，没有这类东西时是空串；
+	// dbRows 由调用方在一次快照里共用（recordMetaStamp）。
+	metaStamp(path string, dbRows map[string]map[string]string) string
+	// image 按 history 给出的位置 position 取回会话记录 path 里的一张图片（sessionImage）。
+	image(path, position string) (recordImage, error)
+	// subagentUsages 是会话记录 path 里各子代理的用量（newSubagentUsages）。
+	subagentUsages(e *env, path string) subagentUsages
+	// subagentEvents 把子代理记录 path 从第 line 行起读到的整行 data 转成事件（格式同 history），返回事件和读完后的行号。
+	subagentEvents(path string, data []byte, line int64) ([]obj, int64)
 
 	// ownsSession：会话号 id 认得出是这种工具的，还没有会话记录（托管进程刚起）时也算。没有自己记号的工具（默认工具
 	// Claude Code）总是假，由 sessionHarness 兜底认领。
@@ -62,6 +85,9 @@ type harness interface {
 	mark(e *env, id, mark string, on bool) (bool, error)
 	// registrations 是这种工具在跑的进程占着的会话；withHost 为假时不查托管目录，withStatus 为假时不查忙闲（查起来慢的）。
 	registrations(e *env, withHost, withStatus bool) []registered
+	// handsOver：这种工具在别处的进程报着忙闲 status（registered.status，见 statusOf）时能交给 Zeta
+	// （sessionproto.Occupancy 的 HandsOver）。
+	handsOver(status string) bool
 	// resume 在终端窗口里接着会话 id（工作目录 cwd），等它退出；起不了时说给 w。resumeCommand 是提示里给的那条命令。
 	resume(w io.Writer, e *env, id, cwd string)
 	resumeCommand(id string) string
@@ -197,12 +223,49 @@ func (claudeHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
 	return deleteClaudeRecord(e, path)
 }
 
+func (claudeHarness) holdsRecord(e *env, real string) bool {
+	return strings.HasPrefix(real, realPath(e.root)+"/") && strings.HasSuffix(real, ".jsonl")
+}
+
+func (claudeHarness) sessionID(path string) string { return dropRunes(baseName(path), 6) }
+
+func (claudeHarness) readTimeline(path string) (*timeline, error) { return readClaudeEvents(path) }
+
+func (claudeHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
+	return exportClaudeBlocks(path)
+}
+
+func (claudeHarness) search(s searcher, path string) (string, string, bool) {
+	return s.claudeFile(path)
+}
+
+func (claudeHarness) title(f *titleFollower, path string) string { return f.readClaude(path) }
+
+func (claudeHarness) image(path, position string) (recordImage, error) {
+	return claudeImage(path, position)
+}
+
+func (claudeHarness) metaStamp(string, map[string]map[string]string) string { return "" }
+
+func (claudeHarness) subagentUsages(e *env, path string) subagentUsages {
+	return claudeSubagentUsages(e, path)
+}
+
+func (claudeHarness) subagentEvents(_ string, data []byte, line int64) ([]obj, int64) {
+	return subagentEvents(data, line)
+}
+
 func (claudeHarness) ownsSession(*env, string) bool { return false }
 
 func (claudeHarness) mark(*env, string, string, bool) (bool, error) { return false, nil }
 
 func (claudeHarness) registrations(e *env, withHost, _ bool) []registered {
 	return e.claudeRegistrations(withHost)
+}
+
+// handsOver：旧版 Claude Code 不报忙闲（StatusUnknown）时也交。
+func (claudeHarness) handsOver(status string) bool {
+	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting || status == sessionproto.StatusUnknown
 }
 
 func (claudeHarness) resume(w io.Writer, e *env, id, cwd string) {
@@ -323,6 +386,11 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 	}
 }
 
+// agyDirFromTranscript 拆开 agy 的会话记录路径 p：所在的 agy 目录和会话号；不是 agy 的记录时 ok 为假。
+func agyDirFromTranscript(p string) (agyDir, id string, ok bool) {
+	return agystore.ParseTranscriptPath(p)
+}
+
 func (agyHarness) ownsProcess(argv [][]byte) bool { return isAgyArgv(argv) }
 
 func (agyHarness) ownsRecord(path string) bool {
@@ -346,6 +414,59 @@ func (agyHarness) deleteRecord(e *env, path string) (deletedRecord, error) {
 	return deletedRecord{File: path, Dir: had}, err
 }
 
+func (agyHarness) holdsRecord(e *env, real string) bool {
+	agyDir, _, ok := agyDirFromTranscript(real)
+	return ok && agyDir == realPath(e.agy)
+}
+
+func (agyHarness) sessionID(path string) string {
+	_, id, _ := agyDirFromTranscript(path)
+	return id
+}
+
+func (agyHarness) readTimeline(path string) (*timeline, error) {
+	tl, err := agystore.ReadTimeline(path)
+	if err != nil {
+		return nil, err
+	}
+	return &timeline{events: tl.Events, owners: tl.Owners, metaModel: tl.Model, metaEffort: tl.Effort}, nil
+}
+
+func (agyHarness) exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
+	return exportAgyBlocks(path)
+}
+
+func (agyHarness) search(s searcher, path string) (string, string, bool) { return s.agyFile(path) }
+
+func (agyHarness) title(_ *titleFollower, path string) string {
+	agyDir, id, _ := agyDirFromTranscript(path)
+	return agystore.ReadTitle(agyDir, id)
+}
+
+// image：位置是 agy 会话里的（agystore.IsImageRef）。
+func (agyHarness) image(path, position string) (recordImage, error) {
+	agyDir, id, _ := agyDirFromTranscript(path)
+	mt, data, err := agystore.ReadSessionImage(agyDir, id, position)
+	if err != nil {
+		return recordImage{}, err
+	}
+	return recordImage{MediaType: mt, Data: data}, nil
+}
+
+func (agyHarness) metaStamp(path string, dbRows map[string]map[string]string) string {
+	agyDir, id, _ := agyDirFromTranscript(path)
+	return agyMetaStamp(agyDir, id, dbRows)
+}
+
+func (agyHarness) subagentUsages(_ *env, path string) subagentUsages {
+	agyDir, _, _ := agyDirFromTranscript(path)
+	return subagentUsages{agy: agystore.ChildTokenModels(agyDir, path)}
+}
+
+func (agyHarness) subagentEvents(path string, data []byte, line int64) ([]obj, int64) {
+	return agystore.SubagentChunkEventsWithSeed(path, data, line)
+}
+
 func (agyHarness) ownsSession(e *env, id string) bool { return e.isAgyDeskSession(id) }
 
 func (agyHarness) mark(e *env, id, mark string, on bool) (bool, error) {
@@ -360,6 +481,11 @@ func (agyHarness) mark(e *env, id, mark string, on bool) (bool, error) {
 
 func (agyHarness) registrations(e *env, withHost, withStatus bool) []registered {
 	return e.agyRegistrations(withHost, withStatus)
+}
+
+// handsOver：看不出忙闲（StatusUnknown，没装 sqlite3 读不到运行态）时不交，免得中断正忙着的 agy。
+func (agyHarness) handsOver(status string) bool {
+	return status == sessionproto.StatusIdle || status == sessionproto.StatusWaiting
 }
 
 func (agyHarness) resume(w io.Writer, e *env, id, cwd string) { runAgyResume(w, e.home, id, cwd) }

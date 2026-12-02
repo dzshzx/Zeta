@@ -11,7 +11,6 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/dzshzx/Zeta/helper/agystore"
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 )
@@ -193,11 +192,11 @@ type titleFollower struct {
 	s    summaryScan
 }
 
-// read 读到 path 现在为止的标题；path 是空串或读不了时给出上次读到的。
-func (t *titleFollower) read(path string) string {
-	if agyDir, id, ok := agyDirFromTranscript(path); ok {
-		return agystore.ReadTitle(agyDir, id)
-	}
+// read 读到 path 现在为止的标题，照记录所属的工具读（harness.title）。
+func (t *titleFollower) read(path string) string { return recordHarness(path).title(t, path) }
+
+// readClaude 跟读 Claude Code 的记录 path；path 是空串或读不了时给出上次读到的。
+func (t *titleFollower) readClaude(path string) string {
 	if path != t.path {
 		*t = titleFollower{path: path}
 	}

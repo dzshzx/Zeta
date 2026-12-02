@@ -7,8 +7,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"github.com/dzshzx/Zeta/helper/agystore"
 )
 
 var imageTypes = map[string]string{".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
@@ -22,20 +20,14 @@ type recordImage struct {
 	Data      any `json:"data"`
 }
 
-// sessionImage 按 history 给出的位置（行号.块序号[.内层序号]，或 agy 会话里的位置，见 agystore.IsImageRef）取回会话记录 path 里的一张图片。
+// sessionImage 按 history 给出的位置取回会话记录 path 里的一张图片，照记录所属的工具读（harness.image）。
 // 核心的 sessions.image 用它。
 func sessionImage(path, position string) (recordImage, error) {
-	if agystore.IsImageRef(position) {
-		agyDir, sid, ok := agystore.ParseTranscriptPath(path)
-		if !ok {
-			return recordImage{}, errors.New("not an agy transcript")
-		}
-		mt, data, err := agystore.ReadSessionImage(agyDir, sid, position)
-		if err != nil {
-			return recordImage{}, err
-		}
-		return recordImage{MediaType: mt, Data: data}, nil
-	}
+	return recordHarness(path).image(path, position)
+}
+
+// claudeImage 按位置（行号.块序号[.内层序号]）取回 Claude Code 记录 path 里的一张图片。
+func claudeImage(path, position string) (recordImage, error) {
 	var index []int
 	for _, part := range strings.Split(position, ".") {
 		n, err := strconv.Atoi(part)

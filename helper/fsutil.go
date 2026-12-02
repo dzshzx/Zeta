@@ -6,6 +6,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"syscall"
@@ -217,16 +218,8 @@ func globNames(dir string, dirsOnly bool, match func(string) bool) []string {
 	return out
 }
 
-func agyDirFromTranscript(p string) (agyDir, id string, ok bool) {
-	return agystore.ParseTranscriptPath(p)
-}
-
-func sessionIDOfPath(p string) string {
-	if _, id, ok := agyDirFromTranscript(p); ok {
-		return id
-	}
-	return dropRunes(baseName(p), 6)
-}
+// sessionIDOfPath 是会话记录 p 的会话号。
+func sessionIDOfPath(p string) string { return recordHarness(p).sessionID(p) }
 
 // sessionFiles 是全部会话记录（~/.claude/projects/*/*.jsonl 与 agy 顶层 transcript.jsonl）。
 func (e *env) sessionFiles() []string {
@@ -351,14 +344,11 @@ func (e *env) sessionDir(p string) (string, bool) {
 	return real, true
 }
 
-// insideRoot：真实路径在 ~/.claude/projects 里（以 .jsonl 结尾），或是 e.agy 下的有效会话 transcript.jsonl。
+// insideRoot：p 的真实路径是这台主机上某种工具存会话记录的地方里的一份记录（harness.holdsRecord）：
+// ~/.claude/projects 里以 .jsonl 结尾的，或 e.agy 下的有效会话 transcript.jsonl。
 func (e *env) insideRoot(p string) bool {
 	real := realPath(p)
-	if strings.HasPrefix(real, realPath(e.root)+"/") && strings.HasSuffix(real, ".jsonl") {
-		return true
-	}
-	agyDir, _, ok := agyDirFromTranscript(real)
-	return ok && agyDir == realPath(e.agy)
+	return slices.ContainsFunc(harnesses, func(h harness) bool { return h.holdsRecord(e, real) })
 }
 
 // removeTree 删一个真目录和里面的一切，不跟进符号链接（os.RemoveAll 按文件描述符逐层删）；能删多少删多少，不报错。

@@ -132,7 +132,7 @@ func (c *summaryCache) get(f sessionFileMeta, dbRows map[string]map[string]strin
 		return summary{}, false
 	}
 	size, mtime := f.size, f.mtimeNano
-	stamp := agyMetaStamp(f.path, dbRows)
+	stamp := recordMetaStamp(f.path, dbRows)
 	if c != nil {
 		c.mu.RLock()
 		e, ok := c.entries[f.path]
@@ -359,11 +359,12 @@ func searchSessions(ctx context.Context, e *env, query, lang string, found func(
 	return done, nil
 }
 
-// file 在一份记录里找第一处命中；搜索该停时不再往下读，当没找到。
+// file 在一份记录里找第一处命中，照记录所属的工具读（harness.search）；搜索该停时不再往下读，当没找到。
 func (s searcher) file(path string) (role, snip string, found bool) {
-	if _, _, ok := agyDirFromTranscript(path); ok {
-		return s.agyFile(path)
-	}
+	return recordHarness(path).search(s, path)
+}
+
+func (s searcher) claudeFile(path string) (role, snip string, found bool) {
 	f, err := openFile(path)
 	if err != nil {
 		return "", "", false
