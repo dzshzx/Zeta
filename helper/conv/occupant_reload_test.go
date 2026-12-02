@@ -140,3 +140,47 @@ func TestOccupantExitShowsTurnsFromTerminal(t *testing.T) {
 		t.Fatalf("自动解开后的条目：%v", got)
 	}
 }
+
+// 答完一轮后进程闲着收掉了，终端 --resume 接走（Zeta 不知道），在 Zeta 里发「hi」：起进程才发现被占着（held_elsewhere），
+// 锁上、「hi」放回输入框。发「hi」时推过 conv.turn started，这一轮没开成也要推 finished：中枢照 started、finished 记着在不在
+// 回答（chat.Conversation.Busy），只看到 started 时一直当它在忙，接管解开后聊天页一直出「已等待 N 秒」。
+func TestHeldElsewhereOnSendFinishesTurn(t *testing.T) {
+	h := newHarness(t)
+	file := reloadRecord(t, h)
+	h.m.deps.Handoff = func(string) sessionproto.Handoff { return sessionproto.Handoff{Handed: true} }
+	h.call(1, "conv.open", map[string]any{"conv": "a", "cwd": "/w"})
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "一"})
+	c, l := h.conv(1, "a"), h.link(0)
+	h.feed(c, l, initLine("s1"))
+	h.feed(c, l, answerLines("m1", "答一")...)
+	h.feed(c, l, resultOK)
+	l.events.Exit(Exit{})
+	h.settle(c)
+
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "hi"})
+	h.link(1).events.Exit(Exit{Reason: reasonHeldElsewhere})
+	waitFor(t, "发现被占着后锁上", func() bool { return h.state(1, "blocked") == true })
+	h.settle(c)
+	if h.state(1, "busy") != false || h.lastTurnPhase(1) != "finished" {
+		t.Fatalf("锁上后：busy %v，最后一条 conv.turn %q", h.state(1, "busy"), h.lastTurnPhase(1))
+	}
+
+	growRecord(t, h, file)
+	h.call(1, "conv.handoff", map[string]any{"conv": "a"})
+	h.settle(c)
+	if h.state(1, "blocked") != false || h.state(1, "busy") != false || h.lastTurnPhase(1) != "finished" {
+		t.Fatalf("接管后：blocked %v，busy %v，最后一条 conv.turn %q", h.state(1, "blocked"), h.state(1, "busy"), h.lastTurnPhase(1))
+	}
+}
+
+// lastTurnPhase 是客户端收到的最后一条 conv.turn 的 phase，没收到过时为空。
+func (h *harness) lastTurnPhase(client int) string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	turns := h.client(client).turns
+	if len(turns) == 0 {
+		return ""
+	}
+	phase, _ := turns[len(turns)-1]["phase"].(string)
+	return phase
+}
