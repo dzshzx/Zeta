@@ -498,3 +498,27 @@ func TestReadImagePath(t *testing.T) {
 		t.Fatalf("参数后到时图的路径 = %q", s.Images[0].ReadFrom)
 	}
 }
+
+// 工具卡片的详情、改文件的对比、读到的图是哪个文件查同一张表（harnessdef.ToolNamed）：同一份参数三处认得一样。
+func TestLookDiffAndImageReadTheSameKeys(t *testing.T) {
+	image := Block{Type: "image", Source: struct {
+		Data string `json:"data"`
+	}{Data: "AAAA"}}
+	r, s := toolCall(t, "view_file", `{"File":"/w/a.png"}`, false)
+	finishTool(r, "", false, image)
+	if s.Images[0].ReadFrom != "/w/a.png" || s.Present("").Detail != "/w/a.png" {
+		t.Fatalf("view_file：图 %q，详情 %q", s.Images[0].ReadFrom, s.Present("").Detail)
+	}
+
+	// 内容键有两个时取同一个
+	_, s = toolCall(t, "write_to_file", `{"Path":"/w/n.txt","Content":"one","content":"two"}`, false)
+	if d := s.Present("").Detail; d != "/w/n.txt\n\none" || s.Diff == nil || s.Diff.Hunks[0].Lines[0].Text != "one" {
+		t.Fatalf("write_to_file：详情 %q，对比 %+v", d, s.Diff)
+	}
+
+	// 新旧内容不成对时两处都不当改动画
+	_, s = toolCall(t, "edit_file", `{"Path":"/w/b.go","Target":"x"}`, false)
+	if d := s.Present("").Detail; d != "/w/b.go" || s.Diff != nil {
+		t.Fatalf("只有旧内容的 edit_file：详情 %q，对比 %+v", d, s.Diff)
+	}
+}

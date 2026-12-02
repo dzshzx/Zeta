@@ -7,6 +7,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -21,21 +22,6 @@ type exportBlock struct {
 	toolID any
 	name   string
 	detail string
-}
-
-// toolDetailKeys 是各工具调用的一行摘要取哪个参数：命令、路径、关键词之类，照 Eta 导出里的“参数”。
-var toolDetailKeys = map[string][]string{
-	"Bash": {"command"}, "Read": {"file_path"}, "Write": {"file_path"}, "Edit": {"file_path"},
-	"MultiEdit": {"file_path"}, "NotebookEdit": {"notebook_path"}, "Grep": {"pattern"},
-	"Glob": {"pattern"}, "WebSearch": {"query"}, "WebFetch": {"url"}, "Task": {"description", "prompt"},
-	"Agent": {"description", "prompt"}, "Skill": {"skill", "command"},
-	"run_command": {"CommandLine", "command"}, "read_file": {"Path", "file_path"},
-	"write_file": {"Path", "file_path"}, "edit_file": {"Path", "file_path", "Target"},
-	"grep_search": {"Query", "SearchPath"}, "find_by_name": {"Pattern", "SearchDirectory"},
-	"list_dir": {"DirectoryPath", "Path"}, "search_web": {"query", "Query"},
-	"read_url_content": {"Url", "url"}, "invoke_subagent": {"Role", "Prompt"},
-	"send_message": {"Recipient", "Message"}, "run_workflow": {"Description", "ScriptPath"},
-	"manage_task": {"Action", "TaskId"}, "schedule": {"Prompt"},
 }
 
 // exportSession 导出会话记录 path：标题和 Markdown。核心自己写的字用语言 lang（发起导出的客户端的语言）。
@@ -211,13 +197,15 @@ func rawInputs(line []byte) []json.RawMessage {
 	return inputs
 }
 
-// toolDetail 是工具调用的一行摘要：认得的工具取命令、路径之类（多行只取第一行），别的把参数写成一行 JSON。
+// toolDetail 是工具调用的一行摘要，照 Eta 导出里的「参数」：两种工具的表里认得的工具取命令、路径、关键词之类
+// （harnessdef.Tool 的 SummaryKeys，多行只取第一行），别的把参数写成一行 JSON。
 func toolDetail(name string, input any, raw json.RawMessage) string {
 	data, ok := input.(obj)
 	if !ok {
 		return ""
 	}
-	for _, key := range toolDetailKeys[name] {
+	t, _ := harnessdef.ToolNamed(name)
+	for _, key := range t.SummaryKeys() {
 		if v := data[key]; truthy(v) {
 			text := strings.TrimSpace(plainText(v))
 			first, _, multi := strings.Cut(text, "\n")

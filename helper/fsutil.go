@@ -12,7 +12,7 @@ import (
 	"syscall"
 
 	"github.com/dzshzx/Zeta/helper/accounts"
-	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // joinPath 接上一段路径：后一段是绝对路径时取它，前一段以斜杠结尾时不再加斜杠。不做别的规整，
@@ -221,32 +221,20 @@ func globNames(dir string, dirsOnly bool, match func(string) bool) []string {
 // sessionIDOfPath 是会话记录 p 的会话号。
 func sessionIDOfPath(p string) string { return recordHarness(p).sessionID(p) }
 
-// sessionFiles 是全部会话记录（~/.claude/projects/*/*.jsonl 与 agy 顶层 transcript.jsonl）。
+// sessionFiles 是全部会话记录：各工具的（harness.records）按 harnessdef.All 的先后接起来。
 func (e *env) sessionFiles() []string {
 	var files []string
-	for _, project := range globNames(e.root, true, nil) {
-		dir := joinPath(e.root, project)
-		for _, name := range globNames(dir, false, func(n string) bool { return strings.HasSuffix(n, ".jsonl") }) {
-			files = append(files, joinPath(dir, name))
-		}
+	for _, d := range harnessdef.All {
+		files = append(files, harnessOf(d).records(e)...)
 	}
-	files = append(files, agystore.ListedTranscriptFiles(e.agy)...)
 	return files
 }
 
-// sessionFilesNamed 是各项目里叫 <id>.jsonl 的记录（存在就算，包括断了的链接）以及对应的 agy transcript.jsonl。
+// sessionFilesNamed 是会话号 id 的会话记录（存在就算，包括断了的链接）：各工具的（harness.recordsNamed）接起来。
 func (e *env) sessionFilesNamed(id string) []string {
 	var files []string
-	for _, project := range globNames(e.root, true, nil) {
-		p := joinPath(joinPath(e.root, project), id+".jsonl")
-		if lexists(p) {
-			files = append(files, p)
-		}
-	}
-	if agystore.IsSessionID(id) {
-		if ap := agystore.TranscriptPath(e.agy, id); lexists(ap) {
-			files = append(files, ap)
-		}
+	for _, d := range harnessdef.All {
+		files = append(files, harnessOf(d).recordsNamed(e, id)...)
 	}
 	return files
 }

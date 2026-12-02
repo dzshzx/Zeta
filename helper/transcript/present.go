@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -95,8 +96,8 @@ func (s *Step) derive() {
 		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}
 	path := ""
-	if isReadImageTool(s.Name) {
-		path = readPath(in)
+	if t, ok := harnessdef.ToolNamed(s.Name); ok && t.Image {
+		path = firstNonEmpty(in, t.Path...)
 	}
 	for i := range s.Images {
 		s.Images[i].ReadFrom = path
@@ -110,6 +111,7 @@ func PresentTool(name string, input json.RawMessage, lang string) ToolPresentati
 }
 
 // PresentToolMap 同 PresentTool，直接接收已解码的参数对象，避免重复反序列化。
+// 工具调用名按两种工具的表认（harnessdef.ToolNamed），按类别画；表里没有的按 MCP 工具或通用工具画。
 func PresentToolMap(name string, input map[string]any, lang string) ToolPresentation {
 	var formatted string
 	var formattedDone bool
@@ -124,11 +126,14 @@ func PresentToolMap(name string, input map[string]any, lang string) ToolPresenta
 		}
 		return formatted
 	}
-	if p, ok := presentClaudeTool(name, input, pretty, lang); ok {
-		return p
-	}
-	if p, ok := presentAgyTool(name, input, pretty, lang); ok {
-		return p
+	if t, ok := harnessdef.ToolNamed(name); ok {
+		if p, ok := presentFileTool(t, input, lang); ok {
+			return p
+		}
+		if p, ok := presentKnownTool(t, input, pretty, lang); ok {
+			return p
+		}
+		return presentAuxTool(t, input, pretty, lang)
 	}
 	return presentMcpOrGenericTool(name, input, pretty, lang)
 }
@@ -156,149 +161,98 @@ func withDetail(m locales.Msg, detail string) locales.Msg {
 	return locales.M("chatToolTitleWith", "title", m, "detail", detail)
 }
 
-func presentClaudeTool(name string, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
-	switch name {
-	case "Bash":
-		return presentCommandTool(strOf(in, "description"), strOf(in, "command"), lang), true
-	case "Read":
-		return presentReadTool(strOf(in, "file_path"), lang), true
-	case "Write":
-		return presentWriteTool(strOf(in, "file_path"), strOf(in, "content"), lang), true
-	case "Edit", "MultiEdit", "NotebookEdit":
-		oldText, hasOld := strPresent(in, "old_string")
-		return presentEditTool(
-			firstNonEmpty(in, "file_path", "notebook_path"),
-			oldText, hasOld, strOf(in, "new_string"), lang,
-		), true
-	case "Grep":
-		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(strOf(in, "pattern"), 40)), pretty(), lang), true
-	case "Glob":
-		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(strOf(in, "pattern"), 40)), pretty(), lang), true
-	case "WebSearch":
-		return presentWebSearchTool(strOf(in, "query"), "", lang), true
-	case "WebFetch":
-		url := strOf(in, "url")
-		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(url)), url+"\n\n"+strOf(in, "prompt"), lang), true
-	case "Task", "Agent":
-		return presentSubagentTool(
-			firstNonEmpty(in, "description", "prompt"),
-			strOf(in, "prompt"), pretty, lang,
-		), true
-	case "TodoWrite", "TaskCreate", "TaskUpdate", "TaskList", "TaskGet":
-		return lookMsg(IconChecklist, todoToolTitle(name, in), pretty(), lang), true
-	case "AskUserQuestion":
-		return lookMsg(IconQuestion, locales.M("chatToolAsk"), pretty(), lang), true
-	case "ExitPlanMode":
-		detail, ok := strPresent(in, "plan")
-		if !ok {
-			detail = pretty()
+// presentFileTool 是读、写、改文件的工具的展示。
+func presentFileTool(t harnessdef.Tool, in map[string]any, lang string) (ToolPresentation, bool) {
+	path := firstNonEmpty(in, t.Path...)
+	switch t.Kind {
+	case harnessdef.ToolRead:
+		return lookMsg(IconFile, locales.M("chatToolRead", "name", baseName(path)), path, lang), true
+	case harnessdef.ToolWrite:
+		content, _ := firstStrPresent(in, t.Content...)
+		return lookMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path+"\n\n"+content, lang), true
+	case harnessdef.ToolEdit, harnessdef.ToolMultiEdit:
+		detail := path
+		if oldText, newText, ok := editPair(in, t.Edits); ok {
+			detail += "\n\n- " + oldText + "\n+ " + newText
 		}
-		return lookMsg(IconChecklist, locales.M("chatToolPlan"), detail, lang), true
-	case "Skill":
-		return lookMsg(IconSparkle, locales.M("chatToolSkill", "name", firstNonEmpty(in, "skill", "command")), pretty(), lang), true
+		return lookMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), detail, lang), true
 	}
 	return ToolPresentation{}, false
 }
 
-func presentAgyTool(name string, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
-	switch name {
-	case "run_command":
-		return presentCommandTool(
-			firstNonEmpty(in, "toolSummary", "description"),
-			firstNonEmpty(in, "CommandLine", "command"),
-			lang,
-		), true
-	case "read_file", "view_file", "view_file_outline", "view_code_item", "list_dir":
-		return presentReadTool(
-			firstNonEmpty(in, "Path", "AbsolutePath", "DirectoryPath", "File", "path", "file_path"),
-			lang,
-		), true
-	case "write_file", "write_to_file":
-		return presentWriteTool(
-			firstNonEmpty(in, "Path", "TargetFile", "path", "file_path"),
-			firstNonEmpty(in, "Content", "CodeContent", "content"),
-			lang,
-		), true
-	case "edit_file", "replace_file_content", "multi_replace_file_content":
-		oldText, hasOld := firstStrPresent(in, "Target", "TargetContent", "old_string")
-		newText, _ := firstStrPresent(in, "Replacement", "ReplacementContent", "new_string")
-		return presentEditTool(
-			firstNonEmpty(in, "Path", "TargetFile", "path", "file_path"),
-			oldText, hasOld, newText, lang,
-		), true
-	case "grep_search":
-		q := firstNonEmpty(in, "Query", "query", "pattern")
-		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(q, 40)), pretty(), lang), true
-	case "find_by_name":
-		p := firstNonEmpty(in, "Pattern", "pattern")
-		if p == "" {
-			p = baseName(strOf(in, "SearchDirectory"))
+// presentKnownTool 是两种工具都有的那几类（命令、搜索、网页、子代理、提问、计划、Skill、待办）的展示。
+func presentKnownTool(t harnessdef.Tool, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
+	text := firstNonEmpty(in, t.Text...)
+	switch t.Kind {
+	case harnessdef.ToolCommand:
+		return presentCommandTool(firstNonEmpty(in, t.Label...), text, lang), true
+	case harnessdef.ToolGrep:
+		return lookMsg(IconSearch, locales.M("chatToolGrep", "pattern", firstLine(text, 40)), pretty(), lang), true
+	case harnessdef.ToolGlob:
+		if text == "" {
+			text = baseName(firstNonEmpty(in, t.Path...))
 		}
-		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(p, 40)), pretty(), lang), true
-	case "search_web":
-		return presentWebSearchTool(firstNonEmpty(in, "query", "Query"), strOf(in, "domain"), lang), true
-	case "read_url_content":
-		url := firstNonEmpty(in, "Url", "url")
-		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(url)), url, lang), true
-	case "invoke_subagent":
-		return presentSubagentTool(
-			firstNonEmpty(in, "Role", "description", "TypeName", "Prompt", "prompt"),
-			firstNonEmpty(in, "Prompt", "prompt"),
-			pretty, lang,
-		), true
-	}
-	return presentAgyAuxTool(name, in, pretty, lang)
-}
-
-func presentAgyAuxTool(name string, in map[string]any, pretty func() string, lang string) (ToolPresentation, bool) {
-	switch name {
-	case "ask_question":
+		return lookMsg(IconSearch, locales.M("chatToolGlob", "pattern", firstLine(text, 40)), pretty(), lang), true
+	case harnessdef.ToolWebSearch:
+		return presentWebSearchTool(text, firstNonEmpty(in, t.Extra...), lang), true
+	case harnessdef.ToolWebFetch:
+		detail := text
+		if len(t.Extra) > 0 {
+			detail += "\n\n" + firstNonEmpty(in, t.Extra...)
+		}
+		return lookMsg(IconGlobe, locales.M("chatToolWebFetch", "host", hostOf(text)), detail, lang), true
+	case harnessdef.ToolSubagent:
+		return presentSubagentTool(firstNonEmpty(in, t.Label...), text, pretty, lang), true
+	case harnessdef.ToolTodos, harnessdef.ToolTaskCreate, harnessdef.ToolTaskUpdate, harnessdef.ToolTaskList, harnessdef.ToolTaskGet:
+		return lookMsg(IconChecklist, todoToolTitle(t.Kind, in), pretty(), lang), true
+	case harnessdef.ToolAsk:
 		return lookMsg(IconQuestion, locales.M("chatToolAsk"), pretty(), lang), true
-	case "exit_plan_mode":
-		detail, ok := strPresent(in, "plan")
+	case harnessdef.ToolPlan:
+		detail, ok := firstStrPresent(in, t.Text...)
 		if !ok {
 			detail = pretty()
 		}
 		return lookMsg(IconChecklist, locales.M("chatToolPlan"), detail, lang), true
-	case "update_steps":
-		return presentUpdateStepsTool(in, pretty, lang), true
-	case "manage_task", "command_status":
-		return presentManageTaskTool(strOf(in, "Action"), strOf(in, "TaskId"), pretty, lang), true
-	case "define_subagent", "manage_subagents":
-		label := firstNonEmpty(in, "Name", "Action")
-		if label == "" {
-			label = name
-		}
-		return presentSubagentTool(label, strOf(in, "Description"), pretty, lang), true
-	case "swarm":
-		return presentSwarmTool(in, pretty, lang), true
-	case "post_message":
-		return presentPostMessageTool(in, pretty, lang), true
-	case "read_board":
-		return presentReadBoardTool(in, pretty, lang), true
-	case "swarm_wait":
-		return presentSwarmWaitTool(in, pretty, lang), true
-	case "schedule":
-		return lookMsg(IconTimer, locales.M("chatToolSchedule"), pretty(), lang), true
-	case "send_message":
-		detail := firstNonEmpty(in, "Message", "message")
-		if detail == "" {
-			detail = pretty()
-		}
-		return lookMsg(IconAgent, locales.M("chatToolSendMessage"), detail, lang), true
-	case "run_workflow":
-		detail, ok := strPresent(in, "Description")
+	case harnessdef.ToolSkill:
+		return lookMsg(IconSparkle, locales.M("chatToolSkill", "name", text), pretty(), lang), true
+	}
+	return ToolPresentation{}, false
+}
+
+// presentAuxTool 是其余各类（管子代理与任务、/swarm、定时、发消息、工作流、MCP）的展示。
+func presentAuxTool(t harnessdef.Tool, in map[string]any, pretty func() string, lang string) ToolPresentation {
+	switch t.Kind {
+	case harnessdef.ToolSteps:
+		return presentUpdateStepsTool(in, pretty, lang)
+	case harnessdef.ToolManageTask:
+		return presentManageTaskTool(firstNonEmpty(in, t.Label...), firstNonEmpty(in, t.Text...), pretty, lang)
+	case harnessdef.ToolManageSubagent:
+		label := cmp.Or(firstNonEmpty(in, t.Label...), t.Name)
+		return presentSubagentTool(label, firstNonEmpty(in, t.Text...), pretty, lang)
+	case harnessdef.ToolSwarm:
+		return presentSwarmTool(in, pretty, lang)
+	case harnessdef.ToolPostMessage:
+		return presentPostMessageTool(in, pretty, lang)
+	case harnessdef.ToolReadBoard:
+		return presentReadBoardTool(in, pretty, lang)
+	case harnessdef.ToolSwarmWait:
+		return presentSwarmWaitTool(in, pretty, lang)
+	case harnessdef.ToolSchedule:
+		return lookMsg(IconTimer, locales.M("chatToolSchedule"), pretty(), lang)
+	case harnessdef.ToolSendMessage:
+		return lookMsg(IconAgent, locales.M("chatToolSendMessage"), cmp.Or(firstNonEmpty(in, t.Text...), pretty()), lang)
+	case harnessdef.ToolWorkflow:
+		detail, ok := firstStrPresent(in, t.Text...)
 		if !ok {
 			detail = pretty()
 		}
-		return lookMsg(IconSparkle, locales.M("chatToolWorkflow"), detail, lang), true
-	case "list_resources", "read_resource":
-		title := withDetail(locales.M("chatToolMcpResource"), firstNonEmpty(in, "ServerName", "Uri"))
-		return lookMsg(IconPuzzle, title, pretty(), lang), true
-	case "call_mcp_tool":
-		return presentCallMcpTool(in, pretty, lang), true
+		return lookMsg(IconSparkle, locales.M("chatToolWorkflow"), detail, lang)
+	case harnessdef.ToolMcpResource:
+		return lookMsg(IconPuzzle, withDetail(locales.M("chatToolMcpResource"), firstNonEmpty(in, t.Label...)), pretty(), lang)
+	case harnessdef.ToolCallMcp:
+		return presentCallMcpTool(in, pretty, lang)
 	}
-	return ToolPresentation{}, false
+	return presentMcpOrGenericTool(t.Name, in, pretty, lang)
 }
 
 func presentCallMcpTool(in map[string]any, pretty func() string, lang string) ToolPresentation {
@@ -327,22 +281,6 @@ func presentCommandTool(summary, command, lang string) ToolPresentation {
 		return lookMsg(IconTerminal, locales.M("chatToolRunCommand"), command, lang)
 	}
 	return lookText(IconTerminal, title, command)
-}
-
-func presentReadTool(path, lang string) ToolPresentation {
-	return lookMsg(IconFile, locales.M("chatToolRead", "name", baseName(path)), path, lang)
-}
-
-func presentWriteTool(path, content, lang string) ToolPresentation {
-	return lookMsg(IconEdit, locales.M("chatToolWrite", "name", baseName(path)), path+"\n\n"+content, lang)
-}
-
-func presentEditTool(path, oldText string, hasOld bool, newText, lang string) ToolPresentation {
-	detail := path
-	if hasOld {
-		detail += "\n\n- " + oldText + "\n+ " + newText
-	}
-	return lookMsg(IconEdit, locales.M("chatToolEdit", "name", baseName(path)), detail, lang)
 }
 
 func presentWebSearchTool(query, domain, lang string) ToolPresentation {
@@ -483,12 +421,12 @@ func positiveIntArg(m map[string]any, key string) (int64, bool) {
 	return n, n > 0
 }
 
-func todoToolTitle(name string, in map[string]any) locales.Msg {
+func todoToolTitle(kind harnessdef.ToolKind, in map[string]any) locales.Msg {
 	id := firstNonBlank(in, "taskId", "task_id")
-	switch name {
-	case "TaskCreate":
+	switch kind {
+	case harnessdef.ToolTaskCreate:
 		return locales.M("chatTodoCreate", "subject", firstNonBlank(in, "subject", "title"))
-	case "TaskUpdate":
+	case harnessdef.ToolTaskUpdate:
 		switch firstNonBlank(in, "status") {
 		case "in_progress":
 			return locales.M("chatTodoStart", "id", id)
@@ -499,9 +437,9 @@ func todoToolTitle(name string, in map[string]any) locales.Msg {
 		default:
 			return locales.M("chatTodoUpdate", "id", id)
 		}
-	case "TaskList":
+	case harnessdef.ToolTaskList:
 		return locales.M("chatTodoListTool")
-	case "TaskGet":
+	case harnessdef.ToolTaskGet:
 		return locales.M("chatTodoGet", "id", id)
 	}
 	if todos, ok := in["todos"].([]any); ok {

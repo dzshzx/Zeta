@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // sessionWatch 是 serve 里会话列表的订阅：和 list 同样的范围、同样的每一项（最新的 listLimit 个会话，加上不在里面的置顶会话，见 listedFiles），
@@ -203,18 +204,13 @@ func (w *sessionWatch) readEvents(events chan<- bool) {
 	}
 }
 
-// wantedDirs 是要盯的目录和各自的盯法：在的目录整个盯；不在的盯它最近的已有上级，等它建出来。
-// 找不到已有上级的（家目录本身都没有）记进 blind。
+// wantedDirs 是要盯的目录和各自的盯法：归档记录所在的目录和各工具要盯的（harness.watchDirs）。在的目录整个盯；
+// 不在的盯它最近的已有上级，等它建出来。找不到已有上级的（家目录本身都没有）记进 blind。
 func (w *sessionWatch) wantedDirs() map[string]uint32 {
 	e := w.e
-	dirs := []string{e.root, e.sessions, dirName(e.archive), e.agy, joinPath(e.agy, "brain"),
-		joinPath(e.agy, "annotations"), joinPath(e.agy, "presence")}
-	for _, project := range globNames(e.root, true, nil) {
-		dirs = append(dirs, joinPath(e.root, project))
-	}
-	brainRoot := joinPath(e.agy, "brain")
-	for _, bdir := range recentBrainDirs(brainRoot, listLimit) {
-		dirs = append(dirs, bdir, joinPath(bdir, ".system_generated/logs"))
+	dirs := []string{dirName(e.archive)}
+	for _, d := range harnessdef.All {
+		dirs = append(dirs, harnessOf(d).watchDirs(e)...)
 	}
 	want := map[string]uint32{}
 	for _, d := range dirs {
@@ -232,33 +228,6 @@ func (w *sessionWatch) wantedDirs() map[string]uint32 {
 		}
 	}
 	return want
-}
-
-// recentBrainDirs 返回 brainRoot 下按修改时间最新的 limit 个会话目录，避免历史与子代理目录耗尽 inotify watch。
-func recentBrainDirs(brainRoot string, limit int) []string {
-	ids := globNames(brainRoot, true, nil)
-	if len(ids) == 0 {
-		return nil
-	}
-	type timed struct {
-		dir   string
-		mtime float64
-	}
-	list := make([]timed, 0, len(ids))
-	for _, id := range ids {
-		d := joinPath(brainRoot, id)
-		mt := max(mtimeFollow(d), mtimeFollow(joinPath(d, ".system_generated/logs/transcript.jsonl")))
-		list = append(list, timed{dir: d, mtime: mt})
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].mtime > list[j].mtime })
-	if len(list) > limit {
-		list = list[:limit]
-	}
-	out := make([]string, len(list))
-	for i, it := range list {
-		out[i] = it.dir
-	}
-	return out
 }
 
 // existingParent 是 p 最近的、已经在的上级目录，不出 home；都不在时为空串。
