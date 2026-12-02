@@ -231,20 +231,22 @@ func (h *Hub) endConv(backend string, conv *chat.Conversation, reason string) {
 		return
 	}
 	h.handleConvClosed(backend, conv, conv.State().Key, conv.Session(), reason)
-	h.closeConv(conv)
+	h.closeConv(conv, nil)
 }
 
 // closeTimeout 是关掉一个对话最多等多久。
 const closeTimeout = 10 * time.Second
 
-func (h *Hub) closeConv(conv *chat.Conversation) {
+// closeConv 在后台关掉对话 conv，关完在主线程上把结果交给 done（nil 时出错只记日志）；界面不在眼前时顺手关掉闲下来的对话连接（away.go）。
+func (h *Hub) closeConv(conv *chat.Conversation, done func(error)) {
 	if conv == nil {
 		return
 	}
-	h.run(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
-		defer cancel()
-		if err := conv.Close(ctx); err != nil {
+	h.runTimed(closeTimeout, conv.Close, func(err error) {
+		h.closeIdleConnsIfAway()
+		if done != nil {
+			done(err)
+		} else if err != nil {
 			log.Printf("zeta: 关掉对话：%v", err)
 		}
 	})

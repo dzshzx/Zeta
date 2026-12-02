@@ -41,6 +41,9 @@ data class SessionRef(val backend: String, val id: String)
 interface SessionHubBridge {
     fun refresh()
 
+    /** 界面在不在眼前（中枢 `away`）：不在眼前时中枢断开会话列表订阅、关掉闲着的对话连接，回来时重新订阅。 */
+    fun setAway(away: Boolean)
+
     fun listOnly(backend: String)
 
     fun listAll()
@@ -144,6 +147,14 @@ class HubSessionBridge(
     }
 
     override fun refresh() = submitRpc("refresh", trackWrite = false)
+
+    /**
+     * 退到后台只告诉在跑的中枢，不为这个拉起它（没起的中枢起来时 `init` 带着当时在不在眼前）；回到前台照 [refresh] 那样，没起时拉起来。
+     */
+    override fun setAway(away: Boolean) {
+        if (away && binding.running == null) return
+        submitRpc("away", buildJsonObject { put("away", away) }, trackWrite = false)
+    }
 
     override fun listOnly(backend: String) =
         submitRpc("list", buildJsonObject { put("id", backend) })

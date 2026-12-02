@@ -290,7 +290,7 @@ func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 		return
 	}
 	delete(h.bg, convID)
-	h.runTimed(closeTimeout, conv.Close, done)
+	h.closeConv(conv, done)
 }
 
 // BackgroundReplyPrompt 回应编号为 convID 的活跃对话的待确认请求（conv.answer）。主线程上调用。

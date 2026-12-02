@@ -51,6 +51,8 @@ type Config struct {
 	DropKey func(keyID string)
 	// TrackRunning 为真时自动按核心忙闲（conv.activity）在后台接回正在进行的会话；iOS 默认 false。
 	TrackRunning bool
+	// Away 为真时起来就当界面不在眼前（hub.SetAway）：Android 在后台被拉起时，回到前台前不订阅会话列表。
+	Away bool
 	// UIDrafts 为真时输入框的字和草稿归界面管（Android）：界面经 drafts.save、drafts.rekey、drafts.forget 交草稿，
 	// 输入栏（composer.go）不跟着对话记草稿，草稿只有界面一个写入方。iOS 为假，字经 composer.draft 交给输入栏管。
 	UIDrafts bool
@@ -180,6 +182,7 @@ func Start(c Config) (core *Core, err error) {
 		if c.TrackRunning {
 			core.hub.SetTrackRunning(true)
 		}
+		core.hub.SetAway(c.Away)
 		core.hub.Start()
 	})
 	return core, nil
@@ -411,6 +414,9 @@ type (
 		ID string `json:"id"`
 		On bool   `json:"on"`
 	}
+	awayParams struct {
+		Away bool `json:"away"`
+	}
 	openParams struct {
 		Backend string `json:"backend"`
 		ID      string `json:"id"`
@@ -491,6 +497,10 @@ func init() {
 	})
 	onLoop("refresh", func(c *Core, _ none) (any, error) {
 		c.hub.Refresh()
+		return ok, nil
+	})
+	onLoop("away", func(c *Core, p awayParams) (any, error) {
+		c.hub.SetAway(p.Away)
 		return ok, nil
 	})
 	onLoop("open", func(c *Core, p openParams) (any, error) {

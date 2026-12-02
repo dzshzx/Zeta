@@ -93,7 +93,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 	if fk.abandoned || h.chat != fk.chat {
 		if fork != nil {
 			h.unbindConv(fork)
-			h.closeConv(fork)
+			h.closeConv(fork, nil)
 		} else if created := fk.conv.Load(); created != nil {
 			h.unbindConv(created)
 		}

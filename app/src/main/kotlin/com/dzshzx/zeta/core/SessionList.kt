@@ -85,12 +85,11 @@ class SessionList constructor(private val hub: ConversationHub) {
     fun activityOf(sessionId: String): SessionActivity? =
         activity.values.firstNotNullOfOrNull { it[sessionId] }
 
-    /** 界面退到后台时暂停了刷新（[pause]）：回到前台时刷新（[resume]）。 */
-    private var paused = false
+    /** 界面不在眼前：还没有界面起来过（同 [ConversationHub.foreground] 的初值，中枢的 `init` 也照它），或退到了后台还没回来。 */
+    private var away = true
 
     /** 通知共用中枢刷新侧栏会话列表。在主线程上调用。 */
     fun refresh() {
-        paused = false
         hubBridge?.refresh()
     }
 
@@ -292,14 +291,17 @@ class SessionList constructor(private val hub: ConversationHub) {
         activity = activity + (backend to sessions)
     }
 
-    /** 界面退到后台：标记暂停。在主线程上调用。 */
+    /** 界面退到后台：中枢断开会话列表订阅（设备那边的 zeta-helper serve 随之退出），列表留着上次的。在主线程上调用。 */
     fun pause() {
-        paused = true
+        away = true
+        hubBridge?.setAway(true)
     }
 
-    /** 回到前台：若退到后台时已暂停，刷新一次列表。在主线程上调用。 */
+    /** 回到前台：退到过后台时中枢重新订阅，先收到整份。在主线程上调用。 */
     fun resume() {
-        if (paused) refresh()
+        if (!away) return
+        away = false
+        hubBridge?.setAway(false)
     }
 
     /** 主机 [backend] 推来了列表（供测试或增量更新）。在主线程上调用。 */
