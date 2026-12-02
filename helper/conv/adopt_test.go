@@ -2,8 +2,10 @@ package conv
 
 import (
 	"encoding/json"
+	"errors"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -78,4 +80,24 @@ func linkOf(t *testing.T, h *harness, key string) *fakeLink {
 	}
 	t.Fatalf("没有接上 %s", key)
 	return nil
+}
+
+// 接不上托管进程：列表里说明原因，这一轮按结束算（不再显示在回答、确认请求不排上），之后发消息照常起新进程接着会话。
+func TestReattachFails(t *testing.T) {
+	h := newHarness(t)
+	h.m.deps.Attach = func(string, int, Events) (Link, error) { return nil, errors.New("输出日志没了") }
+	pending := json.RawMessage(`{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
+	h.m.Adopt([]Hosted{{Key: "asking", Session: "s1", Cwd: "/w", Lines: 7, Busy: true, Pending: []json.RawMessage{pending}}})
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
+	c := h.conv(1, "a")
+	h.settle(c)
+	prompts, _ := h.state(1, "prompts").([]any)
+	if got := h.texts(1); !reflect.DeepEqual(got, []string{"notice:重新连接后台进程失败：输出日志没了"}) ||
+		h.state(1, "busy") != false || h.state(1, "process") != false || len(prompts) != 0 {
+		t.Fatalf("条目 %v，busy %v，process %v，prompts %v", got, h.state(1, "busy"), h.state(1, "process"), prompts)
+	}
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
+	if len(h.starts) != 1 || !strings.Contains(strings.Join(h.starts[0].Args, " "), "--resume s1") {
+		t.Fatalf("接不上之后起的进程：%v", h.starts)
+	}
 }
