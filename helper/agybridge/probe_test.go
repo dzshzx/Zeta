@@ -206,6 +206,12 @@ func TestResolveAgyBinPrefersPath(t *testing.T) {
 		t.Errorf("PATH 里有 agy 时应用它：got %q want %q", got, onPath)
 	}
 	t.Setenv("PATH", t.TempDir()+":/usr/bin:/bin") // 只留系统目录，登录 shell 要用到 bash
+	// /etc/profile 给的 PATH 因机器而异（本机系统目录里可能装着 agy）：临时 HOME 的 .bash_profile 把 PATH
+	// 换成一个空目录，登录 shell 里能找到的就只有代码自己补上的 ~/.local/bin
+	profile := "PATH=" + t.TempDir() + "\n"
+	if err := os.WriteFile(filepath.Join(home, ".bash_profile"), []byte(profile), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if got := resolveAgyBin(context.Background(), home); got != localBin {
 		t.Errorf("PATH 里没有时应经登录 shell 找到 ~/.local/bin/agy：got %q want %q", got, localBin)
 	}
