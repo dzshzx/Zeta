@@ -20,10 +20,12 @@ use_loopback_host r-phonetest debian
 vd launch
 sleep 10 # 冷启动后马上输入会丢字
 
-# Debian 里 Zeta 的 ssh 主连接：OpenSSH 把它的进程标题改成「ssh: <ControlPath> [mux]」
+# Debian 里 Zeta 的 ssh 主连接：OpenSSH 把它的进程标题改成「ssh: <ControlPath> [mux]」。
+# 读一次 ps 再在本地过滤：逐个进程起 tr 读 cmdline，设备忙时会拖过 vd sh 的限时。用 CMDLINE 列：ARGS 列会去掉
+# 第一个参数里最后一个 / 之前的部分，标题只剩「zeta-… [mux]」。
 masters() {
-  android "for d in /proc/[0-9]*; do case \"\$(tr '\\0' ' ' < \$d/cmdline 2>/dev/null)\" in 'ssh: '*'/.ssh/zeta-'*' [mux]'*) echo \${d#/proc/};; esac; done; true" |
-    tr -d '\r' | xargs
+  android "ps -A -w -o PID,CMDLINE" | tr -d '\r' |
+    awk '{ pid = $1; $1 = ""; if ($0 ~ /^ ssh: .*\/\.ssh\/zeta-.* \[mux\]/) print pid }' | xargs
 }
 
 switch_network() {

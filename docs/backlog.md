@@ -36,12 +36,12 @@
 - [ ] **Skills 页认得带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 这种目录只加载一个版本：有 `stable` 用 `stable`，没有取 SemVer 最高的。`helper/claudecfg/agy.go` 的 `readSkillDir` 只看一层：这样的包在用户级目录里显示成没有 `SKILL.md` 的技能，在工作区、插件等其余目录里只有包名、没有说明。读代码得出，手头没有这种结构的技能。照 agy 的规则挑出那一个版本，读它的 `SKILL.md`。
 - [ ] **删掉 iOS 密钥存放的一次性迁移。** `ios/Zeta/Core/KeyStore.swift` 的 `legacyImported`、`clearLegacyImported` 和 `AppModel.swift` 启动时调它们的那一段，把旧版只存一把的导入私钥搬进新的存法。iOS CI 通过、安装包在设备上启动过一次之后删掉。
 - [ ] **开着按忙闲自动接回时，放开一个还在跑的后台对话，接不接回取决于推送先后。** `hub/background.go` 的 `BackgroundLeave` 删掉后台记录并关掉对话；还在跑的会话之后靠 `openRunningFromActivity` 接回，可只有核心再推一次忙闲才会接：那次「在回答」的忙闲晚于放开到达时，中枢立刻换个编号接回后台，早于放开到达时后台空着，等下一次推送。聊天窗格切走一个还在跑的对话时（`hub/open.go` 的 `parkChat`）是原样留在后台、编号不变，两条路径不一致。Android 测试 `HubConversationBridgeTest.backgroundAnswerAndInterruptWithoutConvIdOpenLazily` 开着时 150 遍失败 7 遍，现在那条用例关掉了 `trackRunning`。做法：开着 `trackRunning` 时，`BackgroundLeave` 对还活跃的对话照 `parkChat` 留着对象和编号，不关；改完让那条用例恢复开着 `trackRunning`，断言后台留着原来的编号。
-- [ ] **聊天里按路径引用的图被覆写后，还显示旧图。** 手机真机实测（2348344f）：Antigravity 先生成红色 `square.png`、回答里用 Markdown 按绝对路径引用，再让它把同一文件覆写成蓝色，新一轮回答里引用的图仍是红的，冷启动后才变蓝。原因：`FileImage` 的缓存键只有路径（`app/.../core/ChatModels.kt` 的 `f:<路径>`，`ImageStore` 的内存缓存按它存）。产物页不受影响：图片产物的位置 `agy-artifact:<文件名>/<版本>` 带着修改时刻和大小（`docs/core.md` 的 `sessions.image`）。做法：核心下发回答里引用的本地图时带上文件版本（修改时刻与大小），三端缓存键带版本；桌面版、iOS 的图片缓存一并核对。
+- [ ] **聊天里按路径引用的图被覆写后，还显示旧图。** 手机真机实测（2348344f）：Antigravity 先生成红色 `square.png`、回答里用 Markdown 按绝对路径引用，再让它把同一文件覆写成蓝色，新一轮回答里引用的图仍是红的，冷启动后才变蓝。原因：`FileImage` 的缓存键只有路径（`app/.../core/ChatModels.kt` 的 `f:<路径>`，`ImageStore` 的内存缓存按它存）。产物页不受影响：图片产物的位置 `agy-artifact:<文件名>/<版本>` 带着修改时刻和大小（`docs/core.md` 的 `sessions.image`）。做法：核心下发回答里引用的本地图时带上文件版本（修改时刻与大小），三端缓存键带版本；桌面版、iOS 的图片缓存一并核对。0.8.0 不修：v0.7.32 之前就这样，只在同一个会话里覆写同一路径的图时出现，重开对话即恢复，要改核心和三端的缓存键。
 
 ## 新功能与体验
 
-- [ ] **产物文档里嵌的图画出来。** 产物页打开的 Markdown 文档（`ArtifactsScreen.kt` 用 `StaticMarkdown`）里，按主机绝对路径嵌的图（`![说明](/home/…/brain/<会话>/square.png)`）只显示替代文字。Antigravity 的执行记录（walkthrough.md）常这样嵌截图。做法：文档里指向本会话产物目录的图片按图片产物取（`agy-artifact:` 位置，带版本），别处的本地路径照聊天里的本地图取。
-- [ ] **模型 ID 不原样显示。** 手机真机实测（2348344f）：重开 Antigravity 对话时副标题先显示 `gemini-4-neon-high`，过一会儿才换成「Gemini 4 Neon」；swarm 看板成员名册每行的模型一直是 `gemini-4-neon-high`（`SwarmBoardHelpers.kt` 直接拼 `member.model`）。做法：核心下发成员和对话的模型时带上显示名（同模型菜单的名字），三端照它显示，查不到时才用 ID。
+- [ ] **产物文档里嵌的图画出来。** 产物页打开的 Markdown 文档（`ArtifactsScreen.kt` 用 `StaticMarkdown`）里，按主机绝对路径嵌的图（`![说明](/home/…/brain/<会话>/square.png)`）只显示替代文字。Antigravity 的执行记录（walkthrough.md）常这样嵌截图。做法：文档里指向本会话产物目录的图片按图片产物取（`agy-artifact:` 位置，带版本），别处的本地路径照聊天里的本地图取。0.8.0 不做：是新功能，替代文字仍可读，要改核心和三端。
+- [ ] **模型 ID 不原样显示。** 手机真机实测（2348344f）：重开 Antigravity 对话时副标题先显示 `gemini-4-neon-high`，过一会儿才换成「Gemini 4 Neon」；swarm 看板成员名册每行的模型一直是 `gemini-4-neon-high`（`SwarmBoardHelpers.kt` 直接拼 `member.model`）。做法：核心下发成员和对话的模型时带上显示名（同模型菜单的名字），三端照它显示，查不到时才用 ID。0.8.0 不修：v0.7.32 的看板就直接拼 ID，只影响显示名，要改核心下发字段和三端。
 
 - [ ] **回答里的 `conversation://` 会话链接，点了打开那个会话。** agy 1.5.21 的终端版把这种链接（Markdown 链接和 `<conversation://…>` 自动链接）显示成纯文字加 8 位短会话号，`agy acp` 发来的仍是原样的链接；核心和三端都没有处理这个协议头的代码。先在真实的 ACP 回答里取一份，看链接的写法和现在三端点了是什么表现。做法：核心把它认成会话引用交给客户端，客户端点了打开对应的会话；这台主机上找不到的会话照终端版显示成短会话号的纯文字。
 
@@ -52,10 +52,8 @@
 
 ## 工具
 
-- [ ] **成套验收的 `local-chat` 偶发失败：后台屏的辅助进程 10 秒内没回应。** 2026-12-02 在 c510e512 上跑 `--all` 时，第 2 轮手机工具 `open_app` 报「后台屏幕没能建起来（辅助进程没有回应）」：`phone/VirtualScreen.kt` 只等辅助进程报屏号 10 秒，没等到就改在主屏上打开，而 `phone-run` 把 Zeta 的主屏指到了测试屏，设置盖住 Zeta，第 3 轮「输入框里等不到 fake-turn-3」。紧接着单独重跑通过。先查清辅助进程是起得慢还是卡住（看它的输出和起进程的耗时），再定是放宽等法还是修辅助进程；测试里不该让手机工具的回退落到测试屏上。
-- [ ] **成套验收的 `remote-network-change` 偶发失败：扫 ssh 主连接时被终止。** 同一次 `--all` 里，`tools/phone-tests/remote-network-change.sh` 的 `masters` 在设备上用 shell 循环读每个 `/proc/<pid>/cmdline` 找 `ssh: …/.ssh/zeta-… [mux]`，输出里有 `Terminated` 和读已退出进程的报错，没找到就判「Debian 里没有 Zeta 的 ssh 主连接」。紧接着单独重跑通过。查清是谁终止了它（`vd sh` 的限时或脚本的限时），把查找换成一次就能做完的写法（比如读 `ps -A -o pid,args` 一次再过滤），读不到进程时不报错。
-- [ ] **`vd text` 在手机后台屏上丢开头的字。** 手机上一次 `vd text /tmp/zeta-rd-cwd` 输入框里只得到 `mp/zeta-rd-cwd`，再输一段又丢前三个字符；逐个字符输入（每个间隔 0.25 秒）不丢。模拟器上没遇到。原因没查（推断与 `input -d <屏> text` 注入时焦点或输入法连接有关）。先在手机上量丢几个、跟不跟屏号或输入框类型有关，再决定在 `tools/vdisplay` 里分段输入还是等焦点就绪。
-- [ ] **会故意弄崩 zeta-hub 的测试收尾时清掉自己留下的退出记录。** `hub-exit.sh`、`blank-chat-hub-late.sh` 在手机测试版上跑过后，诊断页留着「已退出」「启动中退出 · Permission denied」二十几条（2026-12-02 手机测试版有 29 条，全是这两个测试造成的），真机试用时要逐条对时间才分得清是不是真的意外退出。做法：测试开跑前记下 `files/diag/hub-exits.json`，收尾时还原（只动测试版）；或者给测试造成的记录打上记号，诊断页分开显示。
+- [ ] **成套验收的 `local-chat` 偶发失败：后台屏的辅助进程 10 秒内没回应。** 2026-12-02 跑 `--all` 时（同一台机器上另有 R8 构建和全量检查在跑），第 2 轮手机工具 `open_app` 报「后台屏幕没能建起来（辅助进程没有回应）」：`phone/VirtualScreen.kt` 只等辅助进程报屏号 10 秒，没等到就改在主屏上打开，而 `phone-run` 把 Zeta 的主屏指到了测试屏，设置盖住 Zeta，第 3 轮「输入框里等不到 fake-turn-3」。紧接着单独重跑通过，那次的日志没留下。现在等不到时报错里带起 su 的耗时，logcat（`ZetaBackground`）另记辅助进程是否还活着：再出现时据此分清是起得慢还是卡住，再定放宽等法还是修辅助进程；测试里不该让手机工具的回退落到测试屏上。0.8.0 不修：v0.7.32 之前就这样，没在真机上见过，原因还没查清。
+- [ ] **`vd text` 在手机后台屏上丢开头的字。** 手机上一次 `vd text /tmp/zeta-rd-cwd` 输入框里只得到 `mp/zeta-rd-cwd`，再输一段又丢前三个字符；逐个字符输入（每个间隔 0.25 秒）不丢。模拟器上没遇到。原因没查（推断与 `input -d <屏> text` 注入时焦点或输入法连接有关）。先在手机上量丢几个、跟不跟屏号或输入框类型有关，再决定在 `tools/vdisplay` 里分段输入还是等焦点就绪。0.8.0 不修：只影响测试工具，逐字输入可以绕开，用户碰不到。
 
 - [ ] **升级测试在界面上核对设备清单和设置。** `tools/phone-tests/upgrade.sh` 对设备清单、设置、置顶只核对文件，界面上只看了草稿和常用指令。补上设置页与设备页各看一眼。
 - [ ] **升级测试核对本机自定义名。** 本机自定义名存在中枢的 `zeta.json`（`localName`），`tools/phone-tests/upgrade.sh` 放的测试数据里没有它，升级后也不核对。放进测试数据，在设置一项里核对它还在。

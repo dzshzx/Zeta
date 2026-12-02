@@ -296,6 +296,39 @@ hub_up() { [[ -n $(hub_pid) ]]; }
 # exits_json：子进程的退出记录（hub-exits.json），没有这份文件时是 {}；failures_at <次数>：连续启动失败正好是这么多次
 exits_json() { android "cat $DIAG/hub-exits.json 2>/dev/null || echo '{}'" | tr -d '\r'; }
 failures_at() { (($(exits_json | jq '.failures // 0') == $1)); }
+# exits_at <次数>：累计退出正好是这么多次
+exits_at() { (($(exits_json | jq '.exits // 0') == $1)); }
+
+# 故意弄崩子进程的测试不给诊断页留下退出记录：开跑前 before=$(save_hub_exits) 记下（打印存下那份里的累计退出次数），
+# 收尾调 restart_restoring_exits "$before"。测试半路失败时不放回，留着的记录正好用来查。
+HUB_EXITS_SAVED=/data/local/tmp/zeta-test-hub-exits.json
+save_hub_exits() {
+  android "if [ -f $DIAG/hub-exits.json ]; then cat $DIAG/hub-exits.json > $HUB_EXITS_SAVED; else rm -f $HUB_EXITS_SAVED; fi"
+  android "cat $HUB_EXITS_SAVED 2>/dev/null || echo '{}'" | tr -d '\r' | jq '.exits // 0'
+}
+
+# restart_restoring_exits <开跑前的累计退出次数>：结束应用进程（root kill -9，不 force-stop），放回开跑前的退出记录再打开应用，
+# 等新的子进程稳定运行满门槛、连续启动失败归零，核对累计退出次数回到开跑前。应用把记录留在内存里，放回时它若已被系统
+# 拉起（无障碍服务绑着），可能带着测试记录写回去：放回后应用在跑就再结束、再放回。写回原文件保住属主与 SELinux 标签；
+# 开跑前没有这份文件时删掉。
+restart_restoring_exits() {
+  local before=$1 app
+  for _ in 1 2 3; do
+    app=$(app_pid)
+    if [[ -n $app ]]; then
+      android "kill -9 $app"
+      until_ok 15 pid_gone "$app" || { echo "收尾时应用进程 $app 没结束"; return 1; }
+    fi
+    android "if [ -f $HUB_EXITS_SAVED ]; then cat $HUB_EXITS_SAVED > $DIAG/hub-exits.json; else rm -f $DIAG/hub-exits.json; fi"
+    [[ -z $(app_pid) ]] && break
+  done
+  [[ -z $(app_pid) ]] || { echo "收尾时应用一直被系统拉起，退出记录放不回去"; return 1; }
+  android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity >/dev/null"
+  until_ok 30 hub_up || { echo "收尾时没等到新的 zeta-hub 子进程"; return 1; }
+  until_ok $((STABLE_SEC + 30)) failures_at 0 || { echo "收尾时连续启动失败没归零：$(exits_json | jq -c '{failures}')"; return 1; }
+  exits_at "$before" || { echo "收尾时退出记录没放回：累计退出 $(exits_json | jq '.exits // 0') 次，开跑前 $before 次"; return 1; }
+  android "rm -f $HUB_EXITS_SAVED"
+}
 
 # a11y_on：测试版的无障碍服务在启用列表里，且无障碍总开关开着
 a11y_on() {

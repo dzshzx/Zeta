@@ -8,7 +8,7 @@
 #   3. 连续第 MAX_FAILURES 次很快被杀：应用进程不退出、不再起子进程，连续启动失败记到 MAX_FAILURES；
 #   4. 诊断页的「zeta-hub 子进程」一组列出累计退出次数、连续启动失败次数和这几次退出，点开详情有退出码 137（vd nodes 读结构）；
 #   5. 收尾：root kill -9 应用进程（不 force-stop）后直接打开应用（短时间内连着死了几次，系统重新拉起服务的间隔会拉长，不等它），
-#      新的子进程稳定运行满 STABLE_SEC 秒，连续启动失败归零，不给后面的验收项留状态。
+#      放回开跑前的退出记录（不给诊断页留下测试造成的记录），新的子进程稳定运行满 STABLE_SEC 秒，连续启动失败归零，不给后面的验收项留状态。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/hub-exit.sh
 # 截图 diag.png（诊断页）、exit.png（退出详情页）。不开对话，没有要删的测试会话。
 set -euo pipefail
@@ -26,14 +26,13 @@ age() {
 
 hub_older() { (($(age "$1") > STABLE_SEC)); }
 relaunched() { local p; p=$(app_pid); [[ -n $p && $p != "$1" ]]; }
-exits_at() { (($(exits_json | jq '.exits // 0') == $1)); }
 
 # 一、准备：只往启用列表里追加测试版的无障碍服务，别的服务原样留着
 android "cur=\$(settings get secure enabled_accessibility_services); case \$cur in *$SVC*) ;; null | '') settings put secure enabled_accessibility_services $SVC ;; \
 *) settings put secure enabled_accessibility_services \$cur:$SVC ;; esac; settings put secure accessibility_enabled 1"
 until_ok 20 a11y_on || { echo "测试版的无障碍服务没启用上"; exit 1; }
 until_ok 60 hub_up || { echo "60 秒内没等到测试版的 zeta-hub 子进程"; vd shot no-hub.png >/dev/null; exit 1; }
-before=$(exits_json | jq '.exits // 0')
+before=$(save_hub_exits)
 
 # 二、子进程运行满门槛后被杀：应用跟着退出，系统把它拉起来
 hub=$(hub_pid)
@@ -130,10 +129,6 @@ vd nodes '退出时间|怎么结束的|退出码|运行时长|^PID$|^137$|SIGKIL
 vd shot exit.png >/dev/null
 echo "诊断页看得到这几次退出"
 
-# 六、收尾：结束应用进程（root kill -9，不 force-stop）再直接打开应用，新的子进程稳定运行满门槛，连续启动失败归零
-android "kill -9 $app"
-until_ok 15 pid_gone "$app" || { echo "应用进程 $app 没结束"; exit 1; }
-android "am start --display $DISPLAY_ID -n $PKG/com.dzshzx.zeta.ui.MainActivity >/dev/null"
-until_ok 30 hub_up || { echo "收尾时没等到新的 zeta-hub 子进程"; exit 1; }
-until_ok $((STABLE_SEC + 30)) failures_at 0 || { echo "收尾时连续启动失败没归零：$(exits_json | jq -c '{failures}')"; exit 1; }
-echo "收尾：连续启动失败已归零"
+# 六、收尾：结束应用进程再直接打开应用，放回开跑前的退出记录；新的子进程稳定运行满门槛，连续启动失败归零
+restart_restoring_exits "$before"
+echo "收尾：退出记录已放回开跑前的样子，连续启动失败已归零"

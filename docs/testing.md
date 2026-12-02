@@ -65,7 +65,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 ### 常用专项回归脚本
 - **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian OpenSSH 连 `127.0.0.1:8022`）、`remote-direct.sh`（直连）、`remote-network-change.sh`（模拟器飞行模式断网重连）、`remote-latency.sh`（经 `core/diag/LatencyBench` 测量三条链路延迟；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。把设备自己的回环 sshd（`127.0.0.1:8022`）当远程主机的脚本只在模拟器上跑（`remote-host.sh`、`remote-direct.sh`、`remote-network-change.sh` 整个脚本，`handoff-external.sh`、`handoff-wrapped.sh`、`end-external.sh` 的远程主机那一段），`lib.sh` 的回环辅助函数在手机上直接退出：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。手机上的远程链路用真实主机验（`remote-latency.sh` 的 `LATENCY_ALIAS`）。
 - **流式输出性能**：`tools/phone-tests/stream-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
-- **zeta-hub 子进程意外退出**：`tools/phone-tests/hub-exit.sh`（只在模拟器上跑测试版，经 root 按进程号 `kill -9` 子进程：运行满 30 秒后被杀，核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用、退出记录在 `files/diag/hub-exits.json` 和诊断页；新起的子进程不到 30 秒就被杀，前两次应用照样跟着退出并被拉起，连续第 3 次应用不退出、不再起子进程、诊断页记着连续启动失败 3 次；收尾时结束应用进程让新的子进程稳定运行满 30 秒，连续启动失败归零）。
+- **zeta-hub 子进程意外退出**：`tools/phone-tests/hub-exit.sh`（只在模拟器上跑测试版，经 root 按进程号 `kill -9` 子进程：运行满 30 秒后被杀，核对应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用、退出记录在 `files/diag/hub-exits.json` 和诊断页；新起的子进程不到 30 秒就被杀，前两次应用照样跟着退出并被拉起，连续第 3 次应用不退出、不再起子进程、诊断页记着连续启动失败 3 次；收尾时结束应用进程、放回开跑前的退出记录，让新的子进程稳定运行满 30 秒，连续启动失败归零，诊断页不留测试造成的记录）。
 
 ### 验收测试
 - 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。一共七项：`local-chat`（本机 Debian 对话，`fake-claude.sh`：假 Claude 答三轮，其中一轮真调手机工具）、`remote-host`（经 Debian 连远程主机）、`remote-direct`（直连）、`remote-network-change`（中途换网络）、`handoff-external`（和终端交接）、`hub-exit`（子进程被杀后应用退出并由系统拉起）、`upgrade`（升级测试）。
