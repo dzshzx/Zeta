@@ -14,6 +14,9 @@ import (
 // occupantPoll 是 blocked 时多久查一次占着会话的进程；测试里调快。
 var occupantPoll = 3 * time.Second
 
+// occupantAfter 是盯着那边时每轮等多久的计时；测试里换成由测试自己放行的。
+var occupantAfter = time.After
+
 // occupantView 是 conv.state 的 occupant：blocked 时查到的样子，不 blocked 或还没查到时为 nil。
 func (c *Conversation) occupantView() *sessionproto.Occupancy {
 	if !c.blocked {
@@ -133,7 +136,7 @@ func (c *Conversation) followOccupant(session string, wait bool) {
 	for {
 		if wait {
 			select {
-			case <-time.After(occupantPoll):
+			case <-occupantAfter(occupantPoll):
 			case <-c.quit:
 				return
 			}
