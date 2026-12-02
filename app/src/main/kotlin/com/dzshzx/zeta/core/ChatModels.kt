@@ -316,6 +316,14 @@ fun JsonObject.obj(key: String): JsonObject? = this[key] as? JsonObject
 
 fun JsonObject.arr(key: String): JsonArray? = this[key] as? JsonArray
 
+/** [key] 数组里的字符串，不是字符串的项跳过；没有这个键时为空。 */
+fun JsonObject.strings(key: String): List<String> =
+    arr(key).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+
+/** [key] 数组里的对象，不是对象的项跳过；没有这个键时为空。 */
+fun JsonObject.objects(key: String): List<JsonObject> =
+    arr(key).orEmpty().mapNotNull { it as? JsonObject }
+
 fun JsonObject.int(key: String): Int? = (this[key] as? JsonPrimitive)?.intOrNull
 
 fun JsonObject.bool(key: String): Boolean? = (this[key] as? JsonPrimitive)?.booleanOrNull

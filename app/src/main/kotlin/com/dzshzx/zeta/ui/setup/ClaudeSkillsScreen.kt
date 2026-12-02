@@ -279,8 +279,11 @@ private fun UserSkillsGroup(
     PreferenceGroup(
         title = Strings.setupSkillsUser(skills.size),
         footer =
-            if (desc.caps.skillToggle) Strings.setupSkillsUserFooter(desc.skillsDir, desc.short)
-            else Strings.setupSkillsAgyUserFooter(desc.skillsDir, desc.short),
+            Strings.setupSkillsUserFooter(
+                desc.skillsDir,
+                desc.short,
+                if (desc.caps.skillToggle) "yes" else "no",
+            ),
     ) {
         when {
             !loaded -> item { ConfigLoadingRow() }

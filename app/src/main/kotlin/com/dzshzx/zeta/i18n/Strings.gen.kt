@@ -7806,11 +7806,11 @@ object Strings {
     fun setupSkillsUser(count: Int): String = catalog.say("setupSkillsUser", mapOf("count" to count))
 
     /**
-     * 「安装在 {dir} 中。关闭后文件会保留，但 {tool} 不再调用；改动将应用于之后新建的对话。」
+     * 「安装在 {dir} 中，由 {tool} 按需加载。{toggle, select, yes {关闭后文件会保留，但 {tool} 不再调用；} other {}}改动将应用于之后新建的对话。」
      *
-     * Skills 页「用户 Skill」一组下面的说明，用于 Skill 能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。
+     * Skills 页「用户 Skill」一组下面的说明。{dir} 为 Skill 目录，{tool} 为命令行工具简称；{toggle} 为 yes 时工具能单独启停 Skill。
      */
-    fun setupSkillsUserFooter(dir: String, tool: String): String = catalog.say("setupSkillsUserFooter", mapOf("dir" to dir, "tool" to tool))
+    fun setupSkillsUserFooter(dir: String, tool: String, toggle: String): String = catalog.say("setupSkillsUserFooter", mapOf("dir" to dir, "tool" to tool, "toggle" to toggle))
 
     /**
      * 「暂无 Skill」
@@ -14722,11 +14722,11 @@ object Strings {
     fun relayDeleteFailed(reason: String): String = catalog.say("relayDeleteFailed", mapOf("reason" to reason))
 
     /**
-     * 「用于在此设备新建对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。思考强度按模型分别保存。上下文窗口指会话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指会话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}」
      *
-     * 设备页「新对话默认」一组下面的说明。
+     * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口。
      */
-    fun settingsDefaultsFooter(): String = catalog.say("settingsDefaultsFooter")
+    fun settingsDefaultsFooter(tool: String, effort: String, context: String): String = catalog.say("settingsDefaultsFooter", mapOf("tool" to tool, "effort" to effort, "context" to context))
 
     /**
      * 「尚未读取到 {tool} 的设置」
@@ -16542,20 +16542,6 @@ object Strings {
     fun setupInstallNowSummary(): String = catalog.say("setupInstallNowSummary")
 
     /**
-     * 「在浏览器里登录 Google 账号并同意授权，把跳转后的完整网址或授权码粘贴到下面。」
-     *
-     * Antigravity 登录页第一步下面的说明。
-     */
-    fun setupLoginStep1AgyFooter(): String = catalog.say("setupLoginStep1AgyFooter")
-
-    /**
-     * 「粘贴回调网址或授权码」
-     *
-     * Antigravity 登录页第二步输入框的占位提示。
-     */
-    fun setupLoginCodeAgyHint(): String = catalog.say("setupLoginCodeAgyHint")
-
-    /**
      * 「切换工具」
      *
      * 新对话中切换 Claude Code 与 Antigravity 的无障碍说明。
@@ -16584,32 +16570,11 @@ object Strings {
     fun settingsHostRules(): String = catalog.say("settingsHostRules")
 
     /**
-     * 「填写 {protocol} 兼容中转地址；留空则直连官方地址。」
-     *
-     * 中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。
-     */
-    fun relayBaseUrlAgyFooter(protocol: String): String = catalog.say("relayBaseUrlAgyFooter", mapOf("protocol" to protocol))
-
-    /**
      * 「留空使用官方默认地址」
      *
      * Antigravity 中转编辑页地址输入框的占位提示。
      */
     fun relayBaseUrlOptionalHint(): String = catalog.say("relayBaseUrlOptionalHint")
-
-    /**
-     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。」
-     *
-     * 设备页「新对话默认」一组下面的说明，用于思考强度按模型分档的工具（默认思考强度写在模型名里）。{tool} 为工具显示名。
-     */
-    fun settingsDefaultsAgyFooter(tool: String): String = catalog.say("settingsDefaultsAgyFooter", mapOf("tool" to tool))
-
-    /**
-     * 「安装在 {dir} 中，由 {tool} 自动按需加载；改动对之后的新对话生效。」
-     *
-     * Skills 页「用户 Skill」一组下面的说明，用于 Skill 不能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。
-     */
-    fun setupSkillsAgyUserFooter(dir: String, tool: String): String = catalog.say("setupSkillsAgyUserFooter", mapOf("dir" to dir, "tool" to tool))
 
     /**
      * 「跟随设备默认」
@@ -17695,4 +17660,25 @@ object Strings {
      * Skills 页「同步的 Skill」一组下面的说明。
      */
     fun setupSkillsSyncedFooter(): String = catalog.say("setupSkillsSyncedFooter")
+
+    /**
+     * 「在浏览器里登录并同意授权，把跳转后的完整网址或授权码粘贴到下面。」
+     *
+     * 登录页第一步下面的说明，用于粘贴回调网址或授权码的工具。
+     */
+    fun setupLoginStep1UrlFooter(): String = catalog.say("setupLoginStep1UrlFooter")
+
+    /**
+     * 「粘贴回调网址或授权码」
+     *
+     * 登录页第二步输入框的占位提示，用于粘贴回调网址或授权码的工具。
+     */
+    fun setupLoginCodeOrUrlHint(): String = catalog.say("setupLoginCodeOrUrlHint")
+
+    /**
+     * 「填写 {protocol} 兼容中转地址；留空则直连官方地址。」
+     *
+     * 中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。
+     */
+    fun relayBaseUrlOptionalFooter(protocol: String): String = catalog.say("relayBaseUrlOptionalFooter", mapOf("protocol" to protocol))
 }

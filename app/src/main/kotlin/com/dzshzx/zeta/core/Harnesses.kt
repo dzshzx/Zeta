@@ -5,8 +5,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * 对话背后的命令行工具。工具名（[CLAUDE]、[AGY]）只当标识用：参数、存取用的键、图标；叫法、能力和各页用的表都查核心的工具描述（[desc]），
@@ -102,7 +100,6 @@ data class HarnessCaps(
     val skillToggle: Boolean = false,
     val toolPermission: Boolean = false,
     val autoTitle: Boolean = false,
-    val inProcessQuota: Boolean = false,
     /** Subagent 编辑页能设思考强度 */
     val subagentEffort: Boolean = false,
     /** 思考强度怎么分档：[EFFORT_FIXED]、[EFFORT_PER_MODEL]，空串是不能设 */
@@ -200,13 +197,13 @@ data class HarnessDesc(
             val names = o.obj("names") ?: EMPTY
             val files = o.obj("files") ?: EMPTY
             val relay = o.obj("relay") ?: EMPTY
-            val title = names.str("title")?.ifBlank { null } ?: name
+            val title = names.nonBlank("title") ?: name
             return HarnessDesc(
                 name = name,
                 title = title,
-                short = names.str("short")?.ifBlank { null } ?: title,
-                cli = names.str("cli")?.ifBlank { null } ?: title,
-                command = names.str("command")?.ifBlank { null } ?: name,
+                short = names.nonBlank("short") ?: title,
+                cli = names.nonBlank("cli") ?: title,
+                command = names.nonBlank("command") ?: name,
                 instructionsFile = files.str("instructions").orEmpty(),
                 memoryIndexFile = files.str("memory_index").orEmpty(),
                 configDir = files.str("config_dir").orEmpty(),
@@ -253,7 +250,6 @@ data class HarnessDesc(
                 skillToggle = c.bool("skill_toggle") == true,
                 toolPermission = c.bool("tool_permission") == true,
                 autoTitle = c.bool("auto_title") == true,
-                inProcessQuota = c.bool("in_process_quota") == true,
                 subagentEffort = c.bool("subagent_effort") == true,
                 effort = c.str("effort").orEmpty(),
                 effortLevels = c.strings("effort_levels"),
@@ -262,12 +258,7 @@ data class HarnessDesc(
 
         private val EMPTY = JsonObject(emptyMap())
 
-        private fun JsonObject.strings(key: String): List<String> =
-            arr(key)
-                ?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.contentOrNull }
-                .orEmpty()
-
-        private fun JsonObject.objects(key: String): List<JsonObject> =
-            arr(key)?.mapNotNull { it as? JsonObject }.orEmpty()
+        /** 叫法：没给或是空白时为 null，按缺省回退。 */
+        private fun JsonObject.nonBlank(key: String): String? = str(key)?.ifBlank { null }
     }
 }

@@ -217,7 +217,7 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
     FieldGroup(
         title = Strings.relayBaseUrl(),
         footer =
-            if (desc.relayUrlOptional) Strings.relayBaseUrlAgyFooter(desc.relayProtocol)
+            if (desc.relayUrlOptional) Strings.relayBaseUrlOptionalFooter(desc.relayProtocol)
             else Strings.relayBaseUrlFooter(desc.cli, desc.relayProtocol),
     ) {
         TextField(
