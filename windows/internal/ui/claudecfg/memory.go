@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -238,17 +239,20 @@ type document struct {
 }
 
 type documentState struct {
-	doc      document
-	loading  bool
-	saved    string // 读到或存下的内容
-	sha      string // 写回时比对的版本；原来不存在时是空串
-	draft    string
-	saving   bool
-	conflict bool // 正问着：文件在编辑期间被改过了，覆盖不覆盖
-	leaving  bool // 正问着：放弃未保存的更改吗
-	deleting bool
-	preview  bool // 在看排好的样子（预览），不是在编辑；有内容的打开时先预览
-	md       *chatview.Document
+	doc             document
+	loading         bool
+	saved           string // 读到或存下的内容
+	sha             string // 写回时比对的版本；原来不存在时是空串
+	draft           string
+	saving          bool
+	conflict        bool // 正问着：文件在编辑期间被改过了，覆盖不覆盖
+	leaving         bool // 正问着：放弃未保存的更改吗
+	deleting        bool
+	preview         bool // 在看排好的样子（预览），不是在编辑；有内容的打开时先预览
+	wrapPreviewCode bool // 预览模式：代码块是否自动折行（默认 false）
+	noWrapEdit      bool // 编辑模式：输入框是否关闭折行（默认 false，即默认折行）
+	copiedAt        time.Time
+	md              *chatview.Document
 }
 
 func (p *Page) openDocument(d document) {
@@ -307,32 +311,12 @@ func (p *Page) documentPage(c *ui.Context) {
 			p.back()
 		}
 	}
-	pageTitle(c, s.doc.title, leave, func() {
-		if s.doc.deletable {
-			widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
-		}
-	})
+	pageTitle(c, s.doc.title, leave, func() { p.documentTitleActions(c) })
 	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Gap(8).
 		Children(func() {
 			size := int64(len(s.draft))
 			over := size > coreapi.MaxMemoryFile
-			info := s.doc.file + " · " + sizeText(size) + " / 1 MiB"
-			if over {
-				info += " · " + locales.ClaudecfgDocumentOverLimit()
-			}
-			ui.Row(c).FillWidth().Padding(0, 0, 0, 16).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Grow(1)
-				if !s.loading {
-					mode := 1
-					if s.preview {
-						mode = 0
-					}
-					if widget.Segmented(c, "document-mode", locales.ClaudecfgDocumentMode(), &mode, locales.ClaudecfgDocumentPreview(),
-						locales.CommonEdit()) {
-						s.preview = mode == 0
-					}
-				}
-			})
+			p.documentHeaderRow(c, size, over)
 			if s.loading {
 				widget.Group(c, "", "", func(l *widget.List) { loadingRow(l, locales.CommonLoading()) })
 				return
@@ -344,6 +328,9 @@ func (p *Page) documentPage(c *ui.Context) {
 				editor := ui.TextAreaBase(c.Key("document"), &s.draft).Placeholder(s.doc.placeholder).Label(s.doc.file).
 					Disabled(s.saving).Grow(1).FillWidth().Padding(14, 16).FontSize(widget.SizeBodyL).LineHeight(1.55).
 					PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
+				if s.noWrapEdit {
+					editor.NoWrap()
+				}
 				widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(editor)
 			}
 			if dirty || s.saving {
@@ -351,6 +338,51 @@ func (p *Page) documentPage(c *ui.Context) {
 			}
 		})
 	p.documentDialogs(c)
+}
+
+func (p *Page) documentTitleActions(c *ui.Context) {
+	s := &p.doc
+	wrapped := !s.noWrapEdit
+	if s.preview {
+		wrapped = s.wrapPreviewCode
+	}
+	wrapLabel := locales.ChatWrapLines()
+	if wrapped {
+		wrapLabel = locales.ChatUnwrapLines()
+	}
+	if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, wrapped).Disabled(s.loading).Clicked() {
+		if s.preview {
+			s.wrapPreviewCode = !s.wrapPreviewCode
+		} else {
+			s.noWrapEdit = !s.noWrapEdit
+		}
+	}
+	widget.CopyIconButton(c, &s.copiedAt, locales.ChatCopyAll(), s.draft, !s.loading && s.draft != "")
+	if s.doc.deletable {
+		widget.SmallDangerButton(c, locales.CommonDelete()).Disabled(s.loading || s.saving).OnClick(func() { s.deleting = true })
+	}
+}
+
+func (p *Page) documentHeaderRow(c *ui.Context, size int64, over bool) {
+	s := &p.doc
+	k := widget.Of(c)
+	info := s.doc.file + " · " + sizeText(size) + " / 1 MiB"
+	if over {
+		info += " · " + locales.ClaudecfgDocumentOverLimit()
+	}
+	ui.Row(c).FillWidth().Padding(0, 0, 0, 16).AlignItems(ui.Center).Children(func() {
+		ui.Text(c, info).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Grow(1)
+		if !s.loading {
+			mode := 1
+			if s.preview {
+				mode = 0
+			}
+			if widget.Segmented(c, "document-mode", locales.ClaudecfgDocumentMode(), &mode, locales.ClaudecfgDocumentPreview(),
+				locales.CommonEdit()) {
+				s.preview = mode == 0
+			}
+		}
+	})
 }
 
 // documentPreview 是预览：正文照聊天里回答的样子排在一张白卡片里，能滚动；没有内容时说一句，点一下去编辑。
@@ -373,7 +405,7 @@ func (p *Page) documentPreview(c *ui.Context) {
 	box := ui.Scroll(c.Key("preview")).Grow(1).MinHeight(0).FillWidth()
 	widget.Surface{Shape: widget.ShapeCard, Fill: k.Card}.Paint(box)
 	box.Children(func() {
-		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.View(c, body).FillWidth() })
+		ui.Column(c).FillWidth().Padding(14, 16).Children(func() { s.md.ViewWithCodeWrap(c, body, s.wrapPreviewCode).FillWidth() })
 	})
 }
 

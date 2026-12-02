@@ -87,6 +87,7 @@ var (
 	IconSidebar       = icon("sidebar")        // 收起、展开侧栏（桌面版自己的）
 	IconHarnessClaude = icon("harness-claude") // Claude Code 工具标识
 	IconHarnessAgy    = icon("harness-agy")    // Antigravity 工具标识
+	IconWrapText      = icon("wrap-text")      // 自动折行开关（同 ZetaIcons.kt 的 WrapText）
 )
 
 // 权限模式的盾牌：里面的字母是模式的头一个字母（同手机版 Composer 的 modeIcon）。

@@ -27,7 +27,7 @@ func HeaderWith(c *ui.Context, title string, back, right func()) {
 		ui.Text(c, title).FontSize(SizeHeadlineS).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1)
 		if right != nil {
 			ui.Spacer(c)
-			right()
+			ui.Row(c).Gap(6).AlignItems(ui.Center).Shrink(0).Children(right)
 		}
 	})
 }

@@ -30,6 +30,7 @@ fun StaticMarkdown(
     modifier: Modifier = Modifier,
     /** 这段内容属于哪条消息：给了就能被页面内查找高亮（见 [FindableText]）。 */
     findItem: String? = null,
+    wrapCode: Boolean = false,
 ) {
     val style = rememberMarkdownStyle(tone)
     val document =
@@ -50,7 +51,12 @@ fun StaticMarkdown(
         Text(text = content, style = style.body, modifier = modifier)
     } else {
         CompositionLocalProvider(LocalFindItem provides findItem) {
-            MarkdownContent(document = document, style = style, modifier = modifier)
+            MarkdownContent(
+                document = document,
+                style = style,
+                modifier = modifier,
+                wrapCode = wrapCode,
+            )
         }
     }
 }
@@ -67,6 +73,7 @@ fun LazyStaticMarkdown(
     tone: MarkdownTone,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
+    wrapCode: Boolean = false,
 ) {
     val style = rememberMarkdownStyle(tone)
     val document =
@@ -87,6 +94,7 @@ fun LazyStaticMarkdown(
         style = style,
         modifier = modifier,
         contentPadding = contentPadding,
+        wrapCode = wrapCode,
     )
 }
 

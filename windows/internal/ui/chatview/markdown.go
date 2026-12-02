@@ -2,6 +2,7 @@ package chatview
 
 import (
 	"strings"
+	"time"
 
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
@@ -26,26 +27,53 @@ func styleMarkdown(c *ui.Context, answer, thinking *markdown.Theme) {
 	thinking.FontSize, thinking.Text, thinking.Strong = widget.SizeBodyM, k.Secondary, k.Secondary
 }
 
-// codeBlock 是代码块（同手机版 MarkdownContent 的 CodeBlock）：12 的圆角、细边；顶上一栏写语言、右边复制，
-// 底色比正文深一点，下面一条细线；正文 13 的等宽字，不折行、横着滚。
-func codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
-	k := widget.Of(c)
-	box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(ui.Column(c)).AlignSelf(ui.Stretch).Clip().MarginY(2)
-	box.Role(ui.RoleGroup).Label(locales.ChatCode())
-	box.Children(func() {
-		ui.Row(c).MinHeight(34).Padding(0, 4, 0, 14).AlignItems(ui.Center).Background(k.CodeHeader).Children(func() {
-			ui.Text(c, b.Language).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
-			ui.Spacer(c)
-			if widget.FlatButton(c, widget.IconCopy, locales.ChatCopyCode(), 32, 14).Disabled(b.Open).Clicked() {
-				c.Services().WriteClipboard(b.Code())
-			}
-		})
-		ui.Box(c).Height(1).Background(k.CodeEdge)
-		b.Body(c).FontSize(13).Padding(11, 14)
-	})
+type (
+	codeWrapKey struct{}
+	codeCopyKey struct{}
+)
+
+type codeWrapState struct {
+	wrapped     bool
+	lastDefault bool
 }
 
-// Document 是照回答的样子排的一段 Markdown（同一套字号、代码块、公式），给聊天以外要这样排的地方用：记忆、CLAUDE.md 的预览。
+// codeBlockFor 返回一个代码块绘制回调（同手机版 MarkdownContent 的 MarkdownCodeBlock）：12 的圆角、细边；
+// 顶上一栏写语言、右边是折行开关和复制，底色比正文深一点，下面一条细线；正文 13 的等宽字，默认不折行、块内横着滚，
+// 点折行开关后可按代码块宽度自动折行。opts.WrapCode 变化时同步整页所有代码块的折行状态。
+func codeBlockFor(opts *markdown.Options) func(*ui.Context, *markdown.CodeBlockView) {
+	return func(c *ui.Context, b *markdown.CodeBlockView) {
+		k := widget.Of(c)
+		box := widget.Surface{Shape: widget.ShapeBlock, Fill: k.CodeBody, Edge: k.CodeEdge}.Paint(ui.Column(c)).AlignSelf(ui.Stretch).Clip().MarginY(2)
+		box.Role(ui.RoleGroup).Label(locales.ChatCode())
+		def := opts.WrapCode
+		ws := ui.Local(box, codeWrapKey{}, func() codeWrapState { return codeWrapState{wrapped: def, lastDefault: def} })
+		if ws.lastDefault != def {
+			ws.wrapped, ws.lastDefault = def, def
+		}
+		copiedAt := ui.Local(box, codeCopyKey{}, func() time.Time { return time.Time{} })
+		box.Children(func() {
+			ui.Row(c).MinHeight(34).Padding(0, 4, 0, 14).Gap(2).AlignItems(ui.Center).Background(k.CodeHeader).Children(func() {
+				ui.Text(c, b.Language).Font(widget.Mono).FontSize(11.5).FontWeight(widget.Medium).TextColor(k.Secondary).Unselectable()
+				ui.Spacer(c)
+				wrapLabel := locales.ChatWrapLines()
+				if ws.wrapped {
+					wrapLabel = locales.ChatUnwrapLines()
+				}
+				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, 32, 14, ws.wrapped).Clicked() {
+					ws.wrapped = !ws.wrapped
+				}
+				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code(), 32, 14, !b.Open)
+			})
+			ui.Box(c).Height(1).Background(k.CodeEdge)
+			prev := opts.WrapCode
+			opts.WrapCode = ws.wrapped
+			b.Body(c).FontSize(13).Padding(11, 14)
+			opts.WrapCode = prev
+		})
+	}
+}
+
+// Document 是照回答的样子排的一段 Markdown（同一套字号、代码块、公式），给聊天以外要这样排的地方用：记忆、CLAUDE.md、产物文档的预览。
 // 一段文字一个，只在界面线程上用。链接照 mygo 的默认，网址用系统浏览器打开。
 type Document struct {
 	opts          markdown.Options
@@ -57,7 +85,7 @@ type Document struct {
 func NewDocument() *Document {
 	d := &Document{}
 	d.opts.Theme = &d.theme
-	d.opts.CodeBlock = codeBlock
+	d.opts.CodeBlock = codeBlockFor(&d.opts)
 	d.opts.OnLink = func(raw string) {
 		if d.ctx == nil {
 			return
@@ -74,9 +102,15 @@ func NewDocument() *Document {
 	return d
 }
 
-// View 排 text，配色每帧跟着深浅色换；file:// 链接点击复制路径，其余交给系统打开。
+// View 排 text，配色每帧跟着深浅色换，代码块默认不折行；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(c *ui.Context, text string) ui.Element {
+	return d.ViewWithCodeWrap(c, text, false)
+}
+
+// ViewWithCodeWrap 排 text：正文始终按宽折行，wrapCode 控制页面内代码块的默认折行状态。
+func (d *Document) ViewWithCodeWrap(c *ui.Context, text string, wrapCode bool) ui.Element {
 	d.ctx = c
+	d.opts.WrapCode = wrapCode
 	styleMarkdown(c, &d.theme, &d.unused)
 	return markdown.View(c, mathtex.Source(text), &d.opts)
 }

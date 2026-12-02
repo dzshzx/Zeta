@@ -22,12 +22,14 @@ import (
 // artifactDoc 是点开的一份文档产物：name 是文件名，content 是读到的正文，读不到时 failed 是原因，两样都还没有就是在读。
 // chunks 是纯文字按块切好的正文（Markdown 整篇交给 md 排）。
 type artifactDoc struct {
-	name    string
-	path    string
-	content *coreapi.ArtifactContent
-	chunks  []string
-	failed  error
-	md      *chatview.Document
+	name      string
+	path      string
+	content   *coreapi.ArtifactContent
+	chunks    []string
+	failed    error
+	md        *chatview.Document
+	wrapLines bool // Markdown 产物控制代码块折行（默认 false）；纯文本产物控制正文折行（默认 true）
+	copiedAt  time.Time
 }
 
 // openArtifacts 打开会话产物页。
@@ -56,6 +58,7 @@ func (a *Page) openArtifact(p *chatPane, art coreapi.ArtifactInfo) {
 			if d.path == "" {
 				d.path = got.Path
 			}
+			d.wrapLines = got.Kind != coreapi.ArtifactMarkdown
 			if got.Kind != coreapi.ArtifactMarkdown {
 				d.chunks = textChunks(got.Content)
 			}
@@ -247,14 +250,26 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	})
 }
 
-// artifactDocPage 是一份文档产物：Markdown 照回答的样子排，别的文字用等宽字。
+// artifactDocPage 是一份文档产物：Markdown 照回答的样子排，别的文字用等宽字；顶栏带折行开关与复制全文。
 func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	c.OnWindowShortcut(0, ui.KeyEscape, func() { a.back(p) })
 	var right func()
-	if d.path != "" {
+	if d.path != "" || d.content != nil {
 		right = func() {
-			widget.IconButton(c, widget.IconCopy, locales.ChatCopyFilePath()).Tooltip(d.path).
-				OnClick(func() { chatview.CopyFilePath(c, d.path) })
+			if d.path != "" {
+				widget.IconButton(c, widget.IconCopy, locales.ChatCopyFilePath()).Tooltip(d.path).
+					OnClick(func() { chatview.CopyFilePath(c, d.path) })
+			}
+			if d.content != nil {
+				wrapLabel := locales.ChatWrapLines()
+				if d.wrapLines {
+					wrapLabel = locales.ChatUnwrapLines()
+				}
+				if widget.ToggleIconButton(c, widget.IconWrapText, wrapLabel, d.wrapLines).Clicked() {
+					d.wrapLines = !d.wrapLines
+				}
+				widget.CopyIconButton(c, &d.copiedAt, locales.ChatCopyAll(), d.content.Content, true)
+			}
 		}
 	}
 	widget.HeaderWith(c, d.name, func() { a.back(p) }, right)
@@ -265,21 +280,49 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 			ui.Text(c, locales.ChatArtifactLoadFailed(clientlocales.ErrorText(d.failed))).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 		})
 	case d.content != nil:
+		artifactDocBody(c, d)
+	default:
+		ui.Box(c).Grow(1).Center().Children(func() { ui.Spinner(c).Size(20, 20) })
+	}
+}
+
+func artifactDocBody(c *ui.Context, d *artifactDoc) {
+	k := widget.Of(c)
+	if d.content.Kind == coreapi.ArtifactMarkdown {
 		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
 			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(func() {
-				if d.content.Kind == coreapi.ArtifactMarkdown {
-					d.md.View(c, d.content.Content).FillWidth()
-				}
-				for i, chunk := range d.chunks {
-					ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(13).LineHeight(1.5).TextColor(k.Text).Selectable()
-				}
+				d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
 				if d.content.Truncated {
 					ui.Text(c, locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))).FontSize(widget.SizeBodyXS).
 						TextColor(k.Secondary).Padding(12, 0, 0, 0)
 				}
 			})
 		})
-	default:
-		ui.Box(c).Grow(1).Center().Children(func() { ui.Spinner(c).Size(20, 20) })
+		return
 	}
+	renderText := func() {
+		for i, chunk := range d.chunks {
+			el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(13).LineHeight(1.5).TextColor(k.Text).Selectable()
+			if !d.wrapLines {
+				el.NoWrap()
+			}
+		}
+		if d.content.Truncated {
+			ui.Text(c, locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))).FontSize(widget.SizeBodyXS).
+				TextColor(k.Secondary).Padding(12, 0, 0, 0)
+		}
+	}
+	if d.wrapLines {
+		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(renderText)
+		})
+		return
+	}
+	ui.Column(c).Grow(1).MinHeight(0).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 16, 16, 16).Children(func() {
+		box := ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth()
+		widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(box)
+		box.Children(func() {
+			ui.Column(c).Padding(16, 20).Children(renderText)
+		})
+	})
 }

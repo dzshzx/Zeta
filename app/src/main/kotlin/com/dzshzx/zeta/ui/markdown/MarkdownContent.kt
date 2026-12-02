@@ -70,6 +70,7 @@ import com.dzshzx.zeta.ui.components.accentOrange
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
@@ -95,16 +96,19 @@ fun MarkdownContent(
     style: MarkdownStyle,
     modifier: Modifier = Modifier,
     reveal: SmoothTextRevealCoordinator? = null,
+    wrapCode: Boolean = false,
 ) {
     val scope = remember(style, reveal) { MarkdownRenderScope(style, reveal) }
     ProvideFileLinkHandler {
-        MarkdownBlockColumn(
-            blocks = document.blocks,
-            scope = scope,
-            compact = false,
-            modifier = modifier,
-            layered = reveal != null,
-        )
+        CompositionLocalProvider(LocalWrapCode provides wrapCode) {
+            MarkdownBlockColumn(
+                blocks = document.blocks,
+                scope = scope,
+                compact = false,
+                modifier = modifier,
+                layered = reveal != null,
+            )
+        }
     }
 }
 
@@ -140,26 +144,29 @@ fun LazyMarkdownContent(
     style: MarkdownStyle,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    wrapCode: Boolean = false,
 ) {
     val scope = remember(style) { MarkdownRenderScope(style, reveal = null) }
     val density = LocalDensity.current
     val answer = style.tone == MarkdownTone.Answer
     ProvideFileLinkHandler {
-        LazyColumn(
-            modifier = modifier,
-            contentPadding = contentPadding,
-            // 回弹由调用方的 Miuix overScrollVertical 做，列表自己不再叠一层
-            overscrollEffect = null,
-        ) {
-            document.blocks.forEachIndexed { blockIndex, block ->
-                val previous = document.blocks.getOrNull(blockIndex - 1)
-                val blockGapSp = markdownBlockGap(previous, block, style.tone)
-                if (block is MarkdownList && block.items.isNotEmpty()) {
-                    lazyListItems(block, blockGapSp, density, answer, scope)
-                } else {
-                    item(key = block.offset) {
-                        BlockGapSpacer(blockGapSp, density)
-                        MarkdownBlockView(block, scope)
+        CompositionLocalProvider(LocalWrapCode provides wrapCode) {
+            LazyColumn(
+                modifier = modifier,
+                contentPadding = contentPadding,
+                // 回弹由调用方的 Miuix overScrollVertical 做，列表自己不再叠一层
+                overscrollEffect = null,
+            ) {
+                document.blocks.forEachIndexed { blockIndex, block ->
+                    val previous = document.blocks.getOrNull(blockIndex - 1)
+                    val blockGapSp = markdownBlockGap(previous, block, style.tone)
+                    if (block is MarkdownList && block.items.isNotEmpty()) {
+                        lazyListItems(block, blockGapSp, density, answer, scope)
+                    } else {
+                        item(key = block.offset) {
+                            BlockGapSpacer(blockGapSp, density)
+                            MarkdownBlockView(block, scope)
+                        }
                     }
                 }
             }
@@ -214,6 +221,9 @@ private class MarkdownRenderScope(
 ) {
     fun quoted() = MarkdownRenderScope(style.quoted(), reveal, inQuote = true)
 }
+
+/** 代码块默认折行状态，仅由 [MarkdownCodeBlock] 订阅，避免切换时触发非代码块重组。 */
+private val LocalWrapCode = compositionLocalOf { false }
 
 /** 嵌套列表的层级只影响 marker 字形，用 CompositionLocal 传递，块组件不必逐层转发。 */
 private val LocalListDepth = compositionLocalOf { 0 }
@@ -348,6 +358,8 @@ private fun MarkdownText(
 @Composable
 private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
     val style = scope.style
+    val defaultWrap = LocalWrapCode.current
+    var codeWrap by remember(defaultWrap) { mutableStateOf(defaultWrap) }
     Column(
         modifier =
             Modifier.fillMaxWidth()
@@ -379,6 +391,11 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
+            CodeWrapButton(
+                wrapped = codeWrap,
+                tint = style.secondaryColor,
+                onToggle = { codeWrap = !codeWrap },
+            )
             CopyIconButton(
                 text = block.text.text,
                 size = 32.dp,
@@ -390,16 +407,31 @@ private fun MarkdownCodeBlock(block: MarkdownCode, scope: MarkdownRenderScope) {
         Box(
             modifier = Modifier.fillMaxWidth().height(0.5.dp).background(style.subtleBorderColor),
         )
-        // 代码不折行，长行横向滚动，保留缩进与对齐。
-        Box(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 14.dp, vertical = 11.dp),
-        ) {
-            MarkdownText(block, style.code, scope, softWrap = false)
+        // 默认不折行、块内横向滚动，保留缩进与对齐；开启折行后按代码块宽度自动折行。
+        val bodyModifier =
+            Modifier.fillMaxWidth()
+                .let { if (codeWrap) it else it.horizontalScroll(rememberScrollState()) }
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+        Box(modifier = bodyModifier) {
+            MarkdownText(block, style.code, scope, softWrap = codeWrap)
         }
     }
+}
+
+/** 代码块顶栏的折行开关按钮：开启时高亮为主色与淡主色圆底。 */
+@Composable
+private fun CodeWrapButton(wrapped: Boolean, tint: Color, onToggle: () -> Unit) {
+    val primary = MiuixTheme.colorScheme.primary
+    FlatIconButton(
+        icon = ZetaIcons.WrapText,
+        contentDescription =
+            if (wrapped) Strings.markdownUnwrapLines() else Strings.markdownWrapLines(),
+        size = 32.dp,
+        iconSize = 14.dp,
+        backgroundColor = if (wrapped) primary.copy(alpha = 0.12f) else Color.Unspecified,
+        tint = if (wrapped) primary else tint,
+        onClick = onToggle,
+    )
 }
 
 // ── 引用与提示 ──────────────────────────────────────────────────────────

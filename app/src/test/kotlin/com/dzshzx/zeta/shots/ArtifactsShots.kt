@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.hasScrollToKeyAction
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -16,9 +17,11 @@ import com.dzshzx.zeta.core.conv.ArtifactKind
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures.showChat
+import com.dzshzx.zeta.ui.chat.ArtifactDocumentPage
 import com.dzshzx.zeta.ui.chat.ArtifactsPage
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import org.junit.Test
+import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 
 /** 会话产物：聊天页「更多」菜单里的入口、产物页（一排大图、带正文预览的文档卡片、不能预览的文件）、点开一份 Markdown 和一份文字产物。 */
 class ArtifactsShots : ShotTest() {
@@ -122,12 +125,49 @@ class ArtifactsShots : ShotTest() {
 
     @Test
     fun markdown() {
-        shoot("artifacts-markdown", prepare = { tap("implementation_plan.md") }, content = page())
+        val doc = artifacts.first { it.name == "implementation_plan.md" }
+        shoot("artifacts-markdown") {
+            CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                ArtifactDocumentPage(doc, ::read, onBack = {})
+            }
+        }
+    }
+
+    @Test
+    fun markdownMenu() {
+        val doc = artifacts.first { it.name == "implementation_plan.md" }
+        shoot(
+            "artifacts-markdown-menu",
+            prepare = {
+                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
+            },
+        ) {
+            CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                ArtifactDocumentPage(doc, ::read, onBack = {})
+            }
+        }
+    }
+
+    @Test
+    fun markdownWrap() {
+        val doc = artifacts.first { it.name == "implementation_plan.md" }
+        shoot(
+            "artifacts-markdown-wrap",
+            prepare = {
+                tapNode(onNodeWithContentDescription(Strings.componentsMore()))
+                tap(Strings.markdownWrapLines())
+            },
+        ) {
+            CompositionLocalProvider(LocalSquircleEnabled provides false) {
+                ArtifactDocumentPage(doc, ::read, onBack = {})
+            }
+        }
     }
 
     @Test
     fun text() {
-        shoot("artifacts-text", prepare = { tap("build.log") }, content = page())
+        val doc = artifacts.first { it.name == "build.log" }
+        shoot("artifacts-text") { ArtifactDocumentPage(doc, ::read, onBack = {}) }
     }
 
     @Test
@@ -164,7 +204,7 @@ class ArtifactsShots : ShotTest() {
             """
             # 产物页改版
 
-            产物入口收进聊天页右上角的菜单，点开是一整页。
+            产物入口收进聊天页右上角的菜单，点开是一整页，正文始终按页面宽度自动折行。
 
             ## 要改的地方
 
@@ -180,7 +220,7 @@ class ArtifactsShots : ShotTest() {
             | 长文档 | 滚动不卡 |
 
             ```kotlin
-            fun kindOf(name: String): String = "markdown"
+            fun kindOf(name: String): String = "artifact-preview-long-code-line-for-wrap-toggle:" + name
             ```
             """
                 .trimIndent()

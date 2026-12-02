@@ -31,9 +31,10 @@ const artifactsStateJSON = `"process":true,"artifacts":[
 		"preview":"09:00:01  compile step 1\n09:00:02  compile step 2\n09:00:03  compile step 3\n09:00:04  compile step 4\n09:00:05  compile step 5\n09:00:06  compile step 6\n09:00:07  compile step 7\n09:00:08  compile step 8\n09:00:09  compile step 9\n09:00:10  compile step 10"},
 	{"name":"trace.perfetto","path":"/brain/s1/trace.perfetto","kind":"binary","group":"other","size":2310000,"updatedAt":"2026-11-29T05:10:45Z"}]`
 
-const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜单，点开是一整页。\n\n## 要改的地方\n\n" +
+const artifactPlan = "# 产物页改版\n\n产物入口收进顶栏的对话菜单，点开是一整页，正文始终按页面宽度自动折行。\n\n## 要改的地方\n\n" +
 	"1. 图片排成缩略图，点开看大图\n2. 文档点开按 **Markdown** 显示\n3. 认不出的文件只列名字\n\n" +
-	"| 情形 | 期望 |\n| --- | --- |\n| 两张图片 | 都能看到缩略图 |\n| 长文档 | 滚动不卡 |\n"
+	"| 情形 | 期望 |\n| --- | --- |\n| 两张图片 | 都能看到缩略图 |\n| 长文档 | 滚动不卡 |\n\n" +
+	"```go\nfunc artifactLongLineExample(name string) string { return \"artifact-preview-long-code-line-for-wrap-toggle:\" + name }\n```\n"
 
 // openArtifactsPage 摆出带产物的对话，在顶栏的对话菜单里点「产物」；读正文的请求照 name 答。
 func (f *chatFixture) openArtifactsPage(t *testing.T) {
@@ -104,6 +105,42 @@ func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	}
 }
 
+// 文档产物页支持一键复制全文与代码块折行切换：开启折行后代码块高度变大且保持完整圆角框，取消后恢复。
+func TestArtifactDocumentCopyAndWrap(t *testing.T) {
+	f := newChatFixture(t)
+	f.openArtifactsPage(t)
+	f.click(t, "implementation_plan.md")
+	waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
+
+	f.click(t, "复制全文")
+	if f.tt.Clipboard() != artifactPlan {
+		t.Errorf("复制全文 = %q，期望 %q", f.tt.Clipboard(), artifactPlan)
+	}
+
+	beforeBox, ok := f.tt.Access("代码")
+	if !ok {
+		t.Fatal("找不到代码块")
+	}
+	f.click(t, "自动折行")
+	f.tt.Frame()
+	afterBox, ok := f.tt.Access("代码")
+	if !ok {
+		t.Fatal("折行后找不到代码块")
+	}
+	if afterBox.Bounds.H <= beforeBox.Bounds.H {
+		t.Errorf("开启自动折行后代码块高度应变大：前 %v，后 %v", beforeBox.Bounds.H, afterBox.Bounds.H)
+	}
+	f.click(t, "取消折行")
+	f.tt.Frame()
+	restoredBox, ok := f.tt.Access("代码")
+	if !ok {
+		t.Fatal("取消折行后找不到代码块")
+	}
+	if restoredBox.Bounds.H != beforeBox.Bounds.H {
+		t.Errorf("取消折行后高度应恢复：期望 %v，实际 %v", beforeBox.Bounds.H, restoredBox.Bounds.H)
+	}
+}
+
 // TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把会话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
 func TestArtifactsPreviews(t *testing.T) {
 	dir := os.Getenv("ZETA_PREVIEW_DIR")
@@ -113,7 +150,13 @@ func TestArtifactsPreviews(t *testing.T) {
 	for _, scene := range []struct {
 		name string
 		open string
-	}{{"artifacts-list", ""}, {"artifacts-markdown", "implementation_plan.md"}, {"artifacts-menu", "menu"}} {
+		wrap bool
+	}{
+		{"artifacts-list", "", false},
+		{"artifacts-markdown", "implementation_plan.md", false},
+		{"artifacts-markdown-wrap", "implementation_plan.md", true},
+		{"artifacts-menu", "menu", false},
+	} {
 		for _, look := range uitest.Looks[:2] {
 			i18n.SetLocaleFunc(nil)
 			f := newChatFixture(t)
@@ -128,6 +171,10 @@ func TestArtifactsPreviews(t *testing.T) {
 				f.openArtifactsPage(t)
 				f.click(t, scene.open)
 				waitFor(t, f, func() bool { return slices.Contains(f.tt.Texts(), "要改的地方") })
+				if scene.wrap {
+					f.click(t, "自动折行")
+					f.tt.Frame()
+				}
 			}
 			look.Speak(t, f.tt)
 			f.tt.SetTitleBar(uitest.WindowTitleBar)
