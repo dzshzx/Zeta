@@ -11,17 +11,24 @@ import (
 	"github.com/dzshzx/Zeta/helper/usage"
 )
 
+// historyUsageBaseline 是历史载入时刻落盘主会话与子会话的全量基线，用于避免实时轮询与历史重复计算。
+type historyUsageBaseline struct {
+	Main     usage.APITokens            `json:"main"`
+	Children map[string]usage.APITokens `json:"children"`
+}
+
 // historyHeader 是读出的历史（Deps.History）的第一行。
 type historyHeader struct {
-	Type          string          `json:"type"`
-	Stale         bool            `json:"stale"`
-	Skipped       int             `json:"skipped"`
-	Anchor        string          `json:"anchor"`
-	TodoSeed      json.RawMessage `json:"todo_seed"`
-	Model         string          `json:"model"`
-	Effort        json.RawMessage `json:"effort"`
-	SwitchedModel string          `json:"switched_model"`
-	HookSeen      []string        `json:"hook_seen"`
+	Type          string                `json:"type"`
+	Stale         bool                  `json:"stale"`
+	Skipped       int                   `json:"skipped"`
+	Anchor        string                `json:"anchor"`
+	TodoSeed      json.RawMessage       `json:"todo_seed"`
+	Model         string                `json:"model"`
+	Effort        json.RawMessage       `json:"effort"`
+	SwitchedModel string                `json:"switched_model"`
+	HookSeen      []string              `json:"hook_seen"`
+	UsageBaseline *historyUsageBaseline `json:"usage_baseline"`
 }
 
 // historyLine 是读出的历史里的一条消息。
@@ -95,6 +102,13 @@ func (c *Conversation) loadHistory(file string) {
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		c.r = read.reducer
 		c.usage.PrependHistory(read.usage())
+		if b := read.header.UsageBaseline; b != nil {
+			children := make(map[string]usage.Tokens, len(b.Children))
+			for m, v := range b.Children {
+				children[m] = usage.Tokens(v)
+			}
+			c.usage.SetExternalBaseline(usage.Tokens(b.Main), children)
+		}
 		c.earlier, c.earlierAnchor, c.earlierFile = read.header.Skipped, read.header.Anchor, file
 		c.setTodoSeed(read.header.TodoSeed)
 		c.seenHookContext(read.header.HookSeen...)
@@ -118,6 +132,7 @@ func (c *Conversation) loadHistory(file string) {
 			c.attach(attach)
 		}
 		c.refreshSwarm()
+		c.syncLiveUsagePoll()
 		c.changed()
 	})
 }

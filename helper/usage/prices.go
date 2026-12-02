@@ -86,6 +86,19 @@ func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
 	if u.CacheCreation != nil {
 		shortLived = orZero(u.CacheCreation.Ephemeral5m)
 	}
+	return costOfTokens(p, t, shortLived, u.Speed == "fast"), true
+}
+
+// estimateTokensCost 按模型标价估算一组四项 token 的美元数（无缓存分档、非快速模式）。
+func estimateTokensCost(model string, t Tokens) (float64, bool) {
+	p, ok := priceOf(model)
+	if !ok || t.Total() <= 0 {
+		return 0, false
+	}
+	return costOfTokens(p, t, 0, false), true
+}
+
+func costOfTokens(p price, t Tokens, shortLived int64, fast bool) float64 {
 	write5m := min(max(shortLived, 0), t.CacheWrite)
 	writeRest := t.CacheWrite - write5m
 	writeFactor := p.writeFactor
@@ -97,9 +110,8 @@ func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
 		float64(t.CacheRead)*p.cacheRead +
 		float64(write5m)*p.input*1.25 +
 		float64(writeRest)*p.input*writeFactor
-	speed := 1.0
-	if u.Speed == "fast" {
-		speed = 2
+	if fast {
+		standard *= 2
 	}
-	return standard * speed / 1_000_000, true
+	return standard / 1_000_000
 }

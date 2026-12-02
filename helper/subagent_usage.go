@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/agystore"
 	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
@@ -59,16 +60,16 @@ func claudeSubagentUsages(e *env, path string) subagentUsages {
 	return subagentUsages{s}
 }
 
-// agySubagents 是 agy 会话的子代理：发起它的调用 id → 子会话预先统计好的各模型 token 数（输入、输出、缓存读）。
-type agySubagents map[string]map[string][3]int64
+// agySubagents 是 agy 会话的子会话用量（invoke_subagent、/swarm 成员及后代）与全量落盘基线。
+type agySubagents struct{ agystore.SessionHistoryUsage }
 
 func (s agySubagents) has(id string) bool {
-	_, ok := s[id]
+	_, ok := s.ByCall[id]
 	return ok
 }
 
 func (s agySubagents) add(id string, into map[string]ctxusage.Tokens) {
-	for m, v := range s[id] {
+	for m, v := range s.ByCall[id] {
 		into[m] = into[m].Add(ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
 	}
 }
@@ -77,6 +78,10 @@ func (s agySubagents) add(id string, into map[string]ctxusage.Tokens) {
 func (s subagentUsages) event(toolUse string) obj {
 	models := map[string]ctxusage.Tokens{}
 	s.add(toolUse, models)
+	return subagentUsageEvent(toolUse, models)
+}
+
+func subagentUsageEvent(toolUse string, models map[string]ctxusage.Tokens) obj {
 	if len(models) == 0 {
 		return nil
 	}
@@ -85,6 +90,39 @@ func (s subagentUsages) event(toolUse string) obj {
 		list = append(list, obj{"model": m, "usage": ctxusage.APITokens(models[m])})
 	}
 	return obj{"type": "subagent_usage", "tool_use_id": toolUse, "models": list}
+}
+
+// unmatchedEvent 返回未能归到单个 tool_use_id 的后代会话用量行（例如 /swarm 成员）；没有时为 nil。
+func (s subagentUsages) unmatchedEvent() obj {
+	a, ok := s.subagentTally.(agySubagents)
+	if !ok || len(a.Unmatched) == 0 {
+		return nil
+	}
+	models := make(map[string]ctxusage.Tokens, len(a.Unmatched))
+	for m, v := range a.Unmatched {
+		models[m] = ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
+	}
+	return subagentUsageEvent("agy-children", models)
+}
+
+// baseline 返回历史载入时刻落盘主会话与子会话的全量基线，供实时轮询去重；不支持时为 nil。
+func (s subagentUsages) baseline() obj {
+	a, ok := s.subagentTally.(agySubagents)
+	if !ok {
+		return nil
+	}
+	mainTok := ctxusage.Tokens{Input: a.MainTotal[0], Output: a.MainTotal[1], CacheRead: a.MainTotal[2]}
+	if mainTok.Total() <= 0 && len(a.ChildModels) == 0 {
+		return nil
+	}
+	children := make(map[string]ctxusage.APITokens, len(a.ChildModels))
+	for m, v := range a.ChildModels {
+		children[m] = ctxusage.APITokens(ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
+	}
+	return obj{
+		"main":     ctxusage.APITokens(mainTok),
+		"children": children,
+	}
 }
 
 func (s claudeSubagents) has(id string) bool {

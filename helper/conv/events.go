@@ -140,6 +140,7 @@ func (c *Conversation) handle(p *process, e event, line []byte) bool {
 	case "conversation_reset":
 		// /clear：Claude Code 换了一个新会话，之前的内容它已经看不到了
 		c.subagents.sessionCleared(c.session) // 之前的子代理记录在原来的会话目录里
+		c.stopLiveUsagePoll()
 		c.setSession(e.NewConversationID)
 		c.hookContextCleared(p)
 		c.title = ""
@@ -169,7 +170,13 @@ func (c *Conversation) handleSystem(p *process, e event, line []byte) bool {
 	case "background_tasks_changed":
 		// 每次都是完整的清单（不含前台运行的命令），数一下就是还在跑的
 		if n := len(e.Tasks); n != c.backgroundTasks {
+			finished := n < c.backgroundTasks
 			c.backgroundTasks = n
+			if finished {
+				c.refreshLiveUsage()
+			} else {
+				c.syncLiveUsagePoll()
+			}
 			c.changed()
 		}
 	case "status":
@@ -382,6 +389,7 @@ func (c *Conversation) handleResult(e event) bool {
 		}
 	}
 	c.refreshSwarm()
+	c.refreshLiveUsage()
 	return true
 }
 
@@ -445,6 +453,7 @@ func (c *Conversation) setBusy() {
 	c.lastActivity = c.deps.now()
 	// 协同工作板闲着时落盘轮询排的是空闲间隔，协调者开始回答就换回平时的间隔，不等那一次到点
 	c.syncSwarmPoll()
+	c.syncLiveUsagePoll()
 	c.flush()
 	c.broadcast(func(name string) any { return &turnMsg{Type: "conv.turn", Conv: name, Phase: "started"} }, false)
 }
@@ -492,6 +501,8 @@ func (c *Conversation) setSession(id string) {
 		c.deps.SessionChanged(c, before, id)
 	}
 	c.refreshSwarm()
+	c.stopLiveUsagePoll()
+	c.refreshLiveUsage()
 	c.changed()
 }
 

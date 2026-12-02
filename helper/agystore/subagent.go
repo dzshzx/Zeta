@@ -1044,70 +1044,11 @@ func appendSubagentStep(sessionID string, events []map[string]any, pending callQ
 
 // ChildTokenModels 统计父会话 parentID 底下由工具调用发起的子代理按模型汇总的 token（供 history 补 subagent_usage）。
 func ChildTokenModels(agyDir, parentTranscript string) map[string]map[string][3]int64 {
-	steps, err := readSteps(parentTranscript)
-	if err != nil {
-		return nil
-	}
-	_, sid, _ := ParseTranscriptPath(parentTranscript)
-	out := map[string]map[string][3]int64{}
-	var pending callQueue
-	for _, st := range steps {
-		switch st.Type {
-		case "USER_INPUT":
-			pending = nil
-		case "PLANNER_RESPONSE":
-			pending.push(sid, st)
-		case "GENERIC":
-			call, ok := pending.pop(st)
-			if !ok {
-				continue
-			}
-			childID := invokedChildID(agyDir, call, st)
-			if childID == "" {
-				continue
-			}
-			if totals := sumChildTranscript(agyDir, childID, map[string]bool{childID: true}); len(totals) > 0 {
-				out[call.id] = totals
-			}
-		}
-	}
-	return out
+	return HistoryUsage(agyDir, parentTranscript).ByCall
 }
 
 func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]int64 {
-	steps, err := readSteps(TranscriptPath(agyDir, id))
-	if err != nil {
-		return nil
-	}
-	totals := map[string][3]int64{}
-	var pending callQueue
-	for _, st := range steps {
-		switch st.Type {
-		case "USER_INPUT":
-			pending = nil
-		case "PLANNER_RESPONSE":
-			if realModelName(st.Model) {
-				inTok, outTok, cacheRead, _ := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
-				addModelTokens(totals, st.Model, [3]int64{inTok, outTok, cacheRead})
-			}
-			pending.push(id, st)
-		case "GENERIC":
-			if call, ok := pending.pop(st); ok {
-				mergeNestedSubagentTokens(agyDir, totals, seen, invokedChildID(agyDir, call, st))
-			}
-		}
-	}
-	return totals
-}
-
-func mergeNestedSubagentTokens(agyDir string, totals map[string][3]int64, seen map[string]bool, sub string) {
-	if sub == "" || seen[sub] {
-		return
-	}
-	seen[sub] = true
-	for m, v := range sumChildTranscript(agyDir, sub, seen) {
-		addModelTokens(totals, m, v)
-	}
+	return sumDescendantTree(agyDir, id, childrenMapFromRows(readDBRows(agyDir)), seen)
 }
 
 func addModelTokens(totals map[string][3]int64, model string, add [3]int64) {

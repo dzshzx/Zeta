@@ -229,6 +229,11 @@ func (c *Conversation) applySwarmSnapshot(snap *agystore.SwarmSnapshot) bool {
 	}
 	c.publishSwarmWatch(snap)
 	c.syncSwarmSubagents(snap)
+	if stateChanged {
+		c.refreshLiveUsage()
+	} else {
+		c.syncLiveUsagePoll()
+	}
 	return stateChanged
 }
 

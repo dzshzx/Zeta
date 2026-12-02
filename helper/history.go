@@ -470,14 +470,24 @@ func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
 	if len(t.hookSeen) > 0 {
 		header["hook_seen"] = t.hookSeen
 	}
-	o.out(header)
 	subagents := newSubagentUsages(e, path)
+	if end == len(t.events) {
+		if base := subagents.baseline(); base != nil {
+			header["usage_baseline"] = base
+		}
+	}
+	o.out(header)
 	for _, e := range t.events[start:end] {
 		o.out(e)
 		for _, call := range subagents.subagentCalls(e) {
 			if u := subagents.event(call); u != nil {
 				o.out(u)
 			}
+		}
+	}
+	if end == len(t.events) {
+		if u := subagents.unmatchedEvent(); u != nil {
+			o.out(u)
 		}
 	}
 	return nil

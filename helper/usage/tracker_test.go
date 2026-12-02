@@ -396,6 +396,93 @@ func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 	eq(t, "cost partial", snap.CostPartial, false)
 }
 
+func TestLiveAssistantIncludesMainAndSubagentBeforeResult(t *testing.T) {
+	meter := New()
+	meter.ProcessStarted(&Carried{}, 0)
+	// 主对话第一步（同一条 message.id 发两次，去重只算一次）
+	m1 := `{"type":"assistant","message":{"id":"m1","model":"claude-opus-5-5","usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0}},"parent_tool_use_id":null}`
+	if !meter.Observe([]byte(m1)) {
+		t.Fatal("首条主对话 assistant 应触发变化")
+	}
+	if meter.Observe([]byte(m1)) {
+		t.Fatal("重复的同 id 同 usage 不应再次触发变化")
+	}
+	// 并发/后台子代理上报一步（不得污染主对话 contextTokens，但应立刻计入 Total 与估算费用）
+	sub1 := `{"type":"assistant","message":{"id":"s1","model":"claude-sonnet-5-5","usage":{"input_tokens":500,"output_tokens":100,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_1"}`
+	if !meter.Observe([]byte(sub1)) {
+		t.Fatal("子代理 assistant 应触发实时用量变化")
+	}
+
+	mid := meter.Snapshot(nil)
+	eqPtr(t, "进行中 context 只看主对话", mid.ContextTokens, 11200)
+	eq(t, "进行中 turns 为空", len(mid.Turns), 0)
+	eq(t, "进行中 total 含主对话与子代理", mid.Total, Tokens{Input: 1500, Output: 300, CacheRead: 12000})
+	wantMidCost := (1000*4+200*20+10000*0.20)/1e6 + (500*2+100*10+2000*0.10)/1e6
+	near(t, "进行中估算费用", mid.TotalCost, wantMidCost, 1e-12)
+	eq(t, "进行中费用标估算", mid.CostEstimated, true)
+
+	// result 到达后清空 liveMsgs，以 Claude Code 权威累计结算，不重复计算
+	meter.Observe([]byte(`{"type":"result","subtype":"success","total_cost_usd":0.05,"usage":{"input_tokens":1000,"output_tokens":200,"cache_read_input_tokens":10000,"cache_creation_input_tokens":0},"modelUsage":{"claude-opus-5-5":{"inputTokens":1000,"outputTokens":200,"cacheReadInputTokens":10000,"cacheCreationInputTokens":0},"claude-sonnet-5-5":{"inputTokens":500,"outputTokens":100,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}}`))
+	done := meter.Snapshot(nil)
+	eq(t, "结算后 total 不重复", done.Total, Tokens{Input: 1500, Output: 300, CacheRead: 12000})
+	near(t, "结算后费用用权威值", done.TotalCost, 0.05, 1e-12)
+	eq(t, "结算后不再标估算", done.CostEstimated, false)
+
+	// 轮次结束后后台子代理继续产出，仍实时叠加
+	sub2 := `{"type":"assistant","message":{"id":"s2","model":"claude-sonnet-5-5","usage":{"input_tokens":1000,"output_tokens":50,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}},"parent_tool_use_id":"toolu_bg"}`
+	if !meter.Observe([]byte(sub2)) {
+		t.Fatal("空闲期后台子代理应触发变化")
+	}
+	afterBg := meter.Snapshot(nil)
+	eq(t, "后台增量并入 total", afterBg.Total, Tokens{Input: 2500, Output: 350, CacheRead: 12000})
+	near(t, "后台增量并入费用", afterBg.TotalCost, 0.05+(1000*2+50*10)/1e6, 1e-12)
+	eq(t, "含未结算估算标 estimated", afterBg.CostEstimated, true)
+}
+
+func TestExternalUsageBaselineAndLiveDelta(t *testing.T) {
+	meter := New()
+	// 历史回放已有主会话 1000/100/5000 与子代理 2000/200/8000
+	h := readHistory([]string{
+		`{"type":"user","message":{"content":[{"type":"text","text":"hi"}]}}`,
+		`{"type":"assistant","message":{"id":"h1","model":"gemini-4-neon-high","usage":{"input_tokens":1000,"output_tokens":100,"cache_read_input_tokens":5000,"cache_creation_input_tokens":0}}}`,
+		`{"type":"subagent_usage","tool_use_id":"agy-children","models":[{"model":"gemini-4-hydrogen-high","usage":{"input_tokens":2000,"output_tokens":200,"cache_read_input_tokens":8000,"cache_creation_input_tokens":0}}]}`,
+	})
+	meter.PrependHistory(h)
+	meter.SetExternalBaseline(
+		Tokens{Input: 1000, Output: 100, CacheRead: 5000},
+		map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
+	)
+	baseSnap := meter.Snapshot(nil)
+
+	// 落盘与历史基线一致时，不得重复计入
+	meter.SetExternalUsage(ExternalUsage{
+		MainTotal:       Tokens{Input: 1000, Output: 100, CacheRead: 5000},
+		MainLatestModel: "gemini-4-neon-high",
+		Children:        map[string]Tokens{"gemini-4-hydrogen-high": {Input: 2000, Output: 200, CacheRead: 8000}},
+	})
+	eq(t, "基线相等时不重复", meter.Snapshot(nil).Total, baseSnap.Total)
+
+	// 新的一轮主会话进行中多了 500/50/2000，swarm 成员多了 3000/300/10000
+	if !meter.SetExternalUsage(ExternalUsage{
+		MainTotal:       Tokens{Input: 1500, Output: 150, CacheRead: 7000},
+		MainLatestModel: "gemini-4-neon-high",
+		Children:        map[string]Tokens{"gemini-4-hydrogen-high": {Input: 5000, Output: 500, CacheRead: 18000}},
+	}) {
+		t.Fatal("落盘增长应触发变化")
+	}
+	liveSnap := meter.Snapshot(nil)
+	eq(t, "实时增量精确叠加", liveSnap.Total, Tokens{Input: 6500, Output: 650, CacheRead: 25000})
+	wantExtra := (500*3+50*15+2000*0.15)/1e6 + (3000*1.5+300*7.5+10000*0.075)/1e6
+	near(t, "实时总费用含主会话进行中与子代理增量", liveSnap.TotalCost, *baseSnap.TotalCost+wantExtra, 1e-12)
+
+	// 本轮主会话结束上报 result，mainSettled 追平后不得把主会话 500/50/2000 再算一遍，子代理增量仍保留
+	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-neon-high","usage":{"input_tokens":7000}}}`))
+	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":500,"output_tokens":50,"cache_read_input_tokens":2000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-neon-high":{"inputTokens":500,"outputTokens":50,"cacheReadInputTokens":2000,"cacheCreationInputTokens":0}}}`))
+	settled := meter.Snapshot(nil)
+	eq(t, "主会话结算后总量不变且不重复", settled.Total, liveSnap.Total)
+	near(t, "主会话结算后总费用一致", settled.TotalCost, *liveSnap.TotalCost, 1e-12)
+}
+
 // 窗口按主机分开记：核心每台主机一个，各自的文件互不相干；记下的窗口重新载入还在，几个进程先后写不互相覆盖。
 func TestKnownWindowsAreKeptPerHost(t *testing.T) {
 	dir := t.TempDir()
