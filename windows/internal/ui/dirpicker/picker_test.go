@@ -227,3 +227,19 @@ func TestStaleCallbackDroppedAfterDialogZeroReset(t *testing.T) {
 		t.Fatalf("新回调应正常生效，实得 path=%q entries=%+v", f.dlg.State().Path, f.dlg.State().Entries)
 	}
 }
+
+func TestPathBarEnterSubmitsLoad(t *testing.T) {
+	f := newPickerFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box/work": {Path: "/home/box/work", Entries: []coreapi.DirEntry{{Name: "initial", Dir: true}}},
+		"/srv/entered":   {Path: "/srv/entered", Entries: []coreapi.DirEntry{{Name: "loaded-by-enter", Dir: true}}},
+	}
+	f.open(hubpicker.ModeNewChat, "/home/box/work")
+	f.typePath(t, "/srv/entered")
+	f.tt.Key(0, ui.KeyEnter)
+	f.tt.Frame()
+	if f.dlg.State().Path != "/srv/entered" {
+		t.Fatalf("路径栏按 Enter 应加载 /srv/entered，实得 %q", f.dlg.State().Path)
+	}
+	uitest.See(t, f.tt, "loaded-by-enter")
+}

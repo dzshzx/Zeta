@@ -96,6 +96,41 @@ func TestLateToolsOfAnotherServerAreDropped(t *testing.T) {
 	}
 }
 
+// 先点开自动拉工具的 alpha、未返回时切到不自动拉工具的 project 服务器：页面不卡加载中，alpha 晚到的工具也不写入。
+func TestLateToolsDroppedWhenOpeningProjectServer(t *testing.T) {
+	servers := []coreapi.McpServer{
+		{Name: "alpha", Scope: "user", Type: "http", URL: "https://alpha.invalid/mcp"},
+		{Name: "proj-srv", Scope: "project", Type: "stdio", Command: "echo"},
+	}
+	f := newFixture(t, Options{})
+	f.script(func(method string, params map[string]any) (any, bool, error) {
+		switch method {
+		case "config.mcp.list":
+			return servers, true, nil
+		case "config.mcp.status":
+			return coreapi.McpStatus{}, true, nil
+		case "config.mcp.tools":
+			return []coreapi.McpTool{{Name: params["name"].(string) + "-tool"}}, true, nil
+		}
+		return nil, false, nil
+	})
+	q := f.queued()
+	f.press(locales.ClaudecfgOpenEntry(locales.ClaudecfgMcpServers()))
+	f.drain(q)
+	f.press(locales.ClaudecfgOpenEntry("alpha"))
+	alphaTools := take(t, q)
+	f.press(locales.WidgetBack())
+	f.press(locales.ClaudecfgOpenEntry("proj-srv"))
+	if f.page.mcp.toolsBusy {
+		t.Fatal("切到 project 服务器后 toolsBusy 应重置为 false")
+	}
+	alphaTools()
+	f.tt.Frame()
+	if f.tt.HasText("alpha-tool") {
+		t.Errorf("project 服务器页上出现了 alpha 晚到的工具：%q", f.tt.Texts())
+	}
+}
+
 // 打开服务器列表、健康检查还没回来时返回再打开：后一次检查先回来，前一次晚到的结果不盖掉它。
 func TestLateHealthCheckIsDropped(t *testing.T) {
 	f := newFixture(t, Options{})

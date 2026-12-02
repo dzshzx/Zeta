@@ -350,7 +350,8 @@ func (p *Page) addServer() {
 
 func (p *Page) openMcpServer(s coreapi.McpServer) {
 	m := &p.mcp
-	m.detail, m.tools, m.toolsErr = s, nil, ""
+	m.detail, m.tools, m.toolsErr, m.toolsBusy = s, nil, "", false
+	p.latest(&m.toolsRound)
 	p.push(viewMcpServer)
 	if s.Scope != "project" && !s.OAuth {
 		p.loadTools()

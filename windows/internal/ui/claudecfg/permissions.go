@@ -435,7 +435,8 @@ func (p *Page) bulkDialog(c *ui.Context) {
 
 func (p *Page) openPermServer(sv coreapi.ServerView) {
 	s := &p.perm
-	s.server, s.tools, s.toolsErr = sv, nil, ""
+	s.server, s.tools, s.toolsErr, s.toolsBusy = sv, nil, "", false
+	p.latest(&s.toolsRound)
 	p.push(viewPermServer)
 	// 和 MCP 页一样：项目里的 .mcp.json 可能来自别人的仓库，不自动替它启动命令
 	if sv.Scope != "project" && !sv.OAuth {
