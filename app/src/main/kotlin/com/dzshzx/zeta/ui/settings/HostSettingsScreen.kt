@@ -193,13 +193,16 @@ private fun hostDefaultsGroup(
     onOpen: (HostPage) -> Unit,
 ) {
     val desc = Harnesses.desc(harness)
-    val perModel = desc.caps.effortPerModel
     val perModelEfforts =
-        if (perModel) perModelEffortChoices(hub, backend, harness) else emptyList()
+        if (desc.caps.effortPerModel) perModelEffortChoices(hub, backend, harness) else emptyList()
     PreferenceGroup(
         title = Strings.settingsHostDefaults(),
         footer =
-            if (perModel) Strings.settingsDefaultsAgyFooter(desc.title) else ClaudeDefaultsFooter,
+            Strings.settingsDefaultsFooter(
+                desc.title,
+                desc.caps.effort,
+                if (desc.caps.contextWindow) "yes" else "no",
+            ),
     ) {
         item { DefaultModelPreference(hub, backend, harness) }
         if (perModelEfforts.isNotEmpty()) {

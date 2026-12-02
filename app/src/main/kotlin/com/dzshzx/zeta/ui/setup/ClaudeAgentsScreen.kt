@@ -59,8 +59,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private fun modelOptions(desc: HarnessDesc): List<Pair<String, String>> =
     desc.subagentModels.map { it.value to it.label }
 
-private fun modelLabel(model: String, desc: HarnessDesc): String = desc.subagentModelLabel(model)
-
 /** 编辑页上逐个勾选的常用工具（工具描述里标了 common 的）；别的（比如 MCP 工具 mcp__服务器__工具）写进“其他工具”。 */
 private fun commonTools(desc: HarnessDesc): List<Pair<String, String>> =
     desc.commonTools.map { it.name to it.label }
@@ -178,7 +176,8 @@ internal fun ClaudeAgentsScreen(
                                     title = agent.name.ifBlank { agent.file },
                                     summary = agent.description.clipLine(90).ifBlank { null },
                                     endActions = {
-                                        modelLabel(agent.model, desc)
+                                        desc
+                                            .subagentModelLabel(agent.model)
                                             .takeIf { it.isNotBlank() }
                                             ?.let { PreferenceValue(it) }
                                     },
@@ -237,7 +236,7 @@ private fun AgentDetail(
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
-                text = Strings.setupAgentsModelTools(modelLabel(agent.model, desc)),
+                text = Strings.setupAgentsModelTools(desc.subagentModelLabel(agent.model)),
                 style = styles.footnote1,
                 color = colors.onBackgroundVariant,
             )
@@ -312,7 +311,7 @@ private fun AgentEditor(
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     val desc = Harnesses.desc(harness)
-    val commonNames = commonTools(desc).map { it.first }.toSet()
+    val commonNames = remember(desc) { desc.commonTools.map { it.name }.toSet() }
     var name by remember { mutableStateOf(original?.name.orEmpty()) }
     var description by remember { mutableStateOf(original?.description.orEmpty()) }
     var model by remember { mutableStateOf(original?.model.orEmpty()) }

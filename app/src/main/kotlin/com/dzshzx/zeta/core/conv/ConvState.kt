@@ -31,11 +31,10 @@ import com.dzshzx.zeta.core.int
 import com.dzshzx.zeta.core.long
 import com.dzshzx.zeta.core.obj
 import com.dzshzx.zeta.core.str
+import com.dzshzx.zeta.core.strings
 import com.dzshzx.zeta.i18n.CoreMsg
 import com.dzshzx.zeta.i18n.coreSaid
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.contentOrNull
 
 /**
  * 核心推来的一个对话的状态（conv.state 合并到现在的样子，字段见 docs/core.md「对话」、helper/conv/state.go 的 stateFields）。
@@ -246,9 +245,6 @@ data class ConvImage(
     /** 这张图是消息 files 里这一项（复制进主机的图片文件）的缩小图；单独的图是空的。 */
     val original: String = "",
 )
-
-private fun JsonObject.strings(key: String): List<String> =
-    arr(key).orEmpty().mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
 
 private fun JsonObject.textOrNull(key: String): String? = str(key)?.ifEmpty { null }
 

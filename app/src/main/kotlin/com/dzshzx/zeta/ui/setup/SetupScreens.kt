@@ -867,7 +867,7 @@ private fun LazyListScope.loginCodeItems(
         PreferenceGroup(
             title = Strings.setupLoginStep1(),
             footer =
-                if (takesUrl) Strings.setupLoginStep1AgyFooter()
+                if (takesUrl) Strings.setupLoginStep1UrlFooter()
                 else Strings.setupLoginStep1Footer(),
         ) {
             item {
@@ -893,7 +893,8 @@ private fun LazyListScope.loginCodeItems(
                 value = code,
                 onValueChange = onCodeChange,
                 label =
-                    if (takesUrl) Strings.setupLoginCodeAgyHint() else Strings.setupLoginCodeHint(),
+                    if (takesUrl) Strings.setupLoginCodeOrUrlHint()
+                    else Strings.setupLoginCodeHint(),
                 enabled = state is LoginState.WaitingCode,
                 showClearButton = true,
                 singleLine = true,

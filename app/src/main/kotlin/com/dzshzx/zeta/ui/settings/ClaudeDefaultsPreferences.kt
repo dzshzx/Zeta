@@ -36,10 +36,6 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 和那边终端里 /model、/effort 存为默认是同一份，所以每台主机各是各的。对话里选的只管那个对话，不改这里。
  */
 
-/** 主机页「新对话默认」那一组的说明。 */
-internal val ClaudeDefaultsFooter: String
-    get() = Strings.settingsDefaultsFooter()
-
 /** 还没读到对应工具的设置（环境没就绪、读失败）时三行灰着，写这一句。 */
 private val notRead: String
     get() = notReadFor(Harnesses.CLAUDE)

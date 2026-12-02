@@ -6208,9 +6208,9 @@
       }
     }
   },
-  "setupSkillsUserFooter": "安装在 {dir} 中。关闭后文件会保留，但 {tool} 不再调用；改动将应用于之后新建的对话。",
+  "setupSkillsUserFooter": "安装在 {dir} 中，由 {tool} 按需加载。{toggle, select, yes {关闭后文件会保留，但 {tool} 不再调用；} other {}}改动将应用于之后新建的对话。",
   "@setupSkillsUserFooter": {
-    "description": "Skills 页「用户 Skill」一组下面的说明，用于 Skill 能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。"
+    "description": "Skills 页「用户 Skill」一组下面的说明。{dir} 为 Skill 目录，{tool} 为命令行工具简称；{toggle} 为 yes 时工具能单独启停 Skill。"
   },
   "setupSkillsNone": "暂无 Skill",
   "@setupSkillsNone": {
@@ -11259,9 +11259,9 @@
       "reason": {}
     }
   },
-  "settingsDefaultsFooter": "用于在此设备新建对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。思考强度按模型分别保存。上下文窗口指会话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。",
+  "settingsDefaultsFooter": "用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指会话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}",
   "@settingsDefaultsFooter": {
-    "description": "设备页「新对话默认」一组下面的说明。"
+    "description": "设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口。"
   },
   "settingsDefaultsNotRead": "尚未读取到 {tool} 的设置",
   "@settingsDefaultsNotRead": {
@@ -12420,14 +12420,6 @@
   "@setupInstallNowSummary": {
     "description": "Linux 环境页里安装 CLI 一行下面的说明。"
   },
-  "setupLoginStep1AgyFooter": "在浏览器里登录 Google 账号并同意授权，把跳转后的完整网址或授权码粘贴到下面。",
-  "@setupLoginStep1AgyFooter": {
-    "description": "Antigravity 登录页第一步下面的说明。"
-  },
-  "setupLoginCodeAgyHint": "粘贴回调网址或授权码",
-  "@setupLoginCodeAgyHint": {
-    "description": "Antigravity 登录页第二步输入框的占位提示。"
-  },
   "chatSwitchHarness": "切换工具",
   "@chatSwitchHarness": {
     "description": "新对话中切换 Claude Code 与 Antigravity 的无障碍说明。"
@@ -12444,21 +12436,9 @@
   "@settingsHostRules": {
     "description": "Antigravity 配置分组下对应规则文件与全局指令的入口标题。"
   },
-  "relayBaseUrlAgyFooter": "填写 {protocol} 兼容中转地址；留空则直连官方地址。",
-  "@relayBaseUrlAgyFooter": {
-    "description": "中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。"
-  },
   "relayBaseUrlOptionalHint": "留空使用官方默认地址",
   "@relayBaseUrlOptionalHint": {
     "description": "Antigravity 中转编辑页地址输入框的占位提示。"
-  },
-  "settingsDefaultsAgyFooter": "用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。默认模型和默认思考强度与终端共用同一项设置。",
-  "@settingsDefaultsAgyFooter": {
-    "description": "设备页「新对话默认」一组下面的说明，用于思考强度按模型分档的工具（默认思考强度写在模型名里）。{tool} 为工具显示名。"
-  },
-  "setupSkillsAgyUserFooter": "安装在 {dir} 中，由 {tool} 自动按需加载；改动对之后的新对话生效。",
-  "@setupSkillsAgyUserFooter": {
-    "description": "Skills 页「用户 Skill」一组下面的说明，用于 Skill 不能单独启停的工具。{dir} 为 Skill 目录，{tool} 为命令行工具简称。"
   },
   "commonFollowDeviceDefault": "跟随设备默认",
   "@commonFollowDeviceDefault": {
@@ -13246,5 +13226,17 @@
   "setupSkillsSyncedFooter": "由插件、扩展或在线账号提供，此处仅支持查看。",
   "@setupSkillsSyncedFooter": {
     "description": "Skills 页「同步的 Skill」一组下面的说明。"
+  },
+  "setupLoginStep1UrlFooter": "在浏览器里登录并同意授权，把跳转后的完整网址或授权码粘贴到下面。",
+  "@setupLoginStep1UrlFooter": {
+    "description": "登录页第一步下面的说明，用于粘贴回调网址或授权码的工具。"
+  },
+  "setupLoginCodeOrUrlHint": "粘贴回调网址或授权码",
+  "@setupLoginCodeOrUrlHint": {
+    "description": "登录页第二步输入框的占位提示，用于粘贴回调网址或授权码的工具。"
+  },
+  "relayBaseUrlOptionalFooter": "填写 {protocol} 兼容中转地址；留空则直连官方地址。",
+  "@relayBaseUrlOptionalFooter": {
+    "description": "中转编辑页地址一栏下面的说明（地址可以不填的工具）。{protocol} 为中转协议名。"
   }
 }
