@@ -239,28 +239,7 @@ func init() {
 		svc.CancelLogin()
 		return nil
 	})
-	// accounts.logout：退出设备上这种工具在用的登录（核心的 accounts.logout，怎么退由核心按工具定），做完重读账号和额度。
-	// 阻塞到退完（Antigravity 要等它的对话进程都闲下来），没退成时出错是核心给的原因。手机版本机环境页的「退出登录」用它。
-	blocking("accounts.logout", func(c *Core, p deviceParams) (any, error) {
-		h := sessionproto.NormalizeHarness(p.Harness)
-		r, err := c.remote(p.ID)
-		if err != nil {
-			return nil, err
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), logoutTimeout)
-		defer cancel()
-		err = r.CoreFor(h).Logout(ctx)
-		c.Do(func() {
-			if svc := r.AccountsFor(h); svc.Working() == "" {
-				svc.Refresh()
-			}
-			r.QuotaFor(h).Refresh(true)
-		})
-		if err != nil {
-			return nil, err
-		}
-		return ok, nil
-	})
+	blocking("accounts.logout", logoutAccount)
 	onRemote("relay.switch", func(_ *Core, svc *accounts.Service, _ *accounts.Quota, _ string, p accountParams) error {
 		x, err := relay(svc, p.Name)
 		if err == nil {
@@ -450,3 +429,26 @@ func draftView(r *relayDraft) *DraftView {
 
 // logoutTimeout 是 accounts.logout 最多等多久：核心自己最多做 2 分钟，这里多留一点。
 const logoutTimeout = 130 * time.Second
+
+// logoutAccount 做 accounts.logout：退出设备上这种工具在用的登录（核心的 accounts.logout，怎么退由核心按工具定），做完重读账号
+// 和额度。阻塞到退完（Antigravity 要等它的对话进程都闲下来），没退成时出错是核心给的原因。手机版本机环境页的「退出登录」用它。
+func logoutAccount(c *Core, p deviceParams) (any, error) {
+	h := sessionproto.NormalizeHarness(p.Harness)
+	r, err := c.remote(p.ID)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), logoutTimeout)
+	defer cancel()
+	err = r.CoreFor(h).Logout(ctx)
+	c.Do(func() {
+		if svc := r.AccountsFor(h); svc.Working() == "" {
+			svc.Refresh()
+		}
+		r.QuotaFor(h).Refresh(true)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return ok, nil
+}
