@@ -73,15 +73,17 @@ type acpSessionResult struct {
 	} `json:"_meta"`
 }
 
+type acpUsage struct {
+	InputTokens       int64 `json:"inputTokens"`
+	OutputTokens      int64 `json:"outputTokens"`
+	CachedReadTokens  int64 `json:"cachedReadTokens"`
+	CachedWriteTokens int64 `json:"cachedWriteTokens"`
+	ThoughtTokens     int64 `json:"thoughtTokens"`
+}
+
 type acpPromptResult struct {
-	StopReason string `json:"stopReason"`
-	Usage      *struct {
-		InputTokens       int64 `json:"inputTokens"`
-		OutputTokens      int64 `json:"outputTokens"`
-		CachedReadTokens  int64 `json:"cachedReadTokens"`
-		CachedWriteTokens int64 `json:"cachedWriteTokens"`
-		ThoughtTokens     int64 `json:"thoughtTokens"`
-	} `json:"usage"`
+	StopReason string    `json:"stopReason"`
+	Usage      *acpUsage `json:"usage"`
 }
 
 type queuedPrompt struct {
@@ -1698,14 +1700,9 @@ func (b *bridge) accumulateUsageLocked(pr acpPromptResult) (inTok, outTok, cache
 	if pr.Usage == nil {
 		return 0, 0, 0, 0
 	}
-	// agy ACP 返回的 inputTokens 已扣掉缓存读取，outputTokens 已包含 thoughtTokens。
-	cacheRead = max(0, pr.Usage.CachedReadTokens)
-	cacheWrite = max(0, pr.Usage.CachedWriteTokens)
-	inTok = max(0, pr.Usage.InputTokens)
-	outTok = max(0, pr.Usage.OutputTokens)
-	if outTok == 0 {
-		outTok = max(0, pr.Usage.ThoughtTokens)
-	}
+	inTok, outTok, cacheRead, cacheWrite = agystore.NormalizeUsage(
+		pr.Usage.InputTokens, pr.Usage.OutputTokens, pr.Usage.CachedReadTokens, pr.Usage.CachedWriteTokens, pr.Usage.ThoughtTokens,
+	)
 	b.cumInput += inTok
 	b.cumOutput += outTok
 	b.cumCacheRead += cacheRead

@@ -470,14 +470,20 @@ func NormalizeToolName(name string, args map[string]any) string {
 	return NormalizeMCPToolName(name)
 }
 
-func stepUsage(st rawStep) map[string]any {
-	// agy transcript.jsonl 的 input_tokens 已扣掉缓存读取，output_tokens 已包含思考 token。
-	inTok := max(int64(0), st.InputTokens)
-	cacheRead := max(int64(0), st.CacheReadTokens)
-	outTok := max(int64(0), st.OutputTokens)
+// NormalizeUsage 按 agy 口径整理原始用量字段：input 已扣掉缓存读取，output 已包含思考 token（为 0 时回退用 thought），负数归零。
+func NormalizeUsage(input, output, cacheRead, cacheWrite, thought int64) (inTok, outTok, cRead, cWrite int64) {
+	inTok = max(int64(0), input)
+	cRead = max(int64(0), cacheRead)
+	cWrite = max(int64(0), cacheWrite)
+	outTok = max(int64(0), output)
 	if outTok == 0 {
-		outTok = max(int64(0), st.ThoughtTokens)
+		outTok = max(int64(0), thought)
 	}
+	return inTok, outTok, cRead, cWrite
+}
+
+func stepUsage(st rawStep) map[string]any {
+	inTok, outTok, cacheRead, cacheWrite := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
 	if inTok <= 0 && outTok <= 0 && cacheRead <= 0 {
 		return nil
 	}
@@ -485,7 +491,7 @@ func stepUsage(st rawStep) map[string]any {
 		"input_tokens":                inTok,
 		"output_tokens":               outTok,
 		"cache_read_input_tokens":     cacheRead,
-		"cache_creation_input_tokens": int64(0),
+		"cache_creation_input_tokens": cacheWrite,
 	}
 }
 
