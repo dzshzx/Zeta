@@ -57,6 +57,7 @@ import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.LinkText
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -89,7 +90,7 @@ internal fun CopyPathMenu(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    if (!enabled || path.isBlank()) {
+    if (!enabled || !LocalLongPressMenuEnabled.current || path.isBlank()) {
         if (modifier === Modifier) content()
         else Box(modifier, propagateMinConstraints = true) { content() }
         return
@@ -156,14 +157,14 @@ internal fun FilePathBar(
 
 /** 时间线里改文件的一步（核心给了改动 [ToolStep.diff] 的；没改成的核心不给，照普通步骤显示报错）：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
 @Composable
-fun FileEditStepRow(step: ToolStep, diff: FileDiff, copyMenu: Boolean = true) {
+fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
     val colors = MiuixTheme.colorScheme
     val dark = MiuixTheme.colorScheme.isDark
     val mutedInk = colors.onBackground.copy(alpha = if (dark) 0.56f else 0.52f)
     val iconInk = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f)
     Column(modifier = Modifier.fillMaxWidth()) {
-        CopyPathMenu(path = step.filePath, enabled = copyMenu) {
+        CopyPathMenu(path = step.filePath) {
             Row(
                 modifier =
                     Modifier.fillMaxWidth()

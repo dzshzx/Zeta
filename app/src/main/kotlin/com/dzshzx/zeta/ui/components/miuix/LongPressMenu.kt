@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
@@ -22,6 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 // contributors，https://github.com/suqi8/coui）。
 // Miuix 没有长按菜单；Zeta 的改动：菜单换成 AnchoredMenu（从内容的边上弹出，不从手指按下的地方）。
 
+/** 宿主是否允许挂 Miuix 长按菜单；没有 Miuix `Scaffold` 的浮窗环境设为 false。 */
+val LocalLongPressMenuEnabled = staticCompositionLocalOf { true }
+
 /**
  * 长按 [content] 弹出 [entries] 的菜单（鼠标右键也弹），点一项就收起。手势在 Initial 阶段看，不吃掉普通的点按：内容自己的点击照常，按住不动满长按时长才弹菜单，
  * 这时整串触摸都归菜单，内容不会再收到点击。[enabled] 为 false 时（多选模式）不拦长按。
@@ -33,19 +37,20 @@ fun LongPressMenu(
     enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
+    val active = enabled && LocalLongPressMenuEnabled.current
     var expanded by remember { mutableStateOf(false) }
     // 手势处理活得比重组久，经 State 读这些
     val haptic by rememberUpdatedState(LocalHapticFeedback.current)
     val nonEmpty = remember(entries) { entries.filter { it.items.isNotEmpty() } }
     Box(
-        modifier.contextMenuGesture(enabled = enabled && nonEmpty.isNotEmpty()) { longPress ->
+        modifier.contextMenuGesture(enabled = active && nonEmpty.isNotEmpty()) { longPress ->
             if (longPress) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             expanded = true
         },
         propagateMinConstraints = true,
     ) {
         content()
-        if (nonEmpty.isNotEmpty()) {
+        if (active && nonEmpty.isNotEmpty()) {
             AnchoredMenu(show = expanded, entries = nonEmpty, onDismiss = { expanded = false })
         }
     }

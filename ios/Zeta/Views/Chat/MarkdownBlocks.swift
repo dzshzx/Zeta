@@ -1,5 +1,4 @@
 import SwiftUI
-import UIKit
 
 /// 代码块：等宽、默认块内横向滚动，顶栏可切换单块折行与复制。
 struct CodeBlock: View {
@@ -7,8 +6,6 @@ struct CodeBlock: View {
     let text: String
     @Environment(\.markdownWrapCode) private var defaultWrap
     @State private var overrideWrap: Bool?
-    @State private var copied = false
-    @State private var copySeq = 0
 
     private var codeWrap: Bool { overrideWrap ?? defaultWrap }
 
@@ -26,17 +23,14 @@ struct CodeBlock: View {
                 .labelStyle(.iconOnly)
                 .font(.caption)
                 .foregroundStyle(codeWrap ? Color.accentColor : Color.secondary)
-                Button(
-                    copied ? String(localized: "已复制") : String(localized: "复制"),
-                    systemImage: copied ? "checkmark" : "doc.on.doc"
-                ) {
-                    UIPasteboard.general.string = text
-                    copied = true
-                    copySeq &+= 1
-                }
+                CopyButton(
+                    text: text,
+                    label: String(localized: "复制"),
+                    copiedLabel: String(localized: "已复制"),
+                    tintFeedback: true
+                )
                 .labelStyle(.iconOnly)
                 .font(.caption)
-                .foregroundStyle(copied ? Color.accentColor : Color.secondary)
             }
             .padding(.horizontal, 10)
             .padding(.top, 6)
@@ -44,13 +38,6 @@ struct CodeBlock: View {
         }
         .background(.fill.tertiary, in: .rect(cornerRadius: 12))
         .onChange(of: defaultWrap) { _, _ in overrideWrap = nil }
-        .task(id: copySeq) {
-            guard copySeq > 0 else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(1500))
-                copied = false
-            } catch {}
-        }
     }
 
     @ViewBuilder private var codeBody: some View {

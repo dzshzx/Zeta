@@ -158,20 +158,7 @@ fun MiuixPage(
         actions = actions,
         isContentScrolled = scrolled,
     ) { scope ->
-        // 程序滚动（scrollToItem、animateScrollToItem）不经过嵌套滚动，大标题不跟着折叠，会压在列表上。手动滑动时顶栏先折叠完列表才动，
-        // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形。
-        // 在 effect 里订阅，不在这里读 scrolled：列表每次离开、回到顶部时页面内容不用多重组一次。
-        // 折叠的高度也一起订阅：顶栏量出高度之前它是 -Float.MAX_VALUE，转屏、字号变了它会变，变了要贴到新的值上。
-        // 换了一份列表（swarm 看板切分页）而新列表在顶部时展开一次，免得标题停在上一份列表的折叠状态；之后回到顶部的展开仍交给手势
-        LaunchedEffect(scope.scrollBehavior, listState) {
-            val bar = scope.scrollBehavior.state
-            var first = true
-            snapshotFlow { listState.canScrollBackward to bar.heightOffsetLimit }
-                .collect { (away, limit) ->
-                    if (away) bar.heightOffset = limit else if (first) bar.heightOffset = 0f
-                    first = false
-                }
-        }
+        SyncMiuixTopBar(scope, listState)
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
@@ -188,6 +175,25 @@ fun MiuixPage(
             )
             dialogs()
         }
+    }
+}
+
+/** 同步 [MiuixPageScaffold] 顶栏与 [LazyListState] 的折叠偏移，补上程序滚动不走嵌套滚动的情形。 */
+@Composable
+fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) {
+    // 程序滚动（scrollToItem、animateScrollToItem）不经过嵌套滚动，大标题不跟着折叠，会压在列表上。手动滑动时顶栏先折叠完列表才动，
+    // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形。
+    // 在 effect 里订阅，不在这里读 scrolled：列表每次离开、回到顶部时页面内容不用多重组一次。
+    // 折叠的高度也一起订阅：顶栏量出高度之前它是 -Float.MAX_VALUE，转屏、字号变了它会变，变了要贴到新的值上。
+    // 换了一份列表（swarm 看板切分页）而新列表在顶部时展开一次，免得标题停在上一份列表的折叠状态；之后回到顶部的展开仍交给手势
+    LaunchedEffect(scope.scrollBehavior, listState) {
+        val bar = scope.scrollBehavior.state
+        var first = true
+        snapshotFlow { listState.canScrollBackward to bar.heightOffsetLimit }
+            .collect { (away, limit) ->
+                if (away) bar.heightOffset = limit else if (first) bar.heightOffset = 0f
+                first = false
+            }
     }
 }
 

@@ -652,10 +652,9 @@ fun workIcon(running: WorkStep?): ImageVector =
 fun WorkStepRow(
     step: WorkStep,
     onOpenSubagent: ((String) -> Unit)?,
-    copyMenu: Boolean = true,
 ) {
     // 改文件的一步直接画成红绿对比
-    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff, copyMenu)
+    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
     // 发起子代理的一步：点了看它在做什么，不在这里展开
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
@@ -664,7 +663,7 @@ fun WorkStepRow(
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
-        WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, copyMenu, subagent) {
+        WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, subagent) {
             expanded = !expanded
         }
         AnimatedVisibility(
@@ -760,11 +759,10 @@ private fun WorkStepHeader(
     hasImages: Boolean,
     expanded: Boolean,
     filePath: String,
-    copyMenu: Boolean,
     subagent: ((String) -> Unit)?,
     onToggle: () -> Unit,
 ) {
-    CopyPathMenu(path = filePath, enabled = copyMenu) {
+    CopyPathMenu(path = filePath) {
         WorkStepHeaderRow(
             step = step,
             summary = summary,

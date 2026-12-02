@@ -233,23 +233,35 @@ private struct StepView: View {
     }
 }
 
-/// 供聊天与产物页复用的「复制路径」图标按钮，点击后短暂变为对勾反馈。
-struct CopyPathButton: View {
-    let path: String
+/// 通用的复制图标按钮，点击后短暂变为对勾反馈。
+struct CopyButton: View {
+    let text: String
+    let label: String
+    let copiedLabel: String
+    var tintFeedback = false
     @State private var copied = false
+    @State private var copySeq = 0
 
     var body: some View {
-        Button(
-            copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
+        let button = Button(
+            copied ? copiedLabel : label,
             systemImage: copied ? "checkmark" : "doc.on.doc"
         ) {
-            UIPasteboard.general.string = path
+            UIPasteboard.general.string = text
             copied = true
+            copySeq &+= 1
         }
-        .task(id: copied) {
-            guard copied else { return }
-            try? await Task.sleep(for: .milliseconds(1500))
-            copied = false
+        .task(id: copySeq) {
+            guard copySeq > 0 else { return }
+            do {
+                try await Task.sleep(for: .milliseconds(1500))
+                copied = false
+            } catch {}
+        }
+        if tintFeedback {
+            button.foregroundStyle(copied ? Color.accentColor : Color.secondary)
+        } else {
+            button
         }
     }
 }
@@ -286,7 +298,11 @@ private struct FilePathBar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            CopyPathButton(path: path)
+            CopyButton(
+                text: path,
+                label: String(localized: "复制路径"),
+                copiedLabel: String(localized: "已复制路径")
+            )
                 .labelStyle(.iconOnly)
                 .font(.caption)
         }

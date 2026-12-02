@@ -53,7 +53,6 @@ struct DirListReply: Decodable, Sendable {
 
     var problemText: String { problem ?? "" }
     var unreachableText: String { unreachable ?? "" }
-    var isOff: Bool { off ?? false }
 }
 
 /// 方法 device.dirshortcuts 的结果：不连设备立即返回的快捷入口与家/默认目录。

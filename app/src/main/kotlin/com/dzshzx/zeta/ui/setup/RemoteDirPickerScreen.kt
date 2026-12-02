@@ -37,7 +37,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
+import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
@@ -171,7 +171,7 @@ internal fun RemoteDirPickerScreen(
             )
         },
     ) { pageScope ->
-        SyncPickerTopBar(pageScope, listState)
+        SyncMiuixTopBar(pageScope, listState)
         Box(Modifier.fillMaxSize()) {
             PickerScaffoldBody(
                 pageScope = pageScope,
@@ -260,19 +260,6 @@ private fun launchDirConfirm(
             RemoteDirConfirmOutcome.Blocked,
             null -> Unit
         }
-    }
-}
-
-@Composable
-private fun SyncPickerTopBar(pageScope: MiuixPageContentScope, listState: LazyListState) {
-    LaunchedEffect(pageScope.scrollBehavior, listState) {
-        val bar = pageScope.scrollBehavior.state
-        var first = true
-        snapshotFlow { listState.canScrollBackward to bar.heightOffsetLimit }
-            .collect { (away, limit) ->
-                if (away) bar.heightOffset = limit else if (first) bar.heightOffset = 0f
-                first = false
-            }
     }
 }
 

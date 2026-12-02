@@ -192,18 +192,7 @@ func stylePlan(c *ui.Context) {
 	}
 	planMarkdown.Theme = &planTheme
 	if planMarkdown.OnLink == nil {
-		planMarkdown.OnLink = func(raw string) {
-			if planCtx == nil {
-				return
-			}
-			if strings.HasPrefix(raw, "#") {
-				planMarkdown.Anchor = raw
-				planMarkdown.AnchorVersion++
-				planCtx.Invalidate()
-				return
-			}
-			chatview.OpenMarkdownLink(planCtx, raw, nil)
-		}
+		planMarkdown.OnLink = chatview.DocumentLinkHandler(&planMarkdown, &planCtx)
 	}
 }
 
