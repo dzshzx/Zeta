@@ -15,23 +15,25 @@ import (
 // 密钥只说有没有，不显示；Token 只在改的时候输入。
 
 type mcpState struct {
-	servers   []coreapi.McpServer
-	loaded    bool
-	status    *coreapi.McpStatus
-	checking  bool
-	statusErr string
+	servers    []coreapi.McpServer
+	loaded     bool
+	status     *coreapi.McpStatus
+	checking   bool
+	statusErr  string
+	checkRound uint64 // 最近一次健康检查的流水号
 
 	adding bool
 	form   serverForm
 
-	detail    coreapi.McpServer // 详情页的那个
-	tools     []coreapi.McpTool
-	toolsBusy bool
-	toolsErr  string
-	tokenOpen bool
-	token     string
-	removing  bool
-	working   bool
+	detail     coreapi.McpServer // 详情页的那个
+	tools      []coreapi.McpTool
+	toolsBusy  bool
+	toolsErr   string
+	toolsRound uint64 // 最近一次取工具的流水号
+	tokenOpen  bool
+	token      string
+	removing   bool
+	working    bool
 }
 
 type serverForm struct {
@@ -134,9 +136,14 @@ func (p *Page) reloadMcp(check bool) {
 func (p *Page) checkMcp() {
 	m := &p.mcp
 	m.checking, m.status, m.statusErr = true, nil, ""
+	round := p.nextRound()
+	m.checkRound = round
 	p.async(func(ctx context.Context) func() {
 		st, err := p.opts.Core.McpStatus(ctx, p.opts.Cwd)
 		return func() {
+			if m.checkRound != round {
+				return
+			}
 			m.checking = false
 			if err != nil {
 				m.statusErr = err.Error()
@@ -350,9 +357,14 @@ func (p *Page) loadTools() {
 	m := &p.mcp
 	s := m.detail
 	m.toolsBusy, m.toolsErr = true, ""
+	round := p.nextRound()
+	m.toolsRound = round
 	p.async(func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, p.opts.Cwd, s)
 		return func() {
+			if m.toolsRound != round {
+				return
+			}
 			m.toolsBusy = false
 			if err != nil {
 				m.toolsErr = err.Error()

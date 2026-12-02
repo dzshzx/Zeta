@@ -23,10 +23,11 @@ type permState struct {
 	edit     *ruleEdit
 	deleting *coreapi.Rule
 
-	server    coreapi.ServerView // 点进去的那个 MCP 服务器
-	tools     []coreapi.McpTool
-	toolsBusy bool
-	toolsErr  string
+	server     coreapi.ServerView // 点进去的那个 MCP 服务器
+	tools      []coreapi.McpTool
+	toolsBusy  bool
+	toolsErr   string
+	toolsRound uint64 // 最近一次取工具的流水号
 }
 
 // bulkRequest 是点了“全部开启”或“全部关闭”、等确认的那一组（group.Server 为空是内置工具）。
@@ -441,9 +442,14 @@ func (p *Page) loadServerTools() {
 	server := coreapi.McpServer{Name: s.server.Name, Scope: s.server.Scope}
 	cwd := s.cwd
 	s.toolsBusy, s.toolsErr = true, ""
+	round := p.nextRound()
+	s.toolsRound = round
 	p.async(func(ctx context.Context) func() {
 		tools, err := p.opts.Core.McpTools(ctx, cwd, server)
 		return func() {
+			if s.toolsRound != round {
+				return
+			}
 			s.toolsBusy = false
 			if err != nil {
 				s.toolsErr = err.Error()
