@@ -168,7 +168,7 @@ fun QuotaDialogSection(
     hub: com.dzshzx.zeta.core.ConversationHub,
     backend: String,
     visible: Boolean,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val quota = hub.quota(backend, harness)
     val now = rememberNow()

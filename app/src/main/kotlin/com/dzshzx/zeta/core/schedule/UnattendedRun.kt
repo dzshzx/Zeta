@@ -51,7 +51,7 @@ data class RunSpec(
     /** 只在有变化时提醒（见 [Schedules.settle]）。 */
     val onlyOnChange: Boolean = false,
     /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）。 */
     val allowAll: Boolean = false,
 )

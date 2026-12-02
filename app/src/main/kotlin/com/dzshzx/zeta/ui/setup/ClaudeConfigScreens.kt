@@ -80,7 +80,7 @@ import top.yukonga.miuix.kmp.utils.overScrollVertical
 internal fun rememberConfigClient(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ): ClaudeConfigCore = remember(hub, backend, harness) { ClaudeConfigCore.of(hub, backend, harness) }
 
 /** 在后台线程跑一个阻塞的配置操作，回到主线程交结果。 */

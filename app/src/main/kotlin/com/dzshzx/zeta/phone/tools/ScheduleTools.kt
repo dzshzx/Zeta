@@ -361,7 +361,7 @@ internal object ScheduleTools : PhoneToolGroup {
         input: JsonObject,
         now: Instant,
         zone: ZoneId,
-        defaultHarness: String = Harnesses.CLAUDE,
+        defaultHarness: String = Harnesses.DEFAULT,
     ): ScheduledTask {
         val nextHarness =
             if (given(input, "harness")) harness(input, defaultHarness) else task.harness

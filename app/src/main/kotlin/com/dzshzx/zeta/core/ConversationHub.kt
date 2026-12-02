@@ -550,29 +550,29 @@ class ConversationHub(val platform: HubPlatform) {
 
     private val modelStates = mutableStateMapOf<HarnessKey, DeviceModelState>()
 
-    private fun harnessKey(backend: String, harness: String = Harnesses.CLAUDE): HarnessKey =
+    private fun harnessKey(backend: String, harness: String = Harnesses.DEFAULT): HarnessKey =
         HarnessKey(backend, Harnesses.normalize(harness))
 
     /** 设备 [backend] 的配置状态，没有就建一个（从启动起就没作废过的那一份，见 [DeviceModelState.initial]）。在主线程上调用。 */
-    private fun modelState(backend: String, harness: String = Harnesses.CLAUDE): DeviceModelState =
+    private fun modelState(backend: String, harness: String = Harnesses.DEFAULT): DeviceModelState =
         modelStates.getOrPut(harnessKey(backend, harness)) { DeviceModelState(initial = true) }
 
     /** 主机 [backend] 上新对话的默认值；还没读到时为 null。 */
-    fun claudeDefaults(backend: String, harness: String = Harnesses.CLAUDE): ClaudeDefaults? =
+    fun claudeDefaults(backend: String, harness: String = Harnesses.DEFAULT): ClaudeDefaults? =
         modelStates[harnessKey(backend, harness)]?.defaults
 
     /**
      * 主机 [backend] 上 Claude Code 的默认权限模式（settings.json 没设时是逐项确认）；还没读到时为 null。
      * 核心还没推来对话的状态（新对话还没打开）、或核心读不到默认值时，输入栏显示它（[Conversation.shownPermissionMode]）。
      */
-    fun defaultPermissionMode(backend: String, harness: String = Harnesses.CLAUDE): String? =
+    fun defaultPermissionMode(backend: String, harness: String = Harnesses.DEFAULT): String? =
         claudeDefaults(backend, harness)?.let { it.permissionMode ?: "default" }
 
     /** 读到或改了主机 [backend] 上 Claude Code 的默认值；正在读的那次作废。在主线程上调用。 */
     fun updateClaudeDefaults(
         backend: String,
         defaults: ClaudeDefaults,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ) {
         val state = modelState(backend, harness)
         state.readingDefaults = null
@@ -591,7 +591,7 @@ class ConversationHub(val platform: HubPlatform) {
         readClaudeDefaults(backend, harness)
     }
 
-    private fun readClaudeDefaults(backend: String, harness: String = Harnesses.CLAUDE) {
+    private fun readClaudeDefaults(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingDefaults != null) return
         if (configBridge == null || !usable(backend)) return
@@ -721,14 +721,14 @@ class ConversationHub(val platform: HubPlatform) {
     var incoming by mutableStateOf<Intake?>(null)
 
     /** 设备 [backend] 模型状态现在的版本，供配置写回时核对来源有没有在请求期间切换。还没有状态时是 null，见 [isCurrentModelEpoch]。 */
-    fun modelEpoch(backend: String, harness: String = Harnesses.CLAUDE): Any? =
+    fun modelEpoch(backend: String, harness: String = Harnesses.DEFAULT): Any? =
         modelStates[harnessKey(backend, harness)]
 
     /** 先前记下的版本 [epoch]（[modelEpoch]）还是设备 [backend] 现在的：状态没作废过。 */
     fun isCurrentModelEpoch(
         backend: String,
         epoch: Any?,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ): Boolean {
         val state = modelStates[harnessKey(backend, harness)]
         return state === epoch || (epoch == null && state?.initial != false)
@@ -740,7 +740,7 @@ class ConversationHub(val platform: HubPlatform) {
      */
     fun modelChoices(
         backend: String,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ): HubModelChoices =
         modelStates[harnessKey(backend, harness)]?.choices ?: HubModelChoices.UNKNOWN
 
@@ -748,7 +748,7 @@ class ConversationHub(val platform: HubPlatform) {
     fun updateModelChoices(
         backend: String,
         choices: HubModelChoices,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ) {
         val state = modelState(backend, harness)
         state.readingChoices = null
@@ -759,19 +759,19 @@ class ConversationHub(val platform: HubPlatform) {
     fun modelChoiceSelectable(
         backend: String,
         value: String?,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ): Boolean {
         val choices = modelChoices(backend, harness)
         return !choices.isUnknown && (value == null || choices.models.any { it.value == value })
     }
 
     /** 还没读到设备 [backend] 的模型清单（或为 unknown）时向中枢拉取一次；已读到则沿用。 */
-    fun ensureModelChoices(backend: String, harness: String = Harnesses.CLAUDE) {
+    fun ensureModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
         if (modelChoices(backend, harness).isUnknown) refreshModelChoices(backend, harness)
     }
 
     /** 经中枢 `claudecfg.models` 拉取设备 [backend] 指定 [harness] 的模型来源与清单。在主线程上调用。 */
-    fun refreshModelChoices(backend: String, harness: String = Harnesses.CLAUDE) {
+    fun refreshModelChoices(backend: String, harness: String = Harnesses.DEFAULT) {
         val key = harnessKey(backend, harness)
         if (modelStates[key]?.readingChoices != null || !usable(backend)) return
         val activeBridge = configBridge ?: return
@@ -800,7 +800,7 @@ class ConversationHub(val platform: HubPlatform) {
     /** 设备 [backend] 的模型来源变了：状态整个换成新的（读到新清单前为 unknown），[reread] 时马上重读。在主线程上调用。 */
     private fun resetModels(
         backend: String,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
         reread: Boolean = true,
     ) {
         if (backend !in backends) return
@@ -920,13 +920,13 @@ class ConversationHub(val platform: HubPlatform) {
     }
 
     /** 主机 [backend] 上登录着的账号的订阅额度（那台上的对话共用）：各台登录的可能是不同的账号，各记各的。在主线程上调用。 */
-    fun quota(backend: String, harness: String = Harnesses.CLAUDE): QuotaService {
+    fun quota(backend: String, harness: String = Harnesses.DEFAULT): QuotaService {
         val key = harnessKey(backend, harness)
         return quotas.getOrPut(key) { QuotaService(this, backend, key.harness) }
     }
 
     /** 主机 [backend] 上的账号与中转服务。在主线程上调用。 */
-    fun accounts(backend: String, harness: String = Harnesses.CLAUDE): AccountService {
+    fun accounts(backend: String, harness: String = Harnesses.DEFAULT): AccountService {
         val key = harnessKey(backend, harness)
         return accountServices.getOrPut(key) { AccountService(this, backend, key.harness) }
     }

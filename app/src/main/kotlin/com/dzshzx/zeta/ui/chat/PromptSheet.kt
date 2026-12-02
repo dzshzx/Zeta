@@ -54,7 +54,7 @@ fun PromptSheet(
     prompt: UserPrompt?,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     onElicit: ElicitAnswer,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     // 关闭动画期间仍要显示上一条请求的内容
     val current = rememberRetained(prompt) ?: return
@@ -86,7 +86,7 @@ private fun ToolSheet(
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
     agent: String?,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val detail = rememberToolDetail(request.toolName, request.input).orEmpty()
     val always = request.suggestionLinesSaid()
@@ -268,7 +268,7 @@ private fun QuestionSheet(
     visible: Boolean,
     request: PermissionRequest,
     onReply: (PermissionRequest, PermissionReply) -> Unit,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val state =
         remember(request.requestId) { request.questions.indices.associateWith { QuestionAnswer() } }

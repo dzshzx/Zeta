@@ -721,7 +721,7 @@ internal fun LoginScreen(
     hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val context = LocalContext.current
     val desc = Harnesses.desc(harness)

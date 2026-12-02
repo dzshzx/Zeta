@@ -208,7 +208,7 @@ fun Composer(
     /** 挂在输入框上的焦点，调用方用它把焦点给输入框。 */
     focus: FocusRequester = remember { FocusRequester() },
     /** 当前对话使用的命令行工具，决定空闲占位文案。 */
-    harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
+    harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
@@ -324,7 +324,7 @@ private fun ComposerSlash(
     state: TextFieldState,
     commands: List<SlashCommand>,
     configCommandsEnabled: Boolean,
-    harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
+    harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     onSlashTyped: () -> Unit,
 ) {
     val typed = state.text.toString()
@@ -561,7 +561,7 @@ private fun ComposerField(
     enabled: Boolean,
     textStyle: TextStyle,
     focus: FocusRequester,
-    harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
+    harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
 ) {
     val colors = MiuixTheme.colorScheme
     val tool = com.dzshzx.zeta.core.Harnesses.shortTitle(harness)

@@ -29,7 +29,7 @@ sealed interface AppPage {
     data class ClaudeConfig(
         val backend: String,
         val permissionsCwd: String? = null,
-        val harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE,
+        val harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT,
     ) : AppPage
 
     @Serializable data object Linux : AppPage
@@ -41,7 +41,7 @@ sealed interface AppPage {
     @Serializable data object Install : AppPage
 
     @Serializable
-    data class Login(val harness: String = com.dzshzx.zeta.core.Harnesses.CLAUDE) : AppPage
+    data class Login(val harness: String = com.dzshzx.zeta.core.Harnesses.DEFAULT) : AppPage
 
     /** 远程主机（没有 Debian 环境时从聊天页直接来）。 */
     @Serializable data object RemoteHosts : AppPage

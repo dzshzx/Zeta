@@ -142,7 +142,7 @@ interface PhoneSession {
     val agentDisplayApp: String?
 
     /** 应答一条 MCP 消息（在工具线程上调用），[harness] 是发起调用的对话所用的命令行工具。 */
-    fun handle(message: JsonObject, harness: String = Harnesses.CLAUDE): JsonObject
+    fun handle(message: JsonObject, harness: String = Harnesses.DEFAULT): JsonObject
 
     /** 用户回了消息 [messageId]（或插话）：等着用户的工具调用不再等。 */
     fun onReply(messageId: String)

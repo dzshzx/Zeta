@@ -248,7 +248,7 @@ data class SessionSummary(
     /** 最新回答时间（毫秒）：最后一次回答完的时刻，工具结果和正在进行的一轮不改它；还没回答过时同 [created]。默认同 [updated]，同 [created]。 */
     val replied: Long = updated,
     /** 这条会话由哪个工具托管（[Harnesses.ALL] 之一）。 */
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
     /** 会话是否已置顶（由 Go 共用中枢投影时直接携带，未启用中枢桥时默认为 false）。 */
     val pinned: Boolean = false,
 ) {

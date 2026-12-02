@@ -12,7 +12,7 @@ import com.dzshzx.zeta.i18n.Strings
 class AccountService(
     private val hub: ConversationHub,
     internal val backend: String,
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
 ) {
     internal val bridge: AccountsHubBridge?
         get() = hub.accountsBridge

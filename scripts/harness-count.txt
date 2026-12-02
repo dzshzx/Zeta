@@ -1,4 +1,4 @@
-android 102
+android 39
 ios 4
 windows 5
 hub 10

@@ -116,7 +116,7 @@ internal fun ScheduleScreen(
     backend: String,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
-    defaultHarness: String = Harnesses.CLAUDE,
+    defaultHarness: String = Harnesses.DEFAULT,
 ) {
     val context = LocalContext.current
     val app = context.applicationContext as Application
@@ -249,7 +249,7 @@ private fun TaskEditor(
     hub: ConversationHub,
     backend: String,
     original: ScheduledTask?,
-    defaultHarness: String = Harnesses.CLAUDE,
+    defaultHarness: String = Harnesses.DEFAULT,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
 ) {
