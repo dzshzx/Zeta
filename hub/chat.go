@@ -10,6 +10,7 @@ import (
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/hub/host"
@@ -42,7 +43,7 @@ func (c *Chat) Fresh() bool { return c.Session.ID == "" }
 // Harness 是这个对话当前用的 CLI 工具（"claude" 或 "agy"）。
 func (c *Chat) Harness() string {
 	if c == nil {
-		return sessionproto.NormalizeHarness("")
+		return harnessdef.Default.Name()
 	}
 	if c.Conv != nil {
 		if h := c.Conv.State().Harness; h != "" {
