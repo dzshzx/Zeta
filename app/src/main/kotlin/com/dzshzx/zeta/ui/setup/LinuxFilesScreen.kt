@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.Backends
@@ -563,7 +564,7 @@ private val RowIconSize = 24.dp
 
 /** 行首的图标。 */
 @Composable
-private fun RowIcon(icon: ImageVector, tint: Color) {
+internal fun RowIcon(icon: ImageVector, tint: Color) {
     Icon(
         imageVector = icon,
         contentDescription = null,
@@ -686,9 +687,9 @@ private fun Hint(text: String, error: Boolean = false) {
 }
 
 @Composable
-private fun Loading() {
+internal fun Loading(verticalPadding: Dp = 32.dp) {
     Box(
-        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = verticalPadding),
         contentAlignment = Alignment.Center,
     ) {
         InfiniteProgressIndicator(size = 24.dp)

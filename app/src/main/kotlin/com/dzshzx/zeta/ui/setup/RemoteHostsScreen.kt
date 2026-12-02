@@ -457,6 +457,7 @@ fun RemoteHostScreen(
     val shown = rememberRetained(host) ?: return
     var renaming by remember { mutableStateOf(false) }
     var cwdEditing by remember { mutableStateOf(false) }
+    var cwdOpenKey by remember { mutableStateOf(0) }
     var removing by remember { mutableStateOf(false) }
     var disconnecting by remember { mutableStateOf(false) }
     var checking by remember { mutableStateOf(false) }
@@ -573,7 +574,10 @@ fun RemoteHostScreen(
                 onConnect = { on -> connectOrAsk(hub, id, on) { disconnecting = true } },
                 onRename = { renaming = true },
                 onSwitch = ::switchTo,
-                onEditCwd = { cwdEditing = true },
+                onEditCwd = {
+                    cwdOpenKey++
+                    cwdEditing = true
+                },
             )
         }
         item(key = "check") {
@@ -596,6 +600,8 @@ fun RemoteHostScreen(
             backend = id,
             mode = RemoteDirPickerMode.DefaultCwd,
             initialPath = shown.defaultCwd,
+            openKey = cwdOpenKey,
+            active = cwdEditing,
             onSelected = { cwdEditing = false },
             onBack = { cwdEditing = false },
         )

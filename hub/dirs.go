@@ -146,3 +146,29 @@ func (h *Hub) ListDirs(id, rawPath string, done func(dirpicker.ListResult)) {
 		}
 	})
 }
+
+// DirCheck 取设备 id 的目录核对函数（与 DirLister 对称）：在主线程上获取，返回的函数在后台 goroutine 上调用，
+// 统一处理设备已删、路径规整、「连接」关着与 DirChecker 错误描述，产出 dirpicker.CheckResult。
+func (h *Hub) DirCheck(id string) func(rawPath string) dirpicker.CheckResult {
+	x, found := h.Host(id)
+	hostName := h.Name(id)
+	check := h.DirChecker(id)
+	return func(rawPath string) dirpicker.CheckResult {
+		if !found {
+			return dirpicker.CheckResult{Path: rawPath, Unchecked: locales.HubDeletedDevice()}
+		}
+		cwd, ok := dirpicker.NormalizePath(rawPath, x.Home)
+		if !ok {
+			return dirpicker.CheckResult{Path: rawPath, Problem: locales.MobileCwdNotAbsolute()}
+		}
+		if x.Off {
+			return dirpicker.CheckResult{Path: cwd, Off: true, Unchecked: locales.HubOffline(hostName)}
+		}
+		problem, err := check(cwd)
+		res := dirpicker.CheckResult{Path: cwd, Problem: problem}
+		if err != nil {
+			res.Unchecked = sshlink.Describe(err)
+		}
+		return res
+	}
+}

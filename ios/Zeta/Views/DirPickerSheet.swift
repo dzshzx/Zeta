@@ -33,7 +33,10 @@ struct DirPickerSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消", role: .cancel) { dismiss() }
+                    Button("取消", role: .cancel) {
+                        store.cancel()
+                        dismiss()
+                    }
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     if store.checking {
@@ -64,6 +67,7 @@ struct DirPickerSheet: View {
             }
         }
         .task { await store.start(model: model) }
+        .onDisappear { store.cancel() }
     }
 
     private func headerBar(text: Binding<String>) -> some View {
@@ -81,6 +85,7 @@ struct DirPickerSheet: View {
                 }
             }
         }
+        .disabled(store.checking)
         .padding(.top, 8)
         .padding(.bottom, 6)
     }
@@ -91,8 +96,10 @@ struct DirPickerSheet: View {
             DirUnreachableView(reason: store.unreachable) {
                 Task { await store.reload(model: model) }
             }
+            .disabled(store.checking)
         } else {
             folderList(showHidden: showHidden)
+                .disabled(store.checking)
         }
     }
 
@@ -122,17 +129,18 @@ struct DirPickerSheet: View {
 
     @ViewBuilder
     private var folderSectionBody: some View {
-        if store.loading && store.entries.isEmpty && store.problem.isEmpty {
+        let visible = store.visibleEntries
+        if store.loading && visible.isEmpty && store.problem.isEmpty {
             LoadingRow()
         } else if store.hasProblem {
             Text(store.problem)
                 .font(.subheadline)
                 .foregroundStyle(.red)
-        } else if store.visibleEntries.isEmpty && !store.loading {
+        } else if visible.isEmpty && !store.loading {
             Text("此目录下没有子文件夹")
                 .foregroundStyle(.secondary)
         } else {
-            ForEach(store.visibleEntries) { entry in
+            ForEach(visible) { entry in
                 DirFolderRow(entry: entry) {
                     Task {
                         let next = DirPath.child(of: store.currentPath, name: entry.name)

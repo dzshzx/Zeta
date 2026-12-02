@@ -13,6 +13,7 @@ import (
 	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub"
+	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/host"
 	"github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/hub/settings"
@@ -661,46 +662,55 @@ func (c *Core) refreshDeviceHarness(id, h string) {
 	}
 }
 
-// checkCwd 把默认工作目录改成 p.Path（同桌面版）：先到那台设备上看进不进得去，进得去才存；进不去时答原因、不存；
-// 连不上或「连接」关着时答核对不了，不存，由界面问仍然保存（device.setcwd）还是取消。没改时直接答进得去。
-func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
-	var x sshlink.Host
-	var found bool
-	var check func(string) (string, error)
+// probeDir 查设备 p.ID 并规整目录 p.Path，在非短路情形下经 DirCheck 核对进不进得去。
+// skipIfDefault 为真且规整后的目录未改（等于设备当前 DefaultCwd）时直接通过且 needsSave 为 false。
+func (c *Core) probeDir(p cwdParams, skipIfDefault bool) (out CwdCheck, needsSave bool, err error) {
+	var (
+		x     sshlink.Host
+		found bool
+		check func(string) dirpicker.CheckResult
+	)
 	c.Do(func() {
 		x, found = c.hub.Host(p.ID)
-		check = c.hub.DirChecker(p.ID)
+		if found {
+			check = c.hub.DirCheck(p.ID)
+		}
 	})
 	if !found {
-		return CwdCheck{}, locales.Err(locales.MobileDeviceGone)
+		return CwdCheck{}, false, locales.Err(locales.MobileDeviceGone)
 	}
 	cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
 	if !valid {
-		return CwdCheck{}, locales.Err(locales.MobileCwdNotAbsolute)
+		return CwdCheck{}, false, locales.Err(locales.MobileCwdNotAbsolute)
 	}
-	out := CwdCheck{Path: cwd}
-	if cwd == x.DefaultCwd {
-		return out, nil
+	out = CwdCheck{Path: cwd}
+	if skipIfDefault && cwd == x.DefaultCwd {
+		return out, false, nil
 	}
 	if x.Off {
 		out.Off = true
-		return out, nil
+		return out, false, nil
 	}
-	problem, err := check(cwd)
-	switch {
-	case err != nil:
-		out.Unchecked = sshlink.Describe(err)
-	case problem != "":
-		out.Problem = problem
-	default:
-		var saveErr error
-		c.Do(func() {
-			if cur, ok := c.hub.Host(p.ID); ok {
-				cur.DefaultCwd = cwd
-				saveErr = c.hub.UpdateHost(cur)
-			}
-		})
-		return out, saveErr
+	res := check(cwd)
+	out.Problem = res.Problem
+	out.Unchecked = res.Unchecked
+	out.Off = res.Off
+	return out, out.Problem == "" && out.Unchecked == "" && !out.Off, nil
+}
+
+// checkCwd 把默认工作目录改成 p.Path（同桌面版）：先到那台设备上看进不进得去，进得去才存；进不去时答原因、不存；
+// 连不上或「连接」关着时答核对不了，不存，由界面问仍然保存（device.setcwd）还是取消。没改时直接答进得去。
+func (c *Core) checkCwd(p cwdParams) (CwdCheck, error) {
+	out, save, err := c.probeDir(p, true)
+	if err != nil || !save {
+		return out, err
 	}
-	return out, nil
+	var saveErr error
+	c.Do(func() {
+		if cur, ok := c.hub.Host(p.ID); ok {
+			cur.DefaultCwd = out.Path
+			saveErr = c.hub.UpdateHost(cur)
+		}
+	})
+	return out, saveErr
 }

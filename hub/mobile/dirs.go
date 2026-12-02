@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/dzshzx/Zeta/client/sshlink"
-	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/dirpicker"
 	"github.com/dzshzx/Zeta/hub/locales"
 )
@@ -116,35 +115,6 @@ func (c *Core) listDir(p listDirParams) (DirListReply, error) {
 
 // checkDir 只读核对目录 p.Path 在设备 p.ID 上进不进得去（走 DirChecker，不写 DefaultCwd），供新对话选目录时调用。
 func (c *Core) checkDir(p cwdParams) (CwdCheck, error) {
-	var (
-		x     sshlink.Host
-		found bool
-		check func(string) (string, error)
-	)
-	c.Do(func() {
-		x, found = c.hub.Host(p.ID)
-		if found {
-			check = c.hub.DirChecker(p.ID)
-		}
-	})
-	if !found {
-		return CwdCheck{}, locales.Err(locales.MobileDeviceGone)
-	}
-	cwd, valid := hub.NormalizeCwd(p.Path, x.Home)
-	if !valid {
-		return CwdCheck{}, locales.Err(locales.MobileCwdNotAbsolute)
-	}
-	out := CwdCheck{Path: cwd}
-	if x.Off {
-		out.Off = true
-		return out, nil
-	}
-	problem, err := check(cwd)
-	switch {
-	case err != nil:
-		out.Unchecked = sshlink.Describe(err)
-	case problem != "":
-		out.Problem = problem
-	}
-	return out, nil
+	out, _, err := c.probeDir(p, false)
+	return out, err
 }

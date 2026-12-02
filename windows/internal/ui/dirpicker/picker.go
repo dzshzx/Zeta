@@ -6,10 +6,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/dzshzx/Zeta/client/sshlink"
 	"github.com/dzshzx/Zeta/hub"
 	hubpicker "github.com/dzshzx/Zeta/hub/dirpicker"
-	clientlocales "github.com/dzshzx/Zeta/hub/locales"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
@@ -47,6 +45,7 @@ type Dialog struct {
 	host         string
 	checkingPath string
 	state        *hubpicker.State
+	listState    ui.ListState
 }
 
 // Open 打开目录选择器并开始加载初始目录。
@@ -56,6 +55,7 @@ func (d *Dialog) Open(opt Options) {
 	x, _ := opt.Hub.Host(opt.HostID)
 	d.host = opt.Hub.Name(opt.HostID)
 	d.checkingPath = ""
+	d.listState = ui.ListState{}
 	d.state = hubpicker.New(hubpicker.Config{
 		Mode:       opt.Mode,
 		Current:    opt.Current,
@@ -64,7 +64,7 @@ func (d *Dialog) Open(opt Options) {
 		Recent:     opt.Hub.RecentDirs(opt.HostID),
 	})
 	d.open = true
-	d.load(d.state.Path)
+	d.startLoad(d.state.BeginLoad(d.state.Path))
 }
 
 // IsOpen 报告选择器对话框当前是否开着。
@@ -102,9 +102,8 @@ func (d *Dialog) View(c *ui.Context) {
 		d.footerBar(c)
 	})
 	if wasOpen && !d.open {
-		// 点遮罩或按 Esc 关掉了：递增代数，丢弃在途后台回调
-		d.checkingPath = ""
-		d.gen++
+		// 点遮罩或按 Esc 关掉了：丢弃在途后台回调
+		d.Close()
 	}
 }
 
@@ -135,7 +134,7 @@ func (d *Dialog) pathBar(c *ui.Context) {
 			}
 		})
 		if submitted {
-			d.submitInput()
+			d.startLoad(d.state.SubmitInput())
 		}
 	})
 }
@@ -154,7 +153,7 @@ func (d *Dialog) upButton(c *ui.Context) {
 	}
 	b.Background(fill)
 	b.Children(func() { ui.Icon(c, widget.IconArrowUp).Size(16, 16).TextColor(k.Text) })
-	b.OnClick(d.goUp)
+	b.OnClick(func() { d.startLoad(d.state.GoUp()) })
 }
 
 func (d *Dialog) goButton(c *ui.Context) {
@@ -171,7 +170,7 @@ func (d *Dialog) goButton(c *ui.Context) {
 		ui.Text(c, locales.DirPickerGo()).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).
 			TextColor(k.PrimaryText).SingleLine()
 	})
-	b.OnClick(d.submitInput)
+	b.OnClick(func() { d.startLoad(d.state.SubmitInput()) })
 }
 
 func (d *Dialog) shortcutBar(c *ui.Context) {
@@ -221,7 +220,7 @@ func (d *Dialog) shortcutChip(c *ui.Context, sc hubpicker.Shortcut) {
 		ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Text).SingleLine()
 	})
 	path := sc.Path
-	b.OnClick(func() { d.load(path) })
+	b.OnClick(func() { d.startLoad(d.state.BeginLoad(path)) })
 }
 
 func shortcutLabel(sc hubpicker.Shortcut) string {
@@ -283,7 +282,7 @@ func (d *Dialog) unreachableBody(c *ui.Context) {
 			ui.Text(c, locales.CommonRetry()).FontSize(widget.SizeBodyM).FontWeight(widget.Medium).
 				TextColor(k.PrimaryText).SingleLine()
 		})
-		retry.OnClick(d.reload)
+		retry.OnClick(func() { d.startLoad(d.state.Reload()) })
 		ui.Text(c, locales.DirPickerOfflineHint()).FontSize(widget.SizeBodyS).TextColor(k.Tertiary).
 			TextAlign(ui.Center).MaxWidth(420)
 	})
@@ -318,24 +317,30 @@ func (d *Dialog) entriesBody(c *ui.Context, dim bool) {
 		})
 		return
 	}
-	scroll := ui.Scroll(c.Key("entries")).Grow(1).FillWidth()
-	if dim {
-		scroll.Opacity(0.45).IgnoreInput(true)
+	count := len(entries)
+	if d.state.Truncated {
+		count++
 	}
-	scroll.Children(func() {
-		ui.Column(c).FillWidth().Padding(6, widget.ScrollbarTrack, 6, 6).Gap(2).Children(func() {
-			disabled := dim || d.state.Checking
-			for _, e := range entries {
-				d.dirRow(c, e, disabled)
-			}
-			if d.state.Truncated {
-				ui.Row(c.Key("truncated")).FillWidth().Padding(8, 10).Justify(ui.Center).Children(func() {
-					ui.Text(c, locales.DirPickerTruncated()).FontSize(widget.SizeBodyXS).
-						TextColor(k.Tertiary).TextAlign(ui.Center)
-				})
-			}
+	disabled := dim || d.state.Checking
+	d.listState.Key = func(i int) any {
+		if i < len(entries) {
+			return "dir/" + entries[i].Name
+		}
+		return "truncated"
+	}
+	list := ui.List(c.Key("entries"), &d.listState, count, func(i int) {
+		if i < len(entries) {
+			d.dirRow(c, entries[i], disabled)
+			return
+		}
+		ui.Row(c.Key("truncated")).FillWidth().Padding(8, 10).Justify(ui.Center).Children(func() {
+			ui.Text(c, locales.DirPickerTruncated()).FontSize(widget.SizeBodyXS).
+				TextColor(k.Tertiary).TextAlign(ui.Center)
 		})
-	})
+	}).Grow(1).FillWidth().Padding(6, widget.ScrollbarTrack, 6, 6).Gap(2)
+	if dim {
+		list.Opacity(0.45).IgnoreInput(true)
+	}
 }
 
 func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
@@ -359,7 +364,7 @@ func (d *Dialog) dirRow(c *ui.Context, e hubpicker.Entry, disabled bool) {
 		}
 	})
 	name := e.Name
-	row.OnClick(func() { d.enter(name) })
+	row.OnClick(func() { d.startLoad(d.state.Enter(name)) })
 }
 
 func (d *Dialog) checkingStrip(c *ui.Context) {
@@ -399,55 +404,20 @@ func (d *Dialog) footerBar(c *ui.Context) {
 	})
 }
 
-func (d *Dialog) load(rawPath string) {
-	norm, seq, ok := d.state.BeginLoad(rawPath)
+func (d *Dialog) startLoad(norm string, seq uint64, ok bool) {
 	if !ok {
 		return
 	}
-	d.startLoad(norm, seq)
-}
-
-func (d *Dialog) submitInput() {
-	norm, seq, ok := d.state.SubmitInput()
-	if !ok {
-		return
-	}
-	d.startLoad(norm, seq)
-}
-
-func (d *Dialog) enter(name string) {
-	norm, seq, ok := d.state.Enter(name)
-	if !ok {
-		return
-	}
-	d.startLoad(norm, seq)
-}
-
-func (d *Dialog) goUp() {
-	norm, seq, ok := d.state.GoUp()
-	if !ok {
-		return
-	}
-	d.startLoad(norm, seq)
-}
-
-func (d *Dialog) reload() {
-	norm, seq, ok := d.state.Reload()
-	if !ok {
-		return
-	}
-	d.startLoad(norm, seq)
-}
-
-func (d *Dialog) startLoad(norm string, seq uint64) {
+	d.listState.ScrollTo(0, ui.Start)
 	gen := d.gen
+	state := d.state
 	lister := d.opt.Hub.DirLister(d.opt.HostID)
 	d.opt.Async(func() func() {
 		ctx, cancel := context.WithTimeout(context.Background(), listTimeout)
 		defer cancel()
 		res := lister(ctx, norm)
 		return func() {
-			if !d.open || d.gen != gen {
+			if !d.open || d.gen != gen || d.state != state {
 				return
 			}
 			d.state.ApplyList(seq, res)
@@ -473,25 +443,19 @@ func (d *Dialog) confirm() {
 	}
 	d.checkingPath = target
 	gen := d.gen
-	check := d.opt.Hub.DirChecker(d.opt.HostID)
-	off := d.opt.Hub.Off(d.opt.HostID)
+	state := d.state
+	check := d.opt.Hub.DirCheck(d.opt.HostID)
 	d.opt.Async(func() func() {
-		problem, err := check(target)
-		return func() { d.finishCheck(gen, seq, target, off, problem, err) }
+		res := check(target)
+		return func() { d.finishCheck(gen, state, seq, target, res) }
 	})
 }
 
-func (d *Dialog) finishCheck(gen, seq uint64, target string, off bool, problem string, err error) {
-	if !d.open || d.gen != gen {
+func (d *Dialog) finishCheck(gen uint64, state *hubpicker.State, seq uint64, target string, res hubpicker.CheckResult) {
+	if !d.open || d.gen != gen || d.state != state {
 		return
 	}
 	d.checkingPath = ""
-	res := hubpicker.CheckResult{Path: target, Problem: problem, Off: off}
-	if err != nil {
-		res.Unchecked = sshlink.Describe(err)
-	} else if off {
-		res.Unchecked = clientlocales.HubOffline(d.host)
-	}
 	action, applied := d.state.ApplyCheck(seq, res)
 	if !applied {
 		return

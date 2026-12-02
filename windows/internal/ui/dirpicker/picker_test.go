@@ -192,3 +192,38 @@ func TestFiveStatesAndConfirm(t *testing.T) {
 		t.Fatalf("确认后：open=%v accepted=%v", f.dlg.IsOpen(), f.accepted)
 	}
 }
+
+func TestStaleCallbackDroppedAfterDialogZeroReset(t *testing.T) {
+	f := newPickerFixture(t)
+	f.devices.DirListings = map[string]coreapi.Listing{
+		"/home/box/a": {Path: "/home/box/a", Entries: []coreapi.DirEntry{{Name: "from-a", Dir: true}}},
+		"/home/box/b": {Path: "/home/box/b", Entries: []coreapi.DirEntry{{Name: "from-b", Dir: true}}},
+	}
+	var pending []func()
+	async := func(work func() func()) {
+		done := work()
+		pending = append(pending, done)
+	}
+	f.dlg.Open(Options{
+		Hub: f.hub, HostID: f.hostID, Mode: hubpicker.ModeNewChat, Current: "/home/box/a",
+		Async: async, OnAccept: func(p string) { f.accepted = append(f.accepted, p) },
+	})
+	staleLoad := pending[0]
+	pending = nil
+
+	// 模拟外层结构体被整块值重建（Dialog.gen 归零），再立刻打开另一个目录（gen 重新变为 1）
+	f.dlg = Dialog{}
+	f.dlg.Open(Options{
+		Hub: f.hub, HostID: f.hostID, Mode: hubpicker.ModeNewChat, Current: "/home/box/b",
+		Async: async, OnAccept: func(p string) { f.accepted = append(f.accepted, p) },
+	})
+	// 旧回调先到也不应污染新打开的 state
+	staleLoad()
+	if !f.dlg.State().Loading || len(f.dlg.State().Entries) != 0 {
+		t.Fatalf("归零重建后的旧列目录回调应被丢弃，实得 loading=%v entries=%+v", f.dlg.State().Loading, f.dlg.State().Entries)
+	}
+	pending[0]()
+	if f.dlg.State().Path != "/home/box/b" || len(f.dlg.State().Entries) != 1 || f.dlg.State().Entries[0].Name != "from-b" {
+		t.Fatalf("新回调应正常生效，实得 path=%q entries=%+v", f.dlg.State().Path, f.dlg.State().Entries)
+	}
+}

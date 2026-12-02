@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -104,8 +105,9 @@ class RemoteDirPickerState(
         get() = parentRemotePath(path)
 
     /** 按「显示隐藏文件夹」开关过滤后的文件夹列表。 */
-    val visibleEntries: List<RemoteDirEntry>
-        get() = if (showHidden) entries else entries.filterNot { it.name.startsWith(".") }
+    val visibleEntries: List<RemoteDirEntry> by derivedStateOf {
+        if (showHidden) entries else entries.filterNot { it.name.startsWith(".") }
+    }
 
     /** 点击「使用此目录」时要使用的规整绝对路径；不可用时为 null。 */
     val confirmPath: String?
@@ -138,10 +140,9 @@ class RemoteDirPickerState(
         if (info.shortcuts.isNotEmpty()) shortcuts = info.shortcuts
     }
 
-    /** 准备前往 [rawPath]；不是绝对路径时直接置为进不去态并返回 null。 */
+    /** 准备前往 [rawPath]；核对中或不是绝对路径时返回 null（非绝对路径会直接置为进不去态）。 */
     fun beginLoad(rawPath: String): RemoteDirRequest? {
-        checking = false
-        checkSeq++
+        if (checking) return null
         listSeq++
         val norm = normalizeRemotePath(rawPath, home)
         if (norm == null) {
@@ -207,6 +208,14 @@ class RemoteDirPickerState(
             truncated = listing.truncated
         }
         return true
+    }
+
+    /** 关闭或退场时作废所有在途列目录与选定核对请求，丢弃晚到回包。 */
+    fun cancel() {
+        loading = false
+        checking = false
+        listSeq++
+        checkSeq++
     }
 
     /** 准备在点击「使用此目录」时核对当前路径；不可点击时返回 null。 */
