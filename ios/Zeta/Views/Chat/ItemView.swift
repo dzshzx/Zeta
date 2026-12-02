@@ -167,14 +167,7 @@ private struct StepView: View {
             DisclosureGroup {
                 detail
             } label: {
-                stepLabel(showDiff: true)
-                    .contextMenu {
-                        if let path = step.filePath {
-                            Button("复制路径", systemImage: "doc.on.doc") {
-                                UIPasteboard.general.string = path
-                            }
-                        }
-                    }
+                stepLabel(showDiff: true).copyPathContextMenu(step.filePath)
             }
         }
     }
@@ -240,11 +233,47 @@ private struct StepView: View {
     }
 }
 
+/// 供聊天与产物页复用的「复制路径」图标按钮，点击后短暂变为对勾反馈。
+struct CopyPathButton: View {
+    let path: String
+    @State private var copied = false
+
+    var body: some View {
+        Button(
+            copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
+            systemImage: copied ? "checkmark" : "doc.on.doc"
+        ) {
+            UIPasteboard.general.string = path
+            copied = true
+        }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .milliseconds(1500))
+            copied = false
+        }
+    }
+}
+
+extension View {
+    /// 长按菜单附带「复制路径」；路径为空时不加。
+    @ViewBuilder
+    func copyPathContextMenu(_ path: String?) -> some View {
+        if let path = path.nonEmpty {
+            contextMenu {
+                Button("复制路径", systemImage: "doc.on.doc") {
+                    UIPasteboard.general.string = path
+                }
+            }
+        } else {
+            self
+        }
+    }
+}
+
 /// 文件路径条：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）。
 private struct FilePathBar: View {
     let path: String
     var label: String?
-    @State private var copied = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -257,21 +286,9 @@ private struct FilePathBar: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Spacer(minLength: 4)
-            Button(
-                copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
-                systemImage: copied ? "checkmark" : "doc.on.doc"
-            ) {
-                UIPasteboard.general.string = path
-                copied = true
-            }
-            .labelStyle(.iconOnly)
-            .font(.caption)
-            .foregroundStyle(copied ? Color.accentColor : Color.secondary)
-            .task(id: copied) {
-                guard copied else { return }
-                try? await Task.sleep(for: .milliseconds(1500))
-                copied = false
-            }
+            CopyPathButton(path: path)
+                .labelStyle(.iconOnly)
+                .font(.caption)
         }
     }
 }

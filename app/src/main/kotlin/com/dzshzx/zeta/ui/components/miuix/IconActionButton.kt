@@ -133,7 +133,20 @@ fun FlatIconButton(
 /** 复制后对勾停留多久再变回复制图标。 */
 private const val CopiedFeedbackMillis = 1_500L
 
-/** 复制键（回答下方、代码块标题栏）：点了把 [text] 放进剪贴板，图标换成主题色的对勾，过一会儿复原。 */
+/** 复制成功的短暂对勾反馈：调用返回的函数后置 true，过 [CopiedFeedbackMillis] 自动恢复 false。 */
+@Composable
+internal fun rememberCopiedFeedback(key: Any? = Unit): Pair<Boolean, () -> Unit> {
+    var copied by remember(key) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(CopiedFeedbackMillis)
+            copied = false
+        }
+    }
+    return copied to { copied = true }
+}
+
+/** 复制键（回答下方、代码块标题栏、路径栏）：点了把 [text] 放进剪贴板，图标换成主题色的对勾，过一会儿复原。 */
 @Composable
 fun CopyIconButton(
     text: String,
@@ -142,24 +155,19 @@ fun CopyIconButton(
     tint: Color,
     modifier: Modifier = Modifier,
     contentDescription: String = Strings.commonCopy(),
+    copiedContentDescription: String = Strings.commonCopied(),
 ) {
     @Suppress("DEPRECATION") val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(CopiedFeedbackMillis)
-            copied = false
-        }
-    }
+    val (copied, markCopied) = rememberCopiedFeedback(text)
     FlatIconButton(
         icon = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
-        contentDescription = if (copied) Strings.commonCopied() else contentDescription,
+        contentDescription = if (copied) copiedContentDescription else contentDescription,
         size = size,
         iconSize = iconSize,
         modifier = modifier,
         tint = if (copied) MiuixTheme.colorScheme.primary else tint,
     ) {
         clipboard.setText(AnnotatedString(text))
-        copied = true
+        markCopied()
     }
 }

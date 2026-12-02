@@ -104,13 +104,7 @@ private struct ArtifactImageCard: View {
                     .allowsHitTesting(false)
                 }
                 .clipShape(.rect(cornerRadius: 12))
-                .contextMenu {
-                    if let path = item.path.nonEmpty {
-                        Button("复制路径", systemImage: "doc.on.doc") {
-                            UIPasteboard.general.string = path
-                        }
-                    }
-                }
+                .copyPathContextMenu(item.path)
         }
     }
 }
@@ -154,13 +148,7 @@ private struct ArtifactDocumentCard: View {
         .background(Color(.secondarySystemGroupedBackground))
         .clipShape(.rect(cornerRadius: 20, style: .continuous))
         .contentShape(.rect)
-        .contextMenu {
-            if let path = item.path.nonEmpty {
-                Button("复制路径", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = path
-                }
-            }
-        }
+        .copyPathContextMenu(item.path)
     }
 }
 
@@ -184,18 +172,16 @@ private struct ArtifactOtherChip: View {
 
     var body: some View {
         if let path = item.path.nonEmpty {
-            Button {
+            let copy = {
                 UIPasteboard.general.string = path
                 copied = true
-            } label: {
+            }
+            Button(action: copy) {
                 chipBody(hasPath: true)
             }
             .buttonStyle(.plain)
             .contextMenu {
-                Button("复制路径", systemImage: "doc.on.doc") {
-                    UIPasteboard.general.string = path
-                    copied = true
-                }
+                Button("复制路径", systemImage: "doc.on.doc", action: copy)
             }
             .task(id: copied) {
                 guard copied else { return }
@@ -232,7 +218,6 @@ private struct ArtifactDocumentView: View {
     @State private var content: ArtifactContent?
     @State private var chunks: [String] = []
     @State private var problem = ""
-    @State private var copied = false
 
     private var filePath: String? { item.path.nonEmpty ?? content?.path.nonEmpty }
 
@@ -268,18 +253,7 @@ private struct ArtifactDocumentView: View {
         .toolbar {
             if let path = filePath {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(
-                        copied ? String(localized: "已复制路径") : String(localized: "复制路径"),
-                        systemImage: copied ? "checkmark" : "doc.on.doc"
-                    ) {
-                        UIPasteboard.general.string = path
-                        copied = true
-                    }
-                    .task(id: copied) {
-                        guard copied else { return }
-                        try? await Task.sleep(for: .milliseconds(1500))
-                        copied = false
-                    }
+                    CopyPathButton(path: path)
                 }
             }
         }

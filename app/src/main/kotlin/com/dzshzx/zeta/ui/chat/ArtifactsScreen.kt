@@ -27,7 +27,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -65,7 +64,6 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
@@ -74,6 +72,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.miuix.rememberCopiedFeedback
 import com.dzshzx.zeta.ui.markdown.LazyStaticMarkdown
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.StaticMarkdown
@@ -82,7 +81,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
@@ -252,10 +250,9 @@ private fun ArtifactImageCard(
     onOpen: () -> Unit,
     modifier: Modifier,
 ) {
-    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    LongPressMenu(entries = copyPathMenu(context, image.info.path), modifier = modifier) {
+    CopyPathMenu(path = image.info.path, modifier = modifier) {
         Box(
             modifier =
                 Modifier.fillMaxSize()
@@ -320,11 +317,10 @@ private const val PREVIEW_SCALE = 0.86f
 /** 一份文档产物的卡片：上面是正文开头的样子（Markdown 照回答的样式排，别的文字用等宽字），下面一行小字是文件名、大小和改动时间；长按可复制路径。 */
 @Composable
 private fun ArtifactDocumentCard(item: ArtifactInfo, onOpen: () -> Unit) {
-    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val styles = MiuixTheme.textStyles
-    LongPressMenu(
-        entries = copyPathMenu(context, item.path),
+    CopyPathMenu(
+        path = item.path,
         modifier = Modifier.fillMaxWidth().padding(horizontal = PageInset).padding(bottom = 12.dp),
     ) {
         Column(
@@ -437,21 +433,15 @@ private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
 private fun ArtifactOtherChip(file: ArtifactInfo) {
     val context = LocalContext.current
     val hasPath = file.path.isNotBlank()
-    var copied by remember(file.path) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1_500L)
-            copied = false
-        }
-    }
-    LongPressMenu(entries = copyPathMenu(context, file.path)) {
+    val (copied, markCopied) = rememberCopiedFeedback(file.path)
+    CopyPathMenu(path = file.path) {
         ArtifactOtherChipRow(
             file = file,
             hasPath = hasPath,
             copied = copied,
             onCopy = {
                 copyText(context, "path", file.path)
-                copied = true
+                markCopied()
             },
         )
     }
@@ -611,13 +601,7 @@ private fun ArtifactDocumentBody(state: DocumentState.Ready, scope: MiuixPageCon
 @Composable
 private fun TopBarCopyPathButton(path: String) {
     val context = LocalContext.current
-    var copied by remember(path) { mutableStateOf(false) }
-    LaunchedEffect(copied) {
-        if (copied) {
-            delay(1_500L)
-            copied = false
-        }
-    }
+    val (copied, markCopied) = rememberCopiedFeedback(path)
     IconActionButton(
         icon = if (copied) MiuixIcons.Ok else MiuixIcons.Copy,
         contentDescription =
@@ -625,7 +609,7 @@ private fun TopBarCopyPathButton(path: String) {
         tint = if (copied) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onBackground,
     ) {
         copyText(context, "path", path)
-        copied = true
+        markCopied()
     }
 }
 

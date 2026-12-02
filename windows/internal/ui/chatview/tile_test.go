@@ -39,7 +39,7 @@ func TestTileShowsThumbnail(t *testing.T) {
 	tt := ui.NewTesterWith(func(c *ui.Context) {
 		c.SetTheme(widget.Theme(c.Theme().Dark))
 		ui.Column(c).Fill().Background(c.Theme().Background).Children(func() {
-			ch.Tile(c, list, 0, 200, 150, nil)
+			ch.Tile(c, list, 0, 200, 150, "", nil)
 		})
 		if w.v != nil && !w.v.View(c) {
 			w.v = nil

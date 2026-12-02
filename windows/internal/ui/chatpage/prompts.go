@@ -179,16 +179,32 @@ func (a *Page) toolCard(c *ui.Context, p *chatPane, pr prompt.Prompt) {
 var (
 	planMarkdown markdown.Options
 	planTheme    markdown.Theme
+	planCtx      *ui.Context
 )
 
 func stylePlan(c *ui.Context) {
 	k := widget.Of(c)
+	planCtx = c
 	planTheme = *markdown.DefaultTheme(c.Theme())
 	planTheme.FontSize, planTheme.Text, planTheme.Strong = widget.SizeBodyS, k.Text, k.Text
 	for i := range planTheme.Headings {
 		planTheme.Headings[i] = markdown.HeadingStyle{Size: 1, Weight: 600, Top: 0.6, Bottom: 0.3}
 	}
 	planMarkdown.Theme = &planTheme
+	if planMarkdown.OnLink == nil {
+		planMarkdown.OnLink = func(raw string) {
+			if planCtx == nil {
+				return
+			}
+			if strings.HasPrefix(raw, "#") {
+				planMarkdown.Anchor = raw
+				planMarkdown.AnchorVersion++
+				planCtx.Invalidate()
+				return
+			}
+			chatview.OpenMarkdownLink(planCtx, raw, nil)
+		}
+	}
 }
 
 // planCard 是计划审批（PlanSheet）：计划正文；批准后自动接受改动或逐项确认；不批准就写下要改什么，Claude 接着完善计划。

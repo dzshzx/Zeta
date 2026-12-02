@@ -210,7 +210,7 @@ func stepText(s items.Step, locale string) (title string, expandable bool) {
 		}
 		return title, s.Text != ""
 	}
-	return lookOf(s).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != ""
+	return lookOf(s).title, len(s.Input) > 0 || strings.TrimSpace(s.ResultSaid(locale)) != "" || s.FilePath() != ""
 }
 
 // detailText 是按界面语言 locale 算好的展开后的文字。

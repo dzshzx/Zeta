@@ -196,14 +196,10 @@ func (ch *Chat) thumbnail(c *ui.Context, im items.Image, size float32) {
 // Tile 是 list 的第 index 张图裁切填满 w×h 的一格（裁掉的是两边和下面，竖长的图露出顶上那一段），点了看大图、左右能翻到 list 里
 // 别的图（同聊天里的图）；over 不为空时画在图上面（压在图上的文件名）。给盖在聊天窗格上、要显示这个对话的图的页用（会话产物）。
 // 格子里画的是最长边 TileEdge 的缩略图，看大图时才取原图。
-func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, over func()) ui.Element {
-	return ch.TileWithPath(c, list, index, w, h, "", over)
-}
-
-// TileWithPath 同 Tile，另带主机文件路径 copyPath：悬停显示路径，右键菜单附带「复制路径」。
-func (ch *Chat) TileWithPath(c *ui.Context, list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
+// Tile 画一格缩略图并支持点开看大图；copyPath 不为空时悬停显示路径并在右键菜单附带「复制路径」。
+func (ch *Chat) Tile(c *ui.Context, list []items.Image, index int, w, h float32, copyPath string, over func()) ui.Element {
 	shown := list[index].Thumbnail(TileEdge)
-	return ch.opensShownWithPath(c, ui.Box(c), list, index, shown, copyPath).Radius(thumbRadius).Clip().Children(func() {
+	return ch.opensShown(c, ui.Box(c), list, index, shown, copyPath).Radius(thumbRadius).Clip().Children(func() {
 		ch.cover(c, shown, w, h, 0)
 		if over != nil {
 			over()
