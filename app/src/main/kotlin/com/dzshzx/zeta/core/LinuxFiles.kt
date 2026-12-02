@@ -200,7 +200,7 @@ object LinuxTransfers {
 
     // 参数：$1 目标目录，$2 文件名，$3 $4 重名时拼“名字 (n).扩展名”用，$5 临时文件名。
     // 先写到隐藏的临时文件，写完再改名：中途失败或取消不会留下半个文件冒充完整的
-    private val ImportScript =
+    internal val ImportScript =
         """
         cd -- "${'$'}1" 2>/dev/null || exit 3
         [ -w . ] || exit 4
@@ -537,7 +537,7 @@ object LinuxTransfers {
     }
 
     /** 读到单独一行的 [marker] 为止；前面最多容忍 1 MB 的杂讯。 */
-    private fun skipPast(source: InputStream, marker: String): Boolean {
+    internal fun skipPast(source: InputStream, marker: String): Boolean {
         val expected = marker.toByteArray()
         val line = java.io.ByteArrayOutputStream()
         var skipped = 0
