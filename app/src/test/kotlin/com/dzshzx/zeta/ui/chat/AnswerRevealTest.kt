@@ -17,18 +17,44 @@ import org.junit.Test
  * 回答结束时尾部的字还在逐字显现：列表这时不能删掉它的流式状态，要等显现收尾、换成静态排版以后再删。 借截图测试的 Robolectric 环境，不出图；时钟一帧一帧地拨，显现的进度看得见。
  */
 class AnswerRevealTest : ShotTest() {
-    /** 拨一帧；Markdown 在 Dispatchers.Default 上解析，不算在 Compose 的空闲判断里，再等一点真实时间。 */
+    private val cache = StreamingMarkdownStateCache()
+
+    /** 拨一帧。 */
     private fun frame() {
         compose.waitForIdle()
-        Thread.sleep(20)
         compose.mainClock.advanceTimeByFrame()
         compose.waitForIdle()
+    }
+
+    /**
+     * 等 Dispatchers.Default 上的 Markdown 解析把 [text] 的结果交回流式状态（不拨时钟，显现不会往前走）。 解析不算在 Compose
+     * 的空闲判断里，按真实时间设截止。
+     */
+    private fun awaitParsed(text: String, complete: Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (true) {
+            compose.waitForIdle()
+            val state = cache.states["a1"]
+            assertTrue("流式状态在显现收尾之前就删掉了", state != null)
+            val snapshot = state!!.snapshot
+            if (snapshot?.originalSource == text && snapshot.isComplete == complete) return
+            check(System.currentTimeMillis() < deadline) { "等了 ${TIMEOUT_MS / 1000} 秒还没解析完：$text" }
+            Thread.sleep(5)
+        }
+    }
+
+    /** 一帧一帧拨到 [done] 成立；换成静态排版时又要在后台解析一遍，所以也按真实时间设截止。 */
+    private fun framesUntil(what: String, done: () -> Boolean) {
+        val deadline = System.currentTimeMillis() + TIMEOUT_MS
+        while (!done()) {
+            check(System.currentTimeMillis() < deadline) { "等了 ${TIMEOUT_MS / 1000} 秒还没等到：$what" }
+            frame()
+        }
     }
 
     @Test
     fun streamingStateOutlivesTheStreamUntilRevealDrains() {
         Fixtures.readyHub(app)
-        val cache = StreamingMarkdownStateCache()
         var item by mutableStateOf(AnswerItem("a1", "先看一下", streaming = true))
         compose.mainClock.autoAdvance = false
         compose.setContent {
@@ -39,21 +65,26 @@ class AnswerRevealTest : ShotTest() {
                 AnswerBlock(item, cache)
             }
         }
-        repeat(20) { frame() }
+        awaitParsed("先看一下", complete = false)
+        // 解析结果排上版后，逐字显现才从“直接补齐”换成一帧一帧地放
+        repeat(3) { frame() }
 
         // 最后一批字和结束一起到：尾部还没显现，回答已经不在流式了
         val tail = "改好了：构建命令换成了 tools/gradle，顺手把 CLAUDE.md 里过期的两句也删了。".repeat(6)
         compose.runOnUiThread { item = item.copy(text = item.text + tail, streaming = false) }
+        // 重组在下一帧：这时才把新全文交给解析
+        frame()
+        awaitParsed(item.text, complete = true)
         repeat(3) { frame() }
         val state = cache.states["a1"]
         assertTrue("回答结束、显现收尾之前，流式状态要留着", state != null)
         assertFalse("这时尾部的字还在显现", state!!.revealCoordinator.drained.value)
 
         // 显现收尾后换成静态排版，流式状态随即删掉
-        repeat(200) {
-            if (!cache.states.containsKey("a1")) return@repeat
-            frame()
-        }
-        assertFalse("显现收尾、换成静态排版后，流式状态删掉", cache.states.containsKey("a1"))
+        framesUntil("流式状态删掉") { !cache.states.containsKey("a1") }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 20_000L
     }
 }
