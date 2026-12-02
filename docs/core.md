@@ -223,7 +223,7 @@ Zeta 的核心逻辑统一放在 Go 核心里：每台远程 Linux 主机（以�
 |---|---|---|
 | `quota.get` | 可选 `harness` | `result` 是 `{harness, snapshot, relay, loginEnded}`：在用的账号最近一次的额度，没有时为 `null`；`relay`、`loginEnded` 见下 |
 | `quota.watch` | `watch`、可选 `harness` | 订阅（省掉或为真）、退订（为假）对应引擎额度的推送 `quota.snapshot`，见上 |
-| `quota.usage` | `response`（get_usage 的应答，control_response 的 `response.response`；为空时核心自己问：Claude 单起一个 Claude Code，`agy` 直接查询）、可选 `harness` | 读成额度并存起来，`result` 是 `{harness, snapshot, fresh}`；这次没取到服务器的数而已有窗口时留着已有的，`fresh` 为假 |
+| `quota.usage` | `response`（get_usage 的应答，control_response 的 `response.response`；为空时核心自己问：Claude 单起一个 Claude Code，`agy` 执行 `agy usage --json`）、可选 `harness` | 读成额度并存起来，`result` 是 `{harness, snapshot, fresh}`；这次没取到服务器的数而已有窗口时留着已有的，`fresh` 为假 |
 | `quota.event` | `info`（rate_limit_event 的 `rate_limit_info`）、可选 `harness` | 并进存着的额度，`result` 是 `{harness, snapshot, changed}`；核心接着的对话里的事件核心已经存了，不用再交 |
 
 `snapshot` 照 `helper/accounts/quota.go` 的 `Snapshot`：`windows`（每项 `{kind, group, scope, used, resetsAt, severity, active, label}`，`used` 是 0～1 的比例，`severity` 是 `normal`、`warning`、`critical`，`label` 是界面上的名字）、`extra`（额外用量）、`subscription`（订阅类型）、`plan`（套餐的展示名，核心收下额度、读出额度时都取在用登录的 `oauthAccount.planDisplayName`，登录资料里没有时留着快照里已有的，都没有就省略）、`unavailable`（这种登录没有订阅额度；是答话的进程照自己的登录状态说的，凭据文件 `~/.claude/.credentials.json` 在那以后改写过就不再算数，读出来是还没有数）、`blocked`、`blockedUntil`、`updatedAt`。过了重置时刻的窗口怎么显示由客户端按自己的时钟算。

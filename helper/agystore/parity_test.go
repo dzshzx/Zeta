@@ -59,3 +59,24 @@ func TestDeleteSessionCascade(t *testing.T) {
 		}
 	}
 }
+
+func TestIsAgySessionCmdline(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want bool
+	}{
+		{[]string{"/usr/local/bin/agy"}, true},
+		{[]string{"agy", "acp", "--process-per-session"}, true},
+		{[]string{"zeta-helper", "agy-bridge"}, true},
+		{[]string{"agy", "usage", "--json"}, false},
+		{[]string{"agy", "usage"}, false},
+		{[]string{"agy", "models"}, false},
+		{[]string{"agy", "mcp", "list"}, false},
+		{[]string{"agy", "acp", "--login"}, false},
+	}
+	for _, tc := range cases {
+		if got := IsAgySessionCmdline(tc.argv); got != tc.want {
+			t.Errorf("IsAgySessionCmdline(%q) = %v, want %v", tc.argv, got, tc.want)
+		}
+	}
+}

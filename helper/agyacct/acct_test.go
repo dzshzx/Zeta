@@ -179,41 +179,30 @@ func TestLoginFlowAcceptsPlainCodeAndCallbackURL(t *testing.T) {
 	}
 }
 
-func fakeAgyUsageRunner(agyDir, usageConv, creditsConv string) func(context.Context, string, string) ([]byte, error) {
-	return func(_ context.Context, _ string, prompt string) ([]byte, error) {
-		switch prompt {
-		case "/usage":
-			_ = os.MkdirAll(filepath.Join(agyDir, "brain", usageConv), 0o755)
-			_ = os.MkdirAll(filepath.Join(agyDir, "conversations"), 0o755)
-			_ = os.WriteFile(filepath.Join(agyDir, "conversations", usageConv+".pb"), []byte("x"), 0o600)
-			return []byte(`{"conversation_id":"` + usageConv + `","command":{"data":{"groups":[` +
-				`{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.75,"reset_time":"2026-12-01T12:00:00Z"},{"window":"weekly","remaining_fraction":1.0,"reset_time":"1970-01-01T00:00:00Z"}]},` +
-				`{"name":"Claude and GPT models","buckets":[{"window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-01T10:00:00Z"}]}]}}}`), nil
-		case "/credits":
-			_ = os.MkdirAll(filepath.Join(agyDir, "brain", creditsConv), 0o755)
-			return []byte(`{"conversation_id":"` + creditsConv + `","command":{"data":{"remaining_credits":125.5}}}`), nil
-		default:
-			return nil, errors.New("unexpected prompt: " + prompt)
-		}
-	}
-}
-
-func TestQueryUsageCleansEmptySessionsAndParsesCredits(t *testing.T) {
+func TestQueryUsageParsesSubcommandOutputAndCaches(t *testing.T) {
 	home, h := setupIsolatedAgyEnv(t)
 	writeFakeToken(t, home, "active-sub-token")
-	agyDir := AgyDir(home)
-	usageConv := "11111111-2222-3333-4444-555555555555"
-	creditsConv := "66666666-7777-8888-9999-aaaaaaaaaaaa"
 
 	origRunner := UsageCommandFunc
 	t.Cleanup(func() { UsageCommandFunc = origRunner })
-	UsageCommandFunc = fakeAgyUsageRunner(agyDir, usageConv, creditsConv)
+	calls := 0
+	UsageCommandFunc = func(_ context.Context, gotHome string) ([]byte, error) {
+		calls++
+		if gotHome != home {
+			t.Errorf("UsageCommandFunc home = %q, want %q", gotHome, home)
+		}
+		return []byte(`{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[` +
+			`{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":1.0,"reset_time":"1970-01-01T00:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.75,"reset_time":"2026-12-01T12:00:00Z"}]},` +
+			`{"name":"Claude and GPT models","buckets":[{"id":"3p-5h","window":"5h","remaining_fraction":0.4,"reset_time":"2026-12-01T10:00:00Z"}]}]}}}`), nil
+	}
 
 	raw, err := QueryUsageJSON(context.Background(), home)
 	if err != nil {
 		t.Fatalf("QueryUsageJSON: %v", err)
 	}
-	assertEmptySessionsCleaned(t, agyDir, usageConv, creditsConv)
+	if calls != 1 {
+		t.Fatalf("UsageCommandFunc calls = %d, want 1", calls)
+	}
 
 	now := time.Date(2026, 12, 1, 8, 0, 0, 0, time.UTC)
 	store := QuotaStore{Home: home}
@@ -221,39 +210,99 @@ func TestQueryUsageCleansEmptySessionsAndParsesCredits(t *testing.T) {
 	if err != nil || !fresh || snap.Plan != "Antigravity" || len(snap.Windows) != 3 {
 		t.Fatalf("QuotaStore.Usage: snap=%+v fresh=%v err=%v", snap, fresh, err)
 	}
-	verifyParsedAgyWindowsAndCredits(t, snap)
+	verifyParsedAgyWindows(t, snap)
 	if cached, err := store.Get(); err != nil || cached == nil || len(cached.Windows) != 3 {
 		t.Fatalf("store.Get() = %+v, %v", cached, err)
 	}
 	verifyRelayBlocksUsageQuery(t, home, h, store)
 }
 
-func assertEmptySessionsCleaned(t *testing.T, agyDir string, ids ...string) {
+func verifyParsedAgyWindows(t *testing.T, snap accounts.Snapshot) {
 	t.Helper()
-	for _, cid := range ids {
-		if _, err := os.Stat(filepath.Join(agyDir, "brain", cid)); !os.IsNotExist(err) {
-			t.Fatalf("brain/%s was not cleaned up", cid)
-		}
-		if _, err := os.Stat(filepath.Join(agyDir, "conversations", cid+".pb")); !os.IsNotExist(err) {
-			t.Fatalf("conversations/%s.pb was not cleaned up", cid)
-		}
+	if snap.Windows[0].Scope != "Gemini" || !snap.Windows[0].ResetsAt.IsZero() || snap.Windows[0].Percent() != 0 || !snap.Windows[0].Active {
+		t.Fatalf("expected window[0] Gemini weekly active with cleared 1970 reset_time: %+v", snap.Windows[0])
 	}
-}
-
-func verifyParsedAgyWindowsAndCredits(t *testing.T, snap accounts.Snapshot) {
-	t.Helper()
-	if snap.Windows[0].Scope != "Gemini" || snap.Windows[0].Percent() != 25 || snap.Windows[0].ResetsAt.IsZero() {
-		t.Fatalf("unexpected window[0]: %+v", snap.Windows[0])
-	}
-	if !snap.Windows[1].ResetsAt.IsZero() || snap.Windows[1].Percent() != 0 || !snap.Windows[1].Active {
-		t.Fatalf("expected window[1] Gemini weekly active with cleared 1970 reset_time: %+v", snap.Windows[1])
+	if snap.Windows[1].Scope != "Gemini" || snap.Windows[1].Percent() != 25 || snap.Windows[1].ResetsAt.IsZero() || snap.Windows[1].Active {
+		t.Fatalf("unexpected window[1]: %+v", snap.Windows[1])
 	}
 	if snap.Windows[2].Scope != "Claude / GPT" || snap.Windows[2].Percent() != 60 || snap.Windows[2].Active {
 		t.Fatalf("expected window[2] inactive at 60%%: %+v", snap.Windows[2])
 	}
-	if snap.Extra == nil || !snap.Extra.Enabled || snap.Extra.Currency != "credits" || snap.Extra.LimitMin == nil || *snap.Extra.LimitMin != 12550 {
-		t.Fatalf("unexpected Extra credits: %+v", snap.Extra)
+	if snap.Extra != nil {
+		t.Fatalf("expected nil Extra, got %+v", snap.Extra)
 	}
+}
+
+func writeFakeAgyScript(t *testing.T, dir, body string) (binPath, logPath string) {
+	t.Helper()
+	binPath = filepath.Join(dir, "fake-agy")
+	logPath = filepath.Join(dir, "argv.log")
+	script := "#!/bin/bash\nprintf '%s\\n' \"$*\" >> " + logPath + "\n" + body + "\n"
+	if err := os.WriteFile(binPath, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return binPath, logPath
+}
+
+func TestQueryUsageInvokesUsageSubcommandWithoutFallback(t *testing.T) {
+	t.Run("success_argv_and_no_session_files", func(t *testing.T) {
+		home, _ := setupIsolatedAgyEnv(t)
+		writeFakeToken(t, home, "active-sub-token")
+		binDir := t.TempDir()
+		bin, argvLog := writeFakeAgyScript(t, binDir, `cat <<'EOF'
+{"conversation_id":"","status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.8,"reset_time":"2026-12-02T15:00:31Z"}]}]}}}
+EOF`)
+		t.Setenv("ZETA_AGY_BIN", bin)
+
+		raw, err := QueryUsageJSON(context.Background(), home)
+		if err != nil {
+			t.Fatalf("QueryUsageJSON: %v", err)
+		}
+		args, err := os.ReadFile(argvLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(args)); got != "usage --json" {
+			t.Fatalf("agy argv = %q, want %q", got, "usage --json")
+		}
+		snap, err := accounts.ParseUsage(raw, time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC))
+		if err != nil || len(snap.Windows) != 1 || snap.Windows[0].Percent() != 20 {
+			t.Fatalf("ParseUsage = %+v, %v", snap, err)
+		}
+	})
+
+	t.Run("old_cli_unsupported_fails_without_fallback", func(t *testing.T) {
+		home, _ := setupIsolatedAgyEnv(t)
+		writeFakeToken(t, home, "active-sub-token")
+		binDir := t.TempDir()
+		bin, argvLog := writeFakeAgyScript(t, binDir, `printf 'Usage of agy:\n' >&2; exit 2`)
+		t.Setenv("ZETA_AGY_BIN", bin)
+
+		if _, err := QueryUsageJSON(context.Background(), home); err == nil {
+			t.Fatal("expected error when agy does not support usage subcommand")
+		}
+		args, err := os.ReadFile(argvLog)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(string(args)); got != "usage --json" {
+			t.Fatalf("expected single call without -p fallback, got %q", got)
+		}
+	})
+
+	t.Run("sign_in_required_stderr_maps_to_no_subscription", func(t *testing.T) {
+		home, _ := setupIsolatedAgyEnv(t)
+		writeFakeToken(t, home, "expired-token")
+		binDir := t.TempDir()
+		bin, _ := writeFakeAgyScript(t, binDir, `printf 'Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n' >&2; exit 1`)
+		t.Setenv("ZETA_AGY_BIN", bin)
+
+		_, err := QueryUsageJSON(context.Background(), home)
+		var coded interface{ Code() string }
+		if !errors.As(err, &coded) || coded.Code() != sessionproto.CodeNoSubscription {
+			t.Fatalf("expected CodeNoSubscription on sign-in error, got %v", err)
+		}
+	})
 }
 
 func verifyRelayBlocksUsageQuery(t *testing.T, home string, h *Host, store QuotaStore) {
@@ -335,7 +384,7 @@ func TestQueryUsageSkipsProcessWhenLoggedOut(t *testing.T) {
 	origRunner := UsageCommandFunc
 	t.Cleanup(func() { UsageCommandFunc = origRunner })
 	called := false
-	UsageCommandFunc = func(context.Context, string, string) ([]byte, error) {
+	UsageCommandFunc = func(context.Context, string) ([]byte, error) {
 		called = true
 		return nil, errors.New("should not run")
 	}
