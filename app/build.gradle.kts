@@ -408,7 +408,7 @@ tasks.withType<Test>().configureEach {
             )
         },
     )
-    // 真机测试用的假 Claude 也一样（FakeClaudeHostTest、FakeClaudeContractTest 直接跑它）
+    // 真机测试用的假 Claude 也一样（FakeClaudeContractTest、HubConversationBridgeTest 直接跑它）
     inputs
         .dir("../tools/fake-claude")
         .withPropertyName("fakeClaude")

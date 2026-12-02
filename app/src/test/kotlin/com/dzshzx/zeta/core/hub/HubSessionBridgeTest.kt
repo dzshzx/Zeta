@@ -180,7 +180,7 @@ class HubSessionBridgeTest {
     }
 
     @Test
-    fun realZetaHubDrivesMultiDeviceListOpsSearchProblemAndKill9Recovery() {
+    fun realZetaHubDrivesMultiDeviceListOpsSearchAndProblem() {
         val home1 = File(tempDir, "home-1").apply { mkdirs() }
         val home2 = File(tempDir, "home-2").apply { mkdirs() }
         val s1 = "11111111-1111-4111-8111-111111111111"
