@@ -40,6 +40,8 @@ type finder struct {
 	jumps      uint64
 	// texts 是各条目能查的段（按条目 id 记着，原文没变就不重新解析）。
 	texts map[string]*findText
+	// extracted 是给条目切过几次能查的段（解析回答的 Markdown，对话长时费工夫）：没在查找时不切，原文没变的不重切。
+	extracted int
 }
 
 // findText 是一个条目能查的文字：src 是它的原文，segments 是切好的段。mark 是上次标好命中的原文（回答用），
@@ -167,6 +169,7 @@ func (ch *Chat) findable(it items.Item) *findText {
 	if t := ch.find.texts[it.ID]; t != nil && t.src == it.Text {
 		return t
 	}
+	ch.find.extracted++
 	t := &findText{src: it.Text}
 	if it.Kind == items.User {
 		t.segments = []segment{{text: it.Text, lower: lowerSameWidth(it.Text), pieces: []piece{{n: len(it.Text), srcEnd: len(it.Text), exact: true}}}}

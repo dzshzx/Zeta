@@ -127,3 +127,41 @@ func TestFindMarksFollowTheCurrentMatch(t *testing.T) {
 		t.Fatalf("换到提问里以后：%q", got)
 	}
 }
+
+// 没打开查找时，画对话、推来新条目都不为查找切段；打开以后每个能查的条目切一次，再推来新条目只切新的那条，
+// 画几帧都不重切；关掉查找以后又不切了。
+func TestFindExtractsOnlyWhileSearching(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{{Kind: items.User, ID: "u1", Text: "粗体"}, {Kind: items.Answer, ID: "a1", Text: "先 **粗体**"}})
+	tt := newTester(ch, 600, 800, false)
+	push := func(it items.Item) {
+		t.Helper()
+		if err := ch.Splice(len(ch.Items()), 0, []items.Item{it}); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	tt.Frame()
+	push(items.Item{Kind: items.Answer, ID: "a2", Text: "再 *粗体*"})
+	if ch.find.extracted != 0 {
+		t.Fatalf("没打开查找就切了 %d 次", ch.find.extracted)
+	}
+
+	ch.SetFind("粗体")
+	tt.Frame()
+	tt.Frame()
+	if _, count := ch.FindCount(); count != 3 || ch.find.extracted != 3 {
+		t.Fatalf("打开查找后共 %d 处，切了 %d 次（要 3 处、3 次）", count, ch.find.extracted)
+	}
+	push(items.Item{Kind: items.User, ID: "u2", Text: "还有粗体吗"})
+	if _, count := ch.FindCount(); count != 4 || ch.find.extracted != 4 {
+		t.Fatalf("推来一条后共 %d 处，切了 %d 次（要 4 处、4 次）", count, ch.find.extracted)
+	}
+
+	ch.SetFind("")
+	tt.Frame()
+	push(items.Item{Kind: items.Answer, ID: "a3", Text: "最后的粗体"})
+	if ch.find.extracted != 4 {
+		t.Errorf("关掉查找后又切了：一共 %d 次", ch.find.extracted)
+	}
+}
