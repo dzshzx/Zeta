@@ -234,3 +234,22 @@ func TestHandsOverByHarness(t *testing.T) {
 		t.Error("没写工具的登记应按 Claude Code 判断")
 	}
 }
+
+// 删会话：agy 的会话只剩它自己存储里的数据、没有会话记录文件时，照 agy 的做法删掉；Claude Code 没有这种数据。
+func TestDeleteSessionWithoutRecord(t *testing.T) {
+	e := testEnv(t)
+	fakeTmux(t, true, func([]string) (string, error) { return "", nil })
+	convFile := filepath.Join(e.agy, "conversations", agyParentID+".pb")
+	writeFile(t, convFile, "pb")
+	c := startSessions(t, e)
+	deleted := asObj(c.ok("sessions.delete", `"session":"`+agyParentID+`"`))
+	if d := asList(deleted["deleted"]); len(d) != 1 || asObj(d[0])["file"] != agystore.TranscriptPath(e.agy, agyParentID) {
+		t.Fatalf("删除：%v", deleted)
+	}
+	if lexists(convFile) {
+		t.Error("agy 的会话数据还在")
+	}
+	if _, ok, err := harnessFor(sessionproto.HarnessClaude).deleteUnrecorded(e, claudeID); ok || err != nil {
+		t.Errorf("Claude Code 不该有只在自己存储里的会话数据：%v %v", ok, err)
+	}
+}

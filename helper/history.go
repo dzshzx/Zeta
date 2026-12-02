@@ -115,9 +115,7 @@ type historyReader struct {
 	hooks     []pendingHook // 还没接上的 hook 附加上下文，见 hookContext
 }
 
-// readEvents 把会话记录 path 读成要显示的事件，照记录所属的工具读（harness.readTimeline）。
-func readEvents(path string) (*timeline, error) { return recordHarness(path).readTimeline(path) }
-
+// readClaudeEvents 把 Claude Code 的会话记录 path 读成要显示的事件。
 func readClaudeEvents(path string) (*timeline, error) {
 	f, err := openFile(path)
 	if err != nil {
@@ -422,7 +420,7 @@ type historyPos struct {
 }
 
 func cmdHistory(e *env, o *emitter, path string, pos historyPos) error {
-	t, err := readEvents(path)
+	t, err := recordHarness(path).readTimeline(path)
 	if err != nil {
 		return err
 	}

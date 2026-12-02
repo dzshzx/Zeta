@@ -20,48 +20,63 @@ import (
 // 核心把它算进那一轮（helper/usage 的 ObserveHistory）。只读这一页用到的子代理记录，里面也只解 assistant 行。
 // 每个调用只出现在一条回答里，所以一次 history 里同一份记录只读一遍，不另外缓存。
 
-// subagentUsages 是一个会话的子代理：Claude 按记录文件路径记，agy 按预统计的各模型 token 数记。
-type subagentUsages struct {
-	claude map[string]string
-	agy    map[string]map[string][3]int64
+// subagentUsages 是一个会话的子代理用量，按会话所属的工具算（harness.subagentUsages）。
+type subagentUsages struct{ subagentTally }
+
+// subagentTally 是一种工具记子代理用量的办法。
+type subagentTally interface {
+	// has：id 是登记过的、发起了子代理的工具调用。
+	has(id string) bool
+	// add 把调用 id 发起的子代理（连同它又派的子代理）各模型的 token 数加进 into。
+	add(id string, into map[string]ctxusage.Tokens)
 }
 
-// newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）：agy 汇总子会话 transcript 的
-// token 数。
+// newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）。
 func newSubagentUsages(e *env, path string) subagentUsages {
 	return recordHarness(path).subagentUsages(e, path)
 }
+
+// claudeSubagents 是 Claude Code 会话的子代理：发起它的调用 id → 子代理的记录文件，用量读记录时现算。
+type claudeSubagents map[string]string
 
 // claudeSubagentUsages 读 Claude Code 记录 path 的会话目录（sessionDir）里 subagents 下各子代理的 meta（只认真实路径在会话目录里的）。
 func claudeSubagentUsages(e *env, path string) subagentUsages {
 	session, ok := e.sessionDir(path)
 	if !ok {
-		return subagentUsages{}
+		return subagentUsages{claudeSubagents(nil)}
 	}
 	dir := joinPath(session, "subagents")
 	if !isDirFollow(dir) || !strings.HasPrefix(realPath(dir), session+"/") {
-		return subagentUsages{}
+		return subagentUsages{claudeSubagents(nil)}
 	}
-	s := map[string]string{}
+	s := claudeSubagents{}
 	_ = eachSubagent(dir, func(_, file string, meta obj) bool {
 		if toolUse := asString(meta["toolUseId"]); toolUse != "" {
 			s[toolUse] = file
 		}
 		return true
 	})
-	return subagentUsages{claude: s}
+	return subagentUsages{s}
+}
+
+// agySubagents 是 agy 会话的子代理：发起它的调用 id → 子会话预先统计好的各模型 token 数（输入、输出、缓存读）。
+type agySubagents map[string]map[string][3]int64
+
+func (s agySubagents) has(id string) bool {
+	_, ok := s[id]
+	return ok
+}
+
+func (s agySubagents) add(id string, into map[string]ctxusage.Tokens) {
+	for m, v := range s[id] {
+		into[m] = into[m].Add(ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
+	}
 }
 
 // event 是发起子代理的调用 toolUse 后面跟的那一行；子代理没有用量时是 nil。
 func (s subagentUsages) event(toolUse string) obj {
 	models := map[string]ctxusage.Tokens{}
-	if totals, ok := s.agy[toolUse]; ok {
-		for m, v := range totals {
-			models[m] = ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
-		}
-	} else {
-		s.total(toolUse, models, map[string]bool{})
-	}
+	s.add(toolUse, models)
 	if len(models) == 0 {
 		return nil
 	}
@@ -72,9 +87,18 @@ func (s subagentUsages) event(toolUse string) obj {
 	return obj{"type": "subagent_usage", "tool_use_id": toolUse, "models": list}
 }
 
+func (s claudeSubagents) has(id string) bool {
+	_, ok := s[id]
+	return ok
+}
+
+func (s claudeSubagents) add(id string, into map[string]ctxusage.Tokens) {
+	s.total(id, into, map[string]bool{})
+}
+
 // total 把调用 toolUse 发起的子代理连同它的子代理各模型的 token 数加进 into。seen 防着记录里绕回来。
-func (s subagentUsages) total(toolUse string, into map[string]ctxusage.Tokens, seen map[string]bool) {
-	file, ok := s.claude[toolUse]
+func (s claudeSubagents) total(toolUse string, into map[string]ctxusage.Tokens, seen map[string]bool) {
+	file, ok := s[toolUse]
 	if !ok || seen[toolUse] {
 		return
 	}
@@ -96,7 +120,7 @@ type agentLine struct {
 
 // readAgent 把一个子代理记录的用量按模型加进 into，返回它又发起的子代理（调用的 id）。一条消息按内容块拆成几行，
 // 每行都带同一份 usage，按消息 id 只算一次（取最后一行的）；Claude Code 合成的回答没有请求模型，不算。读不了时什么也不加。
-func (s subagentUsages) readAgent(file string, into map[string]ctxusage.Tokens) (children []string) {
+func (s claudeSubagents) readAgent(file string, into map[string]ctxusage.Tokens) (children []string) {
 	f, err := openFile(file)
 	if err != nil {
 		return nil
@@ -135,7 +159,7 @@ func (s subagentUsages) readAgent(file string, into map[string]ctxusage.Tokens) 
 }
 
 // calls 是回答内容里发起了子代理的工具调用（内容还没解开）。只解每块的类型和 id：工具参数可能很大（写入的整个文件），不解开它。
-func (s subagentUsages) calls(content jsontext.Value) []string {
+func (s claudeSubagents) calls(content jsontext.Value) []string {
 	if !bytes.Contains(content, []byte(`"tool_use"`)) {
 		return nil
 	}
@@ -148,7 +172,7 @@ func (s subagentUsages) calls(content jsontext.Value) []string {
 	}
 	var out []string
 	for _, b := range blocks {
-		if s.isCall(b.Type, b.ID) {
+		if b.Type == "tool_use" && s.has(b.ID) {
 			out = append(out, b.ID)
 		}
 	}
@@ -163,19 +187,9 @@ func (s subagentUsages) subagentCalls(e obj) []string {
 	var out []string
 	for _, b := range asList(asObj(e["message"])["content"]) {
 		m := asObj(b)
-		if id := asString(m["id"]); s.isCall(asString(m["type"]), id) {
+		if id := asString(m["id"]); asString(m["type"]) == "tool_use" && s.has(id) {
 			out = append(out, id)
 		}
 	}
 	return out
-}
-
-// isCall：这个内容块是发起了子代理（登记过）的工具调用。
-func (s subagentUsages) isCall(kind, id string) bool {
-	if kind != "tool_use" {
-		return false
-	}
-	_, inClaude := s.claude[id]
-	_, inAgy := s.agy[id]
-	return inClaude || inAgy
 }

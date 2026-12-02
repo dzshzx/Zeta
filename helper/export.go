@@ -55,7 +55,7 @@ func exportSession(path, lang string) (markdown, title string, err error) {
 		title = locales.M("exportUntitled").In(lang)
 	}
 	title = squash(title)
-	blocks, results, err := exportBlocks(path)
+	blocks, results, err := recordHarness(path).exportBlocks(path)
 	if err != nil {
 		return "", "", err
 	}
@@ -75,11 +75,7 @@ func (r *exportReader) add(b exportBlock) {
 	r.owners = append(r.owners, r.row)
 }
 
-// exportBlocks 是会话记录 path 导出要的块和各工具调用的结果，照记录所属的工具读（harness.exportBlocks）。
-func exportBlocks(path string) ([]exportBlock, map[string]obj, error) {
-	return recordHarness(path).exportBlocks(path)
-}
-
+// exportClaudeBlocks 是 Claude Code 的会话记录 path 导出要的块和各工具调用的结果。
 func exportClaudeBlocks(path string) ([]exportBlock, map[string]obj, error) {
 	f, err := openFile(path)
 	if err != nil {
