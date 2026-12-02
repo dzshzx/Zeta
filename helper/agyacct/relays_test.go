@@ -3,6 +3,7 @@ package agyacct
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -91,5 +92,45 @@ func TestRelaySwitchBackRemovesModelUserNeverSet(t *testing.T) {
 	switchTo(t, h, "agy")
 	if got := readAgySettings(t, home); !reflect.DeepEqual(got, map[string]any{"ui": map[string]any{"theme": "dark"}}) {
 		t.Fatalf("settings.json：%v", got)
+	}
+}
+
+// agy 的 settings.json 不是 JSON：换到中转、改在用中转的模型都报错，什么都不动（令牌还在、还是原来的账号、文件原样）；
+// 从中转换回账号照样换得成，文件不碰。
+func TestRelayRefusedWhenAgySettingsInvalid(t *testing.T) {
+	home, h := loggedInAsAgy(t)
+	saveRelays(t, h, accounts.RelayInput{Name: "r1", Model: "gemini-2.5-pro"})
+	writeAgySettings(t, home, "{broken")
+	wantInvalid := func(what string, err error) {
+		t.Helper()
+		var coded interface{ Code() string }
+		if !errors.As(err, &coded) || coded.Code() != "cfgSettingsInvalid" {
+			t.Fatalf("%s：%v", what, err)
+		}
+		if data, _ := os.ReadFile(agySettingsPath(home)); string(data) != "{broken" {
+			t.Fatalf("%s 后 settings.json 被改写：%s", what, data)
+		}
+	}
+
+	wantInvalid("换到中转", h.Switch(context.Background(), "r1"))
+	wantToken(t, home, "opaque-oauth-token-alpha")
+	if st, err := h.List(context.Background()); err != nil || st.Current == nil || st.Current.Name != "agy" || CurrentRelay(home) != "" {
+		t.Fatalf("没换成时应还是原来的账号：%+v relay %q (%v)", st.Current, CurrentRelay(home), err)
+	}
+
+	writeAgySettings(t, home, "{}")
+	switchTo(t, h, "r1")
+	writeAgySettings(t, home, "{broken")
+	_, err := SetRelayDefaultModel(home, "gemini-2.5-flash")
+	wantInvalid("改在用中转的默认模型", err)
+	wantInvalid("改在用中转", h.SaveRelay(context.Background(), accounts.RelayInput{Name: "r1", BaseURL: "https://relay.example.com", Model: "gemini-2.5-flash"}))
+	if got := RelayDefaultModel(home); got != "gemini-2.5-pro" {
+		t.Fatalf("改不成时中转记的模型也不该变：%q", got)
+	}
+
+	switchTo(t, h, "agy")
+	wantToken(t, home, "opaque-oauth-token-alpha")
+	if data, _ := os.ReadFile(agySettingsPath(home)); string(data) != "{broken" {
+		t.Fatalf("换回账号时 settings.json 被改写：%s", data)
 	}
 }
