@@ -243,16 +243,12 @@ data class SessionSummary(
     val live: Boolean = true,
     /** [preview] 是核心写的（第一句话只有图）时它的种类码；是用户原话时为空。 */
     val previewCode: String = "",
-    /** 发起时间（毫秒）：记录里第一条带时刻的。默认同 [updated]，只为界面自己拼的项和测试省事。 */
-    val created: Long = updated,
-    /** 最新回答时间（毫秒）：最后一次回答完的时刻，工具结果和正在进行的一轮不改它；还没回答过时同 [created]。默认同 [updated]，同 [created]。 */
-    val replied: Long = updated,
     /** 这条会话由哪个工具托管（[Harnesses.ALL] 之一）。 */
     val harness: String = Harnesses.DEFAULT,
     /** 会话是否已置顶（由 Go 共用中枢投影时直接携带，未启用中枢桥时默认为 false）。 */
     val pinned: Boolean = false,
-    /** 手动排序的位置，大的在上面：拖过的是主机核心记下的，没拖过的同 [created]。 */
-    val rank: Double = created.toDouble(),
+    /** 按时间排序时归「今天」那组（中枢按所选的时间算好推来）；单独取来的、手动排序时为假。 */
+    val today: Boolean = false,
     /** 侧栏「复制链接」的文本（由 Go 共用中枢按会话状态生成）；没有会话号时为空。 */
     val sessionLink: String = "",
 ) {
@@ -273,8 +269,6 @@ data class SessionSummary(
 
 /** 会话概要的一项（serve 推来的 zeta_sessions、核心的 sessions.lookup 里的一项）；缺 id 或文件的是 null。 */
 fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
-    val updated = o.long("updated") ?: 0L
-    val created = o.long("created") ?: 0L
     return SessionSummary(
         id = o.str("id") ?: return null,
         file = o.str("file") ?: return null,
@@ -282,16 +276,13 @@ fun sessionSummaryOf(o: JsonObject, backend: String): SessionSummary? {
         title = o.str("title").orEmpty(),
         preview = o.str("preview").orEmpty(),
         previewCode = o.str("preview_code").orEmpty(),
-        updated = updated,
-        created = created,
-        replied = o.long("replied") ?: 0L,
+        updated = o.long("updated") ?: 0L,
         external = o.bool("external") == true,
         archived = o.bool("archived") == true,
         backend = backend,
         // 核心没给这一项时（比它旧）当作还在运行，不把整个列表都灰掉
         live = o.bool("live") != false,
         harness = Harnesses.normalize(o.str("harness")),
-        rank = o.double("rank")?.takeIf { it.isFinite() } ?: created.toDouble(),
     )
 }
 

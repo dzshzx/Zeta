@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/dzshzx/Zeta/client/drafts"
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -38,28 +39,22 @@ func TestSessionOps(t *testing.T) {
 	if st.Side.Sort != "manual" {
 		t.Fatalf("排序 %q", st.Side.Sort)
 	}
-	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].Rank == nil || *st.Sessions[0].Rank != 2 || st.Sessions[0].SessionLink == "" {
-		t.Fatalf("sessions 缺少 rank 或 session_link：%+v", st.Sessions)
+	if len(st.Sessions) != 2 || st.Sessions[0].ID != "s1" || st.Sessions[0].SessionLink == "" {
+		t.Fatalf("sessions 没照 rank 排或缺少 session_link：%+v", st.Sessions)
 	}
 	move := map[string]any{"backend": id, "id": "s2", "target": one, "below": false}
 	if !call[map[string]bool](t, c, "canmove", move)["ok"] {
 		t.Fatal("s2 拖到 s1 上面应当能挪")
 	}
 	call[map[string]bool](t, c, "move", move)
-	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" ||
-		after.Sessions[0].Rank == nil || after.Sessions[1].Rank == nil || *after.Sessions[0].Rank <= *after.Sessions[1].Rank {
-		t.Fatalf("move 后顺序与 rank 不对：%+v", after.Sessions)
+	if after := call[State](t, c, "state", nil); len(after.Sessions) != 2 || after.Sessions[0].ID != "s2" {
+		t.Fatalf("move 后推来的列表没照新位置排：%+v", after.Sessions)
 	}
-	// 经 move 把 s2 移到 rank=1000 的 s1 下方，算出精确 rank=0.0：必须显式下发，且连续 state.delta 无变化时不重推 Sessions
-	d.Push(id, hostlink.SessionsUpdate{Full: true, Upsert: []hostlink.Session{
-		{ID: "s1", Title: "一", Updated: 2, Created: 2000, Rank: 1000},
-		{ID: "s2", Title: "二", Updated: 1, Created: 3000, Rank: 2000},
-	}})
-	c.Do(func() {})
+	// 挪回 s1 下面：推来的列表照新位置排好，之后 state.delta 没有变化时不重推 Sessions
 	call[map[string]bool](t, c, "move", map[string]any{"backend": id, "id": "s2", "target": one, "below": true})
 	snap := call[State](t, c, "state.snapshot", nil)
-	if len(snap.Sessions) != 2 || snap.Sessions[1].ID != "s2" || snap.Sessions[1].Rank == nil || *snap.Sessions[1].Rank != 0 {
-		t.Fatalf("Rank == 0 丢失或排序错误：%+v", snap.Sessions)
+	if len(snap.Sessions) != 2 || snap.Sessions[1].ID != "s2" {
+		t.Fatalf("挪到下面后推来的列表顺序不对：%+v", snap.Sessions)
 	}
 	if delta := call[StateDelta](t, c, "state.delta", map[string]any{"since": snap.Seq}); delta.Sessions != nil {
 		t.Fatalf("Sessions 无变化不应在 state.delta 中重推：%+v", delta.Sessions)
@@ -78,6 +73,35 @@ func TestSessionOps(t *testing.T) {
 		got := seen
 		return !slices.ContainsFunc(want, func(m string) bool { return !strings.Contains(got, m) })
 	})
+}
+
+// state 的会话照所选的排序排好，today 照所选的时间标出「今天」那组；手动排序没有这一组。手机照它画，不自己排。
+func TestSessionsOrderAndToday(t *testing.T) {
+	c, d := newCore(t)
+	now, days := time.Now().UnixMilli(), int64(3*24*time.Hour/time.Millisecond)
+	addDevice(t, c, d, hostlink.Session{ID: "old", Updated: now, Created: now - days, Replied: now, Rank: 2},
+		hostlink.Session{ID: "new", Updated: now, Created: now, Replied: now - days, Rank: 1})
+	for _, tc := range []struct {
+		sort  string
+		order string
+		today string
+	}{
+		{"replied", "old new", "old"},
+		{"created", "new old", "new"},
+		{"manual", "old new", ""},
+	} {
+		call[map[string]bool](t, c, "sort", map[string]string{"sort": tc.sort})
+		var order, today []string
+		for _, s := range call[State](t, c, "state", nil).Sessions {
+			order = append(order, s.ID)
+			if s.Today {
+				today = append(today, s.ID)
+			}
+		}
+		if strings.Join(order, " ") != tc.order || strings.Join(today, " ") != tc.today {
+			t.Errorf("%s：顺序 %v、今天 %v，应为 %q、%q", tc.sort, order, today, tc.order, tc.today)
+		}
+	}
 }
 
 // 结束：Zeta 的经 sessions.end，别处运行的经 sessions.end_elsewhere；没成的原因放进 side.failed，交出去一次就清掉。

@@ -91,7 +91,6 @@ import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import com.dzshzx.zeta.ui.components.success
 import com.dzshzx.zeta.ui.tasks.BackgroundTasksEntry
-import java.util.Calendar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -186,11 +185,11 @@ fun SessionPane(
     val pins = hub.sessionList.pinnedKeys
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
-    // 按哪个时间排是这一端的设置；换了马上重排（调整顺序时排除仅本地定位的 farRevealed，避免对不在中枢列表里的会话发 move）
+    // 先后照中枢推来的；调整顺序时不带只在本地定位的 farRevealed，免得对不在中枢列表里的会话发 move
     val sort = hub.sessionList.sort
     val all =
-        remember(sessions, farRevealed, sort, reordering) {
-            withFarSessions(sessions, if (reordering) emptyList() else farRevealed, sort)
+        remember(sessions, farRevealed, reordering) {
+            withFarSessions(sessions, if (reordering) emptyList() else farRevealed)
         }
 
     // 搜索统一交由 zeta-hub 的 search / search.clear 检索
@@ -230,12 +229,11 @@ fun SessionPane(
             end = { session -> confirming = askEnd(hub, listOf(session)) },
             delete = { session -> deleting = deletePrompt(session, hub::isActive) },
         )
-    val todayStart = remember(sessions) { startOfToday() }
     // 归档的会话收在底部的入口里，点进去单独看
     var showArchived by remember { mutableStateOf(false) }
     val groups =
-        remember(all, pins, showArchived, todayStart, sort) {
-            SessionGroups(all, pins, showArchived, todayStart, sort)
+        remember(all, pins, showArchived, sort) {
+            SessionGroups(all, pins, showArchived, sort)
         }
     if (groups.archived.isEmpty()) showArchived = false
     PaneModeEffects(
@@ -427,25 +425,13 @@ private fun KeepAtTop(listState: LazyListState, content: Any, enabled: Boolean =
 /** 在就去掉，不在就加上。 */
 private fun <T> Set<T>.toggled(value: T): Set<T> = if (value in this) this - value else this + value
 
-/** 今天零点的时刻（毫秒）。 */
-private fun startOfToday(): Long =
-    Calendar.getInstance()
-        .apply {
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-        .timeInMillis
-
-/** 列表加上单独取来的 [far]（已经在列表里的不重复），按 [sort] 选的时间从新到旧排。 */
+/** 中枢推来的列表加上单独取来的 [far]（已经在列表里的不重复）：它们不在最近的 100 个里，接在最后。 */
 private fun withFarSessions(
     sessions: List<SessionSummary>,
     far: List<SessionSummary>,
-    sort: SessionSort,
 ): List<SessionSummary> {
     val extra = far.distinctBy { it.id }.filter { extra -> sessions.none { it.id == extra.id } }
-    return sort.ordered(sessions + extra)
+    return sessions + extra
 }
 
 /** 侧栏搜索视图状态：命中会话列表、正文片段与进度。 */
@@ -489,7 +475,6 @@ private class SessionGroups(
     all: List<SessionSummary>,
     pins: Set<String>,
     val showArchived: Boolean,
-    todayStart: Long,
     val sort: SessionSort,
 ) {
     val archived = all.filter { it.archived }
@@ -498,11 +483,9 @@ private class SessionGroups(
     // 置顶只在主列表里单独成组
     val pinned = if (showArchived) emptyList() else visible.filter { it.pinKey in pins }
     private val unpinned = if (pinned.isEmpty()) visible else visible - pinned.toSet()
-    val today =
-        if (showArchived || manual) emptyList()
-        else unpinned.filter { sort.timeOf(it) >= todayStart }
-    val earlier =
-        if (showArchived || manual) unpinned else unpinned.filter { sort.timeOf(it) < todayStart }
+    // 归不归「今天」由中枢按所选的时间算好（[SessionSummary.today]）
+    val today = if (showArchived || manual) emptyList() else unpinned.filter { it.today }
+    val earlier = if (showArchived || manual) unpinned else unpinned.filterNot { it.today }
 
     /** 手动排序且至少有一组包含两条及以上会话时，可以进入调整顺序模式。 */
     val canReorder: Boolean

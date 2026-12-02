@@ -598,7 +598,7 @@ class HubSessionBridgeTest {
                         {
                           "backend": "r-1", "id": "s-wait", "harness": "claude",
                           "title": "等确认", "place": "proj", "cwd": "/home/me/proj",
-                          "file": "/home/me/s-wait.jsonl", "updated": 1000, "created": 900, "replied": 950,
+                          "file": "/home/me/s-wait.jsonl", "updated": 1000, "today": true,
                           "pinned": true, "external": false, "ended": false, "archived": false,
                           "activity": "waiting", "tasks": 2, "snippet": "", "draft": ""
                         },
@@ -639,6 +639,9 @@ class HubSessionBridgeTest {
         assertEquals(SessionStatus.Activity.Unread, HubSessionDecoder.decodeActivity("unread"))
         assertEquals(SessionSort.Created, hub.sessionList.sort)
         assertEquals(setOf("r-1/s-wait"), hub.sessionList.pinnedKeys)
+        // 先后和「今天」照中枢推来的
+        assertEquals(listOf("s-wait", "s-unread"), hub.sessionList.sessions.map { it.id })
+        assertEquals(listOf(true, false), hub.sessionList.sessions.map { it.today })
         assertEquals(
             SessionStatus(SessionStatus.Activity.Waiting, tasks = 2),
             hub.sessionStatus("s-wait"),

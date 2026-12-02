@@ -29,7 +29,7 @@ type State struct {
 	// Listed 是会话列表列的哪台设备，空是全部设备；Backend 是新对话开在哪台。
 	Listed  string `json:"listed"`
 	Backend string `json:"backend"`
-	// Sessions 照所选的排序（置顶的不提前，界面自己分组）；Problem 是没读成会话列表的原因。
+	// Sessions 照所选的排序排好（置顶的不提前），界面照这个先后画、按置顶和 Session.Today 分组，不自己排；Problem 是没读成会话列表的原因。
 	Sessions []Session `json:"sessions"`
 	Problem  string    `json:"problem"`
 	// Chat 是聊天页里的对话，没有时为 null。
@@ -78,15 +78,14 @@ type Session struct {
 	Snippet  string `json:"snippet"`
 	// Draft 是这个会话存着的没发出的草稿的一行预览（输入栏正跟着的那个不算），没有时为空。
 	Draft string `json:"draft"`
-	// 以下可选字段供 Android 会话列表按原口径展示与分组（零值省略，保持 iOS 协议完全兼容）。
-	File        string   `json:"file,omitempty"`
-	Cwd         string   `json:"cwd,omitempty"`
-	Preview     string   `json:"preview,omitempty"`
-	PreviewCode string   `json:"preview_code,omitempty"`
-	Created     int64    `json:"created,omitempty"`
-	Replied     int64    `json:"replied,omitempty"`
-	Rank        *float64 `json:"rank,omitempty"`
-	SessionLink string   `json:"session_link,omitempty"`
+	// 以下可选字段供 Android 会话列表展示与分组（零值省略，iOS 不用）。Today 是按时间排序时归「今天」那组（hub.SessionRow.Today），
+	// Android 照它分「今天 / 更早」，不自己比时间。
+	File        string `json:"file,omitempty"`
+	Cwd         string `json:"cwd,omitempty"`
+	Preview     string `json:"preview,omitempty"`
+	PreviewCode string `json:"preview_code,omitempty"`
+	Today       bool   `json:"today,omitempty"`
+	SessionLink string `json:"session_link,omitempty"`
 }
 
 // Chat 是聊天页的样子。Items 是上次 state 以后条目的变化：Full 时第一项是整份，界面依次套上（同桌面版的 Take）。
@@ -199,7 +198,6 @@ func (c *Core) state() State {
 		return draft
 	})
 	for _, r := range rows {
-		rank := r.Session.Rank
 		st.Sessions = append(st.Sessions, Session{
 			Backend:     r.Backend,
 			ID:          r.ID,
@@ -219,9 +217,7 @@ func (c *Core) state() State {
 			Cwd:         r.Session.Cwd,
 			Preview:     r.Session.Preview,
 			PreviewCode: r.Session.PreviewCode,
-			Created:     r.Session.Created,
-			Replied:     r.Session.Replied,
-			Rank:        &rank,
+			Today:       r.Today,
 			SessionLink: h.RowLink(r.Session),
 		})
 	}
