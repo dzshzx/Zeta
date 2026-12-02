@@ -43,14 +43,9 @@ type Service struct {
 	reads int
 }
 
-// NewService 返回一台主机上默认工具（Claude Code）的账号状态。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
+// NewServiceFor 返回一台主机上工具 harness（空串是默认工具）的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
+// 登录时粘贴的码要不要带 # 照工具描述。convs 是本客户端在那台上的对话；quota 是那台的额度（换号后重取，可以为 nil，
 // 读到的在用中转也告诉它）；loop 是界面线程的两头（见 Loop）。
-func NewService(core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
-	return NewServiceFor("", core, convs, quota, loop)
-}
-
-// NewServiceFor 返回一台主机上工具 harness 的账号状态，core 是对这种工具发请求的（coreapi.Client.WithHarness）；
-// 登录时粘贴的码要不要带 # 照工具描述。其余同 NewService。
 func NewServiceFor(harness string, core *coreapi.Client, convs Conversations, quota *Quota, loop Loop) *Service {
 	requireHash := harnessdef.For(harness).Info().Login == sessionproto.LoginCodeWithState
 	return &Service{core: core, convs: convs, quota: quota, loop: loop, requireHash: requireHash}

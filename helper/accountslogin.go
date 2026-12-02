@@ -164,16 +164,21 @@ func (f *loginFlow) end(run *loginRun) {
 	run.kill()
 }
 
-// startLogin 在登录 shell 里起 claude auth login（同 claudeCommand 的环境），读它的输出。
-func startLogin(e *env) (*loginRun, error) {
-	home := e.home
-	if home == "" {
-		home = "/"
-	}
-	cmd := exec.Command("bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth login`)
+// claudeAuth 是在登录 shell 里跑 claude auth <sub> 的命令（同 claudeCommand 的环境）：工作目录和 HOME 是 e 的家目录，
+// PATH 补上 ~/.local/bin；ctx 结束时结束它。
+func claudeAuth(ctx context.Context, e *env, sub string) *exec.Cmd {
+	home := cmp.Or(e.home, "/")
+	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth `+sub)
 	cmd.Dir = home
+	cmd.Env = append(os.Environ(), "HOME="+home)
+	return cmd
+}
+
+// startLogin 在登录 shell 里起 claude auth login（claudeAuth），读它的输出。
+func startLogin(e *env) (*loginRun, error) {
+	cmd := claudeAuth(context.Background(), e, "login")
 	// BROWSER：claude auth login 用它打开授权网页（实测 2.1.330 认它）。网页要在客户端那边打开，主机上有图形界面时也别弹
-	cmd.Env = append(os.Environ(), "HOME="+home, "BROWSER=true")
+	cmd.Env = append(cmd.Env, "BROWSER=true")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
@@ -273,14 +278,9 @@ func explainLogin(line string) error {
 	return errors.New(line)
 }
 
-// logoutClaude 在登录 shell 里跑 claude auth logout（环境同 startLogin），退出这台主机上在用的 Claude 账号登录
-// （accounts.logout）。
+// logoutClaude 在登录 shell 里跑 claude auth logout（claudeAuth），退出这台主机上在用的 Claude 账号登录（accounts.logout）。
 func logoutClaude(ctx context.Context, e *env) error {
-	home := cmp.Or(e.home, "/")
-	cmd := exec.CommandContext(ctx, "bash", "-lc", `PATH="$PATH:$HOME/.local/bin"; exec claude auth logout`)
-	cmd.Dir = home
-	cmd.Env = append(os.Environ(), "HOME="+home)
-	if out, err := cmd.CombinedOutput(); err != nil {
+	if out, err := claudeAuth(ctx, e, "logout").CombinedOutput(); err != nil {
 		return locales.Err("errLogout", "detail", cmp.Or(strings.TrimSpace(string(out)), err.Error()))
 	}
 	return nil

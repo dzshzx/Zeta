@@ -181,7 +181,7 @@ func newFixture() *fixture {
 	}
 	loop := acct.Loop{Run: func(fn func()) { go fn() }, Post: func(fn func()) { f.posts <- fn }}
 	q := acct.NewQuota(coreapi.New(f.host), f.src, loop, nil)
-	f.page = &Page{Accounts: acct.NewService(coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: hub.BuiltinHarnesses()[0]}
+	f.page = &Page{Accounts: acct.NewServiceFor("", coreapi.New(f.host), f.convs, q, loop), Quota: q, Harness: hub.BuiltinHarnesses()[0]}
 	return f
 }
 
