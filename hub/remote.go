@@ -55,7 +55,15 @@ func (h *Hub) Remote(id string) *Remote {
 		return r
 	}
 	conn := h.chatConn(id)
-	caller := &remoteCaller{conn: conn, dead: func() { h.post(func() { h.dropDeadConn(id, conn) }) }}
+	caller := &remoteCaller{
+		conn: conn,
+		dead: func() { h.post(func() { h.dropDeadConn(id, conn) }) },
+		done: func() {
+			if h.away.Load() {
+				h.post(func() { h.closeIdleConnsIfAway() })
+			}
+		},
+	}
 	core := coreapi.New(caller)
 	loop := accounts.Loop{Run: h.run, Post: h.post}
 	r := &Remote{Core: core, tools: map[string]remoteTool{}, conn: conn}
@@ -74,9 +82,16 @@ func (h *Hub) Remote(id string) *Remote {
 type remoteCaller struct {
 	conn *chatConn
 	dead func()
+	done func()
 }
 
 func (c *remoteCaller) Call(ctx context.Context, method string, params map[string]any) (json.RawMessage, error) {
+	c.conn.remoteInFlight.Add(1)
+	defer func() {
+		if c.conn.remoteInFlight.Add(-1) == 0 && c.done != nil {
+			c.done()
+		}
+	}()
 	raw, err := c.conn.Call(ctx, method, params)
 	if _, replied := hostlink.ReplyCode(err); err != nil && !replied {
 		c.dead()

@@ -347,9 +347,7 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
                         onFailure = { error ->
                             false to
                                 (error.message?.takeIf { it.isNotBlank() }
-                                    ?: Strings.settingsClaudeUpdateError(
-                                        Harnesses.desc(harness).command,
-                                    ))
+                                    ?: cliUpdateFallbackError(harness))
                         },
                     )
             },
@@ -503,22 +501,6 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
             val status = AccountStatus.fromAuthStatus(o, listed?.current)
             val relay = if (!status.loggedIn) listed?.relay else null
             return relay?.let { AccountStatus.relay(it.name, it.baseUrl) } ?: status
-        }
-
-        /** 一次核心 CLI 更新的结果文字：成了说新旧版本或已是最新，没成说输出里的最后一行。 */
-        fun cliUpdateDetail(u: ClaudeUpdate, harness: String): String {
-            val after = u.version
-            return when {
-                !u.ok ->
-                    u.output.lines().lastOrNull { it.isNotBlank() }
-                        ?: Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
-                after != null && after != u.before ->
-                    Strings.settingsClaudeUpdateUpdated(
-                        u.before ?: Strings.commonNotInstalled(),
-                        after,
-                    )
-                else -> Strings.updateUpToDate()
-            }
         }
     }
 }

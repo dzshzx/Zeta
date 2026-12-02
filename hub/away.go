@@ -7,17 +7,17 @@ package hub
 
 // SetAway 设界面在不在眼前。主线程上调用。
 func (h *Hub) SetAway(away bool) {
-	if h.away == away {
+	if h.away.Load() == away {
 		return
 	}
-	h.away = away
+	h.away.Store(away)
 	h.Refresh()
 	h.closeIdleConnsIfAway()
 }
 
-// closeIdleConnsIfAway：界面不在眼前时，关掉没有对话在用的对话连接。主线程上调用。
+// closeIdleConnsIfAway：界面不在眼前时，关掉没有对话或核心调用在用的对话连接。主线程上调用。
 func (h *Hub) closeIdleConnsIfAway() {
-	if !h.away {
+	if !h.away.Load() {
 		return
 	}
 	for id, c := range h.conns {
@@ -27,8 +27,11 @@ func (h *Hub) closeIdleConnsIfAway() {
 	}
 }
 
-// connInUse：设备 id 的对话连接 c 上有开着的对话，或有对话正在它上面打开、分支，或聊天窗格正开着这台的对话。
+// connInUse：设备 id 的对话连接 c 上有在途核心 RPC、开着的对话，或有对话正在它上面打开、分支，或聊天窗格正开着这台的对话。
 func (h *Hub) connInUse(id string, c *chatConn) bool {
+	if c.remoteInFlight.Load() > 0 {
+		return true
+	}
 	if len(c.client.Conversations()) > 0 {
 		return true
 	}
