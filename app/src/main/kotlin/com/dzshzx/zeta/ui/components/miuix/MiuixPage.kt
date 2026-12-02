@@ -25,6 +25,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -158,10 +159,12 @@ fun MiuixPage(
         isContentScrolled = scrolled,
     ) { scope ->
         // 程序滚动（scrollToItem、animateScrollToItem）不经过嵌套滚动，大标题不跟着折叠，会压在列表上。手动滑动时顶栏先折叠完列表才动，
-        // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形
-        LaunchedEffect(scope.scrollBehavior, scrolled) {
+        // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形。
+        // 在 effect 里订阅，不在这里读 scrolled：列表每次离开、回到顶部时页面内容不用多重组一次
+        LaunchedEffect(scope.scrollBehavior, listState) {
             val bar = scope.scrollBehavior.state
-            if (scrolled) bar.heightOffset = bar.heightOffsetLimit
+            snapshotFlow { listState.canScrollBackward }
+                .collect { if (it) bar.heightOffset = bar.heightOffsetLimit }
         }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
