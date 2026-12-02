@@ -78,7 +78,7 @@ type Tool struct {
 	Path []string
 	// Content 是整份写入的内容。
 	Content []string
-	// Edits 是一处改动的旧内容键和新内容键，取两样都有的第一对。
+	// Edits 是一处改动的旧内容键和新内容键，取有旧内容的第一对，新内容没给时是删掉旧内容。
 	Edits [][2]string
 	// Chunks 是多处改动的列表。
 	Chunks []string

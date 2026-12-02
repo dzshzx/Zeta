@@ -79,7 +79,7 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 //
 //   - 整份写（harnessdef.ToolWrite）：Content 是整份新内容。还不知道是不是新建的先当作新文件画，结果说是改写已有的文件时换成
 //     Claude Code 给的对比。
-//   - 改一处（ToolEdit）：Edits 里两样都有的第一对新旧内容；都没有、只有 Content 时当作整段加上的。
+//   - 改一处（ToolEdit）：Edits 里有旧内容的第一对（新内容没给时是删掉）；都没有、只有 Content 时当作整段加上的。
 //   - 改多处（ToolMultiEdit）：Chunks 列表里的每一处，各按 Edits 认。
 //
 // 全部替换看 ReplaceAll（改多处时每一处也看）。
@@ -151,12 +151,11 @@ func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clippe
 	return &Diff{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: addedLines(content)}
 }
 
-// editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里两样都有的第一对。
+// editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里有旧内容的第一对；新内容没给时是空串（删掉旧内容）。
 func editPair(m map[string]any, pairs [][2]string) (oldText, newText string, ok bool) {
 	for _, pair := range pairs {
-		o, okOld := strPresent(m, pair[0])
-		n, okNew := strPresent(m, pair[1])
-		if okOld && okNew {
+		if o, ok := strPresent(m, pair[0]); ok {
+			n, _ := strPresent(m, pair[1])
 			return o, n, true
 		}
 	}
