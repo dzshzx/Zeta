@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/conv"
+	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
 func userLine(uuid, text string) string {
@@ -371,14 +372,20 @@ func TestHistoryAddsStepForForkedCommand(t *testing.T) {
 		"user /code-review",
 		"user /code-review low",
 		"user /context",
-		"调用 forked-command:ae97b81ce0b0e991b Skill map[skill:code-review]",
-		"结果 forked-command:ae97b81ce0b0e991b ae97b81ce0b0e991b",
+		"调用 zeta-fork-ae97b81ce0b0e991b Skill map[skill:code-review]",
+		"结果 zeta-fork-ae97b81ce0b0e991b ae97b81ce0b0e991b",
 		"assistant calc.py:2 — important",
 		"user /context",
 		"assistant context usage",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("历史事件：\n%s\n应为：\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	// 查看页照补出来那一步的 id 和子代理 id 读记录：参数要过 zeta-helper 的校验，读得到这份记录
+	agent := "ae97b81ce0b0e991b"
+	out, err := subagentOutput(e, []string{"0", "0", transcript.ForkedCommandID(agent), agent, session})
+	if err != nil || !strings.Contains(string(out), `"type":"zeta_subagent"`) || !strings.Contains(string(out), `"agent_id":"ae97b81ce0b0e991b"`) {
+		t.Fatalf("读补出来那一步的子代理：%v\n%s", err, out)
 	}
 }
 
