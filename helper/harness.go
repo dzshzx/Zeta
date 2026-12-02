@@ -8,6 +8,7 @@ import (
 	"maps"
 	"os"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -59,6 +60,13 @@ type harness interface {
 	deleteUnrecorded(e *env, id string) (d deletedRecord, ok bool, err error)
 	// holdsRecord：真实路径 real 是 e 这台主机上这种工具存会话记录的地方里的一份记录（insideRoot）。
 	holdsRecord(e *env, real string) bool
+	// records 是 e 这台主机上这种工具的全部会话记录（sessionFiles）。
+	records(e *env) []string
+	// recordsNamed 是 e 这台主机上这种工具里会话号 id 的会话记录（sessionFilesNamed）：存在就算，包括断了的链接。
+	recordsNamed(e *env, id string) []string
+	// watchDirs 是会话列表要盯的这种工具的目录（sessionWatch.wantedDirs）：里面变了，会话列表或忙闲就可能变了。
+	// 还不在的也列上，调用方盯它的上级等它建出来。
+	watchDirs(e *env) []string
 	// sessionID 是会话记录 path 的会话号。
 	sessionID(path string) string
 	// readTimeline 把会话记录 path 读成要显示的事件（history）。
@@ -231,6 +239,38 @@ func (claudeHarness) deleteUnrecorded(*env, string) (deletedRecord, bool, error)
 
 func (claudeHarness) holdsRecord(e *env, real string) bool {
 	return strings.HasPrefix(real, realPath(e.root)+"/") && strings.HasSuffix(real, ".jsonl")
+}
+
+// records：~/.claude/projects 下各项目里的 *.jsonl。
+func (claudeHarness) records(e *env) []string {
+	var files []string
+	for _, project := range globNames(e.root, true, nil) {
+		dir := joinPath(e.root, project)
+		for _, name := range globNames(dir, false, func(n string) bool { return strings.HasSuffix(n, ".jsonl") }) {
+			files = append(files, joinPath(dir, name))
+		}
+	}
+	return files
+}
+
+// recordsNamed：各项目里叫 <id>.jsonl 的。
+func (claudeHarness) recordsNamed(e *env, id string) []string {
+	var files []string
+	for _, project := range globNames(e.root, true, nil) {
+		if p := joinPath(joinPath(e.root, project), id+".jsonl"); lexists(p) {
+			files = append(files, p)
+		}
+	}
+	return files
+}
+
+// watchDirs：存会话记录的目录和其中各项目，加上 Claude Code 各进程登记自己会话的目录。
+func (claudeHarness) watchDirs(e *env) []string {
+	dirs := []string{e.root, e.sessions}
+	for _, project := range globNames(e.root, true, nil) {
+		dirs = append(dirs, joinPath(e.root, project))
+	}
+	return dirs
 }
 
 func (claudeHarness) sessionID(path string) string { return dropRunes(baseName(path), 6) }
@@ -426,6 +466,57 @@ func (h agyHarness) deleteUnrecorded(e *env, id string) (deletedRecord, bool, er
 func (agyHarness) holdsRecord(e *env, real string) bool {
 	_, ok := agystore.SessionIDFromTranscript(realPath(e.agy), real)
 	return ok
+}
+
+// records：会话列表里的那些会话的顶层记录（agystore.ListedTranscriptFiles）。
+func (agyHarness) records(e *env) []string { return agystore.ListedTranscriptFiles(e.agy) }
+
+func (agyHarness) recordsNamed(e *env, id string) []string {
+	if !agystore.IsSessionID(id) {
+		return nil
+	}
+	if p := agystore.TranscriptPath(e.agy, id); lexists(p) {
+		return []string{p}
+	}
+	return nil
+}
+
+// watchDirs：agy 的目录和其中的会话目录（brain）、标记（annotations）、在跑的进程（presence），
+// 加上最新的 listLimit 个会话目录和它们的记录所在的目录。
+func (agyHarness) watchDirs(e *env) []string {
+	brain := joinPath(e.agy, "brain")
+	dirs := []string{e.agy, brain, joinPath(e.agy, "annotations"), joinPath(e.agy, "presence")}
+	for _, d := range recentBrainDirs(brain, listLimit) {
+		dirs = append(dirs, d, joinPath(d, ".system_generated/logs"))
+	}
+	return dirs
+}
+
+// recentBrainDirs 返回 brainRoot 下按修改时间最新的 limit 个会话目录，避免历史与子代理目录耗尽 inotify watch。
+func recentBrainDirs(brainRoot string, limit int) []string {
+	ids := globNames(brainRoot, true, nil)
+	if len(ids) == 0 {
+		return nil
+	}
+	type timed struct {
+		dir   string
+		mtime float64
+	}
+	list := make([]timed, 0, len(ids))
+	for _, id := range ids {
+		d := joinPath(brainRoot, id)
+		mt := max(mtimeFollow(d), mtimeFollow(joinPath(d, ".system_generated/logs/transcript.jsonl")))
+		list = append(list, timed{dir: d, mtime: mt})
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].mtime > list[j].mtime })
+	if len(list) > limit {
+		list = list[:limit]
+	}
+	out := make([]string, len(list))
+	for i, it := range list {
+		out[i] = it.dir
+	}
+	return out
 }
 
 func (agyHarness) sessionID(path string) string {

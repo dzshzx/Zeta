@@ -149,3 +149,22 @@ func checkLabel(t *testing.T, what, label, code string) {
 		t.Errorf("%s 的叫法 %q 不是源语言的那句", what, label)
 	}
 }
+
+// 两种工具的工具调用名不重名（ToolNamed 合起来查），表里每一项都有类别。
+func TestToolNamesAreUnique(t *testing.T) {
+	seen := map[string]string{}
+	for _, h := range All {
+		for _, tool := range h.Tools() {
+			if prev, ok := seen[tool.Name]; ok {
+				t.Fatalf("%s 的 %s 和 %s 的重名", h.Name(), tool.Name, prev)
+			}
+			seen[tool.Name] = h.Name()
+			if tool.Kind == "" {
+				t.Fatalf("%s 没有类别", tool.Name)
+			}
+			if got, ok := ToolNamed(tool.Name); !ok || got.Kind != tool.Kind {
+				t.Fatalf("ToolNamed(%s) = %+v", tool.Name, got)
+			}
+		}
+	}
+}

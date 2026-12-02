@@ -24,6 +24,8 @@ type Harness interface {
 	Info() sessionproto.HarnessInfo
 	// LaunchEnv 是起对话进程时另加的环境变量，没有时为 nil。调用方不改它。
 	LaunchEnv() map[string]string
+	// Tools 是这种工具的工具调用名和参数怎么认（ToolNamed 合起来查）。结果只读。
+	Tools() []Tool
 }
 
 // Caps 是一种工具能做的事。为假的，核心里对应的入口（对话的方法、配置的方法）答「这个工具没有」，推送里不带。

@@ -19,17 +19,6 @@ func fixed(value, label string) sessionproto.HarnessOption {
 	return sessionproto.HarnessOption{Value: value, Label: label}
 }
 
-// commonTool 是 Subagent 编辑页上逐个勾选的工具，otherTool 是只用来起叫法的。
-func commonTool(name string, said locales.Msg) sessionproto.HarnessTool {
-	t := otherTool(name, said)
-	t.Common = true
-	return t
-}
-
-func otherTool(name string, said locales.Msg) sessionproto.HarnessTool {
-	return sessionproto.HarnessTool{Name: name, Label: said.In(""), LabelCode: said.Key}
-}
-
 // subagentModelsHead 是两种工具模型菜单都有的前两项：不写、跟随主对话。
 func subagentModelsHead() []sessionproto.HarnessOption {
 	return []sessionproto.HarnessOption{option("", locales.M("harnessModelDefault")), option("inherit", locales.M("harnessModelInherit"))}
@@ -53,12 +42,7 @@ var claudeInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		DefaultMode:     "default",
 		SubagentModels: append(subagentModelsHead(), fixed("sonnet", "Sonnet"), fixed("opus", "Opus"),
 			fixed("haiku", "Haiku"), fixed("fable", "Fable")),
-		Tools: []sessionproto.HarnessTool{
-			commonTool("Read", locales.M("harnessToolRead")), commonTool("Edit", locales.M("harnessToolEdit")), commonTool("Write", locales.M("harnessToolWrite")),
-			commonTool("Glob", locales.M("harnessToolGlob")), commonTool("Grep", locales.M("harnessToolGrep")), commonTool("Bash", locales.M("harnessToolBash")),
-			commonTool("WebFetch", locales.M("harnessToolWebFetch")), commonTool("WebSearch", locales.M("harnessToolWebSearch")),
-			commonTool("NotebookEdit", locales.M("harnessToolNotebookEdit")), commonTool("Skill", locales.M("harnessToolSkill")),
-		},
+		Tools: infoTools(c.Tools()),
 	}
 })
 
@@ -81,23 +65,7 @@ var agyInfo = sync.OnceValue(func() sessionproto.HarnessInfo {
 		ToolPermissions: []string{AgyToolRequestReview, AgyToolProceedInSandbox, AgyToolAlwaysProceed, AgyToolStrict},
 		SubagentModels: append(subagentModelsHead(), fixed("flash_lite", "Flash Lite"), fixed("flash", "Flash"),
 			fixed("pro", "Pro")),
-		Tools: []sessionproto.HarnessTool{
-			commonTool("read_file", locales.M("harnessToolRead")), commonTool("edit_file", locales.M("harnessToolEdit")),
-			commonTool("write_file", locales.M("harnessToolWrite")), commonTool("find_by_name", locales.M("harnessToolGlob")),
-			commonTool("grep_search", locales.M("harnessToolGrep")), commonTool("run_command", locales.M("harnessToolBash")),
-			commonTool("search_web", locales.M("harnessToolWebSearch")), commonTool("invoke_subagent", locales.M("harnessToolSubagent")),
-			commonTool("ask_question", locales.M("harnessToolAsk")), commonTool("update_steps", locales.M("harnessToolSteps")),
-			otherTool("view_file", locales.M("harnessToolRead")), otherTool("view_file_outline", locales.M("harnessToolOutline")),
-			otherTool("view_code_item", locales.M("harnessToolSymbol")), otherTool("replace_file_content", locales.M("harnessToolEdit")),
-			otherTool("multi_replace_file_content", locales.M("harnessToolEdit")), otherTool("write_to_file", locales.M("harnessToolWrite")),
-			otherTool("list_dir", locales.M("harnessToolListDir")), otherTool("read_url_content", locales.M("harnessToolWebFetch")),
-			otherTool("define_subagent", locales.M("harnessToolDefineSubagent")), otherTool("manage_subagents", locales.M("harnessToolManageSubagents")),
-			otherTool("send_message", locales.M("harnessToolSendMessage")), otherTool("exit_plan_mode", locales.M("harnessToolSubmitPlan")),
-			otherTool("swarm", locales.M("harnessToolSwarm")), otherTool("manage_task", locales.M("harnessToolManageTask")),
-			otherTool("command_status", locales.M("harnessToolCommandStatus")), otherTool("schedule", locales.M("harnessToolSchedule")),
-			otherTool("run_workflow", locales.M("harnessToolWorkflow")), otherTool("call_mcp_tool", locales.M("harnessToolMcp")),
-			otherTool("list_resources", locales.M("harnessToolListResources")), otherTool("read_resource", locales.M("harnessToolReadResource")),
-		},
+		Tools: infoTools(a.Tools()),
 	}
 })
 

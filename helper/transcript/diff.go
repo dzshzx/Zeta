@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 )
 
 // DiffLine.Kind 的取值。
@@ -71,85 +73,41 @@ func parsePatchHunk(raw json.RawMessage) (Hunk, bool) {
 	return Hunk{Lines: lines}, true
 }
 
-// 改文件的工具按改法分的几类（Claude Code 的和 Antigravity 的）。参数的写法见 diffOf。
-func isWriteFileTool(name string) bool {
-	switch name {
-	case "Write", "write_file", "write_to_file":
-		return true
-	}
-	return false
-}
-
-func isSingleEditTool(name string) bool {
-	switch name {
-	case "Edit", "edit_file", "replace_file_content":
-		return true
-	}
-	return false
-}
-
-func isMultiEditTool(name string) bool {
-	return name == "MultiEdit" || name == "multi_replace_file_content"
-}
-
-// editedPath 是改文件的工具改的那个文件。
-func editedPath(input map[string]any) string {
-	return firstNonEmpty(input, "file_path", "notebook_path", "Path", "TargetFile", "path")
-}
-
-// isFileEditTool：名为 name 的工具改文件（整份写、改一处、改多处、改笔记本）。
-func isFileEditTool(name string) bool {
-	return isWriteFileTool(name) || isSingleEditTool(name) || isMultiEditTool(name) || name == "NotebookEdit"
-}
-
-// isReadImageTool：名为 name 的工具读文件，读的是图片时结果里带着那张图。
-func isReadImageTool(name string) bool {
-	switch name {
-	case "Read", "read_file", "view_file":
-		return true
-	}
-	return false
-}
-
-// readPath 是读文件的工具读的那个文件。
-func readPath(input map[string]any) string {
-	return firstNonEmpty(input, "file_path", "Path", "AbsolutePath")
-}
-
 // diffOf 算出一次工具调用改了什么、客户端该怎么画；不是改文件的工具、参数还没到、没什么可画时为 nil。
-// patch 是 Claude Code 给的 structuredPatch（Step.Patch）：有改动（或说新建了文件）时照它画，带真实行号；否则按参数里的新旧内容对比：
+// 工具按两种工具的表认（harnessdef.ToolNamed），参数键也从表里取。patch 是 Claude Code 给的 structuredPatch（Step.Patch）：
+// 有改动（或说新建了文件）时照它画，带真实行号；否则按参数里的新旧内容对比：
 //
-//   - Write、write_file、write_to_file：content、Content、CodeContent 是整份新内容。还不知道是不是新建的先当作新文件画，
-//     结果说是改写已有的文件时换成 Claude Code 给的对比。
-//   - Edit、edit_file、replace_file_content：old_string 和 new_string、Target 和 Replacement、TargetContent 和
-//     ReplacementContent 三种写法之一。
-//   - MultiEdit、multi_replace_file_content：edits（old_string、new_string）或 ReplacementChunks（TargetContent、
-//     ReplacementContent）里的每一处。
-//   - NotebookEdit：new_source（有 old_source 时和它对比），或同 Edit 的写法。
+//   - 整份写（harnessdef.ToolWrite）：Content 是整份新内容。还不知道是不是新建的先当作新文件画，结果说是改写已有的文件时换成
+//     Claude Code 给的对比。
+//   - 改一处（ToolEdit）：Edits 里两样都有的第一对新旧内容；都没有、只有 Content 时当作整段加上的。
+//   - 改多处（ToolMultiEdit）：Chunks 列表里的每一处，各按 Edits 认。
 //
-// 文件是 file_path、notebook_path、Path、TargetFile、path 里先有的那个；全部替换看 replace_all、ReplaceAll、AllowMultiple。
+// 全部替换看 ReplaceAll（改多处时每一处也看）。
 func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff {
-	path := editedPath(input)
-	if path == "" || !isFileEditTool(name) {
+	t, ok := harnessdef.ToolNamed(name)
+	if !ok || (t.Kind != harnessdef.ToolWrite && t.Kind != harnessdef.ToolEdit && t.Kind != harnessdef.ToolMultiEdit) {
 		return nil
 	}
-	if patch != nil && (len(patch.Hunks) > 0 || patch.Created) {
-		return patchDiff(name, path, input, patch, clipped)
+	path := firstNonEmpty(input, t.Path...)
+	if path == "" {
+		return nil
 	}
-	if patch != nil && isWriteFileTool(name) {
+	write := t.Kind == harnessdef.ToolWrite
+	if patch != nil && (len(patch.Hunks) > 0 || patch.Created) {
+		return patchDiff(t, path, input, patch, clipped)
+	}
+	if patch != nil && write {
 		// 整份重写已有的文件、内容没变：Claude Code 给的对比是空的，不当新文件画
 		return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: []Hunk{}}
 	}
 	var p *Diff
-	switch {
-	case isWriteFileTool(name):
-		p = writeAsNewFile(path, input, clipped)
-	case isSingleEditTool(name):
-		p = singleEditChange(path, input, clipped)
-	case name == "NotebookEdit":
-		p = notebookEditChange(path, input, clipped)
-	case isMultiEditTool(name):
-		p = multiEditChange(path, input, clipped)
+	switch t.Kind {
+	case harnessdef.ToolWrite:
+		p = writeAsNewFile(t, path, input, clipped)
+	case harnessdef.ToolEdit:
+		p = singleEditChange(t, path, input, clipped)
+	case harnessdef.ToolMultiEdit:
+		p = multiEditChange(t, path, input, clipped)
 	}
 	if p == nil || (len(p.Hunks) == 0 && !p.Created) {
 		return nil
@@ -157,18 +115,18 @@ func diffOf(name string, input map[string]any, patch *Patch, clipped bool) *Diff
 	return p
 }
 
-func patchDiff(name, path string, input map[string]any, patch *Patch, clipped bool) *Diff {
+func patchDiff(t harnessdef.Tool, path string, input map[string]any, patch *Patch, clipped bool) *Diff {
 	switch {
-	case isWriteFileTool(name) && patch.Created:
+	case t.Kind == harnessdef.ToolWrite && patch.Created:
 		// Claude Code 新建文件时 structuredPatch 是空的：整份内容在参数里
-		if p := writeAsNewFile(path, input, clipped); p != nil {
+		if p := writeAsNewFile(t, path, input, clipped); p != nil {
 			return p
 		}
 		return &Diff{Path: path, Created: true, Numbered: true, Hunks: patch.Hunks}
-	case isWriteFileTool(name):
+	case t.Kind == harnessdef.ToolWrite:
 		return &Diff{Path: path, Overwrite: true, Numbered: true, Hunks: patch.Hunks}
 	default:
-		return &Diff{Path: path, Created: patch.Created, Numbered: true, ReplaceAll: replaceAllOf(input), Hunks: patch.Hunks}
+		return &Diff{Path: path, Created: patch.Created, Numbered: true, ReplaceAll: anyTrue(input, t.ReplaceAll), Hunks: patch.Hunks}
 	}
 }
 
@@ -185,8 +143,8 @@ func addedLines(text string) []Hunk {
 	return []Hunk{{Lines: diffLines}}
 }
 
-func writeAsNewFile(path string, input map[string]any, clipped bool) *Diff {
-	raw, ok := firstStrPresent(input, "content", "Content", "CodeContent")
+func writeAsNewFile(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
+	raw, ok := firstStrPresent(input, t.Content...)
 	if !ok {
 		return nil
 	}
@@ -194,10 +152,9 @@ func writeAsNewFile(path string, input map[string]any, clipped bool) *Diff {
 	return &Diff{Path: path, Created: true, Numbered: true, Truncated: truncated, Hunks: addedLines(content)}
 }
 
-// editPair 是一处改动的新旧内容：old_string 和 new_string、Target 和 Replacement、TargetContent 和 ReplacementContent
-// 里两样都有的第一对。
-func editPair(m map[string]any) (oldText, newText string, ok bool) {
-	for _, pair := range [][2]string{{"old_string", "new_string"}, {"Target", "Replacement"}, {"TargetContent", "ReplacementContent"}} {
+// editPair 是一处改动的新旧内容：pairs（旧内容键、新内容键）里两样都有的第一对。
+func editPair(m map[string]any, pairs [][2]string) (oldText, newText string, ok bool) {
+	for _, pair := range pairs {
 		o, okOld := strPresent(m, pair[0])
 		n, okNew := strPresent(m, pair[1])
 		if okOld && okNew {
@@ -207,62 +164,57 @@ func editPair(m map[string]any) (oldText, newText string, ok bool) {
 	return "", "", false
 }
 
-func singleEditChange(path string, input map[string]any, clipped bool) *Diff {
-	oldRaw, newRaw, ok := editPair(input)
+func singleEditChange(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
+	oldRaw, newRaw, ok := editPair(input, t.Edits)
 	if !ok {
-		return nil
+		// 只给新内容（往笔记本里插一格）：整段是加上的
+		newRaw, ok := firstStrPresent(input, t.Content...)
+		if !ok {
+			return nil
+		}
+		newText, truncated := unclipText(newRaw, clipped)
+		return &Diff{Path: path, Truncated: truncated, Hunks: addedLines(newText)}
 	}
 	oldText, oldTrunc := unclipText(oldRaw, clipped)
 	newText, newTrunc := unclipText(newRaw, clipped)
-	return &Diff{Path: path, Truncated: oldTrunc || newTrunc, ReplaceAll: replaceAllOf(input),
+	return &Diff{Path: path, Truncated: oldTrunc || newTrunc, ReplaceAll: anyTrue(input, t.ReplaceAll),
 		Hunks: DiffHunks(oldText, newText, DefaultDiffContext)}
 }
 
-func notebookEditChange(path string, input map[string]any, clipped bool) *Diff {
-	if p := singleEditChange(path, input, clipped); p != nil {
-		return p
+func multiEditChange(t harnessdef.Tool, path string, input map[string]any, clipped bool) *Diff {
+	var edits []any
+	for _, key := range t.Chunks {
+		if edits, _ = input[key].([]any); len(edits) > 0 {
+			break
+		}
 	}
-	newRaw, ok := strPresent(input, "new_source")
-	if !ok {
-		return nil
-	}
-	newText, newTrunc := unclipText(newRaw, clipped)
-	if oldRaw, okOld := strPresent(input, "old_source"); okOld {
-		oldText, oldTrunc := unclipText(oldRaw, clipped)
-		return &Diff{Path: path, Truncated: oldTrunc || newTrunc, Hunks: DiffHunks(oldText, newText, DefaultDiffContext)}
-	}
-	return &Diff{Path: path, Truncated: newTrunc, Hunks: addedLines(newText)}
-}
-
-func multiEditChange(path string, input map[string]any, clipped bool) *Diff {
-	edits, _ := input["edits"].([]any)
-	if len(edits) == 0 {
-		edits, _ = input["ReplacementChunks"].([]any)
-	}
-	p := &Diff{Path: path, ReplaceAll: replaceAllOf(input)}
+	p := &Diff{Path: path, ReplaceAll: anyTrue(input, t.ReplaceAll)}
 	for _, elem := range edits {
 		m, ok := elem.(map[string]any)
 		if !ok {
 			continue
 		}
-		oldRaw, _ := firstStrPresent(m, "old_string", "TargetContent")
-		newRaw, _ := firstStrPresent(m, "new_string", "ReplacementContent")
+		oldRaw, newRaw, ok := editPair(m, t.Edits)
+		if !ok {
+			continue
+		}
 		oldText, oldTrunc := unclipText(oldRaw, clipped)
 		newText, newTrunc := unclipText(newRaw, clipped)
 		p.Truncated = p.Truncated || oldTrunc || newTrunc
-		p.ReplaceAll = p.ReplaceAll || replaceAllOf(m)
+		p.ReplaceAll = p.ReplaceAll || anyTrue(m, t.ReplaceAll)
 		p.Hunks = append(p.Hunks, DiffHunks(oldText, newText, DefaultDiffContext)...)
 	}
 	return p
 }
 
-func replaceAllOf(m map[string]any) bool {
-	return boolOf(m, "replace_all") || boolOf(m, "ReplaceAll") || boolOf(m, "AllowMultiple")
-}
-
-func boolOf(m map[string]any, key string) bool {
-	v, _ := m[key].(bool)
-	return v
+// anyTrue：m 里 keys 有一个是 true。
+func anyTrue(m map[string]any, keys []string) bool {
+	for _, key := range keys {
+		if v, _ := m[key].(bool); v {
+			return true
+		}
+	}
+	return false
 }
 
 func unclipText(text string, clipped bool) (string, bool) {
