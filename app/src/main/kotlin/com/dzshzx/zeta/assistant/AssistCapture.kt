@@ -74,15 +74,20 @@ internal constructor(
 
     /** 收一份应用内容（VoiceInteractionSession.onHandleAssist，主线程）。读界面树放到后台线程。 */
     internal fun acceptAssist(context: Context, state: VoiceInteractionSession.AssistState) {
-        if (closed || state.index in received) return
-        received += state.index
-        expected = maxOf(expected, state.count.coerceIn(1, MAX_ACTIVITIES))
-        if (received.size > MAX_ACTIVITIES && !state.isFocused) return finishAssist()
-        reading++
         val app = context.applicationContext
+        acceptAssist(state.index, state.count, state.isFocused) { AssistReader.read(app, state) }
+    }
+
+    /** 收第 [index] 份（一共 [count] 份）应用内容，[read] 在后台线程上把它读出来。 */
+    internal fun acceptAssist(index: Int, count: Int, focused: Boolean, read: () -> ScreenApp?) {
+        if (closed || index in received) return
+        received += index
+        expected = maxOf(expected, count.coerceIn(1, MAX_ACTIVITIES))
+        if (received.size > MAX_ACTIVITIES && !focused) return finishAssist()
+        reading++
         thread(name = "zeta-assist-read", isDaemon = true) {
-            val read = runCatching {
-                AssistReader.read(app, state)
+            val screen = runCatching {
+                read()
             }
                 .onFailure {
                     DiagLog.warn(DiagTopic.App, "读应用内容出错：${it.javaClass.simpleName}")
@@ -90,7 +95,7 @@ internal constructor(
                 .getOrNull()
             main.post {
                 reading--
-                if (!closed && read != null) apps = merge(apps, read)
+                if (!closed && screen != null) apps = merge(apps, screen)
                 finishAssist()
             }
         }
