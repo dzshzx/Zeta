@@ -57,10 +57,10 @@ func TestRemoteUsesChatConnection(t *testing.T) {
 	if err != nil || d.Model != "sonnet" || d.PermissionMode != "plan" {
 		t.Fatalf("默认值：%+v %v", d, err)
 	}
-	r.Accounts.Refresh()
-	until("读到账号", func() bool { _, ok := r.Accounts.State(); return ok || r.Accounts.Problem() != "" })
-	if r.Accounts.Problem() != "" {
-		t.Fatal(r.Accounts.Problem())
+	r.AccountsFor("").Refresh()
+	until("读到账号", func() bool { _, ok := r.AccountsFor("").State(); return ok || r.AccountsFor("").Problem() != "" })
+	if r.AccountsFor("").Problem() != "" {
+		t.Fatal(r.AccountsFor("").Problem())
 	}
 	if got := link.Methods(); !slices.Equal(got, []string{"config.defaults.read", "accounts.list"}) {
 		t.Fatalf("发的请求：%v", got)
@@ -116,8 +116,8 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 	f, until := queuedFixture(t)
 	r := f.hub.Remote(f.id)
 	quota(f.link())
-	r.Quota.Refresh(true)
-	until("取完额度", func() bool { return !r.Quota.Refreshing() })
+	r.QuotaFor("").Refresh(true)
+	until("取完额度", func() bool { return !r.QuotaFor("").Refreshing() })
 	if got := f.link().Took(); len(got) != 2 || got[0].Method != "quota.get" || got[1].Method != "quota.usage" ||
 		got[1].JSON() != `{"response":null}` {
 		t.Fatalf("没有对话时：%+v", got)
@@ -133,8 +133,8 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 		t.Fatal("录的这一段里进程应该开着")
 	}
 	quota(f.link())
-	r.Quota.Refresh(true)
-	until("取完额度", func() bool { return !r.Quota.Refreshing() })
+	r.QuotaFor("").Refresh(true)
+	until("取完额度", func() bool { return !r.QuotaFor("").Refreshing() })
 	if got := f.link().Methods(); !slices.Equal(got, []string{"quota.get", "conv.quota", "quota.usage"}) {
 		t.Fatalf("有对话时：%v", got)
 	}
@@ -153,8 +153,8 @@ func TestQuotaAsksOpenProcess(t *testing.T) {
 		}
 		return json.RawMessage(`{"snapshot":null,"fresh":true}`), nil
 	})
-	r.Quota.Refresh(true)
-	until("取完额度", func() bool { return !r.Quota.Refreshing() })
+	r.QuotaFor("").Refresh(true)
+	until("取完额度", func() bool { return !r.QuotaFor("").Refreshing() })
 	if got := f.link().Took(); len(got) != 3 || got[0].Method != "quota.get" || got[1].Method != "conv.quota" ||
 		got[2].Method != "quota.usage" || got[2].JSON() != `{"response":null}` {
 		t.Fatalf("借的进程先结束时：%+v", got)
@@ -196,7 +196,7 @@ func TestOptionsFollowDeviceSettings(t *testing.T) {
 	}
 	f.hub.NewChat()
 	open := f.link().Took()[0]
-	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","options":{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"70"},"compact_percent":70,"desk":true,"image_refs":true}}` {
+	if open.Method != "conv.open" || open.JSON() != `{"conv":"w1","cwd":"/home/box","harness":"claude","options":{"env":{"CLAUDE_AUTOCOMPACT_PCT_OVERRIDE":"70"},"compact_percent":70,"desk":true,"image_refs":true}}` {
 		t.Fatalf("打开：%s %s", open.Method, open.JSON())
 	}
 	if err := dev.SetAutoCompact(false); err != nil {
@@ -224,13 +224,13 @@ func TestQuotaSkipsRelay(t *testing.T) {
 		return json.RawMessage(`{"snapshot":null,"relay":"cpa"}`), nil
 	})
 	for range 2 {
-		r.Quota.Refresh(true)
-		until("取完额度", func() bool { return !r.Quota.Refreshing() })
+		r.QuotaFor("").Refresh(true)
+		until("取完额度", func() bool { return !r.QuotaFor("").Refreshing() })
 	}
 	if got := f.link().Methods(); !slices.Equal(got, []string{"quota.get", "quota.get"}) {
 		t.Fatalf("在用中转时：%v", got)
 	}
-	if r.Quota.Subscribed() || r.Quota.Relay() != "cpa" {
-		t.Fatalf("%q", r.Quota.Relay())
+	if r.QuotaFor("").Subscribed() || r.QuotaFor("").Relay() != "cpa" {
+		t.Fatalf("%q", r.QuotaFor("").Relay())
 	}
 }

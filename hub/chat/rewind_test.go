@@ -92,7 +92,7 @@ func TestForkHoldsTheNewConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := link.took()
-	if len(got) != 2 || got[1].params != `{"conv":"w2","cwd":"/h/p","key":"c7","options":{"auto_title":true,"compact_percent":80}}` {
+	if len(got) != 2 || got[1].params != `{"conv":"w2","cwd":"/h/p","harness":"claude","key":"c7","options":{"auto_title":true,"compact_percent":80}}` {
 		t.Fatalf("重新打开：%v", got)
 	}
 

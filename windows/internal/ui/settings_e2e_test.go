@@ -27,8 +27,8 @@ func TestSettingsThroughServe(t *testing.T) {
 
 	f.click(t, "设置")
 	r := f.hub.Remote(f.host.ID)
-	f.until(t, "读到账号", func() bool { _, ok := r.Accounts.State(); return ok || r.Accounts.Problem() != "" })
-	if p := r.Accounts.Problem(); p != "" {
+	f.until(t, "读到账号", func() bool { _, ok := r.AccountsFor("").State(); return ok || r.AccountsFor("").Problem() != "" })
+	if p := r.AccountsFor("").Problem(); p != "" {
 		t.Fatalf("账号没读成：%s", p)
 	}
 	f.app.device = f.host.ID

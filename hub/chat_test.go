@@ -142,7 +142,7 @@ func TestNewChatChecksTheWorkingDirectory(t *testing.T) {
 	if c == nil || !c.Fresh() || c.Conv == nil || c.CwdProblem != "" || !slices.Equal(f.devices.Checked(), []string{x.Home}) {
 		t.Fatalf("新对话：%+v，查过 %v", c, f.devices.Checked())
 	}
-	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","options":{"auto_title":true,"desk":true,"image_refs":true}}` {
+	if calls := f.link().Took(); len(calls) != 1 || calls[0].JSON() != `{"conv":"w1","cwd":"`+x.Home+`","harness":"claude","options":{"auto_title":true,"desk":true,"image_refs":true}}` {
 		t.Fatalf("新对话的打开：%+v", calls)
 	}
 	// 进不去时照样打开，原因留给输入栏上方

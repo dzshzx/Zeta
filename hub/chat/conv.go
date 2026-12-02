@@ -104,12 +104,16 @@ const (
 	OutcomeInterrupted = "interrupted" // 进程意外没了
 )
 
+// newConversation：spec.Harness 只记调用方说了的工具（规范化过的名字），没说时留空，打开时照传，由核心按会话记录认
+// （列表外的会话不知道是哪种工具，补成默认工具会让核心照默认工具打开）；状态里的工具名补成默认工具，界面照它画。
 func newConversation(client *Client, name string, spec Spec) *Conversation {
-	h := sessionproto.NormalizeHarness(spec.Harness)
 	if spec.Choices.Harness != nil {
-		h = sessionproto.NormalizeHarness(*spec.Choices.Harness)
+		spec.Harness = *spec.Choices.Harness
 	}
-	spec.Harness = h
+	if spec.Harness != "" {
+		spec.Harness = sessionproto.NormalizeHarness(spec.Harness)
+	}
+	h := sessionproto.NormalizeHarness(spec.Harness)
 	spec.BeforeOpen = nil
 	return &Conversation{client: client, name: name, api: client.api.Conv(name), spec: spec,
 		state: State{Harness: h}, watched: map[Target]any{}, wake: make(chan struct{})}
@@ -202,9 +206,6 @@ func (c *Conversation) open(ctx context.Context) error {
 	if c.state.Session != "" {
 		spec.Session = c.state.Session
 	}
-	if c.state.Harness != "" {
-		spec.Harness = c.state.Harness
-	}
 	// 还没有会话号时按核心给的 key 接回核心里那一个（连接重建后），不另开一个：它可能正在回答第一条消息
 	key := ""
 	if spec.Session == "" {
@@ -212,13 +213,9 @@ func (c *Conversation) open(ctx context.Context) error {
 	}
 	drops := c.drops
 	c.mu.Unlock()
-	harness := ""
-	if sessionproto.NormalizeHarness(spec.Harness) == sessionproto.HarnessAgy {
-		harness = sessionproto.HarnessAgy
-	}
 	opts := MergeOptions(spec.Options, OpenOptions{Phone: spec.Phone, MCPConfig: spec.MCPConfig})
 	open := coreapi.OpenSpec{Session: spec.Session, File: spec.File, Key: key, Cwd: spec.Cwd, Title: spec.Title,
-		Harness: harness, Options: opts, Choices: spec.Choices}
+		Harness: spec.Harness, Options: opts, Choices: spec.Choices}
 	err := c.api.Open(ctx, open)
 	if err != nil && key != "" && !c.forked && !spec.KeyOnly && codeOf(err) == codeConversationGone {
 		// 按 key 接回的对话核心里已经没有了（没人拿着、闲着时被收掉）：照新对话打开，核心推来新的 key 后以后按新的接回

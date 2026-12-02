@@ -40,11 +40,11 @@ func TestRelayThroughServe(t *testing.T) {
 	}
 	f.click(t, "设置")
 	r := f.hub.Remote(f.host.ID)
-	f.until(t, "读到账号", func() bool { _, ok := r.Accounts.State(); return ok || r.Accounts.Problem() != "" })
+	f.until(t, "读到账号", func() bool { _, ok := r.AccountsFor("").State(); return ok || r.AccountsFor("").Problem() != "" })
 	f.app.device = f.host.ID
 	f.app.open(pageDevice)
 	f.app.openAccounts()
-	f.until(t, "账号页", func() bool { return f.shows("添加中转") && !r.Quota.Refreshing() })
+	f.until(t, "账号页", func() bool { return f.shows("添加中转") && !r.QuotaFor("").Refreshing() })
 
 	f.click(t, "添加中转")
 	f.until(t, "编辑页", func() bool { return f.shows("获取模型列表") })
@@ -65,8 +65,8 @@ func TestRelayThroughServe(t *testing.T) {
 	}
 	f.click(t, "E2E Model")
 	f.click(t, "保存")
-	f.until(t, "保存好", func() bool { return f.shows("e2e") && f.shows("添加中转") && r.Accounts.Working() == "" })
-	if p := r.Accounts.Problem(); p != "" {
+	f.until(t, "保存好", func() bool { return f.shows("e2e") && f.shows("添加中转") && r.AccountsFor("").Working() == "" })
+	if p := r.AccountsFor("").Problem(); p != "" {
 		t.Fatalf("没保存成：%s", p)
 	}
 	f.see(t, relay.URL+" · 默认模型 claude-e2e-1")
@@ -79,16 +79,16 @@ func TestRelayThroughServe(t *testing.T) {
 	f.until(t, "问换不换", func() bool { return f.shows("切换到中转 e2e？") })
 	f.clickButton(t, "切换", 0)
 	f.until(t, "换好", func() bool {
-		st, ok := r.Accounts.State()
-		return ok && r.Accounts.Working() == "" && st.CurrentRelay() != nil && !r.Quota.Refreshing()
+		st, ok := r.AccountsFor("").State()
+		return ok && r.AccountsFor("").Working() == "" && st.CurrentRelay() != nil && !r.QuotaFor("").Refreshing()
 	})
-	if p := r.Accounts.Problem(); p != "" {
+	if p := r.AccountsFor("").Problem(); p != "" {
 		t.Fatalf("没换成：%s", p)
 	}
-	r.Quota.Refresh(true) // 核心的 quota.get 报在用中转
-	f.until(t, "读完额度", func() bool { return !r.Quota.Refreshing() })
-	if r.Quota.Relay() != "e2e" || r.Quota.Shown() {
-		t.Fatalf("在用中转：relay %q，显示额度 %v", r.Quota.Relay(), r.Quota.Shown())
+	r.QuotaFor("").Refresh(true) // 核心的 quota.get 报在用中转
+	f.until(t, "读完额度", func() bool { return !r.QuotaFor("").Refreshing() })
+	if r.QuotaFor("").Relay() != "e2e" || r.QuotaFor("").Shown() {
+		t.Fatalf("在用中转：relay %q，显示额度 %v", r.QuotaFor("").Relay(), r.QuotaFor("").Shown())
 	}
 	f.see(t, "当前", "中转 e2e") // 中转那一行、设置侧栏那台的小字
 	if f.shows("订阅额度") || f.shows("刷新") {

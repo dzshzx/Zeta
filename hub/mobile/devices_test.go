@@ -178,8 +178,8 @@ func TestDeviceHint(t *testing.T) {
 	call[map[string]bool](t, c, "settings.open", nil)
 	until(t, c, changed, func() bool { // 账号和额度都读完：晚到的那份会改额度认的中转
 		r := c.hub.Remote(id)
-		_, loaded := r.Accounts.State()
-		return loaded && !r.Quota.Refreshing() && r.Quota.Relay() == "r1"
+		_, loaded := r.AccountsFor("").State()
+		return loaded && !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "r1"
 	})
 	if h := device(t, c, id); h.Relay != "r1" || h.Used != -1 {
 		t.Fatalf("在用中转 %+v", h)
@@ -187,8 +187,8 @@ func TestDeviceHint(t *testing.T) {
 	mu.Lock()
 	relay = ""
 	mu.Unlock()
-	c.Do(func() { c.hub.Remote(id).Quota.Refresh(true) })
-	until(t, c, changed, func() bool { r := c.hub.Remote(id); return !r.Quota.Refreshing() && r.Quota.Relay() == "" })
+	c.Do(func() { c.hub.Remote(id).QuotaFor("").Refresh(true) })
+	until(t, c, changed, func() bool { r := c.hub.Remote(id); return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "" })
 	if h := device(t, c, id); h.Relay != "" || h.Used != 42 {
 		t.Fatalf("在用订阅 %+v", h)
 	}

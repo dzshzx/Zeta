@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
 
@@ -43,8 +44,8 @@ func TestMobileDeviceHarnessAndSessionState(t *testing.T) {
 	call[map[string]bool](t, c, "settings.open", nil)
 	until(t, c, changed, func() bool {
 		r := c.hub.Remote(id)
-		_, loaded := r.AgyAccounts.State()
-		return loaded && !r.AgyQuota.Refreshing() && r.AgyQuota.Shown()
+		_, loaded := r.AccountsFor(sessionproto.HarnessAgy).State()
+		return loaded && !r.QuotaFor(sessionproto.HarnessAgy).Refreshing() && r.QuotaFor(sessionproto.HarnessAgy).Shown()
 	})
 	if got := device(t, c, id); got.DefaultHarness != "agy" || got.Used != 65 {
 		t.Fatalf("agy device hint: %+v", got)
@@ -178,7 +179,7 @@ func TestMobileAccountsHarnessRouting(t *testing.T) {
 	id := addBareDevice(t, c)
 	call[map[string]bool](t, c, "accounts.open", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
-		_, loaded := c.hub.Remote(id).AgyAccounts.State()
+		_, loaded := c.hub.Remote(id).AccountsFor(sessionproto.HarnessAgy).State()
 		return loaded
 	})
 	v := call[Accounts](t, c, "accounts", map[string]string{"id": id, "harness": "agy"})
@@ -187,13 +188,13 @@ func TestMobileAccountsHarnessRouting(t *testing.T) {
 	}
 	call[map[string]bool](t, c, "accounts.login", map[string]string{"id": id, "harness": "agy"})
 	until(t, c, changed, func() bool {
-		a := c.hub.Remote(id).AgyAccounts
+		a := c.hub.Remote(id).AccountsFor(sessionproto.HarnessAgy)
 		_, ok := a.Login()
 		return ok && a.Working() == ""
 	})
 	call[map[string]bool](t, c, "accounts.code", map[string]string{"id": id, "harness": "agy", "code": "http://localhost:43115/oauth-callback?code=4/0Axyz"})
 	until(t, c, changed, func() bool {
-		a := c.hub.Remote(id).AgyAccounts
+		a := c.hub.Remote(id).AccountsFor(sessionproto.HarnessAgy)
 		_, ok := a.Login()
 		return !ok && a.Working() == ""
 	})

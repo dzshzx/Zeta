@@ -414,7 +414,10 @@ func TestRelayHidesQuota(t *testing.T) {
 	f.until(t, "答完一轮", func() bool { return f.shows("上下文 0%") })
 	f.devices.Chat(x.ID).Took()
 	f.click(t, "上下文 0%")
-	f.until(t, "读完", func() bool { r := f.hub.Remote(x.ID); return !r.Quota.Refreshing() && r.Quota.Relay() == "cpa" })
+	f.until(t, "读完", func() bool {
+		r := f.hub.Remote(x.ID)
+		return !r.QuotaFor("").Refreshing() && r.QuotaFor("").Relay() == "cpa"
+	})
 	f.see(t, "上下文", "本对话累计 · 1 轮")
 	f.notSee(t, "订阅额度", "86%", "Max")
 	for _, c := range f.devices.Chat(x.ID).Took() {
