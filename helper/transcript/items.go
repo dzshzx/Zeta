@@ -119,7 +119,7 @@ type Step struct {
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图
 	// Patch：tool 是改文件的工具时 Claude Code 在结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号。
-	// 留给只认它的旧客户端；现在的客户端画 Diff
+	// 留给只认它的旧客户端（v0.7.32 及以前）；现在的客户端画 Diff。不再支持这些旧客户端时去掉它的 json 标签，留作 diffOf 的输入
 	Patch *Patch `json:"patch,omitempty"`
 	// Diff：tool 是改文件的工具时客户端该怎么画它改了什么，核心算好的（diff.go 的 diffOf），客户端照着画、不认工具名；
 	// 名字、参数、结果变了跟着重算，没改成（failed）时没有
@@ -147,7 +147,8 @@ type Image struct {
 	ReadFrom string `json:"read_from,omitempty"`
 }
 
-// Patch 是 Claude Code 在改文件的工具结果里给的改动（tool_use_result 的 structuredPatch）：Created 是新建了文件，Hunks 带文件里的真实行号。
+// Patch 是 Claude Code 在改文件的工具结果里给的改动（tool_use_result 的 structuredPatch；Antigravity 实时对话里桥按 ACP 的
+// diff 块补的也算，见 agybridge 的 buildToolPatch）：Created 是新建了文件，Hunks 带文件里的真实行号。
 type Patch struct {
 	Created bool   `json:"created,omitempty"`
 	Hunks   []Hunk `json:"hunks"`

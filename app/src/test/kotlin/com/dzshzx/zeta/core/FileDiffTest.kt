@@ -23,7 +23,7 @@ class FileDiffTest {
     }
 
     @Test
-    fun emptyPatchCountsNothing() {
+    fun emptyDiffCountsNothing() {
         val diff = FileDiff(created = true, hunks = emptyList(), path = "/w/new")
         assertEquals(0, diff.added)
         assertEquals(0, diff.removed)

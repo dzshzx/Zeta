@@ -228,10 +228,10 @@ func (ch *Chat) changeCard(c *ui.Context, id string, v *changeView, header bool)
 // changeBody 是卡片里的对比本身，长的底下带展开全部的一行。
 func changeBody(c *ui.Context, v *changeView) {
 	t := c.Theme()
-	p := v.change
+	d := v.change
 	if v.total == 0 {
 		note := locales.ChatNoChanges()
-		if p.Created {
+		if d.Created {
 			note = locales.ChatEmptyFile()
 		}
 		ui.Text(c, note).FontSize(12).TextColor(t.TextMuted).Padding(8, 10)
@@ -241,7 +241,7 @@ func changeBody(c *ui.Context, v *changeView) {
 	if v.long() {
 		expandToggle(c, v)
 	}
-	if p.Truncated {
+	if d.Truncated {
 		ui.Text(c, locales.ChatDiffClipped()).FontSize(11).TextColor(t.TextMuted).Padding(0, 10, 7, 10)
 	}
 }
@@ -249,17 +249,17 @@ func changeBody(c *ui.Context, v *changeView) {
 // changeHeader 是改动卡片顶上的一行（row 是折叠的触发区）：新建或修改的图标、文件名、改动方式、增删行数和展开箭头。
 func changeHeader(c *ui.Context, row ui.Element, v *changeView, progress float32) {
 	t := c.Theme()
-	p := v.change
+	d := v.change
 	ic := iconEdit
-	if p.Created {
+	if d.Created {
 		ic = iconFileAdd
 	}
-	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(p.Path).Children(func() {
+	row.FillWidth().Gap(7).AlignItems(ui.Center).Padding(7, 10).Cursor(ui.CursorPointer).Tooltip(d.Path).Children(func() {
 		ui.Icon(c, ic).FontSize(14).TextColor(inkOf(t).icon)
 		ui.Row(c).Grow(1).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, baseName(p.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
+			ui.Text(c, baseName(d.Path)).FontSize(13).FontWeight(500).TextColor(t.Text.Alpha(0.86)).SingleLine().
 				Ellipsis("…").Shrink(1)
-			if label := diffLabel(p); label != "" {
+			if label := diffLabel(d); label != "" {
 				ui.Text(c, label).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			}
 		})

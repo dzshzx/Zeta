@@ -10,9 +10,9 @@ import (
 	"github.com/egoist/mygo/ui/editor"
 )
 
-// diffCounts 是改动 p 增、删的行数和对比的总行数。
-func diffCounts(p *items.Diff) (added, removed, total int) {
-	for _, h := range p.Hunks {
+// diffCounts 是改动 d 增、删的行数和对比的总行数。
+func diffCounts(d *items.Diff) (added, removed, total int) {
+	for _, h := range d.Hunks {
 		for _, l := range h.Lines {
 			switch l.Kind {
 			case items.Added:
@@ -26,14 +26,14 @@ func diffCounts(p *items.Diff) (added, removed, total int) {
 	return added, removed, total
 }
 
-// diffLabel 是改动 p 的改动方式的说明；普通的改动没有。
-func diffLabel(p *items.Diff) string {
+// diffLabel 是改动 d 的改动方式的说明；普通的改动没有。
+func diffLabel(d *items.Diff) string {
 	switch {
-	case p.Created:
+	case d.Created:
 		return locales.ChatNewFile()
-	case p.Overwrite:
+	case d.Overwrite:
 		return locales.ChatRewritten()
-	case p.ReplaceAll:
+	case d.ReplaceAll:
 		return locales.ChatReplaceAll()
 	}
 	return ""
