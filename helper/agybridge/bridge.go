@@ -158,12 +158,16 @@ type bridge struct {
 	cumCacheRead  int64
 	cumCacheWrite int64
 
-	activeTasks       map[string]*bgTask
-	subagentTask      map[string]string
-	subagentLabels    map[string]string
-	asyncWatchRunning bool
-	asyncPollInterval time.Duration
-	deniedTools       []string
+	activeTasks map[string]*bgTask
+	// claimedSubagents：本会话里已认给某次 invoke_subagent 的子代理会话号，按参数反查时不再认给别的调用。
+	claimedSubagents map[string]bool
+	// unresolvedSubagents：完成时还没认出子代理的 invoke_subagent（结果还没写进父会话记录），由异步轮询接着找。
+	unresolvedSubagents []*unresolvedSubagent
+	subagentTask        map[string]string
+	subagentLabels      map[string]string
+	asyncWatchRunning   bool
+	asyncPollInterval   time.Duration
+	deniedTools         []string
 
 	promptSeq int
 	prompts   []*pendingPrompt
@@ -1775,6 +1779,8 @@ func (b *bridge) runClear(uuid string) {
 		b.contextNotes = nil
 		b.subagentTask = nil
 		b.subagentLabels = nil
+		b.claimedSubagents = nil
+		b.unresolvedSubagents = nil
 		b.subTools = nil
 		b.turnSeq = 0
 		if b.swarmReader != nil && oldSID != "" {
