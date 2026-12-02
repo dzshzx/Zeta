@@ -13,8 +13,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 第三方清单（[ThirdParty]）和仓里的实际情况一致：licensee 生成的 Maven 清单都认得出许可证、要的版权行都有； 手写的条目对得上
- * helper/go.mod、gradle/libs.versions.toml、字体文件和从 Eta 拷来的文件；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
+ * 第三方清单（[ThirdParty]）和仓里的实际情况一致：licensee 生成的 Maven 清单都认得出许可证、要的版权行都有； 手写的条目对得上 仓根
+ * go.mod、依赖白名单、gradle/libs.versions.toml、字体文件和从 Eta 拷来的文件；每种许可证的全文都在 assets 里； 仓根 THIRD_PARTY.md
  * 和应用里显示的是同一份。升级依赖、加依赖后这里失败时，照失败信息改 ThirdParty.kt 或重新生成 THIRD_PARTY.md。
  *
  * 跑在 Robolectric 里，读的是这个变体合并后的 assets（含构建时生成的 licenses/artifacts.json 和 GPL 全文）。
@@ -118,15 +118,19 @@ class ThirdPartyTest {
         )
     }
 
-    /** helper/go.mod：Go 版本和 Go 标准库那条一致；require 的每个第三方模块在 GO_MODULES 里各有一条，版本相同（本仓的模块不算）。 */
+    /** 仓根 go.mod 与 helper/go-deps-allowlist.txt：Go 版本和 Go 标准库一致；GO_MODULES 成员和版本与白名单、go.mod 对齐。 */
     @Test
     fun goModulesMatchGoMod() {
-        val mod = GoMod.parse(File(repo, "helper/go.mod").readText())
+        val mod = GoMod.parse(File(repo, "go.mod").readText())
         val stdlib = ThirdParty.BUNDLED.single { it.name == "Go 标准库与运行时" }
-        assertEquals("Go 标准库那条的版本照 helper/go.mod 的 go 行", mod.go, stdlib.version)
+        assertEquals("Go 标准库那条的版本照仓根 go.mod 的 go 行", mod.go, stdlib.version)
+        val helperExternal = allowlistExternal("helper/go-deps-allowlist.txt")
+        val expected = helperExternal.associateWith { name ->
+            mod.require[name] ?: error("仓根 go.mod 里没有 $name")
+        }
         assertEquals(
-            "ThirdParty.GO_MODULES 和 helper/go.mod 的 require",
-            mod.require.filterKeys { !it.startsWith("github.com/dzshzx/Zeta/") },
+            "ThirdParty.GO_MODULES 和 helper/go-deps-allowlist.txt、仓根 go.mod 的版本一致",
+            expected,
             ThirdParty.GO_MODULES.associate { it.name to it.version },
         )
         for (c in ThirdParty.GO_MODULES) assertTrue(
@@ -136,35 +140,25 @@ class ThirdPartyTest {
     }
 
     /**
-     * hub/go.mod：zeta-hub（带 no_embed_assets no_mathtex 标签）直接 require 的第三方模块都在 GO_MODULES 或
-     * ZETA_HUB_MODULES 里且版本相同（排除本仓模块与未链接的 wazero）。
+     * 仓根 go.mod 与 hub/go-deps-allowlist.txt：zeta-hub（带 no_embed_assets no_mathtex 标签）在 GO_MODULES
+     * 之外链接的第三方模块与白名单减去不链接的排除项一致，版本取自仓根 go.mod；排除项不在白名单里时测试失败。
      */
     @Test
     fun zetaHubModulesMatchGoMod() {
-        val mod = GoMod.parse(File(repo, "hub/go.mod").readText())
-        assertEquals(
-            "hub/go.mod 的 go 行和 helper/go.mod 的一样",
-            GoMod.parse(File(repo, "helper/go.mod").readText()).go,
-            mod.go,
+        val mod = GoMod.parse(File(repo, "go.mod").readText())
+        val hubExternal = allowlistExternal("hub/go-deps-allowlist.txt")
+        val androidExcluded = setOf("github.com/tetratelabs/wazero", "golang.org/x/sys")
+        for (excluded in androidExcluded) assertTrue(
+            "安卓版中枢的排除项 $excluded 已经不在 hub/go-deps-allowlist.txt 里，删掉排除项",
+            excluded in hubExternal,
         )
-        val listed =
-            (ThirdParty.GO_MODULES + ThirdParty.ZETA_HUB_MODULES).associate {
-                it.name to it.version
+        val helperNames = ThirdParty.GO_MODULES.map(Component::name).toSet()
+        val extra =
+            (hubExternal - androidExcluded - helperNames).associateWith { name ->
+                mod.require[name] ?: error("仓根 go.mod 里没有 $name")
             }
-        val directExternal =
-            mod.require.filterKeys { name ->
-                name !in mod.indirect &&
-                    !name.startsWith("github.com/dzshzx/Zeta/") &&
-                    name != "github.com/tetratelabs/wazero"
-            }
-        for ((name, version) in directExternal) {
-            assertEquals("hub/go.mod 的 $name 版本要和 ThirdParty 清单一致", version, listed[name])
-        }
-        val extra = directExternal.filterKeys {
-            it !in ThirdParty.GO_MODULES.map(Component::name)
-        }
         assertEquals(
-            "ThirdParty.ZETA_HUB_MODULES 和 hub/go.mod 额外直接 require 的一致",
+            "ThirdParty.ZETA_HUB_MODULES 和 hub/go-deps-allowlist.txt（减 GO_MODULES 与安卓排除项）一致",
             extra,
             ThirdParty.ZETA_HUB_MODULES.associate { it.name to it.version },
         )
@@ -173,6 +167,15 @@ class ThirdPartyTest {
             c in ThirdParty.BUNDLED,
         )
     }
+
+    private fun allowlistExternal(path: String): Set<String> =
+        File(repo, path)
+            .readLines()
+            .map(String::trim)
+            .filter {
+                it.isNotEmpty() && !it.startsWith("#") && !it.startsWith("github.com/dzshzx/Zeta/")
+            }
+            .toSet()
 
     /** gradle/libs.versions.toml：RaTeX 的版本（KaTeX 字体、原生库里的 Rust 代码两条照它核对过）。 */
     @Test
@@ -269,27 +272,18 @@ class ThirdPartyTest {
     }
 }
 
-/** go.mod 里本测试要的：go 行的版本，require 的模块和版本（单行和括号块两种写法都认，`// indirect` 也算，另记在 [indirect]）。 */
+/** go.mod 里本测试要的：go 行的版本，require 的模块和版本（单行和括号块两种写法都认）。 */
 private data class GoMod(
     val go: String,
     val require: Map<String, String>,
-    val indirect: Set<String>,
 ) {
     companion object {
         fun parse(text: String): GoMod {
             var go = ""
             val require = linkedMapOf<String, String>()
-            val indirect = mutableSetOf<String>()
             var inBlock = false
             for (raw in text.lines()) {
                 val line = raw.substringBefore("//").trim()
-                if (raw.substringAfter("//", "").trim() == "indirect")
-                    line
-                        .removePrefix("require ")
-                        .trim()
-                        .split(Regex("""\s+"""))
-                        .firstOrNull()
-                        ?.let(indirect::add)
                 when {
                     line.startsWith("go ") -> go = line.removePrefix("go ").trim()
                     line == "require (" -> inBlock = true
@@ -302,7 +296,7 @@ private data class GoMod(
                         }
                 }
             }
-            return GoMod(go, require, indirect)
+            return GoMod(go, require)
         }
     }
 }

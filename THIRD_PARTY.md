@@ -7,7 +7,7 @@ Zeta 本身按 GPL-3.0 授权（[LICENSE](LICENSE)），Copyright © 2026 dzshzx
 这份文件由单元测试 `ThirdPartyTest` 生成，不手改。依赖或条目变了以后测试会失败，照它的提示把 `app/build/THIRD_PARTY.md` 拷过来。
 
 - 「随包的其他组件」是手写的条目，在 `app/src/main/kotlin/com/dzshzx/zeta/core/about/ThirdParty.kt`。
-  测试核对它们和仓里的实际情况一致：`helper/go.mod`、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，从 Eta 拷来的文件还在。
+  测试核对它们和仓里的实际情况一致：仓根 `go.mod`、依赖白名单、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，从 Eta 拷来的文件还在。
 - 「依赖库」由 [licensee](https://github.com/cashapp/licensee) 在构建时从运行时依赖生成，打进 APK 的 `assets/licenses/artifacts.json`。
   许可证的允许名单在 `app/build.gradle.kts`，不在名单里或认不出的构建失败；POM 只写了网址的许可证和补上的版权行在 `ThirdParty.kt`。
 

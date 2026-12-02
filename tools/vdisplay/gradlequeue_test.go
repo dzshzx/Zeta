@@ -13,7 +13,7 @@ import (
 // started-<名字>，等 release-<名字> 出现才退出，所以测试能控制每个构建占着名额多久。
 func gradleRepo(t *testing.T) string {
 	t.Helper()
-	script, err := os.ReadFile(filepath.Join("testdata", "gradle"))
+	script, err := os.ReadFile(filepath.Join("..", "gradle"))
 	if err != nil {
 		t.Fatal(err)
 	}

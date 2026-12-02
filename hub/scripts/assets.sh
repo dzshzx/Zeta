@@ -8,8 +8,8 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 out=$root/hub/assets/gen
 rm -rf "$out"
 mkdir -p "$out"
-# zeta-helper 的构建序号（main.build）：helper/ 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
-build=$(git -C "$root" log -1 --format=%ct -- helper 2>/dev/null || true)
+# zeta-helper 的构建序号（main.build）：helper/、cli/ 与仓根 go.mod/go.sum 最后一次提交的时刻，同 build.gradle.kts 的 helperBuild
+build=$(git -C "$root" log -1 --format=%ct -- helper cli go.mod go.sum 2>/dev/null || true)
 for arch in arm64 amd64; do
   (
     cd "$root/helper"
@@ -40,7 +40,7 @@ tar -xzf "$tgz" -C "$out/ratex/fonts" --strip-components=2 --wildcards 'package/
 
 # 第三方许可证全文，关于页列它们（windows/internal/ui/about、iOS 的 hub/mobile/diag.go）：Windows 程序链接的模块（按 windows/amd64 编的 windows/ 全部包）记作 app，
 # 带到主机上的 zeta-helper 链接的（按 linux 编的 helper/，含它链接的 cli/ 里的包）记作 host，各取模块目录里的许可证文件（包所在目录里另有许可证的，那个包单列一项）；
-# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（经 replace 引用的 helper、cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
+# 两边都静态链接 Go 标准库和运行时，取 GOROOT 的 LICENSE；Zeta 自己的是仓根 LICENSE（主模块与经 replace 引用的 cli 等本仓模块也是 Zeta 自己的，不另列）。index.tsv 一行一项：用在哪、模块、版本、文件名。
 lic=$out/licenses
 mkdir -p "$lic"
 cp "$root/LICENSE" "$lic/Zeta"

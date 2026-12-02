@@ -29,7 +29,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: hub/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: 放好嵌进核心的东西
@@ -64,7 +64,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: hub/go.mod
+          go-version-file: go.mod
           cache: false
 
       # 镜像里装着几个 Xcode（/Applications/Xcode_<版本>.app），挑版本最高的正式版：名字里只有数字和点，beta、RC 名字里带字母

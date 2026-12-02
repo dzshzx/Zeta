@@ -55,11 +55,11 @@ jobs:
           java-version: '25'
           cache: ${{ runner.environment == 'github-hosted' && 'gradle' || '' }}
 
-      # 版本只认 helper/go.mod 的 go 行（tools/release/go.mod 相同），检查断言 go env GOVERSION 与之相等
+      # 版本只认仓根 go.mod 的 go 行（cli/go.mod 相同），检查断言 go env GOVERSION 与之相等
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: helper/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: 全量检查

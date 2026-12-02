@@ -30,22 +30,14 @@ func TestSourceAndCreditsOpenLinks(t *testing.T) {
 	}
 }
 
-// 鸣谢里的 Go 依赖就是 windows/go.mod 和它经 replace 链接的 hub/go.mod、client/go.mod 直接依赖的第三方模块（仓里的 hub、client、helper 除外）：
+// 鸣谢里的 Go 依赖就是仓根 go.mod 直接依赖的第三方模块（仓里的 cli 除外）：
 // 加了、去掉一个直接依赖而鸣谢没跟着改，这里失败。COUI 2 那一项靠图标还照搬着 coui-icons，图标换掉时也失败。
 func TestCreditsMatchGoMod(t *testing.T) {
-	var direct []string
-	// hub/、client/ 的 go.mod 经 windows/testdata 里指过去的符号链接读：模块目录外的路径 go test 的缓存不认
-	for _, path := range []string{"../../../go.mod", "../../../testdata/hub/go.mod", "../../../testdata/client/go.mod"} {
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, m := range directRequires(string(data)) {
-			if !slices.Contains(direct, m) {
-				direct = append(direct, m)
-			}
-		}
+	data, err := os.ReadFile("../../../../go.mod")
+	if err != nil {
+		t.Fatal(err)
 	}
+	direct := directRequires(string(data))
 	if len(direct) == 0 {
 		t.Fatal("go.mod 里没读出直接依赖")
 	}

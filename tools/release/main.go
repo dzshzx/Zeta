@@ -1,5 +1,5 @@
 // release：Zeta 的发版工具，由 .github/workflows/release.yml 调用（发版经 fleet-state 的 rollout release Zeta 派发它），做法与出错后怎么办见 docs/release.md。
-// 在仓里任何目录下运行都行：它往上找仓根（有 tools/release/go.mod 的那一层），读 release/ 下登记的签名证书与 lineage。
+// 在仓里任何目录下运行都行：它往上找仓根（有 go.mod 且有 tools/release 目录的那一层），读 release/ 下登记的签名证书与 lineage。
 //
 //	next-version -bump patch|minor|major -branch <默认分支> [-dry-run]
 //	    这次发版的版本：最高的纯 vX.Y.Z tag 按 bump 升一档；这个提交已发过版就失败，有 tag 没发布就续发。

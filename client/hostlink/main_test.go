@@ -15,8 +15,8 @@ import (
 // testName 是测试里 Zeta 在那边的目录名（ZETA_NAME）；用哪个都行，客户端各自定。
 const testName = "zeta-test"
 
-// helperSource 是仓里的 helper/，经 client/testdata 里的符号链接找：这样 go test 的缓存认得它（见 testinput）。
-var helperSource = filepath.Join("..", "testdata", "helper")
+// helperSource 是仓里的 helper/ 目录。
+var helperSource = filepath.Join("..", "..", "helper")
 
 // helperBinaries 是测试前从仓里的 helper/ 编出的 zeta-helper（linux 的 arm64、amd64 两份，编法同 hub/scripts/assets.sh），
 // 装程序、订阅会话列表、serve 重连的测试在 sshtest 的设备上真跑它。
@@ -59,7 +59,7 @@ func buildHelper(dir string) (map[string][]byte, error) {
 
 // helperRead 打开一遍 helper 和它链接的 cli/ 的源码：TestMain 编它时 go test 的缓存还没开始记，测试用到它时在这里补上。
 var helperRead = sync.OnceValue(func() error {
-	return errors.Join(testinput.Tree(helperSource), testinput.Tree(filepath.Join("..", "testdata", "cli")))
+	return errors.Join(testinput.Tree(helperSource), testinput.Tree(filepath.Join("..", "..", "cli")))
 })
 
 // testHelper 是编好的 zeta-helper。

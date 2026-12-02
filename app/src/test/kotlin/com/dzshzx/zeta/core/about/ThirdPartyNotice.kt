@@ -21,7 +21,7 @@ internal object ThirdPartyNotice {
             "- 「随包的其他组件」是手写的条目，在 `app/src/main/kotlin/com/dzshzx/zeta/core/about/ThirdParty.kt`。",
         )
         appendLine(
-            "  测试核对它们和仓里的实际情况一致：`helper/go.mod`、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，从 Eta 拷来的文件还在。",
+            "  测试核对它们和仓里的实际情况一致：仓根 `go.mod`、依赖白名单、`gradle/libs.versions.toml` 里的版本，字体文件里的版权和版本，从 Eta 拷来的文件还在。",
         )
         appendLine(
             "- 「依赖库」由 [licensee](https://github.com/cashapp/licensee) 在构建时从运行时依赖生成，打进 APK 的 `assets/licenses/artifacts.json`。",

@@ -5005,6 +5005,20 @@ func (msgs Messages) AboutCreditImage() string {
 	return Catalog.Format(msgs.locale, "aboutCreditImage", nil)
 }
 
+// AboutCreditText says "界面多语言文本与字符编码处理（BSD-3-Clause）"
+// in the language the app shows.
+//
+// 关于页鸣谢里 Go x/text 的介绍。
+func AboutCreditText() string { return In(i18n.Locale()).AboutCreditText() }
+
+// AboutCreditText says "界面多语言文本与字符编码处理（BSD-3-Clause）"
+// in the language of msgs.
+//
+// 关于页鸣谢里 Go x/text 的介绍。
+func (msgs Messages) AboutCreditText() string {
+	return Catalog.Format(msgs.locale, "aboutCreditText", nil)
+}
+
 // AboutCreditCoui says "部分图标取自其图标库 coui-icons（Apache-2.0）"
 // in the language the app shows.
 //

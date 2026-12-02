@@ -5,7 +5,7 @@ struct AboutView: View {
     @Environment(AppModel.self) private var model
     @State private var about: AboutInfo?
 
-    /// 鸣谢：iOS 版参照和依靠的项目，只列 iOS 版实际用到的（Go 依赖照 hub/go.mod 里核心桥链接的）。
+    /// 鸣谢：iOS 版参照和依靠的项目，只列 iOS 版实际用到的（Go 依赖照仓根 go.mod 里核心桥链接的）。
     private static let credits: [Credit] = [
         Credit(
             name: "Eta", summary: "早期参考项目，部分代码改写自此项目（GPL-3.0）",

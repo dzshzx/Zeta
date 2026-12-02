@@ -1984,6 +1984,10 @@
   "@aboutCreditImage": {
     "description": "关于页鸣谢里 Go x/image 的介绍。"
   },
+  "aboutCreditText": "界面多语言文本与字符编码处理（BSD-3-Clause）",
+  "@aboutCreditText": {
+    "description": "关于页鸣谢里 Go x/text 的介绍。"
+  },
   "aboutCreditCoui": "部分图标取自其图标库 coui-icons（Apache-2.0）",
   "@aboutCreditCoui": {
     "description": "关于页鸣谢里 COUI 2 的介绍。"
