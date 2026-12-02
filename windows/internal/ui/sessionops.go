@@ -429,7 +429,7 @@ func endConfirmSummary(list []hostlink.Session, busy bool, o *sessionproto.Occup
 	case list[0].External:
 		place := locales.SessionEndElsewhere()
 		if o != nil {
-			place = cmp.Or(chatpage.OccupantPlace(o.App, o.Device, o.Local), place)
+			place = cmp.Or(chatpage.OccupantPlace(*o), place)
 		}
 		what = cjkSpaced(locales.SessionEndExternal(place))
 	case busy:

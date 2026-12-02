@@ -271,6 +271,11 @@ func TestMcpServers(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.press("打开MCP 服务器")
 	f.see("暂无 MCP 服务器")
+	// 账号的连接器用核心给的显示名，标题、说明照工具描述的短名和网站
+	f.see("Claude 账号的连接器", "Gmail", "由 claude.ai 管理，此处仅可查看。")
+	if f.tt.HasText("claude.ai Gmail") {
+		t.Errorf("连接器名带着前缀：%q", f.tt.Texts())
+	}
 	f.click("添加服务器")
 	f.typeInto("名称", "bad name")
 	f.typeInto("服务器地址", "https://mcp.invalid/mcp")

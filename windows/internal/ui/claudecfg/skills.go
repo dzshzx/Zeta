@@ -2,15 +2,17 @@ package claudecfg
 
 import (
 	"context"
+	"strings"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 )
 
-// Skills：~/.claude/skills 下每个含 SKILL.md 的文件夹是一个 Skill。开关写的是 Claude Code 自己的 skillOverrides，
-// 和它的 /skills 菜单一样，文件不动。账号同步的只列出来。
+// Skills：工具的 Skill 目录（工具描述的 files.skills）下每个含 SKILL.md 的文件夹是一个 Skill。能单独启停的（caps.skill_toggle），
+// 开关写进工具自己的设置，文件不动。账号同步的、别的目录里的只列出来。
 
 type skillsState struct {
 	data      *coreapi.Skills
@@ -103,14 +105,31 @@ func (p *Page) skillsPage(c *ui.Context) {
 	p.skillDialogs(c)
 }
 
+// userSkillsFooter 是用户安装那一组的说明：装在哪（files.skills）；能单独启停 Skill（caps.skill_toggle）时再说停用的后果。
+func userSkillsFooter(h sessionproto.HarnessInfo) string {
+	toggle := ""
+	if h.Caps.SkillToggle {
+		toggle = locales.ClaudecfgSkillsToggleNote(h.Names.Short)
+	}
+	return strings.TrimSpace(locales.ClaudecfgSkillsUserFooter(h.Files.Skills, toggle))
+}
+
+// readonlySkillsHeader 是只读的那一组（count 个）的标题和说明：工具描述有账号的网站（names.site）时是账号同步来的，在那个网站上管；
+// 没有时是别的目录里的，说明列出描述里的只读目录（files.readonly_skills），没有就不说。
+func readonlySkillsHeader(h sessionproto.HarnessInfo, count int) (title, footer string) {
+	switch {
+	case h.Names.Site != "":
+		return locales.ClaudecfgSkillsSynced(count), managedOn(h.Names.Site)
+	case len(h.Files.ReadonlySkills) > 0:
+		dirs := strings.Join(h.Files.ReadonlySkills, locales.ClaudecfgListSeparator())
+		return locales.ClaudecfgSkillsOther(count), locales.ClaudecfgSkillsReadonlyFooter(dirs)
+	}
+	return locales.ClaudecfgSkillsOther(count), ""
+}
+
 func (p *Page) userSkills(c *ui.Context) {
 	s := &p.skills
-	h := p.harness()
-	footer := locales.ClaudecfgSkillsUserFooter(h.Files.Skills, h.Names.Short)
-	if !h.Caps.SkillToggle {
-		footer = locales.ClaudecfgSkillsNoToggleFooter(h.Files.Skills, h.Names.Title)
-	}
-	widget.Group(c, locales.ClaudecfgSkillsUser(p.userSkillCount()), footer, func(l *widget.List) {
+	widget.Group(c, locales.ClaudecfgSkillsUser(p.userSkillCount()), userSkillsFooter(p.harness()), func(l *widget.List) {
 		switch {
 		case s.data == nil:
 			loadingRow(l, locales.CommonLoading())
@@ -130,7 +149,8 @@ func (p *Page) syncedSkills(c *ui.Context) {
 	if s.data == nil || len(s.data.Synced) == 0 {
 		return
 	}
-	widget.Group(c, locales.ClaudecfgSkillsSynced(len(s.data.Synced)), locales.ClaudecfgSkillsSyncedFooter(), func(l *widget.List) {
+	title, footer := readonlySkillsHeader(p.harness(), len(s.data.Synced))
+	widget.Group(c, title, footer, func(l *widget.List) {
 		for _, sk := range s.data.Synced {
 			item(l, sk.Name, clipLine(orNone(sk.Description), 90), func() {
 				if !sk.Enabled {

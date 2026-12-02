@@ -37,7 +37,11 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 	s := &p.sidecars
 	pageTitle(c, "Sidecars", p.back, nil)
 	body(c, "agy-sidecars", func() {
-		widget.Group(c, "Sidecars", locales.ClaudecfgAgySidecarsFooter(), func(l *widget.List) {
+		footer := ""
+		if file := p.harness().Files.Sidecars; file != "" { // 启停写的配置文件照工具描述（files.sidecars）
+			footer = locales.ClaudecfgAgySidecarsFooter(file)
+		}
+		widget.Group(c, "Sidecars", footer, func(l *widget.List) {
 			switch {
 			case !s.loaded:
 				loadingRow(l, locales.CommonLoading())

@@ -172,10 +172,11 @@ func (p *Page) mcpPage(c *ui.Context) {
 			}
 		})
 		if m.status != nil && len(m.status.Connectors) > 0 {
-			widget.Group(c, locales.ClaudecfgMcpConnectors(), locales.ClaudecfgManagedOnClaudeAi(), func(l *widget.List) {
+			names := p.harness().Names
+			widget.Group(c, locales.ClaudecfgMcpConnectors(names.Short), managedOn(names.Site), func(l *widget.List) {
 				for _, cn := range m.status.Connectors {
 					st := cn.State
-					valueItem(l, strings.TrimPrefix(cn.Name, "claude.ai "), stateLabel(&st))
+					valueItem(l, cn.Label, stateLabel(&st))
 				}
 			})
 		}
