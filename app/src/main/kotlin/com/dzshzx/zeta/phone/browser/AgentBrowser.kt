@@ -145,11 +145,7 @@ internal object AgentBrowser {
     private val op = ReentrantLock(true)
 
     /** 接管的闸门：工具线程在 [awaitGate] 里等，主线程开关。 */
-    private val gate = ReentrantLock()
-    private val gateChanged = gate.newCondition()
-    private var held = false
-    private var generation = 0
-    private var cancelReason = ""
+    private val gate = BrowserGate()
 
     private val idleRelease = Runnable { releaseIfIdle() }
 
@@ -602,25 +598,11 @@ internal object AgentBrowser {
     // ---- 接管 ----
 
     /** 用户接管着时等（工具线程上）。返回不该执行的原因，可以执行时返回 null。 */
-    private fun awaitGate(): String? = gate.withLock {
-        if (!held) return null
-        val mine = generation
-        var left = TimeUnit.MINUTES.toNanos(GATE_TIMEOUT_MINUTES)
-        while (held && generation == mine) {
-            if (left <= 0) {
-                return "用户接管了浏览器，$GATE_TIMEOUT_MINUTES 分钟内没有交还，这次操作没有执行。先别再用浏览器，在回复里告诉用户做到哪一步了"
-            }
-            left = gateChanged.awaitNanos(left)
-        }
-        if (generation != mine) cancelReason else null
-    }
+    private fun awaitGate(): String? = gate.await()
 
     private fun setControl(control: Boolean) {
         userControlling = control
-        gate.withLock {
-            held = control
-            gateChanged.signalAll()
-        }
+        gate.hold(control)
     }
 
     /** 用户在浏览器页上动手了（主线程上）：接管，Claude 的浏览器操作先等着。 */
@@ -635,14 +617,7 @@ internal object AgentBrowser {
     }
 
     /** 用户停止了这一轮：在闸门前等着的浏览器操作作废（任何线程）。几个对话共用一个浏览器，别的对话等着的也一并作废，它们会收到这句说明。 */
-    fun cancelWaiting(reason: String = "用户停止了操作，这次浏览器操作没有执行") {
-        gate.withLock {
-            if (!held) return
-            generation++
-            cancelReason = reason
-            gateChanged.signalAll()
-        }
-    }
+    fun cancelWaiting(reason: String = "用户停止了操作，这次浏览器操作没有执行") = gate.cancel(reason)
 
     // ---- 浏览器页的操作（主线程上） ----
 
@@ -1046,7 +1021,6 @@ internal object AgentBrowser {
     private const val LOAD_TIMEOUT_MS = 25_000L
     private const val SCRIPT_TIMEOUT_MS = 8_000L
     private const val MAIN_TIMEOUT_MS = 10_000L
-    private const val GATE_TIMEOUT_MINUTES = 30L
     private const val SHOT_QUALITY = 75
 
     /** 这么久没用、浏览器页也没开，就收掉 WebView。 */
