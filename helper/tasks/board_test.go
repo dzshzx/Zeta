@@ -264,26 +264,33 @@ func TestTaskJSON(t *testing.T) {
 	eq(t, "output JSON", string(data), `{"text":"","total_bytes":0,"truncated":false,"error":"x"}`)
 }
 
-// 记着的工具调用最多 64 个，满了丢最早的；同一个再记一次挪到最后。
+// 记着的工具调用最多 64 个，满了丢最早的：发起后台任务的调用已经丢了的，任务只有说明、没有命令。
+// 同一个调用再出现一次挪到最后，再满时先丢别的。
 func TestRememberedCallsAreBounded(t *testing.T) {
-	b := New()
-	var blocks []string
-	for i := range maxRemembered + 1 {
-		blocks = append(blocks, fmt.Sprintf(`{"type":"tool_use","id":"u%d","name":"Bash","input":{"command":"c%d"}}`, i, i))
+	calls := func(b *Board, ids ...int) {
+		var blocks []string
+		for _, i := range ids {
+			blocks = append(blocks, fmt.Sprintf(`{"type":"tool_use","id":"u%d","name":"Bash","input":{"command":"c%d"}}`, i, i))
+		}
+		b.see(`{"type":"assistant","message":{"content":[`+strings.Join(blocks, ",")+`]}}`, 0)
 	}
-	b.see(`{"type":"assistant","message":{"content":[`+strings.Join(blocks, ",")+`]}}`, 0)
-	if _, ok := b.calls.get("u0"); ok {
-		t.Error("最早的应当丢掉")
+	// commandOf：一个新的 Board 看过这些调用（0 到 64，再是 1，再是 65）以后，第 i 个调用起的后台任务的命令
+	commandOf := func(i int) string {
+		b := New()
+		var first []int
+		for n := range maxRemembered + 1 {
+			first = append(first, n)
+		}
+		calls(b, first...)
+		calls(b, 1)
+		calls(b, maxRemembered+1)
+		b.see(`{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"t","task_type":"local_bash","description":"d"}]}`, 0)
+		b.see(fmt.Sprintf(`{"type":"system","subtype":"task_started","task_id":"t","tool_use_id":"u%d","description":"d","task_type":"local_bash"}`, i), 0)
+		return single(t, b).Command
 	}
-	if _, ok := b.calls.get("u64"); !ok {
-		t.Error("最新的应当在")
+	for i, want := range map[int]string{0: "", 1: "c1", 2: "", 3: "c3", maxRemembered: "c64", maxRemembered + 1: "c65"} {
+		eq(t, fmt.Sprintf("u%d 起的任务的命令", i), commandOf(i), want)
 	}
-	b.calls.put("u1", call{name: "Bash"})
-	b.calls.put("new", call{name: "Bash"})
-	if _, ok := b.calls.get("u1"); !ok {
-		t.Error("再记一次的不该丢")
-	}
-	eq(t, "个数", len(b.calls.keys), maxRemembered)
 }
 
 // 停下的子代理被 SendMessage 续派：Claude Code 对同一个任务再发一次 task_started，带的是 SendMessage 调用（2.1.330 实测）。

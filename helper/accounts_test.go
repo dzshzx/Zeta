@@ -107,25 +107,58 @@ func TestServeAccounts(t *testing.T) {
 	}
 }
 
-// 入口可以并发调用（serve 把慢的请求放进 goroutine）。
+// 入口可以并发调用（serve 把慢的请求放进 goroutine）：同时来的请求各自答得和一个一个来时一样。
 func TestServeAccountsConcurrent(t *testing.T) {
 	e := accountsHome(t)
+	methods := []string{"accounts.list", "quota.get"}
+	answer := func(method string) (string, error) {
+		result, err := handleAccounts(context.Background(), e, method, "", nil)
+		if err != nil {
+			return "", err
+		}
+		data, err := json.Marshal(result)
+		return string(data), err
+	}
 	var wg sync.WaitGroup
-	errs := make(chan error, 8)
+	got := make(chan [2]string, 8*len(methods))
+	errs := make(chan error, 8*len(methods))
 	for range 8 {
 		wg.Go(func() {
-			if _, err := handleAccounts(context.Background(), e, "accounts.list", "", nil); err != nil {
-				errs <- err
-			}
-			if _, err := handleAccounts(context.Background(), e, "quota.get", "", nil); err != nil {
-				errs <- err
+			for _, m := range methods {
+				if a, err := answer(m); err != nil {
+					errs <- fmt.Errorf("%s：%w", m, err)
+				} else {
+					got <- [2]string{m, a}
+				}
 			}
 		})
 	}
 	wg.Wait()
 	close(errs)
+	close(got)
 	for err := range errs {
 		t.Error(err)
+	}
+	want := map[string]string{}
+	for _, m := range methods {
+		a, err := answer(m)
+		if err != nil {
+			t.Fatalf("%s：%v", m, err)
+		}
+		want[m] = a
+	}
+	if list := mustAccounts(t, e, "accounts.list", ``); currentName(list) != "claude" || len(list["accounts"].([]any)) != 1 {
+		t.Fatalf("list：%v", list)
+	}
+	n := 0
+	for g := range got {
+		n++
+		if g[1] != want[g[0]] {
+			t.Errorf("%s 并发时答的 %s，一个一个来时答的 %s", g[0], g[1], want[g[0]])
+		}
+	}
+	if n != 8*len(methods) {
+		t.Errorf("答了 %d 个，应为 %d", n, 8*len(methods))
 	}
 }
 
