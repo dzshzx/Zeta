@@ -112,7 +112,8 @@ private fun HostSubPage(
     onShowChat: () -> Unit,
 ) {
     when (shown) {
-        HostPage.DefaultEffort -> DefaultEffortScreen(hub = hub, backend = backend, onBack = close)
+        HostPage.DefaultEffort ->
+            DefaultEffortScreen(hub = hub, backend = backend, harness = harness, onBack = close)
         HostPage.Accounts ->
             AccountsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
         HostPage.Schedules ->
@@ -131,8 +132,10 @@ private fun HostSubPage(
             ToolPermissionsScreen(hub = hub, backend = backend, onBack = close, harness = harness)
         HostPage.AgySettings -> AgySettingsScreen(hub = hub, backend = backend, onBack = close)
         HostPage.AgyPlugins -> AgyPluginsScreen(hub = hub, backend = backend, onBack = close)
-        HostPage.AgyHooks -> AgyHooksScreen(hub = hub, backend = backend, onBack = close)
-        HostPage.AgySidecars -> AgySidecarsScreen(hub = hub, backend = backend, onBack = close)
+        HostPage.AgyHooks ->
+            AgyHooksScreen(hub = hub, backend = backend, harness = harness, onBack = close)
+        HostPage.AgySidecars ->
+            AgySidecarsScreen(hub = hub, backend = backend, harness = harness, onBack = close)
     }
 }
 
@@ -209,7 +212,14 @@ private fun hostDefaultsGroup(
             item { PerModelEffortPreference(hub, backend, harness, perModelEfforts) }
         }
         if (desc.caps.effort == HarnessCaps.EFFORT_FIXED) {
-            item { DefaultEffortEntry(hub, backend, onOpen = { onOpen(HostPage.DefaultEffort) }) }
+            item {
+                DefaultEffortEntry(
+                    hub,
+                    backend,
+                    harness,
+                    onOpen = { onOpen(HostPage.DefaultEffort) },
+                )
+            }
         }
         item { DefaultPermissionModePreference(hub, backend, harness) }
         if (desc.caps.toolPermission) {

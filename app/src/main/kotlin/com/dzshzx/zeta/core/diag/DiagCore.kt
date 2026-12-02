@@ -60,7 +60,8 @@ object DiagCore {
             val size = obj["size"]?.jsonPrimitive?.longOrNull ?: 0L
             val modified = obj["modified"]?.jsonPrimitive?.longOrNull ?: 0L
             val title = obj["title"]?.jsonPrimitive?.content?.trim().orEmpty()
-            parsed += LogFile(kind, path, size, modified, title)
+            val harness = obj["harness"]?.jsonPrimitive?.content?.trim().orEmpty()
+            parsed += LogFile(kind, path, size, modified, title, harness)
         }
         return parsed
             .distinctBy { it.path }

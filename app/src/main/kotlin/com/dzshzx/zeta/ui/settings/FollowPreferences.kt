@@ -10,7 +10,6 @@ import com.dzshzx.zeta.core.EffortLevels
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.core.hub.HubModelChoices
-import com.dzshzx.zeta.core.readableModelId
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModeTitle
@@ -105,7 +104,6 @@ internal fun ModelDropdownPreference(
             title = title,
             choices = grouped.latest,
             value = value,
-            unknown = ::readableModelId,
             followLabel = followLabel,
             summary = summary,
             enabled = enabled,
@@ -116,17 +114,14 @@ internal fun ModelDropdownPreference(
     val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
     val latestWithUnknown =
         remember(grouped.latest, known, value) {
-            val extra =
-                value
-                    ?.takeIf { v -> known.none { it.first == v } }
-                    ?.let { it to readableModelId(it) }
+            val extra = value?.takeIf { v -> known.none { it.first == v } }?.let { it to it }
             grouped.latest + listOfNotNull(extra)
         }
     val currentOnChange by rememberUpdatedState(onChange)
     val shownValue =
         remember(choices.models, value, followLabel) {
             if (value == null) followLabel
-            else choices.models.firstOrNull { it.value == value }?.label ?: readableModelId(value)
+            else choices.models.firstOrNull { it.value == value }?.label ?: value
         }
     DropdownValuePreference(
         title = title,

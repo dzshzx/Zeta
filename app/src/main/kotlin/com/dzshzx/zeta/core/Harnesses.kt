@@ -135,14 +135,29 @@ data class HarnessDesc(
     val cli: String = title,
     /** 终端里的命令（claude、agy） */
     val command: String = name,
-    /** 项目指令文件名（CLAUDE.md、AGENTS.md） */
+    /** 账号的网站（claude.ai）：账号同步来的 Skill、账号的 MCP 连接器在那里管；没有时为空 */
+    val site: String = "",
+    /** 登录用的账号是哪家的（Google）；没有时为空 */
+    val provider: String = "",
+    /** 项目指令文件名（CLAUDE.md、AGENTS.md）；也认的另一个名字（GEMINI.md），没有时为空 */
     val instructionsFile: String = "",
+    val instructionsAltFile: String = "",
+    /** 所有项目通用的用户级指令或规则文件（~ 开头） */
+    val globalRulesFile: String = "",
+    /** 工作区里放规则文件的目录（相对工作区），没有时为空 */
+    val rulesDir: String = "",
     /** 自动记忆的索引文件名（MEMORY.md），没有自动记忆时为空 */
     val memoryIndexFile: String = "",
     /** 配置目录、Subagent 目录、Skill 目录（~ 开头） */
     val configDir: String = "",
     val agentsDir: String = "",
     val skillsDir: String = "",
+    /** Skill 目录之外也加载、Zeta 只读的 Skill 目录 */
+    val readonlySkillDirs: List<String> = emptyList(),
+    /** 钩子页的用户级、项目级钩子文件，Sidecars 页的配置文件；没有这些页时为空 */
+    val hooksFile: String = "",
+    val projectHooksFile: String = "",
+    val sidecarsFile: String = "",
     /** 登录时粘贴的东西的格式：[LOGIN_CODE_WITH_STATE]、[LOGIN_CODE_OR_URL] */
     val login: String = "",
     /** 中转要讲的接口（Anthropic Messages、Gemini API）、密钥输入框的占位、地址能不能不填 */
@@ -174,9 +189,6 @@ data class HarnessDesc(
     val commonTools: List<HarnessTool>
         get() = tools.filter { it.common }
 
-    /** 工具调用名 [tool] 的叫法，表里没有时是工具名本身。 */
-    fun toolLabel(tool: String): String = tools.firstOrNull { it.name == tool }?.label ?: tool
-
     /** 模型 [value] 在 Subagent 模型菜单里的叫法（不分大小写），没有时是值本身。 */
     fun subagentModelLabel(value: String): String =
         subagentModels.firstOrNull { it.value.equals(value, ignoreCase = true) }?.label ?: value
@@ -204,11 +216,20 @@ data class HarnessDesc(
                 short = names.nonBlank("short") ?: title,
                 cli = names.nonBlank("cli") ?: title,
                 command = names.nonBlank("command") ?: name,
+                site = names.str("site").orEmpty(),
+                provider = names.str("provider").orEmpty(),
                 instructionsFile = files.str("instructions").orEmpty(),
+                instructionsAltFile = files.str("instructions_alt").orEmpty(),
+                globalRulesFile = files.str("global_rules").orEmpty(),
+                rulesDir = files.str("rules_dir").orEmpty(),
                 memoryIndexFile = files.str("memory_index").orEmpty(),
                 configDir = files.str("config_dir").orEmpty(),
                 agentsDir = files.str("agents").orEmpty(),
                 skillsDir = files.str("skills").orEmpty(),
+                readonlySkillDirs = files.strings("readonly_skills"),
+                hooksFile = files.str("hooks").orEmpty(),
+                projectHooksFile = files.str("project_hooks").orEmpty(),
+                sidecarsFile = files.str("sidecars").orEmpty(),
                 login = o.str("login").orEmpty(),
                 relayProtocol = relay.str("protocol").orEmpty(),
                 relayKeyHint = relay.str("key_hint").orEmpty(),

@@ -207,6 +207,13 @@ internal fun ClaudeAgentsScreen(
 
 private class EditorTarget(val agent: Subagent?)
 
+/** 详情里列的已选工具：用核心给的叫法（和 tools 同下标），没给时照工具名；没写 tools 是全部工具，空清单是没有工具。 */
+private fun shownTools(agent: Subagent): List<String> {
+    val tools = agent.tools ?: return listOf(Strings.setupAgentsAllTools())
+    if (tools.isEmpty()) return listOf(Strings.setupAgentsNoTools())
+    return tools.mapIndexed { i, tool -> agent.toolLabels.getOrNull(i)?.ifBlank { null } ?: tool }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AgentDetail(
@@ -244,24 +251,22 @@ private fun AgentDetail(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                (agent.tools?.ifEmpty { listOf(Strings.setupAgentsNoTools()) }
-                        ?: listOf(Strings.setupAgentsAllTools()))
-                    .forEach { tool ->
-                        Box(
-                            modifier =
-                                Modifier.squircleBackground(
-                                        color = colors.fill8,
-                                        cornerRadius = 8.dp,
-                                    )
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                        ) {
-                            Text(
-                                text = tool,
-                                style = styles.footnote2.copy(fontFamily = MonoFont),
-                                color = colors.onBackgroundVariant,
-                            )
-                        }
+                shownTools(agent).forEach { tool ->
+                    Box(
+                        modifier =
+                            Modifier.squircleBackground(
+                                    color = colors.fill8,
+                                    cornerRadius = 8.dp,
+                                )
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(
+                            text = tool,
+                            style = styles.footnote2.copy(fontFamily = MonoFont),
+                            color = colors.onBackgroundVariant,
+                        )
                     }
+                }
             }
         }
         if (agent.extraKeys.isNotEmpty()) {

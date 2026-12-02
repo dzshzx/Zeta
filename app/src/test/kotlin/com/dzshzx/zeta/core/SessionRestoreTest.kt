@@ -89,12 +89,4 @@ class SessionRestoreTest {
         assertEquals(opened, fork.conv)
         assertEquals("a1", fork.str("last"))
     }
-
-    @Test
-    fun modelIdsReadLikeTheirNames() {
-        assertEquals("Opus 5.5", readableModelId("claude-opus-5-5"))
-        assertEquals("Haiku 4.5", readableModelId("claude-haiku-4-5-20251001"))
-        assertEquals("Opus 5.5 (1M)", readableModelId("claude-opus-5-5[1m]"))
-        assertEquals("gpt-6-astra", readableModelId("gpt-6-astra"))
-    }
 }

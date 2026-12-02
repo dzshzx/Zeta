@@ -23,7 +23,8 @@ private const val UPDATE_TIMEOUT_MS = 360_000L
 
 /**
  * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]（`config.*`、`diag.*`、`system.*`、
- * `storage.*`、`images.*` 及只读的 `sessions.image`、`sessions.export`、`conv.image`）。 阻塞，别在主线程上调用。
+ * `storage.*`、`images.*` 及只读的 `sessions.image`、`sessions.export`、`conv.image`，另有退出登录的
+ * `accounts.logout`）。 阻塞，别在主线程上调用。
  */
 fun ConversationHub.callCore(
     backend: String,
@@ -69,6 +70,22 @@ fun ConversationHub.installCli(backend: String, harness: String): ClaudeUpdate =
     parseCliUpdate(
         callCore(backend, "system.${harness}_install", JsonObject(emptyMap()), UPDATE_TIMEOUT_MS),
     )
+
+/** 退出登录最多等多久：核心自己最多做 2 分钟（Antigravity 要等它的对话进程都闲下来），这里多留半分钟。 */
+private const val LOGOUT_TIMEOUT_MS = 150_000L
+
+/**
+ * 退出主机 [backend] 上工具 [harness] 在用的登录（核心 `accounts.logout`，怎么退由核心按工具定）。阻塞，别在主线程上调用；没退成时抛
+ * [ServeError]，message 是核心给的原因。
+ */
+fun ConversationHub.logoutAccount(backend: String, harness: String) {
+    callCore(
+        backend,
+        "accounts.logout",
+        buildJsonObject { put("harness", Harnesses.normalize(harness)) },
+        LOGOUT_TIMEOUT_MS,
+    )
+}
 
 /** 主机 [backend] 的整机 CPU 忙碌百分比与核数；读不到返回 null。阻塞，别在主线程上调用。 */
 fun ConversationHub.hostCpu(backend: String): HostCpu? {

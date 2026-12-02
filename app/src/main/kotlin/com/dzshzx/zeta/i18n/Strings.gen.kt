@@ -6175,11 +6175,11 @@ object Strings {
     fun setupLogout(): String = catalog.say("setupLogout")
 
     /**
-     * 「退出后需重新登录才能继续使用 Claude Code。」
+     * 「退出后需重新登录才能继续使用 {tool}。」
      *
-     * 退出登录确认框的说明。
+     * 退出登录确认框的说明。{tool} 为命令行工具的名字。
      */
-    fun setupLogoutSummary(): String = catalog.say("setupLogoutSummary")
+    fun setupLogoutSummary(tool: String): String = catalog.say("setupLogoutSummary", mapOf("tool" to tool))
 
     /**
      * 「退出」
@@ -6777,11 +6777,25 @@ object Strings {
     fun setupLoginStep1(): String = catalog.say("setupLoginStep1")
 
     /**
-     * 「在浏览器里登录并同意授权，页面最后会给出一串授权码。」
+     * 「在浏览器里用{account}登录并同意授权，{format, select, url {把跳转后的完整网址或授权码粘贴到下面。} other {页面最后会给出一串授权码。}}」
      *
-     * 登录页第一步下面的说明。
+     * 登录页第一步下面的说明。{account} 为 setupLoginAccountOf 或 setupLoginAccountToAdd 的话；{format} 为 url 时能粘贴跳转后的网址。
      */
-    fun setupLoginStep1Footer(): String = catalog.say("setupLoginStep1Footer")
+    fun setupLoginStep1Footer(account: String, format: String): String = catalog.say("setupLoginStep1Footer", mapOf("account" to account, "format" to format))
+
+    /**
+     * 「{provider} 账号」
+     *
+     * 登录页第一步说明里用哪个账号登录。{provider} 为账号是哪家的（如 Google）。
+     */
+    fun setupLoginAccountOf(provider: String): String = catalog.say("setupLoginAccountOf", mapOf("provider" to provider))
+
+    /**
+     * 「要添加的账号」
+     *
+     * 登录页第一步说明里用哪个账号登录（工具描述没说是哪家的账号时）。
+     */
+    fun setupLoginAccountToAdd(): String = catalog.say("setupLoginAccountToAdd")
 
     /**
      * 「打开登录页」
@@ -7505,11 +7519,46 @@ object Strings {
     fun setupMemoryDeleteTitle(): String = catalog.say("setupMemoryDeleteTitle")
 
     /**
-     * 「删除 {file}，并从 MEMORY.md 中移除对应条目。删除后无法恢复。」
+     * 「删除 {file}，并从 {index} 中移除对应条目。删除后无法恢复。」
      *
-     * 删除一条记忆的确认框说明；file 是记忆的文件名。
+     * 删除一条记忆的确认框说明（有记忆索引的工具）；file 是记忆的文件名，index 是记忆索引的文件名。
      */
-    fun setupMemoryDeleteMessage(file: String): String = catalog.say("setupMemoryDeleteMessage", mapOf("file" to file))
+    fun setupMemoryDeleteMessage(file: String, index: String): String = catalog.say("setupMemoryDeleteMessage", mapOf("file" to file, "index" to index))
+
+    /**
+     * 「删除 {file}。删除后无法恢复。」
+     *
+     * 删除一个规则文件的确认框说明（没有记忆索引的工具）；file 是文件名。
+     */
+    fun setupMemoryDeleteFile(file: String): String = catalog.say("setupMemoryDeleteFile", mapOf("file" to file))
+
+    /**
+     * 「{file}（或 {alt}）」
+     *
+     * 规则页说明里的指令文件名：{file} 是项目指令文件名，{alt} 是工具也认的另一个名字。
+     */
+    fun setupMemoryFileOr(file: String, alt: String): String = catalog.say("setupMemoryFileOr", mapOf("file" to file, "alt" to alt))
+
+    /**
+     * 「工作区根目录的 {file} 与 {dir} 下的 .md 规则文件，改动将应用于之后新建的对话。」
+     *
+     * 规则页工作区一组下面的说明（工具有规则目录时）。{file} 为根目录的指令文件名，{dir} 为工作区里的规则目录。
+     */
+    fun setupMemoryRulesFooter(file: String, dir: String): String = catalog.say("setupMemoryRulesFooter", mapOf("file" to file, "dir" to dir))
+
+    /**
+     * 「工作区根目录的指令文件」
+     *
+     * 规则页工作区根目录指令文件那一行的说明（没有记忆索引的工具）。
+     */
+    fun setupMemoryWorkspaceInstructions(): String = catalog.say("setupMemoryWorkspaceInstructions")
+
+    /**
+     * 「工作区根目录的指令文件（尚未创建）」
+     *
+     * 同 setupMemoryWorkspaceInstructions，文件还不存在时。
+     */
+    fun setupMemoryWorkspaceInstructionsMissing(): String = catalog.say("setupMemoryWorkspaceInstructionsMissing")
 
     /**
      * 「用户指令」
@@ -7652,11 +7701,11 @@ object Strings {
     fun setupMemoryNone(): String = catalog.say("setupMemoryNone")
 
     /**
-     * 「让 Claude 记住的内容会显示在这里」
+     * 「让 {tool} 记住的内容会显示在这里」
      *
-     * 「记忆」一组是空的时那一行的说明。
+     * 「记忆」一组是空的时那一行的说明。{tool} 为命令行工具简称。
      */
-    fun setupMemoryNoneSummary(): String = catalog.say("setupMemoryNoneSummary")
+    fun setupMemoryNoneSummary(tool: String): String = catalog.say("setupMemoryNoneSummary", mapOf("tool" to tool))
 
     /**
      * 「读取 Skills 失败」
@@ -7829,16 +7878,30 @@ object Strings {
     /**
      * 「账号同步 · {count}」
      *
-     * Skills 页「账号同步」一组的标题：claude.ai 同步下来的 Skill，带个数。
+     * Skills 页「账号同步」一组的标题（工具有账号网站时）：从账号同步下来的 Skill，带个数。
      */
     fun setupSkillsSynced(count: Int): String = catalog.say("setupSkillsSynced", mapOf("count" to count))
 
     /**
-     * 「在 claude.ai 上管理，此处仅支持查看。」
+     * 「在 {site} 上管理，此处仅支持查看。」
      *
-     * 账号同步的 Skill、Claude 账号的连接器这些组下面的说明。
+     * 账号同步的 Skill、账号的连接器这些组下面的说明。{site} 为工具账号的网站（如 claude.ai）。
      */
-    fun setupClaudeManagedOnline(): String = catalog.say("setupClaudeManagedOnline")
+    fun setupManagedOnSite(site: String): String = catalog.say("setupManagedOnSite", mapOf("site" to site))
+
+    /**
+     * 「其他目录 · {count}」
+     *
+     * Skills 页用户安装以外那一组的标题（工具没有账号网站时）：工具也加载、这里只读的别的目录和插件里的 Skill，带个数。
+     */
+    fun setupSkillsReadonly(count: Int): String = catalog.say("setupSkillsReadonly", mapOf("count" to count))
+
+    /**
+     * 「来自 {dirs} 等处，此处仅支持查看。」
+     *
+     * Skills 页「其他目录」一组下面的说明。{dirs} 为工具也加载的只读 Skill 目录，用顿号隔开。
+     */
+    fun setupSkillsReadonlyFooter(dirs: String): String = catalog.say("setupSkillsReadonlyFooter", mapOf("dirs" to dirs))
 
     /**
      * 「已停用」
@@ -8275,11 +8338,11 @@ object Strings {
     fun setupClaudeTapPlusToAdd(): String = catalog.say("setupClaudeTapPlusToAdd")
 
     /**
-     * 「Claude 账号的连接器」
+     * 「{tool} 账号的连接器」
      *
-     * MCP 页 claude.ai 账号连接器一组的标题。
+     * MCP 页账号连接器一组的标题。{tool} 为命令行工具简称。
      */
-    fun setupMcpConnectors(): String = catalog.say("setupMcpConnectors")
+    fun setupMcpConnectors(tool: String): String = catalog.say("setupMcpConnectors", mapOf("tool" to tool))
 
     /**
      * 「名称只能用字母、数字、下划线和连字符」
@@ -11390,11 +11453,11 @@ object Strings {
     fun settingsPermLinuxInstall(): String = catalog.say("settingsPermLinuxInstall")
 
     /**
-     * 「点击登录 Claude 账号」
+     * 「点击登录 {tool} 账号」
      *
-     * Linux 环境一项的说明（没登录时）。
+     * Linux 环境一项的说明（手机上新对话默认用的工具没登录时）。{tool} 为命令行工具简称。
      */
-    fun settingsPermLinuxSignIn(): String = catalog.say("settingsPermLinuxSignIn")
+    fun settingsPermLinuxSignIn(tool: String): String = catalog.say("settingsPermLinuxSignIn", mapOf("tool" to tool))
 
     /**
      * 「Claude 读屏与点按均依赖此服务」
@@ -14792,11 +14855,11 @@ object Strings {
     fun settingsDefaultsEffortFooter(): String = catalog.say("settingsDefaultsEffortFooter")
 
     /**
-     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 /effort 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 Claude Code 获取模型清单，先显示已配置项。」
+     * 「此设备上的新对话会按所用模型读取此处设置，与终端中 /effort 保存的默认值为同一份配置；在单个对话中的选择仅对该对话生效。正在向 {tool} 获取模型清单，先显示已配置项。」
      *
-     * 默认思考强度页下面的说明，还没拿到模型清单时多一句。
+     * 默认思考强度页下面的说明，还没拿到模型清单时多一句。{tool} 为命令行工具的名字。
      */
-    fun settingsDefaultsEffortFooterPending(): String = catalog.say("settingsDefaultsEffortFooterPending")
+    fun settingsDefaultsEffortFooterPending(tool: String): String = catalog.say("settingsDefaultsEffortFooterPending", mapOf("tool" to tool))
 
     /**
      * 「，」
@@ -14813,11 +14876,11 @@ object Strings {
     fun settingsDefaultsOtherModels(): String = catalog.say("settingsDefaultsOtherModels")
 
     /**
-     * 「未设置，使用 Claude Code 默认值」
+     * 「未设置，使用 {tool} 默认值」
      *
-     * 默认思考强度一行的摘要：哪个模型都没设。
+     * 默认思考强度一行的摘要：哪个模型都没设。{tool} 为命令行工具的名字。
      */
-    fun settingsDefaultsEffortUnset(): String = catalog.say("settingsDefaultsEffortUnset")
+    fun settingsDefaultsEffortUnset(tool: String): String = catalog.say("settingsDefaultsEffortUnset", mapOf("tool" to tool))
 
     /**
      * 「{model} {level}」
@@ -16857,11 +16920,11 @@ object Strings {
     fun setupAgyHooksLoadFailed(): String = catalog.say("setupAgyHooksLoadFailed")
 
     /**
-     * 「聚合展示用户级（~/.gemini/config/hooks.json）、项目级（.agents/hooks.json）与只读插件钩子。」
+     * 「聚合展示用户级（{user}）、项目级（{project}）与只读插件钩子。」
      *
-     * 钩子管理页底部说明。
+     * 钩子管理页底部说明。{user}、{project} 为用户级、项目级钩子文件。
      */
-    fun setupAgyHooksFooter(): String = catalog.say("setupAgyHooksFooter")
+    fun setupAgyHooksFooter(user: String, project: String): String = catalog.say("setupAgyHooksFooter", mapOf("user" to user, "project" to project))
 
     /**
      * 「暂未配置钩子」
@@ -16892,11 +16955,11 @@ object Strings {
     fun setupAgySidecarsLoadFailed(): String = catalog.say("setupAgySidecarsLoadFailed")
 
     /**
-     * 「在 ~/.gemini/config/config.json 中启停已发现的用户与插件 Sidecar 服务。」
+     * 「在 {file} 中启停已发现的用户与插件 Sidecar 服务。」
      *
-     * Sidecars 页底部说明。
+     * Sidecars 页底部说明。{file} 为启停服务写的配置文件。
      */
-    fun setupAgySidecarsFooter(): String = catalog.say("setupAgySidecarsFooter")
+    fun setupAgySidecarsFooter(file: String): String = catalog.say("setupAgySidecarsFooter", mapOf("file" to file))
 
     /**
      * 「未发现 Sidecar 服务」
@@ -17657,16 +17720,9 @@ object Strings {
     /**
      * 「由插件、扩展或在线账号提供，此处仅支持查看。」
      *
-     * Skills 页「同步的 Skill」一组下面的说明。
+     * Skills 页用户安装以外那一组下面的说明（工具既没有账号网站、也没说只读目录时）。
      */
     fun setupSkillsSyncedFooter(): String = catalog.say("setupSkillsSyncedFooter")
-
-    /**
-     * 「在浏览器里登录并同意授权，把跳转后的完整网址或授权码粘贴到下面。」
-     *
-     * 登录页第一步下面的说明，用于粘贴回调网址或授权码的工具。
-     */
-    fun setupLoginStep1UrlFooter(): String = catalog.say("setupLoginStep1UrlFooter")
 
     /**
      * 「粘贴回调网址或授权码」

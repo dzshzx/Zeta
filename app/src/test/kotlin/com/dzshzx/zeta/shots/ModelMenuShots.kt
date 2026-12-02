@@ -156,7 +156,12 @@ class ModelMenuShots : ShotTest() {
             ),
         )
         shoot("model-default-effort") {
-            DefaultEffortScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+            DefaultEffortScreen(
+                hub = hub,
+                backend = Backends.LOCAL,
+                harness = Harnesses.CLAUDE,
+                onBack = {},
+            )
         }
     }
 

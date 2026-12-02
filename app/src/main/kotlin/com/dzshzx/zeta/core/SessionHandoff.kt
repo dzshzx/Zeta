@@ -31,6 +31,8 @@ data class Occupant(
      */
     val device: String? = null,
     val local: Boolean = false,
+    /** 占着会话的进程是哪种工具的（核心给的工具名）；[app] 是 [AGY]（那种工具自己的应用）时照这种工具描述的命令行名说它是什么。 */
+    val harness: String? = null,
 ) {
     companion object {
         const val IDLE = "idle"
@@ -41,20 +43,28 @@ data class Occupant(
         const val TERMINAL = "terminal"
         const val ZETA = "zeta"
         const val ZETA_DEV = "zeta-dev"
+        /** 工具自己的应用（不是终端里的命令行）占着会话，是哪种工具看 [harness]。 */
         const val AGY = "agy"
 
         /**
-         * conv.state 里的 occupant（`{status, waiting_for, hands_over, app, device}`，后两项可省）：`status` 为
-         * null 是没人占着；没有 `status` 的当作还占着、看不出忙闲。
+         * conv.state 里的 occupant（`{status, waiting_for, hands_over, app, harness, device,
+         * local}`，后四项可省）：`status` 为 null 是没人占着；没有 `status` 的当作还占着、看不出忙闲。
          */
         fun of(o: JsonObject): Occupant? {
             if (o["status"] is JsonNull) return null
             val app = o.str("app")?.ifEmpty { null }
             val device = o.str("device")?.ifEmpty { null }
             val local = o.bool("local") == true
+            val harness = o.str("harness")?.ifEmpty { null }
             val status =
                 o.str("status")
-                    ?: return Occupant(UNKNOWN, app = app, device = device, local = local)
+                    ?: return Occupant(
+                        UNKNOWN,
+                        app = app,
+                        device = device,
+                        local = local,
+                        harness = harness,
+                    )
             return Occupant(
                 status,
                 o.str("waiting_for"),
@@ -62,6 +72,7 @@ data class Occupant(
                 app = app,
                 device = device,
                 local = local,
+                harness = harness,
             )
         }
     }

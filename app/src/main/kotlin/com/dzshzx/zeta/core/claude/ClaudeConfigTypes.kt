@@ -101,6 +101,8 @@ data class Subagent(
     val model: String,
     /** null 表示没写 tools，可以用全部工具。 */
     val tools: List<String>?,
+    /** [tools] 各自给人看的叫法（同下标，核心按这条连接的语言给的）；核心没给时为空。 */
+    val toolLabels: List<String> = emptyList(),
     val prompt: String,
     val extraKeys: List<String>,
     /** 读到时文件内容的 sha256，保存时核心用它判断文件在编辑期间有没有被改过。 */
@@ -144,7 +146,8 @@ data class McpServer(
 /** `claude mcp list` 报的一个服务器的状态：connected、partial、failed、auth、pending、rejected、disabled…… */
 data class McpState(val state: String, val issue: String)
 
-data class McpConnector(val name: String, val state: McpState)
+/** 账号的一个 MCP 连接器：[name] 是 `claude mcp list` 报的原名（登录等操作用它），[label] 是核心给的显示名。 */
+data class McpConnector(val name: String, val label: String, val state: McpState)
 
 data class McpStatus(val statuses: Map<String, McpState>, val connectors: List<McpConnector>) {
     /** 范围 [scope] 里的服务器 [name] 的状态；`claude mcp list` 没报它时为 null。 */

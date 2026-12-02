@@ -235,6 +235,7 @@ class ClaudeConfigCore(
                 description = it.str("description").orEmpty(),
                 model = it.str("model").orEmpty(),
                 tools = it.arr("tools")?.strings(),
+                toolLabels = it.arr("toolLabels").strings(),
                 prompt = it.str("prompt").orEmpty(),
                 extraKeys = it.arr("extraKeys").strings(),
                 sha = it.str("sha").orEmpty(),
@@ -296,7 +297,12 @@ class ClaudeConfigCore(
                     .toMap(),
             connectors =
                 o.arr("connectors").objects().map {
-                    McpConnector(it.str("name").orEmpty(), mcpState(it.obj("state")))
+                    val name = it.str("name").orEmpty()
+                    McpConnector(
+                        name,
+                        it.str("label")?.ifEmpty { null } ?: name,
+                        mcpState(it.obj("state")),
+                    )
                 },
         )
     }

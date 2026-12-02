@@ -143,7 +143,7 @@ fun endConfirmSummary(external: Boolean, occupant: Occupant?, busy: Boolean): St
     if (external)
         spaceMixed(
             Strings.chatEndSummaryAt(
-                occupant?.let { occupantPlace(it.app, it.device, it.local) }
+                occupant?.let { occupantPlace(it.app, it.device, it.local, it.harness) }
                     ?: Strings.chatPlaceElsewhere(),
             ),
         )

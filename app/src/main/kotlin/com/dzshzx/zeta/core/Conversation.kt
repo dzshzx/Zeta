@@ -225,9 +225,9 @@ class Conversation(
     val effortLevels: List<String>?
         get() = state.effortLevels
 
-    /** 用量弹窗显示的模型名（中枢 `composer.usage.model` 格式化好的名字，缺省回退原始 ID）。 */
+    /** 用量弹窗显示的模型名（中枢 `composer.usage.model` 格式化好的名字，没有时是原始模型 ID）。 */
     val usageModelLabel: String?
-        get() = state.usageModelLabel ?: state.usage.model?.let(::readableModelId)
+        get() = state.usageModelLabel ?: state.usage.model
 
     /** 用户在这个对话里的权限模式；null 是还没选过、也还没报过。 */
     val permissionMode: String?

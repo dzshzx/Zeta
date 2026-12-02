@@ -26,6 +26,10 @@ class HarnessesTest {
         assertTrue(claude.loginCodeHasState)
         assertTrue("bypassPermissions" in claude.permissionModes)
         assertTrue(claude.commonTools.isNotEmpty())
+        assertEquals("claude.ai", claude.site)
+        assertEquals("", claude.provider)
+        assertEquals("~/.claude/CLAUDE.md", claude.globalRulesFile)
+        assertEquals("", claude.rulesDir)
 
         val agy = Harnesses.desc(Harnesses.AGY)
         assertEquals("Antigravity", Harnesses.title(Harnesses.AGY))
@@ -37,6 +41,14 @@ class HarnessesTest {
         assertTrue(agy.loginTakesUrl)
         assertFalse("bypassPermissions" in agy.permissionModes)
         assertTrue(agy.toolPermissions.isNotEmpty())
+        assertEquals("Google", agy.provider)
+        assertEquals("", agy.site)
+        assertEquals("GEMINI.md", agy.instructionsAltFile)
+        assertEquals(".agents/rules", agy.rulesDir)
+        assertEquals(listOf(".agents/skills", "~/.agents/skills"), agy.readonlySkillDirs)
+        assertEquals("~/.gemini/config/hooks.json", agy.hooksFile)
+        assertEquals(".agents/hooks.json", agy.projectHooksFile)
+        assertEquals("~/.gemini/config/config.json", agy.sidecarsFile)
 
         // 不认识的名字按默认工具
         assertEquals(Harnesses.DEFAULT, Harnesses.desc("codex").name)
@@ -51,7 +63,6 @@ class HarnessesTest {
         UiLanguage.within(UiLanguage.SOURCE) { assertEquals("读取文件", read.label) }
         val unknown = HarnessTool("x", "原文", common = false, labelCode = "noSuchCode")
         assertEquals("原文", unknown.label)
-        assertEquals("x", Harnesses.desc(Harnesses.CLAUDE).toolLabel("x"))
     }
 
     /** 比这一版新的核心：多出来的字段、能力、工具都忽略；比它旧的：少给的项按缺省（能力为假、表为空、叫法用工具名）。 */

@@ -42,9 +42,8 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 private class PickedZip(val name: String, val bytes: ByteArray)
 
 /**
- * “Skills”：~/.claude/skills 下每个含 SKILL.md 的文件夹是一个 Skill。 开关写的是 Claude Code
- * 自己的设置：~/.claude/settings.json 的 skillOverrides（关掉是 "off"），和它的 /skills 菜单一样，文件不动。 账号同步的 Skill 在
- * ~/.claude/skills/synced，由 Claude Code 从 claude.ai 拉下来，这里只列出；标“已停用”的是 skillOverrides 里关掉了。
+ * “Skills”：工具的 Skill 目录（工具描述的 files.skills）下每个含 SKILL.md 的文件夹是一个 Skill。能单独启停的工具（caps.skill_toggle），
+ * 开关写那种工具自己的设置（核心写，文件不动）。用户安装以外的（账号同步来的、别的目录和插件里的）只列出，见 [SyncedSkillsGroup]。
  */
 @Composable
 internal fun ClaudeSkillsScreen(
@@ -203,6 +202,7 @@ internal fun ClaudeSkillsScreen(
             item(key = "synced") {
                 SyncedSkillsGroup(
                     synced,
+                    Harnesses.desc(harness),
                     onDescribe = {
                         describing =
                             it.name to it.description.ifBlank { Strings.setupSkillsNoDescription() }
@@ -312,15 +312,29 @@ private fun UserSkillsGroup(
     }
 }
 
-/** 「同步的 Skill」一组：插件、扩展或在线账号提供的 Skill，只能看。 */
+/**
+ * 用户安装以外的 Skill，只能看。工具有账号网站（[HarnessDesc.site]）时这一组是账号同步来的，说在那里管；没有时是工具也加载的别的目录
+ * （[HarnessDesc.readonlySkillDirs]）和插件里的。
+ */
 @Composable
 private fun SyncedSkillsGroup(
     synced: List<SyncedSkill>,
+    desc: HarnessDesc,
     onDescribe: (SyncedSkill) -> Unit,
 ) {
     PreferenceGroup(
-        title = Strings.setupSkillsSynced(synced.size),
-        footer = Strings.setupSkillsSyncedFooter(),
+        title =
+            if (desc.site.isNotEmpty()) Strings.setupSkillsSynced(synced.size)
+            else Strings.setupSkillsReadonly(synced.size),
+        footer =
+            when {
+                desc.site.isNotEmpty() -> Strings.setupManagedOnSite(desc.site)
+                desc.readonlySkillDirs.isNotEmpty() ->
+                    Strings.setupSkillsReadonlyFooter(
+                        desc.readonlySkillDirs.joinToString(Strings.commonListSeparator()),
+                    )
+                else -> Strings.setupSkillsSyncedFooter()
+            },
     ) {
         synced.forEach { skill ->
             item(key = skill.name) {
