@@ -19,6 +19,7 @@ import (
 	"github.com/dzshzx/Zeta/helper/conv"
 	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
+	ctxusage "github.com/dzshzx/Zeta/helper/usage"
 )
 
 // harness 是核心对一种工具（Claude Code、Antigravity）的了解：不依赖主机的那部分（叫什么、能做什么、进程怎么起）嵌着
@@ -422,7 +423,7 @@ func (agyHarness) relayModels(s *claudecfg.Store) relayModelOps {
 }
 
 func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
-	artifacts, swarm := new(agystore.ArtifactReader), agystore.NewSwarmReader(nil)
+	artifacts, swarm, liveUsage := new(agystore.ArtifactReader), agystore.NewSwarmReader(nil), agystore.NewUsageReader()
 	settings := e.agy + "/settings.json"
 	toolPermission := (&defaultModeCache{path: settings, parse: claudecfg.AgyToolPermissionFromSettings}).get
 	quota := h.quota(e)
@@ -436,6 +437,21 @@ func (h agyHarness) conversation(e *env, quotaChanged func()) *conv.Harness {
 			return agystore.ReadArtifact(e.agy, session, name)
 		},
 		Swarm: func(session string) *agystore.SwarmSnapshot { return swarm.Read(e.agy, session) },
+		LiveUsage: func(session string) *ctxusage.ExternalUsage {
+			u := liveUsage.ReadSession(e.agy, session)
+			if u == nil {
+				return nil
+			}
+			children := make(map[string]ctxusage.Tokens, len(u.ChildModels))
+			for m, v := range u.ChildModels {
+				children[m] = ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
+			}
+			return &ctxusage.ExternalUsage{
+				MainTotal:       ctxusage.Tokens{Input: u.MainTotal[0], Output: u.MainTotal[1], CacheRead: u.MainTotal[2]},
+				MainLatestModel: u.MainLatestModel,
+				Children:        children,
+			}
+		},
 	}
 }
 
@@ -570,7 +586,7 @@ func (agyHarness) metaStamp(path string, dbRows map[string]map[string]string) st
 
 func (agyHarness) subagentUsages(_ *env, path string) subagentUsages {
 	agyDir, _, _ := agystore.ParseTranscriptPath(path)
-	return subagentUsages{agySubagents(agystore.ChildTokenModels(agyDir, path))}
+	return subagentUsages{agySubagents{agystore.HistoryUsage(agyDir, path)}}
 }
 
 func (agyHarness) subagentEvents(path string, data []byte, line int64) ([]obj, int64) {

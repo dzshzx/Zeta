@@ -7,7 +7,11 @@
 // Tracker 不加锁，只在对话自己的那个 goroutine 里用。
 package usage
 
-import "strconv"
+import (
+	"cmp"
+	"maps"
+	"strconv"
+)
 
 // Tracker 累计一个对话的用量。
 //
@@ -42,9 +46,28 @@ type Tracker struct {
 	historyTurn  []historyMessage
 	historyIndex map[string]int
 
+	// liveMsgs 是实时运行中、尚未收到 result 结算的 assistant 消息（含主对话与前/后台子代理），按 message.id 去重。
+	liveMsgs map[string]historyMessage
+
+	// 外部落盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
+	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近落盘读取结果；
+	// childBase 是打开会话加载历史时已覆盖的子会话按模型基线，extChildren 是最近落盘读取的全部子会话按模型累计。
+	mainSettled  Tokens
+	extMainTotal Tokens
+	extMainModel string
+	childBase    map[string]Tokens
+	extChildren  map[string]Tokens
+
 	version       int
 	learnedModel  string
 	learnedWindow int64
+}
+
+// ExternalUsage 是从落盘会话记录实时汇总出的主会话与全部子会话（子代理、/swarm 成员及嵌套子代理）累计 token。
+type ExternalUsage struct {
+	MainTotal       Tokens
+	MainLatestModel string
+	Children        map[string]Tokens
 }
 
 // historyMessage 是会话记录里一条消息的 token 数和估出来的费用（估不出来时 cost 为 nil）。
@@ -54,7 +77,13 @@ type historyMessage struct {
 }
 
 // New 建一个空的 Tracker。
-func New() *Tracker { return &Tracker{estimated: true, historyIndex: map[string]int{}} }
+func New() *Tracker {
+	return &Tracker{
+		estimated:    true,
+		historyIndex: map[string]int{},
+		liveMsgs:     map[string]historyMessage{},
+	}
+}
 
 // Version 每有一次变化加一，调用方据此决定要不要推送。
 func (t *Tracker) Version() int { return t.version }
@@ -136,9 +165,21 @@ func (t *Tracker) Observe(line []byte) bool {
 	case "stream_event":
 		return main && e.Event != nil && t.observeStream(e.Event.Type, e.Event.Message, e.Event.Usage)
 	case "assistant":
-		return main && t.observeMessage(e.Message)
+		changed := main && t.observeMessage(e.Message)
+		if t.observeLiveMessage(e.Message, main) {
+			changed = true
+		}
+		return changed
 	case "result":
-		return t.observeResult(&e)
+		hadLive := len(t.liveMsgs) > 0
+		clear(t.liveMsgs)
+		if t.observeResult(&e) {
+			return true
+		}
+		if hadLive {
+			return t.changed()
+		}
+		return false
 	case "system":
 		if e.Subtype != "compact_boundary" {
 			return false
@@ -152,9 +193,47 @@ func (t *Tracker) Observe(line []byte) bool {
 		t.contextTokens = nil
 		t.estimated = true
 		t.baseTokens, t.baseCost = nil, nil
+		clear(t.liveMsgs)
+		t.mainSettled, t.extMainTotal, t.extMainModel = Tokens{}, Tokens{}, ""
+		clear(t.childBase)
+		clear(t.extChildren)
 		return t.changed()
 	}
 	return false
+}
+
+func (t *Tracker) observeLiveMessage(m *message, main bool) bool {
+	if m == nil || m.ID == "" {
+		return false
+	}
+	tokens, ok := m.Usage.tokens()
+	if !ok || tokens.Total() <= 0 {
+		return false
+	}
+	model := m.Model
+	if model == "" && main {
+		model = t.model
+	}
+	var cost *float64
+	if usd, ok := estimateCost(model, m.Usage); ok {
+		cost = ptr(usd)
+	}
+	next := historyMessage{tokens: tokens, cost: cost}
+	if prev, ok := t.liveMsgs[m.ID]; ok && sameHistoryMessage(prev, next) {
+		return false
+	}
+	t.liveMsgs[m.ID] = next
+	return t.changed()
+}
+
+func sameHistoryMessage(a, b historyMessage) bool {
+	if a.tokens != b.tokens {
+		return false
+	}
+	if a.cost == nil || b.cost == nil {
+		return a.cost == b.cost
+	}
+	return *a.cost == *b.cost
 }
 
 func postTokens(m *compactMetadata) *int64 {
@@ -238,6 +317,9 @@ func (t *Tracker) observeResult(e *event) bool {
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
 		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated})
+		if e.TotalCostUSD == nil && tokens.Total() > 0 {
+			t.mainSettled = t.mainSettled.Add(tokens)
+		}
 	}
 	return t.changed()
 }
@@ -249,12 +331,7 @@ func (t *Tracker) estimateResultCost(e *event, tokens, own Tokens, baseKnown boo
 		return estimateCost(t.model, e.Usage)
 	}
 	if e.TotalCostUSD == nil && len(e.ModelUsage) == 1 && tokens.Total() > 0 {
-		return estimateCost(t.model, &apiUsage{
-			InputTokens:              &tokens.Input,
-			OutputTokens:             &tokens.Output,
-			CacheReadInputTokens:     &tokens.CacheRead,
-			CacheCreationInputTokens: &tokens.CacheWrite,
-		})
+		return estimateTokensCost(t.model, tokens)
 	}
 	return 0, false
 }
@@ -469,6 +546,34 @@ func (t *Tracker) PrependHistory(history *Tracker) {
 	t.changed()
 }
 
+// SetExternalBaseline 记下首次载入历史时落盘主会话与子会话已存在的累计基线，防止实时轮询与历史重复计算。
+func (t *Tracker) SetExternalBaseline(mainTotal Tokens, children map[string]Tokens) {
+	if mainTotal.Total() > 0 {
+		t.mainSettled = t.mainSettled.Add(mainTotal)
+	}
+	if len(children) > 0 {
+		t.childBase = maps.Clone(children)
+	}
+	if t.extMainTotal.Total() > 0 || len(t.extChildren) > 0 {
+		t.changed()
+	}
+}
+
+// SetExternalUsage 更新外部落盘实时统计到的主会话与子会话累计用量；无变化时返回 false。
+func (t *Tracker) SetExternalUsage(u ExternalUsage) bool {
+	if u.MainTotal == t.extMainTotal && u.MainLatestModel == t.extMainModel && maps.Equal(u.Children, t.extChildren) {
+		return false
+	}
+	t.extMainTotal = u.MainTotal
+	t.extMainModel = u.MainLatestModel
+	if len(u.Children) == 0 {
+		t.extChildren = nil
+	} else {
+		t.extChildren = maps.Clone(u.Children)
+	}
+	return t.changed()
+}
+
 // Snapshot 是现在的用量。known 是这台主机上以前学到的各模型窗口，这个对话自己还没拿到窗口时用；可以是 nil。
 func (t *Tracker) Snapshot(known *Windows) Usage {
 	return t.SnapshotFor(known, "")
@@ -495,7 +600,45 @@ func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
 		u.ContextWindow = copyPtr(t.modelWindow)
 	}
 	u.fill()
+	t.addLiveExtras(&u)
 	return u
+}
+
+func (t *Tracker) addLiveExtras(u *Usage) {
+	for _, m := range t.liveMsgs {
+		addExtraUsage(u, m.tokens, m.cost)
+	}
+	if delta := t.extMainTotal.Sub(t.mainSettled); delta.Total() > 0 {
+		var cost *float64
+		if usd, ok := estimateTokensCost(cmp.Or(t.extMainModel, t.model), delta); ok {
+			cost = ptr(usd)
+		}
+		addExtraUsage(u, delta, cost)
+	}
+	for model, cur := range t.extChildren {
+		delta := cur.Sub(t.childBase[model])
+		if delta.Total() <= 0 {
+			continue
+		}
+		var cost *float64
+		if usd, ok := estimateTokensCost(model, delta); ok {
+			cost = ptr(usd)
+		}
+		addExtraUsage(u, delta, cost)
+	}
+}
+
+func addExtraUsage(u *Usage, tok Tokens, cost *float64) {
+	if tok.Total() <= 0 {
+		return
+	}
+	u.Total = u.Total.Add(tok)
+	if cost == nil {
+		u.CostPartial = true
+		return
+	}
+	u.TotalCost = ptr(orZeroF(u.TotalCost) + *cost)
+	u.CostEstimated = true
 }
 
 func copyPtr[T any](p *T) *T {

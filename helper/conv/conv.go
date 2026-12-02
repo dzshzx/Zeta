@@ -66,6 +66,7 @@ type Conversation struct {
 	swarm              *agystore.SwarmState // 从落盘读取的 Antigravity swarm 慢变状态（见 agy_options.go）
 	swarmToolIDs       map[string]bool      // 本对话正在执行的 swarm 工具调用 id（收到结果时立刻刷新落盘）
 	swarmWatch         swarmWatchState      // 看板实时订阅与统一落盘轮询（conv.swarm，见 swarm.go）
+	liveUsage          liveUsageState       // 落盘主会话与子会话实时用量轮询（见 live_usage.go）
 	queued             []*outgoing
 	steering           bool
 	recalled           *outgoing
@@ -191,6 +192,7 @@ func (c *Conversation) loop() {
 			f()
 		case <-c.quit:
 			c.stopSwarmPoll()
+			c.stopLiveUsagePoll()
 			return
 		}
 	}
@@ -273,6 +275,7 @@ func (c *Conversation) Hold(client int, name string, opts Options) error {
 		c.options[client] = opts
 		c.idleFrom = time.Time{}
 		c.syncSwarmPoll()
+		c.syncLiveUsagePoll()
 		return nil, nil
 	})
 	return err

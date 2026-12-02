@@ -76,6 +76,8 @@ type Deps struct {
 	SwarmWatchPoll time.Duration
 	// SwarmIdlePoll 是有客户端拿着、却没有成员在干活、协调者也没在回答时的刷新间隔；<=0 时使用默认值，测试里可调
 	SwarmIdlePoll time.Duration
+	// LiveUsagePoll 是活跃会话轮询落盘实时用量（主会话进行中步数与子代理 / swarm 成员）的间隔；<=0 时使用默认值，测试里可调
+	LiveUsagePoll time.Duration
 }
 
 // Harness 是一种工具在这台主机上给对话的部件（核心里由 helper/harness.go 的实现给）。对话按自己的工具取（Conversation.tool），
@@ -96,6 +98,8 @@ type Harness struct {
 	ReadArtifact func(session, name string) (agystore.ArtifactContent, error)
 	// Swarm 读会话 session 落盘的协同工作板，没有工作板时返回 nil
 	Swarm func(session string) *agystore.SwarmSnapshot
+	// LiveUsage 读会话 session 落盘的主会话与全部后代子会话（子代理、/swarm 成员）累计用量；不支持时为 nil
+	LiveUsage func(session string) *usage.ExternalUsage
 }
 
 // Quota 是订阅额度的去处，几个对话共用一份。方法在各对话自己的 goroutine 上调用，几个对话可能同时调。
