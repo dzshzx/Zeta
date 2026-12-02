@@ -2,10 +2,12 @@ package com.dzshzx.zeta.shots
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.longClick
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performTouchInput
@@ -13,12 +15,15 @@ import androidx.compose.ui.unit.Dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.core.SessionSummary
+import com.dzshzx.zeta.core.hub.FakeSessionBridge
+import com.dzshzx.zeta.core.hub.SessionRef
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.ZetaTheme
+import com.dzshzx.zeta.ui.pane.ReorderHoldMillis
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** 侧栏的分组（「今天 / 更早」照中枢标的 today，手动排序是「对话」一组，先后照推来的）、调整顺序模式以及精简后的长按菜单。不出图，合入前检查照跑。 */
+/** 侧栏的分组（「今天 / 更早」照中枢标的 today，手动排序是「对话」一组，先后照推来的）、原地调序态以及精简后的长按菜单。不出图，合入前检查照跑。 */
 class SessionPaneSortTest : ShotTest() {
     private fun session(title: String, today: Boolean, sessionLink: String = "") =
         SessionSummary(
@@ -44,12 +49,33 @@ class SessionPaneSortTest : ShotTest() {
             session("三天前的", today = false),
         )
 
-    private fun show(sort: SessionSort): ConversationHub {
+    private val reorderRowMatcher =
+        SemanticsMatcher.expectValue(
+            SemanticsProperties.StateDescription,
+            Strings.sidebarReorderRow(),
+        )
+
+    private fun show(
+        sort: SessionSort,
+        onMove: ((SessionRef, SessionRef, Boolean) -> Unit)? = null,
+    ): ConversationHub {
         val hub = Fixtures.readyHub(app)
+        if (onMove != null) {
+            val bridge =
+                object : FakeSessionBridge(hub.sessionList, { sessions }) {
+                    override fun move(session: SessionRef, target: SessionRef, below: Boolean) {
+                        onMove(session, target, below)
+                    }
+                }
+            hub.sessionList.attachHubBridge(bridge)
+            hub.sessionList.listed(sessions)
+        }
         hub.sessionList.setSort(sort)
         compose.mainClock.autoAdvance = false
         compose.setContent {
-            ZetaTheme(darkTheme = false, windowBackdrop = false) { PaneShot(sessions) }
+            ZetaTheme(darkTheme = false, windowBackdrop = false) {
+                PaneShot(if (onMove != null) hub.sessionList.sessions else sessions)
+            }
         }
         settle()
         return hub
@@ -74,11 +100,11 @@ class SessionPaneSortTest : ShotTest() {
     fun manualSortShowsOneChatsGroupInPushedOrder() {
         show(SessionSort.Manual)
         assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
-        compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertIsDisplayed()
     }
 
     @Test
-    fun sortButtonSwitchesTheOrderAndEntersReorderMode() {
+    fun sortButtonSwitchesTheOrderAndTogglesInlineReorderMode() {
         val hub = show(SessionSort.Replied)
         compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarSort()))
         compose.tap(Strings.sidebarSortManual())
@@ -86,35 +112,82 @@ class SessionPaneSortTest : ShotTest() {
         assertEquals(SessionSort.Manual, hub.sessionList.sort)
         assertOrder(Strings.sidebarChats(), "昨天发起的", "今天发起的", "三天前的")
 
-        compose.tap(Strings.sidebarReorderShort())
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
         settle()
-        compose.onNodeWithText(Strings.sidebarReorder()).assertIsDisplayed()
-        compose.onNodeWithText(Strings.commonDone()).assertIsDisplayed()
-        assertEquals(
-            3,
-            compose
-                .onAllNodesWithContentDescription(Strings.sidebarReorderHandle())
-                .fetchSemanticsNodes()
-                .size,
-        )
+        // 原地开启调序：顶栏、底栏结构不变，调序按钮变为「完成」，可拖动行进入调序态
+        compose.onNodeWithContentDescription(Strings.commonDone()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.sidebarNewConversation()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.sidebarSettings()).assertIsDisplayed()
+        compose.onNodeWithText(Strings.sidebarSearch()).assertIsDisplayed()
+        assertEquals(3, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
 
-        compose.tap(Strings.commonDone())
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.commonDone()))
         settle()
-        compose.onNodeWithText(Strings.sidebarReorderShort()).assertIsDisplayed()
+        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
 
-        // 进入多选模式后应隐藏「调整」入口，避免无效闪烁
+        // 进入多选模式后应隐藏调序入口，避免无效闪烁
         compose.onNodeWithText("昨天发起的").performTouchInput { longClick() }
         settle()
         compose.tap(Strings.componentsMore())
         compose.tap(Strings.sidebarSelect())
-        assertEquals(
-            0,
-            compose
-                .onAllNodesWithContentDescription(Strings.sidebarReorderHandle())
-                .fetchSemanticsNodes()
-                .size,
-        )
-        compose.onNodeWithText(Strings.sidebarReorderShort()).assertDoesNotExist()
+        assertEquals(0, compose.onAllNodes(reorderRowMatcher).fetchSemanticsNodes().size)
+        compose.onNodeWithContentDescription(Strings.sidebarReorder()).assertDoesNotExist()
+    }
+
+    @Test
+    fun holdingRowDirectlyDragsAndCommitsMoveWithoutHandle() {
+        val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
+        val hub = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
+        settle()
+
+        val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
+        val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
+        val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
+
+        // 短按住满 ReorderHoldMillis 后直接拖动整行到第一条的位置
+        compose.onNodeWithText("三天前的").performTouchInput {
+            down(center)
+            advanceEventTime(ReorderHoldMillis + 50L)
+            repeat(6) {
+                moveBy(Offset(0f, deltaPx / 6f), delayMillis = 16L)
+            }
+            up()
+        }
+        settle()
+
+        assertEquals(listOf("三天前的", "昨天发起的", "今天发起的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(1, moved.size)
+        assertEquals("三天前的", moved.single().first.id)
+        assertEquals("昨天发起的", moved.single().second.id)
+        assertEquals(false, moved.single().third)
+    }
+
+    @Test
+    fun quickSwipeDoesNotStartDragInReorderMode() {
+        val moved = mutableListOf<Triple<SessionRef, SessionRef, Boolean>>()
+        val hub = show(SessionSort.Manual) { s, t, below -> moved += Triple(s, t, below) }
+        compose.tapNode(compose.onNodeWithContentDescription(Strings.sidebarReorder()))
+        settle()
+
+        val firstTop = compose.onNodeWithText("昨天发起的").getUnclippedBoundsInRoot().top
+        val thirdTop = compose.onNodeWithText("三天前的").getUnclippedBoundsInRoot().top
+        val deltaPx = with(compose.density) { (firstTop - thirdTop).toPx() }
+
+        // 不等待满 ReorderHoldMillis 直接快滑：应留给列表滚动，不触发拖动换位
+        compose.onNodeWithText("三天前的").performTouchInput {
+            down(center)
+            advanceEventTime(40L)
+            repeat(6) {
+                moveBy(Offset(0f, deltaPx / 6f), delayMillis = 16L)
+            }
+            up()
+        }
+        settle()
+
+        assertEquals(listOf("昨天发起的", "今天发起的", "三天前的"), hub.sessionList.sessions.map { it.id })
+        assertEquals(0, moved.size)
     }
 
     @Test

@@ -185,6 +185,15 @@ fun SessionPane(
     val pins = hub.sessionList.pinnedKeys
     // 存储页要定位的会话不在最近 100 个里时，也单独取来放进列表
     var farRevealed by remember { mutableStateOf<List<SessionSummary>>(emptyList()) }
+    val toggleReorder: () -> Unit = {
+        if (reordering) {
+            exitReorder()
+        } else {
+            focusManager.clearFocus()
+            farRevealed = emptyList()
+            reordering = true
+        }
+    }
     // 先后照中枢推来的；调整顺序时不带只在本地定位的 farRevealed，免得对不在中枢列表里的会话发 move
     val sort = hub.sessionList.sort
     val all =
@@ -305,7 +314,6 @@ fun SessionPane(
     ) {
         PaneHeader(
             selecting = selecting,
-            reordering = reordering,
             chosenCount = chosen.size,
             allSelected = allSelected(selected, selectable),
             canSelectAll = selectable.isNotEmpty(),
@@ -313,15 +321,20 @@ fun SessionPane(
             searching = searching,
             onToggleAll = { selected = toggleAll(selected, selectable) },
             onExitSelection = exitSelection,
-            onExitReorder = exitReorder,
-            onNewChat = onNewChat,
-            onOpenBackgroundTasks = onOpenBackgroundTasks,
+            onNewChat = {
+                exitReorder()
+                onNewChat()
+            },
+            onOpenBackgroundTasks = {
+                exitReorder()
+                onOpenBackgroundTasks()
+            },
         )
         CompositionLocalProvider(LocalHostName provides rowHostName(hub)) {
             LazyColumn(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(bottom = if (reordering) 16.dp else 12.dp),
+                contentPadding = PaddingValues(bottom = 12.dp),
             ) {
                 paneItems(
                     searching = searching,
@@ -332,17 +345,12 @@ fun SessionPane(
                     problem = hub.sessionList.problem,
                     rows = rows,
                     onSort = { hub.sessionList.setSort(it) },
-                    onStartReorder = {
-                        focusManager.clearFocus()
-                        farRevealed = emptyList()
-                        reordering = true
-                    },
+                    onToggleReorder = toggleReorder,
                 )
             }
         }
         PaneFooter(
             selecting = selecting,
-            reordering = reordering,
             chosen = chosen,
             hub = hub,
             exporter = exporter,
@@ -352,7 +360,10 @@ fun SessionPane(
             archivedCount = groups.archived.size,
             onQueryChange = { query = it },
             onShowArchived = { showArchived = it },
-            onOpenSettings = onOpenSettings,
+            onOpenSettings = {
+                exitReorder()
+                onOpenSettings()
+            },
             onConfirm = { confirming = it },
             onBatchDelete = { skipped, removable ->
                 batchSkipped = skipped
@@ -464,10 +475,10 @@ private fun LazyListScope.paneItems(
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
-    onStartReorder: () -> Unit,
+    onToggleReorder: () -> Unit,
 ) {
     if (searching) searchItems(results, hits, searchProgress, rows)
-    else groupItems(groups, problem, rows, onSort, onStartReorder)
+    else groupItems(groups, problem, rows, onSort, onToggleReorder)
 }
 
 /** 侧栏眼前这份列表的分组：按时间排序时分「置顶 / 今天 / 更早」，手动排序时分「置顶 / 对话」，看归档时只有「已归档」一组。 [archived] 是全部归档的会话，底部的入口看它。 */
@@ -579,6 +590,8 @@ private fun LazyListScope.sessionGroup(
         val displayed = rows.reorderState.displayList(key, list)
         val canDrag = list.size >= 2
         items(displayed, key = { it.pinKey }) { session ->
+            val current = session.id == rows.currentSessionId
+            val selected = current || session.id == rows.flash
             val dragging = rows.reorderState.isDragging(session.pinKey)
             ReorderableRowFrame(
                 state = rows.reorderState,
@@ -586,17 +599,22 @@ private fun LazyListScope.sessionGroup(
                 group = list,
                 sessionKey = session.pinKey,
                 canDrag = canDrag,
+                selected = selected,
                 horizontalMargin = PaneHorizontalPadding,
-                startPadding = RowHorizontalPadding,
+                horizontalPadding = RowHorizontalPadding,
                 modifier = if (dragging) Modifier else Modifier.animateItem(),
             ) { isDragging, ringColor ->
                 SessionRowBody(
                     session = session,
-                    selected = isDragging,
+                    selected = selected || isDragging,
                     draft = rowDraft(rows, session),
                     snippet = null,
                     highlight = "",
                     ringColor = ringColor,
+                )
+                SessionRowMark(
+                    status = rowStatus(rows.statusOf(session.id), current),
+                    showPin = session.pinKey in rows.pins,
                 )
             }
         }
@@ -640,20 +658,17 @@ private fun LazyListScope.groupItems(
     problem: String?,
     rows: RowContext,
     onSort: (SessionSort) -> Unit,
-    onStartReorder: () -> Unit,
+    onToggleReorder: () -> Unit,
 ) {
-    val sortButton: (@Composable () -> Unit)? =
-        if (rows.reordering) null
-        else {
-            {
-                SessionSortButton(
-                    groups.sort,
-                    onSort,
-                    groups.canReorder && !rows.selecting,
-                    onStartReorder,
-                )
-            }
-        }
+    val sortButton: (@Composable () -> Unit) = {
+        SessionSortButton(
+            sort = groups.sort,
+            onSort = onSort,
+            canReorder = groups.canReorder && !rows.selecting,
+            reordering = rows.reordering,
+            onToggleReorder = onToggleReorder,
+        )
+    }
     if (problem != null) {
         item(key = "problem") { PaneMessage(problem) }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
@@ -725,11 +740,10 @@ private fun PaneModeEffects(
     BackHandler(enabled = reordering && revealed, onBack = onExitReorder)
 }
 
-/** 侧栏顶部区域：多选头、调整顺序头或常态品牌头。 */
+/** 侧栏顶部区域：多选头或常态品牌头。 */
 @Composable
 private fun PaneHeader(
     selecting: Boolean,
-    reordering: Boolean,
     chosenCount: Int,
     allSelected: Boolean,
     canSelectAll: Boolean,
@@ -737,29 +751,26 @@ private fun PaneHeader(
     searching: Boolean,
     onToggleAll: () -> Unit,
     onExitSelection: () -> Unit,
-    onExitReorder: () -> Unit,
     onNewChat: () -> Unit,
     onOpenBackgroundTasks: () -> Unit,
 ) {
-    when {
-        selecting ->
-            SelectionHeader(
-                count = chosenCount,
-                allSelected = allSelected,
-                canSelectAll = canSelectAll,
-                onToggleAll = onToggleAll,
-                onExit = onExitSelection,
-            )
-        reordering -> ReorderHeader(onDone = onExitReorder)
-        else -> PaneTop(hub, searching, onNewChat, onOpenBackgroundTasks)
+    if (selecting) {
+        SelectionHeader(
+            count = chosenCount,
+            allSelected = allSelected,
+            canSelectAll = canSelectAll,
+            onToggleAll = onToggleAll,
+            onExit = onExitSelection,
+        )
+    } else {
+        PaneTop(hub, searching, onNewChat, onOpenBackgroundTasks)
     }
 }
 
-/** 侧栏底部区域：多选操作栏、调整顺序时收起、其余时候是搜索/归档/设置底栏。 */
+/** 侧栏底部区域：多选操作栏或搜索/归档/设置底栏。 */
 @Composable
 private fun PaneFooter(
     selecting: Boolean,
-    reordering: Boolean,
     chosen: List<SessionSummary>,
     hub: ConversationHub,
     exporter: SessionExporter,
@@ -799,7 +810,7 @@ private fun PaneFooter(
             },
             modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
         )
-    } else if (!reordering) {
+    } else {
         PaneBottomBar(
             query = query,
             onQueryChange = onQueryChange,

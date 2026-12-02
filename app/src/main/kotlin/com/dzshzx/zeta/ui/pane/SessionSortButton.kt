@@ -1,28 +1,21 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconMenuButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -42,15 +35,16 @@ fun sessionSortLabel(sort: SessionSort): String =
 
 /**
  * 侧栏列表第一组标题右边的排序控件：
- * - 处于手动排序且组内可调序（[canReorder]）时，排序图标左侧多出一个轻量的「调整」按钮，点一下直接进调整顺序模式；
- * - 排序图标（手机上没有悬停，常显）点开玻璃菜单列三种排法，当前项打勾；手动排序且可调序时菜单底部一并列出「调整顺序」。
+ * - 处于手动排序且组内可调序（[canReorder]）时，排序图标左侧常驻一个与排序图标同尺寸的线性图标切换钮：常态为上下双箭头，点一下原地开启调序并变为浅蓝圆底对勾，再点退出；
+ * - 排序图标（手机上没有悬停，常显）点开玻璃菜单列三种排法，当前项打勾；手动排序且未在调序态时菜单底部一并列出「调整顺序」。
  */
 @Composable
 internal fun SessionSortButton(
     sort: SessionSort,
     onSort: (SessionSort) -> Unit,
     canReorder: Boolean,
-    onStartReorder: () -> Unit,
+    reordering: Boolean,
+    onToggleReorder: () -> Unit,
 ) {
     val showReorder = sort == SessionSort.Manual && canReorder
     val sortGroup =
@@ -70,19 +64,19 @@ internal fun SessionSortButton(
                     listOf(
                         MenuItem(
                             text = Strings.sidebarReorder(),
-                            icon = ZetaIcons.DragHandle,
-                            onClick = onStartReorder,
+                            icon = ZetaIcons.Reorder,
+                            onClick = onToggleReorder,
                         ),
                     ),
                 )
-                .takeIf { showReorder },
+                .takeIf { showReorder && !reordering },
         )
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         if (showReorder) {
-            ReorderShortcutChip(onClick = onStartReorder)
+            ReorderToggleButton(active = reordering, onClick = onToggleReorder)
         }
         IconMenuButton(
             icon = MiuixIcons.Sort,
@@ -95,24 +89,17 @@ internal fun SessionSortButton(
     }
 }
 
-/** 标题行右侧进入「调整顺序」模式的轻量文字按钮，高度与排序图标一致、不撑高标题行。 */
+/** 标题行右侧原地开关「调整顺序」的线性图标按钮：尺寸与排序图标一致，开启后亮起浅蓝圆底与主题蓝对勾。 */
 @Composable
-private fun ReorderShortcutChip(onClick: () -> Unit) {
+private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Box(
-        modifier =
-            Modifier.height(24.dp)
-                .clip(CircleShape)
-                .background(colors.primary.copy(alpha = 0.1f), CircleShape)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = Strings.sidebarReorderShort(),
-            style = MiuixTheme.textStyles.footnote1.copy(fontWeight = FontWeight.Medium),
-            color = colors.primary,
-            maxLines = 1,
-        )
-    }
+    FlatIconButton(
+        icon = if (active) MiuixIcons.Ok else ZetaIcons.Reorder,
+        contentDescription = if (active) Strings.commonDone() else Strings.sidebarReorder(),
+        size = SortButtonSize,
+        iconSize = SortIconSize,
+        backgroundColor = if (active) colors.primary.copy(alpha = 0.12f) else Color.Unspecified,
+        tint = if (active) colors.primary else colors.onBackgroundVariant,
+        onClick = onClick,
+    )
 }
