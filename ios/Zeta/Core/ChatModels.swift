@@ -103,7 +103,8 @@ struct Step: Decodable, Sendable, Identifiable {
     let status: String
     let result: String
     let images: [ChatImage]?
-    let patch: Patch?
+    /// 改文件的工具改了什么、怎么画：中枢转来的核心算好的 diff。
+    let diff: FileDiff?
     let clipped: Bool?
     /// 这一步起了子代理（发起子代理的工具，或在子代理里跑的技能），点了进子代理页。核心定的。
     let subagent: Bool?
@@ -141,10 +142,10 @@ struct Step: Decodable, Sendable, Identifiable {
     ]
 }
 
-/// 改文件的工具这一步改了什么（items.Patch）：核心按工具名和参数算好的，照着画、不认工具名。
+/// 改文件的工具这一步改了什么（items.Diff）：核心按工具名和参数算好的，照着画、不认工具名。
 /// created 是画成新文件，overwrite 是整份重写了已有的文件，都不是时是改了其中几处；numbered 是行号是文件里的真实行号
 /// （为假时不显示行号）；truncated 是参数被截断过、对比只到截断处；replaceAll 是所有相同的片段都换了。
-struct Patch: Decodable, Sendable {
+struct FileDiff: Decodable, Sendable {
     let path: String?
     let created: Bool?
     let overwrite: Bool?

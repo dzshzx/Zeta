@@ -118,9 +118,12 @@ type Step struct {
 	ResultCode string         `json:"result_code,omitempty"`
 	ResultArgs map[string]any `json:"result_args,omitempty"`
 	Images     []Image        `json:"images,omitempty"` // tool：结果里的图
-	// Patch：tool 是改文件的工具时它改了什么，核心算好的（diff.go 的 patchOf），客户端照着画、不认工具名；
-	// 名字、参数、结果变了跟着重算，没改成（failed）时没有
+	// Patch：tool 是改文件的工具时 Claude Code 在结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号。
+	// 留给只认它的旧客户端；现在的客户端画 Diff
 	Patch *Patch `json:"patch,omitempty"`
+	// Diff：tool 是改文件的工具时客户端该怎么画它改了什么，核心算好的（diff.go 的 diffOf），客户端照着画、不认工具名；
+	// 名字、参数、结果变了跟着重算，没改成（failed）时没有
+	Diff *Diff `json:"diff,omitempty"`
 	// Subagent：tool 这一步起了子代理，客户端让它能点进子代理查看页。发起子代理的工具（Agent 一类）一开始就是；
 	// 别的工具要等 Claude Code 报了才知道，比如在子代理里跑的技能（Skill 的结果是 forked）
 	Subagent bool `json:"subagent,omitempty"`
@@ -129,8 +132,6 @@ type Step struct {
 	Look
 	// agent 是那个子代理的 id，Claude Code 报了才有。技能起的子代理，记录的 meta 里没有调用 id，要靠它找记录
 	agent string
-	// given 是 Claude Code 在结果里给的改动（tool_use_result 的 structuredPatch），带文件里的真实行号；有它时 Patch 照它画
-	given *Patch
 }
 
 // Image 是聊天里的一张图：实时收到的带着数据，会话记录里的只有位置。
@@ -146,9 +147,15 @@ type Image struct {
 	ReadFrom string `json:"read_from,omitempty"`
 }
 
-// Patch 是一次改文件的工具调用改了什么。Claude Code 在结果里给了 structuredPatch 时照它（带文件里的真实行号），
-// 没给时（会话记录里读来的、还在跑的、Antigravity 的）核心按工具名和参数里的新旧内容对比出来（diff.go 的 patchOf）。
+// Patch 是 Claude Code 在改文件的工具结果里给的改动（tool_use_result 的 structuredPatch）：Created 是新建了文件，Hunks 带文件里的真实行号。
 type Patch struct {
+	Created bool   `json:"created,omitempty"`
+	Hunks   []Hunk `json:"hunks"`
+}
+
+// Diff 是一次改文件的工具调用改了什么、客户端该怎么画。Claude Code 在结果里给了 structuredPatch 时照它（带文件里的真实行号），
+// 没给时（会话记录里读来的、还在跑的、Antigravity 的）核心按工具名和参数里的新旧内容对比出来（diff.go 的 diffOf）。
+type Diff struct {
 	// Path 是改的那个文件。
 	Path string `json:"path,omitempty"`
 	// Created：画成新文件，Hunks 是整份内容。Claude Code 说新建了文件，或是还不知道是不是新建的 Write（结果还没到、没给）。

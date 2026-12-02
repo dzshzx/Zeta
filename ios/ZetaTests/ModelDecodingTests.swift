@@ -47,6 +47,26 @@ struct ModelDecodingTests {
         #expect(state.model.canOpen == false)
     }
 
+    /// 改文件的一步只读核心算好的 diff；留给旧版的 patch（Claude Code 给的原样）不读。
+    @Test func stepReadsOnlyTheDiff() throws {
+        let removed = #"{"kind":"removed","text":"x","old":3,"new":0}"#
+        let added = #"{"kind":"added","text":"y","old":0,"new":3}"#
+        let lines = #""hunks":[{"lines":["# + removed + "," + added + "]}]"
+        func step(_ extra: String) throws -> Step {
+            let json = """
+                {"kind":"tool","id":"t","text":"","running":false,"seconds":null,"name":"Edit","input":null,\
+                "status":"success","result":"","images":[]\(extra)}
+                """
+            return try JSONDecoder().decode(Step.self, from: Data(json.utf8))
+        }
+        let patch = #","patch":{"# + lines + "}"
+        let both = try step(patch + #","diff":{"path":"/w/a.kt","numbered":true,"# + lines + "}")
+        #expect(both.diff?.path == "/w/a.kt")
+        #expect(both.diff?.numbered == true)
+        #expect(both.diff?.added == 1)
+        #expect(try step(patch).diff == nil)
+    }
+
     /// Antigravity 的默认值带 toolPermission，Claude Code 的没有。
     @Test func defaultsToolPermission() throws {
         let agy = #"""

@@ -90,9 +90,9 @@ func (s *Step) derive() {
 	}
 	in := parseInputObject(s.Input)
 	s.Look = PresentToolMap(s.Name, in, "").Look
-	s.Patch = nil
+	s.Diff = nil
 	if s.Status != ToolFailed {
-		s.Patch = patchOf(s.Name, in, s.given, s.Clipped)
+		s.Diff = diffOf(s.Name, in, s.Patch, s.Clipped)
 	}
 	path := ""
 	if isReadImageTool(s.Name) {

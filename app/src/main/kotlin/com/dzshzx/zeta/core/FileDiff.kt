@@ -21,12 +21,12 @@ data class DiffLine(
 @Immutable data class DiffHunk(val lines: List<DiffLine>)
 
 /**
- * 改文件的工具这一步改了什么：核心下发的 `patch`（见 docs/core.md「工具调用的样子」），核心按工具名和参数算好，这里照着画、不认工具名。 [created]
+ * 改文件的工具这一步改了什么：核心下发的 `diff`（见 docs/core.md「工具调用的样子」），核心按工具名和参数算好，这里照着画、不认工具名。 [created]
  * 是画成新文件，[overwrite] 是整份重写了已有的文件，都不是时是改了其中几处；[numbered] 是行号是文件里的真实行号，为假时不显示行号；[truncated]
  * 是参数被截断过、对比只到截断处；[replaceAll] 是所有相同的片段都换了。
  */
 @Immutable
-data class EditPatch(
+data class FileDiff(
     val created: Boolean,
     val hunks: List<DiffHunk>,
     val path: String = "",

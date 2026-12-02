@@ -254,19 +254,19 @@ func finishTool(r *Reducer, result string, isError bool, blocks ...Block) {
 	}}}, false, UserOptions{Result: res})
 }
 
-// patchWant 是对一份 Patch 的期望：标记和增、删的行数。
-type patchWant struct {
+// diffWant 是对一份 Diff 的期望：标记和增、删的行数。
+type diffWant struct {
 	path                                                string
 	created, overwrite, numbered, truncated, replaceAll bool
 	added, removed                                      int
 }
 
-func assertPatch(t *testing.T, label string, p *Patch, want patchWant) {
+func assertDiff(t *testing.T, label string, p *Diff, want diffWant) {
 	t.Helper()
 	if p == nil {
-		t.Fatalf("%s: 没有 Patch", label)
+		t.Fatalf("%s: 没有 Diff", label)
 	}
-	got := patchWant{path: p.Path, created: p.Created, overwrite: p.Overwrite, numbered: p.Numbered,
+	got := diffWant{path: p.Path, created: p.Created, overwrite: p.Overwrite, numbered: p.Numbered,
 		truncated: p.Truncated, replaceAll: p.ReplaceAll}
 	for _, h := range p.Hunks {
 		for _, l := range h.Lines {
@@ -279,7 +279,7 @@ func assertPatch(t *testing.T, label string, p *Patch, want patchWant) {
 		}
 	}
 	if got != want {
-		t.Fatalf("%s: Patch = %+v，想要 %+v", label, got, want)
+		t.Fatalf("%s: Diff = %+v，想要 %+v", label, got, want)
 	}
 }
 
@@ -289,17 +289,17 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 		{"oldStart":40,"oldLines":3,"newStart":40,"newLines":3,"lines":[" a","-b","+c"," d","\\ No newline at end of file"]}]}`
 	// 参数里的新旧内容和 structuredPatch 不一样：用的是 structuredPatch
 	r, s := toolCall(t, "Edit", `{"file_path":"/w/a.txt","old_string":"x\ny","new_string":"z","replace_all":true}`, false)
-	assertPatch(t, "Edit 还在跑", s.Patch, patchWant{path: "/w/a.txt", replaceAll: true, added: 1, removed: 2})
+	assertDiff(t, "Edit 还在跑", s.Diff, diffWant{path: "/w/a.txt", replaceAll: true, added: 1, removed: 2})
 	finishTool(r, given, false)
-	assertPatch(t, "Edit 有结果", s.Patch, patchWant{path: "/w/a.txt", numbered: true, replaceAll: true, added: 1, removed: 1})
+	assertDiff(t, "Edit 有结果", s.Diff, diffWant{path: "/w/a.txt", numbered: true, replaceAll: true, added: 1, removed: 1})
 	wantLines := []DiffLine{
 		{Kind: DiffContext, Text: "a", Old: 40, New: 40},
 		{Kind: DiffRemoved, Text: "b", Old: 41},
 		{Kind: DiffAdded, Text: "c", New: 41},
 		{Kind: DiffContext, Text: "d", Old: 42, New: 42},
 	}
-	if !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
-		t.Fatalf("lines = %+v，想要 %+v", s.Patch.Hunks[0].Lines, wantLines)
+	if !reflect.DeepEqual(s.Diff.Hunks[0].Lines, wantLines) {
+		t.Fatalf("lines = %+v，想要 %+v", s.Diff.Hunks[0].Lines, wantLines)
 	}
 
 	// 参数后到（同一调用再来一遍终稿）时重算，结构化的改动照旧
@@ -307,94 +307,94 @@ func TestStructuredPatchUsedAsIs(t *testing.T) {
 		{Type: "tool_use", ID: "t1", Name: "Edit", Input: rawJSON(`{"file_path":"/w/a.txt","old_string":"q","new_string":"r"}`)},
 	}}}, false)
 	s.derive()
-	if !s.Patch.Numbered || !reflect.DeepEqual(s.Patch.Hunks[0].Lines, wantLines) {
-		t.Fatalf("重算后不该丢掉 structuredPatch：%+v", s.Patch)
+	if !s.Diff.Numbered || !reflect.DeepEqual(s.Diff.Hunks[0].Lines, wantLines) {
+		t.Fatalf("重算后不该丢掉 structuredPatch：%+v", s.Diff)
 	}
 
 	// 不是改文件的工具、或参数里没有文件时，结果里带了 structuredPatch 也不画
 	r, s = toolCall(t, "Grep", `{"pattern":"x"}`, false)
 	finishTool(r, given, false)
-	if s.Patch != nil {
-		t.Fatalf("Grep 不该有对比：%+v", s.Patch)
+	if s.Diff != nil {
+		t.Fatalf("Grep 不该有对比：%+v", s.Diff)
 	}
 	r, s = toolCall(t, "Edit", `{"old_string":"x","new_string":"y"}`, false)
 	finishTool(r, given, false)
-	if s.Patch != nil {
-		t.Fatalf("没有文件的 Edit 不该有对比：%+v", s.Patch)
+	if s.Diff != nil {
+		t.Fatalf("没有文件的 Edit 不该有对比：%+v", s.Diff)
 	}
 }
 
-func TestWritePatch(t *testing.T) {
+func TestWriteDiff(t *testing.T) {
 	const in = `{"file_path":"/tmp/x/notes.md","content":"one\r\ntwo\r\nthree\r\n"}`
-	newFile := patchWant{path: "/tmp/x/notes.md", created: true, numbered: true, added: 3}
+	newFile := diffWant{path: "/tmp/x/notes.md", created: true, numbered: true, added: 3}
 
 	r, s := toolCall(t, "Write", in, false)
-	assertPatch(t, "Write 还在跑", s.Patch, newFile)
+	assertDiff(t, "Write 还在跑", s.Diff, newFile)
 	// 新建文件时 structuredPatch 是空的，整份内容照参数画
 	finishTool(r, `{"type":"create","structuredPatch":[]}`, false)
-	assertPatch(t, "Write 新建", s.Patch, newFile)
+	assertDiff(t, "Write 新建", s.Diff, newFile)
 
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":1,"oldLines":1,"newStart":1,"newLines":1,"lines":["-old","+one"]}]}`, false)
-	assertPatch(t, "Write 重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
+	assertDiff(t, "Write 重写", s.Diff, diffWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true, added: 1, removed: 1})
 	// 原样重写已有的文件：对比是空的，画成没有改动的重写，不当新文件
 	r, s = toolCall(t, "Write", in, false)
 	finishTool(r, `{"type":"update","structuredPatch":[]}`, false)
-	assertPatch(t, "Write 原样重写", s.Patch, patchWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true})
+	assertDiff(t, "Write 原样重写", s.Diff, diffWant{path: "/tmp/x/notes.md", overwrite: true, numbered: true})
 
 	_, s = toolCall(t, "write_to_file", `{"TargetFile":"/w/new.txt","CodeContent":"hello\n"}`, false)
-	assertPatch(t, "write_to_file", s.Patch, patchWant{path: "/w/new.txt", created: true, numbered: true, added: 1})
+	assertDiff(t, "write_to_file", s.Diff, diffWant{path: "/w/new.txt", created: true, numbered: true, added: 1})
 	_, s = toolCall(t, "write_file", `{"Path":"/w/n.txt","Content":"a\nb"}`, false)
-	assertPatch(t, "write_file", s.Patch, patchWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
+	assertDiff(t, "write_file", s.Diff, diffWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
 	// 空文件也是新文件
 	_, s = toolCall(t, "Write", `{"file_path":"/w/empty","content":""}`, false)
-	assertPatch(t, "空的 Write", s.Patch, patchWant{path: "/w/empty", created: true, numbered: true})
+	assertDiff(t, "空的 Write", s.Diff, diffWant{path: "/w/empty", created: true, numbered: true})
 }
 
-func TestEditPatches(t *testing.T) {
+func TestEditDiffs(t *testing.T) {
 	cases := []struct {
 		name, input string
 		clipped     bool
-		want        patchWant
+		want        diffWant
 	}{
 		{"Edit", `{"file_path":"/a","old_string":"x","new_string":"y\n…"}`, true,
-			patchWant{path: "/a", truncated: true, added: 1, removed: 1}},
+			diffWant{path: "/a", truncated: true, added: 1, removed: 1}},
 		{"Edit", `{"file_path":"/a","old_string":"x","new_string":"y\n…"}`, false,
-			patchWant{path: "/a", added: 2, removed: 1}},
+			diffWant{path: "/a", added: 2, removed: 1}},
 		{"MultiEdit", `{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne","replace_all":true}]}`, false,
-			patchWant{path: "/a", replaceAll: true, added: 2, removed: 2}},
+			diffWant{path: "/a", replaceAll: true, added: 2, removed: 2}},
 		{"edit_file", `{"Path":"/w/Main.kt","Target":"val a = 1","Replacement":"val a = 2","ReplaceAll":true}`, false,
-			patchWant{path: "/w/Main.kt", replaceAll: true, added: 1, removed: 1}},
+			diffWant{path: "/w/Main.kt", replaceAll: true, added: 1, removed: 1}},
 		{"replace_file_content", `{"TargetFile":"/w/b.go","TargetContent":"x","ReplacementContent":"y","AllowMultiple":true}`, false,
-			patchWant{path: "/w/b.go", replaceAll: true, added: 1, removed: 1}},
+			diffWant{path: "/w/b.go", replaceAll: true, added: 1, removed: 1}},
 		{"multi_replace_file_content", `{"TargetFile":"/w/a.go","ReplacementChunks":[{"TargetContent":"x","ReplacementContent":"y","AllowMultiple":true},{"TargetContent":"p","ReplacementContent":"q"}]}`, false,
-			patchWant{path: "/w/a.go", replaceAll: true, added: 2, removed: 2}},
+			diffWant{path: "/w/a.go", replaceAll: true, added: 2, removed: 2}},
 		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb","new_source":"print(1)\nprint(2)"}`, false,
-			patchWant{path: "/w/demo.ipynb", added: 2}},
+			diffWant{path: "/w/demo.ipynb", added: 2}},
 		{"NotebookEdit", `{"notebook_path":"/w/demo.ipynb","old_source":"x = 1","new_source":"x = 2"}`, false,
-			patchWant{path: "/w/demo.ipynb", added: 1, removed: 1}},
+			diffWant{path: "/w/demo.ipynb", added: 1, removed: 1}},
 	}
 	for _, c := range cases {
 		_, s := toolCall(t, c.name, c.input, c.clipped)
-		assertPatch(t, c.name+c.input, s.Patch, c.want)
+		assertDiff(t, c.name+c.input, s.Diff, c.want)
 	}
 
 	// MultiEdit 的每一处各是一段，行号是那一处新旧文字里的
 	_, s := toolCall(t, "MultiEdit", `{"file_path":"/a","edits":[{"old_string":"a","new_string":"b"},{"old_string":"c\nd","new_string":"c\ne"}]}`, false)
-	if len(s.Patch.Hunks) != 2 || s.Patch.Hunks[1].Lines[1] != (DiffLine{Kind: DiffRemoved, Text: "d", Old: 2}) {
-		t.Fatalf("MultiEdit 的对比 = %+v", s.Patch.Hunks)
+	if len(s.Diff.Hunks) != 2 || s.Diff.Hunks[1].Lines[1] != (DiffLine{Kind: DiffRemoved, Text: "d", Old: 2}) {
+		t.Fatalf("MultiEdit 的对比 = %+v", s.Diff.Hunks)
 	}
 
-	// 没改成的不画；还没收到参数、不是改文件的工具、没什么可画的没有 Patch
+	// 没改成的不画；还没收到参数、不是改文件的工具、没什么可画的没有 Diff
 	r, s := toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
 	finishTool(r, "", true, Block{Type: "text", Text: "String to replace not found"})
-	if s.Patch != nil {
-		t.Fatalf("没改成的那一步不该有 Patch：%+v", s.Patch)
+	if s.Diff != nil {
+		t.Fatalf("没改成的那一步不该有 Diff：%+v", s.Diff)
 	}
 	r, s = toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
 	r.FinishTurn(false)
-	if s.Status != ToolFailed || s.Patch != nil {
-		t.Fatalf("中断了的那一步不该有 Patch：%+v", s)
+	if s.Status != ToolFailed || s.Diff != nil {
+		t.Fatalf("中断了的那一步不该有 Diff：%+v", s)
 	}
 	for _, c := range [][2]string{
 		{"Edit", `{"file_path":"/a"}`},
@@ -402,24 +402,70 @@ func TestEditPatches(t *testing.T) {
 		{"Edit", `{"file_path":"/a","old_string":"same","new_string":"same"}`},
 		{"Read", `{"file_path":"/a","old_string":"x","new_string":"y"}`},
 	} {
-		if _, s := toolCall(t, c[0], c[1], false); s.Patch != nil {
-			t.Fatalf("%s(%s) 不该有 Patch：%+v", c[0], c[1], s.Patch)
+		if _, s := toolCall(t, c[0], c[1], false); s.Diff != nil {
+			t.Fatalf("%s(%s) 不该有 Diff：%+v", c[0], c[1], s.Diff)
 		}
 	}
 	r = New("p")
 	r.ApplyAssistant(Message{ID: "m1", Content: Content{Blocks: []Block{{Type: "tool_use", ID: "t1", Name: "Edit"}}}}, false)
-	if p := r.Items[0].Steps[0].Patch; p != nil {
-		t.Fatalf("还没收到参数时不该有 Patch：%+v", p)
+	if p := r.Items[0].Steps[0].Diff; p != nil {
+		t.Fatalf("还没收到参数时不该有 Diff：%+v", p)
 	}
 
 	// 推送里省掉为假的标记
 	_, s = toolCall(t, "Edit", `{"file_path":"/a","old_string":"x","new_string":"y"}`, false)
-	b, err := json.Marshal(s.Patch)
+	b, err := json.Marshal(s.Diff)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := `{"path":"/a","hunks":[{"lines":[{"kind":"removed","text":"x","old":1},{"kind":"added","text":"y","new":1}]}]}`; string(b) != want {
-		t.Fatalf("Patch 的 JSON = %s，想要 %s", b, want)
+		t.Fatalf("Diff 的 JSON = %s，想要 %s", b, want)
+	}
+}
+
+// Patch 只是 Claude Code 给的 structuredPatch，留给只认它的旧客户端：核心合成的对比（还在跑的、会话记录里读来的、Antigravity 的、
+// Write 新建时的整份内容）只在 Diff 里；步骤的 JSON 里 patch 只有 created 和 hunks。
+func TestPatchIsOnlyWhatClaudeCodeGave(t *testing.T) {
+	stepJSON := func(s *Step) map[string]json.RawMessage {
+		t.Helper()
+		b, err := json.Marshal(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]json.RawMessage
+		if err := json.Unmarshal(b, &m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+
+	r, s := toolCall(t, "Edit", `{"file_path":"/w/a.txt","old_string":"b","new_string":"c"}`, false)
+	if _, ok := stepJSON(s)["patch"]; ok || s.Diff == nil {
+		t.Fatalf("还在跑的 Edit：patch 该没有、diff 该有：patch=%+v diff=%+v", s.Patch, s.Diff)
+	}
+	finishTool(r, `{"type":"update","structuredPatch":[{"oldStart":40,"oldLines":1,"newStart":40,"newLines":1,"lines":["-b","+c"]}]}`, false)
+	if got, want := string(stepJSON(s)["patch"]), `{"hunks":[{"lines":[{"kind":"removed","text":"b","old":40},{"kind":"added","text":"c","new":40}]}]}`; got != want {
+		t.Fatalf("Edit 有结果时 patch = %s，想要 %s", got, want)
+	}
+
+	// Write 新建：Claude Code 给的是空的 structuredPatch，整份内容只在 diff 里
+	r, s = toolCall(t, "Write", `{"file_path":"/w/n.txt","content":"one\ntwo"}`, false)
+	finishTool(r, `{"type":"create","structuredPatch":[]}`, false)
+	if got := string(stepJSON(s)["patch"]); got != `{"created":true,"hunks":[]}` {
+		t.Fatalf("Write 新建时 patch = %s", got)
+	}
+	assertDiff(t, "Write 新建", s.Diff, diffWant{path: "/w/n.txt", created: true, numbered: true, added: 2})
+
+	// 会话记录里读来的（没有 tool_use_result，Claude Code 的和 Antigravity 的）：没有 patch
+	for _, c := range [][2]string{
+		{"Edit", `{"file_path":"/w/a.txt","old_string":"b","new_string":"c"}`},
+		{"replace_file_content", `{"TargetFile":"/w/b.go","TargetContent":"x","ReplacementContent":"y"}`},
+	} {
+		r, s = toolCall(t, c[0], c[1], false)
+		finishTool(r, "", false, Block{Type: "text", Text: "ok"})
+		if s.Patch != nil || s.Diff == nil || s.Diff.Numbered {
+			t.Fatalf("%s 没有 structuredPatch：patch=%+v diff=%+v", c[0], s.Patch, s.Diff)
+		}
 	}
 }
 
