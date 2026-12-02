@@ -374,7 +374,7 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if b.IsError {
 			s.Status = ToolFailed
 		}
-		s.derive()
+		s.deriveResult()
 		touch(ref.item)
 	}
 }

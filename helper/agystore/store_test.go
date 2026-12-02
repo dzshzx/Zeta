@@ -139,9 +139,9 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 	writeTestTranscript(t, agyDir, childID,
 		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-4-neon-high","input_tokens":-10,"cache_read_tokens":500,"output_tokens":0,"thought_tokens":80}`,
 	)
-	totals := sumChildTranscript(agyDir, childID, map[string]bool{childID: true})
+	totals := sumDescendantTree(agyDir, childID, readDBChildren(agyDir), map[string]bool{})
 	if gotChild := totals["gemini-4-neon-high"]; gotChild != [3]int64{0, 80, 500} {
-		t.Fatalf("sumChildTranscript = %v, want [0 80 500]", gotChild)
+		t.Fatalf("sumDescendantTree = %v, want [0 80 500]", gotChild)
 	}
 }
 
@@ -151,8 +151,8 @@ func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath
 	if !found || sub.AgentID != childID || sub.Meta["agentType"] != "research" {
 		t.Fatalf("FindSubagent = %+v, found=%v", sub, found)
 	}
-	if ChildTokenModels(agyDir, parentPath)["call-sub-1"]["gemini-4-flash"][0] != 1000 {
-		t.Fatalf("ChildTokenModels mismatch")
+	if HistoryUsage(agyDir, parentPath).ByCall["call-sub-1"]["gemini-4-flash"][0] != 1000 {
+		t.Fatalf("HistoryUsage.ByCall mismatch")
 	}
 	if err := Rename(agyDir, parentID, "改名后的会话"); err != nil {
 		t.Fatal(err)
@@ -339,8 +339,8 @@ func TestToolResultsPairedByCallIDOutOfOrder(t *testing.T) {
 		`{"step_index":2,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-sub","content":"subagent `+childID+` finished"}`,
 		`{"step_index":3,"source":"MODEL","type":"GENERIC","status":"DONE","tool_call_id":"call-view","content":"file body"}`,
 	)
-	if got := ChildTokenModels(agyDir, parentPath)["call-sub"]["gemini-4-flash"][0]; got != 700 {
-		t.Fatalf("ChildTokenModels[call-sub] input = %d, want 700", got)
+	if got := HistoryUsage(agyDir, parentPath).ByCall["call-sub"]["gemini-4-flash"][0]; got != 700 {
+		t.Fatalf("HistoryUsage.ByCall[call-sub] input = %d, want 700", got)
 	}
 	_, calls := scanTranscriptNode(agyDir, parentPath, parentID)
 	if len(calls) != 1 || calls[0].callID != "call-sub" || calls[0].childID != childID {

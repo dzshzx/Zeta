@@ -1081,21 +1081,3 @@ func appendSubagentStep(sessionID string, events []map[string]any, pending callQ
 	}
 	return events, pending, hasPrompt
 }
-
-// ChildTokenModels 统计父会话 parentID 底下由工具调用发起的子代理按模型汇总的 token（供 history 补 subagent_usage）。
-func ChildTokenModels(agyDir, parentTranscript string) map[string]map[string][3]int64 {
-	return HistoryUsage(agyDir, parentTranscript).ByCall
-}
-
-func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]int64 {
-	delete(seen, id)
-	return sumDescendantTree(agyDir, id, readDBChildren(agyDir), seen)
-}
-
-func addModelTokens(totals map[string][3]int64, model string, add [3]int64) {
-	cur := totals[model]
-	cur[0] += add[0]
-	cur[1] += add[1]
-	cur[2] += add[2]
-	totals[model] = cur
-}

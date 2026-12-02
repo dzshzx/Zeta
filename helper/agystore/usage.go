@@ -89,35 +89,60 @@ func (r *UsageReader) ReadSession(agyDir, sessionID string) *SessionUsage {
 	return out
 }
 
+func readCachedByStat[T any](
+	mu *sync.Mutex,
+	cache map[string]T,
+	path string,
+	statOf func(T) fileStat,
+	load func(string) (T, fileStat, bool),
+) (T, bool) {
+	var zero T
+	st := statFile(path)
+	mu.Lock()
+	if !st.exists || !st.regular {
+		delete(cache, path)
+		mu.Unlock()
+		return zero, false
+	}
+	if hit, ok := cache[path]; ok && statOf(hit) == st {
+		mu.Unlock()
+		return hit, true
+	}
+	mu.Unlock()
+
+	val, realStat, ok := load(path)
+	if !ok {
+		return zero, false
+	}
+	mu.Lock()
+	if statFile(path) == realStat {
+		if len(cache) >= usageCacheMaxEntries {
+			clear(cache)
+		}
+		cache[path] = val
+	}
+	mu.Unlock()
+	return val, true
+}
+
 func (r *UsageReader) readTranscript(agyDir, sessionID string) *transcriptUsageEntry {
 	path := TranscriptPath(agyDir, sessionID)
-	st := statFile(path)
-	r.mu.Lock()
-	if !st.exists || !st.regular {
-		delete(r.files, path)
-		r.mu.Unlock()
+	entry, ok := readCachedByStat(
+		&r.mu,
+		r.files,
+		path,
+		func(e *transcriptUsageEntry) fileStat { return e.stat },
+		func(p string) (*transcriptUsageEntry, fileStat, bool) {
+			realStat, steps, err := readStepsWithStat(p)
+			if err != nil {
+				return nil, fileStat{}, false
+			}
+			return summarizeTranscriptUsage(agyDir, sessionID, realStat, steps), realStat, true
+		},
+	)
+	if !ok {
 		return nil
 	}
-	if hit, ok := r.files[path]; ok && hit.stat == st {
-		r.mu.Unlock()
-		return hit
-	}
-	r.mu.Unlock()
-
-	realStat, steps, err := readStepsWithStat(path)
-	if err != nil {
-		return nil
-	}
-	entry := summarizeTranscriptUsage(agyDir, sessionID, realStat, steps)
-
-	r.mu.Lock()
-	if statFile(path) == realStat {
-		if len(r.files) >= usageCacheMaxEntries {
-			clear(r.files)
-		}
-		r.files[path] = entry
-	}
-	r.mu.Unlock()
 	return entry
 }
 
@@ -168,33 +193,23 @@ func swarmMembersPath(agyDir, sessionID string) string {
 
 func (r *UsageReader) readSwarmMembers(agyDir, sessionID string) []string {
 	path := swarmMembersPath(agyDir, sessionID)
-	st := statFile(path)
-	r.mu.Lock()
-	if !st.exists || !st.regular {
-		delete(r.rosters, path)
-		r.mu.Unlock()
-		return nil
-	}
-	if hit, ok := r.rosters[path]; ok && hit.stat == st {
-		r.mu.Unlock()
-		return hit.ids
-	}
-	r.mu.Unlock()
-
-	realStat, ids, ok := readSwarmMemberIDsFile(path, sessionID)
+	entry, ok := readCachedByStat(
+		&r.mu,
+		r.rosters,
+		path,
+		func(e *rosterIDsEntry) fileStat { return e.stat },
+		func(p string) (*rosterIDsEntry, fileStat, bool) {
+			realStat, ids, loaded := readSwarmMemberIDsFile(p, sessionID)
+			if !loaded {
+				return nil, fileStat{}, false
+			}
+			return &rosterIDsEntry{stat: realStat, ids: ids}, realStat, true
+		},
+	)
 	if !ok {
 		return nil
 	}
-
-	r.mu.Lock()
-	if statFile(path) == realStat {
-		if len(r.rosters) >= usageCacheMaxEntries {
-			clear(r.rosters)
-		}
-		r.rosters[path] = &rosterIDsEntry{stat: realStat, ids: ids}
-	}
-	r.mu.Unlock()
-	return ids
+	return entry.ids
 }
 
 func readSwarmMemberIDsFile(path, selfID string) (fileStat, []string, bool) {
@@ -220,6 +235,14 @@ func readSwarmMemberIDsDirect(agyDir, sessionID string) []string {
 	return ids
 }
 
+func addModelTokens(totals map[string][3]int64, model string, add [3]int64) {
+	cur := totals[model]
+	cur[0] += add[0]
+	cur[1] += add[1]
+	cur[2] += add[2]
+	totals[model] = cur
+}
+
 func mergeModelTokens(dst, src map[string][3]int64) {
 	for m, v := range src {
 		addModelTokens(dst, m, v)
@@ -228,15 +251,31 @@ func mergeModelTokens(dst, src map[string][3]int64) {
 
 // HistoryUsage 统计父会话历史回放所需的子代理/swarm 用量与全量落盘基线。
 func HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
-	out := SessionHistoryUsage{
+	steps, err := readSteps(parentTranscript)
+	if err != nil {
+		return emptyHistoryUsage()
+	}
+	return historyUsageFromSteps(agyDir, parentTranscript, steps)
+}
+
+// HistoryUsage 复用 ReadTimeline 已读解的父会话步骤统计子代理/swarm 用量与全量落盘基线，避免二次读解父记录。
+func (tl *Timeline) HistoryUsage(agyDir, parentTranscript string) SessionHistoryUsage {
+	if tl == nil || tl.steps == nil {
+		return HistoryUsage(agyDir, parentTranscript)
+	}
+	return historyUsageFromSteps(agyDir, parentTranscript, tl.steps)
+}
+
+func emptyHistoryUsage() SessionHistoryUsage {
+	return SessionHistoryUsage{
 		ByCall:      map[string]map[string][3]int64{},
 		Unmatched:   map[string][3]int64{},
 		ChildModels: map[string][3]int64{},
 	}
-	steps, err := readSteps(parentTranscript)
-	if err != nil {
-		return out
-	}
+}
+
+func historyUsageFromSteps(agyDir, parentTranscript string, steps []rawStep) SessionHistoryUsage {
+	out := emptyHistoryUsage()
 	_, sid, _ := ParseTranscriptPath(parentTranscript)
 	dbChildren := readDBChildren(agyDir)
 	claimed := map[string]bool{sid: true}

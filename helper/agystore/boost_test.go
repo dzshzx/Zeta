@@ -146,10 +146,10 @@ func TestBoostNestedSubagentTreeAndGenericContent(t *testing.T) {
 		t.Fatalf("InspectSubagentProgress running = %+v", prog)
 	}
 
-	// 6. ChildTokenModels 经 GENERIC.content 正确汇总嵌套子代理 token
-	toks := ChildTokenModels(agyDir, rootPath)
+	// 6. HistoryUsage 经 GENERIC.content 正确汇总嵌套子代理 token
+	toks := HistoryUsage(agyDir, rootPath).ByCall
 	if got := toks[rootUseID]["gemini-4-neon-high"]; got[0] != 4200 || got[1] != 200 {
-		t.Fatalf("ChildTokenModels = %+v, want input=4200 output=200", toks)
+		t.Fatalf("HistoryUsage.ByCall = %+v, want input=4200 output=200", toks)
 	}
 
 	// 7. 全部完成后状态收口为 finished，InspectSubagentProgress.Running 变假

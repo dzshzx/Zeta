@@ -138,6 +138,7 @@ type Timeline struct {
 	Owners []any
 	Model  string
 	Effort string
+	steps  []rawStep
 }
 
 // ExtractUserRequest 从 agy 的 USER_INPUT.content 里取出用户真正输入的话（剥掉 <USER_REQUEST> 与附加元数据块）。
@@ -245,7 +246,7 @@ func ReadTimeline(path string) (*Timeline, error) {
 	}
 	hydrateFullSteps(path, steps)
 	tb := &timelineBuilder{
-		tl:          &Timeline{},
+		tl:          &Timeline{steps: steps},
 		imagesByIdx: map[int][]SavedImage{},
 	}
 	if agyDir, sid, ok := ParseTranscriptPath(path); ok {
