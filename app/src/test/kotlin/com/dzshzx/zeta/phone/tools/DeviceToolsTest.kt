@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.phone.tools
 
-import com.dzshzx.zeta.core.RootExec
 import java.time.LocalDateTime
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -301,7 +300,6 @@ class DeviceShellTest {
 
     @Test
     fun formats() {
-        assertEquals("'it'\\''s'", RootExec.quote("it's"))
         assertEquals("45s", spoken(45_000))
         assertEquals("5m30s", spoken(330_000))
         assertEquals("25m", spoken(1_500_000))

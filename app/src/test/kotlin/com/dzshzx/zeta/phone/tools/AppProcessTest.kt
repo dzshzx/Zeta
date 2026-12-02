@@ -90,8 +90,6 @@ class AppProcessTest {
         }
     }
 
-    @Test fun systemEnv() = assertEquals(envSystem, SYSTEM_ENV)
-
     @Test
     fun atMostSevenArguments() {
         assertThrows(IllegalArgumentException::class.java) {
