@@ -418,7 +418,7 @@ type nothingExported struct{}
 func (nothingExported) Error() string { return locales.HubSessionNothingExported() }
 
 // SessionLabel 是侧栏、标题栏里会话 s 的叫法，用界面语言 locale 说：有标题时是标题，没有时是第一句话；
-// 第一句话是核心写的占位（只发了图时的「[图片]」，preview_code）时有种类码，取字规则见 `locales.Msg.InOr`。
+// 第一句话是核心写的占位（只发了图时的「[图片]」，preview_code）时有种类码，取字规则见 `corelocales.Msg.InOr`。
 func SessionLabel(s hostlink.Session, locale string) string {
 	if strings.TrimSpace(s.Title) == "" {
 		return corelocales.Msg{Key: s.PreviewCode}.InOr(locale, s.Preview)
