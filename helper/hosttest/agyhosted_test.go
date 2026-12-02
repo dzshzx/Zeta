@@ -1,7 +1,6 @@
 package hosttest
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -36,26 +35,9 @@ func agyHostedBy(t *testing.T, home, name, key, session string) string {
 	return dir
 }
 
-// helperLive 是核心（编好的 zeta-helper，包 name）眼里在跑的会话：会话号 → 算不算被别处占着（external）。
-func helperLive(t *testing.T, home, name string) map[string]bool {
-	t.Helper()
-	out := runHost(t, home, []string{helperBinaryPath(t), "live"}, named(name))
-	got := map[string]bool{}
-	for _, line := range nonEmptyLines(out) {
-		var o struct {
-			Session  string `json:"session"`
-			External bool   `json:"external"`
-		}
-		if err := json.Unmarshal([]byte(line), &o); err != nil {
-			t.Fatalf("live 输出不对：%q", line)
-		}
-		got[o.Session] = o.External
-	}
-	return got
-}
-
-// 另一个包托管着一个 agy 会话、它的进程不开 presence 锁时：zeta_host.sh 不另起进程（held_elsewhere），核心说它在跑、被别处占着；
-// 那个进程留下退出码以后两边都不再算它，start 照常起。本包托管着的接上同一个进程，核心说在跑、不算别处。
+// 另一个包托管着一个 agy 会话、它的进程不开 presence 锁时：zeta_host.sh 不另起进程（held_elsewhere），也不建托管目录；
+// 那个进程留下退出码以后不再算它，start 照常起；本包托管着的接上同一个进程。核心对同样摆法的判断见 helper 根包的
+// TestAHostedAgyProcessWithoutAPresenceLockIsLive。
 func TestAnAgySessionHostedByTheOtherPackageIsHeldElsewhere(t *testing.T) {
 	requireLinux(t)
 	home := newTempHome(t)
@@ -75,19 +57,10 @@ func TestAnAgySessionHostedByTheOtherPackageIsHeldElsewhere(t *testing.T) {
 	if fileExists(filepath.Join(home, ".cache", devName, "hosts", "k1")) {
 		t.Fatal("不该建托管目录")
 	}
-	if external, live := helperLive(t, home, devName)[handoffSession]; !live || !external {
-		t.Fatalf("核心应说在跑、被别处占着：live %v external %v", live, external)
-	}
 
 	writeFile(t, filepath.Join(other, "exit"), "0", 0o644)
-	if _, live := helperLive(t, home, devName)[handoffSession]; live {
-		t.Fatal("留下退出码的托管 agy 还算在跑")
-	}
 	if out := start("k1"); strings.Contains(out, "held_elsewhere") || !strings.Contains(out, `"key":"k1"`) {
 		t.Fatalf("那边结束了应照常起：%s", out)
-	}
-	if external, live := helperLive(t, home, devName)[handoffSession]; !live || external {
-		t.Fatalf("本包托管的应在跑、不算别处：live %v external %v", live, external)
 	}
 	if out := start("k2"); strings.Contains(out, "held_elsewhere") || !strings.Contains(out, `"key":"k1"`) {
 		t.Fatalf("本包托管着时应接上 k1：%s", out)
