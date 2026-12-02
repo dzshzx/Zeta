@@ -367,8 +367,8 @@ func (c *Conversation) scheduleSubagent(l *subagentLog) {
 	l.timer = t
 }
 
-// publishSubagent 更新子代理 l 在不在跑，把变了的推给看着它的客户端。
-// 没有结局的子代理在对话的进程活着、在回答或有后台任务时算在跑（前台的在回答里，后台的在后台任务里）。
+// subagentOutcomeAndRunning 是子代理 l 的结局和在不在跑。结局依次看输出流报的、记录的 meta、发起它的技能那一步的结果
+// （skillOutcome）。没有结局的子代理在对话的进程活着、在回答或有后台任务时算在跑（前台的在回答里，后台的在后台任务里）。
 func (c *Conversation) subagentOutcomeAndRunning(l *subagentLog) (string, bool) {
 	outcome := c.subagents.outcome(l)
 	if l.swarmMember {
@@ -377,9 +377,13 @@ func (c *Conversation) subagentOutcomeAndRunning(l *subagentLog) (string, bool) 
 		}
 		return outcome, c.proc != nil && l.swarm.status == "working"
 	}
+	if outcome == "" {
+		outcome = skillOutcome(c.r.Items, l.toolUseID)
+	}
 	return outcome, outcome == "" && c.proc != nil && (c.busy || c.backgroundTasks > 0)
 }
 
+// publishSubagent 更新子代理 l 在不在跑，把变了的推给看着它的客户端。
 func (c *Conversation) publishSubagent(l *subagentLog) {
 	outcome, running := c.subagentOutcomeAndRunning(l)
 	l.running = running

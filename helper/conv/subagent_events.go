@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"slices"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
+	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/helper/transcript"
 )
 
@@ -237,4 +239,31 @@ func decodeAgentCall(raw json.RawMessage) *agentCall {
 	}
 	call.normalize()
 	return &call
+}
+
+// skillOutcome 是技能那一步 toolUseID 起的子代理的结局：completed、failed，还没有结果、中断了时为空。在子代理里跑的技能（模型调的
+// Skill，和核心给直接输入的命令补的那一步）占着那一步直到子代理答完才有结果，Claude Code 又不往这种子代理的 meta.json
+// 写 finished：载入历史后没有输出流的 task_notification，结局只看得出那一步的结果。
+func skillOutcome(items []*transcript.Item, toolUseID string) string {
+	for _, it := range slices.Backward(items) {
+		for _, s := range it.Steps {
+			if s.ID != toolUseID || s.Kind != transcript.StepTool {
+				continue
+			}
+			if t, _ := harnessdef.ToolNamed(s.Name); t.Kind != harnessdef.ToolSkill {
+				return ""
+			}
+			switch s.Status {
+			case transcript.ToolSuccess:
+				return sessionproto.SubagentCompleted
+			case transcript.ToolFailed:
+				// 带 ResultCode 的是核心自己写的「已中断」，没等到它的结局
+				if s.ResultCode == "" {
+					return sessionproto.SubagentFailed
+				}
+			}
+			return ""
+		}
+	}
+	return ""
 }
