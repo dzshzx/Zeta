@@ -2,36 +2,58 @@ package usage
 
 import "strings"
 
-// price 是一个模型每百万 token 的美元数。
-type price struct{ input, output, cacheRead float64 }
-
-// prices 是 Anthropic API 的标价，用来给没有费用数据的轮次估个数（会话记录里只有 token；Claude Code 实时报的费用以它报的为准）。
-// 键是不带日期、不带窗口标记的模型号。照官方价目表手工维护：出了新模型或调了价要改这张表，表里没有的模型算不出来。
-//
-// 缓存写入按存多久分两档：5 分钟的是输入价的 1.25 倍，1 小时的是 2 倍；usage 里没分档时按 1 小时算（Claude Code 写的是这一档）。
-// 快速模式（usage.speed 为 fast）整体按 2 倍。Haiku 5.5 提示词超过 100K 时的加价不算。
-var prices = map[string]price{
-	"claude-fable-5-2":  {8.0, 40.0, 0.20},
-	"claude-mythos-5-2": {8.0, 40.0, 0.20},
-	"claude-fable-5-1":  {10.0, 50.0, 0.25},
-	"claude-mythos-5-1": {10.0, 50.0, 0.25},
-	"claude-fable-5":    {10.0, 50.0, 1.0},
-	"claude-mythos-5":   {10.0, 50.0, 1.0},
-	"claude-opus-5-5":   {4.0, 20.0, 0.20},
-	"claude-opus-5":     {5.0, 25.0, 0.5},
-	"claude-opus-4-8":   {5.0, 25.0, 0.5},
-	"claude-opus-4-7":   {5.0, 25.0, 0.5},
-	"claude-opus-4-6":   {5.0, 25.0, 0.5},
-	"claude-sonnet-5-5": {2.0, 10.0, 0.10},
-	"claude-sonnet-5":   {2.0, 10.0, 0.2},
-	"claude-sonnet-4-6": {3.0, 15.0, 0.3},
-	"claude-haiku-5-5":  {0.1, 0.5, 0.01},
-	"claude-haiku-4-5":  {1.0, 5.0, 0.1},
+// price 是一个模型每百万 token 的美元数；writeFactor 是 usage 未分档时缓存写入相对输入价的倍率（0 表示默认 2 倍，即 1 小时档）。
+type price struct {
+	input, output, cacheRead float64
+	writeFactor              float64
 }
 
-// priceOf 查模型号的价格：模型号后面至多带日期（-20261001）或方括号里的窗口标记（[1m]）。
+// prices 是 Anthropic 与 Gemini 4 API 的公开标价，用来给没有费用数据的轮次估个数（会话记录里只有 token，Antigravity 不上报美元；Claude Code 实时报的费用以它报的为准）。
+// 键是不带日期、思考档位与窗口标记的模型号。照官方价目表手工维护：出了新模型或调了价要改这张表，表里没有的模型算不出来。
+//
+// Anthropic 缓存写入按存多久分两档：5 分钟的是输入价的 1.25 倍，1 小时的是 2 倍；usage 里没分档时按 1 小时算（Claude Code 写的是这一档）。
+// Gemini 4 采用隐式缓存（当前无单独缓存写入计数，带 TTL 的缓存写入默认 1.25 倍），输出价含思考 token。
+// 快速模式（usage.speed 为 fast）整体按 2 倍。Haiku 5.5 提示词超过 100K 时的加价不算。
+var prices = map[string]price{
+	"claude-fable-5-2":  {input: 8.0, output: 40.0, cacheRead: 0.20},
+	"claude-mythos-5-2": {input: 8.0, output: 40.0, cacheRead: 0.20},
+	"claude-fable-5-1":  {input: 10.0, output: 50.0, cacheRead: 0.25},
+	"claude-mythos-5-1": {input: 10.0, output: 50.0, cacheRead: 0.25},
+	"claude-fable-5":    {input: 10.0, output: 50.0, cacheRead: 1.0},
+	"claude-mythos-5":   {input: 10.0, output: 50.0, cacheRead: 1.0},
+	"claude-opus-5-5":   {input: 4.0, output: 20.0, cacheRead: 0.20},
+	"claude-opus-5":     {input: 5.0, output: 25.0, cacheRead: 0.5},
+	"claude-opus-4-8":   {input: 5.0, output: 25.0, cacheRead: 0.5},
+	"claude-opus-4-7":   {input: 5.0, output: 25.0, cacheRead: 0.5},
+	"claude-opus-4-6":   {input: 5.0, output: 25.0, cacheRead: 0.5},
+	"claude-sonnet-5-5": {input: 2.0, output: 10.0, cacheRead: 0.10},
+	"claude-sonnet-5":   {input: 2.0, output: 10.0, cacheRead: 0.2},
+	"claude-sonnet-4-6": {input: 3.0, output: 15.0, cacheRead: 0.3},
+	"claude-haiku-5-5":  {input: 0.1, output: 0.5, cacheRead: 0.01},
+	"claude-haiku-4-5":  {input: 1.0, output: 5.0, cacheRead: 0.1},
+
+	"gemini-4-carbon":              {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-4-neon":                {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
+	"gemini-4-hydrogen":            {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
+	"gemini-4-hydrogen-tiered":     {input: 1.5, output: 7.5, cacheRead: 0.075, writeFactor: 1.25},
+	"gemini-pro-orchestrator":      {input: 4.0, output: 20.0, cacheRead: 0.20, writeFactor: 1.25},
+	"gemini-pro-orchestrator-neon": {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
+}
+
+var effortSuffixes = []string{"-low", "-medium", "-high", "-xhigh", "-max"}
+
+// priceOf 查模型号的价格：模型号后面可能带方括号里的窗口标记（[1m]）、思考档位后缀（-low/-medium/-high/-xhigh/-max）或 8 位日期（-20261001）。
 func priceOf(model string) (price, bool) {
 	name, _, _ := strings.Cut(model, "[")
+	if p, ok := prices[name]; ok {
+		return p, true
+	}
+	for _, suffix := range effortSuffixes {
+		if trimmed, ok := strings.CutSuffix(name, suffix); ok {
+			name = trimmed
+			break
+		}
+	}
 	if n := len(name); n > 9 && name[n-9] == '-' && allDigits(name[n-8:]) {
 		name = name[:n-9]
 	}
@@ -63,12 +85,16 @@ func estimateCost(model string, u *apiUsage) (usd float64, ok bool) {
 		shortLived = orZero(u.CacheCreation.Ephemeral5m)
 	}
 	write5m := min(max(shortLived, 0), t.CacheWrite)
-	write1h := t.CacheWrite - write5m
+	writeRest := t.CacheWrite - write5m
+	writeFactor := p.writeFactor
+	if writeFactor == 0 {
+		writeFactor = 2
+	}
 	standard := float64(t.Input)*p.input +
 		float64(t.Output)*p.output +
 		float64(t.CacheRead)*p.cacheRead +
 		float64(write5m)*p.input*1.25 +
-		float64(write1h)*p.input*2
+		float64(writeRest)*p.input*writeFactor
 	speed := 1.0
 	if u.Speed == "fast" {
 		speed = 2

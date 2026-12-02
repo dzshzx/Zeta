@@ -328,24 +328,67 @@ func TestEstimatedCostFollowsThePriceTable(t *testing.T) {
 	}
 	plain := u(`{"input_tokens":1000000}`)
 	for model, want := range map[string]float64{
-		"claude-opus-5-5": 4, "claude-opus-5-5-20261001": 4, "claude-opus-5-5[1m]": 4, "claude-haiku-5-5": 0.1,
+		"claude-opus-5-5":              4,
+		"claude-opus-5-5-20261001":     4,
+		"claude-opus-5-5[1m]":          4,
+		"claude-opus-5-5-high":         4,
+		"claude-sonnet-5-5-medium":     2,
+		"claude-haiku-5-5":             0.1,
+		"gemini-4-carbon":              4,
+		"gemini-4-carbon-high":         4,
+		"gemini-4-neon":                3,
+		"gemini-4-neon-xhigh":          3,
+		"gemini-4-hydrogen-medium":     1.5,
+		"gemini-4-hydrogen-tiered-low": 1.5,
+		"gemini-pro-orchestrator":      4,
+		"gemini-pro-orchestrator-neon": 3,
 	} {
 		got, ok := estimateCost(model, plain)
 		if !ok || got != want {
 			t.Errorf("%s：%v %v，应为 %v", model, got, ok, want)
 		}
 	}
-	if _, ok := estimateCost("claude-unknown-1", plain); ok {
-		t.Error("表里没有的模型应当算不出来")
+	for _, unknown := range []string{"claude-unknown-1", "gemini-flash-worker-agy", "gemini-4-argon", "gemini-3.8-flash"} {
+		if _, ok := estimateCost(unknown, plain); ok {
+			t.Errorf("不在表里的模型 %s 应当算不出来", unknown)
+		}
 	}
 	if _, ok := estimateCost("claude-opus-5-5", u(`{}`)); ok {
 		t.Error("空的 usage 应当算不出来")
 	}
-	// 5 分钟档按 1.25 倍、其余按 2 倍；快速模式整体 2 倍
+	// Claude：5 分钟档按 1.25 倍、其余按 2 倍；快速模式整体 2 倍
 	got, _ := estimateCost("claude-opus-5-5", u(`{"cache_creation_input_tokens":1000000,"cache_creation":{"ephemeral_5m_input_tokens":400000},"speed":"fast"}`))
 	if want := (400_000*4*1.25 + 600_000*4*2) * 2 / 1e6; math.Abs(got-want) > 1e-12 {
-		t.Errorf("缓存写入 = %v，应为 %v", got, want)
+		t.Errorf("Claude 缓存写入 = %v，应为 %v", got, want)
 	}
+	// Gemini 4：输入 $3、缓存读 $0.15、输出 $15、默认缓存写 1.25 倍 ($3.75)
+	gotGem, ok := estimateCost("gemini-4-neon-high", u(`{"input_tokens":100000,"cache_read_input_tokens":1000000,"cache_creation_input_tokens":200000,"output_tokens":10000}`))
+	wantGem := (100_000*3 + 1_000_000*0.15 + 200_000*3*1.25 + 10_000*15) / 1e6
+	if !ok || math.Abs(gotGem-wantGem) > 1e-12 {
+		t.Errorf("Gemini 4 Neon 费用 = %v (ok=%v)，应为 %v", gotGem, ok, wantGem)
+	}
+}
+
+func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
+	meter := New()
+	// 第 1 轮：gemini-4-neon-high，无 total_cost_usd
+	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-neon-high","usage":{"input_tokens":25000}}}`))
+	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":100000,"output_tokens":10000,"cache_read_input_tokens":500000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-neon-high":{"inputTokens":100000,"outputTokens":10000,"cacheReadInputTokens":500000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
+	// 第 2 轮：切换模型到 gemini-4-carbon-high，baseKnown=true 且仍无 total_cost_usd
+	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":40000}}}`))
+	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":150000,"outputTokens":15000,"cacheReadInputTokens":700000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
+
+	snap := meter.Snapshot(nil)
+	if len(snap.Turns) != 2 {
+		t.Fatalf("turns = %d，应为 2", len(snap.Turns))
+	}
+	want1 := (100_000*3 + 500_000*0.15 + 10_000*15) / 1e6
+	want2 := (50_000*4 + 200_000*0.20 + 5_000*20) / 1e6
+	near(t, "turn 0 cost", snap.Turns[0].CostUSD, want1, 1e-12)
+	near(t, "turn 1 cost", snap.Turns[1].CostUSD, want2, 1e-12)
+	near(t, "total cost", snap.TotalCost, want1+want2, 1e-12)
+	eq(t, "cost estimated", snap.CostEstimated, true)
+	eq(t, "cost partial", snap.CostPartial, false)
 }
 
 // 窗口按主机分开记：核心每台主机一个，各自的文件互不相干；记下的窗口重新载入还在，几个进程先后写不互相覆盖。

@@ -111,7 +111,28 @@ func TestSummarizeTimelineRenameDeleteAndSubagent(t *testing.T) {
 	if firstBlock["type"] != "thinking" || firstBlock["fold"] != true {
 		t.Fatalf("first planner block = %+v, want folded thinking", firstBlock)
 	}
+	usageMap, _ := msg["usage"].(map[string]any)
+	if usageMap["input_tokens"] != int64(2000) || usageMap["cache_read_input_tokens"] != int64(500) || usageMap["output_tokens"] != int64(120) {
+		t.Fatalf("step usage = %+v, want input=2000 cache_read=500 output=120", usageMap)
+	}
 	verifySubagentAndMutate(t, agyDir, parentID, childID, parentPath)
+}
+
+func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T) {
+	got := stepUsage(rawStep{
+		InputTokens:     9323,
+		CacheReadTokens: 25247,
+		OutputTokens:    413,
+		ThoughtTokens:   95,
+	})
+	if got["input_tokens"] != int64(9323) || got["cache_read_input_tokens"] != int64(25247) ||
+		got["output_tokens"] != int64(413) || got["cache_creation_input_tokens"] != int64(0) {
+		t.Fatalf("stepUsage = %+v, want input=9323 cache_read=25247 output=413 cache_write=0", got)
+	}
+	fallback := stepUsage(rawStep{InputTokens: 100, OutputTokens: 0, ThoughtTokens: 80})
+	if fallback["output_tokens"] != int64(80) {
+		t.Fatalf("stepUsage fallback = %+v, want output=80", fallback)
+	}
 }
 
 func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath string) {

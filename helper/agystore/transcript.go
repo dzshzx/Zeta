@@ -471,15 +471,20 @@ func NormalizeToolName(name string, args map[string]any) string {
 }
 
 func stepUsage(st rawStep) map[string]any {
-	outTok := st.OutputTokens + st.ThoughtTokens
-	if st.InputTokens <= 0 && outTok <= 0 && st.CacheReadTokens <= 0 {
+	// agy transcript.jsonl 的 input_tokens 已扣掉缓存读取，output_tokens 已包含思考 token。
+	inTok := max(int64(0), st.InputTokens)
+	cacheRead := max(int64(0), st.CacheReadTokens)
+	outTok := max(int64(0), st.OutputTokens)
+	if outTok == 0 {
+		outTok = max(int64(0), st.ThoughtTokens)
+	}
+	if inTok <= 0 && outTok <= 0 && cacheRead <= 0 {
 		return nil
 	}
-	inTok := max(int64(0), st.InputTokens-st.CacheReadTokens)
 	return map[string]any{
 		"input_tokens":                inTok,
 		"output_tokens":               outTok,
-		"cache_read_input_tokens":     st.CacheReadTokens,
+		"cache_read_input_tokens":     cacheRead,
 		"cache_creation_input_tokens": int64(0),
 	}
 }
