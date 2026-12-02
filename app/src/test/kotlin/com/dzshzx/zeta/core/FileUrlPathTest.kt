@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core
 
+import com.dzshzx.zeta.ui.markdown.safeLinkUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -29,5 +30,17 @@ class FileUrlPathTest {
         assertNull(fileUrlPath("/home/u/main.go"))
         assertNull(fileUrlPath("file://"))
         assertNull(fileUrlPath("file://localhost"))
+    }
+
+    @Test
+    fun safeLinkUrlAllowsValidFileUrlsOnly() {
+        assertEquals(
+            "file:///home/u/proj/main.go#L10-L20",
+            safeLinkUrl("file:///home/u/proj/main.go#L10-L20"),
+        )
+        assertEquals("https://example.com/doc", safeLinkUrl("https://example.com/doc"))
+        assertNull(safeLinkUrl("file://"))
+        assertNull(safeLinkUrl("file://localhost"))
+        assertNull(safeLinkUrl("javascript:alert(1)"))
     }
 }

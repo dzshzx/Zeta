@@ -82,17 +82,12 @@ func ActionButton(c *ui.Context, icon *ui.SVG, label string, enabled bool) ui.El
 // 右键是这张图的菜单（imageMenu，结果弹 toast）。露在列表可视区里时记下它上一帧在窗口里的位置（看大图从这里放大出来、缩回这里），
 // 看大图正从它放大、缩回时不画它。返回 e。
 func (ch *Chat) opensImage(c *ui.Context, e ui.Element, list []items.Image, index int) ui.Element {
-	return ch.opensShown(c, e, list, index, list[index])
+	return ch.opensShown(c, e, list, index, list[index], "")
 }
 
 // opensShown 同 opensImage，只是 e 里画的是 shown（list 第 index 张图的缩略图，见 items.Image.Thumbnail）：原图还没载入过、
-// 缩略图载入了时右键菜单照样有，选了的先取原图再做（startFetched）。
-func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image) ui.Element {
-	return ch.opensShownWithPath(c, e, list, index, shown, "")
-}
-
-// opensShownWithPath 同 opensShown，copyPath 不为空时同时加悬停路径提示，并在右键菜单末尾附带「复制路径」。
-func (ch *Chat) opensShownWithPath(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image, copyPath string) ui.Element {
+// 缩略图载入了时右键菜单照样有，选了的先取原图再做（startFetched）；copyPath 不为空时同时加悬停路径提示，并在右键菜单末尾附带「复制路径」。
+func (ch *Chat) opensShown(c *ui.Context, e ui.Element, list []items.Image, index int, shown items.Image, copyPath string) ui.Element {
 	im := list[index]
 	key := im.CacheKey()
 	if b := e.Bounds(); b.W > 0 && b.H > 0 && overlaps(b, ch.viewport) {

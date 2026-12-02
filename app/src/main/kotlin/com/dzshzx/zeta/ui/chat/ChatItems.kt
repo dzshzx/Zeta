@@ -42,7 +42,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -650,9 +649,13 @@ fun workIcon(running: WorkStep?): ImageVector =
     }
 
 @Composable
-fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
+fun WorkStepRow(
+    step: WorkStep,
+    onOpenSubagent: ((String) -> Unit)?,
+    copyMenu: Boolean = true,
+) {
     // 改文件的一步直接画成红绿对比
-    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff)
+    if (step is ToolStep && step.diff != null) return FileEditStepRow(step, step.diff, copyMenu)
     // 发起子代理的一步：点了看它在做什么，不在这里展开
     val subagent = if (step is ToolStep && step.subagent) onOpenSubagent else null
     var expanded by rememberSaveable(step.id) { mutableStateOf(false) }
@@ -661,7 +664,7 @@ fun WorkStepRow(step: WorkStep, onOpenSubagent: ((String) -> Unit)?) {
     val images = (step as? ToolStep)?.images.orEmpty()
     val filePath = (step as? ToolStep)?.filePath.orEmpty()
     Column(modifier = Modifier.fillMaxWidth()) {
-        WorkStepHeader(step, summary, images.isNotEmpty(), expanded, subagent) {
+        WorkStepHeader(step, summary, images.isNotEmpty(), expanded, filePath, copyMenu, subagent) {
             expanded = !expanded
         }
         AnimatedVisibility(
@@ -756,16 +759,16 @@ private fun WorkStepHeader(
     summary: StepSummary,
     hasImages: Boolean,
     expanded: Boolean,
+    filePath: String,
+    copyMenu: Boolean,
     subagent: ((String) -> Unit)?,
     onToggle: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val filePath = (step as? ToolStep)?.filePath.orEmpty()
-    LongPressMenu(entries = copyPathMenu(context, filePath)) {
+    CopyPathMenu(path = filePath, enabled = copyMenu) {
         WorkStepHeaderRow(
             step = step,
             summary = summary,
-            expandable = summary.expandable || hasImages,
+            expandable = summary.expandable || hasImages || filePath.isNotBlank(),
             expanded = expanded,
             subagent = subagent,
             onToggle = onToggle,

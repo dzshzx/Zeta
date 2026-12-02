@@ -33,6 +33,28 @@ func TestFileLinkCopiesPath(t *testing.T) {
 	}
 }
 
+// 未设置 OpenLink 时，非安全协议（如 javascript:）与 # 锚点不会交给系统 OpenURL，且不写入剪贴板。
+func TestUnsafeLinksBlockedWithoutOpenLink(t *testing.T) {
+	ch := New()
+	ch.SetItems([]items.Item{{
+		Kind: items.Answer,
+		ID:   "a2",
+		Text: "危险 [脚本](javascript:alert(1)) 与 [本页](#sec) 与 [本地](file:///tmp/demo.txt)。",
+	}})
+	tt := newTester(ch, 700, 500, false)
+	tt.SetClipboard("")
+
+	mustClick(t, tt, "脚本")
+	mustClick(t, tt, "本页")
+	if got := tt.Clipboard(); got != "" {
+		t.Fatalf("非 file:// 链接不该写剪贴板：%q", got)
+	}
+	mustClick(t, tt, "本地")
+	if got := tt.Clipboard(); got != "/tmp/demo.txt" {
+		t.Fatalf("file:// 链接剪贴板 = %q, want /tmp/demo.txt", got)
+	}
+}
+
 // 展开文件改动卡片与读写文件步骤后，点路径栏里的「复制路径」把完整路径写入剪贴板。
 func TestStepAndDiffCopyFilePath(t *testing.T) {
 	ch := New()

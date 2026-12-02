@@ -345,7 +345,10 @@ private fun WorkRow(item: WorkItem) {
         )
         AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
             Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) }
+                item.steps.forEach { step ->
+                    // 悬浮窗没有 Miuix Scaffold，不能挂长按弹层；展开后仍可经路径条复制。
+                    WorkStepRow(step, onOpenSubagent = null, copyMenu = false)
+                }
             }
         }
     }

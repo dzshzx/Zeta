@@ -118,10 +118,10 @@ private fun ProvideFileLinkHandler(content: @Composable () -> Unit) {
             object : UriHandler {
                 override fun openUri(uri: String) {
                     val path = fileUrlPath(uri)
-                    if (path != null) {
-                        copyText(context, "path", path)
-                    } else {
-                        runCatching { delegate.openUri(uri) }
+                    when {
+                        path != null -> copyText(context, "path", path)
+                        uri.trim().startsWith("file://", ignoreCase = true) -> Unit
+                        else -> runCatching { delegate.openUri(uri) }
                     }
                 }
             }

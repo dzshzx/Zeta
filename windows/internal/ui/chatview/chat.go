@@ -6,7 +6,6 @@ package chatview
 import (
 	"math"
 
-	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/egoist/mygo/ui"
@@ -115,6 +114,8 @@ type Chat struct {
 	find finder
 	// scrolled：上一帧内容往上滚过了（最上面一行不是第一条，或第一条的顶端到了内容区上沿以上）。
 	scrolled bool
+	// linkCtx 记着最近一帧绘图的上下文，供构造时复用的链接回调使用，避免每帧分配闭包。
+	linkCtx *ui.Context
 }
 
 // loadAhead：往上翻到离顶这么多行以内时载入更早的。
@@ -133,6 +134,13 @@ func New() *Chat {
 	ch.answer.Theme = &ch.answerTheme
 	ch.answer.CodeBlock = codeBlock
 	ch.thinking.CodeBlock = codeBlock
+	onLink := func(raw string) {
+		if ch.linkCtx != nil {
+			OpenMarkdownLink(ch.linkCtx, raw, ch.OpenLink)
+		}
+	}
+	ch.answer.OnLink = onLink
+	ch.thinking.OnLink = onLink
 	setMath(&ch.answer, &ch.answerTheme, answerMathScale)
 	setMath(&ch.thinking, &ch.thinkingTheme, thinkingMathScale)
 	return ch
@@ -209,21 +217,6 @@ func (ch *Chat) AtEnd() bool {
 	return ch.list.AtEnd()
 }
 
-// openLink 处理回答与思考里的链接：file:// 链接直接复制路径，其余交给 OpenLink 或系统浏览器。
-func (ch *Chat) openLink(c *ui.Context) func(string) {
-	return func(raw string) {
-		if path, ok := hostlink.FileURLPath(raw); ok {
-			CopyFilePath(c, path)
-			return
-		}
-		if ch.OpenLink != nil {
-			ch.OpenLink(raw)
-			return
-		}
-		c.OpenURL(raw)
-	}
-}
-
 // listTop 是列表内容上面留的空（Top 之外）。
 const listTop = 12
 
@@ -241,8 +234,7 @@ func (ch *Chat) View(c *ui.Context) ui.Element {
 	}
 	ch.findFrame()
 	ch.anchorFrame(c)
-	ch.answer.OnLink = ch.openLink(c)
-	ch.thinking.OnLink = ch.openLink(c)
+	ch.linkCtx = c
 	styleMarkdown(c, &ch.answerTheme, &ch.thinkingTheme)
 	top := float32(math.Inf(1)) // 第一条上一帧的顶端（窗口坐标），没建它时是无穷大
 	list := ui.List(c, &ch.list, rows, func(row int) {

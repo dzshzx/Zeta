@@ -149,7 +149,7 @@ func artifactImages(c *ui.Context, p *chatPane, images []coreapi.ArtifactInfo) {
 				ratio = artifactImagePending
 			}
 			w := artifactImageHeight * min(max(ratio, artifactImageMinRatio), artifactImageMaxRatio)
-			p.list.TileWithPath(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
+			p.list.Tile(c.Key(art.Name), list, i, w, artifactImageHeight, art.Path, func() {
 				ui.Column(c).Absolute().Left(0).Right(0).Bottom(0).Padding(28, 12, 10, 12).
 					LinearGradient(ui.LinearGradient{From: ui.Transparent, To: scrim, Angle: 180}).Children(func() {
 					ui.Text(c, art.Name).FontSize(widget.SizeBodyS).FontWeight(widget.Medium).TextColor(white).SingleLine().Ellipsis("…")
@@ -220,28 +220,29 @@ func artifactOthers(c *ui.Context, others []coreapi.ArtifactInfo) {
 	ui.Text(c, locales.ChatArtifactsOther()).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).Padding(4, 20, 8, 20)
 	ui.Row(c).FillWidth().Padding(0, 16, 16, 16).Gap(8).Wrap().Children(func() {
 		for _, art := range others {
-			if art.Path == "" {
-				ui.Row(c.Key(art.Name)).Gap(8).Padding(5, 10).Radius(8).Background(k.Tint).Children(func() {
-					ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
-					ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
-				})
-				continue
+			var chip ui.Element
+			bg := k.Tint
+			if art.Path != "" {
+				btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Cursor(ui.CursorPointer).Tooltip(art.Path).
+					ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
+				switch {
+				case btn.Pressed():
+					bg = k.Press
+				case btn.Hovered():
+					bg = k.Hover
+				}
+				btn.OnClick(func() { chatview.CopyFilePath(c, art.Path) })
+				chip = btn
+			} else {
+				chip = ui.Row(c.Key(art.Name))
 			}
-			btn := ui.ButtonBase(c.Key(art.Name)).Label(art.Name).Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(8).
-				Background(k.Tint).Cursor(ui.CursorPointer).Tooltip(art.Path).
-				ContextMenu(func(m *ui.Menu) { chatview.CopyFilePathItem(c, m, art.Path) })
-			switch {
-			case btn.Pressed():
-				btn.Background(k.Press)
-			case btn.Hovered():
-				btn.Background(k.Hover)
-			}
-			btn.Children(func() {
+			chip.Gap(8).AlignItems(ui.Center).Padding(5, 10).Radius(8).Background(bg).Children(func() {
 				ui.Text(c, art.Name).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				ui.Text(c, attach.FormatBytes(art.Size)).FontSize(widget.SizeBodyXS).TextColor(k.Tertiary).SingleLine()
-				ui.Icon(c, widget.IconCopy).Size(12, 12).TextColor(k.Tertiary)
+				if art.Path != "" {
+					ui.Icon(c, widget.IconCopy).Size(12, 12).TextColor(k.Tertiary)
+				}
 			})
-			btn.OnClick(func() { chatview.CopyFilePath(c, art.Path) })
 		}
 	})
 }

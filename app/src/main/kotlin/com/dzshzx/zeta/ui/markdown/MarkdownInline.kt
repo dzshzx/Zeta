@@ -13,6 +13,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.em
+import com.dzshzx.zeta.core.fileUrlPath
 import com.dzshzx.zeta.ui.components.MonoFont
 import org.intellij.markdown.IElementType
 import org.intellij.markdown.MarkdownElementTypes
@@ -562,11 +563,11 @@ private fun Char.needsCjkMathKerning(): Boolean {
 
 fun ASTNode.child(type: IElementType): ASTNode? = children.firstOrNull { it.type == type }
 
-/** 只放行明确安全的协议；其他 scheme 作为普通文字显示，不交给系统打开。 */
+/** 只放行明确安全的协议（网页、邮件与合法的 `file://` 文件路径）；其他 scheme 作为普通文字显示，不交给系统打开。 */
 fun safeLinkUrl(url: String): String? {
     val trimmed = url.trim()
     val scheme = trimmed.substringBefore(':', missingDelimiterValue = "").lowercase()
-    return trimmed.takeIf { scheme in SAFE_LINK_SCHEMES }
+    return trimmed.takeIf { scheme in SAFE_LINK_SCHEMES || fileUrlPath(trimmed) != null }
 }
 
 private val SAFE_LINK_SCHEMES = setOf("http", "https", "mailto")

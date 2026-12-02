@@ -1,7 +1,8 @@
 package chatview
 
 import (
-	"github.com/dzshzx/Zeta/client/hostlink"
+	"strings"
+
 	"github.com/dzshzx/Zeta/hub/mathtex"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -49,6 +50,7 @@ func codeBlock(c *ui.Context, b *markdown.CodeBlockView) {
 type Document struct {
 	opts          markdown.Options
 	theme, unused markdown.Theme
+	ctx           *ui.Context
 }
 
 // NewDocument 建一个。
@@ -56,19 +58,25 @@ func NewDocument() *Document {
 	d := &Document{}
 	d.opts.Theme = &d.theme
 	d.opts.CodeBlock = codeBlock
+	d.opts.OnLink = func(raw string) {
+		if d.ctx == nil {
+			return
+		}
+		if strings.HasPrefix(raw, "#") {
+			d.opts.Anchor = raw
+			d.opts.AnchorVersion++
+			d.ctx.Invalidate()
+			return
+		}
+		OpenMarkdownLink(d.ctx, raw, nil)
+	}
 	setMath(&d.opts, &d.theme, answerMathScale)
 	return d
 }
 
 // View 排 text，配色每帧跟着深浅色换；file:// 链接点击复制路径，其余交给系统打开。
 func (d *Document) View(c *ui.Context, text string) ui.Element {
+	d.ctx = c
 	styleMarkdown(c, &d.theme, &d.unused)
-	d.opts.OnLink = func(raw string) {
-		if path, ok := hostlink.FileURLPath(raw); ok {
-			CopyFilePath(c, path)
-			return
-		}
-		c.OpenURL(raw)
-	}
 	return markdown.View(c, mathtex.Source(text), &d.opts)
 }

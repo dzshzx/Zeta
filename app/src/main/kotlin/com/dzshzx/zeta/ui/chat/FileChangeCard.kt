@@ -1,6 +1,5 @@
 package com.dzshzx.zeta.ui.chat
 
-import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -82,30 +81,43 @@ private const val MaxLineChars = 400
 /** 工作组折叠时，在摘要下面直接露出的改动最多几处。 */
 private const val CollapsedCards = 3
 
-/** 长按菜单里的「复制路径」项；路径为空时返回空列表（不弹菜单）。 */
-internal fun copyPathMenu(context: Context, path: String): List<MenuEntry> {
-    if (path.isBlank()) return emptyList()
-    return listOf(
-        MenuEntry(
-            items =
-                listOf(
-                    MenuItem(
-                        Strings.chatCopyFilePath(),
-                        MiuixIcons.Copy,
-                        { copyText(context, "path", path) },
-                    ),
+/** 长按弹出「复制路径」菜单；[enabled] 为 false 或 [path] 为空时不挂长按手势，直接渲染内容。菜单项经 `remember` 缓存，避免每次重组重新分配。 */
+@Composable
+internal fun CopyPathMenu(
+    path: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    if (!enabled || path.isBlank()) {
+        if (modifier === Modifier) content()
+        else Box(modifier, propagateMinConstraints = true) { content() }
+        return
+    }
+    val context = LocalContext.current
+    val label = Strings.chatCopyFilePath()
+    val entries =
+        remember(context, path, label) {
+            listOf(
+                MenuEntry(
+                    items =
+                        listOf(
+                            MenuItem(label, MiuixIcons.Copy, { copyText(context, "path", path) }),
+                        ),
                 ),
-        ),
-    )
+            )
+        }
+    LongPressMenu(entries = entries, modifier = modifier, content = content)
 }
 
-/** 文件路径栏：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）。 */
+/** 文件路径栏：单行等宽路径（中间省略）加右侧复制按钮，可选前置变动标签（如新文件、已重写）；两者都空时不画。 */
 @Composable
 internal fun FilePathBar(
     path: String,
     modifier: Modifier = Modifier,
     label: String? = null,
 ) {
+    if (path.isBlank() && label.isNullOrBlank()) return
     val colors = MiuixTheme.colorScheme
     Row(
         modifier =
@@ -144,16 +156,14 @@ internal fun FilePathBar(
 
 /** 时间线里改文件的一步（核心给了改动 [ToolStep.diff] 的；没改成的核心不给，照普通步骤显示报错）：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。 */
 @Composable
-fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
+fun FileEditStepRow(step: ToolStep, diff: FileDiff, copyMenu: Boolean = true) {
     var open by rememberSaveable(step.id) { mutableStateOf(false) }
-    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val dark = MiuixTheme.colorScheme.isDark
     val mutedInk = colors.onBackground.copy(alpha = if (dark) 0.56f else 0.52f)
     val iconInk = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f)
-    val path = step.filePath
     Column(modifier = Modifier.fillMaxWidth()) {
-        LongPressMenu(entries = copyPathMenu(context, path)) {
+        CopyPathMenu(path = step.filePath, enabled = copyMenu) {
             Row(
                 modifier =
                     Modifier.fillMaxWidth()
@@ -273,11 +283,8 @@ private fun FileChangeCardTop(
     open: Boolean,
     onToggle: () -> Unit,
 ) {
-    if (header) {
-        FileChangeHeader(diff, open, onToggle)
-    } else if (diff.path.isNotBlank() || kindLabel(diff) != null) {
-        FilePathBar(path = diff.path, label = kindLabel(diff))
-    }
+    if (header) FileChangeHeader(diff, open, onToggle)
+    else FilePathBar(path = diff.path, label = kindLabel(diff))
 }
 
 @Composable
@@ -285,7 +292,7 @@ private fun FileChangeCardBody(diff: FileDiff, header: Boolean) {
     Column {
         if (header) {
             CardDivider()
-            if (diff.path.isNotBlank()) FilePathBar(path = diff.path)
+            FilePathBar(path = diff.path)
         }
         ChangeBody(diff)
     }
@@ -365,10 +372,9 @@ private fun HunkList(
 /** 卡片顶上的一行：新建或修改的图标、文件名、改动方式、增删行数和展开箭头，点它展开或收起对比。 */
 @Composable
 private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit) {
-    val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
-    LongPressMenu(entries = copyPathMenu(context, diff.path)) {
+    CopyPathMenu(path = diff.path) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
