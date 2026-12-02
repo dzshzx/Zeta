@@ -292,8 +292,17 @@ func TestAttachReadsFromLine(t *testing.T) {
 	b.Send([]byte(`{"n":3}`))
 	expectEcho(t, b, 4, `{"n":3}`)
 	expectEcho(t, a, 4, `{"n":3}`)
-	<-a.Stop()
-	expectSilentEnd(t, a)
+
+	// Claude Code 自己结束（这里是 b 发的 end_session）：每个接着的一方都收到退出报告，包括发的那个，托管目录随之删掉
+	b.Send([]byte(`{"type":"control_request","request_id":"t","request":{"subtype":"end_session"}}`))
+	for name, l := range map[string]*Link{"a": a, "b": b} {
+		if ev := next(t, l); ev != (Exit{Code: 0, Stderr: "bye 再见\n"}) {
+			t.Fatalf("%s 要 Exit，收到 %#v", name, ev)
+		}
+	}
+	if !waitUntil(func() bool { return len(hostDirs(home)) == 0 }) {
+		t.Fatal("Claude Code 结束以后托管目录还在")
+	}
 }
 
 // 一方 stop 时，另一方收到 zeta_exit：退出码和 Claude Code 的标准错误输出。
@@ -376,10 +385,47 @@ func TestStartJoinsRunningSession(t *testing.T) {
 	if hostPid(home, "ka") != pid {
 		t.Fatal("托管进程换了")
 	}
-	<-b.Stop()
-	expectSilentEnd(t, b)
-	if ev := next(t, a); ev != (Exit{Code: 0, Stderr: "bye 再见\n"}) {
-		t.Fatalf("要 Exit，收到 %#v", ev)
+
+	// 托管目录认会话以输出里最新的 session_id 为准，没有 session 文件也认得：同一个会话照样接上 ka
+	if err := os.Remove(filepath.Join(hostsDir(home), "ka", "session")); err != nil {
+		t.Fatal(err)
+	}
+	out, err := os.OpenFile(filepath.Join(hostsDir(home), "ka", "out.jsonl"), os.O_APPEND|os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = out.WriteString(`{"type":"system","session_id":"S1"}` + "\n")
+	_ = out.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range []*Link{a, b} {
+		if line := nextLine(t, l, 5); line.Type != "system" {
+			t.Fatalf("第 5 行要是 system，是 %+v", line)
+		}
+	}
+	c := startLink(t, home, StartOptions{Key: "kc", Title: "t", Args: []string{"--resume", "S1"}})
+	if got := nextAttached(t, c); !got.Joined || got.Key != "ka" {
+		t.Fatalf("按输出里的会话没接上现成的进程：%+v", got)
+	}
+
+	// 分支（--fork-session）不接现成的进程，另起一个
+	d, forked := startReady(t, home, "kd", "--resume", "S1", "--fork-session")
+	if d.Key() != "kd" || forked == pid || !running(forked) {
+		t.Fatalf("分支该另起进程：key %s，进程 %d（原来的 %d）", d.Key(), forked, pid)
+	}
+	<-d.Stop()
+	expectSilentEnd(t, d)
+	if _, err := os.Stat(filepath.Join(hostsDir(home), "kc")); !os.IsNotExist(err) {
+		t.Fatal("接上现成的进程时另建了托管目录")
+	}
+
+	<-c.Stop()
+	expectSilentEnd(t, c)
+	for _, l := range []*Link{a, b} {
+		if ev := next(t, l); ev != (Exit{Code: 0, Stderr: "bye 再见\n"}) {
+			t.Fatalf("要 Exit，收到 %#v", ev)
+		}
 	}
 }
 

@@ -179,50 +179,6 @@ func jsonInt(o map[string]any, key string) int {
 	return int(v)
 }
 
-func TestStartingARunningSessionAgainJoinsItsProcess(t *testing.T) {
-	f := newSharedFixture(t)
-	a := f.start("kA", nil)
-	if a.key() != "kA" {
-		t.Fatalf("a.key=%q", a.key())
-	}
-	if !waitUntil(60*time.Second, func() bool { return f.processCount() == 1 }) {
-		t.Fatal("第一个替身没起")
-	}
-	b := f.start("kB", nil)
-	b.send(`{"type":"user","from":"b"}`)
-	b.next(func(o map[string]any) bool { return o["type"] == "echo" })
-	if f.processCount() != 1 {
-		t.Fatalf("进程数=%d，应为 1", f.processCount())
-	}
-	if b.key() != "kA" {
-		t.Fatalf("接上的该是 A 起的进程：%q", b.key())
-	}
-	if fileExists(f.hostDir("kB")) {
-		t.Fatal("不该另建托管目录")
-	}
-	echo := a.next(func(o map[string]any) bool { return o["type"] == "echo" })
-	if jsonInt(echo, "n") != 1 {
-		t.Fatalf("A 也看得到：n=%v", echo["n"])
-	}
-
-	appendText(t, filepath.Join(f.hostDir("kA"), "out.jsonl"), `{"type":"system","session_id":"`+sharedSession+`"}`+"\n")
-	_ = os.Remove(filepath.Join(f.hostDir("kA"), "session"))
-	c := f.start("kC", nil)
-	if c.key() != "kA" {
-		t.Fatalf("c.key=%q，应为 kA", c.key())
-	}
-	if f.processCount() != 1 {
-		t.Fatalf("进程数=%d，应为 1", f.processCount())
-	}
-	if got := jsonInt(c.attached, "from"); got != 3 {
-		t.Fatalf("from=%d，应为 3", got)
-	}
-	f.start("kD", nil, "--fork-session")
-	if !waitUntil(60*time.Second, func() bool { return f.processCount() == 2 && fileExists(f.hostDir("kD")) }) {
-		t.Fatal("分支该起新进程")
-	}
-}
-
 func TestTwoStartsAtOnceStartOneProcess(t *testing.T) {
 	f := newSharedFixture(t)
 	goCh := make(chan struct{})
@@ -258,26 +214,6 @@ func TestTwoStartsAtOnceStartOneProcess(t *testing.T) {
 	}
 	if f.processCount() != 1 {
 		t.Fatalf("进程数=%d，应为 1", f.processCount())
-	}
-}
-
-func TestEveryAttacherSeesAllOutput(t *testing.T) {
-	f := newSharedFixture(t)
-	a := f.start("kA", nil)
-	b := f.attach("kA", nil)
-	a.send(`{"type":"user","from":"a"}`)
-	for _, c := range []*sharedClient{a, b} {
-		e := c.next(func(o map[string]any) bool { return o["type"] == "echo" })
-		if jsonInt(e, "n") != 1 {
-			t.Fatalf("n=%v，应为 1", e["n"])
-		}
-	}
-	b.send(`{"type":"user","from":"b"}`)
-	for _, c := range []*sharedClient{a, b} {
-		e := c.next(func(o map[string]any) bool { return o["type"] == "echo" })
-		if jsonInt(e, "n") != 2 {
-			t.Fatalf("n=%v，应为 2", e["n"])
-		}
 	}
 }
 
@@ -380,23 +316,6 @@ func TestTheWatchdogUsesTheHostsIdleLimit(t *testing.T) {
 	a.leave()
 	if !waitUntil(60*time.Second, func() bool { return !alive(pid) }) {
 		t.Fatal("按这台主机设的 2 轮，闲着没人接着却一直没结束")
-	}
-}
-
-func TestEveryAttacherGetsTheExitReport(t *testing.T) {
-	f := newSharedFixture(t)
-	a := f.start("kA", nil)
-	b := f.attach("kA", nil)
-	c := f.attach("kA", nil)
-	b.send(strings.TrimSpace(endSession))
-	for _, client := range []*sharedClient{a, b, c} {
-		exit := client.next(func(o map[string]any) bool { return o["type"] == "zeta_exit" })
-		if jsonInt(exit, "code") != 0 {
-			t.Fatalf("code=%v，应为 0", exit["code"])
-		}
-	}
-	if !waitUntil(60*time.Second, func() bool { return !fileExists(f.hostDir("kA")) }) {
-		t.Fatal("托管目录没删")
 	}
 }
 
