@@ -121,11 +121,10 @@ func InputDialog(c *ui.Context, open *bool, title, summary string, value *string
 	Dialog(c, open, func() {
 		DialogTitle(c, title, summary)
 		ui.Box(c).FillWidth().Padding(0, DialogPadding).Children(func() {
-			LineInput(c.Key("value"), value, 1).Placeholder(label).Label(label).AutoFocus().OnSubmit(func() {
-				if ok {
-					done = true
-				}
-			})
+			// 在这一遍里看框里按没按 Enter：OnSubmit 的回调是上一遍登记的、在下一遍开始前才跑，改不到这一遍的 done
+			if LineInput(c.Key("value"), value, 1).Placeholder(label).Label(label).AutoFocus().Submitted() && ok {
+				done = true
+			}
 		})
 		ButtonBar(c, func() {
 			if DialogButton(c, locales.CommonCancel(), Plain).Clicked() {
