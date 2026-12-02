@@ -12,6 +12,7 @@ import (
 type sidecarsState struct {
 	list    []coreapi.AgySidecar
 	loaded  bool
+	round   uint64 // 最近一次读或改整份清单的流水号
 	working bool
 }
 
@@ -21,9 +22,13 @@ func (p *Page) openSidecars() {
 }
 
 func (p *Page) reloadSidecars() {
+	current := p.latest(&p.sidecars.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.Sidecars(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgAgySidecarsLoadFailed(), err)
 				return
@@ -65,11 +70,16 @@ func (p *Page) sidecarsPage(c *ui.Context) {
 	})
 }
 
+// toggleSidecar 启停一个 Sidecar，页面换成核心回的整份清单；清单以最后发起的读或改为准。
 func (p *Page) toggleSidecar(id string, enabled bool) {
 	p.sidecars.working = true
+	current := p.latest(&p.sidecars.round)
 	p.async(func(ctx context.Context) func() {
 		list, err := p.opts.Core.SetSidecarEnabled(ctx, id, enabled, nil)
 		return func() {
+			if !current() {
+				return
+			}
 			p.sidecars.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)

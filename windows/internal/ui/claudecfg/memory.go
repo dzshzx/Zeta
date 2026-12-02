@@ -22,6 +22,7 @@ import (
 type memoryState struct {
 	data    *coreapi.Memory
 	project string // 选着的项目，空是默认工作目录所在的
+	round   uint64 // 最近一次读记忆页的流水号
 	working bool
 }
 
@@ -32,9 +33,13 @@ func (p *Page) openMemory() {
 
 func (p *Page) reloadMemory() {
 	project := p.memory.project
+	current := p.latest(&p.memory.round)
 	p.async(func(ctx context.Context) func() {
 		m, err := p.opts.Core.Memory(ctx, p.opts.Cwd, project)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgMemoryLoadFailed(), err)
 				return
@@ -253,14 +258,19 @@ type documentState struct {
 	noWrapEdit      bool // 编辑模式：输入框是否关闭折行（默认 false，即默认折行）
 	copiedAt        time.Time
 	md              *chatview.Document
+	round           uint64 // 这次打开的流水号：离开再打开（哪怕是同一份文件）就换一个
 }
 
 func (p *Page) openDocument(d document) {
 	p.doc = documentState{doc: d, loading: true, md: chatview.NewDocument()}
 	p.push(viewDocument)
+	current := p.latest(&p.doc.round)
 	p.async(func(ctx context.Context) func() {
 		got, err := p.opts.Core.ReadMemoryFile(ctx, d.path)
 		return func() {
+			if !current() {
+				return
+			}
 			p.doc.loading = false
 			if err != nil {
 				p.back()
@@ -279,10 +289,16 @@ func (p *Page) openDocument(d document) {
 func (p *Page) saveDocument(force bool) {
 	s := &p.doc
 	s.saving = true
-	path, content, sha := s.doc.path, s.draft, s.sha
+	path, content, sha, round := s.doc.path, s.draft, s.sha, s.round
 	p.async(func(ctx context.Context) func() {
 		newSHA, err := p.opts.Core.WriteMemoryFile(ctx, path, content, sha, force)
 		return func() {
+			if err == nil {
+				p.reloadMemory()
+			}
+			if s.round != round { // 存的时候已经离开了这份文件，现在的页面是另一次打开的
+				return
+			}
 			s.saving = false
 			switch {
 			case errors.Is(err, coreapi.ErrConflict):
@@ -291,7 +307,6 @@ func (p *Page) saveDocument(force bool) {
 				p.failed(locales.ClaudecfgSaveError(), err)
 			default:
 				s.saved, s.sha = content, newSHA
-				p.reloadMemory()
 			}
 		}
 	})

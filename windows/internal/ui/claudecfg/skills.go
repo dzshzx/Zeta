@@ -16,6 +16,7 @@ import (
 
 type skillsState struct {
 	data      *coreapi.Skills
+	round     uint64 // 最近一次读列表的流水号
 	importing bool
 	pending   *pendingZip // 已经有同名的，正问着替换不替换
 	deleting  *coreapi.Skill
@@ -35,9 +36,13 @@ func (p *Page) openSkills() {
 }
 
 func (p *Page) reloadSkills() {
+	current := p.latest(&p.skills.round)
 	p.async(func(ctx context.Context) func() {
 		s, err := p.opts.Core.Skills(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgSkillsLoadFailed(), err)
 				return

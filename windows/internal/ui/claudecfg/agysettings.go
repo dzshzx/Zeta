@@ -15,6 +15,7 @@ import (
 
 type agySettingsState struct {
 	data          *coreapi.AgySettings
+	round         uint64 // 最近一次读或改设置的流水号
 	working       bool
 	proxyHTTP     string
 	proxyHTTPS    string
@@ -38,9 +39,13 @@ func (p *Page) openAgySettings() {
 }
 
 func (p *Page) reloadAgySettings() {
+	current := p.latest(&p.agySet.round)
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.AgySettings(ctx)
 		return func() {
+			if !current() {
+				return
+			}
 			if err != nil {
 				p.failed(locales.ClaudecfgAgySettingsLoadFailed(), err)
 				return
@@ -69,9 +74,13 @@ func (p *Page) patchAgySettings(patch coreapi.AgySettingsPatch) {
 		return
 	}
 	p.agySet.working = true
+	current := p.latest(&p.agySet.round)
 	p.async(func(ctx context.Context) func() {
 		d, err := p.opts.Core.UpdateAgySettings(ctx, patch)
 		return func() {
+			if !current() {
+				return
+			}
 			p.agySet.working = false
 			if err != nil {
 				p.failed(locales.ClaudecfgChangeFailed(), err)
