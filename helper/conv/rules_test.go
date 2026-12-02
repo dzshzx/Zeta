@@ -301,9 +301,25 @@ func TestRestoreCodeThenResend(t *testing.T) {
 }
 
 func TestOccupantIsWatchedAndReleases(t *testing.T) {
-	old := occupantPoll
-	occupantPoll = 10 * time.Millisecond
-	t.Cleanup(func() { occupantPoll = old })
+	// 每轮的计时换成测试放行的：盯着的那份每等一轮就把放行用的通道交到 rounds 里
+	rounds := make(chan chan time.Time, 16)
+	old := occupantAfter
+	occupantAfter = func(time.Duration) <-chan time.Time {
+		ch := make(chan time.Time, 1)
+		rounds <- ch
+		return ch
+	}
+	t.Cleanup(func() { occupantAfter = old })
+	nextRound := func() chan time.Time {
+		t.Helper()
+		select {
+		case ch := <-rounds:
+			return ch
+		case <-time.After(5 * time.Second):
+			t.Fatal("等不到盯着的那份开始下一轮")
+			return nil
+		}
+	}
 	h := newHarness(t)
 	var mu sync.Mutex
 	status, waiting := "waiting", "Bash"
@@ -319,6 +335,7 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 		s, w := status, waiting
 		return sessionproto.Occupancy{Status: &s, WaitingFor: &w, HandsOver: s != "busy"}
 	}
+	count := func() int { mu.Lock(); defer mu.Unlock(); return calls }
 	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "cwd": "/w"})
 	h.call(2, "conv.open", map[string]any{"conv": "b", "session": "s1", "cwd": "/w"})
 	occupant := func(client int) map[string]any { m, _ := h.state(client, "occupant").(map[string]any); return m }
@@ -329,31 +346,35 @@ func TestOccupantIsWatchedAndReleases(t *testing.T) {
 	mu.Lock()
 	status = "busy"
 	mu.Unlock()
+	// 两个客户端拿着同一个对话，也只盯一份：放行几轮，每轮只查一次，放行完只剩一份在等
+	round := nextRound()
+	before := count()
+	for i := 1; i <= 3; i++ {
+		round <- time.Time{}
+		round = nextRound()
+		if got := count() - before; got != i {
+			t.Fatalf("放行 %d 轮查了 %d 次", i, got)
+		}
+	}
+	if n := len(rounds); n != 0 {
+		t.Fatalf("还有 %d 份在等：盯了不止一份", n)
+	}
 	waitFor(t, "那边忙起来了", func() bool { o := occupant(2); return o["status"] == "busy" && o["hands_over"] == false })
-	// 两个客户端拿着同一个对话，也只盯一份：每轮只查一次
 	mu.Lock()
-	before := calls
-	mu.Unlock()
-	time.Sleep(55 * time.Millisecond)
-	mu.Lock()
-	polled := calls - before
 	held = false
 	mu.Unlock()
-	if polled > 7 {
-		t.Fatalf("50 毫秒里查了 %d 次：盯了不止一份", polled)
-	}
+	round <- time.Time{}
 	waitFor(t, "那边退出后自动解开", func() bool {
 		return h.state(1, "blocked") == false && h.state(1, "occupant") == nil && h.state(2, "blocked") == false
 	})
 	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
-	mu.Lock()
-	after := calls
-	mu.Unlock()
-	time.Sleep(40 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if calls != after {
-		t.Fatalf("解开以后还在查：%d → %d", after, calls)
+	after := count()
+	// 关掉对话并等它的后台 goroutine 都退出：这时还在盯的每一份（多盯了一份，或解开后没停）一定都在等下一轮
+	c := h.conv(1, "a")
+	c.close()
+	c.bg.Wait()
+	if n := len(rounds); n != 0 || count() != after {
+		t.Fatalf("解开以后还有 %d 份在盯，查了 %d → %d 次", n, after, count())
 	}
 }
 
