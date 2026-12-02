@@ -20,6 +20,7 @@ struct ComposerView: View {
     @State private var managingPrompts = false
     @State private var showingUsage = false
     @State private var takingPhoto = false
+    @State private var pickingDir = false
     /// 单独发了 /config 或 /permissions：要打开的那一页。
     @State private var settingsPage: SettingsPage?
 
@@ -43,13 +44,13 @@ struct ComposerView: View {
             }
             if chat.canSwitchHarness == true {
                 HStack(spacing: 8) {
-                    if chat.canSwitchHarness == true {
-                        HarnessMenu(harness: chat.harness, backend: chat.backend)
-                    }
+                    HarnessMenu(harness: chat.harness, backend: chat.backend)
                     if let state, state.canEditLaunch == true {
                         LaunchButton(composer: state, info: model.harness(chat.harness, on: chat.backend))
                     }
-                    Spacer()
+                    DirButton(cwd: chat.cwd) { pickingDir = true }
+                        .layoutPriority(-1)
+                    Spacer(minLength: 0)
                 }
             }
             panel
@@ -90,6 +91,16 @@ struct ComposerView: View {
         .sheet(isPresented: $showingUsage) {
             if let state {
                 UsageSheet(composer: state, busy: chat.busy, connected: chat.connected)
+            }
+        }
+        .sheet(isPresented: $pickingDir) {
+            DirPickerSheet(
+                mode: .newChat,
+                deviceID: chat.backend,
+                deviceName: chat.device,
+                initialPath: chat.cwd
+            ) { chosen in
+                model.perform("new", ["backend": chat.backend, "cwd": chosen])
             }
         }
         .alert("部分项目未添加", isPresented: problemsShown) {
@@ -216,6 +227,27 @@ struct ComposerView: View {
             message += "\n\n" + String(localized: "大文件可先上传至设备，再在消息中注明文件路径。")
         }
         return message
+    }
+}
+
+/// 新对话的工作目录胶囊：显示当前目录最后一段，点开远程目录选择器（只在还没发消息的新对话显示）。
+private struct DirButton: View {
+    let cwd: String
+    let open: () -> Void
+
+    var body: some View {
+        Button(action: open) {
+            HStack(spacing: 4) {
+                Image(systemName: "folder")
+                Text(DirPath.lastSegment(cwd))
+                    .lineLimit(1)
+            }
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .glassEffect(.regular.interactive(), in: .capsule)
+        }
+        .tint(.primary)
     }
 }
 
