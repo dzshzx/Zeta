@@ -104,12 +104,12 @@ private struct DefaultsSection: View {
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
                 if store.modelsPending { Text("正在加载此设备的模型列表。") }
-                Text(info.caps.contextWindow
-                    ? """
-                    用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。\
-                    思考强度按模型分别保存。上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。
-                    """
-                    : "用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。")
+                Text("用于在此设备发起新对话。使用中转时，默认模型保存在中转设置中；对话内切换的选项仅对当前对话生效。")
+                // 各句只在这个工具有对应的那一行时说
+                if info.caps.effort == HarnessInfo.effortFixed { Text("思考强度按模型分别保存。") }
+                if info.caps.contextWindow {
+                    Text("上下文窗口指单次会话的 token 上限，自动压缩以此为基准；若超过模型自身上限，则以模型上限为准。")
+                }
             }
         }
     }

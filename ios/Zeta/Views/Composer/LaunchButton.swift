@@ -8,11 +8,9 @@ struct LaunchButton: View {
     let info: HarnessInfo
     @State private var open = false
 
-    private var hasSandbox: Bool { info.caps.sandbox }
-
     /// 有设置时按钮上带 ●；没有沙箱的工具不看它。
     private var hasActiveOptions: Bool {
-        (hasSandbox && composer.sandbox == true)
+        (info.caps.sandbox && composer.sandbox == true)
             || !(composer.agent ?? "").isEmpty
             || !(composer.extraDirs ?? []).isEmpty
     }
@@ -34,7 +32,7 @@ struct LaunchButton: View {
         .sheet(isPresented: $open) {
             LaunchSheet(
                 title: String(localized: "\(info.names.title) 启动选项"),
-                hasSandbox: hasSandbox,
+                hasSandbox: info.caps.sandbox,
                 agent: composer.agent ?? "",
                 dirsRaw: (composer.extraDirs ?? []).joined(separator: "\n"),
                 sandbox: composer.sandbox ?? false
@@ -43,7 +41,7 @@ struct LaunchButton: View {
                     _ = try? await model.request("composer.set_agent", ["value": agent], as: Ignored.self)
                     _ = try? await model.request("composer.set_extra_dirs", ["dirs": dirs], as: Ignored.self)
                     // 没有沙箱的工具发了核心答 errSandboxAgyOnly
-                    if hasSandbox {
+                    if info.caps.sandbox {
                         _ = try? await model.request("composer.set_sandbox", ["sandbox": sandbox], as: Ignored.self)
                     }
                 }
