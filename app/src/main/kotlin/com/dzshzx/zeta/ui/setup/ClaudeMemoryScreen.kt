@@ -67,7 +67,7 @@ internal fun ClaudeMemoryScreen(
     hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val desc = Harnesses.desc(harness)
     val client = rememberConfigClient(hub, backend, harness)

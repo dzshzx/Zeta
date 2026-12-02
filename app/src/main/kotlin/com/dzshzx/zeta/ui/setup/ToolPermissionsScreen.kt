@@ -133,7 +133,7 @@ internal fun ToolPermissionsScreen(
     backend: String,
     onBack: () -> Unit,
     cwd: String = hub.defaultCwd(backend),
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()

@@ -51,7 +51,7 @@ private fun effortFooter(waiting: Boolean, harness: String): String =
 private fun rememberDefaultsWriter(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ): (ClaudeConfigCore.() -> ClaudeDefaults) -> Unit {
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
@@ -80,7 +80,7 @@ private fun rememberDefaultsWriter(
 internal fun DefaultModelPreference(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
@@ -154,7 +154,7 @@ internal val CompactWindows: List<Long> =
 internal fun CompactWindowPreference(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)
@@ -179,7 +179,7 @@ internal fun CompactWindowPreference(
 internal fun DefaultPermissionModePreference(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val write = rememberDefaultsWriter(hub, backend, harness)
     val defaults = hub.claudeDefaults(backend, harness)

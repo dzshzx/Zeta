@@ -34,7 +34,7 @@ internal class CallContext(
     val context: Context,
     val backend: String,
     val unattended: UnattendedRun? = null,
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
 )
 
 /**

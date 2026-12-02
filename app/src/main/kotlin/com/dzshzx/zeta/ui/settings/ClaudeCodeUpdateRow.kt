@@ -124,7 +124,7 @@ private fun cliRowSummary(action: CliAction?, note: String?, notInstalled: Boole
     }
 
 /** 安装完的一句话：成了说新版本，没成说输出里的最后一行。 */
-internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
+internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
     val after = u.version
     val fallbackError = Strings.settingsClaudeInstallError(Harnesses.cliName(harness))
     return if (!u.ok || after == null) {
@@ -137,7 +137,7 @@ internal fun installNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): S
 }
 
 /** 更新完的一句话：成了说新旧版本，没成说输出里的最后一行。 */
-internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.CLAUDE): String {
+internal fun updateNote(u: ClaudeUpdate, harness: String = Harnesses.DEFAULT): String {
     val after = u.version
     val fallbackError = Strings.settingsClaudeUpdateError(Harnesses.desc(harness).command)
     return when {

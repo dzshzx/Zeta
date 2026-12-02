@@ -54,7 +54,7 @@ class Conversation(
     /** 从别的对话分支出来的新对话：核心那边由 conv.fork 打开。 */
     private val fork: Fork? = null,
     /** 新建对话初始选的工具（[Harnesses.ALL] 之一）。 */
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     /** 分支的来处：从 [source] 的条目 [last] 所在那一轮之后分支。 */
     class Fork(val source: Conversation, val last: String)

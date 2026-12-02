@@ -158,7 +158,7 @@ internal fun ModelPreference(
     hub: ConversationHub,
     backend: String,
     model: String?,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
     onChange: (String?) -> Unit,
 ) {
     val usable = hub.usable(backend)
@@ -181,7 +181,7 @@ internal fun ModelPreference(
 @Composable
 internal fun EffortPreference(
     effort: String?,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
     allowed: List<String>? = null,
     onChange: (String?) -> Unit,
 ) {

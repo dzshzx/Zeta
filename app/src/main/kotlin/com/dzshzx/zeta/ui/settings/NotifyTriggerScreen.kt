@@ -169,7 +169,7 @@ internal fun NotifyTriggerScreen(
     backend: String,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
-    defaultHarness: String = Harnesses.CLAUDE,
+    defaultHarness: String = Harnesses.DEFAULT,
 ) {
     val app = LocalContext.current.applicationContext as Application
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { NotifyRuleStore.load(app) } }
@@ -304,7 +304,7 @@ private fun RuleEditor(
     hub: ConversationHub,
     backend: String,
     original: NotifyRule?,
-    defaultHarness: String = Harnesses.CLAUDE,
+    defaultHarness: String = Harnesses.DEFAULT,
     onBack: () -> Unit,
     onOpenConversation: () -> Unit,
 ) {

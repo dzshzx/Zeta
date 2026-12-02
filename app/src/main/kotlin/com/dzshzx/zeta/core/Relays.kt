@@ -64,7 +64,7 @@ data class RelayDraft(
         create: Boolean,
         taken: Collection<String>,
         keyEditable: Boolean = true,
-        harness: String = Harnesses.CLAUDE,
+        harness: String = Harnesses.DEFAULT,
     ): String? {
         val name = name.trim()
         // 默认配置目录那个号用工具名（claude-switch 的 claude，Antigravity 的 agy），中转不能叫它

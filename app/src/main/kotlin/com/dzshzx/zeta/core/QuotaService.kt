@@ -14,7 +14,7 @@ import kotlinx.serialization.json.JsonObject
 class QuotaService(
     private val hub: ConversationHub,
     private val backend: String,
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
 ) {
     private val normalizedHarness = Harnesses.normalize(harness)
 

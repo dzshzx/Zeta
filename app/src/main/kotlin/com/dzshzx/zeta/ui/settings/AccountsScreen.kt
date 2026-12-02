@@ -95,7 +95,7 @@ private fun entrySummary(backend: String, ready: Boolean, account: EntryAccount?
 internal fun AccountsEntry(
     hub: ConversationHub,
     backend: String,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
     onOpen: () -> Unit,
 ) {
     val ready =
@@ -141,7 +141,7 @@ internal fun AccountsScreen(
     hub: ConversationHub,
     backend: String,
     onBack: () -> Unit,
-    harness: String = Harnesses.CLAUDE,
+    harness: String = Harnesses.DEFAULT,
 ) {
     val service = hub.accounts(backend, harness)
     val quota = hub.quota(backend, harness)

@@ -160,7 +160,7 @@ data class ScheduledTask(
     /** 在哪台主机上跑（[Backends]）：闹钟都由手机排，到点在这台上起对话。建的时候定，之后不改。 */
     val backend: String = Backends.LOCAL,
     /** 使用哪个命令行工具（[Harnesses.ALL] 之一）。 */
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
     /** 仅 Antigravity：运行时自动批准全部工具调用（不改设备设置）；非 Antigravity 恒为 false。 */
     val allowAll: Boolean = false,
 )
@@ -176,7 +176,7 @@ data class TaskDraft(
     val newSession: Boolean = true,
     val enabled: Boolean = true,
     val onlyOnChange: Boolean = false,
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
     val allowAll: Boolean = false,
 )
 

@@ -24,7 +24,7 @@ enum class ClaudeConfigCommand(val commandName: String) {
         internal fun suggestions(
             commands: List<SlashCommand>,
             enabled: Boolean,
-            harness: String = Harnesses.CLAUDE,
+            harness: String = Harnesses.DEFAULT,
         ): List<SlashCommand> {
             if (!enabled) return commands
             val native = commands.filterNot { command ->

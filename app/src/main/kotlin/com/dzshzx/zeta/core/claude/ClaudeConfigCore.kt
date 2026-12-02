@@ -31,7 +31,7 @@ import kotlinx.serialization.json.putJsonObject
  * 出错时抛 [ServeError]，message 是核心给的中文说明（不含 Token）。全是阻塞调用，别在主线程上用。
  */
 class ClaudeConfigCore(
-    val harness: String = Harnesses.CLAUDE,
+    val harness: String = Harnesses.DEFAULT,
     /** 发一个请求：方法、参数、最多等多久；ok 时返回 result（同 [com.dzshzx.zeta.core.ServeRequests.call]）。 */
     private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
@@ -40,7 +40,7 @@ class ClaudeConfigCore(
         fun of(
             hub: ConversationHub,
             backend: String,
-            harness: String = Harnesses.CLAUDE,
+            harness: String = Harnesses.DEFAULT,
         ) =
             ClaudeConfigCore(Harnesses.normalize(harness)) { method, params, timeoutMs ->
                 hub.callCore(backend, method, params, timeoutMs)
