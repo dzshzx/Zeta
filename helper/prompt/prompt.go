@@ -240,12 +240,12 @@ func (p *Prompt) notice() locales.Msg {
 	}
 }
 
-// NoticeIn 是 Notice 在语言 lang 里怎么说；旧核心没给种类码时是 Notice。
+// NoticeIn 是 Notice 在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
 func (p *Prompt) NoticeIn(lang string) string {
 	return locales.Msg{Key: p.NoticeCode, Args: p.NoticeArgs}.InOr(lang, p.Notice)
 }
 
-// SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说；旧核心没给种类码时是 SuggestionLines。
+// SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说：旧核心没给 SuggestionMsgs 时是 SuggestionLines，否则逐条取字规则见 `locales.Msg.InOr`。
 func (p *Prompt) SuggestionLinesIn(lang string) []string {
 	if len(p.SuggestionMsgs) == 0 {
 		return p.SuggestionLines
@@ -261,7 +261,7 @@ func (p *Prompt) SuggestionLinesIn(lang string) []string {
 	return lines
 }
 
-// AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时按种类码出字，否则是原文。
+// AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时有种类码，说明原文没有，取字规则见 `locales.Msg.InOr`。
 func (p *Prompt) AgentLabelIn(lang string) string {
 	return locales.Msg{Key: p.AgentLabelCode}.InOr(lang, p.AgentLabel)
 }

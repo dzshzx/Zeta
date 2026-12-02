@@ -113,7 +113,7 @@ type Output struct {
 	ErrorCode string `json:"error_code,omitempty"`
 }
 
-// ErrorIn 是 Error 在语言 lang 里怎么说。
+// ErrorIn 是 Error 在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
 func (o Output) ErrorIn(lang string) string {
 	return locales.Msg{Key: o.ErrorCode}.InOr(lang, o.Error)
 }

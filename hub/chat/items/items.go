@@ -62,7 +62,7 @@ func (it Item) Running() bool {
 	return false
 }
 
-// Said 是 notice 用界面语言 locale 说出来的文字：有种类码时从核心的文字表取，没有时是 Text。
+// Said 是 notice 用界面语言 locale 说出来的文字，取字规则见 `locales.Msg.InOr`。
 func (it Item) Said(locale string) string {
 	return locales.Msg{Key: it.Code, Args: it.Args}.InOr(locale, it.Text)
 }
@@ -119,12 +119,12 @@ type Step struct {
 	PhoneArgs map[string]any `json:"phone_args"`
 }
 
-// ResultSaid 是结果用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Result（工具的原文）。
+// ResultSaid 是结果用界面语言 locale 说出来的文字：工具的原文没有种类码，取字规则见 `locales.Msg.InOr`。
 func (s Step) ResultSaid(locale string) string {
 	return locales.Msg{Key: s.ResultCode, Args: s.ResultArgs}.InOr(locale, s.Result)
 }
 
-// TitleSaid 是工具调用的标题用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Title（命令说明、MCP 工具名这类原文）。
+// TitleSaid 是工具调用的标题用界面语言 locale 说出来的文字：命令说明、MCP 工具名这类原文没有种类码，取字规则见 `locales.Msg.InOr`。
 func (s Step) TitleSaid(locale string) string {
 	return locales.Msg{Key: s.TitleCode, Args: s.TitleArgs}.InOr(locale, s.Title)
 }

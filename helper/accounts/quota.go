@@ -77,7 +77,7 @@ type Window struct {
 	LabelCode string `json:"labelCode,omitempty"`
 }
 
-// LabelIn 是窗口的名字在语言 lang 里怎么说。
+// LabelIn 是窗口的名字在语言 lang 里怎么说，取字规则见 `locales.Msg.InOr`。
 func (w Window) LabelIn(lang string) string {
 	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(lang, w.Label)
 }

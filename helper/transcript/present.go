@@ -52,7 +52,7 @@ type Look struct {
 	PhoneArgs map[string]any `json:"phone_args,omitempty"`
 }
 
-// TitleIn 是标题在语言 lang 里怎么说：有种类码时从核心的文字表取，标题是原文时就是 Title。
+// TitleIn 是标题在语言 lang 里怎么说：标题是原文时没有种类码，取字规则见 `locales.Msg.InOr`。
 func (l Look) TitleIn(lang string) string {
 	return locales.Msg{Key: l.TitleCode, Args: l.TitleArgs}.InOr(lang, l.Title)
 }
