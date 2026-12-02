@@ -463,6 +463,16 @@ func (r *recent) keyOf(value string) string {
 	return ""
 }
 
+// drop 去掉 key 这一项，返回原来有没有。
+func (r *recent) drop(key string) bool {
+	if _, ok := r.values[key]; !ok {
+		return false
+	}
+	delete(r.values, key)
+	r.keys = slices.DeleteFunc(r.keys, func(k string) bool { return k == key })
+	return true
+}
+
 // put 记下 key → value，算作最近的一项；超出上限时去掉最早的。
 func (r *recent) put(key, value string) {
 	if r.values == nil {

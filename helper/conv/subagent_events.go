@@ -77,6 +77,10 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 			c.subagents.parents.put(transcript.ForkedCommandParent(name), toolUse)
 		}
 		c.subagents.ids.put(toolUse, s.TaskID)
+		// 做完的子代理被 SendMessage 续派时，Claude Code 对同一个任务再发一次 task_started：上次报的结局不再算数
+		if c.subagents.ended.drop(s.TaskID) {
+			c.refreshSubagent(s.TaskID)
+		}
 		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
 		if c.r.MarkSubagent(toolUse, s.TaskID) {
 			c.changed()
@@ -94,8 +98,13 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		c.r.ApplyUser(m, false, opts)
 		c.changed()
 	}
+	c.refreshSubagent(s.TaskID)
+}
+
+// refreshSubagent：子代理 id 的结局变了，有人看着的那个重新算在不在跑、接着读记录。
+func (c *Conversation) refreshSubagent(id string) {
 	for _, l := range c.subagents.logs {
-		if len(l.watchers) > 0 && c.subagents.agentID(l) == s.TaskID {
+		if len(l.watchers) > 0 && c.subagents.agentID(l) == id {
 			c.publishSubagent(l)
 			c.followSubagent(l)
 		}
