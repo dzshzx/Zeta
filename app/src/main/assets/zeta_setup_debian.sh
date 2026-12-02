@@ -5,7 +5,7 @@
 #   tools          （root）装 Claude Code 干活要用的常用工具，包清单照 Eta
 #   user <用户名>  （root）建一个普通用户，Claude Code 以它的身份运行
 #   claude         （那个用户）用官方安装脚本装 Claude Code
-#   install-agy    （那个用户）用官方安装脚本装或更新 Antigravity CLI，并合并 SessionStart hook
+#   install-agy    （那个用户）用官方安装脚本安装 Antigravity CLI，并合并 SessionStart hook
 #   python         （那个用户）可选：装 uv 和它管理的最新 Python，并设为这个用户的 python3
 #   node           （root）可选：装官方发布的最新 LTS 版 Node.js（带 npm）
 #   go             （root）可选：装官方发布的最新稳定版 Go

@@ -2,12 +2,14 @@ package com.dzshzx.zeta.core
 
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -134,5 +136,97 @@ class EnvControllerTest {
                 },
             )
         assertEquals(AccountStatus(true, "alpha@example.com", "Max 20x"), status)
+    }
+
+    /** 本机更新 Antigravity CLI：走核心 system.agy_update，成功后刷新模型清单并把新旧版本写进维护卡片。 */
+    @Test
+    fun updateAgyUsesCoreAndRefreshesModels() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val modelsRefreshed = CountDownLatch(1)
+        core.respond = { call ->
+            when (call.method) {
+                "system.agy_update" ->
+                    """{"ok":true,"before":"1.5.21","version":"1.5.22","output":"updated"}"""
+                "claudecfg.models" -> {
+                    if (
+                        call.str("backend") == Backends.LOCAL &&
+                            call.str("harness") == Harnesses.AGY
+                    ) {
+                        modelsRefreshed.countDown()
+                    }
+                    """{"source":"harness","models":[]}"""
+                }
+                else -> core.defaultReply(call)
+            }
+        }
+        hub.environment.updateCli(Harnesses.AGY, Strings.coreMaintainUpdateAgy())
+        awaitMain { hub.environment.maintenance?.running == false }
+        val card = hub.environment.maintenance!!
+        assertTrue(card.ok)
+        assertEquals(Strings.settingsClaudeUpdateUpdated("1.5.21", "1.5.22"), card.detail)
+        assertTrue(modelsRefreshed.await(5, TimeUnit.SECONDS))
+        assertTrue(core.calls.any { it.method == "system.agy_update" })
+    }
+
+    /** 本机更新 Claude Code：走核心 system.claude_update，版本未变时提示已是最新版并刷新模型清单。 */
+    @Test
+    fun updateClaudeUsesCoreAndHandlesUpToDate() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val modelsRefreshed = CountDownLatch(1)
+        core.respond = { call ->
+            when (call.method) {
+                "system.claude_update" ->
+                    """{"ok":true,"before":"2.1.0","version":"2.1.0","output":"up to date"}"""
+                "claudecfg.models" -> {
+                    if (
+                        call.str("backend") == Backends.LOCAL &&
+                            call.str("harness") == Harnesses.CLAUDE
+                    ) {
+                        modelsRefreshed.countDown()
+                    }
+                    """{"source":"harness","models":[]}"""
+                }
+                else -> core.defaultReply(call)
+            }
+        }
+        hub.environment.updateCli(Harnesses.CLAUDE, Strings.coreMaintainUpdateClaude())
+        awaitMain { hub.environment.maintenance?.running == false }
+        val card = hub.environment.maintenance!!
+        assertTrue(card.ok)
+        assertEquals(Strings.updateUpToDate(), card.detail)
+        assertTrue(modelsRefreshed.await(5, TimeUnit.SECONDS))
+        assertTrue(core.calls.any { it.method == "system.claude_update" })
+    }
+
+    /** 核心更新失败或核心离线：维护卡片标记失败并显示原因，不刷新模型清单。 */
+    @Test
+    fun updateCliReportsFailureWithoutRefreshingModels() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        core.respond = { call ->
+            when (call.method) {
+                "system.agy_update" ->
+                    """{"ok":false,"before":"1.5.21","version":"1.5.21","output":"line1\nnetwork timeout\n"}"""
+                else -> core.defaultReply(call)
+            }
+        }
+        hub.environment.updateCli(Harnesses.AGY, Strings.coreMaintainUpdateAgy())
+        awaitMain { hub.environment.maintenance?.running == false }
+        assertFalse(hub.environment.maintenance!!.ok)
+        assertEquals("network timeout", hub.environment.maintenance!!.detail)
+        assertFalse(core.calls.any { it.method == "claudecfg.models" })
+
+        core.calls.clear()
+        core.respond = { call ->
+            if (call.method == "system.claude_update") throw ServeError("本机离线")
+            core.defaultReply(call)
+        }
+        hub.environment.updateCli(Harnesses.CLAUDE, Strings.coreMaintainUpdateClaude())
+        awaitMain { hub.environment.maintenance?.running == false }
+        assertFalse(hub.environment.maintenance!!.ok)
+        assertEquals("本机离线", hub.environment.maintenance!!.detail)
+        assertFalse(core.calls.any { it.method == "claudecfg.models" })
     }
 }

@@ -124,7 +124,7 @@ internal fun AgyGroup(
         maintenanceRunning = maintenanceRunning,
         updateEnabled = !maintenanceRunning && health != null,
         onInstall = hub.environment::installAgy,
-        onUpdate = hub.environment::updateAgy,
+        onUpdate = { hub.environment.updateCli(harness, Strings.coreMaintainUpdateAgy()) },
         onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )
