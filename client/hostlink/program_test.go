@@ -34,7 +34,7 @@ func packed(t testing.TB, data []byte) []byte {
 
 // 核对 Program.InstallCommand 拼出的安装命令与 testdata/install-command.txt 一致。
 // 改动安装命令时按测试提示更新 testdata/install-command.txt。
-func TestInstallCommandMatchesKotlin(t *testing.T) {
+func TestInstallCommandMatchesTestdata(t *testing.T) {
 	want, err := os.ReadFile("testdata/install-command.txt")
 	if err != nil {
 		t.Fatal(err)
