@@ -47,7 +47,7 @@ type Tracker struct {
 	historyIndex map[string]int
 
 	// liveMsgs 是实时运行中、尚未收到 result 结算的 assistant 消息（含主对话与前/后台子代理），按 message.id 去重。
-	liveMsgs map[string]historyMessage
+	liveMsgs map[string]liveMessage
 
 	// 外部落盘用量账本（Antigravity 主会话进行中步数与全部子代理 / swarm 成员）：
 	// mainSettled 是已结算进历史或已完成实时轮次的主会话累计，extMainTotal/extMainModel 是最近落盘读取结果；
@@ -76,12 +76,18 @@ type historyMessage struct {
 	cost   *float64
 }
 
+// liveMessage 是运行中尚未收到 result 结算的 assistant 消息及其归属（主对话或子代理）。
+type liveMessage struct {
+	historyMessage
+	main bool
+}
+
 // New 建一个空的 Tracker。
 func New() *Tracker {
 	return &Tracker{
 		estimated:    true,
 		historyIndex: map[string]int{},
-		liveMsgs:     map[string]historyMessage{},
+		liveMsgs:     map[string]liveMessage{},
 	}
 }
 
@@ -171,15 +177,7 @@ func (t *Tracker) Observe(line []byte) bool {
 		}
 		return changed
 	case "result":
-		hadLive := len(t.liveMsgs) > 0
-		clear(t.liveMsgs)
-		if t.observeResult(&e) {
-			return true
-		}
-		if hadLive {
-			return t.changed()
-		}
-		return false
+		return t.observeResult(&e)
 	case "system":
 		if e.Subtype != "compact_boundary" {
 			return false
@@ -218,8 +216,8 @@ func (t *Tracker) observeLiveMessage(m *message, main bool) bool {
 	if usd, ok := estimateCost(model, m.Usage); ok {
 		cost = ptr(usd)
 	}
-	next := historyMessage{tokens: tokens, cost: cost}
-	if prev, ok := t.liveMsgs[m.ID]; ok && sameHistoryMessage(prev, next) {
+	next := liveMessage{historyMessage: historyMessage{tokens: tokens, cost: cost}, main: main}
+	if prev, ok := t.liveMsgs[m.ID]; ok && prev.main == next.main && sameHistoryMessage(prev.historyMessage, next.historyMessage) {
 		return false
 	}
 	t.liveMsgs[m.ID] = next
@@ -317,8 +315,17 @@ func (t *Tracker) observeResult(e *event) bool {
 	// 斜杠命令（/context 之类）也会出一个 result，但没有请求模型
 	if tokens.Total() > 0 || (turnCost != nil && *turnCost > 0) {
 		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated})
-		if e.TotalCostUSD == nil && tokens.Total() > 0 {
+		if tokens.Total() > 0 {
 			t.mainSettled = t.mainSettled.Add(tokens)
+		}
+		if baseKnown {
+			clear(t.liveMsgs)
+		} else {
+			for id, m := range t.liveMsgs {
+				if m.main {
+					delete(t.liveMsgs, id)
+				}
+			}
 		}
 	}
 	return t.changed()
@@ -606,39 +613,23 @@ func (t *Tracker) SnapshotFor(known *Windows, harness string) Usage {
 
 func (t *Tracker) addLiveExtras(u *Usage) {
 	for _, m := range t.liveMsgs {
-		addExtraUsage(u, m.tokens, m.cost)
+		u.addTokensCost(m.tokens, m.cost, m.cost != nil)
 	}
-	if delta := t.extMainTotal.Sub(t.mainSettled); delta.Total() > 0 {
-		var cost *float64
-		if usd, ok := estimateTokensCost(cmp.Or(t.extMainModel, t.model), delta); ok {
-			cost = ptr(usd)
-		}
-		addExtraUsage(u, delta, cost)
-	}
+	addEstimatedExtra(u, cmp.Or(t.extMainModel, t.model), t.extMainTotal.Sub(t.mainSettled))
 	for model, cur := range t.extChildren {
-		delta := cur.Sub(t.childBase[model])
-		if delta.Total() <= 0 {
-			continue
-		}
-		var cost *float64
-		if usd, ok := estimateTokensCost(model, delta); ok {
-			cost = ptr(usd)
-		}
-		addExtraUsage(u, delta, cost)
+		addEstimatedExtra(u, model, cur.Sub(t.childBase[model]))
 	}
 }
 
-func addExtraUsage(u *Usage, tok Tokens, cost *float64) {
-	if tok.Total() <= 0 {
+func addEstimatedExtra(u *Usage, model string, delta Tokens) {
+	if delta.Total() <= 0 {
 		return
 	}
-	u.Total = u.Total.Add(tok)
-	if cost == nil {
-		u.CostPartial = true
-		return
+	var cost *float64
+	if usd, ok := estimateTokensCost(model, delta); ok {
+		cost = ptr(usd)
 	}
-	u.TotalCost = ptr(orZeroF(u.TotalCost) + *cost)
-	u.CostEstimated = true
+	u.addTokensCost(delta, cost, cost != nil)
 }
 
 func copyPtr[T any](p *T) *T {

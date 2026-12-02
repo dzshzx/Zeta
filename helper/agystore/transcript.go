@@ -581,6 +581,25 @@ func readSteps(path string) ([]rawStep, error) {
 	return steps, err
 }
 
+// readStepsWithStat 从同一次打开的文件句柄读取步骤与 fileStat，避免先 stat 再 open 的快照漂移。
+func readStepsWithStat(path string) (fileStat, []rawStep, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return fileStat{}, nil, err
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil {
+		return fileStat{}, nil, err
+	}
+	st := statFromInfo(fi)
+	if !st.regular {
+		return st, nil, os.ErrInvalid
+	}
+	steps, err := decodeSteps(bufio.NewReaderSize(f, 64*1024))
+	return st, steps, err
+}
+
 // openTail 打开 path 准备逐行读：window 大于 0 且文件比它大时只读最后 window 字节，从其中第一个整行读起，head 为真。
 func openTail(path string, window int64) (f *os.File, br *bufio.Reader, head bool, err error) {
 	f, err = os.Open(path)
@@ -617,6 +636,15 @@ func readStepsTail(path string, window int64) (steps []rawStep, head bool, err e
 		return nil, false, err
 	}
 	defer f.Close()
+	steps, err = decodeSteps(br)
+	if err != nil {
+		return nil, false, err
+	}
+	return steps, head, nil
+}
+
+func decodeSteps(br *bufio.Reader) ([]rawStep, error) {
+	var steps []rawStep
 	for {
 		line, err := br.ReadBytes('\n')
 		if len(bytes.TrimSpace(line)) > 0 {
@@ -629,10 +657,10 @@ func readStepsTail(path string, window int64) (steps []rawStep, head bool, err e
 			if err == io.EOF {
 				break
 			}
-			return nil, false, err
+			return nil, err
 		}
 	}
-	return steps, head, nil
+	return steps, nil
 }
 
 // readSelectedFullSteps 读 path 里 step_index 在 need 里的步骤；window 大于 0 时只看文件最后 window 字节（见 openTail）。

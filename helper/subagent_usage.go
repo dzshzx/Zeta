@@ -30,6 +30,10 @@ type subagentTally interface {
 	has(id string) bool
 	// add 把调用 id 发起的子代理（连同它又派的子代理）各模型的 token 数加进 into。
 	add(id string, into map[string]ctxusage.Tokens)
+	// unmatchedEvent 返回未能归到单个 tool_use_id 的后代会话用量行（例如 /swarm 成员）；没有或不支持时为 nil。
+	unmatchedEvent() obj
+	// baseline 返回历史载入时刻落盘主会话与子会话的全量基线，供实时轮询去重；不支持时为 nil。
+	baseline() obj
 }
 
 // newSubagentUsages 是会话记录 path 里各子代理的用量，照记录所属的工具读（harness.subagentUsages）。
@@ -68,9 +72,46 @@ func (s agySubagents) has(id string) bool {
 	return ok
 }
 
+func agyTokens(v [3]int64) ctxusage.Tokens {
+	return ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
+}
+
+func agyModelTokens(src map[string][3]int64) map[string]ctxusage.Tokens {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]ctxusage.Tokens, len(src))
+	for m, v := range src {
+		out[m] = agyTokens(v)
+	}
+	return out
+}
+
 func (s agySubagents) add(id string, into map[string]ctxusage.Tokens) {
 	for m, v := range s.ByCall[id] {
-		into[m] = into[m].Add(ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
+		into[m] = into[m].Add(agyTokens(v))
+	}
+}
+
+func (s agySubagents) unmatchedEvent() obj {
+	if len(s.Unmatched) == 0 {
+		return nil
+	}
+	return subagentUsageEvent("agy-children", agyModelTokens(s.Unmatched))
+}
+
+func (s agySubagents) baseline() obj {
+	mainTok := agyTokens(s.MainTotal)
+	if mainTok.Total() <= 0 && len(s.ChildModels) == 0 {
+		return nil
+	}
+	children := make(map[string]ctxusage.APITokens, len(s.ChildModels))
+	for m, v := range s.ChildModels {
+		children[m] = ctxusage.APITokens(agyTokens(v))
+	}
+	return obj{
+		"main":     ctxusage.APITokens(mainTok),
+		"children": children,
 	}
 }
 
@@ -92,39 +133,6 @@ func subagentUsageEvent(toolUse string, models map[string]ctxusage.Tokens) obj {
 	return obj{"type": "subagent_usage", "tool_use_id": toolUse, "models": list}
 }
 
-// unmatchedEvent 返回未能归到单个 tool_use_id 的后代会话用量行（例如 /swarm 成员）；没有时为 nil。
-func (s subagentUsages) unmatchedEvent() obj {
-	a, ok := s.subagentTally.(agySubagents)
-	if !ok || len(a.Unmatched) == 0 {
-		return nil
-	}
-	models := make(map[string]ctxusage.Tokens, len(a.Unmatched))
-	for m, v := range a.Unmatched {
-		models[m] = ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]}
-	}
-	return subagentUsageEvent("agy-children", models)
-}
-
-// baseline 返回历史载入时刻落盘主会话与子会话的全量基线，供实时轮询去重；不支持时为 nil。
-func (s subagentUsages) baseline() obj {
-	a, ok := s.subagentTally.(agySubagents)
-	if !ok {
-		return nil
-	}
-	mainTok := ctxusage.Tokens{Input: a.MainTotal[0], Output: a.MainTotal[1], CacheRead: a.MainTotal[2]}
-	if mainTok.Total() <= 0 && len(a.ChildModels) == 0 {
-		return nil
-	}
-	children := make(map[string]ctxusage.APITokens, len(a.ChildModels))
-	for m, v := range a.ChildModels {
-		children[m] = ctxusage.APITokens(ctxusage.Tokens{Input: v[0], Output: v[1], CacheRead: v[2]})
-	}
-	return obj{
-		"main":     ctxusage.APITokens(mainTok),
-		"children": children,
-	}
-}
-
 func (s claudeSubagents) has(id string) bool {
 	_, ok := s[id]
 	return ok
@@ -133,6 +141,9 @@ func (s claudeSubagents) has(id string) bool {
 func (s claudeSubagents) add(id string, into map[string]ctxusage.Tokens) {
 	s.total(id, into, map[string]bool{})
 }
+
+func (s claudeSubagents) unmatchedEvent() obj { return nil }
+func (s claudeSubagents) baseline() obj       { return nil }
 
 // total 把调用 toolUse 发起的子代理连同它的子代理各模型的 token 数加进 into。seen 防着记录里绕回来。
 func (s claudeSubagents) total(toolUse string, into map[string]ctxusage.Tokens, seen map[string]bool) {

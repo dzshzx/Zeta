@@ -102,7 +102,7 @@ func (c *Conversation) loadHistory(file string) {
 		read.reducer.Items = append(read.reducer.Items, c.r.Items...)
 		c.r = read.reducer
 		c.usage.PrependHistory(read.usage())
-		if b := read.header.UsageBaseline; b != nil {
+		if b := read.header.UsageBaseline; b != nil && c.session == c.openedSession {
 			children := make(map[string]usage.Tokens, len(b.Children))
 			for m, v := range b.Children {
 				children[m] = usage.Tokens(v)

@@ -87,7 +87,10 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 		SwarmPoll:     20 * time.Millisecond,
 		LiveUsagePoll: 15 * time.Millisecond,
 	}, send)
-	defer c.close()
+	defer func() {
+		c.close()
+		c.bg.Wait()
+	}()
 
 	if err := c.Hold(1, "w1", Options{}); err != nil {
 		t.Fatal(err)
@@ -143,4 +146,104 @@ func TestAgyLiveUsagePollsSwarmAndDeduplicatesHistory(t *testing.T) {
 	mu.Lock()
 	working = false
 	mu.Unlock()
+}
+
+func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
+	firstStarted := make(chan struct{})
+	releaseFirst := make(chan struct{})
+	var (
+		mu    sync.Mutex
+		calls int
+		value = usage.ExternalUsage{
+			MainTotal:       usage.Tokens{Input: 100, Output: 10, CacheRead: 0},
+			MainLatestModel: "gemini-4-neon-high",
+		}
+	)
+
+	updates := make(chan usage.Usage, 16)
+	send := func(_ int, msg any) {
+		b, err := json.Marshal(msg)
+		if err != nil {
+			return
+		}
+		var env struct {
+			Type  string       `json:"type"`
+			Usage *usage.Usage `json:"usage"`
+		}
+		if json.Unmarshal(b, &env) == nil && env.Type == "conv.state" && env.Usage != nil {
+			select {
+			case updates <- *env.Usage:
+			default:
+			}
+		}
+	}
+
+	c := New("c-live-pending", Spec{
+		Harness: sessionproto.HarnessAgy,
+		Session: "88888888-8888-8888-8888-888888888888",
+	}, Deps{
+		Harnesses: map[string]*Harness{
+			sessionproto.HarnessAgy: {
+				LiveUsage: func(_ string) *usage.ExternalUsage {
+					mu.Lock()
+					calls++
+					n := calls
+					cp := value
+					mu.Unlock()
+					if n == 1 {
+						close(firstStarted)
+						<-releaseFirst
+					}
+					return &cp
+				},
+			},
+		},
+		LiveUsagePoll: time.Hour,
+	}, send)
+	defer func() {
+		c.close()
+		c.bg.Wait()
+	}()
+
+	if err := c.Hold(1, "w1", Options{}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 启动第一次异步读取并卡在读盘途中
+	if _, err := c.Call(func() (any, error) {
+		c.refreshLiveUsage()
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	<-firstStarted
+
+	// 磁盘已写入最终步数，且会话空闲并触发终态 refreshLiveUsage（此时 reading == true，应挂起 pending）
+	mu.Lock()
+	value.MainTotal = usage.Tokens{Input: 450, Output: 45, CacheRead: 900}
+	mu.Unlock()
+	if _, err := c.Call(func() (any, error) {
+		c.refreshLiveUsage()
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// 放行第一次在途旧读取；回调完成后应自动补读一次，拿到最终 450/45/900
+	close(releaseFirst)
+
+	want := usage.Tokens{Input: 450, Output: 45, CacheRead: 900}
+	deadline := time.After(3 * time.Second)
+	var last usage.Usage
+	for {
+		select {
+		case u := <-updates:
+			last = u
+			if u.Total == want {
+				return
+			}
+		case <-deadline:
+			t.Fatalf("等待终态补刷 total=%+v 超时，最后收到 %+v", want, last)
+		}
+	}
 }

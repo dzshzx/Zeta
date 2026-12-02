@@ -63,21 +63,25 @@ func (u *Usage) fill() {
 	u.Total = Tokens{}
 	u.TotalCost = nil
 	for _, t := range u.Turns {
-		u.Total = u.Total.Add(t.Tokens)
-		if t.CostUSD == nil {
-			u.CostPartial = true
-		} else {
-			u.TotalCost = ptr(orZeroF(u.TotalCost) + *t.CostUSD)
-		}
-		if t.CostEstimated {
-			u.CostEstimated = true
-		}
+		u.addTokensCost(t.Tokens, t.CostUSD, t.CostEstimated)
 	}
 	u.Fraction = ratio(u.ContextTokens, u.ContextWindow)
 	if u.CompactAt != nil && *u.CompactAt > 0 {
 		u.CompactFraction = ratio(u.CompactAt, u.ContextWindow)
 	}
 	u.Level = u.level()
+}
+
+func (u *Usage) addTokensCost(tok Tokens, cost *float64, estimated bool) {
+	u.Total = u.Total.Add(tok)
+	if cost == nil {
+		u.CostPartial = true
+	} else {
+		u.TotalCost = ptr(orZeroF(u.TotalCost) + *cost)
+	}
+	if estimated {
+		u.CostEstimated = true
+	}
 }
 
 func orZeroF(v *float64) float64 {
