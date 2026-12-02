@@ -34,6 +34,7 @@
 - [ ] **换 Antigravity 账号后，核对 agy 用的账号信息是新号的。** Zeta 换号只替换令牌文件 `antigravity-oauth-token`（`helper/agyacct/accounts.go` 的 `activateAccountLocked`），不经过 agy 自己的换号流程。agy 1.5.21 启动时复用磁盘上缓存的账号信息，它修掉的「换号后留着上一个号的凭据范围和账号缓存」只管 agy 自己换号的那条路。本机看到的缓存 `~/.gemini/antigravity-cli/cache/onboarding.json` 只有两个布尔值，不按账号分；凭据范围存在哪没有找到。读更新日志和代码得出，没有实测。等维护者同意后换一次号，核对三样：`session/new` 报的套餐名（`SaveCurrentPlan` 按令牌指纹存的就是它）是不是新号的，MCP 和插件的登录态有没有沿用上一个号，换到没走过引导的新号时会不会跳过引导。有对不上的，换号时把对应的缓存一起清掉。
 - [ ] **Skills 页认得带版本子目录的 Antigravity 技能。** agy 1.5.21 对 `<包>/<版本>/SKILL.md` 这种目录只加载一个版本：有 `stable` 用 `stable`，没有取 SemVer 最高的。`helper/claudecfg/agy.go` 的 `readSkillDir` 只看一层：这样的包在用户级目录里显示成没有 `SKILL.md` 的技能，在工作区、插件等其余目录里只有包名、没有说明。读代码得出，手头没有这种结构的技能。照 agy 的规则挑出那一个版本，读它的 `SKILL.md`。
 - [ ] **删掉 iOS 密钥存放的一次性迁移。** `ios/Zeta/Core/KeyStore.swift` 的 `legacyImported`、`clearLegacyImported` 和 `AppModel.swift` 启动时调它们的那一段，把旧版只存一把的导入私钥搬进新的存法。iOS CI 通过、安装包在设备上启动过一次之后删掉。
+- [ ] **开着按忙闲自动接回时，放开一个还在跑的后台对话，接不接回取决于推送先后。** `hub/background.go` 的 `BackgroundLeave` 删掉后台记录并关掉对话；还在跑的会话之后靠 `openRunningFromActivity` 接回，可只有核心再推一次忙闲才会接：那次「在回答」的忙闲晚于放开到达时，中枢立刻换个编号接回后台，早于放开到达时后台空着，等下一次推送。聊天窗格切走一个还在跑的对话时（`hub/open.go` 的 `parkChat`）是原样留在后台、编号不变，两条路径不一致。Android 测试 `HubConversationBridgeTest.backgroundAnswerAndInterruptWithoutConvIdOpenLazily` 开着时 150 遍失败 7 遍，现在那条用例关掉了 `trackRunning`。做法：开着 `trackRunning` 时，`BackgroundLeave` 对还活跃的对话照 `parkChat` 留着对象和编号，不关；改完让那条用例恢复开着 `trackRunning`，断言后台留着原来的编号。
 
 ## 新功能与体验
 
