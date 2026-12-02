@@ -13,7 +13,7 @@ import com.dzshzx.zeta.core.ClaudeRelay
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LoginState
 import com.dzshzx.zeta.core.QuotaSeverity
-import com.dzshzx.zeta.core.QuotaSnapshot
+import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
@@ -27,51 +27,33 @@ import com.dzshzx.zeta.ui.setup.LoginScreen
 import org.junit.Test
 
 class AccountsShots : ShotTest() {
-    private val now = System.currentTimeMillis()
-
     /** 一个快到上限的账号：每周 86%（服务器说要注意），按模型分的每周 78%，5 小时窗口刚用了一点。 */
     private fun ConversationHub.fakeQuota(backend: String = Backends.LOCAL) {
         quota(backend)
-            .force(
-                "snapshot",
-                QuotaSnapshot(
+            .received(
+                QuotaView(
+                    plan = "Max",
                     windows =
                         listOf(
+                            QuotaWindow("5 小时", 12, 0.12, QuotaSeverity.Normal, "3 小时 20 分钟后重置"),
                             QuotaWindow(
-                                "session",
-                                "session",
-                                null,
-                                0.12,
-                                now + 3 * 3_600_000 + 20 * 60_000,
-                                QuotaSeverity.Normal,
-                                label = "5 小时",
-                                labelCode = "quotaSession",
-                            ),
-                            QuotaWindow(
-                                "weekly_all",
-                                "weekly",
-                                null,
+                                "每周 · 全部模型",
+                                86,
                                 0.86,
-                                now + 2 * 86_400_000 + 9 * 3_600_000,
                                 QuotaSeverity.Warning,
-                                active = true,
-                                label = "每周 · 全部模型",
-                                labelCode = "quotaWeeklyAll",
+                                "周六 01:00 重置",
                             ),
                             QuotaWindow(
-                                "weekly_scoped",
-                                "weekly",
-                                "Fable",
+                                "每周 · Fable",
+                                78,
                                 0.78,
-                                now + 2 * 86_400_000 + 9 * 3_600_000,
                                 QuotaSeverity.Warning,
-                                label = "每周 · Fable",
-                                labelCode = "quotaWeeklyScoped",
+                                "周六 01:00 重置",
                             ),
                         ),
-                    subscription = "max",
-                    // 一分钟前的数：打开页面时不去刷新（JVM 上进不了 Linux 环境）
-                    updatedAt = now - 60_000,
+                    footnote = "1 分钟前更新",
+                    headline =
+                        QuotaWindow("每周 · 全部模型", 86, 0.86, QuotaSeverity.Warning, "周六 01:00 重置"),
                 ),
             )
     }
@@ -109,9 +91,9 @@ class AccountsShots : ShotTest() {
                 ),
         )
 
-    /** 当前账号登录已失效时中枢推来的额度状态：没有快照，只有这个标记。 */
+    /** 当前账号登录已失效时中枢推来的额度：没有窗口，只有中枢写好的一句。 */
     private fun ConversationHub.loginEndedQuota(backend: String = Backends.LOCAL) {
-        quota(backend).force("loginEnded", true)
+        quota(backend).received(QuotaView(loginEnded = true, footnote = "登录已失效"))
     }
 
     /** 账号页：打开页面时会去 Linux 环境里读账号，JVM 上读不到，换成摆好的 [state]；[setQuota] 摆额度，[then] 是摆好以后要做的操作。 */

@@ -3,8 +3,6 @@ package com.dzshzx.zeta.core
 import android.app.Application
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.shots.Fixtures
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -24,33 +22,26 @@ class AccountsPerHostTest {
     private fun hub(): ConversationHub =
         Fixtures.readyHub(app).also { it.updateRemoteHosts(listOf(Fixtures.workstation)) }
 
-    /** 那台核心推来的额度（quota.snapshot 里的 snapshot）。 */
-    private fun snapshot(subscription: String) =
-        Json.parseToJsonElement(
-            """{"windows":[{"kind":"session","group":"session","used":0.42,"severity":"normal","label":"5 小时"}],
-            "subscription":"$subscription","updatedAt":"2026-11-18T07:00:00Z"}""",
-        ) as JsonObject
-
     @Test
     fun eachHostKeepsItsOwnQuota() {
         val hub = hub()
         assertSame(hub.quota(remote), hub.quota(remote))
         assertNotSame(hub.quota(Backends.LOCAL), hub.quota(remote))
         assertNotSame(hub.accounts(Backends.LOCAL), hub.accounts(remote))
-        hub.quota(Backends.LOCAL).received(snapshot("max"))
-        hub.quota(remote).received(snapshot("team"))
-        assertEquals("max", hub.quota(Backends.LOCAL).snapshot?.subscription)
-        assertEquals("team", hub.quota(remote).snapshot?.subscription)
-        // 不在本地存盘：重开应用后内存快照为空，等中枢推送
+        hub.quota(Backends.LOCAL).received(QuotaView(plan = "Max"))
+        hub.quota(remote).received(QuotaView(plan = "Team"))
+        assertEquals("Max", hub.quota(Backends.LOCAL).view?.plan)
+        assertEquals("Team", hub.quota(remote).view?.plan)
+        // 不在本地存盘：重开应用后内存里没有额度，等中枢推送
         val reopened = hub()
-        assertNull(reopened.quota(Backends.LOCAL).snapshot)
-        assertNull(reopened.quota(remote).snapshot)
+        assertNull(reopened.quota(Backends.LOCAL).view)
+        assertNull(reopened.quota(remote).view)
         // 一台换了账号，只清它的
         hub.quota(remote).forget()
-        assertNull(hub.quota(remote).snapshot)
-        assertEquals("max", hub.quota(Backends.LOCAL).snapshot?.subscription)
-        // 核心说在用的账号还没有数：内存里的也清掉
+        assertNull(hub.quota(remote).view)
+        assertEquals("Max", hub.quota(Backends.LOCAL).view?.plan)
+        // 中枢说不显示额度：内存里的也清掉
         hub.quota(Backends.LOCAL).received(null)
-        assertNull(hub.quota(Backends.LOCAL).snapshot)
+        assertNull(hub.quota(Backends.LOCAL).view)
     }
 }

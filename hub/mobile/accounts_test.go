@@ -100,6 +100,9 @@ func TestAccountsSwitch(t *testing.T) {
 		len(v.Quota.Windows) != 1 || v.Quota.Windows[0].Percent != 42 || v.Quota.Windows[0].Severity != "warning" {
 		t.Fatalf("打开时 %+v", v)
 	}
+	if h := v.Quota.Headline; h == nil || *h != v.Quota.Windows[0] {
+		t.Fatalf("只能显示一个时 %+v", h)
+	}
 	if len(v.Relays) != 1 || v.Relays[0].KeyEditable || v.Relay != "" {
 		t.Fatalf("中转 %+v", v.Relays)
 	}
@@ -218,9 +221,8 @@ func TestAccountsLoginEnded(t *testing.T) {
 	if a := v.Accounts[0]; !a.Current || !a.Expired || v.Accounts[1].Expired {
 		t.Fatalf("账号 %+v", v.Accounts)
 	}
-	if q := v.Quota; q == nil || !q.LoginEnded || q.Footnote != "登录已失效" || len(q.Windows) != 0 || q.Unavailable ||
-		v.QuotaSnapshot != nil {
-		t.Fatalf("额度 %+v，快照 %+v", v.Quota, v.QuotaSnapshot)
+	if q := v.Quota; q == nil || !q.LoginEnded || q.Footnote != "登录已失效" || len(q.Windows) != 0 || q.Unavailable {
+		t.Fatalf("额度 %+v", v.Quota)
 	}
 }
 

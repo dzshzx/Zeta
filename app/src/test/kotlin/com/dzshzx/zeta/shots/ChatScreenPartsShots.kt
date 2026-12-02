@@ -30,7 +30,7 @@ import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.QuestionOption
 import com.dzshzx.zeta.core.QuotaSeverity
-import com.dzshzx.zeta.core.QuotaSnapshot
+import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.SetupState
 import com.dzshzx.zeta.core.TodoEntry
@@ -47,7 +47,6 @@ import com.dzshzx.zeta.core.phone
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.shots.Fixtures.force
 import com.dzshzx.zeta.shots.Fixtures.showChat
 import com.dzshzx.zeta.ui.chat.ChatScreen
 import java.io.InputStream
@@ -170,36 +169,23 @@ class ChatScreenPartsShots : ShotTest() {
         val hub = chatHub()
         val now = System.currentTimeMillis()
         hub.quota(Backends.LOCAL)
-            .force(
-                "snapshot",
-                QuotaSnapshot(
+            .received(
+                QuotaView(
+                    plan = "Max",
                     windows =
                         listOf(
+                            QuotaWindow("5 小时", 31, 0.31, QuotaSeverity.Normal, "3 小时后重置"),
                             QuotaWindow(
-                                "session",
-                                "session",
-                                null,
-                                0.31,
-                                now + 3 * 3_600_000,
-                                QuotaSeverity.Normal,
-                                label = "5 小时",
-                                labelCode = "quotaSession",
-                            ),
-                            QuotaWindow(
-                                "weekly_all",
-                                "weekly",
-                                null,
+                                "每周 · 全部模型",
+                                95,
                                 0.95,
-                                now + 2 * 86_400_000,
                                 QuotaSeverity.Critical,
-                                active = true,
-                                label = "每周 · 全部模型",
-                                labelCode = "quotaWeeklyAll",
+                                "周六 01:00 重置",
                             ),
                         ),
-                    subscription = "max",
-                    // 一分钟前的数：打开页面时不去刷新（JVM 上进不了 Linux 环境）
-                    updatedAt = now - 60_000,
+                    footnote = "1 分钟前更新",
+                    headline =
+                        QuotaWindow("每周 · 全部模型", 95, 0.95, QuotaSeverity.Critical, "周六 01:00 重置"),
                 ),
             )
         val conversation = hub.current

@@ -7,7 +7,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.MainHandler
 import com.dzshzx.zeta.core.Quota
-import com.dzshzx.zeta.core.QuotaSnapshot
+import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.core.ServeError
@@ -41,11 +41,8 @@ internal data class HubAccountsPatch(
     val loginUrl: String?,
     val loginNotice: String?,
     val relay: String?,
-    val quotaSnapshot: QuotaSnapshot?,
-    val quotaRefreshing: Boolean,
-    val quotaError: String?,
-    /** 在用的登录已失效（中枢额度视图 `quota` 的 `login_ended`）：这时没有额度快照，额度那里只说一句。 */
-    val quotaLoginEnded: Boolean = false,
+    /** 中枢写好的订阅额度（`quota`）；在用中转、中枢说不显示时为 null。 */
+    val quota: QuotaView?,
 )
 
 /** 账号、中转、登录与额度和 Go 共用中枢（`zeta-hub`）之间的命令通道抽象，便于单测替换。 */
@@ -96,6 +93,9 @@ interface AccountsHubBridge {
     fun watchQuota(backend: String, harness: String)
 
     fun refreshQuota(backend: String, harness: String, force: Boolean)
+
+    /** 不问 Claude Code，只向中枢重读开着的几台的账号页：额度里相对现在的话（几分钟后重置）是中枢按读的那一刻写的。 */
+    fun rereadQuota()
 
     fun pauseQuota(backend: String, harness: String)
 
@@ -325,6 +325,8 @@ class HubAccountsBridge(
             target,
         )
     }
+
+    override fun rereadQuota() = scheduleSyncWatched()
 
     override fun pauseQuota(backend: String, harness: String) {
         paused += AccountTarget(backend, Harnesses.normalize(harness))
@@ -659,8 +661,6 @@ internal object HubAccountsDecoder {
         val state = if (loaded) decodeState(obj) else null
         val loginObj = obj.optObject("login")
         val relay = obj.str("relay")?.ifBlank { null }
-        val quotaSnapshot =
-            if (relay == null) Quota.fromCore(obj.optObject("quota_snapshot")) else null
         return HubAccountsPatch(
             loaded = loaded,
             state = state,
@@ -669,10 +669,7 @@ internal object HubAccountsDecoder {
             loginUrl = loginObj?.str("url")?.ifBlank { null },
             loginNotice = loginObj?.str("notice")?.ifBlank { null },
             relay = relay,
-            quotaSnapshot = quotaSnapshot,
-            quotaRefreshing = obj.flag("quota_refreshing"),
-            quotaError = obj.str("quota_error")?.ifBlank { null },
-            quotaLoginEnded = obj.optObject("quota")?.flag("login_ended") == true,
+            quota = if (relay == null) Quota.fromHub(obj.optObject("quota")) else null,
         )
     }
 

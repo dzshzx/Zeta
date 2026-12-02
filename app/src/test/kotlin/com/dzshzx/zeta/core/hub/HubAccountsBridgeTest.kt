@@ -224,9 +224,10 @@ class HubAccountsBridgeTest {
         assertEquals("alpha@example.com", listed.get()?.current?.email)
         awaitMain(30_000) {
             service.state?.current?.email == "alpha@example.com" &&
-                quota.snapshot?.windows?.firstOrNull()?.percent == 42
+                quota.view?.windows?.firstOrNull()?.percent == 42
         }
-        assertEquals(QuotaSeverity.Warning, quota.snapshot!!.windows.first().severity)
+        assertEquals(QuotaSeverity.Warning, quota.view!!.windows.first().severity)
+        assertEquals(quota.view!!.windows.first(), quota.view!!.headline)
         assertTrue(quota.subscribed)
 
         // 2. 保存中转（relay.edit + relay.draft + relay.save + relay.close）
@@ -261,7 +262,7 @@ class HubAccountsBridgeTest {
         service.switchTo(relay)
         awaitMain(30_000) { service.state?.relay?.name == "r1" && quota.relay == "r1" }
         assertFalse(quota.subscribed)
-        assertNull(quota.snapshot)
+        assertNull(quota.view)
 
         val originalAccount = service.state!!.all.first { it.email == "alpha@example.com" }
         service.switchTo(originalAccount)

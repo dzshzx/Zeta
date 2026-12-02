@@ -2136,48 +2136,6 @@ object Strings {
     fun composerExtraOn(): String = catalog.say("composerExtraOn")
 
     /**
-     * 「正在获取额度…」
-     *
-     * 额度一节的说明：第一次取额度。
-     */
-    fun composerQuotaFetching(): String = catalog.say("composerQuotaFetching")
-
-    /**
-     * 「暂无额度数据：发送一条消息，或点击刷新获取。」
-     *
-     * 额度一节的说明：还没有数。
-     */
-    fun composerQuotaNoData(): String = catalog.say("composerQuotaNoData")
-
-    /**
-     * 「当前登录方式（API Key、Bedrock、Vertex 等）不包含订阅额度。」
-     *
-     * 额度一节的说明：不是订阅账号。
-     */
-    fun composerQuotaUnavailable(): String = catalog.say("composerQuotaUnavailable")
-
-    /**
-     * 「Claude Code 尚未获取到该账号的额度信息。」
-     *
-     * 额度一节的说明：Claude Code 还没报额度。
-     */
-    fun composerQuotaNotYet(): String = catalog.say("composerQuotaNotYet")
-
-    /**
-     * 「{age}更新。」
-     *
-     * 额度一节的说明：数是多久以前的。
-     */
-    fun composerQuotaUpdated(age: String): String = catalog.say("composerQuotaUpdated", mapOf("age" to age))
-
-    /**
-     * 「{age}更新，正在刷新…」
-     *
-     * 额度一节的说明：数是多久以前的，正在取新的。
-     */
-    fun composerQuotaUpdatedRefreshing(age: String): String = catalog.say("composerQuotaUpdatedRefreshing", mapOf("age" to age))
-
-    /**
      * 「订阅额度」
      *
      * 用量对话框最上面一节的标题：订阅账号的用量额度。
@@ -5060,132 +5018,6 @@ object Strings {
      * 一轮回答结束、核心没给结束语时的那一句（提醒、结果卡片上显示）。 ¦
      */
     fun coreTurnDone(): String = catalog.say("coreTurnDone")
-
-    /**
-     * 「等待超时，未获取到结果」
-     *
-     * 刷新额度等太久放弃时，额度页上的错误。 ¦
-     */
-    fun coreQuotaTimedOut(): String = catalog.say("coreQuotaTimedOut")
-
-    /**
-     * 「未能获取最新额度。」
-     *
-     * 刷新额度失败，没有具体原因时。 ¦
-     */
-    fun coreQuotaFetchFailed(): String = catalog.say("coreQuotaFetchFailed")
-
-    /**
-     * 「未能获取最新额度：{reason}。」
-     *
-     * 刷新额度失败，后面是原因。
-     */
-    fun coreQuotaFetchFailedWhy(reason: String): String = catalog.say("coreQuotaFetchFailedWhy", mapOf("reason" to reason))
-
-    /**
-     * 「本次未能获取最新额度，当前显示的是 {age}的数据」
-     *
-     * Claude Code 这次没取到服务器的数时，额度页上的说明；age 是 coreAge* 那几句（「5 分钟前」）。
-     */
-    fun coreQuotaStale(age: String): String = catalog.say("coreQuotaStale", mapOf("age" to age))
-
-    /**
-     * 「Claude Code 响应超时」
-     *
-     * 问 Claude Code 额度时它没按时答。 ¦
-     */
-    fun coreQuotaClaudeNoAnswer(): String = catalog.say("coreQuotaClaudeNoAnswer")
-
-    /**
-     * 「Claude Code 无法启动（退出码 {code}）」
-     *
-     * 问额度时 Claude Code 进程退出了。
-     */
-    fun coreQuotaClaudeExited(code: String): String = catalog.say("coreQuotaClaudeExited", mapOf("code" to code))
-
-    /**
-     * 「Claude Code 未返回额度信息」
-     *
-     * 问额度时 Claude Code 答了但没有额度。 ¦
-     */
-    fun coreQuotaClaudeNoUsage(): String = catalog.say("coreQuotaClaudeNoUsage")
-
-    /**
-     * 「已重置」
-     *
-     * 额度窗口的重置时间已经过了。 ¦
-     */
-    fun coreQuotaHasReset(): String = catalog.say("coreQuotaHasReset")
-
-    /**
-     * 「{minutes} 分钟后重置」
-     *
-     * 额度窗口一小时内重置。
-     */
-    fun coreQuotaResetInMinutes(minutes: Int): String = catalog.say("coreQuotaResetInMinutes", mapOf("minutes" to minutes))
-
-    /**
-     * 「{hours} 小时后重置」
-     *
-     * 额度窗口整几个小时后重置。
-     */
-    fun coreQuotaResetInHours(hours: Int): String = catalog.say("coreQuotaResetInHours", mapOf("hours" to hours))
-
-    /**
-     * 「{hours} 小时 {minutes} 分钟后重置」
-     *
-     * 额度窗口一天内重置。
-     */
-    fun coreQuotaResetInHoursMinutes(hours: Int, minutes: Int): String = catalog.say("coreQuotaResetInHoursMinutes", mapOf("hours" to hours, "minutes" to minutes))
-
-    /**
-     * 「{time} 重置」
-     *
-     * 额度窗口一天以后重置；time 照 coreQuotaResetTimePattern 写（「周六 01:00」）。
-     */
-    fun coreQuotaResetAt(time: String): String = catalog.say("coreQuotaResetAt", mapOf("time" to time))
-
-    /**
-     * 「{time} 重置（{days} 天后）」
-     *
-     * 额度窗口七天以后才重置。
-     */
-    fun coreQuotaResetAtFar(time: String, days: Int): String = catalog.say("coreQuotaResetAtFar", mapOf("time" to time, "days" to days))
-
-    /**
-     * 「EEE HH:mm」
-     *
-     * 额度重置时间的写法：java.time 的 DateTimeFormatter 模式（星期几和时刻），按界面语言的区域设置出字。不是给人看的句子，只照所在语言的习惯改。 ¦
-     */
-    fun coreQuotaResetTimePattern(): String = catalog.say("coreQuotaResetTimePattern")
-
-    /**
-     * 「刚刚」
-     *
-     * 额度是多久以前取的：不到一分钟。接在句中，英文小写开头。 ¦
-     */
-    fun coreAgeJustNow(): String = catalog.say("coreAgeJustNow")
-
-    /**
-     * 「{minutes} 分钟前」
-     *
-     * 额度是多久以前取的。
-     */
-    fun coreAgeMinutes(minutes: Int): String = catalog.say("coreAgeMinutes", mapOf("minutes" to minutes))
-
-    /**
-     * 「{hours} 小时前」
-     *
-     * 额度是多久以前取的。
-     */
-    fun coreAgeHours(hours: Int): String = catalog.say("coreAgeHours", mapOf("hours" to hours))
-
-    /**
-     * 「{days} 天前」
-     *
-     * 额度是多久以前取的。
-     */
-    fun coreAgeDays(days: Int): String = catalog.say("coreAgeDays", mapOf("days" to days))
 
     /**
      * 「无法解析返回结果」
@@ -16624,13 +16456,6 @@ object Strings {
      * 设置备份与恢复清单里数字助理命令行工具项的名称。
      */
     fun settingsBackupAssistantHarness(): String = catalog.say("settingsBackupAssistantHarness")
-
-    /**
-     * 「{amount} 积分」
-     *
-     * Antigravity AI Credits 积分显示格式。
-     */
-    fun coreCreditsUnit(amount: String): String = catalog.say("coreCreditsUnit", mapOf("amount" to amount))
 
     /**
      * 「Antigravity 日志」
