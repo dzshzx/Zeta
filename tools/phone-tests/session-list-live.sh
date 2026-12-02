@@ -1,7 +1,7 @@
 #!/bin/bash
 # 会话列表跟着 Debian 那边变（zeta-helper serve 的订阅）：侧栏开着、不重开，在 Debian 里新建一个会话，它自己出现在侧栏里；
-# 再给它改名（和 Claude Code 的 /rename 一样追加一行 custom-title），新名字也自己出现。核对 Debian 里正有一个 zeta-helper serve 在跑；
-# 测试版退到后台后它退出，回到前台再起一个。截图 appeared.png、renamed.png。
+# 再给它改名（和 Claude Code 的 /rename 一样追加一行 custom-title），新名字也自己出现。核对 Debian 里有 zeta-helper serve 在跑（会话列表的订阅，
+# 聊天窗格开着新对话时还有给对话用的那一条）；测试版退到后台后都退出（docs/core.md「Android 共用中枢」的「退到后台」），回到前台再起。截图 appeared.png、renamed.png。
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/session-list-live.sh
 #
 # 测试会话放在 Debian 的 $DIR 对应的项目目录里，脚本退出时删掉。

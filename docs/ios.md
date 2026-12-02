@@ -49,6 +49,7 @@ Swift 经三个 C 函数调核心（`hub/cmd/zeta-ios`）：
 | `remove`、`connect` | `id`（`connect` 另有 `on`） | 删设备；设备页的「连接」开关 |
 | `list` | `id` | 会话列表列哪台，空是全部设备 |
 | `refresh` | | 重新订阅列着的设备 |
+| `away` | `away` | 界面在不在眼前（`hub.SetAway`）：为真时断开会话列表订阅（列表留着上次的），没有对话在用的对话连接关掉；为假时重新订阅。Android 退到后台、回到前台时调，`init` 的 `away` 是起来时的值；iOS 不调 |
 | `open`、`new`、`close` | `backend`、`id`；`backend` | 点开会话、新对话、关掉聊天页 |
 | `interrupt`、`earlier` | | 对聊天页的对话停止、载入更早的（发消息经输入栏的 `composer.send`） |
 | `answer` | `request_id`、`reply` | 回应确认或提问，`reply` 是 `helper/prompt` 的 Reply |

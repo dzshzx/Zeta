@@ -531,6 +531,10 @@ class HubSessionBridgeTest {
                     recorded += "refresh"
                 }
 
+                override fun setAway(away: Boolean) {
+                    recorded += "away:$away"
+                }
+
                 override fun listOnly(backend: String) {
                     recorded += "list:$backend"
                 }

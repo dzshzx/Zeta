@@ -475,7 +475,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 		// 打开途中前台已经换走且没有后台调用方在等：静默收掉
 		done("dropped")
 		h.unbindConv(conv)
-		h.closeConv(conv)
+		h.closeConv(conv, nil)
 		werr := locales.Err(locales.MobileChatNotOpen)
 		for _, w := range op.waiters {
 			w(nil, "", werr)
@@ -498,7 +498,7 @@ func (h *Hub) finishOpening(op *openingConv, conv *chat.Conversation, cwdProblem
 func (h *Hub) finishAbandonedOpening(op *openingConv, conv *chat.Conversation, err error) {
 	if conv != nil {
 		h.unbindConv(conv)
-		h.closeConv(conv)
+		h.closeConv(conv, nil)
 	} else if created := op.conv.Load(); created != nil {
 		h.unbindConv(created)
 	}

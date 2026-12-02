@@ -14,6 +14,8 @@ internal open class FakeSessionBridge(
 ) : SessionHubBridge {
     override fun refresh() = Unit
 
+    override fun setAway(away: Boolean) = Unit
+
     override fun listOnly(backend: String) = Unit
 
     override fun listAll() = Unit

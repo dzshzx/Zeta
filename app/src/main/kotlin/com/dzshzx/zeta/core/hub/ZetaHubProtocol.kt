@@ -59,6 +59,8 @@ data class HubInitConfig(
     val sharedFolders: List<SharedFolderSpec> = emptyList(),
     val timeZone: String = "",
     val trackRunning: Boolean? = null,
+    /** 起来时界面不在眼前（应用在后台被拉起）：中枢先不订阅会话列表，见 [SessionHubBridge.setAway]。 */
+    val away: Boolean = false,
     val phoneConfig: PhoneConfigSpec? = null,
 )
 
@@ -125,6 +127,7 @@ internal object ZetaHubProtocol {
         putSharedFolders(config.sharedFolders)
         if (config.timeZone.isNotEmpty()) put("timezone", config.timeZone)
         config.trackRunning?.let { put("track_running", it) }
+        if (config.away) put("away", true)
         config.phoneConfig?.let { putPhoneConfig(it) }
     }
 

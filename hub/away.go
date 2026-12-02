@@ -1,0 +1,49 @@
+package hub
+
+// 界面不在眼前（Android 退到后台）时中枢不留用不着的连接，每条连接在设备那边都是一个常驻的 zeta-helper serve：
+// 会话列表订阅断开（列表、问题留着上次的，回来时重新订阅、先收到整份）；给对话用的连接上没有开着、打开中、分支中的对话时关掉，
+// 有对话还开着（在跑、等确认、定时任务开的后台对话）的照留，等它关掉再关；要用时（回到眼前、后台要开对话、取账号与额度）再起。
+// 取大块数据的连接闲一分钟自己关（bulk.go）。桌面版藏进托盘时照旧连着（docs/desktop.md），不调这里。
+
+// SetAway 设界面在不在眼前。主线程上调用。
+func (h *Hub) SetAway(away bool) {
+	if h.away == away {
+		return
+	}
+	h.away = away
+	h.Refresh()
+	h.closeIdleConnsIfAway()
+}
+
+// closeIdleConnsIfAway：界面不在眼前时，关掉没有对话在用的对话连接。主线程上调用。
+func (h *Hub) closeIdleConnsIfAway() {
+	if !h.away {
+		return
+	}
+	for id, c := range h.conns {
+		if !h.connInUse(id, c) {
+			h.closeConn(id)
+		}
+	}
+}
+
+// connInUse：设备 id 的对话连接 c 上有开着的对话，或有对话正在它上面打开、分支，或聊天窗格正开着这台的对话。
+func (h *Hub) connInUse(id string, c *chatConn) bool {
+	if len(c.client.Conversations()) > 0 {
+		return true
+	}
+	if ch := h.chat; ch != nil && ch.Backend == id && (ch.Conv != nil || ch.Opening) {
+		return true
+	}
+	for _, op := range h.opening {
+		if op.conn == c && !op.abandoned {
+			return true
+		}
+	}
+	for _, fk := range h.forking {
+		if !fk.abandoned && fk.chat != nil && fk.chat.Backend == id {
+			return true
+		}
+	}
+	return false
+}

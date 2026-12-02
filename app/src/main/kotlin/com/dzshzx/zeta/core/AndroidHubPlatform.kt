@@ -356,6 +356,7 @@ internal constructor(
             sharedFolders = sharedFolderSpecs(),
             timeZone = TimeZone.getDefault().id,
             trackRunning = true,
+            away = !hub.foreground,
             phoneConfig = phoneSpec,
         )
     }

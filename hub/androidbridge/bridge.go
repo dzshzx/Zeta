@@ -146,6 +146,8 @@ type initParams struct {
 	TrackRunning  *bool                   `json:"track_running"`
 	Phone         bool                    `json:"phone"`
 	MCPConfig     json.RawMessage         `json:"mcp_config"`
+	// Away：起来时界面就不在眼前（应用在后台被拉起），先不订阅会话列表，见 hub.SetAway。
+	Away bool `json:"away"`
 }
 
 type (
@@ -345,6 +347,7 @@ func (s *server) handleInit(r request) {
 		HasKey:       s.hasImportedKey,
 		DropKey:      s.dropKey,
 		TrackRunning: trackRunning,
+		Away:         p.Away,
 		// Android 的输入框自己管字，草稿经 drafts.* 交来
 		UIDrafts: true,
 		Changed: func() {
