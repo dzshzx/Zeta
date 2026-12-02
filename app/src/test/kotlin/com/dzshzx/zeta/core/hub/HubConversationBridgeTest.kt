@@ -225,6 +225,7 @@ class HubConversationBridgeTest {
         scenarioLines: List<String>,
         extraHosts: List<RemoteHost> = emptyList(),
         wireDeviceBridge: Boolean = false,
+        trackRunning: Boolean = true,
     ): TestEnv {
         val home = File(tempDir, "home-${System.nanoTime()}").apply { mkdirs() }
         installFakeClaude(home, scenarioLines)
@@ -305,7 +306,7 @@ class HubConversationBridgeTest {
                                         File("../helper/host/zeta_host.sh").absoluteFile.path,
                                 ),
                             timeZone = "UTC",
-                            trackRunning = true,
+                            trackRunning = trackRunning,
                             phoneConfig = PhoneConfigSpec(phone = true, mcpConfig = mcpJson),
                         )
                     },
@@ -644,6 +645,9 @@ class HubConversationBridgeTest {
                 listOf(
                     """{"title":"待确认后台","steps":[{"tool":"Bash","input":{"command":"echo ok"},"result":"ok","ask":true},{"wait":"never-arrives","ms":60000}]}""",
                 ),
+                // 不按忙闲自动接回：离开后台时这个会话还在跑（等 60 秒），开着的话，核心那次「在回答」的忙闲晚于离开到达时
+                // 中枢会照设计换个编号把它接回后台，bg.list 就不会变空
+                trackRunning = false,
             )
         val hub = env.hub
         hub.startNew()
