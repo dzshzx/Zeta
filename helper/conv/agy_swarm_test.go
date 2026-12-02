@@ -246,13 +246,13 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 	c, l := h.conv(1, "a"), h.link(0)
 	h.feed(c, l, initLine(sid), resultOK)
 
-	interval := func(step string, setup func()) time.Duration {
+	// scheduled 是对话现在排下的轮询间隔；reread 为真时先照看板重读一次再看
+	scheduled := func(step string, reread bool) time.Duration {
 		t.Helper()
 		v, err := c.Call(func() (any, error) {
-			if setup != nil {
-				setup()
+			if reread {
+				c.refreshSwarm()
 			}
-			c.refreshSwarm()
 			return c.swarmWatch.interval, nil
 		})
 		if err != nil {
@@ -260,39 +260,35 @@ func TestAgySwarmIdlePollSlowsWhenNoMemberWorks(t *testing.T) {
 		}
 		return v.(time.Duration)
 	}
+	interval := func(step string) time.Duration { t.Helper(); return scheduled(step, true) }
 
-	if got := interval("没有成员干活", nil); got != idlePoll {
+	if got := interval("没有成员干活"); got != idlePoll {
 		t.Fatalf("有人拿着、没有成员干活时应排空闲间隔：got %v", got)
 	}
 	setWorking(1)
-	if got := interval("有成员干活", nil); got != slowPoll {
+	if got := interval("有成员干活"); got != slowPoll {
 		t.Fatalf("有成员干活时应回到低频间隔：got %v", got)
 	}
 	setWorking(0)
-	if got := interval("成员都停下", nil); got != idlePoll {
+	if got := interval("成员都停下"); got != idlePoll {
 		t.Fatalf("成员都停下后应再放慢：got %v", got)
 	}
-	if got := interval("协调者在回答", func() { c.busy = true }); got != slowPoll {
-		t.Fatalf("协调者在回答时应回到低频间隔：got %v", got)
-	}
-	if got := interval("协调者答完", func() { c.busy = false }); got != idlePoll {
-		t.Fatalf("协调者答完、没有成员干活时应放慢：got %v", got)
-	}
 	// 协调者开始回答时不等看板重读，当场换回低频间隔
-	started, err := c.Call(func() (any, error) {
-		c.setBusy()
-		return c.swarmWatch.interval, nil
-	})
-	if err != nil || started.(time.Duration) != slowPoll {
-		t.Fatalf("协调者开始回答时应当场换回低频间隔：got %v err %v", started, err)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "接着"})
+	if got := scheduled("协调者开始回答", false); got != slowPoll {
+		t.Fatalf("协调者开始回答时应当场换回低频间隔：got %v", got)
 	}
-	if got := interval("协调者再答完", func() { c.busy = false }); got != idlePoll {
-		t.Fatalf("协调者再答完、没有成员干活时应放慢：got %v", got)
+	if got := interval("协调者在回答"); got != slowPoll {
+		t.Fatalf("协调者在回答时应保持低频间隔：got %v", got)
+	}
+	h.feed(c, l, resultOK)
+	if got := interval("协调者答完"); got != idlePoll {
+		t.Fatalf("协调者答完、没有成员干活时应放慢：got %v", got)
 	}
 
 	// 没人拿着时不放慢：对话闲着满 releaseAfter 会连进程一起收掉，被唤醒的成员要赶在那之前发现
 	h.call(1, "conv.close", map[string]any{"conv": "a"})
-	if got := interval("没人拿着", nil); got != slowPoll {
+	if got := interval("没人拿着"); got != slowPoll {
 		t.Fatalf("没人拿着、进程还在时应用低频间隔：got %v", got)
 	}
 }

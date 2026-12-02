@@ -88,11 +88,19 @@ func waitLoaded(t *testing.T, h *harness, c *Conversation) {
 
 // 剪的期间读出来的更早一页等剪完再接上：接在剪完以后的列表前面。
 func TestEarlierWaitsForRewind(t *testing.T) {
-	h, c, l := twoTurns(t)
-	_, _ = c.Call(func() (any, error) {
-		c.earlier, c.earlierAnchor, c.earlierFile = 4, "u0", "/f.jsonl"
-		return nil, nil
-	})
+	h := newHarness(t)
+	h.history = []byte(`{"type":"zeta_history","skipped":4,"anchor":"u1"}
+{"type":"user","uuid":"u1","message":{"content":[{"type":"text","text":"一"}]}}
+{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"回答一"}]}}
+`)
+	h.call(1, "conv.open", map[string]any{"conv": "a", "session": "s1", "file": "/f.jsonl", "cwd": "/w"})
+	c := h.conv(1, "a")
+	waitLoaded(t, h, c)
+	h.call(1, "conv.send", map[string]any{"conv": "a", "text": "二"})
+	l := h.link(0)
+	h.feed(c, l, initLine("s1"))
+	h.feed(c, l, answerLines("m2", "回答二")...)
+	h.feed(c, l, resultOK)
 	h.mu.Lock()
 	h.history = []byte(`{"type":"zeta_history","skipped":0}
 {"type":"user","uuid":"u0","message":{"content":[{"type":"text","text":"早的问题"}]}}
@@ -119,6 +127,9 @@ func TestEarlierWaitsForRewind(t *testing.T) {
 	h.settle(c)
 	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:早的问题", "user:一", "answer:回答一"}) {
 		t.Fatalf("条目：%v", got)
+	}
+	if got := h.historyArgs[len(h.historyArgs)-1]; !reflect.DeepEqual(got, []string{"/f.jsonl", "4", "u1"}) {
+		t.Fatalf("要页的参数：%v", got)
 	}
 }
 
