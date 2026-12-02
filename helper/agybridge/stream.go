@@ -838,12 +838,12 @@ func (b *bridge) fillSubagentFromTranscript(tr *trackedTool, u acpToolUpdate) {
 	if tr.subagentID != "" && !missingText {
 		return
 	}
-	childID, output := agystore.FindSubagentByCall(b.agyDir, b.sessionID, tr.subagentRole, tr.subagentType, tr.subagentPrompt, b.claimedSubagents)
-	if childID == "" || tr.subagentID != "" && tr.subagentID != childID {
+	m := agystore.FindSubagentsByCalls(b.agyDir, b.sessionID, []agystore.SubagentCallArgs{subagentCallArgs(tr)}, b.claimedSubagents)[0]
+	if m.ChildID == "" || tr.subagentID != "" && tr.subagentID != m.ChildID {
 		return
 	}
-	tr.subagentID = childID
-	if missingText && output != "" {
-		tr.texts = []string{output}
+	tr.subagentID = m.ChildID
+	if missingText && m.Output != "" {
+		tr.texts = []string{m.Output}
 	}
 }
