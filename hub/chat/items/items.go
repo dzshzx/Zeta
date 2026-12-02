@@ -64,10 +64,7 @@ func (it Item) Running() bool {
 
 // Said 是 notice 用界面语言 locale 说出来的文字：有种类码时从核心的文字表取，没有时是 Text。
 func (it Item) Said(locale string) string {
-	if it.Code == "" {
-		return it.Text
-	}
-	return locales.Msg{Key: it.Code, Args: it.Args}.In(locale)
+	return locales.Msg{Key: it.Code, Args: it.Args}.InOr(locale, it.Text)
 }
 
 // StepKind 是工作组里一步的种类。
@@ -124,18 +121,12 @@ type Step struct {
 
 // ResultSaid 是结果用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Result（工具的原文）。
 func (s Step) ResultSaid(locale string) string {
-	if s.ResultCode == "" {
-		return s.Result
-	}
-	return locales.Msg{Key: s.ResultCode, Args: s.ResultArgs}.In(locale)
+	return locales.Msg{Key: s.ResultCode, Args: s.ResultArgs}.InOr(locale, s.Result)
 }
 
 // TitleSaid 是工具调用的标题用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，没有时是 Title（命令说明、MCP 工具名这类原文）。
 func (s Step) TitleSaid(locale string) string {
-	if s.TitleCode == "" {
-		return s.Title
-	}
-	return locales.Msg{Key: s.TitleCode, Args: s.TitleArgs}.In(locale)
+	return locales.Msg{Key: s.TitleCode, Args: s.TitleArgs}.InOr(locale, s.Title)
 }
 
 // Running 报告这一步还在进行：思考还在想，或工具还在跑。

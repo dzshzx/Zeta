@@ -31,8 +31,20 @@ func M(key string, args ...any) Msg {
 	return m
 }
 
-// In 是这句话在语言 lang 里怎么说（"" 是源语言简体中文；没有译文时也是源语言）。
+// In 是这句话在语言 lang 里怎么说（"" 是源语言简体中文；没有译文时也是源语言）。文字表里没有这个键时是键名本身。
 func (m Msg) In(lang string) string { return Catalog.Format(lang, m.Key, m.argsIn(lang)) }
+
+// InOr 是核心推来的一句话在语言 lang 里怎么说，text 是核心附带的源语言原文。没有种类码，或文字表里没有这个键（出字的
+// 中枢、客户端比核心旧，核心带来了新加的种类码）时是 text，不显示种类码。
+func (m Msg) InOr(lang, text string) string {
+	if m.Key == "" {
+		return text
+	}
+	if _, _, ok := Catalog.Message("", m.Key); !ok {
+		return text
+	}
+	return m.In(lang)
+}
 
 // argsIn 是出字用的参数：嵌着的话按 lang 说出来。没有嵌着的话时就是 Args。
 func (m Msg) argsIn(lang string) map[string]any {

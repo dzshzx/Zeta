@@ -271,10 +271,7 @@ type QuotaWindow struct {
 
 // LabelIn 是窗口的名字用界面语言 locale 说出来的文字；核心没给种类码时（服务器给的原文、旧核心）是 Label。
 func (w QuotaWindow) LabelIn(locale string) string {
-	if w.LabelCode == "" {
-		return w.Label
-	}
-	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.In(locale)
+	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(locale, w.Label)
 }
 
 // Percent 是已用的百分数，取整。

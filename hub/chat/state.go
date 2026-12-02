@@ -137,10 +137,7 @@ func applyState(s State, line []byte, full bool) (State, error) {
 
 // StatusIn 是等待指示旁的那句用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，旧核心没给时是 Status。
 func (s State) StatusIn(locale string) string {
-	if s.StatusCode == "" {
-		return s.Status
-	}
-	return locales.Msg{Key: s.StatusCode, Args: s.StatusArgs}.In(locale)
+	return locales.Msg{Key: s.StatusCode, Args: s.StatusArgs}.InOr(locale, s.Status)
 }
 
 // AgentTask 是后台任务清单里 Agent 调用 toolUseID 发起的那个子代理；不在清单里时 ok 为假。

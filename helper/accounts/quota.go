@@ -79,10 +79,7 @@ type Window struct {
 
 // LabelIn 是窗口的名字在语言 lang 里怎么说。
 func (w Window) LabelIn(lang string) string {
-	if w.LabelCode == "" {
-		return w.Label
-	}
-	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.In(lang)
+	return locales.Msg{Key: w.LabelCode, Args: map[string]any{"scope": w.Scope}}.InOr(lang, w.Label)
 }
 
 // labelOf 是窗口的名字：5 小时、5 小时 · Gemini、每周 · 全部模型、每周 · Opus……；名字就是服务器给的原文时 Key 为空，raw 是它。

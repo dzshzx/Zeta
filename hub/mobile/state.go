@@ -317,19 +317,13 @@ func said(list []items.Item, locale string) []items.Item {
 	out := slices.Clone(list)
 	for i := range out {
 		it := &out[i]
-		if it.Code != "" {
-			it.Text = it.Said(locale)
-		}
+		it.Text = it.Said(locale)
 		if len(it.Steps) > 0 {
 			it.Steps = slices.Clone(it.Steps)
 			for j := range it.Steps {
 				s := &it.Steps[j]
-				if s.ResultCode != "" {
-					s.Result = s.ResultSaid(locale)
-				}
-				if s.TitleCode != "" {
-					s.Title = s.TitleSaid(locale)
-				}
+				s.Result = s.ResultSaid(locale)
+				s.Title = s.TitleSaid(locale)
 			}
 		}
 	}

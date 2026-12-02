@@ -90,10 +90,7 @@ type Turn struct {
 
 // Said 是结局那句用界面语言 locale 说出来的文字：核心给了种类码时从核心的文字表取，旧核心没给时是 Text。
 func (t Turn) Said(locale string) string {
-	if t.Code == "" {
-		return t.Text
-	}
-	return locales.Msg{Key: t.Code}.In(locale)
+	return locales.Msg{Key: t.Code}.InOr(locale, t.Text)
 }
 
 // conv.turn 的 phase 和 outcome。

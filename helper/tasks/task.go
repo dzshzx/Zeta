@@ -115,10 +115,7 @@ type Output struct {
 
 // ErrorIn 是 Error 在语言 lang 里怎么说。
 func (o Output) ErrorIn(lang string) string {
-	if o.ErrorCode == "" {
-		return o.Error
-	}
-	return locales.Msg{Key: o.ErrorCode}.In(lang)
+	return locales.Msg{Key: o.ErrorCode}.InOr(lang, o.Error)
 }
 
 // ParseOutput 解 get_task_output 的应答（control_response 里的 response 一项）。

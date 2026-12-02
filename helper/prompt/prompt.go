@@ -242,10 +242,7 @@ func (p *Prompt) notice() locales.Msg {
 
 // NoticeIn 是 Notice 在语言 lang 里怎么说；旧核心没给种类码时是 Notice。
 func (p *Prompt) NoticeIn(lang string) string {
-	if p.NoticeCode == "" {
-		return p.Notice
-	}
-	return locales.Msg{Key: p.NoticeCode, Args: p.NoticeArgs}.In(lang)
+	return locales.Msg{Key: p.NoticeCode, Args: p.NoticeArgs}.InOr(lang, p.Notice)
 }
 
 // SuggestionLinesIn 是 SuggestionLines 在语言 lang 里怎么说；旧核心没给种类码时是 SuggestionLines。
@@ -255,17 +252,18 @@ func (p *Prompt) SuggestionLinesIn(lang string) []string {
 	}
 	lines := make([]string, len(p.SuggestionMsgs))
 	for i, m := range p.SuggestionMsgs {
-		lines[i] = m.In(lang)
+		var said string
+		if i < len(p.SuggestionLines) {
+			said = p.SuggestionLines[i]
+		}
+		lines[i] = m.InOr(lang, said)
 	}
 	return lines
 }
 
 // AgentLabelIn 是 AgentLabel 在语言 lang 里怎么说：用了兜底叫法时按种类码出字，否则是原文。
 func (p *Prompt) AgentLabelIn(lang string) string {
-	if p.AgentLabelCode == "" {
-		return p.AgentLabel
-	}
-	return locales.Msg{Key: p.AgentLabelCode}.In(lang)
+	return locales.Msg{Key: p.AgentLabelCode}.InOr(lang, p.AgentLabel)
 }
 
 // notBlank：去掉首尾空白后还有字。
