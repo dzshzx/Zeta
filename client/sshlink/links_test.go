@@ -64,18 +64,80 @@ func TestIdleConnectionCloses(t *testing.T) {
 	}
 }
 
+// manualIdle 让闲置断开的时限由测试到点：fire 调到现在为止定下的全部（停掉的也调，像时限刚好和开通道撞在一起）。
+type manualIdle struct {
+	mu    sync.Mutex
+	funcs []func()
+	armed chan struct{}
+}
+
+func newManualIdle(links *Links) *manualIdle {
+	m := &manualIdle{armed: make(chan struct{}, 1)}
+	links.afterIdle = func(_ time.Duration, f func()) idleTimer {
+		m.mu.Lock()
+		m.funcs = append(m.funcs, f)
+		m.mu.Unlock()
+		select {
+		case m.armed <- struct{}{}:
+		default:
+		}
+		return noStop{}
+	}
+	return m
+}
+
+// waitArmed 等到又定下了时限（上次 fire 以后）。
+func (m *manualIdle) waitArmed() {
+	for {
+		m.mu.Lock()
+		n := len(m.funcs)
+		m.mu.Unlock()
+		if n > 0 {
+			return
+		}
+		<-m.armed
+	}
+}
+
+// noStop 停不掉：到不到点由 manualIdle.fire 定。
+type noStop struct{}
+
+func (noStop) Stop() bool { return false }
+
+func (m *manualIdle) fire() {
+	m.mu.Lock()
+	funcs := m.funcs
+	m.funcs = nil
+	m.mu.Unlock()
+	for _, f := range funcs {
+		f()
+	}
+}
+
 func TestBusyConnectionStaysOpen(t *testing.T) {
 	server, auth, h := device(t)
-	links := NewLinks(auth, 50*time.Millisecond)
+	links := NewLinks(auth, time.Hour)
+	idle := newManualIdle(links)
 	p, err := links.Start(h, "cat")
 	if err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(200 * time.Millisecond)
-	if server.Open() != 1 {
-		t.Fatal("closed while a command was running")
+	// 连上时定的时限到点：命令还开着，连接不断，cat 照样答
+	idle.fire()
+	if _, err := io.WriteString(p.Stdin, "ping\n"); err != nil {
+		t.Fatal(err)
 	}
+	buf := make([]byte, 5)
+	if _, err := io.ReadFull(p.Stdout, buf); err != nil || string(buf) != "ping\n" {
+		t.Fatalf("closed while a command was running: %q %v", buf, err)
+	}
+	if server.Dialed() != 1 || server.Open() != 1 {
+		t.Fatalf("dialed %d, open %d", server.Dialed(), server.Open())
+	}
+	// 命令结束以后再定一次时限，到点断开
 	p.Close()
+	idle.waitArmed()
+	idle.fire()
 	waitFor(t, func() bool { return server.Open() == 0 })
 }
 
