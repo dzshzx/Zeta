@@ -360,11 +360,14 @@ struct McpState: Decodable, Sendable, Hashable {
     let issue: String
 }
 
-/// 账号的连接器：name 是原名，登录等操作用它；label 是核心给的显示名。
+/// 账号的连接器：name 是原名，登录等操作用它；label 是核心给的显示名（缺了按空，显示时退回原名）。
 struct McpConnector: Decodable, Sendable, Hashable {
     let name: String
-    let label: String
+    @Zeroed var label = ""
     let state: McpState
+
+    /// 给人看的名字：核心给的显示名，没有时是原名。
+    var shownName: String { label.isEmpty ? name : label }
 }
 
 struct McpStatus: Decodable, Sendable {
