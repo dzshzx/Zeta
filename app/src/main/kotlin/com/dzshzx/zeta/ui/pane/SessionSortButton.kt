@@ -60,7 +60,8 @@ internal fun SessionSortButton(
     val entries =
         listOfNotNull(
             sortGroup,
-            MenuEntry(
+            if (showReorder && !reordering) {
+                MenuEntry(
                     listOf(
                         MenuItem(
                             text = Strings.sidebarReorder(),
@@ -69,7 +70,9 @@ internal fun SessionSortButton(
                         ),
                     ),
                 )
-                .takeIf { showReorder && !reordering },
+            } else {
+                null
+            },
         )
     Row(
         verticalAlignment = Alignment.CenterVertically,

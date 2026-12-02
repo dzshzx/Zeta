@@ -1,14 +1,11 @@
 package com.dzshzx.zeta.ui.pane
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListLayoutInfo
@@ -22,10 +19,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -38,15 +32,14 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.conversationPaneContainerColor
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -87,7 +80,6 @@ internal class SessionReorderState(
     private var previewGroup by mutableStateOf<List<SessionSummary>>(emptyList())
     private var startIndex = -1
     private var currentIndex = -1
-    private var groupBaseLazyIndex = -1
 
     /** 渲染分组 [groupKey] 时使用的列表：若正在拖动该组则返回实时预览序，否则原样返回 [source]。 */
     fun displayList(groupKey: String, source: List<SessionSummary>): List<SessionSummary> =
@@ -103,12 +95,11 @@ internal class SessionReorderState(
         if (!sameMembers) cancel()
     }
 
-    /** 开始拖动 [groupKey] 组中的 [sessionKey]（已有手指在拖时忽略，防止多指并发覆盖）。 */
-    fun start(groupKey: String, group: List<SessionSummary>, sessionKey: String) {
-        if (draggingKey != null) return
+    /** 开始拖动 [groupKey] 组中的 [sessionKey]；已有手指在拖或条件不满足时返回 false，防止多指并发劫持。 */
+    fun start(groupKey: String, group: List<SessionSummary>, sessionKey: String): Boolean {
+        if (draggingKey != null) return false
         val index = group.indexOfFirst { it.pinKey == sessionKey }
-        if (group.size < 2 || index < 0) return
-        val visibleItem = listState.layoutInfo.visibleItemsInfo.firstOrNull { it.key == sessionKey }
+        if (group.size < 2 || index < 0) return false
         draggingGroup = groupKey
         draggingKey = sessionKey
         originalGroup = group
@@ -116,19 +107,18 @@ internal class SessionReorderState(
         previewGroup = group
         startIndex = index
         currentIndex = index
-        groupBaseLazyIndex = visibleItem?.let { it.index - index } ?: -1
         dragOffsetY = 0f
+        return true
     }
 
     /** 拖动中累加垂直位移 [deltaY]（像素），并在越过同组相邻项中点时实时换位；等待上一轮换位完成排版前不重复换位。 */
-    fun dragBy(deltaY: Float) {
+    fun dragBy(deltaY: Float, sessionKey: String? = draggingKey) {
         val activeKey = draggingKey ?: return
+        if (sessionKey != activeKey) return
         dragOffsetY += deltaY
         val visible = listState.layoutInfo.visibleItemsInfo
         val currentInfo = visible.firstOrNull { it.key == activeKey } ?: return
-        if (groupBaseLazyIndex >= 0 && currentInfo.index != groupBaseLazyIndex + currentIndex) {
-            return
-        }
+        if (!layoutMatchesPreview(visible)) return
         val target = findSwapTarget(visible, currentInfo, dragOffsetY, groupKeys) ?: return
         val targetIndex = previewGroup.indexOfFirst { it.pinKey == target.key }
         if (targetIndex < 0 || targetIndex == currentIndex) return
@@ -154,8 +144,9 @@ internal class SessionReorderState(
         }
     }
 
-    /** 松手提交移动并清零拖动状态。 */
-    fun finish() {
+    /** 仅当 [sessionKey] 是当前拖动项时提交移动并清零拖动状态。 */
+    fun finish(sessionKey: String) {
+        if (draggingKey != sessionKey) return
         val group = originalGroup
         val from = startIndex
         val to = currentIndex
@@ -179,8 +170,22 @@ internal class SessionReorderState(
         previewGroup = emptyList()
         startIndex = -1
         currentIndex = -1
-        groupBaseLazyIndex = -1
         dragOffsetY = 0f
+    }
+
+    private fun layoutMatchesPreview(visible: List<LazyListItemInfo>): Boolean {
+        var expected = -1
+        for (item in visible) {
+            if (item.key !in groupKeys) continue
+            if (expected < 0) {
+                expected = previewGroup.indexOfFirst { it.pinKey == item.key }
+                if (expected < 0) return false
+            } else if (expected >= previewGroup.size || previewGroup[expected].pinKey != item.key) {
+                return false
+            }
+            expected++
+        }
+        return expected >= 0
     }
 
     private fun canScrollGroupBackward(info: LazyListLayoutInfo): Boolean {
@@ -203,12 +208,17 @@ internal class SessionReorderState(
         next.add(to, moving)
         previewGroup = next
         currentIndex = to
+        // 锁定当前滚动索引，阻止 LazyColumn 追随首可见项的 key 跳滚把拖动行挤出视口
+        listState.requestScrollToItem(
+            listState.firstVisibleItemIndex,
+            listState.firstVisibleItemScrollOffset,
+        )
         // 槽位移动后把相同的像素位移从 dragOffsetY 里扣掉，保持卡片紧贴手指不跳动
         dragOffsetY -= offsetShiftPx
     }
 }
 
-/** 找出被拖行按 [dragOffsetY] 移到新中心后落入的同组另一项；没越过任何项时返回 null。 */
+/** 找出被拖行按 [dragOffsetY] 移到新中心后落入的同组另一项；拖出同组可见边界时退化命中对应边界项，避免边缘滚屏把拖动行滚出视口。 */
 internal fun findSwapTarget(
     visible: List<LazyListItemInfo>,
     current: LazyListItemInfo,
@@ -216,11 +226,29 @@ internal fun findSwapTarget(
     groupKeys: Set<String>,
 ): LazyListItemInfo? {
     val draggedCenter = current.offset + dragOffsetY + current.size / 2f
-    return visible.firstOrNull { other ->
-        other.key != current.key &&
-            other.key in groupKeys &&
-            draggedCenter >= other.offset &&
-            draggedCenter <= other.offset + other.size
+    var firstInGroup: LazyListItemInfo? = null
+    var lastInGroup: LazyListItemInfo? = null
+    for (item in visible) {
+        if (item.key !in groupKeys) continue
+        if (firstInGroup == null) firstInGroup = item
+        lastInGroup = item
+        if (
+            item.key != current.key &&
+                draggedCenter in item.offset.toFloat()..(item.offset + item.size).toFloat()
+        ) {
+            return item
+        }
+    }
+    return when {
+        dragOffsetY > 0f &&
+            lastInGroup != null &&
+            lastInGroup.key != current.key &&
+            draggedCenter > lastInGroup.offset + lastInGroup.size -> lastInGroup
+        dragOffsetY < 0f &&
+            firstInGroup != null &&
+            firstInGroup.key != current.key &&
+            draggedCenter < firstInGroup.offset -> firstInGroup
+        else -> null
     }
 }
 
@@ -267,7 +295,7 @@ private fun reorderRowLook(dragging: Boolean, selected: Boolean): ReorderRowLook
     }
 }
 
-/** 调序态下的行容器：外观与常态会话行一致，可拖动分组内的整行支持短长按浮起拖动，拖动每帧只改 graphicsLayer 偏移和缩放，不触发重组。 */
+/** 调序态下的行容器：复用常态 [SessionRowSurface]，可拖动分组内的整行支持短长按浮起拖动，拖动每帧只改 graphicsLayer 偏移和缩放，不触发重组。 */
 @Composable
 internal fun ReorderableRowFrame(
     state: SessionReorderState,
@@ -276,23 +304,17 @@ internal fun ReorderableRowFrame(
     sessionKey: String,
     canDrag: Boolean,
     selected: Boolean,
-    horizontalMargin: Dp,
-    horizontalPadding: Dp,
     modifier: Modifier = Modifier,
     content: @Composable RowScope.(dragging: Boolean, ringColor: Color) -> Unit,
 ) {
     val dragging = state.isDragging(sessionKey)
     val look = reorderRowLook(dragging, selected)
-    val shape = remember { SquircleShape(16.dp) }
     val haptic = LocalHapticFeedback.current
     val startNow by rememberUpdatedState {
-        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        state.start(groupKey, group, sessionKey)
+        val started = state.start(groupKey, group, sessionKey)
+        if (started) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        started
     }
-    val dragNow by rememberUpdatedState(state::dragBy)
-    val endNow by rememberUpdatedState(state::finish)
-    val cancelNow by rememberUpdatedState(state::cancel)
-    val disposedNow by rememberUpdatedState { state.cancelIfDragging(sessionKey) }
     val rowHint = Strings.sidebarReorderRow()
     Box(
         modifier =
@@ -305,60 +327,55 @@ internal fun ReorderableRowFrame(
                     scaleX = scale
                     scaleY = scale
                 }
-                .padding(horizontal = horizontalMargin, vertical = 1.5.dp),
+                .padding(horizontal = PaneHorizontalPadding, vertical = SessionRowVerticalMargin),
     ) {
-        Row(
+        SessionRowSurface(
+            background = look.background,
+            elevation = look.elevation,
             modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 44.dp)
-                    .shadow(look.elevation, shape)
-                    .clip(shape)
-                    .background(look.background)
-                    .semantics { if (canDrag) stateDescription = rowHint }
+                Modifier.semantics(mergeDescendants = true) {
+                        if (canDrag) onLongClick(label = rowHint, action = null)
+                    }
                     .reorderRowDrag(
                         enabled = canDrag,
-                        dragKey = sessionKey,
+                        state = state,
+                        sessionKey = sessionKey,
                         onStart = { startNow() },
-                        onDrag = { dragNow(it) },
-                        onEnd = { endNow() },
-                        onCancel = { cancelNow() },
-                        onDisposed = { disposedNow() },
-                    )
-                    .padding(horizontal = horizontalPadding, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                    ),
         ) {
             content(dragging, look.ringColor)
         }
     }
 }
 
-/** 整行短长按拖动修饰符：静止按住满 [ReorderHoldMillis] 后接管手势并消费移动事件，之前滑动则放手给列表滚动或侧栏收起。 */
+/** 整行短长按拖动修饰符：静止按住满 [ReorderHoldMillis] 且成功拿到拖动权后接管手势并消费移动事件，之前滑动则放手给列表滚动或侧栏收起。 */
 private fun Modifier.reorderRowDrag(
     enabled: Boolean,
-    dragKey: Any,
-    onStart: () -> Unit,
-    onDrag: (Float) -> Unit,
-    onEnd: () -> Unit,
-    onCancel: () -> Unit,
-    onDisposed: () -> Unit,
+    state: SessionReorderState,
+    sessionKey: String,
+    onStart: () -> Boolean,
 ): Modifier {
     if (!enabled) return this
-    return pointerInput(dragKey) {
+    return pointerInput(state, sessionKey) {
         try {
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
-                if (!awaitReorderHold(down)) return@awaitEachGesture
-                onStart()
-                trackReorderDrag(down.id, onDrag, onEnd, onCancel)
+                if (!awaitReorderHold(down, state)) return@awaitEachGesture
+                if (!onStart()) return@awaitEachGesture
+                trackReorderDrag(down.id, sessionKey, state)
             }
         } finally {
-            onDisposed()
+            state.cancelIfDragging(sessionKey)
         }
     }
 }
 
-/** 等待按住满 [ReorderHoldMillis]；期间松手、多指触控、已被消费或位移超过触摸阈值即放弃本次拖动。 */
-private suspend fun AwaitPointerEventScope.awaitReorderHold(down: PointerInputChange): Boolean {
+/** 等待按住满 [ReorderHoldMillis]；期间松手、已有别的行在拖、多指触控、已被消费或位移超过触摸阈值即放弃本次拖动。 */
+private suspend fun AwaitPointerEventScope.awaitReorderHold(
+    down: PointerInputChange,
+    state: SessionReorderState,
+): Boolean {
+    if (state.draggingKey != null) return false
     val slop = viewConfiguration.touchSlop
     val aborted =
         withTimeoutOrNull(ReorderHoldMillis) {
@@ -367,7 +384,8 @@ private suspend fun AwaitPointerEventScope.awaitReorderHold(down: PointerInputCh
                 val change = event.changes.firstOrNull { it.id == down.id }
                 val moved = change != null && (change.position - down.position).getDistance() > slop
                 val invalid =
-                    change == null ||
+                    state.draggingKey != null ||
+                        change == null ||
                         !change.pressed ||
                         change.isConsumed ||
                         event.changes.count { it.pressed } > 1 ||
@@ -375,15 +393,14 @@ private suspend fun AwaitPointerEventScope.awaitReorderHold(down: PointerInputCh
                 if (invalid) return@withTimeoutOrNull true
             }
         }
-    return aborted == null
+    return aborted == null && state.draggingKey == null
 }
 
 /** 浮起后的持续拖动追踪：消费全部位移避免外层列表滚动或侧栏横滑抢走手势，松手提交、取消回位。 */
 private suspend fun AwaitPointerEventScope.trackReorderDrag(
     pointerId: PointerId,
-    onDrag: (Float) -> Unit,
-    onEnd: () -> Unit,
-    onCancel: () -> Unit,
+    sessionKey: String,
+    state: SessionReorderState,
 ) {
     try {
         while (true) {
@@ -391,17 +408,17 @@ private suspend fun AwaitPointerEventScope.trackReorderDrag(
             val change = event.changes.firstOrNull { it.id == pointerId }
             if (change == null || !change.pressed) {
                 change?.consume()
-                onEnd()
+                state.finish(sessionKey)
                 return
             }
             if (change.positionChanged()) {
                 val deltaY = change.positionChange().y
                 change.consume()
-                if (deltaY != 0f) onDrag(deltaY)
+                if (deltaY != 0f) state.dragBy(deltaY, sessionKey)
             }
         }
     } catch (e: CancellationException) {
-        onCancel()
+        state.cancelIfDragging(sessionKey)
         throw e
     }
 }
