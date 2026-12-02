@@ -609,7 +609,7 @@ internal class FakeCore : ConversationHubBridge, ConfigHubBridge {
 
     override fun clearLocalEnv() = Unit
 
-    override fun dropDebianConversations() = Unit
+    override fun dropDebianConversations(needsDebian: (backend: String) -> Boolean) = Unit
 
     override fun detachBackend(backend: String) = Unit
 
