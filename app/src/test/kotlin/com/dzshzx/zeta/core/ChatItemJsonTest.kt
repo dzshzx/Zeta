@@ -43,7 +43,10 @@ class ChatItemJsonTest {
     fun recordedItemsStillCarryPatch() {
         assertTrue(
             "对照用例里已经没有 patch：核心不再下发它了，删掉 withoutPatch",
-            cases().any { it.readText().contains("\"patch\"") },
+            cases().any {
+                val recorded = Json.parseToJsonElement(it.readText())
+                withoutPatch(recorded) != recorded
+            },
         )
     }
 
