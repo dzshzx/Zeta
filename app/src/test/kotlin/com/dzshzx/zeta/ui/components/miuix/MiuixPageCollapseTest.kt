@@ -1,0 +1,56 @@
+package com.dzshzx.zeta.ui.components.miuix
+
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.shots.ShotTest
+import com.dzshzx.zeta.ui.app.ZetaTheme
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import top.yukonga.miuix.kmp.basic.Text
+
+/**
+ * 列表被程序滚动（swarm 看板打开消息板时滚到最新、点 #序号定位）后，[MiuixPage] 的大标题要折叠，不能留在原处压住列表。
+ * 借截图测试的 Robolectric 环境，不出图；手动滑动时的折叠由 Miuix 的顶栏自己管，这里不验。
+ */
+class MiuixPageCollapseTest : ShotTest() {
+    @Test
+    fun programmaticScrollCollapsesLargeTitle() {
+        val state = LazyListState()
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                MiuixPage(title = TITLE, onBack = {}, listState = state) {
+                    items(60) { i -> Text("item $i", Modifier.fillMaxWidth().height(80.dp)) }
+                }
+            }
+        }
+        compose.waitForIdle()
+        val expanded = largeTitle()
+
+        compose.runOnIdle { runBlocking { state.scrollToItem(40) } }
+        compose.waitForIdle()
+
+        val collapsed = largeTitle()
+        assertTrue(
+            "程序滚动后大标题没有折叠：展开时 $expanded，滚动后 $collapsed",
+            collapsed.bottom <= expanded.top,
+        )
+    }
+
+    /** 顶栏里标题文字有两份：顶栏一行的小标题和下面的大标题，大标题是靠下的那份。 */
+    private fun largeTitle(): Rect {
+        val titles = compose.onAllNodesWithText(TITLE).fetchSemanticsNodes().map { it.boundsInRoot }
+        assertEquals(2, titles.size)
+        return titles.maxBy { it.bottom }
+    }
+
+    private companion object {
+        const val TITLE = "Two-member numbered board notes"
+    }
+}

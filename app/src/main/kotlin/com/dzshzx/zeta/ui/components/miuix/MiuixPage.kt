@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -156,6 +157,12 @@ fun MiuixPage(
         actions = actions,
         isContentScrolled = scrolled,
     ) { scope ->
+        // 程序滚动（scrollToItem、animateScrollToItem）不经过嵌套滚动，大标题不跟着折叠，会压在列表上。手动滑动时顶栏先折叠完列表才动，
+        // 往回滑时列表先回到顶部顶栏才展开，所以列表离开顶部时顶栏总是折叠的：这里照这一条补上程序滚动的情形
+        LaunchedEffect(scope.scrollBehavior, scrolled) {
+            val bar = scope.scrollBehavior.state
+            if (scrolled) bar.heightOffset = bar.heightOffsetLimit
+        }
         Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
