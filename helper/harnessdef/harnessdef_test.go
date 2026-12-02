@@ -69,56 +69,73 @@ func TestInfo(t *testing.T) {
 		if info.Name != h.Name() || info.Names.Title != h.DisplayName() {
 			t.Errorf("%s 的名字：%+v", h.Name(), info.Names)
 		}
-		if !reflect.DeepEqual(info.Caps, capsInfoWith(h.Caps(), info.Caps)) {
-			t.Errorf("%s 的能力没照 Caps：%+v", h.Name(), info.Caps)
-		}
-		if !slices.Contains(info.PermissionModes, info.DefaultMode) {
-			t.Errorf("%s 的默认模式 %q 不在模式表里", h.Name(), info.DefaultMode)
-		}
-		if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
-			t.Errorf("%s 的工具放行档位和能力对不上", h.Name())
-		}
-		switch info.Caps.Effort {
-		case sessionproto.EffortFixed:
-			if len(info.Caps.EffortLevels) == 0 {
-				t.Errorf("%s 固定分档却没有档位", h.Name())
-			}
-		case sessionproto.EffortPerModel:
-			if len(info.Caps.EffortLevels) != 0 {
-				t.Errorf("%s 按模型分档却给了固定档位", h.Name())
-			}
-		default:
-			t.Errorf("%s 的思考强度分档：%q", h.Name(), info.Caps.Effort)
-		}
 		if info.Login != sessionproto.LoginCodeWithState && info.Login != sessionproto.LoginCodeOrURL {
 			t.Errorf("%s 的登录码格式：%q", h.Name(), info.Login)
 		}
-		if (info.Files.MemoryIndex != "") != info.Caps.AutoMemory {
-			t.Errorf("%s 的记忆索引和自动记忆对不上", h.Name())
+		checkCaps(t, h, info)
+		checkModes(t, info)
+		checkTools(t, info)
+		checkSubagentModels(t, info)
+	}
+}
+
+// checkCaps：能力照 Caps，思考强度的分档自洽，有记忆索引的才有自动记忆。
+func checkCaps(t *testing.T, h Harness, info sessionproto.HarnessInfo) {
+	t.Helper()
+	if !reflect.DeepEqual(info.Caps, capsInfoWith(h.Caps(), info.Caps)) {
+		t.Errorf("%s 的能力没照 Caps：%+v", info.Name, info.Caps)
+	}
+	fixed := info.Caps.Effort == sessionproto.EffortFixed
+	if !fixed && info.Caps.Effort != sessionproto.EffortPerModel {
+		t.Errorf("%s 的思考强度分档：%q", info.Name, info.Caps.Effort)
+	}
+	if fixed != (len(info.Caps.EffortLevels) > 0) {
+		t.Errorf("%s 的思考强度档位和分档对不上：%+v", info.Name, info.Caps)
+	}
+	if (info.Files.MemoryIndex != "") != info.Caps.AutoMemory {
+		t.Errorf("%s 的记忆索引和自动记忆对不上", info.Name)
+	}
+}
+
+// checkModes：默认模式在模式表里，有默认工具放行的才有它的档位。
+func checkModes(t *testing.T, info sessionproto.HarnessInfo) {
+	t.Helper()
+	if !slices.Contains(info.PermissionModes, info.DefaultMode) {
+		t.Errorf("%s 的默认模式 %q 不在模式表里", info.Name, info.DefaultMode)
+	}
+	if (len(info.ToolPermissions) > 0) != info.Caps.ToolPermission {
+		t.Errorf("%s 的工具放行档位和能力对不上", info.Name)
+	}
+}
+
+// checkTools：工具名不重复，至少有一个常用工具，叫法都是核心文字表里的源语言。
+func checkTools(t *testing.T, info sessionproto.HarnessInfo) {
+	t.Helper()
+	names := map[string]bool{}
+	for _, tool := range info.Tools {
+		if names[tool.Name] {
+			t.Errorf("%s 的工具表里 %s 重复", info.Name, tool.Name)
 		}
-		commons, names := 0, map[string]bool{}
-		for _, tool := range info.Tools {
-			if names[tool.Name] {
-				t.Errorf("%s 的工具表里 %s 重复", h.Name(), tool.Name)
-			}
-			names[tool.Name] = true
-			if tool.Common {
-				commons++
-			}
-			checkLabel(t, h.Name()+" 的工具 "+tool.Name, tool.Label, tool.LabelCode)
-		}
-		if commons == 0 {
-			t.Errorf("%s 没有常用工具", h.Name())
-		}
-		if len(info.SubagentModels) < 2 || info.SubagentModels[0].Value != "" || info.SubagentModels[1].Value != "inherit" {
-			t.Errorf("%s 的 Subagent 模型表：%+v", h.Name(), info.SubagentModels)
-		}
-		for _, m := range info.SubagentModels {
-			if m.LabelCode != "" {
-				checkLabel(t, h.Name()+" 的模型 "+m.Value, m.Label, m.LabelCode)
-			} else if m.Label == "" {
-				t.Errorf("%s 的模型 %q 没有叫法", h.Name(), m.Value)
-			}
+		names[tool.Name] = true
+		checkLabel(t, info.Name+" 的工具 "+tool.Name, tool.Label, tool.LabelCode)
+	}
+	if !slices.ContainsFunc(info.Tools, func(tool sessionproto.HarnessTool) bool { return tool.Common }) {
+		t.Errorf("%s 没有常用工具", info.Name)
+	}
+}
+
+// checkSubagentModels：头两项是不写和跟随主对话，有种类码的照文字表，没有的不能没叫法。
+func checkSubagentModels(t *testing.T, info sessionproto.HarnessInfo) {
+	t.Helper()
+	models := info.SubagentModels
+	if len(models) < 2 || models[0].Value != "" || models[1].Value != "inherit" {
+		t.Errorf("%s 的 Subagent 模型表：%+v", info.Name, models)
+	}
+	for _, m := range models {
+		if m.LabelCode != "" {
+			checkLabel(t, info.Name+" 的模型 "+m.Value, m.Label, m.LabelCode)
+		} else if m.Label == "" {
+			t.Errorf("%s 的模型 %q 没有叫法", info.Name, m.Value)
 		}
 	}
 }
