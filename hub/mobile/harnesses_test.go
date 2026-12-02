@@ -2,6 +2,7 @@ package mobile
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/sessionproto"
@@ -21,8 +22,8 @@ func TestHarnesses(t *testing.T) {
 	if !ok || agy.Relay.KeyHint != "AIza…" {
 		t.Fatalf("中枢自带的：%+v", builtin)
 	}
-	if read, _ := agy.Tool("read_file"); read.Label != "Read files" {
-		t.Errorf("自带的叫法没按界面语言说：%+v", read)
+	if i := slices.IndexFunc(agy.Tools, func(t sessionproto.HarnessTool) bool { return t.Name == "read_file" }); i < 0 || agy.Tools[i].Label != "Read files" {
+		t.Errorf("自带的叫法没按界面语言说：%+v", agy.Tools)
 	}
 
 	d.OnChat = func(l *hubtest.ChatLink) {

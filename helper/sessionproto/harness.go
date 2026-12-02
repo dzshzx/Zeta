@@ -170,16 +170,6 @@ func (h HarnessInfo) In(lang string) HarnessInfo {
 	return h
 }
 
-// Tool 是工具调用名 name 的那一项，表里没有时 ok 为假。
-func (h HarnessInfo) Tool(name string) (HarnessTool, bool) {
-	for _, t := range h.Tools {
-		if t.Name == name {
-			return t, true
-		}
-	}
-	return HarnessTool{}, false
-}
-
 // FindHarness 是 list 里名字为 name 的那一项，没有时 ok 为假。不认识的名字不归成默认工具（比自己新的核心下发的工具也找得到），
 // 只是大小写和首尾空白不算（同 NormalizeHarness）；空串（旧数据里没写工具）是默认工具。
 func FindHarness(list []HarnessInfo, name string) (HarnessInfo, bool) {

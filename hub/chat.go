@@ -328,10 +328,14 @@ func (c *chatConn) handleConnected(h *Hub) {
 }
 
 func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
-	// 先取工具描述，自己一份超时：重开对话时起进程要看它（自动压缩），重开一直不成时也照样取到
-	hctx, hcancel := context.WithTimeout(ctx, chat.OpenTimeout)
-	h.fetchHarnesses(hctx, c, coreapi.New(c))
-	hcancel()
+	api := coreapi.New(c)
+	// 工具描述另起一路取，不挡重开对话和订阅额度（没取到之前用编进去的那份），重开一直不成时也照样取到。
+	// 不用 ctx：这一轮做完它就取消了
+	h.run(func() {
+		hctx, hcancel := context.WithTimeout(context.Background(), chat.OpenTimeout)
+		defer hcancel()
+		h.fetchHarnesses(hctx, c, api)
+	})
 	if !c.reopenStale(h, ctx, gen) {
 		return
 	}
@@ -340,7 +344,6 @@ func (c *chatConn) runConnected(h *Hub, ctx context.Context, gen uint64) {
 	}
 	qctx, qcancel := context.WithTimeout(ctx, chat.OpenTimeout)
 	defer qcancel()
-	api := coreapi.New(c)
 	// 额度照中枢编进去的描述订阅：中枢只认得这几种工具，不用等核心下发的那份
 	for _, info := range builtinHarnesses {
 		_ = api.WithHarness(info.Name).WatchQuota(qctx, true)

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/dzshzx/Zeta/helper/harnessdef"
 	"github.com/dzshzx/Zeta/helper/locales"
 )
 
@@ -129,7 +130,7 @@ func RuleProblem(rule string) error {
 // RuleMalformed：括号不配对，Claude Code 认不出这条。
 func RuleMalformed(rule string) bool { return parseRule(rule).malformed }
 
-var errInvalidPermissions = locales.Err("cfgPermissionsInvalid", "path", "~/.claude/settings.json")
+var errInvalidPermissions = locales.Err("cfgPermissionsInvalid", "path", harnessdef.Claude.Info().Files.Settings)
 
 // wrapPermissionsErr 把「permissions 不对」说成这种工具自己的设置文件。
 func (s *Store) wrapPermissionsErr(err error) error {
