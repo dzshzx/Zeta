@@ -187,13 +187,8 @@ func TestFindSubagentReadsContentField(t *testing.T) {
 }
 
 func TestSQLiteConversationSummariesSchemaAndStatus(t *testing.T) {
-	sqliteBin, err := exec.LookPath("sqlite3")
-	if err != nil {
-		if os.Getenv("CI") != "" {
-			t.Skip("CI 环境未安装 sqlite3，跳过 SQLite 集成测试")
-		}
-		t.Fatalf("本机缺少 sqlite3：%v", err)
-	}
+	requireSQLite(t)
+	sqliteBin := sqlite3Path()
 	agyDir := t.TempDir()
 	parentID := "11111111-2222-3333-4444-555555555555"
 	childID := "66666666-7777-8888-9999-000000000000"
