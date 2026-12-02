@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -214,40 +215,33 @@ func (b *bridge) resolveUnresolvedSubagents() {
 	if b.agyDir == "" {
 		return
 	}
-	type query struct {
-		u                 *unresolvedSubagent
-		role, typ, prompt string
-		childID, output   string
-	}
 	var (
-		qs      []*query
+		us      []*unresolvedSubagent
+		calls   []agystore.SubagentCallArgs
 		parent  string
 		claimed map[string]bool
 	)
 	if !b.runOnLoop(func() {
 		parent = b.sessionID
 		claimed = maps.Clone(b.claimedSubagents)
-		for _, u := range b.unresolvedSubagents {
-			qs = append(qs, &query{u: u, role: u.tr.subagentRole, typ: u.tr.subagentType, prompt: u.tr.subagentPrompt})
+		us = slices.Clone(b.unresolvedSubagents)
+		for _, u := range us {
+			calls = append(calls, subagentCallArgs(u.tr))
 		}
-	}) || len(qs) == 0 {
+	}) || len(us) == 0 {
 		return
 	}
-	if claimed == nil {
-		claimed = map[string]bool{}
-	}
-	found := map[*unresolvedSubagent]*query{}
-	for _, q := range qs {
-		if q.childID, q.output = agystore.FindSubagentByCall(b.agyDir, parent, q.role, q.typ, q.prompt, claimed); q.childID != "" {
-			claimed[q.childID] = true
-			found[q.u] = q
+	found := map[*unresolvedSubagent]agystore.SubagentMatch{}
+	for i, m := range agystore.FindSubagentsByCalls(b.agyDir, parent, calls, claimed) {
+		if m.ChildID != "" {
+			found[us[i]] = m
 		}
 	}
 	b.runOnLoop(func() {
 		kept := b.unresolvedSubagents[:0]
 		for _, u := range b.unresolvedSubagents {
-			if q := found[u]; q != nil && !b.claimedSubagents[q.childID] {
-				b.startResolvedSubagent(u, q.childID, q.output)
+			if m, ok := found[u]; ok && !b.claimedSubagents[m.ChildID] {
+				b.startResolvedSubagent(u, m.ChildID, m.Output)
 				continue
 			}
 			if u.polls++; u.polls < maxUnresolvedPolls {
@@ -256,6 +250,10 @@ func (b *bridge) resolveUnresolvedSubagents() {
 		}
 		b.unresolvedSubagents = kept
 	})
+}
+
+func subagentCallArgs(tr *trackedTool) agystore.SubagentCallArgs {
+	return agystore.SubagentCallArgs{Role: tr.subagentRole, TypeName: tr.subagentType, Prompt: tr.subagentPrompt}
 }
 
 // startResolvedSubagent 认出了 u 的子代理 childID：登记任务、带上回执重发这次调用的结果，再按结果定任务。

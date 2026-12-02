@@ -8,9 +8,26 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/dzshzx/Zeta/helper/agystore"
 )
+
+// agyTruncatedArg 照 agy 1.5.21 记录里的写法造一个超长的参数：值先 JSON 编码，编码串只留前 2048 字节（退到字符边界），
+// 后接「\n<truncated N bytes>」，再作为记录这一行里的字符串编码一次。
+func agyTruncatedArg(s string) string {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s)
+	full := strings.TrimSuffix(buf.String(), "\n")
+	cut := 2048
+	for !utf8.RuneStart(full[cut]) {
+		cut--
+	}
+	q, _ := json.Marshal(full[:cut] + fmt.Sprintf("\n<truncated %d bytes>", len(full)-cut))
+	return string(q)
+}
 
 // 同一轮并行派出几个后台子代理（agy 1.5.20 的 ACP 完成时不带子代理 UUID）：ACP 报完成时 agy 不一定已把这次的回执写进父会话记录，
 // 超过 2048 字节的 Prompt 在记录里被截断。每次调用都要认出自己的子代理，不拿上一个派发顶替，后台任务一个不少。
@@ -31,7 +48,7 @@ func TestParallelSubagentsEachResolveOwnChild(t *testing.T) {
 	planner := `{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","truncated_fields":["tool_calls"],"tool_calls":[` +
 		`{"name":"invoke_subagent","args":{"Role":"\"A\"","TypeName":"\"self\"","Prompt":` + recorded("do a") + `}},` +
 		`{"name":"invoke_subagent","args":{"Role":"\"B\"","TypeName":"\"self\"","Prompt":` + recorded("do b") + `}},` +
-		`{"name":"invoke_subagent","args":{"Role":"\"C\"","TypeName":"\"self\"","Prompt":` + recorded(longC[:2048]+"\n<truncated 52 bytes>") + `}}]}`
+		`{"name":"invoke_subagent","args":{"Role":"\"C\"","TypeName":"\"self\"","Prompt":` + agyTruncatedArg(longC) + `}}]}`
 	receipt := func(step int, child string) string {
 		return fmt.Sprintf(`{"step_index":%d,"source":"MODEL","type":"GENERIC","status":"DONE","content":"Created the following subagent:\n{\n  \"conversationId\":  \"%s\"\n}"}`, step, child)
 	}

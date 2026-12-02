@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"encoding/json"
+	"maps"
 	"os"
 	"regexp"
 	"slices"
@@ -76,25 +77,50 @@ func FindSubagent(agyDir, toolUse, hint string, sessions []string) (SubagentFoun
 	return SubagentFound{}, false
 }
 
-// FindSubagentByCall 按 invoke_subagent 的参数（role/typeName/prompt）在父会话 transcript.jsonl 中反查最近一次匹配、
+// SubagentCallArgs 是一次 invoke_subagent 的参数，按它到父会话记录里认派出去的子代理。
+type SubagentCallArgs struct {
+	Role, TypeName, Prompt string
+}
+
+// SubagentMatch 是认出的子代理会话号和这次调用落盘的结果文字；没认出时都为空。
+type SubagentMatch struct {
+	ChildID, Output string
+}
+
+// FindSubagentsByCalls 按每次 invoke_subagent 的参数在父会话 transcript.jsonl 中反查最近一次匹配、
 // 且不在 claimed 里（已认给别的调用）的子代理会话号，连同这次调用落盘的结果文字（后台子代理是「Created the following subagent: …」回执）。
+// 前面的调用认走的子代理，后面的不再认；claimed 本身不改。结果和 calls 一一对应。
 // 供 ACP 实时流未返回子代理 UUID 时使用：agy 1.5.20 的 ACP 在 invoke_subagent 完成时既不带 UUID 也不带结果文字。
 // ACP 报完成时 agy 不一定已把这次的结果写进记录，配不上时返回空，由调用方稍后再找，不拿别的派发顶替。
-// 只读尾部窗口（toolOutputTailBytes），不整份读协调者几十 MB 的记录。
-func FindSubagentByCall(agyDir, parentSession, role, typeName, prompt string, claimed map[string]bool) (childID, output string) {
-	if !IsSessionID(parentSession) {
-		return "", ""
+// 只读一次尾部窗口（toolOutputTailBytes），不整份读协调者几十 MB 的记录。
+func FindSubagentsByCalls(agyDir, parentSession string, calls []SubagentCallArgs, claimed map[string]bool) []SubagentMatch {
+	out := make([]SubagentMatch, len(calls))
+	if len(calls) == 0 || !IsSessionID(parentSession) {
+		return out
 	}
 	steps, head, err := readStepsTail(TranscriptPath(agyDir, parentSession), toolOutputTailBytes)
 	if err != nil {
-		return "", ""
+		return out
 	}
-	for _, c := range slices.Backward(collectSubagentCalls(agyDir, parentSession, steps, head)) {
-		if !claimed[c.childID] && callArgsMatch(DecodeToolArgs(c.rawArgs), role, typeName, prompt) {
-			return c.childID, c.output
+	recorded := collectSubagentCalls(agyDir, parentSession, steps, head)
+	args := make([]map[string]any, len(recorded))
+	for i, c := range recorded {
+		args[i] = DecodeToolArgs(c.rawArgs)
+	}
+	taken := maps.Clone(claimed)
+	if taken == nil {
+		taken = map[string]bool{}
+	}
+	for i, want := range calls {
+		for j, c := range slices.Backward(recorded) {
+			if !taken[c.childID] && callArgsMatch(args[j], want.Role, want.TypeName, want.Prompt) {
+				taken[c.childID] = true
+				out[i] = SubagentMatch{ChildID: c.childID, Output: c.output}
+				break
+			}
 		}
 	}
-	return "", ""
+	return out
 }
 
 type pairedToolResult struct {
@@ -331,19 +357,33 @@ func callArgsMatch(args map[string]any, role, typeName, prompt string) bool {
 	return role != "" || typeName != "" || prompt != ""
 }
 
-// promptMatches：记录里的 Prompt 与调用时的 prompt 相同，或是它被 agy 截断后的样子。
-// agy 把超过 2048 字节的参数截成「前 2048 字节 + \n<truncated N bytes>」，截断处切坏的字符解码后成了 U+FFFD，比前缀时去掉。
+// promptMatches：记录里的 Prompt 与调用时的 prompt 相同，或是它被 agy 截断后的样子（按截断前那一段比前缀）。
 func promptMatches(recorded any, prompt string) bool {
 	s, _ := recorded.(string)
 	if s == prompt {
 		return true
 	}
+	head, ok := truncatedArgHead(s)
+	return ok && head != "" && strings.HasPrefix(prompt, head)
+}
+
+// truncatedArgHead 把 agy 截断过的参数值解回截断前那一段原文。
+// agy 1.5.21 实测：参数值在记录里是 JSON 编码后的串，超过 2048 字节时只留编码串的前 2048 字节（退到字符边界），
+// 后接「\n<truncated N bytes>」；这样的值解不出 JSON，DecodeToolArgs 原样留着。
+// 截断处可能落在转义序列中间（如 `\u00`），解不开时从尾部逐字节退，最多退一个转义序列的长度。
+func truncatedArgHead(s string) (string, bool) {
 	i := strings.LastIndex(s, "\n<truncated ")
 	if i < 0 || !strings.HasSuffix(s, " bytes>") {
-		return false
+		return "", false
 	}
-	head := strings.TrimRight(s[:i], "�")
-	return head != "" && strings.HasPrefix(prompt, head)
+	enc := s[:i]
+	for cut := 0; cut < len(`\uXXXX`) && cut < len(enc); cut++ {
+		var head string
+		if json.Unmarshal([]byte(enc[:len(enc)-cut]+`"`), &head) == nil {
+			return head, true
+		}
+	}
+	return "", false
 }
 
 type subagentCall struct {
