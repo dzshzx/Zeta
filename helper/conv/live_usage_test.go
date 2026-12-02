@@ -247,3 +247,27 @@ func TestAgyLiveUsageRetriesPendingRefreshWhenInFlight(t *testing.T) {
 		}
 	}
 }
+
+func TestProcessStartedIgnoresCompactPercentWhenHarnessLacksAutoCompact(t *testing.T) {
+	c := New("c-agy-compact", Spec{
+		Harness: sessionproto.HarnessAgy,
+	}, Deps{}, nil)
+	defer c.close()
+
+	var got usage.Usage
+	var reported int64 = 180_000
+	if _, err := c.Call(func() (any, error) {
+		p := newProcess()
+		p.link = &fakeLink{}
+		c.processStarted(p, nil, 70)
+		c.usage.ContextUsageAnswered([]byte(`{"response":{"maxTokens":200000,"isAutoCompactEnabled":true,"autoCompactThreshold":180000}}`))
+		got = c.usage.SnapshotFor(nil, c.harness)
+		return nil, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.CompactAt == nil || *got.CompactAt != reported {
+		t.Fatalf("agy 不支持自动压缩百分比，CompactAt 应保持 %d，实际 %+v", reported, got)
+	}
+}

@@ -260,11 +260,12 @@ struct Occupancy: Decodable, Sendable, Hashable {
     let waitingFor: String?
     let handsOver: Bool
     let app: String?
+    let harness: String?
     let device: String?
     let local: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case status, app, device, local
+        case status, app, harness, device, local
         case waitingFor = "waiting_for"
         case handsOver = "hands_over"
     }

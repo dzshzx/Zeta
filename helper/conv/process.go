@@ -245,6 +245,9 @@ func (c *Conversation) processStarted(p *process, carried *usage.Carried, compac
 	c.sendNow = false
 	c.openDesk()
 	p.request(initializeRequest(), func(r controlResponse) { c.initialized(r) })
+	if !c.def().Caps().AutoCompact {
+		compactPercent = 0
+	}
 	c.usage.ProcessStarted(carried, compactPercent)
 	c.queryUsage(p)
 	c.autoQueryQuota(p)

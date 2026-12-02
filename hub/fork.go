@@ -100,6 +100,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 		if !fk.srcHandled && fk.srcChat != nil && fk.srcChat.Conv != nil {
 			h.leaveSrcChat(fk.srcChat)
 		}
+		h.closeIdleConnsIfAway()
 		werr := locales.Err(locales.MobileChatNotOpen)
 		if err != nil {
 			werr = err
@@ -117,6 +118,7 @@ func (h *Hub) finishFork(fk *forkingConv, fork *chat.Conversation, err error, fa
 			failed(err)
 		}
 		notifyChatWaiters(&fk.waiters, nil, err)
+		h.closeIdleConnsIfAway()
 		return
 	}
 
