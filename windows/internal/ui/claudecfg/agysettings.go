@@ -102,7 +102,7 @@ func (p *Page) agySettingsPage(c *ui.Context) {
 
 func (p *Page) agyPolicyGroup(c *ui.Context, d coreapi.AgySettings) {
 	widget.Group(c, locales.ClaudecfgAgyPolicyGroup(), "", func(l *widget.List) {
-		p.agySwitch(c, l, "agy-sandbox", locales.ClaudecfgAgySandbox(), d.EnableTerminalSandbox,
+		p.agySwitch(c, l, "agy-sandbox", locales.ClaudecfgSandbox(), d.EnableTerminalSandbox,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{EnableTerminalSandbox: &on} })
 		p.agySwitch(c, l, "agy-non-ws", locales.ClaudecfgAgyNonWorkspace(), d.AllowNonWorkspaceAccess,
 			func(on bool) coreapi.AgySettingsPatch { return coreapi.AgySettingsPatch{AllowNonWorkspaceAccess: &on} })

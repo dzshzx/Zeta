@@ -22,7 +22,7 @@ func (p *Page) Sections(c *ui.Context) {
 	p.runSection(c)
 	memLabel := locales.ClaudecfgMemory()
 	if h.Caps.RuleFiles {
-		memLabel = locales.ClaudecfgAgyRules()
+		memLabel = locales.ClaudecfgRules()
 	}
 	widget.Group(c, locales.ClaudecfgConfigTitle(h.Names.Title), locales.ClaudecfgConfigFooter(h.Names.Title, h.Files.ConfigDir, h.Names.Command), func(l *widget.List) {
 		for _, e := range []struct {
@@ -41,8 +41,9 @@ func (p *Page) Sections(c *ui.Context) {
 			})
 		}
 		entry(l, "permissions", locales.ClaudecfgPermissions(), "", "", true, func() { p.OpenPermissions(p.opts.Cwd) })
+		pages := p.extraPages()
 		for _, name := range h.Caps.Pages {
-			e, ok := p.extraPages()[name]
+			e, ok := pages[name]
 			if !ok { // 比本版新的核心多下发的配置页，这一版画不了
 				continue
 			}
@@ -102,7 +103,7 @@ func (p *Page) setDefaults(change func(ctx context.Context) (coreapi.Defaults, e
 func (p *Page) defaultsSection(c *ui.Context) {
 	d := p.defaults
 	h := p.harness()
-	footer := p.defaultsFooter(h)
+	footer := defaultsFooter(h)
 	if p.defaultsErr != "" {
 		footer = locales.ClaudecfgLoadFailed(p.defaultsErr) + "\n\n" + footer
 	}
@@ -131,7 +132,7 @@ func (p *Page) defaultsSection(c *ui.Context) {
 }
 
 // defaultsFooter 是「新对话默认」的说明：思考强度怎么存照工具描述的分档方式，能设上下文窗口时再说它和自动压缩的关系。
-func (p *Page) defaultsFooter(h sessionproto.HarnessInfo) string {
+func defaultsFooter(h sessionproto.HarnessInfo) string {
 	effort, context := "", ""
 	switch h.Caps.Effort {
 	case sessionproto.EffortFixed:
@@ -271,7 +272,7 @@ func (p *Page) permissionModeRow(l *widget.List, d coreapi.Defaults, disabled bo
 	modes := chat.PermissionModesFor(h.Name)
 	title, unset := locales.ClaudecfgDefaultMode(), h.DefaultMode
 	if h.Caps.ToolPermission {
-		title = locales.ClaudecfgAgyDefaultMode()
+		title = locales.ClaudecfgDefaultModeShort()
 	}
 	values := make([]string, len(modes))
 	labels := make([]string, len(modes))
@@ -290,10 +291,10 @@ var agyToolPermissions = []struct {
 	value string
 	label func() string
 }{
-	{"request-review", locales.ClaudecfgAgyToolPermReview},
-	{"proceed-in-sandbox", locales.ClaudecfgAgyToolPermSandbox},
-	{"always-proceed", locales.ClaudecfgAgyToolPermAlways},
-	{"strict", locales.ClaudecfgAgyToolPermStrict},
+	{"request-review", locales.ClaudecfgToolPermReview},
+	{"proceed-in-sandbox", locales.ClaudecfgToolPermSandbox},
+	{"always-proceed", locales.ClaudecfgToolPermAlways},
+	{"strict", locales.ClaudecfgToolPermStrict},
 }
 
 // toolPermissionRow 是 Antigravity 的「默认工具放行」，紧挨着「默认模式」：没写时是逐项审核；改它不动模式。
@@ -303,7 +304,7 @@ func (p *Page) toolPermissionRow(l *widget.List, d coreapi.Defaults, disabled bo
 	for i, t := range agyToolPermissions {
 		values[i], labels[i] = t.value, t.label()
 	}
-	valueChoice(l, "default-tool-perm", locales.ClaudecfgAgyDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, "request-review"), disabled,
+	valueChoice(l, "default-tool-perm", locales.ClaudecfgDefaultToolPerm(), values, labels, cmp.Or(d.ToolPermission, "request-review"), disabled,
 		func(v string) {
 			p.setDefaults(func(ctx context.Context) (coreapi.Defaults, error) {
 				return p.opts.Core.SetDefaultToolPermission(ctx, v)

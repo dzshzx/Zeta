@@ -171,7 +171,7 @@ func (a *App) deviceToolSwitchRow(c *ui.Context, x sshlink.Host) {
 	if a.edit.remote == nil {
 		return
 	}
-	tools := chatpage.Harnesses(a.hub, x.ID)
+	tools := a.hub.Harnesses(x.ID)
 	cur := a.editTool(x.ID)
 	idx := slices.IndexFunc(tools, func(h sessionproto.HarnessInfo) bool { return h.Name == cur })
 	labels := make([]string, len(tools))
@@ -229,7 +229,7 @@ func (a *App) defaultHarnessRow(c *ui.Context, l *widget.List, x sshlink.Host) {
 			widget.Dropdown(c, t, chatpage.Harness(a.hub, x.ID, cur).Names.Title)
 			t.Label(locales.DeviceDefaultHarness())
 		}, func(m *widget.Menu) {
-			for _, h := range chatpage.Harnesses(a.hub, x.ID) {
+			for _, h := range a.hub.Harnesses(x.ID) {
 				if m.Choice(h.Names.Title, h.Name == cur) && h.Name != cur {
 					if err := a.hub.SetDefaultHarness(x.ID, h.Name); err != nil {
 						a.say(locales.CommonSaveFailed(), err.Error())

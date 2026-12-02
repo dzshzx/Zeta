@@ -71,7 +71,7 @@ func fileLabel(path, def string) string {
 func (p *Page) memoryHeaders(h sessionproto.HarnessInfo) (title, instFooter, secondTitle, secondFooter string) {
 	instFooter = locales.ClaudecfgMemoryInstructionsFooter(h.Files.Instructions, h.Names.Short)
 	if h.Caps.RuleFiles {
-		return locales.ClaudecfgAgyRules(), instFooter, locales.ClaudecfgAgyWorkspaceRules(), locales.ClaudecfgAgyWorkspaceRulesFooter(h.Files.Instructions)
+		return locales.ClaudecfgRules(), instFooter, locales.ClaudecfgWorkspaceRules(), locales.ClaudecfgWorkspaceRulesFooter(h.Files.Instructions)
 	}
 	return locales.ClaudecfgMemory(), instFooter, locales.ClaudecfgAutoMemory(), locales.ClaudecfgAutoMemoryFooter(h.Names.Short)
 }
@@ -181,7 +181,7 @@ func (p *Page) memoryProjectRow(c *ui.Context, l *widget.List, m coreapi.Memory)
 func (p *Page) memoryFiles(c *ui.Context, m coreapi.Memory, h sessionproto.HarnessInfo) {
 	groupTitle := locales.ClaudecfgMemoryFiles(len(m.Files))
 	if h.Caps.RuleFiles {
-		groupTitle = locales.ClaudecfgAgyRulesFiles(len(m.Files))
+		groupTitle = locales.ClaudecfgRulesFiles(len(m.Files))
 	}
 	widget.Group(c, groupTitle, "", func(l *widget.List) {
 		if len(m.Files) == 0 {

@@ -5863,16 +5863,16 @@
   "@deviceToolSwitch": {
     "description": "设备设置页切换 Claude Code 与 Antigravity 配置区的分段控件读屏名字。"
   },
-  "claudecfgAgyRules": "规则与指令",
-  "@claudecfgAgyRules": {
-    "description": "Antigravity 配置里的规则与全局指令入口和子页标题。"
+  "claudecfgRules": "规则与指令",
+  "@claudecfgRules": {
+    "description": "记忆页列规则文件（工具描述的 rule_files）时，配置入口里那一行和子页的标题。"
   },
-  "claudecfgAgyWorkspaceRules": "工作区与规则文件",
-  "@claudecfgAgyWorkspaceRules": {
-    "description": "Antigravity 规则页里选择工作区或全局规则目录一组的标题。"
+  "claudecfgWorkspaceRules": "工作区与规则文件",
+  "@claudecfgWorkspaceRules": {
+    "description": "记忆页列规则文件时，选择工作区或全局规则目录一组的标题。"
   },
-  "claudecfgAgyWorkspaceRulesFooter": "所选工作区的 {file} 及规则目录下的 .md 规则文件。",
-  "@claudecfgAgyWorkspaceRulesFooter": {
+  "claudecfgWorkspaceRulesFooter": "所选工作区的 {file} 及规则目录下的 .md 规则文件。",
+  "@claudecfgWorkspaceRulesFooter": {
     "description": "记忆页列规则文件（工具描述的 rule_files）时第二组的说明；file 是指令文件名。",
     "placeholders": {
       "file": {
@@ -5881,9 +5881,9 @@
       }
     }
   },
-  "claudecfgAgyRulesFiles": "规则文件 · {count}",
-  "@claudecfgAgyRulesFiles": {
-    "description": "Antigravity 规则页里规则文件列表一组的标题，count 是文件数。",
+  "claudecfgRulesFiles": "规则文件 · {count}",
+  "@claudecfgRulesFiles": {
+    "description": "记忆页列规则文件时，规则文件列表一组的标题，count 是文件数。",
     "placeholders": {
       "count": {
         "type": "int",
@@ -5937,9 +5937,9 @@
   "@claudecfgAgyPolicyGroup": {
     "description": "Antigravity 设置页策略分组标题。"
   },
-  "claudecfgAgySandbox": "终端沙箱",
-  "@claudecfgAgySandbox": {
-    "description": "Antigravity enableTerminalSandbox 与 --sandbox 开关。"
+  "claudecfgSandbox": "终端沙箱",
+  "@claudecfgSandbox": {
+    "description": "终端沙箱开关：启动选项弹框（工具描述的 sandbox）和 Antigravity 高级设置里的 enableTerminalSandbox。"
   },
   "claudecfgAgyNonWorkspace": "允许访问工作区外文件",
   "@claudecfgAgyNonWorkspace": {
@@ -6206,48 +6206,48 @@
   "@mcpLoginNoCallback": {
     "description": "MCP 登录视图：不用粘贴网址的服务器（claude.ai 连接器）只说这一句。"
   },
-  "claudecfgAgyDefaultMode": "默认模式",
-  "@claudecfgAgyDefaultMode": {
-    "description": "Antigravity 设备页「新对话默认」组里选模式（settings.json 的 agentMode）的那一行：逐项确认、自动接受编辑、计划模式、自动判断。"
+  "claudecfgDefaultModeShort": "默认模式",
+  "@claudecfgDefaultModeShort": {
+    "description": "设备页「新对话默认」组里选权限模式的那一行，工具另有「默认工具放行」（工具描述的 tool_permission）时用这个短名。"
   },
-  "claudecfgAgyDefaultToolPerm": "默认工具放行",
-  "@claudecfgAgyDefaultToolPerm": {
-    "description": "Antigravity 设备页「新对话默认」组里选工具放行（settings.json 的 toolPermission）的那一行。"
+  "claudecfgDefaultToolPerm": "默认工具放行",
+  "@claudecfgDefaultToolPerm": {
+    "description": "设备页「新对话默认」组里选默认工具放行的那一行（工具描述的 tool_permission）。"
   },
-  "claudecfgAgyToolPermReview": "逐项审核",
-  "@claudecfgAgyToolPermReview": {
+  "claudecfgToolPermReview": "逐项审核",
+  "@claudecfgToolPermReview": {
     "description": "默认工具放行选 request-review：每次用工具都要用户确认。"
   },
-  "claudecfgAgyToolPermSandbox": "沙箱内放行",
-  "@claudecfgAgyToolPermSandbox": {
+  "claudecfgToolPermSandbox": "沙箱内放行",
+  "@claudecfgToolPermSandbox": {
     "description": "默认工具放行选 proceed-in-sandbox：在终端沙箱里跑的直接放行。"
   },
-  "claudecfgAgyToolPermAlways": "全部放行",
-  "@claudecfgAgyToolPermAlways": {
+  "claudecfgToolPermAlways": "全部放行",
+  "@claudecfgToolPermAlways": {
     "description": "默认工具放行选 always-proceed：工具一律直接放行。"
   },
-  "claudecfgAgyToolPermStrict": "严格",
-  "@claudecfgAgyToolPermStrict": {
+  "claudecfgToolPermStrict": "严格",
+  "@claudecfgToolPermStrict": {
     "description": "默认工具放行选 strict。"
   },
-  "composerAgyModeGroup": "模式",
-  "@composerAgyModeGroup": {
-    "description": "Antigravity 对话输入栏权限菜单第一组的小标题。"
+  "composerModeGroup": "模式",
+  "@composerModeGroup": {
+    "description": "对话权限菜单分两组时（工具描述的 allow_all）第一组的小标题。"
   },
-  "composerAgyToolGroup": "工具放行",
-  "@composerAgyToolGroup": {
-    "description": "Antigravity 对话输入栏权限菜单第二组的小标题。"
+  "composerToolGroup": "工具放行",
+  "@composerToolGroup": {
+    "description": "对话权限菜单分两组时第二组的小标题。"
   },
-  "composerAgyAllowAll": "本对话全部放行",
-  "@composerAgyAllowAll": {
-    "description": "Antigravity 对话权限菜单里可勾选的一项：只对当前对话放行全部工具。"
+  "composerAllowAll": "本对话全部放行",
+  "@composerAllowAll": {
+    "description": "对话权限菜单里可勾选的一项（工具描述的 allow_all）：只对当前对话放行全部工具。"
   },
-  "composerAgyAllowAllHint": "只管这一个对话，不改设置",
-  "@composerAgyAllowAllHint": {
+  "composerAllowAllHint": "只管这一个对话，不改设置",
+  "@composerAllowAllHint": {
     "description": "「本对话全部放行」下面的副文字。"
   },
-  "composerAgyAllowAllLocked": "设置里已是全部放行",
-  "@composerAgyAllowAllLocked": {
+  "composerAllowAllLocked": "设置里已是全部放行",
+  "@composerAllowAllLocked": {
     "description": "设置里默认工具放行已是全部放行时，「本对话全部放行」打勾且灰着，下面写这句。"
   },
   "swarmOpen": "查看协同工作板",

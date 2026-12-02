@@ -9,7 +9,6 @@ import (
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/helper/sessionproto"
-	"github.com/dzshzx/Zeta/hub"
 	cfg "github.com/dzshzx/Zeta/hub/claudecfg"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -28,8 +27,7 @@ type Options struct {
 	OpenZip        func() (name string, data []byte, err error)
 	OnDefaultModel func(string) // 成功保存默认模型后通知聊天菜单；可以为 nil
 	OnCLIChanged   func()       // 安装或更新 CLI 成功后通知外层清掉旧模型目录缓存；可以为 nil
-	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变；
-	// nil 时用中枢编进去的那份
+	// Describe 是这台设备上工具 name 的描述（hub.Hub 的 Harness，叫法是源语言），每次用时调，那台的核心换了描述也跟着变
 	Describe func(name string) sessionproto.HarnessInfo
 }
 
@@ -157,12 +155,7 @@ func (p *Page) Open() bool { return len(p.stack) > 0 }
 
 // harness 是这一页所配工具的描述（docs/core.md「工具描述」）：叫什么、文件在哪、有哪些能力和表，各页照它画，不按工具名分支。
 func (p *Page) harness() sessionproto.HarnessInfo {
-	name := sessionproto.NormalizeHarness(p.opts.Harness)
-	if p.opts.Describe != nil {
-		return p.opts.Describe(name)
-	}
-	info, _ := sessionproto.FindHarness(hub.BuiltinHarnesses(), name)
-	return info
+	return p.opts.Describe(sessionproto.NormalizeHarness(p.opts.Harness))
 }
 
 // timeout 是一次操作最多等多久（健康检查、取工具清单要跑 claude 或连服务器，那边自己也有时限）。

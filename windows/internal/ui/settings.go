@@ -345,7 +345,7 @@ func (a *App) startDeviceConfig(x sshlink.Host) {
 			},
 		})
 	}
-	for _, h := range chatpage.Harnesses(a.hub, x.ID) {
+	for _, h := range a.hub.Harnesses(x.ID) {
 		a.edit.toolState(h.Name).cfg = makeCfg(h.Name)
 	}
 	a.cfg = a.edit.toolState(a.editTool(x.ID)).cfg

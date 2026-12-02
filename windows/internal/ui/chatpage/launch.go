@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"github.com/dzshzx/Zeta/helper/sessionproto"
 	"github.com/dzshzx/Zeta/hub/chat"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
 	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
@@ -24,7 +23,8 @@ type launchState struct {
 }
 
 // launchSet：对话已经设了启动项（胶囊上标 ●）；工具没有启动沙箱时只看子代理和附加目录。
-func launchSet(p *chatPane, h sessionproto.HarnessInfo) bool {
+func (a *Page) launchSet(p *chatPane) bool {
+	h := a.harness(p)
 	return (h.Caps.Sandbox && p.state.Sandbox) || (p.state.Agent != nil && *p.state.Agent != "") || len(p.state.ExtraDirs) > 0
 }
 
@@ -33,7 +33,7 @@ func (a *Page) launchButton(c *ui.Context, p *chatPane) {
 		return
 	}
 	label := locales.ComposerLaunch()
-	if launchSet(p, a.harness(p)) {
+	if a.launchSet(p) {
 		label += " ●"
 	}
 	b := ui.ButtonBase(c.Key("launch")).Cursor(ui.CursorPointer).Label(locales.ComposerLaunch())
@@ -61,8 +61,8 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 			ui.Text(c, title).FontSize(widget.SizeHeadlineXS).FontWeight(600).TextColor(k.Text)
 			if h.Caps.Sandbox {
 				ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(12).Children(func() {
-					ui.Text(c, locales.ClaudecfgAgySandbox()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
-					widget.Switch(c.Key("launch-sandbox"), &s.sandbox).Label(locales.ClaudecfgAgySandbox())
+					ui.Text(c, locales.ClaudecfgSandbox()).FontSize(widget.SizeBodyM).TextColor(k.Text).Grow(1)
+					widget.Switch(c.Key("launch-sandbox"), &s.sandbox).Label(locales.ClaudecfgSandbox())
 				})
 			}
 			ui.Text(c, "--agent").FontSize(widget.SizeBodyXS).TextColor(k.Secondary)
@@ -72,13 +72,14 @@ func (a *Page) launchDialog(c *ui.Context, p *chatPane) {
 		})
 		widget.ButtonBar(c, func() {
 			widget.DialogButton(c, locales.CommonCancel(), widget.Plain).OnClick(func() { s.open = false })
-			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p, h.Caps.Sandbox) })
+			widget.DialogButton(c, locales.CommonSave(), widget.Recommend).OnClick(func() { a.applyLaunch(p) })
 		})
 	})
 }
 
-// applyLaunch 把弹框里的值交给核心：子代理、附加目录，工具有启动沙箱（hasSandbox）时再加终端沙箱。没成时原因显示在输入栏上方（act）。
-func (a *Page) applyLaunch(p *chatPane, hasSandbox bool) {
+// applyLaunch 把弹框里的值交给核心：子代理、附加目录，工具有启动沙箱时再加终端沙箱。没成时原因显示在输入栏上方（act）。
+func (a *Page) applyLaunch(p *chatPane) {
+	hasSandbox := a.harness(p).Caps.Sandbox
 	s := &p.launch
 	agent := strings.TrimSpace(s.agent)
 	sandbox := s.sandbox
