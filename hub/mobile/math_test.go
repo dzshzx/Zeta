@@ -8,18 +8,11 @@ import (
 	"github.com/dzshzx/Zeta/hub/mathtex"
 )
 
-// math 交回绘制清单，Swift 照 JSON 的字段画；排不出的出错（界面照原文显示）。
+// math 交回绘制清单，排不出的出错（界面照原文显示）。清单里各项的内容由 mathtex 的 TestLayoutItemsAndInk 测。
 func TestMath(t *testing.T) {
 	c, _ := newCore(t)
-	l := call[mathtex.List](t, c, "math", map[string]any{"tex": `x + \color{red} \frac{1}{2}`, "display": true})
-	var glyph, line, plain, red bool
-	for _, it := range l.Items {
-		glyph = glyph || it.Kind == mathtex.Glyph && it.Font != "" && it.Char != 0 && it.Scale > 0
-		line = line || it.Kind == mathtex.Line && it.Thickness > 0
-		plain = plain || it.DefaultInk
-		red = red || it.Color == [4]uint8{255, 0, 0, 255}
-	}
-	if l.Width <= 0 || l.Height <= 0 || !glyph || !line || !plain || !red {
+	l := call[mathtex.List](t, c, "math", map[string]any{"tex": `\frac{1}{2}`, "display": true})
+	if l.Width <= 0 || l.Height <= 0 || len(l.Items) == 0 {
 		t.Fatalf("清单 %+v", l)
 	}
 	if failure(c, "math", `{"tex":"\\frac{"}`) == "" {

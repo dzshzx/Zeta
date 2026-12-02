@@ -26,14 +26,20 @@ func TestLayout(t *testing.T) {
 	}
 }
 
-// 没写 \color 的部分用正文的颜色（排的时候默认色传的是全透明），写了的照它。
-func TestLayoutInk(t *testing.T) {
-	l, err := Layout(`x + \color{red} y`, false)
+// 字形带字体、字符和缩放，分数线带粗细；没写 \color 的部分用正文的颜色（排的时候默认色传的是全透明），写了的照它。
+func TestLayoutItemsAndInk(t *testing.T) {
+	l, err := Layout(`x + \color{red} \frac{1}{2}`, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var plain, red int
+	var glyph, line, plain, red int
 	for _, it := range l.Items {
+		if it.Kind == Glyph && it.Font != "" && it.Char != 0 && it.Scale > 0 {
+			glyph++
+		}
+		if it.Kind == Line && it.Thickness > 0 {
+			line++
+		}
 		switch {
 		case it.DefaultInk:
 			plain++
@@ -41,8 +47,8 @@ func TestLayoutInk(t *testing.T) {
 			red++
 		}
 	}
-	if plain == 0 || red == 0 {
-		t.Errorf("plain %d, red %d items in %+v", plain, red, l.Items)
+	if glyph == 0 || line == 0 || plain == 0 || red == 0 {
+		t.Errorf("glyph %d, line %d, plain %d, red %d items in %+v", glyph, line, plain, red, l.Items)
 	}
 }
 
