@@ -36,15 +36,15 @@ func (h *Hub) Harness(id, name string) sessionproto.HarnessInfo {
 }
 
 // fetchHarnesses 问连接 c 的核心要工具描述，交回主线程存在 c 上；没问成（或答了空的）时 c 上的不动。
-// 连上后在后台调（runConnected）。
-func (h *Hub) fetchHarnesses(ctx context.Context, c *chatConn, api *coreapi.Client) {
+// 连上后在后台调（runConnected），gen 是那一次连上的代次：答复晚到、连接已经又重连过时不存。
+func (h *Hub) fetchHarnesses(ctx context.Context, c *chatConn, api *coreapi.Client, gen uint64) {
 	list, err := api.Harnesses(ctx)
 	if err != nil || len(list) == 0 {
 		log.Printf("hub: conn[%s] system.harnesses failed, keeping the descriptors it had: %v", c.id, err)
 		return
 	}
 	h.post(func() {
-		if h.conns[c.id] == c {
+		if h.conns[c.id] == c && c.isCurrentGen(gen) {
 			c.harnesses = list
 		}
 	})
