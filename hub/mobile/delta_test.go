@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
+	"github.com/dzshzx/Zeta/hub"
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/hubtest"
 )
@@ -44,6 +45,13 @@ func waitModelCatalogReady(t *testing.T, c *Core, changed chan struct{}) {
 		}
 		return true
 	})
+}
+
+// waitHarnessesFetched 等设备 id 的对话连接问到核心的工具描述、存进中枢（连上后另起一路取，晚到时设备块会跟着变）。
+func waitHarnessesFetched(t *testing.T, c *Core, changed chan struct{}, id string) {
+	t.Helper()
+	builtin := &hub.BuiltinHarnesses()[0]
+	until(t, c, changed, func() bool { return &c.hub.Harnesses(id)[0] != builtin })
 }
 
 func assertEmptyDeltaJSON(t *testing.T, c *Core, seq uint64) {
@@ -125,6 +133,7 @@ func TestStateDeltaChatAlignmentAndFallbacks(t *testing.T) {
 	}
 	cur = ApplyDelta(cur, dOpen)
 
+	waitHarnessesFetched(t, c, changed, id)
 	waitModelCatalogReady(t, c, changed)
 	cur = ApplyDelta(cur, call[StateDelta](t, c, "state.delta", map[string]any{"since": cur.Seq}))
 
