@@ -287,7 +287,8 @@ struct SessionRowView: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            HarnessMark(harness: row.harness, backend: row.backend, live: !row.ended)
+            HarnessMark(
+                harness: row.harness, title: model.harness(row.harness, on: row.backend).names.title, live: !row.ended)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(row.title)

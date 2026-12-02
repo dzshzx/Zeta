@@ -18,25 +18,25 @@ enum Harness {
 /// 一种工具的描述（helper/sessionproto 的 HarnessInfo，docs/core.md「工具描述」）：state 里每台设备带着那台的，
 /// 叫法已由中枢按界面语言说好。客户端会一直连着比自己新的核心：不认识的字段不解，认识的字段缺了按零值（能力为假、表为空）。
 struct HarnessInfo: Decodable, Sendable, Hashable {
-    var name = ""
-    var names = Names()
-    var files = Files()
+    @Zeroed var name = ""
+    @Zeroed var names = Names()
+    @Zeroed var files = Files()
     /// 登录时粘贴的东西的格式：loginCodeOrURL 是回调网址或授权码，其余是带 # 的授权码
-    var login = ""
-    var relay = Relay()
+    @Zeroed var login = ""
+    @Zeroed var relay = Relay()
     /// 工具权限规则的写法举例
-    var ruleExample = ""
-    var caps = Caps()
+    @Zeroed var ruleExample = ""
+    @Zeroed var caps = Caps()
     /// 对话能用的权限模式，按菜单里的先后
-    var permissionModes: [String] = []
+    @Zeroed var permissionModes: [String] = []
     /// 没设权限模式时工具用的那个
-    var defaultMode = ""
+    @Zeroed var defaultMode = ""
     /// 新对话默认值里「默认工具放行」的几档（caps.toolPermission 为真时才有）
-    var toolPermissions: [String] = []
+    @Zeroed var toolPermissions: [String] = []
     /// Subagent 定义里模型的选项：值为空是不写（默认），inherit 是跟随主对话
-    var subagentModels: [Option] = []
+    @Zeroed var subagentModels: [Option] = []
     /// 给 Subagent 的工具起叫法的表；common 为真的是编辑页上逐个勾选的常用工具
-    var tools: [Tool] = []
+    @Zeroed var tools: [Tool] = []
 
     static let loginCodeOrURL = "code_or_url"
     static let effortFixed = "fixed"
@@ -44,63 +44,63 @@ struct HarnessInfo: Decodable, Sendable, Hashable {
 
     struct Names: Decodable, Sendable, Hashable {
         /// 界面上的名字（Claude Code、Antigravity）
-        var title = ""
+        @Zeroed var title = ""
         /// 位置紧时的短名（Claude、Antigravity）
-        var short = ""
+        @Zeroed var short = ""
         /// 说命令行工具本身时的名字（Claude Code、Antigravity CLI）
-        var cli = ""
+        @Zeroed var cli = ""
         /// 终端里的命令（claude、agy）
-        var command = ""
+        @Zeroed var command = ""
     }
 
     /// 给人看的文件名和路径（家目录写成 ~）。
     struct Files: Decodable, Sendable, Hashable {
         /// 项目指令文件名（CLAUDE.md、AGENTS.md）
-        var instructions = ""
+        @Zeroed var instructions = ""
         /// 自动记忆的索引文件名，没有自动记忆时为空
-        var memoryIndex = ""
-        var configDir = ""
-        var agents = ""
-        var skills = ""
+        @Zeroed var memoryIndex = ""
+        @Zeroed var configDir = ""
+        @Zeroed var agents = ""
+        @Zeroed var skills = ""
     }
 
     struct Relay: Decodable, Sendable, Hashable {
         /// 密钥输入框的占位（sk-…、AIza…）
-        var keyHint = ""
+        @Zeroed var keyHint = ""
         /// 中转地址可以不填（不填时用官方地址）
-        var urlOptional = false
+        @Zeroed var urlOptional = false
     }
 
     /// 能力：为假的界面不显示对应入口。
     struct Caps: Decodable, Sendable, Hashable {
-        var mcpPanel = false
-        var sandbox = false
-        var autoCompact = false
-        var contextWindow = false
-        var autoMemory = false
+        @Zeroed var mcpPanel = false
+        @Zeroed var sandbox = false
+        @Zeroed var autoCompact = false
+        @Zeroed var contextWindow = false
+        @Zeroed var autoMemory = false
         /// 记忆页列的是规则文件（规则目录里的 .md），不是自动记忆
-        var ruleFiles = false
-        var skillToggle = false
-        var toolPermission = false
-        var subagentEffort = false
-        var autoTitle = false
+        @Zeroed var ruleFiles = false
+        @Zeroed var skillToggle = false
+        @Zeroed var toolPermission = false
+        @Zeroed var subagentEffort = false
+        @Zeroed var autoTitle = false
         /// 思考强度怎么分档：effortFixed 是固定的几档（effortLevels），effortPerModel 是每个模型各有几档，空是不能设
-        var effort = ""
-        var effortLevels: [String] = []
+        @Zeroed var effort = ""
+        @Zeroed var effortLevels: [String] = []
         /// 这种工具另有的配置页（HarnessPage 的值）；不认识的不列
-        var pages: [String] = []
+        @Zeroed var pages: [String] = []
     }
 
     /// 表里的一个选项：value 写进配置，label 是说好的叫法。
     struct Option: Decodable, Sendable, Hashable {
-        var value = ""
-        var label = ""
+        @Zeroed var value = ""
+        @Zeroed var label = ""
     }
 
     struct Tool: Decodable, Sendable, Hashable {
-        var name = ""
-        var label = ""
-        var common = false
+        @Zeroed var name = ""
+        @Zeroed var label = ""
+        @Zeroed var common = false
     }
 
     /// 只有名字的一份（核心还没起好、也没有中枢编进去的那份时）：叫法都是名字，没有能力。
@@ -152,7 +152,7 @@ enum HarnessPage: String {
     case agySidecars = "agy_sidecars"
 }
 
-// 核心的 JSON 键是下划线写法；缺了的、为 null 的按零值。
+// 核心的 JSON 键是下划线写法（不用 convertFromSnakeCase，见 Models.swift）。
 extension HarnessInfo {
     enum CodingKeys: String, CodingKey {
         case name, names, files, login, relay, caps, tools
@@ -162,65 +162,28 @@ extension HarnessInfo {
         case toolPermissions = "tool_permissions"
         case subagentModels = "subagent_models"
     }
-
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        name = try box.value(.name, or: "")
-        names = try box.value(.names, or: Names())
-        files = try box.value(.files, or: Files())
-        login = try box.value(.login, or: "")
-        relay = try box.value(.relay, or: Relay())
-        ruleExample = try box.value(.ruleExample, or: "")
-        caps = try box.value(.caps, or: Caps())
-        permissionModes = try box.value(.permissionModes, or: [])
-        defaultMode = try box.value(.defaultMode, or: "")
-        toolPermissions = try box.value(.toolPermissions, or: [])
-        subagentModels = try box.value(.subagentModels, or: [])
-        tools = try box.value(.tools, or: [])
-    }
 }
 
-extension HarnessInfo.Names {
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        title = try box.value(.title, or: "")
-        short = try box.value(.short, or: "")
-        cli = try box.value(.cli, or: "")
-        command = try box.value(.command, or: "")
-    }
-}
-
-extension HarnessInfo.Files {
+extension HarnessInfo.Files: ZeroValue {
     enum CodingKeys: String, CodingKey {
         case instructions, agents, skills
         case memoryIndex = "memory_index"
         case configDir = "config_dir"
     }
 
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        instructions = try box.value(.instructions, or: "")
-        memoryIndex = try box.value(.memoryIndex, or: "")
-        configDir = try box.value(.configDir, or: "")
-        agents = try box.value(.agents, or: "")
-        skills = try box.value(.skills, or: "")
-    }
+    static var zero: Self { Self() }
 }
 
-extension HarnessInfo.Relay {
+extension HarnessInfo.Relay: ZeroValue {
     enum CodingKeys: String, CodingKey {
         case keyHint = "key_hint"
         case urlOptional = "url_optional"
     }
 
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        keyHint = try box.value(.keyHint, or: "")
-        urlOptional = try box.value(.urlOptional, or: false)
-    }
+    static var zero: Self { Self() }
 }
 
-extension HarnessInfo.Caps {
+extension HarnessInfo.Caps: ZeroValue {
     enum CodingKeys: String, CodingKey {
         case sandbox, effort, pages
         case mcpPanel = "mcp_panel"
@@ -235,44 +198,9 @@ extension HarnessInfo.Caps {
         case effortLevels = "effort_levels"
     }
 
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        mcpPanel = try box.value(.mcpPanel, or: false)
-        sandbox = try box.value(.sandbox, or: false)
-        autoCompact = try box.value(.autoCompact, or: false)
-        contextWindow = try box.value(.contextWindow, or: false)
-        autoMemory = try box.value(.autoMemory, or: false)
-        ruleFiles = try box.value(.ruleFiles, or: false)
-        skillToggle = try box.value(.skillToggle, or: false)
-        toolPermission = try box.value(.toolPermission, or: false)
-        subagentEffort = try box.value(.subagentEffort, or: false)
-        autoTitle = try box.value(.autoTitle, or: false)
-        effort = try box.value(.effort, or: "")
-        effortLevels = try box.value(.effortLevels, or: [])
-        pages = try box.value(.pages, or: [])
-    }
+    static var zero: Self { Self() }
 }
 
-extension HarnessInfo.Option {
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        value = try box.value(.value, or: "")
-        label = try box.value(.label, or: "")
-    }
-}
-
-extension HarnessInfo.Tool {
-    init(from decoder: any Decoder) throws {
-        let box = try decoder.container(keyedBy: CodingKeys.self)
-        name = try box.value(.name, or: "")
-        label = try box.value(.label, or: "")
-        common = try box.value(.common, or: false)
-    }
-}
-
-extension KeyedDecodingContainer {
-    /// key 的值；缺了或为 null 时是 fallback。
-    func value<T: Decodable>(_ key: Key, or fallback: T) throws -> T {
-        try decodeIfPresent(T.self, forKey: key) ?? fallback
-    }
+extension HarnessInfo.Names: ZeroValue {
+    static var zero: Self { Self() }
 }

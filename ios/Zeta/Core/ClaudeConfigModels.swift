@@ -22,6 +22,46 @@ extension KeyedDecodingContainer {
     }
 }
 
+/// 有零值的类型：Zeroed 在字段缺了或为 null 时用它。
+protocol ZeroValue {
+    static var zero: Self { get }
+}
+
+extension String: ZeroValue {
+    static var zero: String { "" }
+}
+
+extension Bool: ZeroValue {
+    static var zero: Bool { false }
+}
+
+extension Array: ZeroValue {
+    static var zero: Array { [] }
+}
+
+/// 解缺省或 null 的字段成零值（同 OrEmpty，不只管数组）：比自己新的核心可能少给认识的字段（工具描述，Harnesses.swift）。
+@propertyWrapper
+struct Zeroed<Value: ZeroValue & Decodable>: Decodable {
+    var wrappedValue: Value
+
+    init(wrappedValue: Value) { self.wrappedValue = wrappedValue }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        wrappedValue = container.decodeNil() ? .zero : try container.decode(Value.self)
+    }
+}
+
+extension Zeroed: Sendable where Value: Sendable {}
+extension Zeroed: Equatable where Value: Equatable {}
+extension Zeroed: Hashable where Value: Hashable {}
+
+extension KeyedDecodingContainer {
+    func decode<T: ZeroValue & Decodable>(_ type: Zeroed<T>.Type, forKey key: Key) throws -> Zeroed<T> {
+        try decodeIfPresent(type, forKey: key) ?? Zeroed(wrappedValue: .zero)
+    }
+}
+
 /// 不看内容的结果（只要成没成）。
 struct Ignored: Decodable, Sendable {
     init(from decoder: any Decoder) throws {}

@@ -20,10 +20,9 @@ enum HarnessIcon {
 
 /// 会话行首固定宽度的工具图标：Claude Code 与 Antigravity 对等标出，活跃会话右下角带绿色活态点。
 struct HarnessMark: View {
-    @Environment(AppModel.self) private var model
     let harness: String
-    /// 会话所在的设备：读那台的工具描述给读屏说名字
-    let backend: String
+    /// 读屏说的工具名（那台设备工具描述里的 names.title），由父视图取好传进来，图标本身不订阅状态
+    let title: String
     let live: Bool
 
     var body: some View {
@@ -51,7 +50,7 @@ struct HarnessMark: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(model.harness(harness, on: backend).names.title)
+        .accessibilityLabel(title)
     }
 }
 
