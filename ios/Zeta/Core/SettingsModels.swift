@@ -40,11 +40,8 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
     /// 设备选用的直连登录密钥（"" 为自动，"zeta" 为 Zeta 密钥，或导入密钥编号）。
     var key: String { rawKey ?? "" }
 
-    /// 这台设备新建对话默认用的工具，缺省回退 "claude"。
-    var defaultHarness: String {
-        guard let rawDefaultHarness, !rawDefaultHarness.isEmpty else { return Harness.claude }
-        return rawDefaultHarness
-    }
+    /// 这台设备新建对话默认用的工具，没写时是默认工具。
+    var defaultHarness: String { Harness.named(rawDefaultHarness) }
 
     /// 首页那一行右边写的：断开、中转名或额度已用比例。
     var hint: String {
@@ -52,13 +49,12 @@ struct DeviceInfo: Decodable, Sendable, Identifiable, Hashable {
         return Self.formatHint(relay: relay, used: used)
     }
 
-    /// 指定工具的中转名或额度已用比例。
+    /// 指定工具的中转名或额度已用比例（devices 的结果按工具名分字段给）。
     func hint(for harness: String) -> String {
         if off { return "" }
-        if harness == Harness.agy {
-            return Self.formatHint(relay: agyRelay ?? "", used: agyUsed ?? -1)
-        }
-        return Self.formatHint(relay: claudeRelay ?? "", used: claudeUsed ?? -1)
+        let fields = [Harness.claude: (claudeRelay, claudeUsed), Harness.agy: (agyRelay, agyUsed)]
+        let (relayName, usedShare) = fields[harness] ?? (nil, nil)
+        return Self.formatHint(relay: relayName ?? "", used: usedShare ?? -1)
     }
 
     private static func formatHint(relay: String, used: Int) -> String {

@@ -110,7 +110,8 @@ enum PermLabels {
     }
 
     /// 确认框里的说明：按表列出会加、会删的规则；关掉全部内置工具时另外说清后果。
-    static func bulkMessage(_ change: BulkChange, warn: Bool, harness: String = Harness.claude) -> String {
+    /// tool 是工具的名字（描述的 names.title）。
+    static func bulkMessage(_ change: BulkChange, warn: Bool, tool: String) -> String {
         var lines: [String] = []
         let separator = String(localized: "、")
         for behavior in ConfigLabels.behaviors {
@@ -130,7 +131,7 @@ enum PermLabels {
             }
         }
         if warn {
-            lines.append("\n" + String(localized: "关闭后，\(Harness.name(harness)) 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"))
+            lines.append("\n" + String(localized: "关闭后，\(tool) 将无法读写文件或执行命令，仅能对话与使用 MCP 工具。"))
         }
         return lines.joined(separator: "\n")
     }
@@ -180,7 +181,7 @@ struct BulkButtons: View {
             }
         } message: { enable in
             Text(PermLabels.bulkMessage(
-                enable ? pair.enable : pair.disable, warn: !enable && server == nil, harness: store.calls.harness
+                enable ? pair.enable : pair.disable, warn: !enable && server == nil, tool: store.calls.info.names.title
             ))
         }
     }

@@ -49,13 +49,14 @@ struct SkillsView: View {
                         }
                     }
                 } header: {
-                    Text(calls.isAgy
-                        ? "其他目录 · \(String(synced.count))"
-                        : "账号同步 · \(String(synced.count))")
+                    // 能单独启停 Skill 的工具（Claude Code），这一段是账号同步来的（带启停状态）；其余是别的目录里只读的
+                    Text(calls.info.caps.skillToggle
+                        ? "账号同步 · \(String(synced.count))"
+                        : "其他目录 · \(String(synced.count))")
                 } footer: {
-                    Text(calls.isAgy
-                        ? "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能，此处仅支持查看。"
-                        : "在 claude.ai 中管理，此处仅支持查看。")
+                    Text(calls.info.caps.skillToggle
+                        ? "在 claude.ai 中管理，此处仅支持查看。"
+                        : "来自工作区 .agents/skills、~/.agents/skills 与已启用插件的只读技能，此处仅支持查看。")
                 }
             }
         }
@@ -88,7 +89,7 @@ struct SkillsView: View {
                 if data.user.isEmpty {
                     TitledRow(
                         title: String(localized: "暂无 Skill"),
-                        summary: String(localized: "从 ZIP 导入，或让 \(Harness.name(calls.harness)) 生成"))
+                        summary: String(localized: "从 ZIP 导入，或让 \(calls.info.names.title) 生成"))
                 }
                 ForEach(data.user, id: \.name) { skill in
                     row(skill)
@@ -99,9 +100,10 @@ struct SkillsView: View {
         } header: {
             Text("用户安装 · \(String(data?.user.count ?? 0))")
         } footer: {
-            Text(calls.isAgy
-                ? "安装在 ~/.gemini/config/skills。Antigravity 不支持单个技能开关，增删通过导入或删除完成。"
-                : "安装在 ~/.claude/skills。关闭后文件仍会保留，但 Claude 不再调用；修改对之后新建的对话生效。")
+            let info = calls.info
+            Text(info.caps.skillToggle
+                ? String(localized: "安装在 \(info.files.skills)。关闭后文件仍会保留，但 \(info.names.short) 不再调用；修改对之后新建的对话生效。")
+                : String(localized: "安装在 \(info.files.skills)。\(info.names.title) 不支持单个技能开关，增删通过导入或删除完成。"))
         }
     }
 
@@ -111,14 +113,14 @@ struct SkillsView: View {
         let summary = skill.valid
             ? ConfigLabels.clip(Self.orNone(skill.description), 90) : String(localized: "缺少 SKILL.md")
         let detail = skill.valid ? Self.orNone(skill.description)
-            : String(localized: "此文件夹缺少 SKILL.md，\(Harness.name(calls.harness)) 不会将其识别为 Skill。")
+            : String(localized: "此文件夹缺少 SKILL.md，\(calls.info.names.title) 不会将其识别为 Skill。")
         Group {
-            if calls.isAgy {
-                TitledRow(title: title, summary: summary)
-            } else {
+            if calls.info.caps.skillToggle {
                 Toggle(isOn: Binding { skill.enabled } set: { setEnabled(skill, $0) }) {
                     TitledRow(title: title, summary: summary)
                 }
+            } else {
+                TitledRow(title: title, summary: summary)
             }
         }
         .contextMenu {
@@ -170,7 +172,7 @@ struct SkillsView: View {
                 }
                 let title = result.replaced ? String(localized: "已替换") : String(localized: "已安装")
                 let message = result.enabled
-                    ? String(localized: "“\(result.name)”已安装，\(Harness.name(calls.harness)) 将按需调用。")
+                    ? String(localized: "“\(result.name)”已安装，\(calls.info.names.title) 将按需调用。")
                     : String(localized: "“\(result.name)”已安装，但当前处于停用状态，开启开关后方可使用。")
                 failure = ConfigFailure(title: title, message: message)
                 await load()

@@ -67,8 +67,8 @@ struct DeviceSettingsView: View {
                 loginKeyPicker(info)
             }
             Picker("新对话默认工具", selection: defaultHarnessBinding(info)) {
-                ForEach(Harness.all, id: \.self) { item in
-                    Text(Harness.name(item)).tag(item)
+                ForEach(model.harnesses(on: id), id: \.name) { item in
+                    Text(item.names.title).tag(item.name)
                 }
             }
         } footer: {
@@ -89,8 +89,8 @@ struct DeviceSettingsView: View {
         let tool = selectedHarness ?? info.defaultHarness
         return Section {
             Picker("管理的工具", selection: Binding { tool } set: { selectedHarness = $0 }) {
-                ForEach(Harness.all, id: \.self) { item in
-                    Text(Harness.name(item)).tag(item)
+                ForEach(model.harnesses(on: id), id: \.name) { item in
+                    Text(item.names.title).tag(item.name)
                 }
             }
             .pickerStyle(.segmented)
@@ -103,7 +103,7 @@ struct DeviceSettingsView: View {
             NavigationLink {
                 ClaudeConfigView(backend: id, harness: tool)
             } label: {
-                Text(tool == Harness.agy ? "Antigravity 配置" : "Claude Code 配置")
+                Text("\(model.harness(tool, on: id).names.title) 配置")
             }
             .disabled(info.off)
         } header: {

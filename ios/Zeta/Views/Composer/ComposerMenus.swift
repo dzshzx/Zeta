@@ -4,18 +4,20 @@ import SwiftUI
 struct HarnessMenu: View {
     @Environment(AppModel.self) private var model
     let harness: String
+    /// 新对话所在的设备：列那台能用的工具
+    let backend: String
 
     var body: some View {
         Menu {
             Picker("对话工具", selection: choice) {
-                ForEach(Harness.all, id: \.self) { item in
-                    Text(Harness.name(item)).tag(item)
+                ForEach(model.harnesses(on: backend), id: \.name) { item in
+                    Text(item.names.title).tag(item.name)
                 }
             }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: harness == Harness.agy ? "sparkles" : "terminal")
-                Text(Harness.name(harness))
+                Image(systemName: HarnessIcon(harness).symbol)
+                Text(model.harness(harness, on: backend).names.title)
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.caption2)
                     .foregroundStyle(.secondary)

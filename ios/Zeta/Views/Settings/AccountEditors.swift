@@ -6,12 +6,13 @@ struct LoginSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let id: String
-    var harness = Harness.claude
+    let harness: String
     let login: LoginState?
     let working: String
     @State private var code = ""
 
-    private var isAgy: Bool { harness == Harness.agy }
+    /// 粘贴的是回调网址或授权码（不是带 # 的授权码）
+    private var codeOrURL: Bool { model.harness(harness, on: id).login == HarnessInfo.loginCodeOrURL }
 
     var body: some View {
         NavigationStack {
@@ -26,12 +27,12 @@ struct LoginSheet: View {
                     } header: {
                         Text("授权网址")
                     } footer: {
-                        Text(isAgy
+                        Text(codeOrURL
                             ? "打开页面后，使用 Google 账号登录并授权；完成后复制页面显示的授权码，或复制跳转后的完整回调网址。"
                             : "打开页面后，使用要添加的账号登录并授权，随后获取页面显示的授权码。")
                     }
                     Section {
-                        TextField(isAgy ? String(localized: "授权码或回调网址") : String(localized: "授权码"),
+                        TextField(codeOrURL ? String(localized: "授权码或回调网址") : String(localized: "授权码"),
                                   text: $code, axis: .vertical)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -41,14 +42,14 @@ struct LoginSheet: View {
                         }
                         .disabled(!working.isEmpty || code.trimmingCharacters(in: .whitespaces).isEmpty)
                     } header: {
-                        Text(isAgy ? "授权码或回调网址" : "授权码")
+                        Text(codeOrURL ? "授权码或回调网址" : "授权码")
                     } footer: {
                         if !login.notice.isEmpty {
                             Text(login.notice).foregroundStyle(.red)
                         } else if !working.isEmpty {
                             Text(working)
                         } else {
-                            Text(isAgy
+                            Text(codeOrURL
                                 ? "粘贴授权码，或粘贴包含 code= 的完整回调网址（http://localhost…）。"
                                 : "将授权页面显示的完整授权码粘贴到此处，中间包含一个 #。")
                         }
@@ -84,7 +85,7 @@ struct RelayEditor: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let id: String
-    var harness = Harness.claude
+    let harness: String
     let start: RelayEditing
     let draft: RelayDraft?
     let working: String
@@ -94,7 +95,7 @@ struct RelayEditor: View {
     @State private var defaultModel = ""
     @State private var showKey = false
 
-    private var isAgy: Bool { harness == Harness.agy }
+    private var relay: HarnessInfo.Relay { model.harness(harness, on: id).relay }
 
     var body: some View {
         NavigationStack {
@@ -102,14 +103,14 @@ struct RelayEditor: View {
                 Section {
                     TextField("名称", text: $name).disabled(!start.create)
                     TextField(
-                        isAgy ? String(localized: "地址（可选，https://…）") : String(localized: "地址（https://…）"),
+                        relay.urlOptional ? String(localized: "地址（可选，https://…）") : String(localized: "地址（https://…）"),
                         text: $baseUrl
                     )
                     .keyboardType(.URL)
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         if !start.create { Text("添加后无法修改名称。") }
-                        if isAgy { Text("留空时直连 Google 官方 Gemini 接口；使用自定义接入点时再填写地址。") }
+                        if relay.urlOptional { Text("留空时直连官方接口；使用自定义接入点时再填写地址。") }
                     }
                 }
                 .textInputAutocapitalization(.never)
@@ -157,9 +158,7 @@ struct RelayEditor: View {
             Text("密钥")
         } footer: {
             if !keyEditable {
-                Text(isAgy
-                    ? "该中转的密钥不由 Zeta 保存，请在设备上的配置中修改。"
-                    : "该中转的密钥不由 Zeta 保存，请在设备的 claude-switch 配置中修改。")
+                Text("该中转的密钥不由 Zeta 保存，请在设备上的配置中修改。")
             }
         }
     }
@@ -216,7 +215,7 @@ struct RelayEditor: View {
 
     private var keyPlaceholder: String {
         if !start.create, draft?.hasKey == true { return String(localized: "已保存，留空则保持不变") }
-        return isAgy ? String(localized: "Gemini API 密钥") : String(localized: "API 密钥")
+        return relay.keyHint.isEmpty ? String(localized: "API 密钥") : String(localized: "API 密钥（\(relay.keyHint)）")
     }
 
     private func push() {

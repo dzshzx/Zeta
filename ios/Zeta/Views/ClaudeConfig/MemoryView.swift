@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// 记忆与规则（同桌面版 memory.go）：Claude Code 读写 ~/.claude/CLAUDE.md 与各项目自动记忆；
-/// Antigravity 读写全局规则 ~/.gemini/config/rules 与工作区的 AGENTS.md、.agents/rules。
+/// 记忆与规则（同桌面版 memory.go）：有自动记忆的工具读写用户指令（如 ~/.claude/CLAUDE.md）与各项目自动记忆；
+/// 列规则文件的（描述的 caps.ruleFiles，Antigravity）读写全局规则 ~/.gemini/config/rules 与工作区的 AGENTS.md、.agents/rules。
 struct MemoryView: View {
     let calls: ConfigCalls
     let cwd: String
@@ -10,7 +10,9 @@ struct MemoryView: View {
     @State private var working = false
     @State private var failure: ConfigFailure?
 
-    private var isAgy: Bool { calls.isAgy }
+    private var info: HarnessInfo { calls.info }
+    /// 这一页列的是规则文件，不是自动记忆
+    private var rules: Bool { info.caps.ruleFiles }
 
     var body: some View {
         Form {
@@ -29,26 +31,32 @@ struct MemoryView: View {
                     LoadingRow()
                 }
             } header: {
-                Text(isAgy ? "全局规则" : "用户指令")
+                Text(rules ? "全局规则" : "用户指令")
             } footer: {
-                Text(isAgy
-                    ? "~/.gemini/config/rules/AGENTS.md 存放所有工作区通用的全局规则。修改对之后新建的对话生效。"
-                    : "~/.claude/CLAUDE.md 用于存放写给 Claude 的长期指令，所有项目通用。修改对之后新建的对话生效。")
+                Text(rules
+                    ? String(localized: "~/.gemini/config/rules/AGENTS.md 存放所有工作区通用的全局规则。修改对之后新建的对话生效。")
+                    : String(localized: """
+                        \(info.files.configDir)/\(info.files.instructions) 用于存放写给 \(info.names.short) 的长期指令，\
+                        所有项目通用。修改对之后新建的对话生效。
+                        """))
             }
             Section {
                 if let data { autoMemoryRows(data) } else { LoadingRow() }
             } header: {
-                Text(isAgy ? "工作区与规则目录" : "自动记忆")
+                Text(rules ? "工作区与规则目录" : "自动记忆")
             } footer: {
-                Text(isAgy
-                    ? "工作区根目录的 AGENTS.md（或 GEMINI.md）和 .agents/rules 下的 .md 规则文件。"
-                    : "Claude 会在对话中自动记录你的偏好、纠正内容与项目背景。此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。")
+                Text(rules
+                    ? String(localized: "工作区根目录的 AGENTS.md（或 GEMINI.md）和 .agents/rules 下的 .md 规则文件。")
+                    : String(localized: """
+                        \(info.names.short) 会在对话中自动记录你的偏好、纠正内容与项目背景。\
+                        此开关对所有项目生效；关闭后不再读写，已有记忆仍会保留。
+                        """))
             }
-            if let data, data.index != nil || isAgy {
+            if let data, data.index != nil || rules {
                 filesSection(data)
             }
         }
-        .navigationTitle(isAgy ? "规则" : "记忆")
+        .navigationTitle(rules ? "规则" : "记忆")
         .task { await load() }
         .refreshable { await load() }
         .configFailure($failure)
@@ -70,15 +78,15 @@ struct MemoryView: View {
     }
 
     private func instructions(_ data: MemoryPage) -> ConfigDocumentRef {
-        let file = Self.fileName(data.instructions.path, fallback: isAgy ? "AGENTS.md" : "CLAUDE.md")
+        let file = Self.fileName(data.instructions.path, fallback: info.files.instructions)
         return ConfigDocumentRef(
             path: data.instructions.path,
-            title: isAgy ? String(localized: "全局规则") : String(localized: "用户指令"), file: file,
+            title: rules ? String(localized: "全局规则") : String(localized: "用户指令"), file: file,
             placeholder: String(localized: "例如：使用中文回复；主要技术栈为 Go；修改代码前先说明方案"))
     }
 
     @ViewBuilder private func autoMemoryRows(_ data: MemoryPage) -> some View {
-        if !isAgy {
+        if info.caps.autoMemory {
             Toggle(isOn: Binding { data.autoMemory && !data.forcedOff } set: { setAuto($0) }) {
                 TitledRow(
                     title: String(localized: "启用自动记忆"),
@@ -93,7 +101,7 @@ struct MemoryView: View {
                 TitledRow(title: String(localized: "记忆目录"), summary: data.customDir)
             }
         } else if !data.projects.isEmpty {
-            Picker(isAgy ? "范围" : "项目", selection: Binding { data.selected } set: { key in
+            Picker(rules ? "范围" : "项目", selection: Binding { data.selected } set: { key in
                 project = key
                 reload()
             }) {
@@ -103,13 +111,14 @@ struct MemoryView: View {
             }
         }
         if let index = data.index {
-            let file = Self.fileName(index.path, fallback: isAgy ? "AGENTS.md" : "MEMORY.md")
+            // 列规则文件时索引是工作区根上的项目指令文件
+            let file = Self.fileName(index.path, fallback: rules ? info.files.instructions : info.files.memoryIndex)
             NavigationLink {
                 DocumentView(
                     calls: calls,
                     document: ConfigDocumentRef(
                         path: index.path, title: file, file: file,
-                        placeholder: isAgy
+                        placeholder: rules
                             ? String(localized: "此工作区的项目规则与约定")
                             : String(localized: "一行一条记忆：- [标题](文件名.md) — 一句话说明")),
                     changed: reload)
@@ -126,20 +135,20 @@ struct MemoryView: View {
     }
 
     private func indexSummary(exists: Bool) -> String {
-        if isAgy {
+        if rules {
             return exists ? String(localized: "工作区根规则") : String(localized: "工作区根规则（尚未创建）")
         }
         return exists ? String(localized: "记忆索引") : String(localized: "记忆索引（尚未创建）")
     }
 
     private func filesSection(_ data: MemoryPage) -> some View {
-        Section(isAgy ? "规则文件 · \(String(data.files.count))" : "记忆 · \(String(data.files.count))") {
+        Section(rules ? "规则文件 · \(String(data.files.count))" : "记忆 · \(String(data.files.count))") {
             if data.files.isEmpty {
                 TitledRow(
-                    title: isAgy ? String(localized: "此目录暂无规则文件") : String(localized: "此项目暂无记忆"),
-                    summary: isAgy
+                    title: rules ? String(localized: "此目录暂无规则文件") : String(localized: "此项目暂无记忆"),
+                    summary: rules
                         ? String(localized: "此目录下的 .md 规则文件将显示在此处")
-                        : String(localized: "让 Claude 记住的内容会显示在此处"))
+                        : String(localized: "让 \(info.names.short) 记住的内容会显示在此处"))
             }
             ForEach(data.files, id: \.path) { file in
                 let name = file.name.isEmpty ? file.fileName : file.name
@@ -247,14 +256,14 @@ struct DocumentView: View {
             Button("放弃", role: .destructive) { dismiss() }
         }
         .confirmationDialog(
-            calls.isAgy ? "删除这个规则文件" : "删除这条记忆",
+            calls.info.caps.ruleFiles ? "删除这个规则文件" : "删除这条记忆",
             isPresented: $deleting, titleVisibility: .visible
         ) {
             Button("删除", role: .destructive) { delete() }
         } message: {
-            Text(calls.isAgy
+            Text(calls.info.caps.ruleFiles
                 ? "删除 \(document.file)？删除后无法恢复。"
-                : "删除 \(document.file) 并从 MEMORY.md 中移除对应条目？删除后无法恢复。")
+                : "删除 \(document.file) 并从 \(calls.info.files.memoryIndex) 中移除对应条目？删除后无法恢复。")
         }
         .configFailure($failure)
     }

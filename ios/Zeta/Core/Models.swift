@@ -23,6 +23,8 @@ struct Device: Decodable, Sendable, Identifiable, Hashable {
     let home: String
     let off: Bool
     let fingerprint: String
+    /// 这台的工具描述（叫法已按界面语言说好）；旧中枢没有时为 nil
+    let harnesses: [HarnessInfo]?
 }
 
 struct SessionRow: Decodable, Sendable, Hashable {
@@ -49,12 +51,8 @@ struct SessionRow: Decodable, Sendable, Hashable {
 
     /// 存着的没发出的草稿的一行预览，没有时为空。
     var draft: String { rawDraft ?? "" }
-    /// 会话所属的工具，缺省回退 "claude"。
-    var harness: String {
-        guard let rawHarness, !rawHarness.isEmpty else { return Harness.claude }
-        return rawHarness
-    }
-    var isAgy: Bool { harness == Harness.agy }
+    /// 会话所属的工具，没写时是默认工具。
+    var harness: String { Harness.named(rawHarness) }
     /// 在各台设备之间不重的键。
     var key: String { backend + "/" + id }
     var updatedAt: Date { Date(timeIntervalSince1970: TimeInterval(updated) / 1000) }
@@ -102,11 +100,7 @@ struct ChatState: Decodable, Sendable {
     /// 撤回放回输入框、还没取走的那条；换了一条时输入栏调 composer.take_recalled 取进来。
     let recalled: RecalledMessage?
 
-    var harness: String {
-        guard let rawHarness, !rawHarness.isEmpty else { return Harness.claude }
-        return rawHarness
-    }
-    var isAgy: Bool { harness == Harness.agy }
+    var harness: String { Harness.named(rawHarness) }
 
     enum CodingKeys: String, CodingKey {
         case backend, session, title, device, cwd, off, opening, problem, connected, busy, blocked

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Subagent（同桌面版 agents.go）：~/.claude/agents 下每个 .md 是一个，前言写名称、什么时候用、模型、思考强度、工具，正文是系统提示词。
-/// 思考强度（effort）只有 Claude Code 的有，Antigravity 的编辑页不显示这一行。
+/// Subagent（同桌面版 agents.go）：工具的 Subagent 目录（描述的 files.agents）下每个 .md 是一个，前言写名称、什么时候用、模型、
+/// 思考强度、工具，正文是系统提示词。模型的选项、常用工具和它们的叫法都取工具描述；能设思考强度的（caps.subagentEffort）才有那一行。
 struct AgentsView: View {
     let calls: ConfigCalls
     @State private var list: [Subagent] = []
@@ -16,14 +16,14 @@ struct AgentsView: View {
                 } else if list.isEmpty {
                     TitledRow(
                         title: String(localized: "暂无自定义 Subagent"),
-                        summary: String(localized: "可让 \(Harness.name(calls.harness)) 生成，或点击右上角“新建”"))
+                        summary: String(localized: "可让 \(calls.info.names.title) 生成，或点击右上角“新建”"))
                 }
                 ForEach(list, id: \.file) { agent in
                     NavigationLink {
                         AgentEditView(calls: calls, original: agent, changed: reload)
                     } label: {
                         LabeledContent {
-                            Text(AgentDraft.modelLabel(agent.model))
+                            Text(calls.info.modelLabel(agent.model))
                         } label: {
                             TitledRow(
                                 title: agent.name.isEmpty ? agent.file : agent.name,
@@ -34,9 +34,8 @@ struct AgentsView: View {
             } header: {
                 Text("自定义 Subagent · \(String(list.count))")
             } footer: {
-                Text(calls.isAgy
-                    ? "保存在 ~/.gemini/config/agents，所有项目通用。Antigravity 会根据“适用场景”自动委派，你也可以在对话中直接指定。"
-                    : "保存在 ~/.claude/agents，所有项目通用。Claude 会根据“适用场景”自动委派，你也可以在对话中直接指定。")
+                let info = calls.info
+                Text("保存在 \(info.files.agents)，所有项目通用。\(info.names.short) 会根据“适用场景”自动委派，你也可以在对话中直接指定。")
             }
         }
         .navigationTitle("Subagent")
@@ -68,7 +67,8 @@ struct AgentsView: View {
 
 /// 编辑页上的内容；tools 只在 allTools 为假时用。
 struct AgentDraft: Equatable {
-    var isAgy = false
+    /// 逐个勾选的常用工具（描述里 common 的），别的（比如 MCP 工具）写进「其他工具」
+    var builtinTools: [String] = []
     var name = ""
     var description = ""
     var model = ""
@@ -79,28 +79,12 @@ struct AgentDraft: Equatable {
     var checked: Set<String> = []
     var others = ""
 
-    /// 模型的选项：不写时跟随主对话的模型。
-    static let models = ["", "inherit", "sonnet", "opus", "haiku", "fable"]
-    static let agyModels = ["", "inherit", "flash_lite", "flash", "pro"]
-
-    /// 常用的内置工具；别的（比如 MCP 工具）写进「其他工具」。
-    static let commonTools = [
-        "Read", "Edit", "Write", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "NotebookEdit", "Skill"
-    ]
-    static let agyTools = [
-        "read_file", "edit_file", "write_file", "find_by_name", "grep_search",
-        "run_command", "search_web", "invoke_subagent", "ask_question", "update_steps"
-    ]
-
-    var builtinTools: [String] { isAgy ? Self.agyTools : Self.commonTools }
-
-    init(isAgy: Bool = false) {
-        self.isAgy = isAgy
+    init(builtinTools: [String]) {
+        self.builtinTools = builtinTools
     }
 
-    init(_ agent: Subagent, isAgy: Bool = false) {
-        self.isAgy = isAgy
-        let builtins = isAgy ? Self.agyTools : Self.commonTools
+    init(_ agent: Subagent, builtinTools builtins: [String]) {
+        builtinTools = builtins
         name = agent.name
         description = agent.description
         model = agent.model
@@ -145,40 +129,9 @@ struct AgentDraft: Equatable {
         return out
     }
 
-    static func modelLabel(_ model: String) -> String {
-        let labels = [
-            "": String(localized: "默认"),
-            "inherit": String(localized: "跟随主对话"),
-            "sonnet": "Sonnet",
-            "opus": "Opus",
-            "haiku": "Haiku",
-            "fable": "Fable",
-            "flash_lite": "Flash Lite",
-            "flash": "Flash",
-            "pro": "Pro"
-        ]
-        return labels[model.lowercased()] ?? model
-    }
-
     /// 思考强度的说法：空是「跟随会话」，不认得的照原值。
     static func effortLabel(_ effort: String) -> String {
         effort.isEmpty ? String(localized: "跟随会话") : ConfigLabels.effort(effort)
-    }
-
-    static func toolLabel(_ tool: String) -> String {
-        let labels = [
-            "Read": String(localized: "读取文件"),
-            "Edit": String(localized: "修改文件"),
-            "Write": String(localized: "新建或覆盖文件"),
-            "Glob": String(localized: "按文件名查找"),
-            "Grep": String(localized: "搜索文件内容"),
-            "Bash": String(localized: "执行命令"),
-            "WebFetch": String(localized: "抓取网页"),
-            "WebSearch": String(localized: "网络搜索"),
-            "NotebookEdit": String(localized: "编辑 Jupyter 笔记本"),
-            "Skill": String(localized: "使用 Skill")
-        ]
-        return labels[tool] ?? ToolLabels.title(tool)
     }
 }
 
@@ -188,7 +141,7 @@ struct AgentEditView: View {
     let original: Subagent?
     let changed: () -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var draft = AgentDraft()
+    @State private var draft = AgentDraft(builtinTools: [])
     @State private var started = false
     @State private var saving = false
     @State private var problem = ""
@@ -198,7 +151,7 @@ struct AgentEditView: View {
 
     private var dirty: Bool {
         guard let original else { return !draft.name.isEmpty || !draft.description.isEmpty || !draft.prompt.isEmpty }
-        return !draft.same(as: AgentDraft(original, isAgy: calls.isAgy))
+        return !draft.same(as: AgentDraft(original, builtinTools: calls.info.commonTools))
     }
 
     var body: some View {
@@ -218,13 +171,13 @@ struct AgentEditView: View {
             } header: {
                 Text("适用场景")
             } footer: {
-                Text("\(Harness.name(calls.harness)) 根据此说明决定是否委派任务，请明确描述其擅长领域。")
+                Text("\(calls.info.names.title) 根据此说明决定是否委派任务，请明确描述其擅长领域。")
             }
             Section {
                 Picker("模型", selection: $draft.model) {
-                    ForEach(modelValues, id: \.self) { Text(AgentDraft.modelLabel($0)).tag($0) }
+                    ForEach(modelValues, id: \.self) { Text(calls.info.modelLabel($0)).tag($0) }
                 }
-                if !calls.isAgy {
+                if calls.info.caps.subagentEffort {
                     Picker("思考强度", selection: $draft.effort) {
                         ForEach(effortValues, id: \.self) { Text(AgentDraft.effortLabel($0)).tag($0) }
                     }
@@ -249,7 +202,8 @@ struct AgentEditView: View {
         .toolbar { toolbar }
         .onAppear {
             if !started {
-                draft = original.map { AgentDraft($0, isAgy: calls.isAgy) } ?? AgentDraft(isAgy: calls.isAgy)
+                let builtins = calls.info.commonTools
+                draft = original.map { AgentDraft($0, builtinTools: builtins) } ?? AgentDraft(builtinTools: builtins)
                 started = true
             }
         }
@@ -267,14 +221,14 @@ struct AgentEditView: View {
     private var originalName: String { original?.name ?? "" }
 
     private var modelValues: [String] {
-        let base = calls.isAgy ? AgentDraft.agyModels : AgentDraft.models
+        let base = calls.info.subagentModels.map(\.value)
         return base.contains { $0.caseInsensitiveCompare(draft.model) == .orderedSame } ? base
             : base + [draft.model]
     }
 
-    /// 思考强度的选项：跟随会话加五档；文件里写的不在其中时加在最后，照原值显示。
+    /// 思考强度的选项：跟随会话加工具的几档；文件里写的不在其中时加在最后，照原值显示。
     private var effortValues: [String] {
-        let base = [""] + ConfigLabels.effortLevels
+        let base = [""] + calls.info.caps.effortLevels
         return base.contains(draft.effort) ? base : base + [draft.effort]
     }
 
@@ -289,7 +243,7 @@ struct AgentEditView: View {
                         draft.checked.formSymmetricDifference([tool])
                     } label: {
                         HStack {
-                            TitledRow(title: AgentDraft.toolLabel(tool), summary: tool)
+                            TitledRow(title: calls.info.toolLabel(tool), summary: tool)
                             Spacer()
                             if draft.checked.contains(tool) { Image(systemName: "checkmark").foregroundStyle(.tint) }
                         }

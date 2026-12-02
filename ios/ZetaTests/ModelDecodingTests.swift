@@ -149,4 +149,44 @@ struct ModelDecodingTests {
         #expect(failed.version.isEmpty)
         #expect(failed.output == "network error")
     }
+
+    /// 工具描述（方法 harnesses）：比自己新的核心多给的字段不解，没给的字段按零值；不认识的工具不列，按名字找时大小写、空白不算，
+    /// 空名字是默认工具。
+    @Test func harnessesIgnoreUnknown() throws {
+        let json = #"""
+            {"harnesses":[
+             {"name":"claude","names":{"title":"Claude Code","short":"Claude","cli":"Claude Code","command":"claude",
+              "emoji":"x"},"caps":{"mcp_panel":true,"effort":"fixed","effort_levels":["low","high"],"teleport":true},
+              "tools":[{"name":"Read","label":"读取文件","label_code":"toolRead","common":true},
+                       {"name":"Task","label":"子任务"}],
+              "subagent_models":[{"value":"","label":"默认"},{"value":"opus","label":"Opus"}],"future":{"a":1}},
+             {"name":"codex","names":{"title":"Codex"}},
+             {"name":"agy","names":{"title":"Antigravity"},"login":"code_or_url","relay":{"url_optional":true},
+              "caps":{"sandbox":true,"pages":["agy_settings","agy_later"]},"tools":null}
+            ]}
+            """#
+        let list = try JSONDecoder().decode(HarnessesReply.self, from: Data(json.utf8)).harnesses
+        #expect(list.count == 3)
+        #expect(HarnessInfo.known(list).map(\.name) == ["claude", "agy"])
+
+        let claude = try #require(HarnessInfo.find(list, " Claude "))
+        #expect(claude.caps.mcpPanel)
+        #expect(!claude.caps.sandbox)
+        #expect(claude.caps.effortLevels == ["low", "high"])
+        #expect(claude.commonTools == ["Read"])
+        #expect(claude.toolLabel("Task") == "子任务")
+        #expect(claude.toolLabel("mcp__github__create_issue") == "github · create_issue")
+        #expect(claude.toolLabel("Other") == "Other")
+        #expect(claude.modelLabel("OPUS") == "Opus")
+        #expect(claude.modelLabel("") == "默认")
+        #expect(claude.files.instructions.isEmpty)
+        #expect(HarnessInfo.find(list, "")?.name == "claude")
+
+        let agy = try #require(HarnessInfo.find(list, "agy"))
+        #expect(agy.login == HarnessInfo.loginCodeOrURL)
+        #expect(agy.relay.urlOptional)
+        #expect(agy.tools.isEmpty)
+        #expect(agy.caps.pages.compactMap(HarnessPage.init(rawValue:)) == [.agySettings])
+        #expect(HarnessInfo.find(list, "nope") == nil)
+    }
 }

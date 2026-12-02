@@ -5,14 +5,14 @@ import SwiftUI
 struct AccountsView: View {
     @Environment(AppModel.self) private var model
     let id: String
-    var harness = Harness.claude
+    let harness: String
     @State private var state: AccountsState?
     @State private var problem: String?
     @State private var switching: AccountRow?
     @State private var switchingRelay: Relay?
     @State private var editing: RelayEditing?
 
-    private var isAgy: Bool { harness == Harness.agy }
+    private var info: HarnessInfo { model.harness(harness, on: id) }
 
     private func params(_ extra: [String: any Sendable] = [:]) -> [String: any Sendable] {
         var all: [String: any Sendable] = ["id": id, "harness": harness]
@@ -35,7 +35,7 @@ struct AccountsView: View {
                 ProgressView()
             }
         }
-        .navigationTitle(isAgy ? "Antigravity 账号与额度" : "账号与额度")
+        .navigationTitle("\(info.names.title) 账号与额度")
         .task(id: harness) { model.perform("accounts.open", params()) }
         .task(id: "\(harness)/\(model.revision)") { await reload() }
         .onDisappear { model.perform("accounts.dismiss", params()) }
@@ -52,9 +52,7 @@ struct AccountsView: View {
         ) {
             Button("切换") { model.perform("relay.switch", params(["name": switchingRelay?.name ?? ""])) }
         } message: {
-            Text(isAgy
-                ? "此设备上的 Antigravity 将改用该中转的 Gemini API 密钥和地址；空闲的对话进程会先结束。"
-                : "此设备上的 Claude Code 将改用该中转的地址、密钥和默认模型；空闲的对话进程会先结束。")
+            Text("此设备上的 \(info.names.title) 将改用该中转的地址、密钥和默认模型；空闲的对话进程会先结束。")
         }
         .sheet(isPresented: loginShown) {
             LoginSheet(id: id, harness: harness, login: state?.login, working: state?.working ?? "")
@@ -134,9 +132,9 @@ struct AccountsView: View {
         } header: {
             Text("中转")
         } footer: {
-            Text(isAgy
-                ? "切换至中转后，此设备上的 Antigravity 将使用此处填写的 Gemini API 密钥（及可选地址）访问模型，不计入订阅额度。"
-                : "切换至中转后，此设备上的 Claude Code 将通过该地址和密钥访问模型，不计入订阅额度。")
+            Text(info.relay.urlOptional
+                ? "切换至中转后，此设备上的 \(info.names.title) 将使用此处填写的密钥（及可选地址）访问模型，不计入订阅额度。"
+                : "切换至中转后，此设备上的 \(info.names.title) 将通过该地址和密钥访问模型，不计入订阅额度。")
         }
     }
 
@@ -223,7 +221,7 @@ private struct RelayLabel: View {
             VStack(alignment: .leading) {
                 Text(relay.name)
                 if relay.baseUrl.isEmpty {
-                    Text("Google 官方 Gemini 接口").font(.caption).foregroundStyle(.secondary)
+                    Text("官方接口").font(.caption).foregroundStyle(.secondary)
                 } else {
                     Text(relay.baseUrl).font(.caption).foregroundStyle(.secondary)
                 }

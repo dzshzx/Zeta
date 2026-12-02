@@ -15,7 +15,7 @@ struct SubagentTests {
             """#)
         #expect(agent.effort == "low")
         #expect(agent.extraKeys == ["color"])
-        let draft = AgentDraft(agent)
+        let draft = AgentDraft(agent, builtinTools: ["Read"])
         #expect(draft.effort == "low")
         #expect(draft.params["effort"] as? String == "low")
         #expect(agent.params["effort"] as? String == "low")
@@ -27,13 +27,13 @@ struct SubagentTests {
             {"file":"a.md","name":"a","description":"d","model":"","effort":"turbo",
              "tools":["Read"],"prompt":"","extraKeys":null,"sha":"s"}
             """#)
-        #expect(AgentDraft(unknown).effort == "turbo")
+        #expect(AgentDraft(unknown, builtinTools: ["Read"]).effort == "turbo")
         #expect(AgentDraft.effortLabel("turbo") == "turbo")
         let old = try decode(#"""
             {"file":"a.md","name":"a","description":"d","model":"","tools":null,"prompt":"","extraKeys":null,"sha":"s"}
             """#)
         #expect(old.effort == nil)
-        #expect(AgentDraft(old).effort.isEmpty)
+        #expect(AgentDraft(old, builtinTools: ["Read"]).effort.isEmpty)
         #expect(old.params["effort"] as? String == "")
     }
 }

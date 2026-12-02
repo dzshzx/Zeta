@@ -26,7 +26,8 @@ final class ClaudeConfigStore {
     var failure: ConfigFailure?
     @ObservationIgnored private var modelsTask: Task<Void, Never>?
 
-    var isAgy: Bool { calls.isAgy }
+    /// 这台这个工具的描述。
+    var info: HarnessInfo { calls.info }
     var cliBusy: Bool { busyAction != nil }
     var cliNotInstalled: Bool { claudeLoaded && claudeVersion.isEmpty }
     var cliVersionLabel: String {
@@ -43,7 +44,7 @@ final class ClaudeConfigStore {
         cliNotInstalled ? String(localized: "安装") : String(localized: "更新")
     }
 
-    init(model: AppModel, backend: String, harness: String = Harness.claude) {
+    init(model: AppModel, backend: String, harness: String) {
         calls = ConfigCalls(model: model, backend: backend, harness: harness)
     }
 
@@ -147,15 +148,15 @@ final class ClaudeConfigStore {
         let action: CLIAction = cliNotInstalled ? .install : .update
         busyAction = action
         claudeNote = ""
-        let agy = isAgy
+        let names = info.names
         Task {
             defer { busyAction = nil }
             do {
                 let result = action == .install ? try await calls.installCLI() : try await calls.updateCLI()
                 claudeVersion = result.version
                 claudeNote = action == .install
-                    ? Self.installNote(result, isAgy: agy)
-                    : Self.note(result, isAgy: agy)
+                    ? Self.installNote(result, cli: names.cli)
+                    : Self.note(result, command: names.command)
                 if result.succeeded, !result.version.isEmpty {
                     await loadModels()
                 }
@@ -167,22 +168,20 @@ final class ClaudeConfigStore {
         }
     }
 
-    /// 安装完的一句话：成了说新版本，没成说输出的最后一行。
-    static func installNote(_ update: ClaudeUpdate, isAgy: Bool = false) -> String {
+    /// 安装完的一句话：成了说新版本，没成说输出的最后一行（没有输出时说 cli 安装失败）。
+    static func installNote(_ update: ClaudeUpdate, cli: String) -> String {
         if !update.succeeded || update.version.isEmpty {
-            let fallback = isAgy
-                ? String(localized: "Antigravity CLI 安装失败")
-                : String(localized: "Claude Code 安装失败")
+            let fallback = String(localized: "\(cli) 安装失败")
             let reason = update.output.nonEmptyLines.last ?? fallback
             return String(localized: "安装失败：\(reason)")
         }
         return String(localized: "已安装 \(update.version)")
     }
 
-    /// 更新完的一句话：成了说新旧版本，没成说 update 输出的最后一行。
-    static func note(_ update: ClaudeUpdate, isAgy: Bool = false) -> String {
+    /// 更新完的一句话：成了说新旧版本，没成说 update 输出的最后一行（没有输出时说 command update 执行失败）。
+    static func note(_ update: ClaudeUpdate, command: String) -> String {
         if !update.succeeded {
-            let fallback = isAgy ? String(localized: "agy update 执行失败") : String(localized: "claude update 执行失败")
+            let fallback = String(localized: "\(command) update 执行失败")
             let reason = update.output.nonEmptyLines.last ?? fallback
             return String(localized: "更新失败：\(reason)")
         }
@@ -193,9 +192,9 @@ final class ClaudeConfigStore {
         return String(localized: "已是最新")
     }
 
-    /// 给人看的模型名：清单里有就用清单的，没有按 ID 写。
+    /// 给人看的模型名：中转的清单里有就用清单的，没有按 ID 写。
     func modelName(_ id: String) -> String {
-        if models.source == "relay" || isAgy,
+        if models.source == "relay",
             let found = models.models.first(where: { $0.id == id || $0.value == id }) {
             return found.label
         }
