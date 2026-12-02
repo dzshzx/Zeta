@@ -66,7 +66,7 @@ import kotlinx.serialization.json.putJsonArray
  *   在前台还是后台都能加载、执行脚本、截图；截图是把它画进一张位图。
  * - 全应用一个而不是每个对话一个：工具组是无状态的单例（不知道是哪个对话在调），Cookie 本来就是整个 WebView 共用的；
  *   一个页面、一个入口，用户在设置里和聊天里打开看到的都是它。几个对话同时用时按先后排队执行。
- * - 接管：用户在浏览器页上点按（或用地址栏、前进后退）就是接管，Claude 的浏览器操作在 [awaitGate] 里等，交还或离开浏览器页后继续，
+ * - 接管：用户在浏览器页上点按（或用地址栏、前进后退）就是接管，Claude 的浏览器操作在 [BrowserGate.await] 里等，交还或离开浏览器页后继续，
  *   并在下一次结果的开头说一句“用户手动操作过，页面可能变了”。
  * - 安全：只开 http / https；不开文件和 content 访问；下载、弹窗、权限请求一律拦下，下一次结果里告诉 Claude。
  *
@@ -144,7 +144,7 @@ internal object AgentBrowser {
     /** 同一时间只执行一个 Claude 的浏览器操作。公平锁：几个对话一起用时按先后排队。 */
     private val op = ReentrantLock(true)
 
-    /** 接管的闸门：工具线程在 [awaitGate] 里等，主线程开关。 */
+    /** 接管的闸门：工具线程在 [BrowserGate.await] 里等，主线程开关。 */
     private val gate =
         BrowserGate(
             TimeUnit.MINUTES.toMillis(GATE_TIMEOUT_MINUTES),
@@ -162,7 +162,7 @@ internal object AgentBrowser {
         if (request == null) return toolFailure(problem ?: "参数不对")
         return op.withLock {
             // 用户接管着就先等着；排在别的调用后面时也是拿到锁以后再看，免得排队期间用户接管了却没等
-            awaitGate()?.let {
+            gate.await()?.let {
                 return@withLock toolFailure(it)
             }
             main.removeCallbacks(idleRelease)
@@ -600,9 +600,6 @@ internal object AgentBrowser {
     }
 
     // ---- 接管 ----
-
-    /** 用户接管着时等（工具线程上）。返回不该执行的原因，可以执行时返回 null。 */
-    private fun awaitGate(): String? = gate.await()
 
     private fun setControl(control: Boolean) {
         userControlling = control

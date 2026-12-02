@@ -288,23 +288,16 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 
 func artifactDocBody(c *ui.Context, d *artifactDoc) {
 	k := widget.Of(c)
-	if d.content.Kind == coreapi.ArtifactMarkdown {
-		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(func() {
-				d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
-				if d.content.Truncated {
-					ui.Text(c, locales.ChatArtifactTruncated(attach.FormatBytes(d.content.Size))).FontSize(widget.SizeBodyXS).
-						TextColor(k.Secondary).Padding(12, 0, 0, 0)
+	isMarkdown := d.content.Kind == coreapi.ArtifactMarkdown
+	renderBody := func() {
+		if isMarkdown {
+			d.md.ViewWithCodeWrap(c, d.content.Content, d.wrapLines).FillWidth()
+		} else {
+			for i, chunk := range d.chunks {
+				el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(13).LineHeight(1.5).TextColor(k.Text).Selectable()
+				if !d.wrapLines {
+					el.NoWrap()
 				}
-			})
-		})
-		return
-	}
-	renderText := func() {
-		for i, chunk := range d.chunks {
-			el := ui.Text(c.Key(i), chunk).Font(widget.Mono).FontSize(13).LineHeight(1.5).TextColor(k.Text).Selectable()
-			if !d.wrapLines {
-				el.NoWrap()
 			}
 		}
 		if d.content.Truncated {
@@ -312,9 +305,9 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 				TextColor(k.Secondary).Padding(12, 0, 0, 0)
 		}
 	}
-	if d.wrapLines {
+	if isMarkdown || d.wrapLines {
 		ui.Scroll(c.Key("artifact-doc")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(renderText)
+			ui.Column(c).FillWidth().MaxWidth(widget.PageWidth).AlignSelf(ui.Center).Padding(8, 32, 32, 32).Children(renderBody)
 		})
 		return
 	}
@@ -322,7 +315,7 @@ func artifactDocBody(c *ui.Context, d *artifactDoc) {
 		box := ui.ScrollBoth(c.Key("artifact-doc-nowrap")).Grow(1).MinHeight(0).FillWidth()
 		widget.Surface{Shape: widget.ShapeCard, Fill: k.Card, Edge: k.Divider}.Paint(box)
 		box.Children(func() {
-			ui.Column(c).Padding(16, 20).Children(renderText)
+			ui.Column(c).Padding(16, 20).Children(renderBody)
 		})
 	})
 }

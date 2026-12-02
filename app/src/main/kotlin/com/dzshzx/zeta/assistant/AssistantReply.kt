@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,6 +55,7 @@ import com.dzshzx.zeta.ui.chat.titleSaid
 import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
+import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -344,10 +346,10 @@ private fun WorkRow(item: WorkItem) {
             onClick = { expanded = !expanded },
         )
         AnimatedVisibility(visible = expanded, enter = FoldEnter, exit = FoldExit) {
-            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
-                item.steps.forEach { step ->
-                    // 悬浮窗没有 Miuix Scaffold，不能挂长按弹层；展开后仍可经路径条复制。
-                    WorkStepRow(step, onOpenSubagent = null, copyMenu = false)
+            // 悬浮窗没有 Miuix Scaffold，不能挂长按弹层；展开后仍可经路径条复制。
+            CompositionLocalProvider(LocalLongPressMenuEnabled provides false) {
+                Column(modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+                    item.steps.forEach { step -> WorkStepRow(step, onOpenSubagent = null) }
                 }
             }
         }

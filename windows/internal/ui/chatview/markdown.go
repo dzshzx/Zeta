@@ -62,7 +62,7 @@ func codeBlockFor(opts *markdown.Options) func(*ui.Context, *markdown.CodeBlockV
 				if widget.FlatToggleButton(c, widget.IconWrapText, wrapLabel, 32, 14, ws.wrapped).Clicked() {
 					ws.wrapped = !ws.wrapped
 				}
-				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code(), 32, 14, !b.Open)
+				widget.FlatCopyButton(c, copiedAt, locales.ChatCopyCode(), b.Code, 32, 14, !b.Open)
 			})
 			ui.Box(c).Height(1).Background(k.CodeEdge)
 			prev := opts.WrapCode
@@ -81,23 +81,28 @@ type Document struct {
 	ctx           *ui.Context
 }
 
+// DocumentLinkHandler 返回文档内 Markdown 链接回调：# 锚点跳到文内对应位置，其余走 OpenMarkdownLink。
+func DocumentLinkHandler(opts *markdown.Options, ctx **ui.Context) func(string) {
+	return func(raw string) {
+		if ctx == nil || *ctx == nil {
+			return
+		}
+		if strings.HasPrefix(raw, "#") {
+			opts.Anchor = raw
+			opts.AnchorVersion++
+			(*ctx).Invalidate()
+			return
+		}
+		OpenMarkdownLink(*ctx, raw, nil)
+	}
+}
+
 // NewDocument 建一个。
 func NewDocument() *Document {
 	d := &Document{}
 	d.opts.Theme = &d.theme
 	d.opts.CodeBlock = codeBlockFor(&d.opts)
-	d.opts.OnLink = func(raw string) {
-		if d.ctx == nil {
-			return
-		}
-		if strings.HasPrefix(raw, "#") {
-			d.opts.Anchor = raw
-			d.opts.AnchorVersion++
-			d.ctx.Invalidate()
-			return
-		}
-		OpenMarkdownLink(d.ctx, raw, nil)
-	}
+	d.opts.OnLink = DocumentLinkHandler(&d.opts, &d.ctx)
 	setMath(&d.opts, &d.theme, answerMathScale)
 	return d
 }

@@ -108,14 +108,14 @@ func ToggleIconButton(c *ui.Context, icon *ui.SVG, label string, active bool) ui
 
 // CopyIconButton 是工具栏上的复制图标按钮：点完在 1.5 秒内换成主题色对勾。
 func CopyIconButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, text, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+	return copyButton(c, copiedAt, label, func() string { return text }, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		return tintedIconButton(c, b, icon, shown, 32, 8, 18, Of(c).Text, copied, Of(c).Primary)
 	})
 }
 
-// FlatCopyButton 是平的圆形复制按钮（代码块顶栏）：点完在 1.5 秒内换成主题色对勾。
-func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label, text string, size, iconSize float32, enabled bool) ui.Element {
-	return copyButton(c, copiedAt, label, text, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
+// FlatCopyButton 是平的圆形复制按钮（代码块顶栏）：点完在 1.5 秒内换成主题色对勾；仅在点击时调 getText 取待复制文本。
+func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, size, iconSize float32, enabled bool) ui.Element {
+	return copyButton(c, copiedAt, label, getText, enabled, func(b ui.Element, icon *ui.SVG, shown string, copied bool) ui.Element {
 		k := Of(c)
 		return tintedIconButton(c, b, icon, shown, size, size/2, iconSize, k.Secondary, copied, k.Primary)
 	})
@@ -123,7 +123,7 @@ func FlatCopyButton(c *ui.Context, copiedAt *time.Time, label, text string, size
 
 const copiedFeedback = 1500 * time.Millisecond
 
-func copyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
+func copyButton(c *ui.Context, copiedAt *time.Time, label string, getText func() string, enabled bool, build func(ui.Element, *ui.SVG, string, bool) ui.Element) ui.Element {
 	var rem time.Duration
 	if !copiedAt.IsZero() {
 		rem = copiedFeedback - c.Now().Sub(*copiedAt)
@@ -135,7 +135,7 @@ func copyButton(c *ui.Context, copiedAt *time.Time, label, text string, enabled 
 	}
 	b := build(ui.ButtonBase(c).Disabled(!enabled), icon, shown, copied)
 	if b.Clicked() {
-		c.Services().WriteClipboard(text)
+		c.Services().WriteClipboard(getText())
 		*copiedAt = c.Now()
 		rem = copiedFeedback
 	}
