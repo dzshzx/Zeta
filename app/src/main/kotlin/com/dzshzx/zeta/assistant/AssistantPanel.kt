@@ -86,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
@@ -193,7 +194,7 @@ internal fun AssistantScreen(
     /** 屏幕下角的物理圆角半径（像素），唤起光效贴着它转弯；取不到时是 0。 */
     bottomCornerRadius: Float = 0f,
     /** 输入框空着时的占位提示。 */
-    inputHint: String = Strings.assistantInputHint("Claude"),
+    inputHint: String = Strings.assistantInputHint(Harnesses.shortTitle(Harnesses.DEFAULT)),
 ) {
     val colors = rememberAssistantColors()
     val motion = rememberPanelMotion()

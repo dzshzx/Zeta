@@ -904,69 +904,6 @@ object Strings {
     fun chatTodoDismiss(): String = catalog.say("chatTodoDismiss")
 
     /**
-     * 「新建任务：{subject}」
-     *
-     * TaskCreate 工具那一步的标题。
-     */
-    fun chatTodoCreate(subject: String): String = catalog.say("chatTodoCreate", mapOf("subject" to subject))
-
-    /**
-     * 「开始任务 #{id}」
-     *
-     * TaskUpdate 工具把任务改成进行中那一步的标题。
-     */
-    fun chatTodoStart(id: String): String = catalog.say("chatTodoStart", mapOf("id" to id))
-
-    /**
-     * 「完成任务 #{id}」
-     *
-     * TaskUpdate 工具把任务改成完成那一步的标题。
-     */
-    fun chatTodoComplete(id: String): String = catalog.say("chatTodoComplete", mapOf("id" to id))
-
-    /**
-     * 「删除任务 #{id}」
-     *
-     * TaskUpdate 工具删任务那一步的标题。
-     */
-    fun chatTodoDelete(id: String): String = catalog.say("chatTodoDelete", mapOf("id" to id))
-
-    /**
-     * 「更新任务 #{id}」
-     *
-     * TaskUpdate 工具别的改动那一步的标题。
-     */
-    fun chatTodoUpdate(id: String): String = catalog.say("chatTodoUpdate", mapOf("id" to id))
-
-    /**
-     * 「查看任务清单」
-     *
-     * TaskList 工具那一步的标题。
-     */
-    fun chatTodoListTool(): String = catalog.say("chatTodoListTool")
-
-    /**
-     * 「查看任务 #{id}」
-     *
-     * TaskGet 工具那一步的标题。
-     */
-    fun chatTodoGet(id: String): String = catalog.say("chatTodoGet", mapOf("id" to id))
-
-    /**
-     * 「更新任务清单」
-     *
-     * TodoWrite 工具那一步的标题。
-     */
-    fun chatTodoWrite(): String = catalog.say("chatTodoWrite")
-
-    /**
-     * 「更新任务清单（{count} 项）」
-     *
-     * TodoWrite 工具那一步的标题：清单有几项。
-     */
-    fun chatTodoWriteCount(count: Int): String = catalog.say("chatTodoWriteCount", mapOf("count" to count))
-
-    /**
      * 「立即插话」
      *
      * 排队消息右边的按钮（读屏说明）：不等这一轮结束，马上插进去。
@@ -14237,13 +14174,6 @@ object Strings {
      * 运行日志的类别：Zeta 应用本身。
      */
     fun diagTopicApp(): String = catalog.say("diagTopicApp")
-
-    /**
-     * 「Claude 进程」
-     *
-     * 运行日志的类别：Claude Code 进程的起停。
-     */
-    fun diagTopicClaude(): String = catalog.say("diagTopicClaude")
 
     /**
      * 「手机工具」

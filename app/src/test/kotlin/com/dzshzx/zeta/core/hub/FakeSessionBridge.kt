@@ -76,7 +76,7 @@ internal class FakeSessionBridge(
 
 /** 轻量内存 [DeviceHubBridge]，供不拉起真实 `zeta-hub` 的单测使用。 */
 internal open class FakeDeviceBridge : DeviceHubBridge {
-    override fun addProbed(token: String): Result<RemoteHost> =
+    override fun addProbed(token: String): Result<AddedHost> =
         Result.failure(UnsupportedOperationException("addProbed not stubbed"))
 
     override fun addDirect(
@@ -89,18 +89,20 @@ internal open class FakeDeviceBridge : DeviceHubBridge {
         claude: String,
         agy: String,
         system: String,
-    ): Result<RemoteHost> =
+    ): Result<AddedHost> =
         Result.success(
-            RemoteHost(
-                id = "r-" + UUID.randomUUID().toString().take(8),
-                customName = null,
-                target = target,
-                home = home,
-                defaultCwd = home,
-                via = via,
-                hostKey = hostKey,
-                hostname = hostname,
-                key = key.takeIf { via == RemoteHost.Via.Direct },
+            AddedHost(
+                RemoteHost(
+                    id = "r-" + UUID.randomUUID().toString().take(8),
+                    customName = null,
+                    target = target,
+                    home = home,
+                    defaultCwd = home,
+                    via = via,
+                    hostKey = hostKey,
+                    hostname = hostname,
+                    key = key.takeIf { via == RemoteHost.Via.Direct },
+                ),
             ),
         )
 

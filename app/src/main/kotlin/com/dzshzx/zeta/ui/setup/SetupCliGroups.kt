@@ -106,13 +106,13 @@ internal fun CliEnvGroup(
     }
 }
 
-/** Linux 环境页的「Antigravity CLI」一组：版本、安装或更新、账号、退出登录（[onLogout] 带上工具名）。 */
+/** Linux 环境页的「Antigravity CLI」一组：版本、安装或更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 internal fun AgyGroup(
     hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
     val harness = Harnesses.AGY
@@ -125,7 +125,7 @@ internal fun AgyGroup(
         updateEnabled = !maintenanceRunning && health != null,
         onInstall = hub.environment::installAgy,
         onUpdate = hub.environment::updateAgy,
-        onOpenLogin = onOpenLogin,
+        onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )
 }

@@ -2,7 +2,6 @@ package com.dzshzx.zeta.core
 
 import com.dzshzx.zeta.core.conv.ClaudeUpdate
 import com.dzshzx.zeta.core.conv.HostCpu
-import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.i18n.Strings
 import java.io.IOException
 import kotlinx.serialization.json.JsonArray
@@ -22,8 +21,8 @@ const val DEFAULT_CORE_TIMEOUT_MS = 30_000L
 private const val UPDATE_TIMEOUT_MS = 360_000L
 
 /**
- * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]（`config.*`、`diag.*`、`system.*`、
- * `storage.*`、`images.*` 及只读的 `sessions.image`、`sessions.export`、`conv.image`）。阻塞，别在主线程上调用。
+ * 经 Go 共用中枢 `zeta-hub` 的 `core` RPC 转发请求到主机 [backend]。能转哪些方法由中枢定（hub/mobile/routes.go 的
+ * `forwarded`），不在里面的中枢答出错，照常以 [ServeError] 抛出。阻塞，别在主线程上调用。
  */
 fun ConversationHub.callCore(
     backend: String,
@@ -32,9 +31,6 @@ fun ConversationHub.callCore(
     timeoutMs: Long = DEFAULT_CORE_TIMEOUT_MS,
 ): JsonElement? {
     val bridge = configBridge ?: throw ServeError(unavailableReason(backend))
-    if (!ConfigHubBridge.isForwardable(method)) {
-        throw ServeError("unsupported core method: $method")
-    }
     return bridge.callCore(backend, method, params, timeoutMs)
 }
 

@@ -39,7 +39,6 @@ enum class DiagLevel(val code: String) {
 enum class DiagTopic(val code: String) {
     App("app"),
     Env("env"),
-    Claude("claude"),
     Helper("helper"),
     Phone("phone"),
     Accessibility("a11y"),
@@ -51,7 +50,6 @@ enum class DiagTopic(val code: String) {
             when (this) {
                 App -> Strings.diagTopicApp()
                 Env -> Strings.settingsTitleLinux()
-                Claude -> Strings.diagTopicClaude()
                 Helper -> "helper"
                 Phone -> Strings.diagTopicPhone()
                 Accessibility -> Strings.diagTopicA11y()
@@ -80,7 +78,7 @@ object DiagEntries {
     }
         .toString()
 
-    /** 读不懂的行（写到一半被杀、来自更新的版本）返回 null，跳过。 */
+    /** 读不懂的行（写到一半被杀、来自更新的版本、分类已经去掉了）返回 null，跳过。 */
     fun decode(line: String): DiagEntry? {
         val o =
             runCatching { json.parseToJsonElement(line) as? JsonObject }.getOrNull() ?: return null
@@ -133,8 +131,8 @@ object DiagEntries {
 }
 
 /**
- * Zeta 自己的运行日志：内存里一个有上限的环形缓冲，同时追加到应用数据里的文件， Zeta 被杀、被强行停止后重新打开还看得到之前的事。只记关键事件（进环境、起停 Claude
- * 进程、helper 出错、 手机工具失败、无障碍被关或加回、定时任务触发），不记对话内容。
+ * Zeta 自己的运行日志：内存里一个有上限的环形缓冲，同时追加到应用数据里的文件， Zeta 被杀、被强行停止后重新打开还看得到之前的事。只记关键事件（进环境、helper 出错、
+ * 手机工具失败、无障碍被关或加回、定时任务触发），不记对话内容。
  *
  * 文件最多攒到容量的两倍行，再按内存里的内容重写一遍。各线程都能调用。
  */

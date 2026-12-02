@@ -118,4 +118,14 @@ class HarnessesTest {
         assertFalse(Harnesses.allowAll(Harnesses.AGY, false))
         assertFalse(Harnesses.allowAll(Harnesses.CLAUDE, true))
     }
+
+    /** 装了哪些工具定新对话默认用哪种：只有默认工具没装、装了别的时才换成装了的那种。 */
+    @Test
+    fun defaultForInstalled() {
+        assertEquals(Harnesses.AGY, Harnesses.defaultFor(listOf(Harnesses.AGY)))
+        assertNull(Harnesses.defaultFor(listOf(Harnesses.CLAUDE)))
+        assertNull(Harnesses.defaultFor(listOf(Harnesses.AGY, Harnesses.CLAUDE)))
+        assertNull(Harnesses.defaultFor(emptyList()))
+        assertNull(Harnesses.defaultFor(listOf("codex")))
+    }
 }

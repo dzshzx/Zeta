@@ -5,6 +5,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.parseAgySettings
+import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.FakeDeviceBridge
 import com.dzshzx.zeta.core.notify.NotifyRules
 import com.dzshzx.zeta.core.notify.RuleDraft
@@ -48,6 +49,11 @@ class AgySupportTest {
         assertTrue(base.copy(claude = true).complete)
         assertTrue(base.copy(agy = true).complete)
         assertTrue(base.copy(claude = true, agy = true).complete)
+        assertEquals(listOf(Harnesses.AGY), base.copy(agy = true).harnesses)
+        assertEquals(
+            listOf(Harnesses.CLAUDE, Harnesses.AGY),
+            base.copy(claude = true, agy = true).harnesses,
+        )
         assertEquals(
             InstallStep.entries.filter { it != InstallStep.Agy },
             InstallCli.Claude.steps(),
@@ -142,7 +148,7 @@ class AgySupportTest {
     }
 
     @Test
-    fun remoteHostProbeAcceptsAgyOnlyOrBothAndSetsDefaultHarness() {
+    fun remoteHostProbeAcceptsAgyOnlyOrBoth() {
         val agyOnly =
             RemoteHosts.parseProbe(
                 CommandResult(
@@ -176,13 +182,19 @@ class AgySupportTest {
         assertEquals("1.5.18", both.agy)
         assertTrue(probeSummary(both).contains("Claude Code 2.1.330"))
         assertTrue(probeSummary(both).contains("Antigravity 1.5.18"))
+    }
 
+    @Test
+    fun addedHostTakesDefaultHarnessFromHub() {
+        // 新加设备的默认工具照中枢 add 答的记（中枢按探测结果定），不等状态推送
         val hub = Fixtures.readyHub(app).also { it.attachDeviceBridge(FakeDeviceBridge()) }
-        val addedAgy = applyProbedHost(hub, "user@example.com", RemoteHost.Via.Debian, okAgy)
-        assertEquals(Harnesses.AGY, hub.defaultHarness(addedAgy.id))
+        val agy = RemoteHost("r-agy", null, "user@example.com", "/home/user", "/home/user")
+        hub.onRemoteHostAdded(AddedHost(agy, Harnesses.AGY))
+        assertEquals(Harnesses.AGY, hub.defaultHarness(agy.id))
 
-        val addedBoth = applyProbedHost(hub, "both@example.com", RemoteHost.Via.Debian, both)
-        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(addedBoth.id))
+        val both = RemoteHost("r-both", null, "both@example.com", "/home/user", "/home/user")
+        hub.onRemoteHostAdded(AddedHost(both, Harnesses.CLAUDE))
+        assertEquals(Harnesses.CLAUDE, hub.defaultHarness(both.id))
     }
 
     @Test
@@ -493,17 +505,6 @@ class AgySupportTest {
         assertEquals("medium", parsed.plannerEffort)
         assertEquals("gemini-4-neon", parsed.executorModel)
         assertEquals("low", parsed.executorEffort)
-    }
-
-    private fun applyProbedHost(
-        hub: ConversationHub,
-        target: String,
-        via: RemoteHost.Via,
-        probe: RemoteHosts.Probe.Ok,
-    ): RemoteHost {
-        val host = hub.addRemoteHost(target, via, probe).getOrThrow()
-        hub.onRemoteHostAdded(host, probe)
-        return host
     }
 
     private fun runAsset(name: String, vararg args: String): String =

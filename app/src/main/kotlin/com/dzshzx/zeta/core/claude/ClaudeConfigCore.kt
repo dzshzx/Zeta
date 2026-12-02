@@ -35,10 +35,6 @@ class ClaudeConfigCore(
     /** 发一个请求：方法、参数、最多等多久；ok 时返回 result（同 [com.dzshzx.zeta.core.ServeRequests.call]）。 */
     private val call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
 ) {
-    constructor(
-        call: (method: String, params: JsonObject, timeoutMs: Long) -> JsonElement?,
-    ) : this(Harnesses.CLAUDE, call)
-
     companion object {
         /** 主机 [backend] 上指定 [harness] 的配置。 */
         fun of(

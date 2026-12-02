@@ -8,6 +8,7 @@ import androidx.compose.runtime.setValue
 import com.dzshzx.zeta.core.claude.ClaudeConfigCore
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.core.hub.AccountsHubBridge
+import com.dzshzx.zeta.core.hub.AddedHost
 import com.dzshzx.zeta.core.hub.ConfigHubBridge
 import com.dzshzx.zeta.core.hub.ConversationHubBridge
 import com.dzshzx.zeta.core.hub.DeviceCheckResult
@@ -335,7 +336,7 @@ class ConversationHub(val platform: HubPlatform) {
         target: String,
         via: RemoteHost.Via,
         probe: RemoteHosts.Probe.Ok,
-    ): Result<RemoteHost> {
+    ): Result<AddedHost> {
         val bridge =
             deviceBridge
                 ?: return Result.failure(IllegalStateException("device bridge not attached"))
@@ -357,20 +358,17 @@ class ConversationHub(val platform: HubPlatform) {
         }
     }
 
-    /** [addRemoteHost] 成功后在主线程更新本端设备投影；当前对话的主机用不了时直接切到新加的这台。 */
-    fun onRemoteHostAdded(host: RemoteHost, probe: RemoteHosts.Probe.Ok) {
-        val agyOnly = probe.claude.isEmpty() && probe.agy.isNotEmpty()
+    /** [addRemoteHost] 成功后在主线程更新本端设备投影（默认工具照中枢定的记下，切过去开的新对话不等状态推送就用它），当前对话的主机用不了时直接切到新加的这台。 */
+    fun onRemoteHostAdded(added: AddedHost) {
+        val host = added.host
         if (hubRemoteHosts.none { it.id == host.id }) hubRemoteHosts = hubRemoteHosts + host
         Harnesses.ALL.forEach { h ->
             modelStates[harnessKey(host.id, h)] = DeviceModelState()
         }
-        if (agyOnly) applyAddedAgyHarness(host.id)
+        val before = defaultHarness(host.id)
+        hubDefaultHarnesses[host.id] = added.defaultHarness
+        if (before != added.defaultHarness && current.backend == host.id) renewBlank()
         if (!usable(current.backend)) selectBackend(host.id)
-    }
-
-    private fun applyAddedAgyHarness(hostId: String) {
-        hubDefaultHarnesses[hostId] = Harnesses.AGY
-        if (current.backend == hostId) renewBlank()
     }
 
     /** 删掉远程主机 [id]：通知中枢落盘并立刻收掉本地该设备上的对话、模型状态与定时/通知规则。在主线程上调用。 */

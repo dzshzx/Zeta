@@ -31,6 +31,13 @@ object Harnesses {
 
     fun normalize(value: String?): String = value?.takeIf { it in ALL } ?: DEFAULT
 
+    /**
+     * 一台设备上装了 [installed] 这几种工具时新对话默认该换成哪种：默认工具没装、装了别的时是装了的第一种（按 [ALL] 的先后）；默认工具装了或一种都没装时为
+     * null，不用换。规矩同中枢加远程设备时按探测结果定的（hub/host 的 `Found.DefaultHarness`）。
+     */
+    fun defaultFor(installed: Collection<String>): String? =
+        if (DEFAULT in installed) null else ALL.firstOrNull { it in installed }
+
     /** 工具 [harness] 的描述；描述里没有这种工具时是只有工具名的空描述（叫法是工具名、能力全无、表为空）。 */
     fun desc(harness: String?): HarnessDesc =
         normalize(harness).let { descs[it] ?: HarnessDesc(it) }

@@ -43,15 +43,12 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.TodoEntry
 import com.dzshzx.zeta.core.TodoList
 import com.dzshzx.zeta.core.TodoStatus
-import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -61,8 +58,8 @@ import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 输入卡片上方的任务清单（样子照排队条）：一行显示做到第几项、正在做哪一项，点开是整份清单。 清单是核心从 Claude 的清单工具调用归并好的（conv.state 的
- * todos），旧会话里更早建的也在。 全部做完、这一轮也结束了就不再显示；× 把这一份收掉，清单再有变化时重新出来。
+ * 输入卡片上方的任务清单（样子照排队条）：一行显示做到第几项、正在做哪一项，点开是整份清单。清单是核心从清单工具的调用归并好的（conv.state 的 todos），旧会话里更早建的也在。
+ * 全部做完、这一轮也结束了就不再显示；× 把这一份收掉，清单再有变化时重新出来。
  */
 @Composable
 fun TodoStrip(list: TodoList?, busy: Boolean, modifier: Modifier = Modifier) {
@@ -272,28 +269,6 @@ private fun ProgressRing(done: Int, total: Int, allDone: Boolean) {
                 size = arcSize,
                 style = Stroke(stroke, cap = StrokeCap.Round),
             )
-        }
-    }
-}
-
-/** 清单工具那一步在时间线里的标题。 */
-fun todoToolTitle(name: String, input: JsonObject?): String {
-    fun s(key: String) = input?.str(key)?.takeIf { it.isNotBlank() }
-    val id = s("taskId") ?: s("task_id")
-    return when (name) {
-        "TaskCreate" -> Strings.chatTodoCreate(s("subject") ?: s("title") ?: "")
-        "TaskUpdate" ->
-            when (s("status")) {
-                "in_progress" -> Strings.chatTodoStart(id.orEmpty())
-                "completed" -> Strings.chatTodoComplete(id.orEmpty())
-                "deleted" -> Strings.chatTodoDelete(id.orEmpty())
-                else -> Strings.chatTodoUpdate(id.orEmpty())
-            }
-        "TaskList" -> Strings.chatTodoListTool()
-        "TaskGet" -> Strings.chatTodoGet(id.orEmpty())
-        else -> {
-            val todos = input?.get("todos") as? JsonArray
-            if (todos == null) Strings.chatTodoWrite() else Strings.chatTodoWriteCount(todos.size)
         }
     }
 }

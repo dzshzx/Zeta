@@ -275,10 +275,7 @@ private fun reportExport(context: Context, result: Result<Int>) {
     context.showToast(message, long = result.isFailure)
 }
 
-/**
- * 运行日志是 Zeta 自己记下的关键事件：进 Linux 环境、起停 Claude 进程和退出码、helper 出错、手机工具失败、 无障碍服务被关或加回、定时任务触发。存在应用数据里，Zeta
- * 被关掉后还在。
- */
+/** 运行日志是 Zeta 自己记下的关键事件：进 Linux 环境、helper 出错、手机工具失败、 无障碍服务被关或加回、定时任务触发。存在应用数据里，Zeta 被关掉后还在。 */
 @Composable
 private fun RunLogGroup(entries: List<DiagEntry>, onOpen: () -> Unit) {
     val errors = entries.count { it.level == DiagLevel.Error }

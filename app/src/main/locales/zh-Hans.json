@@ -729,82 +729,6 @@
   "@chatTodoDismiss": {
     "description": "任务清单条右边的关闭按钮（读屏说明）。"
   },
-  "chatTodoCreate": "新建任务：{subject}",
-  "@chatTodoCreate": {
-    "description": "TaskCreate 工具那一步的标题。",
-    "placeholders": {
-      "subject": {
-        "type": "String"
-      }
-    }
-  },
-  "chatTodoStart": "开始任务 #{id}",
-  "@chatTodoStart": {
-    "description": "TaskUpdate 工具把任务改成进行中那一步的标题。",
-    "placeholders": {
-      "id": {
-        "type": "String",
-        "example": "3"
-      }
-    }
-  },
-  "chatTodoComplete": "完成任务 #{id}",
-  "@chatTodoComplete": {
-    "description": "TaskUpdate 工具把任务改成完成那一步的标题。",
-    "placeholders": {
-      "id": {
-        "type": "String",
-        "example": "3"
-      }
-    }
-  },
-  "chatTodoDelete": "删除任务 #{id}",
-  "@chatTodoDelete": {
-    "description": "TaskUpdate 工具删任务那一步的标题。",
-    "placeholders": {
-      "id": {
-        "type": "String",
-        "example": "3"
-      }
-    }
-  },
-  "chatTodoUpdate": "更新任务 #{id}",
-  "@chatTodoUpdate": {
-    "description": "TaskUpdate 工具别的改动那一步的标题。",
-    "placeholders": {
-      "id": {
-        "type": "String",
-        "example": "3"
-      }
-    }
-  },
-  "chatTodoListTool": "查看任务清单",
-  "@chatTodoListTool": {
-    "description": "TaskList 工具那一步的标题。"
-  },
-  "chatTodoGet": "查看任务 #{id}",
-  "@chatTodoGet": {
-    "description": "TaskGet 工具那一步的标题。",
-    "placeholders": {
-      "id": {
-        "type": "String",
-        "example": "3"
-      }
-    }
-  },
-  "chatTodoWrite": "更新任务清单",
-  "@chatTodoWrite": {
-    "description": "TodoWrite 工具那一步的标题。"
-  },
-  "chatTodoWriteCount": "更新任务清单（{count} 项）",
-  "@chatTodoWriteCount": {
-    "description": "TodoWrite 工具那一步的标题：清单有几项。",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "chatSteerNow": "立即插话",
   "@chatSteerNow": {
     "description": "排队消息右边的按钮（读屏说明）：不等这一轮结束，马上插进去。"
@@ -10936,10 +10860,6 @@
   "diagTopicApp": "应用",
   "@diagTopicApp": {
     "description": "运行日志的类别：Zeta 应用本身。"
-  },
-  "diagTopicClaude": "Claude 进程",
-  "@diagTopicClaude": {
-    "description": "运行日志的类别：Claude Code 进程的起停。"
   },
   "diagTopicPhone": "手机工具",
   "@diagTopicPhone": {

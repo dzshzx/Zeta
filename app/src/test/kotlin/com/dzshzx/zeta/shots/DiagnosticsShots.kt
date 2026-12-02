@@ -61,7 +61,7 @@ class DiagnosticsShots : ShotTest() {
     private fun seedLog() {
         DiagLog.clear()
         DiagLog.info(DiagTopic.Env, "Linux 环境可用（/data/local/zeta/debian/rootfs，dzshzx）")
-        DiagLog.info(DiagTopic.Claude, "起 Claude 进程（0a1b2c3d）：cwd /workspace/claude，模型 opus，手机工具")
+        DiagLog.info(DiagTopic.App, "已通知中枢断开旧连接并触发重连（耗时 42ms）")
         DiagLog.warn(DiagTopic.Accessibility, "无障碍服务不在系统的启用列表里了（Zeta 启动）")
         DiagLog.info(DiagTopic.Accessibility, "已通过 root 把无障碍服务加回启用列表")
         DiagLog.warn(DiagTopic.Phone, "手机工具 tap 失败：没找到「确定」")
@@ -70,7 +70,7 @@ class DiagnosticsShots : ShotTest() {
             "helper read 出错（退出码 1）：Traceback (most recent call last):\n  File \"<stdin>\", line 401\nSystemExit: no such line",
         )
         DiagLog.info(DiagTopic.Schedule, "定时任务到点：每天早上的新闻摘要")
-        DiagLog.warn(DiagTopic.Claude, "Claude 进程退出（0a1b2c3d），退出码 1\nError: spawn npx ENOENT")
+        DiagLog.warn(DiagTopic.Helper, "helper ls 出错（退出码 1）\nError: spawn npx ENOENT")
     }
 
     // 一次被系统杀掉、一次 Go 崩溃

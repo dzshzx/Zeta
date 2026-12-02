@@ -39,7 +39,6 @@ import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.core.optionalName
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
@@ -78,7 +77,7 @@ internal fun LinuxScreen(
     hub: ConversationHub,
     onBack: () -> Unit,
     onOpenInstall: () -> Unit,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     onOpenSsh: () -> Unit,
     onOpenImage: () -> Unit,
 ) {
@@ -94,7 +93,6 @@ internal fun LinuxScreen(
     var lastRemoving by remember { mutableStateOf("go") }
     removing?.let { lastRemoving = it }
     var filesPage by rememberSaveable { mutableStateOf<LinuxFilesPage?>(null) }
-    var agyLogin by rememberSaveable { mutableStateOf(false) }
     val own = hub.environment.ownStatus
     val maintenance = hub.environment.maintenance
     val current = env?.rootfs ?: hub.environment.rootfsHint
@@ -170,7 +168,6 @@ internal fun LinuxScreen(
                 onOpenSsh = onOpenSsh,
                 onOpenImage = onOpenImage,
                 onOpenLogin = onOpenLogin,
-                onOpenAgyLogin = { agyLogin = true },
                 onLogout = { confirmLogout = it },
             )
         }
@@ -182,14 +179,6 @@ internal fun LinuxScreen(
         }
     }
     LinuxFilesPages(hub, page = filesPage.takeIf { ready }, onClose = { filesPage = null })
-    SlideInPage(agyLogin, onBack = { agyLogin = false }) {
-        LoginScreen(
-            hub = hub,
-            backend = Backends.LOCAL,
-            harness = Harnesses.AGY,
-            onBack = { agyLogin = false },
-        )
-    }
 }
 
 /** 环境可用后，体检结果和 SSH 状态还没有的先查一次。 */
@@ -333,8 +322,7 @@ private fun LazyListScope.readyItems(
     onOpenFiles: (LinuxFilesPage) -> Unit,
     onOpenSsh: () -> Unit,
     onOpenImage: () -> Unit,
-    onOpenLogin: () -> Unit,
-    onOpenAgyLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
     val health = hub.environment.health
@@ -384,7 +372,7 @@ private fun LazyListScope.readyItems(
         ClaudeGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
     item(key = "agy") {
-        AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenAgyLogin, onLogout = onLogout)
+        AgyGroup(hub, health, maintenanceRunning, onOpenLogin = onOpenLogin, onLogout = onLogout)
     }
 }
 
@@ -480,13 +468,13 @@ private fun sshSummary(ssh: SshStatus?): String =
         else -> Strings.setupSshNotRunning()
     }
 
-/** 「Claude Code」一组：版本、更新、账号、退出登录（[onLogout] 带上工具名）。 */
+/** 「Claude Code」一组：版本、更新、账号、退出登录（[onOpenLogin]、[onLogout] 带上工具名）。 */
 @Composable
 private fun ClaudeGroup(
     hub: ConversationHub,
     health: EnvHealth?,
     maintenanceRunning: Boolean,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     onLogout: (String) -> Unit,
 ) {
     val harness = Harnesses.CLAUDE
@@ -499,7 +487,7 @@ private fun ClaudeGroup(
         updateEnabled = !maintenanceRunning,
         onInstall = hub.environment::installClaude,
         onUpdate = hub.environment::updateClaude,
-        onOpenLogin = onOpenLogin,
+        onOpenLogin = { onOpenLogin(harness) },
         onLogout = { onLogout(harness) },
     )
 }
@@ -525,12 +513,15 @@ internal fun MaintenanceGroup(maintenance: EnvController.Maintenance, onDismiss:
 
 /** 安装向导：列出每一步的状态，失败了可以原地重试（接着没做完的那一步）。 */
 @Composable
-internal fun EnvInstallScreen(hub: ConversationHub, onBack: () -> Unit, onOpenLogin: () -> Unit) {
+internal fun EnvInstallScreen(
+    hub: ConversationHub,
+    onBack: () -> Unit,
+    onOpenLogin: (String) -> Unit,
+) {
     val installer = hub.environment.installer
     val own = hub.environment.ownStatus
     var userName by rememberSaveable { mutableStateOf("zeta") }
     var cli by rememberSaveable { mutableStateOf(InstallCli.Claude) }
-    var agyLogin by rememberSaveable { mutableStateOf(false) }
     var editingName by remember { mutableStateOf(false) }
     var nameDraft by remember { mutableStateOf("") }
     val existingUser = own?.user
@@ -588,18 +579,10 @@ internal fun EnvInstallScreen(hub: ConversationHub, onBack: () -> Unit, onOpenLo
                 complete = complete,
                 startEnabled = nameValid || existingUser != null,
                 onStart = { installer.start(existingUser ?: userName, cli) },
-                onOpenLogin = { if (cli == InstallCli.Agy) agyLogin = true else onOpenLogin() },
+                onOpenLogin = onOpenLogin,
                 onBack = onBack,
             )
         }
-    }
-    SlideInPage(agyLogin, onBack = { agyLogin = false }) {
-        LoginScreen(
-            hub = hub,
-            backend = Backends.LOCAL,
-            harness = Harnesses.AGY,
-            onBack = { agyLogin = false },
-        )
     }
 }
 
@@ -685,7 +668,7 @@ private fun InstallActions(
     complete: Boolean,
     startEnabled: Boolean,
     onStart: () -> Unit,
-    onOpenLogin: () -> Unit,
+    onOpenLogin: (String) -> Unit,
     onBack: () -> Unit,
 ) {
     val installer = hub.environment.installer
@@ -711,7 +694,7 @@ private fun InstallActions(
                         enabled = hub.environment.canSwitchEnvironment,
                     )
                 } else if (!signedIn) {
-                    PrimaryButton(text = signInLabel, onClick = onOpenLogin)
+                    PrimaryButton(text = signInLabel, onClick = { onOpenLogin(targetHarness) })
                 }
                 TextButton(
                     text = Strings.setupFinish(),
