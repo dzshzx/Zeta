@@ -11,10 +11,11 @@ import (
 
 // subagentSystem 是输出流里子代理开始（task_started）、结局（task_notification）用到的几项。
 type subagentSystem struct {
-	TaskType  string `json:"task_type"`
-	ToolUseID string `json:"tool_use_id"`
-	TaskID    string `json:"task_id"`
-	Status    string `json:"status"`
+	TaskType    string `json:"task_type"`
+	ToolUseID   string `json:"tool_use_id"`
+	TaskID      string `json:"task_id"`
+	Status      string `json:"status"`
+	Description string `json:"description"`
 }
 
 // agentResult 是主对话里 Agent 调用的结果上带着的子代理 id（前台的做完时、后台的一起来就有）。
@@ -57,12 +58,24 @@ func (c *Conversation) observeSubagents(e event, line []byte) {
 // observeTask：子代理开始时记下 Agent 调用对应的子代理 id；报了结局时记下，有人看着的那个跟着更新。
 func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 	if subtype == "task_started" {
-		if s.TaskType == "local_agent" && s.ToolUseID != "" {
-			c.subagents.ids.put(s.ToolUseID, s.TaskID)
-			// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
-			if c.r.MarkSubagent(s.ToolUseID, s.TaskID) {
-				c.changed()
+		if s.TaskType != "local_agent" {
+			return
+		}
+		toolUse := s.ToolUseID
+		if toolUse == "" {
+			// 用户直接输入的、在子代理里跑的斜杠命令：没有调用，补一个（见 transcript.ForkedCommandCall）
+			name, ok := transcript.ForkedCommandName(s.Description)
+			if !ok {
+				return
 			}
+			toolUse = transcript.ForkedCommandID(s.TaskID)
+			c.r.ApplyAssistant(transcript.ForkedCommandCall(toolUse, name), false)
+			c.changed()
+		}
+		c.subagents.ids.put(toolUse, s.TaskID)
+		// 发起它的不一定是 Agent 一类的工具（在子代理里跑的技能也报这个）：那一步现在才知道能点进去看
+		if c.r.MarkSubagent(toolUse, s.TaskID) {
+			c.changed()
 		}
 		return
 	}
@@ -70,6 +83,12 @@ func (c *Conversation) observeTask(subtype string, s subagentSystem) {
 		return
 	}
 	c.subagents.ended.put(s.TaskID, s.Status)
+	if id := c.subagents.ids.keyOf(s.TaskID); transcript.IsForkedCommand(id) {
+		// 补出来的调用没有别的结果会来：结局到了就收尾，结果照在子代理里跑的技能那样带上子代理 id
+		c.r.ApplyUser(transcript.ForkedCommandResult(id, s.Status != "completed"), false,
+			transcript.UserOptions{Result: &transcript.ToolUseResult{AgentID: s.TaskID}})
+		c.changed()
+	}
 	for _, l := range c.subagents.logs {
 		if len(l.watchers) > 0 && c.subagents.agentID(l) == s.TaskID {
 			c.publishSubagent(l)

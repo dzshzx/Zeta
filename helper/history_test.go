@@ -315,6 +315,64 @@ func TestHistoryShowsHookContextAfterFirstUserMessage(t *testing.T) {
 	}
 }
 
+// 用户直接输入、在子代理里跑的命令（/code-review）：Claude Code 2.1.333 的记录里没有 Skill 调用，只有命令那条用户消息和
+// 一段 local_command 输出，子代理记录第一条的 promptId 和命令那条的相同、meta 里没有 toolUseId（手机真机对 nerv-wsl 取到的）。
+// 历史在输出前补出技能那一步和带子代理 id 的结果；不起子代理的命令（/context）和 Agent 发起的子代理不受影响。
+func TestHistoryAddsStepForForkedCommand(t *testing.T) {
+	e := testEnv(t)
+	session := "44444444-4444-4444-4444-444444444444"
+	file := e.root + "/-p/" + session + ".jsonl"
+	user := func(uuid, prompt, text string) string {
+		return fmt.Sprintf(`{"type":"user","message":{"role":"user","content":%q},"uuid":%q,"promptId":%q}`, text, uuid, prompt)
+	}
+	output := func(uuid, text string) string {
+		return fmt.Sprintf(`{"type":"system","subtype":"local_command","content":%q,"uuid":%q}`,
+			"<local-command-stdout>"+text+"</local-command-stdout>", uuid)
+	}
+	writeLines(t, file,
+		user("c1", "p1", "<local-command-caveat>Caveat: the command below was run directly in Claude Code.</local-command-caveat>"),
+		user("u1", "p1", "/code-review low"),
+		output("o1", "calc.py:2 — important"),
+		user("u2", "p2", "/context"),
+		output("o2", "context usage"),
+	)
+	dir := e.root + "/-p/" + session + "/subagents/"
+	writeLines(t, dir+"agent-ae97b81ce0b0e991b.jsonl",
+		`{"type":"user","isSidechain":true,"agentId":"ae97b81ce0b0e991b","promptId":"p1","message":{"role":"user","content":"review"}}`)
+	writeFile(t, dir+"agent-ae97b81ce0b0e991b.meta.json", `{"agentType":"general-purpose","requestShape":"foreground"}`)
+	// Agent 发起的子代理第一条也可能是同一个 promptId，meta 里有 toolUseId，不算
+	writeLines(t, dir+"agent-b000000000000000a.jsonl",
+		`{"type":"user","isSidechain":true,"agentId":"b000000000000000a","promptId":"p2","message":{"role":"user","content":"x"}}`)
+	writeFile(t, dir+"agent-b000000000000000a.meta.json", `{"agentType":"Explore","toolUseId":"toolu_x"}`)
+
+	var got []string
+	for _, ev := range mustHistory(t, e, file)[1:] {
+		message, _ := ev["message"].(obj)
+		for _, b := range asList(message["content"]) {
+			block, _ := b.(obj)
+			switch block["type"] {
+			case "tool_use":
+				got = append(got, fmt.Sprintf("调用 %v %v %v", block["id"], block["name"], block["input"]))
+			case "tool_result":
+				got = append(got, fmt.Sprintf("结果 %v %v", block["tool_use_id"], asObj(ev["tool_use_result"])["agentId"]))
+			case "text":
+				got = append(got, fmt.Sprintf("%v %v", ev["type"], block["text"]))
+			}
+		}
+	}
+	want := []string{
+		"user /code-review low",
+		"调用 forked-command:ae97b81ce0b0e991b Skill map[skill:code-review]",
+		"结果 forked-command:ae97b81ce0b0e991b ae97b81ce0b0e991b",
+		"assistant calc.py:2 — important",
+		"user /context",
+		"assistant context usage",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("历史事件：\n%s\n应为：\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
 // 在子代理里跑的技能：记录里那条结果的 toolUseResult 带着子代理 id（Claude Code 2.x 实际写的字段：status 是 forked），
 // 历史事件把它带上，聊天里那一步才点得进子代理查看页。就在主对话里跑的技能没有 agentId，不带。
 func TestHistoryKeepsSubagentIDOfForkedSkill(t *testing.T) {
