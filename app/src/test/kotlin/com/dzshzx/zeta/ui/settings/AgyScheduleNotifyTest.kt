@@ -9,6 +9,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -29,7 +30,7 @@ class AgyScheduleNotifyTest : ShotTest() {
      * 列表往下挤，点击正好落在它上面时编辑页不开。测试里通知使用权总是没给，所以它一定会出来。
      */
     private fun waitForListenerRow() {
-        compose.waitUntil(5_000) {
+        awaitMain(5_000) {
             compose.mainClock.advanceTimeByFrame()
             compose
                 .onAllNodesWithText(Strings.notifyListenerMissing(), substring = true)
