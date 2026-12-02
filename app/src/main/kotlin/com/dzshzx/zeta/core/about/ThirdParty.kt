@@ -202,7 +202,7 @@ internal object ThirdParty {
         )
 
     /**
-     * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go.mod 的 require 里本仓以外的模块一一对应、版本相同
+     * zeta-helper（仓根 helper/，Go）静态链接的第三方模块，和 helper/go-deps-allowlist.txt、仓根 go.mod 一一对应、版本相同
      * （ThirdPartyTest 核对）。它链接的仓根 cli/ 里管账号、记读数的包只用标准库。
      */
     val GO_MODULES: List<Component>
@@ -228,7 +228,8 @@ internal object ThirdParty {
 
     /**
      * zeta-hub（仓根 hub/cmd/zeta-hub，Go，带 no_embed_assets no_mathtex 构建标签）在 [GO_MODULES]
-     * 之外额外静态链接的第三方模块（hub/go.mod 直接 require 且实际编进 Android 二进制的模块；wazero 因 no_mathtex 未链接）。
+     * 之外额外静态链接的第三方模块（hub/go-deps-allowlist.txt 中实际编进 Android 二进制的模块，版本取自仓根 go.mod；wazero 与 x/sys
+     * 未链接）。
      */
     val ZETA_HUB_MODULES: List<Component>
         get() =

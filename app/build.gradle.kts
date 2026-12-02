@@ -218,6 +218,7 @@ abstract class GoProgramTask : DefaultTask() {
     }
 }
 
+val rootGoMod = rootProject.layout.projectDirectory.files("go.mod", "go.sum")
 val helperModule: Directory = rootProject.layout.projectDirectory.dir("helper")
 
 /** 仓根 cli/：claude-switch 与 agent-usage 两个命令行工具的 Go 模块，zeta-helper 链接其中管账号、记读数的包。 */
@@ -236,7 +237,7 @@ val goPrograms: Map<String, TaskProvider<GoProgramTask>> =
             tasks.register<GoProgramTask>("zetaHelper") {
                 pkg.set(".")
                 module.set(helperModule)
-                sources.from(helperModule, cliModule)
+                sources.from(helperModule, cliModule, rootGoMod)
                 linkVars.put("main.build", rootProject.extra["helperBuild"].toString())
             },
     )
@@ -266,6 +267,7 @@ fun GoProgramTask.configureZetaHub(target: String, path: String, dir: String) {
         fileTree(hubModule) { exclude("assets/gen/**", "**/testdata/**") },
         fileTree(clientModule) { exclude("**/testdata/**") },
         fileTree(helperModule) { exclude("**/testdata/**") },
+        rootGoMod,
     )
     targets.put(target, path)
     outputDir.set(layout.buildDirectory.dir("generated/$dir"))
@@ -335,7 +337,7 @@ val fakeClaudeHost =
             if (System.getProperty("os.arch") in listOf("aarch64", "arm64")) "arm64" else "amd64"
         pkg.set("./claudecfg/testdata/fakeclaude")
         module.set(helperModule)
-        sources.from(helperModule.dir("claudecfg/testdata/fakeclaude"))
+        sources.from(helperModule.dir("claudecfg/testdata/fakeclaude"), rootGoMod)
         targets.put("linux/$arch", "fakeclaude")
         outputDir.set(layout.buildDirectory.dir("generated/fakeclaude"))
         linkVars.set(emptyMap())

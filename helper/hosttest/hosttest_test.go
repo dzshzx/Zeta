@@ -123,10 +123,10 @@ func hostScriptPath(t *testing.T) string {
 	return abs
 }
 
-// fakeClaudeScriptBytes 经 helper/testdata/fake-claude 符号链接读取 fake-claude.sh，确保 go test 缓存认得脚本改动。
+// fakeClaudeScriptBytes 读取 tools/fake-claude/fake-claude.sh，确保 go test 缓存认得脚本改动。
 func fakeClaudeScriptBytes(t *testing.T) []byte {
 	t.Helper()
-	rel := filepath.Join("..", "testdata", "fake-claude", "fake-claude.sh")
+	rel := filepath.Join("..", "..", "tools", "fake-claude", "fake-claude.sh")
 	data, err := os.ReadFile(rel)
 	if err != nil {
 		t.Fatalf("读 %s 失败：%v", rel, err)

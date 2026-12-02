@@ -30,12 +30,11 @@ func writeExec(t *testing.T, path, body string) {
 	}
 }
 
-// readScripts 读一遍测试要跑的 tools/ 下的脚本：它们在模块目录外，经 testdata 里指过去的符号链接读 go test 的缓存才认得。
-// 跑的时候照常用 ../ 下的路径：脚本按自己所在的位置找仓根。
+// readScripts 读一遍测试要跑的 tools/ 下的脚本：子进程读的脚本 go test 缓存看不见，由测试进程先读一遍。
 func readScripts(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
-		if _, err := os.ReadFile(filepath.Join("testdata", name)); err != nil {
+		if _, err := os.ReadFile(filepath.Join("..", name)); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -4,7 +4,7 @@
 // com.dzshzx.zeta.i18n。生成的文件和文字表一起提交；检查（scripts/check.sh）重新生成一次，
 // 和提交的对不上就失败。
 //
-// 用法：在 helper/ 下 go run ./cmd/ktlocales [-root 仓根]。
+// 用法：在仓根下 go run ./helper/cmd/ktlocales [-root 仓根]（或在 helper/ 下 go run ./cmd/ktlocales）。
 //
 // 文字表对不对（消息能解析、英文的占位和复数、每句都有英文）由 mygo i18n check 核对，这里只读源语言（简体中文）那份的键、
 // 说明和占位，消息解析不了时失败。
@@ -50,8 +50,15 @@ var catalogs = []catalog{
 	},
 }
 
+func defaultRoot() string {
+	if _, err := os.Stat("helper/locales"); err == nil {
+		return "."
+	}
+	return ".."
+}
+
 func main() {
-	root := flag.String("root", "..", "仓根")
+	root := flag.String("root", defaultRoot(), "仓根")
 	flag.Parse()
 	for _, c := range catalogs {
 		if err := write(*root, c); err != nil {

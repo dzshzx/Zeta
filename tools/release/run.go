@@ -60,14 +60,16 @@ func actionsEnv(names ...string) (map[string]string, error) {
 	return env, nil
 }
 
-// repoRoot 从当前目录往上找仓根：有 tools/release/go.mod 的那一层。
+// repoRoot 从当前目录往上找仓根：有 go.mod 且有 tools/release 目录的那一层。
 func repoRoot() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
 	for d := dir; ; d = filepath.Dir(d) {
-		if _, err := os.Stat(filepath.Join(d, "tools", "release", "go.mod")); err == nil {
+		_, errMod := os.Stat(filepath.Join(d, "go.mod"))
+		stRel, errRel := os.Stat(filepath.Join(d, "tools", "release"))
+		if errMod == nil && errRel == nil && stRel.IsDir() {
 			return d, nil
 		}
 		if filepath.Dir(d) == d {

@@ -339,6 +339,7 @@
   "aboutCreditMygo": "The desktop UI framework: windows, controls, layout and drawing (MIT)",
   "aboutCreditCrypto": "SSH for direct connections to devices (BSD-3-Clause)",
   "aboutCreditImage": "Scaling attached images and decoding WebP and BMP (BSD-3-Clause)",
+  "aboutCreditText": "Localised text and character encoding support (BSD-3-Clause)",
   "aboutCreditCoui": "Some icons come from its icon set, coui-icons (Apache-2.0)",
   "aboutCreditRatex": "Typesets math in replies, as in the phone app (MIT)",
   "aboutCreditKatexFonts": "KaTeX fonts",

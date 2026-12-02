@@ -58,7 +58,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: tools/release/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: 算版本，查是否已发过版
@@ -106,7 +106,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: helper/go.mod
+          go-version-file: go.mod
           cache: false
 
       # 版本仍从 git 推出（app/build.gradle.kts）：在这份检出里给本提交打上这次的 tag，版本名就是干净的 X.Y.Z。
@@ -148,11 +148,11 @@ jobs:
           fetch-depth: 0 # 版本号从 git 推出（算法见 windows/installer/build.sh 开头）
           persist-credentials: false
 
-      # 编 Zeta.exe 和嵌进它、装到 Linux 主机上的 zeta-helper（helper/go.mod 是同一个 Go 版本）
+      # 编 Zeta.exe 和嵌进它、装到 Linux 主机上的 zeta-helper（共用仓根 go.mod 的 Go 版本）
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: windows/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: 托管机上装 wixl 和 msitools（msi.sh 用 msibuild 改 Tab 顺序）
@@ -210,7 +210,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: tools/release/go.mod
+          go-version-file: go.mod
           cache: false
 
       # apksigner、aapt2、zipalign 用 app/build.gradle.kts 写的那一版 build-tools，镜像里没有就装上
@@ -293,7 +293,7 @@ jobs:
       - name: 安装 Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: tools/release/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: 取资产

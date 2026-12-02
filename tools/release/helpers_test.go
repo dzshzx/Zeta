@@ -96,14 +96,17 @@ func longestPrefix[V any](call string, answers map[string]V) string {
 	return best
 }
 
-// fakeRepo 在临时目录里摆一个最小的仓（tools/release/go.mod、app/build.gradle.kts、登记的证书、lineage）
+// fakeRepo 在临时目录里摆一个最小的仓（仓根 go.mod、tools/release 目录、app/build.gradle.kts、登记的证书、lineage）
 // 和带 apksigner 的 SDK，并把当前目录切到仓里的 tools/release。返回仓根。
 func fakeRepo(t *testing.T, certs string) string {
 	t.Helper()
 	root := t.TempDir()
 	sdk := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "tools/release"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	files := map[string]string{
-		filepath.Join(root, "tools/release/go.mod"):           "module x\n",
+		filepath.Join(root, "go.mod"):                         "module x\n",
 		filepath.Join(root, "app/build.gradle.kts"):           "android {\n    buildToolsVersion = \"37.0.0\"\n}\n",
 		filepath.Join(root, certsFile):                        certs,
 		filepath.Join(root, lineageFile):                      "lineage",

@@ -35,7 +35,7 @@ func helper() (string, error) {
 			buildErr = err
 			return
 		}
-		// 打开一遍源码（helper 和它链接的 cli/，后者经 testdata/cli 这个符号链接）：编它的是子进程，go test 的缓存看不见
+		// 打开一遍源码（helper 和它链接的 cli/）：编它的是子进程，go test 的缓存看不见
 		if err := errors.Join(testinput.Tree(src), testinput.Tree(filepath.Join(filepath.Dir(src), "cli"))); err != nil {
 			buildErr = err
 			return
@@ -59,19 +59,21 @@ func helper() (string, error) {
 	return helperBin, buildErr
 }
 
-// helperSource 从测试的工作目录（包所在的目录）往上找 testdata/helper，它指向仓里的 helper/。
+// helperSource 从测试的工作目录（包所在的目录）往上找仓根（有 go.mod 且有 helper/ 目录），返回其中的 helper/。
 func helperSource() (string, error) {
 	dir, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "testdata", "helper", "go.mod")); err == nil {
-			return filepath.Join(dir, "testdata", "helper"), nil
+		_, errMod := os.Stat(filepath.Join(dir, "go.mod"))
+		stHelper, errHelper := os.Stat(filepath.Join(dir, "helper"))
+		if errMod == nil && errHelper == nil && stHelper.IsDir() {
+			return filepath.Join(dir, "helper"), nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errors.New("往上找不到 testdata/helper（指向仓里的 helper/）")
+			return "", errors.New("往上找不到仓根的 helper/ 目录")
 		}
 		dir = parent
 	}
