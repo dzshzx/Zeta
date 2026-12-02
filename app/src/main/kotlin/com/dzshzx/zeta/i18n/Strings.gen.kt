@@ -3277,6 +3277,48 @@ object Strings {
     fun sidebarSortCreated(): String = catalog.say("sidebarSortCreated")
 
     /**
+     * 「手动排序」
+     *
+     * 侧栏排序菜单的一项：按手动拖动的位置排；也是备份确认清单里这一项的值。
+     */
+    fun sidebarSortManual(): String = catalog.say("sidebarSortManual")
+
+    /**
+     * 「对话」
+     *
+     * 侧栏手动排序时非置顶会话那组的标题。
+     */
+    fun sidebarChats(): String = catalog.say("sidebarChats")
+
+    /**
+     * 「调整顺序」
+     *
+     * 侧栏手动排序菜单里的调整顺序入口，以及调整顺序模式的顶栏标题。
+     */
+    fun sidebarReorder(): String = catalog.say("sidebarReorder")
+
+    /**
+     * 「调整」
+     *
+     * 侧栏处于手动排序时，第一组标题右侧进入调整顺序模式的快捷按钮文字。
+     */
+    fun sidebarReorderShort(): String = catalog.say("sidebarReorderShort")
+
+    /**
+     * 「拖动调整顺序」
+     *
+     * 侧栏调整顺序模式下每行右侧拖动手柄的无障碍说明。
+     */
+    fun sidebarReorderHandle(): String = catalog.say("sidebarReorderHandle")
+
+    /**
+     * 「复制链接」
+     *
+     * 侧栏会话长按菜单「更多」里的复制会话链接选项。
+     */
+    fun sidebarCopyLink(): String = catalog.say("sidebarCopyLink")
+
+    /**
      * 「已归档 · {count}」
      *
      * 看归档时会话列表那组的标题，也是侧栏底部进归档的按钮的无障碍说明：count 是几个。

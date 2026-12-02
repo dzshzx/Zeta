@@ -2528,6 +2528,30 @@
   "@sidebarSortCreated": {
     "description": "侧栏排序菜单的一项：按会话发起的时间排；也是备份确认清单里这一项的值。"
   },
+  "sidebarSortManual": "手动排序",
+  "@sidebarSortManual": {
+    "description": "侧栏排序菜单的一项：按手动拖动的位置排；也是备份确认清单里这一项的值。"
+  },
+  "sidebarChats": "对话",
+  "@sidebarChats": {
+    "description": "侧栏手动排序时非置顶会话那组的标题。"
+  },
+  "sidebarReorder": "调整顺序",
+  "@sidebarReorder": {
+    "description": "侧栏手动排序菜单里的调整顺序入口，以及调整顺序模式的顶栏标题。"
+  },
+  "sidebarReorderShort": "调整",
+  "@sidebarReorderShort": {
+    "description": "侧栏处于手动排序时，第一组标题右侧进入调整顺序模式的快捷按钮文字。"
+  },
+  "sidebarReorderHandle": "拖动调整顺序",
+  "@sidebarReorderHandle": {
+    "description": "侧栏调整顺序模式下每行右侧拖动手柄的无障碍说明。"
+  },
+  "sidebarCopyLink": "复制链接",
+  "@sidebarCopyLink": {
+    "description": "侧栏会话长按菜单「更多」里的复制会话链接选项。"
+  },
   "sidebarArchivedCount": "已归档 · {count}",
   "@sidebarArchivedCount": {
     "description": "看归档时会话列表那组的标题，也是侧栏底部进归档的按钮的无障碍说明：count 是几个。",
