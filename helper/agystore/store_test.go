@@ -133,6 +133,16 @@ func TestStepUsageKeepsUncachedInputAndAvoidsDoubleCountingThought(t *testing.T)
 	if fallback["output_tokens"] != int64(80) {
 		t.Fatalf("stepUsage fallback = %+v, want output=80", fallback)
 	}
+
+	agyDir := t.TempDir()
+	childID := "11111111-2222-3333-4444-555555555555"
+	writeTestTranscript(t, agyDir, childID,
+		`{"step_index":0,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-11-28T07:00:01Z","model":"gemini-4-neon-high","input_tokens":-10,"cache_read_tokens":500,"output_tokens":0,"thought_tokens":80}`,
+	)
+	totals := sumChildTranscript(agyDir, childID, map[string]bool{childID: true})
+	if gotChild := totals["gemini-4-neon-high"]; gotChild != [3]int64{0, 80, 500} {
+		t.Fatalf("sumChildTranscript = %v, want [0 80 500]", gotChild)
+	}
 }
 
 func verifySubagentAndMutate(t *testing.T, agyDir, parentID, childID, parentPath string) {

@@ -1,6 +1,10 @@
 package usage
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dzshzx/Zeta/helper/sessionproto"
+)
 
 // price 是一个模型每百万 token 的美元数；writeFactor 是 usage 未分档时缓存写入相对输入价的倍率（0 表示默认 2 倍，即 1 小时档）。
 type price struct {
@@ -40,16 +44,14 @@ var prices = map[string]price{
 	"gemini-pro-orchestrator-neon": {input: 3.0, output: 15.0, cacheRead: 0.15, writeFactor: 1.25},
 }
 
-var effortSuffixes = []string{"-low", "-medium", "-high", "-xhigh", "-max"}
-
 // priceOf 查模型号的价格：模型号后面可能带方括号里的窗口标记（[1m]）、思考档位后缀（-low/-medium/-high/-xhigh/-max）或 8 位日期（-20261001）。
 func priceOf(model string) (price, bool) {
 	name, _, _ := strings.Cut(model, "[")
 	if p, ok := prices[name]; ok {
 		return p, true
 	}
-	for _, suffix := range effortSuffixes {
-		if trimmed, ok := strings.CutSuffix(name, suffix); ok {
+	for _, lv := range sessionproto.EffortLevels {
+		if trimmed, ok := strings.CutSuffix(name, "-"+lv); ok && trimmed != "" {
 			name = trimmed
 			break
 		}

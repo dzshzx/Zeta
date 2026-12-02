@@ -1087,7 +1087,8 @@ func sumChildTranscript(agyDir, id string, seen map[string]bool) map[string][3]i
 			pending = nil
 		case "PLANNER_RESPONSE":
 			if realModelName(st.Model) {
-				addModelTokens(totals, st.Model, [3]int64{st.InputTokens, st.OutputTokens, st.CacheReadTokens})
+				inTok, outTok, cacheRead, _ := NormalizeUsage(st.InputTokens, st.OutputTokens, st.CacheReadTokens, 0, st.ThoughtTokens)
+				addModelTokens(totals, st.Model, [3]int64{inTok, outTok, cacheRead})
 			}
 			pending.push(id, st)
 		case "GENERIC":

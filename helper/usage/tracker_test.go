@@ -377,16 +377,21 @@ func TestAgyMultiTurnEstimatesEveryTurn(t *testing.T) {
 	// 第 2 轮：切换模型到 gemini-4-carbon-high，baseKnown=true 且仍无 total_cost_usd
 	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":40000}}}`))
 	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":150000,"outputTokens":15000,"cacheReadInputTokens":700000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
+	// 第 3 轮：抢占迟到轮次并入 modelUsage，使增量 tokens (80k/8k/300k) 大于单轮 usage (50k/5k/200k)，仍应按单模型增量估全额
+	meter.Observe([]byte(`{"type":"assistant","message":{"model":"gemini-4-carbon-high","usage":{"input_tokens":50000}}}`))
+	meter.Observe([]byte(`{"type":"result","subtype":"success","usage":{"input_tokens":50000,"output_tokens":5000,"cache_read_input_tokens":200000,"cache_creation_input_tokens":0},"modelUsage":{"gemini-4-carbon-high":{"inputTokens":230000,"outputTokens":23000,"cacheReadInputTokens":1000000,"cacheCreationInputTokens":0,"contextWindow":512000}}}`))
 
 	snap := meter.Snapshot(nil)
-	if len(snap.Turns) != 2 {
-		t.Fatalf("turns = %d，应为 2", len(snap.Turns))
+	if len(snap.Turns) != 3 {
+		t.Fatalf("turns = %d，应为 3", len(snap.Turns))
 	}
 	want1 := (100_000*3 + 500_000*0.15 + 10_000*15) / 1e6
 	want2 := (50_000*4 + 200_000*0.20 + 5_000*20) / 1e6
+	want3 := (80_000*4 + 300_000*0.20 + 8_000*20) / 1e6
 	near(t, "turn 0 cost", snap.Turns[0].CostUSD, want1, 1e-12)
 	near(t, "turn 1 cost", snap.Turns[1].CostUSD, want2, 1e-12)
-	near(t, "total cost", snap.TotalCost, want1+want2, 1e-12)
+	near(t, "turn 2 cost", snap.Turns[2].CostUSD, want3, 1e-12)
+	near(t, "total cost", snap.TotalCost, want1+want2+want3, 1e-12)
 	eq(t, "cost estimated", snap.CostEstimated, true)
 	eq(t, "cost partial", snap.CostPartial, false)
 }

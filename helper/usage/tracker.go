@@ -229,10 +229,9 @@ func (t *Tracker) observeResult(e *event) bool {
 	if w := t.windowOf(e.ModelUsage); w != nil {
 		t.modelWindow = w
 	}
-	// 基线未知、或引擎不上报费用且本轮不含额外子代理增量时，照 result.usage 估。
 	estimated := false
-	if turnCost == nil && (!baseKnown || (e.TotalCostUSD == nil && tokens == own)) {
-		if usd, ok := estimateCost(t.model, e.Usage); ok {
+	if turnCost == nil {
+		if usd, ok := t.estimateResultCost(e, tokens, own, baseKnown); ok {
 			turnCost, estimated = ptr(usd), true
 		}
 	}
@@ -241,6 +240,23 @@ func (t *Tracker) observeResult(e *event) bool {
 		t.turns = append(t.turns, Turn{Tokens: tokens, CostUSD: turnCost, DurationMs: e.DurationMs, CostEstimated: estimated})
 	}
 	return t.changed()
+}
+
+// estimateResultCost 在 result 没带实际费用时按标价估算：基线未知或单轮未混入额外增量时照 e.Usage 估；
+// 引擎不上报费用且单模型累计增量大于 own（如抢占后迟到轮次并入累计）时按增量 tokens 估。
+func (t *Tracker) estimateResultCost(e *event, tokens, own Tokens, baseKnown bool) (float64, bool) {
+	if !baseKnown || (e.TotalCostUSD == nil && tokens == own) {
+		return estimateCost(t.model, e.Usage)
+	}
+	if e.TotalCostUSD == nil && len(e.ModelUsage) == 1 && tokens.Total() > 0 {
+		return estimateCost(t.model, &apiUsage{
+			InputTokens:              &tokens.Input,
+			OutputTokens:             &tokens.Output,
+			CacheReadInputTokens:     &tokens.CacheRead,
+			CacheCreationInputTokens: &tokens.CacheWrite,
+		})
+	}
+	return 0, false
 }
 
 // windowOf 是 modelUsage 里主对话模型的 contextWindow，没有时取各模型里最大的。
