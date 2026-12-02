@@ -24,6 +24,22 @@ func TestAgyInvalidJSONNotTouched(t *testing.T) {
 	}
 }
 
+// 内容是 null 时当空对象，和读的时候一样。
+func TestAgyNullJSONTreatedAsEmpty(t *testing.T) {
+	home := t.TempDir()
+	path := agySettingsPath(home)
+	write(t, path, "null\n")
+	policy := "agent-decides"
+	got, err := New(home).ForHarness("agy").UpdateAgySettings(AgySettingsPatch{ArtifactReviewPolicy: &policy})
+	if err != nil || got.ArtifactReviewPolicy != policy {
+		t.Fatalf("返回 %+v，err=%v", got, err)
+	}
+	raw, err := readJSONMap(path)
+	if err != nil || raw["artifactReviewPolicy"] != policy {
+		t.Fatalf("写回的：%v，err=%v", raw, err)
+	}
+}
+
 // 读出来到写回去之间别人改了文件：照新内容重做一遍，别人的改动和这次的都在。
 func TestMutateJSONMapRetriesOnConcurrentWrite(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
