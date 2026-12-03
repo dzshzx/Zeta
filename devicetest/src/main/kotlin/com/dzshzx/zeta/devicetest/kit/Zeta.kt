@@ -20,8 +20,17 @@ object Zeta {
     /** shell 里展开成测试版安装包（base.apk）的路径；装了别的版本以后也跟着变，所以每次现查。 */
     const val APK = "\$(pm path $PKG | sed -n 's/^package://p' | grep -m1 'base.apk\$')"
 
-    /** 带上它（布尔 true）打开测试版：开一个空的新对话（MainActivity.acceptNewChat）。 */
-    private const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
+    /** 带上它（布尔 true）打开测试版：开一个空的新对话（MainActivity.acceptNewChat，只有测试版认）。 */
+    const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
+
+    /** 带上主机的编号打开测试版：直接打开那台主机的设置页（SettingsLink.HOST_EXTRA，只有测试版认）。 */
+    const val EXTRA_SETTINGS_HOST = "com.dzshzx.zeta.extra.SETTINGS_HOST"
+
+    /** 带上页名打开：直接打开设置里的那一页（SettingsLink.EXTRA，通知用的，页名是 SettingsSubPage.link）。 */
+    const val EXTRA_SETTINGS_PAGE = "com.dzshzx.zeta.extra.SETTINGS_PAGE"
+
+    /** 带上会话号打开：切到那个对话（MainActivity.acceptConversation，胶囊和通知用的）。 */
+    const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
 
     /** 空的新对话上的开场白。 */
     const val GREETING = "有什么可以帮你？"
@@ -69,9 +78,19 @@ object Zeta {
         )
     }
 
-    /** 在主屏上启动测试版（已经在跑就拉到前台），等 Activity 起来才返回。 */
-    fun launch() {
-        Device.sh("am start -W --user 0 --display 0 -n $PKG/$ACTIVITY >/dev/null")
+    /**
+     * 在主屏上启动测试版（已经在跑就拉到前台，由 onNewIntent 收下），等 Activity 起来才返回。[extras] 是启动参数（上面的
+     * `EXTRA_…`），值是布尔或字符串。
+     */
+    fun launch(vararg extras: Pair<String, Any>) {
+        val args =
+            extras.joinToString("") { (name, value) ->
+                when (value) {
+                    is Boolean -> " --ez $name $value"
+                    else -> " --es $name ${Device.q(value.toString())}"
+                }
+            }
+        Device.sh("am start -W --user 0 --display 0 -n $PKG/$ACTIVITY$args >/dev/null")
     }
 
     /** 冷启动：结束测试版再在主屏上打开，等聊天页的输入框出来，返回它。 */
@@ -90,9 +109,7 @@ object Zeta {
         val opened =
             (1..3).any {
                 if (it > 1) Device.back()
-                Device.sh(
-                    "am start -W --user 0 --display 0 -n $PKG/$ACTIVITY --ez $EXTRA_NEW_CHAT true >/dev/null",
-                )
+                launch(EXTRA_NEW_CHAT to true)
                 within("新对话的开场白", 3_000) {
                     Device.ui.hasObject(By.displayId(0).pkg(PKG).text(GREETING))
                 }

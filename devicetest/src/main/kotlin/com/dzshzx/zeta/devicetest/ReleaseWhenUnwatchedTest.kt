@@ -89,9 +89,7 @@ class ReleaseWhenUnwatchedTest {
 
     /** 在开着的测试版里按会话号打开这份会话（同从胶囊打开），等聊天页换成它（看得到摆好的回答）。 */
     private fun openConversation(id: String) {
-        Device.sh(
-            "am start -W --user 0 --display 0 --activity-single-top -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.CONVERSATION $id >/dev/null",
-        )
+        Zeta.launch(Zeta.EXTRA_CONVERSATION to id)
         waitUntil("聊天页换成摆好的测试会话", 15_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).text(Pattern.compile("(?s).*probe reply.*")))
         }

@@ -135,9 +135,7 @@ class RemoteDirectTest {
 
     /** 直接打开「迁移测试」的主机页（设置页认的主机深链 SETTINGS_HOST）。 */
     private fun openHostPage() {
-        Device.sh(
-            "am start -W --user 0 --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.SETTINGS_HOST $HOST_ID >/dev/null",
-        )
+        Zeta.launch(Zeta.EXTRA_SETTINGS_HOST to HOST_ID)
         shown("新对话默认工具", "添加远程设备", "「$HOST_NAME」的主机页")
     }
 
