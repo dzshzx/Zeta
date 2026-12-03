@@ -421,6 +421,16 @@ class AgentService : Service() {
         /** 最近发出的状态。 */
         private var published: StatusNotice? = null
 
+        /**
+         * 清空进程里记着的服务状态。只给测试用：Robolectric 不会真把叫起的服务起来（没有 onStartCommand），同一个测试进程里前面的用例
+         * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。
+         */
+        internal fun forgetState() {
+            instance = null
+            starting = false
+            published = null
+        }
+
         /** [running] 是正在回答的对话标题，非空时通知上带“停止”。和上次一样就不动。在主线程上调用。 */
         fun update(context: Context, active: Boolean, busy: Boolean, running: List<String>) {
             val state = StatusNotice(active, busy, running)
