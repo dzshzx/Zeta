@@ -526,7 +526,8 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
         item(key = "info") {
             Column(
                 Modifier.fillMaxWidth()
-                    .padding(horizontal = 32.dp)
+                    // 左右和页面底板上的说明（FooterHint）、下面卡片里的字对齐
+                    .padding(horizontal = 28.dp)
                     .padding(top = 4.dp, bottom = 10.dp),
             ) {
                 Text(

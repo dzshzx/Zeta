@@ -3949,7 +3949,7 @@ object Strings {
     fun coreStorageZetaHostsTitle(): String = catalog.say("coreStorageZetaHostsTitle")
 
     /**
-     * 「后台对话输出记录中对应 Claude Code 进程已结束的文件（对话内容保存在会话记录中，不受影响）」
+     * 「后台对话输出记录中对应 Claude Code 进程已结束的文件（对话内容保存在对话记录中，不受影响）」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
@@ -3963,21 +3963,21 @@ object Strings {
     fun coreStorageZetaHostsKept(): String = catalog.say("coreStorageZetaHostsKept")
 
     /**
-     * 「已删会话的残留」
+     * 「已删对话的残留」
      *
      * 存储页能清理的一类：会话记录已删的会话留下的文件。
      */
     fun coreStorageClaudeResidueTitle(): String = catalog.say("coreStorageClaudeResidueTitle")
 
     /**
-     * 「已删除会话残留的改动备份（file-history）、会话环境（session-env）、任务清单（tasks、todos）、上传文件（uploads）以及项目目录中的同名目录」
+     * 「已删除对话残留的改动备份（file-history）、对话环境（session-env）、任务清单（tasks、todos）、上传文件（uploads）以及项目目录中的同名目录」
      *
      * 存储页确认框「删除：」后面。括号里是 ~/.claude 下的目录名，不翻译。不带句号。
      */
     fun coreStorageClaudeResidueWhat(): String = catalog.say("coreStorageClaudeResidueWhat")
 
     /**
-     * 「进行中的会话、十分钟内修改过的文件；会话记录本身不会删除」
+     * 「进行中的对话、十分钟内修改过的文件；对话记录本身不会删除」
      *
      * 存储页确认框「不删：」后面。不带句号。
      */
@@ -3998,7 +3998,7 @@ object Strings {
     fun coreStorageClaudeDebugWhat(): String = catalog.say("coreStorageClaudeDebugWhat")
 
     /**
-     * 「进行中的会话以及十分钟内写入的日志」
+     * 「进行中的对话以及十分钟内写入的日志」
      *
      * 存储页确认框「不删：」后面：调试日志哪些不删。不带句号。
      */
@@ -4054,14 +4054,14 @@ object Strings {
     fun coreStorageClaudeImageCacheTitle(): String = catalog.say("coreStorageClaudeImageCacheTitle")
 
     /**
-     * 「Claude Code 为对话图片保存的副本（~/.claude/image-cache），其自身启动时也会清理其他会话的缓存」
+     * 「Claude Code 为对话图片保存的副本（~/.claude/image-cache），其自身启动时也会清理其他对话的缓存」
      *
      * 存储页确认框「删除：」后面。不带句号。
      */
     fun coreStorageClaudeImageCacheWhat(): String = catalog.say("coreStorageClaudeImageCacheWhat")
 
     /**
-     * 「进行中的会话」
+     * 「进行中的对话」
      *
      * 存储页确认框「不删：」后面：只留进行中的会话的（图片副本、未发出的使用统计共用）。不带句号。
      */
@@ -4159,7 +4159,7 @@ object Strings {
     fun coreStorageTmpWhat(): String = catalog.say("coreStorageTmpWhat")
 
     /**
-     * 「一天内修改过的文件、有进程正在打开或占用目录的文件、包含套接字的目录（tmux、ssh 等）以及进行中的会话文件」
+     * 「一天内修改过的文件、有进程正在打开或占用目录的文件、包含套接字的目录（tmux、ssh 等）以及进行中的对话文件」
      *
      * 存储页确认框「不删：」后面。不带句号。
      */
@@ -4187,9 +4187,9 @@ object Strings {
     fun coreStoragePartOther(): String = catalog.say("coreStoragePartOther")
 
     /**
-     * 「统计中…」
+     * 「正在统计…」
      *
-     * 存储页一类下面的说明：正在统计占用。
+     * 存储页正在统计占用：一类下面的说明、Debian 环境一行右边的值、会话记录还没统计完时的一行。
      */
     fun coreStorageCounting(): String = catalog.say("coreStorageCounting")
 
@@ -11523,20 +11523,6 @@ object Strings {
     fun settingsAssistantTitle(): String = catalog.say("settingsAssistantTitle")
 
     /**
-     * 「已是默认」
-     *
-     * 设置首页「数字助理」右边：Zeta 已是默认数字助理。
-     */
-    fun settingsAssistantIsDefault(): String = catalog.say("settingsAssistantIsDefault")
-
-    /**
-     * 「未设置」
-     *
-     * 设置首页「数字助理」右边：Zeta 不是默认数字助理。
-     */
-    fun settingsAssistantNotSet(): String = catalog.say("settingsAssistantNotSet")
-
-    /**
      * 「设为默认后，系统助理入口会唤起 Zeta 浮窗，附带当前屏幕向 {tool} 提问。在 HyperOS 上长按电源键唤起还需启用 LSPosed 模块，详见诊断页。」
      *
      * 数字助理页第一组下面的说明。{tool} 为命令行工具简称。
@@ -11663,7 +11649,7 @@ object Strings {
     fun settingsStorageRescan(): String = catalog.say("settingsStorageRescan")
 
     /**
-     * 「Claude Code 启动时会自动删除超过清理期限且未修改的会话记录及上述文件。」
+     * 「Claude Code 启动时会自动删除超过清理期限且未修改的对话记录及上述文件。」
      *
      * 存储页 Claude Code 一组下面的说明。
      */
@@ -11712,35 +11698,28 @@ object Strings {
     fun settingsStorageDebian(): String = catalog.say("settingsStorageDebian")
 
     /**
-     * 「统计中」
-     *
-     * 存储页 Debian 环境一行右边：还在统计。
-     */
-    fun settingsStorageCounting(): String = catalog.say("settingsStorageCounting")
-
-    /**
-     * 「会话记录」
+     * 「对话记录」
      *
      * 存储页一组的标题：Claude Code 的会话记录（~/.claude/projects）。
      */
     fun settingsStorageSessions(): String = catalog.say("settingsStorageSessions")
 
     /**
-     * 「如需删除会话，请在侧栏长按或多选。」
+     * 「如需删除对话，请在侧栏长按或多选。」
      *
      * 存储页会话记录一组下面的说明。
      */
     fun settingsStorageSessionsFooter(): String = catalog.say("settingsStorageSessionsFooter")
 
     /**
-     * 「暂无会话记录」
+     * 「暂无对话记录」
      *
      * 存储页会话记录一组：一个项目都没有时。
      */
     fun settingsStorageNoSessions(): String = catalog.say("settingsStorageNoSessions")
 
     /**
-     * 「{count, plural, other {{count} 个会话}}」
+     * 「{count, plural, other {{count} 个对话}}」
      *
      * 存储页一个项目有几个会话。
      */
@@ -11754,35 +11733,28 @@ object Strings {
     fun settingsStorageCountFailed(): String = catalog.say("settingsStorageCountFailed")
 
     /**
-     * 「正在统计…」
-     *
-     * 存储页正在统计时的一行。
-     */
-    fun settingsStorageCountingNow(): String = catalog.say("settingsStorageCountingNow")
-
-    /**
-     * 「侧栏中未列出此会话（没有可显示的内容）」
+     * 「侧栏中未列出此对话（没有可显示的内容）」
      *
      * 存储页项目里点一个侧栏没有的会话时的提示。
      */
     fun settingsStorageNotInSidebar(): String = catalog.say("settingsStorageNotInSidebar")
 
     /**
-     * 「占用空间包含会话记录及同名目录。如需删除会话，请在侧栏长按或多选；进行中的会话无法删除。」
+     * 「占用空间包含对话记录及同名目录。如需删除对话，请在侧栏长按或多选；进行中的对话无法删除。」
      *
      * 存储页一个项目的会话列表下面的说明。
      */
     fun settingsStorageProjectFooter(): String = catalog.say("settingsStorageProjectFooter")
 
     /**
-     * 「该项目暂无会话记录」
+     * 「该项目暂无对话记录」
      *
      * 存储页一个项目里一个会话都没有时。
      */
     fun settingsStorageProjectEmpty(): String = catalog.say("settingsStorageProjectEmpty")
 
     /**
-     * 「项目目录中不属于单个会话的文件，例如自动记忆或已删除会话残留的同名目录。」
+     * 「项目目录中不属于单个对话的文件，例如自动记忆或已删除对话残留的同名目录。」
      *
      * 存储页项目里「其他」一行上面的说明。
      */
@@ -11796,9 +11768,9 @@ object Strings {
     fun settingsStorageOther(): String = catalog.say("settingsStorageOther")
 
     /**
-     * 「（无对话内容）」
+     * 「无对话内容」
      *
-     * 存储页里没有标题也没有预览的会话的名字。
+     * 存储页里没有标题也没有预览的对话当标题用的一句（不加括号：全角开括号放在行首看着像缩进了半个字）。
      */
     fun settingsStorageNoContent(): String = catalog.say("settingsStorageNoContent")
 
@@ -12977,6 +12949,20 @@ object Strings {
      * 手动输入包名对话框的说明。
      */
     fun notifyPackageExample(): String = catalog.say("notifyPackageExample")
+
+    /**
+     * 「没有找到「{query}」」
+     *
+     * 选应用页搜索没有结果时的一行；query 是搜的字。
+     */
+    fun notifyNoAppFound(query: String): String = catalog.say("notifyNoAppFound", mapOf("query" to query))
+
+    /**
+     * 「没有桌面图标的应用不在列表里，可以手动输入包名」
+     *
+     * 选应用页搜索没有结果那一行的说明，下面一行就是「手动输入包名」。
+     */
+    fun notifyNoAppFoundHint(): String = catalog.say("notifyNoAppFoundHint")
 
     /**
      * 「到时间后会在本机后台新建对话运行，完成后发送通知；即使 Zeta 未打开也会按时运行。你也可以在对话中直接下达，例如「每天早上 8 点汇总通知和日程」。」
@@ -14353,14 +14339,14 @@ object Strings {
     /**
      * 「重新登录」
      *
-     * 当前账号登录失效时这一行右侧的蓝字，点了进登录流程。
+     * 当前账号登录失效时这一行右侧的蓝字，也是登录失效的其他账号菜单里的一项；点了进登录流程。
      */
     fun settingsAccountsRelogin(): String = catalog.say("settingsAccountsRelogin")
 
     /**
-     * 「未记录名称」
+     * 「尚未保存，添加账号时会自动保存」
      *
-     * 一个账号的说明里的一段：在用的登录还没在 claude-switch 里记下名字。
+     * 一个账号的说明里的一段：在用的登录还没在 claude-switch 里保存成一个账号（没有 claude、claude-b 这样的名字），添加账号时会自动保存。
      */
     fun settingsAccountsUnnamed(): String = catalog.say("settingsAccountsUnnamed")
 
@@ -14477,6 +14463,20 @@ object Strings {
     fun relayKeyKeep(): String = catalog.say("relayKeyKeep")
 
     /**
+     * 「已设置」
+     *
+     * Zeta 改不了的中转密钥：只读的那一行右边的值，存着密钥。
+     */
+    fun relayKeySet(): String = catalog.say("relayKeySet")
+
+    /**
+     * 「未设置」
+     *
+     * Zeta 改不了的中转密钥：只读的那一行右边的值，没有密钥。
+     */
+    fun relayKeyUnset(): String = catalog.say("relayKeyUnset")
+
+    /**
      * 「默认模型」
      *
      * 中转编辑页：默认模型输入框的标题。
@@ -14568,7 +14568,7 @@ object Strings {
     fun relayDeleteFailed(reason: String): String = catalog.say("relayDeleteFailed", mapOf("reason" to reason))
 
     /**
-     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指会话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}」
+     * 「用于在此设备新建 {tool} 对话。使用中转时，默认模型保存在中转设置中；在单个对话中的选择仅对该对话生效。{effort, select, per_model {默认模型和默认思考强度与终端共用同一项设置。} fixed {思考强度按模型分别保存。} other {}}{context, select, yes {上下文窗口指对话可用的最大 token 数，自动压缩按此计算；若大于模型本身上限，则按模型上限处理。} other {}}」
      *
      * 设备页「新对话默认」一组下面的说明。{tool} 为工具显示名；{effort} 为工具描述里思考强度的分档方式（per_model、fixed 或空）；{context} 为 yes 时工具能设上下文窗口。
      */
@@ -14577,9 +14577,23 @@ object Strings {
     /**
      * 「尚未读取到 {tool} 的设置」
      *
-     * 新对话默认的几行灰着时的说明：环境没就绪或读失败。{tool} 为工具显示名。
+     * 设备用不了、读不到设置时「新对话默认」一组里唯一的一行，下面写设备的状态。{tool} 为工具显示名。
      */
     fun settingsDefaultsNotRead(tool: String): String = catalog.say("settingsDefaultsNotRead", mapOf("tool" to tool))
+
+    /**
+     * 「正在读取 {tool} 的设置…」
+     *
+     * 「新对话默认」一组还没读到设置时唯一的一行，右边转圈。{tool} 为工具显示名。
+     */
+    fun settingsDefaultsReading(tool: String): String = catalog.say("settingsDefaultsReading", mapOf("tool" to tool))
+
+    /**
+     * 「正在读取模型列表…」
+     *
+     * 模型下拉还没拿到清单、灰着时的副标题。
+     */
+    fun settingsModelListReading(): String = catalog.say("settingsModelListReading")
 
     /**
      * 「修改失败：{reason}」
@@ -14603,9 +14617,16 @@ object Strings {
     fun settingsDefaultsModelBuiltin(tool: String): String = catalog.say("settingsDefaultsModelBuiltin", mapOf("tool" to tool))
 
     /**
+     * 「内置默认」
+     *
+     * 设置首页一台设备右边：没设默认模型，用工具内置的默认（主机页下拉里那一项「Claude Code 内置默认」的短说法，首页地方小）。
+     */
+    fun settingsHomeModelBuiltin(): String = catalog.say("settingsHomeModelBuiltin")
+
+    /**
      * 「上下文窗口」
      *
-     * 设备页「新对话默认」的一行：会话最多用多少 token。
+     * 设备页「新对话默认」的一行：对话最多用多少 token。
      */
     fun settingsDefaultsContextWindow(): String = catalog.say("settingsDefaultsContextWindow")
 
@@ -14776,6 +14797,13 @@ object Strings {
      * 设备页的一行：没人看着又闲着的 Claude Code 进程过多久结束。
      */
     fun settingsIdleTimeout(): String = catalog.say("settingsIdleTimeout")
+
+    /**
+     * 「读取失败：{problem}」
+     *
+     * 「闲置超时」读不到时灰着那一行的副标题；problem 是原因。
+     */
+    fun settingsIdleReadFailed(problem: String): String = catalog.say("settingsIdleReadFailed", mapOf("problem" to problem))
 
     /**
      * 「无法读取版本：{error}」
@@ -15037,14 +15065,14 @@ object Strings {
     fun aboutCreditMiuix(): String = catalog.say("aboutCreditMiuix")
 
     /**
-     * 「Anthropic 的 Code Agent，Zeta 支持接入」
+     * 「Anthropic 的编程代理，Zeta 可接入」
      *
      * 鸣谢页里 Claude Code 一行的介绍。
      */
     fun aboutCreditClaudeCode(): String = catalog.say("aboutCreditClaudeCode")
 
     /**
-     * 「Google DeepMind 的 Code Agent，Zeta 支持接入」
+     * 「Google DeepMind 的编程代理，Zeta 可接入」
      *
      * 鸣谢页里 Antigravity CLI 一行的介绍。
      */
@@ -15093,11 +15121,11 @@ object Strings {
     fun updateUpToDate(): String = catalog.say("updateUpToDate")
 
     /**
-     * 「检查失败」
+     * 「检查失败：{reason}」
      *
-     * 版本一行右边：检查更新失败（原因写在版本号下面）。
+     * 版本一行版本号下面：检查更新失败和原因（右边是「重试」）。reason 是失败的原因。
      */
-    fun updateCheckFailed(): String = catalog.say("updateCheckFailed")
+    fun updateCheckFailed(reason: String): String = catalog.say("updateCheckFailed", mapOf("reason" to reason))
 
     /**
      * 「新版本 {version}」
@@ -15210,13 +15238,6 @@ object Strings {
      * 胶囊按钮：正在核对（不能点）。
      */
     fun updateActionVerify(): String = catalog.say("updateActionVerify")
-
-    /**
-     * 「等待」
-     *
-     * 胶囊按钮：等手机操作结束，点了取消。
-     */
-    fun updateActionWait(): String = catalog.say("updateActionWait")
 
     /**
      * 「授权」
@@ -16472,7 +16493,7 @@ object Strings {
     fun coreStorageAgyLogsWhat(): String = catalog.say("coreStorageAgyLogsWhat")
 
     /**
-     * 「会话记录、插件和账号配置均不受影响」
+     * 「对话记录、插件和账号配置均不受影响」
      *
      * 存储页清理 Antigravity 日志确认框的「什么不删」。
      */
@@ -16486,14 +16507,14 @@ object Strings {
     fun coreStorageAgyOrphanTitle(): String = catalog.say("coreStorageAgyOrphanTitle")
 
     /**
-     * 「数据库里已不存在对应记录的旧会话目录（~/.gemini/antigravity-cli/brain）」
+     * 「数据库里已不存在对应记录的旧对话目录（~/.gemini/antigravity-cli/brain）」
      *
      * 存储页清理 Antigravity 孤立数据确认框的「删什么」。
      */
     fun coreStorageAgyOrphanWhat(): String = catalog.say("coreStorageAgyOrphanWhat")
 
     /**
-     * 「历史列表中的有效会话以及正在运行的会话」
+     * 「历史列表中的有效对话以及正在运行的对话」
      *
      * 存储页清理 Antigravity 孤立数据确认框的「什么不删」。
      */

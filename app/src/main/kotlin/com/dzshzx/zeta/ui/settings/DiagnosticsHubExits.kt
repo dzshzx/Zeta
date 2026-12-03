@@ -62,9 +62,7 @@ internal fun HubExitPage(exit: HubExit, onBack: () -> Unit) {
         item(key = "facts") {
             PreferenceGroup {
                 item { ValueRow(Strings.diagHubExitTime(), DiagEntries.shortTime(exit.at, zone)) }
-                item {
-                    BasicComponent(title = Strings.diagHubExitCause(), summary = hubExitCause(exit))
-                }
+                item { ValueRow(Strings.diagHubExitCause(), hubExitCause(exit)) }
                 item {
                     ValueRow(
                         Strings.diagHubExitCode(),

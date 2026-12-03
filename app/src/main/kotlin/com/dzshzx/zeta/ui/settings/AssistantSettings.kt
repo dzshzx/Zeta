@@ -48,7 +48,10 @@ private fun rememberAssistantOwner(
         .value
 }
 
-/** 设置首页的「数字助理」：Zeta 是不是默认数字助理，点开是 [AssistantSettingsScreen]（默认助理、模型、思考强度）。 [owner] 给了就不查（截图测试用）。 */
+/**
+ * 设置首页的「数字助理」：默认数字助理是谁（[AssistantOwner.summary]），点开是 [AssistantSettingsScreen]（默认助理、模型、思考强度）。
+ * [owner] 给了就不查（截图测试用）。
+ */
 @Composable
 internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
     val current = owner ?: rememberAssistantOwner(AssistantRole::owner)
@@ -56,14 +59,8 @@ internal fun AssistantEntry(owner: AssistantOwner? = null, onOpen: () -> Unit) {
         title = Strings.settingsAssistantTitle(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Mic) },
         endActions = {
-            PreferenceValue(
-                text =
-                    when {
-                        current == null -> Strings.commonQuerying()
-                        current.self -> Strings.settingsAssistantIsDefault()
-                        else -> Strings.settingsAssistantNotSet()
-                    },
-            )
+            // 和助理页、诊断页「默认数字助理」那一行同一种说法：是谁，或者未设置（默认是别的应用时不说「未设置」）
+            PreferenceValue(current?.summary ?: Strings.commonQuerying())
         },
         onClick = onOpen,
     )

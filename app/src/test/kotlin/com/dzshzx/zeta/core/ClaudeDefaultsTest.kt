@@ -166,7 +166,7 @@ class ClaudeDefaultsTest {
         assertEquals(Fixtures.modelChoices, hub.modelChoices(Backends.LOCAL))
     }
 
-    /** 设置首页一台主机右边的值：未设默认模型显示「默认模型」，非默认别名按中枢清单映射到完整 ID 查按模型思考强度。 */
+    /** 设置首页一台主机右边的值：未设默认模型显示「内置默认」，非默认别名按中枢清单映射到完整 ID 查按模型思考强度。 */
     @Test
     fun hostSummaryShowsModelAndItsEffort() {
         val choices = Fixtures.modelChoices
@@ -176,11 +176,11 @@ class ClaudeDefaultsTest {
             hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), choices),
         )
         assertEquals(
-            "默认模型",
+            "内置默认",
             hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), choices),
         )
         assertEquals(
-            "默认模型 · 中",
+            "内置默认 · 中",
             hostDefaultsSummary(ClaudeDefaults(null, null, efforts, "medium"), choices),
         )
         assertEquals(
@@ -202,7 +202,7 @@ class ClaudeDefaultsTest {
             hostDefaultsSummary(ClaudeDefaults("opus", null, efforts, null), fallback),
         )
         assertEquals(
-            "默认模型",
+            "内置默认",
             hostDefaultsSummary(ClaudeDefaults(null, null, efforts, null), HubModelChoices.UNKNOWN),
         )
         // 清单里找不到的模型照原样写 ID

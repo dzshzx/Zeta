@@ -96,7 +96,7 @@ class StorageShots : ShotTest() {
         }
     }
 
-    /** “已删会话的残留”的确认框：写明删什么、能腾出多少、什么不删。直接画出来，不滚动（Robolectric 上滚长页面会卡死）。 */
+    /** “已删对话的残留”的确认框：写明删什么、能腾出多少、什么不删。直接画出来，不滚动（Robolectric 上滚长页面会卡死）。 */
     @Test
     fun confirm() {
         shoot("storage-confirm") {

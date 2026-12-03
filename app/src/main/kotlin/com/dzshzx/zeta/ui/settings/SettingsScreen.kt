@@ -154,7 +154,7 @@ private fun SettingsHome(
                 item {
                     ArrowPreference(
                         title = Strings.sshKeyTitle(),
-                        startAction = { SettingsIcon(ZetaIcons.ShieldCheck) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.Lock) },
                         onClick = { onOpenSubPage(SettingsSubPage.SshKeys) },
                     )
                 }
@@ -165,7 +165,7 @@ private fun SettingsHome(
                 item {
                     ArrowPreference(
                         title = Strings.settingsTitlePhone(),
-                        startAction = { SettingsIcon(ZetaIcons.Phone) },
+                        startAction = { SettingsIcon(ZetaIcons.Tap) },
                         endActions = {
                             PreferenceValue(
                                 if (hub.settings.phoneTools) Strings.commonOn()
@@ -264,14 +264,7 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
             hub.refreshClaudeDefaults(backend, harness)
         }
     }
-    val problem =
-        when {
-            usable -> null
-            host == null -> linuxState(hub)
-            !host.connected -> Strings.settingsHomeDisconnected() to false
-            hub.environment.setup == SetupState.Checking -> Strings.commonChecking() to false
-            else -> Strings.settingsHomeDebianNotReady() to true
-        }
+    val problem = hostProblem(hub, backend)
     ArrowPreference(
         title = hub.backendName(backend),
         summary =
@@ -288,7 +281,7 @@ private fun HostEntry(hub: ConversationHub, backend: String, onOpen: () -> Unit)
                     )
                 defaults != null ->
                     PreferenceValue(
-                        hostDefaultsSummary(defaults, hub.modelChoices(backend, harness)),
+                        hostDefaultsSummary(defaults, hub.modelChoices(backend, harness), harness),
                     )
             }
         },
@@ -317,4 +310,19 @@ private fun PermissionHealthEntry(hub: ConversationHub, onOpen: () -> Unit) {
         },
         onClick = onOpen,
     )
+}
+
+/**
+ * 设备 [backend] 用不了时的状态和要不要红字（能用时为 null）：手机是 Debian 的状态（[linuxState]），「连接」关着的远程主机是「已断开」，经 Debian
+ * 连的远程主机在 Debian 没就绪时是「Debian 未就绪」。
+ */
+internal fun hostProblem(hub: ConversationHub, backend: String): Pair<String, Boolean>? {
+    val host = hub.remoteHost(backend)
+    return when {
+        hub.usable(backend) -> null
+        host == null -> linuxState(hub)
+        !host.connected -> Strings.settingsHomeDisconnected() to false
+        hub.environment.setup == SetupState.Checking -> Strings.commonChecking() to false
+        else -> Strings.settingsHomeDebianNotReady() to true
+    }
 }

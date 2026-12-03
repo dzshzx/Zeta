@@ -136,7 +136,7 @@ class StorageTest {
         assertTrue(text.contains("预计可释放约 8 KB（2 项）"))
         assertTrue(text.contains("file-history 5 KB"))
         assertTrue(text.contains("项目中的同名目录 3 KB"))
-        assertTrue(text.contains("会话记录本身不会删除"))
+        assertTrue(text.contains("对话记录本身不会删除"))
         // 每一类都写明不删什么
         for (kind in StorageKind.entries) assertTrue(
             kind.name,
@@ -146,7 +146,7 @@ class StorageTest {
 
     @Test
     fun summariesAndOutcomes() {
-        assertEquals("统计中…", Storage.summary(StorageKind.Tmp, null))
+        assertEquals("正在统计…", Storage.summary(StorageKind.Tmp, null))
         assertEquals(
             "npm 正在运行，请稍后清理",
             Storage.summary(StorageKind.Npm, StorageUsage(1, 1, 1, busy = "npm")),

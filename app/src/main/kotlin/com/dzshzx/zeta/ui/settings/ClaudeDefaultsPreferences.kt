@@ -22,9 +22,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.chat.toolPermissionsOf
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
+import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.rememberConfigClient
 import com.dzshzx.zeta.ui.setup.runConfig
@@ -35,12 +38,14 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
  * 和那边终端里 /model、/effort 存为默认是同一份，所以每台主机各是各的。对话里选的只管那个对话，不改这里。
  */
 
-/** 还没读到工具 [harness] 的设置（环境没就绪、读失败）时几行灰着，写这一句。 */
+/** 还没读到工具 [harness] 的设置（环境没就绪、读失败）时的一行（主机页的「新对话默认」一组只剩它，默认思考强度页同样）。 */
 private fun notReadFor(harness: String): String =
     Strings.settingsDefaultsNotRead(Harnesses.title(harness))
 
-private fun builtinModelLabel(harness: String): String =
-    Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
+/** 没设默认模型时「默认模型」的值：用账号时是工具内置的默认，走中转时跟随设备设置。 */
+internal fun defaultModelFollowLabel(choices: HubModelChoices, harness: String): String =
+    if (choices.isRelay) harnessFollowLabel(harness)
+    else Strings.settingsDefaultsModelBuiltin(Harnesses.title(harness))
 
 private fun effortFooter(waiting: Boolean, harness: String): String =
     if (waiting) Strings.settingsDefaultsEffortFooterPending(Harnesses.title(harness))
@@ -90,10 +95,9 @@ internal fun DefaultModelPreference(
         title = Strings.settingsDefaultsModel(),
         choices = choices,
         value = defaults?.model?.takeIf { it != Conversation.DEFAULT_MODEL },
-        followLabel =
-            if (choices.isRelay) harnessFollowLabel(harness) else builtinModelLabel(harness),
-        summary = notReadFor(harness).takeIf { defaults == null || unavailable },
-        enabled = defaults != null && !unavailable,
+        followLabel = defaultModelFollowLabel(choices, harness),
+        summary = if (unavailable) modelListPending(hub, backend) else null,
+        enabled = !unavailable,
     ) { value ->
         if (hub.modelChoiceSelectable(backend, value, harness)) write { setDefaultModel(value) }
     }
@@ -136,7 +140,6 @@ internal fun PerModelEffortPreference(
         choices = choices,
         value = defaults?.effort,
         followLabel = null,
-        enabled = defaults != null,
     ) { value ->
         value?.let { level -> write { setDefaultEffort(null, level) } }
     }
@@ -164,8 +167,6 @@ internal fun CompactWindowPreference(
         value = defaults?.compactWindow?.toString(),
         unknown = { it.toLongOrNull()?.let(::formatTokens) ?: it },
         followLabel = Strings.settingsDefaultsContextWindowModel(),
-        summary = notReadFor(harness).takeIf { defaults == null },
-        enabled = defaults != null,
     ) { value ->
         write { setCompactWindow(value?.toLong()) }
     }
@@ -191,8 +192,6 @@ internal fun DefaultPermissionModePreference(
         value = hub.defaultPermissionMode(backend, harness),
         unknown = ::permissionModeLabel,
         followLabel = null,
-        summary = notReadFor(harness).takeIf { defaults == null },
-        enabled = defaults != null,
     ) { value ->
         value?.let { mode -> write { setDefaultPermissionMode(mode) } }
     }
@@ -215,14 +214,15 @@ internal fun DefaultToolPermissionPreference(
         choices = toolPermissionsOf(harness),
         value = defaults?.toolPermission,
         followLabel = null,
-        summary = notReadFor(harness).takeIf { defaults == null },
-        enabled = defaults != null,
     ) { value ->
         value?.let { write { setDefaultToolPermission(it) } }
     }
 }
 
-/** 「默认思考强度」（思考强度分固定几档的工具 [harness]）：摘要列出各模型的设置，点开逐个模型改（[DefaultEffortScreen]）。 */
+/**
+ * 「默认思考强度」（思考强度分固定几档的工具 [harness]）：右边的值列出各模型的设置（和同组下拉行一样写在右边，放不下时省略），点开逐个模型改
+ * （[DefaultEffortScreen]）。设置还没读到时整组只有一行说明（[DefaultsGroupPending]），不画这一行。
+ */
 @Composable
 internal fun DefaultEffortEntry(
     hub: ConversationHub,
@@ -230,12 +230,11 @@ internal fun DefaultEffortEntry(
     harness: String,
     onOpen: () -> Unit,
 ) {
-    val defaults = hub.claudeDefaults(backend, harness)
+    val defaults = hub.claudeDefaults(backend, harness) ?: return
     val choices = hub.modelChoices(backend, harness)
     ArrowPreference(
         title = Strings.settingsDefaultsEffort(),
-        summary = defaults?.let { effortSummary(it, choices, harness) } ?: notReadFor(harness),
-        enabled = defaults != null,
+        endActions = { PreferenceValue(effortSummary(defaults, choices, harness)) },
         onClick = onOpen,
     )
 }
@@ -265,7 +264,7 @@ internal fun DefaultEffortScreen(
         item(key = "efforts") {
             PreferenceGroup(footer = effortFooter(waiting, harness)) {
                 if (defaults == null) {
-                    item { ArrowPreference(title = notReadFor(harness), enabled = false) }
+                    item { DefaultsGroupPending(hub, backend, harness) }
                 } else {
                     effortItems(
                         effortRows(choices, defaults),
@@ -387,19 +386,40 @@ internal fun effortSummary(
 }
 
 /**
- * 设置首页一台主机那一行右边的值：默认模型和它的默认思考强度，比如「Opus 5.5 · 超高」。未指定模型时显示默认模型； 非默认别名按中枢清单 [choices] 映射到完整 ID
+ * 设置首页一台主机那一行右边的值：默认模型和它的默认思考强度，比如「Opus 5.5 · 超高」。未指定模型时写「内置默认」（主机页下拉里 「Claude Code
+ * 内置默认」的短说法，首页地方小；走中转时和下拉一样写 [defaultModelFollowLabel]）；非默认别名按中枢清单 [choices] 映射到完整 ID
  * 再查按模型存的思考强度，没单独设时用顶层那一档，都没设时只写模型。
  */
-internal fun hostDefaultsSummary(defaults: ClaudeDefaults, choices: HubModelChoices): String {
+internal fun hostDefaultsSummary(
+    defaults: ClaudeDefaults,
+    choices: HubModelChoices,
+    harness: String = Harnesses.DEFAULT,
+): String {
     val model = defaults.model?.takeUnless { it == Conversation.DEFAULT_MODEL }
     val choice = model?.let { m -> choices.models.firstOrNull { it.value == m || it.id == m } }
     val id = choice?.id?.ifEmpty { null } ?: model
     val name =
         when {
-            model == null -> Strings.settingsDefaultsModel()
+            model == null && choices.isRelay -> defaultModelFollowLabel(choices, harness)
+            model == null -> Strings.settingsHomeModelBuiltin()
             choice == null -> model
             else -> choice.shownName(choices.isRelay)
         }
     val effort = effortLabel(id?.let(defaults.efforts::get) ?: defaults.effort)
     return listOfNotNull(name, effort).joinToString(" · ")
 }
+
+/**
+ * 主机 [backend] 上还没读到工具 [harness] 的设置时，「新对话默认」一组里只放这一行：能用时是正在读取，用不了时说读不到和为什么（[hostProblem]）。
+ * 一行行灰着各写一遍「尚未读取」、右边又显示跟随之类的值，会让人以为读到了。
+ */
+@Composable
+internal fun DefaultsGroupPending(hub: ConversationHub, backend: String, harness: String) {
+    val problem = hostProblem(hub, backend)
+    if (problem == null) LoadingRow(Strings.settingsDefaultsReading(Harnesses.title(harness)))
+    else EmptyRow(notReadFor(harness), problem.first)
+}
+
+/** 模型下拉还没拿到清单、只能灰着时副标题写的原因：设备能用就是正在读取，用不了是设备的状态（[hostProblem]）。 */
+internal fun modelListPending(hub: ConversationHub, backend: String): String =
+    hostProblem(hub, backend)?.first ?: Strings.settingsModelListReading()

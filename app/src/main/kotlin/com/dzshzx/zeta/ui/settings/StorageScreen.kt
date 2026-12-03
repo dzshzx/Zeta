@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.text.format.DateFormat
 import android.webkit.WebView
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -10,6 +11,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.dzshzx.zeta.core.AndroidCache
 import com.dzshzx.zeta.core.Backends
@@ -55,7 +57,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 设置首页的入口：顺带显示手机剩余空间。 */
 @Composable
@@ -330,13 +335,14 @@ private fun PreferenceGroupScope.kindItems(
     group.kinds().forEach { kind -> item(key = kind) { KindRow(kind, view, onAsk) } }
 }
 
-/** 一类的一行：占多少、能清掉多少，正在清时转圈；Linux 一侧的在环境没就绪时看不了。 */
+/** 一类的一行：占多少、能清掉多少，正在清时转圈；Linux 一侧的在环境没就绪时看不了（灰着）。还在统计的不灰：只是先不能点，说明写「正在统计…」。 */
 @Composable
 private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -> Unit) {
     val usage = view.usageOf(kind)
     val unavailable = kind.inLinux && !view.ready
     val value = usage?.takeUnless { it.failed }?.let { Storage.size(it.bytes) }
-    val usable = !unavailable && usage != null && view.cleaning == null
+    val enabled = !unavailable && view.cleaning == null
+    val usable = enabled && usage != null
     BasicComponent(
         title = kind.title,
         summary =
@@ -345,12 +351,12 @@ private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -
             if (view.cleaning == kind) InfiniteProgressIndicator()
             if (value != null) PreferenceValue(value, enabled = usable)
         },
-        enabled = usable,
-        onClick = { onAsk(kind) },
+        enabled = enabled,
+        onClick = if (usage != null) ({ onAsk(kind) }) else null,
     )
 }
 
-/** 清理前的确认：删什么、能腾出多少、什么不删；关闭动画期间留着上一类的内容。 */
+/** 清理前的确认：删什么、能腾出多少、什么不删；关闭动画期间留着上一类的内容。说明有好几行，左对齐放进内容区，不用居中的说明。 */
 @Composable
 private fun CleanConfirmDialog(
     view: StorageView,
@@ -361,13 +367,23 @@ private fun CleanConfirmDialog(
     ConfirmDialog(
         show = view.confirming != null,
         title = shown?.let { Strings.settingsStorageCleanConfirm(it.title) },
-        summary =
-            shown?.let { kind -> view.usageOf(kind)?.let { Storage.confirmMessage(kind, it) } },
+        summary = null,
         confirmText = Strings.settingsStorageClean(),
         destructive = true,
         onConfirm = { view.confirming?.let(onConfirm) },
         onDismissRequest = onDismiss,
-    )
+    ) {
+        shown
+            ?.let { kind -> view.usageOf(kind)?.let { Storage.confirmMessage(kind, it) } }
+            ?.let { message ->
+                Text(
+                    text = message,
+                    modifier = Modifier.fillMaxWidth(),
+                    fontSize = MiuixTheme.textStyles.body1.fontSize,
+                    color = DialogDefaults.summaryColor(),
+                )
+            }
+    }
 }
 
 /** 手机剩余空间（内部存储，Debian 环境也在这里）和整个 rootfs 占的空间。 */
@@ -388,7 +404,7 @@ private fun rootfsText(view: StorageView): String =
     when {
         view.rootfs != null -> Storage.size(view.rootfs)
         !view.ready || view.rootfsDone -> "—"
-        else -> Strings.settingsStorageCounting()
+        else -> Strings.coreStorageCounting()
     }
 
 /** 会话记录（~/.claude/projects），按项目分。点进项目看各会话的占用，点一个会话会回到侧栏并定位到它。 */
@@ -408,7 +424,7 @@ private fun ProjectsGroup(view: StorageView, onOpenProject: (ProjectUsage) -> Un
                 }
             report == null && view.scanFailed ->
                 item { ErrorRow(Strings.settingsStorageCountFailed()) }
-            report == null -> item { LoadingRow(Strings.settingsStorageCountingNow()) }
+            report == null -> item { LoadingRow(Strings.coreStorageCounting()) }
             report.projects.isEmpty() ->
                 item {
                     EmptyRow(Strings.settingsStorageNoSessions())
@@ -513,7 +529,7 @@ internal fun ProjectSessionsPage(
                         }
                     sessions == null ->
                         item {
-                            LoadingRow(Strings.settingsStorageCountingNow())
+                            LoadingRow(Strings.coreStorageCounting())
                         }
                     sessions.isEmpty() ->
                         item {

@@ -247,7 +247,10 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
     }
 }
 
-/** 密钥：默认遮着，框末尾的键切换显示。修改时留空表示不改；不是从文件读的密钥 Zeta 改不了，框禁用并说明。 */
+/**
+ * 密钥：默认遮着，框末尾的键切换显示。修改时留空表示不改。不是从文件读的密钥 Zeta 改不了：不放输入框（灰着的框和能填的框分不清，占位字又说能留空），
+ * 和改不了的名称一样是一行只读的「已设置」，组下说明去哪里改。
+ */
 @Composable
 private fun KeyField(
     draft: RelayDraft,
@@ -255,11 +258,18 @@ private fun KeyField(
     desc: HarnessDesc,
     update: (RelayDraft) -> Unit,
 ) {
-    val editable = original?.keyEditable ?: true
-    FieldGroup(
-        title = Strings.relayKey(),
-        footer = if (editable) null else CoreStrings.errRelayKeyReadOnly(),
-    ) {
+    if (original?.keyEditable == false) {
+        PreferenceGroup(footer = CoreStrings.errRelayKeyReadOnly()) {
+            item {
+                ValueRow(
+                    Strings.relayKey(),
+                    if (original.hasKey) Strings.relayKeySet() else Strings.relayKeyUnset(),
+                )
+            }
+        }
+        return
+    }
+    FieldGroup(title = Strings.relayKey()) {
         TextField(
             value = draft.key,
             onValueChange = { update(draft.copy(key = it.trim())) },
@@ -268,7 +278,6 @@ private fun KeyField(
                     original?.hasKey == true -> Strings.relayKeyKeep()
                     else -> desc.relayKeyHint
                 },
-            enabled = editable,
             singleLine = true,
             password = true,
         )
