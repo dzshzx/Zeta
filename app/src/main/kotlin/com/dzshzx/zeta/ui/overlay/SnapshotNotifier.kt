@@ -12,19 +12,17 @@ import java.util.concurrent.atomic.AtomicBoolean
  */
 internal object SnapshotNotifier {
     private val started = AtomicBoolean(false)
-    private val pending = AtomicBoolean(false)
 
     /** 无障碍服务连上时调用；已经挂上就什么都不做。 */
     fun ensureStarted() {
         if (!started.compareAndSet(false, true)) return
         val main = Handler(Looper.getMainLooper())
+        val send = Runnable { Snapshot.sendApplyNotifications() }
         Snapshot.registerGlobalWriteObserver {
-            // 一阵写入只排一次：发出通知之前再来的写入都由这一次带上
-            if (pending.compareAndSet(false, true))
-                main.post {
-                    pending.set(false)
-                    Snapshot.sendApplyNotifications()
-                }
+            // 一阵写入只排一次：通知还在主线程队列里等着时，之后的写入都由它带上。直接问队列，不另记一个「已排上」的标记：
+            // 那条通知被丢掉时（Robolectric 每个用例结束清空主线程队列）标记会一直留着，之后再也排不上通知。
+            // 两个线程同时写可能都排上一次，多发一次无妨
+            if (!main.hasCallbacks(send)) main.post(send)
         }
     }
 }
