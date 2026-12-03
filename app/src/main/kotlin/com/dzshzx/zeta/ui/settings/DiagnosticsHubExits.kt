@@ -19,10 +19,10 @@ import com.dzshzx.zeta.core.diag.Redact
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
-import com.dzshzx.zeta.ui.setup.ConfigEmptyRow
 import java.time.ZoneId
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
@@ -49,7 +49,7 @@ internal fun HubExitsGroup(state: HubExitState, onOpen: (HubExit) -> Unit) {
         }
         val recent = state.recent.asReversed().take(SHOWN_EXITS)
         if (recent.isEmpty()) {
-            item(key = "hub-none") { ConfigEmptyRow(Strings.diagHubNoExits()) }
+            item(key = "hub-none") { EmptyRow(Strings.diagHubNoExits()) }
         }
         recent.forEach { exit ->
             item(key = "hub-exit-${exit.at}-${exit.pid}") {

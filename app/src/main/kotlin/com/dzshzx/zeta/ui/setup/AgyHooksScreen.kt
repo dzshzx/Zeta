@@ -21,7 +21,9 @@ import com.dzshzx.zeta.core.claude.AgyHooksView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -105,8 +107,8 @@ internal fun AgyHooksScreen(
                 footer = footer,
             ) {
                 when {
-                    current == null -> item { ConfigLoadingRow() }
-                    current.isEmpty() -> item { ConfigEmptyRow(Strings.setupAgyHooksEmpty(), "") }
+                    current == null -> item { LoadingRow() }
+                    current.isEmpty() -> item { EmptyRow(Strings.setupAgyHooksEmpty(), "") }
                     else ->
                         current.forEach { hook ->
                             item(key = "${hook.scope}:${hook.plugin}:${hook.name}") {

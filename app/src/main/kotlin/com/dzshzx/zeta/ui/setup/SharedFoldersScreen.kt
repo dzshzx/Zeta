@@ -40,6 +40,7 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FolderPickerNote
 import com.dzshzx.zeta.ui.components.miuix.FolderPickerRow
 import com.dzshzx.zeta.ui.components.miuix.LinkText
@@ -289,7 +290,7 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
         item(key = "folders") {
             PreferenceGroup(footer = Strings.setupSharedFooter()) {
                 if (folders.isEmpty()) {
-                    item { BasicComponent(title = Strings.setupSharedNone()) }
+                    item { EmptyRow(Strings.setupSharedNone()) }
                 }
                 folders.forEach { folder ->
                     item(key = folder.name) {

@@ -46,13 +46,13 @@ import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
-import com.dzshzx.zeta.ui.setup.ConfigEmptyRow
-import com.dzshzx.zeta.ui.setup.ConfigLoadingRow
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -353,9 +353,9 @@ private fun LogFilesGroup(
 ) {
     PreferenceGroup(title = title, footer = footer) {
         when {
-            files == null && loading -> item { ConfigLoadingRow() }
-            files == null -> item { ConfigEmptyRow(Strings.diagLogsUnavailable(), unavailable) }
-            files.isEmpty() -> item { ConfigEmptyRow(empty.first, empty.second) }
+            files == null && loading -> item { LoadingRow() }
+            files == null -> item { EmptyRow(Strings.diagLogsUnavailable(), unavailable) }
+            files.isEmpty() -> item { EmptyRow(empty.first, empty.second) }
             else ->
                 files.forEach { file ->
                     item(key = file.path) { LogFileRow(file) { onOpen(file) } }
@@ -555,8 +555,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
                         summaryColor = MiuixTheme.colorScheme.error,
                     )
                 }
-            loaded == null ->
-                item(key = "loading") { PreferenceGroup { item { ConfigLoadingRow() } } }
+            loaded == null -> item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             loaded.isBlank() ->
                 item(key = "blank") { FooterHint(summary = Strings.diagFileEmpty()) }
             else -> {

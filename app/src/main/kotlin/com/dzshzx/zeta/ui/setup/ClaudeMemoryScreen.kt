@@ -18,6 +18,8 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -230,7 +232,7 @@ private fun AutoMemoryGroup(
         footer = projectFooter(desc),
     ) {
         if (o == null) {
-            item { ConfigLoadingRow() }
+            item { LoadingRow() }
         } else {
             if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle)
             memoryLocationRows(o, home, onSelectProject)
@@ -349,7 +351,7 @@ private fun MemoryFilesGroup(
     PreferenceGroup(title = Strings.setupMemoryFiles(files.size)) {
         if (files.isEmpty()) {
             item {
-                ConfigEmptyRow(
+                EmptyRow(
                     Strings.setupMemoryNone(),
                     Strings.setupMemoryNoneSummary(desc.short),
                 )

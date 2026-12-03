@@ -23,6 +23,7 @@ import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -117,7 +118,7 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     ) {
         val current = data
         if (current == null) {
-            item(key = "loading") { PreferenceGroup { item { ConfigLoadingRow() } } }
+            item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             return@MiuixPage
         }
         item(key = "policy") { AgyPolicyGroup(current, working, ::patch) }

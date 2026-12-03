@@ -39,8 +39,10 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -332,8 +334,7 @@ private fun BuiltinToolsGroup(
     PreferenceGroup(title = Strings.setupToolPermBuiltin()) {
         if (view == null) {
             item {
-                if (loadError == null) ConfigLoadingRow()
-                else ConfigEmptyRow(Strings.setupToolPermCantRead())
+                if (loadError == null) LoadingRow() else EmptyRow(Strings.setupToolPermCantRead())
             }
             return@PreferenceGroup
         }
@@ -460,9 +461,9 @@ private fun McpServersGroup(
 ) {
     PreferenceGroup(title = Strings.setupMcpTitle()) {
         when {
-            servers == null && loadError == null -> item { ConfigLoadingRow() }
-            servers == null -> item { ConfigEmptyRow(Strings.setupToolPermCantRead()) }
-            servers.isEmpty() -> item { ConfigEmptyRow(Strings.setupToolPermNoServers()) }
+            servers == null && loadError == null -> item { LoadingRow() }
+            servers == null -> item { EmptyRow(Strings.setupToolPermCantRead()) }
+            servers.isEmpty() -> item { EmptyRow(Strings.setupToolPermNoServers()) }
             else ->
                 servers.forEach { server ->
                     item(key = server.name) {
@@ -497,11 +498,11 @@ private fun RulesGroup(
         footer = Strings.setupToolPermRulesFooter(),
     ) {
         when {
-            view == null && loadError == null -> item { ConfigLoadingRow() }
-            view == null -> item { ConfigEmptyRow(Strings.setupToolPermCantRead()) }
+            view == null && loadError == null -> item { LoadingRow() }
+            view == null -> item { EmptyRow(Strings.setupToolPermCantRead()) }
             view.rules.isEmpty() ->
                 item {
-                    ConfigEmptyRow(
+                    EmptyRow(
                         Strings.setupToolPermNoRules(),
                         Strings.setupClaudeTapPlusToAdd(),
                     )
@@ -801,7 +802,7 @@ private fun McpToolsGroup(
         footer = if (server.oauth) Strings.setupToolPermOauthFooter(server.rule) else null,
     ) {
         when {
-            loading -> item { ConfigLoadingRow(Strings.setupClaudeConnecting()) }
+            loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
             error != null ->
                 item {
                     BasicComponent(
@@ -821,7 +822,7 @@ private fun McpToolsGroup(
                         onClick = onLoad,
                     )
                 }
-            tools.isEmpty() -> item { ConfigEmptyRow(Strings.setupClaudeNoTools()) }
+            tools.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
             else -> tools.forEach { tool -> item(key = tool.name) { row(tool) } }
         }
     }

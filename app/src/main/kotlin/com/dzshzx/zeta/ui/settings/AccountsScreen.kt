@@ -32,8 +32,10 @@ import com.dzshzx.zeta.ui.chat.severityColor
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -318,9 +320,9 @@ private fun AccountsGroup(
         footer = Strings.settingsAccountsFooter(desc.command, desc.configDir),
     ) {
         when {
-            state == null -> item { BasicComponent(title = Strings.settingsAccountsLoading()) }
+            state == null -> item { LoadingRow(Strings.settingsAccountsLoading()) }
             !state.loggedIn && state.relay == null && state.all.isEmpty() ->
-                item { BasicComponent(title = Strings.settingsAccountsNone()) }
+                item { EmptyRow(Strings.settingsAccountsNone()) }
         }
         state?.all?.forEach { account ->
             val isCurrent = account.id == state.current?.id

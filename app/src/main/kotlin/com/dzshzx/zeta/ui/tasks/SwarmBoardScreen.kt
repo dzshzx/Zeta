@@ -27,13 +27,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.chat.scrollToEnd
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.whileStarted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -53,7 +53,7 @@ fun SwarmBoardScreen(
         MiuixPage(title = Strings.tasksSwarmTitle(), onBack = onBack) {
             item(key = "gone") {
                 PreferenceGroup {
-                    item { BasicComponent(title = Strings.chatChatClosed(), enabled = false) }
+                    item { EmptyRow(Strings.chatChatClosed()) }
                 }
             }
         }

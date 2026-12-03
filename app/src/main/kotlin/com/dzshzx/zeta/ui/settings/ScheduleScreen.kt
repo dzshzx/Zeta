@@ -47,6 +47,7 @@ import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -167,10 +168,9 @@ internal fun ScheduleScreen(
             ) {
                 if (tasks.isEmpty()) {
                     item {
-                        BasicComponent(
-                            title = Strings.settingsScheduleEmpty(),
-                            summary = Strings.settingsScheduleEmptyHint(),
-                            enabled = false,
+                        EmptyRow(
+                            Strings.settingsScheduleEmpty(),
+                            Strings.settingsScheduleEmptyHint(),
                         )
                     }
                 }

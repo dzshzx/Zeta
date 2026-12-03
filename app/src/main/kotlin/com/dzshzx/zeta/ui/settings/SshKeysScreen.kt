@@ -32,6 +32,8 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
@@ -351,7 +353,7 @@ private fun ImportedKeysGroup(
         footer = Strings.sshKeyImportedFooter(),
     ) {
         if (keys.isEmpty()) {
-            item { BasicComponent(title = Strings.sshKeyImportedEmpty(), enabled = false) }
+            item { EmptyRow(Strings.sshKeyImportedEmpty()) }
         } else {
             keys.forEach { entry ->
                 val ok = store.isReadable(entry.id)
@@ -519,19 +521,18 @@ private fun DebianSshKeysScreen(
                 when {
                     read == null ->
                         item {
-                            BasicComponent(title = Strings.sshKeyDebianReading(), enabled = false)
+                            LoadingRow(Strings.sshKeyDebianReading())
                         }
                     files == null ->
                         item {
-                            BasicComponent(
-                                title = Strings.sshKeyDebianUnreadable(),
-                                summary = read?.exceptionOrNull()?.message,
-                                enabled = false,
+                            EmptyRow(
+                                Strings.sshKeyDebianUnreadable(),
+                                read?.exceptionOrNull()?.message,
                             )
                         }
                     files.isEmpty() ->
                         item {
-                            BasicComponent(title = Strings.sshKeyDebianEmpty(), enabled = false)
+                            EmptyRow(Strings.sshKeyDebianEmpty())
                         }
                     else ->
                         files.forEach { fileName ->

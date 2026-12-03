@@ -32,12 +32,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.setup.ConfigLoadingRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -142,7 +142,7 @@ internal fun OpenSourceScreen(onBack: () -> Unit) {
             item(key = "maven-title") { SmallTitle(text = Strings.aboutLibraries()) }
             val list = maven
             if (list == null) {
-                item(key = "maven-loading") { PreferenceGroup { item { ConfigLoadingRow() } } }
+                item(key = "maven-loading") { PreferenceGroup { item { LoadingRow() } } }
             } else {
                 itemsIndexed(list, key = { _, c -> "m:${c.artifacts.first()}:${c.version}" }) {
                     index,
@@ -295,7 +295,7 @@ private fun LazyListScope.licenseText(id: String, text: String?) {
     val paragraphs = text?.let { Licenses.paragraphs(it) }
     when {
         paragraphs == null ->
-            item(key = "loading:$id") { PreferenceGroup { item { ConfigLoadingRow() } } }
+            item(key = "loading:$id") { PreferenceGroup { item { LoadingRow() } } }
         paragraphs.isEmpty() ->
             item(key = "missing:$id") {
                 FooterHint(summary = Strings.aboutLicenseTextMissing(Licenses.asset(id)))

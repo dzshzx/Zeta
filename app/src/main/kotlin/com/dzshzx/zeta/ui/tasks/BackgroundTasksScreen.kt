@@ -43,6 +43,7 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -247,8 +248,7 @@ private fun BackgroundTaskOverlays(
 private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (String) -> Unit) {
     val others = hub.parkedConversations
     PreferenceGroup(title = Strings.tasksParkedGroup(others.size), footer = conversationsFooter()) {
-        if (others.isEmpty())
-            item { BasicComponent(title = Strings.tasksNoParked(), enabled = false) }
+        if (others.isEmpty()) item { EmptyRow(Strings.tasksNoParked()) }
         others.forEach { c ->
             item(key = c.key) {
                 val baseSummary =
@@ -274,10 +274,9 @@ private fun ParkedConversationsGroup(hub: ConversationHub, onOpenConversation: (
 private fun NoTasksGroup(gone: Boolean) {
     PreferenceGroup(footer = listFooter()) {
         item {
-            BasicComponent(
-                title = if (gone) Strings.tasksConversationGone() else Strings.tasksNone(),
-                summary = Strings.tasksNoneSummary(),
-                enabled = false,
+            EmptyRow(
+                if (gone) Strings.tasksConversationGone() else Strings.tasksNone(),
+                Strings.tasksNoneSummary(),
             )
         }
     }
@@ -317,7 +316,7 @@ private fun TaskPage(
         MiuixPage(title = Strings.tasksTitle(), onBack = onBack) {
             item(key = "gone") {
                 PreferenceGroup {
-                    item { BasicComponent(title = Strings.tasksGone(), enabled = false) }
+                    item { EmptyRow(Strings.tasksGone()) }
                 }
             }
         }

@@ -31,7 +31,9 @@ import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusWarning
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -246,9 +248,9 @@ private fun ServersGroup(
                 (statusError?.let { "\n\n" + Strings.setupMcpStatusFailed(it) } ?: ""),
     ) {
         when {
-            list == null -> item { ConfigLoadingRow() }
+            list == null -> item { LoadingRow() }
             list.isEmpty() ->
-                item { ConfigEmptyRow(Strings.setupMcpNone(), Strings.setupClaudeTapPlusToAdd()) }
+                item { EmptyRow(Strings.setupMcpNone(), Strings.setupClaudeTapPlusToAdd()) }
             else ->
                 list.forEach { server ->
                     item(key = server.scope + "/" + server.name) {
@@ -707,7 +709,7 @@ private fun ToolsGroup(
         title = tools?.let { Strings.setupClaudeToolsCount(it.size) } ?: Strings.setupClaudeTools(),
     ) {
         when {
-            loading -> item { ConfigLoadingRow(Strings.setupClaudeConnecting()) }
+            loading -> item { LoadingRow(Strings.setupClaudeConnecting()) }
             error != null ->
                 item {
                     BasicComponent(
@@ -727,7 +729,7 @@ private fun ToolsGroup(
                         onClick = onLoad,
                     )
                 }
-            tools.isEmpty() -> item { ConfigEmptyRow(Strings.setupClaudeNoTools()) }
+            tools.isEmpty() -> item { EmptyRow(Strings.setupClaudeNoTools()) }
             else ->
                 tools.forEach { tool ->
                     item(key = tool.name) {
