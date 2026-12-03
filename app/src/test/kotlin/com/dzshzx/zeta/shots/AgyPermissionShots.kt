@@ -182,6 +182,22 @@ class AgyPermissionShots : ShotTest() {
         }
     }
 
+    /** 同一页往下滚：自定义模型与 GCP、沙箱代理两组各有几个输入框，应竖着排开，不叠在一起。 */
+    @Test
+    fun agySettingsFields() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        core.respond = { call ->
+            if (call.method == "claudecfg.agy.read") AGY_SETTINGS else core.defaultReply(call)
+        }
+        shoot(
+            "agy-settings-fields",
+            prepare = { scrollListTo(Strings.setupAgyTrustedWorkspaces()).scrollIntoView() },
+        ) {
+            AgySettingsScreen(hub = hub, backend = Backends.LOCAL, onBack = {})
+        }
+    }
+
     private val chat =
         listOf(
             UserItem("u1", "README 里的构建命令还是 ./gradlew，改成 tools/gradle"),
