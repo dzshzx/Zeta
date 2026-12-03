@@ -8,6 +8,7 @@ import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.focusedWindow
 import com.dzshzx.zeta.devicetest.kit.resumedActivity
+import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
@@ -28,7 +29,7 @@ class AssistantTest {
         waitUntil("问题预填进浮窗的输入框", 10_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).text("hello"))
         }
-        waitFor("浮窗的发送键", 10_000) { Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送")) }.click()
+        waitFor("浮窗的发送键", 10_000) { Device.ui.findObject(By.pkg(Zeta.PKG).desc("发送")) }.tap("浮窗的发送")
         waitUntil("面板上显示假 Claude 的回答 assistant-ok", 20_000) {
             Device.ui.hasObject(By.pkg(Zeta.PKG).textContains("assistant-ok"))
         }

@@ -5,6 +5,7 @@ import androidx.test.uiautomator.BySelector
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
@@ -57,8 +58,8 @@ class ComposerCameraTest {
         Zeta.composer()
         assertFalse("开始时输入栏里已经有照片（上个测试留下的）", Device.ui.hasObject(thumbnail()))
 
-        waitFor("输入栏的 + 号", 10_000) { Device.ui.findObject(zeta().desc("添加附件")) }.click()
-        waitFor("附件菜单里的「拍照」", 5_000) { Device.ui.findObject(zeta().text("拍照")) }.click()
+        waitFor("输入栏的 + 号", 10_000) { Device.ui.findObject(zeta().desc("添加附件")) }.tap("+ 号")
+        waitFor("附件菜单里的「拍照」", 5_000) { Device.ui.findObject(zeta().text("拍照")) }.tap("拍照")
         val shutter =
             waitFor("点了「拍照」相机打开（快门）", 20_000) {
                 Device.ui.findObject(camera().desc("快门"))?.visibleCenter
@@ -69,7 +70,7 @@ class ComposerCameraTest {
             Device.sh("input tap ${shutter.x} ${shutter.y}")
             within("相机的「完成」", 3_000) { Device.ui.hasObject(camera().desc("完成")) }
         }
-        Device.ui.findObject(camera().desc("完成")).click()
+        Device.ui.findObject(camera().desc("完成")).tap("相机的完成")
 
         waitUntil("回到聊天页后输入栏里出现照片的缩略图", 20_000) { Device.ui.hasObject(thumbnail()) }
         waitUntil("照片复制进 Debian（$files/<目录>/IMG_*.jpg）", 15_000) { copies().isNotEmpty() }
@@ -77,7 +78,7 @@ class ComposerCameraTest {
         // 收尾：把照片从输入栏拿掉，不留在草稿里（移除时 Zeta 也删掉 Debian 里那份）
         waitUntil("输入栏里的照片移掉", 10_000, pollMs = 0) {
             val remove = Device.ui.findObject(zeta().desc("移除")) ?: return@waitUntil true
-            remove.click()
+            remove.tap("移除")
             within("点了移除后照片不在输入栏", 2_000) { !Device.ui.hasObject(thumbnail()) }
         }
     }

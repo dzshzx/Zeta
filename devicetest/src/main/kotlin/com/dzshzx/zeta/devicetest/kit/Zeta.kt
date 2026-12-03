@@ -51,17 +51,17 @@ object Zeta {
         val newChat = { Device.ui.findObject(By.displayId(0).pkg(PKG).text("新对话")) }
         for (i in 1..3) {
             if (more() != null) break
-            Device.ui.pressBack()
+            Device.back()
             within("按返回键后回到聊天页", 2_000) { more() != null }
         }
         waitUntil("测试版的窗口拿到输入焦点", 5_000) { focusedWindow() == "$PKG/$ACTIVITY" }
         val opened =
             (1..3).any {
-                waitFor("聊天页顶栏的「更多」", 5_000) { more() }.click()
+                waitFor("聊天页顶栏的「更多」", 5_000) { more() }.tap("更多")
                 within("菜单里的「新对话」", 2_000) { newChat() != null }
             }
         if (!opened) throw AssertionError("点了 3 次「更多」，菜单里的「新对话」没出来")
-        waitFor("菜单里的「新对话」", 2_000) { newChat() }.click()
+        waitFor("菜单里的「新对话」", 2_000) { newChat() }.tap("新对话")
         waitUntil("空的新对话（开场白）", 10_000) { Clean.onEmptyChat() }
     }
 
@@ -82,7 +82,7 @@ object Zeta {
     fun send(text: String) {
         composer().text = text
         waitUntil("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
-        waitFor("发送键", 5_000) { sendKey() }.click()
+        waitFor("发送键", 5_000) { sendKey() }.tap("发送")
         waitUntil("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
     }
 
