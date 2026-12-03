@@ -32,11 +32,11 @@ import com.dzshzx.zeta.core.ToastSink
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
-import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.Text
@@ -324,21 +324,21 @@ private fun PromptEditorDialog(ui: PromptsUi) {
         onConfirm = { ui.save(name, text) },
         onDismissRequest = ui::cancelEdit,
     ) {
-        // Miuix 的输入框只有一个提示文字：用作浮动标题（框里有字或在输入时浮到上面）
-        Column(modifier = Modifier.fillMaxWidth()) {
-            TextField(
+        Column(
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            DialogTextField(
                 value = name,
                 onValueChange = { name = it.take(SavedPrompts.MAX_NAME) },
-                label = Strings.composerPromptNameLabel(),
-                useLabelAsPlaceholder = false,
-                singleLine = true,
+                title = Strings.composerPromptNameLabel(),
                 showClearButton = true,
             )
-            TextField(
+            DialogTextField(
                 value = text,
                 onValueChange = { text = it },
-                label = Strings.composerPromptTextLabel(),
-                useLabelAsPlaceholder = false,
+                title = Strings.composerPromptTextLabel(),
+                singleLine = false,
                 minLines = 3,
                 maxLines = 8,
             )

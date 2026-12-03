@@ -11,8 +11,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.AccountService
 import com.dzshzx.zeta.core.ClaudeRelay
@@ -27,10 +25,8 @@ import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
 import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
-import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -255,7 +251,7 @@ private fun NameField(draft: RelayDraft, create: Boolean, update: (RelayDraft) -
     }
 }
 
-/** 密钥：默认遮着，右边的按钮切换显示。修改时留空表示不改；不是从文件读的密钥 Zeta 改不了，框禁用并说明。 */
+/** 密钥：默认遮着，框末尾的键切换显示。修改时留空表示不改；不是从文件读的密钥 Zeta 改不了，框禁用并说明。 */
 @Composable
 private fun KeyField(
     draft: RelayDraft,
@@ -263,7 +259,6 @@ private fun KeyField(
     desc: HarnessDesc,
     update: (RelayDraft) -> Unit,
 ) {
-    var visible by remember { mutableStateOf(false) }
     val editable = original?.keyEditable ?: true
     FieldGroup(
         title = Strings.relayKey(),
@@ -279,11 +274,7 @@ private fun KeyField(
                 },
             enabled = editable,
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            visualTransformation =
-                if (visible) VisualTransformation.None else PasswordVisualTransformation(),
-            // 密钥框禁用时没有可看的，不给切换按钮
-            trailingIcon = if (editable) ({ KeyToggle(visible) { visible = !visible } }) else null,
+            password = true,
         )
     }
 }
@@ -365,17 +356,4 @@ private fun ModelPicker(
             positive = null,
         )
     }
-}
-
-/** 密钥框右边的显示、隐藏切换。 */
-@Composable
-private fun KeyToggle(visible: Boolean, onToggle: () -> Unit) {
-    FlatIconButton(
-        icon = if (visible) MiuixSymbolIcons.Hide else MiuixSymbolIcons.Show,
-        contentDescription = if (visible) Strings.relayKeyHide() else Strings.relayKeyShow(),
-        size = 32.dp,
-        iconSize = 18.dp,
-        tint = MiuixTheme.colorScheme.onBackgroundVariant,
-        onClick = onToggle,
-    )
 }

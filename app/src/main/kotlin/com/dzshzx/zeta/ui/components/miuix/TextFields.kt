@@ -1,5 +1,10 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -8,18 +13,37 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SearchClearButton
+import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField as MiuixTextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * Miuix 的输入框（HyperOS 的圆角填充框），文字按 String 传进传出，参数和 Miuix 的同名参数一样；[showClearButton] 时有字就在末尾放一个清除键。
+ * Miuix 的输入框（HyperOS 的圆角填充框），文字按 String 传进传出。[label] 是框里的占位提示，框里有字就看不见；说明这一栏填什么的 [title]
+ * 放在框上方（[modifier] 这时给标题和框整体）。一组只有一个框时也可以用 [FieldGroup] 的分组标题代替。
+ * - [compact]：悬浮层、浏览器工具条这类窄处用的小一档：内边距收小，字用 body2，圆角不变。Miuix 框里的占位字固定 17sp，和 body2
+ *   的字放在一起一大一小，所以这一档的占位字由这里按 body2 画。
+ * - [leadingIcon]：框前面的一个图标，只表示状态，不能点。
+ * - [password]：遮住输入的字，末尾放一个显示、隐藏的切换键；也让输入法换成密码键盘。
+ * - [showClearButton]：有字时末尾放 Miuix 搜索框的清除键。
+ * - [trailingIcon]：调用方自己的行尾内容（查到的结果、「前往」），排在清除键和显示键后面，和它们并排，不互相盖住。
  *
  * 光标由这里管，用 Miuix 的 TextFieldValue 版本：自己打字时光标和输入法的组合区照常保留；第一次显示、文字从外面变了时（清除键、调用方重设），
  * 光标放到末尾。`TextFieldCursorTest` 固定这几种情况。
@@ -29,9 +53,12 @@ fun TextField(
     value: String,
     onValueChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    title: String? = null,
     label: String = "",
-    useLabelAsPlaceholder: Boolean = true,
     enabled: Boolean = true,
+    compact: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    password: Boolean = false,
     showClearButton: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
@@ -39,7 +66,6 @@ fun TextField(
     singleLine: Boolean = false,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     minLines: Int = 1,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
 ) {
     var typed by remember { mutableStateOf(atEnd(value)) }
     // 把打的字交给调用方时记下打字前的样子；下一次组合看到的 value 就是调用方的回应，看完清掉。
@@ -50,23 +76,7 @@ fun TextField(
         beforeEdit[0] = null
         typed = shown
     }
-    val clear: (@Composable () -> Unit)? =
-        if (showClearButton && enabled && value.isNotEmpty()) {
-            {
-                FlatIconButton(
-                    icon = MiuixSymbolIcons.Clear,
-                    contentDescription = Strings.commonClear(),
-                    size = 40.dp,
-                    iconSize = 20.dp,
-                    tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-                ) {
-                    onValueChange("")
-                }
-            }
-        } else {
-            null
-        }
-    MiuixTextField(
+    TextField(
         value = shown,
         onValueChange = { new ->
             typed = new
@@ -76,17 +86,206 @@ fun TextField(
             }
         },
         modifier = modifier,
+        title = title,
         label = label,
-        useLabelAsPlaceholder = useLabelAsPlaceholder,
         enabled = enabled,
+        compact = compact,
+        leadingIcon = leadingIcon,
+        password = password,
+        showClearButton = showClearButton,
         keyboardOptions = keyboardOptions,
         keyboardActions = keyboardActions,
-        trailingIcon = clear ?: trailingIcon,
+        trailingIcon = trailingIcon,
         singleLine = singleLine,
         maxLines = maxLines,
         minLines = minLines,
-        visualTransformation = visualTransformation,
     )
+}
+
+/** 同一个输入框，文字和选区都由调用方管（比如浏览器地址栏开始编辑时全选网址）。参数同上面的 String 版。 */
+@Composable
+fun TextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    label: String = "",
+    enabled: Boolean = true,
+    compact: Boolean = false,
+    leadingIcon: ImageVector? = null,
+    password: Boolean = false,
+    showClearButton: Boolean = false,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default,
+    trailingIcon: (@Composable () -> Unit)? = null,
+    singleLine: Boolean = false,
+    maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
+    minLines: Int = 1,
+) {
+    var revealed by rememberSaveable { mutableStateOf(false) }
+    val ends =
+        FieldEnds(
+            onClear =
+                { onValueChange(TextFieldValue()) }.takeIf {
+                    showClearButton && enabled && value.text.isNotEmpty()
+                },
+            revealed = revealed.takeIf { password && enabled },
+            onReveal = { revealed = !revealed },
+            trailing = trailingIcon,
+        )
+    val keyboard =
+        if (password) keyboardOptions.copy(keyboardType = KeyboardType.Password)
+        else keyboardOptions
+    TitledField(title, modifier) { fieldModifier ->
+        FieldBox(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = fieldModifier,
+            label = label,
+            enabled = enabled,
+            compact = compact,
+            leadingIcon = leadingIcon,
+            ends = ends,
+            masked = password && !revealed,
+            keyboardOptions = keyboard,
+            keyboardActions = keyboardActions,
+            lines = FieldLines(singleLine, maxLines, minLines),
+        )
+    }
+}
+
+/** [title] 不为空时放在框上方，[modifier] 给标题和框整体，框横向撑满。 */
+@Composable
+private fun TitledField(
+    title: String?,
+    modifier: Modifier,
+    field: @Composable (Modifier) -> Unit,
+) {
+    if (title == null) {
+        field(modifier)
+    } else {
+        Column(modifier) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+            )
+            field(Modifier.fillMaxWidth())
+        }
+    }
+}
+
+private class FieldLines(val singleLine: Boolean, val maxLines: Int, val minLines: Int)
+
+/** 框本身：Miuix 的输入框，[compact] 时换小一档的内边距和字，占位字由 [CompactPlaceholder] 画。 */
+@Composable
+private fun FieldBox(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    modifier: Modifier,
+    label: String,
+    enabled: Boolean,
+    compact: Boolean,
+    leadingIcon: ImageVector?,
+    ends: FieldEnds,
+    masked: Boolean,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    lines: FieldLines,
+) {
+    val margin = insideMargin(compact)
+    val textStyle = fieldTextStyle(compact)
+    // 外面给的宽度下限（[FieldGroup] 里撑满整行）原样传给框
+    Box(modifier, propagateMinConstraints = true) {
+        MiuixTextField(
+            value = value,
+            onValueChange = onValueChange,
+            insideMargin = margin,
+            label = if (compact) "" else label,
+            textStyle = textStyle,
+            useLabelAsPlaceholder = true,
+            enabled = enabled,
+            keyboardOptions = keyboardOptions,
+            keyboardActions = keyboardActions,
+            leadingIcon = leadingIcon?.let { { LeadingIcon(it, margin) } },
+            trailingIcon = if (ends.isEmpty) null else ({ TrailingIcons(ends, margin) }),
+            singleLine = lines.singleLine,
+            maxLines = lines.maxLines,
+            minLines = lines.minLines,
+            visualTransformation =
+                if (masked) PasswordVisualTransformation() else VisualTransformation.None,
+        )
+        if (compact && label.isNotEmpty() && value.text.isEmpty()) {
+            CompactPlaceholder(label, textStyle, margin, leading = leadingIcon != null)
+        }
+    }
+}
+
+/** 小一档的占位字，叠在框上、和输入的字对齐：左边让出框的内边距（有前置图标时再让出图标和间隔），上边让出框的内边距。只是字，点按照常落到下面的框上。 */
+@Composable
+private fun CompactPlaceholder(label: String, style: TextStyle, margin: DpSize, leading: Boolean) {
+    Text(
+        text = label,
+        style = style,
+        color = MiuixTheme.colorScheme.onSecondaryContainer,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier =
+            Modifier.padding(
+                start = margin.width + if (leading) IconSize + LeadingGap else 0.dp,
+                top = margin.height,
+                end = margin.width,
+            ),
+    )
+}
+
+/** 框末尾的几样：清除键（[onClear] 不为空时）、显示切换键（[revealed] 不为空时）、调用方的 [trailing]。 */
+private class FieldEnds(
+    val onClear: (() -> Unit)?,
+    val revealed: Boolean?,
+    val onReveal: () -> Unit,
+    val trailing: (@Composable () -> Unit)?,
+) {
+    val isEmpty
+        get() = onClear == null && revealed == null && trailing == null
+}
+
+/** Miuix 框有前置图标时不留起始内边距，由图标这边留：左边留框的内边距，和文字隔 [LeadingGap]。 */
+@Composable
+private fun LeadingIcon(icon: ImageVector, margin: DpSize) {
+    Icon(
+        imageVector = icon,
+        contentDescription = null,
+        modifier = Modifier.padding(start = margin.width, end = LeadingGap).size(IconSize),
+        tint = MiuixTheme.colorScheme.onSurfaceContainerHigh,
+    )
+}
+
+/** Miuix 框有行尾内容时不留末尾内边距，由这里留：最后一样是键时，键本身四周就空着 [ButtonInset]，只补差额；是调用方的内容时留满框的内边距。 */
+@Composable
+private fun TrailingIcons(ends: FieldEnds, margin: DpSize) {
+    val end = if (ends.trailing != null) margin.width else margin.width - ButtonInset
+    Row(Modifier.padding(end = end), verticalAlignment = Alignment.CenterVertically) {
+        ends.onClear?.let {
+            SearchClearButton(
+                onClick = it,
+                modifier = Modifier.size(ButtonSize),
+                contentDescription = Strings.commonClear(),
+            )
+        }
+        ends.revealed?.let { revealed ->
+            FlatIconButton(
+                icon = if (revealed) MiuixSymbolIcons.Hide else MiuixSymbolIcons.Show,
+                contentDescription =
+                    if (revealed) Strings.textFieldConceal() else Strings.textFieldReveal(),
+                size = ButtonSize,
+                iconSize = IconSize,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                onClick = ends.onReveal,
+            )
+        }
+        ends.trailing?.invoke()
+    }
 }
 
 /** 这一次组合给输入框的文字和光标。[typed] 是自己上次打出来的，[beforeEdit] 不为空时 [value] 是调用方对刚打的字的回应。 */
@@ -104,3 +303,25 @@ private fun shownValue(
     }
 
 private fun atEnd(text: String) = TextFieldValue(text, TextRange(text.length))
+
+private fun insideMargin(compact: Boolean) =
+    if (compact) CompactInsideMargin else TextFieldDefaults.InsideMargin
+
+@Composable
+private fun fieldTextStyle(compact: Boolean) =
+    if (compact) MiuixTheme.textStyles.body2 else MiuixTheme.textStyles.main
+
+/** 小一档的内边距：框高约 42dp，和 Miuix 搜索框（最低 45dp）、图标按钮（40dp）同一量级。 */
+private val CompactInsideMargin = DpSize(12.dp, 10.dp)
+
+/** 框里图标的大小，同 Miuix 搜索框的图标和清除键。 */
+private val IconSize = 20.dp
+
+/** 前置图标和文字的间隔，同 Miuix 搜索框。 */
+private val LeadingGap = 8.dp
+
+/** 框里键的点击区边长。 */
+private val ButtonSize = 40.dp
+
+/** 键的图标到点击区边缘的空白。 */
+private val ButtonInset = (ButtonSize - IconSize) / 2

@@ -8433,6 +8433,14 @@
   "@commonClear": {
     "description": "输入框末尾的清除键（读屏说明）：清空框里的字。"
   },
+  "textFieldReveal": "显示内容",
+  "@textFieldReveal": {
+    "description": "密码、密钥这类输入框末尾切换键的读屏说明：现在遮着，点了显示出来。"
+  },
+  "textFieldConceal": "隐藏内容",
+  "@textFieldConceal": {
+    "description": "密码、密钥这类输入框末尾切换键的读屏说明：现在显示着，点了遮住。"
+  },
   "commonRetry": "重试",
   "@commonRetry": {
     "description": "通用按钮：失败后再试一次。"
@@ -10987,14 +10995,6 @@
   "relayKeyKeep": "已设置，留空则保持不变",
   "@relayKeyKeep": {
     "description": "修改中转时密钥输入框里的占位提示：已经存着密钥。"
-  },
-  "relayKeyShow": "显示密钥",
-  "@relayKeyShow": {
-    "description": "密钥输入框右边按钮的读屏说明：现在遮着。"
-  },
-  "relayKeyHide": "隐藏密钥",
-  "@relayKeyHide": {
-    "description": "密钥输入框右边按钮的读屏说明：现在显示着。"
   },
   "relayModel": "默认模型",
   "@relayModel": {

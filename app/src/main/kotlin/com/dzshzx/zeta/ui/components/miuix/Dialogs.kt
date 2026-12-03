@@ -17,7 +17,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpSize
@@ -249,10 +248,7 @@ fun TextInputDialog(
     }
 }
 
-/**
- * 对话框里的一个输入框：上面一行小字说明填什么（[title]），框里是占位提示（[hint]，不给就用 [title]）。输入框的提示 只能在框里，这几个对话框（添加 MCP
- * 服务器、规则、共享文件夹）要同时说清字段和举例，所以上面另放一行。[showClearButton] 时有字就在末尾放一个清除键（整段重填的路径、地址用）。
- */
+/** 对话框里的一个输入框：[title] 在框上方说明填什么，框里是占位提示（[hint]，不给就用 [title]），默认单行。其余参数见 [TextField]。 */
 @Composable
 fun DialogTextField(
     value: String,
@@ -265,29 +261,23 @@ fun DialogTextField(
     minLines: Int = 1,
     maxLines: Int = if (singleLine) 1 else Int.MAX_VALUE,
     showClearButton: Boolean = false,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    password: Boolean = false,
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
 ) {
-    Column(modifier.fillMaxWidth()) {
-        if (title != null)
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
-            )
-        TextField(
-            value = value,
-            onValueChange = onValueChange,
-            label = hint ?: title.orEmpty(),
-            enabled = enabled,
-            singleLine = singleLine,
-            minLines = minLines,
-            maxLines = maxLines,
-            showClearButton = showClearButton,
-            visualTransformation = visualTransformation,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-        )
-    }
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = modifier.fillMaxWidth(),
+        title = title,
+        label = hint ?: title.orEmpty(),
+        enabled = enabled,
+        singleLine = singleLine,
+        minLines = minLines,
+        maxLines = maxLines,
+        showClearButton = showClearButton,
+        password = password,
+        keyboardOptions = keyboardOptions,
+        keyboardActions = keyboardActions,
+    )
 }
