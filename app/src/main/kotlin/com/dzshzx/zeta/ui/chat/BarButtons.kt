@@ -44,7 +44,7 @@ import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
 import top.yukonga.miuix.kmp.theme.LocalContentColor
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 底栏按钮的底色和图标色，由 [barChipColors]、[barChipThemeColors] 给。 */
+/** 底栏按钮的底色和图标色，由 [barChipColors] 给。 */
 @Immutable data class BarChipColors(val containerColor: Color, val contentColor: Color)
 
 /** 底栏按钮的大小：28dp 见方的圆。 */
@@ -116,8 +116,7 @@ fun BarMenuButton(
 }
 
 /**
- * 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标（浅色 15%，深色 25%）。主题色的用
- * [barChipThemeColors]。
+ * 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标（浅色 15%，深色 25%），主题色也一样。
  */
 @Composable
 fun barChipColors(tone: Color?): BarChipColors {
@@ -131,14 +130,6 @@ fun barChipColors(tone: Color?): BarChipColors {
         )
     }
 }
-
-/** 主题色的底栏按钮：主题色的淡底加主题色图标。 */
-@Composable
-fun barChipThemeColors(): BarChipColors =
-    BarChipColors(
-        containerColor = MiuixTheme.colorScheme.tertiaryContainer,
-        contentColor = MiuixTheme.colorScheme.primary,
-    )
 
 /**
  * 底栏按钮长按的说明，在按钮上方。Miuix 的 TooltipBox 只把说明收在窗口里，贴着屏幕边的按钮（底栏最左边的添加附件）说明就紧贴屏幕边；
