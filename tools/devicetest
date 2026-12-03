@@ -1,22 +1,30 @@
 #!/bin/bash
 # 设备测试（Android 仪器测试，devicetest/）的入口：构建一次，排队拿模拟器，装测试版和测试包，在一次 am instrument 里依次跑选中的测试，
 # 收结果和失败现场。只在模拟器上跑。怎么写、怎么跑见 docs/testing.md「仪器测试」。
-# 用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
+# 用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]
 #   不给类名时跑全部；类名写短名（LocalChatTest）或全名都行。--no-build 用上次构建的两个包（tools/acceptance 先构建好再调）。
+#   --repeat N：一次排队里连跑 N 遍（每遍一次 am instrument，测试版冷启动一次），一遍没过不停，最后列出各遍的结果；
+#   新测试「连跑 3 遍都过」用它，不用排 3 次队。限时按每遍算。
 # 产物在 build/devicetest/<时间>/：run.log（全部输出）、instrument.txt（am instrument 的原始输出）、trace.txt（每条 shell 命令、每次等待的用时）、summary.tsv（每个测试一行：
-# 类、方法、结果、毫秒）、失败测试的现场（<类>.<方法>-screen.png、-ui.xml、-windows.txt、-nodes.txt、-events.jsonl、-logcat.txt）、
+# 类、方法、结果、毫秒、第几遍）、失败测试的现场（<类>.<方法>-screen.png、-ui.xml、-windows.txt、-nodes.txt、-events.jsonl、-logcat.txt；
+# 连跑几遍时原始输出是 instrument-<遍>.txt，现场在 <遍>/ 下）、
 # 测试版崩溃时的 crash.txt。
 # 退出码：0 全过；1 有失败；2 用法错；75 排队超过 ZETA_PHONE_RUN_WAIT（默认 2700 秒）；124 超过 ZETA_DEVICETEST_TIMEOUT（默认 600 秒）。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export ZETA_ROOT=$PWD
-build=1
-if [[ ${1:-} == --no-build ]]; then build=; shift; fi
+build=1 repeat=1
+usage() { echo "用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [类名[#方法] …]" >&2; exit 2; }
+while [[ ${1:-} == --* ]]; do
+  case $1 in
+    --no-build) build= ;;
+    --repeat) [[ ${2:-} =~ ^[1-9][0-9]*$ ]] || usage; repeat=$2; shift ;;
+    *) usage ;;
+  esac
+  shift
+done
 for a in "$@"; do
-  [[ $a =~ ^[A-Za-z0-9_.]+(#[A-Za-z0-9_]+)?$ ]] || {
-    echo "用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]" >&2
-    exit 2
-  }
+  [[ $a =~ ^[A-Za-z0-9_.]+(#[A-Za-z0-9_]+)?$ ]] || usage
 done
 [[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "设备测试只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
 export ZETA_DEVICE=emu ZETA_PHONE_OWNER=${ZETA_PHONE_OWNER:-main}
@@ -68,6 +76,9 @@ source tools/device-queue.sh
 wait_device emu "${ZETA_PHONE_RUN_WAIT:-2700}" "$OUT/lock.err"
 held=$SECONDS
 echo "排队 $((held - start)) 秒，拿到测试版"
+# 排队期间模拟器可能被重启过（换配置）：拿到锁后再确认一次它开着、开完了机
+"$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 || { cat "$OUT/emu-start.log"; exit 1; }
+rm -f "$OUT/emu-start.log"
 
 t0_device=''
 cleanup() {
@@ -133,40 +144,60 @@ echo "装包 $(took "$t0") 秒"
 
 t0_device=$(adb shell 'date +%s' | tr -d '\r')
 linux_user=$(zeta_config ZETA_LINUX_USER linuxUser zeta)
-args=(-e linuxUser "$linux_user" -e artifacts "$DEVICE_OUT")
-((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
-echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒）"
-t0=$(t)
-# 一行一行转述 am instrument 的原始输出（-r）：每个测试开始、结束各一行，结束时记下用时
-set +e
-timeout -k 10 "$limit" "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 shell -T \
-  "am instrument -w -r ${args[*]@Q} $TEST_PKG/androidx.test.runner.AndroidJUnitRunner" </dev/null |
-  tee "$OUT/instrument.txt" |
-  awk -v summary="$OUT/summary.tsv" '
-    /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, 31) }
-    /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
-    /^INSTRUMENTATION_STATUS_CODE: / {
-      code = $2 + 0
-      cmd = "date +%s%3N"; cmd | getline ms; close(cmd)
-      short = cls; sub(/.*\./, "", short)
-      if (code == 1) { began = ms; printf "  %s.%s …\n", short, test; next }
-      result = code == 0 ? "通过" : code == -3 ? "跳过" : code == -4 ? "假设不成立" : "失败"
-      printf "  %s.%s：%s，%.1f 秒\n", short, test, result, (ms - began) / 1000
-      printf "%s\t%s\t%s\t%d\n", cls, test, result, ms - began >> summary
-    }
-    { fflush() }
-  '
-rc=${PIPESTATUS[0]}
-set -e
-echo "am instrument $(took "$t0") 秒"
-# 最后的总结（JUnit 的输出，失败的断言和调用栈在这里）
-sed -n '/^INSTRUMENTATION_RESULT: stream=/,/^INSTRUMENTATION_CODE/p' "$OUT/instrument.txt" | sed '1s/^INSTRUMENTATION_RESULT: stream=//; /^INSTRUMENTATION_CODE/d'
-grep -E '^INSTRUMENTATION_RESULT: (shortMsg|longMsg)=' "$OUT/instrument.txt" || true
-((rc == 0)) || exit "$rc"
-if [[ ! -s $OUT/summary.tsv ]]; then
-  echo "一个测试都没跑到" >&2
-  exit 1
+# run_round <第几遍>：跑一遍 am instrument，一行一行转述它的原始输出（-r）：每个测试开始、结束各一行，结束时记下用时；
+# 返回 0 是这一遍全过。只跑一遍时原始输出是 instrument.txt、现场直接在产物目录里；连跑几遍时是 instrument-<遍>.txt、现场在 <遍>/ 下
+run_round() {
+  local round=$1 suffix='' dir=$DEVICE_OUT rc t0
+  ((repeat == 1)) || { suffix=-$round dir=$DEVICE_OUT/$round; }
+  local raw=$OUT/instrument$suffix.txt
+  local -a args=(-e linuxUser "$linux_user" -e artifacts "$dir")
+  ((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
+  echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒${suffix:+，第 $round/$repeat 遍}）"
+  t0=$(t)
+  set +e
+  timeout -k 10 "$limit" "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 shell -T \
+    "am instrument -w -r ${args[*]@Q} $TEST_PKG/androidx.test.runner.AndroidJUnitRunner" </dev/null |
+    tee "$raw" |
+    awk -v summary="$OUT/summary.tsv" -v round="$round" '
+      /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, 31) }
+      /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
+      /^INSTRUMENTATION_STATUS_CODE: / {
+        code = $2 + 0
+        cmd = "date +%s%3N"; cmd | getline ms; close(cmd)
+        short = cls; sub(/.*\./, "", short)
+        if (code == 1) { began = ms; printf "  %s.%s …\n", short, test; next }
+        result = code == 0 ? "通过" : code == -3 ? "跳过" : code == -4 ? "假设不成立" : "失败"
+        printf "  %s.%s：%s，%.1f 秒\n", short, test, result, (ms - began) / 1000
+        printf "%s\t%s\t%s\t%d\t%d\n", cls, test, result, ms - began, round >> summary
+      }
+      { fflush() }
+    '
+  rc=${PIPESTATUS[0]}
+  set -e
+  echo "am instrument $(took "$t0") 秒"
+  # 最后的总结（JUnit 的输出，失败的断言和调用栈在这里）
+  sed -n '/^INSTRUMENTATION_RESULT: stream=/,/^INSTRUMENTATION_CODE/p' "$raw" | sed '1s/^INSTRUMENTATION_RESULT: stream=//; /^INSTRUMENTATION_CODE/d'
+  grep -E '^INSTRUMENTATION_RESULT: (shortMsg|longMsg)=' "$raw" || true
+  ((rc == 0)) || return "$rc"
+  if ! awk -F'\t' -v r="$round" '$5 == r { n++ } END { exit !n }' "$OUT/summary.tsv" 2>/dev/null; then
+    echo "一个测试都没跑到" >&2
+    return 1
+  fi
+  awk -F'\t' -v r="$round" '$5 == r && $3 == "失败" { bad = 1 } END { exit bad }' "$OUT/summary.tsv" || return 1
+  grep -q '^OK (' "$raw" || { echo "am instrument 没有正常结束" >&2; return 1; }
+}
+
+# 连跑几遍：一遍没过不停，跑完再说各遍的结果；超时（124）时不再往下跑
+status=0
+declare -a rounds=()
+for ((round = 1; round <= repeat; round++)); do
+  rc=0
+  run_round "$round" || rc=$?
+  rounds+=("$rc")
+  ((rc == 0)) || status=$([[ $rc == 124 ]] && echo 124 || echo 1)
+  ((rc != 124)) || break
+done
+if ((repeat > 1)); then
+  for i in "${!rounds[@]}"; do echo "第 $((i + 1)) 遍：$([[ ${rounds[i]} == 0 ]] && echo 通过 || echo "失败（${rounds[i]}）")"; done
 fi
-grep -q $'\t失败\t' "$OUT/summary.tsv" && exit 1
-grep -q '^OK (' "$OUT/instrument.txt" || { echo "am instrument 没有正常结束" >&2; exit 1; }
-exit 0
+exit "$status"
