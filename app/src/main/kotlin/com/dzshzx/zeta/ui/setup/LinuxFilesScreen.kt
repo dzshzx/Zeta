@@ -410,9 +410,13 @@ private fun LazyListScope.browserItems(
     }
     when (listing) {
         null -> item(key = "loading") { Loading() }
-        is LinuxListing.Failed -> item(key = "error") { Hint(listing.message, error = true) }
+        is LinuxListing.Failed ->
+            item(key = "error") {
+                FooterHint(listing.message, summaryColor = MiuixTheme.colorScheme.error)
+            }
         is LinuxListing.Entries -> {
-            if (entries.isEmpty()) item(key = "empty") { Hint(Strings.setupLinuxFilesEmpty()) }
+            if (entries.isEmpty())
+                item(key = "empty") { FooterHint(Strings.setupLinuxFilesEmpty()) }
             // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
             itemsIndexed(entries, key = { index, entry -> "e$index:" + entry.name }) { index, entry
                 ->
@@ -429,7 +433,7 @@ private fun LazyListScope.browserItems(
             }
             if (listing.truncated)
                 item(key = "truncated") {
-                    Hint(Strings.setupLinuxFilesTruncated(entries.size, listing.total))
+                    FooterHint(Strings.setupLinuxFilesTruncated(entries.size, listing.total))
                 }
         }
     }
@@ -462,7 +466,7 @@ private fun LazyListScope.previewItems(
     if (LinuxFiles.isImage(shown.entry.name)) {
         item(key = "image") {
             if (shown.entry.size > LinuxFiles.MAX_PREVIEW_IMAGE) {
-                Hint(Strings.setupLinuxFilesImageTooLarge())
+                FooterHint(Strings.setupLinuxFilesImageTooLarge())
             } else {
                 // 与聊天里的图片同一套载入和缓存，点一下全屏查看
                 ChatImage(FileImage(shown.path), modifier = Modifier.padding(horizontal = 16.dp))
@@ -472,15 +476,22 @@ private fun LazyListScope.previewItems(
     }
     when (content) {
         null -> item(key = "loading") { Loading() }
-        is LinuxPreview.Failed -> item(key = "error") { Hint(content.message, error = true) }
-        is LinuxPreview.Binary -> item(key = "binary") { Hint(Strings.setupLinuxFilesBinary()) }
+        is LinuxPreview.Failed ->
+            item(key = "error") {
+                FooterHint(content.message, summaryColor = MiuixTheme.colorScheme.error)
+            }
+        is LinuxPreview.Binary ->
+            item(key = "binary") { FooterHint(Strings.setupLinuxFilesBinary()) }
         is LinuxPreview.Text -> {
             if (content.truncated)
                 item(key = "truncated") {
-                    Hint(Strings.setupLinuxFilesPreviewTruncated(LinuxFiles.PREVIEW_BYTES / 1024))
+                    FooterHint(
+                        Strings.setupLinuxFilesPreviewTruncated(LinuxFiles.PREVIEW_BYTES / 1024),
+                    )
                 }
             val parts = chunks(content.text)
-            if (parts.isEmpty()) item(key = "blank") { Hint(Strings.setupLinuxFilesEmptyFile()) }
+            if (parts.isEmpty())
+                item(key = "blank") { FooterHint(Strings.setupLinuxFilesEmptyFile()) }
             itemsIndexed(parts, key = { index, _ -> "t:$index" }) { index, part ->
                 // 几段连成一张卡片，中间不画分隔线
                 CardListSegment(index = index, count = parts.size) {
@@ -677,13 +688,6 @@ private fun transferTitle(state: TransferState): String {
         if (state.count > 1) Strings.setupLinuxFilesNthOf(name, state.index, state.count) else name
     return if (state.export) Strings.setupLinuxFilesExporting(shown)
     else Strings.setupLinuxFilesImporting(shown)
-}
-
-/** 卡片之间的一句说明或报错。 */
-@Composable
-private fun Hint(text: String, error: Boolean = false) {
-    if (error) FooterHint(summary = text, summaryColor = MiuixTheme.colorScheme.error)
-    else FooterHint(summary = text)
 }
 
 @Composable
