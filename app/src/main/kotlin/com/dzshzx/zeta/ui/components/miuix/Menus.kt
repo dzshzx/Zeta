@@ -131,20 +131,18 @@ internal class MenuAnchor(val glass: GlassPopupAnchor? = null) {
 }
 
 /**
- * 以 [anchor]（[menuAnchorLayer]）为锚的玻璃菜单；菜单和锚不在同一个 Box 里时用（设置行、会话首页的「更多」），其余用 [AnchoredMenu]。
- * [gapBelow] 不为空时菜单放在锚下边再往下这么远，不盖住锚；为空时照 Miuix 从锚的顶边往下展开。没打开过时什么都不建；收起动画放完后调 [onDismissFinished]。
+ * 以 [anchor]（[menuAnchorLayer]）为锚的玻璃菜单；菜单和锚不在同一个 Box 里时用（设置行、会话首页的「更多」），其余用 [AnchoredMenu]。 照 Miuix
+ * 从锚的中心、按锚的大小长出来，盖住锚。没打开过时什么都不建；收起动画放完后调 [onDismissFinished]。
  */
 @Composable
-internal fun GlassMenu(
+private fun GlassMenu(
     show: Boolean,
     entries: List<MenuEntry>,
     anchor: MenuAnchor,
     onDismiss: () -> Unit,
-    onDismissFinished: () -> Unit = {},
     alignEnd: Boolean = false,
-    gapBelow: Dp? = null,
 ) {
-    MenuPopup(show, entries, onDismiss, onDismissFinished) { visible, backdrop, content ->
+    MenuPopup(show, entries, onDismiss, onDismissFinished = {}) { visible, backdrop, content ->
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
         // 图标按钮（alignEnd）和比菜单还宽的锚（整行、整段内容）和它的右边对齐、向左展开，其余（胶囊、底栏按钮）和它水平居中；
@@ -163,7 +161,6 @@ internal fun GlassMenu(
             anchorContent = {},
             sizing = MenuSizing,
             horizontalAlignment = alignment,
-            gap = gapBelow?.let { it + with(density) { anchorBounds.height.toDp() } } ?: 0.dp,
             content = content,
         )
     }
