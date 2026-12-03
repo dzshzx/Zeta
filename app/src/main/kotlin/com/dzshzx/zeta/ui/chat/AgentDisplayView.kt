@@ -28,6 +28,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -38,7 +39,6 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.AsleepFrameAlpha
 import com.dzshzx.zeta.ui.components.FrameRate
 import com.dzshzx.zeta.ui.components.LiveFrames
-import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.drawFrame
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
@@ -46,6 +46,7 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
 import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
+import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import top.yukonga.miuix.kmp.basic.Text
@@ -78,19 +79,12 @@ internal fun AgentDisplayStrip(
                     .clip(RoundedCornerShape(ZetaCorner.XS)),
         )
         Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            StatusDotLabel(
-                if (asleep) StatusTone.Neutral else StatusTone.Running,
-                if (asleep) Strings.chatAgentDisplayAsleep() else Strings.chatAgentDisplay(),
-            )
-            Text(
-                text = phone.agentDisplayApp ?: Strings.chatNoAppOpen(),
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        ChatStripStatusLines(
+            tone = if (asleep) StatusTone.Neutral else StatusTone.Running,
+            status = if (asleep) Strings.chatAgentDisplayAsleep() else Strings.chatAgentDisplay(),
+            detail = AnnotatedString(phone.agentDisplayApp ?: Strings.chatNoAppOpen()),
+            modifier = Modifier.weight(1f),
+        )
         ChatStripAction(MiuixSymbolIcons.ExpandMore1, Strings.chatMoveToMain(), colors.primary) {
             phone.moveToMainByUser()
         }

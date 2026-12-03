@@ -103,19 +103,17 @@ private fun planSections(plan: SwarmPlan): List<SwarmPlanSection> {
 }
 
 /**
- * 「目标与任务进度」卡片：总目标是卡片头（标题、说明、各任务进度的一行汇总），下面每条任务线一个卡片里的小标题，任务一行一个 Miuix 标准行（任务名、要做的事），
+ * 「目标与任务进度」卡片：总目标是卡片头（标题、说明），下面每条任务线一个卡片里的小标题，任务一行一个 Miuix 标准行（任务名、要做的事），
  * 行尾是负责它的成员的状态词，和名册里同一个词同一个颜色。计划里任务按成员名记（`tasks: {成员: 任务}`），状态取同名成员的；对不上成员的任务不写状态。
  */
 @Composable
 private fun SwarmPlanGroup(plan: SwarmPlan, members: List<SwarmBoardMember>) {
     val byName = members.associateBy { it.name.lowercase() }
     val sections = planSections(plan)
-    val assignees = sections.flatMap { it.tasks }.distinct().mapNotNull { byName[it.lowercase()] }
-    val progress = memberStatusParts(assignees).joinToString(" · ")
     val goal = plan.goal ?: SwarmPlanGoal()
     PreferenceGroup(title = Strings.swarmPlanTitle()) {
-        if (goal.title.isNotBlank() || goal.line.isNotBlank() || progress.isNotEmpty()) {
-            item(key = "plan-head") { SwarmPlanHeader(goal, progress) }
+        if (goal.title.isNotBlank() || goal.line.isNotBlank()) {
+            item(key = "plan-head") { SwarmPlanHeader(goal) }
         }
         sections.forEachIndexed { index, section ->
             val thread = section.thread
@@ -132,7 +130,7 @@ private fun SwarmPlanGroup(plan: SwarmPlan, members: List<SwarmBoardMember>) {
 }
 
 @Composable
-private fun SwarmPlanHeader(goal: SwarmPlanGoal, progress: String) {
+private fun SwarmPlanHeader(goal: SwarmPlanGoal) {
     val colors = MiuixTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -153,7 +151,6 @@ private fun SwarmPlanHeader(goal: SwarmPlanGoal, progress: String) {
                 color = colors.onSurfaceVariantSummary,
             )
         }
-        if (progress.isNotEmpty()) SmallNote(progress)
     }
 }
 

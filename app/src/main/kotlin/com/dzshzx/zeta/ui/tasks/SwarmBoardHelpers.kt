@@ -62,29 +62,23 @@ internal fun swarmSubtitle(board: SwarmPage): String {
     if (!board.loaded && board.members.isEmpty() && !board.remoteUnsupported) {
         return Strings.swarmLoading()
     }
-    val parts = buildList {
+    val working =
         if (board.members.isNotEmpty()) {
-            addAll(memberStatusParts(board.members))
-        } else if (board.workingCount > 0) {
-            add(Strings.swarmSummaryWorking(board.workingCount))
+            board.members.count { it.status.equals("working", ignoreCase = true) }
+        } else {
+            board.workingCount
         }
+    val waiting = board.members.count { it.status.equals("waiting", ignoreCase = true) }
+    val terminated = board.members.count { isTerminatedStatus(it.status) }
+    val parts = buildList {
+        if (working > 0) add(Strings.swarmSummaryWorking(working))
+        if (waiting > 0) add(Strings.swarmSummaryWaiting(waiting))
+        if (terminated > 0) add(Strings.swarmSummaryTerminated(terminated))
         if (board.lastPostTime.isNotBlank()) {
             add(Strings.swarmSummaryLastPost(formatBoardTime(board.lastPostTime)))
         }
     }
     return parts.joinToString(" · ")
-}
-
-/** 一批成员各状态的人数：「1 工作中」「2 等待」「1 已终止」，为 0 的不写。页顶副摘要和计划卡片头的进度共用。 */
-internal fun memberStatusParts(members: List<SwarmBoardMember>): List<String> {
-    val working = members.count { it.status.equals("working", ignoreCase = true) }
-    val waiting = members.count { it.status.equals("waiting", ignoreCase = true) }
-    val terminated = members.count { isTerminatedStatus(it.status) }
-    return buildList {
-        if (working > 0) add(Strings.swarmSummaryWorking(working))
-        if (waiting > 0) add(Strings.swarmSummaryWaiting(waiting))
-        if (terminated > 0) add(Strings.swarmSummaryTerminated(terminated))
-    }
 }
 
 /** 把 `HH:MM:SS` 或 `YYYY-MM-DD[ T]HH:MM[:SS]` 简化为适合移动端展示的短时间（保留非时间原文）。 */

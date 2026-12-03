@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -40,9 +39,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusDot
-import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ChatStrip
+import com.dzshzx.zeta.ui.components.miuix.ChatStripStatusLines
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -558,16 +557,13 @@ fun BackgroundTaskStrip(
         else swarmStripDetail(swarm, activeSwarm, colors.onSurfaceVariantSummary)
     ChatStrip(modifier = modifier, onClick = clickAction, onClickLabel = Strings.tasksOpen()) {
         // 两行的内容上下各多留 3dp，和后台屏幕条的缩略图一样离边 6dp
-        Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-            StatusDotLabel(tone, header, breathing = tone == StatusTone.Running)
-            Text(
-                text = detail,
-                style = MiuixTheme.textStyles.body2,
-                color = colors.onBackground,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        ChatStripStatusLines(
+            tone = tone,
+            status = header,
+            detail = detail,
+            modifier = Modifier.weight(1f).padding(vertical = 3.dp),
+            breathing = tone == StatusTone.Running,
+        )
         // 跳转箭头放在和别的条行尾图标键同样大的格子里，右缘和它们的图标对齐
         Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
             Icon(
