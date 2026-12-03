@@ -115,9 +115,7 @@ fun BarMenuButton(
     }
 }
 
-/**
- * 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标（浅色 15%，深色 25%），主题色也一样。
- */
+/** 底栏按钮的配色：[tone] 为 null 是中性的灰底加读得清的灰图标（和成句说明同一档灰）；有颜色时是它的淡底加同色图标（浅色 15%，深色 25%），主题色也一样。 */
 @Composable
 fun barChipColors(tone: Color?): BarChipColors {
     val colors = MiuixTheme.colorScheme
