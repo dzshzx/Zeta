@@ -16,8 +16,8 @@ import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
-import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import top.yukonga.miuix.kmp.basic.CardDefaults
 
 /**
  * 换主机的小胶囊：显示侧栏正看着的主机（[ConversationHub.backend]），点开列出手机和各台远程主机，选一台就换过去 （会话列表、新对话都跟着换，见
@@ -113,5 +113,5 @@ private fun allHostsEntry(selected: Boolean, onClick: () -> Unit) =
 /** 主机 [backend] 的图标：手机或服务器。换主机的菜单和设置首页的主机一组都用它。 */
 fun hostIcon(backend: String) = if (backend == Backends.LOCAL) ZetaIcons.Phone else ZetaIcons.Server
 
-/** 侧栏顶部两个入口（设备切换、「后台运行」）的圆角。 */
-val SidebarEntryCorner = ZetaCorner.M
+/** 侧栏顶部设备切换入口的圆角：和它下面的「后台运行」入口同一个，那个入口用的是分组卡的表面。 */
+val SidebarEntryCorner = CardDefaults.CornerRadius
