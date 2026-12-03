@@ -3,6 +3,7 @@ package com.dzshzx.zeta.devicetest
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.FakeLog
@@ -37,6 +38,7 @@ import org.junit.Test
  * 迁移时指纹不符弹「主机指纹与记录不符」、设备清单不动，探通后设置页把直连、地址、主机公钥、密钥写进中枢的设备清单（Robolectric 的 DebianDirectSwitchTest）；从
  * ~/.ssh/config 解析、known_hosts 核对、成功后才存私钥（DebianDirectMigrationTest）。
  */
+@ColdStart
 class RemoteDirectTest {
     @get:Rule val zeta = ZetaRule()
 

@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.FakeClaude
 import com.dzshzx.zeta.devicetest.kit.LoopbackHost
@@ -21,6 +22,7 @@ import org.junit.Test
  * 只留手机系统这一段：系统网络回调 → 中枢 drop_all → 主连接被关。哪些回调要断开重连由 NetworkChangeTest 测；关掉主连接、重连后接回同一个托管进程、下一轮答完，由
  * Go 的 hub/remote_e2e_linux_test.go（TestConversationViaDebianOpenSSH）测。
  */
+@ColdStart
 class RemoteNetworkChangeTest {
     @get:Rule val zeta = ZetaRule()
 

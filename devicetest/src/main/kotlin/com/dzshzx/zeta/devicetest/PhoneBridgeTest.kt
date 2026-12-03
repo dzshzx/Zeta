@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.TestTimer
 import com.dzshzx.zeta.devicetest.kit.Zeta
@@ -21,6 +22,7 @@ import org.junit.Test
  * 按客户端标识各给一份手机工具、后台屏幕满了腾哪块由单元测试覆盖（BridgeClientsTest、ScreenRoomTest）， 一行一条的转发由 PhoneBridgeTest（app
  * 的单元测试）覆盖。
  */
+@ColdStart
 class PhoneBridgeTest {
     @get:Rule val zeta = ZetaRule()
 
