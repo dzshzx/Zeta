@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,7 +23,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.ChatUsage
@@ -43,6 +41,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
+import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
@@ -213,11 +212,11 @@ private fun TotalsSection(usage: ChatUsage, skippedHistory: Int) {
         if (usage.turns.isEmpty()) null else Strings.composerTurnCount(usage.turns.size),
     )
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        StatRow(Strings.composerInputUncached(), "${formatExactTokens(total.input)} tok")
-        StatRow(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
-        StatRow(Strings.composerCacheWrite(), "${formatExactTokens(total.cacheWrite)} tok")
-        StatRow(Strings.composerOutput(), "${formatExactTokens(total.output)} tok")
-        StatRow(
+        StatLine(Strings.composerInputUncached(), "${formatExactTokens(total.input)} tok")
+        StatLine(Strings.composerCacheRead(), "${formatExactTokens(total.cacheRead)} tok")
+        StatLine(Strings.composerCacheWrite(), "${formatExactTokens(total.cacheWrite)} tok")
+        StatLine(Strings.composerOutput(), "${formatExactTokens(total.output)} tok")
+        StatLine(
             Strings.composerCost(),
             usage.totalCost?.let { costLabel(it, usage.costEstimated) } ?: "—",
         )
@@ -347,33 +346,6 @@ private fun SectionHeader(title: String, value: String?) {
     }
 }
 
-@Composable
-private fun StatRow(label: String, value: String) {
-    val colors = MiuixTheme.colorScheme
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
-            color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(12.dp))
-        Text(
-            text = value,
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 12.5.sp,
-                    lineHeight = 18.sp,
-                    fontFeatureSettings = "tnum",
-                ),
-            color = colors.onBackground.copy(alpha = 0.84f),
-            maxLines = 1,
-        )
-    }
-}
-
 /** 费用的写法：估出来的前面加 ≈。 */
 private fun costLabel(usd: Double, estimated: Boolean): String =
     (if (estimated) "≈" else "") + formatCost(usd)
@@ -383,27 +355,11 @@ private fun TurnRow(number: Int, turn: TurnUsage) {
     val colors = MiuixTheme.colorScheme
     val t = turn.tokens
     Column(modifier = Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text =
-                    Strings.composerTurnNumber(number.toString()) +
-                        (turn.durationMs?.let { " · ${formatElapsed(it)}" } ?: ""),
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp, lineHeight = 18.sp),
-                color = colors.onBackground.copy(alpha = 0.84f),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = turn.costUsd?.let { costLabel(it, turn.costEstimated) } ?: "—",
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        fontFeatureSettings = "tnum",
-                    ),
-                color = colors.onBackground.copy(alpha = 0.84f),
-            )
-        }
+        StatLine(
+            Strings.composerTurnNumber(number.toString()) +
+                (turn.durationMs?.let { " · ${formatElapsed(it)}" } ?: ""),
+            turn.costUsd?.let { costLabel(it, turn.costEstimated) } ?: "—",
+        )
         Text(
             text =
                 Strings.composerTurnTokens(
