@@ -96,12 +96,12 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
-import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
+import com.dzshzx.zeta.ui.components.miuix.PageTopBar
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
@@ -130,7 +130,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -368,7 +367,7 @@ private fun ChatTopBarTitle(hub: ConversationHub, conversation: Conversation, us
 }
 
 /**
- * 聊天页顶栏：Miuix 的玻璃小顶栏（左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。页面录进了 [backdrop]
+ * 聊天页顶栏：共用的玻璃小顶栏（[PageTopBar]；左边历史对话，右边“更多”菜单，都是玻璃圆钮），标题位置放 [title]。页面录进了 [backdrop]
  * 时是渐进模糊的玻璃，聊天列表离开顶部时显出（[listState] 为 null 时不显）。
  */
 @Composable
@@ -395,38 +394,34 @@ private fun ChatTopBar(
 ) {
     val scrolled by remember(listState) { derivedStateOf { listState?.canScrollBackward == true } }
     Box {
-        CompositionLocalProvider(LocalInGlassTopBar provides true) {
-            GlassTopAppBar(
-                title = "",
-                isContentScrolled = scrolled,
-                expandable = false,
-                progressiveBlur = backdrop != null,
-                backdrop = backdrop,
-                navigationIcon = {
-                    onOpenPane?.let {
-                        IconActionButton(
-                            MiuixSymbolIcons.Sidebar,
-                            Strings.chatHistory(),
-                            onClick = it,
-                        )
-                    }
-                },
-                actions = {
-                    OverflowMenu(
-                        onNewChat = onNewChat,
-                        onEnd = onEnd,
-                        onOpenSettings = onOpenSettings,
-                        onFind = onFind,
-                        onLaunch = onLaunch,
-                        launchActive = launchActive,
-                        onMcp = onMcp,
-                        artifactCount = artifactCount,
-                        onArtifacts = onArtifacts,
-                        onCopyLink = onCopyLink,
+        PageTopBar(
+            title = "",
+            isContentScrolled = scrolled,
+            backdrop = backdrop,
+            navigationIcon = {
+                onOpenPane?.let {
+                    IconActionButton(
+                        MiuixSymbolIcons.Sidebar,
+                        Strings.chatHistory(),
+                        onClick = it,
                     )
-                },
-            )
-        }
+                }
+            },
+            actions = {
+                OverflowMenu(
+                    onNewChat = onNewChat,
+                    onEnd = onEnd,
+                    onOpenSettings = onOpenSettings,
+                    onFind = onFind,
+                    onLaunch = onLaunch,
+                    launchActive = launchActive,
+                    onMcp = onMcp,
+                    artifactCount = artifactCount,
+                    onArtifacts = onArtifacts,
+                    onCopyLink = onCopyLink,
+                )
+            },
+        )
         // 标题位置：两边让出图标按钮，竖直方向和顶栏的 52dp 工具栏对齐
         Box(
             modifier =

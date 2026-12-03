@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
@@ -43,14 +42,12 @@ import top.yukonga.miuix.kmp.basic.ScrollBehavior
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
 // 页面骨架照 Eta 的 ScaffoldPage.kt、AdaptiveTopAppBar.kt（HyperOS 4 的玻璃顶栏）：手机上大标题随上滑折叠，宽屏时是固定的小标题、
 // 内容限在居中的最大宽度内；顶栏是渐进模糊的玻璃，模糊的是录进页面背景（[rememberPageBackdrop]）的页面。
-// Zeta 的改动：窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度；顶栏的按钮槽提供 LocalInGlassTopBar，
-// 里面的 IconActionButton 自己画成玻璃圆钮。
+// Zeta 的改动：窗口有焦点时才给键盘让位，免得输入对话框打开时背景页面提前空出键盘高度；顶栏是和聊天页共用的 [PageTopBar]。
 
 /** 顶栏样式。 */
 enum class MiuixTopBarStyle {
@@ -195,10 +192,7 @@ fun SyncMiuixTopBar(scope: MiuixPageContentScope, listState: LazyListState) {
     }
 }
 
-/**
- * 页面的玻璃顶栏（HyperOS 4）：页面录了背景（[backdrop]，系统不支持运行时着色器时为 null）时是渐进模糊，否则是从页面底色往下淡掉的色带；
- * [isContentScrolled] 时玻璃显出。按钮槽里的 [IconActionButton] 画成玻璃圆钮。
- */
+/** 页面骨架的顶栏（[PageTopBar]）：手机上大标题可折叠，带返回钮。 */
 @Composable
 private fun MiuixPageTopBar(
     title: String,
@@ -210,25 +204,22 @@ private fun MiuixPageTopBar(
     actions: @Composable RowScope.() -> Unit,
     bottomContent: @Composable () -> Unit,
 ) {
-    CompositionLocalProvider(LocalInGlassTopBar provides true) {
-        GlassTopAppBar(
-            title = title,
-            isContentScrolled = isContentScrolled,
-            expandable = style == MiuixTopBarStyle.Large && !rememberIsWideScreen(),
-            progressiveBlur = backdrop != null,
-            backdrop = backdrop,
-            scrollBehavior = scrollBehavior,
-            navigationIcon = {
-                if (onBack != null) {
-                    IconActionButton(
-                        MiuixSymbolIcons.ChevronBackward,
-                        Strings.commonBack(),
-                        onClick = onBack,
-                    )
-                }
-            },
-            actions = actions,
-            bottomContent = bottomContent,
-        )
-    }
+    PageTopBar(
+        title = title,
+        isContentScrolled = isContentScrolled,
+        backdrop = backdrop,
+        expandable = style == MiuixTopBarStyle.Large && !rememberIsWideScreen(),
+        scrollBehavior = scrollBehavior,
+        navigationIcon = {
+            if (onBack != null) {
+                IconActionButton(
+                    MiuixSymbolIcons.ChevronBackward,
+                    Strings.commonBack(),
+                    onClick = onBack,
+                )
+            }
+        },
+        actions = actions,
+        bottomContent = bottomContent,
+    )
 }
