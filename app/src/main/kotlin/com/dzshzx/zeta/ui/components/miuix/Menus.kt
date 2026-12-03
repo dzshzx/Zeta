@@ -356,20 +356,29 @@ private fun MenuRow(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val enabled = groupEnabled && item.enabled
+    val contentColor =
+        if (item.alert) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.onSurfaceContainer
     GlassPopupItem(
         text = item.text,
         onClick = onClick,
         modifier = modifier,
         icon = item.icon,
         summary = item.summary,
-        enabled = groupEnabled && item.enabled,
+        enabled = enabled,
         selected = item.selected,
         showArrow = item.hasChildItems(),
-        contentColor =
-            if (item.alert) MiuixTheme.colorScheme.error
-            else MiuixTheme.colorScheme.onSurfaceContainer,
+        contentColor = contentColor,
+        // 灰着的项 Miuix 只把文字和图标调淡，勾照样是主题色：和上面能点的选中项的勾一样亮，分不出哪个才是当前的。
+        // 灰着时勾用和文字一样的淡色
+        selectedContentColor =
+            if (enabled) MiuixTheme.colorScheme.primary
+            else contentColor.copy(alpha = contentColor.alpha * MENU_DISABLED_ALPHA),
     )
 }
+
+/** Miuix 的 GlassPopupItem 画灰着的项时文字的透明度（文字色乘以它）。 */
+private const val MENU_DISABLED_ALPHA = 0.4f
 
 @Composable
 private fun MenuDivider() {
