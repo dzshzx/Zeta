@@ -238,14 +238,14 @@ private fun AgentDetail(
             Text(
                 text = agent.prompt.clipLine(240),
                 style = styles.body2,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
             )
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 text = Strings.setupAgentsModelTools(desc.subagentModelLabel(agent.model)),
                 style = styles.footnote1,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
             )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -261,7 +261,7 @@ private fun AgentDetail(
                         agent.extraKeys.joinToString(Strings.setupListSeparator()),
                     ),
                 style = styles.footnote1,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
             )
         }
         ButtonBar(

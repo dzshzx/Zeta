@@ -1102,7 +1102,7 @@ private fun ChatHeader(hub: ConversationHub, conversation: Conversation) {
                     text =
                         listOfNotNull(host, harnessBadge(harness), modelName).joinToString(" · "),
                     style = MiuixTheme.textStyles.footnote2,
-                    color = colors.onBackgroundVariant,
+                    color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -1363,13 +1363,13 @@ private fun EmptyState(
                     ZetaIcons.FolderOpen,
                     contentDescription = null,
                     modifier = Modifier.size(13.dp),
-                    tint = colors.onBackgroundVariant,
+                    tint = colors.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.width(5.dp))
                 Text(
                     text = cwd,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onBackgroundVariant,
+                    color = colors.onSurfaceVariantSummary,
                     maxLines = 1,
                     overflow = TextOverflow.StartEllipsis,
                     modifier = Modifier.widthIn(max = 248.dp),
@@ -1379,7 +1379,7 @@ private fun EmptyState(
                     MiuixSymbolIcons.Edit,
                     contentDescription = null,
                     modifier = Modifier.size(12.dp),
-                    tint = colors.onBackgroundVariant.copy(alpha = 0.65f),
+                    tint = colors.onSurfaceVariantSummary,
                 )
             }
             // 还没登录时发什么都只会报错，先把人领去登录
@@ -1388,7 +1388,7 @@ private fun EmptyState(
                 Text(
                     text = Strings.chatNotSignedIn(Harnesses.cliName(conversation.harness)),
                     style = MiuixTheme.textStyles.body2,
-                    color = colors.onBackgroundVariant,
+                    color = colors.onSurfaceVariantSummary,
                 )
                 Spacer(Modifier.height(14.dp))
                 ButtonBar(

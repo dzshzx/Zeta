@@ -39,9 +39,7 @@ class MarkdownStyle(
     val table: TextStyle,
     val textColor: Color,
     val strongColor: Color,
-    val quoteTextColor: Color,
     val secondaryColor: Color,
-    val markerColor: Color,
     val subtleBorderColor: Color,
     val ruleColor: Color,
     val quoteBackground: Color,
@@ -51,29 +49,6 @@ class MarkdownStyle(
     val inline: MarkdownInlineStyle,
 ) {
     fun heading(level: Int): TextStyle = headings[(level - 1).coerceIn(0, headings.lastIndex)]
-
-    /** 引用块内的排版样式：保持清晰可读的次主墨色，而不是退化成发虚的说明灰。 */
-    fun quoted(): MarkdownStyle =
-        MarkdownStyle(
-            tone = tone,
-            isDark = isDark,
-            body = body.copy(color = quoteTextColor),
-            headings = headings.map { it.copy(color = strongColor) },
-            code = code,
-            table = table.copy(color = quoteTextColor),
-            textColor = quoteTextColor,
-            strongColor = strongColor,
-            quoteTextColor = quoteTextColor,
-            secondaryColor = secondaryColor,
-            markerColor = markerColor,
-            subtleBorderColor = subtleBorderColor,
-            ruleColor = ruleColor,
-            quoteBackground = quoteBackground,
-            quoteBarColor = quoteBarColor,
-            codeHeaderBackground = codeHeaderBackground,
-            tableHeaderBackground = tableHeaderBackground,
-            inline = inline,
-        )
 }
 
 @Composable
@@ -101,12 +76,13 @@ private fun buildMarkdownStyle(
 ): MarkdownStyle {
     val answer = tone == MarkdownTone.Answer
     val isDark = colors.isDark
-    // 墨色按层级取 Miuix 的文字配色：正文 onBackground，重点再实一档；思考整体降一级。
-    val strongColor = if (answer) colors.onBackground.copy(alpha = 1f) else colors.onBackground
-    val textColor = if (answer) colors.onBackground else colors.onBackgroundVariant
-    val quoteTextColor = if (answer) colors.onBackground else colors.onBackgroundVariant
-    val secondaryColor = if (answer) colors.onBackgroundVariant else colors.onSurfaceVariantSummary
-    val markerColor = colors.onSurfaceVariantSummary
+    // 墨色按层级取 Miuix 的文字配色：回答正文 onBackground，重点再实一档。思考整体降一级：正文用标准行副标题的灰，
+    // 重点、标题只深一档（onSurfaceSecondary），不跳回纯黑。代码块标题、复制按钮、列表记号这类次要的字和图标都用副标题的灰，
+    // 能点的也读得清。
+    val strongColor =
+        if (answer) colors.onBackground.copy(alpha = 1f) else colors.onSurfaceSecondary
+    val textColor = if (answer) colors.onBackground else colors.onSurfaceVariantSummary
+    val secondaryColor = colors.onSurfaceVariantSummary
     val body = markdownBody(answer, if (answer) bodyXL else bodyM, textColor)
     val inlineCodeColor = if (answer) colors.onBackground else strongColor
     return MarkdownStyle(
@@ -118,9 +94,7 @@ private fun buildMarkdownStyle(
         table = markdownTable(answer, body),
         textColor = textColor,
         strongColor = strongColor,
-        quoteTextColor = quoteTextColor,
         secondaryColor = secondaryColor,
-        markerColor = markerColor,
         // 底色、描边都是半透明的中性底（fill8、fill16），铺在聊天页的白底、黑底或卡片底上都有层次
         subtleBorderColor = colors.fill8,
         ruleColor = colors.dividerLine,

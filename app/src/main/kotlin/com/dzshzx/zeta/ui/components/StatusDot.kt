@@ -57,7 +57,7 @@ fun StatusDotLabel(
             style = MiuixTheme.textStyles.footnote1,
             fontWeight = if (mutedText) FontWeight.Normal else FontWeight.Medium,
             color =
-                if (mutedText) MiuixTheme.colorScheme.onBackgroundVariant
+                if (mutedText) MiuixTheme.colorScheme.onSurfaceVariantSummary
                 else statusTextColor(tone),
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,

@@ -615,7 +615,7 @@ private fun ArtifactPlainTextBody(
                     Text(
                         text = truncated,
                         style = styles.footnote1,
-                        color = colors.onBackgroundVariant,
+                        color = colors.onSurfaceVariantSummary,
                         modifier = Modifier.padding(top = 12.dp),
                     )
                 }
@@ -638,7 +638,7 @@ private fun ArtifactPlainTextBody(
                     Text(
                         text = truncated,
                         style = styles.footnote1,
-                        color = colors.onBackgroundVariant,
+                        color = colors.onSurfaceVariantSummary,
                         softWrap = false,
                         modifier = Modifier.padding(top = 12.dp),
                     )

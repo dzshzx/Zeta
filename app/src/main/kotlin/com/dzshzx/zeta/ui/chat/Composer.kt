@@ -406,7 +406,7 @@ private fun ComposerAttachments(
                     icon = MiuixSymbolIcons.Close1,
                     contentDescription = Strings.composerRemove(),
                     size = IconButtonSize.Mini,
-                    tint = MiuixTheme.colorScheme.onBackgroundVariant,
+                    tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 ) {
                     onRemoveFile(file)
                 }
@@ -600,7 +600,7 @@ private fun TalkHint(talk: SpeechState, cancelling: Boolean, modifier: Modifier)
                 else -> Strings.composerTalkReleaseSend()
             },
         style = MiuixTheme.textStyles.footnote1,
-        color = if (cancelling) colors.error else colors.onBackgroundVariant,
+        color = if (cancelling) colors.error else colors.onSurfaceVariantSummary,
         modifier = modifier,
         maxLines = 1,
     )

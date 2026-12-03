@@ -280,7 +280,7 @@ private fun TrailingIcons(ends: FieldEnds, margin: DpSize) {
                     if (revealed) Strings.textFieldConceal() else Strings.textFieldReveal(),
                 size = KeySize,
                 modifier = Modifier.size(ButtonSize),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 onClick = ends.onReveal,
             )
         }

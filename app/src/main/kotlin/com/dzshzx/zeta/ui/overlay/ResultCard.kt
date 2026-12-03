@@ -450,7 +450,7 @@ private fun Header(title: String, failed: Boolean) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = title,
-                color = colors.onBackgroundVariant,
+                color = colors.onSurfaceVariantSummary,
                 style = MiuixTheme.textStyles.footnote1,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
