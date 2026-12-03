@@ -9,6 +9,7 @@ import android.view.Display
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.core.TestTimer
 import kotlin.concurrent.thread
 
 /**
@@ -168,7 +169,7 @@ internal class AgentDisplaySlot(
     fun onTurnEnded() {
         if (current == null) return
         main.removeCallbacks(idleCheck)
-        main.postDelayed(idleCheck, IDLE_SLEEP_MS)
+        main.postDelayed(idleCheck, idleSleepMs)
     }
 
     private val idleCheck = Runnable {
@@ -180,7 +181,7 @@ internal class AgentDisplaySlot(
         }
     }
 
-    private fun idle() = System.currentTimeMillis() - lastUse >= IDLE_SLEEP_MS - 1000
+    private fun idle() = System.currentTimeMillis() - lastUse >= idleSleepMs - 1000
 
     /** 对话的进程结束了：屏和上面的应用留着，只让它睡下（马上就睡，不再等闲置检查）。[also] 在同一把锁里接着做。 */
     fun detach(also: () -> Unit) {
@@ -205,6 +206,10 @@ internal class AgentDisplaySlot(
             }
         }
     }
+
+    // 设备测试可以在测试版里调短（TestTimer.AgentDisplayIdle）
+    private val idleSleepMs
+        get() = TestTimer.AgentDisplayIdle.ms(IDLE_SLEEP_MS)
 
     companion object {
         private const val IDLE_SLEEP_MS = 10 * 60_000L

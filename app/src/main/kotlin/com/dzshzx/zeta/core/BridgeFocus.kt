@@ -58,7 +58,7 @@ internal class BridgeFocus(
         if (calls > 0) return
         lingering = true
         main.removeCallbacks(endLinger)
-        main.postDelayed(endLinger, LINGER_MS)
+        main.postDelayed(endLinger, TestTimer.BridgeLinger.ms(LINGER_MS))
     }
 
     override val title: String
