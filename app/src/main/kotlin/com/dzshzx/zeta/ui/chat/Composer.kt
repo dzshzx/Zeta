@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -20,7 +19,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -59,7 +57,6 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +91,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
+import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
@@ -444,9 +442,11 @@ private fun ComposerAttachments(
             }
         }
         attachments.forEach { attachment ->
-            RemovableThumbnail(onRemove = { onRemoveAttachment(attachment) }) {
-                AttachmentThumbnail(attachment, Strings.composerImageAttachment())
-            }
+            AttachmentThumbnail(
+                attachment,
+                Strings.composerImageAttachment(),
+                onRemove = { onRemoveAttachment(attachment) },
+            )
         }
     }
 }
@@ -464,31 +464,40 @@ private fun uploadLabel(file: FileUpload): String =
 private fun UploadThumbnail(file: FileUpload, onRemove: () -> Unit) {
     val inline = file.inline
     val path = file.path
-    RemovableThumbnail(onRemove, Modifier.alpha(if (file.uploading) 0.5f else 1f)) {
-        when {
-            inline != null -> AttachmentThumbnail(inline, file.name, file.local)
-            path != null -> ChatThumbnail(FileImage(AttachedPaths.path(path)), size = 64.dp)
-        }
+    val modifier = Modifier.alpha(if (file.uploading) 0.5f else 1f)
+    when {
+        inline != null -> AttachmentThumbnail(inline, file.name, onRemove, modifier, file.local)
+        path != null ->
+            ChatThumbnail(
+                FileImage(AttachedPaths.path(path)),
+                size = AttachmentThumbnailSize,
+                modifier = modifier,
+                onRemove = onRemove,
+            )
     }
 }
 
-/** 裁切填满缩略图块的一张待发图片；点一下全屏看：有本机原文件 [local]（这次选的、分享来的）时看原图，直接读本机、不经主机；没有、读不了时看要发给模型的那份缩小图。 */
+/** 输入栏里待发图片的缩略图边长。 */
+private val AttachmentThumbnailSize = 64.dp
+
+/** 一张待发图片的缩略图，右上角是移除键；点一下全屏看：有本机原文件 [local]（这次选的、分享来的）时看原图，直接读本机、不经主机；没有、读不了时看要发给模型的那份缩小图。 */
 @Composable
 private fun AttachmentThumbnail(
     attachment: Attachment,
     description: String,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
     local: PickedFile? = null,
 ) {
     var viewing by remember { mutableStateOf<ImageRef?>(null) }
     val scope = rememberCoroutineScope()
-    Image(
-        bitmap = attachment.preview,
+    Thumbnail(
+        image = attachment.preview,
         contentDescription = description,
-        contentScale = ContentScale.Crop,
-        modifier =
-            Modifier.fillMaxSize().clickable {
-                scope.launch { viewing = draftImageRef(attachment, local) }
-            },
+        size = AttachmentThumbnailSize,
+        modifier = modifier,
+        onClick = { scope.launch { viewing = draftImageRef(attachment, local) } },
+        onRemove = onRemove,
     )
     viewing?.let { ref -> ImageViewer(listOf(ref), 0) { viewing = null } }
 }
@@ -514,28 +523,6 @@ private suspend fun draftImageRef(attachment: Attachment, local: PickedFile?): I
             Base64.getEncoder().encodeToString(original),
         )
     else InlineImage("draft:" + attachment.id, attachment.base64)
-}
-
-/** 待发图片的 64dp 缩略图 [content]，右上角是移除键。 */
-@Composable
-private fun RemovableThumbnail(
-    onRemove: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(modifier) {
-        Box(Modifier.size(64.dp).clip(RoundedCornerShape(ZetaCorner.M))) { content() }
-        FlatIconButton(
-            icon = MiuixSymbolIcons.Close1,
-            contentDescription = Strings.composerRemove(),
-            size = IconButtonSize.Mini,
-            modifier = Modifier.align(Alignment.TopEnd).padding(3.dp),
-            backgroundColor = colors.windowDimming,
-            tint = colors.onPrimary,
-            onClick = onRemove,
-        )
-    }
 }
 
 /** 输入框；空着时下面垫一行占位提示，说话时垫着识别出的字（输入框这时是空的，松手后整段发出去）。 */
