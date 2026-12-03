@@ -196,7 +196,7 @@ private fun MenuPopup(
         renderInRootScaffold = true,
     ) {
         // Miuix 的弹层只避开状态栏和导航栏，不避开输入法，但会把菜单收在宿主里：
-        // 宿主底下让出键盘的高度，键盘升起时菜单就往上弹，不被盖住（回归：tools/phone-tests/ime-menu.sh）。
+        // 宿主底下让出键盘的高度，键盘升起时菜单就往上弹，不被盖住（MenuPopupImeTest）。
         // 用 imePadding 不手算：设置类页面的最外层 Scaffold 已经让出过键盘（MiuixPage），这里只补还没让出的那部分
         val density = LocalDensity.current
         val anchorBounds = remember(show) { anchor.bounds() }
