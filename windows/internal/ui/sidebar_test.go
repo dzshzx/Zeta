@@ -57,10 +57,10 @@ func TestCurrentSessionCard(t *testing.T) {
 		t.Fatalf("current session not listed: %q", f.tt.Texts())
 	}
 	f.see(t, "回答中")
-	// 等确认：正看着的照在回答标
+	// 等确认：当前会话保留静态「等你确认」，不再降成持续旋转的「回答中」
 	f.push(`"prompts":[{"kind":"permission","request_id":"p1","tool_name":"Bash","input":{"command":"ls"},"notice":""}]`)
-	f.see(t, "回答中")
-	f.notSee(t, "等你确认")
+	f.see(t, "等你确认")
+	f.notSee(t, "回答中")
 	// 别的会话由核心报：s1 在别处等确认
 	f.devices.PushActivity(f.id, map[string]hostlink.Activity{"s1": {State: "waiting"}, "s9": {State: "answering"}})
 	f.tt.Frame()

@@ -319,7 +319,7 @@ func harnessMark(c *ui.Context, harness, title string, ended, emphasized bool, b
 	})
 }
 
-// rowStatus 是会话 s 行尾的状态：复用 hub.RowStatus，当前会话确认框就在眼前，等确认统一降为回答中。
+// rowStatus 是会话 s 行尾的状态：复用 hub.RowStatus，等确认时保持静态等待角标。
 func (a *App) rowStatus(s hostlink.Session, current bool) hub.Status {
 	var local hub.Local
 	if state, _ := a.chat.State(); current && state != nil {

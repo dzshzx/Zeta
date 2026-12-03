@@ -106,16 +106,12 @@ func SessionTitle(s hostlink.Session, locale, untitled string) string {
 }
 
 // RowStatus 统一计算会话 s 在侧栏行尾的状态角标：
-// 正在查看的当前会话确认框就在眼前，等确认（Waiting）统一降为回答中（Answering），两端保持一致。
+// 等确认（Waiting）在当前会话也保留静态等待态，不再降为回答中（Answering）持续旋转。
 func (h *Hub) RowStatus(s hostlink.Session, isCurrent bool, local Local) Status {
 	if !isCurrent {
 		local = Local{}
 	}
-	st := h.Status(s, local)
-	if isCurrent && st.Activity == Waiting {
-		st.Activity = Answering
-	}
-	return st
+	return h.Status(s, local)
 }
 
 // SessionRow 是一行会话的跨端共用投影（标题、位置、设备名、时间、置顶、角标状态、搜索片段、草稿预览）。

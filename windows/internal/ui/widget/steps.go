@@ -10,17 +10,29 @@ import (
 
 // StepTick 是桌面版循环指示动画的统一帧间隔（10 FPS）：各处动画按墙上时钟对齐到同一整格，
 // 同一窗口里同时有多个进行中指示时合并在一次绘制里。
-const StepTick = 100 * time.Millisecond
+// SlowStepTick 是窗口可见但失焦时的低频节拍（2.5 FPS）：分屏查看时仍能看出进度在动，被遮挡时大幅降低重绘频率。
+const (
+	StepTick     = 100 * time.Millisecond
+	SlowStepTick = 400 * time.Millisecond
+)
 
-// animationsPaused 报告窗口当前是否不可见（藏在托盘或已最小化），由顶层应用更新。
-var animationsPaused atomic.Bool
+// animationsPaused 报告窗口当前是否不可见（藏在托盘、已最小化或锁屏），由顶层应用更新。
+// animationsSlow 报告窗口当前是否可见但未聚焦，由顶层应用更新。
+var (
+	animationsPaused atomic.Bool
+	animationsSlow   atomic.Bool
+)
 
 // SetAnimationsPaused 设循环指示动画是否暂停排下一帧（窗口最小化、藏到托盘或锁屏时为 true）。
 // 本开关是桌面单主窗共享的进程级状态，测试里改动后须通过 t.Cleanup 复原，勿在并发测试中修改。
 func SetAnimationsPaused(paused bool) { animationsPaused.Store(paused) }
 
+// SetAnimationsSlow 设循环指示动画是否切到失焦低频节拍（SlowStepTick）。
+// 本开关是桌面单主窗共享的进程级状态，测试里改动后须通过 t.Cleanup 复原，勿在并发测试中修改。
+func SetAnimationsSlow(slow bool) { animationsSlow.Store(slow) }
+
 // Step 把一段周期 period 的循环动画分成 steps 步（同手机版 rememberIndicatorClock 的分步）：now 这一刻在第几步时的相位
-// （0 到 1，取这一步的起点），和离下一步还有多久。按墙上时钟分步，所有以 StepTick 为步长的动画落在同一帧。
+// （0 到 1，取这一步的起点），和离下一步还有多久。按墙上时钟分步，所有以同一节拍为步长的动画落在同一帧。
 func Step(now time.Time, period time.Duration, steps int) (phase float32, next time.Duration) {
 	per := period / time.Duration(steps)
 	in := time.Duration(now.UnixNano() % int64(period))
@@ -31,9 +43,13 @@ func Step(now time.Time, period time.Duration, steps int) (phase float32, next t
 	return float32(step) / float32(steps), per - in%per
 }
 
-// PaintStep 返回绘制层循环动画在当前时刻的相位（一圈 steps 步、每步 StepTick），并在窗口可见时预约下一帧重画。
+// PaintStep 返回绘制层循环动画在当前时刻的相位（一圈 steps 步、按 StepTick 或失焦时的 SlowStepTick 对齐），并在窗口可见时预约下一帧重画。
 func PaintStep(p *ui.Painter, steps int) float32 {
-	phase, next := Step(p.Now(), time.Duration(steps)*StepTick, steps)
+	tick := StepTick
+	if animationsSlow.Load() {
+		tick = SlowStepTick
+	}
+	phase, next := Step(p.Now(), time.Duration(steps)*tick, steps)
 	if !animationsPaused.Load() {
 		p.After(next)
 	}

@@ -47,7 +47,7 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			if running != nil {
 				ic = stepIcon(*running)
 			}
-			stepLeadIcon(c, ic, running != nil)
+			stepLeadIcon(c, ic, running != nil && !ch.WaitingPrompt)
 			stepTitleText(c, workTitle(it.Steps, running)).Grow(1)
 			ch.runningStepElapsed(c, running)
 			if *open {
@@ -151,7 +151,7 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 	locale := c.Locale()
 	title, expandable := stepText(s, locale)
 	header := func(progress float32, expandable bool) {
-		stepLeadIcon(c, stepIcon(s), s.Running())
+		stepLeadIcon(c, stepIcon(s), s.Running() && !ch.WaitingPrompt)
 		stepTitleText(c, title).Grow(1)
 		ch.statusMark(c, s)
 		if expandable {
@@ -295,7 +295,9 @@ func (ch *Chat) runningStepElapsed(c *ui.Context, running *items.Step) {
 	if !ok {
 		return
 	}
-	c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
+	if !ch.WaitingPrompt {
+		c.After(time.Second - time.Duration(ms%1000)*time.Millisecond)
+	}
 	stepElapsedLabel(c, tasks.FormatElapsedIn(c.Locale(), ms))
 }
 

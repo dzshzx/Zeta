@@ -65,7 +65,10 @@ func (f *chatFixture) menu(t *testing.T, row, item string) {
 // newTestApp 是测试用的 App：碰系统的都换成 uitest.System（testSystem 取它），图片的临时文件写进测试的临时目录。
 func newTestApp(t *testing.T, h *hub.Hub, run, post func(func())) *App {
 	t.Helper()
-	t.Cleanup(func() { widget.SetAnimationsPaused(false) })
+	t.Cleanup(func() {
+		widget.SetAnimationsPaused(false)
+		widget.SetAnimationsSlow(false)
+	})
 	return newApp(h, run, post, &uitest.System{}, t.TempDir())
 }
 

@@ -47,6 +47,8 @@ type Chat struct {
 	OpenSubagent func(toolUseID string)
 	// ExpandWork：思考与工具调用的卡片默认展开（子代理页看它的步骤时）。
 	ExpandWork bool
+	// WaitingPrompt：当前对话正在等待用户回应权限确认或提问；为真时暂停待批工具的呼吸动画与每秒耗时刷新。
+	WaitingPrompt bool
 	// OpenLink：回答里的链接点了调它；没给时 http、https、mailto 的链接交给系统打开。
 	OpenLink func(url string)
 	// OpenImages：点了图时调它（同一组的图、点的是第几张），由调用方打开看大图（NewViewer）；没给时图点不开。
@@ -132,10 +134,13 @@ func New() *Chat {
 		details: map[string]detailText{}, parts: map[string]*answerParts{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
-	ch.list.FollowAnimation = &ui.Smooth
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
 	ch.thinking.Theme = &ch.thinkingTheme
 	ch.answer.Theme = &ch.answerTheme
+	// 流式回答跟随核心推送节奏直接显示，不再按显示器满刷新率逐词淡入重绘整窗。
+	noRevealAnim := &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+	ch.answer.Reveal = noRevealAnim
+	ch.thinking.Reveal = noRevealAnim
 	ch.answer.CodeBlock = codeBlockFor(&ch.answer)
 	ch.thinking.CodeBlock = codeBlockFor(&ch.thinking)
 	onLink := func(raw string) {

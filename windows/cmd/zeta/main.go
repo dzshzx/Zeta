@@ -117,13 +117,25 @@ func main() {
 			screenLocked.Store(false)
 			win.Update(func() {})
 		})
+		// 窗口失焦时降频循环动画并暂停负载轮询；回到前台时唤醒重画以立即恢复
+		win.OnFocus(func() {
+			app.SetFocused(true)
+			win.Update(func() {})
+		})
+		win.OnBlur(func() {
+			app.SetFocused(false)
+		})
 		app.Language = mygoLanguage{}
 		// 更新的状态在后台变：重画；查到新版本时窗口底部提示；安装程序起好后退出
 		updater.Changed = func() { win.Update(func() {}) }
 		updater.Notify = func(version string) { win.Update(func() { app.ShowUpdate(version) }) }
 		updater.Exit = func() { win.Update(mygo.App.Quit) }
-		// 运行日志记了新的一条：诊断页开着时跟着重画
-		runLog.OnChange(func() { win.Update(func() {}) })
+		// 运行日志记了新的一条：仅诊断页打开时才触发重画，避免平时日志和 MYGO_FRAME_STATS 引发循环重绘
+		runLog.OnChange(func() {
+			if app.DiagOpen() {
+				win.Update(func() {})
+			}
+		})
 		h.Start()
 		updater.Start()
 	})
