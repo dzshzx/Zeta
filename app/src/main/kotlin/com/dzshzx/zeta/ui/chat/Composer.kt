@@ -12,6 +12,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -96,6 +97,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.chatPanel
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -383,10 +385,12 @@ private fun ComposerAttachments(
     onRemoveAttachment: (Attachment) -> Unit,
     onRemoveFile: (FileUpload) -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .overflowFade(scroll, Orientation.Horizontal)
+                .horizontalScroll(scroll)
                 .padding(start = 4.dp, end = 4.dp, top = 2.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,

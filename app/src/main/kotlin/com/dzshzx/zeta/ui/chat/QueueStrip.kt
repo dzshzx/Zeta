@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.overflowFade
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -69,10 +71,12 @@ fun QueueStrip(
                 enter = FoldEnter,
                 exit = FoldExit,
             ) {
+                val scroll = rememberScrollState()
                 Column(
                     Modifier.fillMaxWidth()
                         .heightIn(max = 148.dp)
-                        .verticalScroll(rememberScrollState())
+                        .overflowFade(scroll, Orientation.Vertical)
+                        .verticalScroll(scroll)
                         .padding(bottom = 3.dp),
                 ) {
                     queued.forEachIndexed { index, message ->
