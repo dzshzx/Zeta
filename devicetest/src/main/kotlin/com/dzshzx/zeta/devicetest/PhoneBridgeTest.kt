@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.devicetest
 
 import com.dzshzx.zeta.core.TestTimer
+import com.dzshzx.zeta.devicetest.kit.BridgeClient
 import com.dzshzx.zeta.devicetest.kit.ColdStart
 import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.SETTINGS_APP
@@ -38,40 +39,43 @@ class PhoneBridgeTest {
             waitUntil("最后一个调用结束、停留过后胶囊收起", 10_000) { !Zeta.hasWindow("ZetaCapsule") }
         } finally {
             Device.run(
-                "am force-stop $SETTINGS_APP; rm -f $HELPER $REQUEST $REPLY $EXITED ${Zeta.ROOTFS}$DEBIAN_HELPER",
+                "am force-stop $SETTINGS_APP; rm -f ${Zeta.ROOTFS}$DEBIAN_HELPER",
             )
         }
     }
 
     /** root 连（像工作站上 sudo 那样）：在后台屏幕上打开设置；断开再连、同一个标识，读屏读到的还是它。 */
     private fun usesBackgroundScreen() {
-        installHelper()
+        BridgeClient.install()
 
-        val first = talk(listTools(2), call(3, "open_app", """{"app":"$SETTINGS_APP"}"""))
-        val server = first[1]?.optJSONObject("result")?.optJSONObject("serverInfo")
+        val first =
+            talk(
+                BridgeClient.listTools(2),
+                BridgeClient.call(3, "open_app", "app" to SETTINGS_APP),
+            )
+        val server = first.byId[1]?.optJSONObject("result")?.optJSONObject("serverInfo")
         assertTrue(
-            "initialize 答的不是 Zeta 的手机工具：${first[1]}",
+            "initialize 答的不是 Zeta 的手机工具：${first.byId[1]}",
             !server?.optString("name").isNullOrEmpty(),
         )
-        val tools = first[2]?.optJSONObject("result")?.optJSONArray("tools")
+        val tools = first.byId[2]?.optJSONObject("result")?.optJSONArray("tools")
         val names =
             (0 until (tools?.length() ?: 0)).map { tools!!.getJSONObject(it).optString("name") }
         assertTrue("tools/list 里没有读屏和点按：$names", "screen" in names && "tap" in names)
-        val opened = first[3]?.optJSONObject("result")
-        assertTrue("在后台屏幕打开设置失败：${first[3]}", opened != null && !opened.optBoolean("isError"))
+        assertTrue("在后台屏幕打开设置失败：${first.byId[3]}", first.ok(3))
         val displays = Zeta.displaysWith("$SETTINGS_APP/")
         assertTrue("设置没开在后台屏幕上：开在屏 $displays", displays.isNotEmpty() && 0 !in displays)
 
         // 断开再连、同一个标识：后台屏幕还是那块，设置还开着
-        val second = talk(call(4, "screen", "{}"))
+        val second = talk(BridgeClient.call(4, "screen"))
         val screen =
-            second[4]
+            second.byId[4]
                 ?.optJSONObject("result")
                 ?.optJSONArray("content")
                 ?.optJSONObject(0)
                 ?.optString("text")
         assertTrue(
-            "重连后读屏读到的不是后台屏幕上的设置：${second[4]}",
+            "重连后读屏读到的不是后台屏幕上的设置：${second.byId[4]}",
             screen.orEmpty().contains(SETTINGS_APP),
         )
     }
@@ -79,15 +83,17 @@ class PhoneBridgeTest {
     /** Debian 里不带 sudo 的进程：入口不认，连上就断，什么也收不到。 */
     private fun refusesOrdinaryUser() {
         val user = Zeta.linuxUser
+        BridgeClient.install()
         Device.sh(
-            "cp $HELPER ${Zeta.ROOTFS}$DEBIAN_HELPER && chmod 755 ${Zeta.ROOTFS}$DEBIAN_HELPER",
+            "cp ${BridgeClient.BIN} ${Zeta.ROOTFS}$DEBIAN_HELPER && chmod 755 ${Zeta.ROOTFS}$DEBIAN_HELPER",
         )
         // 先打出自己的 uid 再换成 zeta-helper：核对确实是普通用户连的
         val r =
-            connect(
-                "chroot ${Zeta.ROOTFS} /usr/sbin/runuser -u $user -- /bin/sh -c '/usr/bin/id -u >&2; exec $DEBIAN_HELPER phone-mcp ${Zeta.PKG}'",
-                listOf(listTools(1)),
-            )
+            BridgeClient.talkWith(
+                    "chroot ${Zeta.ROOTFS} /usr/sbin/runuser -u $user -- /bin/sh -c '/usr/bin/id -u >&2; exec $DEBIAN_HELPER phone-mcp ${Zeta.PKG}'",
+                    BridgeClient.listTools(2),
+                )
+                .helper
         val uid = r.err.lineSequence().firstOrNull()?.trim()
         assertTrue("没能以 Linux 用户 $user 的身份跑 zeta-helper：$r", uid?.toIntOrNull() != null)
         assertNotEquals("普通用户这一次是以 root 跑的：$r", "0", uid)
@@ -95,70 +101,16 @@ class PhoneBridgeTest {
         assertEquals("普通用户连上入口还收到了应答：$r", "", r.out.trim())
     }
 
-    /** 把测试版 APK 里本机架构的 zeta-helper 取到 [HELPER]。 */
-    private fun installHelper() {
-        Device.sh(
-            """
-            case ${'$'}(uname -m) in aarch64) arch=arm64 ;; x86_64) arch=amd64 ;; *) echo "不认识的架构"; exit 1 ;; esac
-            apk=${Zeta.APK}
-            unzip -p "${'$'}apk" assets/zeta-helper/linux-${'$'}arch > $HELPER
-            chmod 755 $HELPER
-            [ -s $HELPER ]
-            """
-                .trimIndent(),
-        )
-    }
-
-    /** 以 root 连一次入口（标识 [KEY]）：发 initialize 和这些请求，收齐应答再断开，按 id 返回各应答。 */
-    private fun talk(vararg requests: String): Map<Int, JSONObject> {
-        val r = connect("$HELPER phone-mcp ${Zeta.PKG} $KEY", listOf(INIT, INITIALIZED, *requests))
-        assertEquals("zeta-helper phone-mcp 没有正常结束：$r", 0, r.code)
-        return r.out
-            .lines()
-            .filter { it.isNotBlank() }
-            .map(::JSONObject)
-            .associateBy { it.optInt("id") }
-            .also { assertTrue("连一次入口，initialize 没有应答：$r", 1 in it) }
-    }
-
-    /**
-     * 跑 [command]（连入口的 zeta-helper），把 [lines] 一行一条发过去，标准输出是收到的应答；退出码是 [command] 的。 发完不马上关输入（像工作站上的
-     * Claude Code 那样一直连着）：等带 id 的请求都有了应答，或 [command] 自己退出了（被入口断开），再关。
-     * 入口读到输入结束就把整个连接关掉，还没写回的应答会丢，所以不能直接把文件接到标准输入上。
-     */
-    private fun connect(command: String, lines: List<String>): Device.Result {
-        val want = lines.count { it.contains("\"id\":") }
-        Device.writeFile(REQUEST, lines.joinToString("") { "$it\n" }.toByteArray())
-        return Device.run(
-            """
-            rm -f $REPLY $EXITED
-            : > $REPLY
-            (cat $REQUEST; i=0; while [ ${'$'}(grep -c . $REPLY) -lt $want ] && [ ! -e $EXITED ] && [ ${'$'}i -lt 400 ]; do sleep 0.1; i=${'$'}((i+1)); done) |
-              { $command > $REPLY; echo ${'$'}? > $EXITED; }
-            cat $REPLY
-            exit ${'$'}(cat $EXITED)
-            """
-                .trimIndent(),
-            timeoutSec = 60,
-        )
-    }
-
-    private fun listTools(id: Int) = """{"jsonrpc":"2.0","id":$id,"method":"tools/list"}"""
-
-    private fun call(id: Int, name: String, arguments: String) =
-        """{"jsonrpc":"2.0","id":$id,"method":"tools/call","params":{"name":"$name","arguments":$arguments}}"""
+    /** 以 root、标识 [KEY] 连一次入口，发 initialize 和 [calls]：zeta-helper 要正常结束、initialize 要有应答。 */
+    private fun talk(vararg calls: JSONObject): BridgeClient.Replies =
+        BridgeClient.talk(KEY, *calls).also {
+            assertEquals("zeta-helper phone-mcp 没有正常结束：$it", 0, it.helper.code)
+            assertTrue("连一次入口，initialize 没有应答：$it", 1 in it.byId)
+        }
 
     private companion object {
-        const val HELPER = "/data/local/tmp/zeta-bridge-helper"
-        const val REQUEST = "/data/local/tmp/zeta-bridge-request.jsonl"
-        const val REPLY = "/data/local/tmp/zeta-bridge-reply.jsonl"
-        const val EXITED = "/data/local/tmp/zeta-bridge-exited"
-
         /** Debian 里的路径（Android 一侧在 rootfs 下）。 */
         const val DEBIAN_HELPER = "/tmp/zeta-bridge-helper"
         const val KEY = "bridge-test"
-        const val INIT =
-            """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"devicetest","version":"1"}}}"""
-        const val INITIALIZED = """{"jsonrpc":"2.0","method":"notifications/initialized"}"""
     }
 }
