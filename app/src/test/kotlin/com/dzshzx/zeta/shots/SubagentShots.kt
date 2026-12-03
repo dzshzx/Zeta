@@ -199,7 +199,9 @@ class SubagentShots : ShotTest() {
                     prompt = "给看板加一个按成员筛选帖子的入口，做完在消息板上 @coordinator 报告。",
                     swarmStatusText = "等待",
                 )
-        shoot("subagent-swarm-waiting") { SubagentPage(log, onBack = {}, modelName = models::idName) }
+        shoot("subagent-swarm-waiting") {
+            SubagentPage(log, onBack = {}, modelName = models::idName)
+        }
     }
 
     @Test
