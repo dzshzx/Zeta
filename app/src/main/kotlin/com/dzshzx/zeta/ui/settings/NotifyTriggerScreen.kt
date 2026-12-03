@@ -571,12 +571,14 @@ private fun TriggerGroup(
         }
         if (window != null) {
             item(key = "start") {
-                PickerRow(Strings.notifyFrom(), clockText(window.start)) {
+                ValuePickerRow(Strings.notifyFrom(), clockText(window.start)) {
                     onDialog(RuleDialog.Start)
                 }
             }
             item(key = "end") {
-                PickerRow(Strings.notifyTo(), clockText(window.end)) { onDialog(RuleDialog.End) }
+                ValuePickerRow(Strings.notifyTo(), clockText(window.end)) {
+                    onDialog(RuleDialog.End)
+                }
             }
         }
     }

@@ -2147,6 +2147,10 @@
   "@tasksStopThis": {
     "description": "任务详情里停止那一行。"
   },
+  "tasksStopProcessGone": "对话的进程已结束",
+  "@tasksStopProcessGone": {
+    "description": "任务详情里停止那一行变灰时下面的说明：任务跑在对话的 Claude Code 进程里，进程不在了就没法叫停。"
+  },
   "tasksAgentType": "子代理类型",
   "@tasksAgentType": {
     "description": "子代理详情里一行的标题。"
@@ -11493,6 +11497,14 @@
   "updateActionInstall": "安装",
   "@updateActionInstall": {
     "description": "胶囊按钮：安装，或正在安装。"
+  },
+  "updateActionReleasePage": "发布页",
+  "@updateActionReleasePage": {
+    "description": "胶囊按钮：重试也没用时（下好的包没过核对），去 GitHub 上这个版本的发布页手动下载。"
+  },
+  "updateNoRetry": "重试也不会通过，请到发布页下载安装包",
+  "@updateNoRetry": {
+    "description": "版本更新页出错那一行下面的说明：这种错重试没用，给出路。"
   },
   "updateVerifyFailed": "校验失败：{reason}，已删除下载的文件",
   "@updateVerifyFailed": {

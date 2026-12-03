@@ -7,8 +7,11 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.longOrNull
 
-/** 检查、下载、核对、安装里出的问题；[reason] 是给人看的一句话，界面照原样显示。 */
-class UpdateException(val reason: String) : Exception(reason)
+/**
+ * 检查、下载、核对、安装里出的问题；[reason] 是给人看的一句话，界面照原样显示。[retryable] 为 false 时再试一遍还是同样的结果
+ * （每个地址给的文件都和清单对不上）：界面不给重试，给去发布页的出路。
+ */
+class UpdateException(val reason: String, val retryable: Boolean = true) : Exception(reason)
 
 /** 清单里写的一个安装包：文件名（下载到本地也用它）、下载地址（GitHub 上的再走镜像，见 [Mirrors]）、字节数、SHA-256（小写十六进制）。 */
 data class UpdatePackage(val file: String, val url: String, val size: Long, val sha256: String)

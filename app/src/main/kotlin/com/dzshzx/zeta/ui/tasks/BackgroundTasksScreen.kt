@@ -433,17 +433,20 @@ private fun TaskInfoGroup(
             )
         }
         if (task.running) {
-            item(key = "stop") {
-                DangerRow(
-                    title =
-                        if (task.stopping) Strings.tasksStoppingEllipsis()
-                        else Strings.tasksStopThis(),
-                    enabled = !task.stopping && conversation.isProcessAlive,
-                    onClick = onStop,
-                )
-            }
+            item(key = "stop") { StopTaskRow(task, conversation.isProcessAlive, onStop) }
         }
     }
+}
+
+/** 停止一行：叫停后到停下之前写「正在停止…」；任务跑在对话的进程里，进程不在（[processAlive] 为 false）就停不了，变灰并写明原因。 */
+@Composable
+private fun StopTaskRow(task: BackgroundTask, processAlive: Boolean, onStop: () -> Unit) {
+    DangerRow(
+        title = if (task.stopping) Strings.tasksStoppingEllipsis() else Strings.tasksStopThis(),
+        enabled = !task.stopping && processAlive,
+        summary = if (task.stopping || processAlive) null else Strings.tasksStopProcessGone(),
+        onClick = onStop,
+    )
 }
 
 /** 状态的语义：在跑是进行中，失败是出错，完成和别的不上色；列表、详情和子代理查看页（SubagentScreen）都照它上色。 */

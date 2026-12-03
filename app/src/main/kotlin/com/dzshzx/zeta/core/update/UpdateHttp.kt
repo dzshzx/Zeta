@@ -100,7 +100,7 @@ class UpdateHttp(
                 ),
             )
         if (hex(digest.digest()) != pkg.sha256)
-            throw UpdateException(Strings.updateDownloadBadHash(host(candidate)))
+            throw UpdateException(Strings.updateDownloadBadHash(host(candidate)), retryable = false)
         dest.delete()
         if (!part.renameTo(dest)) throw UpdateException(Strings.updateSaveFailed())
         return dest
@@ -126,6 +126,7 @@ class UpdateHttp(
             if (total > size)
                 throw UpdateException(
                     Strings.updateDownloadTooLarge(host(candidate), size.toString()),
+                    retryable = false,
                 )
             digest.update(buffer, 0, n)
             out.write(buffer, 0, n)
@@ -133,20 +134,26 @@ class UpdateHttp(
         }
     }
 
-    /** 按 [Mirrors] 给的顺序对每个地址做 [block]，第一个成功的就是结果；都失败时把每个地址的原因连起来抛出。 */
+    /**
+     * 按 [Mirrors] 给的顺序对每个地址做 [block]，第一个成功的就是结果；都失败时把每个地址的原因连起来抛出。每个地址都给了对不上清单的文件时
+     * 重试也没用（[UpdateException.retryable] 为 false）；有一处是连不上、HTTP 出错这类，下次可能就通了，仍可重试。
+     */
     private suspend fun <T> attempts(url: String, block: suspend (String) -> T): T {
         val reasons = ArrayList<String>()
+        var retryable = false
         for (candidate in mirrors.candidates(url)) {
             coroutineContext.ensureActive()
             try {
                 return block(candidate)
             } catch (e: UpdateException) {
                 reasons += e.reason
+                retryable = retryable || e.retryable
             } catch (e: IOException) {
                 reasons += network(candidate, e)
+                retryable = true
             }
         }
-        throw UpdateException(reasons.joinToString(Strings.updateReasonSeparator()))
+        throw UpdateException(reasons.joinToString(Strings.updateReasonSeparator()), retryable)
     }
 
     private fun <T> get(url: String, read: (InputStream) -> T): T {

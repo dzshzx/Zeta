@@ -217,12 +217,17 @@ private fun UrlField(draft: RelayDraft, desc: HarnessDesc, update: (RelayDraft) 
     }
 }
 
-/** 删除：危险样式，点了弹确认框；在用的中转删不了，组下说先换走。 */
+/** 删除：危险样式，点了弹确认框；在用的中转删不了，行下写明先换走。 */
 @Composable
 private fun DeleteGroup(relay: ClaudeRelay, enabled: Boolean, onClick: () -> Unit) {
-    PreferenceGroup(footer = if (relay.current) CoreStrings.errRelayInUse() else null) {
+    PreferenceGroup {
         item {
-            DangerRow(Strings.relayDelete(), enabled = enabled && !relay.current, onClick = onClick)
+            DangerRow(
+                Strings.relayDelete(),
+                enabled = enabled && !relay.current,
+                summary = if (relay.current) CoreStrings.errRelayInUse() else null,
+                onClick = onClick,
+            )
         }
     }
 }
