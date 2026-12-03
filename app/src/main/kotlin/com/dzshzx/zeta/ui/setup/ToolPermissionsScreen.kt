@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -34,7 +33,8 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
 import com.dzshzx.zeta.ui.components.SlideInPage
-import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
@@ -832,23 +832,21 @@ private fun BulkButtons(
     editable: Boolean,
     onRequest: (Boolean, BulkChange) -> Unit,
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        CompactButton(
-            text = Strings.setupToolPermEnableAll(),
-            onClick = { pair?.let { onRequest(true, it.enable) } },
+    ButtonBar(
+        ButtonBarAction(
+            Strings.setupToolPermEnableAll(),
             enabled = editable && pair?.enable?.isEmpty == false,
-            modifier = Modifier.weight(1f),
-        )
-        CompactButton(
-            text = Strings.setupToolPermDisableAll(),
-            onClick = { pair?.let { onRequest(false, it.disable) } },
+        ) {
+            pair?.let { onRequest(true, it.enable) }
+        },
+        ButtonBarAction(
+            Strings.setupToolPermDisableAll(),
             enabled = editable && pair?.disable?.isEmpty == false,
-            modifier = Modifier.weight(1f),
-        )
-    }
+        ) {
+            pair?.let { onRequest(false, it.disable) }
+        },
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+    )
 }
 
 @Composable

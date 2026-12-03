@@ -20,8 +20,9 @@ import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.intakeTarget
 import com.dzshzx.zeta.core.placeIntake
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.time.LocalDateTime
@@ -274,18 +275,16 @@ fun IntakeChooser(hub: ConversationHub) {
         summary = message,
         onDismissRequest = hub::dropIntake,
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    Strings.composerNewConversation(),
-                    onClick = { hub.placeIntake(intoNew = true) },
-                ),
-            positive =
-                DialogButtonBarAction(
-                    Strings.composerContinueThis(),
-                    recommended = true,
-                    onClick = { hub.placeIntake(intoNew = false) },
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.composerNewConversation(),
+                onClick = { hub.placeIntake(intoNew = true) },
+            ),
+            ButtonBarAction(
+                Strings.composerContinueThis(),
+                role = ButtonRole.Primary,
+                onClick = { hub.placeIntake(intoNew = false) },
+            ),
         )
     }
 }

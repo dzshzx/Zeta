@@ -18,9 +18,9 @@ import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
@@ -342,9 +342,8 @@ private fun ModelPicker(
             }
         },
     ) {
-        DialogButtonBar(
-            negative = DialogButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
-            positive = null,
+        ButtonBar(
+            ButtonBarAction(Strings.commonCancel(), onClick = onDismiss),
         )
     }
 }

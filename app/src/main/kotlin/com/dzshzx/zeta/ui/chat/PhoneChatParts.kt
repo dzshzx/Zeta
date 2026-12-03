@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,8 +19,9 @@ import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.overlay
 import com.dzshzx.zeta.core.phone
 import com.dzshzx.zeta.i18n.Strings
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 
 // 手机上聊天页的两块：手机本机的 Debian 用不了时的说明，输入栏上方的后台屏幕条。经 AndroidChatPlatform 交给共用的聊天页。
 
@@ -72,7 +72,7 @@ private fun NoRootMessage(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             RemoteChoice(hub, onOpenRemoteHosts)
-            TextButton(text = Strings.chatRetry(), onClick = hub.environment::checkSetup)
+            ButtonBar(ButtonBarAction(Strings.chatRetry(), onClick = hub.environment::checkSetup))
         }
     }
 }
@@ -95,18 +95,19 @@ private fun NoEnvironmentMessage(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            TextButton(
-                text =
+            ButtonBar(
+                ButtonBarAction(
                     if (hub.environment.ownStatus?.base == true) Strings.chatContinueInstallDebian()
                     else Strings.chatInstallDebian(),
-                onClick = onOpenInstall,
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+                    role = ButtonRole.Primary,
+                    onClick = onOpenInstall,
+                ),
             )
             RemoteChoice(hub, onOpenRemoteHosts)
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                TextButton(text = Strings.chatOpenSettings(), onClick = onOpenSettings)
-                TextButton(text = Strings.chatRetry(), onClick = hub.environment::checkSetup)
-            }
+            ButtonBar(
+                ButtonBarAction(Strings.chatOpenSettings(), onClick = onOpenSettings),
+                ButtonBarAction(Strings.chatRetry(), onClick = hub.environment::checkSetup),
+            )
         }
     }
 }

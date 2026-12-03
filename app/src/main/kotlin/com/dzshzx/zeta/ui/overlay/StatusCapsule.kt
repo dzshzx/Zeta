@@ -86,7 +86,9 @@ import com.dzshzx.zeta.phone.OverlayFocus
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
-import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -689,21 +691,15 @@ private fun SupplementInput(
             showClearButton = true,
             maxLines = 4,
         )
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // 悬浮层里地方小，用压低了的小按钮
-            CompactButton(text = Strings.commonCancel(), onClick = onCancel)
-            Spacer(Modifier.width(8.dp))
-            CompactButton(
-                text = Strings.overlaySend(),
-                onClick = onSend,
+        ButtonBar(
+            ButtonBarAction(Strings.commonCancel(), onClick = onCancel),
+            ButtonBarAction(
+                Strings.overlaySend(),
                 enabled = value.isNotBlank(),
-                primary = true,
-            )
-        }
+                role = ButtonRole.Primary,
+                onClick = onSend,
+            ),
+        )
     }
 }
 

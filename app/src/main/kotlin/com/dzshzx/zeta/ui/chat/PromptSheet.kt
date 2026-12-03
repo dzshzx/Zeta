@@ -24,8 +24,9 @@ import com.dzshzx.zeta.core.Question
 import com.dzshzx.zeta.core.UserPrompt
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
@@ -123,23 +124,21 @@ private fun ToolSheet(
             }
         },
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
-                    onClick = { onReply(request, PermissionReply.Deny(feedback)) },
-                ),
-            positive =
-                DialogButtonBarAction(
-                    Strings.composerAllow(),
-                    recommended = true,
-                    onClick = {
-                        onReply(
-                            request,
-                            if (remember) PermissionReply.AllowAlways else PermissionReply.Allow,
-                        )
-                    },
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                if (feedback.isBlank()) Strings.composerDeny() else denyAndTellFor(harness),
+                onClick = { onReply(request, PermissionReply.Deny(feedback)) },
+            ),
+            ButtonBarAction(
+                Strings.composerAllow(),
+                role = ButtonRole.Primary,
+                onClick = {
+                    onReply(
+                        request,
+                        if (remember) PermissionReply.AllowAlways else PermissionReply.Allow,
+                    )
+                },
+            ),
         )
     }
 }
@@ -191,19 +190,17 @@ private fun PlanSheet(
             }
         },
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    Strings.composerPlanKeepRefining(),
-                    enabled = feedback.isNotBlank(),
-                    onClick = { onReply(request, PermissionReply.Deny(feedback)) },
-                ),
-            positive =
-                DialogButtonBarAction(
-                    Strings.composerApprove(),
-                    recommended = true,
-                    onClick = { onReply(request, PermissionReply.ApprovePlan(mode)) },
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.composerPlanKeepRefining(),
+                enabled = feedback.isNotBlank(),
+                onClick = { onReply(request, PermissionReply.Deny(feedback)) },
+            ),
+            ButtonBarAction(
+                Strings.composerApprove(),
+                role = ButtonRole.Primary,
+                onClick = { onReply(request, PermissionReply.ApprovePlan(mode)) },
+            ),
         )
     }
 }
@@ -307,19 +304,17 @@ private fun QuestionSheet(
             }
         },
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    Strings.composerSkip(),
-                    onClick = { onReply(request, PermissionReply.Deny(null)) },
-                ),
-            positive =
-                DialogButtonBarAction(
-                    Strings.composerOk(),
-                    enabled = complete,
-                    recommended = true,
-                    onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                Strings.composerSkip(),
+                onClick = { onReply(request, PermissionReply.Deny(null)) },
+            ),
+            ButtonBarAction(
+                Strings.composerOk(),
+                enabled = complete,
+                role = ButtonRole.Primary,
+                onClick = { onReply(request, PermissionReply.Answer(answers(), notes())) },
+            ),
         )
     }
 }

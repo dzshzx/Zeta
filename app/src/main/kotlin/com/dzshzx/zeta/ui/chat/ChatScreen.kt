@@ -90,6 +90,9 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.AnchoredMenu
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPill
 import com.dzshzx.zeta.ui.components.miuix.GlassMenu
@@ -122,11 +125,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -442,7 +443,7 @@ private fun ChatTopBar(
 @Composable
 fun RemoteChoice(hub: ConversationHub, onOpenRemoteHosts: () -> Unit) {
     if (hub.remoteHosts.isEmpty()) {
-        TextButton(text = Strings.chatConnectRemote(), onClick = onOpenRemoteHosts)
+        ButtonBar(ButtonBarAction(Strings.chatConnectRemote(), onClick = onOpenRemoteHosts))
     } else {
         HostSwitcher(hub)
     }
@@ -456,10 +457,10 @@ private fun DisconnectedMessage(hub: ConversationHub, backend: String, padding: 
         Strings.chatDisconnectedTitle(hub.backendName(backend)),
         Strings.chatDisconnectedBody(RemoteHosts.OFF_NOTE),
     ) {
-        TextButton(
-            text = Strings.chatConnect(),
-            onClick = { hub.setConnected(backend, true) },
-            colors = ButtonDefaults.textButtonColorsPrimary(),
+        ButtonBar(
+            ButtonBarAction(Strings.chatConnect(), role = ButtonRole.Primary) {
+                hub.setConnected(backend, true)
+            },
         )
     }
 }
@@ -1471,10 +1472,13 @@ private fun EmptyState(
                     color = colors.onBackgroundVariant,
                 )
                 Spacer(Modifier.height(14.dp))
-                TextButton(
-                    text = Strings.chatSignIn(Harnesses.shortTitle(conversation.harness)),
-                    onClick = { onLogin(conversation.harness) },
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                ButtonBar(
+                    ButtonBarAction(
+                        Strings.chatSignIn(Harnesses.shortTitle(conversation.harness)),
+                        role = ButtonRole.Primary,
+                    ) {
+                        onLogin(conversation.harness)
+                    },
                 )
             }
         }

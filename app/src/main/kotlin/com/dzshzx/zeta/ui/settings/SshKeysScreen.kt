@@ -25,9 +25,10 @@ import com.dzshzx.zeta.core.ssh.KeyParseResult
 import com.dzshzx.zeta.core.ssh.SshKey
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBar
-import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -419,19 +420,17 @@ private fun ImportedKeyDialog(
         title = item?.name,
         summary = summary,
     ) {
-        DialogButtonBar(
-            negative =
-                DialogButtonBarAction(
-                    text = Strings.sshKeyDelete(),
-                    destructive = true,
-                    onClick = onDelete,
-                ),
-            positive =
-                DialogButtonBarAction(
-                    text = Strings.sshKeyCopyPublic(),
-                    recommended = true,
-                    onClick = onCopy,
-                ),
+        ButtonBar(
+            ButtonBarAction(
+                text = Strings.sshKeyDelete(),
+                role = ButtonRole.Destructive,
+                onClick = onDelete,
+            ),
+            ButtonBarAction(
+                text = Strings.sshKeyCopyPublic(),
+                role = ButtonRole.Primary,
+                onClick = onCopy,
+            ),
         )
     }
 }
