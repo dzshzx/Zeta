@@ -466,16 +466,6 @@ private fun ChatTopBar(
     }
 }
 
-/** 手机本机用不了时连远程主机：已经加过的话给主机胶囊换过去，没加过给去加的按钮。 */
-@Composable
-fun RemoteChoice(hub: ConversationHub, onOpenRemoteHosts: () -> Unit) {
-    if (hub.remoteHosts.isEmpty()) {
-        ButtonBar(ButtonBarAction(Strings.chatConnectRemote(), onClick = onOpenRemoteHosts))
-    } else {
-        HostSwitcher(hub)
-    }
-}
-
 /** 当前对话所在的远程主机「连接」关着（[ConversationHub.setConnected]）：说一声，点「连接」马上连回去、接着看这个对话。 */
 @Composable
 private fun DisconnectedMessage(hub: ConversationHub, backend: String, padding: PaddingValues) {

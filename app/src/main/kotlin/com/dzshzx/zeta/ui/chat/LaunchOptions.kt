@@ -18,7 +18,6 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
-import com.dzshzx.zeta.ui.components.miuix.SmallNote
 
 /** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
 fun launchOptionsSet(
@@ -56,7 +55,7 @@ internal fun ConversationLaunchDialog(
     )
 }
 
-/** 启动项弹窗：标题按工具 [harness]；终端沙箱开关只给有沙箱的工具，别的只说一句另有工具支持。 */
+/** 启动项弹窗：标题按工具 [harness]；终端沙箱开关只给有沙箱的工具，别的工具不提它（说的都是当前工具的事）。 */
 @Composable
 internal fun LaunchDialog(
     open: Boolean,
@@ -119,16 +118,6 @@ internal fun LaunchDialog(
                 minLines = 2,
                 maxLines = 6,
             )
-            if (!sandboxable)
-                SmallNote(
-                    Strings.composerLaunchSandboxNote(
-                        Harnesses.ALL.filter { Harnesses.desc(it).caps.sandbox }
-                            .joinToString(
-                                Strings.setupListSeparator(),
-                                transform = Harnesses::title,
-                            ),
-                    ),
-                )
         }
     }
 }

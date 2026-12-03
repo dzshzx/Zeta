@@ -271,18 +271,21 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
     }
 }
 
-/** 清单里显示的内容：多行的指令接成一段，不然只显示两行时第二行停在原文的换行处，末尾成了「。…」。 上一行以中文标点结尾时直接接上，否则空一格。 */
+/** 清单里显示的内容：多行的指令接成一段，不然只显示两行时第二行停在原文的换行处，末尾成了「。…」。 接口两边有一边是中日韩文字或全角标点时直接接上，两边都是西文时空一格。 */
 private fun flowed(text: String): String =
     text
         .lines()
         .map { it.trim() }
         .filter { it.isNotEmpty() }
         .reduceOrNull { acc, line ->
-            if (acc.last() in FullWidthStops) acc + line else "$acc $line"
+            if (acc.last().isWide() || line.first().isWide()) acc + line else "$acc $line"
         }
         .orEmpty()
 
-private const val FullWidthStops = "。！？；：，、）」』】"
+/** 从中日韩部首区往后（含 CJK 标点、汉字、全角符号）都是不用空格分词的宽字符。 */
+private fun Char.isWide(): Boolean = code >= CjkStart
+
+private const val CjkStart = 0x2E80
 
 @Composable
 private fun PromptEditorDialog(ui: PromptsUi) {
