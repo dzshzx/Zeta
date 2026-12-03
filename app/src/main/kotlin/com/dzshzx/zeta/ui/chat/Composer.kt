@@ -52,7 +52,6 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.shadow.Shadow
@@ -85,6 +84,7 @@ import com.dzshzx.zeta.ui.components.accentCyan
 import com.dzshzx.zeta.ui.components.accentPurple
 import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.ChatPanelCorner
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -94,7 +94,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.miuix.floatSurface
+import com.dzshzx.zeta.ui.components.miuix.chatPanel
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
 import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
@@ -143,18 +143,6 @@ private fun toolPermissionLabel(value: String): String =
 
 fun permissionModeLabel(mode: String): String =
     PermissionModes.firstOrNull { it.first == mode }?.second ?: mode
-
-/** 输入栏一带的面板（输入卡片、它上方的几种条、说明卡）的圆角。 */
-val ChatPanelCorner = ZetaCorner.XXL
-
-/** 输入栏上方几种条的圆角。 */
-val ChatStripCorner = ZetaCorner.XL
-
-/**
- * 输入栏一带的面板：浮在时间线上面，是浮层这一档（[floatSurface]，不透明，阴影不会透出来），平滑圆角。
- * 输入卡片、查找栏旁的条、排队条、任务清单、编辑提示条、后台屏幕条、“会话在别处运行”的说明卡都用它。
- */
-@Composable fun Modifier.chatPanel(shape: Shape): Modifier = floatSurface(shape)
 
 /**
  * 输入卡片：圆角面板里是输入框，下面是底栏：左边附件键和 [tools]，右边 [status] 和圆形发送键，空出来的地方在中间。

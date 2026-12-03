@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -13,7 +12,6 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,13 +36,14 @@ import com.dzshzx.zeta.core.Turn
 import com.dzshzx.zeta.core.imageMediaType
 import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.ChatStrip
+import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
 import java.util.Base64
@@ -264,15 +263,7 @@ private fun ActionButton(
 @Composable
 fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
-    val shape = remember { SquircleShape(ChatStripCorner) }
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .chatPanel(shape)
-                .padding(start = 14.dp, end = 4.dp, top = 3.dp, bottom = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    ChatStrip(modifier = modifier) {
         Icon(
             MiuixSymbolIcons.Edit,
             contentDescription = null,
@@ -292,17 +283,12 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
                 if (turn.laterTurns > 0) Strings.composerEditReplacesLater()
                 else Strings.composerEditReplacesReply(),
             style = MiuixTheme.textStyles.footnote1,
-            color = colors.onBackgroundVariant,
+            color = colors.onSurfaceVariantSummary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        ActionIcon(
-            MiuixSymbolIcons.Close1,
-            Strings.composerCancelEdit(),
-            colors.onBackgroundVariant,
-            onCancel,
-        )
+        ChatStripAction(MiuixSymbolIcons.Close1, Strings.composerCancelEdit(), onClick = onCancel)
     }
 }
 
