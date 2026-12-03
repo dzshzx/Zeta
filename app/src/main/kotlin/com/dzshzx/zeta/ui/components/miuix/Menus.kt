@@ -48,7 +48,6 @@ import com.dzshzx.zeta.ui.components.fill4
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.GlassPopupAnchor
 import top.yukonga.miuix.kmp.glass.GlassPopupDefaults
@@ -374,15 +373,9 @@ fun RowMoreMenu(
     contentDescription: String,
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
-    iconSize: Dp = 24.dp,
+    size: IconButtonSize = IconButtonSize.Large,
 ) {
-    IconMenuButton(
-        MiuixSymbolIcons.More,
-        contentDescription,
-        entries,
-        modifier,
-        iconSize = iconSize,
-    )
+    IconMenuButton(MiuixSymbolIcons.More, contentDescription, entries, modifier, size = size)
 }
 
 /**
@@ -395,8 +388,7 @@ fun IconMenuButton(
     contentDescription: String,
     entries: List<MenuEntry>,
     modifier: Modifier = Modifier,
-    size: Dp = IconButtonDefaults.MinWidth,
-    iconSize: Dp = 24.dp,
+    size: IconButtonSize = IconButtonSize.Large,
     stateDescription: String = "",
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -405,7 +397,6 @@ fun IconMenuButton(
             icon = icon,
             contentDescription = contentDescription,
             size = size,
-            iconSize = iconSize,
             modifier =
                 if (stateDescription.isEmpty()) Modifier
                 else Modifier.semantics { this.stateDescription = stateDescription },

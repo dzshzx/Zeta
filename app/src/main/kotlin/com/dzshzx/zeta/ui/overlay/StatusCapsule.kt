@@ -22,7 +22,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
@@ -89,6 +88,8 @@ import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -103,7 +104,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
-import top.yukonga.miuix.kmp.utils.pressable
 
 /**
  * 顶部状态胶囊（照 Eta）：收起时一句当前步骤 + 思考尾句，后台屏幕在用时右侧镶一块 18×32dp 的实时微缩画面；
@@ -617,31 +617,17 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
     }
 }
 
+/** 胶囊上的操作键：常驻浅底，胶囊浮在别的应用上面，靠底色认出这是按钮。 */
 @Composable
 private fun CapsuleAction(icon: ImageVector, label: String, tint: Color, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    Box(
-        modifier =
-            Modifier.size(width = 42.dp, height = 34.dp)
-                // 按下时整个按钮下沉，再叠 Miuix 的按压色
-                .pressable(source, SinkFeedback(), delay = null)
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.secondaryVariant, CircleShape)
-                .clickable(
-                    source,
-                    indication = LocalIndication.current,
-                    role = Role.Button,
-                    onClick = onClick,
-                ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = label,
-            modifier = Modifier.size(17.dp),
-            tint = tint,
-        )
-    }
+    FlatIconButton(
+        icon,
+        label,
+        IconButtonSize.Medium,
+        backgroundColor = MiuixTheme.colorScheme.secondaryVariant,
+        tint = tint,
+        onClick = onClick,
+    )
 }
 
 /** 补充输入：窗口这时已可获焦点。系统返回键（targetSdk 37 走 OnBackInvokedCallback）和窗口失去焦点（点到了别的应用）都算取消。 */

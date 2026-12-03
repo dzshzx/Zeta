@@ -90,6 +90,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlin.math.roundToInt
@@ -748,7 +749,7 @@ private fun ScreenRow(screen: ScreenChip, colors: AssistantColors, onToggle: () 
     }
 }
 
-/** 那一行最右边：去掉了是「带上」，带着是一个叉（32dp 的点按区里一个 22dp 的小圆底）。 */
+/** 那一行最右边：去掉了是「带上」，带着是一个带小圆底的叉。 */
 @Composable
 private fun ScreenToggle(removed: Boolean, colors: AssistantColors, onToggle: () -> Unit) {
     if (removed) {
@@ -758,9 +759,8 @@ private fun ScreenToggle(removed: Boolean, colors: AssistantColors, onToggle: ()
     FlatIconButton(
         icon = MiuixSymbolIcons.Close1,
         contentDescription = Strings.assistantExcludeScreen(),
-        size = 32.dp,
-        iconSize = 12.dp,
-        modifier = Modifier.drawBehind { drawCircle(colors.controlSurface, radius = 11.dp.toPx()) },
+        size = IconButtonSize.Mini,
+        backgroundColor = colors.controlSurface,
         tint = colors.inputSecondary,
         onClick = onToggle,
     )

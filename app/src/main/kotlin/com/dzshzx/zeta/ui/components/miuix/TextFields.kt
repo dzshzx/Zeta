@@ -278,8 +278,8 @@ private fun TrailingIcons(ends: FieldEnds, margin: DpSize) {
                 icon = if (revealed) MiuixSymbolIcons.Hide else MiuixSymbolIcons.Show,
                 contentDescription =
                     if (revealed) Strings.textFieldConceal() else Strings.textFieldReveal(),
-                size = ButtonSize,
-                iconSize = IconSize,
+                size = KeySize,
+                modifier = Modifier.size(ButtonSize),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
                 onClick = ends.onReveal,
             )
@@ -320,7 +320,10 @@ private val IconSize = 20.dp
 /** 前置图标和文字的间隔，同 Miuix 搜索框。 */
 private val LeadingGap = 8.dp
 
-/** 框里键的点击区边长。 */
+/** 显示切换键用的平图标按钮档位：图标同 [IconSize]，外框撑到 [ButtonSize]，和 Miuix 的清除键一样大。 */
+private val KeySize = IconButtonSize.Medium
+
+/** 框里键的点击区边长，同 Miuix 搜索框的清除键。 */
 private val ButtonSize = 40.dp
 
 /** 键的图标到点击区边缘的空白。 */

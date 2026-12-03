@@ -4,12 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.SessionSort
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.IconMenuButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -17,11 +16,8 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 排序按钮见方的边长：比分组标题那一行矮，放进去不撑高标题。 */
-internal val SortButtonSize: Dp = 28.dp
-
-/** 排序按钮里图标的边长；按钮比图标每边多出 (28 - 18) / 2 = 5dp，排版时用它把图标对齐到会话行的文字。 */
-internal val SortIconSize: Dp = 18.dp
+/** 排序和调序按钮的档位：比分组标题那一行矮，放进去不撑高标题；排版时用外框和图标之差把图标对齐到会话行的文字。 */
+internal val SortButtonSize = IconButtonSize.Small
 
 /** 排法 [sort] 在界面上的名字（排序菜单、备份确认清单）。 */
 fun sessionSortLabel(sort: SessionSort): String =
@@ -84,13 +80,12 @@ internal fun SessionSortButton(
             contentDescription = Strings.sidebarSort(),
             entries = entries,
             size = SortButtonSize,
-            iconSize = SortIconSize,
             stateDescription = sessionSortLabel(sort),
         )
     }
 }
 
-/** 标题行右侧原地开关「调整顺序」的线性图标按钮：尺寸与排序图标一致，开启后亮起浅蓝圆底与主题蓝对勾。 */
+/** 标题行右侧原地开关「调整顺序」的线性图标按钮：尺寸与排序图标一致，开启后是开启态的浅底与主题色对勾。 */
 @Composable
 private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
@@ -98,9 +93,8 @@ private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
         icon = if (active) MiuixSymbolIcons.Ok else ZetaIcons.Reorder,
         contentDescription = if (active) Strings.commonDone() else Strings.sidebarReorder(),
         size = SortButtonSize,
-        iconSize = SortIconSize,
-        backgroundColor = if (active) colors.primary.copy(alpha = 0.12f) else Color.Unspecified,
-        tint = if (active) colors.primary else colors.onBackgroundVariant,
+        selected = active,
+        tint = colors.onBackgroundVariant,
         onClick = onClick,
     )
 }

@@ -7,7 +7,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
@@ -62,7 +61,6 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
@@ -74,7 +72,9 @@ import com.dzshzx.zeta.core.ImageRef
 import com.dzshzx.zeta.core.ImageStore
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
@@ -86,7 +86,6 @@ import com.dzshzx.zeta.ui.components.miuix.rememberPageBackdrop
 import java.time.LocalDateTime
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
@@ -269,7 +268,9 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
             stroke = GlassTopAppBarDefaults.buttonStroke(),
         ) {
             Row(
-                Modifier.height(BarPillHeight).padding(horizontal = 4.dp),
+                // 两端留白和上下一样，按下的圆和胶囊两头同心
+                Modifier.height(BarPillHeight)
+                    .padding(horizontal = (BarPillHeight - IconButtonSize.Large.box) / 2),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -312,20 +313,10 @@ private val BarPillHeight = 52.dp
 /** 圆点页码的中线在胶囊上边以上多远。 */
 private val DotsAboveBar = 15.dp
 
-/** 底栏胶囊里的一项：只有图标，[label] 念给读屏；按下的底色是和胶囊同心的圆，用不了时变淡。 */
+/** 底栏胶囊里的一项：只有图标，[label] 念给读屏。 */
 @Composable
 private fun BarAction(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    val tint = MiuixTheme.colorScheme.onBackground.copy(alpha = if (enabled) 1f else 0.35f)
-    Box(
-        Modifier.size(BarPillHeight - 8.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        // 视觉居中：两个图标都是下面一个方框、上面伸出一根箭头，笔画的重心比外框的中线低，照外框居中看着往下坠，
-        // 所以往上提 1dp，让外框中线和笔画重心分居胶囊中线的上下两边
-        Icon(icon, label, Modifier.size(28.dp).offset(y = (-1).dp), tint = tint)
-    }
+    FlatIconButton(icon, label, IconButtonSize.Large, enabled = enabled, onClick = onClick)
 }
 
 /** 全屏里的一页：取到了是能缩放的图，并把它的原始字节交给 [onBytes]；没取到时是聊天里同样的说明，网络图没开自动加载时点了加载。 点一下交给 [onTap]。 */

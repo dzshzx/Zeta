@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
@@ -264,7 +265,7 @@ private fun matchCountText(
         else -> Strings.chatNoResults()
     }
 
-/** 查找栏的小按钮：36dp 的平按钮，20dp 图标。 */
+/** 查找栏的小按钮。 */
 @Composable
 private fun BarButton(
     icon: ImageVector,
@@ -275,8 +276,8 @@ private fun BarButton(
     FlatIconButton(
         icon,
         description,
-        size = 36.dp,
-        iconSize = 20.dp,
+        size = IconButtonSize.Medium,
         enabled = enabled,
+        tint = MiuixTheme.colorScheme.onBackgroundVariant,
         onClick = onClick,
     )
