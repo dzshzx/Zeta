@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.HarnessDesc
@@ -429,8 +428,7 @@ private fun AddServerDialog(
                     onValueChange = { token = it },
                     title = Strings.setupMcpTokenOptional(),
                     enabled = !working,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    password = true,
                 )
             }
             error?.let {
@@ -570,8 +568,7 @@ private fun McpServerDetail(
                     value = token,
                     onValueChange = { token = it },
                     hint = "Bearer Token",
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                    password = true,
                 )
             }
             ConfirmDialog(

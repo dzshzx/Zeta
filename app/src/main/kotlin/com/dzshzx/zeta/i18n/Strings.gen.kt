@@ -10816,6 +10816,20 @@ object Strings {
     fun commonClear(): String = catalog.say("commonClear")
 
     /**
+     * 「显示内容」
+     *
+     * 密码、密钥这类输入框末尾切换键的读屏说明：现在遮着，点了显示出来。
+     */
+    fun textFieldReveal(): String = catalog.say("textFieldReveal")
+
+    /**
+     * 「隐藏内容」
+     *
+     * 密码、密钥这类输入框末尾切换键的读屏说明：现在显示着，点了遮住。
+     */
+    fun textFieldConceal(): String = catalog.say("textFieldConceal")
+
+    /**
      * 「重试」
      *
      * 通用按钮：失败后再试一次。
@@ -14468,20 +14482,6 @@ object Strings {
      * 修改中转时密钥输入框里的占位提示：已经存着密钥。
      */
     fun relayKeyKeep(): String = catalog.say("relayKeyKeep")
-
-    /**
-     * 「显示密钥」
-     *
-     * 密钥输入框右边按钮的读屏说明：现在遮着。
-     */
-    fun relayKeyShow(): String = catalog.say("relayKeyShow")
-
-    /**
-     * 「隐藏密钥」
-     *
-     * 密钥输入框右边按钮的读屏说明：现在显示着。
-     */
-    fun relayKeyHide(): String = catalog.say("relayKeyHide")
 
     /**
      * 「默认模型」
