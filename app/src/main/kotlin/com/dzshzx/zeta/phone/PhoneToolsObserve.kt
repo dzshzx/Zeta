@@ -204,8 +204,7 @@ internal fun PhoneTools.observe(
     notes: List<String> = emptyList(),
     detail: Boolean = false,
 ): JsonObject {
-    val woke = if (slot.justWoke) listOf("后台屏幕刚从休眠中唤醒（应用和页面都还在）") else emptyList()
-    slot.justWoke = false
+    val woke = slot.takeWokeNote()
     lostAgentDisplay()?.let {
         return toolFailure((woke + notes + it).joinToString("\n"))
     }
