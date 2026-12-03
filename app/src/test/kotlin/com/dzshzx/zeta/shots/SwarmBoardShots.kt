@@ -252,7 +252,7 @@ class SwarmBoardShots : ShotTest() {
                 title = "Cloud Swarm",
                 backend = "remote-box",
                 remoteUnsupported = true,
-                remoteNotice = "该协同工作板成员分布在远端环境（remote-box），暂不支持查看看板",
+                remoteNotice = "这个协同工作板的成员在远端环境 remote-box 上，Zeta 暂时只能查看本机的协同工作板",
             )
         shoot("swarm-remote-unsupported") { SwarmBoardPage(board = remote, onBack = {}) }
     }

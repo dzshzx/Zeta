@@ -2527,13 +2527,13 @@ func (msgs Messages) SwarmAlertOtherDetail(member string, detail string) string 
 	return Catalog.Format(msgs.locale, "swarmAlertOtherDetail", map[string]any{"member": member, "detail": detail})
 }
 
-// SwarmRemoteUnsupported says "该协同工作板成员分布在多台机器上，暂不支持查看看板"
+// SwarmRemoteUnsupported says "这个协同工作板的成员在多台机器上，Zeta 暂时只能查看本机的协同工作板"
 // in the language the app shows.
 //
 // 协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。
 func SwarmRemoteUnsupported() string { return In(i18n.Locale()).SwarmRemoteUnsupported() }
 
-// SwarmRemoteUnsupported says "该协同工作板成员分布在多台机器上，暂不支持查看看板"
+// SwarmRemoteUnsupported says "这个协同工作板的成员在多台机器上，Zeta 暂时只能查看本机的协同工作板"
 // in the language of msgs.
 //
 // 协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。
@@ -2541,7 +2541,7 @@ func (msgs Messages) SwarmRemoteUnsupported() string {
 	return Catalog.Format(msgs.locale, "swarmRemoteUnsupported", nil)
 }
 
-// SwarmRemoteUnsupportedBackend says "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板"
+// SwarmRemoteUnsupportedBackend says "这个协同工作板的成员在远端环境 {backend} 上，Zeta 暂时只能查看本机的协同工作板"
 // in the language the app shows.
 //
 // 协同工作板后端不是 local 时的提示说明。
@@ -2549,7 +2549,7 @@ func SwarmRemoteUnsupportedBackend(backend string) string {
 	return In(i18n.Locale()).SwarmRemoteUnsupportedBackend(backend)
 }
 
-// SwarmRemoteUnsupportedBackend says "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板"
+// SwarmRemoteUnsupportedBackend says "这个协同工作板的成员在远端环境 {backend} 上，Zeta 暂时只能查看本机的协同工作板"
 // in the language of msgs.
 //
 // 协同工作板后端不是 local 时的提示说明。

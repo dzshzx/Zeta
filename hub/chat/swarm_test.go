@@ -311,10 +311,10 @@ func TestSwarmAlertAndNoticeTexts(t *testing.T) {
 		t.Fatal("本机 swarm 不应有远端不支持提示")
 	}
 	remoteWithBackend := SwarmBoard{RemoteUnsupported: true, Backend: "cloud-vm"}
-	if got := remoteWithBackend.RemoteNotice("zh-Hans"); !strings.Contains(got, "cloud-vm") || !strings.Contains(got, "暂不支持") {
+	if got := remoteWithBackend.RemoteNotice("zh-Hans"); !strings.Contains(got, "cloud-vm") || !strings.Contains(got, "只能查看本机") {
 		t.Fatalf("remote zh = %q", got)
 	}
-	if got := remoteWithBackend.RemoteNotice("en"); !strings.Contains(got, "cloud-vm") || !strings.Contains(got, "isn't supported") {
+	if got := remoteWithBackend.RemoteNotice("en"); !strings.Contains(got, "cloud-vm") || !strings.Contains(got, "only show") {
 		t.Fatalf("remote en = %q", got)
 	}
 	remoteNoBackend := SwarmBoard{RemoteUnsupported: true}

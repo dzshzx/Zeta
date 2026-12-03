@@ -1130,11 +1130,11 @@
       }
     }
   },
-  "swarmRemoteUnsupported": "该协同工作板成员分布在多台机器上，暂不支持查看看板",
+  "swarmRemoteUnsupported": "这个协同工作板的成员在多台机器上，Zeta 暂时只能查看本机的协同工作板",
   "@swarmRemoteUnsupported": {
     "description": "协同工作板成员不在本机（多机模式且未提供后端名）时的提示说明。"
   },
-  "swarmRemoteUnsupportedBackend": "该协同工作板成员分布在远端环境（{backend}），暂不支持查看看板",
+  "swarmRemoteUnsupportedBackend": "这个协同工作板的成员在远端环境 {backend} 上，Zeta 暂时只能查看本机的协同工作板",
   "@swarmRemoteUnsupportedBackend": {
     "description": "协同工作板后端不是 local 时的提示说明。",
     "placeholders": {

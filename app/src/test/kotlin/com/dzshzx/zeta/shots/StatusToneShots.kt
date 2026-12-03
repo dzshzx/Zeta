@@ -102,7 +102,7 @@ class StatusToneShots : ShotTest() {
                 NoticeBlock("beta 最后一步执行出错（已停留 68 秒）", StatusTone.Error, onClick = {})
                 NoticeBlock("alpha 额度快用完了", StatusTone.Warning, onClick = {})
                 NoticeBlock("读取协同工作板失败：文件损坏", StatusTone.Error)
-                NoticeBlock("该协同工作板成员分布在远端环境（remote-box），暂不支持查看看板", StatusTone.Warning)
+                NoticeBlock("这个协同工作板的成员在远端环境 remote-box 上，Zeta 暂时只能查看本机的协同工作板", StatusTone.Warning)
                 NoticeBlock("消息板已暂停更新，回到底部后继续", StatusTone.Neutral)
             }
         }

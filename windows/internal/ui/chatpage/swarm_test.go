@@ -311,7 +311,7 @@ func TestSwarmRemoteUnsupportedAndReadError(t *testing.T) {
 	f.push(`"process":true,"swarm":{"title":"Cloud Swarm","remoteUnsupported":true,"backend":"cloud-vm","members":[]}`)
 	f.click(t, "查看协同工作板")
 	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Cloud Swarm","backend":"cloud-vm","remoteUnsupported":true,"members":[],"messages":[]}`)
-	f.see(t, "Cloud Swarm", "该协同工作板成员分布在远端环境（cloud-vm），暂不支持查看看板")
+	f.see(t, "Cloud Swarm", "这个协同工作板的成员在远端环境 cloud-vm 上，Zeta 暂时只能查看本机的协同工作板")
 
 	// 读盘失败（stale=true）：显示错误提示同时保留成员数据。
 	f.pushSwarm(`{"type":"conv.swarm","conv":"w1","full":true,"title":"Sample Swarm","backend":"local",

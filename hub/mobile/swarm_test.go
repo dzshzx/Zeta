@@ -115,7 +115,7 @@ func TestSwarmWatchUnifiedSeqFilterAndLocalization(t *testing.T) {
 	}
 	i18n.SetLocaleFunc(func() string { return "zh-Hans" })
 	zhRemote := call[SwarmPage](t, c, "swarm", nil)
-	if !strings.Contains(zhRemote.RemoteNotice, "remote-box") || !strings.Contains(zhRemote.RemoteNotice, "暂不支持") {
+	if !strings.Contains(zhRemote.RemoteNotice, "remote-box") || !strings.Contains(zhRemote.RemoteNotice, "只能查看本机") {
 		t.Fatalf("中文多机不支持提示不对：%+v", zhRemote)
 	}
 
