@@ -138,17 +138,21 @@ object HubPrefs {
 
     /** 还原 [set] 改过的文件（没改过时什么也不做）；内容已经是原样时不写、不停测试版，否则改完测试版是停着的。 */
     fun restore() {
-        Device.sh(
-            """
-            if [ -f $origFile ]; then
-              cmp -s $origFile $file || { am force-stop ${Zeta.PKG}; cat $origFile > $file; am force-stop ${Zeta.PKG}; }
-            elif [ -f $absentFile ] && [ -f $file ]; then
-              am force-stop ${Zeta.PKG}; rm -f $file; am force-stop ${Zeta.PKG}
-            fi
-            rm -f $origFile $absentFile
-            """
-                .trimIndent(),
-        )
+        val todo =
+            Device.sh(
+                    """
+                    if [ -f $origFile ]; then cmp -s $origFile $file || echo copy
+                    elif [ -f $absentFile ] && [ -f $file ]; then echo remove
+                    fi
+                    """
+                        .trimIndent(),
+                )
+                .trim()
+        when (todo) {
+            "copy" -> Zeta.whileStopped("cat $origFile > $file")
+            "remove" -> Zeta.putFile(file, null)
+        }
+        Device.sh("rm -f $origFile $absentFile")
     }
 
     private fun entry(value: Any): JSONObject {
