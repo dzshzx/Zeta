@@ -9,6 +9,7 @@ import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.turn
+import com.dzshzx.zeta.devicetest.kit.waitUntil
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -34,8 +35,21 @@ class DiskImagePageTest {
                 Device.run("[ ! -f $old/$PLANTED ] || rm -rf $old")
             }
 
-            // ZetaRule 已经把测试版开着、停在空的新对话上：维护时它的核心被停掉，之后自己重连
+            // ZetaRule 已经把测试版开着、停在空的新对话上：维护时它的核心被停掉，之后自己重连。等中枢日志里重连上、对话重新打开好再发：
+            // 重连途中发的消息会被拒（字放回输入框，界面提示没发出去），那是另一件事
+            val before = Device.sh("cat $HUB_LOG 2>/dev/null | wc -l").trim().toInt()
             real.maintain("check")
+            waitUntil("维护后测试版重新连上核心、对话重新打开（中枢日志 $HUB_LOG）", 30_000, 300) {
+                Device.run(
+                        """
+                        t=${'$'}(tail -n +${before + 1} $HUB_LOG)
+                        echo "${'$'}t" | grep -q 'conn\[local\] state=connected' || exit 1
+                        case "${'$'}(echo "${'$'}t" | grep -E 'conn\[local\] reopen (start|done)' | tail -n 1)" in *start*) exit 1 ;; esac
+                        """
+                            .trimIndent(),
+                    )
+                    .ok
+            }
             FakeClaude.play(turn("假 Claude · 纯文字", Step.text("维护后照常回答。")))
             Zeta.send("fake-after-image")
             val result = FakeLog().awaitResult(1, 60_000)
@@ -47,5 +61,8 @@ class DiskImagePageTest {
     private companion object {
         /** 测试放的旧目录里的记号：只删带这个记号的。 */
         const val PLANTED = ".zeta-devicetest"
+
+        /** 测试版中枢的运行日志（hub/runlog，log.Printf 的「chat: conn[…]」那些行）。 */
+        const val HUB_LOG = "${Zeta.DATA}/files/hub/diag/zeta.log"
     }
 }
