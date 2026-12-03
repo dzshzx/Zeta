@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.LinearGradientShader
 import androidx.compose.ui.graphics.Outline
@@ -37,10 +38,10 @@ import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 页面的玻璃顶栏（HyperOS 4，Miuix 的 GlassTopAppBar），页面骨架（[MiuixPageScaffold]）和聊天页都用它：
+ * 页面的玻璃顶栏（HyperOS 4，Miuix 的 GlassTopAppBar），页面骨架（[MiuixPageScaffold]）、聊天页和看图页都用它：
  * - 页面录了背景（[backdrop]）时是渐进模糊的玻璃，内容从下面滚过去透出来。
  * - 毛玻璃用不了（系统不支持运行时着色器、截图测试）时，[isContentScrolled] 后铺一条不透明的页面底色，只在下缘外那一截淡掉，标题不和下面滚上来的字叠在一起。Miuix
- *   的玻璃件在不能模糊时也是换成实底。
+ *   的玻璃件在不能模糊时也是换成实底。[band] 换掉这条底：看图页给透明的，后面自己画往图片中间淡掉的压暗。
  * - 只有按钮槽（[navigationIcon]、[actions]）和 [bottomContent] 接触摸，空白处和标题透给下面的页面：露在顶栏下面的条目点得到。
  * - 按钮槽里的 [IconActionButton] 画成玻璃圆钮。
  */
@@ -55,12 +56,13 @@ fun PageTopBar(
     navigationIcon: @Composable () -> Unit = {},
     actions: @Composable RowScope.() -> Unit = {},
     bottomContent: @Composable () -> Unit = {},
+    band: Brush? = null,
 ) {
     val hits = remember { TopBarHitAreas() }
     val drawn = rememberGraphicsLayer()
     val surface = MiuixTheme.colorScheme.surface
     val overhang = with(LocalDensity.current) { GlassTopAppBarDefaults.BandOverhang.toPx() }
-    val band = remember(surface, overhang) { SolidBandBrush(surface, overhang) }
+    val solidBand = remember(surface, overhang) { SolidBandBrush(surface, overhang) }
     CompositionLocalProvider(LocalInGlassTopBar provides true) {
         // Miuix 的顶栏整条接点按（TopAppBarLayout 上一个什么都不做的 detectTapGestures），Compose 又没有「这一块透过去」的写法：
         // 外面套一层裁切的图层，能点中的范围只剩下按钮槽；顶栏本身录成一张图，在裁切之外画，样子不变。
@@ -82,7 +84,7 @@ fun PageTopBar(
                     progressiveBlur = backdrop != null,
                     backdrop = backdrop,
                     scrollBehavior = scrollBehavior,
-                    bandBrush = band,
+                    bandBrush = band ?: solidBand,
                     navigationIcon = {
                         Box(Modifier.hitArea(hits, HitSlot.Navigation)) { navigationIcon() }
                     },
