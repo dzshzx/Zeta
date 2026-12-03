@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -46,6 +45,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -136,38 +136,25 @@ fun RemoteImagePrompt(ref: RemoteImage, modifier: Modifier = Modifier) {
     }
 }
 
-/** 固定大小、裁切填满的小图（用户气泡、输入栏里的附件）。点一下看大图。 */
+/** 取 [ref] 那张图画成 [Thumbnail]（用户消息里的图、输入栏里从主机上取的附件），点一下看大图。 */
 @Composable
-fun ChatThumbnail(ref: ImageRef, size: Dp, modifier: Modifier = Modifier) {
+fun ChatThumbnail(
+    ref: ImageRef,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    onRemove: (() -> Unit)? = null,
+) {
     val loaded = rememberChatImage(ref)
     var viewing by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(14.dp)
-    Box(
-        modifier =
-            modifier
-                .size(size)
-                .clip(shape)
-                .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.06f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bitmap = loaded?.bitmap
-        when {
-            bitmap != null ->
-                Image(
-                    bitmap = bitmap,
-                    contentDescription = Strings.chatImage(),
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize().clickable { viewing = true },
-                )
-            loaded != null ->
-                Icon(
-                    ZetaIcons.ImageOff,
-                    contentDescription = Strings.chatImageUnavailable(),
-                    modifier = Modifier.size(22.dp),
-                    tint = MiuixTheme.colorScheme.onBackgroundVariant,
-                )
-        }
-    }
+    Thumbnail(
+        image = loaded?.bitmap,
+        contentDescription = Strings.chatImage(),
+        size = size,
+        modifier = modifier,
+        failed = loaded != null && loaded.bitmap == null,
+        onClick = { viewing = true },
+        onRemove = onRemove,
+    )
     if (viewing) ImageViewer(listOf(ref), 0) { viewing = false }
 }
 
