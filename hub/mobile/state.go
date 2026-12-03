@@ -186,7 +186,7 @@ func (c *Core) state() State {
 	c.forgetRemovedHarnesses()
 	var current hostlink.Session
 	var local hub.Local
-	if ch := h.Chat(); ch != nil {
+	if ch := c.comp().sync(); ch != nil {
 		current = ch.Session
 		if ch.Conv != nil {
 			local = hub.LocalFromState(ch.Conv.State())

@@ -457,6 +457,66 @@ func TestRowDraft(t *testing.T) {
 	}
 }
 
+// 从一个有草稿的会话切到另一个有草稿的会话时，首份状态快照里会话列表的草稿标记应立即按新对话计算：
+// 上一个会话标出草稿，当前打开的会话不标。
+func TestSwitchSessionFirstSnapshotRowDraft(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		uiDrafts bool
+	}{
+		{name: "composer", uiDrafts: false},
+		{name: "ui_drafts", uiDrafts: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			x := openComposerWith(t, t.TempDir(), tc.uiDrafts)
+			id := call[State](t, x.c, "state", nil).Devices[0].ID
+			x.d.Push(id, hostlink.SessionsUpdate{
+				Full: true,
+				Upsert: []hostlink.Session{
+					{ID: "s1", Title: "一", Updated: 2},
+					{ID: "s2", Title: "二", Updated: 1},
+				},
+			})
+			x.c.Do(func() {})
+			call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": "s1", "text": "草稿一", "at": 100})
+			call[DraftsReply](t, x.c, "drafts.save", map[string]any{"key": "s2", "text": "草稿二", "at": 200})
+
+			rowDraft := func(st State, sid string) string {
+				for _, s := range st.Sessions {
+					if s.ID == sid {
+						return s.Draft
+					}
+				}
+				t.Fatalf("会话列表缺少 %s：%+v", sid, st.Sessions)
+				return ""
+			}
+
+			call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s1"})
+			until(t, x.c, x.changed, func() bool {
+				ch := x.c.hub.Chat()
+				return ch != nil && ch.Session.ID == "s1" && ch.Conv != nil
+			})
+			st1 := call[State](t, x.c, "state", nil)
+			if got1, got2 := rowDraft(st1, "s1"), rowDraft(st1, "s2"); got1 != "" || got2 != "草稿二" {
+				t.Fatalf("打开 s1 后首份快照草稿标记不对：s1=%q s2=%q", got1, got2)
+			}
+
+			call[OpenReply](t, x.c, "open", map[string]string{"backend": id, "id": "s2"})
+			until(t, x.c, x.changed, func() bool {
+				ch := x.c.hub.Chat()
+				return ch != nil && ch.Session.ID == "s2" && ch.Conv != nil
+			})
+			st2 := call[State](t, x.c, "state", nil)
+			if got1, got2 := rowDraft(st2, "s1"), rowDraft(st2, "s2"); got1 != "草稿一" || got2 != "" {
+				t.Fatalf("切到 s2 后首份快照草稿标记不对：s1=%q s2=%q", got1, got2)
+			}
+			if !tc.uiDrafts && (st2.Chat == nil || st2.Chat.Composer == nil || st2.Chat.Composer.Text != "草稿二") {
+				t.Fatalf("切到 s2 后输入栏未恢复草稿：%+v", st2.Chat)
+			}
+		})
+	}
+}
+
 func assertDraftImageBytes(t *testing.T, c *Core, id, want string) {
 	t.Helper()
 	got := call[DraftImageReply](t, c, "drafts.image", map[string]string{"id": id})
