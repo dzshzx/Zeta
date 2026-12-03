@@ -1,6 +1,6 @@
 #!/bin/bash
 # 按一个正式版 tag 的代码构建测试版（com.dzshzx.zeta.dev，调试密钥签名），缓存起来，在标准输出打印 APK 的路径。
-# 升级测试（tools/phone-tests/upgrade.sh）用它装「上一个正式版」：模拟器上只有测试版，正式版只在手机上且签名不同，
+# 升级测试（devicetest 的 UpgradeTest，tools/devicetest 跑到它时调用）用它装「上一个正式版」：模拟器上只有测试版，正式版只在手机上且签名不同，
 # 两者不能互相覆盖安装，所以「上一个正式版」是那个 tag 的代码按测试版构建出来的包。
 # 用法：tools/tag-apk [vX.Y.Z]
 #   不给 tag 时取当前提交之前最近的正式版 tag（当前提交的祖先里版本号最大的，不算指向当前提交本身的那个）。

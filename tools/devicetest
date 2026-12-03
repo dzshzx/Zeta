@@ -66,6 +66,14 @@ if [[ -n $build ]]; then
   tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebug
   echo "构建 $(took "$t0") 秒"
 fi
+# 升级测试（UpgradeTest）要装「上一个正式版」：tools/tag-apk 按 tag 构建的测试版包（同一个 tag 只编一次），拿到模拟器后推到设备上
+# （ZETA_UPGRADE_FROM=vX.Y.Z 换别的 tag）。跑全部或点名了 UpgradeTest 时才准备
+upgrade_apk=
+for c in "${classes[@]:-all}"; do
+  [[ $c == all || ${c%%#*} == *.UpgradeTest ]] || continue
+  upgrade_apk=$(tools/tag-apk ${ZETA_UPGRADE_FROM:+"$ZETA_UPGRADE_FROM"}) || { echo "tools/tag-apk 没准备好上一个正式版的包" >&2; exit 1; }
+  break
+done
 for apk in $APP_APK $TEST_APK; do [[ -f $apk ]] || { echo "没有 $apk：去掉 --no-build 重新构建" >&2; exit 1; }; done
 wait "$emu_boot" || { cat "$OUT/emu-start.log"; exit 1; }
 rm -f "$OUT/emu-start.log"
@@ -144,13 +152,22 @@ echo "装包 $(took "$t0") 秒"
 
 t0_device=$(adb shell 'date +%s' | tr -d '\r')
 linux_user=$(zeta_config ZETA_LINUX_USER linuxUser zeta)
+# 上一个正式版的包留在设备上，下次一样就不再推（约 100 MB）
+upgrade_args=()
+if [[ -n $upgrade_apk ]]; then
+  from_apk=/data/local/tmp/zeta-devicetest-upgrade-from.apk
+  if [[ $(adb shell "sha256sum $from_apk 2>/dev/null" | cut -d" " -f1) != "$(sha256sum "$upgrade_apk" | cut -d" " -f1)" ]]; then
+    adb push "$upgrade_apk" "$from_apk" >/dev/null
+  fi
+  upgrade_args=(-e upgradeFromApk "$from_apk" -e upgradeFrom "$(basename "$upgrade_apk" .apk)")
+fi
 # run_round <第几遍>：跑一遍 am instrument，一行一行转述它的原始输出（-r）：每个测试开始、结束各一行，结束时记下用时；
 # 返回 0 是这一遍全过。只跑一遍时原始输出是 instrument.txt、现场直接在产物目录里；连跑几遍时是 instrument-<遍>.txt、现场在 <遍>/ 下
 run_round() {
   local round=$1 suffix='' dir=$DEVICE_OUT rc t0
   ((repeat == 1)) || { suffix=-$round dir=$DEVICE_OUT/$round; }
   local raw=$OUT/instrument$suffix.txt
-  local -a args=(-e linuxUser "$linux_user" -e artifacts "$dir")
+  local -a args=(-e linuxUser "$linux_user" -e artifacts "$dir" "${upgrade_args[@]}")
   ((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
   echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒${suffix:+，第 $round/$repeat 遍}）"
   t0=$(t)
