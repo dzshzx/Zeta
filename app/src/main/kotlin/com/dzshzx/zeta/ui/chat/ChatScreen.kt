@@ -117,6 +117,7 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.pane.HostSwitcher
 import com.dzshzx.zeta.ui.settings.choiceEntries
 import com.dzshzx.zeta.ui.settings.harnessBadge
+import com.dzshzx.zeta.ui.setup.LoginScreen
 import com.dzshzx.zeta.ui.setup.RemoteDirPickerScreen
 import com.dzshzx.zeta.ui.tasks.BackgroundTaskStrip
 import java.util.UUID
@@ -194,6 +195,8 @@ fun ChatScreen(
     var remoteCwdOpenKey by remember { mutableStateOf(0) }
     // 结束确认框的说明，打开时定下（框开着时对话闲下来，说明也不跟着变）；null 是没开着
     var endSummary by remember(conversation) { mutableStateOf<String?>(null) }
+    // 用量弹窗里点了「重新登录」、准备好了：盖上这台设备的登录页（和账号页里的重新登录同一个流程）
+    var relogging by remember(conversation) { mutableStateOf(false) }
     Box(Modifier.fillMaxSize()) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -262,6 +265,7 @@ fun ChatScreen(
                                         onOpenSwarm,
                                         onOpenSubagent,
                                         onOpenClaudeConfig,
+                                        onRelogin = { relogging = true },
                                         onPickRemoteCwd = {
                                             remoteCwdOpenKey++
                                             pickingRemoteCwd = true
@@ -287,10 +291,12 @@ fun ChatScreen(
                         onElicit = conversation::answerElicitation,
                         harness = conversation.harness,
                     )
+                    // 说明有三行，放进内容里左对齐
+                    val shownEndSummary = rememberRetained(endSummary)
                     ConfirmDialog(
                         show = endSummary != null,
                         title = Strings.chatEndTitle(),
-                        summary = rememberRetained(endSummary),
+                        summary = null,
                         confirmText = Strings.chatEnd(),
                         destructive = true,
                         onConfirm = {
@@ -298,7 +304,9 @@ fun ChatScreen(
                             if (hub.current === conversation) hub.endCurrent()
                         },
                         onDismissRequest = { endSummary = null },
-                    )
+                    ) {
+                        DialogBodyText(shownEndSummary.orEmpty())
+                    }
                     McpSheet(
                         show = viewingMcp && mcpAvailable,
                         state = mcp,
@@ -319,6 +327,29 @@ fun ChatScreen(
             visible = pickingRemoteCwd,
             openKey = remoteCwdOpenKey,
             onDismiss = { pickingRemoteCwd = false },
+        )
+        ChatReloginOverlay(hub, conversation, relogging, onDismiss = { relogging = false })
+    }
+}
+
+/** 对话所在设备的登录页（用量弹窗里「重新登录」打开）：返回时取消没走完的登录，和账号页一样。 */
+@Composable
+private fun ChatReloginOverlay(
+    hub: ConversationHub,
+    conversation: Conversation,
+    visible: Boolean,
+    onDismiss: () -> Unit,
+) {
+    val leave = {
+        hub.accounts(conversation.backend, conversation.harness).login.cancel()
+        onDismiss()
+    }
+    SlideInPage(visible, onBack = leave) {
+        LoginScreen(
+            hub = hub,
+            backend = conversation.backend,
+            harness = conversation.harness,
+            onBack = onDismiss,
         )
     }
 }
@@ -473,6 +504,7 @@ private fun ConversationBody(
     onOpenSwarm: (String) -> Unit,
     onOpenSubagent: (String, String) -> Unit,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onRelogin: () -> Unit,
     onPickRemoteCwd: () -> Unit,
 ) {
     // 回答流式输出时条目每秒变好几次；界面看不见时这一整页不跟着重组、测量（贴底跟随还会强制测量列表）
@@ -609,6 +641,7 @@ private fun ConversationBody(
                 onOpenSwarm = onOpenSwarm,
                 composerFocus = composerFocus,
                 onOpenClaudeConfig = onOpenClaudeConfig,
+                onRelogin = onRelogin,
                 modifier = bottomModifier,
             )
     }
@@ -844,6 +877,7 @@ private fun ConversationInput(
     onOpenSwarm: (String) -> Unit,
     composerFocus: FocusRequester,
     onOpenClaudeConfig: ((Conversation, ClaudeConfigCommand) -> Unit)?,
+    onRelogin: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val input = draft.input
@@ -955,6 +989,10 @@ private fun ConversationInput(
                     conversation.backend,
                     visible = viewingUsage,
                     harness = conversation.harness,
+                    onRelogin = {
+                        viewingUsage = false
+                        onRelogin()
+                    },
                 )
             },
         )

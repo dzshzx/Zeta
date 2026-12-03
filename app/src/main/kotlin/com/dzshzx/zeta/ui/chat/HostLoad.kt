@@ -75,21 +75,19 @@ private fun severityOf(percent: Int?): QuotaSeverity =
 
 /**
  * 发送键左边的负载标识：主机整机的 CPU 使用率，字是百分数的数字（两位，字高和旁边的图标相当；%
- * 在长按提示和说明里），忙时变色（[CPU_WARNING]、[CPU_CRITICAL]，颜色同额度）；还不知道时是一道横线。点开是 [HostCpuDialog]。
+ * 在长按提示和说明里），忙时变色（[CPU_WARNING]、[CPU_CRITICAL]，颜色同额度）。还没有数（没问到、问不成、读不了）时不画：
+ * 这个按钮只靠数字认得出，空着的圆钮或一道横线看不出是什么。点开是 [HostCpuDialog]。
  */
 @Composable
 fun HostCpuButton(cpu: () -> HostCpu?, onClick: () -> Unit) {
-    val percent = cpu()?.percent
-    BarButton(
-        description = percent?.let { Strings.chatDeviceLoadCpu(it) } ?: Strings.chatDeviceLoad(),
-        onClick = onClick,
-    ) {
+    val percent = cpu()?.percent ?: return
+    BarButton(description = Strings.chatDeviceLoadCpu(percent), onClick = onClick) {
         Box(Modifier.size(BarIconSize), contentAlignment = Alignment.Center) {
             Text(
                 // 文字按行高居中时数字偏下（行里下面留着降部的位置），往上挪回到字形的正中
                 modifier = Modifier.offset(y = DIGIT_RAISE),
                 // 图标位只放得下两位：满载写 99（已经是红的），确切的数在长按提示和说明里
-                text = percent?.coerceAtMost(99)?.toString() ?: "–",
+                text = percent.coerceAtMost(99).toString(),
                 style =
                     MiuixTheme.textStyles.footnote1.copy(
                         fontSize = with(LocalDensity.current) { DIGIT_SIZE.toSp() },

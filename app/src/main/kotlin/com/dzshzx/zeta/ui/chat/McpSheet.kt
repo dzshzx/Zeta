@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -300,16 +301,28 @@ private fun CallbackLogin(view: McpLoginView, onOpen: () -> Unit, onSubmit: (Str
     )
 }
 
-/** 编号的几步说明；只有一步时不编号。 */
+/** 编号的几步说明；只有一步时不编号。编号单占一列，一步折成几行时后面的行和第一行的字对齐（悬挂缩进）。 */
 @Composable
 private fun Steps(lines: List<String>) {
+    val style = MiuixTheme.textStyles.body2
+    val color = MiuixTheme.colorScheme.onSurface
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         lines.forEachIndexed { index, line ->
-            Text(
-                text = if (lines.size > 1) "${index + 1}. $line" else line,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
+            Row {
+                if (lines.size > 1)
+                    Text(
+                        "${index + 1}. ",
+                        style = style,
+                        color = color,
+                        modifier = Modifier.alignByBaseline(),
+                    )
+                Text(
+                    line,
+                    style = style,
+                    color = color,
+                    modifier = Modifier.weight(1f).alignByBaseline(),
+                )
+            }
         }
     }
 }

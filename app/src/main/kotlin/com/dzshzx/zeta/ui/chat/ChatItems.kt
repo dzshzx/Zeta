@@ -144,9 +144,9 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
                         .width(IntrinsicSize.Max)
                         .animateContentSize(FoldResize),
             ) {
-                // 标题行：图标和「来自会话 名字」；正文长时末尾带展开箭头，点整行展开或收起
+                // 标题行：消息气泡图标（另一个对话发来的一条消息）和「来自对话 名字」；正文长时末尾带展开箭头，点整行展开或收起
                 FoldHeaderRow(
-                    icon = MiuixSymbolIcons.MindMap,
+                    icon = MiuixSymbolIcons.Community,
                     title = Strings.chatFromSession(peer),
                     expanded = open.takeIf { long },
                     onClick = if (long) ({ expanded = !expanded }) else null,
@@ -489,6 +489,8 @@ fun WorkGroup(
     modifier: Modifier = Modifier,
     expandedByDefault: Boolean = false,
     onOpenSubagent: ((String) -> Unit)? = null,
+    /** 卡片左右离页面边的距离：聊天页 20dp（和回答正文对齐），子代理页 12dp（和那页别的卡片同宽）。 */
+    inset: Dp = 20.dp,
 ) {
     var expanded by rememberSaveable(item.id) { mutableStateOf(expandedByDefault) }
     val colors = MiuixTheme.colorScheme
@@ -510,7 +512,7 @@ fun WorkGroup(
         active = running != null,
         expanded = expanded,
         onToggle = { expanded = !expanded },
-        modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        modifier = modifier.padding(horizontal = inset, vertical = 4.dp),
         trailing = runningTool?.let { { StepElapsedLabel(it) } },
         // 折叠着也直接露出改了哪些文件
         collapsed = { CollapsedFileChanges(item.steps, onShowAll = { expanded = true }) },

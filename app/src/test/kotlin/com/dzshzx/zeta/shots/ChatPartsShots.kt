@@ -38,7 +38,6 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
-import com.dzshzx.zeta.core.SharedFolders
 import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.ToolLook
@@ -284,7 +283,7 @@ class ChatPartsShots : ShotTest() {
                     UsageButton(usage, onClick = {})
                     UsageButton(usage.copy(contextTokens = 260_000), onClick = {})
                 }
-                // 负载标识：还不知道、闲、忙、满载（只放得下两位，写 99）
+                // 负载标识：闲、忙、满载（只放得下两位，写 99）；还不知道时不画，这一排里少一个
                 Row(
                     Modifier.padding(16.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -346,22 +345,21 @@ class ChatPartsShots : ShotTest() {
                     canCompact = true,
                     onCompact = {},
                     onDismissRequest = {},
+                    modelLabel = { "Opus 5.5" },
                     quota = { QuotaDialogSection(hub, Backends.LOCAL, visible = true) },
                 )
             }
         }
     }
 
-    /** 引用文件夹：JVM 上没有 root，列不出子目录，也查不了 Linux 里看不看得到。 */
+    /** 引用文件夹：JVM 上没有 root，列不出子目录：只报打不开（不再说怎么共享），按钮是不能点的「引用」。 */
     @Test
     fun attachFolder() {
         val hub = Fixtures.readyHub(app)
-        // 查 Linux 里看不看得到在后台线程上跑，等它的结果落到界面上；一直停在“正在查看”就失败
+        // 列目录在后台线程上跑，等它的结果落到界面上
         shoot(
             "chat-parts-attach-folder",
-            prepare = {
-                waitForText(Strings.composerNeedsShare("${SharedFolders.LINUX_ROOT}/sdcard"))
-            },
+            prepare = { waitForText(Strings.composerBrowseFailed()) },
         ) {
             Host {
                 val state = remember { PathAttach().apply { openFolder() } }

@@ -239,12 +239,11 @@ fun ChatFindBar(
         }
         Text(
             text =
-                when {
-                    earlierProblem != null ->
-                        Strings.chatFindHintEarlierFailed(earlierProblem, earlierLeft)
-                    earlierLeft > 0 -> Strings.chatFindHintEarlierLoading(earlierLeft)
-                    else -> Strings.chatFindHint()
-                },
+                // 载入更早记录的进度不写在这里：列表顶上的胶囊和命中计数（「正在查找」）已经说了；这行平时只有一行，
+                // 不因为载入中变成两行把搜索框顶上去
+                if (earlierProblem != null)
+                    Strings.chatFindHintEarlierFailed(earlierProblem, earlierLeft)
+                else Strings.chatFindHint(),
             style = MiuixTheme.textStyles.footnote2,
             color = colors.onSurfaceVariantSummary,
             modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp),

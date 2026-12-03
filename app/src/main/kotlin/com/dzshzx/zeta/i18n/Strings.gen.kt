@@ -36,14 +36,14 @@ object Strings {
     fun chatEnd(): String = catalog.say("chatEnd")
 
     /**
-     * 「该会话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。」
+     * 「该对话正在{place}运行，结束会停止对应进程并中断正在进行的操作。对话内容会保留，之后可从历史对话继续。」
      *
      * 结束确认框的说明：会话正在别处运行。place 是 chatPlace* 那几句说的在哪，或 chatPlaceElsewhere。
      */
     fun chatEndSummaryAt(place: String): String = catalog.say("chatEndSummaryAt", mapOf("place" to place))
 
     /**
-     * 「该会话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。」
+     * 「该对话仍在进行（正在回答、等待确认或有后台任务），结束会一并停止。对话内容会保留，之后可从历史对话继续。」
      *
      * 结束确认框的说明：对话还在这里进行。
      */
@@ -113,7 +113,7 @@ object Strings {
     fun chatAppClaudeDesktop(): String = catalog.say("chatAppClaudeDesktop")
 
     /**
-     * 「会话正在{place}运行」
+     * 「对话正在{place}运行」
      *
      * 「别处运行」卡片的标题。place 是 chatPlace* 那几句或 chatPlaceElsewhere。
      */
@@ -127,14 +127,14 @@ object Strings {
     fun chatOccupantChecking(): String = catalog.say("chatOccupantChecking")
 
     /**
-     * 「当前空闲。接管后对方端的对话会结束，会话将转至此处继续。」
+     * 「当前空闲。接管后对方那边停下，对话在这里继续。」
      *
      * 「别处运行」卡片的说明：占着的是另一个 Zeta，闲着。
      */
     fun chatOccupantIdleZeta(): String = catalog.say("chatOccupantIdleZeta")
 
     /**
-     * 「当前空闲。接管后对方进程会退出，会话将转至 Zeta 继续。」
+     * 「当前空闲。接管后对方进程退出，对话在 Zeta 继续。」
      *
      * 「别处运行」卡片的说明：占着的是终端等，闲着。
      */
@@ -183,7 +183,7 @@ object Strings {
     fun chatTakingOver(): String = catalog.say("chatTakingOver")
 
     /**
-     * 「接管会话」
+     * 「接管对话」
      *
      * 「别处运行」卡片的按钮：把会话接到这里。
      */
@@ -344,7 +344,7 @@ object Strings {
     fun chatExpand(): String = catalog.say("chatExpand")
 
     /**
-     * 「来自会话 {peer}」
+     * 「来自对话 {peer}」
      *
      * 别的会话发来的消息上方的标签。
      */
@@ -645,13 +645,6 @@ object Strings {
     fun chatFindHintEarlierFailed(problem: String, count: Int): String = catalog.say("chatFindHintEarlierFailed", mapOf("problem" to problem, "count" to count))
 
     /**
-     * 「搜索提问和回答，不含工具步骤与思考过程；正在载入更早的 {count} 条…」
-     *
-     * 查找栏下面的说明：正在载入更早的记录来查。
-     */
-    fun chatFindHintEarlierLoading(count: Int): String = catalog.say("chatFindHintEarlierLoading", mapOf("count" to count))
-
-    /**
      * 「查找中」
      *
      * 查找栏的命中计数处：还在载入更早的记录来查。
@@ -848,7 +841,7 @@ object Strings {
     fun chatSubagentReadFailed(): String = catalog.say("chatSubagentReadFailed")
 
     /**
-     * 「未找到该子代理的记录：尚未写入，或会话已被删除」
+     * 「未找到该子代理的记录：尚未写入，或对话已被删除」
      *
      * 子代理查看页：没有步骤、也找不到记录时的说明。
      */
@@ -2003,7 +1996,7 @@ object Strings {
     fun composerCost(): String = catalog.say("composerCost")
 
     /**
-     * 「带 ≈ 的金额按 token 数与 API 标价估算（会话记录中未包含费用）。」
+     * 「带 ≈ 的金额按 token 数与 API 标价估算（对话记录里没有费用）。」
      *
      * 用量对话框累计一节下的注：费用是估的。
      */
@@ -2045,7 +2038,7 @@ object Strings {
     fun composerContext(): String = catalog.say("composerContext")
 
     /**
-     * 「发出第一条消息后显示。」
+     * 「完成一轮回答后显示，之后可以压缩。」
      *
      * 上下文一节的说明：还没有数。
      */
@@ -2108,9 +2101,16 @@ object Strings {
     fun composerCompactions(count: Int): String = catalog.say("composerCompactions", mapOf("count" to count))
 
     /**
-     * 「思考 {level}」
+     * 「模型：{model}。」
      *
-     * 上下文一节最后一行，模型名后面：用的思考强度。
+     * 上下文一节最后一句：这个对话用的模型（显示名）。
+     */
+    fun composerUsageModel(model: String): String = catalog.say("composerUsageModel", mapOf("model" to model))
+
+    /**
+     * 「思考强度：{level}。」
+     *
+     * 上下文一节最后一句，接在模型后面：用的思考强度。
      */
     fun composerEffortMeta(level: String): String = catalog.say("composerEffortMeta", mapOf("level" to level))
 
@@ -2220,14 +2220,14 @@ object Strings {
     fun composerAttachFolderTitle(): String = catalog.say("composerAttachFolderTitle")
 
     /**
-     * 「加为共享文件夹并引用」
+     * 「共享并引用」
      *
      * 引用文件夹的确认按钮：先把它加为共享文件夹。
      */
     fun composerShareAndAttach(): String = catalog.say("composerShareAndAttach")
 
     /**
-     * 「重启 Claude 并引用」
+     * 「重启并引用」
      *
      * 引用路径的确认按钮：对话进程要重启才看得到它。
      */
@@ -2241,7 +2241,7 @@ object Strings {
     fun composerAttachRef(): String = catalog.say("composerAttachRef")
 
     /**
-     * 「无法打开该目录」
+     * 「打不开这个目录（它不存在，或拿不到 root 权限）。返回上一层，或用系统文件选择器选。」
      *
      * 引用文件夹：列不出这个目录的子文件夹。
      */
@@ -2388,7 +2388,7 @@ object Strings {
     fun composerAttachPathRemoteSummary(): String = catalog.say("composerAttachPathRemoteSummary")
 
     /**
-     * 「输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录需先设为共享文件夹（{root}/<名称>）。」
+     * 「输入 Linux 环境中文件或文件夹的绝对路径，Claude 将直接读取。手机上的目录先设为共享文件夹，就能在 Linux 的 {root} 下找到。」
      *
      * 引用路径对话框的说明：手机上的 Linux 环境。
      */
@@ -2407,20 +2407,6 @@ object Strings {
      * 引用路径输入框末尾：查到的是文件。
      */
     fun composerKindFile(): String = catalog.say("composerKindFile")
-
-    /**
-     * 「进程暂不可见」
-     *
-     * 引用路径输入框末尾：对话进程要重启才看得到。
-     */
-    fun composerKindNotVisible(): String = catalog.say("composerKindNotVisible")
-
-    /**
-     * 「不可用」
-     *
-     * 引用路径输入框末尾：不能引用。
-     */
-    fun composerKindUnavailable(): String = catalog.say("composerKindUnavailable")
 
     /**
      * 「检查中…」
@@ -16948,14 +16934,14 @@ object Strings {
     fun chatArtifactsCount(count: Int): String = catalog.say("chatArtifactsCount", mapOf("count" to count))
 
     /**
-     * 「会话产物」
+     * 「对话产物」
      *
      * 会话产物页标题。
      */
     fun chatArtifactsTitle(): String = catalog.say("chatArtifactsTitle")
 
     /**
-     * 「这个会话还没有产物」
+     * 「这个对话还没有产物」
      *
      * 会话产物页没有任何产物时的一行。
      */
@@ -17025,7 +17011,7 @@ object Strings {
     fun chatMcpServers(): String = catalog.say("chatMcpServers")
 
     /**
-     * 「复制会话链接」
+     * 「复制对话链接」
      *
      * 聊天页「更多」菜单的一项：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
      */
@@ -17039,7 +17025,7 @@ object Strings {
     fun chatMcpRefresh(): String = catalog.say("chatMcpRefresh")
 
     /**
-     * 「只对这个对话生效；要长期增删服务器，去「设置 → 设备 → Claude Code 配置 → MCP 服务器」。」
+     * 「只对这个对话生效。要长期增删服务器，去设置里这台设备的「Claude Code 配置 › MCP 服务器」。」
      *
      * MCP 服务器面板标题下的说明。
      */

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,6 +22,7 @@ import com.dzshzx.zeta.core.QuotaSeverity
 import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.miuix.StatLine
 import com.dzshzx.zeta.ui.components.statusColor
@@ -103,13 +105,17 @@ private fun QuotaLine(
     }
 }
 
-/** 用量弹窗顶上的“订阅额度”：打开时数不够新就去问一次。中枢说不显示额度（还不知道是不是订阅账号）时整节不画。 */
+/**
+ * 用量弹窗顶上的“订阅额度”：打开时数不够新就去问一次。中枢说不显示额度（还不知道是不是订阅账号）时整节不画。 当前账号登录已失效时给一句「重新登录」：和账号页一样先
+ * [com.dzshzx.zeta.core.AccountService.prepareLogin]（收起闲着的对话进程，忙时说原因），准备好了交给 [onRelogin] 打开登录页。
+ */
 @Composable
 fun QuotaDialogSection(
     hub: com.dzshzx.zeta.core.ConversationHub,
     backend: String,
     visible: Boolean,
     harness: String = Harnesses.DEFAULT,
+    onRelogin: (() -> Unit)? = null,
 ) {
     val quota = hub.quota(backend, harness)
     LaunchedEffect(visible, harness) { if (visible) quota.refresh() }
@@ -118,6 +124,8 @@ fun QuotaDialogSection(
     val note = quota.unavailableNote
     if (note != null) {
         SmallNote(note, Modifier.padding(bottom = 8.dp))
+        if (quota.loginEnded && onRelogin != null) ReloginLink(hub, backend, harness, onRelogin)
+        Spacer(Modifier.height(QuotaSectionGap))
         return
     }
     val view = quota.view ?: return
@@ -146,4 +154,33 @@ fun QuotaDialogSection(
     }
     if (!view.unavailable) QuotaWindows(view)
     SmallNote(view.footnote, Modifier.padding(top = 8.dp))
+    Spacer(Modifier.height(QuotaSectionGap))
+}
+
+/** 额度段和下面上下文一段之间的距离（用量弹窗里各段之间都是这么多）。 */
+private val QuotaSectionGap = 18.dp
+
+/** 登录失效那句下面的「重新登录」：查着时换成「正在检查…」，准备不成（有对话在忙）时报原因。 */
+@Composable
+private fun ReloginLink(
+    hub: com.dzshzx.zeta.core.ConversationHub,
+    backend: String,
+    harness: String,
+    onRelogin: () -> Unit,
+) {
+    val accounts = hub.accounts(backend, harness)
+    // 关掉弹窗时，上一次没准备成的原因不再挂着（账号页也这样）
+    DisposableEffect(accounts) { onDispose { accounts.dismissProblem() } }
+    val working = accounts.working
+    if (working != null) {
+        SmallNote("$working…", Modifier.padding(bottom = 8.dp))
+    } else {
+        LinkText(
+            Strings.settingsAccountsRelogin(),
+            onClick = { accounts.prepareLogin(onRelogin) },
+            style = MiuixTheme.textStyles.footnote1,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+    }
+    accounts.problem?.let { SmallNote(it, Modifier.padding(bottom = 8.dp), error = true) }
 }

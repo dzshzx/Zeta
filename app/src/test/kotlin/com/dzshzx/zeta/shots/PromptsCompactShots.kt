@@ -57,6 +57,8 @@ class PromptsCompactShots : ShotTest() {
         // 40 万压缩窗口，Zeta 设了 70%：压缩点 26.6 万
         hub.current.core {
             it.copy(
+                // 中枢推来的模型显示名（composer.usage.model），用量弹窗里写它，不写原始 id
+                usageModelLabel = "Opus 5.5",
                 usage =
                     ChatUsage(
                         contextTokens = 214_300,

@@ -182,7 +182,8 @@ fun UsageDialog(
         title = Strings.composerUsageTitle(),
         summary = null,
         confirmText = Strings.composerCompact(),
-        confirmEnabled = canCompact,
+        // 还没有上下文的数（一轮都没答完）时没有可压缩的
+        confirmEnabled = canCompact && usage.contextTokens != null,
         cancelText = Strings.composerClose(),
         onConfirm = {
             onDismissRequest()
@@ -191,10 +192,8 @@ fun UsageDialog(
         onDismissRequest = onDismissRequest,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (quota != null) {
-                quota()
-                Spacer(Modifier.height(18.dp))
-            }
+            // 额度段自己在下面留出和上下文一段的间距：它什么都不画（不显示额度）时不留空
+            quota?.invoke()
             ContextSection(usage, modelLabel())
             Spacer(Modifier.height(18.dp))
             TotalsSection(usage, skippedHistory)
@@ -284,10 +283,10 @@ private fun ContextSection(usage: ChatUsage, modelLabel: String? = usage.model) 
         if (usage.compactions > 0) add(Strings.composerCompactions(usage.compactions))
         val meta =
             listOfNotNull(
-                    modelLabel,
+                    modelLabel?.let { Strings.composerUsageModel(it) },
                     effortLabel(usage.appliedEffort)?.let { Strings.composerEffortMeta(it) },
                 )
-                .joinToString(" · ")
+                .joinToString(Strings.composerSentenceGap())
         if (meta.isNotEmpty()) add(meta)
     }
     SmallNote(detail.joinToString("\n"))
