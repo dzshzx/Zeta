@@ -267,7 +267,8 @@ func (h *Hub) BackgroundStop(convID string, done func(error)) {
 	h.onConvByID(convID, func(ctx context.Context, conv *chat.Conversation) error { return conv.Interrupt(ctx) }, done)
 }
 
-// BackgroundLeave 放开并关闭编号为 convID 的活跃对话（conv.close）；指向的是聊天窗格里的对话时关掉它。
+// BackgroundLeave 放开并关闭编号为 convID 的活跃对话（conv.close）；开启 trackRunning 且对话仍在进行时，
+// 参照 leaveChat/parkChat 保留在后台并维持原对象与原编号，不发送 conv.close。
 // convID 为空或没开着时只清理记录与在途后台打开，绝不为关它去打开或碰聊天窗格。主线程上调用。
 func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 	if done == nil {
@@ -285,7 +286,11 @@ func (h *Hub) BackgroundLeave(convID string, done func(error)) {
 		return
 	}
 	if h.chat != nil && h.chat.Conv == conv {
-		h.CloseChat()
+		h.leaveChat()
+		done(nil)
+		return
+	}
+	if h.trackRunning && isConvActive(conv) {
 		done(nil)
 		return
 	}
