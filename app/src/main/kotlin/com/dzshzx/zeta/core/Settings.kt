@@ -23,6 +23,10 @@ class Settings(private val prefs: PrefStore, private val owner: Any) {
         runtimeConfigObserver = observer
     }
 
+    /** 存储里全部的原始值（只读）：测试版读设备测试调短的计时器（[TestTimers]）用，不经各项设置。 */
+    val stored: Map<String, *>
+        get() = prefs.all
+
     /** 各项按存储重读自己（[restore] 之后）。要在各项之前初始化。 */
     private val reloads = ArrayList<() -> Unit>()
 
