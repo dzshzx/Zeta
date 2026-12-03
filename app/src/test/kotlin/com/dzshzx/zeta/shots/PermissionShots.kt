@@ -1,17 +1,29 @@
 package com.dzshzx.zeta.shots
 
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performScrollToIndex
+import com.dzshzx.zeta.core.awaitMain
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.settings.PermissionHealthScreen
 import org.junit.Test
 
 /** 权限健康页：JVM 上没有 root、无障碍和通知使用权，各项显示成没给的样子。一屏放不下，另画一张滚到底的。 */
 class PermissionShots : ShotTest() {
+    /** 等各项的状态从后台线程查回来（不再有“检查中”的行）：查回来前后行高不同，先滚再查回来时停的位置每次不一样。 每轮时钟走一帧，10 秒内等不到就失败。 */
+    private val awaitStatus: AndroidComposeTestRule<*, *>.() -> Unit = {
+        awaitMain(10_000) {
+            mainClock.advanceTimeByFrame()
+            onAllNodesWithText(Strings.commonChecking()).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
     @Test
     fun page() {
         val hub = Fixtures.readyHub(app)
-        shoot("permissions") {
+        shoot("permissions", prepare = awaitStatus) {
             PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
         }
     }
@@ -21,7 +33,7 @@ class PermissionShots : ShotTest() {
     fun pageEnglish() {
         UiLanguage.current = UiLanguage.ENGLISH
         val hub = Fixtures.readyHub(app)
-        shoot("permissions-en") {
+        shoot("permissions-en", prepare = awaitStatus) {
             PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
         }
     }
@@ -32,7 +44,10 @@ class PermissionShots : ShotTest() {
         // 列表里是权限一组、一键授予一组、页尾留白；跳到页尾，不用滚动动画
         shoot(
             "permissions-bottom",
-            prepare = { onNode(hasScrollToIndexAction()).performScrollToIndex(2) },
+            prepare = {
+                awaitStatus()
+                onNode(hasScrollToIndexAction()).performScrollToIndex(2)
+            },
         ) {
             PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
         }

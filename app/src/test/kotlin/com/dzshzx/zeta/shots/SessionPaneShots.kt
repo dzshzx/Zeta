@@ -24,20 +24,17 @@ import com.dzshzx.zeta.core.hub.FakeSessionBridge
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.ConversationSidePaneScaffold
 import com.dzshzx.zeta.ui.pane.SessionPane
-import java.util.Calendar
+import java.time.Instant
+import java.time.LocalDate
 import org.junit.Test
 
 /** 侧栏（会话列表）：分组列表（含草稿标记）、长按菜单、多选、删除确认、重命名、搜索。侧栏放在聊天页的推移容器里，展开着。 */
 class SessionPaneShots : ShotTest() {
     private val todayStart =
-        Calendar.getInstance()
-            .apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            .timeInMillis
+        LocalDate.ofInstant(Instant.ofEpochMilli(ShotNow), ShotZone)
+            .atStartOfDay(ShotZone)
+            .toInstant()
+            .toEpochMilli()
 
     private fun session(
         id: String,

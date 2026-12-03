@@ -25,7 +25,7 @@ import org.junit.Test
 
 /** 后台任务：聊天页的任务条、侧栏入口、全部对话的面板、一个任务的详情。 */
 class BackgroundTaskShots : ShotTest() {
-    private val now = System.currentTimeMillis()
+    private val now = ShotNow
 
     /** 当前对话：一个在跑的后台命令、一个在跑的子代理、一个跑完的命令；另有一个在后台跑着监视器的对话。 */
     private fun hubWithTasks(): ConversationHub {

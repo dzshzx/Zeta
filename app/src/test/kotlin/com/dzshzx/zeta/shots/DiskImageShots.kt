@@ -11,7 +11,7 @@ import org.junit.Test
 
 /** 磁盘镜像转换进行中：页面上的步骤与进度，安装向导里建镜像那一步。状态要 root 才查得到，这里直接摆上去。 */
 class DiskImageShots : ShotTest() {
-    private val now = System.currentTimeMillis() / 1000
+    private val now = ShotNow / 1000
 
     private fun op(message: String, progress: Pair<Long, Long>?, stepSeconds: Long) =
         DiskImageOp(

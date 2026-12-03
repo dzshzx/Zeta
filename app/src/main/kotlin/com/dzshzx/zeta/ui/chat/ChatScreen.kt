@@ -82,6 +82,7 @@ import com.dzshzx.zeta.core.RemoteDirPickerMode
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.ThoughtItem
 import com.dzshzx.zeta.core.UserItem
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.core.conv.ComposerModelMenu
 import com.dzshzx.zeta.core.userTurns
@@ -779,7 +780,7 @@ private fun ConversationList(
                 delay(1000)
                 value =
                     conversation.lastActivityAt
-                        ?.let { ((System.currentTimeMillis() - it) / 1000).toInt() }
+                        ?.let { ((WallClock.millis() - it) / 1000).toInt() }
                         ?.takeIf { it >= IdleHintSeconds }
             }
         }

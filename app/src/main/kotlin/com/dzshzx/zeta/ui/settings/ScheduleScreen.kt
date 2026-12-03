@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.SetupState
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.schedule.Edited
 import com.dzshzx.zeta.core.schedule.RuleKind
@@ -89,7 +90,7 @@ internal fun ScheduleEntry(backend: String, onOpen: () -> Unit) {
     LaunchedEffect(Unit) { withContext(Dispatchers.IO) { ScheduleStore.load(context) } }
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
     val zone = ZoneId.systemDefault()
-    val now = Instant.now()
+    val now = WallClock.instant()
     val enabled = tasks.filter { it.enabled }
     val next = enabled.mapNotNull { Schedules.nextTrigger(it.rule, now, zone) }.minOrNull()
     ArrowPreference(
@@ -128,7 +129,7 @@ internal fun ScheduleScreen(
     val exactAlarms = rememberPermissionState(ScheduleAlarms::exact)
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     val zone = ZoneId.systemDefault()
-    val now = Instant.now()
+    val now = WallClock.instant()
 
     MiuixPage(
         title = Strings.settingsTitleSchedules(),
@@ -276,7 +277,7 @@ private fun TaskEditor(
     var runMessage by remember { mutableStateOf<String?>(null) }
 
     val draftRule = ruleOf(kind, date, time, days, hours)
-    val now = Instant.now()
+    val now = WallClock.instant()
     // 开关和校验照 Schedules.edit：改了时间就重新打开；关着的只改文字时保持关着，也不看时间
     val edited =
         Schedules.edit(
@@ -437,7 +438,7 @@ private fun initialDate(rule: ScheduleRule?): LocalDate =
         is ScheduleRule.Interval -> rule.start.toLocalDate()
         is ScheduleRule.Daily,
         is ScheduleRule.Weekly,
-        null -> LocalDate.now()
+        null -> WallClock.today()
     }
 
 /** 编辑器里选的这些拼成的规则。 */
@@ -851,7 +852,7 @@ internal fun LastRunRow(
 }
 
 private fun dateText(date: LocalDate): String {
-    val today = LocalDate.now()
+    val today = WallClock.today()
     val pattern =
         if (date.year == today.year) Strings.settingsScheduleDatePattern()
         else Strings.settingsScheduleDatePatternYear()
@@ -949,7 +950,7 @@ private fun DateDialog(
     onConfirm: (LocalDate) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val today = LocalDate.now()
+    val today = WallClock.today()
     val last = today.plusYears(5)
     var value by remember(visible) { mutableStateOf(initial.coerceIn(today, last)) }
     // 换了年或月，日子超出新的月份（或超出可选的范围）时落到最近的一天

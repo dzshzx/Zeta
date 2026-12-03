@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.core.about
 
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.i18n.Strings
 
 /** Zeta 自己的版权、授权声明和源码地址：设置「关于」一组和「许可证」页用。 */
@@ -7,6 +8,11 @@ object ZetaInfo {
     const val REPO = "https://github.com/dzshzx/Zeta"
 
     const val COPYRIGHT = "Copyright © 2026 dzshzx"
+
+    /** 界面上显示的本包版本名和版本号，取自构建。测试版的版本名带提交号，截图测试换成固定值，图不随提交变。检查更新、比较新旧仍直接用构建里的值。 */
+    @Volatile var versionName: String = BuildConfig.VERSION_NAME
+
+    @Volatile var versionCode: Int = BuildConfig.VERSION_CODE
 
     /** 非官方声明，按界面语言出字。 */
     val unofficial: String

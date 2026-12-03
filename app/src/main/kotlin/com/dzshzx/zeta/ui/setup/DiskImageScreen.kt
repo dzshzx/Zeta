@@ -16,6 +16,7 @@ import com.dzshzx.zeta.core.DiskImageController
 import com.dzshzx.zeta.core.DiskImageOp
 import com.dzshzx.zeta.core.DiskImageStatus
 import com.dzshzx.zeta.core.EnvController
+import com.dzshzx.zeta.core.WallClock
 import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.formatBytes
 import com.dzshzx.zeta.i18n.Strings
@@ -276,7 +277,7 @@ private fun sizeHint(kind: ImageAsk, status: DiskImageStatus?): String {
 
 /** 在做的、一小时内做完的维护才显示：状态文件里一直留着上一次的结果。 */
 private fun recent(op: DiskImageOp): Boolean =
-    op.running || System.currentTimeMillis() / 1000 - op.time < 3600
+    op.running || WallClock.millis() / 1000 - op.time < 3600
 
 /** 做完（或被打断）的一项维护在维护卡片上的样子：标题是哪一项，内容是结果。 */
 private fun opCard(op: DiskImageOp): EnvController.Maintenance =

@@ -125,7 +125,7 @@ class ChatScreenPartsShots : ShotTest() {
         val conversation = hub.current
         conversation.core {
             it.copy(
-                lastActivity = System.currentTimeMillis(),
+                lastActivity = ShotNow,
                 busy = true,
                 todos = todos,
                 queued =
@@ -166,7 +166,7 @@ class ChatScreenPartsShots : ShotTest() {
     @Test
     fun crowdedComposerBar() {
         val hub = chatHub()
-        val now = System.currentTimeMillis()
+        val now = ShotNow
         hub.quota(Backends.LOCAL)
             .received(
                 QuotaView(
