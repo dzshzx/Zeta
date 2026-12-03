@@ -29,8 +29,8 @@
 - **合入前检查**：`bash scripts/check.sh`（在 `agy` 中用 `setsid -w env -u LINES -u COLUMNS <命令> </dev/null` 脱离 PTY）。包含无 Python、ktfmt、SwiftLint `--strict`、detekt（认知复杂度 ≤15、单文件 ≤2000 行、不接受 `@Suppress` 豁免）、两个 Go 模块（仓根主模块与 `cli/`）、debug 构建与 JVM 单元测试。全量检查为 `ZETA_GATE_FULL=1 bash scripts/check.sh`。增删或升级依赖后，按 `ThirdPartyTest` 同步更新 `core/about/ThirdParty.kt` 与 `THIRD_PARTY.md`。
 - **Go 测试缓存**：通过子进程读取本仓文件时，必须在测试进程内主动读一次（参考 `client/testinput`），防止缓存误判通过。
 - **截图测试**：`tools/shots [过滤词]` 输出到 `app/build/shots/`，不提交基准图。滚动目标节点用 `ShotTest.scrollIntoView()`，禁止用 `performScrollTo`（时钟不自动推进会导致死循环 OOM）。
-- **测试分层**：Zeta 自己的逻辑和界面写 Go 或 Robolectric 测试；原生 Android 就能代表的系统行为写设备脚本，只在本机模拟器上跑测试版（`com.dzshzx.zeta.dev`）；查实过澎湃系统和原生 Android 不一样的由维护者在手机上手动验（`docs/manual-checks.md`），不在手机上跑测试。手机只用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。
-- **设备占用锁**：设备脚本必须通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>`、仪器测试必须通过 `ZETA_PHONE_OWNER=<任务名> tools/devicetest [类名…]` 排队获取占用锁，子代理不得绕过。细则见 `docs/testing.md`。
+- **测试分层**：Zeta 自己的逻辑和界面写 Go 或 Robolectric 测试；原生 Android 就能代表的系统行为写仪器测试（`devicetest/`），只在本机模拟器上跑测试版（`com.dzshzx.zeta.dev`）；查实过澎湃系统和原生 Android 不一样的由维护者在手机上手动验（`docs/manual-checks.md`），不在手机上跑测试。手机只用于维护者要求的测量（`tools/phone-probes/` 加 `ZETA_DEVICE=phone`）。细则见 `docs/testing.md`「测试分层」。
+- **设备占用锁**：仪器测试必须通过 `ZETA_PHONE_OWNER=<任务名> tools/devicetest [类名…]`、测量脚本必须通过 `ZETA_PHONE_OWNER=<任务名> tools/phone-run <脚本>` 排队获取占用锁，子代理不得绕过。细则见 `docs/testing.md`。
 - **正式版与 R8**：修改 `proguard-rules.pro`、反射/服务入口或升级依赖前，先跑 `ZETA_R8=1 tools/phone-run tools/phone-probes/smoke.sh`（装过 R8 测试版后须装回普通测试版）。**禁止对正式版执行 `am force-stop`**（会清除系统无障碍服务启用状态）。
 - **签名**：测试版用 `~/.android/zeta-debug.keystore`；正式版由 `release.yml` 经 lineage v3 签名（见 `docs/release.md`）。签名不匹配时严禁卸载重装（会清空用户设置）。
 

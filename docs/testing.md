@@ -7,7 +7,7 @@
 一项检查放在哪一层，看它验的是谁的行为、在哪验才算数：
 
 1. **Zeta 自己的逻辑和界面**：不用设备。跨端逻辑写 Go 测试（`helper/`、`client/`、`hub/`，需要真核心时用假 Claude 起端到端），Android 的界面和平台接线写 Robolectric 单元测试（`app/src/test/`）。合入前检查每次都跑。
-2. **原生 Android 就能代表的系统行为**（悬浮窗挂上、虚拟屏开、覆盖安装、force-stop、root 与挂载、真实输入法和相机等）：写设备脚本放 `tools/phone-tests/`，只在模拟器上跑，脚本只验这一段系统接线，逻辑留给第 1 层。成套验收（`tools/acceptance`）按改动挑着跑，每晚全跑。
+2. **原生 Android 就能代表的系统行为**（悬浮窗挂上、虚拟屏开、覆盖安装、force-stop、root 与挂载、真实输入法和相机等）：写仪器测试放 `devicetest/`（见第 5 节），只在模拟器上跑，只验这一段系统接线，逻辑留给第 1 层。成套验收（`tools/acceptance`）按改动挑着跑，每晚全跑。
 3. **查实过澎湃系统（HyperOS）和原生 Android 不一样的**：系统结束与拉起进程、通知与超级岛、默认助理与语音识别、小米自带应用与数据。模拟器上没有这些行为，测试也不在手机上自动跑，由维护者手动验，清单和步骤在 `docs/manual-checks.md`。Zeta 对这些系统行为怎么应对，在第 1 层用模拟的系统输入测（例如给出退出原因 SwipeUpClean）。
 
 判断第 2 层还是第 3 层只看有没有查实过的差别：没查实过的（密钥库、arm64、相机、输入法、网络切换等）留在模拟器上测；模拟器上测过、手机上却出了不一样的问题，查清是澎湃系统的行为差别后，才把那一项挪进手动清单，并在提交说明里写明证据。
@@ -59,7 +59,9 @@
 - Zeta 自身在 Linux 里的目录按包隔离（正式版 `~/.cache/zeta`、`~/.config/zeta`，测试版 `zeta-dev`，经环境变量 `ZETA_NAME` 传入），两包不会互相接管或清理后台对话。包名相关组件一律从 `AppVariant` 读取，不写死包名。
 - `am force-stop <包名>` 会导致系统从无障碍启用列表中移除该包（AOSP `onPackagesForceStoppedLocked`），因此**禁止对正式版执行 `force-stop`**（`vd stop` 对正式版也只关虚拟屏）。测试版测完后由 `vd stop` 停止并恢复 `prefs-set` 修改过的设置。
 
-## 4. 设备脚本（`tools/phone-run`）
+## 4. 测量脚本（`tools/phone-run`）
+
+回归测试都是仪器测试（第 5 节）；`tools/phone-run` 只跑 `tools/phone-probes/` 里的测量、截图脚本。
 
 调用方式：
 ```bash
@@ -69,7 +71,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 在排队外完成测试版构建与启动模拟器，随后排队拿锁；轮到后装包、在后台虚拟屏冷启动 Zeta、将 Zeta 的「主屏」指向测试屏并等待 10 秒，然后限时执行脚本（`ZETA_PHONE_RUN_TIMEOUT`，默认 300 秒）。
 - 需弹出系统输入法的测试在脚本中写一行 `# phone-run: --main`，改在设备主屏冷启动（输入法只服务全局焦点所在的屏）。模拟器上直接跑；手机的主屏是用户在用的，须先经维护者同意占用主屏，再加 `ZETA_ALLOW_PHONE_MAIN=1`（只认 `1`），不加时 `phone-run` 开跑前就拒绝。这个开关经环境变量传给脚本里调用的 `vd`，脚本不用改。
 - 结束时自动截 `final.png`、收集崩溃日志 `crash.txt`、执行 `vd stop` 清理测试版并释放占用锁。退出码 `124` 为脚本超时，`75` 为排队超时。
-- 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。回归脚本放在 `tools/phone-tests/`，放进去就是成套验收的一项（见下文）；测量、截图工具放 `tools/phone-probes/`。两处都可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数。设备脚本只验第 2 层的系统接线（见「测试分层」），能在 Go 或 Robolectric 里测的断言不写进脚本。
+- 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。测量、截图脚本放 `tools/phone-probes/`，可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数。设备脚本只验第 2 层的系统接线（见「测试分层」），能在 Go 或 Robolectric 里测的断言不写进脚本。
 
 ### 几个专项脚本
 - **远程主机**：仪器测试 `RemoteHostTest`（经 Debian 的 OpenSSH 连 `127.0.0.1:8022`，验应用经 su 在 chroot 里起 ssh）、`RemoteDirectTest`（直连，验密钥存进 AndroidKeyStore、冷启动后解密直连）、`RemoteNetworkChangeTest`（模拟器开关飞行模式，验系统的网络回调让 Zeta 关掉主连接）。重连、同一托管进程这些由 `hub/remote_e2e_linux_test.go` 等 Go 端到端测试管。把设备自己的回环 sshd 当远程主机只在模拟器上做（仪器测试只在模拟器上跑）：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。
@@ -78,7 +80,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - **zeta-hub 子进程意外退出**：仪器测试 `HubExitTest`（经 root `kill -9` 子进程，验应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用）。连续启动失败的计数、运行日志和诊断页由 `ZetaHubClientTest`、`HubExitLogLinesTest`、`HubExitsPageTest` 管。
 
 ### 验收测试
-- 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。`tools/phone-tests/` 下的每个脚本是一项（名字以 `lib.sh` 结尾的是共用函数库，不算），项目名是去掉 `.sh` 的文件名；`devicetest/` 里的每个仪器测试类（文件名以 `Test.kt` 结尾）也是一项，项目名是类名去掉 `Test` 的短横线写法（`LocalChatTest` 是 `local-chat`），同名的脚本和测试类不能并存。规则表里改了仪器测试类只影响它那一项，改了 `devicetest/` 的辅助库和构建配置影响全部仪器测试类。其中 `local-chat`（本机 Debian 对话：假 Claude 答三轮，其中一轮真调手机工具）是所有对话主干改动都跑的一项。
+- 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。`devicetest/` 里的每个仪器测试类（文件名以 `Test.kt` 结尾）是一项，项目名是类名去掉 `Test` 的短横线写法（`LocalChatTest` 是 `local-chat`）。规则表里改了仪器测试类只影响它那一项，改了 `devicetest/` 的辅助库和构建配置影响全部仪器测试类。其中 `local-chat`（本机 Debian 对话：假 Claude 答三轮，其中一轮真调手机工具）是所有对话主干改动都跑的一项。
 - 不带参数时只跑这次改动影响得到的项：改动的文件（相对 `origin/master` 的分叉点，和合入前检查用同一份算法，`scripts/changed-files.sh`）对着 `tools/acceptance` 里的规则表挑。文档、别的端、测试代码影响不到任何一项，这时不构建、不碰设备；Antigravity 和界面的改动只跑 `local-chat`；对话主干（核心、中枢、Android 其余代码）跑 `local-chat`、`remote-host`；远程连接、进程与启动、存在设备上的数据、悬浮层、数字助理、手机工具、输入栏、磁盘镜像各加跑自己那几项；设备工具、构建配置和规则表里没写的路径全部都跑。改动为空（在 master 自己的提交上）时也全部都跑。`--list` 只打印会跑哪几项、各因为哪个文件。
 - 同时列出这次改动碰到的手动验证项（规则表 `manual_rules`，步骤在 `docs/manual-checks.md`）。这几项交维护者在手机上验，不自动跑；规则里的标识和清单的三级标题对不上时 `tools/acceptance` 报错。
 - `--all` 不看改动跑全部各项，每晚核对和发版前用；给了名字只跑那几项，失败后单独重跑用。规则表漏掉的间接影响只有全部跑一遍才看得出来，发现一处就把那个路径补进规则表。
@@ -99,7 +101,7 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 
 ## 5. 仪器测试（`devicetest/`）
 
-设备脚本正在改写成 Android 仪器测试（instrumented tests）：一次运行只构建、安装一次，各测试在同一次 `am instrument` 里依次跑，不再每项都装包、建虚拟屏、冷启动后干等 10 秒。过渡期里两种并存，移植一个就删掉对应的设备脚本。
+模拟器上的回归测试都是 Android 仪器测试（instrumented tests）：一次运行只构建、安装一次，各测试在同一次 `am instrument` 里依次跑，测试之间不冷启动（见下文「测试之间不冷启动」）。原先的 shell 设备脚本每项都要装包、建虚拟屏、冷启动后干等 10 秒，整套 1146 秒；改成仪器测试后整套约 6 分钟。
 
 ### 怎么跑
 ```bash
@@ -155,7 +157,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 
 写法：测试挂 `@ColdStart`，先 `shortenTimers(TestTimer.BridgeLinger to 2_000)`，再 `Zeta.coldStart()`（测试版进程起来时读一次）；测试结束随 `ZetaRule` 改回。要调短别的计时器时，在 `TestTimer` 两边（`app` 的 `core/TestTimers.kt` 与 `devicetest` 的 `kit/Prefs.kt`）各加一项，用处改成 `TestTimer.<名字>.ms(默认值)`；`TestTimersTest` 核对两边的键名一致。
 
-**移植一个设备脚本**：原脚本的每个断言都在新测试里保留（失败信息写清楚在等什么、看到的是什么）；截图这类只为看现场的步骤不用搬，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）后，删掉旧脚本和只有它用的 `tools/phone-tests/fake/*.jsonl`（先 `git grep` 确认），`tools/acceptance` 的规则表不用改（项目名不变）。
+**新写一个测试**：失败信息写清楚在等什么、看到的是什么；截图这类只为看现场的步骤不用写，失败时 `ZetaRule` 自动存现场。新测试在模拟器上连跑 3 遍都过（`tools/devicetest --repeat 3 类名`），再和同一区域的别的测试类连在一起跑一遍（看前后不串）；新类要在 `tools/acceptance` 的规则表里写进它那一组。
 
 ## 6. 虚拟屏工具（`tools/vd`）
 
@@ -176,7 +178,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 每一个工作项都按下面几条验收提交：
 
 - `wt land` 通过。
-- 新写的检查放在它该在的那一层（见「测试分层」）：能在 Go 或 Robolectric 里测的不写成设备脚本。
+- 新写的检查放在它该在的那一层（见「测试分层」）：能在 Go 或 Robolectric 里测的不写成仪器测试。
 - 验收测试里受这次改动影响的项通过：不带参数跑 `tools/acceptance`，它按改动的文件挑项（见上文「验收测试」），说影响不到任何一项时不用跑。
 - `tools/acceptance` 列出了要维护者手动验的项时，在汇报里写明是哪几项（标识和 `docs/manual-checks.md` 里的步骤），交维护者在手机上验；不自己在手机上跑。
 - 动了存在设备上的数据（设置、设备清单、置顶、草稿、常用指令）的格式时：升级固定样例里补上对应字段和断言（见上文「升级测试」）；没挑出升级测试时把那个路径补进 `tools/acceptance` 的规则表。
