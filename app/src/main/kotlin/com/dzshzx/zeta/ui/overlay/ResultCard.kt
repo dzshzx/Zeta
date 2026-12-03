@@ -14,7 +14,6 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.DraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -57,7 +56,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -82,7 +80,6 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
@@ -310,26 +307,16 @@ private fun ResultPanel(
     onRelease: () -> Unit,
     content: @Composable ColumnScope.(panel: Color) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
     val shape = SquircleShape(CardCorner)
-    // 浮层面板底色（和胶囊一样留一点点透明）；正文底部的渐隐用同一个颜色
-    val panel = colors.surface.copy(alpha = if (dark) 0.96f else 0.99f)
+    // 正文底部的渐隐和面板底色接上
+    val panel = overlayPanelColor()
     Column(
         modifier =
             Modifier.widthIn(max = BottomSheetDefaults.maxWidth)
                 .fillMaxWidth()
                 .heightIn(max = maxHeight)
                 .graphicsLayer { translationY = card.offset }
-                .shadow(
-                    elevation = 16.dp,
-                    shape = shape,
-                    ambientColor = Color.Black.copy(alpha = if (dark) 0.45f else 0.18f),
-                    spotColor = Color.Black.copy(alpha = if (dark) 0.55f else 0.22f),
-                )
-                .clip(shape)
-                .background(panel, shape)
-                .border(0.6.dp, colors.disabledOnSecondaryVariant, shape)
+                .overlayPanel(shape, elevation = 16.dp)
                 .semantics {
                     paneTitle =
                         if (failed) Strings.overlayResultFailed()
