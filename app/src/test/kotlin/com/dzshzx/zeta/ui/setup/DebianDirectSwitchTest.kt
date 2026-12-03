@@ -93,7 +93,8 @@ class DebianDirectSwitchTest : ShotTest() {
                 .also(hub::onRemoteHostAdded)
                 .host
         val id = added.id
-        awaitMain(20_000) { storedHosts().any { it.str("id") == id } }
+        // 探测后的接续跑在页面的协程作用域里，等它的结果用 awaitUi（推 Compose 时钟），见 ShotTest.awaitUi
+        awaitUi(20_000) { storedHosts().any { it.str("id") == id } }
         assertEquals("debian", storedHosts().single().str("via"))
 
         // 探通时用的是 Debian 里的私钥：迁移时导入进 Zeta 的密钥库
@@ -178,7 +179,7 @@ class DebianDirectSwitchTest : ShotTest() {
         // 2. 再选一次直连，探通了：设备清单里这台改成直连
         chooseDirect()
         try {
-            awaitMain(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
+            awaitUi(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
         } catch (e: AssertionError) {
             // 没等到时说清停在哪一步：探测调了几次、中枢里这台现在怎样、屏幕上有什么字（拒绝切换或写回失败时是一个提示框）
             val screen =
@@ -197,7 +198,7 @@ class DebianDirectSwitchTest : ShotTest() {
         assertEquals(resolved, stored.str("target"))
         assertEquals(hostKey, stored.str("hostKey"))
         assertEquals(imported.id, stored.str("key"))
-        awaitMain(10_000) { hub.remoteHost(id)?.via == RemoteHost.Via.Direct }
+        awaitUi(10_000) { hub.remoteHost(id)?.via == RemoteHost.Via.Direct }
         val shown = hub.remoteHost(id)!!
         assertEquals(resolved, shown.target)
         assertEquals(hostKey, shown.hostKey)
