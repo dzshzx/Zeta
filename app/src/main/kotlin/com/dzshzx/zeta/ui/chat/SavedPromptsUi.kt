@@ -256,9 +256,9 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
     // 起了名字的：名字加两行内容；没起名字的直接显示内容，不把开头重复一遍
     val named = prompt.name.isNotBlank()
     PickerRow(
-        title = if (named) prompt.name.trim() else prompt.text.trim(),
+        title = if (named) prompt.name.trim() else flowed(prompt.text),
         onClick = { ui.pick(prompt) },
-        subtitle = if (named) prompt.text.trim() else null,
+        subtitle = if (named) flowed(prompt.text) else null,
         titleMaxLines = if (named) 1 else 2,
     ) {
         // 按钮比图标四周各大一圈：往右挪回去，图标的右缘和对话框里按钮栏的右缘对齐
@@ -270,6 +270,19 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
         )
     }
 }
+
+/** 清单里显示的内容：多行的指令接成一段，不然只显示两行时第二行停在原文的换行处，末尾成了「。…」。 上一行以中文标点结尾时直接接上，否则空一格。 */
+private fun flowed(text: String): String =
+    text
+        .lines()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .reduceOrNull { acc, line ->
+            if (acc.last() in FullWidthStops) acc + line else "$acc $line"
+        }
+        .orEmpty()
+
+private const val FullWidthStops = "。！？；：，、）」』】"
 
 @Composable
 private fun PromptEditorDialog(ui: PromptsUi) {
