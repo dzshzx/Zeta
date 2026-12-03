@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ResultCardPolicy
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
@@ -93,8 +94,6 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.layout.BottomSheetDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -431,7 +430,7 @@ private fun Header(title: String, failed: Boolean) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = if (failed) ZetaIcons.Warning else MiuixIcons.Ok,
+                imageVector = if (failed) ZetaIcons.Warning else MiuixSymbolIcons.Ok,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = accent,

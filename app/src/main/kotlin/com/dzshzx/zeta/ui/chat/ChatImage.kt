@@ -45,13 +45,10 @@ import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
@@ -123,7 +120,7 @@ fun RemoteImagePrompt(ref: RemoteImage, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            MiuixIcons.Image,
+            MiuixSymbolIcons.Image,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = MiuixTheme.colorScheme.primary,
@@ -273,7 +270,7 @@ fun FileChip(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            if (folder) MiuixIcons.Folder else MiuixIcons.File,
+            if (folder) MiuixSymbolIcons.Folder else MiuixSymbolIcons.File,
             contentDescription = null,
             modifier = Modifier.size(15.dp),
             tint = colors.primary,

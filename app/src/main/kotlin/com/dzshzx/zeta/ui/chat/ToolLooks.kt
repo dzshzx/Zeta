@@ -11,17 +11,10 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.toolDetail
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import kotlinx.coroutines.delay
 import kotlinx.serialization.json.JsonObject
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.MindMap
-import top.yukonga.miuix.kmp.icon.extended.ReplyAll
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Timer
 
 /*
  * 工具调用画成什么样照核心给的（core/ToolLook.kt）：图标类别换成这边的图标，标题照下发的；手机工具的标题从手机工具目录取（和顶部胶囊同一处），
@@ -32,20 +25,20 @@ import top.yukonga.miuix.kmp.icon.extended.Timer
 fun ToolLook.iconVector(): ImageVector =
     when (icon) {
         "terminal" -> ZetaIcons.Terminal
-        "file" -> MiuixIcons.File
-        "edit" -> MiuixIcons.Edit
+        "file" -> MiuixSymbolIcons.File
+        "edit" -> MiuixSymbolIcons.Edit
         "search" -> ZetaIcons.SearchText
         "globe" -> ZetaIcons.Globe
-        "agent" -> MiuixIcons.MindMap
-        "checklist" -> MiuixIcons.SelectAll
-        "question" -> MiuixIcons.ReplyAll
+        "agent" -> MiuixSymbolIcons.MindMap
+        "checklist" -> MiuixSymbolIcons.SelectAll
+        "question" -> MiuixSymbolIcons.ReplyAll
         "sparkle" -> ZetaIcons.Sparkle
-        "timer" -> MiuixIcons.Timer
+        "timer" -> MiuixSymbolIcons.Timer
         "puzzle" -> ZetaIcons.Puzzle
         "phone" -> ZetaIcons.Phone
         "tap" -> ZetaIcons.Tap
         "swipe" -> ZetaIcons.Swipe
-        "link" -> MiuixIcons.Link
+        "link" -> MiuixSymbolIcons.Link
         else -> ZetaIcons.Wrench
     }
 

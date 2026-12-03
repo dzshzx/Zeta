@@ -61,13 +61,11 @@ import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.success
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 折叠时先露出的对比行数。 */
@@ -103,7 +101,11 @@ internal fun CopyPathMenu(
                 MenuEntry(
                     items =
                         listOf(
-                            MenuItem(label, MiuixIcons.Copy, { copyText(context, "path", path) }),
+                            MenuItem(
+                                label,
+                                MiuixSymbolIcons.Copy,
+                                { copyText(context, "path", path) },
+                            ),
                         ),
                 ),
             )
@@ -385,7 +387,7 @@ private fun FileChangeHeader(diff: FileDiff, open: Boolean, onToggle: () -> Unit
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = if (diff.created) ZetaIcons.FileAdd else MiuixIcons.Edit,
+                imageVector = if (diff.created) ZetaIcons.FileAdd else MiuixSymbolIcons.Edit,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = colors.onBackground.copy(alpha = if (dark) 0.50f else 0.45f),

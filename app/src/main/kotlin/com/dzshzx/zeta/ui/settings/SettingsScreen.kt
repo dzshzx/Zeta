@@ -20,17 +20,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.browser.BrowserActivity
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.pane.hostIcon
 import com.dzshzx.zeta.ui.setup.RemoteHostsScreen
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Theme
-import top.yukonga.miuix.kmp.icon.extended.VolumeUp
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -151,7 +147,7 @@ private fun SettingsHome(
                 item {
                     ArrowPreference(
                         title = Strings.settingsHomeAddRemote(),
-                        startAction = { SettingsIcon(MiuixIcons.Add) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.Add) },
                         onClick = { onOpenSubPage(SettingsSubPage.RemoteHosts) },
                     )
                 }
@@ -198,7 +194,7 @@ private fun SettingsHome(
                 item {
                     ArrowPreference(
                         title = Strings.settingsTitleAppearance(),
-                        startAction = { SettingsIcon(MiuixIcons.Theme) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.Theme) },
                         endActions = {
                             PreferenceValue(
                                 when (hub.darkTheme) {
@@ -224,7 +220,7 @@ private fun SettingsHome(
                     // 关着的时候，回答里的网络图片先显示成一个“加载图片”的小条，点一下才去取
                     SwitchPreference(
                         title = Strings.settingsHomeAutoLoadImages(),
-                        startAction = { SettingsIcon(MiuixIcons.Image) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.Image) },
                         checked = hub.autoLoadRemoteImages,
                         onCheckedChange = { hub.setAutoLoadRemoteImages(it) },
                     )
@@ -233,7 +229,7 @@ private fun SettingsHome(
                     // 一轮回答完了用系统的朗读引擎念出来，锁屏也接着读
                     SwitchPreference(
                         title = Strings.settingsHomeAutoRead(),
-                        startAction = { SettingsIcon(MiuixIcons.VolumeUp) },
+                        startAction = { SettingsIcon(MiuixSymbolIcons.VolumeUp) },
                         checked = hub.settings.autoReadAnswers,
                         onCheckedChange = { hub.settings.autoReadAnswers = it },
                     )

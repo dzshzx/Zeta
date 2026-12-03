@@ -14,16 +14,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.EffortGauges
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.drawnZetaIcons
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.File
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -35,10 +31,10 @@ class IconsShots : ShotTest() {
     fun icons() {
         val reference =
             listOf(
-                "Miuix 复制" to MiuixIcons.Copy,
-                "Miuix 文件" to MiuixIcons.File,
-                "Miuix 文件夹" to MiuixIcons.Folder,
-                "Miuix 搜索" to MiuixIcons.Search,
+                "Miuix 复制" to MiuixSymbolIcons.Copy,
+                "Miuix 文件" to MiuixSymbolIcons.File,
+                "Miuix 文件夹" to MiuixSymbolIcons.Folder,
+                "Miuix 搜索" to MiuixSymbolIcons.Search,
             )
         val efforts = EffortGauges.mapIndexed { level, icon -> "强度 $level" to icon }
         val all = reference + drawnZetaIcons() + efforts

@@ -35,6 +35,7 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -44,9 +45,6 @@ import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -182,12 +180,16 @@ internal fun ClaudeMcpScreen(
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Refresh,
+                MiuixSymbolIcons.Refresh,
                 Strings.setupMcpRecheck(),
                 enabled = status != null || statusError != null,
                 onClick = reload,
             )
-            IconActionButton(MiuixIcons.Add, Strings.setupMcpAdd(), onClick = { showAdd = true })
+            IconActionButton(
+                MiuixSymbolIcons.Add,
+                Strings.setupMcpAdd(),
+                onClick = { showAdd = true },
+            )
         },
         dialogs = {
             ConfigNoticeDialog(notice) { notice = null }
@@ -542,7 +544,7 @@ private fun McpServerDetail(
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Refresh,
+                MiuixSymbolIcons.Refresh,
                 Strings.setupMcpRefreshTools(),
                 enabled = !loadingTools,
                 onClick = ::loadTools,

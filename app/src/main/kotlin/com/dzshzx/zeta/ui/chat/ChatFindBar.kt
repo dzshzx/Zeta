@@ -26,6 +26,7 @@ import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.MarkdownInlineStyle
 import com.dzshzx.zeta.ui.markdown.MarkdownTone
@@ -42,8 +43,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 聊天列表在根坐标里的范围，查找跳转时据此判断命中处在不在视野里。 */
@@ -231,7 +230,7 @@ fun ChatFindBar(
                 onClick = find::next,
             )
             BarButton(
-                MiuixIcons.Close,
+                MiuixSymbolIcons.Close1,
                 Strings.chatCloseFind(),
                 enabled = true,
                 onClick = find::close,

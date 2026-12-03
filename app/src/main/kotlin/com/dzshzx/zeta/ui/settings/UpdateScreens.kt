@@ -27,6 +27,7 @@ import com.dzshzx.zeta.core.update.UpdateState
 import com.dzshzx.zeta.core.update.UpdateStep
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -36,9 +37,6 @@ import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Update
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -46,7 +44,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
     val version = BuildConfig.VERSION_NAME
-    val icon = @Composable { SettingsIcon(MiuixIcons.Info) }
+    val icon = @Composable { SettingsIcon(MiuixSymbolIcons.Info) }
     if (!updates.enabled) {
         BasicComponent(title = Strings.commonVersion(), summary = version, startAction = icon)
         return
@@ -82,7 +80,7 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
 internal fun AutoUpdateSwitch(hub: ConversationHub) {
     SwitchPreference(
         title = Strings.settingsAutoCheckUpdates(),
-        startAction = { SettingsIcon(MiuixIcons.Update) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.Update) },
         checked = hub.autoUpdateCheck,
         onCheckedChange = { hub.setAutoUpdateCheck(it) },
     )

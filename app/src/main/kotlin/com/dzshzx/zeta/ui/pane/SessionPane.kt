@@ -85,6 +85,7 @@ import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
@@ -100,18 +101,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Link
-import top.yukonga.miuix.kmp.icon.extended.More
-import top.yukonga.miuix.kmp.icon.extended.Pin
-import top.yukonga.miuix.kmp.icon.extended.Rename
-import top.yukonga.miuix.kmp.icon.extended.SelectAll
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Unpin
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val PaneHorizontalPadding = 16.dp
@@ -980,7 +969,7 @@ private fun PaneBottomBar(
         if (!searching) ArchiveToggle(showArchived, archivedCount, onShowArchived)
         Spacer(Modifier.width(8.dp))
         PaneCircleButton(
-            icon = MiuixIcons.Settings,
+            icon = MiuixSymbolIcons.Settings,
             description = Strings.sidebarSettings(),
             onClick = onOpenSettings,
         )
@@ -998,7 +987,7 @@ private fun ArchiveToggle(
         showArchived -> {
             Spacer(Modifier.width(8.dp))
             PaneCircleButton(
-                icon = MiuixIcons.Back,
+                icon = MiuixSymbolIcons.Back,
                 description = Strings.sidebarBackToAll(),
                 onClick = { onShowArchived(false) },
             )
@@ -1380,23 +1369,23 @@ private fun sessionMenu(
                     listOfNotNull(
                         MenuItem(
                             Strings.sidebarSelect(),
-                            MiuixIcons.SelectAll,
+                            MiuixSymbolIcons.SelectAll,
                             { actions().select(session) },
                         ),
                         MenuItem(
                                 Strings.sidebarCopyLink(),
-                                MiuixIcons.Link,
+                                MiuixSymbolIcons.Link,
                                 { actions().copyLink(session) },
                             )
                             .takeIf { session.sessionLink.isNotEmpty() },
                         MenuItem(
                             Strings.sidebarExport(),
-                            MiuixIcons.Download,
+                            MiuixSymbolIcons.Download,
                             { actions().export(session) },
                         ),
                         MenuItem(
                             Strings.sidebarShare(),
-                            MiuixIcons.Share,
+                            MiuixSymbolIcons.Share,
                             { actions().share(session) },
                         ),
                     ),
@@ -1406,7 +1395,7 @@ private fun sessionMenu(
                     listOf(
                         MenuItem(
                             Strings.sidebarDelete(),
-                            MiuixIcons.Delete,
+                            MiuixSymbolIcons.Delete,
                             { actions().delete(session) },
                             alert = true,
                         ),
@@ -1419,12 +1408,12 @@ private fun sessionMenu(
                 listOfNotNull(
                     MenuItem(
                         if (pinned) Strings.sidebarUnpin() else Strings.sidebarPin(),
-                        if (pinned) MiuixIcons.Unpin else MiuixIcons.Pin,
+                        if (pinned) MiuixSymbolIcons.Unpin else MiuixSymbolIcons.Pin,
                         { actions().togglePin(session) },
                     ),
                     MenuItem(
                         Strings.sidebarRename(),
-                        MiuixIcons.Rename,
+                        MiuixSymbolIcons.Rename,
                         { actions().rename(session) },
                     ),
                     MenuItem(
@@ -1442,7 +1431,7 @@ private fun sessionMenu(
                 listOf(
                     MenuItem(
                         text = Strings.componentsMore(),
-                        icon = MiuixIcons.More,
+                        icon = MiuixSymbolIcons.More,
                         children = moreEntries,
                     ),
                 ),
@@ -1608,7 +1597,7 @@ private fun SessionRowMark(status: SessionStatus?, showPin: Boolean) {
         showPin -> {
             Spacer(Modifier.width(6.dp))
             Icon(
-                imageVector = MiuixIcons.Pin,
+                imageVector = MiuixSymbolIcons.Pin,
                 contentDescription = Strings.sidebarPinnedMark(),
                 modifier = Modifier.size(16.dp),
                 tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,

@@ -51,6 +51,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import java.time.LocalDateTime
@@ -61,9 +62,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -164,7 +162,7 @@ internal fun DiagnosticsScreen(
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Refresh,
+                MiuixSymbolIcons.Refresh,
                 Strings.diagReload(),
                 enabled = !probing && !loadingFiles,
             ) {
@@ -409,7 +407,7 @@ private fun DiagLogPage(entries: List<DiagEntry>, onBack: () -> Unit) {
         onBack = onBack,
         actions = {
             IconActionButton(
-                MiuixIcons.Delete,
+                MiuixSymbolIcons.Delete,
                 Strings.diagClear(),
                 enabled = entries.isNotEmpty(),
             ) {

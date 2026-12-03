@@ -507,10 +507,9 @@ androidComponents {
 dependencies {
     implementation(libs.miuix.ui)
     implementation(libs.miuix.preference)
-    implementation(libs.miuix.icons)
+    implementation(libs.miuix.icons.symbol)
     implementation(libs.miuix.blur)
     implementation(libs.miuix.glass)
-    implementation(libs.miuix.glass.icons)
     implementation(libs.activity.compose)
     implementation(libs.androidx.lifecycle.runtime.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)

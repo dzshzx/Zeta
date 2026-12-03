@@ -27,6 +27,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowMoreMenu
@@ -34,8 +35,6 @@ import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
 import com.dzshzx.zeta.ui.components.rememberRetained
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Add
 
 private val HookEvents =
     listOf("SessionStart", "PreInvocation", "PreToolUse", "PostToolUse", "PostInvocation", "Stop")
@@ -70,7 +69,7 @@ internal fun AgyHooksScreen(
         title = Strings.setupAgyHooksTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(MiuixIcons.Add, Strings.setupAgyHookAdd()) {
+            IconActionButton(MiuixSymbolIcons.Add, Strings.setupAgyHookAdd()) {
                 editing = AgyHookDraft("", "", "user", true, "PreToolUse", "", "", 0)
             }
         },

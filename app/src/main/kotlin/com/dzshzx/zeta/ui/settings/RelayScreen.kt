@@ -30,14 +30,12 @@ import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Hide
-import top.yukonga.miuix.kmp.icon.extended.Show
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -373,7 +371,7 @@ private fun ModelPicker(
 @Composable
 private fun KeyToggle(visible: Boolean, onToggle: () -> Unit) {
     FlatIconButton(
-        icon = if (visible) MiuixIcons.Hide else MiuixIcons.Show,
+        icon = if (visible) MiuixSymbolIcons.Hide else MiuixSymbolIcons.Show,
         contentDescription = if (visible) Strings.relayKeyHide() else Strings.relayKeyShow(),
         size = 32.dp,
         iconSize = 18.dp,

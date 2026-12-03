@@ -39,13 +39,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val Whitespace = Regex("\\s+")
@@ -174,7 +173,11 @@ private fun QueuedRow(
         )
         Spacer(Modifier.width(8.dp))
         Preview(message, onClick = { onRecall(message) }, modifier = Modifier.weight(1f))
-        ActionIcon(MiuixIcons.Close, Strings.chatRemoveQueued(), colors.onBackgroundVariant) {
+        ActionIcon(
+            MiuixSymbolIcons.Close1,
+            Strings.chatRemoveQueued(),
+            colors.onBackgroundVariant,
+        ) {
             onRemove(message)
         }
     }
@@ -230,7 +233,7 @@ private fun Actions(steering: Boolean, onSteer: () -> Unit, onRemove: () -> Unit
                 onSteer,
             )
         ActionIcon(
-            MiuixIcons.Close,
+            MiuixSymbolIcons.Close1,
             Strings.chatRemoveQueued(),
             MiuixTheme.colorScheme.onBackgroundVariant,
             onRemove,

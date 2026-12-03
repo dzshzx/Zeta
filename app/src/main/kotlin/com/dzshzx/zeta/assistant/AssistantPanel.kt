@@ -90,6 +90,7 @@ import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.rememberFollowBottom
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
@@ -97,8 +98,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 拷自 Eta 的 agent/voice/ui/EtaVoicePanel.kt（GPL-3.0）：压暗与托底、进出场、唤起光效、半屏回答面板的外形
@@ -757,7 +756,7 @@ private fun ScreenToggle(removed: Boolean, colors: AssistantColors, onToggle: ()
         return
     }
     FlatIconButton(
-        icon = MiuixIcons.Close,
+        icon = MiuixSymbolIcons.Close1,
         contentDescription = Strings.assistantExcludeScreen(),
         size = 32.dp,
         iconSize = 12.dp,

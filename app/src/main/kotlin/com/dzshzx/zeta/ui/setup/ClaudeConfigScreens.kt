@@ -61,6 +61,7 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
@@ -78,10 +79,6 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Copy
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 
@@ -387,7 +384,7 @@ private fun DocumentEditorMenu(
                     listOf(
                         MenuItem(
                             text = Strings.markdownCopyAll(),
-                            icon = MiuixIcons.Copy,
+                            icon = MiuixSymbolIcons.Copy,
                             enabled = !loading && canCopy,
                             onClick = onCopy,
                         ),
@@ -408,7 +405,7 @@ private fun DocumentEditorMenu(
                         listOf(
                             MenuItem(
                                 text = deleteTitle,
-                                icon = MiuixIcons.Delete,
+                                icon = MiuixSymbolIcons.Delete,
                                 enabled = !loading && !saving,
                                 alert = true,
                                 onClick = onDelete,
@@ -530,7 +527,7 @@ private fun DocumentCardHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = MiuixIcons.Notes,
+            imageVector = MiuixSymbolIcons.Notes,
             contentDescription = null,
             modifier = Modifier.size(18.dp),
             tint = colors.primary,

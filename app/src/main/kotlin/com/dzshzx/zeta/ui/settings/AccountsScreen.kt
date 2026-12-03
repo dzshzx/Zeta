@@ -39,14 +39,12 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ContactsBook
-import top.yukonga.miuix.kmp.icon.extended.Edit
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -112,7 +110,7 @@ internal fun AccountsEntry(
     ArrowPreference(
         title = Strings.settingsAccountsTitle(),
         summary = entrySummary(backend, ready, account),
-        startAction = { SettingsIcon(MiuixIcons.ContactsBook, enabled = ready) },
+        startAction = { SettingsIcon(MiuixSymbolIcons.ContactsBook, enabled = ready) },
         endActions = {
             // 在用中转时没有订阅额度，也不显示上一个账号留下的数
             if (ready && account?.loggedIn == true && quota.subscribed && headline != null) {
@@ -440,7 +438,7 @@ private fun RelaysGroup(
                         if (relay.current)
                             PreferenceValue(Strings.commonCurrent(), clickable = false)
                         FlatIconButton(
-                            icon = MiuixIcons.Edit,
+                            icon = MiuixSymbolIcons.Edit,
                             contentDescription = Strings.settingsRelaysEdit(relay.name),
                             size = 36.dp,
                             iconSize = 20.dp,

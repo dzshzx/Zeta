@@ -41,6 +41,7 @@ import com.dzshzx.zeta.core.str
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.rememberRetained
@@ -52,11 +53,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.preference.CheckboxPreference
 import top.yukonga.miuix.kmp.preference.RadioButtonLocation
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
@@ -216,10 +212,10 @@ fun TurnActionButtons(
     if (turn === turns.last && (conversation.busy || conversation.rewinding)) return
     val enabled = conversation.canRewind && actions.editing == null
     if (turn.user.rewindable) {
-        ActionButton(MiuixIcons.Refresh, Strings.composerRegenerate(), enabled) {
+        ActionButton(MiuixSymbolIcons.Refresh, Strings.composerRegenerate(), enabled) {
             actions.askRegenerate(turn)
         }
-        ActionButton(MiuixIcons.Delete, Strings.composerDeleteTurn(), enabled) {
+        ActionButton(MiuixSymbolIcons.Delete, Strings.composerDeleteTurn(), enabled) {
             actions.askDelete(turn)
         }
     }
@@ -280,7 +276,7 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            MiuixIcons.Edit,
+            MiuixSymbolIcons.Edit,
             contentDescription = null,
             modifier = Modifier.size(14.dp),
             tint = colors.primary,
@@ -304,7 +300,7 @@ fun EditStrip(turn: Turn, onCancel: () -> Unit, modifier: Modifier = Modifier) {
             modifier = Modifier.weight(1f),
         )
         ActionIcon(
-            MiuixIcons.Close,
+            MiuixSymbolIcons.Close1,
             Strings.composerCancelEdit(),
             colors.onBackgroundVariant,
             onCancel,

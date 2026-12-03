@@ -15,11 +15,10 @@ import com.dzshzx.zeta.core.setIdleMinutes
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
 import com.dzshzx.zeta.ui.setup.runConfig
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Timer
 
 /** 「闲置超时」可选的几档（分钟），0 是不自动结束。 */
 private val IdleChoices = listOf(5, 10, 30, 60, 120, 0)
@@ -46,7 +45,7 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
         startAction = {
-            SettingsIcon(MiuixIcons.Timer, enabled = current != null)
+            SettingsIcon(MiuixSymbolIcons.Timer, enabled = current != null)
         },
         items = choices.map(::idleLabel),
         selectedIndex = choices.indexOf(current).coerceAtLeast(0),

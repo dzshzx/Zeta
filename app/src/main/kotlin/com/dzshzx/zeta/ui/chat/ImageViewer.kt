@@ -77,6 +77,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LocalInGlassTopBar
 import com.dzshzx.zeta.ui.components.miuix.LocalPageBackdrop
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PageBlurHost
 import com.dzshzx.zeta.ui.components.miuix.bottomBarGlass
 import com.dzshzx.zeta.ui.components.miuix.pageBlurSource
@@ -90,10 +91,6 @@ import top.yukonga.miuix.kmp.basic.TopAppBarDefaults
 import top.yukonga.miuix.kmp.glass.GlassFloatingToolbar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
 import top.yukonga.miuix.kmp.glass.GlassTopAppBarDefaults
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 
@@ -228,7 +225,7 @@ private fun ViewerTopBar(title: String, onBack: () -> Unit) {
             navigationIcon = {
                 CompositionLocalProvider(LocalInGlassTopBar provides true) {
                     IconActionButton(
-                        MiuixIcons.Glass.ChevronBackward,
+                        MiuixSymbolIcons.ChevronBackward,
                         Strings.chatBack(),
                         onClick = onBack,
                     )
@@ -276,10 +273,10 @@ private fun ViewerBottomBar(pager: PagerState, ref: ImageRef, bytes: ByteArray?)
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                BarAction(MiuixIcons.Download, Strings.chatSaveToGallery(), export != null) {
+                BarAction(MiuixSymbolIcons.Download, Strings.chatSaveToGallery(), export != null) {
                     export?.let(exporter::save)
                 }
-                BarAction(MiuixIcons.Share, Strings.chatShare(), export != null) {
+                BarAction(MiuixSymbolIcons.Share, Strings.chatShare(), export != null) {
                     export?.let(exporter::share)
                 }
             }

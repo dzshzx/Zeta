@@ -56,13 +56,12 @@ import com.dzshzx.zeta.ui.chat.workIcon
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.miuix.LocalLongPressMenuEnabled
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Image
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 // 回答面板里的几样照 Eta 浮窗里的对话（GPL-3.0）：用户气泡的外形和配色拷自 ui/components/ChatMessageItem.kt
@@ -319,7 +318,7 @@ internal fun ScreenThumbnail(thumbnail: ImageBitmap?, colors: AssistantColors) {
             )
         } else {
             Icon(
-                MiuixIcons.Image,
+                MiuixSymbolIcons.Image,
                 contentDescription = null,
                 modifier = Modifier.size(14.dp),
                 tint = colors.inputTertiary,

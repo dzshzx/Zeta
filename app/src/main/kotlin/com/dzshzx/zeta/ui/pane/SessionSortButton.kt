@@ -13,10 +13,8 @@ import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconMenuButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Sort
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 排序按钮见方的边长：比分组标题那一行矮，放进去不撑高标题。 */
@@ -82,7 +80,7 @@ internal fun SessionSortButton(
             ReorderToggleButton(active = reordering, onClick = onToggleReorder)
         }
         IconMenuButton(
-            icon = MiuixIcons.Sort,
+            icon = MiuixSymbolIcons.Sort1,
             contentDescription = Strings.sidebarSort(),
             entries = entries,
             size = SortButtonSize,
@@ -97,7 +95,7 @@ internal fun SessionSortButton(
 private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     FlatIconButton(
-        icon = if (active) MiuixIcons.Ok else ZetaIcons.Reorder,
+        icon = if (active) MiuixSymbolIcons.Ok else ZetaIcons.Reorder,
         contentDescription = if (active) Strings.commonDone() else Strings.sidebarReorder(),
         size = SortButtonSize,
         iconSize = SortIconSize,

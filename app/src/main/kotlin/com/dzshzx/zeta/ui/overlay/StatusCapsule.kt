@@ -92,6 +92,7 @@ import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.phone.TouchMark
 import com.dzshzx.zeta.phone.VirtualScreen
 import com.dzshzx.zeta.ui.components.miuix.CompactButton
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.pingPong
@@ -101,11 +102,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.SinkFeedback
 import top.yukonga.miuix.kmp.utils.pressable
@@ -496,23 +492,23 @@ private fun ActionRow(focus: OverlayFocus, phase: OverlayPhase, onSupplement: ()
         // 外部客户端没有一轮对话可补充
         if (focus.inZeta)
             CapsuleAction(
-                MiuixIcons.Edit,
+                MiuixSymbolIcons.Edit,
                 Strings.overlaySupplement(),
                 colors.onBackground,
                 onSupplement,
             )
         when (phase) {
             OverlayPhase.RUNNING ->
-                CapsuleAction(MiuixIcons.Pause, Strings.overlayPause(), colors.onBackground) {
+                CapsuleAction(MiuixSymbolIcons.Pause, Strings.overlayPause(), colors.onBackground) {
                     focus.pause()
                 }
             // 点了暂停的就继续；接管着的交还给 Claude
             OverlayPhase.PAUSED ->
-                CapsuleAction(MiuixIcons.Play, Strings.overlayResume(), colors.primary) {
+                CapsuleAction(MiuixSymbolIcons.Play, Strings.overlayResume(), colors.primary) {
                     focus.resume()
                 }
             OverlayPhase.CONTROLLING ->
-                CapsuleAction(MiuixIcons.Play, Strings.overlayHandBack(), colors.primary) {
+                CapsuleAction(MiuixSymbolIcons.Play, Strings.overlayHandBack(), colors.primary) {
                     focus.resumeAuto()
                 }
             OverlayPhase.FINISHED -> Unit
@@ -614,7 +610,7 @@ private fun TitlePill(title: String, onClick: () -> Unit) {
             modifier = Modifier.weight(1f, fill = false),
         )
         Icon(
-            MiuixIcons.ChevronForward,
+            MiuixSymbolIcons.ChevronForward,
             contentDescription = null,
             modifier = Modifier.size(13.dp),
             tint = colors.onBackgroundVariant,

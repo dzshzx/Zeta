@@ -93,6 +93,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -108,13 +109,6 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Edit
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Image
-import top.yukonga.miuix.kmp.icon.extended.Mic
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 权限模式的值和按界面语言的名字；每次取时出字，界面语言变了也对。 */
@@ -446,7 +440,7 @@ private fun ComposerAttachments(
                 folder = AttachedPaths.isFolder(file.path.orEmpty()),
             ) {
                 FlatIconButton(
-                    icon = MiuixIcons.Close,
+                    icon = MiuixSymbolIcons.Close1,
                     contentDescription = Strings.composerRemove(),
                     size = 22.dp,
                     iconSize = 14.dp,
@@ -540,7 +534,7 @@ private fun RemovableThumbnail(
     Box(modifier) {
         Box(Modifier.size(64.dp).clip(RoundedCornerShape(ZetaCorner.M))) { content() }
         FlatIconButton(
-            icon = MiuixIcons.Close,
+            icon = MiuixSymbolIcons.Close1,
             contentDescription = Strings.composerRemove(),
             size = 20.dp,
             iconSize = 13.dp,
@@ -623,19 +617,23 @@ private fun attachMenu(
         MenuEntry(
             items =
                 listOfNotNull(
-                    MenuItem(Strings.composerMenuImages(), MiuixIcons.Image, onPickImages),
+                    MenuItem(Strings.composerMenuImages(), MiuixSymbolIcons.Image, onPickImages),
                     MenuItem(Strings.composerMenuCamera(), ZetaIcons.Camera, onTakePhoto),
                     MenuItem(Strings.composerMenuFiles(), ZetaIcons.Paperclip, onPickFiles),
                     onPickFolder?.let {
-                        MenuItem(Strings.composerMenuFolder(), MiuixIcons.Folder, it)
+                        MenuItem(Strings.composerMenuFolder(), MiuixSymbolIcons.Folder, it)
                     },
-                    MenuItem(Strings.composerMenuEnterPath(), MiuixIcons.Edit, onEnterPath),
+                    MenuItem(Strings.composerMenuEnterPath(), MiuixSymbolIcons.Edit, onEnterPath),
                 ),
         ),
         MenuEntry(
             items =
                 listOf(
-                    MenuItem(Strings.composerMenuPrompts(), MiuixIcons.Favorites, onOpenPrompts),
+                    MenuItem(
+                        Strings.composerMenuPrompts(),
+                        MiuixSymbolIcons.Favorites,
+                        onOpenPrompts,
+                    ),
                 ),
         ),
     )
@@ -791,7 +789,7 @@ private fun SendFaceIcon(shown: SendFace, talking: Boolean, canSend: Boolean) {
     Icon(
         imageVector =
             when (shown) {
-                SendFace.Mic -> MiuixIcons.Mic
+                SendFace.Mic -> MiuixSymbolIcons.Mic
                 SendFace.Stop -> ZetaIcons.Stop
                 SendFace.Send -> ZetaIcons.ArrowUp
             },

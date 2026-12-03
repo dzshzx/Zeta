@@ -44,8 +44,6 @@ import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.glass.GlassTopAppBar
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.glass.ChevronBackward
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -223,7 +221,7 @@ private fun MiuixPageTopBar(
             navigationIcon = {
                 if (onBack != null) {
                     IconActionButton(
-                        MiuixIcons.Glass.ChevronBackward,
+                        MiuixSymbolIcons.ChevronBackward,
                         Strings.commonBack(),
                         onClick = onBack,
                     )
