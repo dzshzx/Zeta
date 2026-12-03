@@ -17,11 +17,7 @@ private val SuccessGreen = Color(0xFF34A853)
 // 半透明的中性底：盖在任何底色上都只压暗（深色下提亮）一点，用于输入栏里的小块、代码块、引用条这类浅浅的填充。
 // Miuix 的配色里只有实色的容器色，这几档按正文色的透明度给。
 
-/** 最浅的一档（4%）。 */
-val Colors.fill4: Color
-    get() = onBackground.copy(alpha = 0.04f)
-
-/** 浅的一档（8%），代码块、行内代码的底。 */
+/** 浅的一档（8%）：小胶囊、下拉胶囊、输入栏的圆按钮、代码块和行内代码的底。 */
 val Colors.fill8: Color
     get() = onBackground.copy(alpha = 0.08f)
 
