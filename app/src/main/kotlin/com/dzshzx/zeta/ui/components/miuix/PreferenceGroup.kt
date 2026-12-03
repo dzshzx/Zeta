@@ -134,8 +134,7 @@ fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = nu
                     FlatIconButton(
                         icon = MiuixSymbolIcons.Refresh,
                         contentDescription = Strings.commonRetry(),
-                        size = 36.dp,
-                        iconSize = 20.dp,
+                        size = IconButtonSize.Medium,
                         onClick = retry,
                     )
                 }
