@@ -19,6 +19,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
 import com.dzshzx.zeta.core.IntakeSource
 import com.dzshzx.zeta.core.Uploads
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.hub.ComposerHubBridge
 import com.dzshzx.zeta.core.hub.FakeComposerBridge
 import com.dzshzx.zeta.core.offerIntake
@@ -159,12 +160,12 @@ class ComposerPhotosTest : ShotTest() {
             )
         }
         val shown = Regex(Regex.escape(NAME))
-        compose.waitUntil(10_000) { thumbnails(shown) == 1 }
+        awaitMain(10_000) { thumbnails(shown) == 1 }
 
         compose.onNodeWithContentDescription(NAME).performClick()
-        compose.waitUntil(10_000) { viewerOpen() }
+        awaitMain(10_000) { viewerOpen() }
         backInViewer()
-        compose.waitUntil(10_000) { !viewerOpen() }
+        awaitMain(10_000) { !viewerOpen() }
         assertEquals("返回后缩略图还在输入栏", 1, thumbnails(shown))
 
         val path = bridge.uploaded.poll(10, TimeUnit.SECONDS)!!
@@ -196,7 +197,7 @@ class ComposerPhotosTest : ShotTest() {
         val (shot, photo) = camera.requests.poll(10, TimeUnit.SECONDS)!!
         app.contentResolver.openOutputStream(photo)!!.use { it.write(png()) }
         compose.runOnUiThread { camera.dispatchResult(shot, true) }
-        compose.waitUntil(10_000) { thumbnails(taken) == 1 }
+        awaitMain(10_000) { thumbnails(taken) == 1 }
         val path = bridge.uploaded.poll(10, TimeUnit.SECONDS)!!
         assertEquals(photo.lastPathSegment, path.substringAfterLast('/'))
 

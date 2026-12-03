@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performScrollToNode
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitCore
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.conv.artifactInfoOf
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
@@ -107,7 +108,7 @@ class ArtifactsFlowTest : ShotTest() {
 
         // 文档：整篇打开，滚到底看得到末行；返回回到产物页
         compose.onNodeWithText("implementation_plan.md").performClick()
-        compose.waitUntil(10_000) { shown("step 1 of the plan", 1, substring = true) }
+        awaitMain(10_000) { shown("step 1 of the plan", 1, substring = true) }
         compose
             .onNode(
                 hasScrollToNodeAction() and
@@ -117,23 +118,23 @@ class ArtifactsFlowTest : ShotTest() {
         compose.onNodeWithText("ZETA-END", substring = true).assertExists()
         assertEquals("implementation_plan.md", core.next("chat.artifact_read").str("name"))
         back()
-        compose.waitUntil(10_000) { !shown("ZETA-END", 1, substring = true) }
+        awaitMain(10_000) { !shown("ZETA-END", 1, substring = true) }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))
 
         // 图片：经 sessions.image 取到，点开看大图；返回回到产物页，再返回回到聊天页
-        compose.waitUntil(10_000) {
+        awaitMain(10_000) {
             compose
                 .onAllNodesWithContentDescription(Strings.chatImage())
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
         compose.onNodeWithText("mockup.png").performClick()
-        compose.waitUntil(10_000) { viewerOpen() }
+        awaitMain(10_000) { viewerOpen() }
         back()
-        compose.waitUntil(10_000) { !viewerOpen() }
+        awaitMain(10_000) { !viewerOpen() }
         assertTrue(shown(Strings.chatArtifactsTitle(), 1))
         back()
-        compose.waitUntil(10_000) { !shown(Strings.chatArtifactsTitle(), 1) }
+        awaitMain(10_000) { !shown(Strings.chatArtifactsTitle(), 1) }
         compose.onAllNodesWithText("trace.bin").assertCountEquals(0)
         compose.onNodeWithText("Artifacts ready.").assertExists()
     }

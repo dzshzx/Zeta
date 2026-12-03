@@ -9,6 +9,7 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.core.awaitCore
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
 import com.dzshzx.zeta.shots.ShotTest
@@ -46,7 +47,7 @@ class ChatCoreImagesTest : ShotTest() {
     }
 
     private fun awaitPicture() {
-        compose.waitUntil(20_000) {
+        awaitMain(20_000) {
             compose
                 .onAllNodesWithContentDescription(Strings.chatImage())
                 .fetchSemanticsNodes()
