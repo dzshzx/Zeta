@@ -55,15 +55,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
@@ -99,9 +94,6 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.floatSurface
-import com.dzshzx.zeta.ui.components.pingPong
-import com.dzshzx.zeta.ui.components.rememberIndicatorClock
-import com.dzshzx.zeta.ui.components.turn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -378,7 +370,7 @@ private fun CapsuleHeader(
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        PhaseIndicator(phase, accent.value)
+        StatusMark(phaseMark(phase), StatusMarkSize.Compact)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             StepText(step)
@@ -520,45 +512,14 @@ private fun ActionRow(focus: OverlayFocus, phase: OverlayPhase, onSupplement: ()
     }
 }
 
-/** 运行中是转动的弧形光点，其余阶段是对应的状态记号：暂停等你、你在接管、完成；只在运行时持有帧动画。 */
-@Composable
-private fun PhaseIndicator(phase: OverlayPhase, accent: Color) {
-    val size = 14.dp
-    val mark =
-        when (phase) {
-            OverlayPhase.PAUSED -> StatusMarkKind.AwaitingUser
-            OverlayPhase.CONTROLLING -> StatusMarkKind.UserControl
-            OverlayPhase.FINISHED -> StatusMarkKind.Done
-            OverlayPhase.RUNNING -> null
-        }
-    if (mark != null) {
-        StatusMark(mark, StatusMarkSize.Compact)
-        return
+/** 胶囊标题行前的状态记号：运行中、暂停等你、你在接管、完成。 */
+private fun phaseMark(phase: OverlayPhase): StatusMarkKind =
+    when (phase) {
+        OverlayPhase.RUNNING -> StatusMarkKind.Running
+        OverlayPhase.PAUSED -> StatusMarkKind.AwaitingUser
+        OverlayPhase.CONTROLLING -> StatusMarkKind.UserControl
+        OverlayPhase.FINISHED -> StatusMarkKind.Done
     }
-    // 转圈和中间圆点的呼吸共用一个时钟，只在绘制阶段读
-    val clock = rememberIndicatorClock()
-    Box(
-        Modifier.size(size)
-            .graphicsLayer { rotationZ = turn(clock.value, 1100) }
-            .drawBehind {
-                val radius = this.size.minDimension / 2f
-                val center = Offset(radius, radius)
-                drawCircle(accent.copy(alpha = 0.18f), radius)
-                drawArc(
-                    brush = Brush.sweepGradient(listOf(Color.Transparent, accent), center),
-                    startAngle = 0f,
-                    sweepAngle = 300f,
-                    useCenter = false,
-                    style = Stroke(radius * 0.34f, cap = StrokeCap.Round),
-                )
-                drawCircle(
-                    accent.copy(alpha = pingPong(clock.value, 900, 0.55f, 1f)),
-                    radius * 0.26f,
-                    center,
-                )
-            },
-    )
-}
 
 /** 思考尾句：单行，从左边裁掉旧内容，最新的字始终看得见。 流式增量只换文字不做逐字动画；这一行出现、消失只淡入淡出，高度不变，胶囊不会上下跳。 */
 @Composable
