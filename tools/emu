@@ -206,7 +206,9 @@ start() { # start [<登记的名字> <进程号>]
   for ((i = 0; i < 180; i++)); do booted && break; sleep 1; done
   booted || { echo "模拟器 3 分钟没开机完成，看 $dir/zeta-emu.log" >&2; exit 1; }
   if ! is_root; then
-    adb root >/dev/null
+    # 刚开机时 adbd 切 root 要重启自己，adb root 常以「unable to connect for root: closed」非零退出，其实已经在切了；
+    # 不看它的退出码，以下面的 is_root 为准
+    adb root >/dev/null 2>&1 || true
     for ((i = 0; i < 30; i++)); do is_root && break; sleep 1; done
     is_root || { echo "adbd 切不成 root" >&2; exit 1; }
   fi
