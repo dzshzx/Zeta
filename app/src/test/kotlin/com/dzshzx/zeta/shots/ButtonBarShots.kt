@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -18,7 +19,7 @@ import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 按钮栏样板：上半是页面、卡片上的（Miuix 普通文字按钮），下半是玻璃面板上的（玻璃按钮）；各画角色、忙碌、禁用、单个整宽；页面上另画窄栏里的四个并排。 */
+/** 按钮栏样板：上半是页面、卡片上的（Miuix 普通文字按钮），下半是玻璃面板上的（玻璃按钮）；各画角色、忙碌、禁用、单个整宽；页面上另画侧栏多选那样窄栏里的四个并排。 */
 class ButtonBarShots : ShotTest() {
     @Test
     fun buttonBar() {
@@ -72,6 +73,7 @@ private fun Samples(narrow: Boolean) {
                 ButtonBarAction("导出") {},
                 ButtonBarAction("结束", enabled = false) {},
                 ButtonBarAction("删除", role = ButtonRole.Destructive) {},
+                modifier = Modifier.width(NarrowPaneRow),
             )
     }
 }
@@ -84,3 +86,6 @@ private fun Label(text: String) {
         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
     )
 }
+
+/** 侧栏多选底部那一排在最窄的手机上的宽度：360dp 宽的屏幕上侧栏占 84%，再减去左右留白。 */
+private val NarrowPaneRow = 270.dp
