@@ -49,7 +49,7 @@ fun statusColor(tone: StatusTone, colors: Colors): Color =
         StatusTone.Warning,
         StatusTone.AwaitingUser -> WarningBright
         StatusTone.Neutral -> colors.onSurfaceVariantActions
-        StatusTone.Disabled -> colors.disabledOnSecondaryVariant
+        StatusTone.Disabled -> disabledColor(colors)
         StatusTone.UserControl -> colors.accentPurple
     }
 
@@ -77,6 +77,14 @@ fun statusColor(tone: StatusTone?, plain: Color): Color = tone?.let { statusColo
 @Composable
 fun statusTextColor(tone: StatusTone?, plain: Color): Color =
     tone?.let { statusTextColor(it) } ?: plain
+
+/**
+ * 停用要比中性（[Colors.onSurfaceVariantActions]，浅色 40% 黑、深色 40% 白）更暗更淡。浅色下 Miuix 的禁用灰 #B2B2B2
+ * 正好更淡；深色下它是实色 #707170，比 40% 白还亮，改用 25% 白。
+ */
+private fun disabledColor(colors: Colors): Color =
+    if (colors.isDark) colors.onSurfaceVariantActions.copy(alpha = 0.25f)
+    else colors.disabledOnSecondaryVariant
 
 // 警告色：Miuix 的配色里没有「警告」这一槽。图形和深色下的字用亮橙；浅色下亮橙当字在白底上读不清（约 2.4:1），
 // 字换成压暗的琥珀色（白底上约 4.9:1）。
