@@ -58,6 +58,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.FoldEnter
 import com.dzshzx.zeta.ui.components.FoldExit
 import com.dzshzx.zeta.ui.components.FoldResize
+import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
@@ -454,26 +455,18 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
 fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
     if (item.error || item.code == "noticeHookContext") {
-        // 出错提示和 hook 原文都是又长又分行的块：靠左、可选中；出错的另加红色底
-        val shape = RoundedCornerShape(14.dp)
-        val boxed =
-            if (item.error)
-                Modifier.clip(shape)
-                    .background(colors.error.copy(alpha = 0.08f), shape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            else Modifier
+        // 出错提示和 hook 原文都是又长又分行的块：靠左、可选中；出错的是出错提示块
         SelectionContainer(
             modifier = modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp),
         ) {
-            Text(
-                text = item.said(),
-                style =
-                    if (item.error)
-                        MiuixTheme.textStyles.body2.copy(fontSize = 13.sp, lineHeight = 19.sp)
-                    else MiuixTheme.textStyles.footnote1,
-                color = if (item.error) colors.error else colors.onBackgroundVariant,
-                modifier = Modifier.fillMaxWidth().then(boxed),
-            )
+            if (item.error) NoticeBlock(item.said(), StatusTone.Error)
+            else
+                Text(
+                    text = item.said(),
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                    modifier = Modifier.fillMaxWidth(),
+                )
         }
     } else {
         Box(
