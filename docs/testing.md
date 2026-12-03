@@ -72,10 +72,10 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 - 脚本运行目录为 `build/phone-run/<时间>`，可用 `vd <命令>`、`android '<命令>'` 以及 `$PKG`、`$DISPLAY_ID`、`$ZETA_ROOT`。回归脚本放在 `tools/phone-tests/`，放进去就是成套验收的一项（见下文）；测量、截图工具放 `tools/phone-probes/`。两处都可先 `source tools/phone-tests/lib.sh` 复用 `send`、`find_log`、`wait_result`、`HOSTS` 等工具函数。设备脚本只验第 2 层的系统接线（见「测试分层」），能在 Go 或 Robolectric 里测的断言不写进脚本。
 
 ### 几个专项脚本
-- **远程主机**：`tools/phone-tests/remote-host.sh`（经 Debian 的 OpenSSH 连 `127.0.0.1:8022`，验应用经 su 在 chroot 里起 ssh）、`remote-direct.sh`（直连，验密钥存进 AndroidKeyStore、冷启动后解密直连）、`remote-network-change.sh`（模拟器开关飞行模式，验系统的网络回调让 Zeta 关掉主连接）。重连、同一托管进程这些由 `hub/remote_e2e_linux_test.go` 等 Go 端到端测试管。把设备自己的回环 sshd 当远程主机的脚本只在模拟器上跑，`lib.sh` 的回环辅助函数在手机上直接退出：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。
+- **远程主机**：仪器测试 `RemoteHostTest`（经 Debian 的 OpenSSH 连 `127.0.0.1:8022`，验应用经 su 在 chroot 里起 ssh）、`RemoteDirectTest`（直连，验密钥存进 AndroidKeyStore、冷启动后解密直连）、`RemoteNetworkChangeTest`（模拟器开关飞行模式，验系统的网络回调让 Zeta 关掉主连接）。重连、同一托管进程这些由 `hub/remote_e2e_linux_test.go` 等 Go 端到端测试管。把设备自己的回环 sshd 当远程主机只在模拟器上做（仪器测试只在模拟器上跑）：手机 Debian 的 sshd 与 `authorized_keys` 是用户在用的。
 - **三条链路的延迟**：`tools/phone-probes/remote-latency.sh`（经 `core/diag/LatencyBench` 测量；手机上的远程链路用真实主机，`LATENCY_ALIAS`；`NETWORK=cellular` 仅手机测蜂窝，带 10 分钟恢复 Wi-Fi 兜底，勿在用户使用手机时运行）。
 - **流式输出性能**：`tools/phone-probes/stream-cpu.sh`、`tool-wait-cpu.sh`（同一设备交替跑改动前后对比，模拟正式版加 `ZETA_R8=1`；帧率看真机，模拟器受 GPU 模拟限制约 25 fps）。
-- **zeta-hub 子进程意外退出**：`tools/phone-tests/hub-exit.sh`（只在模拟器上跑测试版，经 root `kill -9` 子进程，验应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用）。连续启动失败的计数、运行日志和诊断页由 `ZetaHubClientTest`、`HubExitLogLinesTest`、`HubExitsPageTest` 管。
+- **zeta-hub 子进程意外退出**：仪器测试 `HubExitTest`（经 root `kill -9` 子进程，验应用进程跟着退出、系统把应用重新拉起、无障碍服务仍启用）。连续启动失败的计数、运行日志和诊断页由 `ZetaHubClientTest`、`HubExitLogLinesTest`、`HubExitsPageTest` 管。
 
 ### 验收测试
 - 用法：`ZETA_PHONE_OWNER=<任务名> tools/acceptance [--all | --list | 项目名…]`，只在模拟器上跑。`tools/phone-tests/` 下的每个脚本是一项（名字以 `lib.sh` 结尾的是共用函数库，不算），项目名是去掉 `.sh` 的文件名；`devicetest/` 里的每个仪器测试类（文件名以 `Test.kt` 结尾）也是一项，项目名是类名去掉 `Test` 的短横线写法（`LocalChatTest` 是 `local-chat`），同名的脚本和测试类不能并存。规则表里改了仪器测试类只影响它那一项，改了 `devicetest/` 的辅助库和构建配置影响全部仪器测试类。其中 `local-chat`（本机 Debian 对话：假 Claude 答三轮，其中一轮真调手机工具）是所有对话主干改动都跑的一项。
@@ -89,9 +89,9 @@ ZETA_PHONE_OWNER=<任务名> [ZETA_DEVICE=phone [ZETA_ALLOW_PHONE_MAIN=1]] tools
 
 ### 升级测试
 - 数据能不能被新版本读出来，由固定样例测：`hub/settings/testdata/upgrade-v0.7.35/` 是上一个正式版写出的 `zeta.json`、`zeta_drafts.json`、`pinned` 与 `zeta.xml`，Go 的 `TestReadsDataFromPreviousRelease`、`TestReadsPinsFromPreviousRelease` 和 Robolectric 的 `UpgradeFixtureTest` 读它核对五类数据。动了存在设备上的数据的格式时，在样例里补上对应的字段和断言；发了新的正式版、旧格式不再需要兼容时，换成新版本写出的样例。
-- 设备脚本只验覆盖安装这件系统行为。用法：`tools/tag-apk && ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/upgrade.sh`，只在模拟器上跑。
-- 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时 worktree 里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让脚本从别的 tag 升级。
-- 脚本先装上一个正式版，覆盖安装当前构建，核对数据目录里的记号文件内容和所有者不变，uid、通知权限、数字助理角色、无障碍服务都还在，新版本能冷启动。换装时被系统拿掉的无障碍服务只追加回测试版这一项。
+- 仪器测试 `UpgradeTest` 只验覆盖安装这件系统行为。用法：`ZETA_PHONE_OWNER=<任务名> tools/devicetest UpgradeTest`，`tools/devicetest` 跑它（或跑全部）时自己经 `tools/tag-apk` 准备上一个正式版的包并推到模拟器上（设备上已有同一份就不再推）。
+- 「上一个正式版」是当前提交之前最近一个 `vX.Y.Z` tag 的代码按测试版构建的包：模拟器上只有测试版，正式版签名不同、不能和测试版互相覆盖安装。`tools/tag-apk [vX.Y.Z]` 在临时 worktree 里按 tag 构建，缓存到 `~/.cache/zeta/tag-apk/<tag>.apk`（同一个 tag 只编一次），打印路径；`ZETA_UPGRADE_FROM=vX.Y.Z` 让测试从别的 tag 升级。
+- 测试先装上一个正式版，覆盖安装当前构建（测试包自己给自己插桩，换装测试版不结束测试进程），核对数据目录里的记号文件内容和所有者不变，uid、通知权限、数字助理角色、无障碍服务都还在，新版本能冷启动。换装时被系统拿掉的无障碍服务只追加回测试版这一项。
 
 ### 假 Claude 与 Haiku 默认测试模型
 - **假 Claude**：仅验证界面、胶囊、通知、悬浮层、结果卡片或手机工具调用结果时，在脚本中先运行 `vd fake <剧本>`，测试版会改用 `tools/fake-claude/fake-claude.sh` 按剧本回复（支持文字、思考、真调手机工具、等批准、等 `vd fake --mark <名>` 标记、报错与打断），不写会话记录；`vd stop` 自动清理恢复，正式版永远用真 Claude。样例见 `tools/phone-tests/fake/`；升级 Claude Code 后跑 `FakeClaudeContractTest` 核对协议一致性。
