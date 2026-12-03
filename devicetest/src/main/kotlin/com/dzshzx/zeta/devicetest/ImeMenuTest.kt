@@ -6,6 +6,7 @@ import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.Keyboard
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
@@ -35,7 +36,7 @@ class ImeMenuTest {
         val input = Zeta.composer()
         waitUntil("开始时键盘是收着的", 5_000) { !Keyboard.visible() }
         val low = waitFor("主屏上出现输入栏的 + 号", 10_000) { plusY() }
-        input.click()
+        input.tap("输入框")
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
         // 等 + 号上移并停稳（键盘弹出的动画走完）再点：动画途中点的位置跟不上它
         var last: Int? = null
@@ -43,13 +44,13 @@ class ImeMenuTest {
             val y = plusY()
             (y != null && y < low && y == last).also { last = y }
         }
-        Device.ui.findObject(plus()).click()
+        Device.ui.findObject(plus()).tap("+ 号")
         waitUntil("附件菜单弹出来", 10_000) { Device.ui.hasObject(menuItem()) }
         assertTrue("点 + 号后键盘收起了", Keyboard.shown())
 
         // 收尾：返回键先收菜单、再收键盘
         waitUntil("菜单和键盘都收起", 10_000, pollMs = 0) {
-            Device.ui.pressBack()
+            Device.back()
             within("按返回键后菜单和键盘都收起", 2_000) {
                 !Device.ui.hasObject(menuItem()) && !Keyboard.visible()
             }

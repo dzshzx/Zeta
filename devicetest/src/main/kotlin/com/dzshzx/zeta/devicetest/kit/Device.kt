@@ -9,6 +9,7 @@ import android.util.Log
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.Configurator
 import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.UiObject2
 import kotlin.concurrent.thread
 
 /**
@@ -110,6 +111,13 @@ object Device {
     /** shell 里的单引号字符串。 */
     fun q(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
 
+    /** 按返回键，写进 trace。 */
+    fun back() {
+        val began = SystemClock.uptimeMillis()
+        ui.pressBack()
+        trace("按", began, "返回键")
+    }
+
     /** 截主屏存到设备上的 [path]（PNG）。 */
     fun screenshot(path: String) {
         run("screencap -p > ${q(path)}")
@@ -137,6 +145,13 @@ fun <T : Any> waitFor(what: String, timeoutMs: Long, pollMs: Long = 200, probe: 
 /** 等 [condition] 成立，见 [waitFor]。 */
 fun waitUntil(what: String, timeoutMs: Long, pollMs: Long = 200, condition: () -> Boolean) {
     waitFor(what, timeoutMs, pollMs) { if (condition()) Unit else null }
+}
+
+/** 点这个控件（UiObject2.click，同步注入），[what] 写进 trace。 */
+fun UiObject2.tap(what: String) {
+    val began = SystemClock.uptimeMillis()
+    click()
+    trace("点", began, what)
 }
 
 /** 每条 shell 命令、每次等待的用时打到 logcat（标签 ZetaDeviceTest），慢在哪一步看这里：`adb logcat -s ZetaDeviceTest`。 */

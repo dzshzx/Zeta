@@ -47,6 +47,7 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
             description.getAnnotation(ColdStart::class.java)
                 ?: description.testClass?.getAnnotation(ColdStart::class.java)
         if (!started) Clean.reset(ui = false) // 上一次运行半路没了留下的
+        if (!started) Device.sh(ANIMATIONS)
         HubPrefs.baseline("backend" to "local")
         when {
             cold != null -> Zeta.forceStop()
@@ -103,6 +104,14 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
     }
 
     companion object {
+        /**
+         * 一次运行开头把模拟器的动画时长定成常用的样子：窗口、切换动画关掉（同 Espresso 的建议），其余动画 1 倍。动画时长是模拟器上的全局设置， 别处改过（量到过
+         * animator_duration_scale=10）时菜单、键盘的动画慢十倍，UiAutomator 每次点按都要等动画走完，冷启动后头一下点按卡 3 秒，
+         * 动画途中点的还会丢。
+         */
+        private const val ANIMATIONS =
+            "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 1"
+
         /** 这个测试开始的记号（设备上的文件）。 */
         const val MARK = "/data/local/tmp/zeta-devicetest.mark"
 

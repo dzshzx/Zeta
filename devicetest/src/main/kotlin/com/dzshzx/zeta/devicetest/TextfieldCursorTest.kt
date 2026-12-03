@@ -6,6 +6,7 @@ import com.dzshzx.zeta.devicetest.kit.Device
 import com.dzshzx.zeta.devicetest.kit.Keyboard
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
 import com.dzshzx.zeta.devicetest.kit.within
@@ -37,24 +38,24 @@ class TextfieldCursorTest {
         waitFor("外观与主题页的「界面缩放」", 20_000) {
                 Device.ui.findObject(By.pkg(Zeta.PKG).text("界面缩放"))
             }
-            .click()
+            .tap("界面缩放")
         val clear =
             waitFor("缩放对话框里输入框的清除键", 10_000) {
                 Device.ui.findObject(By.pkg(Zeta.PKG).desc("清除"))
             }
         // 对话框打开时输入框自己拿焦点、弹键盘
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
-        clear.click()
+        clear.tap("清除")
         waitUntil("清除后框里是空的", 10_000) { fieldText().isNullOrEmpty() }
-        Keyboard.key("9").click()
+        Keyboard.key("9").tap("键盘上的 9")
         waitUntil("框里出现 9", 10_000) { fieldText() == "9" }
-        Keyboard.key("5").click()
+        Keyboard.key("5").tap("键盘上的 5")
         val typed = waitFor("框里出现两个字", 10_000) { fieldText()?.takeIf { it.length == 2 } }
         assertEquals("光标没跟到末尾：输入 9、5 得到的不是 95", "95", typed)
 
         // 收尾：返回键依次收键盘、关对话框、退出设置页，回到聊天页
         waitUntil("退回聊天页、键盘收起", 15_000, pollMs = 0) {
-            Device.ui.pressBack()
+            Device.back()
             within("按返回键后回到聊天页", 2_000) {
                 !Device.ui.hasObject(By.pkg(Zeta.PKG).text("界面缩放")) &&
                     Device.ui.hasObject(By.pkg(Zeta.PKG).desc("添加附件")) &&

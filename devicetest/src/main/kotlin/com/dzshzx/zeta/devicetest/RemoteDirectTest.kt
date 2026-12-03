@@ -12,6 +12,7 @@ import com.dzshzx.zeta.devicetest.kit.Step
 import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaPrefs
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
+import com.dzshzx.zeta.devicetest.kit.tap
 import com.dzshzx.zeta.devicetest.kit.turn
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
@@ -111,8 +112,8 @@ class RemoteDirectTest {
             "backend" to "local",
         )
         openHostPage()
-        scrollTo("连接方式").click()
-        waitFor("连接方式菜单里的「Zeta 直连」", 5_000) { Device.ui.findObject(text("Zeta 直连")) }.click()
+        scrollTo("连接方式").tap("连接方式")
+        waitFor("连接方式菜单里的「Zeta 直连」", 5_000) { Device.ui.findObject(text("Zeta 直连")) }.tap("Zeta 直连")
 
         val migrated =
             waitFor("Debian → 直连迁移完成（设备清单里这台的 via 变成 direct）", 30_000, 500) {
@@ -136,9 +137,9 @@ class RemoteDirectTest {
             "am start -W --user 0 --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.SETTINGS_PAGE Permissions >/dev/null",
         )
         shown("权限与状态", null, "权限健康页")
-        Device.ui.pressBack()
+        Device.back()
         shown(HOST_NAME, "权限与状态", "设置首页上的「$HOST_NAME」")
-        Device.ui.findObject(text(HOST_NAME)).click()
+        Device.ui.findObject(text(HOST_NAME)).tap(HOST_NAME)
         shown("新对话默认工具", "添加远程设备", "「$HOST_NAME」的主机页")
     }
 
