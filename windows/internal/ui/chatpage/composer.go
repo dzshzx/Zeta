@@ -63,6 +63,7 @@ func (a *Page) composerToolbar(c *ui.Context, p *chatPane, ready bool) {
 		}
 		if p.src.Conv != nil {
 			a.modeMenu(c, p)
+			a.newChatHostPill(c, p)
 		}
 		ui.Spacer(c)
 		if p.src.Conv != nil {

@@ -31,8 +31,10 @@ func NavCount(c *ui.Context, icon *ui.SVG, label string, count int, tip string, 
 		}
 		ui.Text(c, label).FontSize(SizeBodyM).FontWeight(weight).TextColor(k.Text).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 		if count > 0 {
-			ui.Text(c, strconv.Itoa(count)).FontSize(SizeBodyS).FontWeight(Medium).TextColor(k.Secondary).
-				SingleLine().Shrink(0)
+			ui.Box(c).MinWidth(20).Height(20).Padding(0, 6).Radius(999).Background(k.Chip).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				Children(func() {
+					ui.Text(c, strconv.Itoa(count)).FontSize(SizeBodyXS).FontWeight(Medium).TextColor(k.Secondary).SingleLine()
+				})
 		}
 	})
 	return row

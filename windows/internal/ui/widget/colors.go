@@ -49,17 +49,16 @@ type Colors struct {
 	PopupGlass, FieldGlass ui.Color
 }
 
-// light、dark 照 ChatGPT 客户端的默认外观（codex 预设）：值是 chatgpt.com 页面上按 data-appearance-preset="codex" 生成的
-// 内联主题里读出的 --app-color-*（网页和 Windows 客户端是同一套前端），浅色主区和侧栏同为 #FCFCFC，深色是纯黑，
-// 两边只靠分隔线分开。主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
+// light、dark 为黑白灰两套配色，主区与侧栏拉开一层轻微明度差：浅色主区 #FCFCFC、侧栏 #F4F5F6，
+// 深色主区 #111111、侧栏 #0A0A0A；主按钮、开关、勾选是黑（深色里是 #EDEDED），蓝色只给链接和主题色的字。
 var (
 	light = &Colors{
 		Window:       ui.Hex("#FCFCFC"),
 		Page:         ui.Hex("#FCFCFC"),
-		Sidebar:      ui.Hex("#FCFCFC"),
+		Sidebar:      ui.Hex("#F4F5F6"),
 		Card:         ui.Hex("#FFFFFF"),
-		Selected:     ui.Hex("#F3F3F3"),
-		SidebarHover: ui.Hex("#EFEFEF"),
+		Selected:     ui.Hex("#E9EAEC"),
+		SidebarHover: ui.Hex("#ECEEEF"),
 		Popup:        ui.Hex("#FFFFFF"),
 		Dialog:       ui.Hex("#FFFFFF"),
 
@@ -110,29 +109,29 @@ var (
 	}
 	dark = &Colors{
 		Dark:         true,
-		Window:       ui.Hex("#000000"),
-		Page:         ui.Hex("#000000"),
-		Sidebar:      ui.Hex("#000000"),
-		Card:         ui.Hex("#212121"),
-		Selected:     ui.Hex("#303030"),
-		SidebarHover: ui.Hex("#1A1A1A"),
-		Popup:        ui.Hex("#1B1B1B"),
-		Dialog:       ui.Hex("#1B1B1B"),
+		Window:       ui.Hex("#111111"),
+		Page:         ui.Hex("#111111"),
+		Sidebar:      ui.Hex("#0A0A0A"),
+		Card:         ui.Hex("#1A1A1A"),
+		Selected:     ui.Hex("#262626"),
+		SidebarHover: ui.Hex("#171717"),
+		Popup:        ui.Hex("#1E1E1E"),
+		Dialog:       ui.Hex("#1E1E1E"),
 
 		Tint:        argb(0x0DFFFFFF),
 		Chip:        argb(0x14FFFFFF),
-		Hover:       argb(0x1AFFFFFF),
+		Hover:       argb(0x16FFFFFF),
 		Press:       argb(0x1FFFFFFF),
-		Button:      ui.Hex("#303030"),
-		DialogBlock: ui.Hex("#303030"),
+		Button:      ui.Hex("#2A2A2A"),
+		DialogBlock: ui.Hex("#262626"),
 
-		Field:      ui.Hex("#1B1B1B"),
-		Edge:       argb(0x26FFFFFF),
-		CodeHeader: ui.Hex("#212121"),
-		CodeBody:   ui.Hex("#212121"),
+		Field:      ui.Hex("#1A1A1A"),
+		Edge:       argb(0x22FFFFFF),
+		CodeHeader: ui.Hex("#1A1A1A"),
+		CodeBody:   ui.Hex("#1A1A1A"),
 		CodeEdge:   argb(0x14FFFFFF),
-		Bubble:     argb(0xD9323232),
-		Divider:    argb(0x26FFFFFF),
+		Bubble:     argb(0xD92E2E2E),
+		Divider:    argb(0x1EFFFFFF),
 
 		Text:       ui.Hex("#EDEDED"),
 		Secondary:  ui.Hex("#CDCDCD"),
@@ -161,8 +160,8 @@ var (
 		Mask:   argb(0x80000000),
 		Shadow: ui.RGBA(0, 0, 0, 0.4),
 
-		PopupGlass: ui.Hex("#1B1B1B"),
-		FieldGlass: ui.Hex("#1B1B1B"),
+		PopupGlass: ui.Hex("#1E1E1E"),
+		FieldGlass: ui.Hex("#1A1A1A"),
 	}
 )
 

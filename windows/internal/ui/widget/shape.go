@@ -24,7 +24,7 @@ func Rounded(radius, weight float32) Shape {
 var (
 	ShapeCard     = Rounded(12, 2.5) // 设置里的卡片
 	ShapeDialog   = Rounded(20, 2.5) // 对话框
-	ShapePopup    = Rounded(16, 2.5) // 弹出菜单
+	ShapePopup    = Rounded(12, 2.5) // 弹出菜单
 	ShapeComposer = Rounded(28, 2.5) // 输入栏、排队条
 	ShapeRow      = Rounded(10, 2.5) // 侧栏的会话行、聊天里的步骤卡
 	ShapeBlock    = Rounded(16, 2.5) // 代码块、命令块

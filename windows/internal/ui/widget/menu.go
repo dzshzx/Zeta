@@ -28,7 +28,7 @@ func menuIn(c *ui.Context, holder ui.Element, open *bool, trigger func(t ui.Elem
 		parts := ui.MenuBase(c, open)
 		trigger(parts.Trigger)
 		parts.Popup(func(panel ui.Element) {
-			menuPanel(c, panel).Margin(6, 0, 0, 0)
+			menuPanel(c, panel).Margin(6, 0)
 			build(&Menu{c: c, parts: parts})
 		})
 	})
@@ -65,7 +65,7 @@ func (m *Menu) Check(e CheckEntry) bool {
 	c := m.c
 	k := Of(c)
 	it := m.parts.CheckItem(e.On).Disabled(e.Disabled).Label(e.Label).
-		MinHeight(30).Margin(0, 4).Radius(6).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+		MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if it.Highlighted() && !e.Disabled {
 		it.Background(k.Hover)
 	}
@@ -83,10 +83,11 @@ func (m *Menu) Check(e CheckEntry) bool {
 	return it.Clicked()
 }
 
-// Entry 是菜单的一项：前面的图标（可以没有）和名字；Disabled 时灰着点不了，Danger 时红字（删除这类）。
+// Entry 是菜单的一项：前面的图标（可以没有）、名字和右侧快捷键提示（可以没有）；Disabled 时灰着点不了，Danger 时红字（删除这类）。
 type Entry struct {
 	Icon     *ui.SVG
 	Label    string
+	Shortcut string
 	Disabled bool
 	Danger   bool
 }
@@ -104,7 +105,7 @@ func (m *Menu) item(label string, it ui.Element, on bool) bool {
 func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 	c := m.c
 	k := Of(c)
-	it.Label(e.Label).MinHeight(30).Margin(0, 4).Radius(6).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
+	it.Label(e.Label).MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 10).Gap(10).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if it.Highlighted() && !e.Disabled {
 		it.Background(k.Hover)
 	}
@@ -117,6 +118,9 @@ func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 			ui.Icon(c, e.Icon).Size(16, 16).TextColor(color).Shrink(0)
 		}
 		ui.Text(c, e.Label).FontSize(SizeBodyM).TextColor(color).Grow(1).SingleLine()
+		if e.Shortcut != "" {
+			ui.Text(c, e.Shortcut).FontSize(SizeBodyXS).TextColor(k.Tertiary).SingleLine().Shrink(0)
+		}
 		if on {
 			ui.Icon(c, IconOK).Size(16, 16).TextColor(k.Primary)
 		}
@@ -124,29 +128,27 @@ func (m *Menu) entry(e Entry, it ui.Element, on bool) bool {
 	return it.Clicked()
 }
 
-// popupShadow 是菜单的阴影色（ListPopup 的光斑层：浅色约 4%，深色约 11%，再加一点让它在白底上看得出来）。
+// popupShadow 是菜单的阴影色。
 func popupShadow(k *Colors) ui.Color {
 	if k.Dark {
-		return ui.RGBA(0, 0, 0, 0.3)
+		return ui.RGBA(0, 0, 0, 0.35)
 	}
-	return ui.RGBA(0, 0, 0, 0.1)
+	return ui.RGBA(0, 0, 0, 0.08)
 }
 
-// PopupEdge 是弹出面板（菜单、悬停卡片）的描边：浅色没有，只靠阴影和白底分开（照 ChatGPT 客户端）；
-// 深色的底是纯黑、阴影看不出来，描一圈细边。
+// PopupEdge 是弹出面板（菜单、悬停卡片）的描边：浅色加极淡细边防白底发飘，深色描一层柔和细边。
 func PopupEdge(k *Colors) ui.Color {
 	if k.Dark {
-		return k.Divider
+		return argb(0x1FFFFFFF)
 	}
-	return ui.Color{}
+	return argb(0x14000000)
 }
 
-// menuPanel 是弹出菜单（和二级菜单）的面板：阴影照 ListPopup，浅色是很淡、很散的一圈；浅色不描边（照 ChatGPT 客户端，只靠阴影
-// 和底分开）。
+// menuPanel 是弹出菜单（和二级菜单）的面板：宽度按菜单项内容自适应，最宽 280。
 func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 	k := Of(c)
-	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: PopupEdge(k)}.Paint(panel).MinWidth(180).MaxWidth(280).Padding(4, 0).
-		Shadow(0, 6, 24, 0, popupShadow(k))
+	return Surface{Shape: ShapePopup, Fill: k.PopupGlass, Edge: PopupEdge(k)}.Paint(panel).MaxWidth(280).Padding(4, 0).
+		Shadow(0, 4, 16, 0, popupShadow(k))
 }
 
 // Sub 加一项点开二级菜单的（「更多模型」这类，同手机版的 DropdownItem 带 children）：鼠标移上去、点它或按右键打开，右边一个箭头；
@@ -154,7 +156,7 @@ func menuPanel(c *ui.Context, panel ui.Element) ui.Element {
 func (m *Menu) Sub(label, hint string, build func(m *Menu)) {
 	c := m.c
 	k := Of(c)
-	it := m.parts.SubmenuItem().Label(label).MinHeight(30).Margin(0, 4).Radius(6).Padding(5, 6, 5, 10).Gap(10).
+	it := m.parts.SubmenuItem().Label(label).MinHeight(30).Margin(0, 4).Radius(8).Padding(5, 6, 5, 10).Gap(10).
 		AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if it.Highlighted() {
 		it.Background(k.Hover)

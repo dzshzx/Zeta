@@ -253,21 +253,20 @@ func StopButton(c *ui.Context, label string) ui.Element {
 	return b
 }
 
-// Pill 是带下拉箭头的胶囊（侧栏的设备切换、HostSwitcher.kt）：淡淡一层底，图标 15 主题色，字 14 Medium，箭头 14。
-// trigger 是调用方的触发器（MenuBase 的 Trigger），这里给它样子和内容。
+// Pill 是带下拉箭头的轻量触发器（侧栏设备切换、断开页主机切换）：平时透明底、悬停淡灰，8 圆角，左内边距对齐侧栏行。
 func Pill(c *ui.Context, trigger ui.Element, icon *ui.SVG, label string) {
 	k := Of(c)
-	trigger.Radius(999).Padding(6, 8, 6, 10).Gap(6).AlignItems(ui.Center).Cursor(ui.CursorPointer).Background(k.Tint)
+	trigger.Height(32).Radius(8).Padding(0, 10).Gap(8).AlignItems(ui.Center).Cursor(ui.CursorPointer)
 	if trigger.Hovered() {
 		trigger.Background(k.Hover)
 	}
 	trigger.Children(func() {
 		if icon != nil {
-			ui.Icon(c, icon).Size(15, 15).TextColor(k.Primary)
+			ui.Icon(c, icon).Size(16, 16).TextColor(k.Secondary).Shrink(0)
 		}
 		ui.Text(c, label).FontSize(SizeBodyM).FontWeight(Medium).TextColor(k.Text).SingleLine().Ellipsis("…").Shrink(1).
 			MaxWidth(180)
-		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary)
+		ui.Icon(c, IconChevronDown).Size(14, 14).TextColor(k.Secondary).Shrink(0)
 	})
 }
 
@@ -358,15 +357,15 @@ func LineInput(c *ui.Context, value *string, lines int) ui.Element {
 	return field(c, ui.TextInputBase(c, value)).FillWidth()
 }
 
-// SearchField 是侧栏顶上的搜索框：32 高、8 的圆角、淡淡一层底，左边放大镜，有字时右边是清除键。
+// SearchField 是侧栏顶上的搜索框：34 高、8 的圆角，左内边距与图标尺寸对齐 NavItem，左边放大镜，有字时右边是清除键。
 // label 是占位字和读屏名字。返回输入框。
 func SearchField(c *ui.Context, value *string, label string) ui.Element {
 	k := Of(c)
 	var in ui.Element
-	box := ui.Row(c).Height(32).Grow(1).MinWidth(0).Padding(0, 4, 0, 10).Gap(6).AlignItems(ui.Center).Radius(8).
+	box := ui.Row(c).Height(34).Grow(1).MinWidth(0).Padding(0, 4, 0, 10).Gap(10).AlignItems(ui.Center).Radius(8).
 		Background(k.Chip)
 	box.Children(func() {
-		ui.Icon(c, IconSearch).Size(15, 15).TextColor(k.Secondary).Shrink(0)
+		ui.Icon(c, IconSearch).Size(18, 18).TextColor(k.Secondary).Shrink(0)
 		in = ui.TextInputBase(c, value).Grow(1).MinWidth(0).FontSize(SizeBodyM).Placeholder(label).Label(label).
 			PlaceholderColor(k.Tertiary).TextColor(k.Text).FocusRing(false)
 		if in.Focused() {
