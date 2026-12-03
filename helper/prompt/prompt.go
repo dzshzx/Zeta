@@ -6,7 +6,7 @@
 // Parse 把请求读成 Prompt，它的 JSON 就是核心推给客户端的格式（conv.state 的 prompts，见 docs/core.md）。
 // 客户端的回应由 Prompt.Respond（can_use_tool）和 Prompt.Elicit（elicitation）拼成和 TUI 一样的应答。
 //
-// 行为和 Kotlin 版（core/Prompts.kt）一致，用例照它的 PromptsTest 按值对照。
+// 用例在 prompt_test.go；真的 Claude Code 怎么理解这些应答由 helper/tests/contract/interaction/interaction_test.go 核对。
 package prompt
 
 import (
