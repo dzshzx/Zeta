@@ -40,7 +40,7 @@ import org.robolectric.shadows.ShadowDialog
 /**
  * 输入栏里待发的图片：分享来的一张点缩略图全屏看、返回后还在输入栏；附件菜单「拍照」交给相机，取消了输入栏里不多东西、照片文件删掉，
  * 拍成了照片进输入栏；从输入栏移除时，复制进主机的那份经中枢删掉。相机由测试接手（换掉界面的 ActivityResultRegistry），真的系统相机打开、
- * 拍照在模拟器上验（tools/phone-tests/composer-camera.sh）。借截图测试的 Robolectric 环境，不出图。
+ * 拍照在模拟器上验（devicetest 的 ComposerCameraTest）。借截图测试的 Robolectric 环境，不出图。
  */
 class ComposerPhotosTest : ShotTest() {
     /** 记下复制进主机、从主机删掉的中枢桥接；别的照 [FakeComposerBridge]。 */
