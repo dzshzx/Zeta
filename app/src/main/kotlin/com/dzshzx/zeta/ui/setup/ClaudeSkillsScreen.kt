@@ -25,7 +25,6 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -59,6 +58,7 @@ internal fun ClaudeSkillsScreen(
     var list by remember { mutableStateOf<SkillList?>(null) }
     var importing by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var pending by remember { mutableStateOf<Pair<PickedZip, SkillImport.Exists>?>(null) }
     var deleting by remember { mutableStateOf<SkillInfo?>(null) }
@@ -68,12 +68,20 @@ internal fun ClaudeSkillsScreen(
 
     LaunchedEffect(reloads, harness) {
         scope.runConfig({ client.skills() }) { result ->
-            result
-                .onSuccess { list = it }
-                .onFailure { notice = ConfigNotice(Strings.setupSkillsLoadFailed(), it.problem()) }
+            result.settleLoad(
+                list != null,
+                Strings.setupSkillsLoadFailed(),
+                onLoadError = { loadError = it },
+                onNotice = { notice = it },
+            ) {
+                list = it
+            }
         }
     }
-    val reload: () -> Unit = { reloads++ }
+    val reload: () -> Unit = {
+        loadError = null
+        reloads++
+    }
 
     fun install(zip: PickedZip, replace: Boolean) {
         importing = true
@@ -189,6 +197,8 @@ internal fun ClaudeSkillsScreen(
         item(key = "user") {
             UserSkillsGroup(
                 loaded = l != null,
+                loadError = loadError,
+                onRetry = reload,
                 skills = skills,
                 desc = Harnesses.desc(harness),
                 operating = operating,
@@ -269,6 +279,8 @@ private fun ImportGroup(importing: Boolean, enabled: Boolean, onPick: () -> Unit
 @Composable
 private fun UserSkillsGroup(
     loaded: Boolean,
+    loadError: String?,
+    onRetry: () -> Unit,
     skills: List<SkillInfo>,
     desc: HarnessDesc,
     operating: Boolean,
@@ -278,7 +290,7 @@ private fun UserSkillsGroup(
     onDelete: (SkillInfo) -> Unit,
 ) {
     PreferenceGroup(
-        title = Strings.setupSkillsUser(skills.size),
+        title = groupTitle(Strings.setupSkillsUser(), skills.size.takeIf { loaded }),
         footer =
             Strings.setupSkillsUserFooter(
                 desc.skillsDir,
@@ -287,7 +299,7 @@ private fun UserSkillsGroup(
             ),
     ) {
         when {
-            !loaded -> item { LoadingRow() }
+            !loaded -> loadPendingItem(loadError, Strings.setupSkillsLoadFailed(), onRetry)
             skills.isEmpty() ->
                 item {
                     EmptyRow(

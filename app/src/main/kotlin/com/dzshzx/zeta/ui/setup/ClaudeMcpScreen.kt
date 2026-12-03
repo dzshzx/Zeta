@@ -157,6 +157,7 @@ internal fun ClaudeMcpScreen(
     var servers by remember { mutableStateOf<List<McpServer>?>(null) }
     var status by remember { mutableStateOf<McpStatus?>(null) }
     var statusError by remember { mutableStateOf<String?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var showAdd by remember { mutableStateOf(false) }
     var detail by remember { mutableStateOf<McpServer?>(null) }
@@ -165,9 +166,14 @@ internal fun ClaudeMcpScreen(
     LaunchedEffect(reloads, harness) {
         // 配置马上就能读出来；健康检查要逐个连接，慢，分两步
         scope.runConfig({ client.mcpServers(cwd) }) { result ->
-            result
-                .onSuccess { servers = it }
-                .onFailure { notice = ConfigNotice(Strings.setupMcpLoadFailed(), it.problem()) }
+            result.settleLoad(
+                servers != null,
+                Strings.setupMcpLoadFailed(),
+                onLoadError = { loadError = it },
+                onNotice = { notice = it },
+            ) {
+                servers = it
+            }
         }
         status = null
         statusError = null
@@ -175,7 +181,10 @@ internal fun ClaudeMcpScreen(
             result.onSuccess { status = it }.onFailure { statusError = it.problem() }
         }
     }
-    val reload: () -> Unit = { reloads++ }
+    val reload: () -> Unit = {
+        loadError = null
+        reloads++
+    }
 
     MiuixPage(
         title = Strings.setupMcpTitle(),
@@ -211,13 +220,23 @@ internal fun ClaudeMcpScreen(
         },
     ) {
         val list = servers
-        statusError?.let { error ->
-            item(key = "status-error") {
-                ListNotice(Strings.setupMcpStatusFailed(error), StatusTone.Error)
+        // 配置都没读出来时，服务器一组里的出错行已经说了原因，状态检查没成不再另说一遍
+        statusError
+            ?.takeIf { list != null }
+            ?.let { error ->
+                item(key = "status-error") {
+                    ListNotice(Strings.setupMcpStatusFailed(error), StatusTone.Error)
+                }
             }
-        }
         item(key = "servers") {
-            ServersGroup(list, status, statusError != null, onOpen = { detail = it })
+            ServersGroup(
+                list,
+                status,
+                statusError != null,
+                loadError = loadError,
+                onRetry = reload,
+                onOpen = { detail = it },
+            )
         }
         val connectors = status?.connectors.orEmpty()
         if (connectors.isNotEmpty()) {
@@ -248,14 +267,16 @@ private fun ServersGroup(
     list: List<McpServer>?,
     status: McpStatus?,
     statusFailed: Boolean,
+    loadError: String?,
+    onRetry: () -> Unit,
     onOpen: (McpServer) -> Unit,
 ) {
     PreferenceGroup(
-        title = Strings.setupMcpServers(list?.size ?: 0),
+        title = groupTitle(Strings.setupMcpServers(), list?.size),
         footer = Strings.setupMcpServersFooter(),
     ) {
         when {
-            list == null -> item { LoadingRow() }
+            list == null -> loadPendingItem(loadError, Strings.setupMcpLoadFailed(), onRetry)
             list.isEmpty() ->
                 item { EmptyRow(Strings.setupMcpNone(), Strings.setupClaudeTapPlusToAdd()) }
             else ->
@@ -412,6 +433,7 @@ private fun AddServerDialog(
                     value = env,
                     onValueChange = { env = it },
                     title = Strings.setupMcpEnv(),
+                    hint = "API_KEY=…",
                     singleLine = false,
                     minLines = 2,
                     maxLines = 4,
@@ -430,6 +452,7 @@ private fun AddServerDialog(
                     value = token,
                     onValueChange = { token = it },
                     title = Strings.setupMcpTokenOptional(),
+                    hint = Strings.setupMcpTokenHint(),
                     enabled = !working,
                     password = true,
                 )

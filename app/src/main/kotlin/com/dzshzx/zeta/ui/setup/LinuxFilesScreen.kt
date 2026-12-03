@@ -320,7 +320,11 @@ private fun BrowserMenu(
                             { onGo(start) },
                         ),
                         MenuItem(Strings.setupLinuxFilesHome(), ZetaIcons.Home, { onGo(home) }),
-                        MenuItem("/workspace", MiuixSymbolIcons.GridView, { onGo("/workspace") }),
+                        MenuItem(
+                            Strings.setupLinuxFilesWorkspace(),
+                            MiuixSymbolIcons.Folder,
+                            { onGo("/workspace") },
+                        ),
                         MenuItem(Strings.setupLinuxFilesRoot(), ZetaIcons.Storage, { onGo("/") }),
                     ),
             ),
@@ -399,7 +403,11 @@ private fun LazyListScope.browserItems(
         is LinuxListing.Failed ->
             item(key = "error") {
                 CardListSegment(index = offset, count = count) {
-                    ErrorRow(listing.message, onRetry = onReload)
+                    ErrorRow(
+                        Strings.setupLinuxFilesListFailed(),
+                        summary = listing.message,
+                        onRetry = onReload,
+                    )
                 }
             }
         is LinuxListing.Entries -> {
@@ -469,7 +477,13 @@ private fun LazyListScope.previewItems(
     when (content) {
         null -> item(key = "loading") { LoadingPlaceholder() }
         is LinuxPreview.Failed ->
-            item(key = "error") { PreferenceGroup { item { ErrorRow(content.message) } } }
+            item(key = "error") {
+                PreferenceGroup {
+                    item {
+                        ErrorRow(Strings.setupLinuxFilesPreviewFailed(), summary = content.message)
+                    }
+                }
+            }
         is LinuxPreview.Binary ->
             item(key = "binary") { FooterHint(Strings.setupLinuxFilesBinary()) }
         is LinuxPreview.Text -> {

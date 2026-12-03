@@ -5,6 +5,7 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -62,6 +63,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
@@ -83,6 +85,7 @@ import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
+import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -667,7 +670,7 @@ private fun LazyListScope.searchItems(
     }
     item(key = "h-search") { SectionHeader(Strings.sidebarSearchResults(), first = true) }
     items(results, key = { it.pinKey }) { SessionItem(it, rows, snippet = hits[it.id]) }
-    searchFooterText(progress)?.let { text -> item(key = "search-more") { SearchFooter(text) } }
+    searchFooterText(progress)?.let { text -> item(key = "search-more") { PaneNote(text) } }
 }
 
 private fun searchFooterText(progress: SessionSearchProgress): String? =
@@ -696,13 +699,15 @@ private fun LazyListScope.groupItems(
         )
     }
     if (problem != null) {
-        item(key = "problem") { PaneMessage(problem) }
+        item(key = "problem") { PaneMessage(problem, onRetry = rows.hub.sessionList::refresh) }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") { PaneMessage(Strings.sidebarEmpty()) }
     }
     val pinned = groups.pinned
     val today = groups.today
     val canReorderRows = rows.reordering && groups.manual
+    // 调整顺序时行上没有把手，开头说一句怎么拖
+    if (canReorderRows) item(key = "reorder-hint") { PaneNote(Strings.sidebarReorderHint()) }
     sessionGroup(
         "pinned",
         Strings.sidebarPinned(),
@@ -1206,18 +1211,25 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun PaneMessage(text: String) {
-    Box(Modifier.fillMaxWidth().padding(vertical = 36.dp), contentAlignment = Alignment.Center) {
+private fun PaneMessage(text: String, onRetry: (() -> Unit)? = null) {
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = PaneHorizontalPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         Text(
             text = text,
             style = MiuixTheme.textStyles.body2,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
         )
+        if (onRetry != null) LinkText(Strings.commonRetry(), onClick = onRetry)
     }
 }
 
+/** 列表里一句小号说明（搜索还在找、调整顺序怎么用），左边和行里的字对齐。 */
 @Composable
-private fun SearchFooter(text: String) {
+private fun PaneNote(text: String) {
     Text(
         text = text,
         style = MiuixTheme.textStyles.footnote2,

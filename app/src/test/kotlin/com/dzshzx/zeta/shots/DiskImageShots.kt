@@ -9,7 +9,7 @@ import com.dzshzx.zeta.ui.setup.DiskImageScreen
 import com.dzshzx.zeta.ui.setup.EnvInstallScreen
 import org.junit.Test
 
-/** 磁盘镜像转换进行中：页面上的步骤与进度，安装向导里建镜像那一步。状态要 root 才查得到，这里直接摆上去。 */
+/** 磁盘镜像：还没转时的入口，转换进行中页面上的步骤与进度，安装向导里建镜像那一步。状态要 root 才查得到，这里直接摆上去。 */
 class DiskImageShots : ShotTest() {
     private val now = ShotNow / 1000
 
@@ -61,6 +61,18 @@ class DiskImageShots : ShotTest() {
         shoot(
             "disk-image-measure",
             prepare = { hub.environment.image.force("status", status(measuring)) },
+        ) {
+            DiskImageScreen(hub = hub, onBack = {})
+        }
+    }
+
+    /** 还是普通目录、没在转：状态和「转为镜像」一行，为什么要转、转的时候会怎样都在组下说明里。 */
+    @Test
+    fun convertIdle() {
+        val hub = Fixtures.readyHub(app)
+        shoot(
+            "disk-image-convert",
+            prepare = { hub.environment.image.force("status", status(copying).copy(op = null)) },
         ) {
             DiskImageScreen(hub = hub, onBack = {})
         }

@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -83,6 +84,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
+import top.yukonga.miuix.kmp.layout.DialogDefaults
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -342,7 +344,8 @@ private fun UncheckedCwdDialog(
     ConfirmDialog(
         show = askSave != null,
         title = Strings.dirPickerUncheckedTitle(),
-        summary = last?.let { uncheckedDialogSummary(deviceName, it) },
+        // 说明有三行，照多行说明的规矩左对齐
+        summary = null,
         confirmText = Strings.setupClaudeSaveAnyway(),
         onConfirm = {
             askSave?.let { pending ->
@@ -351,7 +354,13 @@ private fun UncheckedCwdDialog(
             }
         },
         onDismissRequest = onDismiss,
-    )
+    ) {
+        Text(
+            text = last?.let { uncheckedDialogSummary(deviceName, it) }.orEmpty(),
+            fontSize = MiuixTheme.textStyles.body1.fontSize,
+            color = DialogDefaults.summaryColor(),
+        )
+    }
 }
 
 private fun pickerTitle(mode: RemoteDirPickerMode): String =
@@ -365,9 +374,11 @@ private fun pickerSubtitle(mode: RemoteDirPickerMode, deviceName: String): Strin
 private fun uncheckedDialogSummary(
     deviceName: String,
     pending: RemoteDirConfirmOutcome.AskSaveAnyway,
-): String =
-    if (pending.off) Strings.dirPickerOffMessage(deviceName, pending.path)
-    else Strings.dirPickerUncheckedMessage(deviceName, pending.path, pending.reason)
+): String {
+    val path = noBreakPath(pending.path)
+    return if (pending.off) Strings.dirPickerOffMessage(deviceName, path)
+    else Strings.dirPickerUncheckedMessage(deviceName, path, pending.reason)
+}
 
 @Composable
 private fun PickerMenu(
@@ -478,13 +489,18 @@ private fun LazyListScope.pickerBodyItems(
         state.loading -> item(key = "loading") { LoadingPlaceholder() }
         state.status == RemoteDirStatus.Unreachable ->
             item(key = "unreachable") { UnreachableGroup(state.unreachable, onRetry) }
-        state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp)
+        state.problem.isNotEmpty() -> problemItems(state.parent, state.problem, onGoUp, onRetry)
         else -> folderListItems(state, onGoUp, onEnter)
     }
 }
 
-private fun LazyListScope.problemItems(parent: String?, problem: String, onGoUp: () -> Unit) {
-    // 读不出的原因是卡片里上级目录下面的一行
+private fun LazyListScope.problemItems(
+    parent: String?,
+    problem: String,
+    onGoUp: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    // 读不出的原因是卡片里上级目录下面的一行：标题说进不去，原因放说明，出路是上级目录、快捷目录、重试和直接输入路径
     val offset = if (parent != null) 1 else 0
     if (parent != null) {
         item(key = "..") {
@@ -494,7 +510,13 @@ private fun LazyListScope.problemItems(parent: String?, problem: String, onGoUp:
         }
     }
     item(key = "problem") {
-        CardListSegment(index = offset, count = offset + 1) { ErrorRow(problem) }
+        CardListSegment(index = offset, count = offset + 1) {
+            ErrorRow(
+                Strings.dirPickerCantOpen(),
+                summary = noBreakPath(problem),
+                onRetry = onRetry,
+            )
+        }
     }
 }
 
@@ -508,18 +530,23 @@ private fun LazyListScope.folderListItems(
     val offset = if (parent != null) 1 else 0
     val count = offset + entries.size
     val dimAlpha = if (state.dimList) DIM_LIST_ALPHA else 1f
-    val dimModifier = Modifier.graphicsLayer { alpha = dimAlpha }
+    // 只调淡行里的字和图标，卡片底照常：深色下整张卡片调淡会和黑色页面连成一片
+    val dimModifier = Modifier.graphicsLayer {
+        alpha = dimAlpha
+        // 逐笔乘透明度，不另开离屏图层：开了图层时截图里头一行（超椭圆卡片底）整行空白
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
 
     if (parent != null) {
         item(key = "..") {
-            CardListSegment(index = 0, count = count, modifier = dimModifier) {
-                ParentDirRow(parent = parent, onClick = onGoUp)
+            CardListSegment(index = 0, count = count) {
+                Box(dimModifier) { ParentDirRow(parent = parent, onClick = onGoUp) }
             }
         }
     }
     itemsIndexed(entries, key = { index, entry -> "d$index:${entry.name}" }) { index, entry ->
-        CardListSegment(index = offset + index, count = count, modifier = dimModifier) {
-            FolderDirRow(entry = entry, onClick = { onEnter(entry.name) })
+        CardListSegment(index = offset + index, count = count) {
+            Box(dimModifier) { FolderDirRow(entry = entry, onClick = { onEnter(entry.name) }) }
         }
     }
     if (entries.isEmpty()) {

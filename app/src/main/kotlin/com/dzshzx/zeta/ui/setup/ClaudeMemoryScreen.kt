@@ -19,7 +19,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -79,18 +78,27 @@ internal fun ClaudeMemoryScreen(
     var overview by remember { mutableStateOf<MemoryOverview?>(null) }
     var project by rememberSaveable { mutableStateOf<String?>(null) }
     var working by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var editing by remember { mutableStateOf<MemoryTarget?>(null) }
     var reloads by remember { mutableStateOf(0) }
 
     LaunchedEffect(project, reloads, harness) {
         scope.runConfig({ client.memory(cwd, project) }) { result ->
-            result
-                .onSuccess { overview = it }
-                .onFailure { notice = ConfigNotice(Strings.setupMemoryLoadFailed(), it.problem()) }
+            result.settleLoad(
+                overview != null,
+                Strings.setupMemoryLoadFailed(),
+                onLoadError = { loadError = it },
+                onNotice = { notice = it },
+            ) {
+                overview = it
+            }
         }
     }
-    val reload: () -> Unit = { reloads++ }
+    val reload: () -> Unit = {
+        loadError = null
+        reloads++
+    }
 
     val o = overview
     MiuixPage(
@@ -99,7 +107,11 @@ internal fun ClaudeMemoryScreen(
         onBack = onBack,
         dialogs = { ConfigNoticeDialog(notice) { notice = null } },
     ) {
-        item(key = "instructions") { InstructionsGroup(o, home, desc, onOpen = { editing = it }) }
+        item(key = "instructions") {
+            InstructionsGroup(o, home, desc, loadError, onRetry = reload, onOpen = { editing = it })
+        }
+        // 读到之前只有上面一组里一行「正在读取…」或出错行，下面的组读到了再出来
+        if (o == null) return@MiuixPage
 
         item(key = "auto") {
             AutoMemoryGroup(
@@ -122,7 +134,7 @@ internal fun ClaudeMemoryScreen(
             )
         }
 
-        if (o != null && (o.index != null || (desc.caps.ruleFiles && o.files.isNotEmpty()))) {
+        if (o.index != null || (desc.caps.ruleFiles && o.files.isNotEmpty())) {
             item(key = "files") { MemoryFilesGroup(o.files, desc, onOpen = { editing = it }) }
         }
     }
@@ -167,6 +179,8 @@ private fun InstructionsGroup(
     o: MemoryOverview?,
     home: String?,
     desc: HarnessDesc,
+    loadError: String?,
+    onRetry: () -> Unit,
     onOpen: (MemoryTarget) -> Unit,
 ) {
     val path = o?.instructions?.path?.takeIf { it.isNotBlank() }
@@ -179,27 +193,25 @@ private fun InstructionsGroup(
                 desc.short,
             ),
     ) {
+        if (o == null) {
+            loadPendingItem(loadError, Strings.setupMemoryLoadFailed(), onRetry)
+            return@PreferenceGroup
+        }
         item {
             ArrowPreference(
                 title = fileLabel,
                 summary =
-                    when {
-                        o == null -> Strings.setupClaudeLoading()
-                        o.instructions.exists -> sizeText(o.instructions.size)
-                        else -> Strings.setupMemoryInstructionsMissing()
-                    },
-                enabled = o != null,
+                    if (o.instructions.exists) sizeText(o.instructions.size)
+                    else Strings.setupMemoryInstructionsMissing(),
                 onClick = {
-                    o?.let {
-                        onOpen(
-                            MemoryTarget(
-                                it.instructions.path,
-                                Strings.setupMemoryInstructions(),
-                                fileLabel,
-                                Strings.setupMemoryInstructionsHint(),
-                            ),
-                        )
-                    }
+                    onOpen(
+                        MemoryTarget(
+                            o.instructions.path,
+                            Strings.setupMemoryInstructions(),
+                            fileLabel,
+                            Strings.setupMemoryInstructionsHint(),
+                        ),
+                    )
                 },
             )
         }
@@ -219,7 +231,7 @@ private fun projectFooter(desc: HarnessDesc): String? {
 /** 「自动记忆」或「规则」一组：自动记忆的开关、记忆目录或项目（工作区）、索引或工作区根目录的指令文件。 */
 @Composable
 private fun AutoMemoryGroup(
-    o: MemoryOverview?,
+    o: MemoryOverview,
     home: String?,
     desc: HarnessDesc,
     working: Boolean,
@@ -231,13 +243,9 @@ private fun AutoMemoryGroup(
         title = if (desc.caps.ruleFiles) Strings.settingsHostRules() else Strings.setupMemoryAuto(),
         footer = projectFooter(desc),
     ) {
-        if (o == null) {
-            item { LoadingRow() }
-        } else {
-            if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle)
-            memoryLocationRows(o, home, onSelectProject)
-            memoryIndexRow(o.index, desc, onOpen)
-        }
+        if (desc.caps.autoMemory) autoMemoryToggleRow(o, working, onToggle)
+        memoryLocationRows(o, home, onSelectProject)
+        memoryIndexRow(o.index, desc, onOpen)
     }
 }
 
