@@ -12,7 +12,7 @@ import org.robolectric.annotation.Config
 
 /**
  * Claude Code 进程退出后，对话的后台屏幕留着、睡下；新进程再用手机工具时先唤醒它，这次读屏的结果开头说一句 「刚从休眠中唤醒」，只说这一次。
- * 唤醒不了时按屏还在不在说原因。虚拟屏真的睡下、醒来要 root，在模拟器上验（tools/phone-tests/phone-gate.sh）；这里只测 [AgentDisplaySlot]
+ * 唤醒不了时按屏还在不在说原因。虚拟屏真的睡下、醒来要 root，在模拟器上验（devicetest 的 PhoneGateTest）；这里只测 [AgentDisplaySlot]
  * 的判断，屏的睡醒换成假的。
  */
 @RunWith(RobolectricTestRunner::class)

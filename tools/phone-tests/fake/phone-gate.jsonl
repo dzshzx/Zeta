@@ -1,2 +1,0 @@
-{"title":"假 Claude · 后台屏幕睡下","steps":[{"text":"我在后台屏幕上打开系统设置。","chunk":6,"delay":30},{"phone":"open_app","input":{"app":"com.android.settings","display":"background"}},{"wait":"seen","ms":60000},{"exit":1}]}
-{"title":"假 Claude · 后台屏幕醒来","steps":[{"phone":"screen","input":{}},{"text":"后台屏幕醒了。","chunk":6,"delay":30}]}
