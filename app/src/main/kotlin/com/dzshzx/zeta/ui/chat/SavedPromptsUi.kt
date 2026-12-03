@@ -261,7 +261,7 @@ private fun PromptRow(prompt: SavedPrompt, first: Boolean, last: Boolean, ui: Pr
         subtitle = if (named) prompt.text.trim() else null,
         titleMaxLines = if (named) 1 else 2,
     ) {
-        // 按钮比图标四周各大一圈：往右挪回去，图标的右缘和行里文字的右缘对齐
+        // 按钮比图标四周各大一圈：往右挪回去，图标的右缘和对话框里按钮栏的右缘对齐
         RowMoreMenu(
             Strings.composerMoreActions(),
             entries,
