@@ -59,7 +59,6 @@ rules=(
   'client/sshtest/*|'
   'client/testinput/*|'
   # 测量、截图脚本和它们的函数库、剧本影响不到；别的设备工具影响全部
-  'tools/phone-tests/*|'
   'tools/phone-probes/*|'
   'tools/tag-apk|upgrade'
   'tools/nightly-acceptance|'
