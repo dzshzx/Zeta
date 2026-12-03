@@ -488,25 +488,19 @@ internal constructor(
         runCatching {
             connectivity.registerDefaultNetworkCallback(
                 object : ConnectivityManager.NetworkCallback() {
-                    private var last: Network? = null
-                    private var lost = false
+                    private val change = NetworkChange<Network>()
 
                     override fun onAvailable(network: Network) {
-                        val previous = last
-                        val wasLost = lost
-                        last = network
-                        lost = false
-                        if (previous != null && (previous != network || wasLost)) {
-                            DiagLog.info(
-                                DiagTopic.App,
-                                "默认网络恢复或切换（$previous → $network，曾断网=$wasLost），通知中枢重连",
-                            )
-                            dropHubLinks()
-                        }
+                        val reconnect = change.available(network) ?: return
+                        DiagLog.info(
+                            DiagTopic.App,
+                            "默认网络恢复或切换（${reconnect.previous} → $network，曾断网=${reconnect.wasLost}），通知中枢重连",
+                        )
+                        dropHubLinks()
                     }
 
                     override fun onLost(network: Network) {
-                        if (last == network) lost = true
+                        change.lost(network)
                         DiagLog.info(DiagTopic.App, "默认网络断开（$network）")
                     }
                 },
