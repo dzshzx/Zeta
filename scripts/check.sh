@@ -31,7 +31,7 @@ gradle_blind() {
   outside_app "$1" && return 0
   case $1 in
     scripts/gatelib.sh | scripts/format.sh) ;;
-    tools/phone-tests/* | tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
+    tools/phone-tests/* | tools/phone-probes/* | tools/emu | tools/phone-lock | tools/phone-run | tools/devicetest | tools/device-queue.sh | tools/acceptance | tools/nightly-acceptance | tools/install.sh | tools/config.sh) ;;
     tools/vd | tools/vdisplay/*) ;;
     *) return 1 ;;
   esac
@@ -183,7 +183,7 @@ results=app/build/test-results/testDebugUnitTest
 if [[ -n $skip_gradle ]]; then
   echo "gate: 跳过 Gradle 构建与单元测试（ZETA_GATE_FULL=1 时照跑）：改动只涉及构建和测试读不到的文件：$skip_gradle"
 elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
-  tools/gradle --console=plain :app:assembleDebug :app:testDebugUnitTest
+  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest
   # 截图测试只在这里跑，所以核对它们真的跑了：有结果、一个都没被跳过。对不上就是哪里把它们排除掉了
   shots=$(cat "$results"/TEST-com.dzshzx.zeta.shots.*Shots.xml 2>/dev/null || true)
   ran=$(grep -c '<testcase ' <<<"$shots" || true)
@@ -194,7 +194,7 @@ elif [[ ${ZETA_GATE_FULL:-} == 1 ]]; then
   fi
 else
   echo "gate: 合入前检查不跑截图测试，ZETA_GATE_FULL=1 时全跑"
-  tools/gradle --console=plain :app:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
+  tools/gradle --console=plain :app:assembleDebug :devicetest:assembleDebug :app:testDebugUnitTest -Pzeta.gate=fast
 fi
 if [[ -z $skip_gradle ]]; then
   # 单元测试里一个用例超过 60 秒就失败：正常时最慢的约 20 秒（拿真 claude 跑的契约测试），超过的多半在白等一个不会来的事件。
