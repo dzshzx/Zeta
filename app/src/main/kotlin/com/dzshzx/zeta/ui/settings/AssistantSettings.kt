@@ -246,14 +246,24 @@ private fun assistantFootnote(
  */
 @Composable
 private fun RecognizerPreference(current: AssistantOwner?) {
-    val broken = current?.keepsOnBoot == false
+    val row = recognizerRow(current)
     ValueRow(
         title = Strings.settingsAssistantRecognizer(),
-        value =
-            if (broken) Strings.settingsAssistantNotZeta()
-            else current?.recognizerSummary ?: Strings.commonQuerying(),
-        summary = Strings.settingsAssistantRecognizerBroken().takeIf { broken },
-        color = if (broken) MiuixTheme.colorScheme.error else Color.Unspecified,
+        value = row.value,
+        summary = row.warning,
+        color = if (row.warning != null) MiuixTheme.colorScheme.error else Color.Unspecified,
+    )
+}
+
+/** 「系统语音识别」那一行：右边的字 [value]；开机保不住默认助理时 [warning] 是标红那一行副标题上的提醒，保得住时为 null。 */
+internal data class RecognizerRow(val value: String, val warning: String?)
+
+internal fun recognizerRow(current: AssistantOwner?): RecognizerRow {
+    val broken = current?.keepsOnBoot == false
+    return RecognizerRow(
+        if (broken) Strings.settingsAssistantNotZeta()
+        else current?.recognizerSummary ?: Strings.commonQuerying(),
+        Strings.settingsAssistantRecognizerBroken().takeIf { broken },
     )
 }
 
