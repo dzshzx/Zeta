@@ -1,7 +1,6 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,7 +24,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
@@ -41,13 +39,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -71,6 +67,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
+import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
@@ -80,7 +77,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -412,59 +408,38 @@ private fun PathInputBar(
     onValueChange: (String) -> Unit,
     onSubmit: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
-    val active = focused || dirty
-    val shape = RoundedCornerShape(CardDefaults.CornerRadius)
-    val borderMod = if (active) Modifier.border(1.5.dp, colors.primary, shape) else Modifier
-
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
+    TextField(
+        value = value,
+        onValueChange = onValueChange,
         modifier =
-            Modifier.fillMaxWidth()
-                .padding(horizontal = 12.dp)
-                .clip(shape)
-                .background(colors.surfaceContainer, shape)
-                .then(borderMod)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-            if (value.isEmpty()) {
-                Text(
-                    text = Strings.dirPickerPathHint(),
-                    style = MiuixTheme.textStyles.body2,
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                enabled = enabled,
-                singleLine = true,
-                textStyle = MiuixTheme.textStyles.body2.copy(color = colors.onSurface),
-                cursorBrush = SolidColor(colors.primary),
-                keyboardOptions =
-                    KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
-                keyboardActions = KeyboardActions(onGo = { if (enabled) onSubmit() }),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
-            )
-        }
-        if (active) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = Strings.dirPickerGo(),
-                style = MiuixTheme.textStyles.button,
-                color = colors.primary,
-                maxLines = 1,
-                modifier =
-                    Modifier.clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = enabled, onClick = onSubmit)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-    }
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).onFocusChanged {
+                focused = it.isFocused
+            },
+        label = Strings.dirPickerPathHint(),
+        enabled = enabled,
+        showClearButton = true,
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go, autoCorrectEnabled = false),
+        keyboardActions = KeyboardActions(onGo = { if (enabled) onSubmit() }),
+        trailingIcon =
+            if (focused || dirty) {
+                {
+                    Text(
+                        text = Strings.dirPickerGo(),
+                        style = MiuixTheme.textStyles.button,
+                        color = MiuixTheme.colorScheme.primary,
+                        maxLines = 1,
+                        modifier =
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .clickable(enabled = enabled, onClick = onSubmit)
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
+            } else {
+                null
+            },
+    )
 }
 
 @Composable
