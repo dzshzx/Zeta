@@ -4,17 +4,14 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,7 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
@@ -62,9 +58,10 @@ import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDotLabel
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
-import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.CopyIconButton
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -73,8 +70,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MonoBlock
 import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.pingPong
-import com.dzshzx.zeta.ui.components.rememberIndicatorClock
+import com.dzshzx.zeta.ui.components.miuix.rememberWorkInk
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.markdown.EditorialLineHeightStyle
 import com.dzshzx.zeta.ui.markdown.FindableText
@@ -86,7 +82,6 @@ import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.findOccurrences
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -138,7 +133,6 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
     val query = LocalTextFinder.current?.query.orEmpty()
     val found = remember(item.text, query) { findOccurrences(item.text, query).isNotEmpty() }
     val open = expanded || found
-    val ink = rememberWorkInk()
     Column(
         modifier =
             modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 6.dp),
@@ -151,50 +145,16 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
                         .width(IntrinsicSize.Max)
                         .animateContentSize(FoldResize),
             ) {
-                PeerHeader(peer, ink, foldable = long, open = open) { expanded = !expanded }
+                // 标题行：图标和「来自会话 名字」；正文长时末尾带展开箭头，点整行展开或收起
+                FoldHeaderRow(
+                    icon = MiuixSymbolIcons.MindMap,
+                    title = Strings.chatFromSession(peer),
+                    expanded = open.takeIf { long },
+                    onClick = if (long) ({ expanded = !expanded }) else null,
+                )
                 PeerBody(item, open, onOverflow = { long = true })
             }
         }
-    }
-}
-
-/** 会话消息卡片的标题行：图标和「来自会话 名字」；正文长时末尾带展开箭头，点整行展开或收起。 */
-@Composable
-private fun PeerHeader(
-    peer: String,
-    ink: WorkInk,
-    foldable: Boolean,
-    open: Boolean,
-    onToggle: () -> Unit,
-) {
-    Row(
-        modifier =
-            Modifier.fillMaxWidth()
-                .heightIn(min = 38.dp)
-                .clickable(
-                    enabled = foldable,
-                    onClickLabel = if (open) Strings.chatCollapse() else Strings.chatExpand(),
-                    onClick = onToggle,
-                )
-                .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = MiuixSymbolIcons.MindMap,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = ink.icon,
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = Strings.chatFromSession(peer),
-            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-            color = ink.muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (foldable) Chevron(open)
     }
 }
 
@@ -482,23 +442,6 @@ fun NoticeRow(item: NoticeItem, modifier: Modifier = Modifier) {
     }
 }
 
-/** 时间线里弱化的文字和图标的颜色：主文字色调淡。数字助理浮窗的工作过程那一行也用。 */
-class WorkInk(val border: Color, val muted: Color, val icon: Color)
-
-@Composable
-fun rememberWorkInk(): WorkInk {
-    val colors = MiuixTheme.colorScheme
-    val dark = colors.isDark
-    val ink = colors.onBackground
-    return remember(ink, dark) {
-        WorkInk(
-            border = ink.copy(alpha = if (dark) 0.10f else 0.065f),
-            muted = ink.copy(alpha = if (dark) 0.56f else 0.52f),
-            icon = ink.copy(alpha = if (dark) 0.50f else 0.45f),
-        )
-    }
-}
-
 /**
  * 思考与工具调用一组（[WorkGroup]）的卡片：分组卡（Miuix [Card]），最小 42dp 高的标题行（图标、标题、展开箭头），点标题行收起或展开，高度变化有动画。[content]
  * 是标题行下面的部分，按 [expanded] 自己决定画什么。图片组（[ImageGallery]）也是这张卡片。
@@ -506,7 +449,7 @@ fun rememberWorkInk(): WorkInk {
 @Composable
 fun WorkCard(
     icon: ImageVector,
-    iconTint: Color,
+    iconTint: Color = rememberWorkInk().icon,
     title: String,
     active: Boolean,
     expanded: Boolean,
@@ -515,32 +458,16 @@ fun WorkCard(
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val ink = rememberWorkInk()
     Card(modifier = modifier.fillMaxWidth().animateContentSize(FoldResize)) {
-        Row(
-            modifier =
-                Modifier.fillMaxWidth()
-                    .heightIn(min = 42.dp)
-                    .clickable(onClick = onToggle)
-                    .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = iconTint,
-            )
-            Spacer(Modifier.width(10.dp))
-            PulsingText(
-                text = title,
-                active = active,
-                color = ink.muted,
-                modifier = Modifier.weight(1f),
-            )
-            trailing?.invoke()
-            Chevron(expanded)
-        }
+        FoldHeaderRow(
+            icon = icon,
+            title = title,
+            expanded = expanded,
+            onClick = onToggle,
+            iconTint = iconTint,
+            active = active,
+            trailing = trailing?.let { { it() } },
+        )
         content()
     }
 }
@@ -741,34 +668,25 @@ private fun WorkStepHeaderRow(
     subagent: ((String) -> Unit)?,
     onToggle: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val ink = rememberWorkInk()
-    Row(
-        modifier =
-            Modifier.fillMaxWidth().heightIn(min = 34.dp).clip(RoundedCornerShape(8.dp)).clickable(
-                enabled = subagent != null || expandable,
-                onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
-            ) {
-                if (subagent != null) subagent(step.id) else onToggle()
+    // 发起子代理的一步点了进子代理查看页，末尾是跳转键而不是展开箭头
+    FoldHeaderRow(
+        icon = summary.icon,
+        title = summary.title,
+        expanded = expanded.takeIf { subagent == null && expandable },
+        onClick =
+            when {
+                subagent != null -> ({ subagent(step.id) })
+                expandable -> onToggle
+                else -> null
             },
-        verticalAlignment = Alignment.CenterVertically,
+        level = FoldHeaderLevel.Step,
+        iconTint = if (step.running) MiuixTheme.colorScheme.primary else rememberWorkInk().icon,
+        active = step.running,
+        onClickLabel = if (subagent != null) Strings.chatViewSubagentSteps() else null,
     ) {
-        Icon(
-            imageVector = summary.icon,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = if (step.running) colors.primary else ink.icon,
-        )
-        Spacer(Modifier.width(10.dp))
-        PulsingText(
-            text = summary.title,
-            active = step.running,
-            color = ink.muted,
-            modifier = Modifier.weight(1f),
-        )
         ToolStatusTrail(step)
         if (step is ToolStep) ChatPlatform.current.ToolStepAction(step)
-        WorkStepOpener(step, subagent, expandable, expanded)
+        if (subagent != null) SubagentOpener { subagent(step.id) }
     }
 }
 
@@ -815,27 +733,17 @@ private fun ToolStatusTrail(step: WorkStep) {
     }
 }
 
-/** 标题行末尾：进子代理查看页的钮（和“在浏览器里查看”一个样子），或原地展开的折角。 */
+/** 标题行末尾进子代理查看页的钮（和“在浏览器里查看”一个样子）。 */
 @Composable
-private fun WorkStepOpener(
-    step: WorkStep,
-    subagent: ((String) -> Unit)?,
-    expandable: Boolean,
-    expanded: Boolean,
-) {
-    when {
-        subagent != null ->
-            FlatIconButton(
-                icon = MiuixSymbolIcons.Forward,
-                contentDescription = Strings.chatViewSubagentSteps(),
-                size = IconButtonSize.Small,
-                modifier = Modifier.padding(start = 6.dp),
-                tint = MiuixTheme.colorScheme.primary,
-            ) {
-                subagent(step.id)
-            }
-        expandable -> Chevron(expanded)
-    }
+private fun SubagentOpener(onClick: () -> Unit) {
+    FlatIconButton(
+        icon = MiuixSymbolIcons.Forward,
+        contentDescription = Strings.chatViewSubagentSteps(),
+        size = IconButtonSize.Small,
+        modifier = Modifier.padding(start = 6.dp),
+        tint = MiuixTheme.colorScheme.primary,
+        onClick = onClick,
+    )
 }
 
 /** 一步展开后的详情：思考按 Markdown 排，工具调用是等宽字的内嵌块，太宽时横向滚动。 */
@@ -850,26 +758,4 @@ private fun WorkStepDetail(step: WorkStep, detail: String) {
     } else {
         MonoBlock(detail, Modifier.padding(start = 25.dp, bottom = 8.dp))
     }
-}
-
-/** 进行中的那一行轻微呼吸，提示还在跑。 */
-@Composable
-fun PulsingText(
-    text: String,
-    active: Boolean,
-    color: Color,
-    modifier: Modifier = Modifier,
-) {
-    val clock = if (active) rememberIndicatorClock() else null
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp),
-        color = color,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier =
-            modifier.graphicsLayer {
-                alpha = clock?.let { pingPong(it.value, 800, 0.45f, 1f) } ?: 1f
-            },
-    )
 }

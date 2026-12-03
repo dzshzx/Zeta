@@ -16,13 +16,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ChevronRotationSpec = tween<Float>(180)
 
-/** 展开箭头：收着朝右，展开时转到朝下（图标朝下，收着时转 -90 度）。默认是聊天页的大小和颜色，[modifier] 默认在左边留 6dp。 */
+/** 展开箭头：全应用只有这一种，收着朝右，展开时转到朝下（图标朝下，收着时转 -90 度）。它标着一行能点，颜色是读得清的灰。[modifier] 默认在左边留 6dp。 */
 @Composable
 fun Chevron(
     expanded: Boolean,
     modifier: Modifier = Modifier.padding(start = 6.dp),
     size: Dp = 17.dp,
-    tint: Color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.7f),
+    tint: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
 ) {
     val rotation =
         animateFloatAsState(if (expanded) 0f else -90f, ChevronRotationSpec, label = "chevron")
