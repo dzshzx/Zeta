@@ -243,6 +243,41 @@ func (s *sessionsE2E) handOver(t *testing.T) {
 	case <-time.After(30 * time.Second):
 		t.Fatalf("终端里的进程 %d 没退出", outside)
 	}
+
+	// 接过来以后再发一条：对话开在经 SSH 连着的那台（s.id）上，那边的核心按会话号 --resume 起假 Claude，接着原会话答完一轮
+	if c := h.Chat(); c.Backend != s.id {
+		t.Fatalf("对话开在 %q，该在经 SSH 连着的 %q", c.Backend, s.id)
+	}
+	s.send(t, "continue here")
+	s.until(t, "接着原会话答完一轮", func() bool { return s.finished(t, chat.OutcomeDone) })
+	if s.state.Session != e2eHeld || s.last() != "answer:又好" {
+		t.Fatalf("接过来后答的：会话 %s（该是 %s），最后一条 %q", s.state.Session, e2eHeld, s.last())
+	}
+	if args := hostedArgs(t, s.server.Home, e2eHeld); !slices.Contains(args, "--resume") {
+		t.Fatalf("那台的核心起的进程没接着原会话：%q", args)
+	}
+}
+
+// hostedArgs 是 home 那边托管目录里、命令行带着会话号 session 的那个活进程的参数；没有时测试失败。
+func hostedArgs(t *testing.T, home, session string) []string {
+	t.Helper()
+	files, _ := filepath.Glob(filepath.Join(home, ".cache", host.LinuxName, "hosts", "*", "pid"))
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			continue
+		}
+		cmdline, err := os.ReadFile("/proc/" + strings.TrimSpace(string(data)) + "/cmdline")
+		if err != nil {
+			continue
+		}
+		args := strings.Split(strings.TrimRight(string(cmdline), "\x00"), "\x00")
+		if slices.Contains(args, session) {
+			return args
+		}
+	}
+	t.Fatalf("%s 的托管目录里没有接着 %s 的活进程（pid 文件 %v）", home, session, files)
+	return nil
 }
 
 // hostedPID 是唯一一个托管目录里记的进程号（zeta_host.sh 写的 pid 文件）。
