@@ -1,0 +1,199 @@
+package com.dzshzx.zeta.ui
+
+import android.animation.ValueAnimator
+import android.app.Application
+import android.content.Intent
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.platform.app.InstrumentationRegistry
+import com.dzshzx.zeta.core.Backends
+import com.dzshzx.zeta.core.ConversationHub
+import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.claude.ClaudeDefaults
+import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.shots.Fixtures
+import com.dzshzx.zeta.shots.PhoneQualifiers
+import com.dzshzx.zeta.ui.settings.SettingsLink
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.ExternalResource
+import org.junit.rules.RuleChain
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * 整个应用（真的 MainActivity）里页面怎么打开、返回键怎么一层层退回聊天页：聊天里的裸命令 /permissions、/config， 通知深链（无障碍提醒带的
+ * Permissions、手机操作页的 Phone），设置首页 › 手机 › 默认思考强度。
+ *
+ * 盖在下面的页面还在界面树里（SlideInPage 只是盖住它），所以按每页独有的字认「最上面是哪一页」：那一页的字出现了就是开着，没了就是关掉了。
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [37], qualifiers = PhoneQualifiers)
+class AppPagesTest {
+    private val app: Application
+        get() = ApplicationProvider.getApplicationContext()
+
+    private lateinit var hub: ConversationHub
+    private lateinit var core: FakeCore
+
+    /** MainActivity 起来前先装好环境就绪的 hub（它拿的是本进程登记的那个），连上假核心。 */
+    private val readyHub =
+        object : ExternalResource() {
+            override fun before() {
+                // Miuix 对话框和玻璃效果用的 View 动画直接跳到终点（同 ShotTest）
+                ValueAnimator::class
+                    .java
+                    .getMethod("setDurationScale", Float::class.javaPrimitiveType)
+                    .invoke(null, 0f)
+                hub = Fixtures.readyHub(app)
+                core = FakeCore().install(hub)
+                hub.updateModelChoices(Backends.LOCAL, Fixtures.modelChoices)
+                hub.updateClaudeDefaults(
+                    Backends.LOCAL,
+                    ClaudeDefaults("opus", null, mapOf("claude-opus-5-5" to "high"), null),
+                )
+            }
+        }
+
+    private val compose = createAndroidComposeRule<MainActivity>(effectContext = NoMotion)
+
+    @get:Rule val rules: RuleChain = RuleChain.outerRule(readyHub).around(compose)
+
+    @After
+    fun clearLink() {
+        SettingsLink.pending = null
+    }
+
+    private val greeting = Strings.chatEmptyGreeting()
+
+    /** 设置首页独有的一行。 */
+    private val settingsHome = Strings.settingsHomeAutoLoadImages()
+
+    private fun shown(text: String) =
+        compose.onAllNodesWithText(text).fetchSemanticsNodes().isNotEmpty()
+
+    /** 等到 [text] 出现（[present]）或没了。 */
+    private fun await(text: String, present: Boolean = true) =
+        compose.waitUntil(5_000) { shown(text) == present }
+
+    /** 只有 [page] 这页的字在：确认最上面是它，[closed] 里那些页已经关掉了。 */
+    private fun on(page: String, vararg closed: String) {
+        await(page)
+        closed.forEach { await(it, present = false) }
+    }
+
+    /** 系统返回键。 */
+    private fun back() {
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.waitForIdle()
+    }
+
+    /** 通知点进来：界面已经开着，系统把带深链的 Intent 交给 onNewIntent（am start --activity-single-top 同样）。 */
+    private fun link(page: String) {
+        val intent =
+            Intent(app, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(SettingsLink.EXTRA, page)
+        compose.runOnUiThread {
+            InstrumentationRegistry.getInstrumentation()
+                .callActivityOnNewIntent(compose.activity, intent)
+        }
+        compose.waitForIdle()
+    }
+
+    private fun send(text: String) {
+        compose.onNode(hasSetTextAction()).performTextInput(text)
+        compose.onNodeWithContentDescription(Strings.composerSend()).performClick()
+        compose.waitForIdle()
+    }
+
+    /** /permissions、/config 打开应用里现成的页，返回键回到空白聊天页；都不发起 Claude Code 的一轮。 */
+    @Test
+    fun configCommandsOpenPagesAndBackReturnsToChat() {
+        await(greeting)
+        send("/permissions")
+        on(Strings.setupToolPermTitle())
+        back()
+        on(greeting, Strings.setupToolPermTitle())
+
+        send("/config")
+        on(Strings.settingsHostDefaults())
+        back()
+        on(greeting, Strings.settingsHostDefaults())
+
+        compose.runOnIdle {
+            assertTrue("命令被当成消息发出去了", hub.current.items.isEmpty())
+            assertEquals(
+                emptyList<String>(),
+                core.calls.map { it.method }.filter { it == "conv.send" },
+            )
+        }
+    }
+
+    /** 无障碍提醒的深链（0.7.0 起发 Permissions）开到权限健康页：返回先回设置首页，再回聊天页。开第二次一样。 */
+    @Test
+    fun permissionsLinkOpensPermissionHealth() {
+        val permissionHealth = Strings.settingsPermGroup()
+        await(greeting)
+        repeat(2) {
+            link("Permissions")
+            on(permissionHealth)
+            back()
+            on(settingsHome, permissionHealth)
+            back()
+            on(greeting, settingsHome)
+        }
+    }
+
+    /** 手机操作页的深链：返回先回设置首页，再回聊天页。 */
+    @Test
+    fun phoneLinkOpensThePhonePage() {
+        val phonePage = Strings.settingsPhoneTools()
+        await(greeting)
+        link("Phone")
+        on(phonePage)
+        back()
+        on(settingsHome, phonePage)
+        back()
+        on(greeting, settingsHome)
+    }
+
+    /** 设置首页 › 手机 › 默认思考强度：点了进它的子页（不是在主机页上展开下拉），返回键一层层退回聊天页。 */
+    @Test
+    fun hostEffortIsASubPageAndBackUnwinds() {
+        val hostPage = Strings.settingsHostDefaultHarness()
+        val effortPage = Strings.settingsDefaultsEffortFooter()
+        await(greeting)
+        link("Phone")
+        back()
+        on(settingsHome)
+        compose.onNodeWithText(hub.backendName(Backends.LOCAL)).performClick()
+        on(hostPage)
+        compose.onNodeWithText(Strings.settingsDefaultsEffort()).performClick()
+        on(effortPage)
+        back()
+        on(hostPage, effortPage)
+        back()
+        on(settingsHome, hostPage)
+        back()
+        on(greeting, settingsHome)
+    }
+
+    private object NoMotion : MotionDurationScale {
+        override val scaleFactor: Float
+            get() = 0f
+    }
+}
