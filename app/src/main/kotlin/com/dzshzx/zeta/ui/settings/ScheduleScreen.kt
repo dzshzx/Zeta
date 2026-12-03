@@ -34,6 +34,7 @@ import com.dzshzx.zeta.core.environment
 import com.dzshzx.zeta.core.schedule.Edited
 import com.dzshzx.zeta.core.schedule.RuleKind
 import com.dzshzx.zeta.core.schedule.RunOutcome
+import com.dzshzx.zeta.core.schedule.ScheduleAlarms
 import com.dzshzx.zeta.core.schedule.ScheduleRule
 import com.dzshzx.zeta.core.schedule.ScheduleRunner
 import com.dzshzx.zeta.core.schedule.ScheduleStore
@@ -124,7 +125,7 @@ internal fun ScheduleScreen(
     // 上限按全部设备的任务一起算
     val total = ScheduleStore.observed.size
     val tasks = ScheduleStore.observed.filter { it.backend == backend }
-    val snapshot = rememberPermissionSnapshot()
+    val exactAlarms = rememberPermissionState(ScheduleAlarms::exact)
     var editing by remember { mutableStateOf<EditTarget?>(null) }
     val zone = ZoneId.systemDefault()
     val now = Instant.now()
@@ -142,7 +143,7 @@ internal fun ScheduleScreen(
             }
         },
     ) {
-        if (snapshot != null && !snapshot.exactAlarms) {
+        if (!exactAlarms) {
             item(key = "alarm") {
                 PreferenceGroup {
                     item {

@@ -1,6 +1,7 @@
 package com.dzshzx.zeta.ui.settings
 
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -9,7 +10,6 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
-import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -25,20 +25,6 @@ import org.junit.Test
 
 /** 定时任务与通知触发里的 Antigravity 权限配置：四项模式加全部放行开关、切换工具规整、以及通知触发开启全部放行时的高风险提示。 */
 class AgyScheduleNotifyTest : ShotTest() {
-    /**
-     * 等列表上方「尚未授予通知使用权」那一行出来再点规则：它跟着后台线程读的权限快照（rememberPermissionSnapshot）晚到，插进来会把
-     * 列表往下挤，点击正好落在它上面时编辑页不开。测试里通知使用权总是没给，所以它一定会出来。
-     */
-    private fun waitForListenerRow() {
-        awaitMain(5_000) {
-            compose.mainClock.advanceTimeByFrame()
-            compose
-                .onAllNodesWithText(Strings.notifyListenerMissing(), substring = true)
-                .fetchSemanticsNodes()
-                .isNotEmpty()
-        }
-    }
-
     @Test
     fun migratePermissionForHarnessSplitsBypassAndClearsAllowAll() {
         assertEquals(
@@ -96,7 +82,6 @@ class AgyScheduleNotifyTest : ShotTest() {
                 )
             }
         }
-        waitForListenerRow()
         compose.onNodeWithText("agy 默认模式开全部放行").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -138,7 +123,6 @@ class AgyScheduleNotifyTest : ShotTest() {
                 )
             }
         }
-        waitForListenerRow()
         compose.onNodeWithText("agy 计划模式关全部放行").performClick()
         compose.mainClock.advanceTimeBy(600)
         compose.waitForIdle()
@@ -193,5 +177,82 @@ class AgyScheduleNotifyTest : ShotTest() {
 
         compose.onNodeWithText(Strings.settingsFollowAgyMode()).assertExists()
         compose.onNodeWithText(Strings.settingsFollowAgyAllowAll()).assertExists()
+    }
+
+    /** 打开通知触发页时，权限提示行在首帧就在位，后续刷新不会把规则列表往下顶。 */
+    @Test
+    fun notifyTriggerPermissionBannerDoesNotShiftListAfterFirstFrame() {
+        val hub = Fixtures.readyHub(app)
+        NotifyRuleStore.update(app) {
+            listOf(
+                NotifyRule(
+                    id = "r-layout",
+                    name = "取件码规则",
+                    packageName = "com.example.chat",
+                    appLabel = "Chat",
+                    prompt = "处理 {text}",
+                ),
+            )
+        }
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                NotifyTriggerScreen(
+                    hub = hub,
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
+        }
+        compose.onNodeWithText(Strings.notifyListenerMissing()).assertExists()
+        val initialTop = compose.onNodeWithText("取件码规则").getUnclippedBoundsInRoot().top
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        val afterTop = compose.onNodeWithText("取件码规则").getUnclippedBoundsInRoot().top
+        assertEquals(initialTop, afterTop)
+    }
+
+    /** 打开定时任务页时，精确闹钟权限提示行在首帧就在位，后续刷新不会把任务列表往下顶。 */
+    @Test
+    fun schedulePermissionBannerDoesNotShiftListAfterFirstFrame() {
+        val hub = Fixtures.readyHub(app)
+        ScheduleStore.update(app) {
+            listOf(
+                ScheduledTask(
+                    id = "t-layout",
+                    name = "早间巡检",
+                    prompt = "查状态",
+                    rule = ScheduleRule.Daily(LocalTime.of(9, 0)),
+                ),
+            )
+        }
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                ScheduleScreen(
+                    hub = hub,
+                    backend = Backends.LOCAL,
+                    onBack = {},
+                    onOpenConversation = {},
+                )
+            }
+        }
+        compose.onNodeWithText(Strings.settingsScheduleExactAlarmMissing()).assertExists()
+        val initialTop = compose.onNodeWithText("早间巡检").getUnclippedBoundsInRoot().top
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        val afterTop = compose.onNodeWithText("早间巡检").getUnclippedBoundsInRoot().top
+        assertEquals(initialTop, afterTop)
+    }
+
+    /** 打开权限健康页时，首帧就能读到本地权限快照，不会先全部显示「检查中」。 */
+    @Test
+    fun permissionHealthScreenLoadsSnapshotOnFirstFrame() {
+        val hub = Fixtures.readyHub(app)
+        compose.setContent {
+            ZetaTheme(windowBackdrop = false) {
+                PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
+            }
+        }
+        compose.onAllNodesWithText(Strings.commonChecking()).assertCountEquals(0)
     }
 }
