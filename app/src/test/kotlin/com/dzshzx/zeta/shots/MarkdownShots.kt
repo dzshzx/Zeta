@@ -48,6 +48,42 @@ class MarkdownShots : ShotTest() {
         shoot("markdown-tables") { Chat(hub) }
     }
 
+    /** 行内代码的底块：折行时每行一块、上下两行都有代码时不粘连，列表、表格、引用、提示块、标题里同一个样子。 */
+    @Test
+    fun inlineCode() {
+        val hub = Fixtures.readyHub(app)
+        hub.showChat(
+            "Markdown 样张",
+            listOf(
+                UserItem("u1", "构建命令在哪改？`tools/gradle` 还是 `./gradlew`"),
+                AnswerItem("a1", inlineCode, streaming = false),
+            ),
+        )
+        shoot("markdown-inline-code") { Chat(hub) }
+    }
+
+    private val inlineCode =
+        """
+        ### 改 `README.md`
+
+        把 `./gradlew :app:assembleDebug --console=plain --no-daemon` 换成 `tools/gradle :app:assembleDebug`，按 <kbd>Ctrl</kbd> + <kbd>S</kbd> 保存。
+        `README.md` 第 12 行
+        `CLAUDE.md` 第 30 行
+
+        - `app/build/shots/` 里看 `_compare.png`
+        - 跑 `tools/shots Markdown`
+
+        | 文件 | 命令 |
+        | --- | --- |
+        | `README.md` | `tools/gradle` |
+
+        > 引用里的 `scripts/check.sh`，折行后 `ZETA_GATE_FULL=1 bash scripts/check.sh` 也各行一块。
+
+        > [!NOTE]
+        > 提示块里的 `wt land` 只在合入时跑。
+        """
+            .trimIndent()
+
     private val blocks =
         """
         ## 构建步骤
