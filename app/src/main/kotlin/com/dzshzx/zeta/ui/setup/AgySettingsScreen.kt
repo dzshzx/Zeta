@@ -385,21 +385,21 @@ private fun AgyModelsGroup(
         TextField(
             value = customModels,
             onValueChange = onCustomModels,
-            label = Strings.setupAgyCustomModels(),
+            title = Strings.setupAgyCustomModels(),
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = gcpProject,
             onValueChange = onGcpProject,
-            label = "GCP Project",
+            title = "GCP Project",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = gcpLocation,
             onValueChange = onGcpLocation,
-            label = "GCP Location",
+            title = "GCP Location",
             enabled = !working,
             singleLine = true,
         )
@@ -426,34 +426,35 @@ private fun AgyProxyGroup(
         TextField(
             value = http,
             onValueChange = onHttp,
-            label = "HTTP Proxy",
+            title = "HTTP Proxy",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = https,
             onValueChange = onHttps,
-            label = "HTTPS Proxy",
+            title = "HTTPS Proxy",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = noProxy,
             onValueChange = onNoProxy,
-            label = "No Proxy",
+            title = "No Proxy",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = username,
             onValueChange = onUsername,
-            label = "Username",
+            title = "Username",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = password,
             onValueChange = onPassword,
+            title = "Password",
             label =
                 if (hasPassword) Strings.setupAgyProxyPassSet()
                 else Strings.setupAgyProxyPassUnset(),
