@@ -50,6 +50,9 @@ func TestMain(m *testing.M) {
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hosttest: 编不出测试用的 zeta-helper：", err)
+		if dir != "" {
+			_ = os.RemoveAll(dir) // 编到一半失败时目录里留着半个程序
+		}
 		os.Exit(1)
 	}
 	code := m.Run()

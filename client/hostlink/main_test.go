@@ -30,6 +30,9 @@ func TestMain(m *testing.M) {
 	if err != nil {
 		// 编不出就失败，不跳过：没跑到的测试不算通过
 		fmt.Fprintln(os.Stderr, "hostlink: 编不出测试用的 zeta-helper：", err)
+		if dir != "" {
+			_ = os.RemoveAll(dir) // 编到一半失败时目录里留着半个程序
+		}
 		os.Exit(1)
 	}
 	code := m.Run()
