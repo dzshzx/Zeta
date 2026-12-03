@@ -1,12 +1,17 @@
 package com.dzshzx.zeta.ui.setup
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasScrollToKeyAction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToKey
 import com.dzshzx.zeta.core.AndroidHubPlatform
+import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.LinuxEnv
 import com.dzshzx.zeta.core.LinuxEnvConfig
@@ -172,7 +177,21 @@ class DebianDirectSwitchTest : ShotTest() {
 
         // 2. 再选一次直连，探通了：设备清单里这台改成直连
         chooseDirect()
-        awaitMain(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
+        try {
+            awaitMain(20_000) { storedHosts().singleOrNull()?.str("via") == "direct" }
+        } catch (e: AssertionError) {
+            // 没等到时说清停在哪一步：探测调了几次、中枢里这台现在怎样、屏幕上有什么字（拒绝切换或写回失败时是一个提示框）
+            val screen =
+                compose
+                    .onAllNodes(isRoot())
+                    .fetchSemanticsNodes()
+                    .joinToString("\n", transform = ::textsOf)
+            throw AssertionError(
+                "设备清单没有改成直连：探测了 ${probed.size} 次，本机环境可用=${hub.usable(Backends.LOCAL)}，" +
+                    "主机有对话在进行=${hub.hostWorking(id)}，清单=${storedHosts()}\n屏幕上的字：\n$screen",
+                e,
+            )
+        }
         val stored = storedHosts().single()
         assertEquals(id, stored.str("id"))
         assertEquals(resolved, stored.str("target"))
@@ -184,4 +203,12 @@ class DebianDirectSwitchTest : ShotTest() {
         assertEquals(hostKey, shown.hostKey)
         assertEquals(imported.id, shown.key)
     }
+}
+
+/** [node] 和它下面各节点的文字，用「 | 」连起来。 */
+private fun textsOf(node: SemanticsNode): String {
+    val own = node.config.getOrNull(SemanticsProperties.Text)?.joinToString(" ") { it.text }
+    return (listOfNotNull(own) + node.children.map(::textsOf))
+        .filter { it.isNotBlank() }
+        .joinToString(" | ")
 }
