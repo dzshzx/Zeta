@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.Notifier
 import com.dzshzx.zeta.core.PermissionRequest
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.phone.tools.ScheduleTools
 import com.dzshzx.zeta.shots.Fixtures
 import java.time.Duration
 import java.time.Instant
@@ -186,5 +187,84 @@ class ScheduleRunnerTest {
         assertFalse(ScheduleRunner.isRunning(records, "t"))
         assertNotEquals(RunOutcome.Running, records.record.lastRun?.outcome)
         assertEquals("s-new", records.record.sessionId)
+    }
+
+    private fun spec(
+        permissionMode: String = "default",
+        newSession: Boolean = false,
+        sessionId: String? = null,
+        onlyOnChange: Boolean = false,
+    ) =
+        RunSpec(
+            id = "t",
+            name = "巡检",
+            prompt = "看一下",
+            backend = Backends.LOCAL,
+            cwd = null,
+            model = null,
+            permissionMode = permissionMode,
+            newSession = newSession,
+            sessionId = sessionId,
+            hint = "",
+            onlyOnChange = onlyOnChange,
+        )
+
+    /** 核心那边这一轮开始、拿到会话号 [session]，检查一轮记下它。 */
+    private fun started(core: FakeCore, conv: String, session: String) {
+        idle()
+        core.state(conv) { it.copy(busy = true, session = session) }
+        nextRound()
+    }
+
+    /** 核心那边这一轮答完（对话里是指令和回答 [answer]），检查一轮收尾。 */
+    private fun answered(core: FakeCore, conv: String, answer: String) {
+        core.push(
+            """{"type":"conv.items","conv":"$conv","full":true,"items":[""" +
+                """{"kind":"user","id":"u1","text":"看一下"},{"kind":"answer","id":"a1","text":"$answer"}]}""",
+        )
+        core.state(conv) { it.copy(busy = false) }
+        nextRound()
+    }
+
+    /**
+     * 每条消息按发的人的权限模式跑：定时任务的两次都带着任务定的模式和拦管理工具的规则，第二次接着第一次开的同一个对话；
+     * 中间用户在这个对话里自己发的一条两样都不带（核心按用户的模式跑、撤掉规则，见 helper 的
+     * TestEachMessageRunsInItsSendersModeThroughCore）。
+     */
+    @Test
+    fun runsSendTheTasksModeAndRulesButTheUsersOwnMessageDoesNot() {
+        val hub = Fixtures.readyHub(app)
+        val core = FakeCore().install(hub)
+        val records = MemoryRecords()
+        assertNull(ScheduleRunner.start(app, records, spec("bypassPermissions"), manual = false))
+        val conv = core.next("conv.open").conv
+        val first = core.next("conv.send")
+        assertEquals("bypassPermissions", first.str("mode"))
+        assertEquals(ScheduleTools.unattendedRules, first.params["rules"])
+        started(core, conv, "s1")
+        answered(core, conv, "第一次跑完")
+        assertFalse(ScheduleRunner.isRunning(records, "t"))
+
+        val chat = hub.findConversation("s1")!!
+        chat.send("我自己发的")
+        val mine = core.next("conv.send")
+        assertEquals(conv, mine.conv)
+        assertNull("用户自己发的不带模式：${mine.params}", mine.params["mode"])
+        assertNull("用户自己发的不带规则：${mine.params}", mine.params["rules"])
+        core.state(conv) { it.copy(busy = false) }
+        idle()
+
+        assertNull(
+            ScheduleRunner.start(
+                app,
+                records,
+                spec("bypassPermissions", sessionId = records.record.sessionId),
+                manual = false,
+            ),
+        )
+        val second = core.next("conv.send")
+        assertEquals("第二次接着同一个对话", conv, second.conv)
+        assertEquals("bypassPermissions", second.str("mode"))
+        assertEquals(ScheduleTools.unattendedRules, second.params["rules"])
     }
 }
