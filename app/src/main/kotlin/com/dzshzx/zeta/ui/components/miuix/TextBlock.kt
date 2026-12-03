@@ -1,14 +1,27 @@
 package com.dzshzx.zeta.ui.components.miuix
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.MonoFont
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -17,9 +30,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 切段时每段最多的字数：一整段几百 KB 的文字一次排版很卡。 */
 private const val ChunkChars = 4000
 
+/** [textBlock] 收起时最多露出的行数。 */
+private const val CollapsedLines = 5
+
 /**
  * 设置风格页面里一张卡片放一段能选中的文字（命令、输出、报告、指令、版权行、日志、文件预览、许可证全文），[title] 是卡片上方的分类标题。 [mono]
  * 时用等宽小字（命令、输出、日志），否则用正文字。 [chunked] 时按换行切成几段、连成一张卡片放进列表，滚动时只组合看得见的那几段，用于可能很长的文字；不切段时整段在一行列表项里。
+ * [collapsible] 时（不切段）默认只露几行，放不下时卡片末尾有一行「展开」，展开后同一行变「收起」：用于很长、又不是页面重点的文字（交给子代理的指令），免得把下面的内容顶走。
  * [key] 是列表项的 key 前缀。
  */
 fun LazyListScope.textBlock(
@@ -28,11 +45,15 @@ fun LazyListScope.textBlock(
     title: String? = null,
     mono: Boolean = false,
     chunked: Boolean = false,
+    collapsible: Boolean = false,
 ) {
     if (!chunked) {
         item(key = key) {
             PreferenceGroup(title = title) {
-                item { BlockText(text, mono, first = true, last = true) }
+                item {
+                    if (collapsible) CollapsibleText(text, mono)
+                    else BlockText(text, mono, first = true, last = true)
+                }
             }
         }
         return
@@ -47,9 +68,54 @@ fun LazyListScope.textBlock(
     }
 }
 
+/** 收起时只露 [CollapsedLines] 行；真的放不下（或已经展开）时下面才有展开、收起那一行。 */
+@Composable
+private fun CollapsibleText(text: String, mono: Boolean) {
+    var expanded by rememberSaveable(text) { mutableStateOf(false) }
+    var overflows by remember(text) { mutableStateOf(false) }
+    val toggle = overflows || expanded
+    Column {
+        BlockText(
+            text,
+            mono,
+            first = true,
+            last = !toggle,
+            maxLines = if (expanded) Int.MAX_VALUE else CollapsedLines,
+            onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
+        )
+        if (toggle) FoldRow(expanded) { expanded = !expanded }
+    }
+}
+
+/** 卡片末尾的「展开」「收起」：文字加箭头（收起朝右、展开朝下），整行可点。 */
+@Composable
+private fun FoldRow(expanded: Boolean, onToggle: () -> Unit) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.fillMaxWidth()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
+            style = MiuixTheme.textStyles.footnote1,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        )
+        Chevron(expanded, tint = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
 /** 卡片里的一段文字：左右 16，只在整张卡片的头尾留 12。 */
 @Composable
-private fun BlockText(text: String, mono: Boolean, first: Boolean, last: Boolean) {
+private fun BlockText(
+    text: String,
+    mono: Boolean,
+    first: Boolean,
+    last: Boolean,
+    maxLines: Int = Int.MAX_VALUE,
+    onTextLayout: (TextLayoutResult) -> Unit = {},
+) {
     SelectionContainer {
         Text(
             text = text,
@@ -64,6 +130,9 @@ private fun BlockText(text: String, mono: Boolean, first: Boolean, last: Boolean
                     MiuixTheme.textStyles.body2.copy(lineHeight = 21.sp)
                 },
             color = MiuixTheme.colorScheme.onBackground,
+            maxLines = maxLines,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = onTextLayout,
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(horizontal = 16.dp)

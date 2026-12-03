@@ -102,6 +102,12 @@ private fun LazyListScope.textSamples() {
     textBlock("plain", "整理一下这个仓的提交记录，按模块列出改动，长的段落照常折行。", title = "整段文字")
     textBlock("mono", "git log --oneline -5\nd2393446 style(ui): 深色下更暗", title = "等宽", mono = true)
     textBlock(
+        "collapsed",
+        (1..8).joinToString("\n") { "第 $it 步：按说明处理这一部分，做完再看下一步。" },
+        title = "收起（超过 5 行）",
+        collapsible = true,
+    )
+    textBlock(
         "chunked",
         (1..6).joinToString("\n") { "12-03 10:0$it hub: 第 $it 行日志" },
         title = "等宽、切段",

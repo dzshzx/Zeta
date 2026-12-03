@@ -70,7 +70,7 @@ class BackgroundTaskShots : ShotTest() {
                             "local_agent",
                             TaskKind.Agent,
                             "审查面板排版",
-                            "看看后台任务面板的排版，列出不对齐和文字溢出的地方",
+                            LongPrompt,
                             "general-purpose",
                             "t2",
                             startedAt = now - 48_000,
