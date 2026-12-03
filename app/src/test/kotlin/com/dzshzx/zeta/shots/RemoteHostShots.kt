@@ -348,7 +348,7 @@ class RemoteHostShots : ShotTest() {
             HubSessionPatch(
                 full = false,
                 problemUpdated = true,
-                problem = "连不上「工作站」：网络不通",
+                problem = "无法读取对话列表：连不上 工作站：网络不通",
             ),
         )
         shoot("remote-pane-unreachable") { PaneShot(emptyList()) }

@@ -111,7 +111,7 @@ private const val PeerCollapsedLines = 4
 
 /**
  * 另一个 Claude Code 会话发来的消息（会话互通）：和用户消息一样是 Claude 要回应的输入，所以靠右；但不是用户亲手写的，不用用户的气泡，用工作组那样的分组卡（Miuix
- * [Card]）：顶上一行图标和「来自会话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。 长按复制正文。
+ * [Card]）：顶上一行图标和「来自对话 名字」，下面是正文。正文排出来超过 [PeerCollapsedLines] 行时默认收着，点顶上那行展开；对话内查找命中它时展开。 长按复制正文。
  */
 @Composable
 private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {

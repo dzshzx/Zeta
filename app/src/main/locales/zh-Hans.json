@@ -4524,7 +4524,7 @@
       }
     }
   },
-  "coreHubCantReachWhy": "无法连接「{host}」：{reason}",
+  "coreHubCantReachWhy": "无法连接 {host}：{reason}",
   "@coreHubCantReachWhy": {
     "description": "远程设备连不上，后面是原因。",
     "placeholders": {
@@ -9997,7 +9997,7 @@
   "@settingsScheduleRunGroup": {
     "description": "编辑定时任务页一组的标题：工作目录、模型、权限模式、开不开新对话。"
   },
-  "settingsScheduleRunFooter": "后台运行时无人值守。默认采用「自动判断」：由 Claude Code 决定每一步是否放行，通常无需等待确认。若选择「逐项确认」，修改文件或执行命令时会暂停并发送通知等待你确认。",
+  "settingsScheduleRunFooter": "后台运行时无人值守。默认的「自动判断」由 Claude Code 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。",
   "@settingsScheduleRunFooter": {
     "description": "「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。"
   },

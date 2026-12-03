@@ -72,7 +72,7 @@ private struct UserBubble: View {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 4) {
                 if let peer = item.peer, !peer.isEmpty {
-                    Label("来自会话「\(peer)」", systemImage: "arrow.left.arrow.right")
+                    Label("来自对话「\(peer)」", systemImage: "arrow.left.arrow.right")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

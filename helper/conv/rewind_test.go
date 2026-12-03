@@ -130,11 +130,11 @@ func TestRewriteRefused(t *testing.T) {
 	cases := []struct {
 		name, response, errText, notice string
 	}{
-		{"另有新内容", `{"rewound":false,"reason":"stale_target"}`, "", "该会话在其他位置有新内容，请重新打开后再试"},
+		{"另有新内容", `{"rewound":false,"reason":"stale_target"}`, "", "该对话在其他位置有新内容，请重新打开后再试"},
 		{"还在回答", `{"rewound":false,"reason":"commands_queued"}`, "", "Claude 正在处理消息，请等待本轮结束后再试"},
-		{"压缩之前", `{"rewound":false,"reason":"target_not_found"}`, "", "会话记录中未找到这条消息（上下文压缩之前的消息无法修改）"},
+		{"压缩之前", `{"rewound":false,"reason":"target_not_found"}`, "", "对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"},
 		{"工具中间", `{"rewound":false,"reason":"poll_tool_result_target"}`, "", "这条消息位于工具调用过程中，无法从此处修改"},
-		{"写不进", `{"rewound":false,"reason":"persist_failed"}`, "", "无法写入会话记录"},
+		{"写不进", `{"rewound":false,"reason":"persist_failed"}`, "", "无法写入对话记录"},
 		{"不认识的原因", `{"rewound":false,"reason":"weird"}`, "", "Claude Code 未执行回退：weird"},
 		{"带说明", `{"rewound":false,"reason":"weird","error":"说明"}`, "", "Claude Code 未执行回退：说明"},
 		{"拒绝", "", "boom", "Claude Code 拒绝了这次操作：boom"},
@@ -221,7 +221,7 @@ func TestDrop(t *testing.T) {
 	h.call(1, "conv.drop", map[string]any{"conv": "a", "target": first["id"]})
 	_, id = lastRequest(t, l, "rewind_conversation")
 	h.respond(c, l, id, `{"rewound":false,"reason":"persist_failed"}`, "")
-	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:一", "answer:回答一", "notice:未能删除：无法写入会话记录"}) {
+	if got := h.texts(1); !reflect.DeepEqual(got, []string{"user:一", "answer:回答一", "notice:未能删除：无法写入对话记录"}) {
 		t.Fatalf("没删成的条目：%v", got)
 	}
 }
@@ -501,7 +501,7 @@ func TestForkCutFails(t *testing.T) {
 	bl := h.link(1)
 	_, id := lastRequest(t, bl, "rewind_conversation")
 	h.respond(b, bl, id, `{"rewound":false,"reason":"target_not_found"}`, "")
-	want := []string{"user:一", "answer:回答一", forkNotice, "notice:发送失败：无法创建分支：会话记录中未找到这条消息（上下文压缩之前的消息无法修改）"}
+	want := []string{"user:一", "answer:回答一", forkNotice, "notice:发送失败：无法创建分支：对话记录中未找到这条消息（上下文压缩之前的消息无法修改）"}
 	if got := h.clientItems(1, "b"); !reflect.DeepEqual(got, want) {
 		t.Fatalf("条目：%v", got)
 	}

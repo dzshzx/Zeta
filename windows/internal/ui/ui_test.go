@@ -164,9 +164,9 @@ func TestHostSwitcherListsAllDevices(t *testing.T) {
 	f.clickMenuItem(t, "lab") // 菜单里那一项（会话行后面也有「lab」两个字）
 	f.see(t, "实验室的")
 	f.notSee(t, "盒子上的")
-	f.devices.Fail(hosts[1].ID, "连不上「lab」：网络不通")
+	f.devices.Fail(hosts[1].ID, "连不上 lab：网络不通")
 	f.tt.Frame()
-	f.see(t, "无法读取会话列表：连不上「lab」：网络不通")
+	f.see(t, "无法读取对话列表：连不上 lab：网络不通")
 }
 
 func TestEditingADevice(t *testing.T) {

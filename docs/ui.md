@@ -60,7 +60,7 @@ Android 端的界面用 Kotlin + Jetpack Compose + Miuix（`top.yukonga.miuix.km
 - `NoticeBlock`、`ListNotice`（`ui/components/NoticeBlock.kt`）：页面上一句要留意的话（告警、出错、功能用不了）。`tone` 决定图标和极淡的底色（深色下淡底叠在分组卡的深灰上，不比卡片暗），`permission` 表示缺权限、安全类的提醒，图标换成盾牌（`NoticeRow` 同样），正文始终用默认字色，`summary` 是下面小一号的补充（后果、怎么处理），`onClick` 时整块可点、行尾带箭头。`ListNotice` 是放进页面列表的那个（左右和分组卡片对齐，下面留出和下一组的间距）：页面上单独一句告警或出错都用它，不用带颜色的说明文字；分组卡片里的一行用 `NoticeRow`。聊天里 Markdown 的提示块和它共用表面 `Modifier.noticeSurface`。
 - `PageMessage`（`PageMessage.kt`）：整页或整块用不了、没有内容时居中放的说明：标题、一段话、还在检查时的转圈、操作、最底下一句小字，各项都可以没有。
 - `LoadingPlaceholder`、`TypingIndicator`、`TypingRow`（`Loading.kt`）：内容还在取时放在内容位置上的转圈（后面可跟一句说明）；模型在回答、子代理在干活时的三个跳点（只在聊天里表示「在等它」，取数据的等待用转圈）；聊天列表或步骤卡片末尾的等待行（跳点后面跟状态）。
-- `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时取 `statusTextColor(StatusTone.Error)`）；页面底板上的说明用 `FooterHint`。
+- `SmallNote(text, modifier, error, mono)`：卡片、对话框、弹层面板里的一句小号说明或报错（footnote1，灰色和 Miuix 标准行的副标题一样是 `onSurfaceVariantSummary`，`error` 时行首多一个出错图标（和 `NoticeRow` 同一个圆圈感叹号），字仍是说明色，折行时悬挂缩进）；页面底板上的说明用 `FooterHint`。
 
 ### 可折叠块、滚动与动画
 

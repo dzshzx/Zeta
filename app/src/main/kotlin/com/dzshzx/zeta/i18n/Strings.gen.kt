@@ -5650,7 +5650,7 @@ object Strings {
     fun coreHubHostNoDebian(host: String): String = catalog.say("coreHubHostNoDebian", mapOf("host" to host))
 
     /**
-     * 「无法连接「{host}」：{reason}」
+     * 「无法连接 {host}：{reason}」
      *
      * 远程设备连不上，后面是原因。
      */
@@ -13189,7 +13189,7 @@ object Strings {
     fun settingsScheduleRunGroup(): String = catalog.say("settingsScheduleRunGroup")
 
     /**
-     * 「后台运行时无人值守。默认采用「自动判断」：由 Claude Code 决定每一步是否放行，通常无需等待确认。若选择「逐项确认」，修改文件或执行命令时会暂停并发送通知等待你确认。」
+     * 「后台运行时无人值守。默认的「自动判断」由 Claude Code 决定每一步是否放行，通常无需等待确认。选择「逐项确认」后，修改文件或执行命令时会暂停并发送通知等待你确认。」
      *
      * 「运行方式」一组下面的说明；引号里是权限模式的名字（自动判断 = Auto mode，逐项确认 = Ask each time）。
      */

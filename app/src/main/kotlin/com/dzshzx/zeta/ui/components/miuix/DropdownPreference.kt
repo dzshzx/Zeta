@@ -10,6 +10,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -72,6 +74,7 @@ fun DropdownPreference(
  * （共享文件夹这一行显示「可读写」，点开是「复制挂载点路径 / 移除」）。
  *
  * 菜单没有项时整行灰着。要在 Miuix 的 Scaffold 里（MiuixPage、MiuixPageScaffold 都是），毛玻璃拿页面背景（[LocalPageBackdrop]）。
+ * 值要按状态上色（「登录已失效」）时给 [valueColor]，和 [PreferenceValue] 的 color 一样只染值，箭头不变；不给时按行是否可用上色。
  */
 @Composable
 fun DropdownPreference(
@@ -81,6 +84,7 @@ fun DropdownPreference(
     modifier: Modifier = Modifier,
     summary: String? = null,
     enabled: Boolean = true,
+    valueColor: Color = Color.Unspecified,
     startAction: (@Composable () -> Unit)? = null,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -111,7 +115,7 @@ fun DropdownPreference(
                         text = value,
                         modifier = Modifier.padding(end = 8.dp).weight(1f, fill = false),
                         fontSize = MiuixTheme.textStyles.body2.fontSize,
-                        color = color,
+                        color = valueColor.takeOrElse { color },
                         textAlign = TextAlign.End,
                     )
                 }
