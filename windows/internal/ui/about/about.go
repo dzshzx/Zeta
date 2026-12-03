@@ -97,7 +97,7 @@ func checkResult(c *ui.Context, st update.Status) {
 	value := func(s string, color ui.Color) { ui.Text(c, s).FontSize(widget.SizeBodyM).TextColor(color).SingleLine() }
 	switch st.Phase {
 	case update.Checking:
-		ui.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(14, 14)
 		value(locales.AboutChecking(), k.Tertiary)
 	case update.UpToDate:
 		value(locales.AboutUpToDate(), k.Tertiary)
@@ -150,7 +150,7 @@ func (p *Page) releaseButton(c *ui.Context, step update.Step) {
 			p.Updates.Cancel()
 		}
 	case update.Verifying, update.Installing:
-		ui.Spinner(c).Size(16, 16)
+		widget.Spinner(c).Size(16, 16)
 	}
 }
 

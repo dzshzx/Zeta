@@ -14,6 +14,7 @@ type desktopWindow struct {
 }
 
 func (w desktopWindow) Foreground() bool { return w.win.IsFocused() }
+func (w desktopWindow) Visible() bool    { return w.win.IsVisible() && !w.win.IsMinimized() }
 
 // Notify 发系统通知：点通知回到窗口，再在主线程上做 n.Open。界面在主线程上调它，就在主线程上发：mygo 在 Windows 上
 // 当场把气泡交给系统（internal/windows/tray.go 的 ShowNotification 同步调 done，Show 不转事件循环），

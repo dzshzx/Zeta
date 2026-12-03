@@ -8,9 +8,14 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestStep(t *testing.T) {
+	SetAnimationsPaused(false)
+	t.Cleanup(func() { SetAnimationsPaused(false) })
+
 	base := time.Unix(1_000, 0) // 整秒：一圈的起点
 	for _, c := range []struct {
 		in    time.Duration
@@ -30,10 +35,65 @@ func TestStep(t *testing.T) {
 	}
 }
 
-// 桌面版的界面代码里不用 Loop 和 AnimationFrame 做一直转的动画：它们让窗口按显示器的刷新率一直出帧（Loop 还每帧重建
-// 整个界面），回答时一直占着 CPU。一直转的提示用 Step 分步。
+func TestStepAlignsToSharedTick(t *testing.T) {
+	SetAnimationsPaused(false)
+	t.Cleanup(func() { SetAnimationsPaused(false) })
+
+	samples := []time.Time{
+		time.Unix(1796260755, 0),
+		time.Unix(1796260755, int64(37*time.Millisecond)),
+		time.Unix(1796260755, int64(250*time.Millisecond)),
+		time.Unix(1796260756, int64(999*time.Millisecond)),
+	}
+	for _, now := range samples {
+		_, n10 := Step(now, 10*StepTick, 10)
+		_, n12 := Step(now, 12*StepTick, 12)
+		_, n16 := Step(now, 16*StepTick, 16)
+		if n10 != n12 || n10 != n16 {
+			t.Fatalf("now=%v 步进未对齐: 10步=%v 12步=%v 16步=%v", now, n10, n12, n16)
+		}
+		if n10 <= 0 || n10 > StepTick {
+			t.Fatalf("now=%v 返回非法间隔: %v", now, n10)
+		}
+	}
+
+	SetAnimationsPaused(true)
+	_, next := Step(samples[0], 10*StepTick, 10)
+	if next != 0 {
+		t.Fatalf("动画暂停时仍排了下一帧: %v", next)
+	}
+}
+
+func TestSpinnerRepaintsAtStepTickAndPauses(t *testing.T) {
+	SetAnimationsPaused(false)
+	t.Cleanup(func() { SetAnimationsPaused(false) })
+
+	builds := 0
+	tt := ui.NewTester(func(c *ui.Context) {
+		builds++
+		Spinner(c).Size(14, 14).Label("加载中")
+	}, 80, 80)
+	tt.Frame()
+	baseBuilds := builds
+	tt.Advance(time.Second)
+	if builds != baseBuilds {
+		t.Fatalf("Spinner 转圈期间重建了 %d 次视图树，期望 0 次", builds-baseBuilds)
+	}
+	if _, ok := tt.AccessByRole(ui.RoleProgress, "加载中"); !ok {
+		t.Fatal("未保留 RoleProgress 无障碍节点")
+	}
+
+	SetAnimationsPaused(true)
+	tt.Frame()
+	if tt.FramePending() {
+		t.Fatal("动画暂停后仍挂着待画帧")
+	}
+}
+
+// 桌面版的界面代码里不用 Loop、AnimationFrame 和 mygo 自带的 ui.Spinner 做一直转的动画：前两者按显示器刷新率出帧，
+// 后者按 75ms 周期与其余动画错位叠加帧率。一直转的提示统一用 widget.Step / widget.Spinner 对齐到 StepTick。
 func TestNoRefreshRateLoops(t *testing.T) {
-	banned := regexp.MustCompile(`\.(Loop|AnimationFrame|AnimationFrameRate)\(`)
+	banned := regexp.MustCompile(`\.(Loop|AnimationFrame|AnimationFrameRate)\(|\bui\.Spinner\(`)
 	root, err := filepath.Abs("..")
 	if err != nil {
 		t.Fatal(err)
@@ -50,7 +110,7 @@ func TestNoRefreshRateLoops(t *testing.T) {
 		}
 		for i, line := range strings.Split(string(src), "\n") {
 			if banned.MatchString(line) {
-				t.Errorf("%s:%d 用了按刷新率出帧的动画：%s", path, i+1, strings.TrimSpace(line))
+				t.Errorf("%s:%d 用了未对齐节拍或按刷新率出帧的动画：%s", path, i+1, strings.TrimSpace(line))
 			}
 		}
 		return nil

@@ -8,6 +8,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 )
@@ -300,7 +301,7 @@ func (ch *Chat) earlierRow(c *ui.Context) {
 	row.Children(func() {
 		switch {
 		case e.Loading:
-			ui.Spinner(c).Size(16, 16)
+			widget.Spinner(c).Size(16, 16)
 			ui.Text(c, locales.ChatLoadingEarlier()).FontSize(12.5).TextColor(t.TextMuted)
 		case e.Failed != "":
 			text := e.Failed

@@ -360,7 +360,7 @@ func (a *Page) swarmLoadEarlierButton(c *ui.Context, p *chatPane, v *swarmView, 
 		}
 		b.Children(func() {
 			if v.loadingEarlier {
-				ui.Spinner(c).Size(14, 14)
+				widget.Spinner(c).Size(14, 14)
 				ui.Text(c, label).FontSize(widget.SizeBodyXS).TextColor(k.Secondary).SingleLine()
 				return
 			}

@@ -103,6 +103,7 @@ type Note = chatpage.Note
 type noWindow struct{}
 
 func (noWindow) Foreground() bool     { return true }
+func (noWindow) Visible() bool        { return true }
 func (noWindow) Notify(Note)          {}
 func (noWindow) Withdraw(string)      {}
 func (noWindow) ButtonsOverDark(bool) {}
@@ -140,6 +141,7 @@ func (a *App) async(work func() func()) {
 func (a *App) View(c *ui.Context) {
 	c.SetTheme(widget.Theme(a.dark(c.Theme().Dark)))
 	widget.SetTranslucent(a.hub.Settings().Translucent())
+	widget.SetAnimationsPaused(!a.Window.Visible())
 	a.applyZoom(c)
 	a.chat.Sync()
 	a.chat.SaveDraftsWhenDue(c)

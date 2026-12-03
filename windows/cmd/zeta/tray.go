@@ -6,6 +6,7 @@ import (
 
 	"github.com/dzshzx/Zeta/hub/appversion"
 	"github.com/dzshzx/Zeta/windows/internal/locales"
+	"github.com/dzshzx/Zeta/windows/internal/ui/widget"
 	"github.com/egoist/mygo"
 )
 
@@ -60,6 +61,7 @@ func (b *background) hideOnClose() bool { return b.tray != nil && !b.quitting }
 
 // show 把窗口叫回来：藏着的显示出来，最小化的还原，再拿到焦点。
 func (b *background) show() {
+	widget.SetAnimationsPaused(false)
 	if !b.win.IsVisible() {
 		b.win.Show()
 	}
@@ -67,6 +69,7 @@ func (b *background) show() {
 		b.win.Restore()
 	}
 	b.win.Focus()
+	b.win.Update(func() {})
 }
 
 // trayOptions 是托盘图标的样子。ID 两个版本都是 zeta：Windows 按 exe 的路径和这个号记用户把图标放在任务栏上还是收起来，

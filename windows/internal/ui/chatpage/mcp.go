@@ -210,7 +210,7 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane) {
 	ui.Column(c).FillWidth().Padding(widget.DialogPadding, widget.DialogPadding, 12, widget.DialogPadding).Gap(6).Shrink(0).Children(func() {
 		mcpHeader(c, locales.McpTitle(), func() {
 			if s.loading && s.servers != nil {
-				ui.Spinner(c).Size(14, 14)
+				widget.Spinner(c).Size(14, 14)
 			}
 			widget.SmallButton(c.Key("mcp-refresh"), locales.CommonRefresh()).Disabled(s.loading).OnClick(func() { a.refreshMCP(p) })
 		})
@@ -222,7 +222,7 @@ func (a *Page) mcpListView(c *ui.Context, p *chatPane) {
 	switch {
 	case s.servers == nil && s.loading:
 		ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Padding(16, widget.DialogPadding).Children(func() {
-			ui.Spinner(c).Size(16, 16)
+			widget.Spinner(c).Size(16, 16)
 			ui.Text(c, locales.McpLoading()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 		})
 	case s.servers != nil && len(s.servers) == 0:
@@ -301,7 +301,7 @@ func (a *Page) mcpRow(c *ui.Context, l *widget.List, p *chatPane, srv coreapi.MC
 // mcpAction 是一行右边的操作：进行中转圈，不然照核心给的 action：开关（status 为 connected 时开着）、「登录」、「重连」，没有就不画。
 func (a *Page) mcpAction(c *ui.Context, p *chatPane, srv coreapi.MCPServer) {
 	if p.mcp.busy[srv.Name] {
-		ui.Spinner(c).Size(16, 16).Shrink(0)
+		widget.Spinner(c).Size(16, 16).Shrink(0)
 		return
 	}
 	name := srv.Name
@@ -380,7 +380,7 @@ func (a *Page) mcpLoginView(c *ui.Context, p *chatPane, l *mcpLogin) {
 		}
 		ui.Row(c).FillWidth().Justify(ui.End).Gap(8).AlignItems(ui.Center).Children(func() {
 			if l.working {
-				ui.Spinner(c).Size(16, 16)
+				widget.Spinner(c).Size(16, 16)
 			}
 			widget.PrimaryButton(c, locales.McpLoginSubmit()).Disabled(l.working || strings.TrimSpace(l.input) == "").OnClick(func() { a.mcpSubmit(p) })
 		})

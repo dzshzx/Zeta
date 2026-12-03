@@ -282,7 +282,7 @@ func (a *Page) artifactDocPage(c *ui.Context, p *chatPane, d *artifactDoc) {
 	case d.content != nil:
 		artifactDocBody(c, d)
 	default:
-		ui.Box(c).Grow(1).Center().Children(func() { ui.Spinner(c).Size(20, 20) })
+		ui.Box(c).Grow(1).Center().Children(func() { widget.Spinner(c).Size(20, 20) })
 	}
 }
 

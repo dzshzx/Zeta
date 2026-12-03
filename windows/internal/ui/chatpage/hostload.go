@@ -55,6 +55,9 @@ func (a *Page) hostLoadChip(c *ui.Context, p *chatPane) {
 
 // pollHostLoad 到点时在后台问一次，下一次排在这次问的时刻之后 hostLoadEvery。
 func (a *Page) pollHostLoad(c *ui.Context, p *chatPane) {
+	if !a.shell.Window().Visible() {
+		return
+	}
 	now := c.Now()
 	if p.load.asking {
 		return

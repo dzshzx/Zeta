@@ -152,7 +152,7 @@ func (a *Page) composerAttachments(c *ui.Context, p *chatPane) {
 			}
 			for i := range at.loading {
 				ui.Box(c.Key("loading/"+strconv.Itoa(i))).Size(64, 64).Radius(12).Background(widget.Of(c).Chip).Center().
-					Children(func() { ui.Spinner(c).Size(18, 18) })
+					Children(func() { widget.Spinner(c).Size(18, 18) })
 			}
 		})
 	})
@@ -195,7 +195,7 @@ func attachedPicture(c *ui.Context, f *draftFile, view, remove func()) {
 	case f.failed != "":
 		overlay = func() { ui.Icon(c, widget.IconClose).Size(18, 18).TextColor(widget.Of(c).Error) }
 	case f.uploading() || f.encoding:
-		overlay = func() { ui.Spinner(c).Size(18, 18) }
+		overlay = func() { widget.Spinner(c).Size(18, 18) }
 	}
 	var thumb *ui.Bitmap
 	if f.shrunk != nil {

@@ -43,6 +43,8 @@ type Shell interface {
 type Window interface {
 	// Foreground 报告窗口在不在前台。
 	Foreground() bool
+	// Visible 报告窗口当前是否可见（未藏到托盘且未最小化）。
+	Visible() bool
 	// Notify 发一条系统通知（notify.go：回答完了、等你回应而窗口不在前台时）。
 	Notify(n Note)
 	// Withdraw 撤掉编号 id 的系统通知（等的请求处理掉了）；已经没了的什么也不做。
