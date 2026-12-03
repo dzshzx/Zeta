@@ -3,11 +3,14 @@ package mobile
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/dzshzx/Zeta/helper/coreapi"
 	"github.com/dzshzx/Zeta/hub/hubtest"
+	"github.com/dzshzx/Zeta/hub/locales"
 )
 
 // openChat 加一台假设备、在上面开新对话并等它打开；answer 答对话连接上的请求（nil 是都答空）。
@@ -212,5 +215,25 @@ func TestInlineImageAfterCloseNoPanic(t *testing.T) {
 	}
 	if err := json.Unmarshal(raw, &fail); err != nil || fail.Error == "" {
 		t.Fatalf("关掉对话后取内联图应返回错误，实际 %s", raw)
+	}
+}
+
+// 聊天窗格里的对话做不成的事（比如断线重连时发的消息），调用方拿到原因：Android 的输入框靠它把没发出去的字放回去。原因也照旧进 chat.failed。
+func TestChatSendFailureReachesTheCaller(t *testing.T) {
+	c, _, l, changed := openChat(t, func(x hubtest.Call) (json.RawMessage, error) {
+		if x.Method == "conv.send" {
+			return nil, errors.New("core said no")
+		}
+		return nil, nil
+	})
+	if got := failure(c, "chat.send", `{"text":"hi"}`); !strings.Contains(got, "core said no") {
+		t.Fatalf("chat.send 失败时调用方拿到的是 %q", got)
+	}
+	until(t, c, changed, func() bool { return strings.Contains(c.problem, "core said no") })
+
+	l.Drop("断了")
+	until(t, c, changed, func() bool { return c.hub.ChatLinkProblem() != "" })
+	if got := failure(c, "chat.send", `{"text":"hi"}`); got != locales.ChatNotConnected() {
+		t.Fatalf("断线时 chat.send 调用方拿到的是 %q，要的是 %q", got, locales.ChatNotConnected())
 	}
 }

@@ -3,6 +3,7 @@ package mobile
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -62,6 +63,8 @@ type route struct {
 	chat     func(raw json.RawMessage) (convDo, error)
 	blocking func(c *Core, raw json.RawMessage) (any, error)
 	quiet    bool // 只读：跑完不算有变化（见 job.quiet）
+	// awaitDone：聊天页上的这件事（chat）做完才回、没做成时回原因（见 runChatRoute）；不设的照旧排上就回、没做成只进 chat.failed
+	awaitDone bool
 }
 
 func register(name string, r route) {
@@ -87,6 +90,14 @@ func reading[P any](name string, f func(c *Core, p P) (any, error)) {
 	onLoop(name, f)
 	r := routes[name]
 	r.quiet = true
+	routes[name] = r
+}
+
+// awaitingDone 让 inChat 方法 name 做完才回（见 route.awaitDone）。只给调用方在后台线程上等的方法用：
+// Android 的 chat.send 走 HubConversationBridge 的 submitRpc（后台线程、有超时）；iOS 在主线程上调的方法不要设。
+func awaitingDone(name string) {
+	r := routes[name]
+	r.awaitDone = true
 	routes[name] = r
 }
 
@@ -172,7 +183,7 @@ func (c *Core) dispatchWith(method string, raw json.RawMessage, deliver func(any
 			deliver(ok, err)
 			return
 		}
-		c.runChatRoute(do, deliver)
+		c.runChatRoute(do, r.awaitDone, deliver)
 		return
 	}
 	ran := false
@@ -261,27 +272,55 @@ func (c *Core) awaitChatReady(
 	}
 }
 
-func (c *Core) runChatRoute(do convDo, deliver func(any, error)) {
+// runChatRoute 对聊天窗格里的对话做 do（等它打开好）。默认排上就回成功，没做成的原因进 chat.failed；[route.awaitDone] 的
+// （chat.send）在调用方的线程上等 do 做完才回，没做成时调用方拿到原因：对话断线、正在重连时发的消息被拒
+// （chat.errNotConnected），Android 的输入框靠这个错误把字放回去，先回成功的话消息就丢了。原因同时照旧进 chat.failed。
+func (c *Core) runChatRoute(do convDo, wait bool, deliver func(any, error)) {
+	done := make(chan error, 1)
+	var waiting atomic.Bool
 	_, err, handled := c.awaitChatReady(
 		false,
 		func(conv *chat.Conversation) error {
-			if cur := c.hub.Chat(); cur != nil && cur.Conv == conv {
-				c.problem = ""
+			if cur := c.hub.Chat(); cur == nil || cur.Conv != conv {
+				return locales.Err(locales.MobileChatNotOpen)
+			}
+			c.problem = ""
+			if !wait {
 				c.hub.RunChat(do, func(err error) { c.problem = locales.ErrorText(err) })
 				return nil
 			}
-			return locales.Err(locales.MobileChatNotOpen)
+			waiting.Store(true)
+			c.hub.RunChatThen(func(ctx context.Context, conv *chat.Conversation) func() {
+				finished := false
+				defer func() { // do 里 panic 了（由 hub.run 接住）也要交回，调用方不能一直等
+					if !finished {
+						done <- errors.New("internal panic")
+					}
+				}()
+				err := do(ctx, conv)
+				finished = true
+				done <- err
+				if err != nil {
+					return func() { c.problem = locales.ErrorText(err) }
+				}
+				return nil
+			})
+			return nil
 		},
 		func(_ *chat.Conversation, err error) {
-			if err != nil {
+			switch {
+			case err != nil:
 				deliver(nil, err)
-			} else {
+			case !waiting.Load():
 				deliver(ok, nil)
 			}
 		},
 		nil,
 	)
-	if handled {
+	switch {
+	case waiting.Load():
+		err = <-done
+	case handled:
 		return
 	}
 	if err != nil {
