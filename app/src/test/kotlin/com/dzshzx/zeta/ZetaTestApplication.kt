@@ -1,6 +1,7 @@
 package com.dzshzx.zeta
 
 import android.app.Application
+import com.dzshzx.zeta.core.AgentService
 import com.dzshzx.zeta.i18n.UiLanguage
 import com.dzshzx.zeta.ui.components.ProcessHub
 
@@ -15,6 +16,7 @@ class ZetaTestApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ProcessHub.current = null
+        AgentService.forgetState()
         UiLanguage.current = UiLanguage.SOURCE
     }
 }
