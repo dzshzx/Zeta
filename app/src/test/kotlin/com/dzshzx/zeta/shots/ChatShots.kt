@@ -1,8 +1,10 @@
 package com.dzshzx.zeta.shots
 
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.DiffHunk
 import com.dzshzx.zeta.core.DiffKind
@@ -168,6 +170,62 @@ class ChatShots : ShotTest() {
             )
         }
     }
+
+    /** 用户消息里写了 Markdown：气泡照输入框的样子着色（标记符号调淡，加粗、行内代码、列表记号各有样式），显示的还是原文。 */
+    @Test
+    fun userMarkdown() {
+        val hub = Fixtures.readyHub(app)
+        hub.showChat("改构建命令", markdownTurns)
+        shoot("chat-user-markdown") {
+            ChatScreen(
+                hub = hub,
+                onOpenPane = {},
+                onOpenSettings = {},
+                onOpenInstall = {},
+                onOpenLogin = {},
+            )
+        }
+    }
+
+    /** 查找命中带 Markdown 的用户消息：命中处的底色叠在着色上面，两样都看得见。 */
+    @Test
+    fun userMarkdownFind() {
+        val hub = Fixtures.readyHub(app)
+        hub.showChat("改构建命令", markdownTurns)
+        shoot(
+            "chat-user-markdown-find",
+            prepare = {
+                onNodeWithContentDescription(Strings.componentsMore()).performClick()
+                settle()
+                onNodeWithText(Strings.chatFindInChat()).performClick()
+                settle()
+                onNode(hasSetTextAction()).performTextInput("gradle")
+            },
+        ) {
+            ChatScreen(
+                hub = hub,
+                onOpenPane = {},
+                onOpenSettings = {},
+                onOpenInstall = {},
+                onOpenLogin = {},
+            )
+        }
+    }
+
+    private val markdownTurns =
+        listOf(
+            UserItem(
+                "u1",
+                "README 里还是 `./gradlew`，统一换成 `tools/gradle`，**别动** CLAUDE.md\n" +
+                    "- 改完跑一遍 `tools/shots Chat`\n" +
+                    "- 顺便看看 *docs/* 要不要同步",
+            ),
+            AnswerItem(
+                "a1",
+                "改好了：`README.md` 第 12 行换成了 `tools/gradle :app:assembleDebug`，CLAUDE.md 没动。",
+                streaming = false,
+            ),
+        )
 
     private val peerTurns =
         listOf(

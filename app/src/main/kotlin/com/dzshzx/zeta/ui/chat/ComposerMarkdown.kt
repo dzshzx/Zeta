@@ -2,7 +2,9 @@ package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.text.input.OutputTransformation
 import androidx.compose.foundation.text.input.TextFieldBuffer
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
@@ -13,7 +15,7 @@ import com.dzshzx.zeta.ui.markdown.TexMathDelimiters
 
 /**
  * 输入框里的 Markdown 显示样式：标记符号原样留在文字里、颜色调淡，标记包住的内容按 Markdown 显示（加粗、斜体、删除线、行内代码、代码块、
- * 标题、引用、列表）。只改显示，发出去的还是输入的原文。认的写法是常用的一小部分，按行扫描；代码围栏和行内代码的认法同回答的渲染。
+ * 标题、引用、列表）。只改显示，发出去的还是输入的原文；发出去以后用户自己的消息气泡也这样显示（[markdownSourceText]）。认的写法是常用的一小部分，按行扫描；代码围栏和行内代码的认法同回答的渲染。
  *
  * 桌面版用的是 Go 的同一套算法（`client/mdmarks`），两边都跑 `client/mdmarks/testdata/cases.json`；改规则时两边一起改，用例加在那份文件里。
  */
@@ -177,12 +179,13 @@ private fun closes(line: String, mark: String, j: Int): Boolean {
 }
 
 /**
- * 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。颜色取回答的 Markdown 样式 [answer]： 标记符号用它的
- * secondaryColor，引用也用它，行内代码的底色和列表记号的颜色同回答的行内代码、链接。
+ * 把原文 [text] 按输入框里的样子着色：文字还是原文，只加样式。输入框（[ComposerMarkdownStyle]）和用户自己的消息气泡都用它， 发出去以后看到的和打字时一样。
+ *
+ * 颜色取回答的 Markdown 样式 [answer]：标记符号用它的 secondaryColor，引用也用它，行内代码的底色和列表记号的颜色同回答的行内代码、链接。
  */
-class ComposerMarkdownStyle(answer: MarkdownStyle) : OutputTransformation {
-    private val code = SpanStyle(fontFamily = MonoFont, fontSize = 0.9.em)
-    private val styles =
+fun markdownSourceText(text: String, answer: MarkdownStyle): AnnotatedString {
+    val code = SpanStyle(fontFamily = MonoFont, fontSize = 0.9.em)
+    val styles =
         mapOf(
             ComposerMark.Marker to
                 SpanStyle(color = answer.secondaryColor, fontWeight = FontWeight.Normal),
@@ -197,25 +200,27 @@ class ComposerMarkdownStyle(answer: MarkdownStyle) : OutputTransformation {
             ComposerMark.Bullet to
                 SpanStyle(color = answer.inline.linkColor, fontWeight = FontWeight.Bold),
         )
-
-    /** 上次扫过的文字和按叠放先后排好的区间：只动了光标、选区时文字没变，不重扫（桌面版 `draftMarks.of` 同样）。 */
-    private var lastText: String? = null
-    private var lastSpans: List<ComposerSpan> = emptyList()
-
-    private fun spansOf(text: String): List<ComposerSpan> {
-        if (text != lastText) {
-            // 标记符号最后叠，压过它所在的加粗、标题
-            val (markers, content) =
-                composerMarkdownSpans(text).partition { it.mark == ComposerMark.Marker }
-            lastText = text
-            lastSpans = content + markers
-        }
-        return lastSpans
-    }
-
-    override fun TextFieldBuffer.transformOutput() {
-        for (span in spansOf(originalText.toString())) {
+    // 标记符号最后叠，压过它所在的加粗、标题
+    val (markers, content) =
+        composerMarkdownSpans(text).partition { it.mark == ComposerMark.Marker }
+    return buildAnnotatedString {
+        append(text)
+        for (span in content + markers) {
             if (span.start < span.end) addStyle(styles.getValue(span.mark), span.start, span.end)
         }
+    }
+}
+
+/** 接到输入框 `outputTransformation` 上；只加样式、不改文字，所以光标和选区不受影响。样式见 [markdownSourceText]。 */
+class ComposerMarkdownStyle(private val answer: MarkdownStyle) : OutputTransformation {
+    /** 上次着色的文字：只动了光标、选区时文字没变，不重扫（桌面版 `draftMarks.of` 同样）。 */
+    private var last: AnnotatedString? = null
+
+    override fun TextFieldBuffer.transformOutput() {
+        val text = originalText.toString()
+        val styled = last?.takeIf { it.text == text } ?: markdownSourceText(text, answer)
+        last = styled
+        // 按加的先后叠，后加的压过先加的
+        for (span in styled.spanStyles) addStyle(span.item, span.start, span.end)
     }
 }

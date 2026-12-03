@@ -78,6 +78,7 @@ import com.dzshzx.zeta.ui.markdown.StaticMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdown
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import com.dzshzx.zeta.ui.markdown.findOccurrences
+import com.dzshzx.zeta.ui.markdown.rememberMarkdownStyle
 import com.dzshzx.zeta.ui.markdown.staticMarkdownDocumentCache
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -156,7 +157,10 @@ private fun PeerMessage(item: UserItem, peer: String, modifier: Modifier) {
     }
 }
 
-/** 会话消息的正文：展开时是能被查找高亮的全文；收着时最多 [PeerCollapsedLines] 行，排不下时报 [onOverflow]。 */
+/**
+ * 会话消息的正文：展开时是能被查找高亮的全文；收着时最多 [PeerCollapsedLines] 行，排不下时报 [onOverflow]。 不像用户自己的气泡那样按 Markdown
+ * 着色：那份着色是为了和输入框里打字时看到的一样，这段文字不是在输入框里写的。
+ */
 @Composable
 private fun PeerBody(item: UserItem, open: Boolean, onOverflow: () -> Unit) {
     val style =
@@ -250,11 +254,13 @@ private fun UserImages(item: UserItem, last: Boolean) {
     }
 }
 
-/** 用户消息的文字气泡；[editing] 时描一圈主题色边。 */
+/** 用户消息的文字气泡；[editing] 时描一圈主题色边。字是原文，照输入框的样子按 Markdown 着色（[markdownSourceText]），查找高亮叠在上面。 */
 @Composable
 private fun UserTextBubble(item: UserItem, editing: Boolean) {
     val colors = MiuixTheme.colorScheme
     val dark = colors.isDark
+    val answer = rememberMarkdownStyle(MarkdownTone.Answer)
+    val text = remember(item.text, answer) { markdownSourceText(item.text, answer) }
     Column(
         modifier =
             Modifier.widthIn(max = 316.dp)
@@ -271,7 +277,7 @@ private fun UserTextBubble(item: UserItem, editing: Boolean) {
                 .padding(horizontal = 16.dp, vertical = 10.5.dp),
     ) {
         FindableText(
-            text = item.text,
+            text = text,
             block = 0,
             itemId = item.id,
             style =

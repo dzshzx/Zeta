@@ -114,7 +114,9 @@ type Chat struct {
 	// hidden 是看大图正从它放大出来、缩回到它的那张图（按缓存键，看大图每帧交代，只管下一帧）：聊天里的这张这时不画。
 	hidden, hiding string
 	// parts 是各段回答拆出的正文和图（按条目 id），原文或工作目录变了时重拆。
-	parts  map[string]*answerParts
+	parts map[string]*answerParts
+	// marks 是各条用户消息按 Markdown 着色的区间（按条目 id，usertext.go），原文或配色变了时重算。
+	marks  map[string]*bubbleMarks
 	paging paging
 	// find 是对话内查找（find.go）。
 	find finder
@@ -131,7 +133,7 @@ const loadAhead = 3
 // （列表的位置、折叠卡的展开与否、取过的图都跟着对话走）。
 func New() *Chat {
 	ch := &Chat{open: map[string]*bool{}, changes: map[string]*changeView{}, rounds: map[string]int{}, allowed: map[string]bool{},
-		details: map[string]detailText{}, parts: map[string]*answerParts{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
+		details: map[string]detailText{}, parts: map[string]*answerParts{}, marks: map[string]*bubbleMarks{}, saved: map[string]string{}, placed: map[string]ui.Rect{}}
 	ch.images.loaded = ch.keepLoaded
 	ch.list.FollowEnd = true
 	ch.list.Key = func(row int) any { return ch.items[row].ID }
@@ -182,6 +184,7 @@ func (ch *Chat) SetItems(list []items.Item) {
 	clear(ch.changes)
 	clear(ch.details)
 	clear(ch.parts)
+	clear(ch.marks)
 }
 
 // Splice 把从下标 at 起的 remove 项换成 add（serve 推来的增量）。越界时返回错误、不改列表：本地和推送对不上了，
@@ -203,9 +206,10 @@ func (ch *Chat) Splice(at, remove int, add []items.Item) error {
 	return nil
 }
 
-// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，回答拆出的图），下次显示时照新内容重算。
+// forget 丢掉一个条目算好的东西（各步的对比、展开后的文字，回答拆出的图，用户消息的着色），下次显示时照新内容重算。
 func (ch *Chat) forget(it items.Item) {
 	delete(ch.parts, it.ID)
+	delete(ch.marks, it.ID)
 	for _, s := range it.Steps {
 		delete(ch.changes, s.ID)
 		delete(ch.details, s.ID)

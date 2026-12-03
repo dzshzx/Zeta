@@ -304,32 +304,6 @@ func (f *finder) matchesIn(id string) ([]Match, int) {
 	return f.matches[r[0]:r[1]], cur
 }
 
-// bubbleText 是提问气泡里的字：查找时命中处加底色，当前那一处更深。
-func (ch *Chat) bubbleText(c *ui.Context, it items.Item) ui.Element {
-	ms, cur := ch.find.matchesIn(it.ID)
-	if len(ms) == 0 {
-		return ui.Text(c, it.Text)
-	}
-	soft, strong := findColors(widget.Of(c))
-	var spans []ui.Span
-	at := 0
-	for i, m := range ms {
-		if m.Start > at {
-			spans = append(spans, ui.Span{Text: it.Text[at:m.Start]})
-		}
-		bg := soft
-		if i == cur {
-			bg = strong
-		}
-		spans = append(spans, ui.Span{Text: it.Text[m.Start:m.End], Background: bg})
-		at = m.End
-	}
-	if at < len(it.Text) {
-		spans = append(spans, ui.Span{Text: it.Text[at:]})
-	}
-	return ui.RichText(c, spans...)
-}
-
 // answerSource 是回答要显示的 Markdown：查找时命中处包上 <mark>（当前那一处再加 <u>），没在查或没有命中时是原文。
 // 当前那一处在这个回答里时，顺带让 Markdown 滚到它所在的块。标好的按查找词和当前那一处记在条目上，没变时不重拼。
 func (ch *Chat) answerSource(c *ui.Context, it items.Item) string {
