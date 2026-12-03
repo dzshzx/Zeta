@@ -552,7 +552,7 @@ fun WorkCard(
     expanded: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
-    trailing: String? = null,
+    trailing: (@Composable () -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val ink = rememberWorkInk()
@@ -585,9 +585,7 @@ fun WorkCard(
                 color = ink.muted,
                 modifier = Modifier.weight(1f),
             )
-            if (!trailing.isNullOrEmpty()) {
-                StepElapsedText(trailing)
-            }
+            trailing?.invoke()
             Chevron(expanded)
         }
         content()
@@ -618,7 +616,6 @@ fun WorkGroup(
             else ->
                 if (toolCount > 0) Strings.chatStepsDone(toolCount) else Strings.chatThinkingDone()
         }
-    val runningElapsed = runningTool?.let { rememberStepElapsed(it) }
     WorkCard(
         icon = workIcon(running),
         iconTint = if (running != null) colors.primary else ink.icon,
@@ -627,7 +624,7 @@ fun WorkGroup(
         expanded = expanded,
         onToggle = { expanded = !expanded },
         modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-        trailing = runningElapsed,
+        trailing = runningTool?.let { { StepElapsedLabel(it) } },
     ) {
         // 折叠着也直接露出改了哪些文件
         if (!expanded) CollapsedFileChanges(item.steps, onShowAll = { expanded = true })
@@ -831,9 +828,10 @@ private fun rememberStepElapsed(step: ToolStep): String? {
 }
 
 @Composable
-private fun StepElapsedText(text: String) {
+internal fun StepElapsedLabel(step: ToolStep) {
+    val elapsed = rememberStepElapsed(step) ?: return
     Text(
-        text = text,
+        text = elapsed,
         style =
             MiuixTheme.textStyles.footnote1.copy(
                 fontSize = 12.sp,
@@ -848,19 +846,22 @@ private fun StepElapsedText(text: String) {
 @Composable
 private fun ToolStatusTrail(step: WorkStep) {
     val tool = step as? ToolStep ?: return
-    val elapsed = rememberStepElapsed(tool)
     when (tool.status) {
-        ToolStatus.Running -> if (elapsed != null) StepElapsedText(elapsed)
-        ToolStatus.Success ->
+        ToolStatus.Running -> StepElapsedLabel(tool)
+        ToolStatus.Success -> {
+            val elapsed = rememberStepElapsed(tool)
             StatusDot(
                 MiuixTheme.colorScheme.success,
                 if (elapsed != null) "${Strings.chatDone()} · $elapsed" else Strings.chatDone(),
             )
-        ToolStatus.Failed ->
+        }
+        ToolStatus.Failed -> {
+            val elapsed = rememberStepElapsed(tool)
             StatusDot(
                 MiuixTheme.colorScheme.error,
                 if (elapsed != null) "${Strings.chatFailed()} · $elapsed" else Strings.chatFailed(),
             )
+        }
     }
 }
 

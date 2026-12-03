@@ -119,6 +119,9 @@ func subagentEvent(o obj, number int64) obj {
 		}
 		m := obj{"id": message["id"], "content": blocks}
 		e := obj{"type": "assistant", "message": m}
+		if hasToolUse(blocks) {
+			copyTimestamp(e, o)
+		}
 		// 这次回答实际用的模型和思考强度，写法同主记录（meta 里的是派它时指定的，可能是 sonnet 这样的别名，或者没有）
 		if model := asString(message["model"]); realModel(model) {
 			m["model"] = model

@@ -245,7 +245,7 @@ func (c *Conversation) handleUser(e event, fromSubagent bool) bool {
 	}
 	// Zeta 不让 Claude Code 回放用户消息，回放出来的只有 ! 命令和它的输出
 	if e.IsReplay {
-		if e.Message.Content.Blocks != nil || !c.r.ApplyShell(e.Message.Content.Text) {
+		if e.Message.Content.Blocks != nil || !c.r.ApplyShellAt(e.Message.Content.Text, c.deps.now()) {
 			return false
 		}
 		if c.def().Caps().ShellContext {

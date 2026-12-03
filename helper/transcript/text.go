@@ -14,6 +14,11 @@ import (
 // <bash-input>命令</bash-input> 和 <bash-stdout>…</bash-stdout><bash-stderr>…</bash-stderr><bash-exit-code>N</bash-exit-code>，
 // 这里画成单独一组里的一个命令步骤。不是这两种时返回 false。
 func (r *Reducer) ApplyShell(text string) bool {
+	return r.ApplyShellAt(text, 0)
+}
+
+// ApplyShellAt 同 ApplyShell，另带这条消息的时刻 at（Unix 毫秒，0 表示未知），用来记命令开始和结束时刻。
+func (r *Reducer) ApplyShellAt(text string, at int64) bool {
 	text = strings.TrimSpace(text)
 	switch {
 	case strings.HasPrefix(text, "<bash-input>"):
@@ -21,7 +26,7 @@ func (r *Reducer) ApplyShell(text string) bool {
 		first, _, _ := strings.Cut(strings.ReplaceAll(command, "\r", "\n"), "\n")
 		input, _ := json.Marshal(map[string]string{"command": command, "description": "! " + first})
 		id := r.nextID("sh")
-		s := &Step{Kind: StepTool, ID: id, Name: "Bash", Status: ToolRunning, Input: input}
+		s := &Step{Kind: StepTool, ID: id, Name: "Bash", Status: ToolRunning, Input: input, StartedAt: max(at, 0)}
 		s.derive()
 		it := &Item{Kind: KindWork, ID: "w:" + id, Steps: []*Step{s}}
 		r.Items = append(r.Items, it)
@@ -29,7 +34,7 @@ func (r *Reducer) ApplyShell(text string) bool {
 	case strings.HasPrefix(text, "<bash-stdout>"), strings.HasPrefix(text, "<bash-stderr>"):
 		if ref := r.shell; ref != nil {
 			r.shell = nil
-			finishShell(ref, text)
+			finishShell(ref, text, at)
 		}
 	default:
 		return false
@@ -37,7 +42,7 @@ func (r *Reducer) ApplyShell(text string) bool {
 	return true
 }
 
-func finishShell(ref *stepRef, text string) {
+func finishShell(ref *stepRef, text string, at int64) {
 	var parts []string
 	for _, tag := range []string{"bash-stdout", "bash-stderr"} {
 		if out, _ := tagged(text, tag); strings.TrimRightFunc(out, unicode.IsSpace) != "" {
@@ -59,6 +64,9 @@ func finishShell(ref *stepRef, text string) {
 	}
 	if err == nil && code != 0 {
 		status = ToolFailed
+	}
+	if at > 0 && ref.step.StartedAt > 0 {
+		ref.step.EndedAt = at
 	}
 	ref.step.Status, ref.step.Result, ref.step.ResultCode, ref.step.ResultArgs = status, output, "", nil
 	if said.Key != "" {

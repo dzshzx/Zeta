@@ -6,6 +6,7 @@ struct WorkView: View {
     @State private var expanded = false
 
     var body: some View {
+        let running = steps.last(where: \.isRunning)
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(steps) { StepView(step: $0) }
@@ -13,13 +14,13 @@ struct WorkView: View {
             .padding(.top, 6)
         } label: {
             HStack(spacing: 6) {
-                if steps.contains(where: \.isRunning) {
+                if running != nil {
                     ProgressView().controlSize(.small)
                 } else {
                     Image(systemName: "checklist")
                 }
-                Text(title).lineLimit(1)
-                if let running = runningTool, running.startedAt ?? 0 > 0 {
+                Text(title(running: running)).lineLimit(1)
+                if let running, !running.isThinking, running.startedAt ?? 0 > 0 {
                     Spacer(minLength: 4)
                     StepElapsedLabel(step: running)
                 }
@@ -31,13 +32,8 @@ struct WorkView: View {
         .background(.fill.quinary, in: .rect(cornerRadius: 14))
     }
 
-    private var runningTool: Step? {
-        guard let step = steps.last(where: \.isRunning), !step.isThinking else { return nil }
-        return step
-    }
-
-    private var title: String {
-        if let running = steps.last(where: \.isRunning) {
+    private func title(running: Step?) -> String {
+        if let running {
             if running.isThinking { return String(localized: "正在思考") }
             return running.label
         }
@@ -145,18 +141,23 @@ private struct StepElapsedLabel: View {
     let step: Step
 
     var body: some View {
-        if step.isRunning, step.startedAt ?? 0 > 0 {
-            TimelineView(.periodic(from: .now, by: 1)) { context in
+        if step.isRunning, let startMs = step.startedAt, startMs > 0 {
+            let start = Date(timeIntervalSince1970: TimeInterval(startMs) / 1000)
+            TimelineView(.periodic(from: start, by: 1)) { context in
                 if let duration = step.elapsed(now: context.date) {
-                    Text(duration, format: TaskInfo.elapsedStyle)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                    elapsedText(duration)
                 }
             }
-        } else if let duration = step.elapsed(now: .now) {
-            Text(duration, format: TaskInfo.elapsedStyle)
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(.secondary)
+        } else if let duration = step.elapsed(now: .now), duration >= .seconds(1) {
+            elapsedText(duration)
         }
+    }
+
+    private func elapsedText(_ duration: Duration) -> some View {
+        Text(duration, format: TaskInfo.elapsedStyle)
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+            .fixedSize()
     }
 }

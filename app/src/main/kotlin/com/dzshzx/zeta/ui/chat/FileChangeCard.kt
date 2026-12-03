@@ -193,6 +193,7 @@ fun FileEditStepRow(step: ToolStep, diff: FileDiff) {
                     Spacer(Modifier.width(8.dp))
                     ChangeCounts(diff)
                 }
+                StepElapsedLabel(step)
                 Chevron(open)
             }
         }

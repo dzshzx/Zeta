@@ -381,10 +381,10 @@ func (r *Reducer) ApplyUser(m Message, replay bool, opts UserOptions) {
 		if agent != "" {
 			s.Subagent, s.agent = true, agent
 		}
-		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
-		if opts.At > 0 && s.StartedAt > 0 {
+		if opts.At > 0 && s.StartedAt > 0 && (s.EndedAt == 0 || s.Status == ToolRunning || s.ResultCode != "") {
 			s.EndedAt = opts.At
 		}
+		s.Status, s.Result, s.Images, s.Patch = ToolSuccess, b.Content.Flatten(), images, patch
 		s.ResultCode, s.ResultArgs = "", nil // 晚到的结果盖掉核心写的「已中断」
 		if b.IsError {
 			s.Status = ToolFailed
@@ -407,7 +407,7 @@ func (r *Reducer) replayUser(blocks []Block, opts UserOptions) bool {
 		}
 	}
 	raw := strings.TrimSpace(strings.Join(texts, "\n"))
-	if len(images) == 0 && r.ApplyShell(raw) {
+	if len(images) == 0 && r.ApplyShellAt(raw, opts.At) {
 		return true
 	}
 	files, text := splitAttachedFiles(raw)

@@ -443,8 +443,10 @@ func plannerEventFor(st rawStep, sessionID string) map[string]any {
 		msg["usage"] = usage
 	}
 	ev := map[string]any{"type": "assistant", "message": msg}
-	if ts := parseISOMillis(st.CreatedAt); ts > 0 {
-		ev["timestamp"] = ts
+	if len(st.ToolCalls) > 0 {
+		if ts := parseISOMillis(st.CreatedAt); ts > 0 {
+			ev["timestamp"] = ts
+		}
 	}
 	return ev
 }

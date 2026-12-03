@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 /** 记住最后一个非空值：对话框、页面退场动画期间内容还在，不会先变空再消失。 */
@@ -20,14 +21,18 @@ fun <T> rememberRetained(value: T?): T? {
     return last
 }
 
-/** 每 [periodMs] 走一次的“现在”。读它的地方每次走都重组，所以只在真要显示时间的那一小块里读， 别在整页的最外层读。 */
+/** 每 [periodMs] 走一次的“现在”；界面退到后台时暂停，回到前台立刻刷新。读它的地方每次走都重组，所以只在真要显示时间的那一小块里读，别在整页的最外层读。 */
 @Composable
 fun rememberNow(periodMs: Long = 30_000): Long {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(periodMs) {
-        while (true) {
-            delay(periodMs)
+    LaunchedEffect(lifecycle, periodMs) {
+        lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             now = System.currentTimeMillis()
+            while (true) {
+                delay(periodMs)
+                now = System.currentTimeMillis()
+            }
         }
     }
     return now
