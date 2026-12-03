@@ -41,17 +41,27 @@ object Zeta {
         return composer()
     }
 
-    /** 在聊天页上开一个空的新对话（顶栏「更多」› 「新对话」），等开场白出来。不在聊天页时（开着设置、菜单等）先按返回键退回聊天页， 最多按 3 次。 */
+    /**
+     * 在聊天页上开一个空的新对话（顶栏「更多」› 「新对话」），等开场白出来。不在聊天页时（开着设置、菜单等）先按返回键退回聊天页， 最多按 3 次。
+     *
+     * 点「更多」前等测试版的窗口拿到输入焦点：从别的应用底下拉回前台时，控件已经读得到，窗口还在切换，这时点下去会丢（菜单不出来）。 点了菜单还没出来就再点，最多 3 次。
+     */
     fun newChat() {
         val more = { Device.ui.findObject(By.displayId(0).pkg(PKG).desc("更多")) }
+        val newChat = { Device.ui.findObject(By.displayId(0).pkg(PKG).text("新对话")) }
         for (i in 1..3) {
             if (more() != null) break
             Device.ui.pressBack()
             within("按返回键后回到聊天页", 2_000) { more() != null }
         }
-        waitFor("聊天页顶栏的「更多」", 5_000) { more() }.click()
-        waitFor("菜单里的「新对话」", 5_000) { Device.ui.findObject(By.displayId(0).pkg(PKG).text("新对话")) }
-            .click()
+        waitUntil("测试版的窗口拿到输入焦点", 5_000) { focusedWindow() == "$PKG/$ACTIVITY" }
+        val opened =
+            (1..3).any {
+                waitFor("聊天页顶栏的「更多」", 5_000) { more() }.click()
+                within("菜单里的「新对话」", 2_000) { newChat() != null }
+            }
+        if (!opened) throw AssertionError("点了 3 次「更多」，菜单里的「新对话」没出来")
+        waitFor("菜单里的「新对话」", 2_000) { newChat() }.click()
         waitUntil("空的新对话（开场白）", 10_000) { Clean.onEmptyChat() }
     }
 

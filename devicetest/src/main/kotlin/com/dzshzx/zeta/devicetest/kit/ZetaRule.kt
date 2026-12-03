@@ -69,8 +69,14 @@ class ZetaRule(private val timeoutSec: Long = 120) : TestRule {
             Zeta.forceStop()
             return
         }
-        Clean.reset()
-        val left = Clean.leftovers(chat = Zeta.pid() != null)
+        // 收尾本身失败（比如开不了新对话）也和收不干净一样：留现场、结束测试版，下一个测试冷启动，不把半截状态留给它
+        val left =
+            try {
+                Clean.reset()
+                Clean.leftovers(chat = Zeta.pid() != null)
+            } catch (e: Throwable) {
+                listOf("收尾时出错：${e.message}")
+            }
         if (left.isEmpty()) return
         runCatching { saveEvidence(description) }
         Zeta.forceStop()
