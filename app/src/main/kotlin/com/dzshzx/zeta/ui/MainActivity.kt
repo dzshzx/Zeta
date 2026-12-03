@@ -238,8 +238,9 @@ internal fun ZetaApp(hub: ConversationHub, conversationRequests: Int) {
     val incoming = hub.incoming
     LaunchedEffect(incoming) { if (incoming != null) showChat(keepSetup = true) }
     // 通知要打开设置里的某一页：先把设置页打开（放到最上面），那一页由设置页自己切过去
-    LaunchedEffect(SettingsLink.pending) {
-        if (SettingsLink.pending != null) pages.open(AppPage.Settings)
+    LaunchedEffect(SettingsLink.pending, SettingsLink.pendingHost) {
+        if (SettingsLink.pending != null || SettingsLink.pendingHost != null)
+            pages.open(AppPage.Settings)
     }
     ConversationSidePaneScaffold(
         visible = paneOpen,

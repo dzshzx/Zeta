@@ -1,5 +1,6 @@
 package com.dzshzx.zeta.devicetest
 
+import android.graphics.Rect
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.UiObject2
@@ -132,16 +133,11 @@ class RemoteDirectTest {
         return migrated
     }
 
-    /** 设置首页 → 「迁移测试」的主机页。先经通知用的入口打开权限健康页，再返回到设置首页。 */
+    /** 直接打开「迁移测试」的主机页（设置页认的主机深链 SETTINGS_HOST）。 */
     private fun openHostPage() {
-        Zeta.forceStop()
         Device.sh(
-            "am start -W --user 0 --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.SETTINGS_PAGE Permissions >/dev/null",
+            "am start -W --user 0 --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} --es com.dzshzx.zeta.extra.SETTINGS_HOST $HOST_ID >/dev/null",
         )
-        shown("权限与状态", null, "权限健康页")
-        Device.back()
-        shown(HOST_NAME, "权限与状态", "设置首页上的「$HOST_NAME」")
-        Device.ui.findObject(text(HOST_NAME)).tap(HOST_NAME)
         shown("新对话默认工具", "添加远程设备", "「$HOST_NAME」的主机页")
     }
 
@@ -154,17 +150,24 @@ class RemoteDirectTest {
     }
 
     /**
-     * 在主机页上往下滑到读得到 [label]。慢慢滑（不甩出惯性），滑完控件就停在原地，可以直接点。不用 UiObject2.scrollUntil：它每滑一次都要等界面
-     * 停下，滑到底还要多等，实测一次十秒。
+     * 在主机页上往下滑到读得到 [label]，等它停稳再交出去点。滑用 `input swipe`：UiDevice.swipe 每一步都同步注入、等滚动动画， 量到一次滑要 3 到 6
+     * 秒；`input swipe` 不等，列表甩出去的惯性由后面的「停稳」等掉。
      */
-    private fun scrollTo(label: String): UiObject2 =
-        waitFor("主机页上的「$label」", 15_000, 0) {
-            Device.ui.findObject(text(label))
-                ?: run {
-                    Device.ui.swipe(600, 2000, 600, 1000, 30)
-                    null
+    private fun scrollTo(label: String): UiObject2 {
+        waitUntil("主机页上的「$label」", 15_000, 0) {
+            Device.ui.hasObject(text(label)) ||
+                run {
+                    Device.sh("input swipe 600 2300 600 700 300")
+                    false
                 }
         }
+        var last: Rect? = null
+        return waitFor("主机页上的「$label」停稳", 5_000) {
+            val target = Device.ui.findObject(text(label))
+            val bounds = target?.visibleBounds
+            target.takeIf { bounds != null && bounds == last }.also { last = bounds }
+        }
+    }
 
     // 每次新建：BySelector 的 text() 会改它自己
     private fun text(label: String): BySelector = By.pkg(Zeta.PKG).text(label)
