@@ -29,7 +29,7 @@ class TestTimersTest {
             .putInt(TestTimer.BridgeLinger.key, 1_500)
             .putInt(TestTimer.HubStable.key, 0) // 不是正数：照默认
             .commit()
-        assertTrue(BuildConfig.TEST_TIMERS)
+        assertTrue(BuildConfig.TEST_BUILD)
         TestTimers.load(prefs.all)
         assertEquals(1_500L, TestTimer.BridgeLinger.ms(BridgeFocus.LINGER_MS))
         assertEquals(30_000L, TestTimer.HubStable.ms(30_000L))

@@ -54,8 +54,9 @@ android {
         // 应用内更新的调试覆盖（清单地址、信任的证书，tools/vd prefs-set 设）只在测试版里打开；正式版里这是常量 false，
         // 读覆盖的分支连同设置键一起被 R8 去掉
         buildConfigField("boolean", "UPDATE_DEV_OVERRIDE", "false")
-        // 设备测试要等的计时器（core/TestTimers.kt）只在测试版里能经设置调短；正式版里这是常量 false，读设置的分支被 R8 去掉
-        buildConfigField("boolean", "TEST_TIMERS", "false")
+        // 只给设备测试用的入口只在测试版里打开：经设置调短计时器（core/TestTimers.kt）、开新对话和打开主机页的启动参数
+        // （MainActivity.wantsNewChat、SettingsLink.accept）。正式版里这是常量 false，这些分支被 R8 去掉，别的应用发来也不认
+        buildConfigField("boolean", "TEST_BUILD", "false")
         buildConfigField("String", "APP_NAME", "\"Zeta\"")
     }
 
@@ -94,7 +95,7 @@ android {
             buildConfigField("String", "APP_NAME", "\"Zeta 测试\"")
             resValue("string", "capture_tile", "截屏给 Zeta 测试")
             buildConfigField("boolean", "UPDATE_DEV_OVERRIDE", "true")
-            buildConfigField("boolean", "TEST_TIMERS", "true")
+            buildConfigField("boolean", "TEST_BUILD", "true")
             if (providers.environmentVariable("ZETA_R8").isPresent) {
                 isDebuggable = false
                 isMinifyEnabled = true

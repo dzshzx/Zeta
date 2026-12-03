@@ -11,6 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.RemoteHosts
 import com.dzshzx.zeta.core.SetupState
@@ -111,13 +112,15 @@ internal fun SettingsScreen(
             SettingsLink.pending = null
         }
     }
-    LaunchedEffect(SettingsLink.pendingHost) {
-        SettingsLink.pendingHost?.let {
-            subPage = null
-            host = it
-            SettingsLink.pendingHost = null
+    // 仪器测试直接打开主机页（SettingsLink.HOST_EXTRA）：只有测试版认，正式版里这段被 R8 去掉
+    if (BuildConfig.TEST_BUILD)
+        LaunchedEffect(SettingsLink.pendingHost) {
+            SettingsLink.pendingHost?.let {
+                subPage = null
+                host = it
+                SettingsLink.pendingHost = null
+            }
         }
-    }
 }
 
 /**

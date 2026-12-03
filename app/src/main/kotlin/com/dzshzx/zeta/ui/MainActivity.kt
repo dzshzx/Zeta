@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import com.dzshzx.zeta.BuildConfig
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.Intake
@@ -123,10 +124,9 @@ class MainActivity : ComponentActivity() {
         conversationRequests++
     }
 
-    /** 带 [EXTRA_NEW_CHAT] 打开：开一个空的新对话、关掉盖在聊天页上的页面，同顶栏菜单里的「新对话」（仪器测试收尾时用它开新对话）。 */
+    /** 带 [EXTRA_NEW_CHAT] 打开（只有测试版认，见 [wantsNewChat]）：开一个空的新对话、关掉盖在聊天页上的页面，同顶栏菜单里的「新对话」。 */
     private fun acceptNewChat(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_NEW_CHAT, false) != true) return
-        intent.removeExtra(EXTRA_NEW_CHAT)
+        if (!wantsNewChat(intent)) return
         hub.startNew()
         conversationRequests++
     }
@@ -141,8 +141,22 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
-        private const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
+        /** 仪器测试收尾时开新对话用的启动参数（布尔 true）。 */
+        internal const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
         private const val CONVERSATION_SCHEME = "zeta-conversation"
+
+        /**
+         * [intent] 要开新对话：带着 [EXTRA_NEW_CHAT]，取完把它去掉（界面重建时不再开一次）。只有测试版（[testBuild]）认：MainActivity
+         * 是导出的，正式版里任何应用都能发这个参数。`testBuild` 参数只给单元测试用。
+         */
+        internal fun wantsNewChat(
+            intent: Intent?,
+            testBuild: Boolean = BuildConfig.TEST_BUILD,
+        ): Boolean {
+            if (!testBuild || intent?.getBooleanExtra(EXTRA_NEW_CHAT, false) != true) return false
+            intent.removeExtra(EXTRA_NEW_CHAT)
+            return true
+        }
 
         private var live = WeakReference<MainActivity>(null)
 

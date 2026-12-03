@@ -13,6 +13,6 @@ open class ZetaApp : Application() {
     override fun onCreate() {
         super.onCreate()
         AppLanguage.install(this)
-        if (BuildConfig.TEST_TIMERS) TestTimers.load(Settings.of(this).stored)
+        if (BuildConfig.TEST_BUILD) TestTimers.load(Settings.of(this).stored)
     }
 }
