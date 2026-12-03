@@ -4,7 +4,7 @@
 # 不写 display 时 open_app 默认开在后台屏幕上，边缘流光只在主屏操作时出现，所以第一步写明 main）。
 # 期间测试屏上应先后出现顶部胶囊、边缘流光（窗口标题 ZetaCapsule、ZetaEdgeGlow），一轮结束后有结果卡片（ZetaResultCard），
 # 全程没有 Zeta 的 Activity 窗口。后台运行的对话跑完几秒就被收掉，托管日志也随之删掉，所以出错时看运行记录和系统日志。
-# 这时悬浮层收得到状态变化全靠无障碍服务连上时挂的快照通知（ui/overlay/SnapshotNotifier.kt）；
+# 这时悬浮层收得到状态变化全靠无障碍服务连上时挂的快照通知（ui/overlay/SnapshotNotifier.kt，逻辑由 SnapshotNotifierTest 管）；
 # force-stop 让系统把无障碍服务从启用列表里拿掉，Zeta 起来时由 AccessibilityGuard 经 root 加回去。几十秒：
 #   ZETA_PHONE_OWNER=<任务名> tools/phone-run tools/phone-tests/overlays-cold.sh
 # 定时任务用 prefs-set 放进去，收尾的 vd stop 改回去；假 Claude 不写会话记录。截图 glow.png、card.png 在产物目录里。
