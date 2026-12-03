@@ -157,6 +157,7 @@ class SubagentShots : ShotTest() {
             SubagentPage(
                 log,
                 onBack = {},
+                modelName = models::idName,
                 task = SubagentTask(task, canStop = true, onStop = {}),
                 owner = SubagentOwner("给设置页加后台任务面板") {},
             )

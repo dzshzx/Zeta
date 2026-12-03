@@ -20,7 +20,7 @@ import org.junit.Test
  * [com.dzshzx.zeta.ui.chat.EarlierHistoryTest]。
  */
 class EarlierHistoryShots : ShotTest() {
-    /** 内容不满一屏、翻不动时：顶上是一句可以点的“载入更早的 N 条记录”。 */
+    /** 内容不满一屏、翻不动时：顶上是一句可以点的“读取更早的 N 条记录”。 */
     @Test
     fun row() {
         val hub = Fixtures.readyHub(app)

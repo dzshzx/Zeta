@@ -41,7 +41,6 @@ import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -184,7 +183,7 @@ internal fun ToolPermissionsScreen(
         title = Strings.setupToolPermTitle(),
         onBack = onBack,
         actions = {
-            // 一次也没读出来时，卡片里的出错行自带重试，顶栏不再放一个同样的
+            // 一次也没读出来时，卡片里的出错行自带重试或去设置，顶栏不放刷新；读不出规则也加不了，不放添加（和 MCP、Subagent 页一样）
             if (current != null || loadError == null) {
                 IconActionButton(
                     MiuixSymbolIcons.Refresh,
@@ -192,13 +191,13 @@ internal fun ToolPermissionsScreen(
                     enabled = !working,
                     onClick = { reloads++ },
                 )
+                IconActionButton(
+                    MiuixSymbolIcons.Add,
+                    Strings.setupToolPermAddRule(),
+                    enabled = !working,
+                    onClick = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
+                )
             }
-            IconActionButton(
-                MiuixSymbolIcons.Add,
-                Strings.setupToolPermAddRule(),
-                enabled = editable,
-                onClick = { editor = RuleDraft(null, PermissionBehavior.Ask, "") },
-            )
         },
         dialogs = {
             ConfigNoticeDialog(notice) { notice = null }
@@ -458,7 +457,7 @@ private fun LoadErrorNotice(error: String, stale: Boolean, intro: String, onRetr
         ListNotice(Strings.setupToolPermLoadFailedDetail(error), StatusTone.Error)
     } else {
         PreferenceGroup(footer = intro) {
-            item { ErrorRow(Strings.setupToolPermCantRead(), summary = error, onRetry = onRetry) }
+            item { ConfigLoadErrorRow(Strings.setupToolPermCantRead(), error, onRetry) }
         }
     }
 }

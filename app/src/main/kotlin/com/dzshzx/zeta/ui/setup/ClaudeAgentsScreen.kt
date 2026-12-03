@@ -109,11 +109,14 @@ internal fun ClaudeAgentsScreen(
         title = "Subagent",
         onBack = onBack,
         actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Add,
-                Strings.setupAgentsNew(),
-                onClick = { editor = EditorTarget(null) },
-            )
+            // 一次也没读出来时只有卡片里的出错行：读不出目录也加不了，不放添加
+            if (agents != null || loadError == null) {
+                IconActionButton(
+                    MiuixSymbolIcons.Add,
+                    Strings.setupAgentsNew(),
+                    onClick = { editor = EditorTarget(null) },
+                )
+            }
         },
         dialogs = {
             ConfigNoticeDialog(notice) { notice = null }

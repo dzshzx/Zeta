@@ -62,7 +62,7 @@ class PlaceholderShots : ShotTest() {
 private fun LazyListScope.loadingSamples() {
     section("转圈占位：列表里一行 / 带说明 / 占满一块")
     item { LoadingPlaceholder() }
-    item { LoadingPlaceholder(text = "正在读取更早的消息") }
+    item { LoadingPlaceholder(text = "正在读取更早的消息…") }
     item { Box(Modifier.fillMaxWidth().height(72.dp)) { LoadingPlaceholder(fill = true) } }
 }
 

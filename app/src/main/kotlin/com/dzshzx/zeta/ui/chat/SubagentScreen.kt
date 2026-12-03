@@ -297,7 +297,7 @@ private fun stateLabel(log: ConvSubagent): Pair<String, Color> {
         SubagentState.Completed -> taskLabel(TaskState.Completed)
         SubagentState.Failed -> taskLabel(TaskState.Failed)
         SubagentState.Stopped -> taskLabel(TaskState.Stopped)
-        SubagentState.Loading -> Strings.chatReading() to Color.Unspecified
+        SubagentState.Loading -> Strings.commonReading() to Color.Unspecified
         SubagentState.ReadFailed -> Strings.chatReadFailed() to statusTextColor(StatusTone.Error)
         SubagentState.Missing -> Strings.chatNoRecord() to Color.Unspecified
         SubagentState.Waiting,
@@ -330,7 +330,7 @@ private fun NoSteps(log: ConvSubagent, onRetry: (() -> Unit)?) {
 private fun noStepsText(log: ConvSubagent): String =
     when (log.state) {
         SubagentState.Missing -> Strings.chatSubagentMissing()
-        SubagentState.Loading -> Strings.chatReadingEllipsis()
+        SubagentState.Loading -> Strings.commonReading()
         else -> Strings.chatNoStepsYet()
     }
 

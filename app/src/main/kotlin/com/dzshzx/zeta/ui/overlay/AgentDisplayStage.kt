@@ -3,7 +3,6 @@ package com.dzshzx.zeta.ui.overlay
 import android.graphics.Bitmap
 import android.os.SystemClock
 import android.view.View
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -260,8 +259,6 @@ private fun StageControls(
 ) {
     val phase = focus.phase
     val held = phase.held
-    // 「继续」的字色和胶囊上的指示一样随阶段渐变
-    val ink by animateColorAsState(phaseTextAccent(phase), tween(240), label = "stage_text_accent")
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -283,7 +280,6 @@ private fun StageControls(
             label = if (held) Strings.overlayResume() else Strings.overlayTakeOver(),
             highlighted = held,
             accent = accent,
-            ink = ink,
         ) {
             when (phase) {
                 OverlayPhase.CONTROLLING -> focus.resumeAuto()
@@ -296,7 +292,6 @@ private fun StageControls(
             label = Strings.overlayFullscreen(),
             highlighted = false,
             accent = accent,
-            ink = ink,
             onClick = onFullscreen,
         )
     }
@@ -379,7 +374,6 @@ private fun StagePill(
     label: String,
     highlighted: Boolean,
     accent: Color,
-    ink: Color,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -388,7 +382,8 @@ private fun StagePill(
             Modifier.height(27.dp)
                 .clip(CircleShape)
                 .background(
-                    if (highlighted) accent.copy(alpha = 0.16f) else colors.secondaryVariant,
+                    // 停着等用户时「继续」是这里的主操作：阶段色实底加反白字（淡底上的阶段色字在深色下读不清）
+                    if (highlighted) accent else colors.secondaryVariant,
                 )
                 .clickable(role = Role.Button, onClick = onClick)
                 .padding(horizontal = 11.dp),
@@ -396,7 +391,7 @@ private fun StagePill(
     ) {
         Text(
             text = label,
-            color = if (highlighted) ink else colors.onBackground,
+            color = if (highlighted) colors.onPrimary else colors.onBackground,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,

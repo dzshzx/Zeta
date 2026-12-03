@@ -91,11 +91,15 @@ private fun groupHubModelChoices(models: List<HubModelChoice>): GroupedModelChoi
     }
 }
 
-/** 模型下拉：有 Orchestrator 预设或旧版本模型时收进「Orchestrator」「更多模型」二级菜单。设备页默认模型与任务、助理的模型选择共用。 */
+/**
+ * 模型下拉：有 Orchestrator 预设或旧版本模型时收进「Orchestrator」「更多模型」二级菜单。设备页默认模型与任务、助理的模型选择共用。
+ * 选中的值不在清单里（清单还没读到、是别处设的别名）时，按工具 [harness] 的叫法显示（sonnet 是 Sonnet），不显示原样的别名。
+ */
 @Composable
 internal fun ModelDropdownPreference(
     title: String,
     choices: HubModelChoices,
+    harness: String,
     value: String?,
     followLabel: String,
     summary: String? = null,
@@ -106,14 +110,19 @@ internal fun ModelDropdownPreference(
     val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
     val latestWithUnknown =
         remember(grouped.latest, known, value) {
-            val extra = value?.takeIf { v -> known.none { it.first == v } }?.let { it to it }
+            val extra =
+                value
+                    ?.takeIf { v -> known.none { it.first == v } }
+                    ?.let { it to Harnesses.desc(harness).subagentModelLabel(it) }
             grouped.latest + listOfNotNull(extra)
         }
     val currentOnChange by rememberUpdatedState(onChange)
     val shownValue =
-        remember(choices.models, value, followLabel) {
+        remember(choices.models, value, followLabel, harness) {
             if (value == null) followLabel
-            else choices.models.firstOrNull { it.value == value }?.label ?: value
+            else
+                choices.models.firstOrNull { it.value == value }?.label
+                    ?: Harnesses.desc(harness).subagentModelLabel(value)
         }
     DropdownPreference(
         title = title,
@@ -161,6 +170,7 @@ internal fun ModelPreference(
     ModelDropdownPreference(
         title = Strings.settingsFollowModel(),
         choices = choices,
+        harness = harness,
         value = model,
         followLabel = harnessFollowLabel(harness),
         summary = if (choices.isUnknown) modelListPending(hub, backend) else null,

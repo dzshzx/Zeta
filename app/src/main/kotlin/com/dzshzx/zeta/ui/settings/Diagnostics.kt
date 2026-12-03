@@ -108,7 +108,7 @@ internal object Diagnostics {
         probing: Boolean,
     ): List<InfoLine> {
         val env = hub.settings.env
-        val pending = if (probing) Strings.commonQuerying() else Strings.commonUnknown()
+        val pending = if (probing) Strings.commonReading() else Strings.commonUnknown()
         return listOf(
             InfoLine(
                 Strings.diagEnvZetaVersion(),

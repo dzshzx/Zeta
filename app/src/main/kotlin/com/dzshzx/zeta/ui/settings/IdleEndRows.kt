@@ -3,6 +3,7 @@ package com.dzshzx.zeta.ui.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -15,6 +16,7 @@ import com.dzshzx.zeta.core.setIdleMinutes
 import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.problem
@@ -28,17 +30,18 @@ internal fun idleLabel(minutes: Int): String =
 
 /**
  * 设备页「闲置超时」：主机 [backend] 上没有客户端看着、又闲着（不在回答、不在等确认、没有后台任务）的 Claude Code 进程，
- * 过这么久由那台的托管脚本结束，腾出内存；会话内容留着，下次发消息时接上。值存在那台主机上（docs/core.md「主机」的
- * system.idle），手机和电脑连同一台看到的是同一个，改了马上对已经在跑的进程生效。读不到（这台用不了、主机上的 Zeta 服务比这个旧）时灰着，
- * 副标题写原因：正在读取、设备的状态（[hostProblem]）或读取失败的原因。
+ * 过这么久由那台的托管脚本结束，腾出内存；对话内容留着，下次发消息时接上。值存在那台主机上（docs/core.md「主机」的
+ * system.idle），手机和电脑连同一台看到的是同一个，改了马上对已经在跑的进程生效。还没读到时灰着，副标题写「正在读取…」或设备的状态
+ * （[hostProblem]）；设备用得了却读不出来（主机上的 Zeta 服务比这个旧、没应答）时换成出错行，写原因、行尾重试。
  */
 @Composable
 internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boolean) {
     var minutes by remember(backend) { mutableStateOf<Int?>(null) }
     var failure by remember(backend) { mutableStateOf<String?>(null) }
+    var reloads by remember(backend) { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    LaunchedEffect(backend, ready) {
+    LaunchedEffect(backend, ready, reloads) {
         if (ready)
             runConfig({ hub.idleMinutes(backend) }) { result ->
                 minutes = result.getOrNull()
@@ -46,16 +49,24 @@ internal fun IdleEndPreference(hub: ConversationHub, backend: String, ready: Boo
             }
     }
     val current = minutes
+    val problem = hostProblem(hub, backend)?.first
+    val error = failure
+    if (current == null && problem == null && error != null) {
+        ErrorRow(
+            Strings.settingsIdleLoadFailed(),
+            summary = error,
+            onRetry = {
+                failure = null
+                reloads++
+            },
+        )
+        return
+    }
     // 存着的值不在几档里时（比如在别的客户端上设的）也列出来，免得显示成别的
     val choices = IdleChoices + listOfNotNull(current?.takeIf { it !in IdleChoices })
     DropdownPreference(
         title = Strings.settingsIdleTimeout(),
-        summary =
-            if (current != null) null
-            else
-                hostProblem(hub, backend)?.first
-                    ?: failure?.let(Strings::settingsIdleReadFailed)
-                    ?: Strings.setupClaudeLoading(),
+        summary = if (current != null) null else problem ?: Strings.commonReading(),
         startAction = {
             SettingsIcon(MiuixSymbolIcons.Timer, enabled = current != null)
         },

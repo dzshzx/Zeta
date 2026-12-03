@@ -18,7 +18,7 @@ enum class PowerKeyRoute(val label: String) {
     Locked("锁屏中，走原逻辑"),
 
     /** 显示当前默认助理（Zeta）的会话，成功才不再继续派发。 */
-    Show("显示 Zeta 的助理会话"),
+    Show("显示 Zeta 的助理浮窗"),
 }
 
 /**

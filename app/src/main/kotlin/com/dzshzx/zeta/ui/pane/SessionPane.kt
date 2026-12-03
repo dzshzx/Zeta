@@ -5,7 +5,6 @@ import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -80,12 +79,12 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.copySessionLinkAction
 import com.dzshzx.zeta.ui.components.BackHandler
 import com.dzshzx.zeta.ui.components.LocalHub
+import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.isDark
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
-import com.dzshzx.zeta.ui.components.miuix.LinkText
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -699,7 +698,16 @@ private fun LazyListScope.groupItems(
         )
     }
     if (problem != null) {
-        item(key = "problem") { PaneMessage(problem, onRetry = rows.hub.sessionList::refresh) }
+        item(key = "problem") {
+            // 列不出来是一句出错提醒（和别处页面上的出错同一个样子），点它重读
+            NoticeBlock(
+                text = problem,
+                tone = StatusTone.Error,
+                summary = Strings.sidebarTapToRetry(),
+                onClick = rows.hub.sessionList::refresh,
+                modifier = Modifier.padding(horizontal = PaneHorizontalPadding, vertical = 12.dp),
+            )
+        }
     } else if (groups.visible.isEmpty() && !groups.showArchived) {
         item(key = "empty") { PaneMessage(Strings.sidebarEmpty()) }
     }
@@ -1211,20 +1219,15 @@ private fun SectionHeader(
 }
 
 @Composable
-private fun PaneMessage(text: String, onRetry: (() -> Unit)? = null) {
-    Column(
-        Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = PaneHorizontalPadding),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            textAlign = TextAlign.Center,
-        )
-        if (onRetry != null) LinkText(Strings.commonRetry(), onClick = onRetry)
-    }
+private fun PaneMessage(text: String) {
+    Text(
+        text = text,
+        modifier =
+            Modifier.fillMaxWidth().padding(vertical = 36.dp, horizontal = PaneHorizontalPadding),
+        style = MiuixTheme.textStyles.body2,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        textAlign = TextAlign.Center,
+    )
 }
 
 /** 列表里一句小号说明（搜索还在找、调整顺序怎么用），左边和行里的字对齐。 */

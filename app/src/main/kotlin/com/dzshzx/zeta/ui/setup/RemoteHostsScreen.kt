@@ -887,8 +887,8 @@ private fun ConnectionGroup(
                 )
             }
         }
-        // 路径都放在说明里（和下面的默认工作目录一样），右侧放不下长路径
-        item { BasicComponent(title = Strings.setupRemoteHome(), summary = host.home) }
+        // 和上面的地址一样是只读的值，放在右侧（太长时省略）；默认工作目录点进去能改，路径放在说明里
+        item { ValueRow(Strings.setupRemoteHome(), host.home) }
         item {
             ArrowPreference(
                 title = Strings.setupDefaultCwd(),

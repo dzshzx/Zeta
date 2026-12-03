@@ -36,6 +36,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -67,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
@@ -152,8 +154,13 @@ internal fun <T> rememberConfigState(): ConfigState<T> {
 }
 
 /**
- * 一组卡片在读到内容前的那一行：读取中是「正在读取…」，读不出来是出错行（[failTitle] 说读什么没成，[error] 是原因，行尾重试）。配置页读不出来都用它，
- * 不弹告知框：页面别处照常，用户在这一行重试。
+ * 配置页所在的主机用不了（手机没有 Linux 环境、远程设备没连上）时去哪里设置：设备页在这台用不了时给出打开设置的动作，用得了时是 null。
+ * 配置页读不出来时，原因是主机用不了就给这条出路，不给重试（重试也读不出来）。
+ */
+internal val LocalHostSetup = staticCompositionLocalOf<(() -> Unit)?> { null }
+
+/**
+ * 一组卡片在读到内容前的那一行：读取中是「正在读取…」，读不出来是出错行（[ConfigLoadErrorRow]）。配置页读不出来都用它， 不弹告知框：页面别处照常，用户在这一行重试或去设置。
  */
 internal fun PreferenceGroupScope.loadPendingItem(
     error: String?,
@@ -161,8 +168,24 @@ internal fun PreferenceGroupScope.loadPendingItem(
     onRetry: () -> Unit,
 ) =
     item(key = "load") {
-        if (error == null) LoadingRow() else ErrorRow(failTitle, summary = error, onRetry = onRetry)
+        if (error == null) LoadingRow() else ConfigLoadErrorRow(failTitle, error, onRetry)
     }
+
+/** 配置读不出来的一行：[title] 说读什么没成，[error] 是原因。主机用不了（[LocalHostSetup] 给了出路）时行尾是「去设置」，否则是重试。 */
+@Composable
+internal fun ConfigLoadErrorRow(title: String, error: String, onRetry: () -> Unit) {
+    val setup = LocalHostSetup.current
+    if (setup == null) {
+        ErrorRow(title, summary = error, onRetry = onRetry)
+        return
+    }
+    NoticeRow(
+        title = title,
+        tone = StatusTone.Error,
+        summary = error,
+        endActions = { ActionPill(Strings.setupGoToSetup(), onClick = setup) },
+    )
+}
 
 /**
  * 一次读取的结果：读到了交给 [onValue]，原因清空（[onLoadError] 给 null）；没读出来时，一次也没读到过（[loaded] 为 false）把原因交给

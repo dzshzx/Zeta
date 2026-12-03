@@ -6,7 +6,6 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.OverlayPhase
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.statusColor
-import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -21,10 +20,6 @@ internal fun phaseAccent(phase: OverlayPhase): Color = phaseAccent(phase, MiuixT
 
 internal fun phaseAccent(phase: OverlayPhase, colors: Colors): Color =
     statusColor(phaseTone(phase), colors)
-
-/** 阶段写字用的颜色（展开画面下方的「继续」）；[phaseAccent] 是画指示、描边和光效用的。 */
-@Composable
-internal fun phaseTextAccent(phase: OverlayPhase): Color = statusTextColor(phaseTone(phase))
 
 /** 阶段的语义：运行是进行中，暂停是停下等用户，接管是用户接管，完成是成功。 */
 private fun phaseTone(phase: OverlayPhase): StatusTone =

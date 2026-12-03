@@ -550,7 +550,8 @@ internal fun EnvInstallScreen(
         item(key = "prepare") {
             InstallPrepareGroup(
                 shownUser = existingUser ?: userName,
-                editable = !installer.running && !complete,
+                installing = installer.running,
+                installed = complete,
                 canEditUser = existingUser == null && !installer.running && !complete,
                 cli = cli,
                 onEditUser = {
@@ -587,7 +588,8 @@ internal fun EnvInstallScreen(
 @Composable
 private fun InstallPrepareGroup(
     shownUser: String,
-    editable: Boolean,
+    installing: Boolean,
+    installed: Boolean,
     canEditUser: Boolean,
     cli: InstallCli,
     onEditUser: () -> Unit,
@@ -610,7 +612,8 @@ private fun InstallPrepareGroup(
         item {
             InstallCliRow(
                 cli = cli,
-                enabled = editable,
+                installing = installing,
+                installed = installed,
                 onSelect = onSelectCli,
             )
         }
@@ -819,7 +822,7 @@ private fun LoginStatusGroup(account: AccountStatus?, title: String) {
             BasicComponent(
                 title =
                     when {
-                        account == null -> Strings.setupQuerying()
+                        account == null -> Strings.commonReading()
                         account.relay != null -> Strings.settingsAccountsRelayEntry(account.relay)
                         account.loggedIn -> Strings.setupLoggedIn()
                         else -> Strings.setupNotLoggedIn()

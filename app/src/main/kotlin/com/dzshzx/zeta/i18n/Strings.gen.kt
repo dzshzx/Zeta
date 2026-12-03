@@ -120,7 +120,7 @@ object Strings {
     fun chatSessionRunningAt(place: String): String = catalog.say("chatSessionRunningAt", mapOf("place" to place))
 
     /**
-     * 「正在查询对方状态。」
+     * 「正在读取对方的状态…」
      *
      * 「别处运行」卡片的说明：还没查到那边的样子。
      */
@@ -589,14 +589,14 @@ object Strings {
     fun chatImageCount(count: Int): String = catalog.say("chatImageCount", mapOf("count" to count))
 
     /**
-     * 「载入更早的 {count} 条记录」
+     * 「读取更早的 {count} 条记录」
      *
      * 聊天列表最上面：点了载入更早的记录。
      */
     fun chatLoadEarlier(count: Int): String = catalog.say("chatLoadEarlier", mapOf("count" to count))
 
     /**
-     * 「正在载入更早的记录」
+     * 「正在读取更早的记录…」
      *
      * 聊天列表最上面：正在载入更早的记录。
      */
@@ -757,7 +757,7 @@ object Strings {
     fun chatSteps(): String = catalog.say("chatSteps")
 
     /**
-     * 「更早的 {count} 条记录未载入」
+     * 「更早的 {count} 条记录未读取」
      *
      * 子代理查看页：前面有几条记录没载入。
      */
@@ -806,13 +806,6 @@ object Strings {
     fun chatTimes(count: Int): String = catalog.say("chatTimes", mapOf("count" to count))
 
     /**
-     * 「正在读取」
-     *
-     * 子代理状态：正在读它的记录。
-     */
-    fun chatReading(): String = catalog.say("chatReading")
-
-    /**
      * 「读取失败」
      *
      * 子代理状态：记录读不出来。
@@ -846,13 +839,6 @@ object Strings {
      * 子代理查看页：没有步骤、也找不到记录时的说明。
      */
     fun chatSubagentMissing(): String = catalog.say("chatSubagentMissing")
-
-    /**
-     * 「正在读取…」
-     *
-     * 子代理查看页：正在读步骤。
-     */
-    fun chatReadingEllipsis(): String = catalog.say("chatReadingEllipsis")
 
     /**
      * 「还没有步骤」
@@ -2017,7 +2003,7 @@ object Strings {
     fun composerCostPartialNote(): String = catalog.say("composerCostPartialNote")
 
     /**
-     * 「更早的记录尚未载入，暂未计入统计。」
+     * 「更早的记录尚未读取，暂未计入统计。」
      *
      * 用量对话框累计一节下的注：更早的记录没载入。
      */
@@ -2542,25 +2528,18 @@ object Strings {
     fun tasksStateEnded(): String = catalog.say("tasksStateEnded")
 
     /**
-     * 「正在停止 · 已运行 {time}」
-     *
-     * 后台任务列表里一行的说明（接在种类后面）：正在停止，time 是已经跑了多久。
-     */
-    fun tasksSummaryStopping(time: String): String = catalog.say("tasksSummaryStopping", mapOf("time" to time))
-
-    /**
      * 「已运行 {time}」
      *
-     * 后台任务列表里一行的说明（接在种类后面）：在跑，time 是已经跑了多久。
+     * 后台任务列表里一行的说明（接在种类后面）：在跑或正在停止，time 是已经跑了多久；状态写在行尾。
      */
     fun tasksSummaryRunning(time: String): String = catalog.say("tasksSummaryRunning", mapOf("time" to time))
 
     /**
-     * 「{state} · 用时 {time}」
+     * 「用时 {time}」
      *
-     * 后台任务列表里一行的说明（接在种类后面）：结束了，state 是状态，time 是一共跑了多久。
+     * 后台任务列表里一行的说明（接在种类后面）：结束了，time 是一共跑了多久；结局（已完成、失败）写在行尾。
      */
-    fun tasksSummaryEnded(state: String, time: String): String = catalog.say("tasksSummaryEnded", mapOf("state" to state, "time" to time))
+    fun tasksSummaryTook(time: String): String = catalog.say("tasksSummaryTook", mapOf("time" to time))
 
     /**
      * 「等待确认」
@@ -3198,6 +3177,13 @@ object Strings {
      * 侧栏会话列表是空的时。
      */
     fun sidebarEmpty(): String = catalog.say("sidebarEmpty")
+
+    /**
+     * 「点按重试」
+     *
+     * 侧栏列不出对话时出错提醒下面的一句：点它重读。
+     */
+    fun sidebarTapToRetry(): String = catalog.say("sidebarTapToRetry")
 
     /**
      * 「置顶」
@@ -3921,7 +3907,7 @@ object Strings {
     fun coreStorageImageMemoryWhat(): String = catalog.say("coreStorageImageMemoryWhat")
 
     /**
-     * 「无（正在显示的图片之后会重新载入）」
+     * 「无（正在显示的图片之后会重新读取）」
      *
      * 存储页确认框「不删：」后面：图片缓存全删，正在显示的会重新载入。不带句号。
      */
@@ -4194,13 +4180,6 @@ object Strings {
     fun coreStoragePartOther(): String = catalog.say("coreStoragePartOther")
 
     /**
-     * 「正在统计…」
-     *
-     * 存储页正在统计占用：一类下面的说明、Debian 环境一行右边的值、会话记录还没统计完时的一行。
-     */
-    fun coreStorageCounting(): String = catalog.say("coreStorageCounting")
-
-    /**
      * 「统计失败」
      *
      * 存储页一类下面的说明：统计失败。
@@ -4376,7 +4355,7 @@ object Strings {
     fun coreStatusWorking(): String = catalog.say("coreStatusWorking")
 
     /**
-     * 「Claude 会话保持中」
+     * 「Claude 对话保持中」
      *
      * 常驻通知的标题：没有对话在跑，但会话还开着。
      */
@@ -5307,7 +5286,7 @@ object Strings {
     fun coreHostNoClaude(): String = catalog.say("coreHostNoClaude")
 
     /**
-     * 「Zeta 读取会话记录的程序仅支持 arm64 和 x86-64 架构的 Linux，该设备为 {system}」
+     * 「Zeta 读取对话记录的程序仅支持 arm64 和 x86-64 架构的 Linux，该设备为 {system}」
      *
      * 检查远程设备时，它的系统跑不了 zeta-helper。
      */
@@ -5706,7 +5685,7 @@ object Strings {
     fun coreSessionsHostProblem(host: String, problem: String): String = catalog.say("coreSessionsHostProblem", mapOf("host" to host, "problem" to problem))
 
     /**
-     * 「读取会话列表失败：{error}」
+     * 「读取对话列表失败：{error}」
      *
      * 侧栏：读会话列表失败。
      */
@@ -6406,13 +6385,6 @@ object Strings {
     fun setupAccount(): String = catalog.say("setupAccount")
 
     /**
-     * 「正在查询…」
-     *
-     * 账号状态还没查到时。
-     */
-    fun setupQuerying(): String = catalog.say("setupQuerying")
-
-    /**
      * 「未登录」
      *
      * Claude 账号的状态。
@@ -6721,7 +6693,7 @@ object Strings {
     fun setupSshService(): String = catalog.say("setupSshService")
 
     /**
-     * 「停止后不再接受新连接，已连上的会话不受影响。」
+     * 「停止后不再接受新连接，已建立的连接不受影响。」
      *
      * SSH 服务页「服务」一组下面的说明。
      */
@@ -6868,13 +6840,6 @@ object Strings {
     fun setupLinuxFilesHome(): String = catalog.say("setupLinuxFilesHome")
 
     /**
-     * 「工作区」
-     *
-     * Linux 文件页右上角菜单项：跳到 /workspace（Zeta 挂进 Linux 环境、重装环境也保留的目录）。
-     */
-    fun setupLinuxFilesWorkspace(): String = catalog.say("setupLinuxFilesWorkspace")
-
-    /**
      * 「根目录」
      *
      * 文件浏览页右上角菜单项：跳到 /。
@@ -6917,14 +6882,14 @@ object Strings {
     fun setupLinuxFilesEmpty(): String = catalog.say("setupLinuxFilesEmpty")
 
     /**
-     * 「无法读取这个目录」
+     * 「读取目录失败」
      *
      * Linux 文件页列不出目录时出错行的标题，说明里是原因，行尾重试。
      */
     fun setupLinuxFilesListFailed(): String = catalog.say("setupLinuxFilesListFailed")
 
     /**
-     * 「无法读取这个文件」
+     * 「读取文件失败」
      *
      * Linux 文件页预览文件读不出时出错行的标题，说明里是原因。
      */
@@ -7001,7 +6966,7 @@ object Strings {
     fun setupLinuxFilesNthOf(name: String, index: Int, count: Int): String = catalog.say("setupLinuxFilesNthOf", mapOf("name" to name, "index" to index, "count" to count))
 
     /**
-     * 「挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 连接的会话不会自动挂载。」
+     * 「挂载至 Linux 的 /mnt/shared/<挂载名>。改动对新发起的对话生效，进行中的对话无法访问新增目录；经 SSH 登录的终端不会自动挂载。」
      *
      * 共享文件夹页列表下面的说明。
      */
@@ -7181,6 +7146,13 @@ object Strings {
      * Claude Code 配置页列表里正在读取的一行。
      */
     fun setupClaudeLoading(): String = catalog.say("setupClaudeLoading")
+
+    /**
+     * 「去设置」
+     *
+     * 配置页读不出来、原因是这台设备用不了（没有 Linux 环境、没连上）时出错行尾的按钮：手机去 Linux 环境页，远程设备回到设备页。要短。
+     */
+    fun setupGoToSetup(): String = catalog.say("setupGoToSetup")
 
     /**
      * 「读取失败」
@@ -8842,7 +8814,7 @@ object Strings {
     fun setupRemoteFingerprintLine(fingerprint: String): String = catalog.say("setupRemoteFingerprintLine", mapOf("fingerprint" to fingerprint))
 
     /**
-     * 「在侧栏顶部切换到该设备，即可查看其会话或发起新对话；默认模型等选项可在设置首页的对应设备中调整。」
+     * 「在侧栏顶部切换到该设备，即可查看其对话或发起新对话；默认模型等选项可在设置首页的对应设备中调整。」
      *
      * 加好远程设备后的提示框最后一段：怎么用它。
      */
@@ -9010,7 +8982,7 @@ object Strings {
     fun setupRemoteRemoveTitle(name: String): String = catalog.say("setupRemoteRemoveTitle", mapOf("name" to name))
 
     /**
-     * 「仅使 Zeta 停止连接此设备，远程设备上的会话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。」
+     * 「仅使 Zeta 停止连接此设备，远程设备上的对话记录和 Claude Code 配置不受影响；当前打开的对话将会断开。」
      *
      * 删掉远程设备的确认框说明。
      */
@@ -10907,11 +10879,11 @@ object Strings {
     fun commonChecking(): String = catalog.say("commonChecking")
 
     /**
-     * 「查询中」
+     * 「正在读取…」
      *
-     * 一行设置右边的状态：还在查询。
+     * 还在读取时的统一说法：一行设置右边的值、副标题或一行「正在读取」。
      */
-    fun commonQuerying(): String = catalog.say("commonQuerying")
+    fun commonReading(): String = catalog.say("commonReading")
 
     /**
      * 「无」
@@ -11644,7 +11616,7 @@ object Strings {
     /**
      * 「重启后默认助理会被系统重置」
      *
-     * 「系统语音识别」一行的说明：识别服务不是 Zeta 的时。
+     * 「系统语音识别」一行的说明：识别服务不是 Zeta 的时。这一行这时可点，行尾箭头，点了去系统设置重新选默认助理。
      */
     fun settingsAssistantRecognizerBroken(): String = catalog.say("settingsAssistantRecognizerBroken")
 
@@ -12167,7 +12139,7 @@ object Strings {
     fun settingsBackupBadScale(min: Int, max: Int): String = catalog.say("settingsBackupBadScale", mapOf("min" to min, "max" to max))
 
     /**
-     * 「应为会话 ID 列表」
+     * 「应为对话 ID 列表」
      *
      * 导入设置时置顶的对话被跳过的原因。
      */
@@ -12181,7 +12153,7 @@ object Strings {
     fun settingsBackupTooMany(): String = catalog.say("settingsBackupTooMany")
 
     /**
-     * 「包含无效的会话 ID」
+     * 「包含无效的对话 ID」
      *
      * 导入设置时置顶的对话被跳过的原因。
      */
@@ -13728,14 +13700,14 @@ object Strings {
     fun diagHubTitle(): String = catalog.say("diagHubTitle")
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数在 Zeta 重启后接着累计，最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明（还没有记录时）。
      */
     fun diagHubFooter(count: Int): String = catalog.say("diagHubFooter", mapOf("count" to count))
 
     /**
-     * 「{count, plural, other {Zeta 用这个子进程跑对话、会话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
+     * 「{count, plural, other {Zeta 用这个子进程跑对话、对话列表和设备连接。它意外退出时 Zeta 跟着退出、由系统重新打开；刚启动就退出的记一次启动失败，连续 3 次后不再跟着退出、也不再起它。次数自 {since} 起累计（Zeta 重启后接着算），最近 {count} 次留全文。}}」
      *
      * 「zeta-hub 子进程」一组下面的说明；since 是第一次记录的时刻。
      */
@@ -14848,11 +14820,11 @@ object Strings {
     fun settingsIdleTimeout(): String = catalog.say("settingsIdleTimeout")
 
     /**
-     * 「读取失败：{problem}」
+     * 「读取闲置超时失败」
      *
-     * 「闲置超时」读不到时灰着那一行的副标题；problem 是原因。
+     * 设备页「闲置超时」读不出来时出错行的标题，说明是原因，行尾重试。
      */
-    fun settingsIdleReadFailed(problem: String): String = catalog.say("settingsIdleReadFailed", mapOf("problem" to problem))
+    fun settingsIdleLoadFailed(): String = catalog.say("settingsIdleLoadFailed")
 
     /**
      * 「无法读取版本：{error}」
@@ -16479,6 +16451,20 @@ object Strings {
     fun setupInstallCliSummary(): String = catalog.say("setupInstallCliSummary")
 
     /**
+     * 「正在安装，暂不能更改」
+     *
+     * 安装向导命令行工具选择行在安装进行中、不能再选时的说明。
+     */
+    fun setupInstallCliInstalling(): String = catalog.say("setupInstallCliInstalling")
+
+    /**
+     * 「已安装，可在「Linux 环境」中补装另一个」
+     *
+     * 安装向导命令行工具选择行在装好后、不能再选时的说明。
+     */
+    fun setupInstallCliInstalled(): String = catalog.say("setupInstallCliInstalled")
+
+    /**
      * 「两者都装」
      *
      * 安装向导同时安装 Claude Code 与 Antigravity CLI 的选项。
@@ -17515,6 +17501,20 @@ object Strings {
     fun swarmSummaryWaiting(count: Int): String = catalog.say("swarmSummaryWaiting", mapOf("count" to count))
 
     /**
+     * 「{count} 出错」
+     *
+     * 协同工作板顶部副摘要里有出错告警的成员数（名册里状态词是「出错」的那些）。
+     */
+    fun swarmSummaryErrored(count: Int): String = catalog.say("swarmSummaryErrored", mapOf("count" to count))
+
+    /**
+     * 「{count} 额度用完」
+     *
+     * 协同工作板顶部副摘要里额度用完的成员数（名册里状态词是「额度用完」的那些）。
+     */
+    fun swarmSummaryOutOfQuota(count: Int): String = catalog.say("swarmSummaryOutOfQuota", mapOf("count" to count))
+
+    /**
      * 「{count} 已终止」
      *
      * 协同工作板顶部副摘要里的已终止成员数。
@@ -17522,7 +17522,7 @@ object Strings {
     fun swarmSummaryTerminated(count: Int): String = catalog.say("swarmSummaryTerminated", mapOf("count" to count))
 
     /**
-     * 「最新发帖 {time}」
+     * 「最新消息 {time}」
      *
      * 协同工作板顶部副摘要里的最新发帖时间。
      */
@@ -17571,9 +17571,9 @@ object Strings {
     fun swarmMemberSteps(count: Int): String = catalog.say("swarmMemberSteps", mapOf("count" to count))
 
     /**
-     * 「{count} 帖」
+     * 「{count} 条消息」
      *
-     * 协同工作板成员行里已发布的帖子数。
+     * 协同工作板成员行里发到工作板上的消息数。
      */
     fun swarmMemberPosts(count: Int): String = catalog.say("swarmMemberPosts", mapOf("count" to count))
 
@@ -17620,14 +17620,14 @@ object Strings {
     fun swarmFollowLatest(): String = catalog.say("swarmFollowLatest")
 
     /**
-     * 「加载更早消息（已省略 {count} 条）」
+     * 「读取更早的消息（已省略 {count} 条）」
      *
      * 消息板顶部加载更早帖子的按钮文字。
      */
     fun swarmLoadEarlier(count: Int): String = catalog.say("swarmLoadEarlier", mapOf("count" to count))
 
     /**
-     * 「正在加载更早消息…」
+     * 「正在读取更早的消息…」
      *
      * 消息板顶部正在拉取更早帖子时的提示。
      */
@@ -17662,7 +17662,7 @@ object Strings {
     fun swarmLocateNotFound(seq: Int): String = catalog.say("swarmLocateNotFound", mapOf("seq" to seq))
 
     /**
-     * 「加载更早消息失败：{reason}」
+     * 「读取更早的消息失败：{reason}」
      *
      * 拉取更早帖子失败时的提示。
      */
