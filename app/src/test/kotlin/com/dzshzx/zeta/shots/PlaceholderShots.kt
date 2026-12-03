@@ -9,6 +9,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.dzshzx.zeta.ui.components.miuix.ButtonBar
+import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
+import com.dzshzx.zeta.ui.components.miuix.ButtonRole
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.PageMessage
@@ -18,9 +21,7 @@ import com.dzshzx.zeta.ui.components.miuix.StepState
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.miuix.textBlock
 import org.junit.Test
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -78,11 +79,15 @@ private fun LazyListScope.typingSamples() {
 private fun LazyListScope.pageMessageSamples() {
     section("整页提示：标题、说明、操作 / 检查中 / 只有说明和小字")
     item {
-        PageMessage(Modifier.height(220.dp), title = "没有 Linux 环境", message = "装一个，或连远程设备") {
-            TextButton(
-                text = "安装",
-                onClick = {},
-                colors = ButtonDefaults.textButtonColorsPrimary(),
+        // 和聊天页的同一种空状态一个样子：标题、一句说明、一排 ButtonBar（次要在左、主操作在右）
+        PageMessage(
+            Modifier.height(260.dp),
+            title = "没有 Linux 环境",
+            message = "在手机上装一个 Debian，或连接远程设备。",
+        ) {
+            ButtonBar(
+                ButtonBarAction("连接远程设备", onClick = {}),
+                ButtonBarAction("安装 Debian", role = ButtonRole.Primary, onClick = {}),
             )
         }
     }

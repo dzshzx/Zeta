@@ -1044,51 +1044,58 @@ object Strings {
     fun chatCheckingEnv(): String = catalog.say("chatCheckingEnv")
 
     /**
-     * 「需要 root 权限」
+     * 「没有 root 权限」
      *
-     * 聊天页：没有 root 时的标题。
+     * 聊天页：没有 root 时的标题，和「没有 Linux 环境」同一个说法。
      */
     fun chatNeedRoot(): String = catalog.say("chatNeedRoot")
 
     /**
-     * 「Zeta 需要通过 root 权限进入 Debian 环境以运行 Claude Code。请在 root 管理器（KernelSU / SukiSU / Magisk）中为 Zeta 授权后重试；也可以直接连接远程设备上的 Claude Code。」
+     * 「要用 root 才能进手机上的 Linux 环境：在 root 管理器（KernelSU、SukiSU、Magisk）里给 Zeta 授权后重新检查，或连接远程设备。」
      *
-     * 聊天页：没有 root 时的说明。
+     * 聊天页：没有 root 时的说明，一句话。
      */
     fun chatNeedRootBody(): String = catalog.say("chatNeedRootBody")
 
     /**
-     * 「重试」
+     * 「重新检查 root」
      *
-     * 聊天页环境检查失败时的按钮。
+     * 聊天页没有 root 时的主按钮：授权后再查一次 root 权限。和半宽的「连接远程设备」并排，要短。
      */
-    fun chatRetry(): String = catalog.say("chatRetry")
+    fun chatRecheckRoot(): String = catalog.say("chatRecheckRoot")
 
     /**
-     * 「尚未安装 Linux 环境」
+     * 「重新检查环境」
+     *
+     * 聊天页没有 Linux 环境时的按钮：再查一次手机上有没有 Linux 环境（比如在设置里指定了已有的之后）。半宽，要短。
+     */
+    fun chatRecheckEnv(): String = catalog.say("chatRecheckEnv")
+
+    /**
+     * 「没有 Linux 环境」
      *
      * 聊天页：手机上还没装 Debian 时的标题。
      */
     fun chatNoLinuxEnv(): String = catalog.say("chatNoLinuxEnv")
 
     /**
-     * 「Zeta 需要在 Debian 环境中运行 Claude Code。你可以让 Zeta 立即安装（约 1 GB），或在设置中指定已有环境；也可以暂不安装，直接连接远程设备上的 Claude Code。」
+     * 「Claude Code 要在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。」
      *
-     * 聊天页：手机上还没装 Debian 时的说明。
+     * 聊天页：手机上还没装 Debian 时的说明，一句话。
      */
     fun chatNoLinuxEnvBody(): String = catalog.say("chatNoLinuxEnvBody")
 
     /**
-     * 「继续安装 Debian 环境」
+     * 「继续安装 Debian」
      *
-     * 聊天页的按钮：上次没装完，接着装。
+     * 聊天页的按钮：上次没装完，接着装。半宽，要短。
      */
     fun chatContinueInstallDebian(): String = catalog.say("chatContinueInstallDebian")
 
     /**
-     * 「安装 Debian 环境」
+     * 「安装 Debian」
      *
-     * 聊天页的按钮：装 Debian。
+     * 聊天页的按钮：装 Debian。半宽，要短。
      */
     fun chatInstallDebian(): String = catalog.say("chatInstallDebian")
 
@@ -16920,7 +16927,7 @@ object Strings {
     fun composerLaunch(): String = catalog.say("composerLaunch")
 
     /**
-     * 「可选子代理名称」
+     * 「可选，Subagent 名称」
      *
      * 启动选项弹窗里 --agent 输入框的占位。
      */
@@ -16983,9 +16990,9 @@ object Strings {
     fun composerClaudeLaunchTitle(tool: String): String = catalog.say("composerClaudeLaunchTitle", mapOf("tool" to tool))
 
     /**
-     * 「子代理（--agent）」
+     * 「Subagent（--agent）」
      *
-     * 启动选项弹窗里 --agent 输入框上的标题。
+     * 启动选项弹窗里 --agent 输入框上的标题。Subagent 和设置页的叫法一致。
      */
     fun composerLaunchAgent(): String = catalog.say("composerLaunchAgent")
 
@@ -16995,13 +17002,6 @@ object Strings {
      * 启动选项弹窗里 --add-dir 输入框上的标题。
      */
     fun composerLaunchDirs(): String = catalog.say("composerLaunchDirs")
-
-    /**
-     * 「{tools} 对话这里另有「终端沙箱」开关。」
-     *
-     * 启动选项弹窗里，没有终端沙箱的工具的说明。{tools} 为有终端沙箱的工具名（几个时用顿号隔开）。
-     */
-    fun composerLaunchSandboxNote(tools: String): String = catalog.say("composerLaunchSandboxNote", mapOf("tools" to tools))
 
     /**
      * 「MCP 服务器」

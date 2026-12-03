@@ -819,33 +819,37 @@
   "@chatCheckingEnv": {
     "description": "聊天页：启动时检查 Linux 环境。"
   },
-  "chatNeedRoot": "需要 root 权限",
+  "chatNeedRoot": "没有 root 权限",
   "@chatNeedRoot": {
-    "description": "聊天页：没有 root 时的标题。"
+    "description": "聊天页：没有 root 时的标题，和「没有 Linux 环境」同一个说法。"
   },
-  "chatNeedRootBody": "Zeta 需要通过 root 权限进入 Debian 环境以运行 Claude Code。请在 root 管理器（KernelSU / SukiSU / Magisk）中为 Zeta 授权后重试；也可以直接连接远程设备上的 Claude Code。",
+  "chatNeedRootBody": "要用 root 才能进手机上的 Linux 环境：在 root 管理器（KernelSU、SukiSU、Magisk）里给 Zeta 授权后重新检查，或连接远程设备。",
   "@chatNeedRootBody": {
-    "description": "聊天页：没有 root 时的说明。"
+    "description": "聊天页：没有 root 时的说明，一句话。"
   },
-  "chatRetry": "重试",
-  "@chatRetry": {
-    "description": "聊天页环境检查失败时的按钮。"
+  "chatRecheckRoot": "重新检查 root",
+  "@chatRecheckRoot": {
+    "description": "聊天页没有 root 时的主按钮：授权后再查一次 root 权限。和半宽的「连接远程设备」并排，要短。"
   },
-  "chatNoLinuxEnv": "尚未安装 Linux 环境",
+  "chatRecheckEnv": "重新检查环境",
+  "@chatRecheckEnv": {
+    "description": "聊天页没有 Linux 环境时的按钮：再查一次手机上有没有 Linux 环境（比如在设置里指定了已有的之后）。半宽，要短。"
+  },
+  "chatNoLinuxEnv": "没有 Linux 环境",
   "@chatNoLinuxEnv": {
     "description": "聊天页：手机上还没装 Debian 时的标题。"
   },
-  "chatNoLinuxEnvBody": "Zeta 需要在 Debian 环境中运行 Claude Code。你可以让 Zeta 立即安装（约 1 GB），或在设置中指定已有环境；也可以暂不安装，直接连接远程设备上的 Claude Code。",
+  "chatNoLinuxEnvBody": "Claude Code 要在 Linux 环境里运行：在手机上装一个 Debian（约 1 GB），在设置里指定已有的，或连接远程设备。",
   "@chatNoLinuxEnvBody": {
-    "description": "聊天页：手机上还没装 Debian 时的说明。"
+    "description": "聊天页：手机上还没装 Debian 时的说明，一句话。"
   },
-  "chatContinueInstallDebian": "继续安装 Debian 环境",
+  "chatContinueInstallDebian": "继续安装 Debian",
   "@chatContinueInstallDebian": {
-    "description": "聊天页的按钮：上次没装完，接着装。"
+    "description": "聊天页的按钮：上次没装完，接着装。半宽，要短。"
   },
-  "chatInstallDebian": "安装 Debian 环境",
+  "chatInstallDebian": "安装 Debian",
   "@chatInstallDebian": {
-    "description": "聊天页的按钮：装 Debian。"
+    "description": "聊天页的按钮：装 Debian。半宽，要短。"
   },
   "chatOpenSettings": "打开设置",
   "@chatOpenSettings": {
@@ -12507,7 +12511,7 @@
   "@composerLaunch": {
     "description": "新对话输入栏的启动项按钮（Claude Code 与 Antigravity 都有）。"
   },
-  "composerLaunchAgentPlaceholder": "可选子代理名称",
+  "composerLaunchAgentPlaceholder": "可选，Subagent 名称",
   "@composerLaunchAgentPlaceholder": {
     "description": "启动选项弹窗里 --agent 输入框的占位。"
   },
@@ -12553,17 +12557,13 @@
   "@composerClaudeLaunchTitle": {
     "description": "新对话启动选项弹窗的标题。{tool} 为工具显示名。"
   },
-  "composerLaunchAgent": "子代理（--agent）",
+  "composerLaunchAgent": "Subagent（--agent）",
   "@composerLaunchAgent": {
-    "description": "启动选项弹窗里 --agent 输入框上的标题。"
+    "description": "启动选项弹窗里 --agent 输入框上的标题。Subagent 和设置页的叫法一致。"
   },
   "composerLaunchDirs": "附加目录（--add-dir，每行一个）",
   "@composerLaunchDirs": {
     "description": "启动选项弹窗里 --add-dir 输入框上的标题。"
-  },
-  "composerLaunchSandboxNote": "{tools} 对话这里另有「终端沙箱」开关。",
-  "@composerLaunchSandboxNote": {
-    "description": "启动选项弹窗里，没有终端沙箱的工具的说明。{tools} 为有终端沙箱的工具名（几个时用顿号隔开）。"
   },
   "chatMcpServers": "MCP 服务器",
   "@chatMcpServers": {
