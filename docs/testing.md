@@ -20,6 +20,7 @@
 
 ### 镜像与规格
 - 系统镜像：Android 17 x86_64（`android-37.0;google_apis;x86_64`，4K 页，GKI 内核 `android16-6.12`，含 arm64 转译；需 Emulator 37.2 以上）。
+- 渲染与核数：配了窗口（`zeta.emuDisplay`）时 `tools/emu` 用宿主显卡渲染（`-gpu host`，经 Mesa 的 d3d12 驱动走 Windows 的显卡）、6 核；没配窗口时只能用软件渲染 `swangle_indirect`、AVD 默认核数，没窗口时显卡渲染开不了机。
 - 屏幕参数：照手机设为 `1220×2656`、`520 dpi`（AVD `config.ini` 的 `hw.lcd.width`、`hw.lcd.height`、`hw.lcd.density`），主屏截图可直接与真机对比。
 - 环境准备：模拟器内照手机装好 root、Zeta Debian、Linux 用户和 Claude Code。开启开发者选项（`settings put global development_settings_enabled 1`），否则把测试版压到后台使用的「系统跟踪」会一启动就退出。新装测试版须先授予通知权限（`pm grant com.dzshzx.zeta.dev android.permission.POST_NOTIFICATIONS`），防止冷启动弹窗挡住输入框。
 
