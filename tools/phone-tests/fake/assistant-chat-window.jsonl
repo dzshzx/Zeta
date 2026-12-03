@@ -1,3 +1,0 @@
-{"title":"假 Claude · 聊天页的对话","steps":[{"text":"chat-started","chunk":4,"delay":20},{"wait":"chat_go"},{"text":"chat-updated","chunk":4,"delay":20},{"wait":"never_arrives"}]}
-{"title":"假 Claude · 数字助理","steps":[{"text":"assistant-thinking","chunk":4,"delay":20},{"tool":"Bash","input":{"command":"echo hi"},"result":"hi","ask":false},{"wait":"assistant_go"},{"text":"assistant-answer-one","chunk":4,"delay":20}]}
-{"steps":[{"text":"assistant-answer-two","chunk":4,"delay":20}]}

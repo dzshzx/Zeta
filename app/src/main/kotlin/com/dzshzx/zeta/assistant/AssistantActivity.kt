@@ -80,7 +80,7 @@ class AssistantActivity : ComponentActivity() {
                 ?.takeIf { it.isNotEmpty() }
                 ?.let { chat.draft.setTextAndPlaceCursorAtEnd(it.take(2000)) }
         }
-        val onMainScreen = (display?.displayId ?: 0) == 0
+        val onMainScreen = displayId() == 0
         val corner = cornerRadius(RoundedCorner.POSITION_TOP_LEFT)
         val bottomCorner = cornerRadius(RoundedCorner.POSITION_BOTTOM_RIGHT)
         setContent {
@@ -123,6 +123,9 @@ class AssistantActivity : ComponentActivity() {
             }
         }
     }
+
+    /** 浮窗所在屏幕的编号；取不到时当作主屏 0（不关联屏幕的 Context 上 getDisplay 会抛，Robolectric 里的 activity 就是这样）。 */
+    private fun displayId(): Int = runCatching { display?.displayId }.getOrNull() ?: 0
 
     /** 屏幕这个角的物理圆角半径（像素）；取不到时是 0。 */
     private fun cornerRadius(position: Int): Float =
@@ -192,7 +195,7 @@ class AssistantActivity : ComponentActivity() {
             }
         val options =
             ActivityOptions.makeBasic().apply {
-                display?.displayId?.takeIf { it != 0 }?.let { launchDisplayId = it }
+                displayId().takeIf { it != 0 }?.let { launchDisplayId = it }
             }
         runCatching { startActivity(intent, options.toBundle()) }
             .onFailure { DiagLog.warn(DiagTopic.App, "数字助理打不开 Zeta：${it.javaClass.simpleName}") }
