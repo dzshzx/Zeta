@@ -13,9 +13,6 @@ import (
 )
 
 func TestStep(t *testing.T) {
-	SetAnimationsPaused(false)
-	t.Cleanup(func() { SetAnimationsPaused(false) })
-
 	base := time.Unix(1_000, 0) // 整秒：一圈的起点
 	for _, c := range []struct {
 		in    time.Duration
@@ -36,9 +33,6 @@ func TestStep(t *testing.T) {
 }
 
 func TestStepAlignsToSharedTick(t *testing.T) {
-	SetAnimationsPaused(false)
-	t.Cleanup(func() { SetAnimationsPaused(false) })
-
 	samples := []time.Time{
 		time.Unix(1796260755, 0),
 		time.Unix(1796260755, int64(37*time.Millisecond)),
@@ -55,12 +49,6 @@ func TestStepAlignsToSharedTick(t *testing.T) {
 		if n10 <= 0 || n10 > StepTick {
 			t.Fatalf("now=%v 返回非法间隔: %v", now, n10)
 		}
-	}
-
-	SetAnimationsPaused(true)
-	_, next := Step(samples[0], 10*StepTick, 10)
-	if next != 0 {
-		t.Fatalf("动画暂停时仍排了下一帧: %v", next)
 	}
 }
 
@@ -79,8 +67,8 @@ func TestSpinnerRepaintsAtStepTickAndPauses(t *testing.T) {
 	if builds != baseBuilds {
 		t.Fatalf("Spinner 转圈期间重建了 %d 次视图树，期望 0 次", builds-baseBuilds)
 	}
-	if _, ok := tt.AccessByRole(ui.RoleProgress, "加载中"); !ok {
-		t.Fatal("未保留 RoleProgress 无障碍节点")
+	if n, ok := tt.AccessByRole(ui.RoleProgress, "加载中"); !ok || n.Now >= n.Min {
+		t.Fatalf("未保留不定进度 RoleProgress 无障碍契约: ok=%v min=%v max=%v now=%v", ok, n.Min, n.Max, n.Now)
 	}
 
 	SetAnimationsPaused(true)

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime/debug"
+	"sync/atomic"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
 	"github.com/dzshzx/Zeta/client/sshlink"
@@ -92,20 +93,30 @@ func main() {
 			TitleBarHeight: widget.TitleBarHeight, Content: ui.View(app.View)})
 		// 关窗口只是藏到托盘，后台照旧连着、发通知；托盘右键「退出」才退出（tray.go）。藏起来或真关时，
 		// 没存的草稿马上存盘（平时输入停下约一秒才存），拖过的侧栏宽度也存上
-		bg := &background{win: win, version: version}
+		bg := &background{win: win, version: version, onVisible: app.SetVisible}
 		bg.start()
 		win.OnClose(func(e *mygo.CloseEvent) {
 			app.SaveDrafts()
 			app.SaveLayout()
 			if bg.hideOnClose() {
 				e.PreventDefault()
-				widget.SetAnimationsPaused(true)
+				app.SetVisible(false)
 				win.Hide()
 			}
 		})
 		mygo.App.OnSecondInstance(func([]string, string) { bg.show() })
 		// 回答完了而窗口不在前台时发通知（点通知把窗口叫回来），看大图时系统按钮换深浅（window.go）
-		app.Window = desktopWindow{win: win, show: bg.show}
+		var screenLocked atomic.Bool
+		app.Window = desktopWindow{win: win, show: bg.show, locked: &screenLocked}
+		// 系统锁屏时 Windows 不会隐藏或最小化窗口，通过 Power 回调显式暂停动画与负载轮询；解锁时交由 View 按窗口实时显隐恢复
+		mygo.Power.OnLockScreen(func() {
+			screenLocked.Store(true)
+			app.SetVisible(false)
+		})
+		mygo.Power.OnUnlockScreen(func() {
+			screenLocked.Store(false)
+			win.Update(func() {})
+		})
 		app.Language = mygoLanguage{}
 		// 更新的状态在后台变：重画；查到新版本时窗口底部提示；安装程序起好后退出
 		updater.Changed = func() { win.Update(func() {}) }

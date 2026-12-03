@@ -118,8 +118,6 @@ func hunkGap(c *ui.Context, sep ui.Element, s *editor.DiffSeparator, numbered bo
 // editStepRow 是时间线里改文件的一步：标题行带增删行数，点标题行展开或收起下面的对比，默认收着。
 // 和工作组折叠时露出的那张卡片（collapsedChanges）共用一个开关。
 func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
-	t := c.Theme()
-	k := inkOf(t)
 	look := lookOf(s)
 	p := ui.CollapsibleBase(c, ch.editOpen(s.ID))
 	if p.Trigger.Changed() {
@@ -131,13 +129,9 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		trigger.Tooltip(path).ContextMenu(func(m *ui.Menu) { CopyFilePathItem(c, m, path) })
 	}
 	trigger.Children(func() {
-		tint := k.icon
-		if s.Running() {
-			tint = t.Accent
-		}
-		stepLeadIcon(c, look.icon, s.Running(), tint)
+		stepLeadIcon(c, look.icon, s.Running())
 		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-			stepTitleText(c, look.title, k.muted)
+			stepTitleText(c, look.title)
 			changeCounts(c, v)
 		})
 		chevron(c, p.Progress())

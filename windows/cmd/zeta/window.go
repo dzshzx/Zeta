@@ -2,6 +2,7 @@ package main
 
 import (
 	"log"
+	"sync/atomic"
 
 	zui "github.com/dzshzx/Zeta/windows/internal/ui"
 	"github.com/egoist/mygo"
@@ -9,12 +10,15 @@ import (
 
 // desktopWindow 是界面碰的真窗口（ui.Window）；show 把它叫回来（藏在托盘里的也显示出来，见 tray.go）。
 type desktopWindow struct {
-	win  *mygo.Window
-	show func()
+	win    *mygo.Window
+	show   func()
+	locked *atomic.Bool
 }
 
 func (w desktopWindow) Foreground() bool { return w.win.IsFocused() }
-func (w desktopWindow) Visible() bool    { return w.win.IsVisible() && !w.win.IsMinimized() }
+func (w desktopWindow) Visible() bool {
+	return w.win.IsVisible() && !w.win.IsMinimized() && (w.locked == nil || !w.locked.Load())
+}
 
 // Notify 发系统通知：点通知回到窗口，再在主线程上做 n.Open。界面在主线程上调它，就在主线程上发：mygo 在 Windows 上
 // 当场把气泡交给系统（internal/windows/tray.go 的 ShowNotification 同步调 done，Show 不转事件循环），
