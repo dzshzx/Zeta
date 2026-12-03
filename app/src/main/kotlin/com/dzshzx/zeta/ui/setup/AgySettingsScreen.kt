@@ -21,7 +21,6 @@ import com.dzshzx.zeta.core.claude.readAgySettings
 import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -33,8 +32,9 @@ import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-private val AgyReviewPols = listOf("", "asks-for-review", "agent-decides", "always-proceed")
-private val AgyQueuePols = listOf("", "queue", "send-immediately")
+// 空字符串是跟随 Antigravity，菜单里是第一项「跟随」
+private val AgyReviewPols = listOf("asks-for-review", "agent-decides", "always-proceed")
+private val AgyQueuePols = listOf("queue", "send-immediately")
 
 @Composable
 internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
@@ -242,19 +242,16 @@ private fun AgyDropdown(
     selected: String,
     enabled: Boolean,
     onSelect: (String) -> Unit,
-) {
-    val labels = values.map {
-        it.ifEmpty { Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)) }
-    }
-    val idx = values.indexOf(selected).coerceAtLeast(0)
-    DropdownPreference(
-        items = labels,
-        selectedIndex = idx,
+) =
+    FollowDropdownPreference(
         title = title,
+        choices = values.map { it to it },
+        value = selected.ifEmpty { null },
+        followLabel = Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
         enabled = enabled,
-        onSelectedIndexChange = { i -> values.getOrNull(i)?.let(onSelect) },
-    )
-}
+    ) {
+        onSelect(it.orEmpty())
+    }
 
 private enum class OrchestratorSlot {
     Planner,

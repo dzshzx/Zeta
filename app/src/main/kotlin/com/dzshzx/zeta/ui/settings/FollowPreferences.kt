@@ -15,13 +15,12 @@ import com.dzshzx.zeta.ui.chat.permissionModeLabel
 import com.dzshzx.zeta.ui.chat.permissionModeTitle
 import com.dzshzx.zeta.ui.chat.permissionModesOf
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
 /**
  * 「跟随」（[followLabel]）加 [choices]（值和显示名）的扁平下拉；null 表示跟随。[followLabel] 为 null 时没有跟随这一项，只能选 [choices]
  * 里的。[value] 不在 [choices] 里时补一项，显示 [unknown] 给的名字。主机页的新对话默认值，以及定时任务、通知触发、 数字助理、Antigravity
- * 高级设置里的下拉都用它。[enabled] 为 false 时灰着，[summary] 写为什么。
+ * 高级设置里的下拉都用它。[enabled] 为 false 时灰着，[summary] 写为什么。[ignoreCase] 时值和选项不分大小写比（模型别名）。
  */
 @Composable
 internal fun FollowDropdownPreference(
@@ -32,34 +31,39 @@ internal fun FollowDropdownPreference(
     followLabel: String? = Strings.commonFollowClaudeCode(),
     summary: String? = null,
     enabled: Boolean = true,
+    ignoreCase: Boolean = false,
     onChange: (String?) -> Unit,
 ) {
     val options =
-        remember(choices, value, followLabel) {
-            followOptions(followLabel, choices, value, unknown)
+        remember(choices, value, followLabel, ignoreCase) {
+            followOptions(followLabel, choices, value, unknown, ignoreCase)
         }
     DropdownPreference(
         title = title,
         summary = summary,
         enabled = enabled,
         items = remember(options) { options.map { it.second } },
-        selectedIndex = options.indexOfFirst { it.first == value },
+        selectedIndex = options.indexOfFirst { it.first.equals(value, ignoreCase) },
+        // 只有没有跟随项、又还没读到值（null）时对不上：不显示值
+        unknownValue = "",
         onSelectedIndexChange = { index -> options.getOrNull(index)?.let { onChange(it.first) } },
     )
 }
 
-/** 「跟随」项（[followLabel] 为 null 时没有）+ [choices]，[value] 不在 [known] 里时末尾补一项 [unknown] 给的名字。 */
+/** 「跟随」项（[followLabel] 为 null 时没有）+ [choices]，[value] 不在 [choices] 里时末尾补一项 [unknown] 给的名字。 */
 private fun followOptions(
     followLabel: String?,
     choices: List<Pair<String, String>>,
     value: String?,
     unknown: (String) -> String,
-    known: List<Pair<String, String>> = choices,
+    ignoreCase: Boolean,
 ): List<Pair<String?, String>> =
     listOfNotNull<Pair<String?, String>>(followLabel?.let { null to it }) +
         choices +
         listOfNotNull(
-            value?.takeIf { v -> known.none { it.first == v } }?.let { it to unknown(it) },
+            value
+                ?.takeIf { v -> choices.none { it.first.equals(v, ignoreCase) } }
+                ?.let { it to unknown(it) },
         )
 
 private data class GroupedModelChoices(
@@ -87,7 +91,7 @@ private fun groupHubModelChoices(models: List<HubModelChoice>): GroupedModelChoi
     }
 }
 
-/** 带「Orchestrator」与「更多模型」二级菜单的模型下拉，供设备页默认模型与任务/助理模型选择共用。 */
+/** 模型下拉：有 Orchestrator 预设或旧版本模型时收进「Orchestrator」「更多模型」二级菜单。设备页默认模型与任务、助理的模型选择共用。 */
 @Composable
 internal fun ModelDropdownPreference(
     title: String,
@@ -99,18 +103,6 @@ internal fun ModelDropdownPreference(
     onChange: (String?) -> Unit,
 ) {
     val grouped = remember(choices.models) { groupHubModelChoices(choices.models) }
-    if (grouped.older.isEmpty() && grouped.orchestrators.isEmpty()) {
-        FollowDropdownPreference(
-            title = title,
-            choices = grouped.latest,
-            value = value,
-            followLabel = followLabel,
-            summary = summary,
-            enabled = enabled,
-            onChange = onChange,
-        )
-        return
-    }
     val known = remember(grouped) { grouped.orchestrators + grouped.latest + grouped.older }
     val latestWithUnknown =
         remember(grouped.latest, known, value) {
@@ -123,7 +115,7 @@ internal fun ModelDropdownPreference(
             if (value == null) followLabel
             else choices.models.firstOrNull { it.value == value }?.label ?: value
         }
-    DropdownValuePreference(
+    DropdownPreference(
         title = title,
         entries =
             remember(latestWithUnknown, grouped, value, followLabel) {
@@ -214,7 +206,6 @@ internal fun HarnessPreference(
         Strings.setupInstallCli(),
         Harnesses.ALL.map { it to Harnesses.shortTitle(it) },
         harness,
-        unknown = Harnesses::shortTitle,
         followLabel = followLabel,
         onChange = onChange,
     )

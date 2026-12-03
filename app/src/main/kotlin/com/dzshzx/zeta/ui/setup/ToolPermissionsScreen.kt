@@ -38,7 +38,6 @@ import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
-import com.dzshzx.zeta.ui.components.miuix.DropdownValuePreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
@@ -532,7 +531,7 @@ private fun RuleRow(
     onDelete: () -> Unit,
 ) {
     // 右边显示它在哪张表；菜单里换表、编辑、删除
-    DropdownValuePreference(
+    DropdownPreference(
         entries =
             listOf(
                 MenuEntry(

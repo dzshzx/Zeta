@@ -17,11 +17,13 @@ import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 internal fun LanguageRow() {
     val context = LocalContext.current
     val choices = listOf<String?>(null) + UiLanguage.supported
+    val current = AppLanguage.choice(context)
     DropdownPreference(
         title = Strings.settingsLanguage(),
         startAction = { SettingsIcon(MiuixSymbolIcons.Translate) },
         items = choices.map { it?.let(UiLanguage::autonym) ?: Strings.settingsLanguageSystem() },
-        selectedIndex = choices.indexOf(AppLanguage.choice(context)).coerceAtLeast(0),
+        selectedIndex = choices.indexOf(current),
+        unknownValue = current,
         onSelectedIndexChange = { index -> AppLanguage.choose(context, choices[index]) },
     )
 }

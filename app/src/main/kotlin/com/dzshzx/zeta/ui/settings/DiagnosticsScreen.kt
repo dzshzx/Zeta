@@ -238,13 +238,13 @@ private fun LogDeviceGroup(
     selected: String,
     onSelect: (String) -> Unit,
 ) {
-    val selectedIndex = backends.indexOf(selected).coerceAtLeast(0)
     PreferenceGroup {
         item {
             DropdownPreference(
                 title = Strings.diagLogDevice(),
                 items = backends.map { hub.backendName(it) },
-                selectedIndex = selectedIndex,
+                selectedIndex = backends.indexOf(selected),
+                unknownValue = hub.backendName(selected),
                 onSelectedIndexChange = { index -> backends.getOrNull(index)?.let(onSelect) },
             )
         }
