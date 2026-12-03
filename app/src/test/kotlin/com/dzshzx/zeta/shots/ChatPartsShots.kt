@@ -39,6 +39,7 @@ import com.dzshzx.zeta.core.QuotaView
 import com.dzshzx.zeta.core.QuotaWindow
 import com.dzshzx.zeta.core.RemoteImage
 import com.dzshzx.zeta.core.SharedFolders
+import com.dzshzx.zeta.core.ThinkingStep
 import com.dzshzx.zeta.core.TokenCounts
 import com.dzshzx.zeta.core.ToolLook
 import com.dzshzx.zeta.core.ToolStatus
@@ -222,6 +223,37 @@ class ChatPartsShots : ShotTest() {
         shoot("chat-parts-work-open", prepare = { onNodeWithText("hello.sh").performClick() }) {
             Host { WorkGroup(WorkItem("w1", fileSteps)) }
         }
+    }
+
+    /** 展开的工作组里点开三步：思考的正文、命令的详情块、改文件的对比，都和标题行同宽（左缘对行首图标，右缘对箭头）。 */
+    @Test
+    fun workStepsOpen() {
+        Fixtures.readyHub(app)
+        shoot(
+            "chat-parts-work-steps-open",
+            prepare = {
+                onNodeWithText("看看磁盘").performClick()
+                onNodeWithText("写入 hello.sh").performClick()
+                onNodeWithText(Strings.chatThinkingDoneIn(3)).performClick()
+            },
+        ) {
+            Host { WorkGroup(WorkItem("w1", openSteps), expandedByDefault = true) }
+        }
+    }
+
+    private val openSteps by lazy {
+        listOf(
+            ThinkingStep("t1", "先看看磁盘还剩多少，再决定**往哪个目录**写脚本。", running = false, seconds = 3),
+            ToolStep(
+                "b1",
+                "Bash",
+                buildJsonObject { put("command", "df -h /workspace") },
+                ToolStatus.Success,
+                "Filesystem  Size  Used Avail Use% Mounted on\n/dev/block  221G  140G   81G  64% /workspace",
+                look = ToolLook("bash", "看看磁盘"),
+            ),
+            fileSteps.first(),
+        )
     }
 
     /** 输入栏底栏的控件：权限模式按钮（没指定和五种模式各自的字母、颜色）；思考强度（默认、指定）； 用量按钮：上下文圆环，够用、快满、马上要压缩三档各一个颜色。 */

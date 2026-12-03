@@ -271,7 +271,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 |---|---|---|---|---|---|---|
 | 通用折叠规范 `FoldEnter` / `FoldExit` / `FoldResize` | 展开/收起思考块、工具块、文件差异、图库、助理工具块 | 进 `fade 150 ms + expand 180 ms`；出 `fade 110 ms + shrink 150 ms`；`animateContentSize` `150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/components/Fold.kt:18-23`（用于 `ChatItems.kt:161,562,626,669,672`、`FileChangeCard.kt:126,216`、`ImageGallery.kt:72`、`AssistantReply.kt:337`） |
 | 队列条 / 待办条展开 | 点击条头 | 箭头旋转 `180 ms`（`0°↔180°`）；列表体 `AnimatedVisibility` | 默认 `FO-SI` | `rotationZ`、高度 | 是 | `app/ui/chat/QueueStrip.kt:93,122`、`app/ui/chat/TodoStrip.kt:83,141` |
-| 通用折叠箭头 `Chevron` | 思考/工具块展开 | `tween(180 ms)`，`-90°↔0°`（卡片列表收起指向右、展开指向下） | 默认 `FO-SI` | `rotationZ` | 是 | `app/ui/chat/ChatItems.kt:855` |
+| 通用折叠箭头 `Chevron` | 思考/工具块展开 | `tween(180 ms)`，`-90°↔0°`（卡片列表收起指向右、展开指向下） | 默认 `FO-SI` | `rotationZ` | 是 | `app/ui/components/miuix/Chevron.kt` |
 | 状态胶囊展开/收起控制区与尺寸 | 点击胶囊 / 让位避让 | 进 `spring(NoBouncy, MediumLow)` + `fadeIn(180 ms, delay 40 ms)`；出 `spring(NoBouncy, Medium)` + `fadeOut(90 ms)`；宽高 `spring(0.86, MediumLow)`；让位出 `180 ms`（`FO-LI`）回 `spring(0.82, MediumLow)`；内区淡入 `180 ms`（延迟 `0`/`60 ms`）淡出 `120`/`90 ms` | 见左 | 高度、宽、`alpha`、`offset` | 是 | `app/ui/overlay/StatusCapsule.kt:203-214,272-296,405-421` |
 | 配置编辑器保存栏 `SaveBar` | 有未保存修改时显隐 | 进 `fade 150 ms + expandVertically 180 ms`（自顶展开）；出 `fade 110 ms + shrinkVertically 150 ms` | 默认 `FO-SI` | `alpha`、高度 | 是 | `app/ui/setup/ClaudeConfigScreens.kt:538-542` |
 

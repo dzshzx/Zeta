@@ -23,10 +23,12 @@ import com.dzshzx.zeta.ui.components.miuix.ChatStripAction
 import com.dzshzx.zeta.ui.components.miuix.ChatStripDivider
 import com.dzshzx.zeta.ui.components.miuix.ChatStripItem
 import com.dzshzx.zeta.ui.components.miuix.Chevron
+import com.dzshzx.zeta.ui.components.miuix.FoldBlock
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderLevel
 import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Text
@@ -66,13 +68,25 @@ class FoldPartsShots : ShotTest() {
                             onClick = {},
                             level = FoldHeaderLevel.Step,
                         )
-                        FoldHeaderRow(
-                            ZetaIcons.Lightbulb,
-                            "步骤行 · 展开",
-                            true,
-                            onClick = {},
-                            level = FoldHeaderLevel.Step,
-                        )
+                        FoldBlock(
+                            open = true,
+                            header = {
+                                FoldHeaderRow(
+                                    ZetaIcons.Lightbulb,
+                                    "步骤行 · 展开",
+                                    true,
+                                    onClick = {},
+                                    level = FoldHeaderLevel.Step,
+                                )
+                            },
+                        ) {
+                            Text(
+                                "展开的内嵌块：左缘对行首图标，右缘对箭头",
+                                style = MiuixTheme.textStyles.footnote1,
+                                color = colors.onBackground,
+                                modifier = Modifier.fillMaxWidth().nestedBlock().padding(10.dp),
+                            )
+                        }
                         FoldHeaderRow(
                             MiuixSymbolIcons.Search,
                             "步骤行 · 不能展开",
