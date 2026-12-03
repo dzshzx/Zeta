@@ -3,15 +3,10 @@ package com.dzshzx.zeta.ui.settings
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,7 +15,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.about.Component
 import com.dzshzx.zeta.core.about.Licenses
@@ -38,13 +32,12 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 设置首页的「关于」一组：版本（正式版点它检查更新，见 UpdateScreens.kt）、自动检查更新、源码、许可证（GPL 要求界面上能看到的版权和无担保声明在那一页）、开源许可、鸣谢、诊断，
@@ -192,11 +185,11 @@ internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
             }
         }
         if (component.copyright.isNotEmpty()) {
-            item(key = "copyright") {
-                PreferenceGroup(title = Strings.aboutCopyright()) {
-                    item { TextBlock(component.copyright) }
-                }
-            }
+            textBlock(
+                "copyright",
+                component.copyright.joinToString("\n"),
+                title = Strings.aboutCopyright(),
+            )
         }
         if (component.parts.isNotEmpty()) {
             item(key = "parts") {
@@ -219,22 +212,18 @@ internal fun ComponentScreen(component: Component, onBack: () -> Unit) {
         }
         if (component.files.isNotEmpty()) {
             // Kotlin 源码的路径去掉公共的前缀，手机上一行放得下
-            item(key = "files") {
-                PreferenceGroup(title = Strings.aboutRepoFiles()) {
-                    item {
-                        TextBlock(
-                            component.files.map { it.removePrefix(ThirdParty.APP_SOURCES) },
-                        )
-                    }
-                }
-            }
+            textBlock(
+                "files",
+                component.files.joinToString("\n") { it.removePrefix(ThirdParty.APP_SOURCES) },
+                title = Strings.aboutRepoFiles(),
+            )
         }
         if (component.artifacts.isNotEmpty()) {
-            item(key = "artifacts") {
-                PreferenceGroup(title = Strings.aboutArtifacts()) {
-                    item { TextBlock(component.artifacts) }
-                }
-            }
+            textBlock(
+                "artifacts",
+                component.artifacts.joinToString("\n"),
+                title = Strings.aboutArtifacts(),
+            )
         }
         ids.forEachIndexed { index, id -> licenseText(id, texts[index]) }
     }
@@ -296,49 +285,7 @@ private fun LazyListScope.licenseText(id: String, text: String?) {
             item(key = "missing:$id") {
                 FooterHint(summary = Strings.aboutLicenseTextMissing(Licenses.asset(id)))
             }
-        else -> {
-            // 几段一组放进列表，长的全文滚动时只组合看得见的那几组
-            val chunks = paragraphs.chunked(8)
-            itemsIndexed(chunks, key = { index, _ -> "text:$id:$index" }) { index, chunk ->
-                CardListSegment(index, chunks.size) {
-                    SelectionContainer {
-                        Column(
-                            Modifier.fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .padding(top = if (index == 0) 14.dp else 0.dp, bottom = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            chunk.forEach {
-                                Text(
-                                    text = it,
-                                    style = MiuixTheme.textStyles.footnote1,
-                                    color = MiuixTheme.colorScheme.onBackground,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** 卡片里的几行小字（版权行、文件路径、构件坐标），能选中复制。 */
-@Composable
-private fun TextBlock(lines: List<String>) {
-    SelectionContainer {
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            lines.forEach {
-                Text(
-                    text = it,
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = MiuixTheme.colorScheme.onBackground,
-                )
-            }
-        }
+        else -> textBlock("text:$id", paragraphs.joinToString("\n\n"), chunked = true)
     }
 }
 

@@ -54,6 +54,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -560,42 +561,7 @@ private fun LogTailPage(file: LogFile, load: suspend (LogFile) -> String?, onBac
             loaded == null -> item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
             loaded.isBlank() ->
                 item(key = "blank") { FooterHint(summary = Strings.diagFileEmpty()) }
-            else -> {
-                val parts = chunks(loaded)
-                itemsIndexed(parts, key = { index, _ -> "t:$index" }) { index, part ->
-                    CardListSegment(index, parts.size) {
-                        SelectionContainer {
-                            Text(
-                                text = part,
-                                style =
-                                    MiuixTheme.textStyles.footnote1.copy(
-                                        fontFamily = MonoFont,
-                                        fontSize = 12.sp,
-                                        lineHeight = 17.sp,
-                                    ),
-                                color = MiuixTheme.colorScheme.onBackground,
-                                modifier =
-                                    Modifier.fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
-                            )
-                        }
-                    }
-                }
-            }
+            else -> textBlock("log", loaded, mono = true, chunked = true)
         }
     }
-}
-
-/** 长文本按行切成几段，列表里逐段组合，滚动时不卡。 */
-private fun chunks(text: String, size: Int = 4000): List<String> {
-    val out = ArrayList<String>()
-    var start = 0
-    while (start < text.length) {
-        var end = (start + size).coerceAtMost(text.length)
-        if (end < text.length)
-            text.lastIndexOf('\n', end).takeIf { it > start }?.let { end = it + 1 }
-        out += text.substring(start, end).trimEnd('\n')
-        start = end
-    }
-    return out
 }

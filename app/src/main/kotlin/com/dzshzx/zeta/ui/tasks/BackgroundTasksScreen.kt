@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -51,6 +50,7 @@ import com.dzshzx.zeta.ui.components.miuix.SquircleShape
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.paneCardColor
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.rememberNow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.settings.DangerRow
@@ -393,7 +393,7 @@ private fun TaskDetail(
         }
         taskTextItems(task)
         if (task.readable) {
-            item(key = "output") { TaskOutputBlock(output, conversation.isProcessAlive) }
+            taskOutputItems(output, conversation.isProcessAlive)
         }
     }
 }
@@ -482,39 +482,37 @@ private fun PreferenceGroupScope.agentItems(task: BackgroundTask) {
 private fun LazyListScope.taskTextItems(task: BackgroundTask) {
     val agent = task.kind == TaskKind.Agent
     task.error?.let { error ->
-        item(key = "error") { TextBlock(title = Strings.tasksError(), text = error) }
+        textBlock("error", error, title = Strings.tasksError())
     }
     task.command?.let { command ->
-        item(key = "command") {
-            TextBlock(
-                title = if (agent) Strings.tasksAgentPrompt() else Strings.tasksCommand(),
-                text = command,
-                mono = !agent,
-            )
-        }
+        textBlock(
+            "command",
+            command,
+            title = if (agent) Strings.tasksAgentPrompt() else Strings.tasksCommand(),
+            mono = !agent,
+        )
     }
     task.summary?.let { summary ->
-        item(key = "summary") {
-            TextBlock(
-                title = if (agent) Strings.tasksReport() else Strings.tasksResult(),
-                text = summary,
-            )
-        }
+        textBlock(
+            "summary",
+            summary,
+            title = if (agent) Strings.tasksReport() else Strings.tasksResult(),
+        )
     }
 }
 
 /** 后台命令、监视器的输出（最多 8 KiB）；还没读到、读不到或还没有输出时说明。 */
-@Composable
-private fun TaskOutputBlock(output: TaskOutput?, processAlive: Boolean) {
+private fun LazyListScope.taskOutputItems(output: TaskOutput?, processAlive: Boolean) {
     // 核心推来的已经是去掉控制符的纯文本
     val text = output?.text?.trimEnd()
-    TextBlock(
+    textBlock(
+        "output",
+        outputText(output, text, processAlive),
         title =
             output
                 ?.takeIf { it.error == null }
                 ?.let { TaskLabels.outputHeader(it.totalBytes, it.truncated) }
                 ?: Strings.tasksOutput(),
-        text = outputText(output, text, processAlive),
         mono = output?.error == null && !text.isNullOrEmpty(),
     )
 }
@@ -527,33 +525,6 @@ private fun outputText(output: TaskOutput?, text: String?, processAlive: Boolean
         text.isNullOrEmpty() -> Strings.tasksOutputEmpty()
         else -> text
     }
-
-/** 一段可选中的文字：命令、输出、报告。 */
-@Composable
-internal fun TextBlock(title: String, text: String, mono: Boolean = false) {
-    PreferenceGroup(title = title) {
-        item {
-            SelectionContainer {
-                Text(
-                    text = text,
-                    style =
-                        if (mono) {
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontFamily = MonoFont,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                            )
-                        } else {
-                            MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp)
-                        },
-                    color = MiuixTheme.colorScheme.onBackground,
-                    modifier =
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
-                )
-            }
-        }
-    }
-}
 
 /** 输入卡片上方的“后台任务”条：这个对话有后台任务或协同工作板在跑时出现。只有协同工作板且无普通任务时一步直达看板页。 */
 @Composable

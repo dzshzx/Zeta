@@ -1,26 +1,20 @@
 package com.dzshzx.zeta.ui.chat
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.BackgroundTask
 import com.dzshzx.zeta.core.ChatItem
@@ -44,6 +38,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.TypingRow
+import com.dzshzx.zeta.ui.components.miuix.textBlock
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -51,15 +46,12 @@ import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import com.dzshzx.zeta.ui.tasks.ElapsedRow
 import com.dzshzx.zeta.ui.tasks.TaskLabels
-import com.dzshzx.zeta.ui.tasks.TextBlock
 import com.dzshzx.zeta.ui.tasks.label
 import com.dzshzx.zeta.ui.tasks.stopSummary
 import com.dzshzx.zeta.ui.tasks.taskStateColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.ArrowPreference
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 子代理查看页：聊天里点开发起子代理的那一步、后台任务面板里点子代理进来。[conversationKey] 是所在对话的 key， [toolUseId]
@@ -182,9 +174,9 @@ fun SubagentPage(
     ) {
         item(key = "info") { SubagentSummary(log, task, owner) { confirmStop = true } }
         task?.task?.error?.let { error ->
-            item(key = "error") { TextBlock(title = Strings.tasksError(), text = error) }
+            textBlock("error", error, title = Strings.tasksError())
         }
-        prompt?.let { text -> item(key = "prompt") { PromptBlock(text) } }
+        prompt?.let { textBlock("prompt", it, title = Strings.chatInstructions()) }
         item(key = "steps-title") { SmallTitle(text = Strings.chatSteps()) }
         if (log.skipped > 0)
             item(key = "skipped") {
@@ -332,38 +324,4 @@ private fun SubagentStep(
         is NoticeItem -> NoticeRow(item)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))
-}
-
-/** 交给它的指令：长的先只露几行，点了展开。 */
-@Composable
-private fun PromptBlock(text: String) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
-    val long = text.length > 240 || text.count { it == '\n' } > 4
-    PreferenceGroup(title = Strings.chatInstructions()) {
-        item { SelectionContainer { PromptText(text, long, expanded) { expanded = !expanded } } }
-    }
-}
-
-/** 指令正文；[long] 时收起只露 5 行，点了展开、收起。 */
-@Composable
-private fun PromptText(text: String, long: Boolean, expanded: Boolean, onToggle: () -> Unit) {
-    Text(
-        text = text,
-        style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp, lineHeight = 21.sp),
-        color = MiuixTheme.colorScheme.onBackground,
-        maxLines = if (expanded || !long) Int.MAX_VALUE else 5,
-        overflow = TextOverflow.Ellipsis,
-        modifier =
-            Modifier.fillMaxWidth()
-                .then(
-                    if (long)
-                        Modifier.clickable(
-                            onClickLabel =
-                                if (expanded) Strings.chatCollapse() else Strings.chatExpand(),
-                            onClick = onToggle,
-                        )
-                    else Modifier,
-                )
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-    )
 }
