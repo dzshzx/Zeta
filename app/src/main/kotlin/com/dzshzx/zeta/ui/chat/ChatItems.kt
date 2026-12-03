@@ -832,16 +832,9 @@ internal fun StepElapsedLabel(step: ToolStep) {
 private fun ToolStatusTrail(step: WorkStep) {
     val tool = step as? ToolStep ?: return
     when (tool.status) {
-        ToolStatus.Running -> StepElapsedLabel(tool)
-        ToolStatus.Success -> {
-            val elapsed = rememberStepElapsed(tool)
-            StatusDotLabel(
-                StatusTone.Success,
-                if (elapsed != null) "${Strings.chatDone()} · $elapsed" else Strings.chatDone(),
-                Modifier.padding(start = 8.dp),
-                mutedText = true,
-            )
-        }
+        // 完成是常态，不标状态：只在用时够长时留一个用时。要留意的只有失败。
+        ToolStatus.Running,
+        ToolStatus.Success -> StepElapsedLabel(tool)
         ToolStatus.Failed -> {
             val elapsed = rememberStepElapsed(tool)
             StatusDotLabel(
