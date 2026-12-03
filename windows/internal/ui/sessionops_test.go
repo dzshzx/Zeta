@@ -39,13 +39,13 @@ func TestSessionMenu(t *testing.T) {
 	if err := f.tt.RightClick("看看日志"); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := f.tt.Menu(), []string{"置顶", "重命名", "导出", "复制会话链接", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
+	if got, want := f.tt.Menu(), []string{"置顶", "重命名", "导出", "复制对话链接", "归档", "结束对话", "-", "删除"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("菜单 %q", got)
 	}
 	f.tt.CloseMenu()
 
-	// 复制会话链接：会话号、工作目录、主机名、标题放进剪贴板
-	f.menu(t, "看看日志", "复制会话链接")
+	// 复制对话链接：会话号、工作目录、主机名、标题放进剪贴板
+	f.menu(t, "看看日志", "复制对话链接")
 	if got, want := f.tt.Clipboard(), "Claude Code session s2\ncwd: /srv/logs\nhost: box\ntitle: 看看日志"; got != want {
 		t.Errorf("剪贴板 %q，要的是 %q", got, want)
 	}
@@ -100,7 +100,7 @@ func TestSessionMenu(t *testing.T) {
 func TestDeleteAsksFirst(t *testing.T) {
 	f := newOpsFixture(t)
 	f.menu(t, "部署脚本", "删除")
-	f.see(t, "删除这个对话？", "部署脚本\n会话记录文件会被一并删除，无法恢复。")
+	f.see(t, "删除这个对话？", "部署脚本\n对话记录文件会被一并删除，无法恢复。")
 	f.click(t, "取消")
 	f.tt.Frame()
 	if f.shows("删除这个对话？") || len(f.devices.SessionCalls()) != 0 {

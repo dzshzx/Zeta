@@ -576,14 +576,14 @@ func TestAgyDefaultModeAndToolPermission(t *testing.T) {
 	}
 }
 
-// 编辑已有的 Subagent：文件里不认得的思考强度照原样显示；选「跟随会话」保存后 effort 那一行没了。Antigravity 的编辑页没有这一行。
+// 编辑已有的 Subagent：文件里不认得的思考强度照原样显示；选「跟随对话」保存后 effort 那一行没了。Antigravity 的编辑页没有这一行。
 func TestSubagentEffort(t *testing.T) {
 	f := newFixture(t, Options{})
 	f.serve.Write(t, ".claude/agents/fast.md", "---\nname: fast\ndescription: 快速检查\neffort: turbo\ncolor: green\n---\n快一点\n")
 	f.press("打开Subagent")
 	f.press(locales.ClaudecfgOpenEntry("fast"))
 	f.see("turbo")
-	f.pick("思考强度", "跟随会话")
+	f.pick("思考强度", "跟随对话")
 	f.click("保存")
 	if got := f.serve.Read(".claude/agents/fast.md"); strings.Contains(got, "effort") || !strings.Contains(got, "color: green") {
 		t.Errorf("保存后：%s", got)

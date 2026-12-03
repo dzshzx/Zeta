@@ -62,7 +62,7 @@ func (f *chatFixture) openArtifactsPage(t *testing.T) {
 func TestArtifactsPageGroupsAndPreviews(t *testing.T) {
 	f := newChatFixture(t)
 	f.openArtifactsPage(t)
-	f.see(t, "会话产物", "mockup_android.png", "mockup_windows.png", "implementation_plan.md", "产物页改版", "task.md", "桌面版产物页",
+	f.see(t, "对话产物", "mockup_android.png", "mockup_windows.png", "implementation_plan.md", "产物页改版", "task.md", "桌面版产物页",
 		"build.log", "不能在这里预览的文件", "trace.perfetto")
 	for _, gone := range []string{"文档", "其他文件"} {
 		if slices.Contains(f.tt.Texts(), gone) {
@@ -139,7 +139,7 @@ func TestArtifactDocumentCopyAndWrap(t *testing.T) {
 	}
 }
 
-// TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把会话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
+// TestArtifactsPreviews 在设了 ZETA_PREVIEW_DIR 时把对话产物页和点开的 Markdown 画成 PNG（简体中文浅色、深色）。
 func TestArtifactsPreviews(t *testing.T) {
 	dir := uitest.PreviewDir()
 	for _, scene := range []struct {

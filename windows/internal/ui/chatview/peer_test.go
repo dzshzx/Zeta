@@ -25,7 +25,7 @@ func quote(s string) string {
 	return string(b)
 }
 
-// 另一个会话发来的消息：靠右的卡片，顶上「来自会话 名字」，正文不在用户气泡里；长的默认收着，点标题展开；右键复制正文。
+// 另一个对话发来的消息：靠右的卡片，顶上「来自对话 名字」，正文不在用户气泡里；长的默认收着，点标题展开；右键复制正文。
 func TestPeerMessage(t *testing.T) {
 	long := strings.Repeat("一行说明\n", 6) + "最后一行"
 	ch := New()
@@ -35,7 +35,7 @@ func TestPeerMessage(t *testing.T) {
 		{"kind":"user","id":"u","text":"我自己说的"}]`))
 	tt := newTester(ch, 900, 1400, false)
 	tt.Frame()
-	for _, s := range []string{"来自会话 home-repo-e8", "README 已改正", "来自会话 fleet-state-1", "我自己说的"} {
+	for _, s := range []string{"来自对话 home-repo-e8", "README 已改正", "来自对话 fleet-state-1", "我自己说的"} {
 		if !tt.HasText(s) {
 			t.Fatalf("没有 %q：%q", s, tt.Texts())
 		}
@@ -45,14 +45,14 @@ func TestPeerMessage(t *testing.T) {
 	if short.Bounds.X+short.Bounds.W < 600 || mine.Bounds.X+mine.Bounds.W < 600 {
 		t.Errorf("会话消息、用户消息都该靠右：%v %v", short.Bounds, mine.Bounds)
 	}
-	if _, ok := tt.Access("来自会话 home-repo-e8"); !ok {
+	if _, ok := tt.Access("来自对话 home-repo-e8"); !ok {
 		t.Fatal("短的没有标题")
 	}
-	if b, ok := tt.Access("展开、收起全文"); ok && b.Name == "来自会话 home-repo-e8" {
+	if b, ok := tt.Access("展开、收起全文"); ok && b.Name == "来自对话 home-repo-e8" {
 		t.Error("短的不该能展开")
 	}
 	folded, _ := tt.Access(long)
-	if err := tt.Click("来自会话 fleet-state-1"); err != nil {
+	if err := tt.Click("来自对话 fleet-state-1"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

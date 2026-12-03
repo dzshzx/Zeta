@@ -96,7 +96,7 @@ func TestSubagentPageFromATask(t *testing.T) {
 	f.link().Push(`{"type":"conv.subagent","conv":"w1","tool_use_id":"toolu_a1","full":true,"items":[],"meta":null,"prompt":"",
 		"tool_uses":0,"running":false,"loaded":true,"missing":true,"file":"","skipped":0,"state":"missing"}`)
 	f.tt.Frame()
-	f.see(t, "未找到该子代理的记录：可能尚未写入，或会话已被删除")
+	f.see(t, "未找到该子代理的记录：可能尚未写入，或对话已被删除")
 	f.click(t, "返回")
 	f.see(t, "子代理 · Explore · 已完成 · 用时 6 秒")
 }
@@ -162,7 +162,7 @@ func TestSubagentStateText(t *testing.T) {
 		{"", "正在读取", "正在读取…", toneQuiet},
 		{"loading", "正在读取", "正在读取…", toneQuiet},
 		{"read_failed", "读取失败", "读不了", toneQuiet},
-		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或会话已被删除", toneQuiet},
+		{"missing", "暂无记录", "未找到该子代理的记录：可能尚未写入，或对话已被删除", toneQuiet},
 		{"running", "运行中", "暂无步骤", toneRunning},
 		{"completed", "已完成", "暂无步骤", toneDone},
 		{"failed", "失败", "暂无步骤", toneFailed},

@@ -2255,14 +2255,14 @@ func (msgs Messages) ClaudecfgAgentEffort() string {
 	return Catalog.Format(msgs.locale, "claudecfgAgentEffort", nil)
 }
 
-// ClaudecfgAgentEffortFollow says "跟随会话"
+// ClaudecfgAgentEffortFollow says "跟随对话"
 // in the language the app shows.
 //
 // Subagent 编辑页思考强度的选项：不写
 // effort，沿用会话的思考强度。
 func ClaudecfgAgentEffortFollow() string { return In(i18n.Locale()).ClaudecfgAgentEffortFollow() }
 
-// ClaudecfgAgentEffortFollow says "跟随会话"
+// ClaudecfgAgentEffortFollow says "跟随对话"
 // in the language of msgs.
 //
 // Subagent 编辑页思考强度的选项：不写
@@ -5699,13 +5699,13 @@ func (msgs Messages) ComposerCompactions(count int) string {
 	return Catalog.Format(msgs.locale, "composerCompactions", map[string]any{"count": count})
 }
 
-// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，会话记录中未包含实际费用。"
+// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。"
 // in the language the app shows.
 //
 // 用量弹出框累计一节下面的说明：费用是估的。
 func UsageCostEstimated() string { return In(i18n.Locale()).UsageCostEstimated() }
 
-// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，会话记录中未包含实际费用。"
+// UsageCostEstimated says "带 ≈ 的金额按 token 数与 API 标价估算，对话记录中未包含实际费用。"
 // in the language of msgs.
 //
 // 用量弹出框累计一节下面的说明：费用是估的。
@@ -6985,13 +6985,13 @@ func (msgs Messages) SidebarPinned() string {
 	return Catalog.Format(msgs.locale, "sidebarPinned", nil)
 }
 
-// SidebarRowActions says "会话操作"
+// SidebarRowActions says "对话操作"
 // in the language the app shows.
 //
 // 会话行尾「…」按钮的读屏名字和悬停提示：点开是这个对话的操作菜单。
 func SidebarRowActions() string { return In(i18n.Locale()).SidebarRowActions() }
 
-// SidebarRowActions says "会话操作"
+// SidebarRowActions says "对话操作"
 // in the language of msgs.
 //
 // 会话行尾「…」按钮的读屏名字和悬停提示：点开是这个对话的操作菜单。
@@ -7211,13 +7211,13 @@ func (msgs Messages) SessionExport() string {
 	return Catalog.Format(msgs.locale, "sessionExport", nil)
 }
 
-// SessionCopyLink says "复制会话链接"
+// SessionCopyLink says "复制对话链接"
 // in the language the app shows.
 //
 // 会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
 func SessionCopyLink() string { return In(i18n.Locale()).SessionCopyLink() }
 
-// SessionCopyLink says "复制会话链接"
+// SessionCopyLink says "复制对话链接"
 // in the language of msgs.
 //
 // 会话右键菜单和聊天页顶栏的对话菜单：把这个会话的会话号、工作目录等复制到剪贴板，贴给另一个会话就能找到它（还没有会话号的空白新对话不显示）。
@@ -7579,14 +7579,14 @@ func (msgs Messages) SessionDeleteTitle() string {
 	return Catalog.Format(msgs.locale, "sessionDeleteTitle", nil)
 }
 
-// SessionDeleteMessage says "{name}\n会话记录文件会被一并删除，无法恢复。"
+// SessionDeleteMessage says "{name}\n对话记录文件会被一并删除，无法恢复。"
 // in the language the app shows.
 //
 // 删除一个对话前确认框的说明；name
 // 是对话的标题或第一句话。
 func SessionDeleteMessage(name string) string { return In(i18n.Locale()).SessionDeleteMessage(name) }
 
-// SessionDeleteMessage says "{name}\n会话记录文件会被一并删除，无法恢复。"
+// SessionDeleteMessage says "{name}\n对话记录文件会被一并删除，无法恢复。"
 // in the language of msgs.
 //
 // 删除一个对话前确认框的说明；name
@@ -7611,13 +7611,13 @@ func (msgs Messages) SessionBatchDeleteTitle(count int) string {
 	return Catalog.Format(msgs.locale, "sessionBatchDeleteTitle", map[string]any{"count": count})
 }
 
-// SessionBatchDeleteMessage says "会话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
+// SessionBatchDeleteMessage says "对话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
 // in the language the app shows.
 //
 // 删除选中的几个对话前确认框的说明。
 func SessionBatchDeleteMessage() string { return In(i18n.Locale()).SessionBatchDeleteMessage() }
 
-// SessionBatchDeleteMessage says "会话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
+// SessionBatchDeleteMessage says "对话记录会被删除，为其保存的工具结果、子代理记录等也一并删除，无法恢复。"
 // in the language of msgs.
 //
 // 删除选中的几个对话前确认框的说明。
@@ -9967,13 +9967,13 @@ func (msgs Messages) DeviceRemoveTitle(device string) string {
 	return Catalog.Format(msgs.locale, "deviceRemoveTitle", map[string]any{"device": device})
 }
 
-// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。"
+// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的对话记录与各工具的配置。"
 // in the language the app shows.
 //
 // 删除设备确认框的正文。
 func DeviceRemoveMessage() string { return In(i18n.Locale()).DeviceRemoveMessage() }
 
-// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的会话记录与各工具的配置。"
+// DeviceRemoveMessage says "仅从 Zeta 移除连接，不会影响该设备上的对话记录与各工具的配置。"
 // in the language of msgs.
 //
 // 删除设备确认框的正文。
@@ -11211,13 +11211,13 @@ func (msgs Messages) MessageMoreFiles(count int) string {
 	return Catalog.Format(msgs.locale, "messageMoreFiles", map[string]any{"count": count})
 }
 
-// HandoffTitle says "会话正在别处运行"
+// HandoffTitle says "对话正在别处运行"
 // in the language the app shows.
 //
 // 会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。
 func HandoffTitle() string { return In(i18n.Locale()).HandoffTitle() }
 
-// HandoffTitle says "会话正在别处运行"
+// HandoffTitle says "对话正在别处运行"
 // in the language of msgs.
 //
 // 会话被别的程序占着时换掉输入栏的卡片标题：说不出在哪。
@@ -11225,13 +11225,13 @@ func (msgs Messages) HandoffTitle() string {
 	return Catalog.Format(msgs.locale, "handoffTitle", nil)
 }
 
-// HandoffTitleAt says "会话正在{place}运行"
+// HandoffTitleAt says "对话正在{place}运行"
 // in the language the app shows.
 //
 // 同上，说得出在哪；place 是 handoffPlace… 那几句。
 func HandoffTitleAt(place string) string { return In(i18n.Locale()).HandoffTitleAt(place) }
 
-// HandoffTitleAt says "会话正在{place}运行"
+// HandoffTitleAt says "对话正在{place}运行"
 // in the language of msgs.
 //
 // 同上，说得出在哪；place 是 handoffPlace… 那几句。
@@ -11267,13 +11267,13 @@ func (msgs Messages) HandoffTaking() string {
 	return Catalog.Format(msgs.locale, "handoffTaking", nil)
 }
 
-// HandoffTakeOver says "接管会话"
+// HandoffTakeOver says "接管对话"
 // in the language the app shows.
 //
 // 别处运行卡片的按钮。
 func HandoffTakeOver() string { return In(i18n.Locale()).HandoffTakeOver() }
 
-// HandoffTakeOver says "接管会话"
+// HandoffTakeOver says "接管对话"
 // in the language of msgs.
 //
 // 别处运行卡片的按钮。
@@ -11487,13 +11487,13 @@ func (msgs Messages) HandoffBusy() string {
 	return Catalog.Format(msgs.locale, "handoffBusy", nil)
 }
 
-// HandoffEffectZeta says "接管后原设备的对话将结束，会话转至此设备继续。"
+// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
 // in the language the app shows.
 //
 // 接管的后果：占着的是 Zeta。
 func HandoffEffectZeta() string { return In(i18n.Locale()).HandoffEffectZeta() }
 
-// HandoffEffectZeta says "接管后原设备的对话将结束，会话转至此设备继续。"
+// HandoffEffectZeta says "接管后原设备将停止运行，对话转至此设备继续。"
 // in the language of msgs.
 //
 // 接管的后果：占着的是 Zeta。
@@ -11501,13 +11501,13 @@ func (msgs Messages) HandoffEffectZeta() string {
 	return Catalog.Format(msgs.locale, "handoffEffectZeta", nil)
 }
 
-// HandoffEffectOther says "接管后对方将退出，会话转至 Zeta 继续。"
+// HandoffEffectOther says "接管后对方将退出，对话转至 Zeta 继续。"
 // in the language the app shows.
 //
 // 接管的后果：占着的是终端等。
 func HandoffEffectOther() string { return In(i18n.Locale()).HandoffEffectOther() }
 
-// HandoffEffectOther says "接管后对方将退出，会话转至 Zeta 继续。"
+// HandoffEffectOther says "接管后对方将退出，对话转至 Zeta 继续。"
 // in the language of msgs.
 //
 // 接管的后果：占着的是终端等。
@@ -11585,13 +11585,13 @@ func (msgs Messages) SubagentWatchFailed(error string) string {
 	return Catalog.Format(msgs.locale, "subagentWatchFailed", map[string]any{"error": error})
 }
 
-// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或会话已被删除"
+// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或对话已被删除"
 // in the language the app shows.
 //
 // 子代理页没有步骤时的说明。
 func SubagentMissing() string { return In(i18n.Locale()).SubagentMissing() }
 
-// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或会话已被删除"
+// SubagentMissing says "未找到该子代理的记录：可能尚未写入，或对话已被删除"
 // in the language of msgs.
 //
 // 子代理页没有步骤时的说明。
@@ -13161,13 +13161,13 @@ func (msgs Messages) ChatCopyAll() string {
 	return Catalog.Format(msgs.locale, "chatCopyAll", nil)
 }
 
-// ChatFromSession says "来自会话 {peer}"
+// ChatFromSession says "来自对话 {peer}"
 // in the language the app shows.
 //
 // 别的会话发来的消息卡片顶上一行。
 func ChatFromSession(peer string) string { return In(i18n.Locale()).ChatFromSession(peer) }
 
-// ChatFromSession says "来自会话 {peer}"
+// ChatFromSession says "来自对话 {peer}"
 // in the language of msgs.
 //
 // 别的会话发来的消息卡片顶上一行。
@@ -15605,13 +15605,13 @@ func (msgs Messages) ChatArtifactsCount(count int) string {
 	return Catalog.Format(msgs.locale, "chatArtifactsCount", map[string]any{"count": count})
 }
 
-// ChatArtifactsTitle says "会话产物"
+// ChatArtifactsTitle says "对话产物"
 // in the language the app shows.
 //
 // 会话产物页标题。
 func ChatArtifactsTitle() string { return In(i18n.Locale()).ChatArtifactsTitle() }
 
-// ChatArtifactsTitle says "会话产物"
+// ChatArtifactsTitle says "对话产物"
 // in the language of msgs.
 //
 // 会话产物页标题。
@@ -15619,13 +15619,13 @@ func (msgs Messages) ChatArtifactsTitle() string {
 	return Catalog.Format(msgs.locale, "chatArtifactsTitle", nil)
 }
 
-// ChatArtifactsEmpty says "这个会话还没有产物"
+// ChatArtifactsEmpty says "这个对话还没有产物"
 // in the language the app shows.
 //
 // 会话产物页没有任何产物时的一行。
 func ChatArtifactsEmpty() string { return In(i18n.Locale()).ChatArtifactsEmpty() }
 
-// ChatArtifactsEmpty says "这个会话还没有产物"
+// ChatArtifactsEmpty says "这个对话还没有产物"
 // in the language of msgs.
 //
 // 会话产物页没有任何产物时的一行。
@@ -16769,7 +16769,7 @@ func (msgs Messages) ClaudecfgDefaultsEffortPerModel() string {
 	return Catalog.Format(msgs.locale, "claudecfgDefaultsEffortPerModel", nil)
 }
 
-// ClaudecfgDefaultsContextWindow says "上下文窗口表示会话的 token …"
+// ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language the app shows.
 //
 // 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
@@ -16777,7 +16777,7 @@ func ClaudecfgDefaultsContextWindow() string {
 	return In(i18n.Locale()).ClaudecfgDefaultsContextWindow()
 }
 
-// ClaudecfgDefaultsContextWindow says "上下文窗口表示会话的 token …"
+// ClaudecfgDefaultsContextWindow says "上下文窗口表示对话的 token …"
 // in the language of msgs.
 //
 // 「新对话默认」说明里的一句：工具描述里能设上下文窗口（context_window）时才有。
