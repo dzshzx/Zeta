@@ -310,6 +310,17 @@ class ConversationHub(val platform: HubPlatform) {
     fun shell(backend: String): LinuxShell? =
         if (backend == Backends.LOCAL) settings.env?.let(::EnvShell) else null
 
+    /**
+     * 主机 [backend] 要靠手机的 Debian，而这个进程还没查过 Linux 环境（闹钟、通知把被杀的 Zeta 拉起来时没有界面去查，[onUiStarted] 没调过）：
+     * 去查，查完再做 [action]，返回 true。查过了、或不靠 Debian 的，不用等，返回 false。在主线程上调用。
+     */
+    fun whenLocalChecked(backend: String, action: () -> Unit): Boolean {
+        val local = platform.local ?: return false
+        if (local.checked || !needsDebian(backend)) return false
+        local.whenChecked(action)
+        return true
+    }
+
     /** 同 [unavailable]，用得了时也给一句通用的「没有 Linux 环境」（调用方已确定走不通时用）。 */
     fun unavailableReason(backend: String): String =
         unavailable(backend) ?: Strings.coreNoLinuxEnv()

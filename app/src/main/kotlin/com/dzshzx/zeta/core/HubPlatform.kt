@@ -92,6 +92,12 @@ interface LocalEnvironment {
     /** 还没检查或没就绪时去检查一次。 */
     fun checkSetup()
 
+    /** 这个进程里查过一次了（不论结果）。闹钟、通知把被杀的 Zeta 拉起来、没有界面时没人去查，一直是 false。可观察。 */
+    val checked: Boolean
+
+    /** 查过了就马上做 [action]；还没查完时等查完（就绪、没 root、没环境都算）再做，没在查就先去查。在主线程上调用。 */
+    fun whenChecked(action: () -> Unit)
+
     /** 账号页切换后知道了 [harness] 登录着的是 [email]（订阅 [plan]）：聊天页的登录提示、设备页的账号入口跟着变。 */
     fun showAccount(harness: String, email: String, plan: String)
 

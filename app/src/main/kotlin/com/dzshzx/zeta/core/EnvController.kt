@@ -42,7 +42,37 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     private val main = MainHandler()
 
-    var setup by mutableStateOf(SetupState.Checking)
+    /** 检查的结果；[SetupState.Checking] 是还没查完。改成别的状态时，等着查完的（[whenChecked]）随后在主线程上接着做。 */
+    var setup: SetupState
+        get() = setupState
+        set(value) {
+            setupState = value
+            if (value != SetupState.Checking && waiting.isNotEmpty()) main.post(::runWaiting)
+        }
+
+    private var setupState by mutableStateOf(SetupState.Checking)
+
+    /** [checkSetup] 起的检查还没回来。只在主线程上碰。 */
+    private var checking = false
+
+    /** 等着检查完再做的事（[whenChecked]）。只在主线程上碰。 */
+    private val waiting = ArrayList<() -> Unit>()
+
+    override val checked: Boolean
+        get() = setup != SetupState.Checking
+
+    override fun whenChecked(action: () -> Unit) {
+        if (checked) return action()
+        waiting += action
+        if (!checking) checkSetup()
+    }
+
+    private fun runWaiting() {
+        if (!checked) return
+        val actions = waiting.toList()
+        waiting.clear()
+        actions.forEach { it() }
+    }
 
     /** 还没识别出环境时，设置页里显示和下次检测要用的 rootfs 路径。 */
     var rootfsHint by mutableStateOf(LinuxEnv.OWN_ROOTFS)
@@ -102,9 +132,10 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
 
     override fun checkSetup() {
         setup = SetupState.Checking
+        checking = true
         thread(name = "zeta-setup", isDaemon = true) {
             val saved = settings.env
-            val state = detectSetupState(saved)
+            val state = detect(saved)
             val own = installer.status()
             DiagEvents.setupChecked(
                 state.name,
@@ -112,12 +143,16 @@ class EnvController constructor(private val hub: ConversationHub, assets: (Strin
                 settings.env?.user,
             )
             main.post {
+                checking = false
                 setup = state
                 ownStatus = own
                 if (state == SetupState.Ready) onSetupReady(own)
             }
         }
     }
+
+    /** 检查环境的那一步（在后台线程上跑）：查 root、环境还在不在、识别用户。测试换成直接给结果。 */
+    internal var detect: (LinuxEnvConfig?) -> SetupState = ::detectSetupState
 
     private fun detectSetupState(saved: LinuxEnvConfig?): SetupState =
         when {
