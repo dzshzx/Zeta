@@ -1,0 +1,143 @@
+package com.dzshzx.zeta.devicetest.kit
+
+import android.app.Instrumentation
+import android.app.UiAutomation
+import android.os.ParcelFileDescriptor
+import android.os.SystemClock
+import android.util.Base64
+import android.util.Log
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.uiautomator.Configurator
+import androidx.test.uiautomator.UiDevice
+import kotlin.concurrent.thread
+
+/**
+ * 设备这一侧：以 root 跑 shell、按事件等、拿 UiAutomator。
+ *
+ * root：tools/devicetest 经 adb 以 root 跑 `am instrument`（模拟器的 adbd 是 root）。`am instrument` 起的那个进程持有
+ * UiAutomation 的连接，[UiAutomation.executeShellCommandRwe] 的命令在那个进程里执行，所以也是 root（u:r:su:s0）， 测试包本身不用
+ * su 授权。手机上不跑：adbd 不是 root，这里的命令都会失败。
+ */
+object Device {
+    val instrumentation: Instrumentation
+        get() = InstrumentationRegistry.getInstrumentation()
+
+    /**
+     * 连 UiAutomation 时不压下别的无障碍服务：默认的连法会让系统停掉全部无障碍服务，Zeta 的悬浮层（胶囊、结果卡片）和手机工具都挂在它自己的
+     * 无障碍服务上。整个测试进程只用这一种连法，换一种系统会重连一次。
+     */
+    private const val AUTOMATION_FLAGS = UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES
+
+    val automation: UiAutomation
+        get() = instrumentation.getUiAutomation(AUTOMATION_FLAGS)
+
+    /**
+     * 主屏（屏号 0）上的 UiAutomator。不等界面空闲：UiAutomator 默认每次找控件前等界面闲下来，最多 10 秒，Zeta 流式出字、转圈时一直不闲，
+     * 每一步都白等满；要等什么用 [waitFor] 或 `ui.wait(Until…)` 明着等。
+     */
+    val ui: UiDevice by lazy {
+        Configurator.getInstance().apply {
+            uiAutomationFlags = AUTOMATION_FLAGS
+            waitForIdleTimeout = 0
+        }
+        UiDevice.getInstance(instrumentation)
+    }
+
+    /** `am instrument -e <名字> <值>` 传进来的参数（tools/devicetest 传 linuxUser、artifacts）。 */
+    fun arg(name: String): String? = InstrumentationRegistry.getArguments().getString(name)
+
+    class Result(val out: String, val err: String, val code: Int) {
+        val ok: Boolean
+            get() = code == 0
+
+        override fun toString() = "退出码 $code，输出：${out.trim().take(400)}，错误：${err.trim().take(400)}"
+    }
+
+    private const val RC = "@@zeta-rc="
+
+    /**
+     * 以 root 在设备上跑一段 shell 脚本（可以多行、带 here-doc），最多 [timeoutSec] 秒（到点退出码 124），返回输出和退出码。 脚本经标准输入交给
+     * sh：[UiAutomation.executeShellCommand] 的命令行按空白切分、不认引号，复杂的命令不能直接写在命令行上。
+     */
+    fun run(script: String, timeoutSec: Int = 60): Result {
+        val began = SystemClock.uptimeMillis()
+        val fds = automation.executeShellCommandRwe("sh")
+        val (stdout, stdin, stderr) = fds
+        var err = ""
+        val errReader = thread {
+            err = ParcelFileDescriptor.AutoCloseInputStream(stderr).use { String(it.readBytes()) }
+        }
+        ParcelFileDescriptor.AutoCloseOutputStream(stdin).use {
+            val body =
+                "timeout $timeoutSec sh -s <<'@@ZETA_SCRIPT@@'\n$script\n@@ZETA_SCRIPT@@\necho \"$RC$?\" >&2\n"
+            it.write(body.toByteArray())
+        }
+        val out = ParcelFileDescriptor.AutoCloseInputStream(stdout).use { String(it.readBytes()) }
+        errReader.join()
+        val at = err.lastIndexOf(RC)
+        val code = if (at < 0) -1 else err.substring(at + RC.length).trim().toIntOrNull() ?: -1
+        trace("sh", began, script.lineSequence().first())
+        return Result(out, if (at < 0) err else err.substring(0, at), code)
+    }
+
+    /** 和 [run] 一样，退出码不是 0 时失败；返回标准输出。 */
+    fun sh(script: String, timeoutSec: Int = 60): String {
+        val r = run(script, timeoutSec)
+        if (!r.ok) throw AssertionError("设备上的命令失败：${script.take(300)}\n$r")
+        return r.out
+    }
+
+    /** 以 root 把 [data] 写成设备上的文件 [path]（权限 [mode]）。 */
+    fun writeFile(path: String, data: ByteArray, mode: String = "644") {
+        val encoded = Base64.encodeToString(data, Base64.DEFAULT)
+        sh(
+            "base64 -d > ${q(path)} <<'@@ZETA_DATA@@'\n$encoded@@ZETA_DATA@@\nchmod $mode ${q(path)}",
+        )
+    }
+
+    /** shell 里的单引号字符串。 */
+    fun q(s: String): String = "'" + s.replace("'", "'\"'\"'") + "'"
+
+    /** 截主屏存到设备上的 [path]（PNG）。 */
+    fun screenshot(path: String) {
+        run("screencap -p > ${q(path)}")
+    }
+}
+
+/**
+ * 等一件事发生：每 [pollMs] 毫秒看一次 [probe]，不为 null 就返回它；[timeoutMs] 毫秒还没有就以「等了几秒没等到 [what]」失败。
+ * 用它等界面、窗口、进程、日志里的事件，不写固定的 sleep：设备忙时慢多少都不影响结果，事件一到马上往下走。
+ */
+fun <T : Any> waitFor(what: String, timeoutMs: Long, pollMs: Long = 200, probe: () -> T?): T {
+    val deadline = SystemClock.uptimeMillis() + timeoutMs
+    while (true) {
+        probe()?.let {
+            trace("等到", deadline - timeoutMs, what)
+            return it
+        }
+        if (SystemClock.uptimeMillis() >= deadline) {
+            throw AssertionError("等了 ${timeoutMs / 1000.0} 秒没等到：$what")
+        }
+        SystemClock.sleep(pollMs)
+    }
+}
+
+/** 等 [condition] 成立，见 [waitFor]。 */
+fun waitUntil(what: String, timeoutMs: Long, pollMs: Long = 200, condition: () -> Boolean) {
+    waitFor(what, timeoutMs, pollMs) { if (condition()) Unit else null }
+}
+
+/** 每条 shell 命令、每次等待的用时打到 logcat（标签 ZetaDeviceTest），慢在哪一步看这里：`adb logcat -s ZetaDeviceTest`。 */
+internal fun trace(kind: String, since: Long, what: String) {
+    Log.d("ZetaDeviceTest", "$kind ${SystemClock.uptimeMillis() - since}ms ${what.take(120)}")
+}
+
+/** 和 [waitUntil] 一样等，到点没等到时返回 false 而不是失败：等不到还要重试的地方用。 */
+fun within(what: String, timeoutMs: Long, pollMs: Long = 200, condition: () -> Boolean): Boolean =
+    try {
+        waitUntil(what, timeoutMs, pollMs, condition)
+        true
+    } catch (_: AssertionError) {
+        trace("没等到", SystemClock.uptimeMillis() - timeoutMs, what)
+        false
+    }

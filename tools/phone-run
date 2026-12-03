@@ -73,17 +73,8 @@ fi
 
 start=$SECONDS
 export ZETA_PHONE_TICKET=$$ # 排队号：先来先到，这个进程没了号就作废
-said=''
-until "$ZETA_ROOT/tools/phone-lock" "$kind" 2>"$OUT/lock.err"; do
-  if ((SECONDS - start >= wait)); then
-    echo "排了 $wait 秒还没拿到测试版：$(cat "$OUT/lock.err")" >&2
-    exit 75
-  fi
-  msg=$(cat "$OUT/lock.err")
-  [[ $msg == "$said" ]] || { said=$msg; echo "等测试版：$msg"; }
-  sleep 2
-done
-rm -f "$OUT/lock.err"
+source "$ZETA_ROOT/tools/device-queue.sh"
+wait_device "$kind" "$wait" "$OUT/lock.err"
 held=$SECONDS
 echo "排队 $((held - start)) 秒，拿到测试版"
 

@@ -36,6 +36,9 @@ androidx-test-core = "1.7.0"
 icu4j = "79.1"
 # 构建时从运行时依赖生成第三方清单（组件、版本、许可证、上游地址）打进 assets，许可证不在 app/build.gradle.kts 的允许名单里就构建失败
 licensee = "1.14.1"
+# 设备测试（devicetest/，Android 仪器测试，见 docs/testing.md「仪器测试」）：AndroidJUnitRunner 和 UiAutomator 只进测试包，不进应用
+androidx-test-runner = "1.7.0"
+androidx-test-uiautomator = "2.4.1"
 
 [libraries]
 kotlin-gradle-plugin = { group = "org.jetbrains.kotlin", name = "kotlin-gradle-plugin", version.ref = "kotlin" }
@@ -66,9 +69,12 @@ androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espres
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidx-test-core" }
 icu4j = { group = "com.ibm.icu", name = "icu4j", version.ref = "icu4j" }
 libxposed-api = { group = "io.github.libxposed", name = "api", version.ref = "libxposedApi" }
+androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidx-test-runner" }
+androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "androidx-test-uiautomator" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 licensee = { id = "app.cash.licensee", version.ref = "licensee" }

@@ -1,0 +1,170 @@
+#!/bin/bash
+# 设备测试（Android 仪器测试，devicetest/）的入口：构建一次，排队拿模拟器，装测试版和测试包，在一次 am instrument 里依次跑选中的测试，
+# 收结果和失败现场。只在模拟器上跑。怎么写、怎么跑见 docs/testing.md「仪器测试」。
+# 用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]
+#   不给类名时跑全部；类名写短名（LocalChatTest）或全名都行。--no-build 用上次构建的两个包（tools/acceptance 先构建好再调）。
+# 产物在 build/devicetest/<时间>/：run.log（全部输出）、instrument.txt（am instrument 的原始输出）、summary.tsv（每个测试一行：
+# 类、方法、结果、毫秒）、失败测试的现场（<类>.<方法>-screen.png、-ui.xml、-windows.txt、-nodes.txt、-events.jsonl、-logcat.txt）、
+# 测试版崩溃时的 crash.txt。
+# 退出码：0 全过；1 有失败；2 用法错；75 排队超过 ZETA_PHONE_RUN_WAIT（默认 2700 秒）；124 超过 ZETA_DEVICETEST_TIMEOUT（默认 600 秒）。
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export ZETA_ROOT=$PWD
+build=1
+if [[ ${1:-} == --no-build ]]; then build=; shift; fi
+for a in "$@"; do
+  [[ $a =~ ^[A-Za-z0-9_.]+(#[A-Za-z0-9_]+)?$ ]] || {
+    echo "用法：ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [类名[#方法] …]" >&2
+    exit 2
+  }
+done
+[[ ${ZETA_DEVICE:-emu} == emu ]] || { echo "设备测试只在模拟器上跑（不设 ZETA_DEVICE=phone）" >&2; exit 2; }
+export ZETA_DEVICE=emu ZETA_PHONE_OWNER=${ZETA_PHONE_OWNER:-main}
+PKG=com.dzshzx.zeta.dev TEST_PKG=com.dzshzx.zeta.devicetest
+APP_APK=app/build/outputs/apk/debug/app-debug.apk
+TEST_APK=devicetest/build/outputs/apk/debug/devicetest-debug.apk
+SRC=devicetest/src/main/kotlin
+limit=${ZETA_DEVICETEST_TIMEOUT:-600}
+source tools/config.sh
+adb() { "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 "$@"; }
+
+# 短类名换成全名：在 devicetest 的源码里找这个类所在的文件，取它的 package
+classes=()
+for a in "$@"; do
+  cls=${a%%#*} method=${a#"$cls"}
+  if [[ $cls != *.* ]]; then
+    file=$(find "$SRC" -name "$cls.kt" | head -n 1)
+    [[ -n $file ]] || { echo "devicetest 里没有 $cls" >&2; exit 2; }
+    cls=$(sed -n 's/^package //p' "$file" | head -n 1).$cls
+  fi
+  classes+=("$cls$method")
+done
+
+stamp=$(date +%Y%m%d-%H%M%S)-$$
+OUT=$ZETA_ROOT/build/devicetest/$stamp
+DEVICE_OUT=/data/local/tmp/zeta-devicetest/$stamp
+mkdir -p "$OUT"
+exec > >(tee -a "$OUT/run.log") 2>&1
+echo "产物目录：$OUT（设备：模拟器）"
+t() { date +%s.%N; }
+took() { awk -v a="$1" -v b="$(t)" 'BEGIN { printf "%.1f", b - a }'; }
+
+# 构建在拿租约之前，这些时间不占设备；模拟器从快照恢复的十几秒藏在构建里（同 tools/phone-run）
+"$ZETA_ROOT/tools/emu" start --hold-pid $$ >"$OUT/emu-start.log" 2>&1 &
+emu_boot=$!
+trap '"$ZETA_ROOT/tools/emu" release --pid $$' EXIT
+if [[ -n $build ]]; then
+  t0=$(t)
+  tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebug
+  echo "构建 $(took "$t0") 秒"
+fi
+for apk in $APP_APK $TEST_APK; do [[ -f $apk ]] || { echo "没有 $apk：去掉 --no-build 重新构建" >&2; exit 1; }; done
+wait "$emu_boot" || { cat "$OUT/emu-start.log"; exit 1; }
+rm -f "$OUT/emu-start.log"
+
+start=$SECONDS
+export ZETA_PHONE_TICKET=$$
+source tools/device-queue.sh
+wait_device emu "${ZETA_PHONE_RUN_WAIT:-2700}" "$OUT/lock.err"
+held=$SECONDS
+echo "排队 $((held - start)) 秒，拿到测试版"
+
+t0_device=''
+cleanup() {
+  local rc=$?
+  set +e
+  trap - EXIT
+  trap '' PIPE
+  if [[ -n $t0_device ]]; then
+    # 失败测试的现场（ZetaRule 存的）拉回来
+    if adb shell "[ -d $DEVICE_OUT ]" 2>/dev/null; then
+      adb pull -q "$DEVICE_OUT/." "$OUT/" >/dev/null 2>&1 || adb pull "$DEVICE_OUT/." "$OUT/" >/dev/null
+    fi
+    adb shell "rm -rf $DEVICE_OUT" >/dev/null 2>&1
+    # 崩溃缓冲区是全机的：只留测试版和测试包的进程
+    local crashes
+    crashes=$(adb shell "logcat -d -b crash -t '$t0_device.000'" 2>/dev/null)
+    awk -v p="Process: $PKG," -v q="Process: $TEST_PKG," 'NR == FNR { if (index($0, p) || index($0, q)) pids[$3] = 1; next } $3 in pids' \
+      <(printf '%s\n' "$crashes") <(printf '%s\n' "$crashes") >"$OUT/crash.txt"
+    [[ -s $OUT/crash.txt ]] || rm -f "$OUT/crash.txt"
+  fi
+  # 测试进程半路没了时 ZetaRule 来不及收尾：vd stop 照设备上记下的原值改回设置、撤下假 Claude、force-stop 测试版
+  "$ZETA_ROOT/tools/vd" stop >/dev/null
+  "$ZETA_ROOT/tools/phone-lock" --release
+  "$ZETA_ROOT/tools/emu" release --pid $$
+  local used=$((SECONDS - held))
+  echo "$(date '+%F %T') $ZETA_PHONE_OWNER ${used}s rc=$rc waited=$((held - start))s emu devicetest" >>"${XDG_RUNTIME_DIR:-/tmp}/zeta-phone-run.log"
+  case $rc in
+    0) echo "通过，占用模拟器 $used 秒" ;;
+    124) echo "超时（${limit} 秒），占用模拟器 $used 秒" ;;
+    *) echo "失败（退出码 $rc），占用模拟器 $used 秒" ;;
+  esac
+  echo "产物：$OUT"
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+# install_changed <包名> <APK>：设备上装的和这份不一样才装（覆盖安装，可以比设备上的旧）
+install_changed() {
+  local want have path
+  want=$(sha256sum "$2" | cut -d' ' -f1)
+  path=$(adb shell "pm path $1" 2>/dev/null | tr -d '\r' | sed -n 's/^package://p' | head -n 1 || true)
+  [[ -z $path ]] || have=$(adb shell "sha256sum $path" | cut -d' ' -f1)
+  if [[ ${have:-} == "$want" ]]; then
+    echo "$1 没变，不重装"
+    return
+  fi
+  adb shell -T "timeout 300 pm install -r -d -S $(stat -c %s "$2")" <"$2"
+}
+t0=$(t)
+aapt2=$(zeta_aapt2)
+if [[ -n $aapt2 && $("$aapt2" dump packagename "$APP_APK") != "$PKG" ]]; then
+  echo "$APP_APK 不是测试版的包：去掉 --no-build 重新构建" >&2
+  exit 1
+fi
+install_changed $PKG $APP_APK
+install_changed $TEST_PKG $TEST_APK
+# 新装的测试版没有通知权限时冷启动会弹窗挡住输入框
+adb shell "pm grant $PKG android.permission.POST_NOTIFICATIONS" || true
+echo "装包 $(took "$t0") 秒"
+
+t0_device=$(adb shell 'date +%s' | tr -d '\r')
+linux_user=$(zeta_config ZETA_LINUX_USER linuxUser zeta)
+args=(-e linuxUser "$linux_user" -e artifacts "$DEVICE_OUT")
+((${#classes[@]} == 0)) || args+=(-e class "$(IFS=,; echo "${classes[*]}")")
+echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒）"
+t0=$(t)
+# 一行一行转述 am instrument 的原始输出（-r）：每个测试开始、结束各一行，结束时记下用时
+set +e
+timeout -k 10 "$limit" "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 shell -T \
+  "am instrument -w -r ${args[*]@Q} $TEST_PKG/androidx.test.runner.AndroidJUnitRunner" </dev/null |
+  tee "$OUT/instrument.txt" |
+  awk -v summary="$OUT/summary.tsv" '
+    /^INSTRUMENTATION_STATUS: class=/ { cls = substr($0, 31) }
+    /^INSTRUMENTATION_STATUS: test=/ { test = substr($0, 30) }
+    /^INSTRUMENTATION_STATUS_CODE: / {
+      code = $2 + 0
+      cmd = "date +%s%3N"; cmd | getline ms; close(cmd)
+      short = cls; sub(/.*\./, "", short)
+      if (code == 1) { began = ms; printf "  %s.%s …\n", short, test; next }
+      result = code == 0 ? "通过" : code == -3 ? "跳过" : code == -4 ? "假设不成立" : "失败"
+      printf "  %s.%s：%s，%.1f 秒\n", short, test, result, (ms - began) / 1000
+      printf "%s\t%s\t%s\t%d\n", cls, test, result, ms - began >> summary
+    }
+    { fflush() }
+  '
+rc=${PIPESTATUS[0]}
+set -e
+echo "am instrument $(took "$t0") 秒"
+# 最后的总结（JUnit 的输出，失败的断言和调用栈在这里）
+sed -n '/^INSTRUMENTATION_RESULT: stream=/,/^INSTRUMENTATION_CODE/p' "$OUT/instrument.txt" | sed '1s/^INSTRUMENTATION_RESULT: stream=//; /^INSTRUMENTATION_CODE/d'
+grep -E '^INSTRUMENTATION_RESULT: (shortMsg|longMsg)=' "$OUT/instrument.txt" || true
+((rc == 0)) || exit "$rc"
+if [[ ! -s $OUT/summary.tsv ]]; then
+  echo "一个测试都没跑到" >&2
+  exit 1
+fi
+grep -q $'\t失败\t' "$OUT/summary.tsv" && exit 1
+grep -q '^OK (' "$OUT/instrument.txt" || { echo "am instrument 没有正常结束" >&2; exit 1; }
+exit 0
