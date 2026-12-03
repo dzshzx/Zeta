@@ -1,0 +1,10 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="rootfs">/data/local/zeta/debian/rootfs</string>
+    <string name="user">zeta</string>
+    <int name="uid" value="5000" />
+    <int name="gid" value="5000" />
+    <string name="home">/home/zeta</string>
+    <string name="cwd">/workspace</string>
+    <boolean name="keepScreenOn" value="false" />
+</map>
