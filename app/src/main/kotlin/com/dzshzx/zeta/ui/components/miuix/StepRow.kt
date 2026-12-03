@@ -53,15 +53,14 @@ fun StepRow(
 /** 行尾：完成、失败、百分比或转圈；还没做到的步骤什么也不放。 */
 private fun stepEnd(state: StepState, progress: Float?): (@Composable RowScope.() -> Unit)? =
     when {
-        state == StepState.Done -> ({ PreferenceValue(Strings.setupStepDone(), clickable = false) })
+        state == StepState.Done -> ({ PreferenceValue(Strings.setupStepDone()) })
         state == StepState.Failed -> ({
                 PreferenceValue(
                     Strings.setupStepFailed(),
                     color = statusTextColor(StatusTone.Error),
-                    clickable = false,
                 )
             })
-        progress != null -> ({ PreferenceValue("${(progress * 100).toInt()}%", clickable = false) })
+        progress != null -> ({ PreferenceValue("${(progress * 100).toInt()}%") })
         state == StepState.Running -> ({ InfiniteProgressIndicator() })
         else -> null
     }

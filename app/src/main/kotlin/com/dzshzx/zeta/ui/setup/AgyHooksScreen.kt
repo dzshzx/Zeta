@@ -159,7 +159,7 @@ private fun HookRow(
         BasicComponent(
             title = hook.name,
             summary = summary,
-            endActions = { PreferenceValue(Strings.setupAgyHookReadOnly(), clickable = false) },
+            endActions = { PreferenceValue(Strings.setupAgyHookReadOnly()) },
         )
         return
     }

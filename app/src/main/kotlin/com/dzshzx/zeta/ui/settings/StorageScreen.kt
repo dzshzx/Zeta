@@ -302,7 +302,7 @@ internal fun StoragePage(
                     BasicComponent(
                         title = Strings.settingsStorageCleanupPeriod(),
                         endActions = {
-                            if (value != null) PreferenceValue(value, clickable = false)
+                            if (value != null) PreferenceValue(value)
                         },
                     )
                 }
@@ -343,7 +343,7 @@ private fun KindRow(kind: StorageKind, view: StorageView, onAsk: (StorageKind) -
             if (unavailable) Strings.settingsStorageNeedsLinux() else Storage.summary(kind, usage),
         endActions = {
             if (view.cleaning == kind) InfiniteProgressIndicator()
-            if (value != null) PreferenceValue(value, clickable = usable)
+            if (value != null) PreferenceValue(value, enabled = usable)
         },
         enabled = usable,
         onClick = { onAsk(kind) },

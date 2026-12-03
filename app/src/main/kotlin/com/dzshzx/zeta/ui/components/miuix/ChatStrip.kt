@@ -94,7 +94,8 @@ fun ChatStripStatusLines(
     breathing: Boolean = false,
 ) {
     Column(modifier) {
-        StatusDotLabel(tone, status, breathing = breathing)
+        // 前面已有同色圆点，状态这句用中性灰，不整句染色
+        StatusDotLabel(tone, status, breathing = breathing, mutedText = true)
         Text(
             text = detail,
             style = MiuixTheme.textStyles.body2,

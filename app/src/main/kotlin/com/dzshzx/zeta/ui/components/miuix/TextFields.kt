@@ -25,6 +25,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
@@ -136,7 +137,7 @@ fun TextField(
     val keyboard =
         if (password) keyboardOptions.copy(keyboardType = KeyboardType.Password)
         else keyboardOptions
-    TitledField(title, modifier) { fieldModifier ->
+    TitledField(title, modifier, insideMargin(compact).width) { fieldModifier ->
         FieldBox(
             value = value,
             onValueChange = onValueChange,
@@ -154,25 +155,39 @@ fun TextField(
     }
 }
 
-/** [title] 不为空时放在框上方，[modifier] 给标题和框整体，框横向撑满。 */
+/**
+ * [title] 不为空时放在框上方，[modifier] 给标题和框整体，框横向撑满。标题缩进 [inset]（框的内边距），和框里的字对齐：框外的字对齐框里的字，和 Miuix
+ * 分组小标题、组下说明对齐卡片里的字是同一条规矩，所以在编辑页上字段名、分组小标题 SmallTitle、框下说明 FooterHint 是同一条左缘。
+ */
 @Composable
 private fun TitledField(
     title: String?,
     modifier: Modifier,
+    inset: Dp,
     field: @Composable (Modifier) -> Unit,
 ) {
     if (title == null) {
         field(modifier)
     } else {
         Column(modifier) {
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.footnote1,
-                color = MiuixTheme.colorScheme.onBackgroundVariant,
-            )
+            FieldLabel(title, Modifier.padding(horizontal = inset).padding(bottom = 4.dp))
             field(Modifier.fillMaxWidth())
         }
     }
+}
+
+/**
+ * 字段名：输入框上方的标题（[TextField] 的 title）和对话框里一组选项上方的小标题（[DialogSectionTitle]）共用这一个样子。和 Miuix 分组小标题
+ * 一样用偏淡的 onBackgroundVariant，和下面正文色的选项、框里的字分得开；同一张表单里填字的和选一个的项名字长得一样。
+ */
+@Composable
+internal fun FieldLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        modifier = modifier,
+        style = MiuixTheme.textStyles.footnote1,
+        color = MiuixTheme.colorScheme.onBackgroundVariant,
+    )
 }
 
 private class FieldLines(val singleLine: Boolean, val maxLines: Int, val minLines: Int)

@@ -52,7 +52,10 @@ private val PillIconSize = 14.dp
 /** 纯文字小标签的高度，固定的理由同 [PillHeight]。 */
 private val TagHeight = 20.dp
 
-/** 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。置灰时选中的底变淡。 */
+/**
+ * 可选中的胶囊。选中时主题色实底加反白字（一排里一眼看出选了哪几个），没选中时中性淡底加默认字色。置灰时选中的用 Miuix 主按钮的禁用色（disabledPrimaryButton
+ * 底、disabledOnPrimaryButton 字，和按钮排里禁用的主按钮一样）：只把主题色调淡时深色下字还亮，看着像正常选中。
+ */
 @Composable
 fun SelectPill(
     text: String,
@@ -66,7 +69,7 @@ fun SelectPill(
     val tint =
         when {
             selected && enabled -> colors.onPrimary
-            selected -> colors.onPrimary.copy(alpha = 0.6f)
+            selected -> colors.disabledOnPrimaryButton
             !enabled -> colors.disabledOnSecondaryVariant
             else -> null
         }
@@ -74,7 +77,7 @@ fun SelectPill(
         when {
             !selected -> colors.fill8
             enabled -> colors.primary
-            else -> colors.primary.copy(alpha = 0.4f)
+            else -> colors.disabledPrimaryButton
         }
     PillFrame(
         modifier = modifier,
@@ -113,7 +116,7 @@ fun ActionPill(
     val tint =
         when {
             primary && enabled && !loading -> colors.onPrimary
-            primary -> colors.onPrimary.copy(alpha = 0.6f)
+            primary -> colors.disabledOnPrimaryButton
             !enabled -> colors.disabledOnSecondaryVariant
             loading -> colors.onSurfaceVariantSummary
             else -> null
@@ -122,7 +125,7 @@ fun ActionPill(
         when {
             !primary -> colors.fill8
             enabled && !loading -> colors.primary
-            else -> colors.primary.copy(alpha = 0.4f)
+            else -> colors.disabledPrimaryButton
         }
     PillFrame(
         modifier = modifier,

@@ -19,7 +19,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 // 设置里几处共用的行：标题加当前值的一行、删除行、设备名一行和改名对话框。
 
 /**
- * 标题和右边当前值（[PreferenceValue]）的一行。值的颜色跟着行走：能点（[enabled] 且有 [onClick]）是实色，只读或禁用是虚色，调用方不另说。
+ * 标题和右边当前值（[PreferenceValue]）的一行。值的颜色跟着行的 [enabled] 走：能点的和只读的（没有 [onClick]）同色，只有禁用时变灰，调用方不另说。
  * 按状态上色（出错）时给 [color]。
  */
 @Composable
@@ -34,19 +34,26 @@ fun ValueRow(
     BasicComponent(
         title = title,
         summary = summary,
-        endActions = {
-            PreferenceValue(value, color = color, clickable = enabled && onClick != null)
-        },
+        endActions = { PreferenceValue(value, color = color, enabled = enabled) },
         enabled = enabled,
         onClick = onClick,
     )
 }
 
-/** 危险操作的一行（编辑页最下面的“删除…”、停止后台任务）：错误色的标题，点了通常弹确认框；不能点（[enabled] 为 false）时标题变灰。 */
+/**
+ * 危险操作的一行（编辑页最下面的“删除…”、停止后台任务）：错误色的标题，点了通常弹确认框；不能点（[enabled] 为 false）时标题变灰， [summary]
+ * 写为什么不能点（如「对话的进程已结束」）。
+ */
 @Composable
-fun DangerRow(title: String, enabled: Boolean = true, onClick: () -> Unit) {
+fun DangerRow(
+    title: String,
+    enabled: Boolean = true,
+    summary: String? = null,
+    onClick: () -> Unit,
+) {
     BasicComponent(
         title = title,
+        summary = summary,
         titleColor = BasicComponentDefaults.titleColor(color = MiuixTheme.colorScheme.error),
         enabled = enabled,
         onClick = onClick,

@@ -4,13 +4,14 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.ui.chat.EffortGauges
@@ -40,14 +41,14 @@ class IconsShots : ShotTest() {
         val all = reference + drawnZetaIcons() + efforts
         shoot("zeta-icons") {
             Column(
-                Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).padding(12.dp),
+                Modifier.fillMaxSize().background(MiuixTheme.colorScheme.surface).padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                all.chunked(6).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                all.chunked(PerRow).forEach { row ->
+                    Row {
                         row.forEach { (name, icon) ->
                             Column(
-                                Modifier.width(60.dp),
+                                Modifier.width(CellWidth),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                             ) {
                                 Icon(
@@ -59,10 +60,11 @@ class IconsShots : ShotTest() {
                                 Text(
                                     text = name,
                                     modifier = Modifier.padding(top = 3.dp),
-                                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 9.sp),
+                                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 8.sp),
                                     color = MiuixTheme.colorScheme.onBackgroundVariant,
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
@@ -72,3 +74,8 @@ class IconsShots : ShotTest() {
         }
     }
 }
+
+/** 一行放几个：五个一行，每格 [CellWidth]，最长的名字（CheckboxBlank、HarnessClaude、ShieldCheck）按 8sp 也放得下，不被截成半个词。 */
+private const val PerRow = 5
+
+private val CellWidth = 76.dp

@@ -181,16 +181,16 @@ fun RowEndIconButton(
 
 /**
  * 设置行右侧显示的当前值，放进行的 endActions：`endActions = { PreferenceValue("跟随系统") }`。要按状态上色（出错）时给 [color]。
- * [color] 为 Unspecified 时按这一行能不能点上色：能点进去或点了能调整的行用 `onSurfaceVariantActions`（和 Miuix 下拉行右侧的值同色）；
- * 点不了的行（只读或禁用）用禁用色 `disabledOnSecondaryVariant`。标题加值的一行用 `ValueRow`，它按行的 enabled 和 onClick 自己传
- * [clickable]；自己拼的行按行的可点条件传。
+ * [color] 为 Unspecified 时按这一行是否禁用上色，和行能不能点无关：能点的值和只读的值（版本号、「当前」、已用时长）都用 Miuix 的值色
+ * `onSurfaceVariantActions`；只有禁用的行（[enabled] 为 false，和行的 enabled 一致）用禁用色
+ * `disabledOnSecondaryVariant`。只读的值也用禁用色会让人以为这一行坏了、点不了是出了问题。标题加值的一行用 `ValueRow`，它把行的 enabled 传过来。
  */
 @Composable
 fun PreferenceValue(
     text: String,
     modifier: Modifier = Modifier,
     color: Color = Color.Unspecified,
-    clickable: Boolean = true,
+    enabled: Boolean = true,
 ) {
     Text(
         text = text,
@@ -198,7 +198,7 @@ fun PreferenceValue(
         style = MiuixTheme.textStyles.body2,
         color =
             color.takeOrElse {
-                if (clickable) MiuixTheme.colorScheme.onSurfaceVariantActions
+                if (enabled) MiuixTheme.colorScheme.onSurfaceVariantActions
                 else MiuixTheme.colorScheme.disabledOnSecondaryVariant
             },
         maxLines = 1,

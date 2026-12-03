@@ -55,7 +55,7 @@ class ButtonBarAction(
  * 三个及以上并排时（窄栏里四个）按字数加上内边距的份额分宽度（字数至少按两个字算），间距收窄到 8dp：平分时长的那个（「取消归档」）放不下会被截断。
  *
  * 在玻璃面板上（[LocalOnGlassPanel]）画 Miuix 的玻璃按钮，否则画 Miuix 的普通文字按钮：普通是浅灰底，主操作是主题色底， 危险操作和普通一样的底、红色的字（照
- * Miuix 玻璃对话框按钮的危险角色），红色取自状态语义的「出错」。
+ * Miuix 玻璃对话框按钮的危险角色，不能点时是淡红），红色取自状态语义的「出错」。
  */
 @Composable
 fun ButtonBar(vararg actions: ButtonBarAction?, modifier: Modifier = Modifier) {
@@ -102,8 +102,14 @@ private fun PageBarButton(action: ButtonBarAction, modifier: Modifier) {
     val colors =
         when (action.role) {
             ButtonRole.Primary -> ButtonDefaults.textButtonColorsPrimary()
-            ButtonRole.Destructive ->
-                ButtonDefaults.textButtonColors(textColor = statusTextColor(StatusTone.Error))
+            ButtonRole.Destructive -> {
+                // 不能点时也留一点红（30%），和玻璃面板上 Miuix 危险按钮禁用时一样，同一个「删除」在两种表面上不变样
+                val red = statusTextColor(StatusTone.Error)
+                ButtonDefaults.textButtonColors(
+                    textColor = red,
+                    disabledTextColor = red.copy(alpha = DisabledDestructiveAlpha),
+                )
+            }
             ButtonRole.Normal -> ButtonDefaults.textButtonColors()
         }
     Button(
@@ -158,6 +164,9 @@ private fun ButtonLabel(action: ButtonBarAction, color: Color?) {
 }
 
 private val BusyIndicatorSize = 20.dp
+
+/** 危险按钮不能点时字的不透明度：照 Miuix 玻璃对话框按钮危险角色的禁用色（error 的 30%）。 */
+private const val DisabledDestructiveAlpha = 0.3f
 
 /** 三个及以上按钮按字数分宽度时，每个按钮至少按这么多字算，短的不至于窄成一条。 */
 private const val MinWeightChars = 2

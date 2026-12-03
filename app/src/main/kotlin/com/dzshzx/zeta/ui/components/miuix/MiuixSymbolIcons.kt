@@ -16,6 +16,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Copy
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Edit
+import top.yukonga.miuix.kmp.icon.symbol.Error2
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.File
@@ -82,6 +83,8 @@ object MiuixSymbolIcons {
     val Delete by symbol { MiuixIcons.Symbol.Delete }
     val Download by symbol { MiuixIcons.Symbol.Download }
     val Edit by symbol { MiuixIcons.Symbol.Edit }
+    /** 圆圈里一个感叹号：普通的出错（读不出、连不上、超时）。盾牌形的 [Report] 只给权限、安全类。 */
+    val Error2 by symbol { MiuixIcons.Symbol.Error2 }
     /** 四个角加中心点的全屏图形。 */
     val ExpandMore1 by symbol { MiuixIcons.Symbol.ExpandMore1 }
     val Favorites by symbol { MiuixIcons.Symbol.Favorites }
@@ -107,6 +110,7 @@ object MiuixSymbolIcons {
     val Refresh by symbol { MiuixIcons.Symbol.Refresh }
     val Rename by symbol { MiuixIcons.Symbol.Rename }
     val ReplyAll by symbol { MiuixIcons.Symbol.ReplyAll }
+    /** 盾牌里一个感叹号：只给权限、安全类的警示；普通出错用 [Error2]。 */
     val Report by symbol { MiuixIcons.Symbol.Report }
     val Search by symbol { MiuixIcons.Symbol.Search }
     val SelectAll by symbol { MiuixIcons.Symbol.SelectAll }
