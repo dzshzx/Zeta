@@ -135,9 +135,9 @@ func (ch *Chat) editStepRow(c *ui.Context, s items.Step, v *changeView) {
 		if s.Running() {
 			tint = t.Accent
 		}
-		ui.Icon(c, look.icon).FontSize(15).TextColor(tint)
+		stepLeadIcon(c, look.icon, s.Running(), tint)
 		ui.Row(c).Grow(1).Gap(8).AlignItems(ui.Center).Children(func() {
-			pulsingText(c, look.title, s.Running(), k.muted)
+			stepTitleText(c, look.title, k.muted)
 			changeCounts(c, v)
 		})
 		chevron(c, p.Progress())

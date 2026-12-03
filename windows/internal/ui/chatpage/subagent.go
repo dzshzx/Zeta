@@ -240,7 +240,7 @@ func noSteps(c *ui.Context, v *subagentView, s chat.Subagent) {
 // working 是在跑时步骤末尾转着的那一行，边距由调用方定。
 func working(c *ui.Context) ui.Element {
 	return ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-		ui.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(14, 14)
 		ui.Text(c, locales.SubagentWorking()).FontSize(widget.SizeBodyS).TextColor(widget.Of(c).Secondary)
 	})
 }

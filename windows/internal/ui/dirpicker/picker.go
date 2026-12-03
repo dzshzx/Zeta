@@ -252,7 +252,7 @@ func (d *Dialog) listContent(c *ui.Context) {
 	k := widget.Of(c)
 	if d.state.Loading {
 		ui.Row(c.Key("loading")).Grow(1).FillWidth().Center().Gap(8).Children(func() {
-			ui.Spinner(c).Size(16, 16)
+			widget.Spinner(c).Size(16, 16)
 			ui.Text(c, locales.DirPickerLoading()).FontSize(widget.SizeBodyS).TextColor(k.Secondary)
 		})
 		return
@@ -376,7 +376,7 @@ func (d *Dialog) checkingStrip(c *ui.Context) {
 	k := widget.Of(c)
 	ui.Row(c.Key("checking")).FillWidth().Padding(10, widget.DialogPadding, 0, widget.DialogPadding).
 		Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-		ui.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(14, 14)
 		ui.Text(c, locales.DeviceCwdVerifying(d.host, d.checkingPath)).
 			FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine().Ellipsis("…").Grow(1).MinWidth(0)
 	})

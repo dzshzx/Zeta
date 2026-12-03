@@ -2,7 +2,6 @@ package chatview
 
 import (
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
@@ -46,8 +45,8 @@ func (ch *Chat) workGroup(c *ui.Context, it items.Item, row int) {
 			if running != nil {
 				ic, tint = stepIcon(*running), t.Accent
 			}
-			ui.Icon(c, ic).FontSize(15).TextColor(tint)
-			pulsingText(c, workTitle(it.Steps, running), running != nil, k.muted).Grow(1)
+			stepLeadIcon(c, ic, running != nil, tint)
+			stepTitleText(c, workTitle(it.Steps, running), k.muted).Grow(1)
 			if *open {
 				ui.Box(c).Size(17, 17).Shrink(0) // 给同一位置的整组收起按钮留空
 			} else {
@@ -154,8 +153,8 @@ func (ch *Chat) stepRow(c *ui.Context, s items.Step) {
 		if s.Running() {
 			tint = t.Accent
 		}
-		ui.Icon(c, stepIcon(s)).FontSize(15).TextColor(tint)
-		pulsingText(c, title, s.Running(), k.muted).Grow(1)
+		stepLeadIcon(c, stepIcon(s), s.Running(), tint)
+		stepTitleText(c, title, k.muted).Grow(1)
 		statusMark(c, s)
 		if expandable {
 			chevron(c, progress)
@@ -286,14 +285,22 @@ func chevron(c *ui.Context, progress float32) {
 	ui.Icon(c, iconChevron).FontSize(17).TextColor(c.Theme().TextMuted.Alpha(0.7)).Rotate(-90 + 90*progress).Shrink(0)
 }
 
-// pulsingText 是一行标题；active（还在进行）时轻微呼吸：一圈 1.6 秒分 16 步。透明度变了要重建界面，所以步子比只重画的
-// 提示少（widget.Step）。
-func pulsingText(c *ui.Context, text string, active bool, color ui.Color) ui.Element {
-	e := ui.Text(c, text).FontSize(13.5).TextColor(color).SingleLine().Ellipsis("…").Shrink(1)
-	if active {
-		phase, next := widget.Step(c.Now(), 1600*time.Millisecond, 16)
-		e.Opacity(0.45 + 0.55*triangle(phase))
-		c.After(next)
+// stepLeadIcon 画工作组或步骤行首的图标：进行中时在绘制层按 widget.StepTick 做轻度呼吸，只重画该图标而不重建整窗。
+func stepLeadIcon(c *ui.Context, ic *ui.SVG, active bool, color ui.Color) {
+	if !active {
+		ui.Icon(c, ic).FontSize(15).TextColor(color).Shrink(0)
+		return
 	}
-	return e
+	ui.Box(c).Size(15, 15).Shrink(0).Draw(func(p *ui.Painter, r ui.Rect) {
+		phase, next := widget.Step(p.Now(), 16*widget.StepTick, 16)
+		p.Icon(ic, r, color.Alpha(0.35+0.65*triangle(phase)))
+		if next > 0 {
+			p.After(next)
+		}
+	})
+}
+
+// stepTitleText 是工作组或步骤的单行省略标题。
+func stepTitleText(c *ui.Context, text string, color ui.Color) ui.Element {
+	return ui.Text(c, text).FontSize(13.5).TextColor(color).SingleLine().Ellipsis("…").Shrink(1)
 }

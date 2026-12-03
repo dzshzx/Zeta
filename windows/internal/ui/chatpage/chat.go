@@ -350,7 +350,7 @@ func (a *Page) chatHeader(c *ui.Context, p *chatPane) {
 // waiting 是窗格中间转圈加一句 text：打开对话、载入会话记录时。
 func waiting(c *ui.Context, text string) {
 	ui.Row(c).Grow(1).Center().Gap(8).Margin(headerHeight, 0, 0, 0).Children(func() {
-		ui.Spinner(c).Size(16, 16)
+		widget.Spinner(c).Size(16, 16)
 		ui.Text(c, text).FontSize(widget.SizeBodyM).TextColor(widget.Of(c).Secondary)
 	})
 }
@@ -449,7 +449,7 @@ func (a *Page) chatStatus(c *ui.Context, p *chatPane) {
 		}
 	}
 	ui.Row(c).Gap(8).AlignItems(ui.Center).Padding(0, 8).Children(func() {
-		ui.Spinner(c).Size(14, 14)
+		widget.Spinner(c).Size(14, 14)
 		ui.Text(c, status).FontSize(widget.SizeBodyS).TextColor(k.Secondary).SingleLine()
 	})
 }

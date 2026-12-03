@@ -99,6 +99,7 @@ func main() {
 			app.SaveLayout()
 			if bg.hideOnClose() {
 				e.PreventDefault()
+				widget.SetAnimationsPaused(true)
 				win.Hide()
 			}
 		})

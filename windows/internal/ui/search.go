@@ -157,8 +157,8 @@ const (
 	markStroke = 1.4
 )
 
-// markSteps 是回答中的记号一圈（一秒）走几步，见 widget.Step。
-const markSteps = 20
+// markSteps 是回答中的记号一圈（一秒）走几步，按 widget.StepTick（100ms）对齐。
+const markSteps = 10
 
 // drawMark 画状态记号（同 Compose 的 StatusMark）：同一个圆，在回答的缺口转着（一秒一圈，分 markSteps 步，只重画这个记号），其余的圆里各画一样东西——
 // 等确认是感叹号、后台任务是钟面的两根针、闲着是暂停的两竖；有新回答是实心的。
@@ -188,7 +188,9 @@ func drawMark(p *ui.Painter, r ui.Rect, a hub.Activity, color ui.Color) {
 			}
 		}
 		p.StrokePath(arc, markStroke, color)
-		p.After(next)
+		if next > 0 {
+			p.After(next)
+		}
 	case hub.Waiting:
 		ring(color)
 		bar(0, -2.6, 0, 0.4)

@@ -292,7 +292,7 @@ func (v *Viewer) image(c *ui.Context, s shot, fit ui.Rect, flying bool) {
 				ui.Text(c, locales.ChatImageUnavailable()).FontSize(widget.SizeBodyM).TextColor(k.Secondary)
 			})
 		default:
-			ui.Spinner(c).Size(24, 24).Label(locales.ChatImageLoading())
+			widget.Spinner(c).Size(24, 24).Label(locales.ChatImageLoading())
 		}
 	})
 }

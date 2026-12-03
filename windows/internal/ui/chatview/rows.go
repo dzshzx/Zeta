@@ -4,7 +4,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/dzshzx/Zeta/hub/chat/items"
 	"github.com/dzshzx/Zeta/hub/mathtex"
@@ -127,11 +126,11 @@ func copyButton(c *ui.Context, text string) {
 	}
 }
 
-// typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒分 24 步，只重画这三个点（widget.Step）。
+// typingDots 是回答还没送来字时的三个跳动的点（6 的圆、间隔 4），一圈 1.2 秒按 widget.StepTick 分 12 步，只重画这三个点。
 func typingDots(c *ui.Context) {
 	muted := c.Theme().TextMuted
 	ui.Box(c).Size(26, 6).Margin(8, 0).Label(locales.ChatAnswering()).Draw(func(p *ui.Painter, r ui.Rect) {
-		phase, next := widget.Step(p.Now(), 1200*time.Millisecond, 24)
+		phase, next := widget.Step(p.Now(), 12*widget.StepTick, 12)
 		for k := range 3 {
 			at := phase - float32(k)*0.15
 			if at < 0 {
@@ -139,7 +138,9 @@ func typingDots(c *ui.Context) {
 			}
 			p.FillPath(new(ui.Path).Circle(r.X+3+float32(k)*10, r.Y+3, 3), muted.Alpha(0.3+0.7*triangle(at)))
 		}
-		p.After(next)
+		if next > 0 {
+			p.After(next)
+		}
 	})
 }
 

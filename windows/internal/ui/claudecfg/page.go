@@ -307,7 +307,7 @@ func emptyRow(l *widget.List, title, summary string) {
 // loadingRow 是“正在读取”的一行，右边转圈。
 func loadingRow(l *widget.List, text string) {
 	c := l.Context()
-	l.Row(widget.Row{Title: text, End: func() { ui.Spinner(c).Size(18, 18).Label(text) }})
+	l.Row(widget.Row{Title: text, End: func() { widget.Spinner(c).Size(18, 18).Label(text) }})
 }
 
 // choice 是行右边的下拉（COUI 的下拉行）：labels 是给人看的，选了第 i 个交给 pick。key 是不随语言变的元素名，name 是读屏名字。

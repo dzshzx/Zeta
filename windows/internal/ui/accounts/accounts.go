@@ -121,7 +121,7 @@ func (p *Page) accounts(c *ui.Context) {
 		}
 		if w := svc.Working(); w != "" {
 			l.Custom(func() {
-				ui.Spinner(c).Size(16, 16).Label(w)
+				widget.Spinner(c).Size(16, 16).Label(w)
 				ui.Text(c, w).FontSize(widget.SizeHeadlineXS).TextColor(widget.Of(c).Text)
 			})
 		}
