@@ -3,7 +3,7 @@
 # Go 中枢（core/diag/LatencyBench，只在测试版的 manifest 里登记）调用 system.cpu。两条远程的连同一台主机的同一个 sshd。
 # 几条路轮流跑：先各预热一次，再复用常驻连接各跑 WARM 次（默认 20，每轮记录 warm 与 plain 两组），
 # 远程的再各经中枢断开重连 COLD 次（默认 5）。不起 Claude，不建会话。
-# 模拟器上连回设备自己 Debian 里的 sshd（127.0.0.1:8022，同 remote-host.sh、remote-direct.sh，测试版的公钥由脚本加进去），
+# 模拟器上连回设备自己 Debian 里的 sshd（127.0.0.1:8022，同 devicetest 的 RemoteHostTest、RemoteDirectTest，测试版的公钥由脚本加进去），
 # 不经网络，量的是两种连法各自的固定开销。手机上连 Debian 的 ~/.ssh/config 里的别名 LATENCY_ALIAS（或 git config zeta.latencyAlias）：
 # 直连的地址取 ssh -G 解析出的用户、主机、端口，主机指纹在手机 Debian 里用 ssh-keyscan 取。
 # 手机上测试版的公钥要已经在那台主机上（往主机上加公钥是新增访问权限，脚本不做），不在时直连那一路记成失败。

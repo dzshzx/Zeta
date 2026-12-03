@@ -22,7 +22,7 @@ import (
 )
 
 // 断线重连的几条路：直连、经手机 Debian 里的 OpenSSH（掐断 ssh 客户端；网络切换时中枢关掉 ControlMaster 主连接），
-// 重连以后都接回原来托管的进程，下一轮照常答完。对应设备上 remote-direct.sh、remote-host.sh、remote-network-change.sh
+// 重连以后都接回原来托管的进程，下一轮照常答完。对应设备测试 RemoteDirectTest、RemoteHostTest、RemoteNetworkChangeTest
 // 里不碰系统的那部分。
 
 const threeTurns = `{"steps":[{"text":"第一轮"}]}
