@@ -33,6 +33,7 @@ import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
+import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.ZetaCorner
@@ -292,17 +293,9 @@ private fun QuestionSheet(
             Column(Modifier.fillMaxWidth()) {
                 request.questions.forEachIndexed { index, question ->
                     if (single == null) {
-                        Text(
-                            text = question.question,
-                            style = MiuixTheme.textStyles.body2,
-                            color = MiuixTheme.colorScheme.onBackgroundVariant,
-                            modifier =
-                                Modifier.padding(
-                                    start = DialogContentPadding,
-                                    end = DialogContentPadding,
-                                    top = if (index == 0) 0.dp else 12.dp,
-                                    bottom = 4.dp,
-                                ),
+                        DialogSectionTitle(
+                            question.question,
+                            Modifier.padding(horizontal = DialogContentPadding),
                         )
                     }
                     QuestionOptions(question, answer(index))

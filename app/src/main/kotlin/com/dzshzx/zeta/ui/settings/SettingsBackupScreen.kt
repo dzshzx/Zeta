@@ -34,6 +34,7 @@ import com.dzshzx.zeta.core.showToast
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.app.writeText
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
@@ -214,11 +215,7 @@ private fun PlanDetails(plan: ImportPlan) {
     val body = MiuixTheme.textStyles.body2
     Column(Modifier.fillMaxWidth()) {
         if (plan.changes.isNotEmpty()) {
-            Text(
-                Strings.settingsBackupWillOverwrite(plan.changes.size),
-                style = body,
-                color = colors.onBackground,
-            )
+            DialogSectionTitle(Strings.settingsBackupWillOverwrite(plan.changes.size))
             for (change in plan.changes) {
                 Text(
                     Strings.settingsBackupChange(change.label, change.from, change.to),
@@ -229,12 +226,7 @@ private fun PlanDetails(plan: ImportPlan) {
             }
         }
         if (plan.skipped.isNotEmpty()) {
-            Text(
-                Strings.settingsBackupSkipping(plan.skipped.size),
-                style = body,
-                color = colors.onBackground,
-                modifier = Modifier.padding(top = 12.dp),
-            )
+            DialogSectionTitle(Strings.settingsBackupSkipping(plan.skipped.size))
             for (item in plan.skipped) {
                 SmallNote(
                     Strings.settingsBackupSkipReason(item.label, item.reason),

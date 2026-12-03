@@ -23,11 +23,11 @@ import com.dzshzx.zeta.ui.components.miuix.DialogButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.DialogContentPadding
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
+import com.dzshzx.zeta.ui.components.miuix.DialogSectionTitle
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 回应一个 MCP 表单：请求、action（accept、decline、cancel）、各项输入框里的字（网址模式和拒绝时为 null），
@@ -127,7 +127,12 @@ private fun ElicitInput(
             )
         ElicitField.Kind.Single,
         ElicitField.Kind.Multi -> {
-            Label(title, summary, error != null)
+            DialogSectionTitle(
+                title,
+                Modifier.padding(horizontal = DialogContentPadding),
+                summary = summary,
+                error = error != null,
+            )
             ChoiceRows(field, value, onChange)
         }
         else -> {
@@ -139,35 +144,12 @@ private fun ElicitInput(
                 hint = field.description.ifBlank { null },
                 keyboardOptions = KeyboardOptions(keyboardType = keyboardFor(field)),
             )
-            if (error != null) Label(null, error, true)
-        }
-    }
-}
-
-@Composable
-private fun Label(title: String?, summary: String?, error: Boolean) {
-    Column(
-        Modifier.padding(
-            start = DialogContentPadding,
-            end = DialogContentPadding,
-            top = 8.dp,
-            bottom = 2.dp,
-        ),
-    ) {
-        if (title != null)
-            Text(
-                text = title,
-                style = MiuixTheme.textStyles.body2,
-                color = MiuixTheme.colorScheme.onBackground,
-            )
-        if (summary != null) {
-            Text(
-                text = summary,
-                style = MiuixTheme.textStyles.footnote1,
-                color =
-                    if (error) MiuixTheme.colorScheme.error
-                    else MiuixTheme.colorScheme.onBackgroundVariant,
-            )
+            if (error != null)
+                SmallNote(
+                    error,
+                    Modifier.padding(horizontal = DialogContentPadding).padding(bottom = 4.dp),
+                    error = true,
+                )
         }
     }
 }
