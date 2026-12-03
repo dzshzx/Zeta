@@ -570,7 +570,7 @@ internal fun EnvInstallScreen(
             }
         }
         installer.error?.let { message ->
-            item(key = "error") { Notice(message, error = true) }
+            item(key = "error") { FooterHint(message, summaryColor = MiuixTheme.colorScheme.error) }
         }
         item(key = "actions") {
             InstallActions(
@@ -746,7 +746,9 @@ internal fun LoginScreen(
             LoginState.Idle,
             is LoginState.Failed -> {
                 if (state is LoginState.Failed)
-                    item(key = "failed") { Notice(state.message, error = true) }
+                    item(key = "failed") {
+                        FooterHint(state.message, summaryColor = MiuixTheme.colorScheme.error)
+                    }
                 item(key = "start") {
                     Buttons {
                         PrimaryButton(
@@ -761,7 +763,8 @@ internal fun LoginScreen(
                     }
                 }
             }
-            LoginState.Starting -> item(key = "starting") { Notice(Strings.setupLoginPreparing()) }
+            LoginState.Starting ->
+                item(key = "starting") { FooterHint(Strings.setupLoginPreparing()) }
             is LoginState.WaitingCode,
             LoginState.Verifying ->
                 loginCodeItems(
@@ -778,7 +781,7 @@ internal fun LoginScreen(
                     onSubmit = { flow.submit(code) },
                 )
             LoginState.Done -> {
-                item(key = "done") { Notice(Strings.setupLoginSuccess()) }
+                item(key = "done") { FooterHint(Strings.setupLoginSuccess()) }
                 item(key = "finish") {
                     Buttons { PrimaryButton(text = Strings.setupFinish(), onClick = leave) }
                 }
@@ -895,7 +898,7 @@ private fun LazyListScope.loginCodeItems(
         }
     }
     (state as? LoginState.WaitingCode)?.notice?.let {
-        item(key = "notice") { Notice(it, error = true) }
+        item(key = "notice") { FooterHint(it, summaryColor = MiuixTheme.colorScheme.error) }
     }
     item(key = "submit") {
         Buttons {
@@ -916,13 +919,6 @@ private fun openLoginPage(context: Context, url: String) {
             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
         )
     }
-}
-
-/** 一段说明或报错，放在卡片之间。 */
-@Composable
-private fun Notice(text: String, error: Boolean = false) {
-    if (error) FooterHint(summary = text, summaryColor = MiuixTheme.colorScheme.error)
-    else FooterHint(summary = text)
 }
 
 @Composable
