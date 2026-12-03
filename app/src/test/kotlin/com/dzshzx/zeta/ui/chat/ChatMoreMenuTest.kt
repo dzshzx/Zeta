@@ -14,6 +14,7 @@ import com.dzshzx.zeta.core.Occupant
 import com.dzshzx.zeta.core.SessionSummary
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.awaitCore
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.core
 import com.dzshzx.zeta.core.hub.FakeSessionBridge
 import com.dzshzx.zeta.core.hub.SessionRef
@@ -199,7 +200,7 @@ class ChatMoreMenuTest : ShotTest() {
             )
         }
         val cpu = hasContentDescription(Strings.chatDeviceLoadCpu(42))
-        compose.waitUntil(10_000) { compose.onAllNodes(cpu).fetchSemanticsNodes().isNotEmpty() }
+        awaitMain { compose.onAllNodes(cpu).fetchSemanticsNodes().isNotEmpty() }
         compose.onAllNodes(cpu).assertCountEquals(1)
     }
 }

@@ -16,6 +16,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.FakeCore
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.claude.ClaudeDefaults
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.shots.Fixtures
@@ -87,7 +88,7 @@ class AppPagesTest {
 
     /** 等到 [text] 出现（[present]）或没了。 */
     private fun await(text: String, present: Boolean = true) =
-        compose.waitUntil(5_000) { shown(text) == present }
+        awaitMain(5_000) { shown(text) == present }
 
     /** 只有 [page] 这页的字在：确认最上面是它，[closed] 里那些页已经关掉了。 */
     private fun on(page: String, vararg closed: String) {
