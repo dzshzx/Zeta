@@ -77,7 +77,10 @@ class MainActivity : ComponentActivity() {
         }
         acceptShared(intent)
         // 界面重建时 intent 还是原来那个，不再切一次
-        if (savedInstanceState == null) acceptConversation(intent)
+        if (savedInstanceState == null) {
+            acceptConversation(intent)
+            acceptNewChat(intent)
+        }
         SettingsLink.accept(intent)
         setContent {
             val dark = hub.darkTheme ?: isSystemInDarkTheme()
@@ -108,6 +111,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         acceptShared(intent)
         acceptConversation(intent)
+        acceptNewChat(intent)
         SettingsLink.accept(intent)
     }
 
@@ -116,6 +120,14 @@ class MainActivity : ComponentActivity() {
         val key = intent?.getStringExtra(EXTRA_CONVERSATION) ?: return
         intent.removeExtra(EXTRA_CONVERSATION)
         hub.openConversation(key)
+        conversationRequests++
+    }
+
+    /** 带 [EXTRA_NEW_CHAT] 打开：开一个空的新对话、关掉盖在聊天页上的页面，同顶栏菜单里的「新对话」（仪器测试收尾时用它开新对话）。 */
+    private fun acceptNewChat(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_NEW_CHAT, false) != true) return
+        intent.removeExtra(EXTRA_NEW_CHAT)
+        hub.startNew()
         conversationRequests++
     }
 
@@ -129,6 +141,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_CONVERSATION = "com.dzshzx.zeta.extra.CONVERSATION"
+        private const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
         private const val CONVERSATION_SCHEME = "zeta-conversation"
 
         private var live = WeakReference<MainActivity>(null)

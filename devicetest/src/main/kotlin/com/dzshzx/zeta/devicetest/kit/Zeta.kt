@@ -14,6 +14,9 @@ object Zeta {
     const val ACTIVITY = "com.dzshzx.zeta.ui.MainActivity"
     const val DATA = "/data/user/0/$PKG"
 
+    /** 带上它（布尔 true）打开测试版：开一个空的新对话（MainActivity.acceptNewChat）。 */
+    private const val EXTRA_NEW_CHAT = "com.dzshzx.zeta.extra.NEW_CHAT"
+
     /** 空的新对话上的开场白。 */
     const val GREETING = "有什么可以帮你？"
 
@@ -45,30 +48,21 @@ object Zeta {
     }
 
     /**
-     * 在聊天页上开一个空的新对话（顶栏「更多」› 「新对话」），等开场白出来。不在聊天页时（开着设置、菜单等）先按返回键退回聊天页， 最多按 3 次。
-     *
-     * 点「更多」前等测试版的窗口拿到输入焦点：从别的应用底下拉回前台时，控件已经读得到，窗口还在切换，这时点下去会丢（菜单不出来）。 点了菜单还没出来就再点，最多 3 次。
+     * 开一个空的新对话，等开场白出来：带 NEW_CHAT 的 Intent 打开测试版（同顶栏菜单里的「新对话」，盖在聊天页上的页面一并关掉；没在前台时拉到前台）。
+     * 开场白没出来（盖着对话框、弹出菜单，Intent 收不掉）就按一下返回键再来，最多 3 次。新对话共用一份草稿：上个测试没发出去的字会留在输入框里，清掉。
      */
     fun newChat() {
-        val more = { Device.ui.findObject(By.displayId(0).pkg(PKG).desc("更多")) }
-        val newChat = { Device.ui.findObject(By.displayId(0).pkg(PKG).text("新对话")) }
-        for (i in 1..3) {
-            if (more() != null) break
-            Device.back()
-            within("按返回键后回到聊天页", 2_000) { more() != null }
-        }
-        waitUntil("测试版的窗口拿到输入焦点", 5_000) { focusedWindow() == "$PKG/$ACTIVITY" }
         val opened =
             (1..3).any {
-                waitFor("聊天页顶栏的「更多」", 5_000) { more() }.tap("更多")
-                within("菜单里的「新对话」", 2_000) { newChat() != null }
+                if (it > 1) Device.back()
+                Device.sh(
+                    "am start -W --user 0 --display 0 -n $PKG/$ACTIVITY --ez $EXTRA_NEW_CHAT true >/dev/null",
+                )
+                within("新对话的开场白", 3_000) {
+                    Device.ui.hasObject(By.displayId(0).pkg(PKG).text(GREETING))
+                }
             }
-        if (!opened) throw AssertionError("点了 3 次「更多」，菜单里的「新对话」没出来")
-        waitFor("菜单里的「新对话」", 2_000) { newChat() }.tap("新对话")
-        waitUntil("新对话的开场白", 10_000) {
-            Device.ui.hasObject(By.displayId(0).pkg(PKG).text(GREETING))
-        }
-        // 新对话共用一份草稿：上个测试没发出去的字会留在这里，清掉
+        if (!opened) throw AssertionError("开不出新对话：按了两次返回键也没等到开场白")
         if (!composer().text.isNullOrEmpty()) composer().text = ""
         waitUntil("空的新对话（开场白、输入框是空的）", 5_000) { Clean.onEmptyChat() }
     }
