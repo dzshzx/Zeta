@@ -83,34 +83,39 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
     var path: String? = null
         private set
 
-    private fun find(): String? {
-        val hosts = Zeta.hosts
-        return Device.run(
-                """
-                set -- ${'$'}(find $hosts -mindepth 2 -maxdepth 2 -name out.jsonl -newer $since 2>/dev/null)
-                [ ${'$'}# -gt 0 ] || exit 0
-                set -- ${'$'}(grep -l '"fake_claude":true' "${'$'}@")
-                [ ${'$'}# -gt 0 ] || exit 0
-                answered=${'$'}(grep -l '"type":"result"' "${'$'}@")
-                [ -z "${'$'}answered" ] || set -- ${'$'}answered
-                ls -t "${'$'}@" | head -n 1
-                """
-                    .trimIndent(),
-            )
-            .out
-            .trim()
-            .ifEmpty { null }
+    /**
+     * 日志里带 `"type":"<type>"` 的各行，一条 shell 读完：已经认定的日志里有这种行就直接读它；还没有时重新找一遍日志（[path] 跟着换）再读。 找的规则见类说明。
+     */
+    private fun read(type: String): List<JSONObject> {
+        val pattern = "'\"type\":\"$type\"'"
+        val lines =
+            Device.run(
+                    """
+                    p=${path.orEmpty()}
+                    if [ -z "${'$'}p" ] || ! grep -q $pattern "${'$'}p"; then
+                      set -- ${'$'}(find ${Zeta.hosts} -mindepth 2 -maxdepth 2 -name out.jsonl -newer $since 2>/dev/null)
+                      [ ${'$'}# -gt 0 ] && set -- ${'$'}(grep -l '"fake_claude":true' "${'$'}@")
+                      if [ ${'$'}# -gt 0 ]; then
+                        answered=${'$'}(grep -l '"type":"result"' "${'$'}@")
+                        [ -z "${'$'}answered" ] || set -- ${'$'}answered
+                        p=${'$'}(ls -t "${'$'}@" | head -n 1)
+                      fi
+                    fi
+                    [ -n "${'$'}p" ] || exit 0
+                    echo "@@path ${'$'}p"
+                    grep $pattern "${'$'}p"
+                    true
+                    """
+                        .trimIndent(),
+                )
+                .out
+                .lines()
+        lines.firstOrNull { it.startsWith("@@path ") }?.let { path = it.removePrefix("@@path ") }
+        return lines.filter { it.startsWith("{") }.map(::JSONObject)
     }
 
-    /** 日志里带 `"type":"<type>"` 的各行（工具结果 tool_result 在 user 消息里面，也认得出）。 */
-    fun lines(type: String): List<JSONObject> {
-        val log = path ?: return emptyList()
-        return Device.run("grep '\"type\":\"$type\"' $log")
-            .out
-            .lines()
-            .filter { it.isNotBlank() }
-            .map(::JSONObject)
-    }
+    /** 日志里带 `"type":"<type>"` 的各行（工具结果 tool_result 在 user 消息里面，也认得出）。还没认定日志时先找。 */
+    fun lines(type: String): List<JSONObject> = read(type)
 
     /** 等到第 [n] 轮结束（日志里第 n 个 result），返回那一行。 */
     fun awaitResult(n: Int, timeoutMs: Long): JSONObject =
@@ -119,22 +124,16 @@ class FakeLog(private val since: String = ZetaRule.MARK) {
             timeoutMs,
             300,
         ) {
-            val results =
-                lines("result").ifEmpty {
-                    path = find()
-                    lines("result")
-                }
-            results.getOrNull(n - 1)
+            read("result").getOrNull(n - 1)
         }
 
     /** 这次对话的全部工具结果（tool_result），按先后。 */
     fun toolResults(): List<JSONObject> = lines("tool_result")
 
-    /** 等日志里出现第一行带 `"type":"<type>"` 的（比如一轮还没答完时的 assistant），返回那一行。还没找到日志时每次都重新找。 */
+    /** 等日志里出现第一行带 `"type":"<type>"` 的（比如一轮还没答完时的 assistant），返回那一行。 */
     fun awaitLine(type: String, timeoutMs: Long): JSONObject =
         waitFor("假 Claude 日志里的 $type（日志：${path ?: "还没找到"}）", timeoutMs, 300) {
-            path = find() ?: path
-            lines(type).firstOrNull()
+            read(type).firstOrNull()
         }
 
     /** 托管这次对话的进程（假 Claude）的进程号，记在日志所在目录的 pid 文件里；还没找到日志或没有这个文件时为 null。 */
