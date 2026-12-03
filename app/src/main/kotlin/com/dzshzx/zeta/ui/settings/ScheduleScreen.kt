@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.ConversationHub
@@ -41,6 +40,7 @@ import com.dzshzx.zeta.core.schedule.TaskDraft
 import com.dzshzx.zeta.core.schedule.TaskRun
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.i18n.UiLanguage
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
@@ -59,7 +59,6 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
-import com.dzshzx.zeta.ui.components.statusTextColor
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -144,17 +143,13 @@ internal fun ScheduleScreen(
     ) {
         if (!exactAlarms) {
             item(key = "alarm") {
-                PreferenceGroup {
-                    item {
-                        PermissionFixRow(
-                            hub,
-                            PermissionId.ExactAlarm,
-                            Strings.settingsScheduleExactAlarmMissing(),
-                            Strings.settingsScheduleExactAlarmReason(),
-                            statusTextColor(StatusTone.Warning),
-                        )
-                    }
-                }
+                PermissionFixNotice(
+                    hub,
+                    PermissionId.ExactAlarm,
+                    Strings.settingsScheduleExactAlarmMissing(),
+                    Strings.settingsScheduleExactAlarmReason(),
+                    StatusTone.Warning,
+                )
             }
         }
         item(key = "tasks") {
@@ -708,36 +703,39 @@ internal fun runNowSummary(running: Boolean, onlyOnChange: Boolean, runMessage: 
         else -> runMessage ?: Strings.settingsScheduleRunNowHint()
     }
 
-/** 一项权限没给时列表顶上的那一行：点了先试 root，没 root 或没改成就打开系统设置。 [reason] 是缺了它的后果，后面接“点这里…”。 */
+/** 一项权限没给时列表顶上的提示块：点了先试 root，没 root 或没改成就打开系统设置。 [reason] 是缺了它的后果，后面接“点这里…”；[tone] 是有多要紧。 */
 @Composable
-internal fun PermissionFixRow(
+internal fun PermissionFixNotice(
     hub: ConversationHub,
     id: PermissionId,
     title: String,
     reason: String,
-    titleColor: Color,
+    tone: StatusTone,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var granting by remember { mutableStateOf(false) }
     val root = hub.environment.setup != SetupState.NoRoot
-    BasicComponent(
-        title = title,
+    ListNotice(
+        text = title,
+        tone = tone,
         summary =
             when {
                 granting -> Strings.commonGranting()
                 root -> Strings.settingsScheduleFixViaRoot(reason)
                 else -> Strings.settingsScheduleFixInSettings(reason)
             },
-        titleColor = BasicComponentDefaults.titleColor(color = titleColor),
-        enabled = !granting,
-        onClick = {
-            granting = true
-            scope.launch {
-                fixPermission(context, id, tryRoot = root)
-                granting = false
-            }
-        },
+        onClick =
+            if (granting) null
+            else {
+                {
+                    granting = true
+                    scope.launch {
+                        fixPermission(context, id, tryRoot = root)
+                        granting = false
+                    }
+                }
+            },
     )
 }
 
@@ -828,24 +826,17 @@ internal fun LastRunRow(
                 }
                 ?.let { " · " + it }
                 .orEmpty()
-    val summaryColor =
-        if (run.outcome == RunOutcome.Failed) {
-            BasicComponentDefaults.summaryColor(color = MiuixTheme.colorScheme.error)
-        } else {
-            BasicComponentDefaults.summaryColor()
-        }
     if (session != null) {
         ArrowPreference(
             title = title,
             summary = summary,
-            summaryColor = summaryColor,
             onClick = {
                 hub.openConversation(session)
                 onOpenConversation()
             },
         )
     } else {
-        BasicComponent(title = title, summary = summary, summaryColor = summaryColor)
+        BasicComponent(title = title, summary = summary)
     }
 }
 

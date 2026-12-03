@@ -18,19 +18,19 @@ import com.dzshzx.zeta.core.RelayDraft
 import com.dzshzx.zeta.core.RelayModel
 import com.dzshzx.zeta.i18n.CoreStrings
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ListNotice
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PageDialog
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 中转编辑页上「获取模型列表」那一摊：拉取中、拉到的列表（弹出来挑）、没成的原因。 */
 private class ModelFetch {
@@ -162,7 +162,7 @@ internal fun RelayScreen(
         }
         editor.notice?.let { text ->
             item(key = "problem") {
-                FooterHint(summary = text, summaryColor = MiuixTheme.colorScheme.error)
+                ListNotice(text, StatusTone.Error)
             }
         }
         original?.let { relay ->

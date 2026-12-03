@@ -1,6 +1,8 @@
 package com.dzshzx.zeta.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,8 +40,8 @@ fun Modifier.noticeSurface(accent: Color, isDark: Boolean, cornerRadius: Dp): Mo
         )
 
 /**
- * 提示块：页面上一句要留意的话（告警、出错、功能用不了）。[tone] 决定图标和底色，正文始终用默认字色，保证读得清。 [onClick] 不为空时整块可点，行尾带箭头。
- * 中性和停用没有要强调的颜色，底用普通的分组卡。
+ * 提示块：页面上一句要留意的话（告警、出错、功能用不了）。[tone] 决定图标和底色，正文始终用默认字色，保证读得清；[summary] 是下面小一号的补充说明
+ * （后果、怎么处理）。[onClick] 不为空时整块可点，行尾带箭头。中性和停用没有要强调的颜色，底用普通的分组卡。分组卡片里的一行用 NoticeRow。
  */
 @Composable
 fun NoticeBlock(
@@ -47,6 +49,7 @@ fun NoticeBlock(
     tone: StatusTone,
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    summary: String? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val plain = tone == StatusTone.Neutral || tone == StatusTone.Disabled
@@ -69,12 +72,16 @@ fun NoticeBlock(
             tint = statusColor(tone),
         )
         Spacer(Modifier.width(10.dp))
-        Text(
-            text = text,
-            style = MiuixTheme.textStyles.body2,
-            color = colors.onSurface,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(text = text, style = MiuixTheme.textStyles.body2, color = colors.onSurface)
+            if (summary != null) {
+                Text(
+                    text = summary,
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onSurfaceVariantSummary,
+                )
+            }
+        }
         if (onClick != null) {
             Spacer(Modifier.width(8.dp))
             Icon(
@@ -87,7 +94,25 @@ fun NoticeBlock(
     }
 }
 
-private fun noticeIcon(tone: StatusTone): ImageVector =
+/** 放在页面列表里的提示块：左右和分组卡片对齐，下面留出和下一组的间距。页面上单独一句告警或出错（保存没成、这一步失败的原因、功能用不了）都用它， 不用带颜色的说明文字。 */
+@Composable
+fun ListNotice(
+    text: String,
+    tone: StatusTone,
+    summary: String? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    NoticeBlock(
+        text = text,
+        tone = tone,
+        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
+        onClick = onClick,
+        summary = summary,
+    )
+}
+
+/** 各种语气的提示用的图标：提示块和分组卡片里的提示行共用。 */
+fun noticeIcon(tone: StatusTone): ImageVector =
     when (tone) {
         StatusTone.Error -> MiuixSymbolIcons.Report
         StatusTone.Warning,

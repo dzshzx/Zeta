@@ -55,6 +55,7 @@ import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -226,19 +227,13 @@ internal fun NotifyTriggerScreen(
 /** 还没有通知使用权：规则不会触发（有开着的规则时标红）。 */
 @Composable
 private fun ListenerMissing(hub: ConversationHub, rules: List<NotifyRule>) {
-    PreferenceGroup {
-        item {
-            PermissionFixRow(
-                hub,
-                PermissionId.NotificationListener,
-                Strings.notifyListenerMissing(),
-                Strings.notifyListenerMissingSummary(),
-                statusTextColor(
-                    if (rules.any { it.enabled }) StatusTone.Error else StatusTone.Warning,
-                ),
-            )
-        }
-    }
+    PermissionFixNotice(
+        hub,
+        PermissionId.NotificationListener,
+        Strings.notifyListenerMissing(),
+        Strings.notifyListenerMissingSummary(),
+        if (rules.any { it.enabled }) StatusTone.Error else StatusTone.Warning,
+    )
 }
 
 /** 规则一览：每条一行开关，点进去编辑。 */
@@ -752,10 +747,10 @@ private fun RuleRiskRow(harness: String, mode: String, allowAll: Boolean) {
     val riskSummary =
         if (!allowAllOn && mode == "acceptEdits") Strings.notifyRiskEdits()
         else Strings.notifyRiskAll()
-    BasicComponent(
+    NoticeRow(
         title = Strings.notifyModeRisk(riskLabel),
+        tone = StatusTone.Warning,
         summary = riskSummary,
-        titleColor = BasicComponentDefaults.titleColor(color = statusTextColor(StatusTone.Warning)),
     )
 }
 

@@ -24,7 +24,9 @@ import com.dzshzx.zeta.core.claude.Subagent
 import com.dzshzx.zeta.core.claude.SubagentDraft
 import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -398,7 +400,7 @@ private fun AgentEditor(
         }
         error?.let {
             item(key = "error") {
-                FooterHint(summary = it, summaryColor = MiuixTheme.colorScheme.error)
+                ListNotice(it, StatusTone.Error)
             }
         }
         // 保存按钮灰着的时候说一下缺什么

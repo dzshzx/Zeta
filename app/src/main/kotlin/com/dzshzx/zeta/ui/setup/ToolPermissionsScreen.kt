@@ -32,13 +32,16 @@ import com.dzshzx.zeta.core.clipLine
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.phone.PhoneToolCatalog
 import com.dzshzx.zeta.phone.PhoneTools
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -241,17 +244,18 @@ internal fun ToolPermissionsScreen(
     ) {
         // 这页只管规则；默认权限模式在这台主机的页面上，和默认模型、思考强度一起在「新对话默认」里
         item(key = "semantics") {
-            FooterHint(
-                summary =
-                    Strings.setupToolPermIntro(PermissionSemantics) +
-                        (loadError?.let { "\n\n" + Strings.setupToolPermLoadFailedDetail(it) }
-                            ?: ""),
-            )
+            FooterHint(Strings.setupToolPermIntro(PermissionSemantics))
         }
+        loadError?.let { error ->
+            item(key = "load-error") {
+                LoadErrorNotice(error, stale = current != null) { reloads++ }
+            }
+        }
+        // 一次也没读出来时，上面那一行已经说了，下面各组不再各写一遍
+        if (current == null && loadError != null) return@MiuixPage
         item(key = "builtin") {
             BuiltinToolsGroup(
                 view = current,
-                loadError = loadError,
                 editable = editable,
                 showMore = showMore,
                 onShowMore = { showMore = true },
@@ -277,12 +281,11 @@ internal fun ToolPermissionsScreen(
             )
         }
         item(key = "mcp") {
-            McpServersGroup(current?.servers, loadError, onOpen = { detail = it })
+            McpServersGroup(current?.servers, onOpen = { detail = it })
         }
         item(key = "rules") {
             RulesGroup(
                 view = current,
-                loadError = loadError,
                 editable = editable,
                 onMove = { rule, b ->
                     apply { replacePermissionRule(it, rule, PermissionRule(b, rule.rule)) }
@@ -320,7 +323,6 @@ private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft)
 @Composable
 private fun BuiltinToolsGroup(
     view: PermissionsView?,
-    loadError: String?,
     editable: Boolean,
     showMore: Boolean,
     onShowMore: () -> Unit,
@@ -329,9 +331,7 @@ private fun BuiltinToolsGroup(
 ) {
     PreferenceGroup(title = Strings.setupToolPermBuiltin()) {
         if (view == null) {
-            item {
-                if (loadError == null) LoadingRow() else EmptyRow(Strings.setupToolPermCantRead())
-            }
+            item { LoadingRow() }
             return@PreferenceGroup
         }
         item {
@@ -449,16 +449,26 @@ private fun McpToolRow(
 }
 
 /** 「MCP 服务器」一组：配置里的每个服务器（同名的只列一次）和它整体的设置，点进去按工具设。 */
+/** 规则读不出来：一次也没读到时是卡片里带重试的一行；已经有内容、只是重读没成时，在内容上面放一句提示。 */
+@Composable
+private fun LoadErrorNotice(error: String, stale: Boolean, onRetry: () -> Unit) {
+    if (stale) {
+        ListNotice(Strings.setupToolPermLoadFailedDetail(error), StatusTone.Error)
+    } else {
+        PreferenceGroup {
+            item { ErrorRow(Strings.setupToolPermCantRead(), summary = error, onRetry = onRetry) }
+        }
+    }
+}
+
 @Composable
 private fun McpServersGroup(
     servers: List<ServerView>?,
-    loadError: String?,
     onOpen: (ServerView) -> Unit,
 ) {
     PreferenceGroup(title = Strings.setupMcpTitle()) {
         when {
-            servers == null && loadError == null -> item { LoadingRow() }
-            servers == null -> item { EmptyRow(Strings.setupToolPermCantRead()) }
+            servers == null -> item { LoadingRow() }
             servers.isEmpty() -> item { EmptyRow(Strings.setupToolPermNoServers()) }
             else ->
                 servers.forEach { server ->
@@ -483,7 +493,6 @@ private fun McpServersGroup(
 @Composable
 private fun RulesGroup(
     view: PermissionsView?,
-    loadError: String?,
     editable: Boolean,
     onMove: (PermissionRule, PermissionBehavior) -> Unit,
     onEdit: (PermissionRule) -> Unit,
@@ -494,8 +503,7 @@ private fun RulesGroup(
         footer = Strings.setupToolPermRulesFooter(),
     ) {
         when {
-            view == null && loadError == null -> item { LoadingRow() }
-            view == null -> item { EmptyRow(Strings.setupToolPermCantRead()) }
+            view == null -> item { LoadingRow() }
             view.rules.isEmpty() ->
                 item {
                     EmptyRow(

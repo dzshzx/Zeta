@@ -52,9 +52,12 @@ import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
 import com.dzshzx.zeta.ui.components.miuix.CardListSegment
+import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -231,6 +234,7 @@ internal fun LinuxFilesScreen(hub: ConversationHub, onBack: () -> Unit) {
                     )
                 },
                 onExport = export,
+                onReload = { reload++ },
             )
         }
     }
@@ -365,12 +369,14 @@ private fun LazyListScope.browserItems(
     onNavigate: (String) -> Unit,
     onOpen: (String, LinuxEntry) -> Unit,
     onExport: (String, LinuxEntry) -> Unit,
+    onReload: () -> Unit,
 ) {
     val parent = LinuxFiles.parent(path)
     val entries = (listing as? LinuxListing.Entries)?.entries.orEmpty()
     // 上级目录和各项连成一张卡片；项目可能很多，所以逐项放进列表，不用 PreferenceGroup
     val offset = if (parent != null) 1 else 0
-    val count = offset + entries.size
+    // 正在读、读不出、空目录时，卡片里上级目录下面是说明这件事的一行
+    val count = offset + maxOf(entries.size, 1)
     if (parent != null) {
         item(key = "..") {
             CardListSegment(index = 0, count = count) {
@@ -384,14 +390,23 @@ private fun LazyListScope.browserItems(
         }
     }
     when (listing) {
-        null -> item(key = "loading") { LoadingPlaceholder() }
+        null ->
+            item(key = "loading") {
+                CardListSegment(index = offset, count = count) { LoadingRow() }
+            }
         is LinuxListing.Failed ->
             item(key = "error") {
-                FooterHint(listing.message, summaryColor = MiuixTheme.colorScheme.error)
+                CardListSegment(index = offset, count = count) {
+                    ErrorRow(listing.message, onRetry = onReload)
+                }
             }
         is LinuxListing.Entries -> {
             if (entries.isEmpty())
-                item(key = "empty") { FooterHint(Strings.setupLinuxFilesEmpty()) }
+                item(key = "empty") {
+                    CardListSegment(index = offset, count = count) {
+                        EmptyRow(Strings.setupLinuxFilesEmpty())
+                    }
+                }
             // 名字里有非 UTF-8 字节的会被替换成同样的字符，可能重名，键里带上序号
             itemsIndexed(entries, key = { index, entry -> "e$index:" + entry.name }) { index, entry
                 ->
@@ -452,9 +467,7 @@ private fun LazyListScope.previewItems(
     when (content) {
         null -> item(key = "loading") { LoadingPlaceholder() }
         is LinuxPreview.Failed ->
-            item(key = "error") {
-                FooterHint(content.message, summaryColor = MiuixTheme.colorScheme.error)
-            }
+            item(key = "error") { PreferenceGroup { item { ErrorRow(content.message) } } }
         is LinuxPreview.Binary ->
             item(key = "binary") { FooterHint(Strings.setupLinuxFilesBinary()) }
         is LinuxPreview.Text -> {

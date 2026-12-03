@@ -29,14 +29,13 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.KeepQuotaCurrent
 import com.dzshzx.zeta.ui.chat.QuotaWindows
 import com.dzshzx.zeta.ui.chat.severityColor
+import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.SlideInPage
+import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -44,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.RowEndIconButton
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.setup.LoginScreen
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -219,10 +219,7 @@ internal fun AccountsScreen(
             }
             service.problem?.let { problem ->
                 item(key = "problem") {
-                    FooterHint(
-                        summary = problem,
-                        summaryColor = MiuixTheme.colorScheme.error,
-                    )
+                    ListNotice(problem, StatusTone.Error)
                 }
             }
         }
@@ -444,12 +441,10 @@ private fun RelaysGroup(
                     endActions = {
                         if (relay.current)
                             PreferenceValue(Strings.commonCurrent(), clickable = false)
-                        FlatIconButton(
-                            icon = MiuixSymbolIcons.Edit,
-                            contentDescription = Strings.settingsRelaysEdit(relay.name),
-                            size = IconButtonSize.Medium,
+                        RowEndIconButton(
+                            MiuixSymbolIcons.Edit,
+                            Strings.settingsRelaysEdit(relay.name),
                             enabled = enabled,
-                            tint = MiuixTheme.colorScheme.onBackgroundVariant,
                         ) {
                             onEdit(relay)
                         }

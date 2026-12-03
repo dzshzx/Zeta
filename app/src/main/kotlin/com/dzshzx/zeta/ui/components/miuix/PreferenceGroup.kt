@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.components.miuix
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -11,14 +12,15 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.takeOrElse
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
+import com.dzshzx.zeta.ui.components.noticeIcon
 import com.dzshzx.zeta.ui.components.statusColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
@@ -81,18 +83,14 @@ internal fun GroupFrame(
 
 /**
  * 直接放在页面底板上的一段说明：卡片下面、列表末尾、页顶副标题（照 Eta 的 FooterHint）。成句的说明要读得清，颜色用 onSurfaceVariantSummary；偏淡的
- * onBackgroundVariant 只留给分组小标题这类短标签。卡片、对话框、面板里的小号说明用 [SmallNote]。出错时给 [summaryColor]。
+ * onBackgroundVariant 只留给分组小标题这类短标签。卡片、对话框、面板里的小号说明用 [SmallNote]。出错或告警不用它染色，用提示块 ListNotice。
  */
 @Composable
-fun FooterHint(
-    summary: String,
-    modifier: Modifier = Modifier,
-    summaryColor: Color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-) {
+fun FooterHint(summary: String, modifier: Modifier = Modifier) {
     Text(
         text = summary,
         style = MiuixTheme.textStyles.body2,
-        color = summaryColor,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier = modifier.fillMaxWidth().padding(horizontal = 28.dp).padding(bottom = 12.dp),
     )
 }
@@ -112,36 +110,71 @@ fun EmptyRow(title: String, summary: String? = null) {
 }
 
 /**
- * 分组卡片里某一块读不出来时的一行（目录列表、配置、日志没取到，页面别的部分照常可用）：行首一个出错色的图标（和提示块 NoticeBlock 出错时同一个），标题 [title]
- * 是出了什么事，[summary] 是补充说明， 行尾是重试 [onRetry]。标题和说明用默认字色。整个页面都没内容时用 [PageMessage]。放在 [PreferenceGroup]
- * 的 `item { }` 里。
+ * 分组卡片里一句要留意的话（和别的行在同一张卡片里的告警、风险说明）：行首是 [tone] 色的图标（和提示块 NoticeBlock 同一套），标题和说明用默认字色。 单独放在页面上的用
+ * NoticeBlock。放在 [PreferenceGroup] 的 `item { }` 里。
  */
 @Composable
-fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = null) {
+fun NoticeRow(
+    title: String,
+    tone: StatusTone,
+    summary: String? = null,
+    onClick: (() -> Unit)? = null,
+    endActions: (@Composable RowScope.() -> Unit)? = null,
+) {
     BasicComponent(
         title = title,
         summary = summary,
-        startAction = {
-            Icon(
-                imageVector = MiuixSymbolIcons.Report,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = statusColor(StatusTone.Error),
-            )
-        },
+        startAction = { NoticeIcon(tone) },
+        endActions = endActions,
+        onClick = onClick,
+    )
+}
+
+/** 行首的提示图标：和别的行的行首图标 [SettingsIcon] 一样大，颜色跟 [tone]。标题、说明另有内容的行（新版本一行出错时）直接放它。 */
+@Composable
+fun NoticeIcon(tone: StatusTone) {
+    SettingsIcon(noticeIcon(tone), tint = statusColor(tone))
+}
+
+/**
+ * 分组卡片里某一块读不出来时的一行（目录列表、配置、日志没取到，页面别的部分照常可用）：出错的 [NoticeRow]，标题 [title] 是出了什么事，[summary]
+ * 是补充说明，行尾是重试 [onRetry]。整个页面都没内容时用 [PageMessage]。放在 [PreferenceGroup] 的 `item { }` 里。
+ */
+@Composable
+fun ErrorRow(title: String, summary: String? = null, onRetry: (() -> Unit)? = null) {
+    NoticeRow(
+        title = title,
+        tone = StatusTone.Error,
+        summary = summary,
         endActions =
             onRetry?.let { retry ->
                 {
-                    FlatIconButton(
-                        icon = MiuixSymbolIcons.Refresh,
-                        contentDescription = Strings.commonRetry(),
-                        size = IconButtonSize.Medium,
-                        // 按钮比图标四周各大 8dp：往右挪回去，图标的右缘和别的行行尾的内容对齐
-                        modifier = Modifier.offset(x = 8.dp),
+                    RowEndIconButton(
+                        MiuixSymbolIcons.Refresh,
+                        Strings.commonRetry(),
                         onClick = retry,
                     )
                 }
             },
+    )
+}
+
+/** 行尾的图标按钮（重试、编辑），放进行的 endActions。让出按钮外框比图标多的那一圈，图标的右缘和别的行行尾的内容对齐；图标用读得清的灰， 不抢标题。 */
+@Composable
+fun RowEndIconButton(
+    icon: ImageVector,
+    contentDescription: String,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    FlatIconButton(
+        icon = icon,
+        contentDescription = contentDescription,
+        size = IconButtonSize.Medium,
+        modifier = Modifier.offset(x = IconButtonSize.Medium.inset),
+        enabled = enabled,
+        tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+        onClick = onClick,
     )
 }
 
