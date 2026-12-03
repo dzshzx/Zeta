@@ -58,13 +58,17 @@ import com.dzshzx.zeta.ui.components.foldEnter
 import com.dzshzx.zeta.ui.components.foldExit
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.ErrorRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.MiuixTopBarStyle
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
+import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -100,17 +104,32 @@ internal fun <T> CoroutineScope.runConfig(block: () -> T, done: (Result<T>) -> U
 
 /**
  * 一页配置的读写状态：[value] 是读到的内容（还没读到时为 null），[working] 表示改动进行中，[notice] 是出错告知。读取和每次改动都返回整份新内容， 成功就替换
- * [value]。
+ * [value]。一次也没读出来时原因记在 [loadError]，卡片里显示出错行就地重试（[loadPendingItem]），不弹告知框。
  */
 @Stable
 internal class ConfigState<T>(private val scope: CoroutineScope) {
     var value by mutableStateOf<T?>(null)
     var working by mutableStateOf(false)
     var notice by mutableStateOf<ConfigNotice?>(null)
+    var loadError by mutableStateOf<String?>(null)
+    private var lastLoad: Pair<String, () -> T>? = null
 
-    /** 读取；失败时告知框标题用 [failTitle]。 */
+    /** 读取；已经读到过内容（刷新没成）时告知框标题用 [failTitle]。 */
     fun load(failTitle: String, op: () -> T) {
-        scope.runConfig(op) { res -> settle(res, failTitle) }
+        lastLoad = failTitle to op
+        loadError = null
+        scope.runConfig(op) { res ->
+            res.onSuccess { value = it }
+                .onFailure {
+                    if (value == null) loadError = it.problem()
+                    else notice = ConfigNotice(failTitle, it.problem())
+                }
+        }
+    }
+
+    /** 出错行上的重试：照上一次的读法再读一遍。 */
+    fun retry() {
+        lastLoad?.let { (title, op) -> load(title, op) }
     }
 
     /** 改动；进行中 [working] 为 true。 */
@@ -118,12 +137,11 @@ internal class ConfigState<T>(private val scope: CoroutineScope) {
         working = true
         scope.runConfig(op) { res ->
             working = false
-            settle(res, Strings.setupClaudeChangeFailed())
+            res.onSuccess { value = it }
+                .onFailure {
+                    notice = ConfigNotice(Strings.setupClaudeChangeFailed(), it.problem())
+                }
         }
-    }
-
-    private fun settle(res: Result<T>, failTitle: String) {
-        res.onSuccess { value = it }.onFailure { notice = ConfigNotice(failTitle, it.problem()) }
     }
 }
 
@@ -132,6 +150,43 @@ internal fun <T> rememberConfigState(): ConfigState<T> {
     val scope = rememberCoroutineScope()
     return remember { ConfigState(scope) }
 }
+
+/**
+ * 一组卡片在读到内容前的那一行：读取中是「正在读取…」，读不出来是出错行（[failTitle] 说读什么没成，[error] 是原因，行尾重试）。配置页读不出来都用它，
+ * 不弹告知框：页面别处照常，用户在这一行重试。
+ */
+internal fun PreferenceGroupScope.loadPendingItem(
+    error: String?,
+    failTitle: String,
+    onRetry: () -> Unit,
+) =
+    item(key = "load") {
+        if (error == null) LoadingRow() else ErrorRow(failTitle, summary = error, onRetry = onRetry)
+    }
+
+/**
+ * 一次读取的结果：读到了交给 [onValue]，原因清空（[onLoadError] 给 null）；没读出来时，一次也没读到过（[loaded] 为 false）把原因交给
+ * [onLoadError]，卡片里显示出错行就地重试（[loadPendingItem]），已经有内容（刷新没成）弹告知框 [onNotice]。
+ */
+internal fun <T> Result<T>.settleLoad(
+    loaded: Boolean,
+    failTitle: String,
+    onLoadError: (String?) -> Unit,
+    onNotice: (ConfigNotice) -> Unit,
+    onValue: (T) -> Unit,
+) {
+    onSuccess {
+        onValue(it)
+        onLoadError(null)
+    }
+    onFailure {
+        if (loaded) onNotice(ConfigNotice(failTitle, it.problem())) else onLoadError(it.problem())
+    }
+}
+
+/** 列表一组的标题：读到后在后面带上条数，还没读到时不写数。 */
+internal fun groupTitle(title: String, count: Int?): String =
+    count?.let { Strings.setupGroupCount(title, it) } ?: title
 
 internal fun Throwable.problem(): String =
     message?.takeIf { it.isNotBlank() } ?: Strings.setupClaudeFailed()
@@ -202,12 +257,16 @@ internal fun ConfigDocumentEditor(
     var conflict by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmLeave by remember { mutableStateOf(false) }
-    val dirty = !loading && draft != saved
+    // 读不出来时不给编辑：这时没有版本可比，保存会把原文件整个盖掉
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loads by remember { mutableStateOf(0) }
+    val dirty = !loading && loadError == null && draft != saved
     val bytes = remember(draft) { draft.toByteArray().size }
     val overLimit = bytes > MAX_DOCUMENT_BYTES
 
-    LaunchedEffect(path) {
+    LaunchedEffect(path, loads) {
         loading = true
+        loadError = null
         scope.runConfig({ client.read(path) }) { result ->
             result
                 .onSuccess {
@@ -216,7 +275,7 @@ internal fun ConfigDocumentEditor(
                     savedSha = it.baseSha()
                     mode = initialMode(it.content)
                 }
-                .onFailure { notice = ConfigNotice(Strings.setupClaudeLoadFailed(), it.problem()) }
+                .onFailure { loadError = it.problem() }
             loading = false
         }
     }
@@ -253,7 +312,7 @@ internal fun ConfigDocumentEditor(
         topBarStyle = MiuixTopBarStyle.Small,
         actions = {
             DocumentEditorMenu(
-                loading = loading,
+                loading = loading || loadError != null,
                 saving = saving,
                 canCopy = draft.isNotEmpty(),
                 wrapLines = wrap.isWrapped(mode),
@@ -276,21 +335,35 @@ internal fun ConfigDocumentEditor(
                     // 骨架已经给键盘让了位（已扣减键盘高度），这里只补键盘收起时的导航栏
                     .navigationBarsPadding(),
         ) {
-            DocumentCard(
-                fileLabel = fileLabel,
-                sizeLine = "${sizeText(bytes.toLong())} / 1 MiB",
-                overLimit = overLimit,
-                loading = loading,
-                mode = mode,
-                onModeChange = { mode = it },
-                content = draft,
-                placeholder = placeholder,
-                editable = !saving,
-                wrapPreviewCode = wrap.previewCode,
-                wrapEditor = wrap.editor,
-                onContentChange = { draft = it },
-                modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
-            )
+            val error = loadError
+            if (error != null) {
+                PreferenceGroup {
+                    item {
+                        ErrorRow(
+                            Strings.setupClaudeLoadFailed(),
+                            summary = error,
+                            onRetry = { loads++ },
+                        )
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+            } else {
+                DocumentCard(
+                    fileLabel = fileLabel,
+                    sizeLine = "${sizeText(bytes.toLong())} / 1 MiB",
+                    overLimit = overLimit,
+                    loading = loading,
+                    mode = mode,
+                    onModeChange = { mode = it },
+                    content = draft,
+                    placeholder = placeholder,
+                    editable = !saving,
+                    wrapPreviewCode = wrap.previewCode,
+                    wrapEditor = wrap.editor,
+                    onContentChange = { draft = it },
+                    modifier = Modifier.weight(1f).padding(horizontal = 16.dp),
+                )
+            }
             SaveBar(
                 visible = dirty || saving,
                 overLimit = overLimit,

@@ -35,7 +35,6 @@ import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.NoticeDialog
@@ -78,6 +77,7 @@ internal fun ClaudeAgentsScreen(
     val client = rememberConfigClient(hub, backend, harness)
     val scope = rememberCoroutineScope()
     var agents by remember { mutableStateOf<List<Subagent>?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
     var inspected by remember { mutableStateOf<Subagent?>(null) }
     var deleting by remember { mutableStateOf<Subagent?>(null) }
@@ -87,12 +87,20 @@ internal fun ClaudeAgentsScreen(
 
     LaunchedEffect(reloads, harness) {
         scope.runConfig({ client.agents() }) { result ->
-            result
-                .onSuccess { agents = it }
-                .onFailure { notice = ConfigNotice(Strings.setupAgentsLoadFailed(), it.problem()) }
+            result.settleLoad(
+                agents != null,
+                Strings.setupAgentsLoadFailed(),
+                onLoadError = { loadError = it },
+                onNotice = { notice = it },
+            ) {
+                agents = it
+            }
         }
     }
-    val reload: () -> Unit = { reloads++ }
+    val reload: () -> Unit = {
+        loadError = null
+        reloads++
+    }
     val desc = Harnesses.desc(harness)
 
     val shownAgent = rememberRetained(inspected)
@@ -156,11 +164,12 @@ internal fun ClaudeAgentsScreen(
         val list = agents
         item(key = "agents") {
             PreferenceGroup(
-                title = Strings.setupAgentsCustom(list?.size ?: 0),
+                title = groupTitle(Strings.setupAgentsCustom(), list?.size),
                 footer = Strings.setupAgentsCustomFooter(desc.agentsDir, desc.short),
             ) {
                 when {
-                    list == null -> item { LoadingRow() }
+                    list == null ->
+                        loadPendingItem(loadError, Strings.setupAgentsLoadFailed(), reload)
                     list.isEmpty() ->
                         item {
                             EmptyRow(
@@ -422,7 +431,7 @@ private fun missingFieldHint(name: String): String =
     if (!AgentName.matches(name.trim())) Strings.setupAgentsNameInvalid()
     else Strings.setupAgentsWhenMissing()
 
-/** 前言 effort 的选项：“跟随会话”是不写，沿用会话的思考强度。工具描述里没有 Subagent 思考强度的不显示这一行。 */
+/** 前言 effort 的选项：“跟随主对话”是不写，沿用主对话的思考强度。工具描述里没有 Subagent 思考强度的不显示这一行。 */
 private val EffortOptions: List<Pair<String, String>>
     get() = listOf("" to Strings.setupAgentsEffortFollow()) + EffortLevels
 
@@ -437,7 +446,12 @@ private fun AgentModelGroup(
     onEffortChange: (String) -> Unit,
 ) {
     // “默认”是不写 model：Claude Code 同样让它跟随主对话，只有设了环境变量 CLAUDE_CODE_SUBAGENT_MODEL 时改用那个模型
-    PreferenceGroup(footer = Strings.setupAgentsModelFooter()) {
+    PreferenceGroup(
+        footer =
+            if (desc.caps.subagentEffort)
+                Strings.setupAgentsModelFooter() + Strings.setupAgentsEffortFooter()
+            else Strings.setupAgentsModelFooter(),
+    ) {
         item {
             OptionDropdown(
                 title = Strings.setupAgentsModel(),

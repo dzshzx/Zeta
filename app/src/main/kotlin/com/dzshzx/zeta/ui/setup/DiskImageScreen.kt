@@ -86,7 +86,10 @@ internal fun DiskImageScreen(hub: ConversationHub, onBack: () -> Unit) {
                 item(key = "image") { ImageGroup(status) }
                 item(key = "maintain") { MaintainGroup(hub, image, status, ask) }
             }
-            status.convertible -> item(key = "convert") { ConvertGroup(image, ask) }
+            status.convertible ->
+                item(key = "convert") {
+                    ConvertGroup(hub, image, converting = status.op?.running == true, ask)
+                }
             else -> item(key = "none") { NoImageGroup() }
         }
         status
@@ -204,16 +207,27 @@ private fun MaintainGroup(
 
 /** 还是普通目录时：说明为什么要转，转成镜像。 */
 @Composable
-private fun ConvertGroup(image: DiskImageController, ask: (ImageAsk) -> Unit) {
+private fun ConvertGroup(
+    hub: ConversationHub,
+    image: DiskImageController,
+    converting: Boolean,
+    ask: (ImageAsk) -> Unit,
+) {
+    // 转换进行中时下面的进度一组就是它，不再放一组同名的
+    if (converting) return
+    // 为什么要转、转的时候会怎样都放在组下说明；有对话在进行、转不了时，第二段换成原因
     PreferenceGroup(
         title = Strings.setupImageConvertGroup(),
-        footer = Strings.setupImageConvertFooter(),
+        footer =
+            Strings.setupImageConvertSummary() +
+                "\n\n" +
+                if (hub.conversationsWorking) Strings.setupImageConvertChatRunning()
+                else Strings.setupImageConvertFooter(),
     ) {
         item { ValueRow(Strings.setupStatus(), Strings.setupImageDirectory()) }
         item {
             BasicComponent(
                 title = Strings.setupImageConvert(),
-                summary = Strings.setupImageConvertSummary(),
                 enabled = image.canStopDebian,
                 onClick = { ask(ImageAsk.Convert) },
             )
@@ -359,11 +373,11 @@ internal fun runningStepText(op: DiskImageOp, now: Long): String {
         .joinToString(" · ")
 }
 
-/** 安装向导里建磁盘镜像那一步的说明：在做哪一小步，再加 [runningStepText]。 */
+/** 安装向导里建磁盘镜像那一步的说明：第一行在做哪一小步，第二行是 [runningStepText]，和磁盘镜像页上那一步的说明一样。 */
 internal fun installImageText(op: DiskImageOp, now: Long): String =
     listOf(stepTitle(op.steps[op.stepIndex]), runningStepText(op, now))
         .filter { it.isNotEmpty() }
-        .joinToString(" · ")
+        .joinToString("\n")
 
 /** 每秒变一次的当前时刻（Unix 秒）：让显示的已用时间一直在走。 */
 @Composable internal fun nowSeconds(): Long = rememberNow(1_000) / 1000
@@ -378,8 +392,10 @@ internal fun clockText(seconds: Long): String {
 }
 
 private fun leftText(seconds: Long): String =
-    if (seconds < 60) Strings.setupImageLeftUnderMinute()
-    else Strings.setupImageLeftMinutes(((seconds + 59) / 60).toInt())
+    keepTogether(
+        if (seconds < 60) Strings.setupImageLeftUnderMinute()
+        else Strings.setupImageLeftMinutes(((seconds + 59) / 60).toInt()),
+    )
 
 private fun opTitle(name: String): String =
     when (name) {

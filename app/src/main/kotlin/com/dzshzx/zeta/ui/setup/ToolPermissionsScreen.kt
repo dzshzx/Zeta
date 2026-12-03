@@ -42,7 +42,6 @@ import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import com.dzshzx.zeta.ui.components.miuix.DropdownPreference
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.ErrorRow
-import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.IconActionButton
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
@@ -185,12 +184,15 @@ internal fun ToolPermissionsScreen(
         title = Strings.setupToolPermTitle(),
         onBack = onBack,
         actions = {
-            IconActionButton(
-                MiuixSymbolIcons.Refresh,
-                Strings.setupToolPermReload(),
-                enabled = !working,
-                onClick = { reloads++ },
-            )
+            // 一次也没读出来时，卡片里的出错行自带重试，顶栏不再放一个同样的
+            if (current != null || loadError == null) {
+                IconActionButton(
+                    MiuixSymbolIcons.Refresh,
+                    Strings.setupToolPermReload(),
+                    enabled = !working,
+                    onClick = { reloads++ },
+                )
+            }
             IconActionButton(
                 MiuixSymbolIcons.Add,
                 Strings.setupToolPermAddRule(),
@@ -242,13 +244,12 @@ internal fun ToolPermissionsScreen(
             )
         },
     ) {
-        // 这页只管规则；默认权限模式在这台主机的页面上，和默认模型、思考强度一起在「新对话默认」里
-        item(key = "semantics") {
-            FooterHint(Strings.setupToolPermIntro(PermissionSemantics))
-        }
+        // 这页只管规则；默认权限模式在这台主机的页面上，和默认模型、思考强度一起在「新对话默认」里。
+        // 规则怎么生效的说明和别的设置页一样放在第一张卡片下面
+        val intro = Strings.setupToolPermIntro(PermissionSemantics)
         loadError?.let { error ->
             item(key = "load-error") {
-                LoadErrorNotice(error, stale = current != null) { reloads++ }
+                LoadErrorNotice(error, stale = current != null, intro = intro) { reloads++ }
             }
         }
         // 一次也没读出来时，上面那一行已经说了，下面各组不再各写一遍
@@ -256,6 +257,7 @@ internal fun ToolPermissionsScreen(
         item(key = "builtin") {
             BuiltinToolsGroup(
                 view = current,
+                footer = intro,
                 editable = editable,
                 showMore = showMore,
                 onShowMore = { showMore = true },
@@ -323,13 +325,14 @@ private fun ClaudeConfigCore.saveRule(query: PermissionsQuery, draft: RuleDraft)
 @Composable
 private fun BuiltinToolsGroup(
     view: PermissionsView?,
+    footer: String,
     editable: Boolean,
     showMore: Boolean,
     onShowMore: () -> Unit,
     apply: ApplyRules,
     onBulk: (BulkRequest) -> Unit,
 ) {
-    PreferenceGroup(title = Strings.setupToolPermBuiltin()) {
+    PreferenceGroup(title = Strings.setupToolPermBuiltin(), footer = footer) {
         if (view == null) {
             item { LoadingRow() }
             return@PreferenceGroup
@@ -448,19 +451,19 @@ private fun McpToolRow(
     }
 }
 
-/** 「MCP 服务器」一组：配置里的每个服务器（同名的只列一次）和它整体的设置，点进去按工具设。 */
 /** 规则读不出来：一次也没读到时是卡片里带重试的一行；已经有内容、只是重读没成时，在内容上面放一句提示。 */
 @Composable
-private fun LoadErrorNotice(error: String, stale: Boolean, onRetry: () -> Unit) {
+private fun LoadErrorNotice(error: String, stale: Boolean, intro: String, onRetry: () -> Unit) {
     if (stale) {
         ListNotice(Strings.setupToolPermLoadFailedDetail(error), StatusTone.Error)
     } else {
-        PreferenceGroup {
+        PreferenceGroup(footer = intro) {
             item { ErrorRow(Strings.setupToolPermCantRead(), summary = error, onRetry = onRetry) }
         }
     }
 }
 
+/** 「MCP 服务器」一组：配置里的每个服务器（同名的只列一次）和它整体的设置，点进去按工具设。 */
 @Composable
 private fun McpServersGroup(
     servers: List<ServerView>?,

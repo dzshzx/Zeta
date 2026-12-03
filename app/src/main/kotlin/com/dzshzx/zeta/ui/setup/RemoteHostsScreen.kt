@@ -858,8 +858,7 @@ private fun ConnectionGroup(
             SwitchPreference(
                 title = Strings.setupRemoteConnect(),
                 summary =
-                    if (host.connected) Strings.setupRemoteConnectOn()
-                    else Strings.setupRemoteConnectOff(RemoteHosts.OFF_NOTE),
+                    if (host.connected) Strings.setupRemoteConnectOn() else RemoteHosts.OFF_NOTE,
                 checked = host.connected,
                 onCheckedChange = onConnect,
             )
@@ -888,7 +887,8 @@ private fun ConnectionGroup(
                 )
             }
         }
-        item { ValueRow(Strings.setupRemoteHome(), host.home) }
+        // 路径都放在说明里（和下面的默认工作目录一样），右侧放不下长路径
+        item { BasicComponent(title = Strings.setupRemoteHome(), summary = host.home) }
         item {
             ArrowPreference(
                 title = Strings.setupDefaultCwd(),

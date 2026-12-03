@@ -3270,6 +3270,13 @@ object Strings {
     fun sidebarReorderRow(): String = catalog.say("sidebarReorderRow")
 
     /**
+     * 「长按对话拖到新位置，完成后点对勾。」
+     *
+     * 侧栏调整顺序时列表开头的一句说明：行上没有把手，告诉用户怎么拖、怎么结束。
+     */
+    fun sidebarReorderHint(): String = catalog.say("sidebarReorderHint")
+
+    /**
      * 「复制链接」
      *
      * 侧栏会话长按菜单「更多」里的复制会话链接选项。
@@ -3326,9 +3333,9 @@ object Strings {
     fun sidebarDeleteBlocked(): String = catalog.say("sidebarDeleteBlocked")
 
     /**
-     * 「{name} 请先停止该对话，或等待其结束后再删除。」
+     * 「「{name}」正在进行，请先停止或等它结束后再删除。」
      *
-     * 要删除的对话正在进行时提示框的说明，name 是对话标题。
+     * 要删的对话正在进行时告知框的说明，name 是对话标题。
      */
     fun sidebarDeleteBlockedSummary(name: String): String = catalog.say("sidebarDeleteBlockedSummary", mapOf("name" to name))
 
@@ -3347,7 +3354,7 @@ object Strings {
     fun sidebarDeleteConfirm(): String = catalog.say("sidebarDeleteConfirm")
 
     /**
-     * 「{name} 会话记录文件会被一并删除，无法恢复。」
+     * 「将删除「{name}」及其记录文件，无法恢复。」
      *
      * 删除单个对话的确认框说明，name 是对话标题。
      */
@@ -3361,7 +3368,7 @@ object Strings {
     fun sidebarDeleteMany(count: Int): String = catalog.say("sidebarDeleteMany", mapOf("count" to count))
 
     /**
-     * 「会话记录以及保存的工具结果、子代理记录等将被一并删除，且无法恢复。」
+     * 「对话记录以及保存的工具结果、Subagent 记录等将一并删除，无法恢复。」
      *
      * 多选删除的确认框说明。
      */
@@ -5286,9 +5293,9 @@ object Strings {
     fun coreHostLocalSummary(): String = catalog.say("coreHostLocalSummary")
 
     /**
-     * 「Zeta 将断开此设备连接，该设备上的对话仍会继续运行」
+     * 「已断开，设备上的对话仍在继续运行」
      *
-     * 「连接」关着的远程设备怎样。 ¦
+     * 「连接」关着的远程设备现在怎样：设备页开关下的说明、聊天页已断开的说明。 ¦
      */
     fun coreHostOffNote(): String = catalog.say("coreHostOffNote")
 
@@ -6854,11 +6861,18 @@ object Strings {
     fun setupLinuxFilesWorkDir(): String = catalog.say("setupLinuxFilesWorkDir")
 
     /**
-     * 「主目录」
+     * 「家目录」
      *
-     * 文件浏览页右上角菜单项：跳到用户主目录。
+     * 文件浏览页右上角菜单项：跳到运行用户的家目录。和远程设备页、目录选择器的「家目录」同名。
      */
     fun setupLinuxFilesHome(): String = catalog.say("setupLinuxFilesHome")
+
+    /**
+     * 「工作区」
+     *
+     * Linux 文件页右上角菜单项：跳到 /workspace（Zeta 挂进 Linux 环境、重装环境也保留的目录）。
+     */
+    fun setupLinuxFilesWorkspace(): String = catalog.say("setupLinuxFilesWorkspace")
 
     /**
      * 「根目录」
@@ -6901,6 +6915,20 @@ object Strings {
      * 文件浏览：目录里没东西。
      */
     fun setupLinuxFilesEmpty(): String = catalog.say("setupLinuxFilesEmpty")
+
+    /**
+     * 「无法读取这个目录」
+     *
+     * Linux 文件页列不出目录时出错行的标题，说明里是原因，行尾重试。
+     */
+    fun setupLinuxFilesListFailed(): String = catalog.say("setupLinuxFilesListFailed")
+
+    /**
+     * 「无法读取这个文件」
+     *
+     * Linux 文件页预览文件读不出时出错行的标题，说明里是原因。
+     */
+    fun setupLinuxFilesPreviewFailed(): String = catalog.say("setupLinuxFilesPreviewFailed")
 
     /**
      * 「仅列出前 {shown} 项（共 {total} 项）」
@@ -7043,11 +7071,18 @@ object Strings {
     fun setupSharedNotMounted(): String = catalog.say("setupSharedNotMounted")
 
     /**
-     * 「未知」
+     * 「无法检查」
      *
-     * 共享文件夹的状态：还没查到。
+     * 共享文件夹的状态：查不出 Linux 用户能不能读写。
      */
     fun setupSharedUnknown(): String = catalog.say("setupSharedUnknown")
+
+    /**
+     * 「无 Linux 环境」
+     *
+     * 共享文件夹的状态：还没有可用的 Linux 环境，查不了能不能读写。
+     */
+    fun setupSharedNoEnv(): String = catalog.say("setupSharedNoEnv")
 
     /**
      * 「添加共享文件夹」
@@ -7153,6 +7188,13 @@ object Strings {
      * Claude Code 配置页读文件或配置出错时告知框的标题。
      */
     fun setupClaudeLoadFailed(): String = catalog.say("setupClaudeLoadFailed")
+
+    /**
+     * 「{title} · {count}」
+     *
+     * 设置页列表一组的标题读到内容后带上条数，例如「服务器 · 3」；还没读到时只写标题。
+     */
+    fun setupGroupCount(title: String, count: Int): String = catalog.say("setupGroupCount", mapOf("title" to title, "count" to count))
 
     /**
      * 「保存失败」
@@ -7652,11 +7694,11 @@ object Strings {
     fun setupSkillsImportHint(): String = catalog.say("setupSkillsImportHint")
 
     /**
-     * 「用户安装 · {count}」
+     * 「用户安装」
      *
-     * Skills 页「用户安装」一组的标题，带个数。
+     * Skills 页「用户安装」一组的标题；读到后由 setupGroupCount 带上个数。
      */
-    fun setupSkillsUser(count: Int): String = catalog.say("setupSkillsUser", mapOf("count" to count))
+    fun setupSkillsUser(): String = catalog.say("setupSkillsUser")
 
     /**
      * 「安装在 {dir} 中，由 {tool} 按需加载。{toggle, select, yes {关闭后文件会保留，但 {tool} 不再调用；} other {}}改动将应用于之后新建的对话。」
@@ -7778,11 +7820,11 @@ object Strings {
     fun setupAgentsDeleteSummary(name: String): String = catalog.say("setupAgentsDeleteSummary", mapOf("name" to name))
 
     /**
-     * 「自定义 Subagent · {count}」
+     * 「自定义 Subagent」
      *
-     * Subagent 页列表一组的标题，带个数。
+     * Subagent 页自定义一组的标题；读到后由 setupGroupCount 带上个数。
      */
-    fun setupAgentsCustom(count: Int): String = catalog.say("setupAgentsCustom", mapOf("count" to count))
+    fun setupAgentsCustom(): String = catalog.say("setupAgentsCustom")
 
     /**
      * 「保存在 {dir} 中，所有项目通用。{tool} 会根据「适用场景」自动选用，你也可以在对话中指定调用。」
@@ -7918,11 +7960,18 @@ object Strings {
     fun setupAgentsWhenMissing(): String = catalog.say("setupAgentsWhenMissing")
 
     /**
-     * 「「默认」通常与「跟随主对话」一致，使用当前对话的模型。」
+     * 「模型选「默认」时通常也跟随主对话。」
      *
-     * 编辑 Subagent 页模型一组下面的说明。
+     * Subagent 编辑页模型一组下的说明：「默认」是不写 model。
      */
     fun setupAgentsModelFooter(): String = catalog.say("setupAgentsModelFooter")
+
+    /**
+     * 「思考强度选「跟随主对话」时沿用主对话的档位。」
+     *
+     * Subagent 编辑页有思考强度一行时，组下说明接在模型那句后面。
+     */
+    fun setupAgentsEffortFooter(): String = catalog.say("setupAgentsEffortFooter")
 
     /**
      * 「模型」
@@ -7939,9 +7988,9 @@ object Strings {
     fun setupAgentsEffort(): String = catalog.say("setupAgentsEffort")
 
     /**
-     * 「跟随会话」
+     * 「跟随主对话」
      *
-     * 编辑 Subagent 页思考强度的选项：不写 effort，沿用会话的思考强度。
+     * Subagent 编辑页思考强度的第一项：不写 effort，沿用主对话的思考强度。和模型菜单的「跟随主对话」同名。
      */
     fun setupAgentsEffortFollow(): String = catalog.say("setupAgentsEffortFollow")
 
@@ -8107,11 +8156,11 @@ object Strings {
     fun setupMcpAdd(): String = catalog.say("setupMcpAdd")
 
     /**
-     * 「服务器 · {count}」
+     * 「服务器」
      *
-     * MCP 页服务器列表一组的标题，带个数。
+     * MCP 页服务器一组的标题；读到后由 setupGroupCount 带上个数。
      */
-    fun setupMcpServers(count: Int): String = catalog.say("setupMcpServers", mapOf("count" to count))
+    fun setupMcpServers(): String = catalog.say("setupMcpServers")
 
     /**
      * 「新增的服务器对所有项目生效，改动将应用于之后新建的对话。」
@@ -8231,6 +8280,13 @@ object Strings {
      * 添加 MCP 服务器框的 Token 输入框。
      */
     fun setupMcpTokenOptional(): String = catalog.say("setupMcpTokenOptional")
+
+    /**
+     * 「服务器要求时填写」
+     *
+     * 添加 MCP 服务器对话框里 Bearer Token 输入框的占位字。
+     */
+    fun setupMcpTokenHint(): String = catalog.say("setupMcpTokenHint")
 
     /**
      * 「刷新工具」
@@ -8513,9 +8569,9 @@ object Strings {
     fun setupToolPermBuiltin(): String = catalog.say("setupToolPermBuiltin")
 
     /**
-     * 「无法读取规则」
+     * 「读取规则失败」
      *
-     * 工具权限页各组：读规则出错。
+     * 工具权限页一次也没读出规则时出错行的标题，说明里是原因，行尾重试。
      */
     fun setupToolPermCantRead(): String = catalog.say("setupToolPermCantRead")
 
@@ -9085,13 +9141,6 @@ object Strings {
      * 「连接」开关打开时的说明。
      */
     fun setupRemoteConnectOn(): String = catalog.say("setupRemoteConnectOn")
-
-    /**
-     * 「已断开：{note}」
-     *
-     * 「连接」开关关着时的说明；note 是断开以后怎样。
-     */
-    fun setupRemoteConnectOff(note: String): String = catalog.say("setupRemoteConnectOff", mapOf("note" to note))
 
     /**
      * 「地址」
@@ -16206,6 +16255,13 @@ object Strings {
     fun setupImageConvertFooter(): String = catalog.say("setupImageConvertFooter")
 
     /**
+     * 「当前有对话正在进行，请等它结束后再转换：转换需要先停止 Debian。」
+     *
+     * 转为磁盘镜像一组：有对话在进行、不能转时组下说明的第二段。
+     */
+    fun setupImageConvertChatRunning(): String = catalog.say("setupImageConvertChatRunning")
+
+    /**
      * 「请输入镜像容量上限（GB）。镜像采用稀疏文件格式，上限不会预先占用空间；手机剩余 {free}。」
      *
      * 转成镜像输入框的说明。
@@ -16563,6 +16619,27 @@ object Strings {
     fun setupAgyArtifactReview(): String = catalog.say("setupAgyArtifactReview")
 
     /**
+     * 「每次请你审查」
+     *
+     * Antigravity 产物审查策略 asks-for-review。
+     */
+    fun setupAgyReviewAsk(): String = catalog.say("setupAgyReviewAsk")
+
+    /**
+     * 「由模型自行判断」
+     *
+     * Antigravity 产物审查策略 agent-decides。
+     */
+    fun setupAgyReviewAgent(): String = catalog.say("setupAgyReviewAgent")
+
+    /**
+     * 「不审查，直接继续」
+     *
+     * Antigravity 产物审查策略 always-proceed。
+     */
+    fun setupAgyReviewProceed(): String = catalog.say("setupAgyReviewProceed")
+
+    /**
      * 「使用 Google One AI Credits」
      *
      * Antigravity useG1Credits 开关。
@@ -16575,6 +16652,20 @@ object Strings {
      * Antigravity queuedMessages。
      */
     fun setupAgyQueuedMessages(): String = catalog.say("setupAgyQueuedMessages")
+
+    /**
+     * 「排队等待」
+     *
+     * Antigravity 排队消息处理 queue：回答进行中发的消息等这一轮结束再发。
+     */
+    fun setupAgyQueueWait(): String = catalog.say("setupAgyQueueWait")
+
+    /**
+     * 「立即发送」
+     *
+     * Antigravity 排队消息处理 send-immediately。
+     */
+    fun setupAgyQueueSend(): String = catalog.say("setupAgyQueueSend")
 
     /**
      * 「双模型编排（Orchestrator）」
@@ -16640,6 +16731,20 @@ object Strings {
     fun setupAgyCustomModels(): String = catalog.say("setupAgyCustomModels")
 
     /**
+     * 「GCP 项目」
+     *
+     * Antigravity gcp.project 输入框的字段名。
+     */
+    fun setupAgyGcpProject(): String = catalog.say("setupAgyGcpProject")
+
+    /**
+     * 「GCP 区域」
+     *
+     * Antigravity gcp.location 输入框的字段名。
+     */
+    fun setupAgyGcpLocation(): String = catalog.say("setupAgyGcpLocation")
+
+    /**
      * 「沙箱代理」
      *
      * Antigravity sandboxProxy 分组标题。
@@ -16647,18 +16752,53 @@ object Strings {
     fun setupAgyProxyGroup(): String = catalog.say("setupAgyProxyGroup")
 
     /**
+     * 「HTTP 代理」
+     *
+     * 沙箱代理 http 输入框的字段名。
+     */
+    fun setupAgyProxyHttp(): String = catalog.say("setupAgyProxyHttp")
+
+    /**
+     * 「HTTPS 代理」
+     *
+     * 沙箱代理 https 输入框的字段名。
+     */
+    fun setupAgyProxyHttps(): String = catalog.say("setupAgyProxyHttps")
+
+    /**
+     * 「不走代理的地址」
+     *
+     * 沙箱代理 noProxy 输入框的字段名：逗号隔开的主机名。
+     */
+    fun setupAgyProxyBypass(): String = catalog.say("setupAgyProxyBypass")
+
+    /**
+     * 「用户名」
+     *
+     * 沙箱代理 username 输入框的字段名。
+     */
+    fun setupAgyProxyUser(): String = catalog.say("setupAgyProxyUser")
+
+    /**
+     * 「密码」
+     *
+     * 沙箱代理 password 输入框的字段名。
+     */
+    fun setupAgyProxyPassword(): String = catalog.say("setupAgyProxyPassword")
+
+    /**
+     * 「可选」
+     *
+     * 沙箱代理用户名、未设密码时输入框里的占位字。
+     */
+    fun setupAgyProxyOptional(): String = catalog.say("setupAgyProxyOptional")
+
+    /**
      * 「已设置密码（留空保持不变）」
      *
      * 已配置代理密码时的提示。
      */
     fun setupAgyProxyPassSet(): String = catalog.say("setupAgyProxyPassSet")
-
-    /**
-     * 「可选密码」
-     *
-     * 未配置代理密码时的提示。
-     */
-    fun setupAgyProxyPassUnset(): String = catalog.say("setupAgyProxyPassUnset")
 
     /**
      * 「清除已保存的代理密码」
@@ -17632,6 +17772,13 @@ object Strings {
      * 远程目录选择器连不上设备时的辅助提示。
      */
     fun dirPickerUnreachableHint(): String = catalog.say("dirPickerUnreachableHint")
+
+    /**
+     * 「无法打开这个目录」
+     *
+     * 远程目录选择器进不去这个目录时出错行的标题，说明是原因，行尾重试。
+     */
+    fun dirPickerCantOpen(): String = catalog.say("dirPickerCantOpen")
 
     /**
      * 「输入目录路径」

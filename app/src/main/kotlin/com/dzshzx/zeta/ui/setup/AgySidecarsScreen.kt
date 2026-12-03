@@ -9,7 +9,6 @@ import com.dzshzx.zeta.core.claude.AgyConfigCore
 import com.dzshzx.zeta.core.claude.AgySidecar
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.SwitchLoadingPreference
@@ -43,7 +42,12 @@ internal fun AgySidecarsScreen(
                 footer = file.ifEmpty { null }?.let(Strings::setupAgySidecarsFooter),
             ) {
                 when {
-                    current == null -> item { LoadingRow() }
+                    current == null ->
+                        loadPendingItem(
+                            state.loadError,
+                            Strings.setupAgySidecarsLoadFailed(),
+                            state::retry,
+                        )
                     current.isEmpty() -> item { EmptyRow(Strings.setupAgySidecarsEmpty(), "") }
                     else ->
                         current.forEach { sc ->

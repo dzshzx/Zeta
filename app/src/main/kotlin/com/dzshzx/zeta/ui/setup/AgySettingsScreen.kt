@@ -22,7 +22,6 @@ import com.dzshzx.zeta.core.claude.updateAgySettings
 import com.dzshzx.zeta.core.hub.HubModelChoice
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.FieldGroup
-import com.dzshzx.zeta.ui.components.miuix.LoadingRow
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
@@ -32,9 +31,20 @@ import com.dzshzx.zeta.ui.settings.FollowDropdownPreference
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 
-// 空字符串是跟随 Antigravity，菜单里是第一项「跟随」
-private val AgyReviewPols = listOf("asks-for-review", "agent-decides", "always-proceed")
-private val AgyQueuePols = listOf("queue", "send-immediately")
+// 空字符串是跟随 Antigravity，菜单里是第一项「跟随」；认不出的值照原样显示
+private val AgyReviewPols: List<Pair<String, String>>
+    get() =
+        listOf(
+            "asks-for-review" to Strings.setupAgyReviewAsk(),
+            "agent-decides" to Strings.setupAgyReviewAgent(),
+            "always-proceed" to Strings.setupAgyReviewProceed(),
+        )
+private val AgyQueuePols: List<Pair<String, String>>
+    get() =
+        listOf(
+            "queue" to Strings.setupAgyQueueWait(),
+            "send-immediately" to Strings.setupAgyQueueSend(),
+        )
 
 @Composable
 internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: () -> Unit) {
@@ -42,6 +52,8 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     var data by remember { mutableStateOf<AgySettings?>(null) }
     var working by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<ConfigNotice?>(null) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    var loads by remember { mutableStateOf(0) }
     var customModels by remember { mutableStateOf("") }
     var gcpProject by remember { mutableStateOf("") }
     var gcpLocation by remember { mutableStateOf("") }
@@ -76,12 +88,10 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
         }
     }
 
-    LaunchedEffect(backend) {
+    LaunchedEffect(backend, loads) {
         if (hub.usable(backend)) hub.ensureModelChoices(backend, Harnesses.AGY)
         scope.runConfig({ hub.readAgySettings(backend) }) { res ->
-            res.onSuccess(::applyData).onFailure {
-                notice = ConfigNotice(Strings.setupAgySettingsLoadFailed(), it.problem())
-            }
+            res.onSuccess(::applyData).onFailure { loadError = it.problem() }
         }
     }
 
@@ -118,7 +128,14 @@ internal fun AgySettingsScreen(hub: ConversationHub, backend: String, onBack: ()
     ) {
         val current = data
         if (current == null) {
-            item(key = "loading") { PreferenceGroup { item { LoadingRow() } } }
+            item(key = "loading") {
+                PreferenceGroup {
+                    loadPendingItem(loadError, Strings.setupAgySettingsLoadFailed()) {
+                        loadError = null
+                        loads++
+                    }
+                }
+            }
             return@MiuixPage
         }
         item(key = "policy") { AgyPolicyGroup(current, working, ::patch) }
@@ -238,14 +255,14 @@ private fun AgyPolicyGroup(
 @Composable
 private fun AgyDropdown(
     title: String,
-    values: List<String>,
+    values: List<Pair<String, String>>,
     selected: String,
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) =
     FollowDropdownPreference(
         title = title,
-        choices = values.map { it to it },
+        choices = values,
         value = selected.ifEmpty { null },
         followLabel = Strings.commonFollowTool(Harnesses.title(Harnesses.AGY)),
         enabled = enabled,
@@ -383,20 +400,23 @@ private fun AgyModelsGroup(
             value = customModels,
             onValueChange = onCustomModels,
             title = Strings.setupAgyCustomModels(),
+            label = "/path/to/models.json",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = gcpProject,
             onValueChange = onGcpProject,
-            title = "GCP Project",
+            title = Strings.setupAgyGcpProject(),
+            label = "my-project-id",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = gcpLocation,
             onValueChange = onGcpLocation,
-            title = "GCP Location",
+            title = Strings.setupAgyGcpLocation(),
+            label = "us-central1",
             enabled = !working,
             singleLine = true,
         )
@@ -423,38 +443,42 @@ private fun AgyProxyGroup(
         TextField(
             value = http,
             onValueChange = onHttp,
-            title = "HTTP Proxy",
+            title = Strings.setupAgyProxyHttp(),
+            label = "http://127.0.0.1:7890",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = https,
             onValueChange = onHttps,
-            title = "HTTPS Proxy",
+            title = Strings.setupAgyProxyHttps(),
+            label = "http://127.0.0.1:7890",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = noProxy,
             onValueChange = onNoProxy,
-            title = "No Proxy",
+            title = Strings.setupAgyProxyBypass(),
+            label = "localhost,127.0.0.1",
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = username,
             onValueChange = onUsername,
-            title = "Username",
+            title = Strings.setupAgyProxyUser(),
+            label = Strings.setupAgyProxyOptional(),
             enabled = !working,
             singleLine = true,
         )
         TextField(
             value = password,
             onValueChange = onPassword,
-            title = "Password",
+            title = Strings.setupAgyProxyPassword(),
             label =
                 if (hasPassword) Strings.setupAgyProxyPassSet()
-                else Strings.setupAgyProxyPassUnset(),
+                else Strings.setupAgyProxyOptional(),
             enabled = !working,
             singleLine = true,
             password = true,

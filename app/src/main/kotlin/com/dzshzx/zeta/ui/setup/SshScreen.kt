@@ -14,6 +14,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.TextInputDialog
+import com.dzshzx.zeta.ui.settings.DangerRow
 import com.dzshzx.zeta.ui.settings.ValueRow
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.preference.SwitchPreference
@@ -117,11 +118,16 @@ private fun PreferenceGroupScope.installedRows(
         )
     }
     item {
-        BasicComponent(
-            title = if (status.running) Strings.setupSshStop() else Strings.setupSshStart(),
-            enabled = !busy,
-            onClick = if (status.running) hub.environment::stopSsh else hub.environment::startSsh,
-        )
+        // 停止会断开正连着的 SSH 登录：和别处的「停止」一样画成危险行
+        if (status.running) {
+            DangerRow(Strings.setupSshStop(), enabled = !busy, onClick = hub.environment::stopSsh)
+        } else {
+            BasicComponent(
+                title = Strings.setupSshStart(),
+                enabled = !busy,
+                onClick = hub.environment::startSsh,
+            )
+        }
     }
     item {
         SwitchPreference(

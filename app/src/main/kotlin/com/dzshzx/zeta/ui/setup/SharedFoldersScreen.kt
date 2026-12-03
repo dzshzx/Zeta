@@ -147,6 +147,7 @@ private fun folderState(
     present: Map<String, Boolean>,
     access: Map<String, SharedAccess>,
     checking: Boolean,
+    envReady: Boolean,
 ): String =
     when {
         present[folder.name] == false -> Strings.setupSharedMissing()
@@ -155,6 +156,7 @@ private fun folderState(
         access[folder.name] == SharedAccess.Denied -> Strings.setupSharedDenied()
         access[folder.name] == SharedAccess.NotMounted -> Strings.setupSharedNotMounted()
         checking -> Strings.setupStateChecking()
+        !envReady -> Strings.setupSharedNoEnv()
         else -> Strings.setupSharedUnknown()
     }
 
@@ -249,6 +251,8 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                 title = Strings.setupSharedAdd(),
                 summary = null,
                 confirmText = Strings.setupAdd(),
+                // 打不开的目录挂不上：先换一个目录
+                confirmEnabled = shownPicker?.browseError == null,
                 onConfirm = { picker?.let(::add) },
                 onDismissRequest = { picker = null },
             ) {
@@ -284,7 +288,14 @@ internal fun SharedFoldersScreen(hub: ConversationHub, onBack: () -> Unit) {
                             title = folder.name,
                             // 挂载点是 /mnt/shared/<名字>，说明里写了，菜单里也能复制
                             summary = folder.source,
-                            value = folderState(folder, present, access, checking),
+                            value =
+                                folderState(
+                                    folder,
+                                    present,
+                                    access,
+                                    checking,
+                                    envReady = hub.settings.env != null,
+                                ),
                             entries =
                                 listOf(
                                     MenuEntry(
@@ -337,21 +348,24 @@ private fun FolderPickerContent(current: FolderPicker, onSystemPicker: () -> Uni
         onNavigate = current::navigate,
         onSystemPicker = onSystemPicker,
     ) {
-        SmallNote(
-            Strings.setupSharedMountSource(current.path),
-            Modifier.padding(top = 8.dp),
-            mono = true,
-        )
-        DialogTextField(
-            value = current.name,
-            onValueChange = {
-                current.name = it
-                current.nameTouched = true
-                current.formError = null
-            },
-            title = Strings.setupSharedMountName(),
-            modifier = Modifier.padding(top = 8.dp),
-        )
+        // 打不开的目录挂不上：上面已经说了，挂载目录和挂载名先不出来
+        if (current.browseError == null) {
+            SmallNote(
+                Strings.setupSharedMountSource(current.path),
+                Modifier.padding(top = 8.dp),
+                mono = true,
+            )
+            DialogTextField(
+                value = current.name,
+                onValueChange = {
+                    current.name = it
+                    current.nameTouched = true
+                    current.formError = null
+                },
+                title = Strings.setupSharedMountName(),
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
         current.formError?.let { SmallNote(it, Modifier.padding(vertical = 8.dp), error = true) }
     }
 }
