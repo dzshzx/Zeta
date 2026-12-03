@@ -14,7 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -29,7 +31,7 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
-import com.dzshzx.zeta.ui.components.miuix.NoticeIcon
+import com.dzshzx.zeta.ui.components.miuix.NoticeRow
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
@@ -41,7 +43,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 「关于」里的版本一行：正式版点它检查更新，右边写结果；有新版本时点它进「版本更新」页。 不检查更新的包（测试版、别人自己编的）只显示版本。 */
+/** 「关于」里的版本一行：正式版点它检查更新，右边写结果（没查成时写「重试」，原因在版本号下面）；有新版本时点它进「版本更新」页。 不检查更新的包（测试版、别人自己编的）只显示版本。 */
 @Composable
 internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
     val version = ZetaInfo.versionName
@@ -53,18 +55,18 @@ internal fun VersionRow(updates: AppUpdates, onOpenUpdate: () -> Unit) {
     val state = updates.state
     BasicComponent(
         title = Strings.commonVersion(),
-        summary = if (state is UpdateState.CheckFailed) "$version\n${state.reason}" else version,
+        summary =
+            if (state is UpdateState.CheckFailed)
+                "$version\n" + Strings.updateCheckFailed(state.reason)
+            else version,
         startAction = icon,
         endActions = {
             when (state) {
                 UpdateState.Idle -> PreferenceValue(Strings.updateCheck())
                 UpdateState.Checking -> InfiniteProgressIndicator()
                 UpdateState.UpToDate -> PreferenceValue(Strings.updateUpToDate())
-                is UpdateState.CheckFailed ->
-                    PreferenceValue(
-                        Strings.updateCheckFailed(),
-                        color = MiuixTheme.colorScheme.error,
-                    )
+                // 没查成：原因写在版本号下面，右边是点了做什么
+                is UpdateState.CheckFailed -> PreferenceValue(Strings.commonRetry())
                 is UpdateState.Available ->
                     PreferenceValue(
                         Strings.updateAvailable(state.manifest.versionName),
@@ -102,6 +104,10 @@ internal fun UpdateScreen(onBack: () -> Unit) {
             item(key = "release") {
                 PreferenceGroup(footer = Strings.updateInstallNote()) {
                     item { ReleaseRow(updates, available) }
+                    val step = available.step
+                    if (step is UpdateStep.Failed) {
+                        item { NoticeRow(title = step.reason, tone = StatusTone.Error) }
+                    }
                 }
             }
             item(key = "notes") {
@@ -126,7 +132,7 @@ internal fun UpdateScreen(onBack: () -> Unit) {
     }
 }
 
-/** 新版本一行：标题是版本号，说明随步骤变；失败时行首多一个出错图标、说明写原因、胶囊变成「重试」，右边胶囊按钮的字和进度见 [capsule]。 */
+/** 新版本一行：标题是版本号，说明随步骤变；失败时说明照常写大小和日期，原因在下面一行出错提示里，胶囊变成「重试」。右边胶囊按钮的字和进度见 [capsule]。 */
 @Composable
 private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val context = LocalContext.current
@@ -135,7 +141,8 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     val size = formatBytes(manifest.size)
     val summary =
         when (step) {
-            UpdateStep.Ready ->
+            UpdateStep.Ready,
+            is UpdateStep.Failed ->
                 listOfNotNull(
                         size,
                         manifest.publishedAt
@@ -151,7 +158,6 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
             UpdateStep.Downloaded -> Strings.updateDownloaded()
             is UpdateStep.Installing ->
                 if (step.root) Strings.updateInstallingRoot() else Strings.updateInstallingSystem()
-            is UpdateStep.Failed -> step.reason
         }
     val (label, look, progress) = capsule(step, manifest.size)
     val onCapsuleClick = {
@@ -171,7 +177,6 @@ private fun ReleaseRow(updates: AppUpdates, available: UpdateState.Available) {
     BasicComponent(
         title = "Zeta ${manifest.versionName}",
         summary = summary,
-        startAction = if (step is UpdateStep.Failed) ({ NoticeIcon(StatusTone.Error) }) else null,
         endActions = { ProgressCapsule(label, look, progress, onCapsuleClick) },
     )
 }
@@ -185,45 +190,59 @@ private fun capsule(step: UpdateStep, size: Long): Triple<String, CapsuleLook, F
             Triple("${(fraction * 100).toInt()}%", CapsuleLook.Loading, fraction)
         }
         UpdateStep.Verifying -> Triple(Strings.updateActionVerify(), CapsuleLook.Loading, 1f)
-        UpdateStep.WaitingIdle -> Triple(Strings.updateActionWait(), CapsuleLook.Paused, 1f)
+        UpdateStep.WaitingIdle -> Triple(Strings.commonCancel(), CapsuleLook.Idle, 0f)
         UpdateStep.NeedsPermission -> Triple(Strings.updateActionAllow(), CapsuleLook.Idle, 0f)
         UpdateStep.Downloaded -> Triple(Strings.updateActionInstall(), CapsuleLook.Idle, 0f)
         is UpdateStep.Installing -> Triple(Strings.updateActionInstall(), CapsuleLook.Loading, 1f)
         is UpdateStep.Failed -> Triple(Strings.commonRetry(), CapsuleLook.Idle, 0f)
     }
 
-/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度填主题色）、暂停（满格但变淡）。 */
+/** 进度胶囊的样子：空闲（主题色淡底主题色字）、进行中（按进度从左往右填主题色）。 */
 private enum class CapsuleLook {
     Idle,
     Loading,
-    Paused,
 }
 
-/** 新版本一行右边的胶囊按钮：两个字或百分比，进行中时从左往右按 [progress] 填主题色。 */
+/**
+ * 新版本一行右边的胶囊按钮：两个字或百分比，进行中时从左往右按 [progress] 填主题色。字画两层：底下一层主题色，上面一层白字只露出填了色的那一截，
+ * 填充边线压在字中间时，左右两半各自看得清。
+ */
 @Composable
 private fun ProgressCapsule(text: String, look: CapsuleLook, progress: Float, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val fill =
-        when (look) {
-            CapsuleLook.Loading -> colors.primary
-            CapsuleLook.Paused -> colors.primary.copy(alpha = 0.5f)
-            else -> Color.Transparent
-        }
-    val textColor =
-        when (look) {
-            CapsuleLook.Idle -> colors.primary
-            else -> if (progress >= 0.5f) colors.onPrimary else colors.primary
-        }
+    val filled = if (look == CapsuleLook.Loading) progress else 0f
     Box(
         Modifier.widthIn(min = 72.dp)
             .height(32.dp)
             .clip(CircleShape)
             .background(colors.tertiaryContainer)
-            .drawBehind { drawRect(fill, size = size.copy(width = size.width * progress)) }
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp),
+            .drawBehind {
+                drawRect(colors.primary, size = size.copy(width = size.width * filled))
+            }
+            .clickable(role = Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Text(text = text, style = MiuixTheme.textStyles.button, color = textColor, maxLines = 1)
+        CapsuleText(text, colors.primary)
+        if (filled > 0f) {
+            Box(
+                Modifier.matchParentSize().drawWithContent {
+                    clipRect(right = size.width * filled) { this@drawWithContent.drawContent() }
+                },
+                contentAlignment = Alignment.Center,
+            ) {
+                CapsuleText(text, colors.onPrimary)
+            }
+        }
     }
+}
+
+@Composable
+private fun CapsuleText(text: String, color: Color) {
+    Text(
+        text = text,
+        modifier = Modifier.padding(horizontal = 14.dp),
+        style = MiuixTheme.textStyles.button,
+        color = color,
+        maxLines = 1,
+    )
 }

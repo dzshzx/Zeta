@@ -143,7 +143,7 @@ internal fun harnessBadge(harness: String): String? =
 
 /**
  * 「模型」：跟随对应工具的默认，或中枢清单里的一个（旧版本在「更多模型」里）。列的是主机 [backend] 上 [harness]
- * 的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。
+ * 的模型：定时任务、通知触发是它们所在的那台，数字助理是手机本机。还没拿到清单时灰着，副标题写原因（[modelListPending]）。
  */
 @Composable
 internal fun ModelPreference(
@@ -163,6 +163,7 @@ internal fun ModelPreference(
         choices = choices,
         value = model,
         followLabel = harnessFollowLabel(harness),
+        summary = if (choices.isUnknown) modelListPending(hub, backend) else null,
         enabled = !choices.isUnknown,
     ) { value ->
         if (hub.modelChoiceSelectable(backend, value, harness)) onChange(value)

@@ -66,7 +66,6 @@ import com.dzshzx.zeta.ui.components.miuix.TopBarTextButton
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
 import com.dzshzx.zeta.ui.components.miuix.textBlock
-import com.dzshzx.zeta.ui.components.statusTextColor
 import java.text.Collator
 import java.time.Instant
 import java.time.LocalTime
@@ -75,7 +74,6 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.InputField
 import top.yukonga.miuix.kmp.basic.SearchBar
 import top.yukonga.miuix.kmp.basic.SmallTitle
@@ -573,12 +571,12 @@ private fun TriggerGroup(
         }
         if (window != null) {
             item(key = "start") {
-                ValueRow(Strings.notifyFrom(), clockText(window.start)) {
+                PickerRow(Strings.notifyFrom(), clockText(window.start)) {
                     onDialog(RuleDialog.Start)
                 }
             }
             item(key = "end") {
-                ValueRow(Strings.notifyTo(), clockText(window.end)) { onDialog(RuleDialog.End) }
+                PickerRow(Strings.notifyTo(), clockText(window.end)) { onDialog(RuleDialog.End) }
             }
         }
     }
@@ -611,13 +609,10 @@ private fun RulePromptField(prompt: String, onChange: (String) -> Unit) {
             PreferenceGroup(footer = promptFooter()) {
                 item {
                     // 用了 {title}、{text} 时，验证码、银行和支付通知也原样发出去；不想交出去的应用，不要给它设规则
-                    BasicComponent(
+                    NoticeRow(
                         title = Strings.notifyRiskyTitle(),
+                        tone = StatusTone.Warning,
                         summary = Strings.notifyRiskySummary(),
-                        titleColor =
-                            BasicComponentDefaults.titleColor(
-                                color = statusTextColor(StatusTone.Warning),
-                            ),
                     )
                 }
             }
@@ -833,7 +828,8 @@ private fun AppPicker(
     }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    var manual by remember { mutableStateOf(false) }
+    // 手动输入包名的对话框开着时是框里先填好的字（搜索时是搜的那串），关着是 null
+    var manual by remember { mutableStateOf<String?>(null) }
     val stopSearching = {
         searching = false
         query = ""
@@ -846,7 +842,7 @@ private fun AppPicker(
     val resultsState = rememberLazyListState()
     val shownState = if (searching) resultsState else listState
     val scrolled by remember(shownState) { derivedStateOf { shownState.canScrollBackward } }
-    val cards = AppCards(current, onPick, manualRow = { manual = true })
+    val cards = AppCards(current, onPick, manualRow = { prefill -> manual = prefill })
     MiuixPageScaffold(
         title = Strings.notifyPickApp(),
         onBack = onBack,
@@ -895,13 +891,14 @@ private fun AppPicker(
                 else appListItems(apps, active, cards)
             }
             ManualPackageDialog(
-                show = manual,
+                show = manual != null,
+                initial = manual.orEmpty(),
                 apps = apps,
                 onPick = { pkg, label ->
-                    manual = false
+                    manual = null
                     onPick(pkg, label)
                 },
-                onDismiss = { manual = false },
+                onDismiss = { manual = null },
             )
         }
     }
@@ -926,7 +923,7 @@ private fun appMatches(entry: AppEntry, query: String): Boolean =
 private class AppCards(
     val current: String,
     val onPick: (packageName: String, label: String) -> Unit,
-    val manualRow: () -> Unit,
+    val manualRow: (prefill: String) -> Unit,
 )
 
 @Composable
@@ -942,8 +939,8 @@ private fun AppRow(entry: AppEntry, cards: AppCards) {
 }
 
 @Composable
-private fun ManualRow(cards: AppCards) {
-    BasicComponent(title = Strings.notifyManualPackage(), onClick = cards.manualRow)
+private fun ManualRow(cards: AppCards, prefill: String = "") {
+    BasicComponent(title = Strings.notifyManualPackage(), onClick = { cards.manualRow(prefill) })
 }
 
 /** 一张卡片里的一串应用，逐行放进列表（全部应用可能有几百个）。[manual] 时卡片里排在应用前面的是“手动输入包名”。 */
@@ -954,13 +951,14 @@ private fun LazyListScope.appCard(
     cards: AppCards,
     footer: String? = null,
     manual: Boolean = false,
+    prefill: String = "",
 ) {
     val offset = if (manual) 1 else 0
     val count = entries.size + offset
     if (title != null) item(key = "$key:title") { SmallTitle(text = title) }
     if (manual)
         item(key = "$key:head") {
-            CardListSegment(0, count, footerBelow = footer != null) { ManualRow(cards) }
+            CardListSegment(0, count, footerBelow = footer != null) { ManualRow(cards, prefill) }
         }
     itemsIndexed(entries, key = { _, entry -> "$key:${entry.packageName}" }) { index, entry ->
         CardListSegment(index + offset, count, footerBelow = footer != null) {
@@ -995,7 +993,10 @@ private fun LazyListScope.appListItems(
     )
 }
 
-/** 搜索结果：通知栏里有通知的匹配项在前，其余的（不重复）在后；没输入时是空的。 */
+/**
+ * 搜索结果：通知栏里有通知的匹配项在前，其余的（不重复）在后；没输入时是空的。「手动输入包名」打开时框里先填好搜的这串；一个都没找到时说没找到，
+ * 下面就是这一行（没有桌面图标的应用不在列表里，常常是要手动输入包名的）。
+ */
 private fun LazyListScope.appSearchItems(
     all: List<AppEntry>,
     active: List<AppEntry>,
@@ -1003,26 +1004,37 @@ private fun LazyListScope.appSearchItems(
     cards: AppCards,
 ) {
     if (query.isBlank()) return
+    val typed = query.trim()
     val recent = active.filter { appMatches(it, query) }
     val rest =
         all.filter { entry ->
                 appMatches(entry, query) && recent.none { it.packageName == entry.packageName }
             }
             .take(400)
+    if (recent.isEmpty() && rest.isEmpty()) {
+        item(key = "found-none") {
+            PreferenceGroup {
+                item { EmptyRow(Strings.notifyNoAppFound(typed), Strings.notifyNoAppFoundHint()) }
+                item { ManualRow(cards, typed) }
+            }
+        }
+        return
+    }
     if (recent.isNotEmpty()) appCard("found-recent", Strings.notifyActiveApps(), recent, cards)
-    appCard("found-all", Strings.notifyAllApps(), rest, cards, manual = true)
+    appCard("found-all", Strings.notifyAllApps(), rest, cards, manual = true, prefill = typed)
 }
 
 /** 手动输入包名；名字从读到的列表里找，找不到另查。 */
 @Composable
 private fun ManualPackageDialog(
     show: Boolean,
+    initial: String,
     apps: List<AppEntry>?,
     onPick: (packageName: String, label: String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    var input by remember(show) { mutableStateOf("") }
+    var input by remember(show) { mutableStateOf(initial) }
     TextInputDialog(
         show = show,
         title = Strings.notifyPackageDialog(),

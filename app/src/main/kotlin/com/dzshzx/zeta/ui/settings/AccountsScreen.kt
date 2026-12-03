@@ -328,7 +328,7 @@ private fun AccountsGroup(
         }
         state?.all?.forEach { account ->
             val isCurrent = account.id == state.current?.id
-            val summary = accountSummary(account)
+            val summary = accountSummary(account, isCurrent)
             item(key = account.id) {
                 AccountRow(
                     account,
@@ -337,7 +337,7 @@ private fun AccountsGroup(
                     enabled = working == null,
                     onSwitch,
                     onRemove,
-                    onRelogin = onAdd.takeIf { isCurrent && account.expired },
+                    onRelogin = onAdd.takeIf { account.expired },
                 )
             }
         }
@@ -352,19 +352,22 @@ private fun AccountsGroup(
     }
 }
 
-/** 账号一行的说明。名字和终端里 claude-switch 列的一样（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。 */
-private fun accountSummary(account: ClaudeAccount): String? =
+/**
+ * 账号一行的说明。名字和终端里 claude-switch 列的一样（claude、claude-b…）；在用的登录还没记过时没有名字，添加账号时会自动记下。
+ * 登录失效只在在用的那行写进说明（右边是「重新登录」），别的账号写在右边（[AccountRow]）。
+ */
+private fun accountSummary(account: ClaudeAccount, isCurrent: Boolean): String? =
     listOfNotNull(
             account.id.ifBlank { null },
             account.organization.ifBlank { null },
             account.plan.ifBlank { null },
-            if (account.expired) Strings.settingsAccountsLoginEnded() else null,
+            if (isCurrent && account.expired) Strings.settingsAccountsLoginEnded() else null,
             if (account.id.isBlank()) Strings.settingsAccountsUnnamed() else null,
         )
         .joinToString(" · ")
         .ifBlank { null }
 
-/** 一个账号：在用的只标“当前”，登录已失效时换成能点的“重新登录”（[onRelogin]）；别的点开是切换和移除的菜单。 */
+/** 一个账号：在用的只标“当前”，登录已失效时换成能点的“重新登录”（[onRelogin]）；别的点开是切换和移除的菜单，登录已失效的右边写「登录已失效」， 菜单最前面多一项「重新登录」。 */
 @Composable
 private fun AccountRow(
     account: ClaudeAccount,
@@ -392,7 +395,10 @@ private fun AccountRow(
         entries =
             listOf(
                 MenuEntry(
-                    listOf(
+                    listOfNotNull(
+                        onRelogin?.let {
+                            MenuItem(text = Strings.settingsAccountsRelogin(), onClick = it)
+                        },
                         MenuItem(
                             text = Strings.settingsAccountsSwitchTo(),
                             onClick = { onSwitch(account) },
@@ -406,6 +412,7 @@ private fun AccountRow(
                 ),
             ),
         title = account.title,
+        value = Strings.settingsAccountsLoginEnded().takeIf { account.expired },
         summary = summary,
         enabled = enabled,
     )

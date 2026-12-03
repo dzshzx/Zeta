@@ -18,11 +18,33 @@ import com.dzshzx.zeta.ui.settings.DefaultEffortScreen
 import com.dzshzx.zeta.ui.settings.HostSettingsScreen
 import com.dzshzx.zeta.ui.settings.SettingsBackupScreen
 import com.dzshzx.zeta.ui.settings.SettingsScreen
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import org.junit.Test
 
 class SettingsShots : ShotTest() {
     private val models = Fixtures.modelChoices
     private val workstation = Fixtures.workstation
+
+    /** 假的核心答 `claudecfg.models` 用的清单（和 [models] 一样）：主机页打开时会重读清单，不答的话清单变空，模型就只剩完整 ID。 */
+    private val modelsJson: String = buildJsonObject {
+        put("source", models.source)
+        putJsonArray("models") {
+            models.models.forEach { m ->
+                addJsonObject {
+                    put("value", m.value)
+                    put("label", m.label)
+                    put("id", m.id)
+                    put("idName", m.idName)
+                    putJsonArray("effortLevels") { m.effortLevels.orEmpty().forEach { add(it) } }
+                }
+            }
+        }
+    }
+        .toString()
 
     /** 手机和一台远程主机，各有各的默认模型和思考强度。 */
     private fun hostsHub(): ConversationHub {
@@ -114,7 +136,11 @@ class SettingsShots : ShotTest() {
         val hub = hostsHub()
         val core = FakeCore().install(hub)
         core.respond = { call ->
-            if (call.method == "system.idle") """{"minutes":30}""" else core.defaultReply(call)
+            when (call.method) {
+                "system.idle" -> """{"minutes":30}"""
+                "claudecfg.models" -> modelsJson
+                else -> core.defaultReply(call)
+            }
         }
         shoot("settings-host-idle", prepare = { scrollListTo("闲置超时") }) {
             HostSettingsScreen(
@@ -133,8 +159,11 @@ class SettingsShots : ShotTest() {
         val hub = hostsHub()
         val core = FakeCore().install(hub)
         core.respond = { call ->
-            if (call.method == "system.claude") """{"version":"2.1.330"}"""
-            else core.defaultReply(call)
+            when (call.method) {
+                "system.claude" -> """{"version":"2.1.330"}"""
+                "claudecfg.models" -> modelsJson
+                else -> core.defaultReply(call)
+            }
         }
         shoot("settings-host-remote-claude", prepare = { scrollListTo("Claude Code") }) {
             HostSettingsScreen(

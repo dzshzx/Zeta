@@ -206,6 +206,10 @@ private fun hostDefaultsGroup(
                 if (desc.caps.contextWindow) "yes" else "no",
             ),
     ) {
+        if (hub.claudeDefaults(backend, harness) == null) {
+            item { DefaultsGroupPending(hub, backend, harness) }
+            return@PreferenceGroup
+        }
         item { DefaultModelPreference(hub, backend, harness) }
         if (perModelEfforts.isNotEmpty()) {
             item { PerModelEffortPreference(hub, backend, harness, perModelEfforts) }
