@@ -27,8 +27,8 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
- * 诊断页「zeta-hub 子进程」一组照退出记录列出累计退出、连续启动失败和每一次退出的进程号，点开一次退出的详情有退出码。原先由设备脚本 hub-exit.sh
- * 在模拟器上真杀子进程后读诊断页核对；记录怎么算由 ZetaHubClientTest、HubExitsTest 管。
+ * 诊断页「zeta-hub 子进程」一组照退出记录列出累计退出、连续启动失败和每一次退出的进程号，点开一次退出的详情有退出码。 记录怎么算由
+ * ZetaHubClientTest、HubExitsTest 管。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

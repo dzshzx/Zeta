@@ -89,11 +89,11 @@ object Zeta {
     /** 测试版主进程的 zeta-hub 子进程（父进程是它、可执行文件是 libzeta_hub*.so）的进程号；没有时为 null。 */
     fun hubPid(): Int? {
         val app = pid() ?: return null
+        // 只看它的直接子进程（pgrep -P）：逐个翻 /proc 下几百个进程、每个都起 cut 要 5 到 10 秒
         return Device.run(
                 """
-                for d in /proc/[0-9]*; do
-                  [ "${'$'}(cut -d' ' -f4 ${'$'}d/stat 2>/dev/null)" = $app ] || continue
-                  case ${'$'}(readlink ${'$'}d/exe 2>/dev/null) in *libzeta_hub*) echo ${'$'}{d#/proc/} ;; esac
+                for p in ${'$'}(pgrep -P $app); do
+                  case ${'$'}(readlink /proc/${'$'}p/exe 2>/dev/null) in *libzeta_hub*) echo ${'$'}p ;; esac
                 done
                 """
                     .trimIndent(),

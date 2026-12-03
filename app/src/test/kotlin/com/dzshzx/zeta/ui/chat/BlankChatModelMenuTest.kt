@@ -16,8 +16,7 @@ import org.junit.Test
 
 /**
  * 中枢晚于空白新对话起来时顶栏的模型菜单：中枢起来之前新对话没开成，菜单里没有中枢下发的模型（Sonnet）；中枢起来、新的空白对话开成、 推来它的模型菜单以后，不重新进聊天页，菜单里就有
- * Sonnet。原先由设备脚本 blank-chat-hub-late.sh 在模拟器上点菜单核对； 换上新对话这一步见 BlankChatHubLateScreenTest。借截图测试的
- * Robolectric 环境，不出图。
+ * Sonnet。换上新对话这一步见 BlankChatHubLateScreenTest。借截图测试的 Robolectric 环境，不出图。
  */
 class BlankChatModelMenuTest : ShotTest() {
     /** 中枢起来（[up]）之前开空白新对话都回「没开成」；起来以后开成，像中枢那样推来这个对话的模型菜单。 */
