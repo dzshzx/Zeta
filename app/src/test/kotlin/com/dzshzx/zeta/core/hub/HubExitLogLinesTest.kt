@@ -18,9 +18,9 @@ import org.junit.Rule
 import org.junit.Test
 
 /**
- * zeta-hub 子进程意外退出时运行日志里记的那一条（诊断页「运行日志」和导出里看得到），原先由设备脚本 hub-exit.sh 在模拟器上读 files/diag/events.jsonl
- * 核对：运行满门槛后被 kill -9 的记「被信号 9（SIGKILL）结束」、进程号和「Zeta 跟着退出」； 连续第 [ZetaHubClient.MAX_START_FAILURES]
- * 次很快退出的记「连续启动失败 3 次」、不说跟着退出。计数本身由 ZetaHubClientTest 管。
+ * zeta-hub 子进程意外退出时运行日志里记的那一条（诊断页「运行日志」和导出里看得到，files/diag/events.jsonl）： 运行满门槛后被 kill -9 的记「被信号
+ * 9（SIGKILL）结束」、进程号和「Zeta 跟着退出」； 连续第 [ZetaHubClient.MAX_START_FAILURES] 次很快退出的记「连续启动失败 3
+ * 次」、不说跟着退出。计数本身由 ZetaHubClientTest 管。
  */
 class HubExitLogLinesTest {
     @get:Rule val tempDirRule = TestDir("zeta-hub-exit-log")
