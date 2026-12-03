@@ -370,12 +370,43 @@ func TestExitsWhenIdleLongEnough(t *testing.T) {
 	start := time.Now()
 	h.busy.Store(false)
 	r.exited()
-	// 隔 idle/10 看一次闲不闲，所以可能早一个间隔
-	if d := time.Since(start); d < idle*9/10 {
+	// 从核心看到处理器闲下来算满 idle 才退出：那一刻在 start 之后
+	if d := time.Since(start); d < idle {
 		t.Errorf("闲了 %v 就退出了，不到 %v", d, idle)
 	}
 	if _, err := os.Lstat(p.Socket); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("套接字文件还在：%v", err)
+	}
+}
+
+// slowIdle 是第一次被问闲不闲时卡住、等测试放行才答「闲着」的处理器（负载高时处理器答得慢，或 ticker 的那一拍在通道里等了一阵）。
+type slowIdle struct {
+	*fakeHandler
+	asked, answer chan struct{}
+	once          sync.Once
+}
+
+func (h *slowIdle) Idle() bool {
+	h.once.Do(func() {
+		close(h.asked)
+		<-h.answer
+	})
+	return true
+}
+
+// 空闲从核心问到处理器闲着的那一刻算起，不从 ticker 那一拍的时刻算：处理器答得慢了，核心照样在它答完之后满 idle 才退出。
+func TestIdleCountsFromWhenTheHandlerAnswered(t *testing.T) {
+	p := testPaths(t)
+	h := &slowIdle{fakeHandler: newFakeHandler(), asked: make(chan struct{}), answer: make(chan struct{})}
+	const idle = 200 * time.Millisecond
+	r := serve(t, p, h, idle)
+	<-h.asked
+	time.Sleep(idle) // 处理器答得慢：比空闲时长还久
+	start := time.Now()
+	close(h.answer)
+	r.exited()
+	if d := time.Since(start); d < idle {
+		t.Errorf("处理器答闲以后 %v 就退出了，不到 %v", d, idle)
 	}
 }
 
