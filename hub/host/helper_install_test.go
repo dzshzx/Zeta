@@ -18,46 +18,20 @@ func TestLocalHelperInstallSameWhicheverPathFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, first := range []string{"单次子命令", "serve"} {
-		t.Run(first, func(t *testing.T) {
+	for _, c := range []struct {
+		name  string
+		order []installPath
+	}{
+		{"单次子命令", []installPath{viaHelper, viaServe}},
+		{"serve", []installPath{viaServe, viaHelper}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
 			f := newFakeDebianHost(t)
 			devices := &Devices{Helper: program}
 			devices.SetLocal(f.env)
-			bin := filepath.Join(f.home, ".cache", LinuxName, "bin")
-			if err := os.MkdirAll(bin, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			// 两份旧版本：更早的那份装新版时删掉
-			for i, old := range []string{"zeta-helper-0000000000000000", "zeta-helper-1111111111111111"} {
-				path := filepath.Join(bin, old)
-				if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-				at := time.Now().Add(-time.Duration(2-i) * time.Hour)
-				if err := os.Chtimes(path, at, at); err != nil {
-					t.Fatal(err)
-				}
-			}
-			viaHelper := func() {
-				t.Helper()
-				path, err := devices.EnsureLocalHelper()
-				if err != nil || path != program.RelativePath(LinuxName) {
-					t.Fatalf("EnsureLocalHelper：%q %v，要 %q", path, err, program.RelativePath(LinuxName))
-				}
-			}
-			viaServe := func() {
-				t.Helper()
-				p, err := hostlink.OpenServe(hostlink.NewLocalShell(f.env, LinuxName), program)
-				if err != nil {
-					t.Fatal(err)
-				}
-				p.Close()
-			}
-			paths := []func(){viaHelper, viaServe}
-			if first == "serve" {
-				slices.Reverse(paths)
-			}
-			paths[0]()
+			bin := seedOldVersions(t, f.home)
+
+			c.order[0](t, devices, f, program)
 			checkInstalled(t, bin, program)
 			current := filepath.Join(bin, hostlink.ZetaHelper+"-"+program.Version)
 			before, err := os.Stat(current)
@@ -65,13 +39,55 @@ func TestLocalHelperInstallSameWhicheverPathFirst(t *testing.T) {
 				t.Fatal(err)
 			}
 			// 后到的那条看到装好了直接用，不再装一遍
-			paths[1]()
+			c.order[1](t, devices, f, program)
 			checkInstalled(t, bin, program)
 			if after, err := os.Stat(current); err != nil || !after.ModTime().Equal(before.ModTime()) {
 				t.Errorf("后到的那条又装了一遍：%v", err)
 			}
 		})
 	}
+}
+
+// installPath 是装 zeta-helper 的一条路。
+type installPath func(t *testing.T, devices *Devices, f *fakeDebianHost, program *hostlink.Program)
+
+// viaHelper：手机端跑单次子命令前经中枢装（local.ensure_helper）。
+func viaHelper(t *testing.T, devices *Devices, _ *fakeDebianHost, program *hostlink.Program) {
+	t.Helper()
+	path, err := devices.EnsureLocalHelper()
+	if err != nil || path != program.RelativePath(LinuxName) {
+		t.Fatalf("EnsureLocalHelper：%q %v，要 %q", path, err, program.RelativePath(LinuxName))
+	}
+}
+
+// viaServe：会话列表、对话起 serve 前装。
+func viaServe(t *testing.T, _ *Devices, f *fakeDebianHost, program *hostlink.Program) {
+	t.Helper()
+	p, err := hostlink.OpenServe(hostlink.NewLocalShell(f.env, LinuxName), program)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.Close()
+}
+
+// seedOldVersions 在 home 的 bin 目录里放两份旧版本，返回 bin 目录：更早的那份装新版时删掉。
+func seedOldVersions(t *testing.T, home string) string {
+	t.Helper()
+	bin := filepath.Join(home, ".cache", LinuxName, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for i, old := range []string{"zeta-helper-0000000000000000", "zeta-helper-1111111111111111"} {
+		path := filepath.Join(bin, old)
+		if err := os.WriteFile(path, []byte("old"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		at := time.Now().Add(-time.Duration(2-i) * time.Hour)
+		if err := os.Chtimes(path, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return bin
 }
 
 // checkInstalled：bin 里是最近装的两份加不带版本的链接，链接指向 program 这一版。
