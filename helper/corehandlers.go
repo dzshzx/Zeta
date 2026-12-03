@@ -117,7 +117,7 @@ type accountsHandler struct {
 	handle func(ctx context.Context, e *env, method, lang string, params json.RawMessage) (any, error)
 }
 
-// Request 兜住处理中的 panic：写进日志、答一句出错，核心照常跑（请求在 HandleAsync 起的 goroutine 里，不兜就整个核心退出）。
+// Request 自行兜住处理中的 panic 以返回本地化错误 errAccountsInternal（HandleAsync 已统一做 panic 隔离）。
 func (h accountsHandler) Request(c *core.Client, r core.Request) (result any, err error) {
 	defer func() {
 		if p := recover(); p != nil {
