@@ -8,6 +8,7 @@ import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
+import com.dzshzx.zeta.devicetest.kit.within
 import java.util.regex.Pattern
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -15,7 +16,7 @@ import org.junit.Test
 
 /**
  * 系统输入法和输入栏：点输入框，键盘真的弹出来，输入栏跟着键盘上移；键盘开着时点 + 号，附件菜单弹出来、键盘不收起。 菜单弹在 + 号上方、不被键盘盖住由 MenuPopupImeTest
- * 测（注入键盘高度）。
+ * 测（注入键盘高度）。不要求刚冷启动：在开着的测试版的聊天页上做，结束前收起菜单和键盘。
  */
 class ImeMenuTest {
     @get:Rule val zeta = ZetaRule()
@@ -30,7 +31,9 @@ class ImeMenuTest {
 
     @Test
     fun keyboardLiftsComposerAndStaysForMenu() {
-        val input = Zeta.coldStart()
+        Zeta.launch()
+        val input = Zeta.composer()
+        waitUntil("开始时键盘是收着的", 5_000) { !Keyboard.visible() }
         val low = waitFor("主屏上出现输入栏的 + 号", 10_000) { plusY() }
         input.click()
         waitUntil("输入法弹出来", 10_000) { Keyboard.visible() }
@@ -43,5 +46,13 @@ class ImeMenuTest {
         Device.ui.findObject(plus()).click()
         waitUntil("附件菜单弹出来", 10_000) { Device.ui.hasObject(menuItem()) }
         assertTrue("点 + 号后键盘收起了", Keyboard.shown())
+
+        // 收尾：返回键先收菜单、再收键盘
+        waitUntil("菜单和键盘都收起", 10_000, pollMs = 0) {
+            Device.ui.pressBack()
+            within("按返回键后菜单和键盘都收起", 2_000) {
+                !Device.ui.hasObject(menuItem()) && !Keyboard.visible()
+            }
+        }
     }
 }

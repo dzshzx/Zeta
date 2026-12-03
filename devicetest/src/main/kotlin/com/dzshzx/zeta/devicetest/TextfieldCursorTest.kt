@@ -8,14 +8,15 @@ import com.dzshzx.zeta.devicetest.kit.Zeta
 import com.dzshzx.zeta.devicetest.kit.ZetaRule
 import com.dzshzx.zeta.devicetest.kit.waitFor
 import com.dzshzx.zeta.devicetest.kit.waitUntil
+import com.dzshzx.zeta.devicetest.kit.within
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 
 /**
  * 输入框的光标跟着文字走（docs/ui.md「补上游缺口」里输入框那一条，要真的输入法才出现，单元测试测不到）：
- * 从深链打开「外观与主题」，点「界面缩放」开输入对话框，点清除，再在系统输入法的键盘上依次点 9、5，框里应是 95； 光标没跟到末尾时第二个字插到前面，成了 59。不改缩放：测试结束时
- * ZetaRule 结束测试版，对话框里的字不保存。
+ * 从深链打开「外观与主题」，点「界面缩放」开输入对话框，点清除，再在系统输入法的键盘上依次点 9、5，框里应是 95；光标没跟到末尾时第二个字插到前面，成了 59。
+ * 不要求刚冷启动：深链打开的是开着的测试版。结束前按返回键关掉对话框、退回聊天页，对话框里没确认的值不保存，不改缩放。
  *
  * 字要经输入法进来：`input text` 和 UiAutomator 的 setText 都不经输入法，测不出这一条，所以点的是键盘上的键。
  */
@@ -29,7 +30,6 @@ class TextfieldCursorTest {
 
     @Test
     fun cursorFollowsImeInput() {
-        Zeta.forceStop()
         Device.sh(
             "am start -W --display 0 -n ${Zeta.PKG}/${Zeta.ACTIVITY} " +
                 "--es com.dzshzx.zeta.extra.SETTINGS_PAGE Appearance >/dev/null",
@@ -51,5 +51,15 @@ class TextfieldCursorTest {
         Keyboard.key("5").click()
         val typed = waitFor("框里出现两个字", 10_000) { fieldText()?.takeIf { it.length == 2 } }
         assertEquals("光标没跟到末尾：输入 9、5 得到的不是 95", "95", typed)
+
+        // 收尾：返回键依次收键盘、关对话框、退出设置页，回到聊天页
+        waitUntil("退回聊天页、键盘收起", 15_000, pollMs = 0) {
+            Device.ui.pressBack()
+            within("按返回键后回到聊天页", 2_000) {
+                !Device.ui.hasObject(By.pkg(Zeta.PKG).text("界面缩放")) &&
+                    Device.ui.hasObject(By.pkg(Zeta.PKG).desc("添加附件")) &&
+                    !Keyboard.visible()
+            }
+        }
     }
 }
