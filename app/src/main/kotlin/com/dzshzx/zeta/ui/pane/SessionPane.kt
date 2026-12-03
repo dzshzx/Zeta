@@ -106,7 +106,12 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** 侧栏的外沿线：品牌标、设备入口、卡片、搜索框的左缘，新对话、设置两个图标和卡片的右缘，都离侧栏边这么远。 */
 internal val PaneHorizontalPadding = 16.dp
+
+/** 侧栏里的圆形图标按钮比图标每边多出的一圈：放在行尾时往外让出这一圈，图标的右缘才落在外沿线上。 */
+private val PaneButtonInset = (IconButtonSize.Large.box - IconButtonSize.Large.icon) / 2
+
 // 行内文字离卡片边 16dp，和 Miuix 卡片里的内容同一个缩进；分组标题因此离侧栏边 32dp，和 SmallTitle 默认一致
 private val RowHorizontalPadding = 16.dp
 internal val SessionRowVerticalMargin = 1.5.dp
@@ -858,8 +863,8 @@ private fun PaneBrandHeader(onNewChat: () -> Unit) {
             Modifier.fillMaxWidth()
                 .height(56.dp)
                 .padding(
-                    start = PaneHorizontalPadding + 4.dp,
-                    end = PaneHorizontalPadding - 4.dp,
+                    start = PaneHorizontalPadding,
+                    end = PaneHorizontalPadding - PaneButtonInset,
                 ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -964,7 +969,13 @@ private fun PaneBottomBar(
 ) {
     Row(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PaneHorizontalPadding, vertical = 10.dp),
+            Modifier.fillMaxWidth()
+                .padding(
+                    start = PaneHorizontalPadding,
+                    end = PaneHorizontalPadding - PaneButtonInset,
+                    top = 10.dp,
+                    bottom = 10.dp,
+                ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SearchCapsule(query = query, onQueryChange = onQueryChange, modifier = Modifier.weight(1f))
@@ -1199,7 +1210,7 @@ private fun PaneMessage(text: String) {
         Text(
             text = text,
             style = MiuixTheme.textStyles.body2,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         )
     }
 }
@@ -1209,7 +1220,7 @@ private fun SearchFooter(text: String) {
     Text(
         text = text,
         style = MiuixTheme.textStyles.footnote2,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
         modifier =
             Modifier.fillMaxWidth()
                 .padding(
@@ -1518,7 +1529,7 @@ private fun SessionSubtitle(
     val subtitleStyle = MiuixTheme.textStyles.footnote2
     // 已结束的会话这一行也灰着（草稿的红字照旧：没发出的东西要显眼）
     val subtitleColor =
-        if (!session.live) colors.onSurfaceVariantActions else colors.onBackgroundVariant
+        if (!session.live) colors.onSurfaceVariantActions else colors.onSurfaceVariantSummary
     when {
         snippet != null ->
             Text(

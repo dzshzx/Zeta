@@ -451,7 +451,7 @@ fun IconMenuButton(
                 if (stateDescription.isEmpty()) Modifier
                 else Modifier.semantics { this.stateDescription = stateDescription },
             holdDownState = expanded,
-            tint = MiuixTheme.colorScheme.onBackgroundVariant,
+            tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             onClick = { expanded = true },
         )
         anchoredMenu(
@@ -526,7 +526,7 @@ fun DropdownPill(
             imageVector = ZetaIcons.ChevronDown,
             contentDescription = chevronDescription,
             modifier = Modifier.size(14.dp),
-            tint = colors.onBackgroundVariant,
+            tint = colors.onSurfaceVariantSummary,
         )
     }
 }

@@ -94,7 +94,7 @@ private fun ReorderToggleButton(active: Boolean, onClick: () -> Unit) {
         contentDescription = if (active) Strings.commonDone() else Strings.sidebarReorder(),
         size = SortButtonSize,
         selected = active,
-        tint = colors.onBackgroundVariant,
+        tint = colors.onSurfaceVariantSummary,
         onClick = onClick,
     )
 }
