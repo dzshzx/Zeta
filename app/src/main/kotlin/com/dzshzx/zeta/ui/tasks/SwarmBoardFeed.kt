@@ -1,7 +1,7 @@
 package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,14 +15,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -45,15 +43,17 @@ import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.fill8
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.SelectPill
+import com.dzshzx.zeta.ui.components.miuix.TextTag
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberInlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.withInlineCode
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 「消息板」页所需的交互状态与回调，封装成值对象避免参数过多。 */
@@ -160,19 +160,23 @@ private fun SwarmFeedFilterSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val scroll = rememberScrollState()
             Row(
-                modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                modifier =
+                    Modifier.weight(1f)
+                        .overflowFade(scroll, Orientation.Horizontal)
+                        .horizontalScroll(scroll),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FilterPill(
-                    label = Strings.swarmFilterAll(),
+                SelectPill(
+                    text = Strings.swarmFilterAll(),
                     selected = memberFilter.isEmpty(),
                     onClick = { onSelectMember("") },
                 )
                 members.forEach { name ->
-                    FilterPill(
-                        label = name,
+                    SelectPill(
+                        text = name,
                         selected = memberFilter.equals(name, ignoreCase = true),
                         onClick = {
                             val next =
@@ -182,7 +186,11 @@ private fun SwarmFeedFilterSection(
                     )
                 }
             }
-            FollowLatestPill(active = followingLatest, onClick = onToggleFollow)
+            SelectPill(
+                text = Strings.swarmFollowLatest(),
+                selected = followingLatest,
+                onClick = onToggleFollow,
+            )
         }
         if (channels.isNotEmpty()) {
             SwarmChannelFilterRow(
@@ -200,18 +208,20 @@ private fun SwarmChannelFilterRow(
     selectedChannel: String,
     onSelectChannel: (String) -> Unit,
 ) {
+    val scroll = rememberScrollState()
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .overflowFade(scroll, Orientation.Horizontal)
+                .horizontalScroll(scroll)
                 .padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         channels.forEach { channel ->
             val selected = selectedChannel.equals(channel.name, ignoreCase = true)
-            FilterPill(
-                label = "#${channel.name}",
+            SelectPill(
+                text = "#${channel.name}",
                 selected = selected,
                 onClick = { onSelectChannel(if (selected) "" else channel.name) },
             )
@@ -220,84 +230,17 @@ private fun SwarmChannelFilterRow(
 }
 
 @Composable
-private fun FilterPill(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    SwarmPill(
-        label = label,
-        emphasized = selected,
-        background = if (selected) colors.primary else colors.surfaceContainer,
-        textColor = if (selected) colors.onPrimary else colors.onBackground,
-        onClick = onClick,
-    )
-}
-
-@Composable
-private fun FollowLatestPill(active: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    SwarmPill(
-        label = if (active) "${Strings.swarmFollowLatest()} ✓" else Strings.swarmFollowLatest(),
-        emphasized = active,
-        background = if (active) colors.primary.copy(alpha = 0.14f) else colors.surfaceContainer,
-        textColor = if (active) colors.primary else colors.onSurfaceVariantSummary,
-        onClick = onClick,
-    )
-}
-
-@Composable
-private fun SwarmPill(
-    label: String,
-    emphasized: Boolean,
-    background: Color,
-    textColor: Color,
-    onClick: () -> Unit,
-) {
-    Box(
-        modifier =
-            Modifier.clip(RoundedCornerShape(50))
-                .squircleBackground(background, 16.dp)
-                .clickable(onClick = onClick)
-                .padding(horizontal = 14.dp, vertical = 7.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            style =
-                MiuixTheme.textStyles.footnote1.copy(
-                    fontSize = 13.sp,
-                    fontWeight = if (emphasized) FontWeight.Medium else FontWeight.Normal,
-                ),
-            color = textColor,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
 private fun SwarmLoadEarlierRow(omitted: Int, loading: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
     Box(
         modifier = Modifier.fillMaxWidth().padding(bottom = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Box(
-            modifier =
-                Modifier.clip(RoundedCornerShape(50))
-                    .squircleBackground(colors.surfaceContainer, 18.dp)
-                    .then(if (!loading) Modifier.clickable(onClick = onClick) else Modifier)
-                    .padding(horizontal = 18.dp, vertical = 8.dp),
-        ) {
-            Text(
-                text =
-                    if (loading) Strings.swarmLoadingEarlier()
-                    else Strings.swarmLoadEarlier(omitted),
-                style =
-                    MiuixTheme.textStyles.footnote1.copy(
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                color = if (loading) colors.disabledOnSecondaryVariant else colors.primary,
-            )
-        }
+        ActionPill(
+            text =
+                if (loading) Strings.swarmLoadingEarlier() else Strings.swarmLoadEarlier(omitted),
+            onClick = onClick,
+            loading = loading,
+        )
     }
 }
 
@@ -400,10 +343,10 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                 )
             }
             if (isBrief) {
-                PostMetaTag(Strings.swarmBriefTag())
+                TextTag(Strings.swarmBriefTag())
             }
             if (customChannel != null) {
-                PostMetaTag("#$customChannel")
+                TextTag("#$customChannel")
             }
         }
         Spacer(Modifier.width(8.dp))
@@ -411,24 +354,6 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
             text = seqTime,
             style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.sp),
             color = colors.onSurfaceVariantActions,
-            maxLines = 1,
-        )
-    }
-}
-
-@Composable
-private fun PostMetaTag(label: String) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier =
-            Modifier.clip(RoundedCornerShape(6.dp))
-                .squircleBackground(colors.fill8, 6.dp)
-                .padding(horizontal = 6.dp, vertical = 2.dp),
-    ) {
-        Text(
-            text = label,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 11.sp),
-            color = colors.onSurfaceVariantSummary,
             maxLines = 1,
         )
     }
