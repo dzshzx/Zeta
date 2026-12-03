@@ -1,5 +1,5 @@
 #!/bin/bash
-# 每晚核对：在专用的工作树里检出 origin/master 的最新提交，跑全部七项成套验收（tools/acceptance --all）。
+# 每晚核对：在专用的工作树里检出 origin/master 的最新提交，跑全部成套验收（tools/acceptance --all）。
 # 平时的成套验收按改动挑项，规则表漏掉的间接影响靠这一遍发现。
 # 用法：tools/nightly-acceptance
 #   给维护者机器上的定时任务用（每晚一次），也可以手动跑。有一项失败、拉取或检出不成时退出码不为 0，
