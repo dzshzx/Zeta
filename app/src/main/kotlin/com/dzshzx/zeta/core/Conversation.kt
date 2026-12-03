@@ -399,7 +399,7 @@ class Conversation(
         if (!markReleased()) return
         hubBridge?.let { bridge ->
             when {
-                this !== hub.current -> bridge.leaveBackground(this)
+                this !== hub.current -> bridge.leaveBackground(this, force = end)
                 end -> bridge.endCurrent()
                 else -> bridge.closeCurrent()
             }

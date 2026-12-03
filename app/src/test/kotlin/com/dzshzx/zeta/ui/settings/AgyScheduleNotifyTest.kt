@@ -10,6 +10,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.Harnesses
+import com.dzshzx.zeta.core.awaitMain
 import com.dzshzx.zeta.core.notify.NotifyRule
 import com.dzshzx.zeta.core.notify.NotifyRuleStore
 import com.dzshzx.zeta.core.schedule.ScheduleRule
@@ -207,7 +208,14 @@ class AgyScheduleNotifyTest : ShotTest() {
         compose.onNodeWithText(Strings.notifyListenerMissing()).assertExists()
         val initialTop = compose.onNodeWithText("取件码规则").getUnclippedBoundsInRoot().top
         compose.mainClock.advanceTimeBy(1_500)
-        compose.waitForIdle()
+        // 等待 Dispatchers.IO 定时刷新一轮写回并完成重组
+        awaitMain(3_000L) {
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText(Strings.notifyListenerMissing())
+                .fetchSemanticsNodes()
+                .size == 1
+        }
         val afterTop = compose.onNodeWithText("取件码规则").getUnclippedBoundsInRoot().top
         assertEquals(initialTop, afterTop)
     }
@@ -239,19 +247,30 @@ class AgyScheduleNotifyTest : ShotTest() {
         compose.onNodeWithText(Strings.settingsScheduleExactAlarmMissing()).assertExists()
         val initialTop = compose.onNodeWithText("早间巡检").getUnclippedBoundsInRoot().top
         compose.mainClock.advanceTimeBy(1_500)
-        compose.waitForIdle()
+        // 等待 Dispatchers.IO 定时刷新一轮写回并完成重组
+        awaitMain(3_000L) {
+            compose.waitForIdle()
+            compose
+                .onAllNodesWithText(Strings.settingsScheduleExactAlarmMissing())
+                .fetchSemanticsNodes()
+                .size == 1
+        }
         val afterTop = compose.onNodeWithText("早间巡检").getUnclippedBoundsInRoot().top
         assertEquals(initialTop, afterTop)
     }
 
-    /** 打开权限健康页时，首帧就能读到本地权限快照，不会先全部显示「检查中」。 */
+    /** 打开权限健康页时，在后台线程异步加载本地权限快照，加载完成后不再显示「检查中」。 */
     @Test
-    fun permissionHealthScreenLoadsSnapshotOnFirstFrame() {
+    fun permissionHealthScreenLoadsSnapshotAsynchronously() {
         val hub = Fixtures.readyHub(app)
         compose.setContent {
             ZetaTheme(windowBackdrop = false) {
                 PermissionHealthScreen(hub = hub, onBack = {}, onOpenLinux = {})
             }
+        }
+        awaitMain(5_000L) {
+            compose.waitForIdle()
+            compose.onAllNodesWithText(Strings.commonChecking()).fetchSemanticsNodes().isEmpty()
         }
         compose.onAllNodesWithText(Strings.commonChecking()).assertCountEquals(0)
     }

@@ -186,7 +186,8 @@ func (c *Core) state() State {
 	c.forgetRemovedHarnesses()
 	var current hostlink.Session
 	var local hub.Local
-	if ch := c.comp().sync(); ch != nil {
+	ch := c.comp().sync()
+	if ch != nil {
 		current = ch.Session
 		if ch.Conv != nil {
 			local = hub.LocalFromState(ch.Conv.State())
@@ -222,7 +223,7 @@ func (c *Core) state() State {
 	}
 	st.Side = c.side()
 	st.Chat = c.chatState(locale)
-	c.fillComposer(st.Chat, locale)
+	c.fillComposer(st.Chat, ch, locale)
 	st.Background = c.backgroundState(locale)
 	return st
 }

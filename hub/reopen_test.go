@@ -205,6 +205,7 @@ func TestBackgroundLeaveWithUnknownOrEmptyIDIsNoop(t *testing.T) {
 func TestBackgroundLeaveWithTrackRunningKeepsActiveConv(t *testing.T) {
 	t.Run("active_background_kept_until_idle", testBackgroundLeaveActiveBackgroundKeptUntilIdle)
 	t.Run("active_foreground_parks_with_same_id", testBackgroundLeaveActiveForegroundParksWithSameID)
+	t.Run("force_close_closes_active_bg", testBackgroundCloseForceClosesActiveBg)
 	t.Run("track_running_disabled_closes_active_bg", testBackgroundLeaveTrackRunningDisabledClosesActiveBg)
 }
 
@@ -248,8 +249,8 @@ func testBackgroundLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 	}
 
 	// 有待确认请求即使不再 busy 也仍属活跃，继续保留
+	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":true,"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
 	link.Push(`{"type":"conv.turn","conv":"` + origConv.Name() + `","phase":"finished","outcome":"done"}`)
-	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":false,"prompts":[{"request_id":"p1","kind":"permission","tool_name":"Bash"}]}`)
 	if origConv.Busy() {
 		t.Fatal("expected origConv.Busy() == false after turn finished")
 	}
@@ -259,12 +260,29 @@ func testBackgroundLeaveActiveBackgroundKeptUntilIdle(t *testing.T) {
 		t.Fatalf("BackgroundLeave with pending prompt: err=%v bg=%+v", leaveErr, h.BackgroundSessions())
 	}
 
-	// 变为空闲后再离开，正常关闭
+	// 变为空闲后，已离场的后台对话由中枢自动关闭回收
 	link.Push(`{"type":"conv.state","conv":"` + origConv.Name() + `","busy":false,"prompts":[]}`)
+	if len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
+		t.Fatalf("idle after BackgroundLeave should auto-close: bg=%+v", h.BackgroundSessions())
+	}
+}
+
+func testBackgroundCloseForceClosesActiveBg(t *testing.T) {
+	h, d := newSyncHub(t)
+	h.SetTrackRunning(true)
+	remote := mustAddHostVia(t, h, "me@srv", sshlink.ViaDirect)
+	h.Start()
+
+	bgID := mustOpenBackground(t, h, BackgroundOpenSpec{Backend: remote.ID, SessionID: "s-bg"})
+	bg, _ := h.BackgroundSession(bgID)
+	link := d.Chat(remote.ID)
+	link.Push(`{"type":"conv.state","conv":"` + bg.Conv.Name() + `","full":true,"session":"s-bg","busy":true}`)
 	link.Took()
-	h.BackgroundLeave(bgID, func(err error) { leaveErr = err })
-	if leaveErr != nil || len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
-		t.Fatalf("BackgroundLeave idle bg: err=%v bg=%+v", leaveErr, h.BackgroundSessions())
+
+	var closeErr error
+	h.BackgroundClose(bgID, func(err error) { closeErr = err })
+	if closeErr != nil || len(h.BackgroundSessions()) != 0 || findCall(link.Took(), "conv.close") == nil {
+		t.Fatalf("BackgroundClose active bg: err=%v bg=%+v", closeErr, h.BackgroundSessions())
 	}
 }
 

@@ -28,6 +28,10 @@ type (
 	bgRefParams struct {
 		ConvID string `json:"conv_id"`
 	}
+	bgLeaveParams struct {
+		ConvID string `json:"conv_id"`
+		Force  bool   `json:"force,omitempty"`
+	}
 	bgSendParams struct {
 		ConvID     string          `json:"conv_id"`
 		Text       string          `json:"text"`
@@ -83,8 +87,14 @@ func init() {
 		return c.await(func(done func(error)) { c.hub.BackgroundStop(p.ConvID, done) })
 	})
 
-	blocking("bg.leave", func(c *Core, p bgRefParams) (any, error) {
-		return c.await(func(done func(error)) { c.hub.BackgroundLeave(p.ConvID, done) })
+	blocking("bg.leave", func(c *Core, p bgLeaveParams) (any, error) {
+		return c.await(func(done func(error)) {
+			if p.Force {
+				c.hub.BackgroundClose(p.ConvID, done)
+				return
+			}
+			c.hub.BackgroundLeave(p.ConvID, done)
+		})
 	})
 
 	blocking("bg.reply_prompt", func(c *Core, p bgReplyPromptParams) (any, error) {
