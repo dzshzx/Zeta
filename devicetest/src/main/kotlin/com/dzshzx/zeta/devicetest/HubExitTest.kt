@@ -31,8 +31,9 @@ class HubExitTest {
     @Test
     fun appFollowsTheHubOutAndTheSystemRelaunchesIt() {
         shortenTimers(TestTimer.HubStable to STABLE_MS.toInt())
-        // 停下测试版再存记录，之后不再 force-stop：累计启动次数再加一就是这次打开的进程起的子进程就绪了
-        val saved = HubExits.save(stopFirst = true)
+        // 调短计时器时测试版停下了（ZetaPrefs 写完再停一次），这时存记录，之后不再 force-stop：累计启动次数再加一就是这次打开的进程起的子进程
+        // 就绪了（停下后系统马上又把它拉起来也赶不上：子进程就绪要几百毫秒）
+        val saved = HubExits.save()
         try {
             Device.sh("input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard")
             Zeta.launch()
