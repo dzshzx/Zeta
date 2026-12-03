@@ -68,6 +68,7 @@ import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageContentScope
 import com.dzshzx.zeta.ui.components.miuix.MiuixPageScaffold
+import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SyncMiuixTopBar
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
@@ -598,7 +599,7 @@ private fun ParentDirRow(parent: String, onClick: () -> Unit) {
     ArrowPreference(
         title = Strings.setupLinuxFilesParent(),
         summary = parent,
-        startAction = { RowIcon(ZetaIcons.FolderUp, MiuixTheme.colorScheme.primary) },
+        startAction = { SettingsIcon(ZetaIcons.FolderUp) },
         onClick = onClick,
     )
 }
@@ -608,7 +609,7 @@ private fun FolderDirRow(entry: RemoteDirEntry, onClick: () -> Unit) {
     ArrowPreference(
         title = entry.name,
         summary = entry.target.takeIf { it.isNotEmpty() }?.let { "→ $it" },
-        startAction = { RowIcon(MiuixIcons.Folder, MiuixTheme.colorScheme.primary) },
+        startAction = { SettingsIcon(MiuixIcons.Folder) },
         onClick = onClick,
     )
 }
