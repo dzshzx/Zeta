@@ -2,7 +2,6 @@ package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,9 +25,6 @@ import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDot
-import com.dzshzx.zeta.ui.components.StatusMark
-import com.dzshzx.zeta.ui.components.StatusMarkKind
-import com.dzshzx.zeta.ui.components.StatusMarkSize
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
@@ -307,7 +303,7 @@ private fun SwarmMemberRow(
                 Text(
                     text = member.activity,
                     style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-                    color = colors.primary,
+                    color = colors.onSurface,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -321,7 +317,7 @@ private fun SwarmMemberRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        MemberStatusEnd(member, working, alert, clickable = onOpen != null)
+        MemberStatusEnd(member, working, clickable = onOpen != null)
     }
 }
 
@@ -360,13 +356,13 @@ private fun MemberTitleRow(member: SwarmBoardMember, alert: StatusTone?) {
 private fun MemberStatusEnd(
     member: SwarmBoardMember,
     working: Boolean,
-    alert: StatusTone?,
     clickable: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
     val statusLabel = member.statusText.ifBlank { member.status }
-    val textColor = statusTextColor(alert ?: memberTextTone(member.status))
-    val weight = if (working || alert != null) FontWeight.Medium else FontWeight.Normal
+    // 状态词只说成员自己的状态；有告警由名字前的圆点和页顶的提示块说，不把「等待」染成告警色
+    val textColor = statusTextColor(memberTextTone(member.status))
+    val weight = if (working) FontWeight.Medium else FontWeight.Normal
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = statusLabel,
@@ -386,21 +382,19 @@ private fun MemberStatusEnd(
     }
 }
 
-/** 成员名前的状态：等待分配是空闲记号，其余是状态圆点。占一个紧凑记号的宽，各行的名字对齐。 */
+/** 成员名前的状态圆点：各行一样大，只换颜色（有告警按告警取色，工作中进行中，等待中性，其余停用）。 */
 @Composable
 private fun MemberStatusDot(status: String, alert: StatusTone?) {
-    Box(Modifier.size(StatusMarkSize.Compact.diameter), contentAlignment = Alignment.Center) {
-        if (alert == null && status.equals("waiting", ignoreCase = true)) {
-            StatusMark(StatusMarkKind.Idle, StatusMarkSize.Compact)
-        } else {
-            StatusDot(alert ?: memberDotTone(status))
-        }
-    }
+    StatusDot(alert ?: memberDotTone(status))
 }
 
-/** 没有告警时成员状态点的语义：工作中进行中，其余停用。有告警时点和状态文字都用告警的语义。 */
+/** 没有告警时成员状态点的语义：工作中进行中，等待中性，其余（已终止）停用。每行都是同样大小的圆点，只换颜色。有告警时点和状态文字都用告警的语义。 */
 private fun memberDotTone(status: String): StatusTone =
-    if (status.equals("working", ignoreCase = true)) StatusTone.Running else StatusTone.Disabled
+    when {
+        status.equals("working", ignoreCase = true) -> StatusTone.Running
+        status.equals("waiting", ignoreCase = true) -> StatusTone.Neutral
+        else -> StatusTone.Disabled
+    }
 
 /** 没有告警时成员状态文字的语义：工作中进行中，其余中性。 */
 private fun memberTextTone(status: String): StatusTone =
