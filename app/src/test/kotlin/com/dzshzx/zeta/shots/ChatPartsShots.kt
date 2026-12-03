@@ -61,11 +61,11 @@ import com.dzshzx.zeta.ui.chat.PathAttach
 import com.dzshzx.zeta.ui.chat.PermissionModeChip
 import com.dzshzx.zeta.ui.chat.PermissionModes
 import com.dzshzx.zeta.ui.chat.QuotaDialogSection
-import com.dzshzx.zeta.ui.chat.TypingIndicator
 import com.dzshzx.zeta.ui.chat.UsageButton
 import com.dzshzx.zeta.ui.chat.UsageDialog
 import com.dzshzx.zeta.ui.chat.UserBubble
 import com.dzshzx.zeta.ui.chat.WorkGroup
+import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
 import kotlinx.serialization.json.buildJsonObject

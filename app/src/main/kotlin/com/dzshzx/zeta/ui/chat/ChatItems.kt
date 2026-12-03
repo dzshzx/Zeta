@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.runtime.Composable
@@ -74,6 +73,7 @@ import com.dzshzx.zeta.ui.components.miuix.LongPressMenu
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
+import com.dzshzx.zeta.ui.components.miuix.TypingIndicator
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.nestedBlock
 import com.dzshzx.zeta.ui.components.pingPong
@@ -450,27 +450,6 @@ private fun AnswerImageGroups(groups: List<List<ImageRef>>) {
         key(group.first().key) {
             if (group.size == 1) ChatImage(group.first(), Modifier.padding(top = 10.dp))
             else ImageGallery(group, Modifier.padding(top = 10.dp))
-        }
-    }
-}
-
-@Composable
-fun TypingIndicator(modifier: Modifier = Modifier) {
-    val clock = rememberIndicatorClock()
-    val dot = MiuixTheme.colorScheme.onBackgroundVariant
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        repeat(3) { index ->
-            Box(
-                Modifier.size(6.dp)
-                    .graphicsLayer {
-                        alpha = pingPong(clock.value, 600, 0.3f, 1f, delayMs = index * 150)
-                    }
-                    .background(dot, CircleShape),
-            )
         }
     }
 }

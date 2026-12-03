@@ -1,12 +1,10 @@
 package com.dzshzx.zeta.ui.chat
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -18,7 +16,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
@@ -46,6 +43,7 @@ import com.dzshzx.zeta.ui.components.miuix.FooterHint
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
+import com.dzshzx.zeta.ui.components.miuix.TypingRow
 import com.dzshzx.zeta.ui.components.statusTextColor
 import com.dzshzx.zeta.ui.components.whileStarted
 import com.dzshzx.zeta.ui.markdown.StreamingMarkdownStateCache
@@ -208,7 +206,7 @@ fun SubagentPage(
             SubagentStep(index, count, item, markdownCache, imagesOf, onOpenSubagent)
         }
         if (tail) {
-            item(key = "working") { WorkingRow() }
+            item(key = "working") { TypingRow(Strings.chatWorking()) }
         }
     }
 }
@@ -334,23 +332,6 @@ private fun SubagentStep(
         is NoticeItem -> NoticeRow(item)
     }
     if (index == count - 1) Spacer(Modifier.height(10.dp))
-}
-
-/** 运行中步骤的最后一行。 */
-@Composable
-private fun WorkingRow() {
-    Row(
-        Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        TypingIndicator()
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = Strings.chatWorking(),
-            style = MiuixTheme.textStyles.footnote1,
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-        )
-    }
 }
 
 /** 交给它的指令：长的先只露几行，点了展开。 */
