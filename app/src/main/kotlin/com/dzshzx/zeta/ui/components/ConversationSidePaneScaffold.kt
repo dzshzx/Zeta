@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
@@ -66,6 +68,8 @@ private object ConversationPaneMetrics {
     val PaneMaxWidth = 340.dp
     val PaneWidthFraction = 0.84f
     const val ChatScrimAlpha = 0.16f
+    val ShadowWidth = 20.dp
+    const val ShadowAlpha = 0.12f
     const val SettleDampingRatio = 1f
     const val SettleStiffness = 146f
     const val SettleVisibilityThresholdPx = 0.5f
@@ -301,9 +305,11 @@ private fun Modifier.pushedSlot(hidden: () -> Boolean): Modifier = focusProperti
     .focusGroup()
     .then(if (hidden()) Modifier.clearAndSetSemantics {} else Modifier)
 
-/** 聊天页那个槽位：随侧栏露出蒙一层暗色；侧栏露着时点聊天页收起侧栏。 */
+/** 聊天页那个槽位：随侧栏露出蒙一层暗色、左缘画侧栏投过来的淡阴影（照 HyperOS 抽屉，从屏幕顶到底），侧栏露着时点聊天页收起侧栏。 */
 @Composable
 private fun ChatSlot(pushed: PushedPane, paneWidthPx: Float, content: @Composable () -> Unit) {
+    val shadowWidth = with(LocalDensity.current) { ConversationPaneMetrics.ShadowWidth.toPx() }
+    val shadow = remember(shadowWidth) { paneShadow(shadowWidth) }
     Box(
         modifier =
             Modifier.fillMaxSize()
@@ -311,6 +317,13 @@ private fun ChatSlot(pushed: PushedPane, paneWidthPx: Float, content: @Composabl
                     drawContent()
                     val progress = conversationPaneMotion(pushed.drag.offset, paneWidthPx).progress
                     drawRect(Color.Black, alpha = ConversationPaneMetrics.ChatScrimAlpha * progress)
+                    if (progress > 0f) {
+                        drawRect(
+                            shadow,
+                            size = Size(shadowWidth, size.height),
+                            alpha = progress,
+                        )
+                    }
                 }
                 .background(baseSurfaceColor()),
     ) {
@@ -328,6 +341,19 @@ private fun ChatSlot(pushed: PushedPane, paneWidthPx: Float, content: @Composabl
             )
         }
     }
+}
+
+/** 侧栏右缘的阴影：贴边最深，往右 [width] 像素内先快后慢地散掉。 */
+private fun paneShadow(width: Float): Brush {
+    val alpha = ConversationPaneMetrics.ShadowAlpha
+    return Brush.horizontalGradient(
+        0f to Color.Black.copy(alpha = alpha),
+        0.3f to Color.Black.copy(alpha = alpha * 0.45f),
+        0.6f to Color.Black.copy(alpha = alpha * 0.15f),
+        1f to Color.Transparent,
+        startX = 0f,
+        endX = width,
+    )
 }
 
 /** 两个槽位并排：侧栏固定宽度，聊天页占满；物理左侧是会话区，不随 RTL 改变两个槽位的关系。 */

@@ -317,7 +317,7 @@ Miuix 主题、基础配色与字体按 Miuix 默认；`ZetaColors` 语义色板
 
 | 手势 | 触发条件与阈值 | 行为与反馈 | 位置 |
 |---|---|---|---|
-| 侧栏滑动（`ConversationSidePaneScaffold`） | 抽屉宽 `min(84%, 340.dp)`；横滑超过 `50%` 切换开合 | 黑色遮罩最大 `16%`；跨过切换阈值触发 `HapticFeedbackType.GestureEnd`；宽屏并排不遮罩 | `app/ui/components/ConversationSidePaneScaffold.kt:190-228` |
+| 侧栏滑动（`ConversationSidePaneScaffold`） | 抽屉宽 `min(84%, 340.dp)`；横滑超过 `50%` 切换开合 | 黑色遮罩最大 `16%`，铺满整个聊天页；聊天页左缘画侧栏投来的阴影（宽 `20.dp`，贴边最深 `12%` 黑），随遮罩一起淡入；跨过切换阈值触发 `HapticFeedbackType.GestureEnd`；宽屏并排不遮罩 | `app/ui/components/ConversationSidePaneScaffold.kt:190-228` |
 | 滑动呼出/收起键盘（`SwipeKeyboard`） | 仅 `NestedScrollSource.UserInput`：向上累计 `72.dp` 打开键盘，向下 `24.dp` 收起键盘 | 列表滚动驱动键盘，惯性 fling 不触发 | `app/ui/chat/SwipeKeyboard.kt` |
 | 长按菜单（`LongPressMenu`） | `PointerEventPass.Initial` 监测 `longPressTimeoutMillis`，位移超 `touchSlop` 取消 | 触屏长按触发 `HapticFeedbackType.LongPress` 并弹出 `GlassMenu`；鼠标右键直出菜单不震动 | `app/ui/components/miuix/LongPressMenu.kt:38-42` |
 | 按住说话（`HoldToTalk`） | 按住 `250 ms` 进入录音；上滑 `56.dp` 切为取消态 | 进入录音震 `LongPress`，进入/离开取消区震 `SegmentTick` | `app/ui/chat/HoldToTalk.kt:112,144`、`app/ui/chat/SpeechTalk.kt` |
