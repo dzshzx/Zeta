@@ -423,7 +423,7 @@ class AgentService : Service() {
 
         /**
          * 清空进程里记着的服务状态。只给测试用：Robolectric 不会真把叫起的服务起来（没有 onStartCommand），同一个测试进程里前面的用例
-         * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。
+         * 叫起过一次，[starting] 就一直是 true，后面的用例既叫不起服务也停不掉它。测试的 Application 每个用例开始时调用。
          */
         internal fun forgetState() {
             instance = null

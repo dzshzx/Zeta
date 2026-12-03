@@ -9,7 +9,6 @@ import java.time.Duration
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -27,9 +26,6 @@ import org.robolectric.annotation.Config
 class ForegroundServiceReleaseTest {
     private val app = ApplicationProvider.getApplicationContext<Application>()
     private val service = ComponentName(app, AgentService::class.java)
-
-    /** 同一个测试进程里前面的用例叫起过服务（Robolectric 里起不来）时，记着的状态会挡住这里的叫起和停下。 */
-    @Before fun freshService() = AgentService.forgetState()
 
     private fun elapse(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
 
