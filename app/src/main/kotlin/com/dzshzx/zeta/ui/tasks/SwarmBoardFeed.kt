@@ -317,8 +317,26 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            // 发帖人和收件人排成一段字，排不下时从收件人往前省略：发帖人留到最后，后面的标签和右边的序号、时间不被挤掉
+            val sender =
+                remember(msg.agent, recipients, colors.onSurfaceVariantSummary) {
+                    buildAnnotatedString {
+                        append(msg.agent)
+                        if (recipients.isNotEmpty()) {
+                            withStyle(
+                                SpanStyle(
+                                    color = colors.onSurfaceVariantSummary,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Normal,
+                                ),
+                            ) {
+                                append("  → $recipients")
+                            }
+                        }
+                    }
+                }
             Text(
-                text = msg.agent,
+                text = sender,
                 style =
                     MiuixTheme.textStyles.body2.copy(
                         fontSize = 14.sp,
@@ -327,17 +345,8 @@ private fun SwarmPostHeader(msg: SwarmMessage, isBrief: Boolean) {
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
             )
-            if (recipients.isNotEmpty()) {
-                Text(
-                    text = "→ $recipients",
-                    style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-                    color = colors.onSurfaceVariantSummary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
             if (isBrief) {
                 TextTag(Strings.swarmBriefTag())
             }

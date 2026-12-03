@@ -187,6 +187,54 @@ class SwarmBoardShots : ShotTest() {
         }
     }
 
+    /** 名字很长的成员：成员行和帖子标题里名字自己省略，角色词、状态词、标签、序号和时间都留着。 */
+    private fun longNameBoard(): SwarmPage {
+        val long = "integration-regression-runner-for-the-android-client"
+        val base = sampleBoard()
+        return base.copy(
+            alerts = emptyList(),
+            plan = null,
+            members =
+                listOf(
+                    base.members[0].copy(name = long, conversationId = "conv-long"),
+                    base.members[1].copy(name = "coordinator-of-the-nightly-verification-swarm"),
+                ),
+            messages =
+                listOf(
+                    SwarmMessage(
+                        seq = 21,
+                        agent = "coordinator-of-the-nightly-verification-swarm",
+                        text = "@$long Run the full regression suite.",
+                        time = "21:58:00",
+                        kind = "brief",
+                        channel = "release",
+                        mentions = listOf(long),
+                    ),
+                    SwarmMessage(
+                        seq = 22,
+                        agent = long,
+                        text = "[done] 312 passed",
+                        time = "22:04:00",
+                        mentions = listOf("coordinator-of-the-nightly-verification-swarm"),
+                    ),
+                ),
+        )
+    }
+
+    @Test
+    fun longNamesOverview() {
+        shoot("swarm-long-names-overview") {
+            SwarmBoardPage(board = longNameBoard(), onBack = {}, initialTab = SwarmTab.Overview)
+        }
+    }
+
+    @Test
+    fun longNamesFeed() {
+        shoot("swarm-long-names-feed") {
+            SwarmBoardPage(board = longNameBoard(), onBack = {}, initialTab = SwarmTab.Feed)
+        }
+    }
+
     @Test
     fun feed() {
         shoot("swarm-feed") {

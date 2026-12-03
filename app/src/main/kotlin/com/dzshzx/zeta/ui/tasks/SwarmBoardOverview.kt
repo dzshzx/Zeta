@@ -2,6 +2,7 @@ package com.dzshzx.zeta.ui.tasks
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -14,11 +15,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.conv.SwarmAlertView
 import com.dzshzx.zeta.core.conv.SwarmBoardMember
 import com.dzshzx.zeta.core.conv.SwarmPage
 import com.dzshzx.zeta.core.conv.SwarmPlan
+import com.dzshzx.zeta.core.conv.SwarmPlanGoal
 import com.dzshzx.zeta.core.conv.SwarmPlanThread
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
@@ -32,8 +33,10 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.RowArrow
+import com.dzshzx.zeta.ui.components.miuix.SmallNote
 import com.dzshzx.zeta.ui.components.statusTextColor
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -55,7 +58,7 @@ internal fun LazyListScope.swarmOverviewItems(
     }
     val plan = board.plan
     if (plan != null && plan.hasContent) {
-        item(key = "swarm-plan") { SwarmPlanGroup(plan) }
+        item(key = "swarm-plan") { SwarmPlanGroup(plan, board.members) }
     }
     item(key = "swarm-members") {
         SwarmMembersGroup(
@@ -88,27 +91,40 @@ private fun SwarmAlertsList(
     }
 }
 
+/** 计划里的一段：一条任务线（没有线的散任务 [thread] 为 null）和它下面的任务名。 */
+private data class SwarmPlanSection(val thread: SwarmPlanThread?, val tasks: List<String>)
+
+/** 按任务线分段；没归进任何一条线的任务放在最后一段。 */
+private fun planSections(plan: SwarmPlan): List<SwarmPlanSection> {
+    val covered = plan.threads.flatMap { it.tasks }.toSet()
+    val extra = plan.tasks.keys.filter { it !in covered }
+    return plan.threads.map { SwarmPlanSection(it, it.tasks) } +
+        listOfNotNull(extra.takeIf { it.isNotEmpty() }?.let { SwarmPlanSection(null, it) })
+}
+
+/**
+ * 「目标与任务进度」卡片：总目标是卡片头（标题、说明、各任务进度的一行汇总），下面每条任务线一个卡片里的小标题，任务一行一个 Miuix 标准行（任务名、要做的事），
+ * 行尾是负责它的成员的状态词，和名册里同一个词同一个颜色。计划里任务按成员名记（`tasks: {成员: 任务}`），状态取同名成员的；对不上成员的任务不写状态。
+ */
 @Composable
-private fun SwarmPlanGroup(plan: SwarmPlan) {
+private fun SwarmPlanGroup(plan: SwarmPlan, members: List<SwarmBoardMember>) {
+    val byName = members.associateBy { it.name.lowercase() }
+    val sections = planSections(plan)
+    val assignees = sections.flatMap { it.tasks }.distinct().mapNotNull { byName[it.lowercase()] }
+    val progress = memberStatusParts(assignees).joinToString(" · ")
+    val goal = plan.goal ?: SwarmPlanGoal()
     PreferenceGroup(title = Strings.swarmPlanTitle()) {
-        item(key = "plan-body") {
-            Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                plan.goal?.let { goal ->
-                    if (goal.title.isNotBlank() || goal.line.isNotBlank()) {
-                        SwarmGoalBlock(goal.title, goal.line)
-                    }
-                }
-                val coveredTasks = LinkedHashSet<String>()
-                plan.threads.forEach { thread ->
-                    coveredTasks += thread.tasks
-                    SwarmThreadBlock(thread, plan.tasks)
-                }
-                val extraTasks = plan.tasks.filterKeys { it !in coveredTasks }
-                if (extraTasks.isNotEmpty()) {
-                    SwarmTaskEntries(extraTasks.entries.map { it.key to it.value })
+        if (goal.title.isNotBlank() || goal.line.isNotBlank() || progress.isNotEmpty()) {
+            item(key = "plan-head") { SwarmPlanHeader(goal, progress) }
+        }
+        sections.forEachIndexed { index, section ->
+            val thread = section.thread
+            if (thread != null && (thread.title.isNotBlank() || thread.goal.isNotBlank())) {
+                item(key = "thread:$index") { SwarmThreadLabel(thread) }
+            }
+            section.tasks.forEach { name ->
+                item(key = "task:$index:$name") {
+                    SwarmTaskRow(name, plan.tasks[name].orEmpty(), byName[name.lowercase()])
                 }
             }
         }
@@ -116,99 +132,59 @@ private fun SwarmPlanGroup(plan: SwarmPlan) {
 }
 
 @Composable
-private fun SwarmGoalBlock(title: String, line: String) {
+private fun SwarmPlanHeader(goal: SwarmPlanGoal, progress: String) {
     val colors = MiuixTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        if (title.isNotBlank()) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (goal.title.isNotBlank()) {
             Text(
-                text = title,
-                style =
-                    MiuixTheme.textStyles.body1.copy(
-                        fontSize = 15.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
+                text = goal.title,
+                style = MiuixTheme.textStyles.title4,
+                fontWeight = FontWeight.SemiBold,
                 color = colors.onBackground,
             )
         }
-        if (line.isNotBlank()) {
+        if (goal.line.isNotBlank()) {
             Text(
-                text = line,
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 13.5.sp, lineHeight = 19.sp),
+                text = goal.line,
+                style = MiuixTheme.textStyles.body2,
                 color = colors.onSurfaceVariantSummary,
             )
         }
+        if (progress.isNotEmpty()) SmallNote(progress)
     }
 }
 
+/** 一条任务线的小标题：Miuix 分组小标题的样子挪进卡片，左缘对齐行的文字；线的目标是下面一句小号说明。 */
 @Composable
-private fun SwarmThreadBlock(thread: SwarmPlanThread, taskMap: Map<String, String>) {
-    val colors = MiuixTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+private fun SwarmThreadLabel(thread: SwarmPlanThread) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
         if (thread.title.isNotBlank()) {
-            Text(
-                text = thread.title,
-                style =
-                    MiuixTheme.textStyles.body2.copy(
-                        fontSize = 14.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                color = colors.onBackground,
-            )
+            SmallTitle(thread.title, insideMargin = PaddingValues(horizontal = 16.dp))
         }
         if (thread.goal.isNotBlank()) {
-            Text(
-                text = thread.goal,
-                style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-                color = colors.onSurfaceVariantSummary,
-            )
+            SmallNote(thread.goal, Modifier.padding(horizontal = 16.dp).padding(top = 2.dp))
         }
-        val pairs = thread.tasks.map { key -> key to (taskMap[key] ?: "") }
-        if (pairs.isNotEmpty()) SwarmTaskEntries(pairs)
     }
 }
 
 @Composable
-private fun SwarmTaskEntries(entries: List<Pair<String, String>>) {
-    val colors = MiuixTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        entries.forEach { (name, desc) ->
-            if (desc.isNotBlank()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = name,
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            ),
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = desc,
-                        style =
-                            MiuixTheme.textStyles.footnote1.copy(
-                                fontSize = 13.sp,
-                                lineHeight = 18.sp,
-                            ),
-                        color = colors.onSurfaceVariantSummary,
-                    )
+private fun SwarmTaskRow(name: String, task: String, member: SwarmBoardMember?) {
+    val status = member?.let { it.statusText.ifBlank { it.status } }.orEmpty()
+    BasicComponent(
+        title = name,
+        summary = task.ifBlank { null },
+        endActions =
+            if (member != null && status.isNotBlank()) {
+                {
+                    PreferenceValue(status, color = statusTextColor(memberTextTone(member.status)))
                 }
             } else {
-                Text(
-                    text = "• $name",
-                    style =
-                        MiuixTheme.textStyles.footnote1.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                        ),
-                    color = colors.onSurfaceVariantSummary,
-                )
-            }
-        }
-    }
+                null
+            },
+    )
 }
 
 @Composable
@@ -333,12 +309,14 @@ private fun MemberTitleRow(member: SwarmBoardMember, alert: StatusTone?) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         MemberStatusDot(member.status, alert)
         Spacer(Modifier.width(8.dp))
+        // 名字太长时自己省略，后面的角色词留着
         Text(
             text = member.name,
             style = MiuixTheme.textStyles.body1,
             color = colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
         )
         if (roleLabel.isNotBlank()) {
             Spacer(Modifier.width(8.dp))

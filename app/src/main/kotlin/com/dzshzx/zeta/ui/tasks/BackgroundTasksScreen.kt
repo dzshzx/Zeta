@@ -19,8 +19,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.BackgroundTask
@@ -29,6 +33,8 @@ import com.dzshzx.zeta.core.ConversationHub
 import com.dzshzx.zeta.core.TaskKind
 import com.dzshzx.zeta.core.TaskOutput
 import com.dzshzx.zeta.core.TaskState
+import com.dzshzx.zeta.core.conv.SwarmMember
+import com.dzshzx.zeta.core.conv.SwarmState
 import com.dzshzx.zeta.core.formatElapsed
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.chat.SubagentScreen
@@ -78,7 +84,7 @@ private fun SwarmEntriesGroup(
             val swarm = c.swarm ?: return@forEach
             item(key = "swarm:${c.key}") {
                 val title = swarm.title.ifBlank { c.label() }
-                val baseSummary = swarmEntrySummary(swarm, includeAlerts = false)
+                val baseSummary = swarmEntrySummary(swarm)
                 val summary =
                     if (all && conversations.size > 1) {
                         val convTitle = taskGroupTitle(c, all = true, current = c === current)
@@ -540,21 +546,23 @@ fun BackgroundTaskStrip(
     if (running.isEmpty() && !showSwarm) return
     val swarmOnly = conversation.tasks.list.isEmpty() && showSwarm
     val clickAction = if (swarmOnly) onOpenSwarm else onOpen
-    val header = stripHeader(running, swarm, showSwarm)
-    val detail = stripDetailText(running, swarm, activeSwarm)
     val colors = MiuixTheme.colorScheme
-    val hasAlert = (swarm?.alertCount ?: 0) > 0
+    val (tone, header) =
+        if (running.isNotEmpty() || swarm == null) {
+            StatusTone.Running to stripHeader(running, showSwarm)
+        } else {
+            swarmStripStatus(swarm)
+        }
+    val detail =
+        if (running.isNotEmpty()) AnnotatedString(stripDetail(running.first()))
+        else swarmStripDetail(swarm, activeSwarm, colors.onSurfaceVariantSummary)
     ChatStrip(modifier = modifier, onClick = clickAction, onClickLabel = Strings.tasksOpen()) {
         // 两行的内容上下各多留 3dp，和后台屏幕条的缩略图一样离边 6dp
         Column(Modifier.weight(1f).padding(vertical = 3.dp)) {
-            StatusDotLabel(
-                if (hasAlert && running.isEmpty()) StatusTone.Warning else StatusTone.Running,
-                header,
-                breathing = true,
-            )
+            StatusDotLabel(tone, header, breathing = tone == StatusTone.Running)
             Text(
                 text = detail,
-                style = MiuixTheme.textStyles.body2.copy(fontSize = 14.sp),
+                style = MiuixTheme.textStyles.body2,
                 color = colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -572,32 +580,40 @@ fun BackgroundTaskStrip(
     }
 }
 
-private fun stripHeader(
-    running: List<BackgroundTask>,
-    swarm: com.dzshzx.zeta.core.conv.SwarmState?,
-    showSwarm: Boolean,
-): String =
+private fun stripHeader(running: List<BackgroundTask>, showSwarm: Boolean): String =
     when {
         running.isNotEmpty() && showSwarm -> Strings.tasksStripRunningWithSwarm(running.size)
         running.isNotEmpty() -> Strings.tasksStripRunning(running.size)
-        swarm != null -> {
-            val base = swarm.title.ifBlank { Strings.tasksSwarmTitle() }
-            val summary = swarmEntrySummary(swarm)
-            if (summary.isNotEmpty()) "$base · $summary" else base
-        }
         else -> Strings.tasksSwarmTitle()
     }
 
-private fun stripDetailText(
-    running: List<BackgroundTask>,
-    swarm: com.dzshzx.zeta.core.conv.SwarmState?,
-    activeSwarm: List<com.dzshzx.zeta.core.conv.SwarmMember>,
-): String =
+/**
+ * 只有协同工作板时条的第一行：最要紧的一种状态和它的语义。有告警说告警（警告），否则有人在做说几个在做（进行中），都没有时说几位成员（中性）；
+ * 多机看不了时说明这一点。点和字一个颜色，所以只放一种状态，不把在做的人数也染成告警色。
+ */
+private fun swarmStripStatus(swarm: SwarmState): Pair<StatusTone, String> =
     when {
-        running.isNotEmpty() -> stripDetail(running.first())
-        swarm?.remoteUnsupported == true -> Strings.tasksSwarmRemoteShort()
-        else -> activeSwarm.joinToString(" · ") { it.name }
+        swarm.remoteUnsupported -> StatusTone.Neutral to Strings.tasksSwarmRemoteShort()
+        swarm.alertCount > 0 ->
+            StatusTone.Warning to Strings.tasksStripSwarmAlerts(swarm.alertCount)
+        swarm.activeWorkingCount > 0 ->
+            StatusTone.Running to Strings.tasksStripSwarmWorking(swarm.activeWorkingCount)
+        else -> StatusTone.Neutral to Strings.tasksStripSwarmCount(swarm.members.size)
     }
+
+/** 只有协同工作板时条的第二行：看板标题（默认字色），后面是没终止的成员名（说明灰）。 */
+private fun swarmStripDetail(
+    swarm: SwarmState?,
+    activeSwarm: List<SwarmMember>,
+    namesColor: Color,
+): AnnotatedString = buildAnnotatedString {
+    append(swarm?.title?.ifBlank { null } ?: Strings.tasksSwarmTitle())
+    if (swarm?.remoteUnsupported != true && activeSwarm.isNotEmpty()) {
+        withStyle(SpanStyle(color = namesColor)) {
+            append(activeSwarm.joinToString(" · ", prefix = " · ") { it.name })
+        }
+    }
+}
 
 private fun stripDetail(task: BackgroundTask): String {
     val title = TaskLabels.title(task)
