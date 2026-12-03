@@ -87,11 +87,13 @@ private struct DefaultsSection: View {
                     }
                     .disabled(store.working)
                 }
-                Picker("上下文窗口", selection: windowBinding()) {
-                    Text("沿用模型默认窗口").tag(Int64(0))
-                    ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
+                if info.caps.contextWindow {
+                    Picker("上下文窗口", selection: windowBinding()) {
+                        Text("沿用模型默认窗口").tag(Int64(0))
+                        ForEach(windows(defaults), id: \.self) { Text(ConfigLabels.tokens($0)).tag($0) }
+                    }
+                    .disabled(store.working)
                 }
-                .disabled(store.working || !info.caps.contextWindow)
             } else if store.defaultsProblem.isEmpty {
                 LoadingRow()
             } else {

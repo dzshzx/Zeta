@@ -12246,7 +12246,7 @@
   "@settingsHostDefaultHarness": {
     "description": "设备设置页选择这台设备上新建对话默认使用 Claude Code 还是 Antigravity。"
   },
-  "settingsHostDefaultHarnessSummary": "新建对话时默认使用的工具，未发送前仍可在对话页切换",
+  "settingsHostDefaultHarnessSummary": "未发送前仍可在对话页切换",
   "@settingsHostDefaultHarnessSummary": {
     "description": "设备设置页“新对话默认工具”下面的说明。"
   },

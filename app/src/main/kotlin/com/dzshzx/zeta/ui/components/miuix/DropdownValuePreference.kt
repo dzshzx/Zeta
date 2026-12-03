@@ -105,7 +105,7 @@ private fun DropdownRow(
                 Text(
                     text = value,
                     modifier =
-                        Modifier.padding(end = 4.dp)
+                        Modifier.padding(end = 8.dp)
                             .align(Alignment.CenterVertically)
                             .weight(1f, fill = false),
                     fontSize = MiuixTheme.textStyles.body2.fontSize,
