@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
@@ -25,9 +24,10 @@ import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.NoticeBlock
 import com.dzshzx.zeta.ui.components.StatusDot
 import com.dzshzx.zeta.ui.components.StatusTone
-import com.dzshzx.zeta.ui.components.miuix.Chevron
 import com.dzshzx.zeta.ui.components.miuix.EmptyRow
+import com.dzshzx.zeta.ui.components.miuix.FoldHeaderRow
 import com.dzshzx.zeta.ui.components.miuix.LoadingRow
+import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroupScope
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
@@ -374,19 +374,13 @@ private fun memberTextTone(status: String): StatusTone =
         else -> StatusTone.Neutral
     }
 
-/** 「已终止成员」分组的开关行：标题写人数，行尾是折叠箭头（收着朝右、展开朝下）。 */
+/** 「已终止成员」分组的开关行：和聊天页的可折叠块同一种标题行（行首图标、弱化的小字标题、行尾展开箭头），一眼看得出是折叠开关，不像上面成员行那样点进别的页。 */
 @Composable
 private fun SwarmTerminatedToggleRow(count: Int, expanded: Boolean, onClick: () -> Unit) {
-    BasicComponent(
+    FoldHeaderRow(
+        icon = MiuixSymbolIcons.Contacts,
         title = Strings.swarmTerminatedGroup(count),
-        endActions = {
-            // 箭头图标四周比 Miuix 行尾箭头多留了约 4dp：往右挪回去，和上面成员行的箭头右缘对齐
-            Chevron(
-                expanded = expanded,
-                modifier = Modifier.offset(x = 4.dp),
-                tint = MiuixTheme.colorScheme.onSurfaceVariantActions,
-            )
-        },
+        expanded = expanded,
         onClick = onClick,
     )
 }

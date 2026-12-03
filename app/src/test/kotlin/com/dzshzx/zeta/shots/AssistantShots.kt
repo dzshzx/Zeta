@@ -24,9 +24,13 @@ import com.dzshzx.zeta.assistant.PowerKeyStatus
 import com.dzshzx.zeta.assistant.ReplyView
 import com.dzshzx.zeta.assistant.ScreenChip
 import com.dzshzx.zeta.assistant.WakeHandoffSeconds
+import com.dzshzx.zeta.assistant.WorkSummary
 import com.dzshzx.zeta.core.AnswerItem
 import com.dzshzx.zeta.core.ChatItem
 import com.dzshzx.zeta.core.ThinkingStep
+import com.dzshzx.zeta.core.ToolLook
+import com.dzshzx.zeta.core.ToolStatus
+import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.UserItem
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.ui.components.miuix.MiuixPage
@@ -34,12 +38,14 @@ import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.settings.AssistantDiagnosticsGroup
 import com.dzshzx.zeta.ui.settings.AssistantEntry
 import com.dzshzx.zeta.ui.settings.AssistantSettingsScreen
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import org.junit.Test
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.squircle.LocalSquircleEnabled
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 数字助理：浮窗刚唤起、去掉屏幕内容、刚发出去、回答中、答完、长回答、唤起光效；设置里的一行和诊断页的一组。 */
+/** 数字助理：浮窗刚唤起、去掉屏幕内容、刚发出去、回答中、答完、点开工作过程、长回答、唤起光效；设置里的一行和诊断页的一组。 */
 class AssistantShots : ShotTest() {
     private fun thumbnail() =
         Bitmap.createBitmap(120, 260, Bitmap.Config.ARGB_8888)
@@ -161,6 +167,31 @@ class AssistantShots : ShotTest() {
         shoot("assistant-reply") {
             Assistant(
                 reply = reply(thought, AnswerItem("a1", answer, streaming = false), busy = false),
+            )
+        }
+    }
+
+    /** 点开工作过程那一行：箭头朝下，下面是逐步的时间线，和标题行同宽。 */
+    @Test
+    fun workOpen() {
+        val work =
+            WorkItem(
+                "w1",
+                listOf(
+                    ThinkingStep("k1", "先看截图", false, 2),
+                    ToolStep(
+                        "s1",
+                        "Bash",
+                        buildJsonObject { put("command", "dumpsys window | grep mCurrentFocus") },
+                        ToolStatus.Success,
+                        "mCurrentFocus=Window{com.android.settings}",
+                        look = ToolLook("terminal", "查看当前窗口"),
+                    ),
+                ),
+            )
+        shoot("assistant-work-open", prepare = { tap(WorkSummary.text(work)) }) {
+            Assistant(
+                reply = reply(work, AnswerItem("a1", answer, streaming = false), busy = false),
             )
         }
     }
