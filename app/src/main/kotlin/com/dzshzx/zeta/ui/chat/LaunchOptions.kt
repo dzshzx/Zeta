@@ -15,9 +15,10 @@ import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.Harnesses
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.miuix.ConfirmDialog
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionKind
+import com.dzshzx.zeta.ui.components.miuix.DialogOptionRow
 import com.dzshzx.zeta.ui.components.miuix.DialogTextField
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 新对话设了启动项没有：`--agent`、`--add-dir` 两种工具都算，终端沙箱只算有沙箱的工具。 */
@@ -88,17 +89,22 @@ internal fun LaunchDialog(
             onSave(agent.trim(), dirs, sandbox)
         },
         onDismissRequest = onDismiss,
+        options =
+            if (sandboxable) {
+                {
+                    DialogOptionRow(
+                        title = Strings.setupAgySandbox(),
+                        checked = sandbox,
+                        onCheckedChange = { sandbox = it },
+                        kind = DialogOptionKind.Switch,
+                    )
+                }
+            } else null,
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            if (sandboxable)
-                SwitchPreference(
-                    title = Strings.setupAgySandbox(),
-                    checked = sandbox,
-                    onCheckedChange = { sandbox = it },
-                )
             DialogTextField(
                 value = agent,
                 onValueChange = { agent = it },

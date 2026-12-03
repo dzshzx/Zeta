@@ -131,7 +131,8 @@ fun DialogButtonBar(
 
 /**
  * 确认对话框：取消 + 确认。确认是主操作（主题色）；[destructive] 时确认画成红色。点取消和点外面、按返回一样走 [onDismissRequest]。 [content]
- * 是说明下面的额外内容（放进 customContent，已留好左右边距）。
+ * 是说明下面的额外内容（放进 customContent，已留好左右边距）。[options] 放对话框选项行（DialogOptionRow），在 [content]
+ * 上面、铺满面板整宽：留了边距的容器会把伸出去的部分点不到，所以选项行不能放进 [content]。
  */
 @Composable
 fun ConfirmDialog(
@@ -145,6 +146,7 @@ fun ConfirmDialog(
     cancelText: String = Strings.commonCancel(),
     confirmEnabled: Boolean = true,
     destructive: Boolean = false,
+    options: (@Composable () -> Unit)? = null,
     content: (@Composable () -> Unit)? = null,
 ) {
     PageDialog(
@@ -153,7 +155,7 @@ fun ConfirmDialog(
         modifier = modifier,
         title = title,
         summary = summary,
-        customContent = padded(content),
+        customContent = optionsThenPadded(options, content),
     ) {
         val confirm =
             DialogButtonBarAction(
@@ -201,6 +203,21 @@ fun NoticeDialog(
 private fun padded(content: (@Composable () -> Unit)?): (@Composable () -> Unit)? = content?.let {
     { Box(Modifier.padding(horizontal = DialogContentPadding)) { it() } }
 }
+
+/** 先放铺满整宽的 [options]（选项行），再放留好左右边距的 [content]；两样都没有时是 null。 */
+private fun optionsThenPadded(
+    options: (@Composable () -> Unit)?,
+    content: (@Composable () -> Unit)?,
+): (@Composable () -> Unit)? =
+    if (options == null) padded(content)
+    else {
+        {
+            Column(Modifier.fillMaxWidth()) {
+                options()
+                padded(content)?.invoke()
+            }
+        }
+    }
 
 /** 单行输入对话框的输入框最多几行，再长就在框里滚动。 */
 private const val TextInputMaxLines = 5
