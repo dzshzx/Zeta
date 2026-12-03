@@ -22,7 +22,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 主屏边缘流光只在胶囊上的那个最近一次动手在主屏上时亮（[EdgeGlowHost.glowPhase]）：外部客户端经手机工具在主屏上点按时亮，在后台屏幕上点按、
- * 只看屏幕时不亮，暂停着照亮，收起后灭。原先由设备脚本 bridge-capsule.sh 看测试屏上有没有 ZetaEdgeGlow 窗口核对；窗口真的挂上、收起留在那个脚本里。
+ * 只看屏幕时不亮，暂停着照亮，收起后灭。原先由设备脚本 bridge-capsule.sh 看测试屏上有没有 ZetaEdgeGlow 窗口核对；窗口真的挂上、收起留在 devicetest 的
+ * BridgeCapsuleTest 里。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])

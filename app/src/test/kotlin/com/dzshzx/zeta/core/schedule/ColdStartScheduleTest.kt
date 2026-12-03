@@ -25,7 +25,8 @@ import org.robolectric.annotation.Config
 
 /**
  * 闹钟把被杀的 Zeta 拉起来（冷进程、没有界面）：这时还没人查过 Linux 环境（只有界面起来时才查），到点的定时任务原先立刻以「尚未配置 Linux 环境，
- * 请前往设置检查」失败。现在先查环境，查完再跑：就绪就照常开对话，没 root 之类的照样记成失败、不一直挂着。原先只在设备脚本 overlays-cold.sh 里暴露出来。
+ * 请前往设置检查」失败。现在先查环境，查完再跑：就绪就照常开对话，没 root 之类的照样记成失败、不一直挂着。原先只在设备脚本 overlays-cold.sh（现为 devicetest 的
+ * OverlaysColdTest）里暴露出来。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [37])
