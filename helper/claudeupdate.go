@@ -83,10 +83,7 @@ func (t *cliTool) runScript(e *env, timeout time.Duration, script string, timeou
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "bash", append([]string{"-lc", script, t.argv0}, args...)...)
-	home := e.home
-	if home == "" {
-		home = "/"
-	}
+	home := e.tilde()
 	cmd.Dir = home
 	cmd.Env = append(os.Environ(), "HOME="+home)
 	// 单独进程组，超时时连同 curl/wget/安装脚本派生的子进程一起结束，避免子进程占着管道阻塞 cmd.Run 导致互斥锁不释放。
@@ -150,7 +147,7 @@ func (t *cliTool) runAction(e *env, lang string, timeoutErr func() error, script
 		}
 	}
 	if ok && t.onSuccess != nil {
-		t.onSuccess(e.home)
+		t.onSuccess(e.tilde())
 	}
 	reply := versionReply(after)
 	reply["before"] = versionReply(before)["version"]

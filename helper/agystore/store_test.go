@@ -369,3 +369,30 @@ func TestReadTimelineShowsSessionStartHookInPlace(t *testing.T) {
 		t.Fatalf("事件 %q，应为 %q", got, want)
 	}
 }
+
+// 家目录为根目录（"/"）或去掉末尾斜杠后的空串（""）时，agystore 的路径函数仍应返回绝对路径，不能拼出相对路径。
+func TestPathsUnderRootHome(t *testing.T) {
+	for _, home := range []string{"/", ""} {
+		for _, tc := range []struct{ name, got, want string }{
+			{"Dir", Dir(home), "/.gemini/antigravity-cli"},
+			{"ConfigDir", ConfigDir(home), "/.gemini/config"},
+			{"MCPConfigPath", MCPConfigPath(home), "/.gemini/config/mcp_config.json"},
+			{"ModelCatalogCachePath", ModelCatalogCachePath(home), "/.local/state/zeta-agy-accounts/model-catalog.json"},
+		} {
+			if tc.got != tc.want {
+				t.Errorf("home=%q %s = %q，want %q", home, tc.name, tc.got, tc.want)
+			}
+		}
+	}
+	for _, home := range []string{"/home/u", "/home/u/"} {
+		if got := Dir(home); got != "/home/u/.gemini/antigravity-cli" {
+			t.Errorf("Dir(%q) = %q", home, got)
+		}
+		if got := ConfigDir(home); got != "/home/u/.gemini/config" {
+			t.Errorf("ConfigDir(%q) = %q", home, got)
+		}
+		if got := MCPConfigPath(home); got != "/home/u/.gemini/config/mcp_config.json" {
+			t.Errorf("MCPConfigPath(%q) = %q", home, got)
+		}
+	}
+}

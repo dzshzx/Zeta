@@ -21,14 +21,22 @@ const (
 	maxClipRunes      = 32000
 )
 
+// homeDir 把表示根目录的空串（去掉末尾 "/" 后的结果）还原为 "/"，避免 filepath.Join 拼出相对路径。
+func homeDir(home string) string {
+	if home == "" {
+		return "/"
+	}
+	return home
+}
+
 // Dir 返回家目录 home 下的 agy 数据根目录 ~/.gemini/antigravity-cli。
 func Dir(home string) string {
-	return filepath.Join(home, ".gemini", "antigravity-cli")
+	return filepath.Join(homeDir(home), ".gemini", "antigravity-cli")
 }
 
 // ConfigDir 返回家目录 home 下 agy 的全局定制目录 ~/.gemini/config（规则、技能、MCP 配置等）。
 func ConfigDir(home string) string {
-	return filepath.Join(home, ".gemini", "config")
+	return filepath.Join(homeDir(home), ".gemini", "config")
 }
 
 // MCPConfigPath 是 agy 用户级 MCP 配置 mcp_config.json 的路径。

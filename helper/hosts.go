@@ -73,7 +73,7 @@ func (e *env) hostItem(dir string, scan hostScan) conv.Hosted {
 		file = files[0]
 	}
 	mode, _ := scan.mode.(string)
-	return conv.Hosted{Key: baseName(dir), Cwd: cmp.Or(readText(joinPath(dir, "cwd")), e.home), Title: title,
+	return conv.Hosted{Key: baseName(dir), Cwd: cmp.Or(readText(joinPath(dir, "cwd")), e.tilde()), Title: title,
 		Harness: sessionproto.NormalizeHarness(readText(joinPath(dir, "harness"))), Session: session, File: file,
 		Lines: scan.lines, Busy: scan.busy, Pending: rawLines(scan.pending), Mode: mode,
 		UserMode: readText(joinPath(dir, userModeFile)), AllowAll: readText(joinPath(dir, allowAllFile)) == "true",

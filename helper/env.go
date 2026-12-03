@@ -49,7 +49,7 @@ func newEnv() *env {
 
 func newEnvAt(home, name string) *env {
 	home = strings.TrimRight(home, "/")
-	agy := strings.TrimRight(agystore.Dir(home), "/")
+	agy := agystore.Dir(home)
 	return &env{
 		home:     home,
 		name:     name,
