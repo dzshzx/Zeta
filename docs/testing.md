@@ -125,7 +125,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 | `@ColdStart` | 挂在类或方法上：这个测试自己冷启动测试版（先改设置再 `Zeta.coldStart()`） |
 | `Zeta.newChat()`、`Clean.leftovers()`、`Clean.reset()` | 开空的新对话（测试版认启动参数 `com.dzshzx.zeta.extra.NEW_CHAT`，不走菜单）；列出不干净的东西；收回干净状态（`ZetaRule` 已经在每个测试前后用） |
 | `Zeta.coldStart()` | force-stop 后在主屏打开测试版，等聊天页的输入框出来 |
-| `Zeta.launch()`、`Zeta.forceStop()` | 打开（已在跑就拉到前台）、结束测试版 |
+| `Zeta.launch(参数名 to 值…)`、`Zeta.forceStop()` | 打开（已在跑就拉到前台，可带启动参数：`Zeta.EXTRA_NEW_CHAT`、`EXTRA_SETTINGS_HOST`、`EXTRA_SETTINGS_PAGE`、`EXTRA_CONVERSATION`；开新对话、打开主机页两个只有测试版认，开关 `BuildConfig.TEST_BUILD`）、结束测试版 |
 | `Zeta.send(文字)` | 在输入框里填好（任意文字，不限 ASCII）、点发送，等输入框清空才算发出 |
 | `Zeta.background()` | 主屏上盖一个「系统跟踪」，等测试版不在前台、界面也停下 |
 | `Zeta.hasWindow(标题)` | 窗口列表里有这个标题的窗口（悬浮层 `ZetaCapsule`、`ZetaResultCard` 等） |
@@ -147,7 +147,7 @@ ZETA_PHONE_OWNER=<任务名> tools/devicetest [--no-build] [--repeat <遍数>] [
 - 测试自己开的页面、菜单不用自己关：收尾时最多按 3 次返回键退回聊天页再开新对话；退不回去就算收不干净。测试把测试版压到后台、开了别的应用也一样，收尾会把测试版拉回前台。
 - 会串到下一个测试、收尾又收不掉的状态（比如要等很久才收起的悬浮窗口），在测试里自己收掉或调短计时器，不要留给下一个测试。
 
-**计时器调短**：测试里要等的几个产品计时器在测试版里可以调短（`app` 的 `core/TestTimers.kt`；正式版里开关 `BuildConfig.TEST_TIMERS` 是常量 false，不认），测试照样验同一件系统行为，只是不用干等：
+**计时器调短**：测试里要等的几个产品计时器在测试版里可以调短（`app` 的 `core/TestTimers.kt`；正式版里开关 `BuildConfig.TEST_BUILD` 是常量 false，不认），测试照样验同一件系统行为，只是不用干等：
 
 | `TestTimer` | 正式版的时长 | 管什么 |
 |---|---|---|
