@@ -75,22 +75,15 @@ object Zeta {
     private fun sendKey(): UiObject2? = Device.ui.findObject(By.pkg(PKG).desc("发送"))
 
     /**
-     * 在聊天页的输入框里填 [text] 并发送。冷启动后头几秒中枢还在起，输入框可能被刚恢复的草稿盖掉，所以不信一次填写：输入框的字和要发的完全一样才点
-     * 发送；输入框清空了才算发出。等不到就重来，三轮都不成就失败。
+     * 在聊天页的输入框里填 [text]，等框里正是这些字再点发送，输入框清空了才算发出。填一次、点一次：冷启动后中枢晚到的草稿只在输入框还空着时回填
+     * （ComposerDrafts.applyHubDrafts，单元测试
+     * applyHubDraftsDoesNotOverwriteUserEdits），不会盖掉填好的字；点了发送不清空就是真出了问题。
      */
     fun send(text: String) {
-        val typed =
-            (1..3).any {
-                composer().text = text
-                within("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
-            }
-        if (!typed) throw AssertionError("输入框里等不到「$text」")
-        val sent =
-            (1..3).any {
-                sendKey()?.click()
-                within("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
-            }
-        if (!sent) throw AssertionError("点了 3 次发送键，输入框还没清空")
+        composer().text = text
+        waitUntil("输入框里是「$text」", 5_000) { Device.ui.hasObject(inputBox().text(text)) }
+        waitFor("发送键", 5_000) { sendKey() }.click()
+        waitUntil("输入框清空（发出去了）", 10_000) { !Device.ui.hasObject(inputBox().text(text)) }
     }
 
     /** 测试版主进程的进程号；没在跑时为 null。 */
