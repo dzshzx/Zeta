@@ -1,8 +1,6 @@
 package com.dzshzx.zeta.ui.settings
 
 import android.app.Application
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -23,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -56,6 +52,7 @@ import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.PreferenceGroup
 import com.dzshzx.zeta.ui.components.miuix.PreferenceValue
 import com.dzshzx.zeta.ui.components.miuix.SegmentedTabs
+import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.SettingsIcon
 import com.dzshzx.zeta.ui.components.miuix.SwitchWithDividerPreference
 import com.dzshzx.zeta.ui.components.miuix.TextField
@@ -874,30 +871,17 @@ private fun dateText(date: LocalDate): String {
 /** 一周七天的小圆钮，可以多选。 */
 @Composable
 private fun WeekdayPicker(days: Set<DayOfWeek>, onChange: (Set<DayOfWeek>) -> Unit) {
-    val colors = MiuixTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         DayOfWeek.entries.forEach { day ->
             val selected = day in days
-            Box(
-                modifier =
-                    Modifier.size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            if (selected) colors.primary else colors.secondaryVariant,
-                            CircleShape,
-                        )
-                        .clickable { onChange(if (selected) days - day else days + day) },
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = Schedules.dayShort(day),
-                    style = MiuixTheme.textStyles.body2,
-                    color = if (selected) colors.onPrimary else colors.onBackground,
-                )
-            }
+            SelectPill(
+                text = Schedules.dayShort(day),
+                selected = selected,
+                onClick = { onChange(if (selected) days - day else days + day) },
+            )
         }
     }
 }

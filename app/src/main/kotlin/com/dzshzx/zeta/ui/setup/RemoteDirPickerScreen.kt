@@ -1,27 +1,24 @@
 package com.dzshzx.zeta.ui.setup
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,7 +52,7 @@ import com.dzshzx.zeta.core.hub.RemoteDirEntry
 import com.dzshzx.zeta.core.hub.RemoteDirShortcut
 import com.dzshzx.zeta.core.hub.RemoteDirShortcutKind
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.fill4
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import com.dzshzx.zeta.ui.components.miuix.ButtonBar
 import com.dzshzx.zeta.ui.components.miuix.ButtonBarAction
 import com.dzshzx.zeta.ui.components.miuix.ButtonRole
@@ -77,12 +74,12 @@ import com.dzshzx.zeta.ui.components.miuix.TextField
 import com.dzshzx.zeta.ui.components.miuix.TopBarMoreMenu
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.miuixPageScroll
+import com.dzshzx.zeta.ui.components.overflowFade
 import com.dzshzx.zeta.ui.components.rememberRetained
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalScrollBar
 import top.yukonga.miuix.kmp.basic.rememberScrollBarAdapter
@@ -442,40 +439,23 @@ private fun ShortcutChipsRow(
     enabled: Boolean,
     onSelect: (String) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    val scroll = rememberScrollState()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier =
             Modifier.fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
+                .overflowFade(scroll, Orientation.Horizontal)
+                .horizontalScroll(scroll)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
         shortcuts.forEach { item ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .background(colors.fill4, CircleShape)
-                        .clickable(enabled = enabled) { onSelect(item.path) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-            ) {
-                if (item.kind == RemoteDirShortcutKind.Recent) {
-                    Icon(
-                        imageVector = ZetaIcons.Clock,
-                        contentDescription = null,
-                        modifier = Modifier.size(13.dp),
-                        tint = colors.onBackgroundVariant,
-                    )
-                    Spacer(Modifier.width(4.dp))
-                }
-                Text(
-                    text = shortcutLabel(item),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                )
-            }
+            ActionPill(
+                text = shortcutLabel(item),
+                onClick = { onSelect(item.path) },
+                icon = if (item.kind == RemoteDirShortcutKind.Recent) ZetaIcons.Clock else null,
+                enabled = enabled,
+            )
         }
     }
 }

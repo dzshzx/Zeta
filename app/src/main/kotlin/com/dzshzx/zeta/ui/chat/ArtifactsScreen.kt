@@ -70,6 +70,7 @@ import com.dzshzx.zeta.ui.components.LocalHub
 import com.dzshzx.zeta.ui.components.MonoFont
 import com.dzshzx.zeta.ui.components.SlideInPage
 import com.dzshzx.zeta.ui.components.copyText
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
 import com.dzshzx.zeta.ui.components.miuix.MenuEntry
 import com.dzshzx.zeta.ui.components.miuix.MenuItem
@@ -437,7 +438,7 @@ private fun ArtifactOtherFiles(files: List<ArtifactInfo>) {
     val styles = MiuixTheme.textStyles
     Column(
         modifier =
-            Modifier.fillMaxWidth().padding(horizontal = PageInset + 4.dp).padding(top = 4.dp),
+            Modifier.fillMaxWidth().padding(horizontal = PageInset + 16.dp).padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
@@ -480,36 +481,21 @@ private fun ArtifactOtherChipRow(
     copied: Boolean,
     onCopy: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    val styles = MiuixTheme.textStyles
-    val clickModifier =
-        if (hasPath) Modifier.clickable(onClickLabel = Strings.chatCopyFilePath(), onClick = onCopy)
-        else Modifier
-    Row(
-        modifier =
-            Modifier.clip(SquircleShape(ZetaCorner.M))
-                .background(colors.onBackground.copy(alpha = 0.06f))
-                .then(clickModifier)
-                .padding(horizontal = 10.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = file.name,
-            style = styles.footnote1,
-            color = colors.onBackgroundVariant,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        Text(
-            text = formatBytes(file.size),
-            style = styles.footnote1,
-            color = colors.onSurfaceVariantSummary,
-            maxLines = 1,
-        )
-        if (hasPath) CopyStatusIcon(copied)
-    }
+    LabelPill(
+        text = file.name,
+        overflow = TextOverflow.MiddleEllipsis,
+        onClick = if (hasPath) onCopy else null,
+        onClickLabel = Strings.chatCopyFilePath(),
+        trailing = {
+            Text(
+                text = formatBytes(file.size),
+                style = MiuixTheme.textStyles.footnote1,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                maxLines = 1,
+            )
+            if (hasPath) CopyStatusIcon(copied)
+        },
+    )
 }
 
 @Composable

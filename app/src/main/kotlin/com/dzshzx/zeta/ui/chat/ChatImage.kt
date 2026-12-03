@@ -3,17 +3,12 @@ package com.dzshzx.zeta.ui.chat
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -30,7 +25,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.dzshzx.zeta.core.AttachedPaths
 import com.dzshzx.zeta.core.Backends
 import com.dzshzx.zeta.core.ChatItem
@@ -43,12 +37,12 @@ import com.dzshzx.zeta.core.ToolStep
 import com.dzshzx.zeta.core.WorkItem
 import com.dzshzx.zeta.i18n.Strings
 import com.dzshzx.zeta.ui.components.LocalHub
-import com.dzshzx.zeta.ui.components.isDark
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.LabelPill
 import com.dzshzx.zeta.ui.components.miuix.MiuixSymbolIcons
 import com.dzshzx.zeta.ui.components.miuix.Thumbnail
 import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 图片的载入结果：bitmap 为 null 表示取不到。 */
@@ -110,30 +104,12 @@ fun waitsForTap(ref: ImageRef): Boolean {
 
 @Composable
 fun RemoteImagePrompt(ref: RemoteImage, modifier: Modifier = Modifier) {
-    Row(
-        modifier =
-            modifier
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.05f))
-                .clickable { ImageStore.allow(ref) }
-                .padding(horizontal = 11.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            MiuixSymbolIcons.Image,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = MiuixTheme.colorScheme.primary,
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = Strings.chatLoadImage(ref.url.substringAfter("://").substringBefore('/')),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    ActionPill(
+        text = Strings.chatLoadImage(ref.url.substringAfter("://").substringBefore('/')),
+        onClick = { ImageStore.allow(ref) },
+        modifier = modifier,
+        icon = MiuixSymbolIcons.Image,
+    )
 }
 
 /** 取 [ref] 那张图画成 [Thumbnail]（用户消息里的图、输入栏里从主机上取的附件），点一下看大图。 */
@@ -204,32 +180,14 @@ fun ImageLoading(modifier: Modifier) {
 /** 取不到的图片：一行「图片无法显示」，文件里的图带上文件名。 */
 @Composable
 fun ImageUnavailable(ref: ImageRef, modifier: Modifier = Modifier) {
-    Row(
-        modifier =
-            modifier
-                .clip(CircleShape)
-                .background(MiuixTheme.colorScheme.onBackground.copy(alpha = 0.05f))
-                .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            ZetaIcons.ImageOff,
-            contentDescription = null,
-            modifier = Modifier.size(14.dp),
-            tint = MiuixTheme.colorScheme.onBackgroundVariant,
-        )
-        Spacer(Modifier.width(5.dp))
-        Text(
-            text =
-                (ref as? FileImage)?.let {
-                    Strings.chatImageUnavailableFile(it.path.substringAfterLast('/'))
-                } ?: Strings.chatImageUnavailable(),
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 12.5.sp),
-            color = MiuixTheme.colorScheme.onBackgroundVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
+    LabelPill(
+        text =
+            (ref as? FileImage)?.let {
+                Strings.chatImageUnavailableFile(it.path.substringAfterLast('/'))
+            } ?: Strings.chatImageUnavailable(),
+        modifier = modifier,
+        icon = ZetaIcons.ImageOff,
+    )
 }
 
 /** 附件文件的小标签：图标加文件名。 */
@@ -240,38 +198,13 @@ fun FileChip(
     folder: Boolean = false,
     trailing: (@Composable () -> Unit)? = null,
 ) {
-    val dark = MiuixTheme.colorScheme.isDark
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier =
-            modifier
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.onBackground.copy(alpha = if (dark) 0.08f else 0.05f))
-                .padding(
-                    start = 10.dp,
-                    end = if (trailing == null) 12.dp else 6.dp,
-                    top = 7.dp,
-                    bottom = 7.dp,
-                ),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            if (folder) MiuixSymbolIcons.Folder else MiuixSymbolIcons.File,
-            contentDescription = null,
-            modifier = Modifier.size(15.dp),
-            tint = colors.primary,
-        )
-        Text(
-            text = name,
-            style = MiuixTheme.textStyles.footnote1.copy(fontSize = 13.sp),
-            color = colors.onBackground,
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        trailing?.invoke()
-    }
+    LabelPill(
+        text = name,
+        modifier = modifier,
+        icon = if (folder) MiuixSymbolIcons.Folder else MiuixSymbolIcons.File,
+        overflow = TextOverflow.MiddleEllipsis,
+        trailing = trailing?.let { { it() } },
+    )
 }
 
 private val MarkdownImage = Regex("""!\[[^\]]*]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)""")

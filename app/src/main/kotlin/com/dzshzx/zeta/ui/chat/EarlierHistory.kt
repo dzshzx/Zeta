@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.dzshzx.zeta.core.Conversation
 import com.dzshzx.zeta.core.EarlierState
 import com.dzshzx.zeta.i18n.Strings
-import com.dzshzx.zeta.ui.components.miuix.LoadingPlaceholder
+import com.dzshzx.zeta.ui.components.miuix.ActionPill
 import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -48,8 +48,8 @@ private val EarlierRowHeight = 44.dp
 private const val LoadAhead = 3
 
 /**
- * 列表顶上“更早的记录”那一行：平时是一句可以点的“载入更早的 N 条记录”（往上翻到顶附近时会自己载入，
- * 内容不满一屏、翻不动时点它），载入中是转圈，没读到时说明原因，能重试的点一下重试。几种样子一样高。
+ * 列表顶上“更早的记录”那一行：平时是一个可以点的“载入更早的 N 条记录”胶囊（往上翻到顶附近时会自己载入，
+ * 内容不满一屏、翻不动时点它），载入中胶囊里换成转圈，没读到时说明原因，能重试的点一下重试。几种样子一样高。
  */
 @Composable
 fun EarlierHistoryRow(
@@ -59,14 +59,14 @@ fun EarlierHistoryRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val clickable = state == EarlierState.Idle || (state as? EarlierState.Failed)?.retry == true
+    val retry = (state as? EarlierState.Failed)?.retry == true
     Box(
         modifier =
             modifier
                 .fillMaxWidth()
                 .height(EarlierRowHeight)
                 .then(
-                    if (clickable) Modifier.clickable(role = Role.Button, onClick = onLoad)
+                    if (retry) Modifier.clickable(role = Role.Button, onClick = onLoad)
                     else Modifier,
                 )
                 .padding(horizontal = 20.dp),
@@ -74,19 +74,15 @@ fun EarlierHistoryRow(
     ) {
         when (state) {
             EarlierState.Idle ->
-                Text(
-                    text = Strings.chatLoadEarlier(skipped),
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.primary,
-                )
+                ActionPill(text = Strings.chatLoadEarlier(skipped), onClick = onLoad)
             EarlierState.Loading ->
-                LoadingPlaceholder(text = Strings.chatLoadingEarlier(), fill = true)
+                ActionPill(text = Strings.chatLoadingEarlier(), onClick = onLoad, loading = true)
             is EarlierState.Failed ->
                 Text(
                     text =
                         if (state.retry) Strings.chatTapToRetry(state.message) else state.message,
                     style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onBackgroundVariant,
+                    color = colors.onSurfaceVariantSummary,
                     textAlign = TextAlign.Center,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
