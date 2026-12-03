@@ -1,0 +1,1 @@
+{"title":"假 Claude · 结果卡片","steps":[{"phone":"open_app","input":{"app":"com.android.settings","display":"background"}},{"text":"设置开在后台屏幕上了。","chunk":6,"delay":30},{"wait":"away"},{"text":"好了。","chunk":6,"delay":30}]}
