@@ -253,7 +253,7 @@ private fun SwarmMembersGroup(
     onOpenMember: (String) -> Unit,
 ) {
     val groups = groupAndSortMembers(board.members)
-    val alertedMembers = alertedMemberNames(board.alerts)
+    val alertKinds = alertKindsByMember(board.alerts)
     val footer = if (board.members.isNotEmpty()) Strings.swarmMembersFooter() else null
 
     PreferenceGroup(title = Strings.swarmMembersTitle(), footer = footer) {
@@ -264,7 +264,7 @@ private fun SwarmMembersGroup(
             }
             return@PreferenceGroup
         }
-        swarmMemberRows("active", groups.active, alertedMembers, onOpenMember)
+        swarmMemberRows("active", groups.active, alertKinds, onOpenMember)
         if (groups.terminated.isNotEmpty()) {
             item(key = "terminated-toggle") {
                 SwarmTerminatedToggleRow(
@@ -274,27 +274,39 @@ private fun SwarmMembersGroup(
                 )
             }
             if (terminatedExpanded) {
-                swarmMemberRows("term", groups.terminated, alertedMembers, onOpenMember)
+                swarmMemberRows("term", groups.terminated, alertKinds, onOpenMember)
             }
         }
     }
 }
 
-private fun alertedMemberNames(alerts: List<SwarmAlertView>): Set<String> =
-    alerts.filter { it.kind == "error" || it.kind == "quota" }.map { it.member.lowercase() }.toSet()
+/** 每个成员（名字小写）身上有哪几类告警。 */
+private fun alertKindsByMember(alerts: List<SwarmAlertView>): Map<String, Set<String>> =
+    alerts.groupBy({ it.member.lowercase() }, { it.kind }).mapValues { (_, kinds) -> kinds.toSet() }
+
+/** 成员告警的语义：有出错类告警或最后一步出错是出错，只有额度类告警是警告，没有告警是 null。 卡住（stuck）不算成员告警，只在看板顶上的告警条里说。 */
+private fun memberAlertTone(member: SwarmBoardMember, kinds: Set<String>): StatusTone? {
+    val all = kinds + listOfNotNull(member.failure?.kind)
+    return when {
+        "error" in all -> StatusTone.Error
+        "quota" in all -> StatusTone.Warning
+        member.failure != null -> StatusTone.Error
+        else -> null
+    }
+}
 
 private fun PreferenceGroupScope.swarmMemberRows(
     keyPrefix: String,
     members: List<SwarmBoardMember>,
-    alertedMembers: Set<String>,
+    alertKinds: Map<String, Set<String>>,
     onOpenMember: (String) -> Unit,
 ) {
     members.forEach { member ->
         item(key = "$keyPrefix:${member.name}") {
-            val hasAlert = member.name.lowercase() in alertedMembers || member.failure != null
+            val alert = memberAlertTone(member, alertKinds[member.name.lowercase()].orEmpty())
             val openAction =
                 member.conversationId.takeIf { it.isNotBlank() }?.let { id -> { onOpenMember(id) } }
-            SwarmMemberRow(member = member, hasAlert = hasAlert, onOpen = openAction)
+            SwarmMemberRow(member = member, alert = alert, onOpen = openAction)
         }
     }
 }
@@ -302,13 +314,12 @@ private fun PreferenceGroupScope.swarmMemberRows(
 @Composable
 private fun SwarmMemberRow(
     member: SwarmBoardMember,
-    hasAlert: Boolean,
+    alert: StatusTone?,
     onOpen: (() -> Unit)?,
 ) {
     val colors = MiuixTheme.colorScheme
     val working = member.status.equals("working", ignoreCase = true)
-    val metaColor =
-        if (hasAlert) statusColor(StatusTone.Warning) else colors.onSurfaceVariantSummary
+    val metaColor = statusColor(alert, colors.onSurfaceVariantSummary)
 
     Row(
         modifier =
@@ -318,7 +329,7 @@ private fun SwarmMemberRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            MemberTitleRow(member, hasAlert)
+            MemberTitleRow(member, alert)
             if (working && member.activity.isNotBlank()) {
                 Text(
                     text = member.activity,
@@ -337,16 +348,16 @@ private fun SwarmMemberRow(
             )
         }
         Spacer(Modifier.width(10.dp))
-        MemberStatusEnd(member, working, hasAlert, clickable = onOpen != null)
+        MemberStatusEnd(member, working, alert, clickable = onOpen != null)
     }
 }
 
 @Composable
-private fun MemberTitleRow(member: SwarmBoardMember, hasAlert: Boolean) {
+private fun MemberTitleRow(member: SwarmBoardMember, alert: StatusTone?) {
     val colors = MiuixTheme.colorScheme
     val roleLabel = member.roleText.ifBlank { member.role }
     Row(verticalAlignment = Alignment.CenterVertically) {
-        MemberStatusDot(member.status, hasAlert)
+        MemberStatusDot(member.status, alert)
         Spacer(Modifier.width(8.dp))
         Text(
             text = member.name,
@@ -376,13 +387,13 @@ private fun MemberTitleRow(member: SwarmBoardMember, hasAlert: Boolean) {
 private fun MemberStatusEnd(
     member: SwarmBoardMember,
     working: Boolean,
-    hasAlert: Boolean,
+    alert: StatusTone?,
     clickable: Boolean,
 ) {
     val colors = MiuixTheme.colorScheme
     val statusLabel = member.statusText.ifBlank { member.status }
-    val textColor = statusColor(memberTextTone(member.status, hasAlert))
-    val weight = if (working || hasAlert) FontWeight.Medium else FontWeight.Normal
+    val textColor = statusColor(alert ?: memberTextTone(member.status))
+    val weight = if (working || alert != null) FontWeight.Medium else FontWeight.Normal
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             text = statusLabel,
@@ -403,28 +414,26 @@ private fun MemberStatusEnd(
 }
 
 @Composable
-private fun MemberStatusDot(status: String, hasAlert: Boolean) {
-    val color = statusColor(memberDotTone(status, hasAlert))
-    if (!hasAlert && status.equals("waiting", ignoreCase = true)) {
+private fun MemberStatusDot(status: String, alert: StatusTone?) {
+    val color = statusColor(alert ?: memberDotTone(status))
+    if (alert == null && status.equals("waiting", ignoreCase = true)) {
         Box(Modifier.size(8.dp).clip(CircleShape).border(1.5.dp, color, CircleShape))
     } else {
         Box(Modifier.size(8.dp).clip(CircleShape).background(color))
     }
 }
 
-/** 成员状态点的语义：有告警出错，工作中进行中，等待中性（空心环），其余停用。 */
-private fun memberDotTone(status: String, hasAlert: Boolean): StatusTone =
+/** 没有告警时成员状态点的语义：工作中进行中，等待中性（空心环），其余停用。有告警时点和状态文字都用告警的语义。 */
+private fun memberDotTone(status: String): StatusTone =
     when {
-        hasAlert -> StatusTone.Error
         status.equals("working", ignoreCase = true) -> StatusTone.Running
         status.equals("waiting", ignoreCase = true) -> StatusTone.Neutral
         else -> StatusTone.Disabled
     }
 
-/** 成员状态文字的语义：有告警警告，工作中进行中，其余中性。 */
-private fun memberTextTone(status: String, hasAlert: Boolean): StatusTone =
+/** 没有告警时成员状态文字的语义：工作中进行中，其余中性。 */
+private fun memberTextTone(status: String): StatusTone =
     when {
-        hasAlert -> StatusTone.Warning
         status.equals("working", ignoreCase = true) -> StatusTone.Running
         else -> StatusTone.Neutral
     }
