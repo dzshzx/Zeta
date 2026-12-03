@@ -5,13 +5,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlin.math.cos
+import kotlin.math.sin
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 圆形状态记号表示的状态。每种状态固定一个形状和一种语义颜色（[tone]），在哪一页都画成一样。 除「完成」是实心圆加对勾外，其余都是一圈细环，环里各画一样东西：不靠颜色也分得开。 */
@@ -100,17 +101,20 @@ private class MarkScope(private val draw: DrawScope, private val color: Color) {
             StrokeCap.Round,
         )
 
-    /** 进行中：淡色整圈上一段转着的弧，每秒一圈。 */
+    /**
+     * 进行中：整圈里一个绕着圈转的小点，800 毫秒一圈。形状、比例和转速照 Miuix 的 InfiniteProgressIndicator（点的半径等于线宽，
+     * 绕行半径是环的半径减两个点的半径），和全应用的转圈是同一个样子。不直接用它：它靠 `rememberInfiniteTransition` 每帧重画，
+     * 这个记号在会话列表和悬浮胶囊上一挂就是整轮回答，走 [rememberIndicatorClock] 的低频时钟。
+     */
     fun running(elapsed: Long) {
-        ring(color.copy(alpha = 0.25f))
-        draw.drawArc(
+        ring()
+        val dot = stroke
+        val orbit = radius - 2 * dot
+        val angle = Math.toRadians((turn(elapsed, 800) - 90f).toDouble())
+        draw.drawCircle(
             color,
-            turn(elapsed, 1000) - 90f,
-            250f,
-            false,
-            Offset(stroke / 2, stroke / 2),
-            Size(radius * 2, radius * 2),
-            style = Stroke(stroke, cap = StrokeCap.Round),
+            dot,
+            draw.center + Offset(orbit * cos(angle).toFloat(), orbit * sin(angle).toFloat()),
         )
     }
 }
