@@ -45,9 +45,12 @@ import com.dzshzx.zeta.ui.components.ListNotice
 import com.dzshzx.zeta.ui.components.StatusTone
 import com.dzshzx.zeta.ui.components.inlineCodeBackdrop
 import com.dzshzx.zeta.ui.components.miuix.ActionPill
+import com.dzshzx.zeta.ui.components.miuix.FlatIconButton
 import com.dzshzx.zeta.ui.components.miuix.FooterHint
+import com.dzshzx.zeta.ui.components.miuix.IconButtonSize
 import com.dzshzx.zeta.ui.components.miuix.SelectPill
 import com.dzshzx.zeta.ui.components.miuix.TextTag
+import com.dzshzx.zeta.ui.components.miuix.ZetaIcons
 import com.dzshzx.zeta.ui.components.miuix.cardSurface
 import com.dzshzx.zeta.ui.components.miuix.cardSurfaceColor
 import com.dzshzx.zeta.ui.components.overflowFade
@@ -186,9 +189,13 @@ private fun SwarmFeedFilterSection(
                     )
                 }
             }
-            SelectPill(
-                text = Strings.swarmFollowLatest(),
+            // 跟随最新是开关，不是又一个筛选项：用全应用唯一的开启态图标键，和筛选胶囊的选中样子分开
+            FlatIconButton(
+                icon = ZetaIcons.ArrowDown,
+                contentDescription = Strings.swarmFollowLatest(),
+                size = IconButtonSize.Medium,
                 selected = followingLatest,
+                tint = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 onClick = onToggleFollow,
             )
         }

@@ -88,6 +88,9 @@ fun SwarmBoardScreen(
             locateSwarmMessage(conversation, seq, memberFilter, onDone)
         },
         onOpenMember = { convId -> openedMember = convId },
+        onOpenConversation = {
+            onOpenConversation?.invoke(conversation.openKey) ?: onBack()
+        },
     )
 
     SlideInPage(openedMember, onBack = { openedMember = null }) { convId ->
@@ -145,6 +148,8 @@ fun SwarmBoardPage(
             cb(true, false, null)
         },
     onOpenMember: (String) -> Unit = {},
+    /** 回到这个协同工作板所在的对话（看不了时提示块给的出路）。 */
+    onOpenConversation: () -> Unit = onBack,
 ) {
     val ui = remember(initialTab) { SwarmBoardUiState(initialTab) }
     val overviewState = rememberLazyListState()
@@ -193,6 +198,7 @@ fun SwarmBoardPage(
             displayedMessages = displayedMessages,
             feedCallbacks = feedCallbacks,
             onOpenMember = onOpenMember,
+            onOpenConversation = onOpenConversation,
         )
     }
 }
@@ -295,6 +301,7 @@ private fun LazyListScope.swarmPageItems(
     displayedMessages: List<SwarmMessage>,
     feedCallbacks: SwarmFeedCallbacks,
     onOpenMember: (String) -> Unit,
+    onOpenConversation: () -> Unit,
 ) {
     val subtitle = swarmSubtitle(board)
     if (subtitle.isNotEmpty()) {
@@ -302,9 +309,12 @@ private fun LazyListScope.swarmPageItems(
     }
     if (board.remoteUnsupported) {
         item(key = "swarm-remote-unsupported") {
+            // 第一句是为什么看不了（中枢给的，带着在哪），第二句是出路：点了回到对话看协调者的汇报
             ListNotice(
                 text = board.remoteNotice.ifBlank { Strings.swarmRemoteFallback() },
                 tone = StatusTone.Warning,
+                summary = Strings.swarmRemoteExit(),
+                onClick = onOpenConversation,
             )
         }
         return

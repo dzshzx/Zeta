@@ -59,7 +59,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-// 回答面板里的几样照 Eta 浮窗里的对话（GPL-3.0）：用户气泡的外形和配色拷自 ui/components/ChatMessageItem.kt
+// 回答面板里的几样照 Eta 浮窗里的对话（GPL-3.0）：用户气泡的外形拷自 ui/components/ChatMessageItem.kt
 // 的 UserMessageBubble（assistantOverlay），工作过程那一行的文字照 ui/components/AgentWorkProcess.kt 的
 // AgentWorkHeader；那一行的样子和回答正文、复制键用 Zeta 聊天页的零件（FoldHeaderRow、AnswerBlock，后者本来就照 Eta 的
 // AgentMessageBlock）。
@@ -78,7 +78,7 @@ internal data class ScreenChip(
 internal sealed interface ReplyEntry {
     val key: String
 
-    /** 用户的问题（右对齐的灰色气泡），第一问上面带着这次带上的屏幕。 */
+    /** 用户的问题（右对齐的气泡），第一问上面带着这次带上的屏幕。 */
     data class Question(override val key: String, val text: String, val screen: ScreenChip?) :
         ReplyEntry
 
@@ -239,7 +239,7 @@ internal fun ReplyEntries(reply: ReplyView, cache: StreamingMarkdownStateCache) 
 private val QuestionBubbleShape =
     RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp, bottomEnd = 4.dp, bottomStart = 14.dp)
 
-/** 用户的问题：右对齐的灰色气泡；第一问上面是这次带上的屏幕（小缩略图和应用名）。 */
+/** 用户的问题：右对齐的气泡（和聊天页的用户消息同色）；第一问上面是这次带上的屏幕（小缩略图和应用名）。 */
 @Composable
 private fun QuestionBubble(entry: ReplyEntry.Question) {
     val colors = rememberAssistantColors()
@@ -271,7 +271,7 @@ private fun QuestionBubble(entry: ReplyEntry.Question) {
     }
 }
 
-/** 问题上面的小附件：带上的屏幕截图缩略图和应用名。 */
+/** 问题上面的小附件：带上的屏幕截图缩略图和应用名，应用名和发之前输入框上方那颗胶囊（AssistantPanel 的 ScreenRow）一样大。 */
 @Composable
 private fun ScreenAttachment(screen: ScreenChip, colors: AssistantColors) {
     val shape = RoundedCornerShape(ZetaCorner.M)
@@ -279,14 +279,15 @@ private fun ScreenAttachment(screen: ScreenChip, colors: AssistantColors) {
         modifier =
             Modifier.widthIn(max = 260.dp)
                 .clip(shape)
-                .background(colors.questionBubble.copy(alpha = 0.6f), shape)
+                .background(colors.questionBubble, shape)
                 .padding(start = 6.dp, end = 10.dp, top = 5.dp, bottom = 5.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         ScreenThumbnail(screen.thumbnail, colors)
         Text(
             text = screen.app,
-            style = MiuixTheme.textStyles.footnote2,
+            fontSize = 14.sp,
+            lineHeight = 19.sp,
             color = colors.inputSecondary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

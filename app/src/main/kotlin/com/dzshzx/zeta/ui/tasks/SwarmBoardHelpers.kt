@@ -31,8 +31,11 @@ sealed interface SwarmTextToken {
     data class SeqRef(val seq: Int, val label: String) : SwarmTextToken
 }
 
+/** 行内代码、`@提及`（名字里可以有点和连字符，但不以它们收尾：句末的「.」「-」不算进名字）、`#序号`。 */
 private val SWARM_BODY_TOKEN_REGEX =
-    Regex("""`([^`\n]+)`|(?<![A-Za-z0-9_])(@(?:#?[A-Za-z0-9_.-]+))|(?<![A-Za-z0-9_#])#(\d+)""")
+    Regex(
+        """`([^`\n]+)`|(?<![A-Za-z0-9_])(@#?[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9_])?)|(?<![A-Za-z0-9_#])#(\d+)""",
+    )
 
 internal fun isTerminatedStatus(status: String): Boolean {
     val normalized = status.trim().lowercase()

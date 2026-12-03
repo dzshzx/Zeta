@@ -66,7 +66,7 @@ internal data class AssistantColors(
     val idleScrim: Color,
     val sheetScrim: Color,
     val textBottomCushion: Color,
-    /** 回答面板里用户问题的气泡（照 Eta 浮窗里的用户气泡）。 */
+    /** 回答面板里用户问题的气泡：和聊天页用户消息气泡（ui/chat/ChatItems.kt 的 UserBubble）同色，同一种东西一个颜色。 */
     val questionBubble: Color,
 )
 
@@ -102,7 +102,7 @@ private fun darkColors(accent: Color, destructive: Color) =
         idleScrim = Color(0x18000000),
         sheetScrim = Color(0x59000000),
         textBottomCushion = Color(0x880D1017),
-        questionBubble = Color(0xFF37393D),
+        questionBubble = Color(0xFF202634),
     )
 
 private fun lightColors(accent: Color, destructive: Color) =
@@ -126,7 +126,7 @@ private fun lightColors(accent: Color, destructive: Color) =
         idleScrim = Color(0x0A000000),
         sheetScrim = Color(0x30000000),
         textBottomCushion = Color(0x7CF3F5F9),
-        questionBubble = Color(0xFFE5E7EA),
+        questionBubble = Color(0xFFEEF2FA),
     )
 
 /** 浮窗里各处进场用的曲线（照 Eta 的 AssistantEnterEasing，减速曲线 cubic-bezier(0.2, 0, 0, 1)）。 */

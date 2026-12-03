@@ -38,8 +38,10 @@ class BackgroundTaskShots : ShotTest() {
             ),
         )
         val current = hub.current
+        // 对话的 Claude Code 进程在跑（后台任务跑在它里面），任务停得了
         current.core {
             it.copy(
+                process = true,
                 tasks =
                     listOf(
                         BackgroundTask(

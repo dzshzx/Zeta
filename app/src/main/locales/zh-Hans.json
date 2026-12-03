@@ -677,6 +677,10 @@
   "@chatUnfinished": {
     "description": "子代理状态：没跑完就停了。"
   },
+  "chatSubagentReadFailed": "读不到这个子代理的记录",
+  "@chatSubagentReadFailed": {
+    "description": "子代理查看页步骤区：记录读不出来时出错行的标题，下面是原因原文，行尾是重试。"
+  },
   "chatSubagentMissing": "未找到该子代理的记录：尚未写入，或会话已被删除",
   "@chatSubagentMissing": {
     "description": "子代理查看页：没有步骤、也找不到记录时的说明。"
@@ -12834,9 +12838,9 @@
       }
     }
   },
-  "tasksSwarmRemoteShort": "暂不支持多机看板",
+  "tasksSwarmRemoteShort": "暂不能查看",
   "@tasksSwarmRemoteShort": {
-    "description": "多机协同工作板在入口摘要里的简短说明。"
+    "description": "成员分布在多台设备上的协同工作板，在后台任务页入口和聊天页任务条里的简短说明。"
   },
   "swarmTabOverview": "总览与成员 ({count})",
   "@swarmTabOverview": {
@@ -12847,9 +12851,9 @@
       }
     }
   },
-  "swarmTabFeed": "消息板 ({count})",
+  "swarmTabFeed": "消息 ({count})",
   "@swarmTabFeed": {
-    "description": "协同工作板页签：消息板（带帖子总数）。",
+    "description": "协同工作板页签：成员发的消息（带帖子总数）。",
     "placeholders": {
       "count": {
         "type": "int"
@@ -12939,6 +12943,14 @@
       }
     }
   },
+  "swarmMemberErrored": "出错",
+  "@swarmMemberErrored": {
+    "description": "协同工作板成员行尾和任务进度行尾的状态词：成员身上有出错告警（最后一步执行出错）时，代替「等待」之类的状态。"
+  },
+  "swarmMemberOutOfQuota": "额度用完",
+  "@swarmMemberOutOfQuota": {
+    "description": "协同工作板成员行尾和任务进度行尾的状态词：成员身上有额度告警时，代替「等待」之类的状态。"
+  },
   "swarmTerminatedGroup": "已终止成员 ({count})",
   "@swarmTerminatedGroup": {
     "description": "成员名册底部折叠的已终止成员分组标题。",
@@ -12954,7 +12966,7 @@
   },
   "swarmFollowLatest": "跟随最新",
   "@swarmFollowLatest": {
-    "description": "消息板顶部跟随最新消息的开关芯片。"
+    "description": "协同工作板消息页筛选条右边「跟随最新」开关图标的读屏说明和长按提示：开着时有新消息自动滚到底部。"
   },
   "swarmLoadEarlier": "加载更早消息（已省略 {count} 条）",
   "@swarmLoadEarlier": {
@@ -12999,9 +13011,13 @@
       }
     }
   },
-  "swarmRemoteFallback": "该协同工作板成员分布在多台机器上，暂不支持查看看板",
+  "swarmRemoteFallback": "这个协同工作板的成员分布在多台设备上，Zeta 只能读本机的协同工作板",
   "@swarmRemoteFallback": {
     "description": "多机协同工作板未携带中枢说明时的后备提示。"
+  },
+  "swarmRemoteExit": "点此回到对话，看协调者的汇报",
+  "@swarmRemoteExit": {
+    "description": "协同工作板看不了时提示块的第二行：点提示块回到所属对话。"
   },
   "commonFollowTool": "跟随 {tool}",
   "@commonFollowTool": {

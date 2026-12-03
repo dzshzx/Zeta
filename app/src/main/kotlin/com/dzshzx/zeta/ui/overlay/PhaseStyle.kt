@@ -22,7 +22,7 @@ internal fun phaseAccent(phase: OverlayPhase): Color = phaseAccent(phase, MiuixT
 internal fun phaseAccent(phase: OverlayPhase, colors: Colors): Color =
     statusColor(phaseTone(phase), colors)
 
-/** 阶段写字用的颜色（展开画面下方的模式和「继续」）；[phaseAccent] 是画指示、描边和光效用的。 */
+/** 阶段写字用的颜色（展开画面下方的「继续」）；[phaseAccent] 是画指示、描边和光效用的。 */
 @Composable
 internal fun phaseTextAccent(phase: OverlayPhase): Color = statusTextColor(phaseTone(phase))
 

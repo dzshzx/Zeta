@@ -65,6 +65,20 @@ class SwarmBoardHelpersTest {
     }
 
     @Test
+    fun mentionStopsBeforeTrailingPunctuation() {
+        assertEquals(
+            listOf(
+                SwarmTextToken.Plain("mention "),
+                SwarmTextToken.Mention("@coordinator"),
+                SwarmTextToken.Plain(". ask "),
+                SwarmTextToken.Mention("@node-2.b"),
+                SwarmTextToken.Plain("-"),
+            ),
+            tokenizeSwarmBody("mention @coordinator. ask @node-2.b-", seqRefs = emptySet()),
+        )
+    }
+
+    @Test
     fun channelsAndRecipientsFilterCorrectly() {
         val channels =
             listOf(
