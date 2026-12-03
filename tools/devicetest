@@ -34,7 +34,7 @@ TEST_APK=devicetest/build/outputs/apk/debug/devicetest-debug.apk
 SRC=devicetest/src/main/kotlin
 limit=${ZETA_DEVICETEST_TIMEOUT:-600}
 source tools/config.sh
-adb() { "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 "$@"; }
+adb() { "$ADB" -s "$EMU_SERIAL" "$@"; }
 
 # 短类名换成全名：在 devicetest 的源码里找这个类所在的文件，取它的 package
 classes=()
@@ -172,7 +172,7 @@ run_round() {
   echo "跑 ${classes[*]:-全部设备测试}（限时 $limit 秒${suffix:+，第 $round/$repeat 遍}）"
   t0=$(t)
   set +e
-  timeout -k 10 "$limit" "${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb" -s emulator-5554 shell -T \
+  timeout -k 10 "$limit" "$ADB" -s "$EMU_SERIAL" shell -T \
     "am instrument -w -r ${args[*]@Q} $TEST_PKG/androidx.test.runner.AndroidJUnitRunner" </dev/null |
     tee "$raw" |
     awk -v summary="$OUT/summary.tsv" -v round="$round" '

@@ -18,7 +18,6 @@ root=$PWD
 # 项目名、说明（类注释的第一行，到第一个标点）、类文件
 items=()
 names=()
-class_items=()
 while IFS= read -r file; do
   cls=${file##*/}
   cls=${cls%.kt}
@@ -26,7 +25,6 @@ while IFS= read -r file; do
   title=$(awk '/^\/\*\*/ { f = 1; next } f && /^ \* / { sub(/^ \* /, ""); sub(/[：，。（].*/, ""); print; exit }' "$file")
   items+=("$name|${title:0:24}|$file")
   names+=("$name")
-  class_items+=("$name")
 done < <(find devicetest/src/main/kotlin -name '*Test.kt' | sort)
 
 # 算这次改动涉及的文件，以及哪些路径进不了测试版（和合入前检查共用）
@@ -203,7 +201,7 @@ rule_for() {
   done
   # 仪器测试的辅助库、构建配置：影响全部仪器测试类（测试类自己在上面已经认成它那一项）
   if [[ $f == devicetest/* ]]; then
-    echo "item:${class_items[*]}"
+    echo "item:${names[*]}"
     return
   fi
   for i in "${!rules[@]}"; do
@@ -347,51 +345,42 @@ if ! tools/gradle -q --console=plain :app:assembleDebug :devicetest:assembleDebu
   tail -n 30 "$out/build.log"
 fi
 
-# run_devicetest：把 devicetest_classes 里的项一起交给一次 tools/devicetest，按它的 summary.tsv（一个测试一行）填各项的结果、
-# 用时（这个类里各测试的用时之和）和产物目录；类里的测试都通过才算通过
-run_devicetest() {
-  local log=$out/devicetest.log rc=0 dir name it cls rows
-  local -a classes=()
-  local -A cls_of=()
-  for name in "${devicetest_classes[@]}"; do
-    for it in "${selected[@]}"; do
-      [[ ${it%%|*} == "$name" ]] || continue
-      cls=${it##*/}
-      cls_of[$name]=${cls%.kt}
-      classes+=("${cls%.kt}")
-    done
-  done
-  echo
-  echo "== 仪器测试：${devicetest_classes[*]}"
-  tools/devicetest --no-build "${classes[@]}" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
-  dir=$(sed -n 's/^产物目录：\([^（]*\).*/\1/p' "$log" | head -n 1)
-  for name in "${devicetest_classes[@]}"; do
-    rows=$(awk -F'\t' -v c="${cls_of[$name]}" '{ n = $1; sub(/.*\./, "", n) } n == c' "$dir/summary.tsv" 2>/dev/null || true)
-    artifacts[$name]=${dir:-$log}
-    took[$name]=$(awk -F'\t' '{ s += $4 } END { printf "%d", s / 1000 }' <<<"$rows")
-    if [[ -z $rows ]]; then
-      case $rc in
-        124) result[$name]="失败：超时" ;;
-        75) result[$name]="失败：排队超时，没拿到模拟器" ;;
-        *) result[$name]="失败：没跑到（tools/devicetest 退出码 $rc）" ;;
-      esac
-    elif grep -qv $'\t通过\t' <<<"$rows"; then
-      result[$name]="失败：$(grep -vc $'\t通过\t' <<<"$rows") 个测试没过"
-    else
-      result[$name]=通过
-    fi
-  done
-}
-
-devicetest_classes=()
+# 选中的类一起交给一次 tools/devicetest，按它的 summary.tsv（一个测试一行）填各项的结果、用时（这个类里各测试的用时之和）
+# 和产物目录；类里的测试都通过才算通过
+log=$out/devicetest.log
+rc=0
+classes=()
 for it in "${selected[@]}"; do
-  devicetest_classes+=("${it%%|*}")
+  cls=${it##*/}
+  classes+=("${cls%.kt}")
 done
 if [[ -n $build_ok ]]; then
-  run_devicetest
-else
-  for name in "${devicetest_classes[@]}"; do result[$name]="失败：测试版没构建成（见 build.log）"; took[$name]=0; done
+  echo
+  echo "== 仪器测试：${classes[*]}"
+  tools/devicetest --no-build "${classes[@]}" 2>&1 | tee "$log" || rc=${PIPESTATUS[0]}
 fi
+dir=$(sed -n 's/^产物目录：\([^（]*\).*/\1/p' "$log" 2>/dev/null | head -n 1)
+for it in "${selected[@]}"; do
+  name=${it%%|*}
+  cls=${it##*/}
+  rows=$(awk -F'\t' -v c="${cls%.kt}" '{ n = $1; sub(/.*\./, "", n) } n == c' "$dir/summary.tsv" 2>/dev/null || true)
+  artifacts[$name]=${dir:-$log}
+  took[$name]=$(awk -F'\t' '{ s += $4 } END { printf "%d", s / 1000 }' <<<"$rows")
+  if [[ -z $build_ok ]]; then
+    result[$name]="失败：测试版没构建成（见 build.log）"
+    artifacts[$name]=$out/build.log
+  elif [[ -z $rows ]]; then
+    case $rc in
+      124) result[$name]="失败：超时" ;;
+      75) result[$name]="失败：排队超时，没拿到模拟器" ;;
+      *) result[$name]="失败：没跑到（tools/devicetest 退出码 $rc）" ;;
+    esac
+  elif grep -qv $'\t通过\t' <<<"$rows"; then
+    result[$name]="失败：$(grep -vc $'\t通过\t' <<<"$rows") 个测试没过"
+  else
+    result[$name]=通过
+  fi
+done
 
 failed=0
 for it in "${selected[@]}"; do
@@ -402,7 +391,7 @@ done
   printf '%-22s %-18s %-40s %6s  %s\n' 项目 说明 结果 用时 产物目录
   for it in "${selected[@]}"; do
     IFS='|' read -r name title _ <<<"$it"
-    printf '%-22s %-18s %-40s %5ss  %s\n' "$name" "$title" "${result[$name]}" "${took[$name]}" "${artifacts[$name]:-$out/$name.log}"
+    printf '%-22s %-18s %-40s %5ss  %s\n' "$name" "$title" "${result[$name]}" "${took[$name]}" "${artifacts[$name]}"
   done
   echo "通过 $((${#selected[@]} - failed)) 项，失败 $failed 项"
 } | tee "$out/summary.txt"

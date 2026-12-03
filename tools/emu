@@ -20,10 +20,10 @@ set -euo pipefail
 export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 source "$(dirname "$0")/config.sh"
 source "$(dirname "$0")/own-scope.sh"
-PORT=5554 SERIAL=emulator-5554
+PORT=${EMU_SERIAL#emulator-}
 WINDOW=$(zeta_config ZETA_EMU_DISPLAY emuDisplay)
 # 不把 start 的锁（9 号描述符）带进 adb：第一次调用会拉起常驻的 adb 后台服务，它会一直攥着锁
-adb() { "$ANDROID_HOME/platform-tools/adb" -s "$SERIAL" "$@" 9>&-; }
+adb() { "$ADB" -s "$EMU_SERIAL" "$@" 9>&-; }
 dir=${XDG_RUNTIME_DIR:-/tmp}
 grace=${ZETA_EMU_GRACE_SEC:-300}
 hold_min=15
