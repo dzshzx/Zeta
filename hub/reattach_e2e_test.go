@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/dzshzx/Zeta/client/hostlink"
@@ -115,7 +114,11 @@ func killCore(t *testing.T, home string) {
 		if pid <= 0 || !running(pid) {
 			continue
 		}
-		if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		p, err := os.FindProcess(pid)
+		if err == nil {
+			err = p.Kill()
+		}
+		if err != nil {
 			t.Fatal(err)
 		}
 		for running(pid) {
